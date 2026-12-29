@@ -6,7 +6,6 @@
 // carry ids strictly increasing per object; a repeated or older id is ignored, so delayed duplicates never
 // apply twice. No presentation: a Box3D world may simulate the requested debris as non-authoritative visuals.
 #include "InteractionConfig.h"
-#include "engine/core/Hash.h"
 namespace nemi::lib::mechanics {
 struct DamageRule {int64_t type=0,scaleMilli=1000,threshold=0;};
 struct DebrisSpec {int64_t kind=0;uint32_t count=1;};
@@ -14,17 +13,18 @@ struct BreakStage {int64_t stage=0,health=0;std::vector<DebrisSpec> debris;}; //
 // damage sorted by type; stages: ascending stage id with strictly decreasing health in (0, health).
 struct BreakableDef {int64_t id=0,health=100,defaultScaleMilli=1000;std::vector<DamageRule> damage;std::vector<BreakStage> stages;std::vector<DebrisSpec> brokenDebris;};
 using BreakableDefs=std::map<int64_t,BreakableDef>;
-inline bool valid(const DebrisSpec& x){return x.kind>0&&x.count>=1&&x.count<=1000;}
-inline bool valid(const BreakableDef& d){
-    if(d.id<=0||d.health<1||d.health>kPhysMaxHealth||d.defaultScaleMilli<0||d.defaultScaleMilli>1000000)return false;
-    if(d.damage.size()>kPhysMaxRules||d.stages.size()>kPhysMaxStages||d.brokenDebris.size()>kPhysMaxDebris)return false;
-    for(std::size_t i=0;i<d.damage.size();++i){const auto& r=d.damage[i];if(r.type<=0||(i&&d.damage[i-1].type>=r.type)||r.scaleMilli<0||r.scaleMilli>1000000||r.threshold<0||r.threshold>kPhysMaxHealth)return false;}
-    for(std::size_t i=0;i<d.stages.size();++i){const auto& s=d.stages[i];
-        if(s.stage<=0||s.health<=0||s.health>=d.health||(i&&(d.stages[i-1].stage>=s.stage||d.stages[i-1].health<=s.health))||s.debris.size()>kPhysMaxDebris)return false;
-        for(const auto& x:s.debris)if(!valid(x))return false;}
-    for(const auto& x:d.brokenDebris)if(!valid(x))return false;
-    return true;
+namespace detail_breakables {
+inline fledge::BreakRows rows(PhysRoom& room){auto &things=room.row(),&rules=room.row(),&steps=room.row(),&pieces=room.row();return {things,rules,steps,pieces};}
+inline void put(const fledge::BreakRows& r,int64_t key,const BreakableDef& d){
+    const auto falls=[&](const std::vector<DebrisSpec>& list){auto* w=fledge::rowEnd(r.pieces,2*list.size());for(const auto& x:list)fledge::rowWrite(w,x.kind,x.count);return int64_t(r.pieces.size()/2);};
+    const auto rule=int64_t(r.rules.size()/3),step=int64_t(r.steps.size()/4);
+    {auto* w=fledge::rowEnd(r.rules,3*d.damage.size());for(const auto& x:d.damage)fledge::rowWrite(w,x.type,x.scaleMilli,x.threshold);}
+    for(const auto& x:d.stages){const auto from=int64_t(r.pieces.size()/2);fledge::rowAdd(r.steps,x.stage,x.health,from,falls(x.debris));}
+    const auto from=int64_t(r.pieces.size()/2);
+    fledge::rowAdd(r.things,key,d.health,d.defaultScaleMilli,key!=d.id,rule,int64_t(r.rules.size()/3),step,int64_t(r.steps.size()/4),from,falls(d.brokenDebris));
 }
+}
+inline bool valid(const BreakableDef& d){PhysRoom room;const auto r=detail_breakables::rows(room);detail_breakables::put(r,d.id,d);return fledge::soundBreaking(r);}
 inline bool valid(const BreakableDefs& defs){if(defs.size()>kPhysMaxObjects)return false;for(const auto& [id,d]:defs)if(id!=d.id||!valid(d))return false;return true;}
 
 struct BreakableInstance {int64_t health=0,stage=0,lastDamage=0;bool broken=false;};
@@ -35,44 +35,26 @@ struct DebrisRequest {int64_t object=0,stage=0,kind=0;uint32_t count=0;Vec3 posi
 struct BreakableReport {std::vector<InteractionEvent> events;std::vector<DebrisRequest> debris;};
 
 inline bool addBreakable(BreakableState& s,const BreakableDef& d){return valid(d)&&s.objects.size()<kPhysMaxObjects&&s.objects.emplace(d.id,BreakableInstance{d.health,0,0,false}).second;}
-inline bool valid(const BreakableState& s,const BreakableDefs& defs){
-    if(s.objects.size()>kPhysMaxObjects)return false;
-    for(const auto& [id,x]:s.objects){auto d=defs.find(id);if(d==defs.end()||x.health<0||x.health>d->second.health||x.stage<0||x.lastDamage<0||x.broken!=(x.health==0))return false;}
-    return true;
-}
-inline int64_t breakableScaled(const BreakableDef& d,const DamageInput& x){
-    int64_t scale=d.defaultScaleMilli;auto it=std::lower_bound(d.damage.begin(),d.damage.end(),x.type,[](const DamageRule& r,int64_t t){return r.type<t;});
-    if(it!=d.damage.end()&&it->type==x.type)scale=it->scaleMilli;
-    return x.amount*scale/1000; // amount <= 1e12, scale <= 1e6: fits int64
-}
-inline int64_t breakableThreshold(const BreakableDef& d,int64_t type){
-    auto it=std::lower_bound(d.damage.begin(),d.damage.end(),type,[](const DamageRule& r,int64_t t){return r.type<t;});return it!=d.damage.end()&&it->type==type?it->threshold:0;
-}
+inline int64_t breakableScaled(const BreakableDef& d,const DamageInput& x){PhysRoom room;const auto r=detail_breakables::rows(room);detail_breakables::put(r,d.id,d);return fledge::harmDone(r.things,r.rules,x.type,x.amount);}
+inline int64_t breakableThreshold(const BreakableDef& d,int64_t type){PhysRoom room;const auto r=detail_breakables::rows(room);detail_breakables::put(r,d.id,d);return fledge::harmNeeded(r.things,r.rules,type);}
 
 // One tick: damage in ascending (object, id). Events: Damaged (value = applied), DamageIgnored (value = reason),
 // StageReached (value = stage id), Broken. Unknown objects, non-positive ids/types or negative amounts reject the tick.
+// The rules are in engine/fledge/breaking_things.fdg.
 inline std::optional<BreakableReport> stepBreakables(const BreakableDefs& defs,BreakableState& state,uint32_t tick,std::span<const DamageInput> damage){
-    using K=InteractionEventKind;
-    if(!physTickOk(state.initialized,state.lastTick,tick)||!valid(defs)||!valid(state,defs)||damage.size()>kPhysMaxCommands)return std::nullopt;
-    for(const auto& x:damage)if(x.id<=0||x.type<=0||x.amount<0||x.amount>kPhysMaxHealth||!state.objects.contains(x.object)||!physBounded(x.position))return std::nullopt;
-    std::vector<DamageInput> sorted(damage.begin(),damage.end());
-    std::stable_sort(sorted.begin(),sorted.end(),[](const auto& a,const auto& b){return a.object!=b.object?a.object<b.object:a.id<b.id;});
-    auto s=state;s.initialized=true;s.lastTick=tick;BreakableReport report;auto& ev=report.events;
-    auto spawn=[&](int64_t object,int64_t stage,const std::vector<DebrisSpec>& list,const DamageInput& x){
-        for(const auto& spec:list){Hasher h;h.i64(object);h.i64(stage);h.i64(x.id);h.i64(spec.kind);report.debris.push_back({object,stage,spec.kind,spec.count,x.position,h.value()});}
-    };
-    for(const auto& x:sorted){
-        const auto& d=defs.at(x.object);auto& o=s.objects.at(x.object);
-        auto ignore=[&](int64_t why){ev.push_back({K::DamageIgnored,x.object,x.source,why,0,x.position});};
-        if(o.broken){ignore(ReasonAlreadyBroken);continue;}
-        if(x.id<=o.lastDamage){ignore(ReasonDuplicate);continue;}
-        o.lastDamage=x.id;auto amount=breakableScaled(d,x);
-        if(amount<=0){ignore(ReasonImmune);continue;}
-        if(amount<breakableThreshold(d,x.type)){ignore(ReasonBelowThreshold);continue;}
-        auto applied=std::min(amount,o.health);o.health-=applied;ev.push_back({K::Damaged,x.object,x.source,applied,0,x.position});
-        for(const auto& st:d.stages)if(st.stage>o.stage&&o.health<=st.health){o.stage=st.stage;ev.push_back({K::StageReached,x.object,x.source,st.stage,0,x.position});spawn(x.object,st.stage,st.debris,x);}
-        if(!o.health){o.broken=true;ev.push_back({K::Broken,x.object,x.source,0,0,x.position});spawn(x.object,0,d.brokenDebris,x);}
-    }
-    state=std::move(s);return report;
+    std::optional<BreakableReport> out;
+    if(!physTickOk(state.initialized,state.lastTick,tick)||damage.size()>kPhysMaxCommands)return out;
+    PhysRoom room;const auto things=detail_breakables::rows(room);auto &now=room.row(),&blows=room.row(),&events=room.row(),&falls=room.row();
+    for(const auto& [id,d]:defs)detail_breakables::put(things,id,d);
+    {auto* w=fledge::rowEnd(now,5*state.objects.size());for(const auto& [id,x]:state.objects)fledge::rowWrite(w,id,x.health,x.stage,x.lastDamage,x.broken);}
+    std::vector<const DamageInput*> order;order.reserve(damage.size());for(const auto& x:damage)order.push_back(&x);
+    std::stable_sort(order.begin(),order.end(),[](const auto* a,const auto* b){return a->object!=b->object?a->object<b->object:a->id<b->id;});
+    {auto* w=fledge::rowEnd(blows,5*order.size());for(const auto* x:order)fledge::rowWrite(w,x->id,x->object,x->type,x->amount,!physBounded(x->position));}
+    if(!fledge::stepBreaking(things,now,blows,events,falls))return out;
+    auto& r=out.emplace();r.events.reserve(events.size()/3);r.debris.reserve(falls.size()/5);
+    for(std::size_t i=0;i<events.size();i+=3){const auto& x=*order[std::size_t(events[i+1])];r.events.push_back({InteractionEventKind(events[i]),x.object,x.source,events[i+2],0,x.position});}
+    for(std::size_t i=0;i<falls.size();i+=5){const auto& x=*order[std::size_t(falls[i])];r.debris.push_back({x.object,falls[i+1],falls[i+2],uint32_t(falls[i+3]),x.position,uint64_t(falls[i+4])});}
+    const int64_t* w=now.data();for(auto& [id,x]:state.objects){(void)id;x={w[1],w[2],w[3],w[4]!=0};w+=5;}
+    state.lastTick=tick;state.initialized=true;return out;
 }
 }

@@ -9,28 +9,8 @@ namespace nemi::terraweave {
 // Use the complete committed sparse contact field, not visible tiles,
 // cameras, or collision residency. Include the same conservative support
 // halo as SnowTrackLattice interpolation and dirty notification.
-inline std::shared_ptr<const SnowRefinementPlan> freezeSnowRefinementPlan(
-        const SnowHeightField& field,uint32_t base,int32_t tileMetres,
-        SnowRefinementConfig config){
-    auto plan=std::make_shared<SnowRefinementPlan>();
-    if(!field.valid()||!initSnowRefinementPlan(base,tileMetres,config,*plan))return {};
-    const auto n=field.tracks.subdivisions;
-    if(field.tracks.depressions.empty())return plan;
-    if(n<2||n>1024||field.cellMetres<=0||
-       field.tracks.depressions.size()>physis::snowContactMaxTracks)return {};
-    const int64_t step=int64_t(field.cellMetres)*100;
-    const int64_t limit=snowRefinementWorldLimitCm*int64_t(n)/step+4;
-    const auto bound=[&](int64_t p,int64_t delta){
-        return SnowRefinementPlan::floor((2*p+delta)*step,2*int64_t(n));
-    };
-    for(const auto& [key,depth]:field.tracks.depressions){
-        if(!depth)continue;
-        if(key.first< -limit||key.first>limit||key.second< -limit||key.second>limit)continue;
-        if(!markSnowRefinementRect(*plan,bound(key.first,-1)-1,bound(key.second,-1)-1,
-                                        bound(key.first,3)+2,bound(key.second,3)+2))return {};
-    }
-    return plan->valid()?plan:nullptr;
-}
+std::shared_ptr<const SnowRefinementPlan> freezeSnowRefinementPlan(
+        const SnowHeightField& field,uint32_t base,int32_t tileMetres,SnowRefinementConfig config);
 class SnowTerrainBinding {
 public:
     using Exclusive=std::function<bool()>;

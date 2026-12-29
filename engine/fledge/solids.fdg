@@ -1,425 +1,403 @@
-// Joins, cuts and breaks closed meshes of triangles. The engine's modeling library uses it when a model is built.
+// What bodies run into: boxes and triangles by id, and the first of them that a moving box meets. Which are near is a
+// question for spatial/cells, whose boxes are the bounds in steps of 1/65536.
 
-use geometry/exact
-use math
+use real
+use space
+use spatial
+use spatial/cells
 
-const _NEAR: f32 = 0.00001
-const _MOST_SPLITS = 2000000
-const _MOST_DEPTH = 256
-const _MOST_POINTS = 500000
-
-value struct Vec3 {
-	x, y, z: f32
+struct Solids[T] {
+	near: cells.Cells
+	row: {long: int} // of an id
+	ids: [long]
+	born: [u64] // a number that no other solid had, for who wants to know whether it is still the same one
+	face: [bool] // a triangle; its bounds are no ground to stand on
+	sides: [T] // 6 for each: the low corner, the high one
+	corners: [T] // 9 for each; of triangles only
+	widest: long // the largest side of a triangle so far, in steps
 }
 
-// A corner of a triangle. `source` is the corner of the input that gives what is not mixed at a cut.
-value struct Corner {
-	at, normal: Vec3
-	u, v: f32
-	source: int
+struct Sides[T] {
+	low, high: space.Three[T]
 }
 
-fn less(a, b: Vec3) -> Vec3 {
-	return Vec3 { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+struct Face[T] {
+	a, b, c: space.Three[T]
 }
 
-fn times(a: Vec3, s: f32) -> Vec3 {
-	return Vec3 { x: a.x*s, y: a.y*s, z: a.z*s }
+struct Hit[T] {
+	id: long // 0: nothing
+	part: T // of the way, 0 to 1
+	normal: space.Three[T]
 }
 
-fn dot(a, b: Vec3) -> f32 {
-	return a.x*b.x+a.y*b.y+a.z*b.z
+// Who has the number of the solid now, and where it is to go. `born` 0: there is none yet.
+struct Move {
+	id: long
+	born: u64
 }
 
-fn cross(a, b: Vec3) -> Vec3 {
-	return Vec3 { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+const _FARTHEST: long = 1000000
+const _MOST_MOVES = 4096
+const _MOST_CELLS: long = 262144 // that all boxes of one call to `move` leave and enter
+const _CELLS_OF_ONE: long = 4096
+
+// `size` is the length of a cell in units.
+fn solids[T: real.Real](size: int, zero: T) -> Solids[T] {
+	let none_yet: [T] = []
+	let c = cells.cells(long(size>0 ? size : 32)*65536)!
+	return Solids { near: c, row: {}, ids: [], born: [], face: [], sides: none_yet, corners: [], widest: 0 }
 }
 
-fn length(a: Vec3) -> f32 {
-	return math.sqrt(dot(a, a))
+fn three[T: real.Real](v: [T], i: int) -> space.Three[T] = space.Three { x: v[i], y: v[i+1], z: v[i+2] }
+fn _point[T: real.Real](p: space.Three[T]) -> spatial.Point = spatial.Point { x: p.x.steps(), y: p.y.steps(), z: p.z.steps() }
+fn _box[T: real.Real](s: Sides[T]) -> spatial.Box = spatial.Box { low: _point(s.low), high: _point(s.high) }
+fn _of[T: real.Real](s: Solids[T], r: int) -> Sides[T] = Sides { low: three(s.sides, r*6), high: three(s.sides, r*6+3) }
+
+fn overlap[T: real.Real](a, b: Sides[T]) -> bool {
+	return a.low.x<=b.high.x&&a.high.x>=b.low.x&&a.low.y<=b.high.y&&a.high.y>=b.low.y&&a.low.z<=b.high.z&&a.high.z>=b.low.z
 }
 
-fn unit(a: Vec3) -> Vec3 {
-	let long = length(a)
-	return long>0.00000001 ? times(a, 1.0/long) : Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+fn _inside[T: real.Real](p: space.Three[T]) -> bool {
+	let most = p.x.whole(_FARTHEST)
+	let least = p.x.whole(-_FARTHEST)
+	return !(p.x<least||p.x>most||p.y<least||p.y>most||p.z<least||p.z>most)
 }
 
-fn between(a, b: Vec3, t: f32) -> Vec3 {
-	return Vec3 { x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t, z: a.z+(b.z-a.z)*t }
+fn valid[T: real.Real](s: Sides[T]) -> bool {
+	return _inside(s.low)&&_inside(s.high)&&!(s.low.x>=s.high.x||s.low.y>=s.high.y||s.low.z>=s.high.z)
 }
 
-fn _mix(a, b: Corner, t: f32) -> Corner {
-	return Corner { at: between(a.at, b.at, t), normal: unit(between(a.normal, b.normal, t)), u: a.u+(b.u-a.u)*t, v: a.v+(b.v-a.v)*t, source: a.source }
+fn born[T: real.Real](s: Solids[T], id: long) -> u64 = has(s.row, id) ? s.born[s.row[id]] : 0
+
+fn _write[T: real.Real](s: Solids[T], r: int, b: Sides[T]) {
+	s.sides[r*6] = b.low.x
+	s.sides[r*6+1] = b.low.y
+	s.sides[r*6+2] = b.low.z
+	s.sides[r*6+3] = b.high.x
+	s.sides[r*6+4] = b.high.y
+	s.sides[r*6+5] = b.high.z
 }
 
-// Too small to have a direction.
-fn _flat(a, b, c: Corner) -> bool {
-	return length(cross(less(b.at, a.at), less(c.at, a.at)))<_NEAR*_NEAR
-}
-
-// A flat convex piece of a surface on the plane where `normal` times a point is `far`. It never changes.
-struct _Piece {
-	corners: [Corner]
-	normal: Vec3
-	far: f32
-}
-
-fn _turned(p: _Piece) -> _Piece {
-	let corners: [Corner] = []
-	for i in 0..len(p.corners) {
-		var c = p.corners[len(p.corners)-1-i]
-		c.normal = times(c.normal, -1.0)
-		push(corners, c)
+fn _keep[T: real.Real](s: Solids[T], id: long, b: Sides[T], number: u64) -> int {
+	if !has(s.row, id) {
+		let nothing = b.low.x.whole(0)
+		s.row[id] = len(s.ids)
+		push(s.ids, id)
+		push(s.born, 0)
+		push(s.face, false)
+		for _ in 0..6 { push(s.sides, nothing) }
+		for _ in 0..9 { push(s.corners, nothing) }
 	}
-	return _Piece { corners: corners, normal: times(p.normal, -1.0), far: -p.far }
+	let r = s.row[id]
+	s.born[r] = number
+	s.face[r] = false
+	_write(s, r, b)
+	assert cells.put(s.near, id, _box(b))
+	return r
 }
 
-// How much work is done, and room for the sides of the corners of one piece.
-struct _Work {
-	splits: int
-	far: [f32]
+// A box, in place of what had this id; false if it is not one, and then nothing changes.
+fn put[T: real.Real](s: Solids[T], id: long, b: Sides[T], number: u64) -> bool {
+	if id==0||!valid(b) { return false }
+	_keep(s, id, b, number)
+	return true
 }
 
-// A tree of planes. Each node holds the pieces on its plane.
-struct _Tree {
-	set: bool
-	normal: Vec3
-	far: f32
-	pieces: [_Piece]
-	front, back: _Tree?
-}
-
-fn _tree() -> _Tree {
-	return _Tree { set: false, normal: Vec3 { x: 0.0, y: 0.0, z: 0.0 }, far: 0.0, pieces: [], front: none, back: none }
-}
-
-// Puts a piece, or its two parts, in front of the plane of the node or behind it. One on the plane goes to `same` or
-// `opposite`, by its direction.
-fn _split(t: _Tree, p: _Piece, same, opposite, front, back: [_Piece], w: _Work) -> ! {
-	w.splits++
-	if w.splits>=_MOST_SPLITS { fail("CSG work budget exceeded") }
-	while len(w.far)<len(p.corners) { push(w.far, 0.0) }
-	var before = false
-	var behind = false
-	for i in 0..len(p.corners) {
-		let d = dot(t.normal, p.corners[i].at)-t.far
-		w.far[i] = d
-		if d<-_NEAR { behind = true } else if d>_NEAR { before = true }
-	}
-	if !before&&!behind {
-		push(dot(t.normal, p.normal)>0.0 ? same : opposite, p)
-		return
-	}
-	if !behind {
-		push(front, p)
-		return
-	}
-	if !before {
-		push(back, p)
-		return
-	}
-	let a: [Corner] = []
-	let b: [Corner] = []
-	let n = len(p.corners)
-	for i in 0..n {
-		let j = i+1==n ? 0 : i+1
-		let c = p.corners[i]
-		let di = w.far[i]
-		let dj = w.far[j]
-		if !(di<-_NEAR) { push(a, c) }
-		if !(di>_NEAR) { push(b, c) }
-		if (di>_NEAR&&dj<-_NEAR)||(di<-_NEAR&&dj>_NEAR) {
-			let next = p.corners[j]
-			let cut = _mix(c, next, (t.far-dot(t.normal, c.at))/dot(t.normal, less(next.at, c.at)))
-			push(a, cut)
-			push(b, cut)
-		}
-	}
-	if len(a)>=3 { push(front, _Piece { corners: a, normal: p.normal, far: p.far }) }
-	if len(b)>=3 { push(back, _Piece { corners: b, normal: p.normal, far: p.far }) }
-}
-
-fn _build(t: _Tree, list: [_Piece], depth: int, w: _Work) -> ! {
-	if depth>=_MOST_DEPTH { fail("CSG depth budget exceeded") }
-	if len(list)==0 { return }
-	if !t.set {
-		t.set = true
-		t.normal = list[0].normal
-		t.far = list[0].far
-	}
-	let front: [_Piece] = []
-	let back: [_Piece] = []
-	for p in list { _split(t, p, t.pieces, t.pieces, front, back, w)? }
-	if len(front)>0 {
-		let node = t.front??_tree()
-		t.front = node
-		_build(node, front, depth+1, w)?
-	}
-	if len(back)>0 {
-		let node = t.back??_tree()
-		t.back = node
-		_build(node, back, depth+1, w)?
-	}
-}
-
-// Adds the parts of `list` that are not inside the body of the tree to `out`.
-fn _clip(t: _Tree, list, out: [_Piece], w: _Work) -> ! {
-	if !t.set {
-		for p in list { push(out, p) }
-		return
-	}
-	let front: [_Piece] = []
-	let back: [_Piece] = []
-	for p in list { _split(t, p, front, back, front, back, w)? }
-	if let node = t.front {
-		_clip(node, front, out, w)?
-	} else {
-		for p in front { push(out, p) }
-	}
-	if let node = t.back { _clip(node, back, out, w)? }
-}
-
-fn _clip_to(t, other: _Tree, w: _Work) -> ! {
-	let kept: [_Piece] = []
-	_clip(other, t.pieces, kept, w)?
-	t.pieces = kept
-	if let node = t.front { _clip_to(node, other, w)? }
-	if let node = t.back { _clip_to(node, other, w)? }
-}
-
-fn _invert(t: _Tree) {
-	t.pieces = map(t.pieces, _turned)
-	t.normal = times(t.normal, -1.0)
-	t.far = -t.far
-	if let node = t.front { _invert(node) }
-	if let node = t.back { _invert(node) }
-	let front = t.front
-	t.front = t.back
-	t.back = front
-}
-
-fn _all(t: _Tree, out: [_Piece]) {
-	for p in t.pieces { push(out, p) }
-	if let node = t.front { _all(node, out) }
-	if let node = t.back { _all(node, out) }
-}
-
-fn _pieces(corners: [Corner]) -> [_Piece] {
-	let out: [_Piece] = []
-	for i in 0..len(corners)/3 {
-		let a = corners[i*3]
-		let b = corners[i*3+1]
-		let c = corners[i*3+2]
-		if _flat(a, b, c) { continue }
-		let normal = unit(cross(less(b.at, a.at), less(c.at, a.at)))
-		push(out, _Piece { corners: [a, b, c], normal: normal, far: dot(normal, a.at) })
-	}
-	return out
-}
-
-fn _add(t, other: _Tree, w: _Work) -> ! {
-	let all: [_Piece] = []
-	_all(other, all)
-	_build(t, all, 0, w)?
-}
-
-// The surface of both bodies together (operation 0), of the first without the second (1) or of what they share (2).
-// Three corners for each triangle, in the input too.
-fn combine(first, second: [Corner], operation: int) -> [Corner]! {
-	let w = _Work { splits: 0, far: [] }
-	let a = _tree()
-	let b = _tree()
-	_build(a, _pieces(first), 0, w)?
-	_build(b, _pieces(second), 0, w)?
-	if operation==2 {
-		_invert(a)
-		_clip_to(b, a, w)?
-		_invert(b)
-		_clip_to(a, b, w)?
-		_clip_to(b, a, w)?
-	} else {
-		if operation==1 { _invert(a) }
-		_clip_to(a, b, w)?
-		_clip_to(b, a, w)?
-		_invert(b)
-		_clip_to(b, a, w)?
-		_invert(b)
-	}
-	_add(a, b, w)?
-	if operation!=0 { _invert(a) }
-	let all: [_Piece] = []
-	_all(a, all)
-	let out: [Corner] = []
-	for p in all {
-		for i in 1..len(p.corners)-1 {
-			if _flat(p.corners[0], p.corners[i], p.corners[i+1]) { continue }
-			push(out, p.corners[0])
-			push(out, p.corners[i])
-			push(out, p.corners[i+1])
-			if len(out)>_MOST_POINTS { fail("CSG output budget exceeded") }
-		}
-	}
-	return out
-}
-
-fn _part(p: Vec3, axis: int) -> f32 {
-	return axis==0 ? p.x : axis==1 ? p.y : p.z
-}
-
-fn _with(p: Vec3, axis: int, value: f32) -> Vec3 {
-	return Vec3 { x: axis==0 ? value : p.x, y: axis==1 ? value : p.y, z: axis==2 ? value : p.z }
-}
-
-// What lies in front of the plane where the axis is `at`: on its higher side if `side` is 1, on the lower if it is -1.
-// What is nearer than `slack` counts as on the plane. At the plane a normal that is nearly in it is put into it, so
-// that the part and its mirror image join without an edge.
-fn half(corners: [Corner], axis: int, at, side, slack: f32) -> [Corner] {
-	let out: [Corner] = []
-	let far: [f32] = array(3, 0.0)
-	let piece: [Corner] = []
-	for t in 0..len(corners)/3 {
-		for k in 0..3 {
-			let d = side*(_part(corners[t*3+k].at, axis)-at)
-			far[k] = abs(d)<=slack ? 0.0 : d
-		}
-		if far[0]<=0.0&&far[1]<=0.0&&far[2]<=0.0 { continue }
-		while len(piece)>0 { pop(piece) }
-		for k in 0..3 {
-			let next = (k+1)%3
-			var c = corners[t*3+k]
-			if far[k]>0.0 {
-				push(piece, c)
-			} else if far[k]==0.0 {
-				c.at = _with(c.at, axis, at)
-				push(piece, c)
+fn put_face[T: real.Real](s: Solids[T], id: long, f: Face[T], number: u64) -> bool {
+	if id==0 { return false }
+	match bounds(f) {
+		none { return false }
+		b {
+			let r = _keep(s, id, b, number)
+			s.face[r] = true
+			var i = r*9
+			for p in [f.a, f.b, f.c] {
+				s.corners[i] = p.x
+				s.corners[i+1] = p.y
+				s.corners[i+2] = p.z
+				i += 3
 			}
-			if (far[k]>0.0&&far[next]<0.0)||(far[k]<0.0&&far[next]>0.0) {
-				var cut = _mix(corners[t*3+k], corners[t*3+next], far[k]/(far[k]-far[next]))
-				cut.at = _with(cut.at, axis, at)
-				push(piece, cut)
-			}
-		}
-		for k in 1..len(piece)-1 {
-			push(out, piece[0])
-			push(out, piece[k])
-			push(out, piece[k+1])
+			s.widest = max(s.widest, max((b.high.x-b.low.x).steps(), max((b.high.y-b.low.y).steps(), (b.high.z-b.low.z).steps())))
 		}
 	}
-	for i in 0..len(out) {
-		var c = out[i]
-		if _part(c.at, axis)!=at||abs(_part(c.normal, axis))>=0.5 { continue }
-		c.normal = unit(_with(c.normal, axis, 0.0))
-		out[i] = c
+	return true
+}
+
+fn erase[T: real.Real](s: Solids[T], id: long) -> bool {
+	if !has(s.row, id) { return false }
+	let r = s.row[id]
+	let last = len(s.ids)-1
+	if r!=last {
+		s.ids[r] = s.ids[last]
+		s.born[r] = s.born[last]
+		s.face[r] = s.face[last]
+		for i in 0..6 { s.sides[r*6+i] = s.sides[last*6+i] }
+		for i in 0..9 { s.corners[r*9+i] = s.corners[last*9+i] }
+		s.row[s.ids[r]] = r
 	}
+	pop(s.ids)
+	pop(s.born)
+	pop(s.face)
+	for _ in 0..6 { pop(s.sides) }
+	for _ in 0..9 { pop(s.corners) }
+	remove(s.row, id)
+	return cells.erase(s.near, id)
+}
+
+// How many cells a box is in; 0 for one that is kept apart as too large.
+fn _cells_of[T: real.Real](s: Solids[T], b: Sides[T]) -> long {
+	var n: long = 1
+	for a in 0..3 {
+		let d = cell(s, spatial.along(_point(b.high), a))-cell(s, spatial.along(_point(b.low), a))+1
+		if d<=0||d>_CELLS_OF_ONE { return 0 }
+		n *= d
+		if n>_CELLS_OF_ONE { return 0 }
+	}
+	return n
+}
+
+fn cell[T: real.Real](s: Solids[T], steps: long) -> long {
+	let q = steps/s.near.size
+	return steps%s.near.size<0 ? q-1 : q
+}
+
+// Whether `move` may do all of this: no id twice, each as it was when the caller looked, no triangles, not too much at once.
+fn may_move[T: real.Real](s: Solids[T], moves: [Move], to: [T]) -> bool {
+	if len(moves)>_MOST_MOVES { return false }
+	let seen: {long: bool} = {}
+	var total: long = 0
+	for m, i in moves {
+		let b = Sides { low: three(to, i*6), high: three(to, i*6+3) }
+		if m.id==0||has(seen, m.id)||born(s, m.id)!=m.born||!valid(b) { return false }
+		seen[m.id] = true
+		total += _cells_of(s, b)
+		if has(s.row, m.id) {
+			let r = s.row[m.id]
+			if s.face[r] { return false }
+			total += _cells_of(s, _of(s, r))
+		}
+		if total>_MOST_CELLS { return false }
+	}
+	return true
+}
+
+// Moves or adds boxes; the first in the order of ids gets `number`, the next one the number behind it.
+fn move[T: real.Real](s: Solids[T], moves: [Move], to: [T], number: u64) {
+	let order = range(0, len(moves))
+	sort_by(order, (a, b) => moves[a].id<moves[b].id)
+	for i, k in order { _keep(s, moves[i].id, Sides { low: three(to, i*6), high: three(to, i*6+3) }, number+u64(k)) }
+}
+
+// The solids whose bounds meet `b`, by id.
+fn query[T: real.Real](s: Solids[T], b: Sides[T]) -> [long] {
+	let box = _box(b)
+	if spatial.valid(box) { return cells.query(s.near, box) }
+	return _literally(s, b)
+}
+
+// Bounds that stand on their head meet what the comparisons say.
+fn _literally[T: real.Real](s: Solids[T], b: Sides[T]) -> [long] {
+	let out: [long] = []
+	for id, r in s.ids {
+		if overlap(b, _of(s, r)) { push(out, id) }
+	}
+	sort(out)
 	return out
 }
 
-// A corner of a flat side of a cell. The corners of a side follow each other around it, the sides of a cell and the
-// cells as well. `neighbour` is the cell behind the side, or -1 where the box ends.
-value struct Rim {
-	at: exact.Spot
-	area: f64 // of the side
-	cell, side, neighbour: int
+fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	// divided first, so that short sides keep their direction
+	let most = real.most(real.size(v.x), real.most(real.size(v.y), real.size(v.z)))
+	if most.steps()==0 { return space.Three { x: most.whole(0), y: most.whole(0), z: most.whole(0) } }
+	let s = space.over(v, most)
+	return space.over(s, space.dot(s, s).root())
 }
 
-struct _Side {
-	spots: [exact.Spot]
-	neighbour: int
+// Sides of a face that `bounds` accepts fit: the products are long.
+fn _normal[T: real.Real](f: Face[T]) -> space.Three[T] {
+	let u = _point(space.gap(f.b, f.a))
+	let v = _point(space.gap(f.c, f.a))
+	let x = u.y*v.z-u.z*v.y
+	let y = u.z*v.x-u.x*v.z
+	let z = u.x*v.y-u.y*v.x
+	let d = max(1, max(abs(x), max(abs(y), abs(z)))/65536)
+	let one = f.a.x
+	return _unit(space.Three { x: one.from_steps(x/d), y: one.from_steps(y/d), z: one.from_steps(z/d) })
 }
 
-fn _plus64(a, b: exact.Spot) -> exact.Spot {
-	return exact.Spot { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn _least3[T: real.Real](a, b, c: T) -> T = real.least(a, real.least(b, c))
+fn _most3[T: real.Real](a, b, c: T) -> T = real.most(a, real.most(b, c))
+
+// The bounds of a triangle; none if it is too large, too far out or has no area.
+fn bounds[T: real.Real](f: Face[T]) -> Sides[T]? {
+	for p in [f.a, f.b, f.c] {
+		if !_inside(p) { return none }
+	}
+	let one = f.a.x
+	for e in [space.gap(f.b, f.a), space.gap(f.c, f.a)] {
+		if real.size(e.x)>one.whole(4096)||real.size(e.y)>one.whole(20000)||real.size(e.z)>one.whole(4096) { return none }
+	}
+	let n = _normal(f)
+	let nothing = one.whole(0)
+	if n.x==nothing&&n.y==nothing&&n.z==nothing { return none }
+	let low = space.Three { x: _least3(f.a.x, f.b.x, f.c.x), y: _least3(f.a.y, f.b.y, f.c.y), z: _least3(f.a.z, f.b.z, f.c.z) }
+	let high = space.Three { x: _most3(f.a.x, f.b.x, f.c.x), y: _most3(f.a.y, f.b.y, f.c.y), z: _most3(f.a.z, f.b.z, f.c.z) }
+	let step = one.from_steps(1)
+	let b = Sides { low: low, high: space.Three { x: low.x==high.x ? high.x+step : high.x, y: low.y==high.y ? high.y+step : high.y, z: low.z==high.z ? high.z+step : high.z } }
+	if !_inside(b.low)||!_inside(b.high) { return none }
+	return b
 }
 
-fn _times64(a: exact.Spot, s: f64) -> exact.Spot {
-	return exact.Spot { x: a.x*s, y: a.y*s, z: a.z*s }
+// What a way has still open of the two ends of an interval along one axis.
+struct _Way[T] {
+	enter, leave: T
+	normal: space.Three[T]
 }
 
-fn _cross64(a, b: exact.Spot) -> exact.Spot {
-	return exact.Spot { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
-}
-
-fn _length64(a: exact.Spot) -> f64 {
-	return math.sqrt(exact.dot(a, a))
-}
-
-fn _box(low, high: exact.Spot) -> [_Side] {
-	let at: fn(int) -> exact.Spot = i => exact.Spot { x: i&1!=0 ? high.x : low.x, y: i&2!=0 ? high.y : low.y, z: i&4!=0 ? high.z : low.z }
-	return map([[0, 2, 6, 4], [1, 5, 7, 3], [0, 4, 5, 1], [2, 3, 7, 6], [0, 1, 3, 2], [4, 6, 7, 5]], s => _Side { spots: map(s, at), neighbour: -1 })
-}
-
-value struct _Around {
-	angle: f64
-	at: exact.Spot
-}
-
-// The part of the cell where `normal` times a place is at most `far`. The new side leads to `neighbour`.
-fn _halved(cell: [_Side], normal: exact.Spot, far: f64, neighbour: int) -> [_Side] {
-	let out: [_Side] = []
-	let cut: [exact.Spot] = []
-	for side in cell {
-		let kept: [exact.Spot] = []
-		let n = len(side.spots)
-		for i in 0..n {
-			let a = side.spots[i]
-			let b = side.spots[(i+1)%n]
-			let da = exact.dot(normal, a)-far
-			let db = exact.dot(normal, b)-far
-			if da<=0.0 { push(kept, a) }
-			if (da<0.0&&db>0.0)||(da>0.0&&db<0.0) {
-				let x = _plus64(a, _times64(exact.less(b, a), da/(da-db)))
-				push(kept, x)
-				push(cut, x)
-			} else if da==0.0 {
-				push(cut, a)
-			}
+// A point that goes from `p` along `d` against a box; starting inside counts, at part 0.
+fn against_box[T: real.Real](p, d: space.Three[T], b: Sides[T], id: long) -> Hit[T]? {
+	let nothing = p.x.whole(0)
+	let one = p.x.whole(1)
+	var enter = nothing
+	var leave = one
+	var axis = -1
+	var ahead = false
+	for a in 0..3 {
+		let q = a==0 ? p.x : a==1 ? p.y : p.z
+		let v = a==0 ? d.x : a==1 ? d.y : d.z
+		let low = a==0 ? b.low.x : a==1 ? b.low.y : b.low.z
+		let high = a==0 ? b.high.x : a==1 ? b.high.y : b.high.z
+		if v==nothing {
+			if q<low||q>high { return none }
+			continue
 		}
-		if len(kept)>=3 { push(out, _Side { spots: kept, neighbour: side.neighbour }) }
+		var first = (low-q)/v
+		var last = (high-q)/v
+		let turned = first>last
+		if turned {
+			let t = first
+			first = last
+			last = t
+		}
+		if first>=enter {
+			enter = first
+			axis = a
+			ahead = turned
+		}
+		leave = real.least(leave, last)
+		if enter>leave { return none }
 	}
-	if len(cut)<3 { return out }
-	var middle = exact.Spot { x: 0.0, y: 0.0, z: 0.0 }
-	for p in cut { middle = _plus64(middle, p) }
-	middle = _times64(middle, 1.0/f64(len(cut)))
-	var u = _cross64(normal, abs(normal.x)<0.9 ? exact.Spot { x: 1.0, y: 0.0, z: 0.0 } : exact.Spot { x: 0.0, y: 1.0, z: 0.0 })
-	u = _times64(u, 1.0/_length64(u))
-	let v = _cross64(normal, u)
-	let around = map(cut, p => _Around { angle: math.atan2(exact.dot(exact.less(p, middle), v), exact.dot(exact.less(p, middle), u)), at: p })
-	sort_by(around, a => a.angle)
-	let lid: [exact.Spot] = []
-	for a in around {
-		if len(lid)==0||_length64(exact.less(a.at, lid[len(lid)-1]))>0.000000001 { push(lid, a.at) }
-	}
-	if len(lid)>2&&_length64(exact.less(lid[0], lid[len(lid)-1]))<=0.000000001 { pop(lid) }
-	if len(lid)>=3 { push(out, _Side { spots: lid, neighbour: neighbour }) }
-	return out
+	if leave<nothing||enter>one { return none }
+	let n = ahead ? one : p.x.whole(-1)
+	return Hit { id: id, part: enter, normal: space.Three { x: axis==0 ? n : nothing, y: axis==1 ? n : nothing, z: axis==2 ? n : nothing } }
 }
 
-fn _area(spots: [exact.Spot]) -> f64 {
-	var sum = exact.Spot { x: 0.0, y: 0.0, z: 0.0 }
-	for i in 1..len(spots)-1 {
-		sum = _plus64(sum, _cross64(exact.less(spots[i], spots[0]), exact.less(spots[i+1], spots[0])))
+// A box that goes from `p` along `d` against a triangle, by the 13 axes that can part them.
+fn against_face[T: real.Real](p, d, half: space.Three[T], f: Face[T], id: long) -> Hit[T]? {
+	// close to the box all numbers stay small
+	let a = space.gap(f.a, p)
+	let b = space.gap(f.b, p)
+	let c = space.gap(f.c, p)
+	let nothing = p.x.whole(0)
+	let one = p.x.whole(1)
+	let back = p.x.whole(-1)
+	let slack = p.x.from_steps(8)
+	let basis = [space.Three { x: one, y: nothing, z: nothing }, space.Three { x: nothing, y: one, z: nothing }, space.Three { x: nothing, y: nothing, z: one }]
+	let edges = [_unit(space.gap(f.b, f.a)), _unit(space.gap(f.c, f.b)), _unit(space.gap(f.a, f.c))]
+	var enter = back
+	var leave = one
+	var normal = space.Three { x: nothing, y: nothing, z: nothing }
+	var edge = false
+	for k in 0..13 {
+		let axis = k<3 ? basis[k] : k==3 ? _normal(f) : space.cross(edges[(k-4)/3], basis[(k-4)%3])
+		if space.dot(axis, axis).steps()<=1 { continue }
+		let x = space.dot(a, axis)
+		let y = space.dot(b, axis)
+		let z = space.dot(c, axis)
+		let reach = real.size(axis.x)*half.x+real.size(axis.y)*half.y+real.size(axis.z)*half.z
+		let low = _least3(x, y, z)-reach
+		let high = _most3(x, y, z)+reach
+		let v = space.dot(d, axis)
+		if low>=nothing||high<=nothing { edge = true }
+		if v.steps()==0 {
+			if low>nothing||high<nothing { return none }
+			continue
+		}
+		let one_end = low/v
+		let other = high/v
+		let turned = one_end>other
+		let first = turned ? other : one_end
+		if first>enter {
+			enter = first
+			normal = turned ? axis : space.scaled(axis, back)
+		}
+		// The normal, or an edge along it, has an interval without width whose ends come from two rounded axes: a few
+		// steps between them part nothing.
+		leave = real.least(leave, turned ? one_end : other)
+		if enter>leave+slack { return none }
 	}
-	return _length64(sum)*0.5
+	if leave<nothing||enter>one { return none }
+	// what only touches the ground may go along it
+	if enter<nothing&&edge { return none }
+	var n = _unit(normal)
+	if space.dot(n, n)==nothing {
+		if edge { return none }
+		n = basis[1]
+	}
+	return Hit { id: id, part: real.most(nothing, enter), normal: n }
 }
 
-// For each site the part of the box that is nearer to it than to any other.
-fn cells(low, high: exact.Spot, sites: [exact.Spot]) -> [Rim] {
-	let out: [Rim] = []
-	for i in 0..len(sites) {
-		var cell = _box(low, high)
-		for j in 0..len(sites) {
-			if len(cell)<4 { break }
-			if i==j { continue }
-			let way = exact.less(sites[j], sites[i])
-			let long = _length64(way)
-			if long<0.000000001 { continue }
-			let normal = _times64(way, 1.0/long)
-			cell = _halved(cell, normal, exact.dot(normal, _times64(_plus64(sites[i], sites[j]), 0.5)), j)
-		}
-		for k in 0..len(cell) {
-			let area = _area(cell[k].spots)
-			for p in cell[k].spots { push(out, Rim { at: p, area: area, cell: i, side: k, neighbour: cell[k].neighbour }) }
+fn _face[T: real.Real](s: Solids[T], r: int) -> Face[T] = Face { a: three(s.corners, r*9), b: three(s.corners, r*9+3), c: three(s.corners, r*9+6) }
+
+fn _against[T: real.Real](s: Solids[T], r: int, p, d, half: space.Three[T]) -> Hit[T]? {
+	if s.face[r] { return against_face(p, d, half, _face(s, r), s.ids[r]) }
+	let b = _of(s, r)
+	return against_box(p, d, Sides { low: space.gap(b.low, half), high: space.plus(b.high, half) }, s.ids[r])
+}
+
+// One solid alone.
+fn cast_one[T: real.Real](s: Solids[T], id: long, p, d, half: space.Three[T]) -> Hit[T]? = has(s.row, id) ? _against(s, s.row[id], p, d, half) : none
+
+fn _way[T: real.Real](s: Solids[T], p, end, half: space.Three[T]) -> [long] {
+	let from = _point(p)
+	let to = _point(end)
+	let h = _point(half)
+	// The numbers of a hit are rounded: to 1/65536 of the way, and of the distance to a corner.
+	let way = max(abs(to.x-from.x), max(abs(to.y-from.y), abs(to.z-from.z)))
+	let slack = (way+s.widest>>10)+4096
+	let widest = max(abs(h.x), max(abs(h.y), abs(h.z)))
+	if min(h.x, min(h.y, h.z))>=0&&spatial.valid(spatial.at(from))&&spatial.valid(spatial.at(to))&&widest<spatial.LIMIT/4&&way<spatial.LIMIT/4 {
+		return cells.swept(s.near, from, to, spatial.Point { x: h.x+slack, y: h.y+slack, z: h.z+slack })
+	}
+	return query(s, Sides { low: space.Three { x: real.least(p.x, end.x)-half.x, y: real.least(p.y, end.y)-half.y, z: real.least(p.z, end.z)-half.z }, high: space.Three { x: real.most(p.x, end.x)+half.x, y: real.most(p.y, end.y)+half.y, z: real.most(p.z, end.z)+half.z } })
+}
+
+// The first solid that a box of half the size `half` meets on its way from `p` along `d`; of several the lowest id.
+fn cast[T: real.Real](s: Solids[T], p, d, half: space.Three[T]) -> Hit[T]? {
+	let end = space.plus(p, d)
+	let around = Sides { low: space.Three { x: real.least(p.x, end.x)-half.x, y: real.least(p.y, end.y)-half.y, z: real.least(p.z, end.z)-half.z }, high: space.Three { x: real.most(p.x, end.x)+half.x, y: real.most(p.y, end.y)+half.y, z: real.most(p.z, end.z)+half.z } }
+	let box = _box(around)
+	var best: Hit[T]? = none
+	for id in _way(s, p, end, half) {
+		if spatial.valid(box)&&!spatial.overlap(s.near.boxes[id], box) { continue }
+		if let h = _against(s, s.row[id], p, d, half) {
+			var first = true
+			if let b = best { first = h.part<b.part }
+			if first { best = h }
 		}
 	}
-	return out
+	return best
+}
+
+fn blocked[T: real.Real](s: Solids[T], b: Sides[T]) -> bool {
+	let half = b.low.x.ratio(1, 2)
+	let nothing = b.low.x.whole(0)
+	let middle = space.scaled(space.plus(b.low, b.high), half)
+	let reach = space.scaled(space.gap(b.high, b.low), half)
+	for id in query(s, b) {
+		let r = s.row[id]
+		if !s.face[r]||against_face(middle, space.Three { x: nothing, y: nothing, z: nothing }, reach, _face(s, r), id)!=none { return true }
+	}
+	return false
 }

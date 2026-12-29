@@ -1,0 +1,1000 @@
+// Shores as triangles (docs/water.md, "Look"): quays with their railing, steps, lamps and benches, cliffs with stones at their foot, beaches with their
+// things, natural banks, and foam. Everything is made in pieces of 32 x 32 cells, a part for each material, with smooth normals on rock and sand.
+//
+// GPU-TWIN: exempt, made when a map is loaded or its ground changes.
+use math
+use model_draft
+use road_shapes
+use tile_noise
+use view_shores
+
+const _PIECE: f32 = 32.0
+const _PI: f32 = 3.1415927
+
+// Materials: those of roads (RoadView::Mat), and those of shores (GameShoreView::Mat).
+const _CONCRETE = 1
+const _GRASS = 6
+const _CURB = 7
+const _METAL = 10
+const _WOOD = 11
+const _SOIL = 15
+const _STONE = 100
+const _ROCK = 101
+const _SAND = 102
+const _FOAM = 103
+const _CANVAS = 104
+const _PAINT = 105
+const _GAP = 70 // between both in the lists here
+const _KINDS = 36
+
+fn material(surface: str) -> int {
+	return match surface {
+		"rock" => _ROCK
+		"sand" => _SAND
+		"paving" => 3
+		"concrete" => _CONCRETE
+		"cobble" => 2
+		"grass" => _GRASS
+		"soil"|"dirt" => _SOIL
+		"gravel" => 4
+		"asphalt" => 0
+		"wood" => _WOOD
+		_ => _STONE
+	}
+}
+
+// What stands along a shore. `model`: not one of the shapes here.
+value struct ShoreThing {
+	spacing, phase, offset, scale: f32
+	model: bool
+}
+
+value struct ShoreBank {
+	first, count, segments, segment_count: int
+	body, side: int
+	long_: f32
+}
+
+value struct ShoreSegment {
+	from, to: f32
+	kind, side: int
+}
+
+// Triangles of one material in a piece; `piece` -1 is the foam of all.
+value struct ShorePart {
+	piece, material, vertices, corners: int
+	low_x, low_y, low_z, high_x, high_y, high_z: f32
+}
+
+// Where a model stands: three axes, then the place.
+value struct ShorePlace {
+	thing: int
+	ax, ay, az, bx, by, bz, cx, cy, cz, x, y, z: f32
+}
+
+value struct ShoreCorners {
+	count, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: int
+}
+
+struct ShoreTaker {
+	part: fn(ShorePart)
+	corners: fn(ShoreCorners)
+	place: fn(ShorePlace)
+}
+
+struct Shores {
+	points: [view_shores.ShorePoint]
+	banks: [ShoreBank]
+	segments: [ShoreSegment]
+	looks: [view_shores.ShoreLook]
+	things: [ShoreThing]
+	names: [str] // of their shapes
+	ground: fn(f32, f32) -> f32
+	uneven: bool // else there is no `ground`
+	metre, water: f32
+}
+
+struct _Pile {
+	vs: [model_draft.DraftVertex]
+	corners: [int]
+}
+
+// A stone before it gets its size: a ball of 80 triangles.
+struct _Ball {
+	ways: [vec3]
+	corners: [int]
+	at: [int] // three for each way, for the noise
+}
+
+struct _Work {
+	s: Shores
+	metre, water: f32
+	names: {long: int}
+	keys: [long]
+	pieces: [[_Pile]]
+	foam: _Pile
+	key: long
+	now: int // the piece of `key`, or -1
+	turned: bool // the land is on the other side: turn all faces over
+	ball: _Ball
+	places: [ShorePlace] // of shapes
+}
+
+fn _pile() -> _Pile = _Pile { vs: [], corners: [] }
+
+fn _slot(mat: int) -> int = mat<_STONE ? mat : mat-_GAP
+
+fn _piece(w: _Work, x, z: f32) -> int {
+	let px = long(view_shores.whole(x/_PIECE))
+	let pz = long(view_shores.whole(z/_PIECE))
+	let key = unchecked((px<<32)^(pz&0xffffffff))
+	if w.now>=0&&key==w.key { return w.now }
+	w.key = key
+	w.now = get(w.names, key, -1)
+	if w.now>=0 { return w.now }
+	w.now = len(w.pieces)
+	w.names[key] = w.now
+	push(w.keys, key)
+	push(w.pieces, map(range(0, _KINDS), i => _pile()))
+	return w.now
+}
+
+// --- Colours ---------------------------------------------------------------------------------------------------------------------------------------
+
+fn _byte(x: f32) -> int = x<=0.0 ? 0 : x>=1.0 ? 255 : int(x*255.0+0.5)
+fn _rgb(r, g, b: f32) -> int = _byte(r)|_byte(g)<<8|_byte(b)<<16|-16777216
+
+fn _corner(x, y, z, seed: int) -> f32 = tile_noise.chance(x+seed*131, y*7+z*13, z+seed)
+
+fn _noise(x, y, z: f32, seed: int) -> f32 {
+	let xi = view_shores.whole(x)
+	let yi = view_shores.whole(y)
+	let zi = view_shores.whole(z)
+	let fx = x-f32(xi)
+	let fy = y-f32(yi)
+	let fz = z-f32(zi)
+	let u = fx*fx*(3.0-2.0*fx)
+	let v = fy*fy*(3.0-2.0*fy)
+	let low = _level(xi, yi, zi, seed, u, v, fy==0.0)
+	if fz==0.0 { return low }
+	return low+(_level(xi, yi, zi+1, seed, u, v, fy==0.0)-low)*(fz*fz*(3.0-2.0*fz))
+}
+
+fn _level(x, y, z, seed: int, u, v: f32, even: bool) -> f32 {
+	let a = _corner(x, y, z, seed)
+	let low = a+(_corner(x+1, y, z, seed)-a)*u
+	if even { return low }
+	let b = _corner(x, y+1, z, seed)
+	return low+(b+(_corner(x+1, y+1, z, seed)-b)*u-low)*v
+}
+
+// By the place in the world: patches of light, dark and warm rock over tens of metres, so that the picture does not seem to repeat; sand and soil get
+// dark under the water, as the bed of the lake is.
+fn _tint(w: _Work, mat: int, p: vec3) -> int {
+	if mat==_ROCK {
+		let x = p.x/w.metre
+		let y = p.y/w.metre
+		let z = p.z/w.metre
+		let big = _noise(x/23.0, y/9.0, z/23.0, 3)
+		let mid = _noise(x/6.0, y/3.0, z/6.0, 5)
+		let wave: f32 = math.sin(y*1.7+mid*3.0)
+		let layer = 0.5+0.5*wave
+		let k = 0.62+0.55*big+0.18*(mid-0.5)+0.08*(layer-0.5)
+		let warm = _noise(x/40.0, 0.0, z/40.0, 9)
+		return _rgb(k*(1.0+0.10*warm), k*(1.0+0.03*warm), k*(1.0-0.08*warm))
+	}
+	if mat==_SAND||mat==_SOIL {
+		let deep = max(0.0, w.water-p.y)/w.metre
+		let k = 1.0-0.55*view_shores.limit(deep/1.6, 0.0, 1.0)
+		let damp: f32 = deep>0.0 ? 1.0 : view_shores.limit(1.0-(p.y-w.water)/w.metre/0.35, 0.0, 1.0) // at the edge of the water
+		let g = k*(1.0-0.18*damp)*(0.92+0.16*_noise(p.x/w.metre/9.0, 0.0, p.z/w.metre/9.0, 4))
+		return _rgb(g*0.97, g, g*1.02)
+	}
+	return -1
+}
+
+// --- Faces -----------------------------------------------------------------------------------------------------------------------------------------
+
+fn _put(to: _Pile, p, n: vec3, u, v: f32, colour: int) {
+	push(to.vs, model_draft.DraftVertex { x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, u, v, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour, joints: 0, weights: 0 })
+}
+
+fn _six(to: _Pile, k: int) {
+	push(to.corners, k)
+	push(to.corners, k+1)
+	push(to.corners, k+2)
+	push(to.corners, k)
+	push(to.corners, k+2)
+	push(to.corners, k+3)
+}
+
+fn _front(a, b, c, d: vec3) -> vec3 {
+	let n = cross(b-a, d-a)
+	if dot(n, n)<1.0e-18 { return model_draft.unit(cross(c-b, a-b)) }
+	return model_draft.unit(n)
+}
+
+value struct _Uv {
+	u, v: f32
+}
+
+fn _quad(w: _Work, piece, mat: int, a, b, c, d: vec3, ta, tb, tc, td: _Uv) {
+	let to = w.pieces[piece][_slot(mat)]
+	let p = w.turned ? d : b
+	let q = w.turned ? b : d
+	let tp = w.turned ? td : tb
+	let tq = w.turned ? tb : td
+	let n = _front(a, p, c, q)
+	let k = len(to.vs)
+	_put(to, a, n, ta.u, ta.v, _tint(w, mat, a))
+	_put(to, p, n, tp.u, tp.v, _tint(w, mat, p))
+	_put(to, c, n, tc.u, tc.v, _tint(w, mat, c))
+	_put(to, q, n, tq.u, tq.v, _tint(w, mat, q))
+	_six(to, k)
+}
+
+fn _uv(u, v: f32) -> _Uv = _Uv { u, v }
+
+// Stands on `at`; its size along t, up and along n.
+fn _box(w: _Work, piece, mat: int, at, t, n: vec3, sx, sy, sz: f32) {
+	let x = t*(sx*0.5)
+	let z = n*(sz*0.5)
+	let top = at+vec3(0.0, sy, 0.0)
+	let u = sx/w.metre/4.0
+	let v = sy/w.metre/4.0
+	let a = _uv(0.0, 0.0)
+	let b = _uv(u, 0.0)
+	let c = _uv(u, v)
+	let d = _uv(0.0, v)
+	_quad(w, piece, mat, top-x-z, top-x+z, top+x+z, top+x-z, a, b, c, d)
+	_quad(w, piece, mat, at-x-z, at+x-z, top+x-z, top-x-z, a, b, c, d)
+	_quad(w, piece, mat, at+x+z, at-x+z, top-x+z, top+x+z, a, b, c, d)
+	_quad(w, piece, mat, at-x+z, at-x-z, top-x-z, top-x+z, a, b, c, d)
+	_quad(w, piece, mat, at+x-z, at+x+z, top+x+z, top+x-z, a, b, c, d)
+}
+
+fn _faces() -> [int] = [
+	0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+	3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
+]
+
+fn _middle(b: _Ball, known: {int: int}, i, j: int) -> int {
+	let key = min(i, j)*64+max(i, j)
+	let old = get(known, key, -1)
+	if old>=0 { return old }
+	push(b.ways, model_draft.unit((b.ways[i]+b.ways[j])*0.5))
+	known[key] = len(b.ways)-1
+	return len(b.ways)-1
+}
+
+fn _ball() -> _Ball {
+	let root: f32 = math.sqrt(5.0)
+	let t = (1.0+root)*0.5
+	let b = _Ball { ways: [], corners: [], at: [] }
+	for p in [
+		vec3(-1.0, t, 0.0), vec3(1.0, t, 0.0), vec3(-1.0, 0.0-t, 0.0), vec3(1.0, 0.0-t, 0.0), vec3(0.0, -1.0, t), vec3(0.0, 1.0, t),
+		vec3(0.0, -1.0, 0.0-t), vec3(0.0, 1.0, 0.0-t), vec3(t, 0.0, -1.0), vec3(t, 0.0, 1.0), vec3(0.0-t, 0.0, -1.0), vec3(0.0-t, 0.0, 1.0)
+	] { push(b.ways, model_draft.unit(p)) }
+	let known: {int: int} = {}
+	let faces = _faces()
+	for f in 0..20 {
+		let i = faces[f*3]
+		let j = faces[f*3+1]
+		let k = faces[f*3+2]
+		let ij = _middle(b, known, i, j)
+		let jk = _middle(b, known, j, k)
+		let ki = _middle(b, known, k, i)
+		for c in [i, ij, ki, j, jk, ij, k, ki, jk, ij, jk, ki] { push(b.corners, c) }
+	}
+	for q in b.ways { for x in [q.x, q.y, q.z] { push(b.at, int(math.round(f64(x*7.0)))) } }
+	return b
+}
+
+// A stone with lumps and flat sides, `size` from its middle.
+fn _stone(w: _Work, piece: int, mid: vec3, sx, sy, sz, yaw: f32, seed: int) {
+	let to = w.pieces[piece][_slot(_ROCK)]
+	let b = w.ball
+	let c: f32 = math.cos(yaw)
+	let s: f32 = math.sin(yaw)
+	let first = len(to.vs)
+	for i in 0..len(b.ways) {
+		let q = b.ways[i]
+		var k = 0.78+0.32*tile_noise.chance(b.at[i*3]+seed, b.at[i*3+1], unchecked(b.at[i*3+2]+seed*3))
+		if q.y<-0.35 { k *= 0.85 }
+		let x = q.x*sx*k
+		let z = q.z*sz*k
+		let p = vec3(mid.x+x*c-z*s, mid.y+q.y*sy*k, mid.z+x*s+z*c)
+		_put(to, p, vec3(0.0), (p.x+p.z)/w.metre/3.0, p.y/w.metre/3.0, _tint(w, _ROCK, p))
+	}
+	let vs = to.vs
+	for f in 0..len(b.corners)/3 {
+		let i = first+b.corners[f*3]
+		let j = first+b.corners[f*3+1]
+		let k = first+b.corners[f*3+2]
+		let a = model_draft.place(vs[i])
+		let n = cross(model_draft.place(vs[j])-a, model_draft.place(vs[k])-a)
+		for v in [i, j, k] { model_draft.set_normal(vs, v, model_draft.normal(vs[v])+n) }
+		let out = dot(n, a-mid)>=0.0
+		push(to.corners, i)
+		push(to.corners, out ? j : k)
+		push(to.corners, out ? k : j)
+	}
+	for i in first..len(vs) { model_draft.set_normal(vs, i, model_draft.unit(model_draft.normal(vs[i]))) }
+}
+
+// --- Along a bank ------------------------------------------------------------------------------------------------------------------------------------
+
+struct _Way {
+	points: [view_shores.ShorePoint]
+	first, count: int
+	long_: f32
+	body, side: int
+}
+
+// The place s metres along the bank. Off the bank it is `open`, so that nothing gets built.
+fn _spot(b: _Way, s: f32) -> view_shores.ShorePoint {
+	var low = 0
+	var high = b.count-2
+	while low<high {
+		let mid = (low+high)/2
+		if b.points[b.first+mid+1].s<s { low = mid+1 } else { high = mid }
+	}
+	let p = b.points[b.first+low]
+	let q = b.points[b.first+low+1]
+	let t: f32 = q.s>p.s ? view_shores.limit((s-p.s)/(q.s-p.s), 0.0, 1.0) : 0.0
+	let nx = p.nx+(q.nx-p.nx)*t
+	let nz = p.nz+(q.nz-p.nz)*t
+	let l = view_shores.far(nx, nz)
+	return view_shores.ShorePoint { x: p.x+(q.x-p.x)*t, z: p.z+(q.z-p.z)*t, nx: nx/l, nz: nz/l, s, open: t<0.5 ? p.open : q.open }
+}
+
+fn _near(b: _Way, at: f32) -> view_shores.ShorePoint {
+	let from = max(0.0, at-0.2)
+	if min(b.long_, at+0.2)-from<0.1 { return view_shores.ShorePoint { x: 0.0, z: 0.0, nx: 0.0, nz: 0.0, s: 0.0, open: true } }
+	return _spot(b, from)
+}
+
+fn _stations(b: _Way, from0, to0: f32) -> [view_shores.ShorePoint] {
+	let from = max(0.0, from0)
+	let to = min(b.long_, to0)
+	if to-from<0.1 { return [] }
+	let out = [_spot(b, from)]
+	for i in b.first..b.first+b.count {
+		let p = b.points[i]
+		if p.s>from+0.05&&p.s<to-0.05 { push(out, p) }
+	}
+	push(out, _spot(b, to))
+	return out
+}
+
+// `d` to the land.
+fn _at(p: view_shores.ShorePoint, d, y: f32) -> vec3 = vec3(p.x+p.nx*d, y, p.z+p.nz*d)
+fn _along(p: view_shores.ShorePoint) -> vec3 = vec3(p.nz, 0.0, 0.0-p.nx)
+fn _inland(p: view_shores.ShorePoint) -> vec3 = vec3(p.nx, 0.0, p.nz)
+
+fn _ground(w: _Work, p: view_shores.ShorePoint, d: f32) -> f32 {
+	if !w.s.uneven { return 0.0 }
+	let ground = w.s.ground
+	let y: f32 = ground(p.x+p.nx*d, p.z+p.nz*d)
+	return y
+}
+
+fn _land(w: _Work, p: view_shores.ShorePoint) -> f32 = max(_ground(w, p, 1.6), w.water+0.05*w.metre)
+
+// --- Cuts through a shore: for each point how far it is towards the land, its height, and the material up to the next one ------------------------------
+
+struct _Cut {
+	d, y: [f32]
+	mat: [int]
+	n: int
+}
+
+fn _cut() -> _Cut = _Cut { d: array(10, 0.0), y: array(10, 0.0), mat: array(10, 0), n: 0 }
+
+fn _add(c: _Cut, d, y: f32, mat: int) {
+	c.d[c.n] = d
+	c.y[c.n] = y
+	c.mat[c.n] = mat
+	c.n += 1
+}
+
+fn _coping(w: _Work, t: view_shores.ShoreLook, land: f32) -> f32 {
+	return max(land+0.03*w.metre+0.004+0.15*w.metre, w.water+t.wall_high*w.metre)
+}
+
+fn _quay(w: _Work, c: _Cut, t: view_shores.ShoreLook, p: view_shores.ShorePoint) {
+	let m = w.metre
+	let g = _land(w, p)
+	let paved = g+0.03*m+0.004
+	let top = _coping(w, t, g)
+	let edge = 0.55*m
+	let wide = max(max(t.promenade*m, edge+0.5*m), 1.5) // beyond the last cell with water
+	_add(c, -0.02*m, w.water-min(t.wall_high+2.0, 3.0)*m, t.wall)
+	if t.parapet==2 {
+		let high = top+t.parapet_high*m
+		_add(c, 0.0, top, t.wall)
+		_add(c, 0.0, high, _CONCRETE)
+		_add(c, 0.45*m, high, t.wall)
+		_add(c, 0.45*m, paved, t.paving)
+	} else {
+		_add(c, 0.0, top, _CONCRETE)
+		_add(c, edge, top, _CONCRETE)
+		_add(c, edge, paved, t.paving)
+	}
+	_add(c, wide, paved, _CURB)
+	_add(c, wide+0.12*m, g+0.001, _CURB)
+}
+
+fn _cliff(w: _Work, c: _Cut, t: view_shores.ShoreLook, b: _Way, p: view_shores.ShorePoint, from, to: f32, falls_first, falls_last: bool) {
+	let m = w.metre
+	let g = _land(w, p)
+	let high = view_shores.cliff_height(t, b.body, b.side, p.s, from, to, falls_first, falls_last)*m
+	let slope = (t.slope_min+(t.slope_max-t.slope_min)*view_shores.wave(p.s/17.0, b.body*7+b.side))*_PI/180.0
+	let steep: f32 = math.tan(slope)
+	let run = high/m/steep*m
+	let j = (view_shores.wave(p.s/3.0, b.body+3)-0.5)*0.9*m
+	let k = (view_shores.wave(p.s/2.3, b.body+9)-0.5)*1.1*m
+	let edge = run+t.top*m
+	let back = high*1.4
+	_add(c, -1.6*m, w.water-1.6*m, t.rock)
+	_add(c, -0.25*m+j*0.3, w.water-0.05*m, t.rock)
+	_add(c, run*0.3+j, g+high*0.35, t.rock)
+	_add(c, run*0.65+k, g+high*0.72, t.rock)
+	_add(c, run, g+high, t.rock)
+	_add(c, run+0.6*m, g+high+0.12*m, t.grass)
+	_add(c, edge, g+high*0.95, t.grass)
+	_add(c, edge+back*0.5, max(g+high*0.45, _ground(w, p, edge+back*0.5)+0.01), t.grass)
+	_add(c, edge+back, _ground(w, p, edge+back)+0.004, t.grass)
+	_add(c, edge+back+0.5*m, _ground(w, p, edge+back+0.5*m)-0.04*m, t.grass)
+}
+
+fn _over(w: _Work, p: view_shores.ShorePoint, d: f32) -> f32 = max(_ground(w, p, d), w.water)+0.05*w.metre
+
+// On land just above the ground, which steps down to the water; under the water only a little, there the bed of the lake goes on.
+fn _beach(w: _Work, c: _Cut, t: view_shores.ShoreLook, b: _Way, p: view_shores.ShorePoint) {
+	let m = w.metre
+	let wide = view_shores.beach_width(t, b.body, b.side, p.s)*m
+	if t.kind==view_shores.Shore.Natural { // mud up to the grass
+		_add(c, -1.0*m, w.water-0.14*m, t.sand)
+		_add(c, 0.0, w.water+0.004, t.sand)
+		_add(c, wide*0.35, _over(w, p, wide*0.35), t.sand)
+		_add(c, wide*0.7, _over(w, p, wide*0.7), t.sand)
+		_add(c, wide*0.7+0.6*m, _ground(w, p, wide*0.7+0.6*m)-0.06*m, t.sand)
+		return
+	}
+	_add(c, -1.2*m, w.water-0.15*m, t.sand)
+	_add(c, 0.0, w.water+0.004, t.sand)
+	for k in [0.15, 0.4, 0.7] { _add(c, wide*f32(k), _over(w, p, wide*f32(k)), t.sand) }
+	_add(c, wide, _over(w, p, wide), t.sand)
+	_add(c, wide+0.8*m, _ground(w, p, wide+0.8*m)-0.05*m, t.sand)
+}
+
+// The faces between two cuts.
+fn _loft(w: _Work, p: view_shores.ShorePoint, a: _Cut, q: view_shores.ShorePoint, b: _Cut) {
+	let piece = _piece(w, (p.x+q.x)*0.5, (p.z+q.z)*0.5)
+	var va: f32 = 0.0
+	var vb: f32 = 0.0
+	for k in 0..a.n-1 {
+		let mat = a.mat[k]
+		let tile: f32 = mat==_ROCK ? 11.0 : mat==_SAND ? 7.0 : 4.0 // metres; large ones do not seem to repeat
+		let p0 = _at(p, a.d[k], a.y[k])
+		let p1 = _at(p, a.d[k+1], a.y[k+1])
+		let q0 = _at(q, b.d[k], b.y[k])
+		let q1 = _at(q, b.d[k+1], b.y[k+1])
+		let la = length(p1-p0)/w.metre/tile
+		let lb = length(q1-q0)/w.metre/tile
+		if la<0.00001&&lb<0.00001 { continue }
+		let u0 = p.s/tile
+		let u1 = q.s/tile
+		_quad(w, piece, mat, p0, q0, q1, p1, _uv(u0, va), _uv(u1, vb), _uv(u1, vb+lb), _uv(u0, va+la))
+		va += la
+		vb += lb
+	}
+}
+
+// Closes the end of a shore down to the bed of the water.
+fn _close(w: _Work, p: view_shores.ShorePoint, c: _Cut, first: bool) {
+	let piece = _piece(w, p.x, p.z)
+	let bed = w.water-0.5
+	for k in 0..c.n-1 {
+		let d0 = c.d[k]
+		let d1 = c.d[k+1]
+		let p0 = _at(p, d0, c.y[k])
+		let p1 = _at(p, d1, c.y[k+1])
+		let b0 = _at(p, d0, min(bed, c.y[k]))
+		let b1 = _at(p, d1, min(bed, c.y[k+1]))
+		if first {
+			_quad(w, piece, c.mat[k], b0, b1, p1, p0, _uv(d0, 0.0), _uv(d1, 0.0), _uv(d1, 1.0), _uv(d0, 1.0))
+		} else {
+			_quad(w, piece, c.mat[k], b1, b0, p0, p1, _uv(d1, 0.0), _uv(d0, 0.0), _uv(d0, 1.0), _uv(d1, 1.0))
+		}
+	}
+}
+
+// Seen from above, and clear at both sides.
+fn _foam(w: _Work, p0, q0: view_shores.ShorePoint, d0, d1, strong: f32) {
+	let p = w.turned ? q0 : p0
+	let q = w.turned ? p0 : q0
+	let y = w.water+0.012
+	let clear = 16777215
+	let white = 16777215|_byte(strong)<<24
+	let mid = (d0+d1)*0.5
+	let to = w.foam
+	for half in 0..2 {
+		let from = half==0 ? d0 : mid
+		let end = half==0 ? mid : d1
+		let a = _at(p, from, y)
+		let b = _at(q, from, y)
+		let c = _at(q, end, y)
+		let d = _at(p, end, y)
+		let n = _front(a, b, c, d)
+		let v = f32(half)*0.5
+		let k = len(to.vs)
+		_put(to, a, n, p.s/6.0, v, half==0 ? clear : white)
+		_put(to, b, n, q.s/6.0, v, half==0 ? clear : white)
+		_put(to, c, n, q.s/6.0, v+0.5, half==0 ? white : clear)
+		_put(to, d, n, p.s/6.0, v+0.5, half==0 ? white : clear)
+		_six(to, k)
+	}
+}
+
+// --- A shore from one metre to another --------------------------------------------------------------------------------------------------------------
+
+struct _Span {
+	t: view_shores.ShoreLook
+	b: _Way
+	from, to: f32
+	before, after: int // the kinds of shore beside it, or -1
+	falls_first, falls_last: bool
+	stairs: [f32] // where steps go down to the water
+}
+
+fn _section(w: _Work, s: _Span, p: view_shores.ShorePoint, c: _Cut) {
+	c.n = 0
+	if s.t.kind==view_shores.Shore.Embankment { _quay(w, c, s.t, p) }
+	else if s.t.kind==view_shores.Shore.Cliff { _cliff(w, c, s.t, s.b, p, s.from, s.to, s.falls_first, s.falls_last) }
+	else { _beach(w, c, s.t, s.b, p) }
+}
+
+fn _by_stairs(s: _Span, at, r: f32) -> bool {
+	for a in s.stairs { if abs(at-a)<r { return true } }
+	return false
+}
+
+fn _rail(w: _Work, t: view_shores.ShoreLook, p, q: view_shores.ShorePoint, top: f32) {
+	let piece = _piece(w, p.x, p.z)
+	let m = w.metre
+	let r = 0.03*m
+	let near = 0.27*m-r
+	let far = 0.27*m+r
+	let a = _uv(0.0, 0.0)
+	let b = _uv(1.0, 0.0)
+	let c = _uv(1.0, 1.0)
+	let d = _uv(0.0, 1.0)
+	for k in 0..2 {
+		let high = k==0 ? t.parapet_high*m : t.parapet_high*m*0.5
+		let y = top+high
+		let low = y-2.0*r
+		_quad(w, piece, _METAL, _at(p, near, y), _at(q, near, y), _at(q, far, y), _at(p, far, y), a, b, c, d)
+		_quad(w, piece, _METAL, _at(p, near, low), _at(q, near, low), _at(q, near, y), _at(p, near, y), a, b, c, d)
+		_quad(w, piece, _METAL, _at(q, far, low), _at(p, far, low), _at(p, far, y), _at(q, far, y), a, b, c, d)
+	}
+}
+
+// Whether another kind of shore follows there.
+fn _other(w: _Work, i: int, kind: view_shores.Shore) -> bool = i>=0&&w.s.looks[i].kind!=kind
+
+fn _span(w: _Work, s: _Span) {
+	let t = s.t
+	let m = w.metre
+	let st = _stations(s.b, s.from, s.to)
+	if len(st)<2 { return }
+	let start = s.b.points[s.b.first]
+	let end = s.b.points[s.b.first+s.b.count-1]
+	let mid = s.b.points[s.b.first+s.b.count/2]
+	w.turned = (end.x-start.x)*mid.nz-(end.z-start.z)*mid.nx>0.0
+	let quay = t.kind==view_shores.Shore.Embankment
+	let cliff = t.kind==view_shores.Shore.Cliff
+	let walls = quay||cliff // others just end
+	var last = _cut()
+	var now = _cut()
+	_section(w, s, st[0], last)
+	if walls&&_other(w, s.before, t.kind) { _close(w, st[0], last, true) }
+	if quay&&t.stairs>0.0 {
+		var at = s.from+t.stairs*0.5
+		while at<s.to-12.0 {
+			push(s.stairs, at)
+			at += t.stairs
+		}
+	}
+	for i in 1..len(st) {
+		_section(w, s, st[i], now)
+		let a = st[i-1]
+		let b = st[i]
+		if a.open||b.open { // a mouth: the shore ends and begins again
+			if walls&&!a.open { _close(w, a, last, false) }
+			if walls&&!b.open { _close(w, b, now, true) }
+		} else {
+			_loft(w, a, last, b, now)
+			if quay&&t.parapet==1&&!_by_stairs(s, (a.s+b.s)*0.5, 2.2) { _rail(w, t, a, b, last.y[1]) }
+			if cliff&&t.foam { _foam(w, a, b, -2.6*m, 0.1*m, 0.55) }
+			if t.kind==view_shores.Shore.Beach&&t.surf { _foam(w, a, b, -1.6*m, 0.25*m, 0.35) }
+		}
+		let old = last
+		last = now
+		now = old
+	}
+	if walls&&_other(w, s.after, t.kind) { _close(w, st[len(st)-1], last, false) }
+	w.turned = false
+	if quay { _on_quay(w, s, st[0]) }
+	if cliff&&t.rubble { _rubble(w, s) }
+	_things(w, s)
+}
+
+fn _on_quay(w: _Work, s: _Span, first: view_shores.ShorePoint) {
+	let t = s.t
+	let m = w.metre
+	let top = _coping(w, t, _land(w, first))
+	if t.parapet==1 {
+		var at = s.from+0.5
+		while at<s.to {
+			if !_by_stairs(s, at, 2.2) {
+				let p = _near(s.b, at)
+				if !p.open { _box(w, _piece(w, p.x, p.z), _METAL, _at(p, 0.27*m, top), _along(p), _inland(p), 0.07*m, t.parapet_high*m, 0.07*m) }
+			}
+			at += t.posts
+		}
+	}
+	for a in s.stairs { // down along the wall
+		let p = _near(s.b, a)
+		if p.open { continue }
+		let way = _along(p)
+		let low = w.water-0.2*m
+		for k in 0..8 {
+			let high = top-(top-low)*f32(k)/8.0
+			_box(w, _piece(w, p.x, p.z), t.wall, _at(p, -0.6*m, low)+way*((f32(k)-4.0)*0.45*m), way, _inland(p), 0.45*m, high-low, 1.2*m)
+		}
+	}
+	for end in 0..2 { // down to a beach or a natural bank
+		let beside = end==1 ? s.after : s.before
+		if !_other(w, beside, view_shores.Shore.Embankment)||!_other(w, beside, view_shores.Shore.Cliff) { continue }
+		let at = end==1 ? s.to : s.from
+		let p = _near(s.b, at)
+		if p.open { continue }
+		let q = _near(s.b, at+(end==1 ? 1.0 : -1.0))
+		var way = _along(p)
+		if (q.x-p.x)*way.x+(q.z-p.z)*way.z<0.0 { way = way*-1.0 }
+		let paved = _land(w, p)+0.03*m
+		let wide = t.promenade*m
+		for k in 0..5 {
+			let high = (paved-(w.water+0.02))*(1.0-f32(k)/5.0)
+			if high<=0.0 { continue }
+			_box(w, _piece(w, p.x, p.z), _CONCRETE, _at(p, wide*0.5, w.water+0.02)+way*((f32(k)+0.5)*0.5*m), way, _inland(p), 0.5*m, high, wide)
+		}
+	}
+}
+
+// Stones at the foot of a cliff, one to three together, half in the water.
+fn _rubble(w: _Work, s: _Span) {
+	let m = w.metre
+	let body = s.b.body
+	var at = s.from+1.0
+	while at<s.to-1.0 {
+		let name = int(at*10.0)
+		let r = tile_noise.chance(body, name, 13)
+		let p = _near(s.b, at)
+		at += 3.5
+		if r<0.35||p.open { continue }
+		for k in 0..1+int(tile_noise.chance(body, name, 29)*2.99) {
+			let key = name*7+k
+			let size = (0.5+tile_noise.chance(body, key, 17)*(k>0 ? 0.7 : 1.3))*m
+			let d = 0.0-(0.3+tile_noise.chance(body, key, 19)*2.4)*m
+			let beside = (tile_noise.chance(body, key, 31)-0.5)*2.4*m
+			let mid = _at(p, d, w.water-size*(0.25+0.3*tile_noise.chance(body, key, 37)))+_along(p)*beside
+			_stone(w, _piece(w, p.x, p.z), mid, size, size*(0.55+r*0.35), size*(0.7+0.3*tile_noise.chance(body, key, 41)),
+				tile_noise.chance(body, key, 23)*2.0*_PI, unchecked(body*1000+key))
+		}
+	}
+}
+
+fn _things(w: _Work, s: _Span) {
+	let t = s.t
+	let m = w.metre
+	for i in t.things_from..t.things_from+t.things {
+		let g = w.s.things[i]
+		let name = w.s.names[i]
+		let free = g.offset<0.0 // the usual place
+		var at = s.from+g.phase
+		while at<s.to-1.0 {
+			let here = at
+			at += g.spacing
+			if _by_stairs(s, here, 3.0) { continue }
+			let p = _near(s.b, here)
+			if p.open { continue }
+			let land = _land(w, p)
+			var d: f32 = free ? 0.0 : g.offset*m
+			var y = land+0.03*m
+			if free&&t.kind==view_shores.Shore.Embankment {
+				if name=="lamp" { d = t.promenade*m-0.5*m }
+				else if name=="bench" { d = t.promenade*m-1.1*m }
+				else if name=="bollard" {
+					d = 0.27*m
+					y = _coping(w, t, land)
+				} else { d = t.promenade*m*0.5 }
+			}
+			if free&&t.kind==view_shores.Shore.Beach {
+				let wide = view_shores.beach_width(t, s.b.body, s.b.side, here)*m
+				d = name=="lifeguard" ? wide*0.3 : wide*0.55
+				y = max(w.water, land-0.02*m)
+			}
+			_thing(w, i, name, _at(p, d, y), _along(p), _inland(p), here)
+		}
+	}
+}
+
+fn _thing(w: _Work, i: int, name: str, at, t, n: vec3, along: f32) {
+	let g = w.s.things[i]
+	let m = w.metre
+	let k = g.scale
+	if !g.model {
+		if name=="umbrella" {
+			_umbrella(w, at, t, n, k)
+			return
+		}
+		if name=="lifeguard" {
+			_tower(w, at, t, n)
+			return
+		}
+		if name=="lounger" {
+			_box(w, _piece(w, at.x, at.z), _PAINT, at+t*(0.9*m), n, t, 0.65*m, 0.32*m, 1.9*m)
+			_box(w, _piece(w, at.x, at.z), _PAINT, at-t*(0.9*m), n, t, 0.65*m, 0.32*m, 1.9*m)
+			return
+		}
+		if name=="boulder" {
+			_stone(w, _piece(w, at.x, at.z), at+vec3(0.0, 0.4*m, 0.0), 0.8*m*k, 0.55*m*k, 0.7*m*k, along, int(along*10.0))
+			return
+		}
+	}
+	push(w.places, ShorePlace { thing: i, ax: t.x*k, ay: 0.0, az: t.z*k, bx: 0.0, by: k, bz: 0.0, cx: n.x*k, cy: 0.0, cz: n.z*k, x: at.x, y: at.y, z: at.z })
+}
+
+fn _umbrella(w: _Work, at, t, n: vec3, k: f32) {
+	let piece = _piece(w, at.x, at.z)
+	let m = w.metre
+	let high = 2.3*m*k
+	let r = 1.3*m*k
+	_box(w, piece, _METAL, at, t, n, 0.06*m, high, 0.06*m)
+	let top = at+vec3(0.0, high+0.25*m, 0.0)
+	for i in 0..8 {
+		let a = f32(i)/8.0*2.0*_PI
+		let b = f32(i+1)/8.0*2.0*_PI
+		let ca: f32 = math.cos(a)
+		let sa: f32 = math.sin(a)
+		let cb: f32 = math.cos(b)
+		let sb: f32 = math.sin(b)
+		let p = at+vec3(ca*r, high-0.15*m, sa*r)
+		let q = at+vec3(cb*r, high-0.15*m, sb*r)
+		_quad(w, piece, i%2==1 ? _CANVAS : _PAINT, p, top, top, q, _uv(0.0, 0.0), _uv(0.5, 1.0), _uv(0.5, 1.0), _uv(1.0, 0.0))
+	}
+}
+
+fn _tower(w: _Work, at, t, n: vec3) {
+	let piece = _piece(w, at.x, at.z)
+	let m = w.metre
+	let leg = 2.2*m
+	let wide = 1.8*m
+	for i in 0..4 {
+		let x = f32(i/2*2-1)*wide*0.42
+		let z = f32(i%2*2-1)*wide*0.42
+		_box(w, piece, _WOOD, at+t*x+n*z, t, n, 0.12*m, leg, 0.12*m)
+	}
+	_box(w, piece, _PAINT, at+vec3(0.0, leg, 0.0), t, n, wide, 1.3*m, wide)
+	_box(w, piece, _CANVAS, at+vec3(0.0, leg+1.3*m, 0.0), t, n, wide*1.2, 0.18*m, wide*1.2)
+}
+
+fn _shape(w: _Work, list: [f32], s: ShorePlace) {
+	let piece = w.pieces[_piece(w, s.x, s.z)]
+	for i in 0..len(list)/10 {
+		let to = piece[_slot(int(list[i*10]))]
+		let k = len(to.vs)
+		for c in 0..3 {
+			let x = list[i*10+c*3+1]
+			let y = list[i*10+c*3+2]
+			let z = list[i*10+c*3+3]
+			let p = vec3(s.ax*x+s.cx*z+s.x, s.by*y+s.y, s.az*x+s.cz*z+s.z)
+			_put(to, p, vec3(0.0), p.x+p.z, p.y, -1)
+			push(to.corners, k+c)
+		}
+		let a = model_draft.place(to.vs[k])
+		let n = model_draft.unit(cross(model_draft.place(to.vs[k+1])-a, model_draft.place(to.vs[k+2])-a))
+		for c in 0..3 { model_draft.set_normal(to.vs, k+c, n) }
+	}
+}
+
+// --- Giving it away ----------------------------------------------------------------------------------------------------------------------------------
+
+fn _step(x: f32) -> long = long(math.round(f64(x*512.0)))&0x1fffff
+
+// One normal for all vertices at a place.
+fn _smooth(vs: [model_draft.DraftVertex]) {
+	let n = len(vs)
+	var size = 16
+	while size<n*2 { size *= 2 }
+	let keys: [long] = array(size, -1)
+	let sums: [vec3] = array(size, vec3(0.0))
+	let slots = array(n, 0)
+	for i in 0..n {
+		let v = vs[i]
+		let key = _step(v.x)|_step(v.y)<<21|_step(v.z)<<42
+		var at = unchecked(int((key*0x1e3779b97f4a7c15)>>40&long(size-1)))
+		while keys[at]!=key&&keys[at]!=-1 { at = (at+1)&(size-1) }
+		keys[at] = key
+		sums[at] += vec3(v.nx, v.ny, v.nz)
+		slots[i] = at
+	}
+	for i in 0..n { model_draft.set_normal(vs, i, model_draft.unit(sums[slots[i]])) }
+}
+
+fn _give(p: _Pile, piece, mat: int, out: [model_draft.DraftVertex], to: ShoreTaker) {
+	let vs = p.vs
+	if mat==_ROCK||mat==_SAND||mat==_GRASS||mat==_SOIL { _smooth(vs) }
+	model_draft.tangents(vs, p.corners, 0, len(p.corners))
+	var low = model_draft.place(vs[0])
+	var high = low
+	for v in vs {
+		low = min(low, vec3(v.x, v.y, v.z))
+		high = max(high, vec3(v.x, v.y, v.z))
+		push(out, v)
+	}
+	let c = p.corners
+	let n = len(c)
+	let part = to.part
+	let corners = to.corners
+	part(ShorePart { piece, material: mat, vertices: len(vs), corners: n, low_x: low.x, low_y: low.y, low_z: low.z, high_x: high.x, high_y: high.y, high_z: high.z })
+	for _ in 0..(16-n%16)%16 { push(c, 0) }
+	var i = 0
+	while i<n {
+		corners(ShoreCorners { count: min(16, n-i), a: c[i], b: c[i+1], c: c[i+2], d: c[i+3], e: c[i+4], f: c[i+5], g: c[i+6], h: c[i+7],
+			i: c[i+8], j: c[i+9], k: c[i+10], l: c[i+11], m: c[i+12], n: c[i+13], o: c[i+14], p: c[i+15] })
+		i += 16
+	}
+}
+
+// Tells every part and its corners, which count from the first vertex of the part. Gives the vertices, those of a part after another, and tells where
+// models stand.
+fn build(s: Shores, to: ShoreTaker) -> [model_draft.DraftVertex] {
+	let w = _Work {
+		s, metre: s.metre, water: s.water, names: {}, keys: [], pieces: [], foam: _pile(), key: 0, now: -1, turned: false, ball: _ball(), places: []
+	}
+	let looks = s.looks
+	for b in s.banks {
+		if b.count<2 { continue }
+		let way = _Way { points: s.points, first: b.first, count: b.count, long_: b.long_, body: b.body, side: b.side }
+		let all: [ShoreSegment] = []
+		for i in b.segments..b.segments+b.segment_count {
+			let g = s.segments[i]
+			if g.side==b.side&&g.to>0.0&&g.from<b.long_ { push(all, g) }
+		}
+		for k in 0..len(all) {
+			let g = all[k]
+			if g.kind<0 { continue }
+			let before = k>0&&abs(all[k-1].to-g.from)<1.0 ? all[k-1].kind : -1
+			let after = k+1<len(all)&&abs(all[k+1].from-g.to)<1.0 ? all[k+1].kind : -1
+			_span(w, _Span {
+				t: looks[g.kind], b: way, from: g.from, to: g.to, before, after,
+				falls_first: g.from>0.5&&(before<0||looks[before].kind!=view_shores.Shore.Cliff),
+				falls_last: g.to<b.long_-0.5&&(after<0||looks[after].kind!=view_shores.Shore.Cliff), stairs: []
+			})
+		}
+	}
+	let shapes: {str: [f32]} = {}
+	let place = to.place
+	for p in w.places {
+		if s.things[p.thing].model {
+			place(p)
+			continue
+		}
+		let name = s.names[p.thing]
+		if !has(shapes, name) { shapes[name] = road_shapes.shape(name, w.metre) }
+		_shape(w, shapes[name], p)
+	}
+	let out: [model_draft.DraftVertex] = []
+	let keys = copy(w.keys)
+	sort(keys)
+	for i in 0..len(keys) {
+		let piece = w.pieces[w.names[keys[i]]]
+		for k in 0.._KINDS { if len(piece[k].corners)>0 { _give(piece[k], i, k<_STONE-_GAP ? k : k+_GAP, out, to) } }
+	}
+	if len(w.foam.corners)>0 { _give(w.foam, -1, _FOAM, out, to) }
+	return out
+}
+
+// --- Pictures ----------------------------------------------------------------------------------------------------------------------------------------
+
+fn _cloud(x, y: f32, seed, times: int) -> f32 {
+	var sum: f32 = 0.0
+	var all: f32 = 0.0
+	var share: f32 = 0.5
+	var cells = 8
+	for i in 0..times {
+		sum += tile_noise.noise(x*f32(cells), y*f32(cells), cells, seed+i)*share
+		all += share
+		share *= 0.5
+		cells *= 2
+	}
+	return sum/all
+}
+
+// The tile of a material, RGBA, without a seam. Empty for one that has a colour only.
+fn tile(mat, size: int) -> [u8] {
+	if mat<_STONE||mat>_FOAM||size<1 { return [] }
+	let out: [u8] = array(size*size*4, 255)
+	for y in 0..size {
+		for x in 0..size {
+			let u = f32(x)/f32(size)
+			let v = f32(y)/f32(size)
+			let at = (y*size+x)*4
+			if mat==_FOAM {
+				let n = _cloud(u, v, 91, 4)
+				for k in 0..3 { out[at+k] = 247 }
+				out[at+3] = int(view_shores.limit((n-0.35)*2.2, 0.0, 1.0)*255.0)
+				continue
+			}
+			let c = mat==_STONE ? _blocks(u, v) : mat==_ROCK ? _cracks(u, v) : _grains(u, v, x, y)
+			out[at] = _byte(c.x)
+			out[at+1] = _byte(c.y)
+			out[at+2] = _byte(c.z)
+		}
+	}
+	return out
+}
+
+// Cut stones: four rows of two, every second row shifted.
+fn _blocks(u, v: f32) -> vec3 {
+	let row = int(v*4.0)
+	let along = u*2.0+(row%2==1 ? 0.5 : 0.0)
+	let bu = along-f32(int(along))
+	let bv = v*4.0-f32(row)
+	let joint = min(min(bu, 1.0-bu), min(bv*2.0, (1.0-bv)*2.0))
+	if joint<0.025 { return vec3(0.28) }
+	let tone = 0.46+tile_noise.chance(row*4+int(along), 3, 9)*0.12+(_cloud(u, v, 21, 5)-0.5)*0.18
+	let dark: f32 = joint<0.05 ? 0.82 : 1.0
+	return vec3(tone*1.02, tone*0.99, tone*0.93)*dark
+}
+
+fn _cracks(u, v: f32) -> vec3 {
+	let n = _cloud(u, v, 41, 5)
+	let crack: f32 = abs(_cloud(u+0.3, v, 57, 4)-0.5)<0.018 ? 0.55 : 1.0
+	let t = (0.30+(n-0.5)*0.45)*crack
+	return vec3(t*1.05, t*0.98, t*0.90)
+}
+
+fn _grains(u, v: f32, x, y: int) -> vec3 {
+	let n = _cloud(u, v, 71, 5)
+	let dot_ = tile_noise.chance(x, y, 5)
+	let t: f32 = 0.80+(n-0.5)*0.18-(dot_>0.985 ? 0.25 : 0.0)+(dot_<0.01 ? 0.12 : 0.0)
+	return vec3(t*0.96, t*0.86, t*0.66)
+}
+
+fn _pass() {}
+
+test "a quay has a wall and a railing" {
+	let t = view_shores.ShoreLook {
+		wall_high: 1.2, parapet_high: 0.9, posts: 3.0, promenade: 5.0, stairs: 0.0, high_min: 6.0, high_max: 15.0, slope_min: 70.0, slope_max: 85.0, top: 6.0,
+		wide_min: 15.0, wide_max: 30.0, kind: view_shores.Shore.Embankment, parapet: 1, wall: _STONE, paving: 3, rock: _ROCK, grass: _GRASS, sand: _SAND,
+		things_from: 0, things: 1, rubble: true, foam: true, surf: true
+	}
+	let told: [long] = array(4, 0)
+	let line = [vec3(5.0, 20.0, 24.0), vec3(35.0, 20.0, 24.0)]
+	let points = view_shores.banks(line, view_shores.Sea.No, view_shores.ShoreMap { w: 40, h: 40, cell: 4.0 }, told)
+	let n = int(told[0])
+	let parts: [ShorePart] = []
+	let made = build(Shores {
+		points, banks: [ShoreBank { first: 0, count: n, segments: 0, segment_count: 1, body: 1, side: -1, long_: points[n-1].s }],
+		segments: [ShoreSegment { from: 0.0, to: 100.0, kind: 0, side: -1 }], looks: [t],
+		things: [ShoreThing { spacing: 20.0, phase: 2.0, offset: -1.0, scale: 1.0, model: false }], names: ["lamp"], ground: (x, z) => 0.5, uneven: true, metre: 0.25, water: 0.0
+		}, ShoreTaker { part: p => push(parts, p), corners: c => _pass(), place: p => _pass() })
+	assert len(made)>1000
+	assert len(filter(parts, p => p.material==_STONE))>0
+	assert len(filter(parts, p => p.material==_METAL))>0
+}

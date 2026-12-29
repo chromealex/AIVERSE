@@ -47,6 +47,8 @@ int64_t nemi_system_call_row(int64_t f, const int64_t *a) {
                                     (cell)a[9], (cell)a[10], (cell)a[11]);
 }
 
+int32_t nemi_system_cell(void) { return sizeof(cell); }
+
 int32_t nemi_system_errno(void) { return errno; }
 
 int64_t nemi_system_peek(int64_t address, int32_t bytes) {

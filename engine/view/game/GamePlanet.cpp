@@ -282,7 +282,15 @@ void PlanetSurface::faceFromDir(float3 d, int& face, float& a, float& b) const {
 
 float PlanetSurface::heightAt(float3 dir) const { return fledge::orbHeight(n_, std::max(k_, 1), drawn(), dir); }
 
+fledge::OrbGround PlanetSurface::drawnGround() const {
+    fledge::OrbGround out;
+    out.cells = n_; out.k = std::max(1, k_); out.radius = radius_;
+    out.heights = {const_cast<float*>(drawn().data()), drawn().size()};
+    return out;
+}
+
 float PlanetSurface::coarseHeightAt(float3 dir) const { return fledge::orbHeight(n_, 1, heights_, dir); }
+
 float3 PlanetSurface::surfacePoint(float3 dir) const {
     dir = normalize(dir);
     return dir * (radius_ + heightAt(dir));

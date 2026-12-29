@@ -254,6 +254,11 @@ MSVC cannot compile it. There CMake looks for a GCC or Clang of MinGW-w64 (`NEMI
 it and puts it next to every program of the build. A game made with MSVC ships that file. `-DNEMI_FLEDGE_DLL=ON` does
 the same in a MinGW build.
 
+GCC of MinGW has no variables of a thread of its own and asks a function of its library for each, which made every call into Fledge code cost
+0.4 µs, and 0.8 with its memory given back. `engine/fledge/ThreadLocals.c` takes the place of that function: a call costs 62 ns, or 0.24 µs with
+the memory given back. `nemi_fledge_add_c` adds it. The end of a thread, when `SmallMemory` lets go of its memory, comes from
+`engine/fledge/ThreadEnd.h`, as a `thread_local` of C++ ends later than the DLL.
+
 ## Shaders
 
 `engine/render/shaders/name.fdg` has the vertex and the fragment shader `vs_main` and `fs_main` of one program. After a change:

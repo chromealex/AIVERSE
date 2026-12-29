@@ -364,6 +364,60 @@ Microseconds, 48 cells on a side of a face, 4 points for a cell, GCC, the pinned
 A single question costs about 70 ns more, the price of a call; with [Fledge PR 89](https://github.com/chromealex/fledge/pull/89) it falls. The camera asks a few in a frame.
 The fine ground is faster because craters around a place are kept for the points next to it.
 
+### Marks on the ground
+
+`view_marks.fdg` makes what `GameGroundFx` draws on a flat map: the land of owners with its borders, floors of rooms, rock that can be dug with veins and gems,
+marks to dig, roads and concrete, and it keeps what a player has seen of them. `view_orb_marks.fdg` does the same on planets for `GamePlanetGroundFx`, and
+`view_ways.fdg` the paths between buildings on both. `ViewMarks.h` is the C++ side. The classes in C++ keep the memory, the meshes of the GPU and the order of a frame.
+
+19 kinds of work on 300 random maps and pairs of planets gave the same result as the old C++: the same points, triangles and colours, on planets and for paths
+up to 0.00006 beside the old place, because a height is now read by the place on a face and not by a direction. Microseconds, GCC, the pinned Fledge:
+
+| Work | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| land of owners, a piece of 32 x 32 cells | 80.81 | 26.37 | 0.33 |
+| the same with a round outline, three owners | 1.462e+04 | 2827 | 0.19 |
+| rock with veins and gems | 464.6 | 301.2 | 0.65 |
+| marks to dig | 45.48 | 13.79 | 0.30 |
+| roads | 70.78 | 23.72 | 0.34 |
+| concrete | 57.4 | 19.04 | 0.33 |
+| paths between buildings, all of a map | 61.63 | 50.44 | 0.82 |
+| how far marked cells are dug | 4.82 | 4.17 | 0.87 |
+| what a player sees, 4096 cells | 22.17 | 21.33 | 0.96 |
+| land of owners grows and shrinks, 4096 cells | 45.19 | 38.2 | 0.85 |
+| pieces in the picture, 256 x 256 cells | 1.11 | 0.98 | 0.88 |
+| two pictures of stones and soil | 1192 | 349.4 | 0.29 |
+| a new map | 6.29 | 5.04 | 0.80 |
+| planet: land of owners | 414.9 | 100.4 | 0.24 |
+| planet: rock | 1426 | 494.1 | 0.35 |
+| planet: marks to dig | 523.1 | 114.1 | 0.22 |
+| planet: roads | 80.31 | 20.28 | 0.25 |
+| planet: paths, all of two bodies | 455.2 | 262.8 | 0.58 |
+| planet: what a player sees, 49152 cells | 320.6 | 249.3 | 0.78 |
+
+A round outline is much faster because the shares of cells are smoothed once for a piece and not once for each point.
+
+### Shores and water of a map
+
+`view_shores.fdg` makes the banks of straits, rivers and seas from their lines, finds the cells under water and under cliffs and chooses shores where nobody has
+drawn one. `view_shore_mesh.fdg` makes quays, cliffs, beaches, their things and the foam as triangles with smooth normals and tangents, and the pictures of
+their materials. `ViewShores.h` is the C++ side, used by `GameWater.cpp` and `GameShoreView.cpp`. `tile_noise.fdg` is shared with the pictures of roads.
+
+1400 checks on 200 random maps gave the same numbers as the old C++, to the last digit. One mistake of it is gone: posts, lamps and other things of a shore
+drawn longer than its bank all stood in the corner of the map; now they are left out. Microseconds, GCC, the pinned Fledge, a map of 256 x 256 cells:
+
+| Work | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| banks | 56.9 | 35.6 | 0.63 |
+| cells under water | 901 | 864 | 0.96 |
+| cells under cliffs | 64.6 | 53.6 | 0.83 |
+| choosing shores | 247 | 168 | 0.68 |
+| triangles of all shores | 26214 | 16784 | 0.64 |
+| a picture of a material | 15562 | 10325 | 0.66 |
+| the height of a cliff at one place | 0.014 | 0.025 | 1.77 |
+
+The last one is the price of the call; no code of the engine asks for single heights any more. Still C++: reading and writing `shoreTypes` and `waterNetwork`.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and
