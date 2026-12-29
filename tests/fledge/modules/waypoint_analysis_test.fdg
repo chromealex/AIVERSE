@@ -1,0 +1,103 @@
+use ecs
+use ecs_world as world
+use game/archive
+use game/digest
+use game/game
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/waypoint_analysis as analysis
+use mind_turns as turns
+use relaunch
+
+struct Fixture { m: run.Run, r: analysis.Runtime, e: ecs.Entity }
+
+fn _setup() -> Fixture! {
+	let g = game.new_game()
+	let m = run.run_of(g, 1, 2, true, run.Role.Offline)
+	let t = turns.new_turns(g.world)
+	let c = turns.usual()
+	c[2+turns.PREDICTION] = 128
+	c[2+turns.COUNTERFACTUAL] = 512
+	assert turns.share(t, c)
+	let r = analysis.install(m, t)?
+	let e = world.create(g.living)
+	analysis.attach(r, e)
+	return Fixture { m, r, e }
+}
+
+fn _give(x: Fixture, now: long, revision: u64) {
+	world.put(x.r.t.thinkers, x.e, turns.MindThinker { revision, channels: analysis.channels(), seen: now })
+	turns.give(x.r.t, now)
+}
+
+fn _hash(x: Fixture) -> str {
+	let h = digest.new_hasher()
+	kept.hash(x.m.parts, h)
+	return relaunch.hex16(digest.value_of(h))
+}
+
+test "waypoint analysis follows the native decision, receipt and outcome" {
+	let x = _setup()?
+	let r = x.r
+	let e = x.e
+	assert _hash(x)=="0244de8b70f66e83"
+	_give(x, 3, 1)
+	analysis.prepare(r, e, 3, 1, 1, 0, 500)
+	assert _hash(x)=="6ca5b53d11b92ffc"
+	let p = r.predictions.data[0]
+	assert p.work==5&&p.status==2&&p.ranked[1]==700000&&p.ranked[2]==-500&&p.ranked[3]==100000&&p.ranked[4]==200
+	analysis.capture(r, e, 3, 1, 2)
+	assert !r.reflections.data[0].pending
+	analysis.capture(r, e, 3, 1, 1)
+	assert r.reflections.data[0].pending
+	assert _hash(x)=="d9dcc9dc44ddd532"
+	let a = archive.writer()
+	assert kept.through(x.m.parts, a, none)==""
+	analysis.observe(r, e, 7, 1, true)
+	assert _hash(x)=="963b3c867ba8d24b"
+	assert analysis.needs_summary(r, e)
+	_give(x, 7, 2)
+	analysis.prepare(r, e, 7, 2, 0, 0, 500)
+	assert _hash(x)=="e8a184f50257c1a9"
+	assert !analysis.needs_summary(r, e)
+	let summary = r.reflections.data[0].summaries
+	assert summary[1]==1&&summary[2]==0&&summary[3]==1000000&&summary[4]==300000&&summary[6]==0
+	assert kept.through(x.m.parts, archive.reader(a.data), none)==""
+	assert r.reflections.data[0].pending
+	analysis.observe(r, e, 603, 0, false)
+	assert !r.reflections.data[0].pending&&!analysis.needs_summary(r, e)
+}
+
+test "waypoint analysis updates only the same action and only after verified arrival" {
+	let x = _setup()?
+	_give(x, 1, 1)
+	analysis.prepare(x.r, x.e, 1, 1, 1, 0, 500)
+	analysis.capture(x.r, x.e, 1, 1, 1)
+	analysis.observe(x.r, x.e, 1, 1, false)
+	assert x.r.reflections.data[0].pending
+	analysis.observe(x.r, x.e, 2, 1, false)
+	_give(x, 2, 2)
+	analysis.prepare(x.r, x.e, 2, 2, 1, 0, 500)
+	assert x.r.predictions.data[0].ranked[4]==334
+	_give(x, 3, 3)
+	analysis.prepare(x.r, x.e, 3, 3, 2, 1, 500)
+	assert x.r.predictions.data[0].ranked[4]==200
+}
+
+test "waypoint analysis requires both credits and rejects stale observations" {
+	let g = game.new_game()
+	let m = run.run_of(g, 1, 2, true, run.Role.Offline)
+	let t = turns.new_turns(g.world)
+	assert turns.share(t, turns.usual())
+	if let _ = analysis.install(m, t) { assert false } else why {
+		assert why=="waypoints.decisionAnalysis: prediction >= 128 and counterfactual >= 512 required"
+	}
+	assert kept.is_empty(m.parts)
+	let x = _setup()?
+	_give(x, 2, 1)
+	analysis.prepare(x.r, x.e, 2, 2, 1, 0, 500)
+	assert !x.r.predictions.data[0].sampled
+	analysis.prepare(x.r, x.e, 2, 1, 1, 0, 500)
+	analysis.capture(x.r, x.e, 3, 1, 1)
+	assert !x.r.reflections.data[0].pending
+}

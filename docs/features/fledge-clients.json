@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/waypoint_analysis.fdg",
+    "tests/fledge/modules/waypoint_analysis_test.fdg",
+    "docs/agent-handoffs/fledge-clients-waypoint-analysis.md",
     "engine/fledge/game/ai_policy_parts.fdg",
     "tests/fledge/modules/ai_policy_parts_test.fdg",
     "tests/fledge/ai_policy_parts.cpp",

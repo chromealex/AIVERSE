@@ -652,3 +652,8 @@ Run `python3 tools/fledge/module_tests.py ai_policy_parts director_module`.
 `tests/fledge/ai_policy_parts.cpp` produces the reference archive and hash
 for five nonempty component pools. The tests also check invalid edits,
 entity removal, unsigned action IDs and restoration.
+
+## Waypoint analysis
+
+Port the prediction and reflection stages of decisionAnalysis through the
+shared forecast and turn owners. Compare persistent state with native C++.
