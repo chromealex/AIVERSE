@@ -20,7 +20,10 @@ static size_t any(size_t n) { return size_t(rng() % n); }
 static std::string someName() {
     static const char* parts[] = {"a", "B", "b", "Data", "data", "ui", "x.png", "y.OGG", "tex", "m.lua", ".", "", "снег", "a b"};
     std::string s;
-    for (size_t i = 0, n = 1 + any(4); i < n; ++i) s += (i ? any(6) ? "/" : "\\" : "") + std::string(parts[any(std::size(parts))]);
+    for (size_t i = 0, n = 1 + any(4); i < n; ++i) {
+        const std::string part = parts[any(std::size(parts))];   // on its own: compilers differ in which side of a + comes first
+        s += (i ? any(6) ? "/" : "\\" : "") + part;
+    }
     return s + std::to_string(any(30));
 }
 
