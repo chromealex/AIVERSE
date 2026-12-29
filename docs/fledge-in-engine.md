@@ -168,7 +168,7 @@ fledge test not_called.fdg                        # modules that no C++ code cal
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
-`engine/fledge/generated/VERSION` names the compiler that made the files. `--check` needs the same one.
+`engine/fledge/generated/VERSION` names the compiler that made the files. The script needs the same one; `--raise` goes to another, for all threads of the port at once.
 
 ## Objects with state
 
