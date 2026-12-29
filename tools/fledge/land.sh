@@ -17,15 +17,15 @@ join() {
 	if ! git merge -q --no-edit FETCH_HEAD; then
 		if [ -n "$(git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}")" ]; then
 			git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}"
-			git checkout -q FETCH_HEAD -- "${made[@]}"
+			git restore --source=FETCH_HEAD --staged --worktree -- "${made[@]}"
 			echo "solve these, then: git commit"
 			exit 1
 		fi
-		git checkout -q FETCH_HEAD -- "${made[@]}"
+		git restore --source=FETCH_HEAD --staged --worktree -- "${made[@]}"
 		git commit -q --no-edit
 	fi
 	if [ -z "$GENERATED" ] && ! git diff --quiet FETCH_HEAD HEAD -- "${made[@]}"; then
-		git checkout -q FETCH_HEAD -- "${made[@]}"
+		git restore --source=FETCH_HEAD --staged --worktree -- "${made[@]}"
 		git commit -qm "Generated files as they are on the shared branch"
 	fi
 }
@@ -43,6 +43,7 @@ if [ -n "$GENERATED" ]; then
 	git diff --cached --quiet || git commit -qm "Generated files of the merged parts"
 else
 	git checkout -q -- "${made[@]}"
+	git clean -fdq -- "${made[@]}"   # units that only this branch has
 fi
 
 # What others push in the meantime does not start the checks again: the build of the whole sees it.
