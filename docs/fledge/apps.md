@@ -369,6 +369,10 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
 | One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |
 
+## UnitBattle regression tests
+
+The [outcome tests](../agent-handoffs/fledge-apps-battle-outcome.md) exercise the hosted and offline UnitBattle scenarios from the native network tests with the Scrapyard Arena rules.
+
 ## Standalone battle command
 
 Build the fixed-point CLI with the compiler in `engine/fledge/generated/VERSION` and run the offline test.
@@ -378,7 +382,7 @@ python3 tools/fledge/build_battle.py "$BUILD_ROOT/battle-cli/nemi_battle"
 python3 tests/tools/fledge_battle_test.py "$BUILD_ROOT/battle-cli/nemi_battle"
 ```
 
-Add `--release` for native optimizations. The separate entry point in `apps/battle/fledge/main.fdg` uses the game and network modules from the engine. CMake continues to build the C++ program. Use a project content directory with `game.json` for `--project`. This standalone build has no per-game compiled rules.
+Add `--loopback` to the test command to exercise UDP ping and TCP control with local peers. Add `--release` to the build command for native optimizations. The separate entry point in `apps/battle/fledge/main.fdg` uses the game and network modules from the engine. CMake continues to build the C++ program. Use a project content directory with `game.json` for `--project`. This standalone build has no per-game compiled rules.
 
 ## Scene collision integration
 
