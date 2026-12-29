@@ -17,7 +17,7 @@ module with different channel rules in data.
 | Piece | Where | Used for |
 |---|---|---|
 | Audio device, mixer, 3D attenuation, reverb sends | `engine/audio/` (miniaudio) | playback of remote voices as streaming mixer voices; capture device |
-| Reliable + latest-only UDP, secure UDP, WebSocket, loopback, simulated mobile network | `engine/net/Udp.cpp`, `SecureUdp.cpp`, `WebSocket.cpp`, `Loopback.cpp`, `SimNet.*` | voice transport; loss/jitter tests on a virtual clock |
+| Reliable + latest-only UDP, secure UDP, WebSocket, loopback, simulated mobile network | `engine/net/NetEnd.cpp`, `WebSocket.cpp`, `Loopback.cpp`, `SimNet.*` | voice transport; loss/jitter tests on a virtual clock |
 | Match server and extensions | `engine/net/server/Server.*`, `ServerExtension.h` | the voice relay runs as a server extension inside `nemi_server` |
 | Online backend 4.1 (accounts, matchmaking, parties) | `tools/online/server.py`, `engine/net/online/Online.h` | voice room tokens, lobby/party voice, block lists, reports |
 | InputFlow, voice commands | `engine/platform/input/`, `VoiceInput.h` | push-to-talk, mute and channel actions; rebinding |

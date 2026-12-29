@@ -1,0 +1,362 @@
+// Walks for people that are put together from several skeletons: which joints of a skeleton walk, what they take from a captured walk, and how the
+// skeletons of clothes and of a face go with the one that walks (engine/character/vivid/HumanWalkPreview.h).
+// GPU-TWIN: exempt (a clip is made once)
+use model_draft
+use people_motion
+use pose
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+// Joints of a skeleton by the names that they get here; the first 10 have to be there for a walk of its own.
+fn _walker_names() -> [str] = [
+	"thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "neck_01", "head",
+	"spine_03"
+]
+const _NEEDED = 10
+// What the joints of a captured body are called, and which ones follow them.
+fn _captured_names() -> [str] = [
+	"Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot", "LowerBack", "Spine", "Spine1", "Neck", "Head"
+]
+fn _following_names() -> [str] = [
+	"pelvis", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r", "spine_01", "spine_02", "spine_03", "neck_01", "head"
+]
+const WALKERS = 13 // joints that walkers() tells
+const CAPTURED = 12 // joints that captured() tells
+
+fn _is_root(known: str) -> bool = known=="root"||starts_with(known, "root.")
+
+fn _belongs(parents: [int], node, root: int) -> bool {
+	var n = node
+	while n>=0 {
+		if n==root { return true }
+		n = parents[n]
+	}
+	return false
+}
+
+fn _members(parents: [int], root: int) -> [int] = filter(range(0, len(parents)), n => _belongs(parents, n, root))
+
+// The first joint of each skeleton.
+fn roots(names: [str]) -> [int] = filter(range(0, len(names)), i => _is_root(people_motion.known_as(names[i])))
+
+// The joints of the skeleton at `root` that walk, -1 where there is none; of two with one name the last one. Tells whether it can walk.
+fn walkers(names: [str], parents: [int], root: int, out: [int]) -> bool {
+	let members = _members(parents, root)
+	let wanted = _walker_names()
+	for k in 0..WALKERS { out[k] = -1 }
+	for n in members {
+		let name = people_motion.known_as(names[n])
+		for k in 0..WALKERS {
+			if wanted[k]==name { out[k] = n }
+		}
+	}
+	for k in 0.._NEEDED {
+		if out[k]<0 { return false }
+	}
+	return true
+}
+
+// Which joint follows which one of a captured body; here the first one of a name.
+fn captured(names: [str], parents: [int], root: int, joint: fn(str, int)) {
+	let members = _members(parents, root)
+	let known = map(members, n => people_motion.known_as(names[n]))
+	let following = _following_names()
+	let taken = _captured_names()
+	for k in 0..CAPTURED {
+		for i in 0..len(members) {
+			if known[i]==following[k] {
+				joint(taken[k], members[i])
+				break
+			}
+		}
+	}
+}
+
+// How a skeleton without legs of its own goes with the walk of another: for each of its joints that moves, the channel to take. The first
+// one is the way over the ground. `nodes` and `paths` are those of the channels. Empty: that walk has no way over the ground.
+value struct WalkLoan {
+	channel, node: int
+}
+
+fn partial(names: [str], parents: [int], root: int, nodes, paths: [int]) -> [WalkLoan] {
+	let out: [WalkLoan] = []
+	let known = map(nodes, n => people_motion.known_as(names[n]))
+	for i in 0..len(nodes) {
+		if paths[i]==0&&known[i]=="root" {
+			push(out, WalkLoan { channel: i, node: root })
+			break
+		}
+	}
+	if len(out)==0 { return out }
+	let first: {str: int} = {}
+	for n in _members(parents, root) {
+		let name = people_motion.known_as(names[n])
+		if !has(first, name) { first[name] = n }
+	}
+	for i in 0..len(nodes) {
+		if known[i]!="root"&&has(first, known[i]) { push(out, WalkLoan { channel: i, node: first[known[i]] }) }
+	}
+	return out
+}
+
+// Whether a joint is one that carries the head.
+fn holds_head(name: str) -> bool {
+	let n = people_motion.known_as(name)
+	return n=="neck_01"||n=="head"
+}
+
+// Captured walks
+
+struct _Names {
+	own, known: [str]
+	members: [int]
+}
+
+fn _of(names: [str], parents: [int], root: int) -> _Names {
+	let members = _members(parents, root)
+	return _Names { own: map(members, n => people_motion.own_name(names[n])), known: map(members, n => people_motion.known_as(names[n])), members: members }
+}
+
+// The first joint with the first of these names that is there.
+fn _find(n: _Names, wanted: [str]) -> int {
+	for w in wanted {
+		for i in 0..len(n.members) {
+			if n.own[i]==w||n.known[i]==w { return n.members[i] }
+		}
+	}
+	return -1
+}
+
+// A joint that takes the turns of a captured one: which one it points at, and for hips and chest a joint at each side, all as names there and
+// nodes here. No name: "", no node: -1.
+struct WalkPart {
+	source: str
+	target: int
+	aim: str
+	to: int
+	left, right: str
+	to_left, to_right: int
+}
+
+fn _part(source: str, target: int, aim: str, to: int) -> WalkPart {
+	let on = aim!=""&&to>=0
+	return WalkPart { source, target, aim: on ? aim : "", to: on ? to : -1, left: "", right: "", to_left: -1, to_right: -1 }
+}
+
+fn _limbs() -> [str] = ["clavicle", "upperarm", "lowerarm", "hand", "middle_01", "thigh", "calf", "foot"]
+fn _limb_sources() -> [str] = ["Shoulder", "Arm", "ForeArm", "Hand", "", "UpLeg", "Leg", "Foot"]
+fn _limb_aims() -> [str] = ["Arm", "ForeArm", "Hand", "FingerBase", "", "Leg", "Foot", "ToeBase"]
+
+// Spots of a skeleton: hips, then hip, knee, ankle and ball of the left and of the right leg, then what sets it upright: foot and top of the
+// trunk, foot of the neck, head, both shoulders.
+const SPOTS = 15
+
+// What a skeleton takes from a captured walk. Tells whether it has hips and both legs.
+fn parts(names: [str], parents: [int], root: int, spots: [int], part: fn(WalkPart)) -> bool {
+	let n = _of(names, parents, root)
+	let hips = _find(n, ["pelvis", "Hips"])
+	let chest = _find(n, ["spine_05", "spine_03"])
+	let five = chest>=0&&people_motion.own_name(names[chest])=="spine_05"
+	let low = _find(n, ["spine_01"])
+	let middle = _find(n, [five ? "spine_03" : "spine_02"])
+	let neck = _find(n, ["neck_01"])
+	let neck2 = _find(n, ["neck_02"])
+	let head = _find(n, ["head"])
+	let limbs: [int] = []
+	for side in ["_l", "_r"] {
+		for l in _limbs() {
+			var at = _find(n, [l+side])
+			if l=="middle_01"&&at<0 { at = _find(n, ["middle_metacarpal"+side]) }
+			push(limbs, at)
+		}
+	}
+	let balls = [_find(n, ["ball_l"]), _find(n, ["ball_r"])]
+	if hips>=0 {
+		let p = _part("Hips", hips, "Spine1", chest)
+		p.left = "LeftUpLeg"
+		p.right = "RightUpLeg"
+		p.to_left = limbs[5]
+		p.to_right = limbs[13]
+		part(p)
+	}
+	if low>=0 { part(_part("LowerBack", low, "Spine", middle)) }
+	if middle>=0 { part(_part("Spine", middle, "Spine1", chest)) }
+	if chest>=0 {
+		let p = _part("Spine1", chest, "Neck", neck)
+		p.left = "LeftArm"
+		p.right = "RightArm"
+		p.to_left = limbs[1]
+		p.to_right = limbs[9]
+		part(p)
+	}
+	if neck>=0 { part(_part("Neck", neck, "Neck1", neck2>=0 ? neck2 : head)) }
+	if neck2>=0 { part(_part("Neck1", neck2, "Head", head)) }
+	if head>=0 { part(_part("Head", head, "", -1)) }
+	let sources = _limb_sources()
+	let aims = _limb_aims()
+	for s in 0..2 {
+		let side = s==0 ? "Left" : "Right"
+		for k in 0..8 {
+			let at = limbs[8*s+k]
+			if k==4||at<0 { continue }
+			part(_part(side+sources[k], at, side+aims[k], k==7 ? balls[s] : limbs[8*s+k+1]))
+		}
+		if balls[s]>=0 { part(_part(side+"ToeBase", balls[s], "", -1)) }
+	}
+	spots[0] = hips
+	for s in 0..2 {
+		for k in 0..3 { spots[1+4*s+k] = limbs[8*s+5+k] }
+		spots[4+4*s] = balls[s]
+	}
+	spots[9] = low
+	spots[10] = chest
+	spots[11] = neck
+	spots[12] = head
+	spots[13] = limbs[0]
+	spots[14] = limbs[8]
+	for i in [0, 1, 2, 3, 5, 6, 7] {
+		if spots[i]<0 { return false }
+	}
+	return true
+}
+
+fn _same_rest(a, b: pose.Row) -> bool {
+	let away = a.place-b.place
+	let far = sqrt(dot(away, away))<f32(1e-4)*(f32(1.0)+sqrt(dot(a.place, a.place)))
+	return far&&abs(abs(dot(a.turn, b.turn))-f32(1.0))<f32(1e-5)
+}
+
+// Puts the joint of the skeleton at `root` that has the name of each of `nodes` into `out`. Tells whether all are there and rest in the
+// same way: then it can take the keys of the walk as they are.
+fn twins(names: [str], parents: [int], bind: [pose.Row], root, reference: int, nodes, out: [int]) -> bool {
+	let first: {str: int} = {}
+	for n in _members(parents, root) {
+		let name = people_motion.own_name(names[n])
+		if !has(first, name) { first[name] = n }
+	}
+	for i in 0..len(nodes) {
+		if nodes[i]==reference {
+			out[i] = root
+			continue
+		}
+		let name = people_motion.own_name(names[nodes[i]])
+		if !has(first, name) { return false }
+		out[i] = first[name]
+		if !_same_rest(bind[first[name]], bind[nodes[i]]) { return false }
+	}
+	return true
+}
+
+struct WalkBody {
+	names: [str]
+	bind: pose.Pose
+	parents, order: [int]
+	world: [mat4] // at rest
+}
+
+// Where a joint is; those that nobody moves stand as they rest on the ones they hang on.
+fn _placed(b: WalkBody, own: [mat4], done: [bool], node: int) -> mat4 {
+	if node<0 { return model_draft.same() }
+	if !done[node] {
+		let r = b.bind.rows[node]
+		let up = _placed(b, own, done, b.parents[node])
+		own[node] = up*pose.local(r.place, r.turn, r.size)
+		done[node] = true
+	}
+	return own[node]
+}
+
+// The skeleton at `root` rests in another way than the one that walks, or has only some of its joints: each joint with a name of a joint there
+// moves in the world exactly as that one, so head and body stay together. Gives turn (4) and place (3) for each joint of `members` and
+// each time, joint after joint. No more than one: nothing.
+fn beside(b: WalkBody, root, reference: int, clip: [pose.ClipTrack], n: pose.ClipNumbers, length: f32, times: [f32], members: [int]) -> [f32] {
+	let there: {str: int} = {}
+	for i in _members(b.parents, reference) {
+		let name = people_motion.own_name(b.names[i])
+		if !has(there, name) { there[name] = i }
+	}
+	let list: [int] = []
+	let with = array(len(b.names), -1)
+	let depth = array(len(b.names), 0)
+	for i in _members(b.parents, root) {
+		let name = people_motion.own_name(b.names[i])
+		if has(there, name) { with[i] = there[name] }
+		if i==root { with[i] = reference }
+		if with[i]<0 { continue }
+		push(list, i)
+		var up = b.parents[i]
+		while up>=0 {
+			depth[i]++
+			up = b.parents[up]
+		}
+	}
+	let out: [f32] = []
+	if len(list)<2 { return out }
+	sort_by(list, i => depth[i])
+	for i in 0..len(list) { members[i] = list[i] }
+	let back: [mat4] = []
+	for i in list { push(back, model_draft.inverse(b.world[with[i]])) }
+	let keys = len(times)
+	for _ in 0..len(list)*keys*7 { push(out, 0.0) }
+	let now = pose.Pose { rows: map(b.bind.rows, r => r), numbers: [] }
+	let world = map(b.world, m => m)
+	let own = map(b.world, m => m)
+	let done = array(len(b.names), false)
+	let all: [u8] = []
+	for k in 0..keys {
+		pose.rest(now.rows, b.bind.rows)
+		pose.sample(now, clip, n, min(times[k], length), 1.0, all)
+		pose.place(now.rows, b.parents, b.order, world)
+		for i in 0..len(done) { done[i] = false }
+		for i in 0..len(list) {
+			let node = list[i]
+			let wish = world[with[node]]*back[i]*b.world[node]
+			let local = model_draft.inverse(_placed(b, own, done, b.parents[node]))*wish
+			own[node] = wish
+			done[node] = true
+			let q = pose.turn_of(local)
+			let at = (i*keys+k)*7
+			out[at] = q.x
+			out[at+1] = q.y
+			out[at+2] = q.z
+			out[at+3] = q.w
+			out[at+4] = local[3].x
+			out[at+5] = local[3].y
+			out[at+6] = local[3].z
+		}
+	}
+	return out
+}
+
+// The turns of a generated walk of the arms at the frames of a captured one: for each channel its turns, 4 numbers a frame.
+fn arms(bind: [pose.Row], clip: [pose.ClipTrack], n: pose.ClipNumbers, length, step: f32, frames: int) -> [f32] {
+	let out = array(len(clip)*frames*4, f32(0.0))
+	let now = pose.Pose { rows: map(bind, r => r), numbers: [] }
+	let all: [u8] = []
+	for f in 0..frames {
+		pose.rest(now.rows, bind)
+		pose.sample(now, clip, n, fmodf(f32(f)*step+f32(0.25), length), 1.0, all)
+		for c in 0..len(clip) {
+			let q = now.rows[clip[c].node].turn
+			let at = (c*frames+f)*4
+			out[at] = q.x
+			out[at+1] = q.y
+			out[at+2] = q.z
+			out[at+3] = q.w
+		}
+	}
+	return out
+}
+
+test "a skeleton is found below its root" {
+	let names = ["a/root", "a/pelvis", "root.001", "head", "Neck"]
+	let parents = [-1, 0, -1, 2, 2]
+	let r = roots(names)
+	assert len(r)==2&&r[0]==0&&r[1]==2
+	let spots = array(SPOTS, 0)
+	assert !parts(names, parents, 0, spots, p => nothing(p))
+	assert spots[0]==1&&spots[12]==-1
+	let loans = partial(names, parents, 2, [0, 1, 4], [0, 1, 1])
+	assert len(loans)==2&&loans[0].node==2&&loans[1].node==4
+}
+fn nothing(_p: WalkPart) {}

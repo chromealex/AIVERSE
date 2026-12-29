@@ -1,0 +1,244 @@
+// The voice relay outside a match (engine/voice/VoiceRelayServer.h): rooms of players who hear each other, and who sits in them. The host has
+// the connections and says when somebody came with a good ticket. An object in a memory of its own.
+use voice_relay as relay
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+extern fn _bytes(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const BYTES = 65536 // of a message; a longer one is none of ours
+const VOICE = 24    // kinds of messages (engine/net/Protocol.h)
+const WISH = 25
+const PASSED = 81
+const WELCOME = 8   // what a message about voices says
+
+value struct VoiceRoomCounts {
+	accepted: long
+	again: long // came back
+	full: long  // refused
+	closed: long
+	wishes: long
+}
+
+// Somebody who has or had a seat. It stays theirs until they are thrown out.
+struct _Known {
+	name: [u8]
+	room: long
+	group: long // the number of the room for the relay
+	id: long
+	team: int
+	here: bool
+	gone: bool // the connection closed in this round
+}
+
+// What the host does for the connection of a member: (what, member, bytes, how many).
+enum RoomAsk {
+	TURN      // the clock; gives 0 if the connection is closed
+	NEXT_FAST // the next packet, up to so many bytes; gives its size or -1
+	NEXT      // the next message, the same
+	SEND_FAST // gives 0 if there is no such way
+	SEND
+	SHUT
+}
+
+struct VoiceRooms {
+	ask: fn(RoomAsk, long, ptr, long) -> long
+	relay: relay.Relay
+	counts: [VoiceRoomCounts]
+	known: [_Known] // in the order of their numbers
+	most: int       // members
+	most_in_room: int
+	last_id: long
+	last_group: long
+	message: [u8]
+	name: [u8]
+}
+
+enum RoomOp {
+	MAY_COME  // room x, y: bytes of the name at p; gives 1 or 0
+	COME      // room x, y: bytes of the name<<8|team; gives the number of the member
+	WELCOMED  // x: now it has a connection
+	ROUND     // x: the clock
+	SILENT    // x, y: on
+	THROW_OUT // x; gives 0 if nobody has that number
+	MEMBERS   // `tell` for each
+}
+
+// `ask` passes the packets on instead.
+fn _nobody(to: long, p: ptr, n: int) {}
+
+fn open(ask: fn(RoomAsk, long, ptr, long) -> long, tell: fn(long, long, int, ptr, int), rules: relay.RelayRules, most, most_in_room: int, counts: [VoiceRoomCounts], traffic: [relay.RelayTraffic]) -> fn(RoomOp, long, long, ptr) -> long {
+	let r = VoiceRooms {
+		ask, relay: relay.new_relay(_nobody, rules, traffic), counts, known: [], most, most_in_room, last_id: 0, last_group: 0,
+		message: array(BYTES, 0), name: []
+	}
+	return (op, x, y, p) => _call(r, tell, op, x, y, p)
+}
+
+fn _call(r: VoiceRooms, tell: fn(long, long, int, ptr, int), op: RoomOp, x, y: long, p: ptr) -> long {
+	match op {
+		RoomOp.MAY_COME => { return _may(r, x, _named(r, p, int(y))) ? 1 : 0 }
+		RoomOp.COME => { return _come(r, x, _named(r, p, int(y>>8)), int(y&255)) }
+		RoomOp.WELCOMED => _welcome(r, x)
+		RoomOp.ROUND => _round(r, x)
+		RoomOp.SILENT => relay.silence(r.relay, x, y!=0)
+		RoomOp.THROW_OUT => {
+			let i = _seat(r, x)
+			if i<0||!r.known[i].here { return 0 }
+			_drop(r, r.known[i])
+			let gone = remove(r.known, i)
+			delete gone.name
+			delete gone
+			return 1
+		}
+		RoomOp.MEMBERS => {
+			for k in r.known {
+				if k.here { tell(k.id, k.room, k.team, _bytes(k.name, 0), len(k.name)) }
+			}
+		}
+	}
+	return 0
+}
+
+// Takes the name into r.name.
+fn _named(r: VoiceRooms, p: ptr, n: int) -> int {
+	while len(r.name)<n { push(r.name, 0) }
+	if n>0 { _copy(_bytes(r.name, 0), p, n) }
+	return n
+}
+
+fn _is(k: _Known, r: VoiceRooms, room: long, n: int) -> bool {
+	if k.room!=room||len(k.name)!=n { return false }
+	for i in 0..n {
+		if k.name[i]!=r.name[i] { return false }
+	}
+	return true
+}
+
+fn _who(r: VoiceRooms, room: long, n: int) -> int {
+	for i in 0..len(r.known) {
+		if _is(r.known[i], r, room, n) { return i }
+	}
+	return -1
+}
+
+// Whoever had a seat gets it again. Others only while there is room.
+fn _may(r: VoiceRooms, room: long, n: int) -> bool {
+	if n==0 { return false }
+	if _who(r, room, n)>=0 { return true }
+	var all = 0
+	var there = 0
+	for k in r.known {
+		if !k.here { continue }
+		all++
+		if k.room==room { there++ }
+	}
+	if there<r.most_in_room&&all<r.most { return true }
+	r.counts[0].full += 1
+	return false
+}
+
+fn _come(r: VoiceRooms, room: long, n, team: int) -> long {
+	var i = _who(r, room, n)
+	if i>=0 {
+		r.counts[0].again += 1
+	} else {
+		r.last_id += 1
+		i = len(r.known)
+		let name: [u8] = array(n, 0)
+		for k in 0..n { name[k] = r.name[k] }
+		push(r.known, _Known { name, room, group: _group(r, room), id: r.last_id, team, here: false, gone: false })
+	}
+	let k = r.known[i]
+	k.team = team
+	k.here = true
+	relay.join(r.relay, k.id, k.group, team, false)
+	r.counts[0].accepted += 1
+	return k.id
+}
+
+fn _group(r: VoiceRooms, room: long) -> long {
+	for k in r.known {
+		if k.room==room { return k.group }
+	}
+	r.last_group += 1
+	return r.last_group
+}
+
+fn _welcome(r: VoiceRooms, id: long) {
+	let m = r.message
+	m[0] = WISH
+	m[1] = WELCOME
+	for i in 0..4 { m[2+i] = int((id>>(8*i))&255) }
+	m[6] = 1
+	r.ask(SEND, id, _bytes(m, 0), 7)
+}
+
+fn _seat(r: VoiceRooms, id: long) -> int {
+	var low = 0
+	var high = len(r.known)
+	while low<high {
+		let mid = (low+high)/2
+		if r.known[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(r.known)&&r.known[low].id==id ? low : -1
+}
+
+fn _drop(r: VoiceRooms, k: _Known) {
+	k.here = false
+	k.gone = false
+	r.ask(SHUT, k.id, _bytes(r.message, 0), 0)
+	relay.leave(r.relay, k.id)
+	r.counts[0].closed += 1
+}
+
+fn _round(r: VoiceRooms, now: long) {
+	var closed = false
+	for k in r.known {
+		if !k.here { continue }
+		if r.ask(TURN, k.id, _bytes(r.message, 0), now)==0 {
+			k.gone = true
+			closed = true
+			continue
+		}
+		_hear(r, k.id, now)
+	}
+	if !closed { return }
+	// Whoever is gone keeps the seat, but leaves the relay until they come back.
+	for k in r.known {
+		if k.gone { _drop(r, k) }
+	}
+}
+
+fn _hear(r: VoiceRooms, id, now: long) {
+	let m = r.message
+	while true {
+		let n = r.ask(NEXT_FAST, id, _bytes(r.relay.packet, 0), relay.ROOM)
+		if n<0 { break }
+		_pass(r, id, n>relay.ROOM ? 0 : int(n), now)
+	}
+	while true {
+		let size = r.ask(NEXT, id, _bytes(m, 0), BYTES)
+		if size<0 { return }
+		let n = size>BYTES ? 0 : int(size)
+		if n==0 { continue }
+		if m[0]==VOICE {
+			let fits = n-1<=relay.ROOM
+			if fits { _copy(_bytes(r.relay.packet, 0), _bytes(m, 1), n-1) }
+			_pass(r, id, fits ? n-1 : 0, now)
+		} else if m[0]==WISH&&relay.wish(r.relay, id, m, 1, n, false) {
+			r.counts[0].wishes += 1
+		}
+	}
+}
+
+// Gives the first `n` bytes of the relay's packet to those who hear `id`.
+fn _pass(r: VoiceRooms, id: long, n: int, now: long) {
+	let all = r.relay
+	relay.route(all, id, all.packet, n, now)
+	for to in all.hearing {
+		if r.ask(SEND_FAST, to, _bytes(all.packet, 0), n)!=0 { continue }
+		r.message[0] = PASSED
+		_copy(_bytes(r.message, 1), _bytes(all.packet, 0), n)
+		r.ask(SEND, to, _bytes(r.message, 0), n+1)
+	}
+}

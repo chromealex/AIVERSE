@@ -10,7 +10,6 @@
   "engine/game/Script.cpp": 1,
   "engine/game/ScriptEngine.cpp": 1,
   "engine/game/Strategic.cpp": 2,
-  "engine/net/SecureUdp.cpp": 1,
   "engine/pack/PackWriter.cpp": 9,
   "engine/render/LumaWeaveHybridAoGpuGeometryOwner.h": 9,
   "engine/render/LumaWeaveHybridAoMortonScratch.h": 6,

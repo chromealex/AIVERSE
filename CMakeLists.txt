@@ -953,7 +953,7 @@ set(NEMI_CONTENT_PACK "" CACHE FILEPATH "Prebuilt content.rpak to ship instead o
 if(NEMI_PLATFORM STREQUAL "windows")
     set(NEMI_PACK_HTTP engine/pack/http/HttpWin.cpp)
 elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpApple.mm)
+    set(NEMI_PACK_HTTP engine/pack/http/HttpApple.cpp)
 elseif(NEMI_PLATFORM STREQUAL "android")
     set(NEMI_PACK_HTTP engine/pack/http/HttpAndroid.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
@@ -1025,11 +1025,12 @@ endif()
 if(NEMI_PLATFORM STREQUAL "windows")
     target_link_libraries(nemi_pack PUBLIC winhttp)
 elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-    set_source_files_properties(engine/pack/http/HttpApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_pack PUBLIC "-framework Foundation")
+    target_link_libraries(nemi_pack PUBLIC nemi_apple)
 elseif(NEMI_PLATFORM STREQUAL "web")
     target_link_options(nemi_pack PUBLIC -sFETCH=1)
-elseif(UNIX AND NOT ANDROID)
+elseif(ANDROID)
+    target_link_libraries(nemi_pack PUBLIC nemi_system)
+elseif(UNIX)
     target_link_libraries(nemi_pack PUBLIC ${CMAKE_DL_LIBS})
 endif()
 target_link_libraries(nemi_pack PRIVATE nemi_fledge)
@@ -1059,7 +1060,6 @@ add_library(nemi_net STATIC
     engine/net/Socket.cpp
     engine/net/LanDiscovery.cpp
     engine/net/PlainHttp.cpp
-    engine/net/Udp.cpp
     engine/net/WebSocket.cpp
     engine/net/Rollback.cpp
     engine/net/Smoothing.cpp
@@ -1071,7 +1071,7 @@ add_library(nemi_net STATIC
     engine/net/Crypto.cpp
     engine/net/MatchTicket.cpp
     engine/net/SimNet.cpp
-    engine/net/SecureUdp.cpp
+    engine/net/NetEnd.cpp
     engine/net/BattleJoin.cpp)
 target_link_libraries(nemi_net PUBLIC nemi_engine PRIVATE nemi_fledge)
 if(TARGET nemi_system)
@@ -1448,10 +1448,7 @@ target_compile_options(nemi_opus PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
 if(NOT MSVC AND NOT APPLE)
     target_link_libraries(nemi_opus PUBLIC m)
 endif()
-add_library(nemi_voice STATIC
-    engine/voice/JitterBuffer.cpp
-    engine/voice/VoiceCodec.cpp
-    engine/voice/VoiceTransmitter.cpp)
+add_library(nemi_voice STATIC engine/voice/VoiceCodec.cpp)   # the codec; the rest is Fledge (engine/voice/fledge)
 target_include_directories(nemi_voice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 target_link_libraries(nemi_voice PUBLIC nemi_fledge PRIVATE nemi_opus)
 add_library(NEMI::voice ALIAS nemi_voice)
@@ -1599,11 +1596,9 @@ option(NEMI_VIDEO_PLATFORM_CODECS "REEL: use the system H.264/HEVC/AAC codecs wh
 option(NEMI_VIDEO_MEDIA_FOUNDATION "REEL: Media Foundation backend on Windows (not verified on a device yet)" OFF)
 if(NEMI_VIDEO_PLATFORM_CODECS)
     if(APPLE)
-        target_sources(nemi_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/VideoEncoderApple.cpp engine/video/apple/CameraApple.mm)
-        set_source_files_properties(engine/video/apple/CameraApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/VideoEncoderApple.cpp engine/video/apple/CameraApple.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_APPLE=1)
-        target_link_libraries(nemi_video PUBLIC "-framework CoreFoundation" "-framework CoreMedia" "-framework CoreVideo"
-            "-framework VideoToolbox" "-framework AudioToolbox" "-framework AVFoundation" "-framework Foundation")
+        target_link_libraries(nemi_video PUBLIC nemi_system)
     elseif(ANDROID)
         target_sources(nemi_video PRIVATE engine/video/android/VideoCodecAndroid.cpp engine/video/android/VideoEncoderAndroid.cpp engine/video/android/CameraAndroid.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_ANDROID=1)
@@ -2655,9 +2650,11 @@ if(NEMI_BUILD_TOOLS AND NOT EMSCRIPTEN)
 endif()
 
 if(NEMI_PLATFORM STREQUAL "macos")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/macos/PlatformMac.mm engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/macos/PlatformMac.cpp engine/platform/apple/PlatformApple.cpp
+        engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
 elseif(NEMI_PLATFORM STREQUAL "ios")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/ios/PlatformIOS.mm engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/ios/PlatformIOS.cpp engine/platform/apple/PlatformApple.cpp
+        engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
 elseif(NEMI_PLATFORM STREQUAL "android")
     list(APPEND NEMI_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/platform/android/ActivityAndroid.cpp engine/gfx/gl/GfxGL.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
@@ -2672,25 +2669,19 @@ else()
 endif()
 
 # Phone AR (roadmap xr-ar X8, docs/agents/xr.md): the device's own AR backend behind engine/xr/ArNativeBackend.h.
-# Opt-in so games without AR keep their size and permissions. ARCore needs ARCORE_SDK_DIR with include/arcore_c_api.h
-# and jni/<abi>/libarcore_sdk_c.so (the native part of the com.google.ar:core AAR); ARKit links ARKit.framework.
+# Opt-in so games without AR keep their size and permissions. ARCore needs jni/<abi>/libarcore_sdk_c.so (the native part of the
+# com.google.ar:core AAR; its header is not needed); ARKit links ARKit.framework.
 # Without them (and on every other platform) ArNativeNone.cpp answers "no native AR" and the game runs without AR.
 set(_nemi_ar_native OFF)
 if(NEMI_PLATFORM STREQUAL "android")
-    option(NEMI_ARCORE "Android: ARCore phone AR backend (needs ARCORE_SDK_DIR)" OFF)
+    option(NEMI_ARCORE "Android: ARCore phone AR backend (needs ARCORE_LIB_DIR or ARCORE_SDK_DIR)" OFF)
     if(NEMI_ARCORE)
-        # ARCORE_INCLUDE_DIR: arcore_c_api.h (arcore-android-sdk libraries/include). ARCORE_LIB_DIR: <abi>/libarcore_sdk_c.so
-        # (the jni/ folder of the com.google.ar:core AAR; nemibuild --ar extracts it in Gradle). ARCORE_SDK_DIR
-        # fills both for a hand-made layout (include/ or libraries/include/, jni/).
-        set(ARCORE_SDK_DIR "$ENV{ARCORE_SDK_DIR}" CACHE PATH "ARCore C SDK folder (fallback for the two below)")
-        set(_arcore_inc "${ARCORE_SDK_DIR}/include")
-        if(NOT EXISTS "${_arcore_inc}/arcore_c_api.h")
-            set(_arcore_inc "${ARCORE_SDK_DIR}/libraries/include")
-        endif()
-        set(ARCORE_INCLUDE_DIR "${_arcore_inc}" CACHE PATH "Folder with arcore_c_api.h")
+        # ARCORE_LIB_DIR: <abi>/libarcore_sdk_c.so (the jni/ folder of the com.google.ar:core AAR; nemibuild --ar extracts it in Gradle).
+        # ARCORE_SDK_DIR fills it for a hand-made layout (jni/).
+        set(ARCORE_SDK_DIR "$ENV{ARCORE_SDK_DIR}" CACHE PATH "ARCore C SDK folder (fallback for ARCORE_LIB_DIR)")
         set(ARCORE_LIB_DIR "${ARCORE_SDK_DIR}/jni" CACHE PATH "Folder with <abi>/libarcore_sdk_c.so")
-        if(NOT EXISTS "${ARCORE_INCLUDE_DIR}/arcore_c_api.h" OR NOT EXISTS "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
-            message(FATAL_ERROR "NEMI_ARCORE=ON needs ARCORE_INCLUDE_DIR/arcore_c_api.h and ARCORE_LIB_DIR/${ANDROID_ABI}/libarcore_sdk_c.so")
+        if(NOT EXISTS "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
+            message(FATAL_ERROR "NEMI_ARCORE=ON needs ARCORE_LIB_DIR/${ANDROID_ABI}/libarcore_sdk_c.so")
         endif()
         list(APPEND NEMI_RUNTIME_SRC engine/xr/ArCoreBackend.cpp)
         set(_nemi_ar_native arcore)
@@ -2698,7 +2689,7 @@ if(NEMI_PLATFORM STREQUAL "android")
 elseif(NEMI_PLATFORM STREQUAL "ios")
     option(NEMI_ARKIT "iOS: ARKit phone AR backend" OFF)
     if(NEMI_ARKIT)
-        list(APPEND NEMI_RUNTIME_SRC engine/xr/ArKitBackend.mm)
+        list(APPEND NEMI_RUNTIME_SRC engine/xr/ArKitBackend.cpp)
         set(_nemi_ar_native arkit)
         # Info.plist (platform/ios/Info.plist.in): ARKit needs the camera; games may override the text with a plugin key.
         set(NEMI_IOS_AR_PLIST "<key>NSCameraUsageDescription</key><string>Augmented reality uses the camera to place the game in your room.</string>")
@@ -2888,7 +2879,7 @@ if(NEMI_VULKAN)
         add_executable(nemi_vivid_vulkan_sculpt_id_tests
             tests/vivid/vulkan_sculpt_id.cpp)
         target_link_libraries(nemi_vivid_vulkan_sculpt_id_tests PRIVATE
-            nemi_gfx_vulkan nemi_models)
+            nemi_gfx_vulkan nemi_models nemi_vivid_human)
         target_compile_features(nemi_vivid_vulkan_sculpt_id_tests
             PRIVATE cxx_std_20)
         add_test(NAME vivid_vulkan_sculpt_id
@@ -2905,7 +2896,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
         tests/vivid/gles_sculpt_id.cpp
         engine/gfx/gl/GfxGL.cpp)
     target_link_libraries(nemi_vivid_gles_sculpt_id_tests PRIVATE
-        nemi_models EGL GLESv2)
+        nemi_models nemi_vivid_human EGL GLESv2)
     target_compile_features(nemi_vivid_gles_sculpt_id_tests
         PRIVATE cxx_std_20)
     add_test(NAME vivid_gles_sculpt_id
@@ -3057,16 +3048,15 @@ endif()
 # NEREID world headers are engine code (engine/world/nereid): the runtime links no library package.
 
 if(APPLE)
-    set_source_files_properties(engine/platform/macos/PlatformMac.mm engine/platform/ios/PlatformIOS.mm
-        engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set_source_files_properties(engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(nemi_runtime PUBLIC nemi_apple)
     target_link_libraries(nemi_runtime PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     if(NEMI_PLATFORM STREQUAL "macos")
         target_link_libraries(nemi_runtime PUBLIC "-framework Cocoa")
     else()
-        # UIKit no longer re-exports CoreGraphics to the linker; PlatformIOS uses CGRect/CGPoint functions directly.
+        # UIKit no longer re-exports CoreGraphics to the linker; GfxMetal and views use its rectangles.
         target_link_libraries(nemi_runtime PUBLIC "-framework UIKit" "-framework CoreGraphics")
         if(_nemi_ar_native STREQUAL "arkit")
-            set_source_files_properties(engine/xr/ArKitBackend.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_runtime PUBLIC "-framework ARKit" "-framework AVFoundation")
             target_compile_definitions(nemi_runtime PUBLIC NEMI_ARKIT=1)
         endif()
@@ -3078,7 +3068,6 @@ elseif(NEMI_PLATFORM STREQUAL "android")
     target_compile_options(native_app_glue PRIVATE -w)   # NDK sample source (unused parameters under -Werror)
     target_link_libraries(nemi_runtime PUBLIC native_app_glue android EGL GLESv3 log)
     if(_nemi_ar_native STREQUAL "arcore")
-        target_include_directories(nemi_runtime PRIVATE "${ARCORE_INCLUDE_DIR}")
         target_link_libraries(nemi_runtime PUBLIC "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
         target_compile_definitions(nemi_runtime PUBLIC NEMI_ARCORE=1)
     endif()
@@ -6935,7 +6924,7 @@ if(NEMI_BUILD_RENDERBENCH AND (NEMI_DESKTOP OR IOS OR EMSCRIPTEN))
         endif()
     endif()
     if(TARGET nemi_vivid_human)   # recipe "vivid": VIVID digital humans (apps/renderbench/VividHumans.h)
-        target_link_libraries(nemi_renderbench PRIVATE nemi_vivid_human nemi_vivid_render)
+        target_link_libraries(nemi_renderbench PRIVATE nemi_vivid_human nemi_vivid_render nemi_vivid_actor)
         target_link_libraries(nemi_renderbench PRIVATE nemi_speech)
         target_compile_definitions(nemi_renderbench PRIVATE NEMI_BENCH_VIVID=1)
     endif()
@@ -7129,7 +7118,7 @@ endif()
 if(TARGET nemi_runtime)
     target_sources(nemi_runtime PRIVATE engine/platform/gamepad/GamepadCommon.cpp)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/gamepad/GamepadApple.mm)
+        target_sources(nemi_runtime PRIVATE engine/platform/gamepad/GamepadApple.cpp)
         target_link_libraries(nemi_runtime PUBLIC "-framework GameController")
     elseif(NEMI_PLATFORM STREQUAL "android")
         target_sources(nemi_runtime PRIVATE engine/platform/gamepad/GamepadAndroid.cpp)
@@ -7149,8 +7138,7 @@ endif()
 # Microphone permission for voice chat (engine/platform/Microphone.h): one backend per platform.
 if(TARGET nemi_runtime)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/microphone/MicrophoneApple.mm)
-        set_source_files_properties(engine/platform/microphone/MicrophoneApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_runtime PRIVATE engine/platform/apple/PermissionsApple.cpp)   # of the camera too
         target_link_libraries(nemi_runtime PUBLIC "-framework AVFoundation")
     elseif(NOT NEMI_PLATFORM STREQUAL "android")   # there it is in engine/platform/android/ActivityAndroid.cpp
         target_sources(nemi_runtime PRIVATE engine/platform/microphone/MicrophoneNone.cpp)
@@ -7158,10 +7146,7 @@ if(TARGET nemi_runtime)
 endif()
 # Camera permission for REEL CameraCapture (engine/platform/CameraPermission.h): one backend per platform.
 if(TARGET nemi_runtime)
-    if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/camera/CameraPermissionApple.mm)
-        set_source_files_properties(engine/platform/camera/CameraPermissionApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    elseif(NOT NEMI_PLATFORM STREQUAL "android")   # there it is in engine/platform/android/ActivityAndroid.cpp
+    if(NOT APPLE AND NOT NEMI_PLATFORM STREQUAL "android")   # engine/platform/apple/PermissionsApple.cpp, engine/platform/android/ActivityAndroid.cpp
         target_sources(nemi_runtime PRIVATE engine/platform/camera/CameraPermissionNone.cpp)
     endif()
 endif()
@@ -7169,8 +7154,7 @@ endif()
 if(TARGET nemi_runtime)
     target_sources(nemi_runtime PRIVATE engine/platform/haptics/HapticsCommon.cpp)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/haptics/HapticsApple.mm)
-        set_source_files_properties(engine/platform/haptics/HapticsApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_runtime PRIVATE engine/platform/haptics/HapticsApple.cpp)
         target_link_libraries(nemi_runtime PUBLIC "-framework CoreHaptics")
     elseif(NEMI_PLATFORM STREQUAL "android")
         target_sources(nemi_runtime PRIVATE engine/platform/haptics/HapticsAndroid.cpp)
@@ -7187,8 +7171,7 @@ endif()
 # System text-to-speech for the screen reader (engine/platform/SystemSpeech.h, VOCE S5): one backend per platform.
 if(TARGET nemi_runtime)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechApple.mm)
-        set_source_files_properties(engine/platform/speech/SystemSpeechApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechApple.cpp)
         target_link_libraries(nemi_runtime PUBLIC "-framework AVFoundation")
     elseif(NEMI_PLATFORM STREQUAL "web")
         target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechWeb.cpp)

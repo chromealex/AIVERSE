@@ -1,0 +1,115 @@
+// Joints that follow others in a skeleton that came with helper joints: half of the turn of an elbow, a third of the roll of a hand, a jaw and
+// eyes that a face moves. And what hangs on the head: where cards of hair go under it, the middle of a face.
+// GPU-TWIN: exempt (a few numbers for each joint)
+use math
+use model_draft
+use pose
+use vector
+
+// A joint that follows: how it and the joint it follows lie at rest, and how much of the turn it takes. Below zero: against the turn.
+value struct Follower {
+	still, base_still: vec4
+	node, base: int
+	part: f32
+	rolls: bool // takes the roll around the first axis alone
+}
+
+fn _none() -> vec4 = vec4(0.0, 0.0, 0.0, 1.0)
+
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+// A part of a turn, at even speed.
+fn _part(q: vec4, t: f32) -> vec4 {
+	let to: vec4 = q.w<0.0 ? -q : q
+	let d: f32 = to.w
+	if d>0.9995 { return pose.between(_none(), to, t) }
+	let all = acos(d)
+	let s = sin(all)
+	return _none()*(sin((1.0-t)*all)/s)+to*(sin(t*all)/s)
+}
+
+fn follow(rows: [pose.Row], list: [Follower]) {
+	for f in list {
+		let turn = vector.quat_mul(_back(f.base_still), rows[f.base].turn)
+		let of: vec4 = f.rolls ? model_draft.unit_turn(vec4(turn.x, 0.0, 0.0, turn.w)) : f.part<0.0 ? _back(turn) : turn
+		rows[f.node].turn = model_draft.unit_turn(vector.quat_mul(f.still, _part(of, f.rolls ? f.part : abs(f.part))))
+	}
+}
+
+// What a face says, in the order of the first number of a slot.
+const OPEN = 0
+const LEFT_UP = 1
+const LEFT_DOWN = 2
+const LEFT_IN = 3
+const LEFT_OUT = 4
+const RIGHT_UP = 5
+const RIGHT_DOWN = 6
+const RIGHT_IN = 7
+const RIGHT_OUT = 8
+const SAID = 9
+const SLOT = 3 // what, the node, the place among its shapes
+
+fn _rotate(rows: [pose.Row], parents: [int], world: [mat4], node: int, turn: vec4) {
+	let up: vec4 = parents[node]>=0 ? pose.turn_of(world[parents[node]]) : _none()
+	rows[node].turn = model_draft.unit_turn(vector.quat_mul(vector.quat_mul(_back(up), turn), pose.turn_of(world[node])))
+}
+
+fn _look(rows: [pose.Row], parents: [int], world: [mat4], node: int, aside, up: f32) {
+	if node<0 { return }
+	let turn = vector.quat_mul(pose.around(vec3(0.0, 1.0, 0.0), aside*0.4), pose.around(vec3(1.0, 0.0, 0.0), up*-0.35))
+	_rotate(rows, parents, world, node, turn)
+}
+
+// Turns the jaw and the eyes (nodes, or -1) in the space of the model, each around itself, as far as the shapes of the face are used.
+fn face(rows: [pose.Row], numbers: [f32], parents, order, slots: [int], jaw, left, right: int, world: [mat4]) {
+	let said: [f32] = array(SAID, f32(0.0))
+	for i in 0..len(slots)/SLOT {
+		let what = slots[SLOT*i]
+		said[what] = max(said[what], numbers[pose.ROW*slots[SLOT*i+1]+10+slots[SLOT*i+2]])
+	}
+	pose.place(rows, parents, order, world)
+	if jaw>=0 { _rotate(rows, parents, world, jaw, pose.around(vec3(1.0, 0.0, 0.0), 0.32*said[OPEN])) }
+	_look(rows, parents, world, left, said[LEFT_OUT]-said[LEFT_IN], said[LEFT_UP]-said[LEFT_DOWN])
+	_look(rows, parents, world, right, said[RIGHT_IN]-said[RIGHT_OUT], said[RIGHT_UP]-said[RIGHT_DOWN])
+}
+
+// Whether a shape moves any of its points: six numbers each, the first three are the way.
+fn moves(deltas: [f32], from, count: int) -> bool {
+	for v in from..from+count {
+		if abs(deltas[6*v])+abs(deltas[6*v+1])+abs(deltas[6*v+2])>0.0001 { return true }
+	}
+	return false
+}
+
+// A matrix as a place (3 numbers), a turn (4) and sizes (3). False if a side has no length.
+fn apart(m: mat4, out: [f32]) -> bool {
+	let x = length(m[0].xyz)
+	let y = length(m[1].xyz)
+	let z = length(m[2].xyz)
+	if !(x>0.000001&&y>0.000001&&z>0.000001) { return false }
+	let turn = pose.turn_of(mat4(vec4(m[0].xyz/x, 0.0), vec4(m[1].xyz/y, 0.0), vec4(m[2].xyz/z, 0.0), vec4(0.0, 0.0, 0.0, 1.0)))
+	let list = [m[3].x, m[3].y, m[3].z, turn.x, turn.y, turn.z, turn.w, x, y, z]
+	for i in 0..10 { out[i] = list[i] }
+	return true
+}
+
+// Widens a box (low x, y, z, high x, y, z) by vertices.
+fn widen(vertices: [model_draft.DraftVertex], from, count: int, box: [f32]) {
+	for i in min(from, len(vertices))..min(from+count, len(vertices)) {
+		let p = vertices[i]
+		let q = [p.x, p.y, p.z]
+		for a in 0..3 {
+			box[a] = min(box[a], q[a])
+			box[a+3] = max(box[a+3], q[a])
+		}
+	}
+}
+
+test "half of a turn" {
+	let still = pose.still()
+	let rows = [still, still, still]
+	rows[0].turn = pose.around(vec3(0.0, 0.0, 1.0), 1.0)
+	follow(rows, [Follower { still: _none(), base_still: _none(), node: 1, base: 0, part: 0.5, rolls: false }, Follower { still: _none(), base_still: _none(), node: 2, base: 0, part: 0.5, rolls: true }])
+	assert abs(rows[1].turn.z-sin(f32(0.25)))<0.00001
+	assert rows[2].turn.w==1.0
+}

@@ -72,10 +72,10 @@ int serve(const std::vector<std::string>& a) {
         relay.update(now);
         if (now - lastLog >= 60000) {
             lastLog = now;
-            const auto& r = relay.relay().stats();
+            const auto& r = relay.voiceStats();
             const auto& s = relay.stats();
             std::printf("voice relay: %zu members, accepted %llu, forwarded %llu, rate-limited %llu, malformed %llu\n",
-                        relay.relay().members(), (unsigned long long)s.accepted, (unsigned long long)r.forwarded,
+                        relay.members().size(), (unsigned long long)s.accepted, (unsigned long long)r.forwarded,
                         (unsigned long long)r.rateLimited, (unsigned long long)r.malformed);
             std::fflush(stdout);
         }

@@ -3,11 +3,13 @@
 // The gate decides whether a frame is sent: OpenMic sends while the VAD is open, PushToTalk while the InputFlow
 // action Voice.PushToTalk is held (the host sets setTalkHeld from the action, never from raw keys), Muted sends
 // nothing. When a talk spurt ends the transmitter sends one empty end-of-talk packet so receivers stop at once.
+// The code is Fledge (engine/fledge/voice_ends.fdg).
 #pragma once
 #include "VoiceCodec.h"
 #include "VoiceDsp.h"
 #include "VoiceFormat.h"
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -24,26 +26,18 @@ struct TransmitterSettings {
 
 class VoiceTransmitter {
 public:
-    explicit VoiceTransmitter(uint32_t speaker, TransmitterSettings s = {});
-    // One 20 ms capture frame (modified in place by the DSP). Appends 0, 1 or 2 encoded datagrams to `out`
-    // (a voice frame, an end-of-talk marker, or both). Returns the number appended.
+    explicit VoiceTransmitter(uint32_t speaker, TransmitterSettings s = {}, Codec* codec = opusCodec());
+    ~VoiceTransmitter();
+    VoiceTransmitter(const VoiceTransmitter&) = delete;
+    VoiceTransmitter& operator=(const VoiceTransmitter&) = delete;
+    // One 20 ms capture frame (modified in place by the DSP). Appends the datagram to send, if there is one, to `out`: a voice
+    // frame or an end-of-talk marker. Returns the number appended.
     int process(std::span<float> frame, std::vector<std::vector<uint8_t>>& out);
-    void setTalkHeld(bool held) { talkHeld_ = held; }
+    void setTalkHeld(bool held);
     void apply(const TransmitterSettings& s);
-    const TransmitterSettings& settings() const { return settings_; }
-    bool talking() const { return talking_; }   // a frame was sent this period
-    bool speech() const { return speech_; }     // VAD verdict of the last frame (mic meter, open-mic hint)
-    float levelDb() const { return chain_.levelDb(); }
-    uint16_t nextSeq() const { return seq_; }
-    void setChannel(uint8_t c) { settings_.channel = c; }
 private:
-    uint32_t speaker_;
-    TransmitterSettings settings_;
-    CaptureChain chain_;
-    VoiceEncoder encoder_;
-    std::vector<uint8_t> payload_;
-    uint16_t seq_ = 0;
-    bool talkHeld_ = false, talking_ = false, speech_ = false;
+    struct Object;
+    std::unique_ptr<Object> object_;
 };
 
 } // namespace nemi::voice

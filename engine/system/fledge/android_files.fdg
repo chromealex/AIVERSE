@@ -1,0 +1,124 @@
+// The files inside the APK of a game, and what the game prints. Gradle keeps packs uncompressed there (noCompress 'rpak'), so the system maps
+// them instead of unpacking them into memory.
+// GPU-TWIN: exempt - calls of the operating system.
+use android_start
+use native
+
+const BUFFER = 3 // AASSET_MODE_BUFFER
+const DROP = 4 // MADV_DONTNEED
+
+fn _android(name: str, a, b, c: long) -> long { return native.call(native.symbol(native.library(["libandroid.so"]), name), a, b, c, 0, 0) }
+
+// Functions of 64-bit sizes exist beside those of the size of an address, and a small phone passes 64 bits in two parts: it gets the others.
+fn _sized(name: str, a, b, c: long) -> long {
+	let large = $"{name}64"
+	return _android(native.cell()==8 ? large : name, a, b, c)
+}
+
+fn _page() -> long { return max(native.system("getpagesize", 0, 0, 0), long(1)) }
+
+// The bytes of a mapping were copied: the process gives its pages back. They stay in the cache of the system and come again when they are read.
+// Otherwise every byte that a game ever loaded counts as its memory.
+fn _give_back(from, bytes: long) {
+	let page = _page()
+	let first = (from+page-1)/page*page
+	let last = (from+bytes)/page*page
+	if bytes>=4*page&&last>first { native.system("madvise", first, last-first, DROP) }
+}
+
+fn _open(assets: long, path: str) -> long {
+	let name = native.text(path)
+	return _android("AAssetManager_open", assets, native.at_bytes(name), BUFFER)
+}
+
+// `row`: the file, its size, where it is mapped (0: it is packed and must be read)
+fn open(row: [long], assets: long, path: str) -> bool {
+	row[0] = _open(assets, path)
+	if row[0]==0 { return false }
+	row[1] = _sized("AAsset_getLength", row[0], 0, 0)
+	row[2] = _android("AAsset_getBuffer", row[0], 0, 0)
+	return true
+}
+
+fn read(row: [long], from, to, bytes: long) -> bool {
+	if from<0||bytes<0||from>row[1]||bytes>row[1]-from { return false }
+	if row[2]!=0 {
+		native.copy(to, row[2]+from, bytes)
+		_give_back(row[2]+from, bytes)
+		return true
+	}
+	if _sized("AAsset_seek", row[0], from, 0)<0 { return false }
+	return native.small(_android("AAsset_read", row[0], to, bytes))==bytes
+}
+
+fn close(row: [long]) { _android("AAsset_close", row[0], 0, 0) }
+
+// A whole file for `take`
+fn whole(assets: long, path: str, take: fn(ptr, long)) -> bool {
+	let file = _open(assets, path)
+	if file==0 { return false }
+	let data = _android("AAsset_getBuffer", file, 0, 0)
+	let bytes = _android("AAsset_getLength", file, 0, 0)
+	if data!=0 {
+		take(native.pointer(data), bytes)
+		// a file that is not packed is a view of the APK, which stays mapped as long as the program runs
+		if native.small(_android("AAsset_isAllocated", file, 0, 0))==0 { _give_back(data, bytes) }
+	}
+	_android("AAsset_close", file, 0, 0)
+	return data!=0
+}
+
+// ---------------------------------------------------------------- what the engine prints goes to the log of the phone
+// The end to read from, -1 when it could not be done
+fn catch_prints() -> int {
+	let ends: [int] = [-1, -1]
+	if native.small(native.system("pipe", native.at_ints(ends), 0, 0))!=0 { return -1 }
+	native.system_many("setvbuf", [native.peek(native.symbol(0, "stdout"), native.cell()), 0, 1, 0]) // line by line
+	native.system_many("setvbuf", [native.peek(native.symbol(0, "stderr"), native.cell()), 0, 2, 0]) // at once
+	native.system("dup2", ends[1], 1, 0)
+	native.system("dup2", ends[1], 2, 0)
+	return ends[0]
+}
+
+// Waits for more and logs each line. `kept`: what came of a line so far, `held[0]` bytes. False: nothing more will come.
+fn next_prints(from: int, kept: [u8], held: [int]) -> bool {
+	let n = native.small(native.system("read", from, native.at_bytes(kept)+held[0], len(kept)-held[0]))
+	if n<=0 { return false }
+	let end = held[0]+n
+	var start = 0
+	for i in held[0]..end {
+		if kept[i]==10 {
+			android_start.say(android_start.INFO, str(kept[start..i]))
+			start = i+1
+		}
+	}
+	if start==0&&end==len(kept) { // longer than the log takes
+		android_start.say(android_start.INFO, str(kept))
+		start = end
+	}
+	for i in start..end { kept[i-start] = kept[i] }
+	held[0] = end-start
+	return true
+}
+
+// ---------------------------------------------------------------- events that nobody reads
+// Finishes the events of a queue unread, so that Android does not say that the game hangs. Keys that the engine does not know, such as the
+// volume, go back to the system; Back does not close the game behind its back. The answer: how many.
+fn drain(queue: long, known: fn(int) -> bool) -> int {
+	let android = native.library(["libandroid.so"])
+	let next = native.symbol(android, "AInputQueue_getEvent")
+	let before = native.symbol(android, "AInputQueue_preDispatchEvent")
+	let finish = native.symbol(android, "AInputQueue_finishEvent")
+	let kind = native.symbol(android, "AInputEvent_getType")
+	let code = native.symbol(android, "AKeyEvent_getKeyCode")
+	let event: [long] = [0]
+	var n = 0
+	while native.small(native.call(next, queue, native.at_longs(event), 0, 0, 0))>=0 {
+		if native.small(native.call(before, queue, event[0], 0, 0, 0))!=0 { continue }
+		let key = native.small(native.call(kind, event[0], 0, 0, 0, 0))==1
+		let handled = key&&!known(native.small(native.call(code, event[0], 0, 0, 0, 0))) ? 0 : 1
+		native.call(finish, queue, event[0], handled, 0, 0)
+		n += 1
+	}
+	return n
+}

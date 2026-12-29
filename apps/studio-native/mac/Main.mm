@@ -1614,7 +1614,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
 }
 @end
 
-// PlatformMac.mm (nemi_runtime) owns main() and forwards to nemiMain().
+// PlatformMac.cpp (nemi_runtime) owns main() and forwards to nemiMain().
 int nemiMain(int argc,char** argv) {
     @autoreleasepool {
         std::string project;
