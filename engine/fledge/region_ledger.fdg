@@ -1,0 +1,140 @@
+// The book of region_owners.fdg as a whole that somebody keeps: copies, room, the bytes of a save, and the changes of a tick as a journal has them.
+use archive
+use region_book as book
+use region_owners as owners
+
+const _HEAD = 16
+const _ROW = 29 // bytes of a thing, in a save and in a journal
+const MOST_CHANGES = 578524 // that go into 16 MB
+
+fn empty() -> owners.Book = owners.Book { rows: [], live: [], notes: [], before: [], book: array(book.BOOK, u64(0)) }
+fn copied(b: owners.Book) -> owners.Book = owners.Book { rows: b.rows[..], live: b.live[..], notes: b.notes[..], before: [], book: b.book[..] }
+
+fn last(b: owners.Book) -> u64 = b.book[book.LAST]
+fn row(b: owners.Book, id: u64) -> int = book.find_in(b.rows, int(b.book[book.ROWS]), id)
+fn lives(b: owners.Book, id: u64) -> bool {
+	let at = row(b, id)
+	return at>=0&&b.rows[at].live==1
+}
+fn alive(b: owners.Book) -> [u64] = b.live[..int(b.book[book.LIVE])]
+
+// Room for so many more things and notes.
+fn room(b: owners.Book, more: int) {
+	let nothing = book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 }
+	while len(b.rows)<int(b.book[book.ROWS])+more { push(b.rows, nothing) }
+	while len(b.live)<int(b.book[book.LIVE])+more { push(b.live, 0) }
+	while len(b.notes)<int(b.book[book.NOTES])+int(b.book[book.LIVE])+3*more { push(b.notes, book.OwnedChange { revision: 0, id: 0 }) }
+}
+
+fn same(a, b: owners.Book) -> bool {
+	for i in [book.LAST, book.RETIRED, book.HISTORY, book.ROWS] { if a.book[i]!=b.book[i] { return false } }
+	return all(range(0, int(a.book[book.ROWS])), i => _alike(a.rows[i], b.rows[i]))
+}
+
+fn _alike(a, b: book.Owned) -> bool = a.id==b.id&&a.x==b.x&&a.y==b.y&&a.z==b.z&&a.revision==b.revision&&a.live==b.live
+
+fn compact(b: owners.Book, through: u64, limit: long) -> int = book.compact(b.rows, b.notes, b.book, through, limit)
+
+fn bytes(a: archive.Archive, b: owners.Book) {
+	let k = b.book
+	let layout = archive.wide(a, 2, 4)
+	if layout!=1&&layout!=2 { a.ok = false }
+	k[book.LAST] = archive.unsigned(a, k[book.LAST])
+	if layout==2 {
+		k[book.RETIRED] = archive.unsigned(a, k[book.RETIRED])
+		k[book.HISTORY] = archive.unsigned(a, k[book.HISTORY])
+	}
+	let n = archive.count(a, int(k[book.ROWS]), _ROW)
+	if n>book.MOST { a.ok = false }
+	if !a.writing { b.rows = [] }
+	for i in 0..n {
+		if !a.ok { return }
+		let old = a.writing ? b.rows[i] : book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 }
+		let r = _thing(a, old)
+		if !a.writing { push(b.rows, r) }
+	}
+	if a.writing||!a.ok { return }
+	b.live = array(n, u64(0))
+	b.notes = array(n, book.OwnedChange { revision: 0, id: 0 })
+	if !book.adopt(b.rows, b.live, b.notes, k) { a.ok = false }
+}
+
+fn _thing(a: archive.Archive, r: book.Owned) -> book.Owned {
+	let id = archive.unsigned(a, r.id)
+	let x = archive.signed(a, r.x, 4)
+	let y = archive.signed(a, r.y, 4)
+	let z = archive.signed(a, r.z, 4)
+	let revision = archive.unsigned(a, r.revision)
+	return book.Owned { id, x, y, z, revision, live: int(archive.wide(a, r.live, 1)) }
+}
+
+// What changed after the revision `first`, one after the other. None if a thing changed twice, which no tick does: the book has only its last change.
+fn changes(b: owners.Book, first: u64) -> [book.Owned]? {
+	let out: [book.Owned] = []
+	var next = first
+	for i in 0..int(b.book[book.NOTES]) {
+		let note = b.notes[i]
+		if note.revision<=first { continue }
+		let at = row(b, note.id)
+		if at<0||b.rows[at].revision!=note.revision||note.revision!=next+1 { return none }
+		next = note.revision
+		push(out, b.rows[at])
+	}
+	return next==last(b) ? out : none
+}
+
+// The changes for a journal; nothing if there are none or too many.
+fn changes_bytes(first: u64, all: [book.Owned]) -> [u8] {
+	if len(all)==0||len(all)>MOST_CHANGES { return [] }
+	let a = archive.writer()
+	archive.wide(a, 1, 4)
+	archive.unsigned(a, first)
+	archive.wide(a, len(all), 4)
+	for r in all { _thing(a, r) }
+	return a.data
+}
+
+// Does again what a journal says. False: it does not follow on this book, which is then no good any more.
+fn redo(b: owners.Book, data: [u8]) -> bool {
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=1||archive.unsigned(a, 0)!=last(b) { return false }
+	let n = archive.wide(a, 0, 4)
+	if !a.ok||n==0||n>MOST_CHANGES||len(data)!=_HEAD+int(n)*_ROW { return false }
+	room(b, int(n))
+	for _ in 0..int(n) {
+		let r = _thing(a, book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 })
+		if r.id==0||r.live>1||!_redo(b, r)||last(b)!=r.revision { return false }
+	}
+	book.sweep(b.rows, b.notes, b.book)
+	return true
+}
+
+fn _redo(b: owners.Book, r: book.Owned) -> bool {
+	let at = row(b, r.id)
+	if at<0 { return r.live==1&&book.spawn(b.rows, b.live, b.notes, b.before, b.book, r, book.MOST) }
+	let old = b.rows[at]
+	if old.live==0 { return false }
+	let stays = old.x==r.x&&old.y==r.y&&old.z==r.z
+	if r.live==0 { return stays&&book.despawn(b.rows, b.live, b.notes, b.before, b.book, old) }
+	return !stays&&book.transfer(b.rows, b.notes, b.before, b.book, [old], r.x, r.y, r.z, false)
+}
+
+test "a book does again what another one did" {
+	let a = empty()
+	let b = empty()
+	room(a, 3)
+	for id in 1..4 { assert book.spawn(a.rows, a.live, a.notes, a.before, a.book, book.Owned { id: u64(id), x: id, y: 0, z: -1, revision: 0, live: 0 }, 9) }
+	assert redo(b, changes_bytes(0, changes(a, 0)??[]))&&same(a, b)
+	let first = last(a)
+	assert book.transfer(a.rows, a.notes, a.before, a.book, [a.rows[0]], 7, 0, -1, false)&&book.despawn(a.rows, a.live, a.notes, a.before, a.book, a.rows[1])
+	let told = changes_bytes(first, changes(a, first)??[])
+	assert len(told)==74&&!same(a, b)&&redo(b, told)&&same(a, b)&&!redo(b, told)&&len(alive(b))==2&&!lives(b, 2)
+	let w = archive.writer()
+	bytes(w, a)
+	let c = empty()
+	let r = archive.reader(w.data)
+	bytes(r, c)
+	assert r.ok&&same(a, c)&&compact(c, last(c), 9)==1&&!same(a, c)
+	room(a, 1)
+	assert book.transfer(a.rows, a.notes, a.before, a.book, [a.rows[0]], 8, 0, -1, false)&&book.transfer(a.rows, a.notes, a.before, a.book, [a.rows[0]], 9, 0, -1, false)&&changes(a, first+2)==none
+}

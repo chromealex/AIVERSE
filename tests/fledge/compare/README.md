@@ -30,3 +30,9 @@ device, and compare what they print. `metal_mock` pretends Metal on Linux (`buil
 
 A new comparison is best begun from `trees`: `Out` in `t.cpp` takes numbers and texts, `_give` in `trial.fdg` says them in the same order.
 Never put two calls of the dice into the arguments of one call or operands of one `+`: GCC and Clang order them differently.
+
+## Others, with scripts of their own
+
+- `core/run.sh water|surfaces FROM TO`: water and the pictures beside the picture of the opaque pass, device calls (`FLEDGE`, `OLD`, `LIBS` in its head). Run again on 29 December 2026.
+- `trail/`: movement and covers of the renderer, device calls. `media/`, `editor/`, `studio/`: see the README there.
+- Elsewhere: `tests/fledge/view_compare` (view, effects, interface), `tests/fledge/lab_minds` (behaviour), `tests/fledge/rules` (whole matches).

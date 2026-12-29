@@ -1,0 +1,152 @@
+// What the program needs to go on with a saved large world besides the world itself: the tick, the random numbers, the seats, and the commands that
+// still wait. Commands name things by the numbers of region_book.fdg, never by places in memory.
+use archive
+
+const MOST_BYTES = 4194304
+const _COMMANDS = 16384
+const _LIST = 4096
+const _HAS_ARGS = 2 // a flag that a command gets only on its way
+
+struct RestartSeat { slot, team: int, alive: bool, name: str, controller: int } // 0 nobody, 1 a person, 2 the computer
+
+struct RestartNumber { slot: int, sequence: long }
+
+struct RestartCommand {
+	tick, sequence: long
+	player, flags, kind: int
+	target: u64 // 0: none
+	x, y, z: long // the bits of the numbers
+	param: long
+	units: [u64]
+	args: [long]
+}
+
+struct Restart {
+	content: str // names the version of the rules
+	seed, random, stream: u64
+	tick, rate: long
+	seats: [RestartSeat]
+	numbers: [RestartNumber] // of the last command of a player
+	pending: [RestartCommand]
+}
+
+fn _none() -> RestartCommand =
+	RestartCommand { tick: 0, sequence: 0, player: 0, flags: 0, kind: 0, target: 0, x: 0, y: 0, z: 0, param: 0, units: [], args: [] }
+
+// Nothing if it cannot be saved.
+fn bytes(r: Restart) -> [u8] {
+	var used = long(0)
+	for c in r.pending { used += 64+8*(len(c.units)+len(c.args)) }
+	if used>MOST_BYTES { return [] }
+	let a = archive.writer()
+	return _all(a, r)&&len(a.data)<=MOST_BYTES ? a.data : []
+}
+
+fn read(data: [u8]) -> Restart? {
+	if len(data)==0||len(data)>MOST_BYTES { return none }
+	let a = archive.reader(data)
+	let r = Restart { content: "", seed: 0, random: 0, stream: 0, tick: 0, rate: 0, seats: [], numbers: [], pending: [] }
+	return _all(a, r)&&archive.left(a)==0 ? r : none
+}
+
+// May this one follow a tick after `old`?
+fn follows(old, next: Restart) -> bool = old.content==next.content&&old.seed==next.seed&&old.rate==next.rate&&old.tick<0xffffffff&&next.tick==old.tick+1
+
+// Do all things that commands name live?
+fn is_sound(r: Restart, lives: fn(u64) -> bool) -> bool = all(r.pending, c => (c.target==0||lives(c.target))&&all(c.units, u => u!=0&&lives(u)))
+
+fn _name(a: archive.Archive, s: str, most: int) -> str {
+	let out = archive.text(a, s)
+	if len(out)>most { a.ok = false }
+	return out
+}
+
+fn _count(a: archive.Archive, n, least, most: int) -> int {
+	let out = archive.count(a, n, least)
+	if out>most { a.ok = false }
+	return a.ok ? out : 0
+}
+
+fn _all(a: archive.Archive, r: Restart) -> bool {
+	let layout = archive.wide(a, 2, 4)
+	if layout!=1&&layout!=2 { return false }
+	r.content = _name(a, r.content, 256)
+	r.seed = archive.unsigned(a, r.seed)
+	r.random = archive.unsigned(a, r.random)
+	r.stream = archive.unsigned(a, r.stream)
+	r.tick = archive.wide(a, r.tick, 4)
+	r.rate = archive.wide(a, r.rate, 4)
+	if !a.ok||r.content==""||r.rate==0||(r.stream&1)==0 { return false }
+	for i in 0.._count(a, len(r.seats), 7, 255) {
+		if !a.writing { push(r.seats, RestartSeat { slot: 0, team: 0, alive: false, name: "", controller: 0 }) }
+		if !_seat(a, r.seats[i], i+1, layout>1) { return false }
+	}
+	var before = -1
+	for i in 0.._count(a, len(r.numbers), 5, 256) {
+		if !a.writing { push(r.numbers, RestartNumber { slot: 0, sequence: 0 }) }
+		let n = r.numbers[i]
+		n.slot = int(archive.wide(a, n.slot, 1))
+		n.sequence = archive.wide(a, n.sequence, 4)
+		if !a.ok||n.slot<=before { return false }
+		before = n.slot
+	}
+	var tick = r.tick
+	for i in 0.._count(a, len(r.pending), 52, _COMMANDS) {
+		if !a.writing { push(r.pending, _none()) }
+		let c = r.pending[i]
+		if !_command(a, c)||c.tick<tick||(c.flags&_HAS_ARGS)!=0 { return false }
+		tick = c.tick
+	}
+	return a.ok
+}
+
+fn _seat(a: archive.Archive, s: RestartSeat, slot: int, has_controller: bool) -> bool {
+	s.slot = int(archive.wide(a, s.slot, 1))
+	s.team = int(archive.wide(a, s.team, 1))
+	let alive = archive.wide(a, s.alive ? 1 : 0, 1)
+	if !a.ok||s.slot!=slot||alive>1 { return false }
+	s.alive = alive==1
+	s.name = _name(a, s.name, 1024)
+	if !a.writing&&!has_controller { s.controller = slot==1 ? 1 : 2 } else { s.controller = int(archive.wide(a, s.controller, 1)) }
+	return a.ok&&s.controller<=2
+}
+
+fn _command(a: archive.Archive, c: RestartCommand) -> bool {
+	c.tick = archive.wide(a, c.tick, 4)
+	c.sequence = archive.wide(a, c.sequence, 4)
+	c.player = int(archive.wide(a, c.player, 1))
+	c.flags = int(archive.wide(a, c.flags, 1))
+	c.kind = int(archive.wide(a, c.kind, 2))
+	c.target = archive.unsigned(a, c.target)
+	c.x = archive.wide(a, c.x, 8)
+	c.y = archive.wide(a, c.y, 8)
+	c.z = archive.wide(a, c.z, 8)
+	c.param = archive.wide(a, c.param, 8)
+	for i in 0.._count(a, len(c.units), 8, _LIST) {
+		if !a.writing { push(c.units, 0) }
+		c.units[i] = archive.unsigned(a, c.units[i])
+	}
+	for i in 0.._count(a, len(c.args), 8, _LIST) {
+		if !a.writing { push(c.args, 0) }
+		c.args[i] = archive.wide(a, c.args[i], 8)
+	}
+	return a.ok
+}
+
+test "a program goes on where it was" {
+	let c = _none()
+	c.tick = 9
+	c.target = 5
+	c.units = [6]
+	c.args = [-3]
+	let r = Restart { content: "town", seed: 1, random: 2, stream: 3, tick: 8, rate: 60, seats: [RestartSeat { slot: 1, team: 2, alive: true, name: "one", controller: 1 }], numbers: [RestartNumber { slot: 1, sequence: 7 }], pending: [c] }
+	let data = bytes(r)
+	let back = read(data)??r
+	assert len(data)==148&&back.pending[0].args[0]==-3&&back.seats[0].name=="one"&&is_sound(back, id => id>4)&&!is_sound(back, id => id>5)&&!follows(r, back)
+	back.tick = 9
+	assert follows(r, back)&&read(data[..len(data)-1])==none
+	back.tick = 10
+	assert len(bytes(back))==0
+	data[0] = 1
+	assert read(data)==none
+}
