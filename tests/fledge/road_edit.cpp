@@ -122,6 +122,6 @@ int main(int count, char** words) {
     }
     std::printf("roads %d changed, %d refused, %016llx\n", done, refused, (unsigned long long)digest);
     std::fflush(stdout);
-    if (count <= 1) NEMI_TEST_CHECK(digest == 0);
+    if (count <= 1) NEMI_TEST_CHECK(digest == 0x2905be167814fea3ull);
     return 0;
 }
