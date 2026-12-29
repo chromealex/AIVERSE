@@ -2,6 +2,12 @@
 use effect_branches
 use effect_graph
 use field_presets
+use flame_batch
+use flame_field
+use flame_quality
+use flame_rows
+use flame_scene
+use flames
 use fx_draw
 use fx_effect
 use fx_read
@@ -19,6 +25,7 @@ use json
 use json_tree
 use minimap
 use particle_program
+use ray_plans
 use records
 use reflect
 use spine_play
@@ -87,9 +94,16 @@ fn _edited(graph, action, args: str) -> str! = json_tree.write(graph_edit.edited
 @export(nemi_fdg_effect_graph_nodes) fn effect_graph_nodes() -> str = graph_nodes.catalog()??""
 
 // Records of volumes (volume_records.fdg). `f` and `w` are the same memory of C++.
-// The host asks once for the limits of a kind (Record in engine/fx/EffectVolumes.cpp) and gives them with every question.
-@export(nemi_fdg_volume_limits) fn volume_limits(kind: int) -> [f32] = volume_records.limits(kind)
-@export(nemi_fdg_volume_valid) fn volume_valid(kind: int, limits: [f32], f: [f32], w: [u32]) -> bool = volume_records.is_within(kind, limits, records.Row { f, w })
+// The host asks once for the limits of a kind (Record in engine/fx/EffectVolumes.cpp) and gives them with every question: which 0 gives
+// the lowest values, 1 the highest ones, 2 the lists.
+@export(nemi_fdg_volume_limits) fn volume_limits(kind, which: int) -> [int] {
+	let l = volume_records.limits(kind)
+	return which==0 ? l.low : which==1 ? l.high : l.lists
+}
+
+@export(nemi_fdg_volume_valid) fn volume_valid(kind: int, low, high, lists, words: [int], f: [f32], w: [u32]) -> bool {
+	return volume_records.is_within(kind, records.Limits { low, high, lists }, words, records.Row { f, w })
+}
 
 // Give what is wrong with the document, or "".
 @export(nemi_fdg_volume_read) fn volume_read(field: bool, text: str, f: [f32], w: [u32]) -> str {
@@ -394,3 +408,133 @@ fn _pose(rig: spine_rig.Rows, places: [spine_pose.SpineBone], shown: [spine_pose
 }
 
 @export(nemi_fdg_spine_fit) fn spine_fit(box: [f32], width, height: int, pad: f32, flip: bool, out: [f32]) { spine_pose.fit(box, width, height, pad, flip, out) }
+
+// Fields of fire and smoke (flame_rows.fdg and its readers). `f` and `w` are the same memory: a definition of volume_records.fdg.
+
+// `rows`: 5 for the head and 8 for each part, `masks`: 3 for each. `kept` may be empty, or gets which part of the definition each one is,
+// and `more` its heat and velocity. `about`: low corner, high corner, smallest detail, time, strength; `counts`: parts, masks, bits.
+@export(nemi_fdg_flame_pack) fn flame_pack(f: [f32], w: [u32], seconds, level: f32, single: bool, rows, masks: [vec4], kept: [u32], more: [vec4], about: [f32], counts: [u32]) -> bool {
+	let p = flame_rows.pack_all(records.Row { f, w }, seconds, level, single, rows, masks, 0, 0, kept)
+	for i in 0..3 {
+		about[i] = p.low[i]
+		about[3+i] = p.high[i]
+	}
+	about[6] = p.feature
+	about[7] = p.time
+	about[8] = p.strength
+	counts[0] = u32(p.parts)
+	counts[1] = u32(p.masks)
+	counts[2] = p.bits
+	if len(kept)>0 { flame_field.more_of(f, p.time, kept, p.parts, more) }
+	return p.ok
+}
+
+// `out`: density, heat, density that scatters, light, velocity.
+@export(nemi_fdg_flame_look) fn flame_look(rows, masks, more: [vec4], single: bool, x, y, z, detail: f32, out: [f32]) {
+	let seen = flame_field.look(flame_field.Field { parts: rows, masks, more, single }, vec3(x, y, z), detail)
+	let optical = seen.medium.optical
+	out[0] = optical.x
+	out[1] = seen.heat
+	out[2] = seen.medium.scatter
+	for i in 0..3 {
+		out[3+i] = optical[1+i]
+		out[6+i] = seen.moves[i]
+	}
+}
+
+// What several effects have at a place: density, density that scatters, light.
+@export(nemi_fdg_flame_medium) fn flame_medium(rows, masks: [vec4], wanted: u32, x, y, z: f32, out: [f32]) {
+	let medium = flames.effects(rows, masks, vec3(x, y, z), wanted)
+	out[0] = medium.optical.x
+	out[1] = medium.scatter
+	out[2] = medium.optical.y
+	out[3] = medium.optical.z
+	out[4] = medium.optical.w
+}
+
+// `ray`: from where, which way (length 1), from and to. `to`: light, how much is hidden. Gives how many steps it took.
+@export(nemi_fdg_flame_march) fn flame_march(rows, masks: [vec4], many: bool, wanted: u32, detail: f32, single: bool, light: [f32], shadow_steps: int, ray: [f32], steps: int, extinction: f32, to: [f32]) -> int {
+	let scene = flame_field.Scene { parts: rows, masks, many, wanted, detail, single }
+	let seen = flame_field.march(scene, light, shadow_steps, vec3(ray[0], ray[1], ray[2]), vec3(ray[3], ray[4], ray[5]), ray[6], ray[7], steps, extinction)
+	to[0] = seen.light.x
+	to[1] = seen.light.y
+	to[2] = seen.light.z
+	to[3] = 1.0-seen.left
+	return seen.steps
+}
+
+// The steps of a ray (ray_plans.fdg): `box` is the box of the effect, `to` gets {from, to, importance, steps} for each piece, `length` how
+// long all are together. Gives how many there are, below 0 if the whole ray is one piece because there were too many.
+@export(nemi_fdg_flame_ray_plan) fn flame_ray_plan(rows: [vec4], ray, box: [f32], steps: int, hot_weight: f32, exact: bool, to: [vec4], length: [f32]) -> int {
+	let eye = vec3(ray[0], ray[1], ray[2])
+	let way = vec3(ray[3], ray[4], ray[5])
+	let plan = exact ? ray_plans.exact(rows, eye, way, ray[6], ray[7], steps, hot_weight) : ray_plans.sixteenths(rows, eye, way, vec3(box[0], box[1], box[2]), vec3(box[3], box[4], box[5]), ray[6], ray[7], steps, int(hot_weight))
+	for i in 0..plan.count { to[i] = plan.pieces[i] }
+	length[0] = plan.occupied
+	return plan.whole ? -plan.count : plan.count
+}
+
+@export(nemi_fdg_flame_cells) fn flame_cells(rows: [vec4], from, count: int, to: [vec4], at: int) -> int = flame_batch.cells(rows, from, count, to, at)
+
+// Several effects in one box (flame_batch.fdg). `counts`: effects, parts, masks, rows; `box`: low and high corner, smallest detail.
+@export(nemi_fdg_flame_batch_begin) fn flame_batch_begin(rows, masks: [vec4], counts: [u32], box: [f32]) { flame_batch.begin(flame_batch.Batch { rows, masks, counts, box }) }
+@export(nemi_fdg_flame_batch_add) fn flame_batch_add(rows, masks: [vec4], counts: [u32], box, f: [f32], w: [u32], number: int, seconds, level: f32, single: bool) -> bool {
+	return flame_batch.add(flame_batch.Batch { rows, masks, counts, box }, records.Row { f, w }, number, seconds, level, single)
+}
+@export(nemi_fdg_flame_tiles) fn flame_tiles(rows: [vec4], count: int, view: [f32], width, height: int, to: [u8]) { flame_batch.tiles(rows, count, view, width, height, to) }
+@export(nemi_fdg_flame_batch_tiles) fn flame_batch_tiles(rows: [vec4], counts: [u32], tiles: [u8]) -> bool {
+	let none_: [vec4] = []
+	let box: [f32] = []
+	return flame_batch.add_tiles(flame_batch.Batch { rows, masks: none_, counts, box }, tiles)
+}
+
+// How fine a volume is drawn (flame_quality.fdg). `view`: a matrix, one column after the other.
+@export(nemi_fdg_flame_pixels) fn flame_pixels(box, view: [f32], width, height: int) -> f32 = flame_quality.pixels(vec3(box[0], box[1], box[2]), vec3(box[3], box[4], box[5]), view, width, height)
+@export(nemi_fdg_flame_coverage) fn flame_coverage(box, view: [f32]) -> f32 = flame_scene.coverage(vec3(box[0], box[1], box[2]), vec3(box[3], box[4], box[5]), view)
+@export(nemi_fdg_flame_policy_fits) fn flame_policy_fits(f: [f32], w: [u32]) -> bool = flame_quality.fits(f, w)
+
+// `to`: tier, steps, steps of a shadow. Gives the detail, or -1 if the policy does not fit.
+@export(nemi_fdg_flame_choose) fn flame_choose(f: [f32], w: [u32], size: f32, tier, steps, shadows, before: int, to: [u32]) -> f32 {
+	if !flame_quality.fits(f, w) { return -1.0 }
+	let c = flame_quality.choose(f, w, size, tier, steps, shadows, before)
+	to[0] = u32(c.tier)
+	to[1] = u32(c.steps)
+	to[2] = u32(c.shadows)
+	return c.detail
+}
+
+@export(nemi_fdg_flame_timing_fits) fn flame_timing_fits(target: f64, oldest, slow, fast: int) -> bool = flame_quality.policy_fits(target, oldest, slow, fast)
+@export(nemi_fdg_flame_timing_forget) fn flame_timing_forget(state: [f64]) { flame_quality.forget(state) }
+@export(nemi_fdg_flame_timing_observe) fn flame_timing_observe(state: [f64], target: f64, oldest, slow, fast: int, sent, done, now: long, ms: f64) -> bool = flame_quality.observe(state, target, oldest, slow, fast, sent, done, now, ms)
+@export(nemi_fdg_flame_timing_limits) fn flame_timing_limits(step, steps, shadows: int, detail: f32, to: [u32]) -> f32 {
+	let c = flame_quality.within_time(step, steps, shadows, detail)
+	to[0] = u32(c.steps)
+	to[1] = u32(c.shadows)
+	return c.detail
+}
+
+// The effects of a scene (flame_scene.fdg). `kinds_f` and `kinds_w` are the same memory: rows of the table `field` of volume_records.fdg.
+// `out` of find: how many are there, groups, not there now, wrong.
+@export(nemi_fdg_flame_scene_find) fn flame_scene_find(kinds_f: [f32], kinds_w: [u32], placed, bounds, groups: [f32], out: [int]) {
+	let found = flame_scene.find(records.Row { f: kinds_f, w: kinds_w }, placed, bounds, groups)
+	out[0] = found.there
+	out[1] = found.groups
+	out[2] = found.inactive
+	out[3] = found.wrong
+}
+
+// `out`: how many are drawn, seen effects, seen groups, parts, masks, left out, not there, wrong, steps, steps of shadows.
+@export(nemi_fdg_flame_scene_plan) fn flame_scene_plan(kinds_f: [f32], kinds_w: [u32], placed, bounds, groups: [f32], group_count: int, view, eye: [f32], sizes: [int], policy_f: [f32], policy_w: [u32], to: [f32], out: [int]) {
+	let screen = flame_scene.Screen { view, eye: vec3(eye[0], eye[1], eye[2]), width: sizes[0], height: sizes[1], steps: sizes[2], shadows: sizes[3] }
+	let p = flame_scene.plan(records.Row { f: kinds_f, w: kinds_w }, placed, bounds, groups, group_count, screen, records.Row { f: policy_f, w: policy_w }, to)
+	out[0] = p.count
+	out[1] = p.seen
+	out[2] = p.seen_groups
+	out[3] = p.parts
+	out[4] = p.masks
+	out[5] = p.left
+	out[6] = p.inactive
+	out[7] = p.wrong
+	out[8] = p.steps
+	out[9] = p.shadows
+}
