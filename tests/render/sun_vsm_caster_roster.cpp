@@ -478,8 +478,8 @@ void strataPageLeaves(){
             localShadowSpotProjection(id,{0,5,0},{0,-1,0},.70710678f,.1f,30,lp));
         LocalVsmStrataProjection projectedLocal;
         NEMI_TEST_CHECK(localVsmProjectStrataLeaves(leaves,mat4{},lp,projectedLocal)&&
-            projectedLocal.leaves[0].coverage==LocalShadowCoverage::Intersects&&
-            projectedLocal.leaves[1].coverage==LocalShadowCoverage::Outside);
+            projectedLocal.leaves[0].coverage()==LocalShadowCoverage::Intersects&&
+            projectedLocal.leaves[1].coverage()==LocalShadowCoverage::Outside);
         float2 uv;float depth;
         NEMI_TEST_CHECK(lp.receiver(vertices[0].pos,uv,depth));
         LocalShadowFrame lf;lf.maps[0]=id;
@@ -496,7 +496,7 @@ void strataPageLeaves(){
         // Near-plane crossings must never be treated as an empty leaf.
         const std::array<SunVsmStrataLeaf,1> crossing{{{0,3,{{-.1f,4.8f,-.1f},{.1f,5.1f,.1f}}}}};
         NEMI_TEST_CHECK(localVsmProjectStrataLeaves(crossing,mat4{},lp,projectedLocal)&&
-            projectedLocal.leaves[0].coverage==LocalShadowCoverage::Intersects&&
+            projectedLocal.leaves[0].coverage()==LocalShadowCoverage::Intersects&&
             projectedLocal.leaves[0].bounds.minX==0&&projectedLocal.leaves[0].bounds.maxX==1);
     }
     std::swap(asset.indices[0],asset.indices[1]);

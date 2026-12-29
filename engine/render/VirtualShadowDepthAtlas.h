@@ -215,8 +215,8 @@ public:
         collectTiming();
         if (!cache_.setFrame(frame)) { snapshotStats(); return {}; }
         if (invalidateAll) cache_.invalidateAll();
-        else for (const auto& change : changes)
-            cache_.invalidateCaster(change.oldBounds, change.newBounds);
+        else cache_.invalidateCasters(changes, [](const Change& c) -> const Bounds& { return c.oldBounds; },
+                                      [](const Change& c) -> const Bounds& { return c.newBounds; });
 
         // Mark missing-source footprints before accepting even already-completed writes.
         if(!cache_.setExcludedBounds(excluded)) { snapshotStats(); return {}; }
@@ -224,11 +224,14 @@ public:
         // Mark stale writes before accepting completions from the old view.
         const uint64_t completed = gpu.gpuCompletedFence();
         size_t keep = 0;
+        done_.clear(); good_.clear();
         for (const auto& p : pending_) {
             if (p.fence > completed) { pending_[keep++] = p; continue; }
-            if (cache_.finish(p.job,p.encoded)) ++stats_.pagesPublished;
+            done_.push_back(p.job); good_.push_back(p.encoded);
         }
         pending_.resize(keep);
+        cache_.finish(done_,good_);
+        for (uint8_t good : good_) stats_.pagesPublished += good;
 
         cache_.plan(requests,draw ? pageBudget : 0,jobs_);
         const auto& plan = cache_.planStats();
@@ -342,7 +345,9 @@ private:
         }
         if (!gpu.beginRenderTargets(pass)) {
             if (timed) { gpu.endGpuScope(); gpu.gpuScopeTimingRouter().cancel(timingTag_); timingTag_ = timingFence_ = 0; }
-            for (const auto& job : jobs_) { cache_.finish(job,false); ++stats_.pagesFailed; }
+            good_.assign(jobs_.size(),0);
+            cache_.finish(jobs_,good_);
+            stats_.pagesFailed += jobs_.size();
             return;
         }
         // A whole-atlas clear is needed once, only before any resident
@@ -380,7 +385,8 @@ private:
     gfx::ShaderHandle clearShader_;
     gfx::PipelineHandle clearPipe_;
     gfx::BufferHandle clearVB_,clearIB_;
-    std::vector<Job> jobs_;
+    std::vector<Job> jobs_,done_;
+    std::vector<uint8_t> good_;
     std::vector<Pending> pending_;
     VirtualShadowDepthStats stats_;
     uint64_t timingTag_ = 0,timingFence_ = 0,lastUpdateFence_ = 0;

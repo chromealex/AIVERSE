@@ -2,6 +2,7 @@
 // Conservative projected demand from existing selected/encoded geometry.
 // This is NOT a frontmost visibility buffer or permission to replace depth.
 #include "MacroScreenTiles.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <unordered_map>
