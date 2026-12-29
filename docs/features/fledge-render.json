@@ -28,7 +28,7 @@
     "docs/agent-handoffs/fledge-render-gi.md",
     "docs/agent-handoffs/fledge-render-lamp-draw.md",
     "docs/agent-handoffs/fledge-render-lamps-ao-memory.md",
-    "docs/agent-handoffs/fledge-render-luma-lights.md",
+    "docs/agent-handoffs/fledge-render-luma-lights.md, fledge-gfx-gi-frames.md",
     "docs/agent-handoffs/fledge-render-luma-screen.md",
     "docs/agent-handoffs/fledge-render-macro-rays.md",
     "docs/agent-handoffs/fledge-render-materials-pool.md",

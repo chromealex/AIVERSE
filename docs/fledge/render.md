@@ -508,8 +508,14 @@ of the world 101 / 228 ns, the light at a point 42 / 74 ns.
 On the graphics card (`gi_card.fdg`): `GiGpuSmallScene.h` and `GiGpuPagedCasterPacket.h` only declare now, `engine/render/fledge/GiCard.cpp` hands over what
 they hold. Sent are the pieces of 4 KB whose bytes changed, as before. 7903 good changes and answers of random scenes on a device that sometimes refuses give the
 same 37747 calls as the C++ before (`tests/fledge/light_card.cpp`). `gi_card.fdg` also has the rules of grids around a camera of `GiMainGpuBridge.h`, and
-`caster_refit.fdg` the calls of `GiGpuCasterRefitMetal.h` and `GiGpuClusterCasterBatch.h`: equal for 200000 random grids and 60000 random batches, but what these
-classes keep from frame to frame is still C++.
+`caster_refit.fdg` the calls of `GiGpuCasterRefitMetal.h` and `GiGpuClusterCasterBatch.h`: equal for 200000 random grids and 60000 random batches.
+
+What a scene keeps from frame to frame is in Fledge for Fledge, without a side in C++: `gi_queue.fdg` (which probes are next, the time they may take),
+`gi_world.fdg` (pieces of a world, their trees, pages on the card, which of them light can meet), `gi_probes.fdg` (the processor's grid and its picture),
+`gi_frames.fdg` (up to three grids around the camera on the card) and `gi_host.fdg` (settings of a game, the choice between both, changes while frames go on).
+Random scenes on a device that sometimes refuses, loses frames or stops give the same calls and answers as the C++ of 71045111d8: 6000 scenes on the card
+(6.6 million calls), 6000 on the processor, 1500 worlds of pages, 3000 games with settings, some of them wrong. One text differs: after a refused move of the
+grids the C++ could still say "waiting for prior GPU users" of an earlier frame, Fledge says why it was refused. Their speed is not measured yet.
 
 ## Lamps of LumaWeave in detail
 
@@ -1054,3 +1060,28 @@ games of 40 frames on Metal, Vulkan and GLES, the same with a card that fails, 5
 lamps 32 / 21.
 
 `GPU-TWIN`: the LUMA kernels in `engine/compute/shaders`. `SIMD: exempt`: a few numbers for each call.
+
+## Ready, waits for its callers
+
+The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
+
+- `engine/render/DynamicGiHost.h`: `gi_host.fdg`
+- `engine/render/GiAttention.h`: `gi_queue.fdg`
+- `engine/render/GiChunkedGeometry.h`: `gi_world.fdg`
+- `engine/render/GiCpuTraceBudget.h`: `gi_queue.fdg`
+- `engine/render/GiDynamicProbeReference.h`: `gi_probes.fdg`
+- `engine/render/GiDynamicProbeTexture.h`: `gi_probes.fdg`
+- `engine/render/GiGeometryScene.h`: `gi_world.fdg`
+- `engine/render/GiGpuChunkBvhCache.h`: `gi_world.fdg`
+- `engine/render/GiGpuPagedBvhArena.h`: `gi_world.fdg`
+- `engine/render/GiGpuPagedCasterPacket.h`: `gi_world.fdg`
+- `engine/render/GiGpuResidencyPlanner.h`: `gi_world.fdg`
+- `engine/render/GiGpuSmallScene.h`: `gi_frames.fdg`
+- `engine/render/GiMainCpuBridge.h`: `gi_probes.fdg`
+- `engine/render/GiMainGpuBridge.h`: `gi_frames.fdg`
+- `engine/render/GiPresentationPolicy.h`: `gi_frames.fdg`
+- `engine/render/GiTextureBudget.h`: `gi_frames.fdg`
+- `engine/render/GiTraceGeometry.h`: `gi_world.fdg`
+- `engine/render/GiUpdateScheduler.h`: `gi_queue.fdg`
+- `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
+- `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
