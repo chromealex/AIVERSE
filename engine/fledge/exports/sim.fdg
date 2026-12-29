@@ -14,6 +14,7 @@ use box_house
 use breaking_things
 use building_lift
 use building_route
+use capsule_walk
 use capture_face
 use capture_feet
 use capture_lift
@@ -2644,3 +2645,13 @@ fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
 @export(nemi_fdg_workflows_demand) fn workflows_demand(ids, comes: [long], horizon: long, t: [long], seed: u64, peak: bool, out: [long]) -> bool = workflows.demand(ids, comes, horizon, t, seed, peak, out)
 @export(nemi_fdg_workflows_sound_trial) fn workflows_sound_trial(horizon: long, pools, changes, jobs, steps, more, kept: [long], limits, t: [long]) -> int = workflows.sound_trial(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, limits, t)
 @export(nemi_fdg_workflows_trial) fn workflows_trial(horizon: long, pools, changes, jobs, steps, more, kept: [long], limits, t: [long], seed: u64, out: [long]) -> int = workflows.trial(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, limits, t, seed, out)
+// A person as a capsule in the world of bodies: capsule_walk.fdg for engine/physics/Character.h.
+@export(nemi_fdg_walk_sound) fn walk_sound(p: [f32]) -> bool = capsule_walk.sound(p)
+@export(nemi_fdg_walk_step) fn walk_step(p, s, wish: [f32], keys: int, dt: f32, turn: [f32], turned, ground, pushes: bool, self: long, talk: [f32], ids: [long], touched: [capsule_walk.WalkTouch], planes: [capsule_walk.WalkPlane], list: [capsule_walk.WalkPush], count: [int], ask: fn(int) -> int) -> int {
+	let h = capsule_walk.host(p, talk, ids, touched, planes, ask, self, turn, false, ground)
+	return turned ? capsule_walk.step_turned(h, p, s, wish, keys, dt, list, count, pushes) : capsule_walk.step(h, p, s, wish, keys, dt, list, count, pushes)
+}
+@export(nemi_fdg_walk_sweep) fn walk_sweep(p, s, speed: [f32], dt: f32, turn: [f32], self: long, talk: [f32], ids: [long], touched: [capsule_walk.WalkTouch], planes: [capsule_walk.WalkPlane], list: [capsule_walk.WalkPush], count: [int], ask: fn(int) -> int) -> bool =
+	capsule_walk.sweep(capsule_walk.host(p, talk, ids, touched, planes, ask, self, turn, true, true), p, s, speed, dt, list, count)
+@export(nemi_fdg_walk_pack) fn walk_pack(x, z, yaw: f32, keys: int) -> long = capsule_walk.pack(x, z, yaw, keys)
+@export(nemi_fdg_walk_unpack) fn walk_unpack(all: long, out: [f32]) -> int = capsule_walk.unpack(all, out)

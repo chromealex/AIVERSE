@@ -8824,6 +8824,43 @@ FL_STATIC_ASSERT(offsetof(HerdTimes, born) == 16);
 FL_STATIC_ASSERT(offsetof(HerdTimes, died) == 24);
 FL_STATIC_ASSERT(offsetof(HerdTimes, day) == 32);
 FL_STATIC_ASSERT(offsetof(HerdTimes, most) == 40);
+typedef struct WalkTouch { int64_t body; float nx; float ny; float nz; float depth; float x; float y; float z; float bx; float by; float bz; int32_t kind; } WalkTouch; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(WalkTouch) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(WalkTouch) == 8);
+FL_STATIC_ASSERT(offsetof(WalkTouch, body) == 0);
+FL_STATIC_ASSERT(offsetof(WalkTouch, nx) == 8);
+FL_STATIC_ASSERT(offsetof(WalkTouch, ny) == 12);
+FL_STATIC_ASSERT(offsetof(WalkTouch, nz) == 16);
+FL_STATIC_ASSERT(offsetof(WalkTouch, depth) == 20);
+FL_STATIC_ASSERT(offsetof(WalkTouch, x) == 24);
+FL_STATIC_ASSERT(offsetof(WalkTouch, y) == 28);
+FL_STATIC_ASSERT(offsetof(WalkTouch, z) == 32);
+FL_STATIC_ASSERT(offsetof(WalkTouch, bx) == 36);
+FL_STATIC_ASSERT(offsetof(WalkTouch, by) == 40);
+FL_STATIC_ASSERT(offsetof(WalkTouch, bz) == 44);
+FL_STATIC_ASSERT(offsetof(WalkTouch, kind) == 48);
+typedef struct WalkPlane { float x; float y; float z; float depth; float limit; float push; bool clips; } WalkPlane; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(WalkPlane) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(WalkPlane) == 4);
+FL_STATIC_ASSERT(offsetof(WalkPlane, x) == 0);
+FL_STATIC_ASSERT(offsetof(WalkPlane, y) == 4);
+FL_STATIC_ASSERT(offsetof(WalkPlane, z) == 8);
+FL_STATIC_ASSERT(offsetof(WalkPlane, depth) == 12);
+FL_STATIC_ASSERT(offsetof(WalkPlane, limit) == 16);
+FL_STATIC_ASSERT(offsetof(WalkPlane, push) == 20);
+FL_STATIC_ASSERT(offsetof(WalkPlane, clips) == 24);
+typedef struct WalkPush { uint32_t body; float x; float y; float z; float dx; float dy; float dz; float speed; float most; } WalkPush; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(WalkPush) == 36);
+FL_STATIC_ASSERT(FL_ALIGNOF(WalkPush) == 4);
+FL_STATIC_ASSERT(offsetof(WalkPush, body) == 0);
+FL_STATIC_ASSERT(offsetof(WalkPush, x) == 4);
+FL_STATIC_ASSERT(offsetof(WalkPush, y) == 8);
+FL_STATIC_ASSERT(offsetof(WalkPush, z) == 12);
+FL_STATIC_ASSERT(offsetof(WalkPush, dx) == 16);
+FL_STATIC_ASSERT(offsetof(WalkPush, dy) == 20);
+FL_STATIC_ASSERT(offsetof(WalkPush, dz) == 24);
+FL_STATIC_ASSERT(offsetof(WalkPush, speed) == 28);
+FL_STATIC_ASSERT(offsetof(WalkPush, most) == 32);
 typedef struct fx_table_Turn { vectors_Vec x; vectors_Vec y; vectors_Vec z; } fx_table_Turn; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(fx_table_Turn) == 36);
 FL_STATIC_ASSERT(FL_ALIGNOF(fx_table_Turn) == 4);
@@ -15570,6 +15607,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__Fix) == FL_ALIGNOF(void *));
 typedef struct { Float (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__Float;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__Float) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_arr_WalkTouch
+#define FL_TYPE_fl_arr_WalkTouch
+typedef struct { WalkTouch *ptr; int64_t len; } fl_arr_WalkTouch;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WalkTouch) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_WalkPlane
+#define FL_TYPE_fl_arr_WalkPlane
+typedef struct { WalkPlane *ptr; int64_t len; } fl_arr_WalkPlane;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WalkPlane) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_WalkPush
+#define FL_TYPE_fl_arr_WalkPush
+typedef struct { WalkPush *ptr; int64_t len; } fl_arr_WalkPush;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WalkPush) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Emitter
 #define FL_TYPE_fl_arr_Emitter
 typedef struct { Emitter *ptr; int64_t len; } fl_arr_Emitter;
@@ -20321,6 +20373,11 @@ fl_arr_long nemi_fdg_workflows_search(int64_t horizon, fl_arr_long pools, fl_arr
 bool nemi_fdg_workflows_demand(fl_arr_long ids, fl_arr_long comes, int64_t horizon, fl_arr_long t, uint64_t seed, bool peak, fl_arr_long a6);
 int32_t nemi_fdg_workflows_sound_trial(int64_t horizon, fl_arr_long pools, fl_arr_long changes, fl_arr_long jobs, fl_arr_long steps, fl_arr_long more, fl_arr_long kept, fl_arr_long limits, fl_arr_long t);
 int32_t nemi_fdg_workflows_trial(int64_t horizon, fl_arr_long pools, fl_arr_long changes, fl_arr_long jobs, fl_arr_long steps, fl_arr_long more, fl_arr_long kept, fl_arr_long limits, fl_arr_long t, uint64_t seed, fl_arr_long a10);
+bool nemi_fdg_walk_sound(fl_arr_f32 p);
+int32_t nemi_fdg_walk_step(fl_arr_f32 p, fl_arr_f32 s, fl_arr_f32 wish, int32_t keys, float dt, fl_arr_f32 turn, bool turned, bool ground, bool pushes, int64_t self, fl_arr_f32 talk, fl_arr_long ids, fl_arr_WalkTouch touched, fl_arr_WalkPlane planes, fl_arr_WalkPush list, fl_arr_int count, fl_fn_int__int ask);
+bool nemi_fdg_walk_sweep(fl_arr_f32 p, fl_arr_f32 s, fl_arr_f32 speed, float dt, fl_arr_f32 turn, int64_t self, fl_arr_f32 talk, fl_arr_long ids, fl_arr_WalkTouch touched, fl_arr_WalkPlane planes, fl_arr_WalkPush list, fl_arr_int count, fl_fn_int__int ask);
+int64_t nemi_fdg_walk_pack(float x, float z, float yaw, int32_t keys);
+int32_t nemi_fdg_walk_unpack(int64_t all, fl_arr_f32 a1);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
