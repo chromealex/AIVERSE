@@ -20,7 +20,9 @@
 #include "RaidOps.h"
 #include "RoadOps.h"
 #include "RouteOps.h"
+#include "SchemaOps.h"
 #include "SoundGenOps.h"
+#include "StrategicOps.h"
 #include "StudioPlugin.h"
 #include "TileOps.h"
 #include "UiOps.h"
@@ -131,6 +133,8 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = waterAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = campaignAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = schemaAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = buildingAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }

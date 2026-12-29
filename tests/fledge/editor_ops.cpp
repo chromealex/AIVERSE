@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "branding", "building", "cloud", "curves", "fields", "fog", "fx", "haptics", "heat", "language", "lens", "light", "modeling", "motion", "neural", "online", "overlay", "packages", "port", "project", "raid", "roads", "routes", "sound", "tiles", "ui", "voice", "water"})
+    for (const char* group : {"balance", "branding", "building", "cloud", "curves", "fields", "fog", "fx", "haptics", "heat", "language", "lens", "light", "modeling", "motion", "neural", "online", "overlay", "packages", "port", "project", "raid", "roads", "routes", "schema", "sound", "strategic", "tiles", "ui", "voice", "water"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 243);
+    NEMI_TEST_CHECK(names.size() == 254);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
