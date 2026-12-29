@@ -18920,6 +18920,35 @@ int64_t nemi_fdg_break_threshold(fl_arr_long things, fl_arr_long rules, int64_t 
 int64_t nemi_fdg_carry_charged(fl_arr_long c, bool charging, int64_t since, int64_t tick);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_long nemi_fdg_break_step(fl_arr_long things, fl_arr_long rules, fl_arr_long steps, fl_arr_long pieces, fl_arr_long now, fl_arr_long blows, fl_arr_int ok);
+bool nemi_fdg_relations_sound(fl_arr_long kinds);
+int64_t nemi_fdg_relations_opinion(fl_arr_long c, int32_t bits, fl_arr_long felt, int64_t b);
+int64_t nemi_fdg_relations_mood(fl_arr_long c, fl_arr_long bits, fl_arr_long felt);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_relations_step(fl_arr_long c, fl_arr_long kinds, fl_arr_long people, fl_arr_long links, fl_arr_long thoughts, fl_arr_long owners, int64_t tick, fl_arr_long orders, fl_arr_int sizes);
+bool nemi_fdg_politics_sound_settings(fl_arr_long c);
+bool nemi_fdg_politics_sound(fl_arr_long services, fl_arr_Fix reach, fl_arr_long edicts, fl_arr_long shifts, fl_arr_long factions, fl_arr_long cares);
+bool nemi_fdg_politics_sound_float(fl_arr_long services, fl_arr_Float reach, fl_arr_long edicts, fl_arr_long shifts, fl_arr_long factions, fl_arr_long cares);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_politics_step(fl_arr_long c, fl_arr_long services, fl_arr_Fix reach, fl_arr_long edicts, fl_arr_long shifts, fl_arr_long factions, fl_arr_long cares, fl_arr_long purse, fl_arr_long lots, fl_arr_Fix spots, fl_arr_long active, fl_arr_long cover, fl_arr_long approval, fl_arr_int many, int64_t tick, fl_arr_long orders, fl_arr_Fix order_at, fl_arr_long told, fl_arr_int ok);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_politics_step_float(fl_arr_long c, fl_arr_long services, fl_arr_Float reach, fl_arr_long edicts, fl_arr_long shifts, fl_arr_long factions, fl_arr_long cares, fl_arr_long purse, fl_arr_long lots, fl_arr_Float spots, fl_arr_long active, fl_arr_long cover, fl_arr_long approval, fl_arr_int many, int64_t tick, fl_arr_long orders, fl_arr_Float order_at, fl_arr_long told, fl_arr_int ok);
+bool nemi_fdg_transit_sound(fl_arr_long lines, fl_arr_long stops, fl_arr_long travel, fl_arr_long known, int64_t change, int64_t most);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_transit_way(fl_arr_long lines, fl_arr_long stops, fl_arr_long travel, fl_arr_long known, int64_t change, int64_t most, int64_t from, int64_t to, int64_t time);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_transit_step(fl_arr_long lines, fl_arr_long stops, fl_arr_long travel, fl_arr_long known, int64_t change, int64_t most, fl_arr_long groups, fl_arr_long vehicles, fl_arr_long riders, fl_arr_long routes, fl_arr_long legs, fl_arr_long demands, int64_t tick, fl_arr_int sizes, fl_arr_long sums);
+bool nemi_fdg_quests_sound(fl_arr_long book, fl_arr_long stages, fl_arr_long goals, fl_arr_long branches, fl_arr_long before);
+bool nemi_fdg_quests_sound_one(fl_arr_long book, fl_arr_long stages, fl_arr_long goals, fl_arr_long branches, fl_arr_long before);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_quests_step(fl_arr_long book, fl_arr_long stages, fl_arr_long goals, fl_arr_long branches, fl_arr_long before, fl_arr_long now, fl_arr_long counts, fl_arr_long tracked, int64_t tick, fl_arr_long orders, fl_arr_long happened, fl_arr_int sizes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_quests_migrate(fl_arr_long book, fl_arr_long stages, fl_arr_long goals, fl_arr_long branches, fl_arr_long before, fl_arr_long now, fl_arr_long counts, int64_t tick, fl_arr_int sizes);
+bool nemi_fdg_draft_sound(fl_arr_long turns, int64_t ticks, fl_arr_long pool);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_draft_step(fl_arr_long turns, int64_t ticks, fl_arr_long pool, fl_arr_long now, fl_arr_long gone, int64_t tick, fl_arr_long choices, fl_arr_int ok);
+bool nemi_fdg_heroes_sound(fl_arr_long c, fl_arr_long items, fl_arr_long parts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_heroes_step(fl_arr_long c, fl_arr_long items, fl_arr_long parts, fl_arr_long heroes, fl_arr_long things, fl_arr_long blows, fl_arr_long parcels, int64_t tick, fl_arr_long orders, fl_arr_int sizes);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);

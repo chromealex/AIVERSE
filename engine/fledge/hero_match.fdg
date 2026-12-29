@@ -1,0 +1,351 @@
+// Matches of heroes in teams (nemilib/mechanics/HeroMatch.h): the draft, the shop, the way home, the courier, and who gets what for a kill.
+
+// ---- The draft.
+
+const TURN = 2 // team, 1 for a ban
+const CHOICE = 2 // team, hero
+const TAKEN = 3 // team, hero, 1 for a ban
+
+fn sound_draft(turns: [long], ticks: long, pool: [long]) -> bool {
+	if len(turns)==0||ticks==0||len(pool)==0||pool[0]<=0 { return false }
+	for i in 0..len(turns)/TURN { if turns[TURN*i]<=0 { return false } }
+	return true
+}
+
+fn _find(rows: [long], size: int, id: long) -> int {
+	var low = 0
+	var high = len(rows)/size
+	if id>0&&id<=high&&rows[size*int(id-1)]==id { return int(id-1) }
+	let all = high
+	while low<high {
+		let middle = (low+high)/2
+		if rows[size*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<all&&rows[size*low]==id ? low : -1
+}
+
+// `now`: turn, when it began, 1 for done. `gone`: heroes that are picked or banned. Gives who takes whom; one who waits too long gets the first that is free.
+// `ok` stays 0 if something is wrong.
+fn draft(turns: [long], ticks: long, pool, now, gone: [long], tick: long, choices: [long], ok: [int]) -> [long] {
+	var out: [long] = []
+	if !sound_draft(turns, ticks, pool)||now[0]<0||now[2]==0&&now[0]>=len(turns)/TURN { return out }
+	let free = array(len(pool), true)
+	for x in gone {
+		let at = _find(pool, 1, x)
+		if at>=0 { free[at] = false }
+	}
+	ok[0] = 1
+	for i in 0..len(choices)/CHOICE {
+		if now[2]!=0 { return out }
+		let at = _find(pool, 1, choices[CHOICE*i+1])
+		if at>=0&&free[at]&&choices[CHOICE*i]==turns[TURN*int(now[0])] { _take(turns, pool, now, free, at, tick, out) }
+	}
+	if now[2]==0&&(tick-now[1]&0xFFFFFFFF)>=ticks {
+		var at = 0
+		while at<len(pool)&&!free[at] { at += 1 }
+		if at==len(pool) { now[2] = 1 } else { _take(turns, pool, now, free, at, tick, out) }
+	}
+	return out
+}
+
+fn _take(turns, pool, now: [long], free: [bool], at: int, tick: long, out: [long]) {
+	let t = TURN*int(now[0])
+	free[at] = false
+	push(out, turns[t])
+	push(out, pool[at])
+	push(out, turns[t+1])
+	now[0] = now[0]+1
+	now[1] = tick
+	if now[0]>=len(turns)/TURN { now[2] = 1 }
+}
+
+// ---- The match.
+
+// Settings, in their order.
+const SLOTS = 0
+const SELL = 1
+const HIT_GOLD = 2
+const DENY_GOLD = 3
+const HIT_SKILL = 4
+const DENY_SKILL = 5
+const KILL_GOLD = 6
+const HELP_GOLD = 7
+const STREAK_GOLD = 8
+const DENY_HEALTH = 9
+const HELP_TICKS = 10
+const RECALL_TICKS = 11
+const COURIER_TICKS = 12
+const DEAD_TICKS = 13
+const DEAD_LEVEL = 14
+
+const ITEM = 5 // id, cost, first and end of its parts, 1 if it calls itself otherwise; rising by id
+const HERO = 17 // id, team, level, gold, skill, kills, deaths, helps, last hits, denies, streak, recall since, back at, 1 for recalling, 1 for dead, first and end of its things
+const BLOW = 3 // whom, who, when; rising by whom
+const PARCEL = 3 // hero, item, when
+const ORDER = 7 // what, hero, target, item, team of the target, its health, 1 for in the shop + 2 for the courier
+const EVENT = 4 // what, hero, other, value
+const MANY = 4096
+
+const TEAM = 1
+const LEVEL = 2
+const GOLD = 3
+const SKILL = 4
+const KILLS = 5
+const DEATHS = 6
+const HELPS = 7
+const HITS = 8
+const DENIES = 9
+const STREAK = 10
+const RECALL = 11
+const BACK = 12
+const RECALLING = 13
+const DEAD = 14
+const FROM = 15
+const TO = 16
+
+const BOUGHT = 0
+const SOLD = 1
+const REFUSED = 2
+const RECALLS = 3
+const HOME = 4
+const STAYS = 5
+const DELIVERED = 6
+const LAST_HIT = 7
+const DENIED = 8
+const KILL = 9
+const HELP = 10
+const DIED = 11
+const RETURNS = 12
+
+struct Shop {
+	items, parts: [long]
+}
+
+// Rows that grow; what a hero has moves to the end of `things` when it needs room.
+struct Match {
+	heroes, things, blows, parcels: [long]
+}
+
+fn sound_shop(c: [long], shop: Shop) -> bool {
+	if c[SLOTS]<1||c[SLOTS]>32||c[SELL]<0||c[SELL]>100 { return false }
+	for i in 0..len(shop.items)/ITEM {
+		let a = ITEM*i
+		if shop.items[a+4]!=0||shop.items[a]<=0||shop.items[a+1]<0 { return false }
+		for k in int(shop.items[a+2])..int(shop.items[a+3]) { if shop.parts[k]==shop.items[a]||_find(shop.items, ITEM, shop.parts[k])<0 { return false } }
+	}
+	return true
+}
+
+fn _tell(events: [long], kind, hero, other, value: long) {
+	push(events, kind)
+	push(events, hero)
+	push(events, other)
+	push(events, value)
+}
+
+fn _give(m: Match, h: int, gold, skill: long) {
+	m.heroes[h+GOLD] = m.heroes[h+GOLD]+gold
+	var level = m.heroes[h+LEVEL]
+	var has = m.heroes[h+SKILL]+skill
+	while has>=level*200&&level<30 {
+		has -= level*200
+		level += 1
+	}
+	m.heroes[h+SKILL] = has
+	m.heroes[h+LEVEL] = level
+}
+
+fn _has(m: Match, h: int) -> long = m.heroes[h+TO]-m.heroes[h+FROM]
+
+// Where a thing of a hero stands, or -1.
+fn _thing(m: Match, h: int, thing: long) -> int {
+	for i in int(m.heroes[h+FROM])..int(m.heroes[h+TO]) { if m.things[i]==thing { return i } }
+	return -1
+}
+
+fn _drop(m: Match, h, at: int) {
+	let end = int(m.heroes[h+TO])-1
+	for i in at..end { m.things[i] = m.things[i+1] }
+	m.heroes[h+TO] = end
+}
+
+fn _keep(m: Match, h: int, thing: long) {
+	let end = int(m.heroes[h+TO])
+	if end!=len(m.things) {
+		let from = int(m.heroes[h+FROM])
+		m.heroes[h+FROM] = len(m.things)
+		for i in from..end { push(m.things, m.things[i]) }
+	}
+	push(m.things, thing)
+	m.heroes[h+TO] = len(m.things)
+}
+
+fn _stay(m: Match, h: int, events: [long]) {
+	if m.heroes[h+RECALLING]==0 { return }
+	m.heroes[h+RECALLING] = 0
+	_tell(events, STAYS, m.heroes[h], 0, 0)
+}
+
+// Parts that one has count for the price.
+fn _buy(c: [long], shop: Shop, m: Match, h: int, item: long, ways: long, tick: long, events: [long]) {
+	let i = _find(shop.items, ITEM, item)
+	if i<0||m.heroes[h+DEAD]!=0||ways==0 {
+		_tell(events, REFUSED, m.heroes[h], item, 0)
+		return
+	}
+	var price = shop.items[ITEM*i+1]
+	// The parts that go stand behind those that stay, in the order they were found.
+	let from = int(m.heroes[h+FROM])
+	var kept: [long] = []
+	for k in from..int(m.heroes[h+TO]) { push(kept, m.things[k]) }
+	var left = len(kept)
+	for k in int(shop.items[ITEM*i+2])..int(shop.items[ITEM*i+3]) {
+		var at = 0
+		while at<left&&kept[at]!=shop.parts[k] { at += 1 }
+		if at==left {
+			price += shop.items[ITEM*_find(shop.items, ITEM, shop.parts[k])+1]
+			continue
+		}
+		left -= 1
+		for j in at..left { kept[j] = kept[j+1] }
+	}
+	if price>m.heroes[h+GOLD]||left>=c[SLOTS]&&ways<2 {
+		_tell(events, REFUSED, m.heroes[h], item, price)
+		return
+	}
+	m.heroes[h+GOLD] = m.heroes[h+GOLD]-price
+	for j in 0..left { m.things[from+j] = kept[j] }
+	m.heroes[h+TO] = from+left
+	if ways==2 {
+		push(m.parcels, m.heroes[h])
+		push(m.parcels, item)
+		push(m.parcels, tick+c[COURIER_TICKS]&0xFFFFFFFF)
+	} else { _keep(m, h, item) }
+	_tell(events, BOUGHT, m.heroes[h], item, price)
+}
+
+fn _forget(m: Match, whom: long) {
+	for i in 0..len(m.blows)/BLOW { if m.blows[BLOW*i]==whom { m.blows[BLOW*i+1] = 0 } }
+}
+
+fn _kill(c: [long], m: Match, h, v: int, tick: long, events: [long]) {
+	let id = m.heroes[h]
+	let whom = m.heroes[v]
+	let team = m.heroes[h+TEAM]
+	let gold = c[KILL_GOLD]+c[STREAK_GOLD]*m.heroes[v+STREAK]
+	let level = m.heroes[v+LEVEL]
+	m.heroes[h+KILLS] = m.heroes[h+KILLS]+1
+	m.heroes[h+STREAK] = m.heroes[h+STREAK]+1
+	_give(m, h, gold, level*100)
+	_tell(events, KILL, id, whom, gold)
+	var helpers: [long] = []
+	for i in 0..len(m.blows)/BLOW {
+		let who = m.blows[BLOW*i+1]
+		if m.blows[BLOW*i]!=whom||who==id||who==0||(tick-m.blows[BLOW*i+2]&0xFFFFFFFF)>c[HELP_TICKS] { continue }
+		let at = _find(m.heroes, HERO, who)
+		if at>=0&&m.heroes[HERO*at+TEAM]==team { push(helpers, who) }
+	}
+	sort(helpers)
+	for i in 0..len(helpers) {
+		if i>0&&helpers[i]==helpers[i-1] { continue }
+		let at = HERO*_find(m.heroes, HERO, helpers[i])
+		m.heroes[at+HELPS] = m.heroes[at+HELPS]+1
+		_give(m, at, c[HELP_GOLD], level*50)
+		_tell(events, HELP, helpers[i], whom, c[HELP_GOLD])
+	}
+	let back = tick+c[DEAD_TICKS]+c[DEAD_LEVEL]*m.heroes[v+LEVEL]&0xFFFFFFFF
+	m.heroes[v+DEAD] = 1
+	m.heroes[v+RECALLING] = 0
+	m.heroes[v+DEATHS] = m.heroes[v+DEATHS]+1
+	m.heroes[v+STREAK] = 0
+	m.heroes[v+BACK] = back
+	_tell(events, DIED, whom, id, back)
+	_forget(m, whom)
+}
+
+fn _obey(c: [long], shop: Shop, m: Match, orders: [long], o: int, tick: long, events: [long]) -> bool {
+	let h = HERO*_find(m.heroes, HERO, orders[o+1])
+	let target = orders[o+2]
+	let item = orders[o+3]
+	match orders[o] {
+		0 => { _buy(c, shop, m, h, item, orders[o+6], tick, events) }
+		1 => {
+			let at = _thing(m, h, item)
+			if at<0||(orders[o+6]&1)==0 { return true }
+			let i = _find(shop.items, ITEM, item)
+			if i<0 { return false }
+			_drop(m, h, at)
+			var worth = shop.items[ITEM*i+1]
+			for k in int(shop.items[ITEM*i+2])..int(shop.items[ITEM*i+3]) { worth += shop.items[ITEM*_find(shop.items, ITEM, shop.parts[k])+1] }
+			let gold = worth*c[SELL]/100
+			m.heroes[h+GOLD] = m.heroes[h+GOLD]+gold
+			_tell(events, SOLD, m.heroes[h], item, gold)
+		}
+		2 => {
+			if m.heroes[h+DEAD]==0&&m.heroes[h+RECALLING]==0 {
+				m.heroes[h+RECALLING] = 1
+				m.heroes[h+RECALL] = tick
+				_tell(events, RECALLS, m.heroes[h], 0, 0)
+			}
+		}
+		3 => { _stay(m, h, events) }
+		4 => {
+			_stay(m, h, events)
+			let v = _find(m.heroes, HERO, target)
+			if v>=0 { _stay(m, HERO*v, events) }
+			push(m.blows, target)
+			push(m.blows, m.heroes[h])
+			push(m.blows, tick)
+		}
+		5 => {
+			if orders[o+4]!=m.heroes[h+TEAM] {
+				m.heroes[h+HITS] = m.heroes[h+HITS]+1
+				_give(m, h, c[HIT_GOLD], c[HIT_SKILL])
+				_tell(events, LAST_HIT, m.heroes[h], target, c[HIT_GOLD])
+			} else if orders[o+5]<=c[DENY_HEALTH] {
+				m.heroes[h+DENIES] = m.heroes[h+DENIES]+1
+				_give(m, h, c[DENY_GOLD], c[DENY_SKILL])
+				_tell(events, DENIED, m.heroes[h], target, c[DENY_GOLD])
+			}
+			_forget(m, target)
+		}
+		6 => {
+			let v = _find(m.heroes, HERO, target)
+			if v>=0&&m.heroes[HERO*v+DEAD]==0&&m.heroes[HERO*v+TEAM]!=m.heroes[h+TEAM] { _kill(c, m, h, HERO*v, tick, events) }
+		}
+		7 => { _stay(m, h, events) }
+		_ => { return false }
+	}
+	return true
+}
+
+// One tick, in place. New blows stand behind the old ones; those by 0 are gone, as are parcels for 0. Gives false, and nothing is to be kept, if something is wrong.
+fn step(c: [long], shop: Shop, m: Match, tick: long, orders, events: [long]) -> bool {
+	if !sound_shop(c, shop)||len(orders)>ORDER*MANY { return false }
+	for i in 0..len(orders)/ORDER { if _find(m.heroes, HERO, orders[ORDER*i+1])<0 { return false } }
+	for i in 0..len(orders)/ORDER { if !_obey(c, shop, m, orders, ORDER*i, tick, events) { return false } }
+	for i in 0..len(m.heroes)/HERO {
+		let h = HERO*i
+		if m.heroes[h+RECALLING]!=0&&(tick-m.heroes[h+RECALL]&0xFFFFFFFF)>=c[RECALL_TICKS] {
+			m.heroes[h+RECALLING] = 0
+			_tell(events, HOME, m.heroes[h], 0, 0)
+		}
+		if m.heroes[h+DEAD]!=0&&tick>=m.heroes[h+BACK] {
+			m.heroes[h+DEAD] = 0
+			_tell(events, RETURNS, m.heroes[h], 0, 0)
+		}
+	}
+	for i in 0..len(m.parcels)/PARCEL {
+		let p = PARCEL*i
+		if tick<m.parcels[p+2] { continue }
+		let at = _find(m.heroes, HERO, m.parcels[p])
+		if at<0 { return false }
+		if _has(m, HERO*at)>=c[SLOTS] { continue }
+		_keep(m, HERO*at, m.parcels[p+1])
+		_tell(events, DELIVERED, m.parcels[p], m.parcels[p+1], 0)
+		m.parcels[p] = 0
+	}
+	// Blows that are too old go.
+	for i in 0..len(m.blows)/BLOW { if (tick-m.blows[BLOW*i+2]&0xFFFFFFFF)>c[HELP_TICKS] { m.blows[BLOW*i+1] = 0 } }
+	return true
+}

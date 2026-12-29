@@ -10,6 +10,8 @@ Capability area M1 in `docs/capability-status.json`. Tests: `tests/libraries/pol
 
 Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. Works in any project: the owner reports facts and applies outputs.
 
+Rules in Fledge: `engine/fledge/hero_match.fdg`; the header is its C++ side.
+
 ## Use
 
 1. Draft: `DraftRules` turns, `stepDraft(rules, state, tick, actions)`; timeouts pick or ban the lowest free hero.

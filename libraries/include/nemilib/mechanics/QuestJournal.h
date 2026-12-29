@@ -8,6 +8,7 @@
 // progress: stages are matched by id, counters of removed objectives are dropped, a missing stage falls back to
 // `fallbackStage`. Pair with narrative-graphs (dialogue, facts) and objectives (map markers). Record kind 207.
 #include "engine/mechanics/PolicyCommon.h"
+#include "engine/mechanics/fledge/Society.h"
 namespace nemi::lib::mechanics {
 struct QuestObjective {int64_t id=0,eventKey=0,target=1;bool optional=false;};
 struct QuestBranch {int64_t choice=0,nextStage=0;};          // nextStage 0 = complete the quest
@@ -26,57 +27,51 @@ struct QuestEvent {int64_t key=0,amount=1;};
 inline constexpr std::size_t kJournalMax=512;
 
 inline const QuestStage* findStage(const QuestDef& q,int64_t id){for(auto& s:q.stages)if(s.id==id)return &s;return nullptr;}
-inline bool valid(const QuestDef& q){
-    if(q.id<=0||q.version==0||q.stages.empty()||q.stages.size()>256)return false;std::set<int64_t> ids;
-    for(auto& s:q.stages){if(s.id<=0||!ids.insert(s.id).second||s.objectives.size()>64)return false;std::set<int64_t> o;
-        for(auto& x:s.objectives)if(x.id<=0||x.eventKey<=0||x.target<1||!o.insert(x.id).second)return false;}
-    for(auto& s:q.stages){if(s.nextStage&&!ids.contains(s.nextStage))return false;for(auto& b:s.branches)if(b.choice<=0||(b.nextStage&&!ids.contains(b.nextStage)))return false;}
-    return !q.fallbackStage||ids.contains(q.fallbackStage);
+namespace detail_quests {
+inline void put(fledge::QuestBook& b,int64_t key,const QuestDef& q){
+    const auto stage=int64_t(b.stages.size()/7),before=int64_t(b.before.size());auto* w=fledge::rowEnd(b.stages,7*q.stages.size());
+    for(const auto& s:q.stages){const auto goal=int64_t(b.goals.size()/4),branch=int64_t(b.branches.size()/2);
+        auto* to=fledge::rowEnd(b.goals,4*s.objectives.size());for(const auto& o:s.objectives)fledge::rowWrite(to,o.id,o.eventKey,o.target,o.optional);
+        to=fledge::rowEnd(b.branches,2*s.branches.size());for(const auto& x:s.branches)fledge::rowWrite(to,x.choice,x.nextStage);
+        fledge::rowWrite(w,s.id,goal,int64_t(b.goals.size()/4),branch,int64_t(b.branches.size()/2),s.nextStage,s.timeLimitTicks);}
+    b.before.insert(b.before.end(),q.prerequisites.begin(),q.prerequisites.end());
+    fledge::rowAdd(b.quests,q.id,q.version,stage,int64_t(b.stages.size()/7),before,int64_t(b.before.size()),q.repeatable,q.canAbandon,q.fallbackStage,key!=q.id);
 }
-inline bool valid(const QuestDefs& d){for(auto& [id,q]:d){if(id!=q.id||!valid(q))return false;for(auto r:q.prerequisites)if(!d.contains(r)||r==id)return false;}return true;}
-inline bool stageDone(const QuestStage& s,const QuestProgress& p){for(auto& o:s.objectives)if(!o.optional){auto it=p.counters.find(o.id);if(it==p.counters.end()||it->second<o.target)return false;}return true;}
+inline fledge::QuestBook book(fledge::LifeRoom& room,const QuestDefs& d){fledge::QuestBook b(room);for(const auto& [id,q]:d)put(b,id,q);return b;}
+inline void progress(fledge::LifeRow& now,fledge::LifeRow& counts,const QuestLog& log){
+    auto* w=fledge::rowEnd(now,8*log.quests.size());
+    for(const auto& [id,p]:log.quests){const auto from=int64_t(counts.size()/2);auto* to=fledge::rowEnd(counts,2*p.counters.size());for(const auto& [goal,many]:p.counters)fledge::rowWrite(to,goal,many);
+        fledge::rowWrite(w,id,int64_t(p.status),p.stage,p.version,p.stageStart,p.completions,from,int64_t(counts.size()/2));}
+}
+// The rows back into the log; gives the notes.
+inline std::vector<JournalEntry> keep(QuestLog& log,fledge::SocietyRow& out,const std::array<int32_t,3>& sizes,uint32_t tick){
+    const auto now=out.part(std::size_t(sizes[0])),counts=out.part(std::size_t(sizes[1])),told=out.rest();auto it=log.quests.begin();
+    for(std::size_t i=0;i<now.size();i+=8){const auto* w=&now[i];if(it==log.quests.end()||it->first!=w[0])it=log.quests.emplace_hint(it,w[0],QuestProgress{});
+        auto& p=it->second;p.status=QuestStatus(w[1]);p.stage=w[2];p.version=uint32_t(w[3]);p.stageStart=uint32_t(w[4]);p.completions=uint32_t(w[5]);auto c=p.counters.begin();
+        for(auto k=w[6];k<w[7];++k){const auto* x=&counts[std::size_t(2*k)];while(c!=p.counters.end()&&c->first<x[0])c=p.counters.erase(c);if(c!=p.counters.end()&&c->first==x[0]){c->second=x[1];++c;}else p.counters.emplace_hint(c,x[0],x[1]);}
+        p.counters.erase(c,p.counters.end());++it;}
+    std::vector<JournalEntry> notes;notes.reserve(told.size()/5);for(std::size_t i=0;i<told.size();i+=5)notes.push_back({tick,told[i],told[i+1],told[i+2],told[i+3],JournalKind(told[i+4])});
+    log.journal.insert(log.journal.end(),notes.begin(),notes.end());if(log.journal.size()>kJournalMax)log.journal.erase(log.journal.begin(),log.journal.end()-std::ptrdiff_t(kJournalMax));
+    return notes;
+}
+}
+inline bool valid(const QuestDef& q){fledge::LifeRoom room;fledge::QuestBook b(room);detail_quests::put(b,q.id,q);return fledge::soundQuest(b);}
+inline bool valid(const QuestDefs& d){fledge::LifeRoom room;return fledge::soundQuests(detail_quests::book(room,d));}
 
+// The rules are in engine/fledge/quests.fdg.
 inline std::optional<std::vector<JournalEntry>> stepQuests(const QuestDefs& defs,QuestLog& log,uint32_t tick,std::span<const QuestCommand> commands,std::span<const QuestEvent> events){
-    if(!valid(defs)||!policyTickOk(log.initialized,log.lastTick,tick)||commands.size()>kPolicyMaxCommands||events.size()>kPolicyMaxCommands)return std::nullopt;
-    auto s=log;s.initialized=true;s.lastTick=tick;std::vector<JournalEntry> out;auto note=[&](JournalEntry e){e.tick=tick;out.push_back(e);};
-    auto enter=[&](int64_t q,QuestProgress& p,int64_t stage){p.stage=stage;p.stageStart=tick;p.counters.clear();note({0,q,stage,0,0,JournalKind::StageReached});};
-    auto finish=[&](int64_t q,QuestProgress& p,QuestStatus st){p.status=st;++p.completions;note({0,q,p.stage,0,0,st==QuestStatus::Completed?JournalKind::Completed:st==QuestStatus::Failed?JournalKind::Failed:JournalKind::Abandoned});
-        if(s.tracked==q)s.tracked=0;};
-    for(auto& c:commands){auto d=defs.find(c.quest);if(d==defs.end())return std::nullopt;auto it=s.quests.find(c.quest);
-        switch(c.kind){
-        case QuestCommandKind::Start:{
-            bool can=it==s.quests.end()||(it->second.status!=QuestStatus::Active&&(d->second.repeatable||it->second.status==QuestStatus::Abandoned));
-            for(auto r:d->second.prerequisites){auto x=s.quests.find(r);if(x==s.quests.end()||x->second.status!=QuestStatus::Completed)can=false;}
-            if(!can)continue;QuestProgress p;p.version=d->second.version;if(it!=s.quests.end())p.completions=it->second.completions;
-            note({0,c.quest,0,0,0,JournalKind::Started});enter(c.quest,p,d->second.stages.front().id);s.quests[c.quest]=p;if(!s.tracked)s.tracked=c.quest;break;}
-        case QuestCommandKind::Abandon:if(it!=s.quests.end()&&it->second.status==QuestStatus::Active&&d->second.canAbandon)finish(c.quest,it->second,QuestStatus::Abandoned);break;
-        case QuestCommandKind::Fail:if(it!=s.quests.end()&&it->second.status==QuestStatus::Active)finish(c.quest,it->second,QuestStatus::Failed);break;
-        case QuestCommandKind::Track:if(it!=s.quests.end()&&it->second.status==QuestStatus::Active)s.tracked=c.quest;break;
-        case QuestCommandKind::Choose:{
-            if(it==s.quests.end()||it->second.status!=QuestStatus::Active)continue;auto& p=it->second;const auto* st=findStage(d->second,p.stage);
-            if(!st||!stageDone(*st,p))continue;for(auto& b:st->branches)if(b.choice==c.choice){if(b.nextStage)enter(c.quest,p,b.nextStage);else finish(c.quest,p,QuestStatus::Completed);break;}
-            break;}
-        default:return std::nullopt;}
-    }
-    for(auto& [q,p]:s.quests){if(p.status!=QuestStatus::Active)continue;const auto& def=defs.at(q);const auto* st=findStage(def,p.stage);if(!st)return std::nullopt;
-        for(auto& e:events)for(auto& o:st->objectives)if(o.eventKey==e.key&&e.amount>0){auto& v=p.counters[o.id];if(v>=o.target)continue;v=std::min(o.target,v+e.amount);
-            note({0,q,p.stage,o.id,v,v>=o.target?JournalKind::ObjectiveDone:JournalKind::ObjectiveProgress});}
-        if(st->timeLimitTicks&&tick-p.stageStart>=st->timeLimitTicks&&!stageDone(*st,p)){finish(q,p,QuestStatus::Failed);continue;}
-        if(stageDone(*st,p)&&st->branches.empty()){if(st->nextStage)enter(q,p,st->nextStage);else finish(q,p,QuestStatus::Completed);}
-    }
-    for(auto& e:out)s.journal.push_back(e);if(s.journal.size()>kJournalMax)s.journal.erase(s.journal.begin(),s.journal.begin()+std::ptrdiff_t(s.journal.size()-kJournalMax));
-    log=std::move(s);return out;
+    if(!policyTickOk(log.initialized,log.lastTick,tick)||commands.size()>kPolicyMaxCommands||events.size()>kPolicyMaxCommands)return std::nullopt;
+    fledge::LifeRoom room;const auto book=detail_quests::book(room,defs);auto &now=room.row(),&counts=room.row(),&orders=room.row(),&happened=room.row();detail_quests::progress(now,counts,log);
+    {auto* w=fledge::rowEnd(orders,3*commands.size());for(const auto& c:commands)fledge::rowWrite(w,int64_t(c.kind),c.quest,c.choice);w=fledge::rowEnd(happened,2*events.size());for(const auto& e:events)fledge::rowWrite(w,e.key,e.amount);}
+    fledge::SocietyRow out;std::array<int32_t,3> sizes{};auto tracked=log.tracked;
+    if(!fledge::stepQuestRows(book,now,counts,tracked,tick,orders,happened,out,sizes))return std::nullopt;
+    log.tracked=tracked;log.lastTick=tick;log.initialized=true;return detail_quests::keep(log,out,sizes,tick);
 }
 // Bring saved progress to the current definitions (call after loading, before the first step).
 inline bool migrateQuests(const QuestDefs& defs,QuestLog& log,uint32_t tick){
-    if(!valid(defs))return false;auto s=log;
-    for(auto& [q,p]:s.quests){auto d=defs.find(q);if(d==defs.end())return false;if(p.version==d->second.version)continue;
-        const auto* st=findStage(d->second,p.stage);
-        if(!st){if(p.status==QuestStatus::Active){p.stage=d->second.fallbackStage?d->second.fallbackStage:d->second.stages.front().id;p.counters.clear();p.stageStart=tick;}}
-        else{std::map<int64_t,int64_t> keep;for(auto& o:st->objectives)if(auto it=p.counters.find(o.id);it!=p.counters.end())keep[o.id]=std::min(it->second,o.target);p.counters=std::move(keep);}
-        p.version=d->second.version;s.journal.push_back({tick,q,p.stage,0,int64_t(p.version),JournalKind::Migrated});}
-    if(s.journal.size()>kJournalMax)s.journal.erase(s.journal.begin(),s.journal.begin()+std::ptrdiff_t(s.journal.size()-kJournalMax));
-    log=std::move(s);return true;
+    fledge::LifeRoom room;const auto book=detail_quests::book(room,defs);auto &now=room.row(),&counts=room.row();detail_quests::progress(now,counts,log);
+    fledge::SocietyRow out;std::array<int32_t,3> sizes{};if(!fledge::migrateQuestRows(book,now,counts,tick,out,sizes))return false;
+    detail_quests::keep(log,out,sizes,tick);return true;
 }
 inline void io(Archive& a,QuestProgress& p){a(p.status,p.stage,p.version,p.stageStart,p.completions,p.counters);}
 inline void io(Archive& a,JournalEntry& e){a(e.tick,e.quest,e.stage,e.objective,e.value,e.kind);}
