@@ -5,7 +5,7 @@
 namespace nemi::fledge {
 
 template <class S> struct RaceTrack {
-    std::span<const S> points, far, bends;
+    std::span<const S> points, distances, bends;
     S length;
 };
 // Rules: numbers and two whole ones.

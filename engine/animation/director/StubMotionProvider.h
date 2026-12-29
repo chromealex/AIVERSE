@@ -312,10 +312,10 @@ private:
                         std::vector<fledge::MotionMiss>& room, MotionResult& r) {
         for (const auto& miss : fledge::motionMisses(plan.asked, pose, world, &plan.frames[frame].root, int(frame), s.frameTime(frame), s.fps, room)) {
             float& most = miss.kind == 0 ? r.maxEffectorError : miss.kind == 1 ? r.maxKeyPoseError : r.maxRootError;
-            most = std::max(most, miss.far);
+            most = std::max(most, miss.off);
             if (miss.kind == 2) continue;
             const size_t i = size_t(miss.which);
-            r.constraints.push_back({miss.kind ? "keyPose" : "effector", miss.kind ? s.keyPoses[i].id : plan.trackIds[i], miss.time, miss.far, miss.met != 0});
+            r.constraints.push_back({miss.kind ? "keyPose" : "effector", miss.kind ? s.keyPoses[i].id : plan.trackIds[i], miss.time, miss.off, miss.met != 0});
         }
     }
 };

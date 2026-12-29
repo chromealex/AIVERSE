@@ -13,6 +13,7 @@ template<size_t N> struct Row {
 
     template<class T> static int64_t cell(T value) {
         if constexpr (std::is_same_v<T, float>) return int64_t(std::bit_cast<uint32_t>(value));
+        else if constexpr (std::is_null_pointer_v<T>) return 0;
         else if constexpr (std::is_pointer_v<T>) return reinterpret_cast<intptr_t>(value);
         else return int64_t(value);
     }

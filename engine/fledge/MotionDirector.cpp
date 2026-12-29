@@ -20,7 +20,7 @@ static_assert(sizeof(MotionRootRules) == sizeof(::RootRules) && sizeof(MotionGoa
               sizeof(MotionMiss) == sizeof(::Miss));
 }
 
-#define WAY(w) items((w).points), items((w).far), (w).smooth, (w).closed
+#define WAY(w) items((w).points), items((w).lengths), (w).smooth, (w).closed
 #define ROOT(r) WAY((r).way), items((r).timing), value((r).rules)
 
 bool measureWay(const MotionWay& w, std::span<float> to) {
@@ -37,15 +37,15 @@ render::float3 wayDirection(const MotionWay& w, float u) {
 }
 float wayAfter(const MotionWay& w, float distance) {
     const SmallMemory memory;
-    return nemi_fdg_motion_way_after(int(w.points.size()), w.closed, items(w.far), distance);
+    return nemi_fdg_motion_way_after(int(w.points.size()), w.closed, items(w.lengths), distance);
 }
 render::float3 wayPlaceAfter(const MotionWay& w, float distance) {
     const SmallMemory memory;
-    return back<render::float3>(nemi_fdg_motion_way_place_after(items(w.points), w.smooth, w.closed, items(w.far), distance));
+    return back<render::float3>(nemi_fdg_motion_way_place_after(items(w.points), w.smooth, w.closed, items(w.lengths), distance));
 }
 render::float3 wayDirectionAfter(const MotionWay& w, float distance) {
     const SmallMemory memory;
-    return back<render::float3>(nemi_fdg_motion_way_direction_after(items(w.points), w.smooth, w.closed, items(w.far), distance));
+    return back<render::float3>(nemi_fdg_motion_way_direction_after(items(w.points), w.smooth, w.closed, items(w.lengths), distance));
 }
 
 void motionRoot(const MotionRoot& r, float t, std::span<float, 8> to) {
