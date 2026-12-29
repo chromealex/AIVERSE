@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <stdexcept>
 
+#include "apps/editor/fledge/AppIcons.h"
 #include "tools/branding/Icons.h"
 #include "tools/branding/Splash.h"
 
@@ -36,17 +37,14 @@ Json merged(const Json& base, const Json& patch) {
 
 // Validates both blocks against the files of the project. Throws on format errors.
 Json check(const Json& manifest, const std::string& dir, const std::string& engineDir) {
-    std::vector<std::string> warnings;
-    branding::IconSpec icons = branding::parseIcons(manifest);
-    if (icons.master.empty() && fs::exists(fs::path(dir) / "icon.png")) icons.master = "icon.png";
-    for (auto& w : branding::validateIcons(icons, dir)) warnings.push_back(w);
+    auto [master, warnings] = branding::checkIcons(manifest, dir);
     splash::Spec sp = splash::projectSpec(manifest["splash"], &warnings);   // missing = the engine screen, false = none
     for (auto& img : sp.images())
         if (!fs::exists(branding::splashPreviewPath(dir, engineDir, img))) warnings.push_back("splash: image not found: " + img);
-    branding::NativeSplash n = branding::nativeSplash(manifest);
+    const fledge::LaunchLook native = fledge::launchLook(manifest);
     Json r = Json::object();
     Json res = Json::object();
-    res.set("iconMaster", Json::string(icons.master.empty() ? "(built-in default icon)" : icons.master));
+    res.set("iconMaster", Json::string(master.empty() ? "(built-in default icon)" : master));
     res.set("splashEnabled", Json::fromBool(sp.enabled));
     res.set("splashMode", Json::string(!sp.enabled ? "none" : manifest["splash"].isObject() && !manifest["splash"].has("base") ? "custom" : manifest["splash"].isObject() ? "engine+changes" : "engine"));
     if (sp.enabled) {
@@ -54,8 +52,8 @@ Json check(const Json& manifest, const std::string& dir, const std::string& engi
         res.set("splashSequenceSeconds", Json::number(double(sp.sequenceLength()), 2));
         res.set("splashMinimumSeconds", Json::number(double(sp.minimumTime()), 2));
         res.set("splashImages", strings(sp.images()));
-        res.set("nativeLaunchImage", Json::string(n.image));
-        res.set("nativeLaunchBackground", Json::string(splash::colorHex(n.background)));
+        res.set("nativeLaunchImage", Json::string(native.image));
+        res.set("nativeLaunchBackground", Json::string(native.colour));
     }
     r.set("resolved", res);
     r.set("warnings", strings(warnings));
@@ -129,17 +127,13 @@ void registerBrandingOps(Workspace& ws) {
         R"({"properties":{"platform":{"type":"string","enum":["iOS","macOS","Android","Windows","Web","Linux"]}}})", [w](const Json& p) {
             needProject(*w);
             std::vector<std::string> warnings;
-            branding::IconSpec s = branding::parseIcons(w->project.manifest);
-            if (s.master.empty() && fs::exists(fs::path(w->project.dir) / "icon.png")) s.master = "icon.png";
-            for (auto& x : branding::validateIcons(s, w->project.dir)) warnings.push_back(x);
             const std::string platform = p.getStr("platform");
             if (!platform.empty()) {
                 Json variants = Json::array();
-                for (const auto& icon : branding::previewIcons(s, w->project.dir, &warnings)) {
-                    if (icon.platform != platform) continue;
+                for (const auto& icon : branding::previewIcons(w->project.manifest, w->project.dir, platform, warnings)) {
                     Json variant = Json::object();
                     variant.set("label", Json::string(icon.label));
-                    variant.set("size", Json::number(int64_t(icon.size)));
+                    variant.set("size", Json::number(int64_t(icon.image.width)));
                     variant.set("png", Json::string(base64Encode(branding::encodePng(icon.image))));
                     variants.push(variant);
                 }
@@ -149,7 +143,7 @@ void registerBrandingOps(Workspace& ws) {
                 result.set("warnings", strings(warnings));
                 return result;
             }
-            branding::Image sheet = branding::iconsContactSheet(s, w->project.dir, &warnings);
+            branding::Image sheet = branding::iconsContactSheet(w->project.manifest, w->project.dir, warnings);
             Json r = Json::object();
             r.set("width", Json::number(int64_t(sheet.width)));
             r.set("height", Json::number(int64_t(sheet.height)));

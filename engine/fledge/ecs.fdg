@@ -1,0 +1,43 @@
+// The entities of a World and their components, as the arrays that a World keeps (engine/core/Columns.h lends them to C). A
+// component is a row: `slot[index]` says which one an entity has, `owner[row]` whose it is, and `data` holds the components one
+// after the other in the order in which they came; the last one takes the place of one that goes.
+
+// `index` is -1 for no entity. An index is used again, with the next `gen`.
+value struct Entity {
+	index, gen: int
+}
+
+struct Living {
+	gens: [int]
+	alive: [u8]
+}
+
+// T is a value struct, or a number where a component has only numbers: then `wide` of them are one row.
+struct Column[T] {
+	slot: [int]
+	owner: [Entity]
+	data: [T]
+}
+
+fn nobody() -> Entity = Entity { index: -1, gen: 0 }
+fn same(a, b: Entity) -> bool = a.index==b.index&&a.gen==b.gen
+fn lives(l: Living, e: Entity) -> bool = e.index>=0&&e.index<len(l.gens)&&l.alive[e.index]!=0&&l.gens[e.index]==e.gen
+
+// The row of the entity that has this index now; -1 if it has no such component.
+fn row_at(slot: [int], index: int) -> int = index>=0&&index<len(slot) ? slot[index] : -1
+
+// The row of `e`; -1 also if `e` is gone and another has its index.
+fn row[T](c: Column[T], e: Entity) -> int {
+	let r = row_at(c.slot, e.index)
+	return r>=0&&c.owner[r].gen==e.gen ? r : -1
+}
+fn has[T](c: Column[T], e: Entity) -> bool = row(c, e)>=0
+
+test "an entity that is gone has no components" {
+	let c = Column { slot: [-1, 0], owner: [Entity { index: 1, gen: 4 }], data: [7] }
+	assert row(c, Entity { index: 1, gen: 4 })==0
+	assert row(c, Entity { index: 1, gen: 3 })==-1
+	assert row(c, Entity { index: 0, gen: 0 })==-1
+	assert row(c, Entity { index: 9, gen: 0 })==-1
+	assert !has(c, nobody())
+}

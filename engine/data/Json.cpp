@@ -209,9 +209,10 @@ void JsonRows::member(size_t object, std::string_view name) {
 void JsonRows::add(std::string_view text) { put(int32_t(Json::Type::String), text); }
 
 void JsonRows::put(int32_t kind, std::string_view text) {
-    const int32_t from = int32_t(texts.size());
-    rows.push_back({kind, from, JsonText::size(texts.size() + text.size()), 0});
-    texts += text;
+    const size_t from = texts.size();
+    rows.push_back({kind, int32_t(from), JsonText::size(from + text.size()), 0});
+    copyShort(reinterpret_cast<uint8_t*>(texts.next(text.size())), text.data(), text.size());
+    texts.took(text.size());
 }
 
 void JsonRows::add(const Json& j) {
@@ -221,17 +222,27 @@ void JsonRows::add(const Json& j) {
     case Json::Type::Bool: put(kind, j.bool_ ? "true" : "false"); return;
     case Json::Type::Number:
     case Json::Type::String: put(kind, j.text_); return;
-    case Json::Type::Array:
+    case Json::Type::Array: {
+        const size_t row = rows.size();
         list(j.array_.size());
-        for (const auto& item : j.array_) add(item);
+        rows.next(j.array_.size());
+        for (const Json& item : j.array_) {
+            if (item.type_ == Json::Type::Number) put(int32_t(Json::Type::Number), item.text_); // most long lists are of numbers
+            else add(item);
+        }
+        rows[row].to = JsonText::size(rows.size());
         return;
-    case Json::Type::Object:
+    }
+    case Json::Type::Object: {
+        const size_t row = rows.size();
         rows.push_back({kind, 0, 0, JsonText::size(j.object_.size())});
         for (const auto& [name, item] : j.object_) {
             put(kName, name);
             add(item);
         }
+        rows[row].to = JsonText::size(rows.size());
         return;
+    }
     }
 }
 

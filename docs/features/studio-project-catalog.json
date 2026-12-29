@@ -82,7 +82,7 @@
     "apps/editor/core/GeometryOps.h",
     "engine/render/StaticGeometryReport.h",
     "apps/studio-web/src/panels/StaticGeometryDiagnostics.tsx",
-    "engine/view/game/GameTerrainLook.cpp",
+    "engine/view/fledge/TerrainLook.cpp",
     "engine/view/game/GameTerrainRender.h",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/view/game/GamePlanetRender.cpp",

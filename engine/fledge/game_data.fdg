@@ -17,7 +17,7 @@ const NAME = 6
 // memory and one call, which matters: every file of a game goes through here.
 value struct TextSpot {
 	kind: int
-	from, to: int // its text; that of a TEXT or a NAME without the quotes
+	from, to: int // its text; that of a TEXT or a NAME without the quotes; `to` of a LIST or an OBJECT is the row after it, or 0 if that is not known
 	count: int // items of a LIST or an OBJECT; 1 if a TEXT or a NAME has escapes: then its text without them is in `plain` of `scan`
 }
 
@@ -259,7 +259,8 @@ fn _many(r: _Reader, kind: int) -> bool {
 	if r.depth>=DEEPEST { return _wrong(r, $"nesting deeper than {DEEPEST} levels") }
 	let row = r.used
 	var count = 0
-	_give(r, kind, r.i, r.i, 0)
+	let from = r.i
+	_give(r, kind, from, 0, 0)
 	let end = int(kind==OBJECT ? '}' : ']')
 	r.depth++
 	r.i++
@@ -286,7 +287,7 @@ fn _many(r: _Reader, kind: int) -> bool {
 	}
 	r.depth--
 	r.i++
-	r.rows[row].count = count
+	r.rows[row] = TextSpot { kind, from, to: r.used, count }
 	return true
 }
 

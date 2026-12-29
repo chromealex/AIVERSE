@@ -1,0 +1,773 @@
+// Lights of a scene of a game (engine/view/game/GameLights.h has the words of the data): the lamps of types and maps, the flashes of a fight, day and
+// night, clouds and storms. Everything here depends on what is given alone, so a replay looks the same.
+use game_data as data
+use game_rows as doc
+use math
+use view_fields as look
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+const STEADY = 0
+const PULSE = 1
+const STROBE = 2
+const BEACON = 3
+
+value struct Glow {
+	colour: vec3
+	radius, intensity, height, flicker, halo: f32
+	while_building, spot: int
+	angle, softness, pitch, yaw, sweep, sweep_speed, beam, forward, side: f32
+	pattern: int
+	rate: f32
+	electric, night_only: int
+}
+
+value struct MapLamp {
+	glow: Glow
+	x, z: f32
+	bake, source: int // 0 none, 1 mixed, 2 baked; its place in the list of the map
+}
+
+value struct Flash {
+	on: int
+	colour: vec3
+	radius, intensity, time, halo: f32
+}
+
+// Colours of a time of the day; a `sun_k` below 0 says that the colours of the renderer stay.
+value struct SkyPalette {
+	sun, sky, ground, fog: vec3
+	sun_k: f32
+}
+
+value struct SkyRules {
+	day, night: SkyPalette
+	cycle, water_reflections, combat_flashes, tonemap, srgb_models: int
+	time, day_length, night_level, forced_night: f32
+	clouds, cloud_strength, cloud_scale, wind_x, wind_z, storm: f32
+	sun_dir_set: int
+	sun_dir: vec3
+	shadow_softness, fog_density: f32 // below 0: as the renderer has them
+	dome: int
+	zenith, glow: vec3
+	zenith_height, glow_strength: f32
+	disc, snow_fog_set: int
+	snow_fog: vec3
+	snow_fog_amount: f32
+}
+
+// The part of the renderer's lighting that a day changes.
+value struct SkyLight {
+	sun_dir: vec3
+	sun_intensity: f32
+	sun, sky, ground, fog: vec3
+	fog_density, shadow_softness: f32
+	zenith: vec3
+	zenith_height: f32
+	glow: vec3
+	glow_strength, snow_coat: f32
+	tonemap, srgb_models, dome, disc: int
+}
+
+value struct SkyNow {
+	night, dusk, time, lightning: f32
+	have_base, touched: int
+}
+
+value struct SkyPreview {
+	on: int
+	time, clouds, storm: f32
+}
+
+// What a type is, for its usual lights.
+value struct LitType {
+	structure, box, ranged, splash: int
+	size: f32 // the longer side of a building
+	abilities: int
+}
+
+value struct AbilityEffect {
+	kind: int // EffectKind of engine/game/AbilityData.h
+	radius: f32
+}
+
+value struct TypeLights {
+	first, count: int // its lamps
+	contact: f32 // the shadow under it, below 0: as usual
+	contact_box: int
+	attack, projectile, hit, death: Flash
+}
+
+// Where a lamp stands in this picture.
+value struct LampPlace {
+	ground: vec3
+	yaw, scale, phase, step: f32 // `step` more than `phase` for the pattern: the lamps of one thing do not blink together
+	health: f32
+	glow, powered, key, dark: int
+}
+
+// The first fields of PointLight in engine/render/Lights.h.
+value struct Lamp {
+	at: vec3
+	radius: f32
+	colour: vec3
+	intensity, priority, halo, halo_alpha: f32
+	dir: vec3
+	cos_outer, cos_inner, ground_y, beam: f32
+	key: int
+	rank: f32
+}
+
+value struct SkyMood {
+	tint: vec3
+	night_glow, cover, cloud_strength, cloud_scale, drift_x, drift_z, lamps, halos: f32
+}
+
+const _TAU: f32 = 6.2831855
+const _DEGREE: f32 = 0.017453292
+
+fn _within(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+fn _mix(a, b: vec3, t: f32) -> vec3 = a+(b-a)*t
+fn _times(v: vec3, k: f32) -> vec3 = v*k
+fn _smooth(from, to, x: f32) -> f32 {
+	let t = _within((x-from)/(to-from), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+fn _unit(v: vec3) -> vec3 {
+	let size: f32 = math.sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+	return size>0.0 ? v*(f32(1.0)/size) : v
+}
+fn _part(x: f32) -> f32 = x-math.floor(x)
+
+// ---- reading. `fixed`: numbers of the simulation are in steps of 1/65536.
+
+value struct _Read { fixed: bool }
+
+fn _number(r: _Read, b: look.Block, name: str, other: f32) -> f32 = look.exact(b.doc, look.part(b, name), r.fixed, other)
+
+fn _three(r: _Read, b: look.Block, name: str, other: vec3) -> vec3 {
+	if let c = look.list(b.doc, look.part(b, name), 3) {
+		return vec3(look.exact(b.doc, c[0], r.fixed, 0.0), look.exact(b.doc, c[1], r.fixed, 0.0), look.exact(b.doc, c[2], r.fixed, 0.0))
+	}
+	return other
+}
+
+// A number is a size, `false` is none.
+fn _halo(r: _Read, b: look.Block, other: f32) -> f32 = look.flag(b, "halo", true) ? _number(r, b, "halo", other) : 0.0
+
+// `false` puts out a usual flash, an object changes some of it, anything else leaves it.
+fn _flash(r: _Read, d: doc.Doc, at: doc.At, usual: Flash) -> Flash {
+	var f = usual
+	if !look.is_object(d, at) {
+		if !doc.flag(d, at, true) { f.on = 0 }
+		return f
+	}
+	let b = look.open(d, at)
+	f.on = look.flag(b, "enabled", true) ? 1 : 0
+	f.colour = _three(r, b, "color", f.colour)
+	f.radius = _number(r, b, "radius", f.radius)
+	f.intensity = _number(r, b, "intensity", f.intensity)
+	f.time = _number(r, b, "time", f.time)
+	f.halo = _halo(r, b, f.halo)
+	return f
+}
+
+fn _glow(r: _Read, b: look.Block) -> Glow {
+	let spot = look.word(b, "type", "")=="spot"||look.has(b, "angle")
+	let colour = _three(r, b, "color", spot ? vec3(0.95, 0.97, 1.0) : vec3(1.0, 0.62, 0.32))
+	let radius = _number(r, b, "radius", spot ? 9.0 : 4.0)
+	let height = _number(r, b, "height", spot ? 1.5 : 1.0)
+	let pattern = match look.word(b, "pattern", "steady") {
+		"pulse" => PULSE
+		"strobe" => STROBE
+		"beacon" => BEACON
+		_ => STEADY
+	}
+	var forward: f32 = 0.0
+	var side: f32 = 0.0
+	if let o = look.list(b.doc, look.part(b, "offset"), 2) {
+		forward = look.exact(b.doc, o[0], r.fixed, 0.0)
+		side = look.exact(b.doc, o[1], r.fixed, 0.0)
+	}
+	return Glow {
+		colour, radius, intensity: _number(r, b, "intensity", spot ? 2.2 : 1.5), height, flicker: _number(r, b, "flicker", 0.0),
+		halo: _halo(r, b, radius*(spot ? f32(0.05) : f32(0.2))), while_building: look.flag(b, "whileBuilding", false) ? 1 : 0, spot: spot ? 1 : 0,
+		angle: _within(_number(r, b, "angle", 40.0), 2.0, 170.0), softness: _within(_number(r, b, "softness", 0.6), 0.02, 1.0),
+		pitch: _within(_number(r, b, "pitch", 35.0), -10.0, 90.0), yaw: _number(r, b, "yaw", 0.0), sweep: max(_number(r, b, "sweep", 0.0), 0.0),
+		sweep_speed: _number(r, b, "sweepSpeed", 25.0),
+		// A shaft shows from searchlights up high (dust, haze); low lamps and headlights have none.
+		beam: _within(_number(r, b, "beam", height>=1.5 ? 0.45 : 0.0), 0.0, 1.0), forward, side, pattern,
+		rate: _within(_number(r, b, "rate", pattern==STROBE ? 1.5 : pattern==BEACON ? 0.5 : 0.6), 0.01, 30.0), electric: look.flag(b, "electric", spot) ? 1 : 0,
+		night_only: look.flag(b, "nightOnly", false) ? 1 : 0
+	}
+}
+
+fn glow_of(d: doc.Doc, fixed: bool) -> Glow = _glow(_Read { fixed }, look.open(d, doc.At { row: 0 }))
+
+// The lamps of a map, of the first `most` entries of its list.
+fn map_lamps(d: doc.Doc, most: int, fixed: bool) -> [MapLamp] {
+	let r = _Read { fixed }
+	let all: [MapLamp] = []
+	let top = doc.At { row: 0 }
+	if doc.kind_of(d, top)!=data.LIST { return all }
+	let count = min(doc.size_of(d, top), most)
+	var row = 1
+	for i in 0..count {
+		let at = doc.At { row }
+		row = doc.after(d, row)
+		if !look.is_object(d, at) { continue }
+		let b = look.open(d, at)
+		let glow = _glow(r, b)
+		var x: f32 = 0.0
+		var z: f32 = 0.0
+		if let p = look.list(d, look.part(b, "pos"), 2) {
+			x = look.exact(d, p[0], fixed, 0.0)
+			z = look.exact(d, p[1], fixed, 0.0)
+		} else {
+			x = _number(r, b, "x", 0.0)
+			z = _number(r, b, "z", 0.0)
+		}
+		let bake = look.word(b, "bake", "")
+		push(all, MapLamp { glow, x, z, bake: bake=="mixed" ? 1 : bake=="baked" ? 2 : 0, source: i })
+	}
+	return all
+}
+
+// EffectKind
+const _DAMAGE = 0
+const _HEAL = 1
+const _STUN = 2
+const _BUFF = 3
+const _SPAWN = 4
+const _BLINK = 5
+const _STATUS = 6
+const _TELEPORT = 9
+const _ENERGY_BURN = 11
+const _KILL = 13
+const _AREA = 14
+const _CAST = 17
+
+// The light of an ability from what it does: the first of its effects that does not only bring others.
+fn _ability(effects: [AbilityEffect], from, to: int) -> Flash {
+	var f = Flash { on: 1, colour: vec3(0.55, 0.75, 1.0), radius: 3.0, intensity: 2.2, time: 0.4, halo: 0.8 }
+	var radius: f32 = 0.0
+	var known = false
+	for i in from..to {
+		let e = effects[i]
+		radius = max(radius, e.radius)
+		if known||e.kind>=_AREA&&e.kind<=_CAST { continue }
+		known = true
+		match e.kind {
+			_DAMAGE => { f.colour = vec3(1.0, 0.55, 0.25) }
+			_HEAL => { f.colour = vec3(0.45, 1.0, 0.5) }
+			_STUN => { f.colour = vec3(1.0, 0.95, 0.6) }
+			_BUFF|_STATUS => { f.colour = vec3(1.0, 0.85, 0.4) }
+			_SPAWN => { f.colour = vec3(0.75, 0.5, 1.0) }
+			_BLINK|_TELEPORT => { f.colour = vec3(0.4, 0.8, 1.0) }
+			_KILL|_ENERGY_BURN => { f.colour = vec3(0.7, 0.4, 1.0) }
+			_ => {}
+		}
+	}
+	if radius>0.0 {
+		f.radius = _within(radius*1.4, 2.0, 9.0)
+		f.halo = f.radius*0.3
+		f.intensity = 2.6
+		f.time = 0.55
+	}
+	return f
+}
+
+// The lights of all types. `d` has an object of the light words of each type. The abilities of all types follow each other: `names`, how many effects each has
+// in `counts`, the effects, and their flashes go to `flashes`. Gives the lamps of all types.
+fn types(
+	d: doc.Doc, facts: [LitType], names: [str], counts: [int], effects: [AbilityEffect], to: [TypeLights], flashes: [Flash], fixed: bool
+) -> [Glow] {
+	let r = _Read { fixed }
+	let lamps: [Glow] = []
+	var row = 1
+	var ability = 0
+	var effect = 0
+	for i in 0..len(facts) {
+		let t = facts[i]
+		let b = look.open(d, doc.At { row })
+		row = doc.after(d, row)
+		let first = len(lamps)
+		let light = look.part(b, "light")
+		if look.is_object(d, light) { _lamp_on(r, d, light, lamps) } else if doc.kind_of(d, light)==data.LIST {
+			for at in doc.list_of(d, light) { if look.is_object(d, at) { _lamp_on(r, d, at, lamps) } }
+		}
+		let shadow = look.part(b, "contactShadow")
+		let contact: f32 = look.is_number(d, shadow) ? _within(look.exact(d, shadow, fixed, 0.0), 0.0, 1.0) : doc.flag(d, shadow, true) ? -1.0 : 0.0
+		let box = look.has(b, "contactShape") ? look.word(b, "contactShape", "")=="box" : t.box!=0
+		let house = t.structure!=0
+		let splash = t.splash!=0
+		to[i] = TypeLights {
+			first, count: len(lamps)-first, contact, contact_box: box ? 1 : 0,
+			attack: _flash(r, d, look.part(b, "attackLight"), Flash {
+				on: t.ranged, colour: vec3(1.0, 0.78, 0.42), radius: 2.2, intensity: 2.4, time: 0.09, halo: 0.45
+			}),
+			projectile: _flash(r, d, look.part(b, "projectileLight"), Flash {
+				on: t.ranged, colour: vec3(1.0, 0.72, 0.38), radius: 1.7, intensity: 1.6, time: 0.0, halo: 0.3
+			}),
+			hit: _flash(r, d, look.part(b, "hitLight"), Flash {
+				on: t.splash, colour: vec3(1.0, 0.55, 0.22), radius: splash ? 3.2 : 1.4, intensity: 2.6, time: 0.3, halo: splash ? 1.0 : 0.4
+			}),
+			death: _flash(r, d, look.part(b, "deathLight"), Flash {
+				on: 1, colour: vec3(1.0, 0.5, 0.2), radius: house ? 2.5+t.size*1.3 : 2.2, intensity: house ? 3.0 : 1.8, time: house ? 0.8 : 0.35,
+				halo: house ? 1.2+t.size*0.4 : 0.6
+			})
+		}
+		let own = look.below(b, "abilityLights")
+		for _ in 0..t.abilities {
+			let last = effect+counts[ability]
+			let usual = _ability(effects, effect, last)
+			flashes[ability] = own.count>0 ? _flash(r, d, look.part(own, names[ability]), usual) : usual
+			effect = last
+			ability++
+		}
+	}
+	return lamps
+}
+
+fn _lamp_on(r: _Read, d: doc.Doc, at: doc.At, lamps: [Glow]) {
+	let b = look.open(d, at)
+	if look.flag(b, "enabled", true) { push(lamps, _glow(r, b)) }
+}
+
+// Places with a light of their own: colours of the day and the night, and what else is usual there; below 0 for nothing.
+value struct _Preset {
+	time, day_length, night_level, clouds, storm: f32
+	day, night: SkyPalette
+}
+
+fn _no_day() -> SkyPalette = SkyPalette { sun: vec3(1.0, 1.0, 1.0), sky: vec3(0.0, 0.0, 0.0), ground: vec3(0.0, 0.0, 0.0), fog: vec3(0.0, 0.0, 0.0), sun_k: -1.0 }
+
+fn _preset(name: str) -> _Preset? {
+	return match name {
+		"desert" => _Preset {
+			time: -1.0, day_length: -1.0, night_level: 0.85, clouds: 0.0, storm: 0.0,
+			day: SkyPalette { sun: vec3(1.0, 0.9, 0.72), sky: vec3(0.62, 0.6, 0.55), ground: vec3(0.45, 0.36, 0.24), fog: vec3(0.85, 0.76, 0.6), sun_k: 1.2 },
+			night: SkyPalette { sun: vec3(0.7, 0.75, 1.0), sky: vec3(0.16, 0.16, 0.26), ground: vec3(0.08, 0.07, 0.07), fog: vec3(0.1, 0.1, 0.16), sun_k: 0.32 }
+		}
+		"snow" => _Preset {
+			time: -1.0, day_length: -1.0, night_level: 0.8, clouds: 0.2, storm: 0.0,
+			day: SkyPalette { sun: vec3(1.0, 0.97, 0.94), sky: vec3(0.62, 0.7, 0.82), ground: vec3(0.55, 0.58, 0.62), fog: vec3(0.8, 0.85, 0.92), sun_k: 1.0 },
+			night: SkyPalette { sun: vec3(0.62, 0.72, 1.0), sky: vec3(0.15, 0.19, 0.32), ground: vec3(0.12, 0.13, 0.17), fog: vec3(0.12, 0.15, 0.22), sun_k: 0.34 }
+		}
+		"volcanic" => _Preset {
+			time: -1.0, day_length: -1.0, night_level: 1.0, clouds: 0.5, storm: 0.0,
+			day: SkyPalette { sun: vec3(1.0, 0.62, 0.4), sky: vec3(0.45, 0.3, 0.28), ground: vec3(0.3, 0.14, 0.08), fog: vec3(0.5, 0.28, 0.2), sun_k: 0.8 },
+			night: SkyPalette { sun: vec3(0.9, 0.5, 0.35), sky: vec3(0.12, 0.06, 0.06), ground: vec3(0.14, 0.05, 0.02), fog: vec3(0.14, 0.06, 0.05), sun_k: 0.22 }
+		}
+		"overcast" => _Preset {
+			time: -1.0, day_length: -1.0, night_level: 1.0, clouds: 0.85, storm: 0.0,
+			day: SkyPalette { sun: vec3(0.85, 0.87, 0.9), sky: vec3(0.55, 0.58, 0.62), ground: vec3(0.32, 0.31, 0.29), fog: vec3(0.66, 0.68, 0.72), sun_k: 0.75 },
+			night: SkyPalette { sun: vec3(0.6, 0.68, 0.9), sky: vec3(0.11, 0.13, 0.2), ground: vec3(0.05, 0.05, 0.07), fog: vec3(0.07, 0.08, 0.12), sun_k: 0.22 }
+		}
+		"cave" => _Preset { // underground it is always night and almost without light from around: only lamps show the way
+			time: 0.0, day_length: 0.0, night_level: 1.0, clouds: 0.0, storm: 0.0, day: _no_day(),
+			night: SkyPalette { sun: vec3(0.5, 0.55, 0.7), sky: vec3(0.05, 0.05, 0.07), ground: vec3(0.03, 0.03, 0.03), fog: vec3(0.02, 0.02, 0.03), sun_k: 0.06 }
+		}
+		_ => none
+	}
+}
+
+struct _Pick {
+	read: _Read
+	game, map: look.Block
+	known, of_map: bool // is there a preset, and is it one of the map
+}
+
+// A field of the map, then the preset of the map, a field of the game, its preset, what is usual: a cave stays a cave in a game of daylight.
+fn _pick(p: _Pick, name: str, preset, usual: f32) -> f32 {
+	let on_map = look.part(p.map, name)
+	if look.is_number(p.map.doc, on_map) { return look.exact(p.map.doc, on_map, p.read.fixed, usual) }
+	if p.of_map&&preset>=0.0 { return preset }
+	return _number(p.read, p.game, name, p.known&&preset>=0.0 ? preset : usual)
+}
+
+fn _pick_flag(p: _Pick, name: str, usual: bool) -> int = look.flag(p.map, name, look.flag(p.game, name, usual)) ? 1 : 0
+
+// The block of the two that has a list of so many items there, the map first.
+fn _pick_list(p: _Pick, name: str, count: int) -> [doc.At]? {
+	if let on_map = look.list(p.map.doc, look.part(p.map, name), count) { return on_map }
+	return look.list(p.game.doc, look.part(p.game, name), count)
+}
+
+fn _colours(r: _Read, b: look.Block, p: SkyPalette, most: f32) -> SkyPalette = SkyPalette {
+	sun: _three(r, b, "sun", p.sun), sky: _three(r, b, "sky", p.sky), ground: _three(r, b, "ground", p.ground), fog: _three(r, b, "fog", p.fog),
+	sun_k: _within(_number(r, b, "sunK", p.sun_k), 0.0, most)
+}
+
+fn _bright(v: vec3) -> vec3 = vec3(_within(v.x, 0.0, 4.0), _within(v.y, 0.0, 4.0), _within(v.z, 0.0, 4.0))
+
+const _MUCH: f32 = 1e30
+
+// `d` is a list of the block "lighting" of the game and that of the map; `base` is the light of the renderer. `said` are clouds, storm, time of the day and night
+// from outside, or not a number. Gives the name of the preset.
+fn rules(d: doc.Doc, base: SkyLight, said: [f32], fixed: bool, to: [SkyRules]) -> str {
+	let r = _Read { fixed }
+	let blocks = doc.list_of(d, doc.At { row: 0 })
+	let game = look.open(d, blocks[0])
+	let map = look.open(d, blocks[1])
+	let on_map = look.word(map, "preset", "")
+	let name = on_map=="" ? look.word(game, "preset", "") : on_map
+	let known = _preset(name)
+	let own = known??_Preset {
+		time: -1.0, day_length: -1.0, night_level: -1.0, clouds: -1.0, storm: -1.0, day: _no_day(),
+		night: SkyPalette { sun: vec3(0.62, 0.72, 1.0), sky: vec3(0.13, 0.17, 0.30), ground: vec3(0.06, 0.06, 0.08), fog: vec3(0.07, 0.09, 0.15), sun_k: 0.28 }
+	}
+	let p = _Pick { read: r, game, map, known: known!=none, of_map: known!=none&&on_map!="" }
+
+	var wind_x: f32 = 1.2
+	var wind_z: f32 = 0.5
+	if let w = _pick_list(p, "wind", 2) {
+		wind_x = look.exact(d, w[0], fixed, 0.0)
+		wind_z = look.exact(d, w[1], fixed, 0.0)
+	}
+	// Games of sprites choose where shadows fall, so that they do not hide behind the sprites.
+	var sun_dir = vec3(0.0, 0.0, 0.0)
+	var sun_dir_set = 0
+	if let s = _pick_list(p, "sunDir", 3) {
+		sun_dir_set = 1
+		sun_dir = _unit(vec3(look.exact(d, s[0], fixed, 0.0), max(look.exact(d, s[1], fixed, 0.0), 0.2), look.exact(d, s[2], fixed, 0.0)))
+	}
+	var snow_fog = vec3(0.68, 0.79, 0.91)
+	var snow_fog_set = 0
+	if let f = _pick_list(p, "snowFog", 3) {
+		snow_fog_set = 1
+		snow_fog = _bright(vec3(look.exact(d, f[0], fixed, 0.0), look.exact(d, f[1], fixed, 0.0), look.exact(d, f[2], fixed, 0.0)))
+	}
+
+	// A block of colours changes some of the day (of the preset or of the renderer) and of the night; what the map says wins. A brighter moon keeps shadows
+	// readable in a game that is mostly played at night.
+	var day = own.day
+	var night = own.night
+	var dome = 0
+	var zenith = vec3(0.39, 0.568, 0.67)
+	var glow = vec3(1.0, 0.702, 0.318)
+	var zenith_height: f32 = 0.73
+	var glow_strength: f32 = 1.0
+	var disc = 1
+	for b in [game, map] {
+		let by_day = look.part(b, "day")
+		if look.is_object(d, by_day) {
+			if day.sun_k<0.0 { day = SkyPalette { sun: base.sun, sky: base.sky, ground: base.ground, fog: base.fog, sun_k: 1.0 } }
+			day = _colours(r, look.open(d, by_day), day, _MUCH)
+		}
+		let by_night = look.part(b, "night")
+		if look.is_object(d, by_night) { night = _colours(r, look.open(d, by_night), night, 1.0) }
+		let over = look.part(b, "skyDome")
+		dome = doc.flag(d, over, dome!=0) ? 1 : 0
+		if look.is_object(d, over) {
+			let o = look.open(d, over)
+			dome = look.flag(o, "enabled", true) ? 1 : 0
+			zenith = _bright(_three(r, o, "zenith", zenith))
+			glow = _bright(_three(r, o, "glow", glow))
+			zenith_height = _within(_number(r, o, "height", zenith_height), 0.02, 1.0)
+			glow_strength = _within(_number(r, o, "glowStrength", glow_strength), 0.0, 8.0)
+			disc = look.flag(o, "disc", disc!=0) ? 1 : 0
+		}
+	}
+
+	let fog = _pick(p, "fogDensity", -1.0, -1.0)
+	let soft = _pick(p, "shadowSoftness", -1.0, -1.0)
+	let output = look.part(map, "modelOutput")
+	let srgb = look.is_text(d, output) ? doc.word(d, output, "") : look.word(game, "modelOutput", "")
+	to[0] = SkyRules {
+		day, night, cycle: look.is_object(d, blocks[0])||look.is_object(d, blocks[1])||_any(said) ? 1 : 0,
+		water_reflections: _pick_flag(p, "waterReflections", true), combat_flashes: _pick_flag(p, "combatFlashes", true), tonemap: _pick_flag(p, "tonemap", true),
+		srgb_models: srgb=="srgb" ? 1 : 0, time: _said(said[2], _pick(p, "time", own.time, 0.5)),
+		day_length: max(_pick(p, "dayLength", own.day_length, 0.0), 0.0), night_level: _within(_pick(p, "nightLevel", own.night_level, 1.0), 0.0, 1.0),
+		forced_night: _within(_said(said[3], -1.0), said[3]==said[3] ? 0.0 : -1.0, 1.0),
+		clouds: _within(_said(said[0], _pick(p, "clouds", own.clouds, 0.0)), 0.0, 1.0),
+		cloud_strength: _within(_pick(p, "cloudStrength", -1.0, 0.45), 0.0, 1.0), cloud_scale: max(_pick(p, "cloudScale", -1.0, 1.0), 0.05), wind_x, wind_z,
+		storm: _within(_said(said[1], _pick(p, "storm", own.storm, 0.0)), 0.0, 1.0), sun_dir_set, sun_dir,
+		shadow_softness: soft>=0.0 ? _within(soft, 0.02, 1.0) : soft, fog_density: fog>=0.0 ? min(fog, 1.0) : fog, dome, zenith, glow, zenith_height,
+		glow_strength, disc, snow_fog_set, snow_fog, snow_fog_amount: _within(_pick(p, "snowFogAmount", -1.0, 0.6), 0.0, 1.0)
+	}
+	return known==none ? "" : name
+}
+
+fn _said(x, other: f32) -> f32 = x==x ? x : other
+
+fn _any(said: [f32]) -> bool {
+	for x in said { if x==x { return true } }
+	return false
+}
+
+// ---- day and night
+
+// Towards the sun (the moon at night), which swings around its direction at noon and never goes so low that shadows cross the whole map. A day ends as it began.
+fn sun_at(noon: vec3, time: f32) -> vec3 = _sun_at(noon, time, _height(time))
+
+// 1 at noon, 0 at dawn and dusk, -1 at midnight.
+fn _height(time: f32) -> f32 = math.sin(_TAU*(time-0.25))
+
+fn _sun_at(noon: vec3, time, height: f32) -> vec3 {
+	let flat: f32 = math.sqrt(noon.x*noon.x+noon.z*noon.z)
+	let start: f32 = math.atan2(noon.z, noon.x)
+	let swing: f32 = math.sin(_TAU*(time-0.5))
+	let turn = start+0.75*swing
+	let far = max(flat, 0.3)
+	return _unit(vec3(f32(math.cos(turn))*far, (0.45+0.55*abs(height))*max(noon.y, 0.5), f32(math.sin(turn))*far))
+}
+
+const _LOW = 0xffffffff
+
+// 0 to 1 at a time of the game. A flash may begin in each second, more often in a stronger storm.
+fn lightning(seconds: f64, storm: f32) -> f32 {
+	if !(storm>0.0) { return 0.0 }
+	var most: f32 = 0.0
+	let second = floor(seconds)
+	for back in 0..2 { // it began in this second or in the last one
+		var h = unchecked((long(second)-back)*2654435761&_LOW)
+		h ^= h>>15
+		h = unchecked(h*2246822519&_LOW)
+		h ^= h>>13
+		if f32(h&0xffff)/65535.0>storm*0.16 { continue }
+		let start = f32(second-f64(back))+f32(h>>16&0xff)/255.0
+		let age = f32(seconds)-start
+		if age<0.0||age>0.45 { continue }
+		// A bright stroke, a short gap, a weaker one.
+		let first: f32 = math.exp(-age*30.0)
+		let after: f32 = age>0.12 ? 0.6*f32(math.exp(-(age-0.12)*22.0)) : 0.0
+		most = max(most, min(first+after, 1.0))
+	}
+	return most
+}
+
+// `light` is that of the renderer: [0] now, [1] as it was before the first change, [2] the usual one. `cycle`: the time of the day of the simulation, or below 0.
+fn sky(r: SkyRules, to: [SkyNow], light: [SkyLight], preview: SkyPreview, seconds: f64, cycle: f32) {
+	var now = to[0]
+	if now.have_base==0 {
+		light[1] = light[0]
+		now.have_base = 1
+	}
+	var base = light[1]
+	if r.sun_dir_set!=0 { base.sun_dir = r.sun_dir }
+	base.shadow_softness = r.shadow_softness>=0.0 ? r.shadow_softness : light[2].shadow_softness
+	base.fog_density = r.fog_density>=0.0 ? r.fog_density : light[2].fog_density
+	base.tonemap = r.tonemap
+	base.srgb_models = r.srgb_models
+	base.dome = r.dome
+	base.zenith = r.zenith
+	base.zenith_height = r.zenith_height
+	base.glow = r.glow
+	base.glow_strength = r.glow_strength
+	base.disc = r.disc
+	light[1] = base
+
+	var l = base
+	l.snow_coat = light[0].snow_coat
+	if r.cycle==0&&preview.on==0&&!(cycle>=0.0) {
+		if now.touched==0 { // only what does not change with the day
+			l.sun_dir = light[0].sun_dir
+			l.sun_intensity = light[0].sun_intensity
+			l.sun = light[0].sun
+			l.sky = light[0].sky
+			l.ground = light[0].ground
+			l.fog = light[0].fog
+		}
+		now.night = 0.0
+		now.dusk = 0.0
+		now.touched = 0
+		light[0] = l
+		to[0] = now
+		return
+	}
+	now.touched = 1
+	let time = _part(preview.on!=0 ? preview.time : cycle>=0.0 ? cycle : r.time+(r.day_length>0.0 ? f32(seconds)/r.day_length : 0.0))
+	now.time = time
+	let height = _height(time)
+	let forced = r.forced_night>=0.0
+	let n = forced ? r.forced_night : _smooth(0.0, -0.3, height)*r.night_level
+	let d: f32 = forced ? 0.0 : (1.0-_smooth(0.05, 0.4, abs(height)))*(1.0-n*0.7)
+	now.night = n
+	now.dusk = d
+	if !forced { l.sun_dir = _sun_at(base.sun_dir, time, height) }
+
+	// Day, warm dusk, night (the light of the moon).
+	let day = r.day.sun_k>=0.0 ? r.day : SkyPalette { sun: base.sun, sky: base.sky, ground: base.ground, fog: base.fog, sun_k: 1.0 }
+	let dusk = vec3(1.0, 0.5, 0.24)
+	l.sun_intensity = base.sun_intensity*day.sun_k*(1.0-0.2*d)*(1.0-(1.0-r.night.sun_k)*n)
+	l.sun = _mix(_mix(day.sun, dusk, d), r.night.sun, n)
+	l.sky = _mix(_mix(day.sky, vec3(0.62, 0.44, 0.46), d), r.night.sky, n)
+	l.ground = _mix(_mix(day.ground, _times(day.ground, 0.8), d), r.night.ground, n)
+	l.fog = _mix(_mix(day.fog, vec3(0.86, 0.56, 0.42), d), r.night.fog, n)
+	// The zenith darkens with the night, the glow of the sun is warm at dusk and goes out below the horizon.
+	l.zenith = _mix(_mix(r.zenith, vec3(0.42, 0.40, 0.52), d*0.6), _times(r.night.sky, 0.45), n)
+	l.glow = _mix(r.glow, dusk, d*0.5)
+	l.glow_strength = r.glow_strength*_smooth(-0.08, 0.06, height)*(1.0-n)
+	// The air of winter: the fog, and with it the horizon, is paler.
+	if r.snow_fog_set!=0&&l.snow_coat>0.0 { l.fog = _mix(l.fog, r.snow_fog, r.snow_fog_amount*min(l.snow_coat, 1.0)) }
+
+	now.lightning = 0.0
+	let storm = preview.on!=0 ? preview.storm : r.storm
+	if storm>0.0 {
+		l.sun_intensity *= 1.0-0.45*storm
+		l.sun = _mix(l.sun, vec3(0.75, 0.78, 0.85), 0.5*storm)
+		l.fog = _mix(l.fog, _times(l.fog, 0.6), storm)
+		l.zenith = _mix(l.zenith, l.fog, 0.8*storm)
+		l.glow_strength *= 1.0-0.85*storm
+		let k = lightning(seconds, storm)
+		now.lightning = k
+		if k>0.0 {
+			l.sun_intensity += 1.6*k
+			l.sun = _mix(l.sun, vec3(0.85, 0.9, 1.0), k)
+			l.sky = _mix(l.sky, vec3(0.7, 0.76, 0.95), 0.8*k)
+			l.ground = _mix(l.ground, vec3(0.45, 0.45, 0.5), 0.5*k)
+		}
+	}
+	light[0] = l
+	to[0] = now
+}
+
+// What the time of the day does to the rest of a picture. `time` of the screen goes on while the game stands.
+fn mood(r: SkyRules, now: SkyNow, preview: SkyPreview, seconds, time: f64, cycle: f32) -> SkyMood {
+	let shown = preview.on!=0
+	let changes = r.cycle!=0||shown
+	let clouds = shown ? preview.clouds : r.clouds
+	let storm = shown ? preview.storm : r.storm
+	let drift = f32(shown&&seconds==0.0 ? time : seconds)
+	// Sprites have no light of their own: warm at dusk, dark blue at night.
+	let tint = _mix(_mix(vec3(1.0, 1.0, 1.0), vec3(1.0, 0.84, 0.7), now.dusk), vec3(0.3, 0.34, 0.52), now.night*0.9)
+	let dark = changes||cycle>=0.0
+	return SkyMood {
+		tint: now.lightning>0.0 ? _mix(tint, vec3(1.0, 1.0, 1.05), now.lightning) : tint, night_glow: now.night*1.5+now.dusk*0.4,
+		cover: changes ? max(clouds, storm*0.85) : 0.0, cloud_strength: min(r.cloud_strength+storm*0.3, 0.9), cloud_scale: r.cloud_scale,
+		drift_x: -r.wind_x*drift, drift_z: -r.wind_z*drift,
+		// Lamps matter at night; by day they only warm what is near.
+		lamps: dark ? 0.55+0.45*max(now.night, now.dusk) : 1.0, halos: dark ? 0.15+0.85*max(now.night, now.dusk*0.7) : 0.35
+	}
+}
+
+// ---- lamps
+
+fn _hash(x: f32) -> f32 = _part(f32(math.sin(x*12.9898))*43758.5453)
+
+// How bright a lamp is now, 0 to 1. `night`: the greater of night and dusk.
+fn level(g: Glow, t, phase, health: f32, powered: bool, night: f32) -> f32 {
+	var lvl: f32 = 1.0
+	if g.pattern!=STEADY {
+		let turn = t*g.rate+phase*0.159
+		if g.pattern==PULSE {
+			let wave: f32 = math.sin(turn*_TAU)
+			lvl = 0.55+0.45*wave
+		} else if g.pattern==STROBE { lvl = _part(turn)<0.12 ? 1.0 : 0.0 } else if g.spot==0 { // spots turn instead
+			let wave: f32 = math.sin(turn*_TAU)
+			let s = 0.5+0.5*wave
+			lvl = s*s*s*s
+		}
+	}
+	if g.night_only!=0 { lvl *= _smooth(0.15, 0.5, night) }
+	if g.electric!=0 {
+		if !powered { lvl *= _hash(math.floor(t*7.0)+phase)>0.75 ? f32(0.7) : f32(0.2) } // too little power: dim, and it stutters
+		if health<0.4&&_hash(math.floor(t*11.0)+phase*3.1)<(0.4-health)*1.8 { lvl *= 0.1 } // sparks, about to fail
+	}
+	return lvl
+}
+
+// A lamp before the time of the day: its place, its flicker and where it points.
+fn lamp(g: Glow, ground: vec3, yaw, scale, t, phase: f32) -> Lamp {
+	let c: f32 = math.cos(yaw)
+	let s: f32 = math.sin(yaw)
+	var strength = g.intensity
+	if g.flicker>0.0 { // two waves that never meet look like fire, one looks like a pulse
+		let slow: f32 = math.sin(t*9.0+phase)
+		let fast: f32 = math.sin(t*23.0+phase*1.9)
+		strength *= 1.0+g.flicker*(0.6*slow+0.4*fast)
+	}
+	var dir = vec3(0.0, -1.0, 0.0)
+	var outer: f32 = -2.0
+	var inner: f32 = -2.0
+	if g.spot!=0 {
+		var swing: f32 = 0.0
+		if g.pattern==BEACON { swing = fmodf(t*g.rate*360.0+phase*57.3, 360.0) } else if g.sweep>0.0 {
+			// `sweep` to each side, `sweep_speed` at most
+			swing = g.sweep*f32(math.sin(t*g.sweep_speed/g.sweep+phase))
+		}
+		let turn = yaw+(g.yaw+swing)*_DEGREE
+		let pitch = g.pitch*_DEGREE
+		let flat: f32 = math.cos(pitch)
+		dir = _unit(vec3(f32(math.cos(turn))*flat, -f32(math.sin(pitch)), f32(math.sin(turn))*flat))
+		let half = g.angle*0.5*_DEGREE
+		outer = math.cos(half)
+		inner = math.cos(half*(1.0-_within(g.softness, 0.02, 1.0)))
+	}
+	return Lamp {
+		at: vec3(ground.x+(c*g.forward-s*g.side)*scale, ground.y+g.height*scale, ground.z+(s*g.forward+c*g.side)*scale), radius: g.radius*scale,
+		colour: g.colour, intensity: strength, priority: 0.0, halo: max(g.halo, 0.0)*scale, halo_alpha: 1.0, dir, cos_outer: outer, cos_inner: inner,
+		ground_y: ground.y, beam: 0.0, key: 0, rank: g.intensity // the flicker must not change which lamps are drawn per pixel
+	}
+}
+
+// The lamps of a picture; one that is out gets the key 0. Those of a map (`of_map`) step back behind those of a fight.
+fn lamps(glows: [Glow], places: [LampPlace], to: [Lamp], time, night: f32, m: SkyMood, of_map: bool) {
+	for i in 0..len(places) {
+		let p = places[i]
+		let g = glows[p.glow]
+		let bright = level(g, time, p.phase+p.step, p.health, p.powered!=0, night)
+		if bright<=0.01 {
+			to[i] = Lamp {
+				at: p.ground, radius: 0.0, colour: g.colour, intensity: 0.0, priority: 0.0, halo: 0.0, halo_alpha: 0.0, dir: p.ground, cos_outer: 0.0, cos_inner: 0.0,
+				ground_y: 0.0, beam: 0.0, key: 0, rank: 0.0
+			}
+			continue
+		}
+		var l = lamp(g, p.ground, p.yaw, p.scale, time, p.phase)
+		l.intensity *= bright
+		l.halo *= f32(math.sqrt(bright))
+		l.halo_alpha = of_map ? m.halos : m.halos*min(l.intensity/max(g.intensity, 0.01), 1.3)
+		l.beam = g.spot!=0 ? g.beam*m.halos*bright : 0.0 // shafts show at dusk and at night
+		l.intensity = p.dark!=0 ? 0.0 : l.intensity*m.lamps
+		if of_map { l.priority = 0.3 }
+		l.key = p.key
+		to[i] = l
+	}
+}
+
+test "lamps" {
+	if let d = doc.open(data.bytes_of("[{\"x\":1.5,\"z\":2,\"type\":\"spot\",\"pattern\":\"beacon\"},7,{\"pos\":[3,4],\"halo\":false,\"bake\":\"baked\",\"electric\":true}]")) {
+		let all = map_lamps(d, 9, true)
+		assert len(all)==2&&all[0].x==1.5&&all[0].glow.spot==1&&all[0].glow.rate==0.5&&all[0].glow.electric==1&&all[0].glow.radius==9.0
+		assert all[1].source==2&&all[1].x==3.0&&all[1].z==4.0&&all[1].glow.halo==0.0&&all[1].bake==2&&all[1].glow.pattern==STEADY
+		assert len(map_lamps(d, 2, true))==1
+		let l = lamp(all[0].glow, vec3(0.0, 1.0, 0.0), 0.0, 2.0, 0.0, 0.0)
+		assert l.at.y==4.0&&l.ground_y==1.0&&l.radius==18.0&&l.dir.x>0.8&&l.dir.y<-0.5&&l.cos_outer<l.cos_inner
+		assert level(all[1].glow, 1.0, 0.0, 1.0, true, 0.0)==1.0&&level(all[1].glow, 1.0, 0.0, 1.0, false, 0.0)<=f32(0.7)
+	} else { assert false }
+}
+
+test "day, night and storm" {
+	let none_said = [f32(0.0)/f32(0.0), f32(0.0)/f32(0.0), f32(0.0)/f32(0.0), f32(0.0)/f32(0.0)]
+	let white = vec3(1.0, 1.0, 1.0)
+	let base = SkyLight {
+		sun_dir: vec3(0.5, 1.0, 0.3), sun_intensity: 1.0, sun: white, sky: white, ground: white, fog: white, fog_density: 0.0025, shadow_softness: 0.22, zenith: white,
+		zenith_height: 0.7, glow: white, glow_strength: 1.0, snow_coat: 0.0, tonemap: 1, srgb_models: 0, dome: 0, disc: 1
+	}
+	let made: [SkyRules] = []
+	if let d = doc.open(data.bytes_of("[{\"time\":0.5,\"storm\":1,\"day\":{\"sun\":[1,0,0]}},{\"preset\":\"cave\",\"fogDensity\":3}]")) {
+		let place = array(1, SkyRules {
+			day: _no_day(), night: _no_day(), cycle: 0, water_reflections: 0, combat_flashes: 0, tonemap: 0, srgb_models: 0, time: 0.0, day_length: 0.0, night_level: 0.0,
+			forced_night: 0.0, clouds: 0.0, cloud_strength: 0.0, cloud_scale: 0.0, wind_x: 0.0, wind_z: 0.0, storm: 0.0, sun_dir_set: 0, sun_dir: white,
+			shadow_softness: 0.0, fog_density: 0.0, dome: 0, zenith: white, glow: white, zenith_height: 0.0, glow_strength: 0.0, disc: 0, snow_fog_set: 0, snow_fog: white,
+			snow_fog_amount: 0.0
+		})
+		assert rules(d, base, none_said, true, place)=="cave"
+		push(made, place[0])
+	}
+	let r = made[0]
+	assert r.time==0.0&&r.storm==0.0&&r.fog_density==1.0&&r.day.sun.y==0.0&&r.day.sun_k==1.0&&r.cycle==1&&r.forced_night==-1.0
+	let now = [SkyNow { night: 0.0, dusk: 0.0, time: 0.0, lightning: 0.0, have_base: 0, touched: 0 }]
+	let light = [base, base, base]
+	let still = SkyPreview { on: 0, time: 0.0, clouds: 0.0, storm: 0.0 }
+	sky(r, now, light, still, 5.0, -1.0)
+	assert now[0].night==1.0&&light[0].sun_intensity<0.1&&light[0].fog_density==1.0
+	sky(r, now, light, SkyPreview { on: 1, time: 0.5, clouds: 0.0, storm: 0.0 }, 5.0, -1.0)
+	assert now[0].night==0.0&&light[0].sun.y==0.0&&light[0].sun_intensity==1.0
+	assert lightning(10.3, 0.0)==0.0
+	var strokes = 0
+	for i in 0..600 { if lightning(f64(i)*0.1, 1.0)>0.5 { strokes++ } }
+	assert strokes>2&&strokes<200
+}
