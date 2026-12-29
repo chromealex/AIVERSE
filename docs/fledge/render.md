@@ -1198,6 +1198,16 @@ Compared with `Model::finalize`, `prepareMaterialBatches`, `prepareShadowBatches
 models, spoiled ones too: 46 million numbers, all names and all errors the same. One difference by intent: a mesh that keeps its node when others are merged loses a
 shadow draw that was made before. The C++ keeps the place of its triangles in the old list, which draws wrong ones; nothing in the engine calls it in that order.
 
+## Models of trees
+
+`whole_trees.fdg` makes models of trees with three levels of detail: by the recipe of a profile, one node for each branch, one mesh of all branches, grown towards the
+light with pictures of real shoots, bare, and as a row of ages that are blended. Pictures of leaves and bark are painted once for all trees that share a `Paints`: who
+loads a place keeps one, there is no hidden store. `whole_tree_cards.fdg` makes what stands for a tree far away: one card out of its skeleton, or cards of wood and
+leaves with 4, 8 or 16 views, drawn from the near model, with relief if wanted, and cut to what they show. `GPU-TWIN: exempt`: once for each kind of tree.
+
+Compared with `TreeModel.cpp` and `ModelCards.cpp` of 71045111d8 on about 6000 random trees, wrong settings too: 230 million numbers, the pixels of all pictures, names
+and errors the same. To measure at the end: the C++ paints the four shoots of a leaf picture on four threads, here they are painted one after the other.
+
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
@@ -1422,3 +1432,10 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/ModelMerge.cpp`: `whole_merge.fdg`
 - `engine/render/ModelMerge.h`: `whole_merge.fdg`
 - `engine/render/StaticImpostorLod.h`: `whole_cards.fdg`
+- `engine/render/TreeModel.cpp`: `whole_trees.fdg`
+- `engine/render/TerraWeaveModelAdapter.h`: `whole_trees.fdg`
+- `engine/render/TerraWeaveGrownTreeModel.h`: `whole_trees.fdg`
+- `engine/render/ModelCards.cpp`: `whole_cards.fdg`, `whole_tree_cards.fdg`
+- `engine/render/TerraWeaveArborBillboard.h`: `whole_tree_cards.fdg`
+- `engine/render/TerraWeaveImpostorAtlas.h`: `whole_tree_cards.fdg`
+- `engine/render/ImpostorMaskBounds.h`: `whole_cards.fdg`, `model_cards.fdg`
