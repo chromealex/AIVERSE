@@ -4,7 +4,7 @@
 #include <nemilib/BehaviorContext.h>
 #include <nemilib/BehaviorCapture.h>
 #include <nemilib/BehaviorPersonality.h>
-#include "engine/data/Json.h"
+#include "engine/data/fledge/RuleRows.h"
 #include <charconv>
 #include <initializer_list>
 #include <set>
@@ -120,21 +120,18 @@ inline bool validAiLivingProfile(const AiAuthoredLivingProfile& p) {
     AiPersonality person;person.traits=p.traits;person.recoveryPerTick=p.recoveryPerTick;
     return p.id&&validAiMemory(m)&&validAiPersonality(person);
 }
-inline AiAuthoredLivingProfile readAiLivingProfile(const Json& j,const std::string& p) {
-    using namespace ai_data;
-    keys(j,p,{"id","traits","recoveryPerTick","memory"});
-    AiAuthoredLivingProfile out;out.id=field(j,p,"id");
-    const auto& traits=array(required(j,p,"traits"),p+".traits",aiTraitCount);
-    if(traits.size()!=aiTraitCount)fail(p+".traits","expected six traits");
-    for(std::size_t i=0;i<traits.size();++i)
-        out.traits[i]=static_cast<std::uint16_t>(u32(traits[i],at(p+".traits",i),0,1000));
-    out.recoveryPerTick=static_cast<std::uint16_t>(field(j,p,"recoveryPerTick",0,1000));
-    const auto& mem=required(j,p,"memory");keys(mem,p+".memory",{"capacity","decayInterval","decayPerInterval"});
-    out.memory.capacity=field(mem,p+".memory","capacity",1,aiEpisodeLimit);
-    out.memory.decayInterval=field(mem,p+".memory","decayInterval",1,UINT32_MAX);
-    out.memory.decayPerInterval=static_cast<std::uint16_t>(field(mem,p+".memory","decayPerInterval",0,1000));
+namespace ai_data {
+inline AiAuthoredLivingProfile livingProfile(fledge::RuleRows& in,const std::string& p) {
+    AiAuthoredLivingProfile out;auto& m=out.memory;
+    in(out.id);for(auto& t:out.traits)in(t);
+    in(out.recoveryPerTick,m.capacity,m.decayInterval,m.decayPerInterval);
     if(!validAiLivingProfile(out))fail(p,"invalid profile");
     return out;
+}
+} // namespace ai_data
+inline AiAuthoredLivingProfile readAiLivingProfile(const Json& j,const std::string& p) {
+    fledge::RuleRows in(j,fledge::RuleFile::LivingProfile,p);
+    return ai_data::livingProfile(in,p);
 }
 inline Json writeAiLivingProfile(const AiAuthoredLivingProfile& p) {
     using namespace ai_data;
@@ -175,31 +172,18 @@ inline void validateAiAuthoredSettings(const AiAuthoredPlanning& p) {
     if (p.capture && !validAiCapture({p.capture->capacity,p.capture->labels,{}}))
         fail("ai.capture","invalid capacity or duplicate/unsorted labels");
 }
-inline void readAiAuthoredSettings(const Json& j,AiAuthoredPlanning& out) {
-    using namespace ai_data;
-    if (j.has("sharedBudget")) {
-        const auto& v=j["sharedBudget"];const std::string p="ai.sharedBudget";
-        keys(v,p,{"planning","environment","influence","director","learned","social","negotiation","motivation","group","prediction","dialogue","story","intelligence","organization","culture","counterfactual","creativity","llmBridge","evolution"});
-        AiSharedBudgetConfig c;
-        c.tickCredits=out.tickCredits;c.desiredPeriod=out.desiredPeriod;
-        for (std::size_t i=0;i<aiChannelNames.size();++i)
-            c.caps[i]=(i<aiLegacyChannelCount || v.has(aiChannelNames[i]))?
-                field(v,p,aiChannelNames[i],0,131072):0;
+inline void readAiAuthoredSettings(fledge::RuleRows& in,AiAuthoredPlanning& out) {
+    if (in.next()) {
+        AiSharedBudgetConfig c;c.tickCredits=out.tickCredits;c.desiredPeriod=out.desiredPeriod;
+        for (auto& cap:c.caps) in(cap);
         out.sharedBudget=c;
     }
-    if (j.has("capture")) {
-        const auto& v=j["capture"];const std::string p="ai.capture";
-        keys(v,p,{"capacity","labels"});
-        AiAuthoredCapture c;
-        if (v.has("capacity")) c.capacity=field(v,p,"capacity",1,4096);
-        const auto& labels=array(required(v,p,"labels"),p+".labels",32);
-        for (std::size_t i=0;i<labels.size();++i) c.labels.push_back(u32(labels[i],at(p+".labels",i)));
-        std::sort(c.labels.begin(),c.labels.end());
+    if (in.next()) {
+        AiAuthoredCapture c;in(c.capacity);in.list(c.labels,[&](auto& id){in(id);});
         out.capture=std::move(c);
     }
-    if(j.has("livingProfiles")){
-        const auto& rows=array(j["livingProfiles"],"ai.livingProfiles",256);
-        for(std::size_t i=0;i<rows.size();++i)out.livingProfiles.push_back(readAiLivingProfile(rows[i],at("ai.livingProfiles",i)));
+    if (in.next()) {
+        in.list(out.livingProfiles,[&](auto& p){p=ai_data::livingProfile(in,ai_data::at("ai.livingProfiles",std::size_t(&p-out.livingProfiles.data())));});
         std::sort(out.livingProfiles.begin(),out.livingProfiles.end(),[](const auto& a,const auto& b){return a.id<b.id;});
     }
     validateAiAuthoredSettings(out);
@@ -226,108 +210,50 @@ inline void writeAiAuthoredSettings(const AiAuthoredPlanning& authored,Json& out
     }
 }
 
-inline AiPlanningDefinition readAiDefinition(const Json& j,const std::string& p) {
-    using namespace ai_data;
-    keys(j,p,{"id","kind","actions","stateBudget","workBudget","root","methods","nodes"});
-    AiPlanningDefinition d;
-    d.id=field(j,p,"id");
-    const auto kind=string(required(j,p,"kind"),p+".kind");
-    if (kind=="goap") d.kind=AiPlannerKind::Goap;
-    else if (kind=="htn") d.kind=AiPlannerKind::Htn;
-    else if (kind=="tree") d.kind=AiPlannerKind::Tree;
-    else fail(p+".kind","unknown planner kind");
-    if (j.has("stateBudget")) d.stateBudget=field(j,p,"stateBudget",1,65536);
-    if (j.has("workBudget")) d.workBudget=field(j,p,"workBudget",1,65536);
-    const auto& actions=array(required(j,p,"actions"),p+".actions",1024);
-    for (std::size_t i=0;i<actions.size();++i) {
-        const auto q=at(p+".actions",i);const auto& v=actions[i];
-        keys(v,q,{"id","cost","requires","set","clear"});
-        AiAction a{field(v,q,"id"),field(v,q,"cost"),optionalCondition(v,q,"requires"),0,0};
-        if (v.has("set")) a.set=mask(v["set"],q+".set");
-        if (v.has("clear")) a.clear=mask(v["clear"],q+".clear");
-        if (a.set&a.clear) fail(q,"conflicting action effects");
-        d.actions.push_back(a);
-    }
-    std::sort(d.actions.begin(),d.actions.end(),[](auto a,auto b){return a.id<b.id;});
-    if (std::adjacent_find(d.actions.begin(),d.actions.end(),[](auto a,auto b){return a.id==b.id;})!=d.actions.end())
-        fail(p+".actions","duplicate action ID");
+namespace ai_data {
+// 64 truths: any number is a value.
+inline void facts(fledge::RuleRows& in,AiCondition& c) {c.yes=AiFacts(in.next());c.no=AiFacts(in.next());}
+inline void planning(fledge::RuleRows& in,AiPlanningDefinition& d,const std::string& p) {
+    in(d.id,d.kind,d.stateBudget,d.workBudget);
+    in.list(d.actions,[&](AiAction& a){in(a.id,a.cost);facts(in,a.requiresFacts);a.set=AiFacts(in.next());a.clear=AiFacts(in.next());});
+    std::sort(d.actions.begin(),d.actions.end(),[](const auto& a,const auto& b){return a.id<b.id;});
     if (d.kind==AiPlannerKind::Htn) {
-        if (j.has("nodes")) fail(p+".nodes","not valid for HTN");
-        d.root=field(j,p,"root");
-        const auto& methods=array(required(j,p,"methods"),p+".methods",1024);
-        for (std::size_t i=0;i<methods.size();++i) {
-            const auto q=at(p+".methods",i);const auto& v=methods[i];
-            keys(v,q,{"id","task","requires","subtasks"});
-            AiMethod m{field(v,q,"id"),field(v,q,"task"),optionalCondition(v,q,"requires"),{}};
-            const auto& tasks=array(required(v,q,"subtasks"),q+".subtasks",64);
-            for (std::size_t k=0;k<tasks.size();++k) m.subtasks.push_back(u32(tasks[k],at(q+".subtasks",k)));
-            d.methods.push_back(std::move(m));
-        }
+        in(d.root);
+        in.list(d.methods,[&](AiMethod& m){in(m.id,m.task);facts(in,m.requiresFacts);in.list(m.subtasks,[&](auto& t){in(t);});});
         std::sort(d.methods.begin(),d.methods.end(),[](const auto& a,const auto& b){return a.id<b.id;});
     } else if (d.kind==AiPlannerKind::Tree) {
-        if (j.has("root") || j.has("methods")) fail(p,"HTN fields not valid for tree");
-        const auto& nodes=array(required(j,p,"nodes"),p+".nodes",1024);
-        for (std::size_t i=0;i<nodes.size();++i) {
-            const auto q=at(p+".nodes",i);const auto& v=nodes[i];
-            keys(v,q,{"kind","children","condition","action"});
-            const auto type=string(required(v,q,"kind"),q+".kind");
-            AiNode n{};
-            if (type=="sequence" || type=="selector") {
-                if (v.has("condition") || v.has("action")) fail(q,"unexpected leaf fields");
-                n.kind=type=="sequence"?AiNodeKind::Sequence:AiNodeKind::Selector;
-                const auto& children=array(required(v,q,"children"),q+".children",1023);
-                if (children.size()>1023-d.edges.size()) fail(q,"too many tree edges");
-                n.first=static_cast<std::uint32_t>(d.edges.size());
-                n.count=static_cast<std::uint32_t>(children.size());
-                for (std::size_t k=0;k<children.size();++k)
-                    d.edges.push_back(u32(children[k],at(q+".children",k),0,1023));
-            } else if (type=="condition") {
-                if (v.has("children") || v.has("action")) fail(q,"unexpected leaf fields");
-                n.kind=AiNodeKind::Condition;n.condition=condition(required(v,q,"condition"),q+".condition");
-            } else if (type=="intent") {
-                if (v.has("children") || v.has("condition")) fail(q,"unexpected leaf fields");
-                n.kind=AiNodeKind::Intent;n.intent=field(v,q,"action");
-            } else fail(q+".kind","unknown node kind");
-            d.nodes.push_back(n);
-        }
-    } else if (j.has("root") || j.has("methods") || j.has("nodes"))
-        fail(p,"graph fields not valid for GOAP");
+        in.list(d.nodes,[&](AiNode& n){
+            in(n.kind);
+            if (n.kind==AiNodeKind::Condition) facts(in,n.condition);
+            else if (n.kind==AiNodeKind::Intent) in(n.intent);
+            else in(n.first,n.count);
+        });
+        in.list(d.edges,[&](auto& e){in(e);});
+    }
     if (!validAiDefinition(d)) fail(p,"invalid graph, action reference or budget");
+}
+} // namespace ai_data
+inline AiPlanningDefinition readAiDefinition(const Json& j,const std::string& p) {
+    fledge::RuleRows in(j,fledge::RuleFile::AiPlan,p);AiPlanningDefinition d;
+    ai_data::planning(in,d,p);
     return d;
 }
 inline AiAuthoredPlanning readAiPlanning(const Json& j) {
     using namespace ai_data;
-    const std::string p="ai";
-    keys(j,p,{"schema","tickCredits","desiredPeriod","definitions","sharedBudget","capture","livingProfiles"});version(j,p);
-    AiAuthoredPlanning out;
-    if (j.has("tickCredits")) out.tickCredits=field(j,p,"tickCredits",1,16777216);
-    if (j.has("desiredPeriod")) out.desiredPeriod=field(j,p,"desiredPeriod",1,65536);
-    const auto& definitions=array(required(j,p,"definitions"),p+".definitions",1024);
-    if (definitions.empty()) fail(p+".definitions","empty definitions");
-    for (std::size_t i=0;i<definitions.size();++i) {
-        auto d=readAiDefinition(definitions[i],at(p+".definitions",i));
-        if (d.workBudget>out.tickCredits) fail(at(p+".definitions",i),"work budget exceeds tick credits");
-        out.definitions.push_back(std::move(d));
-    }
-    std::sort(out.definitions.begin(),out.definitions.end(),[](const auto& a,const auto& b){return a.id<b.id;});
-    if (std::adjacent_find(out.definitions.begin(),out.definitions.end(),[](const auto& a,const auto& b){return a.id==b.id;})!=out.definitions.end())
-        fail(p+".definitions","duplicate definition ID");
-    readAiAuthoredSettings(j,out);
+    fledge::RuleRows in(j,fledge::RuleFile::AiPlans);AiAuthoredPlanning out;auto& all=out.definitions;
+    in(out.tickCredits,out.desiredPeriod);
+    in.list(all,[&](AiPlanningDefinition& d){planning(in,d,at("ai.definitions",std::size_t(&d-all.data())));});
+    std::sort(all.begin(),all.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+    if (std::adjacent_find(all.begin(),all.end(),[](const auto& a,const auto& b){return a.id==b.id;})!=all.end())
+        fail("ai.definitions","duplicate definition ID");
+    readAiAuthoredSettings(in,out);
     return out;
 }
 inline AiFrozenPolicy readAiModel(const Json& j) {
-    using namespace ai_data;
-    const std::string p="model";
-    keys(j,p,{"schema","actions"});version(j,p);
-    AiFrozenPolicy out;
-    const auto& rows=array(required(j,p,"actions"),p+".actions",32);
-    for (std::size_t i=0;i<rows.size();++i) {
-        const auto q=at(p+".actions",i);const auto& v=rows[i];
-        keys(v,q,{"id","weights"});
-        out.actions.push_back({field(v,q,"id"),vector8(required(v,q,"weights"),q+".weights",1000000)});
-    }
+    fledge::RuleRows in(j,fledge::RuleFile::AiWeights);AiFrozenPolicy out;
+    in.list(out.actions,[&](AiLearnedAction& a){in(a.id);for(auto& w:a.weights)in(w);});
     std::sort(out.actions.begin(),out.actions.end(),[](const auto& a,const auto& b){return a.id<b.id;});
-    if (!validFrozenPolicy(out)) fail(p,"invalid model or duplicate action ID");
+    if (!validFrozenPolicy(out)) ai_data::fail("model","invalid model or duplicate action ID");
     return out;
 }
 inline Json writeAiModel(const AiFrozenPolicy& model) {
@@ -343,24 +269,13 @@ inline Json writeAiModel(const AiFrozenPolicy& model) {
 }
 inline std::vector<AiTrainingSample> readAiDataset(const Json& j,const AiFrozenPolicy& model) {
     using namespace ai_data;
-    const std::string p="dataset";
-    if (!validFrozenPolicy(model)) fail(p,"invalid reference model");
-    keys(j,p,{"schema","samples"});version(j,p);
-    const auto& rows=array(required(j,p,"samples"),p+".samples",4096);
-    if (rows.empty()) fail(p+".samples","empty training set");
-    std::vector<AiTrainingSample> out;
-    for (std::size_t i=0;i<rows.size();++i) {
-        const auto q=at(p+".samples",i);const auto& v=rows[i];
-        keys(v,q,{"id","features","action"});
-        AiTrainingSample sample{mask(required(v,q,"id"),q+".id",1),
-            vector8(required(v,q,"features"),q+".features",1000),field(v,q,"action")};
-        if (std::none_of(model.actions.begin(),model.actions.end(),[&](const auto& a){return a.id==sample.demonstrated;}))
-            fail(q+".action","unknown action label");
-        out.push_back(sample);
-    }
+    if (!validFrozenPolicy(model)) fail("dataset","invalid reference model");
+    std::vector<std::int64_t> known;for (const auto& a:model.actions) known.push_back(a.id);
+    fledge::RuleRows in(j,fledge::RuleFile::AiSamples,{},known);std::vector<AiTrainingSample> out;
+    in.list(out,[&](AiTrainingSample& s){s.id=std::uint64_t(in.next());for(auto& f:s.features)in(f);in(s.demonstrated);});
     std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){return a.id<b.id;});
     if (std::adjacent_find(out.begin(),out.end(),[](const auto& a,const auto& b){return a.id==b.id;})!=out.end())
-        fail(p+".samples","duplicate sample ID");
+        fail("dataset.samples","duplicate sample ID");
     return out;
 }
 
@@ -384,33 +299,16 @@ inline Json writeAiDataset(std::span<const AiTrainingSample> samples,const AiFro
     auto out=Json::object();out.set("schema",number(1));out.set("samples",std::move(rows));return out;
 }
 inline AiDirectorConfig readAiDirectorConfig(const Json& j) {
-    using namespace ai_data;
-    const std::string p="director";
-    keys(j,p,{"schema","minimum","maximum","target","deadband","slew","restAt","challengeAt","interval","cooldown"});
-    version(j,p);AiDirectorConfig out;
-    const auto read=[&](const char* key,std::int32_t& v){
-        if (j.has(key)) v=integer(j[key],std::int32_t{0},std::int32_t{1000},p+"."+key);
-    };
-    read("minimum",out.minimum);read("maximum",out.maximum);read("target",out.target);
-    read("deadband",out.deadband);read("slew",out.slew);read("restAt",out.restAt);read("challengeAt",out.challengeAt);
-    if (j.has("interval")) out.interval=field(j,p,"interval");
-    if (j.has("cooldown")) out.cooldown=field(j,p,"cooldown");
-    if (!validDirectorConfig(out)) fail(p,"invalid thresholds or interval");
+    fledge::RuleRows in(j,fledge::RuleFile::AiPace);AiDirectorConfig out;
+    in(out.minimum,out.maximum,out.target,out.deadband,out.slew,out.restAt,out.challengeAt,out.interval,out.cooldown);
+    if (!validDirectorConfig(out)) ai_data::fail("director","invalid thresholds or interval");
     return out;
 }
 inline AiQueryConfig readAiQueryConfig(const Json& j) {
-    using namespace ai_data;
-    const std::string p="environment";
-    keys(j,p,{"schema","requiredTags","excludedTags","maxPathCost","maxExposure","pathWeight","exposureWeight","utilityWeight"});
-    version(j,p);AiQueryConfig out;
-    if (j.has("requiredTags")) out.requiredTags=mask(j["requiredTags"],p+".requiredTags");
-    if (j.has("excludedTags")) out.excludedTags=mask(j["excludedTags"],p+".excludedTags");
-    const auto read=[&](const char* key,std::int32_t& v){
-        if (j.has(key)) v=integer(j[key],std::int32_t{0},std::int32_t{1000000},p+"."+key);
-    };
-    read("maxPathCost",out.maxPathCost);read("maxExposure",out.maxExposure);
-    read("pathWeight",out.pathWeight);read("exposureWeight",out.exposureWeight);read("utilityWeight",out.utilityWeight);
-    if (rankEnvironment({},out,1,1).status!=AiQueryStatus::Complete) fail(p,"invalid query policy");
+    fledge::RuleRows in(j,fledge::RuleFile::AiPlaces);AiQueryConfig out;
+    out.requiredTags=std::uint64_t(in.next());out.excludedTags=std::uint64_t(in.next());
+    in(out.maxPathCost,out.maxExposure,out.pathWeight,out.exposureWeight,out.utilityWeight);
+    if (rankEnvironment({},out,1,1).status!=AiQueryStatus::Complete) ai_data::fail("environment","invalid query policy");
     return out;
 }
 

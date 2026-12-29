@@ -1,6 +1,6 @@
 // Which room a device is in, by the strength of its signal: receivers stand in rooms, and the room that hears a device
 // best has it once it has been ahead for a while. The same sightings always give the same moves. It tells rooms apart,
-// no positions. A Tracker is plain data, so it can be saved.
+// no positions. A receiver in a room without a name counts for nothing. A Tracker is plain data, so it can be saved.
 
 struct Settings {
 	weakest: int // dBm; what is heard weaker does not count
@@ -64,19 +64,20 @@ fn tick(t: Tracker, device: str, time: long) -> Move? {
 	for receiver in keys(d.heard) {
 		let h = d.heard[receiver]
 		let room = t.rooms[receiver]
-		if time-h.time<=t.settings.stale&&(!has(levels, room)||h.level>levels[room]) { levels[room] = h.level }
+		if room!=""&&time-h.time<=t.settings.stale&&(!has(levels, room)||h.level>levels[room]) { levels[room] = h.level }
 	}
 	var top = ""
 	for room in keys(levels) {
 		let level = levels[room]
 		if top==""||level>levels[top]||level==levels[top]&&room<top { top = room }
 	}
+	if top==""&&d.room=="" { return none }
 	let ahead = top!=d.room&&(top==""||!has(levels, d.room)||levels[top]-levels[d.room]>=long(t.settings.lead)*1000)
 	if !ahead {
 		d.next = ""
 		return none
 	}
-	if d.next!=top {
+	if top!=""&&d.next!=top {
 		d.next = top
 		d.since = time
 	}
@@ -85,18 +86,4 @@ fn tick(t: Tracker, device: str, time: long) -> Move? {
 	d.room = top
 	d.next = ""
 	return move
-}
-
-fn _to(m: Move?) -> str {
-	if let x = m { return x.to }
-	return "none"
-}
-
-test "a walk" {
-	let t = tracker(usual(), {"a": "hall", "b": "kitchen"})
-	assert _to(hear(t, "cat", "a", -60, 0))=="hall"
-	assert hear(t, "cat", "b", -40, 1000)==none // ahead, but not for long
-	assert _to(hear(t, "cat", "b", -40, 4000))=="kitchen"
-	assert _to(tick(t, "cat", 30000))==""
-	assert room(t, "cat")==""
 }

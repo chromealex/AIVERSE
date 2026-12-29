@@ -56,6 +56,8 @@ use house_surface
 use house_told
 use items as gear_items
 use json
+use last_field
+use last_table
 use life_body
 use lightning
 use lipsync
@@ -103,6 +105,7 @@ use quests
 use quick_events
 use race
 use race_driver
+use race_session
 use rails
 use real
 use recipe_file
@@ -113,10 +116,12 @@ use room_run
 use root_motion
 use ropes
 use rubble
+use rule_reader
 use rumours
 use scene_file
 use scene_rules
 use scene_runs
+use secret_rules
 use senses
 use settlement
 use settlement_bot
@@ -159,6 +164,12 @@ use vehicle
 use vehicle_harm
 use vehicle_seats
 use volume
+use voxel_faces
+use voxel_files
+use voxel_light
+use voxel_maker
+use voxel_ticks
+use voxel_ways
 use weather
 use whereabouts
 use whole_curve
@@ -2687,3 +2698,131 @@ fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
 @export(nemi_fdg_cutscene_step) fn cutscene_step(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Fix], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Fix], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
 @export(nemi_fdg_cutscene_step_float) fn cutscene_step_float(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Float], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Float], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
 @export(nemi_fdg_cutscene_read) fn cutscene_read(texts: [u8], spots: [game_data.TextSpot]) -> [long]! = scene_file.read(_sheet(texts, spots))
+@export(nemi_fdg_rules_read) fn rules_read(texts: [u8], spots: [game_data.TextSpot], exact: bool, what: int, path: str, known: [long]) -> [long]! = rule_reader.read(_sheet(texts, spots), exact, what, path, known)
+
+// Worlds of blocks: voxel_*.fdg for engine/toolkit.
+@export(nemi_fdg_voxel_make) fn voxel_make(settings, lands, ores: [long], x, y, z: int, blocks: [u16]) { voxel_maker.make(voxel_maker.Maker { c: settings, lands, ores }, voxel_maker.Piece { cx: long(x), cy: long(y), cz: long(z), blocks }) }
+@export(nemi_fdg_voxel_height) fn voxel_height(settings, lands: [long], x, z: long) -> long = voxel_maker.height(voxel_maker.Maker { c: settings, lands, ores: [] }, x, z)
+@export(nemi_fdg_voxel_land) fn voxel_land(settings, lands: [long], x, z: long) -> int = voxel_maker.land(voxel_maker.Maker { c: settings, lands, ores: [] }, x, z)
+@export(nemi_fdg_voxel_cave) fn voxel_cave(settings: [long], x, y, z, ground: long) -> bool = voxel_maker.cave(voxel_maker.Maker { c: settings, lands: [], ores: [] }, x, y, z, ground)
+@export(nemi_fdg_voxel_wrong) fn voxel_wrong(settings, lands, ores: [long], blocks: long) -> str = voxel_maker.wrong(voxel_maker.Maker { c: settings, lands, ores }, blocks)
+@export(nemi_fdg_voxel_noise) fn voxel_noise(seed, x, y, z, scale, salt: long) -> long = voxel_maker.noise(seed, x, y, z, scale, salt)
+@export(nemi_fdg_voxel_light) fn voxel_lighting(opacity, emission: [u8], highest: int, piece: bool, x, y, z: int, find: fn(int, int, int) -> ptr, tell: fn(int, int, int) -> bool) -> long {
+	let w = voxel_light.world(opacity, emission, highest, find)
+	if piece { voxel_light.arrive(w, x, y, z) } else { voxel_light.change(w, x, y, z) }
+	return voxel_light.done(w, tell)
+}
+@export(nemi_fdg_voxel_faces) fn voxel_picture(blocks: [u16], carried, light: [u8], there: [bool], kinds: [int], merge, shade, smooth, closed: bool, counts: [int]) -> [voxel_faces.VoxelCorner] = voxel_faces.faces(voxel_faces.Room { blocks, carried, light, there, kinds, merge, shade, smooth, closed }, counts)
+@export(nemi_fdg_voxel_triangles) fn voxel_triangles(corners: [voxel_faces.VoxelCorner]) -> [u32] = voxel_faces.triangles(corners)
+@export(nemi_fdg_voxel_sorted) fn voxel_sorted(corners: [voxel_faces.VoxelCorner], list: [u32], x, y, z: f32) -> [u32] = voxel_faces.sorted(corners, list, x, y, z)
+@export(nemi_fdg_voxel_pack) fn voxel_pack(blocks: [u16], carried: [u8], version: long) -> [u8] = voxel_files.pack(blocks, carried, version)
+@export(nemi_fdg_voxel_unpack) fn voxel_unpack(bytes: [u8], known: long, blocks: [u16], carried: [u8]) -> long = voxel_files.unpack(bytes, 0, len(bytes), known, blocks, carried)
+@export(nemi_fdg_voxel_count) fn voxel_count(blocks: [u16]) -> int = voxel_files.count(blocks)
+@export(nemi_fdg_voxel_pack_region) fn voxel_pack_region(places, ends: [int], bytes: [u8]) -> [u8] = voxel_files.pack_region(places, ends, bytes)
+@export(nemi_fdg_voxel_unpack_region) fn voxel_unpack_region(bytes: [u8], known, most: long) -> [int]? = voxel_files.unpack_region(bytes, known, most)
+@export(nemi_fdg_voxel_turn) fn voxel_turn(kinds, meets: [int], wait: int, what: fn(int, int, int) -> int, set: fn(int, int, int, int, int) -> bool, later: fn(int, int, int, int) -> bool, x, y, z: int) { voxel_ticks.turn(voxel_ticks.Work { kinds, meets, fall_wait: wait, what, set, later }, voxel_ticks.Spot { x, y, z }) }
+@export(nemi_fdg_voxel_notify) fn voxel_notify(kinds, meets: [int], wait: int, what: fn(int, int, int) -> int, set: fn(int, int, int, int, int) -> bool, later: fn(int, int, int, int) -> bool, x, y, z: int) { voxel_ticks.notify(voxel_ticks.Work { kinds, meets, fall_wait: wait, what, set, later }, voxel_ticks.Spot { x, y, z }) }
+@export(nemi_fdg_voxel_grow) fn voxel_grow(kinds, meets: [int], wait: int, what: fn(int, int, int) -> int, set: fn(int, int, int, int, int) -> bool, later: fn(int, int, int, int) -> bool, x, y, z, times: int, state: [long]) { voxel_ticks.grow(voxel_ticks.Work { kinds, meets, fall_wait: wait, what, set, later }, x, y, z, times, state) }
+@export(nemi_fdg_voxel_line) fn voxel_line(from, by: [real.Fix], most: int, stops: fn(int, int, int) -> bool, out: [int], t: [real.Fix]) -> bool = _voxel_line(from, by, most, stops, out, t)
+@export(nemi_fdg_voxel_blocked) fn voxel_blocked(box: [real.Fix], solid: fn(int, int, int) -> bool) -> bool = voxel_ways.blocked(box, solid)
+@export(nemi_fdg_voxel_go) fn voxel_go(box, by: [real.Fix], longest: real.Fix, solid: fn(int, int, int) -> bool) -> int = voxel_ways.go(box, by, longest, solid)
+@export(nemi_fdg_voxel_line_float) fn voxel_line_float(from, by: [real.Float], most: int, stops: fn(int, int, int) -> bool, out: [int], t: [real.Float]) -> bool = _voxel_line(from, by, most, stops, out, t)
+@export(nemi_fdg_voxel_blocked_float) fn voxel_blocked_float(box: [real.Float], solid: fn(int, int, int) -> bool) -> bool = voxel_ways.blocked(box, solid)
+@export(nemi_fdg_voxel_go_float) fn voxel_go_float(box, by: [real.Float], longest: real.Float, solid: fn(int, int, int) -> bool) -> int = voxel_ways.go(box, by, longest, solid)
+fn _voxel_line[T: real.Real](from, by: [T], most: int, stops: fn(int, int, int) -> bool, out: [int], t: [T]) -> bool {
+	let m = voxel_ways.line(from, by, most, stops)
+	let all = [m.x, m.y, m.z, m.bx, m.by, m.bz, m.side]
+	for i in 0..len(all) { out[i] = all[i] }
+	t[0] = m.t
+	return m.met
+}
+
+// Last one standing: last_*.fdg for engine/mechanics/laststanding.
+@export(nemi_fdg_last_open) fn last_open(m, players, teams, lines: [long], tick: long, count: [int]) -> bool {
+	let t = last_table.Table { m, players, teams, lines, count: 0, knocks: false, finish: false, friends: false }
+	let done = last_table.begin(t, tick)
+	count[0] = t.count
+	return done
+}
+@export(nemi_fdg_last_report) fn last_report(what, laws: int, m, players, teams, lines, who: [long], with, tick: long, count: [int]) -> bool {
+	let t = last_table.Table { m, players, teams, lines, count: 0, knocks: laws&1!=0, finish: laws&2!=0, friends: laws&4!=0 }
+	let done = what==0 ? last_table.down(t, who[0], who[1], with, tick) : what==1 ? last_table.out(t, who, with, tick) : what==2 ? last_table.help(t, who[0], who[1], tick) : last_table.hurt(t, who[0], who[1], with, tick)
+	count[0] = t.count
+	return done
+}
+@export(nemi_fdg_last_sound) fn last_sound(m, players, teams: [long]) -> bool = last_table.sound(m, players, teams)
+@export(nemi_fdg_last_ranking) fn last_ranking(teams: [long]) -> [long] = last_table.ranking(teams)
+@export(nemi_fdg_last_room) fn last_room(d, s: [long], people, tick: long) -> int = last_table.room(d, s, people, tick)
+@export(nemi_fdg_last_room_sound) fn last_room_sound(d, s: [long]) -> bool = (len(d)==0||last_table.sound_room(d))&&(len(s)==0||last_table.sound_room_state(s))
+@export(nemi_fdg_last_zone) fn last_zone(d: [long], r: [real.Fix], s: [long], c: [real.Fix], tick: long, events: [int], circles: [real.Fix]) -> int = last_field.zone(d, r, s, c, tick, events, circles)
+@export(nemi_fdg_last_zone_now) fn last_zone_now(stage, since: long, begun: bool, shrink, tick: long, first, c, out: [real.Fix]) { last_field.zone_now(stage, since, begun, shrink, tick, first, c, out) }
+@export(nemi_fdg_last_fire) fn last_fire(d: [long], r: [real.Fix], s: [long], place, safe: [real.Fix], tick: long, events: [int], circles: [real.Fix]) -> int = last_field.fire(d, r, s, place, safe, tick, events, circles)
+@export(nemi_fdg_last_crates) fn last_crates(d: [long], r: [real.Fix], s, falling: [long], places: [real.Fix], count: int, area: [real.Fix], tick: long, news: [int]) -> int = last_field.crates(d, r, s, falling, places, count, area, tick, news)
+@export(nemi_fdg_last_crate_height) fn last_crate_height(high: real.Fix, told, lands, tick: long, ground: real.Fix) -> real.Fix = last_field.crate_height(high, told, lands, tick, ground)
+@export(nemi_fdg_last_plan) fn last_plan(r: [real.Fix], door: long, bounds: [real.Fix], stream: [long], start: long, way: [real.Fix]) -> long = last_field.plan_flight(r, door, bounds, stream, start, way)
+@export(nemi_fdg_last_flight) fn last_flight(start, takes: long, way: [real.Fix], tick: long, out, speed: [real.Fix]) {
+	last_field.flight_at(start, takes, way, tick, out)
+	last_field.flight_speed(takes, way, speed)
+}
+@export(nemi_fdg_last_jump) fn last_jump(r: [real.Fix], delay: long, flight: [real.Fix], door, start, takes: long, way: [real.Fix], s: [long], p: [real.Fix], x, z: real.Fix, does: int, ground: real.Fix, tick: long) -> int = last_field.jump(r, delay, flight, door, start, takes, way, s, p, x, z, does, ground, tick)
+@export(nemi_fdg_last_field_sound) fn last_field_sound(what: int, d: [long], r: [real.Fix]) -> bool = _last_sound(what, d, r)
+@export(nemi_fdg_last_inside) fn last_inside(x, z, radius, px, pz: real.Fix) -> bool = last_field.inside(x, z, radius, px, pz)
+@export(nemi_fdg_last_beyond) fn last_beyond(x, z, radius, px, pz: real.Fix) -> real.Fix = last_field.beyond(x, z, radius, px, pz)
+@export(nemi_fdg_last_zone_float) fn last_zone_float(d: [long], r: [real.Float], s: [long], c: [real.Float], tick: long, events: [int], circles: [real.Float]) -> int = last_field.zone(d, r, s, c, tick, events, circles)
+@export(nemi_fdg_last_zone_now_float) fn last_zone_now_float(stage, since: long, begun: bool, shrink, tick: long, first, c, out: [real.Float]) { last_field.zone_now(stage, since, begun, shrink, tick, first, c, out) }
+@export(nemi_fdg_last_fire_float) fn last_fire_float(d: [long], r: [real.Float], s: [long], place, safe: [real.Float], tick: long, events: [int], circles: [real.Float]) -> int = last_field.fire(d, r, s, place, safe, tick, events, circles)
+@export(nemi_fdg_last_crates_float) fn last_crates_float(d: [long], r: [real.Float], s, falling: [long], places: [real.Float], count: int, area: [real.Float], tick: long, news: [int]) -> int = last_field.crates(d, r, s, falling, places, count, area, tick, news)
+@export(nemi_fdg_last_crate_height_float) fn last_crate_height_float(high: real.Float, told, lands, tick: long, ground: real.Float) -> real.Float = last_field.crate_height(high, told, lands, tick, ground)
+@export(nemi_fdg_last_plan_float) fn last_plan_float(r: [real.Float], door: long, bounds: [real.Float], stream: [long], start: long, way: [real.Float]) -> long = last_field.plan_flight(r, door, bounds, stream, start, way)
+@export(nemi_fdg_last_flight_float) fn last_flight_float(start, takes: long, way: [real.Float], tick: long, out, speed: [real.Float]) {
+	last_field.flight_at(start, takes, way, tick, out)
+	last_field.flight_speed(takes, way, speed)
+}
+@export(nemi_fdg_last_jump_float) fn last_jump_float(r: [real.Float], delay: long, flight: [real.Float], door, start, takes: long, way: [real.Float], s: [long], p: [real.Float], x, z: real.Float, does: int, ground: real.Float, tick: long) -> int = last_field.jump(r, delay, flight, door, start, takes, way, s, p, x, z, does, ground, tick)
+@export(nemi_fdg_last_field_sound_float) fn last_field_sound_float(what: int, d: [long], r: [real.Float]) -> bool = _last_sound(what, d, r)
+@export(nemi_fdg_last_inside_float) fn last_inside_float(x, z, radius, px, pz: real.Float) -> bool = last_field.inside(x, z, radius, px, pz)
+@export(nemi_fdg_last_beyond_float) fn last_beyond_float(x, z, radius, px, pz: real.Float) -> real.Float = last_field.beyond(x, z, radius, px, pz)
+fn _last_sound[T: real.Real](what: int, d: [long], r: [T]) -> bool {
+	if what==0 { return last_field.sound_bounds(r, 0) }
+	if what==1 { return last_field.sound_circle(r, 0) }
+	if what==2 { return last_field.sound_zone(d, r) }
+	if what==3 { return last_field.sound_zone_state(d, r) }
+	if what==4 { return last_field.sound_fire(d, r) }
+	if what==5 { return last_field.sound_fire_state(d, r) }
+	if what==6 { return last_field.sound_crates(d, r) }
+	if what==7 { return last_field.sound_crates_state(d, d[5..], r, (len(d)-5)/last_field.CRATE) }
+	if what==8 { return last_field.sound_flight_rules(r, d[0]) }
+	if what==9 { return last_field.sound_flight(d[2]!=0, d[0], d[1], r) }
+	if what==10 { return last_field.sound_jump(r, d[0]) }
+	return last_field.sound_jumper(d, r)
+}
+
+// Hidden zones and decisions made at once: secret_rules.fdg for nemilib/mechanics/SecretState.h.
+@export(nemi_fdg_secret_sees) fn secret_sees(kind: int, owner: long, seats: [int], seat: int) -> bool = secret_rules.sees(kind, owner, seats, seat)
+@export(nemi_fdg_secret_shown) fn secret_shown(was: int, was_owner: long, was_seats: [int], kind: int, owner: long, list, seats: [int], out: [bool]) { secret_rules.shown(was, was_owner, was_seats, kind, owner, list, seats, out) }
+@export(nemi_fdg_secret_handle) fn secret_handle(key, zone, epoch, thing: long, seat: int) -> long = secret_rules.handle(key, zone, epoch, thing, seat)
+@export(nemi_fdg_secret_shuffle) fn secret_shuffle(things: [long], seed: long) { secret_rules.shuffle(things, seed) }
+@export(nemi_fdg_secret_find) fn secret_find(things: [long], key, zone, epoch: long, seat: int, wanted: long) -> int = secret_rules.find(things, key, zone, epoch, seat, wanted)
+@export(nemi_fdg_secret_salt) fn secret_salt(key, zone, epoch, version: long) -> [u8] = secret_rules.salt(key, zone, epoch, version)
+@export(nemi_fdg_secret_sealed) fn secret_sealed(zone, epoch, version: long, things: [long], with: [u8]) -> [u8] = secret_rules.sealed(zone, epoch, version, things, with)
+@export(nemi_fdg_secret_decision) fn secret_decision(round: long, seat: int, value: long, with: [u8]) -> [u8] = secret_rules.decision(round, seat, value, with)
+@export(nemi_fdg_secret_short_decision) fn secret_short_decision(value, with: long) -> long = secret_rules.short_decision(value, with)
+@export(nemi_fdg_secret_view) fn secret_view(zones: [long], seats: [int], things: [long], key, version: long, seat: int, seals: [u8]) -> [long] = secret_rules.view(zones, seats, things, key, version, seat, seals)
+@export(nemi_fdg_secret_sound) fn secret_sound(known, lists, things, places: [long]) -> bool = secret_rules.sound(known, lists, things, places)
+@export(nemi_fdg_secret_may) fn secret_may(show: bool, seats, sent, open: [int], over: bool, seat: int) -> bool = show ? secret_rules.may_show(seats, sent, open, over, seat) : secret_rules.may_send(seats, sent, over, seat)
+@export(nemi_fdg_secret_decided) fn secret_decided(seats, open: [int], values: [long], over: bool, end, tick, missing: long, out: [long]) -> bool = secret_rules.decided(seats, open, values, over, end, tick, missing, out)
+@export(nemi_fdg_secret_sound_round) fn secret_sound_round(seats, sent, open: [int]) -> bool = secret_rules.sound_round(seats, sent, open)
+
+// A race from the start to the results: race_session.fdg for engine/mechanics/RaceSession.h.
+@export(nemi_fdg_race_session_sound_rules) fn race_session_sound_rules(c: [long]) -> bool = race_session.sound_rules(c)
+@export(nemi_fdg_race_session_sound) fn race_session_sound(s, racers, bots, places: [long]) -> bool = race_session.sound(s, racers, bots, places)
+@export(nemi_fdg_race_session_start) fn race_session_start(c, racers: [long], bots, line: bool, tick: long) -> [long] = race_session.start(c, racers, bots, line, tick)
+@export(nemi_fdg_race_session_begin) fn race_session_begin(s: [long], tick: long) -> int = race_session.begin(s, tick)
+@export(nemi_fdg_race_session_finish) fn race_session_finish(c, s: [long], tick: long, came, all: bool) -> bool = race_session.finish(c, s, tick, came, all)
+@export(nemi_fdg_race_session_shown_lap) fn race_session_shown_lap(lap: long, finished: bool, laps: long) -> long = race_session.shown_lap(lap, finished, laps)
+@export(nemi_fdg_race_session_pedals) fn race_session_pedals(s, racers: [long], finished: [bool], bots, who: [long], at: [real.Fix], tick: long, out: [int]) -> bool {
+	return race_session.pedals(s, racers, finished, bots, who, at, tick, out)
+}
+@export(nemi_fdg_race_session_pedals_float) fn race_session_pedals_float(s, racers: [long], finished: [bool], bots, who: [long], at: [real.Float], tick: long, out: [int]) -> bool {
+	return race_session.pedals(s, racers, finished, bots, who, at, tick, out)
+}
