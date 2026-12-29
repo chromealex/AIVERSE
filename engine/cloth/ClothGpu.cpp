@@ -92,7 +92,7 @@ bool GpuSolver::execute(std::span<Cloth> cloths,std::span<const size_t> jobs,std
     for(auto job:jobs){maxSub=std::max(maxSub,inputs_[job].meta[0]);maxIter=std::max(maxIter,inputs_[job].meta[1]);}
     std::fill(indices_.begin(),indices_.end(),0u);std::copy(jobs_.begin(),jobs_.end(),indices_.begin());
     std::copy(sources_.begin(),sources_.end(),indices_.begin()+std::ptrdiff_t(cloths.size()));
-    inputWords_.resize(inputs_.size()*(sizeof(Input)/16));std::memcpy(inputWords_.data(),inputs_.data(),inputs_.size()*sizeof(Input));
+    inputWords_.resize(inputs_.size()*(sizeof(Input)/16));std::memcpy(static_cast<void*>(inputWords_.data()),inputs_.data(),inputs_.size()*sizeof(Input));
     for(auto& c:capsules_){inputWords_.push_back(c.a);inputWords_.push_back(c.b);}
     uploadBytes_+=indices_.size()*4+inputWords_.size()*16;
     device_->updateBuffer(buffers_[3],indices_.data(),indices_.size()*4);
