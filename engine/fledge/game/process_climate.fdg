@@ -1,0 +1,182 @@
+// EvolvePlanetRootClimate.h and EvolvePlanetEcologySampling.h.
+// GPU-TWIN and SIMD exempt for bounded ECS lookups at the owner barrier.
+// planet_sites, planet_steps and region_places own the numeric kernels.
+use ecs
+use ecs_world as world
+use evolve
+use forest
+use game/game
+use game/num
+use game/pools
+use game/process_bank_config as settings
+use game/process_evolve as regions
+use game/process_forest_placement as placement
+use game/process_frame as frames
+use game/process_roots as roots
+use game/process_water as water
+use game/surface
+use game/vec
+use game_data as data
+use nature_air
+use planet_sites
+use planet_steps
+use processes
+use real
+use region_places as chart
+
+const LIMIT = 1048576
+struct Mapping { cell:ecs.Entity, body_id:str, ground:vec.V3, coverage:num.Num }
+struct Observation { warm,rain,wet:num.Num }
+struct Bucket { ids:[long], places:[num.Num], samples:[Observation] }
+struct Region { id:u64, axes:[num.Num], area:regions.Area, value:evolve.EvolveRegion }
+struct Batch {
+	g:game.Game
+	s:surface.Surface
+	tick:u64
+	buckets:[Bucket]
+	areas:[ [Region] ]
+	comparisons:int
+}
+
+fn _id(e:ecs.Entity) -> u64 = pools.packed(pools.of_world(e))
+
+fn parse(p:placement.Places,doc:data.Node) -> [Mapping]! {
+	let weather = data.member(doc,"weather")
+	if data.has_name(doc,"weather")&&weather.kind!=data.LIST||len(weather.items)>4096 { fail("planetForest weather array or budget") }
+	let rows:[Mapping] = []
+	let seen:{u64:bool} = {}
+	for item in weather.items {
+		let point = placement.point(p,item)?
+		let x = settings._integer(item,"x",0,-1000000,1000000)?
+		let z = settings._integer(item,"z",0,-1000000,1000000)?
+		let reach = settings._integer(item,"coverageMetres",32,1,4096)?
+		if let n = p.g.nature {
+			let cell = nature_air.cell_at(n,x,z)
+			if !world.alive(p.g.world.entities,cell)||has(seen,_id(cell)) { fail("planetForest PHYSIS mapping") }
+			seen[_id(cell)] = true
+			push(rows,Mapping {cell,body_id:point.body_id,ground:point.ground,coverage:num.of(reach)})
+		} else { fail("planetForest PHYSIS mapping") }
+	}
+	return rows
+}
+
+fn _v(p:vec.V3) -> [num.Num] = [p.x,p.y,p.z]
+fn _read(x:long) -> num.Num = real.held(num.zero(),x)
+
+fn _areas(batch:Batch,r:regions.Runtime) -> bool {
+	let a = r.surfaces
+	if len(a.owner)>8192 { return false }
+	for i in 0..len(a.owner) {
+		let e = a.owner[i]
+		if !world.alive(batch.g.world.entities,e) { continue }
+		let row = a.data[i]
+		let z = row.local
+		let k = world.row(r.regions,e)
+		if k<0||world.has(r.areas,e)||!chart.sound(z.x,z.z,z.half_x,z.half_z)||row.body<0||row.body>=surface.MAX_BODIES { return false }
+		if !z.on { continue }
+		if let f = frames.frame(batch.s,row.origin) {
+			if f.body!=row.body { return false }
+			let axes = [f.up.x,f.up.y,f.up.z,f.east.x,f.east.y,f.east.z,f.south.x,f.south.y,f.south.z]
+			push(batch.areas[f.body],Region {id:_id(e),axes,area:z,value:r.regions.data[k]})
+		} else { return false }
+	}
+	for bucket in batch.areas { sort_by(bucket,(a,b)=>a.id<b.id) }
+	return true
+}
+
+fn prepare(g:game.Game,s:surface.Surface,rows:[Mapping],r:regions.Runtime?,tick:u64) -> Batch? {
+	if len(rows)>4096||s.tab==none||len(s.bodies)==0 { return none }
+	let b = Batch {g,s,tick,buckets:[],areas:[],comparisons:0}
+	for _ in s.bodies {
+		push(b.buckets,Bucket {ids:[],places:[],samples:[]})
+		push(b.areas,[])
+	}
+	if let owner = r { if !_areas(b,owner) { return none } }
+	if len(rows)==0 { return b }
+	let n = g.nature?
+	if n.tick!=tick||n.grid.wide<=0||n.grid.deep<=0||long(n.grid.wide)*n.grid.deep!=len(n.list) { return none }
+	let seen:{u64:bool} = {}
+	for row in rows {
+		let e = row.cell
+		if !world.alive(g.world.entities,e)||has(seen,_id(e))||row.coverage<num.zero()||row.coverage>num.of(4096) { return none }
+		seen[_id(e)] = true
+		let f = frames.frame(s,row.ground)?
+		if row.body_id==""||s.bodies[f.body].id!=row.body_id { return none }
+		let pos = surface.project(s,row.ground,num.zero())
+		let i = world.row(n.cell,e)
+		let j = world.row(n.air,e)
+		let k = world.row(n.ground,e)
+		if i<0||j<0||k<0 { return none }
+		let c = n.cell.data[i]
+		if !ecs.same(nature_air.cell_at(n,c.x,c.z),e) { return none }
+		let air = n.air.data[j]
+		let soil = n.ground.data[k]
+		let wet = _read(soil.wet)
+		let rain = _read(air.rain)
+		if !planet_steps.sound_air([_read(air.damp),rain,wet,_read(soil.ice)],_read(soil.snow)) { return none }
+		let bucket = b.buckets[f.body]
+		push(bucket.ids,unchecked(long(_id(e))))
+		for v in [pos.x,pos.y,pos.z,row.coverage] { push(bucket.places,v) }
+		push(bucket.samples,Observation {warm:_read(air.warm),rain,wet})
+	}
+	return b
+}
+
+fn _index(b:Batch,i:int,at:vec.V3) -> int {
+	let bucket = b.buckets[i]
+	return planet_sites.source(_v(at),_v(surface.anchor(i)),b.s.bodies[i].radius,bucket.ids,bucket.places)
+}
+
+// Decay and nutrient routing share one comparison budget. The caller
+// rejects the entire staged update if comparisons exceeds LIMIT.
+fn at(b:Batch,body:str,pos:vec.V3) -> Observation? {
+	let i = surface.find_body(b.s,body)
+	if i<0||b.comparisons>LIMIT { return none }
+	b.comparisons += len(b.buckets[i].ids)
+	if b.comparisons>LIMIT { return none }
+	let k = _index(b,i,pos)
+	if k<0 { return none }
+	return b.buckets[i].samples[k]
+}
+
+fn _limit(r:Region,f:frames.Frame,radius:num.Num,c:forest.ForestWeather) -> forest.ForestWeather {
+	let v = r.value
+	if !v.on||!evolve._state(v.durability)||!evolve._state(v.fertility)||!evolve._state(v.pollution)||!evolve._state(v.succession) { return c }
+	let a = r.area
+	let out = [num.zero(),num.zero()]
+	chart.offset(r.axes,_v(f.up),radius,out)
+	if !chart.inside(out[0],out[1],a.x,a.z,a.half_x,a.half_z) { return c }
+	var next = c
+	next.food = min(c.food,int(v.fertility*1000/evolve.STATE))
+	let shade = int(v.succession*1000/evolve.STATE)/3+int(v.pollution*1000/evolve.STATE)/2
+	next.sun = min(c.sun,1000-min(900,shade))
+	return next
+}
+
+fn sample(b:Batch,sites:[roots.Binding],base:[forest.ForestWeather]) -> [forest.ForestWeather]? {
+	if len(sites)!=len(base)||len(sites)>4096 { return none }
+	let result = copy(base)
+	var comparisons = 0
+	for i in 0..len(sites) {
+		let p = sites[i].planted
+		let f = frames.frame(b.s,p)?
+		let body = b.s.bodies[f.body]
+		if body.id!=sites[i].body_id||!planet_steps.grounded(surface.altitude(b.s,p),surface.height_at(b.s,p)) { return none }
+		var c = base[i]
+		for v in [c.sun,c.flood,c.water,c.food] { if !processes.within(v,1000) { return none } }
+		let bucket = b.buckets[f.body]
+		comparisons += len(bucket.ids)
+		if comparisons>LIMIT { return none }
+		let k = _index(b,f.body,f.origin)
+		if k>=0 { c.water = int(planet_steps.drinks(c.water,bucket.samples[k].wet)) }
+		for r in b.areas[f.body] { c = _limit(r,f,body.radius,c) }
+		if let shore = water.shore(b.g,b.s,p,num.zero(),0,0,0) {
+			if shore.water.submerged&&pools.has(b.g.planet_sea_volume_component,shore.water.body) {
+				c.flood = 1000
+				c.water = 1000
+			}
+		}
+		result[i] = c
+	}
+	return result
+}

@@ -560,3 +560,9 @@ Run scheduled erosion, reconcile foundations and ground units, then transport se
 Share the root delivery resource with the forest installer. Require complete
 bindings before erosion and roll back support changes and fall receipts
 when a later edit or transport rejects the batch.
+
+### Climate at planted sites
+
+Map explicit PHYSIS cells to the current planetary surface, then apply
+local wetness, EVOLVE region limits and conserved sea inundation in order.
+Check live terrain, stale weather and body isolation on the planetary demo.
