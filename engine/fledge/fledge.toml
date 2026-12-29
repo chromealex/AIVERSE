@@ -4,15 +4,15 @@ version = "6.0.0"
 capabilities = ""
 
 [dependencies]
-decimate = { git = "file:///home/user/fledge-pr", path = "packages/decimate", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-unwrap = { git = "file:///home/user/fledge-pr", path = "packages/unwrap", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-glyphs = { git = "file:///home/user/fledge-pr", path = "packages/glyphs", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-geometry = { git = "file:///home/user/fledge-pr", path = "packages/geometry", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-grid = { git = "file:///home/user/fledge-pr", path = "packages/grid", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-linear = { git = "file:///home/user/fledge-pr", path = "packages/linear", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
+decimate = { git = "https://github.com/chromealex/fledge", path = "packages/decimate", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+unwrap = { git = "https://github.com/chromealex/fledge", path = "packages/unwrap", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+glyphs = { git = "https://github.com/chromealex/fledge", path = "packages/glyphs", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+geometry = { git = "https://github.com/chromealex/fledge", path = "packages/geometry", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+grid = { git = "https://github.com/chromealex/fledge", path = "packages/grid", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+linear = { git = "https://github.com/chromealex/fledge", path = "packages/linear", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
 noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "43dd2d68594763882423bbed66d0cc0f4e05758f" }
-bignum = { git = "file:///home/user/fledge-pr", path = "packages/bignum", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-graphs = { git = "file:///home/user/fledge-pr", path = "packages/graphs", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-zstd = { git = "file:///home/user/fledge-pr", path = "packages/zstd", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-navigation = { git = "file:///home/user/fledge-pr", path = "packages/navigation", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-spatial = { git = "file:///home/user/fledge-pr", path = "packages/spatial", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
+bignum = { git = "https://github.com/chromealex/fledge", path = "packages/bignum", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+zstd = { git = "https://github.com/chromealex/fledge", path = "packages/zstd", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+navigation = { git = "https://github.com/chromealex/fledge", path = "packages/navigation", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+spatial = { git = "https://github.com/chromealex/fledge", path = "packages/spatial", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }

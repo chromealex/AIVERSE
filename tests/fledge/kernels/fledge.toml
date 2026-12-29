@@ -4,8 +4,8 @@ version = "6.0.0"
 capabilities = ""
 
 [dependencies]
-grid = { git = "file:///home/user/fledge-pr", path = "packages/grid", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-geometry = { git = "file:///home/user/fledge-pr", path = "packages/geometry", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-graphs = { git = "file:///home/user/fledge-pr", path = "packages/graphs", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-navigation = { git = "file:///home/user/fledge-pr", path = "packages/navigation", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
-spatial = { git = "file:///home/user/fledge-pr", path = "packages/spatial", rev = "27077cb45ea702d029bb6d6ebd95d295486732d5" }
+grid = { git = "https://github.com/chromealex/fledge", path = "packages/grid", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+geometry = { git = "https://github.com/chromealex/fledge", path = "packages/geometry", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+navigation = { git = "https://github.com/chromealex/fledge", path = "packages/navigation", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+spatial = { git = "https://github.com/chromealex/fledge", path = "packages/spatial", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
