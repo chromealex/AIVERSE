@@ -39,17 +39,9 @@ public:
         try{
             for(const auto& slot:source){
                 const auto& k=slot.key;
-                if(k.face<0||k.face>=6||k.x<0||k.z<0||k.size<=0||k.level<0||
-                   !unowned(k)||entries_.contains(k)||slot.bodyTriangles.empty()||
+                if(!isPlanetLeaf(k)||planetLeafCovered(entries_,k)||!unowned(k)||entries_.contains(k)||slot.bodyTriangles.empty()||
                    slot.bodyTriangles.size()>65534||slot.bodyTriangles.size()>131072-total){
                     discard();return false;
-                }
-                for(const auto& [old,entry]:entries_){
-                    (void)entry;
-                    if(k.face==old.face&&int64_t(k.x)<int64_t(old.x)+old.size&&
-                       int64_t(old.x)<int64_t(k.x)+k.size&&
-                       int64_t(k.z)<int64_t(old.z)+old.size&&
-                       int64_t(old.z)<int64_t(k.z)+k.size){discard();return false;}
                 }
                 const auto cell=cells(k);
                 if(!seenCells.insert(cell).second){discard();return false;}
@@ -144,12 +136,8 @@ public:
         if(dest.phase_!=Phase::Empty&&(!dest.solidReady()||dest.body_!=body_||
            dest.surfaceRevision_!=surfaceRevision_))return false;
         if(dest.entries_.size()>=64)return false;
-        for(const auto& [other,e]:dest.entries_){
-            if(e.original.cell==it->second.original.cell||
-               (key.face==other.face&&int64_t(key.x)<int64_t(other.x)+other.size&&
-                int64_t(other.x)<int64_t(key.x)+key.size&&int64_t(key.z)<int64_t(other.z)+other.size&&
-                int64_t(other.z)<int64_t(key.z)+key.size))return false;
-        }
+        if(planetLeafCovered(dest.entries_,key))return false;
+        for(const auto& [other,e]:dest.entries_){(void)other;if(e.original.cell==it->second.original.cell)return false;}
         return true;
     }
     bool transferSolidLeafTo(const CavePlanetSurfaceSlotKey& key,

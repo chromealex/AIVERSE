@@ -1,0 +1,205 @@
+// MARKUP: the pictures that go with a text. The marks drawn into a copy of the picture, and the small pictures of the last seconds.
+use markup_shapes as shapes
+use math
+
+const _MOST_SIDE = 4096
+
+// Width and height of the copy with sides up to `most`; false if the picture or the marks are none that can be shown.
+fn size(f: [u64], bytes: long, m: shapes.Marks, most: int, out: [int]) -> bool {
+	if !shapes.frame_good(f, 0)||f[2]>u64(_MOST_SIDE)||f[3]>u64(_MOST_SIDE)||bytes!=long(f[2])*long(f[3])*4||most<1||most>2048||len(m.tools)>shapes.MOST_MARKS { return false }
+	var from = 0
+	for i in 0..len(m.tools) {
+		if !shapes.mark_good(m, i) { return false }
+		match shapes.bounds(m.points, from, m.counts[i]) {
+			some(_) => {}
+			none => { return false }
+		}
+		from += m.counts[i]
+	}
+	let w = int(f[2])
+	let h = int(f[3])
+	let scale = min(1.0, f64(most)/f64(max(w, h)))
+	out[0] = max(1, int(f64(w)*scale))
+	out[1] = max(1, int(f64(h)*scale))
+	return true
+}
+
+struct Sheet {
+	rgba: [u8]
+	wide, high, radius: int
+	work: long // points that may still be drawn
+}
+
+fn _dot(s: Sheet, x, y: int) -> bool {
+	let r = s.radius
+	for dy in -r..r+1 {
+		let yy = y+dy
+		for dx in -r..r+1 {
+			if dx*dx+dy*dy>r*r { continue }
+			let xx = x+dx
+			if xx<0||yy<0||xx>=s.wide||yy>=s.high { continue }
+			if s.work==0 { return false }
+			s.work -= 1
+			let at = (yy*s.wide+xx)*4
+			s.rgba[at] = 255
+			s.rgba[at+1] = 66
+			s.rgba[at+2] = 66
+			s.rgba[at+3] = 255
+		}
+	}
+	return true
+}
+
+fn _line(s: Sheet, ax, ay, bx, by: f64) -> bool {
+	let steps = max(1, int(math.ceil(max(abs(bx-ax), abs(by-ay)))))
+	for i in 0..steps+1 {
+		let t = f64(i)/f64(steps)
+		if !_dot(s, int(math.round(ax+(bx-ax)*t)), int(math.round(ay+(by-ay)*t))) { return false }
+	}
+	return true
+}
+
+// Draws the smaller copy with its marks. False if the marks take too much work.
+fn draw(f: [u64], from_rgba: [u8], m: shapes.Marks, wide, high: int, rgba: [u8]) -> bool {
+	let w = int(f[2])
+	let h = int(f[3])
+	for y in 0..high {
+		let sy = min(h-1, int(long(y)*long(h)/long(high)))
+		for x in 0..wide {
+			let sx = min(w-1, int(long(x)*long(w)/long(wide)))
+			let a = (sy*w+sx)*4
+			let b = (y*wide+x)*4
+			rgba[b] = from_rgba[a]
+			rgba[b+1] = from_rgba[a+1]
+			rgba[b+2] = from_rgba[a+2]
+			rgba[b+3] = 255
+		}
+	}
+	let s = Sheet { rgba, wide, high, radius: min(max(max(wide, high)/500, 1), 4), work: long(wide)*long(high)*8+65536 }
+	var from = 0
+	for i in 0..len(m.tools) {
+		if !_mark(s, m, i, from) { return false }
+		from += m.counts[i]
+	}
+	return true
+}
+
+fn _mark(s: Sheet, m: shapes.Marks, i, from: int) -> bool {
+	let p = m.points
+	let tool = m.tools[i]
+	let x = f32(s.wide-1)
+	let y = f32(s.high-1)
+	let end = from+m.counts[i]
+	if tool==shapes.PEN {
+		for k in from+1..end {
+			if !_line(s, f64(p[k*2-2]*x), f64(p[k*2-1]*y), f64(p[k*2]*x), f64(p[k*2+1]*y)) { return false }
+		}
+		return true
+	}
+	let ax = f64(p[from*2]*x)
+	let ay = f64(p[from*2+1]*y)
+	let bx = f64(p[end*2-2]*x)
+	let by = f64(p[end*2-1]*y)
+	if tool==shapes.RECTANGLE { return _line(s, ax, ay, ax, by)&&_line(s, ax, by, bx, by)&&_line(s, bx, by, bx, ay)&&_line(s, bx, ay, ax, ay) }
+	if tool==shapes.ELLIPSE {
+		let cx = (ax+bx)*0.5
+		let cy = (ay+by)*0.5
+		let rx = abs(ax-bx)*0.5
+		let ry = abs(ay-by)*0.5
+		var lx = cx+rx
+		var ly = cy
+		for k in 1..97 {
+			let t = 6.283185307179586*f64(k)/96.0
+			let nx = cx+rx*math.cos(t)
+			let ny = cy+ry*math.sin(t)
+			if !_line(s, lx, ly, nx, ny) { return false }
+			lx = nx
+			ly = ny
+		}
+		return true
+	}
+	if !_line(s, ax, ay, bx, by) { return false }
+	let dx = bx-ax
+	let dy = by-ay
+	let length = math.hypot(dx, dy)
+	if length<=1.0 { return true }
+	let ux = dx/length
+	let uy = dy/length
+	let head = min(length*0.5, f64(s.radius)*7.0)
+	let cx = bx-head*ux+head*0.45*uy
+	let cy = by-head*uy-head*0.45*ux
+	let ex = bx-head*ux-head*0.45*uy
+	let ey = by-head*uy+head*0.45*ux
+	return _line(s, bx, by, cx, cy)&&_line(s, bx, by, ex, ey)&&_line(s, cx, cy, ex, ey)
+}
+
+// ---- The last seconds ----
+
+// How many pixels become one, 0 if the picture cannot be kept; width and height of the small one in `out`.
+fn small(w, h: int, bytes: long, most: int, out: [int]) -> int {
+	if w<=0||h<=0||w>_MOST_SIDE||h>_MOST_SIDE||most<16||most>1024||bytes!=long(w)*long(h)*4 { return 0 }
+	let n = max(1, (max(w, h)+most-1)/most)
+	out[0] = (w+n-1)/n
+	out[1] = (h+n-1)/n
+	return n
+}
+
+// The mean of n x n pixels, fewer at the right and lower edge.
+fn shrink(rgba: [u8], w, h, n: int, out: [u8]) {
+	let wide = (w+n-1)/n
+	for y in 0..(h+n-1)/n {
+		let y1 = min(y*n+n, h)
+		for x in 0..wide {
+			let x1 = min(x*n+n, w)
+			var r = 0
+			var g = 0
+			var b = 0
+			for sy in y*n..y1 {
+				for sx in x*n..x1 {
+					let i = (sy*w+sx)*4
+					r += int(rgba[i])
+					g += int(rgba[i+1])
+					b += int(rgba[i+2])
+				}
+			}
+			let count = (y1-y*n)*(x1-x*n)
+			let i = (y*wide+x)*4
+			out[i] = (r+count/2)/count
+			out[i+1] = (g+count/2)/count
+			out[i+2] = (b+count/2)/count
+			out[i+3] = 255
+		}
+	}
+}
+
+// How many of the oldest pictures go when a new one comes, -1 if the new one cannot be kept. `kept`: bytes, frame and time of each, oldest first.
+// `seconds`, `pictures`, `room` are the limits.
+fn room_for(frames, bytes: [u64], times: [f64], w, h: int, size, frame: u64, time, seconds: f64, pictures, room: u64) -> int {
+	if w<=0||h<=0||w>1024||h>1024||size!=u64(w)*u64(h)*4||frame==0||!(time>=0.0&&time-time==0.0)||pictures==0||size>room { return -1 }
+	let n = len(frames)
+	if n>0&&(frame<=frames[n-1]||time<times[n-1]) { return -1 }
+	var all = u64(0)
+	for b in bytes { all += b }
+	var gone = 0
+	while gone<n&&(u64(n-gone)>=pictures||all>room-size||time-times[gone]>seconds) {
+		all -= bytes[gone]
+		gone += 1
+	}
+	return gone
+}
+
+test "copies" {
+	let out = [0, 0]
+	assert small(5, 3, long(60), 16, out)==1&&out[0]==5
+	assert small(40, 20, long(3200), 16, out)==3&&out[0]==14&&out[1]==7
+	let tiny: [u8] = array(4, 0)
+	shrink([1, 2, 3, 0, 2, 4, 6, 0], 2, 1, 2, tiny)
+	assert tiny[0]==2&&tiny[1]==3&&tiny[2]==5&&tiny[3]==255
+	let f = [u64(1), u64(1), u64(8), u64(8)]
+	let m = shapes.Marks { tools: [1], counts: [2], points: [0.25, 0.25, 0.75, 0.75], notes: [""] }
+	assert size(f, long(256), m, 1600, out)&&out[0]==8
+	let sheet: [u8] = array(256, 0)
+	assert draw(f, sheet, m, 8, 8, array(256, 0))
+	assert room_for([u64(1), u64(2)], [u64(4), u64(4)], [0.0, 1.0], 1, 1, u64(4), u64(3), 2.0, 1.5, u64(9), u64(100))==1
+	assert room_for([u64(5)], [u64(4)], [0.0], 1, 1, u64(4), u64(3), 2.0, 1.5, u64(9), u64(100))==-1
+}
