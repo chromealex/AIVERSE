@@ -13,4 +13,16 @@ Checks in Chromium with Emscripten 6.0.13, old code against new: `tests/web/netw
 
 Not run: Safari, Firefox, phones, WebGPU with a real device, side modules, a whole game built with the new library.
 
-Next: encoder, decoder and camera of the browser, then WebXR, in the same library.
+## Codecs, cameras and WebXR
+
+- `web/codecs.fdg`, `web/camera.fdg`, `web/xr.fdg` in the same library. `engine/video/web/*.cpp` and `engine/xr/WebXrHost.cpp` are glue.
+- `engine/platform/web/webxr.js` is gone, and with it `--pre-js` and the test `xr_webxr_pack`. `tests/web/xr/run.mjs --write` makes
+  `tests/xr/fixtures/webxr_frames.json` now; its numbers did not change.
+- The scripts of `tests/video/web` did not link any more because `VideoColor.cpp` was missing in them; they do now.
+
+Checks in Chromium, old code against new: `tests/web/video` 748 lines and `tests/web/xr` 310 lines the same. The probes of `tests/video/web` passed:
+45 pictures of H.264 played (43.3 dB), 60 recorded, 30 of the test camera.
+
+Not run: a real headset or phone, HEVC, AAC (this Chromium has none), Safari, Firefox.
+
+Next: what is left of sound and platforms; the match server waits for a compiler with Fledge PR 124.

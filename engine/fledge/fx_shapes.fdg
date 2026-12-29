@@ -264,6 +264,9 @@ test "closed forms whose triangles look outwards" {
 		assert volume>0.4&&volume<1.7
 	}
 	assert len(shape("plane").row)==1+32+6&&len(shape("other").row)==1
+	var corners = 0
+	for name in ["cube", "sphere", "capsule", "cylinder", "plane", "quad"] { corners += len(shape(name).row)-1-int(shape(name).row[0]) }
+	assert corners==1464
 }
 
 test "pictures end before their border" {
@@ -271,4 +274,7 @@ test "pictures end before their border" {
 	assert len(p)==256*64*4
 	for y in 0..64 { assert p[(y*256+64)*4+3]==0&&p[(y*256+63)*4+3]==0 }
 	assert p[(32*256+32)*4+3]>240
+	var hash = 2166136261
+	for x in p { hash = (hash^long(x))*16777619&0xffffffff }
+	assert hash==0x552cc2e1
 }

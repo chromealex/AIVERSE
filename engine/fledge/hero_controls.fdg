@@ -7,7 +7,7 @@ use math
 extern fn hypotf(x: f32, y: f32) -> f32
 extern fn atan2f(y: f32, x: f32) -> f32
 extern fn acosf(x: f32) -> f32
-extern fn lroundf(x: f32) -> long
+extern fn llroundf(x: f32) -> long
 
 const _PI = 3.1415927
 const _TAP = 0
@@ -122,7 +122,7 @@ fn on_ground(x, y, turn: f32) -> vec2 {
 fn _turn(x, z: f32) -> int {
 	var t = atan2f(x, z)/(2.0*_PI)
 	if t<0.0 { t += 1.0 }
-	return int(lroundf(t*65536.0)&0xffff)
+	return int(llroundf(t*65536.0)&0xffff)
 }
 
 fn frame(r: HeroRules, f: HeroFrame, targets: [HeroTarget], was: HeroAim) -> HeroOrder {
@@ -213,7 +213,7 @@ fn frame(r: HeroRules, f: HeroFrame, targets: [HeroTarget], was: HeroAim) -> Her
 	let far = hypotf(x, z)
 	return HeroOrder {
 		aim, move_x: size>0.0 ? way.x/size*part : f32(0.0), move_z: size>0.0 ? way.y/size*part : f32(0.0), aim_x: far>0.0 ? x/far : f32(0.0)
-		aim_z: far>0.0 ? z/far : f32(0.0), move_turn: _turn(way.x, way.y), move_part: int(lroundf(part*1000.0)), aim_turn: aims ? _turn(x, z) : 0
+		aim_z: far>0.0 ? z/far : f32(0.0), move_turn: _turn(way.x, way.y), move_part: int(llroundf(part*1000.0)), aim_turn: aims ? _turn(x, z) : 0
 		aims: aims ? 1 : 0, fires: fires ? 1 : 0
 	}
 }
@@ -246,7 +246,7 @@ fn cast(x, y, turn: f32) -> HeroCast {
 	let to = on_ground(x, y, turn)
 	let far = hypotf(to.x, to.y)
 	if far<=0.0001 { return HeroCast { aims: 0, turn: 0, far: 0 } }
-	return HeroCast { aims: 1, turn: _turn(to.x, to.y), far: int(lroundf(_within(far, 0.0, 1.0)*1000.0)) }
+	return HeroCast { aims: 1, turn: _turn(to.x, to.y), far: int(llroundf(_within(far, 0.0, 1.0)*1000.0)) }
 }
 
 value struct HeroGhost { x, z, gone: f32 }

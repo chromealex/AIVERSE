@@ -150,7 +150,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Next: X8 ARCore/ARKit backends (device checks go through the coordinator), X9 WebXR, X6b panel drawing.
 
 ### X9a — WebXR frame protocol (2026-12-12)
-- `engine/platform/web/webxr.js`: captures each XRFrame (viewer pose, ≤ 8 input sources with xr-standard gamepad,
+- `engine/platform/web/fledge/web/xr.fdg`: captures each XRFrame (viewer pose, ≤ 8 input sources with xr-standard gamepad,
   grip/aim poses, select/squeeze state from session events, 25 WebXR hand joints; in immersive-ar the tracking
   state, light estimate and detected planes with stable ids) into one Float32Array. Capture only, no actions.
 - `engine/xr/WebXrProtocol.h`: `decodeWebXrFrame()` → `XrFrame` (controllers in xr-standard mapping, gamepad Y
@@ -158,7 +158,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   XrInput derives pinch/grab) and `ArFrame` (planes with CCW outlines, horizontal up/down from the normal), plus
   gaze/screen/transient pointers for phone AR taps. `WebXrArBackend` feeds `ArSession`; anchors are requested from
   the host with `takeAnchorRequests()` and refined with `pushAnchorPose()`.
-- Checks: `xr_webxr_pack` (Node packs mock frames, checks layout, compares with the committed fixture) and
+- Checks: `tests/web/xr` (Chromium packs mock frames, compares with the committed fixture) and
   `xr_webxr_protocol` (C++ decodes that fixture, drives InputFlow and ArSession) PASS; GCC -Werror -pedantic in
   Fixed and float modes, Clang. NOT RUN: an Emscripten build, a real browser XR session, a headset or phone.
 - Next: X9b web host (session buttons for immersive-vr/ar, requestAnimationFrame loop, heap buffer, XRAnchor
@@ -188,8 +188,8 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   `views()` (viewport, eye pose, frustum tangents for `CameraXrEye`) and `present(device, targets)` copy one RGBA8
   target per view into the XR layer framebuffer. Input goes to the attached `XrInput`, AR frames to the attached
   `WebXrArBackend`; `decoded().screen` has phone taps. Session end calls `XrInput::focusLost()` and resumes the loop.
-- `engine/platform/web/webxr.js`: `createHost(gl, hooks)` (session request with local-floor and optional features per
-  mode, makeXRCompatible, XRWebGLLayer, light probe in AR, frame loop) and `packViews()`.
+- `engine/platform/web/fledge/web/xr.fdg` (`open`, `start`, `stop`: session request with local-floor and optional features per
+  mode, makeXRCompatible, XRWebGLLayer, light probe in AR, frame loop, views).
 - `engine/gfx/gl/GlExternalBlit.h` + `GLDevice::blitToFramebuffer`: copy a render target into a borrowed framebuffer
   at a viewport (GL / GLES / WebGL2).
 - `engine/xr/WebXrProtocol.h`: `webXrTangents()` / `decodeWebXrViews()`.
@@ -206,7 +206,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   `XrGrabDriver`, `XrTeleportDriver` (arc + landing marker). In a WebXR session each view is rendered by Renderer3D into
   an RGBA8 + Depth target (depth filter Nearest) and `webxr::present()` copies the targets into the layer. Without a
   session a scripted controller replays reach, grip, lift and teleport aim; the canvas shows the simulated head's view.
-- `webxr.js` creates the XRWebGLLayer with `antialias:false, depth:false`: present() is a framebuffer blit and a
+- `web/xr.fdg` creates the XRWebGLLayer with `antialias:false, depth:false`: present() is a framebuffer blit and a
   blit into a multisampled framebuffer is invalid in WebGL2 (the same error made the first desktop blit black).
 - Gotcha: `SpriteBatch::flush` without lighting raised "uniform buffer that is too small" on every draw in WebGL2;
   the demo does not use it.

@@ -1,0 +1,182 @@
+// "Keep play changes" of Studio: where the objects of a map stand in the running game and what is left in them goes into the map.
+// An object counts only if its number and its type are still the same. The host is apps/studio-native/StudioSession.cpp.
+// GPU-TWIN: exempt — one request of a person.
+// SIMD: exempt — as above.
+use game_data as data
+use ops
+
+fn _number(at: data.Node, otherwise: f64) -> f64 = at.kind==data.NUMBER ? (is_f64(at.text) ? f64(at.text) : 0.0) : otherwise
+
+fn _flag(p: data.Node, name: str, otherwise: bool) -> bool = data.member(p, name).kind==data.TRUTH ? data.member(p, name).text=="true" : otherwise
+
+fn _is_place(at: data.Node) -> bool = at.kind==data.LIST&&len(at.items)==3
+
+// {"slot", "before", "after"}: a start of an actor that was moved; nothing else is asked for then.
+fn _spawn(p: data.Node, a: ops.Ask) -> data.Node! {
+	let spawn = data.member(p, "actorSpawn")
+	let slot = ops.whole_of(data.member(spawn, "slot"), 0)
+	let points = data.member(a.params, "spawns")
+	let next = data.member(spawn, "position")
+	if !ops.flag_param(a, "actors")||points.kind!=data.LIST||slot<1||slot>long(len(points.items))||!_is_place(next)||
+		len(data.member(p, "entities").items)>0||_flag(p, "positions", true)||_flag(p, "amounts", true)||_flag(p, "removeDead", false) {
+		fail("Invalid actor spawn review")
+	}
+	let old = points.items[int(slot)-1]
+	if !_is_place(old) { fail("Invalid map spawn") }
+	for i in 0..3 {
+		if old.items[i].kind!=data.NUMBER||next.items[i].kind!=data.NUMBER||!(abs(_number(next.items[i], 0.0))<=100000.0) { fail("Invalid spawn coordinate") }
+	}
+	let out = data.new_object()
+	data.put(out, "slot", data.member(spawn, "slot"))
+	data.put(out, "before", old)
+	data.put(out, "after", next)
+	return out
+}
+
+struct _Object {
+	kind: str
+	x, z, amount: f32
+	at_x, at_z, left: str // as the game wrote them
+	moved, refilled: bool
+}
+
+fn _row(index: int, values: [str]) -> data.Node {
+	let out = data.new_list()
+	push(out.items, data.number_of(index))
+	for v in values { push(out.items, data.Node { kind: data.NUMBER, text: v, names: [], items: [] }) }
+	return out
+}
+
+fn _is_finite(x: f32) -> bool = x-x==0.0
+
+fn _dead(roads: [data.Node], gone: {int: bool}, count: int) -> data.Node {
+	let at = array(count, 0)
+	var kept = 0
+	for i in 0..count {
+		at[i] = has(gone, i) ? -1 : kept
+		if at[i]>=0 { kept++ }
+	}
+	let out = data.new_list()
+	for road in roads {
+		let to = data.new_list()
+		for end in road.items {
+			let n = int(ops.whole_of(end, 0))
+			let now = n<0 ? n : n<count ? at[n] : n-(count-kept)
+			if n>=0&&n<count&&now<0 { break }
+			push(to.items, data.number_of(now))
+		}
+		if len(to.items)==2 { push(out.items, to) }
+	}
+	return out
+}
+
+// {"params", "objects": [[number, type, x, z, amount]] that the states name, "count": of objects, "roads", "actors", "spawns"} gives
+// {"places": [[number, x, z]], "amounts": [[number, amount]], "dead": [numbers], "roads", "spawn", "moved", "refilled", "skipped"}.
+fn _keep(a: ops.Ask) -> data.Node! {
+	let p = data.member(a.params, "params")
+	let states = data.member(p, "entities")
+	if states.kind!=data.LIST||len(states.items)>200000 { fail("Invalid play state") }
+	let out = data.new_object()
+	if data.has_name(p, "actorSpawn") { data.put(out, "spawn", _spawn(p, a)?) }
+	let positions = _flag(p, "positions", true)
+	let amounts = _flag(p, "amounts", true)
+	let bury = _flag(p, "removeDead", false)
+	let objects: {int: _Object} = {}
+	for o in data.member(a.params, "objects").items {
+		objects[int(ops.whole_of(o.items[0], 0))] = _Object { kind: o.items[1].text, x: f32(_number(o.items[2], 0.0)), z: f32(_number(o.items[3], 0.0)),
+			amount: f32(_number(o.items[4], 0.0)), at_x: "", at_z: "", left: "", moved: false, refilled: false }
+	}
+	let gone: {int: bool} = {}
+	var skipped = 0
+	var moved = 0
+	var refilled = 0
+	var order: [int] = []
+	for s in states.items {
+		let index = ops.whole_of(data.member(s, "index"), -1)
+		let i = index<0||index>2000000000 ? -1 : int(index)
+		if i<0||!has(objects, i) {
+			skipped++
+			continue
+		}
+		let removed = data.member(s, "removed")
+		if removed.kind==data.TRUTH&&removed.text=="true" {
+			if bury { gone[i] = true }
+			continue
+		}
+		let o = objects[i]
+		if data.has_name(s, "type")&&data.text_in(s, "type", "")!=o.kind {
+			skipped++
+			continue
+		}
+		let x = data.member(s, "x")
+		let z = data.member(s, "z")
+		if positions&&x.kind==data.NUMBER&&z.kind==data.NUMBER {
+			let to_x = f32(_number(x, 0.0))
+			let to_z = f32(_number(z, 0.0))
+			let dx = f64(to_x-o.x)
+			let dz = f64(to_z-o.z)
+			if _is_finite(to_x)&&_is_finite(to_z)&&f32(sqrt(dx*dx+dz*dz))>f32(0.01) {
+				if !o.moved&&!o.refilled { push(order, i) }
+				o.x = to_x
+				o.z = to_z
+				o.at_x = x.text
+				o.at_z = z.text
+				o.moved = true
+				moved++
+			}
+		}
+		let left = data.member(s, "amount")
+		if amounts&&left.kind==data.NUMBER {
+			let to = f32(_number(left, 0.0))
+			// Without an amount an object has that of its type: only a real change is kept.
+			let current = o.amount>=0.0 ? o.amount : f32(_number(data.member(s, "defaultAmount"), f64(to)))
+			if _is_finite(to)&&to>=0.0&&abs(to-current)>f32(0.01) {
+				if !o.moved&&!o.refilled { push(order, i) }
+				o.amount = to
+				o.left = left.text
+				o.refilled = true
+				refilled++
+			}
+		}
+	}
+	let places = data.new_list()
+	let fills = data.new_list()
+	for i in order {
+		let o = objects[i]
+		if o.moved { push(places.items, _row(i, [o.at_x, o.at_z])) }
+		if o.refilled { push(fills.items, _row(i, [o.left])) }
+	}
+	let dead = data.new_list()
+	let buried = keys(gone)
+	sort(buried)
+	for i in buried { push(dead.items, data.number_of(i)) }
+	data.put(out, "places", places)
+	data.put(out, "amounts", fills)
+	data.put(out, "dead", dead)
+	if len(dead.items)>0 { data.put(out, "roads", _dead(data.member(a.params, "roads").items, gone, int(ops.whole_param(a, "count", 0)))) }
+	data.put(out, "moved", data.number_of(moved))
+	data.put(out, "refilled", data.number_of(refilled))
+	data.put(out, "skipped", data.number_of(skipped))
+	return out
+}
+
+fn table() -> [ops.Op] = [ops.Op { name: "keep", about: "", schema: "", needs: "", run: a => ops.result(_keep(a)?) }]
+
+fn _said(text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = _keep(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "what a game changed" {
+	let map = ",'objects':[[0,'tree',1,1,-1],[1,'gold',2,2,50],[2,'tree',3,3,-1]],'count':4,'roads':[[0,2],[1,2],[3,2]]}"
+	assert _said("{'params':{'entities':[{'index':0,'x':5,'z':1,'amount':7,'defaultAmount':7},{'index':1,'x':2,'z':2.005,'amount':40},{'index':9}]}"+map)==
+		"{'places':[[0,5,1]],'amounts':[[1,40]],'dead':[],'moved':1,'refilled':1,'skipped':1}"
+	assert _said("{'params':{'removeDead':true,'entities':[{'index':0,'removed':true},{'index':2,'type':'rock'}]}"+map)==
+		"{'places':[],'amounts':[],'dead':[0],'roads':[[0,1],[2,1]],'moved':0,'refilled':0,'skipped':1}"
+}
+
+test "a start of an actor" {
+	let ask = "{'params':{'positions':false,'amounts':false,'entities':[],'actorSpawn':{'slot':1,'position':[1,2,"
+	assert starts_with(_said(ask+"3]}},'actors':true,'spawns':[[0,0,0]]}"), "{'spawn':{'slot':1,'before':[0,0,0],'after':[1,2,3]}")
+	assert _said(ask+"300000]}},'actors':true,'spawns':[[0,0,0]]}")=="Invalid spawn coordinate"&&_said(ask+"3]}},'spawns':[[0,0,0]]}")=="Invalid actor spawn review"
+}

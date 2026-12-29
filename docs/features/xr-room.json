@@ -11,7 +11,7 @@
     "docs/agents/feature-policy.json",
     "docs/agents/xr.md",
     "docs/devlog/entries/2026-12-13-inputflow-xr-room.json",
-    "engine/platform/web/webxr.js",
+    "engine/platform/web/fledge/web/xr.fdg",
     "site/manifest.json"
   ],
   "traits": {

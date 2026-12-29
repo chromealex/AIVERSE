@@ -118,12 +118,10 @@ if(EMSCRIPTEN)
         add_link_options(-msimd128)
     endif()
     # WebXR sessions (roadmap xr-ar X9b): opt-in so web games without XR keep their startup size. nemibuild turns it
-    # on when game.json enables XR; the runtime then compiles engine/xr/WebXrHost.cpp and links
-    # engine/platform/web/webxr.js as --pre-js. Set before any target so every translation unit sees the same API.
+    # on when game.json enables XR; the runtime then compiles engine/xr/WebXrHost.cpp. Set before any target so every translation unit sees the same API.
     option(NEMI_WEB_XR "Web: WebXR immersive-vr / immersive-ar session host" OFF)
     if(NEMI_WEB_XR)
         add_compile_definitions(NEMI_WEB_XR=1)
-        add_link_options("SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/web/webxr.js")
     endif()
     option(NEMI_WEB_KEEP_SHADER_COMMENTS "Keep original audited Web shader source literals" OFF)
     if(NEMI_WEB_KEEP_SHADER_COMMENTS)
@@ -1623,13 +1621,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
     target_compile_definitions(nemi_video PRIVATE NEMI_CAMERA_V4L2=1)
 elseif(EMSCRIPTEN)
     target_sources(nemi_video PRIVATE engine/video/web/CameraWeb.cpp)
+    target_link_libraries(nemi_video PUBLIC nemi_web)
 endif()
 # REEL presentation system over ECS: player + texture + sound voice per entity (stage V2).
 add_library(nemi_video_runtime STATIC engine/video/VideoAudio.cpp engine/video/VideoSystem.cpp)
 target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.
-add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxRender.cpp)
+add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/fledge/ParticleSystem.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphParticles.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
@@ -4660,7 +4659,7 @@ if(NEMI_BUILD_TESTS AND NOT NEMI_PLATFORM STREQUAL "web")
     target_include_directories(nemi_xr_ar_probe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_ar_probe_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_probe COMMAND nemi_xr_ar_probe_tests)
-    # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/webxr.js).
+    # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/fledge/web/xr.fdg).
     add_executable(nemi_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp)
     target_link_libraries(nemi_xr_webxr_protocol_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_webxr_protocol_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
@@ -4675,10 +4674,6 @@ if(NEMI_BUILD_TESTS AND NOT NEMI_PLATFORM STREQUAL "web")
     if(TARGET nemimcp AND Python3_Interpreter_FOUND)
         add_test(NAME xr_mcp_recording COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/mcp_recording.py $<TARGET_FILE:nemimcp>)
-    endif()
-    find_program(NEMI_XR_NODE node)
-    if(NEMI_XR_NODE)
-        add_test(NAME xr_webxr_pack COMMAND ${NEMI_XR_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/webxr_pack.mjs)
     endif()
 endif()
 
