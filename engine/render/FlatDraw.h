@@ -45,6 +45,9 @@ public:
     void row(std::string_view text, uint32_t colour = ~0u, float most = 0, float scale = 1);
     void closePanel();
 
+protected:
+    int64_t window(int what, int a = 0, std::span<float> x = {}, std::string_view bytes = {}, uint32_t colour = 0);   // FlatWindow
+
 private:
     struct State;
     int64_t call(int what, uint32_t colour, int a, std::span<float> x, std::string_view bytes = {});

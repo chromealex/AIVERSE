@@ -101,3 +101,9 @@ fn become_vehicle_seat_def(x, from: VehicleSeatDef) {
 	x.enter_radius = from.enter_radius
 	x.exits = from.exits[..]
 }
+
+fn vehicle_seat_state_with(occupants: {long: long}) -> VehicleSeatState {
+	let it = new_vehicle_seat_state()
+	it.occupants = occupants
+	return it
+}

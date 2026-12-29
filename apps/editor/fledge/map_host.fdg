@@ -1,0 +1,370 @@
+// The open map for the operations of the editor (map_ops.fdg, object_ops.fdg and others): what they ask of it and what they change.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use fs
+use game_data as data
+use map_doc
+use map_edits
+use map_files
+use ops
+use workspace as space
+
+fn _object(names: str, items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: split(names, " "), items }
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items }
+
+fn _at(list: data.Node, i: int) -> data.Node = list.kind==data.LIST&&i<len(list.items) ? list.items[i] : data.nothing()
+
+fn _whole(x: data.Node) -> int = int(min(max(ops.whole_of(x, 0), long(-2000000000)), long(2000000000)))
+
+fn _number(x: f32) -> data.Node {
+	let text = str(f64(x))
+	return data.Node { kind: data.NUMBER, text: ends_with(text, ".0") ? text[..len(text)-2] : text, names: [], items: [] }
+}
+
+fn _real(x: data.Node) -> f32 = x.kind==data.NUMBER ? f32(f64(x.text)) : 0.0
+
+fn _size(d: map_doc.MapData) -> data.Node = _list([data.number_of(d.w), data.number_of(d.h)])
+
+fn _letter(x: str) -> int = x=="" ? 0 : int(x[0])
+
+// ---- what operations need
+
+fn _entities(w: space.Workspace) -> data.Node {
+	let out = data.new_list()
+	for e in w.map.doc.map.things {
+		let one = data.new_object()
+		if e.id!="" { data.put(one, "id", data.text_of(e.id)) }
+		data.put(one, "x", _number(e.x))
+		data.put(one, "z", _number(e.z))
+		var is_house = false
+		if let t = w.host.game.kind(space.loaded_rules(w), e.kind) { is_house = t.garrison>0 }
+		data.put(one, "garrison", ops.truth(is_house))
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _file(w: space.Workspace) -> str = w.map.doc.path=="" ? "" : space.relative(w, w.map.doc.path)
+
+// "map.NAME" of the needs of an operation; any other name is a block of the map.
+fn need(w: space.Workspace, name: str) -> data.Node {
+	let d = w.map.doc.map
+	if starts_with(name, "extra.") { return data.member(d.extra, name[6..]) }
+	return match name {
+		"size" => _size(d)
+		"world" => ops.truth(d.is_scene)
+		"kind" => data.text_of(d.is_scene ? "scene" : map_doc.is_planet(d) ? "planet" : "flat")
+		"path" => data.text_of(w.map.doc.path)
+		"revision" => data.text_of(str(w.map.doc.revision))
+		"file" => data.text_of(_file(w))
+		"players" => map_doc.players_node(d.players)
+		"entities" => _entities(w)
+		"relief" => _object("corners scale flat", [ops.truth(len(d.corners)>0), data.number_of(d.detail_scale), ops.truth(!map_doc.is_planet(d)&&!d.is_scene)])
+		"surfaces" => data.Node { kind: data.OBJECT, text: "", names: map(d.bodies, b => b.id), items: map(d.bodies, b => data.number_of(b.size)) }
+		_ => data.member(d.extra, name)
+	}
+}
+
+// ---- answers
+
+fn _brush(w: space.Workspace, with: data.Node) -> ! {
+	let m = w.map.doc
+	let layer = data.text_in(with, "layer", "")
+	let resource = data.text_in(with, "resource", "")
+	let value = data.member(with, "value")
+	let is_round = data.has_name(with, "circle")
+	let at = map([0, 1, 2, 3], i => _whole(_at(data.member(with, is_round ? "circle" : "rect"), i)))
+	let number = value.kind==data.NUMBER ? int(min(max(ops.whole_of(value, 0), long(-1000000)), long(1000000))) : 0
+	let letter = value.kind==data.TEXT ? _letter(value.text) : '.'
+	if layer=="fields"&&!w.host.game.has_resource(space.loaded_rules(w), resource) { fail("unknown resource '"+resource+"'") }
+	map_edits.begin(m)
+	let spot = is_round ? map_edits.disc(m.map, at[0], at[1], at[2]) : map_edits.rect(m.map, at[0], at[1], at[2], at[3])
+	if layer=="cells" { map_edits.paint(m, spot, letter) }
+	if layer=="levels" { map_edits.set_level(m, spot, number) }
+	if layer=="heights" { map_edits.raise(m, at[0], at[1], at[2], number) }
+	if layer=="fields" { map_edits.paint_field(m, spot, resource, number) }
+	if layer=="regions" { map_edits.paint_region(m, spot, letter) }
+	if data.has_name(with, "name") { map_doc.name_region(m.map, letter, data.text_in(with, "name", "")) }
+}
+
+fn _name_region(m: map_edits.MapDoc, letter: int, name: str) -> bool {
+	let at = find(m.map.region_letters, letter)
+	if at<0 ? name=="" : m.map.region_names[at]==name { return false }
+	map_edits.begin(m)
+	if name!="" {
+		map_doc.name_region(m.map, letter, name)
+	} else {
+		remove(m.map.region_letters, at)
+		remove(m.map.region_names, at)
+	}
+	return true
+}
+
+fn _shape(m: map_edits.MapDoc, with: data.Node) -> data.Node {
+	let size = data.member(with, "resize")
+	if data.has_name(with, "resize") { map_edits.resize(m, _whole(_at(size, 0)), _whole(_at(size, 1))) }
+	if data.has_name(with, "corners") { map_edits.set_corners(m, data.member(with, "corners").text=="true") }
+	if data.has_name(with, "mirror") { map_edits.mirror(m, data.text_in(with, "mirror", "")=="point") }
+	if data.has_name(with, "history") {
+		// Nothing left to undo is no error here.
+		if let _ = data.text_in(with, "history", "")=="undo" ? map_edits.undo(m) : map_edits.redo(m) {}
+	}
+	return _object("size corners", [_size(m.map), ops.truth(len(m.map.corners)>0)])
+}
+
+fn _regions(d: map_doc.MapData) -> data.Node {
+	let names = data.new_object()
+	for i in 0..len(d.region_letters) { data.put(names, str(d.region_letters[i..i+1]), data.text_of(d.region_names[i])) }
+	return _object("cells names", [data.text_of(str(d.regions)), names])
+}
+
+// The lowest and the highest corner, and how many there are; null without one.
+fn _corners(heights: [i16]) -> data.Node {
+	if len(heights)==0 { return data.nothing() }
+	var low = int(heights[0])
+	var high = low
+	for h in heights {
+		low = min(low, int(h))
+		high = max(high, int(h))
+	}
+	return _list([data.number_of(low), data.number_of(high), data.number_of(len(heights))])
+}
+
+fn _facts(w: space.Workspace) -> data.Node {
+	let m = w.map.doc
+	let d = m.map
+	let stem = map_files.stem_of(m.path)
+	let bodies = data.new_list()
+	for b in d.bodies {
+		let file = b.corners_file!="" ? b.corners_file : "maps/"+stem+"."+b.id+".r16"
+		let own = count(d.things, e => e.at.kind==data.OBJECT&&data.text_in(e.at, "body", "")==b.id)
+		push(bodies.items, _object("id meta faceSize corners cornersFile entities", [data.text_of(b.id), b.meta, data.number_of(b.size), _corners(b.corners), data.text_of(file), data.number_of(own)]))
+	}
+	return _object("name file width height dirty players entities roads corners cornersFile model extraBlocks bodies world", [
+		data.text_of(d.name), data.text_of(_file(w)), data.number_of(d.w), data.number_of(d.h), ops.truth(m.dirty), map_doc.players_node(d.players),
+		data.number_of(len(d.things)), data.number_of(len(d.roads)/2), _corners(d.corners), data.text_of(d.corners_file!="" ? d.corners_file : "maps/"+stem+".r16"),
+		data.text_of(w.host.game.ground(space.loaded_rules(w))), ops.words(d.extra.names), bodies, d.world
+	])
+}
+
+fn _row(e: map_doc.MapThing, i: int) -> data.Node {
+	return _object("index id type owner x z garrison amount", [
+		data.number_of(i), data.text_of(e.id), data.text_of(e.kind), data.number_of(e.owner), _number(e.x), _number(e.z), data.number_of(e.garrison), _number(e.amount)
+	])
+}
+
+// All objects, or the one with that "id" or "index" if there is one.
+fn _objects(d: map_doc.MapData, with: data.Node) -> data.Node {
+	if data.has_name(with, "id")||data.has_name(with, "index") {
+		let at = data.has_name(with, "id") ? map_doc.thing_at(d, data.text_in(with, "id", "")) : _whole(data.member(with, "index"))
+		return _list(at>=0&&at<len(d.things) ? [_row(d.things[at], at)] : [])
+	}
+	return _list(map(range(0, len(d.things)), i => _row(d.things[i], i)))
+}
+
+fn _type(w: space.Workspace, id: str) -> data.Node {
+	if let t = w.host.game.kind(space.loaded_rules(w), id) {
+		return _object("name structure wide high objects", [
+			data.text_of(t.name), ops.truth(t.structure), data.number_of(t.wide), data.number_of(t.high), data.number_of(len(w.map.doc.map.things))
+		])
+	}
+	return data.nothing()
+}
+
+fn _end(d: map_doc.MapData, x: data.Node) -> int = x.kind==data.TEXT ? map_doc.thing_at(d, x.text) : _whole(x)
+
+// ---- the document
+
+fn _document(m: map_edits.MapDoc, with: data.Node) -> data.Node {
+	var all = map_doc.to_json(m.map, map_files.stem_of(m.path), true).json
+	if data.member(with, "grids").text!="true" {
+		all = data.without(data.without(all, "terrain"), "fields")
+		let regions = data.member(all, "regions")
+		all = data.with_member(all, "regions", data.without(regions.kind==data.OBJECT ? regions : data.new_object(), "rows"))
+	}
+	let name = data.text_in(with, "member", "")
+	if name=="" { return all }
+	let out = data.new_object()
+	if data.has_name(all, name) { data.put(out, name, data.member(all, name)) }
+	return out
+}
+
+// The document again, with a member changed. The bytes of files beside the map are not in it: those that it names come from the open map.
+fn _put(m: map_edits.MapDoc, name: str, value: data.Node) -> ! {
+	let old = m.map
+	let now = map_doc.to_json(old, map_files.stem_of(m.path), true)
+	let next = name=="" ? value : data.with_member(now.json, name, value)
+	let renamed = _renamed(next, now.json)
+	let made = map_doc.from_json(next, file => _bytes_of(now.files, get(renamed, file, file)))?.map
+	// Only the file of a map brings finer ground.
+	made.detail_scale = 0
+	made.detail = []
+	made.splat = []
+	made.detail_file = ""
+	if made.w==old.w&&made.h==old.h&&data.member(data.member(next, "terrain"), "detail").kind==data.OBJECT {
+		made.detail_scale = old.detail_scale
+		made.detail = old.detail[..]
+		made.splat = old.splat[..]
+		made.detail_file = old.detail_file
+	}
+	map_edits.begin(m)
+	m.map = made
+	map_edits.touched(m)
+}
+
+fn _bytes_of(files: [map_doc.MapFile], name: str) -> [u8]! {
+	for f in files { if f.file==name { return f.bytes } }
+	fail("no such file")
+}
+
+fn _add_name(out: {str: str}, next, now: data.Node, key: str) {
+	let a = data.text_in(next, key, "")
+	let b = data.text_in(now, key, "")
+	if a!=""&&b!=""&&a!=b { out[a] = b }
+}
+
+// Files with a new name in the same place of the document.
+fn _renamed(next, now: data.Node) -> {str: str} {
+	let out: {str: str} = {}
+	_add_name(out, data.member(next, "terrain"), data.member(now, "terrain"), "cornersFile")
+	let a = data.member(data.member(next, "world"), "bodies").items
+	let b = data.member(data.member(now, "world"), "bodies").items
+	for i in 0..min(len(a), len(b)) {
+		let t = data.member(a[i], "terrain")
+		let u = data.member(b[i], "terrain")
+		_add_name(out, t, u, "cornersFile")
+		_add_name(out, data.member(t, "detail"), data.member(u, "detail"), "file")
+	}
+	// A name that is there already stays with its own file.
+	for f in _names(now) { if has(out, f) { remove(out, f) } }
+	return out
+}
+
+fn _names(j: data.Node) -> [str] {
+	let out = [data.text_in(data.member(j, "terrain"), "cornersFile", "")]
+	for b in data.member(data.member(j, "world"), "bodies").items {
+		let t = data.member(b, "terrain")
+		push(out, data.text_in(t, "cornersFile", ""))
+		push(out, data.text_in(data.member(t, "detail"), "file", ""))
+	}
+	return out
+}
+
+// ---- files
+
+fn _place(w: space.Workspace, file: str) -> str = starts_with(file, "/") ? file : space.dir(w)+"/"+file
+
+fn _open(w: space.Workspace, file: str) -> data.Node! {
+	map_files.open(w.map, _place(w, file))?
+	return _object("file size", [data.text_of(space.relative(w, _place(w, file))), _size(w.map.doc.map)])
+}
+
+fn _save(w: space.Workspace, file: str) -> data.Node! {
+	let at = _place(w, file)
+	if let _ = fs.make_dir(fs.dir(at)) {}
+	map_files.save(w.map, at)?
+	return _object("file name", [data.text_of(space.relative(w, at)), data.text_of(w.map.doc.map.name)])
+}
+
+fn _new(w: space.Workspace, with: data.Node) -> data.Node {
+	let size = data.member(with, "size")
+	map_files.reset(w.map, min(max(_whole(_at(size, 0)), 8), map_doc.MOST), min(max(_whole(_at(size, 1)), 8), map_doc.MOST))
+	if data.has_name(with, "name") { w.map.doc.map.name = data.text_in(with, "name", "") }
+	return _size(w.map.doc.map)
+}
+
+// `what` without "map." in front. The check of a map is with the host, because the game itself takes part in it.
+fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	let m = w.map.doc
+	let yes = ops.truth(true)
+	if what=="brush" {
+		_brush(w, with)?
+		return yes
+	}
+	if what=="put" {
+		_put(m, data.text_in(with, "member", ""), data.member(with, "value"))?
+		return yes
+	}
+	if what=="ai" {
+		w.host.game.check_ai(data.member(with, "ai"), data.text_in(with, "where", ""))?
+		return yes
+	}
+	if what=="open" { return _open(w, with.text)? }
+	if what=="save" { return _save(w, with.text)? }
+	return match what {
+		"region" => ops.truth(_name_region(m, _letter(_at(with, 0).text), _at(with, 1).text))
+		"regions" => _regions(m.map)
+		"shape" => _shape(m, with)
+		"facts" => _facts(w)
+		"letters" => data.text_of(map_edits.letters(m.map, min(max(_whole(with), 1), 1000000)))
+		"objects" => _objects(m.map, with)
+		"type" => _type(w, with.text)
+		"road" => ops.truth(map_edits.toggle_road(m, _end(m.map, _at(with, 0)), _end(m.map, _at(with, 1))))
+		"document" => _document(m, with)
+		"files" => ops.words(fs.list(space.dir(w)+"/maps")??[])
+		"new" => _new(w, with)
+		_ => w.host.other(w, "map."+what, with)?
+	}
+}
+
+// ---- changes
+
+fn _set_thing(e: map_doc.MapThing, with: data.Node) {
+	for i in 0..len(with.names) {
+		let name = with.names[i]
+		let x = with.items[i]
+		match name {
+			"type" => { e.kind = x.text }
+			"owner" => { e.owner = _whole(x) }
+			"x" => { e.x = _real(x) }
+			"z" => { e.z = _real(x) }
+			"id" => { e.id = x.text }
+			"at" => { e.at = x }
+			"garrison" => { e.garrison = _whole(x) }
+			"amount" => { e.amount = _real(x) }
+			_ => { if x.kind==data.NOTHING { e.extra = data.without(e.extra, name) } else { e.extra = data.with_member(e.extra, name, x) } }
+		}
+	}
+}
+
+fn _change_things(d: map_doc.MapData, things: data.Node) -> ! {
+	for x in data.member(things, "set").items {
+		let at = _whole(_at(x, 0))
+		if at<0||at>=len(d.things) { fail("no object "+str(at)) }
+		_set_thing(d.things[at], _at(x, 1))
+	}
+	for x in data.member(things, "remove").items {
+		let at = _whole(x)
+		if at<0||at>=len(d.things) { fail("no object "+str(at)) }
+		map_edits.take_thing(d, at)
+	}
+	for x in data.member(things, "add").items {
+		let e = map_doc.thing_of(data.new_object())
+		_set_thing(e, x)
+		push(d.things, e)
+	}
+}
+
+fn _put_part(d: map_doc.MapData, name: str, value: data.Node) {
+	if name=="players" {
+		d.players = map_doc.players_of(value)
+	} else if value.kind==data.NOTHING {
+		d.extra = data.without(d.extra, name)
+	} else {
+		d.extra = data.with_member(d.extra, name, value)
+	}
+}
+
+// The parts "map" of a step and its "things", as one step to undo; with "stroke" they belong to the last one.
+fn change(w: space.Workspace, step: data.Node) -> ! {
+	let m = w.map.doc
+	let names = data.member(step, "map")
+	let value = data.member(step, "value")
+	if data.member(step, "stroke").text!="true" { map_edits.begin(m) }
+	for x in data.member(step, "ids").items { m.map.things[_whole(_at(x, 0))].id = _at(x, 1).text } // those that had none
+	if names.kind==data.TEXT { _put_part(m.map, names.text, value) }
+	for i in 0..len(names.items) { _put_part(m.map, names.items[i].text, _at(value, i)) }
+	_change_things(m.map, data.member(step, "things"))?
+	map_edits.touched(m)
+}

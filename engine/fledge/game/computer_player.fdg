@@ -3235,3 +3235,12 @@ fn make_computer_player_state(slot: int, seed: u64, config: AIConfig) -> Compute
 	me.ctl_kind = ""
 	return me
 }
+
+fn new_stuck_build() -> StuckBuild {
+	return StuckBuild {
+		entity: 0,
+		since: 0,
+		point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		progress: num.zero()
+	}
+}

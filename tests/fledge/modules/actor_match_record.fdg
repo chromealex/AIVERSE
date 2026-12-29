@@ -3,6 +3,7 @@ use game/actor
 use game/actor_gear
 use game/actor_host as host
 use game/actor_people
+use game/actor_save
 use game/chance
 use game/fnv_sum
 use game/game
@@ -52,6 +53,48 @@ fn _rides(h: host.Host) {
 	}
 }
 
+fn _sum(data: [u8]) -> str {
+	let s = fnv_sum.sum()
+	fnv_sum.bytes(s, data)
+	return str(s.at)
+}
+
+// The bytes of the state, then the same with one byte changed again and again: what is still taken, and what comes of it; at last the state itself.
+fn _kept(h: host.Host, w: [str]) -> bool {
+	let a = archive.writer()
+	let good = actor_save.save(h, a, true)
+	if !good { print("a broken state") }
+	if !good||str(len(a.data))!=w[1]||_sum(a.data)!=w[2] {
+		print($"save of {len(a.data)} bytes for {w[1]}")
+		return false
+	}
+	var k = 3
+	var same = true
+	while k<len(w) {
+		let at = int(w[k])
+		let was = a.data[at]
+		a.data[at] = int(w[k+1])
+		let took = actor_save.load(h, archive.reader(a.data), true)
+		a.data[at] = was
+		if (took ? "1" : "0")!=w[k+2] {
+			print($"byte {at} of {len(a.data)} as {w[k+1]}: taken before "+w[k+2])
+			same = false
+		}
+		if took {
+			let b = archive.writer()
+			let good = actor_save.sound_world(h, h.g.tick)
+			if !actor_save.save(h, b, true)||h.minds==none&&_sum(b.data)!=w[k+3]||(good ? "1" : "0")!=w[k+4] {
+				print($"byte {at} as {w[k+1]}: another state, sound "+(good ? "1" : "0"))
+				same = false
+			}
+		}
+		k += 5
+	}
+	let back = actor_save.load(h, archive.reader(a.data), true)
+	if !back { print("the state itself is refused") }
+	return back&&same
+}
+
 // Plays every match of a record: rules, map and keys of matches that the C++ before played, with its checksums ("S") after each tick.
 // Gives the number of matches that go another way; `show` is one whose bytes are printed after each tick, or -1.
 fn play(path: str, show: int) -> int! {
@@ -87,6 +130,13 @@ fn play(path: str, show: int) -> int! {
 		while i<len(lines)&&!starts_with(lines[i], "M ") {
 			let w = split(lines[i], " ")
 			i += 1
+			if w[0]=="F"&&!bad {
+				if !_kept(h, w) {
+					print("match "+str(matches-1)+" kind "+head[2]+" tick "+str(t)+": save DIFFERS")
+					bad = true
+					wrong += 1
+				}
+			}
 			if w[0]=="H" { actor_people.set_health(h.people, int(w[1]), int(w[2])) }
 			if w[0]=="W" { actor_people.set_pos(h.people, int(w[1]), _v(w, 2)) }
 			if w[0]=="C" { push(queue, w) }
@@ -145,7 +195,7 @@ fn play(path: str, show: int) -> int! {
 				archive.signed(p, h.state[0], 4)
 				archive.signed(p, h.state[1], 4)
 				archive.wide(p, h.next[0], 4)
-				actor.round_bytes(p, h)
+				actor.round_bytes(p, h.round, h.round4, h.round1)
 				_hex("R", p)
 				for l in h.gear { print("# E "+str(actor_gear.mark(l))) }
 				for x in g.events { print("# X "+str(x.type_)+" "+str(x.player)+" "+str(x.value_)+" "+str(num.steps(x.pos.x))+" "+str(num.steps(x.pos.y))+" "+str(num.steps(x.pos.z))) }

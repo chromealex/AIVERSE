@@ -111,7 +111,7 @@ fn mech_separation(g: game.Game, weight: [num.Num], anchored: [u8], dead_zone: n
 	let own_cells = dense_cell_lists.new_dense_cell_lists()
 	let cells = own_cells
 	// the stepping thread's grid, read by every lane below
-	dense_cell_lists.build2(cells, gw, gh, len(bodies), i => dense_cell_lists.clamped_cell(num.floored(bodies[i].pos.x), num.floored(bodies[i].pos.z), gw, gh))
+	dense_cell_lists.build(cells, gw, gh, len(bodies), i => dense_cell_lists.clamped_cell(num.floored(bodies[i].pos.x), num.floored(bodies[i].pos.z), gw, gh))
 	// Every body only reads the others, so the sums run on the simulation's workers; the pushes keep the body order.
 	let sums = array(len(bodies), vec.new_v3())
 	let pushed: [u8] = array(len(bodies), 0)
