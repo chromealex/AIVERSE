@@ -15,6 +15,11 @@ namespace nemi::view {
 
 inline constexpr uint32_t kFogOfWarVolumeId = 0xF0610u;   // reserved LocalFog volume id
 
+// A number for these heights, and the heights as bytes from the lowest to the highest (engine/fledge/fog_field.fdg); `range` gets the lowest
+// one and how far the highest is above it.
+uint64_t fogHeightsSign(const std::vector<float>& corners);
+std::vector<uint8_t> fogHeightsImage(const std::vector<float>& corners, float (&range)[2]);
+
 // Ground heights for the layer (relief maps): an R8 texture of corner heights, normalised to [min, max], so the
 // shroud / cloud bank is measured from the ground at every point. Rebuilt when the heights change (checked at
 // most every `checkEvery` calls: terrain edits show up within a second). Flat maps: keep it empty.
@@ -25,21 +30,17 @@ public:
         if (corners.empty() || w <= 0 || h <= 0 || corners.size() != size_t(w + 1) * size_t(h + 1)) { shutdown(dev); return; }
         if (tex_.valid() && w == w_ && h == h_ && ++calls_ < checkEvery) return;
         calls_ = 0;
-        uint64_t sig = 1469598103934665603ull;
-        for (float c : corners) { uint32_t b; std::memcpy(&b, &c, 4); sig = (sig ^ b) * 1099511628211ull; }
+        const uint64_t sig = fogHeightsSign(corners);
         if (tex_.valid() && w == w_ && h == h_ && sig == sig_) return;
-        float lo = corners[0], hi = corners[0];
-        for (float c : corners) { lo = std::min(lo, c); hi = std::max(hi, c); }
-        std::vector<uint8_t> px(corners.size());
-        const float range = std::max(hi - lo, 1e-4f);
-        for (size_t i = 0; i < corners.size(); ++i) px[i] = uint8_t(std::lround(std::clamp((corners[i] - lo) / range, 0.0f, 1.0f) * 255.0f));
+        float range[2] = {};
+        const std::vector<uint8_t> px = fogHeightsImage(corners, range);
         gfx::TextureDesc td;
         td.width = w + 1; td.height = h + 1; td.format = gfx::PixelFormat::R8; td.filter = gfx::Filter::Linear;
         td.data = px.data(); td.label = "fog of war ground heights";
         gfx::TextureHandle next = dev.createTexture(td);
         if (!next.valid()) return;                                   // keep the previous one
         shutdown(dev);
-        tex_ = next; w_ = w; h_ = h; sig_ = sig; min_ = lo; range_ = hi - lo;
+        tex_ = next; w_ = w; h_ = h; sig_ = sig; min_ = range[0]; range_ = range[1];
     }
     // Old frames may still sample the texture: wait for the GPU before releasing it (rare: map change / edit).
     void shutdown(gfx::Device& dev) {

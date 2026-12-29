@@ -232,6 +232,22 @@ Microseconds, 4096 slots:
 | write SPFT | 1163 | 482 | 0.41 | 0.27 |
 | read SPFT | 1187 | 344 | 0.29 | 0.25 |
 
+### Fog of war
+
+`fog_look.fdg` has the named looks, reads the block `fogOfWar` of a game and packs a look for the shaders. `fog_field.fdg` fades and blurs the cells,
+and makes the sheet over the map. `VisibilityLook` is the row itself: C++ gives its memory. 38000 checks of random looks, fields and maps gave the same
+bytes, with GCC and with Clang. Microseconds, 256 by 256 cells:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| nothing changed | 39.7 | 10.7 | 0.27 | 0.45 |
+| fade and blur | 504 | 216 | 0.43 | 0.50 |
+| fade | 295 | 56.3 | 0.19 | 0.24 |
+| sheet | 1544 | 767 | 0.50 | 0.83 |
+| read a look | 0.93 | 1.51 | 1.6 | 1.6 |
+
+A look is read once when a game starts. Its 0.6 us more are the text that carries the values from the C++ `Json` to Fledge; they go when `Json` does.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and
