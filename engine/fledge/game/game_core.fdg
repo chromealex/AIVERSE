@@ -46,6 +46,7 @@ use game/originals
 use game/outside
 use game/pairs
 use game/planet_sea_grid
+use game/planet_water
 use game/planets
 use game/pools
 use game/progression
@@ -1491,7 +1492,7 @@ fn spawn_(g: game.Game, type_: int, owner: int, from_pos: vec.V3, under_construc
 	pools.put(g.transform, e, common_components.Transform { pos: pos, prev_pos: pos, yaw: num.zero() })
 	// NEREID sphere seas (map body "nereid"): naval units get a probe and splash / wake events
 	if s!=none&&(t.layer&game_data.LAYER_NAVAL)!=0&&len(g.water_sphere_component.owner)!=0 {
-		outside.nereid_sphere_interactions_attach_sphere_water_actor(g, e, nereid_sphere_interactions.new_sphere_water_actor_options())
+		planet_water.attach(g, e, nereid_sphere_interactions.new_sphere_water_actor_options())
 	}
 	pools.put(g.owner, e, common_components.Owner { player: owner })
 	var u = components.new_unit()
