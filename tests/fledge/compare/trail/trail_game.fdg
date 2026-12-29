@@ -1,0 +1,18 @@
+// The new side of the comparison, for t.cpp.
+use gpu
+use model_texts
+use trail_trial
+use water_looks
+
+@export(trial_cells) fn trial_cells(seed: int) -> [f64] = trail_trial.cells(trail_trial.some_scene(seed))
+@export(trial_seen) fn trial_seen(b, model, view: [f32], half: bool) -> bool = water_looks.box_seen(b, model, view, half)
+
+extern fn _fence(a, b: long) = "test_fence"
+fn _tell(a, b: long) { _fence(a, b) }
+
+@export(trial_run) fn trial_run(seed: int, door: ptr, all: str) -> [long] {
+	let p = split(all, "\r")
+	let t: [model_texts.Source] = []
+	for i in 0..9 { push(t, model_texts.Source { vertex: p[3*i], fragment: p[3*i+1], metal: p[3*i+2] }) }
+	return trail_trial.run(trail_trial.some_scene(seed), gpu.Gpu { door: door }, t[0..5], t[5..9], (a, b) => _tell(a, b))
+}
