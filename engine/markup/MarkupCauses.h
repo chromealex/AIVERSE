@@ -36,6 +36,9 @@ struct CauseReport {
     std::string value(const ExecutionTrace::Value& v) const;
     // Only nodes reachable from actual changes. Other participants' events can share the same tick without being evidence for this field.
     Json json(std::span<const std::string> terms={}) const;
+    // The way back from a change to what it began with. Each line is a key of the table of words and then a name and a value for each thing it
+    // names, `#` before the name of a number, all apart by a line feed; a line that begins with `=` is shown as it is.
+    std::vector<std::string> trail(const Node& change) const;
 };
 
 } // namespace nemi::markup

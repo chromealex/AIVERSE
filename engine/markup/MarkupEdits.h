@@ -108,6 +108,7 @@ std::string historyLine(const HistoryEntry& e);
 
 class EditHistory {
 public:
+    static constexpr std::size_t MaxText=512; // of a target and of a summary
     HistoryEntry* find(std::string_view id) noexcept {
         for(auto& e:entries_)if(e.id==id)return &e;
         return nullptr;

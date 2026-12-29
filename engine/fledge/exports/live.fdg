@@ -1,5 +1,5 @@
-// Calls for edits of a running game (engine/fledge/ObjectEdits.h), for scenes that come in parts (engine/scene/fledge), and for ways and
-// crowds of buildings (engine/toolkit/fledge/BuildingWays.cpp).
+// Calls for edits of a running game (engine/fledge/ObjectEdits.h), for scenes that come in parts (engine/scene/fledge), for ways and
+// crowds of buildings (engine/toolkit/fledge/BuildingWays.cpp) and for worlds of blocks in saves (engine/toolkit/fledge/Voxels.cpp).
 use building_steps
 use building_stream
 use game_data
@@ -9,6 +9,7 @@ use house_report
 use object_patch
 use scene_cells
 use scene_manifest
+use voxel_saves
 
 @export(nemi_fdg_object_edits) fn object_edits(whose: int, payload: str, know: fn(int, str, str) -> long, shape: fn(int, int) -> long, told: fn(str)) -> [long]! {
 	let names: [str] = []
@@ -67,3 +68,7 @@ use scene_manifest
 	let i = house_report.read(house_kit.Row { n, text: names, at: 0, text_at: 0 })
 	return saved ? house_report.saved(i, v, to)? : house_report.told(i, v, to)?
 }
+
+@export(nemi_fdg_voxel_save) fn voxel_save(shape: [long], here, places, ends: [int], bytes: [u8]) -> [long] = voxel_saves.pack_world(shape, here, places, ends, bytes)
+@export(nemi_fdg_voxel_load) fn voxel_load(row: [long], known, most: long) -> [int]? = voxel_saves.unpack_world(row, known, most)
+@export(nemi_fdg_voxel_turns_good) fn voxel_turns_good(row: [long], most: long) -> bool = voxel_saves.turns_good(row, most)

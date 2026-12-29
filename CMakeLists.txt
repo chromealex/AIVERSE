@@ -4853,8 +4853,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_validate tools/meta/validate.cpp)
-    target_link_libraries(nemi_meta_validate PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_validate meta_validate)
 endif()
 
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -4903,8 +4902,7 @@ endif()
 
 # Extended meta service remains host-side, outside deterministic match callbacks.
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_service tools/meta/service_main.cpp)
-    target_link_libraries(nemi_meta_service PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_service meta_service)
 endif()
 # Online backend end to end (docs/online-backend.md): reference server + battle server + meta service + C++ client.
 if(NEMI_BUILD_TESTS AND TARGET nemi_online_tests AND TARGET nemi_battle AND TARGET nemi_server AND TARGET nemi_meta_service

@@ -89,6 +89,22 @@ std::optional<std::vector<int32_t>> unpackVoxelRegion(std::span<const uint8_t> f
     return copiedAs<int32_t>(found);
 }
 
+std::vector<int64_t> packVoxelWorld(std::array<int64_t, 4> shape, std::span<const int32_t> here, std::span<const int32_t> places, std::span<const int32_t> ends,
+                                    std::span<const uint8_t> from) {
+    ThreadMemory memory;
+    return copiedAs<int64_t>(nemi_fdg_voxel_save(items(std::span(shape)), given(here), given(places), given(ends), given(from)));
+}
+std::optional<std::vector<int32_t>> unpackVoxelWorld(std::span<const int64_t> row, size_t known, size_t most) {
+    ThreadMemory memory;
+    fl_arr_int found{};
+    if (nemi_fdg_voxel_load(given(row), int64_t(known), int64_t(most), &found) != 0) return {};
+    return copiedAs<int32_t>(found);
+}
+bool voxelTurnsGood(std::span<const int64_t> row, size_t most) {
+    BriefMemory memory;
+    return nemi_fdg_voxel_turns_good(given(row), int64_t(most));
+}
+
 #define VOXEL_WORK(w) given((w).kinds), given((w).meets), (w).fallWait, {(w).what, (w).self}, {(w).set, (w).self}, {(w).later, (w).self}
 void voxelTurn(const VoxelWork& w, int32_t x, int32_t y, int32_t z) {
     BriefMemory memory;
