@@ -7,6 +7,7 @@ use game/match_run
 use game/match_setup
 use game/rule_scripts
 use lab_rules
+use template_rules
 use bake_files
 
 fn _file(path: str) -> str! = str(fs.read(path, 0, fs.info(path)?.size)?)
@@ -66,7 +67,7 @@ fn main() {
 	let a = args()
 	let seconds = int(a[3])
 	let s = rule_scripts.scripts()
-	if len(a)>4&&a[4]=="lab" { lab_rules.register(s) }
+	if len(a)>4&&a[4]!="-" { if a[4]=="lab" { lab_rules.register(s) } else if !template_rules.register(s, a[4]) { fail("unknown rules "+a[4]) } }
 	let w = match_setup.Wish {
 		rules: _file(a[0])?, map_: _file(a[1])?, seed: u64(a[2]), rate: 20, ways: -1, host: none, script: s, delay: 2, record: true,
 		role: match_run.Role.Offline

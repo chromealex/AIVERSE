@@ -22,7 +22,7 @@ Mended on the way: the checksum of a match with rules in Fledge was always the s
 so saves of the old engine could not be read; the systems of scripts were not in the match, because the rules came after its setup.
 In what had landed before: native cooldowns were always counted as there, which gave games with commands of their own another version of the save.
 
-NOT RUN: `carrying_over.fdg` against C++, commands of a game against C++, other templates (running), the group teleport test
+NOT RUN: commands of a game against C++, the group teleport test
 (`fid_group_teleport_chronosphere_and_recall`: a save of step 60 does not load, reason not known), `planet_matches_deterministic_and_replay` (the lab
 ended early), float mode, Metal, WebAssembly, MSVC, macOS, iOS, Android, `check_feature.py`.
 
