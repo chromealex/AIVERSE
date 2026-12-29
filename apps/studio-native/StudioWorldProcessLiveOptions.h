@@ -1,4 +1,5 @@
 #pragma once
+#include "apps/editor/fledge/EditorOps.h"
 #include "engine/data/Json.h"
 
 namespace nemi::studio {
@@ -28,33 +29,14 @@ struct StudioWorldProcessLiveOptions {
         {"liveSociety",&StudioWorldProcessLiveOptions::society},
         {"liveForest",&StudioWorldProcessLiveOptions::forest}
     };
+    // Checked in apps/editor/fledge/studio_layers.fdg.
     StudioWorldProcessLiveOptions patched(const Json& params) const {
+        const auto changed=fledge::editorStep("studio_layers","live",params)["result"];
         auto next=*this;
-        if(params.has("layer")){
-            if(!params["layer"].isString())throw std::runtime_error("EVOLVE layer must be a string");
-            const auto v=params.getStr("layer");
-            if(v!="combined"&&v!="fertility"&&v!="pollution"&&v!="succession"&&v!="durability"&&v!="off")
-                throw std::runtime_error("Invalid EVOLVE layer");
-            next.layer=v;
-        }
-        if(params.has("granularCellCm")){
-            const auto& v=params["granularCellCm"];
-            const auto n=v.integer(-1);
-            if(!v.isNumber()||n<0||n>10000||(n>0&&n<10)||v.fx()!=Real::fromInt(n))
-                throw std::runtime_error("GRANULAR diagnostic cell size must be 0 or integer 10..10000 cm");
-            next.granularCellCm=int32_t(n);
-        }
-        if(params.has("aetherLayer")){
-            if(!params["aetherLayer"].isString())throw std::runtime_error("AETHER layer must be a string");
-            const auto v=params.getStr("aetherLayer");
-            if(v!="off"&&v!="smoke"&&v!="toxin"&&v!="oxygen")throw std::runtime_error("Invalid AETHER layer");
-            next.aetherLayer=v;
-        }
-        for(const auto& flag:flags)if(params.has(flag.key)){
-            if(params[flag.key].type()!=Json::Type::Bool)
-                throw std::runtime_error(std::string(flag.key)+" must be boolean");
-            next.*(flag.member)=params.getBool(flag.key);
-        }
+        next.layer=changed.getStr("layer",layer);
+        next.aetherLayer=changed.getStr("aetherLayer",aetherLayer);
+        next.granularCellCm=int32_t(changed.getInt("granularCellCm",granularCellCm));
+        for(const auto& flag:flags)if(changed.has(flag.key))next.*(flag.member)=changed.getBool(flag.key);
         return next;
     }
     Json json() const {
