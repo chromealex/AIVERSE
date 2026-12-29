@@ -4,6 +4,7 @@ use amounts
 use document_paths as paths
 use game_data as data
 use ops
+use planet_ops
 
 fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "map."+what, with)
 
@@ -70,6 +71,7 @@ fn letter_of(kind: str) -> str! {
 }
 
 fn _paint(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "body") { return planet_ops.paint(a)? }
 	let kind = ops.text_param(a, "kind", "")
 	let letter = letter_of(kind)?
 	let s = shape(a)?

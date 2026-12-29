@@ -11,6 +11,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | The online service of a game: requests for accounts, saves, boards, queues and parties, what an answer means, how far the servers are | `engine/fledge/online.fdg` | C++ of `engine/net/online/Online.cpp`, but for the way out, callbacks and threads |
 | A video that plays: when a picture is decoded, which one is shown, loops and jumps | `engine/fledge/video_player.fdg` | C++ of `engine/video/VideoPlayer.cpp`, but for the file, the decoder and its thread |
 | A match in step with the server: which ticks are confirmed, running ahead, going back, catching up, checksums, the result | `engine/fledge/net_rollback.fdg`, `net_pace.fdg` | C++ of `engine/net/Rollback.cpp`, but for the simulation, its saved states, commands and callbacks |
+| The client of a match server: when it greets, asks for a new connection or gives up, the way there and back, how a pause and its edits go to all, when the result is told | `engine/fledge/net_client.fdg` | C++ of `engine/net/NetClient.cpp`, but for the connection, the messages with their texts, the session and the simulation |
 | Connections over UDP, open and encrypted: one end, and a server that lets clients in | `engine/fledge/net_channel.fdg`, `net_end.fdg`, `net_door.fdg` | `engine/net/Udp.cpp`, `SecureUdp.cpp`; sockets, addresses and locks are in `engine/net/NetEnd.cpp` |
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
@@ -332,5 +333,6 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - Apple: a small request 0.94 to 1.29 ms (0.91 to 1.22), a large one 1.44 to 1.65 ms (1.24 to 1.35), an AR frame 11.1 to 11.6 µs (9.8 to 10.1).
 - Camera: a picture through 221 ns (155), JPEG 12.7 µs (11.4). Plain sound of a movie 7.7 µs (6.6).
 - Online service: a request with its answer about 1.25 times the time of the C++, some microseconds.
+- Client of a match: about 0.2 µs more for a frame.
 - gRPC channel: about 0.1 µs more for one `poll()`.
 - gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.

@@ -128,4 +128,17 @@ mended. Not run: Studio, tests_editor, a build that ends well.
 
 The test `nemibuild_content_skips_wgslpack` looked for a function that stage 84 had moved to `game_sources.fdg`; it looks there now.
 
-Next step: planets, generators of maps, materials after `fs.is_link` of Fledge.
+## Stage 107: planets, their forests, the generator of maps
+
+`planet_ops.fdg` (planet_info, planet_forest_*, and what terrain_sculpt, terrain_paint, terrain_material and terrain_detail do with `body`) and
+`gen_ops.fdg` (gen_presets, map_generate, map_generation_disable). `PlanetOps.cpp` keeps the globe under a brush, `GenOps.cpp` runs the
+generator of the engine, `PlanetForestDocument.h` checks a forest. The replacing of operations at start (`wrap`) is gone. For documents without
+a workspace there is `changePlanetForest`; the tests of Studio use it.
+
+Checked: 3,600 random calls, old server against new, with the whole map after each call and all files. The same but for what is meant:
+- a brush that fails changes nothing now; before, it left an empty step to undo and a map marked as changed;
+- map_generation_disable answered `true` where it says {"ok": true} now;
+- the summary of map_generate shows a negative seed as it was given; with two mistakes in one call another one is named.
+MCP tests of planets, terrain and the registry pass with the new server. Not run: Studio with its tests, tests_editor.
+
+Next step: rules_prune, softlock, playtests, time travel; materials after `fs.is_link` of Fledge.
