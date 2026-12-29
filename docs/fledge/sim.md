@@ -355,6 +355,10 @@ Networks: 17 of `tests/neural/fixtures` with four settings and random numbers gi
 bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
 a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
 
+Turns of characters to think, their plans with the look of a debugger, and groups with a board, a plan and offices: 1,500 random worlds of 30 ticks (1.45 million
+lines), the same answers and the same bytes of every save after every tick, also with damaged saves, budgets of older versions and settings that make no sense
+(`tests/fledge/lab_minds/compare.sh turns_plans_groups`).
+
 Hits, weapons, shots, a shooting range, impacts in order, bags and the motion of characters as systems on `ecs_world.fdg`: 1,800 random matches in each number
 mode (about 55,000 ticks), the same components, queues, saves, sums and calls after every tick, with damaged saves and settings that make no sense.
 
@@ -467,6 +471,14 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/mechanics/AiTreatyPolicy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/AiSocialPolicy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/Locomotion.h`: `motion_world.fdg`
+- `libraries/include/nemilib/BehaviorBudgetEcs.h`: `mind_turns.fdg`
+- `libraries/include/nemilib/BehaviorSimulationLodEcs.h`: `mind_turns.fdg`
+- `libraries/include/nemilib/BehaviorEcs.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorIdentity.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorTraceEcs.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorBlackboardEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/BehaviorGroupEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/BehaviorOrganizationEcs.h`: `mind_groups.fdg`
 - `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
 - `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`
 - `engine/physis/Physis.h`: `nature_world.fdg`

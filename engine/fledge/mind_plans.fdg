@@ -1,4 +1,4 @@
-// What characters do next, for a whole world (nemilib/BehaviorEcs.h, BehaviorIdentity.h, BehaviorAuthoredEcs.h, BehaviorTraceEcs.h). The game says what each of them
+// What characters do next, for a whole world (nemilib/BehaviorEcs.h, BehaviorIdentity.h, BehaviorTraceEcs.h). The game says what each of them
 // sees and wants; in its turn each gets one proposal, and whoever carries out commands takes it once, in the same tick. The rules are in plans.fdg.
 //
 // GPU-TWIN: exempt. The search of each character is of another size, and what a debugger sees is the order of its steps.
@@ -25,9 +25,16 @@ struct MindPlan {
 	actions: [u64] // 5 each: id and cost, the facts it needs, those it must not have, those it sets, those it clears
 	methods: [u64] // 6 each: id, task, needed facts, others, where its parts begin, how many
 	parts: [u32]
-	nodes: [u32] // 8 each: kind, first child, how many, act; the rest is of no account
-	conditions: [u64] // 4 each: the last two are needed facts and others
+	nodes: [u32] // 8 each, and the same ones in `conditions` with 4 words of 64 bits: `add_node` writes both
+	conditions: [u64]
 	edges: [u32]
+}
+
+// A place of a tree: kind (0 one after the other, 1 the first that can, 2 a condition, 3 an act), where its children begin in `edges`, how many, the act, the facts it
+// needs and those that must not be.
+fn add_node(p: MindPlan, kind, first, many, act: long, yes, no: u64) {
+	for v in [kind, first, many, act, 0, 0, 0, 0] { push(p.nodes, v) }
+	for v in [u64(kind|first<<32), unchecked(u64(many|act<<32)), yes, no] { push(p.conditions, v) }
 }
 
 fn sound_plan(p: MindPlan) -> bool {
@@ -124,6 +131,15 @@ fn identity(all: [MindPlan]) -> u64 {
 	return h
 }
 
+fn _agreed(most, each, period: long, identity: u64) -> MindSchedule {
+	let s = _no_schedule()
+	s.most = most
+	s.each = each
+	s.period = period
+	s.identity = identity
+	return s
+}
+
 // Once for a world, after `turns.share` if there is one budget for all. Each turn keeps the work of the largest plan free, so all plans have fair turns.
 fn install(p: Planner, all: [MindPlan], most, period: long) -> bool {
 	if len(all)==0||len(all)>1024||most<=0||period<=0||p.there { return false }
@@ -136,13 +152,9 @@ fn install(p: Planner, all: [MindPlan], most, period: long) -> bool {
 	}
 	let t = p.turns
 	if each>most||t.shared&&each>t.budget.settings[2+turns.PLANNING] { return false }
-	let s = _no_schedule()
-	s.most = most
-	s.each = each
-	s.period = period
-	s.identity = identity(sorted)
-	p.schedule = s
-	p.own = s
+	let id = identity(sorted)
+	p.schedule = _agreed(most, each, period, id)
+	p.own = _agreed(most, each, period, id)
 	p.there = true
 	p.sharing = t.shared
 	p.plans = sorted
@@ -283,7 +295,7 @@ fn _whole(t: json_tree.Tree, name: str, least: f64) -> long! {
 	return long(x)
 }
 
-// A new look for a debugger; the one before it ends. `config` is null, or says where to stop.
+// A new look for a debugger; the one before it ends. A host that no longer reads it empties `p.watch`. `config` is null, or says where to stop.
 fn watch(p: Planner, config: json_tree.Tree) -> Watch! {
 	let w = new_watch()
 	if config.kind!=json_tree.NOTHING {
@@ -314,7 +326,10 @@ fn _break(w: Watch) {
 }
 
 // The world is another one now: after a save was read or time was turned back.
-fn turned_back(p: Planner) { if len(p.watch)>0 { _break(pop(p.watch)) } }
+fn turned_back(p: Planner) {
+	p.pause = false
+	if len(p.watch)>0 { _break(pop(p.watch)) }
+}
 
 fn _tick(w: Watch, world: ecs_world.World) {
 	if !w.chosen||w.broken||w.caught||w.late { return }
