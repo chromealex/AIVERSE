@@ -4320,9 +4320,7 @@ if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SplatOps.cpp)   # splat_*: scans list/info/convert/preview/place
     target_link_libraries(nemi_editor_core PRIVATE nemi_splat)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
-        apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
-        apps/editor/core/WizardAgent.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/WizardAgent.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_lua)
 endif()
 

@@ -855,6 +855,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str__str) == FL_ALIGNOF(void *));
 typedef struct { AudioFile *ptr; int64_t len; } fl_arr_AudioFile;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AudioFile) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_int_int__str
+#define FL_TYPE_fl_fn_int_int__str
+typedef struct { fl_str (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__str) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int__int
+#define FL_TYPE_fl_fn_int__int
+typedef struct { int32_t (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_str_f32__long
+#define FL_TYPE_fl_fn_str_f32__long
+typedef struct { int64_t (*fn)(void *ctx, fl_str, float); void *ctx; } fl_fn_str_f32__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_f32__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_long_long__void
+#define FL_TYPE_fl_fn_long_long__void
+typedef struct { void (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__void) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_Order
 #define FL_TYPE_fl_arr_Order
 typedef struct { Order *ptr; int64_t len; } fl_arr_Order;
@@ -1144,10 +1164,6 @@ fl_arr_u8 nemi_editor_fdg_picture_averaged(fl_arr_u8 px, int32_t w, int32_t h, i
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_picture_shrunk(fl_arr_u8 px, int32_t w, int32_t h, int32_t to_w, int32_t to_h);
 void nemi_editor_fdg_picture_green_down(fl_arr_u8 px, int32_t w, int32_t h);
-/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-int32_t nemi_editor_fdg_wizard(fl_str part, fl_arr_u8 texts, fl_arr_int spots, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_str nemi_editor_fdg_wizard_skin(fl_arr_u8 px, fl_str key_art, fl_str menu);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_link_path(int32_t kind, fl_str source, fl_str name);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
@@ -1226,6 +1242,8 @@ int32_t nemi_editor_fdg_audio_with_names(fl_str bank, fl_arr_str from, fl_arr_st
 fl_str nemi_editor_fdg_audio_label(int32_t codec, float quality, bool mono, int32_t rate);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_audio_report(fl_arr_str from, fl_arr_str to, fl_arr_str labels, fl_arr_long sizes, fl_arr_str warnings);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_audio_encode(fl_str bank, AudioChoice c, fl_fn_str__long read, fl_fn_void__str head, fl_fn_int_int__str decode, fl_fn_int__int clip, fl_fn_void__ptr pcm, fl_fn_str_f32__long vorbis, fl_fn_str__void put, fl_fn_void__str wrong, fl_fn_str__void keep, fl_fn_long_long__void sizes, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 int32_t nemi_editor_fdg_build_small(fl_str game, fl_str target, fl_str config, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_build_abis(fl_str game, fl_str config, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
@@ -1383,6 +1401,10 @@ bool nemi_editor_fdg_request_changes(fl_str method);
 fl_str nemi_editor_fdg_panel_op_label(fl_str op);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_quoted_files(fl_str text);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_bake_picture_size(int32_t w, int32_t h);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_bake_picture(fl_arr_u8 rgba, int32_t w, int32_t h, float range, bool mask);
 
 #ifdef __cplusplus
 }

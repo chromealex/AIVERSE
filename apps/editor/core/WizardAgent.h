@@ -3,7 +3,8 @@
 // same nemimcp link as the Agent window: connect once, both use it). Agents that can run headless are launched here:
 //   Claude Code  claude -p (stream-json), the nemi MCP tools allowed
 //   Codex CLI    codex exec with the read-only shell sandbox
-// Others (Cursor, Windsurf, Claude Desktop) get the task to paste. The task text is WIZARD_TASK.md in the project.
+// Others (Cursor, Windsurf, Claude Desktop) get the task to paste. The task text is WIZARD_TASK.md in the project (agent_work.fdg).
+// Where the programs are and how they are started: apps/editor/fledge/agent_cli.fdg.
 #pragma once
 #include <atomic>
 #include <condition_variable>
@@ -11,12 +12,8 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include "GameWizard.h"
 
 namespace nemi::editor {
-
-// The task for the agent (Russian + the description verbatim). `idea` = the user's text + texts of the content folder.
-std::string wizardAgentTask(const WizardSpec& spec, const std::string& projectDir, const std::string& templ, const std::string& idea);
 
 bool agentClientCanRun(const std::string& clientId);   // claude-code / codex with the CLI found
 std::string agentCliPath(const std::string& clientId); // its absolute path ("" = not found)

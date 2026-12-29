@@ -1,0 +1,77 @@
+// Operations of the game wizard (docs/game-wizard.md): what can be chosen, what would be made for these answers, and a whole project.
+use game_data as data
+use ops
+use wizard_work
+
+const _ANSWERS = @"{""properties"": {""title"": {""type"": ""string"", ""description"": ""game title (also the project folder and the .nemi name)""}, "+
+	@"""location"": {""type"": ""string"", ""description"": ""parent folder of the project (default ~/NemiProjects)""}, ""artDir"": {""type"": "+
+	@"""string"", ""description"": ""folder with art, models, music, sounds, fonts and .md/.txt texts (a GDD is read as the idea)""}, "+
+	@"""artUrl"": {""type"": ""string"", ""description"": ""link to an image / archive (.zip, .tar.gz) with the content; downloaded with "+
+	@"curl""}, ""idea"": {""type"": ""string"", ""description"": ""what the game is about, any language; empty = the wizard decides""}, "+
+	@"""metaIdea"": {""type"": ""string"", ""description"": ""wishes for the meta game (menus, progression, shop, events), passed to the "+
+	@"agent step""}, ""genre"": {""type"": ""string"", ""description"": ""template id (game_make_options) or 'auto'""}, ""features"": {""type"": "+
+	@"""array"", ""items"": {""type"": ""string""}, ""description"": ""wanted mechanics: economy base army garrison lanes waves territory "+
+	@"heroes spells survival planets 2d casual portrait""}, ""orientation"": {""type"": ""string"", ""enum"": [""auto"", ""landscape"", "+
+	@"""portrait""]}, ""languages"": {""type"": ""array"", ""items"": {""type"": ""string""}}, ""platforms"": {""type"": ""array"", ""items"": {""type"": "+
+	@"""string""}}, ""tutorial"": {""type"": ""string"", ""enum"": [""both"", ""hard"", ""soft"", ""none""], ""description"": ""hard = a step-by-step "+
+	@"tutorial map, soft = one-time hints in matches""}, ""tutorialForced"": {""type"": ""boolean""}, ""tutorialSkippable"": {""type"": "+
+	@"""boolean""}, ""tutorialDim"": {""type"": ""boolean""}, ""levels"": {""type"": ""integer"", ""description"": ""number of levels (0..40)""}, "+
+	@"""mapPreset"": {""type"": ""string"", ""description"": ""map generator preset for levels, 'auto' or 'none' (copies of the base "+
+	@"map)""}, ""mapSize"": {""type"": ""string"", ""enum"": [""auto"", ""small"", ""medium"", ""large""]}, ""bossEvery"": {""type"": ""integer""}, "+
+	@"""difficultyCurve"": {""type"": ""string"", ""enum"": [""easy"", ""normal"", ""hard""]}, ""keepTemplateMaps"": {""type"": ""boolean""}, "+
+	@"""verifyLevels"": {""type"": ""boolean"", ""description"": ""bot matches on the tutorial and a sample of levels""}, "+
+	@"""startResourcesPercent"": {""type"": ""integer""}, ""currencies"": {""type"": ""array"", ""items"": {""type"": ""string""}, ""description"": "+
+	@"""soft currency first, hard second""}, ""upgrades"": {""type"": ""boolean""}, ""shop"": {""type"": ""boolean""}, ""daily"": {""type"": "+
+	@"""boolean""}, ""hints"": {""type"": ""boolean""}, ""xpPerLevel"": {""type"": ""integer""}, ""ads"": {""type"": ""boolean""}, "+
+	@"""interstitialEvery"": {""type"": ""integer""}, ""purchases"": {""type"": ""boolean""}, ""stores"": {""type"": ""array"", ""items"": {""type"": "+
+	@"""string""}}, ""paletteFromArt"": {""type"": ""boolean""}, ""brandingFromArt"": {""type"": ""boolean""}, ""seed"": {""type"": ""integer"", "+
+	@"""description"": ""0 = from the title and the idea""}, ""studio"": {""type"": ""string""}, ""version"": {""type"": ""string""}, ""ai"": "+
+	@"{""type"": ""object"", ""description"": ""the game's own texts per language (an agent writes it): {tagline, intro: {lang: text}, "+
+	@"types / resources / currencies / upgrades: {id: {lang: text}}, levels: [{lang: text}]}""}}}"
+
+fn _options(a: ops.Ask) -> data.Node! {
+	let dir = ops.answer(a)??data.nothing()
+	if dir.kind!=data.TEXT { return ops.hand_over("ask", "wizard.templates", data.nothing()) }
+	let out = wizard_work.catalog(dir.text)?
+	data.put(out, "summary", data.text_of($"{len(data.member(out, "templates").items)} шаблонов для мастера"))
+	return ops.result(out)
+}
+
+fn _plan(a: ops.Ask) -> data.Node! {
+	let dir = ops.answer(a)??data.nothing()
+	if dir.kind!=data.TEXT { return ops.hand_over("ask", "wizard.templates", data.nothing()) }
+	return ops.result(wizard_work.plan(wizard_work.answers(a.params)?, dir.text)?)
+}
+
+fn _make(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return ops.result(made) }
+	return ops.hand_over("ask", "wizard.make", wizard_work.answers(a.params)?)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "game_make_options"
+			about: @"The game wizard (""Сделать игру""): what can be chosen for game_make — templates with their mechanics and orientation, "+
+				@"features, tutorial modes, map presets and sizes, stores, platforms, languages, and the default answers."
+			schema: "{\"properties\": {}}", needs: "", run: _options
+		},
+		ops.Op {
+			name: "game_make_plan"
+			about: @"What game_make would make for these answers, without writing files: the template and why (from the idea's words, the "+
+				@"features, the orientation; the seed breaks ties), the tutorial shape (economy / garrison / generic), the level generator, "+
+				@"meta parts."
+			schema: _ANSWERS, needs: "", run: _plan
+		},
+		ops.Op {
+			name: "game_make"
+			about: @"Make a whole game project from a few answers and open it: a template picked by the idea, the user's art / models / music / "+
+				@"sounds / fonts from artDir or artUrl (models and sprites on the types they are named after, music by name into playlists, "+
+				@"the key art into the splash, an icon, UI colours), a step-by-step hard tutorial map built from the rules (only the needed "+
+				@"commands pass, the enemy waits), one-time hints in matches, generated levels with stars and rewards, the meta screens (home, "+
+				@"levels, upgrades that buff the match, shop, daily reward, profile, settings, result), purchases / ads when asked, language "+
+				@"files, a check with bots, WIZARD.md and the .nemi. Takes up to a minute (bot checks); verifyLevels false is faster."
+			schema: _ANSWERS, needs: "", run: _make
+		},
+	]
+}

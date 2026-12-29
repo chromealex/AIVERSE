@@ -284,7 +284,7 @@ fn _list_part(answer: data.Node, name: str) -> data.Node {
 	return out
 }
 
-fn close(g: Game) -> str {
+fn texts_of(g: Game) -> data.Node {
 	let texts = data.new_object()
 	for key in keys(g.texts) {
 		let by = data.new_object()
@@ -292,8 +292,7 @@ fn close(g: Game) -> str {
 		push(texts.names, key)
 		push(texts.items, by)
 	}
-	data.put(g.answer, "texts", texts)
-	return data.write(g.answer)
+	return texts
 }
 
 fn set_rule(g: Game, name: str, value: data.Node) {

@@ -7,7 +7,7 @@ améliorations, boutique, récompense quotidienne, profil, réglages, résultat)
 identité visuelle et une vérification par des bots. Tout ce qu’il écrit, ce sont des données de jeu ordinaires, modifiables
 ensuite.
 
-Code : `apps/editor/core/GameWizard*.cpp` (sans UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Code : `apps/editor/fledge/wizard_*.fdg` (sans UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (la page du hub). Kit d’exécution copié dans chaque jeu : `tools/wizard/kit/` (Lua + RmlUi, voir son README).
 
 ## Réponses (`WizardSpec`, toutes facultatives)
