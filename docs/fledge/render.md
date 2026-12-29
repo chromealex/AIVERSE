@@ -1101,6 +1101,22 @@ of a grid, 661 views lit).
 
 `GPU-TWIN`: `engine/compute/shaders/probe_light.fdg`. `SIMD: exempt`: a few numbers for each call.
 
+### Fine relief that rays follow
+
+`relief_heights.fdg` has the pictures of heights: made from normals before the model is on the card or later, whether they still belong to the normals,
+which ones the card shows, the numbers for the shader, what stays here for rays of light. `relief_models.fdg` makes heights, normals and rays from a graph, says
+which draws may use them, finds flat pieces, patches and clusters of a model again and keeps the texts for the shaders. `relief_frame.fdg` has a frame:
+whether it shows the same surfaces as the one before, their lists for `relief_history.fdg` and `relief_pixels.fdg`, the plans of pixels, what a view may spend
+on rays, drawing with 2 or 4 pixels along each side. `snow_coat.fdg` is snow on a material, `texture_run.fdg` draws a whole graph of textures here.
+
+Compared with the C++ on random and spoiled input: 20,000 models with pictures, 20,000 frames and coats, 6,000 graphs of relief, 8,000 models with
+clusters, 12,000 pairs of frames with surfaces, 2,000 graphs of textures, 48 texts of shaders. All the same. Not tried: a real card. Not measured: speed.
+
+Differences: a program has one graphics card, so nothing asks which one a picture is on. A model that draws parts of another one points to it (`of`) and has
+no copies of its pictures. A surface whose shader steps are those of another graph cannot be written down any more.
+
+`GPU-TWIN`: the shaders of MACRO rays. `SIMD: exempt`: a few numbers for each surface.
+
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
@@ -1133,20 +1149,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/GiUpdateScheduler.h`: `gi_queue.fdg`
 - `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
 - `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
-- `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
-- `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
-- `engine/render/MacroGpuScreen.cpp`: `macro_tiles.fdg`
-- `engine/render/MacroGpuScreen.h`: `macro_tiles.fdg`
-- `engine/render/MacroReplayFairness.h`: `macro_tiles.fdg`
-- `engine/render/MacroScreenDemand.h`: `macro_tiles.fdg`
-- `engine/render/MacroScreenTiles.h`: `macro_tiles.fdg`
-- `engine/render/MacroTileCapture.h`: `macro_sites.fdg`
-- `engine/render/MacroTileComposition.h`: `macro_sites.fdg`
-- `engine/render/MacroTileFeather.h`: `macro_sites.fdg`
-- `engine/render/MacroTileReplay.h`: `macro_tiles.fdg`
-- `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`ue.fdg`
-- `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
-- `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
 - `engine/render/LumaWeaveDdgiAdaptiveBudget.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiAtlas.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiCascadeCompose.h`: `probe_rooms.fdg`
@@ -1171,3 +1173,99 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaWeaveDdgiVolume.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiVolumeRuntime.h`: `probe_rooms.fdg`
 - `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
+- `engine/render/Macro.cpp`: `macro_plan.fdg`
+- `engine/render/Macro.h`: `macro_plan.fdg`
+- `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
+- `engine/render/MacroAnalytic.h`: `macro_optics.fdg`
+- `engine/render/MacroAppearance.cpp`: `macro_look.fdg`
+- `engine/render/MacroAppearance.h`: `macro_look.fdg`
+- `engine/render/MacroAppearanceShared.h`: `macro_look.fdg`
+- `engine/render/MacroBoundedReliefSearch.h`: `relief_rays.fdg`
+- `engine/render/MacroCoating.h`: `macro_optics.fdg`
+- `engine/render/MacroCombinedReliefRay.h`: `relief_rays.fdg`
+- `engine/render/MacroComposite.h`: `relief_rays.fdg`
+- `engine/render/MacroCrystal.h`: `crystal.fdg`
+- `engine/render/MacroFlat.h`: `macro_profile.fdg`
+- `engine/render/MacroFocus.cpp`: `lens_focus.fdg`
+- `engine/render/MacroFocus.h`: `lens_focus.fdg`
+- `engine/render/MacroFrustumEstimate.h`: `grain_count.fdg`
+- `engine/render/MacroGpuScreen.cpp`: `macro_tiles.fdg`
+- `engine/render/MacroGpuScreen.h`: `macro_tiles.fdg`
+- `engine/render/MacroGrains.cpp`: `grain_rays.fdg`
+- `engine/render/MacroHistoryProgram.h`: `relief_models.fdg`
+- `engine/render/MacroMaterial.h`: `relief_heights.fdg`
+- `engine/render/MacroMaterialAuthoring.h`: `relief_heights.fdg`
+- `engine/render/MacroMaterialBlock.h`: `macro_profile.fdg`
+- `engine/render/MacroMicroOptics.h`: `macro_optics.fdg`
+- `engine/render/MacroMicroShadow.h`: `macro_optics.fdg`
+- `engine/render/MacroMicrofacet.h`: `macro_optics.fdg`
+- `engine/render/MacroNormal.cpp`: `macro_relief.fdg`
+- `engine/render/MacroNormal.h`: `macro_relief.fdg`
+- `engine/render/MacroNormalBake.h`: `relief_heights.fdg`
+- `engine/render/MacroOptics.cpp`: `macro_optics.fdg`
+- `engine/render/MacroProfile.cpp`: `macro_profile.fdg`
+- `engine/render/MacroProjectedDetail.h`: `screen_needs.fdg`
+- `engine/render/MacroRasterSampling.h`: `relief_frame.fdg`
+- `engine/render/MacroRayGrainVisibility.h`: `grain_rays.fdg`
+- `engine/render/MacroRayReliefVisibility.h`: `relief_rays.fdg`
+- `engine/render/MacroRays.h`: `relief_rays.fdg`
+- `engine/render/MacroReliefGpu.h`: `relief_heights.fdg`
+- `engine/render/MacroReliefRay.h`: `relief_rays.fdg`
+- `engine/render/MacroReliefRays.cpp`: `relief_rays.fdg`
+- `engine/render/MacroReliefVisibility.h`: `relief_rays.fdg`
+- `engine/render/MacroReplayFairness.h`: `macro_tiles.fdg`
+- `engine/render/MacroResidentNormalBake.h`: `relief_heights.fdg`
+- `engine/render/MacroResidualReliefRay.h`: `relief_rays.fdg`
+- `engine/render/MacroRigidMotion.h`: `relief_frame.fdg`
+- `engine/render/MacroScreen.cpp`: `macro_screen.fdg`
+- `engine/render/MacroScreen.h`: `macro_screen.fdg`
+- `engine/render/MacroScreenDemand.h`: `macro_tiles.fdg`
+- `engine/render/MacroScreenNeeds.cpp`: `screen_needs.fdg`
+- `engine/render/MacroScreenResolve.h`: `macro_screen.fdg`
+- `engine/render/MacroScreenTiles.cpp`: `screen_tiles.fdg`
+- `engine/render/MacroScreenTiles.h`: `macro_tiles.fdg`
+- `engine/render/MacroSelectedCommands.h`: `selected_draws.fdg`
+- `engine/render/MacroSnowDepthCoating.h`: `snow_coat.fdg`
+- `engine/render/MacroSnowOpticalWeight.h`: `snow_coat.fdg`
+- `engine/render/MacroSnowpackBridge.h`: `snow_coat.fdg`
+- `engine/render/MacroSurface.cpp`: `macro_surface.fdg`
+- `engine/render/MacroSurface.h`: `macro_surface.fdg`
+- `engine/render/MacroSurfaceGraph.h`: `relief_models.fdg`
+- `engine/render/MacroSurfaceGraphMetric.h`: `relief_graph.fdg`
+- `engine/render/MacroSurfaceRayBinding.h`: `relief_models.fdg`
+- `engine/render/MacroSurfaceRayCalls.h`: `relief_history.fdg`
+- `engine/render/MacroSurfaceRayClusterHistory.h`: `relief_history.fdg`
+- `engine/render/MacroSurfaceRayClusterIndices.h`: `relief_pieces.fdg`
+- `engine/render/MacroSurfaceRayHistory.cpp`: `relief_frame.fdg`
+- `engine/render/MacroSurfaceRayHistory.h`: `relief_frame.fdg`
+- `engine/render/MacroSurfaceRayPieces.cpp`: `relief_pieces.fdg`
+- `engine/render/MacroSurfaceRayPlanarModel.h`: `relief_models.fdg`
+- `engine/render/MacroSurfaceRayPlanarReplay.h`: `relief_pixels.fdg`
+- `engine/render/MacroSurfaceRayPlanarResolve.h`: `relief_pixels.fdg`
+- `engine/render/MacroSurfaceRayPlanarSchedule.h`: `relief_budget.fdg`
+- `engine/render/MacroSurfaceRayProgram.h`: `relief_graph.fdg`
+- `engine/render/MacroSurfaceRayRasterBudget.h`: `relief_frame.fdg`
+- `engine/render/MacroSurfaceRayReintersection.h`: `relief_graph.fdg`
+- `engine/render/MacroSurfaceRaySources.h`: `relief_models.fdg`
+- `engine/render/MacroSurfaceRayStrataProof.h`: `relief_models.fdg`
+- `engine/render/MacroSurfaceRayText.h`: `relief_graph.fdg`
+- `engine/render/MacroSurfaceRayTransition.h`: `relief_graph.fdg`
+- `engine/render/MacroSurfaceRayTriangleLargeBudget.h`: `relief_budget.fdg`
+- `engine/render/MacroSurfaceRayTriangleLargeResolve.h`: `relief_pixels.fdg`
+- `engine/render/MacroSurfaceRayTriangleReplay.h`: `relief_pixels.fdg`
+- `engine/render/MacroSurfaceRayTriangleResolve.h`: `relief_pixels.fdg`
+- `engine/render/MacroSurfaceRayVirtualBvh.h`: `relief_pieces.fdg`
+- `engine/render/MacroSurfaceRayVirtualPage.h`: `relief_pieces.fdg`
+- `engine/render/MacroSurfaceRays.cpp`: `relief_graph.fdg`
+- `engine/render/MacroTemporalReceivers.h`: `relief_frame.fdg`
+- `engine/render/MacroTemporalStamp.h`: `relief_frame.fdg`
+- `engine/render/MacroTileCapture.h`: `macro_sites.fdg`
+- `engine/render/MacroTileComposition.h`: `macro_sites.fdg`
+- `engine/render/MacroTileFeather.h`: `macro_sites.fdg`
+- `engine/render/MacroTileModel.h`: `macro_tiles.fdg`
+- `engine/render/MacroTileReplay.h`: `macro_tiles.fdg`
+- `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`
+- `engine/render/MacroUploadedRelief.h`: `relief_heights.fdg`
+- `engine/render/MacroVirtualPoints.cpp`: `macro_points.fdg`
+- `engine/render/MacroVirtualPoints.h`: `macro_points.fdg`
+- `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`

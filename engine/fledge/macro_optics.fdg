@@ -78,15 +78,18 @@ value struct MacroPack {
 	good: bool
 }
 
-fn _pack(seed: long, u, v: f32) -> MacroPack {
+// Nothing yet: `good` is false.
+fn empty_pack(seed: long, u, v: f32) -> MacroPack {
 	let zero = vec4(0.0, 0.0, 0.0, 0.0)
 	return MacroPack { metric: vec4(u, v, 0.0, 0.0), detail: zero, grain: zero, shape: zero, view: zero, pigment: zero, seed: long(seed), bands: 0, tier: 0, layer: 0,
 		good: false }
 }
 
+fn seed_of(p: profile.MacroMaterial) -> long = lattice.seed(p.seed, 0)
+
 // Colour, light and coat. `domain` is the number of the surface.
 fn pack_look(p: profile.MacroMaterial, domain: u64) -> MacroPack {
-	var out = _pack(0, 0.0, 0.0)
+	var out = empty_pack(0, 0.0, 0.0)
 	if !_on(p)||!_looks(p) { return out }
 	var scale = f64(p.first)
 	var strength = 1.0
@@ -98,7 +101,7 @@ fn pack_look(p: profile.MacroMaterial, domain: u64) -> MacroPack {
 		scale *= 0.5
 		bands += 1
 	}
-	out = _pack(lattice.seed(p.seed, domain), 0.0, 0.0)
+	out = empty_pack(lattice.seed(p.seed, domain), 0.0, 0.0)
 	out.metric = vec4(p.tile_u, p.tile_v, p.first, p.least)
 	out.detail = vec4(p.contrast, p.chroma, p.persist, f32(sum))
 	out.bands = _word(bands, p.pattern, byte(p.roughness), byte(p.stretch))
@@ -111,10 +114,10 @@ fn pack_look(p: profile.MacroMaterial, domain: u64) -> MacroPack {
 
 // The same with the numbers of the grains for a view: the way to the eye, or that all rays go that way.
 fn pack_grains(p: profile.MacroMaterial, to_eye: vec3, flat, zero_to_one: bool) -> MacroPack {
-	if !look.grains_shown(p)||!_finite3(to_eye)||abs(dot(to_eye, to_eye)-1.0)>0.001 { return _pack(0, 0.0, 0.0) }
+	if !look.grains_shown(p)||!_finite3(to_eye)||abs(dot(to_eye, to_eye)-1.0)>0.001 { return empty_pack(0, 0.0, 0.0) }
 	var out = pack_look(p, 0)
 	if !out.good {
-		out = _pack(lattice.seed(p.seed, 0), p.tile_u, p.tile_v)
+		out = empty_pack(lattice.seed(p.seed, 0), p.tile_u, p.tile_v)
 		out.tier = long(p.detail)
 	}
 	out.layer = (long(out.layer)>>8)*256+long(p.layout>=2 ? p.layout : 0)
