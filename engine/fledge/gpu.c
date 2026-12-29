@@ -18,6 +18,7 @@ typedef struct {
 
 typedef struct NemiGpuDoor {
     int64_t (*call)(struct NemiGpuDoor *, int32_t op, int64_t a, int64_t b, const NemiGpuMore *);
+    int64_t *list;            // of commands, see gpu_list.fdg; one that takes nothing if the device has none
 } NemiGpuDoor;
 
 NEMI_GPU(int64_t, ask)(NemiGpuDoor *d, int32_t op, int64_t a, int64_t b) { return d->call(d, op, a, b, 0); }
@@ -55,6 +56,10 @@ NEMI_GPU(float, float)(int64_t v) {
     memcpy(&x, &w, 4);
     return x;
 }
+NEMI_GPU(void *, list)(NemiGpuDoor *d) { return d->list; }
+NEMI_GPU(int64_t, get)(const int64_t *list, int32_t i) { return list[i]; }
+NEMI_GPU(void, set)(int64_t *list, int32_t i, int64_t v) { list[i] = v; }
+NEMI_GPU(void, fill)(int64_t to, const void *data, int64_t bytes) { memcpy((void *)(intptr_t)to, data, (size_t)bytes); }
 NEMI_GPU(int64_t, address)(void *p) { return (int64_t)(intptr_t)p; }
 NEMI_GPU(void *, none)(void) { return 0; }
 NEMI_GPU(int64_t, two)(NemiGpuDoor *d, int32_t op, const int64_t *row, const uint32_t *words, const void *data, int64_t bytes) {

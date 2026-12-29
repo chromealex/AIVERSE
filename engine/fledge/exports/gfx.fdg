@@ -204,6 +204,10 @@ use virtual_prefetch
 	return gpu_check.read_into(gpu.Gpu { door }, ticket, to)
 }
 
+@export(nemi_fdg_gpu_steps) fn gpu_steps(door: ptr, rows: [long]) -> int {
+	return gpu_check.steps(gpu.Gpu { door }, rows)
+}
+
 @export(nemi_fdg_gpu_draws) fn gpu_draws(door: ptr, n: int) -> long {
 	return gpu_check.many_draws(gpu.Gpu { door }, n)
 }
