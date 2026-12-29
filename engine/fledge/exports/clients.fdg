@@ -3,17 +3,24 @@ use actor_hands
 use actor_screen
 use actor_touch
 use battle_report
+use city_deals
 use city_load
+use client_card
+use client_marks
+use game_data
+use game_rows
 use headless_report
 use hero_duel
 use match_file
 use pad_cursor
 use place_bot
+use place_config
 use place_door
 use place_link
 use place_report
 use pulse_route
 use real
+use zip_store
 
 @export(nemi_fdg_door_guest) fn door_guest(name, out: [u8]) -> int {
 	return place_door.guest(name, out)
@@ -243,3 +250,33 @@ use real
 @export(nemi_fdg_match_profile) fn match_profile(names: [str], ns: [long], ticks: long) -> str { return headless_report.profile(names, ns, ticks) }
 @export(nemi_fdg_match_group) fn match_group(kind: str, planet: bool, n: [long], ms: f64) -> str { return headless_report.group(kind, planet, n, ms) }
 @export(nemi_fdg_match_player) fn match_player(name: str, n: [long], resources: [str]) -> str { return headless_report.player(name, n, resources) }
+
+@export(nemi_fdg_card_pages) fn card_pages(used: [str], wanted: str) -> [str] { return client_card.pages(used, wanted) }
+@export(nemi_fdg_card_name) fn card_name(page: str) -> str { return client_card.name(page) }
+@export(nemi_fdg_card_back) fn card_back(page: str) -> str { return client_card.back(page) }
+@export(nemi_fdg_card_cells) fn card_cells(columns: int, at: [int]) -> [int] { return client_card.cells(columns, at) }
+@export(nemi_fdg_card_cell) fn card_cell(column, row, columns: int) -> str { return client_card.cell_style(column, row, columns) }
+@export(nemi_fdg_card_size) fn card_size(rows: int) -> str { return client_card.card_style(rows) }
+
+@export(nemi_fdg_mark_frame) fn mark_frame(x0, y0, x1, y1, k: f32) -> str { return client_marks.frame(x0, y0, x1, y1, k) }
+@export(nemi_fdg_mark_counter) fn mark_counter(x, y, k: f32) -> str { return client_marks.counter(x, y, k) }
+@export(nemi_fdg_mark_button) fn mark_button(x, y, wide, high, k: f32) -> str { return client_marks.button(x, y, wide, high, k) }
+@export(nemi_fdg_mark_flag) fn mark_flag(x, y, k: f32, colour: vec3) -> [str] { return client_marks.flag(x, y, k, colour) }
+@export(nemi_fdg_mark_strokes) fn mark_strokes(rows: [f32], k: f32, colour: vec3) -> [str] { return client_marks.strokes(rows, k, colour) }
+@export(nemi_fdg_mark_ring) fn mark_ring(x, y, k: f32, goes: bool) -> str { return client_marks.ring(x, y, k, goes) }
+@export(nemi_fdg_mark_sent) fn mark_sent(x, y, wide, high, k: f32, valid, good: bool) -> str { return client_marks.sent(x, y, wide, high, k, valid, good) }
+@export(nemi_fdg_mark_line) fn mark_line(x0, y0, x1, y1, k: f32) -> str { return client_marks.line(x0, y0, x1, y1, k) }
+@export(nemi_fdg_mark_hint) fn mark_hint(x, y, wide, high, k, below: f32, still: bool) -> str { return client_marks.hint(x, y, wide, high, k, below, still) }
+
+fn _scene(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc { return game_rows.Doc { text: texts, plain: texts, rows: spots } }
+@export(nemi_fdg_place_settings) fn place_settings(texts: [u8], spots: [game_data.TextSpot]) -> [f32]! { return place_config.read(_scene(texts, spots)) }
+@export(nemi_fdg_place_delivery) fn place_delivery(texts: [u8], spots: [game_data.TextSpot], ticks: int) -> [int]! {
+	return place_config.delivery(_scene(texts, spots), ticks)
+}
+
+@export(nemi_fdg_city_deals) fn city_deals_at(kind, business: str, door: city_deals.DealDoor, wares: [city_deals.DealWare], names: [str], deals: [city_deals.Deal]) -> [str] {
+	return city_deals.choices(kind, business, door, wares, names, deals)
+}
+@export(nemi_fdg_city_door) fn city_door(far: [long], reach: long) -> int { return city_deals.nearest(far, reach) }
+
+@export(nemi_fdg_zip_pack) fn zip_pack(names: [str], files: [u8], sizes: [int]) -> [u8] { return zip_store.pack(names, files, sizes) }

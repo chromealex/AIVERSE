@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/mechanics/world/ChunkStreamer.h"
 #include "engine/data/Json.h"
+#include <map>
 #include <string>
 
 namespace nemi::world {

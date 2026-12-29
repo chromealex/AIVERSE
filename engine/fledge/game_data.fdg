@@ -49,7 +49,8 @@ fn new_object() -> Node {
 	return _plain(OBJECT, "")
 }
 
-fn _place(at: Node, name: str) -> int {
+// Place of a name in an object, or -1.
+fn place(at: Node, name: str) -> int {
 	for i in 0..len(at.names) {
 		if at.names[i]==name { return i }
 	}
@@ -57,11 +58,11 @@ fn _place(at: Node, name: str) -> int {
 }
 
 fn has_name(at: Node, name: str) -> bool {
-	return _place(at, name)>=0
+	return place(at, name)>=0
 }
 
 fn member(at: Node, name: str) -> Node {
-	let i = _place(at, name)
+	let i = place(at, name)
 	return i<0 ? _plain(NOTHING, "") : at.items[i]
 }
 
@@ -71,7 +72,7 @@ fn text_in(at: Node, name, otherwise: str) -> str {
 }
 
 fn put(at: Node, name: str, value: Node) {
-	let i = _place(at, name)
+	let i = place(at, name)
 	if i>=0 {
 		at.items[i] = value
 	} else {
@@ -81,7 +82,7 @@ fn put(at: Node, name: str, value: Node) {
 }
 
 fn without(at: Node, name: str) -> Node {
-	let gone = _place(at, name)
+	let gone = place(at, name)
 	if gone<0 { return at }
 	let out = new_object()
 	for i in 0..len(at.names) {

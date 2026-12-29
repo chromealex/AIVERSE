@@ -1,6 +1,6 @@
-add_library(nemi_world STATIC ../../engine/world/LocomotionMap.cpp ../../engine/world/SpatialWorld.cpp ../../engine/world/ChunkScene.cpp ../../engine/world/ChunkStreamer.cpp
+add_library(nemi_world STATIC ../../engine/world/LocomotionMap.cpp ../../engine/world/ChunkScene.cpp ../../engine/world/ChunkStreamer.cpp
     ../../engine/world/AsyncChunkStream.cpp ../../engine/world/WorldAssets.cpp
-    ../../engine/world/TriangleCollision.cpp ../../engine/world/CollisionStream.cpp)
+    ../../engine/world/CollisionStream.cpp)
 target_link_libraries(nemi_world PUBLIC nemi_engine nemi_pack)
 if(NOT EMSCRIPTEN)
     target_link_libraries(nemi_world PUBLIC Threads::Threads)

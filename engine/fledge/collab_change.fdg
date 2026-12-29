@@ -1,0 +1,46 @@
+// One step that somebody took in an edited document: some operations that go together (docs/collab.md).
+use collab_document as doc
+use collab_line as wire
+use game_data as data
+
+struct Change {
+	actor: long
+	number: long // the participant counts its own: 1, 2, ...
+	base: long // the last one of the host that it had seen
+	label: str
+	by: str // the agent that worked through the participant, or ""
+	ops: [doc.Op]
+}
+
+fn change_node(c: Change) -> data.Node {
+	let j = data.new_object()
+	data.put(j, "actor", wire.count_node(c.actor))
+	data.put(j, "cs", wire.count_node(c.number))
+	data.put(j, "base", wire.count_node(c.base))
+	data.put(j, "label", wire.text_node(c.label))
+	if c.by!="" { data.put(j, "by", wire.text_node(c.by)) }
+	data.put(j, "ops", doc.ops_node(c.ops))
+	return j
+}
+
+// Whoever sent it may be hostile. `most`: operations.
+fn change_of(j: data.Node, limits: wire.Limits, most: int) -> Change! {
+	if j.kind!=data.OBJECT { fail("change is not an object") }
+	let number = wire.count_in(j, "cs", 0)
+	let base = wire.count_in(j, "base", 0)
+	let actor = wire.count_in(j, "actor", 0)
+	if number<1||base<0||actor<0||actor>2147483647 { fail("bad change counters") }
+	let items = data.member(j, "ops").items
+	if len(items)==0 { fail("change has no operations") }
+	if len(items)>most { fail("too many operations in one change") }
+	let ops: [doc.Op] = []
+	for x in items { push(ops, doc.op_of(x)?) }
+	return Change {
+		actor
+		number
+		base
+		label: wire.first_of(data.text_in(j, "label", ""), limits.label)
+		by: wire.first_of(data.text_in(j, "by", ""), limits.name)
+		ops
+	}
+}

@@ -23,6 +23,17 @@
 #else
 #define TN_LANEWISE(v, s) s
 #endif
+#if defined(__clang__) && __clang_major__ >= 15
+#define TN_MASKS 1
+typedef unsigned char tn_m2 __attribute__((ext_vector_type(2)));
+typedef unsigned char tn_m4 __attribute__((ext_vector_type(4)));
+typedef unsigned char tn_m8 __attribute__((ext_vector_type(8)));
+typedef unsigned char tn_m16 __attribute__((ext_vector_type(16)));
+#define TN_MASK(S, n, c) __extension__({ tn_m##n m_ = __builtin_convertvector((c), tn_m##n) & (tn_m##n)1; S r_; __builtin_memcpy(&r_, &m_, n); r_; })
+#define TN_BYTES(n, m) __extension__({ tn_m##n m_; __builtin_memcpy(&m_, &(m), n); m_; })
+#else
+#define TN_MASKS 0
+#endif
 #ifdef __clang__
 #define TN_UNROLL _Pragma("clang loop unroll(full)")
 #else
@@ -398,8 +409,12 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 // Rare code (errors, slow paths, cleanup): a unit calls the one of the runtime unit instead of compiling a copy of
 // its own, which made most of the code of each unit and of the time to compile it (bench/big). Only declared in a
 // unit (gnu_inline: the body is not compiled there), whole in the runtime unit and in one file.
-#if defined(TN_UNIT)
+// GCC takes no `noinline` beside gnu_inline and put the whole text of a panic into each function with a check, so
+// there each unit has one copy of those it calls.
+#if defined(TN_UNIT) && defined(__clang__)
 #define TN_FAR extern inline __attribute__((gnu_inline, noinline))
+#elif defined(TN_UNIT)
+#define TN_FAR static __attribute__((unused, noinline))
 #elif defined(TN_ONE)
 #define TN_FAR static __attribute__((unused, noinline))
 #else
@@ -9375,6 +9390,8 @@ TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "g
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; struct tn_dels *dels; } tn_lib_arena;
 TN_TLS(tn_lib_arena, tn_lib_other, ) // the arena of the call before
 #define tn_lib_other TN_TL(tn_lib_other)
+TN_TLS(struct tn_lib_memory *, tn_lib_mem, ) // the memory of its own that calls use now, or null: the arenas of the thread
+#define tn_lib_mem TN_TL(tn_lib_mem)
 // One value at a time: two in one register would be read before the store of the newer one is done, which waits.
 #define TN_LIB_SWAP(T, x, y) do { __typeof__(T) a_ = (x); __typeof__(T) b_ = (y); __asm__("" : "+r"(a_), "+r"(b_)); (x) = b_; (y) = a_; } while (0)
 static void tn_lib_swap(void) {
@@ -9414,6 +9431,7 @@ static int tn_elsewhere(const void *x) {
 // (tn_lib_chk): one into a grave is a result that has expired, FDG1031.
 typedef struct { char *p; size_t n, used; uint64_t gen; const char *by; int kind; } tn_lib_grave; // kind: 0 chunk, 1 end of a chunk, 2 block
 #define TN_LIB_GRAVES 64
+#define TN_LIB_FREED UINT64_MAX // `gen` of what was in a memory of its own (tn_lib_memory)
 #define TN_LIB_GRAVE_BYTES ((size_t)256 << 20)
 #define TN_LIB_PROTECT ((size_t)64 << 10)
 TN_TLS(tn_lib_grave *, tn_lib_graves, )
@@ -9508,6 +9526,10 @@ TN const void *tn_lib_chk(const void *p, const char *what) {
         tn_lib_grave *g = &tn_lib_graves[(tn_lib_grave0 + i) % TN_LIB_GRAVES];
         if ((const char *)p >= g->p && (const char *)p < g->p + g->n) {
             const char *by = g->by ? g->by : "an exported function", *pre = tn_lib_prefix ? tn_lib_prefix : "";
+            if (g->gen == TN_LIB_FREED) {
+                snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1031\",\"message\":\"%s lies in a memory that %smemory_free() has freed\",\"line\":0}", what, pre);
+                tn_raise();
+            }
             snprintf(tn_err, sizeof tn_err,
                      "{\"code\":\"FDG1031\",\"message\":\"%s is a result of %s from %llu calls ago on this thread; it was freed when the call after the "
                      "next one began. Copy it, or call %skeep() after %s and %sthread_end() when done\",\"line\":0}",
@@ -9597,6 +9619,7 @@ TN_COLD TN_FAR void tn_lib_first(void) {
     tn_lib_base = tn_mark();
 }
 TN_FAR void tn_lib_turn(void) {
+    if (tn_lib_mem) return; // nothing of a memory of its own goes before all of it does
     tn_lib_swap();
     if (tn_lib_check) {
         tn_lib_retire();
@@ -9642,7 +9665,7 @@ TN_INLINE void tn_lib_leave(tn_lib_frame *f) {
     if (f->depth) tn_lib_nested(f);
     tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
 }
-// A call from the host that gives a number, a bool or nothing: no one can hold its memory after it. So it works above
+// A call from the host that gives a number, a bool, a struct of those or nothing: no one can hold its memory after it. So it works above
 // the result of the call before, in the same arena, and gives its memory back when it returns; the arenas do not take
 // turns, and what earlier calls gave stays valid. All that is rare goes to tn_lib_enter. A task that is left running can
 // read the memory of the call that started it: then nothing is given back here, and the next calls take turns again.
@@ -9693,13 +9716,117 @@ TN void tn_lib_on_error(void (*h)(void *, const char *), void *ctx) {
     __atomic_store_n(&tn_lib_handler, h, __ATOMIC_RELEASE);
 }
 TN void tn_lib_keep(void) {
+    if (tn_lib_mem) return;
     if (!tn_lib_ready) { tn_lib_frame f; tn_lib_enter(&f, 0); tn_lib_leave(&f); }
     tn_lib_base = tn_mark();
     tn_lib_other.base = tn_lib_other.cur;
 }
+// A memory of its own for data that C holds, such as an object that a function value captured: between two calls of
+// tn_lib_memory_use the thread allocates there and not in its two arenas. Nothing in it goes when calls end (tn_lib_turn),
+// all of it goes at once (tn_lib_memory_free), and any thread may use it, one at a time. What belongs to an arena changes
+// with it, as for a coroutine (tn_co_swap), so a callback in the middle of a call may use another memory.
+typedef struct { tn_arena a; tn_side *sides, *ks; int64_t ksd; tn_text_table texts; uintptr_t text_lo, text_span; char *base; uint64_t gen; const char *by; int more; } tn_lib_state_of;
+typedef struct tn_lib_memory {
+    tn_lib_state_of s;
+    int busy;  // a thread uses it now
+    int from;  // the depth of calls when it was entered
+    int held;  // the depth of the call in it that a callback left, else 0
+    int freed; // debug libraries keep the head
+} tn_lib_memory;
+TN_TLS(tn_lib_state_of, tn_lib_own, ) // that of the thread while tn_lib_mem is set
+#define tn_lib_own TN_TL(tn_lib_own)
+// Between calls most of it is empty, and then it is neither saved nor loaded: `more` says that a saved state has the rest too.
+// The state that is in use has zeros there, so that a short save leaves it right. An empty table of texts stays with the thread.
+static int tn_lib_state_get(tn_lib_state_of *s) {
+    tn_arena_get(&s->a);
+    s->base = tn_lib_base;
+    if (__builtin_expect(!(tn_lib_depth | tn_lib_check) && !tn_texts.n && !tn_ar.text_lo, 1)) return 0;
+    s->sides = tn_sides; s->ks = tn_ks; s->ksd = tn_ksd; s->texts = tn_texts; s->text_lo = tn_ar.text_lo; s->text_span = tn_ar.text_span;
+    s->gen = tn_lib_by_gen; s->by = tn_lib_by;
+    return s->more = 1;
+}
+static void tn_lib_state_set(tn_lib_state_of *s, int all) {
+    tn_arena_set(&s->a);
+    tn_lib_base = s->base;
+    if (__builtin_expect(!(all | s->more), 1)) return;
+    tn_text_table texts = tn_texts;
+    tn_sides = s->sides; tn_ks = s->ks; tn_ksd = s->ksd; tn_texts = s->texts; tn_ar.text_lo = s->text_lo; tn_ar.text_span = s->text_span;
+    tn_lib_by_gen = s->gen; tn_lib_by = s->by;
+    if (!all) free(texts.at); // an empty one, that nobody saved
+    s->sides = s->ks = 0; s->ksd = 0; s->texts = (tn_text_table){ 0, 0, 0 }; s->text_lo = s->text_span = 0; s->more = 0;
+}
+// a mistake of the host outside of a call: as a runtime error of one
+static int tn_lib_misuse(const char *what) {
+    snprintf(tn_lib_msg, sizeof tn_lib_msg, "{\"code\":\"FDG1031\",\"message\":\"%s\",\"line\":0}", what);
+    tn_lib_status = 101;
+    void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
+    if (h) h(tn_lib_handler_ctx, tn_lib_msg);
+    else fprintf(stderr, "%s\n", tn_lib_msg);
+    return 0;
+}
+// bytes: about how much it will hold, for its first block; more is made as needed
+TN tn_lib_memory *tn_lib_memory_new(int64_t bytes) {
+    tn_lib_memory *m = calloc(1, sizeof *m);
+    if (!m) return 0;
+    if (tn_lib_check) {
+        tn_chunk *c = tn_lib_chunk();
+        c->before = 0;
+        m->s.a.chunk = c; m->s.a.cur = (char *)(c + 1); m->s.a.end = c->end;
+        m->s.gen = TN_LIB_FREED;
+    } else tn_arena_sized(&m->s.a, bytes < 1024 ? 1024 : bytes > 1 << 20 ? 1 << 20 : ((size_t)bytes + sizeof(tn_chunk) + 15) & ~(size_t)15);
+    return m;
+}
+// Calls on this thread allocate in m from now on, or null: as before the first memory. Gives what they used until now.
+TN tn_lib_memory *tn_lib_memory_use(tn_lib_memory *m) {
+    if (__builtin_expect(!tn_lib_ready, 0)) tn_lib_first();
+    tn_lib_memory *old = tn_lib_mem;
+    if (m == old) return old;
+    // a check for mistakes, not a lock: two threads that come in the same moment may both pass
+    if (m && (m->freed || __atomic_load_n(&m->busy, __ATOMIC_ACQUIRE))) {
+        tn_lib_misuse(m->freed ? "a memory is used after memory_free()" : "a memory is used by two threads at once");
+        return old;
+    }
+    int all;
+    if (old) {
+        all = tn_lib_state_get(&old->s);
+        if (tn_lib_depth > old->from && !old->held) old->held = tn_lib_depth;
+        __atomic_store_n(&old->busy, 0, __ATOMIC_RELEASE);
+    } else all = tn_lib_state_get(&tn_lib_own);
+    if (m) __atomic_store_n(&m->busy, 1, __ATOMIC_RELAXED);
+    tn_lib_mem = m;
+    tn_lib_state_set(m ? &m->s : &tn_lib_own, all);
+    if (m) {
+        if (!m->held) m->from = tn_lib_depth;
+        else if (tn_lib_depth <= m->held) m->held = 0;
+    }
+    return old;
+}
+// All of it goes. 1, or 0 when it is in use: by this thread, by another one or by a call that a callback interrupted.
+TN int32_t tn_lib_memory_free(tn_lib_memory *m) {
+    if (!m) return 1;
+    if (m->freed) return tn_lib_misuse("a memory is freed twice");
+    if (m == tn_lib_mem || m->held || __atomic_load_n(&m->busy, __ATOMIC_ACQUIRE)) return tn_lib_misuse("a memory that is in use cannot be freed");
+    tn_lib_memory *old = tn_lib_memory_use(m);
+    if (tn_lib_mem != m) return 0;
+    if (tn_lib_check) {
+        tn_lib_base = 0;
+        tn_lib_retire();
+        tn_lib_by_gen = TN_LIB_FREED;
+    } else {
+        tn_arena_get(&m->s.a);
+        tn_arena_free(&m->s.a);
+        tn_arena_set(&m->s.a);
+    }
+    if (tn_ar.dels) { tn_dels_free(tn_ar.dels); tn_ar.dels = 0; }
+    free(tn_texts.at);
+    tn_texts = (tn_text_table){ 0, 0, 0 };
+    tn_lib_memory_use(old);
+    if (tn_lib_check) m->freed = 1; else free(m);
+    return 1;
+}
 // Frees all memory of this thread; the next call starts again.
 TN void tn_lib_thread_end(void) {
-    if (!tn_lib_ready || tn_lib_depth) return;
+    if (!tn_lib_ready || tn_lib_depth || tn_lib_mem) return;
     while (tn_lib_ngraves) tn_lib_unbury();
     free(tn_lib_graves);
     tn_lib_graves = 0;
@@ -9825,6 +9952,14 @@ TN void tn_f2u128_w(tn_u128 *r, double x) { *r = tn_f2u128(x); }
 
 // ---- JavaScript interop for `--target wasm32-browser` (spec/interop.md): what the generated glue calls ----
 #ifdef TN_JS
+// an imported function: of the module "js" that the glue gives, in a library of the program that emcc links
+#ifdef TN_JS_LIB
+#define TN_JS_FROM(name)
+#define TN_JS_AS(name) __asm__(name)
+#else
+#define TN_JS_FROM(name) __attribute__((import_module("js"), import_name(name)))
+#define TN_JS_AS(name)
+#endif
 static char *tn_js_buf;
 static int32_t tn_js_cap;
 // room for n bytes that the glue writes a text or the items of an array into
@@ -9844,9 +9979,18 @@ __attribute__((export_name("fledge_js_arr"))) tn_arr *fledge_js_arr(int32_t n, i
     return a;
 }
 __attribute__((export_name("fledge_js_flush"))) void fledge_js_flush(void) { tn_flush(); }
+#ifdef TN_JS_LIB
+// around a call of a Fledge function value from JavaScript, outside of any exported function: there a runtime error
+// ends the program, as in one of its threads. What the function makes lives as long as what an exported one gives.
+static tn_lib_frame tn_js_frames[16];
+static int tn_js_depth;
+__attribute__((used)) void fledge_js_enter(void) { if (tn_js_depth++ < 16) tn_lib_enter(&tn_js_frames[tn_js_depth - 1], 0); }
+__attribute__((used)) void fledge_js_leave(void) { if (--tn_js_depth < 16) tn_lib_leave(&tn_js_frames[tn_js_depth]); }
+#else
 // main of a reactor module: the instance stays, so JavaScript can call back into it afterwards
 int __main_void(void);
 __attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { return __main_void(); }
+#endif
 #endif
 
 #ifdef TN_LIB
@@ -10636,6 +10780,8 @@ struct tn_tlb {
     const char *f_tn_lib_by;
     const char *f_tn_lib_fn;
     tn_lib_arena f_tn_lib_other;
+    struct tn_lib_memory *f_tn_lib_mem;
+    tn_lib_state_of f_tn_lib_own;
     tn_lib_grave *f_tn_lib_graves;
     int f_tn_lib_ngraves;
     int f_tn_lib_grave0;
@@ -10741,6 +10887,8 @@ TN_TLA(uint64_t, tn_lib_by_gen, )
 TN_TLA(const char *, tn_lib_by, )
 TN_TLA(const char *, tn_lib_fn, )
 TN_TLA(tn_lib_arena, tn_lib_other, )
+TN_TLA(struct tn_lib_memory *, tn_lib_mem, )
+TN_TLA(tn_lib_state_of, tn_lib_own, )
 TN_TLA(tn_lib_grave *, tn_lib_graves, )
 TN_TLA(int, tn_lib_ngraves, )
 TN_TLA(int, tn_lib_grave0, )
@@ -10797,7 +10945,12 @@ static inline float fdg_math_sin2f(float x) { return sinf(x); }
 static inline float fdg_math_cos2f(float x) { return cosf(x); }
 #endif
 
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(__AVX512DQ__)
+#include <emmintrin.h>
+static inline int64_t tn_f2i(double x) { int64_t r = _mm_cvttsd_si64(_mm_set_sd(x)); return __builtin_expect(r != INT64_MIN, 1) ? r : x != x ? 0 : x > 0 ? INT64_MAX : INT64_MIN; }
+#else
 static inline int64_t tn_f2i(double x) { double c = x > -9223372036854775808.0 ? x : -9223372036854775808.0; return x != x ? 0 : c >= 9223372036854775808.0 ? INT64_MAX : (int64_t)c; }
+#endif
 static inline int32_t tn_f2i32(double x) { double c = x > -2147483648.0 ? x : -2147483648.0; c = c < 2147483647.0 ? c : 2147483647.0; return x == x ? (int32_t)c : 0; }
 static inline uint64_t tn_f2u(double x) { if (!(x > 0)) return 0; if (x >= 18446744073709551616.0) return UINT64_MAX; return (uint64_t)x; }
 #if defined(__clang__) && __clang_major__ >= 14
@@ -11472,7 +11625,7 @@ static tn_arr * f_car_parts(double v0, double v1, double v2, double v3, double v
 tn_arr * t19 = f_parts(v0, v1, v2, v3, v4);
 return t19;
 }
-static tn_str * f_car_names(void) {
+static inline tn_str * f_car_names(void) {
 static const struct { int32_t len; char d[57]; } s20 = { 56, { 119,104,101,101,108,48,10,119,104,101,101,108,49,10,119,104,101,101,108,50,10,119,104,101,101,108,51,10,102,114,111,110,116,10,109,105,100,100,108,101,10,114,101,97,114,10,99,97,98,105,110,10,114,111,111,102,0 } };
 return ((tn_str *)&s20);
 }
@@ -11543,7 +11696,7 @@ static tn_arr * f_gate_blocks(void) {
 tn_arr * t35 = f_blocks_gate();
 return t35;
 }
-static tn_str * f_gate_names(void) {
+static inline tn_str * f_gate_names(void) {
 static const struct { int32_t len; char d[25]; } s36 = { 24, { 112,105,108,108,97,114,95,108,10,112,105,108,108,97,114,95,114,10,108,105,110,116,101,108,0 } };
 return ((tn_str *)&s36);
 }
@@ -11559,7 +11712,7 @@ static inline double f_gate_tint(int64_t v0) {
 double t39 = f_tint(v0);
 return t39;
 }
-static void f__put(tn_arr * v0, float v1, float v2, float v3) {
+static inline void f__put(tn_arr * v0, float v1, float v2, float v3) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 if (__builtin_expect(v0->len == v0->cap, 0)) tn_grow_in(v0, 4, ks);
 ((float *)v0->p)[v0->len++] = v1;
@@ -11854,7 +12007,7 @@ float t146 = v6.f5;
 v6.f5 = (t146 * (0.7f));
 return v6;
 }
-static tn_arr * f_bonds(void) {
+static inline tn_arr * f_bonds(void) {
 tn_arr * t147 = tn_arr_new(30, 4, 50331660);
 ((int32_t *)t147->p)[0] = 0;
 ((int32_t *)t147->p)[1] = 4;
@@ -12115,7 +12268,7 @@ if (__builtin_expect(v0->len == v0->cap, 0)) tn_grow_in(v0, 8, ks);
 
 
 }
-static tn_arr * f_blocks_gate(void) {
+static inline tn_arr * f_blocks_gate(void) {
 tn_arr * t184 = tn_arr_new(24, 8, 67108873);
 ((double *)t184->p)[0] = (0.0);
 ((double *)t184->p)[1] = (0.0);
@@ -12342,7 +12495,7 @@ int32_t v5;
 double v6;
 v3 = 0;
 v4 = (1.0);
-int64_t l250 = v0->len; void *d250 = v0->p;
+int64_t l250 = v0->len; void *d250 = (void *)v0->p;
 int64_t t251 = v1;
 int64_t t252 = 3;
 int64_t t253 = t251 + t252;
@@ -12355,7 +12508,7 @@ int64_t t259 = v1;
 int64_t t260 = INT64_C(0) + t259;
 int64_t t261 = v2;
 int64_t t262 = INT64_C(0) + t261;
-if (__builtin_expect_with_probability(__builtin_expect(t253 == (int32_t)t253 && tn_fits_int(t254, 0, 3) && tn_fits(t254, 0, 3, l250) && t257 == (int32_t)t257 && tn_fits_int(t258, 0, 3) && tn_fits(t258, 0, 3, l250) && tn_fits_int(t260, 0, 3) && tn_fits(t260, 0, 3, l250) && tn_fits_int(t262, 0, 3) && tn_fits(t262, 0, 3, l250) && tn_counts_in(v3, INT64_C(1), 0, 3), 1), 1, 1.0)) {
+if (__builtin_expect_with_probability(t253 == (int32_t)t253 && tn_fits_int(t254, 0, 3) && tn_fits(t254, 0, 3, l250) && t257 == (int32_t)t257 && tn_fits_int(t258, 0, 3) && tn_fits(t258, 0, 3, l250) && tn_fits_int(t260, 0, 3) && tn_fits(t260, 0, 3, l250) && tn_fits_int(t262, 0, 3) && tn_fits(t262, 0, 3, l250) && tn_counts_in(v3, INT64_C(1), 0, 3), 1, 1.0)) {
 for (v5 = 0; v5 < 3; v5++) { 
 double t264 = ((double *)d250)[(((int64_t)v1 + (int64_t)3) + (int64_t)v5)];
 double t265 = ((double *)d250)[(((int64_t)v2 + (int64_t)3) + (int64_t)v5)];
@@ -12977,7 +13130,7 @@ t480 = (v4 >= v2);
 if (t480) {
 return;
 }
-int64_t l481 = v0->len; void *d481 = v0->p;
+int64_t l481 = v0->len; void *d481 = (void *)v0->p;
 int64_t t482 = v4;
 int64_t t483 = v1;
 int64_t t484 = t482 * t483;
@@ -12986,7 +13139,7 @@ int64_t t486 = t484 + t485;
 int64_t t487 = 4;
 int64_t t488 = t486 * t487;
 int64_t t489 = INT64_C(0) + t488;
-if (__builtin_expect_with_probability(__builtin_expect(t484 == (int32_t)t484 && t486 == (int32_t)t486 && t488 == (int32_t)t488 && tn_fits_int(t489, 0, 3) && tn_fits(t489, 0, 3, l481), 1), 1, 1.0)) {
+if (__builtin_expect_with_probability(t484 == (int32_t)t484 && t486 == (int32_t)t486 && t488 == (int32_t)t488 && tn_fits_int(t489, 0, 3) && tn_fits(t489, 0, 3, l481), 1, 1.0)) {
 for (v6 = 0; v6 < 3; v6++) { 
 int64_t t491 = (((((int64_t)v4 * (int64_t)v1) + (int64_t)v3) * (int64_t)4) + (int64_t)v6);
 if (__builtin_expect((uint8_t)v5 != v5, 0)) tn_panic(17, 100663441, v5, 1);
@@ -13021,15 +13174,15 @@ v1 = t498;
 int32_t t499 = v0->len;
 v2 = (t499 / 3);
 int32_t t500 = v2;
-int64_t l501 = v1->len; void *d501 = v1->p;
-int64_t l502 = v0->len; void *d502 = v0->p;
+int64_t l501 = v1->len; void *d501 = (void *)v1->p;
+int64_t l502 = v0->len; void *d502 = (void *)v0->p;
 {
 for (v3 = 0; v3 < t500; v3++) { 
 int64_t t504 = 3;
 int64_t t505 = v3;
 int64_t t506 = t504 * t505;
 int64_t t507 = INT64_C(0) + t506;
-if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, 3, l501) && tn_fits(t507, 0, 3, l502), 1), 1, 1.0)) {
+if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, 3, l501) && tn_fits(t507, 0, 3, l502), 1, 1.0)) {
 for (v4 = 0; v4 < 3; v4++) { 
 int64_t t509 = (int64_t)v4;
 double t510 = ((double *)d501)[t509];
@@ -13053,8 +13206,8 @@ float t516 = ((float *)d502)[t515];
 
 }
 
-int64_t l517 = v1->len; void *d517 = v1->p;
-if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, 3, l517), 1), 1, 1.0)) {
+int64_t l517 = v1->len; void *d517 = (void *)v1->p;
+if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, 3, l517), 1, 1.0)) {
 for (v5 = 0; v5 < 3; v5++) { 
 int64_t t519 = (int64_t)v5;
 double t520 = ((double *)d517)[(int64_t)v5];
@@ -13098,7 +13251,7 @@ double t530 = ((double *)v1->p)[t529];
 v7 = t530;
 int32_t t531 = v0->len;
 int32_t t532 = (t531 / 3);
-int64_t l533 = v0->len; void *d533 = v0->p;
+int64_t l533 = v0->len; void *d533 = (void *)v0->p;
 int64_t t534 = INT64_C(0) * 3;
 int64_t t535 = INT64_C(0) * 3;
 int64_t t536 = 1;
@@ -13113,7 +13266,7 @@ int64_t t544 = t542 + t543;
 int64_t t545 = INT64_C(0) * 3;
 int64_t t546 = 2;
 int64_t t547 = t545 + t546;
-if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t534, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t537, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t540, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t541, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t544, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t547, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533), 1), 1, 1.0)) {
+if (__builtin_expect_with_probability(tn_fits(t534, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t537, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t540, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t541, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t544, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533) && tn_fits(t547, (int64_t)(0) * 3, ((int64_t)(t532) - 1) * 3 + 1, l533), 1, 1.0)) {
 for (v8 = 0; v8 < t532; v8++) { 
 float t549 = ((float *)d533)[((int64_t)3 * (int64_t)v8)];
 v9 = (((double)t549) - v5);
@@ -13777,7 +13930,7 @@ if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow(v3, 8);
 ((double *)v3->p)[v3->len++] = v8;
 int32_t t766 = v3->len;
 v9 = ((t766 / 2) - 1);
-int64_t l767 = v3->len; void *d767 = v3->p;
+int64_t l767 = v3->len; void *d767 = (void *)v3->p;
 for (;;) { 
 uint8_t t768 = (v9 > 0);
 if (t768) {
@@ -14457,6 +14610,10 @@ void nemi_wreck_fdg_thread_end(void); /* frees all memory of this thread; call b
 const char *nemi_wreck_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
 int32_t nemi_wreck_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
 void nemi_wreck_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */
+fl_memory *nemi_wreck_fdg_memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */
+fl_memory *nemi_wreck_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
+int32_t nemi_wreck_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
 double nemi_wreck_floor_base(WreckTower t, int32_t f);
 /* the result lives until the call after next on this thread: copy it, or call nemi_wreck_fdg_keep() to keep it until nemi_wreck_fdg_thread_end() */
@@ -14815,25 +14972,13 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_wreck_aim_columns(WreckTo
 	return r;
 }
 __attribute__((visibility("default"))) WreckPlayer nemi_wreck_start(WreckTower fl_a0) {
-	tn_lib_frame fr;
-	tn_lib_enter(&fr, 1);
-	if (!sigsetjmp(fr.j, 0)) {
-		tn_lib_globals_ready();
-		S_6_WreckTower q0 = fl_in_WreckTower(fl_a0);
-		S_1_WreckPlayer x = f_start_nemi_wreck_fdg(q0);
-		tn_lib_ok();
-		WreckPlayer r = fl_out_WreckPlayer(x);
-		tn_lib_leave(&fr);
-		return r;
-	}
-	tn_lib_failed(&fr);
-	WreckPlayer r;
-	memset(&r, 0, sizeof r);
-	return r;
+	tn_lib_ok();
+	S_1_WreckPlayer x = f_start_nemi_wreck_fdg(fl_in_WreckTower(fl_a0));
+	return fl_out_WreckPlayer(x);
 }
 __attribute__((visibility("default"))) WreckPlayer nemi_wreck_turn(WreckPlayer fl_a0, WreckTower fl_a1, fl_arr_f32 fl_a2, int32_t fl_a3, int32_t fl_a4, fl_arr_f32 fl_a5) {
 	tn_lib_frame fr;
-	tn_lib_enter(&fr, 1);
+	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
 		S_1_WreckPlayer q0 = fl_in_WreckPlayer(fl_a0);
@@ -14846,7 +14991,7 @@ __attribute__((visibility("default"))) WreckPlayer nemi_wreck_turn(WreckPlayer f
 		S_1_WreckPlayer x = f_turn_nemi_wreck_fdg(q0, q1, q2, q3, q4, q5);
 		tn_lib_ok();
 		WreckPlayer r = fl_out_WreckPlayer(x);
-		tn_lib_leave(&fr);
+		tn_lib_leave_num(&fr);
 		return r;
 	}
 	tn_lib_failed(&fr);
@@ -15038,21 +15183,9 @@ __attribute__((visibility("default"))) fl_arr_long nemi_wreck_gate_seats(fl_arr_
 	return r;
 }
 __attribute__((visibility("default"))) double nemi_wreck_gate_tint(int64_t fl_a0) {
-	tn_lib_frame fr;
-	tn_lib_enter_num(&fr);
-	if (!sigsetjmp(fr.j, 0)) {
-		tn_lib_globals_ready();
-		int64_t q0 = (int64_t)(fl_a0);
-		double x = f_gate_tint(q0);
-		tn_lib_ok();
-		double r = (double)(x);
-		tn_lib_leave_num(&fr);
-		return r;
-	}
-	tn_lib_failed(&fr);
-	double r;
-	memset(&r, 0, sizeof r);
-	return r;
+	tn_lib_ok();
+	double x = f_gate_tint((int64_t)(fl_a0));
+	return (double)(x);
 }
 __attribute__((visibility("default"))) uint32_t nemi_wreck_fdg_abi_version(void) { return 1u; }
 __attribute__((visibility("default"))) void nemi_wreck_fdg_init(void) { tn_lib_init(); }
@@ -15061,6 +15194,9 @@ __attribute__((visibility("default"))) void nemi_wreck_fdg_thread_end(void) { tn
 __attribute__((visibility("default"))) const char *nemi_wreck_fdg_error(void) { return tn_lib_error(); }
 __attribute__((visibility("default"))) int32_t nemi_wreck_fdg_error_code(void) { return tn_lib_error_code(); }
 __attribute__((visibility("default"))) void nemi_wreck_fdg_on_error(void (*h)(void *, const char *), void *ctx) { tn_lib_on_error(h, ctx); }
+__attribute__((visibility("default"))) fl_memory *nemi_wreck_fdg_memory_new(int64_t bytes) { return (fl_memory *)tn_lib_memory_new(bytes); }
+__attribute__((visibility("default"))) fl_memory *nemi_wreck_fdg_memory_use(fl_memory *m) { return (fl_memory *)tn_lib_memory_use((tn_lib_memory *)m); }
+__attribute__((visibility("default"))) int32_t nemi_wreck_fdg_memory_free(fl_memory *m) { return tn_lib_memory_free((tn_lib_memory *)m); }
 static void fl_globals(void) { f_0init1(); }
 __attribute__((constructor)) static void fl_globals_set(void) { tn_lib_globals = fl_globals; }
 extern const char nemi_wreck_fdg_files[];
