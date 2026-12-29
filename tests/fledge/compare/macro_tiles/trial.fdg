@@ -1,0 +1,276 @@
+use gpu
+use gpu_draw as draw
+use macro_screen as screen
+use macro_sites as sites
+use macro_tiles as squares
+use screen_tiles as tiles
+use selected_draws as selected
+
+struct Dice { x: long }
+fn some(d: Dice, n: long) -> int {
+	d.x = (d.x*1103515245+12345)&0x7FFFFFFF
+	return int((d.x>>4)%n)
+}
+fn part(d: Dice) -> f32 = f32(some(d, 10001))*f32(0.0001)
+fn put(h: [long], n: long) { h[0] = (h[0]*1000003+(n&0xFFFFFFFFFF))&0xFFFFFFFFFFF }
+fn putf(h: [long], x: f32) { put(h, x==0.0 ? 0 : gpu.bits(x)) }
+fn put4(h: [long], v: vec4) {
+	putf(h, v.x)
+	putf(h, v.y)
+	putf(h, v.z)
+	putf(h, v.w)
+}
+
+fn view(d: Dice) -> mat4 {
+	let a = part(d)+0.5
+	let b = part(d)-0.5
+	let c = part(d)*0.3
+	return mat4(vec4(a, 0.0, 0.0, 0.0), vec4(0.0, a, 0.0, 0.0), vec4(b, c, 1.0, 1.0), vec4(b, 0.1, 0.5, 1.0+c))
+}
+
+fn told(d: Dice, owner: long, depth: f32) -> vec4 {
+	let odd = some(d, 40)
+	let low = f32(owner%65536)
+	let high = f32(owner/65536)
+	if odd==0 { return vec4(1.0, 0.0, 0.0, 1.0) }
+	if odd==1 { return vec4(0.0) }
+	if odd==2 { return vec4(depth, low+0.5, high, 1.0) }
+	if odd==3 { return vec4(depth, 70000.0, high, 2.0) }
+	if odd==4 { return vec4(depth, low, high, 3.0) }
+	if odd==5 { return vec4(1.5, low, high, 1.0) }
+	if odd==6 { return vec4(depth, 0.0, 0.0, 1.0) }
+	let kind: f32 = odd<12 ? 1.0 : 2.0
+	return vec4(depth, low, high, kind)
+}
+
+fn color(d: Dice) -> vec4 {
+	let odd = some(d, 60)
+	let by: [f32] = [odd==0 ? -1.0 : 4.0, odd==1 ? 1000000.0 : 1.0, odd==2 ? 3.0 : 1.0]
+	let r = part(d)*by[0]
+	let e = part(d)
+	let b = part(d)*by[1]
+	return vec4(r, e, b, part(d)*by[2])
+}
+
+fn places(d: Dice, h: [long]) {
+	let w = 1+some(d, 100)
+	let t = 1+some(d, 90)
+	let detail = 1+some(d, 3)
+	let each = [0, 1, 2, 4][some(d, 4)]
+	let zero = some(d, 2)==0
+	if let s = screen.raster(w, t, detail, each, some(d, 5)==0 ? 2000 : 1000000, zero) {
+		let from: [f32] = array(screen.FOUND, 0.0)
+		for k in 0..3 {
+			from[k] = part(d)-0.5
+			from[14+k] = part(d)*0.01
+			from[17+k] = part(d)*0.01
+		}
+		let turn = some(d, 3)
+		from[3+turn] = 1.0
+		from[6+(turn+1)%3] = 1.0
+		let odd = some(d, 30)
+		from[9+(turn+2)%3] = odd<15 ? 1.0 : -1.0
+		if odd==0 { from[3] = 0.7 }
+		from[12] = part(d)
+		from[13] = part(d)
+		let up = some(d, 20)==0 ? vec3(0.0, 0.0, -1.0) : some(d, 2)==0 ? vec3(0.0, 0.0, 1.0) : vec3(0.6, 0.0, 0.8)
+		let row: [f32] = array(sites.SURFACE, 0.0)
+		let height: f32 = some(d, 20)==0 ? 11.0 : part(d)*0.02
+		let ok = sites.pack_surface(from, f64(part(d)), up, height, some(d, 5), row)
+		put(h, ok ? 1 : 0)
+		if ok { for x in row { putf(h, x) } }
+		let first = some(d, s.count+3)
+		let count = 1+some(d, 50)
+		let words = sites.view_words(s, view(d), first, count)
+		put(h, len(words))
+		if len(words)>0 {
+			for x in words { put(h, long(x)) }
+			let odd2 = some(d, 40)
+			if odd2==0 { words[some(d, 28)] = 0 }
+			if odd2==1 { words[16+some(d, 12)] = 3 }
+			let out: [f32] = array(sites.POINT, 0.0)
+			for _ in 0..4 {
+				if some(d, 10)==0 { row[some(d, 24)] = 2.5 }
+				let good = sites.point_at(words, some(d, count+2), row, out)
+				put(h, good ? 1 : 0)
+				if good {
+					for x in out { putf(h, x) }
+					h[1] += out[7]>0.0 ? 1 : 0
+				}
+			}
+		}
+		let r = sites.resolving(s, some(d, long(w)*t+2), 1+some(d, 40))
+		put(h, r.pixels)
+		if r.pixels>0 { for x in sites.resolving_words(r) { put(h, long(x)) } }
+		let id = some(d, some(d, 3)==0 ? 14 : 2)
+		let own = some(d, 3)!=0&&s.each!=0
+		var q = tiles.tile(w, t, id, own ? s.each : [1, 2, 4][some(d, 3)])
+		put(h, long(q.each))
+		if q.each!=0 {
+			if some(d, 20)==0 { q.width = q.width-1 }
+			let r2 = sites.resolving_square(s, q)
+			put(h, r2.pixels)
+			if r2.pixels>0 { for x in sites.resolving_words(r2) { put(h, long(x)) } }
+			let pixel = some(d, some(d, 5)==0 ? 1030 : 200)
+			let which = long(1+some(d, 3))
+			let owner = which*long([long(1), 65536, 2147483648, 1073741824][some(d, 4)])%4294967296
+			let all: [tiles.TileSample] = []
+			for lane in 0..int(q.each)*int(q.each)+(some(d, 9)==0 ? 1 : 0) {
+				let depth = part(d)*0.99
+				let base = color(d)
+				let base_told = told(d, owner, depth)
+				let fine = color(d)
+				let fine_told = told(d, owner, some(d, 4)==0 ? depth : depth*0.9)
+				if let p = sites.sample_of(s, q, pixel, lane, base, base_told, fine, fine_told) {
+					put4(h, p.base)
+					put4(h, p.fine)
+					put4(h, p.depths)
+					for x in [p.owners.x, p.owners.y, p.owners.z, p.owners.w, p.sites.x, p.sites.y, p.sites.z, p.sites.w] { put(h, long(x)&4294967295) }
+					push(all, p)
+				} else { put(h, 9) }
+			}
+			let clean = some(d, 2)==0
+			if clean&&len(all)>0 {
+				for i in 0..len(all) {
+					all[i].base = vec4(1.0, 0.5, 0.25, 1.0)
+					all[i].fine = vec4(1.0, 0.5, 0.25, 1.0)
+					all[i].depths = vec4(0.5, 0.4, 1.0, 1.0)
+					all[i].owners = ivec4(65543, 0, 65543, 0)
+					all[i].sites = ivec4(i+3, i+3, 3, 0)
+				}
+			}
+			if len(all)>0 {
+				let p = tiles.resolved(all)
+				let depth = clean ? f32(0.5) : part(d)
+				let near = [depth, depth+0.0000001, depth+0.00001, 0.0][some(d, 4)]
+				let odd3 = some(d, 8)
+				let m = clean ? vec4(0.5, 7.0, f32(odd3==0 ? 2.0 : 1.0), f32(odd3==1 ? 1.0 : 2.0)) : told(d, owner, depth)
+				let ok3 = sites.may_replace(p, all[0], m, int(q.each), clean&&odd3!=2 ? 3 : 0, near)
+				put(h, ok3 ? 1 : 0)
+				h[2] += ok3 ? 1 : 0
+			}
+			putf(h, sites.fade_at(w, t, int(q.x), int(q.y), int(q.width), int(q.height), pixel, some(d, 10)))
+		}
+	} else { put(h, 7) }
+}
+
+fn command(d: Dice, vertices, indices, arguments: int) -> squares.Again {
+	let odd = some(d, 300)
+	let kind = [selected.MESH, selected.DIRECT, selected.CANONICAL, selected.LIST, selected.GPU_ONE, selected.GPU_CLUSTERS, selected.CUSTOM, selected.GPU_BUFFER][some(d, 80)<79 ? some(d, 7) : 7]
+	let slot = some(d, 1000)
+	let card = kind==selected.GPU_ONE||kind==selected.GPU_CLUSTERS
+	let list = kind==selected.GPU_BUFFER
+	let w = selected.SelectedDraw { slot, owner: selected.owner_of(kind, slot)+(odd==0 ? 1 : 0), custom: 0, member: 0, count: card||list ? 0 : 3*(1+some(d, 50)), instances: card||list ? 0 : 1, first_instance: 0,
+		arguments_at: card ? 20*some(d, 5) : 0, draws: card ? (kind==selected.GPU_ONE ? 1 : 1+some(d, 6)) : 0, stride: card ? 20 : 0, token: list ? 4 : 0, ray_indices: 0, kind, mode: 0, pipeline: true, vertices: odd!=1, indices: true,
+		arguments: card, palette: false, again: false, ray: false, ray_source: false }
+	return squares.Again { what: w, pipeline: 5, vertices: odd==1 ? 0 : vertices, indices, arguments: card ? arguments : 0, first: card||list ? 0 : some(d, 100), base: card||list ? 0 : some(d, 9) }
+}
+
+@export(gi_trial_tiles) fn gi_trial_tiles(door: ptr, seed: int, ids: [int], a, b, c, e, f: ptr, tick: fn(int), h: [long]) {
+	let d = Dice { x: long(seed) }
+	for _ in 0..4 { places(d, h) }
+	let g = gpu.Gpu { door }
+	let w = ids[0]
+	let t = ids[1]
+	let color2 = ids[2]
+	let depth = ids[3]
+	let rooms = squares.new_rooms()
+	let open = squares.open_rooms(rooms, g, squares.SquareTexts { points: a, pixels: b, samples: c, scene: e, fade: f })
+	put(h, open ? 1 : 0)
+	let k = squares.new_kernels()
+	put(h, squares.open_points(k, g, a) ? 1 : 0)
+	put(h, squares.open_pixels(k, g, b) ? 1 : 0)
+	let turns = squares.new_turns()
+	let memory = [squares.new_memory(squares.next_view(turns)), squares.new_memory(squares.next_view(turns))]
+	let wishes = squares.new_wishes()
+	let count = squares.room_count()
+	for frame in 1..9 {
+		tick(some(d, 5))
+		let budget = squares.site_budget()
+		for v in 0..1+some(d, 2) {
+			let m = memory[v]
+			squares.begin_memory(m, frame+(some(d, 9)==0 ? 1 : 0), w, t)
+			put(h, squares.begin_wishes(wishes, w, t, some(d, 9)==0 ? 1 : 100, 1000) ? 1 : 0)
+			for _ in 0..1+some(d, 3) {
+				let x = part(d)*2.0-1.0
+				let y = part(d)*2.0-1.0
+				put(h, squares.wish(wishes, mat4(1.0), vec3(x, y, 0.1), vec3(x+0.1, y+0.1, 0.2), true, some(d, 3), [2, 4, 4, 3][some(d, 4)]) ? 1 : 0)
+			}
+			let left = squares.rooms_left(rooms, g, 2)
+			let burst = squares.rooms_left(rooms, g, 3)
+			let turn = squares.claim(turns, gpu.fence(g), m.view, 1+some(d, 4), left, burst)
+			put(h, turn.jobs*100+left*10+burst)
+			if let plan = squares.plan(wishes, 100000, some(d, 9)==0 ? 5 : turn.jobs, some(d, 2)==0, some(d, 2)==0, squares.remembered(m)) {
+				put(h, len(plan.squares)*2+(plan.limited ? 1 : 0))
+				put(h, plan.count.samples)
+				for q in plan.squares {
+					let made = screen.raster(w, t, 3, int(q.each), 1000000000, true)
+					if let s = made {
+						if let room = squares.take_room(rooms, g, s, q, count) {
+							let list = squares.new_agains()
+							squares.begin_agains(list, some(d, 60)==0 ? 1 : 100)
+							for _ in 0..1+some(d, 3) { put(h, squares.add_again(list, command(d, ids[4], ids[5], ids[6])) ? 1 : 0) }
+							if some(d, 60)==0 { squares.block(list, squares.MIRROR) }
+							put(h, squares.seal_agains(list) ? 1 : 0)
+							put(h, list.wrong)
+							let drawing = squares.draw_budget()
+							if some(d, 30)==0 { drawing.draws = 5 }
+							if some(d, 30)==0 { drawing.passes = 2 }
+							if some(d, 30)==0 { budget.runs = 3 }
+							drawing.checked = some(d, 2)==0
+							let key = squares.square_key(g, some(d, 60)==0 ? 0 : 1+v, s, q)
+							let clear = vec4(0.1, 0.2, 0.3, f32(some(d, 60)==0 ? 2.0 : 1.0))
+							let fade = [0, 4, 8, 4, 0, 9][some(d, 30)<29 ? some(d, 5) : 5]
+							let ok = squares.repeat_square(rooms.kernels, g, s, q, key, color2, depth, room, clear, drawing, budget, list.all, fade, (view, x) => bind(g, d, view, x))
+							put(h, ok ? 1 : 0)
+							put(h, drawing.draws)
+							put(h, drawing.passes)
+							put(h, drawing.pixels)
+							put(h, budget.runs)
+							put(h, budget.sites)
+							h[3] += ok ? 1 : 0
+							if ok { put(h, squares.remember(m, q) ? 1 : 0) }
+						} else { put(h, 6) }
+					}
+				}
+			} else { put(h, 8) }
+			squares.end_memory(m)
+		}
+		if let s = screen.raster(w, t, 3, 2, 1000000000, true) {
+			let n = 1+some(d, 300)
+			let first = some(d, 5000)
+			let odd = some(d, 9)
+			put(h, squares.place_points(k, g, s, view(d), first, n, ids[odd==0 ? 8 : 7], ids[8], budget))
+			if let r = squares.resolve_pixels(k, g, s, some(d, 3000), n, ids[7], ids[odd==1 ? 7 : 8], budget) {
+				put(h, r.fence+r.what.pixels)
+				h[4] += 1
+			} else { put(h, 4) }
+		}
+	}
+	for x in [count.same, count.changed, count.failed, count.textures_kept, count.buffers_kept, count.textures_made, count.buffers_made, count.textures_gone, count.buffers_gone] { put(h, x) }
+	h[5] += count.changed
+	let one = command(d, ids[4], ids[5], ids[6])
+	one.what = selected.SelectedDraw { slot: 3, owner: selected.owner_of(selected.GPU_BUFFER, 3), custom: 0, member: 0, count: 0, instances: 0, first_instance: 0, arguments_at: 0, draws: 0, stride: 0, token: 4, ray_indices: 0, kind: selected.GPU_BUFFER, mode: some(d, 3), pipeline: true, vertices: one.vertices!=0, indices: true, arguments: false, palette: false, again: false, ray: false, ray_source: false }
+	one.arguments = 0
+	let choices: [u32] = []
+	for _ in 0..1+some(d, 3) {
+		let row = [3*(1+some(d, 9)), some(d, 20)==0 ? 2 : 1, some(d, 300), some(d, 100), 0]
+		for x in row { push(choices, u32(x)) }
+	}
+	if let n = squares.from_arguments(g, one, some(d, 9)==0 ? ids[4] : ids[6], some(d, 60), choices, 48, some(d, 2)==0) {
+		put(h, n.what.arguments_at+n.arguments)
+	} else { put(h, 3) }
+	tick(100)
+	let done = squares.close_rooms(rooms, g)
+	put(h, done ? 1 : 0)
+	put(h, squares.close_kernels(k, g) ? 1 : 0)
+	tick(101)
+	squares.close_rooms(rooms, g)
+	squares.close_kernels(k, g)
+}
+
+fn bind(g: gpu.Gpu, d: Dice, view: squares.SquareView, x: squares.Again) -> bool {
+	draw.set_pipeline(g, 1000+view.phase*10+view.format+view.width)
+	draw.set_floats(g, 1, [view.crop.x, view.crop.y, view.crop.z, view.crop.w, f32(long(x.what.slot))])
+	return some(d, 60)!=0
+}
