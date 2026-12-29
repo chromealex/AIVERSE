@@ -502,7 +502,16 @@
     "tests/fledge/gameplay_rules.cpp",
     "engine/fledge/softlock_report.fdg",
     "engine/fledge/SoftlockLook.cpp",
-    "engine/fledge/SoftlockLook.h"
+    "engine/fledge/SoftlockLook.h",
+    "docs/agent-handoffs/fledge-clients-maps.md",
+    "engine/fledge/map_request.fdg",
+    "engine/fledge/map_build.fdg",
+    "engine/fledge/city_build.fdg",
+    "engine/fledge/planet_build.fdg",
+    "engine/fledge/map_maker.fdg",
+    "engine/game/gen/MapGen.cpp",
+    "engine/game/gen/GenField.cpp",
+    "tests/fledge/map_requests.cpp"
   ],
   "traits": {
     "editable": false,

@@ -113,6 +113,7 @@ Json templateJson(const editor::TemplateInfo& t) {
     return o;
 }
 // Map properties, players and the names of steps: apps/editor/fledge/studio_map.fdg.
+Json agentStep(const char* name, const Json& params) { return fledge::editorStep("agent_session", name, params)["result"]; }
 Json mapStep(const char* name, const Json& params) { return fledge::editorStep("studio_map", name, params)["result"]; }
 Json inspectorStep(const char* name, const Json& params) { return fledge::editorStep("studio_inspector", name, params)["result"]; }
 std::string nodeId(const editor::MapDoc& map,const editor::DocumentEntityRef& ref) { return studioDocumentId(map,ref); }
@@ -1402,8 +1403,13 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
     try{
         if(name=="studio_history_capabilities"){
             Json out=Json::object(),rows=Json::array();
+            Json names=Json::array(),asked=Json::object();
+            for(const auto& op:ws_.ops())names.push(str(op.name));
+            asked.set("ops",std::move(names));
+            const Json policies=agentStep("policies",asked);
+            size_t at=0;
             for(const auto& op:ws_.ops()){
-                Json row=Json::object();row.set("name",str(op.name));row.set("policy",str(studioAgentHistoryPolicy(op.name)));
+                Json row=Json::object();row.set("name",str(op.name));row.set("policy",policies[at++]);
                 row.set("guiOnly",Json::fromBool(op.guiOnly));
                 row.set("studioLinkOnly",Json::fromBool(op.studioLinkOnly));rows.push(std::move(row));
             }
@@ -1438,25 +1444,12 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
                 auto out=studioReviewAssetHistoryReset(ws_.project.dir);
                 out.set("version",str(assetHistoryVersion()));out.set("applyNativeOnly",Json::fromBool(true));return out;
             }
-            if(!args.getBool("confirmed")||stroking_)throw std::runtime_error("Confirm the operation outside an active Scene stroke");
+            Json asked=Json::object();
+            asked.set("name",str(name));asked.set("args",args);asked.set("map",str(ws_.map.path));
+            asked.set("ownerVersion",str(batchOwnerVersion()));asked.set("mapVersion",str(historyVersion()));
+            asked.set("stroke",Json::fromBool(stroking_));asked.set("running",Json::fromBool(agentRun_.running()));
             Json request=Json::object();request.set("id",num(1));request.set("params",args);
-            if(name=="studio_save_documents"){
-                if(ws_.map.path.empty()||args.getStr("expectedMap")!=ws_.map.path||
-                   args.getStr("expectedOwnerVersion")!=batchOwnerVersion())
-                    throw std::runtime_error("Linked map or owner version changed; refresh owner history");
-                request.set("method",str("studio.save"));
-            }else{
-                if(agentRun_.running())throw std::runtime_error("Stop the hosted agent before history navigation");
-                const auto scope=args.getStr("scope"),direction=args.getStr("direction");
-                if(direction!="undo"&&direction!="redo")throw std::runtime_error("Invalid history direction");
-                if(args.has("modelFolder")&&scope!="assets")throw std::runtime_error("Model and folder navigation requires asset history");
-                if(scope=="map"){
-                    if(args.getStr("expectedVersion")!=historyVersion())throw std::runtime_error("Map history changed");
-                    request.set("method",str(direction=="redo"?"studio.redo":"studio.undo"));
-                }else if(scope=="project"||scope=="assets"){
-                    request.set("method",str(scope=="project"?"studio.projectHistoryStep":"studio.assetHistoryStep"));
-                }else throw std::runtime_error("Invalid history owner");
-            }
+            request.set("method",agentStep("owner_step",asked));
             const auto result=dispatch(request);
             if(result.has("error"))throw std::runtime_error(result.getStr("error"));
             if(name=="studio_owner_history_step"){agentHistoryUnsafe_=true;agentBatchFenced_=true;}
@@ -1468,24 +1461,17 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
             if(ws_.project.dir.empty()||args.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Linked Studio project changed");
             if(name=="studio_agent_history_list"){
-                const auto read=[&](const char* key,int64_t fallback,int64_t min,int64_t max){
-                    if(!args.has(key))return fallback;
-                    const auto value=args.getInt(key,-1);
-                    if(!args[key].isNumber()||args[key].numberLiteral()!=std::to_string(value)||value<min||value>max)
-                        throw std::runtime_error("Invalid history page");
-                    return value;
-                };
-                const auto offset=read("offset",0,0,2000),limit=read("limit",50,1,100);
+                const Json page=agentStep("page",args);
+                const auto offset=page["offset"].integer(),limit=page["limit"].integer();
                 Json out=Json::object(),rows=Json::array();
-                for(size_t i=size_t(offset);i<agentChanges_.size()&&rows.size()<size_t(limit);++i)
-                    rows.push(agentHistoryLink(agentChanges_[i]));
+                for(size_t i=size_t(offset);i<agentChanges_.size()&&rows.size()<size_t(limit);++i)rows.push(agentChanges_[i]);
+                rows=agentHistoryLinks(std::move(rows));
                 out.set("items",std::move(rows));out.set("total",num(int64_t(agentChanges_.size())));
                 out.set("project",str(ws_.project.dir));out.set("hostedAgentRunning",Json::fromBool(agentRun_.running()));
                 return out;
             }
-            const auto direction=args.getStr("direction");
-            if(direction!="undo"&&direction!="redo")throw std::runtime_error("Invalid history direction");
-            if(name=="studio_agent_batch_preview")return agentBatchPreview(direction=="redo");
+            const bool redo=agentStep("direction",args).str()=="redo";
+            if(name=="studio_agent_batch_preview")return agentBatchPreviews()[size_t(redo)];
             if(!args.getBool("confirmed"))throw std::runtime_error("Confirm history navigation explicitly");
             // Reuse the exact browser navigation boundary; hosted agents cannot
             // navigate their own live transaction while still running.
@@ -1505,14 +1491,10 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
            name=="studio_asset_recovery_quota_set"||name=="studio_asset_trash_cleanup_review"){
             if(ws_.project.dir.empty()||args.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Linked Studio project changed");
-            const auto integer=[&](const char* key,int64_t fallback,int64_t min,int64_t max){
-                if(!args.has(key))return fallback;
-                const auto value=args.getInt(key,-1);
-                if(!args[key].isNumber()||args[key].numberLiteral()!=std::to_string(value)||value<min||value>max)
-                    throw std::runtime_error(std::string("Invalid integer argument: ")+key);
-                return value;
-            };
-            Json params=Json::object();params.set("expectedProject",str(ws_.project.dir));
+            Json asked=Json::object();
+            asked.set("name",str(name));asked.set("args",args);asked.set("project",str(ws_.project.dir));asked.set("version",str(assetHistoryVersion()));
+            const Json plan=agentStep("files",asked);
+            Json params=plan["params"];
             const auto invoke=[&](const char* method,const Json& input){
                 Json request=Json::object();request.set("id",num(int64_t(1)));
                 request.set("method",str(method));request.set("params",input);
@@ -1520,58 +1502,22 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
                 if(response.has("error"))throw std::runtime_error(response.getStr("error"));
                 return response["result"];
             };
-            const auto selected=[&]{
+            if(name=="studio_asset_recovery_storage")return studioRecoveryStorage(ws_.project.dir);
+            if(plan.getBool("guid")){
                 if(!args["guid"].isString()||!studioValidGuid(args.getStr("guid")))
                     throw std::runtime_error("Select an existing asset GUID");
                 StudioAssetCatalog catalog(ws_.project.dir);catalog.rebuild(false);
                 const auto entry=catalog.byGuid(args.getStr("guid"));
                 if(!entry)throw std::runtime_error("Asset GUID not found");
-                return *entry;
-            };
+                if(name=="studio_asset_delete")params.set("guid",str(entry->guid));
+                params.set("path",str(entry->path));
+            }
+            auto result=invoke(plan.getStr("method").c_str(),params);
             if(name=="studio_asset_dependencies"){
-                const auto entry=selected();
-                const auto offset=integer("offset",0,0,65536),limit=integer("limit",50,1,100);
-                params.set("path",str(entry.path));params.set("offset",num(offset));params.set("limit",num(limit));
-                params.set("depth",num(args.has("depth")?integer("depth",1,1,16):0));
-                if(args.has("direction"))params.set("direction",args["direction"]);
-                if(args.has("expectedToken"))params.set("expectedToken",args["expectedToken"]);
-                auto out=invoke("studio.assetDependencyPage",params);
-                out.set("guid",str(entry.guid));out.set("path",str(entry.path));
-                out.set("version",str(assetHistoryVersion()));
-                return out;
+                result.set("guid",args["guid"]);result.set("path",params["path"]);
+                result.set("version",str(assetHistoryVersion()));
             }
-            if(name=="studio_asset_recovery_storage")return studioRecoveryStorage(ws_.project.dir);
-            if(name=="studio_asset_trash_list"){
-                params.set("offset",num(integer("offset",0,0,10000)));
-                params.set("limit",num(integer("limit",50,1,100)));
-                return invoke("studio.assetTrashList",params);
-            }
-            if(name=="studio_asset_trash_cleanup_review"){
-                params.set("ids",args["ids"]);return invoke("studio.assetTrashBatchReview",params);
-            }
-            if(name=="studio_asset_recovery_quota_set"){
-                if(!args.has("expectedMiB")||!args.has("quotaMiB"))throw std::runtime_error("Both quota values are required");
-                params.set("expectedMiB",num(integer("expectedMiB",0,0,1048576)));
-                params.set("quotaMiB",num(integer("quotaMiB",0,0,1048576)));
-                return invoke("studio.assetRecoveryQuota",params);
-            }
-            if(name=="studio_asset_trash_restore_review"){
-                params.set("id",args["id"]);params.set("action",str("restore"));
-                return invoke("studio.assetTrashReview",params);
-            }
-            if(!args.getBool("confirmed")||args.getStr("expectedVersion")!=assetHistoryVersion())
-                throw std::runtime_error("Explicit confirmation and current asset history version required");
-            params.set("confirmed",Json::fromBool(true));params.set("expectedVersion",args["expectedVersion"]);
-            if(name=="studio_asset_delete"){
-                const auto entry=selected();
-                params.set("guid",str(entry.guid));params.set("path",str(entry.path));
-                const auto result=invoke("studio.assetDelete",params);
-                agentAssetTransfer_.reset();agentAssetTransferGuids_.clear();
-                return result;
-            }
-            params.set("id",args["id"]);params.set("token",args["token"]);params.set("action",str("restore"));
-            const auto result=invoke("studio.assetTrashApply",params);
-            agentAssetTransfer_.reset();agentAssetTransferGuids_.clear();
+            if(name=="studio_asset_delete"||name=="studio_asset_trash_restore"){agentAssetTransfer_.reset();agentAssetTransferGuids_.clear();}
             return result;
         }
         if(name=="studio_asset_move_preview"||name=="studio_asset_move_commit"){
@@ -1602,18 +1548,9 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
                     const auto entry=catalog.byGuid(guid);
                     if(!entry||entry->path!=path)throw std::runtime_error("Preview asset identity changed");
                 }
-                const auto& decisions=args["decisions"];
-                const auto count=agentAssetTransfer_->describe()["items"].size();
-                if(!decisions.isArray()||decisions.size()!=count||count>64)
-                    throw std::runtime_error("Explicit decisions required for every preview item");
-                std::set<int64_t> decided;
-                for(const auto& d:decisions.items()){
-                    const auto id=d.getInt("id",-1);
-                    if(!d["id"].isNumber()||id<0||size_t(id)>=count||!decided.insert(id).second)
-                        throw std::runtime_error("Invalid or repeated move decision");
-                    const auto action=d.getStr("action");
-                    if(action!="import"&&action!="keep-both"&&action!="skip")throw std::runtime_error("Only non-destructive moves are supported");
-                }
+                Json asked=Json::object();
+                asked.set("decisions",args["decisions"]);asked.set("count",num(int64_t(agentAssetTransfer_->describe()["items"].size())));
+                agentStep("decided",asked);
             }
             request.set("method",str(preview?"studio.assetMovePreview":"studio.assetTransferCommit"));
             request.set("params",std::move(params));
@@ -1797,43 +1734,14 @@ bool StudioSession::pollAgentLink() {
         if(name=="view_screenshot"){
             // Answered by the host with the Scene's next frame (finishAgentScreenshot).
             if(!agentShots_.empty()){agentServer_.send(m.client,reply(id,error("another screenshot is pending; retry after its reply")).dump(-1));continue;}
-            const auto window=args.getStr("window",args.has("device")?"game":"all");
-            const bool nature=window=="physis";
-            if ((args.has("window") && !args["window"].isString()) ||
-                (window!="all" && window!="scene" && window!="game" && !nature)) {
-                agentServer_.send(m.client,reply(id,error("Unknown Studio screenshot window")).dump(-1));
-                continue;
-            }
-            if (window=="all" && (args.size()!=size_t(args.has("window")+args.has("clean")) ||
-                (args.has("clean") && (args["clean"].type()!=Json::Type::Bool || args.getBool("clean"))))) {
-                std::string extra;
-                for (const auto& member:args.members()) if (const auto& key=member.first; key!="window" && key!="clean") extra+=(extra.empty()?"":", ")+key;
-                agentServer_.send(m.client,reply(id,error("Whole-window capture (window: all, the default) takes no options and uses the current Studio "
-                    "window size and layout" + (extra.empty()?std::string("; clean must be false"):"; remove: "+extra) +
-                    ". For width, height or a camera use window: \"scene\".")).dump(-1));
-                continue;
-            }
-            if (window=="game") {
-                if ((args.has("device") && (!args["device"].isString() || args.getStr("device").empty())) ||
-                    (args.has("clean") && (args["clean"].type()!=Json::Type::Bool || args.getBool("clean"))) ||
-                    args.size()!=size_t(args.has("window")+args.has("device")+args.has("clean"))) {
-                    agentServer_.send(m.client,reply(id,error("Game capture accepts the device preset and current Game viewport only")).dump(-1));
-                    continue;
-                }
-            }
-            if(nature && args.size()!=size_t(1 + args.has("x") + args.has("y") + args.has("z") + args.has("distance") + args.has("pitch") + args.has("yaw"))){
-                agentServer_.send(m.client,reply(id,error("PHYSIS capture accepts camera coordinates and uses the current viewport size")).dump(-1));
-                continue;
-            }
+            std::string window;
             editor::SceneScreenshotOptions scene;
-            if(window=="scene" || nature){
-                try {
-                    if(args.has("device"))throw std::runtime_error("device preset requires Game capture");
-                    scene=editor::SceneScreenshotOptions::parse(args,true);
-                } catch(const std::exception& e){
-                    agentServer_.send(m.client,reply(id,error(e.what())).dump(-1));
-                    continue;
-                }
+            try {
+                window=agentStep("shot",args).str();
+                if(window=="scene" || window=="physis")scene=editor::SceneScreenshotOptions::parse(args,true);
+            } catch(const std::exception& e){
+                agentServer_.send(m.client,reply(id,error(e.what())).dump(-1));
+                continue;
             }
             agentShots_.push_back({m.client,id,window,args.getStr("device"),scene,window=="scene"?sceneDocument():StudioSceneDocument{}});
             agentLines_.push_back("→ view_screenshot");
@@ -1928,35 +1836,31 @@ bool StudioSession::pollAgentLink() {
         capture("assets",assetHistory_,assetBefore);
         if(ws_.map.data.entities.size()!=entities){clearSelection();dropOrdinalFlags();}
         const bool dirty=ws_.map.dirty||ws_.project.rulesDirty||ws_.project.manifestDirty;
-        const std::string policy=studioAgentHistoryPolicy(name);
-        const bool readOnly=policy=="read"||policy=="view"||policy=="runtime"||(name=="terraweave_caverns_paint"&&args.getStr("mode")=="get");
-        // Known native asset no-ops do not invent an untracked mutation.
-        const bool nativeNoop=(((name=="ai_graph_set"||name=="ai_model_set")&&result.has("changed")&&!result.getBool("changed"))||name=="studio_asset_meta_patch"||
-            (name=="studio_asset_move_commit"&&!result["files"].size()&&!result["issues"].size()))&&
-            assetHistory_.version()==assetBefore&&!failed;
-        const bool forestNoop=(name=="planet_forest_set"||name=="planet_forest_move")&&
-            result.has("changed")&&!result.getBool("changed")&&!failed;
         const bool ownerChanged=ws_.map.historyMark()!=before||ws_.project.documentHistory.version()!=projectBefore||assetHistory_.version()!=assetBefore;
-        const bool edit=!failed&&(ownerChanged||dirty!=wasDirty||(!readOnly&&!nativeNoop&&!forestNoop));
-        if(edit||ownerChanged)changed=true;
+        Json facts=Json::object(),linked=Json::array();
+        const auto fact=[&](const char* key,bool value){if(value)facts.set(key,Json::fromBool(true));};
+        facts.set("op",str(name));
+        for(const auto& [scope,historyId]:links){Json l=Json::array();l.push(str(scope));l.push(str(historyId));linked.push(std::move(l));}
+        facts.set("links",std::move(linked));
+        fact("failed",failed);fact("ownerChanged",ownerChanged);fact("assetsChanged",assetHistory_.version()!=assetBefore);
+        fact("dirtyChanged",dirty!=wasDirty);fact("sameMap",sameMap);
+        fact("ownConversation",ws_.project.dir==agentHistoryProject_&&ws_.map.path==agentHistoryMap_);
+        fact("asks",args.getStr("mode")=="get");
+        fact("unchanged",result.has("changed")&&!result.getBool("changed"));
+        fact("nothingMoved",!result["files"].size()&&!result["issues"].size());
+        const Json done=agentStep("after",facts);
+        if(done.getBool("changed"))changed=true;
         // Map-only Undo all never crosses untracked or non-map changes.
-        if((edit&&(policy!="map"||links.empty()||std::any_of(links.begin(),links.end(),[](const auto& l){return l.first!="map";})))||
-           (failed&&(!readOnly||ownerChanged))||!sameMap||ws_.project.dir!=agentHistoryProject_||ws_.map.path!=agentHistoryMap_)
-            agentHistoryUnsafe_=true;
-        if(!sameMap||(failed&&(!readOnly||ownerChanged))||
-           (edit&&(links.empty()||policy=="unverified"||std::any_of(links.begin(),links.end(),[&](const auto& l){return l.first!=policy;}))))agentBatchFenced_=true;
-        if(edit||failed){
-            const auto add=[&](const std::string& scope,const std::string& historyId){
+        if(done.getBool("unsafe"))agentHistoryUnsafe_=true;
+        if(done.getBool("fenced"))agentBatchFenced_=true;
+        if(done["rows"].size()){
+            for(const auto& row:done["rows"].items()){
+                const auto scope=row[size_t(0)].str(),historyId=row[size_t(1)].str();
                 Json c=Json::object();c.set("op",str(name));c.set("args",str(clipText(args.dump(-1),160)));
                 c.set("ok",Json::fromBool(!failed));c.set("scope",str(scope));c.set("historyId",str(historyId));
                 c.set("sourceProject",str(ws_.project.dir));c.set("sourceMap",str(ws_.map.path));
                 if(failed)c.set("error",str(clipText(result.getStr("error"),300)));
                 agentChanges_.push(std::move(c));
-            };
-            if(links.empty())add("untracked","");
-            else {
-                for(const auto& [scope,historyId]:links)add(scope,historyId);
-                if(policy=="unverified"||std::any_of(links.begin(),links.end(),[&](const auto& l){return l.first!=policy;}))add("untracked","");
             }
             if(agentChanges_.size()>2000){agentChanges_.eraseAt(0);agentHistoryUnsafe_=true;agentBatchFenced_=true;}
         }
@@ -2348,62 +2252,51 @@ bool StudioSession::agentCanUndoAll() const{
 std::string StudioSession::batchOwnerVersion() const{
     return historyVersion()+"|"+ws_.project.historyVersion()+"|"+assetHistoryVersion();
 }
-Json StudioSession::agentBatchPreview(bool redo) const{
-    Json result=Json::object(),rows=Json::array();
-    result.set("direction",str(redo?"redo":"undo"));
-    result.set("available",Json::fromBool(false));
-    try{
-        if(ws_.project.dir.empty()||stroking_||agentRun_.running()||agentBatchFenced_||
-           agentBatchOwnerVersion_!=batchOwnerVersion())
-            throw std::runtime_error("Stop the agent and use a fully tracked conversation");
-        std::map<std::string,HistoryBatchOwner> owners;
-        auto& map=owners["map"];
-        map.position=ws_.map.undoDepth();
-        for(size_t i=0;i<ws_.map.undoDepth();++i)map.ids.push_back(std::to_string(ws_.map.undoId(i)));
-        for(size_t i=ws_.map.redoDepth();i>0;--i)map.ids.push_back(std::to_string(ws_.map.redoId(i-1)));
-        const auto collect=[&](const char* scope,const editor::ProjectHistory& history){
-            auto& owner=owners[scope];owner.position=history.position();
-            for(const auto& step:history.steps())owner.ids.push_back(step.id);
-        };
-        collect("project",ws_.project.documentHistory);collect("assets",assetHistory_);
-        std::vector<HistoryBatchStep> links;
-        for(const auto& change:agentChanges_.items()){
-            if(!change.getBool("ok")){
-                if(std::string(studioAgentHistoryPolicy(change.getStr("op")))!="read")throw std::runtime_error("Conversation includes a failed potentially mutating call");
-                continue;
-            }
-            const auto scope=change.getStr("scope"),id=change.getStr("historyId");
-            const auto resolved=agentHistoryLink(change);
-            if(!resolved.getBool("undoable")||change.getStr("sourceProject")!=ws_.project.dir)
-                throw std::runtime_error("Conversation includes untracked, evicted or foreign edits");
-            if(resolved.getBool("applied")==redo)throw std::runtime_error("All tracked edits must be "+std::string(redo?"undone":"applied")+" before batch navigation");
-            if(scope=="project"&&(ws_.project.rulesDirty||ws_.project.manifestDirty||ws_.project.historyRequiresReload))
-                throw std::runtime_error("Save project documents before batch navigation");
-            if(scope=="assets"){
-                const auto it=std::find_if(assetHistory_.steps().begin(),assetHistory_.steps().end(),[&](const auto& e){return e.id==id;});
-                if(it==assetHistory_.steps().end()||(!it->move&&it->files.size()!=1))
-                    throw std::runtime_error("Unsupported asset history entry");
-                if(std::any_of(it->files.begin(),it->files.end(),[](const auto& f){return f.reversiblePresence;}))
-                    throw std::runtime_error("AI creation requires individual Asset History navigation");
-            }
-            links.push_back({scope,id});
-        }
-        const auto plan=planHistoryBatch(links,owners,redo);
-        for(const auto& step:plan){
-            Json row=Json::object();row.set("scope",str(step.scope));row.set("historyId",str(step.id));rows.push(std::move(row));
-        }
-        result.set("steps",rows);
-        result.set("mapVersion",str(historyVersion()));
-        result.set("projectVersion",str(ws_.project.historyVersion()));
-        result.set("assetVersion",str(assetHistoryVersion()));
-        result.set("available",Json::fromBool(true));
-        const auto bytes=result.dump(-1);const auto hash=pack::sha256(bytes.data(),bytes.size());
-        result.set("token",str(pack::toHex(hash.data(),hash.size())));
-    }catch(const std::exception& e){result.set("reason",str(e.what()));}
-    return result;
+// Where the changes of the agent stand and what the histories hold, see agent_session.fdg.
+Json StudioSession::agentHistoryFacts(Json changes) const{
+    Json facts=Json::object(),owners=Json::object();
+    const auto owner=[&](const char* name,Json ids,size_t position,const std::string& version){
+        Json o=Json::object();o.set("ids",std::move(ids));o.set("position",num(int64_t(position)));o.set("version",str(version));
+        owners.set(name,std::move(o));
+    };
+    Json ids=Json::array();
+    for(size_t i=0;i<ws_.map.undoDepth();++i)ids.push(str(std::to_string(ws_.map.undoId(i))));
+    for(size_t i=ws_.map.redoDepth();i>0;--i)ids.push(str(std::to_string(ws_.map.redoId(i-1))));
+    owner("map",std::move(ids),ws_.map.undoDepth(),historyVersion());
+    const auto collect=[&](const char* name,const editor::ProjectHistory& history,const std::string& version){
+        Json list=Json::array();
+        for(const auto& step:history.steps())list.push(str(step.id));
+        owner(name,std::move(list),history.position(),version);
+    };
+    collect("project",ws_.project.documentHistory,ws_.project.historyVersion());
+    collect("assets",assetHistory_,assetHistoryVersion());
+    const bool unsaved=ws_.project.rulesDirty||ws_.project.manifestDirty||ws_.project.historyRequiresReload;
+    owners.member("project").set("blocked",Json::fromBool(unsaved||ws_.project.dir.empty()));
+    facts.set("project",str(ws_.project.dir));facts.set("map",str(ws_.map.path));
+    facts.set("safe",Json::fromBool(!stroking_&&!agentRun_.running()));
+    facts.set("unsaved",Json::fromBool(unsaved));
+    facts.set("owners",std::move(owners));facts.set("changes",std::move(changes));
+    return facts;
+}
+Json StudioSession::agentHistoryLinks(Json changes) const{
+    const Json links=agentStep("links",agentHistoryFacts(changes));
+    for(size_t i=0;i<links.size();++i)for(const auto& [key,value]:links[i].members())changes.at(i).set(key,value);
+    return changes;
+}
+// Undo and redo of the whole conversation.
+Json StudioSession::agentBatchPreviews() const{
+    Json facts=agentHistoryFacts(agentChanges_),kinds=Json::object();
+    facts.set("tracked",Json::fromBool(!ws_.project.dir.empty()&&!stroking_&&!agentRun_.running()&&!agentBatchFenced_&&
+        agentBatchOwnerVersion_==batchOwnerVersion()));
+    for(const auto& step:assetHistory_.steps()){
+        if(!step.move&&step.files.size()!=1)kinds.set(step.id,str("other"));
+        else if(std::any_of(step.files.begin(),step.files.end(),[](const auto& f){return f.reversiblePresence;}))kinds.set(step.id,str("creation"));
+    }
+    facts.set("assetSteps",std::move(kinds));
+    return agentStep("batch",facts);
 }
 void StudioSession::applyAgentBatch(bool redo,const std::string& expectedToken){
-    const auto preview=agentBatchPreview(redo);
+    const Json preview=agentBatchPreviews()[size_t(redo)];
     if(!preview.getBool("available")||expectedToken.empty()||preview.getStr("token")!=expectedToken)
         throw std::runtime_error("Batch preview changed or unavailable: "+preview.getStr("reason"));
     // Stage all owner state before touching the filesystem. The outer batch
@@ -2576,35 +2469,6 @@ void StudioSession::applyAgentBatch(bool redo,const std::string& expectedToken){
     syncHistoryLabels();clearSelection();dropOrdinalFlags();agentHistoryUnsafe_=true;
     agentBatchOwnerVersion_=batchOwnerVersion();
 }
-Json StudioSession::agentHistoryLink(Json c) const{
-    const auto scope=c.getStr("scope"),id=c.getStr("historyId");
-    bool retained=false,applied=false,undo=false,redo=false;int64_t position=-1;
-    std::string version;
-    if(c.getBool("ok")&&!id.empty()&&c.getStr("sourceProject")==ws_.project.dir){
-        if(scope=="map"&&c.getStr("sourceMap")==ws_.map.path){
-            version=historyVersion();
-            for(size_t i=0;i<ws_.map.undoDepth();++i)if(std::to_string(ws_.map.undoId(i))==id){
-                retained=applied=true;position=int64_t(i+1);undo=i+1==ws_.map.undoDepth();
-            }
-            for(size_t i=0;i<ws_.map.redoDepth();++i)if(std::to_string(ws_.map.redoId(i))==id){
-                retained=true;position=int64_t(ws_.map.undoDepth()+ws_.map.redoDepth()-i);redo=i+1==ws_.map.redoDepth();
-            }
-        }else if(scope=="project"||scope=="assets"){
-            const auto& history=scope=="project"?ws_.project.documentHistory:assetHistory_;
-            version=scope=="project"?ws_.project.historyVersion():assetHistoryVersion();
-            const bool blocked=scope=="project"&&(ws_.project.rulesDirty||ws_.project.manifestDirty||ws_.project.historyRequiresReload||ws_.project.dir.empty());
-            for(size_t i=0;i<history.steps().size();++i)if(history.steps()[i].id==id){
-                retained=true;applied=i<history.position();position=int64_t(i+1);
-                undo=!blocked&&applied&&i+1==history.position();redo=!blocked&&!applied&&i==history.position();
-            }
-        }
-    }
-    const bool safe=!stroking_&&!agentRun_.running();
-    c.set("undoable",Json::fromBool(retained));c.set("applied",Json::fromBool(applied));
-    c.set("canUndo",Json::fromBool(safe&&undo));c.set("canRedo",Json::fromBool(safe&&redo));
-    c.set("position",num(position));c.set("historyVersion",str(version));
-    return c;
-}
 static std::string readWizardDocument(const std::string& project, const std::string& expected, const char* name) {
     namespace fs = std::filesystem;
     if (project.empty() || expected != project) throw std::runtime_error("The active project changed");
@@ -2690,14 +2554,14 @@ Json StudioSession::agentRequest(const std::string& method, const Json& params) 
         agentStartIds_.clear();agentEditIds_.clear();agentHistoryUnsafe_=false;agentBatchFenced_=false;agentBatchOwnerVersion_.clear();
         agentAssetTransfer_.reset();agentAssetTransferGuids_.clear();
     } else if(method=="studio.agentStart"){
-        const std::string client=params.getStr("client","claude-code");
-        if(client!="claude-code" && client!="codex")throw std::runtime_error("Unknown agent client");
-        if(params.has("expectedProject") && params.getStr("expectedProject")!=ws_.project.dir)
-            throw std::runtime_error("The active project changed");
+        Json asked=Json::object();
+        for(const char* key:{"client","expectedProject"})if(params.has(key))asked.set(key,params[key]);
+        asked.set("project",str(ws_.project.dir));
+        const std::string client=agentStep("may_start",asked).str();
         const bool wizard=params.getBool("useWizardBrief");
         const std::string prompt=wizard ? readWizardDocument(ws_.project.dir,params.getStr("expectedProject"),"WIZARD_TASK.md") : params.getStr("prompt");
-        if(prompt.empty()||(!wizard && prompt.size()>20000))throw std::runtime_error("Write a request for the agent (up to 20000 characters)");
-        if(agentRun_.running())throw std::runtime_error("The agent is still working");
+        asked.set("wizard",Json::fromBool(wizard));asked.set("prompt",str(prompt));asked.set("running",Json::fromBool(agentRun_.running()));
+        agentStep("may_ask",asked);
         if(agentLaunchSerial_==UINT64_MAX)throw std::runtime_error("Agent launch identity exhausted");
         if(mcpTool_.empty()||!fs::exists(mcpTool_))throw std::runtime_error("nemimcp was not found next to Studio (build the nemimcp target)");
         if(editor::agentCliPath(client).empty())throw std::runtime_error("Selected agent CLI unavailable");
@@ -2712,50 +2576,30 @@ Json StudioSession::agentRequest(const std::string& method, const Json& params) 
         }
         const fs::path dir=fs::path(ws_.logsDir())/"studio-agent";
         std::error_code ec;fs::create_directories(dir,ec);
-        // nemimcp of this build, pointed at this Studio's port; strict: the user's global "nemi" entry
-        // (the ImGui editor's port) is not loaded for this run.
-        Json server=Json::object(),argv=Json::array(),servers=Json::object(),config=Json::object();
-        server.set("command",str(mcpTool_));
-        for(const std::string& a:{std::string("--no-editor"),std::string("--engine"),ws_.engineDir,std::string("--port"),std::to_string(agentServer_.port())})argv.push(str(a));
-        server.set("args",argv);servers.set("nemi",server);config.set("mcpServers",servers);
+        // nemimcp of this build, pointed at this Studio's port.
         const fs::path configFile=dir/"mcp.json",taskFile=dir/"task.md",logFile=dir/"run.log";
-        {std::ofstream(configFile)<<config.dump(2);}
-        {
-            std::ofstream task(taskFile);
-            if(wizard) task<<"Use the nemi MCP tools connected to this Studio project. Follow its generated game brief and report instructions.\n";
-            else if(agentSession_.empty())
-                task<<"You are the agent inside Nemi Studio. The user is looking at the open project and map.\n"
-                      "Project: "<<ws_.project.dir<<"\nMap: "<<(ws_.map.path.empty()?std::string("(unsaved)"):ws_.map.path)<<"\n"
-                      "Change the game only through the nemi MCP tools (mcp__nemi__*): they act on this Studio session, "
-                      "every map edit is one undo step in the History panel and shows in the Scene at once. The project is "
-                      "already open: do not call open_game, map_open or map_new unless asked. Do not save the map; the user "
-                      "decides. Keep edits small and say at the end, in two or three sentences, what you changed.\n\n";
-            // What the user is looking at right now: the selection and recent errors of the Console.
-            const auto ids=selectedObjectIds();
-            if(!ids.empty()){
-                task<<"Selected in the Scene:";
-                for(size_t i=0;i<ids.size()&&i<20;++i){
-                    const int index=indexFor(ids[i]);
-                    if(index>=0&&index<int(ws_.map.data.entities.size())){
-                        const auto& e=ws_.map.data.entities[size_t(index)];
-                        task<<" #"<<index<<" "<<e.type<<" (owner "<<e.owner<<", x "<<e.x<<", z "<<e.z<<")"<<(i+1<ids.size()?";":"");
-                    } else task<<" "<<ids[i]<<(i+1<ids.size()?";":"");
-                }
-                task<<"\n";
-            }
-            std::vector<std::string> errors;
-            for(auto it=ws_.activity.rbegin();it!=ws_.activity.rend()&&errors.size()<8;++it)if(it->error)errors.push_back(it->source+": "+it->text);
-            if(!errors.empty()){task<<"Recent errors in the Studio Console (newest first):\n";for(const auto& e:errors)task<<"- "<<clipText(e,300)<<"\n";}
-            task<<"Request:\n"<<prompt<<"\n";
+        asked.set("client",str(client));asked.set("map",str(ws_.map.path));asked.set("goesOn",Json::fromBool(!agentSession_.empty()));
+        asked.set("tool",str(mcpTool_));asked.set("engine",str(ws_.engineDir));asked.set("port",str(std::to_string(agentServer_.port())));
+        asked.set("configFile",str(configFile.string()));asked.set("resume",str(agentSession_));
+        // What the user is looking at right now: the selection and recent errors of the Console.
+        Json selected=Json::array(),errors=Json::array();
+        const auto ids=selectedObjectIds();
+        for(size_t i=0;i<ids.size()&&i<=20;++i){
+            const int index=indexFor(ids[i]);
+            if(index>=0&&index<int(ws_.map.data.entities.size())){
+                const auto& e=ws_.map.data.entities[size_t(index)];
+                std::ostringstream line;line<<"#"<<index<<" "<<e.type<<" (owner "<<e.owner<<", x "<<e.x<<", z "<<e.z<<")";
+                selected.push(str(line.str()));
+            }else selected.push(str(ids[i]));
         }
-        std::string extra="--mcp-config "+shellQuote(configFile.string())+" --strict-mcp-config";
-        if(!agentSession_.empty())extra+=" --resume "+shellQuote(agentSession_);
+        for(auto it=ws_.activity.rbegin();it!=ws_.activity.rend()&&errors.size()<8;++it)
+            if(it->error)errors.push(str(clipText(it->source+": "+it->text,300)));
+        asked.set("selected",std::move(selected));asked.set("errors",std::move(errors));
+        const Json start=agentStep("start",asked);
+        {std::ofstream(configFile)<<start.getStr("config");}
+        {std::ofstream(taskFile)<<start.getStr("task");}
         std::string err;
-        if(client=="codex"){
-            extra="--ignore-user-config -c "+shellQuote("mcp_servers.nemi.command="+str(mcpTool_).dump())+
-                  " -c "+shellQuote("mcp_servers.nemi.args="+argv.dump());
-        }
-        if(!agentRun_.start(client,ws_.project.dir,taskFile.string(),logFile.string(),&err,extra))throw std::runtime_error(err);
+        if(!agentRun_.start(client,ws_.project.dir,taskFile.string(),logFile.string(),&err,start.getStr("extra")))throw std::runtime_error(err);
         ++agentLaunchSerial_;
         agentLines_.push_back("› "+clipText(prompt,2000));
         ws_.log("agent","Агент: "+clipText(prompt,120));
@@ -2776,13 +2620,13 @@ Json StudioSession::agentRequest(const std::string& method, const Json& params) 
     out.set("running",Json::fromBool(agentRun_.running()));
     out.set("port",num(int64_t(agentServer_.port())));
     out.set("clients",num(int64_t(agentServer_.clients())));
-    Json changes=Json::array();
-    for(auto c:agentChanges_.items())changes.push(agentHistoryLink(std::move(c)));
+    Json changes=agentHistoryLinks(agentChanges_);
     const bool canUndoAll=agentCanUndoAll();
     out.set("changes",std::move(changes));
     out.set("startPosition",num(canUndoAll?int64_t(agentStartIds_.size()):-1));
     out.set("historyVersion",str(historyVersion()));
-    out.set("batchUndo",agentBatchPreview(false));out.set("batchRedo",agentBatchPreview(true));
+    const Json batch=agentBatchPreviews();
+    out.set("batchUndo",batch[size_t(0)]);out.set("batchRedo",batch[size_t(1)]);
     static const std::string cli=editor::agentCliPath("claude-code");   // a login-shell lookup: once per run of Studio
     static const std::string codex=editor::agentCliPath("codex");
 #if defined(_WIN32)
@@ -3049,7 +2893,7 @@ Json StudioSession::dispatch(const Json& request) {
             if(!request.isObject()||!request["id"].isNumber())throw std::runtime_error("Invalid request envelope");
             const auto& p=request["params"];const auto direction=p.getStr("direction");
             if(direction!="undo"&&direction!="redo")throw std::runtime_error("Invalid batch direction");
-            if(method=="studio.agentBatchPreview")reply.set("result",agentBatchPreview(direction=="redo"));
+            if(method=="studio.agentBatchPreview")reply.set("result",agentBatchPreviews()[size_t(direction=="redo")]);
             else{
                 if(!p.getBool("confirmed"))throw std::runtime_error("Confirm the reviewed agent history batch");
                 applyAgentBatch(direction=="redo",p.getStr("token"));
@@ -3071,12 +2915,11 @@ Json StudioSession::dispatch(const Json& request) {
             }else{
                 const auto direction=p.getStr("direction"),scope=p.getStr("scope"),id=p.getStr("historyId");
                 if(direction!="undo"&&direction!="redo")throw std::runtime_error("Invalid agent history direction");
+                Json asked=Json::array();
+                for(const auto& c:agentChanges_.items())if(c.getStr("scope")==scope&&c.getStr("historyId")==id&&!id.empty())asked.push(c);
                 bool allowed=false;
-                for(const auto& c:agentChanges_.items())if(c.getStr("scope")==scope&&c.getStr("historyId")==id&&!id.empty()){
-                    const auto link=agentHistoryLink(c);
-                    allowed=link.getStr("historyVersion")==p.getStr("expectedVersion")&&link.getBool(direction=="undo"?"canUndo":"canRedo");
-                    if(allowed)break;
-                }
+                for(const auto& link:agentHistoryLinks(std::move(asked)).items())
+                    allowed|=link.getStr("historyVersion")==p.getStr("expectedVersion")&&link.getBool(direction=="undo"?"canUndo":"canRedo");
                 if(!allowed)throw std::runtime_error("Agent edit is not at the current history boundary; refresh History");
                 if(scope=="map"){
                     if(direction=="undo")ws_.map.undo();else ws_.map.redo();

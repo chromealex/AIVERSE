@@ -4129,8 +4129,7 @@ target_sources(nemi_game PRIVATE engine/game/Tiles.cpp)
 # terrain / map generator (agent-terrain-gen): integer noise, erosion, biomes, fair starts, presets, planets
 nemi_game_module(NEMI_GAME_WITH_MAPGEN "Include the map generator (map \"generate\" blocks)"
     engine/game/disabled/MapGen.cpp
-    engine/game/gen/GenNoise.cpp engine/game/gen/GenField.cpp engine/game/gen/GenTerrain.cpp
-    engine/game/gen/GenContent.cpp engine/game/gen/GenCity.cpp engine/game/gen/GenPlanet.cpp engine/game/gen/GenWorld.cpp engine/game/gen/MapGen.cpp)
+    engine/game/gen/GenNoise.cpp engine/game/gen/GenField.cpp engine/game/gen/MapGen.cpp)
 add_library(nemi_render2d STATIC engine/render/SpriteBatch.cpp engine/render/TextureCache.cpp)
 target_include_directories(nemi_render2d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 target_link_libraries(nemi_render2d PUBLIC nemi_pack nemi_fledge)   # protected build: wipe plaintext pixels after upload

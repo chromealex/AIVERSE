@@ -1,0 +1,157 @@
+// Whether drawing models by one indirect command pays off on the processor, learned from the times of the passes
+// (engine/render/AutoCpuBatchPolicy.h, CpuMdiAdaptivePolicy.h). Nothing here knows the time of the graphics card.
+
+// ---- one command or many, for passes of one kind and size
+
+value struct BatchLane {
+	direct, indirect: f64 // milliseconds, smoothed
+	direct_samples, indirect_samples: long
+	asked: long
+	refused: long // in a row: the renderer found nothing for a command
+	chosen: bool // the answer of `choose`
+}
+
+const LEAST_ITEMS = 64
+const MANY_REFUSED = 3
+const DIRECT_WINDOW = 12
+const INDIRECT_WINDOW = 32
+const BETTER = 0.92 // a command must be clearly cheaper
+const ENOUGH_SAMPLES = 1000000
+
+fn size_class(items: long) -> int = items<128 ? 0 : items<512 ? 1 : 2
+
+// Both ways are tried again from time to time, so that an old answer does not stay for ever.
+fn choose(lane: BatchLane, items: long) -> BatchLane {
+	var l = lane
+	l.chosen = false
+	if items<LEAST_ITEMS { return l }
+	l.asked += 1
+	let n = l.asked
+	if l.refused>=MANY_REFUSED {
+		l.chosen = n%32==0
+	} else if l.direct_samples<DIRECT_WINDOW {
+		l.chosen = n%2==0
+	} else if l.indirect_samples<INDIRECT_WINDOW {
+		l.chosen = true // the first commands make resources, a longer look is fair
+	} else if l.indirect<l.direct*BETTER {
+		l.chosen = n%64!=0
+	} else {
+		l.chosen = n%64<8 // several in a row, since a single one is slow by itself
+	}
+	return l
+}
+
+// `learns`: the pass may teach. Others of enough size keep the common commands.
+fn allow(lane: BatchLane, automatic, learns: bool, items, least: long) -> BatchLane {
+	if automatic&&learns { return choose(lane, items) }
+	var l = lane
+	l.chosen = !automatic||items>=least
+	return l
+}
+
+fn refuse(lane: BatchLane, items: long) -> BatchLane {
+	var l = lane
+	if items>=LEAST_ITEMS&&l.refused<ENOUGH_SAMPLES { l.refused += 1 }
+	return l
+}
+
+fn took(lane: BatchLane, items: long, by_command: bool, ms: f64) -> BatchLane {
+	var l = lane
+	if items<LEAST_ITEMS||!(ms>0.0)||ms-ms!=0.0 { return l }
+	if by_command {
+		l.refused = 0
+		l.indirect = _smooth(l.indirect, l.indirect_samples, ms)
+		l.indirect_samples = min(l.indirect_samples+1, ENOUGH_SAMPLES)
+	} else {
+		l.direct = _smooth(l.direct, l.direct_samples, ms)
+		l.direct_samples = min(l.direct_samples+1, ENOUGH_SAMPLES)
+	}
+	return l
+}
+
+// The first two are left out: things are still being made.
+fn _smooth(mean: f64, samples: long, ms: f64) -> f64 = samples<2 ? mean : samples==2 ? ms : mean+0.25*(ms-mean)
+
+// ---- what a command of one page of memory costs
+
+value struct BatchCost {
+	mean: f64 // microseconds for a command
+	samples: long
+	asked, submitted, tried: u64
+	chosen: bool
+}
+
+const COST_SAMPLES = 8
+const COST_MOST = 2000.0
+
+fn permit(cost: BatchCost, budget: f64, every: long) -> BatchCost {
+	var c = cost
+	c.asked += 1
+	c.chosen = c.samples<COST_SAMPLES||c.mean<=budget||every>0&&c.asked%u64(every)==0
+	return c
+}
+
+fn spent(cost: BatchCost, us: f64, commands: long, submitted: bool) -> BatchCost {
+	var c = cost
+	if commands<=0||!(us>=0.0)||us-us!=0.0 { return c }
+	c.tried += 1
+	if submitted { c.submitted += 1 }
+	if c.tried<=2 { return c }
+	let each = min(us/f64(commands), COST_MOST)
+	c.mean = c.samples==0 ? each : c.mean+0.15*(each-c.mean)
+	c.samples = min(c.samples+1, ENOUGH_SAMPLES)
+	return c
+}
+
+fn _lane() -> BatchLane {
+	return BatchLane { direct: 0.0, indirect: 0.0, direct_samples: 0, indirect_samples: 0, asked: 0, refused: 0, chosen: false }
+}
+
+test "the cheaper way wins after both were seen long enough" {
+	var l = _lane()
+	assert !choose(l, 32).chosen
+	for i in 0..12 { l = took(l, 1024, false, 1.0) }
+	for i in 0..31 { l = took(l, 1024, true, i<4 ? 2.0 : 0.65) }
+	l = choose(l, 1024)
+	assert l.chosen
+	l = took(l, 1024, true, 0.65)
+	assert choose(l, 1024).chosen&&l.indirect<0.66
+	var by_command = 0
+	for i in 0..640 {
+		l = choose(l, 1024)
+		if l.chosen { by_command += 1 }
+	}
+	assert by_command==630
+}
+
+test "a pass without commands is asked seldom" {
+	var l = _lane()
+	for i in 0..3 { l = refuse(l, 1024) }
+	var tries = 0
+	for i in 0..320 {
+		l = choose(l, 1024)
+		if l.chosen { tries += 1 }
+	}
+	assert tries==10
+	assert took(l, 1024, true, 1.0).refused==0
+}
+
+test "small passes and wrong times teach nothing" {
+	let l = took(took(_lane(), 32, true, 1.0), 1024, true, 0.0/0.0)
+	assert l.indirect_samples==0&&refuse(l, 10).refused==0
+	assert allow(l, false, false, 8, 64).chosen&&!allow(l, true, false, 32, 64).chosen&&allow(l, true, false, 1024, 64).chosen
+	assert size_class(127)==0&&size_class(128)==1&&size_class(512)==2
+}
+
+test "an expensive page is tried again now and then" {
+	var c = BatchCost { mean: 0.0, samples: 0, asked: 0, submitted: 0, tried: 0, chosen: false }
+	for i in 0..10 { c = spent(c, 400.0, 4, i%2==0) }
+	assert c.samples==8&&c.mean==100.0&&c.submitted==5
+	var tries = 0
+	for i in 0..320 {
+		c = permit(c, 25.0, 32)
+		if c.chosen { tries += 1 }
+	}
+	assert tries==10&&permit(c, 100.0, 32).chosen
+	assert spent(c, -1.0, 4, true).tried==10
+}
