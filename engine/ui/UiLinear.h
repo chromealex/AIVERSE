@@ -2,6 +2,7 @@
 // (the GPU blends in linear light), then one full-screen pass composites it over a copy of the scene in
 // linear light. Private to UiLayer.
 #pragma once
+#include <array>
 #include "engine/gfx/Gfx.h"
 #if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupUiCoverage.h"
@@ -14,7 +15,7 @@ public:
     // False when the device lacks sRGB render targets or the shader fails: the caller keeps the sRGB path.
     bool init(gfx::Device& dev);
     void shutdown();
-    bool ready() const { return composite_.valid(); }
+    bool ready() const { return parts_[1] != 0; }
 
     // Begins the layer pass (cleared to transparent), sized w x h.
     bool beginLayer(int w, int h);
@@ -27,13 +28,8 @@ public:
     void composite(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h, bool drew);
 
 private:
-    void resize(int w, int h);
     gfx::Device* dev_ = nullptr;
-    gfx::ShaderHandle shader_;
-    gfx::PipelineHandle composite_, over_;   // over_: fallback without a scene copy (premultiplied blend)
-    gfx::BufferHandle triangle_;
-    gfx::TextureHandle layer_, layerDepth_, scene_;
-    int w_ = 0, h_ = 0;
+    std::array<int32_t, 9> parts_{};   // named in engine/fledge/ui_linear.fdg
 };
 
 } // namespace nemi::ui

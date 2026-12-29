@@ -39,7 +39,7 @@ python3 tools/fledge/generate.py | tail -1 | cut -c1-300
 	git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.cpp' 'engine/*/fledge/*.cpp' 'tests/fledge/*.cpp' | sort -u
 	ls engine/fledge/generated/nemi_fdg*.c
 } | xargs -P "$(nproc)" -I{} bash -c '
-	case {} in *.c) gcc -std=gnu11 -fsyntax-only -w {} ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -Ilibraries/include -isystem third_party -isystem third_party/box3d/include {} ;; esac' ||
+	case {} in *.c) gcc -std=gnu11 -fsyntax-only -w {} ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -Ilibraries/include -isystem third_party -isystem third_party/box3d/include -isystem third_party/rmlui/Include -isystem third_party/stb {} ;; esac' ||
 	{ echo "syntax: not pushed"; exit 1; }
 if [ -n "$GENERATED" ]; then
 	git add -A -- "${made[@]}"

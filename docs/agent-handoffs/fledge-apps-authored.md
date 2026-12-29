@@ -333,4 +333,24 @@ Checked against the old code: 18000 maps (42 of the templates, 2 planets; sizes,
 edits each, the document, its files and its letters for agents. 7 damaged maps differ, on purpose: corners that are no list and roads whose end is no text are left out.
 Weights of a detail that cannot be used are reported now. A planet whose bodies are no list crashed the old code. Not run: Studio, a build of the whole.
 
-Next step: the history of a map between two runs (`MapHistoryPersistence.cpp`), the checks of a map, project files, other operations of the editor; collaboration on a map after `engine/collab`; journals after `fs.sync` of Fledge.
+## Stage 125: the history of a map
+
+`map_history.fdg` writes the steps of undo and redo of a map to a text and reads them back, with the checks of the old code and both kinds of marks of the files of the map.
+No C++ calls it. Taking the lock, the mark of a save under way and `fs.sync` come with the switch.
+
+Checked against the old code: 6600 maps with random edits, both versions of the file byte for byte; 13870 histories damaged at random, the same are taken, with the same steps.
+Differences, on purpose: the damaged maps of stage 124; a scene in metres that names a file of corners (the old code put the bytes of it into the history, such a history is not taken);
+of two faults in a damaged file another is named. `module_tests.py` runs the modules of the editor that wait too. Not run: Studio, a build of the whole.
+
+## Stage 126: an open project
+
+`open_project.fdg` is `Project` of the editor: game.json, rules put together from several files, both saves, the save that Studio makes together with other
+documents, undo and redo. `project_history.fdg` is the history of them and its checkpoint on the disk. Files, the lock and the check of the rules come from a host.
+No C++ calls them; they are the base of an editor that runs operations with no C++ between them.
+
+Checked against the old code: about 38000 random steps in 3000 projects made of the templates (changes, saves with and without a label, a new file beside
+them, undo, redo, opened again, files changed by hand, damaged checkpoints): the same answers, files and checkpoints byte for byte. The driver did not have the
+check of the rules, so a project with wrong rules is the only thing that differed. `bytes` of the state is counted with the exact lengths of the texts, the old
+code counted the room that they took. `module_tests.py` runs both modules. Not run: Studio, a build of the whole.
+
+Next step: an editor with no window in Fledge (`Workspace`, answers for maps and projects), the checks of a map; collaboration on a map after `engine/collab`; journals now that Fledge has `fs.sync`.

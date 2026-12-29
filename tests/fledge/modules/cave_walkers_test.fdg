@@ -1,0 +1,227 @@
+// Some walk through random caves that change, for 80 ticks. The sums are those of the C++ that did this before (engine/world/CaveSimulationNavigation.h,
+// CaveEcsRouteFollow.h, CaveEcsSteering.h) and take in the bytes of a save of each tick.
+use archive
+use cave_field
+use cave_index
+use cave_plan
+use cave_walk
+use cave_walkers
+use cave_ways
+use ecs
+use ecs_world
+use real
+use space
+
+struct Town {
+	h, draws: u64
+	cave: cave_ways.Cave
+	walkers: cave_walkers.Walkers
+	has_place: ecs_world.Pool[bool]
+	places: [space.Three[real.Fix]] // by the index of an entity
+	all: [ecs.Entity]
+	finders: cave_ways.Finders
+	scoped: bool
+}
+
+fn add(t: Town, v: long) {
+	t.h = unchecked((t.h^u64(v))*1099511628211)
+	t.h = t.h^t.h>>29
+}
+fn yes(t: Town, v: bool) { add(t, v ? 1 : 0) }
+
+fn below(t: Town, n: int) -> long {
+	var x = t.draws
+	x = unchecked(x^x<<13)
+	x = x^x>>7
+	x = unchecked(x^x<<17)
+	t.draws = x
+	return long((x>>11&0xffffffff)%u64(n))
+}
+
+fn moment(c: cave_ways.Cave, more: [cave_field.CaveBall], revision, weather: u64) -> cave_ways.Cave {
+	let balls = copy(c.balls)
+	for b in more { push(balls, b) }
+	cave_plan.settle(c.shafts, balls)
+	return cave_ways.Cave {
+		form: c.form, shafts: c.shafts, balls: balls, index: cave_index.build(c.shafts, balls, c.form.cell), knows: c.knows, is_float: false,
+		revision: revision, weather: weather, scope: c.scope, made: c.made+1
+	}
+}
+
+fn town(seed: int) -> Town {
+	let form = cave_field.CaveForm { seed: u64(seed*77), bottom: -8000, top: -100, cell: 1500, tunnel: 400, chamber: 600, tunnels: 1000, chambers: 600 }
+	let knows = cave_ways.nothing()
+	knows.is_there = (a, b) => a.x>-1900&&b.x<1900
+	let scoped = seed%2==0
+	let empty = cave_ways.Cave {
+		form: form, shafts: [], balls: [], index: [], knows: knows, is_float: false, revision: 0, weather: 0, scope: scoped ? 3 : 0, made: 0
+	}
+	let w = ecs_world.world()
+	let cells = cave_ways.usual()
+	cells.most = 5000
+	cells.margin = 2
+	let t = Town {
+		h: 1469598103934665603, draws: unchecked(u64(seed)*0x9e3779b97f4a7c15+1), cave: empty, walkers: cave_walkers.walkers(w), has_place: ecs_world.member(w),
+		places: map(range(0, 40), i => cave_walkers.metres(real.Fix { raw: 65536 }, cave_walk.place(0, 0, 0))), all: [], finders: cave_ways.usual_finders(cells), scoped: scoped
+	}
+	let balls: [cave_field.CaveBall] = []
+	for i in 0..20 {
+		let x = below(t, 4000)-2000
+		let y = below(t, 3000)-3000
+		let z = below(t, 4000)-2000
+		push(balls, cave_field.CaveBall { id: u64(i+1), x: x, y: y, z: z, radius: 200+int(below(t, 500)), fill: i%5==0 })
+	}
+	t.cave = moment(empty, balls, 5, 2)
+	return t
+}
+
+fn is_open(t: Town, b: cave_walk.CaveWalker, p: cave_field.CavePoint) -> bool = cave_walk.look(cave_ways.walk(t.cave, b, p), p)&cave_walk.OPEN!=0
+fn open(t: Town, c: cave_field.CavePoint, far: int, b: cave_walk.CaveWalker) -> cave_field.CavePoint {
+	var p = cave_walk.place(0, 0, 0)
+	for i in 0..60 {
+		let x = below(t, 2*far)-far
+		let y = below(t, far)-far/2
+		p = cave_walk.place(c.x+x, c.y+y, c.z+below(t, 2*far)-far)
+		if is_open(t, b, p) { break }
+	}
+	return p
+}
+
+fn place(t: Town, e: ecs.Entity) -> cave_field.CavePoint = cave_walkers.place_of(t.places[e.index])
+fn move(t: Town, e: ecs.Entity, p: cave_field.CavePoint) {
+	t.places[e.index] = cave_walkers.metres(real.Fix { raw: 65536 }, p)
+}
+fn at(t: Town, e: ecs.Entity) -> cave_field.CavePoint? = ecs_world.has(t.has_place, e) ? place(t, e) : none
+
+fn send(t: Town, e: ecs.Entity, i: int) {
+	let radius = 10+int(below(t, 20))
+	let high = 60+int(below(t, 80))
+	let b = cave_walk.CaveWalker { way: i%3==0 ? 0 : 1, radius: radius, high: high, step: 100, probe: 150, apart: 25+int(below(t, 30)), areas: 0xffffffff }
+	var from = place(t, e)
+	if !is_open(t, b, from) {
+		from = open(t, cave_walk.place(0, -1500, 0), 1500, b)
+		move(t, e, from)
+	}
+	let to = open(t, from, 500, b)
+	let k = int(below(t, 9))
+	let names = ["astar", "hpa", "flow", "none"]
+	let name = k<3 ? names[k] : k==8 ? names[3] : names[0]
+	let speed = 10+int(below(t, 90))
+	let most = below(t, 8)!=0 ? 8000 : 20
+	if t.scoped { yes(t, cave_walkers.send_in(t.walkers, e, i%7==6 ? 4 : 3, to, b, name, speed, most)) } else {
+		yes(t, cave_walkers.send(t.walkers, e, to, b, name, speed, most, i%4==3))
+	}
+}
+
+fn create(t: Town, has_place: bool) -> ecs.Entity {
+	let e = ecs_world.create(t.walkers.entities.entities)
+	if has_place { ecs_world.put(t.has_place, e, true) }
+	return e
+}
+fn lives(t: Town, e: ecs.Entity) -> bool = ecs_world.alive(t.walkers.entities.entities, e)
+
+fn change(t: Town, tick: int) {
+	let c = t.cave
+	if tick==25||tick==50 {
+		let p = place(t, t.all[1])
+		let ball = cave_field.CaveBall { id: c.revision+100, x: p.x+100, y: p.y, z: p.z, radius: 150, fill: tick==25 }
+		t.cave = moment(c, [ball], c.revision+1, c.weather)
+	}
+	if tick==37 { t.cave = moment(c, [], c.revision, c.weather+1) }
+	if tick%7!=3 { return }
+	let i = int(below(t, 16))
+	let what = below(t, 4)
+	let e = t.all[i]
+	if what==0 {
+		if lives(t, e) { yes(t, cave_walkers.stop(t.walkers, e)) }
+	} else if !lives(t, e) {
+		t.all[i] = create(t, true)
+		move(t, t.all[i], cave_walk.place(0, 0, 0))
+		send(t, t.all[i], i)
+	} else if what==1 { ecs_world.destroy(t.walkers.entities, e) } else { send(t, e, i) }
+}
+
+fn limited(v, most: int) -> int = max(-most, min(v, most))
+
+fn go_where_wished(t: Town, tick: int) {
+	for e in t.all {
+		if !lives(t, e) { continue }
+		if let o = cave_walkers.wish_of(t.walkers, e, t.cave) {
+			add(t, 1)
+			if !t.scoped { continue }
+			if (tick+e.index)%23==0 {
+				yes(t, cave_walkers.was_stopped(t.walkers, e, t.cave.revision, t.cave.weather))
+				continue
+			}
+			let p = place(t, e)
+			move(t, e, cave_walk.place(p.x+limited(o.dx, o.speed), p.y+limited(o.dy, o.speed), p.z+limited(o.dz, o.speed)))
+		} else {
+			add(t, 0)
+		}
+	}
+}
+
+fn save(a: archive.Archive, w: cave_walkers.Walkers) {
+	for i in 0..len(w.goals.data) {
+		archive.entity(a, w.goals.owner[i])
+		cave_walkers.save_goal(a, w.goals.data[i])
+	}
+	for i in 0..len(w.routes.data) {
+		archive.entity(a, w.routes.owner[i])
+		cave_walkers.save_route(a, w.routes.data[i])
+	}
+	for i in 0..len(w.scopes.data) {
+		archive.entity(a, w.scopes.owner[i])
+		w.scopes.data[i] = cave_walkers.save_scope(a, w.scopes.data[i])
+	}
+	for i in 0..len(w.wishes.data) {
+		archive.entity(a, w.wishes.owner[i])
+		cave_walkers.save_wish(a, w.wishes.data[i])
+	}
+}
+
+fn step(t: Town, tick: int) {
+	change(t, tick)
+	let w = t.walkers
+	let cave: fn(ecs.Entity) -> cave_ways.Cave? = e => !t.scoped||cave_walkers.scope_of(w, e)==3 ? t.cave : none
+	let f = cave_walkers.find_ways(w, tick, 4, t.scoped, cave, e => at(t, e), (name, c, q) => cave_ways.find(t.finders, name, c, q))
+	for v in [f.asked, f.given, f.failed, f.missing] { add(t, v) }
+	if !t.scoped {
+		let m = cave_walkers.walk(w, t.cave, tick%5==4 ? 9 : 100, e => at(t, e), (e, a, b) => (a.x*7+e.index+b.z)%41!=0, (e, p) => move(t, e, p))
+		for v in [m.moved, m.arrived, m.blocked, m.stale] { add(t, v) }
+	}
+	add(t, cave_walkers.wish(w, cave, e => at(t, e), tick%3==2 ? 5 : 100, tick*5))
+	go_where_wished(t, tick)
+	let a = archive.writer()
+	save(a, w)
+	add(t, len(a.data))
+	for b in a.data { add(t, long(b)) }
+	for p in t.places { for v in [p.x, p.y, p.z] { add(t, v.raw) } }
+	// What is read from it is the same.
+	let again = archive.reader(a.data)
+	save(again, w)
+	assert again.ok&&archive.left(again)==0
+	let second = archive.writer()
+	save(second, w)
+	assert len(second.data)==len(a.data)&&all(range(0, len(a.data)), i => second.data[i]==a.data[i])
+}
+
+fn play(seed: int) -> u64 {
+	let t = town(seed)
+	for i in 0..16 {
+		push(t.all, create(t, i%6!=5))
+		if i%8!=7 { send(t, t.all[i], i) }
+	}
+	for tick in 0..80 { step(t, tick) }
+	return t.h
+}
+
+test "walkers find ways, follow them, are stopped and saved as before" {
+	assert play(1)==0xaf317f9ff11613a5
+	assert play(3)==0x517d590d85b55e72
+}
+
+test "wishes for those whom somebody else moves, in a region of a planet, as before" {
+	assert play(2)==0x9e711fb200319405
+	assert play(4)==0xfc822104f1122c72
+}

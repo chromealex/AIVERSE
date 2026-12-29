@@ -114,6 +114,20 @@ fn twin(it: Item) -> Item {
 		chosen_shadow: it.chosen_shadow, n: it.n }
 }
 
+// A part of a model alone, with nothing said about it: to ask what programs it needs.
+fn plain_item(m: drawn_model.Model, look: drawn_model.Look) -> Item {
+	let o = vec3(0.0)
+	let nothing = drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: o, high: o, shapes: 0,
+		has_page: false, in_shadow_batch: false }
+	return Item { model: m, part: nothing, look: look, looks: [], stream: none, chosen: none, chosen_shadow: none, n: ItemNumbers {
+		world: mat4(1.0), tint: vec4(1.0), motion: vec4(0.0), outline: vec4(0.0), grains: vec4(0.0), level_low: o, level_high: o, team: o, id: 0,
+		clip_id: 0, call: 0, part_index: 0, material: 0, node: 0, mesh: 0, part: 0, first: 0, count: 0, flags: 0, flash_colour: 0, flash: 0.0, burnt: 0.0,
+		team_glow: 0.0, joints: -1, shapes: -1, fade: 1.0, level: -1.0, depth: 0.0, light: 0, page: -1, colour_role: WHOLE, shadow_role: WHOLE, side: 0,
+		card_first: 0, card_count: 0, card_mesh: 0, card_part: 0, card_pixels: 0.0, card_error: 0.0, card_fade: 0.0, card_shadow: 0.0, fades_out: false,
+		traced_grains: false, bends: false, rigid: false, casts: true, baked: false, in_view: true, in_shadow: true, sure_stream: false, sure_pose: false,
+		sure_wind: false } }
+}
+
 value struct ItemNumbers {
 	world: mat4
 	tint: vec4
@@ -241,7 +255,7 @@ struct _Fade {
 // A stream of vertices fits the model: "" or what is wrong. `ready`: the card can read it.
 fn stream_trouble(d: drawn_model.Draw, ready: bool) -> str {
 	if let s = d.stream {
-		if !_stream_fits(d.model, s) { return "model vertex override: rejected invalid/pooled 60B stream" }
+		if !stream_fits(d.model, s) { return "model vertex override: rejected invalid/pooled 60B stream" }
 	} else {
 		return ""
 	}
@@ -251,7 +265,7 @@ fn stream_trouble(d: drawn_model.Draw, ready: bool) -> str {
 	return ""
 }
 
-fn _stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
+fn stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
 	if s.buffer==0||s.count==0||m.vertices==0||m.indices==0 { return false }
 	if m.pool||m.base_vertex!=0||m.first_index!=0||m.in_clusters { return false }
 	var end: long = 0
@@ -270,7 +284,7 @@ fn _stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
 // there are any, keep the shapes.
 fn own_level_fits(d: drawn_model.Draw, graphs_fit: bool) -> bool {
 	let m = d.model
-	if !d.own_level||d.level<0||len(m.skins)>0||d.still!=none||d.variant>=0||len(d.node_looks)>0||len(d.shapes)>0||d.baked!=none||
+	if !d.own_level||d.level<0||d.traced!=none||len(m.skins)>0||d.still!=none||d.variant>=0||len(d.node_looks)>0||len(d.shapes)>0||d.baked!=none||
 		d.stream!=none||d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0||m.in_clusters||m.sight!=none||len(m.rules)>0||
 		len(d.places)>0&&len(d.places)!=len(m.nodes)||len(d.looks)>0&&len(d.looks)<len(m.looks)||!graphs_fit { return false }
 	for n in m.nodes {
@@ -930,7 +944,7 @@ fn _lit(q: Queue, m: drawn_model.Model, node: int, part: drawn_model.Part, look:
 	if let sight = m.sight {
 		if part.has_page&&mesh==0&&i>=0&&i<len(sight.light) {
 			let picture = sight.light[i]
-			if picture>=0&&picture<len(m.pictures)&&m.pictures[picture]!=0 {
+			if picture>=0&&picture<len(m.pictures)&&m.pictures[picture].card!=0 {
 				l.pages += 1
 				return _Lit { how: 1, page: -2-picture, at: vec4(1.0, 1.0, 0.0, 0.0) }
 			}
@@ -984,7 +998,7 @@ fn _mix(q: Queue, looks: [drawn_model.Look], it: Item, g: drawn_model.Grains) {
 	if other.alpha!=model_draft.Alpha.Opaque||other.light!=drawn_model.Light.Real { return }
 	if g.by_alpha||g.part<1.0 {
 		let part: f32 = g.by_alpha ? -(1.0+g.part) : g.part
-		it.n.grains = vec4(it.look.tile.x/g.cell, it.look.tile.y/g.cell, part, f32(encoding.f32_from_bits(u64(g.seed))))
+		it.n.grains = vec4(it.look.fine.tile_u/g.cell, it.look.fine.tile_v/g.cell, part, f32(encoding.f32_from_bits(u64(g.seed))))
 		it.n.traced_grains = it.n.light==0&&it.n.shapes<0&&it.look.graph==none&&other.graph==none&&q.slots>=16
 		it.n.side = 1
 		push(q.items, twin(it))
