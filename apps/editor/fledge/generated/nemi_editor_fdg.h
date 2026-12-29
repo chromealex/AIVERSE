@@ -758,6 +758,9 @@ fl_arr_int nemi_editor_fdg_ground_colours(void);
 fl_arr_f32 nemi_editor_fdg_ground_holes(int32_t w, int32_t h, int32_t scale, int32_t step, fl_arr_f32 heights, fl_arr_long shafts, fl_arr_long filled);
 void nemi_editor_fdg_ground_mesh(int32_t w, int32_t h, int32_t scale, int32_t step, fl_arr_f32 heights, fl_arr_u8 cells, fl_arr_int squares, fl_arr_int counts, fl_arr_f32 tris, int32_t base, fl_arr_MeshCorner corners, fl_arr_int numbers);
 void nemi_editor_fdg_ground_triangles(fl_arr_f32 tris, fl_arr_MeshCorner corners);
+float nemi_editor_fdg_globe_height(int32_t cells, int32_t scale, fl_arr_i16 heights, float unit, int32_t face, float a, float b);
+float nemi_editor_fdg_globe_authored(int32_t cells, int32_t scale, fl_arr_i16 heights, float unit, int32_t side, float radius, fl_arr_f32 ways, fl_arr_int colours, bool bent, fl_arr_u8 turned, fl_arr_MeshCorner corners, fl_arr_int numbers);
+bool nemi_editor_fdg_globe_live(int32_t cells, int32_t step, int32_t side, float radius, fl_arr_i16 heights, fl_arr_f32 ways, fl_arr_int patches, fl_arr_i16 fine, fl_arr_f32 fine_ways, fl_arr_u8 letters, int32_t only, fl_arr_MeshCorner corners, fl_arr_int numbers);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_plant_cutout(fl_arr_u8 px, int32_t w, fl_arr_u8 mask, int32_t x, int32_t y, int32_t to_w, int32_t to_h);
 void nemi_editor_fdg_plant_hide(fl_arr_u8 px, fl_arr_u8 mask);

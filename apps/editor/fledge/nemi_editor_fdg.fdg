@@ -25,6 +25,7 @@ use game_data as data
 use game_files
 use game_rows
 use globs
+use globe_mesh
 use ground
 use ground_mesh
 use handles
@@ -365,6 +366,23 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 
 @export(nemi_editor_fdg_ground_triangles) fn ground_triangles(tris: [f32], corners: [ground_mesh.MeshCorner]) {
 	ground_mesh.triangles(tris, 0, len(tris)/9, ground_mesh.colour(46), corners, 0)
+}
+
+// The mesh of a planet (GlobeMesh.h).
+@export(nemi_editor_fdg_globe_height) fn globe_height(cells, scale: int, heights: [i16], unit: f32, face: int, a, b: f32) -> f32 {
+	return globe_mesh.height(cells, scale, heights, unit, face, a, b)
+}
+
+// Returns how far its farthest corner is, 0: a corner is in the middle.
+@export(nemi_editor_fdg_globe_authored) fn globe_authored(cells, scale: int, heights: [i16], unit: f32, side: int, radius: f32, ways: [f32], colours: [int], bent: bool, turned: [u8], corners: [ground_mesh.MeshCorner], numbers: [int]) -> f32 {
+	let m = globe_mesh.mesh_into(corners, numbers)
+	let good = globe_mesh.authored(m, globe_mesh.GlobeGround { cells, scale, heights, unit }, side, radius, ways, colours, bent, turned)
+	return good ? m.far : 0.0
+}
+
+@export(nemi_editor_fdg_globe_live) fn globe_live(cells, step, side: int, radius: f32, heights: [i16], ways: [f32], patches: [int], fine: [i16], fine_ways: [f32], letters: [u8], only: int, corners: [ground_mesh.MeshCorner], numbers: [int]) -> bool {
+	let g = globe_mesh.LiveGlobe { cells, step, side, radius, heights, ways, patches, fine, fine_ways, letters }
+	return globe_mesh.live(globe_mesh.mesh_into(corners, numbers), g, only)
 }
 
 // A plant made from a photo (Plant.h).
