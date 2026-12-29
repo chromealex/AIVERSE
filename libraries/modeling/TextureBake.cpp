@@ -100,87 +100,6 @@ WearSettings wearSettings(const Json& raw, const Material& mt, const std::string
     return w;
 }
 
-// 3x3 normal matrix (inverse transpose of the upper 3x3) of a column-major mat4.
-struct Frame {
-    mat4 m;
-    float nm[9];
-    explicit Frame(const mat4& world) : m(world) {
-        const float* a = world.m;   // column-major: a[c * 4 + r]
-        const float m00 = a[0], m10 = a[1], m20 = a[2], m01 = a[4], m11 = a[5], m21 = a[6], m02 = a[8], m12 = a[9], m22 = a[10];
-        // cofactor matrix = det * inverse transpose; normalization removes det.
-        nm[0] = m11 * m22 - m12 * m21; nm[1] = m12 * m20 - m10 * m22; nm[2] = m10 * m21 - m11 * m20;
-        nm[3] = m02 * m21 - m01 * m22; nm[4] = m00 * m22 - m02 * m20; nm[5] = m01 * m20 - m00 * m21;
-        nm[6] = m01 * m12 - m02 * m11; nm[7] = m02 * m10 - m00 * m12; nm[8] = m00 * m11 - m01 * m10;
-    }
-    float3 point(float3 p) const { return m.transformPoint(p); }
-    float3 direction(float3 d) const {
-        const float* a = m.m;
-        return {a[0] * d.x + a[4] * d.y + a[8] * d.z, a[1] * d.x + a[5] * d.y + a[9] * d.z, a[2] * d.x + a[6] * d.y + a[10] * d.z};
-    }
-    float3 normal(float3 n) const {
-        // nm is the cofactor matrix, row-major (nm[r * 3 + c]).
-        const float3 r{nm[0] * n.x + nm[1] * n.y + nm[2] * n.z, nm[3] * n.x + nm[4] * n.y + nm[5] * n.z, nm[6] * n.x + nm[7] * n.y + nm[8] * n.z};
-        const float l = length(r);
-        return l > 1e-20f ? r * (1.f / l) : float3{0, 1, 0};
-    }
-};
-
-struct Target {
-    std::vector<BakeTexel> texels;
-    std::vector<uint32_t> slot;   // texel index -> slot in texels (~0 uncovered)
-    size_t uvOutside = 0;
-};
-
-// Rasterizes target triangles (model vertices [first, first + count) of indices) into texel centres of a size x size
-// map; the first triangle to cover a texel keeps it.
-Target rasterize(const Model& m, const Primitive& p, const Frame& f, int size) {
-    Target t;
-    t.slot.assign(size_t(size) * size_t(size), ~0u);
-    for (uint32_t k = 0; k + 2 < p.indexCount; k += 3) {
-        const ModelVertex* v[3] = {&m.vertices[m.indices[p.firstIndex + k]], &m.vertices[m.indices[p.firstIndex + k + 1]],
-                                   &m.vertices[m.indices[p.firstIndex + k + 2]]};
-        double x[3], y[3];
-        bool outside = false;
-        for (int c = 0; c < 3; ++c) {
-            outside |= v[c]->uv.x < -1e-4f || v[c]->uv.x > 1.0001f || v[c]->uv.y < -1e-4f || v[c]->uv.y > 1.0001f;
-            x[c] = double(v[c]->uv.x) * size - .5;
-            y[c] = double(v[c]->uv.y) * size - .5;
-        }
-        if (outside) { ++t.uvOutside; continue; }
-        const double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
-        if (std::abs(area) < 1e-12) continue;
-        const int x0 = std::max(0, int(std::ceil(std::min({x[0], x[1], x[2]})))), x1 = std::min(size - 1, int(std::floor(std::max({x[0], x[1], x[2]}))));
-        const int y0 = std::max(0, int(std::ceil(std::min({y[0], y[1], y[2]})))), y1 = std::min(size - 1, int(std::floor(std::max({y[0], y[1], y[2]}))));
-        float3 P[3], N[3], T[3];
-        for (int c = 0; c < 3; ++c) {
-            P[c] = f.point(v[c]->pos);
-            N[c] = f.normal(v[c]->nrm);
-            T[c] = f.direction({v[c]->tangent.x, v[c]->tangent.y, v[c]->tangent.z});
-        }
-        const float hand = v[0]->tangent.w < 0 ? -1.f : 1.f;
-        for (int py = y0; py <= y1; ++py)
-            for (int px = x0; px <= x1; ++px) {
-                const double w0 = ((x[1] - px) * (y[2] - py) - (x[2] - px) * (y[1] - py)) / area;
-                const double w1 = ((x[2] - px) * (y[0] - py) - (x[0] - px) * (y[2] - py)) / area;
-                const double w2 = 1.0 - w0 - w1;
-                if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
-                const size_t id = size_t(py) * size_t(size) + size_t(px);
-                if (t.slot[id] != ~0u) continue;
-                const float a = float(w0), b = float(w1), c = float(w2);
-                BakeTexel tx;
-                tx.pos = bakeF4(P[0] * a + P[1] * b + P[2] * c);
-                float3 n = N[0] * a + N[1] * b + N[2] * c;
-                n = length(n) > 1e-20f ? normalize(n) : N[0];
-                tx.nrm = bakeF4(n);
-                tx.tan = bakeF4(T[0] * a + T[1] * b + T[2] * c, hand);
-                tx.key = {uint32_t(id), 0, 0, 0};
-                t.slot[id] = uint32_t(t.texels.size());
-                t.texels.push_back(tx);
-            }
-    }
-    return t;
-}
-
 template<class F> void parallel(size_t count, const std::atomic<bool>* cancel, F&& body) {
     const unsigned workers = std::max(1u, std::min(16u, std::thread::hardware_concurrency()));
     std::atomic<size_t> next{0};
@@ -190,7 +109,7 @@ template<class F> void parallel(size_t count, const std::atomic<bool>* cancel, F
             const size_t begin = next.fetch_add(1024);
             if (begin >= count) return;
             const size_t end = std::min(count, begin + 1024);
-            for (size_t i = begin; i < end; ++i) body(i);
+            body(begin, end);
         }
     };
     std::vector<std::thread> pool;
@@ -198,45 +117,6 @@ template<class F> void parallel(size_t count, const std::atomic<bool>* cancel, F
     run();
     for (auto& t : pool) t.join();
     if (cancel && cancel->load()) throw std::runtime_error("build cancelled");
-}
-
-uint8_t byte(float v) { return uint8_t(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); }
-uint8_t srgbByte(float linear) {
-    const float c = std::clamp(linear, 0.f, 1.f);
-    return byte(c <= .0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.f / 2.4f) - .055f);
-}
-
-// Fills uncovered texels up to `padding` rings from covered ones (mean of covered 8-neighbours); the rest gets `fill`.
-void dilate(std::vector<uint8_t>& rgba, std::vector<uint8_t> covered, int size, int padding, std::array<uint8_t, 4> fill) {
-    for (int pass = 0; pass < padding; ++pass) {
-        std::vector<size_t> grown;
-        std::vector<std::array<uint8_t, 4>> values;
-        for (int y = 0; y < size; ++y)
-            for (int x = 0; x < size; ++x) {
-                const size_t id = size_t(y) * size_t(size) + size_t(x);
-                if (covered[id]) continue;
-                int sum[4] = {0, 0, 0, 0}, n = 0;
-                for (int dy = -1; dy <= 1; ++dy)
-                    for (int dx = -1; dx <= 1; ++dx) {
-                        const int qx = x + dx, qy = y + dy;
-                        if ((!dx && !dy) || qx < 0 || qy < 0 || qx >= size || qy >= size) continue;
-                        const size_t q = size_t(qy) * size_t(size) + size_t(qx);
-                        if (!covered[q]) continue;
-                        for (int c = 0; c < 4; ++c) sum[c] += rgba[q * 4 + size_t(c)];
-                        ++n;
-                    }
-                if (!n) continue;
-                grown.push_back(id);
-                values.push_back({uint8_t((sum[0] + n / 2) / n), uint8_t((sum[1] + n / 2) / n), uint8_t((sum[2] + n / 2) / n), uint8_t((sum[3] + n / 2) / n)});
-            }
-        if (grown.empty()) break;
-        for (size_t k = 0; k < grown.size(); ++k) {
-            covered[grown[k]] = 1;
-            std::copy(values[k].begin(), values[k].end(), rgba.begin() + long(grown[k] * 4));
-        }
-    }
-    for (size_t id = 0; id < covered.size(); ++id)
-        if (!covered[id]) std::copy(fill.begin(), fill.end(), rgba.begin() + long(id * 4));
 }
 
 int addImage(Model& m, const std::string& name, int size, std::vector<uint8_t> rgba) {
@@ -304,89 +184,59 @@ Settings settings(const Json& j, const std::string& node) {
 }
 
 // One bake of `prim` (the node's mesh or a LOD level) from `source`; returns a report and assigns a new material.
-Json bakeTarget(Model& m, const BakeSource& source, const Settings& s, const Frame& frame, int meshIndex, const std::string& label,
+Json bakeTarget(Model& m, const BakeSource& source, const Settings& s, const mat4& frame, int meshIndex, const std::string& label,
                 const std::atomic<bool>* cancel) {
     const auto start = std::chrono::steady_clock::now();
     auto& prim = m.meshes[size_t(meshIndex)].primitives[0];
     const Material base = m.materials[size_t(prim.material)];
     const int size = s.resolution;
-    Target t = rasterize(m, prim, frame, size);
+    const auto t = fledge::coverTexels(m.vertices, std::span(m.indices).subspan(prim.firstIndex, prim.indexCount), frame, size);
     std::vector<BakeSample> samples(t.texels.size());
-    parallel(t.texels.size(), cancel, [&](size_t i) { samples[i] = bakeTraceTexel(source, t.texels[i], s.trace); });
+    parallel(t.texels.size(), cancel, [&](size_t begin, size_t end) {
+        fledge::bakeLook(source, s.trace, std::span(t.texels).subspan(begin, end - begin), std::span(samples).subspan(begin, end - begin));
+    });
     std::vector<WearTexel> wear;
     WearSettings ws;
     if (s.hasWear) {
         ws = wearSettings(s.wear, base, label + ".bake.wear");
         wear.resize(samples.size());
-        parallel(samples.size(), cancel, [&](size_t i) { wear[i] = bakeWearTexel(samples[i], ws); });
+        parallel(samples.size(), cancel, [&](size_t begin, size_t end) {
+            fledge::bakeWear(std::span(samples).subspan(begin, end - begin), ws, std::span(wear).subspan(begin, end - begin));
+        });
     }
     const size_t texels = size_t(size) * size_t(size);
-    std::vector<uint8_t> covered(texels, 0);
-    for (size_t id = 0; id < texels; ++id) covered[id] = t.slot[id] != ~0u;
     Material mt = base;
     mt.name = base.name + "." + label;
     auto images = Json::array();
     size_t hits = 0;
     double aoSum = 0;
     for (const auto& r : samples) { hits += r.normal[3] > .5f; aoSum += r.surface[0]; }
-    auto each = [&](auto&& texel) {
-        std::vector<uint8_t> rgba(texels * 4, 0);
-        for (size_t id = 0; id < texels; ++id)
-            if (t.slot[id] != ~0u) texel(t.slot[id], &rgba[id * 4]);
-        return rgba;
-    };
-    auto note = [&](int index, const char* map) {
+    auto add = [&](fledge::BakePicture::Kind kind, const std::string& name, const char* map) {
+        const int index = addImage(m, name, size, fledge::bakePicture({kind, size, s.padding, s.occlusion, base.baseColor, base.roughness,
+            base.metallic, s.hasWear ? ws.curvatureRadius : .05f}, samples, wear, t.slot));
         auto o = Json::object();
         o.set("map", Json::string(map));
         o.set("image", Json::number(int64_t(index)));
-        o.set("name", Json::string(m.images[size_t(index)].name));
+        o.set("name", Json::string(name));
         images.push(o);
+        return index;
     };
     if (s.normal) {
-        auto rgba = each([&](uint32_t k, uint8_t* o) {
-            const auto& n = samples[k].normal;
-            o[0] = byte(n[0] * .5f + .5f); o[1] = byte(n[1] * .5f + .5f); o[2] = byte(n[2] * .5f + .5f); o[3] = 255;
-        });
-        dilate(rgba, covered, size, s.padding, {128, 128, 255, 255});
-        mt.normalTex = addImage(m, label + "_normal", size, std::move(rgba));
+        mt.normalTex = add(fledge::BakePicture::Normals, label + "_normal", "normal");
         mt.normalScale = 1;
-        note(mt.normalTex, "normal");
     }
     if (s.occlusion || s.hasWear) {
         // ORM: R occlusion, G roughness, B metallic (glTF channels); occlusion-only bakes keep R alone.
-        auto rgba = each([&](uint32_t k, uint8_t* o) {
-            o[0] = s.occlusion ? byte(samples[k].surface[0]) : 255;
-            o[1] = s.hasWear ? byte(wear[k].color[3]) : byte(base.roughness);
-            o[2] = s.hasWear ? byte(wear[k].extra[0]) : byte(base.metallic);
-            o[3] = 255;
-        });
-        dilate(rgba, covered, size, s.padding, {255, byte(base.roughness), byte(base.metallic), 255});
-        const int orm = addImage(m, label + (s.hasWear ? "_orm" : "_occlusion"), size, std::move(rgba));
+        const int orm = add(fledge::BakePicture::Surface, label + (s.hasWear ? "_orm" : "_occlusion"), s.hasWear ? "orm" : "occlusion");
         if (s.occlusion) { mt.occlusionTex = orm; mt.occlusionStrength = 1; }
         if (s.hasWear) { mt.mrTex = orm; mt.roughness = 1; mt.metallic = 1; }
-        note(orm, s.hasWear ? "orm" : "occlusion");
     }
     if (s.hasWear) {
-        auto rgba = each([&](uint32_t k, uint8_t* o) {
-            const auto& c = wear[k].color;
-            o[0] = srgbByte(c[0]); o[1] = srgbByte(c[1]); o[2] = srgbByte(c[2]); o[3] = byte(base.baseColor.w);
-        });
-        dilate(rgba, covered, size, s.padding, {srgbByte(base.baseColor.x), srgbByte(base.baseColor.y), srgbByte(base.baseColor.z), byte(base.baseColor.w)});
-        mt.baseTex = addImage(m, label + "_color", size, std::move(rgba));
+        mt.baseTex = add(fledge::BakePicture::Colours, label + "_color", "color");
         mt.baseColor = {1, 1, 1, base.baseColor.w};
-        note(mt.baseTex, "color");
     }
-    if (s.curvature) {
-        // Masks for further texturing: R convexity (0.5 flat), G cavity, B edge wear, A dirt (B/A 0 without wear).
-        auto rgba = each([&](uint32_t k, uint8_t* o) {
-            const float radius = s.hasWear ? ws.curvatureRadius : .05f;
-            const float c = std::clamp(samples[k].surface[1] * radius, -1.f, 1.f);
-            o[0] = byte(.5f + .5f * c); o[1] = byte(c < 0 ? -c : 0);
-            o[2] = s.hasWear ? byte(wear[k].extra[1]) : 0; o[3] = s.hasWear ? byte(wear[k].extra[2]) : 0;
-        });
-        dilate(rgba, covered, size, s.padding, {128, 0, 0, 0});
-        note(addImage(m, label + "_curvature", size, std::move(rgba)), "curvature");
-    }
+    // Masks for further texturing: R convexity (0.5 flat), G cavity, B edge wear, A dirt (B/A 0 without wear).
+    if (s.curvature) add(fledge::BakePicture::Masks, label + "_curvature", "curvature");
     prim.material = int(m.materials.size());
     m.materials.push_back(mt);
     auto r = Json::object();
@@ -398,7 +248,7 @@ Json bakeTarget(Model& m, const BakeSource& source, const Settings& s, const Fra
     r.set("coverage", Json::number(double(samples.size()) / double(texels), 6));
     r.set("hitRatio", Json::number(samples.empty() ? 0.0 : double(hits) / double(samples.size()), 6));
     r.set("meanOcclusion", Json::number(samples.empty() ? 1.0 : aoSum / double(samples.size()), 6));
-    r.set("uvOutsideTriangles", Json::number(int64_t(t.uvOutside)));
+    r.set("uvOutsideTriangles", Json::number(int64_t(t.outside)));
     r.set("images", images);
     r.set("milliseconds", Json::number(int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count())));
     return r;
@@ -434,9 +284,8 @@ Json applyTextureBakes(Model& m, const Json& doc, const std::map<std::string, Me
         const Mesh& high = built.at(s.source);
         require(!high.indices.empty() && high.indices.size() / 3 <= 2000000, node + ".bake.source must have 1..2,000,000 triangles");
         // Source in model space (bind pose): own vertex normals for shading, welded curvature for wear.
-        const Frame sf(m.bindWorld[size_t(index.at(s.source))]);
         Mesh world = high;
-        for (auto& v : world.vertices) { v.pos = sf.point(v.pos); v.nrm = sf.normal(v.nrm); }
+        fledge::placeVertices(m.bindWorld[size_t(index.at(s.source))], world.vertices);
         const auto topology = meshTopology(world);
         const auto welded = weldedCurvature(topology);
         std::vector<float3> p(world.vertices.size()), n(world.vertices.size());
@@ -455,7 +304,7 @@ Json applyTextureBakes(Model& m, const Json& doc, const std::map<std::string, Me
         if (!s.aoDistanceSet) use.trace.aoDistance = .15f * diagonal;
         use.trace.eps = 2e-5f * diagonal;
         const BakeSource source = makeBakeSource(p, n, k, world.indices, use.aoSamples);
-        const Frame tf(m.bindWorld[i]);
+        const mat4 tf = m.bindWorld[i];
         auto targets = Json::array();
         const int meshIndex = m.nodes[i].mesh;
         std::vector<std::pair<int, std::string>> levels{{meshIndex, node}};
@@ -536,19 +385,8 @@ int furMaterial(Model& model, int base, const Json& spec, FurBuild& state, const
         state.texels += count;
         require(state.texels <= 1048576, "fur tile budget exceeded (1 Mi texels)");
         std::vector<uint8_t> color(count * 4, 255), normal(relief > 0 ? count * 4 : 0, 255);
-        parallel(count, cancel, [&](size_t i) {
-            const auto s = furTexel(t, uint32_t(i));
-            // GPU-TWIN: exempt — output encoding after the shared linear FUR resolve.
-            // Preserve black and white, rolling off highlights before sRGB quantization.
-            const float tone = s.tone * gain / (1.f + (gain-1.f)*s.tone);
-            color[i*4] = color[i*4+1] = color[i*4+2] = srgbByte(tone);
-            if (relief > 0) {
-                const auto n = normalize(float3{relief * s.slopeX, relief * s.slopeY, 1});
-                normal[i*4] = byte(.5f + .5f * n.x);
-                normal[i*4+1] = byte(.5f + .5f * n.y);
-                normal[i*4+2] = byte(.5f + .5f * n.z);
-            }
-        });
+        // After the shared linear fur the output encoding: black and white stay, highlights roll off.
+        parallel(count, cancel, [&](size_t begin, size_t end) { fledge::paintFur(t, gain, relief, begin, end - begin, color, normal); });
         const auto label = "fur_" + std::to_string(state.tiles.size());
         const int c = addImage(model, label + "_color", int(t.size), std::move(color));
         const int n = relief > 0 ? addImage(model, label + "_normal", int(t.size), std::move(normal)) : -1;
