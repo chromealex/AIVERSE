@@ -67,7 +67,7 @@ std::vector<ProcessProviderDef> processProviders(const Workspace& ws) {
     const fs::path f = fs::path(ws.project.dir) / "audio" / "providers.json";
     if (!fs::is_regular_file(f)) return out;
     const std::string text = readFile(f);
-    for (const Json& row : rule("programs", {{"text", &text}}).items()) {
+    for (const Json rows = rule("programs", {{"text", &text}}); const Json& row : rows.items()) {
         ProcessProviderDef d{row.getStr("id"), row.getStr("name"), {}, {}, int(row.getInt("seconds", 120))};
         for (const auto& c : row["command"].items()) d.command.push_back(c.str());
         for (const auto& k : row["kinds"].items()) d.kinds.push_back(k.str());
