@@ -380,18 +380,43 @@ fn _escape(out: _Out, c: int) {
 	}
 }
 
-// In quotes.
-fn _quote(out: _Out, s: [u8], from, end: int) {
-	_say_byte(out, '"')
-	var marks = 0
-	for i in from..end { marks |= s[i]<32||s[i]=='"'||s[i]=='\\' ? 1 : 0 }
-	if marks!=0 {
+fn _is_marked(c: int) -> bool = c<32||c=='"'||c=='\\'
+
+// Copies the text without marks that need an escape; false: there is one, and `to` has only a part.
+fn _copy_plain(to: [u8], at: int, s: [u8], from, end: int) -> bool {
+	let away = at-from
+	if end-from<24 {
 		for i in from..end {
 			let c = int(s[i])
-			if c<32||c=='"'||c=='\\' { _escape(out, c) } else { _say_byte(out, c) }
+			if _is_marked(c) { return false }
+			to[i+away] = c
 		}
-	} else {
-		_say_part(out, s, from, end)
+		return true
+	}
+	var marks = 0
+	for i in from..end {
+		let c = s[i]
+		to[i+away] = c
+		marks |= c<32||c=='"'||c=='\\' ? 1 : 0
+	}
+	return marks==0
+}
+
+// In quotes.
+fn _quote(out: _Out, s: [u8], from, end: int) {
+	let to = out.to
+	let at = out.size
+	let last = at+1+end-from
+	if last<len(to)&&_copy_plain(to, at+1, s, from, end) {
+		to[at] = '"'
+		to[last] = '"'
+		out.size = last+1
+		return
+	}
+	_say_byte(out, '"')
+	for i in from..end {
+		let c = int(s[i])
+		if _is_marked(c) { _escape(out, c) } else { _say_byte(out, c) }
 	}
 	_say_byte(out, '"')
 }

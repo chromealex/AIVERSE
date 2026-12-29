@@ -32,3 +32,9 @@ Difference: a text of 2 GB and more is refused.
 
 The first pass went through a full build: CTest of the Fledge parts and `nemi_tests` (280964 checks, 0 failed). NOT RUN for the second pass:
 `nemi_tests`. NOT RUN at all: Studio, WebAssembly, MSVC, macOS, iOS, Android.
+
+Third pass, after 4a9eef63 of the shared branch made the C++ writer faster: a document in one line is written by `JsonText::OneLine` in one
+walk over the C++ tree (a copy of the tree in rows and a second pass in Fledge took twice the time for documents of 2 KB). It goes together
+with that tree. With lines everything still goes through Fledge. 0 differences to the shared branch before on 300000 random documents and the
+4386 files of the repository with indents -1, 0, 2 and 4. Best of 15, microseconds, C++ of 4a9eef63 and now: 2 KB in one line 1.9 and 1.6,
+2.9 MB 4424 and 3490, `{"a":3,"b":"hello"}` 0.05 and 0.04; with lines 3.1 and 3.9, 5436 and 6251, 0.05 and 0.09 (files that are saved).

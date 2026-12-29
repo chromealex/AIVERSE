@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace nemi {
 using namespace fledge::detail;
@@ -27,15 +28,6 @@ struct Row {
 };
 
 Items bytes(const std::string& text) { return fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
-
-// The rows and texts of the last document: most are small, and the next one needs no new memory. A large one gives it back.
-template <class T> struct Kept {
-    T& list;
-    explicit Kept(T& from) : list(from) { list.clear(); }
-    ~Kept() {
-        if (list.capacity() > (size_t(1) << 20) / sizeof(typename T::value_type)) T().swap(list);
-    }
-};
 } // namespace
 
 struct JsonText {
@@ -79,30 +71,110 @@ struct JsonText {
         return int32_t(of);
     }
 
-    static void list(const Json& j, std::vector<Row>& rows, std::string& texts) {
-        const auto kind = int32_t(j.type_);
-        switch (j.type_) {
-        case Json::Type::Null: rows.push_back({kind, 0}); return;
-        case Json::Type::Bool: rows.push_back({kind, j.bool_}); return;
-        case Json::Type::Number:
-        case Json::Type::String:
-            rows.push_back({kind, size(j.text_.size())});
-            texts += j.text_;
-            return;
-        case Json::Type::Array:
-            rows.push_back({kind, size(j.array_.size())});
-            for (const auto& item : j.array_) list(item, rows, texts);
-            return;
-        case Json::Type::Object:
-            rows.push_back({kind, size(j.object_.size())});
-            for (const auto& [name, item] : j.object_) {
-                rows.push_back({kName, size(name.size())});
-                texts += name;
-                list(item, rows, texts);
+    // Rows and texts of a document in memory that is not filled first.
+    template <class T> struct Kept {
+        std::unique_ptr<T[]> list;
+        size_t used = 0, room = 0;
+
+        T* more(size_t count) {
+            if (room - used < count) {
+                const size_t next = std::max({size_t(1024), room * 2, used + count});
+                std::unique_ptr<T[]> larger(new T[next]);
+                if (used) std::memcpy(larger.get(), list.get(), used * sizeof(T));
+                list = std::move(larger);
+                room = next;
             }
-            return;
+            return list.get() + used;
         }
-    }
+        // Most documents are small, and the next one needs no new memory. A large one gives it back.
+        void clear() {
+            used = 0;
+            if (room > (size_t(1) << 20) / sizeof(T)) list.reset(), room = 0;
+        }
+    };
+    struct Listing {
+        Kept<Row> rows;
+        Kept<char> texts;
+
+        void row(int32_t kind, int32_t of) { *rows.more(1) = {kind, of}, ++rows.used; }
+        void text(int32_t kind, const std::string& s) {
+            row(kind, size(s.size()));
+            char* to = texts.more(s.size() + 16);
+            if (s.size() <= 16 && s.capacity() >= 15) std::memcpy(to, s.data(), 16); // of a fixed size: faster
+            else std::memcpy(to, s.data(), s.size());
+            texts.used += s.size();
+        }
+        void value(const Json& j) {
+            const auto kind = int32_t(j.type_);
+            switch (j.type_) {
+            case Json::Type::Null: return row(kind, 0);
+            case Json::Type::Bool: return row(kind, j.bool_);
+            case Json::Type::Number:
+            case Json::Type::String: return text(kind, j.text_);
+            case Json::Type::Array:
+                row(kind, size(j.array_.size()));
+                for (const auto& item : j.array_) value(item);
+                return;
+            case Json::Type::Object:
+                row(kind, size(j.object_.size()));
+                for (const auto& [name, item] : j.object_) {
+                    text(kName, name);
+                    value(item);
+                }
+                return;
+            }
+        }
+        void clear() { rows.clear(), texts.clear(); }
+    };
+
+    // One line without spaces, for documents that go to Fledge and to other programs many times in a second: two passes, one over the tree
+    // of C++ and one in Fledge, take twice the time. It goes with this tree; Fledge writes its own documents with `write`.
+    struct OneLine {
+        Kept<char> to;
+
+        void put(std::string_view s) {
+            char* out = to.more(s.size());
+            for (size_t i = 0; i < s.size(); ++i) out[i] = s[i]; // most are short: faster than memcpy
+            to.used += s.size();
+        }
+        void quoted(const std::string& s) {
+            char* out = to.more(s.size() + 2);
+            *out++ = '"';
+            for (const char c : s) {
+                if (static_cast<unsigned char>(c) < 0x20 || c == '"' || c == '\\') return put(written(Json::string(s), -1));
+                *out++ = c;
+            }
+            *out = '"';
+            to.used += s.size() + 2;
+        }
+        template <class List, class Item> void list(char open, const List& items, char close, Item&& item) {
+            put({&open, 1});
+            bool more = false;
+            for (const auto& x : items) {
+                if (more) put(",");
+                more = true;
+                item(x);
+            }
+            put({&close, 1});
+        }
+        void value(const Json& j) {
+            switch (j.type_) {
+            case Json::Type::Null: return put("null");
+            case Json::Type::Bool: return put(j.bool_ ? "true" : "false");
+            case Json::Type::Number: return put(j.text_);
+            case Json::Type::String: return quoted(j.text_);
+            case Json::Type::Array: return list('[', j.array_, ']', [&](const Json& item) { value(item); });
+            case Json::Type::Object:
+                return list('{', j.object_, '}', [&](const auto& member) {
+                    quoted(member.first);
+                    put(":");
+                    value(member.second);
+                });
+            }
+        }
+    };
+
+    static std::string written(const Json& j, int indent);
 };
 
 Json Json::parse(const std::string& text) {
@@ -236,18 +308,17 @@ bool Json::operator==(const Json& o) const {
     return false;
 }
 
-std::string Json::dump(int indent) const {
-    static thread_local std::vector<Row> keptRows;
-    static thread_local std::string keptTexts;
-    const Kept rowsKept(keptRows);
-    const Kept textsKept(keptTexts);
-    auto& rows = rowsKept.list;
-    auto& texts = textsKept.list;
-    JsonText::list(*this, rows, texts);
-    JsonText::size(texts.size());
+std::string JsonText::written(const Json& j, int indent) {
+    static thread_local Listing kept;
+    struct Clear {
+        ~Clear() { kept.clear(); }
+    } const clear;
+    kept.value(j);
+    const auto& [rows, texts] = kept;
+    size(texts.used);
     const BriefMemory memory;
     // Room for most documents; one with deep lines or many escapes is written again with the size that Fledge asks for.
-    size_t most = texts.size() + texts.size() / 8 + rows.size() * size_t(indent < 0 ? 4 : 8 + 3 * std::min(indent, 64)) + 16;
+    size_t most = texts.used + texts.used / 8 + rows.used * size_t(indent < 0 ? 4 : 8 + 3 * std::min(indent, 64)) + 16;
     static thread_local std::unique_ptr<uint8_t[]> small;
     std::unique_ptr<uint8_t[]> large;
     for (;;) {
@@ -255,10 +326,22 @@ std::string Json::dump(int indent) const {
         if (most > kSmall) large.reset(new uint8_t[most]); // not filled
         else if (!small) small.reset(new uint8_t[kSmall]);
         uint8_t* out = large ? large.get() : small.get();
-        const auto size = size_t(nemi_fdg_data_dump(fledge::detail::items(std::span(rows)), bytes(texts), indent, fledge::detail::items(std::span(out, most))));
+        const auto size = size_t(nemi_fdg_data_dump(fledge::detail::items(std::span(rows.list.get(), rows.used)),
+                                                    fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(texts.list.get()), texts.used)), indent,
+                                                    fledge::detail::items(std::span(out, most))));
         if (size <= most) return std::string(reinterpret_cast<const char*>(out), size);
         most = size;
     }
+}
+
+std::string Json::dump(int indent) const {
+    if (indent >= 0) return JsonText::written(*this, indent);
+    static thread_local JsonText::OneLine kept;
+    struct Clear {
+        ~Clear() { kept.to.clear(); }
+    } const clear;
+    kept.value(*this);
+    return std::string(kept.to.list.get(), kept.to.used);
 }
 
 } // namespace nemi
