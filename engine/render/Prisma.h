@@ -727,7 +727,7 @@ private:
         MotionTextureInput reactiveMask; // borrowed for this frame only
         StaticSurfaceHistoryState staticSurfaces;
     };
-    struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
+    struct Lut { gfx::TextureHandle tex; int n = 0; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
                 kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer,
                 kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kMacroReceiverResolve, kMacroReceiverStore, kMacroFocus, kMacroFocusMeter, kProgCount };
@@ -759,6 +759,9 @@ private:
     gfx::PipelineHandle composite(uint32_t mask, const Json* graph = nullptr,
                                   const std::string* graphKey = nullptr);
     const Lut* lut(const std::string& path);
+    gfx::PipelineHandle makeProgram(int which, const char* vertex, const char* fragment, const char* metal, gfx::ShaderHandle& shader); // see post_programs.fdg
+    gfx::TextureHandle fileTexture(int use, const std::string& path, int& height);
+    void complain(const std::string& why);
     void release(gfx::TextureHandle& t);
     void retireTarget(gfx::TextureHandle& t); // holds until real GPU fence
     void retireMacroReceiverHistory(TemporalView& view);
