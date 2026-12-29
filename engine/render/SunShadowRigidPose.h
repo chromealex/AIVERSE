@@ -50,9 +50,5 @@ inline bool sunVsmOpaqueRigidPreviewBounds(const Model& m,const mat4& world,SunV
 inline bool sunVsmOpaqueRigidPreviewBounds(const Model& m,SunVsmWorldBounds& out){
     return sunVsmOpaqueRigidPreviewBounds(m,mat4{},out);
 }
-inline bool sunVsmPoseInsideEnvelope(const SunVsmWorldBounds& pose,const SunVsmWorldBounds& envelope){
-    return pose.valid()&&envelope.valid()&&
-        pose.lo.x>=envelope.lo.x&&pose.lo.y>=envelope.lo.y&&pose.lo.z>=envelope.lo.z&&
-        pose.hi.x<=envelope.hi.x&&pose.hi.y<=envelope.hi.y&&pose.hi.z<=envelope.hi.z;
-}
+bool sunVsmPoseInsideEnvelope(const SunVsmWorldBounds& pose,const SunVsmWorldBounds& envelope); // engine/fledge/sun_sources.fdg
 } // namespace nemi::render

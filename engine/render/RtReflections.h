@@ -116,29 +116,19 @@ public:
     // compute or bindless tables are unavailable on the device.
     bool init(gfx::Device& dev, uint32_t textureCapacity);
     void shutdown();
-    bool ready() const { return compute_.valid(); }
+    bool ready() const { return state_[0] != 0; }
     // Encodes the dispatch (inside a frame, outside passes).
     bool dispatch(const RtFrameResources& scene, const RtReflectionView& view, const RtReflectionTargets& t);
     const std::string& lastError() const { return error_; }
     uint64_t dispatches() const { return dispatches_; }
 private:
     gfx::Device* dev_ = nullptr;
-    gfx::ComputeHandle compute_;
-    gfx::BufferHandle lightBuffer_, giBuffer_, probeBuffer_;   // hit lighting blocks (always bound; zero = off)
-    gfx::BufferHandle lumaBuffer_;                             // Metal buffer(5): LumaWeave words (Vulkan: giBuffer_ tail)
-    std::vector<uint32_t> lumaWords_;
-    // Bytes the buffers hold. Metal storage buffers never grow on update (a too large write is dropped), so a
-    // LumaWeave packet larger than the buffer left the kernel reading past its end: GPU fault on Apple M3
-    // (museum hall 1). ensureCapacity reallocates (power of two) before the write; a failed write turns the
-    // lights at hits off for that dispatch instead of letting the kernel read stale / missing words.
-    size_t giBytes_ = 0, lumaBytes_ = 0;
-    bool ensureCapacity(gfx::BufferHandle& buffer, size_t& capacity, size_t bytes, const char* label);
+    std::array<int64_t, 8> state_{};   // of engine/fledge/ray_mirror.fdg: the kernel, four buffers, their sizes, lights in the last call
 public:
     // Lights at hits of the last dispatch (LumaWeave), for the PRISMA report; 0 = none.
-    uint32_t lumaLightCount() const { return lumaLights_; }
+    uint32_t lumaLightCount() const { return uint32_t(state_[7]); }
     bool lumaShaderAvailable() const;
 private:
-    uint32_t lumaLights_ = 0;
     uint32_t capacity_ = 0;
     bool failed_ = false;
     std::string error_;

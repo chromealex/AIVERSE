@@ -41,6 +41,7 @@ void addList(std::vector<std::string>& out, const std::string& list, char sep) {
 }
 
 #if defined(__EMSCRIPTEN__)
+EM_JS_DEPS(nemi_browser_languages, "$stringToNewUTF8");
 EM_JS(char*, nemiBrowserLanguages, (), {
     var l = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || ""];
     return stringToNewUTF8(l.join(","));

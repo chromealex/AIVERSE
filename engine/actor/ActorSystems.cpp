@@ -1,49 +1,36 @@
 #include "ActorModule.h"
+#include "ActorMap.h"
 namespace nemi::actor {
-namespace {
-Vec3 position(const Json& j) {
-    if(!j.isArray()||j.size()!=3)throw JsonError("actor object: expected position [x,y,z]");
-    Vec3 v;Real* coordinates[]={&v.x,&v.y,&v.z};for(size_t i=0;i<3;++i){if(!j[i].isNumber()||fxAbs(j[i].fx())>100000_fx)throw JsonError("actor object: invalid coordinate");*coordinates[i]=j[i].fx();}return v;
-}
-uint32_t ticks(const Simulation& sim){return sim.tick();}
+// Something of this type that lies there: weapons are loaded, gear is whole.
+Loot ActorHost::lootOf(int64_t type,int32_t count,Vec3 at) const {
+    Loot l{0,at,int32_t(type),count};
+    if(type>=200){l.count=1;l.ammo=int32_t(config_.gear.at(type-200).durability);}
+    else if(type>=100){const auto& w=config_.weapons[size_t(type-100)];l.count=1;l.ammo=w.magazine;l.reserve=w.reserve;}
+    return l;
 }
 void ActorHost::setupSystems(Simulation& sim,const Json& map) {
     ladders_.clear();sites_.clear();penetrable_.clear();initialLoot_.clear();initialVehicles_.clear();
     if(!config_.systems.enabled)return;
     auto& s=state(sim);
     forEachCharacter(sim,[&](CharacterRef actor){actor.armor=config_.systems.startArmor;actor.money=config_.systems.startMoney;});
-    auto boxes=[&](const char* key,std::vector<world::Bounds>& output){
-        if(!map.has(key))return;
-        if(!map[key].isArray()||map[key].size()>128)throw JsonError(std::string("actor.")+key+": expected at most 128 boxes");
-        for(const auto& box:map[key].items()){world::Bounds b{position(box["min"]),position(box["max"])};if(b.min.x>=b.max.x||b.min.y>=b.max.y||b.min.z>=b.max.z)throw JsonError("actor region: invalid bounds");output.push_back(b);}
-    };
-    boxes("ladders",ladders_);boxes("bombSites",sites_);
-    if(config_.mode=="bomb"){
-        bool attack=false,defense=false;
-        forEachCharacter(sim,[&](CharacterRef actor){if(actor.team>2)throw JsonError("actor bomb: teams must be 1 or 2");attack|=actor.team==1;defense|=actor.team==2;});
-        if(!attack||!defense||sites_.empty())throw JsonError("actor bomb: both teams and a bomb site are required");
-        for(size_t slot=1;slot<=characterCount(sim);++slot)if(character(sim,uint8_t(slot)).team==1){s.match.carrier=uint8_t(slot);break;}
-    }
-    for(const auto& box:map["colliders"].items())if(box.has("penetration")) {
-        if(!box["penetration"].isNumber()||box["penetration"].fx()<=Real{}||box["penetration"].fx()>10_fx)throw JsonError("actor collider.penetration: expected (0,10]");
-        penetrable_[uint32_t(box.getInt("id"))]=box["penetration"].fx();
-    }
-    auto array=[&](const char* key,size_t limit){if(map.has(key)&&(!map[key].isArray()||map[key].size()>limit))throw JsonError(std::string("actor.")+key+": invalid array size");};
-    array("loot",kMaxLoot);array("vehicles",kMaxVehicles);
-    for(const auto& j:map["loot"].items()) {
-        auto type=j.getInt("type"),count=j.getInt("count",1);
-        if(!((type>=1&&type<=9)||(type>=100&&type<100+int64_t(config_.weapons.size()))||(type>=200&&config_.gear.contains(type-200)))||count<1||count>20)throw JsonError("actor loot: invalid type or count");
-        Loot l{s.nextObject++,position(j["pos"]),int32_t(type),int32_t(count)};
-        if(type>=200){l.count=1;l.ammo=int32_t(config_.gear.at(type-200).durability);}
-        else if(type>=100){l.count=1;l.ammo=config_.weapons[size_t(type-100)].magazine;l.reserve=config_.weapons[size_t(type-100)].reserve;}
-        spawnLoot(sim,l);
-    }
-    for(const auto& j:map["vehicles"].items()) {
-        auto speed=j.getFx("speed",15_fx);if(speed<1_fx||speed>50_fx)throw JsonError("actor vehicle.speed: expected 1..50");
-        Vehicle v;v.id=s.nextObject++;v.pos=position(j["pos"]);v.speed=speed;
-        if(collision_.blocked({v.pos-Vec3{1_fx,{},2_fx},v.pos+Vec3{1_fx,2_fx,2_fx}}))throw JsonError("actor vehicle spawn intersects collision");
-        spawnVehicle(sim,v);
-    }
-    s.match.start=ticks(sim);initialLoot_=loot(sim);initialVehicles_=vehicles(sim);
+    enum There : int32_t {Ladders=1,Sites=2,Things=4,Cars=8};
+    const int32_t there=map.has("ladders")*Ladders|map.has("bombSites")*Sites|map.has("loot")*Things|map.has("vehicles")*Cars;
+    std::vector<int32_t> teams;forEachCharacter(sim,[&](CharacterRef a){teams.push_back(a.team);});
+    MapNumbers numbers;
+    readMap(fledge::detail::pick<Real>(nemi_fdg_match_things,nemi_fdg_match_things_float),fledge::RulesDoc({&map["ladders"],&map["bombSites"],&map["colliders"],&map["loot"],&map["vehicles"]}),numbers,
+        [&](MapAsk what,int64_t a,int64_t b)->bool {
+        switch(what) {
+        case MapAsk::Region: (a?sites_:ladders_).push_back({numbers.at(0),numbers.at(3)});break;
+        case MapAsk::Carrier: s.match.carrier=uint8_t(a);break;
+        case MapAsk::Hard: penetrable_[uint32_t(a)]=numbers.n[0];break;
+        case MapAsk::Gear: return config_.gear.contains(a);
+        case MapAsk::Blocked: return collision_.blocked({numbers.at(0),numbers.at(3)});
+        case MapAsk::Thing: {Loot l=lootOf(a,int32_t(b),numbers.at(0));l.id=s.nextObject++;spawnLoot(sim,l);break;}
+        case MapAsk::Car: {Vehicle v;v.id=s.nextObject++;v.pos=numbers.at(0);v.speed=numbers.n[3];spawnVehicle(sim,v);break;}
+        default: break;
+        }
+        return true;
+    },there,fledge::detail::items(std::span<const int32_t>(teams)),config_.mode=="bomb",int32_t(config_.weapons.size()),int32_t(kMaxLoot),int32_t(kMaxVehicles));
+    s.match.start=sim.tick();initialLoot_=loot(sim);initialVehicles_=vehicles(sim);
 }
 }

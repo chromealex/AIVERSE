@@ -1,0 +1,69 @@
+// What the engine asks of a browser, a library of its own: only WebAssembly has it (docs/fledge-in-engine.md). The C++ beside it is
+// engine/platform/web/fledge/Web.h.
+use web/devices
+use web/page
+use web/plugins
+use web/requests
+use web/sockets
+
+// Memory of handlers goes when calls take turns, and calls that give numbers do not: something that runs every frame calls this.
+@export(nemi_web_fdg_breathe) fn breathe() -> str { return "" }
+
+@export(nemi_web_fdg_socket_ears) fn socket_ears(news: fn(long, sockets.SocketNews), room: fn(long, int) -> ptr) -> ptr { return sockets.ears(news, room) }
+@export(nemi_web_fdg_socket_open) fn socket_open(ears: ptr, id: long, url, protocol: str) -> ptr { return sockets.open(ears, id, url, protocol) }
+@export(nemi_web_fdg_socket_send) fn socket_send(socket, data: ptr, count: int) { sockets.send(socket, data, count) }
+@export(nemi_web_fdg_socket_close) fn socket_close(socket: ptr, reason: str) { sockets.close(socket, reason) }
+
+@export(nemi_web_fdg_request_ears) fn request_ears(room: fn(long, int) -> ptr, progress: fn(long, f64), done: fn(long, int, bool, str)) -> ptr {
+	return requests.ears(requests.Ears { room, progress, done })
+}
+@export(nemi_web_fdg_request) fn request(ears: ptr, id: long, url, method: str, heads: [str], body: ptr, size: int, limit: f64, time: int, strict, stay: bool) -> ptr {
+	return requests.start(ears, id, requests.Ask { url, method, heads, body, size, limit, time, strict, stay })
+}
+@export(nemi_web_fdg_request_drop) fn request_drop(call: ptr) { requests.drop(call) }
+
+// ---- the page of the game
+
+@export(nemi_web_fdg_page_open) fn page_open(
+	event: fn(page.PageNews, f64, f64, f64, f64, long, int), key: fn(page.PageNews, str, int, bool), toggle: fn(), typed: fn(int), ended: fn(), keyboard: fn(f64),
+	pasted: fn(str, int), fullscreen: fn(bool), loaded: fn(), answer: fn(long, bool, str), news: fn(str, str, str)
+) -> ptr {
+	let host = page.Host { event, key, toggle, typed, ended, keyboard, pasted, fullscreen, loaded, answer, news }
+	let home = page.open(host)
+	page.listen_paste(home)
+	plugins.open(home, host)
+	return home
+}
+@export(nemi_web_fdg_page_listen) fn page_listen(home: ptr) { page.listen(home) }
+@export(nemi_web_fdg_page_mobile) fn page_mobile() -> bool { return page.is_mobile() }
+@export(nemi_web_fdg_page_keyboard) fn page_keyboard(home: ptr, show: bool, x, y, w, h: f64, touch: bool) { page.show_keyboard(home, show, x, y, w, h, touch) }
+@export(nemi_web_fdg_page_safe_area) fn page_safe_area(home: ptr, out: [f32]) { page.safe_area(home, out) }
+@export(nemi_web_fdg_page_room) fn page_room(high: bool) -> page.PageRoom { return page.room(high) }
+@export(nemi_web_fdg_page_scale) fn page_scale(room: page.PageRoom, asked: f64, mobile, weak: bool, limit: f64) -> f64 { return page.picture_scale(room, asked, mobile, weak, limit) }
+@export(nemi_web_fdg_page_pixels) fn page_pixels(width, height: int) { page.set_pixels(width, height) }
+@export(nemi_web_fdg_page_fullscreen) fn page_fullscreen(home: ptr, full: bool, orientation: str) { page.set_fullscreen(home, full, orientation) }
+@export(nemi_web_fdg_page_storage) fn page_storage(home: ptr, folder: str) { page.open_storage(home, folder) }
+@export(nemi_web_fdg_page_save) fn page_save(home: ptr) { page.save(home) }
+@export(nemi_web_fdg_page_copy) fn page_copy(home: ptr, words: str) { page.copy_text(home, words) }
+@export(nemi_web_fdg_page_open_address) fn page_open_address(url: str) { page.open_address(url) }
+@export(nemi_web_fdg_page_title) fn page_title(words: str) { page.set_title(words) }
+@export(nemi_web_fdg_page_graphics) fn page_graphics() -> str { return page.graphics_wish() }
+@export(nemi_web_fdg_page_pointer) fn page_pointer(pixels: ptr, w, h, x, y: int) { page.set_pointer(pixels, w, h, x, y) }
+@export(nemi_web_fdg_page_pointer_locked) fn page_pointer_locked() -> bool { return page.pointer_locked() }
+@export(nemi_web_fdg_page_lock_pointer) fn page_lock_pointer(home: ptr, lock: bool) -> bool { return page.lock_pointer(home, lock) }
+@export(nemi_web_fdg_page_restart) fn page_restart() { page.restart_with_webgl() }
+@export(nemi_web_fdg_page_fresh_canvas) fn page_fresh_canvas() { page.fresh_canvas() }
+@export(nemi_web_fdg_page_trouble) fn page_trouble(home: ptr, show: bool) { page.show_trouble(home, show) }
+@export(nemi_web_fdg_plugin_has) fn plugin_has(name: str) -> bool { return plugins.has(name) }
+@export(nemi_web_fdg_plugin_call) fn plugin_call(home: ptr, name, method, args: str, id: long) { plugins.call(home, name, method, args, id) }
+
+// ---- pads, vibration, voice
+
+@export(nemi_web_fdg_pads) fn pads(out: [f32]) { devices.read_pads(out) }
+@export(nemi_web_fdg_vibrating) fn vibrating() -> int { return devices.vibrating() }
+@export(nemi_web_fdg_motors) fn motors(index: int, low, high: f64) { devices.turn_motors(index, low, high) }
+@export(nemi_web_fdg_vibrate) fn vibrate(ms: [u16], strength: [u8]) { devices.vibrate(devices.beats(ms, strength)) }
+@export(nemi_web_fdg_still) fn still() { devices.still() }
+@export(nemi_web_fdg_voice) fn voice() -> bool { return devices.has_voice() }
+@export(nemi_web_fdg_say) fn say(words, language: str, now: bool) { devices.say(words, language, now) }
+@export(nemi_web_fdg_hush) fn hush() { devices.hush() }

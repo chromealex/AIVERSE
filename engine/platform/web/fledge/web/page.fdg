@@ -1,0 +1,635 @@
+// The page around the game (engine/platform/web/PlatformWeb.cpp): what the player types, points at and pastes, the safe area, the full screen,
+// saved files and small services. A page is an object of JavaScript with its handlers and what they remember.
+use c
+use js
+use math
+use unicode
+use web/tools
+
+// What the engine hears. The numbers are those of EventType in Platform.h.
+enum PageNews { MOUSE_DOWN, MOUSE_UP, MOUSE_MOVE, WHEEL, KEY_DOWN, KEY_UP, CHAR, TOUCH_BEGIN, TOUCH_MOVE, TOUCH_END, TOUCH_CANCEL, RESIZED }
+
+struct Host {
+	event: fn(PageNews, f64, f64, f64, f64, long, int),    // place, movement or wheel, number (button, character, touch), modifiers
+	key: fn(PageNews, str, int, bool),                     // KeyboardEvent.code, modifiers, held down
+	toggle: fn(),                                       // F11
+	typed: fn(int),                                     // a character of the hidden field; 0: Backspace
+	ended: fn(),                                        // the player closed the keyboard of the phone
+	keyboard: fn(f64),                                  // points that it covers
+	pasted: fn(str, int),                               // text and modifiers
+	fullscreen: fn(bool),
+	loaded: fn(),                                       // saved files are there
+	answer: fn(long, bool, str),                        // of a plugin
+	news: fn(str, str, str),                            // plugin, event, JSON
+}
+
+const SHIFT = 1
+const CTRL = 2
+const ALT = 4
+const SUPER = 8
+
+fn open(host: Host) -> ptr {
+	let page = js.new_object()
+	let on = js.new_object()
+	tools.give(on, "mouse", js.callback(args => _mouse(host, js.at(args, 0))))
+	tools.give(on, "wheel", js.callback(args => _wheel(host, js.at(args, 0))))
+	tools.give(on, "key", js.callback(args => _key(page, host, js.at(args, 0))))
+	tools.give(on, "touch", js.callback(args => _touch(host, js.at(args, 0))))
+	tools.give(on, "resize", js.callback(args => host.event(PageNews.RESIZED, 0.0, 0.0, 0.0, 0.0, 0, 0)))
+	tools.give(on, "paste", js.callback(args => _paste(page, host, js.at(args, 0))))
+	tools.give(on, "input", js.callback(args => _input(page, host, js.at(args, 0))))
+	tools.give(on, "composed", js.callback(args => _flush(page, host)))
+	tools.give(on, "blur", js.callback(args => _blur(page, host)))
+	tools.give(on, "covered", js.callback(args => _covered(page, host)))
+	tools.give(on, "fullscreen", js.callback(args => host.fullscreen(_is_full())))
+	tools.give(on, "full", js.callback(args => _lock(page, js.at(args, 0))))
+	tools.give(on, "refused", js.callback(args => _refused(js.at(args, 0))))
+	tools.give(on, "nothing", js.callback(args => _nothing()))
+	tools.give(on, "loaded", js.callback(args => _loaded(page, host, js.at(args, 0))))
+	tools.give(on, "saved", js.callback(args => _saved(page, js.at(args, 0))))
+	tools.give(on, "save", js.callback(args => save(page)))
+	tools.give(on, "hidden", js.callback(args => _hidden(page)))
+	tools.give(on, "reload", js.callback(args => _reload()))
+	tools.give(page, "on", on)
+	return page
+}
+
+fn _nothing() {}
+
+fn _refused(error: ptr) {
+	tools.warn("fullscreen refused: ", error)
+	js.release(error)
+}
+
+fn handler(bag: [ptr], page: ptr, name: str) -> ptr { return tools.field(bag, tools.field(bag, page, "on"), name) }
+
+// ---- mouse, keys and touches
+
+fn listen(page: ptr) {
+	let bag: [ptr] = []
+	let document = tools.document(bag)
+	let window = tools.global(bag, "globalThis")
+	let canvas = _canvas(bag)
+	let mouse = handler(bag, page, "mouse")
+	let key = handler(bag, page, "key")
+	let touch = handler(bag, page, "touch")
+	tools.listen(canvas, "mousedown", mouse)
+	// a drag that ends outside of the canvas still ends
+	tools.listen(document, "mouseup", mouse)
+	tools.listen(canvas, "mousemove", mouse)
+	tools.listen(canvas, "wheel", handler(bag, page, "wheel"))
+	tools.listen(window, "keydown", key)
+	tools.listen(window, "keyup", key)
+	for name in ["touchstart", "touchmove", "touchend", "touchcancel"] { tools.listen(canvas, name, touch) }
+	tools.listen(window, "resize", handler(bag, page, "resize"))
+	tools.let_go(bag)
+}
+
+fn _canvas(bag: [ptr]) -> ptr { return tools.mine(bag, js.call(tools.document(bag), "querySelector", [tools.text(bag, "#canvas")])) }
+
+fn _modifiers(event: ptr) -> int {
+	return (js.get_bool(event, "shiftKey") ? SHIFT : 0)|(js.get_bool(event, "ctrlKey") ? CTRL : 0)|(js.get_bool(event, "altKey") ? ALT : 0)|(js.get_bool(event, "metaKey") ? SUPER : 0)
+}
+
+// The corner of the canvas on the page.
+fn _corner(bag: [ptr]) -> ptr { return tools.mine(bag, js.call0(tools.canvas(bag), "getBoundingClientRect")) }
+
+fn _mouse(host: Host, event: ptr) {
+	let bag: [ptr] = [event]
+	let name = js.get_str(event, "type")
+	let what = name=="mousedown" ? PageNews.MOUSE_DOWN : name=="mouseup" ? PageNews.MOUSE_UP : PageNews.MOUSE_MOVE
+	let corner = _corner(bag)
+	let left = js.get_num(corner, "left")
+	let top = js.get_num(corner, "top")
+	// places are whole points, but a release takes the exact corner
+	let whole = what!=PageNews.MOUSE_UP
+	let x = math.trunc(js.get_num(event, "clientX"))-(whole ? math.trunc(left) : left)
+	let y = math.trunc(js.get_num(event, "clientY"))-(whole ? math.trunc(top) : top)
+	let button = int(js.get_num(event, "button"))
+	host.event(what, x, y, math.trunc(js.get_num(event, "movementX")), math.trunc(js.get_num(event, "movementY")), button==0 ? 0 : button==2 ? 1 : 2, _modifiers(event))
+	_stop(event)
+	tools.let_go(bag)
+}
+
+fn _wheel(host: Host, event: ptr) {
+	let bag: [ptr] = [event]
+	let corner = _corner(bag)
+	let k = js.get_num(event, "deltaMode")==0.0 ? 0.01 : 1.0
+	host.event(PageNews.WHEEL, math.trunc(js.get_num(event, "clientX"))-math.trunc(js.get_num(corner, "left")), math.trunc(js.get_num(event, "clientY"))-math.trunc(js.get_num(corner, "top")),
+		0.0-js.get_num(event, "deltaX")*k, 0.0-js.get_num(event, "deltaY")*k, 0, 0)
+	_stop(event)
+	tools.let_go(bag)
+}
+
+fn _stop(event: ptr) { js.release(js.call0(event, "preventDefault")) }
+
+fn _touch(host: Host, event: ptr) {
+	let bag: [ptr] = [event]
+	let name = js.get_str(event, "type")
+	let what = name=="touchstart" ? PageNews.TOUCH_BEGIN : name=="touchmove" ? PageNews.TOUCH_MOVE : name=="touchend" ? PageNews.TOUCH_END : PageNews.TOUCH_CANCEL
+	let corner = _corner(bag)
+	let left = math.trunc(js.get_num(corner, "left"))
+	let top = math.trunc(js.get_num(corner, "top"))
+	let touches = tools.field(bag, event, "changedTouches")
+	// in the order of their numbers, as a table of them gives it
+	var ids: [long] = []
+	for i in 0..js.length(touches) { push(ids, long(js.get_num(tools.mine(bag, js.at(touches, i)), "identifier"))) }
+	sort(ids)
+	for id in ids {
+		for i in 0..js.length(touches) {
+			let touch = tools.mine(bag, js.at(touches, i))
+			if long(js.get_num(touch, "identifier"))!=id { continue }
+			host.event(what, math.trunc(js.get_num(touch, "clientX"))-left, math.trunc(js.get_num(touch, "clientY"))-top, 0.0, 0.0, id, 0)
+		}
+	}
+	_stop(event)
+	tools.let_go(bag)
+}
+
+fn _key(page: ptr, host: Host, event: ptr) {
+	let bag: [ptr] = [event]
+	if _key_is_ours(page, host, event) { _stop(event) }
+	tools.let_go(bag)
+}
+
+let _through = ["Enter", "Escape", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]
+
+// Whether the browser does nothing with the key itself.
+fn _key_is_ours(page: ptr, host: Host, event: ptr) -> bool {
+	let down = js.get_str(event, "type")=="keydown"
+	let what = down ? PageNews.KEY_DOWN : PageNews.KEY_UP
+	let code = js.get_str(event, "code")
+	let modifiers = _modifiers(event)
+	let again = js.get_bool(event, "repeat")
+	if _typing(page) {
+		// The hidden field gives the text and Backspace itself.
+		let ours = contains(_through, code)
+		if ours { host.key(what, code, modifiers, again) }
+		return ours
+	}
+	if down&&!again&&code=="F11" { host.toggle() }    // a key is a gesture of the player: allowed
+	let command = (modifiers&(CTRL|SUPER))!=0
+	if command&&code=="KeyV" {
+		js.set_num(page, "modifiers", f64(modifiers))
+		return false    // `paste` comes next, and the game gets the key from there
+	}
+	host.key(what, code, modifiers, again)
+	if down&&!command {
+		let sign = _single(js.get_str(event, "key"))
+		if sign>0 { host.event(PageNews.CHAR, 0.0, 0.0, 0.0, 0.0, sign, 0) }
+	}
+	// The browser keeps its shortcuts, but Tab, Backspace and arrows do not move the page.
+	return !command
+}
+
+// The character of a key that types one; the others have names such as "Shift".
+fn _single(key: str) -> int {
+	if len(key)>4 { return 0 }
+	let signs = unicode.codes(key)
+	return len(signs)==1&&signs[0]>=32&&signs[0]!=127 ? signs[0] : 0
+}
+
+// ---- clipboard: silent reading is forbidden, so Ctrl+V waits for the event `paste` that brings the text
+
+fn listen_paste(page: ptr) {
+	let bag: [ptr] = []
+	js.set_num(page, "modifiers", f64(CTRL))
+	let paste = handler(bag, page, "paste")
+	call_listener(tools.document(bag), "paste", paste)
+	tools.let_go(bag)
+}
+
+// a listener for events on their way up, not down
+fn call_listener(target: ptr, event: str, by: ptr) {
+	let name = js.from_str(event)
+	tools.call_and_forget(target, "addEventListener", [name, by])
+	js.release(name)
+}
+
+fn _paste(page: ptr, host: Host, event: ptr) {
+	let bag: [ptr] = [event]
+	if !_typing(page) {    // else the hidden field types it
+		var data = tools.field(bag, event, "clipboardData")
+		if c.is_null(data) { data = tools.global(bag, "clipboardData") }
+		let words = js.to_str(tools.mine(bag, js.call(data, "getData", [tools.text(bag, "text")])))
+		_stop(event)
+		host.pasted(words, int(js.get_num(page, "modifiers")))
+	}
+	tools.let_go(bag)
+}
+
+fn copy_text(page: ptr, words: str) {
+	let bag: [ptr] = []
+	let clipboard = tools.field(bag, tools.global(bag, "navigator"), "clipboard")
+	if tools.is_function(clipboard, "writeText") {
+		let promise = tools.mine(bag, js.call(clipboard, "writeText", [tools.text(bag, words)]))
+		tools.call_and_forget(promise, "catch", [handler(bag, page, "nothing")])
+	}
+	tools.let_go(bag)
+}
+
+// ---- the keyboard of a phone
+// It opens only for an element that takes text, so a field that nobody sees lies over that of the game and has the focus. Its events give the
+// text after the input method is through with it. The field always holds one space: is it gone, the player pressed Backspace, what follows it is typed.
+// Browsers of computers go on with the keys of the canvas.
+
+fn _field(page: ptr) -> ptr {
+	let old = js.get(page, "field")
+	if !c.is_null(old) { return old }
+	let bag: [ptr] = []
+	// 16px: Safari on phones zooms the page into fields with smaller letters
+	let made = tools.element("input", "position:fixed;opacity:0;font-size:16px;border:0;padding:0;margin:0;background:transparent;color:transparent;caret-color:transparent;outline:none;z-index:-1")
+	js.set_str(made, "id", FIELD)
+	js.set_str(made, "type", "text")
+	let wishes = ["autocomplete", "off", "autocorrect", "off", "autocapitalize", "off", "spellcheck", "false", "enterkeyhint", "done", "aria-hidden", "true"]
+	for i in 0..len(wishes)/2 { tools.call_and_forget(made, "setAttribute", [tools.text(bag, wishes[i*2]), tools.text(bag, wishes[i*2+1])]) }
+	call_listener(made, "input", handler(bag, page, "input"))
+	call_listener(made, "compositionend", handler(bag, page, "composed"))
+	call_listener(made, "blur", handler(bag, page, "blur"))
+	let view = tools.global(bag, "visualViewport")
+	if !c.is_null(view) {
+		call_listener(view, "resize", handler(bag, page, "covered"))
+		call_listener(view, "scroll", handler(bag, page, "covered"))
+	}
+	tools.put_into_page(made)
+	js.set(page, "field", made)
+	tools.let_go(bag)
+	return made
+}
+
+fn _empty(field: ptr) {
+	js.set_str(field, "value", " ")
+	let one = js.from_num(1.0)
+	tools.call_and_forget(field, "setSelectionRange", [one, one])
+	js.release(one)
+}
+
+fn _input(page: ptr, host: Host, event: ptr) {
+	if !js.get_bool(event, "isComposing") { _flush(page, host) }
+	js.release(event)
+}
+
+fn _flush(page: ptr, host: Host) {
+	let field = js.get(page, "field")
+	let words = js.get_str(field, "value")
+	if words=="" { host.typed(0) }
+	let signs = unicode.codes(words)
+	for i in 1..len(signs) { host.typed(signs[i]) }
+	_empty(field)
+	js.release(field)
+}
+
+fn _blur(page: ptr, host: Host) {
+	if js.get_bool(page, "typing") {
+		js.set_bool(page, "typing", false)
+		host.ended()
+	}
+}
+
+fn _covered(page: ptr, host: Host) {
+	let bag: [ptr] = []
+	let view = tools.global(bag, "visualViewport")
+	var covered = 0.0
+	if js.get_bool(page, "typing")&&!c.is_null(view) {
+		covered = max(0.0, js.get_num(tools.global(bag, "globalThis"), "innerHeight")-js.get_num(view, "height")-js.get_num(view, "offsetTop"))
+	}
+	tools.let_go(bag)
+	host.keyboard(covered)
+}
+
+// Whether the hidden field has the focus.
+fn _typing(page: ptr) -> bool {
+	let bag: [ptr] = []
+	let active = tools.field(bag, tools.document(bag), "activeElement")
+	let ours = !c.is_null(active)&&js.get_str(active, "id")==FIELD
+	tools.let_go(bag)
+	return ours
+}
+const FIELD = "nemi-typing"
+
+fn is_coarse() -> bool {
+	let bag: [ptr] = []
+	let window = tools.global(bag, "globalThis")
+	let coarse = tools.is_function(window, "matchMedia")&&js.get_bool(tools.mine(bag, js.call(window, "matchMedia", [tools.text(bag, "(pointer: coarse)")])), "matches")
+	tools.let_go(bag)
+	return coarse
+}
+
+// A phone or a tablet: a laptop with a touch screen has a fine pointer.
+fn is_mobile() -> bool {
+	let navigator = js.global("navigator")
+	let touches = js.get_num(navigator, "maxTouchPoints")
+	js.release(navigator)
+	return touches>0.0&&is_coarse()
+}
+
+fn show_keyboard(page: ptr, show: bool, x, y, w, h: f64, touch: bool) {
+	let field = _field(page)
+	let bag: [ptr] = [field]
+	if show&&(touch||is_coarse()) {
+		let corner = _corner(bag)
+		let style = tools.field(bag, field, "style")
+		js.set_str(style, "left", $"{js.get_num(corner, "left") + x}px")
+		js.set_str(style, "top", $"{js.get_num(corner, "top") + y}px")
+		js.set_str(style, "width", $"{max(1.0, w)}px")
+		js.set_str(style, "height", $"{max(1.0, h)}px")
+		js.set_bool(page, "typing", true)
+		if !_typing(page) {
+			let how = tools.mine(bag, js.new_object())
+			js.set_bool(how, "preventScroll", true)
+			tools.call_and_forget(field, "focus", [how])
+			_empty(field)
+		}
+	} else if !show&&js.get_bool(page, "typing") {
+		js.set_bool(page, "typing", false)
+		js.release(js.call0(field, "blur"))
+		js.release(js.call0(tools.canvas(bag), "focus"))
+		js.release(js.apply(handler(bag, page, "covered"), []))
+	}
+	tools.let_go(bag)
+}
+
+// ---- size
+
+// What env(safe-area-inset-*) of CSS says, in points: left, top, right, bottom (needs viewport-fit=cover in the page).
+fn safe_area(page: ptr, out: [f32]) {
+	let bag: [ptr] = []
+	var probe = tools.field(bag, page, "probe")
+	if c.is_null(probe) {
+		probe = tools.mine(bag, tools.element("div", "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)"))
+		tools.put_into_page(probe)
+		js.set(page, "probe", probe)
+	}
+	let window = tools.global(bag, "globalThis")
+	let style = tools.mine(bag, js.call(window, "getComputedStyle", [probe]))
+	let sides = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"]
+	for i in 0..4 {
+		let inset = js.to_num(tools.mine(bag, js.call(window, "parseFloat", [tools.field(bag, style, sides[i])])))
+		out[i] = inset==inset ? f32(inset) : 0.0
+	}
+	tools.let_go(bag)
+}
+
+struct PageRoom {
+	width, height: f64,    // points of the canvas on the page
+	scale: f64,            // pixels of a point
+}
+
+fn room(high: bool) -> PageRoom {
+	let bag: [ptr] = []
+	let rect = tools.mine(bag, js.call0(_canvas(bag), "getBoundingClientRect"))
+	let ratio = js.get_num(tools.global(bag, "globalThis"), "devicePixelRatio")
+	let r = PageRoom { width: js.get_num(rect, "width"), height: js.get_num(rect, "height"), scale: high&&ratio>0.0 ? ratio : 1.0 }
+	tools.let_go(bag)
+	return r
+}
+
+fn set_pixels(width, height: int) {
+	let bag: [ptr] = []
+	let canvas = _canvas(bag)
+	js.set_num(canvas, "width", f64(width))
+	js.set_num(canvas, "height", f64(height))
+	tools.let_go(bag)
+}
+
+// Pixels of a point for the picture of the game. `asked`: a part of the full picture that the player or a page wants (0: none); else a phone has
+// 720 lines, a weak one 540. `limit`: the most pixels (0: any).
+fn picture_scale(r: PageRoom, asked: f64, mobile, weak: bool, limit: f64) -> f64 {
+	var scale = r.scale
+	if asked>0.0&&asked<1e300 {
+		scale *= min(max(asked, 0.25), 1.0)
+	} else if mobile&&r.width>0.0&&r.height>0.0 {
+		scale = min(scale, (weak ? 540.0 : 720.0)/min(r.width, r.height))
+	}
+	if limit>=1.0&&r.width*r.height*scale*scale>limit { scale = sqrt(limit/(r.width*r.height)) }
+	return scale
+}
+
+// ---- full screen, with the way that the phone is held
+
+fn _full_element(bag: [ptr]) -> ptr {
+	let document = tools.document(bag)
+	let element = tools.field(bag, document, "fullscreenElement")
+	return c.is_null(element) ? tools.field(bag, document, "webkitFullscreenElement") : element
+}
+
+fn _is_full() -> bool {
+	let bag: [ptr] = []
+	let full = !c.is_null(_full_element(bag))
+	tools.let_go(bag)
+	return full
+}
+
+fn set_fullscreen(page: ptr, full: bool, orientation: str) {
+	let bag: [ptr] = []
+	let document = tools.document(bag)
+	let changed = handler(bag, page, "fullscreen")    // Escape and swipes leave it too
+	call_listener(document, "fullscreenchange", changed)
+	call_listener(document, "webkitfullscreenchange", changed)
+	if full {
+		let root = tools.field(bag, document, "documentElement")
+		let how = tools.mine(bag, js.new_object())
+		js.set_str(how, "navigationUI", "hide")
+		var promise = c.null()
+		if tools.is_function(root, "requestFullscreen") {
+			promise = js.call(root, "requestFullscreen", [how])
+		} else if tools.is_function(root, "webkitRequestFullscreen") {
+			promise = js.call0(root, "webkitRequestFullscreen")
+		}
+		let whole = js.call(tools.global(bag, "Promise"), "resolve", [tools.mine(bag, promise)])
+		tools.when(whole, tools.bind(handler(bag, page, "full"), tools.text(bag, orientation)), js.keep(handler(bag, page, "refused")))
+	} else if !c.is_null(_full_element(bag)) {
+		let way = tools.field(bag, tools.global(bag, "screen"), "orientation")
+		if tools.is_function(way, "unlock") { js.release(js.call0(way, "unlock")) }
+		js.release(js.call0(document, tools.is_function(document, "exitFullscreen") ? "exitFullscreen" : "webkitExitFullscreen"))
+	}
+	tools.let_go(bag)
+}
+
+fn _lock(page, orientation: ptr) {
+	let bag: [ptr] = [orientation]
+	let way = tools.field(bag, tools.global(bag, "screen"), "orientation")
+	if js.to_str(orientation)!="any"&&tools.is_function(way, "lock") {
+		let promise = tools.mine(bag, js.call(way, "lock", [orientation]))
+		tools.call_and_forget(promise, "catch", [handler(bag, page, "nothing")])
+	}
+	tools.let_go(bag)
+}
+
+// ---- saved files: a folder that lives in the browser's database. The game starts when the files of the last visit are there; what it writes goes out
+// every few seconds and when the page is left. One saving at a time: a wish during one is done after it.
+
+fn open_storage(page: ptr, folder: str) {
+	let bag: [ptr] = []
+	let files = tools.mine(bag, tools.inside("FS"))
+	let name = tools.text(bag, folder)
+	tools.tried(files, "mkdir", [name])
+	if !tools.tried(files, "mount", [tools.mine(bag, tools.inside("IDBFS")), tools.mine(bag, js.new_object()), name]) {
+		tools.warn("IDBFS unavailable, saves are per-session", c.null())
+	}
+	tools.call_and_forget(files, "syncfs", [tools.yes(bag), handler(bag, page, "loaded")])
+	tools.let_go(bag)
+}
+
+fn _loaded(page: ptr, host: Host, error: ptr) {
+	let bag: [ptr] = [error]
+	if !c.is_null(error) { tools.warn("loading saved data failed: ", error) }
+	js.set_bool(page, "stored", true)
+	let window = tools.global(bag, "globalThis")
+	tools.call_and_forget(window, "setInterval", [handler(bag, page, "save"), tools.number(bag, 5000.0)])
+	call_listener(tools.document(bag), "visibilitychange", handler(bag, page, "hidden"))
+	call_listener(window, "pagehide", handler(bag, page, "save"))
+	tools.let_go(bag)
+	host.loaded()
+}
+
+fn _hidden(page: ptr) {
+	let document = js.global("document")
+	if js.get_str(document, "visibilityState")=="hidden" { save(page) }
+	js.release(document)
+}
+
+fn save(page: ptr) {
+	if !js.get_bool(page, "stored") { return }
+	if js.get_bool(page, "saving") {
+		js.set_bool(page, "again", true)
+		return
+	}
+	js.set_bool(page, "saving", true)
+	let bag: [ptr] = []
+	tools.call_and_forget(tools.mine(bag, tools.inside("FS")), "syncfs", [tools.mine(bag, js.from_bool(false)), handler(bag, page, "saved")])
+	tools.let_go(bag)
+}
+
+fn _saved(page, error: ptr) {
+	js.set_bool(page, "saving", false)
+	if !c.is_null(error) { tools.warn("saving data failed: ", error) }
+	js.release(error)
+	if js.get_bool(page, "again") {
+		js.set_bool(page, "again", false)
+		save(page)
+	}
+}
+
+// ---- small services
+
+fn open_address(url: str) {
+	let bag: [ptr] = []
+	tools.call_and_forget(tools.global(bag, "globalThis"), "open", [tools.text(bag, url), tools.text(bag, "_blank"), tools.text(bag, "noopener")])
+	tools.let_go(bag)
+}
+
+fn set_title(words: str) {
+	let document = js.global("document")
+	js.set_str(document, "title", words)
+	js.release(document)
+}
+
+// `gfx` of the page's address, in small letters
+fn graphics_wish() -> str {
+	let bag: [ptr] = []
+	let asked = tools.mine(bag, tools.make_or_null("URLSearchParams", [tools.field(bag, tools.global(bag, "location"), "search")]))
+	let wish = c.is_null(asked) ? "" : js.to_str(tools.mine(bag, js.call(asked, "get", [tools.text(bag, "gfx")])))
+	tools.let_go(bag)
+	return lower(wish)
+}
+
+// A picture as the mouse pointer; no pixels: the usual one.
+fn set_pointer(pixels: ptr, w, h, x, y: int) {
+	let bag: [ptr] = []
+	let style = tools.field(bag, tools.canvas(bag), "style")
+	if c.is_null(pixels) {
+		js.set_str(style, "cursor", "")
+	} else {
+		let surface = tools.mine(bag, js.call(tools.document(bag), "createElement", [tools.text(bag, "canvas")]))
+		js.set_num(surface, "width", f64(w))
+		js.set_num(surface, "height", f64(h))
+		let drawing = tools.mine(bag, js.call(surface, "getContext", [tools.text(bag, "2d")]))
+		let picture = tools.mine(bag, js.call(drawing, "createImageData", [tools.number(bag, f64(w)), tools.number(bag, f64(h))]))
+		tools.call_and_forget(tools.field(bag, picture, "data"), "set", [tools.mine(bag, js.memory(pixels, w*h*4))])
+		let zero = tools.number(bag, 0.0)
+		tools.call_and_forget(drawing, "putImageData", [picture, zero, zero])
+		let url = js.to_str(tools.mine(bag, js.call0(surface, "toDataURL")))
+		js.set_str(style, "cursor", $"url({url}) {x} {y}, auto")
+	}
+	tools.let_go(bag)
+}
+
+fn pointer_locked() -> bool {
+	let bag: [ptr] = []
+	let locked = !c.is_null(tools.field(bag, tools.document(bag), "pointerLockElement"))
+	tools.let_go(bag)
+	return locked
+}
+
+fn lock_pointer(page: ptr, lock: bool) -> bool {
+	let bag: [ptr] = []
+	let document = tools.document(bag)
+	let canvas = tools.canvas(bag)
+	var good = tools.is_function(canvas, "requestPointerLock")
+	if !lock {
+		if good { js.release(js.call0(document, "exitPointerLock")) }
+	} else if good&&js.to_bool(tools.mine(bag, js.call0(document, "hasFocus"))) {
+		let promise = tools.mine(bag, tools.call_or_null(canvas, "requestPointerLock", []))
+		if tools.is_function(promise, "catch") { tools.call_and_forget(promise, "catch", [handler(bag, page, "nothing")]) }
+	} else {
+		good = false
+	}
+	tools.let_go(bag)
+	return good
+}
+
+// The page again with WebGL 2, as the address then says: a session changes at most once.
+fn restart_with_webgl() {
+	let bag: [ptr] = []
+	let place = tools.global(bag, "location")
+	let url = tools.mine(bag, js.construct(tools.global(bag, "URL"), [tools.field(bag, place, "href")]))
+	tools.call_and_forget(tools.field(bag, url, "searchParams"), "set", [tools.text(bag, "gfx"), tools.text(bag, "webgl2")])
+	tools.call_and_forget(place, "replace", [tools.mine(bag, js.call0(url, "toString"))])
+	tools.let_go(bag)
+}
+
+// A canvas has one kind of drawing for ever: another one in its place, with the same name, size and classes.
+fn fresh_canvas() {
+	let bag: [ptr] = []
+	let old = _canvas(bag)
+	if !c.is_null(old) {
+		let fresh = tools.mine(bag, js.call(old, "cloneNode", [tools.mine(bag, js.from_bool(false))]))
+		tools.call_and_forget(tools.field(bag, old, "parentNode"), "replaceChild", [fresh, old])
+		js.set(tools.mine(bag, tools.inside("Module")), "canvas", fresh)
+	}
+	tools.let_go(bag)
+}
+
+// The graphics of the browser broke and do not come back: say so instead of an empty canvas.
+fn show_trouble(page: ptr, show: bool) {
+	let bag: [ptr] = []
+	let document = tools.document(bag)
+	let old = tools.mine(bag, js.call(document, "getElementById", [tools.text(bag, "nemi-context-lost")]))
+	if !show {
+		if !c.is_null(old) { js.release(js.call0(old, "remove")) }
+	} else if c.is_null(old) {
+		let russian = starts_with(lower(js.get_str(tools.global(bag, "navigator"), "language")), "ru")
+		let cover = tools.mine(bag, tools.element("div", "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#111418;color:#e8eaed;font:16px/1.5 system-ui,sans-serif;text-align:center"))
+		js.set_str(cover, "id", "nemi-context-lost")
+		tools.call_and_forget(cover, "setAttribute", [tools.text(bag, "role"), tools.text(bag, "alert")])
+		let box = tools.mine(bag, tools.element("div", "max-width:420px"))
+		let head = tools.mine(bag, tools.element("div", "font-size:20px;font-weight:600;margin-bottom:8px"))
+		js.set_str(head, "textContent", russian ? "Сбой видеодрайвера" : "Graphics driver error")
+		let words = tools.mine(bag, tools.element("div", ""))
+		js.set_str(words, "textContent", russian ? "Браузер отключил WebGL. Перезапустите браузер и откройте игру снова." : "The browser turned off WebGL. Restart the browser and open the game again.")
+		let button = tools.mine(bag, tools.element("button", "margin-top:16px;padding:8px 20px;font:inherit;border:0;border-radius:6px;background:#3b82f6;color:#fff;cursor:pointer"))
+		js.set_str(button, "textContent", russian ? "Перезагрузить" : "Reload")
+		js.set(button, "onclick", handler(bag, page, "reload"))
+		for part in [head, words, button] { tools.put_into(box, part) }
+		tools.put_into(cover, box)
+		tools.put_into_page(cover)
+	}
+	tools.let_go(bag)
+}
+
+fn _reload() {
+	let place = js.global("location")
+	js.release(js.call0(place, "reload"))
+	js.release(place)
+}

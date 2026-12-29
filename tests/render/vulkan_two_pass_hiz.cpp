@@ -1,3 +1,6 @@
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/depth_levels.h"
+#include "engine/compute/shaders/generated/scene_occlusion.h"
 #include "engine/render/GpuTwoPassOcclusion.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"

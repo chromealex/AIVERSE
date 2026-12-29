@@ -114,16 +114,16 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_GL_UBO` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GL_UNIFORM_MAP` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GPU` | engine/gfx | `engine/gfx/GpuPreference.h`, `engine/platform/GraphicsSettings.h` | high-performance \| low-power \| system: which GPU of a two-GPU machine; wins over --gpu and game.json (docs/gpu-choice.md) |
-| `NEMI_GPU_AUTHORED_DRAWS` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
-| `NEMI_GPU_COMPACT_DRAW_RECORDS` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
+| `NEMI_GPU_AUTHORED_DRAWS` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
+| `NEMI_GPU_COMPACT_DRAW_RECORDS` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
 | `NEMI_GPU_ENCODED_ICB` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
 | `NEMI_GPU_ICB_ADAPTIVE` | engine/render | `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelPass.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
-| `NEMI_GPU_ICB_LOD` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
+| `NEMI_GPU_ICB_LOD` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
 | `NEMI_GPU_ICB_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_GPU_ICB_RIGID` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_GPU_PASSES` | apps/renderbench | `apps/renderbench/GpuPassStats.h` |  |
 | `NEMI_GPU_SCENE_CULL` | engine/render | `engine/render/Renderer3DPersistentScene.cpp` |  |
-| `NEMI_GPU_TWO_PASS_HIZ` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
+| `NEMI_GPU_TWO_PASS_HIZ` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
 | `NEMI_GROUNDFX` | engine/view | `engine/view/game/GameGroundFx.cpp`, `engine/view/game/GamePlanetGroundFx.cpp` |  |
 | `NEMI_HAPTICS_PROBE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_HDR` | engine/render | `engine/render/Prisma.cpp` |  |

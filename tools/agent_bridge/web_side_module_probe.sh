@@ -59,9 +59,9 @@ em++ "${F[@]}" -c "$P/NativeHotReloadWeb.cpp" -o "$P/hot.o"
 em++ "${F[@]}" -DNEMI_PULSE_V2_LIB="\"$P/pulse.wasm\"" -c "$ROOT/tests/livepatch/native_hot.cpp" -o "$P/test.o"
 em++ "${F[@]}" -c "$ROOT/tests/livepatch/generated/PulseModule.cpp" -o "$P/pulse_static.o"
 LIBS=(libnemi_game.a engine/actor/libnemi_actor.a engine/actor/libnemi_world.a libnemi_vehicles.a
-      libnemi_roads.a libnemi_net.a libnemi_pack.a libnemi_fledge.a libnemi_audio.a
+      libnemi_roads.a libnemi_net.a libnemi_pack.a fledge/libnemi_web.a libnemi_fledge.a libnemi_audio.a
       libnemi_speech.a libnemi_lua.a libnemi_engine.a libnemi_native_registry.a)
-( cd "$D" && em++ -g -sMAIN_MODULE=1 -sNODERAWFS=1 -sFETCH=1 -lwebsocket.js -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=8MB \
+( cd "$D" && em++ -g -sMAIN_MODULE=1 -sNODERAWFS=1 --js-library "$ROOT/engine/platform/web/fledge/generated/nemi_web_fdg.js" -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=8MB \
     "$P/test.o" "$P/pulse_static.o" "$P/hot.o" -Wl,--start-group "${LIBS[@]}" -Wl,--end-group -o "$P/hot_test.js" )
 ( cd "$P" && node hot_test.js )
 

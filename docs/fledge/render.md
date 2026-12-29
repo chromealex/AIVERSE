@@ -34,6 +34,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
 | The passes of models: the maps of the shadow of the sun, how long the steps of a pass take, the order of drawing and which models of one page of memory go together, whether indirect commands pay off | `sun_fit.fdg`, `stage_times.fdg`, `draw_order.fdg`, `batch_choice.fdg` | the same code of `Renderer3DShadows.cpp`, `Renderer3DCpuBatches.cpp`, `Renderer3DModelPass.cpp`, `StaticCrossModelBatchPolicy.h`, `AutoCpuBatchPolicy.h`, `CpuMdiAdaptivePolicy.h` |
+| Rays: the pass of reflections, taking the noise out of them, buffers with the vertices of models that bend | `ray_mirror.fdg`, `ray_smooth.fdg`, `ray_pose.fdg` | the same code of `RtReflections.cpp`, `RtDenoise.cpp`, `RtDeform.cpp`, `RtDeformVisibilityValidation.h` |
+| Draws whose arguments the graphics card writes, what hides them behind others, which things of a scene are seen; memory of the card that an owner has, things that wait until the card is done | `draw_commands.fdg`, `draw_hiding.fdg`, `depth_chain.fdg`, `gpu_owned.fdg` | the code of `GpuSceneDrawCommands.h`, `GpuTwoPassOcclusion.h`, `GpuSceneCulling.h`, `GpuOwnedMemory.h`, `GpuResourceRetirement.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -74,6 +76,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Which pictures of a model are made smaller for a device; what of a model is under the mouse | `texture_budget.fdg`, `picked_model.fdg` | the code in `ModelTextureBudget.h`, `ModelSurfacePicking.h` |
 | Scenes of many still models: groups of them, one simple model for each group, what is far enough for it, how many triangles a frame may have | `scene_groups.fdg` | the code in `GeometryScene.cpp` |
 | Sprites of 2D games: corners, order, groups for one call of the card, sides that cast shadows | `sprite_rows.fdg` | the code in `SpriteBatch.cpp` |
+| Sprites on the graphics card: shaders, pipelines and buffers, the draws of a frame, of ground, shadows and puddles | `sprite_draw.fdg` | the code in `SpriteBatch.cpp` |
 | Tables that a ray reads where it hits: pictures, materials and things, and what of them the card gets again | `ray_tables.fdg`, a state with a memory of its own | the code in `RtMaterials.h`, `RtMaterials.cpp` |
 | The scene that rays run through: which things are in it, a structure for each shape, what is built, moved or packed in a frame | `ray_scene.fdg`, a state with a memory of its own; it asks the card through a door (`gpu.c`) | the code in `RtScene.cpp` |
 | Which lamps have maps of shadows, how their maps are read, lamps of a surface with their maps | `lamp_choice.fdg` | the code in `VirtualShadowLightRegistry.h`, `VirtualShadowLocalSampling.h`, `VirtualShadowSurfaceLights.h` |
@@ -81,6 +84,9 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | The cheapest way to draw ground under the shadows of the sun, by measured pictures; which pass draws which shape | `sun_costs.fdg` | the code in `SunVsmResidentCostPolicy.h`, `SunVsmResidentRasterPolicy.h` |
 | Whether two materials look the same to the card, so that things with them go in one call | `material_match.fdg` | the code in `GpuMaterialState.h` |
 | Models that share buffers of the card: places, pieces that are used again, which models may | `pool_page.fdg` | the code in `GlobalGeometryPool.cpp`, `GeometryPoolEligibility.h` |
+| What throws the shadow of the sun: the box of all, ground with levels, the list of figures; how a thing gets into the rays | `sun_sources.fdg` | the code in `SunShadow{Projection,RigidPose,TerrainSource,ActorSource}.h`, `LumaCasterDrawRoute.h` |
+| Draws that MACRO and its rays repeat: numbers of surfaces, whether a draw is good, its price | `selected_draws.fdg` | the code in `MacroSelectedCommands.h`, `MacroTileReplay.h` |
+| A triangle of the ground on the screen, vertices of a seam | `ground_triangle.fdg` | the code in `GeometryClipmapSurfaceSource.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
@@ -674,10 +680,27 @@ A pass, us, Clang, before and now: 100 parts of 8 kinds 8.0 / 5.3, 1000 of 8 kin
 100 parts 7.6 / 11.9, 1000 parts 111 / 131, 10000 parts 1640 / 1820 (slower, to be made faster before 6.0.0). `GPU-TWIN: exempt`: a few thousand
 rows whose order the processor needs at once to give the commands.
 
+## The passes of rays
+
+`ray_mirror.fdg`, `ray_smooth.fdg` and `ray_pose.fdg` drive the device through a door; the C++ classes keep their names and copy the settings over. A device
+that writes down every call and sometimes refuses one saw the same calls with the same bytes as before (`tests/fledge/ray_passes.cpp`: 700, 1500
+and 1200 owners with 6 to 12 frames each). Memory stays the same over 60000 frames. Only the order in which old buffers of one frame are given back differs.
+
+Microseconds of the processor, Clang, before and now, slower ones to be made faster before 6.0.0: a pass of reflections 1.44 / 1.38, taking out the noise
+0.19 / 0.91, a pose 0.24 / 3.46, a checked pose 0.14 / 2.05. `GPU-TWIN: exempt`: this code gives the graphics card its work.
+
 ## Materials that look the same, models in one buffer
 
 Compared with the C++ before (Clang and GCC): the same answers and numbers for 60000 pairs of materials, the same places in 24000 steps of models that come
 and go, with and without `NEMI_GEOMETRY_POOL_RECYCLE`. Digests: tests/fledge/{material_match,pool_page}.cpp.
+
+## What throws the shadow of the sun, draws that are repeated
+
+`sun_sources.fdg`, `selected_draws.fdg` and `ground_triangle.fdg` give what the C++ gave, to the bit, over 6000 envelopes, 3000 pieces of ground, 4000 lists of
+figures, 220000 draws of which a third is spoiled, and 40000 triangles. Digest: tests/fledge/sun_sources.cpp. C++ keeps the reading of models and the calls of the card.
+
+Microseconds before and now (Clang, Linux container). **Slower, for the work on speed before 6.0.0:** a box into the envelope 0.0036 / 0.018; the box of 4225
+vertices of ground 15 / 29; a level of the ground 0.003 / 0.014; 400 figures with a thing each 25 / 49; the check of a draw 0.006 / 0.019; a triangle 0.067 / 0.092.
 
 | What, µs | GCC before | now | Clang before | now |
 |---|---|---|---|---|
@@ -688,6 +711,25 @@ and go, with and without `NEMI_GEOMETRY_POOL_RECYCLE`. Digests: tests/fledge/{ma
 | a model put in and taken out | 53.0 | 54.2 | 52.4 | 53.9 |
 
 Bold: slower, for the work on speed before 6.0.0 (the rows of a material could be kept from one frame to the next).
+
+## Draws that the graphics card decides
+
+`draw_commands.fdg` sends the records of draws that changed and starts the kernel that writes the commands; `draw_hiding.fdg` divides them by the depth of
+the last picture and looks again with that of this one; `depth_chain.fdg` keeps the pictures of depth. The rows live in `engine/render/fledge/GpuCommands.cpp`.
+The same calls and bytes as before for 700 owners of 14 frames with refusals, and for 900 lists of things that wait (`tests/fledge/gpu_commands.cpp`).
+One fault of the old code is gone: if the memory for commands could not be had after that for records had grown, the next frame took old records for sent.
+
+Making the commands, us, Clang, before and now: 10 records 0.06 / 1.73, 1000 records 4.0 / 6.1, a tenth of them new 9.3 / 10.1, 10000 records 130 / 142 (slower,
+to be made faster before 6.0.0). `GPU-TWIN: exempt`: this code gives the graphics card its work.
+
+## Sprites on the graphics card
+
+`sprite_draw.fdg` tells a device the same as the C++ did, call by call: 760000 calls of `tests/fledge/trace_device.h` over 80 batches, also where every 16th thing
+fails (tests/fledge/sprite_draw.cpp). `SpriteBatch` keeps the lists of quads, frames that are prepared and the old buffers that wait for the card.
+`trace_device.h` is for all code that drives a device: compile the test with the old and the new code, and with `text` set it shows where they part.
+
+**Slower, for the work on speed before 6.0.0:** 1000 uploaded quads in 700 draws 83 / 136 microseconds with a device that only notes (Clang, Linux container);
+with the list of a backend a call costs less (gfx.md).
 
 ## Groups of triangles and boxes
 

@@ -217,6 +217,11 @@ fn _said(mouth, channel: int) -> f32 {
 	return 0.0
 }
 
+fn can_try(name: str) -> bool {
+	for n in _tries { if n==name { return true } }
+	return false
+}
+
 // One of the faces to try. False for one that is not known.
 fn try_face(name: str, time: f32, out: [f32]) -> bool {
 	for i in 0..CHANNELS { out[i] = 0.0 }
