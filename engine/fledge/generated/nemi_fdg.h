@@ -34,6 +34,8 @@ typedef struct { const char *ptr; int64_t len; } fl_str;
 static inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }
 #endif
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
+typedef uint8_t Hung;
+enum { Hung_REFUSED = 0, Hung_SAME = 1, Hung_CHANGED = 2 };
 typedef uint8_t Wave;
 enum { Wave_Sine = 0, Wave_Square = 1, Wave_Saw = 2, Wave_Triangle = 3, Wave_Noise = 4 };
 typedef uint8_t FrameKind;
@@ -1325,6 +1327,20 @@ FL_STATIC_ASSERT(offsetof(GivenBox, half) == 24);
 FL_STATIC_ASSERT(offsetof(GivenBox, x) == 48);
 FL_STATIC_ASSERT(offsetof(GivenBox, y) == 72);
 FL_STATIC_ASSERT(offsetof(GivenBox, z) == 96);
+typedef struct Entity { int32_t index; int32_t gen; } Entity; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Entity) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(Entity) == 4);
+FL_STATIC_ASSERT(offsetof(Entity, index) == 0);
+FL_STATIC_ASSERT(offsetof(Entity, gen) == 4);
+typedef struct TreeNode { Entity entity; int32_t parent; int32_t child; int32_t next; int32_t before; int32_t marks; } TreeNode; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TreeNode) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(TreeNode) == 4);
+FL_STATIC_ASSERT(offsetof(TreeNode, entity) == 0);
+FL_STATIC_ASSERT(offsetof(TreeNode, parent) == 8);
+FL_STATIC_ASSERT(offsetof(TreeNode, child) == 12);
+FL_STATIC_ASSERT(offsetof(TreeNode, next) == 16);
+FL_STATIC_ASSERT(offsetof(TreeNode, before) == 20);
+FL_STATIC_ASSERT(offsetof(TreeNode, marks) == 24);
 typedef struct PageSlot { int64_t key; int64_t generation; int64_t used; bool ready; bool pinned; } PageSlot; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PageSlot) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(PageSlot) == 8);
@@ -11786,6 +11802,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_StaticBody) == FL_ALIGNOF(int64_t));
 typedef struct { GivenBox *ptr; int64_t len; } fl_arr_GivenBox;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GivenBox) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_TreeNode
+#define FL_TYPE_fl_arr_TreeNode
+typedef struct { TreeNode *ptr; int64_t len; } fl_arr_TreeNode;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TreeNode) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Entity
+#define FL_TYPE_fl_arr_Entity
+typedef struct { Entity *ptr; int64_t len; } fl_arr_Entity;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Entity) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_PageSlot
 #define FL_TYPE_fl_arr_PageSlot
 typedef struct { PageSlot *ptr; int64_t len; } fl_arr_PageSlot;
@@ -15651,6 +15677,20 @@ bool nemi_fdg_patch_is_pictures(fl_arr_u8 b);
 fl_arr_long nemi_fdg_patch_pictures(fl_arr_u8 b, fl_arr_long ids, fl_fn_str__void texts);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_StaticBody nemi_fdg_static_boxes(fl_arr_GivenBox boxes, double x, double y, double z);
+bool nemi_fdg_tree_attach(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, Entity e);
+Hung nemi_fdg_tree_hang(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, Entity child, Entity parent);
+void nemi_fdg_tree_dirty(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, Entity e);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_tree_children(fl_arr_TreeNode nodes, Entity e);
+void nemi_fdg_tree_detach(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, Entity e);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Entity nemi_fdg_tree_rebuild(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, fl_arr_Entity owners, fl_arr_Entity children, fl_arr_Entity parents);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Entity nemi_fdg_tree_lacking(fl_arr_TreeNode nodes, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int local_slot, fl_arr_int place_slot);
+void nemi_fdg_tree_update(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int local_slot, fl_arr_Fix local, fl_arr_int place_slot, fl_arr_Fix places, fl_arr_int rows);
+void nemi_fdg_tree_update_float(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int local_slot, fl_arr_Float local, fl_arr_int place_slot, fl_arr_Float places, fl_arr_int rows);
+void nemi_fdg_tree_place(fl_arr_Fix local, fl_arr_Fix place);
+void nemi_fdg_tree_place_float(fl_arr_Float local, fl_arr_Float place);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_glsl_translated(fl_str body, fl_str head, bool vertex, fl_arr_long shadow);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

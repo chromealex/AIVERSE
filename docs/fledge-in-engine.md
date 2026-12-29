@@ -213,6 +213,26 @@ and calls its functions with numbers and addresses (`tls_openssl.fdg`, `window_x
 holds against the header (`tests/fledge/tls_layout.cpp`). Take a result that is an `int` in C through `small`: the rest of it is undefined. Floats
 and variadic functions cannot go this way.
 
+## Systems
+
+A system of the ECS moves as a whole: C++ hands it the columns of the World once, Fledge does all entities, and nothing crosses the border for
+each of them. `engine/fledge/ecs.fdg` has `Entity`, `Living` and `Column[T]`; `engine/core/Columns.h` lends the arrays. The first one is the hierarchy
+of a scene (`scene_tree.fdg`, `engine/sim/fledge/SceneTree.cpp`).
+
+- **A column** is `slot` (the row of an index, -1 for none), `owner` (whose row it is) and `data`. They are the memory of the World itself, with
+  copy-on-write snapshots and without. Leave out what the system does not need.
+- **Read** with `world.readColumn<T>()`, **write** with `world.writeColumn<T>()`; both are null if no entity ever had one. Say which rows changed
+  with `world.columnTouched<T>(rows)` after the call, or `pool->prepareParallelWrite()` before it if that is all of them (tracked changes then need
+  `notifyComponentChange`). Without that a snapshot keeps the old rows.
+- **A component of numbers only** goes as `[T]` with `T: real.Real`, `wide` numbers a row. **Any other plain component** is a `value struct` with the
+  same fields, checked with `static_assert` on size and offsets: `[Weapon]` of any size is read and changed in place. Its fields stand largest first, as Fledge
+  orders them; with [Fledge 116](https://github.com/chromealex/fledge/pull/116) `@c value struct` keeps the order of C++.
+- **A component with a text or a vector in it** cannot go in place. Move what the system needs into plain components, or pass flat rows.
+- **Nothing is added or removed inside.** The system gives a list of entities and what is to happen; C++ does it afterwards in that order. The order decides the
+  order of rows, so take one that does not depend on history: by index.
+- **State of its own** (an index, a queue) is a few `std::vector`s of plain rows in the C++ class, sized before the call.
+- **Check** against the old C++ with random worlds, also with snapshots taken and restored in between, and compare the order of rows as well.
+
 ## Numbers of the simulation
 
 `Real` is `Fixed` in one numeric mode and a double in the other (docs/numeric-mode.md). `engine/fledge/real.fdg` has both, as

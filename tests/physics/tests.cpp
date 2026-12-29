@@ -36,8 +36,9 @@ int main(int argc,char** argv){try{
         const auto e=ecs.create();ecs.add<int>(e,42);
         require(ecs.readPool<int>()->contiguousData()->at(0)==42,"flat read");
         ecs.enableCowSnapshots();
-        require(!ecs.readPool<int>()->contiguousData(),"paged snapshot exposed a flat vector");
+        require(ecs.readPool<int>()->contiguousData(),"a pool that is written is one array, with snapshots too");
         World copy=ecs;
+        require(!std::as_const(copy).readPool<int>()->contiguousData(),"paged snapshot exposed a flat vector");
         copy.get<int>(e)=13;
         require(*ecs.tryGetConst<int>(e)==42&&*copy.tryGetConst<int>(e)==13,"snapshot isolation");
     }

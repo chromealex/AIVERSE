@@ -22,3 +22,4 @@ nemi_fledge_test(mesh_field)
 nemi_fledge_test(atlas_pages engine/atlas/AtlasFormat.cpp engine/data/Json.cpp engine/core/Fixed.cpp)
 nemi_fledge_test(road_data engine/roads/RoadTypes.cpp engine/roads/RoadNetworkData.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp
                  engine/data/Json.cpp)
+nemi_fledge_test(scene_tree engine/core/Fixed.cpp engine/core/FixedMath.cpp)
