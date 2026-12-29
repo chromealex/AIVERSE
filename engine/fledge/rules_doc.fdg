@@ -232,6 +232,18 @@ fn empty[T: real.Real](b: Book[T]) -> doc.At {
 	return doc.At { row: at }
 }
 
+// An object of names that stand in the document, and their values.
+fn object_of[T: real.Real](b: Book[T], names: [int], values: [doc.At]) -> doc.At {
+	_own(b)
+	let at = _open(b, data.OBJECT)
+	for i in 0..len(names) {
+		push(b.doc.rows, b.doc.rows[names[i]])
+		_add_copy(b, values[i])
+	}
+	_close(b, at, data.OBJECT, len(names))
+	return doc.At { row: at }
+}
+
 // The object with members of another one in place of its own.
 fn with_all[T: real.Real](b: Book[T], j, over: doc.At) -> doc.At {
 	_own(b)

@@ -237,6 +237,14 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
 - `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
 - `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`
+- `engine/toolkit/BuildingCirculationRuntime.h`: `building_cabins.fdg`, `building_lift.fdg`, `building_route.fdg`
+- `engine/toolkit/BuildingStructureGraph.h`: `house_kit.fdg`, `house_rooms.fdg`, `house_report.fdg` (names)
+- `engine/toolkit/BuildingFeatureGenerator.h`: `house_feature.fdg`, `house_report.fdg`, `recipe_file.fdg`
+- `engine/toolkit/BuildingGen.h`: `box_house.fdg`
+- `engine/toolkit/BuildingStructure.h`: `house_kit.fdg` and the other `house_*.fdg`
+- `engine/toolkit/BuildingStyle.h`: `house_kit.fdg`, `house_mesh.fdg`, `style_file.fdg`
+- `engine/toolkit/BuildingSurfacePattern.h`: `house_surface.fdg`, `house_sign.fdg`
+- `engine/toolkit/BridgeGenerator.h`: `house_bridge.fdg`
 - `apps/studio-native/StudioNavigationProfile.h`: `camera_devices.fdg`
 - `apps/studio-native/StudioNavigationDeviceInput.h`: `camera_devices.fdg`
 - `apps/studio-native/StudioPreviewInput.h`: `preview_hands.fdg`
@@ -257,6 +265,24 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/studio-native/StudioMarkupFreshRecheck.h`: `markup_reviews.fdg`
 - `apps/studio-native/StudioMarkupObjectTransaction.h`: `markup_object_change.fdg`
 - `apps/studio-native/StudioMarkupObjectOutcome.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioPreviewSessions.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewWebOwners.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewPackageScopes.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewDelivery.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewReadback.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioSpectraIdentity.h`: `preview_rooms.fdg` (`next_id`)
+- `apps/studio-native/StudioFramePolicy.h`: `studio_host.fdg`
+- `apps/studio-native/StudioProjectAssetPath.h`: `studio_host.fdg`
+- `apps/studio-native/StudioProjectDirectory.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraPackageImport.h`: `studio_host.fdg`
+- `apps/studio-native/StudioViewportLayout.h`: `studio_host.fdg`
+- `apps/studio-native/StudioMapAreaBounds.h`: `studio_host.fdg`
+- `apps/studio-native/StudioDeviceMask.h`: `studio_host.fdg`
+- `apps/studio-native/StudioBackgroundPointer.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSceneCaptureGeneration.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraTransferLease.h`: `studio_host.fdg`
+- `apps/studio-native/StudioPluginOpCalls.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraErrorReport.h`: `studio_host.fdg`
 
 `apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 

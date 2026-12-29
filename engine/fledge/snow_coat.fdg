@@ -1,0 +1,78 @@
+// A coat of snow over a material from how deep the snow lies, and how white it makes a surface that is seen from too far for grains.
+use macro_profile as profile
+use math
+
+const MOST_DEPTH: f32 = 200.0 // metres
+const _THICKEST: f32 = 0.05
+const TINT_RED: f32 = 0.86
+const TINT_GREEN: f32 = 0.90
+const TINT_BLUE: f32 = 0.94
+
+value struct SnowRule {
+	full: f32 // metres from which nothing of the ground is seen
+	patch: f32 // metres of a patch of snow
+}
+
+fn usual_rule() -> SnowRule = SnowRule { full: 0.02, patch: 0.05 }
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+value struct SnowCoat {
+	cover, thick, scale: f32
+	good: bool // else these numbers cannot be; no snow is good too
+}
+
+fn _no_coat(good: bool) -> SnowCoat = SnowCoat { cover: 0.0, thick: 0.001, scale: 0.01, good }
+
+fn coat_of(depth: f32, r: SnowRule) -> SnowCoat {
+	if !(depth>=0.0&&depth<=MOST_DEPTH)||!(r.full>0.0&&r.full<=MOST_DEPTH)||!(r.patch>=1.0/65536.0&&r.patch<=1.0) { return _no_coat(false) }
+	if depth==0.0 { return _no_coat(true) }
+	return SnowCoat { cover: clamp(depth/r.full, 0.0, 1.0), thick: min(depth, _THICKEST), scale: r.patch, good: true }
+}
+
+// The same material under snow; none if it cannot have any. Give the one without snow: when all has melted that is what comes back.
+fn under_snow(base: profile.MacroMaterial, depth: f32, r: SnowRule) -> profile.MacroMaterial? {
+	let c = coat_of(depth, r)
+	if !c.good||!profile.good(base) { return none }
+	if depth==0.0 { return base }
+	if base.mode==profile.MacroMode.Off||base.through>0.0 { return none }
+	var p = base
+	p.coat = find(profile.coats(), "snow")
+	p.coat_cover = c.cover
+	p.coat_thick = c.thick
+	p.coat_scale = c.scale
+	return profile.good(p) ? p : none
+}
+
+// Whether a layer of the simulation can be: water that it holds and how deep it lies, in steps of 1/65536 metre, and when both were worked out.
+fn good_layer(water, depth, most_water: long, climate, layer: u64) -> bool {
+	return water>=0&&water<=most_water&&depth>=water&&depth<=200*65536&&(water!=0||depth==0)&&layer<=climate
+}
+
+// How much of the colour is that of snow.
+fn whiteness(cover, thick: f32) -> f32 {
+	if !_finite(cover)||!_finite(thick)||cover<=0.0||thick<=0.0 { return 0.0 }
+	return min(cover, 1.0)*(1.0-f32(math.exp(f32(-900.0)*min(thick, _THICKEST))))
+}
+
+fn white_byte(w: f32) -> int = !_finite(w)||w<=0.0 ? 0 : int(min(w, 1.0)*255.0+0.5)
+
+// For the colour of a vertex; -1 for a depth that cannot be, which is not the same as no snow.
+fn byte_of_depth(depth: f32, r: SnowRule) -> int {
+	let c = coat_of(depth, r)
+	return c.good ? white_byte(whiteness(c.cover, c.thick)) : -1
+}
+
+// Of a triangle with these bytes at its corners.
+fn triangle_whiteness(a, b, c: int) -> f32 = f32(a+b+c)/765.0
+
+fn white(base, tint, w: f32) -> f32 = base+(tint-base)*w
+
+test "snow covers a material and goes" {
+	let p = profile.preset("stone")
+	let r = usual_rule()
+	if let q = under_snow(p, 0.01, r) { assert q.coat_cover==0.5&&q.coat==4 } else { assert false }
+	if let q = under_snow(p, 0.0, r) { assert q.coat==p.coat } else { assert false }
+	assert under_snow(p, -1.0, r)==none&&byte_of_depth(201.0, r)==-1&&byte_of_depth(0.0, r)==0&&byte_of_depth(1.0, r)==255
+	assert good_layer(10, 20, 100, 5, 5)&&!good_layer(10, 9, 100, 5, 5)&&!good_layer(0, 9, 100, 5, 5)&&!good_layer(1, 2, 100, 4, 5)
+}

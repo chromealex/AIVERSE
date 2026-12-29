@@ -1,0 +1,193 @@
+// Drawing of many cloths of one grid (engine/cloth/ClothRender.h) by the shader engine/render/shaders/cloth_draw.fdg: a finer sheet laid over the points, which come
+// from the processor or stay where cloth_gpu.fdg wrote them. No shadows, no culling.
+use cloth_state as hung
+use gpu
+use gpu_draw as draw
+use math
+
+const _RING = 3 // pictures in flight: never write one that the GPU may still read
+
+struct View {
+	g: gpu.Gpu
+	open: bool
+	shader, pipe, vertices, order: int
+	points, places: [int] // pictures: the points of each cloth in a square, where the cloths are
+	heights: [int] // of `points`
+	slot, outside: int // outside: the picture of cloth_gpu.fdg, if that has the points
+	count, side, columns, wide, corners: int
+	texels, rows: [f32]
+	known: bool // what `sources` and `marks` say is what the pictures show
+	sources: [int]
+	marks: [u64]
+	sent: long // bytes of the last upload
+}
+
+fn triangles(v: View) -> long = long(v.corners)/3*v.count
+
+fn _view(g: gpu.Gpu) -> View = View {
+	g, open: false, shader: 0, pipe: 0, vertices: 0, order: 0, points: [], places: [], heights: [], slot: 0, outside: 0, count: 0, side: 0, columns: 0, wide: 0, corners: 0, texels: [], rows: [],
+	known: false, sources: [], marks: [], sent: 0
+}
+
+fn _points_desc(v: View, high: int) -> draw.TextureDesc = draw.texture_desc(v.wide, high, draw.RGBA32F, 0, "cloth simulation positions")
+
+// `cells`: of the grid, `fine`: of the sheet that is drawn. `texts`: vertex and fragment shader of GLSL, Metal. Nothing if the device or the sizes do not allow it.
+fn open(g: gpu.Gpu, count, cells, fine: int, texts: [str]) -> View? {
+	if count<1||count>2048||cells<2||cells>128||fine<2||fine>128 { return none }
+	let v = _view(g)
+	v.count = count
+	v.side = cells+1
+	v.columns = int(math.ceil(math.sqrt(f64(count))))
+	v.wide = v.columns*v.side
+	let high = (count+v.columns-1)/v.columns*v.side
+	if v.wide>4096||high>4096 { return none }
+	let uv: [f32] = []
+	let m = fine+1
+	for y in 0..m {
+		for x in 0..m {
+			push(uv, f32(x)/f32(fine))
+			push(uv, f32(y)/f32(fine))
+		}
+	}
+	let order: [u32] = []
+	for y in 0..fine {
+		for x in 0..fine {
+			let a = y*m+x
+			for i in [a, a+m, a+1, a+1, a+m, a+m+1] { push(order, i) }
+		}
+	}
+	v.corners = len(order)
+	v.vertices = gpu.create_floats(g, gpu.VERTEX, uv, 0, "cloth UV grid")
+	v.order = gpu.create_words(g, gpu.INDEX, order, 0, "cloth triangles")
+	v.texels = array(4*v.wide*high, 0.0)
+	v.rows = array(4*count, 0.0)
+	v.points = map(range(0, _RING), i => draw.create_texture(g, _points_desc(v, v.side), []))
+	v.heights = array(_RING, v.side)
+	v.places = map(range(0, _RING), i => draw.create_texture(g, draw.texture_desc(count, 1, draw.RGBA32F, 0, "cloth instance transforms"), []))
+	v.open = true
+	v.shader = draw.create_shader(g, draw.shader_desc(texts[0], texts[1], texts[2], "cloth bilinear embedding", 2, 1))
+	if v.shader!=0 {
+		let p = draw.pipeline_desc(v.shader, [draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }], 8, "")
+		p.indices = draw.UINT32
+		p.cull = draw.CULL_NONE
+		v.pipe = draw.create_pipeline(g, p)
+	}
+	if v.pipe==0||v.vertices==0||v.order==0||any(v.points, t => t==0)||any(v.places, t => t==0) {
+		close(v)
+		return none
+	}
+	return v
+}
+
+// Whether the pictures show just this already.
+fn _same(v: View, cloths: [hung.Cloth], sources: [int], outside: int) -> bool {
+	if !v.known||outside!=v.outside { return false }
+	for i in 0..v.count {
+		let c = cloths[i]
+		if v.sources[i]!=sources[i]||c.origin.x!=v.rows[4*i]||c.origin.y!=v.rows[4*i+1]||c.origin.z!=v.rows[4*i+2] { return false }
+		if outside==0&&(!c.sleeping||!c.marked||v.marks[i]!=c.mark) { return false }
+	}
+	return true
+}
+
+fn _remember(v: View, cloths: [hung.Cloth], sources: [int]) {
+	v.known = true
+	v.sources = sources[..]
+	v.marks = map(cloths, c => c.mark)
+}
+
+fn _sound(v: View, cloths: [hung.Cloth], sources: [int]) -> bool = v.open&&len(cloths)==v.count&&len(sources)==v.count&&all(sources, s => s>=0&&s<v.count&&sources[s]==s)
+
+fn _place(v: View, i: int, at: vec3, tile: int) {
+	v.rows[4*i] = at.x
+	v.rows[4*i+1] = at.y
+	v.rows[4*i+2] = at.z
+	v.rows[4*i+3] = f32(tile)
+}
+
+// The points of the cloths for the picture, once a frame and before the pass. `sources`: whose points each cloth shows, as Batch.sources of cloth_batch.fdg.
+fn upload(v: View, cloths: [hung.Cloth], sources: [int]) {
+	if !_sound(v, cloths, sources)||any(cloths, c => c.away||len(c.place)!=3*v.side*v.side) { return }
+	v.sent = 0
+	if _same(v, cloths, sources, 0) { return }
+	v.outside = 0
+	let tile = array(v.count, 0)
+	var groups = 0
+	for i in 0..v.count {
+		if sources[i]==i {
+			tile[i] = groups
+			groups++
+		}
+	}
+	let high = (groups+v.columns-1)/v.columns*v.side
+	v.slot = (v.slot+1)%_RING
+	if v.heights[v.slot]<high {
+		let grown = draw.create_texture(v.g, _points_desc(v, high), [])
+		if grown==0 { return }
+		draw.destroy_texture(v.g, v.points[v.slot])
+		v.points[v.slot] = grown
+		v.heights[v.slot] = high
+	}
+	for i in 0..v.count {
+		let own = tile[sources[i]]
+		_place(v, i, cloths[i].origin, own)
+		if sources[i]!=i { continue }
+		let p = cloths[i].place
+		let corner = own/v.columns*v.side*v.wide+own%v.columns*v.side
+		for y in 0..v.side {
+			for x in 0..v.side {
+				let to = 4*(corner+y*v.wide+x)
+				for k in 0..3 { v.texels[to+k] = p[3*(y*v.side+x)+k] }
+				v.texels[to+3] = 1.0
+			}
+		}
+	}
+	let wide = min(v.columns, groups)*v.side
+	draw.update_floats(v.g, v.points[v.slot], 0, 0, wide, high, v.texels, 16*v.wide)
+	draw.update_floats(v.g, v.places[v.slot], 0, 0, v.count, 1, v.rows, 16*v.count)
+	v.sent = 16*(long(wide)*high+v.count)
+	_remember(v, cloths, sources)
+}
+
+// The same when the GPU has the points: `picture` of cloth_gpu.fdg.
+fn upload_gpu(v: View, cloths: [hung.Cloth], sources: [int], picture: int) {
+	if picture==0||!_sound(v, cloths, sources) { return }
+	v.sent = 0
+	if _same(v, cloths, sources, picture) { return }
+	v.outside = picture
+	v.slot = (v.slot+1)%_RING
+	for i in 0..v.count { _place(v, i, cloths[i].origin, sources[i]) }
+	draw.update_floats(v.g, v.places[v.slot], 0, 0, v.count, 1, v.rows, 16*v.count)
+	v.sent = 16*long(v.count)
+	_remember(v, cloths, sources)
+}
+
+// In a pass. `eye`: 16 numbers, from the world to the picture, column after column.
+fn show(v: View, eye: [f32]) {
+	if !v.open { return }
+	let numbers = eye[..]
+	for x in [f32(v.side), f32(v.columns), 0.0, 0.0] { push(numbers, x) }
+	draw.set_pipeline(v.g, v.pipe)
+	draw.set_vertices(v.g, v.vertices, 0)
+	draw.set_indices(v.g, v.order, 0)
+	draw.set_texture(v.g, 0, v.outside!=0 ? v.outside : v.points[v.slot])
+	draw.set_texture(v.g, 1, v.places[v.slot])
+	draw.set_floats(v.g, 0, numbers)
+	draw.draw_indexed(v.g, v.corners, 0, 0, v.count)
+}
+
+fn close(v: View) {
+	if !v.open { return }
+	v.open = false
+	v.known = false
+	if v.pipe!=0 { draw.destroy_pipeline(v.g, v.pipe) }
+	if v.shader!=0 { draw.destroy_shader(v.g, v.shader) }
+	for list in [v.points, v.places] {
+		for t in list {
+			if t!=0 { draw.destroy_texture(v.g, t) }
+		}
+	}
+	for b in [v.vertices, v.order] {
+		if b!=0 { gpu.destroy_buffer(v.g, b) }
+	}
+}

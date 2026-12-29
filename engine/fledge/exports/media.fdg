@@ -27,6 +27,7 @@ use key_codes
 use match_queue
 use match_relay
 use mixer
+use mixer_clip
 use movie_file
 use music
 use net_air
@@ -1060,7 +1061,7 @@ struct HapticsEffect {
 }
 
 @export(nemi_fdg_sound_loudness) fn sound_loudness(samples: [i16]) -> f32 {
-	return sound_choice.loudness(samples)
+	return mixer_clip.loudness(samples)
 }
 
 @export(nemi_fdg_sound_settings) fn sound_settings(m: sound_choice.ChoiceMix, volumes: [f32], silent: [u8]) -> str {

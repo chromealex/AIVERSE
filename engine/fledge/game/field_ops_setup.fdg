@@ -1,0 +1,178 @@
+// Rules "repair", "reclaim", "selfDestruct", "ambient" and what types say about work in the field, at the start of a match.
+use game/field_ops
+use game/game_data
+use game/match_start as start
+use game/num
+use game/rule_book as book
+use game_rows as doc
+use rules_doc
+
+const _MOST_ABILITIES = 8
+
+fn _amounts(s: start.Start, where: str, j: doc.At) -> [game_data.Amount]! {
+	let out: [game_data.Amount] = []
+	if book.is_null(s.r, j) { return out }
+	if !book.is_object(s.r, j) { book.no(where, "expected an object {\"resource\": amount}")? }
+	for m in rules_doc.members(s.r.b, j) {
+		let r = game_data.find_resource(start.rules_of(s), m.name)
+		if r<0 { book.no(where, "unknown resource '"+m.name+"'")? }
+		push(out, game_data.Amount { res: r, value_: book.value(s.r, m.value)? })
+	}
+	return out
+}
+
+// The rules and then the map, which has the last word on each key.
+fn _ambient(s: start.Start, j: doc.At, a: field_ops.AmbientDef) -> ! {
+	if !book.is_object(s.r, j) { book.no("ambient", "expected an object {\"wind\": {...}, \"tidal\": n}")? }
+	let w = book.at(s.r, j, "wind")
+	if !book.is_null(s.r, w) {
+		if !book.is_object(s.r, w) { book.no("ambient wind", "expected an object {\"min\", \"max\", \"every\": [a, b]}")? }
+		a.wind = true
+		a.wind_min = book.number(s.r, w, "min", a.wind_min)?
+		a.wind_max = book.number(s.r, w, "max", a.wind_max)?
+		let every = book.at(s.r, w, "every")
+		if book.is_list(s.r, every)&&rules_doc.size(s.r.b, every)==2 {
+			a.every_min = start.number_at(s, every, 0)?
+			a.every_max = start.number_at(s, every, 1)?
+		} else if rules_doc.is_number(s.r.b, every) {
+			a.every_min = book.value(s.r, every)?
+			a.every_max = a.every_min
+		}
+		if a.wind_max<a.wind_min||a.every_min<=num.zero()||a.every_max<a.every_min { book.no("ambient wind", "needs min <= max and 0 < every[0] <= every[1]")? }
+	}
+	a.tidal = book.number(s.r, j, "tidal", a.tidal)?
+}
+
+fn _stockpile(s: start.Start, j: doc.At, abilities: [str], where: str, d: field_ops.StockpileDef) -> ! {
+	if !book.is_object(s.r, j) { book.no(where+" stockpile", "expected an object {\"max\", \"time\", \"cost\", \"abilities\"}")? }
+	d.max_ = rules_doc.int_of(book.whole(s.r, j, "max", 1)?)
+	d.time = book.number(s.r, j, "time", d.time)?
+	if d.max_<=0||d.time<=num.zero() { book.no(where+" stockpile", "max and time must be > 0")? }
+	d.cost = _amounts(s, where+" stockpile cost", book.at(s.r, j, "cost"))?
+	if !book.is_list(s.r, book.at(s.r, j, "abilities")) { return }
+	d.abilities = 0
+	for name in book.texts(s.r, j, "abilities") {
+		var k = -1
+		for i in 0..min(len(abilities), _MOST_ABILITIES) { if abilities[i]==name { k = i } }
+		if k<0 { book.no(where+" stockpile abilities", "unknown ability '"+name+"' of this type")? }
+		d.abilities |= 1<<k
+	}
+}
+
+fn _intercept(s: start.Start, j: doc.At, where: str, d: field_ops.InterceptDef) -> ! {
+	if !book.is_object(s.r, j) { book.no(where+" intercept", "expected an object {\"radius\", \"tags\": [...]}")? }
+	d.radius = book.number(s.r, j, "radius", num.zero())?
+	if d.radius<=num.zero() { book.no(where+" intercept", "radius must be > 0")? }
+	for name in book.texts(s.r, j, "tags") {
+		let bit = game_data.tag_mask(start.rules_of(s), name)
+		if bit==0 { book.no(where+" intercept tags", "no type has the tag '"+name+"'")? }
+		d.tags |= bit
+	}
+	if d.tags==0 { book.no(where+" intercept", "needs \"tags\": the shooters whose projectiles it stops")? }
+}
+
+fn _income(s: start.Start, j: doc.At, where: str) -> [field_ops.AmbientIncome]! {
+	let out: [field_ops.AmbientIncome] = []
+	if !book.is_object(s.r, j) { book.no(where+" ambientIncome", "expected an object {\"wind\": {\"energy\": 1}, \"tidal\": {...}}")? }
+	for m in rules_doc.members(s.r.b, j) {
+		let source = book.index_of(["wind", "tidal"], m.name)
+		if source<0 { book.no(where+" ambientIncome", "unknown source '"+m.name+"' (wind, tidal)")? }
+		for a in _amounts(s, where+" ambientIncome "+m.name, m.value)? { push(out, field_ops.AmbientIncome { source, res: a.res, amount: a.value_ }) }
+	}
+	return out
+}
+
+fn _type(s: start.Start, j: doc.At, abilities: [str], where: str, f: field_ops.FieldOpsRules, d: field_ops.FieldOpsTypeDef) -> ! {
+	d.assist = book.flag(s.r, j, "assist", false)
+	d.patrol_work = book.flag(s.r, j, "patrolWork", false)
+	let stock = book.at(s.r, j, "stockpile")
+	if !book.is_null(s.r, stock) {
+		_stockpile(s, stock, abilities, where, d.stockpile)?
+		f.any_stock = true
+	}
+	let stops = book.at(s.r, j, "intercept")
+	if !book.is_null(s.r, stops) {
+		_intercept(s, stops, where, d.intercept)?
+		f.any_intercept = true
+	}
+	let income = book.at(s.r, j, "ambientIncome")
+	if !book.is_null(s.r, income) { d.ambient = _income(s, income, where)? }
+	let run = book.at(s.r, j, "attackRun")
+	if !book.is_null(s.r, run) {
+		d.overshoot = book.is_object(s.r, run) ? book.number(s.r, run, "overshoot", num.of(4))? : num.of(4)
+		if d.overshoot<=num.zero() { book.no(where+" attackRun", "overshoot must be > 0")? }
+		f.any_run = true
+	}
+	let pad = book.at(s.r, j, "repairPad")
+	if !book.is_null(s.r, pad) {
+		if !book.is_object(s.r, pad) { book.no(where+" repairPad", "expected an object {\"heal\", \"radius\"}")? }
+		d.pad_heal = book.number(s.r, pad, "heal", num.zero())?
+		d.pad_radius = book.number(s.r, pad, "radius", d.pad_radius)?
+		if d.pad_heal<=num.zero() { book.no(where+" repairPad", "heal must be > 0")? }
+		f.any_pad = true
+	}
+	d.seek_repair = book.number(s.r, j, "seekRepair", num.zero())?
+	if d.patrol_work { f.any_patrol = true }
+	if d.assist { f.any_assist = true }
+	let zero = num.zero()
+	if d.assist||d.patrol_work||d.stockpile.max_>0||d.intercept.radius>zero||len(d.ambient)>0||d.overshoot>zero||d.pad_heal>zero||d.seek_repair>zero { f.enabled = true }
+}
+
+fn _plain() -> field_ops.FieldOpsTypeDef {
+	let zero = num.zero()
+	return field_ops.FieldOpsTypeDef {
+		assist: false, patrol_work: false, stockpile: field_ops.StockpileDef { max_: 0, time: num.of(60), cost: [], abilities: 255 },
+		intercept: field_ops.InterceptDef { radius: zero, tags: 0 }, ambient: [], overshoot: zero, pad_heal: zero, pad_radius: num.ratio(3, 2), seek_repair: zero
+	}
+}
+
+fn _read(s: start.Start) -> field_ops.FieldOpsRules! {
+	let f = field_ops.new_field_ops_rules()
+	let all = start.rules_of(s).types
+	f.types = map(all, _ => _plain())
+	let mend = start.rule(s, "repair")
+	if !book.is_null(s.r, mend) {
+		if !book.is_object(s.r, mend) { book.no("rules repair", "expected an object {\"cost\": 0, \"units\": true}")? }
+		f.repair_cost = num.most(num.zero(), book.number(s.r, mend, "cost", f.repair_cost)?)
+		f.repair_units = book.flag(s.r, mend, "units", false)
+		f.enabled = true
+	}
+	let back = start.rule(s, "reclaim")
+	if !book.is_null(s.r, back) {
+		if !book.is_object(s.r, back) { book.no("rules reclaim", "expected an object {\"units\": true, \"refund\": 1}")? }
+		f.reclaim_units = book.flag(s.r, back, "units", true)
+		f.reclaim_refund = num.most(num.zero(), book.number(s.r, back, "refund", f.reclaim_refund)?)
+		f.enabled = true
+	}
+	let own = start.rule(s, "selfDestruct")
+	if !book.is_null(s.r, own) {
+		let described = book.is_object(s.r, own)
+		if described { f.self_destruct_time = book.number(s.r, own, "time", f.self_destruct_time)? }
+		f.self_destruct_on = described||rules_doc.as_flag(s.r.b, own, false)
+		if f.self_destruct_time<num.zero() { book.no("rules selfDestruct", "time must be >= 0")? }
+		if f.self_destruct_on { f.enabled = true }
+	}
+	for j in [start.rule(s, "ambient"), start.part(s, "ambient")] {
+		if !book.is_null(s.r, j) {
+			_ambient(s, j, f.ambient)?
+			f.enabled = true
+		}
+	}
+	let ids = start.names(s)
+	for m in rules_doc.members(s.r.b, start.rule(s, "types")) {
+		let t = book.index_of(ids, m.name)
+		if t>=0&&book.is_object(s.r, m.value) { _type(s, m.value, map(all[t].abilities, a => a.id), "type '"+m.name+"'", f, f.types[t])? }
+	}
+	return f
+}
+
+fn setup(s: start.Start) -> ! {
+	let f = _read(s)?
+	if !f.enabled {
+		s.g.field_ops_rules = none
+		s.g.field_ops_store = none
+		return
+	}
+	s.g.field_ops_rules = f
+	s.g.field_ops_store = field_ops.FieldOpsStore { wind: f.ambient.wind_min, next_wind: 0 }
+}
