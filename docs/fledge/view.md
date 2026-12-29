@@ -742,3 +742,20 @@ Nanoseconds for one step with drawing, the best of 9 runs on a machine without o
 | `mini` of the tests, 4 bones | 640 | 749 | 1.17 |
 
 The smallest are 0.1 to 0.2 us slower: a call hands over 26 arrays.
+
+## Ready, waits for its callers
+
+The host of a client starts the loading screen and shows the skeletons, so these C++ files go when `apps/client` moves. Compared through a
+device that notes every call: 11,500 random blocks of a project with whole starts, 16,600 random plays of the skeletons of `tests/data/spine` with
+spoiled files among them; no difference. A skeleton takes 0.66 of the time.
+
+- `engine/splash/SplashData.h`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
+- `engine/splash/SplashData.cpp`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
+- `engine/splash/SplashScreen.h`: `splash_screen.fdg`
+- `engine/splash/SplashScreen.cpp`: `splash_screen.fdg`
+- `engine/splash/SplashBoot.h`: `splash_boot.fdg`
+- `engine/splash/SplashBoot.cpp`: `splash_boot.fdg`
+- `engine/spine/SpineSkeleton.h`: `spine_figure.fdg`
+- `engine/spine/SpineSkeleton.cpp`: `spine_figure.fdg`
+- `engine/spine/SpineRender.h`: `spine_figure.fdg`
+- `engine/spine/SpineRender.cpp`: `spine_figure.fdg`
