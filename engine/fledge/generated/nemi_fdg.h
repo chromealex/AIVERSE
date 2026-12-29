@@ -15161,6 +15161,7 @@ SortPlan nemi_fdg_gpu_sort_plan(int64_t count, int64_t most, fl_arr_int starts, 
 fl_str nemi_fdg_gpu_calls(void *door, void *kernel);
 int64_t nemi_fdg_gpu_picture(void *door, int32_t size);
 int64_t nemi_fdg_gpu_read(void *door, int64_t ticket, fl_arr_u32 to);
+int32_t nemi_fdg_gpu_steps(void *door, fl_arr_long rows);
 int64_t nemi_fdg_gpu_draws(void *door, int32_t n);
 bool nemi_fdg_gpu_reserve(fl_arr_long s, int64_t bytes, int64_t most);
 bool nemi_fdg_gpu_retire(fl_arr_long s, fl_arr_long held, int64_t bytes, int64_t fence);

@@ -60,7 +60,7 @@ if(NEMI_BUILD_TESTS)
         # which the ARC runner may release after its last use (Mac gate: -[NSTaggedPointerString width] in beginFrame).
         set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/cloth/gpu_parity_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm
             PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(nemi_cloth_gpu_parity_metal PRIVATE NEMI::cloth_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        target_link_libraries(nemi_cloth_gpu_parity_metal PRIVATE nemi_fledge NEMI::cloth_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME cloth_gpu_parity_metal COMMAND nemi_cloth_gpu_parity_metal)
         set_tests_properties(cloth_gpu_parity_metal PROPERTIES LABELS "GPU;METAL;CLOTH" TIMEOUT 600 SKIP_RETURN_CODE 77)
     endif()

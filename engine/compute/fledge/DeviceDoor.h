@@ -22,6 +22,7 @@ private:
     struct More;   // NemiGpuMore of gpu.c
     struct C {
         int64_t (*call)(C*, int32_t op, int64_t a, int64_t b, const More*);
+        int64_t* list;
         DeviceDoor* self;
     };
     struct Reading;

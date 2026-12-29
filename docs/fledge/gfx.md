@@ -31,7 +31,10 @@ Vulkan) have every operation of `gfx::Device` under its name. What an operation 
   `door.door()`. Keep the object as long as reads that take some frames are open: their tickets belong to it.
 - `engine/fledge/gpu_sort.fdg` is an example with computing, `gpu_check.fdg` one with a target, a texture, a pipeline and a read.
 - Do not name a parameter or a variable `gpu` in a file with `use gpu`.
-- The door calls the device in C++ now. It will write into the list of commands of a backend later, and the modules stay the same.
+- What a pass sets and draws (viewport, scissor, pipeline, buffers, textures, uniforms, draws) goes straight into the list of the backend
+  (`gpu_list.fdg`), without a call of C++. A backend gives its list with `Device::commandList()` and says with bits which commands may go
+  there; for all others, and when the list is full, the door calls the device. The layout of the list stands in `Commands.h` and in
+  `gpu_list.fdg`: change both. Vulkan and Direct3D give theirs; Direct3D keeps indexed draws, as it looks at their instances first.
 
 ## Measurements and differences
 
@@ -111,12 +114,13 @@ Virtual textures, microseconds, with the calls of Fledge 89 (before it a call co
 | Pages for 64 regions | 2587 | 279 |
 | Reading what the GPU asks for, 320x180 | 2430 | 113 |
 
-Computing, with the whole catalogue of algorithms in the policy; and four operations (pipeline, vertices, uniforms, draw) on a device that does nothing:
+Computing, with the whole catalogue of algorithms in the policy; and four operations (pipeline, vertices, uniforms, draw):
 
 | Operation | C++ | Fledge |
 | --- | --- | --- |
 | `ComputeRuntime::frame`, microseconds | 16.9 | 4.3 |
-| Four operations of a device, nanoseconds | 6.7 | 17.7 |
+| Four operations into the list of a backend, nanoseconds | 13.1 | 13.4 |
+| The same on a device without a list | 5.8 | 20.5 |
 
 What the users of a device share, nanoseconds, with the calls of the pinned version and of Fledge 89. Each is called a few times in a frame, and
 nearly all of it is the call from C++, which goes when the callers are in Fledge:
@@ -129,7 +133,7 @@ nearly all of it is the call from C++, which goes when the callers are in Fledge
 | Work in the background | 0.3 | 24 | 11 |
 | Work for a picture | 0.8 | 24 | 11 |
 
-A call through the door costs 3 ns more than a virtual call in C++. A backend needs 230 ns and more for the same draw.
+A call through the door costs 4 ns more than a virtual call in C++. A backend needs 230 ns and more for the same draw.
 
 - Shader text: a declaration inside the brackets of a `layout(...)` that stands before `uniform`, which no compiler takes, made the C++
   repeat a piece of the text; now it is left alone. Inputs of bytes at both locations 1 and 1x are filled: the C++ took the name of the
