@@ -1,0 +1,177 @@
+// What an author writes about a body that exchanges its properties (engine/mechanics/TransmuteDocument.h): reads it from a document, changes some of it, and
+// writes it again. The live values are components (transmute.fdg).
+//
+// GPU-TWIN: exempt. One small document of the editor.
+use encoding
+use game_data as data
+use real
+use transmute
+
+const KEY = "TransmuteBody"
+
+struct NumberField {
+	key, label: str
+	low, high: f64
+}
+
+struct Field { key, label: str }
+
+fn numbers() -> [NumberField] = [
+	NumberField { key: "massKg", label: "Mass (kg)", low: 0.001, high: 10000.0 }, NumberField { key: "minMassKg", label: "Minimum mass (kg)", low: 0.001, high: 10000.0 },
+	NumberField { key: "maxMassKg", label: "Maximum mass (kg)", low: 0.001, high: 10000.0 }, NumberField { key: "restitution", label: "Restitution", low: 0.0, high: 1.0 },
+	NumberField { key: "minRestitution", label: "Minimum restitution", low: 0.0, high: 1.0 }, NumberField { key: "maxRestitution", label: "Maximum restitution", low: 0.0, high: 1.0 }
+]
+fn integers() -> [Field] = [
+	Field { key: "credits", label: "Starting credits" }, Field { key: "cost", label: "Credits per action" }, Field { key: "maxDurationTicks", label: "Maximum ticks (0 = unlimited)" }
+]
+fn flags() -> [Field] = [
+	Field { key: "massEnabled", label: "Enable mass" }, Field { key: "restitutionEnabled", label: "Enable restitution" }, Field { key: "send", label: "Allow sending" },
+	Field { key: "receive", label: "Allow receiving" }, Field { key: "allowCopy", label: "Allow copying restitution" }
+]
+
+// The settings as lists in the order of the fields.
+struct _Lists {
+	numbers: [f64]
+	integers: [long]
+	flags: [bool]
+}
+fn _lists(c: transmute.BodySettings) -> _Lists = _Lists {
+	numbers: [c.mass, c.least_mass, c.most_mass, c.bounce, c.least_bounce, c.most_bounce], integers: [c.credits, c.cost, c.longest],
+	flags: [c.mass_on, c.bounce_on, c.send, c.receive, c.copies]
+}
+fn _settings(l: _Lists) -> transmute.BodySettings {
+	let n = l.numbers
+	let i = l.integers
+	let f = l.flags
+	return transmute.BodySettings {
+		mass: n[0], least_mass: n[1], most_mass: n[2], bounce: n[3], least_bounce: n[4], most_bounce: n[5], credits: i[0], cost: i[1], longest: i[2],
+		mass_on: f[0], bounce_on: f[1], send: f[2], receive: f[3], copies: f[4]
+	}
+}
+
+// A decimal number with at most 17 digits after the point and no exponent.
+fn _decimal(s: str) -> f64? {
+	var point = -1
+	for i in 0..len(s) { if point<0&&s[i]=='.' { point = i } }
+	if len(s)==0||s[len(s)-1]=='.'||point>=0&&len(s)-point>18 { return none }
+	return real.read(real.Float { v: 0.0 }, data.bytes_of(s), 0, len(s))?.v
+}
+
+// A whole number of 32 bits without a sign.
+fn _whole(s: str) -> long? {
+	if len(s)==0 { return none }
+	var n = long(0)
+	for c in s {
+		if c<'0'||c>'9' { return none }
+		n = n*10+(int(c)-'0')
+		if n>4294967295 { return none }
+	}
+	return n
+}
+
+// The settings with what `patch` says; none if it says something that is not a setting or does not make sense.
+fn patched(patch: data.Node, c: transmute.BodySettings) -> transmute.BodySettings? {
+	if patch.kind!=data.OBJECT { return none }
+	let l = _lists(c)
+	var read = 0
+	let n = numbers()
+	for i in 0..len(n) {
+		if !data.has_name(patch, n[i].key) { continue }
+		let v = data.member(patch, n[i].key)
+		if v.kind!=data.NUMBER { return none }
+		l.numbers[i] = _decimal(v.text)?
+		read++
+	}
+	let w = integers()
+	for i in 0..len(w) {
+		if !data.has_name(patch, w[i].key) { continue }
+		let v = data.member(patch, w[i].key)
+		if v.kind!=data.NUMBER { return none }
+		l.integers[i] = _whole(v.text)?
+		read++
+	}
+	let f = flags()
+	for i in 0..len(f) {
+		if !data.has_name(patch, f[i].key) { continue }
+		let v = data.member(patch, f[i].key)
+		if v.kind!=data.TRUTH { return none }
+		l.flags[i] = v.text=="true"
+		read++
+	}
+	let out = _settings(l)
+	return read==len(patch.names)&&transmute.sound_settings(out) ? out : none
+}
+
+fn read_settings(value: data.Node) -> transmute.BodySettings? = patched(value, transmute.usual_settings())
+
+fn written(c: transmute.BodySettings) -> data.Node! {
+	if !transmute.sound_settings(c) { fail("Invalid TRANSMUTE property range") }
+	let l = _lists(c)
+	let out = data.new_object()
+	let n = numbers()
+	for i in 0..len(n) { data.put(out, n[i].key, data.Node { kind: data.NUMBER, text: seventeen(l.numbers[i]), names: [], items: [] }) }
+	let w = integers()
+	for i in 0..len(w) { data.put(out, w[i].key, data.Node { kind: data.NUMBER, text: str(l.integers[i]), names: [], items: [] }) }
+	let f = flags()
+	for i in 0..len(f) { data.put(out, f[i].key, data.Node { kind: data.TRUTH, text: l.flags[i] ? "true" : "false", names: [], items: [] }) }
+	return out
+}
+
+const _TENS17: long = 100000000000000000
+
+// A number from 0 to 2^60 with 17 digits after the point, rounded as "%.17f" of C does it, without zeros at the end.
+fn seventeen(v: f64) -> str {
+	var whole = long(floor(v))
+	let bits = long(encoding.f64_bits(v-floor(v)))
+	let power = int(bits>>52)
+	let mantissa = power==0 ? bits : (bits&4503599627370495)|4503599627370496
+	let down = 1075-max(power, 1) // what follows the point is mantissa/2^down
+	var part = long(0)
+	if down<120 {
+		let n = u128(u64(mantissa))*u128(u64(_TENS17))
+		part = long(u64(n>>down))
+		let left = n-(u128(u64(part))<<down)
+		let half = u128(1)<<(down-1)
+		if left>half||left==half&&part%2==1 { part++ }
+	}
+	if part==_TENS17 {
+		part = 0
+		whole++
+	}
+	if part==0 { return str(whole) }
+	var digits = str(part)
+	digits = "00000000000000000"[0..17-len(digits)]+digits
+	var end = 17
+	while digits[end-1]=='0' { end-- }
+	return str(whole)+"."+digits[0..end]
+}
+
+fn _again(text: str) -> transmute.BodySettings? {
+	return match data.parse(text) {
+		ok(v) => read_settings(v)
+		err(_) => none
+	}
+}
+
+fn _wrote(c: transmute.BodySettings) -> transmute.BodySettings? {
+	return match written(c) {
+		ok(v) => read_settings(v)
+		err(_) => none
+	}
+}
+
+test "a body as an author writes it" {
+	assert seventeen(0.1)=="0.10000000000000001"&&seventeen(0.5)=="0.5"&&seventeen(3.0)=="3"&&seventeen(1e-17)=="0.00000000000000001"&&seventeen(1e-300)=="0"
+	var seen = 0
+	if let c = _again("{\"massKg\":5.25,\"send\":true,\"cost\":3}") {
+		assert c.mass==5.25&&c.send&&c.cost==3&&c.mass_on
+		if let two = _wrote(c) {
+			assert two.mass==5.25&&two.least_mass==0.001&&two.cost==3
+			seen = 1
+		}
+	}
+	assert seen==1
+	for bad in ["{\"massKg\":20000}", "{\"massKg\":1e3}", "{\"cost\":-1}", "{\"cost\":1.0}", "{\"other\":1}", "[]", "{\"send\":1}", "{\"cost\":4294967296}"] {
+		if let _c = _again(bad) { assert false }
+	}
+}

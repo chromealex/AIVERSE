@@ -1,0 +1,663 @@
+// The cameras of a world: what an entity with a camera sees, how a rig moves it (behind a figure, around it, over its shoulder, on rails), its shaking
+// and its lens, and which camera the screen shows (engine/render/EcsCameraRender.h, CameraRig.h, CameraDirector.h). Only for what is seen: it reads
+// the world after the places of all entities are known and changes nothing there.
+// GPU-TWIN: exempt, a few cameras a frame. SIMD: exempt, the same
+use camera_boom
+use camera_ground
+use camera_lens
+use camera_rail
+use camera_rig
+use camera_views
+use ecs
+use ecs_world
+use math
+use model_draft as places
+
+const _DEGREE: f32 = 0.017453292519943278
+const _TAU: f32 = 6.28318530718
+const RAIL = 4 // the modes that camera_rig.fdg does not have
+const STILL = 0
+const SHOULDER = 7
+
+// ---- components. They keep what people wrote; an f64 has each number of the simulation exactly, in both of its modes.
+
+value struct Spot {
+	x, y, z: f64
+}
+
+struct CameraEye {
+	flat: bool
+	fov, half_height, near_end, far_end: f64 // radians
+	seen: u32 // which things it draws
+	priority: int
+	on: bool
+}
+
+struct CameraOutput {
+	texture: u64 // the key of the picture that it draws into; 0 with `to_screen`
+	to_screen: bool
+	width, height: int // 0: as the host has it
+	hdr, depth: bool
+}
+
+struct CameraPart {
+	x, y, width, height: f64 // of the screen, 0..1
+	on: bool // false: all of it
+}
+
+struct CameraStack {
+	order: int // a larger one is in front
+	opacity: f64
+	overlay: bool
+}
+
+struct CameraRig {
+	mode: int
+	target: ecs.Entity
+	offset: Spot
+	distance, yaw, pitch: f64 // radians
+	smoothing: f64 // 0: at once
+	looks, on: bool // at the target
+}
+
+// With it a rig that follows is the camera over the ground of a game. Degrees.
+struct CameraFollow {
+	pitch, yaw, distance, nearest, farthest, smoothing, ahead_smoothing, speed_ahead, most_ahead: f64
+	speed_from, speed_to, speed_distance, speed_smoothing, fov: f64
+	bounds: bool
+	least_x, least_z, most_x, most_z, margin: f64
+}
+
+// With it a rig over the shoulder has these settings and not the usual ones. Degrees.
+struct CameraShoulder {
+	nearest, radius, least_pitch, most_pitch, pitch, pull_in, push_out, turning, heading, rest_after, rest: f64
+	rests_moving: bool
+	orbit_rate, pitch_rate: f64 // degrees for a pixel of the hand
+	fov: f64 // 0: as it is
+}
+
+struct CameraRail {
+	points: [Spot] // at most 8
+	seconds: f64
+	loop, even: bool
+	shape, ease: int
+}
+
+struct CameraShake {
+	place, turn, rate, start, seconds, fade: f64
+	style: int
+	seed: long
+}
+
+struct CameraGlass {
+	sensor, focal, stop, focus, shutter, iso: f64 // millimetres, metres, seconds
+	real_fov: bool // the angle of the picture is that of the lens
+}
+
+// Where an entity is in the world.
+struct Standing {
+	at: Spot
+	turn_x, turn_y, turn_z, turn_w: f64
+}
+
+struct Cameras {
+	entities: ecs_world.Entities
+	eyes: ecs_world.Pool[CameraEye]
+	outputs: ecs_world.Pool[CameraOutput]
+	parts: ecs_world.Pool[CameraPart]
+	stacks: ecs_world.Pool[CameraStack]
+	rigs: ecs_world.Pool[CameraRig]
+	follows: ecs_world.Pool[CameraFollow]
+	shoulders: ecs_world.Pool[CameraShoulder]
+	rails: ecs_world.Pool[CameraRail]
+	shakes: ecs_world.Pool[CameraShake]
+	glasses: ecs_world.Pool[CameraGlass]
+	stands: fn(ecs.Entity) -> Standing? // of the tree of the scene
+}
+
+fn cameras(w: ecs_world.World, stands: fn(ecs.Entity) -> Standing?) -> Cameras = Cameras {
+	entities: w.entities, eyes: ecs_world.member(w), outputs: ecs_world.member(w), parts: ecs_world.member(w), stacks: ecs_world.member(w),
+	rigs: ecs_world.member(w), follows: ecs_world.member(w), shoulders: ecs_world.member(w), rails: ecs_world.member(w), shakes: ecs_world.member(w),
+	glasses: ecs_world.member(w), stands
+}
+
+fn _of[C](p: ecs_world.Pool[C], e: ecs.Entity) -> C? {
+	let r = ecs_world.row(p, e)
+	if r<0 { return none }
+	return p.data[r]
+}
+
+fn _from(v, origin: Spot) -> vec3 = vec3(f32(v.x-origin.x), f32(v.y-origin.y), f32(v.z-origin.z))
+
+fn _plain(v: Spot) -> vec3 = vec3(f32(v.x), f32(v.y), f32(v.z))
+
+fn _turn(s: Standing) -> vec4 = vec4(f32(s.turn_x), f32(s.turn_y), f32(s.turn_z), f32(s.turn_w))
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _solid(x: f64) -> bool = x-x==0.0
+
+// ---- what a camera sees
+
+const _USUAL_DISTANCE: f32 = 30.0
+
+value struct Shot {
+	place: vec3
+	turn: vec4
+	to: vec3 // ahead of it, for code that asks what it looks at
+	fov, half_height, near_end, far_end: f32 // half_height 0: that of the angle at the usual distance
+	flat: bool
+}
+
+fn _posed(s: Shot, place: vec3, turn: vec4) -> Shot {
+	var out = s
+	out.place = place
+	out.turn = places.unit_turn(turn)
+	out.to = place+places.turned(out.turn, vec3(0.0, 0.0, -1.0))*_USUAL_DISTANCE
+	return out
+}
+
+struct Sight {
+	entity: ecs.Entity
+	shot: Shot
+	seen: u32
+	priority: int
+}
+
+fn _fits(c: CameraEye) -> bool {
+	let fov = c.fov
+	let size = c.half_height
+	let near_end = c.near_end
+	let far_end = c.far_end
+	return fov>0.01&&fov<3.13&&_solid(size)&&size>0.0&&_solid(near_end)&&near_end>0.0&&_solid(far_end)&&far_end>near_end
+}
+
+// None if the camera is off, has wrong numbers or stands nowhere.
+fn sight(c: Cameras, e: ecs.Entity, origin: Spot) -> Sight? {
+	let r = ecs_world.row(c.eyes, e)
+	if r<0 { return none }
+	let eye = c.eyes.data[r]
+	if !eye.on||!_fits(eye) { return none }
+	if let at = c.stands(e) {
+		let blank = Shot {
+			place: vec3(0.0), turn: places.no_turn(), to: vec3(0.0), fov: f32(eye.fov), half_height: f32(eye.half_height), near_end: f32(eye.near_end), far_end: f32(eye.far_end),
+			flat: eye.flat
+		}
+		return Sight { entity: e, shot: _posed(blank, _from(at.at, origin), _turn(at)), seen: eye.seen, priority: eye.priority }
+	}
+	return none
+}
+
+// All of them in the order of the pool.
+fn sights(c: Cameras, origin: Spot) -> [Sight] {
+	let out: [Sight] = []
+	for e in c.eyes.owner {
+		if let s = sight(c, e, origin) { push(out, s) }
+	}
+	return out
+}
+
+// ---- rigs
+
+struct _Kept {
+	pose: camera_rig.RigPose
+	known: bool
+	follow: camera_ground.FollowState
+	ground: camera_ground.FollowCamera
+	profile: camera_boom.BoomProfile
+	boom: camera_boom.BoomState
+	target: ecs.Entity
+}
+
+// A target of another world: where it is, and the way its +Z shows.
+value struct Aim {
+	at, ahead: vec3
+}
+
+struct Rigs {
+	kept: {u64: _Kept}
+	sweep: (fn(vec3, vec3, f32, f32) -> f32)? // how far a ball gets, for the camera over a shoulder
+	look: vec2 // pixels of the hand in this frame, for a rig over the shoulder that trails its figure
+	moving: bool // whether that figure moves
+	aim: (fn(ecs.Entity) -> Aim?)? // instead of the targets of the world
+}
+
+fn rigs() -> Rigs = Rigs { kept: {}, sweep: none, look: vec2(0.0), moving: true, aim: none }
+
+fn reset(r: Rigs) { r.kept = {} }
+
+fn _key(e: ecs.Entity) -> u64 = u64(e.gen)<<32|u64(e.index&0xffffffff)
+
+fn forget(r: Rigs, e: ecs.Entity) { remove(r.kept, _key(e)) }
+
+fn _usual_profile() -> camera_boom.BoomProfile = camera_boom.BoomProfile {
+	distance: 4.5, nearest: 0.6, height: 1.6, shoulder: 0.6, radius: 0.25, least_pitch: -60.0, most_pitch: 70.0, pull_in: 40.0, push_out: 4.0, turning: 18.0,
+	rest_after: 2.5, rest: 2.0, fov: 70.0, heading: 0.0, pitch: 10.0, rests_moving: false
+}
+
+fn _boom() -> camera_boom.BoomState = camera_boom.BoomState {
+	yaw: 0.0, pitch: 10.0, distance: 4.5, idle: 0.0, side: 1.0, blend: 1.0, heading: 0.0, orbit: 0.0, from: _usual_profile(), started: false
+}
+
+fn _follow_state() -> camera_ground.FollowState = camera_ground.FollowState {
+	ahead_x: 0.0, ahead_z: 0.0, last_x: 0.0, last_z: 0.0, speed_x: 0.0, speed_z: 0.0, speed: 0.0, lead_x: 0.0, lead_z: 0.0, zoom_more: 0.0, zoom: 0.0, zoom_given: 0.0,
+	started: false, moved: false
+}
+
+fn _ground(distance: f32) -> camera_ground.FollowCamera = camera_ground.FollowCamera {
+	to: vec3(0.0), distance, pitch: 0.95, yaw: 0.0, fov: 0.75, nearest: 6.0, farthest: 120.0, near_end: 0.5, far_end: 1000.0, flat: false
+}
+
+fn _kept_of(r: Rigs, e: ecs.Entity) -> _Kept {
+	let k = _key(e)
+	if !has(r.kept, k) {
+		r.kept[k] = _Kept {
+			pose: camera_rig.RigPose { turn: places.no_turn(), place: vec3(0.0) }, known: false, follow: _follow_state(), ground: _ground(_USUAL_DISTANCE),
+			profile: _usual_profile(), boom: _boom(), target: ecs.nobody()
+		}
+	}
+	return r.kept[k]
+}
+
+fn follow_settings(f: CameraFollow) -> camera_ground.FollowSettings {
+	return camera_ground.settings(camera_ground.FollowSettings {
+		pitch: f32(f.pitch), yaw: f32(f.yaw), distance: f32(f.distance), nearest: f32(f.nearest), farthest: f32(f.farthest), smoothing: f32(f.smoothing),
+		ahead: 0.0, aim_ahead: 0.0, ahead_smoothing: f32(f.ahead_smoothing), speed_from: f32(f.speed_from), speed_to: f32(f.speed_to), speed_distance: f32(f.speed_distance),
+		speed_smoothing: f32(f.speed_smoothing), speed_ahead: f32(f.speed_ahead), most_ahead: f32(f.most_ahead), margin: f32(f.margin), fov: f32(f.fov),
+		projection: camera_ground.KEEP, keeps_ahead: true, bounds: f.bounds, fog: true
+	})
+}
+
+fn _away(to: vec3, yaw, pitch, distance: f32) -> vec3 {
+	let c: f32 = cos(pitch)
+	return to+vec3(sin(yaw)*c, sin(pitch), cos(yaw)*c)*distance
+}
+
+// Where a rig wants the camera.
+value struct _Wish {
+	turn: vec4
+	place: vec3
+	fov: f32
+	calm: bool // it has eased its movement itself
+	lost: bool // the target is not there
+}
+
+fn _over_ground(k: _Kept, f: CameraFollow, to: vec3, dt: f32, origin: Spot, was: _Wish) -> _Wish {
+	let c = follow_settings(f)
+	var see = camera_ground.FollowSeen {
+		focus: to, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, map_w: 0.0, map_h: 0.0, map_x: 0.0, map_z: 0.0, dt: k.known ? dt : 0.0, known: true, aiming: false,
+		by_move: false, own_height: true
+	}
+	if f.bounds {
+		see.map_x = f32(f.least_x)-f32(origin.x)
+		see.map_z = f32(f.least_z)-f32(origin.z)
+		see.map_w = f32(f.most_x-f.least_x)
+		see.map_h = f32(f.most_z-f.least_z)
+	}
+	if !k.known {
+		k.follow = _follow_state()
+		k.ground = _ground(c.distance)
+	}
+	let step = camera_ground.follow(c, see, k.follow, k.ground)
+	k.follow = step.state
+	k.ground = step.camera
+	let g = step.camera
+	let eye = _away(g.to, g.yaw, g.pitch, g.distance)
+	return _Wish { turn: camera_rig.look_from(eye, g.to), place: eye, fov: c.fov>0.0 ? g.fov : was.fov, calm: true, lost: false }
+}
+
+struct _Sweep {
+	blocked: bool
+	last: f32
+}
+
+fn _over_shoulder(r: Rigs, k: _Kept, rig: CameraRig, own: CameraShoulder?, to: vec3, turn: vec4, dt: f32, was: _Wish) -> _Wish {
+	if !ecs.same(k.target, rig.target) {
+		k.boom = _boom()
+		k.target = rig.target
+	}
+	let aside = f32(rig.offset.x)
+	var p = k.profile
+	p.shoulder = abs(aside)
+	p.height = f32(rig.offset.y)
+	p.distance = max(0.1, f32(rig.distance))
+	p.nearest = min(0.6, p.distance)
+	var hand = vec2(0.0)
+	var heads = false
+	if let s = own {
+		p.nearest = min(f32(s.nearest), p.distance)
+		p.radius = f32(s.radius)
+		p.least_pitch = f32(s.least_pitch)
+		p.most_pitch = f32(s.most_pitch)
+		p.pitch = f32(s.pitch)
+		p.pull_in = f32(s.pull_in)
+		p.push_out = f32(s.push_out)
+		p.turning = f32(s.turning)
+		p.heading = f32(s.heading)
+		p.rest_after = f32(s.rest_after)
+		p.rest = f32(s.rest)
+		p.rests_moving = s.rests_moving
+		let fov = f32(s.fov)
+		p.fov = fov>0.0 ? fov : was.fov/_DEGREE
+		heads = f32(s.heading)>0.0
+		let x = -r.look.x*f32(s.orbit_rate)
+		let y = r.look.y*f32(s.pitch_rate)
+		hand = vec2(x, y)
+	}
+	k.profile = p
+	r.look = vec2(0.0)
+	let ahead = places.turned(turn, vec3(0.0, 0.0, 1.0))
+	let yaw: f32 = (math.atan2(ahead.x, ahead.z)+f32(rig.yaw))/_TAU
+	let high = to+vec3(0.0, p.height, 0.0)
+	let without = _Wish { turn: camera_rig.look_from(high, high+ahead), place: high, fov: was.fov, calm: true, lost: false }
+	if heads&&!(_finite(hand.x)&&_finite(hand.y)) { return without }
+	let see: camera_boom.BoomInput = heads ? camera_boom.BoomInput {
+		to, yaw: yaw*360.0, look_yaw: hand.x, look_pitch: hand.y, dt: min(dt, 1.0), swap: false, moving: r.moving
+	} : camera_views.over_shoulder(k.boom, to, yaw, f32(rig.pitch)/_TAU, dt)
+	// The boom has +X on the right; a camera that looks along +Z has it on the left.
+	k.boom.side = aside<0.0 ? 1.0 : -1.0
+	let seen = _Sweep { blocked: false, last: p.distance }
+	let sweep = r.sweep
+	let free: fn(vec3, vec3, f32, f32) -> f32 = (from, along, most, radius) => _swept(sweep, seen, from, along, most, radius)
+	let step = camera_boom.step(k.boom, p, [], 0.25, see, false, free)
+	if !step.good { return without }
+	k.boom = step.state
+	if seen.blocked||seen.last<p.nearest { return without }
+	let v = camera_views.shoulder_view(step.state, step.pose.eye, step.pose.fov)
+	let eye = _away(v.to, v.yaw, v.pitch, 1.0)
+	return _Wish { turn: camera_rig.look_from(eye, v.to), place: eye, fov: was.fov, calm: true, lost: false }
+}
+
+fn _swept(sweep: (fn(vec3, vec3, f32, f32) -> f32)?, seen: _Sweep, from, along: vec3, most, radius: f32) -> f32 {
+	if let f = sweep {
+		let hit = f(from, along, most, radius)
+		if !_finite(hit)||hit<0.0 {
+			seen.blocked = true
+			return 0.0
+		}
+		seen.last = hit
+		return hit
+	}
+	return most
+}
+
+fn _way(r: CameraRail) -> camera_rail.RailWay = camera_rail.RailWay {
+	seconds: r.seconds, count: min(len(r.points), 8), loop: r.loop, even: r.even, shape: r.shape, ease: r.ease
+}
+
+fn _is_plain(r: CameraRail) -> bool = r.shape==camera_rail.LINES&&!r.even&&r.ease==camera_rail.NO_EASE
+
+// Where a camera on these rails is.
+fn rail_place(r: CameraRail, seconds: f64) -> vec3 {
+	let points = map(r.points, p => _plain(p))
+	return _is_plain(r) ? camera_rail.plain(points, _way(r), seconds) : camera_rail.spot(points, _way(r), seconds).place
+}
+
+fn _on_rails(c: Cameras, rig: CameraRig, r: CameraRail, seconds: f64, origin: Spot, was: _Wish) -> _Wish {
+	let zero = _plain(origin)
+	let place = rail_place(r, seconds)-zero
+	var out = was
+	out.place = place
+	if rig.looks&&rig.target.index>=0 {
+		if let t = c.stands(rig.target) { out.turn = camera_rig.look_from(place, _from(t.at, origin)) }
+		return out
+	}
+	if _is_plain(r) {
+		let next = rail_place(r, seconds+0.016)
+		let d = next-(place+zero)
+		if sqrt(dot(d, d))>0.0001 { out.turn = camera_rig.look_from(place, next-zero) }
+		return out
+	}
+	let ahead = camera_rail.spot(map(r.points, p => _plain(p)), _way(r), seconds).ahead
+	if sqrt(dot(ahead, ahead))>0.5 { out.turn = camera_rig.look_from(place, place+ahead) }
+	return out
+}
+
+fn _wish(c: Cameras, r: Rigs, s: Sight, rig: CameraRig, seconds: f64, dt: f32, origin: Spot, was: _Wish) -> _Wish {
+	if !rig.on||rig.mode==STILL { return was }
+	if rig.mode==RAIL {
+		if let rail = _of(c.rails, s.entity) {
+			if len(rail.points)>0 { return _on_rails(c, rig, rail, seconds, origin, was) }
+		}
+		return was
+	}
+	var to = vec3(0.0)
+	var turn = places.no_turn()
+	var lost = true
+	if let ask = r.aim {
+		if let a = ask(rig.target) {
+			to = a.at
+			turn = places.turn(vec3(0.0, 1.0, 0.0), math.atan2(a.ahead.x, a.ahead.z))
+			lost = false
+		}
+	} else if let t = c.stands(rig.target) {
+		to = _from(t.at, origin)
+		turn = places.unit_turn(_turn(t))
+		lost = false
+	}
+	if lost {
+		var out = was
+		out.lost = true
+		return out
+	}
+	if rig.mode==camera_rig.FOLLOW {
+		if let f = _of(c.follows, s.entity) { return _over_ground(_kept_of(r, s.entity), f, to, dt, origin, was) }
+	}
+	if rig.mode==SHOULDER { return _over_shoulder(r, _kept_of(r, s.entity), rig, _of(c.shoulders, s.entity), to, turn, dt, was) }
+	let orbits = rig.mode==camera_rig.ORBIT||rig.mode==camera_rig.CHASE
+	let distance = f32(rig.distance)
+	let p = camera_rig.pose(camera_rig.RigAsk {
+		turn: was.turn, target_turn: turn, place: was.place, target: to, offset: _plain(rig.offset), yaw: f32(rig.yaw), pitch: f32(rig.pitch),
+		distance: orbits ? max(0.01, distance) : distance, mode: rig.mode, looks: rig.looks
+	})
+	return _Wish { turn: p.turn, place: p.place, fov: was.fov, calm: false, lost: false }
+}
+
+// Moves the camera of `s` by its rig, its shaking and its lens. `seconds` is the time of the film, `dt` only eases. False: nothing to show. Without its
+// target the camera stays where it was put.
+fn apply(c: Cameras, r: Rigs, s: Sight, seconds: f64, dt: f32, origin: Spot) -> bool {
+	if !ecs_world.alive(c.entities, s.entity)||!_solid(seconds)||!_finite(dt)||dt<0.0 { return false }
+	let rig = _of(c.rigs, s.entity)
+	var w = _Wish { turn: s.shot.turn, place: s.shot.place, fov: s.shot.fov, calm: false, lost: false }
+	var smoothing: f32 = 0.0
+	if let own = rig {
+		w = _wish(c, r, s, own, seconds, dt, origin, w)
+		if w.lost { return true }
+		if !w.calm { smoothing = f32(max(0.0, own.smoothing)) }
+	}
+	let k = _kept_of(r, s.entity)
+	var shaken = camera_rail.ShakeAt { place: vec3(0.0), turn: vec3(0.0), active: false }
+	if let q = _of(c.shakes, s.entity) {
+		shaken = camera_rail.shake(camera_rail.ShakeWave {
+			place: q.place, turn: q.turn, rate: q.rate, start: q.start, seconds: q.seconds,
+			fade: q.fade, seed: q.seed, style: q.style
+			}, seconds)
+	}
+	let now = camera_rig.settle(k.pose, camera_rig.RigPose { turn: w.turn, place: w.place }, smoothing, dt, k.known, shaken.active, shaken.place, shaken.turn)
+	k.pose = now.kept
+	k.known = true
+	s.shot.fov = w.fov
+	s.shot = _posed(s.shot, now.shown.place, now.shown.turn)
+	if let g = _of(c.glasses, s.entity) {
+		if g.real_fov&&glass_fits(g) { s.shot.fov = f32(2.0*math.atan(g.sensor/(2.0*g.focal))) }
+	}
+	return true
+}
+
+fn glass_fits(g: CameraGlass) -> bool = all([g.sensor, g.focal, g.stop, g.focus, g.shutter, g.iso], x => (x)>0.0)
+
+// The lens for the brightness and the focus of a camera, see camera_lens.fdg. `circle` 0: by the sensor.
+fn lens(g: CameraGlass, circle: f64) -> camera_lens.RealLens = camera_lens.RealLens {
+	focal: g.focal, sensor: g.sensor, stop: g.stop, focus: g.focus, shutter: g.shutter,
+	iso: g.iso, circle: (circle)
+}
+
+// ---- which one the screen shows
+
+struct Director {
+	was, now: Shot
+	active: ecs.Entity
+	seconds, passed: f32 // of a change from one camera to another
+	started, blends: bool
+}
+
+struct Shown {
+	shot: Shot
+	source: ecs.Entity
+	good, cut: bool
+	share: f32 // of the new camera
+}
+
+fn _blank() -> Shot = Shot { place: vec3(0.0), turn: places.no_turn(), to: vec3(0.0), fov: 0.75, half_height: 0.0, near_end: 0.5, far_end: 1000.0, flat: false }
+
+fn director(seconds: f32) -> Director = Director {
+	was: _blank(), now: _blank(), active: ecs.nobody(), seconds: max(0.0, seconds), passed: 0.0, started: false, blends: false
+}
+
+fn start_over(d: Director) {
+	d.started = false
+	d.blends = false
+	d.active = ecs.nobody()
+	d.passed = 0.0
+}
+
+// Ends a change at once.
+fn cut(d: Director) {
+	d.blends = false
+	d.passed = d.seconds
+}
+
+// The one with the highest priority that draws to the screen, the older entity of two; -1: none.
+fn choose(c: Cameras, list: [Sight]) -> int {
+	var best = -1
+	for i in 0..len(list) {
+		let s = list[i]
+		let o = ecs_world.row(c.outputs, s.entity)
+		if o>=0&&!c.outputs.data[o].to_screen { continue }
+		if best<0||s.priority>list[best].priority||s.priority==list[best].priority&&_key(s.entity)<_key(list[best].entity) { best = i }
+	}
+	return best
+}
+
+fn _rig_shot(s: Shot) -> camera_rig.RigShot = camera_rig.RigShot {
+	turn: s.turn, eye: s.place, fov: s.fov, half_height: s.half_height>0.0 ? s.half_height : _USUAL_DISTANCE*math.tan(s.fov*0.5), near_end: s.near_end, far_end: s.far_end
+}
+
+// The picture of this frame out of those of all cameras.
+fn direct(d: Director, list: [Sight], chosen: int, dt: f32) -> Shown {
+	var out = Shown { shot: _blank(), source: ecs.nobody(), good: false, cut: false, share: 1.0 }
+	if chosen<0||!_finite(dt)||dt<0.0 { return out }
+	let s = list[chosen]
+	if !d.started {
+		d.started = true
+		d.active = s.entity
+		d.now = s.shot
+		return Shown { shot: s.shot, source: s.entity, good: true, cut: true, share: 1.0 }
+	}
+	if !ecs.same(d.active, s.entity) {
+		d.was = d.now
+		d.active = s.entity
+		d.passed = 0.0
+		d.blends = d.seconds>0.0&&d.was.flat==s.shot.flat
+		out.cut = !d.blends
+	}
+	if !d.blends {
+		d.now = s.shot
+	} else {
+		d.passed += dt
+		let t = clamp(d.passed/d.seconds, 0.0, 1.0)
+		let b = camera_rig.blend(_rig_shot(d.was), _rig_shot(s.shot), t)
+		var made = _posed(s.shot, b.eye, b.turn)
+		made.fov = b.fov
+		made.half_height = b.half_height
+		made.near_end = b.near_end
+		made.far_end = b.far_end
+		d.now = made
+		out.share = t*t*(3.0-2.0*t)
+		if t>=1.0 { d.blends = false }
+	}
+	out.shot = d.now
+	out.source = d.active
+	out.good = true
+	return out
+}
+
+// ---- tests
+
+fn _at(x, y, z: f64) -> Spot = Spot { x: x, y: y, z: z }
+
+fn _stand(x, y, z: f64) -> Standing = Standing { at: _at(x, y, z), turn_x: 0.0, turn_y: 0.0, turn_z: 0.0, turn_w: 1.0 }
+
+struct _Town {
+	w: ecs_world.World
+	at: ecs_world.Pool[Standing]
+	c: Cameras
+}
+
+fn _apart(a, b: vec3) -> f32 = sqrt(dot(a-b, a-b))
+
+fn _town() -> _Town {
+	let w = ecs_world.world()
+	let at: ecs_world.Pool[Standing] = ecs_world.member(w)
+	return _Town { w, at, c: cameras(w, e => _of(at, e)) }
+}
+
+fn _camera(t: _Town, priority: int) -> ecs.Entity {
+	let e = ecs_world.create(t.w.entities)
+	ecs_world.put(t.at, e, _stand(0.0, 5.0, 10.0))
+	ecs_world.put(t.c.eyes, e, CameraEye {
+		flat: false, fov: 0.75, half_height: 10.0, near_end: 0.1, far_end: 1000.0, seen: 0xffffffff, priority, on: true
+	})
+	return e
+}
+
+fn _rig(mode: int, target: ecs.Entity) -> CameraRig = CameraRig {
+	mode, target, offset: _at(0.5, 2.0, -5.0), distance: 5.0, yaw: 0.0, pitch: 0.3, smoothing: 8.0, looks: true, on: true
+}
+
+test "a rig goes with its target, and stays without one" {
+	let t = _town()
+	let e = _camera(t, 0)
+	let figure = ecs_world.create(t.w.entities)
+	ecs_world.put(t.at, figure, _stand(100.0, 0.0, 50.0))
+	for mode in [camera_rig.FOLLOW, camera_rig.ORBIT, camera_rig.CHASE, SHOULDER] {
+		ecs_world.put(t.c.rigs, e, _rig(mode, figure))
+		let r = rigs()
+		if let s = sight(t.c, e, _at(0.0, 0.0, 0.0)) {
+			assert apply(t.c, r, s, 0.0, 0.016, _at(0.0, 0.0, 0.0))
+			assert _apart(s.shot.place, vec3(100.0, 0.0, 50.0))<11.0
+		} else { assert false }
+	}
+	ecs_world.destroy(t.w, figure)
+	if let s = sight(t.c, e, _at(0.0, 0.0, 0.0)) {
+		assert apply(t.c, rigs(), s, 0.0, 0.016, _at(0.0, 0.0, 0.0))
+		assert s.shot.place.y==5.0&&s.shot.place.z==10.0
+	} else { assert false }
+}
+
+test "the screen goes from one camera to another" {
+	let t = _town()
+	let a = _camera(t, 0)
+	let b = _camera(t, 1)
+	ecs_world.put(t.at, b, _stand(10.0, 5.0, 10.0))
+	let d = director(1.0)
+	let all = sights(t.c, _at(0.0, 0.0, 0.0))
+	assert direct(d, [all[0]], 0, 0.1).cut
+	assert choose(t.c, all)==1
+	let half = direct(d, all, 1, 0.5)
+	assert half.good&&!half.cut&&half.shot.place.x==5.0&&half.share==0.5
+	assert direct(d, all, 1, 0.5).shot.place.x==10.0
+	ecs_world.put(t.c.outputs, b, CameraOutput { texture: 7, to_screen: false, width: 0, height: 0, hdr: false, depth: true })
+	assert choose(t.c, all)==0
+	assert ecs.same(all[0].entity, a)
+}
+
+test "a lens has its own angle" {
+	let t = _town()
+	let e = _camera(t, 0)
+	ecs_world.put(t.c.glasses, e, CameraGlass { sensor: 24.0, focal: 12.0, stop: 2.8, focus: 10.0, shutter: 0.01, iso: 100.0, real_fov: true })
+	if let s = sight(t.c, e, _at(0.0, 0.0, 0.0)) {
+		assert apply(t.c, rigs(), s, 0.0, 0.0, _at(0.0, 0.0, 0.0))
+		assert abs(s.shot.fov-1.5707964)<0.00001
+	} else { assert false }
+}

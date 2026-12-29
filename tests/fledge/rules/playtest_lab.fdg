@@ -1,0 +1,35 @@
+// A playtest without C++, to be compared with the one of nemi_headless --playtest: the run as JSON, and its pictures.
+// python3 tools/fledge/run.py tests/fledge/rules/playtest_lab.fdg RULES MAP SEED SECONDS OUT [STUCK DEAD IDLE FROZEN]
+use fs
+use game/match_run
+use game/match_setup
+use game/playtest
+use game/replay
+use game/rule_scripts
+use game_data as data
+
+fn _file(path: str) -> str! = str(fs.read(path, 0, fs.info(path)?.size)?)
+
+fn main() {
+	let a = args()
+	let map_ = _file(a[1])?
+	let limits = playtest.usual()
+	limits.passive = playtest.passive_seats(data.parse(map_)?)
+	if len(a)>5 {
+		limits.stuck_seconds = f64(a[5])
+		limits.dead_end_seconds = f64(a[6])
+		limits.idle_seconds = f64(a[7])
+		limits.frozen_seconds = f64(a[8])
+	}
+	let w = match_setup.Wish {
+		rules: _file(a[0])?, map_, seed: u64(a[2]), rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline
+	}
+	let done = playtest.play(playtest.Test {
+		wish: w, scripts: () => rule_scripts.scripts(), limits, seconds: f64(a[3]), level: 1, twice: true, folder: "", names: replay.new_replay("lab"), each_second: (r, p) => _nothing()
+	})?
+	fs.write(a[4]+"/run.json", data.write(done.run))?
+	for p in done.pictures { fs.write(a[4]+"/"+p.label+".png", str(p.png))? }
+	print(data.write(done.run))
+}
+
+fn _nothing() {}

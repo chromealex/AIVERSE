@@ -1,0 +1,328 @@
+// Things whose level of detail the card has chosen, drawn many at once: those of one look on Metal by one list without gaps, which a kernel
+// packs behind the commands of the two passes of `draw_hiding` (engine/render/GpuLodRuns.h); elsewhere a row of commands that share their
+// numbers (engine/render/Renderer3DModelGpu.cpp).
+// GPU-TWIN: exempt, prepares the work of the kernel scene_draws.runs. SIMD: exempt, short rows for each thing
+use card_draws
+use draw_commands
+use draw_hiding
+use drawn_model
+use gpu
+use gpu_draw as draw
+use item_rows
+use look_match
+use model_batches
+use model_choice
+use model_draft
+use model_queue
+use selected_draws
+
+const _ROOM: long = 1310720 // bytes of the lists of `draw_hiding`: 65536 commands
+const _COMMAND: long = 20
+const _ROW: long = 144
+const _LEAST = 64 // things and commands that are worth it
+const _MOST_KINDS = 32
+const _GROUP = 64 // threads of the kernel
+
+// What Metal alone can do; elsewhere they say no.
+struct Metal {
+	run_slots: fn(int, [int]) -> bool // draws these commands of the buffer in one call, or none of them
+	make_runs: fn(int, int, long, int, long, [card_draws.RunPage]) -> long // list, indices, the first command, how many, bytes to the rows; a number, 0: it cannot
+	draw_runs: fn(long, int, int) -> bool // rows from one on, how many
+}
+
+fn no_metal() -> Metal = Metal { run_slots: (_, _b) => false, make_runs: (_, _b, _c, _d, _e, _f) => 0, draw_runs: (_, _b, _c) => false }
+
+// ---- Where things lie in a list of `records` commands
+
+fn first_slot(records: long) -> long = (records+3)&~3
+
+fn rows_at(records, slots: long) -> long = ((first_slot(records)+slots)*_COMMAND+15)&~15
+
+fn source_at(slots: long) -> long = _ROOM-slots*_ROW
+
+fn room_for(records, slots: long) -> bool {
+	return records>0&&slots>0&&slots<=65536&&records<=65536&&rows_at(records, slots)+slots*2*_ROW<=_ROOM
+}
+
+fn _pack(c: card_draws.CardDraws, g: gpu.Gpu, r: card_draws.Runs, list, source: int, records: long) -> bool {
+	if !room_for(records, r.slots) { return false }
+	if c.run_kernel==0 { c.run_kernel = gpu.create_kernel(g, c.runs, gpu.PLAIN, "GPU LOD ordered instance runs") }
+	if c.run_kernel==0||!gpu.begin_compute(g, c.run_kernel) { return false }
+	gpu.compute_buffer(g, 0, list)
+	gpu.compute_buffer(g, 1, source)
+	gpu.compute_words(g, [u32(records), u32(r.slots), u32(first_slot(records)), u32(rows_at(records, r.slots)/4), u32(source_at(r.slots)/4), u32(r.lanes), 0, 0])
+	let ok = gpu.dispatch(g, (r.slots+r.lanes-1)/r.lanes, 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+// ---- One look in one list
+
+struct _Kind {
+	shape: u64
+	fades: bool
+	items: [int]
+}
+
+// Parts of models in the order in which `draw_order` puts them.
+fn shape_number(it: model_queue.Item) -> u64 = it.model.id<<32|u64(it.n.first)
+
+fn _same_look(a, b: model_queue.Item) -> bool {
+	return a.model.id==b.model.id&&a.n.looks_key==b.n.looks_key&&a.n.material==b.n.material&&(a.n.looks_key!=0||drawn_model.same(a.look, b.look))
+}
+
+struct _Found {
+	kinds: [_Kind]
+	others: [u64] // shapes of things that may stand between them
+	apart: bool // too many of those
+	slots: int
+}
+
+fn _foreign(f: _Found, shape: u64) {
+	let n = len(f.others)
+	if n>0&&f.others[n-1]==shape { return }
+	if n==_MOST_KINDS { f.apart = true } else { push(f.others, shape) }
+}
+
+fn _find(c: card_draws.CardDraws, d: model_batches.Drawing) -> _Found? {
+	let f = _Found { kinds: [], others: [], apart: false, slots: 0 }
+	var first: model_queue.Item? = none
+	for i in 0..len(d.items) {
+		let it = d.items[i]
+		let n = it.n
+		if !(n.card_fade>0.0)||c.slots[i]<0||it.look.alpha!=model_draft.Alpha.Opaque||n.outline.w!=0.0 {
+			_foreign(f, shape_number(it))
+			continue
+		}
+		if let a = first {
+			if !_same_look(it, a)||n.flags!=a.n.flags||n.page!=a.n.page {
+				_foreign(f, shape_number(it))
+				continue
+			}
+		} else {
+			if it.look.graph!=none||look_match.is_fine(it.look) { return none }
+			first = it
+		}
+		let fades = n.fade<1.0||n.fades_out
+		var k = 0
+		while k<len(f.kinds)&&(f.kinds[k].shape!=shape_number(it)||f.kinds[k].fades!=fades) { k += 1 }
+		if k==_MOST_KINDS { return none }
+		if k==len(f.kinds) { push(f.kinds, _Kind { shape: shape_number(it), fades: fades, items: [] }) }
+		push(f.kinds[k].items, i)
+		f.slots += n.card_part!=0 ? 1 : 2
+	}
+	return f
+}
+
+// A thing of another look comes between two kinds.
+fn _between(f: _Found, k: int) -> bool {
+	for s in f.others { if s>=f.kinds[k].shape&&s<=f.kinds[k+1].shape { return true } }
+	return false
+}
+
+fn _rows(c: card_draws.CardDraws, d: model_batches.Drawing, r: card_draws.Runs, f: _Found, records: int) -> [f32] {
+	let rows: [f32] = []
+	let one = array(item_rows.ROW, f32(0.0))
+	let step = _GROUP*r.lanes
+	var begin = 0
+	var first = 0
+	for k in 0..len(f.kinds) {
+		for i in f.kinds[k].items {
+			push(r.items, i)
+			card_draws.put_row(d, i, 0, one, 0)
+			for half in 0..(d.items[i].n.card_part!=0 ? 1 : 2) {
+				one[32] = f32(c.slots[i]+half)
+				for v in one { push(rows, v) }
+			}
+		}
+		// Neighbours stay in one page unless a list has to end between them.
+		if k+1<len(f.kinds)&&!f.apart&&!_between(f, k) { continue }
+		let used = len(rows)/item_rows.ROW-first
+		let slots = (used+step-1)/step*step
+		for _ in used..slots { for j in 0..item_rows.ROW { push(rows, j==32 ? f32(records) : f32(0.0)) } }
+		push(r.pages, card_draws.RunPage { from: begin, to: len(r.items), first: first, slots: slots, used: used })
+		begin = len(r.items)
+		first += slots
+	}
+	r.slots = first
+	return rows
+}
+
+// Makes one list of the things of the first look whose levels the card picks. `list`: the commands of this pass, `source`: the list of the early one,
+// which keeps the rows for both. Whatever fails, the commands themselves stay as they were.
+fn prepare(c: card_draws.CardDraws, d: model_batches.Drawing, metal: Metal, list, source: int, late, paged: bool) {
+	let records = len(c.records)/draw_commands.RECORD
+	if list==0||source==0||draw_hiding.is_packed(c.hiding.row, 0)||c.counts.levels<_LEAST||d.pass.backend!=model_choice.Backend.Metal||paged||d.pass.around { return }
+	if let r = card_draws.runs(c) {
+		if !late {
+			if let f = _find(c, d) {
+				r.slots = f.slots
+				if f.slots<_LEAST||!room_for(records, f.slots) { return }
+				sort_by(f.kinds, (a, b) => a.shape==b.shape ? !a.fades&&b.fades : a.shape<b.shape)
+				// Wider groups for each thread where there is room for the gaps between pages.
+				let ends = f.apart ? len(f.kinds) : min(len(f.kinds), len(f.others)+1)
+				r.lanes = room_for(records, f.slots+ends*255) ? 4 : 1
+				let rows = _rows(c, d, r, f, records)
+				if !room_for(records, r.slots)||!gpu.update_storage_floats(d.g, source, rows, len(rows), source_at(r.slots)) { return }
+			} else { return }
+		}
+		if len(r.items)==0||!_pack(c, d.g, r, list, source, records) { return }
+		let token = metal.make_runs(list, d.items[r.items[0]].model.indices, first_slot(records), r.slots, rows_at(records, r.slots), r.pages)
+		c.counts.tried += 1
+		if token!=0 { c.counts.made += 1 } else { c.counts.refused += 1 }
+		if late { r.late = token } else { r.early = token }
+	}
+}
+
+// ---- To the card
+
+fn _tell(d: model_batches.Drawing, i, kind: int) {
+	let it = d.items[i]
+	d.others.sent(model_batches.Sent { item: i, kind: kind, pipeline: d.pipeline, vertices: it.model.vertices, indices: it.model.indices, count: long(it.n.count),
+		instances: 1, first: long(it.n.first)+long(it.model.first_index), base: long(it.model.base_vertex), first_instance: 0, member: 0, fine: 0, palette: false, ray: 0 })
+}
+
+fn _calls(d: model_batches.Drawing, n: int) {
+	d.counts.calls += n
+	d.counts.draws[1] += n
+}
+
+fn _bind(d: model_batches.Drawing, which: [int], card: bool) -> model_batches.Drawn {
+	let c = model_batches.call(item_rows.Phase.Solid)
+	c.submit = false
+	c.card = card
+	return model_batches.batch(d, which, c)
+}
+
+// Draws a page of the list. False: nothing was drawn, its things have to be drawn in another way.
+fn draw_page(c: card_draws.CardDraws, d: model_batches.Drawing, metal: Metal, page: int, late: bool) -> bool {
+	if let r = card_draws.runs(c) {
+		let token = late ? r.late : r.early
+		if token==0||page<0||page>=len(r.pages) { return false }
+		let p = r.pages[page]
+		let which = r.items[p.from..p.to]
+		if len(which)==0 { return false }
+		let b = _bind(d, which, true)
+		if !b.good||b.fine!=0||!metal.draw_runs(token, p.first, p.slots) {
+			model_batches.forget(d)
+			c.counts.lost += 1
+			return false
+		}
+		c.counts.calls += 1
+		if late { c.hiding.again += p.used } else {
+			r.sent = true
+			push(c.hiding.later, card_draws.Put { item: which[0], slot: page, which: card_draws.ORDERED })
+			c.counts.drawn += len(which)
+			for i in which { _tell(d, i, selected_draws.GPU_BUFFER) }
+		}
+		d.last = d.items[which[len(which)-1]]
+		_calls(d, 1)
+		return true
+	}
+	return false
+}
+
+fn _bits(v: int) -> int = (v&1)+((v>>1)&1)
+
+value struct _Ran {
+	drawn, split: int // bits of its two commands; those that came from the list of this pass
+}
+
+// The commands of a thing: from the list of this pass, or else from the one that the kernel wrote first.
+fn submit(d: model_batches.Drawing, p: card_draws.Put, split, whole: int) -> _Ran {
+	var drawn = 0
+	var from_split = 0
+	for k in 0..2 {
+		if p.which&(1<<k)==0 { continue }
+		let at = long(p.slot+k)*_COMMAND
+		if split!=0&&draw.draw_gpu(d.g, split, at) { from_split |= 1<<k } else if whole==0||!draw.draw_gpu(d.g, whole, at) { continue }
+		drawn |= 1<<k
+	}
+	return _Ran { drawn: drawn, split: from_split }
+}
+
+fn _put_of(c: card_draws.CardDraws, d: model_batches.Drawing, i: int) -> card_draws.Put {
+	return card_draws.Put { item: i, slot: c.slots[i], which: d.items[i].n.card_part!=0 ? 1 : 3 }
+}
+
+// How many of `puts` can share one array of numbers. Each has a row for itself, and none has the same one.
+fn _row_length(c: card_draws.CardDraws, d: model_batches.Drawing, puts: [card_draws.Put], late: bool) -> int {
+	let a = d.items[puts[0].item]
+	let rows: [bool] = array(256, false)
+	var n = 0
+	while n<min(len(puts), d.pass.instances)&&!(late&&puts[n].which==card_draws.ORDERED) {
+		let i = puts[n].item
+		let it = d.items[i]
+		if !(it.n.card_fade>0.0)||!_same_look(it, a)||it.n.flags!=a.n.flags||it.n.outline.w!=0.0||i>=len(c.slots)||c.slots[i]<0 { break }
+		let row = int((c.records[c.slots[i]*draw_commands.RECORD+28]-256)>>6)
+		if rows[row] { break }
+		rows[row] = true
+		n += 1
+	}
+	return n
+}
+
+fn _by_slots(c: card_draws.CardDraws, d: model_batches.Drawing, metal: Metal, puts: [card_draws.Put], split, whole: int, late: bool) -> bool {
+	let slots: [int] = []
+	for p in puts {
+		if p.which&1!=0 { push(slots, p.slot) }
+		if p.which&2!=0 { push(slots, p.slot+1) }
+	}
+	if !metal.run_slots(split!=0 ? split : whole, slots) { return false }
+	_calls(d, len(slots))
+	if late { if split!=0 { c.hiding.again += len(slots) } } else {
+		for p in puts {
+			if split!=0 { push(c.hiding.later, p) }
+			_tell(d, p.item, selected_draws.GPU_ONE)
+		}
+		c.counts.drawn += len(puts)
+	}
+	d.last = d.items[puts[len(puts)-1].item]
+	return true
+}
+
+// Draws the first of the things `order`, or of those that were `left` to the second pass, with one array of numbers for all. The order may have changed
+// after the commands were written, so a row ends before two things use the same place in it. Gives how many were drawn; 0: draw the first in another way.
+fn draw_row(c: card_draws.CardDraws, d: model_batches.Drawing, metal: Metal, order: [int], left: [card_draws.Put], split, whole: int) -> int {
+	let late = len(left)>0
+	let most = d.pass.instances
+	if (late ? len(left) : len(order))<2||most<2||most>256||whole==0 { return 0 }
+	let a = d.items[late ? left[0].item : order[0]]
+	if !(a.n.card_fade>0.0)||a.look.alpha!=model_draft.Alpha.Opaque||a.n.outline.w!=0.0 { return 0 }
+	var puts = left
+	if !late {
+		puts = []
+		for i in order[0..min(len(order), most)] { push(puts, _put_of(c, d, i)) }
+	}
+	let n = _row_length(c, d, puts, late)
+	if n<2 { return 0 }
+	puts = puts[0..n]
+	if !_bind(d, map(puts, p => p.item), false).good { return 0 }
+	if d.pass.backend==model_choice.Backend.Metal&&_by_slots(c, d, metal, puts, split, whole, late) { return n }
+	for k in 0..n {
+		let p = puts[k]
+		let ran = submit(d, p, split, whole)
+		_calls(d, _bits(ran.drawn))
+		if late { c.hiding.again += _bits(ran.split) }
+		if ran.drawn!=p.which {
+			// The common way changes what is bound: the next row begins anew.
+			model_batches.forget(d)
+			model_batches.batch(d, [p.item], model_batches.call(item_rows.Phase.Solid))
+			return k+1
+		}
+		if !late {
+			if ran.split!=0 { push(c.hiding.later, card_draws.Put { item: p.item, slot: p.slot, which: ran.split }) }
+			_tell(d, p.item, selected_draws.GPU_ONE)
+			c.counts.drawn += 1
+		}
+		d.last = d.items[p.item]
+	}
+	return n
+}
+
+test "places in a list" {
+	assert first_slot(5)==8
+	assert rows_at(5, 64)==1440
+	assert source_at(65536/16)==_ROOM-4096*144
+	assert room_for(64, 4096)&&!room_for(0, 1)&&!room_for(65536, 64)&&!room_for(1, 65537)
+}

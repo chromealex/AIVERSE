@@ -413,13 +413,12 @@ struct Ran {
 	error: str
 }
 
-// `camera`: the clip matrix, then where the eye is, what it looks at, where rays go to, and whether they all do and depth begins at 0.
-fn run(sc: Scene, g: gpu.Gpu, sources: model_texts.Sources, camera: [f32]) -> Ran {
-	let t = Told { marks: [], details: [], refused: [], trouble: 0, phase: 0 }
+// A pass over the things of a scene; what it asks of others is written into `t`.
+fn _drawing(sc: Scene, t: Told, g: gpu.Gpu, sources: model_texts.Sources, camera: [f32], refused: [str]) -> model_batches.Drawing {
 	let eye = model_batches.Eye { clip: mat4(_four(camera, 0), _four(camera, 4), _four(camera, 8), _four(camera, 12)), place: _four(camera, 16).xyz, target: _four(camera, 19).xyz,
 		toward: _four(camera, 22).xyz, flat: camera[25]!=0.0, from_zero: camera[26]!=0.0,
 		width: sc.s.width, height: sc.s.height }
-	let pass = choice_trial.some_pass(sc.c, t.refused)
+	let pass = choice_trial.some_pass(sc.c, refused)
 	let d = model_batches.drawing(g, model_programs.programs(sources, sc.c.backend==0), pass, _others(t, sc), sc.items, eye)
 	d.joints = _ramp(_PAGE_JOINTS*drawn_model.JOINT_CELLS, 0.125)
 	d.shapes = _ramp(400, 0.25)
@@ -445,7 +444,18 @@ fn run(sc: Scene, g: gpu.Gpu, sources: model_texts.Sources, camera: [f32]) -> Ra
 	d.repeats = sc.s.repeats!=0
 	d.repeats_bent = sc.s.repeats_bent!=0
 	d.pooled = sc.s.pooled!=0
-	if sc.s.old_rows!=0 { for i in 0..THINGS { push(d.old_rows, u32(i%3)) } }
+	if sc.s.old_rows!=0 { for i in 0..len(sc.items) { push(d.old_rows, u32(i%3)) } }
+	return d
+}
+
+fn drawing_of(sc: Scene, g: gpu.Gpu, sources: model_texts.Sources, camera: [f32], refused: [str]) -> model_batches.Drawing {
+	return _drawing(sc, Told { marks: [], details: [], refused: refused, trouble: 0, phase: 1 }, g, sources, camera, refused)
+}
+
+// `camera`: the clip matrix, then where the eye is, what it looks at, where rays go to, and whether they all do and depth begins at 0.
+fn run(sc: Scene, g: gpu.Gpu, sources: model_texts.Sources, camera: [f32]) -> Ran {
+	let t = Told { marks: [], details: [], refused: [], trouble: 0, phase: 0 }
+	let d = _drawing(sc, t, g, sources, camera, t.refused)
 	let costs = model_costs.new_costs(model_costs.usual(name => name=="NEMI_METAL_MDI_MIN_COMMANDS" ? str(sc.s.metal_least) : ""))
 	costs.wishes.across = sc.s.across!=0 ? model_costs.Wish.On : model_costs.Wish.Off
 	costs.wishes.layouts = sc.s.layouts!=0 ? model_costs.Wish.On : model_costs.Wish.Off

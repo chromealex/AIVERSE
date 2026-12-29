@@ -1,0 +1,437 @@
+// A model with all that it is made of: what the renderer draws (drawn_model.fdg) and what only loading, authors and those who change it need. It is
+// render::Model of engine/render/Model.h for Fledge; from a file it comes as a model_draft.Draft.
+// GPU-TWIN: exempt, once for each model when it is loaded
+use drawn_model
+use macro_profile
+use model_draft
+use model_rows
+use model_space
+use scene_groups
+
+// What drawn_model.Node does not say; both have the same number.
+struct Joint {
+	name: str
+	parent: int // or -1
+	at: vec3
+	turn: vec4
+	size: vec3
+	light: int // or -1
+}
+
+// How the vertices of a part move for each of its shapes: the place and the normal of each. It may share those of another part.
+struct Moves {
+	numbers: [f32]
+	like_mesh, like_part: int // or -1
+}
+
+// What drawn_model.Mesh does not say; both have the same number.
+struct Shapes {
+	name: str
+	names: [str]
+	moves: [Moves] // of each part
+	bent: [f32]
+}
+
+// A picture while the processor has it. drawn_model.Picture has the same number.
+struct Image {
+	name: str
+	wide, tall: int
+	pixels: [u8] // RGBA; empty once the card has it
+	repeats, near: bool
+	keeps_cover: bool // smaller levels cover as much as the largest
+	threshold: int // alpha that counts for this, 0: said by the material
+	cover_levels: bool
+	keeps_alpha: bool // here too, for rays and clicks
+	keeps_heights: bool
+	of_normals: bool // heights that were made from a map of normals: no name finds them
+}
+
+// What an author wants when it goes to the card.
+struct Wishes {
+	merge: bool // parts of one material, over nodes
+	most: f32 // metres of a model whose parts may go together
+	keep: [str] // nodes that stay with all below them
+	simpler: bool // make simpler forms if there are none
+	shared: bool // it may lie in one buffer with others
+	place: int // model_batching.GeometryPlace
+}
+
+struct Whole {
+	drawn: drawn_model.Model
+	vertices: [model_draft.DraftVertex]
+	indices: [int]
+	joints: [Joint]
+	shapes: [Shapes]
+	look_names: [str]
+	images: [Image]
+	aliases: {str: int} // other names of pictures
+	skin_names: [str]
+	clips: [model_draft.Clip]
+	lights: [model_draft.Light]
+	variants: [str]
+	wishes: Wishes
+	ready: bool // for the card
+}
+
+fn whole(id: u64, path: str) -> Whole {
+	let nothing = vec3(0.0)
+	return Whole {
+		drawn: drawn_model.Model {
+			id, path, nodes: [], order: [], rest: [], meshes: [], looks: [], skins: [], rules: [], sight: none, pictures: [], low: nothing, high: nothing,
+			least_pixels: 0.0, own_shadow_detail: false, in_clusters: false, alias: false, vertices: 0, indices: 0, shapes: 0, page: 0, base_vertex: 0,
+			first_index: 0, index_bytes: 0, baked_skin: -1, baked_rate: 0.0, baked: [], has_baked: false, clips: 0, shapes_wide: 0, shape_change: 1,
+			look_change: 1
+		},
+		vertices: [], indices: [], joints: [], shapes: [], look_names: [], images: [], aliases: {}, skin_names: [], clips: [], lights: [], variants: [],
+		wishes: Wishes { merge: false, most: 20.0, keep: [], simpler: true, shared: true, place: 1 }, ready: false
+	}
+}
+
+fn part(first, count, first_vertex, vertices, material: int) -> drawn_model.Part {
+	return drawn_model.Part {
+		first: u32(first), count: u32(count), first_vertex: u32(first_vertex), vertices: u32(vertices), material, joints: [], looks: [], low: vec3(0.0),
+		high: vec3(0.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups()
+	}
+}
+
+fn copied(p: drawn_model.Part) -> drawn_model.Part {
+	return drawn_model.Part {
+		first: p.first, count: p.count, first_vertex: p.first_vertex, vertices: p.vertices, material: p.material, joints: copy(p.joints),
+		looks: copy(p.looks), low: p.low, high: p.high, shapes: p.shapes, first_shape: p.first_shape, has_page: p.has_page,
+		in_shadow_batch: p.in_shadow_batch, groups: p.groups
+	}
+}
+
+fn no_moves() -> Moves = Moves { numbers: [], like_mesh: -1, like_part: -1 }
+
+// The number of a new mesh.
+fn add_mesh(w: Whole, name: str, parts: [drawn_model.Part]) -> int {
+	let nothing = vec3(0.0)
+	push(w.drawn.meshes, drawn_model.Mesh { parts, shadow: part(0, 0, 0, 0, 0), batches: [], simpler: [], low: nothing, high: nothing, bends: false })
+	push(w.shapes, Shapes { name, names: [], moves: map(parts, p => no_moves()), bent: [] })
+	return len(w.drawn.meshes)-1
+}
+
+fn add_node(w: Whole, name: str, parent, mesh: int) -> int {
+	push(w.drawn.nodes, drawn_model.Node { mesh, skin: -1, loose: false, bent: [] })
+	push(w.joints, Joint { name, parent, at: vec3(0.0), turn: model_draft.no_turn(), size: vec3(1.0), light: -1 })
+	return len(w.joints)-1
+}
+
+fn add_look(w: Whole, name: str, l: drawn_model.Look) -> int {
+	push(w.drawn.looks, l)
+	push(w.look_names, name)
+	return len(w.look_names)-1
+}
+
+fn image(name: str, wide, tall: int, pixels: [u8]) -> Image {
+	return Image { name, wide, tall, pixels, repeats: true, near: false, keeps_cover: true, threshold: 0, cover_levels: false, keeps_alpha: false,
+		keeps_heights: false, of_normals: false }
+}
+
+fn no_picture() -> drawn_model.Picture = drawn_model.Picture { card: 0, cover: 0, made: 0, retired: false, two_numbers: false, heights: false, linear: false }
+
+fn add_image(w: Whole, i: Image) -> int {
+	push(w.images, i)
+	push(w.drawn.pictures, no_picture())
+	return len(w.images)-1
+}
+
+fn _put_eye(l: drawn_model.Look, e: model_draft.Eye) {
+	l.eye = e.cornea
+	l.human = vec2(e.bends_light, e.tears)
+}
+
+fn _grains(x: model_draft.Mix) -> drawn_model.Grains {
+	return drawn_model.Grains { material: x.material, seed: u32(x.seed&0xffffffff), part: x.part, cell: x.cell, by_alpha: x.by_alpha }
+}
+
+fn look_of(m: model_draft.Material) -> drawn_model.Look {
+	let l = drawn_model.plain_look()
+	l.colour = m.colour
+	l.metal = m.metal
+	l.rough = m.rough
+	l.glow = m.glow
+	l.glow_strength = m.glow_strength
+	l.team = m.team
+	l.alpha = m.alpha
+	l.cutoff = m.cutoff
+	l.both_sides = m.both_sides
+	if m.unlit { l.light = drawn_model.Light.Plain }
+	if let e = m.eye {
+		l.light = drawn_model.Light.Eye
+		_put_eye(l, e)
+	}
+	if let x = m.mix { l.grains = _grains(x) }
+	if let b = m.scatter { l.block = b }
+	l.casts = m.shadow
+	l.vertex_colours = m.vertex_colours
+	l.picture = m.picture
+	l.normals = m.normals
+	l.glow_picture = m.glow_picture
+	l.metal_picture = m.metal_picture
+	l.occlusion_picture = m.occlusion_picture
+	l.team_picture = m.team_picture
+	l.uv_at = m.uv_at
+	l.uv_size = m.uv_size
+	l.uv_turn = m.uv_turn
+	l.bumps = m.bumps
+	l.occlusion = m.occlusion
+	l.shadow_spread = m.shadow_spread
+	l.through = m.through
+	return l
+}
+
+// Takes the lists of `d` as its own. The pictures come first, as `d` names them by number.
+fn take(w: Whole, d: model_draft.Draft) -> ! {
+	w.vertices = d.vertices
+	w.indices = d.indices
+	for m in d.meshes {
+		let parts: [drawn_model.Part] = []
+		let moves: [Moves] = []
+		for i in 0..len(m.parts) {
+			let from = m.parts[i]
+			let p = part(from.first_index, from.indices, from.first_vertex, from.vertices, from.material)
+			p.has_page = from.baked
+			if i<len(m.joints) { p.joints = m.joints[i] }
+			if i<len(m.looks) { p.looks = m.looks[i] }
+			if i<len(m.bends) { p.shapes = m.bends[i].count }
+			push(parts, p)
+			push(moves, Moves { numbers: i<len(m.bends) ? m.bends[i].moves : [], like_mesh: -1, like_part: -1 })
+		}
+		let at = add_mesh(w, m.name, parts)
+		w.drawn.meshes[at].simpler = m.simpler
+		w.shapes[at] = Shapes { name: m.name, names: m.bend_names, moves, bent: m.bent }
+	}
+	for n in d.nodes {
+		push(w.drawn.nodes, drawn_model.Node { mesh: n.mesh, skin: n.skin, loose: false, bent: n.bent })
+		push(w.joints, Joint { name: n.name, parent: n.parent, at: n.at, turn: n.turn, size: n.size, light: n.light })
+	}
+	for m in d.materials { let _ = add_look(w, m.name, look_of(m)) }
+	for s in d.skins {
+		push(w.drawn.skins, drawn_model.Skin { nodes: s.nodes, back: s.back })
+		push(w.skin_names, s.name)
+	}
+	w.clips = d.clips
+	w.drawn.sight = d.sight
+	w.lights = d.lights
+	w.variants = d.variants
+	return finish(w)
+}
+
+// Names
+
+fn _named(names: [str], name: str) -> int {
+	for i in 0..len(names) { if names[i]==name { return i } }
+	return -1
+}
+
+fn find_look(w: Whole, name: str) -> int = _named(w.look_names, name)
+fn find_variant(w: Whole, name: str) -> int = _named(w.variants, name)
+fn find_clip(w: Whole, name: str) -> int = model_rows.find_clip(map(w.clips, c => c.name), name)
+
+fn find_node(w: Whole, name: str) -> int {
+	for i in 0..len(w.joints) { if w.joints[i].name==name { return i } }
+	return -1
+}
+
+fn find_image(w: Whole, name: str) -> int {
+	for i in 0..len(w.images) { if !w.images[i].of_normals&&w.images[i].name==name { return i } }
+	let i = get(w.aliases, name, -1)
+	return i<0||i>=len(w.images)||w.images[i].of_normals ? -1 : i
+}
+
+// After any change
+
+fn shape_changed(w: Whole) { w.drawn.shape_change = w.drawn.shape_change==u64(0)-1 ? 1 : w.drawn.shape_change+1 }
+fn look_changed(w: Whole) { w.drawn.look_change = w.drawn.look_change==u64(0)-1 ? 1 : w.drawn.look_change+1 }
+
+value struct _Box { low, high: vec3 }
+
+// Around a part; nothing without triangles.
+fn _box(w: Whole, p: drawn_model.Part) -> _Box! {
+	if p.count==0 { return _Box { low: vec3(0.0), high: vec3(0.0) } }
+	if long(p.first)+long(p.count)>long(len(w.indices)) { fail("model: a part has triangles that are not there") }
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	let count = len(w.vertices)
+	for k in int(p.first)..int(p.first)+int(p.count) {
+		let i = w.indices[k]
+		if i<0||i>=count { fail("model: a triangle names a vertex that is not there") }
+		let v = w.vertices[i]
+		let at = vec3(v.x, v.y, v.z)
+		low = scene_groups._smaller(low, at)
+		high = scene_groups._larger(high, at)
+	}
+	return _Box { low, high }
+}
+
+// The box of a part however much of each of its shapes is on.
+fn _wide_box(w: Whole, p: drawn_model.Part, m: Moves) -> _Box! {
+	var b = _box(w, p)?
+	if m.like_mesh>=0 {
+		// A simpler form keeps all the room of the finest one, though it may have lost its farthest triangles.
+		if m.like_mesh>=len(w.drawn.meshes)||m.like_part<0||m.like_part>=len(w.drawn.meshes[m.like_mesh].parts) { fail("invalid AutoLOD morph source") }
+		let s = w.drawn.meshes[m.like_mesh].parts[m.like_part]
+		if w.shapes[m.like_mesh].moves[m.like_part].like_mesh>=0||s.shapes!=p.shapes||s.first_vertex!=p.first_vertex||s.vertices!=p.vertices {
+			fail("incompatible AutoLOD morph source")
+		}
+		b = _Box { low: scene_groups._smaller(b.low, s.low), high: scene_groups._larger(b.high, s.high) }
+	}
+	if p.shapes<=0||len(m.numbers)==0 { return b }
+	let first = long(p.first_vertex)
+	let count = long(p.vertices)
+	if p.shapes>drawn_model.MOST_SHAPES||count==0||first+count>long(len(w.vertices))||long(len(m.numbers))!=long(p.shapes)*count*6 { fail("invalid morph bounds source") }
+	let out = [b.low, b.high]
+	match model_rows.faces_box(w.vertices, int(first), int(count), m.numbers, out) {
+		NotFinite => fail("nonfinite morph displacement")
+		TooFar => fail("morph bounds overflow")
+		Good => {}
+	}
+	return _Box { low: out[0], high: out[1] }
+}
+
+// Puts right what follows from the rest: the order of the nodes and their places at rest, boxes, and one material at least.
+fn finish(w: Whole) -> ! {
+	let m = w.drawn
+	if len(m.looks)==0 { let _ = add_look(w, "default", drawn_model.plain_look()) }
+	let count = len(w.joints)
+	for j in w.joints { if j.parent<0||j.parent>=count { j.parent = -1 } }
+	m.order = model_rows.node_order(map(w.joints, j => j.parent))
+	for i in 0..len(m.meshes) {
+		let mesh = m.meshes[i]
+		mesh.low = vec3(1e30)
+		mesh.high = vec3(-1e30)
+		mesh.bends = false
+		for k in 0..len(mesh.parts) {
+			let p = mesh.parts[k]
+			let b = _wide_box(w, p, w.shapes[i].moves[k])?
+			p.low = b.low
+			p.high = b.high
+			mesh.low = scene_groups._smaller(mesh.low, b.low)
+			mesh.high = scene_groups._larger(mesh.high, b.high)
+			mesh.bends = mesh.bends||len(p.joints)>0||p.shapes>0
+		}
+		if len(mesh.parts)==0 {
+			mesh.low = vec3(0.0)
+			mesh.high = vec3(0.0)
+		}
+		let b = _box(w, mesh.shadow)?
+		mesh.shadow.low = b.low
+		mesh.shadow.high = b.high
+	}
+	m.rest = array(count, model_draft.same())
+	for n in m.order {
+		let j = w.joints[n]
+		let own = model_space.matrix(j.at, j.turn, j.size)
+		m.rest[n] = j.parent>=0 ? m.rest[j.parent]*own : own
+	}
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for n in m.order {
+		let node = m.nodes[n]
+		if node.mesh<0 { continue }
+		for p in m.meshes[node.mesh].parts {
+			var at = m.rest[n]
+			if node.skin>=0&&len(p.joints)>0 {
+				let s = m.skins[node.skin]
+				let j = p.joints[0]
+				if j<len(s.nodes) { at = m.rest[s.nodes[j]]*s.back[j] }
+			}
+			for c in 0..8 {
+				let x: f32 = c&1!=0 ? p.high.x : p.low.x
+				let y: f32 = c&2!=0 ? p.high.y : p.low.y
+				let z: f32 = c&4!=0 ? p.high.z : p.low.z
+				let v = drawn_model.point(at, vec3(x, y, z))
+				low = scene_groups._smaller(low, v)
+				high = scene_groups._larger(high, v)
+			}
+		}
+	}
+	let empty = low.x>high.x
+	m.low = empty ? vec3(0.0) : low
+	m.high = empty ? vec3(0.0) : high
+	shape_changed(w)
+	look_changed(w)
+}
+
+// Directions along the pictures for parts that came without them but have places in a picture.
+fn add_tangents(w: Whole) {
+	for m in w.drawn.meshes {
+		for p in m.parts {
+			if p.count<3 { continue }
+			let first = int(p.first)
+			if _wants_tangents(w, first, first+int(p.count)) { model_draft.tangents(w.vertices, w.indices, first, int(p.count)) }
+		}
+	}
+}
+
+fn _wants_tangents(w: Whole, from, to: int) -> bool {
+	var placed = false
+	for k in from..to {
+		let v = w.vertices[w.indices[k]]
+		if v.tx!=1.0||v.ty!=0.0||v.tz!=0.0||v.tw!=1.0 { return false }
+		placed = placed||v.u!=0.0||v.v!=0.0
+	}
+	return placed
+}
+
+fn has_fine_look(w: Whole) -> bool {
+	for l in w.drawn.looks { if l.fine.mode!=macro_profile.MacroMode.Off||l.grains!=none { return true } }
+	return false
+}
+
+// Two sheets with a corner each at 0, and a triangle that is moved by its node.
+fn _sample() -> Whole {
+	let w = whole(1, "sample")
+	for p in [vec3(0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0)] { push(w.vertices, model_draft.vertex(p, vec3(0.0, 0.0, 1.0))) }
+	w.indices = [0, 1, 2]
+	let mesh = add_mesh(w, "sheet", [part(0, 3, 0, 3, 0)])
+	let below = add_node(w, "below", 1, mesh)
+	let _ = add_node(w, "above", 7, -1)
+	w.joints[1].at = vec3(0.0, 0.0, 5.0)
+	w.joints[below].at = vec3(3.0, 0.0, 0.0)
+	return w
+}
+
+test "a model gets its order, places and boxes" {
+	let w = _sample()
+	finish(w)?
+	assert w.drawn.order[0]==1&&w.drawn.order[1]==0
+	assert w.joints[1].parent==-1
+	assert len(w.look_names)==1&&w.look_names[0]=="default"
+	assert drawn_model.same3(w.drawn.low, vec3(3.0, 0.0, 5.0))
+	assert drawn_model.same3(w.drawn.high, vec3(4.0, 2.0, 5.0))
+	assert find_node(w, "above")==1&&find_node(w, "beside")==-1
+}
+
+test "a part cannot name what is not there" {
+	let w = _sample()
+	w.indices[1] = 3
+	var said = ""
+	if let _ = finish(w) {} else e { said = e }
+	assert said=="model: a triangle names a vertex that is not there"
+	w.indices = [0, 1]
+	if let _ = finish(w) {} else e { said = e }
+	assert said=="model: a part has triangles that are not there"
+}
+
+test "shapes widen the box" {
+	let w = _sample()
+	w.drawn.meshes[0].parts[0].shapes = 1
+	w.shapes[0].moves[0].numbers = array(18, 0.0)
+	w.shapes[0].moves[0].numbers[2] = -4.0
+	finish(w)?
+	assert drawn_model.same3(w.drawn.meshes[0].low, vec3(0.0, 0.0, -4.0))
+	assert w.drawn.meshes[0].bends
+}
+
+test "pictures are found by all their names" {
+	let w = _sample()
+	let a = add_image(w, image("a", 1, 1, array(4, 0)))
+	let b = add_image(w, image("b", 1, 1, array(4, 0)))
+	w.aliases["other"] = b
+	assert find_image(w, "a")==a&&find_image(w, "other")==b&&find_image(w, "c")==-1
+	w.images[b].of_normals = true
+	assert find_image(w, "other")==-1&&find_image(w, "b")==-1
+}

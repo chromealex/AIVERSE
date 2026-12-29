@@ -1,0 +1,49 @@
+// Saves of the state of one mechanic (save and load of engine/mechanics/Persistence.h): a version, the number of its kind, its fields. A save is taken only
+// if it makes sense and would be written again byte for byte, so nobody gets a state that the rules could not have made.
+use archive
+
+const MOST_BYTES = 1048576
+const _VERSION = 1
+
+// Nothing of a state that makes no sense. `go` writes the fields, or reads them into the state.
+fn save[S](kind: int, s: S, sound: fn(S) -> bool, go: fn(archive.Archive, S)) -> [u8] {
+	if !sound(s) { return [] }
+	let a = archive.writer()
+	archive.wide(a, _VERSION, 4)
+	archive.wide(a, kind, 2)
+	go(a, s)
+	return a.data
+}
+
+// Reads into `fresh`, a state as it is at the beginning. None if the bytes are no such save.
+fn load[S](kind: int, data: [u8], fresh: S, sound: fn(S) -> bool, go: fn(archive.Archive, S)) -> S? {
+	if len(data)>MOST_BYTES { return none }
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=_VERSION||archive.wide(a, 0, 2)!=kind||!a.ok { return none }
+	go(a, fresh)
+	if !a.ok||archive.left(a)!=0||!sound(fresh) { return none }
+	let again = save(kind, fresh, sound, go)
+	if len(again)!=len(data) { return none }
+	for i in 0..len(data) { if again[i]!=data[i] { return none } }
+	return fresh
+}
+
+struct _Both { on: bool, n: int }
+fn _go(a: archive.Archive, s: _Both) {
+	s.on = archive.flag(a, s.on)
+	s.n = archive.signed(a, s.n, 4)
+}
+fn _read(data: [u8]) -> int {
+	if let s = load(9, data, _Both { on: false, n: 0 }, x => x.n>=0, _go) { return s.n }
+	return -1
+}
+
+test "only what would be written again" {
+	let data = save(9, _Both { on: true, n: 5 }, x => x.n>=0, _go)
+	assert len(data)==11&&_read(data)==5
+	data[6] = 2
+	assert _read(data)==-1
+	data[6] = 1
+	push(data, 0)
+	assert _read(data)==-1&&len(save(9, _Both { on: true, n: -5 }, x => x.n>=0, _go))==0
+}
