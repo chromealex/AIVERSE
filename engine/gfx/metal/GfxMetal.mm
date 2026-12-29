@@ -2456,10 +2456,11 @@ public:
         uniformPage_=uniformOffset_=0;
         gpuIcbInstanceUploadedBytes_ = 0;
         if(present) layer_.drawableSize = CGSizeMake(w, h);
-        // Opt-in late drawable acquisition (NEMI_METAL_LATE_DRAWABLE=1): the
-        // drawable is taken at the first screen pass, after offscreen passes and
-        // the game's CPU work. Default stays here: on the owner's Mac it showed no
-        // gain and one run measured ~8 ms vs ~4 ms frames (2026-11-21, unresolved).
+        // Late drawable acquisition: the drawable is taken at the first screen pass, after offscreen passes
+        // and the game's CPU work. Default on iOS: taken here, nextDrawable waited about 24 ms of every frame
+        // on an iPhone 15 Pro, so an idle game missed every second refresh (30 fps instead of 60). The Mac
+        // takes it here: it showed no gain there and one run measured ~8 ms vs ~4 ms frames (2026-11-21,
+        // unresolved). NEMI_METAL_LATE_DRAWABLE=1 / 0 selects either on both.
         drawable_ = nil;
         drawablePending_ = present;
         if (present && !lateDrawable_) acquireDrawable();
@@ -4985,8 +4986,13 @@ private:
     id<CAMetalDrawable> drawable_;
     bool drawablePending_ = false;   // beginFrame ran, nextDrawable not yet called
     const bool lateDrawable_ = [] {
+#if TARGET_OS_IOS
+        constexpr bool byDefault = true;
+#else
+        constexpr bool byDefault = false;
+#endif
         const char* v = std::getenv("NEMI_METAL_LATE_DRAWABLE");
-        return v && std::strcmp(v, "1") == 0;
+        return v && *v ? std::strcmp(v, "1") == 0 : byDefault;
     }();
     id<CAMetalDrawable> acquireDrawable() {
         if (!drawable_ && drawablePending_) {

@@ -54,8 +54,9 @@ void addItems(ScenePacketBatch& out, const render::Mesh& cube, const Items& item
                                               {0.65f, 0.3f, 0.85f, 1}, {0.2f, 0.75f, 0.8f, 1}, {0.85f, 0.85f, 0.85f, 1}, {0.35f, 0.35f, 0.4f, 1}};
             color = v.driver == items.localSlot ? float4{0.95f, 0.78f, 0.2f, 1} : palette[(v.driver + 7) % 8];
         }
-        const float3 ground = at(v.pos);
-        const float yaw = number(v.yaw) * kTurn;
+        const VehiclePlace shown = items.place ? items.place(v) : VehiclePlace{at(v.pos), number(v.yaw)};
+        const float3 ground = shown.at;
+        const float yaw = shown.yaw * kTurn;
         const float3 forward{std::sin(yaw), 0, std::cos(yaw)};
         // V1 suspension (VehicleBodyPresentation.h): where the match runs here the typed vehicle's body pitches, rolls
         // and drops, and each wheel follows its spring (kerbs included via the step telemetry). A remote client's
@@ -160,7 +161,7 @@ void CharacterSceneView::draw(render::Renderer3D& r, Simulation& sim, float alph
     const auto loot = visible(game->loot(sim));
     const auto cars = visible(game->vehicles(sim));
     const auto shots = visible(game->projectiles(sim));
-    addItems(out, cube_, {loot, cars, shots, game->state(std::as_const(sim)).match, game->config().systems.smokeRadius, game->racing(), viewer, &sim}, at);
+    addItems(out, cube_, {loot, cars, shots, game->state(std::as_const(sim)).match, game->config().systems.smokeRadius, game->racing(), viewer, &sim, {}}, at);
     for (const auto& packet : out.packets()) ::nemi::View::submitMesh(r, std::get<MeshObject>(packet));
 }
 }

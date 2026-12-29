@@ -153,6 +153,22 @@ One step was enough everywhere; before, three of the four went down to 800x360. 
 colours). No shader or GL errors in the log. Part of the fps_arena run is after the player died. In headless Chromium with a phone screen racing and
 voxel_sandbox draw and take touches. The final source without the program of row D: compile checks only, not measured again.
 
+## iPhone 15 Pro, 2026-12-29
+
+| Check | cf56ba471e | b6deb0c164 |
+|---|---|---|
+| Racing, frame rate | 30 (waiting for the drawable at frame start, ~24 ms) | 60, the game asks the system for 60 |
+| Racing, player's car on screen, straight road | jumps up to 90 px of 1179 vertically | 0 px |
+| Racing, stick left / right | turned right / left | turns left / right |
+| Racing, quality steps | two, for no reason | none |
+| Racing, background and return | not run | works, touches and 60 fps stay |
+
+The jump was measured on c804301f43, which already ran at 60 fps. Causes: the drawable was taken before the frame's work; cars were drawn at the
+newest snapshot (20 a second) next to an interpolated camera; `vehicleInputFromAxes` and the arcade car took the wrong yaw sign. Touches (stick, buttons,
+look, two fingers) work in all three games on cf56ba471e. Opponents look even on screenshots and to the owner
+playing on the phone; their movement was not measured. No Metal errors on
+c804301f43, not checked on b6deb0c164. Linux on the source of b6deb0c164: actor, actor_transport, vehicle and region tests pass (7 of 7), the game links.
+
 ## Next step
 
-Play the games on a real iPhone.
+Frame rate and background in fps_arena and voxel_sandbox on the iPhone, Metal validation on the final build.
