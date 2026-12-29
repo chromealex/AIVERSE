@@ -52,6 +52,7 @@ Json writeControl(const ei::Control& control);
 bool readAsset(const Json& json, Asset& out, std::string* error = nullptr);
 bool readAssetText(const std::string& json, Asset& out, std::string* error = nullptr);
 Json writeAsset(const Asset& asset);
+std::string writeAssetText(const Asset& asset);
 bool installAsset(ei::InputFlow& input, const Asset& asset, std::string* error = nullptr);
 
 bool readProfile(const Json& json, Profile& out, std::string* error = nullptr);
