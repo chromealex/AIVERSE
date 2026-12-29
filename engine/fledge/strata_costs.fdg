@@ -1,0 +1,374 @@
+// What drawing with STRATA costs beside the usual way, and which models are worth it. Only pictures: the simulation never decides by time.
+// GPU-TWIN: exempt, a few numbers a frame.
+use box_tests
+use drawn_model
+use model_draft
+use quality_steps
+
+// ---- which models are drawn in clusters
+
+value struct ModelFacts {
+	triangles, by_alpha: long // at their finest; those that are cut out or clear
+	copies: long // in the scene
+	simpler: bool // has simpler meshes already
+}
+
+value struct ModelWorth {
+	least: long // triangles; fewer are cheaper as copies
+	least_copied: long // the same with many copies or simpler meshes
+	many: long // copies
+	most_by_alpha: f32 // part of the triangles: clusters cannot simplify leaves that are cut out
+}
+
+fn usual_worth() -> ModelWorth = ModelWorth { least: 60000, least_copied: 250000, many: 8, most_by_alpha: 0.25 }
+
+fn facts(m: drawn_model.Model, copies: long) -> ModelFacts {
+	var f = ModelFacts { triangles: 0, by_alpha: 0, copies, simpler: false }
+	for n in m.nodes {
+		if n.mesh<0||n.mesh>=len(m.meshes) { continue }
+		let mesh = m.meshes[n.mesh]
+		if len(mesh.simpler)>0 { f.simpler = true }
+		for p in mesh.parts {
+			let count = long(p.count/3)
+			f.triangles += count
+			if p.material>=0&&p.material<len(m.looks)&&(m.looks[p.material].alpha!=model_draft.Alpha.Opaque||m.looks[p.material].clear) { f.by_alpha += count }
+		}
+	}
+	return f
+}
+
+// "" if clusters are worth it, else why not.
+fn reason_against(f: ModelFacts, w: ModelWorth) -> str {
+	if f.triangles==0 { return "no triangles" }
+	if f64(f.by_alpha)>f64(w.most_by_alpha)*f64(f.triangles) { return "alpha-cut foliage: clusters cannot simplify cut-out cards" }
+	if f.triangles<w.least { return "small mesh: an instanced LOD chain is cheaper" }
+	if f.triangles<w.least_copied&&f.copies>=w.many { return "many copies: instancing draws each LOD level once" }
+	if f.triangles<w.least_copied&&f.simpler { return "authored LOD chain" }
+	return ""
+}
+
+const REASON_FOR = "large unique mesh: clusters refine it by screen error"
+
+// ---- how many triangles a frame may have
+
+// One for each pixel that a slow device still draws; 0: any number.
+fn triangles_wanted(q: quality_steps.QualityState, width, height: int) -> u64 {
+	if q.locked||q.level==0||q.longest<=0.0||width<=0||height<=0 { return 0 }
+	let scale = f64(quality_steps.pixel_scale(q.level))
+	let n = f64(width)*f64(height)*scale*scale
+	return n<1.0 ? u64(1) : u64(n+0.5)
+}
+
+value struct TriangleRoom {
+	target, last: u64 // the most for a frame, 0 any; all that were drawn until the last look
+	scale: f32
+	pinned: bool // the author or the player said it
+}
+
+// `said`: what the player asked for; 0 there switches it off.
+fn room(authored: bool, triangles: f64, said: f64?) -> TriangleRoom {
+	let v = said??triangles
+	let most: u64 = 0xFFFFFFFFFFFFFFFF
+	let target = v-v==0.0&&v>0.0 ? (v>=18446744073709551616.0 ? most : u64(v)) : u64(0)
+	return TriangleRoom { target, last: 0, scale: 1.0, pinned: authored||said!=none }
+}
+
+// `all`: the triangles drawn so far, so that the first look does not count those of the whole past.
+fn adapted(r: TriangleRoom, wanted, all: u64) -> TriangleRoom {
+	if r.pinned||r.target==wanted { return r }
+	return TriangleRoom { target: wanted, last: all, scale: wanted==0 ? 1.0 : r.scale, pinned: false }
+}
+
+// ---- how long the frames of a scene take
+
+const LOGGED = 300 // frames for one line in the log
+
+value struct SceneTime {
+	draws, clusters, whole, triangles: u64 // of the last frame; `whole` models that were drawn without clusters
+	sum_triangles, sum_draws, sum_shadows: f64
+	before, start: long // nanoseconds, -1: none
+	frames, steps: int
+}
+
+fn no_time() -> SceneTime {
+	return SceneTime { draws: 0, clusters: 0, whole: 0, triangles: 0, sum_triangles: 0.0, sum_draws: 0.0, sum_shadows: 0.0, before: -1, start: -1, frames: 0, steps: 0 }
+}
+
+// Milliseconds since the last call.
+fn since(t: [SceneTime], now: long) -> f64 {
+	var s = t[0]
+	let ms = s.before>=0 ? f64(now-s.before)/1e6 : 0.0
+	s.before = now
+	t[0] = s
+	return ms
+}
+
+// The average of a frame when a line is due: the first after 299 steps, the next ones go on from the last frame of the line before.
+fn due(t: [SceneTime], now: long) -> f64? {
+	var s = t[0]
+	if s.start<0 { s.start = now } else { s.steps += 1 }
+	s.frames += 1
+	if s.frames<LOGGED {
+		t[0] = s
+		return none
+	}
+	let ms = f64(now-s.start)/1e6/f64(s.steps)
+	s.start = now
+	s.frames = 0
+	s.steps = 0
+	t[0] = s
+	return ms
+}
+
+// ---- the same frame on Metal once drawn as usual, once with draws that a kernel wrote down
+
+const MOST_ITEMS = 16 // models of a pass
+
+// What was measured; all but equal ones are another case. Never kept in a file.
+struct FrameKey {
+	epoch, geometry, material: u64 // `epoch` moves on with everything that is not named here
+	width, height, models, tried: u32
+	owners: [u64] // device, view, model, renderer
+	most: u32 // ranges
+	pixels: f32 // the most that the picture may be wrong
+	from_zero: bool
+	view: [u32] // the bits of the matrix
+	places: [u32] // the same of each model that is tried
+	tokens: [u32]
+}
+
+fn _finite(bits: u32) -> bool = bits&0x7F800000!=0x7F800000
+
+fn same_key(a, b: FrameKey) -> bool {
+	if a.epoch!=b.epoch||a.geometry!=b.geometry||a.material!=b.material||a.width!=b.width||a.height!=b.height||a.models!=b.models||a.tried!=b.tried { return false }
+	if a.most!=b.most||a.pixels!=b.pixels||a.from_zero!=b.from_zero { return false }
+	return same_bits(a.view, b.view)&&same_bits(a.places, b.places)&&same_bits(a.tokens, b.tokens)&&all(range(0, 4), i => a.owners[i]==b.owners[i])
+}
+
+fn same_bits(a, b: [u32]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn key_fine(k: FrameKey) -> bool {
+	if k.epoch==0||k.geometry==0||k.material==0||k.width==0||k.height==0||k.width>32768||k.height>32768 { return false }
+	if k.models==0||k.models>MOST_ITEMS||k.tried==0||k.tried>k.models||len(k.owners)!=4||any(k.owners, o => o==u64(0)) { return false }
+	if k.most==0||k.most>256||k.pixels-k.pixels!=0.0||k.pixels<=0.0 { return false }
+	if len(k.view)!=16||len(k.places)!=16*k.tried||len(k.tokens)!=k.tried { return false }
+	var some = false
+	for w in k.view {
+		if !_finite(w) { return false }
+		some = some||w&0x7FFFFFFF!=0
+	}
+	if !some { return false }
+	for w in k.places {
+		if !_finite(w) { return false }
+	}
+	for i in 0..len(k.tokens) {
+		if k.tokens[i]==0 { return false }
+		for j in 0..i {
+			if k.tokens[i]==k.tokens[j] { return false }
+		}
+	}
+	return true
+}
+
+value struct FrameSample {
+	frame: u64
+	cpu, gpu: f64 // milliseconds
+	written, whole: u32 // models drawn by draws of the kernel, and those of them that fell back
+	physical, complete: bool
+}
+
+fn _sample(k: FrameKey, s: FrameSample, written: long) -> bool {
+	return s.frame>0&&s.physical&&s.complete&&s.whole==0&&_time(s.cpu)&&_time(s.gpu)&&s.written==written
+}
+
+fn _time(ms: f64) -> bool = ms-ms==0.0&&ms>0.0&&ms<=60000.0
+
+const ENOUGH = 5 // pairs
+const PAIR_GAP: u64 = 8 // frames
+const FRESH: u64 = 240
+
+value struct FrameCost {
+	last: u64
+	cpu, gpu: f64 // parts of what the usual way takes
+	pairs: u32
+}
+
+struct FrameCosts {
+	key: FrameKey?
+	cost: FrameCost
+}
+
+fn no_costs() -> FrameCosts = FrameCosts { key: none, cost: FrameCost { last: 0, cpu: 0.0, gpu: 0.0, pairs: 0 } }
+
+// Two frames of the same case near each other: the usual one and the one with written draws.
+fn record(c: FrameCosts, usual_key: FrameKey, usual: FrameSample, key: FrameKey, written: FrameSample) -> bool {
+	if !key_fine(usual_key)||!key_fine(key)||!_sample(usual_key, usual, 0)||!_sample(key, written, key.tried)||!same_key(usual_key, key)||usual.frame==written.frame { return false }
+	let first = min(usual.frame, written.frame)
+	let last = max(usual.frame, written.frame)
+	if last-first>PAIR_GAP||first<=c.cost.last { return false }
+	let cpu = written.cpu/usual.cpu
+	let gpu = written.gpu/usual.gpu
+	if cpu-cpu!=0.0||gpu-gpu!=0.0||cpu<=0.0||gpu<=0.0 { return false }
+	var n = c.cost
+	if !_holds(c, key)||n.pairs==0||first-n.last>FRESH {
+		c.key = key
+		n = FrameCost { last, cpu, gpu, pairs: 1 }
+	} else {
+		n.cpu += (cpu-n.cpu)*0.25
+		n.gpu += (gpu-n.gpu)*0.25
+		if n.pairs<0xFFFFFFFF { n.pairs += 1 }
+		n.last = last
+	}
+	c.cost = n
+	return true
+}
+
+fn _holds(c: FrameCosts, key: FrameKey) -> bool {
+	if let k = c.key { return same_key(k, key) }
+	return false
+}
+
+// One of the two has to win 15 %, the other may lose 2 %. `accepted`: others checked that the picture is the same.
+fn prefer(c: FrameCosts, key: FrameKey, now: u64, accepted: bool) -> bool {
+	let n = c.cost
+	return accepted&&key_fine(key)&&_holds(c, key)&&n.pairs>=ENOUGH&&now>=n.last&&now-n.last<=FRESH&&n.cpu<=1.02&&n.gpu<=1.02&&(n.cpu<0.85||n.gpu<0.85)
+}
+
+// ---- which models of a pass have draws that a kernel wrote down
+
+const NO_ITEM = -1
+
+// The only model of a pass with this source in exactly this place; `places` has the bits of 16 numbers for each.
+fn only_item(sources: [u64], places: [u32], source: u64, place: [u32]) -> int {
+	if source==0||len(sources)==0||len(sources)>MOST_ITEMS||any(place, w => !_finite(w)) { return NO_ITEM }
+	var found = NO_ITEM
+	for i in 0..len(sources) {
+		if sources[i]!=source||!same_bits(places[16*i..16*i+16], place) { continue }
+		if found!=NO_ITEM { return NO_ITEM }
+		found = i
+	}
+	return found
+}
+
+value struct ItemRequest {
+	item: int
+	probe: u64
+	token: u32
+}
+
+fn may_queue(models: int, queued: [ItemRequest], r: ItemRequest) -> bool {
+	if models<=0||models>MOST_ITEMS||len(queued)>=models||r.item<0||r.item>=models||r.probe==0||r.token==0 { return false }
+	return all(queued, o => o.item!=r.item&&o.probe!=r.probe&&o.token!=r.token)
+}
+
+// The usual way joins neighbours into one draw; never over a model that is taken: `mask` has a bit for each.
+fn taken(mask, item: int) -> bool = item>=0&&item<MOST_ITEMS&&mask&1<<item!=0
+fn may_join(mask, first, other: int) -> bool = !taken(mask, first)&&!taken(mask, other)
+
+// The mask with it, or -1.
+fn take(mask, item: int) -> int = item<0||item>=MOST_ITEMS||taken(mask, item) ? -1 : mask|1<<item
+
+const ROW = 36 // numbers of an instance: its matrix, then what the renderer gives it
+const MOST_SLOTS = 256
+
+// The row of one instance for each draw of a model: every draw reads the row with its own number.
+fn repeated(row: [f32], place: [u32], count: int) -> [f32]? {
+	if len(row)!=ROW||count<2||count>MOST_SLOTS { return none }
+	for i in 0..16 {
+		if box_tests.bits(row[i])!=place[i] { return none }
+	}
+	if any(row, v => v-v!=0.0) { return none }
+	let out = array(ROW*count, f32(0.0))
+	for i in 0..len(out) { out[i] = row[i%ROW] }
+	return out
+}
+
+struct _Dice { s, sum: u64 }
+
+fn _below(d: _Dice, n: int) -> int {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return int((d.s>>33)%u64(n))
+}
+fn _mix(d: _Dice, x: u64) { d.sum = unchecked((d.sum^x)*1099511628211) }
+fn _yes(b: bool) -> u64 = b ? 1 : 0
+
+fn _some_key(d: _Dice) -> FrameKey {
+	let n = 1+_below(d, 3)
+	let k = FrameKey { epoch: u64(_below(d, 40)==0 ? 0 : 1+_below(d, 9)/8), geometry: 2, material: 3, width: 800, height: 600, models: n, tried: 1+_below(d, n), owners: [1, 2, 3, 4], most: 8, pixels: 0.01, from_zero: true, view: [], places: [], tokens: [] }
+	if _below(d, 50)==0 { k.models = 0 }
+	if _below(d, 50)==0 { k.most = 300 }
+	for i in 0..16 { push(k.view, i%5==0 ? 0x3F800000 : 0) }
+	if _below(d, 60)==0 { k.view[_below(d, 16)] = 0x7F800000 }
+	for i in 0..k.tried {
+		push(k.tokens, i+1)
+		for j in 0..16 { push(k.places, j%5==0 ? 0x3F800000 : j==12 ? _below(d, 30)/29 : 0) }
+	}
+	if _below(d, 60)==0 { k.tokens[len(k.tokens)-1] = _below(d, 2) }
+	return k
+}
+
+fn _some_sample(d: _Dice, frame: int, written: long) -> FrameSample {
+	let cpu = f64(_below(d, 60)==0 ? 0 : 1+_below(d, 20)/6)
+	let gpu = f64(2+_below(d, 20)/4)
+	return FrameSample { frame: u64(frame), cpu, gpu, written, whole: _below(d, 80)==0 ? 1 : 0, physical: _below(d, 80)!=0, complete: true }
+}
+
+test "costs as before" {
+	let d = _Dice { s: 7, sum: 14695981039346656037 }
+	let c = no_costs()
+	var frame = 1
+	var key = _some_key(d)
+	for _ in 0..60000 {
+		if _below(d, 12)==0 { key = _some_key(d) }
+		let a = _some_sample(d, frame+_below(d, 3), 0)
+		let b = _some_sample(d, frame+_below(d, 3)+_below(d, 30)/29*9, _below(d, 60)==0 ? 0 : long(key.tried))
+		_mix(d, _yes(record(c, key, a, key, b)))
+		_mix(d, _yes(prefer(c, key, u64(frame+_below(d, 9)), true)))
+		_mix(d, u64(c.cost.pairs))
+		_mix(d, u64(c.cost.cpu*1000000.0))
+		frame += _below(d, 5)+_below(d, 200)/199*300
+	}
+	assert d.sum==16825240764025396576
+	let times = [no_time()]
+	var now: long = 1000
+	for _ in 0..2000 {
+		now += _below(d, 40000000)
+		_mix(d, u64(since(times, now)*1000000.0))
+		_mix(d, u64((due(times, now)??0.0)*1000000.0))
+	}
+	assert d.sum==6559647679578910717
+	for _ in 0..3000 {
+		let f = ModelFacts { triangles: _below(d, 5)==0 ? 0 : _below(d, 400000), by_alpha: _below(d, 60000), copies: _below(d, 16), simpler: _below(d, 3)==0 }
+		_mix(d, u64(len(reason_against(f, usual_worth()))))
+		var q = quality_steps.start(1, 1, 0, 0, 2, f32(_below(d, 4)), 0.0, false)
+		q.level = _below(d, 3)
+		q.locked = _below(d, 6)==0
+		let wanted = triangles_wanted(q, _below(d, 4)*640, 1+_below(d, 999))
+		_mix(d, wanted)
+		let r = adapted(room(_below(d, 3)==0, f64(_below(d, 3)-1)*1e19*f64(_below(d, 9)), _below(d, 2)==0 ? none : f64(_below(d, 5000))), wanted, 77)
+		_mix(d, r.target)
+		_mix(d, r.last)
+		_mix(d, _yes(r.pinned))
+	}
+	assert d.sum==7922548152697315032
+}
+
+test "models that a kernel draws" {
+	let place: [u32] = array(16, 0)
+	let places: [u32] = array(48, 0)
+	places[20] = 1
+	assert only_item([5, 5, 6], places, 5, place)==0&&only_item([5, 6, 5], places, 5, place)==NO_ITEM&&only_item([5, 6, 5], places, 7, place)==NO_ITEM
+	assert take(5, 2)==-1&&take(5, 1)==7&&take(0, 16)==-1&&!may_join(4, 1, 2)&&may_join(4, 0, 1)
+	let one = ItemRequest { item: 0, probe: 9, token: 1 }
+	assert may_queue(2, [], one)&&!may_queue(2, [one], ItemRequest { item: 1, probe: 9, token: 2 })&&may_queue(2, [one], ItemRequest { item: 1, probe: 8, token: 2 })&&!may_queue(1, [one], one)
+	let row = array(36, f32(0.0))
+	row[35] = 2.0
+	let all = repeated(row, place, 3)??[]
+	assert len(all)==108&&all[107]==2.0&&repeated(row, places[8..24], 3)==none&&repeated(row, place, 1)==none
+}
