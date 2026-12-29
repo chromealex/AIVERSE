@@ -56,6 +56,7 @@ use project_steps as project
 use relief
 use replays
 use inspector_edits
+use material_rules
 use replay_presets
 use resource_repair as repair
 use studio_plugins
@@ -1507,6 +1508,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"project" => project_ops.table()
 		"build_window" => build_window.table()
 		"inspector_edits" => inspector_edits.table()
+		"material_rules" => material_rules.table()
 		"replay_presets" => replay_presets.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()

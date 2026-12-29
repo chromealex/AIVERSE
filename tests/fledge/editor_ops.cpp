@@ -198,6 +198,13 @@ int main() {
     check(step("zone_edits", "move", R"({"config":{"storms":[{"id":"a","center":[1,2,3]}]},"ids":["a"],"to":[[1,2,3]]})", "{}"), "{}");
     check(step("zone_edits", "move", R"({"config":{"storms":[{"id":"a","center":[1,2,3]}]},"ids":["b"],"to":[[1,2,3]]})", "{}"),
           "! PHYSIS group contains an unknown field ID");
+    // Materials (material_rules.fdg): a problem of the engine keeps its place among the others; one that is used stays.
+    check(step("material_rules", "check", R"({"material":{"metallic":2,"neural":3,"alpha":"glass"},"found":{"neural":["n"]}})", "{}"),
+          R"(["metallic must be a number 0..1","n","alpha must be opaque, mask, blend, additive or additive-unweighted"])");
+    check(step("material_rules", "resolved", R"({"library":{"a":{"base":"b","color":[1,1,1]},"b":{"base":"a","color":[0,0,0],"alpha":"mask"}},"name":"a"})", "{}"),
+          R"({"material":{"base":"b","color":[1,1,1]},"resolved":{"color":[1,1,1],"alpha":"mask"},"chain":["a","b","a","b","a","b","a","b"]})");
+    check(step("material_rules", "leaving", R"({"library":{"a":{},"b":{"use":"a"}},"views":{"tank":{"materials":{"*":"a"}}},"name":"a"})", "{}"),
+          "! material 'a' is used by tank and others (force: true deletes it anyway)");
     // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
     check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
                                          R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");
