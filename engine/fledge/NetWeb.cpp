@@ -54,31 +54,6 @@ std::string acceptKey(std::string_view key) {
     return text(nemi_fdg_web_accept_key(given(key)));
 }
 
-std::string question(std::string_view host, std::string_view path, std::string_view key) {
-    const ThreadMemory memory;
-    return text(nemi_fdg_web_question(given(host), given(path), given(key)));
-}
-
-std::string answer(std::string_view head, bool& good) {
-    const ThreadMemory memory;
-    return text(nemi_fdg_web_answer(given(head), one(good)));
-}
-
-bool agreed(std::string_view head, std::string_view key) {
-    const ThreadMemory memory;
-    return nemi_fdg_web_agreed(given(head), given(key));
-}
-
-std::vector<Frame> frames(std::span<uint8_t> bytes, bool server, Reading& reading) {
-    const ThreadMemory memory;
-    return copiedAs<Frame>(nemi_fdg_web_frames(items(bytes), server, one(reading)));
-}
-
-std::vector<uint8_t> frame(int code, std::span<const uint8_t> bytes, bool server, uint32_t& masks) {
-    const ThreadMemory memory;
-    return copiedAs<uint8_t>(nemi_fdg_web_frame(code, items(bytes), server, one(masks)));
-}
-
 bool readResponse(std::string_view raw, bool closed, Response& out) {
     int32_t status = 0;
     const ThreadMemory memory;
