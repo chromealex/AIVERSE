@@ -1,0 +1,262 @@
+// Triangles in memory, in double precision: the reference that the graphics interfaces are compared with. A pixel belongs to a triangle
+// that holds its centre; one on an edge belongs to the triangle that has the edge on top or at the left.
+use math
+
+struct Image {
+	id: int // 0: the screen
+	w: int
+	h: int
+	color: [int] // RGBA with the red in the low byte, from the top down; empty: a depth attachment
+	depth: [f32] // empty: none
+	attachment: bool
+	repeat: bool
+	nearest: bool
+}
+
+struct Rect {
+	x: int
+	y: int
+	w: int
+	h: int
+}
+
+struct Target {
+	color: Image
+	has_color: bool
+	depth: Image
+	has_depth: bool
+	view: Rect
+	scissor: Rect // no width: everywhere
+}
+
+struct Style {
+	depth_test: bool
+	depth_write: bool
+	color_write: bool
+	blend: bool
+	cull: int // 0 none, 1 back, 2 front
+}
+
+const CELLS = 10 // of a corner: clip space or x, y, depth and 1/w; colour; u and v
+const MOST = 10 // corners of a triangle cut by six planes and one to spare
+
+fn _distance(p: [f64], at, plane: int) -> f64 {
+	let v = p[at+plane/2]
+	return plane%2==1 ? p[at+3]-v : p[at+3]+v
+}
+
+// Cuts the `count` corners in `from` with a plane of the view volume, into `to`.
+fn _cut(from, to: [f64], count, plane: int) -> int {
+	var out = 0
+	var last = (count-1)*CELLS
+	var d0 = _distance(from, last, plane)
+	for i in 0..count {
+		let at = i*CELLS
+		let d1 = _distance(from, at, plane)
+		if d0<0.0&&d1>0.0||d0>0.0&&d1<0.0 {
+			let t = d0/(d0-d1)
+			for k in 0..CELLS { to[out*CELLS+k] = from[last+k]+(from[at+k]-from[last+k])*t }
+			out += 1
+		}
+		if d1>=0.0 {
+			for k in 0..CELLS { to[out*CELLS+k] = from[at+k] }
+			out += 1
+		}
+		last = at
+		d0 = d1
+	}
+	return out
+}
+
+// The triangle in the first three corners of `a`; `b` is as large. `source` is what a style with a texture reads.
+fn triangle(t: Target, s: Style, a, b: [f64], textured: bool, source: Image, levels: [f64]) {
+	var count = 3
+	for plane in 0..6 {
+		if count<3 { return }
+		count = plane%2==0 ? _cut(a, b, count, plane) : _cut(b, a, count, plane)
+	}
+	for i in 0..count {
+		let at = i*CELLS
+		if a[at+3]<=0.0 { return }
+		let w = 1.0/a[at+3]
+		a[at] = f64(t.view.x)+(a[at]*w+1.0)*f64(t.view.w)*0.5
+		a[at+1] = f64(t.view.y)+(1.0-a[at+1]*w)*f64(t.view.h)*0.5
+		a[at+2] = (a[at+2]*w+1.0)*0.5
+		a[at+3] = w
+	}
+	for i in 1..count-1 { _raster(t, s, a, i*CELLS, (i+1)*CELLS, textured, source, levels) }
+}
+
+fn _edge(p: [f64], a, b: int, x, y: f64) -> f64 { return (p[b]-p[a])*(y-p[a+1])-(p[b+1]-p[a+1])*(x-p[a]) }
+
+fn _top_left(p: [f64], a, b: int) -> bool { return p[b+1]<p[a+1]||p[a+1]==p[b+1]&&p[b]>p[a] }
+
+fn _bound(x: f64, most: int) -> int { return int(math.clamp(x, 0.0, f64(most))) }
+
+fn _holds(row, slope, start: f64, x: int, edge: bool) -> bool {
+	let t = row-slope*(f64(x)+0.5-start)
+	return t>0.0||edge&&t==0.0
+}
+
+// The end of the pixels from `lo` on that an edge falling to the right holds, or the first one of an edge that rises. Its value never
+// turns back, so the place from the division needs only a step or two to the exact one.
+fn _border(row, slope, start: f64, lo, hi: int, edge: bool) -> int {
+	var x = int(math.clamp(start+row/slope-0.5, f64(lo), f64(hi)))
+	let falls = slope>0.0
+	while x<hi&&_holds(row, slope, start, x, edge)==falls { x += 1 }
+	while x>lo&&_holds(row, slope, start, x-1, edge)!=falls { x -= 1 }
+	return x
+}
+
+const HALF = 0.49999999999999994 // the number before 0.5: with 0.5 the number before it would become 1
+
+// 0 to 255 for 0.0 to 1.0, the half goes up
+fn unorm(x: f64) -> int { return int(min(max(x, 0.0), 1.0)*255.0+HALF) }
+
+fn packed(r, g, b, a: f64) -> int { return unorm(r)|unorm(g)<<8|unorm(b)<<16|unorm(a)<<24 }
+
+fn _place(i, n: int, repeat: bool) -> int { return repeat ? (i+n)%n : math.clamp(i, 0, n-1) }
+
+fn _spread(value: f64, extent: int, repeat: bool) -> f64 {
+	let v = repeat ? value-floor(value) : math.clamp(value, 0.0, 1.0)
+	return v*f64(extent)-0.5
+}
+
+fn _between(a, b, t: f64) -> f64 { return a+(b-a)*t }
+
+// The four texels around a place and how far it is from the first of them.
+value struct Around {
+	c00: int
+	c01: int
+	c10: int
+	c11: int
+	x: f64
+	y: f64
+}
+
+fn _around(m: Image, u, v: f64) -> Around {
+	let x = _spread(u, m.w, m.repeat)
+	let y = _spread(v, m.h, m.repeat)
+	if m.nearest {
+		let c = m.color[_place(int(floor(y+0.5)), m.h, m.repeat)*m.w+_place(int(floor(x+0.5)), m.w, m.repeat)]
+		return Around { c00: c, c01: c, c10: c, c11: c, x: 0.0, y: 0.0 }
+	}
+	let left = floor(x)
+	let top = floor(y)
+	let x0 = _place(int(left), m.w, m.repeat)
+	let x1 = _place(int(left)+1, m.w, m.repeat)
+	let y0 = _place(int(top), m.h, m.repeat)*m.w
+	let y1 = _place(int(top)+1, m.h, m.repeat)*m.w
+	return Around { c00: m.color[y0+x0], c01: m.color[y0+x1], c10: m.color[y1+x0], c11: m.color[y1+x1], x: x-left, y: y-top }
+}
+
+fn _texel(a: Around, shift: int, levels: [f64]) -> f64 {
+	let upper = _between(levels[a.c00>>shift&255], levels[a.c01>>shift&255], a.x)
+	let lower = _between(levels[a.c10>>shift&255], levels[a.c11>>shift&255], a.x)
+	return _between(upper, lower, a.y)
+}
+
+// Corners 0, i and j of p.
+fn _raster(t: Target, s: Style, p: [f64], i, j: int, textured: bool, source: Image, levels: [f64]) {
+	let turned = _edge(p, 0, i, p[j], p[j+1])
+	if turned==0.0||s.cull==1&&turned>0.0||s.cull==2&&turned<0.0 { return }
+	let b = turned<0.0 ? j : i
+	let c = turned<0.0 ? i : j
+	let area = abs(turned)
+	let into = t.has_color ? t.color : t.depth
+	var x0 = _bound(floor(min(p[0], min(p[b], p[c]))), into.w)
+	var x1 = _bound(math.ceil(max(p[0], max(p[b], p[c]))), into.w)
+	var y0 = _bound(floor(min(p[1], min(p[b+1], p[c+1]))), into.h)
+	var y1 = _bound(math.ceil(max(p[1], max(p[b+1], p[c+1]))), into.h)
+	if t.scissor.w!=0 {
+		x0 = max(x0, t.scissor.x)
+		y0 = max(y0, t.scissor.y)
+		x1 = min(x1, _bound(f64(t.scissor.x)+f64(t.scissor.w), into.w))
+		y1 = min(y1, _bound(f64(t.scissor.y)+f64(t.scissor.h), into.h))
+	}
+	x0 = max(x0, 0)
+	y0 = max(y0, 0)
+	if x0>=x1 { return }
+	let from = [b, c, 0]
+	let to = [c, 0, b]
+	let edges = [_top_left(p, b, c), _top_left(p, c, 0), _top_left(p, 0, b)]
+	let rows: [f64] = array(3, 0.0)
+	for y in y0..y1 {
+		var lo = x0
+		var hi = x1
+		let line = f64(y)+0.5
+		for k in 0..3 {
+			let f = from[k]
+			rows[k] = (p[to[k]]-p[f])*(line-p[f+1])
+			let slope = p[to[k]+1]-p[f+1]
+			if slope==0.0 {
+				if !_holds(rows[k], 0.0, p[f], lo, edges[k]) { hi = lo }
+			} else if lo<hi {
+				let x = _border(rows[k], slope, p[f], lo, hi, edges[k])
+				if slope>0.0 { hi = x } else { lo = x }
+			}
+		}
+		_span(t, s, p, b, c, area, y, lo, hi, rows, textured, source, levels)
+	}
+}
+
+fn _span(
+	t: Target,
+	s: Style,
+	p: [f64],
+	b, c: int,
+	area: f64,
+	y, lo, hi: int,
+	rows: [f64],
+	textured: bool,
+	source: Image,
+	levels: [f64],
+) {
+	let s0 = p[c+1]-p[b+1]
+	let s1 = p[1]-p[c+1]
+	let s2 = p[b+1]-p[1]
+	let row0 = rows[0]
+	let row1 = rows[1]
+	let row2 = rows[2]
+	let line = y*(t.has_color ? t.color.w : t.depth.w)
+	let paints = t.has_color&&s.color_write
+	for x in lo..hi {
+		let mid = f64(x)+0.5
+		var t0 = row0-s0*(mid-p[b])
+		var t1 = row1-s1*(mid-p[c])
+		var t2 = row2-s2*(mid-p[0])
+		let pixel = line+x
+		if t.has_depth {
+			let z = f32((p[2]*t0+p[b+2]*t1+p[c+2]*t2)/area)
+			if s.depth_test&&z>t.depth.depth[pixel] { continue }
+			if s.depth_write { t.depth.depth[pixel] = z }
+		}
+		if !paints { continue }
+		t0 *= p[3]
+		t1 *= p[b+3]
+		t2 *= p[c+3]
+		let sum = t0+t1+t2
+		var r = min(max((p[4]*t0+p[b+4]*t1+p[c+4]*t2)/sum, 0.0), 1.0)
+		var g = min(max((p[5]*t0+p[b+5]*t1+p[c+5]*t2)/sum, 0.0), 1.0)
+		var u = min(max((p[6]*t0+p[b+6]*t1+p[c+6]*t2)/sum, 0.0), 1.0)
+		var a = min(max((p[7]*t0+p[b+7]*t1+p[c+7]*t2)/sum, 0.0), 1.0)
+		if textured {
+			let near = _around(source, (p[8]*t0+p[b+8]*t1+p[c+8]*t2)/sum, (p[9]*t0+p[b+9]*t1+p[c+9]*t2)/sum)
+			r *= _texel(near, 0, levels)
+			g *= _texel(near, 8, levels)
+			u *= _texel(near, 16, levels)
+			a *= _texel(near, 24, levels)
+		}
+		if s.blend {
+			let rest = 1.0-a
+			let old = t.color.color[pixel]
+			r = r*a+levels[old&255]*rest
+			g = g*a+levels[old>>8&255]*rest
+			u = u*a+levels[old>>16&255]*rest
+			a = a+levels[old>>24&255]*rest
+		}
+		t.color.color[pixel] = packed(r, g, u, a)
+	}
+}
+
+fn levels() -> [f64] { return map(range(0, 256), i => f64(i)/255.0) }

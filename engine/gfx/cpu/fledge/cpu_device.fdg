@@ -1,0 +1,406 @@
+// A graphics device without a GPU: it draws triangles with a colour at each corner, and one texture, into memory (cpu_raster.fdg). Tools
+// and tests take it where no driver is needed. Everything happens at the call.
+use c
+use com
+use cpu_raster as raster
+
+extern fn copy_out(to: ptr, from: [int], n: long) = "memcpy"
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+// The operations of a device: two numbers and a row of cells of 8 bytes. All give 0 when they fail.
+enum CpuOp {
+	BUFFER // is an index buffer | changes<<1, bytes, row: the bytes; gives the id
+	UPDATE_BUFFER // id, bytes, row: offset, the bytes
+	DROP_BUFFER // id
+	TEXTURE // width, height, row: depth, attachment, repeats, nearest, the texels; gives the id
+	UPDATE_TEXTURE // id, bytes of a line or 0, row: x, y, width, height, the texels
+	DROP_TEXTURE // id
+	TEXTURE_INFO // id, 0, row: takes width, height, depth
+	SHADER // has a texture; gives the id
+	DROP_SHADER // id
+	PIPELINE // shader, bytes of a corner, row: PIPELINE_CELLS; gives the id
+	DROP_PIPELINE // id
+	BEGIN_FRAME // width, height
+	END_FRAME
+	READ // texture or 0 for the screen, 0, where its RGBA goes
+	BEGIN_PASS // colour, depth, row: clears colour, clears depth, the depth, four floats of colour
+	END_PASS
+	USE_TEXTURE // slot, id
+	DRAW // count, first, row: BASE and the others below
+	CLOSE // the last one
+}
+
+// The row of a draw
+const BASE = 0 // vertex, for indices
+const INDEXED = 1
+const PIPELINE = 2 // ids
+const VERTICES = 3
+const VERTEX_AT = 4 // bytes
+const INDICES = 5
+const INDEX_AT = 6
+const VIEW = 7 // 0: the whole target; 1, x, y, width, height
+const SCISSOR = 12 // no width: everywhere
+
+const POSITION = 0 // of a pipeline's row: offsets
+const COLOR = 1
+const UV = 2
+const INDEX = 3 // bytes of an index, 0: none
+const DEPTH_TEST = 4
+const DEPTH_WRITE = 5
+const COLOR_WRITE = 6
+const BLEND = 7
+const CULL = 8
+
+struct Buffer {
+	index: bool
+	dynamic: bool
+	size: long
+	data: ptr // and SPARE bytes, so that the last index of 2 bytes can be read with 4
+}
+
+const SPARE = 4
+
+struct Pipeline {
+	stride: long
+	textured: bool
+	offsets: [long]
+	index: long
+	style: raster.Style
+}
+
+struct Device {
+	fault: fn(str)
+	next: int
+	buffers: {int: Buffer}
+	textures: {int: raster.Image}
+	shaders: {int: bool} // has a texture
+	pipelines: {int: Pipeline}
+	screen: raster.Image
+	frame: bool
+	pass: bool
+	color: int // textures of the pass; 0: the screen, -1: none
+	depth: int
+	texture: int
+	a: [f64] // corners of a triangle while it is cut
+	b: [f64]
+	levels: [f64]
+}
+
+const EDGE = 8192 // most pixels of a side
+const PIXELS = 16777216
+
+fn _no(d: Device, why: str) -> long {
+	d.fault(why)
+	return 0
+}
+
+fn _id(d: Device) -> int {
+	d.next += 1
+	return d.next-1
+}
+
+fn _fits(w, h: long) -> bool { return w>0&&h>0&&w<=EDGE&&h<=EDGE&&w*h<=PIXELS }
+
+fn _image(id: int, w, h: int, color, depth: bool) -> raster.Image {
+	let n = w*h
+	return raster.Image {
+		id, w, h, color: array(color ? n : 0, 0), depth: array(depth ? n : 0, 1.0), attachment: true, repeat: false, nearest: false
+	}
+}
+
+fn open(fault: fn(str)) -> fn(CpuOp, long, long, ptr) -> long {
+	let size = raster.CELLS*raster.MOST
+	let d = Device {
+		fault, next: 1, buffers: {}, textures: {}, shaders: {}, pipelines: {}, screen: _image(0, 0, 0, false, false), frame: false, pass: false,
+		color: -1, depth: -1, texture: 0, a: array(size, 0.0), b: array(size, 0.0), levels: raster.levels()
+	}
+	return (op, x, y, p) => _call(d, op, x, y, p)
+}
+
+fn _row(p: ptr, i: long) -> int { return int(com.get_i64(p, i*8)) }
+
+fn _flag(p: ptr, i: long) -> bool { return com.get_i64(p, i*8)!=0 }
+
+fn _call(d: Device, op: CpuOp, x, y: long, p: ptr) -> long {
+	return match op {
+		CpuOp.BUFFER => _buffer(d, (x&1)!=0, (x&2)!=0, y, c.ptr_at(p, 0))
+		CpuOp.UPDATE_BUFFER => _update_buffer(d, int(x), y, com.get_i64(p, 0), c.ptr_at(p, 1))
+		CpuOp.DROP_BUFFER => _drop_buffer(d, int(x))
+		CpuOp.TEXTURE => _texture(d, x, y, p)
+		CpuOp.UPDATE_TEXTURE => _update_texture(d, int(x), y, p)
+		CpuOp.DROP_TEXTURE => _drop_texture(d, int(x))
+		CpuOp.TEXTURE_INFO => _info(d, int(x), p)
+		CpuOp.SHADER => _shader(d, x!=0)
+		CpuOp.DROP_SHADER => _drop_shader(d, int(x))
+		CpuOp.PIPELINE => _pipeline(d, int(x), y, p)
+		CpuOp.DROP_PIPELINE => _drop_pipeline(d, int(x))
+		CpuOp.BEGIN_FRAME => _begin_frame(d, x, y)
+		CpuOp.END_FRAME => _end_frame(d)
+		CpuOp.READ => _read(d, int(x), p)
+		CpuOp.BEGIN_PASS => _begin_pass(d, int(x), int(y), p)
+		CpuOp.END_PASS => _end_pass(d)
+		CpuOp.USE_TEXTURE => _use_texture(d, x, int(y))
+		CpuOp.DRAW => _draw(d, x, y, p)
+		CpuOp.CLOSE => _close(d)
+	}
+}
+
+// ---- buffers
+
+fn _buffer(d: Device, index, dynamic: bool, size: long, data: ptr) -> long {
+	let to = c.alloc(size+SPARE)
+	if !c.is_null(data) { _copy(to, data, size) }
+	let id = _id(d)
+	d.buffers[id] = Buffer { index, dynamic, size, data: to }
+	return id
+}
+
+fn _update_buffer(d: Device, id: int, size, offset: long, data: ptr) -> long {
+	if !has(d.buffers, id)||c.is_null(data)||size<0||offset<0||offset>9223372036854775807-SPARE-size { return _no(d, "invalid CPU buffer update") }
+	let b = d.buffers[id]
+	if !b.dynamic { return _no(d, "invalid CPU buffer update") }
+	if offset+size>b.size {
+		let to = c.alloc(offset+size+SPARE)
+		_copy(to, b.data, b.size)
+		c.free(b.data)
+		b.data = to
+		b.size = offset+size
+	}
+	_copy(c.offset(b.data, offset), data, size)
+	return 1
+}
+
+fn _drop_buffer(d: Device, id: int) -> long {
+	if !has(d.buffers, id) { return 0 }
+	c.free(d.buffers[id].data)
+	remove(d.buffers, id)
+	return 1
+}
+
+// ---- textures
+
+fn _texture(d: Device, w, h: long, p: ptr) -> long {
+	if !_fits(w, h) { return _no(d, "CPU device requires a single-level RGBA8 image or depth attachment") }
+	let is_depth = _flag(p, 0)
+	let id = _id(d)
+	let m = _image(id, int(w), int(h), !is_depth, is_depth)
+	m.attachment = _flag(p, 1)
+	m.repeat = _flag(p, 2)
+	m.nearest = _flag(p, 3)
+	let data = c.ptr_at(p, 4)
+	if !c.is_null(data) {
+		if is_depth {
+			for i in 0..len(m.depth) { m.depth[i] = com.get_f32(data, i*4) }
+		} else { _texels(m, 0, len(m.color), data) }
+	}
+	d.textures[id] = m
+	return id
+}
+
+fn _texels(m: raster.Image, to, n: int, from: ptr) {
+	for i in 0..n { m.color[to+i] = com.get_i32(from, i*4) }
+}
+
+fn _update_texture(d: Device, id: int, line: long, p: ptr) -> long {
+	let x = com.get_i64(p, 0)
+	let y = com.get_i64(p, 8)
+	let w = com.get_i64(p, 16)
+	let h = com.get_i64(p, 24)
+	let data = c.ptr_at(p, 4)
+	if !has(d.textures, id)||c.is_null(data)||x<0||y<0||w<=0||h<=0||line!=0&&line<w*4 { return _no(d, "invalid CPU texture update") }
+	let m = d.textures[id]
+	if len(m.color)==0||x>m.w-w||y>m.h-h { return _no(d, "invalid CPU texture update") }
+	let pitch = line==0 ? w*4 : line
+	for j in 0..int(h) {
+		_texels(m, int((y+j)*m.w+x), int(w), c.offset(data, j*pitch))
+	}
+	return 1
+}
+
+fn _drop_texture(d: Device, id: int) -> long {
+	if !has(d.textures, id) { return 0 }
+	if d.pass&&(d.color==id||d.depth==id) { _end_pass(d) }
+	if d.texture==id { d.texture = 0 }
+	remove(d.textures, id)
+	return 1
+}
+
+fn _info(d: Device, id: int, p: ptr) -> long {
+	if !has(d.textures, id) { return 0 }
+	let m = d.textures[id]
+	com.put_i64(p, 0, m.w)
+	com.put_i64(p, 8, m.h)
+	com.put_i64(p, 16, len(m.color)==0 ? 1 : 0)
+	return 1
+}
+
+fn _read(d: Device, id: int, to: ptr) -> long {
+	if id!=0&&(d.pass||!has(d.textures, id)) { return 0 }
+	let m = id==0 ? d.screen : d.textures[id]
+	if len(m.color)==0 { return 0 }
+	copy_out(to, m.color, 4*long(len(m.color)))
+	return 1
+}
+
+// ---- shaders and pipelines
+
+fn _shader(d: Device, textured: bool) -> long {
+	let id = _id(d)
+	d.shaders[id] = textured
+	return id
+}
+
+fn _drop_shader(d: Device, id: int) -> long {
+	remove(d.shaders, id)
+	return 1
+}
+
+fn _pipeline(d: Device, shader: int, stride: long, p: ptr) -> long {
+	let id = _id(d)
+	d.pipelines[id] = Pipeline {
+		stride, textured: d.shaders[shader], offsets: [com.get_i64(p, POSITION*8), com.get_i64(p, COLOR*8), com.get_i64(p, UV*8)], index: com.get_i64(p, INDEX*8),
+		style: raster.Style {
+			depth_test: _flag(p, DEPTH_TEST), depth_write: _flag(p, DEPTH_WRITE), color_write: _flag(p, COLOR_WRITE), blend: _flag(p, BLEND), cull: _row(p, CULL)
+		}
+	}
+	return id
+}
+
+fn _drop_pipeline(d: Device, id: int) -> long {
+	remove(d.pipelines, id)
+	return 1
+}
+
+// ---- frames and passes
+
+fn _begin_frame(d: Device, w, h: long) -> long {
+	if d.frame||!_fits(w, h) { return _no(d, "invalid CPU framebuffer") }
+	if w!=d.screen.w||h!=d.screen.h { d.screen = _image(0, int(w), int(h), true, true) }
+	d.frame = true
+	return 1
+}
+
+fn _end_frame(d: Device) -> long {
+	if !d.frame||d.pass { return _no(d, "invalid CPU endFrame") }
+	d.frame = false
+	return 1
+}
+
+// The textures of a pass fit it and each other.
+fn _attach(d: Device, color, depth: int) -> bool {
+	if color!=0&&(!has(d.textures, color)||len(d.textures[color].color)==0||!d.textures[color].attachment) { return false }
+	if depth!=0&&(!has(d.textures, depth)||len(d.textures[depth].depth)==0) { return false }
+	return color==0||depth==0||d.textures[color].w==d.textures[depth].w&&d.textures[color].h==d.textures[depth].h
+}
+
+fn _of(d: Device, id: int) -> raster.Image { return id<=0 ? d.screen : d.textures[id] }
+
+fn _begin_pass(d: Device, color, depth: int, p: ptr) -> long {
+	if !d.frame||d.pass { return _no(d, "invalid CPU beginPass") }
+	if !_attach(d, color, depth) { return _no(d, "invalid CPU render attachments") }
+	let screen = color==0&&depth==0
+	d.color = color==0&&!screen ? -1 : color
+	d.depth = depth==0&&!screen ? -1 : depth
+	let first = _of(d, d.color>=0 ? d.color : d.depth)
+	d.pass = true
+	if d.color>=0&&_flag(p, 0) { _clear(first.color, p) }
+	if d.depth>=0&&_flag(p, 1) {
+		let to = _of(d, d.depth).depth
+		let v = com.get_f32(p, 16)
+		for i in 0..len(to) { to[i] = v }
+	}
+	return 1
+}
+
+fn _clear(to: [int], p: ptr) {
+	let v = raster.packed(f64(com.get_f32(p, 24)), f64(com.get_f32(p, 32)), f64(com.get_f32(p, 40)), f64(com.get_f32(p, 48)))
+	for i in 0..len(to) { to[i] = v }
+}
+
+fn _end_pass(d: Device) -> long {
+	d.pass = false
+	d.color = -1
+	d.depth = -1
+	return 1
+}
+
+// ---- draws
+
+fn _use_texture(d: Device, slot: long, id: int) -> long {
+	if slot!=0||id!=0&&(!has(d.textures, id)||len(d.textures[id].color)==0) { return _no(d, "invalid CPU texture binding") }
+	d.texture = id
+	return 1
+}
+
+fn _part(p: ptr, i: long) -> raster.Rect { return raster.Rect { x: _row(p, i), y: _row(p, i+1), w: _row(p, i+2), h: _row(p, i+3) } }
+
+fn _draw(d: Device, count, first: long, row: ptr) -> long {
+	let pipeline = _row(row, PIPELINE)
+	let vertices = _row(row, VERTICES)
+	if !d.pass||!has(d.pipelines, pipeline)||!has(d.buffers, vertices)||d.buffers[vertices].index {
+		return _no(d, "CPU draw missing a pipeline or vertex buffer")
+	}
+	let p = d.pipelines[pipeline]
+	if p.textured&&(!has(d.textures, d.texture)||d.texture==d.color) { return _no(d, "missing or active CPU texture") }
+	let v = d.buffers[vertices]
+	let start = com.get_i64(row, VERTEX_AT*8)
+	if start<0||start>v.size { return _no(d, "invalid CPU vertex buffer offset") }
+	let most = (v.size-start)/p.stride
+	let indexed = _flag(row, INDEXED)
+	var indices = c.null()
+	if indexed {
+		let id = _row(row, INDICES)
+		if p.index==0||!has(d.buffers, id)||!d.buffers[id].index { return _no(d, "invalid CPU index range") }
+		let i = d.buffers[id]
+		let at = com.get_i64(row, INDEX_AT*8)
+		if at<0||at>i.size||first+count>(i.size-at)/p.index { return _no(d, "invalid CPU index range") }
+		indices = c.offset(i.data, at+first*p.index)
+	} else if first+count>most { return _no(d, "invalid CPU vertex range") }
+	let base = com.get_i64(row, BASE*8)
+	let into = _of(d, d.color>=0 ? d.color : d.depth)
+	let target = raster.Target {
+		color: _of(d, d.color), has_color: d.color>=0, depth: _of(d, d.depth), has_depth: d.depth>=0,
+		view: _flag(row, VIEW) ? _part(row, VIEW+1) : raster.Rect { x: 0, y: 0, w: into.w, h: into.h }, scissor: _part(row, SCISSOR)
+	}
+	let source = p.textured ? d.textures[d.texture] : d.screen
+	let from = c.offset(v.data, start)
+	for i in 0..count/3 {
+		for k in 0..3 {
+			let at = 3*i+k
+			let id = indexed ? _index(indices, at, p.index)+base : first+at
+			if id<0||id>=most { return _no(d, "CPU index exceeds vertex buffer") }
+			let wrong = _corner(d.a, k*raster.CELLS, c.offset(from, id*p.stride), p)
+			if wrong!=0 { return _no(d, wrong==1 ? "non-finite CPU vertex" : "non-finite CPU UV") }
+		}
+		raster.triangle(target, p.style, d.a, d.b, p.textured, source, d.levels)
+	}
+	return 1
+}
+
+fn _index(p: ptr, i, size: long) -> long {
+	return size==2 ? com.get_u16(p, i*2) : com.get_u32(p, i*4)
+}
+
+// Reads a corner into a; 1: a number of it is not finite, 2: one of its u and v.
+fn _corner(a: [f64], to: int, v: ptr, p: Pipeline) -> int {
+	for k in 0..2 {
+		let x = p.textured ? f64(com.get_f32(c.offset(v, p.offsets[2]), k*4)) : 0.0
+		if x-x!=0.0 { return 2 }
+		a[to+8+k] = x
+	}
+	for k in 0..8 {
+		let x = f64(com.get_f32(c.offset(v, p.offsets[k/4]), (k%4)*4))
+		if x-x!=0.0 { return 1 }
+		a[to+k] = x
+	}
+	return 0
+}
+
+fn _close(d: Device) -> long {
+	for id in keys(d.buffers) { c.free(d.buffers[id].data) }
+	d.buffers = {}
+	d.textures = {}
+	d.screen = _image(0, 0, 0, false, false)
+	return 1
+}

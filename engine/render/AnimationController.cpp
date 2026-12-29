@@ -16,10 +16,10 @@ struct AnimationController::Parts {
     std::vector<ControlChild> children;
     std::vector<ControlState> states;
     std::vector<std::string> stateNames;
+    std::vector<std::string> layerNames;
     std::vector<ControlWay> ways;
     std::vector<ControlCondition> conditions;
     std::vector<ControlLayer> layers;
-    std::vector<std::string> layerNames;
     std::vector<ControlInput> inputs;
     std::vector<int> triggers;
     std::vector<std::vector<float>> masks; // per layer, per node 0..1; empty = whole model
