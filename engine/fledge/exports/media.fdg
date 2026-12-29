@@ -22,6 +22,7 @@ use input_presets
 use json
 use key_codes
 use match_queue
+use match_relay
 use mixer
 use movie_file
 use music
@@ -56,6 +57,7 @@ use synth_file
 use touch_motion
 use video_codec
 use video_colour
+use video_planes
 use video_play
 use voice_command
 use voice_net
@@ -1762,6 +1764,39 @@ struct HapticsEffect {
 	video_colour.to_nv12(rgba, width, height, k, y, uv, row_y, row_c)
 }
 
+@export(nemi_fdg_video_rows) fn video_rows(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.rows(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_swapped) fn video_swapped(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.swapped(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_halved) fn video_halved(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.halved(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_paired) fn video_paired(u: [u8], u_step: long, v: [u8], v_step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.paired(u, u_step, v, v_step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_webcam) fn video_webcam(from: [u8], step: long, w, h: int, y_to: [u8], y_step: long, c_to: [u8], c_step: long) {
+	video_planes.webcam(from, step, w, h, y_to, y_step, c_to, c_step)
+}
+
+// Parts of a piece of music, played together (engine/audio/gen/ProceduralSound.cpp).
+@export(nemi_fdg_music_join) fn music_join(sum, part: [f32]) {
+	music.add_part(sum, part)
+}
+
+@export(nemi_fdg_music_loudest) fn music_loudest(sum: [f32]) -> f32 {
+	return music.loudest(sum)
+}
+
+@export(nemi_fdg_music_louder) fn music_louder(part: [f32], gain: f32) {
+	music.louder(part, gain)
+}
+
 @export(nemi_fdg_video_middle) fn video_middle(a, b, c, d: int) -> int {
 	return video_colour.middle(a, b, c, d)
 }
@@ -2105,10 +2140,6 @@ struct HapticsEffect {
 	return match_queue.tick_at(clock, now)
 }
 
-@export(nemi_fdg_match_done) fn match_done(clock: match_queue.HostClock, now, lag, next, ready, last: long) -> long {
-	return match_queue.done_to(clock, now, lag, next, ready, last)
-}
-
 @export(nemi_fdg_match_fits) fn match_fits(seats: [u8], teams, size: int) -> bool {
 	return match_queue.fits(seats, teams, size)
 }
@@ -2123,6 +2154,46 @@ struct HapticsEffect {
 
 @export(nemi_fdg_match_rate) fn match_rate(rows: [match_queue.EloRow], seats: [match_queue.EloSeat], winner: int) {
 	match_queue.rate(rows, seats, winner)
+}
+
+@export(nemi_fdg_relay_step) fn relay_step(clock: match_queue.HostClock, rules: match_relay.RelayPace, seats: [match_relay.RelaySeat], now, next, stop: long, beat: bool, to: [long]) -> match_relay.RelayStep {
+	return match_relay.step(clock, rules, seats, now, next, stop, beat, to)
+}
+
+@export(nemi_fdg_relay_share) fn relay_share(seats: [match_relay.RelaySeat], done, seen: long, beat: bool, to: [long]) {
+	match_relay.share(seats, done, seen, beat, to)
+}
+
+@export(nemi_fdg_relay_order) fn relay_order(players: [u8], places, numbers: [int]) {
+	match_relay.order(players, places, numbers)
+}
+
+@export(nemi_fdg_relay_votes) fn relay_votes(seats: [match_relay.RelaySeat], slots: [u8], hashes: [u64], strict, late: bool) -> int {
+	return match_relay.votes(seats, slots, hashes, strict, late)
+}
+
+@export(nemi_fdg_relay_admit) fn relay_admit(players: [u8], kinds: [u16], slots, owned: [u8], closed, allowed: [u16], gate: match_relay.RelayGate, places, lost: [int]) -> int {
+	return match_relay.admit(players, kinds, slots, owned, closed, allowed, gate, places, lost)
+}
+
+@export(nemi_fdg_relay_keeper) fn relay_keeper(seats: [match_relay.RelaySeat], host: long) -> int {
+	return match_relay.keeper(seats, host)
+}
+
+@export(nemi_fdg_relay_alone) fn relay_alone(seats: [match_relay.RelaySeat], slots, teams, bots: [u8]) -> int {
+	return match_relay.alone(seats, slots, teams, bots)
+}
+
+@export(nemi_fdg_relay_pause) fn relay_pause(p: match_relay.RelayPause, client: long, on: bool) -> int {
+	return match_relay.pause(p, client, on)
+}
+
+@export(nemi_fdg_relay_patch) fn relay_patch(p: match_relay.RelayPause, client, tick, known, agreed: long) -> int {
+	return match_relay.patch(p, client, tick, known, agreed)
+}
+
+@export(nemi_fdg_match_done) fn match_done(clock: match_queue.HostClock, now, lag, next, ready, last: long) -> long {
+	return match_queue.done_to(clock, now, lag, next, ready, last)
 }
 
 // Sounds that audio.json describes (engine/audio/Synth.h, engine/audio/contact/ContactSound.h).

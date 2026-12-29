@@ -11,6 +11,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
 | Pictures and clock of a video: colours between YUV and RGBA, half size, which picture is due, the sound as the clock, plain sound, choice of a camera's mode; recording: size, which pictures are taken, what an instant replay keeps and how it becomes a file | `engine/fledge/video_colour.fdg`, `video_play.fdg`, `clip.fdg` | C++ of `engine/video/VideoColor.h`, `VideoClock.h`, `VideoAudio.h`, `VideoSystem.cpp`, `CameraCapture.cpp`, `ClipRecorder.cpp`, but for encoders, files and threads |
+| Pictures of decoders and cameras put into frames: NV12, NV21, P010, I420, YUYV | `engine/fledge/video_planes.fdg` | loops of `engine/video/VideoCodecPlatform.h` |
 | Calls to servers (gRPC): packed headers, HTTP/2, HTTP/1.1 as it comes in, pieces of messages, addresses, results, when a call is tried again | `engine/fledge/hpack.fdg`, `grpc_link.fdg`, `grpc_text.fdg`, `net_web.fdg` | C++ of `engine/grpc/Hpack.cpp`, `Http2.cpp`, `Http1.cpp`, `GrpcUtil.cpp`, `Transport.h` |
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
@@ -32,6 +33,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | A city on a server: what moves and what stands, what is near each player, all packets, tickets, the hero drawn ahead of the server | `engine/fledge/city.fdg` | C++ of `engine/net/city/CityNet.cpp`, `CityMirror.cpp`, but for the world, accounts and connections |
 | Descriptions of synthetic sounds and contacts in audio.json, the sound of a physics scene, neural voices: their settings, letters, pieces of a line, times | `engine/fledge/synth_file.fdg`, `contact_file.fdg`, `physics_sound.fdg`, `neural_lines.fdg` | C++ of `engine/audio/Synth.cpp`, `contact/ContactSound.cpp`, `contact/PhysicsSound.cpp`, `speech/NeuralVoice.cpp`, but for bodies, streams and the model |
 | The server of matches: its clock, who plays with whom, the seats, ratings after a match | `engine/fledge/match_queue.fdg` | C++ of `engine/net/server/Matchmaker.cpp`, `ServerMatch.cpp`, but for rooms and connections |
+| A running match on the server: which ticks are final, who is sent what, the common speed, a pause, checksums that differ, who left | `engine/fledge/match_relay.fdg` | C++ of `engine/net/server/ServerMatch.cpp`, but for rooms, connections and the commands themselves |
 | Edits of the fields of a world from an editor to a server: packets, both sides, the journal | `engine/fledge/field_edits.fdg` | C++ of `engine/net/physis/PhysisRemote*.h`, but for the world, permissions and the file |
 | A world on several servers: owners of regions, which region moves, who must hear of an entity, what is near a point, packets | `engine/fledge/world_regions.fdg` | C++ of `engine/net/shard/WorldShard.cpp`, but for entities, the journal and the order of ticks |
 | A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
@@ -174,3 +176,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - A world on several servers: the same regions, packets and worlds as the C++ for random worlds of 1 to 9 servers and spoiled packets. What is near a
   point takes 290 ns (289), a tick of 4000 people on one server 7.1 ms (7.5), of 40 on four 85 µs (97), the choice of a region 59 µs (164).
 - `GPU-TWIN: exempt` and `SIMD: exempt` for both: packets and bookkeeping.
+
+A server of matches takes the same time as before (2 to 8 players: 0.2 to 0.6 us for an update without news). Pictures of 1920 x 1080 put into
+frames, old and new in ms: NV12 0.31 and 0.31, NV21 0.40 and 0.40, P010 2.06 and 1.88, I420 0.56 and 0.47, YUYV 1.47 and 1.33. The sum of two
+parts of music with two million values takes 4.7 ms instead of 5.3.
