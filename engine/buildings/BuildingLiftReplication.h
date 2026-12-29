@@ -9,6 +9,7 @@
 // actor-ownership/permission path and authoritative circulation owner.
 #include <engine/toolkit/BuildingCirculationRuntime.h>
 #include "engine/buildings/BuildingCirculationHost.h"
+#include "engine/buildings/BuildingDoorRules.h"
 #include <algorithm>
 #include <cstdint>
 #include <map>
@@ -65,16 +66,13 @@ public:
         if(!validateBuildingLiftStateFrame(frame,error))return false;
         if(frame.sceneId!=sceneId)
             return fail("Replication frame targets a different building scene");
-        if(hasFrame_&&frame.serverTick<=latest_.serverTick)
-            return fail("Stale or reordered lift server tick");
-        if(hasFrame_)for(const auto& lift:frame.lifts) {
-            auto it=std::find_if(latest_.lifts.begin(),latest_.lifts.end(),
-                [&](const BuildingLiftSnapshot& old){
-                    return old.featureIndex==lift.featureIndex;
-                });
-            if(it!=latest_.lifts.end()&&lift.revision<it->revision)
-                return fail("Lift revision moved backwards");
-        }
+        const auto numbers=[](const BuildingLiftStateFrame& of){
+            std::vector<uint64_t> out;
+            for(const auto& lift:of.lifts){out.push_back(lift.featureIndex);out.push_back(lift.revision);}
+            return out;
+        };
+        if(const auto old=rules::newerFrame(frame.serverTick,latest_.serverTick,hasFrame_,numbers(frame),numbers(latest_)))
+            return fail(old==1?"Stale or reordered lift server tick":"Lift revision moved backwards");
         latest_=std::move(frame);
         hasFrame_=true;
         if(error)error->clear();

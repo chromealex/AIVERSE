@@ -1,9 +1,14 @@
 // Scenes of rigid bodies over body_scene_file.fdg: World and Scene from random and spoiled files, moved for some ticks; and meshes that fly into each
-// other and change their shape over mesh_sweep.fdg. The digests come from the C++ that these took the place of.
+// other and change their shape over mesh_sweep.fdg; and what a scene lets in, over body_rules.fdg. The digests come from the C++ that these took the place of.
 #include "engine/core/Hash.h"
+#include "engine/physics/Character.h"
+#include "engine/physics/PhysisBox3D.h"
+#include "engine/physics/PolarisBox3D.h"
 #include "engine/physics/Scene.h"
+#include "engine/physics/StaticBoxBindings.h"
 #include "engine/physics/World.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdio>
@@ -331,6 +336,139 @@ void sweeps() {
     }
 }
 
+// Mostly in low..high, now and then at or behind a border or no number.
+float near(float low, float high) {
+    switch (pick(0, 140)) {
+    case 0: return low;
+    case 1: return high;
+    case 2: return std::nextafter(high, INFINITY);
+    case 3: return std::nextafter(low, -INFINITY);
+    case 4: return NAN;
+    case 5: return INFINITY;
+    case 6: return 0;
+    default: return low + (high - low) * float(pick(0, 1 << 20)) / float(1 << 20);
+    }
+}
+b3Vec3 vec(float low, float high) {
+    const float x = near(low, high), y = near(low, high), z = near(low, high);
+    return {x, y, z};
+}
+b3Quat turn() {
+    const auto v = vec(-1, 1);
+    return once(30) ? b3Quat{{0, 0, 0}, 0} : b3Quat{v, near(-1, 1)};
+}
+
+void limits() {
+    for (int round = 0; round < 700; ++round) {
+        physics::Scene scene({{0, 0, 0}, 60, 4, 1, 60});
+        std::vector<physics::BodyHandle> bodies;
+        for (int i = 0; i < 40; ++i) {
+            physics::BodyDesc d;
+            d.motion = physics::Motion(pick(0, 2)), d.shape = physics::ShapeKind(pick(0, once(40) ? 4 : 3));
+            if (d.shape == physics::ShapeKind::Mesh) d.motion = physics::Motion(pick(0, once(20) ? 2 : 1)), d.bullet = once(30), d.sensor = once(30);
+            else d.bullet = once(4), d.sensor = once(8);
+            d.size = once(20) ? vec(0.01f, 20000) : vec(0.1f, 3), d.radius = near(0.005f, 2), d.halfHeight = near(0.005f, 2);
+            d.position = once(30) ? vec(-100000, 100000) : vec(-6, 6), d.rotation = turn();
+            d.linearVelocity = vec(-1000, 1000), d.angularVelocity = vec(-20, 20);
+            d.density = near(0.0001f, 3000), d.friction = near(0, 10), d.restitution = near(0, 1);
+            d.linearDamping = near(0, 1000), d.angularDamping = near(0, 1000), d.gravityScale = near(-100, 100);
+            d.meshMass = near(0.001f, 100), d.meshInertia = near(0.001f, 100), d.exactMesh = once(2);
+            d.meshImpactLimit = int(pick(once(20) ? -1 : 1, once(20) ? 258 : 256)), d.meshImpactPolicy = physics::MeshImpactPolicy(pick(once(20) ? 0 : 1, once(20) ? 4 : 3));
+            if (d.shape == physics::ShapeKind::Mesh) {
+                for (int64_t k = pick(once(20) ? 1 : 3, 9); k > 0; --k) d.vertices.push_back(vec(once(30) ? -0.0001f : -2, 2));
+                for (int64_t k = 3 * pick(once(20) ? 0 : 1, 6) + once(30); k > 0; --k) d.indices.push_back(int32_t(pick(once(90) ? -1 : 0, int64_t(d.vertices.size()) - 1 + once(90))));
+            }
+            const auto h = scene.create(d);
+            add(uint64_t(h));
+            if (h) bodies.push_back(h);
+            if (d.shape == physics::ShapeKind::Mesh && !bodies.empty()) add(uint64_t(scene.replaceMesh(bodies.back(), d.vertices, d.indices)));
+        }
+        const auto any = [&] { return bodies.empty() || once(30) ? physics::BodyHandle(7) : bodies[size_t(pick(0, int64_t(bodies.size()) - 1))]; };
+        for (int i = 0; i < 20; ++i) {
+            const auto h = any();
+            const auto p = vec(-6, 6);
+            add(uint64_t(scene.setTransform(h, p, turn())));
+            if (scene.valid(h)) place(scene.native(h));
+        }
+        for (int i = 0; i < 20; ++i)
+            for (const auto& hit : scene.raycastAll(vec(-9, 9), vec(-20, 20))) add(uint64_t(hit.body)), add(hit.fraction), add(hit.point.x), add(hit.point.y), add(hit.normal.z);
+        std::vector<physics::Push> pushes;
+        for (int i = 0; i < 30; ++i) {
+            const auto h = any();
+            const auto at = vec(-6, 6), way = once(20) ? vec(-3, 3) : vec(-1, 1);
+            pushes.push_back({h, at, way, near(0, once(9) ? 1000.f : 30.f), near(0, once(9) ? 1e7f : 50.f)});
+        }
+        scene.applyPushes(pushes);
+        for (const auto h : bodies) place(scene.native(h));
+    }
+}
+
+void magnets() {
+    using namespace lib::mechanics::polaris;
+    for (int round = 0; round < 1500; ++round) {
+        nemi::World world;
+        world.setResource<physics::PolarisPass>();
+        physics::Scene scene({{0, 0, 0}, 60, 4, 1, 60});
+        std::vector<physics::PolarisBinding> links;
+        for (int64_t k = pick(1, 9); k > 0; --k) {
+            physics::BodyDesc d;
+            d.motion = once(5) ? physics::Motion::Static : physics::Motion::Dynamic;
+            d.shape = physics::ShapeKind::Sphere, d.radius = 0.2f, d.density = part_num(10, 9000);
+            d.position = {part_num(-3000, 3000), part_num(-3000, 3000), part_num(-3000, 3000)};
+            const auto e = world.create();
+            world.add<Magnet>(e, Magnet{Pole(pick(-1, 1)), Real::fromRatio(pick(0, 100), 100), Real::fromRatio(pick(1, 500), 100), Real::fromRatio(pick(1, 50000), 10)});
+            links.push_back({e, scene.create(d), once(3), once(2) ? Real{} : Real::fromRatio(pick(once(90) ? -1 : 0, once(4) ? 10 : 200000), 100)});
+        }
+        if (once(30)) links.push_back(links[0]);
+        const auto report = physics::applyPolaris(world, scene, 0, links);
+        add(uint64_t(report ? 1 + report->candidates * 10000 + report->activePairs * 100 + report->impulses : 0));
+        for (const auto& l : links) place(scene.native(l.body));
+    }
+}
+
+struct Shelf { // takes boxes as the scene does and keeps their owners
+    std::vector<uint32_t>& live;
+    uint32_t& next;
+    size_t bodyCount() const { return size_t(std::count_if(live.begin(), live.end(), [](uint32_t o) { return o != 0; })); }
+    size_t maxBodies() const { return 12; }
+    uint32_t createStatic(const physics::StaticBoxBody&, uint32_t owner) {
+        live.push_back(owner);
+        return ++next;
+    }
+    bool destroy(uint32_t h) {
+        live[h - 1] = 0;
+        return true;
+    }
+};
+
+void still_boxes() {
+    const std::vector<physics::StaticBoxInput> boxes[2] = {{{{.5, .5, 0}, {.5, .5, .5}}}, {{{.5, .5, 0}, {.5, .5, .5}}, {{1.5, .5, 0}, {.5, .5, .5}}}};
+    for (int round = 0; round < 3000; ++round) {
+        std::vector<uint32_t> live;
+        uint32_t next = 0;
+        physics::StaticBoxBindings<Shelf> bindings{Shelf{live, next}};
+        std::vector<physics::StaticBoxDesired> wanted;
+        for (int turn = 0; turn < 8; ++turn) {
+            for (int64_t k = pick(0, 3); k > 0; --k) {
+                const uint64_t key = uint64_t(pick(0, 4)) << (once(3) ? 61 : 32);
+                physics::StaticBoxDesired d{key, {uint64_t(pick(once(20) ? 0 : 1, 3)), uint64_t(pick(1, 2)), {double(pick(0, 1)), 0, once(20) ? NAN : 0.0}}, uint32_t(pick(once(20) ? 0 : 1, 60))};
+                const auto at = std::find_if(wanted.begin(), wanted.end(), [&](const auto& w) { return w.entityKey == key; });
+                if (at == wanted.end() || once(60)) wanted.insert(wanted.begin() + pick(0, int64_t(wanted.size())), d);
+                else if (once(3)) wanted.erase(at);
+                else *at = d;
+            }
+            std::vector<uint64_t> asked;
+            const auto r = bindings.sync(wanted, [&](const physics::StaticBoxAssetRef& a) {
+                asked.push_back(a.assetId);
+                return a.assetId > 2 ? nullptr : &boxes[a.assetId - 1];
+            });
+            for (const uint64_t v : {uint64_t(r.attached), uint64_t(r.removed), uint64_t(r.failed), uint64_t(r.inputValid), uint64_t(bindings.size())}) add(v);
+            for (const uint64_t a : asked) add(a);
+            for (const uint32_t o : live) add(uint64_t(o));
+        }
+    }
+}
+
 int wrong;
 void part_of(const char* what, void (*run)(), uint64_t want) {
     state = 5;
@@ -351,5 +489,8 @@ int main() {
     // Where several triangles meet at once and equally near to the middle, the old code took the one that the tree of Box3D gave first; the digest is that of
     // the old code with the first by number instead, as it is now.
     part_of("sweeps", sweeps, 0x223bbf4ed62de0cb);
+    part_of("limits", limits, 0x7176d3b8daeefaf1);
+    part_of("magnets", magnets, 0xcc38c888c69b1ba0);
+    part_of("still boxes", still_boxes, 0xa41430d51dbcbafd);
     return wrong;
 }

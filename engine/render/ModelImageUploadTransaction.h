@@ -3,13 +3,12 @@
 // Aborted allocations are retired by completion tokens or a proven GPU-idle
 // fallback, never by assuming an earlier draw has finished.
 #pragma once
-#include "Model.h"
+#include "ModelUploads.h"
 #include "AsyncResourceRetirementQueue.h"
 #include "RenderDeviceLifetime.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -155,7 +154,7 @@ public:
             if(!image.name.empty()&&entry->images[i].name==image.name){
                 if(runtimeGraphImage(image)||runtimeGraphImage(entry->images[i])||entry->images[i].macroNormalRelief)
                     throw std::invalid_argument("runtime staged image name collision");
-                return int(entry->indices[i]);
+                return entry->indices[i];
             }
         const size_t index=reserveIndex(*entry,image);
         if(image.macroNormalRelief){
@@ -178,7 +177,7 @@ public:
         image.sharedRadiance16f.reset();
         image.compressed.reset();
         entry->images.push_back(std::move(image)); // nothrow move
-        entry->indices.push_back(index);
+        entry->indices.push_back(int(index));
         return int(index);
     }
     // Adopt an exclusively owned, already copied RGBA8 or tagged linear HDR image. The producer
@@ -230,7 +229,7 @@ public:
         entry->images.reserve(entry->images.size()+1);
         entry->indices.reserve(entry->indices.size()+1);
         entry->images.push_back(std::move(image));
-        entry->indices.push_back(index);
+        entry->indices.push_back(int(index));
         image.tex={};
         return int(index);
     }
@@ -252,7 +251,7 @@ public:
         for(const auto& entry:entries_)
             for(size_t i=0;i<entry.images.size();++i)
                 result.push_back({
-                    entry.model,entry.indices[i],&entry.images[i]});
+                    entry.model,size_t(entry.indices[i]),&entry.images[i]});
         return result;
     }
     size_t commit() {
@@ -263,29 +262,25 @@ public:
         for(auto& entry:entries_) {
             if(entry.model->images.size()!=entry.original)
                 throw std::logic_error("Model images changed during transaction");
-            size_t end=entry.original;
-            for(auto index:entry.indices){
-                if(index<entry.original){
-                    if(entry.model->materialRevision!=entry.revision||!lease_.validFor(device_)||!reusableGraphSlot(entry.model->images[index],lease_.generation(),rollback_))
-                        throw std::logic_error("procedural image slot no longer reusable");
-                }else{
-                    if(index!=end)throw std::logic_error("noncontiguous image append reservation");
-                    ++end;
-                }
-            }
-            entry.model->images.reserve(end);
+            for(auto index:entry.indices)
+                if(size_t(index)<entry.original&&(entry.model->materialRevision!=entry.revision||!lease_.validFor(device_)||
+                   !reusableGraphSlot(entry.model->images[size_t(index)],lease_.generation(),rollback_)))
+                    throw std::logic_error("procedural image slot no longer reusable");
+            const int end=modelImagesAfter(entry.original,entry.indices);
+            if(end<0)throw std::logic_error("noncontiguous image append reservation");
+            entry.model->images.reserve(size_t(end));
         }
         size_t committed=0;
         for(auto& entry:entries_) {
             const bool derived=std::any_of(entry.images.begin(),entry.images.end(),
                 [](const Image& image){return bool(image.macroNormalRelief);});
             for(size_t i=0;i<entry.images.size();++i) {
-                const auto index=entry.indices[i];
+                const auto index=size_t(entry.indices[i]);
                 if(index<entry.original)entry.model->images[index]=std::move(entry.images[i]);
                 else entry.model->images.push_back(std::move(entry.images[i]));
                 ++committed;
             }
-            if(derived||std::any_of(entry.indices.begin(),entry.indices.end(),[&](size_t index){return index<entry.original;}))
+            if(derived||std::any_of(entry.indices.begin(),entry.indices.end(),[&](int index){return size_t(index)<entry.original;}))
                 entry.model->markMaterialChanged();
             entry.images.clear();
         }
@@ -305,19 +300,15 @@ private:
         Model* model=nullptr;
         size_t original=0;
         std::vector<Image> images;
-        std::vector<size_t> indices;
+        std::vector<int> indices;
         uint64_t revision=0;
     };
     size_t reserveIndex(const Entry& entry,const Image& image)const{
-        if(recycleGraphSlots_&&image.proceduralGraphImage&&image.proceduralGraphPin&&lease_.validFor(device_)){
+        std::vector<int> free;
+        if(recycleGraphSlots_&&image.proceduralGraphImage&&image.proceduralGraphPin&&lease_.validFor(device_))
             for(size_t i=0;i<entry.original;++i)
-                if(reusableGraphSlot(entry.model->images[i],lease_.generation(),rollback_)&&
-                   std::find(entry.indices.begin(),entry.indices.end(),i)==entry.indices.end())return i;
-        }
-        size_t index=entry.original;
-        for(auto reserved:entry.indices)if(reserved>=entry.original)++index;
-        if(index>=size_t(std::numeric_limits<int>::max()))throw std::overflow_error("too many material images");
-        return index;
+                if(reusableGraphSlot(entry.model->images[i],lease_.generation(),rollback_))free.push_back(int(i));
+        return modelImagePlace(entry.original,free,entry.indices);
     }
     void checkDevice() const {
         if(lease_.device() && !lease_.validFor(device_))

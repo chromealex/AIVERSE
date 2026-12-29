@@ -89,30 +89,15 @@ inline std::optional<ForestMicroKey> nearestNereidMicroCell(
         return std::nullopt;
     const int64_t mx=q16(mouth.x)*100/kQ16One;
     const int64_t mz=q16(mouth.z)*100/kQ16One;
-    const int64_t cellCm=ForestDeadwoodResource::kMicroWaterCellCm;
-    const int64_t centerX=detail::floorDiv(mx,cellCm);
-    const int64_t centerZ=detail::floorDiv(mz,cellCm);
-    std::optional<ForestMicroKey> best;
-    uint64_t smallest=UINT64_MAX;
-    const int64_t radius=int64_t(settings.searchRadiusFineCells);
-    for(int64_t dz=-radius;dz<=radius;++dz)
-        for(int64_t dx=-radius;dx<=radius;++dx){
-            const int64_t x=centerX+dx,z=centerZ+dz;
-            const int64_t px=x*cellCm+cellCm/2;
-            const int64_t pz=z*cellCm+cellCm/2;
-            const int64_t vx=px-mx,vz=pz-mz;
-            const uint64_t distance=uint64_t(vx*vx+vz*vz);
-            const auto sample=waterAt(x,z,bodyKey);
-            validateForestMicroSample(sample);
-            if(!sample.submerged || sample.bodyKey!=bodyKey)continue;
-            const ForestMicroKey key{bodyKey,x,z};
-            validateForestMicroKey(key);
-            if(!best || distance<smallest ||
-               (distance==smallest && key<*best)){
-                best=key;smallest=distance;
-            }
-        }
-    return best;
+    const auto nearest=fledge::nearestWater(mx,mz,settings.searchRadiusFineCells,[&](int64_t x,int64_t z){
+        const auto sample=waterAt(x,z,bodyKey);
+        validateForestMicroSample(sample);
+        if(!sample.submerged || sample.bodyKey!=bodyKey)return false;
+        validateForestMicroKey({bodyKey,x,z});
+        return true;
+    });
+    if(!nearest)return std::nullopt;
+    return ForestMicroKey{bodyKey,nearest->first,nearest->second};
 }
 
 // Only NEREID-authored directed mouth topology may cross a body boundary.

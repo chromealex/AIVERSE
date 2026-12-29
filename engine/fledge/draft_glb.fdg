@@ -1,0 +1,100 @@
+// A draft that a program made (model_draft.fdg) as a .glb file, by glb_model.fdg. For models that stand still: skins, clips and bent shapes
+// are refused. In C++ the same is nemi::modeling::exportGlb of a render::Model.
+// GPU-TWIN: exempt: once for a file.
+use answer
+use game_data as data
+use glb_model
+use model_draft
+
+// The bytes of a PNG file.
+struct DraftPicture {
+	name: str
+	repeats, sharp: bool
+	png: str
+}
+
+fn _num(v: f32) -> data.Node = data.Node { kind: data.NUMBER, text: str(v), names: [], items: [] }
+fn _nums(all: [f32]) -> data.Node = answer.list(map(all, v => _num(v)))
+fn _ints(all: [int]) -> data.Node = answer.list(map(all, v => data.number_of(v)))
+
+fn _material(m: model_draft.Material) -> data.Node! {
+	if m.eye!=none||m.scatter!=none||m.mix!=none { fail("GLB export: a material of eyes, skin or grains") }
+	let j = data.new_object()
+	data.put(j, "name", data.text_of(m.name))
+	data.put(j, "colour", _nums([m.colour.x, m.colour.y, m.colour.z, m.colour.w]))
+	data.put(j, "metal", _num(m.metal))
+	data.put(j, "rough", _num(m.rough))
+	data.put(j, "glow", _nums([m.glow.x*m.glow_strength, m.glow.y*m.glow_strength, m.glow.z*m.glow_strength]))
+	let names = ["picture", "metalPicture", "normals", "occlusionPicture", "glowPicture"]
+	let pictures = [m.picture, m.metal_picture, m.normals, m.occlusion_picture, m.glow_picture]
+	for i in 0..len(names) { if pictures[i]>=0 { data.put(j, names[i], data.number_of(pictures[i])) } }
+	data.put(j, "bumps", _num(m.bumps))
+	data.put(j, "occlusion", _num(m.occlusion))
+	data.put(j, "cutoff", _num(m.cutoff))
+	data.put(j, "bothSides", answer.flag(m.both_sides))
+	data.put(j, "coloured", answer.flag(m.vertex_colours))
+	data.put(j, "through", _num(m.through))
+	data.put(j, "spread", _num(m.shadow_spread))
+	let blend = match m.alpha {
+		Opaque => ""
+		Mask => "mask"
+		Blend => "blend"
+		Add => "additive"
+		AddPlain => "additive-unweighted"
+	}
+	if blend!="" { data.put(j, "blend", data.text_of(blend)) }
+	if m.uv_at.x!=0.0||m.uv_at.y!=0.0||m.uv_size.x!=1.0||m.uv_size.y!=1.0||m.uv_turn!=0.0 {
+		data.put(j, "moved", _nums([m.uv_at.x, m.uv_at.y, m.uv_size.x, m.uv_size.y, m.uv_turn]))
+	}
+	return j
+}
+
+fn _mesh(m: model_draft.Mesh) -> data.Node! {
+	if len(m.bends)>0||len(m.joints)>0 { fail("GLB export: a mesh that bends") }
+	let parts = map(m.parts, p => answer.list([
+		data.number_of(p.first_index), data.number_of(p.indices), data.number_of(p.first_vertex), data.number_of(p.vertices), data.number_of(p.material),
+		data.number_of(0), data.number_of(0), data.new_list(), data.number_of(0)
+	]))
+	let levels = map(m.simpler, s => answer.list([data.number_of(s.mesh), _num(s.pixels)]))
+	return answer.object(["name", "parts", "levels", "weights", "shapes"], [data.text_of(m.name), answer.list(parts), answer.list(levels), data.new_list(), data.new_list()])
+}
+
+fn _node(d: model_draft.Draft, i: int) -> data.Node {
+	let n = d.nodes[i]
+	let children = filter(range(0, len(d.nodes)), k => d.nodes[k].parent==i)
+	return answer.list([
+		data.text_of(n.name), data.number_of(n.parent), data.number_of(n.mesh), data.number_of(-1), _nums([n.at.x, n.at.y, n.at.z]),
+		_nums([n.turn.x, n.turn.y, n.turn.z, n.turn.w]), _nums([n.size.x, n.size.y, n.size.z]), _ints(children), data.new_list()
+	])
+}
+
+fn write(d: model_draft.Draft, pictures: [DraftPicture]) -> [u8]! {
+	if len(d.skins)>0||len(d.clips)>0 { fail("GLB export: a model that moves") }
+	let images: [data.Node] = []
+	let bytes: [u8] = []
+	for p in pictures {
+		push(images, answer.list([data.text_of(p.name), data.number_of(p.repeats ? 1 : 0), data.number_of(p.sharp ? 1 : 0), data.number_of(len(bytes)), data.number_of(len(p.png))]))
+		for b in data.bytes_of(p.png) { push(bytes, b) }
+	}
+	let materials: [data.Node] = []
+	for m in d.materials { push(materials, _material(m)?) }
+	let meshes: [data.Node] = []
+	for m in d.meshes { push(meshes, _mesh(m)?) }
+	let doc = answer.object(["nodes", "images", "materials", "meshes"], [
+		answer.list(map(range(0, len(d.nodes)), i => _node(d, i))), answer.list(images), answer.list(materials), answer.list(meshes)
+	])
+	return glb_model.write(doc, glb_model.Lying { vertices: d.vertices, corners: d.indices, floats: [], pictures: bytes })?
+}
+
+test "a triangle as a file" {
+	let d = model_draft.draft()
+	for p in [vec3(0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0)] { push(d.vertices, model_draft.vertex(p, vec3(0.0, 0.0, 1.0))) }
+	for i in 0..3 { push(d.indices, i) }
+	push(d.materials, model_draft.material("m"))
+	let m = model_draft.mesh("t")
+	push(m.parts, model_draft.part_from(d, 0, 0, 0))
+	push(d.meshes, m)
+	push(d.nodes, model_draft.node("n", -1, 0))
+	let b = str(write(d, [DraftPicture { name: "p", repeats: true, sharp: false, png: "12345678" }])??[])
+	assert starts_with(b, "glTF")&&contains(b, "\"name\":\"t\"")&&contains(b, "12345678")
+}

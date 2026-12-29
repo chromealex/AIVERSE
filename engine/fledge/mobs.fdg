@@ -62,7 +62,7 @@ const HOME = 4
 
 const LATEST = 4294967295
 
-fn _way[T: real.Real](v: T) -> bool = !(v<real.whole(v, 0))&&!(real.whole(v, combat.FAR)<v)
+fn _way[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, combat.FAR))
 
 fn sound[T: real.Real](c: [long], n: [T]) -> bool {
 	let ways = _way(n[N_SEE])&&_way(n[N_LOSE])&&!(n[N_LOSE]<n[N_SEE])&&_way(n[N_STOP])&&_way(n[N_SWITCH])&&_way(n[N_INNER])&&_way(n[N_OUTER])
@@ -75,10 +75,10 @@ fn sound[T: real.Real](c: [long], n: [T]) -> bool {
 fn _placed[T: real.Real](x, y: T) -> bool {
 	let most = real.whole(x, combat.FAR)
 	let least = real.whole(x, -combat.FAR)
-	return !(x<least)&&!(most<x)&&!(y<least)&&!(most<y)
+	return real.in_range(x, least, most)&&real.in_range(y, least, most)
 }
 
-fn _wide[T: real.Real](r: T) -> bool = !(r<real.whole(r, 0))&&!(real.whole(r, combat.LARGEST)<r)
+fn _wide[T: real.Real](r: T) -> bool = real.in_range(r, real.whole(r, 0), real.whole(r, combat.LARGEST))
 
 fn _sound_input[T: real.Real](m: [long], x: [T], ids: [long], places: [T], near_ids: [long], near: [T]) -> bool {
 	if m[M_ID]<=0||!_placed(x[0], x[1])||!_placed(x[X_HOME], x[X_HOME+1])||!_placed(x[X_ANCHOR], x[X_ANCHOR+1])||!_wide(x[X_RADIUS]) { return false }

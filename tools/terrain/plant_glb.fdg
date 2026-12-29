@@ -1,0 +1,162 @@
+// Writes glTF in its binary form (.glb) for plants: named meshes that stand still, pictures inside the file and, for each point, how much
+// light reaches it, how freely it moves in the wind and how dry it is. glb_out.fdg has no such numbers.
+use amounts
+use encoding
+use fs
+use glb_out
+use tree_foliage
+
+struct PlantPart {
+	position, normal, uv, open, sway: [f32]
+	dry: [f32] // empty for trees
+	corners: [int]
+	material: int
+}
+
+struct PlantMesh {
+	name: str
+	parts: [PlantPart]
+}
+
+struct PlantPicture {
+	mime, name, bytes: str
+}
+
+struct PlantGlb {
+	meshes: [PlantMesh]
+	pictures: [PlantPicture]
+	materials: [str] // JSON
+	extras: str
+}
+
+// One part for each material of a mesh in centimetres; metres, y up.
+fn mesh_of(name: str, m: tree_foliage.Mesh, bark, leaves: int, dry: bool) -> PlantMesh {
+	let out = PlantMesh { name, parts: [] }
+	for kind in [tree_foliage.BARK, tree_foliage.LEAVES] {
+		let p = PlantPart { position: [], normal: [], uv: [], open: [], sway: [], dry: [], corners: [], material: kind==tree_foliage.LEAVES ? leaves : bark }
+		let place = array(len(m.points), -1)
+		for c in m.corners {
+			let v = m.points[c]
+			if v.material!=kind { continue }
+			if place[c]<0 {
+				place[c] = len(p.open)
+				let colour = long(v.colour)
+				for f in [v.at.x, v.at.y, v.at.z] { push(p.position, f*0.01) }
+				for f in [v.normal.x, v.normal.y, v.normal.z] { push(p.normal, f) }
+				push(p.uv, v.u)
+				push(p.uv, v.v)
+				push(p.open, f32(int(colour&255))/255.0)
+				push(p.sway, f32(int(colour>>24&255))/255.0)
+				if dry { push(p.dry, f32(int(colour>>8&255))/255.0) }
+			}
+			push(p.corners, place[c])
+		}
+		if len(p.corners)>0 { push(out.parts, p) }
+	}
+	return out
+}
+
+struct _File {
+	chunks: [str]
+	size: int
+	views, accessors: [str]
+}
+
+const _FLOAT = 5126
+const _INDEX = 5125
+const _POINTS = 34962 // targets of the parts of a buffer
+const _CORNERS = 34963
+
+fn _view(f: _File, bytes: str, target: int) -> int {
+	let gap = (4-f.size%4)%4
+	if gap>0 { push(f.chunks, "\0\0\0"[..gap]) }
+	f.size += gap
+	push(f.views, $"{{\"buffer\":0,\"byteOffset\":{f.size},\"byteLength\":{len(bytes)}"+(target==0 ? "" : $",\"target\":{target}")+"}")
+	push(f.chunks, bytes)
+	f.size += len(bytes)
+	return len(f.views)-1
+}
+
+fn _accessor(f: _File, bytes: str, parts, kind, target: int, more: str) -> int {
+	let view = _view(f, bytes, target)
+	let shape = parts==1 ? "SCALAR" : "VEC"+str(parts)
+	push(f.accessors, $"{{\"bufferView\":{view},\"componentType\":{kind},\"count\":{len(bytes)/4/parts},\"type\":\"{shape}\"{more}}}")
+	return len(f.accessors)-1
+}
+
+fn _floats(f: _File, all: [f32], parts: int, more: str) -> int {
+	let b: [u8] = array(4*len(all), 0)
+	glb_out.lay_floats(b, 0, all)
+	return _accessor(f, str(b), parts, _FLOAT, _POINTS, more)
+}
+
+// Exact, for viewers check it.
+fn _box(position: [f32]) -> str {
+	let low: [f32] = array(3, 1000000000.0)
+	let high: [f32] = array(3, -1000000000.0)
+	for i in 0..len(position) {
+		low[i%3] = min(low[i%3], position[i])
+		high[i%3] = max(high[i%3], position[i])
+	}
+	return $",\"min\":[{low[0]},{low[1]},{low[2]}],\"max\":[{high[0]},{high[1]},{high[2]}]"
+}
+
+fn _part(f: _File, p: PlantPart) -> str {
+	var a = $"\"POSITION\":{_floats(f, p.position, 3, _box(p.position))}"
+	a += $",\"NORMAL\":{_floats(f, p.normal, 3, "")}"
+	a += $",\"TEXCOORD_0\":{_floats(f, p.uv, 2, "")}"
+	a += $",\"_OPEN\":{_floats(f, p.open, 1, "")}"
+	a += $",\"_SWAY\":{_floats(f, p.sway, 1, "")}"
+	if len(p.dry)>0 { a += $",\"_DRY\":{_floats(f, p.dry, 1, "")}" }
+	let b: [u8] = array(4*len(p.corners), 0)
+	glb_out.lay_ints(b, 0, p.corners)
+	return $"{{\"attributes\":{{{a}}},\"indices\":{_accessor(f, str(b), 1, _INDEX, _CORNERS, "")},\"material\":{p.material}}}"
+}
+
+fn bytes_of(g: PlantGlb) -> str {
+	let f = _File { chunks: [], size: 0, views: [], accessors: [] }
+	let meshes: [str] = []
+	let nodes: [str] = []
+	for i in 0..len(g.meshes) {
+		let m = g.meshes[i]
+		push(meshes, $"{{\"name\":\"{m.name}\",\"primitives\":[{join(map(m.parts, p => _part(f, p)), ",")}]}}")
+		push(nodes, $"{{\"name\":\"{m.name}\",\"mesh\":{i}}}")
+	}
+	let images: [str] = []
+	let textures: [str] = []
+	for i in 0..len(g.pictures) {
+		let p = g.pictures[i]
+		push(images, $"{{\"mimeType\":\"{p.mime}\",\"name\":\"{p.name}\",\"bufferView\":{_view(f, p.bytes, 0)}}}")
+		push(textures, $"{{\"source\":{i},\"sampler\":0}}")
+	}
+	let gap = (4-f.size%4)%4
+	if gap>0 { push(f.chunks, "\0\0\0"[..gap]) }
+	f.size += gap
+	var text = $"{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"Nemi TerraWeave\",\"extras\":{g.extras}}},\"scene\":0,\"scenes\":[{{\"nodes\":["
+	text += join(map(range(0, len(nodes)), i => str(i)), ",")+"]}],\"nodes\":["+join(nodes, ",")+"],\"meshes\":["+join(meshes, ",")
+	text += "],\"materials\":["+join(g.materials, ",")+"],\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987}]"
+	if len(images)>0 { text += ",\"images\":["+join(images, ",")+"],\"textures\":["+join(textures, ",")+"]" }
+	text += ",\"accessors\":["+join(f.accessors, ",")+"],\"bufferViews\":["+join(f.views, ",")+$"],\"buffers\":[{{\"byteLength\":{f.size}}}]}}"
+	while len(text)%4!=0 { text += " " }
+	let words = [long(0x46546C67), 2, 28+long(len(text))+long(f.size), len(text), 0x4E4F534A]
+	return join(map(words, w => encoding.u32_le(w)), "")+text+encoding.u32_le(f.size)+encoding.u32_le(0x004E4942)+join(f.chunks, "")
+}
+
+test "a plant in a file" {
+	let g = PlantGlb {
+		meshes: [
+			PlantMesh {
+				name: "a",
+				parts: [
+					PlantPart {
+						position: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.5, 0.0], normal: array(9, 0.0), uv: array(6, 0.0), open: array(3, 1.0), sway: array(3, 1.0), dry: [],
+						corners: [0, 1, 2], material: 0
+					}
+				]
+			}
+		],
+		pictures: [PlantPicture { mime: "image/png", name: "p", bytes: "12345" }], materials: ["{}"], extras: "{}"
+	}
+	let b = bytes_of(g)
+	assert starts_with(b, "glTF")&&len(b)%4==0&&contains(b, "\"max\":[1,1.5,0]")&&contains(b, "\"byteLength\":5}")
+}

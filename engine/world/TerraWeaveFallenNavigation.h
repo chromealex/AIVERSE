@@ -6,7 +6,6 @@
 #include "engine/world/TerraWeaveNavMeshBridge.h"
 #include "engine/spatial/SortedCellGrid.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -108,30 +107,9 @@ captureFallenNavigation(const FallenPlantPhysics& falling,
         if(!scene.valid(item.body))continue;
         const b3Vec3 p=scene.position(item.body);
         const b3Quat q=scene.rotation(item.body);
-        const double x=double(p.x)*100.0,z=double(p.z)*100.0;
-        const double halfLength=double(item.heightCm)*
-                                item.modelScalePermille/2000.0;
-        const double ax=2.0*(double(q.v.x)*q.v.y-double(q.s)*q.v.z);
-        const double az=2.0*(double(q.v.y)*q.v.z+double(q.s)*q.v.x);
-        if(!std::isfinite(x) || !std::isfinite(z) ||
-           !std::isfinite(ax) || !std::isfinite(az) ||
-           !std::isfinite(halfLength) || halfLength>50000)
-            throw std::invalid_argument("TerraWeave invalid fallen body pose");
-        const int64_t extentX=int64_t(
-            std::ceil(std::min(1.0,std::abs(ax))*halfLength))+
-            clearanceCm;
-        const int64_t extentZ=int64_t(
-            std::ceil(std::min(1.0,std::abs(az))*halfLength))+
-            clearanceCm;
-        const int64_t cx=int64_t(std::llround(x));
-        const int64_t cz=int64_t(std::llround(z));
-        if(cx<=-kWorldLimitCm+extentX ||
-           cx>= kWorldLimitCm-extentX ||
-           cz<=-kWorldLimitCm+extentZ ||
-           cz>= kWorldLimitCm-extentZ)
-            throw std::out_of_range("TerraWeave fallen body navigation extent");
-        obstacles.push_back({item.id,{
-            cx-extentX,cz-extentZ,cx+extentX+1,cz+extentZ+1}});
+        const auto [x0,z0,x1,z1]=fledge::fallenGround({p.x,p.y,p.z},{q.v.x,q.v.y,q.v.z,q.s},
+            item.heightCm,item.modelScalePermille,clearanceCm);
+        obstacles.push_back({item.id,{x0,z0,x1,z1}});
     }
     auto snapshot=std::make_shared<FallenNavigationSnapshot>();
     snapshot->build(std::move(obstacles));

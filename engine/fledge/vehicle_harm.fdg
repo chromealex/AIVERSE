@@ -43,7 +43,7 @@ const S_DISABLED = 1
 fn _within[T: real.Real](n: [T], at, many: int, most: long) -> bool {
 	let high = real.whole(n[at], most)
 	let low = real.whole(n[at], -most)
-	for i in at..at+many { if n[i]<low||high<n[i] { return false } }
+	for i in at..at+many { if !real.in_range(n[i], low, high) { return false } }
 	return true
 }
 
@@ -55,7 +55,7 @@ fn sound[T: real.Real](z: Zones[T]) -> bool {
 		let zero = real.whole(z.n[a], 0)
 		if z.words[a]<=0||i>0&&z.words[a]<=z.words[a-z.step]||z.words[a+Z_HEALTH]<=0||z.words[a+Z_HEALTH]>MOST_HEALTH||!_within(z.n, a+Z_MIDDLE, 6, LARGEST) { return false }
 		for k in 0..3 { if !(zero<z.n[a+Z_HALF+k]) { return false } }
-		if z.n[a+Z_ARMOUR]<zero||real.whole(zero, 100)<z.n[a+Z_ARMOUR] { return false }
+		if !real.in_range(z.n[a+Z_ARMOUR], zero, real.whole(zero, 100)) { return false }
 	}
 	var before: long = -1
 	var same = 0
@@ -116,7 +116,7 @@ fn step[T: real.Real](z: Zones[T], health, s: [long], harm: [long], h: [T]) -> [
 	let order = array(many, 0)
 	for i in 0..many {
 		let a = HARM*i
-		if harm[a]<=0||harm[a+H_ZONE]<0||harm[a+H_AMOUNT]< -MOST_HEALTH||harm[a+H_AMOUNT]>MOST_HEALTH||!_within(h, a+H_POINT, 3, FAR) { return [] }
+		if harm[a]<=0||harm[a+H_ZONE]<0||harm[a+H_AMOUNT]<-MOST_HEALTH||harm[a+H_AMOUNT]>MOST_HEALTH||!_within(h, a+H_POINT, 3, FAR) { return [] }
 		var k = i
 		while k>0&&harm[HARM*order[k-1]]>harm[a] {
 			order[k] = order[k-1]

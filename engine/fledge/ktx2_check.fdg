@@ -1,0 +1,65 @@
+// KTX2 files whose pictures somebody else unpacks, Basis Universal for one (engine/render/Ktx2Transcode.h): what the head says, and whether what
+// came out of it is a whole texture of that kind.
+use texture_blocks as blocks
+use texture_files as files
+
+const MOST_BYTES: long = 536870912
+
+value struct Ktx2Source {
+	width, height, depth: int
+	layers, faces, levels: int
+	line, volume: bool
+	basis: bool // packed in a way that the engine does not read by itself
+}
+
+fn inspect(b: [u8]) -> Ktx2Source! {
+	if len(b)<80||long(len(b))>MOST_BYTES||!files.is_ktx2(b) { fail("KTX2: invalid signature or container size budget") }
+	let format = blocks.low_first(b, 12)
+	let width = blocks.low_first(b, 20)
+	let height = blocks.low_first(b, 24)
+	let depth = blocks.low_first(b, 28)
+	let layers = blocks.low_first(b, 32)
+	let faces = blocks.low_first(b, 36)
+	let levels = max(blocks.low_first(b, 40), long(1))
+	let packing = blocks.low_first(b, 44)
+	let line = height==0
+	let volume = depth>0
+	if packing>2||packing==1&&format!=0 { fail("KTX2: contradictory or unsupported supercompression") }
+	let most = files.LARGEST
+	if width<1||width>most||height>most||depth>most||layers>2048||faces!=1&&faces!=6||line&&(volume||faces!=1||layers>1)||
+		volume&&(faces!=1||layers>1)||faces==6&&(line||width!=height) { fail("KTX2: invalid header dimensions/texture topology") }
+	let end = 80+levels*24
+	if levels>files.chain(int(max(width, max(height, depth))))||end>len(b) { fail("KTX2: invalid or truncated level index") }
+	let size = u64(len(b))
+	for level in 0..int(levels) {
+		let from = files.index(b, level, 0)
+		let packed = files.index(b, level, 1)
+		let whole = files.index(b, level, 2)
+		if from<u64(end)||from>size||packed==u64(0)||packed>size-from||whole==u64(0)||whole>u64(MOST_BYTES) {
+			fail("KTX2: level payload/index out of bounds")
+		}
+	}
+	return Ktx2Source { width: int(width), height: int(max(height, long(1))), depth: int(max(depth, long(1))), layers: int(max(layers, long(1))),
+		faces: int(faces), levels: int(levels), line, volume, basis: format==0||packing==1 }
+}
+
+// `t.levels` does not count here: `sizes` are the bytes of all levels. `known`: whether the format is one of render::BlockFormat.
+fn check(t: Ktx2Source, format: blocks.Format, known: bool, sizes: [long]) -> ! {
+	let most = files.LARGEST
+	let sides = t.width>=1&&t.height>=1&&t.depth>=1&&t.width<=most&&t.height<=most&&t.depth<=most
+	let one = t.faces==1&&t.layers==1
+	if !known||!sides||t.layers<1||t.layers>2048||t.faces!=1&&t.faces!=6||t.volume&&(t.line||!one)||t.line&&(t.height!=1||t.depth!=1||!one)||
+		t.depth>1&&!one||t.faces==6&&(t.width!=t.height||t.depth!=1)||len(sizes)==0 {
+		fail("KTX2 transcoder: invalid dimensions, topology or format")
+	}
+	if len(sizes)>files.chain(max(t.width, max(t.height, t.depth))) { fail("KTX2 transcoder: invalid mip chain") }
+	var all: long = 0
+	for level in 0..len(sizes) {
+		let picture = blocks.size(format, max(1, t.width>>level), max(1, t.height>>level))
+		let pictures = long(t.layers)*t.faces*max(1, t.depth>>level)
+		if picture>MOST_BYTES/pictures { fail("KTX2 transcoder: invalid mip byte stride") }
+		let bytes = picture*pictures
+		if sizes[level]!=bytes||all>MOST_BYTES-bytes { fail("KTX2 transcoder: mip payload size/budget mismatch") }
+		all += bytes
+	}
+}

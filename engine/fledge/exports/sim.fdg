@@ -5,10 +5,12 @@ use anatomy
 use anatomy_file
 use anatomy_hits
 use animals
+use area_marks
 use attention
 use bearing
 use bignum/huge
 use boats
+use body_rules
 use body_scene_file
 use boss_brain
 use boss_fight
@@ -78,6 +80,7 @@ use handling
 use heat
 use herds
 use hero_match
+use homing_shots
 use house_kit
 use house_rows
 use house_sign
@@ -96,6 +99,7 @@ use liquid
 use liquid_flip
 use liquid_lattice
 use liquid_mesh
+use local_pull
 use locomotion
 use magnets
 use match_rounds
@@ -199,6 +203,7 @@ use small_stories
 use small_talk
 use smart_places
 use snow
+use snow_loads
 use snow_tracks
 use snow_volume
 use society
@@ -1648,6 +1653,17 @@ fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], 
 @export(nemi_fdg_motor_wish_float) fn motor_wish_float(v: space.Three[real.Float], yaw: real.Float) -> space.Three[real.Float] = root_motor.wish(v, yaw)
 @export(nemi_fdg_motor_fair) fn motor_fair(moved, wished: space.Three[real.Fix]) -> bool = root_motor.fair(moved, wished)
 @export(nemi_fdg_motor_fair_float) fn motor_fair_float(moved, wished: space.Three[real.Float]) -> bool = root_motor.fair(moved, wished)
+
+// What the scene of rigid bodies lets in: body_rules.fdg for engine/physics.
+@export(nemi_fdg_body_straight) fn body_straight(q: [vec4]) -> bool = body_rules.straight(q)
+@export(nemi_fdg_body_possible) fn body_possible(b: body_rules.BodyAsked) -> bool = body_rules.possible(b)
+@export(nemi_fdg_body_mesh) fn body_mesh(points: [vec3], corners: [int], least: f32) -> bool = body_rules.mesh(points, corners, least)
+@export(nemi_fdg_body_pushed) fn body_pushed(p: body_rules.PushAsked, blow: [vec3]) -> bool = body_rules.pushed(p, blow)
+@export(nemi_fdg_body_firsts) fn body_firsts(hits: [body_rules.RayFound]) -> [int] = body_rules.firsts(hits)
+@export(nemi_fdg_body_weather) fn body_weather(wind, pull, own: space.Three[real.Fix], mass, falls: real.Fix) -> space.Three[real.Fix] = body_rules.weather(wind, pull, own, mass, falls)
+@export(nemi_fdg_body_weather_float) fn body_weather_float(wind, pull, own: space.Three[real.Float], mass, falls: real.Float) -> space.Three[real.Float] = body_rules.weather(wind, pull, own, mass, falls)
+@export(nemi_fdg_body_magnet_limit) fn body_magnet_limit(mass, faster: f64, others: long, own: f64) -> f64 = body_rules.magnet_limit(mass, faster, others, own)
+@export(nemi_fdg_body_reconcile) fn body_reconcile(wanted, held: [body_rules.BoxWish], order: [int], gone: [bool]) -> bool = body_rules.reconcile(wanted, held, order, gone)
 
 // Figures that move as others: figure_map.fdg, lipsync.fdg and traversal.fdg for engine/animation and libraries/include/nemilib/animation.
 @export(nemi_fdg_figure_map) fn figure_map_all(pairs: [figure_map.FigurePair], choice: figure_map.FigureChoice, source, target, from: [pose.Row], to: [pose.Row]) -> int {
@@ -3656,3 +3672,34 @@ fn _deaf(what, row: int, key, value: str) {}
 @export(nemi_fdg_area_inside_float) fn area_inside_float(x, z: real.Float, centre_x, centre_z, half_x, half_z: long) -> bool = region_places.inside(x, z, centre_x, centre_z, half_x, half_z)
 @export(nemi_fdg_area_way_float) fn area_way_float(frame: [real.Float], radius, x, z: real.Float, out: [real.Float]) -> bool = region_places.ground_way(frame, radius, x, z, out)
 @export(nemi_fdg_water_drift_float) fn water_drift_float(up, flow: [real.Float], cells: [int], ways: [real.Float], speed: [long]) -> int = region_places.drift(up, flow, cells, ways, speed)
+
+// What people do once they know something, flames and layers of gas, the pull on grains and soft bodies: society.fdg, aether.fdg, local_pull.fdg.
+@export(nemi_fdg_society_sound_trigger) fn society_sound_trigger(t: society.SocietyTrigger) -> bool = society.sound_trigger(t)
+@export(nemi_fdg_society_knows) fn society_knows(mode: int, knowledge, topics: u64) -> bool = society.knows(mode, knowledge, topics)
+@export(nemi_fdg_society_may_react) fn society_may_react(triggers: [society.SocietyTrigger], slot: [int], owner: [ecs.Entity], people: [society.SocietyPerson], tick: long) -> int = society.may_react(triggers, ecs.Column { slot, owner, data: people }, tick)
+@export(nemi_fdg_society_react) fn society_react(triggers: [society.SocietyTrigger], slot: [int], owner: [ecs.Entity], people: [society.SocietyPerson], tick: long) { society.react(triggers, ecs.Column { slot, owner, data: people }, tick) }
+@export(nemi_fdg_aether_burning) fn aether_burning(lit: [ecs.Entity], fires: [aether.GasFire], slot: [int], owner: [ecs.Entity], cells: [aether.GasCell], danger_slot: [int], danger_owner: [ecs.Entity], dangers: [real.Fix], tick: u64, who, where: [int]) -> int = aether.burning(ecs.Column { slot: [], owner: lit, data: fires }, ecs.Column { slot, owner, data: cells }, ecs.Column { slot: danger_slot, owner: danger_owner, data: dangers }, tick, who, where)
+@export(nemi_fdg_aether_burn) fn aether_burn(lit: [ecs.Entity], fires: [aether.GasFire], cells: [aether.GasCell], danger_slot: [int], danger_owner: [ecs.Entity], dangers: [real.Fix], tick: u64, who, where: [int]) { aether.burn(ecs.Column { slot: [], owner: lit, data: fires }, cells, ecs.Column { slot: danger_slot, owner: danger_owner, data: dangers }, tick, who, where) }
+@export(nemi_fdg_aether_leans) fn aether_leans(from, to: [int], cap: [long], owner: [ecs.Entity], body: [int], stands: [real.Fix], warm: [u8], rules, out: [long]) -> bool = aether.leans(processes.Ways { from, to, cap, lean: [] }, owner, body, stands, warm, rules, out)
+@export(nemi_fdg_aether_drives) fn aether_drives(from, to, lean: long) -> long = aether.drives(from, to, lean)
+@export(nemi_fdg_pull_sound) fn pull_sound(v: [real.Fix]) -> bool = local_pull.sound(space.Three { x: v[0], y: v[1], z: v[2] })
+@export(nemi_fdg_pull_falls) fn pull_falls(v: [real.Fix], calm: real.Fix) -> int = local_pull.falls(space.Three { x: v[0], y: v[1], z: v[2] }, calm)
+@export(nemi_fdg_pull_push) fn pull_push(v: [real.Fix], scale: real.Fix, out: [long]) -> bool = local_pull.push(space.Three { x: v[0], y: v[1], z: v[2] }, scale, out)
+
+// Shots that go to their aim without physics, things that roll, areas shown on the ground, bodies on snow: homing_shots.fdg, area_marks.fdg, snow_loads.fdg.
+@export(nemi_fdg_homing_step) fn homing_step(n: [real.Fix], w: [u32], b: [u8]) -> int = homing_shots.step(homing_shots.Shots { n, w, b }, 0)
+@export(nemi_fdg_homing_fly) fn homing_fly(n: [real.Fix], w: [u32], b: [u8], owner: [ecs.Entity], gone, landed, many: [int]) { homing_shots.fly(homing_shots.Shots { n, w, b }, owner, gone, landed, many) }
+@export(nemi_fdg_homing_in_order) fn homing_in_order(owner: [ecs.Entity], list: [int], many: int) { homing_shots.in_order(owner, list, many) }
+@export(nemi_fdg_homing_bounce) fn homing_bounce(n: [real.Fix], part: real.Fix, out: [real.Fix]) { homing_shots.bounce(n, part, out) }
+@export(nemi_fdg_area_marks) fn area_marks_of(kind: int, n: [f32], ground, done: f32, below, above: u32, parts: int) -> [area_marks.AreaMarkPoint] = area_marks.marks(kind, n, ground, done, below, above, parts)
+@export(nemi_fdg_snow_loads) fn snow_loads_of(normals, ups: [real.Fix], impulses: [f32], column: [long], place: [int], area: [long], rate, wants: long, out, covered: [long]) -> int = snow_loads.gather(normals, ups, impulses, column, place, area, rate, wants, out, covered)
+@export(nemi_fdg_aether_burning_float) fn aether_burning_float(lit: [ecs.Entity], fires: [aether.GasFire], slot: [int], owner: [ecs.Entity], cells: [aether.GasCell], danger_slot: [int], danger_owner: [ecs.Entity], dangers: [real.Float], tick: u64, who, where: [int]) -> int = aether.burning(ecs.Column { slot: [], owner: lit, data: fires }, ecs.Column { slot, owner, data: cells }, ecs.Column { slot: danger_slot, owner: danger_owner, data: dangers }, tick, who, where)
+@export(nemi_fdg_aether_burn_float) fn aether_burn_float(lit: [ecs.Entity], fires: [aether.GasFire], cells: [aether.GasCell], danger_slot: [int], danger_owner: [ecs.Entity], dangers: [real.Float], tick: u64, who, where: [int]) { aether.burn(ecs.Column { slot: [], owner: lit, data: fires }, cells, ecs.Column { slot: danger_slot, owner: danger_owner, data: dangers }, tick, who, where) }
+@export(nemi_fdg_aether_leans_float) fn aether_leans_float(from, to: [int], cap: [long], owner: [ecs.Entity], body: [int], stands: [real.Float], warm: [u8], rules, out: [long]) -> bool = aether.leans(processes.Ways { from, to, cap, lean: [] }, owner, body, stands, warm, rules, out)
+@export(nemi_fdg_pull_sound_float) fn pull_sound_float(v: [real.Float]) -> bool = local_pull.sound(space.Three { x: v[0], y: v[1], z: v[2] })
+@export(nemi_fdg_pull_falls_float) fn pull_falls_float(v: [real.Float], calm: real.Float) -> int = local_pull.falls(space.Three { x: v[0], y: v[1], z: v[2] }, calm)
+@export(nemi_fdg_pull_push_float) fn pull_push_float(v: [real.Float], scale: real.Float, out: [long]) -> bool = local_pull.push(space.Three { x: v[0], y: v[1], z: v[2] }, scale, out)
+@export(nemi_fdg_homing_step_float) fn homing_step_float(n: [real.Float], w: [u32], b: [u8]) -> int = homing_shots.step(homing_shots.Shots { n, w, b }, 0)
+@export(nemi_fdg_homing_fly_float) fn homing_fly_float(n: [real.Float], w: [u32], b: [u8], owner: [ecs.Entity], gone, landed, many: [int]) { homing_shots.fly(homing_shots.Shots { n, w, b }, owner, gone, landed, many) }
+@export(nemi_fdg_homing_bounce_float) fn homing_bounce_float(n: [real.Float], part: real.Float, out: [real.Float]) { homing_shots.bounce(n, part, out) }
+@export(nemi_fdg_snow_loads_float) fn snow_loads_of_float(normals, ups: [real.Float], impulses: [f32], column: [long], place: [int], area: [long], rate, wants: long, out, covered: [long]) -> int = snow_loads.gather(normals, ups, impulses, column, place, area, rate, wants, out, covered)

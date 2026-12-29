@@ -52,7 +52,7 @@
     "docs/features/material-techniques.json",
     "docs/models.md",
     "engine/render/MaterialTechnique.h",
-    "engine/render/MaterialTechniqueData.h",
+    "engine/fledge/model_batching.fdg",
     "engine/render/Model.cpp",
     "engine/render/Model.h",
     "engine/render/ModelMerge.cpp",
