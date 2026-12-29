@@ -707,3 +707,17 @@ The story waits for a reply or expiry without spending a dialogue grant.
 A permitted response adds 10,000 to one legal choice before local scoring.
 The direct decoder cases in `gather_story_test.fdg` run offline. The
 example's command ID overlaps the live-edit reservation in both hosts.
+
+## Community host recording and replay
+
+Port the offline file path in CommunityLlmHost.cpp through the shared
+replay codec. Keep the local reply command filter, the 100,000 tick bound,
+all checkpoint checks and the final checksum. Test file recording,
+refusal and mismatch diagnostics without starting a transport.
+
+`game/community_replay` records after successful ticks and writes the
+executed commands from the match. Playback opens the recorded rules and
+map through `community_session.make`, without initializing a spool.
+An incompatible input or unexpected command returns 2. A wrong or
+unvisited checksum returns 1. Run
+`python3 tools/fledge/module_tests.py community_replay`.

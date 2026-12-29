@@ -1,0 +1,104 @@
+// CommunityLlmHost.cpp offline path. These tests use no provider or spool.
+use fs
+use game/ai_llm_bridge as bridge
+use game/community_replay as files
+use game/community_session as session
+use game/gather_lab
+use game/match_run as run
+use game/pairs
+use game/replay
+use game_data as data
+use process
+
+const BUILD = "test-community"
+
+fn _record(file: str) -> replay.Replay! {
+	let root = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"
+	let source = root+"rules.json"
+	let doc = data.parse(fs.read(source,0,fs.info(source)?.size)?)?
+	let cfg = data.member(data.member(doc,"nativeModules").items[0],"config")
+	data.put(data.member(cfg,"community"),"llmReplyTicks",data.number_of(2))
+	let rules = fs.dir(file)+"/rules.json"
+	fs.write(rules,data.write(doc))?
+	let s = session.make(rules,root+"maps/gather.json",29,20,2)?
+	let lab = session.live(s)?
+	let m = s.played.run
+	let rep = files.begin(m,rules,root+"maps/gather.json",BUILD)
+	assert rep.module=="game"&&rep.tick_rate==20&&rep.seed==29&&rep.delay==2
+	assert run.step(m)
+	files.observe(rep,m)
+	// A recorded local reply with no pending request has no effect.
+	let actor = lab.c.l.agents[0].actor
+	let c = pairs.the(bridge.reply(gather_lab.REPLY,actor,1,1,1,2))
+	assert session.submit(lab,c,21)
+	for _ in 1..21 {
+		assert run.step(m)
+		files.observe(rep,m)
+	}
+	let result = files.save(rep,m,file,1)
+	assert result.code==0&&result.error==""&&result.out=="Recorded 1 commands, submitted 1; replay: "+file
+	assert rep.end==21&&len(rep.sums)==1&&rep.sums[0].tick==20&&rep.last_sum==run.checksum(m)
+	assert rep.commands[0].tick==2&&rep.commands[0].seq==1
+	assert files.save(rep,m,fs.dir(file),1).error=="Cannot save replay"
+	return rep
+}
+
+fn _play(file: str, rep: replay.Replay) -> files.Reply! {
+	fs.write(file,str(replay.encode(rep)))?
+	return files.play(file,BUILD)
+}
+
+test "community replay checks every recorded checkpoint and the final digest" {
+	let root = fs.temp_dir()?
+	let file = root+"/review.rpl"
+	let rep = _record(file)?
+	let ok = files.play(file,BUILD)
+	assert ok.code==0&&ok.out=="Replay OK: 21 ticks"&&ok.error==""
+	rep.sums[0].value = rep.sums[0].value^1
+	let bad = _play(file,rep)?
+	assert bad.code==1&&bad.out==""&&bad.error=="Replay mismatch at 20"
+	rep.sums[0].value = rep.sums[0].value^1
+	rep.last_sum = rep.last_sum^1
+	let wrong = _play(file,rep)?
+	assert wrong.code==1&&wrong.out=="Replay MISMATCH: 21 ticks"&&wrong.error==""
+	rep.last_sum = rep.last_sum^1
+	push(rep.sums,replay.Sum { tick:22,value:0 })
+	assert _play(file,rep)?.code==1
+	fs.remove(root)?
+}
+
+test "community replay refuses unrelated input and unsequenced or out of range commands" {
+	let root = fs.temp_dir()?
+	let file = root+"/local.rpl"
+	assert files.play(file,BUILD).error=="Replay input refused: cannot open "+file
+	fs.write(file,"bad")?
+	assert files.play(file,BUILD).error=="Replay input refused: not a replay file"
+	let rep = _record(file)?
+	let c = rep.commands[0]
+	let message = "Unexpected command in local LLM replay"
+	c.player = 1
+	assert _play(file,rep)?.error==message
+	c.player = 0
+	c.type_ = 1
+	assert _play(file,rep)?.error==message
+	c.type_ = gather_lab.REPLY
+	c.tick = rep.end
+	assert _play(file,rep)?.error==message
+	c.tick = 2
+	c.seq = 0
+	assert _play(file,rep)?.error==message
+	c.seq = 1
+	rep.data_sum = rep.data_sum^1
+	assert _play(file,rep)?.error=="Replay input refused: "
+	rep.data_sum = rep.data_sum^1
+	rep.module = "voxel"
+	assert _play(file,rep)?.error=="Replay input refused: "
+	rep.module = "game"
+	rep.end = 100001
+	assert _play(file,rep)?.error=="Replay input refused: "
+	rep.end = 21
+	rep.floats = !rep.floats
+	let mode = _play(file,rep)?
+	assert mode.code==2&&starts_with(mode.error,"Replay input refused: replay was recorded in the ")
+	fs.remove(root)?
+}
