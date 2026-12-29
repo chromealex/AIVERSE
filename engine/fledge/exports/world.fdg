@@ -1,4 +1,14 @@
 // C functions of the parts that belong to game logic and the world.
+use cave_body
+use cave_chart
+use cave_field
+use cave_hole
+use cave_index
+use cave_mesh
+use cave_rim
+use cave_seam
+use city_fill
+use city_plan
 use dead_wood
 use earthworks
 use flood
@@ -10,10 +20,14 @@ use grass_tuft
 use horizon
 use land
 use leaf
+use map_fill
 use map_ground
+use map_join
 use map_noise
 use map_shape
 use mountains
+use planet_fill
+use planet_land
 use plant_far
 use plant_macro
 use plant_soil
@@ -592,4 +606,210 @@ fn view_of(s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, heigh
 @export(nemi_fdg_map_share) fn map_share(list: [int], share: int) -> int {
 	sort(list)
 	return map_ground.share_of(list, share)
+}
+// Lists of the ground of a map are changed in place; what comes back is of join.
+@export(nemi_fdg_map_join) fn map_joined(
+	m: map_ground.MapFold, foot: map_join.MapFooting, letters, cells, levels: [u8], heights, starts: [int], r: map_join.MapRepair
+) -> [int] = map_join.join(map_join.land(m, foot, letters, cells, levels, heights), starts, r)
+@export(nemi_fdg_map_frame) fn map_frame(m: map_ground.MapFold, start: map_ground.MapPlace, x, y: long, whole: bool) -> long {
+	return map_fill.frame(m, start, x, y, whole)
+}
+@export(nemi_fdg_map_fill) fn map_filled(
+	m: map_ground.MapFold, foot: map_join.MapFooting, letters, cells, levels: [u8], heights: [int], p: map_fill.FillPlan, types: [map_fill.FillType],
+	starts: [map_ground.MapPlace], ways: [int], biomes: [u8], items: [map_fill.FillItem], sorts: [map_fill.FillSort], places: [map_fill.FillPlace],
+	fields: [map_fill.FillField], spawns: [int]
+) -> [map_fill.FillEvent] {
+	let l = map_join.land(m, foot, letters, cells, levels, heights)
+	let out = map_fill.fill(l, p, types, starts, ways, biomes, items, sorts, places, fields, spawns)
+	if !p.anywhere&&len(starts)>1&&!map_fill.clear_ways(l, types, starts, out) {
+		push(out, map_fill.FillEvent { what: map_fill.SHUT, kind: 0, owner: 0, from: 0, cx: 0, cy: 0, x: 0, y: 0, gone: false })
+	}
+	return out
+}
+@export(nemi_fdg_map_dug_ways) fn map_dug_ways(
+	m: map_ground.MapFold, foot: map_join.MapFooting, letters, cells, levels: [u8], heights: [int], starts: [map_ground.MapPlace], things: [map_fill.FillBlock]
+) -> [u8] = map(map_fill.dug_ways(map_join.land(m, foot, letters, cells, levels, heights), starts, things), ok => ok ? 1 : 0)
+@export(nemi_fdg_map_neighbours) fn map_neighbours(places: [map_ground.MapPlace]) -> [int] = map_fill.neighbours(places)
+@export(nemi_fdg_map_lands) fn map_lands(m: map_ground.MapFold, cells: [u8], seed: u64, starts: [map_ground.MapPlace], each: int) -> [int] {
+	return map_fill.lands(m, cells, seed, starts, each)
+}
+
+// Planets made from a seed. The ground goes into the last three lists; what comes back is of make in planet_land and planet_fill.
+fn _planet_made[T: real.Real](
+	like: T, r: planet_land.PlanetRelief, a: planet_land.PlanetAir, side, players, base: int, heights: [int], cells, biomes: [u8]
+) -> [long] {
+	let p = planet_land.planet(side, like)
+	let out = planet_land.make(p, r, a, players, base)
+	for i in 0..len(heights) { heights[i] = p.heights[i] }
+	for i in 0..len(cells) {
+		cells[i] = p.cells[i]
+		biomes[i] = p.biomes[i]
+	}
+	return out
+}
+@export(nemi_fdg_planet_make) fn planet_make(
+	r: planet_land.PlanetRelief, a: planet_land.PlanetAir, side, players, base: int, heights: [int], cells, biomes: [u8]
+) -> [long] = _planet_made(real.Fix { raw: 0 }, r, a, side, players, base, heights, cells, biomes)
+@export(nemi_fdg_world_make) fn world_make(
+	w: planet_fill.WorldPlan, bodies: [planet_fill.WorldBody], reliefs: [planet_land.PlanetRelief], airs: [planet_land.PlanetAir], types: [map_fill.FillType],
+	items: [map_fill.FillItem], sorts: [planet_fill.WorldSort], places: [map_fill.FillPlace], rich, heights: [int], cells, biomes: [u8]
+) -> [planet_fill.WorldEvent] = planet_fill.make(w, real.Fix { raw: 0 }, bodies, reliefs, airs, types, items, sorts, places, rich, heights, cells, biomes)
+@export(nemi_fdg_planet_make_float) fn planet_make_float(
+	r: planet_land.PlanetRelief, a: planet_land.PlanetAir, side, players, base: int, heights: [int], cells, biomes: [u8]
+) -> [long] = _planet_made(real.Float { v: 0.0 }, r, a, side, players, base, heights, cells, biomes)
+@export(nemi_fdg_world_make_float) fn world_make_float(
+	w: planet_fill.WorldPlan, bodies: [planet_fill.WorldBody], reliefs: [planet_land.PlanetRelief], airs: [planet_land.PlanetAir], types: [map_fill.FillType],
+	items: [map_fill.FillItem], sorts: [planet_fill.WorldSort], places: [map_fill.FillPlace], rich, heights: [int], cells, biomes: [u8]
+) -> [planet_fill.WorldEvent] = planet_fill.make(w, real.Float { v: 0.0 }, bodies, reliefs, airs, types, items, sorts, places, rich, heights, cells, biomes)
+
+// A city: see city_fill.make.
+@export(nemi_fdg_city_make) fn city_make(
+	p: city_plan.CityPlan, types: [city_fill.CityType], letters: [u8], looks, tiles, heights: [int], ground, stuff, rows: [u8]
+) -> [int] = city_fill.make(p, types, letters, looks, tiles, heights, ground, stuff, rows)
+
+// Caves: see cave_field.fdg. An index may be empty, then everything is looked at.
+@export(nemi_fdg_cave_at) fn cave_at(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], x, y, z: long) -> long {
+	let p = cave_field.CavePoint { x, y, z }
+	return len(index)>0 ? cave_index.single(f, shafts, balls, index, p) : cave_field.single(f, shafts, balls, p)
+}
+@export(nemi_fdg_cave_empty) fn cave_empty(f: cave_field.CaveForm, x, y, z: long) -> bool = cave_field.is_empty_at(f, x, y, z)
+@export(nemi_fdg_cave_cells) fn cave_cells(f: cave_field.CaveForm, x, y, z: long, n, size: int) -> [u8] = cave_field.cells(f, cave_field.CavePoint { x, y, z }, n, size)
+@export(nemi_fdg_cave_shafts) fn cave_shafts(
+	f: cave_field.CaveForm, e: cave_field.CaveShaftForm, x0, z0, x1, z1: long, surface: fn(long, long) -> long, taken: fn(long, long) -> bool
+) -> [cave_field.CaveShaft] = cave_field.shafts_in(f, e, x0, z0, x1, z1, surface, taken)
+@export(nemi_fdg_cave_mesh) fn cave_walls(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], cap: long, b: cave_mesh.CaveBlock) -> [f32] {
+	return cave_mesh.of_caves(f, shafts, balls, cap, b)
+}
+@export(nemi_fdg_cave_mesh_by) fn cave_walls_by(b: cave_mesh.CaveBlock, at: fn(long, long, long) -> long) -> [f32] = cave_mesh.mesh(b, at)
+@export(nemi_fdg_cave_edges) fn cave_edges(f: cave_field.CaveForm, b: cave_mesh.CaveBlock, edges, faces: [int]) -> [f32] {
+	return cave_mesh.of_edges(f, b, edges, faces)
+}
+@export(nemi_fdg_cave_index) fn cave_index_of(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], least: int) -> [int] {
+	return cave_index.build(shafts, balls, least)
+}
+@export(nemi_fdg_cave_looked_at) fn cave_looked_at(shafts: int, index: [int], x, y, z: long, balls: bool) -> int {
+	return cave_index.count(shafts, index, cave_field.CavePoint { x, y, z }, balls)
+}
+fn _cave_probe(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], p: cave_field.CavePoint) -> cave_index.Probe {
+	return cave_index.probe(f, shafts, balls, len(index)>0 ? index : cave_index.build(shafts, balls, 4096), p)
+}
+@export(nemi_fdg_cave_ray) fn cave_ray(
+	f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], from, way: cave_field.CavePoint, most, step: long
+) -> long = cave_index.ray(_cave_probe(f, shafts, balls, index, from), from, way, most, step)
+// 1 if a body stands free, 2 more if there is ground below.
+@export(nemi_fdg_cave_stand) fn cave_stand(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], b: cave_index.CaveBody, p: cave_field.CavePoint) -> int {
+	return cave_index.stand(_cave_probe(f, shafts, balls, index, p), b, p)
+}
+@export(nemi_fdg_cave_floor) fn cave_floor(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], b: cave_index.CaveBody, p: cave_field.CavePoint) -> bool {
+	return cave_index.has_floor(_cave_probe(f, shafts, balls, index, p), b, p)
+}
+@export(nemi_fdg_cave_fit) fn cave_fit(chunks: [cave_seam.CaveChunk], looks: [f32], faces: [int]) -> [int] = cave_seam.fit(chunks, looks, faces)
+@export(nemi_fdg_cave_compare) fn cave_compare(chunks: [cave_seam.CaveChunk], looks: [f32], faces: [int], axis: int) -> [int] {
+	return cave_seam.compare(chunks, looks, faces, axis)
+}
+@export(nemi_fdg_cave_cut) fn cave_cut(chunks: [cave_seam.CaveChunk], looks: [f32], faces: [int], axis, end: int) -> [int] {
+	return cave_seam.cut(chunks, looks, faces, axis, end)
+}
+@export(nemi_fdg_cave_weld) fn cave_weld(looks: [f32], faces: [int]) -> [int] = cave_seam.weld(looks, faces)
+@export(nemi_fdg_cave_finest) fn cave_finest(chunks: [cave_seam.CaveChunk]) -> [int] = cave_seam.finest(chunks)
+@export(nemi_fdg_cave_carve) fn cave_carve(tris: [f64], shafts: [cave_field.CaveShaft], sides, most: int) -> [f64] {
+	return cave_hole.carve(tris, shafts, sides, most)
+}
+@export(nemi_fdg_cave_reaches) fn cave_reaches(tri: [f64], s: cave_field.CaveShaft, sides: int) -> bool = cave_hole.reaches(tri, s, sides)
+@export(nemi_fdg_cave_split_rings) fn cave_split_rings(rings: [long], first: [int], grid: long) -> [long] = cave_rim.split_rings(rings, first, grid)
+@export(nemi_fdg_cave_mouths) fn cave_mouths(tris: [real.Fix], cells: [long], first: [int], size: long, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], whole: bool, most: int) -> [int] {
+	return cave_hole.mouths(tris, cells, first, size, shafts, balls, whole, most)
+}
+@export(nemi_fdg_cave_mouths_float) fn cave_mouths_float(tris: [real.Float], cells: [long], first: [int], size: long, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], whole: bool, most: int) -> [int] {
+	return cave_hole.mouths(tris, cells, first, size, shafts, balls, whole, most)
+}
+@export(nemi_fdg_cave_open_ground) fn cave_open_ground(tris: [real.Fix], shafts: [cave_field.CaveShaft], most: int) -> [long] {
+	return cave_hole.open_ground(tris, shafts, most)
+}
+@export(nemi_fdg_cave_open_ground_float) fn cave_open_ground_float(tris: [real.Float], shafts: [cave_field.CaveShaft], most: int) -> [long] {
+	return cave_hole.open_ground(tris, shafts, most)
+}
+@export(nemi_fdg_cave_meets) fn cave_meets(a, b: [real.Fix], axis: int, plane: long) -> bool {
+	return cave_hole.meets(a, b, axis, plane)
+}
+@export(nemi_fdg_cave_meets_float) fn cave_meets_float(a, b: [real.Float], axis: int, plane: long) -> bool {
+	return cave_hole.meets(a, b, axis, plane)
+}
+@export(nemi_fdg_cave_ring) fn cave_ring(tris: [real.Fix], s: cave_field.CaveShaft) -> [long] {
+	return cave_hole.ring(tris, s)
+}
+@export(nemi_fdg_cave_ring_float) fn cave_ring_float(tris: [real.Float], s: cave_field.CaveShaft) -> [long] {
+	return cave_hole.ring(tris, s)
+}
+@export(nemi_fdg_cave_trim) fn cave_trim(tris: [real.Fix], plane: real.Fix, state: [int]) -> [real.Fix] {
+	return cave_rim.trim(tris, plane, state)
+}
+@export(nemi_fdg_cave_trim_float) fn cave_trim_float(tris: [real.Float], plane: real.Float, state: [int]) -> [real.Float] {
+	return cave_rim.trim(tris, plane, state)
+}
+@export(nemi_fdg_cave_collar) fn cave_collar(ring: [long], s: cave_field.CaveShaft, walls: [real.Fix], plane: long) -> [long] {
+	return cave_rim.collar(ring, s, cave_hole.steps_of(walls), plane)
+}
+@export(nemi_fdg_cave_collar_float) fn cave_collar_float(ring: [long], s: cave_field.CaveShaft, walls: [real.Float], plane: long) -> [long] {
+	return cave_rim.collar(ring, s, cave_hole.steps_of(walls), plane)
+}
+@export(nemi_fdg_cave_split_ground) fn cave_split_ground(tris: [real.Fix], tiles: [int], rings: [long], first: [int], grid: long, state: [int]) -> [real.Fix] {
+	return cave_rim.split_ground(tris, tiles, rings, first, grid, state)
+}
+@export(nemi_fdg_cave_split_ground_float) fn cave_split_ground_float(tris: [real.Float], tiles: [int], rings: [long], first: [int], grid: long, state: [int]) -> [real.Float] {
+	return cave_rim.split_ground(tris, tiles, rings, first, grid, state)
+}
+@export(nemi_fdg_cave_into_chart) fn cave_into_chart(frame, tris: [real.Fix], state: [int]) -> [real.Fix] {
+	return cave_chart.chart(frame, tris, state)
+}
+@export(nemi_fdg_cave_into_chart_float) fn cave_into_chart_float(frame, tris: [real.Float], state: [int]) -> [real.Float] {
+	return cave_chart.chart(frame, tris, state)
+}
+@export(nemi_fdg_cave_height) fn cave_height(tris: [real.Fix], x, z: real.Fix, out: [real.Fix]) -> bool {
+	return cave_chart.height(tris, x, z, out)
+}
+@export(nemi_fdg_cave_height_float) fn cave_height_float(tris: [real.Float], x, z: real.Float, out: [real.Float]) -> bool {
+	return cave_chart.height(tris, x, z, out)
+}
+@export(nemi_fdg_cave_open_edges) fn cave_open_edges(tris: [real.Fix]) -> [long] {
+	return cave_chart.list_of(cave_chart.open_edges(tris))
+}
+@export(nemi_fdg_cave_open_edges_float) fn cave_open_edges_float(tris: [real.Float]) -> [long] {
+	return cave_chart.list_of(cave_chart.open_edges(tris))
+}
+@export(nemi_fdg_cave_open_planet) fn cave_open_planet(frame, tris: [real.Fix], first: [int], shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], most: int) -> [real.Fix] {
+	return cave_chart.open_planet(frame, tris, first, shafts, balls, most)
+}
+@export(nemi_fdg_cave_open_planet_float) fn cave_open_planet_float(frame, tris: [real.Float], first: [int], shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], most: int) -> [real.Float] {
+	return cave_chart.open_planet(frame, tris, first, shafts, balls, most)
+}
+@export(nemi_fdg_cave_solid) fn cave_solid(looks: [f32], faces: [int], corner: [long], size: long, most: int) -> [long] {
+	return cave_body.solid(looks, faces, corner, size, most)
+}
+@export(nemi_fdg_cave_blocks) fn cave_blocks(s: cave_field.CaveShaft, plane, size: long, spacing: int) -> [long] = cave_body.blocks(s, plane, size, spacing)
+@export(nemi_fdg_cave_holds) fn cave_holds(ring, box: [long], s: cave_field.CaveShaft) -> bool = cave_body.holds(ring, box, s)
+@export(nemi_fdg_cave_share) fn cave_share(collar, low: [long], size: long) -> [long] = cave_body.share(collar, low, size)
+@export(nemi_fdg_cave_trim_blocks) fn cave_trim_blocks(tris: [real.Fix], first: [int], plane: real.Fix, box: [long], s: cave_field.CaveShaft, state: [int]) -> [real.Fix] {
+	return cave_body.trim(tris, first, plane, box, s, state)
+}
+@export(nemi_fdg_cave_trim_blocks_float) fn cave_trim_blocks_float(tris: [real.Float], first: [int], plane: real.Float, box: [long], s: cave_field.CaveShaft, state: [int]) -> [real.Float] {
+	return cave_body.trim(tris, first, plane, box, s, state)
+}
+@export(nemi_fdg_cave_fits) fn cave_fits(before: [real.Fix], first_before: [int], after: [real.Fix], first: [int], low: [long], size: long) -> bool {
+	return cave_body.fits(before, first_before, after, first, low, size)
+}
+@export(nemi_fdg_cave_fits_float) fn cave_fits_float(before: [real.Float], first_before: [int], after: [real.Float], first: [int], low: [long], size: long) -> bool {
+	return cave_body.fits(before, first_before, after, first, low, size)
+}
+@export(nemi_fdg_cave_closes) fn cave_closes(tris: [real.Fix], ground, walls: [long]) -> bool {
+	return cave_body.closes(tris, ground, walls)
+}
+@export(nemi_fdg_cave_closes_float) fn cave_closes_float(tris: [real.Float], ground, walls: [long]) -> bool {
+	return cave_body.closes(tris, ground, walls)
+}
+@export(nemi_fdg_cave_exact) fn cave_exact(tris: [real.Fix], corner: [real.Fix], corners, state: [int]) -> [f32] {
+	return cave_body.exact(tris, corner, corners, state)
+}
+@export(nemi_fdg_cave_exact_float) fn cave_exact_float(tris: [real.Float], corner: [real.Float], corners, state: [int]) -> [f32] {
+	return cave_body.exact(tris, corner, corners, state)
 }
