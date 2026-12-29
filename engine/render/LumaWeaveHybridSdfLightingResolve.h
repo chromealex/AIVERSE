@@ -1,5 +1,15 @@
 #pragma once
-#include "LumaWeaveHybridSdfTraceSurfacePipeline.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_trace.h"
+#include <cstdint>
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <vector>
+#include <algorithm>
+#include <array>
+#include <string>
+#include "LumaWeaveHybridSdfGpuVolumeTrace.h"
 namespace nemi::render::hybrid {
 struct alignas(16) SdfLightingEvidence {
  float distanceNormal[4];

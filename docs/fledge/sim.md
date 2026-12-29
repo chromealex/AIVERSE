@@ -54,6 +54,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Magazines, heat, charging, parts of a weapon | `feeds.fdg` | the rules in `nemilib/mechanics/WeaponMods.h` |
 | Bots in a fight, hand to hand and with a gun | `duels.fdg` | the rules in `nemilib/bots/ActionBotCommon.h`, `MeleeBot.h`, `RangedBot.h` |
 | Jobs that wait for places: runs, comparison, search for the best plan, trials | `workflows.fdg` | the rules in `nemilib/process` |
+| Cutscenes: clocks of the world, quick keys, scenes with their runs, reading their files | `time_domains.fdg`, `quick_events.fdg`, `scene_rules.fdg`, `scene_runs.fdg`, `scene_file.fdg`, `rule_files.fdg` | the rules in `nemilib/mechanics/Cinematic*.h` |
 | Ball games: rules, how a team stands, the player of the machine | `sports.fdg`, `sports_team.fdg` | the rules in `nemilib/mechanics/SportsRules.h`, `SportsFormation.h`, `nemilib/bots/SportsBot.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
@@ -226,11 +227,13 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Larger ones: prestige layers 1.3, tactics (line, shot, reading files 2.2), card game (actions, faults, reading a library 2.2), colony (claim 1.5, plan 2 to 2.7, reading 1.8),
   care of vehicles 1.2 to 1.6, races 1.2, diplomacy 1.4, plans as trees 1.24, exchange of minds 1.14, a body under blows 1.14, box houses from files 1.17, ball games with
   few players 1.2.
+- Cutscenes: a step of a small scene 1.65 (1.0 to 1.7 microseconds), checking a library 1.25, reading its file 1.35, judging one key 1.6, starting one 2.1.
 
 ## Differences
 
 - A boss whose attack in progress is unknown (a broken save) gets no rest after it; the C++ threw an exception.
 - An unknown kind of a wound or an illness in a broken save is refused; the C++ threw an exception.
+- A cutscene whose saved state sends somebody to a mark that the scene does not have goes on without the mark; the C++ threw `std::out_of_range`.
 - `confirmSummon` that refuses leaves the points as they are; before it wrote an empty record of points.
 
 - `HeatField` and `GroundField` have no choice of a SIMD backend any more: there is one code.

@@ -1,10 +1,13 @@
-// Agent ops for overlays (rules.json / game.json "overlays", see engine/view/game/GameOverlayData.h):
-// overlay_templates, overlay_list, overlay_get, overlay_set, overlay_delete. Every change is validated
-// against the open game's rules, saved, and reloads the editor views (live in the play-test).
-// overlay_preview needs a live editor host. HTML Studio registers its panel handler in StudioOverlayPlan.h.
+// Overlays (rules.json / game.json "overlays", see engine/view/game/GameOverlayData.h) for agents and Studio. The operations are in
+// apps/editor/fledge/overlay_ops.fdg; overlay_placement_preview reads the cells of the open map here, overlay_preview needs a live
+// editor: HTML Studio registers its panel handler in StudioOverlayPlan.h.
 #pragma once
 #include "Workspace.h"
+#include <optional>
 
 namespace nemi::editor {
 void registerOverlayOps(Workspace& ws);
+// "overlay.templates"; with [rules list, game list] "overlay.known" and "overlay.check", which throws at the first mistake; "overlay.join"
+// with [list, more].
+std::optional<Json> overlayAnswer(const Workspace& ws, const std::string& what, const Json& with);
 }

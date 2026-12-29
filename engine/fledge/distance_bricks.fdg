@@ -555,6 +555,24 @@ fn encode(from: [f32], reach: f32) -> [u32]? {
 
 fn decode(words: [u32], i: int, reach: f32) -> f64 = f64(words[i/2]>>i%2*16&0xFFFF)*f64(reach)/65535.0
 
+// Distances with a sign, `step` a number, in 16 bits. None if one does not fit: a part that is cut off would be nearer than it is.
+fn encode_signed(from: [f32], step: f32) -> [u32]? {
+	if !(step>0.0)||!volume.finite(f64(step)) { return none }
+	let out: [u32] = array((len(from)+1)/2, 0)
+	for i in 0..len(from) {
+		let d = f64(from[i])/f64(step)
+		if !(abs(d)<=32767.0) { return none }
+		let near: f64 = d<0.0 ? 0.0-f64(floor(0.5-d)) : f64(floor(d+0.5))
+		out[i/2] = out[i/2]|(long(near)&0xFFFF)<<i%2*16
+	}
+	return out
+}
+
+fn decode_signed(words: [u32], i: int, step: f32) -> f32 {
+	let v = int(words[i/2]>>i%2*16&0xFFFF)
+	return f32(v>=32768 ? v-65536 : v)*step
+}
+
 // Where a kernel finds the slot of a brick: 8 numbers for each entry (x, y, z, level, slot+1, 0, 0, 0). The place comes from `_hash`, or
 // is one of the next 31.
 struct Table {
@@ -751,4 +769,13 @@ test "words and the table for the kernels" {
 	if let s = flat {
 		assert abs(s.mixed-2.2)<1e-12&&s.safe<2.2&&s.safe>1.7
 	} else { assert false }
+}
+
+test "distances with a sign come back to half a step" {
+	let from: [f32] = [-3.0, 2.26, 0.0, -0.24, 100.0]
+	let words = encode_signed(from, 0.5)??[]
+	assert len(words)==3
+	for i in 0..5 { assert abs(decode_signed(words, i, 0.5)-from[i])<=0.25 }
+	assert decode_signed(words, 0, 0.5)==-3.0
+	assert encode_signed([20000.0], 0.5)==none
 }

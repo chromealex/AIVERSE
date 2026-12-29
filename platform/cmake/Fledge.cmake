@@ -87,7 +87,7 @@ if(NOT EMSCRIPTEN)
     nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c" -lws2_32)
 endif()
 
-# An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).
+# An engine that is exported with a game has no tools (tools/nemibuild/fledge/game_sources.fdg).
 if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     # The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
     file(GLOB _editor_parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/*.cpp)
