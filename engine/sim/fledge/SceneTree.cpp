@@ -129,6 +129,7 @@ size_t SceneHierarchy::update(World& w) {
     int32_t updated = 0, visited = 0;
     for (;;) {
         const auto* local = w.readColumn<LocalTransform>();
+        (void)w.readColumn<WorldTransform>(); // a child is placed by the place of its parent: this column is read as well as written
         auto* places = w.writeColumn<WorldTransform>();
         const auto from = numbers(local ? local->values() : std::span<const LocalTransform>());
         const auto to = numbers(places ? places->values() : std::span<WorldTransform>());

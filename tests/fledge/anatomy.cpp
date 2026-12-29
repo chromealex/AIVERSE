@@ -369,12 +369,66 @@ void cutsAndWounds() {
     same("broken", broken, 5411.9680);
     nemi_anatomy_fdg_thread_end();
 }
+
+// What a hit does, the rules of the yard and what stands on the screen
+void hits() {
+    const auto told = [](fl_str s) { return std::string(s.ptr, size_t(s.len)); };
+    Sum sum;
+    int64_t dice[2] = {4321, 8765};
+    const fl_arr_long stream{dice, 2};
+    const fl_arr_AnatomySolid all = nemi_anatomy_solids();
+    std::vector<AnatomySolid> solids(all.ptr, all.ptr + all.len);
+    for (int k = 0; k < 60; ++k) {
+        const float a = float(k) * 0.37f, x = std::cos(a), z = std::sin(a);
+        const AnatomyHurt hurt = nemi_anatomy_after(k % 3, k * 25 - 100, float(k % 9) * 6.0f - 24.0f, x, 0.2f, z, k * 70);
+        for (const float v : {hurt.x, hurt.y, hurt.z, hurt.limp, hurt.force, hurt.lift, hurt.side}) sum.add(v);
+        sum.add(nemi_anatomy_off(k % 3, x * 0.2f * float(k), 0.5f, z, x, 0, z));
+        const AnatomyMess mess = nemi_anatomy_mess(k % 2 == 0, float(k) / 60.0f);
+        for (const float v : {float(mess.drops), float(mess.lumps), float(mess.skins), mess.pool}) sum.add(v);
+        const AnatomyLegs legs = nemi_anatomy_legs(3 + k % 12, k % 4, k % 5);
+        sum.add(legs.hold * 10 + legs.swing);
+        sum.add(nemi_anatomy_blast(x, 0.1f, z, 0.5f + float(k) * 0.05f, 9));
+        sum.add(nemi_anatomy_scrap(stream));
+        sum.add(nemi_anatomy_stains(stream, {solids.data(), int64_t(solids.size())}, x * 5, 1.2f, z * 5, x, -0.6f, z, k % 4));
+        sum.add(nemi_anatomy_laid(x, 1, z, x, 0, z, 0.008f, 0.075f, 0.055f));
+        sum.add(nemi_anatomy_slice(1, 0, 0, 0, 1, 0, a));
+        sum.add(nemi_anatomy_falls(k % 3, x, z));
+        for (const AnatomyKnock n = nemi_anatomy_knock(k % 4, float(k) * 0.2f); const float v : {n.loud, n.high}) sum.add(v);
+        float flies[] = {x, 1, z, x * 4, z * 3, 0.5f, 0.02f, 0, 0, 0, x * 0.1f, 0, 0.03f, 0};
+        sum.add(nemi_anatomy_flying({flies, 14}, 7, 6, 0.72f));
+    }
+    float others[] = {0, 0, 0, 2.1f};
+    for (int slot = 0; slot < 9; ++slot) {
+        const AnatomySpot spot = nemi_anatomy_spot(slot, {others, 4});
+        sum.add(spot.x * 3 + spot.z);
+    }
+    same("hits", sum, 52060.7256);
+
+    std::vector<int32_t> parents{-1, 0, 1, 2, 0};
+    const fl_arr_int nodes = nemi_anatomy_nodes_zones(text("body.chest\nfinger\nbody.hand.L\nthumb\nbody.thigh.R"), {parents.data(), 5},
+                                                      text("lowerarm_l\nspine_03\nthigh_r"));
+    NEMI_TEST_CHECK((std::vector<int32_t>(nodes.ptr, nodes.ptr + nodes.len) == std::vector<int32_t>{1, 1, 0, 0, 2}));
+    NEMI_TEST_CHECK(told(nemi_anatomy_state(0, 0)) == "ALIVE" && told(nemi_anatomy_state(1, 32)) == "WRECKED" && told(nemi_anatomy_state(2, 4)) == "SUPPORT LOST");
+    NEMI_TEST_CHECK(told(nemi_anatomy_zones_said(text("head"), text("head\nhand_l"))) == "head, hand_l");
+    AnatomyBar bar{};
+    bar.weapon = 1, bar.ammo = 6, bar.room = 8, bar.targets = 2, bar.wounds = 3;
+    NEMI_TEST_CHECK(told(nemi_anatomy_bar(bar, text("SPAS Slug: head"))) ==
+                    "aNemi Schism | Realistic Tactical (TLOU2/RE2)\nbWeapon: [2] SPAS-12 Buckshot | Physics: Hybrid: IK -> Box3D Ragdoll\n"
+                    "_Mag: 6/8  | Targets: 2 | Pieces: 0\n+d| Wounds: 3\neSPAS Slug: head\n"
+                    "f1-5 Armory | LMB Fire/Cut | RMB ADS/Snap | Q/E/Wheel Angle | F8 Target | F9 Showcase | Esc Menu");
+    std::vector<int32_t> how{0, 90, 3, 0};
+    NEMI_TEST_CHECK(told(nemi_anatomy_zone_lines(text("head\nhand_l"), {how.data(), 4})) == "ghead          : OK        (90)\nihand_l        : SEVERED   (0)");
+    NEMI_TEST_CHECK(told(nemi_anatomy_cut_told(22.5f)) == "CUT 22 deg" && nemi_anatomy_aim(4, true, 640, 360, 22.5f).len == 5);
+    NEMI_TEST_CHECK(told(nemi_anatomy_strip(1)) == "n[1] 5.56 Carbine\nm>[2] SPAS Buckshot<\nn[3] SPAS Slug\nn[4] M67 Grenade\nn[5] Schism Slicer");
+    nemi_anatomy_fdg_thread_end();
+}
 } // namespace
 
 int main() {
     yard();
     moves();
     cutsAndWounds();
+    hits();
     things();
     picturesAndSounds();
     std::printf("ok\n");

@@ -10,7 +10,7 @@
 namespace nemi::terraweave {
 using namespace fledge::detail;
 namespace {
-constexpr size_t kNumbers = 28, kColors = 23, kHead = 15;
+constexpr size_t kNumbers = 28, kColors = 23;
 using Row = std::array<int32_t, kNumbers>;
 // The order of `_NAMES` in meadow.fdg; the head is null.
 constexpr uint32_t GrassSpecies::* numbers[kColors] = {

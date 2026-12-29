@@ -1,0 +1,201 @@
+// What stands on the screen: the names in the menu, the lines about the weapon and the targets, and the marks in the middle.
+use math
+
+let _PRESETS = ["Realistic Tactical (TLOU2/RE2)", "Deep Wounds / FLESH (L4D2/DI2)", "Arcade Brutal (SoF)"]
+let _REACTIONS = ["Hybrid: IK -> Box3D Ragdoll", "Biomechanical IK + Limp", "Full Box3D Ragdoll", "Clips / Stagger Only"]
+let _WEAPONS = ["1: 5.56 Carbine (Neat Holes / ADS)", "2: SPAS-12 Buckshot (Pump)", "3: SPAS-12 Heavy Slug (Pump)", "4: M67 Frag Grenade (Blast)", "5: Schism Plasma Plane-Cutter"]
+let _LABELS = ["[1] 5.56 Carbine (Neat Holes)", "[2] SPAS-12 Buckshot", "[3] SPAS-12 Heavy Slug", "[4] M67 Frag Grenade", "[5] Schism Plane-Cutter"]
+let _SHORT = ["5.56 Carbine", "SPAS Buckshot", "SPAS Slug", "M67 Grenade", "Schism Slicer"]
+let _TARGETS = ["Humanoid (VIVID)", "Combat Mech", "8-Legged Spider", "Tempered Glass Pane", "Destructible Concrete Wall"]
+let _ACTORS = ["Random VIVID Actor", "Luca (Operative)", "Omar (Mercenary)", "Kofi (Bruiser)", "Mateo (Veteran)", "Iris (Specialist)", "Ama (Recon)"]
+let _BEHAVIOURS = ["Stand Still (Test)", "Patrol Yard", "Advance on Player"]
+let _SKIES = ["Daylight Yard", "Golden Dusk", "Night Floodlights"]
+
+// The names of a list, a line each
+fn names(list: str) -> str {
+	return match list {
+		"presets" => join(_PRESETS, "\n")
+		"reactions" => join(_REACTIONS, "\n")
+		"weapons" => join(_WEAPONS, "\n")
+		"short weapons" => join(_SHORT, "\n")
+		"targets" => join(_TARGETS, "\n")
+		"actors" => join(_ACTORS, "\n")
+		"behaviours" => join(_BEHAVIOURS, "\n")
+		_ => join(_SKIES, "\n")
+	}
+}
+
+// Lines for the screen begin with a letter for their colour: the place in this list, "a" is the first
+let _INKS: [f32] = [
+	0.95, 0.97, 1.0, 0.88, 0.94, 1.0, 0.58, 0.95, 1.0, 0.96, 0.68, 0.64, 1.0, 0.88, 0.46, 0.82, 0.88, 0.94,
+	0.45, 0.92, 0.5, 0.95, 0.22, 0.22, 0.95, 0.42, 0.22, 1.0, 0.78, 0.25, 1.0, 0.88, 0.45,
+	0.36, 0.96, 1.0, 1.0, 0.88, 0.36, 0.72, 0.77, 0.84
+]
+
+fn inks() -> [f32] {
+	let out: [f32] = []
+	for v in _INKS { push(out, v) }
+	return out
+}
+
+// A whole number of degrees, a half goes to the even one
+fn _degrees(v: f32) -> str {
+	let low = int(floor(v))
+	let rest = v-f32(low)
+	return str(rest>0.5||rest==0.5&&low%2!=0 ? low+1 : low)
+}
+
+fn cut_told(roll: f32) -> str { return $"CUT {_degrees(roll)} deg" }
+
+value struct AnatomyBar {
+	preset, reaction, weapon: int
+	ammo, room: int // in the weapon and what it holds, 0 for no end
+	targets, props, pieces, pools, wounds: int
+	roll: f32
+	slow, endless, loads: bool
+}
+
+const CUTTER = 4
+const GRENADE = 3
+
+// The lines at the top; "_" is the usual colour, and "+" before the letter says that it stands beside the line before
+fn bar(b: AnatomyBar, last: str) -> str {
+	let slow = b.slow ? " [SLOW-MO 0.25x]" : ""
+	let out: [str] = [$"aNemi Schism | {_PRESETS[b.preset]}{slow}", $"bWeapon: {_LABELS[b.weapon]} | Physics: {_REACTIONS[b.reaction]}"]
+	if b.weapon==CUTTER {
+		push(out, $"cCharge: READY (Cut {_degrees(b.roll)} deg) | Targets: {b.targets} | Props: {b.props} | Pieces: {b.pieces}")
+	} else if b.endless||b.room<=0 {
+		push(out, $"_Ammo: INF | Targets: {b.targets} | Props: {b.props} | Pieces: {b.pieces} | Pools: {b.pools}")
+	} else {
+		let loads = b.loads ? "[RELOADING]" : ""
+		push(out, $"_Mag: {b.ammo}/{b.room} {loads} | Targets: {b.targets} | Pieces: {b.pieces}")
+	}
+	if b.wounds>=0 { push(out, $"+d| Wounds: {b.wounds}") }
+	if last!="" { push(out, "e"+last) }
+	push(out, "f1-5 Armory | LMB Fire/Cut | RMB ADS/Snap | Q/E/Wheel Angle | F8 Target | F9 Showcase | Esc Menu")
+	return join(out, "\n")
+}
+
+// The weapons in a row, that in the hands with marks around it
+fn strip(weapon: int) -> str {
+	let out: [str] = []
+	for i in 0..len(_SHORT) {
+		if i==weapon { push(out, (i==CUTTER ? "l" : "m")+$">[{i+1}] {_SHORT[i]}<") } else { push(out, $"n[{i+1}] {_SHORT[i]}") }
+	}
+	return join(out, "\n")
+}
+
+fn _wide(s: str, n: int) -> str {
+	var out = s
+	while len(out)<n { out += " " }
+	return out
+}
+
+const BARE = 1 // how it is with a zone: its bone or flesh shows
+const BROKEN = 2
+const OFF = 3
+const BURST = 4
+
+// A line for each zone: its name, how it is, and what holds it together. `of`: two numbers for each of the names
+fn zones(names: str, of: [int]) -> str {
+	let out: [str] = []
+	var i = 0
+	for name in split(names, "\n") {
+		if i+1>=len(of) { break }
+		let how = match of[i] {
+			BURST => "GIBBED"
+			OFF => "SEVERED"
+			BROKEN => "FRACTURED"
+			BARE => "EXPOSED"
+			_ => "OK"
+		}
+		let ink = match of[i] {
+			BURST => "h"
+			OFF => "i"
+			BROKEN => "j"
+			BARE => "k"
+			_ => "g"
+		}
+		push(out, ink+_wide(name, 13)+" : "+_wide(how, 9)+$" ({of[i+1]})")
+		i += 2
+	}
+	return join(out, "\n")
+}
+
+const LINE = 0
+const RING = 1 // around x y, `to_x` wide
+const DISC = 2
+const BOX = 3  // filled, `wide` is how round its corners are
+const WORDS = 4 // cut_told at x y
+
+value struct AnatomyStroke {
+	x, y, to_x, to_y, wide: f32
+	kind, r, g, b, a, sides: int
+}
+
+value struct _Ink {
+	r, g, b, a: int
+}
+
+fn _line(out: [AnatomyStroke], x, y, to_x, to_y, wide: f32, c: _Ink) {
+	push(out, AnatomyStroke { x, y, to_x, to_y, wide, kind: LINE, r: c.r, g: c.g, b: c.b, a: c.a, sides: 0 })
+}
+
+fn _ring(out: [AnatomyStroke], x, y, radius, wide: f32, sides: int, c: _Ink) {
+	push(out, AnatomyStroke { x, y, to_x: radius, to_y: 0.0, wide, kind: wide>0.0 ? RING : DISC, r: c.r, g: c.g, b: c.b, a: c.a, sides })
+}
+
+// The marks around x y, the middle of the screen, for a weapon; `plays`: they are bright
+fn aim(weapon: int, plays: bool, x, y, roll: f32) -> [AnatomyStroke] {
+	let out: [AnatomyStroke] = []
+	let dark = _Ink { r: 10, g: 14, b: 18, a: plays ? 190 : 90 }
+	if weapon==CUTTER {
+		let ink: _Ink = plays ? _Ink { r: 72, g: 242, b: 255, a: 240 } : _Ink { r: 120, g: 210, b: 225, a: 130 }
+		let turn: f32 = roll*(3.1415927/180.0)
+		let dx: f32 = f32(math.cos(turn))*42.0
+		let dy: f32 = -f32(math.sin(turn))*42.0
+		_line(out, x-dx, y-dy, x+dx, y+dy, 4.0, dark)
+		_line(out, x-dx, y-dy, x+dx, y+dy, 2.0, ink)
+		_ring(out, x, y, 6.0, 1.5, 16, ink)
+		push(out, AnatomyStroke { x: x+14.0, y: y+12.0, to_x: x+104.0, to_y: y+30.0, wide: 3.0, kind: BOX, r: 12, g: 18, b: 26, a: 200, sides: 0 })
+		push(out, AnatomyStroke { x: x+19.0, y: y+14.0, to_x: 0.0, to_y: 0.0, wide: 0.0, kind: WORDS, r: ink.r, g: ink.g, b: ink.b, a: ink.a, sides: 0 })
+		return out
+	}
+	if weapon==GRENADE {
+		let ink: _Ink = plays ? _Ink { r: 255, g: 192, b: 92, a: 230 } : _Ink { r: 200, g: 205, b: 210, a: 115 }
+		_ring(out, x, y, 16.0, 3.0, 24, dark)
+		_ring(out, x, y, 16.0, 1.6, 24, ink)
+		_ring(out, x, y, 2.2, 0.0, 10, ink)
+		return out
+	}
+	let ink: _Ink = plays ? _Ink { r: 255, g: 228, b: 102, a: 240 } : _Ink { r: 215, g: 224, b: 232, a: 120 }
+	let wide = weapon==1 // buckshot
+	let gap: f32 = wide ? 10.0 : 5.0
+	let long: f32 = wide ? 12.0 : 9.0
+	if wide {
+		_ring(out, x, y, 22.0, 1.5, 24, _Ink { r: 255, g: 210, b: 90, a: plays ? 145 : 70 })
+	} else {
+		_ring(out, x, y, 2.4, 0.0, 12, dark)
+		_ring(out, x, y, 1.8, 0.0, 12, ink)
+	}
+	_arm(out, x-gap-long, y, x-gap, y, dark, ink)
+	_arm(out, x+gap, y, x+gap+long, y, dark, ink)
+	_arm(out, x, y-gap-long, x, y-gap, dark, ink)
+	_arm(out, x, y+gap, x, y+gap+long, dark, ink)
+	return out
+}
+
+fn _arm(out: [AnatomyStroke], x, y, to_x, to_y: f32, dark, ink: _Ink) {
+	_line(out, x, y, to_x, to_y, 3.4, dark)
+	_line(out, x, y, to_x, to_y, 1.8, ink)
+}
+
+test "words of the screen" {
+	assert(cut_told(44.5)=="CUT 44 deg"&&cut_told(45.5)=="CUT 46 deg"&&cut_told(0.0)=="CUT 0 deg")
+	assert(len(split(names("actors"), "\n"))==7&&starts_with(strip(4), "n[1] 5.56 Carbine\n")&&ends_with(strip(4), "l>[5] Schism Slicer<"))
+	assert(zones("head\ncalf_l", [0, 40, 3, 0])=="ghead          : OK        (40)\nicalf_l        : SEVERED   (0)")
+	let b = AnatomyBar { preset: 1, reaction: 0, weapon: 0, ammo: 7, room: 30, targets: 2, props: 1, pieces: 0, pools: 0, wounds: -1, roll: 0.0, slow: true, endless: false, loads: true }
+	assert(contains(bar(b, ""), "_Mag: 7/30 [RELOADING] | Targets: 2")&&!contains(bar(b, ""), "+d"))
+	assert(len(aim(4, true, 5.0, 5.0, 0.0))==5&&len(aim(1, true, 5.0, 5.0, 0.0))==9&&len(aim(0, false, 5.0, 5.0, 0.0))==10)
+	assert(len(inks())==14*3)
+}

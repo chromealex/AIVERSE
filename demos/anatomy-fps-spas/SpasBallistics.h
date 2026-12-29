@@ -190,14 +190,14 @@ private:
     static void appendHitZoneNames(const lib::mechanics::AnatomyProfileDef& prof,
                                    const std::vector<lib::mechanics::AnatomyHitInput>& hits,
                                    std::string& out) {
+        std::string names;
         for (const auto& h : hits) {
-            const auto zIt = prof.zones.find(h.zoneId);
-            if (zIt == prof.zones.end() || out.size() >= 44u) continue;
-            if (out.find(zIt->second.name) == std::string::npos) {
-                if (!out.empty()) out += ", ";
-                out += zIt->second.name;
-            }
+            const auto zone = prof.zones.find(h.zoneId);
+            if (zone == prof.zones.end()) continue;
+            if (!names.empty()) names += '\n';
+            names += zone->second.name;
         }
+        if (!names.empty()) out = called::text(nemi_anatomy_zones_said(called::given(out), called::given(names)));
     }
 
     static bool trySliceNearestProp(SpasBallisticsWorld& w, const SlicerPlaneQuery& query) {
@@ -487,7 +487,7 @@ private:
     static void finalizeShotSummary(SpasBallisticsWorld& w, ArmoryWeaponKind weapon,
                                     const std::vector<PelletRay>& pellets,
                                     const BallisticLoadout& lo, const ShotOutcomeAccumulator& acc) {
-        const char* wName = armoryWeaponShortName(weapon);
+        const std::string wName = armoryWeaponShortName(weapon);
         if (acc.propShardsNew > 0) {
             w.telemetry.lastHitSummary = std::string(wName) + " | " + acc.propSummary;
             return;

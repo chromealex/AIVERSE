@@ -16,6 +16,7 @@ double sample(const ModelAlphaMipView& m,double u,double v,bool repeat,bool line
  return std::lerp(std::lerp(tap(ix,iy),tap(ix+1,iy),fx),
                   std::lerp(tap(ix,iy+1),tap(ix+1,iy+1),fx),fy);
 }
+uint32_t modelAlphaAddress(int i,int n,bool repeat){return uint32_t(repeat?((i%n)+n)%n:std::clamp(i,0,n-1));}
 struct Hull{int lo=255,hi=0;bool valid{};};
 Hull guardHull(const ModelAlphaSpatialCoverage& grid,double u,double v,double du,double dv,bool repeat){
  const int x0=int(std::floor((u-du)*grid.width)),x1=int(std::floor((u+du)*grid.width));

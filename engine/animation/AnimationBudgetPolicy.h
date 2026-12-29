@@ -68,7 +68,7 @@ inline AnimationBudgetStats assignAnimationBudgets(
             entities.push_back(e);
         });
     // Who matters most comes first: engine/fledge/work_shares.fdg.
-    const auto slots=[](size_t n) {return int64_t(std::min<size_t>(n,size_t(1)<<40));};
+    const auto slots=[](size_t n) {return int64_t(std::min<uint64_t>(n,uint64_t(1)<<40));};
     fledge::workPaces(visible,slots(policy.fullRateSlots),slots(policy.mediumRateSlots));
     for (const auto& c:visible) {
         auto* budget=budgets->tryGet(entities[size_t(c.at)].index);

@@ -16,12 +16,12 @@ using Number = std::conditional_t<kWhole, ::Fix, ::Float>;
 static_assert(sizeof(Vec3) == 3 * sizeof(Number) && sizeof(Bounds) == 6 * sizeof(Number) && sizeof(Triangle) == 9 * sizeof(Number));
 
 // For either number of the simulation.
-auto open(int size, std::type_identity<::Fix>) { return nemi_fdg_world_solids(size); }
-auto open(int size, std::type_identity<::Float>) { return nemi_fdg_world_solids_float(size); }
+[[maybe_unused]] auto open(int size, std::type_identity<::Fix>) { return nemi_fdg_world_solids(size); }
+[[maybe_unused]] auto open(int size, std::type_identity<::Float>) { return nemi_fdg_world_solids_float(size); }
 template <class... V> bool boxHit(fl_arr_Fix out, V... v) { return nemi_fdg_box_hit(v..., out); }
 template <class... V> bool boxHit(fl_arr_Float out, V... v) { return nemi_fdg_box_hit_float(v..., out); }
-bool faceFits(fl_arr_Fix v) { return nemi_fdg_face_fits(v); }
-bool faceFits(fl_arr_Float v) { return nemi_fdg_face_fits_float(v); }
+[[maybe_unused]] bool faceFits(fl_arr_Fix v) { return nemi_fdg_face_fits(v); }
+[[maybe_unused]] bool faceFits(fl_arr_Float v) { return nemi_fdg_face_fits_float(v); }
 using Numbers = std::conditional_t<kWhole, fl_arr_Fix, fl_arr_Float>;
 using Object = decltype(open(0, std::type_identity<Number>{}));
 
@@ -230,7 +230,7 @@ const std::vector<SpatialWorld::Colliders::value_type>& SpatialWorld::rows() con
         auto& [id, c] = s.rows[i];
         id = c.id = uint32_t(from.ids[i]);
         c.generation = from.born[i];
-        std::memcpy(&c.bounds, &from.sides[i * 6], sizeof c.bounds);
+        std::memcpy(static_cast<void*>(&c.bounds), &from.sides[i * 6], sizeof c.bounds);
     }
     s.rowsOf.store(mutationVersion_, std::memory_order_release);
     return s.rows;

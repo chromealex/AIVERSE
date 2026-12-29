@@ -170,7 +170,7 @@ void times() {
     for (int k = 0; k < 256; ++k) places.push_back(place(r));
     const std::vector<Real> wheels{Real::fromInt(-2), Real::fromInt(2), Real::fromInt(-2), Real::fromInt(2)};
     const Real cell = Real::fromInt(4), lock = Real::fromRatio(1, 10), eases = Real::fromInt(20), speed = Real::fromInt(4);
-    static volatile int64_t keep;
+    [[maybe_unused]] static volatile int64_t keep;
     time("the axles of a car", 1000, [&](int) { keep = fledge::carAxles(wheels, cell, lock, eases).base.toInt(); });
     const auto own = fledge::carAxles(wheels, cell, lock, eases);
     time("its radius", 1000, [&](int) { keep = fledge::turnRadius(own, speed).toInt(); });
