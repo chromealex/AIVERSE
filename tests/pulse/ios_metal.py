@@ -68,7 +68,8 @@ def build(out, physical):
         objects.append(str(obj))
     sources = ["tests/pulse/ios_metal.mm", "engine/gfx/metal/GfxMetal.mm",
                "engine/pack/http/HttpApple.mm", "engine/core/Fixed.cpp", "engine/data/Json.cpp",
-               "engine/fledge/Zstd.cpp", "engine/fledge/Secrets.cpp"]
+               "engine/fledge/Zstd.cpp", "engine/fledge/Secrets.cpp",
+               "engine/gfx/fledge/GpuShares.cpp"]
     sources += [f"engine/platform/{name}.cpp" for name in ("PlatformCommon", "Plugins", "PluginJson")]
     sources += [f"engine/pack/{name}.cpp" for name in ("Chunks", "Pack", "PackCrypto", "ProtectedKey", "Sha256", "Volume")]
     binary = out / "PulseMetal"
