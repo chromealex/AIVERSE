@@ -7,7 +7,7 @@ use pack_file
 use process
 use time
 
-const _PROTOCOL = 1
+const PROTOCOL = 1
 
 struct Unpacker {
 	name, title, version, license, dir, manifest: str
@@ -162,7 +162,7 @@ fn search(windows: bool) -> Search = Search { windows: windows, python: -1, foun
 fn _read(s: Search, file: str) -> Unpacker! {
 	let m = json.parse(fs.read(file, 0, fs.info(file)?.size)?)?
 	let protocol = _whole(m, "protocol")
-	if protocol!=_PROTOCOL { fail("unsupported protocol "+str(protocol)+" (expected "+str(_PROTOCOL)+")") }
+	if protocol!=PROTOCOL { fail("unsupported protocol "+str(protocol)+" (expected "+str(PROTOCOL)+")") }
 	let name = _word(m, "name", "")
 	if name=="" { fail("missing \"name\"") }
 	if !_is_name(name) { fail("name may contain only a-z, 0-9, - and _") }
@@ -322,7 +322,7 @@ fn _ask(u: Unpacker, method, fields: str, say: fn(str)) -> json.Value! {
 
 fn _run(u: Unpacker, method, fields, folder: str) -> process.Output! {
 	let request = fs.join(folder, "request.json")
-	fs.write(request, "{\"protocol\":"+str(_PROTOCOL)+fields+"}")?
+	fs.write(request, "{\"protocol\":"+str(PROTOCOL)+fields+"}")?
 	let args: [str] = []
 	for i in 1..len(u.command) { push(args, u.command[i]) }
 	push(args, method)
@@ -343,7 +343,7 @@ fn _field(name, value: str) -> str = ",\""+name+"\":"+json.quote(value)
 fn check(u: Unpacker, say: fn(str)) -> bool! {
 	if u.own { return true }
 	let r = _ask(u, "info", "", say)?
-	if _whole(r, "protocol")!=_PROTOCOL { fail(u.name+": program speaks protocol "+str(_whole(r, "protocol"))) }
+	if _whole(r, "protocol")!=PROTOCOL { fail(u.name+": program speaks protocol "+str(_whole(r, "protocol"))) }
 	if _word(r, "name", "")!=u.name { fail(u.name+": program reports name '"+_word(r, "name", "")+"'") }
 	return true
 }

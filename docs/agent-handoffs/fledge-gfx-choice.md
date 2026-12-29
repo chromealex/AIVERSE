@@ -16,3 +16,10 @@ is the same in 46 states of 12 random runs. `fledge_gfx_vulkan` passes with the 
 Not run: macOS, Windows, a computer with two GPUs, Studio.
 
 Next: counters of the profiler and the state of the policy, which stay in C++ while callers in C++ count from many threads.
+
+## Speed, 2026-12-29
+
+- Whether a name is of a weak phone: the family is looked for first. 74 ns, the C++ takes 120 (354 before the change, same machine and run).
+- The report of the compute profiler writes one list of pieces: 1.05 ms, 1.16 before the change, the C++ takes 0.77. The rest is reading the text
+  again into `Json` for callers in C++.
+- Same hashes in `tests/fledge/gpu_choice.cpp`, the report is the same in 46 states. Generated files are not refreshed here.
