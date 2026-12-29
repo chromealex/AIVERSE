@@ -1,5 +1,6 @@
 // C functions of the parts that belong to game logic and the world.
 use body_shape
+use body_walk
 use building_pages
 use card_ways
 use cave_body
@@ -93,7 +94,13 @@ use soft_ground
 use sprig
 use sprig_picture
 use terrain_patch
+use traffic
+use traffic_map as streets
 use traffic_net
+use traffic_routes
+use traffic_stops
+use traffic_turns
+use traffic_walks
 use tree_curves
 use tree_foliage
 use tree_life
@@ -1700,3 +1707,141 @@ fn _water_file[T: real.Real](texts: [u8], spots: [game_data.TextSpot], roots: [i
 @export(nemi_fdg_water_file_float) fn water_file_float(texts: [u8], spots: [game_data.TextSpot], roots: [int], what: int) -> [f64]! {
 	return _water_file(texts, spots, roots, what, real.Float { v: 0.0 })
 }
+
+// Traffic: traffic_map.fdg, traffic_walks.fdg, traffic_turns.fdg, traffic_routes.fdg and traffic_stops.fdg for engine/game/fledge/TrafficWays.cpp.
+@export(nemi_fdg_traffic_crossings) fn traffic_crossings(
+	wide, high: int, lane: real.Fix, left: bool, roads, junctions: [int], points, at, shape: [real.Fix], ends, road_at, junction_at, links: [int],
+	pavement: [u8], crossing_at: [int], walk: [u8]
+) -> [int] {
+	return traffic_walks.crossings(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, pavement, crossing_at, walk)
+}
+// `tail` is the road, the way and the lane where the route ends, and the next road of the loop; a route without points has none in `last`.
+// How many numbers the points have comes last in `tail`: what they are in may be longer.
+@export(nemi_fdg_traffic_extend) fn traffic_extend(
+	wide, high: int, lane: real.Fix, left: bool, roads, junctions: [int], points, at, shape: [real.Fix], ends, road_at, junction_at, links: [int],
+	rings, tail: [int], have: int, last: [real.Fix], to: int, by_wide: bool, loop: [int], straight, turn: int, dead: [u8], stream: [long], radius: real.Fix
+) -> [real.Fix] {
+	let t = traffic_routes.Tail { road: tail[0], way: tail[1], lane: tail[2] }
+	let w = traffic_routes.Wish { to, wide: by_wide, loop, next: tail[3], straight, turn, dead, stream, radius }
+	let from: real.Flat[real.Fix]? = len(last)==2 ? some_place(last) : none
+	let out = traffic_routes.extend(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, rings, w, t, have, from)
+	tail[0] = t.road
+	tail[1] = t.way
+	tail[2] = t.lane
+	tail[3] = w.next
+	tail[4] = out.many
+	return out.items
+}
+fn some_place(p: [real.Fix]) -> real.Flat[real.Fix]? = real.Flat { x: p[0], y: p[1] }
+@export(nemi_fdg_traffic_rejoin) fn traffic_rejoin(
+	wide, high: int, lane: real.Fix, left: bool, roads, junctions: [int], points, at, shape: [real.Fix], ends, road_at, junction_at, links: [int],
+	p, ahead: real.Flat[real.Fix], tail: [int]
+) -> [real.Fix] {
+	let t = traffic_routes.Tail { road: tail[0], way: tail[1], lane: tail[2] }
+	let out = traffic_routes.rejoin(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, p, ahead, t)
+	tail[0] = t.road
+	tail[1] = t.way
+	tail[2] = t.lane
+	tail[3] = out.many
+	return out.items
+}
+@export(nemi_fdg_traffic_door) fn traffic_door(
+	wide, high: int, lane: real.Fix, left: bool, roads, junctions: [int], points, at, shape: [real.Fix], ends, road_at, junction_at, links: [int],
+	p: real.Flat[real.Fix], most: int
+) -> traffic_stops.Halt[real.Fix] {
+	return traffic_stops.door(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, p, most)
+}
+@export(nemi_fdg_traffic_stops) fn traffic_stops_of(
+	wide, high: int, lane: real.Fix, left: bool, roads, junctions: [int], points, at, shape: [real.Fix], ends, road_at, junction_at, links: [int],
+	signs: [real.Fix], each: int
+) -> [real.Fix] {
+	let out: [real.Fix] = []
+	for h in traffic_stops.stops(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, signs, each) {
+		for v in [h.along, h.x, h.y, real.whole(lane, long(h.road)), real.whole(lane, long(h.way))] { push(out, v) }
+	}
+	return out
+}
+@export(nemi_fdg_traffic_lines) fn traffic_lines(
+	wide, high: int, lane: real.Fix, left: bool, roads, junctions: [int], points, at, shape: [real.Fix], ends, road_at, junction_at, links: [int],
+	through: [real.Fix], counts: [int], most: int, at_road, at_way: [int]
+) -> [int] {
+	return traffic_stops.lines(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, through, counts, most, at_road, at_way)
+}
+@export(nemi_fdg_traffic_axles) fn traffic_axles(along: [real.Fix], cell, lock, eases: real.Fix) -> traffic_turns.Axles[real.Fix] = traffic_turns.axles(along, cell, lock, eases)
+@export(nemi_fdg_traffic_radius) fn traffic_radius(rear, base, lock, eases, speed: real.Fix) -> real.Fix = traffic_turns.radius(traffic_turns.Axles { rear, base, lock, eases }, speed)
+@export(nemi_fdg_traffic_steer) fn traffic_steer(rear, base, lock, eases, yaw, speed: real.Fix, to: real.Flat[real.Fix], otherwise: real.Fix) -> real.Fix = traffic_turns.steer_to(traffic_turns.Axles { rear, base, lock, eases }, yaw, speed, to)??otherwise
+@export(nemi_fdg_traffic_crossings_float) fn traffic_crossings_float(
+	wide, high: int, lane: real.Float, left: bool, roads, junctions: [int], points, at, shape: [real.Float], ends, road_at, junction_at, links: [int],
+	pavement: [u8], crossing_at: [int], walk: [u8]
+) -> [int] {
+	return traffic_walks.crossings(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, pavement, crossing_at, walk)
+}
+// `tail` is the road, the way and the lane where the route ends, and the next road of the loop; a route without points has none in `last`.
+// How many numbers the points have comes last in `tail`: what they are in may be longer.
+@export(nemi_fdg_traffic_extend_float) fn traffic_extend_float(
+	wide, high: int, lane: real.Float, left: bool, roads, junctions: [int], points, at, shape: [real.Float], ends, road_at, junction_at, links: [int],
+	rings, tail: [int], have: int, last: [real.Float], to: int, by_wide: bool, loop: [int], straight, turn: int, dead: [u8], stream: [long], radius: real.Float
+) -> [real.Float] {
+	let t = traffic_routes.Tail { road: tail[0], way: tail[1], lane: tail[2] }
+	let w = traffic_routes.Wish { to, wide: by_wide, loop, next: tail[3], straight, turn, dead, stream, radius }
+	let from: real.Flat[real.Float]? = len(last)==2 ? some_place_float(last) : none
+	let out = traffic_routes.extend(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, rings, w, t, have, from)
+	tail[0] = t.road
+	tail[1] = t.way
+	tail[2] = t.lane
+	tail[3] = w.next
+	tail[4] = out.many
+	return out.items
+}
+fn some_place_float(p: [real.Float]) -> real.Flat[real.Float]? = real.Flat { x: p[0], y: p[1] }
+@export(nemi_fdg_traffic_rejoin_float) fn traffic_rejoin_float(
+	wide, high: int, lane: real.Float, left: bool, roads, junctions: [int], points, at, shape: [real.Float], ends, road_at, junction_at, links: [int],
+	p, ahead: real.Flat[real.Float], tail: [int]
+) -> [real.Float] {
+	let t = traffic_routes.Tail { road: tail[0], way: tail[1], lane: tail[2] }
+	let out = traffic_routes.rejoin(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, p, ahead, t)
+	tail[0] = t.road
+	tail[1] = t.way
+	tail[2] = t.lane
+	tail[3] = out.many
+	return out.items
+}
+@export(nemi_fdg_traffic_door_float) fn traffic_door_float(
+	wide, high: int, lane: real.Float, left: bool, roads, junctions: [int], points, at, shape: [real.Float], ends, road_at, junction_at, links: [int],
+	p: real.Flat[real.Float], most: int
+) -> traffic_stops.Halt[real.Float] {
+	return traffic_stops.door(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, p, most)
+}
+@export(nemi_fdg_traffic_stops_float) fn traffic_stops_of_float(
+	wide, high: int, lane: real.Float, left: bool, roads, junctions: [int], points, at, shape: [real.Float], ends, road_at, junction_at, links: [int],
+	signs: [real.Float], each: int
+) -> [real.Float] {
+	let out: [real.Float] = []
+	for h in traffic_stops.stops(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, signs, each) {
+		for v in [h.along, h.x, h.y, real.whole(lane, long(h.road)), real.whole(lane, long(h.way))] { push(out, v) }
+	}
+	return out
+}
+@export(nemi_fdg_traffic_lines_float) fn traffic_lines_float(
+	wide, high: int, lane: real.Float, left: bool, roads, junctions: [int], points, at, shape: [real.Float], ends, road_at, junction_at, links: [int],
+	through: [real.Float], counts: [int], most: int, at_road, at_way: [int]
+) -> [int] {
+	return traffic_stops.lines(streets.Streets { wide, high, lane, left, roads, junctions, points, at, shape, ends, road_at, junction_at, links }, through, counts, most, at_road, at_way)
+}
+@export(nemi_fdg_traffic_axles_float) fn traffic_axles_float(along: [real.Float], cell, lock, eases: real.Float) -> traffic_turns.Axles[real.Float] = traffic_turns.axles(along, cell, lock, eases)
+@export(nemi_fdg_traffic_radius_float) fn traffic_radius_float(rear, base, lock, eases, speed: real.Float) -> real.Float = traffic_turns.radius(traffic_turns.Axles { rear, base, lock, eases }, speed)
+@export(nemi_fdg_traffic_steer_float) fn traffic_steer_float(rear, base, lock, eases, yaw, speed: real.Float, to: real.Flat[real.Float], otherwise: real.Float) -> real.Float = traffic_turns.steer_to(traffic_turns.Axles { rear, base, lock, eases }, yaw, speed, to)??otherwise
+@export(nemi_fdg_traffic_dead_ends) fn traffic_dead_ends(roads, junctions: [int], dead: [u8]) { traffic_walks.dead_ends(roads, junctions, dead) }
+@export(nemi_fdg_traffic_light_offsets) fn traffic_light_offsets(junctions: [int], how: int, cycle, ticks: long, out: [u32]) { traffic_walks.light_offsets(junctions, how, cycle, ticks, out) }
+@export(nemi_fdg_traffic_rings) fn traffic_rings(wide: int, road: [u8], junctions, out: [int]) { traffic_walks.rings(wide, road, junctions, out) }
+@export(nemi_fdg_traffic_parts) fn traffic_parts(wide, high: int, walk: [u8], part_at: [int]) -> int = traffic_walks.parts(wide, high, walk, part_at)
+@export(nemi_fdg_traffic_walk_near) fn traffic_walk_near(wide, high: int, pavement: [u8], part_at: [int], largest, x, y, most: int) -> int {
+	return traffic_walks.near(wide, high, pavement, part_at, largest, x, y, most)
+}
+@export(nemi_fdg_traffic_links) fn traffic_links(roads, junctions: [int]) -> [int] = streets.links_of(roads, junctions)
+
+// The step of a character's body, for both numbers of the simulation (body_walk.fdg says what the lists hold).
+@export(nemi_fdg_body_walk) fn body_walked(n: [real.Fix], flags, ahead, aside, keys: int, ask: fn(int, int) -> bool) -> int = body_walk.walk(n, flags, ahead, aside, keys, ask)
+@export(nemi_fdg_body_walk_float) fn body_walked_float(n: [real.Float], flags, ahead, aside, keys: int, ask: fn(int, int) -> bool) -> int = body_walk.walk(n, flags, ahead, aside, keys, ask)
+@export(nemi_fdg_body_walk_by) fn body_walked_by(n: [real.Fix], flags, ahead, aside, keys, before: int, ask: fn(int, int) -> bool) -> int = body_walk.walk_by(n, flags, ahead, aside, keys, before, ask)
+@export(nemi_fdg_body_walk_by_float) fn body_walked_by_float(n: [real.Float], flags, ahead, aside, keys, before: int, ask: fn(int, int) -> bool) -> int = body_walk.walk_by(n, flags, ahead, aside, keys, before, ask)

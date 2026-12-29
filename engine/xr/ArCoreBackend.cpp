@@ -8,6 +8,7 @@
 // creates (the background draw that samples it is render-stage work). Vulkan games get no Android AR for now.
 //
 // GPU-TWIN: exempt — SDK glue: a handful of planes and anchors per frame, no bulk computation.
+#include "engine/platform/android/AndroidGame.h"
 #include "engine/xr/ArNativeBackend.h"
 #include "engine/xr/ArNativeMapping.h"
 
@@ -21,10 +22,16 @@
 #include <map>
 #include <vector>
 
-namespace nemi::platform::detail {
-JNIEnv* androidGameThreadEnv();   // engine/platform/android/PlatformAndroid.cpp
-jobject androidActivity();
-} // namespace nemi::platform::detail
+namespace {
+// Of the thread of the game, which Java knows already
+JNIEnv* gameEnv() {
+    auto* vm = reinterpret_cast<JavaVM*>(nemi::platform::detail::androidGame.vm);
+    JNIEnv* env = nullptr;
+    if (vm) vm->AttachCurrentThread(&env, nullptr);
+    return env;
+}
+jobject gameActivity() { return reinterpret_cast<jobject>(nemi::platform::detail::androidGame.activity); }
+} // namespace
 
 namespace nemi::xr {
 namespace {
@@ -48,8 +55,8 @@ public:
 
     bool start(const ArSessionConfig& config) {
         stop();
-        JNIEnv* env = platform::detail::androidGameThreadEnv();
-        jobject activity = platform::detail::androidActivity();
+        JNIEnv* env = gameEnv();
+        jobject activity = gameActivity();
         if (!env || !activity) return fail("no Android activity");
         if (eglGetCurrentContext() == EGL_NO_CONTEXT) return fail("ARCore needs the GL renderer (no current EGL context)");
         // Camera is a runtime permission: ask once, then start() fails until the player answers (callers retry).
@@ -384,8 +391,8 @@ constexpr ArNativeCalls kCalls{startNativeAr, stopNativeAr, pollNativeAr, native
 } // namespace
 
 std::unique_ptr<ArBackend> makeNativeArBackend(std::string* why) {
-    JNIEnv* env = platform::detail::androidGameThreadEnv();
-    jobject activity = platform::detail::androidActivity();
+    JNIEnv* env = gameEnv();
+    jobject activity = gameActivity();
     if (!env || !activity) {
         if (why) *why = "no Android activity";
         return nullptr;

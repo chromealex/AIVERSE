@@ -39,18 +39,6 @@ std::string pluginTitle(std::string_view id) {
     return made(id.size(), [&](fl_arr_u8 out) { return nemi_editor_fdg_name_title(bytes(id), out); });
 }
 
-std::string meantName(const std::vector<std::string>& names, std::string_view key) {
-    GivenTexts list(names);
-    const BriefEditorMemory memory;
-    return text(nemi_editor_fdg_name_meant(list, given(key)));
-}
-
-std::vector<int32_t> missingWords(std::string_view all, const std::vector<std::string>& words) {
-    GivenTexts list(words);
-    const EditorMemory memory;
-    return copiedAs<int32_t>(nemi_editor_fdg_name_missing(bytes(all), list));
-}
-
 std::string materialFileName(std::string_view material) {
     return made(3 * material.size() + 32, [&](fl_arr_u8 out) { return nemi_editor_fdg_name_material(bytes(material), out); });
 }

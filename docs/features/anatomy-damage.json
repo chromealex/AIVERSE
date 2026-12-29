@@ -67,7 +67,6 @@
     "demos/anatomy-fps-spas/VividGoreSpawner.h",
     "demos/anatomy-fps-spas/VividMeshSlicer.h",
     "demos/anatomy-fps-spas/VividWoundDeformer.h",
-    "demos/anatomy-fps-spas/VividWoundMeshBrush.h",
     "demos/anatomy-fps-spas/VividWoundOverlayRenderer.h",
     "demos/anatomy-fps-spas/WeaponMeshFactory.h",
     "demos/anatomy-fps-spas/WeaponPbrMaterialUtil.h",

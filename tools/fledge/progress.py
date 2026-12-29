@@ -19,7 +19,7 @@ AREAS = {
     "apps": "services agent_bridge playtest".split(),
 }
 CODE = re.compile(r"\.(cpp|cc|c|h|hpp|inl|mm|m|lua|glsl|metal|vert|frag|comp)$")
-SKIP = re.compile(r"(^|/)(third_party|tests?|generated|docs|site|skills)/|/direct3d/windows\.c$")  # the last: made by fledge bind
+SKIP = re.compile(r"(^|/)(third_party|tests?|generated|docs|site|skills)/|/(direct3d|media_foundation)/windows\.c$")  # the last: made by fledge bind
 SHADER = re.compile(r"#version|void main|\bkernel\b|gl_|metal_stdlib|\bvec[234]\b|\bfloat[234]\b|\buniform\b|\blayout\s*\(")
 RAW = re.compile(r'R"(\w*)\((.*?)\)\1"', re.S)
 

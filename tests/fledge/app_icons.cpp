@@ -1,12 +1,10 @@
-// Icons of a game (apps/editor/fledge/app_icons.fdg): settings with faults, warnings, the files of every platform and the sheet of
-// previews, with the digest of the C++ before the move.
+// Icons of a game (apps/editor/fledge/app_icons.fdg): settings with faults, warnings, the icons of a platform and the sheet of
+// previews, with the digest of the C++ before the move. The files of a build: brand_files.cpp.
 #include "tests/TestCheck.h"
 #include "tools/branding/Icons.h"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 
 using namespace nemi;
 namespace fs = std::filesystem;
@@ -23,7 +21,6 @@ uint64_t digest = 14695981039346656037ull;
 template <class Bytes> void add(const Bytes& bytes) {
     for (const auto b : bytes) digest = (digest ^ uint8_t(b)) * 1099511628211ull;
 }
-void add(float v) { add(std::to_string(v)); }
 
 template <size_t N> const char* one(const char* const (&list)[N]) { return list[any(int(N))]; }
 
@@ -86,32 +83,11 @@ Json game() {
     return out;
 }
 
-void add(const branding::Color& c) {
-    for (const float v : {c.r, c.g, c.b, c.a}) add(v);
-}
-
-void add(const branding::IconSpec& s) {
-    for (const auto* l : {&s.ios, &s.macos, &s.windows, &s.web, &s.webMaskable, &s.appleTouch, &s.linux, &s.android.legacy, &s.android.round}) {
-        add(l->image);
-        add(l->background);
-        for (const float v : {float(l->hasBackground), float(l->opaque), float(l->circle), l->padding, l->margin, l->cornerRadius}) add(v);
-    }
-    for (const auto* image : {&s.master, &s.android.foreground, &s.android.backgroundImage, &s.android.monochrome}) add(*image);
-    add(s.android.backgroundColor);
-    add(float(s.android.hasBackgroundColor));
-    add(s.android.foregroundPadding);
-}
-
-std::string read(const std::string& file) {
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
-}
-
 } // namespace
 
 int main() {
     const fs::path root = fs::temp_directory_path() / ("app-icons-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    const std::string project = (root / "game").string(), out = (root / "out").string();
+    const std::string project = (root / "game").string();
     for (int k = 0; k < 3; ++k) {
         branding::Image image = branding::makeImage(k == 0 ? 130 : 200, k == 1 ? 90 : 200, {0.2f * float(k), 0.7f, 0.3f, k == 2 ? 0.0f : 1.0f});
         for (int i = 0; i < 60; ++i) {
@@ -124,27 +100,23 @@ int main() {
     int refused = 0;
     for (int run = 0; run < 400; ++run) {
         try {
-            const branding::IconSpec spec = branding::parseIcons(game());
-            add(spec);
-            for (std::string warning : branding::validateIcons(spec, project)) {
+            const Json settings = game();
+            const branding::IconCheck check = branding::checkIcons(settings, project);
+            add(check.master);
+            for (std::string warning : check.warnings) {
                 if (const size_t at = warning.find("cannot open"); at != std::string::npos) warning.resize(at);
                 add(warning);
             }
-            if (run % 80) continue;
-            branding::GameMeta meta;
-            meta.name = run % 160 ? "Game \"x\" & more" : "Замок";
-            meta.backgroundColor = run % 160 ? "#123456" : "";
-            meta.exe = "My_Game";
-            branding::Generated made;
-            branding::generateIOS(spec, project, out + "/ios", made);
-            branding::generateMac(spec, project, out + "/mac", made);
-            branding::generateAndroid(spec, project, out + "/res", out + "/play.png", made);
-            branding::generateWindows(spec, project, out + "/win", made);
-            branding::generateWeb(spec, project, out + "/web", meta, made);
-            branding::generateLinux(spec, project, out + "/linux", meta, made);
-            add(branding::webIconHead(meta));
-            for (const std::string& file : made.files) add(read(file));
-            add(branding::iconsContactSheet(spec, project, nullptr).rgba);
+            if (run % 20) continue;
+            std::vector<std::string> warnings;
+            static const char* const platforms[] = {"iOS", "macOS", "Android", "Windows", "Web", "Linux"};
+            const auto icons = branding::previewIcons(settings, project, platforms[run / 20 % 6], warnings);
+            NEMI_TEST_CHECK(!icons.empty() && warnings.size() >= check.warnings.size());
+            for (const auto& icon : icons) {
+                add(icon.label);
+                add(icon.image.rgba);
+            }
+            add(branding::iconsContactSheet(settings, project, warnings).rgba);
         } catch (const std::exception& e) {
             add(std::string_view(e.what()));
             ++refused;
@@ -154,6 +126,6 @@ int main() {
     fs::remove_all(root, error);
     std::printf("icons: %d refused, %016llx\n", refused, static_cast<unsigned long long>(digest));
     std::fflush(stdout);
-    NEMI_TEST_CHECK(digest == 0xcd2b4a1208705f55ull);
+    NEMI_TEST_CHECK(digest == 0x231e5e7b80828f5full);
     return 0;
 }

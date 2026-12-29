@@ -300,8 +300,8 @@ threads, progress and the rows of a scene. The kernel `light_baker.fdg` is the t
 `StaticShadowGeometry` (`StaticPointShadows.h`), LumaWeave `SdfBvh`, hybrid `SdfBvh` and `SdfCsgIndex` build their
 hierarchies with `spatial::buildMedianSplitHierarchy` (`engine/spatial/MedianSplitHierarchy.h`). Node layouts, GPU
 ABIs, leaf sizes, split axes, keys and tie-breaks stay with the owner; nodes, triangle order and GPU packets are
-byte-identical (`spatium_migrations_render`). `StaticLightGrid` light bins use `spatial::binSpheresInDenseGrid`
-(same float arithmetic). `GpuSceneCulling` takes its test from `engine/compute/shaders/clip_box.fdg`; non-finite clip
+byte-identical (`spatium_migrations_render`). `StaticLightGrid` puts lamps into boxes in
+`engine/fledge/lamp_grid.fdg` (same float arithmetic); `StaticShadowGeometry` uses the tree of `ray_tree.fdg`. `GpuSceneCulling` takes its test from `engine/compute/shaders/clip_box.fdg`; non-finite clip
 results now stay visible (conservative). Metal was not compiled or run here. Traversal shaders stay with lighting.
 See `docs/agent-handoffs/spatium-stage43-migrations.md`.
 

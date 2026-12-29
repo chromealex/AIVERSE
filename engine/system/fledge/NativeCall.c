@@ -40,12 +40,23 @@ int64_t nemi_system_call(int64_t f, int64_t a, int64_t b, int64_t c, int64_t d, 
     return (int64_t)((cell(*)(cell, cell, cell, cell, cell))(cell)f)((cell)a, (cell)b, (cell)c, (cell)d, (cell)e);
 }
 
+// Function `i` of an object that begins with the address of a table, as those of Java do
+int64_t nemi_system_call_table(int64_t of, int32_t i, int64_t a, int64_t b, int64_t c, int64_t d) {
+    const cell *table = *(const cell *const *)(cell)of;
+    return (int64_t)((cell(*)(cell, cell, cell, cell, cell))table[i])((cell)of, (cell)a, (cell)b, (cell)c, (cell)d);
+}
+
+// A function that gives a float
+float nemi_system_call_float(int64_t f, int64_t a, int64_t b, int64_t c) { return ((float(*)(cell, cell, cell))(cell)f)((cell)a, (cell)b, (cell)c); }
+
 // The same for the long lists of Windows: 12 numbers
 int64_t nemi_system_call_row(int64_t f, const int64_t *a) {
     typedef cell (*many)(cell, cell, cell, cell, cell, cell, cell, cell, cell, cell, cell, cell);
     return (int64_t)((many)(cell)f)((cell)a[0], (cell)a[1], (cell)a[2], (cell)a[3], (cell)a[4], (cell)a[5], (cell)a[6], (cell)a[7], (cell)a[8],
                                     (cell)a[9], (cell)a[10], (cell)a[11]);
 }
+
+int32_t nemi_system_cell(void) { return sizeof(cell); }
 
 int32_t nemi_system_errno(void) { return errno; }
 

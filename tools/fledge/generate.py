@@ -33,13 +33,16 @@ LIBRARIES = {
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
     "nemi_metal_fdg": ROOT / "engine/gfx/metal/fledge",
     "nemi_system_fdg": ROOT / "engine/system/fledge",
+    "nemi_codecs_fdg": ROOT / "engine/video/windows/fledge",
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
     "nemi_anatomy_fdg": ROOT / "demos/anatomy-fps-spas/fledge",
+    "nemi_demos_fdg": ROOT / "demos/shared/fledge",
+    "nemi_wreck_fdg": ROOT / "examples/destruction/fledge",
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
-# Direct3D is only in programs for 64-bit Windows, Metal on 64-bit Apple devices.
-ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_metal_fdg", "nemi_build_fdg"}
+# Direct3D and the codecs of Windows are only in programs for 64-bit Windows, Metal on 64-bit Apple devices.
+ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_metal_fdg", "nemi_build_fdg"}
 # The compiler takes frameworks only for a target of Apple; the C is the same for a Mac and a phone.
 FOR_APPLE = {"nemi_metal_fdg"}
 # Libraries that are compiled in units (units.py): one file of the engine's code took one core five minutes.
@@ -85,7 +88,7 @@ def with_likely_loops(code):
     """A loop has a copy without checks of indexes behind one long condition. GCC takes a chain of a dozen tests for one that
     hardly ever holds, and then makes no SIMD of the loop behind it. So the condition says that it holds."""
     code, count = QUICK.subn(r"\1if (__builtin_expect_with_probability(\2, 1, 1.0)) {", code)
-    if not count:
+    if not count and len(code) > 1_000_000:  # a small library may have no such loop
         sys.exit("no loops without checks found in the generated C: has the compiler changed?")
     return code
 
@@ -169,6 +172,12 @@ def portable(wide, narrow, made_by):
         "// 32-bit ARM and x86, where only Clang has integers of this size.",
         "#ifndef __SIZEOF_INT128__",
         "#define __int128 _BitInt(128)",
+        "#endif",
+        "// Android has no ucontext functions. Only coroutines on 32 bits call them, and code of the engine starts none.",
+        "#if defined(__ANDROID__) && !defined(__LP64__)",
+        "#define getcontext(c) abort()",
+        "#define makecontext(...) abort()",
+        "#define swapcontext(a, b) abort()",
         "#endif",
     ]
     for kind, a, b, c, d in differences(wide, narrow):

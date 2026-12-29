@@ -11,6 +11,7 @@ const CHAR = 6
 const TOUCH_BEGIN = 7
 const TOUCH_MOVE = 8
 const TOUCH_END = 9
+const TOUCH_CANCEL = 10
 const RESIZED = 11
 const FOCUS_GAINED = 12
 const FOCUS_LOST = 13

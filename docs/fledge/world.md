@@ -43,6 +43,9 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | People as files: what describes a person, what belongs to an imported one, how a coarse face lies on a fine one | `people_dna.fdg`, `people_files.fdg`, `lod_map.fdg` | C++ of `HumanDNA.cpp`, `HumanImport.cpp`, `MorphLodMapping.h`, `SkinLodSeamRemap.h`, `SkinSeamSplit.h` |
 | Jaw and eyes over a pose, bones that an author moves, skins tied again; clothes and a body with its build worked in; a person of round shapes | `people_rig.fdg`, `wardrobe.fdg`, `people_doll.fdg` | C++ of `HumanRig.cpp`, `RigAuthoring.h`, `BindPoseRebind.h`, `HumanWardrobe.cpp`, `HumanPreview.cpp` |
 | Previews: breath, glances, weight on one leg; skeletons of clothes that follow; scalps; light in a mouth | `people_motion.fdg`, `mouth_shade.fdg` | C++ of `HumanPreviewAnimation.h`, `HumanWalkPreview.h`, `ScalpSkinning.h`, `HumanMouth.h`, `ActorMouth.h` |
+| Streets of a city for cars and people: crossings, where to walk, turns of long and wide cars, the way to an address, stops and lines of buses | `traffic_map.fdg`, `traffic_walks.fdg`, `traffic_turns.fdg`, `traffic_routes.fdg`, `traffic_stops.fdg` | C++ of `engine/game/Traffic.cpp`, `TrafficCity.cpp`, `TrafficCommute.cpp` |
+| The step of a character's body: stance, slide along walls, steps, walls at its side, the rope | `body_walk.fdg` | C++ of `engine/actor/ActorMotor.cpp` |
+| Bots that fight: whom they see, where they go, when they shoot; ways over points, floors for a navigation mesh | `bot_mind.fdg`, `bot_ways.fdg` | C++ of `engine/bots/Combatant.h`, `Navigation.h`, `NavMesh.h` |
 
 ## Measurements and differences
 
@@ -131,6 +134,13 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | A coarse face of 5000 spots: checked, read, written; seams of 3000 split | 17.6 us, 2.15, 6.0, 4.25 ms | 31 us, 2.68, 5.9, 1.26 ms |
 | Clothes: a recipe checked, a body of 60000 vertices with its build | 14.0 us, 40.1 ms | 5.4 us, 9.7 ms |
 | A figure of round shapes | 18.5 ms | 7.2 ms |
+| A city of 256 x 256 tiles with its crossings; a net of streets at once | 276 us, 2.66 ms | 258 us, 2.3 ms |
+| Stops of buses, their lines, on curved streets | 10.7, 122 us | 8.7, 81 us |
+| A car goes on: a new way, to an address, a long car, a wide one | 0.76, 1.62, 4.2, 4.4 us | 0.77, 1.9, 2.6, 3.3 us |
+| A wide car on a square net | 28.5 us | 10.7 us |
+| A step of a body, among boxes; with modes | 0.23, 0.75 us; 0.94, 1.36 us | 0.28, 0.84 us; 1.08, 1.55 us |
+| A bot thinks, among 12 people; over 14 points | 2.66, 30.3 us | 2.57, 15.5 us |
+| A way over 60 points between boxes; the floors and rooms of 60 x 60 m | 141 us, 22.1 ms | 41 us, 20.7 ms |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -188,3 +198,11 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Documents of water, waterfalls and mouths of rivers (`water_files.fdg`, `engine/world/Nereid*Manifest.h`) are read from the rows of the JSON
   without copies of the tree, also the water of entities: a map with nine of them in 0.035 ms instead of 0.041. Numbers and messages are the same
   for 3000 changed documents in both modes (`tests/fledge/water_files.cpp`). A map whose mouths have two faults may name the other one.
+- Traffic is the same to the bit; `tests/fledge/traffic_ways.cpp` keeps digests of the C++. One difference: where the way to an address led into a one-way
+  road from the wrong side, the C++ read before the start of a list. Now the car takes that road.
+- Slower in traffic: single questions on streets without curves (a new way 0.04 to 0.2 us, a door 0.08 to 0.15 us, the axles of a car 12 to 31 ns), by
+  the time of a call with many lists from C++.
+- The step of a body and bots are the same to the bit, with and without modes; `tests/fledge/actor_motor.cpp` and `actor_bots.cpp` keep digests of the
+  C++. The world of boxes (`SpatialWorld`) stays in C++ and answers questions. A step of a body is slower by 50 to 190 ns: the entry from C++, and with modes
+  a second one for `locomotion.fdg`. Both go when the world of boxes is in Fledge.
+- A bot asks only for the ways between points that its search meets, if its budget would allow all of them; else in the order of the C++.

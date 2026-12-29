@@ -29,6 +29,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "NEMI_ASTCENC": {
+   "area": "tools",
+   "summary": ""
+  },
   "NEMI_ASYNC_COMPUTE": {
    "area": "apps/client",
    "summary": "Set to 1 to opt into asynchronous client compute."
@@ -129,6 +133,10 @@
    "area": "apps/renderbench",
    "summary": ""
   },
+  "NEMI_BRIDGE_HOME": {
+   "area": "tools",
+   "summary": ""
+  },
   "NEMI_BRIDGE_ORIGIN_E2E": {
    "area": "apps/client",
    "summary": ""
@@ -136,6 +144,10 @@
   "NEMI_BRIDGE_PAIR_CODE": {
    "area": "apps/client",
    "summary": "Single-use Agent Bridge pairing code from the launcher (run_bridge.py launch); MARKUP pairs at startup and removes it from the environment"
+  },
+  "NEMI_BUILD_STRATA": {
+   "area": "tools",
+   "summary": ""
   },
   "NEMI_BUILD_TOOL": {
    "area": "apps/editor",
@@ -215,6 +227,10 @@
   },
   "NEMI_CLOUDS": {
    "area": "engine/view",
+   "summary": ""
+  },
+  "NEMI_COMPRESSONATOR": {
+   "area": "tools",
    "summary": ""
   },
   "NEMI_COMPUTE": {
@@ -985,6 +1001,10 @@
    "area": "engine/game",
    "summary": ""
   },
+  "NEMI_PORTABLE_PATHS": {
+   "area": "tools",
+   "summary": ""
+  },
   "NEMI_POSTFX": {
    "area": "engine/render",
    "summary": "testing override: off|low|medium|high"
@@ -1383,6 +1403,14 @@
   },
   "NEMI_TIME_OF_DAY": {
    "area": "engine/view",
+   "summary": ""
+  },
+  "NEMI_TOOLCHAINS_DIR": {
+   "area": "tools",
+   "summary": ""
+  },
+  "NEMI_TOOLCHAIN_NO_PIP": {
+   "area": "tools",
    "summary": ""
   },
   "NEMI_TOUCH_CONTROLS": {

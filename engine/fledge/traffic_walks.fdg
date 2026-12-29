@@ -1,0 +1,251 @@
+// Where people walk in a city and what its drivers know of it before the first tick (engine/game/Traffic.cpp): crossings at junctions,
+// pavements that hang together, roads that lead nowhere, the way round an island in a junction. Rows of roads and junctions are those of
+// traffic_map.fdg.
+use real
+use traffic
+use traffic_map as streets
+
+struct _Box {
+	x0, y0, x1, y1: int // cells
+}
+
+fn _box[T: real.Real](points: [T]) -> _Box {
+	var x0 = int(real.floored(points[0]))
+	var y0 = int(real.floored(points[1]))
+	var x1 = x0
+	var y1 = y0
+	for i in 1..len(points)/2 {
+		let x = int(real.floored(points[2*i]))
+		let y = int(real.floored(points[2*i+1]))
+		x0 = min(x0, x)
+		x1 = max(x1, x)
+		y0 = min(y0, y)
+		y1 = max(y1, y)
+	}
+	return _Box { x0, y0, x1, y1 }
+}
+
+fn _middle_of[T: real.Real](some: T, x, y: int) -> real.Flat[T] {
+	return real.Flat { x: real.ratio(some, 2*long(x)+1, 2), y: real.ratio(some, 2*long(y)+1, 2) }
+}
+
+// The cells of a curved road in the first cell of its length off the junction at its end, none unless they join pavements on both sides.
+fn _across_curve[T: real.Real](s: streets.Streets[T], r: streets.Road[T], box: _Box, end: int, pavement: [u8], crossing_at: [int]) -> [int] {
+	let zero = real.whole(r.size, 0)
+	let one = real.whole(r.size, 1)
+	let cells: [int] = []
+	for y in max(0, box.y0-4)..min(s.high-1, box.y1+4)+1 {
+		for x in max(0, box.x0-4)..min(s.wide-1, box.x1+4)+1 {
+			let i = y*s.wide+x
+			if s.road_at[i]!=r.id||crossing_at[i]>=0 { continue }
+			let along = traffic.nearest(r.points, r.at, _middle_of(zero, x, y)).x
+			let d = end==0 ? along : r.size-along
+			if !(d<zero)&&d<one { push(cells, i) }
+		}
+	}
+	var left = false
+	var right = false
+	for i in cells {
+		for way in 0..4 {
+			let n = traffic.beside(i, way, s.wide, s.high)
+			if n<0||pavement[n]==0||s.road_at[n]>=0||s.junction_at[n]>=0 { continue }
+			if traffic.nearest(r.points, r.at, _middle_of(zero, n%s.wide, n/s.wide)).y<zero {
+				left = true
+			} else {
+				right = true
+			}
+		}
+	}
+	return left&&right ? cells : []
+}
+
+// Crossings where roads meet a junction: writes the number of the crossing at every cell or -1, and 1 to `walk` where one is. Gives three
+// numbers for each: its road, its junction, and 0 or 1 for a road along x or y.
+fn crossings[T: real.Real](s: streets.Streets[T], pavement: [u8], crossing_at: [int], walk: [u8]) -> [int] {
+	for i in 0..len(crossing_at) { crossing_at[i] = -1 }
+	let out: [int] = []
+	for road in 0..len(s.roads)/traffic.ROAD {
+		let r = streets.road_of(s, road)
+		if r.curved {
+			if r.size<real.whole(r.size, 2) { continue }
+			let box = _box(r.points)
+			for end in 0..2 {
+				let j = streets.junction(s, road, end)
+				if j<0||streets.arms(s, j)<3 { continue }
+				let cells = _across_curve(s, r, box, end, pavement, crossing_at)
+				if len(cells)==0 { continue }
+				let id = len(out)/3
+				for v in [road, j, streets.arrives(s, road, end)] { push(out, v) }
+				for i in cells {
+					crossing_at[i] = id
+					walk[i] = 1
+				}
+			}
+			continue
+		}
+		if r.high-r.low<1||r.first<1||r.last+1>=(r.axis==0 ? s.high : s.wide) { continue }
+		let next = r.axis==0 ? s.wide : 1
+		for end in 0..2 {
+			let j = streets.junction(s, road, end)
+			if j<0 { continue }
+			let along = end==0 ? r.low : r.high
+			let start = r.axis==0 ? along : along*s.wide
+			if pavement[start+(r.first-1)*next]==0||pavement[start+(r.last+1)*next]==0 { continue }
+			let id = len(out)/3
+			for v in [road, j, r.axis] { push(out, v) }
+			for k in r.first..r.last+1 {
+				crossing_at[start+k*next] = id
+				walk[start+k*next] = 1
+			}
+		}
+	}
+	return out
+}
+
+// Numbers the parts of a map where people can walk from every cell to every other, -1 where they cannot walk. Gives the number of the
+// largest, the first of them if several are, -1 if there is none.
+fn parts(wide, high: int, walk: [u8], part_at: [int]) -> int {
+	for i in 0..len(part_at) { part_at[i] = -1 }
+	let open: [int] = []
+	var number = 0
+	var best = -1
+	var largest = 0
+	for first in 0..len(walk) {
+		if walk[first]==0||part_at[first]>=0 { continue }
+		part_at[first] = number
+		push(open, first)
+		var many = 0
+		while len(open)>0 {
+			let c = pop(open)
+			many++
+			for way in 0..4 {
+				let n = traffic.beside(c, way, wide, high)
+				if n<0||walk[n]==0||part_at[n]>=0 { continue }
+				part_at[n] = number
+				push(open, n)
+			}
+		}
+		if many>largest {
+			largest = many
+			best = number
+		}
+		number++
+	}
+	return best
+}
+
+// The cell of a pavement nearest to a cell, at most `most` away, of the part `largest` if there is one so near (-1 for any); -1 if there is none.
+fn near(wide, high: int, pavement: [u8], part_at: [int], largest, x, y, most: int) -> int {
+	let own = x>=0&&y>=0&&x<wide&&y<high ? y*wide+x : -1
+	if own>=0&&pavement[own]!=0&&(largest<0||part_at[own]==largest) { return own }
+	if largest>=0 {
+		let c = streets.around(wide, high, x, y, most, i => pavement[i]!=0&&part_at[i]==largest)
+		if c>=0 { return c }
+	}
+	return streets.around(wide, high, x, y, most, i => pavement[i]!=0)
+}
+
+// Writes 1 for each road and end, two numbers a road, where who drives towards that end can only come to ends of roads.
+fn dead_ends(roads, junctions: [int], dead: [u8]) {
+	for i in 0..len(dead) { dead[i] = 0 }
+	var changed = true
+	while changed {
+		changed = false
+		for road in 0..len(roads)/traffic.ROAD {
+			let row = traffic.ROAD*road
+			if roads[row+5]<=0 { continue }
+			for end in 0..2 {
+				if dead[2*road+end]!=0 { continue }
+				let j = roads[row+6+end]
+				if j>=0&&_goes_on(roads, junctions, dead, road, j) { continue }
+				dead[2*road+end] = 1
+				changed = true
+			}
+		}
+	}
+}
+
+fn _goes_on(roads, junctions: [int], dead: [u8], road, j: int) -> bool {
+	for side in 4..8 {
+		let other = junctions[traffic.JUNCTION*j+side]
+		if other<0||other==road||roads[traffic.ROAD*other+5]<=0 { continue }
+		let far = roads[traffic.ROAD*other+6]==j ? 1 : 0
+		if dead[2*other+far]==0 { return true }
+	}
+	return false
+}
+
+// The ways round the islands in junctions: for each junction x and y of the first and of the last corner, in half cells, all 0 without an
+// island. An island is cells that are no road and touch no edge of the box.
+fn rings(wide: int, road: [u8], junctions: [int], out: [int]) {
+	for j in 0..len(junctions)/traffic.JUNCTION {
+		let row = traffic.JUNCTION*j
+		let left = junctions[row]
+		let top = junctions[row+1]
+		let right = junctions[row+2]
+		let bottom = junctions[row+3]
+		for k in 0..4 { out[4*j+k] = 0 }
+		var x0 = right+1
+		var y0 = bottom+1
+		var x1 = -1
+		var y1 = -1
+		for y in top..bottom+1 {
+			for x in left..right+1 {
+				if road[y*wide+x]!=0 { continue }
+				x0 = min(x0, x)
+				x1 = max(x1, x)
+				y0 = min(y0, y)
+				y1 = max(y1, y)
+			}
+		}
+		if x1<0||x0<=left||y0<=top||x1>=right||y1>=bottom { continue }
+		out[4*j] = left+x0
+		out[4*j+1] = top+y0
+		out[4*j+2] = x1+right+2
+		out[4*j+3] = y1+bottom+2
+	}
+}
+
+// By how many ticks the lights of each junction are ahead, below `cycle`: scattered (0), a wave across the city (1), or all together.
+fn light_offsets(junctions: [int], how: int, cycle, ticks: long, out: [u32]) {
+	for j in 0..len(out) {
+		let x = long(junctions[traffic.JUNCTION*j])
+		let y = long(junctions[traffic.JUNCTION*j+1])
+		if how==0 {
+			out[j] = ((x*73856093&0xffffffff)^(y*19349663&0xffffffff))%cycle
+		} else if how==1 {
+			out[j] = (x+y)*ticks/2%cycle
+		} else {
+			out[j] = 0
+		}
+	}
+}
+
+fn _n(v: long) -> real.Fix = real.Fix { raw: v*65536 }
+
+test "crossings join the pavements at a junction" {
+	let wide = 21
+	let road: [u8] = map(range(0, wide*wide), i => i%wide>=9&&i%wide<12||i/wide>=9&&i/wide<12 ? 1 : 0)
+	let a = array(wide*wide, 0)
+	let b = array(wide*wide, 0)
+	let n = traffic.net(wide, wide, road, _n(1), 0, 6, a, b)
+	let roads = n[2..2+4*traffic.ROAD]
+	let junctions = n[2+4*traffic.ROAD..len(n)]
+	let pavement: [u8] = map(road, r => 1-r)
+	let walk: [u8] = map(pavement, r => r)
+	let at = array(wide*wide, 0)
+	let s = streets.Streets {
+		wide, high: wide, lane: _n(1), left: false, roads, junctions, points: [], at: [], shape: array(12, _n(0)), ends: array(20, -1), road_at: a, junction_at: b, links: []
+	}
+	let c = crossings(s, pavement, at, walk)
+	assert len(c)==12
+	assert parts(wide, wide, walk, at)==0
+	assert at[0]==0&&at[wide*wide-1]==0&&at[10*wide+10]==-1
+	let dead: [u8] = [9, 9, 9, 9, 9, 9, 9, 9]
+	dead_ends(roads, junctions, dead)
+	assert all(dead, d => d==1)
+	road[10*wide+10] = 0
+	let round = array(4, 0)
+	rings(wide, road, junctions, round)
+	assert round[0]==19&&round[2]==23
+}

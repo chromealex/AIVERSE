@@ -89,39 +89,17 @@ void draw(const World& w,Set& s) {
     const auto& light = *w.tryGetConst<Lamp>(ids.light);
     const auto& screen = *w.tryGetConst<Screen>(ids.caster);
     const auto shape = shadow(light,screen);
-    const auto& walker = *w.tryGetConst<Walker>(ids.rider);
-    const bool held = w.tryGetConst<Pin>(ids.rider)->owner.valid();
-    const auto at = [](Vec3 p) {return float3{num(p.x),num(p.y)*.72f,num(p.z)};};
-    const float3 lamp = at(light.position);
-    // The lamp runs on a rail over the plate that casts the shadow.
-    for (float x : {-4.6f,4.6f}) s.rod({x,0,-3.4f},{x,6.3f,-3.4f},.1f,slate);
-    s.rod({-4.6f,6.3f,-3.4f},{4.6f,6.3f,-3.4f},.08f,{steel,0,1,.7f});
-    s.rod({lamp.x,6.3f,-3.4f},{lamp.x,6.05f,0},.06f,{steel,0,1,.7f});
-    s.cone({lamp.x,5.72f,0},{lamp.x,6.35f,0},.42f,ink);
-    s.ball(lamp,.27f,{0xffedb0,1});
-    std::array<float3,3> plate,ground;
+    const auto& foot = w.tryGetConst<Walker>(ids.rider)->foot;
+    constexpr float flat = .72f; // heights of the scene are a little lower
+    std::vector<float> plate,ground;
     for (size_t i = 0; i < 3; ++i) {
-        plate[i] = at(screen.vertices[i]);
-        ground[i] = {num(shape[i].x),.09f,num(shape[i].y)};
+        const auto& p = screen.vertices[i];
+        plate.insert(plate.end(),{num(p.x),num(p.y)*flat,num(p.z)});
+        ground.insert(ground.end(),{num(shape[i].x),.09f,num(shape[i].y)});
     }
-    s.wedge(plate[0],plate[1],plate[2],.12f,{steel,0,.97f,.7f}); // the lamp makes its shadow, not the sun
-    for (size_t i = 0; i < 3; ++i) {
-        s.rod(plate[i],{plate[i].x,6.3f,-3.4f},.012f,white); // wires
-        s.rod(lamp,ground[i],.02f,{amber,.8f,.55f});
-        s.rod(ground[i],ground[(i+1)%3],.05f,{violet,.8f});
-    }
-    // The shadow is a floor that carries the walker over water.
-    s.box({0,.02f,1},{13.4f,.05f,7.2f},{0x2f6f98,.05f,1,.9f});
-    for (float x : {-6.4f,6.4f}) s.box({x,.05f,1},{.7f,.12f,7.2f},stone);
-    s.wedge(ground[0],ground[1],ground[2],.05f,{0x3a3270,.15f});
-    const float x = num(walker.foot.x), z = num(walker.foot.y);
-    const bool right = w.tryGetConst<LocomotionInputComponent>(ids.rider)->value.wish.x > 0_fx;
-    s.robot({x,.09f,z},held ? 0 : right ? demo::kPi/2 : -demo::kPi/2,held ? coral : mint,held ? 0 : float(s.seconds)*9,.95f);
-    if (held) for (float a : {.8f,2.3f,3.9f,5.5f}) {
-        const float3 pin{x+.6f*std::cos(a),.09f,z+.6f*std::sin(a)};
-        s.cone({pin.x,.55f,pin.z},pin,.07f,{white,.1f,1,.8f});
-        s.ball({pin.x,.6f,pin.z},.12f,{coral,.7f});
-    }
+    s.add(nemi_demos_lab_umbra(float(s.seconds),num(light.position.x),num(light.position.y)*flat,num(light.position.z),
+        demo::row(plate),demo::row(ground),num(foot.x),num(foot.y),w.tryGetConst<Pin>(ids.rider)->owner.valid(),
+        w.tryGetConst<LocomotionInputComponent>(ids.rider)->value.wish.x > 0_fx));
 }
 } // namespace
 

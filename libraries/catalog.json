@@ -2023,6 +2023,15 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_physical_interactions",
       "dependencies": [
+        "engine/mechanics/fledge/Hands.h",
+        "engine/mechanics/fledge/Hands.cpp",
+        "engine/fledge/handling.fdg",
+        "engine/fledge/carrying.fdg",
+        "engine/fledge/pushing.fdg",
+        "engine/fledge/ropes.fdg",
+        "engine/fledge/door_moves.fdg",
+        "engine/fledge/platforms.fdg",
+        "engine/fledge/breaking_things.fdg",
         "libraries/include/nemilib/mechanics/PhysicalCommon.h",
         "libraries/include/nemilib/mechanics/InteractionConfig.h",
         "libraries/include/nemilib/mechanics/Carry.h",
@@ -2100,6 +2109,10 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_sports_rules",
       "dependencies": [
+        "engine/mechanics/fledge/Games.h",
+        "engine/mechanics/fledge/Games.cpp",
+        "engine/fledge/sports.fdg",
+        "engine/fledge/sports_team.fdg",
         "libraries/include/nemilib/mechanics/SportsRules.h",
         "libraries/include/nemilib/mechanics/SportsFormation.h",
         "libraries/include/nemilib/bots/SportsBot.h",
@@ -3113,7 +3126,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/quests.fdg"
+      ]
     },
     {
       "id": "wounds-disease",
@@ -3164,7 +3182,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/relations.fdg"
+      ]
     },
     {
       "id": "utility-networks",
@@ -3224,7 +3247,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/city_politics.fdg"
+      ]
     },
     {
       "id": "transit-schedules",
@@ -3241,7 +3269,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/transit.fdg"
+      ]
     },
     {
       "id": "tactics-levels",
@@ -3297,7 +3330,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/hero_match.fdg"
+      ]
     },
     {
       "id": "watercraft",
@@ -3382,7 +3420,12 @@
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [],
-      "dependencies": []
+      "dependencies": [
+        "engine/mechanics/fledge/Hands.h",
+        "engine/mechanics/fledge/Hands.cpp",
+        "engine/fledge/handling.fdg",
+        "engine/fledge/boats.fdg"
+      ]
     },
     {
       "id": "noise",

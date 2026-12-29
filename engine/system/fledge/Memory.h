@@ -1,22 +1,20 @@
 // What C++ needs for a call of the library in this folder (nemi_system_fdg.fdg). Only for .cpp files.
 #pragma once
+#include "engine/fledge/ThreadEnd.h"
 #include "engine/system/fledge/generated/nemi_system_fdg.h"
 
 namespace nemi::native {
 
 // Held during calls. The functions give numbers and free what they made; a thread keeps one small block, which goes with it.
 struct Memory {
-#ifdef _WIN32 // the end of a thread is too late there (engine/fledge/Call.h)
-    Memory() { ++open; }
-    ~Memory() {
-        if (--open == 0) nemi_system_fdg_thread_end();
-    }
-    static inline thread_local int open = 0;
+    struct End {
+        static void run() { nemi_system_fdg_thread_end(); }
+        ~End() { run(); }
+    };
+#ifdef _WIN32
+    Memory() { fledge::detail::atThreadEnd<End>(); }
 #else
     Memory() {
-        struct End {
-            ~End() { nemi_system_fdg_thread_end(); }
-        };
         static thread_local const End end;
         (void)&end;
     }

@@ -174,7 +174,7 @@ struct NamedIn {
             all.add(model);
         }
     }
-    fl_arr_u8 texts() { return bytes(all.texts); }
+    fl_arr_u8 texts() { return bytes({all.texts.data(), all.texts.size()}); }
     fl_arr_int spots() { return items(std::span(&all.rows.data()->kind, all.rows.size() * 4)); }
 };
 } // namespace

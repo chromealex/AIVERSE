@@ -7,34 +7,41 @@ using namespace detail;
 
 namespace {
 
-fl_arr_u8 textsOf(const JsonRows& rows) { return items(std::span(reinterpret_cast<const uint8_t*>(rows.texts.data()), rows.texts.size())); }
-fl_arr_int spotsOf(const JsonRows& rows) { return {const_cast<int32_t*>(&rows.rows.data()->kind), int64_t(rows.rows.size() * 4)}; }
+template <class T> Items all(const std::vector<T>& list) { return items(std::span(list)); }
 
-std::vector<IconFile> files(std::string_view platform, std::string_view program, bool back, bool single, bool inside) {
-    const EditorMemory memory;
-    const auto names = texts(nemi_editor_fdg_app_icon_files(given(platform), given(program), back, single, inside));
-    const fl_arr_int rows = nemi_editor_fdg_app_icon_rows(given(platform), back, single, inside);
-    std::vector<IconFile> out;
-    for (size_t i = 0; i < names.size(); ++i) out.push_back({names[i], rows.ptr[3 * i], rows.ptr[3 * i + 1], rows.ptr[3 * i + 2]});
-    return out;
-}
+// The blocks of game.json with icons and the splash.
+struct Blocks {
+    JsonRows rows;
+    explicit Blocks(const Json& game) {
+        const size_t root = rows.object();
+        for (const char* name : {"icon", "icons", "splash"}) {
+            if (!game.has(name)) continue;
+            rows.member(root, name);
+            rows.add(game[name]);
+        }
+    }
+    fl_arr_u8 texts() const { return items(std::span(reinterpret_cast<const uint8_t*>(rows.texts.data()), rows.texts.size())); }
+    fl_arr_int spots() const { return {const_cast<int32_t*>(&rows.rows.data()->kind), int64_t(rows.rows.size() * 4)}; }
+};
+
+// One array with all pixels and where each picture is in it.
+struct Sources {
+    std::vector<int32_t> sizes;
+    std::vector<uint8_t> px;
+    std::vector<fl_str> faults;
+    explicit Sources(std::span<const IconSource> all) {
+        size_t count = 0;
+        for (const auto& s : all) count += s.from.px.size();
+        px.reserve(count);
+        for (const auto& s : all) {
+            sizes.insert(sizes.end(), {s.from.w, s.from.h, int32_t(px.size())});
+            px.insert(px.end(), s.from.px.begin(), s.from.px.end());
+            faults.push_back(given(s.fault));
+        }
+    }
+};
 
 } // namespace
-
-AppIcons appIcons(const JsonRows& game) {
-    const EditorMemory memory;
-    AppIcons out;
-    fl_arr_IconLook looks{};
-    need(nemi_editor_fdg_app_icon_looks(textsOf(game), spotsOf(game), &looks));
-    for (int64_t i = 0; i < looks.len; ++i) {
-        const auto& l = looks.ptr[i];
-        out.looks.push_back({l.padding, l.margin, l.corner, {l.colour.r, l.colour.g, l.colour.b, l.colour.a}, l.has_colour, l.opaque, l.circle});
-    }
-    fl_arr_str images{};
-    need(nemi_editor_fdg_app_icon_images(textsOf(game), spotsOf(game), &images));
-    out.images = texts(images);
-    return out;
-}
 
 std::vector<uint8_t> drawnIcon(Pixels from, int size, const AppIconLook& l) {
     const EditorMemory memory;
@@ -42,46 +49,53 @@ std::vector<uint8_t> drawnIcon(Pixels from, int size, const AppIconLook& l) {
                                                             {l.padding, l.margin, l.corner, value(l.paint), l.hasPaint, l.opaque, l.circle}));
 }
 
-std::vector<IconFile> iconFiles(std::string_view platform, std::string_view program, bool back, bool single) {
-    return files(platform, program, back, single, false);
+std::vector<std::string> wantedIcons(const Json& game, const std::string& usual) {
+    const Blocks blocks(game);
+    const EditorMemory memory;
+    fl_arr_str out{};
+    need(nemi_editor_fdg_icon_wanted(blocks.texts(), blocks.spots(), given(usual), &out));
+    return texts(out);
 }
 
-std::vector<IconFile> iconParts(std::string_view platform) { return files(platform, "", false, false, true); }
-
-std::string iconText(std::string_view what, const std::vector<std::string>& words, Paint paint, bool back, bool single) {
+std::vector<std::string> checkedIcons(const Json& game, const std::string& usual, std::span<const IconSource> sources) {
+    const Blocks blocks(game);
+    const Sources from(sources);
     const EditorMemory memory;
-    return text(nemi_editor_fdg_app_icon_text(given(what), GivenTexts(words), value(paint), back, single));
+    fl_arr_str out{};
+    need(nemi_editor_fdg_icon_check(blocks.texts(), blocks.spots(), given(usual), all(from.sizes), all(from.px), all(from.faults), &out));
+    return texts(out);
 }
 
-std::vector<IconUse> iconUses(const std::vector<std::string>& images) {
+std::vector<DrawnIcon> shownIcons(const Json& game, const std::string& usual, std::span<const IconSource> sources, const std::string& platform,
+                                  std::vector<std::string>& warnings) {
+    const Blocks blocks(game);
+    const Sources from(sources);
     const EditorMemory memory;
-    const auto pairs = texts(nemi_editor_fdg_app_icon_uses(GivenTexts(images)));
-    std::vector<IconUse> out;
-    for (size_t i = 0; i + 1 < pairs.size(); i += 2) out.push_back({pairs[i], pairs[i + 1]});
-    return out;
-}
-
-std::vector<std::string> iconIssues(const IconUse& use, int w, int h) {
-    const EditorMemory memory;
-    return texts(nemi_editor_fdg_app_icon_issues(given(use.path), given(use.key), w, h));
-}
-
-std::vector<ShownIcon> shownIcons() {
-    const EditorMemory memory;
-    const auto names = texts(nemi_editor_fdg_app_icon_preview_texts());
-    const fl_arr_int rows = nemi_editor_fdg_app_icon_preview_rows();
-    std::vector<ShownIcon> out;
-    for (size_t i = 0; i < names.size() / 2; ++i) {
-        const int32_t* row = rows.ptr + 5 * i;
-        out.push_back({names[2 * i], names[2 * i + 1], row[0], row[1], row[2], row[3], row[4]});
+    fl_arr_str drawn{};
+    need(nemi_editor_fdg_icon_preview(blocks.texts(), blocks.spots(), given(usual), all(from.sizes), all(from.px), all(from.faults),
+                                      given(platform), &drawn));
+    int64_t i = 0;
+    for (; drawn.ptr[i].len; ++i) warnings.push_back(text(drawn.ptr[i]));
+    std::vector<DrawnIcon> out;
+    for (++i; i + 3 < drawn.len; i += 4) {
+        const auto* px = reinterpret_cast<const uint8_t*>(drawn.ptr[i + 3].ptr);
+        out.push_back({text(drawn.ptr[i]), std::stoi(text(drawn.ptr[i + 1])), std::stoi(text(drawn.ptr[i + 2])), {px, px + drawn.ptr[i + 3].len}});
     }
     return out;
 }
 
-std::vector<uint8_t> iconSheet(const std::vector<std::string>& labels, std::span<const int32_t> sizes, std::vector<int32_t>& places) {
+LaunchLook launchLook(const Json& game) {
+    const Blocks blocks(game);
     const EditorMemory memory;
-    places.assign(2 + 2 * sizes.size(), 0);
-    return copiedAs<uint8_t>(nemi_editor_fdg_app_icon_sheet(GivenTexts(labels), items(sizes), items(std::span<int32_t>(places))));
+    const auto all = texts(nemi_editor_fdg_launch_look(blocks.texts(), blocks.spots()));
+    if (all.empty()) return {};
+    return {true, all[0], all.at(1)};
+}
+
+std::vector<std::string> firstPictures(const Json& game) {
+    const Blocks blocks(game);
+    const EditorMemory memory;
+    return texts(nemi_editor_fdg_first_pictures(blocks.texts(), blocks.spots()));
 }
 
 } // namespace nemi::fledge

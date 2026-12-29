@@ -5,9 +5,8 @@
 // level overrides, design-generated types and entries taking part in "extends" are never touched, and
 // apply checks that a bot match on the open map gives the same checksums before saving.
 #include "SchemaOps.h"
+#include "apps/editor/fledge/HeardKeys.h"
 #include "engine/data/JsonCompose.h"
-#include <map>
-#include <set>
 #include <stdexcept>
 #include "engine/sim/Simulation.h"
 #include "engine/game/ComputerPlayer.h"
@@ -17,14 +16,6 @@ namespace nemi::editor {
 using namespace nemi::game;
 
 namespace {
-// Read by the view / UI too (a different default there would change the look): never pruned.
-const std::set<std::string> kKeep = {"view", "sprite", "sprites", "name", "description", "icon", "portrait", "hotkey", "tooltip",
-                                     "label", "color", "colour", "sound", "sounds", "voice", "music", "ui", "hud", "card", "help",
-                                     "title", "detail", "detailLook", "style", "terrain", "fogOfWar", "overlays", "levels", "lights",
-                                     "camera", "look", "id", "extends", "abstract", "include"};
-
-struct Candidate { std::vector<std::string> path; Json value; };
-
 bool matches(const Json& v, const std::string& def) {
     if (def.empty()) return false;
     const std::string d = def.substr(1);
@@ -37,119 +28,22 @@ bool matches(const Json& v, const std::string& def) {
     }
 }
 
-struct Log {
-    std::map<std::pair<const Json*, std::string>, int> lookups;
-    std::map<std::pair<const Json*, std::string>, std::vector<std::string>> defaults;
-    std::set<const Json*> iterated;
-};
-
-Log record(const Json& rules, const Json& map) {
+// What can be removed from the raw (composed, unresolved) document, removed from `raw`.
+std::vector<fledge::HeardKeys::Dropped> prune(Json& raw, const Json& map) {
+    Json loaded = needsExtends(raw) ? resolveExtends(raw) : raw;
+    const bool designs = loaded.has("designs");
+    if (designs) loaded = expandDesigns(loaded);   // the loader reads the expanded copy
     JsonAccessLog log;
     Json::setAccessLog(&log);
     try {
         Simulation sim(SimConfig{}, std::make_unique<GameCore>());
-        sim.setup(rules, map);
+        sim.setup(loaded, map);
     } catch (...) {
         Json::setAccessLog(nullptr);
         throw;
     }
     Json::setAccessLog(nullptr);
-    Log l;
-    for (auto& [o, k] : log.keys) ++l.lookups[{o, k}];
-    for (auto& d : log.defaults) l.defaults[{d.object, d.key}].push_back(d.def);
-    l.iterated.insert(log.iterated.begin(), log.iterated.end());
-    return l;
-}
-
-void walk(const Log& l, const Json& j, std::vector<std::string>& path, std::vector<Candidate>& out) {
-    if (j.isArray()) {
-        for (size_t i = 0; i < j.items().size(); ++i) {
-            const Json& x = j.items()[i];
-            path.push_back(x.isObject() && x["id"].isString() ? "#" + x["id"].str() : "[" + std::to_string(i) + "]");
-            walk(l, x, path, out);
-            path.pop_back();
-        }
-        return;
-    }
-    if (!j.isObject()) return;
-    const bool iterated = l.iterated.count(&j) > 0;
-    for (auto& [k, v] : j.members()) {
-        if (kKeep.count(k)) continue;
-        path.push_back(k);
-        auto look = l.lookups.find({&j, k});
-        auto defs = l.defaults.find({&j, k});
-        bool prune = !iterated && look != l.lookups.end() && defs != l.defaults.end() && int(defs->second.size()) == look->second;
-        if (prune) for (auto& d : defs->second) prune = prune && matches(v, d);
-        if (prune) out.push_back({path, v});
-        else walk(l, v, path, out);
-        path.pop_back();
-    }
-}
-
-// Entries named in "extends", inheriting, or abstract: their keys may be overrides, leave them as written.
-std::set<std::pair<std::string, std::string>> inheritance(const Json& raw) {
-    std::set<std::pair<std::string, std::string>> out;
-    for (auto& [section, v] : raw.members()) {
-        auto note = [&](const std::string& name, const Json& e) {
-            if (!e.isObject()) return;
-            if (e.has("extends") || e.has("abstract")) out.insert({section, name});
-            const Json& ext = e["extends"];
-            if (ext.isString()) out.insert({section, (v.isArray() ? "#" : "") + ext.str()});
-            for (auto& b : ext.items()) out.insert({section, (v.isArray() ? "#" : "") + b.str()});
-        };
-        if (v.isObject()) for (auto& [m, e] : v.members()) note(m, e);
-        else if (v.isArray()) for (auto& e : v.items()) if (e["id"].isString()) note("#" + e["id"].str(), e);
-    }
-    return out;
-}
-
-Json* step(Json& j, const std::string& c) {
-    if (j.isObject()) return j.find(c);
-    if (!j.isArray()) return nullptr;
-    if (c.size() > 1 && c[0] == '#') {
-        for (auto& x : j.itemsMut()) if (x.isObject() && x.getStr("id") == c.substr(1)) return &x;
-        return nullptr;
-    }
-    if (c.size() > 2 && c[0] == '[') {
-        const size_t i = size_t(std::stoul(c.substr(1)));
-        return i < j.size() ? &j.at(i) : nullptr;
-    }
-    return nullptr;
-}
-
-std::string dotted(const std::vector<std::string>& p) {
-    std::string s;
-    for (auto& c : p) {
-        if (c[0] == '[') s += c;
-        else if (c[0] == '#') s += "[id=" + c.substr(1) + "]";
-        else s += (s.empty() ? "" : ".") + c;
-    }
-    return s;
-}
-
-// The candidates that can be removed from the raw (composed, unresolved) document, removed from `raw`.
-std::vector<Candidate> prune(Json& raw, const Json& map) {
-    Json loaded = needsExtends(raw) ? resolveExtends(raw) : raw;
-    const bool designs = loaded.has("designs");
-    if (designs) loaded = expandDesigns(loaded);   // the loader reads the expanded copy
-    const Log l = record(loaded, map);
-    std::vector<Candidate> found;
-    std::vector<std::string> path;
-    walk(l, loaded, path, found);
-    const auto inherit = inheritance(raw);
-    std::vector<Candidate> done;
-    for (auto& c : found) {
-        if (c.path.size() >= 2 && inherit.count({c.path[0], c.path[1]})) continue;
-        if (designs && (c.path[0] == "types" || c.path[0] == "designs")) continue;
-        Json* parent = &raw;
-        for (size_t i = 0; parent && i + 1 < c.path.size(); ++i) parent = step(*parent, c.path[i]);
-        if (!parent || !parent->isObject()) continue;
-        const Json* now = parent->find(c.path.back());
-        if (!now || !(*now == c.value)) continue;
-        parent->erase(c.path.back());
-        done.push_back(c);
-    }
-    return done;
+    return fledge::HeardKeys({&loaded}, log).dropUsual(raw, log, matches, designs);
 }
 
 std::vector<uint64_t> botHashes(const Json& rules, const Json& map) {
@@ -182,13 +76,13 @@ void registerPruneOps(Workspace& ws) {
             const Json map = ws.map.toJson();
             Json pruned = ws.project.rulesJson;
             const size_t before = pruned.dump(-1).size();
-            const std::vector<Candidate> keys = prune(pruned, map);
+            const auto keys = prune(pruned, map);
             Json r = Json::object(), list = Json::array();
             const size_t limit = size_t(p.getInt("limit", 200));
             for (auto& c : keys) {
                 if (list.size() >= limit) break;
                 Json k = Json::object();
-                k.set("path", Json::string(dotted(c.path)));
+                k.set("path", Json::string(c.path));
                 k.set("value", c.value);
                 list.push(k);
             }

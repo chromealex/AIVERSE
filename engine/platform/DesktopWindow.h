@@ -1,4 +1,4 @@
-// What the windows of Linux and Windows share: wishes for the window as numbers, events from Fledge (engine/system/fledge/desktop.fdg) and
+// What the windows of Linux and Windows share (and the events of Android): wishes for the window as numbers, events from Fledge (engine/system/fledge/desktop.fdg) and
 // the frames until the program quits. Only for the platform files.
 #pragma once
 #include "engine/platform/KeyNames.h"
@@ -41,7 +41,7 @@ inline Event windowEvent(int32_t kind, float x, float y, float a, float b, int64
     case EventType::KeyDown: case EventType::KeyUp: e.key = keyFromCode(keys, static_cast<unsigned long>(code)); break;
     case EventType::Resized: break;
     case EventType::Char: e.codepoint = uint32_t(code); break;
-    case EventType::TouchBegin: case EventType::TouchMove: case EventType::TouchEnd: e.touchId = code; break;
+    case EventType::TouchBegin: case EventType::TouchMove: case EventType::TouchEnd: case EventType::TouchCancel: e.touchId = code; break;
     default: e.button = int(code);
     }
     return e;
