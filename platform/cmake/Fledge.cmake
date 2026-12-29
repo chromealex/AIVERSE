@@ -26,6 +26,9 @@ target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 # Adds the generated C of a Fledge library to the target of its C++ headers: as a source, or as `name`.dll, which needs the libraries
 # of Windows that follow.
 function(nemi_fledge_add_c target name file)
+    if(WIN32)
+        list(APPEND file ${NEMI_FLEDGE_ROOT}/engine/fledge/ThreadLocals.c)   # quick variables of a thread for the GCC of MinGW
+    endif()
     if(NEMI_FLEDGE_DLL)
         find_program(NEMI_FLEDGE_CC NAMES x86_64-w64-mingw32-gcc x86_64-w64-mingw32-clang gcc
             DOC "GCC or Clang of MinGW-w64 for the Fledge code")
@@ -75,6 +78,15 @@ function(nemi_fledge_add_c target name file)
 endfunction()
 nemi_fledge_add_c(nemi_fledge nemi_fdg "${NEMI_FLEDGE_C}")
 
+# What the engine asks of the operating system itself: sockets, TLS, cameras, windows, pads. A page in a browser has none of it.
+if(NOT EMSCRIPTEN)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/system/fledge)
+    add_library(nemi_system STATIC EXCLUDE_FROM_ALL ${_dir}/System.cpp)
+    target_include_directories(nemi_system PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_system PUBLIC cxx_std_20)
+    nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c" -lws2_32)
+endif()
+
 # An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).
 if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     # The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
@@ -86,7 +98,9 @@ if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
 
     # The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
-    add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/BuildTools.cpp)
+    set(_build_parts ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
+    add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${_build_parts}/BuildTools.cpp ${_build_parts}/BuildModules.cpp
+        ${_build_parts}/Platforms.cpp)
     target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
     target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
     target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
@@ -114,6 +128,12 @@ function(nemi_fledge_add_direct3d target)
     target_link_libraries(${target} PUBLIC Threads::Threads)
     set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/d3d/fledge)
     nemi_fledge_add_c(${target} nemi_d3d_fdg "${_dir}/generated/nemi_d3d_fdg.c;${_dir}/direct3d/windows.c")
+endfunction()
+
+# The codecs of Windows (engine/video/windows/fledge), whose C++ side the target has too.
+function(nemi_fledge_add_codecs target)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/video/windows/fledge)
+    nemi_fledge_add_c(${target} nemi_codecs_fdg "${_dir}/generated/nemi_codecs_fdg.c;${_dir}/media_foundation/windows.c")
 endfunction()
 
 # The view scripts of games in Fledge (docs/fledge/clients.md): nemi_scripts, for engine/view/game/GameViewScript.cpp.

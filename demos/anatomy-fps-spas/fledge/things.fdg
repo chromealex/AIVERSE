@@ -1,0 +1,175 @@
+// The pane and the wall of the yard: which triangle a shot meets, what of them stays and what flies; and lines around the zones of a body.
+use dice
+use math
+
+// fledge::BreakCorner
+value struct AnatomyBreakCorner {
+	x, y, z, nx, ny, nz, u, v, tx, ty, tz, tw: f32
+	colour, seam, joints, weights: int
+}
+
+// fledge::BreakTriangle
+value struct AnatomyBreakTriangle {
+	a, b, c, inside: int
+}
+
+// Where a ray meets a mesh: how far, and the side it meets, which looks against the ray; way is below 0 for none nearer than `reach`
+value struct AnatomyMeet {
+	way, nx, ny, nz: f32
+}
+
+fn _at(c: AnatomyBreakCorner) -> vec3 { return vec3(c.x, c.y, c.z) }
+
+fn _unit(v: vec3) -> vec3 {
+	let far = sqrt(dot(v, v))
+	return far>0.0 ? v*(1.0/far) : vec3(0.0, 1.0, 0.0)
+}
+
+fn meet(corners: [AnatomyBreakCorner], triangles: [AnatomyBreakTriangle], o, d: vec3, reach: f32) -> AnatomyMeet {
+	var best = reach
+	var side = vec3(0.0, 0.0, 0.0)
+	var found = false
+	for t in triangles {
+		let a = _at(corners[t.a])
+		let e = _at(corners[t.b])-a
+		let f = _at(corners[t.c])-a
+		let h = cross(d, f)
+		let det = dot(e, h)
+		if abs(det)<0.000001 { continue }
+		let one = 1.0/det
+		let s = o-a
+		let u = one*dot(s, h)
+		if u<0.0||u>1.0 { continue }
+		let q = cross(s, e)
+		let v = one*dot(d, q)
+		if v<0.0||u+v>1.0 { continue }
+		let way = one*dot(f, q)
+		if way>0.02&&way<best {
+			best = way
+			side = cross(e, f)
+			found = true
+		}
+	}
+	if !found { return AnatomyMeet { way: -1.0, nx: 0.0, ny: 0.0, nz: 1.0 } }
+	let n = _unit(side)
+	let out: vec3 = dot(n, d)>0.0 ? -n : n
+	return AnatomyMeet { way: best, nx: out.x, ny: out.y, nz: out.z }
+}
+
+// How a piece turns that comes off
+fn spin(s: [long]) -> [f32] {
+	let g = dice.begin(s)
+	let v = dice.spin(g, 0.007, 0.007, 0.007)
+	dice.done(g, s)
+	return [v.x, v.y, v.z]
+}
+
+// The speed of a piece of a thing that is hit at `hit` along d; nothing if it stays: a piece of the `border` that is far enough from the hit.
+// `low` is the height of its lowest corner
+fn shard(s: [long], glass: bool, middle: vec3, low: f32, border: bool, hit, d: vec3, speed: f32) -> [f32] {
+	let v = middle-hit
+	let far = sqrt(dot(v, v))
+	let wide: f32 = glass ? 0.85 : 0.72
+	if border&&far>wide*0.52&&(glass ? far>wide*0.65 : low<-0.65||far>wide) { return [] }
+	let fall: f32 = math.clamp(1.25-far/(wide*1.6), 0.35, 1.35)
+	let g = dice.begin(s)
+	let x = dice.around(g, 0.0018)
+	let y = 0.45+dice.below(g, 900)*0.0012
+	let to = d*(speed*fall)+vec3(x, y, dice.around(g, 0.0018))
+	dice.done(g, s)
+	return [to.x, to.y, to.z]
+}
+
+fn _line(out: [f32], a, b: vec3) {
+	for v in [a, b] {
+		push(out, v.x)
+		push(out, v.y)
+		push(out, v.z)
+	}
+}
+
+const SIDES = 16
+
+fn _ring(out: [f32], middle, u, v: vec3, radius: f32) {
+	var from = middle+u*radius
+	for i in 1..SIDES+1 {
+		let turn = f32(i)*(6.2831855/f32(SIDES))
+		let c: f32 = math.cos(turn)*radius
+		let d: f32 = math.sin(turn)*radius
+		let to = middle+u*c+v*d
+		_line(out, from, to)
+		from = to
+	}
+}
+
+// Lines around a ball at a: 6 numbers each
+fn ball(a: vec3, radius: f32) -> [f32] {
+	let out: [f32] = []
+	let x = vec3(1.0, 0.0, 0.0)
+	let y = vec3(0.0, 1.0, 0.0)
+	let z = vec3(0.0, 0.0, 1.0)
+	_ring(out, a, x, y, radius)
+	_ring(out, a, z, y, radius)
+	_ring(out, a, x, z, radius)
+	return out
+}
+
+// Around a rod with round ends from a to b
+fn rod(a, b: vec3, radius: f32) -> [f32] {
+	let out: [f32] = []
+	let v = b-a
+	let along: vec3 = dot(v, v)>0.00000001 ? _unit(v) : vec3(0.0, 1.0, 0.0)
+	let other: vec3 = abs(along.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	let u = _unit(cross(along, other))
+	let w = cross(along, u)
+	_ring(out, a, u, w, radius)
+	_ring(out, b, u, w, radius)
+	for o in [u*radius, u*(-radius), w*radius, w*(-radius)] { _line(out, a+o, b+o) }
+	return out
+}
+
+// Around a box: x, y and z are its half sides
+fn box(middle, x, y, z: vec3) -> [f32] {
+	let out: [f32] = []
+	for k in 0..4 {
+		let i: f32 = k&1==0 ? -1.0 : 1.0
+		let j: f32 = k&2==0 ? -1.0 : 1.0
+		_line(out, middle+y*i+z*j-x, middle+y*i+z*j+x)
+		_line(out, middle+x*i+z*j-y, middle+x*i+z*j+y)
+		_line(out, middle+x*i+y*j-z, middle+x*i+y*j+z)
+	}
+	return out
+}
+
+// Three sides of a box that hang on a joint, made square to each other and one long, and how far the box is turned about the upright, in turns;
+// nothing if one of them is too short. Ahead it may look up: then the last number is 2, for as before
+fn square(x, y, z: vec3) -> [f32] {
+	let least: f32 = 0.0001
+	if sqrt(dot(x, x))<=least||sqrt(dot(y, y))<=least||sqrt(dot(z, z))<=least { return [] }
+	let r = _unit(x)
+	let f = _unit(cross(r, y))
+	let u = _unit(cross(f, r))
+	let flat: f32 = math.hypot(f.x, f.z)
+	let turned: f32 = flat>least ? math.atan2(f.x, f.z)/6.2831855 : 2.0
+	return [r.x, r.y, r.z, u.x, u.y, u.z, f.x, f.y, f.z, turned]
+}
+
+test "shots at a pane" {
+	let corners: [AnatomyBreakCorner] = []
+	for k in 0..3 {
+		push(corners, AnatomyBreakCorner { x: k==1 ? 1.0 : 0.0, y: k==2 ? 1.0 : 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 1.0, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: -1, seam: 0, joints: 0, weights: 0 })
+	}
+	let one = [AnatomyBreakTriangle { a: 0, b: 1, c: 2, inside: 0 }]
+	let m = meet(corners, one, vec3(0.2, 0.2, -2.0), vec3(0.0, 0.0, 1.0), 9.0)
+	assert(m.way==2.0&&m.nz==-1.0&&meet(corners, one, vec3(0.9, 0.9, -2.0), vec3(0.0, 0.0, 1.0), 9.0).way<0.0)
+	let far = vec3(0.8, 0.0, 0.0)
+	let none = vec3(0.0, 0.0, 0.0)
+	assert(len(shard([1, 3], true, far, 0.0, true, none, far, 5.0))==0&&len(shard([1, 3], true, far, 0.0, false, none, far, 5.0))==3)
+}
+
+test "lines" {
+	let up = vec3(0.0, 1.0, 0.0)
+	assert(len(ball(up, 1.0))==3*16*6&&len(rod(up, up, 1.0))==36*6&&len(box(up, up, up, up))==12*6)
+	let s = square(vec3(2.0, 0.0, 0.0), up, vec3(0.0, 0.0, 3.0))
+	assert(s[0]==1.0&&s[8]==1.0&&s[9]==0.0)
+}

@@ -8,6 +8,7 @@ use app_icons
 use launch_screens as launch
 use asset_links as links
 use asset_moves as moves
+use asset_repairs
 use asset_settings as imports
 use atlas
 use atlas_rules
@@ -15,13 +16,13 @@ use audio_bank as sounds
 use geometry/outline as outlines
 use balance_ops
 use build_files as game_parts
-use build_modules as optional
 use build_plugins as native
 use build_report as reports
 use build_settings as asks
 use build_window
 use cell_rows
 use cells as layers
+use building_requests
 use cloud_ops
 use curve_ops
 use file_types
@@ -33,9 +34,12 @@ use game_rows
 use globs
 use globe_mesh
 use ground
+use graph_drafts
+use graph_links
 use ground_mesh
 use handles
 use haptics_ops
+use heard_keys
 use icon_art
 use online_ops
 use ops
@@ -55,6 +59,8 @@ use old_names
 use project_steps as project
 use relief
 use replays
+use inspector_edits
+use material_rules
 use replay_presets
 use resource_repair as repair
 use studio_plugins
@@ -66,11 +72,13 @@ use ui_icons
 use ui_ops
 use ui_sheet
 use ui_tiles
+use zone_edits
 use wizard_content
 use wizard_kit
 use wizard_meta
 use wizard_plan
 use wizard_tutorial
+use world_tree
 
 // Links in files of models (ResourceRepair.h).
 @export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
@@ -850,7 +858,25 @@ fn _doc(texts: [u8], spots: [int]) -> game_rows.Doc = game_rows.Doc { text: text
 }
 
 @export(nemi_editor_fdg_links_reached) fn links_reached(document, path: [str], start: str, folder, back: bool, most: int) -> [int] {
-	return links.reached(document, path, start, folder, back, most)
+	return links.reached(links.graph(document, path), start, folder, back, most)
+}
+
+@export(nemi_editor_fdg_links_repairs) fn links_repairs(kind: [int], document, path, link, held, slot, from, to: [str], folder: [int], retained: [str]) -> [str]! {
+	return asset_repairs.plan(links.Links { kind, document, path, link }, held, slot, links.Moves { from, to, folder }, retained)
+}
+
+// `texts` and `spots` are JsonRows of C++.
+@export(nemi_editor_fdg_links_materials) fn links_materials(texts: [u8], spots: [int]) -> [str] {
+	return asset_repairs.named_files(_doc(texts, spots))
+}
+
+@export(nemi_editor_fdg_links_relinked) fn links_relinked(texts: [u8], spots: [int], from, to: [str], folder: [int]) -> [str] {
+	return asset_repairs.relinked(_doc(texts, spots), links.Moves { from, to, folder })
+}
+
+@export(nemi_editor_fdg_links_page) fn links_page(document, path, link, owner, field, guid: [str], writable: [int], start: str, folder: bool, depth: int, direction: str, from, count: int, seen, coverage: str) -> str! {
+	let wish = asset_repairs.Wish { start, folder, depth, direction, from, count, seen }
+	return asset_repairs.page(links.Links { kind: [], document, path, link }, asset_repairs.Owners { owner, field, guid, writable }, wish, coverage)
 }
 
 // ---- recorded replays of effects, see Replays.h
@@ -922,16 +948,50 @@ fn _put(change: agents.Change, place: [int]) -> str {
 	return naming.title_of(id, out)
 }
 
-@export(nemi_editor_fdg_name_meant) fn name_meant(list: [str], key: str) -> str {
-	return naming.meant(list, key)
-}
-
-@export(nemi_editor_fdg_name_missing) fn name_missing(text: [u8], words: [str]) -> [int] {
-	return naming.missing(text, words)
-}
-
 @export(nemi_editor_fdg_name_material) fn name_material(name, out: [u8]) -> int {
 	return naming.material_file(name, out)
+}
+
+// ---- what the loader of a game asks for (HeardKeys.h). The document is a list of the rules and a map.
+
+@export(nemi_editor_fdg_heard_lint) fn heard_lint(texts: [u8], spots: [int], names: [str], asked, walked: [int]) -> [str] {
+	return heard_keys.lint(heard_keys.heard(_doc(texts, spots), names, asked, walked))
+}
+
+// Pairs of path and key, and behind them the names that the rules give. `count[0]`: how many texts belong to the pairs.
+@export(nemi_editor_fdg_heard_blocks) fn heard_blocks(texts: [u8], spots: [int], names: [str], asked, walked, count: [int]) -> [str] {
+	let doc = _doc(texts, spots)
+	let out = heard_keys.blocks(heard_keys.heard(doc, names, asked, walked))
+	count[0] = len(out)
+	for id in heard_keys.ids(doc, 1) { push(out, id) }
+	return out
+}
+
+@export(nemi_editor_fdg_heard_page) fn heard_page(pairs, ids: [str], prefix: str, text: [u8], count: [int]) -> [str] {
+	return heard_keys.page(pairs, ids, prefix, text, count)
+}
+
+// The list has the rules only. `raw_texts` and `raw_spots`: as they are written; `out` has room for as many numbers as `raw` has rows.
+@export(nemi_editor_fdg_heard_prune) fn heard_prune(texts: [u8], spots: [int], names: [str], asked, walked, usual: [int], raw_texts: [u8], raw_spots: [int], designs: bool, out: [int]) -> [str] {
+	let found: [int] = []
+	let h = heard_keys.heard(_doc(texts, spots), names, asked, walked)
+	let paths = heard_keys.prune(h, 1, asked, usual, _doc(raw_texts, raw_spots), designs, found)
+	for i in 0..len(found) { out[i] = found[i] }
+	return paths
+}
+
+// ---- objects of a running world (WorldTree.h)
+
+@export(nemi_editor_fdg_world_values) fn world_values(bytes: [u8]) -> [str] {
+	return world_tree.plain_values(bytes)
+}
+
+@export(nemi_editor_fdg_world_needs) fn world_needs(query: [u8]) -> int {
+	return world_tree.needs(query)
+}
+
+@export(nemi_editor_fdg_world_found) fn world_found(query, texts: [u8], ends: [int], components: int) -> bool {
+	return world_tree.is_found(query, texts, ends, components)
 }
 
 // ---- the sounds of a game in a build, see AudioBank.h
@@ -1044,40 +1104,6 @@ fn _told(values, warnings: [str]) -> [str] {
 
 @export(nemi_editor_fdg_plugins_page) fn plugins_page(page, tags: str) -> str? {
 	return native.with_tags(page, tags)
-}
-
-// ---- the parts of the engine in a build, see BuildModules.h
-
-@export(nemi_editor_fdg_modules_of_rules) fn modules_of_rules(text: [u8]) -> int {
-	return optional.rules_need(text)
-}
-
-@export(nemi_editor_fdg_modules_of_map) fn modules_of_map(text: [u8]) -> int {
-	return optional.map_needs(text)
-}
-
-@export(nemi_editor_fdg_modules_fx) fn modules_fx(text: [u8]) -> bool {
-	return optional.names_fx(text)
-}
-
-// 0: all of them, 1: those of a list, 2: also those that the data needs.
-@export(nemi_editor_fdg_modules_asked) fn modules_asked(game, target: str) -> int! {
-	let c = optional.asked(data.parse(game)?, target)?
-	return c.all ? 0 : c.automatic ? 2 : 1
-}
-
-// The options of CMake, then lines for the log.
-fn _options(o: optional.Options) -> [str] {
-	insert(o.notes, 0, o.flags)
-	return o.notes
-}
-
-@export(nemi_editor_fdg_modules_options) fn modules_options(game, target: str, shown: optional.Shown) -> [str]! {
-	return _options(optional.options(data.parse(game)?, target, shown)?)
-}
-
-@export(nemi_editor_fdg_modules_of_scene) fn modules_of_scene() -> [str] {
-	return _options(optional.scene_options())
 }
 
 // ---- settings of a build, see BuildSettings.h
@@ -1503,15 +1529,22 @@ fn _ops(group: str) -> [ops.Op] {
 		"curves" => curve_ops.table()
 		"fog" => fog_ops.table()
 		"fx" => fx_ops.table()
+		"graph_drafts" => graph_drafts.table()
+		"graph_links" => graph_links.table()
 		"haptics" => haptics_ops.table()
 		"online" => online_ops.table()
 		"packages" => package_ops.table()
 		"port" => port_ops.table()
 		"project" => project_ops.table()
 		"build_window" => build_window.table()
+		"inspector_edits" => inspector_edits.table()
+		"material_rules" => material_rules.table()
+		"asset_repairs" => asset_repairs.table()
 		"replay_presets" => replay_presets.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
+		"world_tree" => world_tree.table()
+		"zone_edits" => zone_edits.table()
 		_ => []
 	}
 }
@@ -1528,12 +1561,44 @@ fn _ops(group: str) -> [ops.Op] {
 	return out
 }
 
-// The step that a host makes for an operation, as JSON; `params` and `around` are JSON objects.
-@export(nemi_editor_fdg_op_step) fn op_step(group, name, params, around: str, file: [u8]) -> str! {
-	for op in _ops(group) {
+// The step that a host makes for an operation. Its parameters and, from the row `second`, what it needs of the project come as rows, see
+// _spots. The step is in `rows` after the number of all, as JsonRows::read wants it; what does not fit there is only counted. Its texts are
+// the result.
+@export(nemi_editor_fdg_op_step) fn op_step(group, name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
+	return _step(_ops(group), name, texts, spots, second, file, rows)
+}
+
+// The same for buildings and bridges of Studio (building_requests.fdg).
+@export(nemi_editor_fdg_building_step) fn building_step(name: str, texts: [u8], spots: [int], second: int, rows: [int]) -> [str]! {
+	return _step(building_requests.table(), name, texts, spots, second, [], rows)
+}
+
+fn _step(table: [ops.Op], name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
+	for op in table {
 		if op.name==name {
-			return data.write(op.run(ops.Ask { params: data.parse(params)?, file: file, around: data.parse(around)? })?)
+			let all = _spots(spots)
+			let step = op.run(ops.Ask { params: data.tree(texts, texts, all, 0), file: file, around: data.tree(texts, texts, all, second) })?
+			let said: [str] = []
+			rows[0] = _tell(step, rows, said, 1)
+			return said
 		}
 	}
 	fail("unknown operation '"+name+"'")
+}
+
+fn _tell(x: data.Node, rows: [int], said: [str], from: int) -> int {
+	if from+2<=len(rows) {
+		rows[from] = x.kind
+		rows[from+1] = len(x.items)
+	}
+	if x.kind<data.LIST {
+		if x.kind!=data.NOTHING { push(said, x.text) }
+		return from+2
+	}
+	var at = from+2
+	for i in 0..len(x.items) {
+		if x.kind==data.OBJECT { push(said, x.names[i]) }
+		at = _tell(x.items[i], rows, said, at)
+	}
+	return at
 }

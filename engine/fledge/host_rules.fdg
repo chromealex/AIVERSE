@@ -208,19 +208,6 @@ fn offload(addresses, drivers: [str], vendors: [int], memory: [long], boot: [boo
 	return ["DRI_PRIME", "pci-"+replace(replace(addresses[best], ":", "_"), ".", "_"), addresses[best]]
 }
 
-// MiB of a line of /proc/meminfo, -1 without it.
-fn memory(info, name: str) -> f64 {
-	let key = name+":"
-	for line in split(info, "\n") {
-		if starts_with(line, key) {
-			var n = 0.0
-			for c in line[len(key)..len(line)] { if c>='0'&&c<='9' { n = n*10.0+f64(c-'0') } }
-			return n/1024.0
-		}
-	}
-	return -1.0
-}
-
 // ThermalState: 0 unknown, 1 as it should be, 2 fair, 3 serious, 4 critical. Android counts from 0 to 6, Apple from 0 to 3.
 fn heat(status: int, android: bool) -> int {
 	if android { return status<0||status>6 ? 0 : status<=1 ? 1 : status<=3 ? status : 4 }

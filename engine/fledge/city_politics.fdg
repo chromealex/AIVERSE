@@ -1,0 +1,286 @@
+// The money and the votes of a city (nemilib/mechanics/CityPolicy.h): lots that grow with demand, services with a reach, taxes, loans, factions and elections.
+use real
+use space
+
+// Settings, in their order.
+const RESIDENTS = 0
+const JOBS = 1
+const TAX_BASE = 2
+const DAY = 3
+const REVIEW = 4
+const ELECTION = 5
+const INTEREST = 6
+const GROW = 7
+const SHRINK = 8
+
+const ZONES = 5
+const HOMES = 1
+const SHOPS = 2
+const FACTORIES = 3
+
+const SERVICE = 5 // id, which service, capacity, upkeep, 1 if it calls itself otherwise; its place and reach stand beside, x y z r
+const EDICT = 10 // id, upkeep, 1 if it calls itself otherwise, demand of each zone, first and end of its shifts
+const SHIFT = 2 // faction, how much its approval moves; rising
+const FACTION = 6 // id, weight, how it minds taxes, 1 if it calls itself otherwise, first and end of its cares
+const CARE = 2 // service, weight
+const LOT = 5 // id, zone, level, highest level, value of the land; its place stands beside
+const ORDER = 4 // what, id, zone, value
+const SUM = 2 // id, value
+const EVENT = 3 // what, id, value
+const MANY = 4096
+
+// Of the city: taxes of the zones, demand of the zones, balance, loan, who won last, 1 for bankrupt.
+const TAXES = 0
+const DEMAND = 5
+const BALANCE = 10
+const LOAN = 11
+const WINNER = 12
+const BANKRUPT = 13
+
+struct Book[T] {
+	services: [long]
+	reach: [T]
+	edicts, shifts, factions, cares: [long]
+}
+
+// Rows in memory of the caller with room for new ones; `many` says how many there are: lots, active edicts, services covered, factions with approval.
+struct City[T] {
+	purse, lots: [long]
+	places: [T]
+	active, cover, approval: [long]
+	many: [int]
+}
+
+fn _find(rows: [long], size, many: int, id: long) -> int {
+	var low = 0
+	var high = many
+	if id>0&&id<=many&&rows[size*int(id-1)]==id { return int(id-1) }
+	while low<high {
+		let middle = (low+high)/2
+		if rows[size*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _has(rows: [long], size, many, at: int, id: long) -> bool = at<many&&rows[size*at]==id
+
+fn _open[T](rows: [T], size, many, at: int) {
+	var i = size*many-1
+	while i>=size*at {
+		rows[i+size] = rows[i]
+		i -= 1
+	}
+}
+
+fn sound_settings(c: [long]) -> bool = c[RESIDENTS]>0&&c[JOBS]>0&&c[DAY]>0&&c[REVIEW]>0&&c[ELECTION]>0&&c[INTEREST]>=0&&c[GROW]>c[SHRINK]
+
+fn sound_book[T: real.Real](b: Book[T]) -> bool {
+	for i in 0..len(b.services)/SERVICE {
+		let a = SERVICE*i
+		if b.services[a+4]!=0||b.services[a]<=0||b.services[a+1]<=0||!(real.whole(b.reach[4*i+3], 0)<b.reach[4*i+3])||b.services[a+2]<=0||b.services[a+3]<0 { return false }
+	}
+	for i in 0..len(b.edicts)/EDICT { if b.edicts[EDICT*i+2]!=0||b.edicts[EDICT*i]<=0 { return false } }
+	for i in 0..len(b.factions)/FACTION { if b.factions[FACTION*i+3]!=0||b.factions[FACTION*i]<=0||b.factions[FACTION*i+1]<0 { return false } }
+	return true
+}
+
+fn residents(c: [long], zone, level: long) -> long = zone==HOMES ? level*c[RESIDENTS] : 0
+fn jobs(c: [long], zone, level: long) -> long = zone==HOMES||zone==0 ? 0 : level*c[JOBS]
+
+fn _obey[T: real.Real](b: Book[T], s: City[T], orders: [long], at: [T], i: int) -> bool {
+	let id = orders[ORDER*i+1]
+	let zone = orders[ORDER*i+2]
+	let value = orders[ORDER*i+3]
+	match orders[ORDER*i] {
+		0 => {
+			if id<=0||zone>4 { return false }
+			let l = _find(s.lots, LOT, s.many[0], id)
+			if !_has(s.lots, LOT, s.many[0], l, id) {
+				_open(s.lots, LOT, s.many[0], l)
+				_open(s.places, 3, s.many[0], l)
+				s.many[0] = s.many[0]+1
+				s.lots[LOT*l+4] = 500
+				s.lots[LOT*l+3] = 3
+				s.lots[LOT*l+2] = 0
+				s.lots[LOT*l+1] = 0
+				s.lots[LOT*l] = id
+				for k in 0..3 { s.places[3*l+k] = at[3*i+k] }
+			}
+			if s.lots[LOT*l+1]!=zone {
+				s.lots[LOT*l+2] = 0
+				s.lots[LOT*l+1] = zone
+			}
+		}
+		1 => {
+			if zone<1||zone>4||value<0||value>500 { return false }
+			s.purse[TAXES+int(zone)] = value
+		}
+		2 => {
+			if !_has(b.edicts, EDICT, len(b.edicts)/EDICT, _find(b.edicts, EDICT, len(b.edicts)/EDICT, id), id) { return false }
+			let e = _find(s.active, 1, s.many[1], id)
+			if !_has(s.active, 1, s.many[1], e, id) {
+				_open(s.active, 1, s.many[1], e)
+				s.many[1] = s.many[1]+1
+				s.active[e] = id
+			}
+		}
+		3 => {
+			let e = _find(s.active, 1, s.many[1], id)
+			if _has(s.active, 1, s.many[1], e, id) {
+				s.many[1] = s.many[1]-1
+				for k in e..s.many[1] { s.active[k] = s.active[k+1] }
+			}
+		}
+		4 => {
+			if value<=0 { return false }
+			s.purse[LOAN] = s.purse[LOAN]+value
+			s.purse[BALANCE] = s.purse[BALANCE]+value
+		}
+		5 => {
+			let pay = min(value, min(s.purse[LOAN], max(0, s.purse[BALANCE])))
+			s.purse[LOAN] = s.purse[LOAN]-pay
+			s.purse[BALANCE] = s.purse[BALANCE]-pay
+		}
+		_ => { return false }
+	}
+	return true
+}
+
+// Adds to the sum of an id, which begins at nothing.
+fn _sum(rows: [long], many: [int], which: int, id, more: long) -> int {
+	let at = _find(rows, SUM, many[which], id)
+	if !_has(rows, SUM, many[which], at, id) {
+		_open(rows, SUM, many[which], at)
+		many[which] = many[which]+1
+		rows[SUM*at+1] = 0
+		rows[SUM*at] = id
+	}
+	rows[SUM*at+1] = rows[SUM*at+1]+more
+	return at
+}
+
+fn _cover[T: real.Real](c: [long], b: Book[T], s: City[T]) {
+	s.many[2] = 0
+	for i in 0..len(b.services)/SERVICE {
+		var left = b.services[SERVICE*i+2]
+		for l in 0..s.many[0] {
+			let living = residents(c, s.lots[LOT*l+1], s.lots[LOT*l+2])
+			if living==0 { continue }
+			let way = space.Three { x: s.places[3*l]-b.reach[4*i], y: s.places[3*l+1]-b.reach[4*i+1], z: s.places[3*l+2]-b.reach[4*i+2] }
+			if b.reach[4*i+3]<real.root(space.dot(way, way)) { continue }
+			let take = min(left, living)
+			left -= take
+			let at = _sum(s.cover, s.many, 2, b.services[SERVICE*i+1], take)
+			if left==0 { break }
+		}
+	}
+}
+
+fn _tell(events: [long], kind, id, value: long) {
+	push(events, kind)
+	push(events, id)
+	push(events, value)
+}
+
+fn _account[T: real.Real](c: [long], b: Book[T], s: City[T], living: long, days: long, told, events: [long]) {
+	var income: long = 0
+	var spent: long = 0
+	for l in 0..s.many[0] {
+		let zone = s.lots[LOT*l+1]
+		let level = s.lots[LOT*l+2]
+		income += (residents(c, zone, level)+jobs(c, zone, level))*c[TAX_BASE]*s.purse[TAXES+int(zone)]/1000
+	}
+	for i in 0..len(b.services)/SERVICE { spent += b.services[SERVICE*i+3] }
+	for i in 0..s.many[1] { spent += b.edicts[EDICT*_find(b.edicts, EDICT, len(b.edicts)/EDICT, s.active[i])+1] }
+	spent += s.purse[LOAN]*c[INTEREST]/1000
+	let balance = s.purse[BALANCE]+income-spent
+	s.purse[BALANCE] = balance
+	told[3] = spent
+	told[2] = income
+	_tell(events, 3, 0, income-spent)
+	if balance<0&&s.purse[LOAN]>0&&s.purse[BANKRUPT]==0 {
+		s.purse[BANKRUPT] = 1
+		_tell(events, 5, 0, balance)
+	} else if balance>=0 { s.purse[BANKRUPT] = 0 }
+	let tax = (s.purse[TAXES+1]+s.purse[TAXES+2]+s.purse[TAXES+3]+s.purse[TAXES+4])/4
+	var best: long = -1
+	var winner: long = 0
+	for f in 0..len(b.factions)/FACTION {
+		let a = FACTION*f
+		let id = b.factions[a]
+		var liked: long = 500
+		for i in int(b.factions[a+4])..int(b.factions[a+5]) {
+			var covered: long = 0
+			if living!=0 { covered = s.cover[SUM*_sum(s.cover, s.many, 2, b.cares[CARE*i], 0)+1]*1000/living }
+			liked += (covered-500)*b.cares[CARE*i+1]/1000
+		}
+		liked -= (tax-90)*b.factions[a+2]/100
+		for i in 0..s.many[1] {
+			let e = EDICT*_find(b.edicts, EDICT, len(b.edicts)/EDICT, s.active[i])
+			for k in int(b.edicts[e+8])..int(b.edicts[e+9]) { if b.shifts[SHIFT*k]==id { liked += b.shifts[SHIFT*k+1] } }
+		}
+		liked = max(0, min(1000, liked))
+		s.approval[SUM*_sum(s.approval, s.many, 3, id, 0)+1] = liked
+		if liked*b.factions[a+1]>best {
+			best = liked*b.factions[a+1]
+			winner = id
+		}
+	}
+	if days%c[ELECTION]==0&&len(b.factions)>0 {
+		s.purse[WINNER] = winner
+		_tell(events, 4, winner, best)
+	}
+}
+
+// One tick, in place. `told` gets who live there, jobs, income and expenses. Gives false, and nothing is to be kept, if something is wrong.
+fn step[T: real.Real](c: [long], b: Book[T], s: City[T], tick: long, orders: [long], order_at: [T], told, events: [long]) -> bool {
+	if !sound_settings(c)||!sound_book(b)||len(orders)>ORDER*MANY { return false }
+	for i in 0..len(orders)/ORDER { if !_obey(b, s, orders, order_at, i) { return false } }
+	for i in 0..s.many[1] { if !_has(b.edicts, EDICT, len(b.edicts)/EDICT, _find(b.edicts, EDICT, len(b.edicts)/EDICT, s.active[i]), s.active[i]) { return false } }
+	var living: long = 0
+	var work: long = 0
+	var shops: long = 0
+	var factories: long = 0
+	for l in 0..s.many[0] {
+		let zone = s.lots[LOT*l+1]
+		let level = s.lots[LOT*l+2]
+		living += residents(c, zone, level)
+		work += jobs(c, zone, level)
+		if zone==SHOPS { shops += level } else if zone==FACTORIES { factories += level }
+	}
+	let all = max(1, living+work)
+	let p = s.purse
+	p[DEMAND+4] = (living-work)*800/all+100-p[TAXES+4]
+	p[DEMAND+3] = (living-work)*1000/all+250-p[TAXES+3]
+	p[DEMAND+2] = (living/4-shops*c[JOBS])*1000/max(1, living+1)+(factories-shops)*50+150-p[TAXES+2]
+	p[DEMAND+1] = (work-living)*1000/all+300-p[TAXES+1]
+	p[DEMAND] = 0
+	for i in 0..s.many[1] {
+		let e = EDICT*_find(b.edicts, EDICT, len(b.edicts)/EDICT, s.active[i])
+		for z in 0..ZONES { p[DEMAND+z] = p[DEMAND+z]+b.edicts[e+3+z] }
+	}
+	for z in 0..ZONES { p[DEMAND+z] = max(-1000, min(1000, p[DEMAND+z])) }
+	_cover(c, b, s)
+	told[1] = work
+	told[0] = living
+	if tick%c[DAY]!=0 { return true }
+	let days = tick/c[DAY]
+	if days%c[REVIEW]==0 {
+		for l in 0..s.many[0] {
+			let a = LOT*l
+			let zone = s.lots[a+1]
+			if zone==0 { continue }
+			let wish = p[DEMAND+int(zone)]+s.lots[a+4]-500
+			let level = s.lots[a+2]
+			if wish>=c[GROW]&&level<s.lots[a+3] {
+				s.lots[a+2] = level+1
+				_tell(events, 0, s.lots[a], level+1)
+			} else if wish<=c[SHRINK]&&level>0 {
+				s.lots[a+2] = level-1
+				_tell(events, level>1 ? 1 : 2, s.lots[a], level-1)
+			}
+		}
+	}
+	_account(c, b, s, living, days, told, events)
+	return true
+}

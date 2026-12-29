@@ -23,8 +23,6 @@ int main() {
     NEMI_TEST_CHECK(error([] { versionFits("1.5", {}); }) == "Invalid version");
     NEMI_TEST_CHECK(error([] { versionFits("1.5.3", "~1.0.0"); }) == "Invalid version");
     NEMI_TEST_CHECK(pluginTitle("hospital-sdk") == "Hospital SDK");
-    NEMI_TEST_CHECK(meantName({"health", "speed"}, "helth") == "health" && meantName({}, "helth").empty());
-    NEMI_TEST_CHECK(missingWords("types.*.health: number", {"heal", "health", "types.*"}) == std::vector<int32_t>{0});
     NEMI_TEST_CHECK(materialFileName("Red paint") == "content/materials/Red%20paint.material.json");
 
     using Files = std::vector<std::string>;

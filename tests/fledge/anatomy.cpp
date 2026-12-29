@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 fl_str text(const char* s) {
@@ -278,11 +279,102 @@ void moves() {
     same("hands", hands, 5169.9078);
     nemi_anatomy_fdg_thread_end();
 }
+
+// A tube of skin with the bones of a trunk and a leg: cut into zones, shot through, and what lies on the wounds.
+void cutsAndWounds() {
+    constexpr int kRings = 60, kSides = 24;
+    std::vector<AnatomyCorner> corners;
+    std::vector<int32_t> indices;
+    for (int y = 0; y < kRings; ++y) {
+        for (int k = 0; k < kSides; ++k) {
+            const float turn = float(k) * 6.2831853f / kSides;
+            AnatomyCorner c{};
+            c.nx = std::cos(turn), c.nz = std::sin(turn);
+            c.x = c.nx * 0.1f, c.y = float(y) * 0.03f, c.z = c.nz * 0.1f;
+            c.colour = -1;
+            c.joints = y / 12 | (y / 12 + 1) << 8;
+            c.weights = 200 | 55 << 8;
+            corners.push_back(c);
+            if (y + 1 == kRings) continue;
+            const int a = y * kSides + k, b = y * kSides + (k + 1) % kSides;
+            for (const int i : {a, a + kSides, b, b, a + kSides, b + kSides}) indices.push_back(i);
+        }
+    }
+    const auto whole = [](std::vector<int32_t>& list) { return fl_arr_int{list.data(), int64_t(list.size())}; };
+    const auto copy = [](fl_arr_int list) { return std::vector<int32_t>(list.ptr, list.ptr + list.len); };
+    std::vector<int32_t> parents{-1, 0, 1, 2, 3, 4}, joints{5, 4, 0, 1, 2, 3}, palette{0, 1, 2, 3, 4, 5};
+    std::vector<int32_t> zones = copy(nemi_anatomy_zones(text("Pelvis\nspine_01\nspine_03\nhead\nVividEye_l\nthumb_hand_r"), whole(parents), whole(joints), 1));
+    NEMI_TEST_CHECK((zones == std::vector<int32_t>{10, 4, 1, 2, 3, 4}));
+
+    const fl_arr_AnatomyCorner skin{corners.data(), int64_t(corners.size())};
+    std::vector<int32_t> parts{0, int32_t(indices.size()), 0, 6};
+    std::vector<float> middles(14 * 3 * 4);
+    const fl_arr_f32 sums{middles.data(), int64_t(middles.size())};
+    std::vector<int32_t> made = copy(nemi_anatomy_cut(skin, whole(indices), whole(parts), whole(palette), whole(zones), sums));
+    const int rows = made.back();
+    NEMI_TEST_CHECK(made.size() == indices.size() * 2 + size_t(rows) * 4 + 1);
+    Sum cut, wounds, light;
+    for (const int32_t x : made) cut.add(x);
+    cut.add(sums);
+    same("cut", cut, 48988099.7201);
+
+    std::vector<uint8_t> can(corners.size(), 1);
+    std::vector<int32_t> lists = copy(nemi_anatomy_skin(skin, {can.data(), int64_t(can.size())}, whole(zones)));
+    std::vector<AnatomyCorner> now = corners;
+    const int64_t numbers = int64_t(now.size()) * 15;
+    const fl_arr_f32 as_numbers{reinterpret_cast<float*>(now.data()), numbers};
+    const fl_arr_int as_colours{reinterpret_cast<int32_t*>(now.data()), numbers};
+    for (int k = 0; k < 24; ++k) {
+        const float turn = float(k) * 0.7f, y = 0.1f + float(k) * 0.07f, x = std::cos(turn), z = std::sin(turn);
+        const fl_arr_f32 marks = nemi_anatomy_wound(skin, as_numbers, as_colours, whole(lists), k % 16, k % 8, 10 + k * 3, k * 4, k % 3 != 0,
+                                                    k % 2 == 0, 1, x * 0.12f, y, z * 0.12f, x, 0, z, -x * 0.12f, y, -z * 0.12f);
+        wounds.add(marks);
+        wounds.add(nemi_anatomy_on_wound(x, y, z, x, 0.1f, z, 0, 1, 0, 0, 0, 1, 0.03f + float(k) * 0.002f, k % 8));
+    }
+    for (const AnatomyCorner& c : now) {
+        for (const double v : {double(c.x), double(c.y), double(c.z), double(c.colour & 0xff), double(c.colour >> 24)}) wounds.add(v);
+    }
+    same("wounds", wounds, 1193646.9384);
+
+    std::vector<uint8_t> kinds(corners.size(), 0);
+    for (size_t i = 0; i < kinds.size(); ++i) kinds[i] = i % 3 == 0 ? 1 : 2;
+    nemi_anatomy_shoes(as_numbers, {kinds.data(), int64_t(kinds.size())});
+    for (const AnatomyCorner& c : now) light.add(c.x + c.z);
+    for (int when = 0; when < 3; ++when) {
+        const AnatomyAir air = nemi_anatomy_air(when);
+        for (const float v : {air.to_x, air.sun, air.sky_b, air.fog, air.cover, air.base, air.shine, air.phase, air.glow}) light.add(v);
+        light.add(nemi_anatomy_lamps(when, 1, 2, 3, float(when)));
+    }
+    same("light", light, 19008.8547);
+
+    // things that break, and lines around zones
+    Sum broken;
+    AnatomyBreakCorner pane[4]{};
+    for (int i = 0; i < 4; ++i) pane[i].x = float(i % 2) - 0.5f, pane[i].y = float(i / 2) - 0.5f;
+    AnatomyBreakTriangle sides[] = {{0, 1, 2, 0}, {1, 3, 2, 0}};
+    int64_t dice[2] = {12345, 6789};
+    const fl_arr_long stream{dice, 2};
+    for (int k = 0; k < 40; ++k) {
+        const float x = float(k % 8) * 0.17f - 0.6f, y = float(k / 8) * 0.24f - 0.5f;
+        const AnatomyMeet met = nemi_anatomy_meet({pane, 4}, {sides, 2}, x, y, k % 2 == 0 ? -2.0f : 2.0f, 0, 0, k % 2 == 0 ? 1.0f : -1.0f, 9);
+        for (const float v : {met.way, met.nx, met.ny, met.nz}) broken.add(v);
+        broken.add(nemi_anatomy_shard(stream, k % 2 == 0, x * 2, y * 2, 0, y, k % 3 != 0, 0.1f, 0, 0, 0, 0, 1, 5));
+        broken.add(nemi_anatomy_spin(stream));
+    }
+    broken.add(nemi_anatomy_ball(1, 2, 3, 0.5f));
+    broken.add(nemi_anatomy_rod(1, 2, 3, 2, 2, 3, 0.5f));
+    float hung[] = {1, 2, 3, 0.5f, 0, 0, 0, 0.4f, 0.1f, 0, 0.1f, 0.6f};
+    broken.add(nemi_anatomy_box({hung, 12}));
+    broken.add(nemi_anatomy_square({hung + 3, 9}));
+    same("broken", broken, 5411.9680);
+    nemi_anatomy_fdg_thread_end();
+}
 } // namespace
 
 int main() {
     yard();
     moves();
+    cutsAndWounds();
     things();
     picturesAndSounds();
     std::printf("ok\n");

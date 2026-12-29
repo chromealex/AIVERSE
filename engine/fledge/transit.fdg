@@ -1,0 +1,469 @@
+// Buses, trams and freight by a timetable (nemilib/mechanics/TransitSchedules.h): lines over stops, the way that arrives first, groups that wait, ride and
+// change.
+
+const LINE = 8 // id, first and end of its stops, first departure, time between two, last departure, room, 1 if something is wrong with it
+const GROUP = 5 // where it waits, demand, how many, since when, which leg of its way
+const VEHICLE = 6 // line, departure, which stop, when it is there, first and end of who rides
+const RIDER = 4 // demand, how many, since when, which leg
+const ROUTE = 3 // demand, first and end of its legs; rising by demand
+const LEG = 3 // line, on, off
+const DEMAND = 5 // id, from, to, how many, how often
+const LOAD = 3 // stop, how many wait, for how long
+
+const _LATEST: long = 0xFFFFFFFF
+
+struct Net {
+	lines: [long] // rising by id
+	stops, travel: [long] // of the lines, one after the other: the stop, the time to the next
+	known: [long] // all stops, rising
+	change, most: long // time to change, how often one may
+}
+
+struct State {
+	groups, vehicles, riders, routes, legs: [long]
+}
+
+fn _find(rows: [long], size: int, id: long) -> int {
+	var low = 0
+	var high = len(rows)/size
+	if id>0&&id<=high&&rows[size*int(id-1)]==id { return int(id-1) }
+	let all = high
+	while low<high {
+		let middle = (low+high)/2
+		if rows[size*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<all&&rows[size*low]==id ? low : -1
+}
+
+fn sound(n: Net) -> bool {
+	if n.most>8 { return false }
+	for i in 0..len(n.lines)/LINE {
+		let a = LINE*i
+		if n.lines[a+7]!=0||n.lines[a]<=0||n.lines[a+2]-n.lines[a+1]<2||n.lines[a+4]==0||n.lines[a+6]<=0 { return false }
+		for j in int(n.lines[a+1])..int(n.lines[a+2]) { if _find(n.known, 1, n.stops[j])<0||n.travel[j]==0&&j+1<int(n.lines[a+2]) { return false } }
+	}
+	return true
+}
+
+// When a vehicle is at each stop, from its departure on, and which stop that is in `known`.
+struct _Plan {
+	after: [long]
+	place: [int]
+}
+
+fn _plan(n: Net) -> _Plan {
+	let after = array(len(n.stops), long(0))
+	let place = array(len(n.stops), 0)
+	for i in 0..len(n.lines)/LINE {
+		var at: long = 0
+		for j in int(n.lines[LINE*i+1])..int(n.lines[LINE*i+2]) {
+			place[j] = _find(n.known, 1, n.stops[j])
+			after[j] = at
+			at = at+n.travel[j]&_LATEST
+		}
+	}
+	return _Plan { after, place }
+}
+
+// The departure of a line that is at one of its stops at `time` or later, or -1.
+fn _departure(n: Net, line: int, after, time: long) -> long {
+	let a = LINE*line
+	let first = n.lines[a+3]
+	if time<(first+after&_LATEST) { return first }
+	let out = first+(time-first-after+n.lines[a+4]-1)/n.lines[a+4]*n.lines[a+4]
+	return out>n.lines[a+5]||out>_LATEST/2 ? -1 : out
+}
+
+const _STEP = 4 // the step before or -1, line, on, off
+
+struct Way {
+	arrival: long // -1 if there is none
+	legs: [long]
+}
+
+// The way that arrives first with not too many changes: in rounds over the lines, rising.
+fn _way(n: Net, p: _Plan, from, to: int, time: long) -> Way {
+	if from==to { return Way { arrival: time, legs: [] } }
+	let all = len(n.known)
+	let best = array(all, long(-1))
+	let before = array(all, long(-1))
+	let how = array(all, -1)
+	var steps: [long] = []
+	best[from] = time
+	for round in 0..int(n.most)+1 {
+		for i in 0..all { before[i] = best[i] }
+		var better = false
+		for l in 0..len(n.lines)/LINE {
+			let end = int(n.lines[LINE*l+2])
+			for i in int(n.lines[LINE*l+1])..end {
+				let on = p.place[i]
+				if before[on]<0 { continue }
+				let ready = how[on]<0 ? before[on] : before[on]+n.change&_LATEST
+				let leaves = _departure(n, l, p.after[i], ready)
+				if leaves<0 { continue }
+				for j in i+1..end {
+					let arrives = leaves+p.after[j]&_LATEST
+					let off = p.place[j]
+					if best[off]>=0&&arrives>=best[off] { continue }
+					best[off] = arrives
+					let last = how[on]
+					how[off] = len(steps)/_STEP
+					push(steps, last)
+					push(steps, n.lines[LINE*l])
+					push(steps, n.stops[i])
+					push(steps, n.stops[j])
+					better = true
+				}
+			}
+		}
+		if !better { break }
+	}
+	var many = 0
+	var s = best[to]<0 ? -1 : how[to]
+	while s>=0 {
+		many += 1
+		s = int(steps[_STEP*s])
+	}
+	let legs = array(LEG*many, long(0))
+	s = best[to]<0 ? -1 : how[to]
+	while s>=0 {
+		many -= 1
+		for k in 0..LEG { legs[LEG*many+k] = steps[_STEP*s+1+k] }
+		s = int(steps[_STEP*s])
+	}
+	return Way { arrival: best[to], legs }
+}
+
+fn way(n: Net, from, to, time: long) -> Way {
+	let none = Way { arrival: -1, legs: [] }
+	if !sound(n) { return none }
+	let a = _find(n.known, 1, from)
+	let b = _find(n.known, 1, to)
+	return a<0||b<0 ? none : _way(n, _plan(n), a, b, time)
+}
+
+// Groups: which route, how many, since when, which leg, the next group of the row or -1. They stand in rows, one behind the other. Everything has
+// room for as many as there can be.
+const _GROUP = 5
+
+struct _Crowd {
+	groups: [long]
+	rows: [int] // first and last of each, -1 for none
+	many: [int] // groups, rows
+}
+
+fn _group(c: _Crowd, route, many, since, leg: long) -> int {
+	let i = c.many[0]
+	let g = _GROUP*i
+	c.groups[g+4] = -1
+	c.groups[g] = route
+	c.groups[g+1] = many
+	c.groups[g+2] = since
+	c.groups[g+3] = leg
+	c.many[0] = i+1
+	return i
+}
+
+fn _row(c: _Crowd) -> int {
+	c.many[1] = c.many[1]+1
+	return c.many[1]-1
+}
+
+fn _join(c: _Crowd, row, group: int) {
+	c.groups[_GROUP*group+4] = -1
+	let last = c.rows[2*row+1]
+	if last<0 { c.rows[2*row] = group } else { c.groups[_GROUP*last+4] = group }
+	c.rows[2*row+1] = group
+}
+
+fn _next(c: _Crowd, group: int) -> int = int(c.groups[_GROUP*group+4])
+
+// Empties a row and gives who was first.
+fn _leave(c: _Crowd, row: int) -> int {
+	let out = c.rows[2*row]
+	c.rows[2*row] = -1
+	c.rows[2*row+1] = -1
+	return out
+}
+
+struct Told {
+	sizes: [int] // of what `step` gives: groups, vehicles, riders, new routes, their legs, loads of stops, loads of lines; 1 for sound
+	sums: [long] // delivered, boarded, left behind, how long all have waited
+}
+
+fn _put(out, rows: [long], at, many: int) -> int {
+	for i in 0..many { out[at+i] = rows[i] }
+	return at+many
+}
+
+// One tick. Gives the groups, vehicles and riders as they are now, routes that are new, and the loads.
+fn step(n: Net, s: State, demands: [long], tick: long, told: Told) -> [long] {
+	let out: [long] = []
+	if !sound(n) { return out }
+	for i in 0..len(demands)/DEMAND {
+		let d = DEMAND*i
+		if demands[d]<=0||_find(n.known, 1, demands[d+1])<0||_find(n.known, 1, demands[d+2])<0||demands[d+3]<0||demands[d+4]==0 { return out }
+	}
+	let plan = _plan(n)
+	// The stops of the net and those where someone waits who is not in it.
+	let places = _places(n, s)
+	let foreign = len(places)>len(n.known)
+	// A vehicle that stops may split one group.
+	let running = len(s.vehicles)/VEHICLE+len(n.lines)/LINE
+	let most = len(s.groups)/GROUP+len(s.riders)/RIDER+len(demands)/DEMAND+running
+	let crowd = _Crowd { groups: array(_GROUP*most, long(0)), rows: array(2*(len(places)+1+running), -1), many: [0, len(places)] }
+	let on_board = _row(crowd)
+	// Routes by number: those of the state, then the new ones, whose demands stand in `fresh`.
+	let old = len(s.routes)/ROUTE
+	let from = array(old, 0)
+	let to = array(old, 0)
+	for i in 0..old {
+		from[i] = int(s.routes[ROUTE*i+1])
+		to[i] = int(s.routes[ROUTE*i+2])
+	}
+	let legs = s.legs // grows by the legs of new routes
+	let known_legs = len(legs)/LEG
+	var fresh: [long] = []
+	var arrivals: [long] = []
+	var at = 0
+	for i in 0..len(s.groups)/GROUP {
+		let g = GROUP*i
+		if places[at]!=s.groups[g] { at = _find(places, 1, s.groups[g]) }
+		let route = _find(s.routes, ROUTE, s.groups[g+1])
+		if route<0 { return out }
+		_join(crowd, at, _group(crowd, route, s.groups[g+2], s.groups[g+3], s.groups[g+4]))
+	}
+	for i in 0..len(demands)/DEMAND {
+		let d = DEMAND*i
+		if tick%demands[d+4]!=0||demands[d+3]==0||demands[d+1]==demands[d+2] { continue }
+		var route = _find(s.routes, ROUTE, demands[d])
+		for k in 0..len(fresh) { if fresh[k]==demands[d] { route = old+k } }
+		if route<0 {
+			let found = _way(n, plan, _find(n.known, 1, demands[d+1]), _find(n.known, 1, demands[d+2]), tick)
+			if found.arrival<0||len(found.legs)==0 { continue }
+			route = old+len(fresh)
+			push(fresh, demands[d])
+			push(from, len(legs)/LEG)
+			for x in found.legs { push(legs, x) }
+			push(to, len(legs)/LEG)
+			push(arrivals, found.arrival)
+		}
+		_join(crowd, _find(places, 1, demands[d+1]), _group(crowd, route, demands[d+3], tick, 0))
+	}
+	// Vehicles rise by line and departure; one that leaves now stands where it belongs.
+	let vehicles = array(VEHICLE*running, long(0))
+	let riders = array(RIDER*most, long(0))
+	var driving = 0
+	var riding = 0
+	var ends: [int] = [] // who rides on at the last stop, a row and the place: they go there after all others
+	let loads = array(2*running, long(0))
+	var loaded = 0
+	var v = 0
+	var line = 0
+	let many = len(s.vehicles)/VEHICLE
+	while v<many||line<len(n.lines)/LINE {
+		var new_one = false
+		if line<len(n.lines)/LINE {
+			let a = LINE*line
+			if tick<n.lines[a+3]||tick>n.lines[a+5]||(tick-n.lines[a+3])%n.lines[a+4]!=0 {
+				line += 1
+				continue
+			}
+			new_one = v>=many||s.vehicles[VEHICLE*v]>n.lines[a]||s.vehicles[VEHICLE*v]==n.lines[a]&&s.vehicles[VEHICLE*v+1]>=tick
+		}
+		var id: long = 0
+		var leaves = tick
+		var stop = 0
+		var there = tick
+		var a = LINE*line
+		if new_one {
+			id = n.lines[a]
+			if v<many&&s.vehicles[VEHICLE*v]==id&&s.vehicles[VEHICLE*v+1]==tick { v += 1 }
+			line += 1
+		} else {
+			let w = VEHICLE*v
+			v += 1
+			id = s.vehicles[w]
+			leaves = s.vehicles[w+1]
+			stop = int(s.vehicles[w+2])
+			there = s.vehicles[w+3]
+			if there!=tick {
+				for k in 0..4 { vehicles[driving+k] = s.vehicles[w+k] }
+				vehicles[driving+4] = riding/RIDER
+				for k in RIDER*int(s.vehicles[w+4])..RIDER*int(s.vehicles[w+5]) {
+					riders[riding] = s.riders[k]
+					riding += 1
+				}
+				vehicles[driving+5] = riding/RIDER
+				driving += VEHICLE
+				continue
+			}
+			a = LINE*_find(n.lines, LINE, id)
+			if a<0 { return out }
+			for k in int(s.vehicles[w+4])..int(s.vehicles[w+5]) {
+				let route = _find(s.routes, ROUTE, s.riders[RIDER*k])
+				if route<0 { return out }
+				_join(crowd, on_board, _group(crowd, route, s.riders[RIDER*k+1], s.riders[RIDER*k+2], s.riders[RIDER*k+3]))
+			}
+		}
+		let here = int(n.lines[a+1])+stop
+		if stop<0||here>=int(n.lines[a+2]) { return out }
+		let name = n.stops[here]
+		let row = foreign ? _find(places, 1, name) : plan.place[here]
+		// Off.
+		var load: long = 0
+		var g = _leave(crowd, on_board)
+		while g>=0 {
+			let next = _next(crowd, g)
+			let route = int(crowd.groups[_GROUP*g])
+			let leg = from[route]+int(crowd.groups[_GROUP*g+3])
+			if legs[LEG*leg+2]==name {
+				if leg+1==to[route] { told.sums[0] = told.sums[0]+crowd.groups[_GROUP*g+1] } else {
+					crowd.groups[_GROUP*g+3] = crowd.groups[_GROUP*g+3]+1
+					crowd.groups[_GROUP*g+2] = tick
+					_join(crowd, row, g)
+				}
+			} else {
+				load += crowd.groups[_GROUP*g+1]
+				_join(crowd, on_board, g)
+			}
+			g = next
+		}
+		if here+1>=int(n.lines[a+2]) {
+			if crowd.rows[2*on_board]>=0 {
+				let last = _row(crowd)
+				crowd.rows[2*last+1] = crowd.rows[2*on_board+1]
+				crowd.rows[2*last] = _leave(crowd, on_board)
+				push(ends, last)
+				push(ends, row)
+			}
+			continue
+		}
+		// On, those who came first first.
+		let room = n.lines[a+6]
+		g = _leave(crowd, row)
+		while g>=0 {
+			let next = _next(crowd, g)
+			let leg = LEG*(from[int(crowd.groups[_GROUP*g])]+int(crowd.groups[_GROUP*g+3]))
+			var left = g
+			if load<room&&legs[leg]==id&&legs[leg+1]==name {
+				let units = crowd.groups[_GROUP*g+1]
+				let take = min(units, room-load)
+				load += take
+				told.sums[1] = told.sums[1]+take
+				told.sums[3] = told.sums[3]+(tick-crowd.groups[_GROUP*g+2]&_LATEST)*take
+				left = -1
+				if take<units {
+					left = _group(crowd, int(crowd.groups[_GROUP*g]), units-take, crowd.groups[_GROUP*g+2], crowd.groups[_GROUP*g+3])
+					told.sums[2] = told.sums[2]+units-take
+					crowd.groups[_GROUP*g+1] = take
+				}
+				_join(crowd, on_board, g)
+			}
+			if left>=0 { _join(crowd, row, left) }
+			g = next
+		}
+		let full = load*1000/room
+		if loaded>0&&loads[loaded-2]==id { loads[loaded-1] = max(loads[loaded-1], full) } else {
+			loads[loaded+1] = max(0, full)
+			loads[loaded] = id
+			loaded += 2
+		}
+		vehicles[driving+4] = riding/RIDER
+		vehicles[driving] = id
+		vehicles[driving+1] = leaves
+		vehicles[driving+2] = stop+1
+		vehicles[driving+3] = tick+n.travel[here]&_LATEST
+		g = _leave(crowd, on_board)
+		while g>=0 {
+			riders[riding+3] = crowd.groups[_GROUP*g+3]
+			riders[riding] = _demand(s, fresh, int(crowd.groups[_GROUP*g]))
+			riders[riding+1] = crowd.groups[_GROUP*g+1]
+			riders[riding+2] = crowd.groups[_GROUP*g+2]
+			riding += RIDER
+			g = _next(crowd, g)
+		}
+		vehicles[driving+5] = riding/RIDER
+		driving += VEHICLE
+	}
+	for i in 0..len(ends)/2 {
+		var g = crowd.rows[2*ends[2*i]]
+		while g>=0 {
+			let next = _next(crowd, g)
+			_join(crowd, ends[2*i+1], g)
+			g = next
+		}
+	}
+	// All of it in one row.
+	var waiting = 0
+	var busy = 0
+	for i in 0..len(places) {
+		var g = crowd.rows[2*i]
+		if g>=0 { busy += 1 }
+		while g>=0 {
+			waiting += 1
+			g = _next(crowd, g)
+		}
+	}
+	let new_legs = len(legs)-LEG*known_legs
+	told.sizes[7] = 1
+	told.sizes[0] = GROUP*waiting
+	told.sizes[1] = driving
+	told.sizes[2] = riding
+	told.sizes[3] = 4*len(fresh)
+	told.sizes[4] = new_legs
+	told.sizes[5] = LOAD*busy
+	told.sizes[6] = loaded
+	let given = array(GROUP*waiting+driving+riding+4*len(fresh)+new_legs+LOAD*busy+loaded, long(0))
+	at = _put(given, vehicles, GROUP*waiting, driving)
+	at = _put(given, riders, at, riding)
+	for i in 0..len(fresh) {
+		given[at+3] = arrivals[i]
+		given[at] = fresh[i]
+		given[at+1] = from[old+i]-known_legs
+		given[at+2] = to[old+i]-known_legs
+		at += 4
+	}
+	for i in 0..new_legs { given[at+i] = legs[LEG*known_legs+i] }
+	at += new_legs
+	var w = 0
+	for i in 0..len(places) {
+		var g = crowd.rows[2*i]
+		if g<0 { continue }
+		var units: long = 0
+		var since = tick
+		while g>=0 {
+			let c = _GROUP*g
+			given[w+4] = crowd.groups[c+3]
+			given[w] = places[i]
+			given[w+1] = _demand(s, fresh, int(crowd.groups[c]))
+			given[w+2] = crowd.groups[c+1]
+			given[w+3] = crowd.groups[c+2]
+			w += GROUP
+			units += crowd.groups[c+1]
+			since = min(since, crowd.groups[c+2])
+			g = _next(crowd, g)
+		}
+		given[at+2] = tick-since
+		given[at] = places[i]
+		given[at+1] = units
+		at += LOAD
+	}
+	at = _put(given, loads, at, loaded)
+	return given
+}
+
+fn _foreign(n: Net, s: State, i: int) -> bool = (i==0||s.groups[GROUP*i]!=s.groups[GROUP*(i-1)])&&_find(n.known, 1, s.groups[GROUP*i])<0
+
+fn _places(n: Net, s: State) -> [long] {
+	var more = 0
+	for i in 0..len(s.groups)/GROUP { if _foreign(n, s, i) { more += 1 } }
+	if more==0 { return n.known }
+	var out: [long] = []
+	for x in n.known { push(out, x) }
+	for i in 0..len(s.groups)/GROUP { if _foreign(n, s, i) { push(out, s.groups[GROUP*i]) } }
+	sort(out)
+	return out
+}
+
+fn _demand(s: State, fresh: [long], route: int) -> long = route<len(s.routes)/ROUTE ? s.routes[ROUTE*route] : fresh[route-len(s.routes)/ROUTE]

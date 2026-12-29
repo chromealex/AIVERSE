@@ -38,7 +38,9 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | A world on several servers: owners of regions, which region moves, who must hear of an entity, what is near a point, packets | `engine/fledge/world_regions.fdg` | C++ of `engine/net/shard/WorldShard.cpp`, but for entities, the journal and the order of ticks |
 | A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
 | The room that a phone sees: planes, what a ray meets, things kept in place; the camera, its picture, the light and the distances; films of all that; frames of WebXR; what OpenXR is asked for; the player in Studio | `engine/fledge/ar.fdg`, `ar_camera.fdg`, `ar_record.fdg`, `webxr.fdg`, `xr_runtime.fdg`, `xr_tools.fdg`, `places.fdg` | C++ of `engine/xr/ArSession.h`, `ArNativeMapping.h`, `ArProbe.h`, `WebXrProtocol.h`, `XrTools.h`, `XrHaptics.h`, `OpenXrBindings.h`, but for entities and the calls of ARKit, ARCore, WebXR and OpenXR |
-| Sockets and their addresses: UDP for both families, packets to everyone near, TCP that never waits. TLS of OpenSSL and of Windows | `engine/net/fledge/sockets.fdg`, `tls_openssl.fdg`, `tls_schannel.fdg`, `native.fdg` | C++ of `engine/net/Socket.cpp`, `engine/grpc/TlsOpenSsl.cpp`, `TlsWindows.cpp`, but for the classes that others hold |
+| Sockets and their addresses: UDP for both families, packets to everyone near, TCP that never waits. TLS of OpenSSL and of Windows | `engine/system/fledge/sockets.fdg`, `tls_openssl.fdg`, `tls_schannel.fdg`, `native.fdg` | C++ of `engine/net/Socket.cpp`, `engine/grpc/TlsOpenSsl.cpp`, `TlsWindows.cpp`, but for the classes that others hold |
+| The system on a desktop: windows, pointer and keys of Linux (X11, EGL) and Windows, the clipboard, cameras of Linux, pads and their motors, the voice of Linux, memory and version of the system | `engine/system/fledge/window_x11.fdg`, `window_win32.fdg`, `desktop.fdg`, `camera_v4l2.fdg`, `pads.fdg`, `speech_linux.fdg`, `vitals.fdg` | C++ of `engine/platform/linux`, `windows`, `gamepad`, `haptics`, `speech`, `DeviceVitals.cpp` and `engine/video/linux`, but for the device of the GPU, the calls of the program and the threads |
+| The codecs of Windows: H.264, HEVC and AAC through Media Foundation; its voice (SAPI) and Narrator | `engine/video/windows/fledge/codecs.fdg`, `engine/system/fledge/speech_windows.fdg` | C++ of `engine/video/windows` and `SystemSpeechWin.cpp`, but for the classes of `VideoCodec.h` |
 | The platforms: JSON of plugins, names and codes of keys on every system, settings of the window and the graphics, typed text, places of content, laptops with two GPUs, held keys and fingers, the headset that keyboard and mouse drive | `engine/fledge/plugin_text.fdg`, `key_codes.fdg`, `game_settings.fdg`, `host_rules.fdg`, `sim_headset.fdg` | C++ of `engine/platform/PluginJson.cpp`, `KeyNames.h`, `LinuxKey.h`, `WindowSettings.h`, `GraphicsSettings.h`, `GpuSettings.h`, `WindowPresence.h`, `InputWatchdog.h`, `GpuOffload.h`, `XrSimulator.h` and the same rules inside `Platform*.cpp`, `.mm` |
 
 ## Measurements and differences
@@ -61,7 +63,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Damaged movies: a 64-bit number cut in half is 0 now; the C++ took its upper half. Settings of a picture with more than 16 bits, with
   colour codes from 2^31 on, or with a window beyond 32 bits are refused. A list that cannot be read is empty, not half full.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for movies and codec records: tables read once for each file, one number after the other.
-- Files, memory and the system codecs stay C++ (`Mp4.cpp`, `engine/video/apple`, `android`, `web`, `windows`): they call the platform.
+- Files, memory and the system codecs stay C++ (`Mp4.cpp`, `engine/video/apple`, `web`): they call the platform.
 - HTTP: a status, a length or the size of a chunk is a number of digits. The C++ also took signs and line ends before it, so only broken
   answers read differently.
 - Addresses: a port is a number from 1 to 65535. The C++ cut larger ones to 16 bits. An IPv6 address without brackets has no port.
@@ -184,9 +186,9 @@ parts of music with two million values takes 4.7 ms instead of 5.3.
 
 ### Sockets and TLS
 
-`engine/net/fledge` is a library of its own (`nemi_net_fdg`): only programs that go to the network link it, and a page in a browser never does.
+`engine/system/fledge` is a library of its own (`nemi_system_fdg`, target `nemi_system`): a page in a browser never links it.
 
-- Thin layer, in C: `NetHost.c` calls the sockets of the system, whose names, numbers and types differ between Winsock and the others, so that
+- Thin layer, in C: `SocketHost.c` calls the sockets of the system, whose names, numbers and types differ between Winsock and the others, so that
   only the system's headers know them. `NativeCall.c` looks for a library and a function while the program runs and calls it with numbers.
   With that, OpenSSL and SChannel need no headers and no import libraries. `tests/fledge/tls_layout.cpp` holds the numbers and layouts of
   Windows that the Fledge code has by heart against the headers of Windows.
@@ -196,3 +198,42 @@ parts of music with two million values takes 4.7 ms instead of 5.3.
   13.2 and 13.3 ms, 4 MB 10.4 and 10.5 ms, 100 bytes there 1.6 and 1.4 µs. With the version of Fledge that has pull request 89 the packet takes 0.84 µs,
   the look 113 ns and the 100 bytes 1.5 µs. 8 MB through SChannel take 38 ms (120): the C++ copied what was left after each record.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Windows, cameras, pads
+
+They are in the same library and call the system through `native.fdg`, so that no header and no import library of X11, EGL, Xcursor, XInput or
+Video4Linux is needed for them. A program without a screen starts and says so.
+
+- `engine/platform/DesktopWindow.h` has the frames, the pictures for tests and the events of both desktops, which were written twice before. When the
+  user closes the window on Linux, the program ends without one more frame, as on Windows. A failed picture is now reported on Windows too.
+- What the program finds: cameras are listed by number, not by text (video10 after video2).
+- Stays C++: the device of the GPU, `wglCreateContext` of `engine/gfx`, threads, and the classes. Memory and heat of Apple systems too, until they
+  can be tried on a Mac.
+- The same as the C++, side by side: 91 cases of a played camera; pads and motors with faults of the device; 48 cases of a window on Linux without
+  a window manager and 6 with one, driven by XTEST, with the pointer as the X server shows it; 17 of a window under Wine; XInput with a played DLL.
+  `tests/fledge/linux_devices.cpp` and `window.cpp` keep the most of that, `linux_layout.cpp` and `window_layout.cpp` hold the numbers and layouts.
+- Times, new and old: a look for events of X11 0.43 and 0.40 µs, an event 50 and 45 ns, a look for pads 25 and 25 ns, memory of the system 4.6 and 5.7 µs.
+  Under Wine a look at four pads takes 0.31 µs and took 0.12.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Codecs of Windows
+
+`engine/video/windows/fledge` is a library that only Windows has (`nemi_codecs_fdg`, `nemi_fledge_add_codecs`). `bind.sh` writes the bindings of
+Media Foundation with `fledge bind`; they find its functions while the program runs. A codec keeps its state in 208 bytes of its C++ class.
+A picture for the encoder goes straight into the buffer of Windows, without the copy between.
+
+- `tests/fledge/windows_codecs.cpp` plays the transforms: 2000 streams with samples of the transform or of the caller, changes of the format,
+  full queues, broken sizes and a failure at every place. Its five sums are those of the C++ under Wine.
+- Not tried: the codecs that Windows really has. The option `NEMI_VIDEO_MEDIA_FOUNDATION` stays off until then, as before.
+
+### Codecs of Android
+
+`engine/system/fledge/codecs_android.fdg` calls `AMediaCodec` of `libmediandk`, which it finds while the program runs, so one build serves every
+Android from 5.0 on. A codec keeps its state in 256 bytes of its C++ class. Times of 64 bits go in two registers on 32-bit ARM. Results come to the
+class as addresses, without a copy between.
+
+- `tests/fledge/android_codecs.cpp` runs on Linux with a played `libmediandk`: 5000 streams with new formats, distances between lines, edges, full
+  queues, broken sizes and a failure at every place. Its five sums are those of the C++, and so is every single stream.
+- A sample costs 0.2 µs more than in C++ (1.0 and 0.8 µs with the played library, which decodes nothing).
+- Built with the headers of NDK r27 for 64-bit and 32-bit ARM.
+- Not tried: a phone.

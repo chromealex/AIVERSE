@@ -4,6 +4,14 @@
 use c
 use vk
 
+extern fn _getenv(name: str) -> ptr = "getenv"
+
+// A variable of the environment, "" if there is none. `process` of std would bring the start of programs, which Android has only from version 9.
+fn env(name: str) -> str {
+	let p = _getenv(name)
+	return c.is_null(p) ? "" : c.text(p)
+}
+
 const FRAMES = 2 // in flight
 const UNIFORM_SLOTS = 8
 const TEXTURE_SLOTS = 32

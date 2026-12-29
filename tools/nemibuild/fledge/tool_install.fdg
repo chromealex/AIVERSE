@@ -27,8 +27,7 @@ fn _mac(w: Work) -> bool = w.m.host=="macos"
 
 fn _own(w: Work, parts: str) -> str = chains.inside(w.m, chains.own_folder(w.m), parts)
 
-// A path for a command line.
-fn _quoted(w: Work, path: str) -> str = w.m.mark=="\\" ? "\""+path+"\"" : "'"+replace(path, "'", "'\\''")+"'"
+fn _quoted(w: Work, path: str) -> str = chains.quoted(w.m, path)
 
 fn _run(w: Work, line: str) -> bool {
 	w.say("$ "+line)

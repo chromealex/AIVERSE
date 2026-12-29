@@ -1,5 +1,7 @@
-// What the data of a game needs of the engine (apps/editor/fledge/BuildModules.h), and the options of CMake for it.
-#include "apps/editor/fledge/BuildModules.h"
+// What the data of a game needs of the engine (tools/nemibuild/fledge/BuildModules.h), and the options of CMake for it.
+#include "tools/nemibuild/fledge/BuildModules.h"
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 using namespace nemi::fledge;
@@ -10,6 +12,45 @@ static bool refused(const char* game,const ShownModules& shown){
 }
 enum{Progression=32,DirectControl=64,Raid=128,Driving=256,UserScripts=512,ComputerPlayer=1024,ActorSystems=2048,
      VoxelSystems=4096,Roads=16384,View2D=32768};
+// A game in a folder, read by ProjectUse.
+static int folderFails(){
+    namespace fs=std::filesystem;
+    const fs::path root=fs::temp_directory_path()/u8"nemi_project_use_тест";
+    std::error_code ec;
+    const auto put=[&](const char* file,const std::string& text){
+        fs::create_directories((root/file).parent_path());std::ofstream(root/file,std::ios::binary)<<text;};
+    const auto fresh=[&]{fs::remove_all(root,ec);put("rules.json","{}");
+        put("maps/a.json",R"({"players":[{"controller":"human"}]})");};
+    const auto use=[&](const char* game="{}"){const auto at=root.generic_u8string();
+        ProjectUse u(std::string(at.begin(),at.end()),game);u.target("linux");return u;};
+    const auto on=[&](const char* option,const char* game="{}"){
+        return use(game).modules().flags.find(std::string(option)+"=ON")!=std::string::npos;};
+    fresh();
+    if(auto u=use();u.engineMaterials()||u.physisFx()||u.meshPhysics()||u.roads())return 40;
+    if(on("NEMI_GAME_WITH_ROADS")||on("NEMI_FBX")||on("NEMI_GAME_WITH_COMPUTER_PLAYER"))return 41;
+    // What is made by a build, or belongs to a tool, does not count.
+    put("Builds/x.json","engine/materials/ physis");put("node_modules/a/y.fbx","");
+    put("native/c.cpp","engine/materials/");
+    if(auto u=use();u.engineMaterials()||u.physisFx())return 42;
+    if(on("NEMI_FBX")||on("NEMI_GAME_WITH_ROADS"))return 43;
+    put("native/c.cpp","// physis");put("ui/x.rml","engine/materials/a.png");put("b.json",R"({"k":"box3dMesh"})");
+    if(auto u=use();!u.engineMaterials()||!u.physisFx()||!u.meshPhysics())return 44;
+    fresh();put("m/tank.FBX","");put("m/car.obj","");
+    std::string glb("glTF\2\0\0\0\24\0\0\0",12);glb.resize(20);put("m/car.obj.glb",glb);
+    if(!on("NEMI_FBX")||on("NEMI_OBJ"))return 45;
+    glb[8]=21;put("m/car.obj.glb",glb);
+    if(!on("NEMI_OBJ"))return 46;
+    // Rules in several files; a file that is missing leaves everything in.
+    fresh();put("rules.json",R"({"include":"rules/roads.json"})");put("rules/roads.json",R"({"roadTypes":{}})");
+    if(!use().roads()||on("NEMI_GAME_WITH_RAID"))return 47;
+    fs::remove(root/"rules/roads.json");
+    if(!use().roads()||!on("NEMI_GAME_WITH_RAID"))return 48;
+    fresh();put("maps/deep/b.json",R"({"players":[{"controller":"human"}],"roadNetwork":{}})");
+    if(!use().roads()||!on("NEMI_GAME_WITH_ROADS"))return 49;
+    try{(void)use(R"({"packaging":{"engineModules":["zz"]}})").modules();return 50;}catch(const std::runtime_error&){}
+    fs::remove_all(root,ec);
+    return 0;
+}
 int main(){
     for(const char* json:{"{}",R"({"progression":null})",R"({"topDown":{}})"})
         if(rules(json,Progression))return 1;
@@ -84,5 +125,6 @@ int main(){
     if(!refused(R"({"packaging":{"engineModules":["bogus"]}})",{})||!refused(R"({"packaging":{"engineModules":[]}})",{1})||
        !refused(R"({"packaging":{"engineModules":[]},"spine":{"a":1}})",{})||refused(R"({"packaging":{"engineModules":["traffic"]}})",{1}))return 29;
     if(modulesAsked(R"({"packaging":{"engineModules":["all"]}})","web")!=ModuleList::All||modulesAsked("{}","web")!=ModuleList::Automatic)return 30;
+    if(const int at=folderFails())return at;
     std::cout<<"PASS progression, built-in computer player, actor, voxel, direct-control, user-script, raid, driving, roads and 2d-view module evidence\n";
 }

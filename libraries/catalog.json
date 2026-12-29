@@ -2023,6 +2023,15 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_physical_interactions",
       "dependencies": [
+        "engine/mechanics/fledge/Hands.h",
+        "engine/mechanics/fledge/Hands.cpp",
+        "engine/fledge/handling.fdg",
+        "engine/fledge/carrying.fdg",
+        "engine/fledge/pushing.fdg",
+        "engine/fledge/ropes.fdg",
+        "engine/fledge/door_moves.fdg",
+        "engine/fledge/platforms.fdg",
+        "engine/fledge/breaking_things.fdg",
         "libraries/include/nemilib/mechanics/PhysicalCommon.h",
         "libraries/include/nemilib/mechanics/InteractionConfig.h",
         "libraries/include/nemilib/mechanics/Carry.h",
@@ -2172,6 +2181,11 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_survival_ecology",
       "dependencies": [
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/life_body.fdg",
+        "engine/fledge/ecology.fdg",
+        "engine/fledge/animals.fdg",
         "libraries/include/nemilib/mechanics/Survival.h",
         "libraries/include/nemilib/mechanics/Ecology.h",
         "libraries/include/nemilib/mechanics/EcologyAnimals.h",
@@ -3108,7 +3122,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/quests.fdg"
+      ]
     },
     {
       "id": "wounds-disease",
@@ -3159,7 +3178,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/relations.fdg"
+      ]
     },
     {
       "id": "utility-networks",
@@ -3178,6 +3202,12 @@
       ],
       "packageDependencies": [],
       "dependencies": [
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/pipes.fdg",
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/herds.fdg",
         "libraries/include/nemilib/mechanics/NexusHeat.h"
       ]
     },
@@ -3213,7 +3243,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/city_politics.fdg"
+      ]
     },
     {
       "id": "transit-schedules",
@@ -3230,7 +3265,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/transit.fdg"
+      ]
     },
     {
       "id": "tactics-levels",
@@ -3286,7 +3326,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/hero_match.fdg"
+      ]
     },
     {
       "id": "watercraft",
@@ -3371,7 +3416,12 @@
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [],
-      "dependencies": []
+      "dependencies": [
+        "engine/mechanics/fledge/Hands.h",
+        "engine/mechanics/fledge/Hands.cpp",
+        "engine/fledge/handling.fdg",
+        "engine/fledge/boats.fdg"
+      ]
     },
     {
       "id": "noise",
@@ -3439,12 +3489,12 @@
       "runtime": "header",
       "dependencies": [
         "libraries/include/nemilib/mechanics/anatomy/AnatomyTypes.h",
+        "engine/mechanics/fledge/Anatomy.h",
+        "engine/fledge/anatomy.fdg",
+        "engine/fledge/anatomy_hits.fdg",
+        "engine/fledge/anatomy_file.fdg",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyBuilder.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyGeometry.h",
-        "libraries/include/nemilib/mechanics/anatomy/AnatomyWoundAndSupport.h",
-        "libraries/include/nemilib/mechanics/anatomy/AnatomyContext.h",
-        "libraries/include/nemilib/mechanics/anatomy/AnatomyPasses.h",
-        "libraries/include/nemilib/mechanics/anatomy/AnatomyRepair.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyPipeline.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomySpatialIndex.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyPersistence.h",

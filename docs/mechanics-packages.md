@@ -812,6 +812,8 @@ Not run: CMake/isolation, `nemi_tests`, native module export, headless restore m
 
 ## Physical interactions (physical-interactions 0.2.0)
 
+The rules are in Fledge, in `engine/fledge`: `handling.fdg`, `carrying.fdg`, `pushing.fdg`, `ropes.fdg`, `door_moves.fdg`, `platforms.fdg` and `breaking_things.fdg`.
+
 Headers under `genre/`: `PhysicalInteractions.h` (umbrella + `InteractionDefinitions`), `Carry.h`, `Push.h`, `Ropes.h`,
 `Doors.h`, `Platforms.h`, `Breakables.h`, shared `PhysicalCommon.h` (events, `WorldCollision`, swept move) and
 `InteractionConfig.h`, settings adapter `InteractionConfigured.h`, JSON `InteractionData.h`, records
@@ -830,7 +832,7 @@ read back from it. If a game makes Box3D authoritative instead, it needs its own
 
 **Collision.** Any object with `sweep(start,delta,half,ignore) -> InteractionHit` and
 `overlapping(box,ignore) -> ascending ids` works; `WorldCollision(spatialWorld)` adapts `engine/world::SpatialWorld`
-(sorted candidates, ties by smaller id). Moves use `physSweep`: the box shrunk by `skin` is swept over the move extended
+(sorted candidates, ties by smaller id). Moves: the box shrunk by `skin` is swept over the move extended
 by `skin` and stops so the real box touches the contact. Touching bodies can slide or separate; pressing into a
 surface reports a hit without creeping; starting inside blocks. Overlap tests are strict (touching faces do not block).
 
@@ -865,7 +867,7 @@ OutOfReach beyond `reach` from the hold anchor = feet + `holdHeight`, Busy when 
 and the carrier; blocked and farther than `breakDistance` from the hold point -> `DroppedBlocked` (collider set).
 `CarrierStatus::speedMilli = max(minSpeedMilli, 1000 - mass*speedPenaltyMilli)` is the carrier speed multiplier for
 the movement owner. Throws: impulse grows linearly from `throwMinImpulse` to `throwMaxImpulse` over `chargeTicks`;
-velocity = forward*impulse/mass + carrier velocity. `stepFlight` (v.y -= g*dt, swept move by v*dt) runs once per tick
+velocity = forward*impulse/mass + carrier velocity. A flight step (v.y -= g*dt, swept move by v*dt) runs once per tick
 from the tick after the throw; `previewThrow` runs the identical step, so `points[k]` equals the flight position k+1
 ticks after the throw and the landing (`Landed`, collider/normal) matches exactly. `maxFlightTicks` ends with
 `FlightExpired`. Free objects are the owner's (it reports their poses for pickup); `releaseCarried` forgets a prop.
@@ -1470,6 +1472,7 @@ Headers `genre/Survival.h` (body model, `survivalWeatherEffects`, `survivalMood`
 `genre/SurvivalConfigured.h` (`survival` settings), `genre/SurvivalPersistence.h`, umbrella `genre/SurvivalEcology.h`.
 Target `NEMI::lib_survival_ecology` (stealth-senses for `PerceivedTarget`, configuration, `nemi_engine`); native OBJECT
 modules call `nemi_native_use_libraries(target survival-ecology)`. Skill: `skills/gameplay/nemi-survival-ecology`.
+The rules are in Fledge: `engine/fledge/life_body.fdg`, `ecology.fdg` and `animals.fdg`.
 
 **Body model (`stepSurvival`).** Per body and tick: wetness (water sets it to full; precipitation on exposed bodies times
 (1 - waterproof); drying by `dryPerTick` plus warmth above comfort); felt temperature = air, shelter pulls it toward
@@ -2046,10 +2049,10 @@ Limits: No on-screen widgets (draw them with the UI layer); colour compensation 
 
 ## Anatomy damage (anatomy-damage 0.1.0)
 
-Headers under `libraries/include/nemilib/mechanics/anatomy/` (`Anatomy.h` umbrella, `AnatomyTypes.h`, `AnatomyBuilder.h`, `AnatomyGeometry.h`, `AnatomySpatialIndex.h`, `AnatomyContext.h`, `AnatomyPasses.h`, `AnatomyRepair.h`, `AnatomyPipeline.h`, `AnatomyWoundAndSupport.h`, `AnatomyData.h`, `AnatomyPersistence.h`, `AnatomyWoundsBridge.h`, optional `AnatomyEcs.h`). Target: `NEMI::lib_anatomy_damage` (depends on `combat-actions`, `wounds-disease`, `nemi_engine`). Skill: `skills/gameplay/nemi-anatomy-damage/SKILL.md`. Companion presentation/geometry-slicing package: `NEMI::lib_mesh_fracture` (`engine/fledge/Breaking.h`, skill `skills/core/nemi-mesh-fracture/SKILL.md`, written in Fledge over the package `geometry`, no `engine/render` dependency).
+Headers under `libraries/include/nemilib/mechanics/anatomy/` (`Anatomy.h` umbrella, `AnatomyTypes.h`, `AnatomyBuilder.h`, `AnatomyGeometry.h`, `AnatomySpatialIndex.h`, `AnatomyPipeline.h`, `AnatomyData.h`, `AnatomyPersistence.h`, `AnatomyWoundsBridge.h`, optional `AnatomyEcs.h`). The rules are in Fledge: `engine/fledge/anatomy.fdg`, `anatomy_hits.fdg`, `anatomy_file.fdg`. Target: `NEMI::lib_anatomy_damage` (depends on `combat-actions`, `wounds-disease`, `nemi_engine`). Skill: `skills/gameplay/nemi-anatomy-damage/SKILL.md`. Companion presentation/geometry-slicing package: `NEMI::lib_mesh_fracture` (`engine/fledge/Breaking.h`, skill `skills/core/nemi-mesh-fracture/SKILL.md`, written in Fledge over the package `geometry`, no `engine/render` dependency).
 
 - **Model:** arbitrary rooted zone tree (`<= 64` zones, `<= 8` ordered layers per zone), damage-type multipliers and `passThroughMilli` across `Slash`/`Blunt`/`Pierce`/`Ballistic`/`Explosive`/`Thermal`/`Acid`/`Custom0..3`. Supports single-layer zonal presets (`examples/libraries/mechanics/anatomy/humanoid_sof.json`), multi-layer tissue presets (`humanoid_flesh.json`), repairable modular vehicles (`combat_mech.json`), and multi-legged creatures (`spider_arachnid.json`).
 - **Outcomes:** `AnatomyFractureEvent` (`result.fractures`) on structural threshold, clean zone severing (`AnatomyZoneState::detached`) with perpendicular `Slash` angle bonus and cascading child subtree detachment (`AnatomyStumpCapEvent` in `result.stumpCaps` + `AnatomySeveredFragmentEvent` in `result.severedFragments` carrying deterministic `cutOrigin`/`cutNormal`/`fractureSeed`/`fractureStyle`/`capSurfaceTag` cues for `NEMI::lib_mesh_fracture`), overkill gibbing (`AnatomyZoneState::gibbed` + `isGib = true` fragments) with PCG32 scatter impulses, FIFO fragment budget retirement (`AnatomyFragmentRetiredEvent` in `result.retiredFragments`), persistent local entry/exit wounds (`maxPersistentWounds`), and morphology-agnostic support/capability telemetry (`slotsMilli`, `crawling`, `knockedDown`, `disarmedSlots`, `staggered`, `fatal`, `AnatomySupportReport`).
-- **Geometry and bridges:** `AnatomyHitResolver` reuses `CombatShape` (`engine/mechanics/CombatActions.h`) with optional 6-DOF `AnatomyOrientedBoxBasis` for ray through-penetration (skipping detached zones) and radial blasts, accelerated optionally by `AnatomyZoneSpatialIndex` (per-tick derived SPATIUM `Bvh<3, uint64_t>`); `AnatomyWoundsBridge` maps events to `NewWound` for `engine/mechanics/WoundsDisease.h`; `AnatomyRepairService` supports `HealLayer`, `RepairArmor` and `ReattachZone` (gated by `regrowable`).
+- **Geometry and bridges:** `AnatomyHitResolver` reuses `CombatShape` (`engine/mechanics/CombatActions.h`) with optional 6-DOF `AnatomyOrientedBoxBasis` for ray through-penetration (skipping detached zones) and radial blasts, accelerated optionally by `AnatomyZoneSpatialIndex` (per-tick derived SPATIUM `Bvh<3, uint64_t>`); `AnatomyWoundsBridge` maps events to `NewWound` for `engine/mechanics/WoundsDisease.h`; `AnatomyRepairCommand` has the kinds `HealLayer`, `RepairArmor` and `ReattachZone` (gated by `regrowable`).
 - **Persistence and ECS:** `saveAnatomy`/`loadAnatomy`/`anatomyHash` reserve record kinds `136..143` (v1 preserved when `maxPersistentWounds == 0`, v2 for persistent wounds). `AnatomyEcsSystem` registers persistent v1 `"anatomy.body"` and `"anatomy.queue"` for save v10 and COW rollback.
 - **Verification:** `library_mesh_fracture`, `library_anatomy_damage`, `library_anatomy_example`, `ecs_cross_genre_anatomy_test`, and `nemi_animation_tests` pass on Windows MSVC x64 (including `-DNEMI_FORCE_PORTABLE_MUL=1` golden hash parity). GCC/Clang/ASan/UBSan and Mac quick gate remain pending.

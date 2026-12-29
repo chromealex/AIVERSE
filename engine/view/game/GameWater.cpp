@@ -1,5 +1,4 @@
 #include "GameWater.h"
-#include "engine/core/CurveKernels.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -88,46 +87,15 @@ std::vector<ShoreType> builtins() {
     return out;
 }
 
-// Catmull-Rom through the points, sampled about every `step` cells
-std::vector<std::array<float, 3>> smooth(const std::vector<std::array<float, 3>>& p, float step) {
-    std::vector<std::array<float, 3>> out;
-    if (p.size() < 2) { out.assign(p.begin(), p.end()); return out; }   // not `return p`: GCC 13 -O2 warns (-Warray-bounds, false positive)
-    for (size_t i = 0; i + 1 < p.size(); ++i) {
-        const auto& p0 = p[i ? i - 1 : 0]; const auto& p1 = p[i]; const auto& p2 = p[i + 1]; const auto& p3 = p[std::min(i + 2, p.size() - 1)];
-        const float len = std::hypot(p2[0] - p1[0], p2[1] - p1[1]);
-        const int n = std::max(1, int(std::ceil(len / step)));
-        for (int k = 0; k < n; ++k) {
-            const float t = float(k) / float(n), t2 = t * t, t3 = t2 * t;
-            std::array<float, 3> q{};
-            for (int c = 0; c < 3; ++c)
-                q[size_t(c)] = 0.5f * curveCatmullRomPoly2(p0[size_t(c)], p1[size_t(c)], p2[size_t(c)], p3[size_t(c)], t, t2, t3);
-            out.push_back(q);
-        }
-    }
-    out.push_back(p.back());
+std::vector<render::float3> line(const Body& B) {
+    std::vector<render::float3> out;
+    for (auto& p : B.points) out.push_back({p[0], p[1], p[2]});
     return out;
 }
-
-void finishBank(Bank& b, float cm, int w, int h) {
-    // drop points off the map, metres along, smoothed normals
-    std::vector<BankPoint> in;
-    for (auto& p : b.pts) if (p.x >= -0.5f && p.z >= -0.5f && p.x <= float(w) + 0.5f && p.z <= float(h) + 0.5f) in.push_back(p);
-    auto edge = [&](const BankPoint& p) { return p.x < 1.0f || p.z < 1.0f || p.x > float(w) - 1.0f || p.z > float(h) - 1.0f; };
-    b.openStart = !b.pts.empty() && edge(b.pts.front());
-    b.openEnd = !b.pts.empty() && edge(b.pts.back());
-    b.pts = std::move(in);
-    float s = 0;
-    for (size_t i = 0; i < b.pts.size(); ++i) {
-        if (i) s += std::hypot(b.pts[i].x - b.pts[i - 1].x, b.pts[i].z - b.pts[i - 1].z) * cm;
-        b.pts[i].s = s;
-    }
-    b.length = s;
-}
-
-float segDist(float px, float pz, float ax, float az, float bx, float bz, float& t) {
-    const float dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-    t = l2 > 0 ? std::clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0.0f, 1.0f) : 0;
-    return std::hypot(px - (ax + dx * t), pz - (az + dz * t));
+fledge::BankSea sea(const Body& B) {
+    using Sea = fledge::BankSea;
+    if (B.kind != Kind::Sea) return Sea::No;
+    return B.side == "south" ? Sea::South : B.side == "north" ? Sea::North : B.side == "east" ? Sea::East : Sea::West;
 }
 
 } // namespace
@@ -296,35 +264,18 @@ Geometry buildGeometry(const Network& n, int w, int h, float cm) {
     Geometry g;
     for (size_t bi = 0; bi < n.bodies.size(); ++bi) {
         const Body& B = n.bodies[bi];
-        const auto c = smooth(B.points, 0.25f);
-        if (c.size() < 2) { g.issues.push_back("water body " + std::to_string(B.id) + ": too short"); continue; }
-        if (B.kind == Kind::Sea) {
-            float wx = 0, wz = 0;
-            if (B.side == "south") wz = 1; else if (B.side == "north") wz = -1; else if (B.side == "east") wx = 1; else wx = -1;
-            Bank bank; bank.body = int(bi); bank.side = 1;
-            for (size_t i = 0; i < c.size(); ++i) {
-                const auto& a = c[i ? i - 1 : 0]; const auto& b = c[std::min(i + 1, c.size() - 1)];
-                float tx = b[0] - a[0], tz = b[1] - a[1]; const float l = std::hypot(tx, tz); if (l <= 0) continue;
-                tx /= l; tz /= l;
-                float nx = -tz, nz = tx;
-                if (nx * wx + nz * wz > 0) { nx = -nx; nz = -nz; }   // landward = away from the water's edge of the map
-                bank.pts.push_back({c[i][0], c[i][1], nx, nz, 0});
-            }
-            finishBank(bank, cm, w, h);
-            if (bank.pts.size() >= 2) g.banks.push_back(std::move(bank));
-            continue;
-        }
-        for (int side : {-1, 1}) {
-            Bank bank; bank.body = int(bi); bank.side = side;
-            for (size_t i = 0; i < c.size(); ++i) {
-                const auto& a = c[i ? i - 1 : 0]; const auto& b = c[std::min(i + 1, c.size() - 1)];
-                float tx = b[0] - a[0], tz = b[1] - a[1]; const float l = std::hypot(tx, tz); if (l <= 0) continue;
-                tx /= l; tz /= l;
-                const float rx = -tz, rz = tx, hw = c[i][2] * 0.5f / cm;   // right of the direction (z down)
-                bank.pts.push_back({c[i][0] + rx * hw * float(side), c[i][1] + rz * hw * float(side), rx * float(side), rz * float(side), 0});
-            }
-            finishBank(bank, cm, w, h);
-            if (bank.pts.size() >= 2) g.banks.push_back(std::move(bank));
+        auto made = fledge::waterBanks(line(B), sea(B), {w, h, cm});
+        if (made.empty()) g.issues.push_back("water body " + std::to_string(B.id) + ": too short");
+        for (size_t k = 0; k < made.size(); ++k) {
+            if (made[k].points.size() < 2) continue;
+            Bank bank;
+            bank.body = int(bi);
+            bank.side = B.kind != Kind::Sea && k == 0 ? -1 : 1;
+            bank.length = made[k].points.back().s;
+            bank.openStart = made[k].first;
+            bank.openEnd = made[k].last;
+            bank.pts = std::move(made[k].points);
+            g.banks.push_back(std::move(bank));
         }
     }
     return g;
@@ -343,206 +294,56 @@ int shoreAt(const Network& n, const ShoreTypes& T, int bi, int side, float s) {
 
 std::vector<uint8_t> waterCells(const Network& n, const Geometry&, int w, int h, float cm) {
     std::vector<uint8_t> out(size_t(w) * size_t(h), 0);
-    for (auto& B : n.bodies) {
-        const auto c = smooth(B.points, 0.25f);
-        if (c.size() < 2) continue;
-        if (B.kind == Kind::Sea) {
-            const bool ns = B.side == "south" || B.side == "north";
-            const int across = ns ? w : h, along = ns ? h : w;
-            for (int a = 0; a < across; ++a) {
-                const float u = float(a) + 0.5f;
-                // shore position at u: interpolate over the polyline segments that span u (the one nearest the land wins)
-                bool found = false; float v = 0;
-                for (size_t i = 0; i + 1 < c.size(); ++i) {
-                    const float u0 = ns ? c[i][0] : c[i][1], u1 = ns ? c[i + 1][0] : c[i + 1][1];
-                    if ((u < std::min(u0, u1)) || (u > std::max(u0, u1)) || u0 == u1) continue;
-                    const float t = (u - u0) / (u1 - u0);
-                    const float vv = (ns ? c[i][1] : c[i][0]) + ((ns ? c[i + 1][1] : c[i + 1][0]) - (ns ? c[i][1] : c[i][0])) * t;
-                    const bool far = B.side == "south" || B.side == "east";
-                    if (!found || (far ? vv > v : vv < v)) v = vv;
-                    found = true;
-                }
-                if (!found) {   // past the ends of the shore line: carry the end on
-                    const auto& e = (std::fabs((ns ? c.front()[0] : c.front()[1]) - u) < std::fabs((ns ? c.back()[0] : c.back()[1]) - u)) ? c.front() : c.back();
-                    v = ns ? e[1] : e[0];
-                }
-                for (int b = 0; b < along; ++b) {
-                    const float cv = float(b) + 0.5f;
-                    const bool wet = (B.side == "south" || B.side == "east") ? cv + 0.75f > v : cv - 0.75f < v;
-                    if (wet) out[ns ? size_t(b) * size_t(w) + size_t(a) : size_t(a) * size_t(w) + size_t(b)] = 1;
-                }
-            }
-            continue;
-        }
-        for (size_t i = 0; i + 1 < c.size(); ++i) {
-            const float hw = std::max(c[i][2], c[i + 1][2]) * 0.5f / cm;
-            const int x0 = std::max(0, int(std::floor(std::min(c[i][0], c[i + 1][0]) - hw - 1))), x1 = std::min(w - 1, int(std::ceil(std::max(c[i][0], c[i + 1][0]) + hw + 1)));
-            const int z0 = std::max(0, int(std::floor(std::min(c[i][1], c[i + 1][1]) - hw - 1))), z1 = std::min(h - 1, int(std::ceil(std::max(c[i][1], c[i + 1][1]) + hw + 1)));
-            for (int z = z0; z <= z1; ++z)
-                for (int x = x0; x <= x1; ++x) {
-                    float t;
-                    const float d = segDist(float(x) + 0.5f, float(z) + 0.5f, c[i][0], c[i][1], c[i + 1][0], c[i + 1][1], t);
-                    const float r = (c[i][2] + (c[i + 1][2] - c[i][2]) * t) * 0.5f / cm;
-                    if (d <= r + 0.75f) out[size_t(z) * size_t(w) + size_t(x)] = 1;
-                }
-        }
-    }
+    for (auto& B : n.bodies) fledge::waterCellsUnder(line(B), sea(B), {w, h, cm}, out);
     return out;
 }
 
 void markOpen(Geometry& g, const std::vector<uint8_t>& wet, int w, int h) {
-    for (auto& b : g.banks)
-        for (auto& p : b.pts) {
-            int hits = 0;
-            for (float d : {1.8f, 2.6f}) {
-                const int x = int(std::floor(p.x + p.nx * d)), z = int(std::floor(p.z + p.nz * d));
-                if (x >= 0 && z >= 0 && x < w && z < h && wet[size_t(z) * size_t(w) + size_t(x)]) ++hits;
-            }
-            p.open = hits == 2;
-        }
+    for (auto& b : g.banks) fledge::openBanks(b.pts, wet, w, h);
 }
 
-float hash01(int a, int b, int c) {
-    uint32_t v = uint32_t(a) * 374761393u + uint32_t(b) * 668265263u + uint32_t(c) * 2246822519u;
-    v = (v ^ (v >> 13)) * 1274126177u;
-    return float((v ^ (v >> 16)) & 0xffffu) / 65535.0f;
+namespace {
+fledge::BankLook sizes(const ShoreType& t) {
+    fledge::BankLook r;
+    r.wallHigh = t.wallHeight; r.parapetHigh = t.parapetHeight; r.posts = t.postSpacing; r.promenade = t.promenade; r.stairs = t.stairs;
+    r.highMin = t.heightMin; r.highMax = t.heightMax; r.slopeMin = t.slopeMin; r.slopeMax = t.slopeMax; r.top = t.top;
+    r.wideMin = t.widthMin; r.wideMax = t.widthMax;
+    r.kind = fledge::BankKind(t.kind);
+    return r;
 }
+} // namespace
 
-float noise1(float s, int seed) {
-    const int i = int(std::floor(s));
-    const float f = s - float(i), u = f * f * (3 - 2 * f);
-    return hash01(i, seed, 7) + (hash01(i + 1, seed, 7) - hash01(i, seed, 7)) * u;
+fledge::BankLook shoreLook(const ShoreType& t) {
+    fledge::BankLook r = sizes(t);
+    r.parapet = t.parapet == "railing" ? 1 : t.parapet == "stone" ? 2 : 0;
+    r.wall = fledge::shoreMaterial(t.wallSurface); r.paving = fledge::shoreMaterial(t.promenadeSurface);
+    r.rock = fledge::shoreMaterial(t.rockSurface); r.grass = fledge::shoreMaterial(t.topSurface); r.sand = fledge::shoreMaterial(t.sandSurface);
+    r.rubble = t.rubble; r.foam = t.foam; r.surf = t.surf;
+    return r;
 }
 
 float cliffHeight(const ShoreType& t, int body, int side, float s, float from, float to, bool taperStart, bool taperEnd) {
-    const float n = noise1(s / 23.0f, body * 31 + side + 5) * 0.7f + noise1(s / 7.0f, body * 31 + side + 11) * 0.3f;
-    float h = t.heightMin + (t.heightMax - t.heightMin) * n;
-    const float ramp = 14;
-    float k = 1;
-    if (taperStart) k = std::min(k, std::clamp((s - from) / ramp, 0.0f, 1.0f));
-    if (taperEnd) k = std::min(k, std::clamp((to - s) / ramp, 0.0f, 1.0f));
-    k = k * k * (3 - 2 * k);
-    return std::max(0.8f, h * (0.12f + 0.88f * k));
+    return fledge::bankCliff(sizes(t), body, side, s, from, to, taperStart, taperEnd);
 }
-
-float beachWidth(const ShoreType& t, int body, int side, float s) {
-    return t.widthMin + (t.widthMax - t.widthMin) * noise1(s / 31.0f, body * 17 + side + 3);
-}
-
-float footprintCells(const ShoreType& t, float cm) {
-    switch (t.kind) {
-    case ShoreKind::Embankment: return t.promenade / cm;
-    case ShoreKind::Cliff: return (t.heightMax / std::tan(t.slopeMin * 3.14159265f / 180.0f) + t.top + t.heightMax * 1.4f) / cm;
-    default: return t.widthMax / cm;
-    }
-}
+float beachWidth(const ShoreType& t, int body, int side, float s) { return fledge::bankBeach(sizes(t), body, side, s); }
+float footprintCells(const ShoreType& t, float cm) { return fledge::bankFootprint(sizes(t), cm); }
 
 void classify(Network& n, const Geometry& g, const ShoreTypes& T, const std::function<bool(int, int)>& built, int w, int h) {
-    const float cm = T.cellMeters;
-    const int tEmb = T.defaultOf(ShoreKind::Embankment), tCliff = T.defaultOf(ShoreKind::Cliff), tBeach = T.defaultOf(ShoreKind::Beach),
-              tBank = T.defaultOf(ShoreKind::Natural);
     for (size_t bi = 0; bi < n.bodies.size(); ++bi) {
         Body& B = n.bodies[bi];
         if (!B.autoShores) continue;
-        std::vector<Segment> keep;
-        for (auto& s : B.shores) if (!s.generated) keep.push_back(s);
+        std::erase_if(B.shores, [](const Segment& s) { return s.generated; });
         std::vector<Segment> made;
         for (int side : {-1, 1}) {
             const Bank* bank = findBank(g, int(bi), side);
             if (!bank || bank->length < 1) continue;
-            const float L = bank->length, step = 10;
-            const int ns = std::max(1, int(std::ceil(L / step)));
-            // per 10 m sample: 'E' town, 'C' headland / map end, 'O' open land
-            std::vector<char> cat(size_t(ns), 'O');
-            size_t pi = 0;
-            for (int k = 0; k < ns; ++k) {
-                const float s = (float(k) + 0.5f) * L / float(ns);
-                while (pi + 1 < bank->pts.size() && bank->pts[pi + 1].s < s) ++pi;
-                const BankPoint& p = bank->pts[pi];
-                bool town = false;
-                const float reach = (B.kind == Kind::River ? 40.0f : 60.0f) / cm;
-                for (float d = 0.5f; d <= reach && !town; d += 0.5f)
-                    for (float lat = -1.5f; lat <= 1.5f && !town; lat += 1.5f) {
-                        const int x = int(std::floor(p.x + p.nx * d - p.nz * lat)), z = int(std::floor(p.z + p.nz * d + p.nx * lat));
-                        if (x >= 0 && z >= 0 && x < w && z < h && built(x, z)) town = true;
-                    }
-                if (town) { cat[size_t(k)] = 'E'; continue; }
-                if (B.kind != Kind::Sea) continue;
-                if ((bank->openStart && s < 50) || (bank->openEnd && s > L - 50)) { cat[size_t(k)] = 'C'; continue; }
-                // headland: the shore bulges into the water against the chord over +-60 m
-                auto at = [&](float q) {
-                    q = std::clamp(q, 0.0f, L);
-                    size_t j = 0; while (j + 1 < bank->pts.size() && bank->pts[j + 1].s < q) ++j;
-                    return bank->pts[j];
-                };
-                const BankPoint a = at(s - 60), b = at(s + 60);
-                const float mx = (a.x + b.x) * 0.5f, mz = (a.z + b.z) * 0.5f;
-                const float out = -((p.x - mx) * p.nx + (p.z - mz) * p.nz) * cm;   // metres towards the water
-                if (out > 6) cat[size_t(k)] = 'C';
-            }
-            // runs
-            struct Run { char c; float a, b; };
-            std::vector<Run> runs;
-            for (int k = 0; k < ns; ++k) {
-                const float a = float(k) * L / float(ns), b = float(k + 1) * L / float(ns);
-                if (!runs.empty() && runs.back().c == cat[size_t(k)]) runs.back().b = b; else runs.push_back({cat[size_t(k)], a, b});
-            }
-            std::vector<Segment> segs;
-            auto push = [&](int type, float a, float b) {
-                if (type < 0) return;
-                if (!segs.empty() && segs.back().type == T.list[size_t(type)].id && std::fabs(segs.back().to - a) < 0.01f) { segs.back().to = b; return; }
-                segs.push_back({side, a, b, T.list[size_t(type)].id, true});
-            };
-            int part = 0;
-            for (auto& r : runs) {
-                if (B.kind == Kind::Strait) { push(tEmb, r.a, r.b); continue; }
-                if (B.kind == Kind::River) { push(r.c == 'E' ? tEmb : (tBank >= 0 ? tBank : tEmb), r.a, r.b); continue; }
-                if (r.c == 'E') { push(tEmb, r.a, r.b); continue; }
-                if (r.c == 'C') { push(tCliff, r.a, r.b); continue; }
-                // open land: beaches with cliffs between them
-                const float len = r.b - r.a;
-                const int parts = std::max(1, int(std::lround(len / 110.0f)));
-                float a = r.a;
-                const bool beachFirst = hash01(B.id, side, int(r.a)) > 0.35f;
-                for (int k = 0; k < parts; ++k) {
-                    const float jitter = parts > 1 && k + 1 < parts ? (hash01(B.id, side, part + 101) - 0.5f) * 0.5f : 0;
-                    const float b = k + 1 == parts ? r.b : a + len / float(parts) * (1 + jitter);
-                    const bool beach = ((k % 2) == 0) == beachFirst;
-                    push(beach ? tBeach : tCliff, a, b);
-                    a = b; ++part;
-                }
-            }
-            // no segment shorter than 30 m: merge into the longer neighbour
-            for (bool again = true; again && segs.size() > 1;) {
-                again = false;
-                for (size_t i = 0; i < segs.size(); ++i) {
-                    if (segs[i].to - segs[i].from >= 30) continue;
-                    const size_t j = i == 0 ? 1 : i + 1 == segs.size() ? i - 1 : ((segs[i - 1].to - segs[i - 1].from) >= (segs[i + 1].to - segs[i + 1].from) ? i - 1 : i + 1);
-                    segs[j].from = std::min(segs[j].from, segs[i].from); segs[j].to = std::max(segs[j].to, segs[i].to);
-                    segs.erase(segs.begin() + long(i));
-                    for (size_t k = 1; k < segs.size();)
-                        if (segs[k].type == segs[k - 1].type) { segs[k - 1].to = segs[k].to; segs.erase(segs.begin() + long(k)); } else ++k;
-                    again = true;
-                    break;
-                }
-            }
-            // hand-drawn segments win: cut them out of the auto ones
-            for (auto& s : segs) {
-                std::vector<std::pair<float, float>> pieces{{s.from, s.to}};
-                for (auto& k : keep) {
-                    if (k.side != side) continue;
-                    std::vector<std::pair<float, float>> next;
-                    for (auto [a, b] : pieces) {
-                        if (k.to <= a || k.from >= b) { next.push_back({a, b}); continue; }
-                        if (k.from > a) next.push_back({a, k.from});
-                        if (k.to < b) next.push_back({k.to, b});
-                    }
-                    pieces = next;
-                }
-                for (auto [a, b] : pieces) if (b - a > 0.5f) made.push_back({side, a, b, s.type, true});
-            }
+            std::vector<fledge::BankSpan> drawn;
+            for (auto& s : B.shores) if (s.side == side) drawn.push_back({s.from, s.to, 0});
+            const fledge::BankAuto how{B.kind == Kind::River, B.kind == Kind::Sea, bank->openStart, bank->openEnd, B.id, side, T.defaultOf(ShoreKind::Embankment),
+                                       T.defaultOf(ShoreKind::Cliff), T.defaultOf(ShoreKind::Beach), T.defaultOf(ShoreKind::Natural)};
+            for (auto& s : fledge::autoShores(bank->pts, built, {w, h, T.cellMeters}, how, drawn))
+                made.push_back({side, s.from, s.to, T.list[size_t(s.kind)].id, true});
         }
-        B.shores = keep;
         B.shores.insert(B.shores.end(), made.begin(), made.end());
         std::sort(B.shores.begin(), B.shores.end(), [](const Segment& a, const Segment& b) { return a.side != b.side ? a.side < b.side : a.from < b.from; });
     }
@@ -550,24 +351,12 @@ void classify(Network& n, const Geometry& g, const ShoreTypes& T, const std::fun
 
 std::vector<uint8_t> cliffCells(const Network& n, const Geometry& g, const ShoreTypes& T, int w, int h) {
     std::vector<uint8_t> out(size_t(w) * size_t(h), 0);
-    const float cm = T.cellMeters;
     for (auto& bank : g.banks) {
         const Body& B = n.bodies[size_t(bank.body)];
         for (auto& seg : B.shores) {
-            if (seg.side != bank.side) continue;
-            const int ti = T.find(seg.type);
+            const int ti = seg.side == bank.side ? T.find(seg.type) : -1;
             if (ti < 0 || T.list[size_t(ti)].kind != ShoreKind::Cliff) continue;
-            const ShoreType& t = T.list[size_t(ti)];
-            for (auto& p : bank.pts) {
-                if (p.s < seg.from || p.s > seg.to || p.open) continue;
-                const float H = cliffHeight(t, B.id, bank.side, p.s, seg.from, seg.to, true, true);
-                const float run = H / std::tan(t.slopeMax * 3.14159265f / 180.0f);
-                const float reach = (run + t.top + H * 1.4f) / cm;
-                for (float d = 0.25f; d <= reach; d += 0.25f) {
-                    const int x = int(std::floor(p.x + p.nx * d)), z = int(std::floor(p.z + p.nz * d));
-                    if (x >= 0 && z >= 0 && x < w && z < h) out[size_t(z) * size_t(w) + size_t(x)] = 1;
-                }
-            }
+            fledge::cellsUnderCliff(bank.pts, sizes(T.list[size_t(ti)]), B.id, bank.side, seg.from, seg.to, {w, h, T.cellMeters}, out);
         }
     }
     return out;

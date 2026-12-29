@@ -360,7 +360,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_UI_SAVE_DIR` | apps/client | `apps/client/ClientScript.cpp`, `apps/editor/core/UiOps.cpp`, `apps/editor/core/VideoOps.cpp` | previews / tests: never the real save |
 | `NEMI_UI_TEXT_REPORT` | engine/ui | `apps/editor/core/UiOps.cpp`, `engine/ui/UiLanguage.h` |  |
 | `NEMI_UNIT_SHADOWS` | engine/render | `engine/render/Renderer3D.h` |  |
-| `NEMI_UNPACKERS` | engine/pack | `engine/pack/Unpacker.cpp` |  |
+| `NEMI_UNPACKERS` | tools/nemibuild | `tools/nemibuild/fledge/unpackers.fdg` |  |
 | `NEMI_VIEW_PROFILE` | apps/client | `apps/client/GameClient.cpp` | testing: view script cost per frame |
 | `NEMI_VISION` | engine/game | `engine/game/Vision.cpp` |  |
 | `NEMI_VIVID_FACE_STREAM` | apps/renderbench | `apps/renderbench/VividHumans.h` |  |

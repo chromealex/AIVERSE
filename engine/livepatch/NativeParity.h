@@ -22,7 +22,7 @@ inline std::vector<ParityProbe> nativeStateProbes(Simulation& sim, const std::st
             (void)value;
             if (out.size() >= kParityMaxProbes) return out;
             std::string name = "native:" + ids[i] + "/" + key;
-            if (!relaunch_detail::probeName(name)) continue;
+            if (!wrongParityProbes(1, {name}).empty()) continue;
             out.push_back({std::move(name), [id = ids[i], key](Simulation& s) -> std::optional<int64_t> {
                 auto* c = s.module().getIf<game::GameCore>();
                 const auto* st = s.world().resource<game::NativeStore>();

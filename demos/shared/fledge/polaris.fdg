@@ -1,0 +1,90 @@
+// Two coils, the lines of their field, and a shuttle on a rail
+use palette
+use solids
+
+fn _on(a, wide, u: f32) -> vec3 {
+	let h: f32 = 0.5+wide*4.0*u*(1.0-u)
+	return vec3(-5.0+10.0*u, _AXIS+solids.sin(a)*h, -solids.cos(a)*h)
+}
+
+const _AXIS: f32 = 1.9
+
+fn _coil(s: solids.Solids, cx: f32, north: bool) {
+	let axis = _AXIS
+	let paint = solids.paint(north ? palette.CORAL : palette.BLUE, 0.12, 1.0, 0.6)
+	solids.block(s, vec3(cx, 0.35, 0.0), vec3(1.7, 0.7, 2.2), solids.plain(palette.SLATE), 0.0, 0.1)
+	solids.rod(s, vec3(cx-0.75, axis, 0.0), vec3(cx+0.75, axis, 0.0), 0.62, solids.paint(palette.INK, 0.0, 1.0, 0.6))
+	for i in 0..7 {
+		solids.ring(s, vec3(cx-0.6+0.2*f32(i), axis, 0.0), vec3(1.0, 0.0, 0.0), 0.86, 0.12, paint)
+	}
+	for each_e in solids.each([-0.8, 0.8]) {
+		let e: f32 = each_e
+		solids.rod(s, vec3(cx+e-0.06, axis, 0.0), vec3(cx+e+0.06, axis, 0.0), 1.08, solids.paint(palette.STEEL, 0.0, 1.0, 0.7))
+	}
+	// The letter of the pole on the face that looks at the shuttle and on the front.
+	let before = solids.enter(s, solids.at(vec3(cx, 0.36, 1.14)))
+	if north {
+		solids.rod(s, vec3(-0.16, -0.2, 0.0), vec3(-0.16, 0.2, 0.0), 0.04, solids.lit(palette.WHITE, 0.5))
+		solids.rod(s, vec3(0.16, -0.2, 0.0), vec3(0.16, 0.2, 0.0), 0.04, solids.lit(palette.WHITE, 0.5))
+		solids.rod(s, vec3(-0.16, 0.2, 0.0), vec3(0.16, -0.2, 0.0), 0.04, solids.lit(palette.WHITE, 0.5))
+	} else {
+		let p = [vec3(0.15, 0.2, 0.0), vec3(-0.15, 0.2, 0.0), vec3(-0.15, 0.0, 0.0), vec3(0.15, 0.0, 0.0), vec3(0.15, -0.2, 0.0), vec3(-0.15, -0.2, 0.0)]
+		for i in 0..5 {
+			solids.rod(s, p[i], p[i+1], 0.04, solids.lit(palette.WHITE, 0.5))
+		}
+	}
+	s.here = before
+}
+
+// `at`: place of the shuttle on the rail in metres. `newtons`: the pull, below zero to the left. `north`: is the pole of that coil the north one
+fn picture(s: solids.Solids, seconds: f64, at, pull: f32, strong, left_north, right_north: bool) {
+	// height of the field axis; metres of the scene for a metre of the rail
+	let axis = _AXIS
+	let reach: f32 = 1.15
+	let x: f32 = at*reach
+	let sign: f32 = pull<0.0 ? -1.0 : 1.0
+	let newtons: f32 = abs(pull)
+	// Field lines leave N and enter S. Beads run faster in the stronger field.
+	for i in 0..6 {
+		let a: f32 = (f32(i)+0.5)*solids.PI/6.0
+		let wide: f32 = i%2!=0 ? 1.5 : 2.3
+		for j in 0..22 {
+			solids.rod(s, _on(a, wide, f32(j)/22.0), _on(a, wide, f32(j+1)/22.0), strong ? 0.028 : 0.016, solids.glass(strong ? palette.MINT : palette.BLUE, 0.5, 0.7))
+		}
+		for j in 0..4 {
+			var u: f32 = (f32(j)+solids.beat(seconds, strong ? 1.2 : 0.6))/4.0
+			if sign<0.0 {
+				u = 1.0-u
+			}
+			solids.ball(s, _on(a, wide, u), strong ? 0.085 : 0.06, solids.lit(strong ? palette.MINT : palette.BLUE, 1.0))
+		}
+	}
+	_coil(s, -6.1, left_north)
+	_coil(s, 6.1, right_north)
+	// The guide with two stops, and the shuttle: an N magnet on wheels.
+	for each_z in solids.each([-0.42, 0.42]) {
+		let z: f32 = each_z
+		solids.rod(s, vec3(-5.2, 0.95, z), vec3(5.2, 0.95, z), 0.07, solids.paint(palette.STEEL, 0.0, 1.0, 0.8))
+	}
+	for i in -5..6 {
+		solids.box(s, vec3(f32(i), 0.85, 0.0), vec3(0.16, 0.1, 1.3), solids.plain(palette.WOOD))
+		if i%2!=0 {
+			solids.rod(s, vec3(f32(i), 0.0, 0.0), vec3(f32(i), 0.8, 0.0), 0.08, solids.plain(palette.SLATE))
+		}
+	}
+	for each_d in solids.SIDES {
+		let d: f32 = each_d
+		solids.box(s, vec3(d*(3.0*reach+0.85), 1.25, 0.0), vec3(0.2, 0.55, 1.1), solids.lit(palette.AMBER, 0.1))
+	}
+	for each_dx in solids.each([-0.42, 0.42]) {
+		let dx: f32 = each_dx
+		for each_z in solids.each([-0.42, 0.42]) {
+			let z: f32 = each_z
+			solids.rod(s, vec3(x+dx, 1.12, z-0.07), vec3(x+dx, 1.12, z+0.07), 0.15, solids.paint(palette.INK, 0.0, 1.0, 0.5))
+		}
+	}
+	solids.block(s, vec3(x, 1.5, 0.0), vec3(1.4, 0.55, 0.9), solids.plain(palette.WHITE), 0.0, 0.1)
+	solids.rod(s, vec3(x-0.62, axis+0.12, 0.0), vec3(x+0.62, axis+0.12, 0.0), 0.34, solids.paint(palette.CORAL, 0.1, 1.0, 0.7))
+	// Pull of the field: the length of the arrow follows the force.
+	solids.arrow(s, vec3(x, 3.0, 0.0), vec3(x+sign*(0.7+newtons*0.11), 3.0, 0.0), 0.09, solids.lit(palette.MINT, 0.7))
+}

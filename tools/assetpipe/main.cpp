@@ -36,7 +36,7 @@
 #include "engine/pack/Chunks.h"
 #include "engine/pack/Sha256.h"
 #include "engine/data/Json.h"
-#include "engine/pack/Unpacker.h"
+#include "tools/nemibuild/Unpackers.h"
 #include "tools/atlas/AtlasBuild.h"
 
 #ifndef NEMI_SOURCE_DIR

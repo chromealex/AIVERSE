@@ -2,9 +2,10 @@
 // Thin demo presentation & raycast adapter bridging DestructiblePropActor onto SHATTER
 // (engine/destruction/Destruction.h + engine/physics/DestructionDebris.h, contract
 // docs/agents/destruction.md). SHATTER owns every Destructible, Chunk, damage inbox,
-// debris body, budget, and expiry; this helper only handles visual mesh raycasting,
-// packed render::Model upload (FractureMeshAdapter), and pose readback from the bridge.
+// debris body, budget, and expiry; this helper only handles packed render::Model upload
+// (FractureMeshAdapter), pose readback from the bridge and shots at the meshes (fledge/things.fdg).
 
+#include "Called.h"
 #include "FractureMeshAdapter.h"
 #include "IRangeTarget.h"
 #include "SchismPhysicsWorld.h"
@@ -127,11 +128,7 @@ public:
             render::float3 centerW{}, halfW{};
             std::uint32_t mass = 1u;
             computeWorldChunkBox(piece, bodyW, centerW, halfW, mass);
-            const render::float3 angVel{
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.007f,
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.007f,
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.007f
-            };
+            const render::float3 angVel = called::vec(nemi_anatomy_spin(called::Dice(rng)).ptr);
             piece.shatterDebrisBody = physWorld_->shatter().spawnDebrisChunk(
                 shatterOwner_, centerW, halfW, mass, vel, angVel);
         }
@@ -152,32 +149,15 @@ public:
         for (std::size_t pi = 0; pi < pieces_.size(); ++pi) {
             const auto& p = pieces_[pi];
             if (!p.anchored || p.shard.mesh.triangles.empty()) continue;
-            const auto& sm = p.shard.mesh;
-            for (const auto& t : sm.triangles) {
-                const auto& va = sm.corners[static_cast<std::size_t>(t.corners[0])].position;
-                const auto& vb = sm.corners[static_cast<std::size_t>(t.corners[1])].position;
-                const auto& vc = sm.corners[static_cast<std::size_t>(t.corners[2])].position;
-                const float3 a{va[0], va[1], va[2]}, b{vb[0], vb[1], vb[2]}, c{vc[0], vc[1], vc[2]};
-                const float3 e1 = b - a, e2 = c - a, h = cross(rd, e2);
-                const float det = dot(e1, h);
-                if (std::abs(det) < 1e-6f) continue;
-                const float invDet = 1.0f / det;
-                const float3 s = ro - a;
-                const float u = invDet * dot(s, h);
-                if (u < 0.0f || u > 1.0f) continue;
-                const float3 q = cross(s, e1);
-                const float v = invDet * dot(rd, q);
-                if (v < 0.0f || u + v > 1.0f) continue;
-                const float dist = invDet * dot(e2, q);
-                if (dist > 0.02f && dist < best.distance) {
-                    best.hit = true;
-                    best.pieceIndex = pi;
-                    best.distance = dist;
-                    const float3 localN = normalize(cross(e1, e2));
-                    best.pointWorld = bodyW.transformPoint(ro + rd * dist);
-                    best.normalWorld = normalize(bodyW.transformDir(dot(localN, rd) > 0.0f ? (localN * -1.0f) : localN));
-                }
-            }
+            const AnatomyMeet met = nemi_anatomy_meet(
+                called::same<fl_arr_AnatomyBreakCorner>(p.shard.mesh.corners),
+                called::same<fl_arr_AnatomyBreakTriangle>(p.shard.mesh.triangles), ro.x, ro.y, ro.z, rd.x, rd.y, rd.z, best.distance);
+            if (met.way < 0.0f) continue;
+            best.hit = true;
+            best.pieceIndex = pi;
+            best.distance = met.way;
+            best.pointWorld = bodyW.transformPoint(ro + rd * met.way);
+            best.normalWorld = normalize(bodyW.transformDir({met.nx, met.ny, met.nz}));
         }
         return best;
     }
@@ -238,18 +218,11 @@ public:
         using namespace render;
         const uint32_t col = (kind_ == RangeTargetKind::GlassPaneProp)
             ? rgba(90, 235, 255, 220) : rgba(255, 196, 82, 220);
-        static constexpr int kEdges[12][2] = {
-            {0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}
-        };
         for (const auto& p : pieces_) {
             if (!p.anchored) continue;
-            const auto& mn = p.shard.low;
-            const auto& mx = p.shard.high;
-            float3 c[8];
-            for (int k = 0; k < 8; ++k) {
-                c[k] = bodyW.transformPoint({(k & 1) ? mx[0] : mn[0], (k & 2) ? mx[1] : mn[1], (k & 4) ? mx[2] : mn[2]});
-            }
-            for (const auto& e : kEdges) renderer.line(c[e[0]], c[e[1]], col);
+            const float3 low = called::vec(p.shard.low), high = called::vec(p.shard.high);
+            const float3 half = (high - low) * 0.5f;
+            called::drawBox(renderer, bodyW, (low + high) * 0.5f, {half.x, 0, 0}, {0, half.y, 0}, {0, 0, half.z}, col);
         }
     }
 

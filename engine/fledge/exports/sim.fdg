@@ -1,11 +1,17 @@
 // C functions of the parts that belong to the simulation, the world and physics.
 use ai_choices
+use anatomy
+use anatomy_file
+use anatomy_hits
+use animals
 use attention
 use bearing
 use bignum/huge
+use boats
 use boss_brain
 use boss_schedule
 use box_house
+use breaking_things
 use building_lift
 use building_route
 use capture_face
@@ -18,6 +24,8 @@ use card_bot
 use card_game
 use card_library
 use card_stack
+use carrying
+use city_politics
 use climate
 use cloth
 use combat
@@ -25,6 +33,8 @@ use culture
 use daybook
 use diplomacy
 use disasters
+use door_moves
+use ecology
 use factory
 use figure_map
 use forecast
@@ -32,13 +42,17 @@ use game_data
 use game_rows
 use growth as absence
 use habits
+use handling
 use heat
+use herds
+use hero_match
 use house_kit
 use house_rows
 use house_sign
 use house_surface
 use house_told
 use json
+use life_body
 use lightning
 use lipsync
 use liquid
@@ -59,12 +73,15 @@ use objectives
 use offices
 use perks
 use pickups
+use pipes
 use plans as next_plans
+use platforms
 use pose
 use pose_change
 use pose_other
 use power_grid
 use prestige
+use pushing
 use puzzle_blocks
 use puzzle_bot
 use puzzle_boxes
@@ -77,15 +94,18 @@ use puzzle_pipes
 use puzzle_rules
 use puzzle_tiles
 use puzzles
+use quests
 use race
 use race_driver
 use rails
 use real
 use recipe_file
+use relations
 use rhythm
 use road_grip
 use room_run
 use root_motion
+use ropes
 use rubble
 use rumours
 use senses
@@ -118,6 +138,7 @@ use temper
 use tension
 use tornado
 use traffic
+use transit
 use traversal
 use turn_order
 use vehicle
@@ -2196,3 +2217,214 @@ fn _sheet(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows
 @export(nemi_fdg_lift_wrong) fn lift_wrong(floors: [long], x0, z0, x1, z1, thick: f32) -> str = building_lift.wrong(floors, x0, z0, x1, z1, thick)
 @export(nemi_fdg_lift_opening) fn lift_opening(phase, elapsed: int) -> f32 = building_lift.opening(phase, elapsed)
 @export(nemi_fdg_building_route) fn way_in_building(rooms, ids, from, to: [str], kinds: [int], start, goal: str, stairs, elevators, need_lift: bool, lifts: [int]) -> [int]! = building_route.plan(rooms, ids, from, to, kinds, start, goal, stairs, elevators, need_lift, lifts)
+
+// Bodies in layers (anatomy, anatomy_hits, anatomy_file).
+fn _layered_body(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound]) -> anatomy.Body = anatomy.Body { laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, wounds: hurt, parents: [] }
+@export(nemi_fdg_anatomy_fault) fn anatomy_fault(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], what: int) -> str = anatomy.wrong_with(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), what)
+@export(nemi_fdg_anatomy_step) fn anatomy_step(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], tick: long, hits: [anatomy.AnatomyHit], repairs: [anatomy.AnatomyFix]) -> [long] = anatomy.step(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), u32(tick), hits, repairs)??[]
+// `ok` gets 1 when everything was sound.
+@export(nemi_fdg_anatomy_shot) fn anatomy_shot(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], way: [real.Fix], shot: anatomy_hits.AnatomyBullet, bases: [anatomy_hits.AnatomyBasis], ok: [int]) -> [anatomy.AnatomyHit] {
+	let found = anatomy_hits.shot(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, anatomy.AnatomyVec { x: way[0], y: way[1], z: way[2] }, anatomy.AnatomyVec { x: way[3], y: way[4], z: way[5] }, shot, bases)
+	ok[0] = found==none ? 0 : 1
+	return found??[]
+}
+@export(nemi_fdg_anatomy_blast) fn anatomy_blast(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], ball: [real.Fix], harm, power, push_most: int, bases: [anatomy_hits.AnatomyBasis], ok: [int]) -> [anatomy.AnatomyHit] {
+	let found = anatomy_hits.blast(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, anatomy.AnatomyVec { x: ball[0], y: ball[1], z: ball[2] }, ball[3], harm, power, push_most, bases)
+	ok[0] = found==none ? 0 : 1
+	return found??[]
+}
+@export(nemi_fdg_anatomy_bounds) fn anatomy_bounds(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], bases: [anatomy_hits.AnatomyBasis], corners: [long]) -> bool = anatomy_hits.bounds(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, bases, corners)
+@export(nemi_fdg_anatomy_read) fn anatomy_read(texts: [u8], spots: [game_data.TextSpot], path: str) -> [long]! = anatomy_file.read(_sheet(texts, spots), path)
+@export(nemi_fdg_anatomy_layer) fn anatomy_layer(sort, id, strength, tag: int, layer: [int]) = anatomy.usual_layer(sort, id, strength, tag, layer)
+@export(nemi_fdg_anatomy_wounds) fn anatomy_wounds(zones, severed, broken, cues: [long]) -> [long] = anatomy.wounds_of(zones, severed, broken, cues)
+@export(nemi_fdg_anatomy_along) fn anatomy_along(a, b: [real.Fix]) -> int = anatomy.along(anatomy.AnatomyVec { x: a[0], y: a[1], z: a[2] }, anatomy.AnatomyVec { x: b[0], y: b[1], z: b[2] })
+
+// Survivors, populations, animals, pipes, rooms and herds: life_body.fdg, ecology.fdg, animals.fdg, pipes.fdg, herds.fdg.
+// Life: bodies of survivors, populations, what grows again, animals, pipes and rooms, herds. `ok` gets 1 when everything was sound.
+fn _told(rows: [long]?, ok: [int]) -> [long] {
+	ok[0] = rows==none ? 0 : 1
+	return rows??[]
+}
+@export(nemi_fdg_life_fault) fn life_fault(laws: [long]) -> str = life_body.fault(laws)
+@export(nemi_fdg_life_weather_sound) fn life_weather_sound(laws: [long]) -> bool = life_body.sound_weather_laws(life_body.weather_laws(laws, 0))
+@export(nemi_fdg_life_weather) fn life_weather(laws: [long], warm, wind, rain, sun: long) -> life_body.WeatherTold = life_body.weather(life_body.weather_laws(laws, 0), warm, wind, rain, sun)
+@export(nemi_fdg_life_sound) fn life_sound(bodies: [long]) -> bool = life_body.sound(bodies)
+@export(nemi_fdg_life_felt) fn life_felt(wet_chill, ambient, chill, wetness: long, care: [long]) -> long = life_body.felt(wet_chill, ambient, chill, wetness, care, 0)
+@export(nemi_fdg_life_mood) fn life_mood(state: int) -> long = life_body.mood(state)
+@export(nemi_fdg_life_step) fn life_step(laws, bodies, cares: [long], warm, wind, rain, sun: long, felts: [long], ok: [int]) -> [long] = _told(life_body.step(laws, bodies, cares, warm, wind, rain, sun, felts), ok)
+@export(nemi_fdg_ecology_fault) fn ecology_fault(period, noise: long, kinds, diets, places, rooms, near: [long]) -> str = ecology.fault(ecology.Laws { period, noise, kinds, diets, places, rooms, near })
+@export(nemi_fdg_ecology_sound) fn ecology_sound(groups: [long]) -> bool = ecology.sound(groups)
+// Gives how many numbers follow for the groups, the events and the changes.
+@export(nemi_fdg_ecology_step) fn ecology_step(period, noise: long, kinds, diets, places, rooms, near, groups: [long], tick: long, harvests, factors: [long], growth: long, dice: [long], ok: [int]) -> [long] {
+	let now = groups[0..len(groups)]
+	let events: [long] = []
+	let changes = _told(ecology.step(ecology.Laws { period, noise, kinds, diets, places, rooms, near }, now, tick, harvests, factors, growth, dice, events), ok)
+	let out: [long] = [long(len(now)), long(len(events)), long(len(changes))]
+	for v in now { push(out, v) }
+	for v in events { push(out, v) }
+	for v in changes { push(out, v) }
+	return out
+}
+@export(nemi_fdg_ecology_bushes_sound) fn ecology_bushes_sound(bushes: [long]) -> bool = ecology.sound_bushes(bushes)
+@export(nemi_fdg_ecology_grow) fn ecology_grow(bushes: [long], tick: long, harvests, factors: [long], growth: long, ok: [int]) -> [long] = _told(ecology.grow(bushes, tick, harvests, factors, growth), ok)
+@export(nemi_fdg_animals_sound) fn animals_sound(all: [long]) -> bool = animals.sound(all)
+@export(nemi_fdg_animals_fault) fn animals_fault(hour: long, bounds: [real.Fix], kinds, ids: [long], reach: [real.Fix]) -> str = animals.fault(animals.Laws { hour, bounds, kinds, ids, reach })
+@export(nemi_fdg_animals_fault_float) fn animals_fault_float(hour: long, bounds: [real.Float], kinds, ids: [long], reach: [real.Float]) -> str = animals.fault(animals.Laws { hour, bounds, kinds, ids, reach })
+@export(nemi_fdg_animals_step) fn animals_step(hour: long, bounds: [real.Fix], kinds, ids: [long], reach: [real.Fix], all: [long], spots: [real.Fix], moved: [int], tick: long, seen: [long], at: [real.Fix], facts: [long], fact_at: [real.Fix], green: [long], activity: long, dice: [long], dead, ok: [int]) -> [long] = _told(animals.step(animals.Laws { hour, bounds, kinds, ids, reach }, all, spots, moved, tick, animals.Senses { seen, at, facts, fact_at }, green, activity, dice, dead), ok)
+@export(nemi_fdg_animals_step_float) fn animals_step_float(hour: long, bounds: [real.Float], kinds, ids: [long], reach: [real.Float], all: [long], spots: [real.Float], moved: [int], tick: long, seen: [long], at: [real.Float], facts: [long], fact_at: [real.Float], green: [long], activity: long, dice: [long], dead, ok: [int]) -> [long] = _told(animals.step(animals.Laws { hour, bounds, kinds, ids, reach }, all, spots, moved, tick, animals.Senses { seen, at, facts, fact_at }, green, activity, dice, dead), ok)
+@export(nemi_fdg_pipes_sound) fn pipes_sound(sweeps: long, nodes, tubes: [long]) -> bool = pipes.sound(sweeps, nodes, tubes)
+@export(nemi_fdg_pipes_flow) fn pipes_flow(sweeps: long, nodes, tubes: [long], ok: [int]) -> [long] = _told(pipes.flow(sweeps, nodes, tubes), ok)
+@export(nemi_fdg_rooms_sound) fn rooms_sound(rooms, walls, devices: [long]) -> bool = pipes.sound_rooms(rooms, walls, devices)
+@export(nemi_fdg_rooms_warm) fn rooms_warm(rooms, walls, devices: [long], outside: long, ok: [int]) -> long {
+	let gone = pipes.warm(rooms, walls, devices, outside)
+	ok[0] = gone==none ? 0 : 1
+	return gone??0
+}
+@export(nemi_fdg_herds_chance) fn herds_chance(seed, tick, herd, salt: long) -> long = herds.chance(seed, tick, herd, salt)
+@export(nemi_fdg_herds_goal) fn herds_goal(wide: [real.Fix], seed, tick, herd: long) { herds.goal(wide, seed, tick, herd) }
+@export(nemi_fdg_herds_goal_float) fn herds_goal_float(wide: [real.Float], seed, tick, herd: long) { herds.goal(wide, seed, tick, herd) }
+@export(nemi_fdg_herds_step) fn herds_step(reach: [real.Fix], pace: herds.HerdTimes, rows, members: [long], places: [real.Fix], who: [long], at: [real.Fix], seed, tick: long, steers: [long], ways: [real.Fix], left, ok: [int]) -> [long] = _told(herds.step(reach, pace, herds.Herds { herds: rows, members, places }, herds.Facts { who, at }, seed, tick, steers, ways, left), ok)
+@export(nemi_fdg_herds_step_float) fn herds_step_float(reach: [real.Float], pace: herds.HerdTimes, rows, members: [long], places: [real.Float], who: [long], at: [real.Float], seed, tick: long, steers: [long], ways: [real.Float], left, ok: [int]) -> [long] = _told(herds.step(reach, pace, herds.Herds { herds: rows, members, places }, herds.Facts { who, at }, seed, tick, steers, ways, left), ok)
+// Gives the bonds, `count[0]` numbers, and then the events.
+@export(nemi_fdg_herds_tame) fn herds_tame(tastes, bonds, wishes: [long], tick: long, day_ends: bool, count: [int]) -> [long] {
+	let out = bonds[0..len(bonds)]
+	let events = herds.tame(tastes, out, wishes, tick, day_ends)
+	count[0] = len(out)
+	for v in events { push(out, v) }
+	return out
+}
+
+// What hands do, ropes, doors, platforms, things that break, boats: carrying.fdg, pushing.fdg, ropes.fdg, door_moves.fdg, platforms.fdg, breaking_things.fdg, boats.fdg.
+@export(nemi_fdg_hands_fault) fn hands_fault(n: [real.Fix], c: [long]) -> str = handling.fault(n, c)
+@export(nemi_fdg_hands_fault_float) fn hands_fault_float(n: [real.Float], c: [long]) -> str = handling.fault(n, c)
+@export(nemi_fdg_carry_sound_thing) fn carry_sound_thing(words: [long], numbers: [real.Fix]) -> bool = carrying.sound_thing(carrying.Things { words, numbers }, 0)
+@export(nemi_fdg_carry_sound_thing_float) fn carry_sound_thing_float(words: [long], numbers: [real.Float]) -> bool = carrying.sound_thing(carrying.Things { words, numbers }, 0)
+// A place, turn and pitch; the place becomes the one where a thing is held.
+@export(nemi_fdg_carry_hold) fn carry_hold(n, who: [real.Fix]) { handling.put(who, 0, carrying.hold(n, handling.at(who, 0), who[3], who[4])) }
+@export(nemi_fdg_carry_hold_float) fn carry_hold_float(n, who: [real.Float]) { handling.put(who, 0, carrying.hold(n, handling.at(who, 0), who[3], who[4])) }
+@export(nemi_fdg_carry_speed) fn carry_speed(c: [long], mass: real.Fix) -> long = carrying.speed(c, mass)
+@export(nemi_fdg_carry_speed_float) fn carry_speed_float(c: [long], mass: real.Float) -> long = carrying.speed(c, mass)
+@export(nemi_fdg_carry_force) fn carry_force(n: [real.Fix], charge: long) -> real.Fix = carrying.force(n, charge)
+@export(nemi_fdg_carry_force_float) fn carry_force_float(n: [real.Float], charge: long) -> real.Float = carrying.force(n, charge)
+// Speed, turn, pitch and the mass of the thing; the speed becomes the one of the throw.
+@export(nemi_fdg_carry_thrown) fn carry_thrown(n, who: [real.Fix], charge: long) { handling.put(who, 0, carrying.thrown(n, who[5], who[3], who[4], handling.at(who, 0), charge)) }
+@export(nemi_fdg_carry_thrown_float) fn carry_thrown_float(n, who: [real.Float], charge: long) { handling.put(who, 0, carrying.thrown(n, who[5], who[3], who[4], handling.at(who, 0), charge)) }
+@export(nemi_fdg_carry_foresee) fn carry_foresee(n: [real.Fix], c, words: [long], numbers: [real.Fix], flight: [long], flies, ask: [real.Fix], look: fn(long, long) -> long, dt: real.Fix, most: long, places: [real.Fix], told: [long]) -> int = carrying.foresee(n, c, carrying.Things { words, numbers }, flight, flies, handling.World { ask, look }, dt, most, places, told)
+@export(nemi_fdg_carry_foresee_float) fn carry_foresee_float(n: [real.Float], c, words: [long], numbers: [real.Float], flight: [long], flies, ask: [real.Float], look: fn(long, long) -> long, dt: real.Float, most: long, places: [real.Float], told: [long]) -> int = carrying.foresee(n, c, carrying.Things { words, numbers }, flight, flies, handling.World { ask, look }, dt, most, places, told)
+@export(nemi_fdg_carry_step) fn carry_step(n: [real.Fix], c, things: [long], thing_numbers: [real.Fix], held: [long], held_at: [real.Fix], flying: [long], flying_at: [real.Fix], many: [int], last, tick: long, dt: real.Fix, who: [long], who_numbers: [real.Fix], free: [long], free_at, ask: [real.Fix], look: fn(long, long) -> long, does: [long], does_at: [real.Fix], events: [long], places: [real.Fix], told: [int]) -> bool = carrying.step(n, c, carrying.Things { words: things, numbers: thing_numbers }, carrying.Carried { held, flying, held_at, flying_at, many_held: many[0], many_flying: many[1] }, last, tick, dt, carrying.Things { words: who, numbers: who_numbers }, carrying.Things { words: free, numbers: free_at }, handling.World { ask, look }, carrying.Things { words: does, numbers: does_at }, many, handling.Told { words: events, places, many: told })
+@export(nemi_fdg_carry_step_float) fn carry_step_float(n: [real.Float], c, things: [long], thing_numbers: [real.Float], held: [long], held_at: [real.Float], flying: [long], flying_at: [real.Float], many: [int], last, tick: long, dt: real.Float, who: [long], who_numbers: [real.Float], free: [long], free_at, ask: [real.Float], look: fn(long, long) -> long, does: [long], does_at: [real.Float], events: [long], places: [real.Float], told: [int]) -> bool = carrying.step(n, c, carrying.Things { words: things, numbers: thing_numbers }, carrying.Carried { held, flying, held_at, flying_at, many_held: many[0], many_flying: many[1] }, last, tick, dt, carrying.Things { words: who, numbers: who_numbers }, carrying.Things { words: free, numbers: free_at }, handling.World { ask, look }, carrying.Things { words: does, numbers: does_at }, many, handling.Told { words: events, places, many: told })
+@export(nemi_fdg_push_sound_thing) fn push_sound_thing(words: [long], numbers: [real.Fix]) -> bool = pushing.sound_thing(pushing.Things { words, numbers }, 0)
+@export(nemi_fdg_push_sound_thing_float) fn push_sound_thing_float(words: [long], numbers: [real.Float]) -> bool = pushing.sound_thing(pushing.Things { words, numbers }, 0)
+@export(nemi_fdg_push_resistance) fn push_resistance(n: [real.Fix], mass: real.Fix, friction: long) -> real.Fix = pushing.resistance(n, mass, friction)
+@export(nemi_fdg_push_resistance_float) fn push_resistance_float(n: [real.Float], mass: real.Float, friction: long) -> real.Float = pushing.resistance(n, mass, friction)
+@export(nemi_fdg_push_step) fn push_step(n: [real.Fix], c, things: [long], thing_numbers: [real.Fix], now: [long], now_numbers: [real.Fix], last, tick: long, dt: real.Fix, who: [long], who_numbers, ask: [real.Fix], look: fn(long, long) -> long, events: [long], places: [real.Fix], told: [int]) -> bool = pushing.step(n, c, pushing.Things { words: things, numbers: thing_numbers }, pushing.Things { words: now, numbers: now_numbers }, last, tick, dt, pushing.Things { words: who, numbers: who_numbers }, handling.World { ask, look }, handling.Told { words: events, places, many: told })
+@export(nemi_fdg_push_step_float) fn push_step_float(n: [real.Float], c, things: [long], thing_numbers: [real.Float], now: [long], now_numbers: [real.Float], last, tick: long, dt: real.Float, who: [long], who_numbers, ask: [real.Float], look: fn(long, long) -> long, events: [long], places: [real.Float], told: [int]) -> bool = pushing.step(n, c, pushing.Things { words: things, numbers: thing_numbers }, pushing.Things { words: now, numbers: now_numbers }, last, tick, dt, pushing.Things { words: who, numbers: who_numbers }, handling.World { ask, look }, handling.Told { words: events, places, many: told })
+@export(nemi_fdg_rope_sound) fn rope_sound(words: [long], numbers: [real.Fix]) -> bool = ropes.sound_rope(ropes.Ropes { words, numbers }, 0)
+@export(nemi_fdg_rope_sound_float) fn rope_sound_float(words: [long], numbers: [real.Float]) -> bool = ropes.sound_rope(ropes.Ropes { words, numbers }, 0)
+@export(nemi_fdg_rope_hang) fn rope_hang(words: [long], numbers, ends, beads: [real.Fix]) -> bool = ropes.hang(ropes.Ropes { words, numbers }, ends, beads)
+@export(nemi_fdg_rope_hang_float) fn rope_hang_float(words: [long], numbers, ends, beads: [real.Float]) -> bool = ropes.hang(ropes.Ropes { words, numbers }, ends, beads)
+@export(nemi_fdg_rope_step) fn rope_step(n: [real.Fix], c, defs: [long], def_numbers: [real.Fix], now: [long], now_numbers, beads, speeds: [real.Fix], dt: real.Fix, who: [long], who_at: [real.Fix], change: [long], change_numbers, shown: [real.Fix], events: [long], places: [real.Fix], told: [int]) -> bool = ropes.step(n, c, ropes.Ropes { words: defs, numbers: def_numbers }, ropes.Ropes { words: now, numbers: now_numbers }, ropes.Beads { at: beads, speed: speeds }, dt, ropes.Ropes { words: who, numbers: who_at }, ropes.Ropes { words: change, numbers: change_numbers }, shown, handling.Told { words: events, places, many: told })
+@export(nemi_fdg_rope_step_float) fn rope_step_float(n: [real.Float], c, defs: [long], def_numbers: [real.Float], now: [long], now_numbers, beads, speeds: [real.Float], dt: real.Float, who: [long], who_at: [real.Float], change: [long], change_numbers, shown: [real.Float], events: [long], places: [real.Float], told: [int]) -> bool = ropes.step(n, c, ropes.Ropes { words: defs, numbers: def_numbers }, ropes.Ropes { words: now, numbers: now_numbers }, ropes.Beads { at: beads, speed: speeds }, dt, ropes.Ropes { words: who, numbers: who_at }, ropes.Ropes { words: change, numbers: change_numbers }, shown, handling.Told { words: events, places, many: told })
+@export(nemi_fdg_door_sound) fn door_sound(words: [long], numbers: [real.Fix]) -> bool = door_moves.sound_door(door_moves.Doors { words, numbers }, 0)
+@export(nemi_fdg_door_sound_float) fn door_sound_float(words: [long], numbers: [real.Float]) -> bool = door_moves.sound_door(door_moves.Doors { words, numbers }, 0)
+@export(nemi_fdg_door_box) fn door_box(words: [long], numbers: [real.Fix], open: long, out: [real.Fix]) { door_moves.box(door_moves.Doors { words, numbers }, 0, open, out, 0) }
+@export(nemi_fdg_door_box_float) fn door_box_float(words: [long], numbers: [real.Float], open: long, out: [real.Float]) { door_moves.box(door_moves.Doors { words, numbers }, 0, open, out, 0) }
+@export(nemi_fdg_door_side) fn door_side(numbers, place: [real.Fix]) -> int = door_moves.side(numbers, 0, place, 0)
+@export(nemi_fdg_door_side_float) fn door_side_float(numbers, place: [real.Float]) -> int = door_moves.side(numbers, 0, place, 0)
+@export(nemi_fdg_door_step) fn door_step(n: [real.Fix], c, defs: [long], def_numbers: [real.Fix], now: [long], last, tick: long, orders: [long], order_at: [real.Fix], keys: [long], ask: [real.Fix], look: fn(long, long) -> long, shown: [long], boxes: [real.Fix], events: [long], places: [real.Fix], told: [int]) -> bool = door_moves.step(n, c, door_moves.Doors { words: defs, numbers: def_numbers }, now, last, tick, door_moves.Doors { words: orders, numbers: order_at }, keys, handling.World { ask, look }, shown, boxes, handling.Told { words: events, places, many: told })
+@export(nemi_fdg_door_step_float) fn door_step_float(n: [real.Float], c, defs: [long], def_numbers: [real.Float], now: [long], last, tick: long, orders: [long], order_at: [real.Float], keys: [long], ask: [real.Float], look: fn(long, long) -> long, shown: [long], boxes: [real.Float], events: [long], places: [real.Float], told: [int]) -> bool = door_moves.step(n, c, door_moves.Doors { words: defs, numbers: def_numbers }, now, last, tick, door_moves.Doors { words: orders, numbers: order_at }, keys, handling.World { ask, look }, shown, boxes, handling.Told { words: events, places, many: told })
+@export(nemi_fdg_platform_sound) fn platform_sound(words: [long], numbers, places: [real.Fix], waits: [long]) -> bool = platforms.sound_platform(platforms.Platforms { words, numbers, places, waits }, 0)
+@export(nemi_fdg_platform_sound_float) fn platform_sound_float(words: [long], numbers, places: [real.Float], waits: [long]) -> bool = platforms.sound_platform(platforms.Platforms { words, numbers, places, waits }, 0)
+@export(nemi_fdg_platform_step) fn platform_step(n: [real.Fix], c, defs: [long], def_numbers, places: [real.Fix], waits, now: [long], now_numbers: [real.Fix], riders: [long], tick: long, dt: real.Fix, orders, stands, aboard, events: [long], event_at: [real.Fix], told: [int]) -> bool = platforms.step(n, c, platforms.Platforms { words: defs, numbers: def_numbers, places, waits }, platforms.Going { words: now, numbers: now_numbers, riders }, tick, dt, orders, stands, aboard, handling.Told { words: events, places: event_at, many: told })
+@export(nemi_fdg_platform_step_float) fn platform_step_float(n: [real.Float], c, defs: [long], def_numbers, places: [real.Float], waits, now: [long], now_numbers: [real.Float], riders: [long], tick: long, dt: real.Float, orders, stands, aboard, events: [long], event_at: [real.Float], told: [int]) -> bool = platforms.step(n, c, platforms.Platforms { words: defs, numbers: def_numbers, places, waits }, platforms.Going { words: now, numbers: now_numbers, riders }, tick, dt, orders, stands, aboard, handling.Told { words: events, places: event_at, many: told })
+@export(nemi_fdg_boat_hull) fn boat_hull(blocks, out, points: [real.Fix]) -> int = boats.hull(blocks, out, points)
+@export(nemi_fdg_boat_hull_float) fn boat_hull_float(blocks, out, points: [real.Float]) -> int = boats.hull(blocks, out, points)
+@export(nemi_fdg_boat_turned) fn boat_turned(n: [real.Fix]) { boats.turned(n) }
+@export(nemi_fdg_boat_turned_float) fn boat_turned_float(n: [real.Float]) { boats.turned(n) }
+@export(nemi_fdg_boat_step) fn boat_step(c, frame, points, now: [real.Fix], throttle, rudder, dt: real.Fix, ask: [real.Fix], water: fn(int) -> bool, told: [real.Fix]) -> int = boats.boat(c, frame, points, now, throttle, rudder, dt, ask, water, told)
+@export(nemi_fdg_boat_step_float) fn boat_step_float(c, frame, points, now: [real.Float], throttle, rudder, dt: real.Float, ask: [real.Float], water: fn(int) -> bool, told: [real.Float]) -> int = boats.boat(c, frame, points, now, throttle, rudder, dt, ask, water, told)
+@export(nemi_fdg_aircraft_step) fn aircraft_step(c, now, does: [real.Fix], dt: real.Fix, told: [real.Fix]) -> int = boats.aircraft(c, now, does, dt, told)
+@export(nemi_fdg_aircraft_step_float) fn aircraft_step_float(c, now, does: [real.Float], dt: real.Float, told: [real.Float]) -> int = boats.aircraft(c, now, does, dt, told)
+@export(nemi_fdg_break_sound) fn break_sound(things, rules, steps, pieces: [long]) -> bool = breaking_things.sound_thing(breaking_things.Things { things, rules, steps, pieces }, 0)
+@export(nemi_fdg_break_scaled) fn break_scaled(things, rules: [long], kind, amount: long) -> long = breaking_things.scaled(breaking_things.Things { things, rules, steps: rules, pieces: rules }, 0, kind, amount)
+@export(nemi_fdg_break_threshold) fn break_threshold(things, rules: [long], kind: long) -> long = breaking_things.threshold(breaking_things.Things { things, rules, steps: rules, pieces: rules }, 0, kind)
+@export(nemi_fdg_carry_charged) fn carry_charged(c: [long], charging: bool, since, tick: long) -> long = carrying.charged(c, charging, since, tick)
+// Gives how many numbers follow for the events, then the events and what falls off.
+@export(nemi_fdg_break_step) fn break_step(things, rules, steps, pieces, now, blows: [long], ok: [int]) -> [long] {
+	let out: [long] = [0]
+	let falls: [long] = []
+	ok[0] = breaking_things.step(breaking_things.Things { things, rules, steps, pieces }, now, blows, out, falls) ? 1 : 0
+	out[0] = long(len(out))
+	for v in falls { push(out, v) }
+	return out
+}
+
+// People of a settlement, politics of a city, buses, quests, heroes: relations.fdg, city_politics.fdg, transit.fdg, quests.fdg, hero_match.fdg.
+@export(nemi_fdg_relations_sound) fn relations_sound(kinds: [long]) -> bool = relations.sound_kinds(kinds)
+@export(nemi_fdg_relations_opinion) fn relations_opinion(c: [long], bits: int, felt: [long], b: long) -> long = relations.opinion(c, bits, felt, b)
+@export(nemi_fdg_relations_mood) fn relations_mood(c, bits, felt: [long]) -> long = relations.mood(c, bits, felt)
+@export(nemi_fdg_relations_step) fn relations_step(c, kinds, people, links, thoughts, owners: [long], tick: long, orders: [long], sizes: [int]) -> [long] = relations.step(c, kinds, relations.State { people, relations: links, memories: thoughts, owners }, tick, orders, sizes)
+@export(nemi_fdg_politics_sound_settings) fn politics_sound_settings(c: [long]) -> bool = city_politics.sound_settings(c)
+@export(nemi_fdg_politics_sound) fn politics_sound(services: [long], reach: [real.Fix], edicts, shifts, factions, cares: [long]) -> bool = city_politics.sound_book(city_politics.Book { services, reach, edicts, shifts, factions, cares })
+@export(nemi_fdg_politics_sound_float) fn politics_sound_float(services: [long], reach: [real.Float], edicts, shifts, factions, cares: [long]) -> bool = city_politics.sound_book(city_politics.Book { services, reach, edicts, shifts, factions, cares })
+@export(nemi_fdg_politics_step) fn politics_step(c, services: [long], reach: [real.Fix], edicts, shifts, factions, cares, purse, lots: [long], spots: [real.Fix], active, cover, approval: [long], many: [int], tick: long, orders: [long], order_at: [real.Fix], told: [long], ok: [int]) -> [long] {
+	var events: [long] = []
+	ok[0] = city_politics.step(c, city_politics.Book { services, reach, edicts, shifts, factions, cares }, city_politics.City { purse, lots, places: spots, active, cover, approval, many }, tick, orders, order_at, told, events) ? 1 : 0
+	return events
+}
+@export(nemi_fdg_politics_step_float) fn politics_step_float(c, services: [long], reach: [real.Float], edicts, shifts, factions, cares, purse, lots: [long], spots: [real.Float], active, cover, approval: [long], many: [int], tick: long, orders: [long], order_at: [real.Float], told: [long], ok: [int]) -> [long] {
+	var events: [long] = []
+	ok[0] = city_politics.step(c, city_politics.Book { services, reach, edicts, shifts, factions, cares }, city_politics.City { purse, lots, places: spots, active, cover, approval, many }, tick, orders, order_at, told, events) ? 1 : 0
+	return events
+}
+@export(nemi_fdg_transit_sound) fn transit_sound(lines, stops, travel, known: [long], change, most: long) -> bool = transit.sound(transit.Net { lines, stops, travel, known, change, most })
+// When it arrives, then its legs; nothing if there is no way.
+@export(nemi_fdg_transit_way) fn transit_way(lines, stops, travel, known: [long], change, most, from, to, time: long) -> [long] {
+	let found = transit.way(transit.Net { lines, stops, travel, known, change, most }, from, to, time)
+	var out: [long] = []
+	if found.arrival<0 { return out }
+	push(out, found.arrival)
+	for x in found.legs { push(out, x) }
+	return out
+}
+@export(nemi_fdg_transit_step) fn transit_step(lines, stops, travel, known: [long], change, most: long, groups, vehicles, riders, routes, legs, demands: [long], tick: long, sizes: [int], sums: [long]) -> [long] = transit.step(transit.Net { lines, stops, travel, known, change, most }, transit.State { groups, vehicles, riders, routes, legs }, demands, tick, transit.Told { sizes, sums })
+@export(nemi_fdg_quests_sound) fn quests_sound(book, stages, goals, branches, before: [long]) -> bool = quests.sound(quests.Book { quests: book, stages, goals, branches, before })
+@export(nemi_fdg_quests_sound_one) fn quests_sound_one(book, stages, goals, branches, before: [long]) -> bool = quests.sound_quest(quests.Book { quests: book, stages, goals, branches, before }, 0)
+fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
+	let out = l.quests
+	sizes[0] = len(out)
+	for x in l.counts { push(out, x) }
+	sizes[1] = len(l.counts)
+	for x in notes { push(out, x) }
+	sizes[2] = 1
+	return out
+}
+// Gives the progress, the counts and the notes one after the other.
+@export(nemi_fdg_quests_step) fn quests_step(book, stages, goals, branches, before, now, counts, tracked: [long], tick: long, orders, happened: [long], sizes: [int]) -> [long] {
+	let log = quests.Log { quests: now, counts, tracked }
+	var notes: [long] = []
+	return quests.step(quests.Book { quests: book, stages, goals, branches, before }, log, tick, orders, happened, notes) ? _quest_rows(log, notes, sizes) : notes
+}
+@export(nemi_fdg_quests_migrate) fn quests_migrate(book, stages, goals, branches, before, now, counts: [long], tick: long, sizes: [int]) -> [long] {
+	let log = quests.Log { quests: now, counts, tracked: [] }
+	var notes: [long] = []
+	return quests.migrate(quests.Book { quests: book, stages, goals, branches, before }, log, tick, notes) ? _quest_rows(log, notes, sizes) : notes
+}
+@export(nemi_fdg_draft_sound) fn draft_sound(turns: [long], ticks: long, pool: [long]) -> bool = hero_match.sound_draft(turns, ticks, pool)
+@export(nemi_fdg_draft_step) fn draft_step(turns: [long], ticks: long, pool, now, gone: [long], tick: long, choices: [long], ok: [int]) -> [long] = hero_match.draft(turns, ticks, pool, now, gone, tick, choices, ok)
+@export(nemi_fdg_heroes_sound) fn heroes_sound(c, items, parts: [long]) -> bool = hero_match.sound_shop(c, hero_match.Shop { items, parts })
+// Heroes change in place. Gives what they have, the blows, the parcels and the events one after the other.
+@export(nemi_fdg_heroes_step) fn heroes_step(c, items, parts, heroes, things, blows, parcels: [long], tick: long, orders: [long], sizes: [int]) -> [long] {
+	var events: [long] = []
+	let m = hero_match.Match { heroes, things, blows, parcels }
+	if !hero_match.step(c, hero_match.Shop { items, parts }, m, tick, orders, events) { return events }
+	let out = m.things
+	sizes[0] = len(out)
+	for x in m.blows { push(out, x) }
+	sizes[1] = len(m.blows)
+	for x in m.parcels { push(out, x) }
+	sizes[2] = len(m.parcels)
+	for x in events { push(out, x) }
+	sizes[3] = 1
+	return out
+}

@@ -1,0 +1,218 @@
+// Gamepads and their motors: the joystick and event devices of Linux, XInput of Windows. The numbers of buttons and axes are `PadButton` and
+// `PadAxis` of engine/platform/Gamepad.h (tests/fledge/linux_layout.cpp and window_layout.cpp hold them and the layouts of the systems).
+// GPU-TWIN: exempt - calls of the operating system.
+use native
+
+const PADS = 4
+
+const LX = 0
+const LY = 1
+const RX = 2
+const RY = 3
+const LT = 4
+const RT = 5
+
+const UP = 10 // then down, left, right
+
+fn _part(v: int) -> f32 { return v<0 ? f32(v)/32768.0 : f32(v)/32767.0 }
+
+fn _motor(v: f32) -> int { return int(max(0.0, min(v, 1.0))*65535.0) }
+
+// Linux. The numbers that the host keeps: for each pad its joystick, its event device (both plus 1, so that 0 is none) and its effect,
+// then the time of the last look.
+const STICK = 0
+const EVENTS = 4
+const TRIED = 8
+const EFFECT = 12 // plus 1
+const LOOKED = 16
+
+const READ_NOW = 0x800 // O_NONBLOCK
+const AGAIN = 11
+const RUMBLE = 0x50
+
+// The drivers of the kernel report the layout of an Xbox pad for the first 11 buttons and 8 axes; other pads may differ.
+let _buttons = [0, 1, 2, 3, 4, 5, 6, 7, 14, 8, 9]
+
+fn _open(path: str, how: int) -> int {
+	let name = native.text(path)
+	return native.small(native.system("open", native.at_bytes(name), how, 0))
+}
+
+// Looks for new pads, which the host does every two seconds: `found` gets the number and name of each.
+fn linux_find(row: [long], now: long, found: fn(int, str)) {
+	row[LOOKED] = now
+	for i in 0..PADS {
+		if row[STICK+i]!=0 { continue }
+		let file = _open($"/dev/input/js{i}", READ_NOW)
+		if file<0 { continue }
+		row[STICK+i] = file+1
+		let name: [u8] = array(128, 0)
+		let n = native.small(native.system("ioctl", file, 0x80806a13, native.at_bytes(name))) // JSIOCGNAME(128)
+		found(i, n<0 ? "joystick" : native.from_text(native.at_bytes(name), 128))
+	}
+}
+
+// What changed on a pad since the last call. False when it is not there.
+fn linux_read(row: [long], pad: int, buttons: [bool], axes: [f32]) -> bool {
+	if row[STICK+pad]==0 { return false }
+	let file = int(row[STICK+pad])-1
+	let event: [int] = [0, 0] // js_event: time, then the value in 16 bits, the kind and the number
+	let at = native.at_ints(event)
+	while true {
+		let n = native.small(native.system("read", file, at, 8))
+		if n!=8 {
+			if n>=0||native.errno()==AGAIN { return true }
+			native.system("close", file, 0, 0) // unplugged
+			row[STICK+pad] = 0
+			return false
+		}
+		let kind = event[1]>>16
+		let number = (event[1]>>24)&0xff
+		let low = event[1]&0xffff
+		let value = low>=0x8000 ? low-0x10000 : low
+		if kind&1!=0 {
+			if number<len(_buttons) { buttons[_buttons[number]] = value!=0 }
+		} else if kind&2!=0 { _axis(buttons, axes, number, _part(value)) }
+	}
+	return true
+}
+
+fn _axis(buttons: [bool], axes: [f32], number: int, v: f32) {
+	if number==0 { axes[LX] = v }
+	if number==1 { axes[LY] = v }
+	if number==2 { axes[LT] = (v+1.0)*0.5 }
+	if number==3 { axes[RX] = v }
+	if number==4 { axes[RY] = v }
+	if number==5 { axes[RT] = (v+1.0)*0.5 }
+	if number==6||number==7 { // the cross
+		let first = number==6 ? UP+2 : UP
+		buttons[first] = v<-0.5
+		buttons[first+1] = v>0.5
+	}
+}
+
+// Motors on Linux: the event device beside the joystick. One effect for each pad is kept by the driver and changed in place; it plays for
+// 250 ms and the host sends it again while it is wanted, so that a program that ends never leaves a pad shaking. It needs the right to
+// write to the device, which systems give for pads; without it there are no motors.
+fn linux_motors(row: [long], pad: int, connected: bool) -> bool {
+	if pad<0||pad>=PADS { return false }
+	if !connected {
+		if row[EVENTS+pad]!=0 { native.system("close", row[EVENTS+pad]-1, 0, 0) }
+		row[EVENTS+pad] = 0
+		row[TRIED+pad] = 0
+		row[EFFECT+pad] = 0
+		return false
+	}
+	if row[EVENTS+pad]==0&&row[TRIED+pad]==0 {
+		row[TRIED+pad] = 1
+		row[EVENTS+pad] = _event_device(pad)+1
+	}
+	return row[EVENTS+pad]!=0
+}
+
+fn _event_device(pad: int) -> int {
+	let place = native.text($"/sys/class/input/js{pad}/device")
+	let folder = native.system("opendir", native.at_bytes(place), 0, 0)
+	if folder==0 { return -1 }
+	var file = -1
+	while true {
+		let entry = native.system("readdir", folder, 0, 0)
+		if entry==0 { break }
+		let name = native.from_text(entry+19, 255) // `d_name` of dirent
+		if starts_with(name, "event") {
+			file = _open($"/dev/input/{name}", READ_NOW|2)
+			break
+		}
+	}
+	native.system("closedir", folder, 0, 0)
+	if file<0 { return -1 }
+	let can: [long] = [0, 0]
+	let n = native.small(native.system("ioctl", file, 0x80104535, native.at_longs(can))) // EVIOCGBIT(EV_FF, 16)
+	if n<0||(can[1]>>(RUMBLE-64))&1==0 {
+		native.system("close", file, 0, 0)
+		return -1
+	}
+	return file
+}
+
+fn linux_shake(row: [long], pad: int, low, high: f32) {
+	let file = row[EVENTS+pad]-1
+	let effect: [int] = array(12, 0) // ff_effect: kind and number in 16 bits each, length at 10, the two motors at 16
+	effect[0] = RUMBLE|(int(row[EFFECT+pad])-1)<<16
+	effect[2] = 250<<16
+	effect[4] = _motor(low)|_motor(high)<<16
+	if native.small(native.system("ioctl", file, 0x40304580, native.at_ints(effect)))<0 { // EVIOCSFF
+		native.system("close", file, 0, 0)
+		row[EVENTS+pad] = 0
+		return
+	}
+	let number = (effect[0]>>16)&0xffff
+	row[EFFECT+pad] = number+1
+	let play: [int] = [0, 0, 0, 0, 0x15|number<<16, low>0.0||high>0.0 ? 1 : 0] // input_event: EV_FF
+	native.system("write", file, native.at_ints(play), 24) // when the pad has left, the next look drops it
+}
+
+// Windows. The numbers that the host keeps: the two functions, 1 when looked for, when to look at an empty
+// place again, and room for a state.
+const GET = 0
+const SET = 1
+const KNOWN = 2
+const RETRY = 4
+const STATE = 8 // XINPUT_STATE, 16 bytes
+
+fn _xinput(row: [long]) {
+	if row[KNOWN]!=0 { return }
+	row[KNOWN] = 1
+	let library = native.library(["xinput1_4.dll", "xinput9_1_0.dll"])
+	if library==0 { return }
+	row[GET] = native.symbol(library, "XInputGetState")
+	row[SET] = native.symbol(library, "XInputSetState")
+}
+
+// The buttons in the bits of XInput, four bits for each from the lowest: 10, 11, 12, 13, 7, 6, 8, 9, 4, 5, none, none, 0, 1, 2, 3
+const BITS = 0x3210ff549867dcba
+
+// The pads that are there, as bits: `buttons` gets 16 and `axes` 6 for each. `known` are those of the last call: an empty place is slow to
+// ask and left alone for two seconds. Nothing is made here, as a game asks in every frame.
+fn windows_poll(row: [long], known: int, now: long, buttons: [bool], axes: [f32]) -> int {
+	_xinput(row)
+	if row[GET]==0 { return 0 }
+	let state = native.at_longs(row)+STATE*8
+	var there = 0
+	for pad in 0..PADS {
+		if (known>>pad)&1==0&&now<row[RETRY+pad] { continue }
+		if native.small(native.call(row[GET], pad, state, 0, 0, 0))!=0 {
+			row[RETRY+pad] = now+2000
+			continue
+		}
+		there |= 1<<pad
+		let first = int(row[STATE]>>32)
+		let sticks = row[STATE+1]
+		for i in 0..16 {
+			let button = int((BITS>>(i*4))&15)
+			if button!=15 { buttons[pad*16+button] = (first>>i)&1!=0 }
+		}
+		let at = pad*6
+		axes[at+LT] = f32((first>>16)&0xff)/255.0
+		axes[at+RT] = f32((first>>24)&0xff)/255.0
+		axes[at+LX] = _stick(int(sticks&0xffff))
+		axes[at+LY] = -_stick(int((sticks>>16)&0xffff)) // up is more there
+		axes[at+RX] = _stick(int((sticks>>32)&0xffff))
+		axes[at+RY] = -_stick(int((sticks>>48)&0xffff))
+	}
+	return there
+}
+
+fn _stick(low: int) -> f32 { return _part(low>=0x8000 ? low-0x10000 : low) }
+
+fn windows_motors(row: [long]) -> bool {
+	_xinput(row)
+	return row[SET]!=0
+}
+
+// The left motor is the large one.
+fn windows_shake(row: [long], pad: int, low, high: f32) {
+	if !windows_motors(row) { return }
+	let speeds: [int] = [_motor(low)|_motor(high)<<16]
+	native.call(row[SET], pad, native.at_ints(speeds), 0, 0, 0)
+}

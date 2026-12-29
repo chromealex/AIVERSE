@@ -1,4 +1,0 @@
-[package]
-name = "nemi_net_fdg"
-version = "6.0.0"
-capabilities = "extern"

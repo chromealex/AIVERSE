@@ -119,6 +119,30 @@ struct JsonRows {
     size_t object();         // its members follow, one `member` and one value each; gives its place for `member`
     void member(size_t object, std::string_view name);
 
+    // The way back: `rows` has kind and count of each value, one after another, `text()` gives the texts of names, numbers, truths ("true")
+    // and texts in the same order.
+    template <class Text> static void read(Json& to, const int32_t*& rows, Text&& text) {
+        to.type_ = Json::Type(*rows++);
+        const auto count = size_t(*rows++);
+        switch (to.type_) {
+        case Json::Type::Null: return;
+        case Json::Type::Bool: to.bool_ = text() == "true"; return;
+        case Json::Type::Number:
+        case Json::Type::String: to.text_ = text(); return;
+        case Json::Type::Array:
+            to.array_.resize(count);
+            for (auto& item : to.array_) read(item, rows, text);
+            return;
+        case Json::Type::Object:
+            to.object_.resize(count);
+            for (auto& [name, item] : to.object_) {
+                name = text();
+                read(item, rows, text);
+            }
+            return;
+        }
+    }
+
 private:
     void put(int32_t kind, std::string_view text);
 };
