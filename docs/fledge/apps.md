@@ -564,3 +564,9 @@ Report native twin sources separately until both runtimes can execute.
 Use one Fledge implementation for the standalone lab and the default
 headless program. Accept the ordered six scripts and two imported libraries
 in either checkout line ending. Verify replay and reject modified sources.
+
+### Opening checksums
+
+Compare the first second of the standard runner on each catalog RTS game
+and both local fixtures against the native seed-one run. Keep the final
+three-seed checksum gate separate.

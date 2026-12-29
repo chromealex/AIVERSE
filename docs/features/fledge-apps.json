@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/rules/catalog_check.fdg",
+    "tests/checksums/headless-tick20.txt",
+    "docs/agent-handoffs/fledge-apps-catalog-opening.md",
     "engine/fledge/game/lab_rules.fdg",
     "tests/fledge/rules/lab_rules.fdg",
     "tests/fledge/modules/headless_lab_test.fdg",
