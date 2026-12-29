@@ -1,0 +1,104 @@
+// Lamps and tyre marks of a vehicle (nemilib/mechanics/vehicle-fx/): what is lit at a moment, and which way of a wheel leaves a mark. For the picture only.
+extern fn fmod(x: f64, y: f64) -> f64
+
+const DARK = 0
+const HEAD = 1
+const TAIL = 2
+const BRAKE = 3
+const REVERSE = 4
+const TURNS = 5
+const BEACON = 6
+const ROOF = 7
+const BOARD = 8 // where a bus goes
+
+// The lamp of a part of a model.
+fn lamp_of(name: str) -> int = match name {
+	"headlight" => HEAD
+	"tail" => TAIL
+	"brake" => BRAKE
+	"reverse" => REVERSE
+	"strobe" => BEACON
+	"roof_sign" | "taxi_available" => ROOF
+	"destination" => BOARD
+	_ => starts_with(name, "indicator") ? TURNS : starts_with(name, "beacon") ? BEACON : DARK
+}
+
+// Seconds, and slowing down per second.
+value struct LampTimes {
+	blink_every, blink_on, brake_hold, strobe_every, right_later, flash, second_from, second_to: f64
+	slowing, least_speed, reverse_speed: f32
+}
+
+value struct LampState {
+	brake_until: f64
+	head, left, right, hazards, beacons, siren, roof, braking, reversing: bool
+}
+
+// The speeds before and after a picture, both above 0, and the one ahead, below 0 going back. `pedal`: the driver brakes.
+fn moved(s: LampState, c: LampTimes, before, speed, ahead: f32, step, now: f64, pedal: bool) -> LampState {
+	let slows = step>0.0&&before-speed>f32(f64(c.slowing)*step)&&before>c.least_speed
+	let until = slows ? now+c.brake_hold : s.brake_until
+	return LampState {
+		brake_until: until, head: s.head, left: s.left, right: s.right, hazards: s.hazards, beacons: s.beacons, siren: s.siren, roof: s.roof,
+		braking: pedal||now<until, reversing: ahead< -c.reverse_speed
+	}
+}
+
+fn blinks(c: LampTimes, time: f64) -> bool = c.blink_every>0.0&&fmod(time, c.blink_every)<c.blink_on
+
+// Two flashes, on the right side later than on the left.
+fn flashes(c: LampTimes, left: bool, time: f64) -> bool {
+	if c.strobe_every<=0.0 { return false }
+	let at = fmod(time+(left ? 0.0 : c.right_later), c.strobe_every)
+	return at<c.flash||at>c.second_from&&at<c.second_to
+}
+
+fn lit(s: LampState, c: LampTimes, lamp: int, left: bool, time: f64) -> bool = match lamp {
+	HEAD | TAIL | BOARD => s.head
+	BRAKE => s.braking
+	REVERSE => s.reversing
+	TURNS => blinks(c, time)&&(s.hazards||(left ? s.left : s.right))
+	BEACON => s.beacons&&flashes(c, left, time)
+	ROOF => s.roof
+	_ => false
+}
+
+// ---- Tyre marks ----
+
+value struct SkidRules {
+	most: long // marks
+	lasts, fades: f64 // seconds
+	least_step, most_step, most_rise, speed, side, steer: f32
+}
+
+// `turns` per second, `spins`: a bit for each wheel that does.
+fn slips(c: SkidRules, speed, turns, steer: f32, grounded, drifts, spins: bool) -> bool =
+	grounded&&speed>c.speed&&(drifts||spins||abs(turns)*f32(6.2831853)*speed>c.side&&abs(steer)>c.steer)
+
+const STAY = 0
+const START = 1 // a mark starts here, or none does
+const MARK = 2 // from the place before to this one
+
+fn step(c: SkidRules, from: vec3, marked: bool, to: vec3, marks: bool) -> int {
+	let x = f64(to.x-from.x)
+	let z = f64(to.z-from.z)
+	let far = f32(sqrt(x*x+z*z))
+	if !marks||!marked||far>c.most_step||abs(to.y-from.y)>c.most_rise { return START }
+	return far<c.least_step ? STAY : MARK
+}
+
+// How much is left of a mark, 1 to 0.
+fn left_of(c: SkidRules, age: f64) -> f32 = f32(min(max((c.lasts-age)/max(c.fades, 1e-9), 0.0), 1.0))
+
+// Where wheel 0 to 3 of a car stands: front left, front right, rear left, rear right.
+fn contact(at: vec3, ahead_x, ahead_z, half_track, half_base: f32, wheel: int, lift: f32) -> vec3 {
+	let side: f32 = wheel%2!=0 ? 1.0 : -1.0
+	let along: f32 = wheel<2 ? 1.0 : -1.0
+	return vec3(at.x+ahead_z*side*half_track+ahead_x*along*half_base, at.y+lift, at.z+(-ahead_x)*side*half_track+ahead_z*along*half_base)
+}
+
+test "lamps" {
+	assert lamp_of("indicator_left")==TURNS&&lamp_of("beacon2")==BEACON&&lamp_of("door")==DARK
+	let c = LampTimes { blink_every: 0.75, blink_on: 0.375, brake_hold: 0.35, strobe_every: 0.8, right_later: 0.4, flash: 0.12, second_from: 0.19, second_to: 0.31, slowing: 1.5, least_speed: 0.4, reverse_speed: 0.25 }
+	assert blinks(c, 0.1)&&!blinks(c, 0.5)&&flashes(c, true, 0.2)&&!flashes(c, false, 0.2)
+}

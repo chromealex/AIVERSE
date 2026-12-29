@@ -117,6 +117,10 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Treaties that machines offer each other | `treaty_offers.fdg` | `mechanics/AiTreatyPolicy.h` |
 | Rests between waves | `wave_rests.fdg` | `mechanics/EncounterPacing.h` |
 | Pairs of magnets (many at once: the kernel `polaris.fdg`) | `magnets.fdg` | `mechanics/Polaris.h` |
+| Pieces of the ground of planets for the physics, digging | `planet_tiles.fdg` | `nemilib/world/PlanetTerrain*.h`, `GranularPlanetSoilGeometry.h` |
+| Whose turn it is to work in a tick | `entity_turns.fdg` | `nemilib/world/WorldProcessEntityBudget.h` |
+| Lamps and tyre marks of cars | `car_lights.fdg` | `nemilib/mechanics/vehicle-fx/` |
+| Places of things that are free, the best first | `smart_places.fdg` | `nemilib/BehaviorSmartObjects.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -337,6 +341,8 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Small mechanics, nanoseconds: a kick 0.5 and 11, a spread 2 and 18, a projectile 44 and 74, a stick 3 and 11, a question to a stock with 20 tickets 147 and 585, keeping and
   giving back 116 and 628, a sighting of 16 45 and 113, the worst of 16 40 and 71, a tick of a sequence 2 and 30, a menu of 8 125 and 363, what a bot is told of 12 targets 224
   and 537. The lists cross the border at each call; it goes away with the C++ that calls.
+- What an edit of a cell of a planet touches, nanoseconds: 138 and 578. Digging 4700 and 6800; turns of 256 entities 1260 and 2330; a lamp 4 and 24, a step of a wheel 10
+  and 23. Faster: pieces around a place 40 cells wide 2580 and 520 microseconds, 32 free places 11 and 0.9 microseconds.
 - SHATTER: the beginning of many bodies at once (1.5 times), adding chunks one by one (1.25 times). Doors: 64 bodies at 8 doors (2.1 times).
 
 ## Differences
