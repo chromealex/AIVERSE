@@ -17,7 +17,7 @@ Branch `claude/project-thread-gwrynk`, stages go into `claude/project-thread-85k
 - Whoever has the physics of the picture fills `nature_falls.Bodies`. The module knows nothing of Box3D.
 
 ## Checked
-- A lab program ran the old simulation and the new world on the same random calls: 308 worlds in fixed point and 308 with floating point, about 7,500 ticks in each mode.
+- A lab program ran the old simulation and the new world on the same random calls: 308 worlds in fixed point and 308 with floating point, about 7,000 ticks in each mode.
   Frames, all calls to a client, the ledger after every tick and all answers were equal, damaged saves too.
 - In the lab the client, the forest and the bodies were stand-ins that wrote down each call. The real particle system, sound engine, renderer and Box3D were not run.
 - `fledge test` of the four modules, and again of those that use `world_saves.fdg`: snow, PHYSIS from a map, FRACTURE, SHATTER.

@@ -355,6 +355,9 @@ Networks: 17 of `tests/neural/fixtures` with four settings and random numbers gi
 bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
 a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
 
+Hits, weapons, shots, a shooting range, impacts in order, bags and the motion of characters as systems on `ecs_world.fdg`: 1,800 random matches in each number
+mode (about 55,000 ticks), the same components, queues, saves, sums and calls after every tick, with damaged saves and settings that make no sense.
+
 - `engine/neural/GpuNeural.h`: `neural_gpu.fdg`
 - `engine/neural/NeuralDataset.cpp`: `neural_examples.fdg`
 - `engine/neural/NeuralDataset.h`: `neural_examples.fdg`
@@ -411,6 +414,21 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/mechanics/GpuUmbra.h`: `mechanic_gpu.fdg`
 - `engine/mechanics/GpuResonance.h`: `mechanic_gpu.fdg`
 - `engine/mechanics/GpuPolaris.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/EcsMechanicSystems.h`: `ecs_world.fdg`
+- `engine/mechanics/EcsDamageSystems.h`: `hit_points.fdg`
+- `engine/mechanics/EcsTimedMechanics.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsWeaponLaunchSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsProjectileSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsKinematicProjectileSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsHitscanSystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsSweepQuerySystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsHitscanResolutionSystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsReactiveTargets.h`: `shooting_range.fdg`
+- `engine/mechanics/EcsOrderedImpactSystems.h`: `impact_queue.fdg`
+- `engine/mechanics/EcsLocomotionSystems.h`: `motion_world.fdg`
+- `engine/mechanics/Locomotion.h`: `motion_world.fdg`
+- `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
+- `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`
 - `engine/physis/Physis.h`: `nature_world.fdg`
 - `engine/physis/PhysisIntegration.h`: `nature_world.fdg`
 - `engine/physis/PhysisClimate.h`: `nature_world.fdg`
@@ -484,7 +502,7 @@ PHYSIS above: one program held the old C++ simulation and the new world, gave bo
 saved bytes, moves, damage and answers after every tick: about 700 worlds in fixed point and in float, no difference. `nature_map.fdg` gives the fields of a map with
 `trackedFields` to whoever keeps the list of runtime fields (`PhysisRuntimeFields.h`), which has not moved. Times were not taken.
 
-What a client sees of nature and the plants that wind breaks, the same way: 308 random worlds in both number modes, some 7,500 ticks, with frames, weather for the
+What a client sees of nature and the plants that wind breaks, the same way: 308 random worlds in both number modes, some 7,000 ticks, with frames, weather for the
 eye, clouds, all calls to effects, voices, plants, water and sky, the ledger of falls, repairs, bodies that a lab program made up, and damaged saves. No difference.
 One was left out: a camera at a place that is not a number, where the C++ asked the C library what is undefined. Hosts give `nature_runtime.fdg` their effects,
 voices, scenery and sky as functions; the owner of the land gives `nature_falls.fdg` its plants. Still in C++: putting the built-in sounds into a bank
