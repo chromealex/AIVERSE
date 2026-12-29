@@ -453,7 +453,18 @@
     "engine/actor/CMakeLists.txt",
     "engine/fledge/match_people.fdg",
     "tests/fledge/match_people.cpp",
-    "docs/agent-handoffs/fledge-actors-match.md"
+    "docs/agent-handoffs/fledge-actors-match.md",
+    "engine/actor/ActorBots.cpp",
+    "engine/actor/ActorLastStanding.cpp",
+    "engine/actor/ActorProjectiles.cpp",
+    "engine/actor/ActorVehicles.cpp",
+    "engine/fledge/people_places.fdg",
+    "engine/fledge/flights.fdg",
+    "engine/fledge/follow_rig.fdg",
+    "tests/fledge/follow_rig.cpp",
+    "docs/agent-handoffs/fledge-actors-places.md",
+    "docs/agent-handoffs/fledge-actors-flights.md",
+    "docs/agent-handoffs/fledge-actors-rig.md"
   ],
   "traits": {
     "editable": false,

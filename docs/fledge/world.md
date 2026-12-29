@@ -236,3 +236,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
   random matches of six kinds are the same to the bit; `tests/fledge/match_people.cpp` keeps digests of the C++.
 - Slower, to be tuned at the end: a tick of 40 people by 0 to 20 % (95 to 106 us plain, 122 to 144 us with a bomb, 106 to 105 us with blades), 300 ticks
   of 100 clients 246 to 317 ms. The columns are lent anew three times in a tick, and every sweep through the boxes is a question to C++.
+- Errands of bots, people in the air, bodies and cars pushed apart (`people_places.fdg`) and programmed shots (`flights.fdg`) are the same to the bit in
+  fourteen kinds of random matches. A tick of 40 people takes, C++ before and now: with programmed shots 666 and 678 us, houses 288 and 118, bots in
+  houses 901 and 480, a car park 64 and 62.
+- Slower, to be tuned at the end: a tick of 40 people with 30 units of a grid around (102 to 124 us, with buildings among them 115 to 136), in the
+  air of the last standing (51 to 57 us).
+- Joints of imported people that follow others and what hangs on the head (`follow_rig.fdg`) are the same on 400 random skeletons
+  (`tests/fledge/follow_rig.cpp`, numbers to 1/512). Slower, to be tuned at the end: 12 joints, a jaw and eyes 1.6 to 2.3 us.

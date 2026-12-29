@@ -1,6 +1,9 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
+use people_places
 use people_studio
 use people_walk
+use flights
+use follow_rig
 use face_routes
 use face_shapes
 use match_people
@@ -197,3 +200,44 @@ use vectors
 @export(nemi_fdg_match_people_float) fn match_people_run_float(what, one, two, three: int, tick: long, c: [long], r: [real.Float], guns: [long], gun, ladders, sites, spawns: [real.Float], bots: [u8], at, id4: [int], id1: [u8], body: [real.Float], body4: [int], body1: [u8], health: [int], health1: [u8], arms: [real.Float], arms4: [int], arms1: [u8], money: [int], keys: [real.Float], keys4: [int], keys1: [u8], act: [real.Float], act4: [int], act1: [u8], blade: [real.Float], blade4: [int], blade1: [u8], cars: [int], car: [real.Float], car4: [int], car1: [u8], unit: [real.Float], unit1: [u8], units: [int], round: [real.Float], round4: [int], round1: [u8], state: [int], hurt_by, hurt_with: [u8], fly: [real.Float], fly4: [int], fly1: [u8], past: [real.Float], past4: [int], q: [real.Float], w: [long], ask: fn(int, int, int) -> bool) -> bool {
 	return match_people.run(match_people.Match { tick, c, r, guns, gun, ladders, sites, spawns, bots, at, id4, id1, body, body4, body1, health, health1, arms, arms4, arms1, money, keys, keys4, keys1, act, act4, act1, blade, blade4, blade1, cars, car, car4, car1, unit, unit1, units, round, round4, round1, state, hurt_by, hurt_with, fly, fly4, fly1, past, past4, q, w, ask, part: r[0] }, what, one, two, three)
 }
+
+// Where people of a match go and may stand (people_places.fdg says what the lists hold), for both numbers of the simulation.
+@export(nemi_fdg_people_stairs_way) fn people_stairs_way(n, stairs: [real.Fix], goal: bool) -> int = people_places.by_stairs(n, stairs, goal)
+@export(nemi_fdg_people_stairs_way_float) fn people_stairs_way_float(n, stairs: [real.Float], goal: bool) -> int = people_places.by_stairs(n, stairs, goal)
+@export(nemi_fdg_people_wanted_thing) fn people_wanted_thing(places: [real.Fix], kinds: [int], x, y, z: real.Fix, guns, armor: int, better: fn(int) -> bool) -> int = people_places.wanted(places, kinds, x, y, z, guns, armor, better)
+@export(nemi_fdg_people_wanted_thing_float) fn people_wanted_thing_float(places: [real.Float], kinds: [int], x, y, z: real.Float, guns, armor: int, better: fn(int) -> bool) -> int = people_places.wanted(places, kinds, x, y, z, guns, armor, better)
+@export(nemi_fdg_people_ring_place) fn people_ring_place(out: [real.Fix], x, z, radius: real.Fix, k: int) { people_places.ring_place(out, x, z, radius, k) }
+@export(nemi_fdg_people_ring_place_float) fn people_ring_place_float(out: [real.Float], x, z, radius: real.Float, k: int) { people_places.ring_place(out, x, z, radius, k) }
+@export(nemi_fdg_people_ring_turn) fn people_ring_turn(x, z, radius, at_x, at_z: real.Fix) -> real.Fix = people_places.ring_turn(x, z, radius, at_x, at_z)
+@export(nemi_fdg_people_ring_turn_float) fn people_ring_turn_float(x, z, radius, at_x, at_z: real.Float) -> real.Float = people_places.ring_turn(x, z, radius, at_x, at_z)
+@export(nemi_fdg_people_air_keys) fn people_air_keys(out: [real.Fix], yaw: real.Fix, ahead, aside: int) { people_places.air_keys(out, yaw, ahead, aside) }
+@export(nemi_fdg_people_air_keys_float) fn people_air_keys_float(out: [real.Float], yaw: real.Float, ahead, aside: int) { people_places.air_keys(out, yaw, ahead, aside) }
+@export(nemi_fdg_people_air_home) fn people_air_home(out: [real.Fix], dx, dz: real.Fix) { people_places.air_home(out, dx, dz) }
+@export(nemi_fdg_people_air_home_float) fn people_air_home_float(out: [real.Float], dx, dz: real.Float) { people_places.air_home(out, dx, dz) }
+@export(nemi_fdg_people_ground_below) fn people_ground_below(out: [real.Fix], y, limit: real.Fix, ask: fn() -> bool) -> real.Fix = people_places.ground(out, y, limit, ask)
+@export(nemi_fdg_people_ground_below_float) fn people_ground_below_float(out: [real.Float], y, limit: real.Float, ask: fn() -> bool) -> real.Float = people_places.ground(out, y, limit, ask)
+@export(nemi_fdg_people_free_side) fn people_free_side(at, body, boxes: [real.Fix], radius: real.Fix, blocked: fn() -> bool) -> bool = people_places.free_side(at, body, boxes, radius, blocked)
+@export(nemi_fdg_people_free_side_float) fn people_free_side_float(at, body, boxes: [real.Float], radius: real.Float, blocked: fn() -> bool) -> bool = people_places.free_side(at, body, boxes, radius, blocked)
+@export(nemi_fdg_people_pushed_out) fn people_pushed_out(n: [real.Fix], ask: fn() -> bool) -> bool = people_places.pushed(n, ask)
+@export(nemi_fdg_people_pushed_out_float) fn people_pushed_out_float(n: [real.Float], ask: fn() -> bool) -> bool = people_places.pushed(n, ask)
+@export(nemi_fdg_people_cars_meet) fn people_cars_meet(out, a, b: [real.Fix]) -> bool = people_places.cars_meet(out, a, b)
+@export(nemi_fdg_people_cars_meet_float) fn people_cars_meet_float(out, a, b: [real.Float]) -> bool = people_places.cars_meet(out, a, b)
+@export(nemi_fdg_people_nearest_helper) fn people_nearest_helper(places: [real.Fix], who: [int], k: int) -> int = people_places.helper(places, who, k)
+@export(nemi_fdg_people_nearest_helper_float) fn people_nearest_helper_float(places: [real.Float], who: [int], k: int) -> int = people_places.helper(places, who, k)
+
+// A programmed shot of a match of people for one tick; flights.fdg says what the lists hold.
+@export(nemi_fdg_flight) fn flight(n: [real.Fix], w: [long], changes: [real.Fix], changes4: [long], other: [real.Fix], other4: [long], targets: [real.Fix], targets4: [long], dt: real.Fix, ask: fn(int, int, int) -> bool) -> bool {
+	return flights.fly(flights.Shot { n, w, changes, changes4, other, other4, targets, targets4, ask }, dt)
+}
+@export(nemi_fdg_flight_float) fn flight_float(n: [real.Float], w: [long], changes: [real.Float], changes4: [long], other: [real.Float], other4: [long], targets: [real.Float], targets4: [long], dt: real.Float, ask: fn(int, int, int) -> bool) -> bool {
+	return flights.fly(flights.Shot { n, w, changes, changes4, other, other4, targets, targets4, ask }, dt)
+}
+
+// Joints that follow others, and what hangs on the head (follow_rig.fdg, engine/character/vivid/MetaHumanAdapter.h).
+@export(nemi_fdg_follow_joints) fn follow_joints(rows: [pose.Row], list: [follow_rig.Follower]) { follow_rig.follow(rows, list) }
+@export(nemi_fdg_follow_face) fn follow_face(rows: [pose.Row], numbers: [f32], parents, order, slots: [int], jaw, left, right: int, world: [mat4]) {
+	follow_rig.face(rows, numbers, parents, order, slots, jaw, left, right, world)
+}
+@export(nemi_fdg_follow_moves) fn follow_moves(deltas: [f32], from, count: int) -> bool = follow_rig.moves(deltas, from, count)
+@export(nemi_fdg_follow_apart) fn follow_apart(m: mat4, out: [f32]) -> bool = follow_rig.apart(m, out)
+@export(nemi_fdg_follow_widen) fn follow_widen(vertices: [model_draft.DraftVertex], from, count: int, box: [f32]) { follow_rig.widen(vertices, from, count, box) }
