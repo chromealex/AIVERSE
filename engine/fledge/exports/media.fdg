@@ -4,6 +4,7 @@ use ar_camera as cam
 use ar_record
 use city
 use clip
+use contact_file
 use contact_modes
 use contact_sound
 use desync
@@ -43,11 +44,14 @@ use sound_choice
 use sound_space
 use sound_words
 use space
+use neural_lines
+use physics_sound
 use speech_ipa
 use speech_line
 use speech_plan
 use speech_voice
 use speech_words
+use synth_file
 use touch_motion
 use video_codec
 use video_colour
@@ -2117,4 +2121,75 @@ struct HapticsEffect {
 
 @export(nemi_fdg_match_rate) fn match_rate(rows: [match_queue.EloRow], seats: [match_queue.EloSeat], winner: int) {
 	match_queue.rate(rows, seats, winner)
+}
+
+// Sounds that audio.json describes (engine/audio/Synth.h, engine/audio/contact/ContactSound.h).
+@export(nemi_fdg_synth_layers) fn synth_layers(text: str) -> [sound.Layer] {
+	if let v = json.parse(text) { return synth_file.read(v) }
+	return []
+}
+
+@export(nemi_fdg_synth_fault) fn synth_fault(text: str) -> str {
+	if let v = json.parse(text) { return synth_file.fault(v) }
+	return "synth has a number that is not a plain decimal or a text that is not UTF-8"
+}
+
+@export(nemi_fdg_contact_file) fn contact_file_read(text, path: str, part: int) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(part==0 ? contact_file.read(v, path) : part==1 ? contact_file.material(v, path) : contact_file.shape(v, path)) }
+	return []
+}
+
+// The sound of a physics scene (engine/audio/contact/PhysicsSound.h).
+@export(nemi_fdg_bang_order) fn bang_order(hits: [physics_sound.BangHit], out: [int]) {
+	physics_sound.order(hits, out)
+}
+
+@export(nemi_fdg_bang_blow) fn bang_blow(a, b: physics_sound.BangPlace, x, y, z, nx, ny, nz, speed: f32, resting: int) -> physics_sound.BangBlow {
+	return physics_sound.blow(a, b, x, y, z, nx, ny, nz, speed, resting)
+}
+
+@export(nemi_fdg_rub_order) fn rub_order(bodies: [physics_sound.RubBody], touches: [physics_sound.RubTouch], out: [physics_sound.RubFound]) -> int {
+	return physics_sound.rubs(bodies, touches, out)
+}
+
+@export(nemi_fdg_rub_wanted) fn rub_wanted(queued, ahead, tick: int) -> int {
+	return physics_sound.wanted(queued, ahead, tick)
+}
+
+@export(nemi_fdg_rub_block) fn rub_block(samples: [f32], level, before: f32) -> f32 {
+	return physics_sound.block(samples, level, before)
+}
+
+// Neural voices (engine/audio/speech/NeuralVoice.h) and the lines of characters (engine/audio/SpeechPlayer.h).
+@export(nemi_fdg_neural_file) fn neural_file(text: str) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(neural_lines.read(v)) }
+	return []
+}
+
+@export(nemi_fdg_neural_piper) fn neural_piper(line: [neural_lines.VoiceLetter], known: [neural_lines.VoiceSymbol], numbers: [long], unknown: [u8]) -> [neural_lines.NeuralId] {
+	return neural_lines.piper(line, known, numbers, unknown)
+}
+
+@export(nemi_fdg_neural_kokoro) fn neural_kokoro(line: [neural_lines.VoiceLetter], known: [neural_lines.VoiceSymbol], numbers: [long], unknown: [u8]) -> [neural_lines.NeuralId] {
+	return neural_lines.kokoro(line, known, numbers, unknown)
+}
+
+@export(nemi_fdg_neural_piece) fn neural_piece(line: [neural_lines.VoiceLetter], known: [neural_lines.VoiceSymbol], first, most: int, kokoro: bool) -> int {
+	return neural_lines.piece(line, known, first, most, kokoro)
+}
+
+@export(nemi_fdg_neural_times) fn neural_times(ids: [neural_lines.NeuralId], widths: [f32], base, samples: long, first, last: int, out: [neural_lines.VoiceTime]) {
+	neural_lines.times(ids, widths, base, samples, first, last, out)
+}
+
+@export(nemi_fdg_neural_level) fn neural_level(samples: [f32], volume: f32) {
+	neural_lines.level(samples, volume)
+}
+
+@export(nemi_fdg_neural_retime) fn neural_retime(phones: [speech_plan.SpeechPhone], line: [neural_lines.VoiceLetter], said: [neural_lines.VoiceTime], words: [f32], total: f64, rate: int) {
+	neural_lines.retime(phones, line, said, words, total, rate)
+}
+
+@export(nemi_fdg_speech_spoken) fn speech_spoken(v: speech_voice.SpeechVoice, language: int, vary: bool, character: long, neural: str, speaker: int, style, text: str) -> speech_line.SpokenKey {
+	return speech_line.spoken(v, language, vary, character, neural, speaker, style, text)
 }

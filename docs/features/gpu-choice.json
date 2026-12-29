@@ -30,7 +30,7 @@
     "docs/runtime-flags.md",
     "docs/vulkan.md",
     "engine/gfx/GpuPreference.h",
-    "engine/gfx/d3d/Direct3D.cpp",
+    "engine/gfx/d3d/fledge/direct3d/target.fdg",
     "engine/gfx/metal/GfxMetal.mm",
     "engine/gfx/vulkan/GfxVulkan.cpp",
     "engine/gfx/webgpu/GfxWebGPU.cpp",

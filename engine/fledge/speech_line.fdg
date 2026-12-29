@@ -2,6 +2,7 @@
 // line, and the plan of a line brought to the times of its recording.
 // GPU-TWIN: exempt — once for each recorded line.
 // SIMD: exempt — once for each recorded line.
+use encoding
 use json
 use json_values as js
 use math
@@ -243,4 +244,42 @@ fn align(samples: [i16], channels, rate: int, phones: [speech_plan.SpeechPhone],
 	let total = f32(len(samples)/channels)/f32(rate)
 	let list = _anchors(samples, channels, rate, phones, seconds, total)
 	for i in 0..len(times) { times[i] = _moved(list, times[i], total) }
+}
+
+value struct SpokenKey {
+	key: long // of the line in the list of rendered ones
+	voice: speech_voice.SpeechVoice // of the character
+}
+
+fn _step(h, x: u64) -> u64 = (h^x)*1099511628211
+
+fn _real(h: u64, x: f32) -> u64 = _step(h, encoding.f32_bits(f64(x)))
+
+fn _bits(h: u64, s: str) -> u64 {
+	var out = h
+	for c in s { out = (out^u64(c))*1099511628211 }
+	return (out^u64(len(s)))*1099511628211
+}
+
+// The voice in which a character says a line (`character` 0: nobody in particular), and the key of the line.
+fn spoken(v: speech_voice.SpeechVoice, language: int, vary: bool, character: long, neural: str, speaker: int, style, text: str) -> SpokenKey {
+	var a = v
+	if character!=0 {
+		if vary { a = speech_voice.varied(v, character) } else { a.seed ^= long(u64(character)*2654435761)&0xFFFFFFFF }
+	}
+	var h: u64 = 1469598103934665603
+	h = _real(h, a.pitch)
+	h = _real(h, a.range)
+	h = _real(h, a.formant)
+	h = _real(h, a.rate)
+	h = _real(h, a.breath)
+	h = _real(h, a.rough)
+	h = _real(h, a.tilt)
+	h = _real(h, a.volume)
+	h = _step(h, u64(a.seed))
+	h = _step(h, u64(language*4+(a.whisper ? 2 : 0)+(a.robot ? 1 : 0)))
+	if neural!="" { h = _bits(_step(_bits(h, neural), u64(speaker)), style) }
+	h = _bits(h, text)
+	h ^= h>>29
+	return SpokenKey { key: long(h&0x7FFFFFFFFFFFFFFF), voice: a }
 }

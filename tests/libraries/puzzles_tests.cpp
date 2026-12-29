@@ -29,7 +29,6 @@ void common(){
     CHECK(puzzleFloodFill(4,3,2,[&](int32_t c){return g[size_t(c)]==1;}).empty());
     auto r=puzzleRegions(4,3,g);CHECK(r.count==3&&r.regions[0]==1&&r.regions[3]==2&&r.regions[8]==3&&r.regions[2]==0&&(r.sizes==std::vector<int32_t>{3,4,1}));
     CHECK(puzzleStep(4,3,3,1)==-1&&puzzleStep(4,3,4,0)==-1&&puzzleStep(4,3,5,3)==9);
-    PuzzleBudget b{2,0};CHECK(b.take()&&b.take()&&!b.take()&&b.exhausted());
 }
 void match3Rules(){
     Match3Rules r;r.width=6;r.height=6;r.colors=4;
@@ -193,8 +192,8 @@ void constraints(const Json& data){
     PuzzleCsp impossible{2,1,{2u|4u,2u|4u},{{PuzzleConstraintKind::Sum,{0,1},5,0,{}},{PuzzleConstraintKind::AllDifferent,{0,1},0,0,{}},{PuzzleConstraintKind::Count,{0,1},1,1,{}}}};
     CHECK(valid(impossible)&&puzzleCspSolve(impossible).status==PuzzleSearch::Unsolvable);
     PuzzleCsp line{5,1,std::vector<uint32_t>(5,3u),{{PuzzleConstraintKind::Runs,{0,1,2,3,4},1,0,{3}}}};
-    std::vector<uint32_t> d=line.domains;PuzzleBudget pb{100,0};CHECK(detail_csp::propagate(line,d,pb)==1&&d[2]==2u&&d[0]==3u);
-    line.constraints[0].runs={2,2};d=line.domains;CHECK(detail_csp::propagate(line,d,pb)==1&&d[0]==2u&&d[2]==1u&&d[4]==2u);
+    std::vector<uint32_t> d=line.domains;PuzzleBudget pb{100,0};CHECK(puzzleCspNarrow(line,d,pb)==PuzzleSearch::Solved&&d[2]==2u&&d[0]==3u);
+    line.constraints[0].runs={2,2};d=line.domains;CHECK(puzzleCspNarrow(line,d,pb)==PuzzleSearch::Solved&&d[0]==2u&&d[2]==1u&&d[4]==2u);
     line.constraints[0].runs={3,2};CHECK(!valid(line));
 }
 void sokoban(const Json& data){

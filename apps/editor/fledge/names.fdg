@@ -1,5 +1,7 @@
 // Names and versions in what people and plugins write: which are allowed, which was meant, which are missing. Names.h says more.
 
+use game_data
+
 const MOST_PART = 4294967295 // of a version
 
 const PLUGIN = 0
@@ -27,12 +29,15 @@ fn _fits(kind, c: int) -> bool {
 	}
 }
 
-fn is_name(kind: int, s: str) -> bool {
+fn is_name(kind: int, s: [u8]) -> bool {
 	let least = kind==PLUGIN ? 2 : kind==PAGE ? 6 : 1
 	let most = kind==PLUGIN ? 63 : kind==WINDOW ? 32 : kind==SCREEN ? 48 : 64
 	if len(s)<least||len(s)>most { return false }
 	if (kind==PLUGIN||kind==WINDOW)&&(s[0]=='-'||s[0]=='_') { return false }
-	if kind==PAGE&&(contains(s, "..")||!ends_with(s, ".html")) { return false }
+	if kind==PAGE {
+		for i in 0..5 { if s[len(s)-5+i]!=".html"[i] { return false } }
+		for i in 1..len(s) { if s[i]=='.'&&s[i-1]=='.' { return false } }
+	}
 	for c in s {
 		if !_fits(kind, int(c)) { return false }
 	}
@@ -87,15 +92,33 @@ fn version_fits(version, range: str) -> bool! {
 	return true
 }
 
-// "hospital-sdk" gives "Hospital SDK": a short word without vowels is an abbreviation.
-fn title_of(id: str) -> str {
-	let words: [str] = []
-	for word in split(id, "-") {
-		if word=="" { continue }
-		let short = len(word)<=3&&!any(["a", "e", "i", "o", "u", "y"], x => contains(word, x))
-		push(words, short ? upper(word) : upper(word[..1])+word[1..])
+fn _vowel(c: int) -> bool = c=='a'||c=='e'||c=='i'||c=='o'||c=='u'||c=='y'
+
+// "hospital-sdk" gives "Hospital SDK": a short word without vowels is an abbreviation. Writes it to out, which is as long as id, and
+// gives its length.
+fn title_of(id, out: [u8]) -> int {
+	var n = 0
+	var from = 0
+	while from<len(id) {
+		var to = from
+		var short = true
+		while to<len(id)&&id[to]!='-' {
+			short = short&&!_vowel(int(id[to]))
+			to++
+		}
+		short = short&&to-from<=3
+		if n>0&&to>from {
+			out[n] = ' '
+			n++
+		}
+		for i in from..to {
+			let c = int(id[i])
+			out[n] = (short||i==from)&&_small(c) ? c-32 : c
+			n++
+		}
+		from = to+1
 	}
-	return join(words, " ")
+	return n
 }
 
 // ---- words
@@ -178,27 +201,42 @@ fn missing(s: [u8], words: [str]) -> [int] {
 	return out
 }
 
-// The file of a material of this name: what is no letter, digit, "-" or "_" becomes "%" and two hex digits.
-fn material_file(name: str) -> str {
-	let hex = "0123456789abcdef"
-	let out: [u8] = []
-	for c in name {
-		if _in_word(int(c))||c=='-' {
-			push(out, c)
-		} else {
-			push(out, '%')
-			push(out, hex[int(c)/16])
-			push(out, hex[int(c)%16])
+// The file of a material of this name: what is no letter, digit, "-" or "_" becomes "%" and two hex digits. Writes it to out, which has
+// room for three times the name and 32 bytes more, and gives its length.
+fn material_file(name, out: [u8]) -> int {
+	let start = "content/materials/"
+	let end = ".material.json"
+	for i in 0..len(start) { out[i] = start[i] }
+	var n = len(start)
+	for v in name {
+		let c = int(v)
+		if _in_word(c)||c=='-' {
+			out[n] = c
+			n++
+			continue
 		}
+		let low = c&15
+		out[n] = '%'
+		out[n+1] = (c>>4)+(c>=160 ? 87 : 48)
+		out[n+2] = low+(low>9 ? 87 : 48)
+		n += 3
 	}
-	return $"content/materials/{str(out)}.material.json"
+	for i in 0..len(end) { out[n+i] = end[i] }
+	return n+len(end)
 }
 
+fn _said(s: str, write: fn([u8], [u8]) -> int) -> str {
+	let out: [u8] = array(3*len(s)+32, 0)
+	return str(out[..write(game_data.bytes_of(s), out)])
+}
+
+fn _name(kind: int, s: str) -> bool = is_name(kind, game_data.bytes_of(s))
+
 test "names" {
-	assert is_name(PLUGIN, "hospital-sdk")&&!is_name(PLUGIN, "-a")&&!is_name(PLUGIN, "Ab")&&!is_name(PLUGIN, "a")
-	assert is_name(PAGE, "a.html")&&!is_name(PAGE, "a..html")&&!is_name(PAGE, ".html")&&!is_name(WINDOW, "_a")&&is_name(SCREEN, "Main_1")
-	assert title_of("hospital-sdk")=="Hospital SDK"&&title_of("a--kit")=="A Kit"
-	assert material_file("Red é")=="content/materials/Red%20%c3%a9.material.json"
+	assert _name(PLUGIN, "hospital-sdk")&&!_name(PLUGIN, "-a")&&!_name(PLUGIN, "Ab")&&!_name(PLUGIN, "a")
+	assert _name(PAGE, "a.html")&&!_name(PAGE, "a..html")&&!_name(PAGE, ".html")&&!_name(WINDOW, "_a")&&_name(SCREEN, "Main_1")
+	assert _said("hospital-sdk", title_of)=="Hospital SDK"&&_said("a--kit", title_of)=="A Kit"
+	assert _said("Red é", material_file)=="content/materials/Red%20%c3%a9.material.json"
 }
 
 test "versions" {

@@ -27,11 +27,14 @@ LIBRARIES = {
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
     "nemi_build_fdg": ROOT / "tools/nemibuild/fledge",
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
+    "nemi_cpu_fdg": ROOT / "engine/gfx/cpu/fledge",
+    "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
-ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_build_fdg"}
+# Direct3D is only in programs for 64-bit Windows.
+ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_build_fdg"}
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
 VALUES = re.compile(r"^static ((?:S_\w+|u?int(?:8|32|64)_t|double|float) f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)

@@ -19,6 +19,7 @@ use navigation/ground as floor_finder
 use pack_file
 use ray_tree
 use real
+use road_edit
 use road_model
 use road_net
 use road_paint
@@ -115,6 +116,15 @@ fn _silent(issue: str) {}
 @export(nemi_fdg_road_cells_float) fn road_cells_float(net: [real.Float], kinds: [str], wide, high: int) -> [u8] {
 	let n = road_rows.read_net(net, kinds, (x, y) => x, false, _silent)
 	return road_rows.cover(n, road_net.build(n), wide, high)
+}
+
+// A network after a change in the editor: road_edit.changed says how the rows look.
+@export(nemi_fdg_road_changed) fn road_changed(net, order: [real.Fix], kinds: [str], wet: [u8], wide: int) -> [real.Fix]! {
+	return road_edit.changed(net, order, kinds, wet, wide)
+}
+
+@export(nemi_fdg_road_changed_float) fn road_changed_float(net, order: [real.Float], kinds: [str], wet: [u8], wide: int) -> [real.Float]! {
+	return road_edit.changed(net, order, kinds, wet, wide)
 }
 
 // Searches on grids of cells: grid_ways.fdg says how the rows look.

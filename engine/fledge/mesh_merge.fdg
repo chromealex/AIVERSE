@@ -1,0 +1,138 @@
+// Lists of vertices and indices for models whose parts are put together: engine/render/ModelMerge.h, AutoLodRuntime.h.
+// GPU-TWIN: exempt (runs once when a model is loaded, before its lists go to the graphics card)
+const VERTEX = 15 // words, as in lightmap_uv.fdg: the place, the normal, the texture place, the tangent and its side, the colour, 8 small numbers
+const LOOK = 27 // numbers that tell vertices apart when a coarser form is made
+
+value struct VertexRange { low, high: int }
+
+// The lowest and the highest vertex that `count` indices from `first` on name, 0 and -1 if there are none.
+fn range_of(indices: [int], first, count: int) -> VertexRange {
+	var low = 0x7fffffff
+	var high = -1
+	for i in first..first+count {
+		low = min(low, indices[i])
+		high = max(high, indices[i])
+	}
+	return count>0 ? VertexRange { low: low, high: high } : VertexRange { low: 0, high: -1 }
+}
+
+// `count` indices of one part, moved by `shift`, to the place `at` of `out`; `turned`: each triangle the other way round.
+fn put_indices(indices: [int], first, count, shift: int, turned: bool, out: [int], at: int) {
+	if !turned {
+		for i in 0..count { out[at+i] = indices[first+i]+shift }
+		return
+	}
+	for t in 0..count/3 {
+		out[at+t*3] = indices[first+t*3]+shift
+		out[at+t*3+1] = indices[first+t*3+2]+shift
+		out[at+t*3+2] = indices[first+t*3+1]+shift
+	}
+}
+
+fn _unit_or(v, other: vec3) -> vec3 {
+	let far = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+	return far>1e-12 ? v*(1.0/far) : other
+}
+
+// `count` vertices from `first` on, moved by `world`, to the place `at` of `out`. `back` leads the other way, `turned`: `world` mirrors.
+fn put_vertices(words: [u32], numbers: [f32], first, count: int, world, back: mat4, turned: bool, out: [u32], out_numbers: [f32], at: int) {
+	for i in 0..count {
+		let from = (first+i)*VERTEX
+		let to = (at+i)*VERTEX
+		for k in 6..VERTEX { out[to+k] = words[from+k] }
+		let place = world*vec4(numbers[from], numbers[from+1], numbers[from+2], 1.0)
+		out_numbers[to] = place.x
+		out_numbers[to+1] = place.y
+		out_numbers[to+2] = place.z
+		let n = vec3(numbers[from+3], numbers[from+4], numbers[from+5])
+		let normal = _unit_or(vec3(back[0].x*n.x+back[0].y*n.y+back[0].z*n.z, back[1].x*n.x+back[1].y*n.y+back[1].z*n.z, back[2].x*n.x+back[2].y*n.y+back[2].z*n.z), n)
+		out_numbers[to+3] = normal.x
+		out_numbers[to+4] = normal.y
+		out_numbers[to+5] = normal.z
+		let way = _unit_or((world*vec4(numbers[from+8], numbers[from+9], numbers[from+10], 0.0)).xyz, vec3(1.0, 0.0, 0.0))
+		out_numbers[to+8] = way.x
+		out_numbers[to+9] = way.y
+		out_numbers[to+10] = way.z
+		if turned { out_numbers[to+11] = 0.0-numbers[from+11] }
+	}
+}
+
+// Every vertex gets the number of its material, for parts that are drawn together: `parts` are the first index, the indices and the material of each.
+// A vertex that has another one already is there twice then. Gives how many such vertices to add, their sources, and the new indices of all parts.
+fn with_materials(words: [u32], indices, parts: [int]) -> [int] {
+	let count = len(words)/VERTEX
+	let owner = array(count, -1)
+	let again: {long: int} = {}
+	let added: [int] = []
+	let out: [int] = []
+	for p in 0..len(parts)/3 {
+		let material = parts[p*3+2]
+		for i in parts[p*3]..parts[p*3]+parts[p*3+1] {
+			let v = indices[i]
+			if owner[v]<0 {
+				owner[v] = material
+				words[v*VERTEX+14] = words[v*VERTEX+14]&0xffffff00|material&255
+			}
+			if owner[v]==material {
+				push(out, v)
+				continue
+			}
+			let key = long(v)<<32|long(material)
+			let known = get(again, key, -1)
+			if known>=0 {
+				push(out, known)
+				continue
+			}
+			again[key] = count+len(added)
+			push(out, count+len(added))
+			push(added, v)
+		}
+	}
+	let all = [len(added)]
+	for v in added { push(all, v) }
+	for i in out { push(all, i) }
+	return all
+}
+
+// ---- What a coarser form keeps of each vertex: normal, texture place, tangent, colour, place in the light, and how far shapes move it.
+
+fn looks(words: [u32], numbers: [f32], out: [f32]) {
+	for v in 0..len(words)/VERTEX {
+		let from = v*VERTEX
+		let to = v*LOOK
+		for k in 0..9 { out[to+k] = numbers[from+3+k] }
+		let colour = words[from+12]
+		let light = words[from+13]
+		for k in 0..4 { out[to+9+k] = f32(int(colour>>k*8&255))/255.0 }
+		out[to+13] = f32(int(light&65535))/65535.0
+		out[to+14] = f32(int(light>>16))/65535.0
+		for k in 15..LOOK { out[to+k] = 0.0 }
+	}
+}
+
+// `moves` has 6 numbers for each of `count` vertices from `first` on, for one shape after another.
+fn add_moves(moves: [f32], first, count: int, out: [f32]) {
+	if count<=0 { return }
+	for shape in 0..len(moves)/6/count {
+		for v in 0..count {
+			let from = (shape*count+v)*6
+			let to = (first+v)*LOOK+15
+			for k in 0..3 {
+				let place = moves[from+k]
+				let normal = moves[from+3+k]
+				out[to+k] += min(0.0, place)
+				out[to+3+k] += max(0.0, place)
+				out[to+6+k] += min(0.0, normal)
+				out[to+9+k] += max(0.0, normal)
+			}
+		}
+	}
+}
+
+test "two materials share a vertex" {
+	let words: [u32] = array(4*VERTEX, 0xffffffff)
+	let all = with_materials(words, [0, 1, 2, 2, 1, 3, 2, 3, 1], [0, 3, 5, 3, 3, 7, 6, 3, 7])
+	assert(all[0]==2&&all[1]==2&&all[2]==1)
+	assert(all[6]==4&&all[7]==5&&all[8]==3&&all[9]==4&&all[10]==3&&all[11]==5)
+	assert(words[14]==0xffffff05&&words[3*VERTEX+14]==0xffffff07)
+}

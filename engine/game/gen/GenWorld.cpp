@@ -2,16 +2,16 @@
 // (bodies, per-face rows, corners, material), the players' starts and every object, from the template's world
 // (bodies, orbits, visuals) or a default sun + planet + moon. Layouts: "shared" (all players on the main body,
 // rotational symmetry about the polar axis, exact for 2 and 4 players), "separate" (every player on an identical
-// planet of its own). Moons carry extra resources (moonResources). Starts are flattened, connected by graded
-// causeways when needed, and validated with the engine's own pathfinder on the generated map. Integer only.
-#include "GenInternal.h"
-#include "engine/nav/BestFirstSearch.h"
+// planet of its own). Moons carry extra resources (moonResources). engine/fledge/planet_fill.fdg makes the ground, the starts, the graded
+// causeways between them and places everything; this file reads the template, writes the map and validates it with the engine's own
+// pathfinder. Integer only.
+#include "GenFledge.h"
+#include "engine/spatial/CubeSphere.h"
 #include "engine/core/FixedMath.h"
 #include "engine/sim/Simulation.h"
 #include "engine/game/GameCore.h"
 #include <cstdlib>
 #include <map>
-#include <queue>
 
 namespace nemi::gen {
 
@@ -19,184 +19,16 @@ namespace {
 
 constexpr int32_t Q(int num, int den) { return int32_t(int64_t(num) * kOne / den); }
 
-struct Rng {
-    uint64_t s;
-    uint32_t next() { s = mix64(s); return uint32_t(s >> 32); }
-    uint32_t below(uint32_t n) { return n ? next() % n : 0; }
-};
-
-// ---------------------------------------------------------------- sphere helpers
-
-int64_t lonSector(Vec3 d, int n) {             // which of n longitude sectors (rotation images) the direction is in
-    if (n <= 1) return 0;
-    int64_t a = q16(fxAtan2Turns(d.z, d.x));     // (-0.5, 0.5]
-    if (a < 0) a += kOne;
-    int64_t k = a * n / kOne;
-    return std::clamp<int64_t>(k, 0, n - 1);
-}
-
-// direction `dx`, `dy` cells east / south of `d` on face `face` (great-circle step, smooth across seams)
-Vec3 stepDir(const spatial::CubeSphere& S, int face, Vec3 d, int64_t dxQ, int64_t dyQ) {
-    if (dxQ == 0 && dyQ == 0) return d;
-    Vec3 e, s;
-    spatial::CubeSphere::faceTangents(face, d, e, s);
-    const int64_t N = S.faceSize();
-    Vec3 v = e * fromQ16(dxQ) + s * fromQ16(dyQ);          // in cells
-    const Real len = v.length();
-    if (len == Real{}) return d;
-    const Real turns = fromQ16(q16(len) / (4 * N));                 // a cell is 1/(4N) turn
-    return fxNormalize(d * fxCosTurns(turns) + (v / len) * fxSinTurns(turns));
-}
-
-int64_t arcCells(const spatial::CubeSphere& S, Vec3 a, Vec3 b) {          // Q16 cells along the great circle
-    return q16(spatial::sphereArcTurns(a, b)) * 4 * S.faceSize();
-}
-
 struct Body {
     std::string id;
     Json def = Json::object();
-    bool moon = false, star = false, main = false;
-    int owner = 0;                       // separate layout: the player living here
-    PlanetGen pg;
-    std::vector<uint8_t> occ;            // per cell: 1 object, 2 corridor, 3 base core
-    int32_t buildRise = INT32_MAX, walkRise = INT32_MAX;
-    int64_t cellSizeRaw = kOne;
+    bool moon = false, star = false;
+    int N = 0;
+    ::WorldBody rules{};
 };
 
-struct World {
-    Ctx& c;
-    std::vector<Body> bodies;
-    int mainB = 0;
-    int symN = 1;
-    bool exact = false;
-    std::string layout = "shared";
-    std::vector<std::pair<int, Vec3>> starts;   // body, direction
-    Json entities = Json::array();
-    std::map<std::string, int> objCount;
-    explicit World(Ctx& cc) : c(cc) {}
-
-    // ---- geometry
-    Vec3 image(Vec3 d, int k) const { return rotY(d, k, symN); }
-    void cornerImage(const PlanetGen& pg, int f, int i, int j, int k, int& f2, int& i2, int& j2) const {
-        Real a, b;
-        pg.S.faceFromDir(rotY(pg.dirs[size_t(pg.cid(f, i, j))], k, symN), f2, a, b);
-        i2 = std::clamp(int((q16(a) + 32768) >> 16), 0, pg.N);
-        j2 = std::clamp(int((q16(b) + 32768) >> 16), 0, pg.N);
-    }
-    // exact rotational symmetry of the heights (n = 2, 4: quarter turns map corners onto corners)
-    void symmetrizeHeights(Body& B) {
-        if (!exact || symN <= 1) return;
-        PlanetGen& pg = B.pg;
-        const int N = pg.N;
-        std::vector<int32_t> out = pg.hc;
-        for (int f = 0; f < 6; ++f)
-            for (int j = 0; j <= N; ++j)
-                for (int i = 0; i <= N; ++i) {
-                    int best = pg.S.canonicalCorner(f, i, j);
-                    for (int k = 1; k < symN; ++k) {
-                        int f2, i2, j2;
-                        cornerImage(pg, f, i, j, k, f2, i2, j2);
-                        best = std::min(best, pg.S.canonicalCorner(f2, i2, j2));
-                    }
-                    out[size_t(pg.cid(f, i, j))] = pg.hc[size_t(best)];
-                }
-        pg.hc = out;
-        pg.evenSeams();
-    }
-    int32_t cornerRange(const PlanetGen& pg, int id) const {
-        const spatial::SphereCell s = pg.S.cell(id);
-        int32_t lo = INT32_MAX, hi = INT32_MIN;
-        for (auto [dx, dy] : {std::pair{0, 0}, std::pair{1, 0}, std::pair{0, 1}, std::pair{1, 1}}) {
-            const int32_t v = pg.hc[size_t(pg.cid(s.face, s.x + dx, s.y + dy))];
-            lo = std::min(lo, v); hi = std::max(hi, v);
-        }
-        return hi - lo;
-    }
-    bool walkable(const Body& B, int id) const {
-        const char ch = B.pg.cell[size_t(id)];
-        return (ch == '.' || ch == '=') && cornerRange(B.pg, id) <= B.walkRise;
-    }
-
-    // ---- placement
-    struct Spot { int face = 0, x0 = 0, y0 = 0; Real a, b; };
-    bool fits(const Body& B, int ti, int face, int x0, int y0, bool allowCore, bool ring) const {
-        const game::UnitType& t = c.R.types[size_t(ti)];
-        const int N = B.pg.N, fw = t.structure ? t.footprintW : 1, fh = t.structure ? t.footprintH : 1;
-        if (x0 < 0 || y0 < 0 || x0 + fw > N || y0 + fh > N) return false;
-        int32_t lo = INT32_MAX, hi = INT32_MIN;
-        for (int y = y0; y < y0 + fh; ++y)
-            for (int x = x0; x < x0 + fw; ++x) {
-                const int id = B.pg.S.cellId(face, x, y);
-                const uint8_t o = B.occ[size_t(id)];
-                if (o == 1 || (o == 3 && !allowCore) || (o == 2 && t.structure)) return false;
-                if (B.pg.cell[size_t(id)] != '.') return false;
-                if (!t.structure && !walkable(B, id)) return false;
-            }
-        if (t.structure)
-            for (int y = y0; y <= y0 + fh; ++y)
-                for (int x = x0; x <= x0 + fw; ++x) { const int32_t v = B.pg.hc[size_t(B.pg.cid(face, x, y))]; lo = std::min(lo, v); hi = std::max(hi, v); }
-        if (t.structure && hi - lo > B.buildRise) return false;
-        if (ring && t.structure)
-            for (int y = y0 - 1; y <= y0 + fh; ++y)
-                for (int x = x0 - 1; x <= x0 + fw; ++x)
-                    if (x >= 0 && y >= 0 && x < N && y < N && B.occ[size_t(B.pg.S.cellId(face, x, y))] == 1) return false;
-        return true;
-    }
-    // footprint origin of a structure centred on direction d (as the simulation snaps it), nudged up to `nudge` cells
-    bool find(const Body& B, int ti, Vec3 d, bool allowCore, bool ring, int nudge, Spot& out) const {
-        const game::UnitType& t = c.R.types[size_t(ti)];
-        int face; Real a, b;
-        B.pg.S.faceFromDir(d, face, a, b);
-        const int fw = t.structure ? t.footprintW : 1, fh = t.structure ? t.footprintH : 1;
-        const int bx = int(((q16(a) - (int64_t(fw) << 15)) + 32768) >> 16), by = int(((q16(b) - (int64_t(fh) << 15)) + 32768) >> 16);
-        for (int r = 0; r <= nudge; ++r)
-            for (int dy = -r; dy <= r; ++dy)
-                for (int dx = -r; dx <= r; ++dx) {
-                    if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
-                    const int x0 = t.structure ? bx + dx : int(a.floorInt()) + dx, y0 = t.structure ? by + dy : int(b.floorInt()) + dy;
-                    if (!fits(B, ti, face, x0, y0, allowCore, ring)) continue;
-                    out.face = face; out.x0 = x0; out.y0 = y0;
-                    if (t.structure) { out.a = Real::fromInt(x0) + Real::fromInt(fw) / 2; out.b = Real::fromInt(y0) + Real::fromInt(fh) / 2; }
-                    else if (r == 0) { out.a = a; out.b = b; }
-                    else { out.a = Real::fromInt(x0) + Real::fromRatio(1, 2); out.b = Real::fromInt(y0) + Real::fromRatio(1, 2); }
-                    return true;
-                }
-        return false;
-    }
-    void mark(Body& B, int ti, const Spot& s) {
-        const game::UnitType& t = c.R.types[size_t(ti)];
-        if (!t.structure) return;
-        for (int y = s.y0; y < s.y0 + t.footprintH; ++y)
-            for (int x = s.x0; x < s.x0 + t.footprintW; ++x) B.occ[size_t(B.pg.S.cellId(s.face, x, y))] = 1;
-    }
-    void emit(const Body& B, int ti, int owner, const Spot& s, const Json& extra) {
-        Json e = Json::object();
-        e.set("type", Json::string(c.R.types[size_t(ti)].id));
-        e.set("owner", Json::number(int64_t(owner)));
-        Json at = Json::object();
-        at.set("body", Json::string(B.id));
-        at.set("face", Json::number(int64_t(s.face)));
-        at.set("x", Json::numberText(fmtQ16(q16(s.a))));
-        at.set("y", Json::numberText(fmtQ16(q16(s.b))));
-        e.set("at", at);
-        for (auto& [k, v] : extra.members()) e.set(k, v);
-        entities.push(e);
-        objCount[c.R.types[size_t(ti)].id]++;
-    }
-    // one object per rotation image (owner -100: image k belongs to player k+1); all or nothing
-    bool placeSet(Body& B, int ti, Vec3 d, int owner, const Json& extra, bool allowCore, bool ring, int nudge, int images) {
-        std::vector<Spot> spots;
-        std::vector<uint8_t> save = B.occ;
-        for (int k = 0; k < images; ++k) {
-            Spot s;
-            if (!find(B, ti, image(d, k), allowCore, ring, k == 0 ? nudge : (exact ? 0 : 2), s)) { B.occ = save; return false; }
-            mark(B, ti, s);
-            spots.push_back(s);
-        }
-        for (size_t k = 0; k < spots.size(); ++k) emit(B, ti, owner == -100 ? int(k) + 1 : owner, spots[k], extra);
-        return true;
-    }
-};
+// What planet_fill.fdg says about the things it puts.
+enum class Event : int32_t { Start, Put, NoRoom, Few, Repairs, Riches };
 
 // position of a template entity / start: body id ("" = flat), face, (x, y) in cells
 struct TPos { bool planet = false; std::string body; int face = 0; int64_t x = 0, y = 0; bool ok = false; };
@@ -207,18 +39,24 @@ TPos tpos(const Json& p) {
     return t;
 }
 
+Json atOf(const std::string& body, const ::WorldEvent& e) {
+    Json at = Json::object();
+    at.set("body", Json::string(body)); at.set("face", Json::number(int64_t(e.face)));
+    at.set("x", Json::numberText(fmtQ16(e.x))); at.set("y", Json::numberText(fmtQ16(e.y)));
+    return at;
+}
+
 } // namespace
 
 bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
-    World W(c);
-    Rng rng{c.seed64 ^ 0x77306c64ull};
+    const fledge::detail::ThreadMemory memory;
+    std::vector<Body> bodies;
     const Json& tmpl = c.tmpl;
-    W.layout = c.pstr("layout", "shared");
-    if (W.layout != "shared" && W.layout != "separate") { if (err) *err = "generate.params.layout: shared or separate"; return false; }
+    const std::string layout = c.pstr("layout", "shared");
+    if (layout != "shared" && layout != "separate") { if (err) *err = "generate.params.layout: shared or separate"; return false; }
     const int np = c.np;
-    W.symN = W.layout == "shared" ? std::max(1, np) : 1;
-    if (req.symmetry == "none") W.symN = 1;
-    W.exact = W.symN == 2 || W.symN == 4;
+    const bool shared = layout == "shared";
+    const int symN = shared && req.symmetry != "none" ? std::max(1, np) : 1;
     const int defN = std::clamp(c.pint("faceSize", np <= 2 ? 24 : np <= 4 ? 32 : 40), 8, 128);
 
     // ---- bodies: the template's world (orbits, visuals) or sun + planet + moon
@@ -249,7 +87,7 @@ bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
         }
         startId = "terra";
     }
-    if (W.layout == "separate") {   // one identical planet per player around the star; the template's main body is the prototype
+    if (!shared) {   // one identical planet per player around the star; the template's main body is the prototype
         Json proto;
         for (auto& d : defs) if (d.getStr("kind", "planet") == "planet" && (startId.empty() || d.getStr("id") == startId)) { proto = d; break; }
         if (!proto.isObject()) proto = planetDef("terra", defN, "planet");
@@ -289,201 +127,41 @@ bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
         const std::string kind = B.def.getStr("kind", "planet");
         B.star = kind == "star";
         B.moon = kind == "moon";
+        B.rules = {.kind = B.star ? 0 : B.moon ? 2 : 1, .side = 1, .build = INT32_MAX, .walk = INT32_MAX};
         if (!B.star) {
             const int N = int(B.def.getInt("faceSize", defN));
             if (N < 4 || N > 256) { if (err) *err = "body '" + B.id + "': faceSize must be 4..256 for generation"; return false; }
-            B.pg.init(N);
-            B.occ.assign(size_t(B.pg.S.cellCount()), 0);
+            B.N = B.rules.side = N;
             const Real radius = B.def.getFx("radius", Real::fromInt(std::max(4, N * 2 / 3)));
-            B.cellSizeRaw = q16((radius * spatial::kFxTwoPi / (4 * N)));
+            const int64_t cellSize = q16((radius * spatial::kFxTwoPi / (4 * N)));
             if (c.model == game::TerrainModel::Heightfield) {   // rise per cell edge in kHU, with a margin under the rules' limits
-                B.buildRise = int32_t((((q16(c.R.terrain.buildSlope) * B.cellSizeRaw) >> 16) * kHU >> 16) * 7 / 10);
-                B.walkRise = int32_t((((q16(c.R.terrain.maxSlopeGround) * B.cellSizeRaw) >> 16) * kHU >> 16) * 7 / 10);
+                B.rules.build = int32_t((((q16(c.R.terrain.buildSlope) * cellSize) >> 16) * kHU >> 16) * 7 / 10);
+                B.rules.walk = int32_t((((q16(c.R.terrain.maxSlopeGround) * cellSize) >> 16) * kHU >> 16) * 7 / 10);
             }
         }
-        W.bodies.push_back(std::move(B));
+        bodies.push_back(std::move(B));
     }
-    W.mainB = -1;
-    for (size_t i = 0; i < W.bodies.size(); ++i) if (!W.bodies[i].star && (startId.empty() || W.bodies[i].id == startId) && W.mainB < 0) W.mainB = int(i);
-    for (size_t i = 0; i < W.bodies.size() && W.mainB < 0; ++i) if (!W.bodies[i].star) W.mainB = int(i);
-    if (W.mainB < 0) { if (err) *err = "generate: the world has no body with a surface"; return false; }
-    W.bodies[size_t(W.mainB)].main = true;
+    int mainB = -1;
+    for (size_t i = 0; i < bodies.size(); ++i) if (!bodies[i].star && (startId.empty() || bodies[i].id == startId) && mainB < 0) mainB = int(i);
+    for (size_t i = 0; i < bodies.size() && mainB < 0; ++i) if (!bodies[i].star) mainB = int(i);
+    if (mainB < 0) { if (err) *err = "generate: the world has no body with a surface"; return false; }
 
     // ---- terrain per body (a moon uses the moon preset's params unless the body says otherwise)
     Json moonP;
     presetParams("moon", c.rulesJson, moonP, nullptr);
-    uint32_t sharedSeed = c.seed;
-    for (size_t i = 0; i < W.bodies.size(); ++i) {
-        Body& B = W.bodies[i];
-        if (B.star) continue;
-        Ctx bc(c.R, c.rulesJson);
-        bc.P = c.P; bc.preset = c.preset; bc.model = c.model; bc.np = np;
-        if (B.moon && c.preset != "moon") { bc.P = moonP; bc.preset = "moon"; for (auto& [k, v] : c.P["moonParams"].members()) bc.P.set(k, v); }
-        const bool proto = W.layout == "separate" && !B.moon;   // every world of a separate layout is the same planet
-        bc.seed = proto ? sharedSeed : hash32(c.seed ^ uint32_t(i * 0x9e3779b9u));
-        bc.seed64 = mix64(bc.seed);
-        planetHeights(bc, B.pg, B.main && W.layout == "shared" ? W.symN : 1);
-        if (B.main && W.layout == "shared") W.symmetrizeHeights(B);
-        B.pg.cell.assign(size_t(B.pg.S.cellCount()), '.');
-        planetClassify(bc, B.pg);
-    }
-
-    // ---- start sites: main body, longitude sector 0, near the equator, on land; images by rotation
-    auto chooseStart = [&](Body& B) {
-        const int cells = B.pg.S.cellCount();
-        int64_t bestScore = INT64_MIN; int best = 0;
-        for (int id = 0; id < cells; ++id) {
-            const Vec3 d = B.pg.S.cellCenterDir(id);
-            if (W.symN > 1 && lonSector(d, W.symN) != 0) continue;
-            const int64_t lat = d.y < Real{} ? -q16(d.y) : q16(d.y);
-            if (lat > Q(35, 100)) continue;
-            int64_t score = -lat * 2 - int64_t(rng.below(kOne / 2));
-            {   // rough ground costs: the height range over the base area (flattening can't fix a crater rim)
-                int32_t lo = INT32_MAX, hi = INT32_MIN;
-                for (int dy = -baseR; dy <= baseR; dy += 2)
-                    for (int dx = -baseR; dx <= baseR; dx += 2) {
-                        const int o = B.pg.S.offset(id, dx, dy);
-                        if (o < 0) continue;
-                        const int32_t h = B.pg.cellH(o);
-                        lo = std::min(lo, h); hi = std::max(hi, h);
-                    }
-                if (hi >= lo) score -= int64_t(hi - lo) * kOne / std::max(1, kHU);
-            }
-            {   // structures can't straddle face seams: keep the base away from face edges
-                const spatial::SphereCell sc = B.pg.S.cell(id);
-                const int edge = std::min(std::min(sc.x, B.pg.N - 1 - sc.x), std::min(sc.y, B.pg.N - 1 - sc.y));
-                const int want = std::min(baseR, B.pg.N / 2 - 1);
-                if (edge < want) score -= int64_t(want - edge) * kOne / 2;
-            }
-            if (B.pg.hasSea) {   // land around: count land cells within the base radius
-                int land = 0;
-                for (int dy = -baseR; dy <= baseR; dy += 2)
-                    for (int dx = -baseR; dx <= baseR; dx += 2) { const int o = B.pg.S.offset(id, dx, dy); if (o >= 0 && B.pg.cellH(o) >= 0) ++land; }
-                score += int64_t(land) * kOne / 4;
-            }
-            if (W.symN > 1) {    // middle of the sector: as far from the neighbours as possible
-                int64_t a = q16(fxAtan2Turns(d.z, d.x)); if (a < 0) a += kOne;
-                score -= std::abs(a - kOne / (2 * W.symN)) * 2;
-            }
-            if (score > bestScore) { bestScore = score; best = id; }
-        }
-        return B.pg.S.cellCenterDir(best);
-    };
-    if (W.layout == "shared") {
-        Body& M = W.bodies[size_t(W.mainB)];
-        Vec3 d0 = chooseStart(M);
-        if (W.symN > 1) for (int k = 0; k < np; ++k) W.starts.push_back({W.mainB, W.image(d0, k)});
-        else {   // one player (or symmetry none): farthest-point sampling of land cells
-            W.starts.push_back({W.mainB, d0});
-            while (int(W.starts.size()) < np) {
-                int64_t bd = -1; Vec3 bp = d0;
-                for (int id = 0; id < M.pg.S.cellCount(); id += 3) {
-                    const Vec3 d = M.pg.S.cellCenterDir(id);
-                    if (M.pg.hasSea && M.pg.cellH(id) < 0) continue;
-                    int64_t mn = INT64_MAX;
-                    for (auto& s : W.starts) mn = std::min<int64_t>(mn, q16(spatial::sphereArcTurns(d, s.second)));
-                    if (mn > bd) { bd = mn; bp = d; }
-                }
-                W.starts.push_back({W.mainB, bp});
-            }
-        }
-    } else {
-        Body& P1 = W.bodies[size_t(W.mainB)];
-        const Vec3 d0 = chooseStart(P1);
-        int p = 0;
-        for (size_t i = 0; i < W.bodies.size() && p < np; ++i)
-            if (!W.bodies[i].star && !W.bodies[i].moon) { W.bodies[i].owner = ++p; W.starts.push_back({int(i), d0}); }
-    }
-    const int64_t baseArc = int64_t(baseR) * kOne / (4 * W.bodies[size_t(W.mainB)].pg.N);
-    for (auto& [b, d] : W.starts) {   // flatten, never under water
-        Body& B = W.bodies[size_t(b)];
-        planetFlatten(B.pg, d, baseArc, B.pg.hasSea ? kHU : INT32_MIN / 2);
-    }
-    for (auto& B : W.bodies) if (!B.star) { B.pg.evenSeams(); if (B.main && W.layout == "shared") W.symmetrizeHeights(B); }
-
-    // ---- connectivity (shared layout): graded causeways between starts where the ground does not connect
-    auto reclassify = [&](Body& B, size_t bi) {
+    std::vector<::PlanetRelief> reliefs;
+    std::vector<::PlanetAir> airs;
+    std::vector<::WorldBody> bodyRules;
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        const Body& B = bodies[i];
         Ctx bc(c.R, c.rulesJson);
         bc.P = c.P; bc.preset = c.preset; bc.model = c.model;
         if (B.moon && c.preset != "moon") { bc.P = moonP; bc.preset = "moon"; }
-        bc.seed = W.layout == "separate" && !B.moon ? sharedSeed : hash32(c.seed ^ uint32_t(bi * 0x9e3779b9u));
-        bc.seed64 = mix64(bc.seed);
-        planetClassify(bc, B.pg);
-    };
-    for (size_t i = 0; i < W.bodies.size(); ++i) if (!W.bodies[i].star) reclassify(W.bodies[i], i);
-    int repairs = 0;
-    const std::string connect = c.pstr("connect", "ground");
-    if (W.layout == "shared" && np >= 2 && connect != "none") {
-        Body& M = W.bodies[size_t(W.mainB)];
-        const spatial::CubeSphere& S = M.pg.S;
-        const int cells = S.cellCount();
-        for (int round = 0; round < 8; ++round) {
-            const int s0 = S.cellFromDir(W.starts[0].second);
-            std::vector<uint8_t> seen(static_cast<size_t>(cells), 0);
-            std::vector<int> q{s0}; seen[size_t(s0)] = 1;
-            for (size_t qi = 0; qi < q.size(); ++qi)
-                for (auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
-                    const int n = S.neighbor(q[qi], dx, dy);
-                    if (n < 0 || seen[size_t(n)] || !W.walkable(M, n)) continue;
-                    seen[size_t(n)] = 1; q.push_back(n);
-                }
-            int bad = -1;
-            for (size_t k = 1; k < W.starts.size() && bad < 0; ++k) if (!seen[size_t(S.cellFromDir(W.starts[k].second))]) bad = int(k);
-            if (bad < 0) break;
-            ++repairs;
-            // cheapest cell route (non-walkable cells cost more), then a road: smoothed heights, limited climb
-            const int t = S.cellFromDir(W.starts[size_t(bad)].second);
-            std::vector<int32_t> dist(static_cast<size_t>(cells), INT32_MAX), par(static_cast<size_t>(cells), -1);
-            using It = std::pair<int32_t, int32_t>;
-            nav::SearchFrontier<It> pq;   // SPATIUM best-first search (BestFirstSearch.h)
-            dist[size_t(s0)] = 0; pq.push({0, s0});
-            nav::runBestFirstSearch(pq, [&](const It& e) {
-                if (e.first != dist[size_t(e.second)]) return nav::SearchStep::Skip;
-                return e.second == t ? nav::SearchStep::Stop : nav::SearchStep::Expand;
-            }, [&](const It& e, auto&) {
-                const auto [dd, i] = e;
-                for (auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
-                    const int n = S.neighbor(i, dx, dy);
-                    if (n < 0) continue;
-                    const int cost = W.walkable(M, n) ? 10 : M.pg.cell[size_t(n)] == '~' ? 50 : 70;
-                    if (dd + cost < dist[size_t(n)]) { dist[size_t(n)] = dd + cost; par[size_t(n)] = i; pq.push({dist[size_t(n)], n}); }
-                }
-            });
-            std::vector<int> path;
-            for (int i = t; i >= 0; i = par[size_t(i)]) path.push_back(i);
-            std::reverse(path.begin(), path.end());
-            std::vector<int32_t> h(path.size());
-            for (size_t k = 0; k < path.size(); ++k) {
-                int64_t sum = 0; int cnt = 0;
-                for (int d = -3; d <= 3; ++d) {
-                    const int64_t j = int64_t(k) + d;
-                    if (j < 0 || j >= int64_t(path.size())) continue;
-                    sum += std::max(M.pg.cellH(path[size_t(j)]), M.pg.hasSea ? kHU / 4 : INT32_MIN / 4); ++cnt;
-                }
-                h[k] = int32_t(sum / cnt);
-            }
-            const int32_t step = M.walkRise == INT32_MAX ? INT32_MAX / 4 : std::max<int32_t>(1, M.walkRise / 3);
-            for (size_t k = 1; k < h.size(); ++k) h[k] = std::clamp(h[k], h[k - 1] - step, h[k - 1] + step);
-            for (size_t k = h.size() - 1; k-- > 0;) h[k] = std::clamp(h[k], h[k + 1] - step, h[k + 1] + step);
-            for (size_t k = 0; k < path.size(); ++k) {
-                const spatial::SphereCell sc = S.cell(path[k]);
-                for (int r = 0; r < W.symN; ++r)
-                    for (int dj = -1; dj <= 2; ++dj)
-                        for (int di = -1; di <= 2; ++di) {
-                            const int i = std::clamp(sc.x + di, 0, M.pg.N), j = std::clamp(sc.y + dj, 0, M.pg.N);
-                            int f2 = sc.face, i2 = i, j2 = j;
-                            if (r) W.cornerImage(M.pg, sc.face, i, j, r, f2, i2, j2);
-                            M.pg.setCorner(f2, i2, j2, h[k]);
-                        }
-            }
-            reclassify(M, size_t(W.mainB));
-            for (size_t k = 0; k < path.size(); ++k)   // the causeway itself is open ground (peaks / water cut through)
-                for (int r = 0; r < W.symN; ++r) {
-                    const int id = r ? S.cellFromDir(W.image(S.cellCenterDir(path[k]), r)) : path[k];
-                    if (M.pg.cell[size_t(id)] == '#' || M.pg.cell[size_t(id)] == '~') M.pg.cell[size_t(id)] = '.';
-                }
-            for (int i : path) M.occ[size_t(i)] = 2;
-        }
+        bc.seed = !shared && !B.moon ? c.seed : hash32(c.seed ^ uint32_t(i * 0x9e3779b9u));   // every world of a separate layout is the same planet
+        airs.push_back(airOf(bc));
+        if (B.moon && c.preset != "moon") for (auto& [k, v] : c.P["moonParams"].members()) bc.P.set(k, v);
+        reliefs.push_back(reliefOf(bc));
+        bodyRules.push_back(B.rules);
     }
 
     // ---- what to place: the template's player-1 kit and neutral objects, else the rules
@@ -585,102 +263,61 @@ bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
     }
     const int32_t resMul = std::clamp(c.pq("resources", kOne), 0, 8 * kOne);
 
-    // ---- reserve base cores, place the kit (every player's copy is the rotation image)
-    for (auto& [b, d] : W.starts) {
-        Body& B = W.bodies[size_t(b)];
-        const int r = std::clamp(c.pint("coreRadius", 3), 1, baseR);   // kit only; resources may sit right outside
-        for (int id = 0; id < B.pg.S.cellCount(); ++id)
-            if (arcCells(B.pg.S, B.pg.S.cellCenterDir(id), d) <= (int64_t(r) << 16) && B.occ[size_t(id)] != 2) B.occ[size_t(id)] = 3;
+    // ---- everything is made in one go: ground, starts, roads and what stands on it
+    std::vector<::FillType> types;
+    std::vector<int32_t> rich;
+    for (size_t i = 0; i < c.R.types.size(); ++i) {
+        const game::UnitType& t = c.R.types[i];
+        types.push_back({.wide = t.footprintW, .high = t.footprintH, .building = t.structure, .yard = false});
+        const Kind k = classify(c, int(i));
+        rich.push_back(k == Kind::Mine || k == Kind::Spot || k == Kind::Tree);
     }
-    auto startFace = [&](int p) { Real a, b; int f; W.bodies[size_t(W.starts[size_t(p)].first)].pg.S.faceFromDir(W.starts[size_t(p)].second, f, a, b); return f; };
-    auto placeForAll = [&](int ti, int64_t dx, int64_t dy, int owner, const Json& extra, bool core, bool ring, int nudge) {
-        // owner -100: the player's own; else neutral/hostile. Shared: rotation images; separate: same face coords on each world.
-        Body& B0 = W.bodies[size_t(W.starts[0].first)];
-        const Vec3 d1 = stepDir(B0.pg.S, startFace(0), W.starts[0].second, dx, dy);
-        if (W.layout == "shared" && W.symN > 1) return W.placeSet(B0, ti, d1, owner, extra, core, ring, nudge, np);
-        bool ok = true;
-        for (int p = 0; p < np; ++p) {
-            Body& B = W.bodies[size_t(W.starts[size_t(p)].first)];
-            const Vec3 d = W.layout == "separate" ? d1 : stepDir(B.pg.S, startFace(p), W.starts[size_t(p)].second, dx, dy);
-            World::Spot s;
-            if (!W.find(B, ti, d, core, ring, nudge, s)) { ok = false; continue; }
-            W.mark(B, ti, s);
-            W.emit(B, ti, owner == -100 ? p + 1 : owner, s, extra);
-        }
-        return ok;
-    };
-    for (auto& it : kit)
-        for (int n = 0; n < it.count; ++n) {
-            const int64_t dx = it.dx + int64_t(n % 4) * Q(4, 5), dy = it.dy + int64_t(n / 4) * Q(4, 5);
-            if (!placeForAll(it.type, dx, dy, -100, it.extra, true, false, 3)) c.warn("kit: no room for '" + c.R.types[size_t(it.type)].id + "'");
-        }
-    // near objects: template offsets, else a ring around the base
-    for (auto& [ti, s] : specs) {
-        const int nearN = int((int64_t(s.near) * resMul + kOne / 2) >> 16);
-        const int owner = int(s.extra.getInt("owner", 0));
-        Json ex = s.extra; ex.erase("owner");
-        int got = 0;
-        for (int n = 0; n < nearN; ++n) {
-            int64_t dx, dy;
-            if (n < int(s.nearOff.size())) { dx = s.nearOff[size_t(n)].first; dy = s.nearOff[size_t(n)].second; }
-            else {
-                const Real a = fromQ16(int64_t(rng.below(65536)));
-                const int64_t r = int64_t(baseR + 1 + int(rng.below(3))) << 16;
-                dx = (r * q16(fxCosTurns(a))) >> 16; dy = (r * q16(fxSinTurns(a))) >> 16;
-            }
-            bool ok = placeForAll(ti, dx, dy, owner, ex, false, true, 3);
-            for (int t = 0; !ok && t < 6; ++t) {   // blocked: try the same distance at other angles
-                const Real a = fromQ16(int64_t(rng.below(65536)));
-                const int64_t r = isqrt(((dx * dx) >> 16) + ((dy * dy) >> 16)) << 8;
-                ok = placeForAll(ti, (r * q16(fxCosTurns(a))) >> 16, (r * q16(fxSinTurns(a))) >> 16, owner, ex, false, true, 2);
-            }
-            if (ok) ++got;
-        }
-        if (got < nearN) c.warn("only " + std::to_string(got) + " of " + std::to_string(nearN) + " '" + c.R.types[size_t(ti)].id + "' near each base");
+    std::vector<::FillItem> items;
+    for (const KitItem& it : kit) items.push_back({.x = it.dx, .y = it.dy, .kind = it.type, .count = it.count});
+    std::vector<::WorldSort> sorts;
+    std::vector<::FillPlace> places;
+    std::vector<Json> extras;
+    for (const auto& [ti, spec] : specs) {
+        sorts.push_back({.kind = ti, .owner = int32_t(spec.extra.getInt("owner", 0)), .near = spec.near, .far = spec.far, .moon = spec.moon, .pole = spec.pole,
+                         .places = int32_t(places.size()), .placed = int32_t(spec.nearOff.size())});
+        for (const auto& [x, y] : spec.nearOff) places.push_back({.x = x, .y = y, .radius = 0});
+        extras.push_back(spec.extra);
+        extras.back().erase("owner");
     }
-    // far objects: random cells away from every start (sector 0 + images on the shared body; per world when separate)
-    for (auto& [ti, s] : specs) {
-        const int farN = int((int64_t(s.far) * resMul + kOne / 2) >> 16);
-        const int owner = int(s.extra.getInt("owner", 0));
-        Json ex = s.extra; ex.erase("owner");
-        Body& B0 = W.bodies[size_t(W.starts[0].first)];
-        int placed = 0;
-        for (int tries = 0; placed < farN && tries < farN * 60 + 40; ++tries) {
-            const int id = int(rng.below(uint32_t(B0.pg.S.cellCount())));
-            const Vec3 d = B0.pg.S.cellCenterDir(id);
-            if (W.layout == "shared" && W.symN > 1 && lonSector(d, W.symN) != 0) continue;
-            bool farOk = true;
-            for (auto& st : W.starts) if (st.first == W.starts[0].first && arcCells(B0.pg.S, d, st.second) < nearR + (2 << 16)) farOk = false;
-            if (!farOk) continue;
-            bool ok;
-            if (W.layout == "shared") ok = W.placeSet(B0, ti, d, owner, ex, false, true, 1, W.symN > 1 ? np : 1);
-            else {
-                ok = true;
-                std::vector<World::Spot> sp;
-                for (int p = 0; p < np && ok; ++p) { World::Spot q; ok = W.find(W.bodies[size_t(W.starts[size_t(p)].first)], ti, d, false, true, 0, q); sp.push_back(q); }
-                if (ok) for (int p = 0; p < np; ++p) { Body& B = W.bodies[size_t(W.starts[size_t(p)].first)]; W.mark(B, ti, sp[size_t(p)]); W.emit(B, ti, owner, sp[size_t(p)], ex); }
+    size_t cornerCount = 0, cellCount = 0;
+    for (const Body& B : bodies) if (!B.star) { cornerCount += size_t(6 * (B.N + 1) * (B.N + 1)); cellCount += size_t(6 * B.N * B.N); }
+    std::vector<int32_t> heights(cornerCount);
+    std::vector<uint8_t> cells(cellCount), biomes(cellCount);
+    const ::WorldPlan plan{.seed = c.seed64, .near = nearR, .riches = resMul, .moon_riches = moonMul, .players = np, .main = mainB, .turns = symN, .base = baseR,
+                           .core = std::clamp(c.pint("coreRadius", 3), 1, baseR), .shared = shared, .joined = c.pstr("connect", "ground") != "none"};
+    const auto made = fledge::detail::pick<Real>(nemi_fdg_world_make, nemi_fdg_world_make_float)(plan, listOf(bodyRules), listOf(reliefs), listOf(airs), listOf(types),
+        listOf(items), listOf(sorts), listOf(places), listOf(rich), listOf(heights), listOf(cells), listOf(biomes));
+    Json entities = Json::array();
+    std::map<std::string, int> objCount;
+    std::vector<::WorldEvent> starts;
+    std::vector<int> nearResources;
+    int repairs = 0;
+    for (const ::WorldEvent& e : std::span(made.ptr, size_t(made.len))) {
+        switch (Event(e.what)) {
+            case Event::Start: starts.push_back(e); break;
+            case Event::Put: {
+                const std::string& type = c.R.types[size_t(e.kind)].id;
+                Json thing = Json::object();
+                thing.set("type", Json::string(type));
+                thing.set("owner", Json::number(int64_t(e.owner)));
+                thing.set("at", atOf(bodies[size_t(e.body)].id, e));
+                for (auto& [k, v] : (e.from < 0 ? kit[size_t(-1 - e.from)].extra : extras[size_t(e.from)]).members()) thing.set(k, v);
+                entities.push(thing);
+                objCount[type]++;
+                break;
             }
-            if (ok) ++placed;
-        }
-        // poles (fixed points of the rotation): shared objects for everybody
-        for (int q = 0; q < s.pole; ++q) {
-            Vec3 pole{Real{}, Real::fromInt(q % 2 ? -1 : 1), Real{}};
-            W.placeSet(B0, ti, pole, owner, ex, false, true, 2, 1);
+            case Event::NoRoom: c.warn("kit: no room for '" + c.R.types[size_t(e.kind)].id + "'"); break;
+            case Event::Few: c.warn("only " + std::to_string(e.from) + " of " + std::to_string(e.more) + " '" + c.R.types[size_t(e.kind)].id + "' near each base"); break;
+            case Event::Repairs: repairs = e.from; break;
+            case Event::Riches: nearResources.push_back(e.from); break;
         }
     }
-    // moons: resource-rich (moonResources x the template's moon objects), scattered
-    for (size_t bi = 0; bi < W.bodies.size(); ++bi) {
-        Body& B = W.bodies[bi];
-        if (!B.moon) continue;
-        for (auto& [ti, s] : specs) {
-            const int n = int((int64_t(std::max(s.moon, 0)) * moonMul * resMul / kOne + kOne / 2) >> 16);
-            Json ex = s.extra; ex.erase("owner");
-            for (int k = 0, tries = 0; k < n && tries < n * 40 + 20; ++tries) {
-                World::Spot sp;
-                if (W.find(B, ti, B.pg.S.cellCenterDir(int(rng.below(uint32_t(B.pg.S.cellCount())))), false, true, 1, sp)) { W.mark(B, ti, sp); W.emit(B, ti, 0, sp, ex); ++k; }
-            }
-        }
-    }
+    if (int(starts.size()) != np) { if (err) *err = "generate: the world could not be made"; return false; }
 
     // ---- write the map
     Json out = Json::object();
@@ -690,13 +327,7 @@ bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
         Json pj = p < int(map["players"].size()) ? map["players"][size_t(p)] : Json::object();
         if (!pj.has("name")) pj.set("name", Json::string("Player " + std::to_string(p + 1)));
         if (!pj.has("team")) pj.set("team", Json::number(int64_t(p + 1)));
-        Body& B = W.bodies[size_t(W.starts[size_t(p)].first)];
-        int f; Real a, b;
-        B.pg.S.faceFromDir(W.starts[size_t(p)].second, f, a, b);
-        Json at = Json::object();
-        at.set("body", Json::string(B.id)); at.set("face", Json::number(int64_t(f)));
-        at.set("x", Json::numberText(fmtQ16(q16(a)))); at.set("y", Json::numberText(fmtQ16(q16(b))));
-        pj.set("start", at);
+        pj.set("start", atOf(bodies[size_t(starts[size_t(p)].body)].id, starts[size_t(p)]));
         players.push(pj);
     }
     for (auto& [k, v] : map.members()) {
@@ -706,53 +337,48 @@ bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
     }
     out.set("players", players);
     Json world = Json::object();
-    Json bodies = Json::array();
-    for (size_t i = 0; i < W.bodies.size(); ++i) {
-        Body& B = W.bodies[i];
+    Json bodyList = Json::array();
+    size_t cornerAt = 0, cellAt = 0;
+    for (const Body& B : bodies) {
         Json b = B.def;
         b.erase("generate");
         if (!B.star) {
             Ctx bc(c.R, c.rulesJson);
             bc.layerIds = c.layerIds;
-            planetWrite(bc, B.pg, b);
+            PlanetGround ground(B.N);
+            std::copy_n(heights.begin() + int64_t(cornerAt), ground.hc.size(), ground.hc.begin());
+            std::copy_n(cells.begin() + int64_t(cellAt), ground.cell.size(), ground.cell.begin());
+            std::copy_n(biomes.begin() + int64_t(cellAt), ground.biome.size(), ground.biome.begin());
+            cornerAt += ground.hc.size();
+            cellAt += ground.cell.size();
+            planetWrite(bc, ground, b);
         }
-        bodies.push(b);
+        bodyList.push(b);
     }
-    world.set("bodies", bodies);
-    world.set("start", Json::string(W.bodies[size_t(W.starts.empty() ? W.mainB : W.starts[0].first)].id));
+    world.set("bodies", bodyList);
+    world.set("start", Json::string(bodies[size_t(starts[0].body)].id));
     for (auto& [k, v] : tw.members()) if (k != "bodies" && k != "start") world.set(k, v);
     out.set("world", world);
-    out.set("entities", W.entities);
+    out.set("entities", entities);
 
     // ---- fairness: the engine's own pathfinder on the generated map
     Json g = Json::object();
     g.set("preset", Json::string(c.preset));
     g.set("seed", Json::number(int64_t(req.seed & 0x7fffffffffffffffull)));
     g.set("players", Json::number(int64_t(np)));
-    g.set("layout", Json::string(W.layout));
-    g.set("symmetry", Json::string(W.symN > 1 ? (W.exact ? "polar-exact" : "polar") : "none"));
+    g.set("layout", Json::string(layout));
+    g.set("symmetry", Json::string(symN > 1 ? (symN == 2 || symN == 4 ? "polar-exact" : "polar") : "none"));
     g.set("repairs", Json::number(int64_t(repairs)));
     Json counts = Json::object();
-    for (auto& [k, v] : W.objCount) counts.set(k, Json::number(int64_t(v)));
+    for (auto& [k, v] : objCount) counts.set(k, Json::number(int64_t(v)));
     g.set("objects", counts);
     {   // resources within nearRadius of each start (equalised by symmetry; reported for every layout)
         Json nr = Json::array();
-        std::vector<int> per(static_cast<size_t>(np), 0);
-        for (auto& e : W.entities.items()) {
-            const int ti = c.R.findType(e.getStr("type"));
-            const Kind k = classify(c, ti);
-            if (k != Kind::Mine && k != Kind::Spot && k != Kind::Tree) continue;
-            const int b = [&] { for (size_t i = 0; i < W.bodies.size(); ++i) if (W.bodies[i].id == e["at"].getStr("body")) return int(i); return -1; }();
-            if (b < 0) continue;
-            const Vec3 d = W.bodies[size_t(b)].pg.S.dirFromFace(int(e["at"].getInt("face")), e["at"].getFx("x"), e["at"].getFx("y"));
-            for (int p = 0; p < np; ++p)
-                if (W.starts[size_t(p)].first == b && arcCells(W.bodies[size_t(b)].pg.S, d, W.starts[size_t(p)].second) <= nearR) per[size_t(p)]++;
-        }
-        for (int v : per) nr.push(Json::number(int64_t(v)));
+        for (int v : nearResources) nr.push(Json::number(int64_t(v)));
         g.set("nearResources", nr);
-        if (np > 1 && *std::min_element(per.begin(), per.end()) != *std::max_element(per.begin(), per.end())) c.warn("resources near the starts differ: " + nr.dump(-1));
+        if (np > 1 && *std::min_element(nearResources.begin(), nearResources.end()) != *std::max_element(nearResources.begin(), nearResources.end())) c.warn("resources near the starts differ: " + nr.dump(-1));
     }
-    if (W.layout == "shared" && np >= 2) {
+    if (shared && np >= 2) {
         Json probe = out;
         probe.erase("generated");
         SimConfig cfg;
@@ -807,7 +433,7 @@ bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
             g.set("pathSpread", Json::number(spread));
             if (spread > c.pint("maxPathSpread", 150)) c.warn("path distances to the nearest rival differ by " + std::to_string(spread / 10) + "%");
         }
-    } else if (W.layout == "separate") {
+    } else if (!shared) {
         bool orbit = false;
         for (auto& t : c.R.types) if (t.layer & game::kLayerOrbit) orbit = true;
         if (!orbit) c.warn("separate worlds but no orbit-layer unit in the rules: players cannot reach each other");

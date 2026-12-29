@@ -33,13 +33,21 @@ fn _turned(m: MapFold, k: int, x, y: long) -> MapPlace {
 }
 
 fn _turned_by[T: real.Real](k, n: int, x, y: long, one: T) -> MapPlace {
-	let turn = real.ratio(one, k, n)
+	return _turned_to(real.ratio(one, k, n), x, y)
+}
+
+// A place turned about 0, and the direction to it; 65536 is a whole turn.
+fn turned(m: MapFold, turn, x, y: long) -> MapPlace {
+	if m.exact { return _turned_to(real.from_steps(real.Fix { raw: 0 }, turn), x, y) }
+	return _turned_to(real.from_steps(real.Float { v: 0.0 }, turn), x, y)
+}
+fn _turned_to[T: real.Real](turn: T, x, y: long) -> MapPlace {
 	let c = real.steps(real.cosine(turn))
 	let s = real.steps(real.sine(turn))
 	return MapPlace { x: (x*c-y*s)>>16, y: (x*s+y*c)>>16 }
 }
 
-fn _bearing(m: MapFold, x, y: long) -> long {
+fn bearing(m: MapFold, x, y: long) -> long {
 	if m.exact { return real.steps(real.bearing(real.Fix { raw: y }, real.Fix { raw: x })) }
 	let one = real.Float { v: 0.0 }
 	return real.steps(real.bearing(real.from_steps(one, y), real.from_steps(one, x)))
@@ -82,7 +90,7 @@ fn part_of(m: MapFold, p: MapPlace) -> int {
 		if x>=0&&y<0 { return 1 }
 		return x>0 ? 2 : 3
 	}
-	let turn = _bearing(m, x, y)+32768 // part 0 begins on the left
+	let turn = bearing(m, x, y)+32768 // part 0 begins on the left
 	return min(int((turn>=65536 ? turn-65536 : max(turn, 0))*m.n/65536), m.n-1)
 }
 
