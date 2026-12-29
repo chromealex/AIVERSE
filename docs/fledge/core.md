@@ -129,6 +129,7 @@ Vegetation, C++ / Fledge, gcc -O2, ms: 4,000 patches of grass 274 / 265; 400 roc
 `sea_floor.fdg` (the bed around the eye) and `sea_look.fdg` (what the shaders are told): `prepare` of 2,120 frames, C++ / Fledge, gcc, 7.8 / 7.4 s with a
 ground that costs most of it.
 
+`strata_gpu_rows.fdg` writes a STRATA model as the kernels of the graphics card read it (`packGpuMetadata`).
 `strata_cull.fdg`, `strata_mask.fdg` and `strata_scene_tree.fdg` choose clusters of STRATA on the device, make the mask that skips instances, and keep the
 trees for it from frame to frame (`engine/render/StrataGpuCulling.cpp` has the rows and kernels; `StrataSpatialSnapshotGpu.h` and `StrataSpatialBatchMask.h`
 only know whose scene it is). 1.8 million random operations in 1,500 runs with refused uploads, dispatches and buffers: every buffer, upload, kernel, number

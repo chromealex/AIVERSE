@@ -161,7 +161,11 @@
   "third_party/ufbx/ufbx.c",
   "third_party/ufbx/ufbx.h",
   "tools/importers/unity_materials/fbxinfo.py",
-  "tools/vivid-creator/README.md"
+  "tools/vivid-creator/README.md",
+  "engine/fledge/post_traced.fdg",
+  "engine/render/fledge/RayGiven.h",
+  "engine/render/QualityGovernor.h",
+  "docs/agent-handoffs/fledge-passes-prisma-traced.md"
  ],
  "traits": {
   "editable": false,

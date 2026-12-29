@@ -3,6 +3,7 @@
 // structure-destruction library. Coordinates are building-local. The world
 // owner must transform and atomically publish the final collider delta before
 // committing the candidate. No GPU, ECS, physics or navigation side effects.
+#include "engine/buildings/BuildingRules.h"
 #include "engine/toolkit/BuildingStructureGraph.h"
 #include "engine/core/Archive.h"
 #include "engine/core/Hash.h"
@@ -26,35 +27,9 @@ inline mechanics::StructureConfig config(BuildingSupportMode mode){
     return c;
 }
 inline Real mm(float n){return Real::fromRatio(int64_t(std::llround(double(n)*1000.)),1000);}
-inline world::Bounds bounds(const BuildingGraphSolid& s){
-    return {{mm(s.x0),mm(s.y0),mm(s.z0)},{mm(s.x1),mm(s.y1),mm(s.z1)}};
-}
 inline bool same(const world::Bounds& a,const world::Bounds& b){return a.min==b.min&&a.max==b.max;}
-inline bool supportedPart(BuildingGraphPart p){
-    return p==BuildingGraphPart::Floor||p==BuildingGraphPart::Wall||p==BuildingGraphPart::Trim||
-        p==BuildingGraphPart::Roof||p==BuildingGraphPart::WindowPane||p==BuildingGraphPart::Partition;
-}
-inline bool loadBearing(BuildingGraphPart p){
-    return p==BuildingGraphPart::Floor||p==BuildingGraphPart::Wall||p==BuildingGraphPart::Roof;
-}
-inline int split(Real span){return span>=Real::fromRatio(3,1)?3:span>=Real::fromRatio(12,10)?2:1;}
-inline mechanics::StructurePiece piece(const BuildingGraphSolid& s,int64_t id){
-    mechanics::StructurePiece p;p.id=id;p.box=bounds(s);
-    const auto size=p.box.max-p.box.min;
-    p.anchored=s.part==BuildingGraphPart::Floor&&p.box.min.y<=mm(.001f);
-    switch(s.part){
-        case BuildingGraphPart::WindowPane:p.health=18;p.armor=0;break;
-        case BuildingGraphPart::Wall:p.health=120;p.armor=8;p.fractureThreshold=65;break;
-        case BuildingGraphPart::Floor:p.health=180;p.armor=12;p.fractureThreshold=90;break;
-        case BuildingGraphPart::Roof:p.health=140;p.armor=8;p.fractureThreshold=70;break;
-        case BuildingGraphPart::Partition:p.health=75;p.armor=3;p.fractureThreshold=40;break;
-        default:p.health=60;p.armor=3;break;
-    }
-    if(p.fractureThreshold){
-        p.fractureX=split(size.x);p.fractureY=split(size.y);p.fractureZ=split(size.z);
-    }
-    return p;
-}
+inline bool supportedPart(BuildingGraphPart p){return rules::breaking(uint8_t(p))!=0;}
+inline bool loadBearing(BuildingGraphPart p){return rules::breaking(uint8_t(p))==2;}
 } // namespace buildingDestructionDetail
 
 struct BuildingDestructionSource {
@@ -89,19 +64,16 @@ inline bool validBuildingDestruction(const BuildingDestructionState& s){
 inline std::set<int64_t> buildingSupportedPieces(const lib::mechanics::StructureState& state,
     const std::map<int64_t,BuildingDestructionSource>& sources,Real tolerance=Real::fromRatio(1,20)){
     using namespace buildingDestructionDetail;
-    auto transmits=[&](const lib::mechanics::StructurePiece& p){
-        const auto it=sources.find(p.id);return it!=sources.end()&&loadBearing(it->second.part);
-    };
-    return lib::mechanics::supportedPieces(state,tolerance,transmits,
-        [&](const auto& a,const auto& b,Real tol){
-            if(!transmits(a))return false;
-            if(transmits(b))return lib::mechanics::touching(a.box,b.box,tol);
-            // Authored window glass has a .06m inset, so attach terminal
-            // finishes to nearby load-bearing faces with a .12m tolerance.
-            const auto it=sources.find(b.id);
-            if(it==sources.end())return false;
-            return lib::mechanics::touching(a.box,b.box,Real::fromRatio(12,100));
-        });
+    std::vector<world::Bounds> boxes;std::vector<uint8_t> kinds;
+    boxes.reserve(state.pieces.size());kinds.reserve(state.pieces.size());
+    for(const auto& [id,p]:state.pieces){
+        (void)id;const auto it=sources.find(p.id);const bool known=it!=sources.end(),bears=known&&loadBearing(it->second.part);
+        boxes.push_back(p.box);kinds.push_back(uint8_t((known?4:0)+(bears?2:0)+(bears&&p.anchored?1:0)));
+    }
+    const auto marks=rules::staysUp(boxes,kinds,tolerance);
+    std::set<int64_t> out;auto mark=marks.begin();
+    for(const auto& [id,p]:state.pieces){(void)id;if(*mark++)out.insert(out.end(),p.id);}
+    return out;
 }
 inline bool extendBuildingDestructionLineage(std::map<int64_t,BuildingDestructionSource>& sources,
     const lib::mechanics::StructureReport& report){
@@ -135,12 +107,19 @@ inline std::optional<BuildingDestructionState> beginBuildingDestruction(
             return fail("Live aperture or vertical-core ownership is not integrated with destruction");
     BuildingDestructionState state;state.initialCount=uint32_t(graph.solids.size());state.supportMode=mode;
     Hasher hash;hash.str("aiverse.building.destruction.v2");hash.u32(state.initialCount);hash.u32(uint32_t(mode));
-    for(size_t i=0;i<graph.solids.size();++i){
-        const auto& solid=graph.solids[i];
+    std::vector<uint8_t> parts;std::vector<float> corners;
+    for(const auto& solid:graph.solids){
         if(!supportedPart(solid.part)||solid.roofTop[0]>=0.f||solid.collisionOnly||
            solid.furnitureIndex!=UINT32_MAX)return fail("Unsupported building solid for destruction");
+        parts.push_back(uint8_t(solid.part));corners.insert(corners.end(),{solid.x0,solid.y0,solid.z0,solid.x1,solid.y1,solid.z1});
+    }
+    std::vector<world::Bounds> boxes(parts.size());std::vector<rules::Piece> pieces(parts.size());
+    rules::breakable(parts,corners,boxes,pieces);
+    for(size_t i=0;i<graph.solids.size();++i){
+        const auto& solid=graph.solids[i];
         const int64_t id=int64_t(i+1);
-        const auto p=piece(solid,id);
+        const auto& w=pieces[i];
+        const lib::mechanics::StructurePiece p{id,boxes[i],w.health,w.armour,w.anchored!=0,w.x,w.y,w.z,w.threshold};
         if(!lib::mechanics::addPiece(state.structure,p))return fail("Invalid quantized destruction piece");
         state.sources.emplace(id,BuildingDestructionSource{id,solid.part,solid.featureIndex});
         hash.i64(id);hash.u32(uint32_t(solid.part));hash.u32(solid.featureIndex);

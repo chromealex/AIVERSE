@@ -14,6 +14,7 @@ use geometry/exact
 use exports/actors as _actors
 use exports/apps as _apps
 use exports/bench as _bench
+use exports/live as _live
 use exports/clients as _clients
 use exports/core as _core
 use exports/gfx as _gfx
@@ -39,6 +40,7 @@ use exports/view_cloud as _view_cloud
 use exports/view_cues as _view_cues
 use exports/view_emitters as _view_emitters
 use exports/view_playback as _view_playback
+use exports/view_entities as _view_entities
 use exports/view_graph_pool as _view_graph_pool
 use exports/view_show as _view_show
 use exports/view_shores as _view_shores

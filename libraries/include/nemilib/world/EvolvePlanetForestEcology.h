@@ -119,15 +119,9 @@ inline std::optional<PlanetForestEcologyOutcome> advancePlanetForestEcology(
             if(crown.id==id||crown.body!=bodies.at(id))continue;
             consume();
             const auto d=surface.groundDist(ground.at(id),crown.pos);
-            if(d>=Real::fromRatio(crown.radius,100))continue;
-            const auto cm=(d*100).toInt();
-            const uint64_t r2=uint64_t(crown.radius)*crown.radius;
-            const auto closeness=uint32_t((r2-uint64_t(cm*cm))*1000/r2);
             const auto top=int64_t(plant.anchor.plantedHeightCm)+int64_t(plant.anchor.roots.radiusCm)*
                 (plant.anchor.roots.habit==PlantHabit::Tree?6ll:2ll);
-            const uint32_t strength=crown.habit==PlantHabit::Tree?650u:300u;
-            blocked=std::min<uint32_t>(900,blocked+uint32_t(uint64_t(closeness)*strength*
-                (crown.top>=top?1000u:300u)/1000000ull));
+            blocked=std::min<uint32_t>(900,blocked+fledge::crownShade<Real>(crown.radius,d,crown.habit==PlantHabit::Tree,crown.top>=top));
         }
         return uint32_t(uint64_t(sun)*(1000-blocked)/1000);
     };
@@ -137,11 +131,8 @@ inline std::optional<PlanetForestEcologyOutcome> advancePlanetForestEcology(
         const auto frame=wp::surfaceFrame(&surface,ground.at(id));
         if(!frame)return {};
         const auto radius=surface.bodies[size_t(frame->body)].radius;
-        const auto tangent=frame->east*Real::fromRatio(dx,100)+frame->south*Real::fromRatio(dz,100);
-        const auto length=tangent.length();
-        if(length<=Real{}||radius<=Real{}||length>=radius*spatial::kFxTwoPi/4)return {};
-        const auto turns=length/(radius*spatial::kFxTwoPi);
-        const auto dir=fxNormalize(frame->up*fxCosTurns(turns)+(tangent/length)*fxSinTurns(turns));
+        const std::array<Vec3,3> axes{frame->up,frame->east,frame->south};Vec3 dir;
+        if(!fledge::seedLands<Real>(fledge::inPlace<const Real,9>(axes),radius,dx,dz,fledge::inPlace<Real,3>(dir)))return {};
         const auto point=surface.project(game::Surface::anchor(frame->body)+dir*radius);
         const auto resolved=wp::surfaceFrame(&surface,point);
         if(!resolved||resolved->body!=frame->body)return {};

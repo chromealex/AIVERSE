@@ -3,10 +3,12 @@
 // inhabitants. This portable state machine does NOT move an actor, operate
 // a renderer, or mutate ECS/PHYSIS. Owners execute Walk/TraverseStairs and
 // report arrival; elevator commands target the BuildingLiftController.
+// The rules are in Fledge: engine/fledge/building_steps.fdg.
 // No implicit teleport when a vertical room edge appears in the graph.
 #include "BuildingCirculationRuntime.h"
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,6 +30,13 @@ struct BuildingRouteCommand {
     std::string error;
 };
 
+namespace routeRules {
+std::string fault(const BuildingRoomRoute&,const BuildingStructureGraph&,const std::string& room);  // empty: it can be gone from there
+std::optional<uint32_t> lift(const std::string& edge,const BuildingStructureGraph&);
+BuildingRoutePhase first(BuildingRouteAction);
+BuildingRoutePhase pump(BuildingRoutePhase,uint32_t fromFloor,uint32_t toFloor,BuildingLiftController&);
+}
+
 class BuildingRouteExecutor {
 public:
     void reset(){
@@ -41,37 +50,12 @@ public:
         // A new plan must not discard a passenger reservation in flight.
         if(boarded_)return false;
         reset();
-        if(!route.reachable||currentRoom.empty()||!graph||!room(graph,currentRoom)){
-            block("Route is not reachable or building graph is invalid");
-            return false;
-        }
-        std::string expected=currentRoom;
-        for(const auto& step:route.steps){
-            if(step.fromRoom!=expected){
-                block("Route edge is not continuous: "+step.edgeId);
-                return false;
-            }
-            const auto* edge=findEdge(graph,step.edgeId);
-            if(!edge||!room(graph,step.toRoom)||
-               !((edge->from==step.fromRoom&&edge->to==step.toRoom)||
-                 (edge->to==step.fromRoom&&edge->from==step.toRoom)))
-                return block("Route connection does not join the requested rooms");
-            if(step.action==BuildingRouteAction::RequestLift){
-                if(edge->kind!=BuildingConnectionKind::Elevator||
-                   !parseLiftFeature(edge->id,graph,liftFeature_))
-                    return block("Route references an invalid lift connection");
-            }else if(step.action==BuildingRouteAction::ClimbStairs){
-                if(edge->kind!=BuildingConnectionKind::Stair)
-                    return block("Route has a non-stair stair action");
-            }else if(step.action!=BuildingRouteAction::WalkThrough||
-                     edge->kind!=BuildingConnectionKind::Passage){
-                return block("Route has an unsupported movement action");
-            }
-            expected=step.toRoom;
-        }
+        std::string why=route.reachable&&graph?routeRules::fault(route,graph,currentRoom):
+            "Route is not reachable or building graph is invalid";
+        if(!why.empty())return block(std::move(why));
         route_=route;index_=0;
         phase_=route_.steps.empty()?BuildingRoutePhase::Completed:
-            phaseForStep(route_.steps.front());
+            routeRules::first(route_.steps.front().action);
         return true;
     }
 
@@ -97,16 +81,16 @@ public:
             const auto* edge=findEdge(graph,step.edgeId);
             const auto* from=edge?room(graph,step.fromRoom):nullptr;
             const auto* to=edge?room(graph,step.toRoom):nullptr;
-            uint32_t feature=UINT32_MAX;
-            if(!from||!to||!parseLiftFeature(step.edgeId,graph,feature)){
+            const auto feature=from&&to?routeRules::lift(step.edgeId,graph):std::nullopt;
+            if(!feature){
                 block("Lift edge or floor metadata is invalid");
                 out.phase=phase_;out.error=error_;out.terminal=true;
                 return out;
             }
-            out.liftFeature=feature;
+            out.liftFeature=*feature;
             out.fromFloor=from->floor;
             out.toFloor=to->floor;
-            liftFeature_=feature;fromFloor_=from->floor;toFloor_=to->floor;
+            liftFeature_=*feature;fromFloor_=from->floor;toFloor_=to->floor;
         }
         return out;
     }
@@ -139,40 +123,11 @@ public:
             block("Lift is missing or offline");
             return true;
         }
-        auto& lift=found->second;
-        switch(phase_){
-          case BuildingRoutePhase::CallLift:
-            if(lift.readyAt(cmd.fromFloor))
-                phase_=BuildingRoutePhase::BoardLift;
-            else if(lift.call(cmd.fromFloor))
-                phase_=BuildingRoutePhase::WaitLift;
-            else return false; // occupied cabin: wait until it can be called
-            return true;
-          case BuildingRoutePhase::WaitLift:
-            if(lift.readyAt(cmd.fromFloor)){
-                phase_=BuildingRoutePhase::BoardLift;
-                return true;
-            }
-            return false;
-          case BuildingRoutePhase::BoardLift:
-            // Reaches BoardLift only after an owner-confirmed physical
-            // approach to the cabin. Boarding must be acknowledged
-            // externally; room graph access is not spatial proof.
-            return false;
-          case BuildingRoutePhase::SelectDestination:
-            if(lift.requestDestination(cmd.toFloor)){
-                phase_=BuildingRoutePhase::RidingLift;
-                return true;
-            }
-            return false;
-          case BuildingRoutePhase::RidingLift:
-            if(lift.readyAt(cmd.toFloor)){
-                phase_=BuildingRoutePhase::DisembarkLift;
-                return true;
-            }
-            return false;
-          default:return false;
-        }
+        // Boarding and leaving must be acknowledged externally; room graph
+        // access is not spatial proof, so those phases stay as they are.
+        const auto now=phase_;
+        phase_=routeRules::pump(now,cmd.fromFloor,cmd.toFloor,found->second);
+        return phase_!=now;
     }
 
     // Host must call only once a gameplay actor has reached the real lift
@@ -221,41 +176,11 @@ private:
         for(const auto& edge:graph.connections)if(edge.id==id)return &edge;
         return nullptr;
     }
-    static bool parseLiftFeature(const std::string& id,
-                                 const BuildingStructureGraph& graph,
-                                 uint32_t& feature){
-        // Avoid parsing arbitrary network-provided strings into actions:
-        // a valid vertical edge must match a generated lift socket ID.
-        if(id.rfind("vertical/",0)!=0)return false;
-        const size_t slash=id.find('/',9);
-        if(slash==std::string::npos)return false;
-        const auto token=id.substr(9,slash-9);
-        if(token.empty()||token.size()>7)return false;
-        uint32_t value=0;
-        for(char c:token){
-            if(c<'0'||c>'9')return false;
-            value=value*10u+uint32_t(c-'0');
-        }
-        const std::string socketId="lift/"+id.substr(9);
-        bool found=false;
-        for(const auto& socket:graph.sockets)
-            if(socket.id==socketId&&socket.kind==BuildingFeatureKind::Elevator)
-                found=true;
-        if(!found)return false;
-        feature=value;return true;
-    }
-    static BuildingRoutePhase phaseForStep(const BuildingRouteStep& step){
-        if(step.action==BuildingRouteAction::ClimbStairs)
-            return BuildingRoutePhase::TraverseStairs;
-        if(step.action==BuildingRouteAction::RequestLift)
-            return BuildingRoutePhase::CallLift;
-        return BuildingRoutePhase::Walk;
-    }
     void nextStep(){
         ++index_;liftFeature_=UINT32_MAX;
         if(index_>=route_.steps.size())
             phase_=BuildingRoutePhase::Completed;
-        else phase_=phaseForStep(route_.steps[index_]);
+        else phase_=routeRules::first(route_.steps[index_].action);
     }
     bool block(std::string why){
         phase_=BuildingRoutePhase::Blocked;

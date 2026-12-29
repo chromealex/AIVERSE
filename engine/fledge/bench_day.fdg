@@ -1,0 +1,159 @@
+// Times of day of a walk in renderbench: what scene.json gives, and the way from one look to the next.
+use gi_bounce
+use json_tree as tree
+use math
+use model_draft
+
+// Where the numbers of a look are: the fields of TimeOfDayState (apps/renderbench/WalkTimeOfDay.h) one after another.
+const SUN_DIRECTION = 0
+const SUN_COLOR = 3
+const SKY_COLOR = 6
+const GROUND_COLOR = 9
+const FOG_COLOR = 12
+const CLEAR_COLOR = 15
+const SUN_INTENSITY = 18
+const NIGHT_GLOW = 19
+const SKY_SUN = 20
+const SKY_COVERAGE = 21
+const SKY_HAZE = 22
+const VOLUME_DENSITY = 23
+const VOLUME_TINT = 24
+const VOLUME_AMBIENT = 27
+const GI = 30
+const SIZE = 41
+
+fn _wrong(what: str) -> str = "walk.timeOfDay: "+what
+
+fn _at(v: [f32], i: int) -> vec3 = vec3(v[i], v[i+1], v[i+2])
+
+fn _set(v: [f32], i: int, x: vec3) {
+	v[i] = x.x
+	v[i+1] = x.y
+	v[i+2] = x.z
+}
+
+fn _three(from: tree.Tree, name: str, what: str, out: [f32], at: int) -> bool! {
+	let j = tree.part(from, name)
+	if j.kind==tree.NOTHING { return true }
+	if j.kind!=tree.LIST||len(j.items)!=3 { fail(_wrong(what+" must be [x, y, z]")) }
+	for i in 0..3 {
+		out[at+i] = j.items[i].kind==tree.NUMBER ? f32(tree.number_of(j.items[i])) : f32(0.0)
+	}
+	for i in 0..3 {
+		if out[at+i]-out[at+i]!=0.0 { fail(_wrong(what+" is not finite")) }
+	}
+	return true
+}
+
+fn _one(from: tree.Tree, name, what: str, other, low, high: f32) -> f32! {
+	let j = tree.part(from, name)
+	if j.kind==tree.NOTHING { return other }
+	let v = j.kind==tree.NUMBER ? f32(tree.number_of(j)) : other
+	if v-v!=0.0||v<low||v>high { fail(_wrong(what+" out of range")) }
+	return v
+}
+
+// `base` is the look of the scene, which gives what a preset leaves out. The numbers: seconds of a change, the preset it starts with or -1, then
+// for each preset its key and its look. The texts: id and label of each.
+fn load(text: str, base: [f32], texts: [str]) -> [f32]! {
+	let t = tree.read(text)?
+	if t.kind!=tree.OBJECT { fail("walk.timeOfDay must be an object or a file name") }
+	let out: [f32] = [_one(t, "blendSeconds", "blendSeconds", 1.5, 0.0, 30.0)?, -1.0]
+	let list = tree.part(t, "presets")
+	let first = tree.text_of(t, "start", "")
+	if list.kind!=tree.LIST { return out }
+	for n in 0..len(list.items) {
+		let p = list.items[n]
+		let id = tree.text_of(p, "id", "")
+		if id=="" { fail(_wrong("every preset needs an id")) }
+		push(texts, id)
+		push(texts, tree.text_of(p, "label", id))
+		let usual = f32(n+1)
+		let key = _one(p, "key", "key", usual, 0.0, 9.0)?
+		let s = base[0..SIZE]
+		_three(p, "sunDirection", "sunDirection", s, SUN_DIRECTION)?
+		let sun = _at(s, SUN_DIRECTION)
+		if dot(sun, sun)<0.00000001 { fail(_wrong("zero sunDirection")) }
+		_set(s, SUN_DIRECTION, model_draft.unit(sun))
+		_three(p, "sunColor", "sunColor", s, SUN_COLOR)?
+		s[SUN_INTENSITY] = _one(p, "sunIntensity", "sunIntensity", base[SUN_INTENSITY], 0.0, 100.0)?
+		_three(p, "skyColor", "skyColor", s, SKY_COLOR)?
+		_three(p, "groundColor", "groundColor", s, GROUND_COLOR)?
+		_three(p, "fogColor", "fogColor", s, FOG_COLOR)?
+		_three(p, "clearColor", "clearColor", s, CLEAR_COLOR)?
+		s[NIGHT_GLOW] = _one(p, "nightGlow", "nightGlow", base[NIGHT_GLOW], 0.0, 10.0)?
+		let sky = tree.part(p, "physicalSky")
+		s[SKY_SUN] = _one(sky, "sunRadiance", "physicalSky.sunRadiance", base[SKY_SUN], 0.0, 100.0)?
+		s[SKY_COVERAGE] = _one(sky, "coverage", "physicalSky.coverage", base[SKY_COVERAGE], 0.0, 1.0)?
+		s[SKY_HAZE] = _one(sky, "haze", "physicalSky.haze", base[SKY_HAZE], 0.0, 0.002)?
+		let air = tree.part(p, "volumetricLight")
+		s[VOLUME_DENSITY] = _one(air, "density", "volumetricLight.density", base[VOLUME_DENSITY], 0.0, 1.0)?
+		_three(air, "tint", "volumetricLight.tint", s, VOLUME_TINT)?
+		_three(air, "ambient", "volumetricLight.ambient", s, VOLUME_AMBIENT)?
+		let gi = tree.part(p, "dynamicGI")
+		_set(s, GI, _at(s, SUN_DIRECTION))
+		_three(gi, "sunColor", "dynamicGI.sunColor", s, GI+3)?
+		s[GI+6] = _one(gi, "sunIntensity", "dynamicGI.sunIntensity", base[GI+6], 0.0, 100.0)?
+		_three(gi, "skyColor", "dynamicGI.skyColor", s, GI+7)?
+		s[GI+10] = _one(gi, "skyIntensity", "dynamicGI.skyIntensity", base[GI+10], 0.0, 100.0)?
+		if !gi_bounce.good_sky(gi_bounce.GiSky { sun_way: _at(s, GI), sun_color: _at(s, GI+3), sky_color: _at(s, GI+7), sun: s[GI+6], sky: s[GI+10] }) { fail(_wrong("invalid dynamicGI values in "+id)) }
+		if id==first { out[1] = f32(n) }
+		push(out, floor(key))
+		for x in s { push(out, x) }
+	}
+	return out
+}
+
+// The look between two, `x` of the way in time: slow at both ends. Bounced light is given once for a change and does not go along.
+fn mixed(a, b: [f32], x: f32, out: [f32]) {
+	let t: f32 = x*x*(3.0-2.0*x)
+	for i in 0..GI { out[i] = a[i]+(b[i]-a[i])*t }
+	for i in GI..SIZE { out[i] = b[i] }
+	// Opposite directions would pass through zero: the last one holds then.
+	let d = _at(out, SUN_DIRECTION)
+	_set(out, SUN_DIRECTION, dot(d, d)>0.000001 ? model_draft.unit(d) : _at(b, SUN_DIRECTION))
+}
+
+fn _plain() -> [f32] {
+	let s: [f32] = []
+	for i in 0..SIZE { push(s, 0.5) }
+	return s
+}
+
+fn _said(text: str) -> str {
+	let texts: [str] = []
+	match load(text, _plain(), texts) {
+		ok(list) => { return join(texts, " ") }
+		err(e) => { return e }
+	}
+}
+
+test "times of day keep what they leave out, and say what is wrong" {
+	let texts: [str] = []
+	match load("{\"start\":\"night\",\"presets\":[{\"id\":\"day\",\"label\":\"Day\"},{\"id\":\"night\",\"key\":4,\"sunIntensity\":0.25,\"sunDirection\":[0,2,0]}]}", _plain(), texts) {
+		ok(v) => {
+			assert len(v)==2+2*(SIZE+1)&&v[0]==1.5&&v[1]==1.0&&v[2]==1.0&&v[3+SKY_HAZE]==0.5
+			let night = v[3+SIZE..len(v)]
+			assert night[0]==4.0&&night[1+SUN_INTENSITY]==0.25&&night[2]==1.0&&night[1+GI+1]==1.0
+		}
+		err(e) => { assert e=="" }
+	}
+	assert join(texts, " ")=="day Day night night"
+	assert _said("[]")=="walk.timeOfDay must be an object or a file name"&&_said("{\"presets\":[{}]}")=="walk.timeOfDay: every preset needs an id"
+	assert _said("{\"presets\":[{\"id\":\"a\",\"sunDirection\":[0,0,0]}]}")=="walk.timeOfDay: zero sunDirection"
+	assert _said("{\"presets\":[{\"id\":\"a\",\"fogColor\":[0,0]}]}")=="walk.timeOfDay: fogColor must be [x, y, z]"
+	assert _said("{\"blendSeconds\":31}")=="walk.timeOfDay: blendSeconds out of range"
+}
+
+test "half way between two looks" {
+	let a = _plain()
+	let b = _plain()
+	b[SUN_INTENSITY] = 1.5
+	b[GI+6] = 2.0
+	let out = _plain()
+	mixed(a, b, 0.5, out)
+	assert out[SUN_INTENSITY]==1.0&&out[GI+6]==2.0
+	for i in 0..3 { b[i] = -0.5 }
+	mixed(a, b, 0.5, out)
+	assert out[0]==-0.5
+}

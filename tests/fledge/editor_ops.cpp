@@ -27,11 +27,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"ai", "animation", "balance", "battle", "branding", "building", "caves", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "scene", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "worlds", "xr"})
+    for (const char* group : {"ai", "animation", "bake", "balance", "battle", "branding", "building", "caves", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "fxfiles", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "modelparts", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "scene", "schema", "scripts", "shadergraphs", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "worlds", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 540);
+    NEMI_TEST_CHECK(names.size() == 571);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),

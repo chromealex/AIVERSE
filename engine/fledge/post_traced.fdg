@@ -1,0 +1,428 @@
+// Reflections that rays look for (engine/render/Prisma.cpp, effect "rayTracedReflections"): a kernel traces them (ray_mirror.fdg), another
+// takes the noise out (ray_smooth.fdg), a pass puts them on the scene. Mixed with those of the screen, rays only go where the screen knows
+// nothing. Each view has pictures of its own, so that views of one size never see each other's.
+use gpu
+use gpu_draw as draw
+use math
+use post_cost
+use post_draw
+use post_effects as fx
+use post_passes as passes
+use post_scene
+use post_settings as ps
+use post_store as store
+use quality_steps as steps
+use ray_mirror
+use ray_smooth
+
+const TOGETHER = 27 // programs, as Prisma::Prog counts them
+const USE = 28
+const _TO_USE = 72 // the target of the scene with its reflections
+
+// Numbers of the effect
+const STRENGTH = 0
+const SCALE = 1
+const MOST_ROUGH = 2
+const DISTANCE = 3
+const SHADOWS = 4
+const SAMPLES = 5
+const OVER_FRAMES = 6
+const SCREEN_ENOUGH = 7
+const BOUNCES = 8
+const SMOOTH = 10
+const SMOOTH_PASSES = 11
+const FRAMES = 12
+const SPARK = 13
+const GLASS_TINT = 16
+const CORNERS = 17
+const CORNER_RAYS = 18
+const CORNER_RADIUS = 19
+const CORNER_STRENGTH = 20
+const LUMA = 21
+const NAMES = 22
+const ADAPTS = 24
+const BUDGET = 25
+
+fn _whole(x: f32) -> int = post_cost.whole(x)
+
+fn _in(x, low, high: f32) -> f32 = x<low ? low : x>high ? high : x
+
+// ---- as much as the card can do in time
+
+value struct TracedGovernor {
+	state: steps.RayState
+	seen_view, seen_frame: u64 // the last measurements that counted
+	known: bool
+}
+
+value struct TracedTimes {
+	view, frame: u64 // number of the last measurement of this view, or of whole frames, 0 none
+	view_ms, frame_ms: f64
+	tier: int // what the device can: 0 nothing, 1 half, 2 all
+	has_view, has_frame, full: bool // `full`: the author wants rays for every point
+}
+
+fn _asked(v: [f32], full: bool) -> steps.RayQuality {
+	return steps.RayQuality {
+		scale: _in(v[SCALE], 0.25, 1.0), bounces: min(max(_whole(v[BOUNCES]), 1), 4), passes: _whole(_in(v[SMOOTH_PASSES], 0.0, 5.0)),
+		samples: min(max(_whole(v[SAMPLES]), 1), 4), rough: _in(v[MOST_ROUGH], 0.05, 1.0), full: full, shadows: v[SHADOWS]>0.5
+	}
+}
+
+// A measurement of the view itself wins over that of a whole frame. The numbers `v` of the effect get what is left of them.
+fn govern(before: TracedGovernor, v: [f32], t: TracedTimes) -> TracedGovernor {
+	var g = before
+	let asked = _asked(v, t.full)
+	if !g.known||!steps.alike(g.state.asked, asked)||g.state.tier!=t.tier {
+		g.state = steps.ray_start(asked, t.tier)
+		g.known = true
+	}
+	if v[ADAPTS]>0.5 {
+		let budget = f64(max(v[BUDGET], f32(1.0)))
+		if t.has_view {
+			if t.view!=g.seen_view {
+				g.seen_view = t.view
+				g.state = steps.ray_frame(g.state, t.view_ms, budget)
+			}
+		} else if t.has_frame&&t.frame!=g.seen_frame {
+			g.seen_frame = t.frame
+			g.state = steps.ray_frame(g.state, t.frame_ms, budget)
+		}
+	} else if g.state.level!=0 { g.state = steps.ray_start(asked, t.tier) }
+	let now = g.state.now
+	if !steps.alike(now, asked) {
+		v[SCALE] = now.scale
+		v[BOUNCES] = f32(now.bounces)
+		v[SMOOTH_PASSES] = f32(now.passes)
+		v[SAMPLES] = f32(now.samples)
+		v[MOST_ROUGH] = now.rough
+		v[SHADOWS] = now.shadows ? 1.0 : 0.0
+	}
+	return g
+}
+
+// ---- a frame
+
+value struct TracedEye {
+	at, ahead: vec3 // the camera of the frame before
+	frame: long
+	light, distances: int // pictures: what the rays saw, how far away
+	first, second: int // of the frames before, without the kernels against noise
+	width, height, now: int
+	valid, smooth: bool // there is a frame before; also for the kernels against noise
+}
+
+value struct TracedAsk {
+	sun: vec3
+	sun_strength: f32
+	sun_colour, sky, ground, fog: vec3 // as the author has them
+	fog_density: f32
+	distance: f32 // of the scene for rays
+	corner_radius: f32 // of the shaded corners of the scene
+	picture, depth: int
+	surface, surface_width, surface_height: int
+	weight, around, shine_width, shine_height: int // how much shines, and what the model itself sees around
+	turn: int // of the rays of the screen
+	governor_off, device_off: bool
+	fresh, available: bool // there is a scene for rays in this frame, and it can be used
+	full, screen: bool // the author wants all rays; and reflections of the screen as well
+}
+
+value struct TracedDrawn {
+	eye: TracedEye
+	picture: int // 0: nothing was drawn
+	width, height, samples, bounces, asked_bounces: int
+	smooth_passes, kernels, lights: int
+	kept: bool // the view has changed
+	anew: bool // its pictures are new: no camera of a frame before
+	scene, traced: bool // it came so far
+	mixed, together, smoothed, reset, falls_back, glass, corners, shadows: bool
+}
+
+// What the caller gives besides numbers.
+struct TracedFrom {
+	view: [f32] // see post_frame.VIEW
+	before, before_inverse: [f32] // the camera of the frame before
+	scene: ray_mirror.MirrorScene
+	light: ray_mirror.MirrorLight
+	grid: ray_mirror.MirrorGrid
+	lights, cells, order, buffers: [u32]
+	mirror: [long] // the state of the kernel, see ray_mirror.STATE
+	kernels, smooth: [int] // against noise, and the pictures of the view for them
+	program, open: fn(int) -> bool // makes a program ready; opens the rays (0) or the kernels against noise (1)
+	say: fn(int, str) // why there are no rays (0), or nothing against noise (1)
+}
+
+fn _make(d: post_draw.Drawing, width, height, flags: int, label: str) -> int = draw.create_texture(d.s.g, draw.texture_desc(width, height, draw.RGBA16F, flags, label), [])
+
+fn _drop(d: post_draw.Drawing, f: TracedFrom, e: TracedEye) -> TracedEye {
+	for t in [e.light, e.distances, e.first, e.second] { store.wait_for(d.s, t, 0) }
+	_drop_smooth(d, f)
+	return TracedEye { at: vec3(0.0), ahead: vec3(0.0), frame: 0, light: 0, distances: 0, first: 0, second: 0, width: 0, height: 0, now: 0, valid: false, smooth: false }
+}
+
+fn _drop_smooth(d: post_draw.Drawing, f: TracedFrom) {
+	for i in 0..ray_smooth.FULL+1 { store.wait_for(d.s, f.smooth[i], 0) }
+	for i in 0..16 { f.smooth[i] = 0 }
+}
+
+// What the camera looks at.
+fn _ahead(view: [f32], eye: vec3, deep: bool) -> vec3 {
+	let z: f32 = deep ? 0.5 : 0.0
+	let m = 16 // the inverse
+	let w = view[m+3]*0.0+view[m+7]*0.0+view[m+11]*z+view[m+15]
+	if !(abs(w)>1e-12) { return vec3(0.0, 0.0, -1.0) }
+	let x = (view[m]*0.0+view[m+4]*0.0+view[m+8]*z+view[m+12])/w-eye.x
+	let y = (view[m+1]*0.0+view[m+5]*0.0+view[m+9]*z+view[m+13])/w-eye.y
+	let q = (view[m+2]*0.0+view[m+6]*0.0+view[m+10]*z+view[m+14])/w-eye.z
+	let far = sqrt(x*x+y*y+q*q)
+	return far>1e-6 ? vec3(x*(1.0/far), y*(1.0/far), q*(1.0/far)) : vec3(0.0, 0.0, -1.0)
+}
+
+// Why there can be no rays, "" if they can.
+fn _refused(d: post_draw.Drawing, s: passes.PassView, a: TracedAsk, why: str) -> str {
+	if !d.hdr { return "needs an HDR frame" }
+	if !gpu.can(d.s.g, gpu.RAYS) { return "device has no ray tracing" }
+	if !gpu.can(d.s.g, gpu.TABLES) { return "bindless texture tables unavailable" }
+	if a.governor_off { return a.device_off ? "quality tier off on this device (SSR / raster)" : "quality governor stepped down to off (SSR / raster)" }
+	if !a.fresh { return "no ray tracing scene published this frame (Renderer3D::render with this post chain)" }
+	if !a.available { return why=="" ? "ray tracing scene unavailable" : why }
+	if a.surface==0||a.surface_width!=s.width||a.surface_height!=s.height { return "surface G-buffer not written this frame" }
+	if a.weight==0||a.shine_width!=s.width||a.shine_height!=s.height { return "specular G-buffer not written this frame" }
+	if a.depth==0||a.picture==0 { return "scene depth/colour unavailable" }
+	return ""
+}
+
+fn _colour(c: vec3) -> vec3 = vec3(ray_mirror.light_of(c.x), ray_mirror.light_of(c.y), ray_mirror.light_of(c.z))
+
+fn _still() -> [f32] {
+	var m: [f32] = array(16, 0.0)
+	for i in 0..4 { m[5*i] = 1.0 }
+	return m
+}
+
+fn trace(d: post_draw.Drawing, v, mirror_numbers: [f32], s: passes.PassView, a: TracedAsk, before: TracedEye, given: TracedFrom, why: str) -> TracedDrawn {
+	var f = given
+	var out = TracedDrawn {
+		eye: before, picture: 0, width: 0, height: 0, samples: 0, bounces: 0, asked_bounces: 0, smooth_passes: 0, kernels: 0, lights: 0, kept: false, anew: false, scene: false,
+		traced: false, mixed: false, together: false, smoothed: false, reset: false, falls_back: false, glass: false, corners: false, shadows: false,
+	}
+	let g = d.s.g
+	let refused = _refused(d, s, a, why)
+	out.scene = a.fresh&&d.hdr&&!a.governor_off&&gpu.can(g, gpu.RAYS)&&gpu.can(g, gpu.TABLES)
+	if refused!="" {
+		f.say(0, refused)
+		return out
+	}
+	if !f.open(0) { return out }
+	if !f.program(USE) {
+		f.say(0, "composite pipeline unavailable")
+		return out
+	}
+	let p = post_cost.rays(ps.Settings { values: v, issues: [], text: a.full ? "full" : "hybrid", kind: fx.RAY_TRACED_REFLECTIONS, least: 0, on: true }, s.width, s.height, s.level)
+	// Mixed: the screen first. With all rays and the effect of the screen, that one is behind where every ray missed something that the rays
+	// do not know, so that they come before the screen and that before what the model sees around.
+	let behind = !p.mixed&&a.screen&&mirror_numbers[0]>0.0
+	var screen = 0
+	if (p.mixed||behind)&&f.program(post_scene.MIRROR_PLAIN) { screen = post_scene.mirror(d, mirror_numbers, f.view, s, a.picture, a.depth, a.surface, a.turn, true, true).texture }
+	out.mixed = p.mixed&&screen!=0
+	out.kept = true
+	var e = before
+	if e.light==0||e.width!=p.width||e.height!=p.height {
+		e = _drop(d, f, e)
+		out.anew = true
+		f.before = _still() // a view without a frame before
+		f.before_inverse = _still()
+		e.light = _make(d, p.width, p.height, draw.IMAGE, "RT reflections (radiance, confidence)")
+		e.distances = _make(d, p.width, p.height, draw.IMAGE, "RT reflections aux (hit distance, roughness, view distance)")
+		e.first = _make(d, p.width, p.height, draw.TARGET, "RT reflections history 0")
+		e.second = _make(d, p.width, p.height, draw.TARGET, "RT reflections history 1")
+		e.width = p.width
+		e.height = p.height
+		if e.light==0||e.distances==0||e.first==0||e.second==0 {
+			out.eye = _drop(d, f, e)
+			f.say(0, $"reflection image allocation failed: {gpu.last_error(g)}")
+			return out
+		}
+	}
+	// A jump of the camera, or a turn of more than about 45 degrees, has nothing to do with the frame before.
+	let eye = vec3(f.view[32], f.view[33], f.view[34])
+	let moved = eye-e.at
+	if !(dot(moved, moved)<=144.0) { e.valid = false }
+	let ahead = _ahead(f.view, eye, s.deep)
+	if e.valid&&dot(ahead, e.ahead)<0.7071 { e.valid = false }
+	out.eye = e
+	let m = _numbers_of(v, s, a, p, out.mixed, behind&&screen!=0, e.frame)
+	var from = f.scene
+	from.depth = a.depth
+	from.surface = a.surface
+	from.screen = screen
+	from.colour = e.light
+	from.distances = e.distances
+	let wrong = ray_mirror.run(g, f.mirror, m, from, f.view[16..32], eye, f.light, f.grid, f.lights, f.cells, f.order, f.buffers)
+	if wrong!=0 {
+		f.say(0, ray_mirror.error_text(wrong)+(wrong>=ray_mirror.NOT_BEGUN ? gpu.last_error(g) : ""))
+		if wrong==ray_mirror.NOT_RUN { gpu.end_compute(g) }
+		return out
+	}
+	out.traced = true
+	out.glass = m.glass
+	out.corners = m.corner_rays>0
+	out.shadows = m.shadows
+	out.lights = int(f.mirror[ray_mirror.LIGHTS_NOW])
+	out.samples = p.samples
+	out.bounces = p.bounces
+	out.asked_bounces = p.wanted_bounces
+	var light = e.light
+	if v[SMOOTH]>0.5&&!m.names {
+		out = _without_noise(out, d, v, s, a, f, m, eye)
+		if out.smoothed { light = out.picture }
+		out.picture = 0
+	} else { out.eye.smooth = false } // what they knew gets old while they are off
+	if !out.smoothed&&v[OVER_FRAMES]>0.5&&!m.names&&f.program(TOGETHER) {
+		let next = e.now==0 ? e.second : e.first
+		let rows = array(passes.SPACE*4, f32(0.0))
+		passes.traced_together(rows, f.view, f.before, s, p.width, p.height, e.valid)
+		let to = post_draw.Picture { texture: next, width: p.width, height: p.height }
+		if post_draw.pass_over(d, to, d.pipelines[TOGETHER], rows, [0, light, 1, e.now==0 ? e.first : e.second, 2, a.depth]) {
+			out.eye.now = 1-e.now
+			light = next
+			out.together = true
+		}
+	}
+	let to = post_draw.target(d, _TO_USE, s.width, s.height)
+	if to.texture==0 {
+		f.say(0, "composite target unavailable")
+		return out
+	}
+	let rows = array(passes.SPACE*4, f32(0.0))
+	passes.traced_use(rows, f.view, s, passes.Traced { strength: v[STRENGTH], rough: m.most_rough, fog: m.fog_density, width: p.width, height: p.height, cleaned: out.smoothed, names: m.names })
+	if !post_draw.pass_over(d, to, d.pipelines[USE], rows, [0, a.picture, 1, light, 2, a.surface, 3, a.weight, 4, a.around, 5, a.depth, 6, e.distances]) {
+		f.say(0, "composite draw failed")
+		return out
+	}
+	out.picture = to.texture
+	out.width = p.width
+	out.height = p.height
+	out.falls_back = m.falls_back
+	out.eye.at = eye
+	out.eye.ahead = ahead
+	out.eye.valid = true
+	out.eye.frame = e.frame+1
+	if p.mixed&&!out.mixed { f.say(0, "hybrid unavailable (SSR hit variant), full mode used") }
+	return out
+}
+
+fn _numbers_of(v: [f32], s: passes.PassView, a: TracedAsk, p: post_cost.PostRays, mixed, falls_back: bool, frame: long) -> ray_mirror.MirrorView {
+	let corners = v[CORNERS]>0.5
+	return ray_mirror.MirrorView {
+		width: p.width, height: p.height, full_width: s.width, full_height: s.height, rays: p.samples, bounces: p.bounces, glass_layers: p.layers,
+		corner_rays: corners ? _whole(_in(v[CORNER_RAYS], 1.0, 2.0)) : 0, frame: frame, most_rough: _in(v[MOST_ROUGH], 0.05, 1.0),
+		distance: v[DISTANCE]>0.0 ? v[DISTANCE] : a.distance, mirror: 0.05, screen_enough: _in(v[SCREEN_ENOUGH], 0.0, 1.0), bounce_rough: p.roughest, faintest: 0.02,
+		sun: a.sun, sun_strength: a.sun_strength, sun_colour: _colour(a.sun_colour), sky: _colour(a.sky), ground: _colour(a.ground), ambient: 1.0,
+		fog: _colour(a.fog), fog_density: a.fog_density-a.fog_density==0.0 ? max(a.fog_density, f32(0.0)) : 0.0, glass_tint: _in(v[GLASS_TINT], 0.0, 1.0),
+		corner_radius: !corners ? 1.0 : v[CORNER_RADIUS]>0.0 ? v[CORNER_RADIUS] : a.corner_radius, corner_strength: corners ? _in(v[CORNER_STRENGTH], 0.0, 4.0) : 0.5,
+		flipped: s.flipped, from_zero: s.deep, mixed: mixed, shadows: v[SHADOWS]>0.5, falls_back: falls_back, glass: p.glass, luma: v[LUMA]>0.5, names: v[NAMES]>0.5
+	}
+}
+
+// The picture without noise goes into `picture`.
+fn _without_noise(before: TracedDrawn, d: post_draw.Drawing, v: [f32], s: passes.PassView, a: TracedAsk, f: TracedFrom, m: ray_mirror.MirrorView, eye: vec3) -> TracedDrawn {
+	var out = before
+	if !f.open(1) { return out }
+	let g = d.s.g
+	if !ray_smooth.matches(f.smooth, m.width, m.height, s.width, s.height) {
+		_drop_smooth(d, f)
+		out.eye.smooth = false
+	}
+	if !ray_smooth.ensure(g, f.smooth, m.width, m.height, s.width, s.height) {
+		f.say(1, $"denoiser image allocation failed: {gpu.last_error(g)}")
+		_drop_smooth(d, f)
+		return out
+	}
+	let most = s.level>=fx.HIGH ? 5 : s.level==fx.MEDIUM ? 3 : 2
+	let w = ray_smooth.SmoothView {
+		width: m.width, height: m.height, full_width: s.width, full_height: s.height, passes: min(_whole(_in(v[SMOOTH_PASSES], 0.0, 5.0)), most),
+		frames: _in(v[FRAMES], 1.0, 128.0), spark: max(v[SPARK], f32(0.0)), most_rough: m.most_rough, mirror: m.mirror, reach: 8.0*f32(m.width)/320.0+8.0,
+		brightness: 4.0, normals: 64.0, plane: 1.0, roughness: 0.08, clip: 1.25, flipped: s.flipped, from_zero: s.deep,
+		history: out.eye.valid&&out.eye.smooth, over_frames: v[OVER_FRAMES]>0.5
+	}
+	let matrices: [f32] = array(48, 0.0)
+	for i in 0..16 {
+		matrices[i] = f.view[16+i]
+		matrices[16+i] = f.before[i]
+		matrices[32+i] = f.before_inverse[i]
+	}
+	let was = out.eye.at
+	out.reset = !w.history
+	let done = ray_smooth.run(g, f.kernels, f.smooth, w, matrices, [eye.x, eye.y, eye.z, was.x, was.y, was.z], [out.eye.light, out.eye.distances, a.depth, a.surface])
+	if done.wrong!=ray_smooth.OK {
+		f.say(1, (done.wrong==ray_smooth.NOT_BEGUN ? "beginCompute: " : "denoiser dispatch: ")+gpu.last_error(g))
+		if done.wrong!=ray_smooth.NOT_BEGUN { gpu.end_compute(g) }
+		out.eye.smooth = false
+		return out
+	}
+	out.picture = done.picture
+	out.smoothed = true
+	out.together = w.over_frames
+	out.eye.smooth = true
+	out.smooth_passes = w.passes
+	out.kernels = done.passes
+	return out
+}
+
+// ---- what the rays did, from a picture of the distances: the fourth of four half floats is the number of parts of a path
+
+value struct TracedPaths {
+	share, length: f32 // of the points that needed rays; parts of a path
+}
+
+fn _half(low, high: int) -> f64 {
+	let bits = low+256*high
+	let power = bits>>10&31
+	let part = f64(bits&1023)
+	let size = power==0 ? part/16777216.0 : power==31 ? part==0.0 ? math.INF : 0.0 : (1024.0+part)*f64(1<<power)/33554432.0
+	return bits>=32768 ? -size : size
+}
+
+fn paths(points: [u8], count: long) -> TracedPaths {
+	var sum = 0.0
+	var traced: long = 0
+	for i in 0..count {
+		let parts = _half(points[8*i+6], points[8*i+7])
+		if parts>0.5 {
+			sum += parts
+			traced += 1
+		}
+	}
+	return TracedPaths { share: f32(f64(traced)/f64(count)), length: traced>0 ? f32(sum/f64(traced)) : 0.0 }
+}
+
+test "paths count what was traced" {
+	let points: [u8] = array(16, 0)
+	points[7] = 0x40 // 2.0
+	let p = paths(points, 2)
+	assert(p.share==0.5&&p.length==2.0)
+}
+
+test "the governor writes only what it changed" {
+	let v = array(64, f32(0.0))
+	v[SCALE] = 0.5
+	v[BOUNCES] = 3.0
+	v[SAMPLES] = 2.0
+	v[SMOOTH_PASSES] = 4.0
+	v[MOST_ROUGH] = 0.6
+	v[ADAPTS] = 1.0
+	v[BUDGET] = 10.0
+	let nothing = _asked(v, true)
+	var g = TracedGovernor { state: steps.ray_start(nothing, 2), seen_view: 0, seen_frame: 0, known: false }
+	for i in 1..200 {
+		g = govern(g, v, TracedTimes { view: u64(i), frame: 0, view_ms: 5.0, frame_ms: 0.0, tier: 2, has_view: true, has_frame: false, full: true })
+	}
+	assert(g.state.level==0&&v[BOUNCES]==3.0)
+	for i in 200..230 {
+		v[BOUNCES] = 3.0
+		g = govern(g, v, TracedTimes { view: u64(i), frame: 0, view_ms: 90.0, frame_ms: 0.0, tier: 2, has_view: true, has_frame: false, full: true })
+	}
+	assert(g.state.level==1&&v[BOUNCES]==1.0&&v[SAMPLES]==2.0)
+}

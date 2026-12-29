@@ -1,0 +1,362 @@
+// How the trees of a forest are drawn (engine/render/TerraWeaveForestAdapter.h): where each stands and how it is turned, how the wind bends it, how
+// bright and how full its crown is, which squares of a forest are left out of its shadows. For drawing only.
+//
+// Plants are the rows of forest_view.
+//
+// GPU-TWIN: exempt. The draws of a frame are few, and the card draws the same trees together; what bends inside of a tree it works out itself.
+use forest_view
+use forest_wind
+use trees
+use wind_sway
+
+extern fn fmod(x: f64, y: f64) -> f64
+extern fn hypot(x, y: f64) -> f64
+extern fn llround(x: f64) -> long
+extern fn nextafterf(x, to: f32) -> f32
+
+const _FARTHEST: long = 1000000000
+const _DEGREE: f32 = 0.000017453292 // a thousandth of one
+const _ONE: u64 = 1
+
+fn _inside(v: long) -> bool = v>=-_FARTHEST&&v<=_FARTHEST
+fn _part(v: u64) -> u64 = v&0xFFFFFFFF
+fn _low(v: u64) -> long = long(v<<32)>>32
+
+const FINE = 0
+const BAD_TREE = 1
+const BAD_PLACE = 2
+
+// Bits of `how`.
+const _CAMERA = 1 // it is known, else the origin counts
+const _FIELD = 2 // the wind differs from place to place
+const _PARTS = 4 // the card bends trunk, branches and leaves
+const _CROWNS = 8 // the card bends crowns
+const _LEAVES = 16 // this kind has some at this time of the year
+
+value struct ForestShot {
+	x, y, z: long // the origin of the picture, in centimetres
+	cx, cz: long // the eye
+	tick: u64
+	from, end: int // in between the wind of each place goes over into the one at the eye
+	level: int // 0 the finest mesh, 3 a card
+	how: int
+	bends: f32 // metres for a metre a second
+}
+
+// Rows of the answer.
+const NUMBERS = 23 // 16 of the matrix, 4 for the wind of the shader, how far that goes, brightness, 1 if the 4 are to be used
+const WHOLE = 5 // wind at the tree: x, z, gust; 1 if it blows; 1 without leaves
+const IDS = 2 // of the draw, of the draw of its roots
+
+fn turned_x(a: f32) -> mat4 {
+	let c: f32 = cos(a)
+	let s: f32 = sin(a)
+	return mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, c, s, 0.0), vec4(0.0, -s, c, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+fn turned_y(a: f32) -> mat4 {
+	let c: f32 = cos(a)
+	let s: f32 = sin(a)
+	return mat4(vec4(c, 0.0, -s, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(s, 0.0, c, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+fn turned_z(a: f32) -> mat4 {
+	let c: f32 = cos(a)
+	let s: f32 = sin(a)
+	return mat4(vec4(c, s, 0.0, 0.0), vec4(-s, c, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+fn _moved(p: vec3) -> mat4 = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(p, 1.0))
+fn _sized(s: f32) -> mat4 = mat4(vec4(s, 0.0, 0.0, 0.0), vec4(0.0, s, 0.0, 0.0), vec4(0.0, 0.0, s, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+
+fn _write(m: mat4, out: [f32], to: int) {
+	for c in 0..4 {
+		out[to+4*c] = m[c].x
+		out[to+4*c+1] = m[c].y
+		out[to+4*c+2] = m[c].z
+		out[to+4*c+3] = m[c].w
+	}
+}
+
+fn _finite(v: f64) -> bool = v-v==0.0
+
+fn *(a, b: mat4) -> mat4 = mat4(_column(a, b[0]), _column(a, b[1]), _column(a, b[2]), _column(a, b[3]))
+fn _column(a: mat4, b: vec4) -> vec4 = a[0]*b.x+a[1]*b.y+a[2]*b.z+a[3]*b.w
+
+fn _named(v: u64) -> u64 = v==u64(0) ? _ONE : v
+
+fn _place(p: [u64], w: int, s: ForestShot) -> vec3 {
+	return vec3(f32(long(p[w+2])-s.x)*f32(0.01), f32(_low(p[w+4])-s.y)*f32(0.01), f32(long(p[w+3])-s.z)*f32(0.01))
+}
+fn _yaw(p: [u64], w: int) -> f32 = f32(p[w+4]>>32)*_DEGREE
+fn _size(p: [u64], w: int) -> f32 = f32(_part(p[w+5]))*f32(0.001)
+
+// The trees of one kind and level. `near` is the wind of the caller, `far` the one at the eye. `fault` gets what is wrong with the tree after the last
+// one that is told; gives how many are fine.
+fn trees_seen(p: [u64], species: u64, s: ForestShot, near, far: forest_wind.ForestWind, g: forest_wind.WindGrid, points: [int], numbers: [f32], whole: [int], ids: [u64], fault: [int]) -> int {
+	let card = s.level==forest_view.IMPOSTOR
+	let parts = s.how&_PARTS!=0&&!card
+	let crowns = s.how&_CROWNS!=0
+	for i in 0..len(p)/forest_view.WORDS {
+		let w = forest_view.WORDS*i
+		let key = p[w]
+		let size = _part(p[w+5])
+		if _part(p[w+1])!=species||size==0||size>10000||p[w+4]>>32>=360000 {
+			fault[0] = BAD_TREE
+			return i
+		}
+		let x = long(p[w+2])
+		let z = long(p[w+3])
+		if !_inside(x)||!_inside(z)||!_inside(_low(p[w+4])) {
+			fault[0] = BAD_PLACE
+			return i
+		}
+		var wind = near
+		if s.how&_FIELD!=0 {
+			let d = max(abs(x-s.cx), abs(z-s.cz))
+			let from = long(max(0, s.from))
+			let end = max(from+1, long(s.end))
+			wind = forest_wind.mixed(forest_wind.at(g, points, x, z, near), far, d<=from ? 0 : d>=end ? 1000 : int((d-from)*1000/(end-from)))
+		}
+		let blows = wind.most>0&&(wind.x!=0||wind.z!=0)
+		let known = s.how&_CAMERA!=0
+		let yaw: f32 = card ? atan2(f32((known ? s.cx : s.x)-x), f32((known ? s.cz : s.z)-z)) : _yaw(p, w)
+		let scale = _size(p, w)
+		var world = _moved(_place(p, w, s))
+		let name = key^species<<32
+		if blows&&!parts {
+			// Around the foot of the trunk, along the wind and not along the tree.
+			let lean = forest_wind.lean(wind, s.tick, name)
+			world = world*turned_z(-f32(lean.x)*_DEGREE)*turned_x(f32(lean.z)*_DEGREE)
+		}
+		world = world*turned_y(yaw)*_sized(scale)
+		let to = NUMBERS*i
+		_write(world, numbers, to)
+		var bend = vec4(0.0)
+		var reach: f32 = 0.0
+		var used = false
+		if parts {
+			// Not 0: that means that nobody knows.
+			reach = 0.01
+			if blows {
+				let tier: f32 = s.level==0 ? f32(1.0) : s.level==1 ? f32(0.8) : f32(0.55)
+				let bends: f32 = s.bends*(f32(wind.most)/f32(1500.0))*(f32(0.25)+f32(0.75)*f32(wind.flex)*f32(0.001))*tier
+				let air = wind_sway.SceneAir { x: f32(wind.x)*f32(0.01), z: f32(wind.z)*f32(0.01), seconds: 0.0, gust: f32(wind.gust)*f32(0.001), bends }
+				bend = wind_sway.parts(air, vec3(world[0].x, world[0].y, world[0].z), vec3(world[2].x, world[2].y, world[2].z))
+				let turn = 6.283185307179586
+				let cycle = u64(max(1, wind.cycle))
+				let own = f64(trees.mix(key)%1000)*0.001*turn
+				bend = vec4(bend.x, bend.y, f32(fmod(turn*f64(s.tick%(cycle*64))/f64(cycle)+own, turn*64.0)), bend.w)
+				used = true
+				reach = min(f32(10.0), wind_sway.farthest(bend.x, bend.y)*scale)
+			}
+		} else if crowns {
+			reach = 0.65
+			if blows&&s.how&_LEAVES!=0 {
+				bend = wind_sway.crown(wind, s.tick, yaw, s.level==0 ? f32(1.0) : s.level==1 ? f32(0.75) : card ? f32(0.35) : f32(0.5))
+				used = true
+			}
+		}
+		numbers[to+16] = bend.x
+		numbers[to+17] = bend.y
+		numbers[to+18] = bend.z
+		numbers[to+19] = bend.w
+		numbers[to+20] = reach
+		let leaves = _part(p[w+11])
+		numbers[to+21] = f32(0.65)+f32(0.35)*f32(min(leaves, u64(1000)))*f32(0.001)
+		numbers[to+22] = used ? 1.0 : 0.0
+		whole[WHOLE*i] = wind.x
+		whole[WHOLE*i+1] = wind.z
+		whole[WHOLE*i+2] = wind.gust
+		whole[WHOLE*i+3] = blows ? 1 : 0
+		whole[WHOLE*i+4] = s.how&_LEAVES==0||leaves==0 ? 1 : 0
+		ids[IDS*i] = _named(trees.mix(name^0x54eaa75eedc0de11))
+		ids[IDS*i+1] = _named(trees.mix(ids[IDS*i]^0xe91aa6f5bba64271))
+	}
+	return len(p)/forest_view.WORDS
+}
+
+// Roots stand upright whatever the wind does.
+fn upright(p: [u64], i: int, s: ForestShot, out: [f32]) {
+	let w = forest_view.WORDS*i
+	_write(_moved(_place(p, w, s))*turned_y(_yaw(p, w))*_sized(_size(p, w)), out, 0)
+}
+
+// Bends each branch around its own beginning, and all that grows on it. `order` has pairs of a branch and what it grows on, -1 for nothing; branches
+// without a beginning in `starts` and the trunk stay with what they grow on.
+fn branches(order: [int], starts: [f32], key, species, tick: u64, wind: forest_wind.ForestWind, level: int, pose: [f32]) {
+	let share: f32 = f32(wind.flex)*f32(0.001)*(level==0 ? f32(1.0) : level==1 ? f32(0.65) : f32(0.25))
+	let tree = key^species<<32
+	let all: [mat4] = array(len(pose)/16, mat4(1.0))
+	for k in 0..len(order)/2 {
+		let n = order[2*k]
+		let on = order[2*k+1]
+		var now = on>=0 ? all[on] : mat4(1.0)
+		if n>0&&n<len(starts)/3 {
+			let lean = forest_wind.lean(wind, tick, trees.mix(tree^trees.mix(u64(n)+0x4252414e43485744)))
+			let at = vec3(starts[3*n], starts[3*n+1], starts[3*n+2])
+			now = now*(_moved(at)*turned_z(-f32(lean.x)*_DEGREE*share)*turned_x(f32(lean.z)*_DEGREE*share)*_moved(-at))
+		}
+		all[n] = now
+		_write(now, pose, 16*n)
+	}
+}
+
+// How much of the roots shows: 0 nothing, 3 all.
+fn roots_shown(shows: bool, bare, depth: long) -> int {
+	if !shows||bare==0 { return 0 }
+	return int(min(max((bare*3+depth-1)/max(depth, long(1)), long(1)), long(3)))
+}
+
+// A crown at a time of the year: `colour` is that of the leaves, `tint` of 1000 each. True if one sees through it, as leaves are missing.
+fn coloured(colour: [f32], tint: [int], cover: int) -> bool {
+	for c in 0..3 { colour[c] = min(max(colour[c]*(f32(tint[c])*f32(0.001)), f32(0.0)), f32(1.0)) }
+	if cover>=1000 { return false }
+	colour[3] = colour[3]*(f32(cover)*f32(0.001))
+	return true
+}
+
+// The eye in the world, from metres away from the origin. False if that is too far.
+fn eye(x, z: f32, from: [long], out: [long]) -> bool {
+	let dx = f64(x)*100.0
+	let dz = f64(z)*100.0
+	if !_finite(dx)||!_finite(dz)||abs(dx)>2000000000.0||abs(dz)>2000000000.0 { return false }
+	out[0] = from[0]+llround(dx)
+	out[1] = from[1]+llround(dz)
+	return true
+}
+
+// The strongest wind in the world that bends the trees, in metres of way; -1 if the one of the scene cannot be. Points and edges of a grid never give more
+// than its strongest point, but whole numbers are cut off four times.
+fn strongest(a: wind_sway.SceneAir, w: forest_wind.ForestWind, points: [int], field: bool, bends: f32) -> f64 {
+	if !_finite(f64(a.x))||!_finite(f64(a.z))||!_finite(f64(a.seconds))||!_finite(f64(a.gust))||!_finite(f64(a.bends)) { return -1.0 }
+	if abs(a.x)>1000.0||abs(a.z)>1000.0||abs(a.bends)>1.0 { return -1.0 }
+	var most = hypot(f64(a.x), f64(a.z))*abs(f64(a.bends))
+	if w.most>0 {
+		var speed = hypot(f64(w.x), f64(w.z))
+		if field {
+			for i in 0..len(points)/3 { speed = max(speed, hypot(f64(points[3*i]), f64(points[3*i+1]))) }
+			if speed>0.0 { speed += 6.0 }
+		}
+		most = max(most, speed*0.01*f64(bends)*(f64(w.most)/1500.0)*(0.25+0.75*f64(w.flex)*0.001))
+	}
+	return most*1.002
+}
+
+// How far from its foot a tree of a kind reaches however it is turned, from boxes around its meshes; -1 if that is `most` or more.
+fn radius(boxes: [f32], most: f64) -> f32 {
+	var r = 0.0
+	for b in 0..len(boxes)/6 {
+		var far: [f64] = [0.0, 0.0, 0.0]
+		for a in 0..3 { far[a] = max(abs(f64(boxes[6*b+a])), abs(f64(boxes[6*b+3+a]))) }
+		r = max(r, _long(far[0], far[1], far[2]))
+	}
+	r = r*1.001+0.01
+	return _finite(r)&&r<most ? nextafterf(f32(r), f32(1e38)) : f32(-1.0)
+}
+
+fn _long(x, y, z: f64) -> f64 {
+	let m = max(x, max(y, z))
+	return m==0.0 ? 0.0 : m*sqrt(x/m*(x/m)+y/m*(y/m)+z/m*(z/m))
+}
+
+const _MOST_KEYS = 65536
+const _MOST_TREES = 512
+
+// Which squares of a forest are not there and count as a whole for its shadows. All trees of the others must be drawn, each once, and nothing else.
+// `squares` has the name and the number of trees of each, `here` the names of those that are there, `keys` species and key of the trees of all squares;
+// `groups` has species and number of the trees of each group that is drawn, `drawn` species and key of all of them. Gives places in `squares`, or
+// first -1 if this does not fit.
+fn left_out(squares, here, keys, groups, drawn: [u64]) -> [int] {
+	let no: [int] = [-1]
+	let there = copy(here)
+	sort(there)
+	for i in 0..len(there) {
+		if there[i]==0||i>0&&there[i]==there[i-1] { return no }
+	}
+	let n = len(squares)/2
+	let names = map(range(0, n), i => squares[2*i])
+	sort(names)
+	for i in 0..n {
+		if names[i]==0||i>0&&names[i]==names[i-1] { return no }
+	}
+	if !all(there, t => _has(names, t)) { return no }
+	let out: [int] = []
+	let wanted: [_Tree] = []
+	let every: [_Tree] = []
+	var at = 0
+	for i in 0..n {
+		let count = int(squares[2*i+1])
+		let seen = _has(there, squares[2*i])
+		if count==0||count>_MOST_KEYS-len(every) { return no }
+		for k in at..at+count {
+			let t = _Tree { species: keys[2*k], key: keys[2*k+1] }
+			if t.species==0||t.key==0 { return no }
+			push(every, t)
+			if seen {
+				if len(wanted)>=_MOST_TREES { return no }
+				push(wanted, t)
+			}
+		}
+		at += count
+		if !seen { push(out, i) }
+	}
+	if !_once(every) { return no }
+	let got: [_Tree] = []
+	at = 0
+	for g in 0..len(groups)/2 {
+		let count = int(groups[2*g+1])
+		if groups[2*g]==0||count>_MOST_TREES-len(got) { return no }
+		for k in at..at+count {
+			if drawn[2*k]!=groups[2*g] { return no }
+			push(got, _Tree { species: drawn[2*k], key: drawn[2*k+1] })
+		}
+		at += count
+	}
+	if !_once(got)||len(got)!=len(wanted) { return no }
+	sort_by(wanted, _tree_before)
+	for i in 0..len(got) {
+		if got[i].species!=wanted[i].species||got[i].key!=wanted[i].key { return no }
+	}
+	return out
+}
+
+value struct _Tree {
+	species, key: u64
+}
+
+fn _tree_before(a, b: _Tree) -> bool = a.species!=b.species ? a.species<b.species : a.key<b.key
+
+// Puts them in order too.
+fn _once(all_: [_Tree]) -> bool {
+	sort_by(all_, _tree_before)
+	for i in 1..len(all_) {
+		if !_tree_before(all_[i-1], all_[i]) { return false }
+	}
+	return true
+}
+
+fn _has(sorted: [u64], v: u64) -> bool {
+	var low = 0
+	var high = len(sorted)
+	while low<high {
+		let m = (low+high)/2
+		if sorted[m]<v { low = m+1 } else { high = m }
+	}
+	return low<len(sorted)&&sorted[low]==v
+}
+
+test "squares that are not there" {
+	let squares: [u64] = [1, 2, 7, 1]
+	let keys: [u64] = [5, 1, 5, 2, 6, 1]
+	let out = left_out(squares, [u64(1)], keys, [u64(5), 2], [u64(5), 2, 5, 1])
+	assert len(out)==1&&out[0]==1
+	assert left_out(squares, [u64(1)], keys, [u64(5), 1], [u64(5), 2])[0]==-1
+	assert left_out(squares, [u64(3)], keys, [], [])[0]==-1
+}
+
+test "roots and leaves" {
+	assert roots_shown(true, 1, 90)==1&&roots_shown(true, 31, 90)==2&&roots_shown(true, 900, 90)==3&&roots_shown(false, 9, 90)==0
+	let c: [f32] = [0.5, 0.5, 0.9, 1.0]
+	assert coloured(c, [1000, 500, 2000], 500)&&c[1]==f32(0.25)&&c[2]==f32(1.0)&&c[3]==f32(0.5)
+}

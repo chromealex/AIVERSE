@@ -73,33 +73,11 @@ struct SceneWind {
     bool enabled() const { return std::isfinite(x) && std::isfinite(z) && (x != 0 || z != 0); }
 };
 
-inline WindDrawParams windRigParamsForDraw(const SceneWind& w, const render::mat4& world) {
-    WindDrawParams p;
-    if (!w.enabled()) return p;
-    // d_obj = M3^-1 * d_world; for rotation * uniform scale: R^T / s.
-    const render::float3 c0{world.at(0, 0), world.at(1, 0), world.at(2, 0)};
-    const render::float3 c2{world.at(0, 2), world.at(1, 2), world.at(2, 2)};
-    const render::float3 c1{world.at(0, 1), world.at(1, 1), world.at(2, 1)};
-    const float dx = w.x * w.metresPerMps, dz = w.z * w.metresPerMps;
-    const auto local = [&](render::float3 c) {
-        const float l2 = c.x * c.x + c.y * c.y + c.z * c.z;
-        return l2 > 1e-12f ? (c.x * dx + c.z * dz) / l2 : 0.f;
-    };
-    p.windX = local(c0);
-    p.windZ = local(c2);
-    (void)c1;
-    const float speed = std::sqrt(w.x * w.x + w.z * w.z);
-    p.phase = float(std::fmod(double(w.seconds) * (1.2 + 0.05 * speed), 6.283185307179586 * 64.0));
-    p.gust = std::clamp(w.gust, 0.f, 1.f);
-    return p;
-}
+WindDrawParams windRigParamsForDraw(const SceneWind& w, const render::mat4& world); // engine/fledge/wind_sway.fdg
 
 // Conservative per-draw bound for culling (ModelDraw::maxVertexOffsetMetres):
 // |wind| * max flex (2) * wave (1.25) per level, 4 levels, + flutter.
-inline float windRigMaxOffsetMetres(const WindDrawParams& w) {
-    const float s = std::sqrt(w.windX * w.windX + w.windZ * w.windZ);
-    return s * (2.f * 1.25f * 1.25f * float(kMaxLevels) + 0.08f) + 0.01f;
-}
+float windRigMaxOffsetMetres(const WindDrawParams& w);
 
 inline render::float4 windRigVertexParameters(const WindDrawParams& w) {
     return {w.windX, w.windZ, w.phase, w.gust};

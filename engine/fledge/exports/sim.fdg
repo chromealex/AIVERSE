@@ -41,11 +41,13 @@ use climate_drift
 use climate_edits
 use climate_files
 use climate_grid
+use climate_links
 use climate_picture
 use cloth
 use cloth_lod
 use combat
 use crowd
+use crowd_ways
 use culture
 use daybook
 use diplomacy
@@ -61,8 +63,11 @@ use evolve
 use face_rig
 use factory
 use feeds
+use figure_fall
 use figure_map
+use figure_roles
 use forecast
+use forensics
 use game_data
 use game_rows
 use granular
@@ -120,6 +125,7 @@ use parallax
 use perks
 use pickups
 use pipes
+use planet_sites
 use planet_snow
 use planet_tiles
 use plans as next_plans
@@ -162,6 +168,7 @@ use rhythm
 use road_grip
 use room_run
 use root_motion
+use root_track
 use ropes
 use rubble
 use rule_reader
@@ -1635,6 +1642,34 @@ fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], 
 @export(nemi_fdg_figure_stand) fn figure_stand(rows: [pose.Row], world: [mat4], parents, order: [int], hips: int, legs: [figure_map.FigureLeg], heights: [f32], s: figure_map.FigureStand) -> f32 {
 	return figure_map.stand(pose.Limb { rows, world, parents, order }, hips, legs, heights, s)
 }
+
+@export(nemi_fdg_figure_role_names) fn figure_role_names() -> [str] = figure_roles.roles()
+@export(nemi_fdg_figure_path) fn figure_path(names: [str], parents: [int], node: int) -> str! = figure_roles.path(figure_roles.Bones { names, parents }, node)
+@export(nemi_fdg_figure_find) fn figure_find(names: [str], parents: [int], path: str) -> int! = figure_roles.find(figure_roles.Bones { names, parents }, path)
+@export(nemi_fdg_figure_suggested) fn figure_suggested(names: [str]) -> [int] = figure_roles.suggested(names)
+@export(nemi_fdg_figure_profile) fn figure_profile(model: str, paths: [str]) -> str = game_data.write(figure_roles.profile(model, paths))
+@export(nemi_fdg_figure_profile_paths) fn figure_profile_paths(texts: [u8], rows: [game_data.TextSpot]) -> [str]! = figure_roles.profile_paths(game_data.tree(texts, texts, rows, 0))
+@export(nemi_fdg_figure_avatar) fn figure_avatar(names: [str], parents, order, wanted: [int], paths: [str]) -> [int]! = figure_roles.avatar(figure_roles.Bones { names, parents }, order, wanted, paths)
+@export(nemi_fdg_figure_leg) fn figure_leg(rows: [pose.Row], parents, order, nodes: [int]) -> f32 = figure_roles.leg(rows, parents, order, nodes)
+@export(nemi_fdg_figure_growth) fn figure_growth(from, to: f32) -> f32 = figure_roles.growth(from, to)
+@export(nemi_fdg_figure_pairs) fn figure_pairs(names: [str], parents: [int], target_names: [str], target_parents: [int], old_names, new_names: [str], rest, target_rest: [pose.Row]) -> [figure_map.FigurePair]! {
+	return figure_roles.pairs(figure_roles.Bones { names, parents }, figure_roles.Bones { names: target_names, parents: target_parents }, old_names, new_names, rest, target_rest)
+}
+
+// A figure that falls. `solid` gets the role of each solid, the result is the way from it to its bone; `scene` gets the document of the solids.
+@export(nemi_fdg_figure_fall) fn figure_fall_made(rows: [pose.Row], parents, order, nodes: [int], to_world: mat4, o: figure_fall.FallOptions, solid: fn(int), scene: fn(str)) -> [mat4]! {
+	let f = figure_fall.made(rows, parents, order, nodes, to_world, o)?
+	for r in f.roles { solid(r) }
+	scene(game_data.write(f.scene))
+	return f.to_bone
+}
+@export(nemi_fdg_figure_lie) fn figure_lie(rows: [pose.Row], parents, order, nodes: [int], to_bone: [mat4], bodies: [figure_fall.FallenBody], to_world: mat4) {
+	figure_fall.lie(rows, parents, order, nodes, to_bone, bodies, to_world)
+}
+
+@export(nemi_fdg_root_track_steps) fn root_track_steps(moved: [root_track.TrackStep]) -> [long]! = root_track.steps(moved)
+@export(nemi_fdg_root_track_document) fn root_track_document(clips: [root_track.TrackHead], numbers: [long]) -> str = game_data.write(root_track.document(clips, numbers))
+@export(nemi_fdg_root_track_read) fn root_track_read(texts: [u8], rows: [game_data.TextSpot]) -> [long]! = root_track.read(game_data.tree(texts, texts, rows, 0))
 
 @export(nemi_fdg_lipsync_hear) fn lipsync_hear(sound: [f32], rate: int, s: lipsync.MouthSettings) -> [lipsync.MouthKey] = lipsync.hear(sound, rate, s)
 
@@ -3518,3 +3553,41 @@ fn _deaf(what, row: int, key, value: str) {}
 	boss_fight.run(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, there, boss_fight.attacks_of(heads, areas, blows, burdens), statuses, ways, rules, c, n, seed, out)
 @export(nemi_fdg_boss_fight_float) fn boss_fight_run_float(id: long, phases, attacks: [long], ranges: [real.Float], waves: [long], rings: [real.Float], rage: [long], there: bool, heads: [long], areas: [real.Float], blows, burdens, statuses, ways: [long], rules: [real.Float], c: [long], n: [real.Float], seed: long, out: [long]) -> [str] =
 	boss_fight.run(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, there, boss_fight.attacks_of(heads, areas, blows, burdens), statuses, ways, rules, c, n, seed, out)
+
+// Places on the ground of planets: planet_sites.fdg.
+@export(nemi_fdg_site_hold) fn site_hold(pull, outward: [real.Fix], clearance: real.Fix, rules, out: [real.Fix]) -> int = planet_sites.hold(pull, outward, clearance, rules, out)
+@export(nemi_fdg_site_column) fn site_column(frame: [real.Fix], radius: real.Fix, wide, cell, x: long, out: [real.Fix]) -> bool = planet_sites.column(frame, radius, wide, cell, x, out)
+@export(nemi_fdg_site_fits) fn site_fits(frame: [real.Fix], radius: real.Fix, wide, cell, deep: long, out: [real.Fix]) -> bool = planet_sites.fits(frame, radius, wide, cell, deep, out)
+@export(nemi_fdg_site_corners) fn site_corners(frame: [real.Fix], radius: real.Fix, wide, cell, deep, x: long, out: [real.Fix]) { planet_sites.corners(frame, radius, wide, cell, deep, x, out) }
+@export(nemi_fdg_site_top) fn site_top(clearance, below, cell, mass, capacity: long) -> real.Fix = planet_sites.top(real.Fix { raw: 0 }, clearance, below, cell, mass, capacity)
+@export(nemi_fdg_site_face) fn site_face(v, outward, normal: [real.Fix]) -> bool = planet_sites.face_out(v, outward, normal)
+@export(nemi_fdg_site_source) fn site_source(place, middle: [real.Fix], radius: real.Fix, ids: [long], sources: [real.Fix]) -> int = planet_sites.source(place, middle, radius, ids, sources)
+@export(nemi_fdg_site_shade) fn site_shade(radius: long, far: real.Fix, tree, above: bool) -> long = planet_sites.shade(radius, far, tree, above)
+@export(nemi_fdg_site_lands) fn site_lands(frame: [real.Fix], radius: real.Fix, east, south: long, out: [real.Fix]) -> bool = planet_sites.lands(frame, radius, east, south, out)
+@export(nemi_fdg_site_leans) fn site_leans(pull, frame: [real.Fix], out: [long]) { planet_sites.leans(pull, frame, out) }
+@export(nemi_fdg_site_trunk) fn site_trunk(up, heading, out: [real.Fix]) -> bool = planet_sites.trunk(up, heading, out)
+@export(nemi_fdg_site_hold_float) fn site_hold_float(pull, outward: [real.Float], clearance: real.Float, rules, out: [real.Float]) -> int = planet_sites.hold(pull, outward, clearance, rules, out)
+@export(nemi_fdg_site_column_float) fn site_column_float(frame: [real.Float], radius: real.Float, wide, cell, x: long, out: [real.Float]) -> bool = planet_sites.column(frame, radius, wide, cell, x, out)
+@export(nemi_fdg_site_fits_float) fn site_fits_float(frame: [real.Float], radius: real.Float, wide, cell, deep: long, out: [real.Float]) -> bool = planet_sites.fits(frame, radius, wide, cell, deep, out)
+@export(nemi_fdg_site_corners_float) fn site_corners_float(frame: [real.Float], radius: real.Float, wide, cell, deep, x: long, out: [real.Float]) { planet_sites.corners(frame, radius, wide, cell, deep, x, out) }
+@export(nemi_fdg_site_top_float) fn site_top_float(clearance, below, cell, mass, capacity: long) -> real.Float = planet_sites.top(real.Float { v: 0.0 }, clearance, below, cell, mass, capacity)
+@export(nemi_fdg_site_face_float) fn site_face_float(v, outward, normal: [real.Float]) -> bool = planet_sites.face_out(v, outward, normal)
+@export(nemi_fdg_site_source_float) fn site_source_float(place, middle: [real.Float], radius: real.Float, ids: [long], sources: [real.Float]) -> int = planet_sites.source(place, middle, radius, ids, sources)
+@export(nemi_fdg_site_shade_float) fn site_shade_float(radius: long, far: real.Float, tree, above: bool) -> long = planet_sites.shade(radius, far, tree, above)
+@export(nemi_fdg_site_lands_float) fn site_lands_float(frame: [real.Float], radius: real.Float, east, south: long, out: [real.Float]) -> bool = planet_sites.lands(frame, radius, east, south, out)
+@export(nemi_fdg_site_leans_float) fn site_leans_float(pull, frame: [real.Float], out: [long]) { planet_sites.leans(pull, frame, out) }
+@export(nemi_fdg_site_trunk_float) fn site_trunk_float(up, heading, out: [real.Float]) -> bool = planet_sites.trunk(up, heading, out)
+@export(nemi_fdg_site_spent) fn site_spent(first, left, share: long) -> bool = planet_sites.spent(first, left, share)
+// Ways and places of CROWD, evidence of SOCIETY, weather for EVOLVE.
+@export(nemi_fdg_crowd_way_sound) fn crowd_way_sound(r: crowd_ways.CrowdRoute, points: [long]) -> bool = crowd_ways.sound(r, points)
+@export(nemi_fdg_crowd_follow) fn crowd_follow(routes: [crowd_ways.CrowdRoute], route_owner: [ecs.Entity], points: [long], slot: [int], owner: [ecs.Entity], agents: [crowd.CrowdAgent], tick: long) -> int {
+	return crowd_ways.follow(routes, route_owner, points, ecs.Column { slot, owner, data: agents }, tick)
+}
+@export(nemi_fdg_crowd_places) fn crowd_places(agents: [ecs.Entity], body: [int], slots: [ecs.Entity], slot_body: [int], wish_owner: [ecs.Entity], wishes: [crowd.CrowdWish], takes: fn(int, int) -> bool) -> [int] =
+	crowd_ways.places(agents, body, slots, slot_body, wish_owner, wishes, takes)
+@export(nemi_fdg_transfer_sound) fn transfer_sound(t: [long], many: int, last: [long]) -> bool = forensics.sound_transfer(t, many, last)
+@export(nemi_fdg_claim_sound) fn claim_sound(cases, claims, c: [long]) -> bool = forensics.sound_claim(cases, claims, c)
+@export(nemi_fdg_claims_counted) fn claims_counted(claims: [long], id, suspect, known: long) -> int = forensics.counted(claims, id, suspect, known)
+@export(nemi_fdg_claims_support) fn claims_support(accusations, against: int) -> int = forensics.support(accusations, against)
+@export(nemi_fdg_climate_link_sound) fn climate_link_sound(link: [long]) -> bool = climate_links.sound(link)
+@export(nemi_fdg_climate_link_press) fn climate_link_press(link: [long], rain, wet, warmth: long, out: [long]) { climate_links.press(link, rain, wet, warmth, out) }
