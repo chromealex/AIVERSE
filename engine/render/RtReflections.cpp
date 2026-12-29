@@ -2,13 +2,13 @@
 #include "RtReflections.h"
 
 #include "Lights.h"
-#include "LumaWeaveGpuPacket.h"
 #include "Model.h"
 #include "RtReflectionShaders.h"
 #include "RtReflectionShadersMetal.h"
 #include "RtScene.h"
 #include "engine/compute/fledge/DeviceDoor.h"
 #include "engine/fledge/Call.h"
+#include "fledge/RayGiven.h"
 
 #include <algorithm>
 
@@ -79,10 +79,6 @@ std::string rtReflectionKernelMsl(uint32_t textureCapacity) { return rtrefl::msl
 namespace {
 fl_arr_long row(std::array<int64_t, 8>& s) { return {s.data(), int64_t(s.size())}; }
 vec3 three(const float* v) { return {v[0], v[1], v[2]}; }
-fl_arr_f32 numbers(const float* v, size_t n) { return {const_cast<float*>(v), int64_t(n)}; }
-template<class T> fl_arr_u32 words(const std::vector<T>& v) {
-    return {reinterpret_cast<uint32_t*>(const_cast<T*>(v.data())), int64_t(v.size() * sizeof(T) / 4)};
-}
 static_assert(sizeof(LumaGpuLight) == 80 && sizeof(LumaGpuClusterEntry) == 16 && sizeof(rtrefl::Uniforms) == 352, "ray_mirror.fdg has the same sizes");
 std::string told(int code) {
     const fledge::detail::SmallMemory small;
@@ -138,30 +134,13 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
     m.glass_tint = v.glassTint, m.corner_radius = v.hitAoRadius, m.corner_strength = v.hitAoStrength;
     m.flipped = v.flipY, m.from_zero = v.zeroToOne, m.mixed = v.hybrid, m.shadows = v.shadowRays, m.falls_back = v.ssrFallback;
     m.glass = v.glass, m.luma = v.lumaLights, m.names = v.debugInstances;
-    MirrorScene s{};
-    s.top = scene.available ? int32_t(scene.tlas.id) : 0;
-    s.materials = int32_t(scene.materials.id), s.things = int32_t(scene.instances.id), s.table = int32_t(scene.textures.id);
-    s.around = int32_t(scene.environment.id), s.turn = scene.environmentRotation, s.strength = scene.environmentIntensity;
-    s.light_picture = int32_t(scene.lightTexture.id), s.glow_picture = int32_t(scene.dynamicGiAtlas.id), s.probe_picture = int32_t(scene.probeAtlas.id);
-    s.lights = scene.lights, s.glow = scene.dynamicGi, s.probes = scene.reflectionProbes;
-    s.things_count = scene.instanceRecords, s.materials_count = scene.materialRecords;
+    const RayScene from(scene, v.lumaLights && lumaShaderAvailable());
+    MirrorScene s = from.scene;
     s.depth = int32_t(t.depth.id), s.surface = int32_t(t.surfaceGbuffer.id), s.screen = int32_t(t.ssrHit.id);
     s.colour = int32_t(t.reflection.id), s.distances = int32_t(t.aux.id);
-    // The lights of LumaWeave, if the frame has any.
-    static const LumaGpuInputPacket none;
-    const bool lit = v.lumaLights && scene.luma && !scene.luma->lights.empty() && !scene.luma->cells.empty() && lumaShaderAvailable();
-    const LumaGpuInputPacket& luma = lit ? *scene.luma : none;
-    MirrorGrid grid{};
-    if (lit) {
-        const auto& g = luma.uniforms;
-        grid.origin = {g.origin.x, g.origin.y, g.origin.z}, grid.cell = {g.cellSize.x, g.cellSize.y, g.cellSize.z}, grid.bounded = g.cellSize.w;
-        grid.x = g.dims[0], grid.y = g.dims[1], grid.z = g.dims[2];
-        grid.lights = int64_t(luma.lights.size()), grid.cells = int64_t(luma.cells.size());
-    }
     gfx::DeviceDoor door(*dev_);
-    const int code = nemi_fdg_ray_mirror(door.door(), row(state_), m, s, numbers(v.invViewProj, 16), three(v.eye),
-        numbers(scene.lightBlock.data(), scene.lightBlock.size()), numbers(scene.dynamicGiBlock.data(), scene.dynamicGiBlock.size()),
-        numbers(scene.probeBlock.data(), scene.probeBlock.size()), grid, words(luma.lights), words(luma.cells), words(luma.candidateIndices), words(scene.geometry));
+    const int code = nemi_fdg_ray_mirror(door.door(), row(state_), m, s, {const_cast<float*>(v.invViewProj), 16}, three(v.eye), from.raster, from.glow, from.probes,
+                                         from.grid, from.lights, from.cells, from.order, from.buffers);
     if (code) {
         error_ = told(code);
         if (code >= 4) error_ += dev_->lastError();

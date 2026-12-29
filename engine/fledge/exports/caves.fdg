@@ -1,0 +1,59 @@
+// Caves beyond their walls: where bodies walk (engine/world/fledge/CaveWalk.cpp). The walls are in world.fdg.
+use cave_field
+use cave_index
+use cave_walk
+
+// One cave, one body and what the game knows.
+@c value struct CaveScene {
+	form: cave_field.CaveForm
+	body: cave_walk.CaveWalker
+	known: int
+	is_float: bool
+}
+
+fn _walk(
+	s: CaveScene, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], axes: [long], ask: fn(int, long, long, long, long, long, long) -> long,
+	p: cave_field.CavePoint
+) -> cave_walk.Walk {
+	return cave_walk.Walk { probe: cave_index.probe(s.form, shafts, balls, index, p), body: s.body, known: s.known, ask, is_float: s.is_float, axes }
+}
+
+const _THERE = 0
+const _UPRIGHT = 1
+const _FREE = 2
+const _FLOOR = 3
+const _LOOK = 4
+const _PASSES = 5
+const _PASSES_UPRIGHT = 6
+
+@export(nemi_fdg_cave_walk) fn walk(
+	s: CaveScene, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], axes: [long], ask: fn(int, long, long, long, long, long, long) -> long,
+	what: int, a, b: cave_field.CavePoint
+) -> long {
+	let w = _walk(s, shafts, balls, index, axes, ask, a)
+	return match what {
+		_THERE => cave_walk.is_there(w, a, b) ? 1 : 0
+		_UPRIGHT => cave_walk.is_upright(w, a) ? 1 : 0
+		_FREE => cave_walk.is_free(w, a) ? 1 : 0
+		_FLOOR => cave_walk.has_floor(w, a) ? 1 : 0
+		_LOOK => cave_walk.look(w, a)
+		_ => cave_walk.passes(w, a, b, what==_PASSES_UPRIGHT) ? 1 : 0
+	}
+}
+@export(nemi_fdg_cave_way) fn way(
+	s: CaveScene, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], axes: [long], ask: fn(int, long, long, long, long, long, long) -> long,
+	start, goal: cave_field.CavePoint, places: [long], upright: bool
+) -> bool = cave_walk.holds_way(_walk(s, shafts, balls, index, axes, ask, start), start, goal, places, upright)
+@export(nemi_fdg_cave_floors) fn floors(
+	s: CaveScene, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], axes: [long], ask: fn(int, long, long, long, long, long, long) -> long,
+	x, z, low, high: long, step, most: int
+) -> [long] = cave_walk.floors(_walk(s, shafts, balls, index, axes, ask, cave_field.CavePoint { x, y: low, z }), x, z, low, high, step, most)
+@export(nemi_fdg_cave_steps) fn steps(
+	s: CaveScene, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], axes: [long], ask: fn(int, long, long, long, long, long, long) -> long,
+	g: cave_walk.CaveCells, i: int, out: [int]
+) -> int = cave_walk.steps(_walk(s, shafts, balls, index, axes, ask, cave_walk.cell(g, i)), g, i, [], out)
+@export(nemi_fdg_cave_gates) fn gates(
+	s: CaveScene, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], axes: [long], ask: fn(int, long, long, long, long, long, long) -> long,
+	g: cave_walk.CaveCells, block: int
+) -> [int] = cave_walk.gates(_walk(s, shafts, balls, index, axes, ask, cave_walk.cell(g, 0)), g, block)
+@export(nemi_fdg_cave_between) fn between(a, b: cave_field.CavePoint, size, margin, most: int) -> cave_walk.CaveCells = cave_walk.between(a, b, size, margin, most)

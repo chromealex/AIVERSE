@@ -24,6 +24,7 @@
 // head bob or a lookahead spike across a threshold never releases and
 // re-requests a cell; 0 = release at once, the earlier behaviour).
 //
+// The rules are in Fledge: engine/fledge/scene_cells.fdg.
 // Host-side presentation residency only, like world::ChunkStreamer: never
 // ECS/simulation state, never deterministic. All calls on the owner thread.
 #pragma once
@@ -114,6 +115,14 @@ struct StreamingCellStatus {
     double lastLoadSeconds = 0, maxLoadSeconds = 0;
 };
 
+namespace cellRules {
+std::string fault(const StreamingCellDesc&);   // of its numbers, empty when they are right
+bool openPortal(StreamingPortal&);             // false: it can not be one; else its normal gets length one
+float distance(const StreamingVec3& p, const StreamingVec3& lo, const StreamingVec3& hi);
+void reach(StreamingCellStatus&, std::span<const StreamingObserver>);   // distance, boxDistance, behindPortal
+bool leaves(StreamingCellStatus&, double now);                          // a held cell that is to be released now
+}
+
 class SceneStreamingCells {
 public:
     static constexpr float kInfinity = std::numeric_limits<float>::infinity();
@@ -125,28 +134,12 @@ public:
         };
         if(!SceneAsset::validKey(desc.id)) return fail("invalid id");
         for(const auto& c : cells_) if(c.desc.id == desc.id) return fail("duplicate id");
-        const float values[] = {desc.boundsMin.x, desc.boundsMin.y, desc.boundsMin.z,
-                                desc.boundsMax.x, desc.boundsMax.y, desc.boundsMax.z,
-                                desc.prefetchDistance, desc.unloadDistance,
-                                desc.minResidentSeconds, desc.retrySeconds, desc.releaseDelaySeconds};
-        for(float v : values) if(!std::isfinite(v)) return fail("nonfinite value");
-        if(desc.boundsMin.x > desc.boundsMax.x || desc.boundsMin.y > desc.boundsMax.y ||
-           desc.boundsMin.z > desc.boundsMax.z) return fail("bounds min > max");
-        if(desc.prefetchDistance < 0 || desc.unloadDistance <= desc.prefetchDistance)
-            return fail("need 0 <= prefetchDistance < unloadDistance");
-        if(desc.minResidentSeconds < 0 || desc.retrySeconds < 0 || desc.releaseDelaySeconds < 0) return fail("negative time");
+        if(const std::string why = cellRules::fault(desc); !why.empty()) return fail(why.c_str());
         if(desc.resources.empty()) return fail("no resources");
         for(const auto& key : desc.resources)
             if(!SceneAsset::validKey(key)) return fail("invalid resource key");
-        if(desc.portal.enabled) {
-            const auto& n = desc.portal.normal;
-            const float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-            if(!std::isfinite(len) || len < 1e-6f || !std::isfinite(desc.portal.point.x) ||
-               !std::isfinite(desc.portal.point.y) || !std::isfinite(desc.portal.point.z) ||
-               !(desc.portal.enterMargin >= 0) || !(desc.portal.exitMargin >= desc.portal.enterMargin))
-                return fail("invalid portal (normal, point, 0 <= enterMargin <= exitMargin)");
-            desc.portal.normal = {n.x / len, n.y / len, n.z / len};
-        }
+        if(desc.portal.enabled && !cellRules::openPortal(desc.portal))
+            return fail("invalid portal (normal, point, 0 <= enterMargin <= exitMargin)");
         StreamingCellStatus status;
         status.desc = std::move(desc);
         cells_.push_back(std::move(status));
@@ -155,36 +148,20 @@ public:
 
     // Euclidean distance from p to the box (0 inside).
     static float boxDistance(const StreamingVec3& p, const StreamingVec3& lo, const StreamingVec3& hi) {
-        const float dx = std::max({lo.x - p.x, 0.f, p.x - hi.x});
-        const float dy = std::max({lo.y - p.y, 0.f, p.y - hi.y});
-        const float dz = std::max({lo.z - p.z, 0.f, p.z - hi.z});
-        return std::sqrt(dx * dx + dy * dy + dz * dz);
+        return cellRules::distance(p, lo, hi);
     }
 
     // Decide residency for this frame. `now`: host monotonic seconds.
     void update(SceneResourceBackend& backend, std::span<const StreamingObserver> observers, double now) {
         for(auto& cell : cells_) {
             refresh(backend, cell, now);
-            cell.distance = effectiveDistance(cell, observers);
+            cellRules::reach(cell, observers);
             if(!cell.wanted) {
                 const bool retryOk = cell.state != StreamingCellState::Failed ||
                                      now - cell.failedAt >= cell.desc.retrySeconds;
                 if(retryOk && cell.distance <= cell.desc.prefetchDistance) request(backend, cell, now);
-            } else {
-                const float releaseDistance = cell.desc.portal.enabled && !cell.desc.portal.releaseBehind
-                    ? cell.boxDistance : cell.distance;
-                const double since = cell.state == StreamingCellState::Resident ? cell.residentAt : cell.requestedAt;
-                if(releaseDistance > cell.desc.unloadDistance) {
-                    if(cell.releaseSince < 0) cell.releaseSince = now;
-                    if(now - since >= cell.desc.minResidentSeconds &&
-                       now - cell.releaseSince >= cell.desc.releaseDelaySeconds) {
-                        cell.releaseSince = -1;
-                        release(backend, cell, now);
-                    }
-                } else if(cell.releaseSince >= 0) {
-                    cell.releaseSince = -1;
-                    ++cell.releasesAvoided;
-                }
+            } else if(cellRules::leaves(cell, now)) {
+                release(backend, cell, now);
             }
             if(!cell.wanted) cell.releaseSince = -1;
         }
@@ -208,38 +185,6 @@ public:
     std::vector<StreamingEvent> takeEvents() { return std::exchange(events_, {}); }
 
 private:
-    float effectiveDistance(StreamingCellStatus& cell, std::span<const StreamingObserver> observers) const {
-        const auto& d = cell.desc;
-        float best = kInfinity, signedMax = -kInfinity;
-        bool inside = false;
-        for(const auto& o : observers) {
-            const StreamingVec3 points[2] = {o.position,
-                {o.position.x + o.velocity.x * o.lookaheadSeconds,
-                 o.position.y + o.velocity.y * o.lookaheadSeconds,
-                 o.position.z + o.velocity.z * o.lookaheadSeconds}};
-            const int count = o.lookaheadSeconds > 0 && std::isfinite(points[1].x) &&
-                              std::isfinite(points[1].y) && std::isfinite(points[1].z) ? 2 : 1;
-            for(int i = 0; i < count; ++i) {
-                const auto& p = points[i];
-                const float dist = boxDistance(p, d.boundsMin, d.boundsMax);
-                if(!std::isfinite(dist)) continue;
-                if(dist == 0) inside = true;
-                best = std::min(best, dist);
-                if(d.portal.enabled) {
-                    const auto& q = d.portal.point; const auto& n = d.portal.normal;
-                    signedMax = std::max(signedMax, (p.x - q.x) * n.x + (p.y - q.y) * n.y + (p.z - q.z) * n.z);
-                }
-            }
-        }
-        cell.boxDistance = inside ? 0.f : best;
-        if(inside) { cell.behindPortal = false; return 0; }
-        if(d.portal.enabled) {
-            if(!cell.behindPortal && signedMax < -d.portal.exitMargin) cell.behindPortal = true;
-            else if(cell.behindPortal && signedMax >= -d.portal.enterMargin) cell.behindPortal = false;
-            if(cell.behindPortal) return kInfinity;
-        }
-        return best;
-    }
     static bool anyFailed(const SceneResourceBackend& backend, const StreamingCellStatus& cell) {
         for(const auto& key : cell.desc.resources)
             if(backend.phase(key) == SceneResourcePhase::Failed) return true;

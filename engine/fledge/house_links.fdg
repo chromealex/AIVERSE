@@ -1,0 +1,146 @@
+// What the owners of ways, rooms, grids and sounds hear when a door or a part of a house changes, which rooms are linked, and which cells of a flat map
+// a change touches.
+
+const AGAIN = 0
+const FIRST = 1 // news that nobody has yet
+const STALE = 2
+const EARLIER = 3 // somebody has not taken the news before
+const DONE = 4
+const FEWER = 5
+const OTHER = 6
+
+// May this news of a house be told? `latest`: the last one, of which the owners in `waiting` (one bit each) have not heard. `alike`: it says the same as
+// what was told under this number.
+fn news(latest, number: u64, waiting, owners: int, alike: bool) -> int {
+	if number<latest { return STALE }
+	if number>latest { return waiting!=0 ? EARLIER : FIRST }
+	if waiting==0 { return DONE }
+	if waiting&~owners!=0 { return FEWER }
+	return alike ? AGAIN : OTHER
+}
+
+// Tells the owners that wait, one after the other, until one refuses. Gives that one, or 0.
+fn tell(waiting, ready: int, take: fn(int) -> bool) -> int {
+	for i in 0..8 {
+		let one = 1<<i
+		if waiting&ready&one!=0&&!take(one) { return one }
+	}
+	return 0
+}
+
+// The rooms next to each room: where each list begins, one number more than rooms, then the lists in order. `ends`: two rooms for each link.
+fn joined(rooms: int, ends: [int], open: [u8]) -> [int] {
+	let near: [[int]] = []
+	for i in 0..rooms { push(near, []) }
+	for i in 0..len(open) {
+		if open[i]==0 { continue }
+		_add(near[ends[2*i]], ends[2*i+1])
+		_add(near[ends[2*i+1]], ends[2*i])
+	}
+	let out: [int] = [rooms+1]
+	for i in 0..rooms { push(out, out[i]+len(near[i])) }
+	for list in near { for room in list { push(out, room) } }
+	return out
+}
+
+fn _add(list: [int], room: int) {
+	var at = len(list)
+	while at>0&&list[at-1]>room { at -= 1 }
+	if at>0&&list[at-1]==room { return }
+	push(list, room)
+	var k = len(list)-1
+	while k>at {
+		list[k] = list[k-1]
+		k -= 1
+	}
+	list[at] = room
+}
+
+// Rooms with other neighbours than before.
+fn changed(before, after: [int], rooms: int) -> [int] {
+	let out: [int] = []
+	for i in 0..rooms {
+		let a = before[i]
+		let b = after[i]
+		let many = after[i+1]-b
+		if before[i+1]-a!=many||!all(range(0, many), k => before[a+k]==after[b+k]) { push(out, i) }
+	}
+	return out
+}
+
+fn reaches(near: [int], rooms, from, to: int) -> bool {
+	let seen = array(rooms, false)
+	let next = [from]
+	seen[from] = true
+	var at = 0
+	while at<len(next) {
+		let room = next[at]
+		at += 1
+		if room==to { return true }
+		for k in near[room]..near[room+1] {
+			if !seen[near[k]] {
+				seen[near[k]] = true
+				push(next, near[k])
+			}
+		}
+	}
+	return false
+}
+
+const NOWHERE = 0
+const CELLS = 1
+const WHOLE = 2 // too many
+
+// Cells of a flat map around a box from x, z to x, z, with one more on each side. `out`: first and last column and row.
+fn cells(x0, z0, x1, z1: long, wide, deep: int, most: long, out: [int]) -> int {
+	if x1+1<0||z1+1<0||x0-1>=wide||z0-1>=deep { return NOWHERE }
+	out[0] = int(max(x0-1, 0))
+	out[1] = int(max(z0-1, 0))
+	out[2] = int(min(x1+1, long(wide)-1))
+	out[3] = int(min(z1+1, long(deep)-1))
+	return long(out[2]-out[0]+1)*long(out[3]-out[1]+1)>most ? WHOLE : CELLS
+}
+
+const SHOWN = 96
+const SHOWN_CELLS = 48
+
+// What to show of the last changed cells and blocks of a flat map: rows of kind (0 a cell, 1 a block), number, x, z, width, depth.
+fn shown(some, blocks: [int], wide, deep, block: int) -> [int] {
+	let out: [int] = []
+	let seen: [int] = []
+	for id in some {
+		if id<0||long(id)>=long(wide)*long(deep)||any(seen, k => k==id) { continue }
+		push(seen, id)
+		if len(seen)<=SHOWN_CELLS { _row(out, 0, id, id%wide, id/wide, 1, 1) }
+	}
+	let across = (wide-1)/block+1
+	let down = (deep-1)/block+1
+	for id in blocks {
+		if id<0||long(id)>=long(across)*long(down)||len(out)>=6*SHOWN { continue }
+		let x = id%across*block
+		let z = id/across*block
+		_row(out, 1, id, x, z, min(block, wide-x), min(block, deep-z))
+	}
+	return out
+}
+
+fn _row(out: [int], kind, id, x, z, wide, deep: int) { for v in [kind, id, x, z, wide, deep] { push(out, v) } }
+
+test "rooms and the ways between them" {
+	let near = joined(4, [0, 1, 1, 0, 1, 2, 2, 3], [1, 1, 1, 0])
+	assert len(near)==5+4&&near[1]-near[0]==1&&near[2]-near[1]==2&&reaches(near, 4, 0, 2)&&!reaches(near, 4, 0, 3)&&reaches(near, 4, 3, 3)
+	let less = joined(4, [0, 1, 1, 0, 1, 2, 2, 3], [1, 0, 0, 0])
+	let other = changed(near, less, 4)
+	assert len(other)==2&&other[0]==1&&other[1]==2
+}
+
+test "news is told once" {
+	assert news(3, 2, 0, 7, true)==STALE&&news(3, 4, 1, 7, true)==EARLIER&&news(3, 4, 0, 7, false)==FIRST&&news(3, 3, 4, 3, true)==FEWER
+	assert tell(7, 5, one => one==1)==4&&tell(2, 5, one => false)==0
+}
+
+test "cells that a change touches" {
+	let out = array(4, 0)
+	assert cells(0, 0, 0, 0, 10, 10, 100, out)==CELLS&&out[0]==0&&out[2]==1&&cells(20, 0, 21, 0, 10, 10, 100, out)==NOWHERE&&cells(0, 0, 9, 9, 10, 10, 50, out)==WHOLE
+	assert len(shown([5, 5, -1, 200], [0, 9], 20, 10, 16))==12
+}

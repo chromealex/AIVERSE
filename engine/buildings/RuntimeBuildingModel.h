@@ -4,6 +4,7 @@
 // device thread, publishes it via the existing Model owner, and releases it
 // ONLY through the engine's normal GPU retirement/lifetime protocol.
 // Never upload, release or draw GPU resources inside ECS simulation ticks.
+#include "engine/buildings/BuildingRules.h"
 #include <engine/toolkit/RuntimeBuildingGenerator.h>
 #include "engine/render/Model.h"
 #include <cstdint>
@@ -57,11 +58,9 @@ inline std::unique_ptr<render::Model> runtimeBuildingModel(
         primitive.indexCount=uint32_t(part.indices.size());
         primitive.firstVertex=0;
         primitive.vertexCount=uint32_t(model->vertices.size());
-        for(uint32_t index:part.indices) {
-            if(index>=model->vertices.size())
-                throw std::invalid_argument("Runtime building index exceeds vertex count");
-            model->indices.push_back(index);
-        }
+        model->indices.insert(model->indices.end(),part.indices.begin(),part.indices.end());
+        if(!building::rules::moveCorners(std::span(model->indices).subspan(primitive.firstIndex),0,model->vertices.size()))
+            throw std::invalid_argument("Runtime building index exceeds vertex count");
         meshDef.primitives.push_back(std::move(primitive));
     }
     model->meshes.push_back(std::move(meshDef));
@@ -101,10 +100,9 @@ inline std::unique_ptr<render::Model> runtimeBuildingModel(
                 throw std::invalid_argument("Invalid building LOD primitive");
             render::Primitive p;p.material=part.material;p.firstIndex=uint32_t(model->indices.size());
             p.indexCount=uint32_t(part.indices.size());p.firstVertex=baseVertex;p.vertexCount=uint32_t(src.vertices.size());
-            for(uint32_t index:part.indices){
-                if(index>=src.vertices.size())throw std::invalid_argument("Building LOD index out of range");
-                model->indices.push_back(baseVertex+index);
-            }
+            model->indices.insert(model->indices.end(),part.indices.begin(),part.indices.end());
+            if(!building::rules::moveCorners(std::span(model->indices).subspan(p.firstIndex),baseVertex,src.vertices.size()))
+                throw std::invalid_argument("Building LOD index out of range");
             alternative.primitives.push_back(std::move(p));
         }
         const int meshIndex=int(model->meshes.size());

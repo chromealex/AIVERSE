@@ -17,7 +17,7 @@ struct EffectLink {
 bool readEffect(const std::string& json, const std::string& where, fx::EffectDef& out, std::vector<std::string>& errors, std::vector<EffectLink>& links);
 // `distances`: with the volumes of distances. Throws std::runtime_error for a large volume without a file.
 std::string writeEffect(const fx::EffectDef& effect, bool distances);
-// The effect in the form in which it goes to Fledge.
-std::vector<unsigned char> effectBytes(const fx::EffectDef& effect);
+// The effect in the form in which it goes to Fledge; `distances`: with the volumes of distances.
+std::vector<unsigned char> effectBytes(const fx::EffectDef& effect, bool distances = true);
 
 } // namespace nemi::fledge

@@ -709,12 +709,6 @@ fn _cave_probe(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [c
 	f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], from, way: cave_field.CavePoint, most, step: long
 ) -> long = cave_index.ray(_cave_probe(f, shafts, balls, index, from), from, way, most, step)
 // 1 if a body stands free, 2 more if there is ground below.
-@export(nemi_fdg_cave_stand) fn cave_stand(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], b: cave_index.CaveBody, p: cave_field.CavePoint) -> int {
-	return cave_index.stand(_cave_probe(f, shafts, balls, index, p), b, p)
-}
-@export(nemi_fdg_cave_floor) fn cave_floor(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], b: cave_index.CaveBody, p: cave_field.CavePoint) -> bool {
-	return cave_index.has_floor(_cave_probe(f, shafts, balls, index, p), b, p)
-}
 @export(nemi_fdg_cave_fit) fn cave_fit(chunks: [cave_seam.CaveChunk], looks: [f32], faces: [int]) -> [int] = cave_seam.fit(chunks, looks, faces)
 @export(nemi_fdg_cave_compare) fn cave_compare(chunks: [cave_seam.CaveChunk], looks: [f32], faces: [int], axis: int) -> [int] {
 	return cave_seam.compare(chunks, looks, faces, axis)
