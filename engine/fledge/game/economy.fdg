@@ -191,13 +191,19 @@ fn tag_released(g: game.Game, n: pools.Entity, group: long, from: pools.Entity, 
 
 fn sys_garrison(g: game.Game) {
 	let rules = pairs.the(g.core.rules)
+	if len(g.garrison.owner)>0 { _garrisons(g, rules) }
+	// A stale route group can outlive the last garrison.
+	if rules.routes.groups { routes.sys_send_groups(g) }
+}
+
+const _COLLECTOR_SLOTS = 256
+
+fn _garrisons(g: game.Game, rules: game_data.Rules) {
 	let dt = g.dt
 	let releases: [Release] = []
 	let adv = rules.advanced_effects
 	// `collect` statuses: one receiver per player, the newest; the others hand their pool over
-	let each_empty: [pairs.Pair[pools.Entity, components.StatusInst?]] = []
-	for _ in 0..256 { push(each_empty, clones.clone_pair_entity_maybe_status_inst(pairs.Pair { a: pools.nobody(), b: none })) }
-	let collector = each_empty
+	var collector: [pairs.Pair[pools.Entity, components.StatusInst?]] = []
 	if adv&&rules.any_collect {
 		let all_: [pairs.Pair[pools.Entity, components.StatusInst?]] = []
 		for i in 0..len(g.statuses.owner) {
@@ -209,16 +215,18 @@ fn sys_garrison(g: game.Game) {
 			let o = pools.row_at(g.owner, e.index)
 			if o<0 { continue }
 			for in_ in st.list {
-				if rules.statuses[in_.def].collect&&in_.owner==g.owner.data[o].player&&in_.owner<len(collector) {
+				if rules.statuses[in_.def].collect&&in_.owner==g.owner.data[o].player&&in_.owner<_COLLECTOR_SLOTS {
 					push(all_, pairs.Pair { a: e, b: in_ })
 				}
 			}
 		}
+		// Slots are replaced as a whole. All unused slots can share the same empty pair.
+		if len(all_)>0 { collector = array(_COLLECTOR_SLOTS, pairs.Pair { a: pools.nobody(), b: none }) }
 		for c in all_ {
 			// entity order is deterministic; the newest (latest `until`, then highest id) wins
 			let at = pairs.the(c.b).owner
 			if collector[at].b==none||pairs.the(c.b).until>pairs.the(collector[at].b).until||pairs.the(c.b).until==pairs.the(collector[at].b).until&&c.a.index>collector[at].a.index {
-				collector[at] = clones.clone_pair_entity_maybe_status_inst(c)
+				collector[at] = c
 			}
 		}
 		for c in all_ {
@@ -384,10 +392,6 @@ fn sys_garrison(g: game.Game) {
 	for r in releases {
 		release_unit(g, r.from, r.target_, r.unit, r.owner, r.group)
 	}
-	if rules.routes.groups {
-		routes.sys_send_groups(g)
-	}
-	// row groups (Routes.cpp)
 }
 
 fn _each_orders(g: game.Game, rules: game_data.Rules, power: [pairs.Pair[u64, num.Num]], b: pools.Entity, ord: components.Orders, bu: int) {

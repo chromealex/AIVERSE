@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/economy.fdg",
+    "engine/fledge/game/clones.fdg",
+    "tests/fledge/modules/garrison_test.fdg",
+    "docs/agent-handoffs/fledge-sim-garrison.md",
     "apps/netbot/fledge/main.fdg",
     "apps/headless/fledge/main.fdg",
     "engine/fledge/game/standalone_templates.fdg",
