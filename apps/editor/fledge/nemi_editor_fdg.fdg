@@ -59,6 +59,7 @@ use surface_proxy as proxy
 use ui_art
 use ui_controls
 use ui_icons
+use ui_ops
 use ui_sheet
 use ui_tiles
 use wizard_content
@@ -1499,6 +1500,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"packages" => package_ops.table()
 		"port" => port_ops.table()
 		"project" => project_ops.table()
+		"ui" => ui_ops.table()
 		_ => []
 	}
 }

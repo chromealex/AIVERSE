@@ -24,11 +24,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "cloud", "curves", "fog", "fx", "haptics", "online", "packages", "port", "project"})
+    for (const char* group : {"balance", "cloud", "curves", "fog", "fx", "haptics", "online", "packages", "port", "project", "ui"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 79);
+    NEMI_TEST_CHECK(names.size() == 85);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -149,5 +149,21 @@ int main() {
           R"("lock":"","result":{"ok":true,"binding":"events.died.unit","warnings":["w"],"summary":"events.died.unit → b"},"kind":"fx",)"
           R"("note":"Привязка: events.died.unit → b"})");
     check(step("fx", "fx_templates", R"({"template":"fire","scale":200})", R"({"dir":"/game","got":[null]})"), "! scale must be in 0.01..100");
+    // Screens of a game: the settings that a template needs, and what a document uses.
+    check(step("ui", "ui_screen_create", R"({"name":"a b"})"), "! screen name: letters, digits, '_' or '-' (got 'a b')");
+    check(step("ui", "ui_screen_create", R"({"name":"ask","template":"dialog","title":"Sure?"})",
+               R"({"dir":"/game","text:ui/screens.json":"{\"start\":\"home\"}","got":[["<title>$NAME</title>$TITLE",null]]})"),
+          R"({"publish":[["ui/screens/ask.rml","<title>ask</title>Sure?"],["ui/screens.json","{\n  \"start\": \"home\",\n  \"screens\": {\n    \"ask\": {\"popup\": true}\n  }\n}\n"]],)"
+          R"("lock":"","result":{"ok":true,"created":["ui/screens/ask.rml","ui/screens.json"],"config":{"start":"home","screens":{"ask":{"popup":true}}},)"
+          R"x("summary":"Создан экран ask из шаблона dialog"},"log":"Экран ask (dialog)"})x");
+    const std::string page = R"({"dir":"/game","manifest.languages":["en"],"got":[["ui/screens/a.rml"],[)"
+                             R"("\n<script>x = = 1</script><a onclick=\"ui.open('b')\">@no.text</a><p>@menu.play</p>","{\"menu\":{\"play\":\"Play\"}}",null])";
+    check(step("ui", "ui_validate", "{}", (page + "]}").c_str()),
+          R"x({"ask":["lua",[["@ui/screens/a.rml","\nx = = 1"],["=ui/screens/a.rml onclick","ui.open('b')"]]]})x");
+    check(step("ui", "ui_validate", "{}", (page + R"(,["wrong",""]]})").c_str()),
+          R"({"result":{"issues":[{"file":"ui/screens/a.rml","issue":"Lua <script>: wrong"},)"
+          R"({"file":"ui/screens/a.rml","issue":"no data-model: put <div class=\"root\" data-model=\"meta\"> around the content"},)"
+          R"({"file":"ui","issue":"screen 'b' is used but ui/screens/b.rml does not exist"},)"
+          R"({"file":"ui/screens/a.rml","issue":"text 'no.text' is missing in lang/en.json"}],"screens":1,"summary":"UI: замечаний 4"}})");
     std::puts("editor ops: ok");
 }

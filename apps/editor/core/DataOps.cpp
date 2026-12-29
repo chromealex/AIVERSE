@@ -76,6 +76,19 @@ void writeAll(const fs::path& file, const std::string& text) {
     if (!o) throw std::runtime_error("cannot finish writing " + file.filename().string());
 }
 
+// Texts of files, null for one that is not there; "engine:" in front of a path is a file of the engine.
+Json textsOf(const Workspace& ws, const Json& paths) {
+    constexpr std::string_view kEngine = "engine:";
+    Json out = Json::array();
+    for (const auto& path : paths.items()) {
+        const std::string rel = path.str();
+        const bool own = rel.starts_with(kEngine);
+        const fs::path file = own ? fs::path(ws.engineDir) / rel.substr(kEngine.size()) : fs::path(ws.project.dir) / rel;
+        out.push(fs::is_regular_file(file) ? str(textOf(file, rel)) : Json());
+    }
+    return out;
+}
+
 std::string ownerOf(const Workspace& ws, const fs::path& file, const fs::path& norm) {
     if (norm == "rules.json" || norm == "game.json" || norm == fs::path(ws.project.rulesPath()).lexically_relative(ws.project.dir)) return "rules";
     for (const auto& rules : ws.project.rulesFiles()) if (norm == fs::path(rules).lexically_normal()) return "included";
@@ -177,6 +190,7 @@ std::optional<Json> projectAnswer(Workspace& ws, const std::string& what, const 
         const auto file = ws.project.dir + "/" + with.str();
         return fs::exists(file) ? Json::parseFile(file) : Json();
     }
+    if (what == "texts") return textsOf(ws, with);
     if (what == "json") return documentInside(ws, with.str());
     if (what == "exist") {
         Json out = Json::array();

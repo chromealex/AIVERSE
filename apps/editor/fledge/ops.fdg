@@ -14,7 +14,7 @@
 //   file         `result` with the text of a file of the engine as "text"
 //   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
 //                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
-// `note` tells the windows after a step what changed; "kind" is "fx" for effects.
+// "log" of a step is a line for the log of the editor. `note` tells the windows after a step what changed; "kind" is "fx" for effects.
 use game_data as data
 
 struct Ask {
@@ -28,6 +28,7 @@ struct Op {
 	about: str
 	schema: str // of the parameters: JSON, or words for `schema`
 	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or "game.types" and the like, one "file:PATH" for a file of the engine;
+	// "names:DIR" for the names in a folder of the engine, "text:PATH" for the text of a file of the project, null without one;
 	// "bytes:NAME" gives a text parameter as `file`, "held:NAME" leaves it with the host, and it is "" in the parameters for both
 	run: fn(Ask) -> data.Node!
 }
@@ -180,6 +181,12 @@ fn file(path: str, value: data.Node) -> data.Node {
 	let out = _step("file", data.text_of(path))
 	data.put(out, "result", value)
 	return out
+}
+
+// A line in the log of the editor.
+fn logged(step: data.Node, line: str) -> data.Node {
+	data.put(step, "log", data.text_of(line))
+	return step
 }
 
 fn noted(step: data.Node, note: str) -> data.Node {

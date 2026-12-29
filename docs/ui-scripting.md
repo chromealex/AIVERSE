@@ -330,7 +330,7 @@ with `NEMI_UI_SAVE_DIR` (scratch saves) and `NEMI_UI_SAFE_AREA=l,t,r,b`.
   `UiLayer::attachLua(L)` after `init()`, before loading documents; the caller closes the state after `shutdown()`.
 - `apps/client/ClientScript.cpp`: the state (to be replaced by the engine's shared one), `game` / `storage` /
   `store` / `ads`, events, then the menus (`engine/ui/GameMenus.h`), `meta.lua`, `ui/main.lua`, `ui/screens.json` start.
-- `apps/editor/core/UiOps.cpp`: the MCP tools.
+- `apps/editor/fledge/ui_ops.fdg`, `apps/editor/core/UiOps.cpp` (preview, sprites): the MCP tools.
 
 ## Initial match variables
 

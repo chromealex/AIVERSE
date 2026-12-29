@@ -7,8 +7,10 @@
 #include "PackageTool.h"
 #include "PortOps.h"
 #include "StudioPlugin.h"
+#include "UiOps.h"
 #include "apps/editor/fledge/EditorOps.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -92,6 +94,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (what == "operation") return ws.call(with.items()[0].str(), with.items()[1]);
     if (auto answer = projectAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = fxAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = uiAnswer(what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }
 
@@ -108,6 +111,16 @@ std::string engineFile(const Workspace& ws, const std::string& path) {
     std::ifstream f(fs::path(ws.engineDir) / path, std::ios::binary);
     if (!f) throw std::runtime_error(path + " not found in the engine directory");
     return std::string(std::istreambuf_iterator<char>(f), {});
+}
+
+Json namesIn(const Workspace& ws, const std::string& folder) {
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(fs::path(ws.engineDir) / folder, ec)) names.push_back(e.path().filename().string());
+    std::sort(names.begin(), names.end());
+    Json out = Json::array();
+    for (auto& name : names) out.push(Json::string(std::move(name)));
+    return out;
 }
 
 void save(Workspace& ws, const Json& step) {
@@ -142,7 +155,7 @@ void tell(Workspace& ws, const Json& step) {
 }
 
 // `params` lose the texts that stay here.
-Json around(const Workspace& ws, const std::string& needs, Json& params, std::string& file) {
+Json around(Workspace& ws, const std::string& needs, Json& params, std::string& file) {
     Json out = Json::object();
     out.set("dir", Json::string(ws.project.dir));
     const bool open = !ws.project.dir.empty(); // without a project the operations see none of the last one
@@ -154,9 +167,11 @@ Json around(const Workspace& ws, const std::string& needs, Json& params, std::st
             if (bytes) file = params.getStr(name);
             params.set(name, Json::string(""));
         } else if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
+        else if (need.starts_with("names:")) out.set(need, namesIn(ws, need.substr(6)));
         else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
         else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
         else if (!open || need == "simulation") continue;
+        else if (need.starts_with("text:")) out.set(need, projectAnswer(ws, "texts", Json::parse("[" + Json::string(need.substr(5)).dump(-1) + "]"))->items()[0]);
         else if (need == "unsaved") out.set(need, Json::fromBool(ws.project.manifestDirty));
         else if (need == "game.types") out.set(need, balanceTypes(ws));
         else if (need == "game.armorTypes") out.set(need, balanceArmorTypes(ws));
@@ -180,6 +195,7 @@ Json make(Workspace& ws, const Json& step, const Json& params) {
     if (step.has("publish")) publishProjectTexts(ws, step["publish"], step.getStr("lock"));
     if (step.has("remove")) removeProjectFile(ws, step.getStr("remove"));
     if (step.has("map")) changeMap(ws, step);
+    if (step.has("log")) ws.log("mcp", step.getStr("log"));
     Json out = step["result"];
     if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));
     if (step.has("read")) out.set("text", Json::string(readProjectText(ws, step.getStr("read"))));
