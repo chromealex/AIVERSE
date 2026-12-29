@@ -68,6 +68,13 @@ struct JsonModel {
         if (fresh) rml.BindCustomDataVariable(key, Rml::DataVariable(&values, &at->second));
         else rml.GetModelHandle().DirtyVariable(key);
     }
+    // One member of a value
+    void set(const std::string& key, const std::string& member, Json value) {
+        const auto at = kept.find(key);
+        if (at == kept.end() || !at->second.isObject()) return set(key, Json::object().set(member, std::move(value)));
+        at->second.set(member, std::move(value));
+        rml.GetModelHandle().DirtyVariable(key);
+    }
 };
 
 } // namespace nemi::ui
