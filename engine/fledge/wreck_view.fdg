@@ -1,0 +1,144 @@
+// Destruction over a network (engine/destruction/Net.h). With whole numbers everybody runs the same commands, so only hits are sent: the numbers of a command.
+// With floating point numbers the server runs it and sends what clients have to show: `view`, or only what changed in it.
+use archive
+use ecs
+use ecs_world
+use fracture
+use real
+use rubble
+use shatter
+use shatter_fall as falls
+use shatter_world as world
+use space
+use wreck_links as links
+
+const HIT = 1
+const BLAST = 2
+
+// What a command carries besides its target or its point.
+fn hit_numbers(amount: long) -> [long] = [HIT, amount]
+fn blast_numbers[T: real.Real](radius: T, amount: long) -> [long] = [BLAST, amount, real.floored(radius*real.whole(radius, 256))]
+
+// Takes a command of these two kinds; false for others and for hits that do not count.
+fn obey[T: real.Real](b: world.Breaks[T], target: ecs.Entity, point: space.Three[T], numbers: [long]) -> bool {
+	if len(numbers)==2&&numbers[0]==HIT { return world.hit(b, shatter.ShatterHit { key: links.next_key(b), target, amount: numbers[1] }) }
+	if len(numbers)==3&&numbers[0]==BLAST { return world.blast(b, links.next_key(b), point, real.ratio(b.zero, numbers[2], 256), numbers[1]) }
+	return false
+}
+
+const STANDS = 0
+const BROKEN = 1
+const FALLEN = 2
+const SLEEPS = 3
+const GONE = 4
+
+struct Piece[T] {
+	who: ecs.Entity
+	state: int
+	health: long
+	box: [T] // where it is now
+}
+
+struct Falling {
+	who: ecs.Entity
+	place: ivec3 // 1/256 m
+	turn: ivec4
+	resting: bool
+}
+
+struct View[T] { // each list by entity
+	tick: long
+	pieces: [Piece[T]]
+	bodies: [Falling]
+}
+
+fn _in_order(owner: [ecs.Entity]) -> [ecs.Entity] {
+	let p = map(owner, e => shatter.packed(e))
+	sort(p)
+	return map(p, v => shatter.unpacked(v))
+}
+
+fn view[T: real.Real](b: world.Breaks[T], tick: long) -> View[T] {
+	let v: View[T] = View { tick, pieces: [], bodies: [] }
+	for e in _in_order(b.chunks.owner) {
+		let c = b.chunks.data[b.chunks.slot[e.index]]
+		push(v.pieces, Piece { who: e, state: c.dormant ? SLEEPS : _state(b, e), health: c.health, box: world.chunk_box(b, e) })
+	}
+	for e in _in_order(b.bodies.owner) {
+		let d = b.bodies.data[b.bodies.slot[e.index]]
+		push(v.bodies, Falling { who: e, place: ivec3 { x: d.place.x, y: d.place.y, z: d.place.z }, turn: d.turn, resting: (d.place.w&rubble.RESTING)!=0 })
+	}
+	return v
+}
+
+fn _state[T](b: world.Breaks[T], e: ecs.Entity) -> int {
+	let p = ecs_world.row(b.fallen, e)
+	if p>=0&&b.fallen.data[p].gone { return GONE }
+	let m = ecs_world.row(b.frame.members, e)
+	if m<0 { return STANDS }
+	return b.frame.members.data[m].broken ? BROKEN : b.frame.members.data[m].detached ? FALLEN : STANDS
+}
+
+// What is new or not the same in `now`. What is no longer there is not told.
+fn news[T: real.Real](before, now: View[T]) -> View[T] {
+	let out: View[T] = View { tick: now.tick, pieces: [], bodies: [] }
+	let old: {long: Piece[T]} = {}
+	for p in before.pieces { old[shatter.packed(p.who)] = p }
+	for p in now.pieces {
+		let key = shatter.packed(p.who)
+		if has(old, key)&&_same(old[key], p) { continue }
+		push(out.pieces, p)
+	}
+	let known: {long: Falling} = {}
+	for d in before.bodies { known[shatter.packed(d.who)] = d }
+	for d in now.bodies {
+		let key = shatter.packed(d.who)
+		if has(known, key) {
+			let was = known[key]
+			if _alike(_numbers(was), _numbers(d))&&was.resting==d.resting { continue }
+		}
+		push(out.bodies, d)
+	}
+	return out
+}
+
+fn _numbers(d: Falling) -> [int] = [d.place.x, d.place.y, d.place.z, d.turn.x, d.turn.y, d.turn.z, d.turn.w]
+fn _alike(a, b: [int]) -> bool {
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn _same[T: real.Real](a, b: Piece[T]) -> bool {
+	for i in 0..6 { if !(a.box[i]==b.box[i]) { return false } }
+	return a.state==b.state&&a.health==b.health
+}
+
+// Writes a view, or reads one into a new view; `a.ok` is false for what cannot be one.
+fn pass[T: real.Real](a: archive.Archive, v: View[T], zero: T) -> View[T] {
+	let tick = archive.wide(a, v.tick, 4)
+	let pieces = archive.many(a, v.pieces, 1, () => _no_piece(zero), p => _piece(a, p))
+	let bodies = archive.many(a, v.bodies, 1, _no_body, d => _body(a, d))
+	if !a.writing&&(len(pieces)>fracture.MOST_MEMBERS||len(bodies)>falls.MOST_BODIES) { a.ok = false }
+	return View { tick, pieces, bodies }
+}
+
+fn nothing[T: real.Real](zero: T) -> View[T] = View { tick: 0, pieces: [], bodies: [] }
+fn _no_piece[T: real.Real](zero: T) -> Piece[T] = Piece { who: ecs.nobody(), state: 0, health: 0, box: array(6, zero) }
+fn _no_body() -> Falling = Falling { who: ecs.nobody(), place: ivec3 { x: 0, y: 0, z: 0 }, turn: ivec4 { x: 0, y: 0, z: 0, w: 0 }, resting: false }
+
+fn _piece[T: real.Real](a: archive.Archive, p: Piece[T]) -> Piece[T] {
+	let who = archive.entity(a, p.who)
+	let state = int(archive.wide(a, p.state, 1))
+	if !a.writing&&state>GONE { a.ok = false }
+	let health = archive.wide(a, p.health, 8)
+	let box: [T] = []
+	for i in 0..6 { push(box, archive.number(a, p.box[i])) }
+	return Piece { who, state, health, box }
+}
+
+fn _body(a: archive.Archive, d: Falling) -> Falling {
+	let who = archive.entity(a, d.who)
+	let resting = archive.flag(a, d.resting)
+	let n = map(_numbers(d), x => archive.signed(a, x, 4))
+	return Falling { who, place: ivec3 { x: n[0], y: n[1], z: n[2] }, turn: ivec4 { x: n[3], y: n[4], z: n[5], w: n[6] }, resting }
+}

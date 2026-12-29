@@ -1,0 +1,304 @@
+// What lies in a project: the files of its content, the texts that name an asset, whether files that a preview read have changed. Links are never
+// followed. The names of each folder come sorted, so two people get the same list.
+use asset_names as names
+use fs
+
+fn _ending(path: str) -> str { // with its dot, small; a name that only begins with a dot has none
+	let name = fs.base(path)
+	for back in 1..len(name) { if name[len(name)-back]=='.' { return lower(name[len(name)-back..]) } }
+	return ""
+}
+
+// ---- files of the content
+
+struct Asset {
+	path: str // inside content/
+	bytes: long
+}
+
+const _SAVING = ".aiverse-save-"
+
+fn content_folder(project: str) -> str! {
+	if project==""||!fs.is_dir(project) { fail("Cannot access the Nemi project directory") }
+	let path = fs.join(project, "content")
+	if fs.is_link(path) { fail("project/content must be a real directory, not a symbolic link") }
+	if fs.exists(path) {
+		if !fs.is_dir(path) { fail("project/content exists but is not a directory") }
+	} else { fs.make_dir(path)? }
+	return path
+}
+
+fn _is_working_file(name: str) -> bool =
+	ends_with(name, ".meta")&&name!=".meta"||contains(name, ".aiverse-backup-")||contains(name, ".aiverse-meta-update")||contains(name, ".aiverse-tmp")
+
+fn _names(folder: str) -> [str] = fs.list(folder)??[] // of a folder that nobody may read: none
+
+fn _add_assets(folder, inside: str, most: int, out: [Asset]) {
+	for x in _names(folder) {
+		if len(out)>=most { return }
+		let path = fs.join(folder, x)
+		if starts_with(x, _SAVING)||fs.is_link(path) { continue }
+		if fs.is_dir(path) {
+			_add_assets(path, inside+x+"/", most, out)
+			continue
+		}
+		if _is_working_file(x) { continue }
+		if let i = fs.info(path) { if i.is_file { push(out, Asset { path: inside+x, bytes: i.size }) } }
+	}
+}
+
+fn content_files(project: str, most: int) -> [Asset]! {
+	let root = content_folder(project)?
+	let out: [Asset] = []
+	fs.list(root)?
+	_add_assets(root, "", most, out)
+	sort_by(out, x => x.path)
+	return out
+}
+
+// ---- texts that may name an asset
+
+struct Text {
+	path, text: str
+}
+
+const _WIDEST_TEXT = 33554432
+
+fn _is_skipped(folder: str) -> bool =
+	contains(["Builds", "Logs", "logs", "dist", ".nemi", ".aiverse", ".git", "node_modules", ".aiverse-cache"], folder)
+
+fn _add_texts(folder, inside: str, most: int, out: [Text]) {
+	for x in _names(folder) {
+		if len(out)>=most { return }
+		let path = fs.join(folder, x)
+		if fs.is_link(path) { continue }
+		if fs.is_dir(path) {
+			if !_is_skipped(x) { _add_texts(path, inside+x+"/", most, out) }
+			continue
+		}
+		if !contains([".json", ".lua", ".rml", ".rcss", ".gltf", ".nemi", ".aiverse", ".fdg"], _ending(x)) { continue }
+		if let i = fs.info(path) {
+			if i.size>_WIDEST_TEXT { continue }
+			if let t = fs.read(path, 0, int(i.size)) { push(out, Text { path: inside+x, text: t }) }
+		}
+	}
+}
+
+fn texts(project: str, most: int) -> [Text] {
+	let out: [Text] = []
+	_add_texts(project, "", most, out)
+	return out
+}
+
+fn _raw(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+// Every name of an asset in the texts, inside content/, and the files that a model names beside itself.
+fn named(all: [Text]) -> [str] {
+	let seen: {str: bool} = {}
+	for t in all {
+		let raw = _raw(t.text)
+		let spots = names.named(raw)
+		for i in 0..len(spots)/2 { seen[t.text[spots[2*i]..spots[2*i+1]]] = true }
+		if !starts_with(t.path, "content/")||!ends_with(t.path, ".gltf") { continue }
+		let folder = t.path[8..len(t.path)-len(fs.base(t.path))]
+		let beside = names.named_beside(raw)
+		for i in 0..len(beside)/2 { seen[folder+t.text[beside[2*i]..beside[2*i+1]]] = true }
+	}
+	let out = keys(seen)
+	sort(out)
+	return out
+}
+
+struct Line {
+	file: str
+	line: int
+	text: str
+}
+
+// The lines that name one asset; `path` is inside content/.
+fn lines_with(all: [Text], path: str, most: int) -> [Line] {
+	let out: [Line] = []
+	for t in all {
+		let spots = names.mentions(_raw(t.text), _raw("content/"+path), most-len(out))
+		for i in 0..len(spots)/3 { push(out, Line { file: t.path, line: spots[3*i], text: t.text[spots[3*i+1]..spots[3*i+2]] }) }
+	}
+	return out
+}
+
+// ---- who still names something that is to be repaired; says what it did not see
+
+struct Mention {
+	file, name: str
+}
+
+struct Scan {
+	visited, scanned, skipped: int
+	truncated: bool
+	mentions: [Mention]
+	total: long
+}
+
+const _MOST_VISITS = 40000
+const _MOST_FILES = 6000
+const _MOST_BYTES = 134217728
+const _MOST_FILE = 8388608
+const _MOST_MENTIONS = 200
+
+fn _is_source(ending: str) -> bool =
+	contains([".json", ".lua", ".rml", ".rcss", ".gltf", ".nemi", ".aiverse", ".cpp", ".cc", ".cxx", ".c", ".h", ".hpp", ".cs", ".ts", ".js", ".hlsl", ".glsl", ".metal", ".xml", ".yaml", ".yml", ".toml", ".fdg"], ending)
+
+// False: stop.
+fn _look_through(s: Scan, folder, inside: str, wanted: [str]) -> bool {
+	var all: [str] = []
+	if let x = fs.list(folder) { all = x } else e {
+		s.truncated = true
+		return false
+	}
+	for x in all {
+		s.visited += 1
+		if s.visited>_MOST_VISITS||s.scanned>=_MOST_FILES {
+			s.truncated = true
+			return false
+		}
+		let path = fs.join(folder, x)
+		if fs.is_link(path) {
+			s.skipped += 1
+			continue
+		}
+		if fs.is_dir(path) {
+			if _is_skipped(x)&&x!=".nemi"&&x!=".aiverse" { s.skipped += 1 } else if !_look_through(s, path, inside+x+"/", wanted) { return false }
+			continue
+		}
+		var size: long = -1
+		if let i = fs.info(path) { if i.is_file { size = i.size } }
+		if size<0||!_is_source(_ending(x)) {
+			s.skipped += 1
+			continue
+		}
+		var text = ""
+		var read = size<=_MOST_FILE&&size<=_MOST_BYTES-s.total
+		if read { if let t = fs.read(path, 0, int(size)+1) { text = t } else { read = false } }
+		if !read||len(text)!=size {
+			s.skipped += 1
+			s.truncated = true
+			continue
+		}
+		s.scanned += 1
+		s.total += size
+		for w in wanted {
+			if w==""||!contains(text, w) { continue }
+			if len(s.mentions)>=_MOST_MENTIONS {
+				s.truncated = true
+				break
+			}
+			push(s.mentions, Mention { file: inside+x, name: w })
+		}
+	}
+	return true
+}
+
+fn who_names(project: str, wanted: [str]) -> Scan {
+	let s = Scan { visited: 0, scanned: 0, skipped: 0, truncated: false, mentions: [], total: 0 }
+	_look_through(s, project, "", wanted)
+	return s
+}
+
+// ---- files that a preview read, also those that were not there: is it still right?
+
+value struct _Stamp {
+	kind: int // 0 missing, 1 a file, 2 neither
+	bytes: long
+	changed: f64
+}
+
+struct Versions {
+	root: str
+	seen: {str: _Stamp}
+	stale: bool
+}
+
+const _MOST_SEEN = 4096
+
+fn versions() -> Versions = Versions { root: "", seen: {}, stale: false }
+
+fn _parts(name: str) -> [str]? {
+	if name==""||len(name)>512||starts_with(name, "/")||ends_with(name, "/") { return none }
+	for c in name { if c=='\\'||c==':'||c=='\0' { return none } }
+	let parts = filter(split(name, "/"), x => x!="")
+	return contains(parts, ".")||contains(parts, "..") ? none : parts
+}
+
+fn _stamp(root, name: str) -> _Stamp {
+	let odd = _Stamp { kind: 2, bytes: 0, changed: 0.0 }
+	let parts = _parts(name)??[]
+	var at = root
+	for i in 0..len(parts) {
+		at = fs.join(at, parts[i])
+		if fs.is_link(at) { return odd }
+		if !fs.exists(at) { return _Stamp { kind: 0, bytes: 0, changed: 0.0 } }
+		if i+1<len(parts)&&!fs.is_dir(at) { return odd }
+	}
+	if let x = fs.info(at) { if x.is_file { return _Stamp { kind: 1, bytes: x.size, changed: x.modified } } }
+	return odd
+}
+
+fn _same(a, b: _Stamp) -> bool = a.kind==b.kind&&a.bytes==b.bytes&&a.changed==b.changed
+
+// False: the name leads out of the project, or something has changed since the preview began.
+fn observe(v: Versions, project, name: str) -> bool {
+	if _parts(name)==none||v.root!=""&&v.root!=project { return false }
+	v.root = project
+	let now = _stamp(project, name)
+	if now.kind==2 { return false }
+	if has(v.seen, name) {
+		if !_same(v.seen[name], now) { v.stale = true }
+		return !v.stale
+	}
+	if len(v.seen)>=_MOST_SEEN {
+		v.stale = true
+		return false
+	}
+	v.seen[name] = now
+	return !v.stale
+}
+
+fn is_current(v: Versions) -> bool {
+	if v.stale { return false }
+	for name in keys(v.seen) { if !_same(v.seen[name], _stamp(v.root, name)) { return false } }
+	return true
+}
+
+// ---- the first thing that was wrong with the assets of a model
+
+struct Audit { error: str }
+
+fn blame(a: Audit, context, why: str) { if a.error=="" { a.error = context+": "+why } }
+
+// A picture by its number; -1: the model has none there.
+fn check_picture(a: Audit, context: str, index, count: int, on_card: fn(int) -> bool) {
+	if index!=-1&&(index<0||index>=count||!on_card(index)) { blame(a, context, "Referenced texture is not GPU resident") }
+}
+
+test "lists of a project" {
+	let root = fs.temp_dir()?
+	fs.make_dir(root+"/content/tanks")?
+	fs.make_dir(root+"/.git")?
+	fs.write(root+"/content/tanks/a.gltf", "{\"images\":[{\"uri\":\"a.png\"}]}")?
+	fs.write(root+"/content/tanks/a.gltf.meta", "{}")?
+	fs.write(root+"/rules.json", "{\"x\":\"content/tanks/a.gltf\"}")?
+	fs.write(root+"/.git/x.json", "content/no.png")?
+	assert join(map(content_files(root, 9)?, x => x.path), " ")=="tanks/a.gltf"
+	let all = texts(root, 9)
+	assert len(all)==2&&contains(named(all), "tanks/a.gltf")
+	let s = who_names(root, ["content/tanks/a.gltf"])
+	assert s.mentions[0].file=="rules.json"&&s.scanned==2&&!s.truncated
+	let v = versions()
+	assert observe(v, root, "rules.json")&&observe(v, root, "later.json")&&!observe(v, root, "../x")&&is_current(v)
+	fs.write(root+"/later.json", "1")?
+	assert !is_current(v)
+	fs.remove(root)?
+}

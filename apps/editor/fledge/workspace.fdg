@@ -2,43 +2,18 @@
 // a match, it asks of its host.
 //
 // GPU-TWIN: exempt — once for a call of a person or an agent.
+use game/num
 use game_data as data
+use loaded_rules
 use map_files
 use open_project
-
-struct TypeFacts {
-	name: str
-	structure: bool
-	wide, high: int // cells of a building
-	garrison: int // how many go in
-	is_fixed: bool // never moves
-	layer: int // bits where it is: 1 ground, 2 air, 4 water
-	path_layer: int // and where it goes: also 8 sand, and the class of slopes from bit 4 on
-}
-
-// How steep ground may be, in 1/256 of a rise in a cell.
-struct Slopes {
-	build: int
-	sand: int
-	ground: [int] // for each class, 16 of them
-}
-
-// What the game says about its rules.
-struct Game {
-	kind: fn(data.Node, str) -> TypeFacts? // of the rules with this id
-	has_resource: fn(data.Node, str) -> bool
-	has_faction: fn(data.Node, str) -> bool
-	ground: fn(data.Node) -> str // "heightfield", "flat" or "levels"
-	step: fn(data.Node) -> f32 // metres in a level of cliffs
-	slopes: fn(data.Node) -> Slopes
-	play: fn(data.Node, data.Node) -> [str]! // begins a match of the rules on the map: what a person should know, an error if it does not begin
-	check: fn(data.Node) -> ! // that they load
-	check_ai: fn(data.Node, str) -> ! // the rules of a computer player, the text says where they are from
-}
+use rules_data
 
 struct Host {
 	project: open_project.ProjectHost
-	game: Game
+	play: fn(data.Node, data.Node) -> [str]! // begins a match of the rules on the map: what a person should know, an error if it does not begin
+	state: fn() -> data.Node // "building": whether a build is running
+	templates: str // the folder of the templates of games, empty without one
 	script: fn(str, data.Node) -> data.Node! // runs a script of the engine; {"file": VALUE} in its arguments is a file with it, {"secret": TEXT} too
 	background: fn(str, data.Node, str, str) -> ! // the same, with the output into the log of builds: script, arguments, first line, name
 	other: fn(Workspace, str, data.Node) -> data.Node! // whatever else an operation asks: what, with
@@ -66,12 +41,14 @@ struct Workspace {
 	changes: [Change]
 	log: [Line]
 	lifetime: long // one more for each project that was opened
+	facts: rules_data.Rules[num.Num] // what `facts` gave last, for
+	facts_of: str
 }
 
 const _LINES = 500
 
 fn created(engine: str, host: Host) -> Workspace {
-	let w = Workspace { engine, host, project: none, map: map_files.new_map(64, 48), changes: [], log: [], lifetime: 0 }
+	let w = Workspace { engine, host, project: none, map: map_files.new_map(64, 48), changes: [], log: [], lifetime: 0, facts: loaded_rules.none_yet(), facts_of: "" }
 	w.map.doc.revision = 0
 	return w
 }
@@ -96,9 +73,17 @@ fn rules(w: Workspace) -> data.Node {
 	return data.new_object()
 }
 
-fn loaded_rules(w: Workspace) -> data.Node {
-	if let p = w.project { return p.loaded }
-	return data.new_object()
+// The rules as the game loaded them last; a session of actors has none.
+fn facts(w: Workspace) -> rules_data.Rules[num.Num] {
+	if let p = w.project {
+		let now = $"{w.lifetime}.{p.loads}"
+		if w.facts_of==now { return w.facts }
+		w.facts_of = now
+		w.facts = loaded_rules.none_yet()
+		if !open_project.is_actor(p) { if let r = loaded_rules.read(p.loaded) { w.facts = r } }
+		return w.facts
+	}
+	return w.facts
 }
 
 fn note(w: Workspace, kind: str, area: [int], text: str) { push(w.changes, Change { kind, area, text }) }

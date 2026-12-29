@@ -96,6 +96,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
 | MIMIC as a whole: takes, clips for a rig, what finds a person in a picture, live cameras and videos, kernels | `capture_take.fdg`, `capture_rig.fdg`, `capture_eye.fdg`, `capture_net_eye.fdg`, `capture_live.fdg`, `capture_gpu.fdg` | nothing yet, `animation/capture/` waits for its callers |
 | Cloth as things with a state: sleep, many at once, copies of equal ones, the GPU, drawing, a soft block on the GPU | `cloth_state.fdg`, `cloth_batch.fdg`, `cloth_gpu.fdg`, `cloth_view.fdg`, `volume_press.fdg` | nothing yet, `cloth/` waits for its callers |
+| SHATTER around its systems: files of things that break, a trial for tools, solids of pieces for the eye, what goes over a network, news of PHYSIS, buildings of boxes, the GPU | `wreck.fdg`, `wreck_shards.fdg`, `wreck_view.fdg`, `wreck_links.fdg`, `wreck_gpu.fdg` | nothing yet, `destruction/` waits for its callers |
 | Guided motion: the way of the root, targets for hands and feet, poses on the way to others, how far a clip misses | `motion_path.fdg`, `motion_director.fdg` | the plan and the frames of `animation/director/` |
 | Files of guided motion, of clips for editing, of tools that make motion, and of motion from video | `motion_file.fdg`, `motion_clip_file.fdg`, `capture_file.fdg` | the readers and writers in `animation/director/`, `animation/capture/` |
 | Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
@@ -441,6 +442,17 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/physis/PhysisAutoInstall.cpp`: `nature_map.fdg`
 - `engine/world/FractureEcs.h`: `fracture.fdg`
 - `engine/destruction/Destruction.h`: `shatter_world.fdg`
+- `engine/destruction/Asset.h`: `wreck.fdg`, `wreck_trial.fdg`
+- `engine/destruction/Preview.h`: `wreck.fdg`, `wreck_trial.fdg`
+- `engine/destruction/Shards.h`: `wreck_shards.fdg`
+- `engine/destruction/Net.h`: `wreck_view.fdg`
+- `engine/destruction/Adapters.h`: `wreck_links.fdg`
+- `engine/destruction/GpuDestructionDebris.h`: `wreck_gpu.fdg`
+- `engine/destruction/GpuDestructionLoad.h`: `wreck_gpu.fdg`
+- `engine/destruction/GpuDestructionSplit.h`: `wreck_gpu.fdg`
+- `engine/destruction/Debris.h`: `rubble.fdg`
+- `engine/destruction/Load.h`: `bearing.fdg`
+- `engine/destruction/Split.h`: `splinters.fdg`
 - `engine/physis/PhysisAreaSnowpack.h`: `snow_volume.fdg`
 - `engine/physis/PhysisPlanarSnowContacts.h`: `nature_prints.fdg`
 - `engine/physis/PhysisSnowContactFootprint.h`: `snow_prints.fdg`
@@ -554,6 +566,8 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Files of motion and of motion from video: numbers that are not finite are written as 0; the C++ wrote `nan`, which no reader took. A file of points that is
   refused gives an empty track without a name of its kind. `readHandFrame` is gone, as nothing called it.
 - Pictures for networks and files of training examples of more than 2 GB are refused. The sizes in a PPM must be plain digits.
+- Trials of things that break (`wreck.fdg`): the `checksum` is that of what a save would hold, the C++ one was that of a whole `Simulation`, so the numbers differ. A
+  file that is not JSON says "not JSON" without the place. A building that finds no room leaves behind what was made of it until then, as in C++.
 - Cloth in Fledge: grids with the same traits are the same grid, so cloths of two of them can share a step too. The cloths that move are taken in their order (the C++
   took them in the order of hashes, which had the address of the grid in them). A step makes new lists for places and speeds, so that many can be solved at once.
 - MIMIC in Fledge: the kinds of eyes are a list of the host and not a global one; a kind with a known name is always refused, also the same one again. A video or
