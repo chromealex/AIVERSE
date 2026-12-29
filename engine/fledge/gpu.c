@@ -1,0 +1,64 @@
+// How a module of Fledge calls a graphics device (gpu.fdg): a door is a pointer to a struct that starts with this function.
+// A part of generated/nemi_fdg.c, see WITH_C in tools/fledge/generate.py.
+#include <stdint.h>
+#include <string.h>
+
+#ifdef NEMI_FLEDGE_PART
+#define NEMI_GPU(type, name) static inline type x_nemi_gpu_##name
+#else   // `fledge test`
+#define NEMI_GPU(type, name) type nemi_gpu_##name
+#endif
+
+typedef struct {
+    const int64_t *row;       // numbers that describe something
+    const void *data;         // bytes to take, or where to put an answer
+    int64_t bytes;            // of the data
+    const char *text[6];      // sources and a label
+} NemiGpuMore;
+
+typedef struct NemiGpuDoor {
+    int64_t (*call)(struct NemiGpuDoor *, int32_t op, int64_t a, int64_t b, const NemiGpuMore *);
+} NemiGpuDoor;
+
+NEMI_GPU(int64_t, ask)(NemiGpuDoor *d, int32_t op, int64_t a, int64_t b) { return d->call(d, op, a, b, 0); }
+NEMI_GPU(int64_t, row)(NemiGpuDoor *d, int32_t op, int64_t a, int64_t b, const int64_t *row) {
+    const NemiGpuMore more = {.row = row};
+    return d->call(d, op, a, b, &more);
+}
+NEMI_GPU(int64_t, data)(NemiGpuDoor *d, int32_t op, int64_t a, int64_t b, const void *data, int64_t bytes) {
+    NemiGpuMore more;   // clearing the rest would take longer than the call
+    more.data = data;
+    more.bytes = bytes;
+    return d->call(d, op, a, b, &more);
+}
+NEMI_GPU(int64_t, uniforms)(NemiGpuDoor *d, int32_t op, int32_t slot, const void *data, int64_t bytes) {
+    return d->call(d, op, (uint32_t)slot | bytes << 32, (int64_t)(intptr_t)data, 0);
+}
+NEMI_GPU(int64_t, make)(NemiGpuDoor *d, int32_t op, int64_t a, const int64_t *row, const void *data, int64_t bytes, const char *label) {
+    const NemiGpuMore more = {.row = row, .data = data, .bytes = bytes, .text = {label}};
+    return d->call(d, op, a, 0, &more);
+}
+NEMI_GPU(int64_t, shader)(NemiGpuDoor *d, int32_t op, const int64_t *row, const char *label, const char *a, const char *b, const char *c,
+                        const char *e, const char *f) {
+    const NemiGpuMore more = {.row = row, .text = {label, a, b, c, e, f}};
+    return d->call(d, op, 0, 0, &more);
+}
+NEMI_GPU(const char *, text)(NemiGpuDoor *d, int32_t op) { return (const char *)(intptr_t)d->call(d, op, 0, 0, 0); }
+NEMI_GPU(int64_t, bits)(float x) {
+    uint32_t v;
+    memcpy(&v, &x, 4);
+    return v;
+}
+NEMI_GPU(float, float)(int64_t v) {
+    const uint32_t w = (uint32_t)v;
+    float x;
+    memcpy(&x, &w, 4);
+    return x;
+}
+NEMI_GPU(int64_t, address)(void *p) { return (int64_t)(intptr_t)p; }
+NEMI_GPU(void *, none)(void) { return 0; }
+NEMI_GPU(int64_t, two)(NemiGpuDoor *d, int32_t op, const int64_t *row, const uint32_t *words, const void *data, int64_t bytes) {
+    const NemiGpuMore more = {.row = row, .data = data, .bytes = bytes, .text = {(const char *)words}};
+    return d->call(d, op, 0, 0, &more);
+}
+NEMI_GPU(const char *, name)(NemiGpuDoor *d, int32_t op, int64_t a, int64_t b) { return (const char *)(intptr_t)d->call(d, op, a, b, 0); }

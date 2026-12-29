@@ -4,6 +4,8 @@
   "owner": "render",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agent-handoffs/fledge-gfx-compute.md",
+    "docs/agent-handoffs/fledge-gfx-device.md",
     "docs/agent-handoffs/fledge-gfx-direct3d-cpu.md",
     "docs/agent-handoffs/fledge-gfx-shader-text.md",
     "docs/agent-handoffs/fledge-gfx-virtual-textures.md",
@@ -18,12 +20,27 @@
     "docs/fledge/gfx.md",
     "docs/vulkan.md",
     "docs/webgpu.md",
+    "engine/compute/ComputePolicy.h",
+    "engine/compute/ComputeProfile.h",
+    "engine/compute/ComputeRuntime.h",
+    "engine/fledge/ComputePolicy.cpp",
+    "engine/fledge/DeviceDoor.cpp",
+    "engine/fledge/DeviceDoor.h",
     "engine/fledge/GlslText.cpp",
+    "engine/fledge/GpuSort.cpp",
     "engine/fledge/VirtualPages.cpp",
+    "engine/fledge/compute_policy.fdg",
     "engine/fledge/exports/gfx.fdg",
     "engine/fledge/generated/nemi_fdg.c",
     "engine/fledge/generated/nemi_fdg.h",
     "engine/fledge/glsl_text.fdg",
+    "engine/fledge/gpu.c",
+    "engine/fledge/gpu.fdg",
+    "engine/fledge/gpu_check.fdg",
+    "engine/fledge/gpu_draw.fdg",
+    "engine/fledge/gpu_rays.fdg",
+    "engine/fledge/gpu_sort.fdg",
+    "engine/fledge/gpu_trace.fdg",
     "engine/fledge/page_archive.fdg",
     "engine/fledge/page_mips.fdg",
     "engine/fledge/texture_residency.fdg",
@@ -97,12 +114,15 @@
     "engine/gfx/vulkan/VkSurface.cpp",
     "engine/gfx/vulkan/VkSurface.h",
     "engine/gfx/vulkan/VkTextureTable.cpp",
+    "engine/spatial/GpuRadixSort.h",
     "platform/cmake/Fledge.cmake",
     "platform/cmake/fledge/gfx.cmake",
     "tests/compute/game_orca_gpu_vulkan.cpp",
     "tests/fledge/gfx_cpu.cpp",
     "tests/fledge/gfx_vulkan.cpp",
     "tests/fledge/glsl_text.cpp",
+    "tests/fledge/gpu_door.cpp",
+    "tests/fledge/gpu_door.inc",
     "tests/fledge/virtual_pages.cpp",
     "tests/render/direct3d_random.cpp",
     "tests/render/vulkan_cached_readback.cpp",
@@ -119,7 +139,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Shader text (engine/fledge/glsl_text.fdg), virtual textures and texture streaming (engine/fledge/virtual_pages.fdg and others) the whole Vulkan device (engine/gfx/fledge/vulkan), Direct3D 11 and 9 (engine/gfx/d3d/fledge) and the CPU backend (engine/gfx/cpu/fledge) in Fledge. OpenGL ES, WebGL, WebGPU, Metal and engine/compute are open.",
+      "note": "Shader text (engine/fledge/glsl_text.fdg), virtual textures and texture streaming (engine/fledge/virtual_pages.fdg and others) the whole Vulkan device (engine/gfx/fledge/vulkan), Direct3D 11 and 9 (engine/gfx/d3d/fledge) and the CPU backend (engine/gfx/cpu/fledge) in Fledge. The decisions of engine/compute (compute_policy.fdg) and a graphics device for code in Fledge (gpu.fdg, DeviceDoor.h) with the radix sort as its first user. OpenGL ES, WebGL, WebGPU and Metal are open.",
       "evidence": []
     },
     "architecture": {
@@ -189,12 +209,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/glsl_text.cpp, tests/webgpu/glsl_text_test.cpp, tests/fledge/gfx_vulkan.cpp, tests/fledge/virtual_pages.cpp, tests in the .fdg files, and the ctests with vulkan in their names.",
+      "note": "tests/fledge/glsl_text.cpp, tests/webgpu/glsl_text_test.cpp, tests/fledge/gfx_vulkan.cpp, tests/fledge/virtual_pages.cpp, tests/fledge/gpu_door.cpp, compute_policy, compute_profile, spatium_gpu_* and splat_gpu_*, tests in the .fdg files, and the ctests with vulkan in their names.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-gfx-shader-text.md, fledge-gfx-vulkan.md",
+      "note": "docs/agent-handoffs/fledge-gfx-shader-text.md, fledge-gfx-vulkan.md, fledge-gfx-compute.md, fledge-gfx-device.md",
       "evidence": []
     },
     "documentation": {
