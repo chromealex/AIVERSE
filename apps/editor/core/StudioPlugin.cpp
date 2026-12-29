@@ -1,5 +1,6 @@
 #include "engine/core/UserData.h"
 #include "StudioPlugin.h"
+#include "apps/editor/fledge/Names.h"
 #include "engine/core/ApiVersion.h"
 #include "Workspace.h"
 #include "PackageTool.h"
@@ -10,10 +11,8 @@
 #include <fstream>
 #include <iostream>
 #include <set>
-#include <array>
 #include <charconv>
 #include <algorithm>
-#include <cctype>
 #include <vector>
 #include <chrono>
 #include <map>
@@ -73,7 +72,7 @@ Json call(PluginRequest invoke, const std::string& op, const std::string& projec
 // Every installed package with plugin.json loads at start through one generic loader. The ABI, not the plugin id,
 // selects the entry points: aiverse-studio-plugin-1 (current) and the legacy aiverse-medical-1 / aiverse-studio-1
 // layouts kept for one release. No plugin id is known to the engine.
-bool pluginId(const std::string& id);
+bool pluginId(const std::string& id) { return fledge::isName(fledge::NameKind::Plugin,id); }
 const char* hostTarget() {
 #if defined(__APPLE__)
     const char* os="darwin";
@@ -130,35 +129,6 @@ void checkPluginApi(const Json& info) {
         throw std::runtime_error("Requires Studio API "+text+" (same major). Host API: "+kApiVersionString);
 }
 
-std::array<unsigned,3> semver(std::string_view v) {
-    std::array<unsigned,3> parts{};
-    for (int i=0;i<3;++i) {
-        auto end=v.data()+v.size();
-        auto [next,ec]=std::from_chars(v.data(),end,parts[i]);
-        if(ec!=std::errc{} || (i==2 ? next!=end : next==end || *next!='.')) throw std::runtime_error("Invalid version");
-        if(i<2) v.remove_prefix(next-v.data()+1);
-    }
-    return parts;
-}
-// ">=1.5.3", ">=1.0.0 <2.0.0", "1.5.3" (minimum) or empty (any).
-bool inRange(const std::string& version, const std::string& range) {
-    const auto have=semver(version);
-    size_t at=0;
-    while (at<range.size()) {
-        while (at<range.size() && range[at]==' ') ++at;
-        size_t next=range.find(' ',at);
-        std::string part=range.substr(at,next==std::string::npos ? std::string::npos : next-at);
-        at=next==std::string::npos ? range.size() : next;
-        if (part.empty()) continue;
-        std::string op=">=";
-        for (const char* candidate:{">=","<=",">","<","="})
-            if (part.rfind(candidate,0)==0) { op=candidate; part=part.substr(op.size()); break; }
-        const auto want=semver(part);
-        const bool ok=op==">=" ? have>=want : op==">" ? have>want : op=="<=" ? have<=want : op=="<" ? have<want : have==want;
-        if (!ok) return false;
-    }
-    return true;
-}
 // {"id": "range"}, [{"id": ..., "version": "range"}], legacy [{"id": ..., "baseline": "1.5.3"}] or ["id"].
 std::vector<std::pair<std::string,std::string>> requirements(const Json& info) {
     std::vector<std::pair<std::string,std::string>> out;
@@ -197,30 +167,6 @@ void* moduleSymbol(void* handle, const char* symbol) {
 #else
     return dlsym(handle,symbol);
 #endif
-}
-// Title for a legacy package without one: "hospital-sdk" -> "Hospital SDK".
-std::string titleFromId(const std::string& id) {
-    std::string out;
-    size_t at=0;
-    while (at<=id.size()) {
-        size_t next=id.find('-',at);
-        std::string word=id.substr(at,next==std::string::npos ? std::string::npos : next-at);
-        if (!word.empty()) {
-            // Short words without vowels are abbreviations (sdk -> SDK); others are capitalized (kit -> Kit).
-            if (word.size()<=3 && word.find_first_of("aeiouy")==std::string::npos)
-                for (auto& c:word) c=char(std::toupper(static_cast<unsigned char>(c)));
-            else word[0]=char(std::toupper(static_cast<unsigned char>(word[0])));
-            out+=(out.empty() ? "" : " ")+word;
-        }
-        if (next==std::string::npos) break;
-        at=next+1;
-    }
-    return out;
-}
-bool opName(const std::string& name) {
-    if (name.empty() || name.size()>64) return false;
-    for (char c:name) if (!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_')) return false;
-    return true;
 }
 // Verifies and loads one package whose requirements are already loaded.
 void loadPackage(Package& p, const fs::path& dir, const Json& info, const std::vector<Package>& ready) {
@@ -266,7 +212,7 @@ void loadPackage(Package& p, const fs::path& dir, const Json& info, const std::v
         std::set<std::string> seen;
         for (const auto& op:p.operations.items()) {
             const auto name=op.getStr("name");
-            if (!opName(name) || !op["schema"].isObject() || !seen.insert(name).second ||
+            if (!fledge::isName(fledge::NameKind::Operation,name) || !op["schema"].isObject() || !seen.insert(name).second ||
                 (p.abi==kPluginAbi && name.rfind(prefix+"_",0)!=0))
                 throw std::runtime_error("Invalid operation: "+name);
         }
@@ -289,13 +235,13 @@ const std::vector<Package>& packages() {
         }
         std::sort(ids.begin(),ids.end());
         for (const auto& id:ids) {
-            Package p;p.id=id;p.title=titleFromId(id);
+            Package p;p.id=id;p.title=fledge::pluginTitle(id);
             Json info;
             try {
                 info=Json::parse(read(root/id/"plugin.json",64<<10));
                 p.abi=info.getStr("abi");p.version=info.getStr("version");
                 if (!info.getStr("title").empty()) p.title=info.getStr("title");
-                semver(p.version);
+                (void)fledge::versionFits(p.version,{}); // throws for what is no version
                 checkPluginApi(info);
                 const bool known=p.abi==kPluginAbi || std::any_of(legacyAbis().begin(),legacyAbis().end(),
                     [&](const LegacyAbi& a){return p.abi==a.abi;});
@@ -321,7 +267,7 @@ const std::vector<Package>& packages() {
                             waiting=true;break;
                         }
                         if (!r->loaded) throw std::runtime_error("Enable or repair "+r->title+" first.");
-                        if (!range.empty() && !inRange(r->version,range))
+                        if (!range.empty() && !fledge::versionFits(r->version,range))
                             throw std::runtime_error("Needs "+r->title+" "+range+"; installed "+r->version+".");
                     }
                     if (waiting) { ++it;continue; }
@@ -365,7 +311,7 @@ Json uiOperations(const std::string& id, const Json& info) {
     for (const auto& op:list.items()) {
         const auto name=op.getStr("name");
         const auto& schema=op["schema"];
-        if (!op.isObject() || !opName(name) || name.rfind(prefix+"_",0)!=0 || !seen.insert(name).second ||
+        if (!op.isObject() || !fledge::isName(fledge::NameKind::Operation,name) || name.rfind(prefix+"_",0)!=0 || !seen.insert(name).second ||
             !op["description"].isString() || op.getStr("description").size()>1024 || !(schema.isNull() || schema.isObject()))
             throw std::runtime_error("Invalid plugin operation: "+name);
         auto item=Json::object();
@@ -402,7 +348,7 @@ std::string titleOf(const fs::path& dir) {
                 if (!t.empty()) return t;
             }
     } catch (const std::exception&) {}
-    return titleFromId(dir.filename().string());
+    return fledge::pluginTitle(dir.filename().string());
 }
 // An installed aiverse-studio-plugin-1 package with a native module for this machine.
 bool hasNativeModule(const std::string& id) {
@@ -426,14 +372,14 @@ std::vector<UiPlugin> uiPlugins() {
     }
     std::sort(ids.begin(),ids.end());
     for (const auto& id:ids) {
-        UiPlugin u;u.id=id;u.title=titleFromId(id);
+        UiPlugin u;u.id=id;u.title=fledge::pluginTitle(id);
         try {
             u.info=Json::parse(read(root/id/"plugin.json",64<<10));
             u.trust=u.info.getStr("trust");
             if (u.info.getStr("abi")!=kPluginAbi || u.info.getStr("id")!=id || (u.trust!="trusted" && u.trust!="sandboxed") ||
                 u.info["entry"].getStr("ui").empty()) continue;
             u.version=u.info.getStr("version");
-            semver(u.version);
+            (void)fledge::versionFits(u.version,{}); // throws for what is no version
             if (!u.info.getStr("title").empty()) u.title=u.info.getStr("title");
             u.native=!u.info["entry"]["native"].getStr(hostTarget()).empty();
             if (u.trust=="sandboxed") u.permissions=acceptedPermissions(root,id,u.info);
@@ -448,7 +394,7 @@ std::vector<UiPlugin> uiPlugins() {
                 else if (disabled.count(req)) u.reason="Enable "+req+" first.";
                 else if (fs::is_regular_file(root/req/"plugin.json"))
                     checkPluginApi(Json::parse(read(root/req/"plugin.json",64<<10)));
-                if (u.reason.empty() && !range.empty() && !inRange(versionOf(root/req),range))
+                if (u.reason.empty() && !range.empty() && !fledge::versionFits(versionOf(root/req),range))
                     u.reason="Needs "+titleOf(root/req)+" "+range+"; installed "+versionOf(root/req)+".";
             }
             if (u.reason.empty()) {  // damaged files show up in the list, not only when the module is requested
@@ -494,7 +440,7 @@ Json studioPluginExtension(const std::string& panel) {
 std::set<std::string>& uiOpNames() { static std::set<std::string> names; return names; }
 bool studioPluginUiOpRegistered(const std::string& name) { return uiOpNames().count(name)>0; }
 std::string studioPluginUiOp(const std::string& name) {
-    if (!opName(name)) return {};
+    if (!fledge::isName(fledge::NameKind::Operation,name)) return {};
     for (const auto& u:uiPlugins()) {
         if (!u.reason.empty()) continue;
         for (const auto& op:u.ops.items()) if (op.getStr("name")==name) return u.id;
@@ -537,21 +483,6 @@ void registerStudioPlugins(Workspace& ws) {
     }
 }
 namespace {
-bool pluginId(const std::string& id) {
-    if (id.size()<2 || id.size()>63 || id[0]=='-') return false;
-    for (char c:id) if (!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-')) return false;
-    return true;
-}
-bool windowId(const std::string& id) {
-    if (id.empty() || id.size()>32 || id[0]=='-' || id[0]=='_') return false;
-    for (char c:id) if (!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'||c=='_')) return false;
-    return true;
-}
-bool htmlFile(const std::string& name) {
-    if (name.size()<6 || name.size()>64 || name.find("..")!=std::string::npos || name.substr(name.size()-5)!=".html") return false;
-    for (char c:name) if (!(std::isalnum(static_cast<unsigned char>(c))||c=='-'||c=='_'||c=='.')) return false;
-    return true;
-}
 // Windows declared by an aiverse-panel-1 manifest. Without "windows" the package has one: panel.html.
 Json panelWindows(const Json& info) {
     auto out=Json::array();
@@ -564,7 +495,7 @@ Json panelWindows(const Json& info) {
         return out;
     }
     for (const auto& w:info["windows"].items())
-        if (windowId(w.getStr("id")) && htmlFile(w.getStr("file")) && w.getStr("sha256").size()==64) out.push(w);
+        if (fledge::isName(fledge::NameKind::Window,w.getStr("id")) && fledge::isName(fledge::NameKind::Page,w.getStr("file")) && w.getStr("sha256").size()==64) out.push(w);
     return out;
 }
 Json installedPanel(const std::string& id) {
@@ -612,13 +543,13 @@ Json studioPluginWindows() {
                        ui!=runtime.end()) {
                 // Trusted UI plugins: the page's plugin runtime renders these windows; no restart unless native code changed.
                 for (const auto& w:ui->info["contributes"]["windows"].items())
-                    if (windowId(w.getStr("id"))) add(id,w,"plugin",ui->reason.empty(),ui->reason);
+                    if (fledge::isName(fledge::NameKind::Window,w.getStr("id"))) add(id,w,"plugin",ui->reason.empty(),ui->reason);
             } else if (fs::is_regular_file(root/id/"plugin.json")) {
                 // Native packages load at start: a package installed or enabled later waits for a restart.
                 const auto loaded=std::find_if(packages().begin(),packages().end(),[&](const Package& p){return p.id==id;});
                 if (loaded!=packages().end() && loaded->loaded) {
                     for (const auto& w:loaded->windows.items())
-                        if (windowId(w.getStr("id"))) add(id,w,"extension",true,"");
+                        if (fledge::isName(fledge::NameKind::Window,w.getStr("id"))) add(id,w,"extension",true,"");
                     continue;
                 }
                 const auto info=Json::parse(read(root/id/"plugin.json",64<<10));
@@ -626,12 +557,12 @@ Json studioPluginWindows() {
                 if (info.getStr("abi")==kPluginAbi) windows=info["contributes"]["windows"];
                 else if (info.getStr("abi")=="aiverse-studio-1") {
                     auto w=Json::object();
-                    w.set("id",Json::string("main"));w.set("title",Json::string(info.getStr("title",titleFromId(id))));
+                    w.set("id",Json::string("main"));w.set("title",Json::string(info.getStr("title",fledge::pluginTitle(id))));
                     windows.push(std::move(w));
                 }
                 const std::string reason=loaded==packages().end() || loaded->reason=="Disabled in Plugin Manager." ?
                     "Restart Studio to load this plugin." : loaded->reason+" Then restart Studio.";
-                for (const auto& w:windows.items()) if (windowId(w.getStr("id"))) add(id,w,"extension",false,reason);
+                for (const auto& w:windows.items()) if (fledge::isName(fledge::NameKind::Window,w.getStr("id"))) add(id,w,"extension",false,reason);
             }
         } catch (const std::exception& e) {
             std::cerr<<"Plugin window skipped: "<<e.what()<<'\n';

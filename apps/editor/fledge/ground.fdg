@@ -23,6 +23,24 @@ fn corner(land: Land, x0, z0: int) -> f32 {
 	return fine+cliff
 }
 
+// The corners of every `step`-th line of the grid, and of the last one, row by row.
+fn corners_of_grid(land: Land, step: int) -> [f32] {
+	if land.w<=0||land.h<=0||step<1 { return [] }
+	let columns = (land.w+step-1)/step+1
+	let rows = (land.h+step-1)/step+1
+	let out: [f32] = array(columns*rows, 0.0)
+	let given = land.corners
+	let whole = long(len(given))==(long(land.w)+1)*(long(land.h)+1)
+	for j in 0..rows {
+		let z = min(j*step, land.h)
+		for i in 0..columns {
+			let x = min(i*step, land.w)
+			out[j*columns+i] = whole ? f32(given[z*(land.w+1)+x])/16.0 : corner(land, x, z)
+		}
+	}
+	return out
+}
+
 // The side of a square cell cut from corner 00 to corner 11, as the game stands on it (GameTerrainSurface.h).
 fn _between(h00, h10, h01, h11, x, z: f32) -> f32 {
 	if x>=z { return h00+(h10-h00)*x+(h11-h10)*z }
@@ -89,12 +107,9 @@ value struct GroundSpan {
 
 fn span(land: Land) -> GroundSpan {
 	var s = GroundSpan { low: 0.0, high: 0.0 }
-	for z in 0..land.h+1 {
-		for x in 0..land.w+1 {
-			let y = corner(land, x, z)
-			s.low = min(s.low, y)
-			s.high = max(s.high, y)
-		}
+	for y in corners_of_grid(land, 1) {
+		s.low = min(s.low, y)
+		s.high = max(s.high, y)
 	}
 	return s
 }
@@ -110,8 +125,10 @@ value struct GroundArea {
 	x0, z0, x1, z1: int
 }
 
-fn _region(land: Land, regions: [u8], x, z: int) -> int {
-	return x>=0&&z>=0&&x<land.w&&z<land.h ? int(regions[z*land.w+x]) : _NOBODY
+// A part of a border: its two ends and the letter.
+value struct Border {
+	x0, y0, z0, x1, y1, z1: f32
+	who: int
 }
 
 // The letter that a border between two cells is drawn for.
@@ -121,19 +138,28 @@ fn _owner(a, b, chosen: int) -> int {
 }
 
 // Adds the borders along one direction on every `stride`-th line of the grid; false: too many.
-fn _lines(out: [f32], land: Land, regions: [u8], area: GroundArea, on_ground: bool, chosen, stride: int, vertical: bool) -> bool {
+fn _lines(out: [Border], land: Land, regions: [u8], area: GroundArea, on_ground: bool, chosen, stride: int, vertical: bool) -> bool {
 	let along_end = vertical ? land.h : land.w
 	let line_end = vertical ? land.w : land.h
 	let first = (vertical ? area.z0 : area.x0)/stride*stride
 	let last = min(along_end, ((vertical ? area.z1 : area.x1)+stride-1)/stride*stride)
 	let last_line = min(line_end, ((vertical ? area.x1 : area.z1)+stride-1)/stride*stride)
+	let next_cell = vertical ? land.w : 1
+	let beside = vertical ? 1 : land.w
 	var line = (vertical ? area.x0 : area.z0)/stride*stride
 	while true {
+		let first_cell = vertical ? first*land.w+line : line*land.w+first
 		var join = false
+		var end: f32 = 0.0 // where the last part ended
 		var slope: f32 = 0.0
 		for i in first..last {
-			let a = vertical ? _region(land, regions, line-1, i) : _region(land, regions, i, line-1)
-			let b = vertical ? _region(land, regions, line, i) : _region(land, regions, i, line)
+			let at = first_cell+(i-first)*next_cell
+			let a = line>0 ? int(regions[at-beside]) : _NOBODY
+			let b = line<line_end ? int(regions[at]) : _NOBODY
+			if a==b {
+				join = false
+				continue
+			}
 			let who = _owner(a, b, chosen)
 			if who==_NOBODY {
 				join = false
@@ -142,27 +168,24 @@ fn _lines(out: [f32], land: Land, regions: [u8], area: GroundArea, on_ground: bo
 			var y0: f32 = _ABOVE
 			var y1: f32 = _ABOVE
 			if on_ground {
-				y0 = (vertical ? corner(land, line, i) : corner(land, i, line))+_ABOVE
+				y0 = join ? end : (vertical ? corner(land, line, i) : corner(land, i, line))+_ABOVE
 				y1 = (vertical ? corner(land, line, i+1) : corner(land, i+1, line))+_ABOVE
 			}
 			let n = len(out)
-			if join&&int(out[n-1])==who&&y1-y0==slope {
+			let x1 = f32(vertical ? line : i+1)
+			let z1 = f32(vertical ? i+1 : line)
+			if join&&out[n-1].who==who&&y1-y0==slope {
 				// a straight border stays one segment
-				out[n-4] = f32(vertical ? line : i+1)
-				out[n-3] = y1
-				out[n-2] = f32(vertical ? i+1 : line)
+				out[n-1].x1 = x1
+				out[n-1].y1 = y1
+				out[n-1].z1 = z1
 			} else {
-				push(out, f32(vertical ? line : i))
-				push(out, y0)
-				push(out, f32(vertical ? i : line))
-				push(out, f32(vertical ? line : i+1))
-				push(out, y1)
-				push(out, f32(vertical ? i+1 : line))
-				push(out, f32(who))
+				push(out, Border { x0: f32(vertical ? line : i), y0: y0, z0: f32(vertical ? i : line), x1: x1, y1: y1, z1: z1, who: who })
 			}
 			join = true
+			end = y1
 			slope = y1-y0
-			if len(out)/7>MOST_SEGMENTS { return false }
+			if len(out)>MOST_SEGMENTS { return false }
 		}
 		if line==last_line { return true }
 		line = min(line+stride, last_line)
@@ -170,15 +193,15 @@ fn _lines(out: [f32], land: Land, regions: [u8], area: GroundArea, on_ground: bo
 	return true
 }
 
-// Seven numbers for each segment: its two ends and the letter. At most MOST_SEGMENTS: in a dense view only each second, fourth ...
-// line of the grid is drawn, and what is drawn still compares neighbours. After them comes that step.
-fn borders(land: Land, regions: [u8], area: GroundArea, on_ground: bool, chosen: int) -> [f32] {
+// At most MOST_SEGMENTS: in a dense view only each second, fourth ... line of the grid is drawn, and what is drawn still compares
+// neighbours. After the borders comes one with that step in `who`.
+fn borders(land: Land, regions: [u8], area: GroundArea, on_ground: bool, chosen: int) -> [Border] {
 	var stride = 1
 	while true {
-		let out: [f32] = []
+		let out: [Border] = []
 		if _lines(out, land, regions, area, on_ground, chosen, stride, false)&&
 			_lines(out, land, regions, area, on_ground, chosen, stride, true) {
-			push(out, f32(stride))
+			push(out, Border { x0: 0.0, y0: 0.0, z0: 0.0, x1: 0.0, y1: 0.0, z1: 0.0, who: stride })
 			return out
 		}
 		stride *= 2
@@ -262,22 +285,23 @@ fn _flat(w, h: int) -> Land = Land { w: w, h: h, corners: [], fine: [], levels: 
 test "a border between two regions is drawn once, for the chosen one" {
 	let regions: [u8] = [65, 65, 66, 46]
 	let out = borders(_flat(4, 1), regions, GroundArea { x0: 0, z0: 0, x1: 4, z1: 1 }, false, 66)
-	assert out[len(out)-1]==1.0
+	assert out[len(out)-1].who==1
 	var between = 0
-	for i in 0..len(out)/7 {
-		if out[7*i]==2.0&&out[7*i+3]==2.0 {
+	for b in out[..len(out)-1] {
+		if b.x0==2.0&&b.x1==2.0 {
 			between++
-			assert out[7*i+6]==66.0
+			assert b.who==66
 		}
 	}
 	assert between==1
-	assert len(out)==7*7+1
+	assert len(out)==7+1
 }
 
 test "corners come from cells when there are none" {
 	let land = Land { w: 2, h: 1, corners: [], fine: [16, 0], levels: [0, 2], level: 1.5 }
 	assert corner(land, 0, 0)==1.0
 	assert corner(land, 2, 1)==3.0
+	assert corners_of_grid(land, 1)[0]==1.0&&corners_of_grid(land, 2)[1]==3.0
 	assert span(land).high==3.0&&span(land).low==0.0
 }
 

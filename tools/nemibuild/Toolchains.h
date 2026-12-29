@@ -54,7 +54,8 @@ struct ToolchainStatus {
     std::string hostNote;                      // "macOS собирается только на Mac"
     std::vector<Requirement> reqs;
     std::vector<fs::path> binDirs;             // prepended to PATH for child processes
-    std::map<std::string, std::string> env;    // EMSDK, EM_CONFIG, JAVA_HOME, ANDROID_HOME, ...
+    std::map<std::string, std::string> env;    // UTF-8: EMSDK, EM_CONFIG, JAVA_HOME, ANDROID_HOME, ...
+    std::string document, text;                // of toJson and table
     std::vector<std::string> missing() const;  // ids of required requirements not found
     bool ok() const { return missing().empty(); }
     const Requirement* find(const std::string& id) const;

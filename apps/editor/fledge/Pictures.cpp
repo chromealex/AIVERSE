@@ -71,6 +71,11 @@ std::vector<uint8_t> averagedPicture(Pixels from, int w, int h, bool mean) {
     return copiedAs<uint8_t>(nemi_editor_fdg_picture_averaged(items(from.px), from.w, from.h, w, h, mean));
 }
 
+std::vector<uint8_t> shrunkPicture(Pixels from, int w, int h) {
+    const EditorMemory memory;
+    return copiedAs<uint8_t>(nemi_editor_fdg_picture_shrunk(items(from.px), from.w, from.h, w, h));
+}
+
 void turnGreenDown(Canvas normals) {
     const EditorMemory memory;
     nemi_editor_fdg_picture_green_down(items(normals.px), normals.w, normals.h);
