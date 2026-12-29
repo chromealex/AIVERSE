@@ -921,3 +921,9 @@ indices and requests in native iteration order on each movement step.
 Verify membership changes, restore and checksum stability with
 `avoidance_scratch_test.fdg`. Compare bounded headless memory growth
 as described in [the agent buffer handoff](../agent-handoffs/fledge-clients-avoidance-agents.md).
+
+### Pack ORCA inputs directly
+
+Allocate six values per neighbour in one local array. Compare velocities
+against the previous packing order as neighbour counts change in
+`avoidance_scratch_test.fdg`. See [the solve handoff](../agent-handoffs/fledge-clients-avoidance-solve.md).

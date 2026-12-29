@@ -668,8 +668,17 @@ fn ways_of(ways: [vec.V3]) -> [num.Num] {
 // engine/fledge/crowd_rules.fdg
 fn crowd_keep_clear(body: crowd.CrowdBody, others: [crowd.CrowdOther], ahead, step: num.Num) -> vec.V2 {
 	let me = [body.place.x, body.place.y, body.velocity.x, body.velocity.y, body.wish.x, body.wish.y, body.radius, body.speed, num.zero(), num.zero()]
-	let rows: [num.Num] = []
-	for o in others { for v in [o.place.x, o.place.y, o.velocity.x, o.velocity.y, o.radius, o.share] { push(rows, v) } }
+	let rows = array(6*len(others), num.zero())
+	for i in 0..len(others) {
+		let o = others[i]
+		let j = 6*i
+		rows[j] = o.place.x
+		rows[j+1] = o.place.y
+		rows[j+2] = o.velocity.x
+		rows[j+3] = o.velocity.y
+		rows[j+4] = o.radius
+		rows[j+5] = o.share
+	}
 	engine_crowd.avoid(me, rows, ahead, step)
 	return vec.V2 { x: me[8], y: me[9] }
 }

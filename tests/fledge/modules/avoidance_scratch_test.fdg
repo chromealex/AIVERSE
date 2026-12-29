@@ -1,5 +1,7 @@
+use crowd_rules
 use game/avoidance
 use game/components
+use game/crowd
 use game/dense_cell_lists as cells
 use game/game_core as core
 use game/match_run as run
@@ -139,5 +141,35 @@ test "avoidance scratch resets solver buffers when a moving agent loses its neig
 		assert len(work.serial.others)==0&&len(work.serial.orca_row)==0
 		assert len(work.orca_solve_list)==0&&len(work.orca_nb)==0
 		assert r.g.core.avoidance_job==none
+	}
+}
+
+test "avoidance scratch packs only current solver rows and preserves velocities" {
+	let zero = num.zero()
+	let one = num.one()
+	let half = num.ratio(1,2)
+	let ahead = half
+	let step = num.of(20)
+	for count in [0,3,1,2,0] {
+		let place = vec.V2 { x:num.of(count), y:one }
+		let velocity = vec.V2 { x:half, y:zero }
+		let wish = vec.V2 { x:one, y:half }
+		let body = crowd.CrowdBody { place, velocity, wish, radius:half, speed:num.of(2) }
+		let others: [crowd.CrowdOther] = []
+		let rows: [num.Num] = []
+		// Independent packing as used before per-lane buffer reuse.
+		let me = [place.x,place.y,velocity.x,velocity.y,wish.x,wish.y,body.radius,body.speed,zero,zero]
+		for i in 0..count {
+			let o = crowd.CrowdOther {
+				place:vec.V2 {x:place.x+one,y:num.of(i)},
+				velocity:vec.V2 {x:num.of(-1),y:half},
+				radius:num.ratio(1,4),share:i==1 ? one : half
+			}
+			push(others,o)
+			for value in [o.place.x,o.place.y,o.velocity.x,o.velocity.y,o.radius,o.share] { push(rows,value) }
+		}
+		crowd_rules.avoid(me,rows,ahead,step)
+		let v = outside.crowd_keep_clear(body,others,ahead,step)
+		assert v.x==me[8]&&v.y==me[9]
 	}
 }
