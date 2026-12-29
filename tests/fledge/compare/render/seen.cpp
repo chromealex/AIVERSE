@@ -1,6 +1,5 @@
 #include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/render/LumaCpuAlphaDrawCapture.h"
-#include "engine/render/LumaWeaveLegacyBridge.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/TextureCodec.h"
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
@@ -8,6 +7,8 @@
 #define NEW 1
 #include "engine/compute/fledge/DeviceDoor.h"
 #include "engine/fledge/Call.h"
+#else
+#include "engine/render/LumaWeaveLegacyBridge.h"
 #endif
 #include "trace_device.h"
 #include <random>
@@ -507,8 +508,10 @@ int main(int n, char** v) {
         }
         {
             const int n = w(int(below(9))), most = w(one(9) ? 65 : one(3) ? int(below(6)) : 64);
+#ifndef NEW
             LumaWeaveRegistry known;
             std::vector<LumaLight> good;
+#endif
             for (int i = 0; i < n; ++i) {
                 PointLight l;
                 const bool cone = one(2);

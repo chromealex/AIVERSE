@@ -4,6 +4,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [LUMA lamp conversion and GI pass admission](../agent-handoffs/fledge-render-lamp-presentation.md) | `lamp_sources.from_point`, `lamp_sources.indirect`, `gi_frames.pass_allowed` | `LumaWeaveLegacyBridge.h` and `GiPresentationPolicy.h` |
 | [Capture of deformed shadow casters](../agent-handoffs/fledge-render-posed-capture.md) | `cast_roster.hear_posed` and `gi_movers` | `captureLumaRtDeformCasters` in the former LUMA header |
 | [Sky and block light in resident chunks](../agent-handoffs/fledge-render-voxel-light.md) | `voxel_light.resident` and `piece` share the world’s block IDs and light bytes with the existing solver. | Native chunk addresses and light copies for Fledge worlds. The C++ callback still uses the same solver. |
 | Hybrid lighting and signed distance field buffer layouts | `engine/compute/shaders/field_trace.fdg`, `engine/compute/shaders/mixed_rays.fdg` | [Six unused C++ declarations](../agent-handoffs/fledge-render-hybrid-layouts.md) |
@@ -1268,7 +1269,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/GiGpuSmallScene.h`: `gi_frames.fdg`
 - `engine/render/GiMainCpuBridge.h`: `gi_probes.fdg`
 - `engine/render/GiMainGpuBridge.h`: `gi_frames.fdg`
-- `engine/render/GiPresentationPolicy.h`: `gi_frames.fdg`
 - `engine/render/GiTextureBudget.h`: `gi_frames.fdg`
 - `engine/render/GiTraceGeometry.h`: `gi_world.fdg`
 - `engine/render/GiUpdateScheduler.h`: `gi_queue.fdg`
@@ -1384,7 +1384,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaWeaveHybridStreamingDepth.h`: `mixed_screen.fdg`
 - `engine/render/LumaWeaveHybridTraceFrame.h`: `mixed_rays.fdg`
 - `engine/render/LumaWeaveHybridViewRuntime.h`: `mixed_screen.fdg`
-- `engine/render/LumaWeaveLegacyBridge.h`: `lamp_sources.fdg`
 - `engine/render/LumaWeaveLights.h`: `lamp_cells.fdg`
 - `engine/render/LumaWeaveMobileFallback.h`: `luma_lights.fdg`
 - `engine/render/LumaWeavePagedGeometryUpload.h`: `luma_send.fdg`
