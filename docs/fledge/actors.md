@@ -34,3 +34,14 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   row of numbers each, `FaceCard.h`) see the same buffers, numbers and order on 6000 random scenes with two people, wrong values, lost frames and a card
   that fails at any call, as Metal, Vulkan and GLES (`tests/fledge/face_card.cpp`). Without a fence on Vulkan a refusal now gives its reason, before it
   was silent. A face of 50 shapes on 20,000 vertices takes 0.48 instead of 0.48 on Metal and 0.94 instead of 0.82 on Vulkan, on a card that does nothing.
+- The moving parts of buildings (`house_panes.fdg`, `lift_passage.fdg`, `room_sight.fdg`, the stairs in `building_route.fdg` and the orders of lifts in
+  `lift_frames.fdg`): boxes of doors, gates, windows and roofs that slide, doors and floors of lifts, ways over stairs, cells of the mesh of ways that a
+  box touches, the way out of a lift, passengers that ride, rooms one sees through doors. They are the same to the bit in both kinds of numbers for 400
+  houses, 24,000 views and 1500 rides (`tests/fledge/house_panes.cpp`). Slower: a place or the halves of a door take 0.05 instead of 0.002, as each is
+  a call now; the rooms one sees 3.7 instead of 2.9.
+- Tiles of a large ground (`ground_stream.fdg`: which stay loaded; `sparse_ground.fdg`: which a brush makes, which are flat, how fine each is drawn;
+  `authored_ground.fdg`: heights and slopes of tiles that somebody made; `snow_cover.fdg`: how snow on them looks) are the same to the bit on 3000 ways of
+  eyes, 600 painted grounds, 24,000 places and 4000 tiles with snow (`tests/fledge/ground.cpp`). 1600 tiles in sight take 266 instead of 1399. Slower: a
+  plan for one eye 1.7 instead of 1.3, for 32 eyes 66 instead of 39; which of 1600 tiles are flat 40 ms instead of 25; a tile of 33 corners for the eye 153
+  instead of 71 (the triangles are made twice); one height 0.055 instead of 0.022, a slope 0.47 instead of 0.16, the parts of a rectangle 5.5 instead
+  of 1.2, snow of a tile 5.5 instead of 3.6.

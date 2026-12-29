@@ -404,6 +404,13 @@
     "engine/fledge/exports/view_cues.fdg",
     "engine/fx/fledge/CueScheduler.cpp",
     "engine/fx/fledge/GraphPool.cpp",
+    "engine/fledge/fx_backend.fdg",
+    "engine/fledge/fx_arena.fdg",
+    "engine/fledge/fx_emitter.fdg",
+    "engine/fledge/exports/view_emitters.fdg",
+    "engine/fx/fledge/EmitterRows.h",
+    "engine/fx/fledge/GpuArena.cpp",
+    "engine/fx/fledge/GpuEmitter.cpp",
     "engine/fledge/exports/view_show.fdg"
   ],
   "traits": {

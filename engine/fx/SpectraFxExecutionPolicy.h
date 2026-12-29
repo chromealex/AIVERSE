@@ -56,64 +56,8 @@ struct SpectraFxBackendDecision {
 // engine/compute/shaders/particles.fdg). Auto keeps the historical CPU path there.
 // Feedback and sorted alpha require the Metal extensions.
 // Mesh/scene/terrain/depth collisions still stay CPU.
-inline SpectraFxBackendDecision chooseSpectraFxBackend(
-        const gfx::Device& device,const SpectraFxBackendRequest& request) {
-    const auto cpu = [&](const char* reason) -> SpectraFxBackendDecision {
-        // Explicit CPU mode is not a fallback. Auto/Gpu must honour the
-        // authored allowCpuFallback flag even if no GPU backend is available.
-        // Previously Auto accidentally accepted CPU with fallback disabled.
-        return {SpectraFxExecutionBackend::Cpu,
-                request.preference==SpectraFxExecutionPreference::Cpu ||
-                request.allowCpuFallback,
-                reason};
-    };
-    if(request.preference==SpectraFxExecutionPreference::Cpu)
-        return cpu("CPU selected explicitly");
-    if(request.particles==0 || request.particles>65536)
-        return cpu("GPU particle capacity must be 1..65536");
-    const uint32_t mask=uint32_t(request.required);
-    const uint32_t allowed=uint32_t(SpectraFxFeature::Billboard) |
-                           uint32_t(SpectraFxFeature::Alpha) |
-                           uint32_t(SpectraFxFeature::Additive) |
-                           uint32_t(SpectraFxFeature::GroundPlaneCollision) |
-                           uint32_t(SpectraFxFeature::GpuImpactFeedback) |
-                           uint32_t(SpectraFxFeature::Sorting) |
-                           uint32_t(SpectraFxFeature::GpuDepthSort);
-    if((mask&~allowed)!=0 || !hasFeature(request.required,SpectraFxFeature::Billboard))
-        return cpu("requested particle modules require CPU fallback");
-    if(!device.gpuHealthy())
-        return cpu("RHI GPU reported unhealthy; use authored CPU effect");
-    const auto backend=device.info().backend;
-    if(backend==gfx::Backend::Vulkan) {
-        if(request.preference!=SpectraFxExecutionPreference::Gpu)
-            return cpu("Vulkan particle evolution requires explicit GPU selection");
-        if(!device.supportsStorageTexture(gfx::PixelFormat::RGBA32F,
-                                          gfx::TextureDimension::Texture2D))
-            return cpu("Vulkan requires writable RGBA32F position textures");
-    }
-    if(backend==gfx::Backend::GLES3 &&
-       request.preference!=SpectraFxExecutionPreference::Gpu)
-        return cpu("GLES particle evolution requires explicit GPU selection");
-    if(!device.supportsCompute() || !device.supports(gfx::PixelFormat::RGBA32F))
-        return cpu("RHI compute or RGBA32F storage unavailable");
-    const bool depthSort=hasFeature(request.required,SpectraFxFeature::GpuDepthSort);
-    const bool needsSort=hasFeature(request.required,SpectraFxFeature::Sorting);
-    if(depthSort && (!needsSort ||
-                     !hasFeature(request.required,SpectraFxFeature::Alpha)))
-        return cpu("GPU depth sort only supports alpha billboard effects");
-    if(needsSort && !depthSort)
-        return cpu("GPU alpha requires explicit back-to-front depth sorting");
-    if(depthSort && (backend!=gfx::Backend::Metal ||
-                     request.particles>4096 || !device.frameSerial()))
-        return cpu("GPU alpha depth sorting requires Metal and <=4096 slots");
-    if(hasFeature(request.required,SpectraFxFeature::GpuImpactFeedback) &&
-       (backend!=gfx::Backend::Metal || request.particles>4096))
-        return cpu("GPU impact feedback requires Metal and <=4096 particles");
-    if(backend!=gfx::Backend::Metal && backend!=gfx::Backend::Vulkan &&
-       backend!=gfx::Backend::GLES3)
-        return cpu("SpectraFX GPU evolution requires Metal, Vulkan or GLES 3.1");
-    return {SpectraFxExecutionBackend::Gpu,true,
-            depthSort?"Metal GPU-sorted alpha eligible":"GPU billboard backend eligible"};
-}
+// The rules are in engine/fledge/fx_backend.fdg.
+SpectraFxBackendDecision chooseSpectraFxBackend(const gfx::Device& device,const SpectraFxBackendRequest& request);
+const char* spectraFxBackendReason(int chosen); // a number of fx_backend.fdg
 
 } // namespace nemi::fx

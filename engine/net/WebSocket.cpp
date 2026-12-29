@@ -1,14 +1,16 @@
+// WebSocket. What an end says and when is Fledge (engine/fledge/net_ws.fdg); here are the sockets, addresses and random bytes. The
+// browser has its own (engine/platform/web/fledge).
 #include "WebSocket.h"
 #include "engine/fledge/NetWeb.h"
-#include "../data/Base64.h"
+#ifndef __EMSCRIPTEN__
 #include <algorithm>
-#include <deque>
 #include <random>
 #include <utility>
-#include "../sim/Command.h"
-#ifndef __EMSCRIPTEN__
 #include "Socket.h"
+#include "engine/data/Base64.h"
+#include "engine/fledge/HeldObject.h"
 #else
+#include <deque>
 #include "engine/platform/web/fledge/Web.h"
 #endif
 
@@ -20,142 +22,61 @@ std::string websocketAccept(const std::string& key) { return web::acceptKey(key)
 #ifndef __EMSCRIPTEN__
 // ---------------------------------------------------------------- native WebSocket connection
 namespace {
-constexpr uint64_t kHandshakeTimeoutMs = 10000;
-constexpr uint64_t kPingMs = 5000, kSilenceTimeoutMs = 20000;
+using namespace fledge::detail;
 
 class WsConn final : public Conn {
 public:
-    // Server side: accepted socket, waiting for the HTTP upgrade request.
-    WsConn(std::unique_ptr<TcpSocket> s, std::string peer) : sock_(std::move(s)), server_(true), peer_(std::move(peer)) {}
-    // Client side.
-    WsConn(const Address& to, std::string host, std::string path) : server_(false), peer_(to.str()), host_(std::move(host)), path_(std::move(path)) {
-        sock_ = std::make_unique<TcpSocket>();
-        if (!sock_->connect(to)) state_ = ConnState::Closed;
-        std::random_device rd;
-        uint8_t k[16];
-        for (auto& b : k) b = uint8_t(rd());
-        key_ = data::base64Encode(k, 16);
-        maskRng_ = rd();
+    // Of a server: a socket that waits for the question to upgrade.
+    WsConn(std::unique_ptr<TcpSocket> socket, const Address& from) : WsConn(std::move(socket), from, "", "", "", 1, false) {}
+    // Of a client.
+    static std::unique_ptr<WsConn> dial(const Address& to, const std::string& host, const std::string& path) {
+        auto socket = std::make_unique<TcpSocket>();
+        const bool dead = !socket->connect(to);
+        std::random_device random;
+        uint8_t key[16];
+        for (auto& b : key) b = uint8_t(random());
+        return std::unique_ptr<WsConn>(new WsConn(std::move(socket), to, host, path, data::base64Encode(key, 16), random(), dead));
     }
     ~WsConn() override { close(); }
 
-    void startAsClient() { phase_ = Phase::Connecting; }
-    void send(const Bytes& msg) override { if (state_ != ConnState::Closed) { if (phase_ == Phase::Open) frame(2, msg.data(), msg.size()); else queued_.push_back(msg); } }
-    bool recv(Bytes& msg) override {
-        if (in_.empty()) return false;
-        msg = std::move(in_.front()); in_.pop_front();
+    void send(const Bytes& m) override { object_.call(WsOp_SAY, int64_t(m.size()), const_cast<uint8_t*>(m.data())); }
+    bool recv(Bytes& m) override {
+        if (facts_[1] < 0) return false;
+        m.resize(size_t(facts_[1]));
+        object_.call(WsOp_TAKE, 0, m.data());
         return true;
     }
-    ConnState state() const override { return state_; }
+    void update(uint64_t now) override { object_.call(WsOp_UPDATE, int64_t(now), nullptr); }
+    void close() override { object_.call(WsOp_CLOSE, 0, nullptr); }
+    ConnState state() const override { return ConnState(facts_[0]); }
+    uint32_t rttMs() const override { return uint32_t(facts_[2]); }
     std::string describe() const override { return "ws " + peer_; }
-    uint32_t rttMs() const override { return rtt_; }
-    void close() override {
-        if (state_ == ConnState::Closed) return;
-        if (phase_ == Phase::Open) { uint8_t code[2] = {0x03, 0xE8}; frame(8, code, 2); writeOut(); }
-        state_ = ConnState::Closed;
-        sock_.reset();
-    }
-
-    void update(uint64_t now) override {
-        if (state_ == ConnState::Closed) return;
-        if (!started_) { started_ = now; lastHeard_ = now; }
-        if (!server_ && phase_ == Phase::Connecting) {
-            int c = sock_->pollConnected();
-            if (c < 0) { fail(); return; }
-            if (c == 0) { if (now - started_ > kHandshakeTimeoutMs) fail(); return; }
-            const std::string req = web::question(host_, path_, key_);
-            out_.insert(out_.end(), req.begin(), req.end());
-            phase_ = Phase::Handshake;
-        }
-        uint8_t buf[16384];
-        for (;;) {
-            int n = sock_->recv(buf, sizeof(buf));
-            if (n < 0) { fail(); return; }
-            if (n == 0) break;
-            inBuf_.insert(inBuf_.end(), buf, buf + n);
-            lastHeard_ = now;
-            if (inBuf_.size() > kMaxMessageSize + 64) { fail(); return; }
-        }
-        if (phase_ == Phase::Handshake && !handshake()) { if (state_ != ConnState::Closed && now - started_ > kHandshakeTimeoutMs) fail(); }
-        if (phase_ == Phase::Open) {
-            if (!parseFrames(now)) { fail(); return; }
-            if (now - lastPing_ >= kPingMs) { lastPing_ = now; pingSent_ = now; uint8_t p[8]; for (int i = 0; i < 8; ++i) p[i] = uint8_t(now >> (8 * i)); frame(9, p, 8); }
-            if (now - lastHeard_ > kSilenceTimeoutMs) { fail(); return; }
-        }
-        writeOut();
-    }
 
 private:
-    enum class Phase { Connecting, Handshake, Open };
+    WsConn(std::unique_ptr<TcpSocket> socket, const Address& other, const std::string& host, const std::string& path, const std::string& key,
+           uint32_t masks, bool dead)
+        : socket_(std::move(socket)), peer_(other.str()), object_(4096, [&] {
+              const auto ask = [](void* self, WsAsk what, void* p, int64_t n) {
+                  const InMemory outside(nullptr);
+                  return static_cast<WsConn*>(self)->ask(what, static_cast<uint8_t*>(p), n);
+              };
+              return nemi_fdg_net_ws({ask, this}, given(host), given(path), given(key), masks, dead, facts_);
+          }) {}
 
-    void fail() { state_ = ConnState::Closed; sock_.reset(); }
-
-    bool handshake() {
-        const size_t end = web::headEnd(inBuf_);
-        if (!end) { if (inBuf_.size() > 8192) fail(); return false; }
-        const std::string head(inBuf_.begin(), inBuf_.begin() + long(end - 2));
-        inBuf_.erase(inBuf_.begin(), inBuf_.begin() + long(end));
-        bool good = false;
-        if (server_) {
-            const std::string reply = web::answer(head, good);
-            out_.insert(out_.end(), reply.begin(), reply.end());
-            if (!good) writeOut();
-        } else good = web::agreed(head, key_);
-        if (!good) { fail(); return false; }
-        phase_ = Phase::Open;
-        state_ = ConnState::Connected;
-        for (auto& m : queued_) frame(2, m.data(), m.size());
-        queued_.clear();
-        return true;
-    }
-
-    void frame(int code, const uint8_t* data, size_t n) {
-        const auto bytes = web::frame(code, {data, n}, server_, maskRng_);
-        out_.insert(out_.end(), bytes.begin(), bytes.end());
-    }
-
-    bool parseFrames(uint64_t now) {
-        for (const auto& f : web::frames(inBuf_, server_, reading_)) {
-            const uint8_t* payload = inBuf_.data() + f.start;
-            switch (f.kind) {
-            case web::FrameKind::Close: state_ = ConnState::Closed; sock_.reset(); return true;
-            case web::FrameKind::Ping: frame(10, payload, size_t(f.size)); break;
-            case web::FrameKind::Pong: if (f.size == 8 && pingSent_) rtt_ = uint32_t(now - pingSent_); break;
-            case web::FrameKind::Text:
-            case web::FrameKind::Bytes: msg_.clear(); [[fallthrough]];
-            case web::FrameKind::More:
-                msg_.insert(msg_.end(), payload, payload + f.size);
-                if (f.last) in_.push_back(std::exchange(msg_, {}));
-                break;
-            case web::FrameKind::Other: break;
-            }
+    int64_t ask(WsAsk what, uint8_t* p, int64_t n) {
+        switch (what) {
+        case WsAsk_REACHED: return socket_->pollConnected();
+        case WsAsk_READ: return socket_->recv(p, size_t(n));
+        case WsAsk_WRITE: return socket_->send(p, size_t(n));
+        case WsAsk_DROP: socket_.reset(); break;
         }
-        inBuf_.erase(inBuf_.begin(), inBuf_.begin() + reading_.used);
-        return !reading_.damaged;
+        return 0;
     }
 
-    void writeOut() {
-        if (!sock_) return;
-        while (!out_.empty()) {
-            int n = sock_->send(out_.data(), out_.size());
-            if (n < 0) { fail(); return; }
-            if (n == 0) break;
-            out_.erase(out_.begin(), out_.begin() + n);
-        }
-        if (out_.size() > kMaxMessageSize * 4) fail(); // peer stopped reading
-    }
-
-    std::unique_ptr<TcpSocket> sock_;
-    bool server_;
-    std::string peer_, host_, path_, key_;
-    Phase phase_ = Phase::Handshake;
-    ConnState state_ = ConnState::Connecting;
-    Bytes inBuf_, out_, msg_;
-    std::deque<Bytes> in_;
-    std::vector<Bytes> queued_;
-    uint64_t started_ = 0, lastHeard_ = 0, lastPing_ = 0, pingSent_ = 0;
-    uint32_t rtt_ = 0, maskRng_ = 1;
-    web::Reading reading_;
+    std::unique_ptr<TcpSocket> socket_;
+    std::string peer_;
+    int32_t facts_[3] = {};   // STATE, SIZE and ROUND in net_ws.fdg
+    fledge::HeldObject<fl_fn_WsOp_long_ptr__long> object_;
 };
 } // namespace
 
@@ -171,7 +92,7 @@ std::vector<std::unique_ptr<Conn>> WsListener::poll(uint64_t now) {
     for (int i = 0; i < 64; ++i) {
         auto s = listener_->accept(&from);
         if (!s) break;
-        if (handshaking_.size() < 1024) handshaking_.push_back(std::make_unique<WsConn>(std::move(s), from.str()));
+        if (handshaking_.size() < 1024) handshaking_.push_back(std::make_unique<WsConn>(std::move(s), from));
     }
     for (auto& c : handshaking_) {
         c->update(now);
@@ -194,9 +115,7 @@ std::unique_ptr<Conn> connectWebSocket(const std::string& url) {
     if (!web::splitHost(rest, host, port)) return nullptr;
     Address a;
     if (!Address::resolve(host, port, a)) return nullptr;
-    auto c = std::make_unique<WsConn>(a, rest, path);
-    c->startAsClient();
-    return c;
+    return WsConn::dial(a, rest, path);
 }
 
 #else

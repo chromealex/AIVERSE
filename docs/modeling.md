@@ -559,7 +559,7 @@ A node with a `joint` key moves relative to its parent: lids, doors, drawers, wh
 - Studio: Modeling → Workbench → **Moving parts and joints**: per joint a value slider (saves one revision on release),
   **Check range** (sweep, shows the free range and where the part hits), **Open/close clip**; a form to add or change the
   joint of the picked part (type, axis, limits) with **Pivot at picked point**; **Physics scene** shows the Box3D JSON.
-- Library: `<nemilib/modeling/Joints.h>` (`parseJoints`, `jointMatrix`, `applyJoints`, `jointList`, `setJointValues`,
+- Library: `<nemilib/modeling/Joints.h>` (`applyJoints`, `jointList`, `setJointValues`,
   `setJoint`, `jointClip`, `jointPhysics`, `jointSweep`, `jointCatalog`). Example: `examples/modeling/scripts/chest.lua`
   (lid hinge on a parameter, drawer slider with a physics spring, swinging handles, an `Open` clip).
 - GPU twin: the sweep's per-point work (nearest-triangle distance and ray-crossing parity per sample and point,

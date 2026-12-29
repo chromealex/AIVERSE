@@ -9,6 +9,7 @@
 #include "DocumentLightIdentity.h"
 #include "FieldOps.h"
 #include "FxOps.h"
+#include "CaveOps.h"
 #include "CheckOps.h"
 #include "GameDocuments.h"
 #include "GenOps.h"
@@ -37,6 +38,7 @@
 #include "RoadOps.h"
 #include "RouteOps.h"
 #include "ScenarioOps.h"
+#include "SceneEntityOps.h"
 #include "SchemaOps.h"
 #include "ScriptOps.h"
 #include "ShellCommand.h"
@@ -194,10 +196,12 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = mapAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = terraWeaveAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = caveAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = waterAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = sceneAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = campaignAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = scenarioAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = schemaAnswer(ws, what, with)) return *std::move(answer);

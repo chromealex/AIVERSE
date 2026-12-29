@@ -16,11 +16,12 @@ value struct ReachCounts {
 // The square of the distance from a point to a triangle, by the part of the triangle that is nearest (Ericson, Real-Time Collision
 // Detection, 5.1.5).
 fn square_to(p, a, b, c: vec3) -> f32 {
-	let e = p-_nearest(p, a, b, c)
+	let e = p-nearest(p, a, b, c)
 	return dot(e, e)
 }
 
-fn _nearest(p, a, b, c: vec3) -> vec3 {
+// The point of a triangle nearest to `p`.
+fn nearest(p, a, b, c: vec3) -> vec3 {
 	let ab = b-a
 	let ac = c-a
 	let ap = p-a
