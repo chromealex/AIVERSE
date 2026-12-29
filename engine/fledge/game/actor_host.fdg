@@ -3,6 +3,7 @@
 use game/actor_gear
 use game/actor_people
 use game/actor_rules
+use game/actor_standing
 use game/game
 use game/host_systems
 use game/num
@@ -28,6 +29,7 @@ const BUILDINGS_END: long = 1879048192
 const UNITS: long = 2147483648 // with the index of a unit: what a shot has hit
 const BLADES: long = 4294967296 // with the index of a unit: what a blade has hit
 
+const SPRINT = 16 // of the keys
 const HOST_EVENTS = 16384 // beside a grid the events of the host begin here
 
 // How the columns of a shot lie is said by match_people.fdg (F_EXPIRES and on).
@@ -104,7 +106,8 @@ struct Host {
 	shared: host_systems.SharedMatch?
 	hits: [host_systems.GridHit]
 	buildings: {long: pools.Entity}
-	harms: [int] // the kind of damage of each weapon there
+	harms: [int]
+	last: actor_standing.Standing? // the rules and the match of the last one standing // the kind of damage of each weapon there
 }
 
 // ---- space ----
@@ -156,6 +159,21 @@ fn number(h: Host) -> long {
 // ---- what flies, lies and drives ----
 
 fn empty_shot() -> Shot = Shot { n: array(SHOT, num.zero()), w: array(SHOT4, 0), b: array(SHOT1, 0), program: projectile_program.new_state(), speed: [num.zero()], target: pools.nobody() }
+
+// A thing as it is found: weapons are loaded, gear is whole.
+fn lying(h: Host, kind: long, count: int, pos: vec.V3) -> Lying {
+	let t = Lying { id: 0, pos, kind: int(kind), count, ammo: 0, reserve: 0, extras: 0 }
+	if kind>=200 {
+		t.count = 1
+		if let d = actor_gear.find(h.rules.gear, kind-200) { t.ammo = int(d.durability) }
+	} else if kind>=100 {
+		let gun = h.rules.weapons[int(kind-100)]
+		t.count = 1
+		t.ammo = gun.magazine
+		t.reserve = gun.reserve
+	}
+	return t
+}
 
 fn copy_shot(s: Shot) -> Shot = Shot { n: s.n[..], w: s.w[..], b: s.b[..], program: projectile_program.clone_state(s.program), speed: s.speed[..], target: s.target }
 
