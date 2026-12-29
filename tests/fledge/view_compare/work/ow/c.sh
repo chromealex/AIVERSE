@@ -1,0 +1,1 @@
+g++ $(grep -o '\-std=c++20 -O2.*libraries/include' b.sh | head -1) -c t.cpp -o o/t.o 2>&1 | grep error; g++ -static -Wl,-z,muldefs -Wl,--unresolved-symbols=ignore-all o/*.o ../sv/o/n_Fixed.o ../few/fdg.o ../gx/o_gcc/c_off.o -lm -lpthread -o t 2>&1 | grep -v warning

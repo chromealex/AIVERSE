@@ -1,0 +1,19 @@
+struct FlatDraw { size, wide, high: f32, log: [f32] }
+value struct TextSize { wide, high: f32 }
+fn _put(d: FlatDraw, xs: [f32], c: long) {
+	for x in xs { push(d.log, x) }
+	push(d.log, f32(c&0xFFFF))
+	push(d.log, f32(c>>16&0xFFFF))
+}
+fn rgba(red, green, blue, alpha: int) -> long = long(red)|long(green)<<8|long(blue)<<16|long(alpha)<<24
+fn room(d: FlatDraw) {}
+fn disc(d: FlatDraw, x, y, r: f32, c: long, sides: int) { _put(d, [1.0, x, y, r, f32(sides)], c) }
+fn circle(d: FlatDraw, x, y, r: f32, c: long, sides: int, thick: f32) { _put(d, [2.0, x, y, r, f32(sides), thick], c) }
+fn rect(d: FlatDraw, a, b, x, y: f32, c: long, round: f32) { _put(d, [3.0, a, b, x, y, round], c) }
+fn _sum(t: str) -> f32 {
+	var s = 7
+	for i in 0..len(t) { s = (s*31+int(t[i]))%65521 }
+	return f32(s)
+}
+fn measure(d: FlatDraw, size: f32, t: str) -> TextSize = TextSize { wide: f32(len(t))*size*0.53, high: size }
+fn write(d: FlatDraw, size, x, y: f32, c: long, t: str) { _put(d, [4.0, size, x, y, _sum(t)], c) }
