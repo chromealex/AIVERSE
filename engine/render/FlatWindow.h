@@ -3,6 +3,7 @@
 // Ask for every window and everything in it in each frame, between newFrame and render. Of a label "a##b" only "a" is shown; items with the same
 // label in one window need a push().
 #include "engine/render/FlatDraw.h"
+#include <cstdarg>
 #include <cstdio>
 #include <string>
 
@@ -13,14 +14,16 @@ namespace nemi::render {
 class FlatWindow : public FlatDraw {
 public:
     enum Marks { Fits = 1, Plain = 2, Still = 4, Looks = 8, Closes = 16 };   // as large as its content; no title; does not move; takes no clicks; has a cross
+    static constexpr uint32_t kDim = 0xFF949494;
     enum Edited { Changed = 1, Done = 2, Entered = 4 };
-    struct Item { float x0, y0, x1, y1; bool over, held; };
+    struct Item { float x0, y0, x1, y1; bool over, held, left; };   // left: let go in this frame
     struct Room { float wide, high, x, y, windowWide, windowHigh; };   // left in the line and in the window, the window
 
     // Returns true if the windows want this event (the game should ignore it).
     bool handleEvent(const platform::Event& e);
     bool wantsMouse();
     bool wantsKeyboard();
+    bool listOpen();
     void newFrame();
     void newFrame(float width, float height, float pixelsPerPoint);
     void render();
@@ -28,7 +31,7 @@ public:
     // For the window that begins next. px, py: how much of it lies before the place. once: only when it is new.
     void nextPlace(float x, float y, bool once = false, float px = 0, float py = 0);
     void nextSize(float wide, float high, bool once = false);   // 0: as its content needs
-    void nextAlpha(float alpha);
+    void nextAlpha(float alpha, uint32_t colour = 0);   // of its ground
     bool begin(std::string_view title, int marks = 0);   // false: nothing of it is seen. end() comes in any case
     bool end();                                          // whether its cross was pressed
 
@@ -40,6 +43,14 @@ public:
     __attribute__((format(printf, 2, 3)))
 #endif
     void format(const char* format, ...);
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((format(printf, 3, 4)))
+#endif
+    void format(uint32_t colour, const char* format, ...);
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((format(printf, 2, 3)))
+#endif
+    void formatWrapped(const char* format, ...);
     bool button(std::string_view label, uint32_t colour = 0, float wide = 0, float high = 0);   // wide -1: up to the right side
     bool smallButton(std::string_view label);
     bool check(std::string_view label, bool* on);
@@ -55,6 +66,12 @@ public:
     void closeList();
     bool list(std::string_view label, int* at, std::span<const std::string> names);
     int edit(std::string_view label, std::string& text, std::string_view hint = {}, bool lines = false, float high = 0);   // Edited
+    template<size_t N> int edit(std::string_view label, char (&text)[N], std::string_view hint = {}) {
+        std::string s(text);
+        const int r = edit(label, s, hint);
+        if (r & Changed) std::snprintf(text, N, "%s", s.c_str());
+        return r;
+    }
     void separator();
     void space(float wide = 0, float high = 4);
     void image(uint32_t texture, float wide, float high, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1);
@@ -69,6 +86,7 @@ public:
     void hint(std::string_view text);   // beside the pointer, over everything
 
 private:
+    static std::string formatted(const char* format, va_list args);
     std::string joined(std::string_view a, std::string_view b);
     std::string hint_;
     float x_ = 0, y_ = 0;

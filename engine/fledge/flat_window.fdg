@@ -21,6 +21,7 @@ const PLAIN = 2 // no title
 const STILL = 4 // cannot be moved
 const LOOKS = 8 // takes no clicks
 const CLOSES = 16 // has a cross
+const _FROM_BELOW = 32 // put by its middle or its end, so it may be as high as the screen
 // Of the place and the size that come next.
 const ONCE = 1 // only for a window that is new
 // Of a text.
@@ -94,6 +95,7 @@ struct FlatWindows {
 	next: [f32] // place, how much of the window lies before it, size, width of an item, alpha
 	places, sizes: int // 0: not asked, else 1+ONCE
 	item_wide: f32
+	ground: long // of the next window, 0: the usual colour
 	ids: [long]
 	id_count: int
 	off: int // more than 0: nothing can be pressed
@@ -115,7 +117,7 @@ struct FlatWindows {
 fn windows(d: fd.FlatDraw, scale: f32) -> FlatWindows = FlatWindows {
 	d, scale, x: -1e6, y: -1e6, wheel: 0.0, is_down: false, went_down: false, went_up: false, comes_up: false, was_x: 0.0, moved: 0.0, keys: array(_MOST_KEYS, 0), key_count: 0, over: -1,
 	held: 0, held_x: 0.0, held_y: 0.0, windows: array(8, _no_window()), count: 0, now: -1, order: 0, frame: 0, x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0, box: 0, box_end: 0, left: 0.0,
-	right: 0.0, line_y: 0.0, line_high: 0.0, last_right: 0.0, most_right: 0.0, bottom: 0.0, indent: 0.0, gap: 0.0, stays: false, next: array(8, 0.0), places: 0, sizes: 0, item_wide: 0.0,
+	right: 0.0, line_y: 0.0, line_high: 0.0, last_right: 0.0, most_right: 0.0, bottom: 0.0, indent: 0.0, gap: 0.0, stays: false, next: array(8, 0.0), places: 0, sizes: 0, item_wide: 0.0, ground: 0,
 	ids: array(_MOST_IDS, 0), id_count: 0, off: 0, ix: 0.0, iy: 0.0, iw: 0.0, ih: 0.0, is_over: false, is_held: false, turned: array(32, 0), turned_count: 0, list: 0, field: 0, left_field: 0, text: array(256, 0),
 	text_count: 0, caret: 0, anchor: 0, is_changed: false, asked: array(_MOST_ASKED, 0.0)
 }
@@ -191,6 +193,7 @@ fn begin(w: FlatWindows) {
 	w.sizes = 0
 	w.item_wide = 0.0
 	w.next[7] = 1.0
+	w.ground = 0
 	w.moved = w.x-w.was_x
 	w.was_x = w.x
 	if w.went_down&&w.over<0 {
@@ -238,7 +241,7 @@ fn _wants(w: FlatWindows) -> long {
 		let v = w.windows[i]
 		if w.frame-v.seen<=0&&v.marks&LOOKS==0&&w.x>=v.x&&w.x<v.x+v.wide&&w.y>=v.y&&w.y<v.y+v.high { on = true }
 	}
-	return gpu.yes(on)+2*gpu.yes(w.field!=0)
+	return gpu.yes(on)+2*gpu.yes(w.field!=0)+4*gpu.yes(w.list!=0)
 }
 
 // ---- windows
@@ -247,6 +250,8 @@ fn _find(w: FlatWindows, id: long) -> int {
 	for i in 0..w.count { if w.windows[i].id==id { return i } }
 	return -1
 }
+
+fn _most_high(w: FlatWindows, v: _Window, bar: f32) -> f32 = v.marks&_FROM_BELOW!=0 ? w.d.high : max(w.d.high-v.y, 2.0*bar)
 
 // There is room for one more. False: nothing of it is seen.
 fn open_window(w: FlatWindows, title: [u8], marks: int) -> bool {
@@ -281,13 +286,16 @@ fn open_window(w: FlatWindows, title: [u8], marks: int) -> bool {
 	}
 	// It has no size before its first frame ends, so it cannot be put by its middle or its end.
 	let hidden = is_new&&(w.next[2]>0.0||w.next[3]>0.0)&&w.places!=0
+	let below = w.places!=0&&w.next[3]>0.0 ? _FROM_BELOW : 0
 	w.places = 0
 	w.sizes = 0
 	let alpha = w.next[7]
 	w.next[7] = 1.0
+	let ground = w.ground==0 ? _WINDOW : w.ground
+	w.ground = 0
 	v.seen = w.frame
 	v.order = w.order
-	v.marks = marks
+	v.marks = marks|below
 	w.order++
 	let bar = marks&PLAIN!=0 ? f32(0.0) : _high(w)
 	let on_top = w.over==i&&marks&LOOKS==0
@@ -314,7 +322,7 @@ fn open_window(w: FlatWindows, title: [u8], marks: int) -> bool {
 	}
 	let folded = v.is_folded!=0&&bar>0.0
 	let high = folded ? bar : v.high
-	let most = max(d.high-v.y, 2.0*bar)
+	let most = _most_high(w, v, bar)
 	if on_top&&!folded { v.scroll -= w.wheel*5.0*d.size }
 	v.scroll = min(v.scroll, max(v.inside+2.0*_pad(w)+bar-min(high, most), 0.0))
 	v.scroll = math.floor(max(v.scroll, 0.0))
@@ -323,8 +331,11 @@ fn open_window(w: FlatWindows, title: [u8], marks: int) -> bool {
 	// The whole of it is drawn 100 points wide and high and becomes as large as it has to be when all is known, unless it has a size.
 	if hidden { fd.clip(d, 0.0, 0.0, 0.0, 0.0) } else { fd.clip(d, -1e6, -1e6, 1e6, 1e6) }
 	w.box = d.corner_count
-	fd.rect(d, v.x, v.y, v.x+fd.BOX, v.y+fd.BOX, _WINDOW|long(math.clamp(alpha, 0.0, 1.0)*255.0+0.5)<<24, 6.0*w.scale)
-	if bar>0.0 { fd.rect(d, v.x, v.y, v.x+fd.BOX, v.y+bar, _TITLE, min(6.0*w.scale, 0.45*bar)) }
+	fd.rect(d, v.x, v.y, v.x+fd.BOX, v.y+fd.BOX, ground|long(math.clamp(alpha, 0.0, 1.0)*255.0+0.5)<<24, 6.0*w.scale)
+	if bar>0.0 {
+		fd.rect(d, v.x, v.y, v.x+fd.BOX, v.y+bar, _TITLE, min(6.0*w.scale, 0.45*bar))
+		if !folded { fd.rect(d, v.x, v.y+math.floor(0.5*bar), v.x+fd.BOX, v.y+math.floor(bar), _TITLE, 0.0) }
+	}
 	w.box_end = d.corner_count
 	w.gap = 0.0
 	w.stays = false
@@ -367,7 +378,7 @@ fn close_window(w: FlatWindows) -> bool {
 	var v = w.windows[i]
 	let bar = v.marks&PLAIN!=0 ? f32(0.0) : _high(w)
 	let folded = v.is_folded!=0&&bar>0.0
-	let most = max(d.high-v.y, 2.0*bar)
+	let most = _most_high(w, v, bar)
 	if !folded { v.inside = max(w.bottom-(v.y+bar+_pad(w)-v.scroll), 0.0) }
 	if v.fits_wide!=0 { v.wide = math.ceil(w.most_right-v.x+_pad(w)) }
 	if v.fits_high!=0&&!folded { v.high = min(math.ceil(v.inside+bar+2.0*_pad(w)), most) }
@@ -400,9 +411,11 @@ fn close_window(w: FlatWindows) -> bool {
 	}
 	fd.unclip(d)
 	let closes = v.marks&CLOSES!=0&&w.over==i&&w.went_down&&w.held==0&&w.y<v.y+bar&&w.x>=v.x+v.wide-bar
-	// The rest of a window takes the press, so that it does not go to what is behind.
+	// The rest of a window takes the press, so that it does not go to what is behind, and moves with it.
 	if w.over==i&&w.went_down&&w.held==0 {
-		w.held = _mix(v.id, 3)
+		w.held = v.marks&STILL!=0||closes ? _mix(v.id, 3) : v.id
+		w.held_x = w.x-v.x
+		w.held_y = w.y-v.y
 		_leave(w)
 		w.list = 0
 	}
@@ -921,7 +934,10 @@ fn _work(w: FlatWindows, op: WindowDo, colour: long, a: int, x: [f32], bytes: pt
 			w.next[5] = x[1]
 			w.sizes = 1+a
 		}
-		ALPHA => { w.next[7] = x[0] }
+		ALPHA => {
+			w.next[7] = x[0]
+			w.ground = colour&0xFFFFFF
+		}
 		OPEN => { return gpu.yes(open_window(w, gpu.bytes_at(bytes, many), a)) }
 		SHUT => { return gpu.yes(close_window(w)) }
 		CLOSE_LIST => { w.list = 0 }
@@ -966,7 +982,7 @@ fn _item(w: FlatWindows, op: WindowDo, colour: long, a: int, x: [f32], b: [u8]) 
 			x[1] = w.iy
 			x[2] = w.ix+w.iw
 			x[3] = w.iy+w.ih
-			return gpu.yes(w.is_over)+2*gpu.yes(w.is_held)
+			return gpu.yes(w.is_over)+2*gpu.yes(w.is_held)+4*gpu.yes(w.is_held&&w.went_up)
 		}
 		ROOM => { // left in the line, then the window
 			let v = w.windows[w.now]

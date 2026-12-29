@@ -2,7 +2,8 @@
 #include "engine/render/FlatWindow.h"
 #include "engine/fledge/Call.h"
 #include "engine/platform/Platform.h"
-#include <cstdarg>
+#include <algorithm>
+#include <cstdio>
 
 namespace nemi::render {
 
@@ -96,6 +97,7 @@ bool FlatWindow::handleEvent(const platform::Event& e) {
 }
 bool FlatWindow::wantsMouse() { return window(WindowDo_WANTS) & 1; }
 bool FlatWindow::wantsKeyboard() { return window(WindowDo_WANTS) & 2; }
+bool FlatWindow::listOpen() { return window(WindowDo_WANTS) & 4; }
 
 void FlatWindow::newFrame() { newFrame(platform::windowWidth(), platform::windowHeight(), platform::dpiScale()); }
 void FlatWindow::newFrame(float width, float height, float pixelsPerPoint) {
@@ -122,7 +124,7 @@ void FlatWindow::nextSize(float wide, float high, bool once) {
     float n[]{wide, high};
     window(WindowDo_SIZE, once, n);
 }
-void FlatWindow::nextAlpha(float alpha) { window(WindowDo_ALPHA, 0, {&alpha, 1}); }
+void FlatWindow::nextAlpha(float alpha, uint32_t colour) { window(WindowDo_ALPHA, 0, {&alpha, 1}, {}, colour); }
 bool FlatWindow::begin(std::string_view title, int marks) { return window(WindowDo_OPEN, marks, {}, title); }
 bool FlatWindow::end() { return window(WindowDo_SHUT); }
 
@@ -130,15 +132,31 @@ void FlatWindow::label(std::string_view text, uint32_t colour) { window(WindowDo
 void FlatWindow::dim(std::string_view text) { window(WindowDo_TEXT, 1, {}, text); }
 void FlatWindow::wrapped(std::string_view text, uint32_t colour) { window(WindowDo_TEXT, 2, {}, text, colour); }
 void FlatWindow::beside(std::string_view text) { window(WindowDo_TEXT, 4, {}, text); }
-void FlatWindow::format(const char* format, ...) {
-    va_list args, again;
-    va_start(args, format);
+std::string FlatWindow::formatted(const char* format, va_list args) {
+    va_list again;
     va_copy(again, args);
     std::string s(size_t(std::max(std::vsnprintf(nullptr, 0, format, args), 0)), '\0');
     std::vsnprintf(s.data(), s.size() + 1, format, again);
     va_end(again);
+    return s;
+}
+void FlatWindow::format(const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    label(formatted(format, args));
     va_end(args);
-    label(s);
+}
+void FlatWindow::format(uint32_t colour, const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    label(formatted(format, args), colour);
+    va_end(args);
+}
+void FlatWindow::formatWrapped(const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    wrapped(formatted(format, args));
+    va_end(args);
 }
 bool FlatWindow::button(std::string_view label, uint32_t colour, float wide, float high) {
     float n[]{wide, high};
@@ -247,7 +265,7 @@ void FlatWindow::off(bool on) { window(WindowDo_OFF, on ? 1 : -1); }
 FlatWindow::Item FlatWindow::item() {
     float n[4]{};
     const int64_t r = window(WindowDo_ITEM, 0, n);
-    return {n[0], n[1], n[2], n[3], (r & 1) != 0, (r & 2) != 0};
+    return {n[0], n[1], n[2], n[3], (r & 1) != 0, (r & 2) != 0, (r & 4) != 0};
 }
 FlatWindow::Room FlatWindow::room() {
     float n[6]{};
