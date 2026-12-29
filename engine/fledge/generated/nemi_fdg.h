@@ -10288,6 +10288,73 @@ FL_STATIC_ASSERT(sizeof(PoolCoarser) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(PoolCoarser) == 4);
 FL_STATIC_ASSERT(offsetof(PoolCoarser, mesh) == 0);
 FL_STATIC_ASSERT(offsetof(PoolCoarser, pixels) == 4);
+typedef struct Envelope { vec3 low; vec3 high; int32_t count; bool good; } Envelope; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Envelope) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Envelope) == 4);
+FL_STATIC_ASSERT(offsetof(Envelope, low) == 0);
+FL_STATIC_ASSERT(offsetof(Envelope, high) == 12);
+FL_STATIC_ASSERT(offsetof(Envelope, count) == 24);
+FL_STATIC_ASSERT(offsetof(Envelope, good) == 28);
+typedef struct GroundLevel { int32_t level; float start; float end; } GroundLevel; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundLevel) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundLevel) == 4);
+FL_STATIC_ASSERT(offsetof(GroundLevel, level) == 0);
+FL_STATIC_ASSERT(offsetof(GroundLevel, start) == 4);
+FL_STATIC_ASSERT(offsetof(GroundLevel, end) == 8);
+typedef struct FigurePiece { uint64_t name; uint32_t slot; } FigurePiece; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(FigurePiece) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(FigurePiece) == 8);
+FL_STATIC_ASSERT(offsetof(FigurePiece, name) == 0);
+FL_STATIC_ASSERT(offsetof(FigurePiece, slot) == 8);
+typedef struct SelectedDraw { int64_t slot; int64_t owner; int64_t custom; int64_t member; int64_t count; int64_t instances; int64_t first_instance; int64_t arguments_at; int64_t draws; int64_t stride; int64_t token; int64_t ray_indices; int32_t kind; int32_t mode; bool pipeline; bool vertices; bool indices; bool arguments; bool palette; bool again; bool ray; bool ray_source; } SelectedDraw; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SelectedDraw) == 112);
+FL_STATIC_ASSERT(FL_ALIGNOF(SelectedDraw) == 8);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, slot) == 0);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, owner) == 8);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, custom) == 16);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, member) == 24);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, count) == 32);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, instances) == 40);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, first_instance) == 48);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, arguments_at) == 56);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, draws) == 64);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, stride) == 72);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, token) == 80);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, ray_indices) == 88);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, kind) == 96);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, mode) == 100);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, pipeline) == 104);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, vertices) == 105);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, indices) == 106);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, arguments) == 107);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, palette) == 108);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, again) == 109);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, ray) == 110);
+FL_STATIC_ASSERT(offsetof(SelectedDraw, ray_source) == 111);
+typedef struct GroundCorner { int64_t x; int64_t z; float height; } GroundCorner; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundCorner) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundCorner) == 8);
+FL_STATIC_ASSERT(offsetof(GroundCorner, x) == 0);
+FL_STATIC_ASSERT(offsetof(GroundCorner, z) == 8);
+FL_STATIC_ASSERT(offsetof(GroundCorner, height) == 16);
+typedef struct GroundMiddle { int64_t x; int64_t y; int64_t z; } GroundMiddle; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundMiddle) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundMiddle) == 8);
+FL_STATIC_ASSERT(offsetof(GroundMiddle, x) == 0);
+FL_STATIC_ASSERT(offsetof(GroundMiddle, y) == 8);
+FL_STATIC_ASSERT(offsetof(GroundMiddle, z) == 16);
+typedef struct GroundTriangle { vec3 a; vec3 b; vec3 c; vec3 normal; vec3 tangent; vec4 a_clip; vec4 b_clip; vec4 c_clip; bool good; } GroundTriangle; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundTriangle) == 112);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundTriangle) == 4);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, a) == 0);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, b) == 12);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, c) == 24);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, normal) == 36);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, tangent) == 48);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, a_clip) == 60);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, b_clip) == 76);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, c_clip) == 92);
+FL_STATIC_ASSERT(offsetof(GroundTriangle, good) == 108);
 typedef struct heat_Traits { float capacity; float liquid_capacity; float melts; float latent; float boils; float vapour; float conducts; float liquid_conducts; int32_t stiff; int32_t colour; int32_t liquid_colour; } heat_Traits; /* fields: in the order of the Fledge struct (@c) */
 FL_STATIC_ASSERT(sizeof(heat_Traits) == 44);
 FL_STATIC_ASSERT(FL_ALIGNOF(heat_Traits) == 4);
@@ -20042,6 +20109,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PoolHole) == FL_ALIGNOF(int64_t));
 typedef struct { PoolCoarser *ptr; int64_t len; } fl_arr_PoolCoarser;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PoolCoarser) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_FigurePiece
+#define FL_TYPE_fl_arr_FigurePiece
+typedef struct { FigurePiece *ptr; int64_t len; } fl_arr_FigurePiece;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FigurePiece) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_heat_Traits
 #define FL_TYPE_fl_arr_heat_Traits
 typedef struct { heat_Traits *ptr; int64_t len; } fl_arr_heat_Traits;
@@ -25383,6 +25455,30 @@ int64_t nemi_fdg_pool_page_size(int64_t bytes);
 bool nemi_fdg_pool_small_enough(int64_t vertices, int64_t vertex_bytes, int64_t corners);
 bool nemi_fdg_pool_corners_good(fl_arr_u32 corners, int64_t vertices);
 int32_t nemi_fdg_pool_blocked(fl_arr_int meshes, fl_arr_PoolCoarser coarser, fl_arr_u8 parts, bool allow_coarser);
+Envelope nemi_fdg_sun_envelope_with(Envelope e, vec3 low, vec3 high, mat4 world);
+ShadowBox nemi_fdg_sun_envelope_whole(Envelope e);
+bool nemi_fdg_sun_envelope_inside(vec3 low, vec3 high, vec3 out_low, vec3 out_high);
+bool nemi_fdg_sun_box_good(vec3 low, vec3 high);
+ShadowBox nemi_fdg_sun_ground_box(fl_arr_f32 numbers, int32_t step, int32_t other, fl_arr_int sides);
+GroundLevel nemi_fdg_sun_ground_level(vec3 eye, vec3 low, vec3 high, int32_t levels, float reach);
+float nemi_fdg_sun_ground_height(vec3 p, float next, vec3 eye, float start, float end);
+int32_t nemi_fdg_sun_level_there(int32_t wanted, int32_t levels, int64_t there);
+bool nemi_fdg_sun_names_good(fl_arr_u64 names);
+bool nemi_fdg_sun_figure(fl_arr_u64 names, fl_arr_u8 seen, uint64_t name);
+int32_t nemi_fdg_sun_piece(fl_arr_u64 names, fl_arr_u8 seen, fl_arr_FigurePiece pieces, uint64_t name, int64_t slot);
+bool nemi_fdg_sun_all_seen(fl_arr_u8 seen);
+bool nemi_fdg_same_numbers(fl_arr_f32 a, fl_arr_f32 b);
+int32_t nemi_fdg_way_to_rays(bool custom, bool posed, bool baked, bool kept, bool own, bool card);
+int64_t nemi_fdg_selected_owner(int32_t kind, int64_t slot);
+bool nemi_fdg_selected_good(SelectedDraw c);
+int64_t nemi_fdg_selected_cost(SelectedDraw c, int64_t bytes, bool one_by_gpu, bool many, bool metal);
+uint64_t nemi_fdg_selected_list_indices(fl_arr_u32 draws, int64_t members);
+bool nemi_fdg_selected_fits(int64_t count, int64_t things, int64_t first, int64_t vertex, int64_t first_thing, int64_t index_bytes, int64_t vertex_bytes, int64_t stride);
+vec4 nemi_fdg_selected_mark(int64_t owner, float depth, bool candidate, bool eligible);
+vec3 nemi_fdg_ground_triangle_place(GroundCorner v, GroundMiddle m);
+void nemi_fdg_ground_triangle_up(GroundCorner a, GroundCorner b, GroundCorner c, fl_arr_f64 a3);
+GroundTriangle nemi_fdg_ground_triangle_seen(GroundCorner a, GroundCorner b, GroundCorner c, vec2 a_at, vec2 b_at, vec2 c_at, GroundMiddle m, mat4 vp);
+bool nemi_fdg_ground_seam_good(float x_high, float z_high, float x_low, float z_low, float height);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_heat_names(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
