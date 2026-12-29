@@ -231,7 +231,7 @@ bool sculptGpuMaskedOccluderInputsValid(const SculptGpuVertexSource& source,gfx:
        !part(source.maskUniform.alpha[0]) || !part(source.maskUniform.alpha[1]))return false;
     mat4 uniform{}; // its numbers at the places of a matrix
     static_assert(sizeof(SculptGpuMaskUniform)<=sizeof(mat4));
-    std::memcpy(&uniform,&source.maskUniform,sizeof source.maskUniform);
+    std::memcpy(static_cast<void*>(&uniform),&source.maskUniform,sizeof source.maskUniform);
     return nemi_fdg_sculpt_sure(items(std::span(&p.rigidWorld,1))) && nemi_fdg_sculpt_sure(items(std::span(&uniform,1))) &&
         nemi_fdg_sculpt_usable(items(std::span(source.jointMatrices)),items(std::span(source.maskInputs)),items(std::span(source.indices)),
                                items(std::span(source.influences)),int(p.jointMatrices),int(source.sourceVertexCount));

@@ -223,7 +223,7 @@ TextureStreamId TextureStreamQueue::createTexture(TextureDesc desc) {
 TextureUploadTicket TextureStreamQueue::enqueue(TextureStreamId id, TextureUploadDesc u, const void* source, size_t bytes) {
     const int64_t cells[] = {u.mipLevel, u.arrayLayer, u.x, u.y, u.z, u.width, u.height, u.depth, u.rowPitchBytes, u.slicePitchBytes, !u.checkErrors};
     std::copy(std::begin(cells), std::end(cells), streams_.row);
-    const int64_t given = source ? int64_t(std::min(bytes, size_t(1) << 62)) : -1;
+    const int64_t given = source ? int64_t(std::min<uint64_t>(bytes, uint64_t(1) << 62)) : -1;
     int64_t ticket = streams_.quick(StreamOp_ENQUEUE, int64_t(id.value), given, source);
     if (ticket < 0) {
         streams_.call(StreamOp_MAKE_ROOM, streams_.row[11]);
@@ -408,7 +408,7 @@ VirtualDiskPageStats diskStats(const int64_t* row) {
 bool VirtualTextureDiskQueue::start(VirtualDiskPageConfig c) {
     shutdown();
     const int64_t cells[] = {c.tilesX, c.tilesY, c.mipLevels, c.virtualLayers, c.pageSize, int64_t(std::min(c.maxOutstanding, kMost)),
-                             int64_t(std::min(c.maxReadyBytes, size_t(1) << 62))};
+                             int64_t(std::min<uint64_t>(c.maxReadyBytes, uint64_t(1) << 62))};
     std::copy(std::begin(cells), std::end(cells), streams_.row);
     if (c.assetRoot.empty()) {
         streams_.error = "invalid disk page dimensions, request or staging budget";
@@ -472,7 +472,7 @@ bool VirtualTextureFileStreamer::initialize(VirtualTextureStreamConfig atlas, Vi
     }
     VirtualTextureStreamer::fill(s.row, atlas);
     s.row[10] = int64_t(std::min(disk.maxOutstanding, kMost));
-    s.row[11] = int64_t(std::min(disk.maxReadyBytes, size_t(1) << 62));
+    s.row[11] = int64_t(std::min<uint64_t>(disk.maxReadyBytes, uint64_t(1) << 62));
     s.row[12] = int64_t(std::min(maxBufferedDiskPages, kMost));
     s.row[13] = validator != nullptr;
     if (!s.ask(StreamOp_LOADER_OPEN)) return false;

@@ -12,7 +12,7 @@ namespace {
 
 using namespace nemi::fledge::detail;
 
-constexpr size_t kBodyNumbers = 23, kBodyCounts = 7, kImpactNumbers = 14, kTalk = 48;   // in mesh_sweep.fdg
+[[maybe_unused]] constexpr size_t kBodyNumbers = 23, kBodyCounts = 7, kImpactNumbers = 14, kTalk = 48;   // in mesh_sweep.fdg
 
 struct Mesh {
     b3BodyId id;
