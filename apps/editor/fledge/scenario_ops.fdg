@@ -71,7 +71,7 @@ fn _plan(a: ops.Ask) -> data.Node! {
 	data.put(out, "objects", objects)
 	data.put(out, "groups", groups)
 	data.put(out, "seed", ops.whole_node(max(long(0), ops.whole_param(a, "seed", 1))))
-	data.put(out, "seconds", _digits(min(max(ops.number_param(a, "seconds", 30.0), 0.05), 3600.0), 9))
+	data.put(out, "seconds", sound.digits(str(min(max(ops.number_param(a, "seconds", 30.0), 0.05), 3600.0))))
 	data.put(out, "stop", ops.truth(!ops.has_param(a, "stopOnResult")||ops.flag_param(a, "stopOnResult")))
 	data.put(out, "most", ops.whole_node(min(max(ops.whole_param(a, "maxEvents", 300), long(1)), long(5000))))
 	for key in ["commands", "checks", "bots", "events", "watch", "every"] { data.put(out, key, data.member(a.params, key)) }
