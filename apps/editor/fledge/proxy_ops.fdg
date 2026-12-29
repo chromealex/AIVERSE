@@ -1,0 +1,119 @@
+// Flat stand-ins for far models, for agents and Studio: a plane or a box with pictures of the model on it. The host bakes them with
+// tools/modeling/SurfaceProxy.h and loads models, see apps/editor/core/SurfaceProxyOps.cpp.
+use game_data as data
+use ops
+
+const _FAR = 1.0e6
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "proxy."+what, with)
+
+// What a baker takes from the parameters.
+fn _recipe(a: ops.Ask) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "model", data.text_of(ops.text_param(a, "model", "")))
+	for key in ["mode", "axis", "resolution", "fit"] { if ops.has_param(a, key) { data.put(out, key, data.member(a.params, key)) } }
+	return out
+}
+
+fn _analyze(a: ops.Ask) -> data.Node! {
+	if let baked = ops.answer(a) { return ops.result(baked) }
+	return _ask("look", _recipe(a))
+}
+
+fn _bake(a: ops.Ask) -> data.Node! {
+	let target = ops.text_param(a, "target", "")
+	if let report = ops.answer(a) {
+		let model = data.text_of(target)
+		let far = data.new_object()
+		data.put(far, "model", model)
+		data.put(far, "maxPixels", data.number_of(96))
+		data.put(report, "ok", ops.truth(true))
+		data.put(report, "model", model)
+		data.put(report, "sceneProxy", far)
+		data.put(report, "next", data.text_of("Inspect source/proxy from front, side and oblique cameras; use geometry_proxy_lod for a rules type "+
+			"or instance.proxy in geometry_scene_set. No automatic gameplay/collision changes."))
+		return ops.result(report)
+	}
+	let with = _recipe(a)
+	data.put(with, "target", data.text_of(target))
+	if ops.has_param(a, "expectedDigest") { data.put(with, "expectedDigest", data.member(a.params, "expectedDigest")) }
+	return _ask("bake", with)
+}
+
+fn _add_far(a: ops.Ask) -> data.Node! {
+	let kind = ops.text_param(a, "type", "")
+	let model = ops.text_param(a, "model", "")
+	let source = ops.text_param(a, "source", "")
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("view", data.text_of(kind)) }
+	let view = got[0]
+	if view.kind!=data.OBJECT||data.text_in(view, "model", "")!=source {
+		fail("surface proxy: type source model changed or is not a single model")
+	}
+	if data.has_name(view, "animationGraph")||data.member(view, "programmableAnimation").text=="true"||len(data.member(view, "procedural").items)>0 {
+		fail("surface proxy: animated view policies cannot use a baked rigid proxy")
+	}
+	let distance = data.member(a.params, "distance")
+	let far = distance.kind==data.NUMBER ? f64(distance.text) : 0.0
+	if !(far>0.0&&far<=_FAR) { fail("surface proxy: invalid distance") }
+	if len(got)==1 { return _ask("fits", ops.words([source, model])) }
+	let levels = data.new_list()
+	for one in data.member(view, "lod").items {
+		let at = data.member(one, "distance")
+		if data.text_in(one, "model", "")==model||(at.kind==data.NUMBER ? f64(at.text) : 0.0)>=far {
+			fail("surface proxy: append beyond existing LOD distances without duplicating a model")
+		}
+		push(levels.items, one)
+	}
+	let next = data.new_object()
+	data.put(next, "model", data.text_of(model))
+	data.put(next, "distance", distance)
+	push(levels.items, next)
+	var value = levels
+	for key in ["lod", "view", kind, "types"] {
+		let outer = data.new_object()
+		data.put(outer, key, value)
+		value = outer
+	}
+	let with = data.new_object()
+	data.put(with, "path", data.text_of(""))
+	data.put(with, "value", value)
+	return ops.hand_over("call", "rules_merge", with)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "geometry_proxy_analyze",
+			about: "Preview the baked alpha atlas, per-face rectangles and geometric area before saving.",
+			schema: @"{""properties"":{""model"":{""type"":""string""},""mode"":{""enum"":[""plane"",""box""]},"+
+				@"""axis"":{""enum"":[""auto"",""x"",""y"",""z""]},""resolution"":{""type"":""integer"",""minimum"":16,"+
+				@"""maximum"":512},""fit"":{""enum"":[""auto"",""full"",""trim""]}},""required"":[""model""]}",
+			needs: "",
+			run: _analyze,
+		},
+		ops.Op {
+			name: "geometry_proxy_bake",
+			about: "Bake a rigid model into a distant plane (2 faces) or box (6 faces) GLB with embedded base colour, normal and "+
+				"metallic/roughness/occlusion maps. Preserves sampled holes. New target only; source is unchanged. Inspect "+
+				"oblique views before binding as LOD.",
+			schema: @"{""properties"":{""model"":{""type"":""string""},""target"":{""type"":""string""},"+
+				@"""expectedDigest"":{""type"":""string""},""fit"":{""enum"":[""auto"",""full"",""trim""]},"+
+				@"""mode"":{""enum"":[""plane"",""box""]},""axis"":{""enum"":[""auto"",""x"",""y"",""z""]},"+
+				@"""resolution"":{""type"":""integer"",""minimum"":16,""maximum"":512}},""required"":[""model"",""target""]}",
+			needs: "",
+			run: _bake,
+		},
+		ops.Op {
+			name: "geometry_proxy_lod",
+			about: "Append a baked surface proxy to a rules type's existing view.lod. Requires the expected source model; preserves "+
+				"other view settings and rejects animated sources. Distance is explicit; inspect transitions and material "+
+				"overrides.",
+			schema: @"{""properties"":{""type"":{""type"":""string""},""source"":{""type"":""string""},"+
+				@"""model"":{""type"":""string""},""distance"":{""type"":""number"",""exclusiveMinimum"":0}},"+
+				@"""required"":[""type"",""source"",""model"",""distance""]}",
+			needs: "",
+			run: _add_far,
+		},
+	]
+}
