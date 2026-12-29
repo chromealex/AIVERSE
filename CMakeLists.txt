@@ -1636,7 +1636,8 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
                                  engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp
-                                 engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp)
+                                 engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp
+                                 engine/fx/fledge/SceneVolumes.cpp engine/fx/fledge/SharedFields.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -1674,6 +1675,7 @@ add_library(nemi_models STATIC
     engine/render/ModelTextureBudget.cpp
     engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
+    engine/render/GeometryClipmapGpuRenderer.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GpuMaterialState.cpp   # which materials may go in one call of the card
     engine/render/GlobalGeometryPool.cpp
@@ -4859,8 +4861,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_validate tools/meta/validate.cpp)
-    target_link_libraries(nemi_meta_validate PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_validate meta_validate)
 endif()
 
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -4909,8 +4910,7 @@ endif()
 
 # Extended meta service remains host-side, outside deterministic match callbacks.
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_service tools/meta/service_main.cpp)
-    target_link_libraries(nemi_meta_service PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_service meta_service)
 endif()
 # Online backend end to end (docs/online-backend.md): reference server + battle server + meta service + C++ client.
 if(NEMI_BUILD_TESTS AND TARGET nemi_online_tests AND TARGET nemi_battle AND TARGET nemi_server AND TARGET nemi_meta_service

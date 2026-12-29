@@ -162,6 +162,7 @@ use schema_ops
 use script_ops
 use strategic_ops
 use xr_ops
+use plugin_files
 use studio_plugins
 use surface_proxy as proxy
 use terrain_ops
@@ -1755,6 +1756,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"schema" => schema_ops.table()
 		"schema_rules" => schema_ops.rules()
 		"strategic" => strategic_ops.table()
+		"plugin_files" => plugin_files.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
 		"branding" => branding_ops.table()

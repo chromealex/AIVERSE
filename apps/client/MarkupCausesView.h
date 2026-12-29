@@ -30,47 +30,20 @@ struct MarkupCausesView {
         return {};
     }
     static void drawChain(const Report& report,const Report::Node& start,const Language& loc) {
-        auto id=start.parent;
-        if(!id)line(loc.tr("markup.trace.unobserved"));
-        while(id) {
-            const auto* node=report.find(id);
-            if(!node) { line(loc.tr("markup.trace.expired",Args().num("id",id)));break; }
-            Args a;
-            a.num("tick",node->tick).num("index",node->index).num("type",node->type);
-            switch(node->kind) {
-                case Kind::Delivery: {
-                    const auto* system=report.find(node->context);
-                    while(system&&system->kind==Kind::Delivery)system=report.find(system->context);
-                    if(system&&system->kind==Kind::System)
-                        line(loc.tr("markup.trace.delivery",a.str("system",system->system)));
-                    else if(!system&&node->context)
-                        line(loc.tr("markup.trace.expired",a.num("id",node->context)));
-                    else line(loc.tr("markup.trace.handler",a.num("id",node->context)));
-                    if(!node->parent)line(loc.tr("markup.trace.missingEvent"));
-                    break;
-                }
-                case Kind::System:
-                    line(loc.tr("markup.trace.system",a.str("system",node->system)));
-                    line(loc.tr("markup.trace.inputs"));
-                    break;
-                case Kind::Event:
-                    line(loc.tr("markup.trace.event",a));
-                    if(node->a.valid())ImGui::TextWrapped("A  %s",markup::entityTarget(node->a.packed())->c_str());
-                    if(node->b.valid())ImGui::TextWrapped("B  %s",markup::entityTarget(node->b.packed())->c_str());
-                    if(!node->parent)line(loc.tr("markup.trace.missingProducer"));
-                    break;
-                case Kind::Command:
-                    line(loc.tr("markup.trace.command",a.num("slot",node->player).num("seq",node->seq)));
-                    if(!node->parent)line(loc.tr("markup.trace.submitter"));
-                    break;
-                case Kind::Change:break;
+        for(const auto& told:report.trail(start)) {
+            if(told[0]=='=') { ImGui::TextWrapped("%s",told.c_str()+1);continue; }
+            std::vector<std::string> words;
+            for(std::size_t at=0;at!=std::string::npos;) {
+                const auto end=told.find('\n',at);
+                words.push_back(told.substr(at,end-at));
+                at=end==std::string::npos?end:end+1;
             }
-            id=node->parent;
-        }
-        if(start.previous) {
-            const auto* earlier=report.find(start.previous);
-            if(earlier)line(loc.tr("markup.trace.previous",Args().num("tick",earlier->tick).num("id",earlier->id)));
-            else line(loc.tr("markup.trace.missingPrevious"));
+            Args a;
+            for(std::size_t i=1;i+1<words.size();i+=2) {
+                if(words[i][0]=='#')a.num(words[i].substr(1),std::stoll(words[i+1]));
+                else a.str(words[i],words[i+1]);
+            }
+            line(loc.tr(words[0],a));
         }
     }
 

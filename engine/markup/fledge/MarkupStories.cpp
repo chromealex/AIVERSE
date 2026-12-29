@@ -26,8 +26,9 @@ std::string CauseReport::value(const ExecutionTrace::Value& v) const {
     return text(nemi_fdg_mark_value(int(kind), items(std::span(v.components))));
 }
 
-Json CauseReport::json(std::span<const std::string> terms) const {
-    std::array<int64_t, 7> facts{int64_t(entity.packed()), int64_t(kind), int64_t(status), start, end, gaps, evicted};
+namespace {
+// The nodes as rows of numbers, as markup_story.fdg has them.
+std::pair<std::vector<int64_t>, std::vector<fl_str>> rowsOf(const std::vector<CauseReport::Node>& nodes) {
     std::vector<int64_t> rows;
     std::vector<fl_str> systems;
     for(const auto& n : nodes) {
@@ -37,6 +38,20 @@ Json CauseReport::json(std::span<const std::string> terms) const {
         rows.insert(rows.end(), n.after.components.begin(), n.after.components.end());
         systems.push_back(given(n.system));
     }
+    return {std::move(rows), std::move(systems)};
+}
+} // namespace
+
+std::vector<std::string> CauseReport::trail(const Node& change) const {
+    if(nodes.empty()) return {};
+    auto [rows, systems] = rowsOf(nodes);
+    const ThreadMemory memory;
+    return texts(nemi_fdg_mark_trail(items(std::span(rows)), items(std::span(systems)), int(change.id - nodes.front().id)));
+}
+
+Json CauseReport::json(std::span<const std::string> terms) const {
+    std::array<int64_t, 7> facts{int64_t(entity.packed()), int64_t(kind), int64_t(status), start, end, gaps, evicted};
+    auto [rows, systems] = rowsOf(nodes);
     auto secret = words(terms);
     const ThreadMemory memory;
     return Json::parse(text(nemi_fdg_mark_causes(items(std::span(facts)), given(component), given(field), items(std::span(rows)), items(std::span(systems)),
