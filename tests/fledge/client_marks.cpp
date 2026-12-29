@@ -17,7 +17,10 @@ std::mt19937 dice(11);
 int whole(int most) { return int(dice() % unsigned(most)); }
 float number(float from, float to) { return from + (to - from) * float(dice() >> 8) / float(1 << 24); }
 
-__attribute__((format(printf, 1, 2))) std::string printed(const char* format, ...) {
+#ifdef __GNUC__
+__attribute__((format(printf, 1, 2)))
+#endif
+std::string printed(const char* format, ...) {
     char out[512];
     va_list list;
     va_start(list, format);

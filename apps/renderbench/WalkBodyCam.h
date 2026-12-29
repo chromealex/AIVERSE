@@ -11,7 +11,7 @@
 #pragma once
 #include "engine/render/CameraBehavior.h"
 #include "engine/data/Json.h"
-#include "engine/fledge/BenchWalk.h"
+#include "engine/render/fledge/BenchWalk.h"
 #include <cstdlib>
 
 namespace nemi::bench {
