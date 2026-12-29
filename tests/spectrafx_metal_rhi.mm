@@ -22,7 +22,7 @@
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"
 #include "engine/fx/SpectraFxGpuAlphaSort.h"
 #include "engine/fx/SpectraFxGpuParticleSlots.h"
-#include "engine/fx/SpectraFxGpuImpactFeedback.h"
+#include "engine/fx/SpectraFxHybridEmitter.h"
 
 // The production backend's optional shader-archive loader only needs this
 // platform file-reader symbol. In a standalone headless test no game bundle
@@ -613,10 +613,8 @@ fragment half4 fs_main(VOut i [[stage_in]],
         // Stage 100: exercise the real asynchronous Metal impact callback,
         // including an invalidated scene epoch and recycled particle handles.
         // Callback data stays presentation-only; neither path writes ECS.
-        nemi::fx::SpectraFxGpuParticleSlots impactSlots;
-        check(impactSlots.init(*device,1,true,sharedCompute),
-              "GPU impact slots allocated with real RHI");
-        nemi::fx::SpectraFxGpuImpactFeedback feedback;
+        nemi::fx::ParticleSystem impactCpu;
+        nemi::fx::SpectraFxHybridEmitter impacts;
         nemi::fx::SpectraFxGpuEnvironment collision{};
         collision.acceleration={0,0,0};
         collision.damping=1;
@@ -625,20 +623,35 @@ fragment half4 fs_main(VOut i [[stage_in]],
         collision.groundHeight=0;
         collision.restitution=0;
         collision.tangentRetention=1;
+        nemi::fx::SpectraFxHybridEmitter::Config impactConfig;
+        impactConfig.backend.preference=
+            nemi::fx::SpectraFxExecutionPreference::Gpu;
+        impactConfig.backend.particles=1;
+        impactConfig.backend.required=
+            nemi::fx::SpectraFxFeature::Billboard|
+            nemi::fx::SpectraFxFeature::Additive|
+            nemi::fx::SpectraFxFeature::GroundPlaneCollision|
+            nemi::fx::SpectraFxFeature::GpuImpactFeedback;
+        impactConfig.backend.allowCpuFallback=false;
+        impactConfig.autoSpawnGpu=false;
+        impactConfig.environment=collision;
+        check(impacts.begin(*device,impactCpu,impactConfig,{0,0,0},{0,1,0},
+                            nullptr,sharedCompute) && impacts.gpuActive(),
+              "GPU impact emitter allocated with real RHI");
         nemi::fx::SpectraFxGpuSeed falling;
         falling.position={0,0.05f,0.5f};
         falling.velocity={0,-4,0};
         falling.age=0;falling.lifetime=5;
-        if(impactSlots.evolution().ready()) {
+        if(impacts.gpuActive()) {
             device->beginFrame(kWidth,kHeight);
-            const auto oldHandle=impactSlots.emit(falling);
+            const auto oldHandle=impacts.emitGpu(falling);
             check(oldHandle.valid(),"first generation-safe GPU impact slot");
-            check(impactSlots.step(0.05f,collision),
+            check(impacts.updateGpu(0.05f),
                   "first native GPU ground-collision compute");
-            check(feedback.request(*device,impactSlots),
-                  "first asynchronous RHI impact readback queued");
+            check(impacts.impactStats().requested==1,
+                  "impact readback queued");
             // Simulate rollback/floating-origin reset BEFORE GPU completion.
-            feedback.reset();
+            impacts.invalidateGpuImpacts();
             device->endFrame();
 
             // Three frame slots must be cycled before asserting callback
@@ -648,48 +661,43 @@ fragment half4 fs_main(VOut i [[stage_in]],
                 device->endFrame();
             }
             int delivered=0;
-            feedback.drain(impactSlots,
-                           [&](const nemi::fx::SpectraFxGpuImpact&) {
+            impacts.drainGpuImpacts([&](const nemi::fx::SpectraFxGpuImpact&) {
                                ++delivered;
                            });
-            check(feedback.pending()==0 && delivered==0,
+            check(impacts.impactStats().discarded==0 && delivered==0,
                   "old scene epoch cannot publish delayed GPU impacts");
 
             device->beginFrame(kWidth,kHeight);
-            check(impactSlots.kill(oldHandle),"retire old impact particle");
-            const auto newHandle=impactSlots.emit(falling);
+            check(impacts.killGpu(oldHandle),"retire old impact particle");
+            const auto newHandle=impacts.emitGpu(falling);
             check(newHandle.valid() &&
                   newHandle.generation!=oldHandle.generation,
                   "recycled GPU slot receives a new generation");
-            check(impactSlots.step(0.05f,collision),
+            check(impacts.updateGpu(0.05f),
                   "second real GPU impact collision");
-            check(feedback.request(*device,impactSlots),
-                  "new scene can request impact after reset");
+            check(impacts.impactStats().requested==2,
+                  "impact readback queued");
             device->endFrame();
 
             for(int frame=0;frame<4;++frame) {
                 device->beginFrame(kWidth,kHeight);
                 device->endFrame();
             }
-            const size_t queuedBeforeReuse=feedback.pending();
-            check(queuedBeforeReuse==1,
-                  "GPU callback queued a genuine collision event");
 
             device->beginFrame(kWidth,kHeight);
-            check(impactSlots.kill(newHandle),
+            check(impacts.killGpu(newHandle),
                   "recycle particle after GPU callback arrival");
-            const auto recycled=impactSlots.emit(falling);
+            const auto recycled=impacts.emitGpu(falling);
             check(recycled.valid() &&
                   recycled.index==newHandle.index &&
                   recycled.generation!=newHandle.generation,
                   "new entity generation cannot alias queued GPU feedback");
-            const auto discardedBefore=feedback.stats().discarded;
-            feedback.drain(impactSlots,
-                           [&](const nemi::fx::SpectraFxGpuImpact&) {
+            const auto discardedBefore=impacts.impactStats().discarded;
+            impacts.drainGpuImpacts([&](const nemi::fx::SpectraFxGpuImpact&) {
                                ++delivered;
                            });
-            check(delivered==0 && feedback.pending()==0 &&
-                  feedback.stats().discarded>discardedBefore,
+            check(delivered==0 &&
+                  impacts.impactStats().discarded>discardedBefore,
                   "stale GPU impact rejected on particle generation mismatch");
             device->endFrame();
             // Finish the final RHI slot writes before destroying storage.
@@ -698,13 +706,11 @@ fragment half4 fs_main(VOut i [[stage_in]],
                 device->endFrame();
             }
             check(device->gpuHealthy(),"GPU remains healthy after callback churn");
-            std::printf("[spectrafx-metal-rhi] impact_queued=%zu "
-                        "impact_discarded=%llu delivered=%d\n",
-                        queuedBeforeReuse,
-                        static_cast<unsigned long long>(feedback.stats().discarded),
+            std::printf("[spectrafx-metal-rhi] impact_discarded=%llu delivered=%d\n",
+                        static_cast<unsigned long long>(impacts.impactStats().discarded),
                         delivered);
         }
-        impactSlots.shutdown();
+        impacts.stop();
 
         // Batched slot writes: a frame of emits/kills goes up as contiguous
         // ranges at the next step, never over slots it did not write, and the

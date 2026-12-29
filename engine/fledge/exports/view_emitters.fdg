@@ -1,0 +1,26 @@
+// C functions of emitters of the GPU (fx_arena.fdg, fx_emitter.fdg, fx_backend.fdg), to be made and called in a memory of their own. `door` is that of the
+// graphics device (engine/compute/fledge/DeviceDoor.h), `host` the C++ object (AskDoor.h), `at` the numbers that an operation wants. FACTS gives
+// the address of its numbers for C.
+use fx_arena
+use fx_backend
+use fx_emitter
+use gpu
+
+// A number for fx_backend_text; fx_backend_is_gpu tells whether it is the GPU.
+@export(nemi_fdg_fx_backend) fn fx_backend_of(door: ptr, prefers: int, needs, count: long) -> int = fx_backend.choose(gpu.Gpu { door }, prefers, needs, count)
+@export(nemi_fdg_fx_backend_is_gpu) fn fx_backend_is_gpu(chosen: int) -> bool = fx_backend.is_gpu(chosen)
+@export(nemi_fdg_fx_backend_text) fn fx_backend_text(chosen: int) -> str = fx_backend.text(chosen)
+
+@export(nemi_fdg_fx_arena_error) fn fx_arena_error(code: int) -> str = fx_arena.error_text(code)
+@export(nemi_fdg_fx_arena) fn fx_arena_of(door, host: ptr, count: int, feedback, packs: bool, move_kernel, pack_kernel: ptr, shared_move, shared_pack: int, look, env: [f32]) -> fn(fx_arena.ArenaDo, ptr, long, long, ptr) -> long {
+	let s = fx_arena.arena(gpu.Gpu { door }, host, fx_arena.ArenaWish { count, feedback, packs, move_kernel, pack_kernel, shared_move, shared_pack }, look, env)
+	return (what, by, a, b, at) => fx_arena.operate(s, what, by, a, b, at)
+}
+
+@export(nemi_fdg_fx_emitter_status) fn fx_emitter_status(code: int) -> str = fx_emitter.status_text(code)
+@export(nemi_fdg_fx_emitter_needs) fn fx_emitter_needs(features: long, adds, sorts, unsorted: bool) -> long = fx_emitter.needs_of(features, adds, sorts, unsorted)
+@export(nemi_fdg_fx_emitter) fn fx_emitter_of(door, host, move_kernel, sort_kernel, pack_kernel: ptr, shared_move, shared_sort, shared_pack: int, wish: [long], look, env: [f32], before: [long]) -> fn(fx_emitter.EmitterDo, ptr, long, long, ptr) -> long {
+	let k = fx_emitter.EmitterKernels { move: move_kernel, sort: sort_kernel, pack: pack_kernel, shared_move, shared_sort, shared_pack }
+	let s = fx_emitter.emitter(gpu.Gpu { door }, host, k, wish, look, env, before)
+	return (what, by, a, b, at) => fx_emitter.operate(s, what, by, a, b, at)
+}

@@ -1,0 +1,546 @@
+// Many emitters that look alike and fall alike share one pool of particles on the GPU: one step and one draw for all. Each still has births, a
+// place and particles of its own. C++ side: engine/fx/fledge/GpuArena.cpp.
+//
+// GPU-TWIN: engine/compute/shaders/particles.fdg by particle_pool.fdg. SIMD: exempt: few emitters, and few births in a step.
+use emitter_files as files
+use fx_backend as fb
+use gpu
+use gpu_draw as draw
+use gpu_particles as particles
+use particle_draw
+use particle_pool as pool
+use vectors
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _word_at(a: [u32], from: long) -> ptr = "fdg_c_offset"
+
+const MOST = 64 // emitters
+
+// What C++ is asked (AskDoor.h).
+const ASK_DRAW = 0 // makes what draws: the address of its row (particle_draw.fdg), or 0
+const ASK_DROP = 1 // that row
+const ASK_NUMBER = 2 // a number that nobody else has: of births, or with 1 of a look
+const ASK_RESERVE = 3 // bytes of the GPU
+const ASK_RETIRE = 4 // so many bytes, after a fence
+
+enum ArenaDo { FACTS, ADD, MOVE, REMOVE, UPDATE, PREPARE, SHOW, LOOK_AT, LOOK_OF, SET_LOOK, FLOW_AT, FLOW_OF, SET_FLOW, BYTES, CLOSE }
+
+// The numbers that C reads in place.
+const IS_READY = 0
+const EMITTERS = 1
+const LOOKS_READY = 2
+const SAID = 3 // what went wrong in this call
+const POOL_AT = 4 // address of the numbers of the pool
+const SEEN = 5 // address of the numbers of a look or of births
+const NUMBER = 6 // of what was found
+const VERSION = 7
+const COUNT = 8 // its particles
+const CREATED = 9
+const REMOVED = 10
+const SUBMITTED = 11
+const REJECTED = 12
+const STEPS = 13
+const PACKED = 14
+const NOT_PACKED = 15
+const UPLOADS = 16
+const NOT_UPLOADED = 17
+const _TEXTURE = 18 // of tints
+const _CHARGE = 19 // its bytes
+const _FENCE = 20
+const _TINTS = 21 // whether they are drawn
+const _FACTS = 22
+
+// What was said.
+const WRONG_LOOK = 1
+const NO_POOL = 2
+const NO_DRAW = 3
+const WRONG_BIRTHS = 4
+const NO_STEP = 5
+const NO_TINTS = 6
+const NOT_SHOWN = 7
+
+fn error_text(code: int) -> str {
+	return match code {
+		1 => "SpectraFX shared arena capacity/appearance invalid"
+		2 => "SpectraFX shared arena GPU storage initialization failed"
+		4 => "SpectraFX shared emitter spawn frame invalid"
+		5 => "SpectraFX shared arena GPU evolution failed"
+		6 => "SpectraFX shared per-slot appearance publication failed"
+		7 => "SpectraFX shared appearance draw failed"
+		_ => ""
+	}
+}
+
+struct Arena {
+	now: [long]
+	host: ptr
+	p: pool.Pool
+	with: [u32] // what draws
+	packed: [long] // the living ones, an order of particle_draw.fdg
+	look: [f32]
+	env: [f32] // a step of particle_pool.fdg, its time first
+	keys: [long] // of the emitters, 0 for none
+	line: [int] // the emitters in the order of their keys
+	births: [particles.GpuBirths]
+	runs: [particles.GpuBirthRun]
+	one: [particles.GpuBirths]
+	one_run: [particles.GpuBirthRun]
+	born: [particles.GpuBorn]
+	quality: [int]
+	far: [f32] // of each: near, far, share, whether it ends there
+	places, ways: [vectors.Vec]
+	tints: [f32] // fb.TINT of each
+	numbers: [long] // of each: number and version of its look, and of its births
+	owner: [int] // of each slot, -1 for none
+	texels: [f32]
+	seen: [f32]
+}
+
+const _FAR = 4
+
+fn _ask(s: Arena, what: int, a, b: long) -> long = gpu.ask(s.host, what, a, b)
+
+struct ArenaWish {
+	count: int
+	feedback, packs: bool
+	move_kernel, pack_kernel: ptr // compute::Kernel
+	shared_move, shared_pack: int
+}
+
+fn _is_sound(w: ArenaWish, look: [f32]) -> bool {
+	if w.count<1||w.count>pool.MOST||!particle_draw.is_look(look) { return false }
+	for i in 0..3 {
+		if !(look[i]>=0.0&&look[i]<=8.0) { return false }
+	}
+	return true
+}
+
+// `now[IS_READY]` tells whether it worked, `now[SAID]` why not. `env` begins with a pull.
+fn arena(g: gpu.Gpu, host: ptr, w: ArenaWish, look, env: [f32]) -> Arena {
+	let now: [long] = array(_FACTS, 0)
+	let sound = _is_sound(w, look)
+	let count = sound ? w.count : 1
+	let wish = pool.PoolWish {
+		count, feedback: w.feedback, twin: false, names: particle_draw.needs_names(look), slots: true, kernel: w.move_kernel, shared: w.shared_move, generation: 0
+	}
+	let refused = !sound||pool.refusal(g, count, w.feedback, false)!=0
+	let zero = particles.GpuBirths { rate: 0.0, per_metre: 0.0, burst: 0, life: 1.0, speed: 0.0, spread: 0.0, seed: 1, most: 1, shape: 0, radius: 0.0 }
+	let s = Arena {
+		now, host, p: refused ? _no_pool(wish) : pool.pool(g, wish, gpu.nothing(), false), with: array(particle_draw.DRAWS, 0), packed: array(particle_draw.ORDER, 0), look: copy(look),
+		env: array(pool.STEP, 0.0), keys: array(MOST, 0), line: array(MOST, 0), births: array(MOST, zero), runs: array(MOST, fb.first_run(zero)), one: [zero],
+		one_run: [fb.first_run(zero)], born: [], quality: array(MOST, 0), far: array(MOST*_FAR, 0.0), places: array(MOST, vectors.up(0.0)), ways: array(MOST, vectors.up(0.0)),
+		tints: array(MOST*fb.TINT, 1.0), numbers: array(MOST*4, 0), owner: array(count, -1), texels: [], seen: array(fb.TINT, 0.0)
+	}
+	for i in 1..pool.STEP { s.env[i] = env[i-1] }
+	now[LOOKS_READY] = 1
+	now[POOL_AT] = gpu.address(_long_at(s.p.now, 0))
+	now[SEEN] = gpu.address(_float_at(s.seen, 0))
+	if !sound {
+		now[SAID] = WRONG_LOOK
+		return s
+	}
+	if s.p.now[pool.IS_READY]==0 {
+		now[SAID] = NO_POOL
+		return s
+	}
+	let drawer = _ask(s, ASK_DRAW, 0, 0)
+	if drawer==0 {
+		now[SAID] = NO_DRAW
+		pool.close(g, s.p)
+		return s
+	}
+	_bring(_word_at(s.with, 0), gpu.pointer(drawer), 4*particle_draw.DRAWS)
+	if w.packs&&particle_draw.make_order(g, s.packed, count, false, w.pack_kernel, w.shared_pack)!=0 { now[NOT_PACKED] += 1 }
+	now[IS_READY] = 1
+	return s
+}
+
+// The numbers of a pool that is not there.
+fn _no_pool(w: pool.PoolWish) -> pool.Pool {
+	return pool.Pool {
+		now: array(pool.NOW, 0), places: [], speeds: [], marks: [], ages: [], lives: [], free: [], waiting: [], waits: [], names: [], packed: [], order: [], hits: [], impacts: [],
+		upload: [], old_places: [], old_speeds: [], ring: [], given: array(pool.STEP, 0.0), words: [], eye: vectors.up(0.0), ahead: vectors.up(0.0)
+	}
+}
+
+fn _find(s: Arena, key: long) -> int {
+	for i in 0..int(s.now[EMITTERS]) {
+		if s.keys[s.line[i]]==key { return i }
+	}
+	return -1
+}
+
+// A row of C: key, quality, births (fb.BIRTHS), then as bits near, far, share, whether it ends there, place and way.
+const _KEY = 0
+const _QUALITY = 1
+const _BIRTHS = 2
+const _REST = 12
+const ROW = 22
+
+fn add(s: Arena, row: [long]) -> bool {
+	let now = s.now
+	let key = row[_KEY]
+	let v: [f32] = array(ROW-_REST, 0.0)
+	for i in 0..len(v) { v[i] = gpu.number(row[_REST+i]) }
+	let at = vectors.vec(v[4], v[5], v[6])
+	let way = vectors.vec(v[7], v[8], v[9])
+	if now[IS_READY]==0||key==0||now[EMITTERS]>=MOST||_find(s, key)>=0||!files.is_distance(v[0], v[1], v[2])||!fb.is_finite(at)||!fb.is_finite(way) { return false }
+	let births = fb.births_at(row, _BIRTHS)
+	if !particles.is_births(births) { return false }
+	let number = _ask(s, ASK_NUMBER, 0, 0)
+	var k = 0
+	while s.keys[k]!=0 { k += 1 }
+	s.keys[k] = key
+	s.births[k] = births
+	s.runs[k] = fb.first_run(births)
+	s.quality[k] = int(row[_QUALITY])
+	for i in 0.._FAR { s.far[k*_FAR+i] = v[i] }
+	s.places[k] = at
+	s.ways[k] = way
+	for i in 0..fb.TINT { s.tints[k*fb.TINT+i] = 1.0 }
+	s.numbers[k*4] = s.look[particle_draw.SHAPE]==particle_draw.SPOT ? _ask(s, ASK_NUMBER, 1, 0) : 0
+	s.numbers[k*4+1] = 1
+	s.numbers[k*4+2] = number
+	s.numbers[k*4+3] = 1
+	// Into the line, by the unsigned order of the keys.
+	let first: long = -9223372036854775807-1
+	var i = int(now[EMITTERS])
+	while i>0&&s.keys[s.line[i-1]]^first>key^first {
+		s.line[i] = s.line[i-1]
+		i -= 1
+	}
+	s.line[i] = k
+	now[EMITTERS] += 1
+	now[CREATED] += 1
+	return true
+}
+
+// Room for the births of a step.
+fn _room(s: Arena, most: int) {
+	while len(s.born)<most { push(s.born, particles.GpuBorn { x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0 }) }
+}
+
+fn move(s: Arena, key: long, v: [f32]) -> bool {
+	let i = _find(s, key)
+	let at = vectors.vec(v[0], v[1], v[2])
+	let way = vectors.vec(v[3], v[4], v[5])
+	if i<0||!fb.is_finite(at)||!fb.is_finite(way) { return false }
+	s.places[s.line[i]] = at
+	s.ways[s.line[i]] = way
+	return true
+}
+
+fn _lives(s: Arena, slot, k: int) -> bool = s.owner[slot]==k&&s.p.marks[slot]!=0
+
+fn _count(s: Arena, k: int) -> int {
+	var n = 0
+	for slot in 0..len(s.owner) {
+		if _lives(s, slot, k) { n += 1 }
+	}
+	return n
+}
+
+// Its particles live on or go with it; for that the device has to take changes now.
+fn take_out(g: gpu.Gpu, s: Arena, key: long, kills: bool) -> bool {
+	let i = _find(s, key)
+	if i<0 { return false }
+	let k = s.line[i]
+	if kills {
+		if !gpu.can_update_shared(g) { return false }
+		// The oldest first: so the slots are free in the order in which they were taken.
+		let gone: [long] = []
+		for slot in 0..len(s.owner) {
+			if _lives(s, slot, k) { push(gone, long(s.p.marks[slot])<<32|slot) }
+		}
+		sort(gone)
+		for x in gone {
+			if !pool.kill(s.p, x&0xffffffff, x>>32) { return false }
+		}
+	}
+	if !fb.is_plain(s.tints, k*fb.TINT) { s.now[LOOKS_READY] = 0 }
+	for slot in 0..len(s.owner) {
+		if s.owner[slot]==k { s.owner[slot] = -1 }
+	}
+	s.keys[k] = 0
+	for n in i..int(s.now[EMITTERS])-1 { s.line[n] = s.line[n+1] }
+	s.now[EMITTERS] -= 1
+	s.now[REMOVED] += 1
+	return true
+}
+
+fn _fail(s: Arena, code: int) -> bool {
+	s.now[SAID] = code
+	return false
+}
+
+// `v`: seconds, the share of births that is left, the eye. `quality` is the most of any.
+fn update(g: gpu.Gpu, s: Arena, v: [f32], quality: int) -> bool {
+	let now = s.now
+	let dt = v[0]
+	let eye = vectors.vec(v[2], v[3], v[4])
+	if now[IS_READY]==0||!fb.is_finite(eye)||!(dt>=0.0&&dt<=0.1)||!gpu.can_update_shared(g) { return false }
+	if dt>0.0 {
+		for i in 0..int(now[EMITTERS]) {
+			if !_bear(s, s.line[i], dt, v[1], quality, eye) { return _fail(s, WRONG_BIRTHS) }
+		}
+	}
+	for i in 0..pool.STEP { s.p.given[i] = s.env[i] }
+	s.p.given[0] = dt
+	if !pool.step_slots(g, s.p) { return _fail(s, NO_STEP) }
+	now[STEPS] += 1
+	if s.packed[particle_draw.KERNEL]!=0 {
+		if particle_draw.pack(g, s.packed, s.p.now)==0 { now[PACKED] += 1 } else { now[NOT_PACKED] += 1 }
+	}
+	// Without tints the particles still go on.
+	prepare(g, s)
+	return true
+}
+
+fn _bear(s: Arena, k: int, dt, scale: f32, quality: int, eye: vectors.Vec) -> bool {
+	let f = k*_FAR
+	let near = files.share_at(s.far[f], s.far[f+1], s.far[f+2], s.far[f+3]!=0.0, fb.distance(eye, s.places[k]))
+	s.one[0] = s.births[k]
+	s.one_run[0] = s.runs[k]
+	let n = particles.births(s.one, s.one_run, dt, s.places[k], s.ways[k], fb.quality_share(min(s.quality[k], quality))*near*scale, s.born)
+	s.runs[k] = s.one_run[0]
+	for i in 0..max(n, 0) {
+		let b = s.born[i]
+		let handle = pool.emit(s.p, vec4(b.x, b.y, b.z, 0.0), vec4(b.vx, b.vy, b.vz, s.births[k].life))
+		if handle==0 {
+			s.now[REJECTED] += 1
+			continue
+		}
+		s.owner[int(handle>>32)] = k
+		s.now[SUBMITTED] += 1
+	}
+	return n>=0
+}
+
+// ---- tints of single particles
+
+fn _no_tints(s: Arena) -> bool {
+	s.now[NOT_UPLOADED] += 1
+	s.now[LOOKS_READY] = 0
+	return _fail(s, NO_TINTS)
+}
+
+// Two texels for each slot, a tint and a size. Outside of passes, also without a step.
+fn prepare(g: gpu.Gpu, s: Arena) -> bool {
+	let now = s.now
+	now[_TINTS] = 0
+	var is_tinted = false
+	for i in 0..int(now[EMITTERS]) {
+		let k = s.line[i]
+		if !is_tinted&&!fb.is_plain(s.tints, k*fb.TINT)&&_count(s, k)>0 { is_tinted = true }
+	}
+	if !is_tinted {
+		now[LOOKS_READY] = 1
+		return true
+	}
+	if now[IS_READY]==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||gpu.fence(g)==0 { return _no_tints(s) }
+	let wide = pool.COLUMNS*2
+	let rows = pool.rows_of(len(s.owner))
+	let bytes = long(wide)*rows*16
+	if now[_TEXTURE]==0 {
+		if _ask(s, ASK_RESERVE, bytes, 0)==0 { return _no_tints(s) }
+		now[_TEXTURE] = draw.create_texture(g, draw.texture_desc(wide, rows, draw.RGBA32F, 0, "SpectraFX shared slot appearance"), [])
+		if now[_TEXTURE]==0 {
+			_ask(s, ASK_RETIRE, bytes, 0)
+			return _no_tints(s)
+		}
+		now[_CHARGE] = bytes
+	}
+	_paint(s)
+	now[_FENCE] = _later(now[_FENCE], gpu.fence(g))
+	if !draw.update_rows_checked(g, int(now[_TEXTURE]), wide, rows, _float_at(s.texels, 0), wide*16) { return _no_tints(s) }
+	now[UPLOADS] += 1
+	now[_TINTS] = 1
+	now[LOOKS_READY] = 1
+	return true
+}
+
+fn _paint(s: Arena) {
+	for i in 0..len(s.texels) { s.texels[i] = 1.0 }
+	for slot in 0..len(s.owner) {
+		let k = s.owner[slot]
+		if k<0||s.p.marks[slot]==0||fb.is_plain(s.tints, k*fb.TINT) { continue }
+		for i in 0..fb.TINT { s.texels[slot*8+i] = s.tints[k*fb.TINT+i] }
+	}
+}
+
+fn _later(a, b: long) -> long = u64(unchecked(a))>u64(unchecked(b)) ? a : b
+
+// One draw for all. `view` as in particle_draw.fdg.
+fn show(g: gpu.Gpu, s: Arena, view: [f32]) -> bool {
+	let now = s.now
+	if now[LOOKS_READY]==0 { return false }
+	let none: [long] = []
+	let ok = now[IS_READY]!=0&&particle_draw.show(g, s.with, s.p.now, none, s.packed[particle_draw.KERNEL]!=0 ? s.packed : none, view, s.look, now[_TINTS]!=0 ? int(now[_TEXTURE]) : 0)
+	if now[_TINTS]!=0 {
+		now[_FENCE] = _later(now[_FENCE], gpu.fence(g))
+		if !ok {
+			now[LOOKS_READY] = 0
+			return _fail(s, NOT_SHOWN)
+		}
+	}
+	return ok
+}
+
+// ---- what an editor sees and changes
+
+fn _tell_look(s: Arena, k: int) -> bool {
+	let n = _count(s, k)
+	if s.numbers[k*4]==0||n==0 { return false }
+	s.now[NUMBER] = s.numbers[k*4]
+	s.now[VERSION] = s.numbers[k*4+1]
+	s.now[COUNT] = n
+	for i in 0..fb.TINT { s.seen[i] = s.tints[k*fb.TINT+i] }
+	return true
+}
+
+fn _tell_flow(s: Arena, k: int) -> bool {
+	let b = s.births[k]
+	s.seen[0] = b.rate
+	s.seen[1] = b.per_metre
+	s.seen[2] = b.life
+	s.seen[3] = b.speed
+	s.seen[4] = b.spread
+	s.now[NUMBER] = s.numbers[k*4+2]
+	s.now[VERSION] = s.numbers[k*4+3]
+	return s.now[NUMBER]!=0&&fb.is_flow(s.seen)
+}
+
+// The emitter whose look, or with `which` 2 births, have this number: -1 for none.
+fn _of(s: Arena, number: long, which: int) -> int {
+	if number==0||s.now[IS_READY]==0 { return -1 }
+	for i in 0..int(s.now[EMITTERS]) {
+		if s.numbers[s.line[i]*4+which]==number { return s.line[i] }
+	}
+	return -1
+}
+
+fn _set_look(s: Arena, number, version: long, v: [f32]) -> bool {
+	let k = _of(s, number, 0)
+	if k<0||len(fb.tinted(s.look, v))==0||_count(s, k)==0||s.numbers[k*4+1]!=version||version==-1 { return false }
+	for i in 0..fb.TINT { s.tints[k*fb.TINT+i] = v[i] }
+	s.numbers[k*4+1] = version+1
+	s.now[LOOKS_READY] = 0
+	return true
+}
+
+fn _set_flow(s: Arena, number, version: long, v: [f32]) -> bool {
+	let k = _of(s, number, 2)
+	if k<0||!fb.is_flow(v)||s.numbers[k*4+3]!=version||version==-1 { return false }
+	s.numbers[k*4+3] = version+1
+	s.births[k] = fb.with_flow(s.births[k], v)
+	return true
+}
+
+fn close(g: gpu.Gpu, s: Arena) {
+	let now = s.now
+	if now[_TEXTURE]!=0 { draw.destroy_texture(g, int(now[_TEXTURE])) }
+	if now[_CHARGE]!=0 { _ask(s, ASK_RETIRE, now[_CHARGE], now[_FENCE]) }
+	particle_draw.drop_order(g, s.packed)
+	_ask(s, ASK_DROP, 0, 0)
+	pool.close(g, s.p)
+	now[IS_READY] = 0
+	now[EMITTERS] = 0
+}
+
+fn _floats(at: ptr, n: int) -> [f32] {
+	let v: [f32] = array(n, 0.0)
+	_bring(_float_at(v, 0), at, 4*long(n))
+	return v
+}
+
+const VIEW = 23
+
+// `a` and `b`: key or number, version, quality, or whether particles go too. `at` has the numbers.
+fn operate(s: Arena, what: ArenaDo, door: ptr, a, b: long, at: ptr) -> long {
+	if what==FACTS { return gpu.address(_long_at(s.now, 0)) }
+	s.now[SAID] = 0
+	if what==ADD {
+		_make_room(s, at)
+		return gpu.yes(s.now[NUMBER]!=0&&_add_at(s, at))
+	}
+	if what==SET_LOOK&&len(s.texels)==0 { _make_texels(s) }
+	var r: long = 0
+	for _ in 0..1 { r = _work(s, what, gpu.Gpu { door }, a, b, at) }
+	return r
+}
+
+fn _make_texels(s: Arena) {
+	s.texels = array(pool.COLUMNS*2*pool.rows_of(len(s.owner))*4, 1.0)
+}
+
+fn _row(at: ptr) -> [long] {
+	let row: [long] = array(ROW, 0)
+	_bring(_long_at(row, 0), at, 8*ROW)
+	return row
+}
+
+// Room that stays, before the round that frees what it makes. `now[NUMBER]` is 1 if the births make sense.
+fn _make_room(s: Arena, at: ptr) {
+	s.now[NUMBER] = 0
+	var most = 0
+	for _ in 0..1 {
+		let row = _row(at)
+		let sound = row[_BIRTHS+2]>=0&&row[_BIRTHS+7]>0&&row[_BIRTHS+7]<=pool.MOST
+		s.now[NUMBER] = gpu.yes(sound)
+		if sound { most = int(row[_BIRTHS+7]) }
+	}
+	_room(s, most)
+}
+
+fn _add_at(s: Arena, at: ptr) -> bool {
+	var r = false
+	for _ in 0..1 { r = add(s, _row(at)) }
+	return r
+}
+
+fn _work(s: Arena, what: ArenaDo, g: gpu.Gpu, a, b: long, at: ptr) -> long {
+	match what {
+		FACTS|ADD => {}
+		MOVE => { return gpu.yes(move(s, a, _floats(at, 6))) }
+		REMOVE => { return gpu.yes(take_out(g, s, a, b!=0)) }
+		UPDATE => { return gpu.yes(update(g, s, _floats(at, 5), int(a))) }
+		PREPARE => { return gpu.yes(prepare(g, s)) }
+		SHOW => { return gpu.yes(show(g, s, _floats(at, VIEW))) }
+		LOOK_AT => { return gpu.yes(s.now[IS_READY]!=0&&_tell_look(s, s.line[int(a)])) }
+		LOOK_OF => {
+			let k = _of(s, a, 0)
+			return gpu.yes(k>=0&&_tell_look(s, k))
+		}
+		SET_LOOK => { return gpu.yes(_set_look(s, a, b, _floats(at, fb.TINT))) }
+		FLOW_AT => { return gpu.yes(s.now[IS_READY]!=0&&gpu.healthy(g)&&_tell_flow(s, s.line[int(a)])) }
+		FLOW_OF => {
+			let k = gpu.healthy(g) ? _of(s, a, 2) : -1
+			return gpu.yes(k>=0&&_tell_flow(s, k))
+		}
+		SET_FLOW => { return gpu.yes(gpu.healthy(g)&&_set_flow(s, a, b, _floats(at, fb.FLOW))) }
+		BYTES => { return s.now[IS_READY]==0 ? 0 : pool.bytes(s.p.now)+particle_draw.order_bytes(s.packed)+s.now[_CHARGE] }
+		CLOSE => { close(g, s) }
+	}
+	return 1
+}
+
+test "a tint is of the particles that an emitter has now" {
+	let g = gpu.Gpu { door: gpu.nothing() }
+	let look: [f32] = [1.0, 1.0, 1.0, 0.2, 0.0, 0.0, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+	let w = ArenaWish { count: 4, feedback: false, packs: false, move_kernel: gpu.nothing(), pack_kernel: gpu.nothing(), shared_move: 0, shared_pack: 0 }
+	look[0] = 9.0
+	let s = arena(g, gpu.nothing(), w, look, array(9, 0.0)) // one without a pool
+	assert s.now[IS_READY]==0&&s.now[SAID]==WRONG_LOOK
+	s.owner = [0, 1, 1, 0]
+	s.p.marks = [1, 2, 1, 0] // the last one has died, the second was another's before
+	let a: [f32] = [0.5, 0.25, 1.0, 0.4, 2.0]
+	for i in 0..fb.TINT { s.tints[i] = a[i] }
+	_make_texels(s)
+	_paint(s)
+	assert s.texels[0]==0.5&&s.texels[4]==2.0&&s.texels[8]==1.0&&s.texels[24]==1.0&&_count(s, 0)==1&&_count(s, 1)==2
+	s.tints[fb.TINT+1] = 0.75
+	_paint(s)
+	assert s.texels[0]==0.5&&s.texels[9]==0.75&&s.texels[17]==0.75&&s.texels[25]==1.0
+}
