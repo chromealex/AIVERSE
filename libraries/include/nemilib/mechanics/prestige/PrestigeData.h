@@ -11,7 +11,7 @@
 //    "keep": [{"layer": "prestige", "value": "@resets"}, {"layer": "run", "value": "*", "after": 3}]}]}
 #pragma once
 #include "PrestigeLayers.h"
-#include "engine/data/Json.h"
+#include "engine/data/fledge/RuleRows.h"
 
 namespace nemi::lib::mechanics {
 inline std::optional<BigFloat> prestigeNumber(const nemi::Json& j) {
@@ -21,43 +21,27 @@ inline std::optional<BigFloat> prestigeNumber(const nemi::Json& j) {
 }
 
 inline std::optional<PrestigeGraph> prestigeFromJson(const nemi::Json& root, std::string* error = nullptr) {
-    auto fail = [&](const std::string& why) -> std::optional<PrestigeGraph> { if(error) *error = why; return std::nullopt; };
-    const auto& layers = root["layers"];
-    if(!layers.isArray()) return fail("prestige: \"layers\" array required");
     std::vector<PrestigeLayerDef> defs;
-    for(const auto& l : layers.items()) {
-        if(!l.isObject()) return fail("prestige: layer must be an object");
-        for(const auto& [key, v] : l.members()) {
-            (void)v;
-            static const char* known[] = {"id", "currency", "source", "threshold", "gain", "root", "scale", "resets", "keep"};
-            bool ok = false; for(auto* k : known) ok |= key == k;
-            if(!ok) return fail("prestige: unknown field " + key);
-        }
-        PrestigeLayerDef d;
-        d.id = l.getStr("id");
-        d.currency = l.getStr("currency");
-        if(l.has("source")) {
-            auto src = l.getStr("source"); auto dot = src.find('.');
-            if(dot == std::string::npos) return fail(d.id + ": source is \"layer.value\"");
-            d.sourceLayer = src.substr(0, dot); d.sourceValue = src.substr(dot + 1);
-        }
-        if(l.has("threshold")) { auto v = prestigeNumber(l["threshold"]); if(!v) return fail(d.id + ": bad threshold"); d.threshold = *v; }
-        if(l.has("scale")) { auto v = prestigeNumber(l["scale"]); if(!v) return fail(d.id + ": bad scale"); d.scale = *v; }
-        auto gain = l.getStr("gain", "root");
-        if(gain == "root") d.gain = PrestigeGain::Root;
-        else if(gain == "log10") d.gain = PrestigeGain::Log10;
-        else return fail(d.id + ": gain is root or log10");
-        int64_t rootN = l.getInt("root", 2);
-        if(rootN < 1 || rootN > 64) return fail(d.id + ": root 1..64");
-        d.root = uint32_t(rootN);
-        for(const auto& r : l["resets"].items()) d.resets.push_back(r.str());
-        for(const auto& k : l["keep"].items()) {
-            PrestigeKeep keep; keep.layer = k.getStr("layer"); keep.value = k.getStr("value", "*");
-            int64_t after = k.getInt("after", 0); if(after < 0) return fail(d.id + ": keep.after >= 0");
-            keep.after = uint64_t(after);
-            d.keep.push_back(std::move(keep));
-        }
-        defs.push_back(std::move(d));
+    try {
+        fledge::RuleRows in(root, fledge::RuleFile::Prestige);
+        in.list(defs, [&](PrestigeLayerDef& d) {
+            auto large = [&](BigFloat& to, const char* fault) {
+                if(!in.next()) return;
+                const auto v = BigFloat::parse(in.text());
+                if(!v) throw JsonError(d.id + fault);
+                to = *v;
+            };
+            in(d.id, d.currency);
+            if(in.next()) in(d.sourceLayer, d.sourceValue);
+            large(d.threshold, ": bad threshold");
+            large(d.scale, ": bad scale");
+            in(d.gain, d.root);
+            in.list(d.resets, [&](std::string& x) { in(x); });
+            in.list(d.keep, [&](PrestigeKeep& x) { in(x.layer, x.value, x.after); });
+        });
+    } catch(const JsonError& e) {
+        if(error) *error = e.what();
+        return std::nullopt;
     }
     return PrestigeGraph::make(std::move(defs), error);
 }

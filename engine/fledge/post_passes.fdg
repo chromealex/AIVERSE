@@ -1,0 +1,219 @@
+// The numbers of the passes of PRISMA that also look at depth, at movement or at the frame before (engine/render/Prisma.cpp): shaded corners,
+// reflections of what is on the screen, movement, focus, bringing frames together, the eye that gets used to the light; and the passes after
+// the last one. Rows of four, as the blocks of shaders/post.fdg and shaders/prisma_*.fdg have them.
+use post_cost
+use post_effects as fx
+use post_frame as frame
+
+extern fn exp2f(x: f32) -> f32
+
+value struct PassView {
+	depth_from, depth_to, seed: f32
+	width, height, level: int // of the scene
+	flipped, straight, deep: bool // `straight`: no perspective; `deep`: depth goes from 0 to 1, not from -1
+}
+
+fn _one(on: bool) -> f32 = on ? 1.0 : 0.0
+
+// The first row of every pass: the size of a point of its target.
+fn _points(to: [f32], at, width, height: int, flipped: bool, last: f32) { frame.put(to, at, 1.0/f32(width), 1.0/f32(height), _one(flipped), last) }
+
+fn _matrix(to: [f32], row: int, m: [f32], from: int) {
+	for i in 0..16 { to[4*row+i] = m[from+i] }
+}
+
+// ---- passes that know the camera
+
+const SPACE = 14 // rows: points, four of the pass, the camera, its inverse, where it is
+
+fn _space(to: [f32], at: int, view: [f32], s: PassView, width, height: int) {
+	_points(to, at, max(width, 1), max(height, 1), s.flipped, s.seed)
+	for row in 1..5 { frame.put(to, at+row, 0.0, 0.0, 0.0, 0.0) }
+	_matrix(to, at+5, view, 0)
+	_matrix(to, at+9, view, frame.INVERSE)
+	frame.put(to, at+13, view[frame.EYE], view[frame.EYE+1], view[frame.EYE+2], _one(s.deep))
+}
+
+// Shaded corners: first how closed each point is, on a smaller target, then its use.
+fn corners(to, v, view: [f32], s: PassView) {
+	let p = post_cost.plan(s.level)
+	let w = max(1, s.width/p.corner_div)
+	let h = max(1, s.height/p.corner_div)
+	_space(to, 0, view, s, w, h)
+	frame.put(to, 1, v[1], v[0], v[3], v[2])
+	frame.put(to, 2, f32(p.corner_directions), f32(p.corner_steps), v[4], v[5])
+	frame.put(to, 3, 1.0/f32(s.width), 1.0/f32(s.height), 0.0, 0.0)
+	_space(to, SPACE, view, s, s.width, s.height)
+	frame.put(to, SPACE+1, 1.0/f32(w), 1.0/f32(h), s.depth_from, s.depth_to)
+	frame.put(to, SPACE+2, _one(s.straight), 0.0, 0.0, 0.0)
+	frame.put(to, SPACE+3, v[6], v[7], v[8], 0.0)
+}
+
+// Reflections of what is on the screen. Rays start a little differently in each frame (`turn`) only if frames are brought together. `plain`:
+// as they are, another pass weighs them. `models`: also on models, which may have done it themselves.
+fn mirrors(to, v, view: [f32], s: PassView, turn: int, plain, models: bool) {
+	let p = post_cost.plan(s.level)
+	_space(to, 0, view, s, s.width, s.height)
+	frame.put(to, 1, plain ? 1.0 : v[0], v[1], v[2], frame.less(v[3], f32(p.mirror_steps)))
+	frame.put(to, 2, v[4], v[5], v[6], f32(p.mirror_refine))
+	frame.put(to, 3, 1.0/f32(s.width), 1.0/f32(s.height), v[7], f32(turn))
+	let rough = frame.within(v[9], 0.05, 1.0)
+	frame.put(to, 4, frame.more(rough-0.35, 0.0), rough, frame.within(v[10], 0.0, 1.0), _one(models))
+}
+
+// Traced reflections of this frame (width x height) and of the one before, whose camera was `before`.
+fn traced_together(to, view, before: [f32], s: PassView, width, height: int, history: bool) {
+	_space(to, 0, view, s, width, height)
+	_matrix(to, 5, before, 0)
+	frame.put(to, 1, 1.0/f32(width), 1.0/f32(height), _one(history), 0.85)
+}
+
+value struct Traced {
+	strength, rough, fog: f32
+	width, height: int // of the reflections
+	cleaned: bool // noise was taken out, which also made them as large as the scene
+	names: bool // colours that name what a ray hit, to be shown as they are
+}
+
+// Traced reflections on the scene.
+fn traced_use(to, view: [f32], s: PassView, t: Traced) {
+	_space(to, 0, view, s, s.width, s.height)
+	frame.put(to, 1, frame.within(t.strength, 0.0, 1.0), t.rough, t.rough*0.75, t.fog)
+	if t.cleaned { frame.put(to, 2, 1.0/f32(s.width), 1.0/f32(s.height), 1.0, 0.0) } else { frame.put(to, 2, 1.0/f32(t.width), 1.0/f32(t.height), 0.0, _one(t.names)) }
+}
+
+// ---- movement
+
+// What moved between two frames: eleven rows. `known`: things that move by themselves have written how.
+fn movement(to, view, before: [f32], s: PassView, known: bool) {
+	_points(to, 0, s.width, s.height, s.flipped, 0.0)
+	frame.put(to, 1, _one(s.deep), _one(known), 0.0, 0.0)
+	frame.put(to, 2, 0.0, 0.0, 0.0, 0.0)
+	_matrix(to, 3, view, frame.INVERSE)
+	_matrix(to, 7, before, 0)
+}
+
+// The blur of an open shutter: five rows. `covered`: there is a picture of what is seen through.
+fn shutter(to, v: [f32], s: PassView, covered: bool) {
+	let metres = v[7]>0.5&&s.depth_to>s.depth_from+0.001&&(s.straight||s.depth_from>0.0)
+	_points(to, 0, s.width, s.height, s.flipped, 0.0)
+	frame.put(to, 1, v[3], v[1], v[2], v[0])
+	frame.put(to, 2, v[4], v[5], v[6], v[8])
+	frame.put(to, 3, s.depth_from, s.depth_to, _one(s.straight), _one(metres))
+	frame.put(to, 4, covered ? v[9] : 0.0, 0.0, 0.0, 0.0)
+}
+
+// ---- focus
+
+// A lens that a view set for itself, in metres.
+value struct ViewLens {
+	distance, range, blur: f32
+	set: bool
+}
+
+value struct Focused {
+	asked, used: bool // metres
+}
+
+// Focus: four rows. Depth is turned into metres only where the camera allows it.
+fn focus(to, v: [f32], s: PassView, l: ViewLens) -> Focused {
+	let clear = frame.finite(s.depth_from)&&frame.finite(s.depth_to)&&s.depth_to>s.depth_from+0.0001&&(s.straight||s.depth_from>0.0)
+	let asked = l.set||v[4]>0.5
+	let used = asked&&clear
+	_points(to, 0, s.width, s.height, s.flipped, 0.0)
+	frame.put(to, 1, v[0], v[1], l.set ? l.blur : v[2], v[3])
+	frame.put(to, 2, s.depth_from, s.depth_to, _one(s.straight), 0.0)
+	frame.put(to, 3, l.set ? l.distance : v[5], l.set ? l.range : v[6], v[7], _one(used))
+	return Focused { asked, used }
+}
+
+// ---- frames brought together
+
+value struct Together {
+	x, y, before_x, before_y: f32 // by how much of the picture this frame and the one before are shifted
+	width, height: int // of the result
+	history: bool // there is a frame before that fits
+	covered: bool
+	local: bool // each surface finds its place in the frame before by itself (MACRO)
+	phases: bool // ... although both frames are shifted
+	drawn: bool // ... and wrote itself down while the scene was drawn
+	mapped: bool // a surface that moved as a whole
+}
+
+// Thirteen rows. What finds its place surface by surface is not sharpened: neighbours may belong to others.
+fn together(to, v, view, before: [f32], s: PassView, t: Together) {
+	_points(to, 0, t.width, t.height, s.flipped, _one(t.local&&t.phases))
+	frame.put(to, 1, _one(s.deep), _one(t.history), v[0], v[3])
+	frame.put(to, 2, v[1], v[2], _one(t.covered), v[5])
+	_matrix(to, 3, view, frame.INVERSE)
+	_matrix(to, 7, before, 0)
+	frame.put(to, 11, t.x, t.y, t.before_x, t.before_y)
+	frame.put(to, 12, 1.0/f32(s.width), 1.0/f32(s.height), t.local ? 0.0 : v[7], _one(t.local ? t.drawn : t.history&&t.mapped))
+}
+
+// ---- light
+
+// The eye gets used to the light: three rows. Seconds since the last time, 0 if there was none.
+fn adapt(to, v: [f32], flipped: bool, seconds: f32, before: bool) {
+	frame.put(to, 0, v[29], v[30], _one(flipped), 0.0)
+	frame.put(to, 1, seconds, v[3], v[4], _one(before))
+	frame.put(to, 2, v[0], v[1], v[2], v[5])
+}
+
+// ---- passes that only draw a picture onto another
+
+const COPY = 0
+const EDGES = 1 // SMAA
+const WEIGHTS = 2
+const BLEND = 3
+const SMOOTH = 4 // FXAA
+const LARGER = 5 // FSR
+const CRISP = 6
+const SHRINK = 7 // several points of the scene for each one of the result
+
+fn _round(v: f32) -> f32 {
+	let a = abs(v)
+	let whole = floor(a)
+	let r = a-whole>=0.5 ? whole+1.0 : whole
+	return v<0.0 ? -r : r
+}
+
+// Two rows. from_width, from_height: of the picture that is read; `each`: points of the scene for one of the result, along a side.
+fn screen(to: [f32], kind: int, v: [f32], width, height, from_width, from_height, level, each: int, flipped: bool) {
+	_points(to, 0, width, height, flipped, 0.0)
+	match kind {
+		EDGES => frame.put(to, 1, v[0], 0.0, 0.0, 0.0)
+		WEIGHTS => frame.put(to, 1, frame.less(_round(v[1]), f32(post_cost.plan(level).edge_steps)), v[2], 0.0, 0.0)
+		SMOOTH => frame.put(to, 1, v[0], 0.0, 0.0, 0.0)
+		LARGER => frame.put(to, 1, f32(from_width), f32(from_height), f32(width), f32(height))
+		CRISP => frame.put(to, 1, exp2f(-(1.0-frame.within(v[1], 0.0, 1.0))*2.0), 0.0, 0.0, 0.0) // from 0 (soft) to 1 in stops
+		SHRINK => frame.put(to, 1, f32(width), f32(height), f32(each), 0.0)
+		_ => frame.put(to, 1, 0.0, 0.0, 0.0, 0.0)
+	}
+}
+
+fn _some(count: int) -> [f32] {
+	let out: [f32] = array(count, 0.0)
+	for i in 0..count { out[i] = f32(i)+1.0 }
+	return out
+}
+
+test "focus in metres needs a camera whose depth can be turned into them" {
+	let to: [f32] = array(16, 0.0)
+	let s = PassView { depth_from: 0.0, depth_to: 100.0, seed: 0.0, width: 100, height: 50, level: fx.HIGH, flipped: false, straight: false, deep: true }
+	let own = ViewLens { distance: 7.0, range: 2.0, blur: 3.0, set: true }
+	let near = focus(to, _some(8), s, own)
+	assert near.asked&&!near.used&&to[15]==0.0&&to[12]==7.0
+	assert focus(to, _some(8), PassView { depth_from: 0.0, depth_to: 100.0, seed: 0.0, width: 100, height: 50, level: fx.HIGH, flipped: false, straight: true, deep: true }, own).used
+}
+
+test "surfaces that find their own place are not sharpened" {
+	let to: [f32] = array(52, 0.0)
+	let s = PassView { depth_from: 0.1, depth_to: 100.0, seed: 0.0, width: 100, height: 50, level: fx.HIGH, flipped: false, straight: false, deep: true }
+	var t = Together { x: 0.0, y: 0.0, before_x: 0.0, before_y: 0.0, width: 200, height: 100, history: true, covered: false, local: true, phases: false, drawn: false, mapped: true }
+	together(to, _some(12), _some(35), _some(16), s, t)
+	assert to[50]==0.0&&to[51]==0.0
+	t.local = false
+	together(to, _some(12), _some(35), _some(16), s, t)
+	assert to[50]==8.0&&to[51]==1.0&&to[0]==1.0/200.0
+}

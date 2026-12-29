@@ -1,0 +1,229 @@
+// The bones of FBX meshes with their weights, and the blend shapes with the weights at which each counts fully.
+use fbx_file
+use fbx_mesh
+use fbx_objects
+use fbx_scene
+use fbx_space
+
+struct Bone {
+	node: int // its object
+	back: fbx_space.Matrix // from the mesh to the bone
+	points: [int]
+	weights: [f64]
+}
+
+struct Skin {
+	object: int
+	name: str
+	bones: [Bone]
+	volume: bool // keeps the volume with dual quaternions
+	starts: [int] // for each point its first weight, and the number of weights
+	which: [int] // the bones, the heaviest first
+	weights: [f64]
+	most: int // weights of one point
+}
+
+struct Key {
+	shape: int
+	weight: f64
+}
+
+struct Channel {
+	object: int
+	name: str
+	keys: [Key] // with rising weights
+	weight: f64
+}
+
+struct Channels {
+	all: [Channel] // in the order of their objects
+	place: {int: int} // by object
+	by_point: {int: bool} // shapes with a weight for every point
+}
+
+struct _Cluster {
+	object: int
+	node: int
+	to_bone: fbx_space.Matrix
+	bound: fbx_space.Matrix
+}
+
+fn _matrix(v: [f64]) -> fbx_space.Matrix {
+	return fbx_space.Matrix { ax: v[0], ay: v[1], az: v[2], bx: v[4], by: v[5], bz: v[6], cx: v[8], cy: v[9], cz: v[10], dx: v[12], dy: v[13], dz: v[14] }
+}
+
+fn _cluster(s: fbx_scene.Scene, object: int) -> _Cluster {
+	let nodes = fbx_scene.given(s, object, fbx_objects.Kind.node, false, false)
+	let c = _Cluster { object: object, node: len(nodes)>0 ? nodes[0] : -1, to_bone: fbx_space.nothing(), bound: fbx_space.nothing() }
+	if let e = s.objects.all[object].from {
+		let a = fbx_file.reals(e, "Transform")??[]
+		let b = fbx_file.reals(e, "TransformLink")??[]
+		if len(a)>15&&len(b)>15 {
+			c.to_bone = _matrix(a)
+			c.bound = _matrix(b)
+		}
+	}
+	return c
+}
+
+// Bones without a place of their own have the one of the bind pose.
+fn _poses(s: fbx_scene.Scene, clusters: {int: _Cluster}) -> ! {
+	for o in s.objects.all {
+		if o.kind!=fbx_objects.Kind.rest { continue }
+		if let e = o.from {
+			if e.name!="Pose" { continue }
+			for k in e.kids { if k.name=="PoseNode" { _pose(s, k, o.about=="BindPose", clusters)? } }
+		}
+	}
+}
+
+fn _pose(s: fbx_scene.Scene, e: fbx_file.Element, binds: bool, clusters: {int: _Cluster}) -> ! {
+	let k = fbx_file.kid(e, "Node")
+	if let n = k {
+		let new = s.objects.version>=7000
+		if new ? !fbx_file.is_number(n, 0) : !fbx_file.is_text(n, 0) { return }
+		let m = fbx_file.reals(e, "Matrix")
+		if m==none { return }
+		let v = m??[]
+		if len(v)<16 { fail("a pose with a short matrix") }
+		let object = get(s.objects.places, new ? "="+str(n.values[0].whole) : "'"+n.values[0].text, -1)
+		if !binds||object<0||s.objects.all[object].kind!=fbx_objects.Kind.node { return }
+		for c in fbx_scene.linked_to(s, object, fbx_objects.Kind.cluster) { if fbx_space.is_nothing(clusters[c].bound) { clusters[c].bound = _matrix(v) } }
+	}
+}
+
+fn _shifted(m: fbx_space.Matrix, k: f64) -> fbx_space.Matrix {
+	var r = m
+	r.dx = m.dx*k
+	r.dy = m.dy*k
+	r.dz = m.dz*k
+	return r
+}
+
+// The node that a skin moves.
+fn _skinned(s: fbx_scene.Scene, skin: int) -> int {
+	let nodes = fbx_scene.users_of(s, skin)
+	if len(nodes)>0 { return nodes[0] }
+	let meshes = fbx_scene.linked_to(s, skin, fbx_objects.Kind.mesh)
+	if len(meshes)==0 { return -1 }
+	let users = fbx_scene.users_of(s, meshes[0])
+	return len(users)>0 ? users[0] : -1
+}
+
+fn _back(s: fbx_scene.Scene, c: _Cluster, turn: fbx_space.Matrix) -> fbx_space.Matrix {
+	let skins = fbx_scene.linked_to(s, c.object, fbx_objects.Kind.skin)
+	if len(skins)==0 { return c.to_bone }
+	let at = _skinned(s, skins[0])
+	if at<0 { return c.to_bone }
+	var n = fbx_scene.node_of(s, at)
+	if n.moves_shapes { n = fbx_scene.node_of(s, n.parent) }
+	let m = fbx_space.is_nothing(c.to_bone) ? fbx_space.inverse(_shifted(turn*c.bound, s.size))*n.world : _shifted(c.to_bone, s.size)
+	return n.inner>=0 ? m*fbx_space.of_move(fbx_scene.node_of(s, n.inner).local) : m
+}
+
+fn _points(s: fbx_scene.Scene, skin: int) -> int {
+	var most = 0
+	for i in s.out[skin] {
+		let l = s.links[i]
+		if l.from_prop!=""||l.to_prop!="" { break }
+		var mesh = l.to
+		if s.place[mesh]>=0 {
+			let n = fbx_scene.node_of(s, mesh)
+			mesh = n.inner>=0 ? fbx_scene.node_of(s, n.inner).mesh : n.mesh
+			if mesh<0 { continue }
+		}
+		if let m = s.objects.all[mesh].mesh { most = max(most, len(m.points)/3) }
+	}
+	return most
+}
+
+fn _weigh(k: Skin, points: int) {
+	let count = array(points+1, 0)
+	for b in k.bones { for p in b.points { if p>=0&&p<points { count[p]++ } } }
+	var sum = 0
+	for i in 0..points+1 {
+		let n = count[i]
+		k.most = max(k.most, n)
+		count[i] = sum
+		sum += n
+	}
+	k.starts = count[0..len(count)]
+	k.which = array(sum, 0)
+	k.weights = array(sum, 0.0)
+	for i in 0..len(k.bones) {
+		let b = k.bones[i]
+		for j in 0..len(b.points) {
+			let p = b.points[j]
+			if p<0||p>=points { continue }
+			// the heaviest first, of the same the one that came first
+			let w = b.weights[j]
+			var at = count[p]
+			while at>k.starts[p]&&w>k.weights[at-1] {
+				k.weights[at] = k.weights[at-1]
+				k.which[at] = k.which[at-1]
+				at--
+			}
+			k.weights[at] = w
+			k.which[at] = i
+			count[p]++
+		}
+	}
+}
+
+fn skins(s: fbx_scene.Scene) -> [Skin]! {
+	let clusters: {int: _Cluster} = {}
+	for i in fbx_scene.objects_of(s, fbx_objects.Kind.cluster) { clusters[i] = _cluster(s, i) }
+	_poses(s, clusters)?
+	let still = fbx_space.still()
+	still.turn = s.turn
+	let turn = fbx_space.of_move(still)
+	let out: [Skin] = []
+	for i in fbx_scene.objects_of(s, fbx_objects.Kind.skin) {
+		let o = s.objects.all[i]
+		var way = ""
+		if let e = o.from { way = fbx_file.text(e, "SkinningType")??"" }
+		let k = Skin { object: i, name: o.name, bones: [], volume: way=="DualQuaternion"||way=="Blend", starts: [], which: [], weights: [], most: 0 }
+		for c in fbx_scene.given(s, i, fbx_objects.Kind.cluster, false, true) {
+			let of = clusters[c]
+			if of.node<0 { continue }
+			let b = Bone { node: of.node, back: _back(s, of, turn), points: [], weights: [] }
+			if let e = s.objects.all[c].from {
+				let weights = fbx_file.reals(e, "Weights")
+				if fbx_file.wholes(e, "Indexes")!=none&&weights!=none {
+					b.points = fbx_file.wholes(e, "Indexes")??[]
+					b.weights = weights??[]
+				}
+			}
+			push(k.bones, b)
+		}
+		_weigh(k, _points(s, i))
+		push(out, k)
+	}
+	return out
+}
+
+fn channels(s: fbx_scene.Scene) -> Channels {
+	let out = Channels { all: [], place: {}, by_point: {} }
+	for i in fbx_scene.objects_of(s, fbx_objects.Kind.channel) {
+		let o = s.objects.all[i]
+		let c = Channel { object: i, name: o.name, keys: [], weight: fbx_objects.real(o, "DeformPercent", 0.0)*0.01 }
+		var full: [f64] = []
+		if let e = o.from { if e.name!="Shape" { full = fbx_file.reals(e, "FullWeights")??[] } }
+		for shape in fbx_scene.given(s, i, fbx_objects.Kind.shape, false, false) {
+			var weight = 1.0
+			let k = len(c.keys)
+			if k<len(full) {
+				if s.objects.blender!=2 {
+					weight = full[k]/100.0
+				} else if let m = s.objects.all[shape].shape {
+					if len(m.points)==len(full) { out.by_point[shape] = true }
+				}
+			}
+			push(c.keys, Key { shape: shape, weight: weight })
+		}
+		sort_by(c.keys, (a, b) => a.weight<b.weight)
+		out.place[i] = len(out.all)
+		push(out.all, c)
+	}
+	return out
+}

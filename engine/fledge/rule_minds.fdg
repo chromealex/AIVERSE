@@ -1,0 +1,334 @@
+// What minds are made of (nemilib/BehaviorData.h): plans with goals, methods and trees, learned weights and their samples, who sets the pace, how places
+// are chosen; and the layers of prestige (nemilib/mechanics/prestige/PrestigeData.h).
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use rule_files as rules
+use rule_rows as rows
+
+const _MOST: long = 4294967295
+const _BOUNDED = "expected canonical bounded integer"
+
+fn _fail(s: rows.Sheet, path, what: str) { rows.say(s, path+": "+what) }
+
+fn _keys(s: rows.Sheet, v: doc.At, path: str, known: [str]) -> kit.Place {
+	if kit.kind(s.r, v)!=data.OBJECT { _fail(s, path, "expected object") }
+	let p = kit.Place { o: doc.object_of(s.r.doc, v), path }
+	let seen = array(len(known), false)
+	for row in p.o.names {
+		var at = -1
+		for i in 0..len(known) { if at<0&&doc.says(s.r.doc, row, known[i]) { at = i } }
+		if at<0||seen[at] { _fail(s, path+"."+doc.text_of(s.r.doc, row), at<0 ? "unknown field" : "duplicate field") } else { seen[at] = true }
+	}
+	return p
+}
+
+fn _required(s: rows.Sheet, p: kit.Place, key: str) -> doc.At {
+	if !kit.has(p, key) { _fail(s, p.path+"."+key, "required field") }
+	return kit.at(p, key)
+}
+
+fn _list(s: rows.Sheet, v: doc.At, path: str, most: int) -> [doc.At] = rows.items(s, v, most, path+": expected bounded array")
+
+fn _put_list(s: rows.Sheet, p: kit.Place, key: str, most: int) -> [doc.At] {
+	let all = _list(s, _required(s, p, key), p.path+"."+key, most)
+	rows.put(s, long(len(all)))
+	return all
+}
+
+// A number without a sign of its own, such as "0", "12" or "-3", and nothing else.
+fn _plain(text: str, minus: bool) -> bool {
+	let from = minus&&len(text)>0&&text[0]=='-' ? 1 : 0
+	if len(text)==from||len(text)-from>20||text[from]=='0'&&len(text)>1 { return false }
+	for i in from..len(text) { if text[i]<'0'||text[i]>'9' { return false } }
+	return true
+}
+
+fn _digits(text: str) -> long {
+	var n: long = 0
+	for c in text { if c!='-' { n = n*10+(long(c)-'0') } }
+	return len(text)>0&&text[0]=='-' ? -n : n
+}
+
+fn _whole(s: rows.Sheet, v: doc.At, low, high: long, path: str) -> long {
+	if !kit.is_number(s.r, v) {
+		_fail(s, path, "expected integer")
+		return low
+	}
+	let text = doc.text_of(s.r.doc, v.row)
+	let n = _plain(text, low<0)&&len(text)<=11 ? _digits(text) : low-1
+	if n<low||n>high { _fail(s, path, _BOUNDED) }
+	return n
+}
+
+fn _field(s: rows.Sheet, p: kit.Place, key: str, low, high: long) -> long = _whole(s, _required(s, p, key), low, high, p.path+"."+key)
+
+fn _put_field(s: rows.Sheet, p: kit.Place, key: str, low, high: long) -> long {
+	let n = _field(s, p, key, low, high)
+	rows.put(s, n)
+	return n
+}
+
+fn _maybe(s: rows.Sheet, p: kit.Place, key: str, low, high: long) { rows.put(s, kit.has(p, key) ? _field(s, p, key, low, high) : rows.ABSENT) }
+
+// 64 truths, or the number of a sample, as a text of digits: editors in JavaScript would lose some of a number.
+fn _mask(s: rows.Sheet, v: doc.At, path: str, some: bool) -> long {
+	if !kit.is_text(s.r, v) {
+		_fail(s, path, "expected decimal string")
+		return 0
+	}
+	let text = rows.text(s, v)
+	let ok = _plain(text, false)&&(len(text)<20||!_beyond(text))
+	let n = ok ? _digits(text) : 0
+	if !ok||some&&n==0 { _fail(s, path, _BOUNDED) }
+	return n
+}
+
+fn _beyond(text: str) -> bool {
+	let most = "18446744073709551615"
+	for i in 0..20 { if text[i]!=most[i] { return text[i]>most[i] } }
+	return false
+}
+
+fn _mask_if(s: rows.Sheet, p: kit.Place, key: str) -> long = kit.has(p, key) ? _mask(s, kit.at(p, key), p.path+"."+key, false) : 0
+
+fn _condition(s: rows.Sheet, v: doc.At, path: str) {
+	let p = _keys(s, v, path, ["yes", "no"])
+	let yes = _mask_if(s, p, "yes")
+	let no = _mask_if(s, p, "no")
+	if yes&no!=0 { _fail(s, path, "conflicting fact masks") }
+	rows.put(s, yes)
+	rows.put(s, no)
+}
+
+fn _condition_if(s: rows.Sheet, p: kit.Place, key: str) { if kit.has(p, key) { _condition(s, kit.at(p, key), p.path+"."+key) } else { rows.put_all(s, [0, 0]) } }
+
+fn _eight(s: rows.Sheet, v: doc.At, path: str, limit: long) {
+	let all = _list(s, v, path, 8)
+	if len(all)!=8 { _fail(s, path, "expected eight values") }
+	for i in 0..len(all) { rows.put(s, _whole(s, all[i], -limit, limit, path+$"[{i}]")) }
+}
+
+fn _schema(s: rows.Sheet, p: kit.Place) { _field(s, p, "schema", 1, 1) }
+
+// ---- Plans.
+fn _node(s: rows.Sheet, v: doc.At, path: str, edges: [long]) {
+	let p = _keys(s, v, path, ["kind", "children", "condition", "action"])
+	let kind = _required(s, p, "kind")
+	if !kit.is_text(s.r, kind) { _fail(s, path+".kind", "expected string") }
+	let what = rows.which(s, kind, ["sequence", "selector", "condition", "intent"])
+	rows.put(s, long(what))
+	if what<0 { _fail(s, path+".kind", "unknown node kind") }
+	let extra = [kit.has(p, "children")&&what>1, kit.has(p, "condition")&&what!=2, kit.has(p, "action")&&what!=3]
+	if extra[0]||extra[1]||extra[2] { _fail(s, path, "unexpected leaf fields") }
+	if what==2 { _condition(s, _required(s, p, "condition"), path+".condition") } else if what==3 { _put_field(s, p, "action", 1, _MOST) } else if what>=0 {
+		let all = _list(s, _required(s, p, "children"), path+".children", 1023)
+		if len(all)>1023-len(edges) { _fail(s, path, "too many tree edges") }
+		rows.put(s, long(len(edges)))
+		rows.put(s, long(len(all)))
+		for k in 0..len(all) { push(edges, _whole(s, all[k], 0, 1023, path+$".children[{k}]")) }
+	}
+}
+
+fn _plan(s: rows.Sheet, v: doc.At, path: str, credits: long) {
+	let p = _keys(s, v, path, ["id", "kind", "actions", "stateBudget", "workBudget", "root", "methods", "nodes"])
+	_put_field(s, p, "id", 1, _MOST)
+	let kind = _required(s, p, "kind")
+	if !kit.is_text(s.r, kind) { _fail(s, path+".kind", "expected string") }
+	let what = rows.which(s, kind, ["goap", "htn", "tree"])
+	if what<0 { _fail(s, path+".kind", "unknown planner kind") }
+	rows.put(s, long(what))
+	_maybe(s, p, "stateBudget", 1, 65536)
+	_maybe(s, p, "workBudget", 1, 65536)
+	let work = s.out[len(s.out)-1]
+	let actions = _put_list(s, p, "actions", 1024)
+	let ids: {long: bool} = {}
+	var twice = false
+	for i in 0..len(actions) {
+		let q = _keys(s, actions[i], path+$".actions[{i}]", ["id", "cost", "requires", "set", "clear"])
+		let id = _put_field(s, q, "id", 1, _MOST)
+		if has(ids, id) { twice = true }
+		ids[id] = true
+		_put_field(s, q, "cost", 1, _MOST)
+		_condition_if(s, q, "requires")
+		let sets = _mask_if(s, q, "set")
+		let clears = _mask_if(s, q, "clear")
+		if sets&clears!=0 { _fail(s, q.path, "conflicting action effects") }
+		rows.put(s, sets)
+		rows.put(s, clears)
+	}
+	if twice { _fail(s, path+".actions", "duplicate action ID") }
+	if what==1 {
+		if kit.has(p, "nodes") { _fail(s, path+".nodes", "not valid for HTN") }
+		_put_field(s, p, "root", 1, _MOST)
+		let ways = _put_list(s, p, "methods", 1024)
+		for i in 0..len(ways) {
+			let q = _keys(s, ways[i], path+$".methods[{i}]", ["id", "task", "requires", "subtasks"])
+			_put_field(s, q, "id", 1, _MOST)
+			_put_field(s, q, "task", 1, _MOST)
+			_condition_if(s, q, "requires")
+			let tasks = _put_list(s, q, "subtasks", 64)
+			for k in 0..len(tasks) { rows.put(s, _whole(s, tasks[k], 1, _MOST, q.path+$".subtasks[{k}]")) }
+		}
+	} else if what==2 {
+		if kit.has(p, "root")||kit.has(p, "methods") { _fail(s, path, "HTN fields not valid for tree") }
+		let nodes = _put_list(s, p, "nodes", 1024)
+		let edges: [long] = []
+		for i in 0..len(nodes) { _node(s, nodes[i], path+$".nodes[{i}]", edges) }
+		rows.put(s, long(len(edges)))
+		rows.put_all(s, edges)
+	} else if kit.has(p, "root")||kit.has(p, "methods")||kit.has(p, "nodes") { _fail(s, path, "graph fields not valid for GOAP") }
+	if (work==rows.ABSENT ? 4096 : work)>credits { _fail(s, path, "work budget exceeds tick credits") }
+}
+
+fn plan(s: rows.Sheet, file: doc.At, path: str) { _plan(s, file, path, rules.HIGHEST) }
+
+fn _profile(s: rows.Sheet, v: doc.At, path: str) {
+	let p = _keys(s, v, path, ["id", "traits", "recoveryPerTick", "memory"])
+	_put_field(s, p, "id", 1, _MOST)
+	let traits = _list(s, _required(s, p, "traits"), path+".traits", 6)
+	if len(traits)!=6 { _fail(s, path+".traits", "expected six traits") }
+	for i in 0..len(traits) { rows.put(s, _whole(s, traits[i], 0, 1000, path+$".traits[{i}]")) }
+	_put_field(s, p, "recoveryPerTick", 0, 1000)
+	let m = _keys(s, _required(s, p, "memory"), path+".memory", ["capacity", "decayInterval", "decayPerInterval"])
+	_put_field(s, m, "capacity", 1, 64)
+	_put_field(s, m, "decayInterval", 1, _MOST)
+	_put_field(s, m, "decayPerInterval", 0, 1000)
+}
+
+fn profile(s: rows.Sheet, file: doc.At, path: str) { _profile(s, file, path) }
+
+fn _settings(s: rows.Sheet, p: kit.Place) {
+	for key in ["sharedBudget", "capture", "livingProfiles"] {
+		let there = kit.has(p, key)
+		rows.put(s, there ? 1 : 0)
+		if !there { continue }
+		let v = kit.at(p, key)
+		if key=="sharedBudget" {
+			let names = ["planning", "environment", "influence", "director", "learned", "social", "negotiation", "motivation", "group", "prediction", "dialogue", "story", "intelligence", "organization", "culture", "counterfactual", "creativity", "llmBridge", "evolution"]
+			let q = _keys(s, v, "ai.sharedBudget", names)
+			for i in 0..len(names) { rows.put(s, i<7||kit.has(q, names[i]) ? _field(s, q, names[i], 0, 131072) : 0) }
+		} else if key=="capture" {
+			let q = _keys(s, v, "ai.capture", ["capacity", "labels"])
+			_maybe(s, q, "capacity", 1, 4096)
+			let all = _put_list(s, q, "labels", 32)
+			let labels = array(len(all), long(0))
+			for i in 0..len(all) { labels[i] = _whole(s, all[i], 1, _MOST, $"ai.capture.labels[{i}]") }
+			sort(labels)
+			rows.put_all(s, labels)
+		} else {
+			let all = _put_list(s, p, key, 256)
+			for i in 0..len(all) { _profile(s, all[i], $"ai.livingProfiles[{i}]") }
+		}
+	}
+}
+
+fn plans(s: rows.Sheet, file: doc.At) {
+	let p = _keys(s, file, "ai", ["schema", "tickCredits", "desiredPeriod", "definitions", "sharedBudget", "capture", "livingProfiles"])
+	_schema(s, p)
+	_maybe(s, p, "tickCredits", 1, 16777216)
+	let credits = s.out[len(s.out)-1]==rows.ABSENT ? 65536 : s.out[len(s.out)-1]
+	_maybe(s, p, "desiredPeriod", 1, 65536)
+	let all = _put_list(s, p, "definitions", 1024)
+	if len(all)==0 { _fail(s, "ai.definitions", "empty definitions") }
+	for i in 0..len(all) { _plan(s, all[i], $"ai.definitions[{i}]", credits) }
+	_settings(s, p)
+}
+
+// ---- Learned weights, samples, pace, places.
+fn weights(s: rows.Sheet, file: doc.At) {
+	let p = _keys(s, file, "model", ["schema", "actions"])
+	_schema(s, p)
+	let all = _put_list(s, p, "actions", 32)
+	for i in 0..len(all) {
+		let q = _keys(s, all[i], $"model.actions[{i}]", ["id", "weights"])
+		_put_field(s, q, "id", 1, _MOST)
+		_eight(s, _required(s, q, "weights"), q.path+".weights", 1000000)
+	}
+}
+
+// `known`: the actions of the model.
+fn samples(s: rows.Sheet, file: doc.At, known: [long]) {
+	let p = _keys(s, file, "dataset", ["schema", "samples"])
+	_schema(s, p)
+	let all = _put_list(s, p, "samples", 4096)
+	if len(all)==0 { _fail(s, "dataset.samples", "empty training set") }
+	for i in 0..len(all) {
+		let q = _keys(s, all[i], $"dataset.samples[{i}]", ["id", "features", "action"])
+		rows.put(s, _mask(s, _required(s, q, "id"), q.path+".id", true))
+		_eight(s, _required(s, q, "features"), q.path+".features", 1000)
+		if !contains(known, _put_field(s, q, "action", 1, _MOST)) { _fail(s, q.path+".action", "unknown action label") }
+	}
+}
+
+fn pace(s: rows.Sheet, file: doc.At) {
+	let p = _keys(s, file, "director", ["schema", "minimum", "maximum", "target", "deadband", "slew", "restAt", "challengeAt", "interval", "cooldown"])
+	_schema(s, p)
+	for key in ["minimum", "maximum", "target", "deadband", "slew", "restAt", "challengeAt"] { _maybe(s, p, key, 0, 1000) }
+	_maybe(s, p, "interval", 1, _MOST)
+	_maybe(s, p, "cooldown", 1, _MOST)
+}
+
+fn places(s: rows.Sheet, file: doc.At) {
+	let p = _keys(s, file, "environment", ["schema", "requiredTags", "excludedTags", "maxPathCost", "maxExposure", "pathWeight", "exposureWeight", "utilityWeight"])
+	_schema(s, p)
+	rows.put(s, _mask_if(s, p, "requiredTags"))
+	rows.put(s, _mask_if(s, p, "excludedTags"))
+	for key in ["maxPathCost", "maxExposure", "pathWeight", "exposureWeight", "utilityWeight"] { _maybe(s, p, key, 0, 1000000) }
+}
+
+// ---- Prestige. Its large numbers are texts of digits or numbers of the file; the caller reads them.
+fn _word_or(s: rows.Sheet, v: doc.At, key, other: str) -> str = doc.word(s.r.doc, rows.below(s, v, key), other)
+
+fn _large(s: rows.Sheet, v: doc.At, key, fault: str) {
+	let x = rows.below(s, v, key)
+	rows.put(s, x.row>=0 ? 1 : 0)
+	if x.row<0 { return }
+	if !kit.is_text(s.r, x)&&!kit.is_number(s.r, x) { rows.say(s, fault) }
+	rows.put_text(s, kit.is_number(s.r, x) ? doc.text_of(s.r.doc, x.row) : rows.text(s, x))
+}
+
+fn prestige(s: rows.Sheet, file: doc.At) {
+	let layers = rows.below(s, file, "layers")
+	if kit.kind(s.r, layers)!=data.LIST { rows.say(s, "prestige: \"layers\" array required") }
+	let all = doc.list_of(s.r.doc, layers)
+	rows.put(s, long(len(all)))
+	for v in all {
+		if kit.kind(s.r, v)!=data.OBJECT { rows.say(s, "prestige: layer must be an object") }
+		let known = ["id", "currency", "source", "threshold", "gain", "root", "scale", "resets", "keep"]
+		for row in doc.object_of(s.r.doc, v).names { if !any(known, k => doc.says(s.r.doc, row, k)) { rows.say(s, "prestige: unknown field "+doc.text_of(s.r.doc, row)) } }
+		let id = _word_or(s, v, "id", "")
+		rows.put_text(s, id)
+		rows.put_text(s, _word_or(s, v, "currency", ""))
+		let there = rows.below(s, v, "source").row>=0
+		rows.put(s, there ? 1 : 0)
+		if there {
+			let source = _word_or(s, v, "source", "")
+			var dot = -1
+			for i in 0..len(source) { if dot<0&&source[i]=='.' { dot = i } }
+			if dot<0 { rows.say(s, id+": source is \"layer.value\"") }
+			rows.put_text(s, source[0..max(dot, 0)])
+			rows.put_text(s, source[dot+1..len(source)])
+		}
+		_large(s, v, "threshold", id+": bad threshold")
+		_large(s, v, "scale", id+": bad scale")
+		let gain = _word_or(s, v, "gain", "root")
+		if gain!="root"&&gain!="log10" { rows.say(s, id+": gain is root or log10") }
+		rows.put(s, gain=="root" ? 0 : 1)
+		let root = rows.loose(s, rows.below(s, v, "root"), 2)
+		if root<1||root>64 { rows.say(s, id+": root 1..64") }
+		rows.put(s, root)
+		let resets = doc.list_of(s.r.doc, rows.below(s, v, "resets"))
+		rows.put(s, long(len(resets)))
+		for x in resets { rows.put_text(s, rows.text(s, x)) }
+		let kept = doc.list_of(s.r.doc, rows.below(s, v, "keep"))
+		rows.put(s, long(len(kept)))
+		for x in kept {
+			rows.put_text(s, _word_or(s, x, "layer", ""))
+			rows.put_text(s, _word_or(s, x, "value", "*"))
+			let after = rows.loose(s, rows.below(s, x, "after"), 0)
+			if after<0 { rows.say(s, id+": keep.after >= 0") }
+			rows.put(s, after)
+		}
+	}
+}
