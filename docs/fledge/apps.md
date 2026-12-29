@@ -96,6 +96,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Properties of a map and its players, names of steps back, overlays in the preview | `apps/editor/fledge/{studio_map,studio_overlays}.fdg` | C++ of `StudioSession.cpp`, `StudioMapBlocks.h`, `StudioOverlayPlan.h` |
 | What a page asks of a private preview and of the scene window: camera, size, keys, pointer, touches, pads | `apps/editor/fledge/{studio_preview,studio_viewport}.fdg` | C++ of `StudioHost.cpp` |
 | The agent beside a person in Studio: what its operations change, its steps in the histories, undo of a whole conversation, checks of its calls, its task and start | `apps/editor/fledge/agent_session.fdg` | `StudioAgentHistoryPolicy.h`, `planHistoryBatch` of `StudioHistoryCoordinator.h`, C++ of `StudioSession.cpp` |
+| Lamps, sun and hour of a map in the scene window; the words of a search in a running game, a new value for a field | `apps/editor/fledge/{studio_lamps,studio_runtime}.fdg` | C++ of `apps/studio-native/{StudioAuthoredLights,StudioRuntimeInspect,StudioRuntimeEdit}.h`, `StudioLightPreviewMath.h` |
 | Layers over the scene of Studio, how many rows of a running planet fit into one message | `apps/editor/fledge/studio_layers.fdg` | `apps/studio-native/{StudioNatureLayers,StudioWorldProcessLiveOptions,StudioPlanetLiveBudget}.h` |
 | Files that the texts of a project name, and where | `apps/editor/fledge/asset_names.fdg` | C++ of `apps/studio-native/StudioAssetUsage.h` (rest of it: reading the files) |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
@@ -165,5 +166,7 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | One camera of a private preview, checked (`studio_preview.fdg`) | 0.32 us | 2.0 us | JSON goes to Fledge as text and back |
 | One sample of the hand over a preview, checked | 0.48 us | 3.3 us | The same |
 | Layers over the scene, one change (`studio_layers.fdg`) | 0.25 us | 0.93 us | The same |
+| 200 lamps of a map, read when it changes (`studio_lamps.fdg`) | 0.17 ms | 1.15 ms | JSON goes to Fledge as text and back |
+| The sun of a map, each frame | 0.14 us | 2.0 us | The same |
 | Names of files in 20 MB of texts (`asset_names.fdg`) | 55 ms | 78 ms | Byte by byte instead of `memchr` |
 | One name looked for in 20 MB of texts | 5.8 ms | 16 ms | The same |

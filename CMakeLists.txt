@@ -10314,7 +10314,7 @@ endif()
 # S4: paused runtime vital adapter, independent native fixture.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET nemi_game)
     add_executable(nemi_runtime_vitals_test tests/runtime_vitals_test.cpp)
-    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game)
+    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game nemi_editor_fledge)
     add_test(NAME runtime_vitals_test COMMAND nemi_runtime_vitals_test)
     set_tests_properties(runtime_vitals_test PROPERTIES LABELS "ECS;EDITOR")
 endif()
