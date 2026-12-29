@@ -2584,6 +2584,7 @@ set(NEMI_RUNTIME_SRC
     engine/render/RtReflections.cpp
     engine/render/RtDeform.cpp
     engine/render/AoCapture.cpp
+    engine/render/LumaScreen.cpp
     engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
@@ -3922,7 +3923,7 @@ if(NEMI_BUILD_TESTS)
     target_sources(nemi_tests PRIVATE ${NEMI_RENDERER3D_PASSES}
         ${NEMI_RENDERER3D_MODEL_PASSES} engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp engine/render/LumaScreen.cpp)
     target_sources(nemi_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(nemi_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
@@ -6654,9 +6655,9 @@ if(NEMI_BUILD_STRATA)
         target_link_libraries(nemi_strata_gpu_scene_tests PRIVATE
             nemi_strata_gpu_scene)
         add_test(NAME strata_gpu_scene COMMAND nemi_strata_gpu_scene_tests)
-        add_executable(nemi_strata_gpu_culling_tests tests/render/strata_gpu_culling.cpp)
+        add_executable(nemi_strata_gpu_culling_tests tests/render/strata_gpu_culling.cpp engine/render/RtDeform.cpp engine/render/LumaScreen.cpp)
         target_link_libraries(nemi_strata_gpu_culling_tests PRIVATE
-            nemi_strata_gpu_culling)
+            nemi_strata_gpu_culling nemi_engine)
         add_test(NAME strata_gpu_culling COMMAND nemi_strata_gpu_culling_tests)
         if(NEMI_VULKAN AND NOT EMSCRIPTEN)
             add_executable(nemi_strata_vulkan_kernel_tests
