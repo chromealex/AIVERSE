@@ -92,9 +92,9 @@ fn vehicle_wheel_surfaces(d: vehicle_controllers.VehicleControllerDef, s: vehicl
 	for w in wheels { for v in [w.offset.x, w.offset.y, w.offset.z] { push(at, v) } }
 	let under = array(len(wheels), 0)
 	engine_roads.under(map(t.surfaces, x => x.id), 1, places, what, s.position.x, s.position.z, s.yaw, at, 3, fallback, metres_per_unit, under)
-	for i in 0..len(wheels) { _apply_surface(under[i], t, k.wheels[i]) }
+	for i in 0..len(wheels) { apply_surface(under[i], t, k.wheels[i]) }
 }
-fn _apply_surface(at: int, t: VehicleSurfaceTable, w: vehicle_controllers.VehicleWheelContact) {
+fn apply_surface(at: int, t: VehicleSurfaceTable, w: vehicle_controllers.VehicleWheelContact) {
 	w.surface = at<0 ? long(0) : t.surfaces[at].id
 	w.grip = at<0 ? num.one() : t.surfaces[at].grip
 	w.rolling = at<0 ? num.one() : t.surfaces[at].rolling

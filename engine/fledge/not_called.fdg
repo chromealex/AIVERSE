@@ -1,6 +1,7 @@
 // Modules that no C++ code calls yet: they wait for the renderer in Fledge. They are not in the C library, so that it does not grow.
 // This file is for their tests: fledge test not_called.fdg. When the library uses one of them, take it out here.
 use card_hits as _card_hits
+use choice_trial as _choice_trial
 use distance_bricks as _distance_bricks
 use distance_ground as _distance_ground
 use distance_surface as _distance_surface
