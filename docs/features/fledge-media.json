@@ -496,7 +496,12 @@
     "tests/fledge/apple_ar.mm",
     "tests/fledge/played_arcore.cpp",
     "tests/fledge/played_arcore.h",
-    "tests/fledge/played_arkit.h"
+    "tests/fledge/played_arkit.h",
+    "docs/agent-handoffs/fledge-media-android-http.md",
+    "engine/pack/http/HttpAndroid.cpp",
+    "engine/system/fledge/http_java.fdg",
+    "tests/fledge/android_http.cpp",
+    "tests/fledge/web_server.h"
   ],
   "traits": {
     "editable": false,
@@ -582,7 +587,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md, fledge-media-apple-window.md, fledge-media-phone-ar.md",
+      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md, fledge-media-apple-window.md, fledge-media-phone-ar.md, fledge-media-android-http.md",
       "evidence": []
     },
     "documentation": {

@@ -169,6 +169,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_f32_f32_f32_f32__void) == FL_ALIGNOF(void *));
 typedef struct { void (*fn)(void *ctx, void *, void *, void *, int32_t, int32_t, int32_t, int32_t, int32_t); void *ctx; } fl_fn_ptr_ptr_ptr_int_int_int_int_int__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_ptr_ptr_int_int_int_int_int__void) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_ptr_int__bool
+#define FL_TYPE_fl_fn_ptr_int__bool
+typedef struct { bool (*fn)(void *ctx, void *, int32_t); void *ctx; } fl_fn_ptr_int__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_int__bool) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_system_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_SYSTEM_FDG_ABI_VERSION 1u
@@ -326,6 +331,7 @@ int64_t nemi_system_fdg_arcore_add(fl_arr_long row, fl_arr_long planes, int64_t 
 void nemi_system_fdg_arcore_drop(fl_arr_long row, int64_t anchor);
 void nemi_system_fdg_arcore_picture(fl_arr_long row, fl_arr_f32 six, fl_fn_ptr_ptr_ptr_int_int_int_int_int__void take);
 void nemi_system_fdg_arcore_depth(fl_arr_long row, fl_arr_f32 six, fl_fn_ptr_int_int_int__void take);
+int32_t nemi_system_fdg_java_http(int64_t vm, fl_str address, fl_str method, fl_arr_str headers, void *body, int32_t size, int32_t connect, int32_t read, bool follow, bool alone, fl_fn_int__bool began, fl_fn_str_str__void header, fl_fn_ptr_int__bool took);
 
 #ifdef __cplusplus
 }

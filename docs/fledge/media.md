@@ -247,6 +247,9 @@ class as addresses, without a copy between.
   plugins and the permissions for the camera and the microphone. An older activity without a method answers "no", as before.
 - `android_input.fdg` makes events from the queue of Android: keys, a mouse, fingers and four gamepads. `android_start.fdg` reads the wishes that
   `adb` left, picks the fast cores and writes the log.
+- `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `HttpAndroid.cpp` keeps the threads and the file that a download writes. The
+  test makes the same requests as the one of Apple to a server of its own (`tests/fledge/web_server.h`): old and new gave the same text, and a request
+  takes 0.55 ms with both.
 - Stays C++ for now in `PlatformAndroid.cpp`: EGL, the scale of the picture, the asset packs, the watchdog and the loop.
 - The tests run on Linux. The Java side is the Java of the computer, with a certificate of its own for TLS and with the classes of
   `tests/fledge/java` in place of Android's. The functions of the NDK are played. Old and new gave the same: 600 rounds of the camera, 200 TLS

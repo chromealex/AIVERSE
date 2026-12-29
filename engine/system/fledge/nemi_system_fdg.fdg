@@ -11,6 +11,7 @@ use camera_v4l2
 use camera_apple
 use codecs_android
 use codecs_apple
+use http_java
 use jni
 use native
 use pads
@@ -510,3 +511,19 @@ use window_x11
 @export fn nemi_system_fdg_arcore_picture(row: [long], six: [f32], take: fn(ptr, ptr, ptr, int, int, int, int, int)) { arcore.picture(row, six, take) }
 
 @export fn nemi_system_fdg_arcore_depth(row: [long], six: [f32], take: fn(ptr, int, int, int)) { arcore.depth(row, six, take) }
+
+// ---------------------------------------------------------------- web requests of Android, for engine/pack/http/HttpAndroid.cpp
+// The answer is a number of http_java.fdg, 0 when all came.
+@export fn nemi_system_fdg_java_http(
+	vm: long,
+	address, method: str,
+	headers: [str],
+	body: ptr,
+	size, connect, read: int,
+	follow, alone: bool,
+	began: fn(int) -> bool,
+	header: fn(str, str),
+	took: fn(ptr, int) -> bool
+) -> int {
+	return http_java.request(vm, http_java.Wish { address, method, headers, body, size, connect, read, follow, alone }, http_java.Host { began, header, took })
+}
