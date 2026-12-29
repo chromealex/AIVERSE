@@ -530,6 +530,7 @@ public:
     void pushGpuDebugGroup(const char* label) override { if (label && seen_[Tracing]) op(MtlOp_PUSH_GROUP, 0, 0, given(label)); }
     void popGpuDebugGroup() override { if (seen_[Tracing]) op(MtlOp_POP_GROUP); }
     void setBindingCacheEnabled(bool enabled) override { op(MtlOp_CACHE_BINDINGS, enabled); }
+    int64_t* commandList() override { return list_.shared(Commands::kAll & ~(1 << Uniforms)); }   // of the first uniforms it keeps the address
     void setViewport(const Rect& r) override { add(Viewport, 0, pair(r.x, r.y), pair(r.w, r.h)); }
     void setScissor(const Rect& r) override { add(Scissor, 0, pair(r.x, r.y), pair(r.w, r.h)); }
     void setPipeline(PipelineHandle h) override { act(Pipeline, h.id); }
