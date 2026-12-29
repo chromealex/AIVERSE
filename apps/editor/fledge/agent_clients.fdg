@@ -1,0 +1,130 @@
+// The clients of AI on this computer that can start the engine's MCP server, and where each keeps its settings (the host:
+// apps/editor/core/McpInstall.cpp, which runs the command of Claude Code). agent_settings.fdg changes the text of such a file.
+use agent_settings as settings
+use fs
+use game_data as data
+use ops
+
+const _JSON = 0
+const _TOML = 1
+const _CODE = 2 // JSON too, but the client has a command that owns the file
+
+struct _Client { id, name, config: str, kind: int }
+
+fn _text(a: ops.Ask, key: str) -> str = ops.text_param(a, key, "")
+
+fn _desktop(a: ops.Ask) -> str {
+	let end = "Claude/claude_desktop_config.json"
+	return match _text(a, "host") {
+		"windows" => _text(a, "appdata")=="" ? "" : fs.join(_text(a, "appdata"), end)
+		"macos" => fs.join(_text(a, "home"), "Library/Application Support/"+end)
+		_ => fs.join(_text(a, "home"), ".config/"+end)
+	}
+}
+
+fn _clients(a: ops.Ask) -> [_Client] {
+	let home = _text(a, "home")
+	return [
+		_Client { id: "claude-code", name: "Claude Code", config: fs.join(home, ".claude.json"), kind: _CODE },
+		_Client { id: "claude-desktop", name: "Claude Desktop", config: _desktop(a), kind: _JSON },
+		_Client { id: "cursor", name: "Cursor", config: fs.join(home, ".cursor/mcp.json"), kind: _JSON },
+		_Client { id: "windsurf", name: "Windsurf", config: fs.join(home, ".codeium/windsurf/mcp_config.json"), kind: _JSON },
+		_Client { id: "codex", name: "Codex CLI", config: fs.join(home, ".codex/config.toml"), kind: _TOML },
+		_Client { id: "project", name: "Проект (.mcp.json в папке движка)", config: fs.join(_text(a, "engine"), ".mcp.json"), kind: _JSON },
+	]
+}
+
+// The text of a file, "" if there is none.
+fn _settings(path: str) -> str {
+	if let info = fs.info(path) { return fs.read(path, 0, info.size)??"" }
+	return ""
+}
+
+fn _bytes(s: str) -> [u8] = data.bytes_of(s)
+
+// 0: the server is not there, 1: another one with its name is, 2: this one is.
+fn _state(c: _Client, text, name, command: str) -> int {
+	if text=="" { return 0 }
+	if c.kind==_TOML { return settings.toml_state(_bytes(text), name, command) }
+	let there = settings.json_command(_bytes(text), name)
+	return there=="" ? 0 : there==command ? 2 : 1
+}
+
+// `claude`: whether that command is there.
+fn _list(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	for c in _clients(a) {
+		let state = _state(c, _settings(c.config), _text(a, "name"), _text(a, "command"))
+		let present = c.kind==_CODE ? ops.flag_param(a, "claude")||fs.exists(c.config) : c.id=="project"||c.config!=""&&fs.exists(fs.dir(c.config))
+		let one = data.new_object()
+		data.put(one, "id", data.text_of(c.id))
+		data.put(one, "name", data.text_of(c.name))
+		data.put(one, "config", data.text_of(c.config))
+		data.put(one, "present", ops.truth(present))
+		data.put(one, "installed", ops.truth(state>0))
+		data.put(one, "current", ops.truth(state==2))
+		push(out.items, one)
+	}
+	return ops.result(out)
+}
+
+fn _asked(a: ops.Ask) -> _Client! {
+	let id = _text(a, "id")
+	for c in _clients(a) { if c.id==id { return c } }
+	fail("неизвестный клиент '"+id+"'")
+}
+
+fn _quoted(windows: bool, s: str) -> str = windows ? "\""+s+"\"" : "'"+replace(s, "'", "'\\''")+"'"
+
+// The commands of Claude Code that take the server out and put it in; none for other clients. Fails if there is nothing to put in.
+fn _commands(a: ops.Ask) -> data.Node! {
+	let c = _asked(a)?
+	let command = _text(a, "command")
+	if !ops.flag_param(a, "remove")&&(command==""||!fs.exists(command)) {
+		fail("не найден nemimcp рядом с редактором ("+command+"): соберите цель nemimcp")
+	}
+	if c.kind!=_CODE { return ops.result(data.new_list()) }
+	let windows = _text(a, "host")=="windows"
+	let name = _quoted(windows, _text(a, "name"))
+	let out = ["claude mcp remove --scope user "+name+(windows ? " >NUL 2>&1" : " >/dev/null 2>&1")]
+	if !ops.flag_param(a, "remove") {
+		let words = map(data.member(a.params, "args").items, x => " "+_quoted(windows, x.text))
+		push(out, "claude mcp add --scope user "+name+" -- "+_quoted(windows, command)+join(words, ""))
+	}
+	return ops.result(ops.words(out))
+}
+
+fn _changed(s: str, x: settings.Change) -> str = s[..x.from]+x.put+s[x.to..]
+
+// The settings with the server, or without it; the file before the change stays beside it as .bak.
+fn _edit(a: ops.Ask) -> data.Node! {
+	let c = _asked(a)?
+	let name = _text(a, "name")
+	let command = _text(a, "command")
+	let args = map(data.member(a.params, "args").items, x => x.text)
+	let remove = ops.flag_param(a, "remove")
+	var text = _settings(c.config)
+	if c.kind==_TOML {
+		if remove&&settings.toml_state(_bytes(text), name, command)==0 { return ops.result(ops.truth(true)) }
+		text = _changed(text, settings.toml_change(_bytes(text), name, command, args, remove))
+	} else {
+		match settings.json_change(_bytes(text), name, remove ? "" : settings.json_entry(command, args, "    ")) {
+			ok(x) => { text = _changed(text, x) }
+			err(why) => { fail(c.config+": "+why) }
+		}
+	}
+	let wrong = "не удалось записать "+c.config
+	if let _ = fs.make_dir(fs.dir(c.config)) { }
+	if fs.exists(c.config) { if let _ = fs.copy(c.config, c.config+".bak") { } }
+	if let _ = fs.write(c.config+".tmp", text) { } else { fail(wrong) }
+	match fs.rename(c.config+".tmp", c.config) {
+		ok => { return ops.result(ops.truth(true)) }
+		err(why) => { fail(wrong+": "+why) }
+	}
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+fn table() -> [ops.Op] {
+	return [_op("list", _list), _op("commands", _commands), _op("edit", _edit)]
+}

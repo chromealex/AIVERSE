@@ -99,6 +99,26 @@ int figureFind(const render::Model& model, const std::string& path) {
     good(nemi_fdg_figure_find(Names(model), whole(a.up(model)), detail::given(path), &out));
     return out;
 }
+namespace {
+struct Roles {
+    GivenTexts names, paths;
+    explicit Roles(const std::map<std::string, std::string>& from) {
+        for (const auto& [name, path] : from) names.list.push_back(detail::given(name)), paths.list.push_back(detail::given(path));
+    }
+};
+}
+int figureMeant(const render::Model& model, const std::map<std::string, std::string>& paths, const std::string& name) {
+    const ThreadMemory memory;
+    Bones a;
+    Roles roles(paths);
+    return nemi_fdg_figure_meant(Names(model), whole(a.up(model)), roles.names, roles.paths, detail::given(name));
+}
+std::string figureRoleOf(const render::Model& model, const std::map<std::string, std::string>& paths, int node) {
+    const ThreadMemory memory;
+    Bones a;
+    Roles roles(paths);
+    return text(nemi_fdg_figure_role_of(Names(model), whole(a.up(model)), roles.names, roles.paths, node));
+}
 std::vector<int> figureSuggested(const render::Model& model) {
     const ThreadMemory memory;
     return copiedAs<int>(nemi_fdg_figure_suggested(Names(model)));

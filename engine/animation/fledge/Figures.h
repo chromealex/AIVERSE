@@ -43,6 +43,9 @@ float standFigure(const render::Model& model, render::Pose& pose, std::vector<re
 const std::vector<std::string>& figureRoleNames();
 std::string figurePath(const render::Model& model, int node); // "root/Hips/Head"
 int figureFind(const render::Model& model, const std::string& path);
+// The bone that a path, a name or a role in `paths` means: -1 none, -2 several.
+int figureMeant(const render::Model& model, const std::map<std::string, std::string>& paths, const std::string& name);
+std::string figureRoleOf(const render::Model& model, const std::map<std::string, std::string>& paths, int node);
 std::vector<int> figureSuggested(const render::Model& model); // the bone of each role
 Json figureProfile(const std::string& model, const std::vector<std::string>& paths); // a path for each role, or none
 std::vector<std::string> figureProfilePaths(const Json& profile);

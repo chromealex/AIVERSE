@@ -1,0 +1,392 @@
+// Plays one graph of effects (engine/fx/SpectraGraphRuntime.h): on the graphics card if it can, else on the processor, or in a world of particles that
+// many graphs share. Its programs have eight numbers; some have names and limits, and some are read from the scene when a burst starts.
+// C++ side: engine/fx/fledge/GraphRuntime.cpp.
+//
+// SIMD, GPU-TWIN: exempt: a few numbers for each burst; the particles are graph_cloud.fdg and fx_world.fdg.
+use game_data as data
+use gpu
+use graph_inputs
+use math
+use particle_program
+
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+
+// What C++ is asked (AskDoor.h).
+const ASK_SAY = 0 // the reason is this text now
+const ASK_ADD = 1 // and this text
+const ASK_FAULT = 2 // the reason is why the card cannot have the effect
+const ASK_CARD_FAULT = 3 // the reason is that of the card, after a text
+const ASK_CPU_FAULT = 4 // also the reason of the particle system
+const ASK_CAN = 5 // whether the card can calculate
+const ASK_CARD = 6 // of the card: `a` is one of CARD_
+const ASK_CPU = 7 // of the particle system: CPU_
+const ASK_WORLD = 8 // of the world that many share: WORLD_
+const ASK_PARAM = 9 // number `a`, `b` the slot, 1<<8 for what lives already, and the bits of the number (<<32)
+const ASK_SAMPLE = 10 // the source of binding `a`: its bits, with 1<<32
+const ASK_PLAY = 11 // the effect in place `a` with eight numbers: a handle, or 0
+const ASK_KILL = 12 // handle `b` in place `a`
+const ASK_PARAM_OF = 13 // as ASK_PARAM in place `a`, for handle in `row`
+
+const CARD_START = 0
+const CARD_END = 1
+const CARD_BACKEND = 2
+const CARD_READY = 3
+const CARD_ACTIVE = 4
+const CARD_BURST = 5
+const CARD_VIEW = 6
+const CARD_STEP = 7
+const CARD_STEP_GAS = 8
+const CARD_DRAW = 9
+const CARD_SEED = 10
+const CARD_LOOK_SEED = 11
+const CARD_CLEAR = 12
+
+const CPU_START = 0
+const CPU_END = 1
+const CPU_VIEW = 2
+const CPU_STEP = 3
+const CPU_DRAW = 4
+const CPU_SEED = 5
+const CPU_CLEAR = 6
+const CPU_DEFINE = 7
+
+const WORLD_READY = 0
+const WORLD_DEFINE = 1
+
+enum PlayDo {
+	FACTS, END, START, START_SHARED, NAMES, SOURCES, PARAM, NAMED, BURST, VIEW, STEP, STEP_GAS, DRAW, SEED, CARD_PLACES, CARD_LOOKS, CLEAR
+}
+
+// The numbers that C reads in place.
+const READY = 0
+const PLACE = 1
+const BACKEND = 2
+const FOUND = 3 // sources of the last burst
+const OTHERS = 4 // that gave no number, so that the usual one was taken
+const MISSING = 5
+const _FACTS = 6
+
+// Where the particles are.
+const NOWHERE = 0
+const CPU = 1
+const CARD = 2
+const WORLD = 3
+
+const _NO_NUMBER = 2143289344 // NaN
+const _SLOTS = 8
+const _MOST_HANDLES = 65536
+const _REQUIRES_CARD = 3
+const _CPU_ONLY = 1
+
+struct Named {
+	name: str
+	slot: int
+	low, high: f32
+}
+
+struct Play {
+	host: ptr
+	now: [long]
+	effect: long
+	values: [f32]
+	names: [Named]
+	sources: [int] // which of `names` has a source
+	rows, given: [f32] // of the sources (graph_inputs.fdg)
+	counts: [int]
+	handles: [long]
+	first, count: [int] // a ring
+}
+
+fn play(host: ptr) -> Play {
+	return Play { host, now: array(_FACTS, 0), effect: -1, values: array(_SLOTS, 0.0), names: [], sources: [], rows: [], given: [], counts: [0, 0, 0], handles: [], first: [0], count: [0] }
+}
+
+fn _ask(s: Play, what: int, a, b: long) -> long = gpu.ask(s.host, what, a, b)
+
+fn _say(s: Play, text: str) { gpu.make(s.host, ASK_SAY, 0, [0], gpu.nothing(), 0, text) }
+
+fn _refuse(s: Play, text: str) -> long {
+	_say(s, text)
+	return 0
+}
+
+// ---- its own particles, so that they can be taken back
+
+fn _keep(s: Play, handle: long) {
+	let place = s.now[PLACE]
+	if s.count[0]>=_MOST_HANDLES {
+		_ask(s, ASK_KILL, place, s.handles[s.first[0]])
+		s.handles[s.first[0]] = handle
+		s.first[0] = (s.first[0]+1)%_MOST_HANDLES
+		return
+	}
+	if s.count[0]<len(s.handles) { s.handles[s.count[0]] = handle } else { push(s.handles, handle) }
+	s.count[0] += 1
+}
+
+fn _forget(s: Play, kills: bool) {
+	if kills { for i in 0..s.count[0] { _ask(s, ASK_KILL, s.now[PLACE], s.handles[(s.first[0]+i)%_MOST_HANDLES]) } }
+	s.count[0] = 0
+	s.first[0] = 0
+}
+
+fn end(s: Play) {
+	_forget(s, s.now[PLACE]==WORLD)
+	for i in 0.._SLOTS { s.values[i] = 0.0 }
+	while len(s.names)>0 { pop(s.names) }
+	while len(s.sources)>0 { pop(s.sources) }
+	while len(s.rows)>0 { pop(s.rows) }
+	while len(s.given)>0 { pop(s.given) }
+	for i in 0.._FACTS { s.now[i] = 0 }
+	_ask(s, ASK_CARD, CARD_END, 0)
+	_ask(s, ASK_CPU, CPU_END, 0)
+	s.effect = -1
+}
+
+fn _begin(s: Play, place: int) -> long {
+	s.now[PLACE] = place
+	s.now[READY] = 1
+	return 1
+}
+
+// Bits of `start`.
+const CARD_FITS = 1
+const GOOD_QUALITY = 2 // medium or better
+const ONLY_CARD = 4 // there is no twin on the processor
+
+// `wants` as ComputePreference.
+fn start(s: Play, wants, has: int) -> long {
+	if wants==_CPU_ONLY { _say(s, "CPU explicitly selected") } else if has&CARD_FITS==0 { _ask(s, ASK_FAULT, 0, 0) } else if has&GOOD_QUALITY==0||_ask(s, ASK_CAN, 0, 0)==0 {
+		_say(s, "GPU compute unavailable or GPU quality is below Medium")
+	} else {
+		if _ask(s, ASK_CARD, CARD_START, 0)!=0&&_ask(s, ASK_CARD, CARD_ACTIVE, 0)!=0 {
+			s.now[BACKEND] = _ask(s, ASK_CARD, CARD_BACKEND, 0)
+			_say(s, "")
+			return _begin(s, CARD)
+		}
+		_say(s, "SpectraFX GPU initialization failed: ")
+		_ask(s, ASK_CARD_FAULT, 1, 0)
+		_ask(s, ASK_CARD, CARD_END, 0)
+	}
+	if wants==_REQUIRES_CARD||has&ONLY_CARD!=0 { return 0 }
+	// The effect as it is: the one that the card would leave to the processor by itself is a simpler one.
+	if _ask(s, ASK_CPU, CPU_START, 0)==0 {
+		_add(s, "; CPU ParticleSystem::init: ")
+		_ask(s, ASK_CPU_FAULT, 0, 0)
+		return 0
+	}
+	s.effect = _ask(s, ASK_CPU, CPU_DEFINE, 0)
+	if s.effect<0 {
+		_add(s, "; CPU ParticleSystem rejected compiled effect")
+		_ask(s, ASK_CPU, CPU_END, 0)
+		return 0
+	}
+	return _begin(s, CPU)
+}
+
+fn _add(s: Play, text: str) { gpu.make(s.host, ASK_ADD, 0, [0], gpu.nothing(), 0, text) }
+
+fn start_shared(s: Play, wants: int) -> long {
+	if wants==_REQUIRES_CARD { return _refuse(s, "shared cross-instance batching currently uses the CPU ParticleSystem; RequireGpu cannot silently fall back") }
+	if _ask(s, ASK_WORLD, WORLD_READY, 0)==0 { return _refuse(s, "SpectraFX shared BatchWorld is not initialized") }
+	s.effect = _ask(s, ASK_WORLD, WORLD_DEFINE, 0)
+	return s.effect<0 ? 0 : _begin(s, WORLD)
+}
+
+// ---- the eight numbers
+
+fn _bits(x: f32) -> long = gpu.bits(x)
+
+fn param(s: Play, slot: int, x: f32, for_all: bool) -> long {
+	if s.now[READY]==0||slot<0||slot>=_SLOTS||!particle_program.sound(x) {
+		return _refuse(s, "SpectraFX per-source VM parameters need an initialized runtime and finite scalar")
+	}
+	let given = _bits(x)<<32|(for_all ? 256 : 0)|long(slot)
+	let place = s.now[PLACE]
+	if place==CARD {
+		if _ask(s, ASK_PARAM, 0, given)==0 { return _refuse(s, "Metal VM parameter not supported by this GPU effect") }
+	} else if for_all {
+		for i in 0..s.count[0] { _ask(s, ASK_PARAM_OF, s.handles[(s.first[0]+i)%_MOST_HANDLES]<<2|place, given) }
+	}
+	s.values[slot] = x
+	_say(s, "")
+	return 1
+}
+
+fn named(s: Play, name: str, x: f32, for_all: bool) -> long {
+	for n in s.names {
+		if n.name!=name { continue }
+		if !graph_inputs.is_inside(x, n.low, n.high) { return _refuse(s, "out-of-range SpectraFX instance parameter '"+name+"'") }
+		return param(s, n.slot, x, for_all)
+	}
+	return _refuse(s, "unknown SpectraFX instance parameter '"+name+"'")
+}
+
+// Reads all sources before anything changes. False if one that is needed has nothing.
+fn _read_sources(s: Play, next: [f32]) -> bool {
+	for i in 0..len(s.sources) {
+		let x = _ask(s, ASK_SAMPLE, i, 0)
+		s.given[i] = x>>32!=0 ? gpu.number(x) : gpu.number(_NO_NUMBER)
+	}
+	let missing = graph_inputs.take(s.rows, s.given, next, s.counts)
+	for i in 0..3 { s.now[FOUND+i] = s.counts[i] }
+	if missing<0 { return true }
+	_say(s, "SpectraFX dataInterfaces: required provider/channel or value unavailable for '"+s.names[s.sources[missing]].name+"'")
+	return false
+}
+
+// If one is refused, those before it get their old numbers back, and the burst does not start.
+fn _use_sources(s: Play) -> bool {
+	if len(s.sources)==0 { return true }
+	let old = slice(s.values, 0, _SLOTS)
+	let next = slice(s.values, 0, _SLOTS)
+	if !_read_sources(s, next) { return false }
+	for i in 0..len(s.sources) {
+		let slot = s.names[s.sources[i]].slot
+		if param(s, slot, next[slot], false)!=0 { continue }
+		for k in 0..i {
+			let before = s.names[s.sources[k]].slot
+			param(s, before, old[before], false)
+		}
+		_say(s, "SpectraFX dataInterfaces: backend rejected parameter '"+s.names[s.sources[i]].name+"': Metal VM parameter not supported by this GPU effect")
+		return false
+	}
+	return true
+}
+
+fn burst(s: Play) -> long {
+	if s.now[READY]==0 { return 0 }
+	var is_ready = false
+	for _ in 0..1 { is_ready = _use_sources(s) }
+	if !is_ready { return 0 }
+	let place = s.now[PLACE]
+	if place==CARD { return _ask(s, ASK_CARD, CARD_BURST, 0) }
+	let handle = gpu.data_at(s.host, ASK_PLAY, place, s.effect, _float_at(s.values, 0), 4*_SLOTS)
+	if handle==0 { return 0 }
+	_keep(s, handle)
+	return 1
+}
+
+// ---- pictures. The owner of a shared world looks, steps and draws once for all.
+
+// What the card or the particle system does if it is this graph's own.
+fn _own(s: Play, of_card, of_cpu: int) {
+	if s.now[READY]==0||s.now[PLACE]==WORLD { return }
+	if s.now[PLACE]==CARD { _ask(s, ASK_CARD, of_card, 0) } else { _ask(s, ASK_CPU, of_cpu, 0) }
+}
+
+fn _on_card(s: Play, what: int) -> long {
+	let done = _ask(s, ASK_CARD, what, 0)
+	s.now[BACKEND] = _ask(s, ASK_CARD, CARD_BACKEND, 0)
+	s.now[READY] = _ask(s, ASK_CARD, CARD_READY, 0)
+	if done==0 { _ask(s, ASK_CARD_FAULT, 0, 0) }
+	return done
+}
+
+fn step(s: Play) -> long {
+	if s.now[READY]==0 { return 0 }
+	if s.now[PLACE]==CARD { return _on_card(s, CARD_STEP) }
+	if s.now[PLACE]==CPU { _ask(s, ASK_CPU, CPU_STEP, 0) }
+	return 1
+}
+
+fn _has_card(s: Play) -> bool = s.now[READY]!=0&&s.now[PLACE]==CARD&&_ask(s, ASK_CARD, CARD_ACTIVE, 0)!=0
+
+fn step_gas(s: Play) -> long {
+	if !_has_card(s) { return _refuse(s, "Particle volume coupling requires dedicated GPU runtime") }
+	let done = _on_card(s, CARD_STEP_GAS)
+	if done!=0 { _say(s, "") }
+	return done
+}
+
+fn seed(s: Play, x: long) -> long {
+	if s.now[READY]==0||s.now[PLACE]!=CPU { return _refuse(s, "Deterministic replay seed requires a dedicated CPU ParticleSystem") }
+	_ask(s, ASK_CPU, CPU_SEED, x)
+	_forget(s, false)
+	_say(s, "")
+	return 1
+}
+
+fn _seed_card(s: Play, what: int, x: long, why: str) -> long {
+	if !_has_card(s) { return _refuse(s, why) }
+	if _ask(s, ASK_CARD, what, x)==0 {
+		_ask(s, ASK_CARD_FAULT, 0, 0)
+		return 0
+	}
+	_say(s, "")
+	return 1
+}
+
+// Only this graph's particles: those of others in a shared world stay.
+fn clear(s: Play) {
+	if s.now[READY]==0 { return }
+	if s.now[PLACE]!=CARD { _forget(s, s.now[PLACE]==WORLD) }
+	_own(s, CARD_CLEAR, CPU_CLEAR)
+}
+
+// ---- C
+
+extern fn _byte_at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+fn _text(at: ptr, n: long) -> str {
+	let v: [u8] = array(int(n), 0)
+	if n>0 { _bring(_byte_at(v, 0), at, n) }
+	return str(v)
+}
+
+// `at`: slot, lowest and highest number for each name; the names have a line end each.
+fn _names(s: Play, at: ptr, names: str) {
+	let all = split(names, "\n")
+	let v: [f32] = array(3*len(all), 0.0)
+	_bring(_float_at(v, 0), at, 12*long(len(all)-1))
+	for i in 0..len(all)-1 { push(s.names, Named { name: all[i], slot: int(v[3*i]), low: v[3*i+1], high: v[3*i+2] }) }
+}
+
+// Rows of graph_inputs.fdg, and then which name each has.
+fn _sources(s: Play, at: ptr, count: int) {
+	let v: [f32] = array((graph_inputs.TAKE+1)*count, 0.0)
+	_bring(_float_at(v, 0), at, 4*long(len(v)))
+	for i in 0..graph_inputs.TAKE*count { push(s.rows, v[i]) }
+	for i in 0..count {
+		push(s.sources, int(v[graph_inputs.TAKE*count+i]))
+		push(s.given, 0.0)
+	}
+}
+
+// What an operation makes and does not keep is freed in rounds.
+fn operate(s: Play, what: PlayDo, a, b: long, at, text: ptr) -> long {
+	match what {
+		FACTS => { return gpu.address(_long_at(s.now, 0)) }
+		END => { end(s) }
+		START => { return start(s, int(a), int(b)) }
+		START_SHARED => { return start_shared(s, int(a)) }
+		NAMES => { _names(s, at, _text(text, a)) }
+		SOURCES => { _sources(s, at, int(a)) }
+		BURST => { return burst(s) }
+		_ => {
+			var r: long = 0
+			for _ in 0..1 { r = _often(s, what, a, b, text) }
+			return r
+		}
+	}
+	return 0
+}
+
+fn _often(s: Play, what: PlayDo, a, b: long, text: ptr) -> long {
+	match what {
+		PARAM => { return param(s, a>=_SLOTS ? _SLOTS : int(a), gpu.number(b), b>>32&1!=0) }
+		NAMED => { return named(s, _text(text, a), gpu.number(b), b>>32&1!=0) }
+		VIEW => { _own(s, CARD_VIEW, CPU_VIEW) }
+		STEP => { return step(s) }
+		STEP_GAS => { return step_gas(s) }
+		DRAW => { _own(s, CARD_DRAW, CPU_DRAW) }
+		SEED => { return seed(s, a) }
+		CARD_PLACES => { return _seed_card(s, CARD_SEED, a, "GPU allocation seed requires dedicated active Metal emitter") }
+		CARD_LOOKS => { return _seed_card(s, CARD_LOOK_SEED, a, "GPU shader seed requires dedicated active Metal emitter") }
+		CLEAR => { clear(s) }
+		_ => {}
+	}
+	return 0
+}

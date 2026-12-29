@@ -6,13 +6,12 @@
 #include "engine/world/TerraWeaveCavernsSdfSpatialIndex.h"
 #include "engine/world/TerraWeaveCavernsRaycast.h"
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include "engine/core/FixedMath.h"
 #include <stdexcept>
 #include <utility>
@@ -34,10 +33,6 @@ struct CaveAgentProfile {
     int32_t sampleCm=25;
     uint32_t areaMask=0xffffffffu;
 };
-// Whether a body with chart Y up stands free in the air of the caves and has ground below (engine/fledge/cave_index.fdg).
-struct CaveStand {bool clear=false,floor=false;};
-CaveStand caveStand(const CaveSnapshotSpatialIndex& caves,PointCm p,const CaveAgentProfile& agent);
-bool caveHasFloor(const CaveSnapshotSpatialIndex& caves,PointCm p,const CaveAgentProfile& agent);
 struct CaveNavigationCell {
     PointCm centre{};
     bool traversable=false;
@@ -46,6 +41,14 @@ struct CaveNavigationCell {
     uint16_t area=0;
     uint32_t cost=10;  // integer solver cost; never negative
 };
+struct CaveGraphGrid {
+    PointCm origin{};
+    uint32_t width=1,height=1,depth=1;
+    int32_t cellCm=100;
+    uint32_t maxCells=65536;
+};
+// Cells around the two ends of a way, `margin` cells more on each side, inside of the world. Width 0: they are more than `most`.
+CaveGraphGrid caveGridBetween(PointCm a,PointCm b,int32_t cellCm,int32_t margin,uint32_t most);
 struct CaveNavigationChange {
     uint64_t fromRevision=0,toRevision=0;
     CaveDirtyBounds bounds{}; // half-open, with caller-provided halo
@@ -90,30 +93,10 @@ public:
     bool orientedGround(const CaveAgentProfile& agent)const noexcept{
         return agent.traversal==CaveTraversal::Ground&&bool(callbacks_.groundUp);
     }
-    bool chartYCompatible(PointCm p,const CaveAgentProfile& agent)const{
-        if(!inBounds(p))return false;
-        if(!orientedGround(agent))return true;
-        const auto basis=groundBasis(p);
-        return basis&&basis->up.y>=Real::fromRatio(99,100);
-    }
-    bool residentSegment(PointCm a,PointCm b,const CaveAgentProfile& agent)const {
-        validateProfile(agent);
-        if(!inBounds(a)||!inBounds(b))return false;
-        if(!residency_)return true;
-        const int64_t r=agent.radiusCm;
-        if(orientedGround(agent)){
-            // Rotation-independent bounding cube encloses the sampled
-            // square cross section and support ray, even as up varies.
-            const int64_t reach=std::max(agent.heightCm,agent.groundProbeCm)+2*r;
-            const PointCm lo{std::min(a.x,b.x)-reach,std::min(a.y,b.y)-reach,std::min(a.z,b.z)-reach};
-            const PointCm hi{std::max(a.x,b.x)+reach,std::max(a.y,b.y)+reach,std::max(a.z,b.z)+reach};
-            return inBounds(lo)&&inBounds(hi)&&residency_(lo,hi);
-        }
-        const int64_t support=agent.traversal==CaveTraversal::Ground?agent.groundProbeCm:0;
-        const PointCm lo{std::min(a.x,b.x)-r,std::min(a.y,b.y)-support,std::min(a.z,b.z)-r};
-        const PointCm hi{std::max(a.x,b.x)+r,std::max(a.y,b.y)+agent.heightCm,std::max(a.z,b.z)+r};
-        return inBounds(lo)&&inBounds(hi)&&residency_(lo,hi);
-    }
+    // The rules of a place and of a step are in engine/fledge/cave_walk.fdg; CaveWalk.cpp asks the callbacks for it.
+    bool chartYCompatible(PointCm p,const CaveAgentProfile& agent)const;
+    // Whether all that a body needs from a to b is loaded.
+    bool residentSegment(PointCm a,PointCm b,const CaveAgentProfile& agent)const;
     static void validateProfile(CaveAgentProfile p) {
         if(p.radiusCm<0||p.radiusCm>10000||
            p.heightCm<1||p.heightCm>10000||
@@ -122,162 +105,24 @@ public:
            p.sampleCm<1||p.sampleCm>1000)
             throw std::invalid_argument("Caverns agent profile");
     }
-    // Uses the exact same sign convention as mesh/raycast: positive=air.
-    // This intentionally uses a conservative cross-sectional sample stencil
-    // rather than an unchecked centre-only occupancy test.
-    bool clearAt(PointCm p,const CaveAgentProfile& agent)const {
-        validateProfile(agent);
-        if(!residentSegment(p,p,agent))return false;
-        if(!orientedGround(agent))return caveStand(*index_,p,agent).clear;
-        const int64_t r=agent.radiusCm;
-        constexpr std::array<std::pair<int32_t,int32_t>,9> stencil{{
-            {0,0},{1,0},{-1,0},{0,1},{0,-1},
-            {1,1},{1,-1},{-1,1},{-1,-1}
-        }};
-        const auto basis=groundBasis(p);
-        if(!basis)return false;
-        const auto check=[&](int64_t y)->bool {
-            for(const auto& [dx,dz]:stencil) {
-                // Diagonal samples are conservative (at square corners).
-                const PointCm s=offset(p,*basis,r*dx,y-p.y,r*dz);
-                if(!inBounds(s)||index_->field(s)<=0)return false;
-            }
-            return true;
-        };
-        const int32_t increment=agent.sampleCm;
-        if(!check(p.y))return false;
-        const int64_t top=p.y+agent.heightCm;
-        for(int64_t y=p.y+increment;y<top;y+=increment)
-            if(!check(y))return false;
-        return check(top);
-    }
-    bool hasSupport(PointCm p,const CaveAgentProfile& agent)const {
-        validateProfile(agent);
-        // Ground requires a solid voxel/surface below the actor footprint.
-        // A flying/swimming actor is handled by a separate traversal policy.
-        if(!inBounds(p))return false;
-        const auto allowed=[&]{return !callbacks_.groundSupportAllowed||callbacks_.groundSupportAllowed(p);};
-        if(!orientedGround(agent))return allowed()&&caveHasFloor(*index_,p,agent);
-        if(!residentSegment(p,p,agent)||index_->field(p)<=0||!allowed())return false;
-        const auto basis=groundBasis(p);
-        if(!basis)return false;
-        for(int32_t depth=agent.sampleCm;depth<=agent.groundProbeCm;
-            depth+=agent.sampleCm) {
-            const PointCm down=offset(p,*basis,0,-depth,0);
-            if(inBounds(down)&&index_->field(down)<=0)return true;
-            if(agent.groundProbeCm-depth<agent.sampleCm)break;
-        }
-        return false;
-    }
-    CaveNavigationCell sample(PointCm p,const CaveAgentProfile& agent)const {
-        CaveNavigationCell out;out.centre=p;
-        if(orientedGround(agent)){
-            out.traversable=clearAt(p,agent);
-            out.hasFloor=out.traversable&&hasSupport(p,agent);
-        }else if(residentSegment(p,p,agent)){
-            const auto stand=caveStand(*index_,p,agent);
-            out.traversable=stand.clear;
-            out.hasFloor=stand.clear&&stand.floor&&
-                (!callbacks_.groundSupportAllowed||callbacks_.groundSupportAllowed(p));
-        }
-        if(!out.traversable)return out;
-        out.flooded=callbacks_.submerged&&callbacks_.submerged(p);
-        out.area=callbacks_.areaAt?callbacks_.areaAt(p):uint16_t(0);
-        const uint32_t cost=callbacks_.traversalCost
-            ?callbacks_.traversalCost(p,agent.traversal):10u;
-        out.cost=std::max(1u,cost);
-        switch(agent.traversal){
-        case CaveTraversal::Ground:out.traversable=out.hasFloor;break;
-        case CaveTraversal::Swimming:out.traversable=out.flooded;break;
-        case CaveTraversal::Flying:break;
-        case CaveTraversal::Climbing:
-            out.traversable=callbacks_.climbable &&
-                callbacks_.climbable(p,{p.x,p.y-agent.sampleCm,p.z});
-            break;
-        case CaveTraversal::Custom:break;
-        }
-        out.traversable=out.traversable&&out.area<32&&
-            (agent.areaMask&(1u<<out.area))!=0;
-        return out;
-    }
+    // Whether a body is free of walls, and whether ground below carries it: nine lines along its height, one down.
+    bool clearAt(PointCm p,const CaveAgentProfile& agent)const;
+    bool hasSupport(PointCm p,const CaveAgentProfile& agent)const;
+    CaveNavigationCell sample(PointCm p,const CaveAgentProfile& agent)const;
     // Strict directed edge legality. Asymmetric costs/one-way links are
     // allowed by custom algorithms but require the caller's own policy.
-    bool canTraverse(PointCm a,PointCm b,
-                     const CaveAgentProfile& agent,bool requireChartY=false)const {
-        if(!residentSegment(a,b,agent))return false;
-        if(agent.traversal==CaveTraversal::Custom&&callbacks_.customLink &&
-           !callbacks_.customLink(a,b,agent))
-            return false;
-        const auto from=sample(a,agent),to=sample(b,agent);
-        if(!from.traversable||!to.traversable)return false;
-        if(requireChartY&&(!chartYCompatible(a,agent)||!chartYCompatible(b,agent)))return false;
-        if(agent.traversal==CaveTraversal::Ground&&!orientedGround(agent)&&
-           absDelta(a.y,b.y)>uint64_t(agent.maxStepCm))return false;
-        if(orientedGround(agent)&&!groundStep(a,b,agent))return false;
-        // Avoid tunnelling through narrow walls/ceilings between free cells.
-        const int64_t maxDelta=int64_t(std::max({
-            absDelta(a.x,b.x),absDelta(a.y,b.y),absDelta(a.z,b.z)}));
-        const int64_t steps=std::max<int64_t>(1,
-            (maxDelta+agent.sampleCm-1)/agent.sampleCm);
-        if(steps>65536)return false; // bounded query, fail closed
-        for(int64_t i=1;i<steps;++i) {
-            const PointCm midpoint{
-                a.x+(b.x-a.x)*i/steps,
-                a.y+(b.y-a.y)*i/steps,
-                a.z+(b.z-a.z)*i/steps};
-            if(!sample(midpoint,agent).traversable||
-               (requireChartY&&!chartYCompatible(midpoint,agent)))return false;
-            if(orientedGround(agent)&&!groundStep(a,b,agent,midpoint))return false;
-        }
-        return true;
-    }
+    bool canTraverse(PointCm a,PointCm b,const CaveAgentProfile& agent,bool requireChartY=false)const;
+    // Whether each part of a way from start over the points to goal can be taken; false also for more than 1048576 places to look at.
+    bool holdsWay(PointCm start,PointCm goal,const std::vector<PointCm>& way,const CaveAgentProfile& agent,bool requireChartY=false)const;
+    // The floors of a column from low to high, each step: the lowest height of a piece where the body may be, and its area.
+    // One more than `most` says that there are too many.
+    std::vector<std::pair<int64_t,uint16_t>> floors(int64_t x,int64_t z,int64_t low,int64_t high,int32_t step,uint32_t most,const CaveAgentProfile& agent)const;
+    // Steps to the cells next to one, in -X,+X,-Y,+Y,-Z,+Z order: `out` gets pairs of cell and cost.
+    int32_t steps(const CaveGraphGrid& grid,uint32_t cell,const CaveAgentProfile& agent,std::span<int32_t,12> out)const;
+    // Steps from one block of cells to another: cell, cell, cost.
+    std::vector<int32_t> gates(const CaveGraphGrid& grid,uint32_t block,const CaveAgentProfile& agent)const;
 private:
-    struct GroundBasis{Vec3 right,up,back;};
-    std::optional<GroundBasis> groundBasis(PointCm p)const{
-        if(!inBounds(p)||!callbacks_.groundUp)return {};
-        if(residency_&&!residency_(p,p))return {};
-        const auto up=callbacks_.groundUp(p);
-        if(!up)return {};
-        const auto one=Real::fromInt(1);
-        const auto tol=Real::fromRatio(1,128);
-        for(auto c:{up->x,up->y,up->z})if(c>one+tol||c< -one-tol)return {};
-        if(fxAbs(up->lengthSq()-one)>tol)return {};
-        const Vec3 axis=fxAbs(up->x)<Real::fromRatio(7,8)?
-            Vec3{one,Real{},Real{}}:Vec3{Real{},Real{},one};
-        auto right=fxNormalize(axis-*up*axis.dot(*up));
-        const auto back=fxNormalize(fxCross(right,*up));
-        right=fxNormalize(fxCross(*up,back));
-        if(fxAbs(right.lengthSq()-one)>tol||fxAbs(back.lengthSq()-one)>tol||
-           fxAbs(right.dot(*up))>tol||fxAbs(back.dot(*up))>tol||fxAbs(right.dot(back))>tol)return {};
-        return GroundBasis{right,*up,back};
-    }
-    static PointCm offset(PointCm p,const GroundBasis& b,int64_t x,int64_t y,int64_t z){
-        // Centimetres times bounded Q16 unit vectors, round symmetrically.
-        const auto cm=[](int64_t n){return (n+(n<0?-kQ16One/2:kQ16One/2))/kQ16One;};
-        return {p.x+cm(x*q16(b.right.x)+y*q16(b.up.x)+z*q16(b.back.x)),
-                p.y+cm(x*q16(b.right.y)+y*q16(b.up.y)+z*q16(b.back.y)),
-                p.z+cm(x*q16(b.right.z)+y*q16(b.up.z)+z*q16(b.back.z))};
-    }
-    bool groundStep(PointCm a,PointCm b,const CaveAgentProfile& agent,
-                    std::optional<PointCm> at={})const{
-        const auto within=[&](PointCm p){
-            const auto basis=groundBasis(p);
-            if(!basis)return false;
-            const int64_t delta=(b.x-a.x)*q16(basis->up.x)+
-                (b.y-a.y)*q16(basis->up.y)+(b.z-a.z)*q16(basis->up.z);
-            const int64_t limit=int64_t(agent.maxStepCm)*kQ16One;
-            return delta>=-limit&&delta<=limit;
-        };
-        return at?within(*at):within(a)&&within(b);
-    }
-    static bool inBounds(PointCm p)noexcept{
-        return p.x>=-kLimitCm&&p.x<=kLimitCm&&
-               p.y>=-kLimitCm&&p.y<=kLimitCm&&
-               p.z>=-kLimitCm&&p.z<=kLimitCm;
-    }
-    static uint64_t absDelta(int64_t a,int64_t b)noexcept{
-        return uint64_t(a>b?a-b:b-a);
-    }
+    template<class Call>auto walk(const CaveAgentProfile& agent,Call call)const;
     std::shared_ptr<const CaveSnapshotSpatialIndex> index_;
     CaveNavigationCallbacks callbacks_;
     uint64_t environmentRevision_=0;
