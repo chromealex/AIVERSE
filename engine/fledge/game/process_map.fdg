@@ -1,0 +1,117 @@
+// Temporary map plan. Only ECS pools survive installation.
+use ecs_world as world
+use game/pools
+use game_rows as rows
+use process_forms as forms
+use game_data as data
+
+struct Item {
+	entity: pools.Entity
+	kind: str
+	config: data.Node
+	links: {str:pools.Entity}
+}
+
+fn integer(cfg: data.Node,key: str) -> long = long(data.member(cfg,key).text)
+fn flag(cfg: data.Node,key: str) -> bool = data.member(cfg,key).text=="true"
+
+struct Plan {
+	items: [Item]
+	flags: {str:bool}
+}
+
+let _limits: {str:int} = {
+	"EchoZone":4096,"EchoPortal":16384,"EchoEmitter":256,"EchoReceiver":4096,
+	"FractureMember":16384,"FractureBond":65536,
+	"AetherGasCell":8192,"AetherDuct":32768,"AetherFlux":8192,
+	"MorphNode":4096,"MorphSpring":16384,"MorphForce":8192,
+	"CrowdAgent":2048,"CrowdSlot":4096,"CrowdPreference":2048,
+	"ImprintCell":8192,"ImprintLink":32768,"ImprintDeposit":8192,"ImprintTracker":8192,
+	"CircuitNode":4096,"CircuitWire":16384,"CircuitGate":8192,"CircuitSwitch":8192,"CircuitDevice":8192,
+	"GranularField":16,"GranularSource":4096,
+	"EvolveRegion":8192,"EvolvePressure":16384,
+	"SocietyPerson":8192,"SocietyContact":32768,"SocietyMessage":8192,"SocietyNpcTrigger":16384
+}
+
+fn _suite(config: data.Node) -> {str:bool}! {
+	if config.kind!=data.OBJECT { fail("World Processes suite config must be an object") }
+	let flags = {"morph":false,"crowd":false,"imprint":false,"circuit":false,"granular":false,
+		"evolve":false,"society":false,"morphGravity":false,"aetherStratification":false,"crowdGravitySupport":false}
+	for key in config.names {
+		if data.member(config,key).kind!=data.TRUTH { fail("World Processes suite flag must be Boolean: "+key) }
+		if !has(flags,key) { fail("Unknown World Processes suite flag: "+key) }
+		flags[key] = flag(config,key)
+	}
+	if flags["morphGravity"] { flags["morph"] = true }
+	if flags["crowdGravitySupport"] { flags["crowd"] = true }
+	return flags
+}
+
+fn _validate(kind: str,cfg: data.Node) -> ! {
+	let doc = rows.read(data.bytes_of(data.write(cfg)))?
+	let error = forms.wrong_with(kind,doc,rows.At {row:0})
+	if error!="" { fail("World Processes "+kind+": "+error) }
+}
+
+fn _enable(plan: Plan,kind: str,cfg: data.Node) {
+	if kind=="MorphNode"&&data.has_name(cfg,"gravityImpulseMilli") { plan.flags["morphGravity"] = true }
+	for key in ["Morph","Crowd","Imprint","Circuit","Granular","Evolve","Society"] {
+		if starts_with(kind,key) { plan.flags[lower(key)] = true }
+	}
+}
+
+// The host supplies existing component ownership. No registration or mutation
+// until every authored reference, including those on disabled links, resolves.
+fn prepare(living: world.Entities,map_,config: data.Node,placed: [pools.Entity],owns: fn(pools.Entity,str)->bool) -> Plan! {
+	let plan = Plan {items:[],flags:_suite(config)?}
+	let entities = data.member(map_,"entities")
+	if entities.kind!=data.LIST {
+		if len(placed)>0 { fail("World Processes: map.entities missing") }
+		return plan
+	}
+	if len(entities.items)!=len(placed) { fail("World Processes: map ECS placement count mismatch") }
+	let ids: {str:int} = {}
+	let counts: {str:int} = {}
+	var repeated = false
+	var linked = false
+	for i in 0..len(placed) {
+		let obj = entities.items[i]
+		let id = data.text_in(obj,"id","")
+		if id!="" {
+			if has(ids,id) { repeated = true }
+			ids[id] = i
+		}
+		let components = data.member(obj,"components")
+		if components.kind!=data.OBJECT { continue }
+		for kind in components.names {
+			let group = forms.group_of(kind)
+			if group==forms.NO_FORM { continue }
+			if !pools.alive(living,placed[i]) { fail("World Processes: component on unspawned entity") }
+			let cfg = data.member(components,kind)
+			_validate(kind,cfg)?
+			if owns(placed[i],kind) { fail("World Processes: duplicate component owner") }
+			if kind=="EvolveArea"&&!data.has_name(components,"EvolveRegion") { fail("World Processes: EvolveArea requires EvolveRegion on same entity") }
+			counts[kind] = get(counts,kind,0)+1
+			if has(_limits,kind)&&counts[kind]>_limits[kind] { fail("World Processes: map component budget exceeded") }
+			if group==forms.LINKED||group==forms.EXTENDED_LINKS { linked = true }
+			_enable(plan,kind,cfg)
+			push(plan.items,Item {entity:placed[i],kind,config:cfg,links:{}})
+		}
+	}
+	if repeated&&linked { fail("World Processes: ambiguous duplicate map entity ID") }
+	for item in plan.items {
+		for f in forms.fields_of(item.kind) {
+			if f.kind!=forms.LINK { continue }
+			let id = data.text_in(item.config,f.name,"")
+			if id=="" { continue }
+			if !has(ids,id)||!pools.alive(living,placed[ids[id]]) { fail("World Processes: stale map entity ref "+id) }
+			let i = ids[id]
+			let target = placed[i]
+			if f.target!="Entity"&&!owns(target,f.target)&&!data.has_name(data.member(entities.items[i],"components"),f.target) {
+				fail("World Processes: incompatible target "+id)
+			}
+			item.links[f.name] = target
+		}
+	}
+	return plan
+}

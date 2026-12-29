@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_map.fdg",
+    "tests/fledge/modules/process_map_test.fdg",
+    "docs/agent-handoffs/fledge-core-process-map.md",
     "tests/fledge/modules/sample_projects_test.fdg",
     "docs/agent-handoffs/fledge-core-sample-projects.md",
     "engine/fledge/game/selection_rules.fdg",
