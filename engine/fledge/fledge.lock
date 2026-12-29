@@ -13,6 +13,7 @@ graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@
 zstd = { spec = "git+https://github.com/chromealex/fledge dir:packages/zstd@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "zstd" }
 navigation = { spec = "git+https://github.com/chromealex/fledge dir:packages/navigation@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "navigation" }
 spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:3cfffd1fd2b2a337f6003443d8f97cb34f64fd33", id = "spatial" }
+planning = { spec = "git+https://github.com/chromealex/fledge dir:packages/planning@ref:9d3479dc57961751a0c9cf64a3db8c70620242bb", id = "planning" }
 
 [[package]]
 id = "decimate"
@@ -101,3 +102,11 @@ source = "git+https://github.com/chromealex/fledge"
 path = "packages/spatial"
 rev = "3cfffd1fd2b2a337f6003443d8f97cb34f64fd33"
 hash = "sha256-3845e2eb2443959ec2582ee9c074a3678f614d3dbf3c0593fa5dc1f2b3ee7e8a"
+
+[[package]]
+id = "planning"
+name = "planning"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/planning"
+rev = "9d3479dc57961751a0c9cf64a3db8c70620242bb"
+hash = "sha256-c77cebd2d3d00fcb37a72c7d684cee0442a7e699ded642ecaf04f0cabe1d7482"

@@ -1,0 +1,515 @@
+// GLSL to SPIR-V for Vulkan, with glslang (third_party/glslang) through its C interface. Every program is compiled once for each folder
+// of compiled ones: they lie there under the hash of their text.
+use c
+use fs
+use vk
+use vulkan/shader_names as names
+use vulkan/state as s
+
+enum ShaderOp {
+	FOLDER // `a`: where compiled programs are kept, "" for nowhere
+	PROGRAM // vertex text `a` and fragment text `b`; row[0]: for a linear target
+	COMPUTE // text `a`; row[0]: a COMPUTE_*
+}
+
+const COMPUTE_WHOLE = 0 // the text has its #version
+const COMPUTE_BODY = 1
+const COMPUTE_RAYS = 2 // the same with ray queries
+
+// What a row holds after a call. The words of a program stay for good, those of a compute shader and every message belong to the
+// caller, who gives them to free().
+const ROW_VERTEX = 0 // or of compute
+const ROW_VERTEX_BYTES = 1
+const ROW_FRAGMENT = 2
+const ROW_FRAGMENT_BYTES = 3
+const ROW_SHADOW = 4 // a bit for each texture that is read with a comparison
+const ROW_ERROR = 5
+
+const FORMAT = 1 // of the files; change it when the translation or the compiler gives other words
+const FILE_MAGIC = 0x41565350
+const SPIRV_MAGIC = 0x07230203
+const FILE_HEAD = 16
+const MOST_WORDS = 1<<24
+const LEAST_WORDS = 5 // the head of SPIR-V
+const MOST_COMPILERS = 4 // at a time: each takes tens of megabytes
+
+// The body `text` as GLSL for Vulkan, a text of C that stays until the next one of its stage on the thread. Bits of the number `shadow`
+// points to are set.
+struct Host {
+	translate: fn(str, bool, bool, ptr) -> ptr // text, vertex, linear, shadow
+	say: fn(str)
+}
+
+// What all threads share is memory of C: chains of programs, which are never freed, and the text of the folder. `gate` stands before it.
+struct _Shaders {
+	host: Host
+	gate: mutex[int]
+	shared: ptr // CHAINS pointers and the folder
+	turn: atomic
+	compilers: [mutex[int]]
+	optimize: bool
+}
+
+const CHAINS = 1024
+const FOLDER = CHAINS // its place in `shared`
+// A program: the numbers of its row, then these, 8 bytes each.
+const NEXT = 6
+const KEY = 7
+const PROGRAM_BYTES = 64
+
+// ---- the C interface of glslang (third_party/glslang/glslang/Include/glslang_c_interface.h)
+
+const STAGE_VERTEX = 0
+const STAGE_FRAGMENT = 4
+const STAGE_COMPUTE = 5
+const SOURCE_GLSL = 1
+const CLIENT_VULKAN = 1
+const VULKAN_1_1 = 1<<22|1<<12
+const TARGET_SPIRV = 1
+const SPIRV_1_3 = 1<<16|3<<8
+const SPIRV_1_4 = 1<<16|4<<8
+const RULES = 1<<3|1<<4 // of SPIR-V and of Vulkan
+const AUTO_LOCATIONS = 1<<1
+
+// Offsets in glslang_input_t.
+const INPUT_BYTES = 96
+const IN_VERSION = 8 // of 4 bytes
+const IN_MESSAGES = 12
+const IN_CODE = 3 // of 8 bytes
+const IN_RESOURCE = 7
+// glslang_spv_options_t: 11 bools and 3 texts.
+const OPTIONS_BYTES = 40
+
+extern fn initialize() -> int = "glslang_initialize_process"
+extern fn default_resource() -> ptr = "glslang_default_resource"
+extern fn shader_create(input: ptr) -> ptr = "glslang_shader_create"
+extern fn shader_delete(shader: ptr) = "glslang_shader_delete"
+extern fn shader_options(shader: ptr, options: int) = "glslang_shader_set_options"
+extern fn shader_code(shader, code: ptr) = "glslang_shader_set_preprocessed_code"
+extern fn shader_parse(shader, input: ptr) -> int = "glslang_shader_parse"
+extern fn shader_log(shader: ptr) -> str = "glslang_shader_get_info_log"
+extern fn program_create() -> ptr = "glslang_program_create"
+extern fn program_delete(program: ptr) = "glslang_program_delete"
+extern fn program_add(program, shader: ptr) = "glslang_program_add_shader"
+extern fn program_link(program: ptr, messages: int) -> int = "glslang_program_link"
+extern fn program_log(program: ptr) -> str = "glslang_program_get_info_log"
+extern fn program_map(program, resolver, mapper: ptr) -> int = "glslang_program_map_io_with_resolver_and_mapper"
+extern fn program_words(program: ptr, stage: int, options: ptr) = "glslang_program_SPIRV_generate_with_options"
+extern fn words_count(program: ptr) -> long = "glslang_program_SPIRV_get_size"
+extern fn words_at(program: ptr) -> ptr = "glslang_program_SPIRV_get_ptr"
+extern fn mapper_create() -> ptr = "glslang_glsl_mapper_create"
+extern fn mapper_delete(mapper: ptr) = "glslang_glsl_mapper_delete"
+extern fn resolver_create(program: ptr, stage: int) -> ptr = "glslang_glsl_resolver_create"
+extern fn resolver_delete(resolver: ptr) = "glslang_glsl_resolver_delete"
+
+extern fn getenv(name: str) -> str
+extern fn copy_memory(to, from: ptr, n: long) -> ptr = "memcpy"
+extern fn copy_text(to: ptr, from: str, n: long) -> ptr = "memcpy"
+extern fn open_file(path: str, mode: str) -> ptr = "fopen"
+extern fn read_items(to: ptr, size, n: long, file: ptr) -> long = "fread"
+extern fn write_items(from: ptr, size, n: long, file: ptr) -> long = "fwrite"
+extern fn write_text(from: str, size, n: long, file: ptr) -> long = "fwrite"
+extern fn close_file(file: ptr) -> int = "fclose"
+extern fn remove_file(path: str) -> int = "remove"
+extern fn rename_file(from: str, to: str) -> int = "rename"
+
+// ---- names
+
+fn _program_key(a, b: str, linear: bool) -> u64 {
+	return names.ended(names.mixed(names.ended(names.mixed(names.START, a), 0xff), b), 0xff)^(linear ? u64(1) : u64(2))
+}
+
+fn _file(folder: str, key: u64, kind: str) -> str {
+	return folder=="" ? "" : $"{folder}/{names.hex(key)}-{FORMAT}{kind}.spvc"
+}
+
+// ---- rows and memory of C
+
+fn _text(t: str) -> ptr {
+	let p = c.alloc(long(len(t))+1)
+	copy_text(p, t, long(len(t)))
+	return p
+}
+
+fn _fail(row: ptr, why: str) {
+	vk.set_ptr_at(row, ROW_ERROR, _text(why))
+}
+
+fn _failed(row: ptr) -> bool {
+	return s.at(row, ROW_ERROR)!=0
+}
+
+// ---- files of compiled programs: FILE_MAGIC, the counts of words of the stages, the bits of ROW_SHADOW and the words
+
+fn _load(path: str, row: ptr, stages: int) -> bool {
+	if path=="" { return false }
+	let file = open_file(path, "rb")
+	if vk.is_null(file) { return false }
+	let head = c.alloc(FILE_HEAD)
+	var ok = read_items(head, 4, 4, file)==4&&vk.u32_at(head, 0)==FILE_MAGIC
+	let shadow = vk.u32_at(head, 3)
+	let counts = [vk.u32_at(head, 1), vk.u32_at(head, 2)]
+	c.free(head)
+	for k in 0..2 {
+		if k<stages {
+			ok = ok&&counts[k]>=LEAST_WORDS&&counts[k]<MOST_WORDS
+		} else { ok = ok&&counts[k]==0 }
+	}
+	for k in 0..stages {
+		if !ok { break }
+		let words = c.alloc(counts[k]*4)
+		vk.set_ptr_at(row, k*2, words)
+		s.put(row, k*2+1, counts[k]*4)
+		ok = read_items(words, 4, counts[k], file)==counts[k]&&vk.u32_at(words, 0)==SPIRV_MAGIC
+	}
+	close_file(file)
+	if ok {
+		s.put(row, ROW_SHADOW, shadow)
+		return true
+	}
+	for k in 0..stages { _drop_words(row, k) }
+	return false
+}
+
+fn _drop_words(row: ptr, k: int) {
+	c.free(vk.ptr_at(row, k*2))
+	s.put(row, k*2, 0)
+	s.put(row, k*2+1, 0)
+}
+
+// Under another name until it is whole: a second program may read or write the same one. The address of the row is the thread's own.
+fn _store(path: str, row: ptr) {
+	if path=="" { return }
+	let head = c.alloc(FILE_HEAD)
+	vk.set_ptr_at(head, 0, row)
+	let part = $"{path}.{names.hex(u64(vk.u64_at(head, 0)))}.tmp"
+	let file = open_file(part, "wb")
+	if !vk.is_null(file) {
+		vk.set_u32_at(head, 0, FILE_MAGIC)
+		vk.set_u32_at(head, 1, s.at(row, ROW_VERTEX_BYTES)/4)
+		vk.set_u32_at(head, 2, s.at(row, ROW_FRAGMENT_BYTES)/4)
+		vk.set_u32_at(head, 3, s.at(row, ROW_SHADOW))
+		var ok = write_items(head, 4, 4, file)==4
+		for k in 0..2 {
+			let n = s.at(row, k*2+1)
+			if n>0 { ok = write_items(vk.ptr_at(row, k*2), 1, n, file)==n&&ok }
+		}
+		ok = close_file(file)==0&&ok
+		if !ok||rename_file(part, path)!=0 {
+			if ok { // Windows does not rename over a file
+				remove_file(path)
+				ok = rename_file(part, path)==0
+			}
+			if !ok { remove_file(part) }
+		}
+	}
+	c.free(head)
+}
+
+// ---- recordings
+
+fn _write_text(path, text: str) {
+	let file = open_file(path, "wb")
+	if vk.is_null(file) { return }
+	write_text(text, 1, long(len(text)), file)
+	close_file(file)
+}
+
+fn _write_words(path: str, row: ptr, k: int) {
+	let file = open_file(path, "wb")
+	if vk.is_null(file) { return }
+	write_items(vk.ptr_at(row, k*2), 1, s.at(row, k*2+1), file)
+	close_file(file)
+}
+
+// NEMI_SHADER_CORPUS_DIR=<dir>: every program goes there as <hash>.<stage>.glsl and .spv (vert, frag, comp, rq): what the
+// translator to WGSL reads (tools/webgpu/wgsl_corpus.py, docs/webgpu.md).
+fn _record(text, stage: str, row: ptr, k: int) {
+	let dir = getenv("NEMI_SHADER_CORPUS_DIR")
+	if dir==""||s.at(row, k*2+1)==0 { return }
+	let base = $"{dir}/{names.hex(names.mixed(names.START, text))}.{stage}"
+	_write_text(base+".glsl", text)
+	_write_words(base+".spv", row, k)
+}
+
+// An empty file says which two stages belong together, so that the translator gives their varyings the same places.
+fn _record_pair(vertex, fragment: str) {
+	let dir = getenv("NEMI_SHADER_CORPUS_DIR")
+	if dir!="" { _write_text($"{dir}/{names.hex(names.mixed(names.START, vertex))}-{names.hex(names.mixed(names.START, fragment))}.pair", "") }
+}
+
+// The words in a file of SPIR-V as memory of C, or null.
+fn _words_in(path: str, size: long) -> ptr {
+	let file = open_file(path, "rb")
+	if vk.is_null(file) { return vk.null() }
+	let words = c.alloc(size)
+	let ok = size>=LEAST_WORDS*4&&read_items(words, 1, size, file)==size&&vk.u32_at(words, 0)==SPIRV_MAGIC
+	close_file(file)
+	if ok { return words }
+	c.free(words)
+	return vk.null()
+}
+
+fn _size(path: str) -> long {
+	if let file = fs.info(path) { return file.size/4*4 }
+	return 0
+}
+
+// NEMI_VK_SPV_DIR=<dir>, for experiments: the words of every program go there as <key>.vert.spv and <key>.frag.spv. When there are
+// <key>.vert.opt.spv and <key>.frag.opt.spv, made by spirv-opt -O for example, they are used instead.
+fn _exchange(a: _Shaders, key: u64, row: ptr) {
+	let dir = getenv("NEMI_VK_SPV_DIR")
+	if dir=="" { return }
+	let base = $"{dir}/{names.hex(key)}"
+	let stages = [".vert", ".frag"]
+	let sizes = [_size(base+".vert.opt.spv"), _size(base+".frag.opt.spv")]
+	if sizes[0]>0&&sizes[1]>0 {
+		let vertex = _words_in(base+".vert.opt.spv", sizes[0])
+		let fragment = _words_in(base+".frag.opt.spv", sizes[1])
+		if !vk.is_null(vertex)&&!vk.is_null(fragment) {
+			let was = $"{s.at(row, ROW_VERTEX_BYTES)/4}+{s.at(row, ROW_FRAGMENT_BYTES)/4}"
+			a.host.say($"[vk-spv] {names.hex(key)}: optimized SPIR-V ({sizes[0]/4}+{sizes[1]/4} words, was {was})")
+			_drop_words(row, 0)
+			_drop_words(row, 1)
+			vk.set_ptr_at(row, ROW_VERTEX, vertex)
+			s.put(row, ROW_VERTEX_BYTES, sizes[0])
+			vk.set_ptr_at(row, ROW_FRAGMENT, fragment)
+			s.put(row, ROW_FRAGMENT_BYTES, sizes[1])
+			return
+		}
+		c.free(vertex)
+		c.free(fragment)
+	}
+	for k in 0..2 { _write_words(base+stages[k]+".spv", row, k) }
+}
+
+fn _recording() -> bool {
+	return getenv("NEMI_VK_SPV_DIR")!=""||getenv("NEMI_SHADER_CORPUS_DIR")!=""
+}
+
+// ---- compiling
+
+// A shader of `code` after its text was read. The messages of glslang say what is wrong with it.
+fn _shader(input: ptr, stage: int, code: ptr, target, version: int) -> ptr {
+	let given = [SOURCE_GLSL, stage, CLIENT_VULKAN, VULKAN_1_1, TARGET_SPIRV, target, 0, 0, 100] // 100: the dialect, what VULKAN is
+	for k in 0..len(given) { vk.set_u32_at(input, k, long(given[k])) }
+	vk.set_ptr_at(input, IN_CODE, code)
+	vk.set_u32_at(input, IN_MESSAGES, RULES)
+	vk.set_ptr_at(input, IN_RESOURCE, default_resource())
+	let shader = shader_create(input)
+	shader_code(shader, code)
+	vk.set_u32_at(input, IN_VERSION, long(version)) // for a text without #version
+	return shader
+}
+
+fn _words(program: ptr, stage: int, optimize: bool, row: ptr, k: int) {
+	let options = c.alloc(OPTIONS_BYTES)
+	vk.set_u32_at(options, 0, optimize ? 0 : 1<<16) // disable_optimizer
+	vk.set_u32_at(options, 1, optimize ? 1 : 0) // optimize_performance
+	program_words(program, stage, options)
+	c.free(options)
+	let bytes = words_count(program)*4
+	if bytes==0 { return }
+	let words = c.alloc(bytes)
+	copy_memory(words, words_at(program), bytes)
+	vk.set_ptr_at(row, k*2, words)
+	s.put(row, k*2+1, bytes)
+}
+
+// The varyings of both stages get matching places by their names; the usual mapper of glslang numbers each stage alone.
+fn _mapped(program: ptr) -> bool {
+	let mapper = mapper_create()
+	let resolver = resolver_create(program, STAGE_VERTEX)
+	let ok = program_map(program, resolver, mapper)!=0
+	resolver_delete(resolver)
+	mapper_delete(mapper)
+	return ok
+}
+
+fn _two_stages(vertex, fragment, input: ptr, optimize: bool, row: ptr) {
+	let v = _shader(input, STAGE_VERTEX, vertex, SPIRV_1_3, 450)
+	shader_options(v, AUTO_LOCATIONS)
+	if shader_parse(v, input)==0 {
+		_fail(row, "vertex shader: "+shader_log(v))
+		shader_delete(v)
+		return
+	}
+	let f = _shader(input, STAGE_FRAGMENT, fragment, SPIRV_1_3, 450)
+	shader_options(f, AUTO_LOCATIONS)
+	if shader_parse(f, input)==0 {
+		_fail(row, "fragment shader: "+shader_log(f))
+	} else {
+		let program = program_create()
+		program_add(program, v)
+		program_add(program, f)
+		if program_link(program, RULES)==0 {
+			_fail(row, "link: "+program_log(program))
+		} else if !_mapped(program) {
+			_fail(row, "io mapping: "+program_log(program))
+		} else {
+			_words(program, STAGE_VERTEX, optimize, row, 0)
+			_words(program, STAGE_FRAGMENT, optimize, row, 1)
+		}
+		program_delete(program)
+	}
+	shader_delete(f)
+	shader_delete(v)
+}
+
+fn _compute(code, input: ptr, kind: int, row: ptr) {
+	let rays = kind==COMPUTE_RAYS
+	let shader = _shader(input, STAGE_COMPUTE, code, rays ? SPIRV_1_4 : SPIRV_1_3, rays ? 460 : 450) // ray queries need SPIR-V 1.4
+	let whole = kind==COMPUTE_WHOLE
+	if shader_parse(shader, input)==0 {
+		_fail(row, (whole ? "Vulkan compute: " : "compute GLSL: ")+shader_log(shader))
+	} else {
+		let program = program_create()
+		program_add(program, shader)
+		if program_link(program, RULES)==0 {
+			_fail(row, (whole ? "Vulkan compute link: " : "compute link: ")+program_log(program))
+		} else {
+			_words(program, STAGE_COMPUTE, false, row, 0)
+			if s.at(row, ROW_VERTEX_BYTES)==0 {
+				_fail(row, whole ? "Vulkan compute: compiler returned empty SPIR-V" : "compute SPIR-V compilation returned no words")
+			}
+		}
+		program_delete(program)
+	}
+	shader_delete(shader)
+}
+
+// ---- programs
+
+fn _answer(row, program: ptr) -> long {
+	copy_memory(row, program, (ROW_ERROR+1)*8)
+	if !_failed(row) { return 1 }
+	_fail(row, c.text(vk.ptr_at(program, ROW_ERROR)))
+	return 0
+}
+
+fn _chain(key: u64) -> int = int(key%u64(CHAINS))
+
+// The program with the key, or null. Only behind the gate.
+fn _find(a: _Shaders, key: u64) -> ptr {
+	var p = vk.ptr_at(a.shared, _chain(key))
+	while !vk.is_null(p)&&u64(s.at(p, KEY))!=key { p = vk.ptr_at(p, NEXT) }
+	return p
+}
+
+fn _known(a: _Shaders, key: u64) -> ptr {
+	lock a.gate as _ { return _find(a, key) }
+	return vk.null()
+}
+
+// Of two threads with the same program the first one is kept.
+fn _keep(a: _Shaders, key: u64, row: ptr) -> long {
+	let program = c.alloc(PROGRAM_BYTES)
+	copy_memory(program, row, (ROW_ERROR+1)*8)
+	s.put(program, KEY, long(key))
+	var kept = program
+	lock a.gate as _ {
+		let first = _find(a, key)
+		if vk.is_null(first) {
+			vk.set_ptr_at(program, NEXT, vk.ptr_at(a.shared, _chain(key)))
+			vk.set_ptr_at(a.shared, _chain(key), program)
+		} else { kept = first }
+	}
+	return _answer(row, kept)
+}
+
+fn _folder(a: _Shaders) -> str {
+	lock a.gate as _ { return c.text(vk.ptr_at(a.shared, FOLDER)) }
+	return ""
+}
+
+fn _program(a: _Shaders, vertex, fragment: str, linear: bool, row: ptr) -> long {
+	let key = _program_key(vertex, fragment, linear)
+	let known = _known(a, key)
+	if !vk.is_null(known) { return _answer(row, known) }
+	let path = _recording() ? "" : _file(_folder(a), key, a.optimize ? "o" : "")
+	if _load(path, row, 2) { return _keep(a, key, row) }
+	let shadow = c.alloc(8)
+	let v = a.host.translate(vertex, true, linear, shadow)
+	let f = a.host.translate(fragment, false, linear, shadow)
+	s.put(row, ROW_SHADOW, s.at(shadow, 0))
+	c.free(shadow)
+	let input = c.alloc(INPUT_BYTES)
+	lock a.compilers[int(atomic_add(a.turn, 1)%long(len(a.compilers)))] as _ { _two_stages(v, f, input, a.optimize, row) }
+	c.free(input)
+	if !_failed(row) {
+		if _recording() {
+			let texts = [c.text(v), c.text(f)]
+			_record(texts[0], "vert", row, 0)
+			_record(texts[1], "frag", row, 1)
+			_record_pair(texts[0], texts[1])
+			_exchange(a, key, row)
+		}
+		_store(path, row)
+	}
+	return _keep(a, key, row)
+}
+
+// ---- compute
+
+fn _whole_text(body: str, kind: int) -> str {
+	if kind==COMPUTE_WHOLE { return body }
+	var t = "#version 450\n#define NEMI_VULKAN 1\n"
+	if kind==COMPUTE_RAYS {
+		t = "#version 460\n#define NEMI_VULKAN 1\n#extension GL_EXT_ray_query : require\n#define NEMI_RAY_QUERY 1\n"
+	}
+	if !contains(body, "local_size_x") { t += "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n" }
+	return t+body
+}
+
+fn _compute_shader(a: _Shaders, body: str, kind: int, row: ptr) -> long {
+	if body==""||len(body)>(kind==COMPUTE_WHOLE ? 256 : 1024)*1024 {
+		_fail(row, kind==COMPUTE_WHOLE ? "Vulkan compute: empty or oversized GLSL" : "compute shader source empty or exceeds 1MiB limit")
+		return 0
+	}
+	let text = _whole_text(body, kind)
+	// `kind` is not in the hash of the text, but in its name: rays have another target.
+	let path = _recording() ? "" : _file(_folder(a), names.mixed(names.START, text), kind==COMPUTE_RAYS ? "r" : "c")
+	if _load(path, row, 1) { return 1 }
+	let code = _text(text)
+	let input = c.alloc(INPUT_BYTES)
+	lock a.compilers[int(atomic_add(a.turn, 1)%long(len(a.compilers)))] as _ { _compute(code, input, kind, row) }
+	c.free(input)
+	c.free(code)
+	if _failed(row) { return 0 }
+	_record(text, kind==COMPUTE_RAYS ? "rq" : "comp", row, 0)
+	_store(path, row)
+	return 1
+}
+
+// ----
+
+fn _set_folder(a: _Shaders, folder: str) -> long {
+	lock a.gate as _ {
+		c.free(vk.ptr_at(a.shared, FOLDER))
+		vk.set_ptr_at(a.shared, FOLDER, _text(folder))
+	}
+	if folder!="" {
+		if let _ = fs.make_dir(folder) { return 1 }
+	}
+	return 1
+}
+
+fn _call(a: _Shaders, op: ShaderOp, x, y: str, row: ptr) -> long {
+	if op==ShaderOp.FOLDER { return _set_folder(a, x) }
+	let how = s.int_at(row, 0)
+	for k in 0..ROW_ERROR+1 { s.put(row, k, 0) }
+	return op==ShaderOp.PROGRAM ? _program(a, x, y, how!=0, row) : _compute_shader(a, x, how, row)
+}
+
+// `compilers` programs at a time. `optimize`: glslang was built with SPIRV-Tools, whose passes NEMI_VK_SPV_OPT=0 turns off. The
+// function may be called on any thread, also on many at once.
+fn open(host: Host, compilers: int, optimize: bool) -> fn(ShaderOp, str, str, ptr) -> long {
+	initialize()
+	let places: [mutex[int]] = []
+	for _ in 0..max(1, min(compilers, MOST_COMPILERS)) { push(places, mutex(0)) }
+	let a = _Shaders {
+		host, gate: mutex(0), shared: c.alloc((CHAINS+1)*8), turn: atomic(0), compilers: places,
+		optimize: optimize&&!starts_with(getenv("NEMI_VK_SPV_OPT"), "0")
+	}
+	return (op, x, y, row) => _call(a, op, x, y, row)
+}

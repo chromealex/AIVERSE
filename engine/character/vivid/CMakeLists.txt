@@ -1,6 +1,6 @@
 # VIVID core is a pure C++20 presentation module, independent of any game and RHI.
 # Higher layers (asset, runtime, authoring) link to it, not the other way round.
-add_library(nemi_vivid STATIC Face.cpp SparseMorph.cpp FaceShapeBinding.cpp)
+add_library(nemi_vivid STATIC Face.cpp FaceIdle.cpp SparseMorph.cpp FaceShapeBinding.cpp)
 add_library(NEMI::vivid ALIAS nemi_vivid)
 target_include_directories(nemi_vivid PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemi_vivid PRIVATE nemi_fledge)   # the arithmetic is Fledge
@@ -31,7 +31,8 @@ target_compile_features(nemi_vivid_actor PUBLIC cxx_std_20)
 # face shape) that runtime presentation and authoring both read. No GPU actor,
 # no Creator, no import; independent of gameplay ECS.
 add_library(nemi_vivid_asset STATIC
-    HumanDNA.cpp HumanRig.cpp HumanAppearance.cpp HumanMaterials.cpp HumanGroom.cpp HumanFaceShape.cpp)
+    HumanDNA.cpp HumanRig.cpp HumanAppearance.cpp HumanMaterials.cpp HumanGroom.cpp HumanFaceShape.cpp
+    HumanMotion.cpp HumanMouth.cpp)
 add_library(NEMI::vivid_asset ALIAS nemi_vivid_asset)
 target_include_directories(nemi_vivid_asset PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemi_vivid_asset PUBLIC nemi_vivid nemi_models nemi_shader_graph PRIVATE nemi_fledge)
@@ -42,7 +43,7 @@ target_compile_features(nemi_vivid_asset PUBLIC cxx_std_20)
 # human_* operations use it; game runtime does not need it.
 add_library(nemi_vivid_human STATIC
     HumanPreview.cpp HumanCreatorSession.cpp HumanImport.cpp HumanWardrobe.cpp HumanLod.cpp MetaHumanAdapter.cpp MorphLod.cpp
-    SculptPick.cpp SkinWeights.cpp)
+    SculptPick.cpp SkinWeights.cpp ScalpSkinning.cpp ActorMouth.cpp)
 add_library(NEMI::vivid_human ALIAS nemi_vivid_human)
 add_library(NEMI::vivid_authoring ALIAS nemi_vivid_human)
 target_include_directories(nemi_vivid_human PUBLIC ${PROJECT_SOURCE_DIR})

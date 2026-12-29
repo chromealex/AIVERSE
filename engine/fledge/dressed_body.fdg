@@ -1,0 +1,376 @@
+// Takes away the skin that a garment hides, else it comes through the cloth when a person moves (engine/character/vivid/MetaHumanAdapter.h).
+// Skin that can be seen through a collar, a sleeve or a hem stays, with a margin around it.
+use math
+use model_draft
+use ray_tree
+use skin_pick
+use vectors
+
+// Triangles of a mesh as it hangs on the skeleton. `spot`: the first matrix of its joints, `home`: that of its node.
+value struct DressPart {
+	first, count, first_vertex, vertices, spot, joints, home: int
+	skin: int // 0: a garment
+	like: int // the part before it with the same triangles, or -1
+}
+
+const _REACH: f32 = 0.40 // how far cloth hides
+const _RINGS = 10
+const _EACH = 20
+const _ISLAND = 48 // triangles of a patch that is hidden although some rays get out
+const _MARGIN: f32 = 0.025
+
+struct _Body {
+	vertices: [model_draft.DraftVertex]
+	indices: [int]
+	points, normals: [vectors.Vec] // of all parts, one after another
+	starts: [int]
+}
+
+fn _length(v: vectors.Vec) -> f32 = sqrt(vectors.dot(v, v))
+
+fn _point(m: skin_pick.SkinMatrix, p: vectors.Vec) -> vectors.Vec = vectors.vec(
+	m.ax*p.x+m.bx*p.y+m.cx*p.z+m.dx, m.ay*p.x+m.by*p.y+m.cy*p.z+m.dy, m.az*p.x+m.bz*p.y+m.cz*p.z+m.dz
+)
+
+fn _way(m: skin_pick.SkinMatrix, p: vectors.Vec) -> vectors.Vec = vectors.vec(
+	m.ax*p.x+m.bx*p.y+m.cx*p.z, m.ay*p.x+m.by*p.y+m.cy*p.z, m.az*p.x+m.bz*p.y+m.cz*p.z
+)
+
+// Where the vertices stand without a pose, with their normals, which are not made as long as 1.
+fn _stand(b: _Body, parts: [DressPart], spots: [skin_pick.SkinMatrix]) {
+	for p in parts {
+		push(b.starts, len(b.points))
+		for i in p.first_vertex..p.first_vertex+p.vertices {
+			let v = b.vertices[i]
+			let at = vectors.vec(v.x, v.y, v.z)
+			let up = vectors.vec(v.nx, v.ny, v.nz)
+			var point = vectors.vec(0.0, 0.0, 0.0)
+			var normal = point
+			var total: f32 = 0.0
+			for k in 0..4 {
+				let hold = v.weights>>(8*k)&255
+				let j = v.joints>>(8*k)&255
+				if hold==0||j>=p.joints { continue }
+				let w = f32(hold)
+				total += w
+				let m = spots[p.spot+j]
+				point = point+_point(m, at)*w
+				normal = normal+_way(m, up)*w
+			}
+			if total<=f32(0.0) {
+				point = _point(spots[p.home], at)
+				normal = _way(spots[p.home], up)
+				total = 1.0
+			}
+			push(b.points, point*(f32(1.0)/total))
+			push(b.normals, normal*(f32(1.0)/total))
+		}
+	}
+}
+
+// The triangles of the garments or of the skin.
+fn _solid(b: _Body, parts: [DressPart], skin: bool) -> [ray_tree.RayTri] {
+	let out: [ray_tree.RayTri] = []
+	for n in 0..len(parts) {
+		let p = parts[n]
+		if (p.skin!=0)!=skin { continue }
+		for t in 0..p.count/3 {
+			let i = b.indices[p.first+3*t]-p.first_vertex
+			let j = b.indices[p.first+3*t+1]-p.first_vertex
+			let k = b.indices[p.first+3*t+2]-p.first_vertex
+			if i<0||j<0||k<0||i>=p.vertices||j>=p.vertices||k>=p.vertices { continue }
+			let from = b.starts[n]
+			let v0 = b.points[from+i]
+			push(out, ray_tree.RayTri { v0, e1: b.points[from+j]-v0, e2: b.points[from+k]-v0, id: len(out) })
+		}
+	}
+	return out
+}
+
+// Points in cells, for those near a place.
+struct _Near {
+	size: f32
+	heads, next, x, y, z: [int]
+	points, normals: [vectors.Vec]
+}
+
+fn _cell(x, size: f32) -> int {
+	let c = floor(x/size)
+	return abs(c)<f32(2000000000.0) ? int(c) : -2147483647 // too far for a cell: nobody is near
+}
+
+fn _slot(n: _Near, x, y, z: int) -> int {
+	let h = (u64(long(x)+4294967296)*73856093^u64(long(y)+4294967296)*19349663^u64(long(z)+4294967296)*83492791)*0x9e3779b97f4a7c15
+	return int(h>>40&u64(len(n.heads)-1))
+}
+
+fn _near(b: _Body, parts: [DressPart], size: f32) -> _Near {
+	var room = 16
+	for p in parts {
+		while p.skin==0&&room<p.vertices&&room<1048576 { room = room*2 }
+	}
+	let n = _Near { size, heads: array(room, -1), next: [], x: [], y: [], z: [], points: [], normals: [] }
+	for i in 0..len(parts) {
+		if parts[i].skin!=0 { continue }
+		for k in b.starts[i]..b.starts[i]+parts[i].vertices {
+			let far = _length(b.normals[k])
+			let at = b.points[k]
+			if !(far>f32(1e-6)) { continue }
+			let x = _cell(at.x, size)
+			let y = _cell(at.y, size)
+			let z = _cell(at.z, size)
+			let slot = _slot(n, x, y, z)
+			push(n.next, n.heads[slot])
+			n.heads[slot] = len(n.points)
+			push(n.x, x)
+			push(n.y, y)
+			push(n.z, z)
+			push(n.points, at)
+			push(n.normals, b.normals[k]*(f32(1.0)/far))
+		}
+	}
+	return n
+}
+
+// Is the skin there right behind a garment?
+fn _covered(n: _Near, at: vectors.Vec) -> bool {
+	let cx = _cell(at.x, n.size)
+	let cy = _cell(at.y, n.size)
+	let cz = _cell(at.z, n.size)
+	for x in cx-1..cx+2 {
+		for y in cy-1..cy+2 {
+			for z in cz-1..cz+2 {
+				var i = n.heads[_slot(n, x, y, z)]
+				while i>=0 {
+					let k = i
+					i = n.next[i]
+					if n.x[k]!=x||n.y[k]!=y||n.z[k]!=z { continue }
+					let d = at-n.points[k]
+					if vectors.dot(d, d)>n.size*n.size { continue }
+					let along = vectors.dot(d, n.normals[k])
+					if along<f32(0.002) { return true }
+					// it already stands out up to 1.5 cm, but right at this place of the cloth and not beside a hem
+					let side = d-n.normals[k]*along
+					if along<f32(0.015)&&vectors.dot(side, side)<f32(0.012)*f32(0.012) { return true }
+				}
+			}
+		}
+	}
+	return false
+}
+
+struct _Rays {
+	ways: [vectors.Vec]
+	cloth_nodes, skin_nodes: [ray_tree.RayNode]
+	cloth, skin: [ray_tree.RayTri]
+	seen: f32
+	stack: [int]
+}
+
+fn _ways() -> [vectors.Vec] {
+	let out: [vectors.Vec] = []
+	for r in 0.._RINGS {
+		for k in 0.._EACH {
+			let y = f32(-1.0)+(f32(2.0)*f32(r)+f32(1.0))/f32(_RINGS)
+			let turn = f32(6.2831853)*(f32(k)+f32(0.5)*f32(r&1))/f32(_EACH)
+			let wide = sqrt(max(f32(0.0), f32(1.0)-y*y))
+			push(out, vectors.vec(wide*math.cosf(turn), y, wide*math.sinf(turn)))
+		}
+	}
+	return out
+}
+
+// Does less than a small part of the rays from there get past the cloth? The skin itself is in the way too, but not what is nearer than 1 cm.
+fn _enclosed(r: _Rays, at, along: vectors.Vec) -> bool {
+	let far = _length(along)
+	if !(far>f32(1e-6)) { return false }
+	let n = along*(f32(1.0)/far)
+	let from = at+n*f32(0.001)
+	var total: f32 = 0.0
+	for d in r.ways {
+		let c = vectors.dot(d, n)
+		if c>f32(0.0) { total += c }
+	}
+	let allowed = r.seen*total
+	var escaped: f32 = 0.0
+	let solid = ray_tree.Solid { unused: true }
+	for d in r.ways {
+		let c = vectors.dot(d, n)
+		if c<=f32(0.0) { continue }
+		if ray_tree.trace(r.cloth_nodes, r.cloth, solid, from, d, 0.0001, _REACH, true, r.stack).id>=0 { continue }
+		if ray_tree.trace(r.skin_nodes, r.skin, solid, from, d, 0.01, _REACH, true, r.stack).id>=0 { continue }
+		escaped += c
+		if escaped>allowed { return false }
+	}
+	return true
+}
+
+// The same with the skin a little above and below along the surface, so that skin stays at the edge of an opening, where cloth moves.
+fn _hidden(r: _Rays, at, normal: vectors.Vec) -> bool {
+	if !_enclosed(r, at, normal) { return false }
+	let far = _length(normal)
+	let n = far>f32(1e-6) ? normal*(f32(1.0)/far) : vectors.up(1.0)
+	let up = vectors.up(1.0)-n*n.y
+	let tall = _length(up)
+	if tall<=f32(0.2) { return true }
+	let step = up*(_MARGIN/tall)
+	return _enclosed(r, at+step, normal)&&_enclosed(r, at-step, normal)
+}
+
+const _KEPT = 0
+const _GONE = 1
+const _UNDER = 2 // kept, but under cloth
+
+// Vertices at the same place as numbers from 0 on, for lists of triangles around them.
+struct _Welded {
+	of: [int] // of each corner
+	starts, triangles: [int]
+}
+
+value struct _Place {
+	x, y, z: long
+	corner: int
+}
+
+fn _hundredths(x: f32) -> long = long(math.round(f64(x)*100000.0))
+
+fn _weld(b: _Body, p: DressPart, state: [int]) -> _Welded {
+	let places: [_Place] = []
+	for t in 0..len(state) {
+		if state[t]==_GONE { continue }
+		for e in 0..3 {
+			let v = b.vertices[b.indices[p.first+3*t+e]]
+			push(places, _Place { x: _hundredths(v.x), y: _hundredths(v.y), z: _hundredths(v.z), corner: 3*t+e })
+		}
+	}
+	let order = range(0, len(places))
+	sort_by(order, i => places[i].z)
+	sort_by(order, i => places[i].y)
+	sort_by(order, i => places[i].x)
+	let w = _Welded { of: array(3*len(state), -1), starts: [], triangles: [] }
+	for k in 0..len(order) {
+		let a = places[order[k]]
+		var new = k==0
+		if k>0 {
+			let o = places[order[k-1]]
+			new = o.x!=a.x||o.y!=a.y||o.z!=a.z
+		}
+		if new { push(w.starts, k) }
+		w.of[a.corner] = len(w.starts)-1
+		push(w.triangles, a.corner/3)
+	}
+	push(w.starts, len(order))
+	return w
+}
+
+// Adds what is around the triangles of `list` until there is no more of it.
+fn _spread(w: _Welded, state, reached, list: [int]) {
+	var i = 0
+	while i<len(list) {
+		for e in 0..3 {
+			let place = w.of[3*list[i]+e]
+			for k in w.starts[place]..w.starts[place+1] {
+				let t = w.triangles[k]
+				if reached[t]==0&&state[t]==_UNDER {
+					reached[t] = 1
+					push(list, t)
+				}
+			}
+		}
+		i++
+	}
+}
+
+// Small patches under cloth that no way over kept skin joins with skin in the open go too: they are noise of the rays. A larger one can be
+// what is seen through a cuff.
+fn _patches(b: _Body, p: DressPart, state: [int]) {
+	if !any(state, s => s==_UNDER) { return }
+	let w = _weld(b, p, state)
+	let reached = array(len(state), 0)
+	let open: [int] = []
+	for t in 0..len(state) {
+		if state[t]==_KEPT {
+			reached[t] = 1
+			push(open, t)
+		}
+	}
+	_spread(w, state, reached, open)
+	for t in 0..len(state) {
+		if state[t]!=_UNDER||reached[t]!=0 { continue }
+		let patch = [t]
+		reached[t] = 1
+		_spread(w, state, reached, patch)
+		if len(patch)<=_ISLAND {
+			for i in patch { state[i] = _GONE }
+		}
+	}
+}
+
+// Changes the triangles in place: `counts` gets how many corners each part keeps. Gives how many triangles are gone. `radius`: how near cloth
+// has to be, `seen`: the part of the rays that may get out.
+fn hide(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [DressPart], spots: [skin_pick.SkinMatrix], radius, seen: f32, counts: [int]
+) -> int {
+	let b = _Body { vertices, indices, points: [], normals: [], starts: [] }
+	_stand(b, parts, spots)
+	let near = _near(b, parts, radius)
+	let cloth = _solid(b, parts, false)
+	let skin = _solid(b, parts, true)
+	let cloth_nodes = ray_tree.build(cloth)
+	let skin_nodes = ray_tree.build(skin)
+	let rays = _Rays { ways: _ways(), cloth_nodes, skin_nodes, cloth, skin, seen, stack: array(ray_tree.DEEP, 0) }
+	var gone = 0
+	for n in 0..len(parts) {
+		let p = parts[n]
+		counts[n] = p.like>=0 ? counts[p.like] : p.count
+		if p.skin==0 { continue }
+		let covered = array(p.vertices, -1) // not known yet
+		let hidden = array(p.vertices, -1)
+		let state = array(counts[n]/3, _KEPT)
+		for t in 0..len(state) {
+			var good = true
+			for e in 0..3 {
+				let v = indices[p.first+3*t+e]-p.first_vertex
+				good = good&&v>=0&&v<p.vertices
+			}
+			if !good { continue }
+			var all_covered = true
+			for e in 0..3 {
+				let v = indices[p.first+3*t+e]-p.first_vertex
+				if covered[v]<0 { covered[v] = _covered(near, b.points[b.starts[n]+v]) ? 1 : 0 }
+				if covered[v]==0 {
+					all_covered = false
+					break
+				}
+			}
+			if !all_covered { continue }
+			state[t] = _GONE
+			for e in 0..3 {
+				let v = indices[p.first+3*t+e]-p.first_vertex
+				if hidden[v]<0 { hidden[v] = _hidden(rays, b.points[b.starts[n]+v], b.normals[b.starts[n]+v]) ? 1 : 0 }
+				if hidden[v]==0 {
+					state[t] = _UNDER
+					break
+				}
+			}
+		}
+		_patches(b, p, state)
+		var kept = 0
+		for t in 0..len(state) {
+			if state[t]==_GONE {
+				gone++
+				continue
+			}
+			for e in 0..3 { indices[p.first+kept+e] = indices[p.first+3*t+e] }
+			kept += 3
+		}
+		if kept==counts[n] { continue }
+		if kept==0 { // never nothing to draw
+			for e in 1..3 { indices[p.first+e] = indices[p.first] }
+			kept = 3
+		}
+		for i in kept..counts[n] { indices[p.first+i] = indices[p.first+kept-1] }
+		counts[n] = kept
+	}
+	return gone
+}

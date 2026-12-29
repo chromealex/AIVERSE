@@ -2784,6 +2784,11 @@ if(NEMI_VULKAN)
         add_test(NAME fledge_gfx_vulkan COMMAND nemi_fledge_gfx_vulkan_tests)
         set_tests_properties(fledge_gfx_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         target_link_libraries(nemi_fledge_gpu_door_tests PRIVATE nemi_gfx_vulkan)   # with a real picture
+        if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+            add_executable(nemi_fledge_vulkan_shaders_tests tests/fledge/vulkan_shaders.cpp)
+            target_link_libraries(nemi_fledge_vulkan_shaders_tests PRIVATE nemi_gfx_vulkan)
+            add_test(NAME fledge_vulkan_shaders COMMAND nemi_fledge_vulkan_shaders_tests)
+        endif()
         # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
         add_executable(nemi_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
         target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan)

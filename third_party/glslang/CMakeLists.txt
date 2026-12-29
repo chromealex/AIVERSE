@@ -1,5 +1,5 @@
 # glslang 16.6.0 (KhronosGroup/glslang e1b562a8bed273a02f30b59b66a5d499793cede5), GLSL front end + SPIR-V
-# generator only: no HLSL, optional SPIRV-Tools optimizer (third_party/spirv-tools), no C interface, no standalone tool. Used by the Vulkan
+# generator only: no HLSL, optional SPIRV-Tools optimizer (third_party/spirv-tools), no standalone tool. Used by the Vulkan
 # RHI backend (engine/gfx/vulkan) to compile the engine's GLSL at run time. Licenses: LICENSE.txt.
 # glslang's own CMake is not used: it generates build_info.h with Python; the generated header is in generated/.
 set(_g ${CMAKE_CURRENT_SOURCE_DIR})
@@ -14,6 +14,9 @@ add_library(nemi_glslang STATIC
     ${_mi}/preprocessor/Pp.cpp ${_mi}/preprocessor/PpAtom.cpp ${_mi}/preprocessor/PpContext.cpp
     ${_mi}/preprocessor/PpScanner.cpp ${_mi}/preprocessor/PpTokens.cpp
     ${_g}/glslang/ResourceLimits/ResourceLimits.cpp
+    # the C interface, which the compiler in Fledge calls (engine/gfx/fledge/vulkan/shaders.fdg)
+    ${_g}/glslang/CInterface/glslang_c_interface.cpp ${_g}/glslang/ResourceLimits/resource_limits_c.cpp
+    ${_g}/SPIRV/CInterface/spirv_c_interface.cpp
     ${_g}/SPIRV/GlslangToSpv.cpp ${_g}/SPIRV/InReadableOrder.cpp ${_g}/SPIRV/Logger.cpp ${_g}/SPIRV/SpvBuilder.cpp
     ${_g}/SPIRV/SpvPostProcess.cpp ${_g}/SPIRV/doc.cpp ${_g}/SPIRV/SpvTools.cpp ${_g}/SPIRV/disassemble.cpp)
 if(WIN32)
