@@ -1,0 +1,102 @@
+// Playing from Studio: what starts the game client for the open project, and whether a match that runs is still of the map that is open. A page
+// says how to enter, never a file or a command. The client gets the arguments one by one, no shell reads them.
+//
+// GPU-TWIN: exempt — once for a press of a button.
+use fs
+use game_data as data
+use native_build
+use open_project
+use studio_host
+use workspace as space
+
+const ANY = -1
+
+struct Launch {
+	project: str // its folder
+	map: int // in the list of the project, or ANY
+	is_actor: bool
+	speed: f64 // at the start
+	seat: int // of the person: 0 looks on, 1 and so on players, or ANY
+	source: str // the file of the open map, if that one is played, and
+	revision: long // what it was then
+	camera: [f32] // "from here": the place it looks at (x, z), how far, pitch and yaw in degrees; or none
+}
+
+// The place itself: links are followed as far as the path exists.
+fn _real(path: str) -> str {
+	let whole = data.clean(path)
+	var there = whole
+	while there!="" {
+		if let real = fs.real(there) { return data.clean(real+whole[len(there)..]) }
+		let up = fs.dir(there)
+		if up==there { break }
+		there = up=="/" ? "" : up
+	}
+	return whole
+}
+
+fn _is_changed(w: space.Workspace) -> bool {
+	if w.map.doc.dirty { return true }
+	if let p = w.project { return p.rules_dirty||p.manifest_dirty }
+	return false
+}
+
+// `have`: the native modules that this Studio was built with. `seat`: ANY, or where the person sits on the open map.
+fn launch(w: space.Workspace, have: [str], open_map: bool, seat: int) -> Launch! {
+	if space.dir(w)=="" { fail("Open a project before Play") }
+	if _is_changed(w) { fail("Save changes before Play") }
+	let lacks = native_build.missing(space.rules(w), have)
+	if len(lacks)>0 { fail("This Studio build lacks project native module: "+lacks[0]) }
+	let p = space.project(w)?
+	let out = Launch { project: p.dir, map: ANY, is_actor: open_project.is_actor(p), speed: 1.0, seat, source: "", revision: 0, camera: [] }
+	if seat!=ANY {
+		let players = w.map.doc.map.players
+		if !open_map||out.is_actor||len(players)==0||len(players)>255||seat<0||seat>len(players)||seat>0&&players[seat-1].waves {
+			fail("Choose a playable seat on the current map")
+		}
+	}
+	if !open_map { return out }
+	if w.map.doc.path=="" { fail("Save the current map before Play") }
+	let at = _real(w.map.doc.path)
+	let maps = data.member(p.manifest, "maps").items
+	for i in 0..len(maps) {
+		let file = data.text_in(maps[i], "file", "")
+		if _real(starts_with(file, "/") ? file : p.dir+"/"+file)==at {
+			out.map = i
+			break
+		}
+	}
+	if out.map==ANY { fail("Save the map into the project map list before Play") }
+	out.source = w.map.doc.path
+	out.revision = w.map.doc.revision
+	return out
+}
+
+fn is_same_source(l: Launch, w: space.Workspace) -> bool =
+	l.map!=ANY&&l.project==space.dir(w)&&l.source==w.map.doc.path&&l.revision==w.map.doc.revision&&!_is_changed(w)
+
+// A match of several people: this one waits for them ("listen") or goes to them ("connect", with "address").
+fn network_arguments(w: space.Workspace, have: [str], params: data.Node) -> [str]! {
+	let is_actor = match space.project(w) {
+		ok(p) => open_project.is_actor(p)
+		err(_) => false
+	}
+	if !is_actor||space.dir(w)==""||data.text_in(params, "project", "")!=space.dir(w) { fail("Open the actor project again before starting network play.") }
+	let l = launch(w, have, true, ANY)?
+	let out = ["--project", l.project, "--map-index", str(l.map)]
+	let how = data.text_in(params, "mode", "")
+	if how=="listen" { push(out, "--listen") }
+	else if how=="connect" {
+		let address = data.text_in(params, "address", "")
+		studio_host.check_server(address)?
+		push(out, "--connect")
+		push(out, address)
+	} else { fail("Unknown multiplayer mode.") }
+	return out
+}
+
+// The first of these files that is there.
+fn player(places: [str]) -> str! {
+	for path in places { if let i = fs.info(path) { if i.is_file { return path } } }
+	fail("NemiGame is missing. Install the game client alongside Studio.")
+}

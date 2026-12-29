@@ -35,6 +35,9 @@ fn _required(rules: data.Node) -> [str] {
 
 fn _lacking(wanted, have: [str]) -> [str] = filter(wanted, id => !contains(have, id))
 
+// The modules that these rules need and a Studio with those of `have` does not hold.
+fn missing(rules: data.Node, have: [str]) -> [str] = _lacking(_required(rules), have)
+
 fn _modules_asked(a: ops.Ask) -> data.Node! = ops.result(ops.words(_required(data.member(a.params, "rules"))))
 
 fn _missing(a: ops.Ask) -> data.Node! = ops.result(ops.words(_lacking(_required(data.member(a.params, "rules")), _texts(a, "compiled"))))

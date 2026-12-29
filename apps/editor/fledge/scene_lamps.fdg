@@ -1,0 +1,87 @@
+// The lamps and the sky of the open map as the renderer of Studio takes them. What the words of the map mean is in studio_lamps.fdg; here lamps get
+// their place over the ground.
+//
+// GPU-TWIN: exempt — a few lamps, once for a map.
+use game_data as data
+use ground
+use map_doc
+use math
+use scene_boxes
+use scene_lights
+use studio_lamps as words
+
+struct Day { sun, ambient, clouds, night: f32 }
+
+struct Sky {
+	sun_way: [f32] // towards the sun, or none: the usual one
+	sun: f32 // how strong, below 0: the usual one
+	colour: [f32]
+}
+
+struct Lamp {
+	at: [f32]
+	radius, strength, halo: f32
+	colour: [f32]
+	key: int // stays until lamps change their order in the map
+	shadow: str // auto, vsm, rayTraced, hybrid, off
+	way: [f32] // of a spot or a tube, or none
+	source_radius, half_length: f32 // of a ball or a tube that shines, 0 for others
+	angle, soft: f32 // of a spot in degrees, 0 for others
+}
+
+fn _f32(at: data.Node) -> f32 = at.kind==data.NUMBER&&is_f64(at.text) ? f32(f64(at.text)) : 0.0
+
+fn _of(at: data.Node, name: str) -> f32 = _f32(data.member(at, name))
+
+fn _three(at: data.Node, name: str) -> [f32] = map(data.member(at, name).items, x => _f32(x))
+
+fn day(d: map_doc.MapData) -> Day {
+	let x = words.day(data.member(d.extra, "lighting"))
+	return Day { sun: _of(x, "sun"), ambient: _of(x, "ambient"), clouds: _of(x, "clouds"), night: _of(x, "night") }
+}
+
+fn sky(d: map_doc.MapData, now: Day) -> Sky {
+	let block = data.member(d.extra, "lighting")
+	if block.kind!=data.OBJECT { return Sky { sun_way: [], sun: -1.0, colour: [] } }
+	let out = Sky { sun_way: [], sun: now.sun, colour: [0.5*now.ambient, 0.58*now.ambient, 0.7*now.ambient] }
+	let sun = words.sun(block)
+	let noon = _three(sun, "noon")
+	if len(noon)==3 {
+		let way = scene_lights.sun_at(vec3(noon[0], noon[1], noon[2]), _of(sun, "time"))
+		out.sun_way = [way.x, way.y, way.z]
+	}
+	return out
+}
+
+// `level`: metres in a level of cliffs. `baked`: the light maps are shown, lamps that are in them stay dark.
+fn lamps(d: map_doc.MapData, level: f32, most: int, baked: bool) -> [Lamp] {
+	let given = words.lamps(data.member(d.extra, "lights"), long(most), f64(day(d).night), baked)
+	return map(given.items, x => _lamp(d, level, x))
+}
+
+fn _lamp(d: map_doc.MapData, level: f32, lamp: data.Node) -> Lamp {
+	let x = _of(lamp, "x")
+	let z = _of(lamp, "z")
+	let base: f32 = d.is_scene ? 0.0 : scene_boxes.ground_at(d, level, x, z)
+	let angle = _of(lamp, "angle")
+	let way = _three(lamp, "dir")
+	if angle>0.0 {
+		let size = math.sqrt(way[0]*way[0]+way[1]*way[1]+way[2]*way[2])
+		if size>0.0 { for i in 0..3 { way[i] /= size } }
+	}
+	return Lamp {
+		at: [x, _of(lamp, "height")+base, z], radius: _of(lamp, "radius"), strength: _of(lamp, "intensity"), halo: _of(lamp, "halo"), colour: _three(lamp, "color"),
+		key: int(_of(lamp, "key")), shadow: data.text_in(lamp, "shadow", ""), way, source_radius: _of(lamp, "sourceRadius"), half_length: _of(lamp, "halfLength"), angle,
+		soft: _of(lamp, "softness")
+	}
+}
+
+test "lamps of a map" {
+	let d = map_doc.empty(8, 8)
+	assert len(lamps(d, 1.5, 100, false))==0&&sky(d, day(d)).sun<0.0
+	if let j = data.parse("{\"lights\":[{\"x\":2,\"z\":3,\"height\":4},{\"type\":\"spot\",\"radius\":9}],\"lighting\":{\"sunDir\":[0,1,0],\"time\":0.5}}") { d.extra = j }
+	let all = lamps(d, 1.5, 100, false)
+	assert len(all)==2&&all[0].at[1]==4.0&&all[0].angle==0.0&&all[1].angle==40.0&&all[1].key==2
+	let s = sky(d, day(d))
+	assert len(s.sun_way)==3&&s.sun_way[1]>0.5&&s.sun>0.9
+}

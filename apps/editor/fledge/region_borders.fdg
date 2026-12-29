@@ -1,0 +1,83 @@
+// The borders of the regions of a flat map over the ground in the scene of Studio. A large map has only those near what the camera sees.
+//
+// GPU-TWIN: exempt — once for a map or a moved camera.
+use ground
+use map_doc
+
+const _SMALL = 256 // cells along a side: such a map has all of them
+
+struct Borders {
+	lines: [ground.Border]
+	area: ground.GroundArea // they were made for
+	low, high: f32 // of the ground of a large map
+	stride: int // only each such line of the grid was looked at
+}
+
+fn none_yet() -> Borders = Borders { lines: [], area: ground.GroundArea { x0: 0, z0: 0, x1: 0, z1: 0 }, low: 0.0, high: 0.0, stride: 1 }
+
+fn _is_small(d: map_doc.MapData) -> bool = max(d.w, d.h)<=_SMALL
+
+fn _land(d: map_doc.MapData, level: f32) -> ground.Land = ground.Land { w: d.w, h: d.h, corners: d.corners, fine: d.heights, levels: d.levels, level }
+
+fn measure(b: Borders, d: map_doc.MapData, level: f32, on_ground: bool) {
+	b.low = 0.0
+	b.high = 0.0
+	if !on_ground||_is_small(d) { return }
+	let s = ground.span(_land(d, level))
+	b.low = s.low
+	b.high = s.high
+}
+
+fn _is_finite(x: f32) -> bool = x-x==0.0
+
+// The cells to make them for. `ray`: a place of the picture as the six numbers of its ray in the world, or none.
+fn visible(b: Borders, d: map_doc.MapData, width, height: int, ray: fn(f32, f32) -> [f32]) -> ground.GroundArea {
+	let whole = ground.GroundArea { x0: 0, z0: 0, x1: d.w, z1: d.h }
+	if _is_small(d) { return whole }
+	var box = ground.GroundArea { x0: d.w, z0: d.h, x1: 0, z1: 0 }
+	for i in 0..8 {
+		let r = ray(f32(i&2!=0 ? width : 0), f32(i&1!=0 ? height : 0))
+		if len(r)<6||!(abs(r[4])>=0.000001) { return whole }
+		let t = ((i<4 ? b.low : b.high)-r[1])/r[4]
+		if t<0.0 { return whole }
+		let at_x = r[0]+r[3]*t
+		let at_z = r[2]+r[5]*t
+		if !_is_finite(at_x)||!_is_finite(at_z) { return whole }
+		let x = int(min(max(at_x, 0.0), f32(d.w)))
+		let z = int(min(max(at_z, 0.0), f32(d.h)))
+		box = ground.GroundArea { x0: min(box.x0, max(0, x-2)), z0: min(box.z0, max(0, z-2)), x1: max(box.x1, min(d.w, x+2)), z1: max(box.z1, min(d.h, z+2)) }
+	}
+	return box
+}
+
+fn build(b: Borders, d: map_doc.MapData, area: ground.GroundArea, level: f32, on_ground: bool, chosen: int) {
+	b.area = area
+	b.lines = []
+	b.stride = 1
+	if d.is_scene||map_doc.is_planet(d)||long(len(d.regions))!=long(d.w)*long(d.h) { return }
+	b.lines = ground.borders(_land(d, level), d.regions, area, on_ground, chosen)
+	b.stride = pop(b.lines).who // comes after the borders
+}
+
+test "a small map has all of its borders" {
+	let d = map_doc.empty(4, 3)
+	d.regions = array(12, '.')
+	for i in 0..12 { if i%4<2 { d.regions[i] = 'a' } }
+	let b = none_yet()
+	let all = visible(b, d, 100, 50, (x, y) => [])
+	assert all.x1==4&&all.z1==3
+	build(b, d, all, 1.5, false, '.')
+	assert b.stride==1&&len(b.lines)>=3
+	d.regions = []
+	build(b, d, all, 1.5, false, '.')
+	assert len(b.lines)==0
+}
+
+test "a large map has those in sight" {
+	let d = map_doc.empty(400, 300)
+	let b = none_yet()
+	let down: fn(f32, f32) -> [f32] = (x, y) => [100.0+x, 10.0, 50.0+y, 0.0, -1.0, 0.0]
+	let near = visible(b, d, 40, 20, down)
+	assert near.x0==98&&near.x1==142&&near.z0==48&&near.z1==72
+	assert visible(b, d, 40, 20, (x, y) => [0.0, 10.0, 0.0, 0.0, 1.0, 0.0]).x1==400 // up into the sky
+}

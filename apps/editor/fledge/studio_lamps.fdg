@@ -31,8 +31,7 @@ fn _triple(x, y, z: f32) -> data.Node {
 fn _share(at: data.Node, name: str, other: f32) -> f64 = f64(_clamp(_number(at, name, other), 0.0, 1.0))
 
 // How bright the hour is, not when it is in the game: 0 midnight, 0.5 noon.
-fn _day(a: ops.Ask) -> data.Node! {
-	let block = data.member(a.params, "lighting")
+fn day(block: data.Node) -> data.Node {
 	let level = _share(block, "nightLevel", 0.18)
 	let daylight = max(0.0, math.sin((_share(block, "time", 0.5)-0.25)*6.283185307179586))
 	let clouds = max(_share(block, "clouds", 0.0), _share(block, "storm", 0.0)*0.85)
@@ -48,8 +47,7 @@ fn _day(a: ops.Ask) -> data.Node! {
 fn _sim(x: data.Node) -> f32 = f32(floor(f64(x.text)*65536.0+0.5)/65536.0)
 
 // Where the sun stands at noon, if the map says so, and the hour.
-fn _sun(a: ops.Ask) -> data.Node! {
-	let block = data.member(a.params, "lighting")
+fn sun(block: data.Node) -> data.Node {
 	let out = data.new_object()
 	let noon = data.member(block, "sunDir")
 	if noon.kind!=data.LIST||len(noon.items)<3 { return out }
@@ -123,13 +121,12 @@ fn _lamp(lamp: data.Node, key: int) -> data.Node? {
 
 // {"lights", "most", "night", "baked"}: the lamps that shine now, of the first `most`. With `baked` those that are in the light maps already
 // do not. The key of a lamp is its place in the file, from 1; its height is over the ground.
-fn _lamps(a: ops.Ask) -> data.Node! {
+fn _lamps(a: ops.Ask) -> data.Node! = lamps(data.member(a.params, "lights"), ops.whole_param(a, "most", 0), ops.number_param(a, "night", 0.0), ops.flag_param(a, "baked"))
+
+fn lamps(given: data.Node, most: long, night: f64, baked: bool) -> data.Node {
 	let out = data.new_list()
-	let given = data.member(a.params, "lights")
 	if given.kind!=data.LIST { return out }
-	let most = ops.whole_param(a, "most", 0)
-	let dark = ops.number_param(a, "night", 0.0)>0.5
-	let baked = ops.flag_param(a, "baked")
+	let dark = night>0.5
 	for i in 0..int(min(long(len(given.items)), most)) {
 		let lamp = given.items[i]
 		if lamp.kind!=data.OBJECT { continue }
@@ -139,6 +136,10 @@ fn _lamps(a: ops.Ask) -> data.Node! {
 	}
 	return out
 }
+
+fn _day(a: ops.Ask) -> data.Node! = day(data.member(a.params, "lighting"))
+
+fn _sun(a: ops.Ask) -> data.Node! = sun(data.member(a.params, "lighting"))
 
 fn _part(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
 

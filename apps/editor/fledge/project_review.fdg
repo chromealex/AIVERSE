@@ -1,0 +1,82 @@
+// Bringing a project to this engine from Studio: first a look at what would change, then the same once more if the person says yes. Between the two only
+// a fingerprint is kept; when the files or the steps changed meanwhile, nothing is written.
+//
+// GPU-TWIN: exempt — files.
+use digests
+use fs
+use game_data as data
+use project_history as history
+use project_migrate as migrate
+use project_steps as steps
+
+struct Engine {
+	format, oldest: int // of projects: that of this engine, and the oldest one it can bring up
+	api, version: str
+}
+
+struct _Seen { project, lifetime, ticket, digest: str }
+
+struct Reviews {
+	last: _Seen? // the one that may be said yes to
+	count: long
+}
+
+fn reviews() -> Reviews = Reviews { last: none, count: 0 }
+
+fn _report(m: migrate.Migration, e: Engine, state: int) -> str = steps.report_json(m.from_format, m.format, e.api, state, m.changes, m.notices, m.errors)
+
+fn _digest(m: migrate.Migration, report: str) -> str {
+	let parts = [report]
+	for x in m.edits { for part in [x.file, x.is_new ? "create" : "replace", x.before, x.after] { push(parts, part) } }
+	return str(digests.hex(digests.sha256(data.bytes_of(join(map(parts, p => str(len(p))+":"+p), ""))), false))
+}
+
+fn _is_free(path: str) -> bool = !fs.is_link(path)&&!fs.exists(path)
+
+fn _is_plain(path: str) -> bool {
+	if fs.is_link(path) { return false }
+	if let i = fs.info(path) { return i.is_file }
+	return false
+}
+
+// `params`: "expectedProject", "expectedLifetime", and for `apply` "confirmed" and "ticket" of the look before. `write` publishes all changes or none
+// and only if the files are as they were. The answer is the report; a look that can be said yes to has a "ticket" too.
+fn run(r: Reviews, project, lifetime: str, e: Engine, params: data.Node, apply: bool, write: fn(str, [history.FileEdit]) -> !) -> data.Node! {
+	if project==""||data.text_in(params, "expectedProject", "")!=project||lifetime==""||data.text_in(params, "expectedLifetime", "")!=lifetime {
+		fail("The project changed. Review the migration again.")
+	}
+	let before = r.last
+	r.last = none
+	var expected = ""
+	if apply {
+		if let b = before {
+			let said = data.member(params, "confirmed")
+			if b.project==project&&b.lifetime==lifetime&&said.kind==data.TRUTH&&said.text=="true"&&data.text_in(params, "ticket", "")==b.ticket { expected = b.digest }
+		}
+		if expected=="" { fail("Confirm a fresh migration preview for this project.") }
+	}
+	let m = migrate.run(project, e.version, e.format, e.oldest, migrate.SHOW)
+	m.edits = len(m.errors)>0 ? [] : filter(m.edits, x => x.is_new||x.before!=x.after)
+	if len(m.errors)==0&&m.from_format>=m.format { push(m.errors, "This project no longer needs migration. Reopen it.") }
+	for x in m.edits {
+		let path = project+"/"+x.file
+		if x.is_new ? !_is_free(path) : !_is_plain(path) {
+			push(m.errors, "Use a writable project copy with regular files and a free descriptor name.")
+			break
+		}
+	}
+	let report = _report(m, e, 0)
+	if !apply {
+		let out = data.parse(report)?
+		if len(m.errors)==0&&len(m.edits)>0 {
+			r.count += 1
+			let seen = _Seen { project, lifetime, ticket: str(r.count), digest: _digest(m, report) }
+			r.last = seen
+			data.put(out, "ticket", data.text_of(seen.ticket))
+		}
+		return out
+	}
+	if len(m.errors)>0||len(m.edits)==0||expected!=_digest(m, report) { fail("Files or migration steps changed. Review the migration again.") }
+	write(project, map(m.edits, x => history.FileEdit { path: x.file, before: x.before, after: x.after, is_new: x.is_new }))?
+	return data.parse(_report(m, e, 1))?
+}

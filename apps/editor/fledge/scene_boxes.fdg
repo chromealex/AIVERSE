@@ -90,6 +90,8 @@ fn _detail(d: map_doc.MapData) -> ground.Detail {
 	return ground.Detail { scale: fits ? int(k) : 0, fine: d.detail }
 }
 
+fn ground_at(d: map_doc.MapData, level, x, z: f32) -> f32 = ground.height(_land(d, level), _detail(d), x, z)
+
 // `is_scene`: a project of scenes, whose lights have heights of their own. `level`: metres in a level of cliffs, `one`: 1 as the numbers
 // of the simulation have it (real.fdg).
 fn all[T: real.Real](d: map_doc.MapData, is_scene: bool, level: f32, one: T) -> [Box] {

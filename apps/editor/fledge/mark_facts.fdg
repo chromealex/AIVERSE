@@ -1,0 +1,149 @@
+// What the marks over the scene of Studio and the handles of World Processes are told of the open map (scene_marks.fdg, process_drag.fdg), and the shapes
+// that their answers become. Only the flat view has them: on a planet the numbers of a place are not metres.
+//
+// GPU-TWIN: exempt — once for a map or a step of the mouse.
+use game_data as data
+use map_doc
+use process_forms as forms
+
+const MOST_THINGS = 65536
+
+fn _number(v: f32) -> data.Node = data.Node { kind: data.NUMBER, text: str(f64(v)), names: [], items: [] }
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items }
+
+fn point(x, y, z: f32) -> data.Node = _list([_number(x), _number(y), _number(z)])
+
+fn place(at: data.Node) -> [f32] = map(range(0, 3), i => _f32(at, i))
+
+fn _f32(at: data.Node, i: int) -> f32 = i<len(at.items)&&at.items[i].kind==data.NUMBER&&is_f64(at.items[i].text) ? f32(f64(at.items[i].text)) : 0.0
+
+fn _parts(e: map_doc.MapThing) -> data.Node = data.member(e.extra, "components")
+
+fn _object(e: map_doc.MapThing) -> data.Node = data.Node {
+	kind: data.OBJECT, text: "", names: ["id", "x", "z", "components", "gizmo"],
+	items: [data.text_of(e.id), _number(e.x), _number(e.z), _parts(e), data.member(e.extra, "worldProcessGizmo")]
+}
+
+fn has_process(e: map_doc.MapThing) -> bool {
+	let parts = _parts(e)
+	for i in 0..len(parts.names) { if parts.items[i].kind==data.OBJECT&&forms.group_of(parts.names[i])!=forms.NO_FORM { return true } }
+	return false
+}
+
+// For the step "map" of scene_marks.fdg; an empty object when there is nothing to mark.
+fn of_map(d: map_doc.MapData, layer: str) -> data.Node {
+	let out = data.new_object()
+	if map_doc.is_planet(d)||len(d.things)>MOST_THINGS { return out }
+	let named: {str: bool} = {} // an object at the end of a link may have no process of its own
+	let own = map(d.things, e => has_process(e))
+	for i in 0..len(d.things) {
+		if !own[i] { continue }
+		for part in _parts(d.things[i]).items {
+			if part.kind==data.OBJECT { for v in part.items { if v.kind==data.TEXT { named[v.text] = true } } }
+		}
+	}
+	let objects: [data.Node] = []
+	for i in 0..len(d.things) { if own[i]||has(named, d.things[i].id) { push(objects, _object(d.things[i])) } }
+	if len(objects)==0 { return out }
+	data.put(out, "objects", _list(objects))
+	data.put(out, "layer", data.text_of(layer))
+	return out
+}
+
+fn map_id(id: str) -> str = starts_with(id, "entity:@") ? id[8..] : id
+
+struct _Known { d: map_doc.MapData, seen: {int: bool}, objects: [data.Node] }
+
+fn _add(k: _Known, id: str) -> int {
+	let i = id=="" ? -1 : map_doc.thing_at(k.d, id)
+	if i>=0&&!has(k.seen, i) {
+		k.seen[i] = true
+		push(k.objects, _object(k.d.things[i]))
+	}
+	return i
+}
+
+fn _is_on(at: data.Node, name: str) -> bool {
+	let v = data.member(at, name)
+	return v.kind==data.TRUTH&&v.text=="true"
+}
+
+// What a step of process_drag.fdg wants to know: the chosen objects, those that the owner names and, for an edge that snaps, all areas.
+fn of_drag(d: map_doc.MapData, owner: str, selection: [str], pivot, drag: data.Node) -> data.Node {
+	let k = _Known { d, seen: {}, objects: [] }
+	if !map_doc.is_planet(d) {
+		for id in selection { let _ = _add(k, map_id(id)) }
+		let own = _add(k, map_id(owner))
+		if own>=0 {
+			let parts = _parts(d.things[own])
+			for p in 0..len(parts.names) {
+				let part = parts.items[p]
+				if part.kind!=data.OBJECT { continue }
+				for i in 0..len(part.names) {
+					if part.items[i].kind==data.TEXT&&forms.target_of(parts.names[p], part.names[i])!="" { let _ = _add(k, part.items[i].text) }
+				}
+			}
+		}
+		if _is_on(drag, "snap") { for e in d.things { if data.has_name(_parts(e), "EvolveArea") { let _ = _add(k, e.id) } } }
+	}
+	return data.Node {
+		kind: data.OBJECT, text: "", names: ["objects", "owner", "selection", "pivot", "drag"],
+		items: [_list(k.objects), data.text_of(map_id(owner)), _list(map(selection, id => data.text_of(map_id(id)))), pivot, drag]
+	}
+}
+
+struct Shape {
+	kind: int // LINE and so on of scene_marks.fdg
+	a, b: [f32]
+	radius, thick: f32 // 0: the usual one
+	red, green, blue: int
+	text: str
+}
+
+// Adds what a step answered: {"marks": 12 numbers for each, "texts"}.
+fn add_shapes(answer: data.Node, out: [Shape]) {
+	let list = data.member(answer, "marks")
+	let texts = data.member(answer, "texts").items
+	for i in 0..len(list.items)/12 {
+		let v = map(range(0, 12), k => _f32(list, i*12+k))
+		let is_line = v[0]==1.0
+		push(out, Shape {
+			kind: int(v[0]), a: [v[1], v[2], v[3]], b: [v[4], v[5], v[6]], radius: is_line ? 0.0 : v[7], thick: is_line ? v[7] : 0.0,
+			red: int(v[8]), green: int(v[9]), blue: int(v[10]), text: v[11]>=0.0&&int(v[11])<len(texts) ? texts[int(v[11])].text : ""
+		})
+	}
+}
+
+fn _thing(id, extra: str) -> map_doc.MapThing! = map_doc.MapThing {
+	id, kind: "x", x: 1.5, z: 2.0, owner: 0, garrison: -1, amount: -1.0, at: data.nothing(), extra: data.parse(replace(extra, "'", "\""))?
+}
+
+fn _things() -> map_doc.MapData! {
+	let d = map_doc.empty(8, 8)
+	push(d.things, _thing("a", "{'components':{'MorphForce':{'node':'b'}}}")?)
+	push(d.things, _thing("b", "{}")?)
+	push(d.things, _thing("c", "{'components':{'EvolveArea':{}}}")?)
+	push(d.things, _thing("d", "{'components':{'Other':{'node':'d'}}}")?)
+	return d
+}
+
+fn _ids(facts: data.Node) -> str = join(map(data.member(facts, "objects").items, o => data.text_in(o, "id", "")), " ")
+
+test "who is told of" {
+	if let d = _things() {
+		assert _ids(of_map(d, "off"))=="a b c"
+		assert _ids(of_drag(d, "entity:@a", ["entity:@d"], data.nothing(), data.nothing()))=="d a b"
+		let snap = data.new_object()
+		data.put(snap, "snap", data.Node { kind: data.TRUTH, text: "true", names: [], items: [] })
+		assert _ids(of_drag(d, "", [], data.nothing(), snap))=="c"
+		d.things = []
+		assert len(of_map(d, "off").names)==0
+	} else { assert false }
+}
+
+test "shapes" {
+	let out: [Shape] = []
+	if let j = data.parse("{\"marks\":[1,1,2,3,4,5,6,2,10,20,30,-1,3,1,2,3,0,0,0,5,1,2,3,0,9],\"texts\":[\"hi\"]}") { add_shapes(j, out) }
+	assert len(out)==2&&out[0].thick==2.0&&out[0].text==""&&out[1].radius==5.0&&out[1].text=="hi"
+}

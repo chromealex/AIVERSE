@@ -1,0 +1,129 @@
+// Small labels over the scene of Studio, in the font of the interface: a glyph is a few rows of runs that are equally dark, which the pass of
+// overlays draws as lines.
+//
+// SIMD: exempt — a glyph is made once. GPU-TWIN: exempt — text of a line.
+use fs
+use glyphs
+
+const HIGH = 16 // points
+const MOST_BYTES = 16777216 // of a font
+const LETTERS = 64 // of a label
+
+value struct Run { x, y, width, alpha: int } // from the point on the line, y down
+
+struct Caption { advance: f32, runs: [Run] }
+
+struct Placed { x: f32, glyph: Caption }
+
+struct Label { advance: f32, glyphs: [Placed] }
+
+struct CaptionFont {
+	font: glyphs.Font? // none: it could not be read, labels are empty
+	scale: f32
+	middle: f32 // from the middle of a line to the line that glyphs stand on
+	known: {int: Caption}
+}
+
+fn font_of(bytes: [u8]) -> CaptionFont {
+	let out = CaptionFont { font: none, scale: 0.0, middle: 0.0, known: {} }
+	if len(bytes)==0||len(bytes)>MOST_BYTES { return out }
+	if let f = glyphs.open_in(bytes, 0) {
+		out.scale = f32(HIGH)/f32(glyphs.em(f))
+		let l = glyphs.lines(f, true)
+		out.middle = f32(l.ascent+l.descent)*out.scale*0.5
+		out.font = f
+	}
+	return out
+}
+
+fn _bytes(s: str) -> [u8] = map(range(0, len(s)), i => s[i])
+
+// `assets`: the folder of what is installed with Studio.
+fn installed(assets: str) -> CaptionFont {
+	let path = assets+"/fonts/ui.ttf"
+	if assets!="" {
+		if let i = fs.info(path) {
+			if i.is_file&&i.size>0&&i.size<=long(MOST_BYTES) { if let text = fs.read(path, 0, i.size) { return font_of(_bytes(text)) } }
+		}
+	}
+	return font_of([])
+}
+
+fn _is_more(c: int) -> bool = c&0xc0==0x80 // of the character before
+
+// The end of the character that begins at `at`.
+fn _next(s: str, at: int) -> int {
+	var i = at+1
+	while i<len(s)&&_is_more(int(s[i])) { i += 1 }
+	return i
+}
+
+// 0 for one that is written wrong.
+fn _code(s: str, at: int) -> int {
+	let c = int(s[at])
+	if c<0x80 { return c }
+	let count = c&0xe0==0xc0 ? 2 : (c&0xf0==0xe0 ? 3 : (c&0xf8==0xf0 ? 4 : 0))
+	if count==0||len(s)-at<count { return 0 }
+	var code = c&(0xff>>(count+1))
+	for i in 1..count {
+		if !_is_more(int(s[at+i])) { return 0 }
+		code = code<<6|int(s[at+i])&0x3f
+	}
+	return code
+}
+
+// The beginning of a long label, without a half of a character at its end.
+fn limited(label: str) -> str {
+	if len(label)<=LETTERS { return label }
+	var at = 0
+	for i in 0..LETTERS { if at<len(label) { at = _next(label, at) } }
+	return label[..at]
+}
+
+fn _made(f: glyphs.Font, id: int, scale: f32) -> Caption {
+	let out = Caption { advance: f32(glyphs.advance(f, id))*scale, runs: [] }
+	let p = glyphs.draw(f, id, scale)
+	for y in 0..p.height {
+		var x = 0
+		while x<p.width {
+			let dark = (int(p.pixels[y*p.width+x])+32)/64
+			let from = x
+			x += 1
+			while x<p.width&&(int(p.pixels[y*p.width+x])+32)/64==dark { x += 1 }
+			if dark>0 { push(out.runs, Run { x: p.left+from, y: p.top+y, width: x-from, alpha: dark*255/4 }) }
+		}
+	}
+	return out
+}
+
+fn label(c: CaptionFont, text: str) -> Label {
+	let out = Label { advance: 0.0, glyphs: [] }
+	if let f = c.font {
+		var last = 0
+		var at = 0
+		while at<len(text) {
+			let code = _code(text, at)
+			let id = code>0x10ffff ? 0 : glyphs.find(f, code)
+			if !has(c.known, id) { c.known[id] = _made(f, id, c.scale) }
+			let g = c.known[id]
+			out.advance += f32(glyphs.kern(f, last, id))*c.scale
+			push(out.glyphs, Placed { x: out.advance, glyph: g })
+			out.advance += g.advance
+			last = id
+			at = _next(text, at)
+		}
+	}
+	return out
+}
+
+test "characters" {
+	assert _code("Ж", 0)==0x416&&_code("€", 0)==0x20ac&&_next("Жa", 0)==2&&_code("Ж"[..1], 0)==0
+	let long_one = join(map(range(0, 70), i => "Ж"), "")
+	assert len(limited(long_one))==128&&limited("Ж")=="Ж"
+	assert len(limited(join(map(range(0, 40), i => "Ж"), "")))==80
+}
+
+test "no font" {
+	let c = font_of([1, 2, 3])
+	assert len(label(c, "a").glyphs)==0&&installed("").scale==0.0
+}
