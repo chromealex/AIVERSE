@@ -25,6 +25,8 @@ join() {
 	fi
 	if [ -z "$GENERATED" ] && ! git diff --quiet FETCH_HEAD HEAD -- "${made[@]}"; then
 		git checkout -q FETCH_HEAD -- "${made[@]}"
+		# A file for a new area is not there yet; checkout leaves it alone.
+		git diff --name-only --diff-filter=A FETCH_HEAD HEAD -- "${made[@]}" | xargs -r git rm -qf --
 		git commit -qm "Generated files as they are on the shared branch"
 	fi
 }
