@@ -1,0 +1,244 @@
+use game/cube_sphere
+use game/fixed
+use game/map_grid
+use game/map_hpa
+use game/map_ways
+use game/num
+use game/outside
+use game/pairs
+use game/surface
+use game/vec
+
+fn nb_index(s: surface.Surface, c0: int, c1: int) -> int {
+	for k in 0..8 {
+		if surface.neighbor(s, c0, k)==c1 {
+			return k
+		}
+	}
+	return -1
+}
+
+fn solve_sphere(me: map_grid.MapGrid, j: map_grid.MapPathJob, search: map_grid.PathSearch) {
+	let s = j.sx
+	let gl = j.gx
+	let layer = j.layer
+	let goal_ok = j.goal_ok
+	let out = j.out
+	let cells: [int] = []
+	var found = false
+	var routed = false
+	if j.route>=0&&j.route_hpa {
+		routed = map_hpa.tile_path(me, search, s, j.route, layer, cells)
+		found = routed&&goal_ok
+		j.hpa = routed ? 1 : 0
+	} else if j.route>=0 {
+		routed = map_grid.cell_way(me, search, s, j.route, j.max_nodes, cells)&&len(cells)>0&&cells[len(cells)-1]==j.route
+	}
+	if !routed {
+		pairs.clear(cells)
+		found = map_grid.cell_way(me, search, s, gl, j.max_nodes, cells)
+	}
+	let pts = outside.map_ways_map_pull(map_grid.land(me, search.steps, search.open, surface.body_of_cell(pairs.the(me.surf), s)), map_grid.walker(me, search), cells, 48)
+	for k in 0..len(pts) {
+		let last = k+1==len(pts)
+		if last&&found&&goal_ok {
+			push(out, j.to)
+		} else {
+			push(out, surface.cell_center(pairs.the(me.surf), pts[k]))
+		}
+	}
+	if len(out)==0 {
+		push(out, found&&goal_ok ? j.to : surface.cell_center(pairs.the(me.surf), s))
+	}
+	j.found = found
+}
+
+// Planet part of openJob / solvePath: j.sx, j.gx are surface cells, j.route the cell a hierarchical trip aims at.
+fn open_sphere(me: map_grid.MapGrid, j: map_grid.MapPathJob) -> bool {
+	let from = j.from
+	let to = j.to
+	let layer = j.layer
+	var clear = j.clear
+	let out = j.out
+	if (layer&2)!=0 {
+		push(out, to)
+		j.found = true
+		return true
+	}
+	// air / orbit: free movement (great circle)
+	var s = surface.cell_at(pairs.the(me.surf), from)
+	let gl = surface.cell_at(pairs.the(me.surf), to)
+	if s<0||gl<0||surface.body_of_cell(pairs.the(me.surf), s)!=surface.body_of_cell(pairs.the(me.surf), gl) {
+		return true
+	}
+	// other bodies: transit only
+	if !map_grid.passable(me, s%me.w, s/me.w, layer) {
+		// stuck in a blocked cell: nearest passable within 3 rings
+		var r = 1
+		var done = 0
+		while r<=3&&done==0 {
+			var dy = -r
+			while dy<=r&&done==0 {
+				var dx = -r
+				while dx<=r&&done==0 {
+					if abs(dx)!=r&&abs(dy)!=r {
+						dx += 1
+						continue
+					}
+					let c = surface.offset(pairs.the(me.surf), s, dx, dy)
+					if c>=0&&map_grid.passable(me, c%me.w, c/me.w, layer) {
+						s = c
+						done = 1
+					}
+					dx += 1
+				}
+				dy += 1
+			}
+			r += 1
+		}
+	}
+	if (layer&1)==0 {
+		clear = 0
+	}
+	if clear>0&&me.clearance_dirty {
+		map_grid.update_clearance(me)
+	}
+	j.path_clear = clear
+	j.path_soft = j.soft&&len(me.soft)==len(me.flags)
+	j.sx = s
+	j.end_a = j.sx
+	j.gx = gl
+	j.end_b = j.gx
+	if true {
+		let t = map_grid.steps_for(me, layer)
+		j.steps = t.steps
+		j.open = t.open
+	}
+	j.goal_ok = map_grid.passable(me, gl%me.w, gl/me.w, layer)
+	let goal_ok = j.goal_ok
+	if s==gl {
+		push(out, to)
+		j.found = true
+		return true
+	}
+	map_grid.use_rules(me.search, j)
+	if goal_ok&&map_grid.sees(me, me.search, s, gl) {
+		push(out, to)
+		j.found = true
+		return true
+	}
+	j.stage = map_grid.Stage.Sphere
+	j.route = -1
+	j.route_hpa = false
+	// long trips on big bodies: HPA* route refined with A* (MapHpaSphere.cpp)
+	let body = surface.body_of_cell(pairs.the(me.surf), s)
+	if map_hpa.sphere_hpa_body(me, body) {
+		// goal inside a structure / obstacle (walking up to a building): head for the nearest passable cell
+		// around it instead of letting A* exhaust its node budget (the result is "not found", as on flat maps)
+		var target_ = gl
+		if !goal_ok {
+			target_ = -1
+			var r = 1
+			while r<=4&&target_<0 {
+				var dy = -r
+				while dy<=r&&target_<0 {
+					var dx = -r
+					while dx<=r&&target_<0 {
+						if abs(dx)!=r&&abs(dy)!=r {
+							dx += 1
+							continue
+						}
+						let c = surface.offset(pairs.the(me.surf), gl, dx, dy)
+						if c>=0&&map_grid.passable(me, c%me.w, c/me.w, layer) {
+							target_ = c
+						}
+						dx += 1
+					}
+					dy += 1
+				}
+				r += 1
+			}
+		}
+		let n = cube_sphere.face_size(surface.cube_of(pairs.the(me.surf), body))
+		let cells_apart = target_<0 ? num.zero() : vec.length(surface.cell_dir(pairs.the(me.surf), s)-surface.cell_dir(pairs.the(me.surf), target_))*num.of(4*n)/cube_sphere.fx_two_pi()
+		if target_>=0&&cells_apart>num.of(2*map_ways.MAP_TILE) {
+			map_hpa.refresh_tiles(me, map_hpa.tiles_for(me, layer))
+			j.route = target_
+			j.route_hpa = true
+		} else if target_>=0&&!goal_ok {
+			j.route = target_
+		}
+		// short trip to a blocked goal: small A* to the cell next to it
+	}
+	return false
+}
+
+fn enable_sphere_heights(me: map_grid.MapGrid, level_height: num.Num) {
+	map_grid.step_masks_reset(me)
+	me.hf = true
+	pairs.assign(me.slope, me.w*me.h, 0)
+	for c in 0..me.w*me.h {
+		let b: [int] = [0]
+		let f: [int] = [0]
+		let x: [int] = [0]
+		let y: [int] = [0]
+		if !surface.cell_face(pairs.the(me.surf), c, b, f, x, y) {
+			continue
+		}
+		let a = surface.corner(pairs.the(me.surf), b[0], f[0], x[0], y[0])
+		let bb = surface.corner(pairs.the(me.surf), b[0], f[0], x[0]+1, y[0])
+		let cc = surface.corner(pairs.the(me.surf), b[0], f[0], x[0], y[0]+1)
+		let d = surface.corner(pairs.the(me.surf), b[0], f[0], x[0]+1, y[0]+1)
+		let gx = bb-a+d-cc
+		let gz = cc-a+d-bb
+		var s = num.floored(num.root(num.of((gx*gx+gz*gz)*256*256/4)))/16
+		for e in [bb-a, d-cc, cc-a, d-bb] {
+			s = max(s, (e<0 ? -e : e)*16)
+		}
+		// rise per cell -> rise per world unit (planet cells are cellSize units wide)
+		let cs = surface.cell_size(pairs.the(me.surf), b[0])
+		if cs>num.zero() {
+			s = s*fixed.Q16_ONE/num.steps(cs)
+		}
+		me.slope[c] = int(min(s, 65535))
+		let hc = surface.cell_height(pairs.the(me.surf), c)
+		let lv = level_height>num.zero() ? int(num.floored(hc/level_height)) : 0
+		me.level[c] = min(max(lv, 0), 9)
+	}
+	me.clearance_dirty = true
+}
+
+fn _st(me: map_grid.MapGrid, layer: int, a: int, b: int) -> bool {
+	return map_grid.can_step(me, a%me.w, a/me.w, b%me.w, b/me.w, layer)
+}
+
+fn can_move_dir(me: map_grid.MapGrid, c0: int, k: int, layer: int) -> bool {
+	let c1 = surface.neighbor(pairs.the(me.surf), c0, k)
+	if c1<0||!map_grid.can_step(me, c0%me.w, c0/me.w, c1%me.w, c1/me.w, layer) {
+		return false
+	}
+	if k<4 {
+		return true
+	}
+	// diagonal: both orthogonal routes through the 2x2 block must be legal (no corner cutting)
+	let o1 = surface.neighbor(pairs.the(me.surf), c0, surface.dx()[k]>0 ? 0 : 1)
+	let o2 = surface.neighbor(pairs.the(me.surf), c0, surface.dy()[k]>0 ? 2 : 3)
+	if o1<0||o2<0 {
+		return false
+	}
+	return _st(me, layer, c0, o1)&&_st(me, layer, c0, o2)&&_st(me, layer, o1, c1)&&_st(me, layer, o2, c1)
+}
+
+fn can_move_cells(me: map_grid.MapGrid, c0: int, c1: int, layer: int) -> bool {
+	if c0==c1 {
+		return true
+	}
+	if c0<0||c1<0 {
+		return false
+	}
+	if me.surf==none {
+		return map_grid.step_ok(me, c0%me.w, c0/me.w, c1%me.w, c1/me.w, layer)
+	}
+	let k = nb_index(pairs.the(me.surf), c0, c1)
+	return k>=0&&can_move_dir(me, c0, k, layer)
+}

@@ -1,0 +1,50 @@
+use game/hash_
+use game/numeric_mode
+
+struct Archive {
+	format_version: long
+	legacy_planet_v11: bool
+	native_timers: NativeTimers
+	module_hash_version: long
+	numeric_mode: numeric_mode.NumericMode
+	trace: [u8]?
+	trace_blocked: bool
+	out: [str]
+	hash_: hash_.Hasher?
+	in_: [str]
+	pos: int
+	ok_: bool
+}
+
+enum NativeTimers { Current, Encountered, LegacyAbsent }
+
+fn ordinal_native_timers(x: NativeTimers) -> int {
+	return match x {
+		Current => 0
+		Encountered => 1
+		LegacyAbsent => 2
+	}
+}
+
+fn native_timers_of(n: int) -> NativeTimers {
+	if n==1 { return NativeTimers.Encountered }
+	if n==2 { return NativeTimers.LegacyAbsent }
+	return NativeTimers.Current
+}
+
+fn new_archive() -> Archive {
+	return Archive {
+		format_version: 4294967295,
+		legacy_planet_v11: false,
+		native_timers: NativeTimers.Current,
+		module_hash_version: 4294967295,
+		numeric_mode: numeric_mode.numeric_mode(),
+		trace: none,
+		trace_blocked: false,
+		out: [],
+		hash_: none,
+		in_: [],
+		pos: 0,
+		ok_: true
+	}
+}

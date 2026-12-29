@@ -1,0 +1,280 @@
+use boss_schedule as engine_schedule
+use game/chance
+use game/encounters
+use game/outside
+use game/pairs
+use game/perks
+
+const SCHEDULE_MAX_WINDOWS: int = 64
+
+struct ScheduleDef {
+	windows: [EncounterWindowDef]
+	personal: bool
+	rotation: bool
+	archetypes: int
+}
+
+struct ScheduleState {
+	next: long
+	last_tick: long
+	selected: [long]
+	requests: [EncounterRequest]
+	rotation: BossRotation
+	initialized: bool
+}
+
+struct EncounterRequest {
+	window: long
+	participant: long
+	boss: long
+	entity: long
+	spawned_at: long
+	breather_until: long
+	spawned: bool
+	defeated: bool
+	cancelled: bool
+}
+
+struct EncounterWindowDef {
+	id: long
+	start: long
+	end: long
+	breather: long
+	variants: [BossVariant]
+	exclude_previous: bool
+	pause_waves: bool
+}
+
+enum ScheduleEventKind { WindowOpened, Pending, Expired }
+
+fn ordinal_schedule_event_kind(x: ScheduleEventKind) -> int {
+	return match x {
+		WindowOpened => 0
+		Pending => 1
+		Expired => 2
+	}
+}
+
+fn schedule_event_kind_of(n: int) -> ScheduleEventKind {
+	if n==1 { return ScheduleEventKind.Pending }
+	if n==2 { return ScheduleEventKind.Expired }
+	return ScheduleEventKind.WindowOpened
+}
+
+struct ScheduleEvent {
+	kind: ScheduleEventKind
+	window: long
+	participant: long
+	boss: long
+}
+
+struct BossRotation {
+	seen_mask: int
+	last: int
+}
+
+struct Plan {
+	rules: [long]
+	windows: [long]
+	variants: [long]
+}
+
+struct Chance {
+	rng: chance.Random
+	words: [long]
+}
+
+struct BossVariant {
+	boss: long
+	weight: long
+	archetype: int
+}
+
+fn new_chance() -> Chance {
+	return Chance {
+		rng: chance.new_random(),
+		words: array(2, 0)
+	}
+}
+
+fn new_schedule_def() -> ScheduleDef {
+	return ScheduleDef {
+		windows: [],
+		personal: true,
+		rotation: false,
+		archetypes: 0
+	}
+}
+
+fn new_plan() -> Plan {
+	return Plan {
+		rules: array(3, 0),
+		windows: [],
+		variants: []
+	}
+}
+
+fn new_encounter_request() -> EncounterRequest {
+	return EncounterRequest {
+		window: 0,
+		participant: 0,
+		boss: 0,
+		entity: 0,
+		spawned_at: 0,
+		breather_until: 0,
+		spawned: false,
+		defeated: false,
+		cancelled: false
+	}
+}
+
+fn clone_encounter_request(x: EncounterRequest) -> EncounterRequest = EncounterRequest { window: x.window, participant: x.participant, boss: x.boss, entity: x.entity, spawned_at: x.spawned_at, breather_until: x.breather_until, spawned: x.spawned, defeated: x.defeated, cancelled: x.cancelled }
+
+fn become_encounter_request(x, from: EncounterRequest) {
+	x.window = from.window
+	x.participant = from.participant
+	x.boss = from.boss
+	x.entity = from.entity
+	x.spawned_at = from.spawned_at
+	x.breather_until = from.breather_until
+	x.spawned = from.spawned
+	x.defeated = from.defeated
+	x.cancelled = from.cancelled
+}
+
+fn encounter_request_with(window: long, participant: long, boss: long) -> EncounterRequest {
+	let it = new_encounter_request()
+	it.window = window
+	it.participant = participant
+	it.boss = boss
+	return it
+}
+
+fn schedule_def_with(windows: [EncounterWindowDef]) -> ScheduleDef {
+	let it = new_schedule_def()
+	it.windows = windows
+	return it
+}
+
+fn plan_op_x(me: Plan) -> encounters.BossPlan {
+	return encounters.BossPlan { rules: me.rules, windows: me.windows, variants: me.variants }
+}
+
+fn drop_chance(me: Chance) {
+	chance.restore(me.rng, me.words[0], chance.inc(me.rng))
+}
+
+fn make_chance(r: chance.Random) -> Chance {
+	let me = new_chance()
+	me.rng = r
+	me.words = [chance.state(r), chance.inc(r)]
+	return me
+}
+
+fn _plan(d: ScheduleDef) -> engine_schedule.Plan {
+	let windows: [long] = []
+	let variants: [long] = []
+	for w in d.windows {
+		pairs.append(windows, [w.id, w.start, w.end, w.breather, w.exclude_previous ? 1 : 0, w.pause_waves ? 1 : 0, len(variants)/3, len(w.variants)])
+		for v in w.variants { pairs.append(variants, [v.boss, v.weight, v.archetype]) }
+	}
+	return engine_schedule.Plan { c: [d.personal ? 1 : 0, d.rotation ? 1 : 0, d.archetypes], windows: windows, variants: variants }
+}
+
+// Requests as boss_schedule.fdg reads them: 64, 32 and 8 bits of the same 48 bytes.
+fn _asked(list: [EncounterRequest]) -> engine_schedule.Requests {
+	let n = len(list)
+	let r = engine_schedule.Requests { words: array(6*n, 0), ticks: array(12*n, 0), marks: array(48*n, 0) }
+	for i in 0..n {
+		let q = list[i]
+		r.words[6*i] = q.window
+		r.words[6*i+1] = q.participant
+		r.words[6*i+2] = q.boss
+		r.words[6*i+3] = q.entity
+		r.ticks[12*i+8] = q.spawned_at
+		r.ticks[12*i+9] = q.breather_until
+		r.marks[48*i+40] = q.spawned ? 1 : 0
+		r.marks[48*i+41] = q.defeated ? 1 : 0
+		r.marks[48*i+42] = q.cancelled ? 1 : 0
+	}
+	return r
+}
+
+fn _keep(list: [EncounterRequest], r: engine_schedule.Requests) {
+	for i in 0..len(list) {
+		let q = list[i]
+		q.entity = r.words[6*i+3]
+		q.spawned_at = r.ticks[12*i+8]
+		q.breather_until = r.ticks[12*i+9]
+		q.spawned = r.marks[48*i+40]!=0
+		q.defeated = r.marks[48*i+41]!=0
+		q.cancelled = r.marks[48*i+42]!=0
+	}
+}
+
+fn _windows(d: ScheduleDef) -> engine_schedule.Windows {
+	let n = len(d.windows)
+	let w = engine_schedule.Windows { words: array(3*n, 0), ticks: array(6*n, 0), marks: array(24*n, 0), step: 3, mark: 20 }
+	for i in 0..n {
+		w.words[3*i] = d.windows[i].id
+		w.ticks[6*i+4] = d.windows[i].breather
+		w.marks[24*i+20] = d.windows[i].exclude_previous ? 1 : 0
+		w.marks[24*i+21] = d.windows[i].pause_waves ? 1 : 0
+	}
+	return w
+}
+
+fn step_schedule(d: ScheduleDef, state: ScheduleState, tick: long, participants: [long], rng: chance.Random) -> [ScheduleEvent]? {
+	if len(d.windows)>64 { return none }
+	let r = _asked(state.requests)
+	let s: [long] = [state.next, state.last_tick, state.initialized ? 1 : 0, state.rotation.seen_mask, state.rotation.last]
+	let c = [chance.state(rng), chance.inc(rng)]
+	let told = engine_schedule.step(_plan(d), s, state.selected, r, tick, participants, c)
+	chance.restore(rng, c[0], c[1])
+	_keep(state.requests, r)
+	if len(told)==0||told[0]<0 { return none }
+	state.next = s[0]
+	state.last_tick = tick
+	state.initialized = true
+	state.rotation = BossRotation { seen_mask: int(s[3]), last: int(s[4]) }
+	var at = 1
+	for _ in 0..int(told[0]) {
+		push(state.selected, told[at])
+		at += 1
+	}
+	let many = int(told[at])
+	at += 1
+	for _ in 0..many {
+		let q = new_encounter_request()
+		q.window = told[at]
+		q.participant = told[at+1]
+		q.boss = told[at+2]
+		q.cancelled = told[at+3]!=0
+		push(state.requests, q)
+		at += 4
+	}
+	let out: [ScheduleEvent] = []
+	while at<len(told) {
+		push(out, ScheduleEvent { kind: schedule_event_kind_of(int(told[at])), window: told[at+1], participant: told[at+2], boss: told[at+3] })
+		at += 4
+	}
+	return out
+}
+
+fn mark_boss_spawned(s: ScheduleState, window: long, participant: long, entity: long, tick: long) -> bool {
+	let r = _asked(s.requests)
+	let came = engine_schedule.came(r, window, participant, entity, tick)
+	_keep(s.requests, r)
+	return came
+}
+
+fn mark_boss_defeated(d: ScheduleDef, s: ScheduleState, entity: long, tick: long) -> bool {
+	let r = _asked(s.requests)
+	let won = engine_schedule.won(_windows(d), r, entity, tick)
+	_keep(s.requests, r)
+	return won
+}
+
+fn ordinary_waves_allowed(d: ScheduleDef, s: ScheduleState, tick: long, participant: long) -> bool = engine_schedule.waves(_windows(d), _asked(s.requests), tick, participant)
+// deep
+// drop: make_plan windows _windows2

@@ -165,21 +165,4 @@ PrismaDrawing::Traced PrismaDrawing::traced(const PrismaEffect& e, const PrismaE
     return out;
 }
 
-PrismaDrawing::Ended PrismaDrawing::finish(const gfx::PassDesc& out, const Ending& e, gfx::PipelineHandle pipe, std::span<const float> numbers,
-                                           const std::vector<int32_t>& textures) const {
-    PrismaDrawingCall c(*this);
-    OutPass to{};
-    to.r = out.clearColor[0], to.g = out.clearColor[1], to.b = out.clearColor[2], to.a = out.clearColor[3], to.far = out.clearDepth;
-    to.color = id(out.colorTarget), to.depth = id(out.depthTarget);
-    to.clear = out.clearColorEnabled, to.clear_depth = out.clearDepthEnabled, to.linked = out.requireLinkedPrograms;
-    PostEnding in{};
-    in.width = e.width, in.height = e.height, in.out_width = e.outWidth, in.out_height = e.outHeight, in.level = int32_t(e.quality);
-    in.smaa = e.smaa, in.fxaa = e.fxaa, in.larger = e.larger, in.flipped = e.flipped, in.area = id(e.area), in.search = id(e.search);
-    const auto done = nemi_fdg_post_finish(c.door.door(), c.rows(), c.pipelines(), c.with(), to, in, int32_t(pipe.id),
-                                           {const_cast<float*>(numbers.data()), int64_t(numbers.size())}, {const_cast<int32_t*>(textures.data()), int64_t(textures.size())},
-                                           Numbers(e.smaa), Numbers(e.fxaa), Numbers(e.fsr), c.out());
-    c.picture();
-    return {done.smaa, done.fxaa, done.larger};
-}
-
 } // namespace nemi::render

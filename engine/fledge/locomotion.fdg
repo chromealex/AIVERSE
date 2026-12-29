@@ -262,12 +262,12 @@ fn _wish[T: real.Real](x, z: T) -> space.Three[T] {
 	return real.whole(x, 1)<space.dot(v, v) ? _unit(v) : v
 }
 
-fn _between[T: real.Real](v: T, low, high: long) -> bool = !(v<real.whole(v, low))&&!(real.whole(v, high)<v)
+fn _between[T: real.Real](v: T, low, high: long) -> bool = real.in_range(v, real.whole(v, low), real.whole(v, high))
 fn _limit[T: real.Real](v: T) -> T = real.within(v, real.whole(v, -1000), real.whole(v, 1000))
 fn _toward[T: real.Real](v, target, step: T) -> T = v<target ? real.least(v+step, target) : real.most(v-step, target)
 
-fn _inside[T: real.Real](list: [T], at: int, most: long) -> bool =
-	_between(list[at], -most, most)&&_between(list[at+1], -most, most)&&_between(list[at+2], -most, most)
+fn _inside[T: real.Real](list: [T], at: int, most: long) -> bool = !_beyond(list[at], most)&&!_beyond(list[at+1], most)&&!_beyond(list[at+2], most)
+fn _beyond[T: real.Real](v: T, most: long) -> bool = v<real.whole(v, -most)||real.whole(v, most)<v
 
 fn _after(tick, from: long) -> long = tick-from&NEVER
 
@@ -389,7 +389,7 @@ fn sound_state[T: real.Real](v, s: [T], w: Body) -> bool {
 	let last = w.t[LAST]
 	if !_inside(v, 0, 1000)||!_inside(s, RISE, 1000)||!_inside(s, FORWARD, 1000)||!_inside(s, DASHING, 1000) { return false }
 	if w.mt[M_JUMPS]>16||w.mf[M_HAS_GROUND]!=0&&w.mt[M_GROUND]>w.mt[M_LAST]||w.mf[M_BUFFERED]!=0&&w.mt[M_JUMP]>w.mt[M_LAST] { return false }
-	if w.f[MODE]>GLIDE||w.f[WAY]>LADDER_EXIT||w.l[LEFT]<0||w.l[LEFT]>1000000000||w.t[DASHED]>16||!_between(s[ROPE], 0, 1000) { return false }
+	if w.f[MODE]>GLIDE||w.f[WAY]>LADDER_EXIT||w.l[LEFT]<0||w.l[LEFT]>1000000000||w.t[DASHED]>16||s[ROPE]<real.whole(s[ROPE], 0)||real.whole(s[ROPE], 1000)<s[ROPE] { return false }
 	if w.f[MODE]==DASH&&_nowhere(_three(s, DASHING))||(w.f[MODE]==GRAPPLE)!=(zero<s[ROPE])||(w.f[MODE]==MANTLE)!=(w.f[WAY]!=0) { return false }
 	if w.f[MODE]==MANTLE&&(w.t[LASTS]<2||w.t[LASTS]>3600||w.t[RISES]<1||w.t[RISES]>=w.t[LASTS]) { return false }
 	if w.f[BEGUN]!=0 {
@@ -476,7 +476,7 @@ fn _end_slide[T](k: Step[T]) {
 
 fn _ledge[T: real.Real](k: Step[T]) -> bool =
 	_is(k, AT_LEDGE)&&!(k.g[LEDGE_HEIGHT]<k.n[LEDGE_LOW])&&!(k.n[LEDGE_HIGH]<k.g[LEDGE_HEIGHT])&&
-		(k.m.f[RELEASED]==0||_after(k.tick, k.m.t[RELEASED_AT])>k.w.t[REGRAB])
+	(k.m.f[RELEASED]==0||_after(k.tick, k.m.t[RELEASED_AT])>k.w.t[REGRAB])
 
 // Where the player wants to go or else looks. Nowhere if neither.
 fn _heading[T: real.Real](k: Step[T]) -> space.Three[T] {

@@ -1,0 +1,344 @@
+use game/encounters
+use game/harm
+use game/outside
+use game/pairs
+use game/perks
+use game/policy_common
+use wounds as engine_wounds
+
+const TREAT_BANDAGE = 1
+const TREAT_DISINFECT = 4
+
+struct HealthData {
+	wounds: {long: WoundTypeDef}
+	diseases: {long: DiseaseDef}
+	seed: u64
+}
+
+struct WoundTypeDef {
+	id: long
+	bleed_per_tick_milli: long
+	pain_per_severity: long
+	heal_ticks_per_severity: long
+	stops_bleeding: long
+	needs_to_heal: long
+	infection_per_tick_micro: long
+	prevents_infection: long
+	disease: long
+}
+
+struct NewWound {
+	body: long
+	type_: long
+	part: long
+	severity: long
+}
+
+struct HealthState {
+	bodies: {long: BodyHealth}
+	last_tick: long
+	initialized: bool
+}
+
+struct Treatment {
+	body: long
+	wound: long
+	bits: long
+	cure: long
+}
+
+struct Contact {
+	a: long
+	b: long
+}
+
+struct HealthReport {
+	bodies: [BodyStatus]
+	events: [HealthEvent]
+}
+
+struct BodyStatus {
+	body: long
+	blood_milli: long
+	pain_milli: long
+	penalty_milli: long
+	bleeding: bool
+	dead: bool
+}
+
+struct HealthEvent {
+	kind: HealthEventKind
+	body: long
+	id: long
+}
+
+enum HealthEventKind { Wounded, Healed, Infected, Contracted, FellSick, Recovered, Cured, Died }
+
+fn ordinal_health_event_kind(x: HealthEventKind) -> int {
+	return match x {
+		Wounded => 0
+		Healed => 1
+		Infected => 2
+		Contracted => 3
+		FellSick => 4
+		Recovered => 5
+		Cured => 6
+		Died => 7
+	}
+}
+
+fn health_event_kind_of(n: int) -> HealthEventKind {
+	if n==1 { return HealthEventKind.Healed }
+	if n==2 { return HealthEventKind.Infected }
+	if n==3 { return HealthEventKind.Contracted }
+	if n==4 { return HealthEventKind.FellSick }
+	if n==5 { return HealthEventKind.Recovered }
+	if n==6 { return HealthEventKind.Cured }
+	if n==7 { return HealthEventKind.Died }
+	return HealthEventKind.Wounded
+}
+
+struct Wound {
+	type_: long
+	part: long
+	severity: long
+	treated: long
+	since: long
+	bleeding: bool
+	infected: bool
+}
+
+struct DiseaseCase {
+	phase: DiseasePhase
+	since: long
+}
+
+enum DiseasePhase { Incubating, Sick }
+
+fn ordinal_disease_phase(x: DiseasePhase) -> int {
+	return match x {
+		Incubating => 0
+		Sick => 1
+	}
+}
+
+fn disease_phase_of(n: int) -> DiseasePhase {
+	if n==1 { return DiseasePhase.Sick }
+	return DiseasePhase.Incubating
+}
+
+struct Rules {
+	kinds: [long]
+	illnesses: [long]
+	seed: u64
+	named: bool
+}
+
+struct BodyHealth {
+	wounds: {long: Wound}
+	diseases: {long: DiseaseCase}
+	immune_until: {long: long}
+	blood_milli: long
+	next_wound: long
+	dead: bool
+}
+
+struct DiseaseDef {
+	id: long
+	incubation_ticks: long
+	sick_ticks: long
+	immunity_ticks: long
+	contagion_per_contact_micro: long
+	damage_per_tick_milli: long
+	penalty_milli: long
+	pain_milli: long
+	cured_by: long
+}
+
+fn new_health_data() -> HealthData {
+	return HealthData {
+		wounds: {},
+		diseases: {},
+		seed: 1
+	}
+}
+
+fn new_wound_type_def() -> WoundTypeDef {
+	return WoundTypeDef {
+		id: 0,
+		bleed_per_tick_milli: 0,
+		pain_per_severity: 1,
+		heal_ticks_per_severity: 60,
+		stops_bleeding: TREAT_BANDAGE,
+		needs_to_heal: 0,
+		infection_per_tick_micro: 0,
+		prevents_infection: TREAT_DISINFECT,
+		disease: 0
+	}
+}
+
+fn new_rules() -> Rules {
+	return Rules {
+		kinds: [],
+		illnesses: [],
+		seed: 0,
+		named: true
+	}
+}
+
+fn new_health_state() -> HealthState {
+	return HealthState {
+		bodies: {},
+		last_tick: 0,
+		initialized: false
+	}
+}
+
+fn clone_disease_case(x: DiseaseCase) -> DiseaseCase = DiseaseCase { phase: x.phase, since: x.since }
+
+fn become_disease_case(x, from: DiseaseCase) {
+	x.phase = from.phase
+	x.since = from.since
+}
+
+fn clone_wound(x: Wound) -> Wound = Wound { type_: x.type_, part: x.part, severity: x.severity, treated: x.treated, since: x.since, bleeding: x.bleeding, infected: x.infected }
+
+fn become_wound(x, from: Wound) {
+	x.type_ = from.type_
+	x.part = from.part
+	x.severity = from.severity
+	x.treated = from.treated
+	x.since = from.since
+	x.bleeding = from.bleeding
+	x.infected = from.infected
+}
+
+fn wound_type_def_with(id: long) -> WoundTypeDef {
+	let it = new_wound_type_def()
+	it.id = id
+	return it
+}
+
+fn health_state_with(bodies: {long: BodyHealth}) -> HealthState {
+	let it = new_health_state()
+	it.bodies = bodies
+	return it
+}
+
+fn new_body_health() -> BodyHealth {
+	return BodyHealth {
+		wounds: {},
+		diseases: {},
+		immune_until: {},
+		blood_milli: 1000000,
+		next_wound: 1,
+		dead: false
+	}
+}
+
+fn new_health_report() -> HealthReport {
+	return HealthReport {
+		bodies: [],
+		events: []
+	}
+}
+
+fn rules_op_x(me: Rules) -> harm.WoundRules {
+	return harm.WoundRules { kinds: me.kinds, illnesses: me.illnesses, seed: me.seed }
+}
+
+fn write(to: [long], bodies: {long: BodyHealth}) {
+	for key in pairs.in_order_of_keys(bodies) {
+		pairs.append(to, [key, bodies[key].blood_milli, bodies[key].next_wound, bodies[key].dead ? 1 : 0, len(bodies[key].wounds), len(bodies[key].diseases), len(bodies[key].immune_until)])
+		for key2 in pairs.in_order_of_keys(bodies[key].wounds) {
+			pairs.append(to, [key2, bodies[key].wounds[key2].type_, bodies[key].wounds[key2].part, bodies[key].wounds[key2].severity, bodies[key].wounds[key2].treated, bodies[key].wounds[key2].since, bodies[key].wounds[key2].bleeding ? 1 : 0, bodies[key].wounds[key2].infected ? 1 : 0])
+		}
+		for key2 in pairs.in_order_of_keys(bodies[key].diseases) {
+			pairs.append(to, [key2, ordinal_disease_phase(bodies[key].diseases[key2].phase), bodies[key].diseases[key2].since])
+		}
+		for key2 in pairs.in_order_of_keys(bodies[key].immune_until) {
+			pairs.append(to, [key2, bodies[key].immune_until[key2]])
+		}
+	}
+}
+
+fn make_rules(room: perks.CallRows, d: HealthData) -> Rules {
+	let me = new_rules()
+	me.kinds = perks.row2(room)
+	me.illnesses = perks.row2(room)
+	me.seed = d.seed
+	for key in pairs.in_order_of_keys(d.wounds) {
+		me.named = (key==d.wounds[key].id ? 1 : 0)!=0&&me.named
+		pairs.append(me.kinds, [key, d.wounds[key].bleed_per_tick_milli, d.wounds[key].pain_per_severity, d.wounds[key].heal_ticks_per_severity, d.wounds[key].stops_bleeding, d.wounds[key].needs_to_heal, d.wounds[key].infection_per_tick_micro, d.wounds[key].prevents_infection, d.wounds[key].disease])
+	}
+	for key in pairs.in_order_of_keys(d.diseases) {
+		me.named = (key==d.diseases[key].id ? 1 : 0)!=0&&me.named
+		pairs.append(me.illnesses, [key, d.diseases[key].incubation_ticks, d.diseases[key].sick_ticks, d.diseases[key].immunity_ticks, d.diseases[key].contagion_per_contact_micro, d.diseases[key].damage_per_tick_milli, d.diseases[key].penalty_milli, d.diseases[key].pain_milli, d.diseases[key].cured_by])
+	}
+	return me
+}
+
+fn step_health(d: HealthData, state: HealthState, tick: long, wounds: [NewWound], treatments: [Treatment], contacts: [Contact]) -> HealthReport? {
+	if state.initialized&&tick<=state.last_tick { return none }
+	let rules = make_rules(perks.new_call_rows(), d)
+	if !rules.named { return none }
+	let bodies: [long] = []
+	let fresh: [long] = []
+	let helps: [long] = []
+	let touches: [long] = []
+	write(bodies, state.bodies)
+	for w in wounds { pairs.append(fresh, [w.body, w.type_, w.part, w.severity]) }
+	for t in treatments { pairs.append(helps, [t.body, t.wound, t.bits, t.cure]) }
+	for t in contacts { pairs.append(touches, [t.a, t.b]) }
+	let on = rules_op_x(rules)
+	let told = engine_wounds.step(engine_wounds.Rules { kinds: on.kinds, illnesses: on.illnesses, seed: unchecked(long(on.seed)) }, bodies, tick, fresh, helps, touches)
+	if len(told)==0 { return none }
+	let r = new_health_report()
+	var at = 2
+	for _ in 0..int(told[0]) {
+		push(r.bodies, BodyStatus { body: told[at], blood_milli: told[at+1], pain_milli: told[at+2], penalty_milli: told[at+3], bleeding: told[at+4]!=0, dead: told[at+5]!=0 })
+		at += 6
+	}
+	for _ in 0..int(told[1]) {
+		push(r.events, HealthEvent { kind: health_event_kind_of(int(told[at])), body: told[at+1], id: told[at+2] })
+		at += 3
+	}
+	let left: {long: bool} = {}
+	for _ in 0..int(told[0]) {
+		let id = told[at]
+		if !has(state.bodies, id) { state.bodies[id] = new_body_health() }
+		left[id] = true
+		let to = state.bodies[id]
+		to.blood_milli = told[at+1]
+		to.next_wound = told[at+2]
+		to.dead = told[at+3]!=0
+		let w = int(told[at+4])
+		let c = int(told[at+5])
+		let m = int(told[at+6])
+		at += 7
+		let wounds2: {long: Wound} = {}
+		for _ in 0..w {
+			wounds2[told[at]] = Wound { type_: told[at+1], part: told[at+2], severity: told[at+3], treated: int(told[at+4]), since: told[at+5], bleeding: told[at+6]!=0, infected: told[at+7]!=0 }
+			at += 8
+		}
+		to.wounds = wounds2
+		let cases: {long: DiseaseCase} = {}
+		for _ in 0..c {
+			cases[told[at]] = DiseaseCase { phase: disease_phase_of(int(told[at+1])), since: told[at+2] }
+			at += 3
+		}
+		to.diseases = cases
+		let immune: {long: long} = {}
+		for _ in 0..m {
+			immune[told[at]] = told[at+1]
+			at += 2
+		}
+		to.immune_until = immune
+	}
+	for k in keys(state.bodies) { if !has(left, k) { remove(state.bodies, k) } }
+	state.initialized = true
+	state.last_tick = tick
+	return r
+}
+// deep
+// drop: read read2 read3 _step _step_step_health _step_step_health2

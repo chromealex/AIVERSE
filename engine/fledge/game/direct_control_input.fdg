@@ -1,0 +1,24 @@
+use game/direct_control
+use game/hero_input
+use game/num
+use game/vec
+
+fn direct_control_angle_of(d: vec.V3) -> int {
+	if d.x==num.zero()&&d.z==num.zero() {
+		return 0
+	}
+	return int((num.steps(num.bearing(d.x, d.z))+hero_input.ANGLE_STEPS)&0xFFFF)
+}
+
+fn direct_control_direction(angle: int) -> vec.V3 {
+	let t = num.from_steps(angle&0xFFFF)
+	// Q16 turns: one binary step = one raw unit
+	return vec.V3 { x: num.sine(t), y: num.zero(), z: num.cosine(t) }
+}
+
+fn direct_control_requantize(r: direct_control.DirectControlRules, in_: hero_input.Input) -> hero_input.Input {
+	in_.move_mag = hero_input.quantize_mag(in_.move_mag, r.magnitude_steps, r.deadzone)
+	in_.move_angle = in_.move_mag>0 ? hero_input.quantize_angle(in_.move_angle, r.sectors) : 0
+	in_.aim_angle = in_.aim ? hero_input.quantize_angle(in_.aim_angle, 0) : 0
+	return in_
+}

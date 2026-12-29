@@ -8,7 +8,6 @@
 #include "PrismaVolumes.h"
 #include "../compute/fledge/DeviceDoor.h"
 #include "../fledge/Call.h"
-#include "PrismaCompositeTextureLayout.h"
 #include <chrono>
 #include "graph/ShaderGraph.h"
 #include <algorithm>
@@ -18,20 +17,10 @@
 #include <cstring>
 #include <limits>
 #include <set>
-#include "MacroHistoryProgram.h"
 #include "MacroSurfaceRayTriangleLargeResolve.h"
 #include "MacroSurfaceRayVirtualPage.h"
-#include "shaders/generated/prisma_bloom.h"
-#include "shaders/generated/prisma_composite.h"
-#include "shaders/generated/prisma_edges.h"
-#include "shaders/generated/prisma_exposure.h"
-#include "shaders/generated/prisma_focus.h"
-#include "shaders/generated/prisma_motion.h"
-#include "shaders/generated/prisma_rays.h"
 #include "RtReflections.h"
 #include "RtDenoise.h"
-#include "third_party/smaa/AreaTex.h"
-#include "third_party/smaa/SearchTex.h"
 
 namespace nemi::render {
 
@@ -55,10 +44,6 @@ bool prismaOptIn(const char* key) {
 }
 
 // Names of the bits of the last pass (PrismaDoes), also the shader cache key.
-const char* kPfNames[] = {"PF_PIXELATE", "PF_CA", "PF_SHARPEN", "PF_TILT", "PF_BLOOM", "PF_SHAFTS", "PF_GRADE",
-                          "PF_LUT", "PF_POSTERIZE", "PF_VIGNETTE", "PF_GRAIN", "PF_FADE", "PF_LETTERBOX", "PF_AUTO_EXPOSURE", "PF_UNDERWATER", "PF_UNDERWATER_DEPTH", "PF_LENS_WATER", "PF_WATERLINE",
-                          "PF_DISTORT", "PF_HAZE", "PF_SHOCK", "PF_FLARE", "PF_DIRT_TEX", "PF_STREAKS", "PF_HALATION"};
-
 // Target roles inside one Sized set.
 enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kTilt1 = 31, kShaft0 = 40, kShaft1 = 41, kDof = 50, kExposureMip = 80, kExposureHistory = 100, kMotionVelocity = 130, kMotionColor = 131, kPhysicalSky = 200, kLocalFog = 201, kWeather = 202,
            // 2026-11-22 effects
@@ -1236,218 +1221,6 @@ Prisma::Target Prisma::target(Size s, int role, int w, int h, bool compactReceiv
     return store_.target(s, role, w, h, format, role != kMotionVelocity && !receiver, receiver ? "MACRO current receiver metadata" : "postfx target");
 }
 
-gfx::PipelineHandle Prisma::program(Prog p) {
-    if (pipes_[p].valid() || failed_[p]) return pipes_[p];
-    if(p==kMacroReceiverResolve||p==kMacroReceiverStore){
-        const bool resolve=p==kMacroReceiverResolve;
-        const auto texts=resolve?macro_history::texts({kPrismaReceiverBytes}):macro_history::storing(kPrismaTogetherBytes);
-        gfx::ShaderDesc sd;
-        sd.glslVertex=texts.vertex.c_str();sd.glslFragment=texts.fragment.c_str();sd.msl=texts.metal.c_str();
-        sd.textureSlots=resolve?7:6;sd.uniformSlots=1;sd.linearTarget=true;
-        sd.label=resolve?"PRISMA receiver-aware temporal resolve":"PRISMA verified receiver history store";
-        shaders_[p]=dev_->createShader(sd);
-        if(!shaders_[p].valid()){failed_[p]=true;return {};}
-        gfx::PipelineDesc pd;
-        pd.shader=shaders_[p];pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-        pd.attrCount=1;pd.stride=8;pd.indexType=gfx::IndexType::None;pd.cull=gfx::CullMode::None;
-        pd.depthTest=false;pd.depthWrite=false;
-        pd.colorFormat=gfx::PixelFormat::RGBA16F;pd.label=sd.label;
-        pipes_[p]=dev_->createPipeline(pd);
-        if(!pipes_[p].valid())failed_[p]=true;
-        return pipes_[p];
-    }
-    struct Pass { const char *vertex, *fragment, *metal; int textures; const char* label; bool light = false; gfx::PixelFormat format = gfx::PixelFormat::RGBA8; };
-#define NEMI_PRISMA_PASS(name) name::kVertex, name::kFragment, name::kMetal
-    static const std::map<Prog, Pass> passes = {
-        {kPrefilter, {NEMI_PRISMA_PASS(prisma_bloom::prefilter), 1, "prisma bloom prefilter"}},
-        {kDown, {NEMI_PRISMA_PASS(prisma_bloom::down), 1, "prisma bloom down"}},
-        {kUp, {NEMI_PRISMA_PASS(prisma_bloom::up), 2, "prisma bloom up"}},
-        {kBlur, {NEMI_PRISMA_PASS(prisma_bloom::blur), 1, "prisma blur"}},
-        {kShaftsPre, {NEMI_PRISMA_PASS(prisma_bloom::shafts_mask), 1, "prisma sun shafts mask"}},
-        {kShafts, {NEMI_PRISMA_PASS(prisma_bloom::shafts), 1, "prisma sun shafts"}},
-        {kFxaa, {NEMI_PRISMA_PASS(prisma_edges::fxaa), 1, "prisma fxaa"}},
-        {kDepthOfField, {NEMI_PRISMA_PASS(prisma_focus::depth_of_field), 2, "prisma depth of field"}},
-        {kExposureLog, {NEMI_PRISMA_PASS(prisma_exposure::light), 1, "prisma exposure luminance"}},
-        {kExposureReduce, {NEMI_PRISMA_PASS(prisma_exposure::reduce), 1, "prisma exposure reduce"}},
-        {kExposureAdapt, {NEMI_PRISMA_PASS(prisma_exposure::adapt), 2, "prisma exposure adapt"}},
-        {kMotionVectors, {NEMI_PRISMA_PASS(prisma_motion::motion_vectors), 3, "prisma camera motion vectors"}},
-        {kMotionBlur, {NEMI_PRISMA_PASS(prisma_motion::motion_blur), 4, "prisma shutter motion blur"}},
-        {kTemporalResolve, {NEMI_PRISMA_PASS(prisma_motion::temporal), 5, "prisma HDR temporal resolve"}},
-        {kAo, {NEMI_PRISMA_PASS(prisma_rays::ambient_occlusion), 1, "prisma ambient occlusion"}},
-        {kAoApply, {NEMI_PRISMA_PASS(prisma_rays::occlusion_apply), 3, "prisma ambient occlusion apply"}},
-        {kSsr, {NEMI_PRISMA_PASS(prisma_rays::reflections), 2, "prisma screen-space reflections"}},
-        {kFlareGhost, {NEMI_PRISMA_PASS(prisma_bloom::flare_ghosts), 1, "prisma lens flare ghosts"}},
-        {kSmaaEdge, {NEMI_PRISMA_PASS(prisma_edges::smaa_edges), 1, "prisma smaa edges"}},
-        {kSmaaWeight, {NEMI_PRISMA_PASS(prisma_edges::smaa_weights), 3, "prisma smaa weights"}},
-        {kSmaaBlend, {NEMI_PRISMA_PASS(prisma_edges::smaa_blend), 2, "prisma smaa blend"}},
-        {kFsrEasu, {NEMI_PRISMA_PASS(prisma_edges::fsr_easu), 1, "prisma fsr easu"}},
-        {kFsrRcas, {NEMI_PRISMA_PASS(prisma_edges::fsr_rcas), 1, "prisma fsr rcas"}},
-        {kHistogram, {NEMI_PRISMA_PASS(prisma_exposure::histogram), 1, "prisma exposure histogram"}},
-        {kHistogramResolve, {NEMI_PRISMA_PASS(prisma_exposure::percentiles), 1, "prisma exposure histogram percentiles"}},
-        {kSsrGbuffer, {NEMI_PRISMA_PASS(prisma_rays::surface_reflections), 3, "prisma screen-space reflections (surface G-buffer)"}},
-        {kSsrHit, {NEMI_PRISMA_PASS(prisma_rays::reflection_hits), 3, "prisma SSR hit (RT reflections hybrid)"}},
-        {kRtTemporal, {NEMI_PRISMA_PASS(prisma_rays::traced_history), 3, "prisma RT reflection temporal"}},
-        {kRtComposite, {NEMI_PRISMA_PASS(prisma_rays::traced_apply), 7, "prisma RT reflection composite"}},
-        {kMacroBoxResolve, {NEMI_PRISMA_PASS(prisma_bloom::box_resolve), 1, "prisma MACRO raster box resolve"}},
-        {kMacroFocus, {NEMI_PRISMA_PASS(prisma_focus::macro_far), 3, "PRISMA MACRO far defocus", true, gfx::PixelFormat::RGBA16F}},
-        {kMacroFocusMeter, {NEMI_PRISMA_PASS(prisma_focus::macro_meter), 3, "PRISMA MACRO autofocus meter", true, gfx::PixelFormat::RGBA32F}},
-    };
-#undef NEMI_PRISMA_PASS
-    const Pass& pass = passes.at(p);
-    gfx::ShaderDesc sd;
-    sd.glslVertex = pass.vertex; sd.glslFragment = pass.fragment; sd.msl = pass.metal;
-    sd.textureSlots = pass.textures; sd.uniformSlots = 1; sd.linearTarget = pass.light; sd.label = pass.label;
-    shaders_[p] = dev_->createShader(sd);
-    if (!shaders_[p].valid()) {
-        failed_[p] = true;
-        if (pass.light) return {}; // an extra of MACRO: the frame goes on without it
-        error_ = std::string(pass.label) + ": " + dev_->lastError();
-        std::fprintf(stderr, "[postfx] %s\n", error_.c_str());
-        return {};
-    }
-    gfx::PipelineDesc pd;
-    pd.shader = shaders_[p];
-    pd.attrs[0] = {0, gfx::VertexFormat::Float2, 0};
-    pd.attrCount = 1;
-    pd.stride = 8;
-    pd.indexType = gfx::IndexType::None;
-    pd.cull = gfx::CullMode::None;
-    pd.depthTest = false; pd.depthWrite = false;
-    pd.colorFormat = pass.format;
-    pd.label = pass.label;
-    pipes_[p] = dev_->createPipeline(pd);
-    if (!pipes_[p].valid()) failed_[p] = true;
-    return pipes_[p];
-}
-
-gfx::PipelineHandle Prisma::composite(uint32_t mask, const Json* graphData,
-                                      const std::string* graphKey) {
-    const std::string graphText = graphData ?
-        (graphKey ? *graphKey : graphData->dump(-1)) : std::string();
-    const std::string key = std::to_string(mask) + graphText;
-    if (auto it = composites_.find(key); it != composites_.end()) return it->second.second;
-    if (compositeFailed_.count(key)) return {};
-    std::string defines;
-    for (size_t i = 0; i < sizeof(kPfNames)/sizeof(kPfNames[0]); ++i) if (mask & (1u << i)) defines += std::string("#define ") + kPfNames[i] + " 1\n";
-    graph::Program graphProgram;
-    if (graphData) {
-        try {
-            graphProgram=graph::compile(*graphData,"postfx");
-            graphPaths_[graphText]=graphProgram.textures;
-        }catch(const std::exception& ex){error_=ex.what();compositeFailed_[key]=true;return {};}
-        defines += "#define PF_GRAPH 1\n";
-    }
-    const auto layout = PrismaCompositeTextureLayout::plan(
-        graphProgram.textures.size(), (mask & kPfAutoExposure) != 0);
-    if (!layout.valid) {
-        error_ = "postfx composite: Shader Graph exceeds four independent textures";
-        compositeFailed_[key] = true;
-        return {};
-    }
-    // The place of the graph in the shader (engine/render/shaders/postfx_hole.fdg); without one nothing calls that function.
-    const auto text = [&](const char* shader, bool metal) {
-        std::string whole = shader;
-        static const std::string kPlace = "/*graph_over*/";
-        const size_t at = whole.find(kPlace);
-        if (at == std::string::npos) return whole; // no MSL in this build
-        std::string body = "return sg_input;";
-        if (graphData) {
-            const std::string pair = metal ? "float2" : "vec2", four = metal ? "float4" : "vec4";
-            const auto sample = [&](const std::string& texture, const std::string& uv) {
-                return metal ? texture + ".sample(" + texture + "_sampler," + uv + ")" : "texture(" + texture + "," + uv + ")";
-            };
-            const std::string drawn = sample("sg_picture", "(sg_flip>0.5?" + pair + "((uv).x,1.0-(uv).y):(uv))");
-            body = "\n#define SG_SAMPLE(uv) " + drawn + "\n#define SG_SCENE(uv) " + four + "(display(" + drawn + ".xyz,sg_filt),1.0)\n";
-            static constexpr const char* kTextures[] = {"sg_first", "sg_second", "sg_third", "sg_fourth"};
-            for (size_t i = 0; i < graphProgram.textures.size(); ++i)
-                body += "#define SG_TEXTURE" + std::to_string(i) + "(uv) " + sample(kTextures[i], "uv") + "\n";
-            body += graph::statements(graphProgram, metal) + "return " + graphProgram.outputs.at("color") + ";";
-        }
-        return defines + whole.replace(at, kPlace.size(), body);
-    };
-    const std::string fragment = text(prisma_composite::kFragment, false), metal = text(prisma_composite::kMetal, true);
-    gfx::ShaderDesc sd;
-    sd.glslVertex = prisma_composite::kVertex; sd.glslFragment = fragment.c_str(); sd.msl = metal.c_str();
-    sd.textureSlots = graphData ? 9 : layout.textureSlots;
-    for (const auto& [bit, slot] : {std::pair<uint32_t, int>{kPfAutoExposure, 9}, {kPfFlare, 10}, {kPfDirtTex, 11}, {kPfStreaks, 12}, {kPfHalation, 13}, {kPfUnderwaterDepth, 14}})
-        if (mask & bit) sd.textureSlots = std::max(sd.textureSlots, slot + 1);
-    sd.uniformSlots = 1; sd.label = "postfx composite";
-    gfx::ShaderHandle sh = dev_->createShader(sd);
-    if (!sh.valid()) {
-        compositeFailed_[key] = true;
-        error_ = "postfx composite: " + dev_->lastError();
-        std::fprintf(stderr, "[postfx] %s\n", error_.c_str());
-        return {};
-    }
-    gfx::PipelineDesc pd;
-    pd.shader = sh;
-    pd.attrs[0] = {0, gfx::VertexFormat::Float2, 0};
-    pd.attrCount = 1;
-    pd.stride = 8;
-    pd.indexType = gfx::IndexType::None;
-    pd.cull = gfx::CullMode::None;
-    pd.depthTest = false; pd.depthWrite = false;
-    pd.label = "postfx composite";
-    gfx::PipelineHandle p = dev_->createPipeline(pd);
-    if (!p.valid()) { dev_->destroyShader(sh); compositeFailed_[key] = true; return {}; }
-    composites_[key] = {sh, p};
-    return p;
-}
-
-const Prisma::Lut* Prisma::lut(const std::string& path) {
-    auto it = luts_.find(path);
-    if (it != luts_.end()) return it->second.failed ? nullptr : &it->second;
-    Lut& l = luts_[path];
-    int w = 0, h = 0;
-    std::vector<uint8_t> rgba;
-    if (!loader_ || !loader_(path, w, h, rgba)) {
-        l.failed = true;
-        error_ = "postfx LUT: cannot read image '" + path + "'";
-        std::fprintf(stderr, "[postfx] %s\n", error_.c_str());
-        return nullptr;
-    }
-    if (h < 2 || w != h * h || rgba.size() < size_t(w) * size_t(h) * 4) {
-        l.failed = true;
-        error_ = "postfx LUT: invalid strip dimensions for '" + path +
-                 "' (expected N^2 x N, e.g. 256x16)";
-        std::fprintf(stderr, "[postfx] %s (got %dx%d)\n", error_.c_str(), w, h);
-        return nullptr;
-    }
-    gfx::TextureDesc td;
-    td.width = w; td.height = h; td.data = rgba.data();
-    td.filter = gfx::Filter::Linear;
-    td.label = "postfx lut";
-    l.tex = dev_->createTexture(td);
-    l.n = h;
-    if (!l.tex.valid()) {
-        l.failed = true;
-        error_ = "postfx LUT: GPU upload failed for '" + path + "': " +
-                 dev_->lastError();
-        return nullptr;
-    }
-    return &l;
-}
-
-gfx::TextureHandle Prisma::graphTexture(const std::string& path) {
-    auto it=graphTextures_.find(path);if(it!=graphTextures_.end()){if(it->second.valid())return it->second;error_="shader graph: cannot load texture '"+path+"'";return black_;}
-    int w=0,h=0;std::vector<uint8_t> bytes;
-    if(!loader_ || !loader_(path,w,h,bytes) || w<=0 || h<=0 || bytes.size()<size_t(w)*size_t(h)*4) {
-        error_="shader graph: cannot load texture '"+path+"'";graphTextures_[path]={};return black_;
-    }
-    gfx::TextureDesc td;td.width=w;td.height=h;td.data=bytes.data();td.filter=gfx::Filter::Linear;
-    auto texture=dev_->createTexture(td);
-    if (!texture.valid()) {
-        // Negative-cache failed GPU uploads just like failed image
-        // decodes. Retrying them on every frame would stall the
-        // render loop; setImageLoader() clears this cache explicitly.
-        graphTextures_[path] = {};
-        error_ = "shader graph: GPU texture upload failed for '" + path +
-                 "': " + dev_->lastError();
-        return black_;
-    }
-    graphTextures_[path]=texture;return texture;
-}
-
 // ---- 2026-11-22 effect support -------------------------------------------------------
 void Prisma::setShockwaves(uint64_t viewId, std::vector<PrismaShockwave> waves) {
     waves.erase(std::remove_if(waves.begin(), waves.end(), [](const PrismaShockwave& w) {
@@ -1489,60 +1262,6 @@ bool Prisma::spatialUpscaleActive() const {
     const PrismaEffect* e = settings_.find(PrismaType::Fsr);
     return e && e->enabled && enabled_ && settings_.enabled && quality_ != PrismaQuality::Off &&
            int(quality_) >= int(e->minQuality) && e->get("renderScale") < 0.999f;
-}
-
-gfx::TextureHandle Prisma::imageTexture(const std::string& path) {
-    if (path.empty()) return {};
-    if (auto it = images_.find(path); it != images_.end()) return it->second;
-    int w = 0, h = 0;
-    std::vector<uint8_t> rgba;
-    gfx::TextureHandle t;
-    if (loader_ && loader_(path, w, h, rgba) && w > 0 && h > 0 && rgba.size() >= size_t(w) * size_t(h) * 4) {
-        gfx::TextureDesc td;
-        td.width = w; td.height = h; td.data = rgba.data();
-        td.filter = gfx::Filter::Linear;
-        td.label = "prisma lens dirt";
-        t = dev_->createTexture(td);
-    }
-    if (!t.valid()) {
-        error_ = "lensFlare: cannot load dirt texture '" + path + "'";
-        std::fprintf(stderr, "[postfx] %s\n", error_.c_str());
-    }
-    images_[path] = t;   // negative cache; setImageLoader() clears it
-    return t;
-}
-
-bool Prisma::smaaTextures() {
-    if (smaaArea_.valid() && smaaSearch_.valid()) return true;
-    if (smaaFailed_ || !dev_) return false;
-    // AreaTex is RG8 and SearchTex R8 (third_party/smaa); expand to RGBA8, rows as stored
-    // (both are sampled in texture space only, so no orientation fix-up is needed).
-    std::vector<uint8_t> area(size_t(AREATEX_WIDTH) * AREATEX_HEIGHT * 4);
-    for (size_t i = 0; i < size_t(AREATEX_WIDTH) * AREATEX_HEIGHT; ++i) {
-        area[i * 4 + 0] = areaTexBytes[i * 2 + 0];
-        area[i * 4 + 1] = areaTexBytes[i * 2 + 1];
-        area[i * 4 + 2] = 0; area[i * 4 + 3] = 255;
-    }
-    std::vector<uint8_t> search(size_t(SEARCHTEX_WIDTH) * SEARCHTEX_HEIGHT * 4);
-    for (size_t i = 0; i < size_t(SEARCHTEX_WIDTH) * SEARCHTEX_HEIGHT; ++i) {
-        search[i * 4 + 0] = searchTexBytes[i];
-        search[i * 4 + 1] = search[i * 4 + 2] = 0; search[i * 4 + 3] = 255;
-    }
-    gfx::TextureDesc a;
-    a.width = AREATEX_WIDTH; a.height = AREATEX_HEIGHT; a.data = area.data();
-    a.filter = gfx::Filter::Linear; a.label = "prisma smaa area";
-    smaaArea_ = dev_->createTexture(a);
-    gfx::TextureDesc b;
-    b.width = SEARCHTEX_WIDTH; b.height = SEARCHTEX_HEIGHT; b.data = search.data();
-    b.filter = gfx::Filter::Nearest; b.label = "prisma smaa search";
-    smaaSearch_ = dev_->createTexture(b);
-    if (!smaaArea_.valid() || !smaaSearch_.valid()) {
-        release(smaaArea_); release(smaaSearch_);
-        smaaFailed_ = true;
-        error_ = "smaa: lookup texture upload failed: " + dev_->lastError();
-        return false;
-    }
-    return true;
 }
 
 bool Prisma::wantsRayTracedReflections() const {
@@ -1764,30 +1483,6 @@ struct Door : gfx::DeviceDoor {
 };
 Picture given(const PrismaTarget& t) { return {int32_t(t.tex.id), t.w, t.h}; }
 } // namespace
-
-void Prisma::draw(Size s, const Target& dst, gfx::PipelineHandle pipe, const void* u, size_t size,
-                  std::initializer_list<std::pair<int, gfx::TextureHandle>> tex,
-                  std::span<const gfx::TextureHandle> graphImages) {
-    std::vector<int32_t> textures;
-    for (const auto& [slot, t] : tex) textures.insert(textures.end(), {slot, int32_t(t.id)});
-    for (size_t i = 0; i < graphImages.size(); ++i) textures.insert(textures.end(), {5 + int(i), int32_t(graphImages[i].id)});
-    const auto rows = store_.rows();
-    stats_.passes = nemi_fdg_post_pass(Door(dev_), {rows.data(), int64_t(rows.size())}, {s, int32_t(triangle_.id), stats_.passes, hdrFrame_}, given(dst), int32_t(pipe.id),
-                                       {static_cast<float*>(const_cast<void*>(u)), int64_t(size / 4)}, {textures.data(), int64_t(textures.size())});
-}
-
-gfx::TextureHandle Prisma::runSteps(Size set, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result,
-                                    bool graph, bool pooled) {
-    const auto rows = store_.rows();
-    int32_t drawn[2] = {};
-    const fledge::detail::ThreadMemory memory;
-    const auto wrong = nemi_fdg_post_run_steps(
-        Door(dev_), {rows.data(), int64_t(rows.size())}, {reinterpret_cast<int32_t*>(pipes_), kProgCount}, {set, int32_t(triangle_.id), stats_.passes, hdrFrame_}, given(source),
-        {const_cast<int32_t*>(&steps[0].program), int64_t(steps.size() * 6)}, {const_cast<float*>(numbers[0]), int64_t(steps.size() * 20)}, result, !graph ? 0 : pooled ? 2 : 1, {drawn, 2});
-    stats_.passes = drawn[0];
-    if (error_.empty()) error_ = fledge::detail::text(wrong);
-    return {uint32_t(drawn[1])};
-}
 
 Prisma::Target Prisma::runCompositor(Size size, Target scene, const PrismaCompositor& compositor, const CameraInputs& cameraInputs, float flip, int& encoded) {
     struct Shaders { Prisma& prisma; const PrismaCompositor& c; } shaders{*this, compositor};
@@ -2301,23 +1996,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const bool smaaWanted = smaaEffect && program(kSmaaEdge).valid() && program(kSmaaWeight).valid() &&
         program(kSmaaBlend).valid() && smaaTextures();
     if (const PrismaEffect* e = find(PrismaType::Fxaa); !hdrFrame_ && !smaaWanted && e && program(kFxaa).valid()) {
-        const Target fxaaInput = src;
-        const Target fxaaOutput = target(set, kAa, w, h);
-        // Do not substitute a failed/invalid render target as the next
-        // composite input. The previous scene remains the stable fallback.
-        if (fxaaInput.tex.valid() && fxaaOutput.tex.valid() &&
-            store_.depth(set, w, h).valid()) {
-            // NEMI_PRISMA_GRAPH_FXAA=1: the same pass through the compiled graph.
-            const PrismaStep step{kFxaa, kAa, w, h, PrismaStep::kSource, PrismaStep::kNone};
-            float numbers[1][20] = {};
-            PrismaSpaceRows rows;
-            prismaScreenRows(rows, PrismaScreenPass::Fxaa, {e, w, h, w, h, 1, quality_, flip > 0.5f});
-            std::memcpy(numbers[0], rows, 2 * sizeof rows[0]);
-            const int before = stats_.passes;
-            runSteps(set, fxaaInput, std::span(&step, 1), numbers, kAa, prismaOptIn("NEMI_PRISMA_GRAPH_FXAA"));
-            fxaaEncoded = stats_.passes > before;
-            if (fxaaEncoded) src = fxaaOutput;
-        } // valid SDR FXAA attachments only
+        // The scene stays the input of the last pass if this one cannot be drawn. NEMI_PRISMA_GRAPH_FXAA=1: the same pass through the graph.
+        fxaaEncoded = smoothEdges(passes, *e, passView, prismaOptIn("NEMI_PRISMA_GRAPH_FXAA"), src);
     }
 
     dev.setGpuPassLabel("post.temporal");
@@ -2408,32 +2088,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     }
 
     // ---- glow, flare, streaks, halation (each from its own bright pass, added in the last pass before tone mapping, so that dirt on the
-    // lens takes part), tilt-shift and shafts of the sun: engine/fledge/post_chain.fdg
-    const auto flagged = [](const char* key) { const char* v = std::getenv(key); return v && std::strcmp(v, "1") == 0; };
-    PrismaPictureSteps picture;
-    prismaPictureSteps(picture, active, w, h, quality_, flip > 0.5f,
-                       find(PrismaType::SunShafts) ? prismaSunPlace(f.viewProj, inverseViewProjFrame, f.cameraPos, f.lighting.sunDir, f.lighting.sunIntensity) : PrismaSunPlace{});
-    gfx::TextureHandle added[6];
-    for (const auto& group : std::span(picture.groups, size_t(picture.groupCount))) {
-        static constexpr const char* labels[] = {"post.bloom", "post.lens", "post.lens", "post.lens", "post.tiltShift", "post.sunShafts"};
-        static constexpr const char* graphs[] = {"NEMI_PRISMA_GRAPH_BLOOM_CHAIN", nullptr, nullptr, nullptr, "NEMI_PRISMA_GRAPH_TILT_SHIFT", "NEMI_PRISMA_GRAPH_SUN_SHAFTS"};
-        dev.setGpuPassLabel(labels[group.which]);
-        bool ready = src.tex.valid();
-        for (const int id : group.programs) ready = program(Prog(id)).valid() && ready;
-        const std::span steps(picture.steps + group.first, size_t(group.count));
-        const auto* numbers = picture.numbers + group.first;
-        if (ready && group.whole)
-            for (const auto& step : steps) ready = target(set, step.to, step.width, step.height).tex.valid() && ready;
-        if (!ready) continue;
-        const bool graph = graphs[group.which] && flagged(graphs[group.which]), glow = group.which == PrismaStepGroup::Bloom;
-        if (glow && !graph && flagged("NEMI_PRISMA_GRAPH_BLOOM_PREFILTER")) {
-            // Only the first pass goes through a graph.
-            runSteps(set, src, steps.first(1), numbers, steps[0].to, true);
-            added[group.which] = steps.size() > 1 ? runSteps(set, src, steps.subspan(1), numbers + 1, group.result, false) : target(set, steps[0].to, steps[0].width, steps[0].height).tex;
-        } else added[group.which] = runSteps(set, src, steps, numbers, group.result, graph, glow && flagged("NEMI_PRISMA_GRAPH_BLOOM_POOL"));
-    }
-    const gfx::TextureHandle bloomTex = added[PrismaStepGroup::Bloom], flareTex = added[PrismaStepGroup::Flare], streakTex = added[PrismaStepGroup::Streaks],
-                             haloTex = added[PrismaStepGroup::Halation], tiltTex = added[PrismaStepGroup::TiltShift], shaftTex = added[PrismaStepGroup::Shafts];
+    // lens takes part), tilt-shift and shafts of the sun: engine/fledge/post_picture.fdg
+    const PrismaGlow glow = drawGlow(passes, active, passView, f.lighting, src);
 
     dev.setGpuPassLabel("post.upscaler");
     // ---- External temporal upscaler (dlss effect). Runs instead of the canonical
@@ -2513,21 +2169,12 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // The existing scene rasterizer has evaluated the whole scene at the
     // requested integer extent. Resolve only HDR colour; keep full source
     // depth for earlier depth consumers and never write a reduced depth.
+    int shrink=0;
     if(rasterSceneReady&&rasterPlan.matches(uint32_t(w),uint32_t(h),uint32_t(outW),uint32_t(outH))){
         stats_.macroRasterSamplesPerAxis=rasterPlan.samplesPerAxis;
-        if(hdrFrame_&&!temporalResolved&&!dlssResolved&&macroRasterCompatible()&&
-           src.tex.valid()&&src.w==w&&src.h==h&&program(kMacroBoxResolve).valid()){
-            const Target resolved=target(set,kMacroRasterColor,outW,outH);
-            const auto scratch=store_.depth(set,outW,outH,true);
-            if(resolved.tex.valid()&&resolved.tex!=src.tex&&scratch.valid()){
-                PrismaSpaceRows box={};
-                prismaScreenRows(box,PrismaScreenPass::Shrink,{nullptr,outW,outH,w,h,int(rasterPlan.samplesPerAxis),quality_,flip>0.5f});
-                draw(set,resolved,pipes_[kMacroBoxResolve],box,sizeof box,{{0,src.tex}});
-                if(dev.gpuHealthy()){src=resolved;stats_.macroRasterResolved=true;}
-            }
-        }
+        if(hdrFrame_&&!temporalResolved&&!dlssResolved&&macroRasterCompatible()&&src.tex.valid()&&src.w==w&&src.h==h)
+            shrink=int(rasterPlan.samplesPerAxis);
     }
-    dev.setGpuPassLabel("post.composite");
     // ---- composite into the caller's pass (left open)
     PrismaComposeInput last{};
     const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -2556,14 +2203,6 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         stats_.adaptiveGpuMs=m->second.gpuMs;
     }
     stats_.requestedRenderScale=float(w)/float(std::max(1,outW));
-    // FSR 1: the composite (tone mapping, grading, grain) runs at the internal size,
-    // then EASU upscales the display-referred image and RCAS sharpens it (AMD's
-    // recommended placement). Temporal resolve / external upscaling already produced
-    // an output-size image and take priority.
-    const bool fsrUp = !temporalResolved && !dlssResolved && spatialUpscaleActive() &&
-        (outW > w || outH > h) && program(kFsrEasu).valid() && program(kFsrRcas).valid();
-    const int compW = fsrUp ? w : outW, compH = fsrUp ? h : outH;
-    stats_.spatialUpscaled = fsrUp;
     const bool liveToneMapping=liveTuning_.outputToneMapping(viewId_,f.lighting.tonemap);
     const auto* graphEffect = find(PrismaType::ShaderGraph);
     // Depth sampling is enabled only after the scene pass has ended.
@@ -2576,160 +2215,54 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     last.viewProj = f.viewProj;
     last.inverse = inverseViewProjFrame;
     last.camera = f.cameraPos;
-    last.shafts = picture.shafts;
     last.seed = seed;
-    last.bloomShare = picture.bloomShare;
     // Fixed cinematic EV is a scene-linear multiplier in the existing final HDR composite, BEFORE ACES/sRGB/grade/LUT/Shader Graph.
     // ColorGrade's artistic exposure composes with it.
     last.gain = manualSelected ? std::exp2(manualEV) : 1.0f;
-    last.width = compW, last.height = compH, last.sceneWidth = w, last.sceneHeight = h, last.outWidth = outW;
-    last.quality = quality_;
-    last.has = (tiltTex.valid() ? kHasTilt : 0) | (bloomTex.valid() ? kHasBloom : 0) | (shaftTex.valid() ? kHasShafts : 0) |
-               (flareTex.valid() ? kHasFlare : 0) | (streakTex.valid() ? kHasStreaks : 0) | (haloTex.valid() ? kHasHalation : 0);
-    if (flareTex.valid())
-        if (const auto* e = find(PrismaType::LensFlare); e && !e->text.empty() && imageTexture(e->text).valid()) last.has |= kHasDirt;
-    if (const auto* e = find(PrismaType::Lut))
-        if (const Lut* l = lut(e->text)) last.tableSide = l->n;
+    last.sceneWidth = w, last.sceneHeight = h, last.outWidth = outW, last.quality = quality_;
     last.flipped = flip > 0.5f, last.hdr = hdrFrame_, last.tone = liveToneMapping, last.orthographic = f.orthographic;
     last.depthZeroToOne = dev.info().clipDepthZeroToOne;
-    last.depthReadable = depthTex.valid() && depthTex != out.depthTarget;
-    PrismaComposeRows u = composePrisma(last);
-    uint32_t mask = u.does;
-    stats_.effects += u.waterEffects;
-    const Json* graphData = graphEffect ? &graphEffect->shaderGraph : nullptr;
-    // Serialize the graph once per frame; every composite() lookup below
-    // reuses this key instead of dumping the JSON again.
-    const std::string graphKey = graphData ? graphData->dump(-1) : std::string();
-    std::vector<gfx::TextureHandle> graphImages;
-    bool graphInputsReady = true;
-    if (graphEffect) {
-        // ShaderGraph textures have their own cache/loader. A missing
-        // image must not silently become a black graph input, or force
-        // Bloom/Grade/LUT to fall all the way back to composite(0).
-        // Compile the graph's variant once to populate its texture list;
-        // the normal composite cache prevents a repeated GPU build.
-        composite(mask, graphData, &graphKey);
-        const auto it = graphPaths_.find(graphKey);
-        if (it != graphPaths_.end()) {
-            for (const auto& path : it->second) {
-                graphImages.push_back(graphTexture(path));
-                const auto loaded = graphTextures_.find(path);
-                if (loaded == graphTextures_.end() || !loaded->second.valid())
-                    graphInputsReady = false;
-            }
-        }
-    }
-    // Try the authored graph first, including Auto Exposure. On failure,
-    // try the SAME graph without exposure; if both fail (or a graph image
-    // is absent), preserve the full fixed-effect mask WITHOUT the graph,
-    // still with Auto Exposure when supported. Plain composite(0) is the
-    // final emergency fallback, NOT the first graph-failure response.
-    const uint32_t fixedMask = mask;
-    const Json* selectedGraph = graphInputsReady ? graphData : nullptr;
-    const auto authoredLayout = PrismaCompositeTextureLayout::plan(
-        selectedGraph ? graphImages.size() : 0, automaticExposure.valid());
-    if (automaticExposure.valid() && authoredLayout.valid)
-        mask |= kPfAutoExposure;
-    gfx::PipelineHandle pipe = composite(mask, selectedGraph, &graphKey);
-    if (!pipe.valid() && (mask & kPfUnderwaterDepth)) {
-        mask &= ~kPfUnderwaterDepth;
-        pipe = composite(mask, selectedGraph, &graphKey);
-    }
-    if (!pipe.valid() && (mask & kPfAutoExposure)) {
-        mask &= ~kPfAutoExposure;
-        pipe = composite(mask, selectedGraph, &graphKey);
-    }
-    if (!pipe.valid() && selectedGraph) {
-        selectedGraph = nullptr;
-        mask = fixedMask;
-        if (automaticExposure.valid()) mask |= kPfAutoExposure;
-        pipe = composite(mask, nullptr);
-        if (!pipe.valid() && (mask & kPfAutoExposure)) {
-            mask &= ~kPfAutoExposure;
-            pipe = composite(mask, nullptr);
-        }
-    }
-    if (!pipe.valid()) {
-        selectedGraph = nullptr;
-        mask = 0;
-        pipe = composite(0); // last resort still presents the scene
-    }
-    const bool graphCompositePrepared = graphEffect &&
-        selectedGraph != nullptr && pipe.valid();
-    // The final sampler slot must describe the selected variant. If a
-    // four-image graph failed, the graphless AE variant reads TEX8, NOT
-    // the graph variant's TEX9. This also drives the runtime setTexture.
-    const auto compositeLayout = PrismaCompositeTextureLayout::plan(
-        graphCompositePrepared ? graphImages.size() : 0,
-        (mask & kPfAutoExposure) != 0);
-    effectReport.shaderGraphTextures = static_cast<int>(graphImages.size());
-    effectReport.shaderGraphFallback = graphEffect && !graphCompositePrepared;
-    if (manualSelected && pipe.valid()) {
+    // The text of the graph names its programs: made once for a frame.
+    const std::string graphKey = graphEffect ? graphEffect->shaderGraph.dump(-1) : std::string();
+    PrismaEndAsk end{last, src, automaticExposure, depthTex, outH, shrink, temporalResolved, dlssResolved, spatialUpscaleActive(), smaaWanted, graphEffect, graphKey};
+    // Draws into the caller's pass and leaves it open: menus come on top.
+    const PrismaShown shown = showPicture(passes, out, end, glow);
+    stats_.macroRasterResolved = shown.shrunk;
+    stats_.spatialUpscaled = shown.enlarges;
+    stats_.effects += shown.water;
+    if (shown.fxaa) fxaaEncoded = true;
+    const bool exposureShown = shown.shown && (shown.does & kPfAutoExposure);
+    effectReport.shaderGraphTextures = shown.pictures;
+    effectReport.shaderGraphFallback = graphEffect && !shown.graph;
+    if (manualSelected && shown.shown) {
         effectReport.manualExposureEncoded = true;
         effectReport.manualExposureEV = manualEV;
     }
-    if (pipe.valid() && (mask & kPfAutoExposure)) {
-        effectReport.autoExposureTextureSlot = compositeLayout.exposureSlot;
-        effectReport.autoExposureHighlightRejection =
-            autoEffect ? autoEffect->get("highlightRejection") : 0.0f;
+    if (exposureShown) {
+        effectReport.autoExposureTextureSlot = kPrismaExposurePlace;
+        effectReport.autoExposureHighlightRejection = autoEffect ? autoEffect->get("highlightRejection") : 0.0f;
         effectReport.autoExposureFrozen = exposureFrozenThisFrame;
         effectReport.autoExposureRegionMetered = exposureRegionMeteredThisFrame;
-        effectReport.autoExposureBoxMetered =
-            exposureRegionMeteredThisFrame && meterRegion.box;
+        effectReport.autoExposureBoxMetered = exposureRegionMeteredThisFrame && meterRegion.box;
     }
-    // ---- Post-composite chain (display-referred RGBA8): SMAA or HDR FXAA, then FSR 1.
-    // TAA and FXAA are mutually exclusive for the same HDR presentation; SMAA replaces FXAA.
-    // Do not schedule a post pass if the preceding composite could not be created: it
-    // would sample unwritten pixels.
-    const bool smaaAfter = pipe.valid() && smaaWanted;
-    const PrismaEffect* finalAa = !smaaAfter && hdrFrame_ && !temporalResolved ? find(PrismaType::Fxaa) : nullptr;
-    const bool aaAfter = pipe.valid() && finalAa && program(kFxaa).valid();
-    const bool fsrAfter = pipe.valid() && fsrUp;
-    std::vector<int32_t> shown;
-    const auto place = [&](int slot, gfx::TextureHandle t) { shown.insert(shown.end(), {slot, int32_t(t.id)}); };
-    if (pipe.valid()) {
-        place(0, src.tex);
-        place(1, bloomTex.valid() ? bloomTex : black_);
-        place(2, tiltTex.valid() ? tiltTex : black_);
-        place(3, shaftTex.valid() ? shaftTex : black_);
-        const Lut* l = (mask & kPfLut) ? lut(find(PrismaType::Lut)->text) : nullptr;
-        place(4, l ? l->tex : black_);
-        if (mask & kPfUnderwaterDepth) place(14, depthTex);
-        if (graphCompositePrepared)
-            for (size_t i = 0; i < PrismaCompositeTextureLayout::kMaxGraphTextures; ++i)
-                place(int(i) + 5, i < graphImages.size() ? graphImages[i] : black_);
-        if (mask & kPfAutoExposure) place(compositeLayout.exposureSlot, automaticExposure);
-        if (mask & kPfFlare) place(10, flareTex);
-        if (mask & kPfDirtTex) place(11, imageTexture(find(PrismaType::LensFlare)->text));
-        if (mask & kPfStreaks) place(12, streakTex);
-        if (mask & kPfHalation) place(13, haloTex);
-    }
-    // The last stage draws into the caller's pass and leaves it open for UI.
-    PrismaDrawing::Ending ending;
-    ending.width = compW, ending.height = compH, ending.outWidth = outW, ending.outHeight = outH, ending.quality = quality_, ending.flipped = flip > 0.5f;
-    ending.smaa = smaaAfter ? smaaEffect : nullptr, ending.fxaa = aaAfter ? finalAa : nullptr, ending.larger = fsrAfter, ending.fsr = find(PrismaType::Fsr);
-    ending.area = smaaArea_, ending.search = smaaSearch_;
-    const auto ended = passes.finish(out, ending, pipe, {&u.rows[0][0], sizeof u.rows / sizeof(float)}, shown);
-    const bool smaaEncoded = ended.smaa, fsrEncoded = ended.larger;
-    if (ended.fxaa) fxaaEncoded = true;
 
     // Final GPU-free status snapshot. This records the ACTUAL last encoded
     // resolve for this stable view, not a hypothetical prepared shader or a
     // result from another viewport. GPU completion/pixel validity is unknown.
-    const bool compositeEncoded = pipe.valid();
+    const bool compositeEncoded = shown.shown;
     effectReport.compositeEncoded=compositeEncoded;
     effectReport.toneMappingEncoded=hdrFrame_&&compositeEncoded&&liveToneMapping;
     PrismaRan ran;
-    ran.does = mask, ran.quality = quality_, ran.alive = enabled_ && settings_.enabled && dev.gpuHealthy(), ran.shown = compositeEncoded, ran.hdr = hdrFrame_;
+    ran.does = shown.does, ran.quality = quality_, ran.alive = enabled_ && settings_.enabled && dev.gpuHealthy(), ran.shown = compositeEncoded, ran.hdr = hdrFrame_;
     ran.exposureOn = prismaOptIn("NEMI_PRISMA_AUTO_EXPOSURE"), ran.focusOn = prismaOptIn("NEMI_PRISMA_DOF");
     ran.shutterOn = prismaOptIn("NEMI_PRISMA_MOTION_BLUR"), ran.togetherOn = prismaOptIn("NEMI_PRISMA_TEMPORAL");
     ran.larger = outW > w || outH > h, ran.corners = aoEncoded, ran.mirror = ssrEncoded, ran.focus = depthOfFieldEncoded, ran.shutter = motionBlurEncoded;
-    ran.together = temporalResolved, ran.fxaa = fxaaEncoded, ran.smaa = smaaEncoded, ran.fsr = fsrEncoded, ran.foreign = dlssResolved;
+    ran.together = temporalResolved, ran.fxaa = fxaaEncoded, ran.smaa = shown.smaa, ran.fsr = shown.larger, ran.foreign = dlssResolved;
     ran.metresAsked = dofMetricRequested, ran.metres = dofMetricEncoded, ran.before = previousValid, ran.refused = rejectedHistory;
     ran.wantsTogether = temporalRequested, ran.manual = manualSelected, ran.manualShown = effectReport.manualExposureEncoded;
-    ran.exposure = (mask & kPfAutoExposure) != 0, ran.exposurePlace = compositeLayout.valid, ran.histogramAsked = histogramRequested;
-    ran.histogram = histogramEncoded, ran.frozen = exposureFrozenThisFrame, ran.graph = graphCompositePrepared, ran.graphPictures = graphInputsReady;
-    ran.shafts = shaftTex.valid(), ran.flare = flareTex.valid(), ran.streaks = streakTex.valid(), ran.halo = haloTex.valid();
+    ran.exposure = (shown.does & kPfAutoExposure) != 0, ran.exposurePlace = true, ran.histogramAsked = histogramRequested;
+    ran.histogram = histogramEncoded, ran.frozen = exposureFrozenThisFrame, ran.graph = shown.graph, ran.graphPictures = shown.whole;
+    ran.shafts = glow.shafts.valid(), ran.flare = glow.flare.valid(), ran.streaks = glow.streaks.valid(), ran.halo = glow.halo.valid();
     ran.smaaReady = smaaWanted, ran.smaaFailed = smaaFailed_, ran.traced = stats_.rtReflections, ran.tracedReady = rtPass_ && rtPass_->ready();
     ran.hybrid = stats_.rtHybrid, ran.mirrorBehind = stats_.rtSsrFallback, ran.hasForeign = externalUpscaler_ != nullptr;
     for (const auto& authored : settings_.effects) effectReport.effects.push_back(prismaTold(ran, pipes_, authored, stats_.rtReason, dlssReason));
@@ -2748,7 +2281,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         !skySettings_.enabled&&!fogSettings_.enabled&&!weather_.enabled&&underwater_.blend<=0.f&&
         prismaLiveHdrCompatible(settings_,quality_);
     const bool sceneFormatMatches=scene.tex.valid()&&scene.format==(hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8);
-    liveTuning_.completeGraph(viewId_,settings_,graphCompositePrepared,graphKey,mask,effectReport.compositorPasses);
+    liveTuning_.completeGraph(viewId_,settings_,shown.graph,graphKey,shown.does,effectReport.compositorPasses);
     liveTuning_.completeHdr(viewId_,settings_.hdr,hdrFrame_,
         hdrSwitchCompatible&&sceneReady_&&sceneFormatMatches&&compositeEncoded&&hdrPassesAccepted,w,h,quality_);
     liveTuning_.completeOutput(viewId_,effectReport.hdr,compositeEncoded,liveToneMapping,exposureEncoded,manualSelected,manualEV);

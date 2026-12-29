@@ -161,12 +161,12 @@ fn heading[T: real.Real](v: real.Flat[T]) -> real.Flat[T] {
 	return real.Flat { x: v.x/l, y: v.y/l }
 }
 
-fn _above[T: real.Real](v, high: T) -> bool = real.whole(v, 0)<v&&!(high<v)
-fn _from_zero[T: real.Real](v, high: T) -> bool = !(v<real.whole(v, 0))&&!(high<v)
+fn _above[T: real.Real](v, high: T) -> bool = real.whole(v, 0)<v&&real.at_most(v, high)
+fn _from_zero[T: real.Real](v, high: T) -> bool = real.in_range(v, real.whole(v, 0), high)
 fn up_to[T: real.Real](v: T, high: long) -> bool = _from_zero(v, real.whole(v, high))
 fn above_to[T: real.Real](v: T, high: long) -> bool = _above(v, real.whole(v, high))
 fn part_of_all(v: long) -> bool = v>=0&&v<=1000
-fn bounded[T: real.Real](v: real.Flat[T], most: long) -> bool = !(real.whole(v.x, most)<real.size(v.x))&&!(real.whole(v.y, most)<real.size(v.y))
+fn bounded[T: real.Real](v: real.Flat[T], most: long) -> bool = real.at_most(real.size(v.x), real.whole(v.x, most))&&real.at_most(real.size(v.y), real.whole(v.y, most))
 
 fn _field[T: real.Real](g: Rules[T]) -> bool {
 	let f = g.field
@@ -175,7 +175,7 @@ fn _field[T: real.Real](g: Rules[T]) -> bool {
 	if !above_to(long_half, _FAR)||!above_to(wide_half, _FAR)||!_above(f[GOAL], wide_half)||!_from_zero(f[BOX_DEPTH], long_half) { return false }
 	if !_from_zero(f[BOX_WIDTH], wide_half)||!_from_zero(f[PENALTY_SPOT], long_half)||!_from_zero(f[GOAL_KICK], long_half) { return false }
 	if g.boundary<0||g.boundary>FACE_OFFS||len(g.spots)>2*_MOST_SPOTS { return false }
-	for i in 0..len(g.spots)/2 { if long_half<real.size(g.spots[2*i])||wide_half<real.size(g.spots[2*i+1]) { return false } }
+	for i in 0..len(g.spots)/2 { if !real.at_most(real.size(g.spots[2*i]), long_half)||!real.at_most(real.size(g.spots[2*i+1]), wide_half) { return false } }
 	return true
 }
 
@@ -186,8 +186,8 @@ fn sound_rules[T: real.Real](c: [long], r: [T]) -> bool {
 	if c[MOST_ADDED]>_MOST_TICKS||c[CLOCK]>_CLOCK_ADDS||c[STUNNED_FOR]>100000||c[KEEP_FOR]>100000||c[KICK_LOCK]>100000 { return false }
 	for i in TACKLE..FACE_OFF+1 { if !part_of_all(c[i]) { return false } }
 	if !above_to(r[PICKUP], 100)||!up_to(r[CONTROL_SPEED], _FASTEST)||!up_to(r[DRIBBLE], 100)||!up_to(r[FRICTION], 1000)||!up_to(r[BOUNCE], 1)||!up_to(r[REACH], 100) { return false }
-	if !above_to(r[PASS_SLOW], _FASTEST)||r[PASS_FAST]<r[PASS_SLOW]||real.whole(r[0], _FASTEST)<r[PASS_FAST] { return false }
-	if !above_to(r[SHOT_SLOW], _FASTEST)||r[SHOT_FAST]<r[SHOT_SLOW]||real.whole(r[0], _FASTEST)<r[SHOT_FAST] { return false }
+	if !above_to(r[PASS_SLOW], _FASTEST)||!real.in_range(r[PASS_FAST], r[PASS_SLOW], real.whole(r[0], _FASTEST)) { return false }
+	if !above_to(r[SHOT_SLOW], _FASTEST)||!real.in_range(r[SHOT_FAST], r[SHOT_SLOW], real.whole(r[0], _FASTEST)) { return false }
 	let quarter = real.ratio(r[0], 1, 4)
 	return _from_zero(r[PASS_ERROR], quarter)&&_from_zero(r[SHOT_ERROR], quarter)
 }

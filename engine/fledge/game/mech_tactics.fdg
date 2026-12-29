@@ -1,0 +1,254 @@
+use game/combat
+use game/components
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/map_grid
+use game/mech
+use game/mech_battle
+use game/mech_data
+use game/mech_turns
+use game/mech_world
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+
+struct Hit {
+	v: pools.Entity
+	by: pools.Entity
+	dmg: num.Num
+	owner: int
+}
+
+// Rotate unit vector `from` towards `to` by at most `maxTurns` (fraction of a full turn).
+fn rotate_towards(from: vec.V3, to: vec.V3, max_turns: num.Num) -> vec.V3 {
+	let a = num.bearing(from.z, from.x)
+	let b = num.bearing(to.z, to.x)
+	var d = b-a
+	if d>num.ratio(1, 2) {
+		d -= num.one()
+	}
+	if d<-num.ratio(1, 2) {
+		d += num.one()
+	}
+	if num.size(d)<=max_turns {
+		return to
+	}
+	let na = a+(d>num.zero() ? max_turns : -max_turns)
+	return vec.V3 { x: num.cosine(na), y: num.zero(), z: num.sine(na) }
+}
+
+fn mech_tactics_death(g: game.Game, e: pools.Entity) {
+	let u = pools.row(g.unit, e)
+	if (g.unit.data[u].flags&components.UNIT_SILENT)!=0 {
+		return
+	}
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	let p = g.transform.data[pools.row(g.transform, e)].pos
+	if t.mech.ruins!=game_data.NO_TYPE {
+		let r = game_core.spawn_(g, t.mech.ruins, 0, t.structure ? game_core.snap_to_footprint(g, pairs.the(g.core.rules).types[t.mech.ruins], p, none) : p, false)
+	}
+	if !pairs.the(g.core.rules).mech.infection {
+		return
+	}
+	let vv = pools.row(g.veteran, e)
+	let killer = vv>=0 ? g.veteran.data[vv].last_hit : pools.nobody()
+	if !pools.alive(g.living, killer)||!pools.has(g.unit, killer) {
+		return
+	}
+	let km = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, killer)].type_].mech
+	var into = game_data.NO_TYPE
+	for x in km.infect {
+		if x!=game_data.NO_TYPE {
+			into = x
+			break
+		}
+	}
+	if into==game_data.NO_TYPE {
+		return
+	}
+	let owner = g.owner.data[pools.row(g.owner, killer)].player
+	if t.structure {
+		// an overrun building spawns infected
+		for k in 0..t.mech.infect_count {
+			game_core.spawn_(g, t.mech.infect_spawn, owner, p+vec.V3 { x: num.ratio(k%3-1, 2), y: num.zero(), z: num.ratio(k/3-1, 2) }, false)
+		}
+	} else {
+		game_core.spawn_(g, into, owner, p, false)
+	}
+}
+
+fn _step(g: game.Game, e: pools.Entity, mt: mech_data.MechType, owner: int, tr: int, r2: num.Num, hits: [Hit], v: pools.Entity) {
+	if v==e||!pools.has(g.unit, v)||!pools.has(g.mobile, v) {
+		return
+	}
+	let vt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, v)].type_]
+	if mt.crush_tags!=0&&(vt.tags&mt.crush_tags)==0 {
+		return
+	}
+	if !game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, v)].player) {
+		return
+	}
+	if helpers.dist2_d(g.transform.data[pools.row(g.transform, v)].pos, g.transform.data[tr].pos)<=r2+vt.radius+num.ratio(1, 4) {
+		push(hits, Hit { v: v, by: e, dmg: mt.crush_damage, owner: owner })
+	}
+}
+
+fn mech_tick_tactics(g: game.Game) {
+	let m = pairs.the(g.core.rules).mech
+	let dt = g.dt
+	let add_sup: [pools.Entity] = []
+	let add_turret: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		if m.suppression {
+			let s = pools.row(g.suppression, e)
+			if s>=0 {
+				g.suppression.data[s].value_ = num.most(num.zero(), g.suppression.data[s].value_-m.sup_decay*dt)
+			} else if !t.structure&&(m.sup_tags==0||(t.tags&m.sup_tags)!=0) {
+				push(add_sup, e)
+			}
+		}
+		if len(t.mech.turret_rate)>0 {
+			let tu = pools.find(g.turret, e)
+			if tu==none {
+				push(add_turret, e)
+				continue
+			}
+			if !pairs.the(tu).init {
+				let it = pairs.the(tu)
+				for at_d in 0..len(it.dir) {
+					it.dir[at_d] = g.unit.data[i].facing
+				}
+				pairs.the(tu).init = true
+			}
+			let c = pools.find(g.combat, e)
+			if c==none||!pools.alive(g.living, pairs.the(c).target_) {
+				continue
+			}
+			var d = helpers.flat(g.transform.data[pools.row(g.transform, pairs.the(c).target_)].pos-g.transform.data[tr].pos)
+			let len_ = vec.length(d)
+			if len_<=num.zero() {
+				continue
+			}
+			d = d/len_
+			var i2 = 0
+			while i2<len(t.mech.turret_rate)&&i2<4 {
+				let rate = t.mech.turret_rate[i2]
+				if rate>num.zero() {
+					pairs.the(tu).dir[i2] = rotate_towards(pairs.the(tu).dir[i2], d, num.part(rate*dt, 360))
+				}
+				i2 += 1
+			}
+		}
+	}
+	for e in add_sup {
+		pools.put(g.suppression, e, mech.new_suppression())
+	}
+	for e in add_turret {
+		pools.place(g.turret, e, mech.new_turret())
+	}
+	// crush: moving crushers run over small enemies they touch
+	if m.combat3 {
+		let gs = game_core.state(g)
+		let hits: [Hit] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let r = pools.row_at(g.mobile, e.index)
+			if r<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			let m2 = pools.of_index(g.mobile, e.index)
+			let mt = pairs.the(g.core.rules).types[g.unit.data[i].type_].mech
+			if mt.crush_damage<=num.zero()||!m2.moving||g.unit.data[i].hp<=num.zero() {
+				continue
+			}
+			let owner = g.owner.data[pools.row(g.owner, e)].player
+			let r2 = pairs.the(g.core.rules).types[g.unit.data[i].type_].radius
+			map_grid.query50(g, gs.hash_, g.transform.data[tr].pos, r2+num.one(), p1 => _step(g, e, mt, owner, tr, r2, hits, p1))
+		}
+		for h in hits {
+			if pools.alive(g.living, h.v) {
+				combat.deal_damage(g, h.v, h.dmg, game_data.DAMAGE_PURE, h.by, h.owner, none)
+			}
+		}
+	}
+}
+
+fn mech_on_fire(g: game.Game, e: pools.Entity, wi: int, target_: pools.Entity) -> bool {
+	if mech_data.battle(pairs.the(g.core.rules).mech)&&!mech_battle.mech_battle_fire(g, e) {
+		return false
+	}
+	if pairs.the(g.core.rules).mech.turns&&!mech_turns.mech_turn_fire(g, e) {
+		return false
+	}
+	// stage 4: routing units don't fight; charges
+	let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech
+	// turret must face the target (rotated in mechTickTactics)
+	if at(mt.turret_rate, wi)>num.zero()&&pools.alive(g.living, target_) {
+		let tu = pools.find(g.turret, e)
+		if tu==none {
+			return false
+		}
+		let d = helpers.flat(g.transform.data[pools.row(g.transform, target_)].pos-g.transform.data[pools.row(g.transform, e)].pos)
+		let len_ = vec.length(d)
+		if len_>num.zero()&&vec.dot(pairs.the(tu).dir[wi%4], d/len_)<num.ratio(985, 1000) {
+			return false
+		}
+		// ~10 degrees
+	}
+	if pairs.the(g.core.rules).mech.ammo&&!mech_world.mech_use_ammo(g, e, wi) {
+		return false
+	}
+	if !pools.alive(g.living, target_)||!pools.has(g.unit, target_) {
+		return true
+	}
+	let tt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, target_)].type_]
+	// suppression builds up on the target
+	let sup = at(mt.suppress, wi)
+	if sup>num.zero()&&pairs.the(g.core.rules).mech.suppression&&(pairs.the(g.core.rules).mech.sup_tags==0||(tt.tags&pairs.the(g.core.rules).mech.sup_tags)!=0) {
+		let s = pools.row(g.suppression, target_)
+		if s>=0 {
+			g.suppression.data[s].value_ = num.least(num.of(100), g.suppression.data[s].value_+sup)
+		}
+	}
+	// craters: the ground at the target becomes cover
+	let cr = at(mt.crater, wi)
+	if cr>num.zero()&&len(pairs.the(g.core.rules).mech.cover_levels)>0 {
+		let gs = game_core.state(g)
+		let g_ = gs.grid
+		if len(gs.mech.cover)!=g_.w*g_.h {
+			pairs.assign(gs.mech.cover, g_.w*g_.h, 0)
+		}
+		let p = g.transform.data[pools.row(g.transform, target_)].pos
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(g_, p, cx, cy)
+		let r = max(int(num.floored(cr)), 0)
+		for y in cy[0]-r..cy[0]+r+1 {
+			for x in cx[0]-r..cx[0]+r+1 {
+				if map_grid.inside(g_, x, y) {
+					let at2 = map_grid.index(g_, x, y)
+					if gs.mech.cover[at2]==0 {
+						gs.mech.cover[at2] = 1
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
+fn at(v: [num.Num], i: int) -> num.Num {
+	return i<len(v) ? v[i] : num.zero()
+}

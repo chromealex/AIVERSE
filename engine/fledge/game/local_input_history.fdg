@@ -1,0 +1,8 @@
+struct LocalInputHistory {
+}
+
+fn new_local_input_history() -> LocalInputHistory {
+	return LocalInputHistory {
+		
+	}
+}

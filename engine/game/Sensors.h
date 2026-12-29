@@ -47,10 +47,5 @@ bool onRadar(Simulation& sim, GameCore& m, Entity e, uint8_t viewer);
 // Contacts the viewer does not see (for the view and scripts): enemies on radar outside the viewer's sight.
 std::vector<Entity> radarBlips(Simulation& sim, GameCore& m, uint8_t viewer);
 // targeting (Combat.cpp): refresh the contacts once per pass, then ask per candidate
-bool radarTargeting(const World& w);
-void beginRadarTargeting(Simulation& sim);
-bool radarTracked(Simulation& sim, GameCore& m, Entity e, uint8_t viewer);   // seen by the viewer's side or a contact
-bool weaponHitsTarget(const World& w, uint16_t firer, size_t weapon, uint16_t target);   // false: underwater target, weapon can't
-bool anyWeaponHitsTarget(const World& w, uint16_t firer, uint16_t target);
 
 } // namespace nemi::game

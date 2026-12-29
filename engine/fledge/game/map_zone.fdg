@@ -1,0 +1,36 @@
+use game/game
+use game/pairs
+use game/pools
+use game/triggers
+
+struct MapZone {
+	slot: long
+	name: str
+	bounds: triggers.TrigArea
+}
+
+fn new_map_zone() -> MapZone {
+	return MapZone {
+		slot: 0,
+		name: "",
+		bounds: triggers.new_trig_area()
+	}
+}
+
+struct MapZoneIndex {
+	by_slot: [pools.Entity]
+}
+
+fn map_zone2(g: game.Game, slot: int) -> MapZone {
+	let index = g.map_zone_index
+	if index==none||slot>=len(pairs.the(index).by_slot) {
+		pairs.stop("map zone slot")
+		return new_map_zone()
+	}
+	let zone = pools.look(g.map_zone, pairs.the(index).by_slot[slot])
+	if zone==none||pairs.the(zone).slot!=slot {
+		pairs.stop("missing map zone entity")
+		return new_map_zone()
+	}
+	return pairs.the(zone)
+}

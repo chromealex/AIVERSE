@@ -1,0 +1,22 @@
+use game/num
+
+struct RaceRows {
+	route: [long]
+	racers: [long]
+	states: [long]
+	last: [num.Num]
+}
+
+struct RacePlaces {
+	checks: [num.Num]
+	slots: [num.Num]
+}
+
+fn new_race_rows() -> RaceRows {
+	return RaceRows {
+		route: [],
+		racers: [],
+		states: [],
+		last: []
+	}
+}

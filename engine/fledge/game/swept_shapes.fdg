@@ -1,0 +1,102 @@
+use game/num
+use game/vec
+
+struct PolylineBounds {
+	valid: bool
+	box: AxisBox
+}
+
+struct AxisBox {
+	min_x: num.Num
+	max_x: num.Num
+	min_z: num.Num
+	max_z: num.Num
+}
+
+struct SweepWindow {
+	hit: bool
+	enter: num.Num
+	exit: num.Num
+}
+
+fn new_polyline_bounds() -> PolylineBounds {
+	return PolylineBounds {
+		valid: false,
+		box: AxisBox { min_x: num.zero(), max_x: num.zero(), min_z: num.zero(), max_z: num.zero() }
+	}
+}
+
+fn new_sweep_window() -> SweepWindow {
+	return SweepWindow {
+		hit: false,
+		enter: num.zero(),
+		exit: num.zero()
+	}
+}
+
+fn clone_axis_box(x: AxisBox) -> AxisBox = AxisBox { min_x: x.min_x, max_x: x.max_x, min_z: x.min_z, max_z: x.max_z }
+
+fn become_axis_box(x, from: AxisBox) {
+	x.min_x = from.min_x
+	x.max_x = from.max_x
+	x.min_z = from.min_z
+	x.max_z = from.max_z
+}
+
+fn may_touch(b: PolylineBounds, x: num.Num, z: num.Num, radius: num.Num) -> bool {
+	return !b.valid||contains_(inflate(clone_axis_box(b.box), radius), x, z)
+}
+
+fn contains_(b: AxisBox, x: num.Num, z: num.Num) -> bool {
+	return x>=b.min_x&&x<=b.max_x&&z>=b.min_z&&z<=b.max_z
+}
+
+fn inflate(b: AxisBox, by: num.Num) -> AxisBox {
+	return AxisBox { min_x: b.min_x-by, max_x: b.max_x+by, min_z: b.min_z-by, max_z: b.max_z+by }
+}
+
+fn _z_of(p: vec.V3) -> num.Num {
+	return p.z
+}
+
+// Bounds of the points (x, z) grown by `margin`. Empty input gives an invalid bounds that touches everything
+// (a broad phase must never reject what it cannot judge).
+fn polyline_bounds(pts: [vec.V3], margin: num.Num) -> PolylineBounds {
+	if len(pts)==0 {
+		return new_polyline_bounds()
+	}
+	let b = AxisBox { min_x: pts[0].x, max_x: pts[0].x, min_z: _z_of(pts[0]), max_z: _z_of(pts[0]) }
+	for p in pts {
+		b.min_x = num.least(b.min_x, p.x)
+		b.max_x = num.most(b.max_x, p.x)
+		b.min_z = num.least(b.min_z, _z_of(p))
+		b.max_z = num.most(b.max_z, _z_of(p))
+	}
+	return PolylineBounds { valid: true, box: inflate(clone_axis_box(b), margin) }
+}
+
+fn _slab(lo: [num.Num], hi: [num.Num], p: num.Num, v: num.Num, extent: num.Num) -> bool {
+	if num.steps(v)==0 {
+		return num.size(p)<extent
+	}
+	var a = (-extent-p)/v
+	var b = (extent-p)/v
+	if a>b {
+		let kept = a
+		a = b
+		b = kept
+	}
+	lo[0] = num.most(lo[0], a)
+	hi[0] = num.least(hi[0], b)
+	return lo[0]<hi[0]
+}
+
+// `at`: circle centre relative to the box centre; `velocity`: circle velocity relative to the box;
+// `forward`: the box's unit forward axis (xz in Vec2::x / Vec2::y).
+fn swept_box_circle(at: vec.V2, velocity: vec.V2, forward: vec.V2, half_length: num.Num, half_width: num.Num, radius: num.Num, horizon: num.Num) -> SweepWindow {
+	let lo: [num.Num] = [num.zero()]
+	let hi: [num.Num] = [horizon]
+	let side = vec.V2 { x: -forward.y, y: forward.x }
+	let hit = _slab(lo, hi, vec.dot2(at, forward), vec.dot2(velocity, forward), half_length+radius)&&_slab(lo, hi, vec.dot2(at, side), vec.dot2(velocity, side), half_width+radius)&&hi[0]>num.zero()&&lo[0]<horizon
+	return hit ? SweepWindow { hit: true, enter: lo[0], exit: hi[0] } : new_sweep_window()
+}

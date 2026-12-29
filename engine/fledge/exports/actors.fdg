@@ -1,11 +1,13 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
 use authored_ground
 use building_route
+use dead_wood
 use decimate
 use face_card
 use face_mix
 use face_routes
 use face_shapes
+use fallen_tree
 use flights
 use follow_rig
 use forest_draw
@@ -13,6 +15,7 @@ use forest_view
 use forest_wind
 use game_data
 use gpu
+use grass_cover
 use ground_stream
 use ground_tasks
 use house_damage
@@ -23,6 +26,7 @@ use house_orders
 use house_panes
 use house_rider
 use house_walker
+use land_news
 use lift_frame
 use lift_frames
 use lift_passage
@@ -48,10 +52,12 @@ use rules_doc
 use sculpt_draw
 use sculpt_ids
 use sculpt_sent
+use shore_banks
 use snow_cover
 use sparse_ground
 use vectors
 use wind_sway
+use wood_split
 
 // Walks (engine/character/vivid/HumanWalkPreview.h).
 @export(nemi_fdg_people_walk_roots) fn people_walk_roots(names: [str]) -> [int] = people_walk.roots(names)
@@ -603,3 +609,37 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 @export(nemi_fdg_order_lifts) fn order_lifts(many: int, shut, sensor: bool, ask: fn(int, int, int) -> long) -> int = house_orders.lifts(many, shut, sensor, ask)
 @export(nemi_fdg_order_retire) fn order_retire(many: int, ask: fn(int, int, int) -> long) -> int = house_orders.retire(many, ask)
 @export(nemi_fdg_order_newer) fn order_newer(tick, last: u64, some: bool, now, before: [u64]) -> int = house_orders.newer(tick, last, some, now, before)
+
+// Shores, trees that fall, food in the water of an old save and news about the land (engine/world/fledge/LandMoves.cpp).
+@export(nemi_fdg_shore_corners) fn shore_corners(r: shore_banks.CornerRules, water: fn(long, long) -> shore_banks.CornerWater) -> [shore_banks.CornerBank] {
+	return shore_banks.banks(r, water)
+}
+@export(nemi_fdg_fallen_good) fn fallen_good(s: fallen_tree.ToppledForm) -> bool = fallen_tree.good(s)
+@export(nemi_fdg_fallen_body) fn fallen_body(x, z: long, ground, to_x, to_z: int, s: fallen_tree.ToppledForm) -> fallen_tree.ToppledBody {
+	return fallen_tree.falls(x, z, ground, to_x, to_z, s)
+}
+@export(nemi_fdg_fallen_covers) fn fallen_covers(at: vec3, turn: vec4, height, size: u32, clear: int, edge: long) -> fallen_tree.Footprint {
+	return fallen_tree.covers(at, turn, height, size, clear, edge)
+}
+@export(nemi_fdg_wood_split) fn wood_split_cells(
+	coarse: [dead_wood.SoilFood],
+	fine: [dead_wood.WaterFood],
+	claims: [wood_split.SplitClaim],
+	shares: [dead_wood.WaterFood],
+	wet: fn(int) -> bool,
+	taken: [int],
+	report: [u64]
+) -> [dead_wood.WaterFood] {
+	return wood_split.split(coarse, fine, claims, shares, wet, taken, report)
+}
+@export(nemi_fdg_wood_nearest) fn wood_nearest(x, z: long, reach: int, water: fn(long, long) -> int) -> wood_split.NearCell = wood_split.nearest(x, z, reach, water)
+@export(nemi_fdg_land_news) fn land_news_fault(
+	corners: [grass_cover.EarthEdit],
+	roots: [land_news.RootNews],
+	grass: [land_news.GrassNews],
+	falls: [land_news.FallNews],
+	patches: int,
+	tick, was, now: u64
+) -> int {
+	return land_news.check(corners, roots, grass, falls, patches, tick, was, now)
+}

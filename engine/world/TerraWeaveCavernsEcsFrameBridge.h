@@ -108,7 +108,7 @@ public:
                delta.bounds.maxY<=delta.bounds.minY||
                delta.bounds.maxZ<=delta.bounds.minZ)return false;
             if(!changed)bounds=delta.bounds;
-            else authority_detail::mergeBounds(bounds,delta.bounds);
+            else bounds=bothBounds(bounds,delta.bounds);
             changed=true;cursor=delta.newRevision;
         }
         if(snapshot->sourceRevision!=cursor)return false;

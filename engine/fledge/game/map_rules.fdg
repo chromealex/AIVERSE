@@ -1,0 +1,3 @@
+fn map_rules_allowed() -> str {
+	return "directControl.{respawn, move, aim, abilities, squad, escape, autoFire, bot}, raid, progression, encounters"
+}

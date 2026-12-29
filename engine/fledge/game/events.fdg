@@ -1,0 +1,5 @@
+// What happened in a step, for those who show it.
+use game/game
+use game/simulation
+
+fn emit(g: game.Game, e: simulation.SimEvent) { push(g.events, e) }

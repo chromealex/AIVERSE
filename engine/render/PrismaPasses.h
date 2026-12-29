@@ -1,5 +1,5 @@
 #pragma once
-// The passes of PRISMA with the depth of the scene and those after the last one: engine/fledge/post_scene.fdg, post_finish.fdg. A pass gives
+// The passes of PRISMA with the depth of the scene and those of the end of a frame: engine/fledge/post_scene.fdg, post_picture.fdg. A pass gives
 // the picture that it drew, none if it could not.
 #include "PrismaFrame.h"
 #include <vector>
@@ -30,11 +30,36 @@ struct PrismaTracedTimes {
 // Bytes of the numbers of the pass that brings frames together, and with 32 receivers.
 inline constexpr size_t kPrismaTogetherBytes = 208, kPrismaReceiverBytes = 2768;
 
+// Where the last pass has the picture of the exposure, post_picture.AT_EXPOSURE.
+inline constexpr int kPrismaExposurePlace = 9;
+
 struct PrismaTogetherAsk {
     const mat4& before;                                  // the camera of the frame before as the pass takes it
     gfx::TextureHandle picture, depth, ownDepth, movement, covered;
     int width = 0, height = 0;                           // of the result
     bool previous = false, mapped = false, receivers = false;
+};
+
+// What was drawn beside the picture, see post_picture.PictureGlow.
+struct PrismaGlow {
+    float share = 1;
+    float3 light{};                                      // of the shafts
+    gfx::TextureHandle bloom, flare, streaks, halo, tilt, shafts;
+};
+// The end of a frame, see post_picture.PictureEnd. The sizes and pictures of `last` are found there, but for those of the scene and of the result.
+struct PrismaEndAsk {
+    const PrismaComposeInput& last;
+    PrismaTarget source;
+    gfx::TextureHandle exposure, depth;
+    int outHeight = 1, each = 0;
+    bool settled = false, foreign = false, larger = false, smaa = false;
+    const PrismaEffect* graph = nullptr;                 // of the author, with its text
+    const std::string& graphText;
+};
+struct PrismaShown {
+    uint32_t does = 0;
+    int water = 0, pictures = 0;
+    bool shown = false, graph = false, whole = false, shrunk = false, enlarges = false, smaa = false, fxaa = false, larger = false;
 };
 
 // From a picture of distances, see post_traced.paths.
@@ -110,19 +135,6 @@ struct PrismaDrawing {
     };
     Traced traced(const PrismaEffect&, const PrismaEffect& screen, const PrismaPassView&, const TracedAsk&, std::map<uint64_t, Prisma::RtView>&, uint64_t view, RtReflectionPass&,
                   RtDenoisePass&, void* self, bool (*program)(void*, int32_t)) const;
-
-    struct Ending {
-        int width = 1, height = 1, outWidth = 1, outHeight = 1;   // of the picture that is made, of what the caller draws into
-        PrismaQuality quality = PrismaQuality::High;
-        bool flipped = false;
-        const PrismaEffect *smaa = nullptr, *fxaa = nullptr;      // none: without it
-        bool larger = false;
-        const PrismaEffect* fsr = nullptr;                        // its numbers, if there are any
-        gfx::TextureHandle area, search;                          // the tables of SMAA
-    };
-    struct Ended { bool smaa = false, fxaa = false, larger = false; };
-    // Makes the picture that is shown and leaves the pass of the caller open. `textures`: place and picture.
-    Ended finish(const gfx::PassDesc& out, const Ending&, gfx::PipelineHandle, std::span<const float> numbers, const std::vector<int32_t>& textures) const;
 };
 
 } // namespace nemi::render

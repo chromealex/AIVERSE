@@ -14,28 +14,14 @@ struct CavePlanetMotionBasis {
     Vec3 toLocal(Vec3 v)const{return {v.dot(right),v.dot(up),v.dot(back)};}
     Vec3 toSimulation(Vec3 v)const{return right*v.x+up*v.y+back*v.z;}
 };
+// Right, up and back for somebody whom `acceleration` draws down (engine/fledge/cave_planet.fdg).
+CavePlanetMotionBasis cavePlanetMotionBasis(Vec3 acceleration,Vec3 east,Vec3 south);
 // Sample at the real position, without centimetre snapping. Chart east
 // provides a stable heading reference; chart south handles its pole.
 inline CavePlanetMotionBasis cavePlanetMotionBasis(const CavePlanetFrame& frame,
         const World& ecs,Vec3 simulationPosition){
     (void)frame.fromSimulation(simulationPosition);
-    CavePlanetMotionBasis out;
-    out.acceleration=physis::gravityAt(ecs,simulationPosition);
-    out.magnitude=out.acceleration.length();
-    if(out.magnitude<=Real::fromRatio(1,100))return out;
-    out.up=fxNormalize(out.acceleration*Real::fromInt(-1));
-    auto tangent=frame.east()-out.up*frame.east().dot(out.up);
-    if(tangent.lengthSq()<Real::fromRatio(1,64))
-        tangent=frame.south()-out.up*frame.south().dot(out.up);
-    out.right=fxNormalize(tangent);
-    out.back=fxNormalize(fxCross(out.right,out.up));
-    out.right=fxNormalize(fxCross(out.up,out.back));
-    const auto tol=Real::fromRatio(1,128);
-    for(const auto& v:{out.right,out.up,out.back})
-        if(fxAbs(v.lengthSq()-1_fx)>tol)return out;
-    if(fxAbs(out.right.dot(out.up))>tol||fxAbs(out.back.dot(out.up))>tol||
-       fxAbs(out.right.dot(out.back))>tol)return out;
-    out.groundedCompatible=true;return out;
+    return cavePlanetMotionBasis(physis::gravityAt(ecs,simulationPosition),frame.east(),frame.south());
 }
 // Existing Fixed locomotion policy in an arbitrary support frame. State
 // velocity remains in simulation coordinates between ticks; contacts and

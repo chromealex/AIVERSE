@@ -1,6 +1,6 @@
 // Materials of a game: which keys one may have, a library where one builds on another, who uses one, and which part of a model gets it. The
-// host, apps/editor/core/MaterialOps.cpp, reads and writes the files, reads models, and asks the parts of the engine that read a graph,
-// a neural material, MACRO relief and light under the skin what they say against theirs.
+// files are read and written by material_library.fdg. Models are read by the host, apps/editor/core/MaterialLibrary.cpp, which also asks the parts
+// of the engine that read a graph, a neural material, MACRO relief and light under the skin what they say against theirs.
 use game_data as data
 use ops
 
@@ -50,7 +50,7 @@ fn _against(key: str, x: data.Node) -> [str] {
 fn _is_among(x: data.Node, list: str) -> bool = x.kind==data.TEXT&&contains(split(list, " "), x.text)
 
 // {"material", "found": what the engine says, a list of texts for each key that it reads}: all problems.
-fn _check(q: data.Node) -> data.Node! {
+fn check(q: data.Node) -> data.Node! {
 	let m = data.member(q, "material")
 	if m.kind!=data.OBJECT { return ops.words(["a material is an object"]) }
 	let out: [str] = []
@@ -68,7 +68,7 @@ fn _check(q: data.Node) -> data.Node! {
 
 // ---- the library
 
-fn _named(q: data.Node) -> data.Node! {
+fn named(q: data.Node) -> data.Node! {
 	let name = _said(q, "name")
 	for c in name {
 		if c==' '||c=='\t'||c=='/'||c=='\\'||c=='"' { fail(_ONE_WORD) }
@@ -82,7 +82,7 @@ const _ONE_WORD = "material name must be one word (letters, digits, _ -)"
 fn _is_there(library: data.Node, name: str) -> bool = data.member(library, name).kind==data.OBJECT
 
 // {"library", "params" of material_set}: the material that is to be saved.
-fn _draft(q: data.Node) -> data.Node! {
+fn draft(q: data.Node) -> data.Node! {
 	let p = data.member(q, "params")
 	let library = data.member(q, "library")
 	let name = _said(p, "name")
@@ -93,7 +93,7 @@ fn _draft(q: data.Node) -> data.Node! {
 }
 
 // {"library", "name", "material", "problems"}: pictures that should be there, as [path, warning without it].
-fn _ready(q: data.Node) -> data.Node! {
+fn ready(q: data.Node) -> data.Node! {
 	let m = data.member(q, "material")
 	let name = _said(q, "name")
 	let problems = data.member(q, "problems").items
@@ -118,7 +118,7 @@ fn _ready(q: data.Node) -> data.Node! {
 }
 
 // {"library", "name"}: "material", "resolved" with the keys of all that it builds on, and "chain" of them.
-fn _resolved(q: data.Node) -> data.Node! {
+fn resolved(q: data.Node) -> data.Node! {
 	let library = data.member(q, "library")
 	let name = _said(q, "name")
 	if !_is_there(library, name) { fail("no library material '"+name+"'") }
@@ -161,7 +161,7 @@ fn _count(out: [str], at: data.Node, name, user: str) {
 }
 
 // {"library", "views" of the types, "name", "force"}: the names of all users, once for each use.
-fn _leaving(q: data.Node) -> data.Node! {
+fn leaving(q: data.Node) -> data.Node! {
 	let library = data.member(q, "library")
 	let views = data.member(q, "views")
 	let name = _said(q, "name")
@@ -198,7 +198,7 @@ fn _files(view: data.Node) -> [str] {
 }
 
 // {"views", "type" or ""}: a row for each type, where "models" are the files that the host reads.
-fn _types(q: data.Node) -> data.Node! {
+fn types(q: data.Node) -> data.Node! {
 	let views = data.member(q, "views")
 	let only = _said(q, "type")
 	let out = data.new_list()
@@ -221,7 +221,7 @@ fn _types(q: data.Node) -> data.Node! {
 fn _place_of(p: data.Node) -> str = data.has_name(p, "node") ? _said(p, "node") : data.text_in(p, "target", "*")
 
 // {"params" of material_apply, "view", "library" for a name, "problems" of a material of its own}: files of models to look into.
-fn _asked(q: data.Node) -> data.Node! {
+fn asked(q: data.Node) -> data.Node! {
 	let p = data.member(q, "params")
 	let by_node = data.has_name(p, "node")
 	let key = _place_of(p)
@@ -239,7 +239,7 @@ fn _asked(q: data.Node) -> data.Node! {
 
 // {"params", "view", "models": what the host read in the files}: "block" of the view and its new "value", null to take it out; "key",
 // "summary", "warnings".
-fn _applied(q: data.Node) -> data.Node! {
+fn applied(q: data.Node) -> data.Node! {
 	let p = data.member(q, "params")
 	let by_node = data.has_name(p, "node")
 	let key = _place_of(p)
@@ -273,21 +273,12 @@ fn _is_found(models: [data.Node], key: str, by_node: bool) -> bool {
 	return false
 }
 
-fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
-	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
-}
-
-// The functions by their names, as a group of ops.fdg that is not in the list of operations.
-fn table() -> [ops.Op] {
-	return [
-		_part_of("check", _check),
-		_part_of("name", _named),
-		_part_of("draft", _draft),
-		_part_of("ready", _ready),
-		_part_of("resolved", _resolved),
-		_part_of("leaving", _leaving),
-		_part_of("types", _types),
-		_part_of("asked", _asked),
-		_part_of("applied", _applied),
-	]
+test "a chain of materials ends, and one that is used stays" {
+	let q = data.parse(@"{""library"":{""a"":{""base"":""b"",""color"":[1,1,1]},""b"":{""base"":""a"",""color"":[0,0,0],""alpha"":""mask""}},""name"":""a""}")?
+	assert(data.write(resolved(q)?)==@"{""material"":{""base"":""b"",""color"":[1,1,1]},""resolved"":{""color"":[1,1,1],""alpha"":""mask""},""chain"":[""a"",""b"",""a"",""b"",""a"",""b"",""a"",""b""]}")
+	let used = data.parse(@"{""library"":{""a"":{},""b"":{""use"":""a""}},""views"":{""tank"":{""materials"":{""*"":""a""}}},""name"":""a""}")?
+	match leaving(used) {
+		ok(_) => assert(false)
+		err(why) => assert(why=="material 'a' is used by tank and others (force: true deletes it anyway)")
+	}
 }

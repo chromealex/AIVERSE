@@ -1,0 +1,1181 @@
+use game/ability_data
+use game/clones
+use game/colliders
+use game/components
+use game/compute_policy
+use game/compute_profile
+use game/crowd
+use game/dense_cell_lists
+use game/direct_control
+use game/driving
+use game/effects
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/gpu_orca
+use game/helpers
+use game/map_grid
+use game/num
+use game/orca_gpu_batch
+use game/outside
+use game/pairs
+use game/pedestrian_vehicles
+use game/pools
+use game/swept_shapes
+use game/traffic
+use game/units
+use game/vec
+use game/worker_pool
+
+fn orca_twin() -> int = outside.compute_twin_catalog_compute_twin_index("nav.orca")
+const AGENT_GRAIN: int = 32
+
+struct AvoidanceJob {
+	apply_tick: long
+	restore_serial: u64
+	id: u64
+	want_async: bool
+	want_blocking: bool
+	submitted: bool
+	k: long
+	inv_th: num.Num
+	inv_dt: num.Num
+	entities: [pools.Entity]
+	bodies: [Body]
+	packed: [gpu_orca.GpuOrcaAgent]
+	table: [u32]
+	slot: orca_gpu_batch.AsyncResult?
+}
+
+struct Agent {
+	e: pools.Entity
+	p: vec.V2
+	v: vec.V2
+	pref: vec.V2
+	nv: vec.V2
+	r: num.Num
+	speed: num.Num
+	layer: int
+	owner: int
+	moving: bool
+	idle: bool
+	goal: int
+	arrived: int
+}
+
+struct YieldReq {
+	who: pools.Entity
+	mover: pools.Entity
+	mover_pos: vec.V2
+	dir: vec.V2
+	clear: num.Num
+}
+
+struct Part {
+	yields: [YieldReq]
+	ns: u64
+}
+
+struct Body {
+	p: vec.V2
+	v: vec.V2
+	pref: vec.V2
+	r: num.Num
+	speed: num.Num
+}
+
+fn new_agent() -> Agent {
+	return Agent {
+		e: pools.new_entity(),
+		p: vec.new_v2(),
+		v: vec.new_v2(),
+		pref: vec.new_v2(),
+		nv: vec.new_v2(),
+		r: num.zero(),
+		speed: num.zero(),
+		layer: 0,
+		owner: 0,
+		moving: false,
+		idle: false,
+		goal: -1,
+		arrived: -1
+	}
+}
+
+fn new_avoidance_job() -> AvoidanceJob {
+	return AvoidanceJob {
+		apply_tick: 0,
+		restore_serial: 0,
+		id: 0,
+		want_async: false,
+		want_blocking: false,
+		submitted: false,
+		k: 0,
+		inv_th: num.zero(),
+		inv_dt: num.zero(),
+		entities: [],
+		bodies: [],
+		packed: [],
+		table: [],
+		slot: none
+	}
+}
+
+fn new_part() -> Part {
+	return Part {
+		yields: [],
+		ns: 0
+	}
+}
+
+fn clone_agent(x: Agent) -> Agent = Agent { e: x.e, p: x.p, v: x.v, pref: x.pref, nv: x.nv, r: x.r, speed: x.speed, layer: x.layer, owner: x.owner, moving: x.moving, idle: x.idle, goal: x.goal, arrived: x.arrived }
+
+fn become_agent(x, from: Agent) {
+	x.e = from.e
+	x.p = from.p
+	x.v = from.v
+	x.pref = from.pref
+	x.nv = from.nv
+	x.r = from.r
+	x.speed = from.speed
+	x.layer = from.layer
+	x.owner = from.owner
+	x.moving = from.moving
+	x.idle = from.idle
+	x.goal = from.goal
+	x.arrived = from.arrived
+}
+
+fn agent_with(e: pools.Entity, p: vec.V2, v: vec.V2, pref: vec.V2, nv: vec.V2, r: num.Num, speed: num.Num, layer: int, owner: int, moving: bool, idle: bool) -> Agent {
+	let it = new_agent()
+	it.e = e
+	it.p = p
+	it.v = v
+	it.pref = pref
+	it.nv = nv
+	it.r = r
+	it.speed = speed
+	it.layer = layer
+	it.owner = owner
+	it.moving = moving
+	it.idle = idle
+	return it
+}
+
+fn det(a: vec.V2, b: vec.V2) -> num.Num {
+	return a.x*b.y-a.y*b.x
+}
+
+fn normalize(v: vec.V2) -> vec.V2 {
+	let l = vec.length2(v)
+	return l>num.zero() ? v/l : vec.V2 { x: num.zero(), y: num.zero() }
+}
+
+fn keep_clear(place: vec.V2, velocity: vec.V2, wish: vec.V2, radius: num.Num, speed: num.Num, others: [crowd.CrowdOther], ahead: num.Num, step: num.Num) -> vec.V2 {
+	return outside.crowd_keep_clear(crowd.CrowdBody { place: place, velocity: velocity, wish: wish, radius: radius, speed: speed }, others, ahead, step)
+}
+
+fn set_orca_availability(g: game.Game) {
+	if g.core.compute.policy==none {
+		return
+	}
+	outside.compute_policy_set_gpu_available(pairs.the(g.core.compute.policy), orca_twin(), g.core.compute_device!=none&&outside.gpu_orca_supported(pairs.the(g.core.compute_device))||g.core.async_device!=none&&outside.gpu_orca_resident_supported(pairs.the(g.core.async_device)))
+}
+
+fn _step(g: game.Game, job: AvoidanceJob?, v: [vec.V2], from: int, to: int) {
+	let others: [crowd.CrowdOther] = []
+	for s2 in from..to {
+		let a = pairs.the(job).bodies[s2]
+		let it = pairs.the(job)
+		let row = 0+s2*(pairs.the(job).k+1)
+		pairs.clear(others)
+		for i in 0..it.table[row] {
+			let b = pairs.the(job).bodies[it.table[row+1+i]&0x7fffffff]
+			let resp = (it.table[row+1+i]&0x80000000)!=0 ? helpers.half() : num.one()
+			push(others, crowd.CrowdOther { place: b.p, velocity: b.v, radius: b.r, share: resp })
+		}
+		v[s2] = keep_clear(a.p, a.v, a.pref, a.r, a.speed, others, pairs.the(job).inv_th, pairs.the(job).inv_dt)
+	}
+}
+
+fn collect_avoidance(g: game.Game) {
+	if g.core.avoidance_job==none {
+		return
+	}
+	let job = g.core.avoidance_job
+	// a load or a state restore since the batch was recorded: its Mobile::plan came with the restored state
+	if pairs.the(job).apply_tick!=g.tick||pairs.the(job).restore_serial!=outside.simulation_state_restore_serial(g) {
+		return
+	}
+	let s = len(pairs.the(job).entities)
+	let v: [vec.V2] = []
+	if pairs.the(job).slot!=none&&pairs.the(pairs.the(job).slot).done&&pairs.the(pairs.the(job).slot).ok_&&pairs.the(pairs.the(job).slot).id==pairs.the(job).id&&len(pairs.the(pairs.the(job).slot).velocities)>=s {
+		pairs.become(v, pairs.the(pairs.the(job).slot).velocities[..s])
+		g.core.async_stats.gpu_applied += 1
+	} else if pairs.the(job).want_blocking&&g.core.compute_device!=none {
+		if g.core.orca_gpu==none {
+			g.core.orca_gpu = orca_gpu_batch.new_orca_gpu_batch()
+		}
+		if outside.orca_gpu_batch_run(pairs.the(g.core.orca_gpu), pairs.the(g.core.compute_device), g.core.compute.profiler, pairs.the(job).packed, pairs.the(job).table, pairs.the(job).k, pairs.the(job).inv_th, pairs.the(job).inv_dt, v) {
+			pairs.resize(v, int(s), vec.new_v2())
+		} else {
+			pairs.clear(v)
+			if g.core.compute.policy!=none {
+				outside.compute_policy_set_gpu_available(pairs.the(g.core.compute.policy), orca_twin(), false)
+			}
+		}
+	}
+	if len(v)!=s {
+		let t0 = 0
+		pairs.resize(v, int(s), vec.new_v2())
+		outside.worker_pool_for_ranges3(outside.simulation_workers(g), int(s), AGENT_GRAIN, (p1, p2) => _step(g, job, v, p1, p2))
+		g.core.async_stats.cpu_solved += 1
+		if g.core.compute.profiler!=none {
+			outside.compute_profile_add_call(pairs.the(g.core.compute.profiler), orca_twin(), compute_profile.ComputePath.Cpu, u64(0-t0))
+		}
+	}
+	for s2 in 0..s {
+		let m: components.Mobile? = pools.alive(g.living, pairs.the(job).entities[s2]) ? pools.find(g.mobile, pairs.the(job).entities[s2]) : none
+		if m!=none {
+			pairs.the(m).plan = v[s2]
+			pairs.the(m).plan_tick = pairs.the(job).apply_tick
+		}
+	}
+}
+
+fn _slab(g: game.Game, lo: [num.Num], hi: [num.Num], at: num.Num, step: num.Num, bound: num.Num) -> bool {
+	if num.steps(step)==0 {
+		return num.size(at)<bound
+	}
+	var first = (-bound-at)/step
+	var last = (bound-at)/step
+	if first>last {
+		let kept = first
+		first = last
+		last = kept
+	}
+	lo[0] = num.most(lo[0], first)
+	hi[0] = num.least(hi[0], last)
+	return lo[0]<hi[0]
+}
+
+fn _vehicle_segment(g: game.Game, v: pedestrian_vehicles.VehicleBody, a: vec.V2, b: vec.V2, radius: num.Num) -> bool {
+	let side = vec.V2 { x: -v.axis.y, y: v.axis.x }
+	let start = a-v.pos
+	let delta = b-a
+	let lo: [num.Num] = [num.zero()]
+	let hi: [num.Num] = [num.one()]
+	return _slab(g, lo, hi, vec.dot2(start, v.axis), vec.dot2(delta, v.axis), v.length+radius)&&_slab(g, lo, hi, vec.dot2(start, side), vec.dot2(delta, side), v.width+radius)&&hi[0]>num.zero()&&lo[0]<num.one()
+}
+
+fn _visible(g: game.Game, near: [pedestrian_vehicles.VehicleBody?], start: vec.V2, pad: num.Num, points: [vec.V2], i: int, j: int) -> bool {
+	for v in near {
+		if (i==0||j==0)&&_vehicle_segment(g, pairs.the(v), start, start, pad) {
+			continue
+		}
+		if _vehicle_segment(g, pairs.the(v), points[i], points[j], pad) {
+			return false
+		}
+	}
+	return true
+}
+
+fn _vehicle_detour(g: game.Game, vehicle_bodies: [pedestrian_vehicles.VehicleBody], self_: pools.Entity, start: vec.V2, goal: vec.V2, radius: num.Num) -> vec.V2 {
+	let pad = radius+num.ratio(8, 100)
+	let near: [pedestrian_vehicles.VehicleBody?] = []
+	for v in vehicle_bodies {
+		if v.e!=self_&&vec.square2(v.pos-start)<num.of(25) {
+			push(near, v)
+		}
+	}
+	var blocked = false
+	for v in near {
+		blocked = blocked||_vehicle_segment(g, pairs.the(v), start, goal, pad)
+	}
+	if !blocked {
+		return goal
+	}
+	pairs.sort_with(near, (a, b) => vec.square2(pairs.the(a).pos-start)<vec.square2(pairs.the(b).pos-start))
+	if len(near)>12 {
+		pairs.resize_with(near, 12, () => none)
+	}
+	let points = [start, goal][..]
+	for v in near {
+		let side = vec.V2 { x: -pairs.the(v).axis.y, y: pairs.the(v).axis.x }
+		let l = pairs.the(v).length+pad+num.ratio(12, 100)
+		let b = pairs.the(v).width+pad+num.ratio(12, 100)
+		for i in [-1, 1] {
+			for j in [-1, 1] {
+				let corner = pairs.the(v).pos+pairs.the(v).axis*num.times(l, i)+side*num.times(b, j)
+				var clear = true
+				for o in near {
+					if _vehicle_segment(g, pairs.the(o), corner, corner, pad) {
+						clear = false
+						break
+					}
+				}
+				if clear {
+					push(points, corner)
+				}
+			}
+		}
+	}
+	let inf = num.of(1000000)
+	let cost = array(len(points), inf)
+	let next = array(len(points), -1)
+	let done = array(len(points), false)
+	cost[1] = num.zero()
+	for n in 0..len(points) {
+		var best = -1
+		for i in 0..len(points) {
+			if !done[i]&&cost[i]<inf&&(best<0||cost[i]<cost[best]) {
+				best = i
+			}
+		}
+		if best<0||best==0 {
+			break
+		}
+		done[best] = true
+		for i in 0..len(points) {
+			if !done[i]&&_visible(g, near, start, pad, points, i, best) {
+				let c = cost[best]+vec.length2(points[i]-points[best])
+				if c<cost[i] {
+					cost[i] = c
+					next[i] = best
+				}
+			}
+		}
+	}
+	return next[0]>=0 ? points[next[0]] : start
+}
+
+fn _wait(g: game.Game, keep: bool, crossing_scratch: [driving.CrossingWait], person: pools.Entity) -> int {
+	if !keep {
+		crossing_scratch[0] = driving.new_crossing_wait()
+		return -1
+	}
+	if !pools.has(g.crossing_wait, person) {
+		pools.put(g.crossing_wait, person, driving.new_crossing_wait())
+	}
+	return pools.row(g.crossing_wait, person)
+}
+
+fn _vehicle_crossing_wait(g: game.Game, crossing_scratch: [driving.CrossingWait], vehicle_bodies: [pedestrian_vehicles.VehicleBody], tick: long, person: pools.Entity, pos: vec.V2, preferred: vec.V2, radius: num.Num) -> bool {
+	let keep = traffic.traffic_data(g)!=none
+	let cw = traffic.traffic_data(g)!=none ? pools.row(g.crossing_wait, person) : -1
+	if cw>=0 {
+		g.crossing_wait.data[cw].reason = 0
+	}
+	if num.steps(vec.square2(preferred))==0 {
+		return false
+	}
+	var danger = false
+	var occluded = false
+	for v in vehicle_bodies {
+		if v.e==person {
+			continue
+		}
+		let relative = pos-v.pos
+		let reach = vec.length2(v.velocity)*num.of(3)+v.length+num.of(3)
+		if vec.square2(relative)>reach*reach {
+			continue
+		}
+		if vec.length2(v.velocity)>num.ratio(8, 100) {
+			if _vehicle_segment(g, v, pos, pos, radius) {
+				continue
+			}
+			let horizon = num.within((num.times(v.width, 2)+num.times(radius, 2))/num.most(vec.length2(preferred), num.ratio(1, 5))+num.ratio(1, 2), num.of(1), num.of(3))
+			if swept_shapes.swept_box_circle(relative, preferred-v.velocity, v.axis, v.length, v.width, radius+num.ratio(1, 5), horizon).hit {
+				danger = true
+			}
+		} else if v.length>num.ratio(3, 2) {
+			let side = vec.V2 { x: -v.axis.y, y: v.axis.x }
+			occluded = occluded||num.size(vec.dot2(relative, v.axis))<v.length+num.ratio(3, 5)&&num.size(vec.dot2(relative, side))<v.width+num.ratio(4, 5)&&num.size(vec.dot2(preferred, side))>num.part(vec.length2(preferred), 2)
+		}
+	}
+	if danger {
+		let cw2 = _wait(g, keep, crossing_scratch, person)
+		if cw2<0 { return true }
+		g.crossing_wait.data[cw2].reason = 1
+		g.crossing_wait.data[cw2].clear_until = tick+outside.simulation_tick_rate(g)/2
+		return true
+	}
+	var cw2 = keep ? pools.row(g.crossing_wait, person) : -1
+	if cw2>=0&&g.crossing_wait.data[cw2].clear_until>tick {
+		g.crossing_wait.data[cw2].reason = 1
+		return true
+	}
+	if occluded&&!(cw2>=0&&g.crossing_wait.data[cw2].peeked) {
+		let n = _wait(g, keep, crossing_scratch, person)
+		if n>=0 {
+			g.crossing_wait.data[n].peeked = true
+			g.crossing_wait.data[n].peek_until = tick+outside.simulation_tick_rate(g)
+		}
+		cw2 = keep ? n : -1
+	}
+	if !occluded&&cw2>=0 {
+		g.crossing_wait.data[cw2].peeked = false
+	}
+	if cw2>=0&&g.crossing_wait.data[cw2].peek_until>tick {
+		g.crossing_wait.data[cw2].reason = 2
+		return true
+	}
+	return false
+}
+
+fn _nearer(g: game.Game, agents: [Agent], x: pairs.Pair[num.Num, int], y: pairs.Pair[num.Num, int]) -> bool {
+	return x.a!=y.a ? x.a<y.a : agents[x.b].e.index<agents[y.b].e.index
+}
+
+fn _step_move_agents(g: game.Game, agents: [Agent], a: Agent, reach_sq: num.Num, nb: [pairs.Pair[num.Num, int]], j: int) {
+	let b = agents[j]
+	if b.e==a.e {
+		return
+	}
+	if (b.layer&a.layer)==0&&(b.layer|a.layer)!=(game_data.LAYER_GROUND|game_data.LAYER_SAND_ONLY) {
+		return
+	}
+	if a.goal>=0&&b.goal==a.goal&&b.owner==a.owner {
+		return
+	}
+	// same flow crowd: skipped below anyway
+	let d2 = vec.square2(b.p-a.p)
+	if d2>reach_sq {
+		return
+	}
+	push(nb, pairs.Pair { a: d2, b: j })
+}
+
+fn _step_move_agents2(g: game.Game, a: Agent, by_index: [int], agents: [Agent], reach: num.Num, nb: [pairs.Pair[num.Num, int]], o: pools.Entity) {
+	if o==a.e||o.index>=len(by_index)||by_index[o.index]<0 {
+		return
+	}
+	let b = agents[by_index[o.index]]
+	if (b.layer&a.layer)==0&&(b.layer|a.layer)!=(game_data.LAYER_GROUND|game_data.LAYER_SAND_ONLY) {
+		return
+	}
+	if a.goal>=0&&b.goal==a.goal&&b.owner==a.owner {
+		return
+	}
+	let d2 = vec.square2(b.p-a.p)
+	if d2>reach*reach {
+		return
+	}
+	push(nb, pairs.Pair { a: d2, b: by_index[o.index] })
+}
+
+fn _step_move_agents3(g: game.Game, added: [int], k: int, a: Agent, ray_len_sq: num.Num, ray: vec.V2, orca_batch: bool, orca_row: [u32], orca_statics: [pairs.Pair[vec.V2, num.Num]], others2: [crowd.CrowdOther], dir: vec.V2, nearest_ahead: [num.Num], aside: [vec.V2], unused: int, c: colliders.Item) {
+	if added[0]>=k {
+		return
+	}
+	let rel = c.p-a.p
+	var along = ray_len_sq>num.zero() ? vec.dot2(rel, ray)/ray_len_sq : num.zero()
+	along = num.within(along, num.zero(), num.one())
+	let off = rel-ray*along
+	let clear = a.r+c.r+num.ratio(1, 8)
+	if vec.square2(off)>clear*clear {
+		return
+	}
+	if orca_batch {
+		// pseudo agent index resolved after the loop (statics follow the agents)
+		push(orca_row, len(orca_statics)|0x40000000)
+		push(orca_statics, pairs.Pair { a: c.p, b: c.r })
+	} else {
+		push(others2, crowd.CrowdOther { place: c.p, velocity: vec.V2 { x: num.zero(), y: num.zero() }, radius: c.r, share: num.one() })
+	}
+	added[0] += 1
+	// the nearest circle ahead decides the side to pass it on: away from its centre, the right-hand side
+	// when it is dead ahead (ORCA alone only slows a walker aimed at the centre of a static circle)
+	let ahead = vec.dot2(rel, dir)
+	if ahead<=num.zero()||nearest_ahead[0]>=num.zero()&&ahead>=nearest_ahead[0] {
+		return
+	}
+	nearest_ahead[0] = ahead
+	let lateral = rel-dir*ahead
+	// from the path to the centre
+	let side = vec.length2(lateral)
+	let away = side>num.ratio(1, 64) ? vec.V2 { x: num.zero(), y: num.zero() }-lateral/side : vec.V2 { x: dir.y, y: num.zero()-dir.x }
+	aside[0] = away*(a.speed*num.most(num.zero(), num.one()-side/clear))
+}
+
+fn _avoid(g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_lists.DenseCellLists, k: int, gs: game_state.GameState, by_index: [int], allies: [u8], orca_batch: bool, tick: long, orca_statics: [pairs.Pair[vec.V2, num.Num]], orca_solve_list: [u32], orca_nb: [u32], orca_k: long, inv_th: num.Num, inv_dt: num.Num, from: int, to: int, yields2: [YieldReq], solve_ns: [u64]) {
+	let others2: [crowd.CrowdOther] = []
+	let nb: [pairs.Pair[num.Num, int]] = []
+	let orca_row: [u32] = []
+	// neighbour entries of the agent being processed (GPU path)
+	for ai in from..to {
+		let a = agents[ai]
+		a.nv = a.pref
+		if !a.moving {
+			continue
+		}
+		let air = (a.layer&game_data.LAYER_AIR)!=0
+		let reach = a.speed*pairs.the(g.core.rules).movement.time_horizon+a.r+num.ratio(3, 2)
+		pairs.clear(nb)
+		var sorted = 0
+		if cell_grid {
+			let reach_sq = reach*reach
+			let window = dense_cell_lists.clamped_rect(cells, num.floored(a.p.x-reach), num.floored(a.p.y-reach), num.floored(a.p.x+reach), num.floored(a.p.y+reach))
+			dense_cell_lists.visit(cells, window, p1 => _step_move_agents(g, agents, a, reach_sq, nb, p1))
+			// same flow crowd: skipped below anyway
+			sorted = min(len(nb), 2*k+8)
+			pairs.sort_with(nb, (p1, p2) => _nearer(g, agents, p1, p2))
+		} else {
+			map_grid.query34(gs.hash_, vec.V3 { x: a.p.x, y: num.zero(), z: a.p.y }, reach, p1 => _step_move_agents2(g, a, by_index, agents, reach, nb, p1))
+			pairs.sort_with(nb, (p1, p2) => _nearer(g, agents, p1, p2))
+			sorted = len(nb)
+		}
+		pairs.clear(others2)
+		pairs.clear(orca_row)
+		let dir = normalize(a.pref)
+		var used = 0
+		for ni in 0..len(nb) {
+			if used>=k {
+				break
+			}
+			if ni==sorted {
+				sorted = len(nb)
+				sorted = len(nb)
+			}
+			let bi = nb[ni].b
+			let b = agents[bi]
+			let ally = b.owner==a.owner||allies[a.owner*256+b.owner]!=0
+			// same flow-field goal: no velocity obstacle between followers (they move the same way; separation keeps
+			// bodies apart), and those that already arrived are not asked to yield (arrival contagion stops the mover)
+			if a.goal>=0&&ally&&b.goal==a.goal {
+				continue
+			}
+			if a.goal>=0&&ally&&b.arrived==a.goal {
+				// settled part of the crowd: a static obstacle to go around
+				used += 1
+				if orca_batch {
+					push(orca_row, bi)
+				} else {
+					push(others2, crowd.CrowdOther { place: b.p, velocity: b.v, radius: b.r, share: num.one() })
+				}
+				continue
+			}
+			if ally&&b.idle&&!air {
+				// idle ally in the way: ask it to step aside, push through meanwhile (separation)
+				let rel = b.p-a.p
+				let ahead = vec.dot2(rel, dir)
+				let side = num.size(det(dir, rel))
+				let clear = a.r+b.r
+				if ahead>num.zero()&&ahead<clear+num.most(helpers.half(), a.speed)&&side<clear&&(tick+a.e.index)%5==0 {
+					push(yields2, YieldReq { who: b.e, mover: a.e, mover_pos: a.p, dir: dir, clear: clear })
+				}
+				continue
+			}
+			used += 1
+			let resp = b.moving ? helpers.half() : num.one()
+			// standing units don't dodge: take the whole avoidance
+			if orca_batch {
+				push(orca_row, bi|(b.moving ? long(0x80000000) : long(0)))
+			} else {
+				push(others2, crowd.CrowdOther { place: b.p, velocity: b.v, radius: b.r, share: resp })
+			}
+		}
+		// static colliders (Colliders.h) on the swept path: obstacles that never move, so the walker takes the
+		// whole avoidance. The sweep (the "ray" along the wish over the time horizon, widened by both radii) skips
+		// the circles beside or behind the path; with none on it there is nothing to add.
+		if !colliders.static_colliders_empty(gs.colliders)&&!air {
+			let ray = a.pref*pairs.the(g.core.rules).movement.time_horizon
+			let ray_len_sq = vec.square2(ray)
+			let added: [int] = [0]
+			let nearest_ahead: [num.Num] = [num.of(-1)]
+			let aside: [vec.V2] = [vec.V2 { x: num.zero(), y: num.zero() }]
+			colliders.query2(gs.colliders, a.p, reach, a.layer, (p1, p2) => _step_move_agents3(g, added, k, a, ray_len_sq, ray, orca_batch, orca_row, orca_statics, others2, dir, nearest_ahead, aside, p1, p2))
+			// pseudo agent index resolved after the loop (statics follow the agents)
+			// the nearest circle ahead decides the side to pass it on: away from its centre, the right-hand side
+			// when it is dead ahead (ORCA alone only slows a walker aimed at the centre of a static circle)
+			// from the path to the centre
+			if nearest_ahead[0]>num.zero()&&(aside[0].x!=num.zero()||aside[0].y!=num.zero()) {
+				let want = vec.length2(a.pref)
+				let turned = a.pref+aside[0]
+				if vec.square2(turned)>num.zero() {
+					a.pref = normalize(turned)*want
+				}
+				a.nv = a.pref
+			}
+		}
+		if orca_batch ? len(orca_row)==0 : len(others2)==0 {
+			continue
+		}
+		if orca_batch {
+			push(orca_solve_list, pairs.place_where(agents, it => clones.one_agent(it, a)))
+			push(orca_nb, len(orca_row))
+			pairs.append(orca_nb, orca_row)
+			pairs.resize(orca_nb, int(len(orca_nb)+orca_k-len(orca_row)), 0)
+			continue
+		}
+		let t0: long = g.core.compute.profiler!=none ? 0 : 0
+		a.nv = keep_clear(a.p, a.v, a.pref, a.r, a.speed, others2, inv_th, inv_dt)
+		if g.core.compute.profiler!=none {
+			solve_ns[0] += u64(0-t0)
+		}
+	}
+}
+
+fn _step_move_agents4(g: game.Game, parts: [Part], agents: [Agent], cell_grid: bool, cells: dense_cell_lists.DenseCellLists, k: int, gs: game_state.GameState, by_index: [int], allies: [u8], orca_batch: bool, tick: long, orca_statics: [pairs.Pair[vec.V2, num.Num]], orca_solve_list: [u32], orca_nb: [u32], orca_k: long, inv_th: num.Num, inv_dt: num.Num, from: int, to: int) {
+	let p = parts[from/AGENT_GRAIN]
+	let at_ns = [p.ns]
+	_avoid(g, agents, cell_grid, cells, k, gs, by_index, allies, orca_batch, tick, orca_statics, orca_solve_list, orca_nb, orca_k, inv_th, inv_dt, from, to, p.yields, at_ns)
+	p.ns = at_ns[0]
+}
+
+fn _target(g: game.Game, s: long, n: long, e: long) -> long {
+	return (e&0x40000000)!=0 ? s+n+(e&0x3fffffff) : s+(e&0x3fffffff)
+}
+
+fn _target_move_agents(g: game.Game, s: long, n: long, e: long) -> long {
+	return (e&0x40000000)!=0 ? s+n+(e&0x3fffffff) : s+(e&0x3fffffff)
+}
+
+fn _ok(g: game.Game, gs: game_state.GameState, ignore_grid: bool, a: Agent, tr: int, vehicle_bodies: [pedestrian_vehicles.VehicleBody], g_: map_grid.MapGrid, t: game_data.UnitType, np: vec.V3) -> bool {
+	// never a step into a static collider; one already overlapping may step out
+	if !colliders.static_colliders_empty(gs.colliders)&&!ignore_grid&&colliders.overlaps(gs.colliders, vec.ground(np), a.r, a.layer)&&!colliders.overlaps(gs.colliders, vec.ground(g.transform.data[tr].pos), a.r, a.layer) {
+		return false
+	}
+	for v in vehicle_bodies {
+		if v.e!=a.e {
+			// Let an already overlapping person escape; never take another step into a body.
+			if !_vehicle_segment(g, v, vec.ground(g.transform.data[tr].pos), vec.ground(g.transform.data[tr].pos), a.r)&&_vehicle_segment(g, v, vec.ground(g.transform.data[tr].pos), vec.ground(np), a.r) {
+				return false
+			}
+		}
+	}
+	if ignore_grid {
+		return true
+	}
+	let cx0: [int] = [0]
+	let cy0: [int] = [0]
+	let cx: [int] = [0]
+	let cy: [int] = [0]
+	map_grid.cell_xy(g_, g.transform.data[tr].pos, cx0, cy0)
+	map_grid.cell_xy(g_, np, cx, cy)
+	if cx[0]==cx0[0]&&cy[0]==cy0[0] {
+		return true
+	}
+	if !map_grid.passable(g_, cx0[0], cy0[0], t.path_layer) {
+		return true
+	}
+	// leaving a blocked cell
+	if cx[0]!=cx0[0]&&cy[0]!=cy0[0] {
+		return map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy0[0], t.path_layer)&&map_grid.can_step(g_, cx[0], cy0[0], cx[0], cy[0], t.path_layer)&&map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy[0], t.path_layer)
+	}
+	return map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy[0], t.path_layer)
+}
+
+fn move_agents(g: game.Game) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	let dt = g.dt
+	let tick = g.tick
+	let inv_th = num.one()/num.most(pairs.the(g.core.rules).movement.time_horizon, num.ratio(1, 10))
+	let inv_dt = num.one()/dt
+	let k = pairs.the(g.core.rules).movement.neighbors
+	let pipelined = pairs.the(g.core.rules).movement.pipelined_avoidance
+	if pipelined {
+		collect_avoidance(g)
+	}
+	// last tick's batch: velocities for this tick (Mobile::plan)
+	// ORCA solve path ("nav.orca"): the policy picks CPU or the GPU twin; both give bit-identical velocities. On the
+	// GPU each moving agent records its neighbour list (agents, then static colliders appended as zero-velocity
+	// pseudo agents) instead of solving, and one batch solves them all after the loop.
+	let orca_k = max(2*k, 0)
+	var orca_on_gpu = g.core.compute_device!=none&&g.core.compute.policy!=none&&orca_k>0&&orca_k<=gpu_orca.GPU_ORCA_MAX_NEIGHBOURS
+	let orca_solve_list: [u32] = []
+	// agents solved this tick, in loop order
+	let orca_nb: [u32] = []
+	// per solved agent: count + orcaK entries
+	let orca_statics: [pairs.Pair[vec.V2, num.Num]] = []
+	// static colliders seen (position, radius)
+	let orca_cpu_ns: [u64] = [0]
+	let vehicle_bodies: [pedestrian_vehicles.VehicleBody] = []
+	let drvd = driving.driving_data(g)
+	if drvd!=none {
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let t = pools.row_at(g.transform, e.index)
+			if t<0 { continue }
+			if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+				continue
+			}
+			for v in pairs.the(drvd).rules.vehicles {
+				if v.type_==g.unit.data[i].type_ {
+					var axis = normalize(vec.ground(g.unit.data[i].facing))
+					if num.steps(vec.square2(axis))==0 {
+						axis = vec.V2 { x: num.one(), y: num.zero() }
+					}
+					var velocity = vec.V2 { x: num.zero(), y: num.zero() }
+					let c = driving.driving_car(g, e)
+					if c!=none {
+						velocity = vec.ground(pairs.the(c).controller.velocity)/pairs.the(drvd).rules.meters_per_cell
+					}
+					push(vehicle_bodies, pedestrian_vehicles.VehicleBody { e: e, pos: vec.ground(g.transform.data[t].pos), axis: axis, velocity: velocity, length: num.part(v.length, 2), width: num.part(v.width, 2) })
+					break
+				}
+			}
+		}
+	}
+	let crossing_scratch: [driving.CrossingWait] = [driving.new_crossing_wait()]
+	let agents: [Agent] = []
+	let by_index: [int] = []
+	for i in 0..len(g.mobile.owner) {
+		if i>=len(g.mobile.owner) { break }
+		let e = g.mobile.owner[i]
+		let m = pools.at(g.mobile, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		if (g.unit.data[u].flags&components.UNIT_POSSESSED)!=0 {
+			// directly controlled heroes (DirectControl.cpp) are moving obstacles; other possessed units are ignored
+			let hv: [vec.V3] = [vec.new_v3()]
+			if direct_control.direct_control_rules(g)==none||!direct_control.direct_control_hero_velocity(g, e, hv) {
+				continue
+			}
+			if len(by_index)<=e.index {
+				pairs.resize(by_index, int(e.index+1), -1)
+			}
+			by_index[e.index] = len(agents)
+			push(agents, agent_with(e, vec.ground(g.transform.data[tr].pos), vec.ground(hv[0]), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, pairs.the(g.core.rules).types[g.unit.data[u].type_].radius, num.zero(), pairs.the(g.core.rules).types[g.unit.data[u].type_].layer, g.owner.data[pools.row(g.owner, e)].player, false, false))
+			continue
+		}
+		if pairs.the(g.core.rules).lanes.enabled&&pools.has(g.lane_walker, e) {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+		let a = agent_with(e, vec.ground(g.transform.data[tr].pos), vec.ground(m.vel), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, t.radius, num.zero(), t.layer, g.owner.data[pools.row(g.owner, e)].player, false, false)
+		let b = pools.find(g.buffs, e)
+		let stunned = b!=none&&pairs.the(b).stun_until>tick||pairs.the(g.core.rules).advanced_effects&&(effects.status_flags(g, e)&(ability_data.ST_STUN|ability_data.ST_ROOT))!=0
+		if m.moving&&!stunned&&m.path_wait==0 {
+			if m.goal_radius>num.zero()&&helpers.dist2_d(g.transform.data[tr].pos, m.goal)<=m.goal_radius {
+				m.moving = false
+				pairs.clear(m.path)
+			}
+			var speed = game_core.stat(g, e, game_data.Stat.Speed)
+			let cx: [int] = [0]
+			let cy: [int] = [0]
+			map_grid.cell_xy(g_, g.transform.data[tr].pos, cx, cy)
+			if pairs.the(g.core.rules).road_network.enabled&&map_grid.inside(g_, cx[0], cy[0])&&(g_.flags[map_grid.index(g_, cx[0], cy[0])]&map_grid.CELL_ROAD)!=0 {
+				speed = speed*pairs.the(g.core.rules).road_network.speed
+			}
+			a.speed = speed
+			while m.moving&&m.path_pos<len(m.path) {
+				let d = vec.ground(m.path[m.path_pos]-g.transform.data[tr].pos)
+				let len_ = vec.length2(d)
+				if len_>num.ratio(1, 20) {
+					if g_.hf&&(t.layer&game_data.LAYER_GROUND)!=0 {
+						speed = speed*game_core.slope_speed(g, g.transform.data[tr].pos, d/len_)
+						a.speed = speed
+					}
+					// uphill slower
+					a.pref = d/len_*num.least(speed, len_*inv_dt)
+					break
+				}
+				m.path_pos += 1
+				if m.path_pos>=len(m.path) {
+					m.moving = false
+					pairs.clear(m.path)
+				}
+			}
+			if m.path_pos>=len(m.path)&&m.moving {
+				m.moving = false
+				pairs.clear(m.path)
+			}
+			a.moving = m.moving
+		}
+		let cw = traffic.traffic_data(g)!=none ? pools.row(g.crossing_wait, e) : -1
+		if cw>=0 {
+			g.crossing_wait.data[cw].reason = 0
+		}
+		if a.moving&&len(vehicle_bodies)>0 {
+			// (no vehicles: nothing to walk round)
+			let goal = m.path_pos<len(m.path) ? vec.ground(m.path[m.path_pos]) : vec.ground(m.goal)
+			let waypoint = _vehicle_detour(g, vehicle_bodies, e, a.p, goal, a.r)
+			if waypoint!=goal {
+				let delta = waypoint-a.p
+				a.pref = num.steps(vec.square2(delta))!=0 ? normalize(delta)*num.least(a.speed, vec.length2(delta)*inv_dt) : vec.V2 { x: num.zero(), y: num.zero() }
+			}
+			if _vehicle_crossing_wait(g, crossing_scratch, vehicle_bodies, tick, e, a.p, a.pref, a.r) {
+				a.pref = vec.V2 { x: num.zero(), y: num.zero() }
+				a.speed = num.zero()
+				a.v = vec.V2 { x: num.zero(), y: num.zero() }
+			}
+		}
+		if !a.moving {
+			m.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+			a.v = vec.V2 { x: num.zero(), y: num.zero() }
+		}
+		if a.moving&&m.flow {
+			a.goal = m.flow_goal_cell
+		}
+		// flow-field crowds (movement.flowField only)
+		if !a.moving {
+			a.arrived = m.flow_arrived
+		}
+		let ord = pools.find(g.orders, e)
+		a.idle = !a.moving&&(ord==none||len(pairs.the(ord).queue)==0)&&(g.unit.data[u].flags&components.UNIT_HOLD)==0&&!(pools.find(g.combat, e)!=none&&pools.alive(g.living, pools.get(g.combat, e).target_))
+		if len(by_index)<=e.index {
+			pairs.resize(by_index, int(e.index+1), -1)
+		}
+		by_index[e.index] = len(agents)
+		push(agents, clone_agent(a))
+	}
+	for v in vehicle_bodies {
+		for i in -1..1+1 {
+			let extent = num.most(num.zero(), v.length-v.width)
+			push(agents, agent_with(v.e, v.pos+v.axis*num.times(extent, i), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, v.width+num.ratio(4, 100), num.zero(), game_data.LAYER_GROUND, 0, false, false))
+		}
+	}
+	// Characters of a shared match: moving obstacles the units walk round, never pushed or asked to yield.
+	for i in 0..len(g.character_unit.owner) {
+		if i>=len(g.character_unit.owner) { break }
+		let e = g.character_unit.owner[i]
+		let u = pools.row(g.unit, e)
+		if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		if len(by_index)<=e.index {
+			pairs.resize(by_index, int(e.index+1), -1)
+		}
+		by_index[e.index] = len(agents)
+		push(agents, agent_with(e, vec.ground(g.transform.data[pools.row(g.transform, e)].pos), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, pairs.the(g.core.rules).types[g.unit.data[u].type_].radius, num.zero(), pairs.the(g.core.rules).types[g.unit.data[u].type_].layer, g.owner.data[pools.row(g.owner, e)].player, false, false))
+	}
+	let yields: [YieldReq] = []
+	let others: [crowd.CrowdOther] = []
+	// Neighbour lookup: a one-cell grid over the agents (exactly the spatial-hash candidates within `reach`: the
+	// hash query covers at least `reach` around the agent), and the distance order is sorted only as far as it
+	// is read (the order is total: ties by entity index).
+	let cell_grid = !g.core.generic_separation
+	let own_cells = dense_cell_lists.new_dense_cell_lists()
+	// SPATIUM one-cell grid (members in ascending agent index)
+	let cells = own_cells
+	// the stepping thread's grid, read by every lane below
+	let gw = max(g_.w, 1)
+	let gh = max(g_.h, 1)
+	if cell_grid {
+		dense_cell_lists.build(cells, gw, gh, len(agents), i => dense_cell_lists.clamped_cell(num.floored(agents[i].p.x), num.floored(agents[i].p.y), gw, gh))
+	}
+	var gpu_chosen = false
+	if g.core.compute.policy!=none {
+		// the policy also learns the batch size from this call
+		gpu_chosen = outside.compute_policy_choose(g.core.compute, orca_twin(), compute_policy.ComputeCall { elements: len(agents), safe_point: false, feeds_simulation: true })==compute_profile.ComputePath.Gpu
+	}
+	orca_on_gpu = gpu_chosen&&orca_on_gpu
+	// pipelined: every tick records the batch (neighbour rows, as for the GPU) and applies last tick's velocities
+	let orca_batch = orca_on_gpu||pipelined&&orca_k>0
+	// The owners' alliances as a table: Simulation::allied may not be called from the workers.
+	let owners: [u8] = []
+	let allies: [u8] = array(256*256, 0)
+	for a in agents {
+		if a.owner!=0&&a.owner!=game_data.HOSTILE_NEUTRAL&&pairs.place(owners, a.owner)==len(owners) {
+			push(owners, a.owner)
+		}
+	}
+	for x in owners {
+		for y in owners {
+			allies[x*256+y] = outside.simulation_allied(g, x, y) ? 1 : 0
+		}
+	}
+	// One agent reads the others' position, velocity, body and state of this tick and writes its own wish and new
+	// velocity only, so the agents run on the simulation's workers; the yield requests keep the agents' order. The
+	// batch path (GPU, pipelined) appends to shared rows and stays on one thread.
+	// neighbour entries of the agent being processed (GPU path)
+	// same flow crowd: skipped below anyway
+	// same flow-field goal: no velocity obstacle between followers (they move the same way; separation keeps
+	// bodies apart), and those that already arrived are not asked to yield (arrival contagion stops the mover)
+	// settled part of the crowd: a static obstacle to go around
+	// idle ally in the way: ask it to step aside, push through meanwhile (separation)
+	// standing units don't dodge: take the whole avoidance
+	// static colliders (Colliders.h) on the swept path: obstacles that never move, so the walker takes the
+	// whole avoidance. The sweep (the "ray" along the wish over the time horizon, widened by both radii) skips
+	// the circles beside or behind the path; with none on it there is nothing to add.
+	// pseudo agent index resolved after the loop (statics follow the agents)
+	// the nearest circle ahead decides the side to pass it on: away from its centre, the right-hand side
+	// when it is dead ahead (ORCA alone only slows a walker aimed at the centre of a static circle)
+	// from the path to the centre
+	let pool: worker_pool.WorkerPool? = orca_batch ? none : outside.simulation_workers(g)
+	if pool!=none&&len(agents)>=4*AGENT_GRAIN {
+		let parts = pairs.many((len(agents)+AGENT_GRAIN-1)/AGENT_GRAIN, () => new_part())
+		outside.worker_pool_parallel_for_ranges(pairs.the(pool), len(agents), AGENT_GRAIN, (p1, p2) => _step_move_agents4(g, parts, agents, cell_grid, cells, k, gs, by_index, allies, orca_batch, tick, orca_statics, orca_solve_list, orca_nb, orca_k, inv_th, inv_dt, p1, p2))
+		for p in parts {
+			pairs.append(yields, p.yields)
+			orca_cpu_ns[0] += p.ns
+		}
+	} else {
+		_avoid(g, agents, cell_grid, cells, k, gs, by_index, allies, orca_batch, tick, orca_statics, orca_solve_list, orca_nb, orca_k, inv_th, inv_dt, 0, len(agents), yields, orca_cpu_ns)
+	}
+	if pipelined&&len(orca_solve_list)>0 {
+		// record this tick's batch for the next tick, and apply the one recorded last tick (planTick == tick)
+		let job = new_avoidance_job()
+		let s = len(orca_solve_list)
+		let n = len(agents)
+		pairs.the(job).apply_tick = tick+1
+		pairs.the(job).restore_serial = outside.simulation_state_restore_serial(g)
+		g.core.avoidance_job_seq += 1
+		pairs.the(job).id = g.core.avoidance_job_seq
+		pairs.the(job).k = orca_k
+		pairs.the(job).inv_th = inv_th
+		pairs.the(job).inv_dt = inv_dt
+		pairs.the(job).want_async = gpu_chosen&&g.core.async_device!=none&&orca_k<=gpu_orca.GPU_ORCA_MAX_NEIGHBOURS
+		pairs.the(job).want_blocking = !pairs.the(job).want_async&&orca_on_gpu
+		for i in orca_solve_list {
+			let a = agents[i]
+			push(pairs.the(job).entities, a.e)
+			push(pairs.the(job).bodies, Body { p: a.p, v: a.v, pref: a.pref, r: a.r, speed: a.speed })
+		}
+		for a in agents {
+			push(pairs.the(job).bodies, Body { p: a.p, v: a.v, pref: a.pref, r: a.r, speed: a.speed })
+		}
+		for row in orca_statics {
+			push(pairs.the(job).bodies, Body { p: row.a, v: vec.V2 { x: num.zero(), y: num.zero() }, pref: vec.V2 { x: num.zero(), y: num.zero() }, r: row.b, speed: num.zero() })
+		}
+		pairs.assign(pairs.the(job).table, int(len(pairs.the(job).bodies)*(orca_k+1)), 0)
+		for s2 in 0..s {
+			let row = 0+int(s2)*(orca_k+1)
+			let it = pairs.the(job)
+			let out = 0+int(s2)*(orca_k+1)
+			it.table[out] = orca_nb[row]
+			for j in 0..orca_nb[row] {
+				it.table[out+1+j] = _target(g, s, n, orca_nb[row+1+j]&0x7fffffff)|(orca_nb[row+1+j]&0x80000000)
+			}
+		}
+		if pairs.the(job).want_async||pairs.the(job).want_blocking {
+			for at_b in 0..len(pairs.the(job).bodies) {
+				let b = pairs.the(job).bodies[at_b]
+				push(pairs.the(job).packed, outside.gpu_orca_pack_gpu_orca_agent(b.p, b.v, b.r, b.speed, b.pref))
+			}
+		}
+		for i in orca_solve_list {
+			let a = agents[i]
+			let m = pools.find(g.mobile, a.e)
+			if m!=none&&pairs.the(m).plan_tick==tick {
+				a.nv = pairs.the(m).plan
+			}
+		}
+		g.core.avoidance_job = job
+		g.core.async_stats.batches += 1
+	} else if len(orca_solve_list)>0 {
+		// GPU batch: entries [0, S) are the solved agents with their lists, then every agent (S + i) and every static
+		// collider (S + N + j) as list-less neighbours; entry bit 0x80000000 = responsibility 1/2 as on the CPU.
+		let s = len(orca_solve_list)
+		let n = len(agents)
+		let m = len(orca_statics)
+		let packed: [gpu_orca.GpuOrcaAgent] = []
+		for i in orca_solve_list {
+			let a = agents[i]
+			push(packed, outside.gpu_orca_pack_gpu_orca_agent(a.p, a.v, a.r, a.speed, a.pref))
+		}
+		for a in agents {
+			push(packed, outside.gpu_orca_pack_gpu_orca_agent(a.p, a.v, a.r, a.speed, a.pref))
+		}
+		for row in orca_statics {
+			push(packed, outside.gpu_orca_pack_gpu_orca_agent(row.a, vec.V2 { x: num.zero(), y: num.zero() }, row.b, num.zero(), vec.V2 { x: num.zero(), y: num.zero() }))
+		}
+		let table: [u32] = array(len(packed)*(orca_k+1), 0)
+		for s2 in 0..s {
+			let row = 0+int(s2)*(orca_k+1)
+			let out = 0+int(s2)*(orca_k+1)
+			table[out] = orca_nb[row]
+			for j in 0..orca_nb[row] {
+				table[out+1+j] = _target_move_agents(g, s, n, orca_nb[row+1+j]&0x7fffffff)|(orca_nb[row+1+j]&0x80000000)
+			}
+		}
+		if g.core.orca_gpu==none {
+			g.core.orca_gpu = orca_gpu_batch.new_orca_gpu_batch()
+		}
+		let solved: [vec.V2] = array(s, vec.new_v2())
+		if outside.orca_gpu_batch_run(pairs.the(g.core.orca_gpu), pairs.the(g.core.compute_device), g.core.compute.profiler, packed, table, orca_k, inv_th, inv_dt, solved) {
+			for s2 in 0..s {
+				agents[orca_solve_list[s2]].nv = solved[s2]
+			}
+		} else {
+			// the device refused the batch: same neighbours on the CPU (identical result), and no GPU until the host says so
+			outside.compute_policy_set_gpu_available(pairs.the(g.core.compute.policy), orca_twin(), false)
+			for s2 in 0..s {
+				let a = agents[orca_solve_list[s2]]
+				let row = 0+int(s2)*(orca_k+1)
+				pairs.clear(others)
+				for j in 0..orca_nb[row] {
+					let e = orca_nb[row+1+j]&0x7fffffff
+					let resp = (orca_nb[row+1+j]&0x80000000)!=0 ? helpers.half() : num.of(1)
+					if (e&0x40000000)!=0 {
+						let parts = orca_statics[e&0x3fffffff]
+						push(others, crowd.CrowdOther { place: parts.a, velocity: vec.V2 { x: num.zero(), y: num.zero() }, radius: parts.b, share: resp })
+					} else {
+						let b = agents[e]
+						push(others, crowd.CrowdOther { place: b.p, velocity: b.v, radius: b.r, share: resp })
+					}
+				}
+				a.nv = keep_clear(a.p, a.v, a.pref, a.r, a.speed, others, inv_th, inv_dt)
+			}
+		}
+	} else if orca_cpu_ns[0]!=0&&g.core.compute.profiler!=none {
+		outside.compute_profile_add_call(pairs.the(g.core.compute.profiler), orca_twin(), compute_profile.ComputePath.Cpu, orca_cpu_ns[0])
+	}
+	// integrate with the grid (slide along walls), advance waypoints, detect being stuck (the new paths of stuck units
+	// are searched together after the loop: it changes no cell and reads only the unit's own path)
+	g.core.path_batch.collecting = units.collects_paths(g)
+	for a in agents {
+		if !a.moving {
+			continue
+		}
+		let m = pools.get(g.mobile, a.e)
+		let tr = pools.row(g.transform, a.e)
+		let u = pools.row(g.unit, a.e)
+		let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+		let ignore_grid = (t.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid||gs.roads_only&&t.enters_garrison
+		let step = vec.V3 { x: a.nv.x*dt, y: num.zero(), z: a.nv.y*dt }
+		// never a step into a static collider; one already overlapping may step out
+		// Let an already overlapping person escape; never take another step into a body.
+		// leaving a blocked cell
+		var np = g.transform.data[tr].pos+step
+		if !_ok(g, gs, ignore_grid, a, tr, vehicle_bodies, g_, t, np) {
+			let sx = g.transform.data[tr].pos+vec.V3 { x: step.x, y: num.zero(), z: num.zero() }
+			let sz = g.transform.data[tr].pos+vec.V3 { x: num.zero(), y: num.zero(), z: step.z }
+			np = _ok(g, gs, ignore_grid, a, tr, vehicle_bodies, g_, t, sx) ? sx : (_ok(g, gs, ignore_grid, a, tr, vehicle_bodies, g_, t, sz) ? sz : g.transform.data[tr].pos)
+		}
+		let moved = np-g.transform.data[tr].pos
+		if vec.length(moved)>num.zero() {
+			g.unit.data[u].facing = moved/vec.length(moved)
+		}
+		g.transform.data[tr].pos = np
+		m.vel = moved*inv_dt
+		// waypoint reached?
+		if m.path_pos<len(m.path) {
+			let d = vec.ground(m.path[m.path_pos]-g.transform.data[tr].pos)
+			// passed it: against the wish (games without vehicles: unchanged, their checksums are a baseline); among
+			// vehicle bodies a person steps round them, so against where he was before the step
+			let passed = len(vehicle_bodies)==0 ? vec.dot2(d, a.pref)<num.zero() : vec.dot2(d, d+vec.ground(moved))<num.zero()
+			if vec.length2(d)<=num.most(a.speed*dt, num.ratio(1, 10))||passed {
+				m.path_pos += 1
+				if m.path_pos>=len(m.path) {
+					m.moving = false
+					pairs.clear(m.path)
+					m.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+				}
+			}
+		}
+		// stuck behind something that doesn't yield: re-path around standing units
+		if vec.length(moved)*inv_dt<num.part(vec.length2(a.pref), 5) {
+			m.stuck += dt
+		} else {
+			m.stuck = num.most(num.zero(), m.stuck-dt)
+		}
+		if m.stuck>num.ratio(3, 2)&&m.moving {
+			m.stuck = num.zero()
+			// on a flow field: re-sample it (crowds clear by themselves; the field already holds the way around the
+			// obstacles). Only a unit stuck over and over (a new wall the field can't see yet) falls back to A*.
+			var so = m.flow
+			if so {
+				m.flow_stuck += 1
+				so = m.flow_stuck<6
+			}
+			if so {
+				pairs.clear(m.path)
+				m.path_pos = 0
+				push(m.path, m.goal)
+			} else {
+				m.flow = false
+				units.unit_path(g, a.e, m, t, g.transform.data[tr].pos, 40000, map_grid.clearance_for(t.radius), true, 0)
+				m.moving = len(m.path)>0||m.path_wait!=0||game_core.has_(g.core.path_batch, a.e)
+			}
+		}
+	}
+	g.core.path_batch.collecting = false
+	units.flush_paths(g)
+	// yield: step to a free side cell away from the mover's line, come back later
+	pairs.sort_with(yields, (x, y) => x.who.index!=y.who.index ? x.who.index<y.who.index : x.mover.index<y.mover.index)
+	var last = pools.new_entity()
+	for y in yields {
+		if y.who==last||!pools.alive(g.living, y.who) {
+			continue
+		}
+		last = y.who
+		let m = pools.get(g.mobile, y.who)
+		if m.yield_until>tick||m.moving {
+			continue
+		}
+		if m.flow_arrived>=0 {
+			continue
+		}
+		// settled flow-field crowd: a soft obstacle (pushed by separation), never yields
+		let p = g.transform.data[pools.row(g.transform, y.who)].pos
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(g_, p, cx, cy)
+		let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, y.who)].type_]
+		var best = -1
+		var best_score = num.zero()
+		for dy in -2..2+1 {
+			for dx in -2..2+1 {
+				let x = cx[0]+dx
+				let z = cy[0]+dy
+				if dx==0&&dy==0||!map_grid.passable(g_, x, z, t.path_layer) {
+					continue
+				}
+				let i = map_grid.index(g_, x, z)
+				if g_.soft[i]!=0 {
+					continue
+				}
+				// someone stands there
+				let c = vec.ground(map_grid.cell_center(g_, x, z))
+				let side = num.size(det(y.dir, c-y.mover_pos))
+				let score = num.times(num.least(side, y.clear+helpers.half()), 4)-vec.length2(c-vec.ground(p))-(vec.dot2(y.dir, c-y.mover_pos)<num.zero() ? num.one() : num.zero())
+				if best<0||score>best_score {
+					best = i
+					best_score = score
+				}
+			}
+		}
+		if best<0 {
+			continue
+		}
+		if !m.yielded {
+			m.yield_home = helpers.flat(p)
+		}
+		m.yielded = true
+		m.yield_until = tick+(2*outside.simulation_tick_rate(g)&4294967295)
+		units.move_to(g, y.who, map_grid.cell_center(g_, best%g_.w, best/g_.w), num.ratio(1, 5))
+		if len(by_index)>y.who.index&&by_index[y.who.index]>=0 {
+			map_grid.mark_soft(g_, best%g_.w, best/g_.w)
+		}
+	}
+	// walk back to where they stood once the way is clear
+	if tick%10==0 {
+		for a in agents {
+			if !pools.has(g.mobile, a.e) {
+				continue
+			}
+			// vehicle obstacle has no pedestrian state
+			let m = pools.get(g.mobile, a.e)
+			if !m.yielded||m.moving||tick<m.yield_until {
+				continue
+			}
+			let ord = pools.find(g.orders, a.e)
+			if ord!=none&&len(pairs.the(ord).queue)>0 {
+				m.yielded = false
+				continue
+			}
+			var busy = false
+			for b in agents {
+				if b.moving&&vec.length2(b.p-vec.ground(m.yield_home))<b.r+a.r+helpers.half() {
+					busy = true
+				}
+			}
+			if busy {
+				m.yield_until = tick+outside.simulation_tick_rate(g)
+				continue
+			}
+			m.yielded = false
+			units.move_to(g, a.e, m.yield_home, num.ratio(1, 5))
+		}
+	}
+}

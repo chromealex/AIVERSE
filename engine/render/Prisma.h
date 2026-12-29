@@ -699,10 +699,6 @@ public:
 private:
     using Target = PrismaTarget;
     using Size = PrismaStore::Size;
-    // Draws steps of post_chain.fdg. With `graph` they go through a graph of the frame (opt-in, the same picture), whose pool may have the way
-    // down of the glow. The target with the result.
-    gfx::TextureHandle runSteps(Size, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result, bool graph,
-                                bool pooled = false);
     Target runCompositor(Size, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
     struct TemporalView : PrismaShift {
         gfx::TextureHandle history[2]; // RGBA16F: HDR RGB + previous hardware depth in A
@@ -731,7 +727,7 @@ private:
         MotionTextureInput reactiveMask; // borrowed for this frame only
         StaticSurfaceHistoryState staticSurfaces;
     };
-    struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
+    struct Lut { gfx::TextureHandle tex; int n = 0; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
                 kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer,
                 kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kMacroReceiverResolve, kMacroReceiverStore, kMacroFocus, kMacroFocusMeter, kProgCount };
@@ -762,10 +758,10 @@ private:
     // graphKey: optional precomputed graph->dump(-1) (one dump per frame).
     gfx::PipelineHandle composite(uint32_t mask, const Json* graph = nullptr,
                                   const std::string* graphKey = nullptr);
-    void draw(Size s, const Target& dst, gfx::PipelineHandle pipe, const void* u, size_t size,
-              std::initializer_list<std::pair<int, gfx::TextureHandle>> tex,
-              std::span<const gfx::TextureHandle> graphImages = {});
     const Lut* lut(const std::string& path);
+    gfx::PipelineHandle makeProgram(int which, const char* vertex, const char* fragment, const char* metal, gfx::ShaderHandle& shader); // see post_programs.fdg
+    gfx::TextureHandle fileTexture(int use, const std::string& path, int& height);
+    void complain(const std::string& why);
     void release(gfx::TextureHandle& t);
     void retireTarget(gfx::TextureHandle& t); // holds until real GPU fence
     void retireMacroReceiverHistory(TemporalView& view);
@@ -863,6 +859,10 @@ private:
     std::shared_ptr<RtPathStats> rtPathStats_;
     bool rtFrameFresh_ = false;   // acceptRayTracing since the last resolve
     void releaseRtView(RtView& v);
+    // The end of a frame (PrismaPicture.cpp).
+    struct PrismaGlow drawGlow(const struct PrismaDrawing&, std::span<const PrismaEffect* const>, const struct PrismaPassView&, const Lighting&, const Target& picture);
+    bool smoothEdges(const struct PrismaDrawing&, const PrismaEffect&, const struct PrismaPassView&, bool graph, Target& picture);
+    struct PrismaShown showPicture(const struct PrismaDrawing&, const gfx::PassDesc& out, const struct PrismaEndAsk&, const struct PrismaGlow&);
     gfx::TextureHandle bringTogether(const struct PrismaDrawing&, const PrismaEffect&, const struct PrismaPassView&, const PostFrame&, const struct PrismaTogetherAsk&);
     void readTracedPaths(gfx::Device&, gfx::TextureHandle distances, float shadowFactor, int samples);
     gfx::ShaderHandle shaders_[kProgCount];

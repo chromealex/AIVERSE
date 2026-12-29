@@ -30,7 +30,8 @@ std::optional<CaveRayHit> raycastCaveSurface(const CaveSnapshotSpatialIndex& ind
 struct CaveDirtyBounds {
     int64_t minX=0,minY=0,minZ=0,maxX=0,maxY=0,maxZ=0;
 };
-// Both are worked out by engine/fledge/cave_plan.fdg.
+// All are worked out by engine/fledge/cave_plan.fdg.
+CaveDirtyBounds bothBounds(const CaveDirtyBounds& a,const CaveDirtyBounds& b);
 CaveDirtyBounds dirtyBoundsForStamp(CaveSphereStamp stamp,int32_t haloCm=100);
 // The chunks of a half-open region, x fastest.
 std::vector<ChunkKey3> dirtyCaveChunks(CaveDirtyBounds b,uint32_t resolution,int32_t spacingCm,size_t maxChunks=4096);

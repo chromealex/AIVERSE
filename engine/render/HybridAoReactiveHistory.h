@@ -1,9 +1,7 @@
 #ifndef NEMI_ENGINE_RENDER_HYBRID_AO_REACTIVE_HISTORY_H_INCLUDED
 #define NEMI_ENGINE_RENDER_HYBRID_AO_REACTIVE_HISTORY_H_INCLUDED
 #pragma once
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -22,21 +20,10 @@ inline constexpr uint64_t hybridAoPoseHistoryBuildWork(uint32_t sources)noexcept
 }
 struct HybridAoReactiveBox {
  std::array<float,3> lo{},hi{};
- bool valid()const noexcept {
-  for(unsigned k=0;k<3;++k)
-   if(!std::isfinite(lo[k])||!std::isfinite(hi[k])||lo[k]>hi[k]||
-      lo[k]<-2000000.f||hi[k]>2000000.f)return false;
-  return true;
- }
+ bool valid()const noexcept;
  bool operator==(const HybridAoReactiveBox&)const=default;
- bool contains(float x,float y,float z)const noexcept {
-  const float p[]={x,y,z};
-  for(unsigned k=0;k<3;++k)if(!(p[k]>=lo[k]&&p[k]<=hi[k]))return false;
-  return true;
- }
- void merge(const HybridAoReactiveBox& other)noexcept{
-  for(unsigned k=0;k<3;++k){lo[k]=std::min(lo[k],other.lo[k]);hi[k]=std::max(hi[k],other.hi[k]);}
- }
+ bool contains(float x,float y,float z)const noexcept;
+ void merge(const HybridAoReactiveBox& other)noexcept;
 };
 // engine/fledge/ao_ranges.fdg
 std::optional<HybridAoReactiveBox> hybridAoReactiveWorldBox(
@@ -49,25 +36,13 @@ struct HybridAoReactiveHistory {
  bool gpuBounds{}; // current and previous deformed support lives in GPU history slots
  uint32_t poseSources{};
  bool enabled()const noexcept{return world!=0;}
- bool valid()const noexcept{
-  if(!enabled())return !revision&&!sequence&&!previousSequence&&halo==0&&!count&&!gpuBounds&&!poseSources;
-  if(!revision||!sequence||revision>sequence||
-     !(halo>0.f&&halo<=1024.f)||count>boxes.size()||
-     poseSources>kHybridAoReactivePoseSources||(!gpuBounds&&poseSources)||
-     (previousSequence?(previousSequence!=sequence-1||revision>previousSequence):
-                      (revision!=sequence||count!=0)))return false;
-  for(uint32_t i=0;i<count;++i)if(!boxes[i].valid())return false;
-  return true;
- }
+ bool valid()const noexcept; // engine/fledge/ao_capture.fdg
  bool matches(uint64_t w,uint64_t rev,uint64_t seq)const noexcept{
   return enabled()&&valid()&&world==w&&revision==rev&&sequence==seq;
  }
- void add(HybridAoReactiveBox b)noexcept{
-  // Never drop a changed source when the fixed packet fills. Merge the
-  // overflow into a larger invalidation zone, possibly refusing more reuse.
-  if(count<boxes.size())boxes[count++]=b;
-  else boxes.back().merge(b);
- }
+ // Never drops a changed source when the fixed packet fills: the last box
+ // grows into a larger invalidation zone, possibly refusing more reuse.
+ void add(HybridAoReactiveBox b)noexcept;
 };
 // Current view's pinned TLAS leaf addresses, in the same node arena that
 // the software trace reads. A zero-source enabled packet represents an

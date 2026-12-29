@@ -254,7 +254,8 @@ Metal driver, compile and run the offline C++ CLI described in
 `tools/spectrafx/README.md`:
 
 ```sh
-c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 ./inspect_spfx --json /path/to/checkpoint.spfx
 ```
 
@@ -334,7 +335,7 @@ failure the native host MUST NOT advance VFX presentation until
 retry or graphics-device reconstruction succeeds.
 
 The new `engine/fx/SpectraDiagnosticReport.h` and offline
-`tools/spectrafx/inspect_spfx.cpp` implement redaction-by-default.
+`tools/programs/fledge/inspect_spfx.fdg` implement redaction-by-default.
 The editor now has separate explicit safe JSON and sensitive RAW
 GPU checkpoint save actions. No automatic uploads of diagnostic
 files, source graphs or VM data are performed.
