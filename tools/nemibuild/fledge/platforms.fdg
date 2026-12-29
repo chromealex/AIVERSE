@@ -2,7 +2,10 @@
 // into the folder of the target. What the packager still does in C++ (contents, pictures, keys) it is asked for.
 use amounts
 use fs
+use brand_files as brand
 use game_data as data
+use launch_look as start
+use plugin_text
 use plugin_files as native
 use process
 use toolchains as chains
@@ -108,7 +111,7 @@ fn _options(w: Work, content, gen: str) -> str! {
 	let head = " -DCMAKE_BUILD_TYPE="+f["config"]+" -DNEMI_CONTENT_DIR="+_q(w, content)+" -DNEMI_PROJECT_NOTICES="+_q(w, _temp(w, "project-notices.txt"))+" -DNEMI_NATIVE_DIR="
 	// Packages that are made on the computer of a developer hold no paths of it (platform/cmake/PortablePaths.cmake).
 	let paths = " -DNEMI_PORTABLE_PATHS="+_on_off(_is(w, "portable paths"))
-	return head+game+_GAME_ONLY+_parts(w)?+w.ask("protect options", "", "")+_size(w)+paths+(gen=="" ? "" : " -DNEMI_GEN_DIR="+_q(w, gen))+w.ask("look options", "", "")
+	return head+game+_GAME_ONLY+_parts(w)?+w.ask("protect options", "", "")+_size(w)+paths+(gen=="" ? "" : " -DNEMI_GEN_DIR="+_q(w, gen))+" -DNEMI_SPLASH_BACKGROUND="+start.window_colour(_game(w))+w.ask("look options", "", "")
 }
 
 fn _configure(w: Work, bdir: str) -> str = "cmake -S "+_q(w, w.facts["engine"])+" -B "+_q(w, bdir)
@@ -198,6 +201,24 @@ fn _report(w: Work, target, made: str) -> ! {
 	_write(w, _in(w, _out(w, target), "size-report.json"), data.indented(all, 2)+"\n")?
 }
 
+fn _game(w: Work) -> data.Node = data.parse(plugin_text.bare(text_of(_in(w, w.facts["project"], "game.json"))))??data.new_object()
+
+// The icons and the launch screen of a platform.
+fn _brand(w: Work, platform, dir: str) -> ! {
+	let f = w.facts
+	let made = brand.Made { files: [], warnings: [] }
+	let game = brand.Game { dir: f["project"], doc: _game(w), name: f["name"], program: f["exe"], id: f["id"], orientation: f["orientation"], ask: w.ask }
+	let what = brand.build(game, platform, dir, made)?
+	if platform=="macos"&&_on(w, "macos")&&w.run("command -v iconutil >/dev/null 2>&1")==0 {
+		// Apple's own tool gives the same and looks at the pictures too.
+		if w.run("iconutil -c icns "+_q(w, _in(w, dir, "AppIcon.iconset"))+" -o "+_q(w, _in(w, dir, "AppIcon.icns")))!=0 {
+			push(made.warnings, "iconutil не справился — оставлен AppIcon.icns, записанный nemibuild")
+		}
+	}
+	for x in made.warnings { _info(w, "предупреждение: "+x) }
+	_info(w, what+$": {len(made.files)} файл(ов)")
+}
+
 // ---- macOS
 
 fn _mac(w: Work) -> ! {
@@ -206,14 +227,14 @@ fn _mac(w: Work) -> ! {
 	let gen = _in(w, bdir, "gen")
 	if !_on(w, "macos") {
 		_step(w, "macOS: иконка (приложение собирается только на Mac)")
-		_do(w, "brand", "macos", gen)
+		_brand(w, "macos", gen)?
 		_info(w, "macOS-сборка возможна только на Mac — пропускаю")
 		return
 	}
 	let out = _out(w, "macos")
 	fs.make_dir(gen)?
 	_step(w, "macOS: иконка")
-	_do(w, "brand", "macos", gen)
+	_brand(w, "macos", gen)?
 	_step(w, "macOS: конфигурация CMake")
 	// tools/metal/precompile.py runs the linked client on loose content: it writes down the forms of shaders that the start needs and
 	// compiles them, so that the first launch does not. It needs the Metal Toolchain of Xcode and a session with windows.
@@ -346,7 +367,7 @@ fn _to_iphone(w: Work, x: _Xcode, xc: str) -> ! {
 fn _ios(w: Work) -> ! {
 	if !_on(w, "macos") {
 		_step(w, "iOS: иконки и экран запуска (Xcode-проект генерируется только на Mac)")
-		_do(w, "brand", "ios", _temp(w, "build/ios/gen"))
+		_brand(w, "ios", _temp(w, "build/ios/gen"))?
 		_info(w, "Xcode-проект для iOS генерируется только на Mac — пропускаю")
 		return
 	}
@@ -363,7 +384,7 @@ fn _ios(w: Work) -> ! {
 	let _ = native.write_cmake(w.plugins, src)? // goes with the project
 	_step(w, "iOS: иконки (asset catalog) и экран запуска")
 	_remove(w, gen)
-	_do(w, "brand", "ios", gen)
+	_brand(w, "ios", gen)?
 	_step(w, "iOS: генерация Xcode-проекта")
 	var more = _options(w, content, gen)?+" -DNEMI_PROJECT_NOTICES="+_q(w, _in(w, src, "project-notices.txt"))+" -DNEMI_CONTENT_PACK="
 	if _is(w, "pack") { more += _q(w, _in(w, content, "content.rpak")) }
@@ -592,7 +613,7 @@ fn _android(w: Work) -> ! {
 	let sdk = chains.android_sdk(w.m)
 	_gradle_project(w, sdk, proj)?
 	_step(w, "Android: иконки и экран запуска")
-	_do(w, "brand", "android", proj)
+	_brand(w, "android", proj)?
 	if sdk!="" { _write(w, _in(w, proj, "local.properties"), "sdk.dir="+replace(sdk, "\\", "/")+"\n")? }
 	_bridge_trust(w, proj)?
 	_write(w, _in(w, proj, ".gitignore"), ".gradle/\nbuild/\napp/build/\napp/.cxx/\nlocal.properties\n")?
@@ -650,7 +671,7 @@ fn _web(w: Work) -> ! {
 	let out = _out(w, "web")
 	let bdir = _temp(w, "build/web")
 	_step(w, "Web: иконки, PWA manifest, заставка")
-	_do(w, "brand", "web", out)
+	_brand(w, "web", out)?
 	if emcmake=="" { fail("Emscripten (emcmake) не найден, хотя проверка инструментов прошла — выполните nemibuild --check-toolchain web") }
 	_step(w, "Web: конфигурация (Emscripten)")
 	let plugins = _plugins(w, "web", _in(w, bdir, "gen"))?
@@ -666,7 +687,7 @@ fn _web(w: Work) -> ! {
 	}
 	let page = _in(w, out, "index.html")
 	_write(w, page, replace(text_of(page), "<title>Nemi</title>", "<title>"+w.facts["name"]+"</title>"))?
-	_do(w, "brand", "web", out) // links and colours of the start for the new page
+	_brand(w, "web", out)? // links and colours of the start for the new page
 	native.install_web(w.plugins, out)?
 	_info(w, "Готово: "+out+"  (проверка: python3 -m http.server -d "+_q(w, out)+")")
 	_report(w, "web", out)?
@@ -682,7 +703,7 @@ fn _windows_here(w: Work) -> ! {
 	let bdir = _temp(w, ninja ? "build/windows-ninja" : "build/windows")
 	let gen = _in(w, bdir, "gen")
 	_step(w, "Windows: иконка")
-	_do(w, "brand", "windows", gen)
+	_brand(w, "windows", gen)?
 	_step(w, ninja ? "Windows: конфигурация (Ninja)" : "Windows: конфигурация (Visual Studio)")
 	// Without MultiToolTask MSBuild compiles the files of a project one after another.
 	let options = _options(w, w.ask("content", "", ""), gen)?+w.ask("pack options", "", "")+_plugins(w, "windows", gen)?
@@ -711,7 +732,7 @@ fn _windows_across(w: Work, cxx: str) -> ! {
 	let chain = _in(w, bdir, "mingw-toolchain.cmake")
 	_write(w, chain, "set(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR x86_64)\nset(CMAKE_C_COMPILER "+cc+")\nset(CMAKE_CXX_COMPILER "+cxx+")\nset(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)\nset(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\nset(CMAKE_EXE_LINKER_FLAGS_INIT \"-static -static-libgcc -static-libstdc++\")\n")?
 	_step(w, "Windows: иконка")
-	_do(w, "brand", "windows", gen)
+	_brand(w, "windows", gen)?
 	_step(w, "Windows: кросс-компиляция ("+cxx+")")
 	let options = _options(w, w.ask("content", "", ""), gen)?+w.ask("pack options", "", "")+_plugins(w, "windows", gen)?
 	must(w, _configure(w, bdir)+_ninja(w)+" -DCMAKE_TOOLCHAIN_FILE="+_q(w, chain)+options)?
@@ -732,8 +753,8 @@ fn _windows_sources(w: Work) -> ! {
 	load_plugins(w, "windows")?
 	let _ = native.write_cmake(w.plugins, src)?
 	_do(w, "place", _in(w, src, "content"), "")
-	_do(w, "brand", "windows", _in(w, src, "gen"))
-	let splash = w.ask("splash colour", "", "")
+	_brand(w, "windows", _in(w, src, "gen"))?
+	let splash = start.window_colour(_game(w))
 	let game = " -DNEMI_CONTENT_DIR=%~dp0content -DNEMI_GAME_NAME=\""+f["name"]+"\" -DNEMI_GAME_ID="+f["id"]+" -DNEMI_GAME_EXECUTABLE="+f["exe"]+(_is(w, "pack") ? " -DNEMI_CONTENT_PACK=%~dp0content\\content.rpak" : "")
 	let lines = [
 		"@echo off", "setlocal", "rem Requires Visual Studio 2022 (Desktop C++) and CMake.",
@@ -770,7 +791,7 @@ fn _linux(w: Work) -> ! {
 	must(w, _configure(w, bdir)+_ninja(w)+options)?
 	_build(w, bdir, _jobs(w))?
 	let dir = _game_folder(w, "linux", _in(w, bdir, exe), [])?
-	_do(w, "brand", "linux", dir) // icons and <exe>.desktop
+	_brand(w, "linux", dir)? // icons and <exe>.desktop
 	_info(w, "Готово: "+_in(w, dir, exe))
 	_report(w, "linux", dir)?
 }
