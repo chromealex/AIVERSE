@@ -509,7 +509,9 @@
     "apps/editor/fledge/water_ops.fdg",
     "apps/editor/fledge/water_bake.fdg",
     "apps/editor/fledge/WaterCells.cpp",
-    "apps/editor/fledge/WaterCells.h"
+    "apps/editor/fledge/WaterCells.h",
+    "apps/editor/core/RoadOps.h",
+    "apps/editor/fledge/road_ops.fdg"
   ],
   "traits": {
     "editable": false,

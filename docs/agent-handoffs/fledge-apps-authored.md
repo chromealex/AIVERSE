@@ -1,4 +1,4 @@
-# fledge-apps, stages 96-99: sequences of Motion Director, models, languages, layers of a map
+# fledge-apps, stages 96-100: sequences of Motion Director, models, languages, layers and roads of a map
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -52,4 +52,13 @@ Checked: about 2,000 random calls of the old and the new server on maps of three
 maps are the same but for those points. `tests/fledge/editor_ops.cpp` passes. Not compared: nereid_flow_set where the map has such water, and
 the picture in the Studio. Not run: `water_editor_bake_and_restore` and `routes_editor_ops` of nemi_tests.
 
-Next step: scenarios, materials after `fs.is_link` of Fledge.
+## Stage 100: roads
+
+`apps/editor/fledge/road_ops.fdg` holds road_* (ten operations): they change the document "roadNetwork" itself, bays, entrances, bridges and
+bends included. `RoadOps.cpp` went from 456 lines to 178 and only reads networks, shows them and passes orders to `engine/fledge/road_edit.fdg`.
+
+Checked: about 1,000 random calls that work and 1,000 that fail, old server against new, on maps of three sizes. The same but for: which of
+two mistakes in one call is named, `unknown road type` with its place in the map, and the order of issues of a road that has bays and
+parking (bays come first, as after loading). Not run: Studio.
+
+Next step: scenarios, campaigns, materials after `fs.is_link` of Fledge.
