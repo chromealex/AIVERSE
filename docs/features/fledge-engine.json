@@ -2222,6 +2222,7 @@
     "apps/client/ClientFx.cpp",
     "engine/fledge/strata_cull.fdg",
     "engine/fledge/strata_debug.fdg",
+    "engine/fledge/strata_gpu_rows.fdg",
     "engine/fledge/strata_frontier.fdg",
     "engine/fledge/strata_mask.fdg",
     "engine/fledge/strata_scene_tree.fdg",

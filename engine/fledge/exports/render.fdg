@@ -165,6 +165,7 @@ use strata_cook
 use strata_cull
 use strata_debug
 use strata_frontier
+use strata_gpu_rows
 use strata_mask
 use strata_pages
 use strata_room
@@ -1252,6 +1253,25 @@ fn _splat_show(n, room: [f32], first: fn()) {
 @export(nemi_fdg_indices_pack) fn indices_pack(indices: [int]) -> [int] { return strata_frontier.pack(indices) }
 
 @export(nemi_fdg_indices_unpack) fn indices_unpack(packed: [int], first, count: int, out: [int], at: int) { strata_frontier.unpack(packed, first, count, out, at) }
+
+// STRATA models as the kernels read them (engine/render/StrataGpuScene.h).
+@export(nemi_fdg_gpu_rows_plan) fn gpu_rows_plan(parts: int, clusters, roots: long) -> strata_gpu_rows.GpuRowsPlan { return strata_gpu_rows.plan(parts, clusters, roots) }
+
+@export(nemi_fdg_gpu_rows_good) fn gpu_rows_good(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices, material: int) -> bool {
+	return strata_gpu_rows.good(nodes, numbers, roots, boxes, indices, material)
+}
+
+@export(nemi_fdg_gpu_rows_head) fn gpu_rows_head(p: strata_gpu_rows.GpuRowsPlan, parts, clusters, roots: int, out: [int]) {
+	strata_gpu_rows.head(p, parts, clusters, roots, out)
+}
+
+@export(nemi_fdg_gpu_rows_put) fn gpu_rows_put(p: strata_gpu_rows.GpuRowsPlan, part: int, about, nodes, words, roots, out: [int]) {
+	strata_gpu_rows.put(p, part, about, nodes, words, roots, out)
+}
+
+@export(nemi_fdg_gpu_rows_place) fn gpu_rows_place(p: strata_gpu_rows.GpuRowsPlan, first: long, counts, out: [int]) -> bool {
+	return strata_gpu_rows.place(p, first, counts, out)
+}
 
 // The clusters of STRATA models as pictures (engine/render/StrataDebugView.h).
 @export(nemi_fdg_strata_color) fn strata_color(r, g, b, a: f32) -> long { return strata_debug.color(r, g, b, a) }

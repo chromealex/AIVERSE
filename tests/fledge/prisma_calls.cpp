@@ -1,6 +1,7 @@
 // Every call that PRISMA makes to a graphics device in many frames of any chains of effects, sizes, views and refusals, as one sum. The
 // sum was recorded with the C++ that engine/fledge/post_*.fdg replaced.
 #include "recorder.h"
+#include "engine/platform/Platform.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/PrismaData.h"
 #include "engine/render/graph/ShaderGraph.h"
@@ -202,7 +203,7 @@ void scene(int k) {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int nemiMain(int argc, char** argv) { // the platform layer of nemi_runtime has main()
     const int count = argc > 1 ? std::atoi(argv[1]) : 400;
     for (int k = 0; k < count; ++k) {
         scene(k);
