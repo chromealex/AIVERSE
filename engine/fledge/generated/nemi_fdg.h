@@ -17359,6 +17359,7 @@ void nemi_fdg_video_rows(fl_arr_u8 from, int64_t step, int32_t n, int32_t rows, 
 void nemi_fdg_video_swapped(fl_arr_u8 from, int64_t step, int32_t n, int32_t rows, fl_arr_u8 to, int64_t to_step);
 void nemi_fdg_video_halved(fl_arr_u8 from, int64_t step, int32_t n, int32_t rows, fl_arr_u8 to, int64_t to_step);
 void nemi_fdg_video_paired(fl_arr_u8 u, int64_t u_step, fl_arr_u8 v, int64_t v_step, int32_t n, int32_t rows, fl_arr_u8 to, int64_t to_step);
+void nemi_fdg_video_stepped(fl_arr_u8 u, int64_t u_step, fl_arr_u8 v, int64_t v_step, int32_t step, int32_t n, int32_t rows, fl_arr_u8 to, int64_t to_step);
 void nemi_fdg_video_webcam(fl_arr_u8 from, int64_t step, int32_t w, int32_t h, fl_arr_u8 y_to, int64_t y_step, fl_arr_u8 c_to, int64_t c_step);
 void nemi_fdg_music_join(fl_arr_f32 sum, fl_arr_f32 part);
 float nemi_fdg_music_loudest(fl_arr_f32 sum);

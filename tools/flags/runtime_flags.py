@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "tools/flags/runtime_flags.json"
 DOC = ROOT / "docs/runtime-flags.md"
-TOPS = ("engine", "apps", "libraries", "games", "platform")
+TOPS = ("engine", "apps", "libraries", "games", "platform", "tools/nemibuild")
 EXT = {".h", ".hpp", ".cpp", ".cc", ".mm", ".inc", ".fdg"}
 LIT = re.compile(r'"(NEMI_[A-Z][A-Z0-9_]*)"')
 COMMENT = re.compile(r"//\s*(.+)$")

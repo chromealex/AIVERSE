@@ -1776,6 +1776,10 @@ struct HapticsEffect {
 	video_planes.paired(u, u_step, v, v_step, n, rows, to, to_step)
 }
 
+@export(nemi_fdg_video_stepped) fn video_stepped(u: [u8], u_step: long, v: [u8], v_step: long, step, n, rows: int, to: [u8], to_step: long) {
+	video_planes.stepped(u, u_step, v, v_step, step, n, rows, to, to_step)
+}
+
 @export(nemi_fdg_video_webcam) fn video_webcam(from: [u8], step: long, w, h: int, y_to: [u8], y_step: long, c_to: [u8], c_step: long) {
 	video_planes.webcam(from, step, w, h, y_to, y_step, c_to, c_step)
 }

@@ -149,8 +149,13 @@ fn _windows(m: Machine) -> bool = m.host=="windows"
 fn own_folder(m: Machine) -> str {
 	let asked = variable(m, "NEMI_TOOLCHAINS_DIR")
 	if asked!="" { return asked }
-	let now = inside(m, m.home, ".nemi/toolchains")
-	let earlier = inside(m, m.home, ".aiverse/toolchains")
+	return of_user(m, m.home, "toolchains")
+}
+
+// A folder of Nemi in the home of a user; the one from before 6.0 serves until there is a new one (engine/core/UserData.h).
+fn of_user(m: Machine, home, name: str) -> str {
+	let now = inside(m, home, ".nemi/"+name)
+	let earlier = inside(m, home, ".aiverse/"+name)
 	return !_there(now)&&_there(earlier) ? earlier : now
 }
 
