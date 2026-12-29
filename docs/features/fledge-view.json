@@ -441,7 +441,16 @@
     "engine/fx/SpectraSharedSdfGpuCache.h",
     "engine/fx/fledge/SceneVolumes.cpp",
     "engine/fx/fledge/SharedFields.cpp",
-    "tools/art2d/UiControls.cpp"
+    "tools/art2d/UiControls.cpp",
+    "engine/fx/SpectraFxGpuEmitterLibrary.h",
+    "engine/fx/SpectraGpuParticleSlots.h",
+    "engine/fx/SpectraGpuSourceParameters.h",
+    "engine/fledge/exports/view_alone.fdg",
+    "engine/fledge/graph_library.fdg",
+    "engine/fledge/kept_files.fdg",
+    "engine/fledge/program_alone.fdg",
+    "engine/fx/fledge/KeptFiles.cpp",
+    "engine/fx/fledge/ProgramAlone.cpp"
   ],
   "traits": {
     "editable": false,
