@@ -7,6 +7,7 @@ unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@
 glyphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/glyphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "glyphs" }
 geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "geometry" }
 grid = { spec = "git+https://github.com/chromealex/fledge dir:packages/grid@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "grid" }
+linear = { spec = "git+https://github.com/chromealex/fledge dir:packages/linear@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "linear" }
 noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:43dd2d68594763882423bbed66d0cc0f4e05758f", id = "noise" }
 bignum = { spec = "git+https://github.com/chromealex/fledge dir:packages/bignum@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "bignum" }
 graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "graphs" }
@@ -53,6 +54,14 @@ source = "git+https://github.com/chromealex/fledge"
 path = "packages/grid"
 rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-8d3c4a1eed32962efc592e77a890895d3580d94a18f7f560b3796830f4d053dc"
+
+[[package]]
+id = "linear"
+name = "linear"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/linear"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
+hash = "sha256-f0d394549947cdf07911d895d4442c0cafc15f73fdde38e737fc707f6e10cb0c"
 
 [[package]]
 id = "noise"

@@ -9,6 +9,7 @@ unwrap = { git = "https://github.com/chromealex/fledge", path = "packages/unwrap
 glyphs = { git = "https://github.com/chromealex/fledge", path = "packages/glyphs", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 geometry = { git = "https://github.com/chromealex/fledge", path = "packages/geometry", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 grid = { git = "https://github.com/chromealex/fledge", path = "packages/grid", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
+linear = { git = "https://github.com/chromealex/fledge", path = "packages/linear", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "43dd2d68594763882423bbed66d0cc0f4e05758f" }
 bignum = { git = "https://github.com/chromealex/fledge", path = "packages/bignum", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }

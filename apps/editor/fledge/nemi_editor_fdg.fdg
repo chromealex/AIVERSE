@@ -43,6 +43,7 @@ use relief
 use replays
 use resource_repair as repair
 use surface_proxy as proxy
+use time_series
 use ui_art
 use ui_controls
 use ui_icons
@@ -1430,3 +1431,7 @@ fn _kit(frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: 
 	let from = _kit(frame, button, accent, base, trim, painted, flat)
 	return ui_controls.packed(ui_controls.sheet(data.tree(texts, texts, _spots(spots), 0), from, scale, pictures.Picture { w: w, h: h, px: image })?)
 }
+
+// ---- time_series.fdg
+
+@export(nemi_editor_fdg_time_series_preview) fn time_series_preview(recording: str) -> str! = time_series.preview(recording)

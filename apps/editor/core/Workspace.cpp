@@ -1,8 +1,8 @@
-#include "TimeSeriesPreview.h"
 #include "ModelingOps.h"
 #include "ModelingImageOps.h"
 #include "ShellCommand.h"
 #include "Workspace.h"
+#include "apps/editor/fledge/TimeSeries.h"
 #include "PhysisNatureCommandSchema.h"
 #include "StudioPlayTools.h"
 #include <nemilib/runtime/WorkBudget.h>
@@ -917,7 +917,10 @@ void Workspace::registerCoreOps() {
     };
     add("time_series_preview", "Validate AITS1 text and replay synchronized physical channels without modifying the project.",
         R"({"type":"object","properties":{"recording":{"type":"string","maxLength":65536}},"required":["recording"],"additionalProperties":false})",
-        timeSeriesPreview);
+        [](const Json& params) {
+            if (params.members().size() != 1 || !params["recording"].isString()) throw std::runtime_error("Expected one AITS1 recording");
+            return Json::parse(fledge::timeSeriesPreview(params.getStr("recording")));
+        });
     // MCP registry introspection: agents can distinguish registered operations from live/GUI-only support.
     // This is a source-of-truth snapshot of the Workspace, NOT proof that GPU features are operational.
     add("mcp_registry", "Inspect registered MCP operations and GUI-only restrictions; filter by prefix. Registration does not prove runtime support.",
