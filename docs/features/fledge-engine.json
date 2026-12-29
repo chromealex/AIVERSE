@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/gather_culture.fdg",
+    "tests/fledge/modules/gather_culture_test.fdg",
+    "docs/agent-handoffs/fledge-core-gather-culture.md",
     "tests/fledge/compare/old_sums/quaternions.cpp",
     "engine/fledge/quaternions.fdg",
     "docs/agent-handoffs/fledge-core-quaternions-mac.md",

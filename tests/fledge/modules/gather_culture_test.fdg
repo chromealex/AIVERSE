@@ -1,0 +1,35 @@
+use archive as ar
+use ecs_world as world
+use game/archive as save
+use game/gather_culture as practices
+use game/persistent_ecs as registry
+
+test "confirmed deposits teach the worker once and preserve the v1 field order" {
+	let w = world.world()
+	let base = world.create(w.entities)
+	let worker = world.create(w.entities)
+	let other = world.create(w.entities)
+	let parts = registry.registry()
+	let r = practices.install(w,parts,base,[worker,other],[1,2])?
+	assert practices.outcome(r,worker,0,0,2,true)
+	assert !practices.outcome(r,worker,0,0,2,true)
+	assert !practices.outcome(r,worker,0,1,3,true)
+	assert practices.utility(r,worker,2,false)==1
+	assert practices.utility(r,worker,2,true)==2
+	assert practices.utility(r,other,2,true)==0
+	let a = ar.writer()
+	practices.through(a,r.learners.data[0],false)
+	// revision 1, receipt 256, generation 1, tick 0, one preference (2,562,false).
+	let expected: [u8] = [1,0,0,0,0,0,0,0, 0,1,0,0,0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0, 2,0,0,0, 50,2,0]
+	assert a.ok&&len(a.data)==len(expected)
+	for i in 0..len(expected) { assert a.data[i]==expected[i] }
+	let state = save.writer()
+	assert registry.through(parts,state,none)==""
+	assert practices.outcome(r,worker,1,0,1,false)
+	assert r.learners.data[0].norms[0].id==1&&r.learners.data[0].norms[0].strength==469
+	assert registry.through(parts,save.reader(state.data),none)==""
+	assert len(r.learners.data[0].norms)==1&&r.learners.data[0].norms[0].strength==562
+	let bad = ar.reader(expected[..len(expected)-1])
+	practices.through(bad,r.learners.data[0],false)
+	assert !bad.ok
+}

@@ -406,3 +406,10 @@ To speed up when all has moved. Times are C++ / Fledge.
 Reproduce the 20,000 quaternion inputs with FixedQuaternion.h in both
 numeric modes before comparing platform math libraries. Keep the fixed
 checksum universal and compare float on the same host as its reference.
+
+### Gathering practices
+
+Use culture.fdg for the shared depot practices and individual slot
+preferences of Community.h. Keep BehaviorCultureEcs.h v1 fields in the
+match registry. Check successful and empty trips, rejected receipts,
+persistence and the two levels of slot utility.
