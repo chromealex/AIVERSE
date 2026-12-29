@@ -37,6 +37,7 @@ LIBRARIES = {
     "nemi_gl_fdg": ROOT / "engine/gfx/gl/fledge",
     "nemi_webgpu_fdg": ROOT / "engine/gfx/webgpu/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
+    "nemi_metal_fdg": ROOT / "engine/gfx/metal/fledge",
     "nemi_apple_fdg": ROOT / "engine/platform/apple/fledge",
     "nemi_system_fdg": ROOT / "engine/system/fledge",
     "nemi_codecs_fdg": ROOT / "engine/video/windows/fledge",
@@ -47,10 +48,10 @@ LIBRARIES = {
     "nemi_wreck_fdg": ROOT / "examples/destruction/fledge",
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
-# Direct3D and the codecs of Windows are only in programs for 64-bit Windows.
-ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg", "nemi_apple_fdg"}
+# Direct3D and the codecs of Windows are only in programs for 64-bit Windows, Metal on 64-bit Apple devices.
+ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg", "nemi_metal_fdg", "nemi_apple_fdg"}
 # The compiler takes the frameworks of Apple only for a target of Apple; the C is the same for a Mac and a phone.
-FOR_APPLE = {"nemi_apple_fdg"}
+FOR_APPLE = {"nemi_metal_fdg", "nemi_apple_fdg"}
 # A page in a browser alone has it, with functions in JavaScript.
 FOR_WEB = {"nemi_webgpu_fdg"}
 # Libraries that are compiled in units (units.py): one file of the engine's code took one core five minutes.

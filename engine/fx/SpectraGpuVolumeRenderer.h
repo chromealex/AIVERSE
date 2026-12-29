@@ -46,13 +46,23 @@ struct RenderSettings {
         return true;
     }
 };
-struct VolumeRenderUniforms {
-    render::mat4 invVP{};
-    std::array<uint32_t,4> meta{};
-    render::float4 domain{},camera{},smoke{},fire{},controls{},sun{},sunColor{},limits{},detailOffset{};
-    std::array<render::float4,4> pointPos{},pointColor{};
+// How a camera sees a volume, a row of engine/fledge/volume_draw.fdg.
+struct VolumeViewRow {
+    float3 low{};
+    float cell=0,reach=0,fill=0,glow=0,ambient=0,shadowReach=0,lean=0,shadowSteps=0,seconds=0,feature=0;
+    float3 sun{};
+    float sunStrength=0;
+    float3 sunColor{},embers{1,1,1};
 };
-static_assert(sizeof(VolumeRenderUniforms)==352);
+// 0: the pass did not begin, 1: it was refused, 2: drawn.
+int drawVolume(gfx::Device& d,gfx::ComputeHandle kernel,gfx::TextureHandle scene,gfx::TextureHandle depth,gfx::TextureHandle target,
+               std::array<gfx::BufferHandle,3> buffers,const render::mat4& inverse,std::array<uint32_t,4> size,const VolumeViewRow& view,
+               const Material& material,const std::vector<PointLight>& lights);
+// Whether they are the inverse of each other.
+bool undoes(const render::mat4& a,const render::mat4& b,float slack);
+// The rows before the parts of a field, alone or in a gas; how many they are.
+size_t volumeHead(render::float4* to,const functional::GpuProgram& program,const GpuVolumeView* gas,const functional::HybridSettings& hybrid,
+                  const Material& material,bool indexed,bool filtered);
 inline bool supportsVolumeRender(const gfx::Device& d){
     return supportsGpuVolume(d)&&d.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D);
 }
@@ -166,13 +176,7 @@ public:
             // Use the same world VP as the ray kernel. Ill-conditioned
             // inversion disables tile culling, never excludes a source.
             const auto inv=f.viewProj.inverse();
-            const auto a=f.viewProj*inv,b=inv*f.viewProj;
-            bool safe=true;
-            for(int y=0;y<4;++y)for(int x=0;x<4;++x){
-                const float expected=x==y?1.f:0.f;
-                safe=safe&&std::isfinite(a.at(y,x))&&std::isfinite(b.at(y,x))&&
-                    std::abs(a.at(y,x)-expected)<=.0001f&&std::abs(b.at(y,x)-expected)<=.0001f;
-            }
+            const bool safe=undoes(f.viewProj,inv,.0001f)&&undoes(inv,f.viewProj,.0001f);
             functional::BatchTiles tiles;
             if(safe&&functional::buildBatchTiles(packet,f.viewProj,uint32_t(f.width),uint32_t(f.height),tiles))
                 if(!functional::appendBatchTiles(packet,tiles))return fail("Invalid batch tile packet");
@@ -293,20 +297,8 @@ private:
         functional::SpatialIndex spatial;
         const bool indexed=settings.spatialFunctionCulling&&functional::buildSpatialIndex(program,spatial)&&
             (settings.forceSpatialFunctionCulling||spatial.worthwhile);
-        const size_t transportBase=gas?7u:2u;
-        const size_t headerCount=transportBase+3u;
-        packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits|(indexed?131072u:0u)|((settings.filteredContinuousLod&&(program.detailLevel>=1.f||settings.filteredFirstTransition))?65536u:0u)),program.time};
-        packed[1]={program.detailLevel,size.x,size.y,size.z};
-        if(gas){
-            packed[2]={gas->origin.x,gas->origin.y,gas->origin.z,gas->cellSize};
-            packed[3]={float(gas->dimension),hybrid.gasDensity,hybrid.gasEmission,hybrid.functionDensity};
-            packed[4]={hybrid.functionEmission,hybrid.heatCoupling,material.emissionThreshold,hybrid.heatWidth};
-            packed[5]={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
-            packed[6]={hybrid.flowSeconds,hybrid.maxFlowOffset,0,0};
-        }
-        packed[transportBase]=program.transportOrigin;
-        packed[transportBase+1]=program.transportFlow;
-        packed[transportBase+2]=program.transportReaction;
+        const size_t headerCount=volumeHead(packed.data(),program,gas,hybrid,material,indexed,
+            settings.filteredContinuousLod&&(program.detailLevel>=1.f||settings.filteredFirstTransition));
         std::memcpy(static_cast<void*>(packed.data()+headerCount),program.parts.data(),program.count*sizeof(functional::GpuPart));
         const size_t spatialBase=headerCount+program.count*8u;
         if(indexed)std::copy(spatial.rows.begin(),spatial.rows.end(),packed.data()+spatialBase);
@@ -345,37 +337,13 @@ private:
            sc.width!=f.width||sc.height!=f.height||dp.width!=f.width||dp.height!=f.height)
             return fail("Volume render requires matching separate HDR scene and depth textures");
         if(!view.valid()||view.device!=&d)return fail("No published GPU volume on this Device");
-        VolumeRenderUniforms u;
-        u.invVP=f.viewProj.inverse();
-        const auto product=f.viewProj*u.invVP;
-        for(int y=0;y<4;++y)for(int x=0;x<4;++x){
-            const float v=product.at(y,x);
-            if(!std::isfinite(v)||std::abs(v-(x==y?1.f:0.f))>.02f)return fail("Invalid volume view projection");
-        }
+        const auto inverse=f.viewProj.inverse();
+        if(!undoes(f.viewProj,inverse,.02f))return fail("Invalid volume view projection");
         if(!bounded(f.lighting.sunDir,1e6f)||!bounded(f.lighting.sunColor,64)||
            !between(f.lighting.sunIntensity,0,100))return fail("Invalid scene sun");
-        u.meta={uint32_t(f.width),uint32_t(f.height),view.dimension,settings.steps};
-        u.domain={view.origin.x,view.origin.y,view.origin.z,view.cellSize};
-        u.camera={d.info().renderTargetFlipY?1.f:0.f,d.info().clipDepthZeroToOne?1.f:2.f,settings.maxDistance,settings.scatterFill};
-        u.smoke={material.smokeColor.x,material.smokeColor.y,material.smokeColor.z,material.extinction};
-        u.fire={material.fireColor.x,material.fireColor.y,material.fireColor.z,material.emission};
-        const auto offset=material.smokeDetailVelocity*seconds;
-        u.detailOffset={offset.x,offset.y,offset.z,feature};
-        u.controls={analytic?float(settings.adaptiveHotWeight):material.emissionThreshold,settings.ambient,settings.shadowDistance,settings.anisotropy};
-        const bool sunValid=render::length(f.lighting.sunDir)>1e-6f;
-        const auto sun=sunValid?render::normalize(f.lighting.sunDir):float3{};
-        u.sun={sun.x,sun.y,sun.z,sunValid?f.lighting.sunIntensity:0.f};
-        // Live ember tint shares the only spare lane: 8-bit RGB packed exactly
-        // into a float integer (<2^24); camera.w/detailOffset.w are taken.
-        const auto q=[](float v){return float(uint32_t(std::lround(std::clamp(v,0.f,1.f)*255.f)));};
-        u.sunColor={std::max(0.f,f.lighting.sunColor.x),std::max(0.f,f.lighting.sunColor.y),std::max(0.f,f.lighting.sunColor.z),
-                    q(emberTint.x)+q(emberTint.y)*256.f+q(emberTint.z)*65536.f};
-        u.limits={float(settings.shadowSteps),float(settings.pointLights.size()),material.smokeDetail,material.emberIntensity};
-        for(size_t i=0;i<settings.pointLights.size();++i){
-            const auto& l=settings.pointLights[i];
-            u.pointPos[i]={l.position.x,l.position.y,l.position.z,l.radius};
-            u.pointColor[i]={l.color.x,l.color.y,l.color.z,l.intensity};
-        }
+        const VolumeViewRow row{view.origin,view.cellSize,settings.maxDistance,settings.scatterFill,
+            analytic?float(settings.adaptiveHotWeight):material.emissionThreshold,settings.ambient,settings.shadowDistance,settings.anisotropy,
+            float(settings.shadowSteps),seconds,feature,f.lighting.sunDir,f.lighting.sunIntensity,f.lighting.sunColor,emberTint};
         device_=&d;
         if(!budget_)budget_=d.acquireGpuAllocationBudget();
         if(!budget_)return fail("Volume render ledger unavailable");
@@ -397,24 +365,15 @@ private:
         }
         if(!ensureTarget(f.width,f.height))return fail("Volume render target admission failed");
         const bool timingStarted=timingClient_.begin(d,timing);
-        if(!d.beginCompute(pipeline)){
-            if(timingStarted)timingClient_.end(d,timing,false);
-            return fail("Volume render compute begin failed");
-        }
-        lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
-        if(gas){
-            d.setComputeBuffer(0,gas->cells);d.setComputeBuffer(1,view.cells);d.setComputeBuffer(2,view.solid);
-        }else{
-            d.setComputeBuffer(0,view.cells);
-            if(analytic||batch)d.setComputeBuffer(1,view.solid); // the masks; cells of a gas in a wall are empty
-        }
-        const bool bound=d.bindComputeStorageTexture(0,target_);
-        const int first=d.info().backend==gfx::Backend::Metal?1:0; // textures follow the image on Metal
-        d.setComputeTexture(first,scene);d.setComputeTexture(first+1,depth);
-        d.setComputeUniforms(&u,sizeof(u));
-        const bool ok=bound&&d.dispatchChecked(uint32_t(f.width),uint32_t(f.height));
-        d.endCompute();
+        // The masks are the last buffer of shapes; cells of a gas in a wall are empty, so it needs no walls.
+        const std::array<gfx::BufferHandle,3> buffers=gas?std::array{gas->cells,view.cells,view.solid}:
+            std::array{view.cells,analytic||batch?view.solid:gfx::BufferHandle{},gfx::BufferHandle{}};
+        const int drawn=drawVolume(d,pipeline,scene,depth,target_,buffers,inverse,
+            {uint32_t(f.width),uint32_t(f.height),view.dimension,settings.steps},row,material,settings.pointLights);
+        const bool ok=drawn==2;
         if(timingStarted)timingClient_.end(d,timing,ok);
+        if(!drawn)return fail("Volume render compute begin failed");
+        lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
         if(!ok)return fail("Volume HDR dispatch rejected");
         ++dispatches_;return target_;
     }

@@ -1,0 +1,858 @@
+// When the elements that help a player are seen and where they stand: conditions about units, keys and variables, the units they belong to,
+// what happened in the game as texts that rise, and the words of a label (engine/view/game/GameOverlays.h, docs/game-format.md "Overlays").
+use game_data as data
+use game_rows as doc
+use json_tree
+use overlay_look as look
+
+// ---- What the caller knows of a frame
+
+const NOBODY = -1
+
+// What a kind of unit always is: a bit for each word of a filter, see `flags_of`.
+value struct OverlayKind {
+	tags: long
+	base: f32 // how far around it its owner may build, below 0: not at all
+	flags: int
+}
+
+const MOVING = 1
+const PRODUCING = 2
+const ORDERED = 4
+const AIMING = 8
+const SEEN = 16
+const SELECTED = 32
+const HOVERED = 64
+
+// One object of the scene.
+value struct OverlayThing {
+	pos: vec3
+	hp, build, carry: f32
+	garrison: int // -1: it takes none
+	kind: int // -1: no unit
+	owner, kin, bits: int
+	statuses_from, statuses: int // in the numbers of statuses
+}
+
+// Which units: each part must be so, and a part that says nothing is always so.
+value struct OverlayFilter {
+	tags: long
+	kinds_from, kinds, statuses_from, statuses: int // in the lists
+	relations, on, off: int
+	hp_min, hp_max: f32
+}
+
+// A condition stands before its parts, and `after` is the first row that does not belong to it.
+value struct OverlayTest {
+	filter: OverlayFilter
+	kind, want, after: int
+	keys_from, keys: int // in the lists
+	names_from, names: int // in the values of names
+	states, compare: int
+	amount, low, high: f32
+}
+
+// The lists of an element.
+value struct OverlayParts {
+	of, event: OverlayFilter // the units it belongs to, and those whose events it shows
+	when: int // its condition
+	events_from, events: int
+}
+
+value struct OverlayNow {
+	time: f64
+	place_tags: long
+	cursor, place_at, camera, middle: vec3
+	zoom: f32
+	player: int
+	place: int // the kind of the building that waits for a place, -1: none
+	place_ok, has_cursor: int
+	state: int // 1 playing, 2 paused, 4 over
+	hovered: int // -1: none
+	kinds, resources: int
+	quality: int // 0 to 2
+}
+
+struct Known {
+	tests: [OverlayTest]
+	lists: [int]
+	names: [f64] // a variable: its value; a mode: whether it is this one
+	keys: [u8]
+	kinds: [OverlayKind]
+	things: [OverlayThing]
+	statuses: [int]
+	selected: [int]
+	now: OverlayNow
+}
+
+// ---- Units
+
+const OWN = 1
+const ALLY = 2
+const ENEMY = 4
+const NEUTRAL = 8
+
+fn kin(player, owner: int, allied: bool) -> int {
+	if owner==0 { return NEUTRAL }
+	if player!=0&&owner==player { return OWN }
+	return player!=0&&allied ? ALLY : ENEMY
+}
+
+const STRUCTURE = 1
+const CONSTRUCTING = 4
+const DAMAGED = 8
+const GARRISON = 16
+const IS_MOVING = 32
+const IS_PRODUCING = 64
+const IDLE = 128
+const CARRYING = 4096
+const ATTACKING = 8192
+
+fn flags_of(k: OverlayKind, t: OverlayThing) -> int {
+	var f = k.flags
+	if t.build<1.0 { f |= CONSTRUCTING }
+	if t.hp<0.999 { f |= DAMAGED }
+	if t.garrison>=0 { f |= GARRISON }
+	if t.bits&MOVING!=0 { f |= IS_MOVING }
+	if t.bits&PRODUCING!=0 { f |= IS_PRODUCING }
+	if t.bits&(MOVING|PRODUCING|ORDERED|AIMING)==0 { f |= IDLE }
+	if t.carry>0.0 { f |= CARRYING }
+	if t.bits&AIMING!=0 { f |= ATTACKING }
+	return f
+}
+
+fn _listed(list: [int], from, count, x: int) -> bool {
+	for i in from..from+count { if list[i]==x { return true } }
+	return false
+}
+
+fn _of_kind(w: Known, f: OverlayFilter, kind: int, tags: long) -> bool {
+	return f.kinds==0&&f.tags==0||_listed(w.lists, f.kinds_from, f.kinds, kind)||f.tags&tags!=0
+}
+
+fn matches(w: Known, f: OverlayFilter, t: OverlayThing) -> bool {
+	if t.kind<0 { return false }
+	let k = w.kinds[t.kind]
+	if !_of_kind(w, f, t.kind, k.tags) { return false }
+	if f.relations!=0&&f.relations&t.kin==0 { return false }
+	if f.on!=0||f.off!=0 {
+		let flags = flags_of(k, t)
+		if flags&f.on!=f.on||flags&f.off!=0 { return false }
+	}
+	if t.hp<f.hp_min||t.hp>=f.hp_max { return false }
+	if f.statuses==0 { return true }
+	for i in t.statuses_from..t.statuses_from+t.statuses {
+		if _listed(w.lists, f.statuses_from, f.statuses, w.statuses[i]) { return true }
+	}
+	return false
+}
+
+// ---- Conditions
+
+const SHIFT = 1000 // of either side, and then control, alt and the key of the system
+
+fn _down(w: Known, key: int) -> bool = key<len(w.keys)&&w.keys[key]!=0
+
+fn _held(w: Known, key: int) -> bool {
+	if key<SHIFT||key>SHIFT+3 { return _down(w, key) }
+	let left = _LEFT_SHIFT+(key-SHIFT)*2
+	return _down(w, left)||_down(w, left+1)
+}
+
+const _LEFT_SHIFT = 52
+
+fn _compared(a: f64, how: int, b: f64) -> bool {
+	return match how {
+		1 => a==b
+		2 => a!=b
+		3 => a<b
+		4 => a<=b
+		5 => a>b
+		6 => a>=b
+		_ => a!=0.0
+	}
+}
+
+// Whether a condition is so for one object, or for the game as a whole with NOBODY.
+fn holds(w: Known, at, thing: int) -> bool {
+	let c = w.tests[at]
+	match c.kind {
+		look.ALL => { return _every(w, at, thing, false) }
+		look.ANY => { return !_every(w, at, thing, true) }
+		look.NOT => { return c.after==at+1||!holds(w, at+1, thing) }
+		look.ALWAYS => { return true }
+		look.NEVER => { return false }
+		look.PLACING => { return w.now.place>=0&&_of_kind(w, c.filter, w.now.place, w.now.place_tags) }
+		look.IS_SELECTED|look.IS_HOVERED => {
+			let selected = c.kind==look.IS_SELECTED
+			if thing>=0 {
+				let t = w.things[thing]
+				let on = t.bits&(selected ? SELECTED : HOVERED)!=0
+				return c.want!=0 ? on&&matches(w, c.filter, t) : !on
+			}
+			return _chosen(w, c.filter, selected)==(c.want!=0)
+		}
+		look.ENTITY => {
+			if thing>=0 { return matches(w, c.filter, w.things[thing]) }
+			for t in w.things { if t.bits&SEEN!=0&&matches(w, c.filter, t) { return true } }
+			return false
+		}
+		look.KEY => {
+			for i in c.keys_from..c.keys_from+c.keys { if !_held(w, w.lists[i]) { return false } }
+			return true
+		}
+		look.STATE => { return c.states&w.now.state!=0 }
+		look.VARIABLE => { return _compared(c.names>0 ? w.names[c.names_from] : 0.0, c.compare, f64(c.amount)) }
+		look.ZOOM => { return w.now.zoom>=c.low&&w.now.zoom<=c.high }
+		look.HAS_CURSOR => { return w.now.has_cursor==c.want }
+		look.MODE => {
+			for i in c.names_from..c.names_from+c.names { if w.names[i]!=0.0 { return true } }
+			return false
+		}
+		_ => { return false }
+	}
+}
+
+// Whether every part is so, or with `other` that none is.
+fn _every(w: Known, at, thing: int, other: bool) -> bool {
+	var i = at+1
+	while i<w.tests[at].after {
+		if holds(w, i, thing)==other { return false }
+		i = w.tests[i].after
+	}
+	return true
+}
+
+fn _chosen(w: Known, f: OverlayFilter, selected: bool) -> bool {
+	if !selected { return w.now.hovered>=0&&matches(w, f, w.things[w.now.hovered]) }
+	for i in w.selected { if matches(w, f, w.things[i]) { return true } }
+	return false
+}
+
+// ---- The scene of a frame
+
+value struct OverlayScene { selected, hovered, bases: int }
+
+// The selected units, the one under the cursor and the buildings around which the player may build: x, z and how far.
+fn look_around(kinds: [OverlayKind], things: [OverlayThing], player: int, selected: [int], bases: [vec3]) -> OverlayScene {
+	var s = OverlayScene { selected: 0, hovered: -1, bases: 0 }
+	for i in 0..len(things) {
+		let t = things[i]
+		if t.bits&SEEN==0||t.kind<0 { continue }
+		if t.bits&SELECTED!=0 {
+			selected[s.selected] = i
+			s.selected += 1
+		}
+		if t.bits&HOVERED!=0&&s.hovered<0 { s.hovered = i }
+		let base = kinds[t.kind].base
+		if base>=0.0&&player!=0&&t.owner==player {
+			bases[s.bases] = vec3(t.pos.x, t.pos.z, base)
+			s.bases += 1
+		}
+	}
+	return s
+}
+
+const _MARKERS = 11
+
+// ---- Places of an element
+
+// How long a condition is so already, and when it was so last; before the game: -1.
+value struct OverlayFade {
+	since, last: f64
+	on: int
+}
+
+// How much of an element is seen, below 0: nothing.
+fn fade(states: [OverlayFade], at: int, on: bool, time: f64, fade_in, fade_out: f32) -> f32 {
+	var s = states[at]
+	if on {
+		if s.on==0 {
+			s.on = 1
+			s.since = time
+		}
+		s.last = time
+		states[at] = s
+		return fade_in>0.0 ? f32(min(max((time-s.since)/f64(fade_in), 0.0), 1.0)) : 1.0
+	}
+	s.on = 0
+	states[at] = s
+	if fade_out>0.0&&s.last>=0.0&&time-s.last<f64(fade_out) { return f32(1.0-(time-s.last)/f64(fade_out)) }
+	return -1.0
+}
+
+value struct OverlaySpot {
+	pos: vec3
+	area_x, area_z, area_w, area_h: f32
+	x, y: f32 // of the screen, in points
+	alpha, age: f32
+	thing: int // the object it belongs to, -1: none
+	popup: int // -1: none
+	kind: int // -1: none
+	owner, ok: int
+	way_from, way: int // the caller fills them
+}
+
+fn _spot(w: Known, pos: vec3) -> OverlaySpot = _place(pos, -1, -1, w.now.player)
+
+fn _at_thing(w: Known, i: int) -> OverlaySpot = _place(w.things[i].pos, i, w.things[i].kind, w.things[i].owner)
+
+fn _place(pos: vec3, thing, kind, owner: int) -> OverlaySpot {
+	return OverlaySpot {
+		pos, area_x: 0.0, area_z: 0.0, area_w: 0.0, area_h: 0.0, x: 0.0, y: 0.0, alpha: 1.0, age: 0.0, thing, popup: -1, kind, owner, ok: 1, way_from: 0, way: 0
+	}
+}
+
+fn _put(to: [OverlaySpot], count: int, s: OverlaySpot, most: int) -> int {
+	if count>=most { return count }
+	to[count] = s
+	return count+1
+}
+
+// A weak GPU draws fewer of an element that is not built in.
+fn most(builtin: bool, quality: int) -> int = builtin ? 0x7fffffff : quality==0 ? 48 : quality==1 ? 192 : 1024
+
+fn _of_units(anchor: int) -> bool = anchor==look.SELECTED||anchor==look.HOVERED||anchor==look.ENTITIES
+
+// The places of one element in `to`, which has room for all of them. `shown`: the editor shows it without its condition. An area is x, z, w
+// and h, or empty if the map has none of that name. The caller adds the ways of units and leaves out those without one.
+fn spots(
+	w: Known, row: look.OverlayRow, style: look.OverlayStyle, event: look.OverlayEvent, parts: OverlayParts, at: int, shown: bool,
+	fades: [OverlayFade], popups: [OverlayPopup], markers: [vec3], area: [f32], to: [OverlaySpot]
+) -> int {
+	let now = w.now
+	let anchor = row.anchor
+	var alpha: f32 = 1.0
+	if !_of_units(anchor) {
+		let on = shown||holds(w, parts.when, NOBODY)
+		if anchor!=look.EVENT {
+			alpha = fade(fades, at, on, now.time, style.fade_in, style.fade_out)
+			if alpha<0.0 { return 0 }
+		} else if !on { return 0 }
+	}
+	let limit = min(most(row.builtin!=0, now.quality), len(to))
+	var n = 0
+	match anchor {
+		look.SELECTED|look.HOVERED|look.ENTITIES => {
+			if anchor==look.HOVERED {
+				if now.hovered>=0&&_wanted(w, parts, now.hovered, shown) { n = _put(to, n, _at_thing(w, now.hovered), limit) }
+			} else if anchor==look.SELECTED&&(len(w.selected)>0||!shown) {
+				for i in w.selected {
+					if n>=limit { break }
+					if _wanted(w, parts, i, shown) { n = _put(to, n, _at_thing(w, i), limit) }
+				}
+			} else {
+				for i in 0..len(w.things) {
+					let t = w.things[i]
+					if n>=limit { break }
+					if t.bits&SEEN!=0&&_wanted(w, parts, i, shown) { n = _put(to, n, _at_thing(w, i), limit) }
+				}
+			}
+			return n
+		}
+		look.CURSOR => {
+			if now.has_cursor==0 { return 0 }
+			let c = now.cursor
+			n = _put(to, n, _spot(w, row.snap!=0 ? vec3(floor(c.x)+0.5, c.y, floor(c.z)+0.5) : c), limit)
+		}
+		look.GHOST => {
+			if now.place<0 { return 0 }
+			var s = _spot(w, now.place_at)
+			s.kind = now.place
+			s.ok = now.place_ok
+			n = _put(to, n, s, limit)
+		}
+		look.AREA => {
+			if len(area)<4 { return 0 }
+			var s = _spot(w, vec3(area[0]+area[2]*0.5, 0.0, area[1]+area[3]*0.5))
+			s.area_x = area[0]
+			s.area_z = area[1]
+			s.area_w = area[2]
+			s.area_h = area[3]
+			n = _put(to, n, s, limit)
+		}
+		look.POINT => { n = _put(to, n, _spot(w, vec3(row.x, 0.0, row.z)), limit) }
+		look.SCREEN_POINT => {
+			var s = _spot(w, vec3(0.0, 0.0, 0.0))
+			s.x = row.x
+			s.y = row.z
+			n = _put(to, n, s, limit)
+		}
+		look.MAP => { n = _put(to, n, _spot(w, now.camera), limit) }
+		_MARKERS => { for m in markers { n = _put(to, n, _spot(w, m), limit) } }
+		look.EVENT => {
+			for i in 0..len(popups) { if popups[i].item==at { n = _put(to, n, _rising(popups[i], i, now.time, style, event), len(to)) } }
+		}
+		_ => { for i in w.selected { if shown||holds(w, parts.when, i) { n = _put(to, n, _at_thing(w, i), len(to)) } } }
+	}
+	if alpha<1.0 { for i in 0..n { to[i].alpha *= alpha } }
+	return n
+}
+
+fn _wanted(w: Known, p: OverlayParts, i: int, shown: bool) -> bool {
+	return matches(w, p.of, w.things[i])&&(shown||holds(w, p.when, i))
+}
+
+fn _rising(p: OverlayPopup, i: int, time: f64, style: look.OverlayStyle, event: look.OverlayEvent) -> OverlaySpot {
+	let age = f32(time-p.born)
+	var alpha: f32 = 1.0
+	if style.fade_out>0.0 { alpha = min(max((event.lifetime-age)/style.fade_out, 0.0), 1.0) }
+	if style.fade_in>0.0 { alpha *= min(max(age/style.fade_in, 0.0), 1.0) }
+	var s = _place(vec3(p.pos.x+p.aside_x, p.pos.y, p.pos.z+p.aside_z), -1, p.kind, p.owner)
+	s.alpha = alpha
+	s.age = age
+	s.popup = i
+	return s
+}
+
+// The elements `items` of units on the screen, object by object, so that the bars of one object stay together: pairs of an object and an element.
+fn on_units(w: Known, rows: [look.OverlayRow], parts: [OverlayParts], items: [int], shown: [u8]) -> [int] {
+	let to: [int] = []
+	for i in 0..len(w.things) {
+		let t = w.things[i]
+		if t.bits&SEEN==0||t.kind<0 { continue }
+		for item in items {
+			let row = rows[item]
+			if row.enabled==0 { continue }
+			let free = item<len(shown)&&shown[item]!=0
+			if row.anchor==look.SELECTED&&t.bits&SELECTED==0&&!(free&&len(w.selected)==0) { continue }
+			if row.anchor==look.HOVERED&&i!=w.now.hovered { continue }
+			if !_wanted(w, parts[item], i, free) { continue }
+			push(to, i)
+			push(to, item)
+		}
+	}
+	return to
+}
+
+// ---- What happened
+
+const DIED = 2
+const HIT = 4
+const GATHERED = 9
+const BOUNTY = 110
+const ORDER = 1001 // of this player: seen in the dark too
+
+value struct OverlayPopup {
+	born: f64
+	value: long
+	pos: vec3
+	amount, aside_x, aside_z: f32
+	item: int // its element
+	resource: int // -1: none
+	owner, player: int
+	kind: int // of the unit, -1: unknown
+	event, critical: int
+}
+
+// What a death gave, in 1/65536.
+value struct OverlayBounty {
+	amount: long
+	resource, popup: int
+}
+
+value struct OverlayNews {
+	value: long
+	subject: long // names a unit that died, -1: none
+	pos: vec3
+	carried: f32 // what the unit carried a moment ago
+	event, player, player_kin: int
+	owner, owner_kin: int // of the unit
+	kind: int // of the unit, -1: unknown
+	resource: int // -1: none
+	critical, cell_x, cell_z, salt: int
+}
+
+value struct OverlayLeft { popups, bounties: int }
+
+// Takes away what was seen long enough; what stays keeps its order.
+fn expire(events: [look.OverlayEvent], time: f64, popups: [OverlayPopup], bounties: [OverlayBounty]) -> OverlayLeft {
+	var left = OverlayLeft { popups: 0, bounties: 0 }
+	var next = 0
+	for i in 0..len(popups) {
+		let p = popups[i]
+		let stays = p.item<len(events)&&!(time-p.born>f64(events[p.item].lifetime))
+		while next<len(bounties)&&bounties[next].popup==i {
+			if stays {
+				var b = bounties[next]
+				b.popup = left.popups
+				bounties[left.bounties] = b
+				left.bounties += 1
+			}
+			next += 1
+		}
+		if !stays { continue }
+		popups[left.popups] = p
+		left.popups += 1
+	}
+	return left
+}
+
+// From -1 to 1, the same for the same numbers.
+fn aside(a, b: int) -> f32 {
+	unchecked {
+		let x = u32(a)
+		var h = x*u32(2654435761)^u32(b)+u32(0x9e3779b9)+(x<<6)+(x>>2)
+		h = (h^h>>15)*u32(2246822519)
+		h = h^h>>13
+		return f32(int(h&u32(0xffff)))/32767.5-1.0
+	}
+}
+
+// What a player sees of the map: a cell with 2 is seen now.
+struct Sight {
+	w, h: int
+	cells: [u8]
+	dark: bool // there are cells that are not seen
+}
+
+fn _in_sight(s: Sight, x, y: int) -> bool {
+	if !s.dark { return true }
+	return x>=0&&y>=0&&x<s.w&&y<s.h&&y*s.w+x<len(s.cells)&&s.cells[y*s.w+x]==2
+}
+
+fn _amount(x: long) -> f32 = f32(f64(x)/65536.0)
+
+// The new texts after those of `popups`, and what the deaths among them gave, in the order of the texts. `shown`: elements that the editor
+// shows; one without a text gets a sample at `now.middle`, or at the cursor, or at the first object.
+fn happened(
+	w: Known, rows: [look.OverlayRow], events: [look.OverlayEvent], parts: [OverlayParts], news: [OverlayNews], sight: Sight,
+	popups: [OverlayPopup], shown: [u8], gave: fn(OverlayBounty)
+) -> [OverlayPopup] {
+	let to: [OverlayPopup] = []
+	let live = array(len(rows), 0)
+	for p in popups { live[p.item] += 1 }
+	let most = w.now.quality==0 ? 24 : w.now.quality==1 ? 96 : 256
+	for n in news {
+		for item in 0..len(rows) {
+			let row = rows[item]
+			if row.enabled==0||row.has_event==0||!_listed(w.lists, parts[item].events_from, parts[item].events, n.event) { continue }
+			if live[item]>=events[item].most||row.builtin==0&&len(popups)+len(to)>=most { continue }
+			if _heard(w, item, events[item], parts[item].event, n, news, sight, len(popups)+len(to), to, gave) { live[item] += 1 }
+		}
+	}
+	for item in 0..min(len(shown), len(rows)) {
+		if shown[item]==0||rows[item].has_event==0||live[item]>0 { continue }
+		let e = events[item]
+		let p = parts[item]
+		let at = w.now.has_cursor==0&&len(w.things)>0
+		var sample = OverlayPopup {
+			born: w.now.time, value: 12, amount: 12.0, aside_x: 0.0, aside_z: 0.0, item, resource: 0, owner: w.now.player, player: w.now.player, kind: at ? w.things[0].kind : -1,
+			event: p.events>0 ? w.lists[p.events_from] : 0, critical: e.critical==1 ? 1 : 0,
+			pos: w.now.has_cursor!=0 ? w.now.cursor : at ? w.things[0].pos : w.now.middle
+		}
+		if (sample.event==DIED||sample.event==BOUNTY)&&w.now.resources>0 {
+			sample.resource = max(e.bounty, 0)
+			gave(OverlayBounty { amount: 12*65536, resource: sample.resource, popup: len(popups)+len(to) })
+		}
+		push(to, sample)
+	}
+	return to
+}
+
+fn _heard(
+	w: Known, item: int, e: look.OverlayEvent, of: OverlayFilter, n: OverlayNews, news: [OverlayNews], sight: Sight, index: int, to: [OverlayPopup],
+	gave: fn(OverlayBounty)
+) -> bool {
+	let kind = n.event==DIED&&n.value>=0&&n.value<long(w.now.kinds) ? int(n.value) : n.kind
+	let critical = n.event==HIT&&n.critical!=0
+	if e.critical>=0&&(n.event!=HIT||critical!=(e.critical==1)) { return false }
+	var paid: long = 0
+	if e.bounty>=0 {
+		paid = _paid(n, news, e.bounty)
+		if paid<=0 { return false }
+	}
+	if e.by!=0&&e.by&n.player_kin==0 { return false }
+	if e.on!=0&&e.on&n.owner_kin==0 { return false }
+	if (of.kinds>0||of.tags!=0)&&(kind<0||!_of_kind(w, of, kind, w.kinds[kind].tags)) { return false }
+	if n.event!=ORDER&&!_in_sight(sight, n.cell_x, n.cell_z) { return false }
+	var p = OverlayPopup {
+		born: w.now.time, value: n.value, pos: n.pos, amount: 0.0, aside_x: 0.0, aside_z: 0.0, item, resource: -1, owner: n.owner, player: n.player, kind, event: n.event,
+		critical: critical ? 1 : 0
+	}
+	if n.event==BOUNTY {
+		p.resource = n.resource
+		p.amount = _amount(n.value)
+	}
+	if e.bounty>=0 {
+		p.resource = e.bounty
+		p.amount = _amount(paid)
+	}
+	if n.event==HIT { p.amount = _amount(n.value) }
+	if n.event==GATHERED {
+		p.resource = int(n.value)
+		p.amount = n.carried
+	}
+	if e.spread>0.0 {
+		p.aside_x = aside(n.salt, 1)*e.spread
+		p.aside_z = aside(n.salt, 2)*e.spread
+	}
+	_give(n, news, index, gave)
+	push(to, p)
+	return true
+}
+
+// What a death gave to its killers, one sum for each resource; what any other event is about in the same way.
+fn _give(n: OverlayNews, news: [OverlayNews], popup: int, gave: fn(OverlayBounty)) {
+	if n.event==BOUNTY&&n.resource>=0&&n.value>0 { gave(OverlayBounty { amount: n.value, resource: n.resource, popup }) }
+	if n.event!=DIED||n.subject==-1 { return }
+	for i in 0..len(news) {
+		let b = news[i]
+		if !_pays(b, n.subject) { continue }
+		var first = true
+		for j in 0..i { if _pays(news[j], n.subject)&&news[j].resource==b.resource { first = false } }
+		if first { gave(OverlayBounty { amount: _paid(n, news, b.resource), resource: b.resource, popup }) }
+	}
+}
+
+fn _pays(b: OverlayNews, subject: long) -> bool = b.event==BOUNTY&&b.subject==subject&&subject!=-1&&b.resource>=0&&b.value>0
+
+fn _paid(n: OverlayNews, news: [OverlayNews], resource: int) -> long {
+	if n.event==BOUNTY { return n.resource==resource&&n.value>0 ? n.value : 0 }
+	var sum: long = 0
+	if n.event==DIED { for b in news { if _pays(b, n.subject)&&b.resource==resource { sum += b.value } } }
+	return sum
+}
+
+// ---- Words of a label
+
+// A number is whole if it nearly is, and has one place otherwise.
+fn _number(x: f64) -> str {
+	let whole = _round(x)
+	return abs(x-whole)<0.05 ? str(long(whole)) : json_tree.places(x, 1)
+}
+
+// To the nearest number, halves away from zero.
+fn _round(x: f64) -> f64 {
+	let whole = floor(abs(x))
+	let up = abs(x)-whole>=0.5 ? whole+1.0 : whole
+	return x<0.0 ? -up : up
+}
+
+value struct OverlayFacts {
+	value: long
+	amount, energy, most_hp, build, carry: f64
+	selected, garrison: int
+	hp: f32
+	owner, player, resource: int
+	kind: int // of the unit, -1: unknown
+	event: int // of a text that rises, -1: it is none
+	critical: int
+	thing: int // whether it belongs to an object
+	live: int // whether that has energy
+}
+
+// The names of the resources, their ids and the names of the kinds of units: a list of three lists of words, so that each word is one row.
+fn _word(d: doc.Doc, list, at: int) -> str {
+	var row = 1
+	for _ in 0..list { row = doc.after(d, row) }
+	return at>=0&&at<d.rows[row].count ? doc.text_of(d, row+1+at) : ""
+}
+
+fn _resource(d: doc.Doc, id: str) -> int {
+	let row = doc.after(d, 1)
+	for i in 0..d.rows[row].count { if doc.text_of(d, row+1+i)==id { return i } }
+	return -1
+}
+
+// The text of a label: {value} {amount} {resource} {name} {hp} {maxHp} {energy} {garrison} {build} {selected} {owner} {player} {critical}
+// {bounty} {bounty:ID} {var:NAME}. Other words in braces stay as they are.
+fn said(text: str, f: OverlayFacts, d: doc.Doc, bounties: [OverlayBounty], variable: fn(str) -> f64) -> str {
+	let to: [str] = []
+	var i = 0
+	while i<len(text) {
+		let open = _next(text, '{', i)
+		let close = _next(text, '}', open)
+		if close==len(text) { break }
+		push(to, slice(text, i, open))
+		push(to, _fact(slice(text, open+1, close), f, d, bounties, variable)??slice(text, open, close+1))
+		i = close+1
+	}
+	push(to, slice(text, i, len(text)))
+	return join(to, "")
+}
+
+fn _next(text: str, sign, from: int) -> int {
+	for i in from..len(text) { if text[i]==sign { return i } }
+	return len(text)
+}
+
+fn _fact(key: str, f: OverlayFacts, d: doc.Doc, bounties: [OverlayBounty], variable: fn(str) -> f64) -> str? {
+	let popup = f.event>=0
+	let thing = f.thing!=0
+	return match key {
+		"value" => !popup ? "" : f.event==HIT||f.event==BOUNTY ? _number(f.amount) : _number(f64(f.value))
+		"amount" => popup ? _number(f.amount) : thing ? _number(f.carry) : ""
+		"resource" => _word(d, 0, f.resource)
+		"critical" => popup ? str(f.critical) : ""
+		"bounty" => _gifts(d, bounties)
+		"name" => _word(d, 2, f.kind)
+		"hp" => thing&&f.kind>=0 ? _number(_round(f64(f.hp)*f.most_hp)) : ""
+		"maxHp" => f.kind>=0 ? _number(f.most_hp) : ""
+		"energy" => f.live!=0 ? _number(floor(f.energy)) : ""
+		"garrison" => thing ? str(f.garrison) : ""
+		"build" => thing ? _number(floor(f.build)) : ""
+		"selected" => str(f.selected)
+		"owner" => str(f.owner)
+		"player" => str(f.player)
+		_ => starts_with(key, "bounty:") ? _gift(_resource(d, slice(key, 7, len(key))), bounties) : starts_with(key, "var:") ? _number(variable(slice(key, 4, len(key)))) : none
+	}
+}
+
+fn _gifts(d: doc.Doc, bounties: [OverlayBounty]) -> str {
+	let to: [str] = []
+	for b in bounties {
+		push(to, _number(f64(b.amount)/65536.0)+(b.resource<d.rows[1].count ? " "+_word(d, 0, b.resource) : ""))
+	}
+	return join(to, ", ")
+}
+
+fn _gift(resource: int, bounties: [OverlayBounty]) -> str {
+	var sum: long = 0
+	if resource>=0 { for b in bounties { if b.resource==resource { sum += b.amount } } }
+	return _number(f64(sum)/65536.0)
+}
+
+// ---- Tests
+
+fn _any() -> OverlayFilter {
+	return OverlayFilter { tags: 0, kinds_from: 0, kinds: 0, statuses_from: 0, statuses: 0, relations: 0, on: 0, off: 0, hp_min: -1.0, hp_max: 2.0 }
+}
+
+fn _test(kind, after: int) -> OverlayTest {
+	return OverlayTest {
+		filter: _any(), kind, want: 1, after, keys_from: 0, keys: 0, names_from: 0, names: 0, states: 0, compare: 0, amount: 0.0, low: 0.0, high: 1000.0
+	}
+}
+
+fn _unit(x: f32, kind, owner, bits: int) -> OverlayThing {
+	return OverlayThing {
+		pos: vec3(x, 0.0, 0.0), hp: 1.0, build: 1.0, carry: 0.0, garrison: -1, kind, owner, kin: kin(1, owner, false), bits: bits|SEEN, statuses_from: 0,
+		statuses: 0
+	}
+}
+
+fn _world(tests: [OverlayTest], lists: [int], things: [OverlayThing], selected: [int]) -> Known {
+	let zero = vec3(0.0, 0.0, 0.0)
+	let now = OverlayNow {
+		time: 1.0, place_tags: 0, cursor: zero, place_at: zero, camera: zero, middle: zero, zoom: 30.0, player: 1, place: -1, place_ok: 1, has_cursor: 0,
+		state: 1, hovered: -1, kinds: 2, resources: 2, quality: 2
+	}
+	let kinds = [OverlayKind { tags: 1, base: -1.0, flags: 2 }, OverlayKind { tags: 2, base: 6.0, flags: STRUCTURE }]
+	let keys: [u8] = array(83, 0)
+	return Known { tests, lists, names: [3.0], keys, kinds, things, statuses: [], selected, now }
+}
+
+test "a condition is one row, and its parts stand behind it" {
+	let both = [_test(look.ALL, 5), _test(look.ALWAYS, 2), _test(look.NOT, 4), _test(look.NEVER, 4), _test(look.IS_SELECTED, 5)]
+	let w = _world(both, [], [_unit(0.0, 0, 1, SELECTED), _unit(1.0, 0, 2, 0)], [0])
+	assert holds(w, 0, 0)&&!holds(w, 0, 1)&&holds(w, 0, NOBODY)
+	both[4].filter.relations = ENEMY
+	assert !holds(w, 0, NOBODY)
+	both[4].want = 0
+	assert holds(w, 0, NOBODY)&&holds(w, 0, 1)
+}
+
+test "shift is the left one or the right one" {
+	let c = [_test(look.KEY, 1)]
+	c[0].keys = 2
+	let w = _world(c, [SHIFT, 5], [], [])
+	w.keys[5] = 1
+	assert !holds(w, 0, NOBODY)
+	w.keys[_LEFT_SHIFT+1] = 1
+	assert holds(w, 0, NOBODY)
+}
+
+test "variables and the kinds of units" {
+	let c = [_test(look.VARIABLE, 1), _test(look.ENTITY, 2)]
+	c[0].names = 1
+	c[0].compare = 6
+	c[0].amount = 3.0
+	c[1].filter.tags = 2
+	let w = _world(c, [], [_unit(0.0, 0, 1, 0), _unit(1.0, 1, 1, 0)], [])
+	assert holds(w, 0, NOBODY)&&holds(w, 1, 1)&&!holds(w, 1, 0)&&holds(w, 1, NOBODY)
+}
+
+test "own buildings carry the place where more may be built" {
+	let bases = array(3, vec3(0.0, 0.0, 0.0))
+	let selected = [0, 0, 0]
+	let w = _world([], [], [_unit(4.0, 1, 1, HOVERED), _unit(1.0, 1, 2, SELECTED), _unit(2.0, 0, 1, SELECTED|HOVERED)], [])
+	let s = look_around(w.kinds, w.things, 1, selected, bases)
+	assert s.selected==2&&selected[1]==2&&s.hovered==0&&s.bases==1&&bases[0].z==6.0
+}
+
+test "an element comes and goes" {
+	let s = [OverlayFade { since: -1.0, last: -1.0, on: 0 }]
+	assert fade(s, 0, false, 0.0, 1.0, 1.0)<0.0&&fade(s, 0, true, 1.0, 2.0, 1.0)==0.0&&fade(s, 0, true, 2.0, 2.0, 1.0)==0.5
+	assert fade(s, 0, false, 2.25, 2.0, 1.0)==0.75&&fade(s, 0, false, 3.0, 2.0, 1.0)<0.0
+}
+
+fn _no_parts() -> OverlayParts = OverlayParts { of: _any(), event: _any(), when: 0, events_from: 0, events: 1 }
+
+fn _news(event: int, value: long) -> OverlayNews {
+	return OverlayNews {
+		value, subject: 7, pos: vec3(1.0, 0.0, 1.0), carried: 0.0, event, player: 1, player_kin: OWN, owner: 2, owner_kin: ENEMY, kind: 0, resource: -1,
+		critical: 0, cell_x: 1, cell_z: 1, salt: 9
+	}
+}
+
+fn _paid_news(resource: int, value: long) -> OverlayNews {
+	var n = _news(BOUNTY, value)
+	n.resource = resource
+	return n
+}
+
+fn _event_rows() -> [look.OverlayEvent] {
+	return [look.OverlayEvent { lifetime: 1.0, rise: 0.0, grow: 0.0, spread: 1.0, by: 0, on: 0, most: 2, critical: -1, bounty: -1 }]
+}
+
+fn _rows() -> [look.OverlayRow] {
+	return [look.OverlayRow {
+		enabled: 1, builtin: 0, order: 0, anchor: look.EVENT, area_x: 0.0, area_z: 0.0, area_w: 0.0, area_h: 0.0, x: 0.0, z: 0.0, snap: 0, shape: 9,
+		pred: 0, radius_from: 0, radius: 1.0, radius_add: 0.0, radius_scale: 1.0, index: 0, size_x: 1.0, size_z: 1.0, margin: 0.0, square: 0,
+		highlight: 1, value: 0, bar: 1.0, bar_structure: 1.0, bar_height: 1.0, to: 0, to_x: 0.0, to_z: 0.0, head: 1.0, has_event: 1
+	}]
+}
+
+test "a death says what it gave, and no more texts than the element wants" {
+	let w = _world([], [DIED], [], [])
+	let news = [_news(DIED, 1), _paid_news(0, 65536), _paid_news(1, 131072), _paid_news(0, 65536), _news(DIED, -1), _news(DIED, -1)]
+	let gifts: [str] = []
+	let p = happened(
+		w, _rows(), _event_rows(), [_no_parts()], news, Sight { w: 0, h: 0, cells: [], dark: false }, [], [],
+		b => push(gifts, $"{b.popup}{b.resource}{b.amount/65536}")
+	)
+	assert len(p)==2&&p[0].kind==1&&p[1].kind==0&&join(gifts, " ")=="002 012 102 112"
+	assert abs(p[0].aside_x)<=1.0&&p[0].aside_x!=p[0].aside_z
+}
+
+test "what is in the dark says nothing" {
+	let w = _world([], [HIT], [], [])
+	let dark = Sight { w: 2, h: 2, cells: [2, 2, 2, 1], dark: true }
+	assert len(happened(w, _rows(), _event_rows(), [_no_parts()], [_news(HIT, 65536)], dark, [], [], _ => _drop()))==0
+	dark.cells[3] = 2
+	assert len(happened(w, _rows(), _event_rows(), [_no_parts()], [_news(HIT, 65536)], dark, [], [], _ => _drop()))==1
+}
+
+test "old texts leave with what they gave" {
+	let w = _world([], [DIED], [], [])
+	let p = happened(w, _rows(), _event_rows(), [_no_parts()], [_news(DIED, 1), _news(DIED, 1)], Sight { w: 0, h: 0, cells: [], dark: false }, [], [], _ => _drop())
+	p[0].born = 0.0
+	let b = [OverlayBounty { amount: 1, resource: 0, popup: 0 }, OverlayBounty { amount: 2, resource: 1, popup: 1 }]
+	let left = expire(_event_rows(), 1.5, p, b)
+	assert left.popups==1&&left.bounties==1&&b[0].popup==0&&b[0].amount==2&&p[0].born==1.0
+}
+
+fn _drop() {}
+
+test "words of a label" {
+	let d = doc.open(data.bytes_of("[[\"gold\",\"wood\"],[\"g\",\"w\"],[\"Farm\"]]"))??doc.Doc { text: [], plain: [], rows: [] }
+	let f = OverlayFacts {
+		value: 5, amount: 7.25, energy: 3.5, most_hp: 45.0, build: 33.3, carry: 2.0, selected: 4, garrison: 1, hp: 0.5, owner: 2, player: 1, resource: 1,
+		kind: 0, event: HIT, critical: 1, thing: 1, live: 1
+	}
+	let gifts = [OverlayBounty { amount: 98304, resource: 0, popup: 0 }, OverlayBounty { amount: 65536, resource: 1, popup: 0 }]
+	assert said("-{value} {resource} {name} {what} {", f, d, gifts, _ => 0.0)=="-7.2 wood Farm {what} {"
+	assert said("{bounty}|{bounty:w}|{bounty:x}|{var:a}", f, d, gifts, _ => 2.96)=="1.5 gold, 1 wood|1|0|3"
+	assert said("{hp}/{maxHp} {energy} {build} {selected}", f, d, gifts, _ => 0.0)=="23/45 3 33 4"
+}

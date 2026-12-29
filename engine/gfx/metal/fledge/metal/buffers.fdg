@@ -1,0 +1,313 @@
+// Buffers: one shared allocation, or one for each frame in flight for a buffer that changes; storage buffers are written by copies in
+// the order of the queue.
+use metal/api as m
+use metal/state as s
+use objc
+
+const PAGE: long = 1310720 // of staged writes for one frame
+const PAGED: long = 16384 // smaller writes do not make a page
+const CHUNK: long = 128 // compared and written together in an indirect buffer
+
+fn has(d: s.Device, id: int) -> bool { return id>0&&id<=len(d.buffers)&&d.buffers[id-1].live }
+
+fn _copy_of(d: s.Device, b: s.Buffer) -> int { return b.count==1 ? 0 : s.slot(d) }
+
+// The copy that the draws of this frame read.
+fn current(d: s.Device, b: s.Buffer) -> objc.id { return b.bufs[_copy_of(d, b)] }
+
+fn _place(d: s.Device) -> int {
+	if len(d.free_buffers)>0 { return pop(d.free_buffers) }
+	push(d.buffers, s.Buffer {
+		live: false, kind: 0, size: 0, count: 1, storage: false, snapshot: false, discard: false,
+		bufs: [objc.nil(), objc.nil(), objc.nil()], mapped: [], updated: -1, cursor: 0, snapshots: [],
+		counted: false, updates: 0, requested: 0, written: 0, preserved: 0, compared: 0, skipped: 0, allocations: 0, reused: 0
+	})
+	return len(d.buffers)
+}
+
+// Row: type, bytes, changes, discardOnUpdate, snapshotUpdates, data.
+fn create(d: s.Device, row: ptr) -> int {
+	let id = _place(d)
+	let b = d.buffers[id-1]
+	let given = s.at(row, 1)
+	let data = m.get(row, 5)
+	b.kind = s.int_at(row, 0)
+	b.size = given>0 ? given : 16
+	b.storage = b.kind==s.STORAGE
+	b.snapshot = s.flag_at(row, 4)
+	b.discard = s.flag_at(row, 3)
+	b.count = !b.storage&&s.flag_at(row, 2) ? s.FLIGHT : 1
+	b.updated = -1
+	b.cursor = 0
+	b.counted = b.kind==s.INDIRECT&&b.snapshot
+	b.updates = 0
+	b.requested = 0
+	b.written = b.counted&&data!=0 ? given*b.count : 0
+	b.preserved = 0
+	b.compared = 0
+	b.skipped = 0
+	b.allocations = b.count
+	b.reused = 0
+	b.live = true
+	for i in 0..b.count {
+		b.bufs[i] = data!=0 ? m.new_buffer_with(d.device, m.pointer(data), b.size, m.STORAGE_SHARED) : s.new_shared(d, b.size)
+		if objc.is_nil(b.bufs[i]) {
+			d.host.fault("buffer allocation failed")
+			destroy(d, id)
+			return 0
+		}
+	}
+	return id
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !has(d, id) { return }
+	let b = d.buffers[id-1]
+	b.live = false
+	for i in 0..s.FLIGHT { b.bufs[i] = objc.nil() }
+	for t in b.snapshots {
+		while len(t.buffers)>0 {
+			pop(t.buffers)
+			pop(t.sizes)
+			pop(t.valid)
+		}
+	}
+	push(d.free_buffers, id)
+}
+
+// ---- writes into storage buffers
+
+struct Staged {
+	buffer: objc.id
+	at: long
+}
+
+// Bytes that stay as they are until the GPU has copied them: a page of the frame, or a buffer that the command buffer keeps.
+fn _stage(d: s.Device, data: ptr, size: long) -> Staged {
+	let page = d.staging[s.slot(d)]
+	let made = !objc.is_nil(page.buffer)
+	if d.recording&&size<=PAGE&&(made||size>=PAGED)&&(page.fence==d.frame||page.fence<=s.fence(d)) {
+		if page.fence!=d.frame {
+			page.fence = d.frame
+			page.used = 0
+		}
+		if !made {
+			page.buffer = s.new_shared(d, PAGE)
+			page.mapped = m.contents(page.buffer)
+		}
+		if !objc.is_nil(page.buffer)&&size<=PAGE-page.used {
+			let at = page.used
+			m.copy(m.offset(page.mapped, at), data, size)
+			page.used = (at+size+15)&-16
+			return Staged { buffer: page.buffer, at }
+		}
+	}
+	return Staged { buffer: m.new_buffer_with(d.device, data, size, m.STORAGE_SHARED), at: 0 }
+}
+
+fn _fault(d: s.Device, why: str) -> bool {
+	d.host.fault(why)
+	return false
+}
+
+fn _broken(d: s.Device, why: str) -> bool {
+	s.fail_device(d)
+	return _fault(d, why)
+}
+
+fn _inside(b: s.Buffer, size, at: long) -> bool { return size>0&&at>=0&&at<=b.size&&size<=b.size-at }
+
+// Also outside of a frame, then with a command buffer of its own.
+fn update_shared(d: s.Device, id: int, data: ptr, size, at: long) -> bool {
+	if !has(d, id)||m.is_null(data)||d.in_pass||d.in_compute { return false }
+	let b = d.buffers[id-1]
+	if !b.storage||!_inside(b, size, at) { return false }
+	let from = _stage(d, data, size)
+	if objc.is_nil(from.buffer) { return _broken(d, "storage upload allocation failed") }
+	let cb = s.commands(d)
+	if objc.is_nil(cb) { return _broken(d, "storage command buffer allocation failed") }
+	let blit = m.blit_encoder(cb)
+	if objc.is_nil(blit) { return _broken(d, "storage blit encoder unavailable") }
+	m.copy_buffer(blit, from.buffer, from.at, b.bufs[0], at, size)
+	m.end_encoding(blit)
+	if !d.recording { m.commit(cb) }
+	return true
+}
+
+fn update_storage(d: s.Device, id: int, data: ptr, size, at: long) -> bool {
+	if !has(d, id)||!s.between(d)||!d.healthy||m.is_null(data) { return false }
+	let b = d.buffers[id-1]
+	if !b.storage||!_inside(b, size, at) { return false }
+	let from = _stage(d, data, size)
+	if objc.is_nil(from.buffer) { return _broken(d, "checked SpectraFX storage upload allocation failed") }
+	let blit = s.blit(d)
+	if objc.is_nil(blit) { return _fault(d, "checked SpectraFX storage upload blit encoder unavailable") }
+	m.copy_buffer(blit, from.buffer, from.at, b.bufs[0], at, size)
+	m.end_encoding(blit)
+	return true
+}
+
+fn copy_storage(d: s.Device, from, to: int, size, from_at, to_at: long) -> bool {
+	if !has(d, from)||!has(d, to)||from==to||!s.between(d)||!d.healthy||(size|from_at|to_at)&3!=0 { return false }
+	let a = d.buffers[from-1]
+	let b = d.buffers[to-1]
+	if !a.storage||!b.storage||!_inside(a, size, from_at)||!_inside(b, size, to_at) { return false }
+	let blit = s.blit(d)
+	if objc.is_nil(blit) { return false }
+	m.copy_buffer(blit, a.bufs[0], from_at, b.bufs[0], to_at, size)
+	m.end_encoding(blit)
+	return true
+}
+
+// ---- writes into the others
+
+// Grows by doubling, so that a list that gets a few more commands in each frame does not make a buffer each time.
+fn _grown(old, needed: long) -> long {
+	if needed<=old { return old }
+	var room = max(old, 256)
+	while room<needed { room *= 2 }
+	return room
+}
+
+// Every submission of a frame has a copy of its own, as the GPU reads them later. The slot of a frame comes back when the GPU is done
+// with it, so its copies are free then.
+fn _snapshot(d: s.Device, b: s.Buffer, data: ptr, size, at: long) {
+	if m.is_null(data)||at<0||size<0 { return }
+	let needed = at+size
+	let slot = s.slot(d)
+	while len(b.snapshots)<s.FLIGHT { push(b.snapshots, s.Snapshots { buffers: [], sizes: [], valid: [] }) }
+	if b.updated!=d.frame { b.cursor = 0 }
+	let list = b.snapshots[slot]
+	let n = b.cursor
+	let prefix = b.discard&&at==0
+	let room = prefix ? _grown(b.size, needed) : max(b.size, needed)
+	let old = n>=len(list.buffers)||list.sizes[n]<room
+	if old {
+		let fresh = s.new_shared(d, room)
+		if objc.is_nil(fresh) {
+			_broken(d, "indirect snapshot allocation failed")
+			return
+		}
+		if n==len(list.buffers) {
+			push(list.buffers, fresh)
+			push(list.sizes, room)
+			push(list.valid, 0)
+		} else {
+			list.buffers[n] = fresh
+			list.sizes[n] = room
+			list.valid[n] = 0
+		}
+	}
+	let to = m.contents(list.buffers[n])
+	let before = b.bufs[slot]
+	// The rest of a write into the middle comes from the submission before.
+	var kept: long = 0
+	if !prefix&&objc.key(before)!=objc.key(list.buffers[n])&&(at!=0||size<b.size) {
+		kept = min(list.sizes[n], m.length(before))
+		m.copy(to, m.contents(before), kept)
+	}
+	var written = size
+	var same: long = 0
+	var compared: long = 0
+	if d.set.dirty&&list.valid[n]>=size&&(prefix||at==0&&size==b.size) {
+		// A camera that turns changes a few commands only.
+		let step = prefix ? CHUNK : size
+		written = 0
+		var i: long = 0
+		while i<size {
+			let part = min(step, size-i)
+			compared += part
+			if m.compare(m.offset(to, i), m.offset(data, i), part)!=0 {
+				m.copy(m.offset(to, i), m.offset(data, i), part)
+				written += part
+			} else {
+				same += part
+			}
+			i += part
+		}
+	} else {
+		m.copy(m.offset(to, at), data, size)
+	}
+	list.valid[n] = prefix ? needed : max(list.valid[n], needed)
+	b.bufs[slot] = list.buffers[n]
+	b.size = room
+	b.cursor = n+1
+	b.updated = d.frame
+	b.updates++
+	b.requested += size
+	b.written += written+kept
+	b.preserved += kept
+	b.compared += compared
+	b.skipped += same
+	if old { b.allocations++ } else { b.reused++ }
+}
+
+fn update(d: s.Device, id: int, data: ptr, size, at: long) {
+	if !has(d, id) { return }
+	let b = d.buffers[id-1]
+	if b.storage {
+		update_shared(d, id, data, size, at)
+		return
+	}
+	if b.counted&&b.count>1 {
+		_snapshot(d, b, data, size, at)
+		return
+	}
+	if at<0||size<=0||m.is_null(data) { return }
+	if at+size>b.size {
+		b.size = (at+size)*3/2
+		for i in 0..b.count { b.bufs[i] = s.new_shared(d, b.size) }
+	}
+	let n = _copy_of(d, b)
+	// Several ticks may be written before the GPU has read the first, and one buffer may still be read.
+	if b.count>1 ? b.snapshot&&b.updated==d.frame : d.frame>0 {
+		let fresh = m.new_buffer_with(d.device, m.contents(b.bufs[n]), b.size, m.STORAGE_SHARED)
+		if objc.is_nil(fresh) {
+			_broken(d, "dynamic snapshot allocation failed")
+			return
+		}
+		b.bufs[n] = fresh
+	}
+	b.updated = d.frame
+	m.copy(m.offset(m.contents(b.bufs[n]), at), data, size)
+}
+
+// `more`: bytes | writes of C++ that were joined to the first<<20 | start<<32
+fn update_joined(d: s.Device, id: int, data: ptr, more: long) {
+	update(d, id, data, more&0xFFFFF, more>>32)
+	if more>>20&0xFFF!=0&&has(d, id) { d.buffers[id-1].updates += more>>20&0xFFF }
+}
+
+// Row: bytes, copies, storage.
+fn info(d: s.Device, id: int, to: ptr) -> bool {
+	if !has(d, id) { return false }
+	let b = d.buffers[id-1]
+	s.put(to, 0, b.size)
+	s.put(to, 1, b.count)
+	s.put(to, 2, s.shown(b.storage))
+	return true
+}
+
+// Row: updates, requested, written, preserved, compared, skipped, allocations, reused, kept in memory.
+fn stats(d: s.Device, id: int, to: ptr) -> bool {
+	if !has(d, id)||!d.buffers[id-1].counted { return false }
+	let b = d.buffers[id-1]
+	var kept: long = 0
+	for i in 0..b.count {
+		var listed = false
+		if i<len(b.snapshots) {
+			for n in 0..len(b.snapshots[i].buffers) {
+				kept += b.snapshots[i].sizes[n]
+				if objc.key(b.snapshots[i].buffers[n])==objc.key(b.bufs[i]) { listed = true }
+			}
+		}
+		if !listed { kept += m.length(b.bufs[i]) }
+	}
+	let all = [b.updates, b.requested, b.written, b.preserved, b.compared, b.skipped, b.allocations, b.reused, kept]
+	for i in 0..len(all) { s.put(to, i, all[i]) }
+	return true
+}
+
+fn address(d: s.Device, id: int) -> long {
+	return has(d, id)&&d.resource_ids ? m.gpu_address(current(d, d.buffers[id-1])) : 0
+}

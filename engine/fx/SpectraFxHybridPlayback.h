@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/particles.h"
 #include "SpectraFxGpuEmitterLibrary.h"
 #include "SpectraFxGpuSharedArena.h"
 #include "SpectraFxGpuBudgetGovernor.h"

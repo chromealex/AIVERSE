@@ -2,6 +2,7 @@
 // to camera position or asynchronous resource-residency decisions.
 #pragma once
 #include "RegionEntityLedger.h"
+#include "RegionRest.h"
 #include "engine/sim/CommonComponents.h"
 #include <functional>
 #include <map>
@@ -197,16 +198,16 @@ public:
                         std::map<RegionEntityId,Entity>& out,
                         const RegionPositionReader& position,
                         std::string* error=nullptr) {
-        std::map<RegionEntityId,Entity> next;
+        std::vector<RegionTie> ids,handles;
         bool valid=true;
         world.eachExistingConst<RegionStableIdentity>(
             [&](Entity e,const RegionStableIdentity& identity) {
-                const auto* record=ledger.find(identity.id);
-                if(!position || !world.alive(e) || !position(world,e).has_value() ||
-                   !identity.id || !record || !record->live ||
-                   !next.emplace(identity.id,e).second)valid=false;
+                if(!position || !world.alive(e) || !position(world,e).has_value())valid=false;
+                ids.push_back({identity.id,e.packed()});
             });
-        if(!valid)return reject(error,"inconsistent live ECS identity binding");
+        if(!valid || !regionTies(&ledger,ids,handles))return reject(error,"inconsistent live ECS identity binding");
+        std::map<RegionEntityId,Entity> next;
+        for(const auto& tie:ids)next.emplace_hint(next.end(),tie.who,Entity::fromPacked(tie.other));
         out.swap(next);
         return true;
     }

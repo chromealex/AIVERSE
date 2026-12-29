@@ -165,13 +165,13 @@ fn _plain(m: mesh_edit.Surface, a, b, c: solids.Vec3) {
 	_face(m, a, b, c, _flat(0.0, 0.0), _flat(1.0, 0.0), _flat(0.0, 1.0))
 }
 
-fn _around(axis: solids.Vec3, angle: f32) -> Turn {
+fn around(axis: solids.Vec3, angle: f32) -> Turn {
 	let s = math.sin(angle*0.5)
 	return Turn { x: axis.x*s, y: axis.y*s, z: axis.z*s, w: math.cos(angle*0.5) }
 }
 
 // First b, then a.
-fn _after(a, b: Turn) -> Turn {
+fn after(a, b: Turn) -> Turn {
 	return Turn {
 		x: a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y,
 		y: a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x,
@@ -188,8 +188,8 @@ fn _rotated(q: Turn, p: solids.Vec3) -> solids.Vec3 {
 
 // Scales, then turns around x, y and z by these angles, then moves.
 fn move(vertices: [Full], by, angles, scale: solids.Vec3) {
-	let xy = _after(_around(_vec(0.0, 0.0, 1.0), angles.z), _around(_vec(0.0, 1.0, 0.0), angles.y))
-	let turn = _after(xy, _around(_vec(1.0, 0.0, 0.0), angles.x))
+	let xy = after(around(_vec(0.0, 0.0, 1.0), angles.z), around(_vec(0.0, 1.0, 0.0), angles.y))
+	let turn = after(xy, around(_vec(1.0, 0.0, 0.0), angles.x))
 	for i in 0..len(vertices) {
 		var p = vertices[i]
 		p.at = mesh_edit.plus(_rotated(turn, _vec(p.at.x*scale.x, p.at.y*scale.y, p.at.z*scale.z)), by)

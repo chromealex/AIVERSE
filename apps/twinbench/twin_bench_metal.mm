@@ -2,7 +2,7 @@
 #include "TwinBenchReport.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
-// GfxMetal.mm is compiled into this runner; packaged Metal artifacts are not used (same stub as the other Metal runners).
+// MetalDevice.mm is compiled into this runner; packaged Metal artifacts are not used (same stub as the other Metal runners).
 namespace nemi::platform {
 bool readContentFile(const std::string&,std::string& out){out.clear();return false;}
 }

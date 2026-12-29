@@ -1,16 +1,19 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
-use people_places
-use people_studio
-use people_walk
-use flights
-use follow_rig
 use face_routes
 use face_shapes
+use flights
+use follow_rig
 use match_people
 use model_draft
 use morph_bounds
+use people_places
+use people_studio
+use people_walk
 use pose
 use real
+use region_book
+use region_owners
+use region_rest
 use sculpt_draw
 use sculpt_sent
 use vectors
@@ -241,3 +244,20 @@ use vectors
 @export(nemi_fdg_follow_moves) fn follow_moves(deltas: [f32], from, count: int) -> bool = follow_rig.moves(deltas, from, count)
 @export(nemi_fdg_follow_apart) fn follow_apart(m: mat4, out: [f32]) -> bool = follow_rig.apart(m, out)
 @export(nemi_fdg_follow_widen) fn follow_widen(vertices: [model_draft.DraftVertex], from, count: int, box: [f32]) { follow_rig.widen(vertices, from, count, box) }
+
+// Who owns what in the regions of the world (engine/world/fledge/RegionEntityLedger.cpp).
+@export(nemi_fdg_region_find) fn region_find(rows: [region_book.Owned], id: u64) -> int = region_book.find(rows, id)
+@export(nemi_fdg_region_spawn) fn region_spawn(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], r: region_book.Owned, most: int) -> bool = region_book.spawn(rows, live, notes, before, book, r, most)
+@export(nemi_fdg_region_despawn) fn region_despawn(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], r: region_book.Owned) -> bool = region_book.despawn(rows, live, notes, before, book, r)
+@export(nemi_fdg_region_transfer) fn region_transfer(rows: [region_book.Owned], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], moving: [region_book.Owned], x, y, z: int, each: bool) -> bool = region_book.transfer(rows, notes, before, book, moving, x, y, z, each)
+@export(nemi_fdg_region_undo) fn region_undo(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], first: u64) { region_book.undo(rows, live, notes, before, book, first) }
+@export(nemi_fdg_region_sweep) fn region_sweep(rows: [region_book.Owned], notes: [region_book.OwnedChange], book: [u64]) { region_book.sweep(rows, notes, book) }
+@export(nemi_fdg_region_compact) fn region_compact(rows: [region_book.Owned], notes: [region_book.OwnedChange], book: [u64], through: u64, limit: long) -> int = region_book.compact(rows, notes, book, through, limit)
+@export(nemi_fdg_region_since) fn region_since(rows: [region_book.Owned], notes: [region_book.OwnedChange], after: u64, out: [region_book.Owned]) -> int = region_book.since(rows, notes, after, out)
+@export(nemi_fdg_region_adopt) fn region_adopt(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], book: [u64]) -> bool = region_book.adopt(rows, live, notes, book)
+@export(nemi_fdg_region_owners) fn region_owners_now(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], things: [region_owners.OwnedNow], ties, old_ties: [region_owners.OwnedPair], lost, marks: [u64], cars: [region_owners.OwnedRide], members: [u64], riders, seats, old_seats: [region_owners.OwnedPair], asked: int, ready: fn(int) -> bool, told: [int]) -> int = region_owners.reconcile(region_owners.Book { rows: rows, live: live, notes: notes, before: before, book: book }, things, ties, old_ties, lost, marks, cars, members, riders, seats, old_seats, asked, ready, told)
+@export(nemi_fdg_region_ties) fn region_ties(rows: [region_book.Owned], ids, handles: [region_owners.OwnedPair], check: bool) -> bool = region_rest.ties(rows, ids, handles, check)
+@export(nemi_fdg_region_tie) fn region_tie(list: [region_owners.OwnedPair], who: u64) -> int = region_rest.tie(list, who)
+@export(nemi_fdg_region_places) fn region_places(rows: [region_book.Owned], live: [u64], ids: [region_owners.OwnedPair], sleeping: [u64], eyes: [int], things: [u64], places: [region_rest.OwnedPlace]) -> int = region_rest.places(rows, live, ids, sleeping, eyes, things, places)
+@export(nemi_fdg_region_close) fn region_close(rows: [region_book.Owned], sleeping: [u64], eyes: [int], ring: int, out: [region_rest.OwnedPlace]) -> int = region_rest.close(rows, sleeping, eyes, ring, out)
+@export(nemi_fdg_region_crew) fn region_crew(car, driver, rides: u64, seats: [region_rest.OwnedSeat], riders: [region_owners.OwnedPair], out: [u64]) -> int = region_rest.crew(car, driver, rides, seats, riders, out)

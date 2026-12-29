@@ -94,7 +94,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Records of MARKUP's history: their bytes, names and summary | `apps/editor/fledge/markup_records.fdg` | C++ of `apps/studio-native/StudioMarkupHistory.h` (rest of it: files) |
 | Panels of Studio with their operations, which of them only read, files that a script names, which requests change the document | `apps/editor/fledge/studio_tools.fdg` | `apps/studio-native/StudioTools.h`, C++ of `StudioSession.cpp`, `StudioHost.cpp` |
 | Properties of a map and its players, names of steps back, overlays in the preview | `apps/editor/fledge/{studio_map,studio_overlays}.fdg` | C++ of `StudioSession.cpp`, `StudioMapBlocks.h`, `StudioOverlayPlan.h` |
-| What a page asks of a private preview: camera, size, keys, touches, pads | `apps/editor/fledge/studio_preview.fdg` | C++ of `StudioHost.cpp` |
+| What a page asks of a private preview and of the scene window: camera, size, keys, pointer, touches, pads | `apps/editor/fledge/{studio_preview,studio_viewport}.fdg` | C++ of `StudioHost.cpp` |
 | Layers over the scene of Studio, how many rows of a running planet fit into one message | `apps/editor/fledge/studio_layers.fdg` | `apps/studio-native/{StudioNatureLayers,StudioWorldProcessLiveOptions,StudioPlanetLiveBudget}.h` |
 | Files that the texts of a project name, and where | `apps/editor/fledge/asset_names.fdg` | C++ of `apps/studio-native/StudioAssetUsage.h` (rest of it: reading the files) |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |

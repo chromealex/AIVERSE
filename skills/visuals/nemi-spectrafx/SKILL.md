@@ -1071,7 +1071,7 @@ VFX are **presentation-only**, never deterministic damage, collision authority, 
 
 Use CMake target `NEMI::spectrafx` in a native project. The optional
 Metal `spectrafx_metal_rhi` test (Stage 98) compiles production
-`GfxMetal.mm` and validates two offscreen views and per-frame resource
+`MetalDevice.mm` and validates two offscreen views and per-frame resource
 retirement. Do not claim this new test PASS before a hardware log exists.
 `gfx::Device::readColorRGBA8` is **test/debug only**, never per-frame
 FX runtime readback. Validate with:

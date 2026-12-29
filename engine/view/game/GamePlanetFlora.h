@@ -1,5 +1,5 @@
 // TerraWeave trees and rocks on cube-sphere bodies (presentation only, nothing here touches the simulation).
-// One site per surface cell: TerraWeave picks the plant from the sphere climate (engine/world/TerraWeaveSphere.h),
+// One site per surface cell: TerraWeave picks the plant from the sphere climate (engine/fledge/planet_plants.fdg),
 // Arbor and the rock generator make the shared prototypes; the renderer instances them.
 // Body visual keys: "flora": {"density": 0..1 (0.22), "scale": world units per metre (0.06)} or "flora": false.
 #pragma once
@@ -93,6 +93,7 @@ public:
     const render::Model* proto(int i) const { return i >= 0 && size_t(i) < protos_.size() ? protos_[size_t(i)].get() : nullptr; }
 
 private:
+    void plant(const PlanetBody& body, const PlanetSurface& ground, int number); // adds its plants to `instances_`
     bool makePrototypes(gfx::Device& dev);
     std::vector<std::unique_ptr<render::Model>> protos_;
     std::vector<Instance> instances_;
