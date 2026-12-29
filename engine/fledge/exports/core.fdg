@@ -519,8 +519,8 @@ fn _field(t: map_ways.Tiles, at, data, base, goals: [int], cost: [u32], done: [u
 @export(nemi_fdg_public_key) fn public_key(secret: [u8]) -> [u8] = signing.public_key(secret)
 
 // MessagePack (engine/meta/MsgPack.h): msgpack.fdg.
-@export(nemi_fdg_msgpack_write) fn msgpack_write(items: [msgpack.Item], bytes: [u8], old: bool) -> [u8] {
-	return msgpack.write(items, bytes, old)
+@export(nemi_fdg_msgpack_write) fn msgpack_write(items: [msgpack.Item], bytes: [u8], old: bool, out: [u8]) -> int {
+	return msgpack.write_to(items, bytes, old, out)
 }
 
 @export(nemi_fdg_msgpack_read) fn msgpack_read(b: [u8], most_deep, most_items: long) -> [msgpack.Item] {

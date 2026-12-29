@@ -88,7 +88,15 @@ fn _count(out: [u8], at: int, n: long, few, middle, large: int) -> int {
 
 // `old`: the format before 2013, where text and bytes are the same and EXT is only its bytes.
 fn write(items: [Item], bytes: [u8], old: bool) -> [u8] {
-	let out: [u8] = array(len(items)*9+len(bytes), 0) // no item has more than 9 bytes before its text
+	let out: [u8] = array(room(items, bytes), 0)
+	return out[..write_to(items, bytes, old, out)]
+}
+
+// Enough for `write_to`: no item has more than 9 bytes before its text.
+fn room(items: [Item], bytes: [u8]) -> int = len(items)*9+len(bytes)
+
+// Writes at the start of `out` and tells how many bytes.
+fn write_to(items: [Item], bytes: [u8], old: bool, out: [u8]) -> int {
 	var n = 0
 	for v in items {
 		if v.kind==STR||v.kind==BIN||v.kind==EXT {
@@ -108,7 +116,7 @@ fn write(items: [Item], bytes: [u8], old: bool) -> [u8] {
 		else if v.kind==MAP { n = _count(out, n, v.bits, 0x80, 0xde, 0xdf) }
 		else { n = _byte(out, n, 0xc0) }
 	}
-	return out[..n]
+	return n
 }
 
 fn _number(b: [u8], at, bytes: int) -> long {
