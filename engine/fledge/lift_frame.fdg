@@ -1,0 +1,55 @@
+// The cabin of a lift as boxes: the floor and, if there is room, a light frame that is open in front.
+
+const POST: f32 = 0.055
+const SHARE: f32 = 0.08
+const RAIL: f32 = 0.95 // how high the rails at the sides are
+const BACK: f32 = 1.0 // and the wall behind
+const BEAM: f32 = 0.24
+const HIGH: f32 = 2.3
+const LOW: f32 = 2.15
+const LOOSE: f32 = 0.05
+
+fn _box(out: [f32], x0, y0, z0, x1, y1, z1: f32) { for v in [x0, y0, z0, x1, y1, z1] { push(out, v) } }
+
+// Six numbers for each box, x, y, z of both corners.
+fn cabin(w, d, thick, room: f32) -> [f32] {
+	let out: [f32] = []
+	_box(out, 0.0, 0.0, 0.0, w, thick, d)
+	if !(room>0.0) { return out }
+	let post = min(min(POST, w*SHARE), d*SHARE)
+	let top = thick+room
+	let beam = top-post
+	for side in 0..2 {
+		let x: f32 = side==0 ? 0.0 : w-post
+		_box(out, x, thick, post, x+post, beam, 2.0*post)
+		_box(out, x, thick, d-post, x+post, beam, d)
+		_box(out, x, thick+RAIL, 2.0*post, x+post, thick+BACK, d-post)
+	}
+	_box(out, post, thick, d-post, w-post, thick+BACK, d)
+	_box(out, post, beam-BEAM, d-post, w-post, beam, d)
+	_box(out, 0.0, beam, post, w, top, d)
+	return out
+}
+
+// How high the cabin may be between floors at these heights in mm. 0: too low for a frame, so the lift stays a floor only.
+fn room(floors: [long], thick: f32) -> f32 {
+	var out = HIGH
+	for i in 1..len(floors) { out = min(out, f32(floors[i]-floors[i-1])/1000.0-thick-LOOSE) }
+	return out>=LOW ? out : 0.0
+}
+
+// Adds `base` to the numbers of corners in place. False: one of them is not below `points`.
+fn moved_corners(corners: [u32], base, points: long) -> bool {
+	for i in 0..len(corners) {
+		if long(corners[i])>=points { return false }
+		corners[i] = long(corners[i])+base
+	}
+	return true
+}
+
+test "a cabin with a frame" {
+	assert len(cabin(1.5, 1.5, 0.1, 0.0))==6&&len(cabin(1.5, 1.5, 0.1, 2.2))==60
+	assert room([0, 3000], 0.1)==HIGH&&room([0, 2000], 0.1)==0.0
+	let c: [u32] = [0, 1, 2]
+	assert moved_corners(c, 5, 3)&&c[2]==7&&!moved_corners(c, 0, 7)
+}

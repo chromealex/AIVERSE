@@ -4,6 +4,7 @@
 // geometry are blockers, never ordinary vertical nav portals.
 // Lifetime: one exclusive world/graph ACK barrier, no live source retained
 // by nav::Mesh. No second SpatialWorld, ECS registry or path solver.
+#include "engine/buildings/BuildingRules.h"
 #include "engine/nav/NavMesh.h"
 #include "engine/mechanics/world/SpatialWorld.h"
 #include <algorithm>
@@ -17,13 +18,8 @@ namespace nemi::building {
 class BuildingAuthoredNavSource final {
 public:
     static bool validConfig(const nav::Config& cfg,Real height){
-        const auto limit=Real::fromInt(100000);
-        return cfg.width>0&&cfg.depth>0&&int64_t(cfg.width)*cfg.depth<=262144&&
-            cfg.tile>0&&cfg.tile<=1024&&cfg.flat&&cfg.maxRectRatio==Real{}&&
-            cfg.maxSpans>0&&cfg.maxSpans<=1048576&&
-            cfg.cell>=Real::fromRatio(1,20)&&cfg.cell<=Real::fromInt(4)&&
-            cfg.originX>=-limit&&cfg.originX<=limit&&cfg.originZ>=-limit&&cfg.originZ<=limit&&
-            height>=Real::fromRatio(1,10)&&height<=Real::fromInt(10);
+        return cfg.flat&&cfg.maxRectRatio==Real{}&&
+            rules::navGridFits(cfg.width,cfg.depth,cfg.tile,cfg.maxSpans,cfg.cell,cfg.originX,cfg.originZ,height);
     }
     bool initialize(const world::SpatialWorld& spatial,nav::Config cfg,Real height,
                     std::map<uint32_t,world::Bounds> verified,
@@ -74,24 +70,11 @@ private:
         const Real x0=cfg_.originX+cfg_.cell*int64_t(x),x1=x0+cfg_.cell;
         const Real z0=cfg_.originZ+cfg_.cell*int64_t(z),z1=z0+cfg_.cell;
         const auto candidates=spatial_->query({{x0,minY_,z0},{x1,maxY_,z1}});
-        for(auto id:candidates){
-            if(!supports_.contains(id))continue;
-            const auto& floor=boxes_.at(id);
-            if(floor.min.x>x0||floor.max.x<x1||floor.min.z>z0||floor.max.z<z1)
-                continue; // never invent support over a gap
-            const Real y=floor.max.y;
-            bool blocked=false;
-            for(auto other:candidates){
-                const auto it=boxes_.find(other);
-                if(it==boxes_.end())continue; // unrelated geometry/actors are not baked into this region
-                const auto& b=it->second;
-                if(b.min.x<x1&&b.max.x>x0&&b.min.z<z1&&b.max.z>z0&&
-                   b.min.y<y+height_&&b.max.y>y){blocked=true;break;}
-            }
-            if(!blocked)out.push_back({y,1});
-        }
-        std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){return a.y<b.y;});
-        out.erase(std::unique(out.begin(),out.end(),[](const auto& a,const auto& b){return a.y==b.y;}),out.end());
+        std::vector<world::Bounds> known;std::vector<uint8_t> carries;
+        for(auto id:candidates)
+            if(const auto it=boxes_.find(id);it!=boxes_.end()) // unrelated geometry/actors are not baked into this region
+                known.push_back(it->second),carries.push_back(supports_.contains(id));
+        for(const Real y:rules::standingHeights(x0,z0,x1,z1,height_,known,carries))out.push_back({y,1});
         return out;
     }
     const world::SpatialWorld* spatial_=nullptr;

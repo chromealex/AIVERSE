@@ -29,7 +29,7 @@ fn advance(agents: ecs.Column[CrowdAgent], slots: ecs.Column[CrowdSlot], wishes:
 	}
 	var same = 0
 	for a in agents.data {
-		if !_place(a.x)||!_place(a.z)||!_place(a.goal_x)||!_place(a.goal_z)||!processes.within(a.radius, 2000)||!processes.within(a.speed, 1000) { return processes.REFUSED }
+		if !sound(a) { return processes.REFUSED }
 		if long(a.tick)==tick { same += 1 }
 	}
 	let turn = processes.turn(same, n)
@@ -65,6 +65,9 @@ fn advance(agents: ecs.Column[CrowdAgent], slots: ecs.Column[CrowdSlot], wishes:
 }
 
 fn _place(v: long) -> bool = processes.near(v, FAR)
+
+fn sound(a: CrowdAgent) -> bool =
+	_place(a.x)&&_place(a.z)&&_place(a.goal_x)&&_place(a.goal_z)&&processes.within(a.radius, 2000)&&processes.within(a.speed, 1000)
 
 // The row of the slot that each agent of the order gets, -1 for none.
 fn _places(agents: ecs.Column[CrowdAgent], slots: ecs.Column[CrowdSlot], wishes: ecs.Column[CrowdWish], order: [int]) -> [int] {

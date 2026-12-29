@@ -1,0 +1,52 @@
+// A house that can be shot to pieces: what each part of it holds out, and what stays up when others are gone.
+use math
+use real
+use structures
+
+// parts of a house, as in C++
+const FLOOR = 0
+const WALL = 1
+const TRIM = 2
+const ROOF = 4
+const PANE = 6
+const PARTITION = 7
+
+const PIECE = 7 // stands by itself, health, armour, in how many parts it breaks each way, from which hit on (0: never)
+
+fn breaks(part: int) -> bool = part>=0&&part<=PARTITION&&part!=3&&part!=5
+fn bears(part: int) -> bool = part==FLOOR||part==WALL||part==ROOF
+
+fn _mm[T: real.Real](some: T, v: f32) -> T = real.ratio(some, long(math.round(f64(v)*1000.0)), 1000)
+
+fn _parts[T: real.Real](size: T) -> int = !(size<real.whole(size, 3)) ? 3 : !(size<real.ratio(size, 12, 10)) ? 2 : 1
+
+fn _strength(w: [int], at, health, armour, hit: int) {
+	w[at+1] = health
+	w[at+2] = armour
+	w[at+6] = hit
+}
+
+// The pieces of solids: `from` has x, y, z of both corners in metres, `n` gets them, `w` seven numbers for each.
+fn pieces[T: real.Real](parts: [u8], from: [f32], n: [T], w: [int]) {
+	for i in 0..len(parts) {
+		let b = 6*i
+		let at = PIECE*i
+		for k in 0..6 { n[b+k] = _mm(n[b+k], from[b+k]) }
+		let part = int(parts[i])
+		w[at] = part==FLOOR&&!(real.ratio(n[b], 1, 1000)<n[b+1]) ? 1 : 0
+		if part==PANE { _strength(w, at, 18, 0, 0) } else if part==WALL { _strength(w, at, 120, 8, 65) } else if part==FLOOR {
+			_strength(w, at, 180, 12, 90)
+		} else if part==ROOF { _strength(w, at, 140, 8, 70) } else if part==PARTITION { _strength(w, at, 75, 3, 40) } else { _strength(w, at, 60, 3, 0) }
+		for k in 0..3 { w[at+3+k] = w[at+6]==0 ? 1 : _parts(n[b+3+k]-n[b+k]) }
+	}
+}
+
+const HOLDS = 1 // stands by itself
+const BEARS = 2
+const KNOWN = 4
+
+// Marks what stays up. `boxes`: six numbers each. Panes and trim sit a little before what bears them, so they reach further, and nothing hangs on them.
+fn stays[T: real.Real](boxes: [T], kinds: [u8], near: T, marks: [u8]) {
+	let far = real.ratio(near, 12, 100)
+	structures.held_by(kinds, (a, b) => kinds[a]&BEARS!=0&&kinds[b]&KNOWN!=0&&structures.touch(boxes, 6*a, boxes, 6*b, kinds[b]&BEARS!=0 ? near : far), marks)
+}

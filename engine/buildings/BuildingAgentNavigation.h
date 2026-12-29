@@ -3,6 +3,7 @@
 // Uses existing building room/nav route solver, common authoritative
 // command queues and the project's collision-checked movement owner.
 // No fake movement/teleport, game module, or new pathfinding algorithm.
+#include "engine/buildings/BuildingRules.h"
 #include "engine/buildings/BuildingWorldRuntime.h"
 #include "engine/sim/Simulation.h"
 #include <algorithm>
@@ -89,172 +90,104 @@ inline bool assignBuildingAgentGoal(World& ecs,Entity actor,uint64_t sceneId,
     }
     return true;
 }
-inline bool buildingAgentAt(const World& ecs,Entity e,Vec3 target){
-    const auto* t=ecs.tryGetConst<Transform>(e);
+template<class Ecs>
+bool buildingAgentAt(const Ecs& ecs,Entity e,Vec3 target){
+    const auto* t=ecs.template tryGetConst<Transform>(e);
     if(!t)return false;
-    const auto delta=t->pos-target;
-    const Real tolerance=Real::fromRatio(1,5);
-    return fxAbs(delta.x)<=tolerance&&fxAbs(delta.z)<=tolerance&&
-           fxAbs(delta.y)<=Real::fromRatio(3,10);
+    return rules::standsAt(t->pos,target,Real::fromRatio(1,5),Real::fromRatio(3,10));
 }
 
-inline void advanceBuildingAgent(Simulation& sim,BuildingWorldRuntime& runtime,
-                   Entity e,BuildingAgentRoute& route,const BuildingAgentMotor& motor){
+// The steps are in engine/fledge/house_walker.fdg; here is what they ask for. The types are those of the game or of a test.
+template<class Sim,class Runtime,class Motor>
+void advanceBuildingAgent(Sim& sim,Runtime& runtime,Entity e,BuildingAgentRoute& route,const Motor& motor){
     auto& ecs=sim.world();
-    const auto* owner=ecs.tryGetConst<Owner>(e);
-    const auto* transform=ecs.tryGetConst<Transform>(e);
-    if(!owner||!owner->player||!transform)return;
+    const auto* owner=ecs.template tryGetConst<Owner>(e);
+    if(!owner||!owner->player||!ecs.template tryGetConst<Transform>(e))return;
     const uint8_t player=owner->player;
-    const auto blocked=[&](const std::string& reason){
-        route.error=reason.substr(0,256);route.phase=BuildingAgentPhase::Blocked;
-        motor.stop(sim,e);
-    };
     if(route.phase==BuildingAgentPhase::Idle||route.phase==BuildingAgentPhase::Arrived||
        route.phase==BuildingAgentPhase::Blocked)return;
-    if(!runtime.ready()||runtime.status(route.sceneId)!=BuildingWorldRuntime::Status::Active){
+    if(!runtime.ready()||runtime.status(route.sceneId)!=Runtime::Status::Active){
         motor.stop(sim,e);return;
     }
-    const auto move=[&](Vec3 target,BuildingAgentMoveKind kind){
-        if(buildingAgentAt(ecs,e,target)){motor.stop(sim,e);return true;}
-        const auto result=motor.move(sim,e,target,kind);
-        if(result==BuildingAgentMoveResult::Blocked){blocked("Physical actor motor blocked");return false;}
-        const bool reached=result==BuildingAgentMoveResult::Reached&&buildingAgentAt(ecs,e,target);
-        if(reached)motor.stop(sim,e);
-        return reached;
-    };
-    const auto request=[&](std::optional<Command> command){
-        if(!command||sim.tick()<route.nextRequestTick)return;
-        if(route.sequence==UINT32_MAX){blocked("AI command sequence exhausted");return;}
-        command->seq=++route.sequence;
-        route.nextRequestTick=sim.tick()>UINT32_MAX-10?UINT32_MAX:sim.tick()+10;
-        (void)runtime.enqueueAgentCommand(std::move(*command));
-    };
-    const auto liftRequest=[&](uint32_t floor,BuildingLiftCommandKind kind){
-        request(runtime.makeLiftCommand(route.sceneId,route.feature,floor,e,player,kind));
-    };
-    const auto isRider=[&](){
-        const auto* p=ecs.tryGetConst<BuildingLiftPassenger>(e);
-        return p&&p->attached&&p->sceneId==route.sceneId&&p->liftFeature==route.feature;
-    };
-    const auto pathTo=[&](Vec3 point){
-        route.path.clear();route.waypoint=0;
-        const auto* t=ecs.tryGetConst<Transform>(e);
-        return t&&runtime.agentPath(route.sceneId,t->pos,point,route.path,route.navRevision)&&
-               route.path.size()<=4096&&!route.path.empty();
-    };
-    const auto follow=[&](BuildingAgentMoveKind kind){
-        if(route.waypoint>=route.path.size())return true;
-        if(move(route.path[route.waypoint],kind))++route.waypoint;
-        return route.waypoint>=route.path.size();
-    };
-    switch(route.phase){
-      case BuildingAgentPhase::ApproachEntrance:{
-        BuildingWorldRuntime::AgentEntrance door;
-        if(!runtime.agentEntrance(route.sceneId,route.entrance,door)){blocked("Unknown entry socket");break;}
-        route.approach=door.outside;route.board=door.inside;route.room=door.room;
-        if(move(route.approach,BuildingAgentMoveKind::Ground)){
-            motor.stop(sim,e);route.phase=BuildingAgentPhase::OpenEntrance;
+    rules::Row row{int64_t(route.phase),route.waypoint,int64_t(route.path.size()),route.sequence,route.nextRequestTick,int64_t(sim.tick()),0};
+    std::optional<Command> command;
+    BuildingNavRoute plan;
+    const auto place=[&](int32_t p)->std::optional<Vec3>{
+        switch(p){
+        case rules::PlaceApproach:return route.approach;
+        case rules::PlaceBoard:return route.board;
+        case rules::PlaceExit:return route.exit;
+        case rules::PlaceFoot:return plan.steps.front().from;
+        case rules::PlaceEnd:return plan.steps.front().to;
+        default:return route.path[size_t(p-rules::PlaceWay)];
         }
-        break;
-      }
-      case BuildingAgentPhase::OpenEntrance:
-        motor.stop(sim,e);
-        if(runtime.canTraverse(route.sceneId,route.entrance))route.phase=BuildingAgentPhase::Enter;
-        else request(runtime.makeCommand(route.sceneId,route.entrance,e,player,true));
-        break;
-      case BuildingAgentPhase::Enter:
-        if(!runtime.canTraverse(route.sceneId,route.entrance)){
-            route.phase=BuildingAgentPhase::OpenEntrance;break;
+    };
+    const auto ask=[&](int32_t what,int32_t a,int32_t b)->int64_t{
+        switch(what){
+        case rules::AskStop:motor.stop(sim,e);return 1;
+        case rules::AskMove:{
+            const Vec3 target=*place(a);
+            if(buildingAgentAt(ecs,e,target)){motor.stop(sim,e);return 1;}
+            const auto result=motor.move(sim,e,target,BuildingAgentMoveKind(b));
+            if(result==BuildingAgentMoveResult::Blocked)return 2;
+            if(result!=BuildingAgentMoveResult::Reached||!buildingAgentAt(ecs,e,target))return 0;
+            motor.stop(sim,e);return 1;
         }
-        if(move(route.board,BuildingAgentMoveKind::LiftThreshold))route.phase=BuildingAgentPhase::Plan;
-        break;
-      case BuildingAgentPhase::Plan:{
-        if(route.room==route.goal){motor.stop(sim,e);route.phase=BuildingAgentPhase::Arrived;break;}
-        auto plan=runtime.route(route.sceneId,route.room,route.goal);
-        if(!plan.reachable||plan.steps.empty()){
-            // Door/lift graph may be changing. Keep this goal and retry
-            // from the actual current room rather than teleporting.
-            motor.stop(sim,e);route.error=plan.error.substr(0,256);break;
+        case rules::AskDoor:{
+            typename Runtime::AgentEntrance door;
+            if(!runtime.agentEntrance(route.sceneId,route.entrance,door))return 0;
+            route.approach=door.outside;route.board=door.inside;route.room=door.room;return 1;
         }
-        const auto& edge=plan.steps.front();route.nextRoom=edge.toRoom;
-        route.error.clear();route.waypoint=0;route.navRevision=plan.navRevision;
-        if(edge.action==BuildingRouteAction::RequestLift){
-            BuildingWorldRuntime::AgentLiftAccess access;
-            if(!runtime.agentLiftAccess(route.sceneId,edge,access)){blocked("Invalid lift route");break;}
+        case rules::AskPasses:return runtime.canTraverse(route.sceneId,route.entrance);
+        case rules::AskMake:{
+            constexpr BuildingLiftCommandKind kinds[]={BuildingLiftCommandKind::Call,BuildingLiftCommandKind::Call,BuildingLiftCommandKind::Board,
+                BuildingLiftCommandKind::SelectFloor,BuildingLiftCommandKind::Exit};
+            command=a==rules::OrderDoor?runtime.makeCommand(route.sceneId,route.entrance,e,player,true):
+                runtime.makeLiftCommand(route.sceneId,route.feature,b?route.toFloor:route.fromFloor,e,player,kinds[a]);
+            return command.has_value();
+        }
+        case rules::AskSend:
+            command->seq=uint32_t(row[3]);
+            (void)runtime.enqueueAgentCommand(std::move(*command));return 1;
+        case rules::AskRider:{
+            const auto* p=ecs.template tryGetConst<BuildingLiftPassenger>(e);
+            return p&&p->attached&&p->sceneId==route.sceneId&&p->liftFeature==route.feature;
+        }
+        case rules::AskReady:return runtime.canBoardLift(route.sceneId,route.feature,a?route.toFloor:route.fromFloor);
+        case rules::AskHome:return route.room==route.goal;
+        case rules::AskPlan:
+            plan=runtime.route(route.sceneId,route.room,route.goal);
+            if(!plan.reachable||plan.steps.empty()){route.error=plan.error.substr(0,256);return -1;}
+            route.nextRoom=plan.steps.front().toRoom;
+            route.error.clear();route.navRevision=plan.navRevision;
+            return int64_t(plan.steps.front().action);
+        case rules::AskLift:{
+            typename Runtime::AgentLiftAccess access;
+            if(!runtime.agentLiftAccess(route.sceneId,plan.steps.front(),access))return 0;
             route.feature=access.feature;route.fromFloor=access.fromFloor;route.toFloor=access.toFloor;
-            route.approach=access.approach;route.board=access.board;route.exit=access.exit;
-            if(!pathTo(route.approach)){blocked("No native path to lift landing");break;}
-            route.phase=BuildingAgentPhase::ApproachLift;
-        }else if(edge.action==BuildingRouteAction::ClimbStairs){
-            if(edge.corridor.size()<2||!edge.from||!pathTo(*edge.from)){
-                blocked("No path to stair landing");break;
-            }
-            if(route.path.size()+edge.corridor.size()>4096){blocked("Stair waypoint budget");break;}
+            route.approach=access.approach;route.board=access.board;route.exit=access.exit;return 1;
+        }
+        case rules::AskPath:{
+            const auto to=place(a);if(!to)return 0;
+            route.path.clear();
+            const auto* t=ecs.template tryGetConst<Transform>(e);
+            return t&&runtime.agentPath(route.sceneId,t->pos,*to,route.path,route.navRevision)&&route.path.size()<=4096?int64_t(route.path.size()):0;
+        }
+        case rules::AskStairs:return plan.steps.front().from?int64_t(plan.steps.front().corridor.size()):0;
+        case rules::AskClimb:{
             // Both approach and tread motion use real motor clearance.
-            route.path.insert(route.path.end(),edge.corridor.begin(),edge.corridor.end());
-            route.phase=BuildingAgentPhase::Stairs;
-        }else{
-            if(!edge.to||!pathTo(*edge.to)){blocked("No actual corridor to destination room");break;}
-            route.phase=BuildingAgentPhase::Walk;
+            const auto& steps=plan.steps.front().corridor;
+            route.path.insert(route.path.end(),steps.begin(),steps.end());return int64_t(route.path.size());
         }
-        break;
-      }
-      case BuildingAgentPhase::Walk:
-      case BuildingAgentPhase::ApproachLift:
-        if(runtime.agentNavRevision(route.sceneId)!=route.navRevision){
-            route.phase=BuildingAgentPhase::Plan;motor.stop(sim,e);break;
+        case rules::AskSame:return runtime.agentNavRevision(route.sceneId)==route.navRevision;
+        case rules::AskInside:route.room=route.nextRoom;return 1;
+        default:return 0;
         }
-        if(follow(BuildingAgentMoveKind::Ground)){
-            if(route.phase==BuildingAgentPhase::Walk){route.room=route.nextRoom;route.phase=BuildingAgentPhase::Plan;}
-            else{route.phase=BuildingAgentPhase::CallLift;motor.stop(sim,e);}
-        }
-        break;
-      case BuildingAgentPhase::Stairs:
-        // Authored tread path remains geometric; the real sweep rechecks
-        // each step even when an unrelated lift changes the nav revision.
-        if(follow(BuildingAgentMoveKind::Stair)){route.room=route.nextRoom;route.phase=BuildingAgentPhase::Plan;}
-        break;
-      case BuildingAgentPhase::CallLift:
-        motor.stop(sim,e);
-        if(runtime.canBoardLift(route.sceneId,route.feature,route.fromFloor))route.phase=BuildingAgentPhase::BoardLift;
-        else liftRequest(route.fromFloor,BuildingLiftCommandKind::Call);
-        break;
-      case BuildingAgentPhase::BoardLift:
-        if(isRider()){route.phase=BuildingAgentPhase::SelectFloor;motor.stop(sim,e);break;}
-        if(!runtime.canBoardLift(route.sceneId,route.feature,route.fromFloor)){
-            route.phase=BuildingAgentPhase::CallLift;break;
-        }
-        if(move(route.board,BuildingAgentMoveKind::LiftThreshold)){
-            motor.stop(sim,e);liftRequest(route.fromFloor,BuildingLiftCommandKind::Board);
-        }
-        break;
-      case BuildingAgentPhase::SelectFloor:
-        if(!isRider()){blocked("Lost lift passenger binding");break;}
-        motor.stop(sim,e);
-        liftRequest(route.toFloor,BuildingLiftCommandKind::SelectFloor);
-        route.phase=BuildingAgentPhase::Riding;break;
-      case BuildingAgentPhase::Riding:
-        motor.stop(sim,e);
-        if(!isRider()){blocked("Lost lift passenger binding");break;}
-        if(runtime.canBoardLift(route.sceneId,route.feature,route.toFloor))route.phase=BuildingAgentPhase::ExitLift;
-        else if(runtime.canBoardLift(route.sceneId,route.feature,route.fromFloor))
-            liftRequest(route.toFloor,BuildingLiftCommandKind::SelectFloor);
-        break;
-      case BuildingAgentPhase::ExitLift:
-        if(!runtime.canBoardLift(route.sceneId,route.feature,route.toFloor)){
-            motor.stop(sim,e);break;
-        }
-        if(move(route.exit,BuildingAgentMoveKind::LiftThreshold)){
-            motor.stop(sim,e);route.phase=BuildingAgentPhase::FinishExit;
-        }
-        break;
-      case BuildingAgentPhase::FinishExit:
-        motor.stop(sim,e);
-        if(isRider())liftRequest(route.toFloor,BuildingLiftCommandKind::Exit);
-        else{route.room=route.nextRoom;route.phase=BuildingAgentPhase::Plan;}
-        break;
-      default:break;
-    }
+    };
+    rules::stepWalker(row,rules::asker(ask));
+    route.phase=BuildingAgentPhase(row[0]);route.waypoint=uint32_t(row[1]);
+    route.sequence=uint32_t(row[3]);route.nextRequestTick=uint32_t(row[4]);
+    if(row[6])route.error=rules::walkerFault(row[6]);
 }
 
 // Imported lift action adapter for the SAME BuildingAgentMotor. Explicit
@@ -289,138 +222,73 @@ inline bool assignAuthoredBuildingAgentGoal(World& ecs,BuildingWorldRuntime& rt,
     r.path=std::move(plan.walkToLanding);r.navRevision=plan.navRevision;r.epoch=rt.commandEpoch();
     ecs.add<BuildingAuthoredAgentRoute>(actor,std::move(r));return true;
 }
-inline void advanceAuthoredBuildingAgent(Simulation& sim,BuildingWorldRuntime& rt,Entity actor,
-         BuildingAuthoredAgentRoute& r,const BuildingAgentMotor& motor,
-         const BuildingAuthoredExitLease& lease){
+// The steps are in engine/fledge/house_rider.fdg.
+template<class Sim,class Runtime,class Motor,class Lease>
+void advanceAuthoredBuildingAgent(Sim& sim,Runtime& rt,Entity actor,BuildingAuthoredAgentRoute& r,const Motor& motor,const Lease& lease){
     using Phase=BuildingAuthoredAgentPhase;
-    using Trip=BuildingWorldRuntime::AuthoredTripPhase;
     auto& ecs=sim.world();
     if(!motor.move||!motor.stop||!lease||!ecs.alive(actor)||r.phase==Phase::Arrived||r.phase==Phase::Blocked)return;
-    const auto stop=[&](){motor.stop(sim,actor);};
-    const auto blocked=[&](const char* reason){r.phase=Phase::Blocked;r.error=reason;stop();};
-    if(!rt.ready()||rt.status(r.sceneId)!=BuildingWorldRuntime::Status::Active){stop();return;}
-    const auto riding=[&](){return rt.authoredActorRiding(r.sceneId,actor);};
+    if(!rt.ready()||rt.status(r.sceneId)!=Runtime::Status::Active){motor.stop(sim,actor);return;}
+    rules::Row row{int64_t(r.phase),r.waypoint,int64_t(r.path.size()),int64_t(r.navRevision),int64_t(r.epoch),r.crossing,0};
+    const Real near=Real::fromRatio(5,1000);
+    std::optional<world::Bounds> body;
+    Vec3 from{},sill{};
     const auto position=[&]()->std::optional<Vec3>{
-        const auto* t=ecs.tryGetConst<Transform>(actor);
+        const auto* t=ecs.template tryGetConst<Transform>(actor);
         return t?std::optional<Vec3>(t->pos):std::nullopt;
     };
-    const auto at=[&](Vec3 target){
-        const auto p=position();const auto eps=Real::fromRatio(5,1000);
-        return p&&fxAbs(p->x-target.x)<=eps&&fxAbs(p->y-target.y)<=eps&&fxAbs(p->z-target.z)<=eps;
-    };
-    const auto move=[&](Vec3 target,BuildingAgentMoveKind kind){
-        if(at(target)){stop();return true;}
-        if(motor.move(sim,actor,target,kind)==BuildingAgentMoveResult::Blocked){
-            // Do not cancel a reservation or drop a rider in a doorway.
-            // Motor/owner may resolve the obstruction and retry.
-            stop();return false;
+    const auto place=[&](int32_t p)->Vec3{
+        switch(p){
+        case rules::RideLanding:return r.fromLanding;
+        case rules::RideCabin:return r.cabinEntry;
+        case rules::RideOutside:return r.toLanding;
+        case rules::RideGoal:return r.goal;
+        case rules::RideSill:return r.crossingTarget;
+        default:return r.path[size_t(p-rules::RideWay)];
         }
-        if(at(target)){stop();return true;}
-        return false;
     };
-    const auto pathTo=[&](Vec3 target){
-        const auto p=position();
-        std::vector<Vec3> next;uint64_t revision=0;
-        if(!p||!rt.agentPath(r.sceneId,*p,target,next,revision)||next.empty()||next.size()>4096)return false;
-        r.path=std::move(next);r.waypoint=0;r.navRevision=revision;return true;
+    // The motor may stop within its arrival tolerance: over the sill straight, not aslant, and never by moving the Transform.
+    const auto over=[&](int32_t way){Vec3 to=sill;if(way==1)to.x=from.x;if(way==2)to.z=from.z;return to;};
+    const auto ask=[&](int32_t what,int32_t a,int32_t b)->int64_t{
+        switch(what){
+        case rules::RideStop:motor.stop(sim,actor);return 1;
+        case rules::RideIsAt:{const auto p=position();return p&&rules::standsAt(*p,place(a),near,near);}
+        case rules::RideMove:return motor.move(sim,actor,place(a),BuildingAgentMoveKind(b))!=BuildingAgentMoveResult::Blocked;
+        case rules::RidePath:{
+            const auto p=position();std::vector<Vec3> next;uint64_t revision=0;
+            if(!p||!rt.agentPath(r.sceneId,*p,place(a),next,revision)||next.empty()||next.size()>4096)return 0;
+            r.path=std::move(next);row[3]=int64_t(revision);return int64_t(r.path.size());
+        }
+        case rules::RideSoil:return int64_t(rt.agentNavRevision(r.sceneId));
+        case rules::RideNow:return int64_t(rt.commandEpoch());
+        case rules::RideRider:return rt.authoredActorRiding(r.sceneId,actor);
+        case rules::RideReady:return rt.authoredLandingReady(r.sceneId,a?r.toFloor:r.fromFloor);
+        case rules::RideTrip:return int64_t(rt.authoredTripPhase(r.sceneId,actor));
+        case rules::RideAskTrip:(void)rt.enqueueAuthoredTrip(r.sceneId,actor,r.fromFloor,r.toFloor);return 1;
+        case rules::RideBody:{
+            const auto p=position();body=rt.authoredActorBounds(r.sceneId,actor);
+            if(!p||!body)return 0;
+            from=*p;sill=place(a);sill.y=p->y;return 1; // horizontal, preserve motor feet offset
+        }
+        case rules::RideFits:{
+            const auto d=over(a)-from;
+            return rt.validateAuthoredMotorPassage(r.sceneId,b?r.fromFloor:r.toFloor,*body,world::Bounds{body->min+d,body->max+d},b!=0);
+        }
+        case rules::RideNear:return fxAbs(a?sill.z-from.z:sill.x-from.x)<=near;
+        case rules::RideCross:r.crossingFrom=*body;r.crossingTarget=over(a);return 1;
+        case rules::RideBoard:return rt.boardAuthoredLift(r.sceneId,actor);
+        case rules::RideFloor:(void)rt.requestAuthoredLiftDestination(r.sceneId,actor,r.toFloor);return 1;
+        case rules::RideExit:{
+            const auto live=lease(sim,actor);
+            return live&&rt.exitAuthoredLift(r.sceneId,actor,r.toFloor,r.crossingFrom,live->first,live->second);
+        }
+        default:return 0;
+        }
     };
-    const auto follow=[&](Vec3 target){
-        const auto revision=rt.agentNavRevision(r.sceneId);
-        if(!revision){stop();return false;}
-        if((r.path.empty()||r.navRevision!=revision)&&!pathTo(target)){stop();return false;}
-        if(r.waypoint<r.path.size()&&move(r.path[r.waypoint],BuildingAgentMoveKind::Ground))++r.waypoint;
-        return !r.path.empty()&&r.waypoint>=r.path.size()&&at(target);
-    };
-    const auto prepareCrossing=[&](Vec3 target,uint32_t floor,bool boarding){
-        const auto p=position();const auto volume=rt.authoredActorBounds(r.sceneId,actor);
-        if(!p||!volume)return false;
-        target.y=p->y; // horizontal threshold traversal, preserve motor feet offset
-        const auto valid=[&](Vec3 candidate){
-            const auto d=candidate-*p;
-            const world::Bounds to{volume->min+d,volume->max+d};
-            return rt.validateAuthoredMotorPassage(r.sceneId,floor,*volume,to,boarding);
-        };
-        if(!valid(target)){
-            // The motor may stop within its arrival tolerance. Preserve
-            // the actual tangent coordinate for a straight normal-axis
-            // crossing, not a diagonal or a snapped Transform. Larger
-            // misalignments still require explicit motor repositioning.
-            const auto epsilon=Real::fromRatio(5,1000);
-            auto alongZ=target;alongZ.x=p->x;
-            auto alongX=target;alongX.z=p->z;
-            if(fxAbs(target.x-p->x)<=epsilon&&valid(alongZ))target=alongZ;
-            else if(fxAbs(target.z-p->z)<=epsilon&&valid(alongX))target=alongX;
-            else return false;
-        }
-        r.crossingFrom=*volume;r.crossingTarget=target;r.crossing=true;
-        return true;
-    };
-    if(r.epoch!=rt.commandEpoch()){
-        // Recovery discarded transient reservations. Do not lose a rider.
-        // Partial threshold crossing cannot be safely resumed without a
-        // motor-specific recovery decision; retain state and fail closed.
-        if(r.crossing){
-            // Preserve a reservation if the original source landing is
-            // still open. Never issue another call to resolve a crossing.
-            if(!riding()&&rt.authoredLandingReady(r.sceneId,r.fromFloor))
-                (void)rt.enqueueAuthoredTrip(r.sceneId,actor,r.fromFloor,r.toFloor);
-            blocked("Restore interrupted threshold traversal; motor reconciliation required");return;
-        }
-        r.epoch=rt.commandEpoch();r.path.clear();r.waypoint=0;r.navRevision=0;
-        if(riding())r.phase=Phase::Ride;
-        else if(r.phase==Phase::WalkGoal)r.phase=Phase::WalkGoal;
-        else if(r.phase==Phase::Ride||r.phase==Phase::Exit||r.phase==Phase::FinishExit){
-            blocked("Restored rider binding missing");return;
-        }else r.phase=Phase::Approach;
-    }
-    switch(r.phase){
-      case Phase::Approach:
-        if(follow(r.fromLanding))r.phase=Phase::Wait;
-        break;
-      case Phase::Wait:{
-        stop();
-        const auto p=rt.authoredTripPhase(r.sceneId,actor);
-        if(p==Trip::Unavailable){
-            (void)rt.enqueueAuthoredTrip(r.sceneId,actor,r.fromFloor,r.toFloor);
-        }else if(p==Trip::EnterCabin)r.phase=Phase::Enter;
-        break;
-      }
-      case Phase::Enter:
-        if(!rt.authoredLandingReady(r.sceneId,r.fromFloor)||
-           rt.authoredTripPhase(r.sceneId,actor)!=Trip::EnterCabin){stop();break;}
-        if(!r.crossing&&!prepareCrossing(r.cabinEntry,r.fromFloor,true)){stop();break;}
-        if(move(r.crossingTarget,BuildingAgentMoveKind::LiftThreshold)&&
-           rt.boardAuthoredLift(r.sceneId,actor)){
-            r.crossing=false;r.phase=Phase::Ride;
-        }
-        break;
-      case Phase::Ride:
-        stop();
-        if(!riding()){blocked("Lost authored rider binding");break;}
-        if(rt.authoredLandingReady(r.sceneId,r.toFloor))r.phase=Phase::Exit;
-        else if(rt.authoredLandingReady(r.sceneId,r.fromFloor))
-            (void)rt.requestAuthoredLiftDestination(r.sceneId,actor,r.toFloor);
-        break;
-      case Phase::Exit:
-        if(!riding()||!rt.authoredLandingReady(r.sceneId,r.toFloor)){stop();break;}
-        if(!r.crossing&&!prepareCrossing(r.toLanding,r.toFloor,false)){stop();break;}
-        if(move(r.crossingTarget,BuildingAgentMoveKind::LiftThreshold))r.phase=Phase::FinishExit;
-        break;
-      case Phase::FinishExit:{
-        stop();
-        if(!riding()){blocked("Missing rider before supported exit");break;}
-        const auto live=lease(sim,actor);
-        if(live&&rt.exitAuthoredLift(r.sceneId,actor,r.toFloor,r.crossingFrom,live->first,live->second)){
-            r.crossing=false;r.phase=Phase::WalkGoal;
-            r.path.clear();r.waypoint=0;r.navRevision=0;
-        }
-        break;
-      }
-      case Phase::WalkGoal:
-        if(follow(r.goal)){stop();r.phase=Phase::Arrived;}
-        break;
-      default:break;
-    }
+    rules::stepRider(row,rules::asker(ask));
+    r.phase=Phase(row[0]);r.waypoint=uint32_t(row[1]);r.navRevision=uint64_t(row[3]);r.epoch=uint64_t(row[4]);r.crossing=row[5]!=0;
+    if(!row[2])r.path.clear();
+    if(row[6])r.error=rules::riderFault(row[6]);
 }
 inline bool installAuthoredBuildingAgentNavigation(Simulation& sim,
          std::weak_ptr<BuildingWorldRuntime> runtime,BuildingAgentMotor motor,
