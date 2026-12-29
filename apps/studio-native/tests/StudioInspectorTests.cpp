@@ -110,10 +110,10 @@ void project(const std::filesystem::path& dir, const char* genre, const std::str
     std::ofstream(dir / "materials.json") << R"({"steel":{"metallic":1},"wood":{"roughness":0.9}})";
     std::ofstream(dir / "fx" / "graphs" / "spark.vfx.json") << R"({"version":2,"instanceParameters":{"heat":{"default":0.5,"min":0,"max":2},"size":{"default":1,"min":0.1,"max":4}}})";
     std::ofstream(dir / "game.json") << "{\"name\":\"Inspector\",\"module\":\"" << genre << "\",\"maps\":[{\"file\":\"maps/map.json\"}]}";
-    std::ofstream(dir / "rules.json") << R"({"actor":{},"types":{
+    std::ofstream(dir / "rules.json") << R"({"actor":{},"resources":{"ore":{}},"types":{
         "unit":{"health":{"max":100},"view":{"shape":"tank"}},
         "house":{"structure":{"footprint":[2,2]},"view":{"model":"content/a.glb","materials":{"body":"wood","roof":"steel"}}},
-        "mine":{"structure":{"footprint":[2,2]},"resourceNode":{"amount":5}},
+        "mine":{"structure":{"footprint":[2,2]},"resourceNode":{"resource":"ore","amount":5}},
         "tree":{"view":{"model":[{"file":"content/b.obj"},"content/a.glb"]}},
         "rock":{"structure":false,"view":{"model":["content/a.glb"]}}}})";
     std::ofstream(dir / "maps" / "map.json") << map;
@@ -178,7 +178,7 @@ int main(int argc, char** argv) {
             }
         }
     }
-    const bool same = digest == WANTED;
+    const bool same = digest == 0x2e3ade11697dd5efull;
     std::printf("inspector: %s, %d answers, %d changes of the look, digest %016llx\n", same ? "OK" : "DIFFERENT", shown, looks, static_cast<unsigned long long>(digest));
     return same ? 0 : 1;
 }

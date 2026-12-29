@@ -40,7 +40,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Journal of MARKUP about work given to agents: records, addresses, what may be added or taken away | `apps/editor/fledge/agent_runs.fdg` | `apps/studio-native/StudioMarkupAgentJournal.h` (rest: files) |
 | Status of the network of a Place group from the files of its player | `apps/editor/fledge/place_samples.fdg` | `apps/studio-native/StudioPlaceGroup.h` (rest: the process and its files) |
 | Check of a map: objects, players, buildings that stand in each other | `apps/editor/fledge/map_check.fdg` | `apps/editor/core/MapDoc.cpp` (rest: slopes, the trial load) |
-| Areas and handles of world processes that Studio drags | `apps/editor/fledge/area_edit.fdg` | `apps/studio-native/StudioWorldProcessesEditing.h` (rest: which handles an object has) |
+| Areas and handles of world processes that Studio drags | `apps/editor/fledge/area_edit.fdg` | now called by `process_drag.fdg` |
 | Single controls of a UI kit: parts, sheet, styles | `apps/editor/fledge/ui_controls.fdg` (uses `engine/fledge/ui_patch.fdg`) | `tools/art2d/UiControls.cpp` |
 | The sheet of a whole UI kit: places, styles, drawn and painted kits | `apps/editor/fledge/ui_sheet.fdg` | `tools/art2d/{UiSprites,UiPaint}.cpp` |
 | Moves of files in Studio that can be taken back: allowed paths, where a file ends up, the states of a chain of moves | `apps/editor/fledge/asset_moves.fdg` | `apps/studio-native/StudioAssetTransfers.cpp`, `StudioMoveJournal.h` (rest of them: files, journals, reviews) |
@@ -83,6 +83,11 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | A device and the bridge to an agent (docs/agent-bridge.md): pairing codes, addresses, requests, answers, signatures of proposals, help after failures | `engine/fledge/agent_link.fdg` | `engine/agent_bridge/{DeviceClient,ProposalAuth}.h` (rest of them: state, sending) |
 | Store, ads, analytics, achievements, notifications, links and consent of a game: the texts for their plugins, reading of the answers, the products, links | `engine/fledge/service_text.fdg` | `engine/services/{Store,Ads,Analytics,Social,Push,Links,Consent,Privacy}.cpp` (rest of them: state, calling back) |
 | Plugins that play a store, ads and the other services on a computer | `engine/fledge/service_mocks.fdg` | `engine/services/{MockPlugins,MockClientPlugins}.cpp` |
+| What a page of Studio may set: light of a map, lights, materials, MACRO, rigs of faces, looks of people | `apps/editor/fledge/studio_forms.fdg` | `apps/studio-native/{StudioLightingValidation,StudioMaterialValidation,StudioMacroMaterialPatch,StudioFacialRigDocument,StudioHumanLookDocument,StudioActorLightingDocument}.h` (rest of them: files, calls) |
+| The window of reports from devices | `apps/editor/fledge/studio_telemetry.fdg` | `apps/studio-native/StudioTelemetry.cpp` (rest of it: the socket, threads) |
+| World Processes of a map: components, their fields, bounds, usual values, links | `engine/fledge/process_forms.fdg` | `libraries/include/nemilib/world/{WorldProcesses*Authoring,WorldProcessesExtendedLinks,GranularDocument}.h` (rest of them: components of the ECS) |
+| The inspector of an object in Studio, components that it can get, its mesh and materials | `apps/editor/fledge/studio_inspector.fdg` | `StudioSession.cpp` (`entityFacts` says what the engine knows of the object) |
+| Marks over the scene: World Processes of a map and of a running game, the graph of a building, curves; handles of World Processes and their drag | `apps/editor/fledge/{scene_marks,process_drag}.fdg` | `StudioWorldProcessesGizmos.h`, `StudioWorldProcessesEditing.h`, `StudioHost.cpp`; the way there is `StudioSceneMarks.h` |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |
 | Rooms of a building for Studio: checks, floors, links, ways from room to room | `apps/editor/fledge/building_rooms.fdg` (package `graphs`) | C++ of `apps/studio-native/StudioBuildingTopology.h` |
 | Records of MARKUP's history: their bytes, names and summary | `apps/editor/fledge/markup_records.fdg` | C++ of `apps/studio-native/StudioMarkupHistory.h` (rest of it: files) |
@@ -142,3 +147,21 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - A broken `audio.json` is told before a sound is made, not after.
 - A folder of a voice with a way out written with `\` is refused; before, only `/` was looked at.
 - When the script that makes the lines fails, the answer has the text of the script itself.
+- Sides of tiles of MACRO keep 9 decimals, before 12. A request with several faults may name another of them than before; the rules for
+  materials, lights and rigs share their messages.
+- The inspector shows the real bounds of every field of World Processes. Before, fields without a rule of their own had the largest mass
+  of a gas cell as the highest value, which the check then refused.
+- The mark of a World Process follows the numbers of a map with less than one pixel of difference; a group of areas with a member that may not be scaled shows no preview of a part of it.
+
+## Slower than the code before
+
+To be made faster before 6.0.0, measured on one core of an x86-64 server.
+
+| What | Before | Now | Why |
+| --- | --- | --- | --- |
+| One World Process of a map, checked and read (`process_forms.fdg`) | 1.8 us | 8 us | The table of components is read for each call |
+| One camera of a private preview, checked (`studio_preview.fdg`) | 0.32 us | 2.0 us | JSON goes to Fledge as text and back |
+| One sample of the hand over a preview, checked | 0.48 us | 3.3 us | The same |
+| Layers over the scene, one change (`studio_layers.fdg`) | 0.25 us | 0.93 us | The same |
+| Names of files in 20 MB of texts (`asset_names.fdg`) | 55 ms | 78 ms | Byte by byte instead of `memchr` |
+| One name looked for in 20 MB of texts | 5.8 ms | 16 ms | The same |
