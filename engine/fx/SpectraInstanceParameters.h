@@ -21,7 +21,7 @@ struct InstanceParameterDef {
 };
 using InstanceParameterTable=std::map<std::string,InstanceParameterDef>;
 
-// Both in engine/fledge/EffectGraph.cpp. `output` stays as it is if the table is wrong.
+// Both in engine/fx/fledge/EffectGraph.cpp. `output` stays as it is if the table is wrong.
 bool instanceParameterNameOk(std::string_view name);
 bool loadInstanceParameterTable(const Json& source, InstanceParameterTable& output, std::vector<std::string>& errors);
 inline bool checkInstanceParameterValue(const InstanceParameterDef& def,float value) {

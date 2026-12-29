@@ -3,7 +3,7 @@
 // The work is engine/fledge/tree_mesh.fdg and tree_curves.fdg.
 // GPU resources, shaders, LOD impostor baking and RHI uploads belong to adapters.
 #pragma once
-#include "engine/fledge/TreeMesh.h"
+#include "engine/world/fledge/TreeMesh.h"
 #include "engine/world/TerraWeaveArbor.h"
 #include <algorithm>
 #include <array>

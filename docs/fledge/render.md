@@ -70,7 +70,7 @@ points from 9800 triangles 384 / 304, their tree 3.1 / 11; 2000 questions to 200
 
 ## Textures
 
-`engine/render/TextureCodec.h`, `DdsTexture.h` and `TextureBcEncode.h` declare the functions, `engine/fledge/TextureFiles.cpp` and
+`engine/render/TextureCodec.h`, `DdsTexture.h` and `TextureBcEncode.h` declare the functions, `engine/render/fledge/TextureFiles.cpp` and
 `TexturePack.cpp` call the Fledge code. A picture is unpacked in one call (`decodePicture`); a call for one block (`decodeBlock`) costs
 1 µs, so do not call it for each block of a picture.
 

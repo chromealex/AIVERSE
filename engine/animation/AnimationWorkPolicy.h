@@ -1,7 +1,7 @@
 // MotionWeave work-cost heuristics and deterministic chunk boundaries.
 // Only presentation work is scheduled; never modifies simulation state.
 #pragma once
-#include "engine/fledge/PoseChange.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include "engine/render/AnimationGraph.h"
 #include <algorithm>
 #include <cmath>

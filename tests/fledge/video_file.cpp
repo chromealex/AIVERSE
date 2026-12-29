@@ -1,4 +1,4 @@
-// Movies and the records of their codecs (engine/fledge/MovieFile.cpp, VideoCodecConfig.cpp). The digest is that of the C++ that the
+// Movies and the records of their codecs (engine/video/fledge/MovieFile.cpp, VideoCodecConfig.cpp). The digest is that of the C++ that the
 // Fledge code took the place of.
 #include "engine/video/CodecConfig.h"
 #include "engine/video/Mp4.h"

@@ -1,5 +1,5 @@
 // Colours, stretched pictures, touches and the screen reader of the interface, and the forms of particles, over the Fledge code
-// (engine/fledge/Interface.cpp, ParticleShapes.cpp). The recorded numbers are those of the C++ that it took the place of.
+// (engine/ui/fledge/Interface.cpp, ParticleShapes.cpp). The recorded numbers are those of the C++ that it took the place of.
 #include "engine/fledge/ParticleShapes.h"
 #include "engine/ui/UiColor.h"
 #include "engine/ui/UiPatch.h"

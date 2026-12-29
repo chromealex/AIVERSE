@@ -20,12 +20,6 @@ struct Put {
 };
 template <class T> T take(const int64_t*& at) { return T(*at++); }
 template <> bool take<bool>(const int64_t*& at) { return *at++ != 0; }
-std::vector<uint32_t> takeAll(const int64_t*& at) {
-    const size_t n = take<size_t>(at);
-    const std::vector<uint32_t> out(at, at + n);
-    at += n;
-    return out;
-}
 
 // The rows of card_game.fdg: `read` and `put` there.
 Row& rowOf(const CardGameState& s) {
