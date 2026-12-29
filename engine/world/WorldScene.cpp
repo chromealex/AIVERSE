@@ -11,6 +11,7 @@
 #include "engine/world/NereidWaterManifest.h"
 #include "engine/world/NereidCascadeManifest.h"
 #include "engine/world/NereidConfluenceManifest.h"
+#include "engine/world/fledge/WorldTiles.h"
 #include <algorithm>
 #include <cmath>
 #include <mutex>
@@ -47,9 +48,10 @@ std::unique_ptr<render::Model> terrainModel(const ChunkCollision& collision,cons
     const float uOffset=float(fromQ16(q16((origin.x*uv))%kQ16One).toDouble());
     const float vOffset=float(fromQ16(q16((origin.z*uv))%kQ16One).toDouble());
     render::Node node;node.mesh=0;model->nodes.push_back(node);model->meshes.emplace_back();
+    model->vertices.reserve(3*count);
     for(size_t i=collision.triangles.size()-count;i<collision.triangles.size();++i){const auto& t=collision.triangles[i];
-        auto a=visual(t.a),b=visual(t.b),c=visual(t.c);auto normal=render::normalize(render::cross(b-a,c-a));
-        for(auto p:{a,b,c}){render::ModelVertex v;v.pos=p;v.nrm=normal;v.uv={p.x*uvScale+uOffset,p.z*uvScale+vOffset};model->indices.push_back(uint32_t(model->vertices.size()));model->vertices.push_back(v);}}
+        for(auto p:{t.a,t.b,t.c}){render::ModelVertex v;v.pos=visual(p);model->indices.push_back(uint32_t(model->vertices.size()));model->vertices.push_back(v);}}
+    fledge::groundMesh(model->vertices,uvScale,uOffset,vOffset);
     render::Primitive p;p.indexCount=uint32_t(model->indices.size());p.vertexCount=uint32_t(model->vertices.size());model->meshes[0].primitives.push_back(p);model->finalize();return model;
 }
 }
@@ -189,13 +191,7 @@ void WorldScene::setVegetationTerrainSnapshot(
         std::vector<terraweave::RectCm> edited) {
     if(edited.size()>128u)
         throw std::length_error("TerraWeave terrain snapshot edit budget");
-    for(const auto& r:edited)
-        if(r.minX>=r.maxX || r.minZ>=r.maxZ ||
-           r.minX<-terraweave::kWorldLimitCm ||
-           r.minZ<-terraweave::kWorldLimitCm ||
-           r.maxX>terraweave::kWorldLimitCm ||
-           r.maxZ>terraweave::kWorldLimitCm)
-            throw std::invalid_argument("TerraWeave invalid terrain edit bounds");
+    if(!fledge::goodAreas(edited))throw std::invalid_argument("TerraWeave invalid terrain edit bounds");
     if(soil==vegetationTerrain_ && edited.empty())return;
     vegetationTerrain_=std::move(soil);
     vegetationTerrainEdited_=std::move(edited);
@@ -222,32 +218,10 @@ void WorldScene::setVegetationClearings(
         std::vector<terraweave::RectCm> clearings) {
     if(clearings.size()>4096)
         throw std::length_error("TerraWeave forest clearing budget");
-    for(const auto& r:clearings) {
-        if(r.minX>=r.maxX || r.minZ>=r.maxZ ||
-           r.minX<-terraweave::kWorldLimitCm ||
-           r.minZ<-terraweave::kWorldLimitCm ||
-           r.maxX>terraweave::kWorldLimitCm ||
-           r.maxZ>terraweave::kWorldLimitCm)
-            throw std::invalid_argument("TerraWeave forest clearing rectangle");
-    }
-    const auto less=[](const terraweave::RectCm& a,
-                       const terraweave::RectCm& b) {
-        if(a.minZ!=b.minZ)return a.minZ<b.minZ;
-        if(a.minX!=b.minX)return a.minX<b.minX;
-        if(a.maxZ!=b.maxZ)return a.maxZ<b.maxZ;
-        return a.maxX<b.maxX;
-    };
-    const auto same=[](const terraweave::RectCm& a,
-                       const terraweave::RectCm& b) {
-        return a.minX==b.minX && a.minZ==b.minZ &&
-               a.maxX==b.maxX && a.maxZ==b.maxZ;
-    };
-    std::sort(clearings.begin(),clearings.end(),less);
-    clearings.erase(std::unique(clearings.begin(),clearings.end(),same),
-                    clearings.end());
-    if(clearings.size()==vegetationClearings_.size() &&
-       std::equal(clearings.begin(),clearings.end(),
-                  vegetationClearings_.begin(),same))return;
+    if(!fledge::goodAreas(clearings))throw std::invalid_argument("TerraWeave forest clearing rectangle");
+    clearings=fledge::tidyAreas(clearings);
+    if(std::equal(clearings.begin(),clearings.end(),vegetationClearings_.begin(),vegetationClearings_.end(),
+        [](const auto& a,const auto& b){return a.minX==b.minX&&a.minZ==b.minZ&&a.maxX==b.maxX&&a.maxZ==b.maxZ;}))return;
     if(!vegetationClearingsDirty_)
         previousVegetationClearings_=vegetationClearings_;
     vegetationClearings_=std::move(clearings);
@@ -405,11 +379,7 @@ std::shared_ptr<WorldScene::Prepared> WorldScene::prepare(Cell cell,const AssetR
     auto out=std::make_shared<Prepared>();size_t bytes=4096;
     if(terraForest_ || terraHorizon_){
         out->terrainResolution=uint32_t(collision.terrain.resolution);
-        out->terrainHeightsCm.reserve(collision.terrain.heights.size());
-        for(const Real& height:collision.terrain.heights){
-            out->terrainHeightsCm.push_back(
-                static_cast<int32_t>(std::llround(height.toDouble()*100.0)));
-        }
+        out->terrainHeightsCm=fledge::heightsCm(collision.terrain.heights);
         out->placementBoxes=collision.boxes;
         // Authored source snapshots are resident CPU data only in explicit
         // forest-enabled worlds; charge them to the chunk reservation.
@@ -445,7 +415,9 @@ std::shared_ptr<WorldScene::Prepared> WorldScene::prepare(Cell cell,const AssetR
             if(!indices.contains(file)){
                 bool missing=false;
                 auto checked=[&](const std::string& path,std::string& bytes){
-                    const bool optional=(path==file+".lmuv" || path==file+".clips.json") && !assets_.hashes.contains(path);
+                    // Files a model may have next to it (loadModel): one that the manifest does not name is not there.
+                    const bool beside=path==file+".lmuv"||path==file+".clips.json"||path==file+".batching.json"||path==file+".wind.json";
+                    const bool optional=beside&&!assets_.hashes.contains(path);
                     if(optional)return false;
                     bool ok=reader(path,bytes);missing|=!ok;return ok;
                 };
@@ -460,14 +432,10 @@ std::shared_ptr<WorldScene::Prepared> WorldScene::prepare(Cell cell,const AssetR
             auto scale=instance.has("scale")?visual(worldVector(instance["scale"],100_fx)):render::float3{1,1,1};
             if(scale.x<=0||scale.y<=0||scale.z<=0)throw JsonError("world.mesh: scale must be positive");
             auto rotation=instance.has("rotation")?visual(worldVector(instance["rotation"],360_fx)):render::float3{};
-            constexpr float deg=.0174532925199433f;
-            auto transform=render::mat4::translate(position)*render::mat4::rotateY(rotation.y*deg)*render::mat4::rotateX(rotation.x*deg)*render::mat4::rotateZ(rotation.z*deg)*render::mat4::scale(scale);
             const auto& model=*out->models[indices.at(file)];
-            for(int corner=0;corner<8;++corner){auto a=model.boundsMin,b=model.boundsMax;
-                auto p=transform.transformPoint({corner&1?b.x:a.x,corner&2?b.y:a.y,corner&4?b.z:a.z});
-                if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||p.x<-overhang_||p.z<-overhang_||p.x>assets_.cellSize+overhang_||p.z>assets_.cellSize+overhang_||std::abs(p.y)>10000)
-                    throw JsonError("world.mesh: transformed bounds must fit owning X/Z cell");
-            }
+            const auto transform=fledge::placedModel(position,rotation,scale);
+            if(!fledge::staysOnTile(transform,model.boundsMin,model.boundsMax,float(assets_.cellSize),overhang_))
+                throw JsonError("world.mesh: transformed bounds must fit owning X/Z cell");
             out->instances.push_back({indices.at(file),transform});
         }
     }
@@ -621,15 +589,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
     bool landscapeChanged=false;
     std::vector<terraweave::RectCm> editedLandscape;
     const auto markLandscapeCell=[&](Cell cell) {
-        const int64_t span=int64_t(assets_.cellSize)*100;
-        const int64_t minX=int64_t(cell.x)*span;
-        const int64_t minZ=int64_t(cell.z)*span;
-        const int64_t maxX=minX+span,maxZ=minZ+span;
-        const int64_t limit=terraweave::kWorldLimitCm;
-        if(maxX<=-limit||maxZ<=-limit||minX>=limit||minZ>=limit)return;
-        editedLandscape.push_back({
-            std::max(minX,-limit),std::max(minZ,-limit),
-            std::min(maxX,limit),std::min(maxZ,limit)});
+        for(const auto& r:fledge::tileArea(cell,assets_.cellSize))editedLandscape.push_back(r);
     };
     std::vector<StreamObserver> interests;for(auto p:observers)interests.push_back({assets_.cell(p),radius});
     stream_->update(interests,{},4,2,[&](Cell cell,const AsyncChunkStream::Payload& payload){
@@ -729,18 +689,10 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
                     // Never query mutable gameplay soil from a render worker.
                     const int64_t baseX=int64_t(cell.x)*assets_.cellSize*100;
                     const int64_t baseZ=int64_t(cell.z)*assets_.cellSize*100;
-                    const int64_t den=int64_t(tile.resolution)-1;
-                    const auto roundedCm=[](Real v)->int64_t{
-                        const int64_t n=q16(v)*100;
-                        return n>=0 ? (n+kQ16One/2)/kQ16One :
-                                      (n-kQ16One/2)/kQ16One;
-                    };
+                    const auto steps=fledge::tileCornersCm(assets_.cellSize,tile.resolution);
                     for(uint32_t z=0;z<tile.resolution;++z)
                         for(uint32_t x=0;x<tile.resolution;++x){
-                            const auto sx=baseX+roundedCm(Real::fromRatio(
-                                int64_t(x)*assets_.cellSize,den));
-                            const auto sz=baseZ+roundedCm(Real::fromRatio(
-                                int64_t(z)*assets_.cellSize,den));
+                            const auto sx=baseX+steps[x],sz=baseZ+steps[z];
                             const int64_t limit=terraweave::kWorldLimitCm-
                                 vegetationTerrain_->spacingCm();
                             if(sx<=-limit || sz<=-limit ||
@@ -755,29 +707,9 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
             }
             const int64_t baseX=int64_t(cell.x)*assets_.cellSize*100;
             const int64_t baseZ=int64_t(cell.z)*assets_.cellSize*100;
-            for(const Bounds& box:prepared->placementBoxes){
-                const int64_t x0=baseX+static_cast<int64_t>(
-                    std::floor(box.min.x.toDouble()*100.0));
-                const int64_t x1=baseX+static_cast<int64_t>(
-                    std::ceil(box.max.x.toDouble()*100.0));
-                const int64_t z0=baseZ+static_cast<int64_t>(
-                    std::floor(box.min.z.toDouble()*100.0));
-                const int64_t z1=baseZ+static_cast<int64_t>(
-                    std::ceil(box.max.z.toDouble()*100.0));
-                if(x1<=-terraweave::kWorldLimitCm ||
-                   x0>=terraweave::kWorldLimitCm ||
-                   z1<=-terraweave::kWorldLimitCm ||
-                   z0>=terraweave::kWorldLimitCm)continue;
-                const terraweave::RectCm footprint{
-                    std::max(x0,-terraweave::kWorldLimitCm),
-                    std::max(z0,-terraweave::kWorldLimitCm),
-                    std::min(x1,terraweave::kWorldLimitCm),
-                    std::min(z1,terraweave::kWorldLimitCm)};
-                if(footprint.maxX>footprint.minX &&
-                   footprint.maxZ>footprint.minZ){
-                    mutableMask->addBuilding(footprint);
-                    ++boxes;
-                }
+            for(const auto& footprint:fledge::coveredGround(prepared->placementBoxes,baseX,baseZ)){
+                mutableMask->addBuilding(footprint);
+                ++boxes;
             }
         }
         }
@@ -945,6 +877,13 @@ bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
     return completeRigidCoverage(primitiveBudget,region,origin,originCellSize,primitiveCount,false);
 }
 
+// Every authored cell in the order of the manifest, and whether it is resident.
+std::vector<std::pair<Cell,bool>> WorldScene::regionCells()const{
+    std::vector<std::pair<Cell,bool>> out;
+    for(const auto& [cell,asset]:assets_.chunks){(void)asset;out.emplace_back(cell,resident_.contains(cell));}
+    return out;
+}
+
 bool WorldScene::completeRigidCoverage(uint32_t primitiveBudget,
         const render::hybrid::HybridAoReceiverRegion& region,
         Cell origin,int originCellSize,uint32_t* primitiveCount,bool allowFiniteForest,bool allowHorizon)const {
@@ -976,22 +915,7 @@ bool WorldScene::completeRigidCoverage(uint32_t primitiveBudget,
         const double minZ=double(region.bounds[1])+oz-support;
         const double maxX=double(region.bounds[2])+ox+support;
         const double maxZ=double(region.bounds[3])+oz+support;
-        // The asset map is ordered by X/Y/Z. Include touching cells and one
-        // conservative lower cell; do not enumerate absent grid coordinates.
-        const double size=assets_.cellSize;
-        const auto firstX=int32_t(std::clamp(std::floor(minX/size)-1.0,
-                            double(INT32_MIN),double(INT32_MAX)));
-        bool relevant=false;
-        for(auto it=assets_.chunks.lower_bound({firstX,0,INT32_MIN});
-            it!=assets_.chunks.end();++it){
-            const auto cell=it->first;
-            const double x=double(cell.x)*size,z=double(cell.z)*size;
-            if(x>maxX)break;
-            if(x+size<minX||z>maxZ||z+size<minZ)continue;
-            relevant=true;
-            if(!resident_.contains(cell))return false;
-        }
-        if(!relevant)return false;
+        if(!fledge::regionThere(regionCells(),assets_.cellSize,minX,minZ,maxX,maxZ))return false;
     }
     // These optional presentation producers have independent coverage and
     // deformation rules. Residency alone cannot certify their geometry.
