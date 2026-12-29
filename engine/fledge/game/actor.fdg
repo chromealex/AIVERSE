@@ -8,6 +8,7 @@ use game/actor_houses
 use game/actor_modes
 use game/actor_people
 use game/actor_play
+use game/actor_regions
 use game/actor_rules
 use game/actor_shots
 use game/actor_standing
@@ -58,9 +59,9 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	let h = host.Host {
 		g, rules: r, flights: map(r.weapons, w => _flight(w.flight)), content: 0, whole: [], guns: [], numbers: [], gun: [], ladders: [], sites: [],
 		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), nobody: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
-		shots: pools.pool(host.empty_shot), things: pools.pool(_nothing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
+		shots: pools.pool(host.empty_shot), things: pools.pool(host.blank_thing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
 		round4: array(16, 0), round1: array(64, 0), hurt_by: [], hurt_with: [], solids: world_solids.solids(32, num.zero()), made: [0], houses: [], soft: {}, first_things: [],
-		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, modes: none, pace: array(6, 0)
+		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, modes: none, regions: none, pace: array(6, 0)
 	}
 	h.round1[m.S_CARRIER] = 1
 	let b = actor_rules.book(map_text)?
@@ -87,15 +88,15 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	_standing(h, b)?
 	if len(r.gear)>0 { for _ in 0..count { push(h.gear, actor_gear.bare()) } }
 	actor_vehicles.begin(h, b)?
+	let all = actor_rules.book(rules_text)?
+	actor_vehicles.begin_race(h, all, b)?
 	actor_bots.begin(h)?
-	actor_vehicles.begin_race(h, actor_rules.book(rules_text)?, b)?
+	actor_regions.begin(h, all)?
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
 	h.content = _content(rules_text, map_text)?
 	return h
 }
-
-fn _nothing() -> host.Lying = host.Lying { id: 0, pos: vec.new_v3(), kind: 0, count: 1, ammo: 0, reserve: 0, extras: 0 }
 
 // The rules of the map go before those of the match.
 fn _standing(h: host.Host, b: rules.Book[num.Num]) -> ! {
@@ -285,7 +286,16 @@ fn command(h: host.Host, slot: int, sequence: long, a: [long]) {
 
 // ---- a tick: buildings of the grid, programmed shots, other shots, people ----
 
+// Before the keys of a tick are given to `command`.
+fn ready(h: host.Host) { actor_regions.ready(h) }
+
 fn tick(h: host.Host) {
+	actor_regions.begin_tick(h)
+	_play(h)
+	actor_regions.sync(h)
+}
+
+fn _play(h: host.Host) {
 	actor_bots.new_tick(h)
 	if h.shared!=none { _buildings(h) }
 	if h.state[1]==0 { actor_shots.tick(h) }
@@ -357,7 +367,10 @@ fn _beside(h: host.Host, k: int) {
 	if len(boxes)==0 { return }
 	let at = [pos.x, pos.y, pos.z]
 	let taken: fn() -> bool = () => host.blocked(h, host.body_low(h, actor_people.three(at, 0))+skin, host.body_high(h, actor_people.three(at, 0), height))
-	if people_places.free_side(at, [low.x, low.y, low.z, high.x, high.y, high.z], boxes, h.rules.motor.radius, taken) { actor_people.set_pos(p, k, actor_people.three(at, 0)) }
+	if people_places.free_side(at, [low.x, low.y, low.z, high.x, high.y, high.z], boxes, h.rules.motor.radius, taken) {
+		actor_people.set_pos(p, k, actor_people.three(at, 0))
+		actor_regions.person_moved(h, k)
+	}
 }
 
 // ---- what a grid asks about its people ----

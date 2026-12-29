@@ -5,6 +5,7 @@ use archive
 use chances
 use game/actor_host as host
 use game/actor_people
+use game/actor_regions
 use game/actor_play
 use game/actor_rules
 use game/chance
@@ -251,6 +252,7 @@ fn skydive(h: host.Host, k: int) -> bool {
 		for i in 0..4 { s.divers[d+i] = own[i] }
 		for i in 0..6 { s.divers_r[6*(k-1)+i] = body[i] }
 		actor_people.set_pos(p, k, actor_people.three(body, 0))
+		actor_regions.person_moved(h, k)
 		actor_people.set_velocity(p, k, actor_people.three(body, 3)*num.of(h.rules.rate))
 		p.body[m.BODY*(k-1)+m.YAW] = actor_people.key_yaw(p, k)
 		p.body[m.BODY*(k-1)+m.PITCH] = actor_people.key_pitch(p, k)
