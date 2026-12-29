@@ -1,5 +1,4 @@
 #include "ModelingOps.h"
-#include "ModelingImageOps.h"
 #include "ShellCommand.h"
 #include "Workspace.h"
 #include "ProjectAssetWriteLock.h"
@@ -382,7 +381,7 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 
 // ================================================================= workspace
 
-Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerFledgeOps(*this, "geometry"); registerFledgeOps(*this, "proxies"); registerModelingOps(*this); registerModelingImageOps(*this); animationPreviews = std::make_shared<AnimationPreviewSessions>(); registerFledgeOps(*this, "animation");
+Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerFledgeOps(*this, "geometry"); registerFledgeOps(*this, "proxies"); registerModelingOps(*this); animationPreviews = std::make_shared<AnimationPreviewSessions>(); registerFledgeOps(*this, "animation");
 #if NEMI_MOTION_DIRECTOR
     registerMotionDirectorOps(*this); registerFledgeOps(*this, "motion");   // 4.1.0 preview
 #endif

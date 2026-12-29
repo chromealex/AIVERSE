@@ -1639,7 +1639,8 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
-                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp)
+                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
+                                 engine/fx/fledge/EntityEffects.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
@@ -6021,7 +6022,7 @@ if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
 endif()
 
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/ModelingOps.cpp apps/editor/core/ModelingImageOps.cpp apps/editor/core/ModelingGeneratorOps.cpp apps/editor/core/StudioPlugin.cpp apps/editor/core/PreviewEncoding.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/ModelingOps.cpp apps/editor/core/ModelPartOps.cpp apps/editor/core/StudioPlugin.cpp apps/editor/core/PreviewEncoding.cpp)
     if(NEMI_MOTION_DIRECTOR)   # motion_* operations (Motion Director, 4.1.0)
         target_sources(nemi_editor_core PRIVATE apps/editor/core/MotionDirectorOps.cpp)
         target_compile_definitions(nemi_editor_core PRIVATE NEMI_MOTION_DIRECTOR=1)
@@ -6501,9 +6502,6 @@ endif()
 # modeling_pack_* in the editor core, publication through tools/pkg/publish_package.py.
 if(TARGET nemi_modeling)
     target_sources(nemi_modeling PRIVATE libraries/modeling/AssetPack.cpp)
-endif()
-if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/ModelingPackOps.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     add_executable(nemi_modeling_pack_tests tests/modeling/asset_pack.cpp)
