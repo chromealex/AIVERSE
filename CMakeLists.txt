@@ -486,7 +486,6 @@ endif()
 add_library(nemi_engine STATIC
     engine/render/GeometryClipmap.cpp
     engine/render/GeometryClipmapCoverage.cpp
-    engine/render/LumaWeaveLights.cpp
     engine/render/ReflectionProbes.cpp
     engine/world/heat/HeatField.cpp
     engine/world/heat/HeatEcs.cpp
@@ -1145,7 +1144,7 @@ add_library(nemi_collab STATIC
     engine/collab/Relay.cpp)
 target_link_libraries(nemi_collab PUBLIC nemi_net)
 add_library(NEMI::collab ALIAS nemi_collab)
-# tools/ is not part of a game's exported sources (nemibuild exportSources): the relay is an engine-tree tool.
+# tools/ is not part of a game's exported sources (game_sources.fdg of nemibuild): the relay is an engine-tree tool.
 if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/collab/relay_main.cpp")
     # Room relay for sessions over the internet, run by the game developer on their own machine (docs/collab.md C8).
     add_executable(nemi_collab_relay tools/collab/relay_main.cpp)
@@ -1468,7 +1467,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(nemi_voice_relay_server PUBLIC nemi_fledge nemi_net)
     target_include_directories(nemi_voice_relay_server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
     add_library(NEMI::voice_relay_server ALIAS nemi_voice_relay_server)
-    # apps/voicerelay is not part of a game's exported sources (nemibuild exportSources).
+    # apps/voicerelay is not part of a game's exported sources (game_sources.fdg of nemibuild).
     if(NOT ANDROID AND NOT IOS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/voicerelay/main.cpp")
         add_executable(nemi_voice_relay_app apps/voicerelay/main.cpp)
         set_target_properties(nemi_voice_relay_app PROPERTIES OUTPUT_NAME nemi_voicerelay)
@@ -2747,7 +2746,7 @@ if(NEMI_VULKAN)
     target_link_libraries(nemi_gfx_vulkan PRIVATE nemi_glslang nemi_fledge PUBLIC ${CMAKE_DL_LIBS})
     # WebGPU web backend (docs/webgpu.md): host-only GLSL -> SPIR-V step of the offline WGSL translator.
     # Never linked into a game or the wasm; Tint (SPIR-V -> WGSL) runs after it, see tools/webgpu/.
-    # tools/ and tests/ are absent from a game's exported sources (nemibuild exportSources).
+    # tools/ and tests/ are absent from a game's exported sources (game_sources.fdg of nemibuild).
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/webgpu/glsl_webgpu_spv.cpp")
     if(NEMI_BUILD_TESTS)
         add_executable(nemi_glsl_webgpu_spv tools/webgpu/glsl_webgpu_spv.cpp)
@@ -4540,7 +4539,7 @@ if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
     else()
         add_test(NAME release_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/release/test_release.py)
     endif()
-    # A game's exported sources (nemibuild exportSources) configure on their own: every target of the root
+    # A game's exported sources (game_sources.fdg of nemibuild) configure on their own: every target of the root
     # CMakeLists.txt must have its files in the exported set or be guarded (symlinked tree: not on Windows).
     if(NOT WIN32)
         add_test(NAME export_configure COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/build/export_configure_test.py)
@@ -5788,8 +5787,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_prestige_layers_tests tests/libraries/prestige_tests.cpp)
     target_link_libraries(nemi_prestige_layers_tests PRIVATE nemi_engine NEMI::lib_prestige_layers)
     add_test(NAME prestige_layers COMMAND nemi_prestige_layers_tests)
+    include(demos/anatomy-fps-spas/Presets.cmake)
     add_executable(nemi_anatomy_damage_tests tests/libraries/anatomy_tests.cpp)
-    target_link_libraries(nemi_anatomy_damage_tests PRIVATE nemi_engine NEMI::lib_anatomy_damage)
+    target_link_libraries(nemi_anatomy_damage_tests PRIVATE nemi_engine NEMI::lib_anatomy_damage nemi_anatomy_presets)
     add_test(NAME library_anatomy_damage COMMAND nemi_anatomy_damage_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/mechanics/anatomy")
     # Isolate the Release wall-clock benchmark from other CTest workers.
     set_tests_properties(library_anatomy_damage PROPERTIES RUN_SERIAL TRUE)
@@ -6403,9 +6403,11 @@ endif()
 option(NEMI_BUILD_ANATOMY_FPS_DEMO "Build the interactive 3D SPAS-12 anatomy dismemberment FPS demo" OFF)
 if(NEMI_BUILD_ANATOMY_FPS_DEMO AND NEMI_DESKTOP)
     include(demos/anatomy-fps-spas/fledge/Library.cmake)
+    include(demos/anatomy-fps-spas/Presets.cmake)
     add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp demos/anatomy-fps-spas/Drawn.cpp)
     target_link_libraries(nemi_demo_anatomy_fps_spas PRIVATE
         nemi_anatomy_fledge
+        nemi_anatomy_presets
         nemi_runtime
         nemi_audio
         NEMI::vivid_human

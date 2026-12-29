@@ -1,11 +1,20 @@
 #include "FledgeOps.h"
 #include "BalanceOps.h"
+#include "BrandingOps.h"
+#include "BuildingBridgeOps.h"
 #include "DataOps.h"
+#include "DocumentLightIdentity.h"
 #include "FxOps.h"
+#include "HeatOps.h"
+#include "LensOps.h"
 #include "NativeBuildOps.h"
+#include "NeuralModelOps.h"
 #include "OnlineOps.h"
+#include "OverlayOps.h"
 #include "PackageTool.h"
 #include "PortOps.h"
+#include "RaidOps.h"
+#include "SoundGenOps.h"
 #include "StudioPlugin.h"
 #include "UiOps.h"
 #include "apps/editor/fledge/EditorOps.h"
@@ -95,6 +104,16 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = projectAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = fxAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = uiAnswer(what, with)) return *std::move(answer);
+    if (auto answer = soundAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = speechAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = voiceAnswer(what, with)) return *std::move(answer);
+    if (auto answer = brandingAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = neuralAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = lensAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = overlayAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = raidAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = heatAnswer(what, with)) return *std::move(answer);
+    if (auto answer = buildingAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }
 
@@ -123,21 +142,44 @@ Json namesIn(const Workspace& ws, const std::string& folder) {
     return out;
 }
 
+// Into game.json, or with "doc" as "rules" into rules.json; "checked" there: the game has to load with the new rules, and does so.
 void save(Workspace& ws, const Json& step) {
-    Json next = ws.project.manifest;
-    const std::string key = step.getStr("save");
-    if (step["value"].isNull()) next.erase(key);
-    else next.set(key, step["value"]);
-    std::swap(next, ws.project.manifest);
+    Project& project = ws.project;
+    const bool rules = step.getStr("doc") == "rules", checked = step.getBool("checked");
+    Json& document = rules ? project.rulesJson : project.manifest;
+    Json next = document;
+    const auto put = [&next](const std::string& key, const Json& value) {
+        if (value.isNull()) next.erase(key);
+        else next.set(key, value);
+    };
+    const Json &keys = step["save"], &values = step["value"];
+    if (keys.isString()) put(keys.str(), values);
+    for (size_t i = 0; i < keys.items().size(); ++i) put(keys[i].str(), values[i]);
+    if (rules && checked) game::loadRules(next);
+    std::swap(next, document);
     std::string error;
-    if (ws.project.saveManifest(&error, step.getStr("history"))) return;
-    ws.project.manifest = std::move(next);
-    throw std::runtime_error(error);
+    if (rules ? !project.saveRules(&error, step.getStr("history")) : !project.saveManifest(&error, step.getStr("history"))) {
+        document = std::move(next);
+        throw std::runtime_error(error);
+    }
+    if (rules && checked) project.reloadRules();
 }
 
 void changeMap(Workspace& ws, const Json& step) {
+    const auto put = [&step](Json& document) {
+        if (step["value"].isNull()) document.erase(step.getStr("map"));
+        else document.set(step.getStr("map"), step["value"]);
+    };
+    if (ws.map.data.worldSpace && step.has("checked")) {
+        Json document = ws.map.toJson(), with = Json::object();
+        put(document);
+        with.set("map", std::move(document));
+        const Json made = ws.call("actor_set", with, step.getStr("checked"));
+        if (made.has("error")) throw std::runtime_error(made.getStr("error"));
+        return;
+    }
     ws.map.beginEdit();
-    ws.map.data.extra.set(step.getStr("map"), step["value"]);
+    put(ws.map.data.extra);
     ws.map.touched();
 }
 
@@ -146,12 +188,25 @@ void tell(Workspace& ws, const Json& step) {
     const std::string note = step.getStr("note");
     if (note.empty()) return;
     Change change{step.has("save") || step.has("write") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, note};
-    if (step.getStr("kind") == "fx") change.kind = Change::Fx;
-    if (step.has("map")) {
+    const std::string kind = step.getStr("kind");
+    if (kind == "fx") change.kind = Change::Fx;
+    if (kind == "project") change.kind = Change::Project;
+    if (kind == "rules") change.kind = Change::Rules;
+    if (kind == "map") change.kind = Change::Map;
+    else if (step.has("map")) {
         const auto at = [&step](size_t i) { return int(step["cells"][i].integer()); };
         change = {Change::Cells, at(0), at(1), at(2), at(3), -1, note};
     }
     ws.note(std::move(change));
+}
+
+// Long texts of an answer, such as sound, do not go through an operation: they get into its result here.
+void giveKept(Json& out, const Json& where, const Json& kept) {
+    if (kept.isObject()) for (const auto& [name, text] : kept.members()) out.set(name, text);
+    if (!kept.isArray()) return;
+    Json& list = out.member(where[size_t(0)].str());
+    for (size_t i = 0; i < std::min(list.size(), kept.size()); ++i)
+        if (kept[i].isString()) list.at(i).set(where[size_t(1)].str(), kept[i]);
 }
 
 // `params` lose the texts that stay here.
@@ -169,6 +224,8 @@ Json around(Workspace& ws, const std::string& needs, Json& params, std::string& 
         } else if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
         else if (need.starts_with("names:")) out.set(need, namesIn(ws, need.substr(6)));
         else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
+        else if (need == "map.world") out.set(need, Json::fromBool(ws.map.data.worldSpace));
+        else if (need == "stamp") out.set(need, newLightStamp());
         else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
         else if (!open || need == "simulation") continue;
         else if (need.starts_with("text:")) out.set(need, projectAnswer(ws, "texts", Json::parse("[" + Json::string(need.substr(5)).dump(-1) + "]"))->items()[0]);
@@ -211,13 +268,19 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             Json asked = p;
             Json project = around(ws, needs, asked, file);
             const auto next = [&] { return fledge::editorStep(group, name, asked, project, file); };
-            Json step = next(), got = Json::array();
+            Json step = next(), got = Json::array(), kept;
             for (; step.has("ask"); step = next()) {
                 const auto& ask = step["ask"].items();
-                got.push(find(ws, ask[0].str(), ask[1], p));
+                Json answer = find(ws, ask[0].str(), ask[1], p);
+                if (answer.has("kept")) {
+                    kept = answer["kept"];
+                    answer.erase("kept");
+                }
+                got.push(std::move(answer));
                 project.set("got", got);
             }
             Json out = make(ws, step, p);
+            if (step.has("kept")) giveKept(out, step["kept"], kept);
             tell(ws, step);
             return out;
         };

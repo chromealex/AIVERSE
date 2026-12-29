@@ -58,3 +58,13 @@ fn fixed(v: f64, places: int) -> str {
 	let s = _split(v, places)
 	return (s.below ? "-" : "")+str(s.whole)+(places>0 ? _tail(s.part, places) : "")
 }
+
+// In a column: at its right or its left edge
+fn right(s: str, wide: int) -> str { return _gap(wide-len(s))+s }
+fn left(s: str, wide: int) -> str { return s+_gap(wide-len(s)) }
+
+fn _gap(n: int) -> str {
+	var out = ""
+	for _i in 0..n { out += " " }
+	return out
+}

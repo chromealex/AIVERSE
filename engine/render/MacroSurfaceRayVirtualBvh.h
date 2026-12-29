@@ -23,7 +23,6 @@ struct SurfaceRayVirtualFaceInput {
 struct SurfaceRayVirtualBounds {std::array<float,3> lo{},hi{};};
 struct SurfaceRayVirtualNode {SurfaceRayVirtualBounds bounds{};uint32_t skip=0,face=0;}; // face+1; 0 internal
 struct SurfaceRayVirtualBvh {std::array<SurfaceRayVirtualNode,maxSurfaceRayVirtualNodes> nodes{};uint32_t count=0;};
-bool validSurfaceRayVirtualBounds(const SurfaceRayVirtualBounds& b)noexcept;
 bool surfaceRayVirtualExpandedBounds(const SurfaceRayVirtualFaceInput& f,SurfaceRayVirtualBounds& out)noexcept;
 bool buildSurfaceRayVirtualBvh(std::span<const SurfaceRayVirtualBounds> faces,SurfaceRayVirtualBvh& out)noexcept;
 // Infinite-line broad phase: if ANY cross-product component excludes the

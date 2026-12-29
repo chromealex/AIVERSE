@@ -1,16 +1,9 @@
-// Extraction raids in the editor (docs/raid.md): the block lives in rules.json "raid" (a map adds / overrides
-// points and objectives in its own "raid" block; MapDoc keeps it verbatim in `extra`). MCP ops: raid_info,
-// raid_set, raid_point, raid_run. The Raid window (windows/RaidWindow.cpp) calls the same functions.
+// Extraction raids (docs/raid.md) for the operations of apps/editor/fledge/raid_ops.fdg.
 #pragma once
 #include "Workspace.h"
+#include <optional>
 
 namespace nemi::editor {
-
-void registerRaidOps(Workspace& ws);
-
-// Merged config of the open map (rules + map "raid") as JSON for tools; throws readable errors.
-Json raidInfo(const Workspace& ws);
-// Bot raid on the open map (headless, deterministic): outcome, receipts, phase timeline.
-Json raidRun(const Workspace& ws, uint64_t seed, double seconds);
-
-} // namespace nemi::editor
+// "raid.on", "raid.known" and "raid.check" with {"raid": block of the map}, "raid.run" with {"seed", "seconds", "lines"}.
+std::optional<Json> raidAnswer(const Workspace& ws, const std::string& what, const Json& with);
+}

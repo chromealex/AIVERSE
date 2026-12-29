@@ -3,6 +3,7 @@
 // ground apron, 4-bay props (delegated to SofArenaBayStructures), RuntimeBuildingGenerator
 // industrial warehouses, and TerraWeaveArbor botanical trees.
 
+#include "EmbeddedAnatomyPresets.h"
 #include "SofArenaBayStructures.h"
 #include "engine/buildings/BuildingMaterialAssets.h"
 #include "engine/render/TerraWeaveModelAdapter.h"
@@ -50,34 +51,12 @@ private:
         return ss.str();
     }
 
-    static std::string embeddedIndustrialStyleJson() {
-        return R"({
-  "id": "industrial-steel",
-  "name": "Industrial Tactical Warehouse",
-  "materials": {
-    "hull":     {"color": [0.46, 0.50, 0.54], "metallic": 0.42, "roughness": 0.52, "surfacePattern": "corrugated", "surfaceSeed": 7101, "uvScale": [0.95, 0.95], "normalScale": 0.9, "occlusionStrength": 1},
-    "steel":    {"color": [0.22, 0.25, 0.29], "metallic": 0.78, "roughness": 0.42, "surfacePattern": "metal",      "surfaceSeed": 7102, "uvScale": [1.0, 1.0],   "normalScale": 0.6, "occlusionStrength": 1},
-    "concrete": {"color": [0.48, 0.48, 0.46], "metallic": 0.04, "roughness": 0.86, "surfacePattern": "concrete",   "surfaceSeed": 7104, "uvScale": [0.75, 0.75], "normalScale": 0.85,"occlusionStrength": 1},
-    "trim":     {"color": [0.16, 0.18, 0.20], "metallic": 0.72, "roughness": 0.44, "surfacePattern": "metal",      "surfaceSeed": 7106, "uvScale": [2.0, 2.0],   "normalScale": 0.6, "occlusionStrength": 1},
-    "deck":     {"color": [0.30, 0.34, 0.39], "metallic": 0.55, "roughness": 0.50, "surfacePattern": "corrugated", "surfaceSeed": 7108, "uvScale": [1.0, 1.0],   "normalScale": 0.9, "occlusionStrength": 1},
-    "glass":    {"color": [0.14, 0.21, 0.26], "metallic": 0.18, "roughness": 0.14, "surfacePattern": "glass",      "surfaceSeed": 7109, "uvScale": [2.0, 2.0],   "normalScale": 0.4, "occlusionStrength": 1},
-    "glassLit": {"color": [0.58, 0.62, 0.55], "metallic": 0.10, "roughness": 0.18, "surfacePattern": "glass",      "surfaceSeed": 7110, "uvScale": [2.0, 2.0],   "normalScale": 0.4, "occlusionStrength": 1, "emissive": [0.90, 0.86, 0.66], "emissiveStrength": 1.1}
-  },
-  "palette": { "shell": "hull", "roof": "deck", "trim": "trim", "accent": "steel", "base": "concrete", "glass": "glass", "glassLit": "glassLit", "door": "steel" },
-  "functions": {
-    "workshop":   {"size": [18, 12], "height": [7.5, 9.0], "massing": "bastion", "taper": 0, "chamfer": 0.08, "roofRise": 1.8, "bands": 2, "door": {"width": 0.22, "height": 0.55, "count": 1}, "pad": 0.4, "body": "shed",  "facadeBay": 6.0, "facadeStorey": 3.8, "glazingFraction": 0.65, "profileRoofScale": 0.75},
-    "hall":       {"size": [22, 14], "height": [9.0, 11.0],"massing": "bastion", "taper": 0, "chamfer": 0.08, "roofRise": 2.4, "bands": 2, "door": {"width": 0.18, "height": 0.50, "count": 2}, "pad": 0.4, "body": "gable", "facadeBay": 6.0, "facadeStorey": 4.2, "glazingFraction": 0.70, "profileRoofScale": 0.85},
-    "watchtower": {"size": [8, 8],   "height": [11.5,13.5],"massing": "bastion", "taper": 0, "chamfer": 0.08, "roofRise": 0.6, "bands": 3, "door": {"width": 0.24, "height": 0.26, "count": 1}, "pad": 0.6, "body": "flat",  "facadeBay": 4.0, "facadeStorey": 3.6, "glazingFraction": 0.60, "profileRoofScale": 0.60}
-  }
-})";
-    }
-
     static void buildProceduralBuildings(gfx::Device& device, const std::string& stylesDir, SofArenaSceneData& out) {
         using namespace lib::systems;
         RuntimeBuildingGenerator gen;
         std::string err;
         std::string styleJson = stylesDir.empty() ? std::string{} : readTextFile(std::filesystem::path(stylesDir) / "industrial-steel.json");
-        if (styleJson.empty() || !gen.registerStyleJson(styleJson, &err)) (void)gen.registerStyleJson(embeddedIndustrialStyleJson(), &err);
+        if (styleJson.empty() || !gen.registerStyleJson(styleJson, &err)) (void)gen.registerStyleJson(embeddedText(files::industrial_steel), &err);
 
         bool hasModern = false;
         if (!stylesDir.empty()) {
