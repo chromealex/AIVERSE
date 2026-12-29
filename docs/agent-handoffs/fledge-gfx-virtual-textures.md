@@ -13,7 +13,7 @@ one call. Draws take 229 to 274 ns, 280 to 506 in C++; the tables are in `docs/f
 Run on Linux x86-64 with Mesa lavapipe and llvmpipe:
 
 - `fledge_virtual_pages` (82 checks), the tests of the `.fdg` files, 30 ctests that use virtual textures.
-- 45 ctests with Vulkan pass, the ray tracing, subsurface, weather and virtual shadow ones among them. `markup_opaque_vulkan` skips itself.
+- 44 ctests with Vulkan pass, the ray tracing, subsurface, weather and virtual shadow ones among them. `markup_opaque_vulkan` skips itself.
 - Not run: `liqua_render_vulkan`, `studio_vulkan_panel` (not built here); no real GPU, Android, Windows or macOS, and nothing with a window.
 
 Failures on the way: the resolve of a tile took 0.05 microseconds more than in C++ until its search became one flat loop; the test of the

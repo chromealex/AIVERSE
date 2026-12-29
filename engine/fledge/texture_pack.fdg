@@ -1,5 +1,6 @@
 // Pictures of RGBA in 8 bits packed in blocks of 4 x 4 pixels, BC1, BC3, BC4 and BC5, their smaller levels, and DDS files of
 // them. engine/compute/shaders/block_textures.fdg has the same blocks on the graphics card.
+use encoding
 use math
 use texture_blocks as blocks
 
@@ -80,33 +81,39 @@ fn _far(a, b: ivec3) -> int {
 	}
 }
 
+// Memory that the blocks of a picture share.
+struct Work {
+	block: [u8] // 16 pixels
+	values: [int] // of one channel
+	best: [int] // for each pixel its error, and which step in the lowest 3 bits
+}
+
+fn _work() -> Work {
+	return Work { block: array(64, 0), values: array(16, 0), best: array(16, 0) }
+}
+
 // The highest and the lowest value of channel `c`, and for each pixel 3 bits: which of them, or of six between them.
-fn channel(pixels: [u8], c: int, out: [u8], at: int) {
+fn channel(w: Work, c: int, out: [u8], at: int) {
+	let values = w.values
+	let best = w.best
 	var low = 255
 	var high = 0
 	for k in 0..16 {
-		let v: int = pixels[k*4+c]
+		let v: int = w.block[k*4+c]
+		values[k] = v
 		low = min(low, v)
 		high = max(high, v)
 	}
-	out[at] = high
-	out[at+1] = low
-	var bits = long(0)
-	for k in 0..16 {
-		let v: int = pixels[k*4+c]
-		var best = 0
-		var error = 256
-		for j in 0..8 {
-			let step = j==0 ? high : j==1 ? low : high>low ? ((8-j)*high+(j-1)*low)/7 : j<6 ? low : (j-6)*255
-			let e = abs(v-step)
-			if e<error {
-				error = e
-				best = j
-			}
+	unchecked {
+		for k in 0..16 { best[k] = (high-values[k])<<3 }
+		for j in 1..8 {
+			let step = j==1 ? low : high>low ? ((8-j)*high+(j-1)*low)/7 : j<6 ? low : (j-6)*255
+			for k in 0..16 { best[k] = min(best[k], abs(values[k]-step)<<3|j) }
 		}
-		bits |= long(best)<<(3*k)
 	}
-	for i in 0..6 { out[at+2+i] = int(bits>>(8*i)&255) }
+	var bits = u64(high|low<<8)
+	for k in 0..16 { bits |= u64(best[k]&7)<<(3*k+16) }
+	encoding.put_le(out, at, bits, 8)
 }
 
 fn known(f: blocks.Format) -> bool {
@@ -115,12 +122,19 @@ fn known(f: blocks.Format) -> bool {
 
 // One picture. The pixels of its edge go on where a block is only in part in it.
 fn level(rgba: [u8], width, height: int, f: blocks.Format, out: [u8], from: int) {
-	let block: [u8] = array(64, 0)
+	let w = _work()
+	let block = w.block
 	var at = from
 	for y in 0..(height+3)/4 {
 		for x in 0..(width+3)/4 {
 			for j in 0..4 {
 				let row = min(height-1, y*4+j)*width
+				if x*4+4<=width {
+					let p = (row+x*4)*4
+					encoding.put_le(block, j*16, encoding.get_le(rgba, p, 8), 8)
+					encoding.put_le(block, j*16+8, encoding.get_le(rgba, p+8, 8), 8)
+					continue
+				}
 				for i in 0..4 {
 					let p = (row+min(width-1, x*4+i))*4
 					let to = (j*4+i)*4
@@ -133,11 +147,11 @@ fn level(rgba: [u8], width, height: int, f: blocks.Format, out: [u8], from: int)
 			if f==blocks.Format.Bc1 {
 				colour(block, out, at)
 			} else if f==blocks.Format.Bc3 {
-				channel(block, 3, out, at)
+				channel(w, 3, out, at)
 				colour(block, out, at+8)
 			} else {
-				channel(block, 0, out, at)
-				if f==blocks.Format.Bc5 { channel(block, 1, out, at+8) }
+				channel(w, 0, out, at)
+				if f==blocks.Format.Bc5 { channel(w, 1, out, at+8) }
 			}
 			at += blocks.bytes_of(f)
 		}
@@ -153,78 +167,58 @@ fn from_light(v: f32) -> f32 {
 	return v<=0.0031308 ? v*12.92 : 1.055*math.pow(v, f32(1.0)/f32(2.4))-0.055
 }
 
+// To 8 bits; a half goes up.
 fn _byte(v: f32) -> int {
-	return int(math.round(clamp(v, 0.0, 1.0)*255.0))
+	unchecked {
+		let x = min(max(v, f32(0)), f32(1))*255.0
+		return int(x+x)-int(x)
+	}
 }
 
 enum Kind { Plain, Colour, Normal }
 
-// The next smaller level. Colours are added as light and by their alpha; normals get length 1 again.
-fn half(rgba: [u8], width, height: int, kind: Kind) -> [u8] {
+// The next smaller level, max(1, width/2) by max(1, height/2), from byte 0 of `out`. Colours are added as light and by their
+// alpha; normals get length 1 again.
+fn half(rgba: [u8], width, height: int, kind: Kind, out: [u8]) {
 	let across = max(1, width/2)
 	let down = max(1, height/2)
-	let out: [u8] = array(across*down*4, 0)
-	let light = array(256, f32(0))
-	if kind==Kind.Colour {
-		for i in 0..256 { light[i] = to_light(f32(i)/255.0) }
+	let part: [f32] = array(256, 0.0) // of 1, for a byte
+	let share: [f32] = array(256, 0.0) // what is added for a byte
+	for i in 0..256 {
+		let v = f32(i)/255.0
+		part[i] = v
+		share[i] = kind==Kind.Colour ? to_light(v) : kind==Kind.Normal ? 2.0*v-1.0 : v
 	}
+	var to = 0
 	for y in 0..down {
 		let y0 = int(long(y)*long(height)/long(down))
 		let y1 = int(long(y+1)*long(height)/long(down))
+		var x0 = 0
 		for x in 0..across {
-			let x0 = int(long(x)*long(width)/long(across))
 			let x1 = int(long(x+1)*long(width)/long(across))
-			let count = f32((x1-x0)*(y1-y0))
-			var r = f32(0)
-			var g = f32(0)
-			var b = f32(0)
-			var alpha = f32(0)
+			var sum = vec4(0.0)
 			for yy in y0..y1 {
-				for xx in x0..x1 {
-					let i = (yy*width+xx)*4
-					let a = f32(rgba[i+3])/255.0
-					alpha += a
-					if kind==Kind.Colour {
-						r += light[rgba[i]]*a
-						g += light[rgba[i+1]]*a
-						b += light[rgba[i+2]]*a
-					} else {
-						let v0 = f32(rgba[i])/255.0
-						let v1 = f32(rgba[i+1])/255.0
-						let v2 = f32(rgba[i+2])/255.0
-						if kind==Kind.Normal {
-							r += 2.0*v0-1.0
-							g += 2.0*v1-1.0
-							b += 2.0*v2-1.0
-						} else {
-							r += v0
-							g += v1
-							b += v2
-						}
-					}
+				for i in yy*width+x0..yy*width+x1 {
+					let a = part[rgba[i*4+3]]
+					var c = vec3(share[rgba[i*4]], share[rgba[i*4+1]], share[rgba[i*4+2]])
+					if kind==Kind.Colour { c *= a }
+					sum += vec4(c, a)
 				}
 			}
-			let to = (y*across+x)*4
+			let count = f32((x1-x0)*(y1-y0))
+			x0 = x1
+			var c = sum.xyz
 			if kind==Kind.Normal {
-				let l = math.sqrt(r*r+g*g+b*b)
-				let some = l>0.000001
-				out[to] = _byte(some ? 0.5+0.5*r/l : 0.5)
-				out[to+1] = _byte(some ? 0.5+0.5*g/l : 0.5)
-				out[to+2] = _byte(some ? 0.5+0.5*b/l : 1.0)
+				let l = sqrt(dot(c, c))
+				c = l>0.000001 ? vec3(0.5)+0.5*c/l : vec3(0.5, 0.5, 1.0)
 			} else if kind==Kind.Colour {
-				let w = max(alpha, f32(0.000001))
-				out[to] = _byte(from_light(r/w))
-				out[to+1] = _byte(from_light(g/w))
-				out[to+2] = _byte(from_light(b/w))
-			} else {
-				out[to] = _byte(r/count)
-				out[to+1] = _byte(g/count)
-				out[to+2] = _byte(b/count)
-			}
-			out[to+3] = _byte(alpha/count)
+				c /= max(sum.w, f32(0.000001))
+				c = vec3(from_light(c.x), from_light(c.y), from_light(c.z))
+			} else { c /= count }
+			encoding.put_le(out, to, u64(_byte(c.x)|_byte(c.y)<<8|_byte(c.z)<<16)|u64(_byte(sum.w/count))<<24, 4)
+			to += 4
 		}
 	}
-	return out
 }
 
 // Bytes of `levels` levels.
@@ -296,7 +290,9 @@ fn pack(rgba: [u8], width, height: int, f: blocks.Format, kind: Kind, mips: bool
 		level(pixels, w, h, f, file, at)
 		at += int(blocks.size(f, w, h))
 		if i+1<levels {
-			pixels = half(pixels, w, h, kind)
+			let next: [u8] = array(max(1, w/2)*max(1, h/2)*4, 0)
+			half(pixels, w, h, kind, next)
+			pixels = next
 			w = max(1, w/2)
 			h = max(1, h/2)
 		}

@@ -60,6 +60,7 @@ fn _rate(fade: f32) -> f32 {
 
 // The rest of a division, exactly, with the sign of `a` as with fmod of C.
 fn around(a, length: f32) -> f32 {
+	if a>=0.0&&a<length { return a } // as in most frames
 	let x = abs(f64(a))
 	let y = f64(length)
 	var rest = x-math.floor(x/y)*y

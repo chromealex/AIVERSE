@@ -109,12 +109,15 @@ fn step[T: real.Real](c: [long], speeds, checks, slots: [T], route, racers, stat
 		order[i] = SAMPLE*i
 		if !_near(seen, SAMPLE*i+1, 100000)||!_near(seen, SAMPLE*i+4, 1000) { return [-1] }
 	}
-	sort_by(order, x => samples[x])
+	var rising = true // most often they are in order
+	for i in 1..count { if samples[SAMPLE*i]<=samples[SAMPLE*(i-1)] { rising = false } }
+	if !rising { sort_by(order, x => samples[x]) }
 	let who = array(count, 0)
 	for i in 0..count {
 		if i>0&&samples[order[i]]==samples[order[i-1]] { return [-1] }
-		who[i] = objectives.racer(racers, samples[order[i]])/objectives.RACER
-		if objectives.racer(racers, samples[order[i]])<0 { return [-1] }
+		let r = objectives.racer(racers, samples[order[i]])
+		if r<0 { return [-1] }
+		who[i] = r/objectives.RACER
 	}
 	for id in asks { if objectives.racer(racers, id)<0 { return [-1] } }
 	let passed: [long] = []
@@ -172,7 +175,7 @@ fn step[T: real.Real](c: [long], speeds, checks, slots: [T], route, racers, stat
 		if real.root(seen[v]*seen[v]+seen[v+2]*seen[v+2])<speeds[1] { states[s+STILL_FOR] += 1 } else { states[s+STILL_FOR] = 0 }
 		if c[WRONG_AGAIN]!=0&&ticks>=c[WRONG_AGAIN]||c[STILL_AGAIN]!=0&&states[s+STILL_FOR]>=c[STILL_AGAIN] { push(starts, samples[order[i]]) }
 	}
-	sort(starts)
+	if len(starts)>1 { sort(starts) }
 	for i in 0..len(starts) {
 		if i>0&&starts[i]==starts[i-1] { continue }
 		let r = objectives.racer(racers, starts[i])

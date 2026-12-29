@@ -1,0 +1,19 @@
+// A line through points of whole numbers, x and y for each (engine/toolkit/Curves.h). -1 if it has no value: no points, x or a point under 0,
+// x of the points that does not rise, or a product that does not fit.
+fn at(points: [long], x: long, straight: bool) -> long {
+	let many = len(points)/2
+	if many==0||x<0 { return -1 }
+	for i in 0..many { if points[2*i]<0||points[2*i+1]<0||i>0&&points[2*i]<=points[2*i-2] { return -1 } }
+	if x<=points[0] { return points[1] }
+	for i in 1..many {
+		if x>=points[2*i] { continue }
+		let y = points[2*i-1]
+		if !straight { return y }
+		let way = points[2*i]-points[2*i-2]
+		let on = x-points[2*i-2]
+		let rise = points[2*i+1]-y
+		if rise!=0&&on>9223372036854775807/abs(rise) { return -1 }
+		return y+rise*on/way // towards y
+	}
+	return points[2*many-1]
+}

@@ -4,8 +4,9 @@ use json_values as js
 
 struct Part {
 	v: json.Value
-	place: str
+	place: str // "" where the places are not kept
 	fault: [str] // none or one text, for all parts of a file
+	exact: bool  // Are the places kept? They take time, so a file is read without them first, and once more after a fault.
 }
 
 fn wrong(p: Part) -> bool = len(p.fault)>0
@@ -29,9 +30,9 @@ fn only(p: Part, known, other: str) -> bool {
 	}
 }
 
-fn field(p: Part, key: str) -> Part = Part { v: p.v[key], place: p.place+"."+key, fault: p.fault }
+fn field(p: Part, key: str) -> Part = Part { v: p.v[key], place: p.exact ? p.place+"."+key : "", fault: p.fault, exact: p.exact }
 
-fn item(p: Part, i: int) -> Part = Part { v: json.at(p.v, i), place: p.place+"["+str(i)+"]", fault: p.fault }
+fn item(p: Part, i: int) -> Part = Part { v: json.at(p.v, i), place: p.exact ? p.place+"["+str(i)+"]" : "", fault: p.fault, exact: p.exact }
 
 fn finite(x: f64) -> bool = x-x==0.0
 

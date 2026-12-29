@@ -5,24 +5,24 @@ namespace nemi::fledge {
 using namespace detail;
 
 template <class S> std::vector<int32_t> lostSides(const MatchRules& r, std::span<const MatchSide> sides, std::span<const S> tickets) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return copiedAs<int32_t>(pick<S>(nemi_fdg_match_lost, nemi_fdg_match_lost_float)(value(r), items(sides), items(tickets)));
 }
 
 template <class S>
 int wonBy(const MatchRules& r, std::span<const MatchSide> sides, std::span<const S> points, int64_t tick, S share, int64_t total) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return pick<S>(nemi_fdg_match_won, nemi_fdg_match_won_float)(value(r), items(sides), items(points), tick, value(share), total);
 }
 
 template <class S>
 std::vector<WaveStep> dueWaves(std::span<const MatchWave> waves, std::span<const S> growth, std::span<const WaveGroup> groups, int64_t tick) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return copiedAs<WaveStep>(pick<S>(nemi_fdg_match_waves, nemi_fdg_match_waves_float)(items(waves), items(growth), items(groups), tick));
 }
 
 int pickBuilding(std::span<const int32_t> pool, std::span<const int32_t> canBuild, int64_t wanted, int32_t kinds, RandomBelow random) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_match_pick(items(pool), items(canBuild), wanted < 0 || wanted >= kinds ? -1 : int32_t(wanted), kinds,
                                {random.ask, random.context});
 }

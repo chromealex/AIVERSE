@@ -65,6 +65,11 @@ fn parameters() -> [Parameter] {
 	]
 }
 
+let _keys = map(parameters(), p => p.key)
+let _low = map(parameters(), p => p.low)
+let _high = map(parameters(), p => p.high)
+let _usual = map(parameters(), p => p.usual)
+
 fn _modes() -> [str] { return ["none", "wrap", "thin", "volume"] }
 fn _channels() -> [str] { return ["r", "g", "b", "a"] }
 
@@ -98,19 +103,57 @@ fn _within(x, low, high, other: f32) -> f32 {
 }
 
 fn _allowed(key: str, x: f32) -> f32 {
-	for p in parameters() { if p.key==key { return _within(x, p.low, p.high, p.usual) } }
+	for i in 0..len(_keys) {
+		if _keys[i]==key { return _within(x, _low[i], _high[i], _usual[i]) }
+	}
 	return x
 }
 
+// The presets as numbers, 23 for each: a preset is asked for by name while a scene is made.
+let _names = keys_of(_presets())
+let _rows = _all_rows()
+
+fn _presets() -> json.Value {
+	let all = json.parse(subsurface_presets.TEXT)??json.Value.Null
+	return all["presets"]
+}
+
+fn keys_of(j: json.Value) -> [str] {
+	return match j {
+		Obj(o) => keys(o)
+		_ => []
+	}
+}
+
+fn _all_rows() -> [f32] {
+	let all = _presets()
+	let out: [f32] = []
+	for name in keys_of(all) {
+		let b = plain()
+		if js.is_object(all[name]) { _change(b, all[name], Applied { warnings: [], picture: none }) } // none starts from another one
+		for c in [b.colour, b.free, b.tint] {
+			push(out, c.x)
+			push(out, c.y)
+			push(out, c.z)
+		}
+		for x in [b.strength, b.backlight, b.falloff, b.wrap, b.thin, b.thickness, b.forward, b.bends] { push(out, x) }
+		for i in [number_of(b.mode), b.picture, b.channel, b.lamps ? 1 : 0, b.ambient ? 1 : 0, b.occluded ? 1 : 0] { push(out, f32(i)) }
+	}
+	return out
+}
+
+fn _vector(i: int) -> vec3 { return vec3 { x: _rows[i], y: _rows[i+1], z: _rows[i+2] } }
+
 // The named preset, or none.
 fn preset(name: str) -> Block? {
-	let all = json.parse(subsurface_presets.TEXT)??json.Value.Null
-	let j = all["presets"][name]
-	if !js.is_object(j) { return none }
-	let b = plain()
-	let _ = apply(b, j)
-	b.preset = name
-	return b
+	for k in 0..len(_names) {
+		if _names[k]!=name { continue }
+		let i = k*23
+		return Block { mode: mode_of(int(_rows[i+17])), preset: name, colour: _vector(i), free: _vector(i+3), strength: _rows[i+9], backlight: _rows[i+10],
+			falloff: _rows[i+11], wrap: _rows[i+12], thin: _rows[i+13], tint: _vector(i+6), thickness: _rows[i+14], picture: int(_rows[i+18]),
+			channel: int(_rows[i+19]), forward: _rows[i+15], bends: _rows[i+16], lamps: _rows[i+20]>0.0, ambient: _rows[i+21]>0.0, occluded: _rows[i+22]>0.0 }
+	}
+	return none
 }
 
 fn _copy(to, from: Block) {
@@ -200,14 +243,21 @@ fn apply(b: Block, j: json.Value) -> Applied {
 	return out
 }
 
+fn _known(key: str) -> bool {
+	for i in 0..len(_keys) { if _keys[i]==key { return true } }
+	return false
+}
+
 fn _object(b: Block, o: json.Value, to: Applied) {
 	if js.has_key(o, "preset") { _start(b, js.text(o["preset"], ""), to) }
-	let known: {str: bool} = {"description": true}
-	for p in parameters() { known[p.key] = true }
+	_change(b, o, to)
+}
+
+fn _change(b: Block, o: json.Value, to: Applied) {
 	match o {
 		Obj(m) => {
 			for key in keys(m) {
-				if !has(known, key) { push(to.warnings, $"unknown key '{key}'") }
+				if key!="description"&&!_known(key) { push(to.warnings, $"unknown key '{key}'") }
 			}
 		}
 		_ => {}

@@ -286,6 +286,9 @@ fn slot(list: [long], id: long) -> int {
 
 // Is every number of a list there once? They stand `step` apart, in any order, and are above 0.
 fn distinct(ids: [long], step, many: int) -> bool {
+	var sorted = 1 // most owners keep them in rising order
+	while sorted<many&&ids[step*sorted]>ids[step*(sorted-1)] { sorted += 1 }
+	if sorted>=many { return true }
 	var room = 16
 	while room<2*many { room *= 2 }
 	let mask = room-1
