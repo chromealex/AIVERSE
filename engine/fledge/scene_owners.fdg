@@ -1,0 +1,170 @@
+// The scenes of a world (engine/scene/SceneRuntime.h): which there are, and which of its entities belong to each. A scene is a set of
+// entities of one world, not a world of its own; an entity without a scene belongs to the host. All of this happens between two ticks.
+use archive
+use ecs
+use ecs_world as world
+
+const MOST = 4096
+const MOST_NAME = 512
+
+struct SceneRecord {
+	asset: str
+	active: bool // false: still loading
+	lasting: bool // stays when another scene replaces all
+}
+
+struct SceneState {
+	next: long // numbers are not used again
+	replacing: long // the one that will replace the others, 0: none
+	scenes: {long: SceneRecord}
+}
+
+// What a tree of entities does for scenes, see scene_tree.fdg.
+struct SceneTree {
+	attach: fn(ecs.Entity) -> bool // with the place that the entity has already
+	set_parent: fn(ecs.Entity, ecs.Entity) -> bool // child, parent
+	detach: fn(ecs.Entity) // the children become tops; nothing if it is not in the tree
+}
+
+struct Scenes {
+	w: world.World
+	owner: world.Pool[long]
+	state: SceneState
+	tree: SceneTree?
+}
+
+fn new_state() -> SceneState = SceneState { next: 1, replacing: 0, scenes: {} }
+
+fn scenes(w: world.World, tree: SceneTree?) -> Scenes = Scenes { w, owner: world.member(w), state: new_state(), tree }
+
+fn numbers(s: SceneState) -> [long] {
+	let out = keys(s.scenes)
+	sort(out)
+	return out
+}
+
+fn record(s: Scenes, id: long) -> SceneRecord? {
+	if has(s.state.scenes, id) { return s.state.scenes[id] }
+	return none
+}
+
+fn _is_loading(s: Scenes, id: long) -> bool = has(s.state.scenes, id)&&!s.state.scenes[id].active
+
+// The number of a new scene that is loading, or 0. Only one at a time may wait to replace the others, and that one cannot be lasting.
+fn begin(s: Scenes, asset: str, replace, lasting: bool) -> long {
+	let now = s.state
+	if asset==""||len(asset)>MOST_NAME||replace&&(lasting||now.replacing!=0)||len(now.scenes)>=MOST { return 0 }
+	let id = now.next
+	now.scenes[id] = SceneRecord { asset, active: false, lasting }
+	now.next++
+	if replace { now.replacing = id }
+	return id
+}
+
+fn create(s: Scenes, id: long) -> ecs.Entity {
+	if !has(s.state.scenes, id) { return ecs.nobody() }
+	let e = world.create(s.w.entities)
+	world.put(s.owner, e, id)
+	return e
+}
+
+fn adopt(s: Scenes, id: long, e: ecs.Entity) -> bool {
+	if !has(s.state.scenes, id)||!world.alive(s.w.entities, e)||world.has(s.owner, e) { return false }
+	world.put(s.owner, e, id)
+	return true
+}
+
+fn transfer(s: Scenes, e: ecs.Entity, to: long) -> bool {
+	if !has(s.state.scenes, to)||!world.alive(s.w.entities, e)||!world.has(s.owner, e) { return false }
+	world.put(s.owner, e, to)
+	return true
+}
+
+fn owner_of(s: Scenes, e: ecs.Entity) -> long {
+	let r = world.row(s.owner, e)
+	return r<0 ? 0 : s.owner.data[r]
+}
+
+// The scenes that go when `id` becomes active.
+fn replaced(s: Scenes, id: long) -> [long] {
+	if s.state.replacing!=id { return [] }
+	return filter(numbers(s.state), x => x!=id&&!s.state.scenes[x].lasting)
+}
+
+fn activate(s: Scenes, id: long) -> bool {
+	if !_is_loading(s, id) { return false }
+	for old in replaced(s, id) { unload(s, old) }
+	s.state.scenes[id].active = true
+	if s.state.replacing==id { s.state.replacing = 0 }
+	return true
+}
+
+fn cancel(s: Scenes, id: long) -> bool = _is_loading(s, id)&&unload(s, id)
+
+// Not inside a loop over entities. Children that belong to others become tops of the tree.
+fn unload(s: Scenes, id: long) -> bool {
+	if !has(s.state.scenes, id) { return false }
+	let gone: [ecs.Entity] = []
+	for r in 0..len(s.owner.data) { if s.owner.data[r]==id { push(gone, s.owner.owner[r]) } }
+	sort_by(gone, e => e.index)
+	if let tree = s.tree { for e in gone { tree.detach(e) } }
+	for e in gone { world.destroy(s.w, e) }
+	remove(s.state.scenes, id)
+	if s.state.replacing==id { s.state.replacing = 0 }
+	return true
+}
+
+// ---- in saves
+
+fn owner(a: archive.Archive, id: long) -> long = archive.wide(a, id, 8)
+
+fn state(a: archive.Archive, s: SceneState) {
+	s.next = archive.wide(a, s.next, 8)
+	s.replacing = archive.wide(a, s.replacing, 8)
+	let all = numbers(s)
+	let count = archive.count(a, len(all), 14)
+	let read: {long: SceneRecord} = {}
+	for i in 0..count {
+		let id = archive.wide(a, a.writing ? all[i] : 0, 8)
+		let r = a.writing ? s.scenes[id] : SceneRecord { asset: "", active: false, lasting: false }
+		r.asset = archive.text(a, r.asset)
+		let phase = archive.wide(a, r.active ? 1 : 0, 1)
+		r.active = phase==1
+		r.lasting = archive.flag(a, r.lasting)
+		if !a.writing {
+			if r.asset==""||len(r.asset)>MOST_NAME||phase>1||id<=0||id>=s.next { a.ok = false }
+			read[id] = r
+		}
+		if !a.ok { break }
+	}
+	if a.writing { return }
+	s.scenes = read
+	if s.next<=0||len(read)>MOST||s.replacing!=0&&(!has(read, s.replacing)||read[s.replacing].active||read[s.replacing].lasting) { a.ok = false }
+}
+
+test "a scene takes the place of others" {
+	let w = world.world()
+	let parted: [int] = []
+	let tree = SceneTree { attach: _e => true, set_parent: (_a, _b) => true, detach: e => push(parted, e.index) }
+	let s = scenes(w, tree)
+	let sky = begin(s, "sky", false, true)
+	let town = begin(s, "town", false, false)
+	assert activate(s, sky)&&activate(s, town)&&!activate(s, town)
+	let a = create(s, sky)
+	let b = create(s, town)
+	let c = world.create(w.entities)
+	assert adopt(s, town, c)&&!adopt(s, sky, c)&&owner_of(s, c)==town
+	let next = begin(s, "sea", true, false)
+	assert begin(s, "hill", true, false)==0&&begin(s, "", false, false)==0
+	assert activate(s, next)
+	assert world.alive(w.entities, a)&&!world.alive(w.entities, b)&&!world.alive(w.entities, c)&&len(parted)==2
+	assert transfer(s, a, next)&&owner_of(s, a)==next&&!cancel(s, next)
+	let late = begin(s, "late", true, false)
+	let out = archive.writer()
+	state(out, s.state)
+	let back = new_state()
+	let from = archive.reader(out.data)
+	state(from, back)
+	assert from.ok&&back.next==5&&back.replacing==late&&len(back.scenes)==3&&back.scenes[sky].lasting&&back.scenes[late].asset=="late"
+	assert cancel(s, late)&&s.state.replacing==0
+}

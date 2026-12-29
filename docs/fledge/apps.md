@@ -219,3 +219,23 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |
 | One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
 | One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |
+
+## Ready, waits for its callers
+
+The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
+
+- `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
+- `engine/scene/SceneRuntime.h`: `scene_owners.fdg`
+- `engine/scene/SceneLoadCoordinator.h`: `scene_loading.fdg`
+- `engine/scene/SceneResourcePipeline.h`: `scene_loading.fdg`
+- `engine/scene/SceneResourceBackend.h`: `scene_supplies.fdg`
+- `engine/scene/SceneStreamingCells.h`: `scene_stream.fdg`, `scene_cells.fdg`
+- `engine/scene/SimulationHost.h`: `scene_worlds.fdg`
+- `engine/scene/SceneCollisionBridge.h`: `scene_colliders.fdg`
+- `engine/scene/SceneCollisionNamespaces.h`: `scene_colliders.fdg`
+- `engine/scene/SceneCollisionPersistence.h`: `scene_colliders.fdg`
+- `engine/scene/PrefabStaticAuthoring.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticDomainRegistry.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticInspector.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticSceneBinding.h`: `scene_configs.fdg`
+- `engine/sim/PrefabStaticCatalog.h`: `scene_configs.fdg`
