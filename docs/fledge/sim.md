@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Forest capsule delivery](../agent-handoffs/fledge-sim-process-forest-delivery.md) | `game/process_forest_falls.fdg` and `game/process_consequences.fdg` | Physical receipt delivery in `WorldProcessesPlanetForestPipeline.h` |
 | [Natural falls and spent wood](../agent-handoffs/fledge-sim-process-forest-falls.md) | `game/process_forest_falls.fdg` | `EvolvePlanetNaturalFalls.h`, `PlanetForestPendingDelivery.h` and `EvolvePlanetForestRetirement.h` |
 | [Planetary forest placement](../agent-handoffs/fledge-sim-process-forest-placement.md) | `game/process_forest_placement.fdg` | `WorldProcessesPlanetForestPipeline.h` from map identity through root binding |
 | [TerraWeave forest authority](../agent-handoffs/fledge-sim-process-forest-authority.md) | `game/process_forest_authority.fdg` and `nature_falls.Land` | `TerraWeaveEcsAuthority.h` v2 resource for planetary forests |
