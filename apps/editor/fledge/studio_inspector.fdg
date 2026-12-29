@@ -1,0 +1,578 @@
+// What the inspector of Studio shows for the chosen object of a map, and which components it can get. The host is
+// apps/studio-native/StudioSession.cpp: it finds the object and says what the engine knows about it; a page draws the fields.
+//
+// A component is {"id", "title", "properties": [field], "note"}, a field {"key", "label", "type", "value", "editable", ...}.
+// GPU-TWIN: exempt — forms of one object.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+use process_forms as forms
+use scene_marks as marks
+
+// ---- fields
+
+fn _whole(n: long) -> data.Node = ops.whole_node(n)
+
+fn _decimal(x: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: json_tree.places(x, places), names: [], items: [] }
+
+// The number of a value, `other` for something else.
+fn _number_of(at: data.Node, other: f64) -> f64 = at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : other
+
+fn _object(names: [str], values: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: values }
+
+fn _field(key, label, kind: str, value: data.Node) -> data.Node {
+	return _object(["key", "label", "type", "value", "editable"], [data.text_of(key), data.text_of(label), data.text_of(kind), value, ops.truth(true)])
+}
+
+fn _bounded(field: data.Node, low, high, step: data.Node) -> data.Node {
+	data.put(field, "min", low)
+	data.put(field, "max", high)
+	data.put(field, "step", step)
+	return field
+}
+
+fn _number(key, label: str, value: data.Node) -> data.Node {
+	return _bounded(_field(key, label, "number", value), _whole(-1000000), _whole(1000000), _decimal(0.1, 3))
+}
+
+fn _whole_field(key, label: str, value: data.Node, low, high: long) -> data.Node {
+	let out = _bounded(_field(key, label, "number", value), _whole(low), _whole(high), _whole(1))
+	data.put(out, "integer", ops.truth(true))
+	return out
+}
+
+fn _shown_only(field: data.Node) -> data.Node {
+	data.put(field, "editable", ops.truth(false))
+	return field
+}
+
+fn _with(field: data.Node, name: str, value: data.Node) -> data.Node {
+	data.put(field, name, value)
+	return field
+}
+
+fn _choice(label, value: str) -> data.Node = _object(["label", "value"], [data.text_of(label), data.text_of(value)])
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: items }
+
+// Any value as it stands.
+fn _plain(key: str, value: data.Node) -> data.Node {
+	if value.kind==data.NUMBER { return _shown_only(_field(key, key, "number", value)) }
+	if value.kind==data.TRUTH { return _shown_only(_field(key, key, "boolean", value)) }
+	return _shown_only(_field(key, key, "text", value.kind==data.TEXT ? value : data.text_of(data.write(value))))
+}
+
+fn _component(id, title: str, fields: [data.Node], note: str) -> data.Node {
+	let out = _object(["id", "title", "properties"], [data.text_of(id), data.text_of(title), _list(fields)])
+	if note!="" { data.put(out, "note", data.text_of(note)) }
+	return out
+}
+
+// ---- lights and places
+
+fn _light_fields(light: data.Node, space: bool) -> [data.Node] {
+	let out = [_field("name", "Name", "text", data.text_of(data.text_in(light, "name", "")))]
+	let kind = _field("type", "Light type", "text", data.text_of(data.text_in(light, "type", "point")))
+	push(out, _with(kind, "options", _list([_choice("Point", "point"), _choice("Spot", "spot")])))
+	let keys = ["x", "height", "z", "radius", "intensity"]
+	let labels = ["Position X", space ? "Position Y" : "Height above terrain", "Position Z", "Radius", "Intensity"]
+	let usual = [0.0, 1.0, 0.0, 4.0, 1.5]
+	let lowest = [-1000000.0, -1000.0, -1000000.0, 0.001, 0.0]
+	let highest = [1000000.0, 10000.0, 1000000.0, 100000.0, 10000.0]
+	for i in 0..len(keys) {
+		let field = _number(keys[i], labels[i], _decimal(_number_of(data.member(light, keys[i]), usual[i]), 3))
+		data.put(field, "min", _decimal(lowest[i], 3))
+		data.put(field, "max", _decimal(highest[i], 3))
+		push(out, field)
+	}
+	for key in ["nightOnly", "electric"] {
+		let on = data.member(light, key)
+		push(out, _field(key, key=="electric" ? "Electric" : "Night only", "boolean", ops.truth(on.kind==data.TRUTH&&on.text=="true")))
+	}
+	return out
+}
+
+let _AXES = ["x", "y", "z"]
+let _LARGE_AXES = ["X", "Y", "Z"]
+
+fn _place_fields(position: data.Node, places: int) -> [data.Node] {
+	let out: [data.Node] = []
+	for i in 0..len(position.items) { push(out, _number(_AXES[i], "Position "+_LARGE_AXES[i], _decimal(_number_of(position.items[i], 0.0), places))) }
+	return out
+}
+
+// The short list of fields that a page asks for by the object alone.
+fn _fields(a: ops.Ask) -> data.Node! {
+	let kind = data.text_in(a.params, "kind", "")
+	if kind=="light" { return ops.result(_list(_light_fields(data.member(a.params, "light"), ops.flag_param(a, "space")))) }
+	if kind!="entity" { return ops.result(_list(_place_fields(data.member(a.params, "position"), 3))) }
+	let entity = data.member(a.params, "entity")
+	let out = [_field("type", "Type", "text", data.member(entity, "type")), _number("x", "Position X", _decimal(_number_of(data.member(entity, "x"), 0.0), 4)), _number("z", "Position Z", _decimal(_number_of(data.member(entity, "z"), 0.0), 4)), _owner(entity)]
+	if !ops.flag_param(a, "authored") { return ops.result(_list(out)) }
+	let components = data.member(a.params, "components")
+	let place = data.member(components, "Transform")
+	push(out, _number("y", "Position Y", _or(place, "y", 0)))
+	if !data.has_name(components, "NereidWater") {
+		push(out, _number("yaw", "Rotation Y", _or(place, "yaw", 0)))
+		let scale = _number("scale", "Uniform scale", _or(place, "scale", 1))
+		data.put(scale, "min", _decimal(0.001, 3))
+		data.put(scale, "max", _whole(10000))
+		push(out, scale)
+	}
+	push(out, _shown_only(_field("asset", "Model", "text", data.member(a.params, "asset"))))
+	return ops.result(_list(out))
+}
+
+fn _or(at: data.Node, name: str, otherwise: long) -> data.Node = data.has_name(at, name) ? data.member(at, name) : _whole(otherwise)
+
+fn _owner(entity: data.Node) -> data.Node = _whole_field("owner", "Owner", data.member(entity, "owner"), -1, 10000)
+
+// ---- an object of the map
+
+// The facing of the map as the angle of a Transform and back: "facing" is in degrees clockwise from above, the turn of a Transform the other way round.
+fn facing_to_yaw(facing: f64) -> f64 {
+	let y = _rest(360.0-_rest(facing))
+	return y<0.0 ? y+360.0 : y
+}
+
+fn _rest(x: f64) -> f64 { // of 360, with the sign of x
+	let whole = abs(x)-360.0*floor(abs(x)/360.0)
+	return x<0.0 ? -whole : whole
+}
+
+fn _transform(f: data.Node) -> [data.Node] {
+	let entity = data.member(f, "entity")
+	let components = data.member(f, "components")
+	let authored = data.member(f, "authored").text=="true"
+	let water = data.has_name(components, "NereidWater")
+	let out: [data.Node] = []
+	if data.member(entity, "at").kind==data.NOTHING {
+		push(out, _number("x", "Position X", _decimal(_number_of(data.member(entity, "x"), 0.0), 4)))
+		let y = authored ? _number_of(data.member(data.member(components, "Transform"), "y"), 0.0) : _number_of(data.member(f, "ground"), 0.0)
+		push(out, _number("y", "Position Y", _decimal(y, 4)))
+		push(out, _number("z", "Position Z", _decimal(_number_of(data.member(entity, "z"), 0.0), 4)))
+	}
+	let turn = [0.0, facing_to_yaw(_number_of(data.member(f, "facing"), 0.0)), 0.0]
+	let size = [1.0, 1.0, 1.0]
+	if authored {
+		for i in 0..3 {
+			turn[i] = _number_of(data.member(f, "rotation").items[i], 0.0)
+			size[i] = _number_of(data.member(f, "scale").items[i], 1.0)
+		}
+	}
+	for i in 0..3 {
+		let field = _bounded(_number("rotation"+_LARGE_AXES[i], "Rotation "+_LARGE_AXES[i], _decimal(turn[i], 3)), _whole(-360000), _whole(360000), _whole(1))
+		push(out, water ? _shown_only(field) : field)
+	}
+	for i in 0..3 {
+		let field = _bounded(_number("scale"+_LARGE_AXES[i], "Scale "+_LARGE_AXES[i], _decimal(size[i], 4)), _decimal(0.001, 3), _whole(10000), _decimal(0.1, 3))
+		push(out, water ? _shown_only(field) : field)
+	}
+	return out
+}
+
+fn _on_planet(f: data.Node) -> data.Node {
+	let at = data.member(data.member(f, "entity"), "at")
+	let bodies = map(data.member(f, "bodies").items, b => _choice(b.text, b.text))
+	let out = [_with(_field("body", "Body", "text", data.text_of(data.text_in(at, "body", ""))), "options", _list(bodies))]
+	push(out, _whole_field("face", "Cube face", _whole(ops.whole_of(data.member(at, "face"), 0)), 0, 5))
+	for key in ["x", "y"] {
+		push(out, _bounded(_number(key, key=="x" ? "Face X (cells)" : "Face Y (cells)", data.member(at, key)), _whole(0), data.member(f, "faceSize"), _decimal(0.01, 2)))
+	}
+	return _component("SurfacePlacement", "Planet placement", out, "Canonical authored body/face coordinates. Scene surface move or numeric editing.")
+}
+
+// The file of the model that a type of objects shows.
+fn type_mesh(view: data.Node) -> str {
+	let model = data.member(view, "model")
+	if model.kind==data.TEXT { return model.text }
+	if model.kind!=data.LIST||len(model.items)==0 { return "" }
+	let first = model.items[0]
+	return first.kind==data.TEXT ? first.text : data.text_in(first, "file", "")
+}
+
+fn _built_in(kind: data.Node, view: data.Node) -> str {
+	let structure = data.member(kind, "structure")
+	let builds = structure.kind!=data.NOTHING&&!(structure.kind==data.TRUTH&&structure.text=="false")
+	let usual = builds ? (data.has_name(kind, "resourceNode") ? "mine" : "structure") : "generic"
+	return "Shape · "+data.text_in(view, "shape", usual)+" (built-in)"
+}
+
+fn _slots(known: data.Node, own: data.Node) -> [str] {
+	let out = map(known.items, s => s.text)
+	if len(out)==0 { push(out, "*") }
+	for name in own.names { if !contains(out, name) { push(out, name) } }
+	return out
+}
+
+fn _mesh(f: data.Node) -> data.Node {
+	let components = data.member(f, "components")
+	let kind = data.member(f, "type")
+	let view = data.member(kind, "view")
+	let water = data.has_name(components, "NereidWater")
+	let inherited = !data.has_name(components, "StaticModel")
+	let own = data.member(inherited ? view : data.member(components, "StaticModel"), "materials")
+	var asset = data.text_in(f, "asset", "")
+	if asset=="" { asset = type_mesh(view) }
+	let shape = inherited&&asset==""
+	if shape&&kind.kind==data.OBJECT { asset = _built_in(kind, view) }
+	let mesh = _field("asset", "Mesh", "asset", data.text_of(asset=="" ? "builtin:cube" : asset))
+	data.put(mesh, "editable", ops.truth(!water))
+	data.put(mesh, "assetKinds", _list([data.text_of("model")]))
+	data.put(mesh, "reference", data.text_of("mesh"))
+	if inherited { data.put(mesh, "inherited", ops.truth(true)) }
+	let out = [mesh]
+	let options = [_choice("Default (owner colour)", "")]
+	for m in data.member(f, "materials").items { push(options, _choice(m.text, m.text)) }
+	for slot in _slots(data.member(f, "slots"), own) {
+		let current = data.member(own, slot)
+		let simple = current.kind==data.NOTHING||current.kind==data.TEXT
+		let field = _field("material:"+slot, slot=="*" ? "Material (all slots)" : "Material · "+slot, "text", data.text_of(simple ? current.text : data.write(current)))
+		data.put(field, "editable", ops.truth(!water&&!shape&&simple))
+		if simple {
+			data.put(field, "options", _list(options))
+			data.put(field, "reference", data.text_of("material"))
+			if inherited { data.put(field, "inherited", ops.truth(true)) }
+			if shape { data.put(field, "description", data.text_of("Choose a mesh before assigning a material.")) }
+		}
+		push(out, field)
+	}
+	return _component("MeshRenderer", "Mesh Renderer", out, inherited ? "Changing a reference overrides this object only." : "")
+}
+
+// "source": {"parameters": [[name, usual, lowest, highest]], "error"}: what the engine says of the effect.
+fn _effect(value, source: data.Node) -> data.Node {
+	let out = [_field("effect", "Effect", "text", data.member(value, "effect"))]
+	let scale = _number("scale", "Effect scale", data.member(value, "scale"))
+	push(out, _with(_with(scale, "min", _decimal(0.001, 3)), "max", _whole(100)))
+	push(out, _field("enabled", "Enabled", "boolean", data.member(value, "enabled")))
+	push(out, _field("killOnDetach", "Kill on detach", "boolean", data.member(value, "killOnDetach")))
+	let own = data.member(value, "parameters")
+	for p in data.member(source, "parameters").items {
+		let name = p.items[0].text
+		let field = _number("parameter:"+name, name, data.has_name(own, name) ? data.member(own, name) : _decimal(_number_of(p.items[1], 0.0), 3))
+		data.put(field, "min", _decimal(_number_of(p.items[2], 0.0), 3))
+		data.put(field, "max", _decimal(_number_of(p.items[3], 0.0), 3))
+		push(out, field)
+	}
+	let revision = _whole_field("revision", "Revision", data.member(value, "revision"), -1000000, 1000000)
+	data.put(revision, "step", _decimal(0.1, 3))
+	push(out, _shown_only(revision))
+	let error = data.text_in(source, "error", "")
+	if error!="" { push(out, _shown_only(_field("runtimeError", "Runtime error", "text", data.text_of(error)))) }
+	return _component("SpectraSource", "VFX Renderer", out, error=="" ? "Authored source; runtime host binding required." : "Scene runtime error: see the Runtime error field and the Console.")
+}
+
+// A card that the engine describes: {"id", "title", "note", "fields": [[key, label, value, lowest, highest]]}, a field without bounds is a
+// truth. "locked" are fields that are only shown, "step" is the step of the numbers, 1 for whole ones.
+fn _card(card, scope: data.Node) -> data.Node {
+	let out: [data.Node] = []
+	let step = data.member(card, "step")
+	for row in data.member(card, "fields").items {
+		let r = row.items
+		if len(r)<5 {
+			let kind = r[2].kind==data.TEXT ? "text" : "boolean"
+			let field = _field(r[0].text, r[1].text, kind, r[2])
+			push(out, kind=="text" ? _shown_only(field) : field)
+			continue
+		}
+		let field = _bounded(_number(r[0].text, r[1].text, r[2]), r[3], r[4], len(r)>5 ? r[5] : step.kind==data.NOTHING ? _decimal(0.1, 3) : step)
+		if len(r)>6 { data.put(field, "integer", ops.truth(true)) }
+		push(out, field)
+	}
+	let made = _component(data.text_in(card, "id", ""), data.text_in(card, "title", ""), out, data.text_in(card, "note", ""))
+	return _with(made, "scope", scope)
+}
+
+// ---- components of World Processes and others
+
+fn _links_to(target: str, others: data.Node) -> data.Node {
+	let out = [_choice("Unassigned", "")]
+	for o in others.items {
+		let id = data.text_in(o, "id", "")
+		if target!="Entity"&&!any(data.member(o, "has").items, h => h.text==target) { continue }
+		push(out, _choice(data.text_in(o, "name", "")+" · "+id, id))
+	}
+	return _list(out)
+}
+
+// The values that a component has although an old map does not say them.
+fn _completed(name: str, value: data.Node) -> data.Node {
+	let out = _object(slice(value.names, 0, len(value.names)), slice(value.items, 0, len(value.items)))
+	if name=="EvolveArea" { for key in ["offsetXcm", "offsetZcm"] { if !data.has_name(out, key) { data.put(out, key, _whole(0)) } } }
+	if name=="MorphNode" {
+		if !data.has_name(out, "gravityImpulseMilli") { data.put(out, "gravityImpulseMilli", _whole(0)) }
+		if !data.has_name(out, "gravityRelative") { data.put(out, "gravityRelative", ops.truth(true)) }
+	}
+	return out
+}
+
+fn _process_field(f: data.Node, name, key: str, value: data.Node, grid: bool) -> data.Node {
+	let field = _plain(key, value)
+	if !grid||!contains(["width", "height", "mass", "solid"], key) { data.put(field, "editable", ops.truth(true)) }
+	let target = forms.target_of(name, key)
+	if target!="" {
+		data.put(field, "options", _links_to(target, data.member(f, "others")))
+		data.put(field, "entityReference", ops.truth(true))
+		data.put(field, "description", data.text_of("Stable map object ID; resolved to a real ECS Entity on native game setup."))
+	}
+	let bounds = forms.bounds_of(name, key)
+	if len(bounds)==2 {
+		_bounded(field, _whole(bounds[0]), _whole(bounds[1]), _whole(1))
+		data.put(field, "integer", ops.truth(true))
+	}
+	return field
+}
+
+fn _described(field: data.Node, name, key: str, planet: bool) -> data.Node {
+	if planet&&(name=="CrowdAgent"||name=="CrowdSlot")&&key!="enabled" {
+		_shown_only(field)
+		data.put(field, "description", data.text_of("Planet movement uses real placement and GameCore navigation; legacy planar field is inactive."))
+	}
+	if planet&&name=="EvolveArea" { data.put(field, "description", data.text_of("Local east/south chart in centimetres, not global XZ.")) }
+	if name=="MorphNode"&&key=="gravityImpulseMilli" { data.put(field, "description", data.text_of("Opt-in PHYSIS load scale, 0 disables; 1000 = one impulse unit per m/s².")) }
+	if name=="MorphNode"&&key=="gravityRelative" { data.put(field, "description", data.text_of("Subtract frame acceleration for free-fall deformation.")) }
+	return field
+}
+
+fn _other(f: data.Node, name: str, value: data.Node) -> data.Node {
+	let valid = marks.is_form(name, value)
+	let planet = data.member(f, "planet").text=="true"
+	let out: [data.Node] = []
+	if value.kind!=data.OBJECT {
+		push(out, _plain("value", value))
+	} else {
+		let all = valid ? _completed(name, value) : value
+		let grid = name=="GranularField"&&data.has_name(value, "width")
+		for i in 0..len(all.names) {
+			let key = all.names[i]
+			let field = valid ? _process_field(f, name, key, all.items[i], grid) : _plain(key, all.items[i])
+			push(out, _described(field, name, key, planet))
+		}
+	}
+	return _component(name, name, out, valid ? "Map authoring only; applies on next native game setup." : "Read-only in Studio.")
+}
+
+fn _entity(f: data.Node) -> [data.Node] {
+	let entity = data.member(f, "entity")
+	let components = data.member(f, "components")
+	let out: [data.Node] = []
+	if data.member(entity, "at").kind!=data.NOTHING { push(out, _on_planet(f)) }
+	push(out, _component("Transform", "Transform", _transform(f), ""))
+	let plants = data.member(f, "plants").items
+	if len(plants)>0 {
+		let shown = map(slice(plants, 0, min(len(plants), 16)), p => _shown_only(_field(p.text, "Species / plant key", "text", p)))
+		push(out, _component("PlanetForestMarker", "Planet forest marker", shown, "Read-only placement links. Edit the forest document in Rules > Planet forest."))
+	}
+	push(out, _mesh(f))
+	push(out, _component("Unit", "Unit", [_shown_only(_field("type", "Type", "text", data.member(entity, "type"))), _owner(entity)], ""))
+	let cards = data.member(f, "cards")
+	for i in 0..len(components.names) {
+		let name = components.names[i]
+		if name=="Transform"||name=="StaticModel" { continue }
+		let value = components.items[i]
+		if data.has_name(cards, name) {
+			push(out, _card(data.member(cards, name), data.member(f, "scope")))
+		} else if name=="SpectraSource" {
+			push(out, _effect(value, data.member(f, "source")))
+		} else {
+			push(out, _other(f, name, value))
+		}
+	}
+	return out
+}
+
+// ---- colliders and places to start
+
+fn _box(c, scope: data.Node) -> data.Node {
+	let value = data.member(c, "data")
+	let out: [data.Node] = []
+	for side in ["min", "max"] {
+		for i in 0..3 { push(out, _number(side+_LARGE_AXES[i], (side=="min" ? "Minimum " : "Maximum ")+_LARGE_AXES[i], data.member(value, side).items[i])) }
+	}
+	let ledge = data.member(value, "ledge")
+	push(out, _field("ledge", "Allow ledge grab", "boolean", ops.truth(ledge.kind==data.TRUTH&&ledge.text=="true")))
+	return _with(_component(data.text_in(c, "id", ""), data.text_in(c, "title", ""), out, ""), "scope", scope)
+}
+
+fn _turned_box(c, scope: data.Node) -> data.Node {
+	let pose = data.member(c, "pose")
+	let out = [_number("rotationY", "Yaw (degrees)", data.member(pose, "rotationY"))]
+	for i in 0..3 {
+		let field = _number("scale"+_LARGE_AXES[i], "Size "+_LARGE_AXES[i], data.member(pose, "scale").items[i])
+		push(out, _with(_with(field, "min", _decimal(0.001, 3)), "max", _whole(i==1 ? 200000 : 4096)))
+	}
+	return _with(_component(data.text_in(c, "id", ""), data.text_in(c, "title", ""), out, ""), "scope", scope)
+}
+
+fn _document_parts(f: data.Node) -> [data.Node] {
+	let out = [_component("Transform", "Transform", _place_fields(data.member(f, "position"), 3), "")]
+	let scope = data.member(f, "scope")
+	for c in data.member(f, "parts").items {
+		let id = data.text_in(c, "id", "")
+		let value = data.member(c, "data")
+		if id=="OrientedBoxCollider"&&data.member(c, "pose").kind==data.OBJECT {
+			push(out, _turned_box(c, scope))
+		} else if id=="BoxCollider"&&len(data.member(value, "min").items)==3&&len(data.member(value, "max").items)==3 {
+			push(out, _box(c, scope))
+		} else {
+			let fields: [data.Node] = []
+			for i in 0..len(value.names) { push(fields, _plain(value.names[i], value.items[i])) }
+			push(out, _component(id, data.text_in(c, "title", ""), fields, "Read-only in Studio."))
+		}
+	}
+	return out
+}
+
+fn _inspect(a: ops.Ask) -> data.Node! {
+	let f = a.params
+	let kind = data.text_in(f, "kind", "")
+	let out = _object(["id", "name"], [data.member(f, "id"), data.member(f, "name")])
+	var parts: [data.Node] = []
+	if kind=="light" {
+		data.put(out, "kind", data.text_of("Light"))
+		let place: [data.Node] = []
+		let light: [data.Node] = []
+		for field in _light_fields(data.member(f, "light"), ops.flag_param(a, "space")) {
+			let key = data.text_in(field, "key", "")
+			if key=="name" { continue }
+			push(key=="x"||key=="z"||key=="height" ? place : light, field)
+		}
+		parts = [_component("Transform", "Transform", place, ""), _component("Light", "Light", light, "")]
+		data.put(out, "nameEditable", ops.truth(true))
+	} else if kind=="entity" {
+		data.put(out, "kind", data.member(data.member(f, "entity"), "type"))
+		parts = _entity(f)
+	} else {
+		data.put(out, "kind", data.text_of(kind=="collider" ? "Collider" : "Spawn"))
+		parts = _document_parts(f)
+	}
+	data.put(out, "components", _list(parts))
+	return ops.result(out)
+}
+
+// ---- what an object can get
+
+const _THERE = "Already on this entity"
+
+fn _offer(id, title, group, hint, action: str, free: bool, reason: str) -> data.Node {
+	let out = _object(["id", "title", "group", "hint", "action", "available"], [data.text_of(id), data.text_of(title), data.text_of(group), data.text_of(hint), data.text_of(action), ops.truth(free)])
+	if reason!="" { data.put(out, "reason", data.text_of(reason)) }
+	return out
+}
+
+// {"entity": is it an object of the map, "has": [components], "authored", "collider", "closed": locked or hidden, "mechanics": [[id, title, hint]]}
+fn _catalog(a: ops.Ask) -> data.Node! {
+	let out = [_offer("Transform", "Transform", "Core", "Position, rotation, scale", "native", false, _THERE)]
+	if !ops.flag_param(a, "entity") { return ops.result(_list(out)) }
+	let has = map(data.member(a.params, "has").items, h => h.text)
+	let water = contains(has, "NereidWater")
+	let model = contains(has, "StaticModel")
+	let look = model ? _THERE : water ? "Water entities are drawn by NEREID" : ops.flag_param(a, "authored") ? "" : "Replaces the look from rules.json for this entity only"
+	push(out, _offer("MeshRenderer", "Mesh Renderer", "Rendering", "Model and material slots (built-in cube by default)", "native", !model&&!water, look))
+	let effect = contains(has, "SpectraSource")
+	push(out, _offer("SpectraSource", "VFX Renderer", "Rendering", "Authored SpectraFX source (native host presentation binding required)", "native", !effect, effect ? _THERE : ""))
+	push(out, _offer("Light", "Point Light", "Rendering", "Adds a light entity at this position", "light", true, ""))
+	push(out, _offer("NereidWater", "NEREID Water", "World", "Rivers, lakes and sea are authored in World › NEREID Water", "water", false, "Create water from the NEREID Water panel"))
+	for m in data.member(a.params, "mechanics").items {
+		let id = m.items[0].text
+		let reason = ops.flag_param(a, "collider") ? "Requires a spawned ECS entity" : ops.flag_param(a, "closed") ? "Unlock and show the entity" : contains(has, id) ? _THERE : ""
+		push(out, _offer(id, m.items[1].text, "Gameplay", m.items[2].text, "native", reason=="", reason))
+	}
+	push(out, _offer("Unit", "Unit", "Gameplay", "Type, owner and stats come from rules.json", "native", false, "Defined by the entity type"))
+	for id in forms.ids() {
+		let there = contains(has, id)
+		push(out, _offer(id, id, "World Processes", "Authoring data; native game setup must install the ECS component", "native", !there, there ? _THERE : ""))
+	}
+	return ops.result(_list(out))
+}
+
+// ---- the model of one object
+
+// {"y", "facing", "components"}: an object that stands on the ground gets a Transform which keeps it where and how it stands.
+fn _stand(a: ops.Ask) -> data.Node! {
+	let place = data.new_object()
+	data.put(place, "y", _decimal(_number_of(data.member(a.params, "y"), 0.0), 4))
+	let facing = data.member(a.params, "facing")
+	if facing.kind==data.NUMBER { data.put(place, "yaw", _decimal(facing_to_yaw(_number_of(facing, 0.0)), 3)) }
+	return ops.result(_with(_object_or_new(data.member(a.params, "components")), "Transform", place))
+}
+
+fn _object_or_new(at: data.Node) -> data.Node = at.kind==data.OBJECT ? at : data.new_object()
+
+fn _is_model(path: str) -> bool {
+	if !starts_with(path, "content/")||len(path)>512||contains(path, "..")||contains(path, "\\") { return false }
+	let name = lower(path[_last_slash(path)+1..])
+	for end in [".glb", ".gltf", ".obj"] { if ends_with(name, end)&&len(name)>len(end) { return true } }
+	return false
+}
+
+fn _last_slash(path: str) -> int {
+	var i = len(path)-1
+	while i>=0&&path[i]!='/' { i-- }
+	return i
+}
+
+// Studio looks at the project when it is asked: {"ask", "of"}, and calls again with the answer under the name of the question.
+fn _question(what, of: str) -> data.Node! = ops.result(_object(["ask", "of"], [data.text_of(what), data.text_of(of)]))
+
+// {"key", "value", "view" of the type, "components"} and the answers so far: "guid" the path of a file of the project or nothing, "file" is
+// it there, "material" is there one. Gives {"model"}.
+fn _set_mesh(a: ops.Ask) -> data.Node! {
+	let key = ops.text_param(a, "key", "")
+	let value = ops.text_param(a, "value", "")
+	let view = data.member(a.params, "view")
+	let components = data.member(a.params, "components")
+	let model = _object_or_new(data.member(components, "StaticModel"))
+	if !data.has_name(components, "StaticModel") {
+		// Without a file of its own the object keeps the mesh of its type. The path of the type is not copied, its materials are, so that the
+		// first change of one slot does not lose the others.
+		if key!="asset"&&type_mesh(view)=="" { fail("Choose a mesh before assigning a material") }
+		let materials = data.member(view, "materials")
+		if materials.kind==data.OBJECT { data.put(model, "materials", materials) }
+	}
+	if key=="asset" { return _set_asset(a, model, value=="builtin:cube"&&type_mesh(view)=="" ? "" : value) }
+	if !starts_with(key, "material:")||len(key)<=9||len(key)>200 { fail("Unknown Mesh Renderer property") }
+	let slot = key[9..]
+	var materials = _object_or_new(data.member(model, "materials"))
+	if value=="" {
+		materials = data.without(materials, slot)
+	} else {
+		if !ops.has_param(a, "material") { return _question("material", value) }
+		if !ops.flag_param(a, "material") { fail("Unknown material: "+value) }
+		data.put(materials, slot, data.text_of(value))
+	}
+	return _changed(len(materials.names)>0 ? _with(model, "materials", materials) : data.without(model, "materials"))
+}
+
+fn _changed(model: data.Node) -> data.Node = ops.result(_object(["model"], [model]))
+
+fn _set_asset(a: ops.Ask, model: data.Node, wanted: str) -> data.Node! {
+	var path = wanted
+	if path=="" { return _changed(data.without(model, "asset")) }
+	if path=="builtin:cube"||path=="builtin:sphere" { return _changed(_with(model, "asset", data.text_of(path))) }
+	if !starts_with(path, "content/") {
+		if !ops.has_param(a, "guid") { return _question("guid", path) }
+		path = ops.text_param(a, "guid", "")
+		if path=="" { fail("Asset GUID not found; refresh Assets") }
+	}
+	if !_is_model(path) { fail("Mesh must be a .glb, .gltf or .obj file in content/") }
+	if !ops.has_param(a, "file") { return _question("file", path) }
+	if !ops.flag_param(a, "file") { fail("Mesh file does not exist: "+path) }
+	return _changed(_with(model, "asset", data.text_of(path)))
+}
+
+// The file that Studio looks into for the names of its slots: of the object or of its type.
+fn _mesh_of(a: ops.Ask) -> data.Node! {
+	let own = ops.text_param(a, "asset", "")
+	return ops.result(data.text_of(own!="" ? own : type_mesh(data.member(a.params, "view"))))
+}
+
+fn _part_of(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: run }
+
+fn table() -> [ops.Op] = [_part_of("fields", _fields), _part_of("inspect", _inspect), _part_of("catalog", _catalog), _part_of("stand", _stand), _part_of("mesh", _mesh_of), _part_of("set_mesh", _set_mesh)]
+
+test "turns" {
+	assert facing_to_yaw(0.0)==0.0&&facing_to_yaw(90.0)==270.0&&facing_to_yaw(-90.0)==90.0&&facing_to_yaw(450.0)==270.0
+}
