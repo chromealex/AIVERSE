@@ -34,6 +34,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
 | The passes of models: the maps of the shadow of the sun, how long the steps of a pass take, the order of drawing and which models of one page of memory go together, whether indirect commands pay off | `sun_fit.fdg`, `stage_times.fdg`, `draw_order.fdg`, `batch_choice.fdg` | the same code of `Renderer3DShadows.cpp`, `Renderer3DCpuBatches.cpp`, `Renderer3DModelPass.cpp`, `StaticCrossModelBatchPolicy.h`, `AutoCpuBatchPolicy.h`, `CpuMdiAdaptivePolicy.h` |
+| Rays: the pass of reflections, taking the noise out of them, buffers with the vertices of models that bend | `ray_mirror.fdg`, `ray_smooth.fdg`, `ray_pose.fdg` | the same code of `RtReflections.cpp`, `RtDenoise.cpp`, `RtDeform.cpp`, `RtDeformVisibilityValidation.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -650,6 +651,15 @@ renderer may take some back (`batch_choice.fdg`), and the parts are put in order
 A pass, us, Clang, before and now: 100 parts of 8 kinds 8.0 / 5.3, 1000 of 8 kinds 112 / 48, 10000 of 8 kinds 1490 / 530; with 400 kinds
 100 parts 7.6 / 11.9, 1000 parts 111 / 131, 10000 parts 1640 / 1820 (slower, to be made faster before 6.0.0). `GPU-TWIN: exempt`: a few thousand
 rows whose order the processor needs at once to give the commands.
+
+## The passes of rays
+
+`ray_mirror.fdg`, `ray_smooth.fdg` and `ray_pose.fdg` drive the device through a door; the C++ classes keep their names and copy the settings over. A device
+that writes down every call and sometimes refuses one saw the same calls with the same bytes as before (`tests/fledge/ray_passes.cpp`: 700, 1500
+and 1200 owners with 6 to 12 frames each). Memory stays the same over 60000 frames. Only the order in which old buffers of one frame are given back differs.
+
+Microseconds of the processor, Clang, before and now, slower ones to be made faster before 6.0.0: a pass of reflections 1.44 / 1.38, taking out the noise
+0.19 / 0.91, a pose 0.24 / 3.46, a checked pose 0.14 / 2.05. `GPU-TWIN: exempt`: this code gives the graphics card its work.
 
 ## Groups of triangles and boxes
 
