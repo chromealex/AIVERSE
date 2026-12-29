@@ -1,0 +1,406 @@
+// Writes the graph of a material (engine/render/graph) for the looks of people, and can draw it into a picture, where a renderer has only
+// pictures. Every number goes into the graph with six decimals, and the picture is drawn with these too.
+use math
+
+value struct LookDot {
+	r, g, b, a: f32
+}
+
+value struct _Node {
+	op, a, b, c: int
+	value: LookDot
+}
+
+const CONSTANT = 0
+const INPUT = 1
+const UV = 2
+const NORMAL = 3
+const VIEW = 4
+const ALPHA = 5
+const RED = 6
+const GREEN = 7
+const BLUE = 8
+const NOISE = 9
+const FRACT = 10
+const CLAMP = 11
+const LENGTH = 12
+const REST = 13
+const MULTIPLY = 14
+const DIVIDE = 15
+const ADD = 16
+const SUBTRACT = 17
+const DOT = 18
+const STEP = 19
+const SET_ALPHA = 20
+const MIX = 21
+const SMOOTH = 22
+const RANGE = 23
+const FRESNEL = 24
+
+let _names = [
+	"constant", "input", "uv", "normal", "viewDirection", "alpha", "red", "green", "blue", "gradientNoise", "fract", "clamp", "length3", "oneMinus",
+	"multiply", "divide", "add", "subtract", "dot3", "step", "setAlpha", "mix", "smoothstep", "clampRange", "fresnel"
+]
+
+struct Graph {
+	nodes: [_Node]
+	texts: [str] // of constants
+	known: {str: int} // where a constant is
+}
+
+fn graph() -> Graph = Graph { nodes: [], texts: [], known: {} }
+
+fn node(g: Graph, op, a, b, c: int) -> int {
+	push(g.nodes, _Node { op, a, b, c, value: LookDot { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } })
+	push(g.texts, "")
+	return len(g.nodes)-1
+}
+
+// With six decimals, without zeros at the end.
+fn number(x: f32) -> str {
+	let all = abs(f64(x))*1000000.0
+	var n = long(all)
+	let rest = all-f64(n)
+	if rest>0.5||rest==0.5&&n%2==1 { n++ }
+	if n==0 { return "0" }
+	var part = int(n%1000000)
+	var digits = 6
+	while digits>0&&part%10==0 {
+		part = part/10
+		digits--
+	}
+	let whole = (x<0.0 ? "-" : "")+str(n/1000000)
+	let tail = str(part)
+	return digits==0 ? whole : whole+"."+join(array(digits-len(tail)+1, ""), "0")+tail
+}
+
+fn _constant(g: Graph, text: str, value: LookDot) -> int {
+	if has(g.known, text) { return g.known[text] }
+	let i = node(g, CONSTANT, -1, -1, -1)
+	g.nodes[i].value = value
+	g.texts[i] = text
+	g.known[text] = i
+	return i
+}
+
+fn _read(text: str) -> f32 = f32(f64(text))
+
+fn one(g: Graph, x: f32) -> int {
+	let t = number(x)
+	let v = _read(t)
+	return _constant(g, t, LookDot { r: v, g: v, b: v, a: v })
+}
+
+fn four(g: Graph, r, green, b, a: f32) -> int {
+	let t = [number(r), number(green), number(b), number(a)]
+	return _constant(g, "["+join(t, ",")+"]", LookDot { r: _read(t[0]), g: _read(t[1]), b: _read(t[2]), a: _read(t[3]) })
+}
+
+fn colour(g: Graph, r, green, b: f32) -> int = four(g, r, green, b, 1.0)
+
+fn input(g: Graph, op: int) -> int = node(g, op, -1, -1, -1)
+
+fn of(g: Graph, op, a: int) -> int = node(g, op, a, -1, -1)
+
+fn mul(g: Graph, a, b: int) -> int = node(g, MULTIPLY, a, b, -1)
+
+fn add(g: Graph, a, b: int) -> int = node(g, ADD, a, b, -1)
+
+fn sub(g: Graph, a, b: int) -> int = node(g, SUBTRACT, a, b, -1)
+
+fn mix(g: Graph, a, b, part: int) -> int = node(g, MIX, a, b, part)
+
+fn smooth(g: Graph, low, high: f32, x: int) -> int = node(g, SMOOTH, one(g, low), one(g, high), x)
+
+// 1 minus this.
+fn rest(g: Graph, a: int) -> int = sub(g, one(g, 1.0), a)
+
+fn times(g: Graph, a: int, x: f32) -> int = mul(g, a, one(g, x))
+
+fn plus(g: Graph, a: int, x: f32) -> int = add(g, a, one(g, x))
+
+fn less(g: Graph, a: int, x: f32) -> int = sub(g, a, one(g, x))
+
+fn noise(g: Graph, at: int, scale: f32) -> int = of(g, NOISE, times(g, at, scale))
+
+// `roughness` -1: the picture of the material decides it.
+fn text(g: Graph, output, roughness: int, high: bool) -> str {
+	let rows: [str] = []
+	for i in 0..len(g.nodes) {
+		let n = g.nodes[i]
+		let inputs = map(filter([n.a, n.b, n.c], x => x>=0), x => $"\"h{x}\"")
+		push(
+			rows, $"{{\"id\":\"h{i}\",\"op\":\"{_names[n.op]}\""+(len(inputs)>0 ? ",\"inputs\":["+join(inputs, ",")+"]" : "")
+				+(n.op==CONSTANT ? ",\"value\":"+g.texts[i] : "")+"}"
+		)
+	}
+	let budget = len(rows)>128 ? "\"nodeBudget\":192," : ""
+	let least = high ? "\"minQuality\":\"high\"," : ""
+	let rough = roughness>=0 ? ",\"roughness\":\"h"+str(roughness)+"\"" : ""
+	return "{\"version\":1,\"domain\":\"material\","+budget+"\"nodes\":["+join(rows, ",")+"],"+least+"\"outputs\":{\"color\":\"h"+str(output)+"\""+rough+"}}"
+}
+
+// ---- a picture ----
+
+fn _fract(x: f32) -> f32 = x-floor(x)
+
+fn _part(x: f32) -> f32 = x<0.0 ? f32(0.0) : x>1.0 ? f32(1.0) : x
+
+value struct _Turns {
+	c0, s0, c1, s1, c2, s2, c3, s3: f32
+}
+
+fn _turn(x, y: f32) -> f32 = _fract(math.sinf(x*f32(127.1)+y*f32(311.7))*f32(43758.547))*f32(6.2831855)
+
+fn _turns(x, y: f32) -> _Turns {
+	let a = _turn(x, y)
+	let b = _turn(x+f32(1.0), y)
+	let c = _turn(x, y+f32(1.0))
+	let d = _turn(x+f32(1.0), y+f32(1.0))
+	return _Turns {
+		c0: math.cosf(a), s0: math.sinf(a), c1: math.cosf(b), s1: math.sinf(b), c2: math.cosf(c), s2: math.sinf(c), c3: math.cosf(d), s3: math.sinf(d)
+	}
+}
+
+fn _noise(at: [LookDot], first, count: int, rows: [LookDot], out: int) {
+	var turns = _turns(0.0, 0.0)
+	var cell_x: f32 = 0.0
+	var cell_y: f32 = 0.0
+	for i in 0..count {
+		let p = at[first+i]
+		let x = floor(p.r)
+		let y = floor(p.g)
+		if x!=cell_x||y!=cell_y {
+			// neighbours in a row mostly stand in the same cell
+			turns = _turns(x, y)
+			cell_x = x
+			cell_y = y
+		}
+		let u = p.r-x
+		let v = p.g-y
+		let h0 = turns.c0*u+turns.s0*v
+		let h1 = turns.c1*(u-f32(1.0))+turns.s1*v
+		let h2 = turns.c2*u+turns.s2*(v-f32(1.0))
+		let h3 = turns.c3*(u-f32(1.0))+turns.s3*(v-f32(1.0))
+		let sx = u*u*(f32(3.0)-f32(2.0)*u)
+		let sy = v*v*(f32(3.0)-f32(2.0)*v)
+		let n = ((h0+(h1-h0)*sx)*(f32(1.0)-sy)+(h2+(h3-h2)*sx)*sy)*f32(0.5)+f32(0.5)
+		rows[out+i] = LookDot { r: n, g: n, b: n, a: n }
+	}
+}
+
+fn _all(x: f32) -> LookDot = LookDot { r: x, g: x, b: x, a: x }
+
+fn _over(a, b: f32) -> f32 = a/((b<0.0 ? f32(-1.0) : f32(1.0))*max(abs(b), f32(0.00001)))
+
+fn _smooth(low, high, x: f32) -> f32 {
+	let t = _part((x-low)/max(high-low, f32(1e-8)))
+	return t*t*(f32(3.0)-f32(2.0)*t)
+}
+
+fn _step(edge, x: f32) -> f32 = x<edge ? f32(0.0) : f32(1.0)
+
+fn _between(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+// One row of a node, `count` points, from the rows of those before it.
+fn _row(n: _Node, i, count: int, r: [LookDot]) {
+	let to = i*count
+	let a = n.a*count
+	let b = n.b*count
+	let c = n.c*count
+	if n.op==NOISE { _noise(r, a, count, r, to) } else if n.op==MULTIPLY {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			r[to+k] = LookDot { r: x.r*y.r, g: x.g*y.g, b: x.b*y.b, a: x.a*y.a }
+		}
+	} else if n.op==ADD {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			r[to+k] = LookDot { r: x.r+y.r, g: x.g+y.g, b: x.b+y.b, a: x.a+y.a }
+		}
+	} else if n.op==SUBTRACT {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			r[to+k] = LookDot { r: x.r-y.r, g: x.g-y.g, b: x.b-y.b, a: x.a-y.a }
+		}
+	} else if n.op==DIVIDE {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			r[to+k] = LookDot { r: _over(x.r, y.r), g: _over(x.g, y.g), b: _over(x.b, y.b), a: _over(x.a, y.a) }
+		}
+	} else if n.op==MIX {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			let t = r[c+k]
+			r[to+k] = LookDot { r: x.r+(y.r-x.r)*t.r, g: x.g+(y.g-x.g)*t.g, b: x.b+(y.b-x.b)*t.b, a: x.a+(y.a-x.a)*t.a }
+		}
+	} else if n.op==SMOOTH {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			let t = r[c+k]
+			r[to+k] = LookDot { r: _smooth(x.r, y.r, t.r), g: _smooth(x.g, y.g, t.g), b: _smooth(x.b, y.b, t.b), a: _smooth(x.a, y.a, t.a) }
+		}
+	} else if n.op==RANGE {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			let z = r[c+k]
+			r[to+k] = LookDot { r: _between(x.r, y.r, z.r), g: _between(x.g, y.g, z.g), b: _between(x.b, y.b, z.b), a: _between(x.a, y.a, z.a) }
+		}
+	} else if n.op==STEP {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			r[to+k] = LookDot { r: _step(x.r, y.r), g: _step(x.g, y.g), b: _step(x.b, y.b), a: _step(x.a, y.a) }
+		}
+	} else if n.op==DOT {
+		for k in 0..count {
+			let x = r[a+k]
+			let y = r[b+k]
+			r[to+k] = _all(x.r*y.r+x.g*y.g+x.b*y.b)
+		}
+	} else if n.op==SET_ALPHA {
+		for k in 0..count {
+			let x = r[a+k]
+			r[to+k] = LookDot { r: x.r, g: x.g, b: x.b, a: r[b+k].r }
+		}
+	} else {
+		for k in 0..count {
+			let x = r[a+k]
+			r[to+k] = _single(n.op, x)
+		}
+	}
+}
+
+fn _single(op: int, x: LookDot) -> LookDot {
+	if op==ALPHA { return _all(x.a) }
+	if op==RED { return _all(x.r) }
+	if op==GREEN { return _all(x.g) }
+	if op==BLUE { return _all(x.b) }
+	if op==LENGTH { return _all(sqrt(x.r*x.r+x.g*x.g+x.b*x.b)) }
+	if op==FRACT { return LookDot { r: _fract(x.r), g: _fract(x.g), b: _fract(x.b), a: _fract(x.a) } }
+	if op==CLAMP { return LookDot { r: _part(x.r), g: _part(x.g), b: _part(x.b), a: _part(x.a) } }
+	return LookDot { r: f32(1.0)-x.r, g: f32(1.0)-x.g, b: f32(1.0)-x.b, a: f32(1.0)-x.a }
+}
+
+// Which nodes the output needs.
+fn _needed(g: Graph, output: int) -> [bool] {
+	let out = array(len(g.nodes), false)
+	out[output] = true
+	for back in 0..output+1 {
+		let i = output-back
+		if !out[i] { continue }
+		for x in [g.nodes[i].a, g.nodes[i].b, g.nodes[i].c] {
+			if x>=0 { out[x] = true }
+		}
+	}
+	return out
+}
+
+fn _linear(x: f32) -> f32 = x<=f32(0.04045) ? x/f32(12.92) : math.powf((x+f32(0.055))/f32(1.055), 2.4)
+
+fn _byte(x: f32) -> int {
+	let v = x<=f32(0.0031308) ? x*f32(12.92) : f32(1.055)*math.powf(x, f32(1.0)/f32(2.4))-f32(0.055)
+	return int(floor(f64(v*f32(255.0))+0.5))
+}
+
+const _STEPS = 4096
+
+// From where on a linear colour is each of 256 bytes, and the byte at each of _STEPS places: that is a few times as fast as the power.
+struct _Bytes {
+	from: [f32]
+	at: [int]
+}
+
+fn _bytes() -> _Bytes {
+	let out = _Bytes { from: array(257, 2.0), at: array(_STEPS+1, 0) }
+	out.from[0] = 0.0
+	for b in 1..256 {
+		var low = out.from[b-1]
+		var high: f32 = 1.0
+		while true {
+			let middle = low+(high-low)*f32(0.5)
+			if middle<=low||middle>=high { break }
+			if _byte(middle)>=b { high = middle } else { low = middle }
+		}
+		out.from[b] = high
+	}
+	var b = 0
+	for i in 0.._STEPS+1 {
+		while b<255&&out.from[b+1]<=f32(i)/f32(_STEPS) { b++ }
+		out.at[i] = b
+	}
+	return out
+}
+
+fn _colour_byte(b: _Bytes, x: f32) -> int {
+	let v = _part(x)
+	var out = b.at[int(v*f32(_STEPS))]
+	while b.from[out+1]<=v { out++ }
+	return out
+}
+
+// Draws the colour of a graph into `out`, `width` x `height` points of 4 bytes. `source` is the picture of the material, or empty for a
+// white one, and `tint` goes over it. False when the graph has a node that needs a camera.
+fn draw(g: Graph, output: int, source: [u8], source_width, source_height: int, tint: LookDot, width, height: int, out: [u8]) -> bool {
+	let needed = _needed(g, output)
+	if any(g.nodes, n => n.op==NORMAL||n.op==VIEW||n.op==FRESNEL) { return false }
+	let rows = array(len(g.nodes)*width, _all(0.0))
+	for i in 0..len(g.nodes) {
+		for k in 0..(g.nodes[i].op==CONSTANT ? width : 0) { rows[i*width+k] = g.nodes[i].value }
+	}
+	let linear = map(range(0, 256), i => _linear(f32(i)/f32(255.0)))
+	let bytes = _bytes()
+	for y in 0..height {
+		let v = (f32(y)+f32(0.5))/f32(height)
+		let line = len(source)>0 ? min(source_height-1, int((f32(y)+f32(0.5))*f32(source_height)/f32(height)))*source_width : 0
+		for i in 0..output+1 {
+			let n = g.nodes[i]
+			if !needed[i]||n.op==CONSTANT { continue }
+			if n.op==UV {
+				for x in 0..width { rows[i*width+x] = LookDot { r: (f32(x)+f32(0.5))/f32(width), g: v, b: 0.0, a: 1.0 } }
+			} else if n.op==INPUT {
+				for x in 0..width { rows[i*width+x] = tint }
+				for x in 0..(len(source)>0 ? width : 0) {
+					let at = (line+min(source_width-1, int((f32(x)+f32(0.5))*f32(source_width)/f32(width))))*4
+					rows[i*width+x] = LookDot {
+						r: linear[source[at]]*tint.r, g: linear[source[at+1]]*tint.g, b: linear[source[at+2]]*tint.b, a: f32(source[at+3])/f32(255.0)*tint.a
+					}
+				}
+			} else { _row(n, i, width, rows) }
+		}
+		for x in 0..width {
+			let p = rows[output*width+x]
+			let to = (y*width+x)*4
+			out[to] = _colour_byte(bytes, p.r)
+			out[to+1] = _colour_byte(bytes, p.g)
+			out[to+2] = _colour_byte(bytes, p.b)
+			out[to+3] = int(floor(f64(_part(p.a)*f32(255.0))+0.5))
+		}
+	}
+	return true
+}
+
+test "numbers have six decimals" {
+	assert number(0.5)=="0.5"&&number(-1.25)=="-1.25"&&number(3.0)=="3"&&number(0.000001)=="0.000001"&&number(-0.0000001)=="0"
+	assert number(69.2)=="69.199997"&&number(120.0)=="120"&&number(0.012345)=="0.012345"&&number(-85.0)=="-85"
+}
+
+test "equal constants are one node" {
+	let g = graph()
+	let a = one(g, 0.25)
+	assert one(g, 0.25)==a&&colour(g, 1.0, 0.5, 0.0)==1&&mul(g, a, 1)==2
+	assert contains(text(g, 2, a, true), "{\"id\":\"h2\",\"op\":\"multiply\",\"inputs\":[\"h0\",\"h1\"]}")
+	assert contains(text(g, 2, a, true), "\"outputs\":{\"color\":\"h2\",\"roughness\":\"h0\"}")
+}
+
+test "bytes of colours are those of the power" {
+	let b = _bytes()
+	for i in 0..3000 { assert _colour_byte(b, f32(i)/f32(2999.0))==_byte(f32(i)/f32(2999.0)) }
+}

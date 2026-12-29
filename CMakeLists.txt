@@ -1652,7 +1652,8 @@ if(NOT MSVC)
 endif()
 
 # Numbers of materials: light inside (docs/subsurface.md) and MACRO, also for programs that read no models.
-add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp)
+add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp engine/render/MacroOptics.cpp
+    engine/render/MacroGrains.cpp engine/render/MacroReliefRays.cpp)
 target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
 
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural

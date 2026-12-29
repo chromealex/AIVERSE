@@ -1,0 +1,362 @@
+// The streets of a city that has a network of roads (engine/game/TrafficRoads.cpp): a piece along every road that cars use and along decks between them, a
+// junction where two or more meet, and the cells that they and the sidewalks cover. traffic.fdg finds streets in a map of cells.
+use real
+use road_net
+use road_rows
+
+// The end of a piece at a node. A deck has the numbers after those of the roads.
+struct _Arm[T] {
+	edge, end: int
+	angle: T
+}
+struct _Deck[T] {
+	line: [real.Flat[T]]
+	edge: int // whose lanes go over it
+	nodes: [int]
+}
+
+struct TrafficWay[T] {
+	line: [real.Flat[T]]
+	at: [T] // how far along each point of the line is
+	forward, backward, wide: int // lanes, cells across
+	lane, median: T
+	junctions, sides: [int] // at both ends, or -1
+}
+struct TrafficBox {
+	x0, z0, x1, z1: int
+	ways: [int] // to the west, east, north and south
+	signal: bool
+}
+
+struct _Map[T] {
+	wide, high, parking: int
+	net: road_net.Net[T]
+	shape: road_net.Shape[T]
+	ways: [TrafficWay[T]]
+	boxes: [TrafficBox]
+	way_at, box_at: [int] // of each cell
+	way_of: [int] // of each road, then of each deck
+}
+
+fn _cars[T: real.Real](k: road_net.Kind[T], dir: int) -> int = len(filter(dir>0 ? k.forward : k.backward, l => road_net.for_cars(l)))
+
+// Which side of a junction each arm is at: the sides are turned so that all fit with the least error. -1: no room.
+fn _sides[T: real.Real](angles: [T]) -> [int] {
+	let of = [1, 3, 0, 2] // from +x on, towards +z
+	var best: [int] = array(len(angles), -1)
+	if len(angles)==0 { return best }
+	let quarter = real.ratio(angles[0], 1, 4)
+	let eighth = real.ratio(angles[0], 1, 8)
+	let half = real.ratio(angles[0], 1, 2)
+	let one = real.whole(angles[0], 1)
+	let zero = real.whole(angles[0], 0)
+	var least = zero
+	var found = false
+	for first in angles {
+		var turn = first
+		while !(turn<eighth) { turn = turn-quarter }
+		while turn<real.minus(eighth) { turn = turn+quarter }
+		let sides: [int] = array(len(angles), -1)
+		let used = array(4, false)
+		var off = zero
+		var fits = true
+		for i in 0..len(angles) {
+			let a = _turned(angles[i]-turn)
+			let k = int(real.floored((a+eighth)/quarter))%4
+			if used[k] {
+				fits = false
+				break
+			}
+			used[k] = true
+			sides[i] = of[k]
+			let d = a-real.times(quarter, k)
+			off = off+real.size(half<d ? d-one : d)
+		}
+		if fits&&(!found||off<least) {
+			found = true
+			least = off
+			best = sides
+		}
+	}
+	if found { return best }
+	// Five or more, or two close together: the first that fit.
+	let used = array(4, false)
+	for i in 0..len(angles) {
+		var a = angles[i]
+		while a<zero { a = a+one }
+		let k = int(real.floored((a+eighth)/quarter))%4
+		if used[k] { continue }
+		used[k] = true
+		best[i] = of[k]
+	}
+	return best
+}
+// The same angle from 0 to 1.
+fn _turned[T: real.Real](angle: T) -> T {
+	let one = real.whole(angle, 1)
+	var a = angle
+	while a<real.whole(angle, 0) { a = a+one }
+	while !(a<one) { a = a-one }
+	return a
+}
+
+fn _square[T: real.Real](a, b: real.Flat[T]) -> T {
+	let d = real.less(a, b)
+	return real.dot(d, d)
+}
+
+// The piece along some points, without those nearer than root(`near`) to the one before; none if only one stays.
+fn _way[T: real.Real](points: [real.Flat[T]], near: T, forward, backward: int, half, lane, median: T) -> TrafficWay[T]? {
+	let line: [real.Flat[T]] = []
+	let at: [T] = []
+	for p in points {
+		if len(line)>0&&_square(p, line[len(line)-1])<near { continue }
+		push(at, len(line)==0 ? real.whole(near, 0) : at[len(at)-1]+real.distance(p, line[len(line)-1]))
+		push(line, p)
+	}
+	if len(line)<2 { return none }
+	let wide = max(0, int(real.floored(real.times(half, 2)+real.ratio(half, 1, 2)))-1)+1
+	return TrafficWay { line, at, forward, backward, wide, lane, median, junctions: [-1, -1], sides: [-1, -1] }
+}
+
+fn _cover[T: real.Real](m: _Map[T], outline: [real.Flat[T]], way: int) {
+	for c in road_rows.cells_inside(m.wide, m.high, outline) { if m.way_at[c]<0 { m.way_at[c] = way } }
+}
+
+// The first lane of a kind of road says how wide all are.
+fn _lane[T: real.Real](k: road_net.Kind[T], other: T) -> T {
+	let lanes = len(k.forward)==0 ? k.backward : k.forward
+	return len(lanes)==0 ? other : lanes[0].width
+}
+
+fn _usable[T: real.Real](m: _Map[T], edge: int) -> bool {
+	let line = m.shape.lines[edge]
+	return road_net.driven(m.net.kinds[m.net.edges[edge].kind])&&len(line.points)>=2&&!(line.long-line.trims[0]-line.trims[1]<real.whole(line.long, 1))
+}
+
+fn _add_road[T: real.Real](m: _Map[T], edge: int, lane: T) {
+	if !_usable(m, edge) { return }
+	let line = m.shape.lines[edge]
+	let e = m.net.edges[edge]
+	let kind = m.net.kinds[e.kind]
+	let from = line.trims[0]
+	let to = line.long-line.trims[1]
+	let points = [road_net.sample_at(line.points, from).p]
+	for p in line.points { if from<p.s&&p.s<to { push(points, p.p) } }
+	push(points, road_net.sample_at(line.points, to).p)
+	// The outer lanes are for parked cars, but a side always keeps one to drive in.
+	let dir = e.reversed ? -1 : 1
+	let forward = _cars(kind, dir)-min(m.parking, max(0, _cars(kind, dir)-1))
+	let backward = _cars(kind, -dir)-min(m.parking, max(0, _cars(kind, -dir)-1))
+	let half = real.most(road_net.reach(kind, 1), road_net.reach(kind, -1))
+	let made = _way(points, real.ratio(lane, 1, 1024), forward, backward, half, _lane(kind, lane), kind.median)
+	if let way = made {
+		m.way_of[edge] = len(m.ways)
+		push(m.ways, way)
+	} else { return }
+	// All cells that it touches: half a cell wider.
+	let more = real.ratio(lane, 1, 2)
+	for o in road_net.strips(line.points, from, to, real.minus(road_net.reach(kind, -dir))-more, road_net.reach(kind, dir)+more) { _cover(m, o, m.way_of[edge]) }
+}
+
+fn _add_deck[T: real.Real](m: _Map[T], d: _Deck[T], number: int, lane: T) {
+	let kind = m.net.kinds[m.net.edges[d.edge].kind]
+	let points = [m.net.nodes[d.nodes[0]].p]
+	for p in d.line { push(points, p) }
+	push(points, m.net.nodes[d.nodes[1]].p)
+	let lanes = max(_cars(kind, 1), _cars(kind, -1))
+	let wide = _lane(kind, lane)
+	let half = real.part(kind.median, 2)+real.times(wide, lanes)
+	let made = _way(points, real.ratio(lane, 1, 64), lanes, lanes, half, wide, kind.median)
+	if let way = made { push(m.ways, way) } else { return }
+	let way = len(m.ways)-1
+	m.way_of[number] = way
+	let line = m.ways[way].line
+	for i in 0..len(line)-1 {
+		let a = line[i]
+		let b = line[i+1]
+		let d = real.less(b, a)
+		let long = real.root(real.dot(d, d))
+		if !(real.whole(long, 0)<long) { continue }
+		let far = half+real.ratio(half, 1, 2)
+		let n = real.Flat { x: real.minus(d.y)/long*far, y: d.x/long*far }
+		_cover(m, [real.plus(a, n), real.plus(b, n), real.less(b, n), real.less(a, n)], way)
+	}
+}
+
+// The node with a road that is nearest to the mouth of a deck, if one is near.
+fn _node_at[T: real.Real](n: road_net.Net[T], arms: [[_Arm[T]]], mouth: real.Flat[T]) -> int {
+	var best = -1
+	var near = real.ratio(mouth.x, 13, 2) // a mouth may begin after the junction
+	for i in 0..len(n.nodes) {
+		if len(arms[i])==0 { continue }
+		let d = real.distance(n.nodes[i].p, mouth)
+		if d<near||best<0&&d==near {
+			best = i
+			near = d
+		}
+	}
+	return best
+}
+
+fn _add_junction[T: real.Real](m: _Map[T], node: int, all: [_Arm[T]]) {
+	if len(all)<2 { return }
+	let arms = all[0..len(all)]
+	let n = m.net
+	sort_by(arms, (a, b) => a.angle<b.angle||a.angle==b.angle&&_id(n, a.edge)<_id(n, b.edge))
+	let sides = _sides(map(arms, a => a.angle))
+	let number = len(m.boxes)
+	var cells: [int] = []
+	let at = m.shape.at_node[node]
+	if at>=0 { if !m.shape.junctions[at].split { cells = road_rows.cells_inside(m.wide, m.high, m.shape.junctions[at].outline) } }
+	if len(cells)==0 { // a bend or a branch: the cell of the node
+		let x = real.floored(m.net.nodes[node].p.x)
+		let z = real.floored(m.net.nodes[node].p.y)
+		if x<0||z<0||x>=m.wide||z>=m.high { return }
+		cells = [int(z)*m.wide+int(x)]
+	}
+	let box = TrafficBox { x0: m.wide, z0: m.high, x1: -1, z1: -1, ways: [-1, -1, -1, -1], signal: false }
+	for c in cells {
+		if m.box_at[c]<0 { m.box_at[c] = number }
+		box.x0 = min(box.x0, c%m.wide)
+		box.x1 = max(box.x1, c%m.wide)
+		box.z0 = min(box.z0, c/m.wide)
+		box.z1 = max(box.z1, c/m.wide)
+	}
+	var driven = 0
+	for k in 0..len(arms) {
+		let i = m.way_of[arms[k].edge]
+		if i<0||sides[k]<0 { continue }
+		let way = m.ways[i]
+		let there = box.ways[sides[k]]
+		if there>=0 { if max(m.ways[there].forward, m.ways[there].backward)>=max(way.forward, way.backward) { continue } }
+		box.ways[sides[k]] = i
+		way.junctions[arms[k].end] = number
+		way.sides[arms[k].end] = sides[k]
+		driven += 1
+	}
+	if at>=0 { box.signal = m.shape.junctions[at].signal&&driven>=3 }
+	push(m.boxes, box)
+}
+// Decks come after all roads.
+fn _id[T: real.Real](n: road_net.Net[T], edge: int) -> long = edge<len(n.edges) ? long(n.edges[edge].id) : 2147483647+long(edge)
+
+// Cells for people: those of sidewalks, and where a narrow one covers no middle of a cell those along its middle, so that a way on foot does not break.
+fn _walks[T: real.Real](m: _Map[T], some: T, walk: [u8]) {
+	let n = m.net
+	let zero = real.whole(some, 0)
+	let one = real.whole(some, 1)
+	let step = real.ratio(some, 1, 4)
+	let cover = road_rows.cover(n, m.shape, m.wide, m.high)
+	for i in 0..len(n.edges) {
+		let k = n.kinds[n.edges[i].kind]
+		// The verge of a road without a sidewalk is no place to walk.
+		if !(zero<k.sides[1])&&!(zero<k.sides[3]) { continue }
+		let line = m.shape.lines[i]
+		let dir = n.edges[i].reversed ? -1 : 1
+		for o in road_net.strips(line.points, zero, line.long, real.minus(road_net.far(k, -dir))-one, road_net.far(k, dir)+one) {
+			for c in road_rows.cells_inside(m.wide, m.high, o) { if cover[c]==2 { walk[c] = 1 } }
+		}
+	}
+	for i in 0..len(n.edges) {
+		let k = n.kinds[n.edges[i].kind]
+		let line = m.shape.lines[i]
+		let dir = n.edges[i].reversed ? -1 : 1
+		for side in [-1, 1] {
+			let wide = k.sides[side*dir>0 ? 3 : 1]
+			if !(zero<wide) { continue }
+			let aside = real.times(road_net.far(k, side*dir)-real.part(wide, 2), side)
+			let end = line.long-line.trims[1]
+			var s = line.trims[0]
+			while !(end<s) {
+				let here = s
+				s = s+step
+				if any(line.spans, g => !(here<g.s0)&&here<g.s1) { continue }
+				let p = road_net.sample_at(line.points, here)
+				let x = real.floored(p.p.x-p.t.y*aside)
+				let z = real.floored(p.p.y+p.t.x*aside)
+				if x<0||z<0||x>=m.wide||z>=m.high { continue }
+				let c = int(z)*m.wide+int(x)
+				if cover[c]==0||cover[c]==2 { walk[c] = 1 }
+			}
+		}
+	}
+}
+
+// All streets of a map as a row of numbers: how many pieces and junctions, then each. `decks` are lines over water or under a hill: how many points, then
+// those, one deck after another. A piece is: does it go down more than across, its last whole cell, and then as in TrafficWay. `lane` is how wide lanes are that do not say it, `parking` how many are for parked cars.
+fn build[T: real.Real](n: road_net.Net[T], wide, high: int, lane: T, parking: int, decks: [T], way_at, box_at: [int], walk: [u8]) -> [T] {
+	let shape = road_net.build(n)
+	let m = _Map { wide, high, parking, net: n, shape, ways: [], boxes: [], way_at, box_at, way_of: array(len(n.edges), -1) }
+	let arms = map(range(0, len(n.nodes)), _ => _no_arms(lane))
+	for i in 0..len(n.edges) {
+		if !_usable(m, i) { continue }
+		let line = shape.lines[i]
+		let a = road_net.sample_at(line.points, line.trims[0]).t
+		let b = road_net.sample_at(line.points, line.long-line.trims[1]).t
+		push(arms[road_net.node_index(n, n.edges[i].a)], _Arm { edge: i, end: 0, angle: real.bearing(a.y, a.x) })
+		push(arms[road_net.node_index(n, n.edges[i].b)], _Arm { edge: i, end: 1, angle: real.bearing(real.minus(b.y), real.minus(b.x)) })
+	}
+	let list: [_Deck[T]] = []
+	var at = 0
+	while at<len(decks) {
+		let line: [real.Flat[T]] = []
+		let count = int(real.cut(decks[at]))
+		for i in 0..count { push(line, real.Flat { x: decks[at+1+2*i], y: decks[at+2+2*i] }) }
+		at += 1+2*count
+		if count<2 { continue }
+		let first = _node_at(n, arms, line[0])
+		let last = _node_at(n, arms, line[count-1])
+		if first<0||last<0||first==last { continue }
+		push(list, _Deck { line, edge: arms[first][0].edge, nodes: [first, last] })
+		push(m.way_of, -1)
+		push(arms[first], _deck_arm(m, list, 0))
+		push(arms[last], _deck_arm(m, list, 1))
+	}
+	for i in 0..len(n.edges) { _add_road(m, i, lane) }
+	for i in 0..len(list) { _add_deck(m, list[i], len(n.edges)+i, lane) }
+	for i in 0..len(n.nodes) { _add_junction(m, i, arms[i]) }
+	_walks(m, lane, walk)
+	return _row(m, lane)
+}
+fn _no_arms[T: real.Real](some: T) -> [_Arm[T]] = []
+
+fn _deck_arm[T: real.Real](m: _Map[T], list: [_Deck[T]], end: int) -> _Arm[T] {
+	let d = list[len(list)-1]
+	let mouth = d.line[end==0 ? 0 : len(d.line)-1]
+	let way = real.less(mouth, m.net.nodes[d.nodes[end]].p)
+	// Where the mouth is at the node the deck itself says the way.
+	let out = real.ratio(mouth.x, 1, 16)<real.dot(way, way) ? way : real.less(d.line[end==0 ? 1 : len(d.line)-2], mouth)
+	return _Arm { edge: len(m.net.edges)+len(list)-1, end, angle: real.bearing(out.y, out.x) }
+}
+
+fn _row[T: real.Real](m: _Map[T], some: T) -> [T] {
+	let out = [real.whole(some, len(m.ways)), real.whole(some, len(m.boxes))]
+	for w in m.ways {
+		let long = w.at[len(w.at)-1]
+		let chord = real.less(w.line[len(w.line)-1], w.line[0])
+		let down = real.size(chord.x)<real.size(chord.y) ? 1 : 0
+		for x in [down, max(0, int(real.floored(long-real.ratio(some, 1, 1024)))), w.forward, w.backward, w.wide, w.junctions[0], w.junctions[1], w.sides[0], w.sides[1], len(w.line)] { push(out, real.whole(some, x)) }
+		push(out, w.lane)
+		push(out, w.median)
+		for p in w.line {
+			push(out, p.x)
+			push(out, p.y)
+		}
+		for s in w.at { push(out, s) }
+	}
+	for b in m.boxes {
+		for x in [b.x0, b.z0, b.x1, b.z1, b.ways[0], b.ways[1], b.ways[2], b.ways[3], b.signal ? 1 : 0] { push(out, real.whole(some, x)) }
+	}
+	return out
+}
+
+fn _turn(k: long) -> real.Fix = real.Fix { raw: k }
+
+fn _same(a, b: [int]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+test "arms get sides" {
+	assert _same(_sides([_turn(0), _turn(16384), _turn(32768), _turn(-16384)]), [1, 3, 0, 2])
+	assert _same(_sides([_turn(6000), _turn(22000)]), [1, 3])
+	assert _same(_sides([_turn(0), _turn(100), _turn(32768)]), [1, -1, 0])
+}

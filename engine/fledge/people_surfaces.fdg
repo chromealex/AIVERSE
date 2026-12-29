@@ -1,0 +1,171 @@
+// The materials of a person made from numbers alone: skin, eyes, hair and teeth (engine/character/vivid/HumanMaterials.h).
+use look_graph as lg
+use vectors
+
+const LOW = 0
+const MEDIUM = 1
+const HIGH = 2
+
+enum Surface { Skin, Iris, Sclera, Cornea, Hair, Lashes, Teeth }
+
+fn surface_of(i: int) -> Surface {
+	return match i {
+		0 => Surface.Skin
+		1 => Surface.Iris
+		2 => Surface.Sclera
+		3 => Surface.Cornea
+		4 => Surface.Hair
+		5 => Surface.Lashes
+		_ => Surface.Teeth
+	}
+}
+
+// How the renderer lights a material: the numbers of render::ShadingModel.
+const PLAIN = 0
+const SKIN = 2
+const EYE = 3
+const HAIR = 4
+const CLOTH = 5
+
+value struct PersonSkin {
+	colour: vectors.Vec
+	melanin, blood, scatter, roughness, oil, pores, wrinkles, wet: f32
+}
+
+value struct PersonEyes {
+	iris: vectors.Vec
+	radius, pupil, bends, ring, red, tears, reach: f32
+}
+
+value struct PersonHair {
+	colour: vectors.Vec
+	strands, segments: int
+	metres, density, curl, clump, melanin, roughness, stiffness, damping, gravity, wind: f32
+}
+
+// What of a material these numbers decide. `gloss` are the two numbers of a shading model of its own.
+value struct PersonMaterial {
+	colour: vectors.Vec
+	alpha, roughness, gloss_a, gloss_b, scatter: f32 // scatter: the strength of the light under the skin, -1 = there is none
+	shading: int
+	clear, thin: int // whether it is blended over what is behind it and casts no shadow, and whether it is seen from both sides
+}
+
+struct PersonSurface {
+	material: PersonMaterial
+	graph: str // "" = none
+}
+
+fn _held(x, low, high: f32) -> f32 = min(max(x, low), high)
+
+fn _material(colour: vectors.Vec, roughness: f32, shading: int, a, b: f32, thin: int) -> PersonMaterial {
+	return PersonMaterial { colour, alpha: 1.0, roughness, gloss_a: a, gloss_b: b, scatter: -1.0, shading, clear: 0, thin }
+}
+
+fn _colour(g: lg.Graph, c: vectors.Vec) -> int = lg.colour(g, c.x, c.y, c.z)
+
+fn _pigment(s: PersonSkin) -> vectors.Vec {
+	let k = f32(1.04)-s.melanin*f32(0.22)
+	return vectors.vec(_held(s.colour.x*k, 0.02, 1.0), _held(s.colour.y*k, 0.02, 1.0), _held(s.colour.z*k, 0.02, 1.0))
+}
+
+fn _skin(s: PersonSkin, quality: int) -> str {
+	let g = lg.graph()
+	let base = lg.mul(g, lg.input(g, lg.INPUT), _colour(g, _pigment(s)))
+	let rough = lg.one(g, _held(s.roughness*(f32(1.0)-f32(0.55)*s.oil-f32(0.22)*s.wet), 0.04, 1.0))
+	if quality==LOW { return lg.text(g, base, rough, false) }
+	let edge = lg.node(g, lg.FRESNEL, lg.input(g, lg.NORMAL), lg.input(g, lg.VIEW), lg.one(g, 2.4))
+	let blood = lg.colour(g, f32(0.17)*s.blood, f32(0.035)*s.blood, f32(0.023)*s.blood)
+	// blood is seen more at the edges, and light that comes back from under the skin is warm
+	let scatter = lg.mul(g, edge, lg.times(g, blood, s.scatter/f32(quality==HIGH ? 6.0 : 8.0)))
+	if quality!=HIGH { return lg.text(g, lg.of(g, lg.CLAMP, lg.add(g, base, scatter)), rough, false) }
+	let uv = lg.input(g, lg.UV)
+	let pore = lg.times(g, lg.less(g, lg.noise(g, uv, f32(42.0)+f32(85.0)*s.pores), 0.5), f32(0.06)*s.pores)
+	let wrinkle = lg.times(g, lg.less(g, lg.noise(g, uv, f32(20.0)+f32(60.0)*s.wrinkles), 0.5), f32(0.085)*s.wrinkles)
+	let detailed = lg.mul(g, base, lg.add(g, lg.one(g, 1.0), lg.add(g, pore, wrinkle)))
+	let shallow = lg.times(g, blood, _held(s.scatter/f32(6.0), 0.0, 1.0)*f32(0.12))
+	return lg.text(g, lg.of(g, lg.CLAMP, lg.add(g, detailed, lg.add(g, scatter, shallow))), rough, false)
+}
+
+fn _disc(g: lg.Graph, radius, soft: f32, far: int) -> int = lg.of(g, lg.REST, lg.smooth(g, radius-soft, radius+soft, far))
+
+fn _white(e: PersonEyes) -> vectors.Vec = vectors.vec(0.92, f32(0.89)-e.red*f32(0.12), f32(0.86)-e.red*f32(0.18))
+
+fn _iris(e: PersonEyes, quality: int) -> str {
+	let g = lg.graph()
+	let uv = lg.input(g, lg.UV)
+	let off = lg.sub(g, uv, lg.four(g, 0.5, 0.5, 0.0, 0.0))
+	let far = lg.of(g, lg.LENGTH, off)
+	let pupil_radius = max(f32(0.02), e.radius*e.pupil*f32(0.5))
+	let radius = max(f32(0.1), e.radius*f32(0.49))
+	let iris = _disc(g, radius, 0.012, far)
+	let pupil = _disc(g, pupil_radius, 0.01, far)
+	let dark = lg.colour(g, 0.008, 0.009, 0.012)
+	var colour = _colour(g, e.iris)
+	if quality==MEDIUM { colour = lg.mul(g, colour, lg.add(g, lg.one(g, 0.86), lg.times(g, lg.noise(g, uv, 43.0), 0.2))) }
+	if quality==HIGH {
+		// fibres, finer ones that go around the pupil, and coarse hollows
+		let fine = lg.of(g, lg.NOISE, lg.mul(g, off, lg.four(g, 108.0, 108.0, 0.0, 0.0)))
+		let hollows = lg.noise(g, off, 24.0)
+		let detail = lg.add(g, lg.times(g, lg.noise(g, uv, 85.0), 0.2), lg.add(g, lg.times(g, fine, 0.14), lg.times(g, hollows, 0.1)))
+		colour = lg.mul(g, colour, lg.add(g, lg.one(g, 0.72), detail))
+	}
+	let eye = lg.mix(g, lg.mix(g, _colour(g, _white(e)), colour, iris), dark, pupil)
+	if quality!=HIGH { return lg.text(g, eye, lg.one(g, 0.19), false) }
+	let outer = lg.of(g, lg.REST, lg.smooth(g, radius-f32(0.055), radius-f32(0.015), far))
+	let ring = lg.times(g, lg.sub(g, iris, outer), f32(0.25)*e.ring)
+	return lg.text(g, lg.of(g, lg.CLAMP, lg.mul(g, eye, lg.rest(g, ring))), lg.one(g, 0.19), true)
+}
+
+fn _hair(h: PersonHair, quality: int) -> str {
+	let g = lg.graph()
+	let dark = lg.one(g, f32(1.0)-f32(0.38)*h.melanin)
+	var colour = lg.mul(g, _colour(g, h.colour), dark)
+	if quality!=LOW {
+		let uv = lg.input(g, lg.UV)
+		let strands = lg.of(g, lg.NOISE, lg.mul(g, uv, lg.four(g, 65.0, 6.0, 0.0, 0.0)))
+		if quality==MEDIUM { colour = lg.mul(g, colour, lg.add(g, lg.one(g, 0.75), lg.times(g, strands, 0.3))) } else {
+			let edge = lg.node(g, lg.FRESNEL, lg.input(g, lg.NORMAL), lg.input(g, lg.VIEW), lg.one(g, 4.0))
+			// slow changes along the strand keep the glints of cards from being all alike
+			let along = lg.of(g, lg.NOISE, lg.mul(g, uv, lg.four(g, 3.0, 17.0, 0.0, 0.0)))
+			let glint = lg.mul(g, edge, lg.add(g, lg.one(g, 0.1), lg.times(g, along, 0.16)))
+			colour = lg.of(g, lg.CLAMP, lg.mul(g, colour, lg.add(g, lg.add(g, lg.one(g, 0.62), lg.times(g, strands, 0.45)), glint)))
+		}
+	}
+	// the picture of a card says where its strands are, for the colour and for the shadow
+	let covered = lg.node(g, lg.SET_ALPHA, colour, lg.of(g, lg.ALPHA, lg.input(g, lg.INPUT)), -1)
+	return lg.text(g, covered, lg.one(g, _held(h.roughness, 0.05, 1.0)), false)
+}
+
+fn surface(kind: Surface, s: PersonSkin, e: PersonEyes, h: PersonHair, quality: int) -> PersonSurface {
+	var m = _material(vectors.vec(0.88, 0.83, 0.72), 0.25, PLAIN, 0.0, 0.0, 0)
+	var graph = ""
+	match kind {
+		Surface.Skin => {
+			m = _material(s.colour, _held(s.roughness-s.oil*f32(0.23), 0.04, 1.0), SKIN, s.scatter/f32(6.0), s.wet, 0)
+			m.scatter = _held(s.scatter/f32(6.0), 0.0, 1.0)
+			graph = _skin(s, quality)
+		}
+		Surface.Iris => {
+			m = _material(e.iris, 0.19, EYE, e.bends, e.tears, 0)
+			graph = _iris(e, quality)
+		}
+		Surface.Sclera => {
+			let w = _white(e)
+			m = _material(vectors.vec(w.x, _held(w.y, 0.0, 1.0), _held(w.z, 0.0, 1.0)), 0.24, PLAIN, 0.0, 0.0, 0)
+		}
+		Surface.Cornea => {
+			m = _material(vectors.vec(1.0, 1.0, 1.0), 0.04, EYE, e.bends, e.tears, 1)
+			m.alpha = _held(f32(0.07)+f32(0.09)*e.tears, 0.01, 0.22)
+			m.clear = 1
+		}
+		Surface.Hair => {
+			m = _material(h.colour, h.roughness, HAIR, f32(0.65)+h.clump*f32(0.3), h.roughness, 1)
+			graph = _hair(h, quality)
+		}
+		Surface.Lashes => { m = _material(h.colour, 0.52, HAIR, 0.35, 0.55, 1) }
+		Surface.Teeth => {}
+	}
+	if quality==LOW { m.shading = PLAIN }
+	return PersonSurface { material: m, graph }
+}

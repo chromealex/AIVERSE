@@ -67,7 +67,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_CONTENT_SOURCES` | engine/platform | `engine/platform/PlatformCommon.cpp` |  |
 | `NEMI_CPU_MDI_ADAPTIVE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanMaterials.cpp` |  |
+| `NEMI_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanAppearance.cpp` |  |
 | `NEMI_DEPTH_PREPASS` | engine/render | `engine/render/Renderer3DMainOpaque.cpp` |  |
 | `NEMI_DLSS_JITTER_SIGN` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
 | `NEMI_DLSS_PROJECT_ID` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
