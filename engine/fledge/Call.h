@@ -87,9 +87,9 @@ inline std::vector<uint32_t> copied(const fl_arr_int& list) {
 }
 
 template<class Out, class List> std::vector<Out> copiedAs(const List& list) {
-    std::vector<Out> out(static_cast<size_t>(list.len));
-    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), list.ptr, out.size() * sizeof(Out));
-    return out;
+    static_assert(std::is_trivially_copyable_v<Out> && sizeof(Out) == sizeof(*list.ptr));
+    const auto* first = reinterpret_cast<const Out*>(list.ptr);
+    return std::vector<Out>(first, first + list.len); // without filling the memory with zeros before
 }
 
 // Text for a call. A view without memory is the empty text, and what Fledge cannot take (2 GB) too.

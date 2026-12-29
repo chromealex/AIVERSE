@@ -154,7 +154,7 @@ public:
             if(!shield)continue;
             const size_t index=patches_.size();
             patches_.push_back({patch.bounds,shield});
-            constexpr int64_t spacing=GrassCoverRegistry::kBucketCm;
+            constexpr int64_t spacing=int64_t(6400);
             const int64_t x0=detail::floorDiv(patch.bounds.minX,spacing);
             const int64_t x1=detail::floorDiv(patch.bounds.maxX-1,spacing);
             const int64_t z0=detail::floorDiv(patch.bounds.minZ,spacing);
@@ -165,7 +165,7 @@ public:
         }
     }
     uint32_t shieldAt(int64_t x,int64_t z)const {
-        constexpr int64_t spacing=GrassCoverRegistry::kBucketCm;
+        constexpr int64_t spacing=int64_t(6400);
         const auto it=buckets_.find({
             detail::floorDiv(x,spacing),detail::floorDiv(z,spacing)});
         if(it==buckets_.end())return 0;

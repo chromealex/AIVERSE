@@ -229,66 +229,6 @@ std::vector<P2> templateAnchors(const Json& tmpl, int np) {
 
 } // namespace
 
-void chooseStarts(Ctx& c) {
-    c.starts.clear();
-    if (c.np <= 0) return;
-    Rng rng{c.seed64 ^ 0x5157a12bull};
-    const int margin = c.baseRadius + 2;
-    const P2 ctr = centre(c);
-    if (c.np == 1) { c.starts.push_back(ctr); return; }
-    if (c.P["starts"].isArray() && int(c.P["starts"].size()) >= c.np) {     // explicit (cells), e.g. hand-made layouts
-        for (int k = 0; k < c.np; ++k) c.starts.push_back({q16(c.P["starts"][size_t(k)][size_t(0)].fx()), q16(c.P["starts"][size_t(k)][size_t(1)].fx())});
-        return;
-    }
-    const int64_t spread = std::clamp<int64_t>(c.pq("startSpread", Q(85, 100)), Q(2, 10), kOne);
-    const int64_t jitter = c.pq("startJitter", Q(3, 1));
-    if (c.sym.kind != Sym::None) {
-        // candidate cells in the domain; score: closeness of the distance to the nearest image to `spread` of
-        // the best possible, plus seeded jitter
-        struct Cand { P2 p; int64_t d; };
-        std::vector<Cand> cs;
-        int64_t best = 0;
-        for (int y = margin; y < c.h - margin; ++y)
-            for (int x = margin; x < c.w - margin; ++x) {
-                P2 p{(int64_t(x) << 16) + 32768, (int64_t(y) << 16) + 32768};
-                if (!c.sym.inDomain(p.x, p.y)) continue;
-                int64_t dmin = INT64_MAX;
-                for (int k = 1; k < c.sym.n; ++k) { P2 q; c.sym.image(k, p.x, p.y, q.x, q.y); dmin = std::min(dmin, dist(p, q)); }
-                cs.push_back({p, dmin});
-                best = std::max(best, dmin);
-            }
-        if (cs.empty()) { c.warn("map too small for the base radius"); cs.push_back({{int64_t(margin) << 16, int64_t(margin) << 16}, 0}); }
-        const int64_t target = (best * spread) >> 16;
-        int64_t bestScore = INT64_MIN; P2 pick = cs[0].p;
-        for (auto& cd : cs) {
-            int64_t score = -std::abs(cd.d - target) - ((rng.q16() * jitter) >> 16);
-            if (c.shape != "lanes" && c.shape != "caves" && c.hg.v.size()) {     // prefer land over water
-                const int x = int(cd.p.x >> 16), y = int(cd.p.y >> 16);
-                if (c.hg.cell(x, y) < c.sea) score -= int64_t(4) << 16;
-            }
-            if (score > bestScore) { bestScore = score; pick = cd.p; }
-        }
-        for (int k = 0; k < c.sym.n; ++k) { P2 q; c.sym.image(k, pick.x, pick.y, q.x, q.y); c.starts.push_back(q); }
-        return;
-    }
-    // no symmetry: farthest-point sampling over a coarse candidate lattice
-    std::vector<P2> cs;
-    for (int y = margin; y < c.h - margin; y += 2)
-        for (int x = margin; x < c.w - margin; x += 2) cs.push_back({(int64_t(x) << 16) + 32768, (int64_t(y) << 16) + 32768});
-    if (cs.empty()) cs.push_back(ctr);
-    c.starts.push_back(cs[rng.below(uint32_t(cs.size()))]);
-    while (int(c.starts.size()) < c.np) {
-        int64_t bd = -1; P2 bp = cs[0];
-        for (auto& p : cs) {
-            int64_t dmin = INT64_MAX;
-            for (auto& s : c.starts) dmin = std::min(dmin, dist(p, s));
-            dmin -= (rng.q16() * jitter) >> 16;
-            if (dmin > bd) { bd = dmin; bp = p; }
-        }
-        c.starts.push_back(bp);
-    }
-}
-
 // ---------------------------------------------------------------- content
 
 void placeContent(Ctx& c) {

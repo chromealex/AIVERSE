@@ -21,15 +21,7 @@ inline bool validWaterCascadeFlowPolicy(
 inline Vec2 cascadeDownstreamDirection(
         const WaterCascadeComponent& cascade,bool atFoot) {
     if(cascade.points.size()<2)return {};
-    const size_t j=atFoot?cascade.points.size()-1:1;
-    const size_t i=j-1;
-    const auto& p=cascade.points[i].position;
-    const auto& q=cascade.points[j].position;
-    Vec2 d{q.x-p.x,q.z-p.z};
-    if(d.lengthSq()<=Real{})
-        d={-cascade.widthAxis.y,cascade.widthAxis.x};
-    const Real n=d.length();
-    return n>Real{}?d/n:Vec2{};
+    return WaterMath::heading(cascadeNumbers(cascade),cascade.widthAxis.x,cascade.widthAxis.y,atFoot);
 }
 
 struct WaterCascadeFlowContribution {
@@ -49,16 +41,14 @@ inline WaterCascadeFlowContribution waterCascadeMouthContribution(
         return out;
     const Vec3 anchor=atOutlet?cascade.points.back().position:
                               cascade.points.front().position;
-    const Real distance=(position.xz()-anchor.xz()).length();
-    if(distance>=policy.radius)return out;
+    const Vec2 from=position.xz()-anchor.xz();
+    const Real weight=WaterMath::mouth(from.x,from.y,policy.radius,policy.blend);
+    if(weight<=Real{})return out;
     const Vec2 heading=cascadeDownstreamDirection(cascade,atOutlet);
     if(heading.lengthSq()<=Real{})return out;
     Real speed=cascade.speed;
     if(atOutlet)speed=fxMax(speed,upstreamSpeed);
     speed=fxClamp(speed,Real{},policy.speedLimit);
-    const Real t=fxClamp(1_fx-distance/policy.radius,0_fx,1_fx);
-    const Real weight=policy.blend*t*t*(3_fx-t*2);
-    if(weight<=Real{})return out;
     return {id,heading*speed,weight};
 }
 
@@ -66,25 +56,15 @@ template<size_t N>
 inline Vec3 blendWaterCascadeContributions(
         Vec3 base,std::array<WaterCascadeFlowContribution,N>& entries,
         size_t used) {
-    if(!used)return base;
     used=std::min(used,N);
-    std::sort(entries.begin(),entries.begin()+used,
-        [](const auto& a,const auto& b) {
-            return a.cascadeId<b.cascadeId;
-        });
-    Vec2 weighted{};
-    Real total{};
+    std::array<Real,4*N> mouths;
+    std::array<uint64_t,N> names;
     for(size_t i=0;i<used;++i) {
-        weighted+=entries[i].desired*entries[i].weight;
-        total+=entries[i].weight;
+        const Real mouth[]={entries[i].desired.x,entries[i].desired.y,entries[i].weight,1000_fx};
+        std::copy_n(mouth,4,mouths.data()+4*i);
+        names[i]=entries[i].cascadeId;
     }
-    if(total<=Real{})return base;
-    const Vec2 desired=weighted/total;
-    const Real alpha=fxClamp(total,0_fx,1_fx);
-    const Vec2 initial=base.xz();
-    const Vec2 result=initial*(1_fx-alpha)+desired*alpha;
-    base.x=fxClamp(result.x,-1000_fx,1000_fx);
-    base.z=fxClamp(result.y,-1000_fx,1000_fx);
+    if(used)WaterMath::mix(base,{mouths.data(),4*used},{names.data(),used});
     return base;
 }
 

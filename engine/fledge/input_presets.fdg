@@ -1,8 +1,9 @@
-// The actions and contexts that every game can start from: a character on foot, units seen from above, a headset.
+// The actions and contexts that every game can start from: a character on foot, units seen from above, a headset, and a headset that
+// keyboard and mouse drive.
 use input_file as file
 
 // One line each: names of actions after their type; `context` with its priority; or an action with a control, then what is done with the
-// value (`up`: x counts as y, `minus`, `rest`: nothing below it) and when it fires (`pressed`, `with` another one). A `shared` control stays
+// value (`up`: x counts as y, `back`: x counts as z, `minus`, `rest`: nothing below it) and when it fires (`pressed`, `with` another one). A `shared` control stays
 // free for others. Bindings have the numbers 1, 2, 3 ... in their context, and saved profiles use them: add new ones at the end.
 
 let _character = [
@@ -205,6 +206,45 @@ let _xr = [
 	"UiSelectRight xrButton.pinch.1 shared",
 ]
 
+// A headset without one: WASD and QE move the head, the right button of the mouse looks around, IJKL and UO move the active hand.
+let _simulator = [
+	"axis3D SimMove",
+	"axis2D SimLook",
+	"bool SimLookHold",
+	"axis3D SimHandMove",
+	"bool SimNextHand SimToggleHands SimTrigger SimGrip SimPrimary SimSecondary SimMenu SimPoint",
+	"axis2D SimStick",
+	"context XR.Simulator 0 on",
+	"SimMove D",
+	"SimMove A minus",
+	"SimMove E up",
+	"SimMove Q up minus",
+	"SimMove S back",
+	"SimMove W back minus",
+	"SimHandMove L",
+	"SimHandMove J minus",
+	"SimHandMove O up",
+	"SimHandMove U up minus",
+	"SimHandMove K back",
+	"SimHandMove I back minus",
+	"SimLook mouseAxis.x shared",
+	"SimLook mouseAxis.y up shared",
+	"SimLookHold mouseButton.right",
+	"SimNextHand Tab pressed",
+	"SimToggleHands H pressed",
+	"SimTrigger mouseButton.left",
+	"SimGrip mouseButton.middle",
+	"SimGrip G",
+	"SimPoint P",
+	"SimPrimary Z",
+	"SimSecondary X",
+	"SimMenu M",
+	"SimStick Right",
+	"SimStick Left minus",
+	"SimStick Up up",
+	"SimStick Down up minus",
+]
+
 fn _control(word: str) -> file.Control {
 	let parts = split(word, ".")
 	if len(parts)==1 { return file.Control { device: 0, code: file.code_of(0, word), index: 0 } }
@@ -223,6 +263,12 @@ fn _binding(id: int, words: [str]) -> file.Binding {
 		i += 1
 		if w=="up" {
 			push(modifiers, file.modifier(file.SWIZZLE, 0.1))
+		} else if w=="back" {
+			let m = file.modifier(file.SWIZZLE, 0.1)
+			m.from_x = 1
+			m.from_y = 2
+			m.from_z = 0
+			push(modifiers, m)
 		} else if w=="minus" {
 			push(modifiers, file.modifier(file.NEGATE, 0.1))
 		} else if w=="rest" {
@@ -261,3 +307,5 @@ fn character() -> file.Asset = _read(_character[0..len(_character)])
 fn units() -> file.Asset = _read(_units[0..len(_units)])
 
 fn headset() -> file.Asset = _read(_xr[0..len(_xr)])
+
+fn simulator() -> file.Asset = _read(_simulator[0..len(_simulator)])

@@ -1,0 +1,45 @@
+// Numbers of chance for the corners of an endless grid: the same corner and seed give the same number on every machine.
+//
+// GPU-TWIN: exempt. Single numbers.
+use trees
+
+// A corner x, z is a line and a row. Work with many corners keeps the two apart, so that each is made once.
+fn line(x: long) -> u64 = trees.mix(unchecked(u64(x))+u64(0x9e3779b97f4a7c15))
+fn row(z: long) -> u64 = trees.mix(unchecked(u64(z))+u64(0xd1b54a32d192ed03))
+
+fn hash(x, z: long, seed: u64) -> u64 = trees.mix(seed^line(x)^row(z))
+
+// The cell of a grid with cells `size` wide.
+fn cell(at: long, size: int) -> long {
+	let q = at/size
+	return q+((at-q*size)>>63) // one less below zero
+}
+
+value struct Spot {
+	cell: long
+	part: long // how far into the cell, of 65536
+}
+
+fn spot(at: long, size: int) -> Spot {
+	let q = at/size
+	let r = at-q*size
+	let below = r>>63 // -1 below zero, where the cell is one less
+	return Spot { cell: q+below, part: (r+(below&size))*65536/size }
+}
+
+test "a spot is a cell and a part of it" {
+	for size in [1, 3, 90000, 2147483647] {
+		for i in 0..3000 {
+			let at = (long(trees.mix(u64(i))>>34)-536870912)*(i%3==0 ? 4000000 : 1)
+			let s = spot(at, size)
+			assert s.cell==cell(at, size)&&s.part==(at-s.cell*size)*65536/size
+			let edge = cell(at, size)*size
+			assert spot(edge, size).part==0&&spot(edge-1, size).cell==s.cell-1
+		}
+	}
+}
+
+test "cells go on below zero" {
+	assert cell(-1, 10)==-1&&cell(-10, 10)==-1&&cell(-11, 10)==-2&&cell(9, 10)==0
+	assert hash(1, 2, 3)!=hash(2, 1, 3)
+}

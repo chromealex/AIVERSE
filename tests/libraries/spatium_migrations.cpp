@@ -83,21 +83,28 @@ static void forestCanopy(){
         std::map<uint32_t,tw::ForestEcologySpecies> traits;
         for(uint32_t s=1;s<=2;++s){tw::ForestEcologySpecies t;t.speciesId=s;t.crownRadiusFactorPermille=1500+s*1500;traits.emplace(s,t);}
         std::map<tw::AnchoredPlantId,tw::ForestEcologyPlantState> states;
-        for(size_t i=0;i<plants.size();i+=17){tw::ForestEcologyPlantState st;st.dead=true;states.emplace(tw::AnchoredPlantId{plants[i].anchor.speciesId,plants[i].anchor.plantKey},st);}
-        const tw::ForestEcologyCanopyIndex now(plants,traits,states);
+        std::vector<bool> dead(plants.size());
+        for(size_t i=0;i<plants.size();i+=17){tw::ForestEcologyPlantState st;st.dead=true;dead[i]=true;states.emplace(tw::AnchoredPlantId{plants[i].anchor.speciesId,plants[i].anchor.plantKey},st);}
         const tw::legacy_spatium::LegacyCanopyIndex old(plants,traits,states);
-        size_t saturatedHits=0;
-        for(const auto& p:plants){
-            const uint32_t sun=uint32_t(rng()%1001);
-            check(now.lightAt(p,sun)==old.lightAt(p,sun),"canopy lightAt parity");
-        }
+        std::vector<tw::ForestEcologySpecies> species;
+        for(const auto& t:traits)species.push_back(t.second);
+        std::vector<uint32_t> sun;
+        for(size_t i=0;i<plants.size();++i)sun.push_back(uint32_t(rng()%1001));
+        std::vector<nemi::fledge::CanopyPlace> places;
         for(int q=0;q<40000;++q){
             const int64_t x=q<20000?int64_t(rng()%300000)-150000:2000+int64_t(rng()%4000);
             const int64_t z=q<20000?int64_t(rng()%300000)-150000:-1500+int64_t(rng()%4000);
-            const uint32_t spacing=uint32_t(rng()%3000);
-            check(now.saturated(x,z)==old.saturated(x,z),"canopy saturated parity");
-            check(now.occupied(x,z,spacing)==old.occupied(x,z,spacing),"canopy occupied parity");
-            saturatedHits+=now.saturated(x,z);
+            places.push_back({x,z,int64_t(rng()%3000)});
+        }
+        const auto now=nemi::fledge::lookAtCanopy(plants,species,dead,sun,places);
+        size_t saturatedHits=0;
+        for(size_t i=0;i<plants.size();++i)
+            check(now.light[i]==old.lightAt(plants[i],sun[i]),"canopy lightAt parity");
+        for(size_t q=0;q<places.size();++q){
+            const auto& p=places[q];
+            check(now.crowded[q]==old.saturated(p.x,p.z),"canopy saturated parity");
+            check(now.taken[q]==old.occupied(p.x,p.z,uint32_t(p.space)),"canopy occupied parity");
+            saturatedHits+=now.crowded[q];
         }
         check(dense==0||saturatedHits>0,"dense stand saturates a bucket");
     }
@@ -115,19 +122,22 @@ static void shoreCover(){
             grass.push_back(g);
             if(rng()%4){tw::ShoreRecoveryPatchState st;st.key=k;st.soilCoverPermille=uint32_t(rng()%1001);recovery.patches.push_back(st);}
         }
-        const tw::ShoreRecoveryCoverIndex now(grass,recovery);
         const tw::legacy_spatium::LegacyShoreCoverIndex old(grass,recovery);
-        size_t covered=0;
+        std::vector<nemi::fledge::GroundPlace> places;
         for(int q=0;q<60000;++q){
             const int64_t x=int64_t(rng()%210000)-105000,z=int64_t(rng()%210000)-105000;
-            const uint32_t a=now.shieldAt(x,z);
-            check(a==old.shieldAt(x,z),"shore shieldAt parity");
-            covered+=a>0;
+            places.push_back({x,z});
         }
         // Exact patch edges (half-open bounds).
         for(const auto& g:grass)for(int64_t dx:{-1,0,1})for(int64_t dz:{-1,0,1}){
-            check(now.shieldAt(g.bounds.minX+dx,g.bounds.minZ+dz)==old.shieldAt(g.bounds.minX+dx,g.bounds.minZ+dz),"shore min edge parity");
-            check(now.shieldAt(g.bounds.maxX+dx,g.bounds.maxZ+dz)==old.shieldAt(g.bounds.maxX+dx,g.bounds.maxZ+dz),"shore max edge parity");
+            places.push_back({g.bounds.minX+dx,g.bounds.minZ+dz});
+            places.push_back({g.bounds.maxX+dx,g.bounds.maxZ+dz});
+        }
+        const auto now=tw::shoreSoilShields(grass,recovery,places);
+        size_t covered=0;
+        for(size_t q=0;q<places.size();++q){
+            check(now[q]==old.shieldAt(places[q].x,places[q].z),"shore shieldAt parity");
+            covered+=now[q]>0;
         }
         check(covered>1000,"shore scene is covered");
     }
