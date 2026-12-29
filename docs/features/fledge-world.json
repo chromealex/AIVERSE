@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-resource-goal.md",
+    "engine/fledge/game/resource_goal.fdg",
+    "tests/fledge/modules/resource_goal_test.fdg",
     "docs/agent-handoffs/fledge-world-standard-rewards.md",
     "docs/agent-handoffs/fledge-world-headless-rewards.md",
     "tests/tools/fledge_headless_rewards.py",

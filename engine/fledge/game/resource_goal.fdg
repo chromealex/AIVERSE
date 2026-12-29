@@ -1,0 +1,67 @@
+// ResourceGoal from the four RTS samples and the income example.
+// GPU-TWIN and SIMD exempt for ordered updates of player stocks and victory.
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/num
+use game/outside
+use game/pools
+use game/sides
+use game_data as data
+use game_rows as doc
+use rules_doc as book
+
+fn handles(id: str) -> bool = contains(["city_builder_rules", "colony_rules", "idle_rules", "survival_rules", "income"], id)
+
+fn _ignore(a, b: int, k, v: str) {}
+
+fn setup(g: game.Game, id: str, config: data.Node) -> {str: long}! {
+	let prefix = "native module '"+id+"': "
+	let name = data.text_in(config,"resource","gold")
+	let resource = defs.find_resource(core.rules(g),name)
+	if resource<0 { fail(prefix+"unknown resource '"+name+"'") }
+	let d = doc.read(data.bytes_of(data.write(config)))?
+	let b = book.Book { doc: d, one: num.one(), hears: false, tell: _ignore, given: len(d.rows) }
+	let root = doc.At { row: 0 }
+	if id=="income" {
+		let amount = book.number(b,root,"amount",num.of(5))?
+		if amount<num.zero() { fail(prefix+"amount must be non-negative") }
+		return {"amount":num.steps(amount), "resource":long(resource)}
+	}
+	let seconds = book.number(b,root,"everySeconds",num.one())?
+	if seconds<=num.zero() { fail(prefix+"invalid everySeconds") }
+	let period = max(long(1),num.cut(seconds*num.of(g.tick_rate)))
+	if period>4294967295 { fail(prefix+"invalid everySeconds") }
+	let player = book.whole(b,root,"player",1)?
+	if outside.script_player_info_at(g,player)==none { fail(prefix+"invalid player") }
+	let amount = book.number(b,root,"amount",num.of(250))?
+	return {"amount":num.steps(amount), "period":period, "player":player, "resource":long(resource)}
+}
+
+fn tick(g: game.Game, id: str, fields: {str: long}) {
+	if id=="income" {
+		if g.tick%g.tick_rate!=0 { return }
+		// Income.cpp credits stock directly, including tick zero and above capacity.
+		let amount = num.from_steps(fields["amount"])
+		let resource = int(fields["resource"])
+		if let roster = g.player_roster {
+			for seat in roster.by_slot {
+				let player = pools.get(g.player_info,seat)
+				if player.alive {
+					let economy = sides.of(g,g.player_economy,player.slot)
+					economy.stock[resource] += amount
+				}
+			}
+		}
+		return
+	}
+	if g.tick==0||g.tick%fields["period"]!=0 { return }
+	let slot = fields["player"]
+	if let player = outside.script_player_info_at(g,slot) {
+		if slot>=sides.sides_of(g,g.player_economy) { return }
+		let stock = sides.of(g,g.player_economy,slot).stock
+		if stock[int(fields["resource"])]>=num.from_steps(fields["amount"]) {
+			core.state(g).winner_team = player.team
+		}
+	}
+}
