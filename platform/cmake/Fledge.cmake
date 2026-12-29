@@ -87,6 +87,16 @@ if(NOT EMSCRIPTEN)
     nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c;${_dir}/AppleCalls.c" -lws2_32)
 endif()
 
+# The window, input, small services and web requests of macOS and iOS (engine/platform/apple/fledge). It finds the classes of the frameworks at run
+# time; the program links them.
+if(APPLE)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/platform/apple/fledge)
+    add_library(nemi_apple STATIC EXCLUDE_FROM_ALL ${_dir}/apple/api.c)
+    target_include_directories(nemi_apple PUBLIC ${NEMI_FLEDGE_ROOT})
+    nemi_fledge_add_c(nemi_apple nemi_apple_fdg "${_dir}/generated/nemi_apple_fdg.c")
+    target_link_libraries(nemi_apple PUBLIC "-framework Foundation")
+endif()
+
 # An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).
 if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     # The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.

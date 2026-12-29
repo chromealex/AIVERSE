@@ -14,7 +14,7 @@
     "docs/agents/feature-policy.json",
     "docs/features/nereid-surf-runup.json",
     "docs/features/nereid-water-colour.json",
-    "engine/platform/macos/PlatformMac.mm",
+    "engine/platform/macos/PlatformMac.cpp",
     "engine/render/DynamicGiHost.h",
     "engine/render/GiMainGpuBridge.h",
     "engine/render/shaders/sea_surface.fdg",

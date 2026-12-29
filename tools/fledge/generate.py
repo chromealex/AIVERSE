@@ -31,6 +31,7 @@ LIBRARIES = {
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
     "nemi_cpu_fdg": ROOT / "engine/gfx/cpu/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
+    "nemi_apple_fdg": ROOT / "engine/platform/apple/fledge",
     "nemi_system_fdg": ROOT / "engine/system/fledge",
     "nemi_codecs_fdg": ROOT / "engine/video/windows/fledge",
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
@@ -40,7 +41,9 @@ LIBRARIES = {
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
 # Direct3D and the codecs of Windows are only in programs for 64-bit Windows.
-ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg"}
+ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg", "nemi_apple_fdg"}
+# The compiler takes the frameworks of Apple only for a target of Apple; the C is the same for a Mac and a phone.
+FOR_APPLE = {"nemi_apple_fdg"}
 # Libraries that are compiled in units (units.py): one file of the engine's code took one core five minutes.
 IN_UNITS = {"nemi_fdg"}
 # C that a library calls, and how its names start: a part of the file of the library, so whoever compiles that one file has it too, and
@@ -116,8 +119,12 @@ def stub_tools(folder):
     clang.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "clang version 0"\n'
                      'while [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
     clang.chmod(0o755)
-    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld", "ar", "ranlib", "ld", "objcopy", "strip"):
+    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld", "ar", "ranlib", "ld", "libtool", "lipo", "nm", "objcopy", "strip"):
         shutil.copy(clang, clang.parent / tool)
+    # on a Mac it finds the others and the SDK
+    xcrun = clang.parent / "xcrun"
+    xcrun.write_text('#!/bin/sh\nfor last; do :; done\n[ "$last" = --show-sdk-path ] && echo "${0%/*}/.." && exit\necho "${0%/*}/$last"\n')
+    xcrun.chmod(0o755)
     return clang.parent.parent
 
 
@@ -197,7 +204,8 @@ def make(name, compiler, folder, made_by=""):
     if name not in ONLY_64_BITS:
         fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
                "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
-    fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
+    target = ["--target", "aarch64-apple-ios"] if name in FOR_APPLE else []
+    fledge(source, compiler, "build", "--release", *target, "--lib", "static", f"{name}.fdg",
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     if name in ONLY_64_BITS:

@@ -100,7 +100,7 @@
     "engine/game/GameCore.cpp",
     "engine/platform/CameraPermission.h",
     "engine/platform/android/ActivityAndroid.cpp",
-    "engine/platform/camera/CameraPermissionApple.mm",
+    "engine/platform/apple/PermissionsApple.cpp",
     "engine/platform/camera/CameraPermissionNone.cpp",
     "engine/video/CameraCapture.cpp",
     "engine/video/CameraCapture.h",

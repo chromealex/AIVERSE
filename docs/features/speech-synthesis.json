@@ -43,7 +43,7 @@
     "apps/client/ClientUi.cpp",
     "tests/speech/screen_reader_input_test.cpp",
     "engine/platform/SystemSpeech.h",
-    "engine/platform/speech/SystemSpeechApple.mm",
+    "engine/platform/speech/SystemSpeechApple.cpp",
     "engine/platform/speech/SystemSpeechLinux.cpp",
     "engine/platform/speech/SystemSpeechNone.cpp",
     "engine/platform/speech/SystemSpeechWeb.cpp",

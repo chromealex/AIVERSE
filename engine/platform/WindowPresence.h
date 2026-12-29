@@ -10,7 +10,7 @@
 //
 // Unset or empty: the normal foreground window, except for runs started by a coding agent or CI (agentRunFromEnv),
 // which default to NEMI_NO_FOCUS; "0" always asks for the normal foreground window. Studio also accepts --no-focus / --background, which set the
-// variables for itself and every game it starts. Platform layers (PlatformMac.mm, PlatformWin32.cpp, PlatformLinux.cpp),
+// variables for itself and every game it starts. Platform layers (PlatformMac.cpp, PlatformWin32.cpp, PlatformLinux.cpp),
 // Studio shells and launchers share these rules (engine/fledge/host_rules.fdg).
 #include <cstdint>
 #include <cstdlib>

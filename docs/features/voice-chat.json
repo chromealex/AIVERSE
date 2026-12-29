@@ -47,7 +47,7 @@
     "engine/net/server/ServerVoice.cpp",
     "engine/platform/Microphone.h",
     "engine/platform/android/ActivityAndroid.cpp",
-    "engine/platform/microphone/MicrophoneApple.mm",
+    "engine/platform/apple/PermissionsApple.cpp",
     "engine/platform/microphone/MicrophoneNone.cpp",
     "engine/voice/GpuDenoise.h",
     "engine/voice/JitterBuffer.cpp",

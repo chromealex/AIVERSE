@@ -270,3 +270,21 @@ class as addresses, without a copy between.
   13 and 6.8 µs, sound to AAC 10.3 and 8 µs, each with its part of opening a codec for 12 samples; a step of TLS with 200 bytes 0.15 and 0.12 µs, with
   8000 bytes 1.34 and 1.34 µs, without any 5 and 14 ns; a picture of a camera 0.39 and 0.35 µs.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Window, services, web requests and plugins of Apple
+
+`engine/platform/apple/fledge` is a library that only macOS and iOS have (`nemi_apple_fdg`, CMake target `nemi_apple`). It uses `std/objc` of Fledge and
+finds the classes of the frameworks while the program runs, so one C file serves a Mac, a phone and a simulator.
+
+- `messages.txt` lists the messages of Objective-C that it sends. `bind.py` writes `apple/api.c` and `apple/api.fdg` from it, as only a C compiler knows
+  how a processor passes rectangles and points.
+- `mac.fdg` is the window of macOS and `phone.fdg` the one of iOS with its scene, touches and keyboards. `small.fdg` has the clipboard, links, folders,
+  permissions, speech and gamepads, `haptics.fdg` the motors, `http.fdg` web requests and downloads, `plugins.fdg` the plugins of `NemiPlugin.h`.
+- The functions of a class that lives as long as the program are made inside `run`, which does not return, or take no variables of their own:
+  Fledge frees a function value with the function that made it.
+- `PluginsApple.mm` stays Objective-C++ with one short function: nothing else can catch the exceptions of a plugin.
+- A download writes the file as the parts come and may be dropped halfway. What came stays, and the next one goes on from there.
+- `tests/fledge/apple_window.mm` and `apple_services.mm` run on a Mac only: the window beyond all screens with events of the test's own, and requests to a
+  server of the test, downloads and a plugin.
+- Not run yet: everything here on a Mac or a phone. The C and C++ files compile for arm64 and x86-64 with the headers that Zig brings.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
