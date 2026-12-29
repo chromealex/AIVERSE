@@ -16,7 +16,7 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 ## Checked
 
 - Old and new C++ side by side on random cases, equal bit for bit: devices 243,000; blocks 9,480 worlds with fixed point numbers and 1,080 with floating point ones; last one
-  standing 36,000 matches with each kind of number; secrets 30,000 rounds; races 4,600 and 4,000. The digests of `tests/fledge/{devices,voxels,last_standing,secrets,race_session}.cpp`
+  standing 36,000 matches with each kind of number; secrets 30,000 rounds; races 4,600 and 4,000. The digests of `tests/fledge/{devices,voxels,last_standing,hidden_zones,race_session}.cpp`
   come from the old code; gcc and clang gave the same.
 @@RUN@@
 - Times and known differences: `docs/fledge/sim.md`.

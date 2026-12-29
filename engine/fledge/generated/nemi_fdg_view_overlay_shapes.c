@@ -340,7 +340,7 @@ static S_json_tree_Tree * f_text_json_tree(tn_str * v0);
 static void f__put_json_tree(tn_arr * v0, S_json_tree_Tree * v1);
 static tn_str * f_write_json_tree(S_json_tree_Tree * v0);
 static tn_str * f_places_json_tree(double v0, int32_t v1);
-static tn_str * f__large(double v0, int32_t v1);
+static tn_str * f__large_json_tree(double v0, int32_t v1);
 static inline float f_fmodf_overlay_draw(float v0, float v1);
 static inline uint8_t f__inside_overlay_draw(S_overlay_draw_Cells * v0, int32_t v1, int32_t v2);
 static inline int32_t f__sight_overlay_draw(S_overlay_draw_Cells * v0, int32_t v1);
@@ -397,7 +397,7 @@ static void f__icon(S_overlay_draw__Painter * v0, S_overlay_draw_ShapeMark v1, f
 static void f__arrow_overlay_draw(S_overlay_draw__Painter * v0, S_vec3 v1, S_vec3 v2, int32_t v3);
 static void f__way_overlay_draw(S_overlay_draw__Painter * v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4);
 static inline float f__radius_overlay_draw(S_overlay_draw_Definitions * v0, S_overlay_draw_ShapeMark v1);
-static inline float f__growth(S_overlay_draw_Definitions * v0, S_overlay_draw_ShapeMark v1);
+static inline float f__growth_overlay_draw(S_overlay_draw_Definitions * v0, S_overlay_draw_ShapeMark v1);
 static void f__set_overlay_draw(S_overlay_draw__Painter * v0, S_overlay_draw_ShapeMark v1);
 static void f__single_overlay_draw(S_overlay_draw__Painter * v0, S_overlay_draw_ShapeMark v1, float v2, int32_t v3);
 static void f__shape_overlay_draw(S_overlay_draw__Painter * v0, S_overlay_draw_ShapeMark v1, tn_arr * v2, tn_arr * v3);
@@ -419,7 +419,7 @@ static tn_str * f_plan_overlay_draw(S_overlay_draw_Definitions * v0, float v1, S
 static tn_str * f__planned(S_overlay_draw_Definitions * v0, float v1, S_overlay_draw_Stops * v2, S_overlay_draw_ShapeMark v3, tn_str * v4, tn_str * v5);
 static inline float f_sin2f(float v0);
 static inline float f_cos2f(float v0);
-static void * f_out(void);
+static void * f_out_core(void);
 static void f_text_core(void * v0, tn_str * v1, int64_t v2);
 static tn_str * f_take_core(void * v0);
 static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1);
@@ -497,7 +497,7 @@ tn_str * t_2 = f_written_json(v1);
 return t_2;
 }
 static void * f_writer(void) {
-void * t_1 = f_out();
+void * t_1 = f_out_core();
 return t_1;
 }
 static tn_str * f_written_json(void * v0) {
@@ -1144,7 +1144,7 @@ t_4 = ((tn_str *)&s_7);
 break;
 }
 }
-tn_str * t_8 = f__large(v5, v1);
+tn_str * t_8 = f__large_json_tree(v5, v1);
 tn_str * t_9 = tn_concat(t_4, t_8);
 return t_9;
 }
@@ -1222,7 +1222,7 @@ tn_str * t_32 = tn_slice(((tn_str *)&s_29), 0, (int64_t)t_31, 122641449179);
 tn_str * t_33 = tn_concat_n((tn_str *[]){ v15, ((tn_str *)&s_28), t_32, v17 }, 4);
 return t_33;
 }
-static tn_str * f__large(double v0, int32_t v1) {
+static tn_str * f__large_json_tree(double v0, int32_t v1) {
 double v2;
 tn_str * v3;
 double v4;
@@ -4336,7 +4336,7 @@ break;
 }
 return t_10;
 }
-static inline float f__growth(S_overlay_draw_Definitions * v0, S_overlay_draw_ShapeMark v1) {
+static inline float f__growth_overlay_draw(S_overlay_draw_Definitions * v0, S_overlay_draw_ShapeMark v1) {
 float t_1;
 int32_t t_2 = v1.f19;
 uint8_t t_3 = (t_2 != 0);
@@ -4815,7 +4815,7 @@ float t_89 = v1.f4;
 float t_90 = v1.f6;
 f__rect_overlay_draw(v0, v1, t_85, t_86, (t_87 + t_88), (t_89 + t_90), v15, v14);
 } else {
-float t_91 = f__growth(v4, v1);
+float t_91 = f__growth_overlay_draw(v4, v1);
 v16 = t_91;
 float t_92 = v1.f0.f0;
 float t_93 = v6.f18;
@@ -4874,7 +4874,7 @@ f__way_overlay_draw(v0, t_117, 0, 2, v10);
 } else {
 if ((v7 == 10)) {
 float t_118 = v6.f18;
-float t_119 = f__growth(v4, v1);
+float t_119 = f__growth_overlay_draw(v4, v1);
 v21 = (t_118 + t_119);
 int32_t t_120 = v0->f1.f5;
 if ((t_120 != 0)) {
@@ -5382,7 +5382,7 @@ tn_arr * t_70 = v0->f0;
 int64_t t_71 = (int64_t)v7;
 if (__builtin_expect((uint64_t)t_71 >= (uint64_t)t_70->len, 0)) tn_panic(1, 17616077662, t_71, t_70->len);
 float t_72 = ((S_overlay_look_OverlayRow *)t_70->p)[t_71].f18;
-float t_73 = f__growth(v0, v6);
+float t_73 = f__growth_overlay_draw(v0, v6);
 v24 = ((t_72 + t_73) * (0.5f));
 tn_ks = (ks ? ks : &sv0); tn_ksd = 0;
 f__put_overlay_draw(v4, 5, (v9 - v24), (v10 - v24), (v9 + v24), (v10 + v24), (0.0f), (0.0f), v17, 0);
@@ -5431,7 +5431,7 @@ f__put_overlay_draw(v4, 3, v9, v10, v25, (0.0f), (0.0f), t_88, t_89, v26);
 }
 } else {
 if ((v8 == 3)) {
-float t_90 = f__growth(v0, v6);
+float t_90 = f__growth_overlay_draw(v0, v6);
 v27 = t_90;
 tn_arr * t_91 = v0->f0;
 int64_t t_92 = (int64_t)v7;
@@ -5769,7 +5769,7 @@ tn_arr * t_77 = v0->f0;
 int64_t t_78 = (int64_t)v6;
 if (__builtin_expect((uint64_t)t_78 >= (uint64_t)t_77->len, 0)) tn_panic(1, 17616077730, t_78, t_77->len);
 float t_79 = ((S_overlay_look_OverlayRow *)t_77->p)[t_78].f18;
-float t_80 = f__growth(v0, v3);
+float t_80 = f__growth_overlay_draw(v0, v3);
 tn_str * t_81 = f__number_overlay_draw((t_79 + t_80));
 tn_str * t_82 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_71), v16, ((tn_str *)&s_72), t_75, ((tn_str *)&s_76), t_81 }, 6);
 return t_82;
@@ -5839,7 +5839,7 @@ tn_str * t_114 = tn_str_int_at(b_113, t_112);
 tn_str * t_115 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_107), t_108, ((tn_str *)&s_109), t_114, v21 }, 5);
 return t_115;
 }
-float t_116 = f__growth(v0, v3);
+float t_116 = f__growth_overlay_draw(v0, v3);
 v22 = t_116;
 static const struct { int32_t len; char d[20]; } s_117 = { 19, { 34,115,104,97,112,101,34,58,34,114,101,99,116,34,44,34,119,34,58,0 } };
 tn_arr * t_118 = v0->f0;
@@ -5858,7 +5858,7 @@ return t_127;
 }
 static inline float f_sin2f(float v0) { return x_fdg_math_sin2f(v0); }
 static inline float f_cos2f(float v0) { return x_fdg_math_cos2f(v0); }
-static inline void * f_out(void) { return x_fdg_json_out(); }
+static inline void * f_out_core(void) { return x_fdg_json_out(); }
 static inline void f_text_core(void * v0, tn_str * v1, int64_t v2) { x_fdg_json_text(v0, (const char *)v1->d, v2); }
 static inline tn_str * f_take_core(void * v0) { return tn_from_cstr(x_fdg_json_take(v0)); }
 static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1) {
