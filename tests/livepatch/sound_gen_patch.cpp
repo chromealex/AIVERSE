@@ -14,7 +14,8 @@ void check(bool ok, const char* what) {
     if (!ok) { std::cerr << "FAIL: " << what << '\n'; ++failures; }
 }
 std::vector<uint8_t> packet(const std::string& header, const std::string& body = {}) {
-    std::vector<uint8_t> out(SoundGenPacketMagic.begin(), SoundGenPacketMagic.end());
+    constexpr std::string_view magic = "LPSGEN1\n";
+    std::vector<uint8_t> out(magic.begin(), magic.end());
     const auto n = uint32_t(header.size());
     for (int i = 0; i < 4; ++i) out.push_back(uint8_t(n >> (8 * i)));
     out.insert(out.end(), header.begin(), header.end());

@@ -785,7 +785,7 @@ fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_ro
 @export(nemi_fdg_splash_later) fn splash_later(time, step, end: f32, repeats: bool) -> f32 = splash_play.later(time, step, end, repeats)
 @export(nemi_fdg_splash_bar) fn splash_bar(wide, high, dots, share, size, edge: f32, place: int, to: [f32]) { splash_play.bar(wide, high, dots, share, size, edge, place, to) }
 
-// The ground of a map (view_ground.fdg, view_ground_fine.fdg, view_water.fdg, view_cells.fdg; engine/fledge/ViewGround.h).
+// The ground of a map (view_ground.fdg, view_ground_fine.fdg, view_water.fdg, view_cells.fdg; engine/view/fledge/ViewGround.h).
 fn _ground(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32) -> view_ground.Ground {
 	return view_ground.Ground { w: w, h: h, flags: flags, level: level, height: height, dig: dig, corner: corner, raised: raised }
 }
@@ -880,7 +880,7 @@ fn _told(s: view_ground.Sheet) -> long = long(s.n)|long(s.m)<<32
 	view_cells.heights(_ground(w, h, flags, level, height, dig, corner, raised), _fine(w, h, k, heights), wide, high, pixels, span)
 }
 
-// The ground of a planet (view_planet.fdg, engine/fledge/ViewPlanet.h).
+// The ground of a planet (view_planet.fdg, engine/view/fledge/ViewPlanet.h).
 fn _orb(cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int]) -> view_planet.Orb {
 	return view_planet.Orb { cells, k, radius, ways, heights, normals, same }
 }

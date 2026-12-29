@@ -1,0 +1,465 @@
+// The shadow maps of lamps: one map for a cone, six for a lamp that shines all around, each of 128x128 pages of 128x128 texels. How a
+// map looks into the world, where a box lies in it, and the filter across the edges of the six (engine/render/
+// VirtualShadowLocalProjection.h, VirtualShadowLocalSampling.h, VirtualShadowLegacyGroundDemand.h).
+// GPU-TWIN: lamp_shadow_light.fdg filters and page_views.fdg chooses for the picture. SIMD: exempt, a few maps a frame
+
+use shadow_pages
+use shadow_wishes
+use sun_shadow
+
+const RESOLUTION = 16384 // texels of a map
+const GROUND_SPOTS = 8 // that are looked at along each axis of the ground a lamp lights
+
+value struct LampView {
+	place, ahead, up, right: vec3
+	near_end, far_end, half: f32 // half: the tangent of half the angle
+}
+
+value struct LampLook {
+	view: LampView
+	good: bool
+}
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _long(a: vec3) -> f32 = sqrt(_dot(a, a))
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+fn _finite4(v: vec4) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)&&_finite(v.w)
+
+fn _cross(a, b: vec3) -> vec3 {
+	return vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+}
+
+fn _unit(v: vec3) -> vec3 {
+	let l = _long(v)
+	return l>f32(1e-8) ? v*(f32(1.0)/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn good(v: LampView) -> bool {
+	let e: f32 = 0.001
+	if !_finite3(v.place) { return false } // the lengths of the others are not near 1 if they are not finite
+	if !(abs(_long(v.ahead)-1.0)<e)||!(abs(_long(v.up)-1.0)<e)||!(abs(_long(v.right)-1.0)<e) { return false }
+	if !(abs(_dot(v.ahead, v.up))<e)||!(abs(_dot(v.ahead, v.right))<e)||!(abs(_dot(v.up, v.right))<e) { return false }
+	return v.near_end>=e&&v.far_end>v.near_end&&v.far_end<=32768.0&&v.half>=e&&v.half<=64.0
+}
+
+fn all_good(views: [LampView], live: [bool]) -> bool {
+	for i in 0..len(views) {
+		if live[i]&&!good(views[i]) { return false }
+	}
+	return true
+}
+
+fn _no_look() -> LampLook {
+	let o = vec3(0.0, 0.0, 0.0)
+	return LampLook { view: LampView { place: o, ahead: o, up: o, right: o, near_end: 0.0, far_end: 0.0, half: 0.0 }, good: false }
+}
+
+fn look(place, way, upward: vec3, near_end, far_end, half: f32) -> LampLook {
+	if !_finite3(place)||!_finite3(way)||!_finite3(upward)||!(_long(way)>=f32(1e-6))||!_finite(_long(way)) { return _no_look() }
+	let ahead = _unit(way)
+	let side = _cross(ahead, upward)
+	if !(_long(side)>=f32(1e-6))||!_finite(_long(side)) { return _no_look() }
+	let right = _unit(side)
+	let v = LampView { place, ahead, up: _cross(right, ahead), right, near_end, far_end, half }
+	return good(v) ? LampLook { view: v, good: true } : _no_look()
+}
+
+// `outer`: the cosine of the edge of the cone.
+fn cone(place, way: vec3, outer, near_end, far_end: f32) -> LampLook {
+	if !(outer>0.0&&outer<1.0)||!_finite3(way)||_long(way)<f32(1e-6) { return _no_look() }
+	let ahead = _unit(way)
+	let upward: vec3 = abs(ahead.y)>f32(0.99) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)
+	return look(place, ahead, upward, near_end, far_end, sqrt(max(f32(0.0), f32(1.0)-outer*outer))/outer)
+}
+
+// The sides look along +X, -X, +Y, -Y, +Z, -Z.
+fn side(place: vec3, near_end, far_end: f32, side: int) -> LampLook {
+	if side<0||side>5 { return _no_look() }
+	let s: f32 = side&1==0 ? 1.0 : -1.0
+	let ahead: vec3 = side<2 ? vec3(s, 0.0, 0.0) : side<4 ? vec3(0.0, s, 0.0) : vec3(0.0, 0.0, s)
+	let upward: vec3 = side==2 ? vec3(0.0, 0.0, -1.0) : side==3 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)
+	return look(place, ahead, upward, near_end, far_end, 1.0)
+}
+
+fn _times(v: LampView, zero_to_one: bool) -> mat4 {
+	let h = v.near_end*v.half
+	let k = f32(2.0)*v.near_end/(h+h)
+	let n = v.near_end
+	let f = v.far_end
+	let a: f32 = zero_to_one ? f/(n-f) : (f+n)/(n-f)
+	let b: f32 = zero_to_one ? n*f/(n-f) : f32(2.0)*n*f/(n-f)
+	let back = v.ahead*f32(-1.0)
+	let r = v.right
+	let u = v.up
+	let d = -_dot(back, v.place)
+	return mat4(vec4(k*r.x, k*u.x, a*back.x, -back.x), vec4(k*r.y, k*u.y, a*back.y, -back.y), vec4(k*r.z, k*u.z, a*back.z, -back.z), vec4(k*-_dot(r, v.place), k*-_dot(u, v.place), a*d+b, -d))
+}
+
+fn _finite_matrix(m: mat4) -> bool = _finite4(m[0])&&_finite4(m[1])&&_finite4(m[2])&&_finite4(m[3])
+
+// From the world to the map. The depth is the same for all of its pages.
+fn matrix(v: LampView, zero_to_one: bool) -> sun_shadow.ShadowView {
+	let none = sun_shadow.ShadowView { matrix: mat4(1.0), good: false }
+	if !good(v) { return none }
+	let m = _times(v, zero_to_one)
+	return _finite_matrix(m) ? sun_shadow.ShadowView { matrix: m, good: true } : none
+}
+
+fn page_view(v: LampView, x, y: int, zero_to_one: bool) -> sun_shadow.ShadowView {
+	let whole = matrix(v, zero_to_one)
+	if !whole.good { return whole }
+	let n: f32 = f32(shadow_pages.SIDE)
+	let sx: f32 = n-1.0-f32(2.0)*f32(x)
+	let sy: f32 = n-1.0-f32(2.0)*f32(y)
+	let w = whole.matrix
+	let m = mat4(_cut(w[0], n, sx, sy), _cut(w[1], n, sx, sy), _cut(w[2], n, sx, sy), _cut(w[3], n, sx, sy))
+	return sun_shadow.ShadowView { matrix: m, good: _finite_matrix(m) }
+}
+
+fn _cut(c: vec4, n, sx, sy: f32) -> vec4 {
+	return vec4(n*c.x+sx*c.w, n*c.y+sy*c.w, c.z, c.w)
+}
+
+fn _same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _same4(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+
+// Whether two maps look the same way: whether their matrices are equal.
+fn same(a, b: LampView) -> bool {
+	let x = matrix(a, true)
+	let y = matrix(b, true)
+	if !x.good||!y.good { return false }
+	for i in 0..4 {
+		if !_same4(x.matrix[i], y.matrix[i]) { return false }
+	}
+	return true
+}
+
+// Where a place lies in the map, 0..1, and its depth.
+fn receiver(v: LampView, at: vec3) -> sun_shadow.ShadowPoint {
+	let none = sun_shadow.ShadowPoint { at: vec3(0.0), good: false }
+	let m = matrix(v, true)
+	if !_finite3(at)||!m.good { return none }
+	let q = m.matrix[0]*at.x+m.matrix[1]*at.y+m.matrix[2]*at.z+m.matrix[3]
+	if !_finite4(q)||q.w<=0.0 { return none }
+	let x = q.x/q.w
+	let y = q.y/q.w
+	let z = q.z/q.w
+	if !(x>=-1.0&&x<=1.0&&y>=-1.0&&y<=1.0&&z>=0.0&&z<=1.0) { return none }
+	return sun_shadow.ShadowPoint { at: vec3(x*0.5+0.5, y*0.5+0.5, z), good: true }
+}
+
+const WRONG = 0
+const OUTSIDE = 1
+const INSIDE = 2
+
+value struct LampRect {
+	rect: sun_shadow.ShadowRect
+	how: int // WRONG, OUTSIDE or INSIDE
+}
+
+fn _rect(how: int) -> LampRect = LampRect { rect: sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 0.0, high_y: 0.0 }, how }
+
+// Where a box may throw its shadow: the whole map if it reaches behind the near plane, nothing only if all of it is on the wrong side of
+// one plane.
+fn _box_rect(m: mat4, near_end: f32, low, high: vec3) -> LampRect {
+	var outside = 63
+	var crosses = false
+	var b = sun_shadow.ShadowRect { low_x: 1e30, low_y: 1e30, high_x: -1e30, high_y: -1e30 }
+	for i in 0..8 {
+		let x: f32 = i&1!=0 ? high.x : low.x
+		let y: f32 = i&2!=0 ? high.y : low.y
+		let z: f32 = i&4!=0 ? high.z : low.z
+		let v = m[0]*x+m[1]*y+m[2]*z+m[3]
+		if !_finite4(v) { return _rect(WRONG) }
+		let vx = f64(v.x)
+		let vy = f64(v.y)
+		let vz = f64(v.z)
+		let vw = f64(v.w)
+		let e = 1e-4*(1.0+max(max(abs(vx), abs(vy)), max(abs(vz), abs(vw))))
+		var mask = 0
+		if vx+vw<-e { mask |= 1 }
+		if vw-vx<-e { mask |= 2 }
+		if vy+vw<-e { mask |= 4 }
+		if vw-vy<-e { mask |= 8 }
+		if vz<-e { mask |= 16 }
+		if vw-vz<-e { mask |= 32 }
+		outside &= mask
+		if v.w<=near_end||vz<=e { crosses = true }
+		let u = 0.5+0.5*vx/vw
+		let w = 0.5+0.5*vy/vw
+		b.low_x = min(b.low_x, u)
+		b.low_y = min(b.low_y, w)
+		b.high_x = max(b.high_x, u)
+		b.high_y = max(b.high_y, w)
+	}
+	if outside!=0 { return _rect(OUTSIDE) }
+	if crosses { return LampRect { rect: sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 1.0, high_y: 1.0 }, how: INSIDE } }
+	let e = 1.0/16384.0
+	let r = sun_shadow.ShadowRect {
+		low_x: min(max(b.low_x-e, 0.0), 1.0), low_y: min(max(b.low_y-e, 0.0), 1.0), high_x: min(max(b.high_x+e, 0.0), 1.0),
+		high_y: min(max(b.high_y+e, 0.0), 1.0)
+	}
+	return r.low_x<=r.high_x&&r.low_y<=r.high_y ? LampRect { rect: r, how: INSIDE } : _rect(WRONG)
+}
+
+fn _box(low, high: vec3) -> bool = _finite3(low)&&_finite3(high)&&low.x<=high.x&&low.y<=high.y&&low.z<=high.z
+
+fn rect(v: LampView, low, high: vec3) -> LampRect {
+	let m = matrix(v, true)
+	return m.good&&_box(low, high) ? _box_rect(m.matrix, v.near_end, low, high) : _rect(WRONG)
+}
+
+value struct LampTouch {
+	rect: sun_shadow.ShadowRect
+	box, layer: int
+}
+
+// The same for each of many boxes (two corners each) in every live map. One with layer -1 alone: a box or a map is not valid.
+fn rects(views: [LampView], live: [bool], corners: [vec3]) -> [LampTouch] {
+	let wrong = [LampTouch { rect: _rect(WRONG).rect, box: -1, layer: -1 }]
+	let maps = array(len(views), mat4(1.0))
+	for i in 0..len(views) {
+		if !live[i] { continue }
+		let m = matrix(views[i], true)
+		if !m.good { return wrong }
+		maps[i] = m.matrix
+	}
+	let out: [LampTouch] = []
+	for b in 0..len(corners)/2 {
+		let low = corners[2*b]
+		let high = corners[2*b+1]
+		if !_box(low, high) { return wrong }
+		for i in 0..len(views) {
+			if !live[i] { continue }
+			let r = _box_rect(maps[i], views[i].near_end, low, high)
+			if r.how==WRONG { return wrong }
+			if r.how==INSIDE { push(out, LampTouch { rect: r.rect, box: b, layer: i }) }
+		}
+	}
+	return out
+}
+
+// ---- the filter. `u` is what the shader reads: place and kind (1 a cone, 2 all around), the atlas, then right, up, ahead and (near end,
+// far end, half, layer or -1) of six sides
+
+value struct LampSpot {
+	u, v, depth: f32
+	good: bool
+}
+
+fn spot(u: [vec4], from, side: int, d: vec3) -> LampSpot {
+	let at = from+2+4*side
+	let p = u[at+3]
+	let z = _dot(u[at+2].xyz, d)
+	if p.w<0.0||!(z>=p.x&&z<=p.y&&p.x>0.0&&p.y>p.x&&p.z>0.0) { return LampSpot { u: 0.0, v: 0.0, depth: 0.0, good: false } }
+	let x = f32(0.5)+f32(0.5)*_dot(u[at].xyz, d)/(z*p.z)
+	let y = f32(0.5)+f32(0.5)*_dot(u[at+1].xyz, d)/(z*p.z)
+	let depth = p.y/(p.y-p.x)*(f32(1.0)-p.x/z)
+	return LampSpot { u: x, v: y, depth, good: _finite(x)&&_finite(y)&&_finite(depth) }
+}
+
+value struct LampTap {
+	layer, x, y: int // layer -1: not in the map
+	depth: f32
+}
+
+// A texel over the edge of a side is looked up on the side it leads to, at the distance of the place that is lit. The map of a cone ends
+// at its edge.
+fn tap(u: [vec4], from, side, x, y: int, radius, depth: f32) -> LampTap {
+	let none = LampTap { layer: -1, x: -1, y: -1, depth: 0.0 }
+	if side<0||side>5 { return none }
+	var to = side
+	var at_x = x
+	var at_y = y
+	var z = depth
+	if u[from].w==2.0 {
+		let at = from+2+4*side
+		let a = f32(2.0)*(f32(x)+0.5)/f32(RESOLUTION)-1.0
+		let b = f32(2.0)*(f32(y)+0.5)/f32(RESOLUTION)-1.0
+		let ray = u[at+2].xyz+u[at].xyz*a+u[at+1].xyz*b
+		to = shadow_wishes.side_of(ray)
+		if to<0 { return none }
+		let s = spot(u, from, to, _unit(ray)*radius)
+		if !s.good { return none }
+		z = s.depth
+		if to!=side {
+			at_x = min(max(int(s.u*f32(RESOLUTION)), 0), RESOLUTION-1)
+			at_y = min(max(int(s.v*f32(RESOLUTION)), 0), RESOLUTION-1)
+		}
+	}
+	let layer = int(u[from+2+4*to+3].w)
+	let inside = layer>=0&&layer<16&&at_x>=0&&at_y>=0&&at_x<RESOLUTION&&at_y<RESOLUTION&&z>=0.0&&z<=1.0
+	return inside ? LampTap { layer, x: at_x, y: at_y, depth: z } : none
+}
+
+// How much of the lamp reaches a place, or -1 if some depth is missing. `stored(layer, x, y, depth of the
+// place there)` is the depth of a texel, below 0 if missing.
+fn light(u: [vec4], at: vec3, bias: f32, stored: fn(int, int, int, f32) -> f32) -> f32 {
+	let kind = u[0].w
+	if kind!=1.0&&kind!=2.0||!_finite3(at)||!(bias>=0.0&&bias<=0.05) { return -1.0 }
+	let d = at-u[0].xyz
+	let side = kind==2.0 ? shadow_wishes.side_of(d) : 0
+	if side<0 { return -1.0 }
+	let s = spot(u, 0, side, d)
+	if !s.good||s.u<0.0||s.u>1.0||s.v<0.0||s.v>1.0 { return -1.0 }
+	let radius = _long(d)
+	if !_finite(radius) { return -1.0 }
+	let cx: f32 = s.u*f32(RESOLUTION)-0.5
+	let cy: f32 = s.v*f32(RESOLUTION)-0.5
+	let ix = int(floor(cx))
+	let iy = int(floor(cy))
+	var result: f32 = 0.0
+	var weight: f32 = 0.0
+	for j in -1..3 {
+		for i in -1..3 {
+			let w = max(f32(0.0), f32(2.0)-abs(f32(ix+i)-cx))*max(f32(0.0), f32(2.0)-abs(f32(iy+j)-cy))
+			if w<=0.0 { continue }
+			let t = tap(u, 0, side, ix+i, iy+j, radius, s.depth)
+			if t.layer<0 { return -1.0 }
+			let z = stored(t.layer, t.x, t.y, t.depth)
+			if !(z>=0.0&&z<=1.0) { return -1.0 }
+			let lit: f32 = t.depth-bias<=z ? 1.0 : 0.0
+			result += lit*w
+			weight += w
+		}
+	}
+	return weight>0.0 ? result/weight : f32(-1.0)
+}
+
+// ---- the pages that the light map of the ground reads
+
+value struct LampGround {
+	place, way: vec3
+	radius, outer, ground: f32 // ground: its height, or far below if nobody knows it
+	cone: bool
+}
+
+value struct GroundMap {
+	x, z, extent: f32
+	size: int
+}
+
+value struct _Range {
+	low, high: int
+}
+
+fn _along(middle, radius, origin, texel: f64, size: int) -> _Range {
+	let a = (middle-radius-origin)/texel-0.5
+	let b = (middle+radius-origin)/texel-0.5
+	if b<0.0||a>f64(size-1) { return _Range { low: 0, high: -1 } }
+	return _Range { low: int(-floor(-min(max(a, 0.0), f64(size-1)))), high: int(floor(min(max(b, 0.0), f64(size-1)))) }
+}
+
+// Up to 8x8 places on the ground around each lamp, and all pages that the filter reads there. A place counts more the nearer it is.
+// `u`: what the shader reads, 26 for each lamp. `place`: one for every cell, zero before and after.
+fn ground(u: [vec4], lamps: [LampGround], map: GroundMap, layers: [shadow_pages.ShadowLayer], place: [int]) -> [shadow_pages.ShadowWish] {
+	let cells: [int] = []
+	let texel = f64(map.extent)/f64(map.size)
+	let taps = array(16, 0)
+	for n in 0..len(lamps) {
+		let l = lamps[n]
+		let from = 26*n
+		let xs = _along(f64(l.place.x), f64(l.radius), f64(map.x), texel, map.size)
+		let ys = _along(f64(l.place.z), f64(l.radius), f64(map.z), texel, map.size)
+		if xs.low>xs.high||ys.low>ys.high { continue }
+		let wide = xs.high-xs.low+1
+		let deep = ys.high-ys.low+1
+		let nx = min(GROUND_SPOTS, wide)
+		let ny = min(GROUND_SPOTS, deep)
+		let floor_y: f32 = l.ground>f32(-1e8) ? l.ground : l.place.y-1.0
+		let h = max(l.place.y-floor_y, 0.1)
+		let y: f32 = l.place.y-h+0.05
+		for j in 0..ny {
+			for i in 0..nx {
+				let px = xs.low+(2*i+1)*wide/(2*nx)
+				let pz = ys.low+(2*j+1)*deep/(2*ny)
+				let wx = f32(f64(map.x)+(f64(px)+0.5)*texel)
+				let wz = f32(f64(map.z)+(f64(pz)+0.5)*texel)
+				let d = vec3(wx, y, wz)-l.place
+				let far = _long(d)
+				let flat = (d.x*d.x+d.z*d.z)/(l.radius*l.radius)
+				if !(flat<1.0)||!_finite(far)||far<=0.0 { continue }
+				if l.cone&&(far>=l.radius||_dot(d*(f32(1.0)/far), l.way)<=l.outer) { continue }
+				let side = l.cone ? 0 : shadow_wishes.side_of(d)
+				if side<0 { continue }
+				let s = spot(u, from, side, d)
+				if !s.good||s.u<0.0||s.u>1.0||s.v<0.0||s.v>1.0 { continue }
+				let count = _tapped(u, from, side, s, far, layers, taps)
+				if count<0 { continue }
+				let priority = 1+int(f32(255.0)*(f32(1.0)-flat))
+				for k in 0..count {
+					let cell = taps[k]
+					if place[cell]==0 { push(cells, cell) }
+					place[cell] = min(65535, place[cell]+priority)
+				}
+			}
+		}
+	}
+	sort(cells)
+	let of = array(len(layers), 0)
+	for i in 0..len(layers) { of[layers[i].rank] = i }
+	let out = array(len(cells), shadow_pages.ShadowWish { layer: 0, x: 0, y: 0, priority: 0 })
+	for i in 0..len(cells) {
+		let cell = cells[i]
+		out[i] = shadow_pages.ShadowWish { layer: of[cell>>14], x: cell&127, y: cell>>7&127, priority: place[cell] }
+		place[cell] = 0
+	}
+	return out
+}
+
+// The different pages that the filter reads around a place, or -1 if one of its texels is not in a map.
+fn _tapped(u: [vec4], from, side: int, s: LampSpot, radius: f32, layers: [shadow_pages.ShadowLayer], out: [int]) -> int {
+	let cx: f32 = s.u*f32(RESOLUTION)-0.5
+	let cy: f32 = s.v*f32(RESOLUTION)-0.5
+	let bx = int(floor(cx))
+	let by = int(floor(cy))
+	var count = 0
+	for j in -1..3 {
+		for i in -1..3 {
+			if !(max(f32(0.0), f32(2.0)-abs(f32(bx+i)-cx))*max(f32(0.0), f32(2.0)-abs(f32(by+j)-cy))>0.0) { continue }
+			let t = tap(u, from, side, bx+i, by+j, radius, s.depth)
+			if t.layer<0||t.layer>=len(layers)||!layers[t.layer].live { return -1 }
+			let cell = layers[t.layer].rank<<14|t.y>>7<<7|t.x>>7
+			var known = false
+			for k in 0..count {
+				if out[k]==cell { known = true }
+			}
+			if !known {
+				out[count] = cell
+				count++
+			}
+		}
+	}
+	return count
+}
+
+test "a box before a lamp lies in its map, one behind it does not" {
+	let l = cone(vec3(0.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), 0.8, 0.05, 20.0)
+	assert(l.good)
+	let under = rect(l.view, vec3(-0.5, 0.0, -0.5), vec3(0.5, 1.0, 0.5))
+	assert(under.how==INSIDE&&under.rect.low_x>0.3&&under.rect.high_x<0.7)
+	assert(rect(l.view, vec3(-0.5, 9.0, -0.5), vec3(0.5, 10.0, 0.5)).how==OUTSIDE)
+	let p = receiver(l.view, vec3(0.0, 0.0, 0.0))
+	assert(p.good&&abs(p.at.x-0.5)<0.0001&&abs(p.at.y-0.5)<0.0001)
+	assert(!cone(vec3(0.0), vec3(0.0), 0.8, 0.05, 20.0).good&&same(l.view, l.view))
+}
+
+test "the filter goes over the edges of the cube" {
+	let u = [vec4(0.0, 0.0, 0.0, 2.0), vec4(0.0)]
+	for i in 0..6 {
+		let v = side(vec3(0.0), 0.01, 10.0, i).view
+		push(u, vec4(v.right, 0.0))
+		push(u, vec4(v.up, 0.0))
+		push(u, vec4(v.ahead, 0.0))
+		push(u, vec4(v.near_end, v.far_end, v.half, f32(i)))
+	}
+	let lit = light(u, vec3(3.0, 3.0, 0.5), 0.0, (layer, x, y, z) => layer==0||layer==2 ? f32(1.0) : f32(-1.0))
+	assert(lit==1.0)
+	assert(light(u, vec3(3.0, 0.0, 0.5), 0.0, (layer, x, y, z) => f32(0.0))==0.0)
+}

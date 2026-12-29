@@ -1,0 +1,1803 @@
+// Styles, recipes and specs of buildings from one row of numbers and one text, results back into a row: how they cross to C++.
+
+use house_kit
+
+fn _f64(r: house_kit.Row) -> f64 {
+	r.at++
+	return r.n[r.at-1]
+}
+
+// A long in two halves, as a double does not hold all of it.
+fn _long(r: house_kit.Row) -> long {
+	let high = long(_f64(r))
+	return high<<32|long(_f64(r))
+}
+
+fn _f32(r: house_kit.Row) -> f32 = f32(_f64(r))
+
+fn int_of(r: house_kit.Row) -> int = int(_f64(r))
+
+fn _text(r: house_kit.Row) -> str {
+	let n = int_of(r)
+	r.text_at += n
+	return r.text[r.text_at-n..r.text_at]
+}
+
+fn _list[T](r: house_kit.Row, one: fn(house_kit.Row) -> T) -> [T] {
+	let out: [T] = []
+	for _ in 0..int_of(r) { push(out, one(r)) }
+	return out
+}
+
+fn _table[T](r: house_kit.Row, one: fn(house_kit.Row) -> T) -> {int: T} {
+	let out: {int: T} = {}
+	for _ in 0..int_of(r) {
+		let k = int_of(r)
+		out[k] = one(r)
+	}
+	return out
+}
+
+fn _put_text(o: [f64], s: str) {
+	push(o, f64(len(s)))
+	for c in s { push(o, f64(c)) }
+}
+
+fn read_building_style(r: house_kit.Row) -> house_kit.BuildingStyle {
+	return house_kit.BuildingStyle { id: _text(r), name: _text(r), materials: _list(r, r => read_style_material(r)), palettes: _list(r, r => _table(r, r => vec3(_f32(r), _f32(r), _f32(r)))), shell: int_of(r), interior: int_of(r), roof: int_of(r), panels: _read_panels(r), base: _read_base(r), band: _read_band(r), corners: _read_corners(r), window: _read_window(r), door: _read_door(r), parapet: _read_parapet(r), roof_blocks: _read_roof_blocks(r), props: _list(r, r => _read_building_style_prop(r)), structure: _read_structure_materials(r), structures: _list(r, r => _read_structure_kind(r)), crown: _read_crown(r), skirt: _read_skirt(r), buttresses: _read_buttresses(r), pipes: _read_pipes(r), hazard: _read_hazard(r), ribs: _read_ribs(r), sign: _read_sign(r), interior_grammar: _read_building_interior_grammar(r), foundation: _read_foundation(r), engineering: _read_engineering(r), portal: _read_portal(r), facade: _read_facade(r), roof_style: _read_roof_style(r), proportions: _read_proportions(r) }
+}
+
+fn read_structure_size(r: house_kit.Row) -> house_kit.StructureSize {
+	return house_kit.StructureSize { width: _f32(r), height: _f32(r), depth: _f32(r) }
+}
+
+fn read_building_generation_options(r: house_kit.Row) -> house_kit.BuildingGenerationOptions {
+	return house_kit.BuildingGenerationOptions { detail: _building_detail_mode(r), target_triangles: int_of(r), footing_depth: _f32(r), window_lighting: _window_lighting_mode(r), exact: _f64(r)!=0.0, facade_sign: _text(r) }
+}
+
+fn read_spot(r: house_kit.Row) -> house_kit.Spot {
+	return house_kit.Spot { x: _f64(r), y: _f64(r), z: _f64(r) }
+}
+
+fn read_bridge_spec(r: house_kit.Row) -> house_kit.BridgeSpec {
+	return house_kit.BridgeSpec { scheme: _bridge_scheme(r), material: _bridge_material_system(r), length: _f32(r), width: _f32(r), deck_height: _f32(r), water_level: _f32(r), footing_depth: _f32(r), spans: int_of(r), open_fraction: _f32(r), lift_clearance: _f32(r), sidewalks: _f64(r)!=0.0, street_lamps: _f64(r)!=0.0, seed: _long(r), detail: _building_detail_mode(r), exact: _f64(r)!=0.0, target_triangles: int_of(r) }
+}
+
+fn read_functional_building_recipe(r: house_kit.Row) -> house_kit.FunctionalBuildingRecipe {
+	return house_kit.FunctionalBuildingRecipe { width: _f32(r), height: _f32(r), depth: _f32(r), seed: _long(r), floors: int_of(r), rooms_x: int_of(r), rooms_z: int_of(r), features: _list(r, r => _read_building_feature(r)), roof_profile: _functional_roof_profile(r), roof_rise: _f32(r), footprint: _list(r, r => _text(r)), floor_footprints: _list(r, r => _list(r, r => _text(r))), walkable_setbacks: _f64(r)!=0.0, corner_chamfers: vec4(_f32(r), _f32(r), _f32(r), _f32(r)), interior_profile: _building_interior_profile(r), furniture_density: int_of(r), interior_lighting: _f64(r)!=0.0, interior_decor: _f64(r)!=0.0, room_uses: _list(r, r => _read_building_room_use_override(r)), damage_zones: _list(r, r => _read_building_damage_zone(r)), pgs_exterior: _f64(r)!=0.0, footing_depth: _f32(r), detail_mode: int_of(r), target_triangles: int_of(r), facade_sign: _text(r), roof_parapet: _f64(r)!=0.0, exact: _f64(r)!=0.0 }
+}
+
+fn write_styled_structure(o: [f64], x: house_kit.StyledStructure) {
+	write_styled_mesh(o, x.mesh)
+	push(o, f64(len(x.boxes)))
+	for x in x.boxes {
+		_write_spot_box(o, x)
+	}
+	push(o, f64(len(x.gates)))
+	for x in x.gates {
+		_write_spot(o, x)
+	}
+	_write_structure_size(o, x.construction_size)
+	_write_structure_size(o, x.fit_residual)
+	_put_text(o, x.fit_error)
+	push(o, f64(x.fit_iterations))
+	push(o, f64(len(x.lights)))
+	for x in x.lights {
+		_write_styled_building_light(o, x)
+	}
+	push(o, f64(len(x.room_visual_ranges)))
+	for x in x.room_visual_ranges {
+		_write_building_room_visual_range(o, x)
+	}
+	push(o, f64(len(x.visual_lods)))
+	for x in x.visual_lods {
+		_write_styled_building_lod(o, x)
+	}
+}
+
+fn write_generated_bridge(o: [f64], x: house_kit.GeneratedBridge) {
+	write_styled_structure(o, x.structure)
+	push(o, f64(len(x.piers)))
+	for x in x.piers {
+		_write_bridge_pier_info(o, x)
+	}
+	push(o, f64(len(x.pontoons)))
+	for x in x.pontoons {
+		_write_bridge_pontoon_info(o, x)
+	}
+	push(o, x.traffic_passable ? 1.0 : 0.0)
+	push(o, f64(x.deck_top_y))
+	push(o, f64(x.clear_navigation_height))
+	push(o, f64(x.main_span))
+	push(o, f64(x.girder_depth))
+	_put_text(o, x.error)
+}
+
+fn write_functional_building_result(o: [f64], x: house_kit.FunctionalBuildingResult) {
+	write_styled_structure(o, x.building)
+	write_building_structure_graph(o, x.graph)
+	push(o, f64(len(x.anchors)))
+	for x in x.anchors {
+		_write_building_feature_anchor(o, x)
+	}
+	_put_text(o, x.error)
+}
+
+fn read_style_material(r: house_kit.Row) -> house_kit.StyleMaterial {
+	return house_kit.StyleMaterial { id: _text(r), color: vec3(_f32(r), _f32(r), _f32(r)), metallic: _f32(r), roughness: _f32(r), emissive: vec3(_f32(r), _f32(r), _f32(r)), emissive_strength: _f32(r), textures: _read_style_texture_guid_slots(r), uv_scale: vec2(_f32(r), _f32(r)), uv_offset: vec2(_f32(r), _f32(r)), uv_rotation: _f32(r), normal_scale: _f32(r), occlusion_strength: _f32(r), surface_pattern: _text(r), surface_seed: long(_f64(r)), surface_resolution: int_of(r), sign_text: _text(r) }
+}
+
+fn _read_panels(r: house_kit.Row) -> house_kit.Panels {
+	return house_kit.Panels { material: int_of(r), accent: int_of(r), width: _f32(r), height: _f32(r), gap: _f32(r), accent_chance: _f32(r), depth: _read_style_range(r) }
+}
+
+fn _read_base(r: house_kit.Row) -> house_kit.Base {
+	return house_kit.Base { material: int_of(r), height: _f32(r), depth: _f32(r) }
+}
+
+fn _read_band(r: house_kit.Row) -> house_kit.Band {
+	return house_kit.Band { material: int_of(r), height: _f32(r), depth: _f32(r), light: _read_style_light(r) }
+}
+
+fn _read_corners(r: house_kit.Row) -> house_kit.Corners {
+	return house_kit.Corners { material: int_of(r), width: _f32(r), depth: _f32(r), chamfer: _f32(r) }
+}
+
+fn _read_window(r: house_kit.Row) -> house_kit.Window {
+	return house_kit.Window { frame: int_of(r), glass: int_of(r), lit: int_of(r), width: _f32(r), depth: _f32(r), lit_chance: _f32(r), hood: _f32(r), strip: _read_style_light(r), recess: _f32(r), sill_depth: _f32(r), lintel_height: _f32(r), mullion_cols: int_of(r), mullion_rows: int_of(r), shutters: _f64(r)!=0.0, shutter_material: int_of(r), arch: _window_arch(r) }
+}
+
+fn _read_door(r: house_kit.Row) -> house_kit.Door {
+	return house_kit.Door { frame: int_of(r), width: _f32(r), depth: _f32(r), light: _read_style_light(r), canopy: int_of(r), canopy_depth: _f32(r), canopy_height: _f32(r) }
+}
+
+fn _read_parapet(r: house_kit.Row) -> house_kit.Parapet {
+	return house_kit.Parapet { material: int_of(r), height: _f32(r), width: _f32(r), light: _read_style_light(r) }
+}
+
+fn _read_roof_blocks(r: house_kit.Row) -> house_kit.RoofBlocks {
+	return house_kit.RoofBlocks { material: int_of(r), min_: int_of(r), max_: int_of(r), width: _read_style_range(r), depth: _read_style_range(r), height: _read_style_range(r), light: _read_style_light(r) }
+}
+
+fn _read_building_style_prop(r: house_kit.Row) -> house_kit.BuildingStyleProp {
+	return house_kit.BuildingStyleProp { kind: _building_style_prop_kind(r), material: int_of(r), min_: int_of(r), max_: int_of(r), x: _read_style_range(r), y: _read_style_range(r), z: _read_style_range(r), tip: _read_style_light(r) }
+}
+
+fn _read_structure_materials(r: house_kit.Row) -> house_kit.StructureMaterials {
+	return house_kit.StructureMaterials { hull: int_of(r), plate: int_of(r), team: int_of(r), dark: int_of(r), pad: int_of(r), glow: int_of(r), beacon: int_of(r), exhaust: int_of(r), window: int_of(r) }
+}
+
+fn _read_structure_kind(r: house_kit.Row) -> house_kit.StructureKind {
+	return house_kit.StructureKind { body: _structure_body(r), id: _text(r), massing: _structure_massing(r), width: _f32(r), depth: _f32(r), height: _read_style_range(r), taper: _f32(r), chamfer: _f32(r), roof_rise: _f32(r), team_chance: _f32(r), bands: int_of(r), modules_min: int_of(r), modules_max: int_of(r), module_width: _read_style_range(r), module_depth: _read_style_range(r), module_height: _read_style_range(r), tower_chance: _f32(r), tower_width: _read_style_range(r), tower_depth: _read_style_range(r), tower_height: _read_style_range(r), door_width: _f32(r), door_height: _f32(r), doors: int_of(r), legs: _f64(r)!=0.0, thrusters: int_of(r), pad: _f32(r), props: _list(r, r => _read_building_style_prop(r)), forms: _list(r, r => _read_structure_form(r)), facade_bay: _f32(r), facade_storey: _f32(r), glazing_fraction: _f32(r), profile_roof_scale: _f32(r), wall_material: int_of(r), roof_material: int_of(r), jetty: _f32(r), cantilever_step: _f32(r), timber_frame: int_of(r), quoins_full_height: int_of(r), buttresses: int_of(r), battlements: int_of(r), chimney: int_of(r), dormers: int_of(r), shutters: int_of(r), window_arch: int_of(r), parapet: int_of(r), structural_system: int_of(r), foundation_kind: int_of(r), portal_kind: int_of(r), diagrid_facade: int_of(r), rooftop_billboard: int_of(r), facade_sign: _text(r) }
+}
+
+fn _read_crown(r: house_kit.Row) -> house_kit.Crown {
+	return house_kit.Crown { material: int_of(r), height: _f32(r), out: _f32(r), light: _read_style_light(r) }
+}
+
+fn _read_skirt(r: house_kit.Row) -> house_kit.Skirt {
+	return house_kit.Skirt { material: int_of(r), height: _f32(r), out: _f32(r), plate: _f32(r), gap: _f32(r) }
+}
+
+fn _read_buttresses(r: house_kit.Row) -> house_kit.Buttresses {
+	return house_kit.Buttresses { material: int_of(r), width: _f32(r), out: _f32(r), height: _f32(r), chance: _f32(r) }
+}
+
+fn _read_pipes(r: house_kit.Row) -> house_kit.Pipes {
+	return house_kit.Pipes { material: int_of(r), bracket: int_of(r), radius: _f32(r), chance: _f32(r) }
+}
+
+fn _read_hazard(r: house_kit.Row) -> house_kit.Hazard {
+	return house_kit.Hazard { material: int_of(r), back: int_of(r), stripe: _f32(r), height: _f32(r) }
+}
+
+fn _read_ribs(r: house_kit.Row) -> house_kit.Ribs {
+	return house_kit.Ribs { material: int_of(r), width: _f32(r), depth: _f32(r), chance: _f32(r), light: _read_style_light(r) }
+}
+
+fn _read_sign(r: house_kit.Row) -> house_kit.Sign {
+	return house_kit.Sign { material: int_of(r), frame: int_of(r), chance: _f32(r), width: _f32(r), depth: _f32(r), height: _read_style_range(r) }
+}
+
+fn _read_building_interior_grammar(r: house_kit.Row) -> house_kit.BuildingInteriorGrammar {
+	return house_kit.BuildingInteriorGrammar { form: _interior_form(r), support: _interior_support(r), fixture: _interior_fixture(r), decor: _interior_decor(r), finish: int_of(r), frame: int_of(r), accent: int_of(r), emitter: int_of(r), light_tint: vec3(_f32(r), _f32(r), _f32(r)), light_gain: _f32(r) }
+}
+
+fn _read_foundation(r: house_kit.Row) -> house_kit.Foundation {
+	return house_kit.Foundation { kind: _foundation_kind(r), material: int_of(r), cap_material: int_of(r), beam_material: int_of(r), height: _f32(r), out: _f32(r), pile_radius: _f32(r), footing_depth: _f32(r), beacons: _f64(r)!=0.0 }
+}
+
+fn _read_engineering(r: house_kit.Row) -> house_kit.Engineering {
+	return house_kit.Engineering { system: _structural_system(r), column_grid_min: _f32(r), column_grid_max: _f32(r), beam_span_ratio: _f32(r), truss_span_ratio: _f32(r), column_base_size: _f32(r), cantilever_step: _f32(r), scrap_irregularity: _f32(r), spider_glazing: _f64(r)!=0.0, corrugated_cladding: _f64(r)!=0.0, cross_bracing: _f64(r)!=0.0, exposed_trusses: _f64(r)!=0.0, diagrid_facade: _f64(r)!=0.0, rooftop_billboard: _f64(r)!=0.0, frame_material: int_of(r), secondary_material: int_of(r), cladding_material: int_of(r) }
+}
+
+fn _read_portal(r: house_kit.Row) -> house_kit.Portal {
+	return house_kit.Portal { kind: _portal_kind(r), frame: int_of(r), leaf: int_of(r), canopy: int_of(r), steps: int_of(r), accent: int_of(r), porch_depth: _f32(r), has_porch: _f64(r)!=0.0, has_steps: _f64(r)!=0.0 }
+}
+
+fn _read_facade(r: house_kit.Row) -> house_kit.Facade {
+	return house_kit.Facade { ground_material: int_of(r), upper_material: int_of(r), corbel_material: int_of(r), jetty: _f32(r), timber_frame: _f64(r)!=0.0, timber_braces: _f64(r)!=0.0, timber_on_ground: _f64(r)!=0.0, timber_material: int_of(r), timber_width: _f32(r), timber_depth: _f32(r), quoins: _f64(r)!=0.0, quoins_upper: _f64(r)!=0.0, quoin_material: int_of(r), quoin_width: _f32(r), quoin_height: _f32(r), quoin_depth: _f32(r), pilasters: _f64(r)!=0.0, pilaster_material: int_of(r), pilaster_width: _f32(r), pilaster_depth: _f32(r), cornice_material: int_of(r), cornice_height: _f32(r), cornice_out: _f32(r), buttresses: _f64(r)!=0.0, buttress_material: int_of(r), buttress_width: _f32(r), buttress_out: _f32(r) }
+}
+
+fn _read_roof_style(r: house_kit.Row) -> house_kit.RoofStyle {
+	return house_kit.RoofStyle { eave_overhang: _f32(r), gable_overhang: _f32(r), thickness: _f32(r), trim_material: int_of(r), gable_material: int_of(r), chimney_material: int_of(r), parapet_material: int_of(r), coping_material: int_of(r), bargeboard: _f64(r)!=0.0, ridge_beam: _f64(r)!=0.0, rafter_tails: _f64(r)!=0.0, gable_timber: _f64(r)!=0.0, chimney: _f64(r)!=0.0, dormers: _f64(r)!=0.0, parapet: _f64(r)!=0.0, battlements: _f64(r)!=0.0, parapet_height: _f32(r) }
+}
+
+fn _read_proportions(r: house_kit.Row) -> house_kit.Proportions {
+	return house_kit.Proportions { window: _f64(r)!=0.0, door: _f64(r)!=0.0, floor_height: _f64(r)!=0.0, min_floors: int_of(r), max_floors: int_of(r), window_width: _f64(r), window_height: _f64(r), window_sill: _f64(r), window_spacing: _f64(r), door_width: _f64(r), door_height: _f64(r), floor_: _f64(r) }
+}
+
+fn _read_building_feature(r: house_kit.Row) -> house_kit.BuildingFeature {
+	return house_kit.BuildingFeature { kind: _building_feature_kind(r), side: _building_feature_side(r), count_: int_of(r), width: _f32(r), height: _f32(r), depth: _f32(r), open: _f32(r), position: _f32(r), position_z: _f32(r), spacing: _f32(r), floor_: int_of(r), sill: _f32(r), wall_line: int_of(r), balcony_depth: _f32(r), balcony_support: _building_balcony_support(r), stair_kind: _building_stair_kind(r), stair_material: _building_stair_material(r), shaft_kind: _building_elevator_shaft_kind(r), safety_cage: _f64(r)!=0.0, roof_access: _f64(r)!=0.0, landing_depth: _f32(r), operable: _f64(r)!=0.0 }
+}
+
+fn _read_building_room_use_override(r: house_kit.Row) -> house_kit.BuildingRoomUseOverride {
+	return house_kit.BuildingRoomUseOverride { floor_: int_of(r), x: int_of(r), z: int_of(r), use_: _building_room_use(r), override_use: _f64(r)!=0.0, furniture_density: int_of(r), lighting: int_of(r), decor: int_of(r) }
+}
+
+fn _read_building_damage_zone(r: house_kit.Row) -> house_kit.BuildingDamageZone {
+	return house_kit.BuildingDamageZone { kind: _building_damage_kind(r), minimum: vec3(_f32(r), _f32(r), _f32(r)), maximum: vec3(_f32(r), _f32(r), _f32(r)) }
+}
+
+fn write_styled_mesh(o: [f64], x: house_kit.StyledMesh) {
+	push(o, f64(x.dots))
+	push(o, f64(x.corners))
+	push(o, f64(len(x.materials)))
+	for x in x.materials {
+		_write_style_material(o, x)
+	}
+	push(o, f64(x.bounds_min.x))
+	push(o, f64(x.bounds_min.y))
+	push(o, f64(x.bounds_min.z))
+	push(o, f64(x.bounds_max.x))
+	push(o, f64(x.bounds_max.y))
+	push(o, f64(x.bounds_max.z))
+}
+
+fn _write_spot_box(o: [f64], x: house_kit.SpotBox) {
+	_write_spot(o, x.min_)
+	_write_spot(o, x.max_)
+}
+
+fn _write_spot(o: [f64], x: house_kit.Spot) {
+	push(o, x.x)
+	push(o, x.y)
+	push(o, x.z)
+}
+
+fn _write_structure_size(o: [f64], x: house_kit.StructureSize) {
+	push(o, f64(x.width))
+	push(o, f64(x.height))
+	push(o, f64(x.depth))
+}
+
+fn _write_styled_building_light(o: [f64], x: house_kit.StyledBuildingLight) {
+	_put_text(o, x.id)
+	push(o, f64(x.position.x))
+	push(o, f64(x.position.y))
+	push(o, f64(x.position.z))
+	push(o, f64(x.color.x))
+	push(o, f64(x.color.y))
+	push(o, f64(x.color.z))
+	push(o, f64(x.intensity))
+	push(o, f64(x.range_))
+}
+
+fn _write_building_room_visual_range(o: [f64], x: house_kit.BuildingRoomVisualRange) {
+	_put_text(o, x.room_id)
+	push(o, f64(x.first_vertex))
+	push(o, f64(x.vertex_count))
+}
+
+fn _write_styled_building_lod(o: [f64], x: house_kit.StyledBuildingLod) {
+	push(o, f64(x.detail_level))
+	push(o, f64(x.max_pixels))
+	write_styled_mesh(o, x.mesh)
+}
+
+fn _write_bridge_pier_info(o: [f64], x: house_kit.BridgePierInfo) {
+	push(o, f64(x.x))
+	push(o, f64(x.z))
+	push(o, f64(x.bottom_y))
+	push(o, f64(x.top_y))
+	push(o, f64(x.width))
+	push(o, f64(x.length))
+	push(o, x.in_water ? 1.0 : 0.0)
+	push(o, x.has_cutwater ? 1.0 : 0.0)
+}
+
+fn _write_bridge_pontoon_info(o: [f64], x: house_kit.BridgePontoonInfo) {
+	push(o, f64(x.x))
+	push(o, f64(x.y))
+	push(o, f64(x.z))
+	push(o, f64(x.length))
+	push(o, f64(x.width))
+	push(o, f64(x.draft))
+	push(o, f64(x.buoyancy_accel))
+	push(o, f64(x.immersion_height))
+}
+
+fn write_building_structure_graph(o: [f64], x: house_kit.BuildingStructureGraph) {
+	push(o, f64(len(x.solids)))
+	for x in x.solids {
+		_write_building_graph_solid(o, x)
+	}
+	push(o, f64(len(x.sockets)))
+	for x in x.sockets {
+		_write_building_graph_socket(o, x)
+	}
+	push(o, f64(len(x.rooms)))
+	for x in x.rooms {
+		_write_building_graph_room(o, x)
+	}
+	push(o, f64(len(x.connections)))
+	for x in x.connections {
+		_write_building_graph_connection(o, x)
+	}
+	_put_text(o, x.error)
+	push(o, f64(len(x.exterior_apertures)))
+	for x in x.exterior_apertures {
+		_write_building_exterior_aperture(o, x)
+	}
+	push(o, f64(len(x.terraces)))
+	for x in x.terraces {
+		_write_building_graph_terrace(o, x)
+	}
+	push(o, f64(len(x.terrace_access)))
+	for x in x.terrace_access {
+		_write_building_terrace_access(o, x)
+	}
+	push(o, f64(len(x.balconies)))
+	for x in x.balconies {
+		_write_building_graph_balcony(o, x)
+	}
+	push(o, f64(len(x.roof_sections)))
+	for x in x.roof_sections {
+		_write_building_roof_section(o, x)
+	}
+	push(o, f64(len(x.visual_prisms)))
+	for x in x.visual_prisms {
+		_write_building_graph_visual_prism(o, x)
+	}
+	push(o, f64(len(x.footprint_polygon)))
+	for x in x.footprint_polygon {
+		push(o, f64(x.x))
+		push(o, f64(x.y))
+	}
+	push(o, f64(len(x.room_uses)))
+	for x in x.room_uses {
+		_write_building_graph_room_use(o, x)
+	}
+	push(o, f64(len(x.furniture)))
+	for x in x.furniture {
+		_write_building_graph_furniture(o, x)
+	}
+	push(o, f64(len(x.furniture_sockets)))
+	for x in x.furniture_sockets {
+		_write_building_furniture_socket(o, x)
+	}
+	push(o, f64(len(x.interior_lights)))
+	for x in x.interior_lights {
+		_write_building_graph_interior_light(o, x)
+	}
+	push(o, f64(len(x.interior_decor)))
+	for x in x.interior_decor {
+		_write_building_graph_decor(o, x)
+	}
+	push(o, f64(len(x.removed_damage)))
+	for x in x.removed_damage {
+		_write_building_removed_damage(o, x)
+	}
+	push(o, f64(len(x.stairs)))
+	for x in x.stairs {
+		_write_building_stair_metrics(o, x)
+	}
+	push(o, f64(len(x.exterior_access)))
+	for x in x.exterior_access {
+		_write_building_exterior_access(o, x)
+	}
+}
+
+fn _write_building_feature_anchor(o: [f64], x: house_kit.BuildingFeatureAnchor) {
+	push(o, f64(house_kit.ordinal_building_feature_kind(x.kind)))
+	push(o, f64(house_kit.ordinal_building_feature_side(x.side)))
+	push(o, f64(x.index))
+	push(o, f64(x.feature_index))
+	_put_text(o, x.socket_id)
+	_write_spot(o, x.outside)
+	push(o, f64(x.width))
+	push(o, f64(x.height))
+	push(o, f64(x.depth))
+	push(o, f64(x.open))
+}
+
+fn _read_style_texture_guid_slots(r: house_kit.Row) -> house_kit.StyleTextureGuidSlots {
+	return house_kit.StyleTextureGuidSlots { base_color: _text(r), metallic_roughness: _text(r), normal: _text(r), occlusion: _text(r), emissive: _text(r) }
+}
+
+fn _read_style_range(r: house_kit.Row) -> house_kit.StyleRange {
+	return house_kit.StyleRange { lo: _f32(r), hi: _f32(r) }
+}
+
+fn _read_style_light(r: house_kit.Row) -> house_kit.StyleLight {
+	return house_kit.StyleLight { material: int_of(r), height: _f32(r), chance: _f32(r) }
+}
+
+fn _read_structure_form(r: house_kit.Row) -> house_kit.StructureForm {
+	return house_kit.StructureForm { kind: _structure_form_kind(r), x: _f32(r), z: _f32(r), width: _f32(r), height: _f32(r), depth: _f32(r), level: _f32(r), taper: _f32(r), chance: _f32(r), step_x: _f32(r), step_z: _f32(r), repeat: int_of(r), material: int_of(r) }
+}
+
+fn _write_style_material(o: [f64], x: house_kit.StyleMaterial) {
+	_put_text(o, x.id)
+	push(o, f64(x.color.x))
+	push(o, f64(x.color.y))
+	push(o, f64(x.color.z))
+	push(o, f64(x.metallic))
+	push(o, f64(x.roughness))
+	push(o, f64(x.emissive.x))
+	push(o, f64(x.emissive.y))
+	push(o, f64(x.emissive.z))
+	push(o, f64(x.emissive_strength))
+	_write_style_texture_guid_slots(o, x.textures)
+	push(o, f64(x.uv_scale.x))
+	push(o, f64(x.uv_scale.y))
+	push(o, f64(x.uv_offset.x))
+	push(o, f64(x.uv_offset.y))
+	push(o, f64(x.uv_rotation))
+	push(o, f64(x.normal_scale))
+	push(o, f64(x.occlusion_strength))
+	_put_text(o, x.surface_pattern)
+	push(o, f64(x.surface_seed))
+	push(o, f64(x.surface_resolution))
+	_put_text(o, x.sign_text)
+}
+
+fn _write_building_graph_solid(o: [f64], x: house_kit.BuildingGraphSolid) {
+	push(o, f64(house_kit.ordinal_building_graph_part(x.part)))
+	push(o, f64(x.x0))
+	push(o, f64(x.y0))
+	push(o, f64(x.z0))
+	push(o, f64(x.x1))
+	push(o, f64(x.y1))
+	push(o, f64(x.z1))
+	push(o, f64(x.feature_index))
+	push(o, f64(x.roof_top.x))
+	push(o, f64(x.roof_top.y))
+	push(o, f64(x.roof_top.z))
+	push(o, f64(x.roof_top.w))
+	push(o, x.collision_only ? 1.0 : 0.0)
+	push(o, f64(x.furniture_index))
+	push(o, x.damage_cut ? 1.0 : 0.0)
+}
+
+fn _write_building_graph_socket(o: [f64], x: house_kit.BuildingGraphSocket) {
+	_put_text(o, x.id)
+	push(o, f64(house_kit.ordinal_building_feature_kind(x.kind)))
+	push(o, f64(house_kit.ordinal_building_feature_side(x.side)))
+	push(o, f64(x.feature_index))
+	push(o, f64(x.repeat_index))
+	push(o, f64(x.x))
+	push(o, f64(x.y))
+	push(o, f64(x.z))
+	push(o, f64(x.width))
+	push(o, f64(x.height))
+	push(o, f64(x.depth))
+	push(o, f64(x.open))
+	push(o, f64(x.wall_plane))
+	push(o, f64(x.floor_))
+	push(o, f64(x.opening_bottom))
+	push(o, x.operable ? 1.0 : 0.0)
+}
+
+fn _write_building_graph_room(o: [f64], x: house_kit.BuildingGraphRoom) {
+	_put_text(o, x.id)
+	push(o, f64(x.floor_))
+	push(o, f64(x.x))
+	push(o, f64(x.z))
+	push(o, f64(x.x0))
+	push(o, f64(x.y0))
+	push(o, f64(x.z0))
+	push(o, f64(x.x1))
+	push(o, f64(x.y1))
+	push(o, f64(x.z1))
+}
+
+fn _write_building_graph_connection(o: [f64], x: house_kit.BuildingGraphConnection) {
+	_put_text(o, x.id)
+	_put_text(o, x.from)
+	_put_text(o, x.to)
+	push(o, f64(x.floor_))
+	push(o, f64(x.x))
+	push(o, f64(x.y))
+	push(o, f64(x.z))
+	push(o, f64(x.width))
+	push(o, f64(x.height))
+	push(o, f64(house_kit.ordinal_building_connection_kind(x.kind)))
+}
+
+fn _write_building_exterior_aperture(o: [f64], x: house_kit.BuildingExteriorAperture) {
+	_put_text(o, x.socket_id)
+	_put_text(o, x.room_id)
+	push(o, f64(x.start))
+	push(o, f64(x.end))
+}
+
+fn _write_building_graph_terrace(o: [f64], x: house_kit.BuildingGraphTerrace) {
+	push(o, f64(x.floor_))
+	push(o, f64(x.x))
+	push(o, f64(x.z))
+	push(o, f64(x.x0))
+	push(o, f64(x.y))
+	push(o, f64(x.z0))
+	push(o, f64(x.x1))
+	push(o, f64(x.z1))
+}
+
+fn _write_building_terrace_access(o: [f64], x: house_kit.BuildingTerraceAccess) {
+	_put_text(o, x.socket_id)
+	_put_text(o, x.room_id)
+	push(o, f64(x.floor_))
+	push(o, f64(x.x))
+	push(o, f64(x.z))
+}
+
+fn _write_building_graph_balcony(o: [f64], x: house_kit.BuildingGraphBalcony) {
+	_put_text(o, x.socket_id)
+	push(o, f64(x.floor_))
+	push(o, f64(x.x))
+	push(o, f64(x.z))
+	push(o, f64(x.x0))
+	push(o, f64(x.y))
+	push(o, f64(x.z0))
+	push(o, f64(x.x1))
+	push(o, f64(x.z1))
+	push(o, f64(house_kit.ordinal_building_balcony_support(x.support)))
+}
+
+fn _write_building_roof_section(o: [f64], x: house_kit.BuildingRoofSection) {
+	push(o, f64(x.x0))
+	push(o, f64(x.z0))
+	push(o, f64(x.x1))
+	push(o, f64(x.z1))
+	push(o, f64(x.base))
+	push(o, f64(x.rise))
+	push(o, x.ridge_along_x ? 1.0 : 0.0)
+}
+
+fn _write_building_graph_visual_prism(o: [f64], x: house_kit.BuildingGraphVisualPrism) {
+	push(o, f64(house_kit.ordinal_building_graph_part(x.part)))
+	push(o, f64(x.y0))
+	push(o, f64(x.y1))
+	push(o, f64(len(x.polygon)))
+	for x in x.polygon {
+		push(o, f64(x.x))
+		push(o, f64(x.y))
+	}
+}
+
+fn _write_building_graph_room_use(o: [f64], x: house_kit.BuildingGraphRoomUse) {
+	_put_text(o, x.room_id)
+	push(o, f64(house_kit.ordinal_building_room_use(x.use_)))
+}
+
+fn _write_building_graph_furniture(o: [f64], x: house_kit.BuildingGraphFurniture) {
+	_put_text(o, x.id)
+	_put_text(o, x.room_id)
+	push(o, f64(x.floor_))
+	push(o, f64(house_kit.ordinal_building_furniture_kind(x.kind)))
+	push(o, f64(x.x0))
+	push(o, f64(x.y0))
+	push(o, f64(x.z0))
+	push(o, f64(x.x1))
+	push(o, f64(x.y1))
+	push(o, f64(x.z1))
+}
+
+fn _write_building_furniture_socket(o: [f64], x: house_kit.BuildingFurnitureSocket) {
+	_put_text(o, x.id)
+	_put_text(o, x.furniture_id)
+	_put_text(o, x.room_id)
+	push(o, f64(x.floor_))
+	push(o, f64(house_kit.ordinal_building_furniture_action(x.action)))
+	push(o, f64(x.x))
+	push(o, f64(x.y))
+	push(o, f64(x.z))
+	push(o, f64(x.target_x))
+	push(o, f64(x.target_y))
+	push(o, f64(x.target_z))
+}
+
+fn _write_building_graph_interior_light(o: [f64], x: house_kit.BuildingGraphInteriorLight) {
+	_put_text(o, x.id)
+	_put_text(o, x.room_id)
+	push(o, f64(x.floor_))
+	push(o, f64(x.x))
+	push(o, f64(x.y))
+	push(o, f64(x.z))
+	push(o, f64(x.ceiling))
+	push(o, f64(x.color.x))
+	push(o, f64(x.color.y))
+	push(o, f64(x.color.z))
+	push(o, f64(x.intensity))
+	push(o, f64(x.range_))
+}
+
+fn _write_building_graph_decor(o: [f64], x: house_kit.BuildingGraphDecor) {
+	_put_text(o, x.id)
+	_put_text(o, x.room_id)
+	push(o, f64(x.floor_))
+	push(o, f64(x.x0))
+	push(o, f64(x.y0))
+	push(o, f64(x.z0))
+	push(o, f64(x.x1))
+	push(o, f64(x.y1))
+	push(o, f64(x.z1))
+}
+
+fn _write_building_removed_damage(o: [f64], x: house_kit.BuildingRemovedDamage) {
+	push(o, f64(x.zone))
+	_write_building_graph_solid(o, x.solid)
+}
+
+fn _write_building_stair_metrics(o: [f64], x: house_kit.BuildingStairMetrics) {
+	push(o, f64(x.feature_index))
+	push(o, f64(x.floor_))
+	push(o, f64(house_kit.ordinal_building_stair_kind(x.kind)))
+	push(o, f64(house_kit.ordinal_building_stair_material(x.material)))
+	push(o, f64(x.total_steps))
+	push(o, f64(x.riser))
+	push(o, f64(x.tread))
+	push(o, f64(x.blondel_sum))
+	push(o, f64(x.landing_depth))
+	push(o, f64(x.center_x))
+	push(o, f64(x.center_z))
+	push(o, f64(x.radius))
+	push(o, f64(x.bottom_y))
+	push(o, f64(x.top_y))
+	push(o, f64(x.well_x0))
+	push(o, f64(x.well_z0))
+	push(o, f64(x.well_x1))
+	push(o, f64(x.well_z1))
+}
+
+fn _write_building_exterior_access(o: [f64], x: house_kit.BuildingExteriorAccess) {
+	_put_text(o, x.id)
+	push(o, f64(house_kit.ordinal_building_feature_kind(x.kind)))
+	push(o, f64(house_kit.ordinal_building_feature_side(x.side)))
+	push(o, f64(x.feature_index))
+	push(o, f64(x.floor_from))
+	push(o, f64(x.floor_to))
+	push(o, f64(x.entry_x))
+	push(o, f64(x.entry_y))
+	push(o, f64(x.entry_z))
+	push(o, f64(x.exit_x))
+	push(o, f64(x.exit_y))
+	push(o, f64(x.exit_z))
+	push(o, f64(x.width))
+	push(o, x.safety_cage ? 1.0 : 0.0)
+}
+
+fn _write_style_texture_guid_slots(o: [f64], x: house_kit.StyleTextureGuidSlots) {
+	_put_text(o, x.base_color)
+	_put_text(o, x.metallic_roughness)
+	_put_text(o, x.normal)
+	_put_text(o, x.occlusion)
+	_put_text(o, x.emissive)
+}
+
+fn _bridge_material_system(r: house_kit.Row) -> house_kit.BridgeMaterialSystem {
+	return match int_of(r) {
+		1 => house_kit.BridgeMaterialSystem.RcPrestressed
+		2 => house_kit.BridgeMaterialSystem.RcPrecast
+		3 => house_kit.BridgeMaterialSystem.StoneMasonry
+		4 => house_kit.BridgeMaterialSystem.Timber
+		_ => house_kit.BridgeMaterialSystem.Steel
+	}
+}
+
+fn _bridge_scheme(r: house_kit.Row) -> house_kit.BridgeScheme {
+	return match int_of(r) {
+		1 => house_kit.BridgeScheme.ContinuousBeam
+		2 => house_kit.BridgeScheme.Cantilever
+		3 => house_kit.BridgeScheme.Frame
+		4 => house_kit.BridgeScheme.FrameSuspended
+		5 => house_kit.BridgeScheme.ArchUnder
+		6 => house_kit.BridgeScheme.ArchThrough
+		7 => house_kit.BridgeScheme.TrussDeck
+		8 => house_kit.BridgeScheme.TrussThrough
+		9 => house_kit.BridgeScheme.CableStayed
+		10 => house_kit.BridgeScheme.Suspension
+		11 => house_kit.BridgeScheme.Combined
+		12 => house_kit.BridgeScheme.MovableBascule
+		13 => house_kit.BridgeScheme.MovableLift
+		14 => house_kit.BridgeScheme.MovableSwing
+		15 => house_kit.BridgeScheme.Pontoon
+		_ => house_kit.BridgeScheme.Beam
+	}
+}
+
+fn _building_balcony_support(r: house_kit.Row) -> house_kit.BuildingBalconySupport {
+	return match int_of(r) {
+		1 => house_kit.BuildingBalconySupport.Columns
+		_ => house_kit.BuildingBalconySupport.Cantilever
+	}
+}
+
+fn _building_damage_kind(r: house_kit.Row) -> house_kit.BuildingDamageKind {
+	return match int_of(r) {
+		1 => house_kit.BuildingDamageKind.Window
+		2 => house_kit.BuildingDamageKind.Roof
+		_ => house_kit.BuildingDamageKind.Wall
+	}
+}
+
+fn _building_detail_mode(r: house_kit.Row) -> house_kit.BuildingDetailMode {
+	return match int_of(r) {
+		1 => house_kit.BuildingDetailMode.Strata
+		2 => house_kit.BuildingDetailMode.Lod1
+		3 => house_kit.BuildingDetailMode.Lod2
+		4 => house_kit.BuildingDetailMode.Lod3
+		_ => house_kit.BuildingDetailMode.Standard
+	}
+}
+
+fn _building_elevator_shaft_kind(r: house_kit.Row) -> house_kit.BuildingElevatorShaftKind {
+	return match int_of(r) {
+		1 => house_kit.BuildingElevatorShaftKind.Concrete
+		2 => house_kit.BuildingElevatorShaftKind.SteelFrame
+		3 => house_kit.BuildingElevatorShaftKind.Glass
+		_ => house_kit.BuildingElevatorShaftKind.Open
+	}
+}
+
+fn _building_feature_kind(r: house_kit.Row) -> house_kit.BuildingFeatureKind {
+	return match int_of(r) {
+		1 => house_kit.BuildingFeatureKind.SmallGate
+		2 => house_kit.BuildingFeatureKind.PersonnelDoor
+		3 => house_kit.BuildingFeatureKind.SlidingRoof
+		4 => house_kit.BuildingFeatureKind.Window
+		5 => house_kit.BuildingFeatureKind.Stairs
+		6 => house_kit.BuildingFeatureKind.Elevator
+		7 => house_kit.BuildingFeatureKind.FireEscape
+		8 => house_kit.BuildingFeatureKind.Ladder
+		_ => house_kit.BuildingFeatureKind.LargeGate
+	}
+}
+
+fn _building_feature_side(r: house_kit.Row) -> house_kit.BuildingFeatureSide {
+	return match int_of(r) {
+		1 => house_kit.BuildingFeatureSide.Back
+		2 => house_kit.BuildingFeatureSide.Left
+		3 => house_kit.BuildingFeatureSide.Right
+		_ => house_kit.BuildingFeatureSide.Front
+	}
+}
+
+fn _building_interior_profile(r: house_kit.Row) -> house_kit.BuildingInteriorProfile {
+	return match int_of(r) {
+		1 => house_kit.BuildingInteriorProfile.Residential
+		2 => house_kit.BuildingInteriorProfile.Office
+		3 => house_kit.BuildingInteriorProfile.Industrial
+		4 => house_kit.BuildingInteriorProfile.Commercial
+		5 => house_kit.BuildingInteriorProfile.Mixed
+		_ => house_kit.BuildingInteriorProfile.None
+	}
+}
+
+fn _building_room_use(r: house_kit.Row) -> house_kit.BuildingRoomUse {
+	return match int_of(r) {
+		1 => house_kit.BuildingRoomUse.Bedroom
+		2 => house_kit.BuildingRoomUse.Kitchen
+		3 => house_kit.BuildingRoomUse.Office
+		4 => house_kit.BuildingRoomUse.Meeting
+		5 => house_kit.BuildingRoomUse.Workshop
+		6 => house_kit.BuildingRoomUse.Storage
+		7 => house_kit.BuildingRoomUse.Retail
+		8 => house_kit.BuildingRoomUse.Circulation
+		9 => house_kit.BuildingRoomUse.Empty
+		_ => house_kit.BuildingRoomUse.Lounge
+	}
+}
+
+fn _building_stair_kind(r: house_kit.Row) -> house_kit.BuildingStairKind {
+	return match int_of(r) {
+		1 => house_kit.BuildingStairKind.PublicU
+		2 => house_kit.BuildingStairKind.Straight
+		3 => house_kit.BuildingStairKind.Spiral
+		_ => house_kit.BuildingStairKind.Switchback
+	}
+}
+
+fn _building_stair_material(r: house_kit.Row) -> house_kit.BuildingStairMaterial {
+	return match int_of(r) {
+		1 => house_kit.BuildingStairMaterial.Steel
+		2 => house_kit.BuildingStairMaterial.Timber
+		3 => house_kit.BuildingStairMaterial.Stone
+		_ => house_kit.BuildingStairMaterial.Concrete
+	}
+}
+
+fn _building_style_prop_kind(r: house_kit.Row) -> house_kit.BuildingStylePropKind {
+	return match int_of(r) {
+		1 => house_kit.BuildingStylePropKind.Mast
+		2 => house_kit.BuildingStylePropKind.Tank
+		3 => house_kit.BuildingStylePropKind.Stack
+		4 => house_kit.BuildingStylePropKind.Dish
+		_ => house_kit.BuildingStylePropKind.Box
+	}
+}
+
+fn _foundation_kind(r: house_kit.Row) -> house_kit.FoundationKind {
+	return match int_of(r) {
+		1 => house_kit.FoundationKind.Plinth
+		2 => house_kit.FoundationKind.Slab
+		3 => house_kit.FoundationKind.Piles
+		4 => house_kit.FoundationKind.None
+		_ => house_kit.FoundationKind.Pad
+	}
+}
+
+fn _functional_roof_profile(r: house_kit.Row) -> house_kit.FunctionalRoofProfile {
+	return match int_of(r) {
+		1 => house_kit.FunctionalRoofProfile.Gable
+		2 => house_kit.FunctionalRoofProfile.Shed
+		3 => house_kit.FunctionalRoofProfile.Barrel
+		4 => house_kit.FunctionalRoofProfile.Hip
+		5 => house_kit.FunctionalRoofProfile.Dome
+		6 => house_kit.FunctionalRoofProfile.Terrace
+		7 => house_kit.FunctionalRoofProfile.Pagoda
+		_ => house_kit.FunctionalRoofProfile.Flat
+	}
+}
+
+fn _interior_decor(r: house_kit.Row) -> house_kit.InteriorDecor {
+	return match int_of(r) {
+		1 => house_kit.InteriorDecor.Vessel
+		2 => house_kit.InteriorDecor.Crystal
+		3 => house_kit.InteriorDecor.Gauge
+		4 => house_kit.InteriorDecor.Terminal
+		5 => house_kit.InteriorDecor.Plant
+		6 => house_kit.InteriorDecor.Relic
+		7 => house_kit.InteriorDecor.Stack
+		_ => house_kit.InteriorDecor.Plain
+	}
+}
+
+fn _interior_fixture(r: house_kit.Row) -> house_kit.InteriorFixture {
+	return match int_of(r) {
+		1 => house_kit.InteriorFixture.Lantern
+		2 => house_kit.InteriorFixture.Ring
+		3 => house_kit.InteriorFixture.Strip
+		4 => house_kit.InteriorFixture.Cage
+		5 => house_kit.InteriorFixture.Orb
+		6 => house_kit.InteriorFixture.Layered
+		_ => house_kit.InteriorFixture.Panel
+	}
+}
+
+fn _interior_form(r: house_kit.Row) -> house_kit.InteriorForm {
+	return match int_of(r) {
+		1 => house_kit.InteriorForm.Layered
+		2 => house_kit.InteriorForm.Monumental
+		3 => house_kit.InteriorForm.Ribbed
+		4 => house_kit.InteriorForm.Faceted
+		5 => house_kit.InteriorForm.Organic
+		6 => house_kit.InteriorForm.Pressure
+		_ => house_kit.InteriorForm.Plain
+	}
+}
+
+fn _interior_support(r: house_kit.Row) -> house_kit.InteriorSupport {
+	return match int_of(r) {
+		1 => house_kit.InteriorSupport.Trestle
+		2 => house_kit.InteriorSupport.Buttress
+		3 => house_kit.InteriorSupport.Pipe
+		4 => house_kit.InteriorSupport.Rail
+		5 => house_kit.InteriorSupport.Pedestal
+		6 => house_kit.InteriorSupport.Organic
+		7 => house_kit.InteriorSupport.Salvage
+		8 => house_kit.InteriorSupport.Column
+		9 => house_kit.InteriorSupport.Plinth
+		10 => house_kit.InteriorSupport.Sled
+		_ => house_kit.InteriorSupport.Legs
+	}
+}
+
+fn _portal_kind(r: house_kit.Row) -> house_kit.PortalKind {
+	return match int_of(r) {
+		1 => house_kit.PortalKind.TimberArch
+		2 => house_kit.PortalKind.Storefront
+		3 => house_kit.PortalKind.Industrial
+		4 => house_kit.PortalKind.Scrap
+		_ => house_kit.PortalKind.Shutter
+	}
+}
+
+fn _structural_system(r: house_kit.Row) -> house_kit.StructuralSystem {
+	return match int_of(r) {
+		1 => house_kit.StructuralSystem.Masonry
+		2 => house_kit.StructuralSystem.Timber
+		3 => house_kit.StructuralSystem.RcFrame
+		4 => house_kit.StructuralSystem.SteelFrame
+		5 => house_kit.StructuralSystem.ScrapFrame
+		_ => house_kit.StructuralSystem.None
+	}
+}
+
+fn _structure_body(r: house_kit.Row) -> house_kit.StructureBody {
+	return match int_of(r) {
+		1 => house_kit.StructureBody.Gable
+		2 => house_kit.StructureBody.Spire
+		3 => house_kit.StructureBody.Barrel
+		4 => house_kit.StructureBody.Stacked
+		5 => house_kit.StructureBody.Facet
+		6 => house_kit.StructureBody.Bulb
+		7 => house_kit.StructureBody.Shed
+		8 => house_kit.StructureBody.Flat
+		9 => house_kit.StructureBody.Ziggurat
+		10 => house_kit.StructureBody.Pyramid
+		11 => house_kit.StructureBody.Pagoda
+		12 => house_kit.StructureBody.Greenhouse
+		13 => house_kit.StructureBody.Terrace
+		14 => house_kit.StructureBody.Dome
+		_ => house_kit.StructureBody.Armour
+	}
+}
+
+fn _structure_form_kind(r: house_kit.Row) -> house_kit.StructureFormKind {
+	return match int_of(r) {
+		1 => house_kit.StructureFormKind.Silo
+		2 => house_kit.StructureFormKind.Pylon
+		3 => house_kit.StructureFormKind.Gantry
+		4 => house_kit.StructureFormKind.Arch
+		5 => house_kit.StructureFormKind.Dome
+		6 => house_kit.StructureFormKind.SweptHull
+		_ => house_kit.StructureFormKind.Pod
+	}
+}
+
+fn _structure_massing(r: house_kit.Row) -> house_kit.StructureMassing {
+	return match int_of(r) {
+		1 => house_kit.StructureMassing.Spire
+		2 => house_kit.StructureMassing.TwinBay
+		3 => house_kit.StructureMassing.Terraced
+		_ => house_kit.StructureMassing.Bastion
+	}
+}
+
+fn _window_arch(r: house_kit.Row) -> house_kit.WindowArch {
+	return match int_of(r) {
+		1 => house_kit.WindowArch.Round
+		2 => house_kit.WindowArch.Pointed
+		_ => house_kit.WindowArch.None
+	}
+}
+
+fn _window_lighting_mode(r: house_kit.Row) -> house_kit.WindowLightingMode {
+	return match int_of(r) {
+		1 => house_kit.WindowLightingMode.EveningZones
+		2 => house_kit.WindowLightingMode.AllLit
+		_ => house_kit.WindowLightingMode.Day
+	}
+}
+
+fn write_building_style(o: [f64], x: house_kit.BuildingStyle) {
+	_put_text(o, x.id)
+	_put_text(o, x.name)
+	push(o, f64(len(x.materials)))
+	for a in x.materials {
+		_write_style_material(o, a)
+	}
+	push(o, f64(len(x.palettes)))
+	for a in x.palettes {
+		push(o, f64(len(a)))
+		for key in keys(a) {
+			push(o, f64(key))
+			push(o, f64(a[key].x))
+			push(o, f64(a[key].y))
+			push(o, f64(a[key].z))
+		}
+	}
+	push(o, f64(x.shell))
+	push(o, f64(x.interior))
+	push(o, f64(x.roof))
+	_write_panels(o, x.panels)
+	_write_base(o, x.base)
+	_write_band(o, x.band)
+	_write_corners(o, x.corners)
+	_write_window(o, x.window)
+	_write_door(o, x.door)
+	_write_parapet(o, x.parapet)
+	_write_roof_blocks(o, x.roof_blocks)
+	push(o, f64(len(x.props)))
+	for a in x.props {
+		_write_building_style_prop(o, a)
+	}
+	_write_structure_materials(o, x.structure)
+	push(o, f64(len(x.structures)))
+	for a in x.structures {
+		_write_structure_kind(o, a)
+	}
+	_write_crown(o, x.crown)
+	_write_skirt(o, x.skirt)
+	_write_buttresses(o, x.buttresses)
+	_write_pipes(o, x.pipes)
+	_write_hazard(o, x.hazard)
+	_write_ribs(o, x.ribs)
+	_write_sign(o, x.sign)
+	_write_building_interior_grammar(o, x.interior_grammar)
+	_write_foundation(o, x.foundation)
+	_write_engineering(o, x.engineering)
+	_write_portal(o, x.portal)
+	_write_facade(o, x.facade)
+	_write_roof_style(o, x.roof_style)
+	_write_proportions(o, x.proportions)
+}
+
+fn _write_panels(o: [f64], x: house_kit.Panels) {
+	push(o, f64(x.material))
+	push(o, f64(x.accent))
+	push(o, f64(x.width))
+	push(o, f64(x.height))
+	push(o, f64(x.gap))
+	push(o, f64(x.accent_chance))
+	_write_style_range(o, x.depth)
+}
+
+fn _write_base(o: [f64], x: house_kit.Base) {
+	push(o, f64(x.material))
+	push(o, f64(x.height))
+	push(o, f64(x.depth))
+}
+
+fn _write_band(o: [f64], x: house_kit.Band) {
+	push(o, f64(x.material))
+	push(o, f64(x.height))
+	push(o, f64(x.depth))
+	_write_style_light(o, x.light)
+}
+
+fn _write_corners(o: [f64], x: house_kit.Corners) {
+	push(o, f64(x.material))
+	push(o, f64(x.width))
+	push(o, f64(x.depth))
+	push(o, f64(x.chamfer))
+}
+
+fn _write_window(o: [f64], x: house_kit.Window) {
+	push(o, f64(x.frame))
+	push(o, f64(x.glass))
+	push(o, f64(x.lit))
+	push(o, f64(x.width))
+	push(o, f64(x.depth))
+	push(o, f64(x.lit_chance))
+	push(o, f64(x.hood))
+	_write_style_light(o, x.strip)
+	push(o, f64(x.recess))
+	push(o, f64(x.sill_depth))
+	push(o, f64(x.lintel_height))
+	push(o, f64(x.mullion_cols))
+	push(o, f64(x.mullion_rows))
+	push(o, x.shutters ? 1.0 : 0.0)
+	push(o, f64(x.shutter_material))
+	push(o, f64(_number_of_window_arch(x.arch)))
+}
+
+fn _write_door(o: [f64], x: house_kit.Door) {
+	push(o, f64(x.frame))
+	push(o, f64(x.width))
+	push(o, f64(x.depth))
+	_write_style_light(o, x.light)
+	push(o, f64(x.canopy))
+	push(o, f64(x.canopy_depth))
+	push(o, f64(x.canopy_height))
+}
+
+fn _write_parapet(o: [f64], x: house_kit.Parapet) {
+	push(o, f64(x.material))
+	push(o, f64(x.height))
+	push(o, f64(x.width))
+	_write_style_light(o, x.light)
+}
+
+fn _write_roof_blocks(o: [f64], x: house_kit.RoofBlocks) {
+	push(o, f64(x.material))
+	push(o, f64(x.min_))
+	push(o, f64(x.max_))
+	_write_style_range(o, x.width)
+	_write_style_range(o, x.depth)
+	_write_style_range(o, x.height)
+	_write_style_light(o, x.light)
+}
+
+fn _write_building_style_prop(o: [f64], x: house_kit.BuildingStyleProp) {
+	push(o, f64(_number_of_building_style_prop_kind(x.kind)))
+	push(o, f64(x.material))
+	push(o, f64(x.min_))
+	push(o, f64(x.max_))
+	_write_style_range(o, x.x)
+	_write_style_range(o, x.y)
+	_write_style_range(o, x.z)
+	_write_style_light(o, x.tip)
+}
+
+fn _write_structure_materials(o: [f64], x: house_kit.StructureMaterials) {
+	push(o, f64(x.hull))
+	push(o, f64(x.plate))
+	push(o, f64(x.team))
+	push(o, f64(x.dark))
+	push(o, f64(x.pad))
+	push(o, f64(x.glow))
+	push(o, f64(x.beacon))
+	push(o, f64(x.exhaust))
+	push(o, f64(x.window))
+}
+
+fn _write_structure_kind(o: [f64], x: house_kit.StructureKind) {
+	push(o, f64(_number_of_structure_body(x.body)))
+	_put_text(o, x.id)
+	push(o, f64(_number_of_structure_massing(x.massing)))
+	push(o, f64(x.width))
+	push(o, f64(x.depth))
+	_write_style_range(o, x.height)
+	push(o, f64(x.taper))
+	push(o, f64(x.chamfer))
+	push(o, f64(x.roof_rise))
+	push(o, f64(x.team_chance))
+	push(o, f64(x.bands))
+	push(o, f64(x.modules_min))
+	push(o, f64(x.modules_max))
+	_write_style_range(o, x.module_width)
+	_write_style_range(o, x.module_depth)
+	_write_style_range(o, x.module_height)
+	push(o, f64(x.tower_chance))
+	_write_style_range(o, x.tower_width)
+	_write_style_range(o, x.tower_depth)
+	_write_style_range(o, x.tower_height)
+	push(o, f64(x.door_width))
+	push(o, f64(x.door_height))
+	push(o, f64(x.doors))
+	push(o, x.legs ? 1.0 : 0.0)
+	push(o, f64(x.thrusters))
+	push(o, f64(x.pad))
+	push(o, f64(len(x.props)))
+	for a in x.props {
+		_write_building_style_prop(o, a)
+	}
+	push(o, f64(len(x.forms)))
+	for a in x.forms {
+		_write_structure_form(o, a)
+	}
+	push(o, f64(x.facade_bay))
+	push(o, f64(x.facade_storey))
+	push(o, f64(x.glazing_fraction))
+	push(o, f64(x.profile_roof_scale))
+	push(o, f64(x.wall_material))
+	push(o, f64(x.roof_material))
+	push(o, f64(x.jetty))
+	push(o, f64(x.cantilever_step))
+	push(o, f64(x.timber_frame))
+	push(o, f64(x.quoins_full_height))
+	push(o, f64(x.buttresses))
+	push(o, f64(x.battlements))
+	push(o, f64(x.chimney))
+	push(o, f64(x.dormers))
+	push(o, f64(x.shutters))
+	push(o, f64(x.window_arch))
+	push(o, f64(x.parapet))
+	push(o, f64(x.structural_system))
+	push(o, f64(x.foundation_kind))
+	push(o, f64(x.portal_kind))
+	push(o, f64(x.diagrid_facade))
+	push(o, f64(x.rooftop_billboard))
+	_put_text(o, x.facade_sign)
+}
+
+fn _write_crown(o: [f64], x: house_kit.Crown) {
+	push(o, f64(x.material))
+	push(o, f64(x.height))
+	push(o, f64(x.out))
+	_write_style_light(o, x.light)
+}
+
+fn _write_skirt(o: [f64], x: house_kit.Skirt) {
+	push(o, f64(x.material))
+	push(o, f64(x.height))
+	push(o, f64(x.out))
+	push(o, f64(x.plate))
+	push(o, f64(x.gap))
+}
+
+fn _write_buttresses(o: [f64], x: house_kit.Buttresses) {
+	push(o, f64(x.material))
+	push(o, f64(x.width))
+	push(o, f64(x.out))
+	push(o, f64(x.height))
+	push(o, f64(x.chance))
+}
+
+fn _write_pipes(o: [f64], x: house_kit.Pipes) {
+	push(o, f64(x.material))
+	push(o, f64(x.bracket))
+	push(o, f64(x.radius))
+	push(o, f64(x.chance))
+}
+
+fn _write_hazard(o: [f64], x: house_kit.Hazard) {
+	push(o, f64(x.material))
+	push(o, f64(x.back))
+	push(o, f64(x.stripe))
+	push(o, f64(x.height))
+}
+
+fn _write_ribs(o: [f64], x: house_kit.Ribs) {
+	push(o, f64(x.material))
+	push(o, f64(x.width))
+	push(o, f64(x.depth))
+	push(o, f64(x.chance))
+	_write_style_light(o, x.light)
+}
+
+fn _write_sign(o: [f64], x: house_kit.Sign) {
+	push(o, f64(x.material))
+	push(o, f64(x.frame))
+	push(o, f64(x.chance))
+	push(o, f64(x.width))
+	push(o, f64(x.depth))
+	_write_style_range(o, x.height)
+}
+
+fn _write_building_interior_grammar(o: [f64], x: house_kit.BuildingInteriorGrammar) {
+	push(o, f64(_number_of_interior_form(x.form)))
+	push(o, f64(_number_of_interior_support(x.support)))
+	push(o, f64(_number_of_interior_fixture(x.fixture)))
+	push(o, f64(_number_of_interior_decor(x.decor)))
+	push(o, f64(x.finish))
+	push(o, f64(x.frame))
+	push(o, f64(x.accent))
+	push(o, f64(x.emitter))
+	push(o, f64(x.light_tint.x))
+	push(o, f64(x.light_tint.y))
+	push(o, f64(x.light_tint.z))
+	push(o, f64(x.light_gain))
+}
+
+fn _write_foundation(o: [f64], x: house_kit.Foundation) {
+	push(o, f64(_number_of_foundation_kind(x.kind)))
+	push(o, f64(x.material))
+	push(o, f64(x.cap_material))
+	push(o, f64(x.beam_material))
+	push(o, f64(x.height))
+	push(o, f64(x.out))
+	push(o, f64(x.pile_radius))
+	push(o, f64(x.footing_depth))
+	push(o, x.beacons ? 1.0 : 0.0)
+}
+
+fn _write_engineering(o: [f64], x: house_kit.Engineering) {
+	push(o, f64(_number_of_structural_system(x.system)))
+	push(o, f64(x.column_grid_min))
+	push(o, f64(x.column_grid_max))
+	push(o, f64(x.beam_span_ratio))
+	push(o, f64(x.truss_span_ratio))
+	push(o, f64(x.column_base_size))
+	push(o, f64(x.cantilever_step))
+	push(o, f64(x.scrap_irregularity))
+	push(o, x.spider_glazing ? 1.0 : 0.0)
+	push(o, x.corrugated_cladding ? 1.0 : 0.0)
+	push(o, x.cross_bracing ? 1.0 : 0.0)
+	push(o, x.exposed_trusses ? 1.0 : 0.0)
+	push(o, x.diagrid_facade ? 1.0 : 0.0)
+	push(o, x.rooftop_billboard ? 1.0 : 0.0)
+	push(o, f64(x.frame_material))
+	push(o, f64(x.secondary_material))
+	push(o, f64(x.cladding_material))
+}
+
+fn _write_portal(o: [f64], x: house_kit.Portal) {
+	push(o, f64(_number_of_portal_kind(x.kind)))
+	push(o, f64(x.frame))
+	push(o, f64(x.leaf))
+	push(o, f64(x.canopy))
+	push(o, f64(x.steps))
+	push(o, f64(x.accent))
+	push(o, f64(x.porch_depth))
+	push(o, x.has_porch ? 1.0 : 0.0)
+	push(o, x.has_steps ? 1.0 : 0.0)
+}
+
+fn _write_facade(o: [f64], x: house_kit.Facade) {
+	push(o, f64(x.ground_material))
+	push(o, f64(x.upper_material))
+	push(o, f64(x.corbel_material))
+	push(o, f64(x.jetty))
+	push(o, x.timber_frame ? 1.0 : 0.0)
+	push(o, x.timber_braces ? 1.0 : 0.0)
+	push(o, x.timber_on_ground ? 1.0 : 0.0)
+	push(o, f64(x.timber_material))
+	push(o, f64(x.timber_width))
+	push(o, f64(x.timber_depth))
+	push(o, x.quoins ? 1.0 : 0.0)
+	push(o, x.quoins_upper ? 1.0 : 0.0)
+	push(o, f64(x.quoin_material))
+	push(o, f64(x.quoin_width))
+	push(o, f64(x.quoin_height))
+	push(o, f64(x.quoin_depth))
+	push(o, x.pilasters ? 1.0 : 0.0)
+	push(o, f64(x.pilaster_material))
+	push(o, f64(x.pilaster_width))
+	push(o, f64(x.pilaster_depth))
+	push(o, f64(x.cornice_material))
+	push(o, f64(x.cornice_height))
+	push(o, f64(x.cornice_out))
+	push(o, x.buttresses ? 1.0 : 0.0)
+	push(o, f64(x.buttress_material))
+	push(o, f64(x.buttress_width))
+	push(o, f64(x.buttress_out))
+}
+
+fn _write_roof_style(o: [f64], x: house_kit.RoofStyle) {
+	push(o, f64(x.eave_overhang))
+	push(o, f64(x.gable_overhang))
+	push(o, f64(x.thickness))
+	push(o, f64(x.trim_material))
+	push(o, f64(x.gable_material))
+	push(o, f64(x.chimney_material))
+	push(o, f64(x.parapet_material))
+	push(o, f64(x.coping_material))
+	push(o, x.bargeboard ? 1.0 : 0.0)
+	push(o, x.ridge_beam ? 1.0 : 0.0)
+	push(o, x.rafter_tails ? 1.0 : 0.0)
+	push(o, x.gable_timber ? 1.0 : 0.0)
+	push(o, x.chimney ? 1.0 : 0.0)
+	push(o, x.dormers ? 1.0 : 0.0)
+	push(o, x.parapet ? 1.0 : 0.0)
+	push(o, x.battlements ? 1.0 : 0.0)
+	push(o, f64(x.parapet_height))
+}
+
+fn _write_proportions(o: [f64], x: house_kit.Proportions) {
+	push(o, x.window ? 1.0 : 0.0)
+	push(o, x.door ? 1.0 : 0.0)
+	push(o, x.floor_height ? 1.0 : 0.0)
+	push(o, f64(x.min_floors))
+	push(o, f64(x.max_floors))
+	push(o, x.window_width)
+	push(o, x.window_height)
+	push(o, x.window_sill)
+	push(o, x.window_spacing)
+	push(o, x.door_width)
+	push(o, x.door_height)
+	push(o, x.floor_)
+}
+
+fn _write_style_range(o: [f64], x: house_kit.StyleRange) {
+	push(o, f64(x.lo))
+	push(o, f64(x.hi))
+}
+
+fn _write_style_light(o: [f64], x: house_kit.StyleLight) {
+	push(o, f64(x.material))
+	push(o, f64(x.height))
+	push(o, f64(x.chance))
+}
+
+fn _write_structure_form(o: [f64], x: house_kit.StructureForm) {
+	push(o, f64(_number_of_structure_form_kind(x.kind)))
+	push(o, f64(x.x))
+	push(o, f64(x.z))
+	push(o, f64(x.width))
+	push(o, f64(x.height))
+	push(o, f64(x.depth))
+	push(o, f64(x.level))
+	push(o, f64(x.taper))
+	push(o, f64(x.chance))
+	push(o, f64(x.step_x))
+	push(o, f64(x.step_z))
+	push(o, f64(x.repeat))
+	push(o, f64(x.material))
+}
+
+fn write_bridge_spec(o: [f64], x: house_kit.BridgeSpec) {
+	push(o, f64(_number_of_bridge_scheme(x.scheme)))
+	push(o, f64(_number_of_bridge_material_system(x.material)))
+	push(o, f64(x.length))
+	push(o, f64(x.width))
+	push(o, f64(x.deck_height))
+	push(o, f64(x.water_level))
+	push(o, f64(x.footing_depth))
+	push(o, f64(x.spans))
+	push(o, f64(x.open_fraction))
+	push(o, f64(x.lift_clearance))
+	push(o, x.sidewalks ? 1.0 : 0.0)
+	push(o, x.street_lamps ? 1.0 : 0.0)
+	push(o, f64(x.seed>>32&0xFFFFFFFF))
+	push(o, f64(x.seed&0xFFFFFFFF))
+	push(o, f64(_number_of_building_detail_mode(x.detail)))
+	push(o, f64(x.target_triangles))
+}
+
+fn write_functional_building_recipe(o: [f64], x: house_kit.FunctionalBuildingRecipe) {
+	push(o, f64(x.width))
+	push(o, f64(x.height))
+	push(o, f64(x.depth))
+	push(o, f64(x.seed>>32&0xFFFFFFFF))
+	push(o, f64(x.seed&0xFFFFFFFF))
+	push(o, f64(x.floors))
+	push(o, f64(x.rooms_x))
+	push(o, f64(x.rooms_z))
+	push(o, f64(len(x.features)))
+	for a in x.features {
+		_write_building_feature(o, a)
+	}
+	push(o, f64(_number_of_functional_roof_profile(x.roof_profile)))
+	push(o, f64(x.roof_rise))
+	push(o, f64(len(x.footprint)))
+	for a in x.footprint {
+		_put_text(o, a)
+	}
+	push(o, f64(len(x.floor_footprints)))
+	for a in x.floor_footprints {
+		push(o, f64(len(a)))
+		for b in a {
+			_put_text(o, b)
+		}
+	}
+	push(o, x.walkable_setbacks ? 1.0 : 0.0)
+	push(o, f64(x.corner_chamfers.x))
+	push(o, f64(x.corner_chamfers.y))
+	push(o, f64(x.corner_chamfers.z))
+	push(o, f64(x.corner_chamfers.w))
+	push(o, f64(_number_of_building_interior_profile(x.interior_profile)))
+	push(o, f64(x.furniture_density))
+	push(o, x.interior_lighting ? 1.0 : 0.0)
+	push(o, x.interior_decor ? 1.0 : 0.0)
+	push(o, f64(len(x.room_uses)))
+	for a in x.room_uses {
+		_write_building_room_use_override(o, a)
+	}
+	push(o, f64(len(x.damage_zones)))
+	for a in x.damage_zones {
+		_write_building_damage_zone(o, a)
+	}
+	push(o, x.pgs_exterior ? 1.0 : 0.0)
+	push(o, f64(x.footing_depth))
+	push(o, f64(x.detail_mode))
+	push(o, f64(x.target_triangles))
+	_put_text(o, x.facade_sign)
+	push(o, x.roof_parapet ? 1.0 : 0.0)
+}
+
+fn _write_building_feature(o: [f64], x: house_kit.BuildingFeature) {
+	push(o, f64(_number_of_building_feature_kind(x.kind)))
+	push(o, f64(_number_of_building_feature_side(x.side)))
+	push(o, f64(x.count_))
+	push(o, f64(x.width))
+	push(o, f64(x.height))
+	push(o, f64(x.depth))
+	push(o, f64(x.open))
+	push(o, f64(x.position))
+	push(o, f64(x.position_z))
+	push(o, f64(x.spacing))
+	push(o, f64(x.floor_))
+	push(o, f64(x.sill))
+	push(o, f64(x.wall_line))
+	push(o, f64(x.balcony_depth))
+	push(o, f64(_number_of_building_balcony_support(x.balcony_support)))
+	push(o, f64(_number_of_building_stair_kind(x.stair_kind)))
+	push(o, f64(_number_of_building_stair_material(x.stair_material)))
+	push(o, f64(_number_of_building_elevator_shaft_kind(x.shaft_kind)))
+	push(o, x.safety_cage ? 1.0 : 0.0)
+	push(o, x.roof_access ? 1.0 : 0.0)
+	push(o, f64(x.landing_depth))
+	push(o, x.operable ? 1.0 : 0.0)
+}
+
+fn _write_building_room_use_override(o: [f64], x: house_kit.BuildingRoomUseOverride) {
+	push(o, f64(x.floor_))
+	push(o, f64(x.x))
+	push(o, f64(x.z))
+	push(o, f64(_number_of_building_room_use(x.use_)))
+	push(o, x.override_use ? 1.0 : 0.0)
+	push(o, f64(x.furniture_density))
+	push(o, f64(x.lighting))
+	push(o, f64(x.decor))
+}
+
+fn _write_building_damage_zone(o: [f64], x: house_kit.BuildingDamageZone) {
+	push(o, f64(_number_of_building_damage_kind(x.kind)))
+	push(o, f64(x.minimum.x))
+	push(o, f64(x.minimum.y))
+	push(o, f64(x.minimum.z))
+	push(o, f64(x.maximum.x))
+	push(o, f64(x.maximum.y))
+	push(o, f64(x.maximum.z))
+}
+
+fn _number_of_bridge_material_system(x: house_kit.BridgeMaterialSystem) -> int {
+	return match x {
+		house_kit.BridgeMaterialSystem.Steel => 0
+		house_kit.BridgeMaterialSystem.RcPrestressed => 1
+		house_kit.BridgeMaterialSystem.RcPrecast => 2
+		house_kit.BridgeMaterialSystem.StoneMasonry => 3
+		house_kit.BridgeMaterialSystem.Timber => 4
+	}
+}
+
+fn _number_of_bridge_scheme(x: house_kit.BridgeScheme) -> int {
+	return match x {
+		house_kit.BridgeScheme.Beam => 0
+		house_kit.BridgeScheme.ContinuousBeam => 1
+		house_kit.BridgeScheme.Cantilever => 2
+		house_kit.BridgeScheme.Frame => 3
+		house_kit.BridgeScheme.FrameSuspended => 4
+		house_kit.BridgeScheme.ArchUnder => 5
+		house_kit.BridgeScheme.ArchThrough => 6
+		house_kit.BridgeScheme.TrussDeck => 7
+		house_kit.BridgeScheme.TrussThrough => 8
+		house_kit.BridgeScheme.CableStayed => 9
+		house_kit.BridgeScheme.Suspension => 10
+		house_kit.BridgeScheme.Combined => 11
+		house_kit.BridgeScheme.MovableBascule => 12
+		house_kit.BridgeScheme.MovableLift => 13
+		house_kit.BridgeScheme.MovableSwing => 14
+		house_kit.BridgeScheme.Pontoon => 15
+	}
+}
+
+fn _number_of_building_balcony_support(x: house_kit.BuildingBalconySupport) -> int {
+	return match x {
+		house_kit.BuildingBalconySupport.Cantilever => 0
+		house_kit.BuildingBalconySupport.Columns => 1
+	}
+}
+
+fn _number_of_building_damage_kind(x: house_kit.BuildingDamageKind) -> int {
+	return match x {
+		house_kit.BuildingDamageKind.Wall => 0
+		house_kit.BuildingDamageKind.Window => 1
+		house_kit.BuildingDamageKind.Roof => 2
+	}
+}
+
+fn _number_of_building_detail_mode(x: house_kit.BuildingDetailMode) -> int {
+	return match x {
+		house_kit.BuildingDetailMode.Standard => 0
+		house_kit.BuildingDetailMode.Strata => 1
+		house_kit.BuildingDetailMode.Lod1 => 2
+		house_kit.BuildingDetailMode.Lod2 => 3
+		house_kit.BuildingDetailMode.Lod3 => 4
+	}
+}
+
+fn _number_of_building_elevator_shaft_kind(x: house_kit.BuildingElevatorShaftKind) -> int {
+	return match x {
+		house_kit.BuildingElevatorShaftKind.Open => 0
+		house_kit.BuildingElevatorShaftKind.Concrete => 1
+		house_kit.BuildingElevatorShaftKind.SteelFrame => 2
+		house_kit.BuildingElevatorShaftKind.Glass => 3
+	}
+}
+
+fn _number_of_building_feature_kind(x: house_kit.BuildingFeatureKind) -> int {
+	return match x {
+		house_kit.BuildingFeatureKind.LargeGate => 0
+		house_kit.BuildingFeatureKind.SmallGate => 1
+		house_kit.BuildingFeatureKind.PersonnelDoor => 2
+		house_kit.BuildingFeatureKind.SlidingRoof => 3
+		house_kit.BuildingFeatureKind.Window => 4
+		house_kit.BuildingFeatureKind.Stairs => 5
+		house_kit.BuildingFeatureKind.Elevator => 6
+		house_kit.BuildingFeatureKind.FireEscape => 7
+		house_kit.BuildingFeatureKind.Ladder => 8
+	}
+}
+
+fn _number_of_building_feature_side(x: house_kit.BuildingFeatureSide) -> int {
+	return match x {
+		house_kit.BuildingFeatureSide.Front => 0
+		house_kit.BuildingFeatureSide.Back => 1
+		house_kit.BuildingFeatureSide.Left => 2
+		house_kit.BuildingFeatureSide.Right => 3
+	}
+}
+
+fn _number_of_building_interior_profile(x: house_kit.BuildingInteriorProfile) -> int {
+	return match x {
+		house_kit.BuildingInteriorProfile.None => 0
+		house_kit.BuildingInteriorProfile.Residential => 1
+		house_kit.BuildingInteriorProfile.Office => 2
+		house_kit.BuildingInteriorProfile.Industrial => 3
+		house_kit.BuildingInteriorProfile.Commercial => 4
+		house_kit.BuildingInteriorProfile.Mixed => 5
+	}
+}
+
+fn _number_of_building_room_use(x: house_kit.BuildingRoomUse) -> int {
+	return match x {
+		house_kit.BuildingRoomUse.Lounge => 0
+		house_kit.BuildingRoomUse.Bedroom => 1
+		house_kit.BuildingRoomUse.Kitchen => 2
+		house_kit.BuildingRoomUse.Office => 3
+		house_kit.BuildingRoomUse.Meeting => 4
+		house_kit.BuildingRoomUse.Workshop => 5
+		house_kit.BuildingRoomUse.Storage => 6
+		house_kit.BuildingRoomUse.Retail => 7
+		house_kit.BuildingRoomUse.Circulation => 8
+		house_kit.BuildingRoomUse.Empty => 9
+	}
+}
+
+fn _number_of_building_stair_kind(x: house_kit.BuildingStairKind) -> int {
+	return match x {
+		house_kit.BuildingStairKind.Switchback => 0
+		house_kit.BuildingStairKind.PublicU => 1
+		house_kit.BuildingStairKind.Straight => 2
+		house_kit.BuildingStairKind.Spiral => 3
+	}
+}
+
+fn _number_of_building_stair_material(x: house_kit.BuildingStairMaterial) -> int {
+	return match x {
+		house_kit.BuildingStairMaterial.Concrete => 0
+		house_kit.BuildingStairMaterial.Steel => 1
+		house_kit.BuildingStairMaterial.Timber => 2
+		house_kit.BuildingStairMaterial.Stone => 3
+	}
+}
+
+fn _number_of_building_style_prop_kind(x: house_kit.BuildingStylePropKind) -> int {
+	return match x {
+		house_kit.BuildingStylePropKind.Box => 0
+		house_kit.BuildingStylePropKind.Mast => 1
+		house_kit.BuildingStylePropKind.Tank => 2
+		house_kit.BuildingStylePropKind.Stack => 3
+		house_kit.BuildingStylePropKind.Dish => 4
+	}
+}
+
+fn _number_of_foundation_kind(x: house_kit.FoundationKind) -> int {
+	return match x {
+		house_kit.FoundationKind.Pad => 0
+		house_kit.FoundationKind.Plinth => 1
+		house_kit.FoundationKind.Slab => 2
+		house_kit.FoundationKind.Piles => 3
+		house_kit.FoundationKind.None => 4
+	}
+}
+
+fn _number_of_functional_roof_profile(x: house_kit.FunctionalRoofProfile) -> int {
+	return match x {
+		house_kit.FunctionalRoofProfile.Flat => 0
+		house_kit.FunctionalRoofProfile.Gable => 1
+		house_kit.FunctionalRoofProfile.Shed => 2
+		house_kit.FunctionalRoofProfile.Barrel => 3
+		house_kit.FunctionalRoofProfile.Hip => 4
+		house_kit.FunctionalRoofProfile.Dome => 5
+		house_kit.FunctionalRoofProfile.Terrace => 6
+		house_kit.FunctionalRoofProfile.Pagoda => 7
+	}
+}
+
+fn _number_of_interior_decor(x: house_kit.InteriorDecor) -> int {
+	return match x {
+		house_kit.InteriorDecor.Plain => 0
+		house_kit.InteriorDecor.Vessel => 1
+		house_kit.InteriorDecor.Crystal => 2
+		house_kit.InteriorDecor.Gauge => 3
+		house_kit.InteriorDecor.Terminal => 4
+		house_kit.InteriorDecor.Plant => 5
+		house_kit.InteriorDecor.Relic => 6
+		house_kit.InteriorDecor.Stack => 7
+	}
+}
+
+fn _number_of_interior_fixture(x: house_kit.InteriorFixture) -> int {
+	return match x {
+		house_kit.InteriorFixture.Panel => 0
+		house_kit.InteriorFixture.Lantern => 1
+		house_kit.InteriorFixture.Ring => 2
+		house_kit.InteriorFixture.Strip => 3
+		house_kit.InteriorFixture.Cage => 4
+		house_kit.InteriorFixture.Orb => 5
+		house_kit.InteriorFixture.Layered => 6
+	}
+}
+
+fn _number_of_interior_form(x: house_kit.InteriorForm) -> int {
+	return match x {
+		house_kit.InteriorForm.Plain => 0
+		house_kit.InteriorForm.Layered => 1
+		house_kit.InteriorForm.Monumental => 2
+		house_kit.InteriorForm.Ribbed => 3
+		house_kit.InteriorForm.Faceted => 4
+		house_kit.InteriorForm.Organic => 5
+		house_kit.InteriorForm.Pressure => 6
+	}
+}
+
+fn _number_of_interior_support(x: house_kit.InteriorSupport) -> int {
+	return match x {
+		house_kit.InteriorSupport.Legs => 0
+		house_kit.InteriorSupport.Trestle => 1
+		house_kit.InteriorSupport.Buttress => 2
+		house_kit.InteriorSupport.Pipe => 3
+		house_kit.InteriorSupport.Rail => 4
+		house_kit.InteriorSupport.Pedestal => 5
+		house_kit.InteriorSupport.Organic => 6
+		house_kit.InteriorSupport.Salvage => 7
+		house_kit.InteriorSupport.Column => 8
+		house_kit.InteriorSupport.Plinth => 9
+		house_kit.InteriorSupport.Sled => 10
+	}
+}
+
+fn _number_of_portal_kind(x: house_kit.PortalKind) -> int {
+	return match x {
+		house_kit.PortalKind.Shutter => 0
+		house_kit.PortalKind.TimberArch => 1
+		house_kit.PortalKind.Storefront => 2
+		house_kit.PortalKind.Industrial => 3
+		house_kit.PortalKind.Scrap => 4
+	}
+}
+
+fn _number_of_structural_system(x: house_kit.StructuralSystem) -> int {
+	return match x {
+		house_kit.StructuralSystem.None => 0
+		house_kit.StructuralSystem.Masonry => 1
+		house_kit.StructuralSystem.Timber => 2
+		house_kit.StructuralSystem.RcFrame => 3
+		house_kit.StructuralSystem.SteelFrame => 4
+		house_kit.StructuralSystem.ScrapFrame => 5
+	}
+}
+
+fn _number_of_structure_body(x: house_kit.StructureBody) -> int {
+	return match x {
+		house_kit.StructureBody.Armour => 0
+		house_kit.StructureBody.Gable => 1
+		house_kit.StructureBody.Spire => 2
+		house_kit.StructureBody.Barrel => 3
+		house_kit.StructureBody.Stacked => 4
+		house_kit.StructureBody.Facet => 5
+		house_kit.StructureBody.Bulb => 6
+		house_kit.StructureBody.Shed => 7
+		house_kit.StructureBody.Flat => 8
+		house_kit.StructureBody.Ziggurat => 9
+		house_kit.StructureBody.Pyramid => 10
+		house_kit.StructureBody.Pagoda => 11
+		house_kit.StructureBody.Greenhouse => 12
+		house_kit.StructureBody.Terrace => 13
+		house_kit.StructureBody.Dome => 14
+	}
+}
+
+fn _number_of_structure_form_kind(x: house_kit.StructureFormKind) -> int {
+	return match x {
+		house_kit.StructureFormKind.Pod => 0
+		house_kit.StructureFormKind.Silo => 1
+		house_kit.StructureFormKind.Pylon => 2
+		house_kit.StructureFormKind.Gantry => 3
+		house_kit.StructureFormKind.Arch => 4
+		house_kit.StructureFormKind.Dome => 5
+		house_kit.StructureFormKind.SweptHull => 6
+	}
+}
+
+fn _number_of_structure_massing(x: house_kit.StructureMassing) -> int {
+	return match x {
+		house_kit.StructureMassing.Bastion => 0
+		house_kit.StructureMassing.Spire => 1
+		house_kit.StructureMassing.TwinBay => 2
+		house_kit.StructureMassing.Terraced => 3
+	}
+}
+
+fn _number_of_window_arch(x: house_kit.WindowArch) -> int {
+	return match x {
+		house_kit.WindowArch.None => 0
+		house_kit.WindowArch.Round => 1
+		house_kit.WindowArch.Pointed => 2
+	}
+}

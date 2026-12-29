@@ -1,5 +1,5 @@
 // The farthest depth of each block of a depth buffer, level by level, and which boxes are hidden behind it
-// (engine/spatial/HzbOcclusion.h, GpuHzbOcclusion.h).
+// (engine/fledge/occlusion.fdg).
 use bounds
 use hidden_box as box
 

@@ -2,7 +2,7 @@
 
 Owner: view, fx, ui. Branch `claude/project-thread-fwc56w`, into the port branch, target `6.0.0`.
 
-- `engine/fledge/view_planet.fdg`; the C++ side is `engine/fledge/ViewPlanet.cpp`. `GamePlanetDetail.cpp` is gone, `PlanetSurface` only keeps memory.
+- `engine/fledge/view_planet.fdg`; the C++ side is `engine/view/fledge/ViewPlanet.cpp`. `GamePlanetDetail.cpp` is gone, `PlanetSurface` only keeps memory.
 - `smooth_noise.fdg` has the noise in space too; the shader of the terrain brush did not change by it.
 - `planet_map.fdg` finds cells itself: `mapGlobe` takes the side of a face instead of a function.
 - Types of `ViewGround.h` are now called `ViewArea`, `ViewBox`, `ViewSpan` and `ViewRows`: the editor has others with the old names.

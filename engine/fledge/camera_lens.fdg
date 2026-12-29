@@ -1,0 +1,64 @@
+// The lens of a camera with real numbers: how bright the picture gets and what is sharp (engine/render/CameraLensPhysics.h).
+// Millimetres for the lens, metres for the world. GPU-TWIN: exempt, a few numbers a frame. SIMD: exempt, the same
+use math
+
+value struct RealLens {
+	focal, sensor, stop: f64
+	focus, shutter, iso: f64
+	circle: f64 // the largest spot that still looks sharp, 0 by the sensor
+}
+
+value struct SharpDepth {
+	near_end, far_end: f64 // of what is sharp
+	hyperfocal: f64
+	blur: f64 // pixels, the radius of a spot at the horizon
+	good: bool
+	endless: bool // sharp up to the horizon
+}
+
+value struct FocusPass {
+	distance, range, blur: f32
+	good: bool
+}
+
+fn _positive(x: f64) -> bool = x>0.0&&x<math.INF
+
+fn fits(l: RealLens) -> bool {
+	return _positive(l.focal)&&_positive(l.sensor)&&_positive(l.stop)&&_positive(l.focus)&&_positive(l.shutter)&&_positive(l.iso)&&l.circle>=0.0&&l.circle<math.INF
+}
+
+// EV at ISO 100: log2(N^2/t*100/S).
+fn exposure(stop, shutter, iso: f64) -> f64 = math.log2(stop*stop/shutter*100.0/iso)
+
+fn circle(l: RealLens) -> f64 = l.circle>0.0 ? l.circle : l.sensor/800.0
+
+// Thin lens; the picture is `height` pixels high.
+fn sharp(l: RealLens, height: int) -> SharpDepth {
+	let nothing = SharpDepth { near_end: 0.0, far_end: 0.0, hyperfocal: 0.0, blur: 0.0, good: false, endless: false }
+	let f = l.focal
+	let s = l.focus*1000.0
+	if !fits(l)||height<=0||!(s>f) { return nothing }
+	let h = f*f/(l.stop*circle(l))+f
+	let near = s*(h-f)/(h+s-2.0*f)/1000.0
+	let blur = 0.5*(f*f/(l.stop*(s-f)))/l.sensor*f64(height)
+	return SharpDepth { near_end: near, far_end: s>=h ? math.INF : s*(h-f)/(h-s)/1000.0, hyperfocal: h/1000.0, blur: blur, good: _positive(near)&&blur-blur==0.0, endless: s>=h }
+}
+
+// The same for a pass that knows one distance and a range around it.
+fn focus_pass(d: SharpDepth, most_range, most_blur: f32) -> FocusPass {
+	if !d.good { return FocusPass { distance: 0.0, range: 0.0, blur: 0.0, good: false } }
+	let end = d.near_end+f64(most_range)
+	let far = d.endless ? end : min(d.far_end, end)
+	let distance = f32(0.5*(d.near_end+far))
+	let range = f32(max(0.01, far-d.near_end))
+	return FocusPass { distance: distance, range: range, blur: f32(min(max(d.blur, 0.0), f64(most_blur))), good: distance-distance==0.0&&range-range==0.0 }
+}
+
+test "a usual lens at ten metres" {
+	let l = RealLens { focal: 50.0, sensor: 24.0, stop: 2.8, focus: 10.0, shutter: 1.0/60.0, iso: 100.0, circle: 0.0 }
+	assert(abs(exposure(l.stop, l.shutter, l.iso)-math.log2(2.8*2.8*60.0))<0.000001)
+	let d = sharp(l, 1080)
+	assert(d.good&&!d.endless&&d.near_end<10.0&&d.far_end>10.0&&abs(circle(l)-0.03)<0.000000001)
+	assert(focus_pass(d, 500.0, 16.0).good)
+	assert(!sharp(l, 0).good)
+}

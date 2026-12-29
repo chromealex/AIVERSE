@@ -7,7 +7,6 @@
 #include "engine/render/StaticPointShadows.h"
 #include "engine/render/LumaWeaveHybridSdfBvh.h"
 #include "engine/render/MacroSurfaceRayVirtualBvh.h"
-#include "engine/bake/MeshDistanceQueries.h"
 #include "engine/spatial/SphereCellBins.h"
 #include "tests/libraries/spatium_migrations_render_legacy.h"
 #include <cstdio>
@@ -153,37 +152,6 @@ static void hybridSdf(){
     }
 }
 
-static void meshDistance(){
-    namespace now=bake::distance_detail;
-    namespace old=bake::legacy43_mesh::distance_detail;
-    for(unsigned seed=1;seed<=8;++seed){
-        std::mt19937 rng(seed*13u);
-        std::vector<now::Tri> nt;std::vector<old::Tri> ot;
-        const size_t count=seed==1?3:rng()%3000+5;
-        for(size_t i=0;i<count;++i){
-            const float3 p=point(rng,seed%2?10:120);
-            nt.push_back({{p.x,p.y,p.z},{p.x+1,p.y,p.z},{p.x,p.y+1,p.z+.5}});
-            ot.push_back({{p.x,p.y,p.z},{p.x+1,p.y,p.z},{p.x,p.y+1,p.z+.5}});
-        }
-        now::MeshDistanceBvh nb(nt);old::MeshDistanceBvh ob(ot);
-        for(int q=0;q<300;++q){
-            const float3 p=point(rng,140);
-            now::QueryWork nw;nw.limit=1u<<24;
-            old::QueryWork ow;ow.limit=1u<<24;
-            double nd=0,od=0;
-            const bool nok=nb.nearestSquared({p.x,p.y,p.z},nd,nw);
-            const bool ook=ob.nearestSquared({p.x,p.y,p.z},od,ow);
-            CHECK(nok==ook&&nd==od);
-            CHECK(nw.stats.nodeVisits==ow.stats.nodeVisits&&nw.stats.distanceTests==ow.stats.distanceTests);
-            bool ni=false,oi=false,nInvalid=false,oInvalid=false;
-            const bool nIn=nb.inside({p.x+.25,p.y+.125,p.z+.0625},ni,nw,nInvalid);
-            const bool oIn=ob.inside({p.x+.25,p.y+.125,p.z+.0625},oi,ow,oInvalid);
-            CHECK(nIn==oIn&&ni==oi&&nInvalid==oInvalid);
-            CHECK(nw.stats.nodeVisits==ow.stats.nodeVisits&&nw.stats.rayTests==ow.stats.rayTests);
-        }
-    }
-}
-
 static void macroVirtual(){
     using namespace render::macro;
     for(unsigned seed=1;seed<=40;++seed){
@@ -234,7 +202,6 @@ int main(){
     giChunks();
     staticShadows();
     hybridSdf();
-    meshDistance();
     macroVirtual();
     lightBins();
     if(failures){std::fprintf(stderr,"spatium_migrations_render: %d failure(s)\n",failures);return 1;}

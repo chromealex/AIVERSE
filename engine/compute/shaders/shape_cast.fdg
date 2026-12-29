@@ -1,4 +1,4 @@
-// A box with round edges that moves along a line: what does it hit first (engine/spatial/ShapeCast.h, GpuShapeCast.h)?
+// A box with round edges that moves along a line: what does it hit first (sweep_rounded of geometry/space on the CPU)?
 use slab
 
 struct Node {

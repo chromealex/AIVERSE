@@ -1,0 +1,417 @@
+// Houses made of boxes for games whose collision is boxes: 1 to 10 floors, outer walls with a door on a drawn side and windows, a wall inside with a
+// doorway, stairs whose two lanes lead up and back by turns, holes above them, a roof, places for things in every room. Every step is low enough for
+// a walker and every opening wide enough for one of the given size.
+
+use math
+use random
+use real
+
+struct Rules[T] {
+	width, depth, storey, wall, slab: T
+	floors: int
+	door_width, door_height: T
+	window_width, window_height, sill, spacing: T
+	stair_width, stair_run, rise: T // rise: of one step at most
+	partition, roof: bool
+	radius, height: T // of a walker
+}
+
+// Rows of numbers: a block is its lowest and its highest corner, a place one point, a flight (and the open floor beside it) the points where it
+// begins and ends. Openings (the empty parts of outer walls) are blocks too, `kinds` has floor, side (0 to -z, 1 to +x, 2 to +z, 3 to -x) and 1 for
+// the door of each.
+struct Plan[T] {
+	blocks, holes: Blocks[T]
+	places, flights, halls: [T]
+	kinds: [int]
+	doors: [T] // the middle of the door, the place outside before it
+	door_side: int
+}
+
+// Blocks in a row that has room for what stands before (HEAD numbers) and behind them.
+struct Blocks[T] {
+	v: [T]
+	end: int
+}
+
+const HEAD = 11
+
+fn count_of[T: real.Real](b: Blocks[T]) -> int = (b.end-HEAD)/6
+
+fn _room_for[T: real.Real](count: int, like: T) -> Blocks[T] = Blocks { v: array(HEAD+count*6, like), end: HEAD }
+
+// What is open in a wall, four numbers each: from, to, low, high.
+const GAP = 4
+
+fn _among[T: real.Real](v, low, high: T) -> bool = !(v<low)&&!(high<v)
+
+fn valid[T: real.Real](d: Rules[T], one: T) -> bool {
+	let tenth = real.ratio(one, 1, 10)
+	let six = real.whole(one, 6)
+	let most = real.whole(one, 200)
+	let twentieth = real.ratio(one, 1, 20)
+	if !_among(d.width, six, most)||!_among(d.depth, six, most)||d.floors<1||d.floors>10||!_among(d.storey, real.ratio(one, 5, 2), real.whole(one, 8)) { return false }
+	if !_among(d.wall, twentieth, one)||!_among(d.slab, twentieth, real.ratio(one, 1, 2))||!_among(d.rise, twentieth, one)||!_among(d.stair_run, tenth, one) { return false }
+	if !_among(d.radius, tenth, one)||!_among(d.height, one, real.whole(one, 3)) { return false }
+	let walker = real.times(d.radius, 2)+tenth
+	let room = d.storey-d.slab
+	if d.door_width<walker||d.door_height<d.height+tenth||room<d.door_height||d.stair_width<walker { return false }
+	let none_ = real.whole(one, 0)
+	if !(none_<d.window_width)||!(none_<d.window_height)||room<d.sill+d.window_height||d.spacing<d.window_width+real.times(d.wall, 2) { return false }
+	let steps = real.cut(d.storey/d.rise)+1
+	let run = d.stair_run*real.whole(one, steps)
+	let landing = real.times(d.radius, 4)+real.ratio(one, 1, 2) // free floor before and behind each flight
+	if d.depth<run+real.times(landing, 2)+real.times(d.wall, 2) { return false }
+	if (d.partition ? real.part(d.width, 2) : d.width)<real.times(d.stair_width, 2)+real.times(d.wall, 2)+walker { return false }
+	return d.door_width+real.times(d.wall, 4)<real.part(real.least(d.width, d.depth), 2)
+}
+
+fn _block[T: real.Real](out: Blocks[T], x0, y0, z0, x1, y1, z1: T) {
+	let v = out.v
+	let at = out.end
+	v[at+5] = z1 // the last one first: then the others need no check
+	v[at] = x0
+	v[at+1] = y0
+	v[at+2] = z0
+	v[at+3] = x1
+	v[at+4] = y1
+	out.end = at+6
+}
+
+fn _spot[T: real.Real](out: [T], x, y, z: T) {
+	push(out, x)
+	push(out, y)
+	push(out, z)
+}
+
+fn _way[T: real.Real](out: [T], x0, y0, z0, x1, y1, z1: T) {
+	_spot(out, x0, y0, z0)
+	_spot(out, x1, y1, z1)
+}
+
+fn _gap[T: real.Real](out: [T], from, to, low, high: T) {
+	push(out, from)
+	push(out, to)
+	push(out, low)
+	push(out, high)
+}
+
+// A piece of a wall along x or along z, if anything is left of it.
+fn _piece[T: real.Real](out: Blocks[T], along_x: bool, a0, a1, side0, side1, y0, y1: T) {
+	if !(a0<a1)||!(y0<y1) { return }
+	if along_x { _block(out, a0, y0, side0, a1, y1, side1) } else { _block(out, side0, y0, a0, side1, y1, a1) }
+}
+
+// A wall from `start` to `end` around its openings, which stand in order.
+fn _walled[T: real.Real](out: Blocks[T], along_x: bool, start, end, side0, side1, y0, y1: T, gaps: [T]) {
+	var at = start
+	for g in 0..len(gaps)/GAP {
+		let from = gaps[g*GAP]
+		let to = gaps[g*GAP+1]
+		_piece(out, along_x, at, from, side0, side1, y0, y1)
+		_piece(out, along_x, from, to, side0, side1, y0, gaps[g*GAP+2])
+		_piece(out, along_x, from, to, side0, side1, gaps[g*GAP+3], y1)
+		at = to
+	}
+	_piece(out, along_x, at, end, side0, side1, y0, y1)
+}
+
+// Windows at even distances along a wall, none of them before what stands from `blocked0` to `blocked1`.
+fn _windows[T: real.Real](d: Rules[T], len_, y: T, blocked0, blocked1: T, any_blocked: bool) -> [T] {
+	let out: [T] = []
+	if len_<d.spacing { return out }
+	let none_ = real.whole(len_, 0)
+	let count_ = real.cut(len_/d.spacing)
+	let pitch = len_/real.whole(len_, count_)
+	let half = real.part(d.window_width, 2)
+	for i in 0..int(count_) {
+		let c = none_+pitch*real.whole(len_, i)+real.part(pitch, 2)
+		let from = c-half
+		let to = c+half
+		let ok = none_+d.wall<from&&to<len_-d.wall&&(!any_blocked||!(blocked0-d.wall<to)||!(from<blocked1+d.wall))
+		if ok { _gap(out, from, to, y+d.sill, y+d.sill+d.window_height) }
+	}
+	return out
+}
+
+// Turns the points of a row about a house of w by d and moves them to their place.
+fn _set[T: real.Real](row: [T], yaw: int, w, d, ox, oy, oz: T) {
+	for i in 0..len(row)/3 {
+		let x = row[i*3]
+		let z = row[i*3+2]
+		row[i*3] = (yaw==1 ? d-z : yaw==2 ? w-x : yaw==3 ? z : x)+ox
+		row[i*3+1] = row[i*3+1]+oy
+		row[i*3+2] = (yaw==1 ? x : yaw==2 ? d-z : yaw==3 ? w-x : z)+oz
+	}
+}
+
+// The same with blocks: their lowest corners stay the first ones.
+fn _set_blocks[T: real.Real](b: Blocks[T], yaw: int, w, d, ox, oy, oz: T) {
+	let v = b.v
+	for i in 0..count_of(b) {
+		let at = HEAD+i*6
+		let z1 = v[at+5]
+		let x0 = v[at]
+		let z0 = v[at+2]
+		let x1 = v[at+3]
+		v[at+1] = v[at+1]+oy
+		v[at+4] = v[at+4]+oy
+		v[at] = (yaw==0 ? x0 : yaw==1 ? d-z1 : yaw==2 ? w-x1 : z0)+ox
+		v[at+3] = (yaw==0 ? x1 : yaw==1 ? d-z0 : yaw==2 ? w-x0 : z1)+ox
+		v[at+2] = (yaw==0 ? z0 : yaw==1 ? x0 : yaw==2 ? d-z1 : w-x1)+oz
+		v[at+5] = (yaw==0 ? z1 : yaw==1 ? x1 : yaw==2 ? d-z0 : w-x0)+oz
+	}
+}
+
+fn _below(g: random.Pcg, n: int) -> int {
+	let least = (4294967296-long(n))%long(n)
+	var v = random.draw(g)
+	while v<least { v = random.draw(g) }
+	return int(v%long(n))
+}
+
+// Where the middle of the door may be on this side: every half a metre that keeps it and a walker before it clear of corners, stairs and the wall inside.
+fn _door_places[T: real.Real](d: Rules[T], side: int, stair_x, stair_z0, stair_z1: T) -> [T] {
+	let out: [T] = []
+	let one = real.whole(d.width, 1)
+	let half = real.part(d.door_width, 2)
+	let margin = half+real.times(d.wall, 2)
+	let walker = real.times(d.radius, 2)+real.ratio(one, 1, 10)
+	let len_ = side%2==0 ? d.width : d.depth
+	let step = real.ratio(one, 1, 2)
+	let middle = real.part(d.width, 2)
+	var c = margin
+	while !(len_-margin<c) {
+		let low = c-half-walker
+		let high = c+half+walker
+		var ok = true
+		if side==0 { ok = stair_x<low }
+		if side==3 { ok = stair_z1<low||high<stair_z0-walker }
+		if d.partition&&side%2==0 { ok = ok&&(high<middle-d.wall||middle+d.wall<low) }
+		if ok { push(out, c) }
+		c = c+step
+	}
+	return out
+}
+
+// The house with its lowest corner at `origin` after `yaw` quarter turns; none if the rules do not fit together.
+fn plan[T: real.Real](d: Rules[T], seed: long, ox, oy, oz: T, yaw: int) -> Plan[T]? {
+	let one = real.whole(d.width, 1)
+	if yaw<0||yaw>3||!valid(d, one) { return none }
+	let none_ = real.whole(one, 0)
+	let g = random.pcg(unchecked(u64(seed)), 0xb11d)
+	let w = d.width
+	let depth = d.depth
+	let t = d.wall
+	let h = d.storey
+	var door_side = _below(g, 4)
+	let steps = int(real.cut(h/d.rise))+1
+	let rise = h/real.whole(one, steps)
+	let run = d.stair_run*real.whole(one, steps)
+	let sx1 = t+real.times(d.stair_width, 2)
+	let sz0 = t+real.times(d.radius, 4)+real.ratio(one, 1, 2)
+	let sz1 = sz0+run
+	var spots = _door_places(d, door_side, sx1, sz0, sz1)
+	for _ in 0..3 {
+		if len(spots)==0 {
+			door_side = (door_side+1)%4
+			spots = _door_places(d, door_side, sx1, sz0, sz1)
+		}
+	}
+	if len(spots)==0 { return none }
+	let door_at = spots[_below(g, len(spots))]
+	let half = real.part(d.door_width, 2)
+	let across = int(real.cut(w/d.spacing))
+	let deep = int(real.cut(depth/d.spacing))
+	let windows = d.floors*(across+deep)*2
+	let b = _room_for(windows*3+d.floors*(4+4+4+3+steps)+8+windows*3/2+d.floors*4, none_)
+	let holes = _room_for(windows+1, none_)
+	let kinds: [int] = []
+	let places: [T] = []
+	let flights: [T] = []
+	let halls: [T] = []
+	let hall_x = sx1+real.times(d.radius, 3)+real.ratio(one, 1, 10)
+	let off = real.times(d.radius, 2)
+	for f in 0..d.floors {
+		let y = h*real.whole(one, f)
+		let y0 = y+d.slab
+		let y1 = y+h
+		if f==0 { _block(b, none_, y, none_, w, y0, depth) }
+		else { // around the hole of the flight that arrives here
+			let h0 = t+d.stair_width*real.whole(one, (f-1)%2)
+			_block(b, none_, y, none_, w, y0, sz0)
+			_block(b, none_, y, sz1, w, y0, depth)
+			_block(b, h0+d.stair_width, y, sz0, w, y0, sz1)
+			_block(b, none_, y, sz0, h0, y0, sz1)
+		}
+		for side in 0..4 {
+			let along_x = side%2==0
+			let len_ = along_x ? w : depth
+			let open = _windows(d, len_, y, side==3 ? sz0 : t, side==3 ? sz1 : sx1, side==3||side==0)
+			let has_door = f==0&&side==door_side
+			if has_door { // the windows it stands in go away
+				let from = door_at-half
+				let to = door_at+half
+				var kept = 0
+				for i in 0..len(open)/GAP {
+					if from-t<open[i*GAP+1]&&open[i*GAP]<to+t { continue }
+					for k in 0..GAP { open[kept*GAP+k] = open[i*GAP+k] }
+					kept++
+				}
+				while len(open)>kept*GAP { pop(open) }
+				_gap(open, from, to, y0, y0+d.door_height)
+			}
+			let a0 = side==0||side==3 ? none_ : (along_x ? depth : w)-t
+			let a1 = a0+t
+			let count_ = len(open)/GAP
+			for i in 0..count_ {
+				let o = i*GAP
+				if along_x { _block(holes, open[o], open[o+2], a0, open[o+1], open[o+3], a1) } else { _block(holes, a0, open[o+2], open[o], a1, open[o+3], open[o+1]) }
+				push(kinds, f)
+				push(kinds, side)
+				push(kinds, has_door&&i==count_-1 ? 1 : 0)
+			}
+			if has_door { // it came last; a wall takes the openings in order
+				var at = count_-1
+				while at>0&&open[at*GAP]<open[(at-1)*GAP] {
+					for k in 0..GAP {
+						let v = open[at*GAP+k]
+						open[at*GAP+k] = open[(at-1)*GAP+k]
+						open[(at-1)*GAP+k] = v
+					}
+					at--
+				}
+			}
+			_walled(b, along_x, none_, len_, a0, a1, y0, y1, open)
+		}
+		if d.partition {
+			let room = depth-real.times(t, 4)-d.door_width
+			let z = real.times(t, 2)+half+room*real.from_steps(one, random.draw(g)>>16)
+			let x = real.part(w, 2)
+			let thick = real.part(t, 2)
+			_walled(b, false, t, depth-t, x-thick, x+thick, y0, y1, [z-half, z+half, y0, y0+d.door_height])
+		}
+		if f+1<d.floors {
+			let l0 = t+d.stair_width*real.whole(one, f%2)
+			let l1 = l0+d.stair_width
+			let up = f%2==0
+			for i in 0..steps {
+				let z = up ? sz0+d.stair_run*real.whole(one, i) : sz1-d.stair_run*real.whole(one, i+1)
+				_block(b, l0, y0, z, l1, y0+rise*real.whole(one, i+1), z+d.stair_run)
+			}
+			let from = up ? sz0-off : sz1+off
+			let to = up ? sz1+off : sz0-off
+			let cx = real.part(l0+l1, 2)
+			_way(halls, hall_x, y0, from, hall_x, y0+h, to)
+			_way(flights, cx, y0, from, cx, y0+h, to)
+		}
+		if d.partition {
+			_spot(places, real.part(real.part(w, 2)+sx1, 2)+t, y0, real.part(sz1+depth, 2))
+			_spot(places, real.part(real.times(w, 3), 4), y0, real.part(depth, 2))
+		} else { _spot(places, real.part(w, 2)+t, y0, real.part(depth, 2)) }
+	}
+	if d.roof {
+		let y = h*real.whole(one, d.floors)
+		_block(b, none_, y, none_, w, y+d.slab, depth)
+	}
+	let out = real.times(d.radius, 3)
+	let sill = real.part(t, 2)
+	let doors: [T] = []
+	if door_side==0 { _way(doors, door_at, d.slab, sill, door_at, none_, real.minus(out)) }
+	else if door_side==1 { _way(doors, w-sill, d.slab, door_at, w+out, none_, door_at) }
+	else if door_side==2 { _way(doors, door_at, d.slab, depth-sill, door_at, none_, depth+out) }
+	else { _way(doors, sill, d.slab, door_at, real.minus(out), none_, door_at) }
+	_set_blocks(b, yaw, w, depth, ox, oy, oz)
+	_set_blocks(holes, yaw, w, depth, ox, oy, oz)
+	_set(places, yaw, w, depth, ox, oy, oz)
+	_set(flights, yaw, w, depth, ox, oy, oz)
+	_set(halls, yaw, w, depth, ox, oy, oz)
+	_set(doors, yaw, w, depth, ox, oy, oz)
+	return Plan { blocks: b, holes, places, flights, halls, kinds, doors, door_side }
+}
+
+// Rules out of a row of numbers in the order of `Rules`, and floors, partition, roof.
+fn rules[T: real.Real](n: [T], counts: [int]) -> Rules[T] = Rules {
+	width: n[0], depth: n[1], storey: n[2], wall: n[3], slab: n[4], floors: counts[0], door_width: n[5], door_height: n[6], window_width: n[7],
+	window_height: n[8], sill: n[9], spacing: n[10], stair_width: n[11], stair_run: n[12], rise: n[13], partition: counts[1]!=0, roof: counts[2]!=0,
+	radius: n[14], height: n[15]
+}
+
+// Writes what a style wants (window width, height, sill, spacing, door width, height, storey; `wants`: which of window, door and storey, fewest and
+// most floors) into the numbers of a house. False, and nothing changed, if such a house cannot be built.
+fn furnish[T: real.Real](n: [T], counts: [int], style: [T], wants: [int], one: T) -> bool {
+	var d = rules(n, counts)
+	d.floors = min(max(counts[0], wants[3]), wants[4])
+	if wants[0]!=0 {
+		d.window_width = style[0]
+		d.window_height = style[1]
+		d.sill = style[2]
+		d.spacing = style[3]
+	}
+	if wants[1]!=0 {
+		d.door_width = style[4]
+		d.door_height = style[5]
+	}
+	if wants[2]!=0 { d.storey = style[6] }
+	if !valid(d, one) { return false }
+	n[10] = d.spacing
+	n[9] = d.sill
+	n[8] = d.window_height
+	n[7] = d.window_width
+	n[6] = d.door_height
+	n[5] = d.door_width
+	n[2] = d.storey
+	counts[0] = d.floors
+	return true
+}
+
+fn _put[T: real.Real](out: [T], at: int, more: [T]) -> int {
+	for i in 0..len(more) { out[at+i] = more[i] }
+	return at+len(more)
+}
+
+fn _told[T: real.Real](p: Plan[T], one: T) -> [T] {
+	let out = p.blocks.v // it has room for all
+	out[0] = real.whole(one, count_of(p.blocks))
+	out[1] = real.whole(one, count_of(p.holes))
+	out[2] = real.whole(one, len(p.places)/3)
+	out[3] = real.whole(one, len(p.flights)/6)
+	out[4] = real.whole(one, p.door_side)
+	var k = _put(out, 5, p.doors)
+	k = p.blocks.end
+	let v = p.holes.v
+	for i in HEAD..p.holes.end { out[k+i-HEAD] = v[i] }
+	k += p.holes.end-HEAD
+	let kinds = p.kinds
+	for i in 0..len(kinds) { out[k+i] = real.whole(one, kinds[i]) }
+	k = _put(out, k+len(kinds), p.places)
+	k = _put(out, k, p.flights)
+	k = _put(out, k, p.halls)
+	return out
+}
+
+// A house as one row: how many blocks, openings, places and flights, the side of the door, the door, the place outside; then the blocks, the openings,
+// floor, side and door of each opening, the places, the flights, the floor beside the flights; what comes after that means nothing. Empty if the rules do not fit together.
+// `at` is the lowest corner.
+fn told[T: real.Real](n: [T], counts: [int], seed: long, at: [T], yaw: int) -> [T] {
+	if let p = plan(rules(n, counts), seed, at[0], at[1], at[2], yaw) {
+		let one = real.whole(at[0], 1)
+		return _told(p, one)
+	}
+	return []
+}
+
+test "a house" {
+	let n = [12.0, 10.0, 3.2, 0.25, 0.2, 1.6, 2.3, 1.2, 1.2, 0.9, 4.0, 1.4, 0.3, 0.25, 0.3, 1.8]
+	let fixed = map(n, x => real.Fix { raw: long(math.floor(x*65536.0+0.5)) })
+	let floats = map(n, x => real.Float { v: x })
+	let zero = real.Fix { raw: 0 }
+	let row = told(fixed, [2, 1, 1], 7, [zero, zero, zero], 0)
+	assert len(row)>0
+	let blocks = int(real.cut(row[0]))
+	assert blocks>40
+	for i in 0..blocks { for k in 0..3 { assert row[11+i*6+k]<row[11+i*6+k+3] } }
+	let none_ = real.Float { v: 0.0 }
+	assert len(told(floats, [2, 1, 1], 7, [none_, none_, none_], 1))==len(row)
+	assert len(told(fixed, [11, 1, 1], 7, [zero, zero, zero], 0))==0
+	assert len(told(fixed, [2, 1, 1], 7, [zero, zero, zero], 4))==0
+}

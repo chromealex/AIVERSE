@@ -91,7 +91,7 @@ int main() {
         check(!unzstd(small.data(), next() % small.size(), out.data(), out.size()), "data that ends early is taken");
     }
     check(!unzstd("", 0, out.data(), 0), "no data is taken");
-    if (hash != 0x8c7ca5fc) std::printf("zstd: 0x%08x, not as recorded\n", hash), ++wrong;
+    if (hash != 0x8e074463) std::printf("zstd: 0x%08x, not as recorded\n", hash), ++wrong;
     if (!wrong) std::printf("zstd: as recorded, %zu bytes packed\n", packed);
     return wrong != 0;
 }

@@ -18,7 +18,7 @@
 #include <vector>
 #include "../../data/Json.h"
 #include "engine/nav/MapGrid.h"
-#include "engine/fledge/ViewGround.h"
+#include "engine/view/fledge/ViewGround.h"
 
 namespace nemi::game::terrain {
 

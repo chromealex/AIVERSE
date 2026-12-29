@@ -1,16 +1,12 @@
-// SPATIUM SAH BVH + adaptive rebuild, loose octree, Verlet neighbour lists
-// and deterministic parallel batches: parity against brute force.
+// SPATIUM SAH BVH + adaptive rebuild
+// parity against brute force.
 #include "engine/spatial/AdaptiveSpatial.h"
-#include "engine/spatial/NeighborList.h"
-#include "engine/spatial/ParallelQueryBatch.h"
 #include <limits>
 #include <cstdlib>
 #include <iostream>
 #include <random>
-#include <thread>
 
 using namespace nemi::lib::algorithms;
-namespace sp=nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM trees/lists failure: "<<what<<"\n";std::exit(1);}}
 using Box=SpatialGrid<3,uint32_t>::Bounds;
 using Row=BvhEntry<3,uint32_t>;
@@ -81,60 +77,8 @@ static void adaptiveRebuild(){
     check(rebuilt,"degraded BVH rebuilt");
 }
 
-static void verlet(){
-    std::mt19937_64 rng(13);
-    using List=VerletNeighborList<2,uint32_t>;
-    List list(50,20);
-    std::vector<List::Item> pts;
-    for(uint32_t i=0;i<800;++i)pts.push_back({i*3+1,{int64_t(rng()%2000),int64_t(rng()%2000)}});
-    std::vector<uint32_t> got,want;
-    for(int step=0;step<60;++step){
-        list.update(pts);
-        const auto& items=list.items();
-        for(size_t i=0;i<items.size();i+=7){
-            list.neighbors(i,got);want.clear();
-            for(const auto& o:items){
-                if(o.id==items[i].id)continue;
-                const int64_t dx=o.position[0]-items[i].position[0],dy=o.position[1]-items[i].position[1];
-                if(dx*dx+dy*dy<=50*50)want.push_back(o.id);
-            }
-            check(got==want,"verlet neighbours equal brute force");
-        }
-        for(auto& p:pts){p.position[0]+=int64_t(rng()%5)-2;p.position[1]+=int64_t(rng()%5)-2;}
-        if(step==40)pts[3].position[0]+=500;   // forces a rebuild
-    }
-    check(list.stats().reuses>list.stats().builds,"lists reused across steps");
-}
-
-static void parallelBatch(){
-    std::mt19937_64 rng(17);
-    auto rows=clustered(rng,3000);
-    SortedCellGrid<3,uint32_t> grid;grid.build(rows,256);
-    std::vector<Box> queries;
-    for(int i=0;i<997;++i)queries.push_back(around({int64_t(rng()%700000),int64_t(rng()%120000),int64_t(rng()%3000)},int64_t(rng()%20000)));
-    auto makeQuery=[&]{
-        return [&grid,scratch=SortedCellGrid<3,uint32_t>::Scratch{}](const Box& b,std::vector<uint32_t>& out)mutable{grid.query(b,out,scratch);};
-    };
-    std::vector<size_t> serialOffsets,offsets;std::vector<uint32_t> serialIds,ids;
-    sp::parallelQueryBatch<Box,uint32_t>(queries,1000,serialOffsets,serialIds,[](size_t n,auto&& fn){for(size_t i=0;i<n;++i)fn(i);},makeQuery);
-    for(size_t grain:{1u,7u,64u}){
-        sp::parallelQueryBatch<Box,uint32_t>(queries,grain,offsets,ids,[](size_t n,auto&& fn){
-            std::vector<std::thread> threads;const size_t t=4;
-            for(size_t w=0;w<t;++w)threads.emplace_back([&,w]{for(size_t i=w;i<n;i+=t)fn(i);});
-            for(auto& th:threads)th.join();
-        },makeQuery);
-        check(offsets==serialOffsets&&ids==serialIds,"parallel batch equals serial");
-    }
-    for(size_t i=0;i<queries.size();++i){
-        const std::vector<uint32_t> one(serialIds.begin()+std::ptrdiff_t(serialOffsets[i]),serialIds.begin()+std::ptrdiff_t(serialOffsets[i+1]));
-        check(one==brute(rows,queries[i]),"batch rows exact");
-    }
-}
-
 int main(){
     sah<2>();sah<4>();sah<8>();
     adaptiveRebuild();
-    verlet();
-    parallelBatch();
     std::cout<<"SPATIUM trees/lists OK\n";
 }

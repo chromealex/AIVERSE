@@ -24,7 +24,7 @@
     "tools/nemibuild/main.cpp",
     "tests/NumericCheck.h",
     "engine/mechanics/AttackTiming.h",
-    "engine/core/TimeSeries.h",
+    "engine/fledge/recordings.fdg",
     "engine/buildings/BuildingLiftAuthoredCollision.h",
     "engine/game/Planets.cpp",
     "engine/spatial/CubeSphere.cpp",

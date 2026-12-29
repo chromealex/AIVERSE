@@ -145,7 +145,7 @@ public:
         blow.count = 5;
         blow.share = 0.0f;
         const std::vector<fledge::BreakPiece> pieces =
-            fledge::breakMesh(ArchetypeRigBuilders::buildWatertightBoxMesh(0.55f, 0.48f, 0.06f, 1.5f), blow);
+            fledge::breakMesh(drawn::breakable("plate"), blow);
         if (pieces.empty()) return;
 
         PackedFractureModel pm = FractureMeshAdapter::uploadPackedShards(

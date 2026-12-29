@@ -83,11 +83,11 @@ static void testMacroFocus(){
     }
     NEMI_TEST_CHECK(std::abs(macroFarDefocus(.102f,.05f,.004f,.05f)-.5f)<.0001f);
     NEMI_TEST_CHECK(macroFarDefocus(10.f,.05f,.004f,.05f)>.99f);
-    MacroFocusFrame defaultFrame{3,.012f,2.f,false,true};
+    MacroFocusFrame defaultFrame{.012f,2.f,3,false,true};
     const auto closeDefault=planMacroFocus(defaultFrame,defaults,.0001f,65.f);
     NEMI_TEST_CHECK(closeDefault.valid&&closeDefault.referenceRadiusPixels>1.f);
     NEMI_TEST_CHECK(macroFocusAtDistance(closeDefault,2.f).radiusPixels==0.f);
-    MacroFocusFrame frame{0,1.f,50.f,true,true};
+    MacroFocusFrame frame{1.f,50.f,0,true,true};
     MacroFocusSettings settings;
     NEMI_TEST_CHECK(!planMacroFocus(frame,settings,-200.f,1000.f).valid);
     float previousRadius=0.f;

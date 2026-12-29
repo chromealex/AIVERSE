@@ -1,4 +1,4 @@
-// A volume of bricks of 8x8x8 cells, most of which are not stored (engine/nav/SparseNavVolume.h). The words: its first corner, the corner
+// A volume of bricks of 8x8x8 cells, most of which are not stored (engine/fledge/brick_rows.fdg makes the words). The words: its first corner, the corner
 // after its last one, 1 if a brick that is not stored is solid, how many are stored; then their places in order, x before y before z;
 // then a word for each: the low two bits are 0 for free, 1 for solid, 2 for a mask, the others say where the mask is; then the masks, 16
 // words each. What is outside is solid.

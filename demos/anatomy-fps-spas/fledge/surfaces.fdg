@@ -1,0 +1,113 @@
+// How the surfaces of SchismMaterialId look, in its order.
+
+const COLOUR = 1
+const RELIEF = 2
+const GLOSS = 4
+const ONCE = 8 // the picture does not go on beside its edge
+
+const SOLID = 0
+const CUT = 1 // holes where the picture is clear
+const CLEAR = 2
+
+struct _Surface {
+	name, picture: str // of pictures.fdg
+	parts: int // COLOUR, RELIEF, GLOSS of the picture, ONCE
+	kind: int
+	cutoff: f32
+	colour: vec3
+	alpha: f32
+	metal, rough, relief: f32
+	glow: vec3
+	light: f32
+	soft: vec3 // the colour of light that comes through
+	through: f32
+}
+
+fn _of(name, picture: str, parts: int, metal, rough: f32) -> _Surface {
+	return _Surface { name: name, picture: picture, parts: parts, kind: SOLID, cutoff: 0.5, colour: vec3(1.0, 1.0, 1.0), alpha: 1.0, metal: metal, rough: rough, relief: 1.0, glow: vec3(0.0, 0.0, 0.0), light: 1.0, soft: vec3(0.0, 0.0, 0.0), through: 0.0 }
+}
+
+fn _raised(s: _Surface, relief: f32) -> _Surface {
+	s.relief = relief
+	return s
+}
+
+fn _tinted(s: _Surface, colour: vec3, alpha: f32) -> _Surface {
+	s.colour = colour
+	s.alpha = alpha
+	return s
+}
+
+fn _glowing(s: _Surface, glow: vec3, light: f32) -> _Surface {
+	s.glow = glow
+	s.light = light
+	return s
+}
+
+fn _soft(s: _Surface, through: f32, soft: vec3) -> _Surface {
+	s.through = through
+	s.soft = soft
+	return s
+}
+
+fn _cut(s: _Surface, cutoff: f32) -> _Surface {
+	s.kind = CUT
+	s.cutoff = cutoff
+	return s
+}
+
+fn _clear(s: _Surface) -> _Surface {
+	s.kind = CLEAR
+	return s
+}
+
+fn _all() -> [_Surface] {
+	let two = COLOUR|RELIEF
+	let three = two|GLOSS
+	return [
+		_soft(_raised(_of("organic_flesh", "flesh", three, 0.0, 1.0), 1.15), 0.22, vec3(0.6, 0.05, 0.04)),
+		_raised(_of("organic_bone", "bone", three, 0.0, 1.0), 0.95),
+		_tinted(_of("organic_marrow", "flesh", two, 0.0, 0.2), vec3(0.26, 0.018, 0.02), 1.0),
+		_soft(_raised(_of("organic_cap", "cap_organic", three|ONCE, 0.0, 1.0), 1.1), 0.2, vec3(0.58, 0.05, 0.04)),
+		_cut(_tinted(_of("blood_pool", "blood_pool", two|ONCE, 0.0, 0.22), vec3(0.55, 0.032, 0.036), 1.0), 0.42),
+		_cut(_raised(_of("bullet_hole", "bullet_hole", three|ONCE, 0.0, 1.0), 1.3), 0.44),
+		_cut(_raised(_of("exit_wound", "exit_wound", three|ONCE, 0.0, 1.0), 1.3), 0.44),
+		_cut(_of("wall_blood_burst", "wall_blood_burst", two|ONCE, 0.0, 0.2), 0.42),
+		_cut(_of("wall_blood_streak", "wall_blood_streak", two|ONCE, 0.0, 0.22), 0.42),
+		_of("concrete_ext", "concrete", two, 0.0, 0.86),
+		_raised(_of("concrete_cap", "concrete_cap", two, 0.0, 0.92), 1.35),
+		_clear(_tinted(_of("glass_ext", "", 0, 0.0, 0.05), vec3(0.72, 0.88, 0.95), 0.3)),
+		_clear(_tinted(_raised(_of("glass_cap", "glass_edge", RELIEF, 0.0, 0.22), 1.25), vec3(0.85, 0.95, 0.99), 0.76)),
+		_raised(_of("mech_armor", "mech_armor", three, 1.0, 1.0), 1.1),
+		_tinted(_of("mech_frame", "mech_shear", RELIEF, 0.84, 0.34), vec3(0.22, 0.24, 0.27), 1.0),
+		_glowing(_raised(_of("mech_sheared_cap", "mech_shear", two, 0.78, 0.36), 1.25), vec3(0.95, 0.28, 0.05), 1.2),
+		_glowing(_tinted(_of("mech_reactor", "", 0, 0.25, 0.18), vec3(0.16, 0.65, 0.95), 1.0), vec3(0.22, 1.1, 1.65), 1.6),
+		_cut(_raised(_of("mech_armor_hole", "mech_hole", three|ONCE, 1.0, 1.0), 1.3), 0.45),
+		_cut(_of("mech_oil_splat", "mech_oil", two|ONCE, 0.18, 0.12), 0.42),
+		_raised(_of("spider_chitin", "chitin", two, 0.14, 0.26), 1.15),
+		_tinted(_of("spider_joint", "chitin", RELIEF, 0.08, 0.34), vec3(0.58, 0.24, 0.08), 1.0),
+		_soft(_raised(_of("spider_ichor_cap", "ichor_cap", two|ONCE, 0.04, 0.16), 1.1), 0.2, vec3(0.42, 0.72, 0.1)),
+		_cut(_of("spider_ichor_splat", "spider_ichor", two|ONCE, 0.04, 0.16), 0.42)
+	]
+}
+
+// Two lines for each surface: its name and its picture
+fn names() -> str {
+	var lines: [str] = []
+	for s in _all() {
+		push(lines, "schism."+s.name)
+		push(lines, s.picture)
+	}
+	return join(lines, "\n")
+}
+
+// 18 numbers for each: parts, kind, cutoff, colour and alpha, metal, rough, relief, glow and its light, soft and how much comes through
+fn rows() -> [f32] {
+	let out: [f32] = []
+	for s in _all() {
+		for x in [f32(s.parts), f32(s.kind), s.cutoff, s.colour.x, s.colour.y, s.colour.z, s.alpha, s.metal, s.rough, s.relief, s.glow.x, s.glow.y, s.glow.z, s.light, s.soft.x, s.soft.y, s.soft.z, s.through] { push(out, x) }
+	}
+	return out
+}
+
+test "every surface has a row" { assert(len(_all())==23&&len(rows())==23*18) }
