@@ -11,8 +11,8 @@ using namespace fledge::detail;
 
 namespace {
 
-template <class T> Items all(const std::vector<T>& list) { return items(std::span(list)); }
-Items letters(const std::string& text) { return items(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
+template <class T> Items all(const T& list) { return items(std::span(list)); }
+Items letters(const auto& text) { return items(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
 
 SplashLayer row(const Layer& l) {
     const Effects& e = l.fx;

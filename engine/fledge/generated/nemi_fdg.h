@@ -9169,6 +9169,169 @@ FL_STATIC_ASSERT(offsetof(PathLook, usual) == 32);
 FL_STATIC_ASSERT(offsetof(PathLook, shift) == 36);
 FL_STATIC_ASSERT(offsetof(PathLook, sides) == 40);
 FL_STATIC_ASSERT(offsetof(PathLook, all) == 41);
+typedef struct Rgb { float r; float g; float b; } Rgb; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Rgb) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(Rgb) == 4);
+FL_STATIC_ASSERT(offsetof(Rgb, r) == 0);
+FL_STATIC_ASSERT(offsetof(Rgb, g) == 4);
+FL_STATIC_ASSERT(offsetof(Rgb, b) == 8);
+typedef struct CoverRow { Rgb colour; Rgb ice_colour; float lift; float slope; float specular; float ice_specular; float ice_top; int32_t ice_top_set; int32_t physis; int32_t ice_physis; float range; float ice_range; float from; float to; float ice_from; float ice_to; float models; } CoverRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(CoverRow) == 84);
+FL_STATIC_ASSERT(FL_ALIGNOF(CoverRow) == 4);
+FL_STATIC_ASSERT(offsetof(CoverRow, colour) == 0);
+FL_STATIC_ASSERT(offsetof(CoverRow, ice_colour) == 12);
+FL_STATIC_ASSERT(offsetof(CoverRow, lift) == 24);
+FL_STATIC_ASSERT(offsetof(CoverRow, slope) == 28);
+FL_STATIC_ASSERT(offsetof(CoverRow, specular) == 32);
+FL_STATIC_ASSERT(offsetof(CoverRow, ice_specular) == 36);
+FL_STATIC_ASSERT(offsetof(CoverRow, ice_top) == 40);
+FL_STATIC_ASSERT(offsetof(CoverRow, ice_top_set) == 44);
+FL_STATIC_ASSERT(offsetof(CoverRow, physis) == 48);
+FL_STATIC_ASSERT(offsetof(CoverRow, ice_physis) == 52);
+FL_STATIC_ASSERT(offsetof(CoverRow, range) == 56);
+FL_STATIC_ASSERT(offsetof(CoverRow, ice_range) == 60);
+FL_STATIC_ASSERT(offsetof(CoverRow, from) == 64);
+FL_STATIC_ASSERT(offsetof(CoverRow, to) == 68);
+FL_STATIC_ASSERT(offsetof(CoverRow, ice_from) == 72);
+FL_STATIC_ASSERT(offsetof(CoverRow, ice_to) == 76);
+FL_STATIC_ASSERT(offsetof(CoverRow, models) == 80);
+typedef struct TerrainRow { int32_t visible; int32_t pbr; int32_t packed; float pbr_roughness; float cliff_scale; float slope_from; float slope_to; float splat; Rgb cliff_tint; int32_t water; Rgb water_colour; float water_alpha; float water_offset; float water_rise; int32_t nereid; int32_t lod; float lod_range; int32_t smooth; int32_t detail; float bevel; float wobble; float roughness; float sharpness; float macro; float detail_range; Rgb rock; int32_t rock_set; CoverRow cover; } TerrainRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TerrainRow) == 216);
+FL_STATIC_ASSERT(FL_ALIGNOF(TerrainRow) == 4);
+FL_STATIC_ASSERT(offsetof(TerrainRow, visible) == 0);
+FL_STATIC_ASSERT(offsetof(TerrainRow, pbr) == 4);
+FL_STATIC_ASSERT(offsetof(TerrainRow, packed) == 8);
+FL_STATIC_ASSERT(offsetof(TerrainRow, pbr_roughness) == 12);
+FL_STATIC_ASSERT(offsetof(TerrainRow, cliff_scale) == 16);
+FL_STATIC_ASSERT(offsetof(TerrainRow, slope_from) == 20);
+FL_STATIC_ASSERT(offsetof(TerrainRow, slope_to) == 24);
+FL_STATIC_ASSERT(offsetof(TerrainRow, splat) == 28);
+FL_STATIC_ASSERT(offsetof(TerrainRow, cliff_tint) == 32);
+FL_STATIC_ASSERT(offsetof(TerrainRow, water) == 44);
+FL_STATIC_ASSERT(offsetof(TerrainRow, water_colour) == 48);
+FL_STATIC_ASSERT(offsetof(TerrainRow, water_alpha) == 60);
+FL_STATIC_ASSERT(offsetof(TerrainRow, water_offset) == 64);
+FL_STATIC_ASSERT(offsetof(TerrainRow, water_rise) == 68);
+FL_STATIC_ASSERT(offsetof(TerrainRow, nereid) == 72);
+FL_STATIC_ASSERT(offsetof(TerrainRow, lod) == 76);
+FL_STATIC_ASSERT(offsetof(TerrainRow, lod_range) == 80);
+FL_STATIC_ASSERT(offsetof(TerrainRow, smooth) == 84);
+FL_STATIC_ASSERT(offsetof(TerrainRow, detail) == 88);
+FL_STATIC_ASSERT(offsetof(TerrainRow, bevel) == 92);
+FL_STATIC_ASSERT(offsetof(TerrainRow, wobble) == 96);
+FL_STATIC_ASSERT(offsetof(TerrainRow, roughness) == 100);
+FL_STATIC_ASSERT(offsetof(TerrainRow, sharpness) == 104);
+FL_STATIC_ASSERT(offsetof(TerrainRow, macro) == 108);
+FL_STATIC_ASSERT(offsetof(TerrainRow, detail_range) == 112);
+FL_STATIC_ASSERT(offsetof(TerrainRow, rock) == 116);
+FL_STATIC_ASSERT(offsetof(TerrainRow, rock_set) == 128);
+FL_STATIC_ASSERT(offsetof(TerrainRow, cover) == 132);
+typedef struct GroundKind { int32_t layer; int32_t coloured; Rgb colour; } GroundKind; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundKind) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundKind) == 4);
+FL_STATIC_ASSERT(offsetof(GroundKind, layer) == 0);
+FL_STATIC_ASSERT(offsetof(GroundKind, coloured) == 4);
+FL_STATIC_ASSERT(offsetof(GroundKind, colour) == 8);
+typedef struct GroundLayer { float scale; Rgb tint; int32_t stochastic; } GroundLayer; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundLayer) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundLayer) == 4);
+FL_STATIC_ASSERT(offsetof(GroundLayer, scale) == 0);
+FL_STATIC_ASSERT(offsetof(GroundLayer, tint) == 4);
+FL_STATIC_ASSERT(offsetof(GroundLayer, stochastic) == 16);
+typedef struct TerritoryRow { int32_t on; float fill; float border; float glow; int32_t pulse; int32_t smooth; float transition; float lift; float room_fill; float scale; float strength; } TerritoryRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TerritoryRow) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(TerritoryRow) == 4);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, on) == 0);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, fill) == 4);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, border) == 8);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, glow) == 12);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, pulse) == 16);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, smooth) == 20);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, transition) == 24);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, lift) == 28);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, room_fill) == 32);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, scale) == 36);
+FL_STATIC_ASSERT(offsetof(TerritoryRow, strength) == 40);
+typedef struct DigRow { int32_t on; float height; Rgb mark; int32_t progress; } DigRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DigRow) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(DigRow) == 4);
+FL_STATIC_ASSERT(offsetof(DigRow, on) == 0);
+FL_STATIC_ASSERT(offsetof(DigRow, height) == 4);
+FL_STATIC_ASSERT(offsetof(DigRow, mark) == 8);
+FL_STATIC_ASSERT(offsetof(DigRow, progress) == 20);
+typedef struct LaneRow { int32_t on; Rgb colour; Rgb edge; float alpha; float width; int32_t side_lanes; int32_t all; float scale; float strength; } LaneRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LaneRow) == 52);
+FL_STATIC_ASSERT(FL_ALIGNOF(LaneRow) == 4);
+FL_STATIC_ASSERT(offsetof(LaneRow, on) == 0);
+FL_STATIC_ASSERT(offsetof(LaneRow, colour) == 4);
+FL_STATIC_ASSERT(offsetof(LaneRow, edge) == 16);
+FL_STATIC_ASSERT(offsetof(LaneRow, alpha) == 28);
+FL_STATIC_ASSERT(offsetof(LaneRow, width) == 32);
+FL_STATIC_ASSERT(offsetof(LaneRow, side_lanes) == 36);
+FL_STATIC_ASSERT(offsetof(LaneRow, all) == 40);
+FL_STATIC_ASSERT(offsetof(LaneRow, scale) == 44);
+FL_STATIC_ASSERT(offsetof(LaneRow, strength) == 48);
+typedef struct RoadRow { int32_t on; Rgb colour; Rgb edge; float width; float alpha; int32_t cobbles; float scale; float strength; } RoadRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(RoadRow) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(RoadRow) == 4);
+FL_STATIC_ASSERT(offsetof(RoadRow, on) == 0);
+FL_STATIC_ASSERT(offsetof(RoadRow, colour) == 4);
+FL_STATIC_ASSERT(offsetof(RoadRow, edge) == 16);
+FL_STATIC_ASSERT(offsetof(RoadRow, width) == 28);
+FL_STATIC_ASSERT(offsetof(RoadRow, alpha) == 32);
+FL_STATIC_ASSERT(offsetof(RoadRow, cobbles) == 36);
+FL_STATIC_ASSERT(offsetof(RoadRow, scale) == 40);
+FL_STATIC_ASSERT(offsetof(RoadRow, strength) == 44);
+typedef struct ConcreteRow { int32_t on; Rgb colour; Rgb seam; float alpha; float scale; float strength; } ConcreteRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ConcreteRow) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(ConcreteRow) == 4);
+FL_STATIC_ASSERT(offsetof(ConcreteRow, on) == 0);
+FL_STATIC_ASSERT(offsetof(ConcreteRow, colour) == 4);
+FL_STATIC_ASSERT(offsetof(ConcreteRow, seam) == 16);
+FL_STATIC_ASSERT(offsetof(ConcreteRow, alpha) == 28);
+FL_STATIC_ASSERT(offsetof(ConcreteRow, scale) == 32);
+FL_STATIC_ASSERT(offsetof(ConcreteRow, strength) == 36);
+typedef struct MarkRow { TerritoryRow territory; DigRow dig; LaneRow lanes; RoadRow roads; ConcreteRow concrete; } MarkRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MarkRow) == 208);
+FL_STATIC_ASSERT(FL_ALIGNOF(MarkRow) == 4);
+FL_STATIC_ASSERT(offsetof(MarkRow, territory) == 0);
+FL_STATIC_ASSERT(offsetof(MarkRow, dig) == 44);
+FL_STATIC_ASSERT(offsetof(MarkRow, lanes) == 68);
+FL_STATIC_ASSERT(offsetof(MarkRow, roads) == 120);
+FL_STATIC_ASSERT(offsetof(MarkRow, concrete) == 168);
+typedef struct DigKind { Rgb rock; Rgb vein; int32_t style; float glow; } DigKind; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DigKind) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(DigKind) == 4);
+FL_STATIC_ASSERT(offsetof(DigKind, rock) == 0);
+FL_STATIC_ASSERT(offsetof(DigKind, vein) == 12);
+FL_STATIC_ASSERT(offsetof(DigKind, style) == 24);
+FL_STATIC_ASSERT(offsetof(DigKind, glow) == 28);
+typedef struct PlanetRow { int32_t kind; int32_t size; int32_t parent; float radius; float sea; float shell; float orbit; float period; float phase; Rgb place; Rgb colour; int32_t air; Rgb air_colour; float air_height; float plants; float plant_size; int32_t style; int32_t detail; float roughness; float craters; int32_t own_detail; int32_t ground; int32_t heights; } PlanetRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PlanetRow) == 116);
+FL_STATIC_ASSERT(FL_ALIGNOF(PlanetRow) == 4);
+FL_STATIC_ASSERT(offsetof(PlanetRow, kind) == 0);
+FL_STATIC_ASSERT(offsetof(PlanetRow, size) == 4);
+FL_STATIC_ASSERT(offsetof(PlanetRow, parent) == 8);
+FL_STATIC_ASSERT(offsetof(PlanetRow, radius) == 12);
+FL_STATIC_ASSERT(offsetof(PlanetRow, sea) == 16);
+FL_STATIC_ASSERT(offsetof(PlanetRow, shell) == 20);
+FL_STATIC_ASSERT(offsetof(PlanetRow, orbit) == 24);
+FL_STATIC_ASSERT(offsetof(PlanetRow, period) == 28);
+FL_STATIC_ASSERT(offsetof(PlanetRow, phase) == 32);
+FL_STATIC_ASSERT(offsetof(PlanetRow, place) == 36);
+FL_STATIC_ASSERT(offsetof(PlanetRow, colour) == 48);
+FL_STATIC_ASSERT(offsetof(PlanetRow, air) == 60);
+FL_STATIC_ASSERT(offsetof(PlanetRow, air_colour) == 64);
+FL_STATIC_ASSERT(offsetof(PlanetRow, air_height) == 76);
+FL_STATIC_ASSERT(offsetof(PlanetRow, plants) == 80);
+FL_STATIC_ASSERT(offsetof(PlanetRow, plant_size) == 84);
+FL_STATIC_ASSERT(offsetof(PlanetRow, style) == 88);
+FL_STATIC_ASSERT(offsetof(PlanetRow, detail) == 92);
+FL_STATIC_ASSERT(offsetof(PlanetRow, roughness) == 96);
+FL_STATIC_ASSERT(offsetof(PlanetRow, craters) == 100);
+FL_STATIC_ASSERT(offsetof(PlanetRow, own_detail) == 104);
+FL_STATIC_ASSERT(offsetof(PlanetRow, ground) == 108);
+FL_STATIC_ASSERT(offsetof(PlanetRow, heights) == 112);
 typedef struct ShorePoint { float x; float z; float nx; float nz; float s; bool open; } ShorePoint; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(ShorePoint) == 24);
 FL_STATIC_ASSERT(FL_ALIGNOF(ShorePoint) == 4);
@@ -14313,6 +14476,41 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WayRow) == FL_ALIGNOF(int64_t));
 typedef struct { WayBlock *ptr; int64_t len; } fl_arr_WayBlock;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WayBlock) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_TerrainRow
+#define FL_TYPE_fl_arr_TerrainRow
+typedef struct { TerrainRow *ptr; int64_t len; } fl_arr_TerrainRow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TerrainRow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GroundKind
+#define FL_TYPE_fl_arr_GroundKind
+typedef struct { GroundKind *ptr; int64_t len; } fl_arr_GroundKind;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GroundKind) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GroundLayer
+#define FL_TYPE_fl_arr_GroundLayer
+typedef struct { GroundLayer *ptr; int64_t len; } fl_arr_GroundLayer;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GroundLayer) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MarkRow
+#define FL_TYPE_fl_arr_MarkRow
+typedef struct { MarkRow *ptr; int64_t len; } fl_arr_MarkRow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MarkRow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_DigKind
+#define FL_TYPE_fl_arr_DigKind
+typedef struct { DigKind *ptr; int64_t len; } fl_arr_DigKind;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_DigKind) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int_str_f32_f32_f32__void
+#define FL_TYPE_fl_fn_int_str_f32_f32_f32__void
+typedef struct { void (*fn)(void *ctx, int32_t, fl_str, float, float, float); void *ctx; } fl_fn_int_str_f32_f32_f32__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str_f32_f32_f32__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_PlanetRow
+#define FL_TYPE_fl_arr_PlanetRow
+typedef struct { PlanetRow *ptr; int64_t len; } fl_arr_PlanetRow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PlanetRow) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_ShorePoint
 #define FL_TYPE_fl_arr_ShorePoint
 typedef struct { ShorePoint *ptr; int64_t len; } fl_arr_ShorePoint;
@@ -18414,6 +18612,28 @@ int64_t nemi_fdg_orb_marks_roads(int32_t cells, int32_t k, float radius, fl_arr_
 bool nemi_fdg_orb_marks_scan(int32_t row, fl_arr_int place, fl_arr_int beside, fl_arr_u8 bits, fl_arr_u8 flags, fl_arr_u8 sight, fl_arr_u8 owners, fl_arr_u8 rock, fl_arr_u8 marks, fl_arr_u8 seen_owners, fl_arr_u8 seen_rock, fl_arr_u8 seen_marks, fl_arr_u8 seen_roads, fl_arr_u8 done, fl_arr_Fix left, fl_arr_Fix hard, int32_t bit, bool land, bool rocks);
 bool nemi_fdg_orb_marks_scan_float(int32_t row, fl_arr_int place, fl_arr_int beside, fl_arr_u8 bits, fl_arr_u8 flags, fl_arr_u8 sight, fl_arr_u8 owners, fl_arr_u8 rock, fl_arr_u8 marks, fl_arr_u8 seen_owners, fl_arr_u8 seen_rock, fl_arr_u8 seen_marks, fl_arr_u8 seen_roads, fl_arr_u8 done, fl_arr_Float left, fl_arr_Float hard, int32_t bit, bool land, bool rocks);
 int64_t nemi_fdg_marks_paths(int32_t cells, int32_t k, float radius, fl_arr_f32 heights, fl_fn_f32_f32__f32 ground, float lift, fl_arr_WayRow rows, fl_arr_vec3 places, fl_arr_WayBlock blocks, fl_arr_vec3 ends, PathLook look, fl_arr_MarkPoint points, fl_arr_u32 corners);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_look_kind_name(int32_t kind);
+int32_t nemi_fdg_look_cell_kind(int32_t flags, bool dug);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_look_terrain(fl_arr_TerrainRow to, fl_arr_GroundKind kinds, fl_arr_GroundLayer layers, fl_arr_str known, fl_arr_u8 texts, fl_arr_TextSpot spots, fl_fn_str__void tell);
+void nemi_fdg_look_materials(fl_arr_u8 texts, fl_arr_TextSpot spots, int32_t w, int32_t h, fl_arr_u8 to);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_look_marks(fl_arr_MarkRow to, fl_arr_DigKind kinds, fl_str letters, fl_arr_str known, fl_arr_u8 texts, fl_arr_TextSpot spots, bool fixed, fl_fn_int_str_f32_f32_f32__void tell);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_shore_types(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_fn_str__void tell, fl_arr_f32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_shore_type_said(fl_arr_f32 row, fl_arr_str texts);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_water_network(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_str types, fl_fn_str__void tell, fl_arr_f64 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_water_network_said(fl_arr_f64 row, fl_arr_str texts);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_planet_bodies(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_int start, fl_fn_str__void name, fl_fn_str__void warn, fl_arr_PlanetRow *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_planet_file_ground(fl_arr_u8 texts, fl_arr_TextSpot spots, int32_t ground, int32_t size, fl_arr_i16 kinds, fl_arr_i16 corners, fl_arr_u8 cells, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_planet_detail_fault(int64_t bytes, int32_t size, int32_t scale);
+void nemi_fdg_planet_heights(fl_arr_u8 from, fl_arr_u8 to);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_ShorePoint nemi_fdg_shore_banks(fl_arr_vec3 points, Sea sea, int32_t w, int32_t h, float cell, fl_arr_long told);
 void nemi_fdg_shore_wet(fl_arr_vec3 points, Sea sea, int32_t w, int32_t h, float cell, fl_arr_u8 a5);

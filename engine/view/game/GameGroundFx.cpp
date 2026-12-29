@@ -27,21 +27,6 @@ constexpr float kLaneY = 0.075f, kLowest = -1.0f;
 
 struct GU0 { float color[4]; float params[4]; float params2[4]; float rect[4]; };
 
-float num(const Json& j, const char* k, float def) { const Json& v = j[k]; return v.isNumber() ? float(v.fx().toDouble()) : def; }
-bool col(const Json& c, float3& out) {
-    if (c.isArray() && c.size() >= 3) { out = {float(c[0].fx().toDouble()), float(c[1].fx().toDouble()), float(c[2].fx().toDouble())}; return true; }
-    if (c.isString()) {
-        std::string s = c.str();
-        if (s.size() == 7 && s[0] == '#') {
-            unsigned v = unsigned(std::strtoul(s.c_str() + 1, nullptr, 16));
-            out = {float((v >> 16) & 255) / 255.0f, float((v >> 8) & 255) / 255.0f, float(v & 255) / 255.0f};
-            return true;
-        }
-    }
-    return false;
-}
-void colKey(const Json& j, const char* k, float3& out) { col(j[k], out); }
-
 // The ground under the marks of one piece.
 struct Ground {
     const GameView& view;
@@ -184,88 +169,6 @@ void GameGroundFx::initUnpublished(gfx::Device& dev, const Rules& rules, const F
 void GameGroundFx::loadTex(Tex& t) {
     t.ref = {};
     if (!t.path.empty()) t.ref = textures_.resolve(t.path, false, base_);
-}
-
-void GameGroundFx::parseLook(const Json& t) {
-    if (!t.isObject()) return;
-    if (const Json& j = t["territory"]; !j.isNull()) {
-        if (!j.isObject()) terr_.on = j.boolean(true);
-        else {
-            terr_.on = j.getBool("enabled", true);
-            terr_.fill = num(j, "fill", terr_.fill);
-            terr_.border = num(j, "border", terr_.border);
-            terr_.glow = num(j, "glow", terr_.glow);
-            terr_.pulse = j.getBool("pulse", terr_.pulse);
-            terr_.smooth = j.getBool("smooth", terr_.smooth);
-            terr_.transition = std::clamp(num(j, "transition", terr_.transition), 0.0f, 2.0f);
-            terr_.lift = std::clamp(num(j, "lift", terr_.lift), 0.0f, 2.0f);
-            terr_.roomFill = num(j, "roomFill", terr_.roomFill);
-            if (const Json& c = j["colors"]; c.isArray()) {
-                terr_.colors.clear();
-                for (auto& e : c.items()) { float3 v{-1, -1, -1}; col(e, v); terr_.colors.push_back(v); }
-            }
-            for (auto& [id, c] : j["rooms"].members()) { float3 v; if (col(c, v)) terr_.rooms[id] = v; }
-            terr_.tex.path = j.getStr("texture", terr_.tex.path);
-            terr_.tex.scale = num(j, "textureScale", terr_.tex.scale);
-            terr_.tex.strength = num(j, "textureStrength", terr_.tex.strength);
-        }
-    }
-    if (const Json& j = t["dig"]; !j.isNull()) {
-        if (!j.isObject()) dig_.on = j.boolean(true);
-        else {
-            dig_.on = j.getBool("enabled", true);
-            dig_.height = std::clamp(num(j, "height", dig_.height), 0.2f, 1.25f);
-            dig_.progress = j.getBool("progress", dig_.progress);
-            colKey(j, "mark", dig_.mark);
-            for (auto& [key, k] : j["kinds"].members()) {
-                int i = key.size() == 1 && rules_ ? rules_->findDiggable(key[0]) : -1;
-                if (i < 0 || size_t(i) >= dig_.kinds.size() || !k.isObject()) continue;
-                DigKind& d = dig_.kinds[size_t(i)];
-                colKey(k, "rock", d.rock);
-                colKey(k, "vein", d.vein);
-                std::string st = k.getStr("style");
-                if (st == "plain") d.style = 0; else if (st == "vein") d.style = 1; else if (st == "gem") d.style = 2;
-                d.glow = num(k, "glow", d.glow);
-            }
-        }
-    }
-    auto texKeys = [](const Json& j, Tex& x) {
-        x.path = j.getStr("texture", x.path);
-        x.scale = std::max(0.05f, num(j, "textureScale", x.scale));
-        x.strength = num(j, "textureStrength", x.strength);
-    };
-    if (const Json& j = t["lanes"]; !j.isNull()) {
-        if (!j.isObject()) lane_.on = j.boolean(true);
-        else {
-            lane_.on = j.getBool("enabled", true);
-            colKey(j, "color", lane_.color); colKey(j, "edge", lane_.edge);
-            lane_.alpha = num(j, "alpha", lane_.alpha);
-            lane_.width = num(j, "width", lane_.width);
-            lane_.sideLanes = j.getBool("sideLanes", lane_.sideLanes);
-            lane_.all = j.getBool("all", lane_.all);
-            texKeys(j, lane_.tex);
-        }
-    }
-    if (const Json& j = t["roads"]; !j.isNull()) {
-        if (!j.isObject()) road_.on = j.boolean(true);
-        else {
-            road_.on = j.getBool("enabled", true);
-            colKey(j, "color", road_.color); colKey(j, "edge", road_.edge);
-            road_.width = std::clamp(num(j, "width", road_.width), 0.2f, 1.0f);
-            road_.alpha = num(j, "alpha", road_.alpha);
-            road_.cobbles = j.getBool("cobbles", road_.cobbles);
-            texKeys(j, road_.tex);
-        }
-    }
-    if (const Json& j = t["concrete"]; !j.isNull()) {
-        if (!j.isObject()) conc_.on = j.boolean(true);
-        else {
-            conc_.on = j.getBool("enabled", true);
-            colKey(j, "color", conc_.color); colKey(j, "seam", conc_.seam);
-            conc_.alpha = num(j, "alpha", conc_.alpha);
-            texKeys(j, conc_.tex);
-        }
-    }
 }
 
 void GameGroundFx::freeMesh(Mesh& m) {

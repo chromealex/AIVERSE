@@ -2,6 +2,8 @@
 // Numbers are kept as their source text and converted with Fixed::parse, so data loading
 // never goes through float and is bit-identical on every platform.
 #pragma once
+#include <algorithm>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -105,13 +107,61 @@ private:
 
 struct JsonError : std::runtime_error { using std::runtime_error::runtime_error; };
 
+// Items one after another whose memory is not filled first; it moves, but is not copied.
+template <class T> class JsonRoom {
+public:
+    size_t size() const { return size_; }
+    size_t capacity() const { return room_; }
+    T* data() { return at_.get(); }
+    const T* data() const { return at_.get(); }
+    T* begin() { return at_.get(); }
+    T* end() { return at_.get() + size_; }
+    const T* begin() const { return at_.get(); }
+    const T* end() const { return at_.get() + size_; }
+    T& operator[](size_t i) { return at_[i]; }
+    const T& operator[](size_t i) const { return at_[i]; }
+    void clear() { size_ = 0; }
+    void reserve(size_t room) {
+        if (room > room_) grow(room);
+    }
+    // Room for `more` items behind the last one; `took` says how many of them there are now.
+    T* next(size_t more) {
+        if (size_ + more > room_) grow(size_ + more < room_ * 2 ? room_ * 2 : size_ + more);
+        return at_.get() + size_;
+    }
+    void took(size_t more) { size_ += more; }
+    void push_back(const T& x) {
+        *next(1) = x;
+        ++size_;
+    }
+
+    JsonRoom() = default;
+    JsonRoom(JsonRoom&& o) noexcept : at_(std::move(o.at_)), size_(std::exchange(o.size_, 0)), room_(std::exchange(o.room_, 0)) {}
+    JsonRoom& operator=(JsonRoom&& o) noexcept {
+        at_ = std::move(o.at_);
+        size_ = std::exchange(o.size_, 0);
+        room_ = std::exchange(o.room_, 0);
+        return *this;
+    }
+
+private:
+    void grow(size_t room) {
+        std::unique_ptr<T[]> to(new T[room]);
+        std::copy_n(at_.get(), size_, to.get());
+        at_ = std::move(to);
+        room_ = room;
+    }
+    std::unique_ptr<T[]> at_;
+    size_t size_ = 0, room_ = 0;
+};
+
 // Documents for Fledge without a text in between (game_rows.fdg): the values one after another and their texts.
 struct JsonRows {
     struct Spot {
-        int32_t kind, from, to, count; // of its text; `count`: how many items it has
+        int32_t kind, from, to, count; // of its text; `count`: how many items it has, then `to` is the row after them or 0
     };
-    std::vector<Spot> rows;
-    std::string texts;
+    JsonRoom<Spot> rows;
+    JsonRoom<char> texts;
 
     void add(const Json& value);
     void add(std::string_view text);

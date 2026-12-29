@@ -1,0 +1,223 @@
+// How the marks on the ground look: territory, digging, lanes, roads and concrete of the block "terrain" (docs/game-format.md). Numbers stand in the
+// memory of the caller, and what a block does not name stays as it was.
+use game_data as data
+use game_rows as doc
+use view_fields as look
+
+value struct TerritoryRow {
+	on: int
+	fill, border, glow: f32
+	pulse, smooth: int
+	transition, lift, room_fill, scale, strength: f32
+}
+
+value struct DigRow {
+	on: int
+	height: f32
+	mark: look.Rgb
+	progress: int
+}
+
+value struct LaneRow {
+	on: int
+	colour, edge: look.Rgb
+	alpha, width: f32
+	side_lanes, all: int
+	scale, strength: f32
+}
+
+value struct RoadRow {
+	on: int
+	colour, edge: look.Rgb
+	width, alpha: f32
+	cobbles: int
+	scale, strength: f32
+}
+
+value struct ConcreteRow {
+	on: int
+	colour, seam: look.Rgb
+	alpha, scale, strength: f32
+}
+
+value struct MarkRow {
+	territory: TerritoryRow
+	dig: DigRow
+	lanes: LaneRow
+	roads: RoadRow
+	concrete: ConcreteRow
+}
+
+value struct DigKind {
+	rock, vein: look.Rgb
+	style: int // 0 plain, 1 vein, 2 gem
+	glow: f32
+}
+
+// What `tell` hears: the colours of players begin anew, the next of them, the colour of a room.
+const PLAYERS = 0
+const PLAYER = 1
+const ROOM = 2
+
+struct Reader {
+	doc: doc.Doc
+	fixed: bool // numbers of the simulation have steps of 1/65536
+	paths: [str] // the textures of territory, lanes, roads and concrete
+	tell: fn(int, str, look.Rgb)
+}
+
+fn _bit(on: bool) -> int = on ? 1 : 0
+
+fn _flag(r: Reader, t: look.Block, name: str, now: int) -> int = _bit(look.flag(t, name, now!=0))
+
+fn _number(r: Reader, t: look.Block, name: str, now: f32) -> f32 = look.exact(r.doc, look.part(t, name), r.fixed, now)
+
+// [r, g, b] or "#rrggbb".
+fn _colour_of(r: Reader, v: doc.At) -> look.Rgb? {
+	if let c = look.list(r.doc, v, 3) { return look.Rgb { r: look.exact(r.doc, c[0], r.fixed, 0.0), g: look.exact(r.doc, c[1], r.fixed, 0.0), b: look.exact(r.doc, c[2], r.fixed, 0.0) } }
+	return look.is_text(r.doc, v) ? look.hex_colour(doc.text_of(r.doc, v.row)) : none
+}
+
+fn _colour(r: Reader, t: look.Block, name: str, now: look.Rgb) -> look.Rgb = _colour_of(r, look.part(t, name))??now
+
+// A block that is no object says only if there is something to see.
+fn _is_on(r: Reader, t: look.Block, now: int) -> int {
+	let kind = doc.kind_of(r.doc, t.at)
+	if kind==data.NOTHING { return now }
+	return kind==data.OBJECT ? _flag(r, t, "enabled", 1) : _bit(kind!=data.TRUTH||look.is_true(r.doc, t.at))
+}
+
+fn _territory(r: Reader, t: look.Block, now: TerritoryRow) -> TerritoryRow {
+	var l = now
+	l.on = _is_on(r, t, now.on)
+	if !look.is_object(r.doc, t.at) { return l }
+	l.fill = _number(r, t, "fill", l.fill)
+	l.border = _number(r, t, "border", l.border)
+	l.glow = _number(r, t, "glow", l.glow)
+	l.pulse = _flag(r, t, "pulse", l.pulse)
+	l.smooth = _flag(r, t, "smooth", l.smooth)
+	l.transition = look.within(_number(r, t, "transition", l.transition), 0.0, 2.0)
+	l.lift = look.within(_number(r, t, "lift", l.lift), 0.0, 2.0)
+	l.room_fill = _number(r, t, "roomFill", l.room_fill)
+	let tell = r.tell
+	let nobody = look.Rgb { r: -1.0, g: -1.0, b: -1.0 }
+	if let players = look.list(r.doc, look.part(t, "colors"), 0) {
+		tell(PLAYERS, "", nobody)
+		for p in players { tell(PLAYER, "", _colour_of(r, p)??nobody) }
+	}
+	let rooms = doc.object_of(r.doc, look.part(t, "rooms"))
+	for i in 0..len(rooms.names) { if let c = _colour_of(r, rooms.values[i]) { tell(ROOM, doc.text_of(r.doc, rooms.names[i]), c) } }
+	r.paths[0] = look.word(t, "texture", r.paths[0])
+	l.scale = _number(r, t, "textureScale", l.scale)
+	l.strength = _number(r, t, "textureStrength", l.strength)
+	return l
+}
+
+fn _dig(r: Reader, t: look.Block, now: DigRow, letters: str, kinds: [DigKind]) -> DigRow {
+	var l = now
+	l.on = _is_on(r, t, now.on)
+	if !look.is_object(r.doc, t.at) { return l }
+	l.height = look.within(_number(r, t, "height", l.height), 0.2, 1.25)
+	l.progress = _flag(r, t, "progress", l.progress)
+	l.mark = _colour(r, t, "mark", l.mark)
+	let all = doc.object_of(r.doc, look.part(t, "kinds"))
+	for i in 0..len(all.names) {
+		let k = all.values[i]
+		let name = doc.text_of(r.doc, all.names[i])
+		if len(name)!=1||!look.is_object(r.doc, k) { continue }
+		var at = 0
+		while at<len(letters)&&letters[at]!=name[0] { at++ }
+		if at>=len(kinds) { continue }
+		let kind = look.open(r.doc, k)
+		var d = kinds[at]
+		d.rock = _colour(r, kind, "rock", d.rock)
+		d.vein = _colour(r, kind, "vein", d.vein)
+		let style = find(["plain", "vein", "gem"], look.word(kind, "style", ""))
+		if style>=0 { d.style = style }
+		d.glow = _number(r, kind, "glow", d.glow)
+		kinds[at] = d
+	}
+	return l
+}
+
+fn _scale(r: Reader, t: look.Block, now: f32) -> f32 = max(0.05, _number(r, t, "textureScale", now))
+
+fn _lanes(r: Reader, t: look.Block, now: LaneRow) -> LaneRow {
+	var l = now
+	l.on = _is_on(r, t, now.on)
+	if !look.is_object(r.doc, t.at) { return l }
+	l.colour = _colour(r, t, "color", l.colour)
+	l.edge = _colour(r, t, "edge", l.edge)
+	l.alpha = _number(r, t, "alpha", l.alpha)
+	l.width = _number(r, t, "width", l.width)
+	l.side_lanes = _flag(r, t, "sideLanes", l.side_lanes)
+	l.all = _flag(r, t, "all", l.all)
+	r.paths[1] = look.word(t, "texture", r.paths[1])
+	l.scale = _scale(r, t, l.scale)
+	l.strength = _number(r, t, "textureStrength", l.strength)
+	return l
+}
+
+fn _roads(r: Reader, t: look.Block, now: RoadRow) -> RoadRow {
+	var l = now
+	l.on = _is_on(r, t, now.on)
+	if !look.is_object(r.doc, t.at) { return l }
+	l.colour = _colour(r, t, "color", l.colour)
+	l.edge = _colour(r, t, "edge", l.edge)
+	l.width = look.within(_number(r, t, "width", l.width), 0.2, 1.0)
+	l.alpha = _number(r, t, "alpha", l.alpha)
+	l.cobbles = _flag(r, t, "cobbles", l.cobbles)
+	r.paths[2] = look.word(t, "texture", r.paths[2])
+	l.scale = _scale(r, t, l.scale)
+	l.strength = _number(r, t, "textureStrength", l.strength)
+	return l
+}
+
+fn _concrete(r: Reader, t: look.Block, now: ConcreteRow) -> ConcreteRow {
+	var l = now
+	l.on = _is_on(r, t, now.on)
+	if !look.is_object(r.doc, t.at) { return l }
+	l.colour = _colour(r, t, "color", l.colour)
+	l.seam = _colour(r, t, "seam", l.seam)
+	l.alpha = _number(r, t, "alpha", l.alpha)
+	r.paths[3] = look.word(t, "texture", r.paths[3])
+	l.scale = _scale(r, t, l.scale)
+	l.strength = _number(r, t, "textureStrength", l.strength)
+	return l
+}
+
+// `letters`: the cells of a map that can be dug, one for each of `kinds`. Gives the paths of the textures as they are now.
+fn read(to: [MarkRow], kinds: [DigKind], letters: str, known: [str], d: doc.Doc, fixed: bool, tell: fn(int, str, look.Rgb)) -> [str] {
+	let paths: [str] = []
+	for s in known { push(paths, s) }
+	let top = look.open(d, doc.At { row: 0 })
+	if !look.is_object(d, top.at) { return paths }
+	let r = Reader { doc: d, fixed, paths, tell }
+	var l = to[0]
+	l.territory = _territory(r, look.below(top, "territory"), l.territory)
+	l.dig = _dig(r, look.below(top, "dig"), l.dig, letters, kinds)
+	l.lanes = _lanes(r, look.below(top, "lanes"), l.lanes)
+	l.roads = _roads(r, look.below(top, "roads"), l.roads)
+	l.concrete = _concrete(r, look.below(top, "concrete"), l.concrete)
+	to[0] = l
+	return paths
+}
+
+test "marks of a game" {
+	let none = look.Rgb { r: 0.0, g: 0.0, b: 0.0 }
+	let rows = [MarkRow {
+		territory: TerritoryRow { on: 1, fill: 0.3, border: 0.3, glow: 1.0, pulse: 1, smooth: 0, transition: 0.2, lift: 0.0, room_fill: 0.5, scale: 2.0, strength: 1.0 }
+		dig: DigRow { on: 1, height: 1.0, mark: none, progress: 1 }
+		lanes: LaneRow { on: 1, colour: none, edge: none, alpha: 1.0, width: 0.0, side_lanes: 0, all: 0, scale: 2.0, strength: 1.0 }
+		roads: RoadRow { on: 1, colour: none, edge: none, width: 0.7, alpha: 1.0, cobbles: 1, scale: 2.0, strength: 1.0 }
+		concrete: ConcreteRow { on: 1, colour: none, seam: none, alpha: 1.0, scale: 2.0, strength: 1.0 }
+	}]
+	let kinds = array(2, DigKind { rock: none, vein: none, style: 0, glow: 0.5 })
+	let said: [str] = []
+	let text = @"{""territory"":{""colors"":[""#ff0000"",7],""rooms"":{""den"":[0,1,0],""x"":1},""lift"":9},""dig"":{""kinds"":{""g"":{""style"":""gem""},""?"":{}}},""roads"":false,
+""lanes"":{""texture"":""t"",""textureScale"":0}}"
+	if let d = doc.open(data.bytes_of(text)) {
+		let paths = read(rows, kinds, "og", ["", "", "r", ""], d, true, (what, name, c) => push(said, $"{name}{c.r}"))
+		assert join(paths, ",")==",t,r,"&&len(said)==4&&kinds[1].style==2&&rows[0].roads.on==0&&rows[0].territory.lift==2.0
+	} else { assert false }
+}
