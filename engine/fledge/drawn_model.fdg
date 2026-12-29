@@ -39,7 +39,7 @@ struct Code {
 struct Graph {
 	kind: GraphKind
 	quality: int // the least one that it is used with
-	moves: bool // the vertices
+	moves: bool // the places of the vertices, not only their normals
 	pictures: int
 	linear: int // bits: the pictures that have to be linear light
 	paged: bool // reads a picture that comes in pages

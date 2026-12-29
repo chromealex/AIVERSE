@@ -335,7 +335,7 @@ fn _sways(d: Drawing, it: model_queue.Item) -> f32 {
 	if let g = it.look.graph {
 		if d.pass.quality<g.quality||!g.moves { return 0.0 }
 		if g.kind!=drawn_model.GraphKind.Wind { return -1.0 }
-		let far = wind_sway.farthest(it.n.motion.x, it.n.motion.z)
+		let far = wind_sway.farthest(it.n.motion.x, it.n.motion.y)
 		return far<=10.0 ? far : -1.0
 	}
 	return 0.0
@@ -402,7 +402,10 @@ fn _program(d: Drawing, which: [int], c: Call) -> _Made? {
 	m.pipeline = _get(d, it, a, m, c.ray!=0 ? d.others.ray_texts(c.ray) : [])
 	let plate_ready = !m.plate||macro_optics.plate_shown(it.look.fine)
 	let ready = m.pipeline==0||m.fine<2||_numbers(d, it, m)
-	if exact { return m.pipeline==0||!ready||m.fine!=c.forced ? none : m }
+	if exact {
+		if m.pipeline==0||!ready||m.fine!=c.forced { return none }
+		return _ray(d, which, c, m) ? m : none
+	}
 	if m.fine>=2&&(m.pipeline==0||!ready) {
 		let plate = m.plate
 		let b = _ask(c, many, m)
@@ -416,7 +419,7 @@ fn _program(d: Drawing, which: [int], c: Call) -> _Made? {
 		b.fine = false
 		m.pipeline = _get(d, it, b, m, [])
 	}
-	if ready { _ray(d, which, c, m) }
+	if ready&&!_ray(d, which, c, m) { return none }
 	return m
 }
 
@@ -431,19 +434,19 @@ fn _plain_for_rays(d: Drawing, it, first: model_queue.Item, c: Call) -> bool {
 	return look_match.same(first.model, first.look, it.model, it.look, false, d.pass.heights)
 }
 
-// All of a call have to have the same graph, wherever the one without it stands.
-fn _ray(d: Drawing, which: [int], c: Call, m: _Made) {
+// All of a call have to have the same graph, wherever the one without it stands. False: the card is lost.
+fn _ray(d: Drawing, which: [int], c: Call, m: _Made) -> bool {
 	let count = len(which)
 	let listed = c.list!=List.None
-	if !d.rays||!_is_solid(c)||c.palette||c.tile!=model_choice.Tile.None||!c.submit&&!listed||listed&&c.indices<=0 { return }
-	if c.card&&c.list!=List.Card||c.list==List.Card&&!c.card||d.tracked&&(c.list==List.Clusters||c.list==List.Card) { return }
-	if count>MOST_RAY_DRAWS||count>d.pass.instances||!d.pass.main||d.pass.aside||d.closed||m.pipeline==0||!m.close { return }
-	if m.fine!=3&&!(d.by_screen&&m.fine<2&&m.screen&model_choice.FINE_HEIGHTS==0) { return }
+	if !d.rays||!_is_solid(c)||c.palette||c.tile!=model_choice.Tile.None||!c.submit&&!listed||listed&&c.indices<=0 { return true }
+	if c.card&&c.list!=List.Card||c.list==List.Card&&!c.card||d.tracked&&(c.list==List.Clusters||c.list==List.Card) { return true }
+	if count>MOST_RAY_DRAWS||count>d.pass.instances||!d.pass.main||d.pass.aside||d.closed||m.pipeline==0||!m.close { return true }
+	if m.fine!=3&&!(d.by_screen&&m.fine<2&&m.screen&model_choice.FINE_HEIGHTS==0) { return true }
 	let first = d.items[which[0]]
-	if !first.n.rigid { return }
+	if !first.n.rigid { return true }
 	var some = false
 	for i in which { some = some||d.items[i].look.graphed }
-	if !some { return }
+	if !some { return true }
 	let ray = d.others.ray(first)
 	var fits = ray!=0
 	var shown = false
@@ -459,11 +462,11 @@ fn _ray(d: Drawing, which: [int], c: Call, m: _Made) {
 	}
 	if (c.list==List.Cpu||c.list==List.Card)&&indices!=c.indices { fits = false }
 	if !fits&&count>1 { d.counts.rays.mixed += 1 }
-	if !fits||!shown { return }
+	if !fits||!shown { return true }
 	let heights = d.pass.heights(first.model, first.look)
 	let numbers = macro_optics.pack_heights(first.look.fine, d.eye.toward, d.eye.flat, d.eye.from_zero)
 	// All triangles count, also of things that the card may leave out.
-	if heights==0||!numbers.good||!d.others.ray_pays(c.list==List.Clusters ? c.indices : indices, count) { return }
+	if heights==0||!numbers.good||!d.others.ray_pays(c.list==List.Clusters ? c.indices : indices, count) { return true }
 	let error = d.programs.error
 	let texts = d.others.ray_texts(ray)
 	if len(texts)==2 {
@@ -479,12 +482,13 @@ fn _ray(d: Drawing, which: [int], c: Call, m: _Made) {
 			m.heights = heights
 			m.numbers = numbers
 			m.screen = own.screen
-			return
+			return true
 		}
 	}
 	d.counts.rays.programs += 1
 	d.programs.error = error
 	forget(d)
+	return gpu.healthy(d.g)
 }
 
 // ---- Shadows in pages
