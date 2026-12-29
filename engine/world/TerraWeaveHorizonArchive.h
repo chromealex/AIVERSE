@@ -3,11 +3,14 @@
 // Native projects decide how to store and retrieve these blobs (pack/asset/CDN).
 #pragma once
 #include "engine/world/TerraWeaveHorizon.h"
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
 
 namespace nemi::terraweave {
+
+inline constexpr size_t kHorizonArchiveMaxBytes=20u*1024u*1024u;
 
 // Deterministic configuration identity; authored terrain masks require an
 // independently stable content hash (0 means purely procedural).
