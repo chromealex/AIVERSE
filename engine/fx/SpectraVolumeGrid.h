@@ -46,21 +46,6 @@ struct Material {
     float3 smokeDetailVelocity{}; // world units per simulation second
     bool valid()const;
 };
-inline float volumeHash(float3 p){
-    const float v=std::sin(p.x*12.9898f+p.y*78.233f+p.z*37.719f)*43758.5453f;
-    return v-std::floor(v);
-}
-inline float volumeNoise(float3 p){
-    const float3 base{std::floor(p.x),std::floor(p.y),std::floor(p.z)};
-    float3 f{p.x-base.x,p.y-base.y,p.z-base.z};
-    f={f.x*f.x*(3.f-2.f*f.x),f.y*f.y*(3.f-2.f*f.y),f.z*f.z*(3.f-2.f*f.z)};
-    const auto mix=[](float a,float b,float t){return a+(b-a)*t;};
-    const auto plane=[&](float z){
-        return mix(mix(volumeHash(base+float3{0,0,z}),volumeHash(base+float3{1,0,z}),f.x),
-                   mix(volumeHash(base+float3{0,1,z}),volumeHash(base+float3{1,1,z}),f.x),f.y);
-    };
-    return mix(plane(0),plane(1),f.z);
-}
 struct RayResult {float3 radiance{};float alpha=0;uint32_t steps=0;};
 
 // Gas on the processor over engine/fledge/gas_box.fdg, the same steps as GpuGasGrid takes on the GPU.

@@ -5,12 +5,7 @@
 #include "FxLiveAppearance.h"
 #include "engine/compute/Pipeline.h"
 #include "engine/compute/shaders/generated/volume_view.h"
-#include "SpectraFunctionalGpuData.h"
 #include "SpectraFunctionalBatch.h"
-#include "SpectraFunctionalBatchTiles.h"
-#include "SpectraFunctionalSpatialIndex.h"
-#include "SpectraFunctionalScreenQuality.h"
-#include "SpectraFunctionalScopeQuality.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -84,7 +79,7 @@ public:
     uint64_t functionalUploads()const{return functionalUploads_;}
     uint64_t functionalBusyRejects()const{return functionalBusyRejects_;}
     uint64_t dispatches()const{return dispatches_;}
-    const functional::TimingQualityStats* timingQualityStats(uint64_t key)const{return timingClient_.stats(key);}
+    const functional::TimingQualityGovernor* timingQuality(uint64_t key)const{return timingClient_.governor(key);}
     void releaseTimingQuality(uint64_t key){if(device_)timingClient_.release(*device_,key);}
     void shutdown(){
         if(device_){
@@ -217,7 +212,7 @@ private:
             const GpuVolumeView* gas,const functional::HybridSettings& hybrid){
         error_.clear();
         functional::GpuProgram program;
-        if(!functional::compileGpuProgramContinuous(definition,seconds,detail,program)||!material.valid()||
+        if(!functional::compileGpuProgram(definition,seconds,detail,program)||!material.valid()||
            !settings.valid()||!supportsVolumeRender(d)||!d.gpuHealthy()||
            !d.canUpdateSharedBuffers()||!d.gpuSubmissionFence()||(device_&&device_!=&d))
             return fail("Invalid or unsupported functional volume");
@@ -270,7 +265,7 @@ private:
             }
             selectedLevel=std::min(selectedLevel,std::max(limits.detail,floorLevel));
         }
-        if(selectedLevel!=float(detail)&&!functional::compileGpuProgramContinuous(definition,seconds,selectedLevel,program))
+        if(selectedLevel!=float(detail)&&!functional::compileGpuProgram(definition,seconds,selectedLevel,program))
             return fail("Adaptive functional program rejected");
         if(program.count==0&&!gas){
             if(settings.screenQuality.enabled&&settings.screenQualityState&&quality.steps)
@@ -296,9 +291,8 @@ private:
         // Header followed by contiguous std430/Metal float4 records.
         std::array<render::float4,10+functional::kMaxParts*8+functional::kSpatialRows> packed{};
         functional::SpatialIndex spatial;
-        const bool indexed=settings.spatialFunctionCulling&&(settings.forceSpatialFunctionCulling||program.count>=functional::kSpatialMinParts)&&
-            functional::buildSpatialIndex(program,spatial)&&
-            (settings.forceSpatialFunctionCulling||functional::spatialIndexWorthwhile(spatial,program.count));
+        const bool indexed=settings.spatialFunctionCulling&&functional::buildSpatialIndex(program,spatial)&&
+            (settings.forceSpatialFunctionCulling||spatial.worthwhile);
         const size_t transportBase=gas?7u:2u;
         const size_t headerCount=transportBase+3u;
         packed[0]={float(program.count),float(program.maskCount),float(program.globalMaskBits|(indexed?131072u:0u)|((settings.filteredContinuousLod&&(program.detailLevel>=1.f||settings.filteredFirstTransition))?65536u:0u)),program.time};
@@ -315,7 +309,7 @@ private:
         packed[transportBase+2]=program.transportReaction;
         std::memcpy(static_cast<void*>(packed.data()+headerCount),program.parts.data(),program.count*sizeof(functional::GpuPart));
         const size_t spatialBase=headerCount+program.count*8u;
-        if(indexed)functional::packSpatialIndex(spatial,packed.data()+spatialBase);
+        if(indexed)std::copy(spatial.rows.begin(),spatial.rows.end(),packed.data()+spatialBase);
         const size_t partBytes=(spatialBase+(indexed?functional::kSpatialRows:0u))*sizeof(render::float4);
         const size_t maskBytes=std::max(size_t(1),size_t(program.maskCount))*sizeof(functional::GpuMask);
         auto* slot=acquireFunctionalSlot();
