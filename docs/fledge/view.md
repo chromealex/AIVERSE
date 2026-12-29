@@ -293,6 +293,22 @@ one and ten million is refused with other words ("out of range"). Nanoseconds, G
 
 The last ones are the price of a call, 6 to 23 ns with PR 89, once for an emitter in a frame; a birth costs what it did. They still have to become faster.
 
+### The loading screen
+
+`splash_file.fdg` reads the block "splash" of game.json and decides which screen a project gets, `splash_play.fdg` tells which pictures stand where at a time,
+the engine's own mark too. 4800 random blocks, a third of them broken, gave the same screens, pictures and reasons. Nanoseconds, GCC, the calls of the pinned Fledge:
+
+| Work | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| choose the block | 1187 | 712 | 0.60 |
+| read the block | 3074 | 3606 | 1.17 |
+| three layers at a time | 79 | 118 | 1.50 |
+| the engine's mark at a time | 87 | 130 | 1.49 |
+| least time | 2 | 25 | 11 |
+| bytes of a colour | 9 | 20 | 2.3 |
+
+What is slower is the price of a call, about 20 ns with the pinned Fledge, once or twice in a frame of the loading screen.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

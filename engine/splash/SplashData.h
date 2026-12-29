@@ -15,6 +15,8 @@
 //     "progress": {"show": true, "color": "#e0b040", "track": "#ffffff30", "position": "bottom", "width": 0.4, "height": 6}
 //   }
 //
+// The rules are in engine/fledge/splash_file.fdg and splash_play.fdg.
+//
 // Times are seconds from the start of the splash; sizes are fractions of the screen (fit) or of the
 // image's own size (fit "center"); positions are fractions of the screen.
 #pragma once
@@ -57,6 +59,8 @@ struct Effects {
     float zoomFrom = 1, zoomTime = 0;       // starts at scale zoomFrom, eases out to 1
 };
 
+inline constexpr int kEngineItems = 16;
+
 struct Layer {
     std::vector<std::string> images;    // one = static; several = animation frames ("frames")
     std::string sheet;                  // sprite sheet (frames in rows, left to right)
@@ -71,6 +75,9 @@ struct Layer {
     Effects fx;
     bool hasImage() const { return !images.empty() || !sheet.empty(); }
     int frames() const;                 // number of animation frames
+    bool isEngineMark() const {         // the mark of the engine has its own play of kEngineItems pictures
+        return images.size() == 1 && images.front() == "engine/branding/splash_engine.png";
+    }
 };
 
 struct ProgressStyle {

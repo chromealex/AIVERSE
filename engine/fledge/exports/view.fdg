@@ -39,6 +39,8 @@ use particle_program
 use ray_plans
 use records
 use reflect
+use splash_file
+use splash_play
 use spine_play
 use spine_pose
 use spine_rig
@@ -748,3 +750,30 @@ fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_ro
 	if let d = game_rows.open(text) { return effect_routes.read(d, limits, out) }
 	return []
 }
+
+// The loading screen (engine/splash/SplashData.cpp).
+@export(nemi_fdg_splash_read) fn splash_read(texts: [u8], spots: [game_data.TextSpot], screen: [splash_file.SplashScreen], layers: [splash_file.SplashLayer], keys: [splash_file.SplashKey], counts: [int]) -> [str] {
+	return splash_file.read(_rows_of(texts, spots), screen, layers, keys, counts)
+}
+
+@export(nemi_fdg_splash_choice) fn splash_choice(kind: int, word: [u8], is_on: bool) -> int = splash_file.choice(kind, word, is_on)
+@export(nemi_fdg_splash_choice_fault) fn splash_choice_fault(choice: int, word: str) -> str = splash_file.choice_fault(choice, word)
+@export(nemi_fdg_splash_changed) fn splash_changed(own: str) -> str = splash_file.changed(own)??""
+
+@export(nemi_fdg_splash_usual) fn splash_usual() -> str = splash_file.USUAL
+@export(nemi_fdg_splash_colour) fn splash_colour(text: [u8], to: [f32]) -> bool = splash_file.colour(text, to)
+@export(nemi_fdg_splash_colour_of) fn splash_colour_of(texts: [u8], spots: [game_data.TextSpot], to: [f32]) -> bool = splash_file.colour_of(_rows_of(texts, spots), game_rows.At { row: 0 }, to)
+@export(nemi_fdg_splash_packed) fn splash_packed(r, g, b, a: f32) -> int = splash_file.packed(r, g, b, a)
+@export(nemi_fdg_splash_hex) fn splash_hex(r, g, b, a: f32, has_alpha: bool) -> str = splash_file.hex(r, g, b, a, has_alpha)
+
+@export(nemi_fdg_splash_state) fn splash_state(layer: [splash_file.SplashLayer], keys: [splash_file.SplashKey], t: f32, to: [splash_play.SplashState]) {
+	to[0] = splash_play.state(layer[0], keys, 0, t)
+}
+
+@export(nemi_fdg_splash_items) fn splash_items(layers: [splash_file.SplashLayer], keys: [splash_file.SplashKey], sizes: [int], t, wide, high, dots: f32, out: [splash_play.SplashItem]) -> int {
+	return splash_play.items(layers, keys, sizes, t, wide, high, dots, out)
+}
+
+@export(nemi_fdg_splash_least) fn splash_least(spans: [f32], least, most: f32) -> f32 = splash_play.least(spans, least, most)
+@export(nemi_fdg_splash_later) fn splash_later(time, step, end: f32, repeats: bool) -> f32 = splash_play.later(time, step, end, repeats)
+@export(nemi_fdg_splash_bar) fn splash_bar(wide, high, dots, share, size, edge: f32, place: int, to: [f32]) { splash_play.bar(wide, high, dots, share, size, edge, place, to) }
