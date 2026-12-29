@@ -1,7 +1,9 @@
 // Where the trees of the pieces of a world lie in the two long buffers that the card reads (engine/render/GiGpuPagedBvhArena.h,
 // GiGpuSparsePatch.h). A piece that did not change stays where it is, so only changed parts are uploaded.
 // GPU-TWIN: exempt, some hundreds of pieces, only when the world changes. SIMD: exempt, for the same reason.
+use encoding
 use gi_tree
+use gpu
 
 const _BLOCK = 16 // items that are compared at once
 const TOP = 4096 // nodes at the start for the tree above the pieces
@@ -178,20 +180,125 @@ value struct GiPatch {
 
 // Which items of `words` numbers each differ from before; the runs of them go to `parts`. More runs than fit, or most items: all at once,
 // because many small uploads cost more than one.
-fn patch(old, now: [int], words: int, fresh: bool, parts: [gi_tree.GiRow]) -> GiPatch {
-	let many = len(now)/words
-	let before = fresh ? 0 : min(len(old)/words, many)
+fn patch(old, now: [int], words: int, fresh: bool, parts: [gi_tree.GiRow]) -> GiPatch = patch_rows(WordRows { old, now, words }, fresh, parts)
+
+// Items as they were and as they are now.
+interface GiRows {
+	fn before(r: Self) -> int
+	fn many(r: Self) -> int
+	fn bytes(r: Self) -> int // of an item
+	fn differ(r: Self, first, count: int) -> bool
+	fn send(r: Self, g: gpu.Gpu, buffer, first, count: int) -> bool // those of now, to their place in the buffer
+}
+
+struct WordRows {
+	old, now: [int]
+	words: int
+}
+
+impl GiRows for WordRows {
+	fn before(r: WordRows) -> int = len(r.old)/r.words
+	fn many(r: WordRows) -> int = len(r.now)/r.words
+	fn bytes(r: WordRows) -> int = 4*r.words
+	fn differ(r: WordRows, first, count: int) -> bool = _differs(r.old, r.now, first*r.words, count*r.words)
+	fn send(r: WordRows, g: gpu.Gpu, buffer, first, count: int) -> bool = _send(g, buffer, r.now, first, 4*long(r.words), count, 4*long(r.words)*long(first))
+}
+
+// `at`: where the first item is in the bytes of `words`
+fn _send(g: gpu.Gpu, buffer: int, words: [int], first: int, each: long, count: int, at: long) -> bool {
+	return gpu.data_at(g.door, gpu.UPDATE_SHARED, buffer, each*long(first), gpu.inside_ints(words, at), each*long(count))!=0
+}
+
+struct TriRows {
+	old, now: [gi_tree.GiTri]
+}
+
+impl GiRows for TriRows {
+	fn before(r: TriRows) -> int = len(r.old)
+	fn many(r: TriRows) -> int = len(r.now)
+	fn bytes(r: TriRows) -> int = 64
+	fn differ(r: TriRows, first, count: int) -> bool {
+		for i in first..first+count {
+			let a = r.old[i]
+			let b = r.now[i]
+			if _other(a.a, b.a)||_other(a.b, b.b)||_other(a.c, b.c)||_other(a.color, b.color) { return true }
+		}
+		return false
+	}
+	fn send(r: TriRows, g: gpu.Gpu, buffer, first, count: int) -> bool = _send(g, buffer, tri_words(r.now, first, count), first, 64, count, 0)
+}
+
+struct NodeRows {
+	old, now: [gi_tree.GiNode]
+}
+
+impl GiRows for NodeRows {
+	fn before(r: NodeRows) -> int = len(r.old)
+	fn many(r: NodeRows) -> int = len(r.now)
+	fn bytes(r: NodeRows) -> int = 48
+	fn differ(r: NodeRows, first, count: int) -> bool {
+		for i in first..first+count {
+			let a = r.old[i]
+			let b = r.now[i]
+			if a.left!=b.left||a.right!=b.right||a.first!=b.first||a.count!=b.count||_other(a.low, b.low)||_other(a.high, b.high) { return true }
+		}
+		return false
+	}
+	fn send(r: NodeRows, g: gpu.Gpu, buffer, first, count: int) -> bool = _send(g, buffer, node_words(r.now, first, count), first, 48, count, 0)
+}
+
+fn tri_words(all: [gi_tree.GiTri], first, count: int) -> [int] {
+	let out = array(16*count, 0)
+	for i in 0..count {
+		let t = all[first+i]
+		_put(out, 16*i, t.a)
+		_put(out, 16*i+4, t.b)
+		_put(out, 16*i+8, t.c)
+		_put(out, 16*i+12, t.color)
+	}
+	return out
+}
+
+fn node_words(all: [gi_tree.GiNode], first, count: int) -> [int] {
+	let out = array(12*count, 0)
+	for i in 0..count {
+		let n = all[first+i]
+		_put(out, 12*i, n.low)
+		_put(out, 12*i+4, n.high)
+		out[12*i+8] = n.left
+		out[12*i+9] = n.right
+		out[12*i+10] = n.first
+		out[12*i+11] = n.count
+	}
+	return out
+}
+
+fn _put(out: [int], at: int, v: vec4) {
+	out[at] = _word(v.x)
+	out[at+1] = _word(v.y)
+	out[at+2] = _word(v.z)
+	out[at+3] = _word(v.w)
+}
+
+fn _word(x: f32) -> int = unchecked(int(encoding.f32_bits(f64(x))))
+
+// Bits, for a zero with a sign is another one on the card too.
+fn _other(a, b: vec4) -> bool = _word(a.x)!=_word(b.x)||_word(a.y)!=_word(b.y)||_word(a.z)!=_word(b.z)||_word(a.w)!=_word(b.w)
+
+fn patch_rows[R: GiRows](r: R, fresh: bool, parts: [gi_tree.GiRow]) -> GiPatch {
+	let many = many(r)
+	let before = fresh ? 0 : min(before(r), many)
 	if many==0 { return GiPatch { full: 0, changed: 0, items: 0, parts: 0 } }
 	var changed = 0
 	var n = 0
 	var open = -1
 	var i = 0
 	while i<=many {
-		if open<0&&i+_BLOCK<=before&&!_differs(old, now, i*words, _BLOCK*words) {
+		if open<0&&i+_BLOCK<=before&&!differ(r, i, _BLOCK) {
 			i += _BLOCK
 			continue
 		}
-		if i<many&&(i>=before||_differs(old, now, i*words, words)) {
+		if i<many&&(i>=before||differ(r, i, 1)) {
 			if open<0 { open = i }
 			changed += 1
 		} else if open>=0 {
@@ -253,4 +360,9 @@ test "only what differs is uploaded" {
 	assert parts[0].first==2
 	assert parts[0].count==2
 	assert patch(old, now, 2, true, parts).full==1
+	let t = array(3, gi_tree.GiTri { a: vec4(0.0), b: vec4(1.0), c: vec4(2.0), color: vec4(3.0) })
+	let u = copy(t)
+	assert patch_rows(TriRows { old: t, now: u }, false, parts).parts==0
+	u[2].c.z = 5.0
+	assert patch_rows(TriRows { old: t, now: u }, false, parts).items==1&&parts[0].first==2
 }

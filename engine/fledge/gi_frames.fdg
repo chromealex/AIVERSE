@@ -1,0 +1,576 @@
+// Light from walls that the graphics card works out, frame by frame (engine/render/GiMainGpuBridge.h, GiGpuSmallScene.h): one to three lattices of
+// probes around the same middle, all in one picture. Each frame gives the kernel some probes of one lattice, the finest that waits. Nothing
+// that the card still uses is written: what was sent waits for the number of its work. In a large world only the pieces that light can
+// meet are sent; if those are too many the world is refused, for a missing wall would let light through.
+//
+// The lattices can follow the eye by whole cells. Probes keep their cell of the world; what comes in new is dark until it is worked out.
+// GPU-TWIN: gi_probes.fdg. SIMD: exempt, lists of some dozens; the trees are in gi_tree.fdg.
+use gi_bounce
+use gi_card
+use gi_lattice
+use gi_pages
+use gi_probes
+use gi_queue
+use gi_tree
+use gi_world
+use gpu
+use gpu_draw as draw
+use gpu_owned
+
+// ---- what the card has
+
+struct Card {
+	g: gpu.Gpu?
+	waiting: gpu_owned.Waiting
+	waits_for: gpu.Gpu? // the device of what waits
+	kernel: int
+	held: gi_card.GiHeld
+	lamps, jobs, clears: int // buffers; making dark has a list of its own, as it may go with new light in one frame
+	picture: gi_probes.Picture
+	tri_count, node_count, lamp_count: int
+	revision: long
+	sky: gi_bounce.GiSky
+	last: gi_world.Packet
+	sent: gi_card.GiSent
+	sure: bool // the card has all of `last`
+}
+
+const MOST_LAMPS = 16
+const MOST_JOBS = 32
+const MOST_RAYS = 64
+
+fn _none_held() -> gi_card.GiHeld = gi_card.GiHeld { tris: 0, nodes: 0, tri_room: 0, node_room: 0 }
+
+fn _nothing_sent() -> gi_card.GiSent = gi_card.GiSent { bytes: 0, now: _none_held(), parts: 0, full: false, ok: false, begun: false }
+
+fn new_card() -> Card {
+	return Card { g: none, waiting: gpu_owned.new_waiting(), waits_for: none, kernel: 0, held: _none_held(), lamps: 0, jobs: 0, clears: 0, picture: gi_probes.new_picture(), tri_count: 0, node_count: 0, lamp_count: 0, revision: 0, sky: gi_probes.dark_sky(), last: gi_world.Packet { tris: [], nodes: [] }, sent: _nothing_sent(), sure: false }
+}
+
+// False where there are no kernels: the processor works the light out then, see gi_probes.fdg.
+fn supported(g: gpu.Gpu) -> bool {
+	let backend = gpu.fact(g, gpu.BACKEND)
+	if backend==gpu.WEBGPU { return gpu.can(g, gpu.RESIDENT_COMPUTE) }
+	return (backend==gpu.METAL||backend==gpu.VULKAN)&&gpu.can(g, gpu.COMPUTE)
+}
+
+fn _buffer(g: gpu.Gpu, bytes: long) -> int = gpu.create_buffer(g, gpu.STORAGE, bytes, 0, gi_card.LABEL)
+
+// `kernel`: compute::bounced_light::bounce().
+fn open_card(c: Card, g: gpu.Gpu, kernel: ptr, probes: int) -> bool {
+	drop_card(c)
+	if !supported(g)||!gpu.can_with(g, gpu.FORMAT, draw.RGBA16F, 0)||gi_probes.other_device(c.waits_for, g) { return false }
+	c.waits_for = g
+	if !gi_probes.open_picture(c.picture, g, probes, true) { return false }
+	let made = gpu.create_kernel(g, kernel, gpu.PLAIN, "GI bounded triangle transport")
+	if made==0 {
+		gi_probes.release_picture(c.picture)
+		return false
+	}
+	c.g = g
+	c.kernel = made
+	// A device wants every buffer there, also for a world without lamps and triangles.
+	let tris = _buffer(g, 64)
+	let nodes = _buffer(g, 48)
+	c.held = gi_card.GiHeld { tris, nodes, tri_room: 1, node_room: 1 }
+	c.lamps = _buffer(g, 64)
+	c.jobs = _buffer(g, 16*MOST_JOBS)
+	c.clears = _buffer(g, 16*long(probes))
+	if tris==0||nodes==0||c.lamps==0||c.jobs==0||c.clears==0 {
+		drop_card(c)
+		return false
+	}
+	return true
+}
+
+// Lets go of all of it; the card may still use it.
+fn drop_card(c: Card) {
+	if let g = c.g {
+		for b in [c.held.tris, c.held.nodes, c.lamps, c.jobs, c.clears] { gpu_owned.retire(c.waiting, g, gpu_owned.BUFFER, b) }
+		gpu_owned.retire(c.waiting, g, gpu_owned.COMPUTE, c.kernel)
+	}
+	c.g = none
+	c.kernel = 0
+	c.held = _none_held()
+	c.lamps = 0
+	c.jobs = 0
+	c.clears = 0
+	gi_probes.release_picture(c.picture)
+	c.tri_count = 0
+	c.node_count = 0
+	c.lamp_count = 0
+	c.revision = 0
+	c.sky = gi_probes.dark_sky()
+	c.last = gi_world.Packet { tris: [], nodes: [] }
+	c.sent = _nothing_sent()
+	c.sure = false
+}
+
+fn collect(c: Card) {
+	if let g = c.waits_for { gpu_owned.collect(c.waiting, g) }
+	gi_probes.collect_picture(c.picture)
+}
+
+// Only when the whole device is known to be idle, outside of a pass.
+fn close_card(c: Card) -> bool {
+	drop_card(c)
+	if !gi_probes.close_picture(c.picture) { return false }
+	if let g = c.waits_for { gpu_owned.drain(c.waiting, g) }
+	c.waits_for = none
+	return true
+}
+
+fn card_ready(c: Card) -> bool = c.kernel!=0&&c.picture.texture!=0
+
+fn set_sky(c: Card, sky: gi_bounce.GiSky) -> bool {
+	if !card_ready(c)||!gi_bounce.good_sky(sky) { return false }
+	c.sky = sky
+	return true
+}
+
+// A tree with a hole must not get to the card. The packet belongs to the card after it.
+fn set_packet(c: Card, p: gi_world.Packet, revision: long) -> bool {
+	if !card_ready(c)||revision<=c.revision { return false }
+	if let g = c.g {
+		if !gpu.can_update_shared(g)||len(p.tris)>gi_card.TRIANGLES||len(p.nodes)>gi_card.NODES||gi_tree.check(p.nodes, p.tris, gi_card.TRIANGLES).fault!=0 { return false }
+		let sent = gi_card.send_rows(g, c.held, c.sure, gi_pages.TriRows { old: c.last.tris, now: p.tris }, gi_pages.NodeRows { old: c.last.nodes, now: p.nodes })
+		var tris = sent.now.tris
+		var nodes = sent.now.nodes
+		if sent.ok {
+			let held = c.held
+			c.held = gi_card.GiHeld { tris: tris!=0 ? tris : held.tris, nodes: nodes!=0 ? nodes : held.nodes, tri_room: sent.now.tri_room, node_room: sent.now.node_room }
+			if tris!=0 { tris = held.tris }
+			if nodes!=0 { nodes = held.nodes }
+		}
+		gpu_owned.retire(c.waiting, g, gpu_owned.BUFFER, tris)
+		gpu_owned.retire(c.waiting, g, gpu_owned.BUFFER, nodes)
+		if !sent.ok {
+			c.sure = c.sure&&!sent.begun
+			return false
+		}
+		c.last = p
+		c.tri_count = len(p.tris)
+		c.node_count = len(p.nodes)
+		c.revision = revision
+		c.sent = sent
+		c.sure = true
+		return true
+	}
+	return false
+}
+
+// A small world in one tree.
+fn set_world(c: Card, w: gi_world.World, revision: long) -> bool {
+	if !card_ready(c)||revision<=c.revision { return false }
+	if let p = gi_world.flat(w) { return set_packet(c, p, revision) }
+	return false
+}
+
+fn set_lamps(c: Card, all: [gi_bounce.GiLamp]) -> bool {
+	if !card_ready(c)||len(all)>MOST_LAMPS { return false }
+	if let g = c.g {
+		if !gpu.can_update_shared(g) { return false }
+		let next = gi_card.lamps(g, copy(all))
+		if next==0 { return false }
+		gpu_owned.retire(c.waiting, g, gpu_owned.BUFFER, c.lamps)
+		c.lamps = next
+		c.lamp_count = len(all)
+		return true
+	}
+	return false
+}
+
+// The places of the tickets are those in the picture.
+fn trace(c: Card, tickets: [gi_lattice.GiTicket], rays: int, reach: f32) -> bool {
+	return len(tickets)<=MOST_JOBS&&rays>=8&&rays<=MOST_RAYS&&_run(c, c.jobs, tickets, rays, reach)
+}
+
+// Makes probes dark; once in a frame, as its list is written again.
+fn darken(c: Card, probes: [int]) -> bool {
+	return _run(c, c.clears, map(probes, i => gi_lattice.GiTicket { revision: 0, place: vec3(0.0), at: i, reasons: 0 }), 0, 1.0)
+}
+
+fn _run(c: Card, jobs: int, tickets: [gi_lattice.GiTicket], rays: int, reach: f32) -> bool {
+	if !card_ready(c)||len(tickets)==0||len(tickets)>c.picture.probes { return false }
+	if let g = c.g {
+		return gpu.can_update_shared(g)&&gi_card.run(g, gi_card.GiCard { kernel: c.kernel, tris: c.held.tris, nodes: c.held.nodes, lamps: c.lamps, jobs, picture: c.picture.texture, tri_count: c.tri_count, node_count: c.node_count, lamp_count: c.lamp_count, probes: c.picture.probes }, tickets, rays, reach, c.sky)
+	}
+	return false
+}
+
+// ---- frames
+
+const LIGHT_REACH: f32 = 64.0
+const MOST_CASCADES = 3
+
+struct Frames {
+	g: gpu.Gpu?
+	card: Card
+	cache: gi_world.Cache
+	arena: gi_world.Arena
+	residency: gi_world.Residency // the last choice, without its world
+	pages: gi_world.PageStats
+	setup: gi_probes.Setup
+	levels: [gi_queue.Queue]
+	starts: [int] // of the lattices in the picture
+	level_count: int
+	world: gi_world.World?
+	jobs: [gi_lattice.GiTicket] // that the card works at
+	job_level: int
+	revision, card_revision: long // of the world, of what was sent
+	waits: long // number of the work that writes the picture, 0: none
+	sampled: long // and of the last that reads it
+	lamp_room: f32 // the largest radius that is asked for at the start
+	room, asked, lamp_reach: f32 // that the pieces on the card are good for, that the last lamps want, that those on the card have
+	low, high: vec3 // where probes can be with these pieces
+	scrolls, recycled, replans: long
+	blocked: bool // the last thing that was told is not there yet
+	world_ok, lamps_ok, sky_ok: bool
+	settled: bool // every probe had its turn once
+	why: str
+}
+
+fn new_frames() -> Frames {
+	return Frames { g: none, card: new_card(), cache: gi_world.new_cache(), arena: gi_world.new_arena(), residency: gi_world.no_residency(), pages: gi_world.no_stats(), setup: gi_probes.default_setup(), levels: _levels(), starts: [0, 0, 0], level_count: 1, world: none, jobs: [], job_level: 0, revision: 0, card_revision: 0, waits: 0, sampled: 0, lamp_room: LIGHT_REACH, room: 0.0, asked: 0.0, lamp_reach: 0.0, low: vec3(0.0), high: vec3(0.0), scrolls: 0, recycled: 0, replans: 0, blocked: true, world_ok: false, lamps_ok: true, sky_ok: true, settled: false, why: "" }
+}
+
+fn _levels() -> [gi_queue.Queue] = [gi_queue.new_queue(), gi_queue.new_queue(), gi_queue.new_queue()]
+
+// `lamps`: the largest radius of a lamp that the pieces on the card have to be good for.
+fn open(f: Frames, g: gpu.Gpu, kernel: ptr, s: gi_probes.Setup, lamps: f32) -> bool {
+	if f.g!=none||!gi_card.good(s.volume, s.rays, s.cascades, lamps) { return false }
+	var total = 0
+	for k in 0..s.cascades {
+		let v = gi_card.cascade(s.volume, k)
+		if !gi_queue.configure(f.levels[k], v.origin, v.spacing, v.x, v.y, v.z) {
+			f.levels = _levels()
+			return false
+		}
+		f.starts[k] = total
+		total += len(f.levels[k].slots)
+	}
+	if !open_card(f.card, g, kernel, total) {
+		f.levels = _levels()
+		return false
+	}
+	f.level_count = s.cascades
+	f.settled = false
+	f.scrolls = 0
+	f.recycled = 0
+	f.replans = 0
+	f.g = g
+	f.setup = s
+	f.lamp_room = lamps
+	return true
+}
+
+// Where a lattice is now.
+fn cascade(f: Frames, level: int) -> gi_card.GiVolume {
+	let v = gi_card.cascade(f.setup.volume, level)
+	let q = f.levels[level]
+	if !f.setup.scroll||len(q.slots)==0 { return v }
+	return gi_card.GiVolume { origin: q.lattice.origin, spacing: v.spacing, reach: v.reach, x: v.x, y: v.y, z: v.z }
+}
+
+// What would be chosen of a world, to know whether the card can do it. The outermost lattice has the others in it and the longest rays.
+fn choose(w: gi_world.World, s: gi_probes.Setup, lamps: f32) -> gi_world.Residency? {
+	return gi_world.residency(w, gi_card.cascade(s.volume, clamp(s.cascades, 1, MOST_CASCADES)-1), s.scroll, lamps, gi_card.TRIANGLES)
+}
+
+fn is_ready(f: Frames) -> bool = f.g!=none&&card_ready(f.card)
+
+fn waiting(f: Frames) -> int = int(sum(range(0, f.level_count), k => gi_queue.waiting(f.levels[k])))
+
+fn is_busy(f: Frames) -> bool = f.waits!=0
+
+// Whether a kernel writes the picture or a frame that was sent still reads it.
+fn source_busy(f: Frames) -> bool {
+	if f.waits!=0 { return true }
+	if let g = f.g { return f.sampled!=0&&gpu.done_fence(g)<f.sampled }
+	return false
+}
+
+// Once in a while also when nothing new was told. That old work is done never makes a refused world good.
+fn poll(f: Frames) {
+	if let g = f.g {
+		collect(f.card)
+		if f.waits==0 { return }
+		if !gpu.healthy(g) {
+			for t in f.jobs { gi_queue.give_back(f.levels[f.job_level], t) }
+			f.jobs = []
+			f.waits = 0
+			f.blocked = true
+			f.why = "GI GPU device lost"
+			return
+		}
+		if gpu.done_fence(g)<f.waits { return }
+		for t in f.jobs { gi_queue.finish(f.levels[f.job_level], t) }
+		f.jobs = []
+		f.waits = 0
+		if waiting(f)==0 { f.settled = true }
+	}
+}
+
+// `by_kernels`: only kernels will write, and the queue has those after all draws that read. Lattices that follow the eye are shown in every frame:
+// waiting for those who read would starve them.
+fn _free(f: Frames, by_kernels: bool) -> bool {
+	poll(f)
+	if let g = f.g {
+		if !is_ready(f)||!gpu.healthy(g)||gpu.fence(g)==0 { return false }
+		if f.waits!=0||!by_kernels&&f.sampled!=0&&gpu.done_fence(g)<f.sampled {
+			f.why = "GI waiting for prior GPU users"
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+fn _mark_all(f: Frames, reason: int) { for k in 0..f.level_count { gi_queue.mark_all(f.levels[k], reason) } }
+
+fn _open_again(f: Frames) -> bool {
+	f.blocked = false
+	f.why = ""
+	return true
+}
+
+fn _refuse(f: Frames, why: str) -> bool {
+	f.why = why
+	return false
+}
+
+fn publish(f: Frames, w: gi_world.World, revision: long) -> bool = _publish(f, w, revision, none)
+
+// The world changed in a box: only probes whose rays, and those to the lamps from there, can get to it are worked out again.
+fn publish_region(f: Frames, w: gi_world.World, revision: long, box: gi_tree.GiBox) -> bool {
+	if !gi_lattice.good_box(box.low, box.high) {
+		f.blocked = true
+		f.world_ok = false
+		return _refuse(f, "GI geometry region rejected")
+	}
+	return _publish(f, w, revision, f.world!=none&&f.world_ok ? box : none)
+}
+
+impl gi_world.Target for Frames {
+	fn take(f: Frames, w: gi_world.World, revision: long, region: gi_tree.GiBox?) -> bool {
+		if let box = region { return publish_region(f, w, revision, box) }
+		return publish(f, w, revision)
+	}
+}
+
+const _NO_ROOM = "GI GPU geometry capacity or upload rejected"
+
+fn _publish(f: Frames, w: gi_world.World, revision: long, region: gi_tree.GiBox?) -> bool {
+	f.blocked = true
+	f.world_ok = false
+	if !is_ready(f)||revision<=f.revision { return _refuse(f, "GI geometry revision rejected") }
+	if !_free(f, false) { return false }
+	let fault = _send(f, w)
+	if fault!="" { return _refuse(f, fault) }
+	f.world = w
+	f.revision = revision
+	f.world_ok = true
+	for k in 0..f.level_count {
+		if let box = region { gi_queue.mark(f.levels[k], box.low, box.high, cascade(f, k).reach+f.lamp_reach, gi_queue.GEOMETRY) } else { gi_queue.mark_all(f.levels[k], gi_queue.GEOMETRY) }
+	}
+	return _open_again(f)
+}
+
+// Chooses the pieces for the outermost lattice as it is now and sends them. Gives what went wrong.
+fn _send(f: Frames, w: gi_world.World) -> str {
+	let next = f.card_revision+1 // counts what was sent: the same world can come twice
+	let room = max(f.lamp_room, f.asked)
+	let outer = cascade(f, f.level_count-1)
+	if let r = gi_world.residency(w, outer, f.setup.scroll, room, gi_card.TRIANGLES) {
+		f.residency = gi_world.Residency { selected: none, chunks: r.chunks, near_chunks: r.near_chunks, tris: r.tris, near_tris: r.near_tris, admitted: r.admitted, too_much: r.too_much }
+		if let chosen = r.selected {
+			if len(chosen.chunks)>gi_world.MOST_CHUNKS { return "GI GPU resident chunk count exceeds the page table" }
+			if gi_world.refresh(f.cache, chosen, gi_card.TRIANGLES)==none { return _NO_ROOM }
+			if let p = gi_world.plan(f.arena, chosen, f.cache) {
+				if !set_packet(f.card, p.packet, next) { return _NO_ROOM }
+				f.pages = p.stats
+				f.arena = p.next
+				f.room = room
+				f.card_revision = next
+				let v = f.setup.scroll ? gi_card.wide(outer) : outer
+				f.low = v.origin
+				f.high = gi_card.high(v)
+				return ""
+			}
+			return _NO_ROOM
+		}
+		return "GI GPU resident geometry exceeds the triangle budget"
+	}
+	return _NO_ROOM
+}
+
+// Moves the lattices towards the eye and makes the probes that come in new dark. Only while nothing on the card writes the picture.
+fn _follow(f: Frames, g: gpu.Gpu, eye: vec3) -> bool {
+	let dark: [int] = []
+	for k in 0..f.level_count {
+		let s = gi_card.steps(cascade(f, k), eye)
+		if s.x==0&&s.y==0&&s.z==0 { continue }
+		for i in gi_queue.scroll(f.levels[k], s.x, s.y, s.z, gi_queue.GEOMETRY) { push(dark, i+f.starts[k]) }
+		f.scrolls += 1
+	}
+	if len(dark)==0 { return true }
+	f.recycled += len(dark)
+	if !gi_card.covered(cascade(f, f.level_count-1), f.low, f.high) {
+		// Probes that were in the box before were worked out with every piece they can meet; only the new ones need the other pieces.
+		var fault = _NO_ROOM
+		if let w = f.world { fault = _send(f, w) }
+		if fault!="" {
+			f.blocked = true
+			f.world_ok = false
+			return _refuse(f, fault)
+		}
+		f.replans += 1
+	}
+	let fence = gpu.fence(g)
+	if !darken(f.card, dark) {
+		f.blocked = true
+		return _refuse(f, "GI GPU probe clear rejected")
+	}
+	f.waits = fence
+	return true
+}
+
+fn publish_lamps(f: Frames, all: [gi_bounce.GiLamp]) -> bool {
+	f.blocked = true
+	f.lamps_ok = false
+	var reach: f32 = 0.0
+	for l in all { if gi_lattice.finite(l.radius) { reach = max(reach, l.radius) } }
+	f.asked = reach
+	// Such a lamp could shine through a wall that is not on the card. The world has to be told again: it is chosen for this radius then.
+	if f.world!=none&&f.residency.chunks>f.residency.near_chunks&&reach>f.room { return _refuse(f, "GI light radius exceeds the GPU resident geometry reach") }
+	if !_free(f, false) { return false }
+	if !set_lamps(f.card, all) { return _refuse(f, "GI GPU light capacity or source rejected") }
+	f.lamp_reach = reach
+	f.lamps_ok = true
+	_mark_all(f, gi_queue.LIGHTING)
+	return _open_again(f)
+}
+
+fn publish_sky(f: Frames, sky: gi_bounce.GiSky) -> bool {
+	f.blocked = true
+	f.sky_ok = false
+	if !_free(f, false)||!set_sky(f.card, sky) { return false }
+	f.sky_ok = true
+	_mark_all(f, gi_queue.ENVIRONMENT)
+	return _open_again(f)
+}
+
+fn _told(f: Frames) -> bool = is_ready(f)&&f.world!=none&&f.world_ok&&f.lamps_ok&&f.sky_ok&&!f.blocked
+
+// Inside a frame and outside of its passes. True: work was given to the card or there is none.
+fn update_frame(f: Frames, eye: vec3, most: int, a: gi_queue.Attention?) -> bool {
+	poll(f)
+	if !_told(f)||!_free(f, f.setup.scroll) { return false }
+	if let g = f.g {
+		if f.setup.scroll&&!_follow(f, g, eye) { return false }
+		var level = 0
+		while level<f.level_count&&gi_queue.waiting(f.levels[level])==0 { level += 1 }
+		if level==f.level_count { return true }
+		// What was made dark above has the same number of work and no tickets; the light has a list of its own.
+		let q = f.levels[level]
+		let tickets = gi_queue.claim(q, min(most, MOST_JOBS), eye, a)
+		if len(tickets)==0 { return false }
+		let jobs = copy(tickets)
+		for i in 0..len(jobs) { jobs[i].at += f.starts[level] }
+		let fence = gpu.fence(g)
+		if !trace(f.card, jobs, f.setup.rays, cascade(f, level).reach) {
+			for t in tickets { gi_queue.give_back(q, t) }
+			f.blocked = true
+			return _refuse(f, "GI GPU dispatch rejected")
+		}
+		f.waits = fence
+		f.jobs = tickets
+		f.job_level = level
+		return true
+	}
+	return false
+}
+
+// Lattices that follow the eye are shown from the first time on that every probe had its turn: new probes are dark and the others have the light
+// of their own cell.
+fn can_show(f: Frames) -> bool {
+	if !_told(f) { return false }
+	if let g = f.g { if !gpu.healthy(g) { return false } }
+	return f.setup.scroll&&f.settled||f.waits==0&&waiting(f)==0
+}
+
+// The picture for all draws of this frame, 0 while it may not be shown.
+fn picture(f: Frames) -> int {
+	if !can_show(f) { return 0 }
+	if let g = f.g {
+		let fence = gpu.fence(g)
+		if fence==0 { return 0 }
+		f.sampled = max(f.sampled, fence)
+		return f.card.picture.texture
+	}
+	return 0
+}
+
+// Only when nobody reads the picture any more and the whole device is known to be idle.
+fn close(f: Frames) -> bool {
+	f.blocked = true
+	if !close_card(f.card) { return false }
+	f.world = none
+	f.jobs = []
+	f.levels = _levels()
+	f.level_count = 1
+	f.starts = [0, 0, 0]
+	f.job_level = 0
+	f.cache = gi_world.new_cache()
+	f.arena = gi_world.new_arena()
+	f.residency = gi_world.no_residency()
+	f.pages = gi_world.no_stats()
+	f.room = 0.0
+	f.asked = 0.0
+	f.lamp_reach = 0.0
+	f.settled = false
+	f.scrolls = 0
+	f.recycled = 0
+	f.replans = 0
+	f.low = vec3(0.0)
+	f.high = vec3(0.0)
+	f.waits = 0
+	f.sampled = 0
+	f.revision = 0
+	f.card_revision = 0
+	f.g = none
+	return true
+}
+
+// ---- what a pass of models has to have for it (GiPresentationPolicy.h, GiTextureBudget.h)
+
+// Half floats that a kernel wrote are only for scenes with more than eight bits.
+fn pass_allowed(hdr, by_kernel: bool) -> bool = hdr||!by_kernel
+
+// How many pictures a shader of models reads with this light: 13 of its own, the probes, whether they are valid, the second and the third
+// lattice. 0 if it cannot be.
+fn slots(valid, second, third: bool) -> int {
+	if second&&!valid||third&&!second { return 0 }
+	return third ? 17 : second ? 16 : valid ? 15 : 14
+}
+
+fn slots_fit(there: int, valid, second, third: bool) -> bool {
+	let need = slots(valid, second, third)
+	return need>0&&there>=need
+}
+
+test "slots of a shader" {
+	assert slots(true, true, true)==17&&slots(false, false, false)==14&&slots(false, true, false)==0
+	assert slots_fit(16, true, true, false)&&!slots_fit(16, true, true, true)&&!slots_fit(99, true, false, true)
+	assert pass_allowed(false, false)&&!pass_allowed(false, true)
+}
+
+test "without a device" {
+	let f = new_frames()
+	assert !is_ready(f)&&!source_busy(f)&&picture(f)==0
+	assert !publish(f, gi_world.world([]), 1)&&f.why=="GI geometry revision rejected"
+	assert !publish_region(f, gi_world.world([]), 1, gi_tree.GiBox { low: vec3(1.0), high: vec3(0.0) })&&f.why=="GI geometry region rejected"
+	assert !update_frame(f, vec3(0.0), 32, none)&&!publish_lamps(f, [])&&!publish_sky(f, gi_probes.dark_sky())
+	assert close(f)
+	if let r = choose(gi_world.world([]), f.setup, LIGHT_REACH) { assert r.admitted }
+}

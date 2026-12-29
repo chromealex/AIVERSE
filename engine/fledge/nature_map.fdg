@@ -1,0 +1,444 @@
+// PHYSIS as a map asks for it (engine/physis/PhysisProjectConfig.h, PhysisAutoInstall.h): the grid, its fields, tornadoes, banks and fires. What
+// the file may say is in climate_files.fdg, whose numbers come here in the same order.
+use archive
+use climate_chunks as chunks
+use climate_drift as drift
+use climate_files as files
+use climate_grid as cells
+use ecs
+use ecs_world
+use game_data
+use game_rows as doc
+use nature_air as skies
+use nature_parts as parts
+use nature_tornadoes as tornadoes
+use nature_world as nw
+use packet
+use real
+use rules_doc
+use space
+
+// A field of the map: a wind, a storm or a pull (files.WIND and so on).
+struct Field {
+	name: str
+	kind: int
+	gust: parts.Gust
+	storm: drift.ClimateStorm
+	pull: parts.Pull
+}
+
+struct Installed[T] {
+	there: bool // the rest counts only then
+	options: nw.Options[T]
+	fires: [files.Fire[T]] // lit after the tick of their number
+	fields: [Field] // by name
+	tracked: bool // the fields keep their names in saves
+}
+
+// ---- numbers of climate_files.fdg ----
+
+fn _real[T: real.Real](p: packet.Packet, zero: T) -> T = real.held(zero, packet.take(p))
+fn _three[T: real.Real](p: packet.Packet, zero: T) -> space.Three[T] {
+	let x = _real(p, zero)
+	let y = _real(p, zero)
+	return space.Three { x, y, z: _real(p, zero) }
+}
+
+fn _gust(p: packet.Packet) -> parts.Gust {
+	var g = parts.no_gust()
+	g.x = packet.take(p)
+	g.y = packet.take(p)
+	g.z = packet.take(p)
+	g.radius = packet.take(p)
+	g.speed_x = packet.take(p)
+	g.speed_y = packet.take(p)
+	g.speed_z = packet.take(p)
+	g.strength = packet.take(p)
+	g.seed = packet.mask(p)
+	g.start = packet.mask(p)
+	g.lasts = packet.take(p)
+	g.period = packet.take(p)
+	return g
+}
+
+// Its place and winds; what kind it is comes behind them, in another order for tornadoes.
+fn _storm(p: packet.Packet) -> drift.ClimateStorm {
+	var s = parts.no_storm()
+	s.x = packet.take(p)
+	s.y = packet.take(p)
+	s.z = packet.take(p)
+	s.drift_x = packet.take(p)
+	s.drift_y = packet.take(p)
+	s.drift_z = packet.take(p)
+	s.eye = packet.take(p)
+	s.rim = packet.take(p)
+	s.height = packet.take(p)
+	s.around = packet.take(p)
+	s.inwards = packet.take(p)
+	s.upwards = packet.take(p)
+	s.rain = packet.take(p)
+	s.pressure = packet.take(p)
+	s.start = packet.mask(p)
+	s.lasts = packet.take(p)
+	return s
+}
+
+fn _pull(p: packet.Packet) -> parts.Pull {
+	var f = parts.no_pull()
+	f.kind = packet.number(p)
+	f.x = packet.take(p)
+	f.y = packet.take(p)
+	f.z = packet.take(p)
+	f.radius = packet.take(p)
+	f.even_x = packet.take(p)
+	f.even_y = packet.take(p)
+	f.even_z = packet.take(p)
+	f.strength = packet.take(p)
+	f.rank = packet.number(p)
+	f.alone = packet.truth(p)
+	f.on = packet.truth(p)
+	return f
+}
+
+fn fields_of(numbers: [long]) -> [Field] {
+	let p = packet.opened(numbers)
+	let out: [Field] = []
+	for _ in 0..packet.number(p) {
+		let f = Field { name: packet.word(p), kind: packet.number(p), gust: parts.no_gust(), storm: parts.no_storm(), pull: parts.no_pull() }
+		if f.kind==files.WIND { f.gust = _gust(p) }
+		if f.kind==files.STORM {
+			var s = _storm(p)
+			s.kind = packet.number(p)
+			s.clockwise = packet.truth(p)
+			s.on = packet.truth(p)
+			f.storm = s
+		}
+		if f.kind==files.GRAVITY { f.pull = _pull(p) }
+		push(out, f)
+	}
+	return out
+}
+
+fn _track(p: packet.Packet) -> parts.Track {
+	var t = parts.no_track()
+	t.speed = packet.take(p)
+	t.heading = packet.take(p)
+	t.turn = packet.take(p)
+	t.low_x = packet.take(p)
+	t.low_y = packet.take(p)
+	t.low_z = packet.take(p)
+	t.high_x = packet.take(p)
+	t.high_y = packet.take(p)
+	t.high_z = packet.take(p)
+	t.harm = packet.take(p)
+	t.harm_far = packet.take(p)
+	t.puts_out = packet.take(p)
+	t.fans = packet.take(p)
+	t.tears = packet.take(p)
+	t.mass = packet.take(p)
+	t.area = packet.take(p)
+	t.most = packet.take(p)
+	t.lasts = packet.take(p)
+	t.dice = packet.mask(p)
+	t.ramp = packet.take(p)
+	t.mode = packet.number(p)
+	t.loops = packet.truth(p)
+	return t
+}
+
+// The usual fire, water and soil of a tornado, with what the numbers say.
+fn vortex_of[T: real.Real](p: packet.Packet, zero: T) -> parts.Vortex {
+	var v = parts.no_vortex()
+	v.vigor = real.bits(real.whole(zero, 1))
+	v.deep = packet.take(p)
+	v.tires = packet.take(p)
+	v.recovers = packet.take(p)
+	v.spout = packet.take(p)
+	v.spout_tires = packet.take(p)
+	v.draws = packet.take(p)
+	v.cools = packet.take(p)
+	v.quenched = packet.take(p)
+	v.half_heat = packet.take(p)
+	v.ignites = packet.take(p)
+	v.flame = packet.take(p)
+	v.throws = packet.take(p)
+	v.ember_ignites = packet.take(p)
+	v.burns = packet.take(p)
+	v.scours = packet.take(p)
+	v.deepest = packet.take(p)
+	v.drops = packet.take(p)
+	v.most_soil = packet.take(p)
+	v.dice = packet.mask(p)
+	v.most = packet.take(p)
+	v.lasts = packet.take(p)
+	v.kind = packet.number(p)
+	v.burning = packet.truth(p)
+	return v
+}
+
+struct Twister[T] {
+	name: str
+	storm: drift.ClimateStorm
+	track: parts.Track
+	way: [T]
+	vortex: parts.Vortex
+}
+
+fn twisters_of[T: real.Real](numbers: [long], zero: T) -> [Twister[T]] {
+	let p = packet.opened(numbers)
+	let out: [Twister[T]] = []
+	for _ in 0..packet.number(p) {
+		let name = packet.word(p)
+		var s = _storm(p)
+		s.clockwise = packet.truth(p)
+		s.on = packet.truth(p)
+		let track = _track(p)
+		let way: [T] = []
+		for _ in 0..3*packet.number(p) { push(way, _real(p, zero)) }
+		push(out, Twister { name, storm: s, track, way, vortex: vortex_of(p, zero) })
+	}
+	return out
+}
+
+fn _bank(p: packet.Packet) -> parts.Bank {
+	var b = parts.no_bank()
+	b.kind = packet.number(p)
+	b.x = packet.take(p)
+	b.y = packet.take(p)
+	b.z = packet.take(p)
+	b.drift_x = packet.take(p)
+	b.drift_y = packet.take(p)
+	b.drift_z = packet.take(p)
+	b.radius = packet.take(p)
+	b.height = packet.take(p)
+	b.strength = packet.take(p)
+	b.base = packet.take(p)
+	b.strokes = packet.take(p)
+	b.lights = packet.take(p)
+	b.start = packet.mask(p)
+	b.lasts = packet.take(p)
+	b.gathers = packet.take(p)
+	b.on = packet.truth(p)
+	return b
+}
+
+struct Sky[T] {
+	there: bool
+	kind: int
+	numbers: [T] // weather.NUMBERS
+	misty: bool
+	banks: [parts.Bank] // by name
+}
+
+fn _sky[T: real.Real](p: packet.Packet, zero: T) -> Sky[T] {
+	let none_there: [T] = []
+	let out = Sky { there: packet.truth(p), kind: 0, numbers: none_there, misty: false, banks: [] }
+	if !out.there { return out }
+	out.kind = packet.number(p)
+	for _ in 0..12 { push(out.numbers, _real(p, zero)) }
+	out.misty = packet.truth(p)
+	for _ in 0..packet.number(p) {
+		packet.word(p)
+		push(out.banks, _bank(p))
+	}
+	return out
+}
+
+fn sky_of[T: real.Real](numbers: [long], zero: T) -> Sky[T] = _sky(packet.opened(numbers), zero)
+
+fn fires_of[T: real.Real](numbers: [long], zero: T) -> [files.Fire[T]] {
+	let p = packet.opened(numbers)
+	let out: [files.Fire[T]] = []
+	for _ in 0..packet.number(p) {
+		let at = _three(p, zero)
+		let radius = _real(p, zero)
+		let strength = _real(p, zero)
+		push(out, files.Fire { at, radius, strength, tick: packet.take(p) })
+	}
+	return out
+}
+
+// None if the map has no PHYSIS.
+fn options_of[T: real.Real](numbers: [long], zero: T) -> nw.Options[T]? {
+	let p = packet.opened(numbers)
+	if !packet.truth(p) { return none }
+	let o = nw.options(zero)
+	let x0 = packet.number(p)
+	let z0 = packet.number(p)
+	let wide = packet.number(p)
+	let deep = packet.number(p)
+	o.grid = cells.ClimateGrid { x0, z0, wide, deep, side: packet.number(p) }
+	o.seed = packet.mask(p)
+	o.warm = _real(p, zero)
+	o.damp = _real(p, zero)
+	o.wild = packet.truth(p)
+	o.winds = packet.truth(p)
+	o.pulls = packet.truth(p)
+	o.forces = packet.truth(p)
+	o.snow = packet.truth(p)
+	if o.snow {
+		for i in 0..8 { o.snow_rules[i+1] = packet.take(p) }
+	}
+	o.storms = packet.truth(p)
+	o.tornadoes = packet.truth(p)
+	packet.take(p) // how long the weather is
+	let sky = _sky(p, zero)
+	o.air = sky.there
+	if sky.there {
+		o.sky = sky.numbers
+		o.sky_kind = sky.kind
+		o.misty = sky.misty
+	}
+	for i in 0..5 { o.wild_rules[i] = _real(p, zero) }
+	o.scar_side = packet.number(p)
+	o.chunk = packet.number(p)
+	for _ in 0..packet.number(p) {
+		let x = packet.take(p)
+		let z = packet.take(p)
+		push(o.anchors, chunks.ClimateAnchor { x, y: 0, z, radius: packet.take(p) })
+	}
+	packet.take(p) // threads
+	o.outside_snow = packet.truth(p)
+	o.flood_outside = packet.truth(p)
+	return o
+}
+
+// ---- making it ----
+
+fn spawn_field[T: real.Real](n: parts.Nature[T], f: Field) -> ecs.Entity {
+	let e = ecs_world.create(n.w.entities)
+	if f.kind==files.WIND { ecs_world.put(n.gust, e, f.gust) }
+	if f.kind==files.STORM { ecs_world.put(n.storm, e, f.storm) }
+	if f.kind==files.GRAVITY { ecs_world.put(n.pull, e, f.pull) }
+	return e
+}
+
+fn _nothing[T: real.Real](zero: T) -> Installed[T] {
+	let fires: [files.Fire[T]] = []
+	return Installed { there: false, options: nw.options(zero), fires, fields: [], tracked: false }
+}
+
+// PHYSIS for the map `book`; nothing if it has none, sets it up itself or the game already did. Everything is read before anything is made.
+// `depth`: of open water at x and z. `track`: makes the fields of a map with "trackedFields", which keep their names.
+fn install[T: real.Real](n: parts.Nature[T], book: rules_doc.Book[T], rate: long, depth: fn(T, T) -> T, track: fn([Field])) -> Installed[T]! {
+	let block = rules_doc.at(book, doc.At { row: 0 }, "physis")
+	if rules_doc.is_null(book, block) { return _nothing(n.zero) }
+	if !rules_doc.is_object(book, block) { fail("PHYSIS map 'physis' must be an object") }
+	if !_flag(book, block, "autoInstall", true)?||n.begun { return _nothing(n.zero) }
+	return install_now(n, book, rate, _flag(book, block, "trackedFields", false)?, depth, track)
+}
+
+fn _flag[T: real.Real](book: rules_doc.Book[T], block: doc.At, key: str, other: bool) -> bool! {
+	let v = rules_doc.at(book, block, key)
+	if !rules_doc.is_null(book, v)&&!rules_doc.is_truth(book, v) { fail("PHYSIS "+key+" must be boolean") }
+	return rules_doc.as_flag(book, v, other)
+}
+
+fn install_now[T: real.Real](n: parts.Nature[T], book: rules_doc.Book[T], rate: long, tracked: bool, depth: fn(T, T) -> T, track: fn([Field])) -> Installed[T]! {
+	let zero = n.zero
+	let given = options_of(files.options(book)?, zero)
+	if given==none { return _nothing(n.zero) }
+	if let o = given {
+		if n.begun { fail("PHYSIS authored fields already installed") }
+		let block = rules_doc.at(book, doc.At { row: 0 }, "physis")
+		let s = files.source(book, block.row, rate, 1)
+		let fields = fields_of(files.fields(files.source(book, block.row, 1, 0), [o.winds, o.storms, o.pulls])?)
+		let twisters = twisters_of(files.tornadoes(s)?, zero)
+		let fires = fires_of(files.ignitions(s)?, zero)
+		let sky = sky_of(files.weathers(s)?, zero)
+		if len(fires)>0&&!o.wild { fail("PHYSIS ignitions require enableDisasters") }
+		nw.begin(n, o, rate)?
+		if tracked { track(fields) } else {
+			for f in fields { spawn_field(n, f) }
+		}
+		for t in twisters { tornadoes.spawn(n, t.storm, t.track, t.way, t.vortex) }
+		for b in sky.banks { skies.add_bank(n, b)? }
+		_wet_does_not_burn(n, book, block, depth)?
+		return Installed { there: true, options: o, fires, fields, tracked }
+	}
+	return _nothing(n.zero)
+}
+
+// "noFuelOnWater": what lies below open water has nothing to burn.
+fn _wet_does_not_burn[T: real.Real](n: parts.Nature[T], book: rules_doc.Book[T], block: doc.At, depth: fn(T, T) -> T) -> int! {
+	if !_flag(book, block, "noFuelOnWater", false)?||!n.wild { return 0 }
+	let zero = n.zero
+	let side = long(n.grid.side)
+	let half = real.ratio(zero, side, 2)
+	let shallow = real.ratio(zero, 1, 5)
+	let wet: [ecs.Entity] = []
+	for e in n.list {
+		let r = ecs_world.row(n.cell, e)
+		if r<0 { continue }
+		let c = n.cell.data[r]
+		if !(depth(real.whole(zero, long(c.x)*side)+half, real.whole(zero, long(c.z)*side)+half)<shallow) { push(wet, e) }
+	}
+	for e in wet {
+		let r = ecs_world.row(n.hazard, e)
+		if r<0 { continue }
+		ecs_world.changes(n.hazard, r)
+		n.hazard.data[r].fuel = 0
+		n.hazard.data[r].fire = 0
+	}
+	return 0
+}
+
+// One tick of what a map asked for.
+fn tick[T: real.Real](n: parts.Nature[T], m: Installed[T], host: tornadoes.Host[T], rate, step: long) -> int! {
+	nw.tick(n, m.options, host, rate, step)?
+	for f in m.fires {
+		if u64(f.tick)==n.tick { tornadoes.light_fire(n, f.at, f.radius, f.strength) }
+	}
+	return 0
+}
+
+// ---- Tests: the sums were taken when some hundred random maps gave the same bytes as the C++ of engine/physis ----
+
+const _MAP = "{\"physis\":{\"grid\":{\"originX\":-3,\"originZ\":-2,\"width\":8,\"height\":7,\"cellSizeMeters\":10,\"seed\":77},\"climate\":{\"baseTemperature\":-1.5,\"baseHumidity\":0.9},\"enableDisasters\":true,\"enableStorms\":true,\"enableWindZones\":true,\"enableGravityFields\":true,\"snowpack\":{\"topology\":\"plane\",\"snowfallMmPerHour\":60000},\"windZones\":[{\"id\":\"a\",\"center\":[10,2,10],\"radiusMeters\":40,\"velocity\":[9,0,-3],\"gustAmplitude\":2}],\"storms\":[{\"id\":\"s\",\"kind\":\"Hurricane\",\"center\":[0,0,0],\"eyeRadiusMeters\":5,\"outerRadiusMeters\":60}],\"gravityFields\":[{\"id\":\"g\",\"mode\":\"Attract\",\"center\":[0,3,0],\"radiusMeters\":30,\"radialMagnitude\":4}],\"tornadoes\":[{\"id\":\"t\",\"center\":[20,20],\"path\":{\"mode\":\"wander\",\"speed\":3},\"fire\":{\"embersPerSecond\":20},\"debris\":true,\"erosion\":true}],\"ignitions\":[{\"center\":[20,20],\"radiusMeters\":12,\"strength\":0.9}],\"weather\":{\"air\":\"water\",\"banks\":[{\"id\":\"b\",\"kind\":\"Thunderstorm\",\"center\":[10,10],\"radiusMeters\":80,\"strikesPerMinute\":300}]}}}"
+
+fn _deaf(a, b: int, c, d: str) { }
+fn _made[T: real.Real](n: parts.Nature[T], map: str) -> Installed[T]! {
+	let d = doc.open(game_data.bytes_of(map))??doc.Doc { text: [], plain: [], rows: [] }
+	let book = rules_doc.Book { doc: d, one: n.zero, hears: false, tell: _deaf, given: len(d.rows) }
+	return install(n, book, 20, (x, z) => n.zero, list => _spawn_all(n, list))
+}
+fn _spawn_all[T: real.Real](n: parts.Nature[T], list: [Field]) {
+	for f in list { spawn_field(n, f) }
+}
+fn _no_things() -> [ecs.Entity] = []
+
+fn _sum_of[T: real.Real](zero: T) -> u64! {
+	let n = parts.nature(ecs_world.world(), zero)
+	let m = _made(n, _MAP)?
+	assert m.there&&len(n.gust.data)==1&&len(n.storm.data)==2&&len(n.pull.data)==1
+	let host = tornadoes.Host {
+		seconds: real.ratio(zero, 1, 20), things: _no_things, place: e => space.Three { x: zero, y: zero, z: zero }, move: (e, p) => _let_go(p), harms: false,
+		hurt: (e, amount, by) => _let_go(amount), depth: (x, z) => zero
+	}
+	for step in 0..50 { tick(n, m, host, 20, step)? }
+	var sum: u64 = 14695981039346656037
+	for p in parts.parts(n, nw.kept(m.options)) {
+		let a = archive.writer()
+		p.go(a)
+		for b in a.data { sum = (sum^u64(b))*1099511628211 }
+	}
+	return sum
+}
+fn _let_go[X](x: X) { }
+
+fn _refusal(map: str) -> str {
+	match _made(parts.nature(ecs_world.world(), real.Fix { raw: 0 }), map) {
+		ok(v) => { return v.there ? "there" : "nothing" }
+		err(e) => { return str(e) }
+	}
+}
+
+test "fifty ticks of a map with all weathers" {
+	assert _sum_of(real.Fix { raw: 0 })?==1068738227735630150
+	assert _sum_of(real.Float { v: 0.0 })?==17315618394502489282
+}
+test "maps without weather, and unsound ones" {
+	assert _refusal("{}")=="nothing"
+	assert _refusal("{\"physis\":{\"enabled\":false}}")=="nothing"
+	assert _refusal("{\"physis\":{\"grid\":{\"width\":-1}}}")=="PHYSIS grid and climate objects required"
+}

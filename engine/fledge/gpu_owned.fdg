@@ -131,6 +131,99 @@ fn count_waiting(rows: [long], device: long, out: [long]) {
 	}
 }
 
+// The same for owners in Fledge. A bundle ends with a call, only when nothing that the card still does can use it.
+struct Waiting {
+	rows: [long]
+	ends: [fn()]
+	lost, lost_bundles: int // given up with their device
+}
+
+fn _nothing() {}
+
+fn new_waiting() -> Waiting = Waiting { rows: [], ends: [], lost: 0, lost_bundles: 0 }
+
+fn _device(g: gpu.Gpu) -> long = gpu.address(g.door)
+
+// Lets go of something: it is destroyed when the card is done with all work up to now. 0 is nothing.
+fn retire(w: Waiting, g: gpu.Gpu, kind, id: int) {
+	if id==0 { return }
+	_add(w, g, kind, id, waiting_bytes(g, kind, id), _nothing)
+}
+
+fn retire_bundle(w: Waiting, g: gpu.Gpu, bytes: long, end: fn()) { _add(w, g, BUNDLE, 0, bytes, end) }
+
+fn _add(w: Waiting, g: gpu.Gpu, kind, id: int, bytes: long, end: fn()) {
+	for x in [_device(g), gpu.fence(g), long(kind), long(id), bytes] { push(w.rows, x) }
+	push(w.ends, end)
+}
+
+fn _release(w: Waiting, g: gpu.Gpu, done: long, idle: bool) -> int {
+	if len(w.ends)==0 { return 0 }
+	let out = array(len(w.ends), 0)
+	let n = release_ready(g, w.rows, _device(g), done, idle, out)
+	if n==0 { return 0 }
+	let last: [fn()] = []
+	let gone = array(len(w.ends), false)
+	for i in out[..n] {
+		gone[i] = true
+		if w.rows[i*_ROW+_KIND]==BUNDLE { push(last, w.ends[i]) }
+	}
+	_keep(w, gone)
+	for end in last { end() } // they may let go of more
+	return n
+}
+
+fn _keep(w: Waiting, gone: [bool]) {
+	let rows: [long] = []
+	let ends: [fn()] = []
+	for i in 0..len(gone) {
+		if gone[i] { continue }
+		for k in 0.._ROW { push(rows, w.rows[i*_ROW+k]) }
+		push(ends, w.ends[i])
+	}
+	w.rows = rows
+	w.ends = ends
+}
+
+// Destroys what the card is done with. If the device is lost its things are only forgotten.
+fn collect(w: Waiting, g: gpu.Gpu) -> int {
+	if !gpu.healthy(g) {
+		abandon(w, g)
+		return 0
+	}
+	let done = gpu.done_fence(g)
+	return done==0 ? 0 : _release(w, g, done, false)
+}
+
+// Only when all work that uses these things is known to be done, outside of a pass.
+fn drain(w: Waiting, g: gpu.Gpu) -> int {
+	if !gpu.healthy(g) {
+		abandon(w, g)
+		return 0
+	}
+	return _release(w, g, 0, true)
+}
+
+fn abandon(w: Waiting, g: gpu.Gpu) -> int {
+	let gone = array(len(w.ends), false)
+	var n = 0
+	for i in 0..len(gone) {
+		if w.rows[i*_ROW]!=_device(g) { continue }
+		gone[i] = true
+		n += 1
+		if w.rows[i*_ROW+_KIND]==BUNDLE { w.lost_bundles += 1 } else { w.lost += 1 }
+	}
+	_keep(w, gone)
+	return n
+}
+
+// See `count_waiting`.
+fn waiting(w: Waiting, g: gpu.Gpu) -> [long] {
+	let out: [long] = array(12, 0)
+	count_waiting(w.rows, _device(g), out)
+	return out
+}
+
 test "sums" {
 	assert sum(3, 4)==7
 	assert sum(_MOST, 1)==_MOST

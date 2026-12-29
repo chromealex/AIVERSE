@@ -1,0 +1,171 @@
+// Pictures that MARKUP reads back from the GPU for a stopped frame: what each pixel belongs to, and masks with a byte for each pixel. Nothing
+// waits: a read is begun, and later asked for its answer. The caller keeps its textures until nothing is pending.
+use gpu
+use gpu_draw as draw
+use markup_picture as pictures
+use markup_shapes as shapes
+
+const PARTLY = 0
+const SOLID_ONLY = 1
+const COMPLETE = 2
+const RUNNING = 0 // things of a running game
+const SCENE = 1 // things of a scene in Studio
+
+const _MOST_PIXELS = 8388608
+const _MOST_DRAWN = 2304000 // 1920 x 1200
+const _MOST_OWNERS = 65535
+
+// What each pixel of a frame belongs to: a number for each as four bytes, 1 for the first of `who`, 0 for no thing at all.
+struct Owned {
+	frame: [u64]
+	covers, domain: int
+	who: [u64] // world and thing of each
+	rgba: [u8]
+	depth: [f32] // may be empty
+	draws: [u32] // how often each was drawn, may be empty
+}
+
+// One read. `kind` says how the first picture is to be understood.
+struct Read {
+	g: gpu.Gpu
+	frame: [u64]
+	kind: int
+	first, second: long // tickets, 0: none
+	loose: bool // the device gives the first picture without its format
+	failed, taken: bool
+	of: Owned
+	numbers: [u32] // draws of the mask
+}
+
+const _NUMBERS = 0 // a number for each pixel, and depth if there is one
+const _DRAWN = 1 // what the renderer drew: depth, number, state; and the depth of the main picture
+const _ALPHA = 2
+const _REACTIVE = 3
+
+fn _pixels(f: [u64]) -> long = long(f[2])*long(f[3])
+
+fn _fits(g: gpu.Gpu, texture: int, f: [u64], format: int) -> bool {
+	if texture==0 { return false }
+	if let t = draw.texture_info(g, texture) {
+		return t.format==format&&t.samples==1&&u64(t.width)==f[2]&&u64(t.height)==f[3]&&(format!=draw.DEPTH||t.replays)
+	}
+	return false
+}
+
+fn _read(g: gpu.Gpu, f: [u64], kind: int, first, second: long, covers, domain: int, who: [u64], draws: [u32]) -> Read {
+	let of = Owned { frame: copy(f), covers, domain, who: copy(who), rgba: [], depth: [], draws: copy(draws) }
+	return Read { g, frame: copy(f), kind, first, second, loose: false, failed: false, taken: false, of, numbers: [] }
+}
+
+// The renderer wrote a number for each pixel into `texture`, and the depth into `depth` (0: none). None if this cannot be read.
+fn numbers(g: gpu.Gpu, f: [u64], covers: int, who: [u64], texture, depth: int) -> Read? {
+	if !shapes.frame_good(f, 0)||u64(gpu.frame(g))!=f[1]||_pixels(f)>_MOST_PIXELS||len(who)/2>_MOST_OWNERS||covers<PARTLY||covers>COMPLETE { return none }
+	for i in 0..len(who)/2 { if who[2*i]==0||who[2*i+1]&4294967295==4294967295 { return none } }
+	if !_fits(g, texture, f, draw.RGBA8)||depth!=0&&!_fits(g, depth, f, draw.DEPTH) { return none }
+	var first = gpu.read_texture(g, texture, 0, 0)
+	let loose = first==0
+	if loose { first = gpu.read_color(g, texture) }
+	if first==0 { return none }
+	let r = _read(g, f, _NUMBERS, first, 0, covers, RUNNING, who, [])
+	r.loose = loose
+	if depth!=0 {
+		r.second = gpu.read_depth(g, depth)
+		r.failed = r.second==0
+	}
+	return r
+}
+
+// The renderer wrote depth, number and state of what it drew into `texture`; `depth` is that of the main picture.
+fn drawn(g: gpu.Gpu, f: [u64], who: [u64], texture, depth: int, draws: [u32], domain: int) -> Read? {
+	let n = len(who)/2
+	if !shapes.frame_good(f, 0)||u64(gpu.frame(g))!=f[1]||_pixels(f)>_MOST_DRAWN||n==0||n>_MOST_OWNERS { return none }
+	if !_fits(g, texture, f, draw.RGBA32F)||!_fits(g, depth, f, draw.DEPTH) { return none }
+	let first = gpu.read_texture(g, texture, 0, 0)
+	if first==0 { return none }
+	let counts: [u32] = len(draws)==n ? draws : []
+	let r = _read(g, f, _DRAWN, first, gpu.read_depth(g, depth), SOLID_ONLY, domain, who, counts)
+	r.failed = r.second==0
+	return r
+}
+
+fn _mask(g: gpu.Gpu, f: [u64], kind, texture, format: int) -> Read? {
+	// Only Metal reads these between passes; elsewhere the boxes have to do.
+	if gpu.fact(g, gpu.BACKEND)!=gpu.METAL||!gpu.healthy(g)||!shapes.frame_good(f, 0)||u64(gpu.frame(g))!=f[1]||!shapes.mask_size(long(f[2]), long(f[3])) { return none }
+	if !_fits(g, texture, f, format) { return none }
+	let first = gpu.read_texture(g, texture, 0, 0)
+	if first==0 { return none }
+	return _read(g, f, kind, first, 0, PARTLY, RUNNING, [], [])
+}
+
+// How much the interface covers each pixel.
+fn interface_mask(g: gpu.Gpu, f: [u64], layer: int) -> Read? = _mask(g, f, _ALPHA, layer, draw.RGBA8_SRGB)
+
+// How much PRISMA forgets of the frames before. `draws`: rigid, animated, meshes, water, own ones.
+fn reactive_mask(g: gpu.Gpu, f: [u64], texture: int, draws: [u32]) -> Read? {
+	let r = _mask(g, f, _REACTIVE, texture, draw.RGBA8)
+	if let x = r { x.numbers = copy(draws) }
+	return r
+}
+
+fn pending(r: Read) -> bool = r.first!=0&&gpu.ready(r.g, r.first)<0||r.second!=0&&gpu.ready(r.g, r.second)<0
+
+// Nobody wants it any more.
+fn cancel(r: Read) { r.failed = true }
+
+fn _here(r: Read, ticket: long, format: int, bytes: long) -> bool {
+	let x = gpu.reading(r.g, ticket)
+	return (format<0||x.format==format)&&u64(x.width)==r.frame[2]&&u64(x.height)==r.frame[3]&&x.bytes==bytes*_pixels(r.frame)
+}
+
+fn _over(r: Read) {
+	if r.first!=0 { gpu.drop(r.g, r.first) }
+	if r.second!=0 { gpu.drop(r.g, r.second) }
+	r.first = 0
+	r.second = 0
+	r.taken = true
+}
+
+// Once, when nothing is pending: the owners, if all came and the frame is still this one.
+fn owned(r: Read, now: [u64], domain: int) -> Owned? {
+	if r.taken||pending(r)||r.kind>_DRAWN { return none }
+	let o = _owned(r, now, domain)
+	_over(r)
+	return o
+}
+
+fn _owned(r: Read, now: [u64], domain: int) -> Owned? {
+	let o = r.of
+	if r.failed||o.domain!=domain||!shapes.frames_same(now, r.frame, 0) { return none }
+	if r.second!=0&&!_here(r, r.second, -1, 4) { return none }
+	if r.kind==_NUMBERS {
+		if !_here(r, r.first, r.loose ? -1 : draw.RGBA8, 4) { return none }
+		o.rgba = gpu.take(r.g, r.first)
+		if r.second!=0 { o.depth = gpu.take_floats(r.g, r.second) }
+		r.first = 0
+		r.second = 0
+	} else {
+		if !_here(r, r.first, draw.RGBA32F, 16) { return none }
+		let from = gpu.take_floats(r.g, r.first)
+		let depth = gpu.take_floats(r.g, r.second)
+		r.first = 0
+		r.second = 0
+		o.rgba = array(len(depth)*4, 0)
+		o.depth = array(len(depth), 0.0)
+		shapes.owned(from, depth, len(o.who)/2, o.rgba, o.depth)
+	}
+	return shapes.owned_good(o.frame, now, o.domain, domain, o.covers, o.who, len(o.rgba), len(o.depth)) ? o : none
+}
+
+// The bytes of a mask, once; empty if they did not come.
+fn mask(r: Read) -> [u8] {
+	if r.taken||pending(r)||r.kind<_ALPHA { return [] }
+	var out: [u8] = []
+	if !r.failed&&_here(r, r.first, r.kind==_ALPHA ? draw.RGBA8_SRGB : draw.RGBA8, 4) {
+		let all = gpu.take(r.g, r.first)
+		r.first = 0
+		out = array(len(all)/4, 0)
+		shapes.channel(all, r.kind==_ALPHA ? 3 : 0, out)
+	}
+	_over(r)
+	return out
+}

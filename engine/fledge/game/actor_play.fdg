@@ -7,6 +7,7 @@ use game/actor_gear
 use game/actor_host as host
 use game/actor_people
 use game/actor_standing
+use game/actor_vehicles
 use game/chance
 use game/host_systems
 use game/num
@@ -57,7 +58,7 @@ fn _run(h: host.Host, what, a, b, c: int, much: long, fly: host.Shot) -> bool {
 	let t = _Turn { h, q: array(12, num.zero()), w: array(8, long(0)), near: [], things: [], clouds: [], past: array(every ? 3*p.count : 0, num.zero()), past4: array(every ? 4*p.count : 0, 0) }
 	t.w[0] = much
 	return m.run(m.Match {
-		tick: h.g.tick, c: h.whole, r: h.numbers, guns: h.guns, gun: h.gun, ladders: h.ladders, sites: h.sites, spawns: h.spawns, bots: h.bots, at: p.at,
+		tick: h.g.tick, c: h.whole, r: h.numbers, guns: h.guns, gun: h.gun, ladders: h.ladders, sites: h.sites, spawns: h.spawns, bots: h.rides.race!=none ? h.nobody : h.bots, at: p.at,
 		id4: p.id4, id1: p.id1, body: p.body, body4: p.body4, body1: p.body1, health: p.health, health1: p.health1, arms: p.arms, arms4: p.arms4, arms1: p.arms1,
 		money: p.money, keys: p.keys, keys4: p.keys4, keys1: p.keys1, act: p.act, act4: p.act4, act1: p.act1, blade: p.blade, blade4: p.blade4, blade1: p.blade1,
 		cars: host.rows_of_cars(h), car: h.cars.n, car4: h.cars.w, car1: h.cars.b, unit, unit1, units, round: h.round, round4: h.round4, round1: h.round1, state: h.state,
@@ -469,7 +470,9 @@ fn _answer(t: _Turn, kind, a, b: int) -> bool {
 		m.ASK_LOOT_GONE => host.end_thing(h, t.things[a])
 		m.ASK_SKYDIVE => return actor_standing.skydive(h, a)
 		m.ASK_STEER => actor_standing.steer(h, a)
-		m.ASK_TYPED => return false
+		m.ASK_SEAT => return actor_vehicles.interact(h, a)
+		m.ASK_MAY_FIRE => return actor_vehicles.may_fire(h, a)
+		m.ASK_TYPED => return actor_vehicles.is_typed(h, a)
 		m.ASK_FRESH => _born_again(h, a, b!=0)
 		m.ASK_NEW_ROUND => _new_round(h)
 		m.ASK_CLOUDS => {

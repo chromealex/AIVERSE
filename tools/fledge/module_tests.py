@@ -48,7 +48,7 @@ def main():
     names = sys.argv[1:] or sorted(own | (of_system if sys.platform == "linux" else set()))
     failed = False
     with tempfile.TemporaryDirectory() as folder:
-        for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *(ROOT / "engine/fledge").glob("*.c"), *tests.glob("*.fdg"), *tests.glob("*.txt")]:
+        for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *(ROOT / "engine/fledge").glob("*.c"), *tests.glob("*.fdg"), *tests.glob("*.c"), *tests.glob("*.txt")]:
             shutil.copy(path, folder)
         if of_system & set(names):
             for path in [*(ROOT / "engine/system/fledge").glob("*.fdg"), *(ROOT / "engine/system/fledge").glob("*.c"), *system.glob("*.fdg")]:

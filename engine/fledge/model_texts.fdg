@@ -1,0 +1,343 @@
+// The text of the shaders of a model for one choice of `model_choice`. engine/render/shaders/model_draw.fdg and model_shadow.fdg are translated once
+// with every part in them; lines before the text say which parts there are, and the slots of some pictures get their real numbers here.
+use drawn_model
+use model_choice
+
+// What shaders.py has made of one program.
+struct Source {
+	vertex, fragment, metal: str // an empty `metal`: not in this build
+}
+
+struct Sources {
+	whole, fine, shadow: Source
+	mesh: str // the stage of Metal that makes corners from an archive: `with_mesh`
+}
+
+// The graph of a surface that rays meet, for both languages.
+struct RayText {
+	relief, limits, size: str
+}
+
+struct Texts {
+	vertex, fragment, metal: str
+}
+
+fn _line(name: str, value: int) -> str = "#define "+name+" "+str(value)+"\n"
+
+fn _fine(c: model_choice.Choice) -> bool = !c.shadow&&(c.fine!=0||c.plate||c.side!=0||c.tile!=model_choice.Tile.None||c.ray!=0)
+
+fn tile_number(t: model_choice.Tile) -> int {
+	return match t {
+		model_choice.Tile.None => 0
+		model_choice.Tile.Centre => 1
+		model_choice.Tile.Base => 2
+		model_choice.Tile.Candidate => 3
+		model_choice.Tile.Receiver => 4
+	}
+}
+
+fn _fine_defines(c: model_choice.Choice) -> str {
+	var t = _line("NEMI_MACRO", c.fine)+_line("NEMI_MACRO_SIDE", c.side)+_line("NEMI_MACRO_OWNER", c.owner)+_line("NEMI_TILE_PASS", tile_number(c.tile))
+	if c.grains>=2 { t += _line("NEMI_MACRO_KIND", c.grains) }
+	if c.owner_grains>=2 { t += _line("NEMI_MACRO_OWNER_KIND", c.owner_grains) }
+	if c.mud { t += _line("NEMI_MACRO_SEDIMENT", 1) }
+	if c.plate { t += _line("NEMI_MACRO_SLAB", 1) }
+	if c.ray!=0 { t += _line("NEMI_MACRO_GRAPH", 1) }
+	return t
+}
+
+fn _graph_pictures(c: model_choice.Choice) -> int {
+	if let g = c.graph { return g.pictures }
+	return 0
+}
+
+fn _names(out: [str], on: bool, name: str) { if on { push(out, _line(name, 1)) } }
+
+fn _capture_name(c: model_choice.Choice) -> str {
+	return (c.fine>=2 ? "NEMI_CHECKED_" : "LUMAWEAVE_")+(c.capture==model_choice.Capture.Surface ? "SURFACE" : "MATERIAL")
+}
+
+// Which parts the shader has.
+fn defines(c: model_choice.Choice) -> str {
+	let graph = c.graph!=none
+	let light = c.page||c.points
+	let t = [_line("NEMI_INST", c.instances)]
+	_names(t, c.from_card, "GPU_INSTANCE_BUFFER")
+	if c.from_card&&c.fine!=0 { push(t, _line("NEMI_MACRO_GPU_ICB_MODE", c.fine)) }
+	_names(t, c.unlit, "NEMI_OPAQUE_UNLIT")
+	_names(t, c.one_tap, "NEMI_MOBILE_SINGLE_COMPARE")
+	_names(t, c.joints, "SKINNED")
+	_names(t, c.baked, "BAKED")
+	_names(t, c.shapes, "MORPH")
+	_names(t, c.bumps, "NORMALMAP")
+	_names(t, c.sky, "NEMI_MODEL_ENVIRONMENT")
+	if c.rooms_at>=0 { push(t, _line("NEMI_REFLECTION_PROBES", 1)+_line("REFLECTION_PROBE_SLOT", c.rooms_at)) }
+	_names(t, c.mask, "ALPHAMASK")
+	_names(t, c.cover, "VIRTUAL_ALPHA_MASK")
+	_names(t, c.pages>0, "NEMI_MODEL_VT")
+	if graph&&c.graph_in_table { push(t, _line("NEMI_SG_ICB_GRAPH", 1)+_line("NEMI_SG_TEXTURE_COUNT", _graph_pictures(c))) }
+	_names(t, c.looks, "MATERIAL_PALETTE")
+	_names(t, c.palette, "MATERIAL_INSTANCE_PALETTE")
+	_names(t, c.fades, "LODFADE")
+	_names(t, c.outline, "OUTLINE")
+	_names(t, c.selected, "SELECTION_MASK")
+	_names(t, c.calls, "DRAW_CALL_VIEW")
+	_names(t, c.capture!=model_choice.Capture.None, _capture_name(c))
+	if c.view!=0||!c.shadow { push(t, _line("STUDIO_DEBUG_VIEW", c.view)) }
+	_names(t, c.page, "LIGHTMAP")
+	_names(t, c.points, "PROBES")
+	_names(t, c.around, "DYNAMIC_GI")
+	if light { push(t, _line("NEMI_GIQ", c.coarse_light ? 1 : 2)) }
+	push(t, _line("NEMI_Q", c.quality))
+	if c.joints||c.baked { push(t, _line("NEMI_BONES", c.joints ? 240 : 20)) }
+	if c.shadow {
+		_names(t, graph, "NEMI_VERTEX_GRAPH")
+		_names(t, graph, "NEMI_GRAPH")
+		return join(t, "")
+	}
+	push(t, _line("NEMI_SURFACES", c.extra))
+	if !light { push(t, _line("NEMI_GIQ", 0)) }
+	if c.looks&&!c.joints&&!c.baked { push(t, _line("NEMI_BONES", 128)) }
+	_names(t, !c.inside&&!graph&&c.pages==0&&!light, "NEMI_ORDINARY")
+	_names(t, c.old_pose, "NEMI_OLD_POSE")
+	_names(t, c.inside, "NEMI_SUBSURFACE")
+	_names(t, c.pages==2, "NEMI_MODEL_VT_LEVELS")
+	_names(t, graph&&!c.graph_points_only, "NEMI_GRAPH")
+	// Metal takes no picture of a graph of vertices in draws that the card makes itself.
+	_names(t, graph&&!c.graph_in_table, "NEMI_VERTEX_GRAPH")
+	_names(t, c.sun, "NEMI_SUN_PAGES")
+	_names(t, c.sun_split, "NEMI_SUN_PAGES_SPLIT")
+	_names(t, c.lamps, "NEMI_PAGE_LAMPS")
+	if _fine(c) { push(t, _fine_defines(c)) }
+	return join(t, "")
+}
+
+// ---- Slots
+
+fn _moved(text: str, metal: bool, from, to: int) -> str {
+	if !metal { return replace(text, $"tex{from}", $"tex{to}") }
+	let a = replace(text, $"[[texture({from})]]", $"[[texture({to})]]")
+	let b = replace(a, $"[[sampler({from})]]", $"[[sampler({to})]]")
+	return replace(b, $"[[id({2*from})]]", $"[[id({2*to})]]")
+}
+
+fn _moved_block(text: str, metal: bool, from, to: int) -> str {
+	return metal ? replace(text, $"[[buffer({from+1})]]", $"[[buffer({to+1})]]") : replace(text, $"uniform U{from} "+"{", $"uniform U{to} "+"{")
+}
+
+fn _placed(text: str, metal: bool, c: model_choice.Choice) -> str {
+	var t = text
+	let fine = _fine(c)
+	if c.pages>0 {
+		t = _moved_block(_moved(_moved(t, metal, 41, c.pages_at), metal, 42, c.pages_at+1), metal, 41, 6)
+	}
+	if c.around { t = _moved_block(_moved(t, metal, 43, c.around_at), metal, 43, c.pages>0||c.fine!=0 ? 7 : 6) }
+	if c.rooms_at>=0 { t = _moved(t, metal, 44, c.rooms_at) }
+	if fine {
+		t = _moved(_moved_block(t, metal, 45, 6), metal, 45, 13)
+		t = _moved_block(_moved_block(t, metal, 46, 6), metal, 47, 4)
+		t = _moved(_moved(t, metal, 47, 7), metal, 48, 15)
+		t = _moved_block(t, metal, 49, 7)
+	}
+	if c.tile!=model_choice.Tile.Centre { return t }
+	return metal ? replace(t, "[[color(1)]]", "[[color(0)]]") : replace(t, "layout(location = 1) out", "layout(location = 0) out")
+}
+
+// ---- Graphs
+
+// Metal has 16 samplers that a draw binds; pictures after them repeat and are smooth.
+const _SAMPLERS = 16
+
+fn _picture_macros(count: int, metal: bool, first: int, fragment: bool) -> str {
+	var out = ""
+	for i in 0..count {
+		let t = $"tex{first+i}"
+		let s = $"{t}.sample(s{first+i},uv"
+		if fragment {
+			out += $"#define SG_TEXTURE{i}(uv) "+(metal ? s+")" : $"texture({t},uv)")+"\n"
+			out += $"#define SG_TEXTURE_GRAD{i}(uv,dx,dy) "+(metal ? s+",gradient2d(dx,dy))" : $"textureGrad({t},uv,dx,dy)")+"\n"
+		}
+		out += $"#define SG_TEXTURE_LOD{i}(uv,lod) "+(metal ? s+",level(lod))" : $"textureLod({t},uv,lod)")+"\n"
+		out += $"#define SG_PICTURE{i} {t}\n"
+		// Without a filter.
+		out += $"#define SG_TEXEL{i}(x,y) "+(metal ? $"{t}.read(uint2(uint(x),uint(y)))" : $"texelFetch({t},ivec2(x,y),0)")+"\n"
+	}
+	return out
+}
+
+fn _put(text: str, at: int, more: str) -> str = text[0..at]+more+text[at..len(text)]
+
+fn _instead(text, mark, by: str) -> str {
+	let at = find(text, mark)
+	assert at>=0
+	return text[0..at]+by+text[at+len(mark)..len(text)]
+}
+
+fn _find_from(text, what: str, from: int) -> int {
+	let at = find(text[from..len(text)], what)
+	return at<0 ? at : at+from
+}
+
+// The pictures of a graph in the entry point of Metal. Draws that the card makes take them from one table.
+fn _metal_pictures(text: str, fragment: bool, count, first: int) -> str {
+	let entry = find(text, fragment ? "\nfragment " : "\nvertex ")
+	assert entry>=0
+	let end = _find_from(text, ") "+"{", entry)
+	assert end>=0
+	var taken = ""
+	var held = ""
+	var given = ""
+	for i in first..first+count {
+		taken += $", texture2d<float> tex{i} [[texture({i})]]"+(i<_SAMPLERS ? $", sampler s{i} [[sampler({i})]]" : "")
+		held += $"    texture2d<float> tex{i} [[id({2*i})]];\n"
+		given += $"    texture2d<float> tex{i} = table.tex{i};\n"
+		if i<_SAMPLERS {
+			held += $"    sampler s{i} [[id({2*i+1})]];\n"
+			given += $"    sampler s{i} = table.s{i};\n"
+		}
+	}
+	let table = "/*table*/\n"
+	let mark = "/*taken*/\n"
+	if !fragment||count==0||find(text, table)<0 { return _put(text, end, taken) }
+	let t = _put(text, end, "\n#if !defined(NEMI_ICB_PBR)\n    "+taken+"\n#endif\n")
+	return _instead(_instead(t, mark, mark+given), table, table+held)
+}
+
+// Puts `code` where the text has a place for it, and what it needs around it.
+fn _with_graph(text: str, metal, fragment: bool, g: drawn_model.Graph, code: drawn_model.Code, first: int, lines: str) -> str {
+	if text=="" { return text }
+	var t = _instead(text, fragment ? "/*fragment_graph*/" : "/*vertex_graph*/", "\n"+_picture_macros(g.pictures, metal, first, fragment)+lines)
+	let functions = metal ? code.functions_metal : code.functions_gl
+	// Both graphs of a model may use the same ones.
+	let more = functions==""||contains(t, functions) ? "" : functions
+	var before = ""
+	for i in first..first+g.pictures {
+		if !metal { before += $"uniform sampler2D tex{i};\n" }
+		let s = $"constexpr sampler s{i}(coord::normalized, address::repeat, filter::linear, mip_filter::linear);\n"
+		if metal&&i>=_SAMPLERS&&!contains(t, s) { before += s }
+	}
+	return before+more+(metal ? _metal_pictures(t, fragment, g.pictures, first) : t)
+}
+
+fn _vertex_graph(text: str, metal: bool, g: drawn_model.Graph, code: drawn_model.Code, first: int) -> str {
+	var lines = metal ? code.point_metal : code.point_gl
+	if has(code.gives, "vertexOffset") { lines += "sg_at.xyz += "+code.gives["vertexOffset"]+".xyz;\n" }
+	if has(code.gives, "vertexNormal") { lines += "sg_turn = "+code.gives["vertexNormal"]+".xyz;\n" }
+	return _with_graph(text, metal, false, g, code, first, lines)
+}
+
+// How a node reads the picture that comes in pages: as the shader does for its own colour.
+fn _page_sample(metal, levels: bool) -> str {
+	let how = metal ? "pages_how" : "u41"
+	let from = metal ? "atlas,base_sampler,atlas_table" : "tex41,tex42"
+	let other = metal ? "base_map.sample(base_sampler,(uv))" : "texture(tex1,(uv))"
+	let first = $"({from},(uv),int({how}[0].x),{how}[0].y,{other},"
+	let modes = (metal ? "int2" : "ivec2")+$"({how}[0].zw))"
+	if !levels { return "colour_at"+first+modes }
+	let x = metal ? "dfdx(uv)" : "dFdx(uv)"
+	let y = metal ? "dfdy(uv)" : "dFdy(uv)"
+	return "along_pixel"+first+$"{x},{y},{how}[1].xy,{how}[1].w,int({how}[1].z),int({how}[2].x),"+modes
+}
+
+struct _Given { name, before, after: str }
+
+fn _outputs(metal, inside: bool) -> [_Given] {
+	let v4 = metal ? "float4" : "vec4"
+	let v2 = metal ? "float2" : "vec2"
+	let all = [_Given { name: "roughness", before: "sg_given.x=1.0;sg_surface.x=", after: ".r;" },
+		_Given { name: "metallic", before: "sg_given.y=1.0;sg_surface.y=", after: ".r;" },
+		_Given { name: "occlusion", before: "sg_given.z=1.0;sg_surface.z=", after: ".r;" },
+		_Given { name: "emission", before: "sg_emission="+v4+"(", after: ".rgb,1.0);" }, _Given { name: "normal", before: "sg_n="+v4+"(", after: ".xyz,1.0);" }]
+	if inside {
+		push(all, _Given { name: "subsurfaceColor", before: "sg_under="+v4+"(", after: ".rgb,1.0);" })
+		push(all, _Given { name: "thickness", before: "sg_depth.xy="+v2+"(", after: ".r,1.0);" })
+		push(all, _Given { name: "transmission", before: "sg_depth.zw="+v2+"(", after: ".r,1.0);" })
+	}
+	return all
+}
+
+fn _colour_graph(text: str, metal: bool, g: drawn_model.Graph, code: drawn_model.Code, c: model_choice.Choice) -> str {
+	let own = metal ? "base_map.sample(base_sampler,uv)" : "texture(tex1,uv)"
+	var lines = "#define SG_SAMPLE(uv) "+own+"\n"
+	if g.paged { lines += "#define SG_SAMPLE_VIRTUAL(uv) "+(c.pages>0 ? _page_sample(metal, c.pages==2) : "SG_SAMPLE(uv)")+"\n" }
+	lines += (metal ? code.metal : code.gl)+"sg_base="+code.gives["color"]+";\n"
+	for o in _outputs(metal, c.inside) { if has(code.gives, o.name) { lines += o.before+code.gives[o.name]+o.after+"\n" } }
+	if g.paged { lines += "#undef SG_SAMPLE_VIRTUAL\n" }
+	return _with_graph(text, metal, true, g, code, c.graph_at, lines+"#undef SG_SAMPLE\n")
+}
+
+// A shadow needs only whether the point is there.
+fn _shadow_graph(text: str, metal: bool, g: drawn_model.Graph, code: drawn_model.Code, first: int) -> str {
+	var lines = "#define SG_SAMPLE(uv) "+(metal ? "base.sample(base_sampler,uv)" : "texture(tex1,uv)")+"\n"
+	if g.paged { lines += "#define SG_SAMPLE_VIRTUAL(uv) SG_SAMPLE(uv)\n" }
+	lines += (metal ? code.metal : code.gl)+"sg_base="+code.gives["color"]+";\n#undef SG_SAMPLE\n"
+	return _with_graph(text, metal, true, g, code, first, lines)
+}
+
+// ---- All of it
+
+fn _with_ray(text: str, r: RayText) -> str {
+	return _instead(_instead(_instead(text, "/*relief*/", r.relief), "/*relief_limits*/", r.limits), "/*relief_size*/", r.size)
+}
+
+// The backend knows by these lines what its own draws can use.
+fn _metal_first(c: model_choice.Choice) -> str {
+	if c.shadow { return "" }
+	var t = "#define NEMI_MODEL_SSR 1\n"
+	if c.extra!=0 { t += "#define NEMI_SURFACE_GBUFFER 1\n" }
+	if _fine(c)&&c.fine>=3 { t += "#define NEMI_MACRO_MDI_HEIGHT 1\n" }
+	if _fine(c)&&c.tile==model_choice.Tile.Receiver { t += "#define NEMI_MACRO_NATIVE_RECEIVER_ICB 1\n" }
+	return t
+}
+
+fn _fragment(text: str, metal: bool, c: model_choice.Choice, ray: RayText?) -> str {
+	var t = text
+	if let g = c.graph {
+		if let code = g.code {
+			if c.shadow { return _shadow_graph(t, metal, g, code, c.graph_at) }
+			if !c.graph_points_only { t = _colour_graph(t, metal, g, code, c) }
+		}
+	}
+	if c.shadow { return t }
+	if c.ray!=0 { if let r = ray { t = _with_ray(t, r) } }
+	return _placed(t, metal, c)
+}
+
+fn _vertex(text: str, metal: bool, c: model_choice.Choice) -> str {
+	if c.graph_in_table { return text }
+	if let g = c.graph { if let code = g.code { return _vertex_graph(text, metal, g, code, c.graph_at) } }
+	return text
+}
+
+// `metal`: also the text for Metal, if the build has one.
+fn texts(s: Sources, c: model_choice.Choice, ray_gl, ray_metal: RayText?, metal: bool) -> Texts {
+	let from = c.shadow ? s.shadow : _fine(c) ? s.fine : s.whole
+	let first = defines(c)
+	let vertex = _vertex(first+from.vertex, false, c)
+	let whole = metal&&from.metal!="" ? _fragment(_vertex(_metal_first(c)+first+from.metal, true, c), true, c, ray_metal) : ""
+	return Texts { vertex: _fine(c)&&c.tile!=model_choice.Tile.None ? _moved_block(vertex, false, 49, 7) : vertex,
+		fragment: _fragment(first+from.fragment, false, c, ray_gl), metal: whole }
+}
+
+// A stage of Metal that makes the corners of a rigid model from groups of triangles. It is only right for a program with nothing else in it.
+fn takes_mesh(c: model_choice.Choice) -> bool {
+	return !c.shadow&&(c.instances==1||!c.fades)&&!c.from_card&&!c.joints&&!c.baked&&!c.shapes&&!c.page&&!c.points&&!c.looks&&!c.outline&&!c.selected&&
+		c.capture==model_choice.Capture.None&&c.extra==0&&!_fine(c)&&c.graph==none&&c.pages==0&&!c.inside&&!c.sun&&!c.lamps
+}
+
+fn _last(text, what: str, before: int) -> int {
+	var i = before-1
+	while i>=0&&text[i..i+len(what)]!=what { i-- }
+	return i
+}
+
+fn with_mesh(s: Sources, metal: str) -> str {
+	// The structs of the text have numbers in their names.
+	var names = ""
+	for name in ["Instance", "Material"] {
+		let at = find(metal, $"_{name} "+"{")
+		assert at>=0
+		names += $"using Model{name} = {metal[_last(metal, " ", at)+1..at]}_{name};\n"
+	}
+	return metal+"\n"+names+s.mesh
+}

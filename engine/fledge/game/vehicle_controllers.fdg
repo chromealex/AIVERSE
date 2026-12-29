@@ -715,7 +715,7 @@ fn _curves(numbers: [num.Num], c: [VehicleCurvePoint]) {
 	}
 }
 // A vehicle as the rows of engine/fledge/vehicle.fdg: its kind, or -1 for lists that are too long.
-fn _car_rows(d: VehicleControllerDef, numbers: [num.Num], counts: [int]) -> int {
+fn car_rows(d: VehicleControllerDef, numbers: [num.Num], counts: [int]) -> int {
 	if d.kind==VehicleKind.Tracked {
 		let c = d.tracked
 		for v in [c.mass, c.gravity, c.max_speed, c.reverse_speed, c.acceleration, c.braking, c.track_width, c.lateral_grip, c.drag, c.pivot_speed] { push(numbers, v) }
@@ -756,7 +756,7 @@ fn _car_rows(d: VehicleControllerDef, numbers: [num.Num], counts: [int]) -> int 
 fn step_vehicle(d: VehicleControllerDef, s: VehicleState, tick: long, dt: num.Num, in_: VehicleInput, k: VehicleContacts, p: VehiclePerformance) -> VehicleStepResult? {
 	let numbers: [num.Num] = []
 	let counts: [int] = []
-	let kind = _car_rows(d, numbers, counts)
+	let kind = car_rows(d, numbers, counts)
 	if kind<0||len(k.wheels)>16 { return none }
 	let wheels: [num.Num] = []
 	let touch: [int] = []

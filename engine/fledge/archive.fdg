@@ -52,8 +52,10 @@ fn signed(a: Archive, v, bytes: int) -> int {
 	return int(x>=top ? x-top-top : x)
 }
 
+// Zero with a minus is written as plain zero, as the C++ archive does.
 fn number[T: real.Real](a: Archive, v: T) -> T {
-	let x = wide(a, a.writing ? real.bits(v) : 0, 8)
+	let zero = real.whole(v, 0)
+	let x = wide(a, a.writing ? real.bits(v==zero ? zero : v) : 0, 8)
 	if a.writing { return v }
 	return a.from_steps ? real.from_steps(v, x) : real.held(v, x)
 }
@@ -145,4 +147,7 @@ test "broken bytes" {
 	let f = reader([0, 0, 1, 0, 0, 0, 0, 0])
 	f.from_steps = true
 	assert number(f, real.Float { v: 0.0 }).v==1.0
+	let w = writer()
+	number(w, real.Float { v: -0.0 })
+	assert w.data[7]==0
 }
