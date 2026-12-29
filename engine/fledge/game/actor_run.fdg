@@ -3,6 +3,8 @@
 use archive
 use game/actor
 use game/actor_save
+use game/actor_region_archive as regions
+use game/persistent_ecs
 use game/archive as game_archive
 use game/crossing
 use game/digest
@@ -33,11 +35,11 @@ fn may_wait(c: command.Command, players: int) -> bool {
 // A standalone actor match. The keeper has its own durable world format.
 // The ordinary single-file save uses the same Run envelope as other games.
 fn standalone(r: run.Run, h: host.Host) -> ! {
-	if h.regions!=none { fail("actor region ownership needs the native persistent ECS schemas") }
+	regions.register(r.parts, h)
 	join(r, h)
 	r.module = run.MatchModule {
 		hash: s => _hash(h, s), result: () => h.state[1],
-		keep: words => _keep(h, words), restore: row => _restore(h, row)
+		keep: words => _keep(r, h, words), restore: row => _restore(r, h, row)
 	}
 	r.module_archive = run.ModuleArchive { minimum: () => long(actor.least_version(h)), through: a => _through(h, a) }
 }
@@ -57,13 +59,22 @@ fn _through(h: host.Host, a: game_archive.Archive) -> bool {
 	return a.ok
 }
 
-fn _keep(h: host.Host, words: [long]) {
+fn _keep(r: run.Run, h: host.Host, words: [long]) {
 	let a = archive.writer()
 	if !actor_save.save(h, a, true) { pairs.stop("actor: invalid snapshot") }
 	crossing.give_str(words, str(a.data))
+	if h.regions!=none {
+		let parts = game_archive.writer()
+		if persistent_ecs.through(r.parts, parts, none)!="" { pairs.stop("actor: invalid region snapshot") }
+		crossing.give_str(words, str(parts.data))
+	}
 }
 
-fn _restore(h: host.Host, row: crossing.Row) {
+fn _restore(r: run.Run, h: host.Host, row: crossing.Row) {
 	let bytes = match_bytes.letters(crossing.take_str(row))
 	if !actor_save.load(h, archive.reader(bytes), true) { pairs.stop("actor: invalid snapshot") }
+	if h.regions!=none {
+		let parts = game_archive.reader(match_bytes.letters(crossing.take_str(row)))
+		if persistent_ecs.through(r.parts, parts, none)!="" { pairs.stop("actor: invalid region snapshot") }
+	}
 }

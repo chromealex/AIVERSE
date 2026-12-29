@@ -58,7 +58,23 @@ struct Sleeper {
 	car: host.Cars?
 }
 
+// Dense component order in a native save. Only the standalone archive needs this.
+// Each entry is a packed entity handle. Values still live in ties and asleep.
+struct Layout { stable, dormant: [u64] }
+
+fn _drop_row(rows: [u64], who: u64) {
+	let i = pairs.place_where(rows, x => x==who)
+	if i==len(rows) { return }
+	let last = pop(rows)
+	if i<len(rows) { rows[i] = last }
+}
+
+fn retired(h: host.Host, e: pools.Entity) {
+	if let r = h.regions { if let order = r.layout { _drop_row(order.stable, pools.packed(e)) } }
+}
+
 struct Regions {
+	layout: Layout?
 	b: owners.Book
 	ties: [owners.OwnedPair] // the handle of each thing and its id, in order of handles
 	marks: {u64: int} // by handle and one more
@@ -83,7 +99,7 @@ const TOLD_LAID = 5
 const _TOLD = 6
 
 fn _new(radius, budget: int) -> Regions = Regions {
-	b: region_ledger.empty(), ties: [], marks: {}, acknowledged: 0, moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
+	layout: none, b: region_ledger.empty(), ties: [], marks: {}, acknowledged: 0, moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
 }
 
 fn blank(r: Regions) -> Regions = _new(r.radius, r.budget)
@@ -246,6 +262,7 @@ fn _sync(h: host.Host, r: Regions) {
 	let wrong = owners.reconcile(r.b, now, ties, r.ties, lost, marks, rides, members, riders, seats, before, 0, i => _there(h, pools.unpacked(rides[i].who)), told)
 	if wrong!=owners.OK { pairs.stop("regionOwnership: the book does not fit the match ("+str(wrong)+")") }
 	r.ties = ties
+	if let order = r.layout { for t in now { if t.rank!=0 { push(order.stable, t.who) } } }
 	r.acknowledged += u64(len(r.marks))
 	r.marks = {}
 	book.sweep(r.b.rows, r.b.notes, r.b.book)
@@ -315,6 +332,7 @@ fn _wake(h: host.Host, r: Regions, at: rest.OwnedPlace) {
 			continue
 		}
 		if s.x!=o.x||s.y!=o.y||s.z!=o.z||s.revision!=o.revision { pairs.stop("regionOwnership.residency: what sleeps has another owner") }
+		if let order = r.layout { _drop_row(order.dormant, pools.packed(s.who)) }
 		if let t = s.thing { pools.put(h.things, s.who, t) }
 		if let c = s.car { host.bring_car(h, c) }
 	}
@@ -323,6 +341,11 @@ fn _wake(h: host.Host, r: Regions, at: rest.OwnedPlace) {
 
 fn _lay_down(h: host.Host, r: Regions, at: rest.OwnedPlace, all: [u64]) {
 	let who = all[at.first..at.first+at.count]
+	if let order = r.layout {
+		let rows = who[..]
+		sort_by(rows, x => id_of(r, pools.unpacked(x)))
+		for x in rows { push(order.dormant, x) }
+	}
 	for one in who {
 		let e = pools.unpacked(one)
 		let id = id_of(r, e)

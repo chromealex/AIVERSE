@@ -206,12 +206,14 @@ fn lay(h: Host, t: Lying) {
 
 fn end_shot(h: Host, e: pools.Entity) {
 	pools.drop(h.shots, e)
+	actor_regions.retired(h, e)
 	pools.gone(h.g.living, e)
 }
 
 fn end_thing(h: Host, e: pools.Entity) {
 	actor_regions.mark(h, e, actor_regions.RETIRED)
 	pools.drop(h.things, e)
+	actor_regions.retired(h, e)
 	pools.gone(h.g.living, e)
 }
 
