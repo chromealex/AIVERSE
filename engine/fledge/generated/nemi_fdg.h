@@ -14326,6 +14326,15 @@ FL_STATIC_ASSERT(offsetof(SmartPlace, slot) == 0);
 FL_STATIC_ASSERT(offsetof(SmartPlace, thing) == 8);
 FL_STATIC_ASSERT(offsetof(SmartPlace, action) == 16);
 FL_STATIC_ASSERT(offsetof(SmartPlace, sample) == 24);
+typedef struct CrowdRoute { int64_t radius; int32_t first; int32_t many; int32_t cursor; uint32_t tick; bool goes; } CrowdRoute; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(CrowdRoute) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(CrowdRoute) == 8);
+FL_STATIC_ASSERT(offsetof(CrowdRoute, radius) == 0);
+FL_STATIC_ASSERT(offsetof(CrowdRoute, first) == 8);
+FL_STATIC_ASSERT(offsetof(CrowdRoute, many) == 12);
+FL_STATIC_ASSERT(offsetof(CrowdRoute, cursor) == 16);
+FL_STATIC_ASSERT(offsetof(CrowdRoute, tick) == 20);
+FL_STATIC_ASSERT(offsetof(CrowdRoute, goes) == 24);
 typedef struct ui_patch_Rect { int32_t x; int32_t y; int32_t w; int32_t h; } ui_patch_Rect; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(ui_patch_Rect) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(ui_patch_Rect) == 4);
@@ -18895,6 +18904,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_int_int__void) == FL_ALIGNOF(void *));
 typedef struct { int64_t (*fn)(void *ctx, int64_t); void *ctx; } fl_fn_long__long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long__long) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_int_int_int__long
+#define FL_TYPE_fl_fn_int_int_int__long
+typedef struct { int64_t (*fn)(void *ctx, int32_t, int32_t, int32_t); void *ctx; } fl_fn_int_int_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int__long) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_MatchSide
 #define FL_TYPE_fl_arr_MatchSide
 typedef struct { MatchSide *ptr; int64_t len; } fl_arr_MatchSide;
@@ -23285,6 +23299,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TreatyOffer) == FL_ALIGNOF(int64_t));
 typedef struct { SmartPlace *ptr; int64_t len; } fl_arr_SmartPlace;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SmartPlace) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_CrowdRoute
+#define FL_TYPE_fl_arr_CrowdRoute
+typedef struct { CrowdRoute *ptr; int64_t len; } fl_arr_CrowdRoute;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CrowdRoute) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Cell
 #define FL_TYPE_fl_arr_Cell
 typedef struct { Cell *ptr; int64_t len; } fl_arr_Cell;
@@ -25131,6 +25150,33 @@ int64_t nemi_fdg_task_heights(int64_t x, int64_t z, int32_t metres, int32_t step
 void nemi_fdg_task_box(int64_t x, int64_t z, int32_t metres, int32_t low, int32_t high, fl_arr_long origin, fl_arr_f32 a6);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_long nemi_fdg_task_changes(fl_arr_long kept, fl_arr_long more);
+void nemi_fdg_walker_step(fl_arr_long w, fl_fn_int_int_int__long ask);
+void nemi_fdg_rider_step(fl_arr_long w, fl_fn_int_int_int__long ask);
+bool nemi_fdg_walker_at(fl_arr_Fix here, fl_arr_Fix place, fl_arr_Fix slack);
+bool nemi_fdg_walker_at_float(fl_arr_Float here, fl_arr_Float place, fl_arr_Float slack);
+int32_t nemi_fdg_link_news(uint64_t latest, uint64_t number, int32_t waiting, int32_t owners, bool alike);
+int32_t nemi_fdg_link_tell(int32_t waiting, int32_t ready, fl_fn_int__bool take);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_link_joined(int32_t rooms, fl_arr_int ends, fl_arr_u8 open);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_link_changed(fl_arr_int before, fl_arr_int after, int32_t rooms);
+bool nemi_fdg_link_reaches(fl_arr_int near, int32_t rooms, int32_t from, int32_t to);
+int32_t nemi_fdg_link_cells(int64_t x0, int64_t z0, int64_t x1, int64_t z1, int32_t wide, int32_t deep, int64_t most, fl_arr_int a7);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_link_shown(fl_arr_int some, fl_arr_int blocks, int32_t wide, int32_t deep, int32_t block);
+bool nemi_fdg_house_grid_fits(int32_t wide, int32_t deep, int32_t tile, int64_t spans, fl_arr_Fix n);
+bool nemi_fdg_house_grid_fits_float(int32_t wide, int32_t deep, int32_t tile, int64_t spans, fl_arr_Float n);
+int32_t nemi_fdg_house_stands(fl_arr_Fix cell, fl_arr_Fix boxes, fl_arr_u8 carries, fl_arr_Fix a3);
+int32_t nemi_fdg_house_stands_float(fl_arr_Float cell, fl_arr_Float boxes, fl_arr_u8 carries, fl_arr_Float a3);
+int32_t nemi_fdg_house_breaks(int32_t part);
+void nemi_fdg_house_pieces(fl_arr_u8 parts, fl_arr_f32 from, fl_arr_Fix n, fl_arr_int w);
+void nemi_fdg_house_pieces_float(fl_arr_u8 parts, fl_arr_f32 from, fl_arr_Float n, fl_arr_int w);
+void nemi_fdg_house_stays(fl_arr_Fix boxes, fl_arr_Fix near, fl_arr_u8 kinds, fl_arr_u8 marks);
+void nemi_fdg_house_stays_float(fl_arr_Float boxes, fl_arr_Float near, fl_arr_u8 kinds, fl_arr_u8 marks);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_f32 nemi_fdg_cabin_boxes(float w, float d, float thick, float room);
+float nemi_fdg_cabin_room(fl_arr_long floors, float thick);
+bool nemi_fdg_moved_corners(fl_arr_u32 corners, int64_t base, int64_t points);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_match_lost(MatchRules r, fl_arr_MatchSide sides, fl_arr_Fix tickets);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -30394,6 +30440,39 @@ fl_arr_long nemi_fdg_smart_ranked(fl_arr_SmartPlace places, MindWish q, int64_t 
 fl_arr_str nemi_fdg_boss_fight(int64_t id, fl_arr_long phases, fl_arr_long attacks, fl_arr_Fix ranges, fl_arr_long waves, fl_arr_Fix rings, fl_arr_long rage, bool there, fl_arr_long heads, fl_arr_Fix areas, fl_arr_long blows, fl_arr_long burdens, fl_arr_long statuses, fl_arr_long ways, fl_arr_Fix rules, fl_arr_long c, fl_arr_Fix n, int64_t seed, fl_arr_long a18);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_boss_fight_float(int64_t id, fl_arr_long phases, fl_arr_long attacks, fl_arr_Float ranges, fl_arr_long waves, fl_arr_Float rings, fl_arr_long rage, bool there, fl_arr_long heads, fl_arr_Float areas, fl_arr_long blows, fl_arr_long burdens, fl_arr_long statuses, fl_arr_long ways, fl_arr_Float rules, fl_arr_long c, fl_arr_Float n, int64_t seed, fl_arr_long a18);
+int32_t nemi_fdg_site_hold(fl_arr_Fix pull, fl_arr_Fix outward, Fix clearance, fl_arr_Fix rules, fl_arr_Fix a4);
+bool nemi_fdg_site_column(fl_arr_Fix frame, Fix radius, int64_t wide, int64_t cell, int64_t x, fl_arr_Fix a5);
+bool nemi_fdg_site_fits(fl_arr_Fix frame, Fix radius, int64_t wide, int64_t cell, int64_t deep, fl_arr_Fix a5);
+void nemi_fdg_site_corners(fl_arr_Fix frame, Fix radius, int64_t wide, int64_t cell, int64_t deep, int64_t x, fl_arr_Fix a6);
+Fix nemi_fdg_site_top(int64_t clearance, int64_t below, int64_t cell, int64_t mass, int64_t capacity);
+bool nemi_fdg_site_face(fl_arr_Fix v, fl_arr_Fix outward, fl_arr_Fix normal);
+int32_t nemi_fdg_site_source(fl_arr_Fix place, fl_arr_Fix middle, Fix radius, fl_arr_long ids, fl_arr_Fix sources);
+int64_t nemi_fdg_site_shade(int64_t radius, Fix far, bool tree, bool above);
+bool nemi_fdg_site_lands(fl_arr_Fix frame, Fix radius, int64_t east, int64_t south, fl_arr_Fix a4);
+void nemi_fdg_site_leans(fl_arr_Fix pull, fl_arr_Fix frame, fl_arr_long a2);
+bool nemi_fdg_site_trunk(fl_arr_Fix up, fl_arr_Fix heading, fl_arr_Fix a2);
+int32_t nemi_fdg_site_hold_float(fl_arr_Float pull, fl_arr_Float outward, Float clearance, fl_arr_Float rules, fl_arr_Float a4);
+bool nemi_fdg_site_column_float(fl_arr_Float frame, Float radius, int64_t wide, int64_t cell, int64_t x, fl_arr_Float a5);
+bool nemi_fdg_site_fits_float(fl_arr_Float frame, Float radius, int64_t wide, int64_t cell, int64_t deep, fl_arr_Float a5);
+void nemi_fdg_site_corners_float(fl_arr_Float frame, Float radius, int64_t wide, int64_t cell, int64_t deep, int64_t x, fl_arr_Float a6);
+Float nemi_fdg_site_top_float(int64_t clearance, int64_t below, int64_t cell, int64_t mass, int64_t capacity);
+bool nemi_fdg_site_face_float(fl_arr_Float v, fl_arr_Float outward, fl_arr_Float normal);
+int32_t nemi_fdg_site_source_float(fl_arr_Float place, fl_arr_Float middle, Float radius, fl_arr_long ids, fl_arr_Float sources);
+int64_t nemi_fdg_site_shade_float(int64_t radius, Float far, bool tree, bool above);
+bool nemi_fdg_site_lands_float(fl_arr_Float frame, Float radius, int64_t east, int64_t south, fl_arr_Float a4);
+void nemi_fdg_site_leans_float(fl_arr_Float pull, fl_arr_Float frame, fl_arr_long a2);
+bool nemi_fdg_site_trunk_float(fl_arr_Float up, fl_arr_Float heading, fl_arr_Float a2);
+bool nemi_fdg_site_spent(int64_t first, int64_t left, int64_t share);
+bool nemi_fdg_crowd_way_sound(CrowdRoute r, fl_arr_long points);
+int32_t nemi_fdg_crowd_follow(fl_arr_CrowdRoute routes, fl_arr_Entity route_owner, fl_arr_long points, fl_arr_int slot, fl_arr_Entity owner, fl_arr_CrowdAgent agents, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_crowd_places(fl_arr_Entity agents, fl_arr_int body, fl_arr_Entity slots, fl_arr_int slot_body, fl_arr_Entity wish_owner, fl_arr_CrowdWish wishes, fl_fn_int_int__bool takes);
+bool nemi_fdg_transfer_sound(fl_arr_long t, int32_t many, fl_arr_long last);
+bool nemi_fdg_claim_sound(fl_arr_long cases, fl_arr_long claims, fl_arr_long c);
+int32_t nemi_fdg_claims_counted(fl_arr_long claims, int64_t id, int64_t suspect, int64_t known);
+int32_t nemi_fdg_claims_support(int32_t accusations, int32_t against);
+bool nemi_fdg_climate_link_sound(fl_arr_long link);
+void nemi_fdg_climate_link_press(fl_arr_long link, int64_t rain, int64_t wet, int64_t warmth, fl_arr_long a4);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
