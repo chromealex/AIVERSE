@@ -1,0 +1,174 @@
+use game/command
+use game/components
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/units
+use game/vec
+
+fn post_message(g: game.Game, player: int, text: str, at: vec.V3, seconds: f32, style: str) {
+	let message = simulation.new_match_message()
+	pairs.the(message).text = text
+	if seconds>=0.0 {
+		pairs.the(message).duration = seconds
+	}
+	// presentation only (not hashed)
+	if !(style=="") {
+		pairs.the(message).style = style
+	}
+	let it = pairs.place(game_state.trigger_state(g).messages, text)
+	let idx = it-0
+	if it==len(game_state.trigger_state(g).messages) {
+		push(game_state.trigger_state(g).messages, text)
+	}
+	let event = simulation.sim_event_with(components.EV_MESSAGE, player, pools.nobody(), pools.nobody(), idx, at)
+	event.message = message
+	events.emit(g, event)
+}
+
+fn set_unit_owner(g: game.Game, e: pools.Entity, p: int) {
+	let o = pools.row(g.owner, e)
+	let old = g.owner.data[o].player
+	if old==p {
+		return
+	}
+	let ty = g.unit.data[pools.row(g.unit, e)].type_
+	if old<sides.slots(g)&&len(sides.of(g, g.player_economy, old).type_count_all)>0&&sides.of(g, g.player_economy, old).type_count_all[ty]>0 {
+		sides.of(g, g.player_economy, old).type_count_all[ty] -= 1
+	}
+	if p<sides.slots(g)&&len(sides.of(g, g.player_economy, p).type_count_all)>0 {
+		sides.of(g, g.player_economy, p).type_count_all[ty] += 1
+	}
+	g.owner.data[o].player = p
+	let pr = pools.find(g.production, e)
+	if pr!=none {
+		pairs.clear(pairs.the(pr).queue)
+	}
+	// the old owner's queue (paid by them)
+	let ord = pools.find(g.orders, e)
+	if ord!=none {
+		pairs.clear(pairs.the(ord).queue)
+	}
+	let c = pools.find(g.combat, e)
+	if c!=none {
+		pairs.the(c).target_ = pools.nobody()
+	}
+	units.stop_moving(g, e)
+	events.emit(g, simulation.sim_event_with(components.EV_CAPTURED, p, e, pools.nobody(), old, g.transform.data[pools.row(g.transform, e)].pos))
+}
+
+fn transform_unit(g: game.Game, e: pools.Entity, type_: int) -> bool {
+	if type_>=len(pairs.the(g.core.rules).types)||!pools.alive(g.living, e)||!pools.has(g.unit, e) {
+		return false
+	}
+	if (pairs.the(g.core.rules).types[type_].structure ? 1 : 0)!=(pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].structure ? 1 : 0) {
+		return false
+	}
+	effects.change_unit_type(g, e, type_)
+	return true
+}
+
+fn add_buff(g: game.Game, e: pools.Entity, st: game_data.Stat, add: num.Num, mul: num.Num, dur: num.Num) -> bool {
+	if !pools.alive(g.living, e) {
+		return false
+	}
+	let until: long = dur>num.zero() ? g.tick+num.cut(num.times(dur, outside.simulation_tick_rate(g))) : long(4294967295)
+	let b = pools.find(g.buffs, e)
+	if b==none {
+		return false
+	}
+	push(pairs.the(b).list, components.buff_with(st, add, mul, until, game_data.NO_TYPE))
+	return true
+}
+
+fn set_var(g: game.Game, name: str, value_: num.Num) {
+	game_state.trigger_state(g).vars[name] = value_
+}
+
+fn declare_victory(g: game.Game, player: int) {
+	game_core.state(g).winner_team = game_core.team_of(g, player)
+}
+
+fn _step(g: game.Game, a: pools.Entity, b: pools.Entity) -> bool {
+	let oa = g.owner.data[pools.row(g.owner, a)].player
+	let ob = g.owner.data[pools.row(g.owner, b)].player
+	return oa!=ob ? oa<ob : a.index<b.index
+}
+
+fn order_units(g: game.Game, us: [pools.Entity], type_: int, point: vec.V3, target_: pools.Entity) {
+	let c = command.new_command()
+	c.tick = g.tick
+	c.type_ = type_
+	c.point = point
+	if target_.index!=4294967295&&pools.alive(g.living, target_)&&pools.has(g.unit, target_)&&pools.has(g.transform, target_) {
+		c.target_ = target_
+		c.point = g.transform.data[pools.row(g.transform, target_)].pos
+	}
+	pairs.drop_where(us, e => !pools.alive(g.living, e)||!pools.has(g.unit, e)||!pools.has(g.transform, e)||!pools.has(g.owner, e))
+	pairs.sort_with(us, (p1, p2) => _step(g, p1, p2))
+	var i = 0
+	while i<len(us) {
+		// one command per owner
+		let ci = command.clone_command(c)
+		ci.player = g.owner.data[pools.row(g.owner, us[i])].player
+		while i<len(us)&&g.owner.data[pools.row(g.owner, us[i])].player==ci.player {
+			let was = i
+			i += 1
+			push(ci.units, us[was])
+		}
+		if ci.player>=1&&ci.player!=game_data.HOSTILE_NEUTRAL {
+			game_core.apply_command(g, ci)
+		} else {
+			for e in ci.units {
+				// neutral / creeps: orders directly
+				if !pools.has(g.orders, e) {
+					continue
+				}
+				let o = components.new_order()
+				o.type_ = c.type_==components.CMD_ATTACK ? (c.target_.index!=4294967295 ? components.OrderType.Attack : components.OrderType.AttackMove) : (c.type_==components.CMD_PATROL ? components.OrderType.Patrol : components.OrderType.Move)
+				o.target_ = c.target_
+				o.point = helpers.flat(c.point)
+				if c.type_==components.CMD_STOP||c.type_==components.CMD_HOLD {
+					pairs.clear(pools.get(g.orders, e).queue)
+					units.stop_moving(g, e)
+				} else {
+					game_core.issue(g, e, o, false)
+				}
+			}
+		}
+	}
+}
+
+fn units_of(g: game.Game, owner: int, type_: int) -> [pools.Entity] {
+	let out: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		if type_>=0&&g.unit.data[i].type_!=type_ {
+			continue
+		}
+		let o = pools.row(g.owner, e)
+		if o<0||!pools.has(g.transform, e) {
+			continue
+		}
+		if owner>=0&&g.owner.data[o].player!=owner {
+			continue
+		}
+		push(out, e)
+	}
+	pairs.sort_with(out, (a, b) => a.index<b.index)
+	return out
+}

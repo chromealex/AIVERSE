@@ -1,0 +1,95 @@
+// nemi_lod_simplify, which tools/models/autolod.py runs: fewer triangles of a mesh, over the same vertices.
+//
+//   nemi_lod_simplify input.bin output.bin
+//
+// Input, little endian: u32 vertices, corners, values of a vertex and the mark; f32 share of the triangles to keep and the largest error; then
+// f32 places, values of all vertices, the weight of each value, u32 corners. Output: u32 corners, f32 error, u32 corners in a good order.
+use encoding
+use fs
+use triangle_order
+use decimate
+
+const _MARK: long = 0x31444f4c // "LOD1"
+const _HEAD = 24
+const _MOST: long = 2147483647
+
+fn _floats(data: str, at, count: int) -> [f32]! {
+	let out: [f32] = array(count, 0.0)
+	for i in 0..count {
+		let v = f32(encoding.from_f32_le(data, at+i*4))
+		if v-v!=0.0 { fail("nonfinite number") }
+		out[i] = v
+	}
+	return out
+}
+
+fn simplified(data: str) -> str! {
+	if len(data)<_HEAD { fail("truncated mesh input") }
+	let vertices = encoding.from_u32_le(data, 0)
+	let corners = encoding.from_u32_le(data, 4)
+	let width = encoding.from_u32_le(data, 8)
+	if vertices==0||vertices>100000000||corners==0||corners%3!=0||corners>300000000||width>32||encoding.from_u32_le(data, 12)!=_MARK { fail("invalid mesh header") }
+	let share = f32(encoding.from_f32_le(data, 16))
+	let limit = f32(encoding.from_f32_le(data, 20))
+	if !(share>0.0&&share<1.0&&limit>0.0&&limit<=1.0) { fail("invalid simplification limits") }
+	if long(len(data)-_HEAD)!=(vertices*(3+width)+width+corners)*4 { fail("invalid mesh payload size") }
+	let count = int(vertices)
+	var at = _HEAD
+	let points = array(count, decimate.Point { x: 0.0, y: 0.0, z: 0.0 })
+	for i in 0..count {
+		let p = decimate.Point { x: f32(encoding.from_f32_le(data, at)), y: f32(encoding.from_f32_le(data, at+4)), z: f32(encoding.from_f32_le(data, at+8)) }
+		if p.x-p.x!=0.0||p.y-p.y!=0.0||p.z-p.z!=0.0 { fail("nonfinite position") }
+		points[i] = p
+		at += 12
+	}
+	let o = decimate.plain()
+	o.keep_border = true
+	if let v = _floats(data, at, count*int(width)) { o.values = v } else { fail("nonfinite attribute") }
+	at += count*int(width)*4
+	if let v = _floats(data, at, int(width)) { o.weights = v } else { fail("invalid weight") }
+	for v in o.weights { if v<0.0 { fail("invalid weight") } }
+	at += int(width)*4
+	let list = array(int(corners), 0)
+	for i in 0..len(list) {
+		let v = encoding.from_u32_le(data, at+i*4)
+		if v>=vertices { fail("index out of range") }
+		list[i] = int(v)
+	}
+	let r = decimate.reduce(points, list, int(f64(corners)*f64(share))/3, limit, o)
+	let kept = triangle_order.order(r.triangles, count)
+	let out: [u8] = array(8+len(kept)*4, 0)
+	encoding.put_le(out, 0, u64(len(kept)), 4)
+	encoding.put_le(out, 4, encoding.f32_bits(f64(r.error)), 4)
+	for i in 0..len(kept) { encoding.put_le(out, 8+i*4, u64(kept[i]), 4) }
+	return str(out)
+}
+
+fn _run(args: [str]) -> ! {
+	if len(args)!=2 { fail("usage: nemi_lod_simplify input.bin output.bin") }
+	if !fs.exists(args[0]) { fail("truncated mesh input") }
+	let size = fs.info(args[0])?.size
+	if size>_MOST { fail("the mesh is larger than 2 GB") }
+	let out = simplified(fs.read(args[0], 0, size)?)?
+	if let _ = fs.write(args[1], out) {} else { fail("cannot write simplified indices") }
+}
+
+fn run(args: [str], warn: fn(str)) -> int {
+	if let _ = _run(args) { return 0 } else why {
+		warn(why+"\n")
+		return 1
+	}
+}
+
+test "a flat square needs two triangles" {
+	let n = 8
+	var data = encoding.u32_le(long((n+1)*(n+1)))+encoding.u32_le(long(n*n*6))+encoding.u32_le(0)+encoding.u32_le(_MARK)+encoding.f32_le(0.01)+encoding.f32_le(0.01)
+	for i in 0..(n+1)*(n+1) { data += encoding.f32_le(f64(i%(n+1)))+encoding.f32_le(0.0)+encoding.f32_le(f64(i/(n+1))) }
+	for i in 0..n*n {
+		let a = i/n*(n+1)+i%n
+		for v in [a, a+n+1, a+1, a+1, a+n+1, a+n+2] { data += encoding.u32_le(long(v)) }
+	}
+	let out = simplified(data)?
+	let count = encoding.from_u32_le(out, 0)
+	assert count>=6&&count<long(n*n*6)&&long(len(out))==8+count*4
+	if let _ = simplified(data+"x") { assert false } else e { assert e=="invalid mesh payload size" }
+}

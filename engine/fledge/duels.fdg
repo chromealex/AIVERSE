@@ -94,7 +94,7 @@ fn target[T: real.Real](from: space.Three[T], me, team: long, w: [long], n: [T],
 
 // How good it is: ticks until it reacts, ticks between decisions, chance in thousandths to misread a blow; how far it aims beside.
 fn sound_skill[T: real.Real](reacts, decides, misreads: long, beside: T) -> bool =
-	reacts<=3600&&decides>=1&&decides<=3600&&misreads>=0&&misreads<=1000&&!(beside<real.whole(beside, 0))&&!(real.ratio(beside, 1, 8)<beside)
+	reacts<=3600&&decides>=1&&decides<=3600&&misreads>=0&&misreads<=1000&&real.in_range(beside, real.whole(beside, 0), real.ratio(beside, 1, 8))
 
 // Draws only if both can happen.
 fn _chance(dice: [long], milli: long) -> bool = milli>=1000||milli>0&&chances.below(dice, 1000)<milli
@@ -176,7 +176,7 @@ const RETREAT = 4
 fn sound_blade[T: real.Real](w: [long], r: [T]) -> bool {
 	let zero = real.whole(r[0], 0)
 	let far = real.whole(r[0], FAR)
-	if r[_LEAST]<zero||r[_MOST]<r[_LEAST]||far<r[_MOST]||!(zero<r[_STRIKE])||far<r[_STRIKE]||w[OPENS]<=0||w[STRAFES]>36000 { return false }
+	if !real.at_most(zero, r[_LEAST])||!real.in_range(r[_MOST], r[_LEAST], far)||!(zero<r[_STRIKE])||far<r[_STRIKE]||w[OPENS]<=0||w[STRAFES]>36000 { return false }
 	return w[DODGES]>=0&&w[DODGES]<=1000&&w[COMMITS]>=0&&w[COMMITS]<=1000&&sound_skill(w[REACTS], w[DECIDES], w[MISREADS], r[_BESIDE])
 }
 
@@ -405,12 +405,12 @@ const COVER = 4
 const SPOT = 6
 
 fn _milli(v: long) -> bool = v>=0&&v<=1000
-fn _most[T: real.Real](v: T, n, d: long) -> bool = !(v<real.whole(v, 0))&&!(real.ratio(v, n, d)<v)
+fn _most[T: real.Real](v: T, n, d: long) -> bool = real.in_range(v, real.whole(v, 0), real.ratio(v, n, d))
 
 fn sound_gun[T: real.Real](w: [long], r: [T]) -> bool {
 	let zero = real.whole(r[0], 0)
-	if r[_G_LEAST]<zero||r[_G_BEST]<r[_G_LEAST]||r[_G_MOST]<r[_G_BEST]||real.whole(zero, FAR)<r[_G_MOST] { return false }
-	if !(r[_G_SPEED]==zero)&&(r[_G_SPEED]<real.ratio(zero, 1, 16)||real.whole(zero, 1000)<r[_G_SPEED])||!_most(r[_G_GRAVITY], 1000, 1)||!shots.sound_aim(w[GUN_TRIES], r[_G_ENOUGH]) { return false }
+	if !real.at_most(zero, r[_G_LEAST])||!real.at_most(r[_G_LEAST], r[_G_BEST])||!real.in_range(r[_G_MOST], r[_G_BEST], real.whole(zero, FAR)) { return false }
+	if !(r[_G_SPEED]==zero)&&!real.in_range(r[_G_SPEED], real.ratio(zero, 1, 16), real.whole(zero, 1000))||!_most(r[_G_GRAVITY], 1000, 1)||!shots.sound_aim(w[GUN_TRIES], r[_G_ENOUGH]) { return false }
 	if !(zero<r[_G_TURN])||!_most(r[_G_TURN], 1, 2)||!_most(r[_G_FIRES], 1, 8)||!_most(r[_G_KICKS], 1, 4)||!_milli(w[GUN_STEADIES])||!_milli(w[GUN_RELOADS]) { return false }
 	if !_milli(w[GUN_STOPS])||!_milli(w[GUN_GOES_ON])||w[GUN_GOES_ON]>w[GUN_STOPS]||!_milli(w[GUN_HIDES])||w[GUN_WAY]<0||w[GUN_WAY]>1000000||w[GUN_STRAFES]>36000 { return false }
 	return sound_skill(w[GUN_REACTS], w[GUN_DECIDES], w[GUN_MISREADS], r[_G_BESIDE])

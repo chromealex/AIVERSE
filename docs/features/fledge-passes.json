@@ -165,7 +165,16 @@
   "engine/fledge/post_traced.fdg",
   "engine/render/fledge/RayGiven.h",
   "engine/render/QualityGovernor.h",
-  "docs/agent-handoffs/fledge-passes-prisma-traced.md"
+  "docs/agent-handoffs/fledge-passes-prisma-traced.md",
+  "engine/fledge/post_together.fdg",
+  "engine/render/fledge/PrismaTogether.cpp",
+  "engine/render/fledge/PrismaCall.h",
+  "tests/fledge/relief_receivers.h",
+  "tests/fledge/relief_history.cpp",
+  "docs/agent-handoffs/fledge-passes-prisma-together.md",
+  "engine/fledge/post_picture.fdg",
+  "engine/render/fledge/PrismaPicture.cpp",
+  "docs/agent-handoffs/fledge-passes-prisma-picture.md"
  ],
  "traits": {
   "editable": false,

@@ -1,0 +1,453 @@
+use game/clones
+use game/cube_sphere
+use game/fixed
+use game/num
+use game/outside
+use game/pairs
+use game/vec
+
+const SPHERE_ORIGIN: int = 8192
+const BODY_SPACING: int = 4096
+const SPHERE_MIN_RAW: long = (SPHERE_ORIGIN-BODY_SPACING/2)<<fixed.Q16_FRAC_BITS
+const MAX_BODIES: int = 16
+fn dx() -> [int] = [1, -1, 0, 0, 1, 1, -1, -1]
+fn dy() -> [int] = [0, 0, 1, -1, 1, -1, 1, -1]
+
+struct Surface {
+	bodies: [BodyDef]
+	start_body: int
+	w: int
+	h: int
+	corners: [i16]
+	tab: SphereTables?
+}
+
+struct BodyDef {
+	id: str
+	kind: BodyKind
+	radius: num.Num
+	face_size: int
+	sea_level: num.Num
+	orbit_altitude: num.Num
+	parent: int
+	orbit_radius: num.Num
+	orbit_period: num.Num
+	orbit_phase: num.Num
+	pos: vec.V3
+	row_base: int
+	corner_base: int
+}
+
+enum BodyKind { Plane, Planet, Moon, Star }
+
+fn ordinal_body_kind(x: BodyKind) -> int {
+	return match x {
+		Plane => 0
+		Planet => 1
+		Moon => 2
+		Star => 3
+	}
+}
+
+fn body_kind_of(n: int) -> BodyKind {
+	if n==1 { return BodyKind.Planet }
+	if n==2 { return BodyKind.Moon }
+	if n==3 { return BodyKind.Star }
+	return BodyKind.Plane
+}
+
+struct SphereTables {
+	dir: [vec.V3]
+	flat: [num.Num] // the same numbers in a row, once they are asked for
+	nb: [int]
+	body_of_row: [i16]
+	cs: [cube_sphere.CubeSphere]
+	cell_size: [num.Num]
+	coarse: [cube_sphere.CubeSphere]
+	coarse_base: [int]
+	coarse_size: [num.Num]
+}
+
+fn new_sphere_tables() -> SphereTables {
+	return SphereTables {
+		flat: [],
+		dir: [],
+		nb: [],
+		body_of_row: [],
+		cs: [],
+		cell_size: [],
+		coarse: [],
+		coarse_base: [],
+		coarse_size: []
+	}
+}
+
+fn clone_surface(x: Surface) -> Surface = Surface { bodies: clones.clone_list_body_def(x.bodies), start_body: x.start_body, w: x.w, h: x.h, corners: x.corners[..], tab: x.tab }
+
+fn become_surface(x, from: Surface) {
+	x.bodies = clones.clone_list_body_def(from.bodies)
+	x.start_body = from.start_body
+	x.w = from.w
+	x.h = from.h
+	x.corners = from.corners[..]
+	x.tab = from.tab
+}
+
+fn clone_body_def(x: BodyDef) -> BodyDef = BodyDef { id: x.id, kind: x.kind, radius: x.radius, face_size: x.face_size, sea_level: x.sea_level, orbit_altitude: x.orbit_altitude, parent: x.parent, orbit_radius: x.orbit_radius, orbit_period: x.orbit_period, orbit_phase: x.orbit_phase, pos: x.pos, row_base: x.row_base, corner_base: x.corner_base }
+
+fn become_body_def(x, from: BodyDef) {
+	x.id = from.id
+	x.kind = from.kind
+	x.radius = from.radius
+	x.face_size = from.face_size
+	x.sea_level = from.sea_level
+	x.orbit_altitude = from.orbit_altitude
+	x.parent = from.parent
+	x.orbit_radius = from.orbit_radius
+	x.orbit_period = from.orbit_period
+	x.orbit_phase = from.orbit_phase
+	x.pos = from.pos
+	x.row_base = from.row_base
+	x.corner_base = from.corner_base
+}
+
+fn cell_size(me: Surface, body: int) -> num.Num {
+	return pairs.the(me.tab).cell_size[body]
+}
+
+fn anchor(b: int) -> vec.V3 {
+	return vec.V3 { x: num.of(SPHERE_ORIGIN+b*BODY_SPACING), y: num.zero(), z: num.zero() }
+}
+
+fn cube_of(me: Surface, b: int) -> cube_sphere.CubeSphere {
+	return pairs.the(me.tab).cs[b]
+}
+
+fn has_surface(me: BodyDef) -> bool {
+	return me.face_size>0
+}
+
+fn on_sphere(p: vec.V3) -> bool {
+	return num.steps(p.x)>=SPHERE_MIN_RAW
+}
+
+// bilinear on the face corners, same rounding scheme as MapGrid::surfaceHeight
+fn bilinear(a: long, b: long, c: long, d: long, fx: num.Num, fz: num.Num) -> num.Num {
+	let one = fixed.Q16_ONE
+	let x = num.steps(fx)
+	let z = num.steps(fz)
+	let top = a*(one-x)+b*x
+	let bot = c*(one-x)+d*x
+	let v = (top>>4)*(one-z)+(bot>>4)*z
+	return num.from_steps(v>>(28-fixed.Q16_FRAC_BITS+4))
+}
+
+fn neighbor(me: Surface, c: int, k: int) -> int {
+	return pairs.the(me.tab).nb[c*8+k]
+}
+
+fn shell_radius(me: BodyDef) -> num.Num {
+	return me.radius+me.orbit_altitude
+}
+
+// cells (grid index = row * W + x)
+fn grid_cell(me: Surface, body: int, face: int, x: int, y: int) -> int {
+	return (me.bodies[body].row_base+face*me.bodies[body].face_size+y)*me.w+x
+}
+
+fn cell_dir(me: Surface, c: int) -> vec.V3 {
+	return pairs.the(me.tab).dir[c]
+}
+
+fn body_of_cell(me: Surface, c: int) -> int {
+	return pairs.the(me.tab).body_of_row[c/me.w]
+}
+
+fn find_body(me: Surface, id: str) -> int {
+	for i in 0..len(me.bodies) {
+		if me.bodies[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn body_position(me: Surface, body: int, seconds: num.Num) -> vec.V3 {
+	if body<0||body>=len(me.bodies) {
+		return vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+	let b = me.bodies[body]
+	if b.parent<0||b.parent==body||b.orbit_period<=num.zero() {
+		return b.pos
+	}
+	// parents come before children (checked by the loader), so this recursion ends
+	let c = body_position(me, b.parent, seconds)
+	let turns = b.orbit_phase+num.from_steps(num.steps(seconds/b.orbit_period)&0xFFFF)
+	return c+vec.V3 { x: num.cosine(turns)*b.orbit_radius, y: num.zero(), z: num.sine(turns)*b.orbit_radius }
+}
+
+fn face_normal(me: Surface, body: int, face: int, a: num.Num, b: num.Num) -> vec.V3 {
+	let e = num.ratio(1, 4)
+	let pa0 = face_point(me, body, face, a-e, b, true)
+	let pa1 = face_point(me, body, face, a+e, b, true)
+	let pb0 = face_point(me, body, face, a, b-e, true)
+	let pb1 = face_point(me, body, face, a, b+e, true)
+	var n = outside.fixed_math_fx_normalize(outside.fixed_math_fx_cross(pb1-pb0, pa1-pa0))
+	let d = outside.cube_sphere_dir_from_face(pairs.the(me.tab).cs[body], face, a, b)
+	if vec.dot(n, d)<num.zero() {
+		n = n*num.of(-1)
+	}
+	return n
+}
+
+fn face_point(me: Surface, body: int, face: int, a: num.Num, b: num.Num, with_height: bool) -> vec.V3 {
+	let bd = me.bodies[body]
+	let d = outside.cube_sphere_dir_from_face(pairs.the(me.tab).cs[body], face, a, b)
+	var h = num.zero()
+	if with_height&&has_surface(bd) {
+		let n = bd.face_size
+		let cx = min(max(int(num.floored(a)), 0), n-1)
+		let cy = min(max(int(num.floored(b)), 0), n-1)
+		h = bilinear(corner(me, body, face, cx, cy), corner(me, body, face, cx+1, cy), corner(me, body, face, cx, cy+1), corner(me, body, face, cx+1, cy+1), num.within(a-num.of(cx), num.zero(), num.of(1)), num.within(b-num.of(cy), num.zero(), num.of(1)))
+	}
+	return d*(bd.radius+h)
+}
+
+fn buckets_around(me: Surface, p: vec.V3, r: num.Num, out: [int]) {
+	pairs.clear(out)
+	let bi = body_at(me, p)
+	let cs = pairs.the(me.tab).coarse[bi]
+	let base = pairs.the(me.tab).coarse_base[bi]
+	let c = outside.cube_sphere_cell_from_dir(cs, p-anchor(bi))
+	// buckets shrink to ~0.7 of the mean edge near face corners (tangent warp): pad the radius
+	let edge = pairs.the(me.tab).coarse_size[bi]*num.ratio(7, 10)
+	let k = int(num.floored(r/num.most(edge, num.ratio(1, 16))))+1
+	outside.cube_sphere_cube_sphere_cells_around(cs, c, k, base, out)
+}
+
+fn bucket_of(me: Surface, p: vec.V3) -> int {
+	let bi = body_at(me, p)
+	let l = p-anchor(bi)
+	return pairs.the(me.tab).coarse_base[bi]+outside.cube_sphere_cell_from_dir(pairs.the(me.tab).coarse[bi], l)
+}
+
+fn tangent(me: Surface, p: vec.V3, v: vec.V3) -> vec.V3 {
+	let u = up(me, p)
+	return v-u*vec.dot(v, u)
+}
+
+fn from_plane(me: Surface, p: vec.V3, q: vec.V3) -> vec.V3 {
+	let e: [vec.V3] = [vec.new_v3()]
+	let s: [vec.V3] = [vec.new_v3()]
+	frame(me, p, e, s)
+	return e[0]*q.x+s[0]*q.z
+}
+
+fn to_plane(me: Surface, p: vec.V3, v: vec.V3) -> vec.V3 {
+	let e: [vec.V3] = [vec.new_v3()]
+	let s: [vec.V3] = [vec.new_v3()]
+	frame(me, p, e, s)
+	return vec.V3 { x: vec.dot(v, e[0]), y: num.zero(), z: vec.dot(v, s[0]) }
+}
+
+fn frame(me: Surface, p: vec.V3, east: [vec.V3], south: [vec.V3]) {
+	let bi = body_at(me, p)
+	let l = p-anchor(bi)
+	let face: [int] = [0]
+	let a: [num.Num] = [num.zero()]
+	let b: [num.Num] = [num.zero()]
+	outside.cube_sphere_face_from_dir(pairs.the(me.tab).cs[bi], l, face, a, b)
+	outside.cube_sphere_face_tangents(face[0], outside.fixed_math_fx_normalize(l), east, south)
+}
+
+fn ground_dist(me: Surface, a: vec.V3, b: vec.V3) -> num.Num {
+	let ba = body_at(me, a)
+	let bb = body_at(me, b)
+	if ba!=bb {
+		return num.of(1<<20)
+	}
+	let o = anchor(ba)
+	return vec.length(outside.fixed_math_fx_normalize(a-o)-outside.fixed_math_fx_normalize(b-o))*me.bodies[ba].radius
+}
+
+fn to_shell(me: Surface, p: vec.V3, r: num.Num) -> vec.V3 {
+	let bi = body_at(me, p)
+	let o = anchor(bi)
+	let l = p-o
+	if vec.square(l)==num.zero() {
+		return p
+	}
+	return o+outside.fixed_math_fx_normalize(l)*r
+}
+
+fn project(me: Surface, p: vec.V3, alt: num.Num) -> vec.V3 {
+	let bi = body_at(me, p)
+	let o = anchor(bi)
+	let l = p-o
+	if vec.square(l)==num.zero() {
+		return p
+	}
+	let d = outside.fixed_math_fx_normalize(l)
+	return o+d*(me.bodies[bi].radius+height_at(me, p)+alt)
+}
+
+fn altitude(me: Surface, p: vec.V3) -> num.Num {
+	let b = body_at(me, p)
+	return vec.length(p-anchor(b))-me.bodies[b].radius
+}
+
+fn up(me: Surface, p: vec.V3) -> vec.V3 {
+	return outside.fixed_math_fx_normalize(p-anchor(body_at(me, p)))
+}
+
+fn height_at(me: Surface, p: vec.V3) -> num.Num {
+	let bi = body_at(me, p)
+	let b = me.bodies[bi]
+	if !has_surface(b) {
+		return num.zero()
+	}
+	let face: [int] = [0]
+	let a: [num.Num] = [num.zero()]
+	let bb: [num.Num] = [num.zero()]
+	outside.cube_sphere_face_from_dir(pairs.the(me.tab).cs[bi], p-anchor(bi), face, a, bb)
+	let n = b.face_size
+	var cx = int(num.floored(a[0]))
+	var cy = int(num.floored(bb[0]))
+	if cx>=n {
+		cx = n-1
+	}
+	if cy>=n {
+		cy = n-1
+	}
+	return bilinear(corner(me, bi, face[0], cx, cy), corner(me, bi, face[0], cx+1, cy), corner(me, bi, face[0], cx, cy+1), corner(me, bi, face[0], cx+1, cy+1), a[0]-num.of(cx), bb[0]-num.of(cy))
+}
+
+fn cell_height(me: Surface, c: int) -> num.Num {
+	let b: [int] = [0]
+	let f: [int] = [0]
+	let x: [int] = [0]
+	let y: [int] = [0]
+	if !cell_face(me, c, b, f, x, y) {
+		return num.zero()
+	}
+	let s = corner(me, b[0], f[0], x[0], y[0])+corner(me, b[0], f[0], x[0]+1, y[0])+corner(me, b[0], f[0], x[0], y[0]+1)+corner(me, b[0], f[0], x[0]+1, y[0]+1)
+	return num.from_steps(s<<(fixed.Q16_FRAC_BITS-6))
+}
+
+fn corner(me: Surface, body: int, face: int, i: int, j: int) -> int {
+	let b = me.bodies[body]
+	let n1 = b.face_size+1
+	return me.corners[b.corner_base+face*(n1*n1)+j*n1+i]
+}
+
+fn cell_center(me: Surface, c: int) -> vec.V3 {
+	let b = body_of_cell(me, c)
+	return anchor(b)+cell_dir(me, c)*(me.bodies[b].radius+cell_height(me, c))
+}
+
+fn cell_at(me: Surface, p: vec.V3) -> int {
+	let bi = body_at(me, p)
+	let b = me.bodies[bi]
+	if !has_surface(b) {
+		return -1
+	}
+	let c = cube_sphere.cell(pairs.the(me.tab).cs[bi], outside.cube_sphere_cell_from_dir(pairs.the(me.tab).cs[bi], p-anchor(bi)))
+	return grid_cell(me, bi, c.face, c.x, c.y)
+}
+
+fn cell_face(me: Surface, c: int, body: [int], face: [int], x: [int], y: [int]) -> bool {
+	if c<0||c>=me.w*me.h {
+		return false
+	}
+	body[0] = pairs.the(me.tab).body_of_row[c/me.w]
+	let b = me.bodies[body[0]]
+	let r = c/me.w-b.row_base
+	x[0] = c%me.w
+	face[0] = r/b.face_size
+	y[0] = r%b.face_size
+	return x[0]<b.face_size
+}
+
+fn body_at(me: Surface, p: vec.V3) -> int {
+	if num.steps(p.x)<SPHERE_MIN_RAW||len(me.bodies)==0 {
+		return 0
+	}
+	let b = (num.steps(p.x)-SPHERE_MIN_RAW)/(BODY_SPACING<<fixed.Q16_FRAC_BITS)
+	return int(min(b, len(me.bodies)-1))
+}
+
+fn offset(me: Surface, c: int, dx2: int, dy2: int) -> int {
+	let b: [int] = [0]
+	let f: [int] = [0]
+	let x: [int] = [0]
+	let y: [int] = [0]
+	if !cell_face(me, c, b, f, x, y) {
+		return -1
+	}
+	let cs = pairs.the(me.tab).cs[b[0]]
+	let o = outside.cube_sphere_offset(cs, cube_sphere.cell_id(cs, f[0], x[0], y[0]), dx2, dy2)
+	if o<0 {
+		return -1
+	}
+	let d = cube_sphere.cell(cs, o)
+	return grid_cell(me, b[0], d.face, d.x, d.y)
+}
+
+fn surface_build(me: Surface) {
+	let t = new_sphere_tables()
+	me.w = 0
+	me.h = 0
+	var corner_total = 0
+	for b in me.bodies {
+		b.row_base = me.h
+		b.corner_base = corner_total
+		if !has_surface(b) {
+			continue
+		}
+		me.w = max(me.w, b.face_size)
+		me.h += 6*b.face_size
+		corner_total += 6*(b.face_size+1)*(b.face_size+1)
+	}
+	if len(me.corners)!=corner_total {
+		pairs.assign(me.corners, corner_total, 0)
+	}
+	pairs.assign(pairs.the(t).body_of_row, me.h, 0)
+	pairs.assign(pairs.the(t).dir, me.w*me.h, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() })
+	pairs.assign(pairs.the(t).nb, me.w*me.h*8, -1)
+	push(pairs.the(t).coarse_base, 0)
+	for bi in 0..len(me.bodies) {
+		let b = me.bodies[bi]
+		let n = has_surface(b) ? b.face_size : 1
+		push(pairs.the(t).cs, cube_sphere.cube_sphere_with(n))
+		push(pairs.the(t).cell_size, num.part(b.radius*cube_sphere.fx_two_pi(), 4*n))
+		let m = has_surface(b) ? max((n+3)/4, 1) : 1
+		push(pairs.the(t).coarse, cube_sphere.cube_sphere_with(m))
+		push(pairs.the(t).coarse_size, num.part(b.radius*cube_sphere.fx_two_pi(), 4*m))
+		push(pairs.the(t).coarse_base, pairs.the(t).coarse_base[len(pairs.the(t).coarse_base)-1]+6*m*m)
+		if !has_surface(b) {
+			continue
+		}
+		let cs = pairs.the(t).cs[len(pairs.the(t).cs)-1]
+		for r in 0..6*n {
+			pairs.the(t).body_of_row[b.row_base+r] = bi
+		}
+		for id in 0..cube_sphere.cell_count(cs) {
+			let c = cube_sphere.cell(cs, id)
+			let g_ = (b.row_base+c.face*n+c.y)*me.w+c.x
+			pairs.the(t).dir[g_] = outside.cube_sphere_cell_center_dir(cs, id)
+			for k in 0..8 {
+				let n2 = outside.cube_sphere_neighbor(cs, id, dx()[k], dy()[k])
+				if n2<0 {
+					continue
+				}
+				let d = cube_sphere.cell(cs, n2)
+				pairs.the(t).nb[g_*8+k] = (b.row_base+d.face*n+d.y)*me.w+d.x
+			}
+		}
+	}
+	me.tab = t
+}
+
+fn bucket_count(me: Surface) -> int {
+	return me.tab!=none ? pairs.the(me.tab).coarse_base[len(pairs.the(me.tab).coarse_base)-1] : 0
+}

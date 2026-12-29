@@ -1,0 +1,223 @@
+use game/json_values
+use game/num
+use game/vec
+
+struct RoadNetwork {
+	nodes: [RoadNode]
+	edges: [RoadEdge]
+	signals: bool
+	extra: json_values.Json
+}
+
+struct RoadTypeDef {
+	id: str
+	name: str
+	category: str
+	forward: [RoadLaneDef]
+	backward: [RoadLaneDef]
+	median: num.Num
+	median_surface: RoadSurface
+	median_barrier: RoadBarrier
+	left: RoadSideDef
+	right: RoadSideDef
+	surface: RoadSurface
+	centre: RoadMarking
+	lane_lines: bool
+	crossings: bool
+	speed: num.Num
+	props: [RoadPropDef]
+	look: json_values.Json
+	builtin: bool
+}
+
+struct RoadNode {
+	id: int
+	p: vec.V2
+	y: num.Num
+}
+
+struct RoadEdge {
+	id: int
+	a: int
+	b: int
+	type_: str
+	type_index: int
+	curved: bool
+	c1: vec.V2
+	c2: vec.V2
+	y1: num.Num
+	y2: num.Num
+	attach: [RoadAttach]
+	reversed: bool
+	bays: [RoadBay]
+	driveways: [RoadDriveway]
+	bridge: RoadBridgeDef
+}
+
+struct RoadLaneDef {
+	use_: RoadLaneUse
+	width: num.Num
+}
+
+enum RoadSurface { Asphalt, Concrete, Cobble, Paving, Gravel, Dirt, Grass }
+
+fn ordinal_road_surface(x: RoadSurface) -> int {
+	return match x {
+		Asphalt => 0
+		Concrete => 1
+		Cobble => 2
+		Paving => 3
+		Gravel => 4
+		Dirt => 5
+		Grass => 6
+	}
+}
+
+fn road_surface_of(n: int) -> RoadSurface {
+	if n==1 { return RoadSurface.Concrete }
+	if n==2 { return RoadSurface.Cobble }
+	if n==3 { return RoadSurface.Paving }
+	if n==4 { return RoadSurface.Gravel }
+	if n==5 { return RoadSurface.Dirt }
+	if n==6 { return RoadSurface.Grass }
+	return RoadSurface.Asphalt
+}
+
+enum RoadBarrier { None, Guardrail, Concrete, Fence, Wall, Hedge }
+
+fn ordinal_road_barrier(x: RoadBarrier) -> int {
+	return match x {
+		None => 0
+		Guardrail => 1
+		Concrete => 2
+		Fence => 3
+		Wall => 4
+		Hedge => 5
+	}
+}
+
+fn road_barrier_of(n: int) -> RoadBarrier {
+	if n==1 { return RoadBarrier.Guardrail }
+	if n==2 { return RoadBarrier.Concrete }
+	if n==3 { return RoadBarrier.Fence }
+	if n==4 { return RoadBarrier.Wall }
+	if n==5 { return RoadBarrier.Hedge }
+	return RoadBarrier.None
+}
+
+struct RoadSideDef {
+	curb: RoadCurb
+	curb_height: num.Num
+	shoulder: num.Num
+	shoulder_surface: RoadSurface
+	sidewalk: num.Num
+	sidewalk_surface: RoadSurface
+	barrier: RoadBarrier
+	barrier_height: num.Num
+}
+
+enum RoadMarking { None, Dashed, Solid, Double, Yellow }
+
+fn ordinal_road_marking(x: RoadMarking) -> int {
+	return match x {
+		None => 0
+		Dashed => 1
+		Solid => 2
+		Double => 3
+		Yellow => 4
+	}
+}
+
+fn road_marking_of(n: int) -> RoadMarking {
+	if n==1 { return RoadMarking.Dashed }
+	if n==2 { return RoadMarking.Solid }
+	if n==3 { return RoadMarking.Double }
+	if n==4 { return RoadMarking.Yellow }
+	return RoadMarking.None
+}
+
+struct RoadPropDef {
+	shape: str
+	model: str
+	type_: str
+	side: int
+	spacing: num.Num
+	phase: num.Num
+	offset: num.Num
+	scale: num.Num
+	on_bridges: bool
+}
+
+struct RoadAttach {
+	edge: int
+	dir: int
+	lane0: int
+	lane1: int
+}
+
+struct RoadBay {
+	at: num.Num
+	side: int
+	length: num.Num
+	taper: num.Num
+	width: num.Num
+	shelter: bool
+	parking: bool
+	stall: num.Num
+	inside: bool
+}
+
+struct RoadDriveway {
+	at: num.Num
+	side: int
+	width: num.Num
+	depth: num.Num
+}
+
+struct RoadBridgeDef {
+	scheme: str
+	material: str
+	spans: long
+	open_fraction: num.Num
+	water_level: num.Num
+}
+
+enum RoadLaneUse { Car, Bus, Parking, Bike, Tram }
+
+fn ordinal_road_lane_use(x: RoadLaneUse) -> int {
+	return match x {
+		Car => 0
+		Bus => 1
+		Parking => 2
+		Bike => 3
+		Tram => 4
+	}
+}
+
+fn road_lane_use_of(n: int) -> RoadLaneUse {
+	if n==1 { return RoadLaneUse.Bus }
+	if n==2 { return RoadLaneUse.Parking }
+	if n==3 { return RoadLaneUse.Bike }
+	if n==4 { return RoadLaneUse.Tram }
+	return RoadLaneUse.Car
+}
+
+enum RoadCurb { None, Low, High, Sloped, Shoulder }
+
+fn ordinal_road_curb(x: RoadCurb) -> int {
+	return match x {
+		None => 0
+		Low => 1
+		High => 2
+		Sloped => 3
+		Shoulder => 4
+	}
+}
+
+fn road_curb_of(n: int) -> RoadCurb {
+	if n==1 { return RoadCurb.Low }
+	if n==2 { return RoadCurb.High }
+	if n==3 { return RoadCurb.Sloped }
+	if n==4 { return RoadCurb.Shoulder }
+	return RoadCurb.None
+}

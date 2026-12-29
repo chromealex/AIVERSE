@@ -1,0 +1,30 @@
+use game/gfx
+use game/gpu_orca
+use game/vec
+
+struct OrcaGpuBatch {
+	orca: gpu_orca.GpuOrca
+	b: gpu_orca.GpuOrcaBuffers
+	owner: gfx.Device?
+	capacity: long
+	k: long
+	raw: [[u32]]
+}
+
+struct AsyncResult {
+	id: u64
+	done: bool
+	ok_: bool
+	velocities: [vec.V2]
+}
+
+fn new_orca_gpu_batch() -> OrcaGpuBatch {
+	return OrcaGpuBatch {
+		orca: gpu_orca.new_gpu_orca(),
+		b: gpu_orca.GpuOrcaBuffers {  },
+		owner: none,
+		capacity: 0,
+		k: 0,
+		raw: []
+	}
+}

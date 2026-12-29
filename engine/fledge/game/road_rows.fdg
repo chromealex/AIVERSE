@@ -1,0 +1,18 @@
+use game/num
+
+struct Reader {
+	items: [num.Num]
+	at: int
+}
+
+struct Row {
+	items: [num.Num]
+	kinds: [str]
+}
+
+fn new_row() -> Row {
+	return Row {
+		items: [],
+		kinds: []
+	}
+}

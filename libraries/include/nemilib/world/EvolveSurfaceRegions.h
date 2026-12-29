@@ -2,7 +2,7 @@
 // Region remains the sole ecological state; no duplicate pressure solver.
 #pragma once
 #include "EvolveArea.h"
-#include "engine/core/FixedMath.h"
+#include "engine/fledge/InPlace.h"
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include <array>
 #include <optional>
@@ -45,29 +45,20 @@ inline std::optional<Vec2> surfaceRegionOffset(const game::Surface& surface,
         const lib::worldprocess::SurfaceFrame& point){
     if(origin.body<0||origin.body!=point.body||
        size_t(origin.body)>=surface.bodies.size())return {};
-    const auto turns=spatial::sphereArcTurns(origin.up,point.up);
-    if(turns == Real{})return Vec2{};
-    const auto arc=turns*spatial::kFxTwoPi*surface.bodies[size_t(origin.body)].radius;
-    auto direction=spatial::sphereTangentToward(origin.up,point.up);
-    if(direction.lengthSq() == Real{})direction=origin.east;
-    return Vec2{direction.dot(origin.east)*arc,direction.dot(origin.south)*arc};
+    const std::array<Vec3,3> frame{origin.up,origin.east,origin.south};
+    std::array<Real,2> out{};
+    fledge::groundOffset<Real>(fledge::inPlace<const Real,9>(frame),fledge::inPlace<const Real,3>(point.up),surface.bodies[size_t(origin.body)].radius,out);
+    return Vec2{out[0],out[1]};
 }
 // Inverse of surfaceRegionOffset on the open azimuthal chart. The
 // canonical face axes are independently projected and not orthogonal.
 // Do not invent an inverse at the antipodal cut.
 inline std::optional<Vec3> surfaceRegionDirection(Vec3 up,Vec3 east,Vec3 south,
         Real radius,Real x,Real z){
-    if(radius <= Real{})return {};
-    const auto circumference=radius*spatial::kFxTwoPi;
-    if(circumference <= Real{}||fxAbs(x)>=circumference/2||fxAbs(z)>=circumference/2)return {};
-    const auto d=east.dot(south),den=Real::fromInt(1)-d*d;
-    if(den<Real::fromRatio(1,100))return {};
-    const auto tangent=east*((x-d*z)/den)+south*((z-d*x)/den);
-    const auto distance=tangent.length();
-    const auto turns=distance/circumference;
-    if(turns>=Real::fromRatio(1,2))return {};
-    if(distance == Real{})return up;
-    return fxNormalize(up*fxCosTurns(turns)+(tangent/distance)*fxSinTurns(turns));
+    const std::array<Vec3,3> frame{up,east,south};
+    Vec3 way{};
+    if(!fledge::groundWay<Real>(fledge::inPlace<const Real,9>(frame),radius,x,z,fledge::inPlace<Real,3>(way)))return {};
+    return way;
 }
 inline bool containsSurfacePoint(const game::Surface& surface,const SurfaceArea& area,
         const lib::worldprocess::SurfaceFrame& point){
@@ -77,10 +68,7 @@ inline bool containsSurfacePoint(const game::Surface& surface,const SurfaceArea&
     const auto offset=surfaceRegionOffset(surface,*origin,point);
     if(!offset)return false;
     const auto& a=area.local;
-    return offset->x>=Real::fromRatio(a.centerXcm-a.halfWidthCm,100)&&
-           offset->x< Real::fromRatio(a.centerXcm+a.halfWidthCm,100)&&
-           offset->y>=Real::fromRatio(a.centerZcm-a.halfDepthCm,100)&&
-           offset->y< Real::fromRatio(a.centerZcm+a.halfDepthCm,100);
+    return fledge::insideArea<Real>(offset->x,offset->y,{a.centerXcm,a.centerZcm,a.halfWidthCm,a.halfDepthCm});
 }
 // Derived body buckets, immutable for one owner sampling step. Bounds and
 // membership may not change until the sampler completes. Region values

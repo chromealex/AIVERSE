@@ -58,3 +58,68 @@ fn advance(people: ecs.Column[SocietyPerson], contacts: ecs.Column[SocietyContac
 	}
 	return processes.CHANGED
 }
+
+// What somebody does once they know something (nemilib/world/SocietyNpcTriggers.h).
+@c value struct SocietyTrigger {
+	person: ecs.Entity
+	topics: u64
+	action: u32
+	mode: u8
+	on, once, active, fired: bool
+	tick, changed, turns: u32
+}
+
+const ALL_TOPICS = 0
+const ANY_TOPIC = 1
+const NO_TOPIC = 2
+
+fn knows(mode: int, knowledge, topics: u64) -> bool = match mode {
+	ALL_TOPICS => knowledge&topics==topics
+	ANY_TOPIC => knowledge&topics!=0
+	NO_TOPIC => knowledge&topics==0
+	_ => false
+}
+
+fn sound_trigger(t: SocietyTrigger) -> bool = int(t.mode)<=NO_TOPIC&&t.action!=0&&t.topics!=0
+
+fn _acts(t: SocietyTrigger, people: ecs.Column[SocietyPerson], tick: long) -> bool {
+	let r = t.on&&!(t.once&&t.fired) ? ecs.row(people, t.person) : -1
+	return r>=0&&people.data[r].on&&long(people.data[r].tick)==tick&&knows(int(t.mode), people.data[r].knowledge, t.topics)
+}
+
+// Whether react() may go; it changes nothing.
+fn may_react(triggers: [SocietyTrigger], people: ecs.Column[SocietyPerson], tick: long) -> int {
+	for t in triggers {
+		if !sound_trigger(t) { return processes.REFUSED }
+		if long(t.tick)!=tick&&!t.active&&long(t.turns)==processes.NEVER&&_acts(t, people, tick) { return processes.REFUSED }
+	}
+	return len(triggers)==0 ? processes.NOTHING : processes.CHANGED
+}
+
+fn react(triggers: [SocietyTrigger], people: ecs.Column[SocietyPerson], tick: long) {
+	for i in 0..len(triggers) {
+		let t = triggers[i]
+		if long(t.tick)==tick { continue }
+		let acts = _acts(t, people, tick)
+		if acts&&!t.active {
+			triggers[i].turns += 1
+			triggers[i].changed = u32(tick)
+			triggers[i].fired = true
+		}
+		triggers[i].active = acts
+		triggers[i].tick = u32(tick)
+	}
+}
+
+test "somebody acts once when they hear of it" {
+	let who = ecs.Entity { index: 0, gen: 0 }
+	let people = ecs.Column { slot: [0], owner: [who], data: [SocietyPerson { knowledge: 3, credibility: 1000, acceptance: 0, on: true, tick: 5 }] }
+	let t = SocietyTrigger { person: who, topics: 2, action: 7, mode: 0, on: true, once: true, active: false, fired: false, tick: 4, changed: 0, turns: 0 }
+	let all = [t]
+	assert may_react(all, people, 5)==processes.CHANGED
+	react(all, people, 5)
+	assert all[0].active&&all[0].fired&&all[0].turns==1&&all[0].changed==5
+	people.data[0].tick = 6
+	react(all, people, 6)
+	assert !all[0].active&&all[0].turns==1
+}

@@ -5,10 +5,12 @@ use anatomy
 use anatomy_file
 use anatomy_hits
 use animals
+use area_marks
 use attention
 use bearing
 use bignum/huge
 use boats
+use body_rules
 use body_scene_file
 use boss_brain
 use boss_fight
@@ -43,6 +45,7 @@ use climate_files
 use climate_grid
 use climate_links
 use climate_picture
+use clip_rules
 use cloth
 use cloth_lod
 use combat
@@ -77,6 +80,7 @@ use handling
 use heat
 use herds
 use hero_match
+use homing_shots
 use house_kit
 use house_rows
 use house_sign
@@ -95,6 +99,7 @@ use liquid
 use liquid_flip
 use liquid_lattice
 use liquid_mesh
+use local_pull
 use locomotion
 use magnets
 use match_rounds
@@ -102,6 +107,7 @@ use memories
 use mesh_sweep
 use mobs
 use montage
+use montage_file
 use morph
 use motion_clip_file
 use motion_director
@@ -161,6 +167,7 @@ use rails
 use real
 use recipe_file
 use reflect
+use region_places
 use relations
 use resonance
 use rewind
@@ -168,6 +175,7 @@ use rhythm
 use road_grip
 use room_run
 use root_motion
+use root_motor
 use root_track
 use ropes
 use rubble
@@ -195,6 +203,7 @@ use small_stories
 use small_talk
 use smart_places
 use snow
+use snow_loads
 use snow_tracks
 use snow_volume
 use society
@@ -215,6 +224,7 @@ use style_file
 use summons
 use support_graph
 use supports
+use switches as circuit_switches
 use tactics_board
 use tactics_bot
 use tactics_files
@@ -230,6 +240,7 @@ use tornado
 use trades as deals
 use traffic
 use traffic_ways
+use trails
 use transit
 use traversal
 use treaty_offers
@@ -1224,12 +1235,12 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_summons_step) fn summons_step(c, defs: [long], places: [real.Fix], s, players: [long], spots: [real.Fix], died, removed: [long], tick: long) -> [long] = summons.step(c, defs, places, s, players, spots, died, removed, tick)
 @export(nemi_fdg_pickups_wrong) fn pickups_wrong(n: [real.Fix], c: [long]) -> str = pickups.rules_wrong(n, c)
 @export(nemi_fdg_pickups_sound) fn pickups_sound(w: [long], n: [real.Fix], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
-@export(nemi_fdg_pickups_step) fn pickups_step(n: [real.Fix], c, w: [long], o: [real.Fix], h: [u32], many: int, next: long, drops: [long], places: [real.Fix], takers: [long], spots: [real.Fix], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)
+@export(nemi_fdg_pickups_step) fn pickups_step(n: [real.Fix], c, w: [long], o: [real.Fix], h: [u32], many: int, next: long, drops: [long], places: [real.Fix], takers: [long], spots: [real.Fix], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick, (from, to) => pickups.move_words(w, from, to))
 @export(nemi_fdg_summons_point_wrong_float) fn summons_point_wrong_float(def: [long], place: [real.Float]) -> str = summons.point_wrong(def, 0, place, 0)
 @export(nemi_fdg_summons_step_float) fn summons_step_float(c, defs: [long], places: [real.Float], s, players: [long], spots: [real.Float], died, removed: [long], tick: long) -> [long] = summons.step(c, defs, places, s, players, spots, died, removed, tick)
 @export(nemi_fdg_pickups_wrong_float) fn pickups_wrong_float(n: [real.Float], c: [long]) -> str = pickups.rules_wrong(n, c)
 @export(nemi_fdg_pickups_sound_float) fn pickups_sound_float(w: [long], n: [real.Float], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
-@export(nemi_fdg_pickups_step_float) fn pickups_step_float(n: [real.Float], c, w: [long], o: [real.Float], h: [u32], many: int, next: long, drops: [long], places: [real.Float], takers: [long], spots: [real.Float], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)
+@export(nemi_fdg_pickups_step_float) fn pickups_step_float(n: [real.Float], c, w: [long], o: [real.Float], h: [u32], many: int, next: long, drops: [long], places: [real.Float], takers: [long], spots: [real.Float], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick, (from, to) => pickups.move_words(w, from, to))
 
 // Statuses of an actor: status_rules.fdg for engine/mechanics/StatusEffects.h.
 @export(nemi_fdg_statuses_sound) fn statuses_sound(d: [long]) -> bool = status_rules.sound(d, 0)
@@ -1624,6 +1635,36 @@ fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], 
 	work_shares.paces(list, full, medium)
 }
 
+// Small rules of what is seen: clip_rules.fdg and root_motor.fdg.
+@export(nemi_fdg_clip_phase) fn clip_phase(seconds, whole: f32) -> f32 = clip_rules.phase(seconds, whole)
+@export(nemi_fdg_clip_preference) fn clip_preference(name: str) -> int! = clip_rules.preference(name)
+@export(nemi_fdg_clip_on_card) fn clip_on_card(wish: int, now: bool, seen, enter, leave: long, possible: bool) -> bool = clip_rules.on_card(wish, now, seen, enter, leave, possible)
+@export(nemi_fdg_clip_work) fn clip_work(kinds: [int], inner: [long], bones: long) -> long = clip_rules.work(kinds, inner, bones)
+@export(nemi_fdg_clip_scaled) fn clip_scaled(cost: long, times: f32) -> long = clip_rules.scaled(cost, times)
+@export(nemi_fdg_clip_changes) fn clip_changes(before: [str], counts_before: [long], now: [str], counts: [long], flags_before: [str], up_before: [bool], flags: [str], up: [bool], grown, turned: [u8]) {
+	clip_rules.changes(before, counts_before, now, counts, flags_before, up_before, flags, up, grown, turned)
+}
+
+@export(nemi_fdg_clip_route) fn clip_route(steps: [clip_rules.RouteStep], now: [clip_rules.RouteNow], dt: f32) -> [clip_rules.RoutePiece] = clip_rules.go(steps, now, dt)
+@export(nemi_fdg_clip_walked) fn clip_walked(w: clip_rules.Walker, d: root_motion.RootPlace) -> clip_rules.Walker = clip_rules.walked(w, d)
+@export(nemi_fdg_motor_possible) fn motor_possible(steps: [real.Fix]) -> bool = root_motor.possible(steps)
+@export(nemi_fdg_motor_possible_float) fn motor_possible_float(steps: [real.Float]) -> bool = root_motor.possible(steps)
+@export(nemi_fdg_motor_wish) fn motor_wish(v: space.Three[real.Fix], yaw: real.Fix) -> space.Three[real.Fix] = root_motor.wish(v, yaw)
+@export(nemi_fdg_motor_wish_float) fn motor_wish_float(v: space.Three[real.Float], yaw: real.Float) -> space.Three[real.Float] = root_motor.wish(v, yaw)
+@export(nemi_fdg_motor_fair) fn motor_fair(moved, wished: space.Three[real.Fix]) -> bool = root_motor.fair(moved, wished)
+@export(nemi_fdg_motor_fair_float) fn motor_fair_float(moved, wished: space.Three[real.Float]) -> bool = root_motor.fair(moved, wished)
+
+// What the scene of rigid bodies lets in: body_rules.fdg for engine/physics.
+@export(nemi_fdg_body_straight) fn body_straight(q: [vec4]) -> bool = body_rules.straight(q)
+@export(nemi_fdg_body_possible) fn body_possible(b: body_rules.BodyAsked) -> bool = body_rules.possible(b)
+@export(nemi_fdg_body_mesh) fn body_mesh(points: [vec3], corners: [int], least: f32) -> bool = body_rules.mesh(points, corners, least)
+@export(nemi_fdg_body_pushed) fn body_pushed(p: body_rules.PushAsked, blow: [vec3]) -> bool = body_rules.pushed(p, blow)
+@export(nemi_fdg_body_firsts) fn body_firsts(hits: [body_rules.RayFound]) -> [int] = body_rules.firsts(hits)
+@export(nemi_fdg_body_weather) fn body_weather(wind, pull, own: space.Three[real.Fix], mass, falls: real.Fix) -> space.Three[real.Fix] = body_rules.weather(wind, pull, own, mass, falls)
+@export(nemi_fdg_body_weather_float) fn body_weather_float(wind, pull, own: space.Three[real.Float], mass, falls: real.Float) -> space.Three[real.Float] = body_rules.weather(wind, pull, own, mass, falls)
+@export(nemi_fdg_body_magnet_limit) fn body_magnet_limit(mass, faster: f64, others: long, own: f64) -> f64 = body_rules.magnet_limit(mass, faster, others, own)
+@export(nemi_fdg_body_reconcile) fn body_reconcile(wanted, held: [body_rules.BoxWish], order: [int], gone: [bool]) -> bool = body_rules.reconcile(wanted, held, order, gone)
+
 // Figures that move as others: figure_map.fdg, lipsync.fdg and traversal.fdg for engine/animation and libraries/include/nemilib/animation.
 @export(nemi_fdg_figure_map) fn figure_map_all(pairs: [figure_map.FigurePair], choice: figure_map.FigureChoice, source, target, from: [pose.Row], to: [pose.Row]) -> int {
 	return figure_map.map(pairs, choice, source, target, pose.Pose { rows: from, numbers: [] }, pose.Pose { rows: to, numbers: [] })
@@ -1650,6 +1691,8 @@ fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], 
 @export(nemi_fdg_figure_profile) fn figure_profile(model: str, paths: [str]) -> str = game_data.write(figure_roles.profile(model, paths))
 @export(nemi_fdg_figure_profile_paths) fn figure_profile_paths(texts: [u8], rows: [game_data.TextSpot]) -> [str]! = figure_roles.profile_paths(game_data.tree(texts, texts, rows, 0))
 @export(nemi_fdg_figure_avatar) fn figure_avatar(names: [str], parents, order, wanted: [int], paths: [str]) -> [int]! = figure_roles.avatar(figure_roles.Bones { names, parents }, order, wanted, paths)
+@export(nemi_fdg_figure_meant) fn figure_meant(names: [str], parents: [int], roles, paths: [str], name: str) -> int = figure_roles.meant(figure_roles.Bones { names, parents }, roles, paths, name)
+@export(nemi_fdg_figure_role_of) fn figure_role_of(names: [str], parents: [int], roles, paths: [str], node: int) -> str = figure_roles.role_of(figure_roles.Bones { names, parents }, roles, paths, node)
 @export(nemi_fdg_figure_leg) fn figure_leg(rows: [pose.Row], parents, order, nodes: [int]) -> f32 = figure_roles.leg(rows, parents, order, nodes)
 @export(nemi_fdg_figure_growth) fn figure_growth(from, to: f32) -> f32 = figure_roles.growth(from, to)
 @export(nemi_fdg_figure_pairs) fn figure_pairs(names: [str], parents: [int], target_names: [str], target_parents: [int], old_names, new_names: [str], rest, target_rest: [pose.Row]) -> [figure_map.FigurePair]! {
@@ -3159,6 +3202,22 @@ fn _bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> bod
 @export(nemi_fdg_mesh_impact_limit) fn mesh_impact_limit(x: f64) -> int = body_scene_file.limit(x)
 
 @export(nemi_fdg_montage_fault) fn montage_fault(names: [str], parts: [montage.MontagePart], clips, times: [f32], named: [bool]) -> str = montage.fault(names, parts, clips, times, named)
+@export(nemi_fdg_montage_possible) fn montage_possible(slot: str, sections: int, blend_in, blend_out: f32) -> bool = montage.possible(slot, sections, blend_in, blend_out)
+// `section` gets name, clip, begin, end and the next one, then `mark` the marks of that section.
+@export(nemi_fdg_montage_read) fn montage_read(texts: [u8], rows: [game_data.TextSpot], names: [str], parents: [int], clip_named: fn(str) -> int, blends: [f32], section: fn(str, int, f32, f32, int), mark: fn(str, f32), slot: fn(str)) -> int! {
+	let m = montage_file.read(game_data.tree(texts, texts, rows, 0), figure_roles.Bones { names, parents }, clip_named)?
+	slot(m.slot)
+	blends[0] = m.blend_in
+	blends[1] = m.blend_out
+	var at = 0
+	for i in 0..len(m.names) {
+		section(m.names[i], m.clips[i], m.begin[i], m.end[i], m.next[i])
+		for k in at..at+m.many[i] { mark(m.marks[k], m.times[k]) }
+		at += m.many[i]
+	}
+	return m.mask
+}
+
 @export(nemi_fdg_montage_go) fn montage_go(parts: [montage.MontagePart], times: [f32], p: [montage.MontageNow], dt: f32, out: [montage.MontageMark], many: [int]) -> int = montage.go(parts, times, p, dt, out, many)
 @export(nemi_fdg_montage_weight) fn montage_weight(s: montage.MontagePart, time, blend_in, blend_out: f32) -> f32 = montage.weight(s, time, blend_in, blend_out)
 
@@ -3591,3 +3650,56 @@ fn _deaf(what, row: int, key, value: str) {}
 @export(nemi_fdg_claims_support) fn claims_support(accusations, against: int) -> int = forensics.support(accusations, against)
 @export(nemi_fdg_climate_link_sound) fn climate_link_sound(link: [long]) -> bool = climate_links.sound(link)
 @export(nemi_fdg_climate_link_press) fn climate_link_press(link: [long], rain, wet, warmth: long, out: [long]) { climate_links.press(link, rain, wet, warmth, out) }
+
+// Traces of those who move, switches and things of circuits: trails.fdg, switches.fdg.
+@export(nemi_fdg_trails_ready) fn trails_ready(trackers: [trails.TraceTracker], slot: [int], owner: [ecs.Entity], cells: [imprint.ImprintCell], gens: [int], alive: [u8], tick: long) -> int = trails.ready(trackers, ecs.Column { slot, owner, data: cells }, ecs.Living { gens, alive }, tick)
+@export(nemi_fdg_trails_stamp) fn trails_stamp(trackers: [trails.TraceTracker], slot: [int], owner: [ecs.Entity], cells: [imprint.ImprintCell], tick: long, touched: [int]) -> int = trails.stamp(trackers, ecs.Column { slot, owner, data: cells }, tick, touched)
+@export(nemi_fdg_trails_follow) fn trails_follow(trackers: [trails.TraceTracker], seen: [long], spot, slot: [int], owner: [ecs.Entity], cells: [imprint.ImprintCell], lies: [int], tick: long, does, takes: [int]) -> bool = trails.follow(trackers, seen, spot, ecs.Column { slot, owner, data: cells }, lies, tick, does, takes)
+@export(nemi_fdg_trails_leave) fn trails_leave(cells: [imprint.ImprintCell], trackers: [trails.TraceTracker], who, row: [int]) { trails.leave(cells, trackers, who, row) }
+@export(nemi_fdg_trails_sound) fn trails_sound(t: trails.TraceTracker) -> bool = trails.sound(t)
+@export(nemi_fdg_switches_drive) fn switches_drive(row: [circuit_switches.CircuitSwitch], slot: [int], owner: [ecs.Entity], nodes: [circuit.CircuitNode], touched: [int]) -> int = circuit_switches.drive(row, ecs.Column { slot, owner, data: nodes }, touched)
+@export(nemi_fdg_devices_ready) fn devices_ready(row: [circuit_switches.CircuitDevice], slot: [int], owner: [ecs.Entity], nodes: [circuit.CircuitNode], tick: long) -> int = circuit_switches.ready(row, ecs.Column { slot, owner, data: nodes }, tick)
+@export(nemi_fdg_devices_update) fn devices_update(row: [circuit_switches.CircuitDevice], slot: [int], owner: [ecs.Entity], nodes: [circuit.CircuitNode], tick: long) { circuit_switches.update(row, ecs.Column { slot, owner, data: nodes }, tick) }
+
+// Regions of EVOLVE on the ground: region_places.fdg.
+@export(nemi_fdg_area_sound) fn area_sound(x, z, half_x, half_z: long) -> bool = region_places.sound(x, z, half_x, half_z)
+@export(nemi_fdg_area_nearest) fn area_nearest(box: [long], observers: [int], size: long, at: [int]) -> int = region_places.nearest(box, observers, size, at)
+@export(nemi_fdg_area_offset) fn area_offset(frame, up: [real.Fix], radius: real.Fix, out: [real.Fix]) { region_places.offset(frame, up, radius, out) }
+@export(nemi_fdg_area_inside) fn area_inside(x, z: real.Fix, centre_x, centre_z, half_x, half_z: long) -> bool = region_places.inside(x, z, centre_x, centre_z, half_x, half_z)
+@export(nemi_fdg_area_way) fn area_way(frame: [real.Fix], radius, x, z: real.Fix, out: [real.Fix]) -> bool = region_places.ground_way(frame, radius, x, z, out)
+@export(nemi_fdg_water_drift) fn water_drift(up, flow: [real.Fix], cells: [int], ways: [real.Fix], speed: [long]) -> int = region_places.drift(up, flow, cells, ways, speed)
+@export(nemi_fdg_area_offset_float) fn area_offset_float(frame, up: [real.Float], radius: real.Float, out: [real.Float]) { region_places.offset(frame, up, radius, out) }
+@export(nemi_fdg_area_inside_float) fn area_inside_float(x, z: real.Float, centre_x, centre_z, half_x, half_z: long) -> bool = region_places.inside(x, z, centre_x, centre_z, half_x, half_z)
+@export(nemi_fdg_area_way_float) fn area_way_float(frame: [real.Float], radius, x, z: real.Float, out: [real.Float]) -> bool = region_places.ground_way(frame, radius, x, z, out)
+@export(nemi_fdg_water_drift_float) fn water_drift_float(up, flow: [real.Float], cells: [int], ways: [real.Float], speed: [long]) -> int = region_places.drift(up, flow, cells, ways, speed)
+
+// What people do once they know something, flames and layers of gas, the pull on grains and soft bodies: society.fdg, aether.fdg, local_pull.fdg.
+@export(nemi_fdg_society_sound_trigger) fn society_sound_trigger(t: society.SocietyTrigger) -> bool = society.sound_trigger(t)
+@export(nemi_fdg_society_knows) fn society_knows(mode: int, knowledge, topics: u64) -> bool = society.knows(mode, knowledge, topics)
+@export(nemi_fdg_society_may_react) fn society_may_react(triggers: [society.SocietyTrigger], slot: [int], owner: [ecs.Entity], people: [society.SocietyPerson], tick: long) -> int = society.may_react(triggers, ecs.Column { slot, owner, data: people }, tick)
+@export(nemi_fdg_society_react) fn society_react(triggers: [society.SocietyTrigger], slot: [int], owner: [ecs.Entity], people: [society.SocietyPerson], tick: long) { society.react(triggers, ecs.Column { slot, owner, data: people }, tick) }
+@export(nemi_fdg_aether_burning) fn aether_burning(lit: [ecs.Entity], fires: [aether.GasFire], slot: [int], owner: [ecs.Entity], cells: [aether.GasCell], danger_slot: [int], danger_owner: [ecs.Entity], dangers: [real.Fix], tick: u64, who, where: [int]) -> int = aether.burning(ecs.Column { slot: [], owner: lit, data: fires }, ecs.Column { slot, owner, data: cells }, ecs.Column { slot: danger_slot, owner: danger_owner, data: dangers }, tick, who, where)
+@export(nemi_fdg_aether_burn) fn aether_burn(lit: [ecs.Entity], fires: [aether.GasFire], cells: [aether.GasCell], danger_slot: [int], danger_owner: [ecs.Entity], dangers: [real.Fix], tick: u64, who, where: [int]) { aether.burn(ecs.Column { slot: [], owner: lit, data: fires }, cells, ecs.Column { slot: danger_slot, owner: danger_owner, data: dangers }, tick, who, where) }
+@export(nemi_fdg_aether_leans) fn aether_leans(from, to: [int], cap: [long], owner: [ecs.Entity], body: [int], stands: [real.Fix], warm: [u8], rules, out: [long]) -> bool = aether.leans(processes.Ways { from, to, cap, lean: [] }, owner, body, stands, warm, rules, out)
+@export(nemi_fdg_aether_drives) fn aether_drives(from, to, lean: long) -> long = aether.drives(from, to, lean)
+@export(nemi_fdg_pull_sound) fn pull_sound(v: [real.Fix]) -> bool = local_pull.sound(space.Three { x: v[0], y: v[1], z: v[2] })
+@export(nemi_fdg_pull_falls) fn pull_falls(v: [real.Fix], calm: real.Fix) -> int = local_pull.falls(space.Three { x: v[0], y: v[1], z: v[2] }, calm)
+@export(nemi_fdg_pull_push) fn pull_push(v: [real.Fix], scale: real.Fix, out: [long]) -> bool = local_pull.push(space.Three { x: v[0], y: v[1], z: v[2] }, scale, out)
+
+// Shots that go to their aim without physics, things that roll, areas shown on the ground, bodies on snow: homing_shots.fdg, area_marks.fdg, snow_loads.fdg.
+@export(nemi_fdg_homing_step) fn homing_step(n: [real.Fix], w: [u32], b: [u8]) -> int = homing_shots.step(homing_shots.Shots { n, w, b }, 0)
+@export(nemi_fdg_homing_fly) fn homing_fly(n: [real.Fix], w: [u32], b: [u8], owner: [ecs.Entity], gone, landed, many: [int]) { homing_shots.fly(homing_shots.Shots { n, w, b }, owner, gone, landed, many) }
+@export(nemi_fdg_homing_in_order) fn homing_in_order(owner: [ecs.Entity], list: [int], many: int) { homing_shots.in_order(owner, list, many) }
+@export(nemi_fdg_homing_bounce) fn homing_bounce(n: [real.Fix], part: real.Fix, out: [real.Fix]) { homing_shots.bounce(n, part, out) }
+@export(nemi_fdg_area_marks) fn area_marks_of(kind: int, n: [f32], ground, done: f32, below, above: u32, parts: int) -> [area_marks.AreaMarkPoint] = area_marks.marks(kind, n, ground, done, below, above, parts)
+@export(nemi_fdg_snow_loads) fn snow_loads_of(normals, ups: [real.Fix], impulses: [f32], column: [long], place: [int], area: [long], rate, wants: long, out, covered: [long]) -> int = snow_loads.gather(normals, ups, impulses, column, place, area, rate, wants, out, covered)
+@export(nemi_fdg_aether_burning_float) fn aether_burning_float(lit: [ecs.Entity], fires: [aether.GasFire], slot: [int], owner: [ecs.Entity], cells: [aether.GasCell], danger_slot: [int], danger_owner: [ecs.Entity], dangers: [real.Float], tick: u64, who, where: [int]) -> int = aether.burning(ecs.Column { slot: [], owner: lit, data: fires }, ecs.Column { slot, owner, data: cells }, ecs.Column { slot: danger_slot, owner: danger_owner, data: dangers }, tick, who, where)
+@export(nemi_fdg_aether_burn_float) fn aether_burn_float(lit: [ecs.Entity], fires: [aether.GasFire], cells: [aether.GasCell], danger_slot: [int], danger_owner: [ecs.Entity], dangers: [real.Float], tick: u64, who, where: [int]) { aether.burn(ecs.Column { slot: [], owner: lit, data: fires }, cells, ecs.Column { slot: danger_slot, owner: danger_owner, data: dangers }, tick, who, where) }
+@export(nemi_fdg_aether_leans_float) fn aether_leans_float(from, to: [int], cap: [long], owner: [ecs.Entity], body: [int], stands: [real.Float], warm: [u8], rules, out: [long]) -> bool = aether.leans(processes.Ways { from, to, cap, lean: [] }, owner, body, stands, warm, rules, out)
+@export(nemi_fdg_pull_sound_float) fn pull_sound_float(v: [real.Float]) -> bool = local_pull.sound(space.Three { x: v[0], y: v[1], z: v[2] })
+@export(nemi_fdg_pull_falls_float) fn pull_falls_float(v: [real.Float], calm: real.Float) -> int = local_pull.falls(space.Three { x: v[0], y: v[1], z: v[2] }, calm)
+@export(nemi_fdg_pull_push_float) fn pull_push_float(v: [real.Float], scale: real.Float, out: [long]) -> bool = local_pull.push(space.Three { x: v[0], y: v[1], z: v[2] }, scale, out)
+@export(nemi_fdg_homing_step_float) fn homing_step_float(n: [real.Float], w: [u32], b: [u8]) -> int = homing_shots.step(homing_shots.Shots { n, w, b }, 0)
+@export(nemi_fdg_homing_fly_float) fn homing_fly_float(n: [real.Float], w: [u32], b: [u8], owner: [ecs.Entity], gone, landed, many: [int]) { homing_shots.fly(homing_shots.Shots { n, w, b }, owner, gone, landed, many) }
+@export(nemi_fdg_homing_bounce_float) fn homing_bounce_float(n: [real.Float], part: real.Float, out: [real.Float]) { homing_shots.bounce(n, part, out) }
+@export(nemi_fdg_snow_loads_float) fn snow_loads_of_float(normals, ups: [real.Float], impulses: [f32], column: [long], place: [int], area: [long], rate, wants: long, out, covered: [long]) -> int = snow_loads.gather(normals, ups, impulses, column, place, area, rate, wants, out, covered)

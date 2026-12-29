@@ -1,0 +1,102 @@
+struct FieldRule {
+	kind: FieldStep
+	eight: bool
+	needs_fuel: bool
+	amount: int
+	percent: int
+	rate: int
+	above: int
+	below: int
+	set: int
+	chance: int
+	fuel_chance: int
+	fuel_least: int
+	shallow: int
+	out: int
+	scale: long
+}
+
+struct FieldBoard {
+	w: int
+	h: int
+	layers: int
+	across: int
+	down: int
+	usual: int
+	least: int
+	most: int
+	stops: int
+	values: [int]
+	live: [u16]
+	dirty: [u8]
+	stopped: [u8]
+	hooks: [int]
+}
+
+struct FieldChanges {
+	changed: int
+	other_changed: int
+	looked: int
+	events: [FieldEvent]
+}
+
+enum FieldStep { Decay, Diffuse, Spread, Flow, Consume }
+
+fn ordinal_field_step(x: FieldStep) -> int {
+	return match x {
+		Decay => 0
+		Diffuse => 1
+		Spread => 2
+		Flow => 3
+		Consume => 4
+	}
+}
+
+fn field_step_of(n: int) -> FieldStep {
+	if n==1 { return FieldStep.Diffuse }
+	if n==2 { return FieldStep.Spread }
+	if n==3 { return FieldStep.Flow }
+	if n==4 { return FieldStep.Consume }
+	return FieldStep.Decay
+}
+
+struct FieldEvent {
+	name: int
+	a: int
+	b: int
+	c: int
+}
+
+fn new_field_board() -> FieldBoard {
+	return FieldBoard {
+		w: 0,
+		h: 0,
+		layers: 1,
+		across: 0,
+		down: 0,
+		usual: 0,
+		least: 0,
+		most: 0,
+		stops: 0,
+		values: [],
+		live: [],
+		dirty: [],
+		stopped: [],
+		hooks: []
+	}
+}
+
+fn new_field_changes() -> FieldChanges {
+	return FieldChanges {
+		changed: 0,
+		other_changed: 0,
+		looked: 0,
+		events: []
+	}
+}
+
+fn field_changes_with(events: [FieldEvent]) -> FieldChanges {
+	let it = new_field_changes()
+	it.events = events
+	return it
+}

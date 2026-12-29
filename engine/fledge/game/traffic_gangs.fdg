@@ -1,0 +1,392 @@
+use game/chance
+use game/components
+use game/driving
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/traffic
+use game/traffic_city
+use game/traffic_commute
+use game/vec
+
+fn nearest_sq__traffic_gangs(foci: [vec.V2], p: vec.V2) -> num.Num {
+	var best = num.of(1<<20)
+	for f in foci {
+		best = num.least(best, vec.square2(f-p))
+	}
+	return best
+}
+
+fn car_of__traffic_gangs(g: game.Game, e: pools.Entity) -> traffic.TrafficCar? {
+	return pools.find(g.traffic_car, e)
+}
+
+fn silent_remove__traffic_gangs(g: game.Game, e: pools.Entity) {
+	if !(e.index!=4294967295)||!pools.alive(g.living, e) {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+	g.unit.data[u].hp = num.zero()
+}
+
+fn living__traffic_gangs(g: game.Game, e: pools.Entity) -> bool {
+	return e.index!=4294967295&&pools.alive(g.living, e)&&g.unit.data[pools.row(g.unit, e)].hp>num.zero()
+}
+
+fn ticks_of__traffic_gangs(seconds: num.Num, rate: long) -> long {
+	return max(num.cut(num.times(seconds, rate)), 0)
+}
+
+fn v2__traffic_gangs(p: vec.V3) -> vec.V2 {
+	return vec.V2 { x: p.x, y: p.z }
+}
+
+fn v3__traffic_gangs(p: vec.V2) -> vec.V3 {
+	return vec.V3 { x: p.x, y: num.zero(), z: p.y }
+}
+
+fn _step(g: game.Game, t: traffic.TrafficData, home: traffic.TrafficPlace, best: [num.Num], car: [pools.Entity], o: pools.Entity) {
+	let dc = driving.driving_car(g, o)
+	if dc==none||pairs.the(dc).driver.index!=4294967295||!living__traffic_gangs(g, o)||car_of__traffic_gangs(g, o)!=none {
+		return
+	}
+	var cruiser = false
+	// not a patrol car, a bus, an ambulance
+	for sv in t.rules.services {
+		for t2 in sv.types {
+			cruiser = cruiser||t2.type_==g.unit.data[pools.row(g.unit, o)].type_
+		}
+	}
+	for t2 in t.rules.buses {
+		cruiser = cruiser||t2.type_==g.unit.data[pools.row(g.unit, o)].type_
+	}
+	let d = vec.square2(v2__traffic_gangs(g.transform.data[pools.row(g.transform, o)].pos)-home.pos)
+	if !cruiser&&(d<best[0]||d==best[0]&&o.index<car[0].index) {
+		best[0] = d
+		car[0] = o
+	}
+}
+
+fn _on_piece(g: game.Game, gs: game_state.GameState, pos3: vec.V3, t: traffic.TrafficData, pos: vec.V2, piece: int, along: num.Num, within: num.Num) -> bool {
+	let cell = map_grid.cell_of(gs.grid, pos3)
+	return cell>=0&&piece>=0&&t.net.piece_at[cell]==piece&&num.size(along-traffic.traffic_along_of(t.net.pieces[piece], pos))<within
+}
+
+fn tr_gangs(g: game.Game, st: traffic.TrafficStore, foci: [vec.V2]) {
+	let t = traffic.traffic_data_of(g)
+	let gr = t.rules.gangs
+	if !gr.on||len(st.citizens)==0||len(t.gang_targets)==0 {
+		return
+	}
+	let gs = game_core.state(g)
+	let drv = driving.driving_data(g)
+	var g_ = st.gang
+	let rate = outside.simulation_tick_rate(g)
+	if g_.state==traffic.GANG_NONE {
+		if st.next_gang==0 {
+			st.next_gang = g.tick+gr.every_min+chance.below(g.chance, (gr.every_max-gr.every_min&4294967295)+1)
+		}
+		if g.tick<st.next_gang {
+			return
+		}
+		st.next_gang = g.tick+gr.every_min+chance.below(g.chance, (gr.every_max-gr.every_min&4294967295)+1)
+		// the ringleader and his people: citizens without work who are at home, from a random place in the list on
+		let n = len(st.citizens)
+		let from = int(chance.below(g.chance, n))
+		let want = gr.size_min+int(chance.below(g.chance, gr.size_max-gr.size_min+1))
+		let crew: [int] = []
+		var k = 0
+		while k<n&&len(crew)<want {
+			let c = st.citizens[(from+k)%n]
+			if c.work<0&&c.state==traffic.CITIZEN_HOME&&c.home>=0 {
+				push(crew, (from+k)%n)
+			}
+			k += 1
+		}
+		if len(crew)<gr.size_min {
+			return
+		}
+		let target_ = t.gang_targets[chance.below(g.chance, len(t.gang_targets))]
+		let home = t.places[st.citizens[crew[0]].home]
+		let shop = t.places[target_.a]
+		traffic.become_traffic_gang(g_, traffic.traffic_gang_with([], []))
+		g_.leader = crew[0]
+		g_.members = crew[..]
+		g_.target_ = target_.a
+		g_.loot = target_.b
+		for id in crew {
+			st.citizens[id].state = traffic.CITIZEN_GANG
+			st.citizens[id].e = pools.nobody()
+		}
+		// somebody around to see it? Then a car is taken: a parked one by the house, else one from round the corner
+		let sight = t.rules.spawn_max*t.rules.spawn_max
+		let car: [pools.Entity] = [pools.nobody()]
+		if len(foci)>0&&drv!=none&&pairs.the(drv).rules.enabled&&shop.piece>=0&&(nearest_sq__traffic_gangs(foci, home.pos)<=sight||nearest_sq__traffic_gangs(foci, shop.pos)<=sight) {
+			let best: [num.Num] = [num.of(12*12)]
+			map_grid.query19(g, gs.hash_, v3__traffic_gangs(home.pos), num.of(12), p1 => _step(g, t, home, best, car, p1))
+			// not a patrol car, a bus, an ambulance
+			let along: [num.Num] = [num.zero()]
+			if !(car[0].index!=4294967295)&&len(t.rules.cars)>0&&traffic_commute.tr_kerb_spot(g, home, home.dir, along, pools.nobody(), [], num.zero()) {
+				let p = t.net.pieces[home.piece]
+				car[0] = game_core.spawn_(g, traffic.tr_pick(g, t.rules.cars), t.rules.car_owner, v3__traffic_gangs(traffic.traffic_lane_point(t.net, p, home.dir, traffic.traffic_lanes(p, home.dir), along[0])), false)
+				if car[0].index!=4294967295 {
+					g.unit.data[pools.row(g.unit, car[0])].facing = v3__traffic_gangs(traffic.traffic_dir(p, along[0], home.dir))
+				}
+			}
+		}
+		if car[0].index!=4294967295 {
+			let t2 = traffic.new_traffic_car()
+			t2.e = car[0]
+			t2.task = traffic.TASK_GANG
+			t2.dest_piece = shop.piece
+			t2.dest_along = shop.along
+			t2.cruise = t.rules.speed_max
+			let f = g.unit.data[pools.row(g.unit, car[0])].facing
+			if traffic.tr_reroute(g, t2, v2__traffic_gangs(g.transform.data[pools.row(g.transform, car[0])].pos), vec.V2 { x: f.x, y: f.z })&&driving.driving_adopt(g, car[0], num.zero()) {
+				pools.place(g.traffic_car, car[0], t2)
+				g_.car = car[0]
+				g_.state = traffic.GANG_DRIVE
+				g_.until = g.tick+(rate*180&4294967295)
+				return
+			}
+		}
+		// unseen: there, the robbery, back
+		let way = vec.length2(shop.pos-home.pos)/t.rules.population.drive
+		g_.state = traffic.GANG_UNSEEN
+		g_.until = g.tick+ticks_of__traffic_gangs(num.times(way, 2), rate)+gr.rob_ticks+1
+		return
+	}
+	if g_.state==traffic.GANG_UNSEEN {
+		if g.tick<g_.until {
+			return
+		}
+		let caught = int(chance.below(g.chance, 100))<gr.catch_chance
+		tr_gang_end(g, st, caught ? traffic.CITIZEN_JAIL : traffic.CITIZEN_HOME, !caught)
+		return
+	}
+	// the real thing
+	let car = car_of__traffic_gangs(g, g_.car)
+	if !living__traffic_gangs(g, g_.car) {
+		tr_gang_end(g, st, traffic.CITIZEN_HOSPITAL, false)
+		return
+	}
+	// their car was wrecked
+	if car==none||pairs.the(car).task!=traffic.TASK_GANG {
+		tr_gang_end(g, st, traffic.CITIZEN_HOME, false)
+		return
+	}
+	// somebody took it from them
+	let pos3 = g.transform.data[pools.row(g.transform, g_.car)].pos
+	let pos = v2__traffic_gangs(pos3)
+	let shop = t.places[g_.target_]
+	let slow = num.size(driving.driving_speed(g, g_.car))<num.ratio(3, 5)
+	let door = vec.V2 { x: num.of(shop.cell%t.net.w)+helpers.half(), y: num.of(shop.cell/t.net.w)+helpers.half() }
+	pairs.drop_where(g_.crew, cm => !living__traffic_gangs(g, cm))
+	// a robber somebody has taken hold of (disabled, or loaded into a vehicle: the game's own arrest) is theirs now
+	var i = len(g_.crew)
+	while true {
+		let was = i
+		i -= 1
+		let more = was>0
+		if !more { break }
+		if (g.unit.data[pools.row(g.unit, g_.crew[i])].flags&(components.UNIT_DISABLED|components.UNIT_IN_CARGO))!=0 {
+			remove(g_.crew, i)
+			g_.held += 1
+		}
+	}
+	if len(g_.crew)==0&&g_.held!=0&&g_.state!=traffic.GANG_DRIVE&&g_.state!=traffic.GANG_FLEE {
+		tr_gang_end(g, st, traffic.CITIZEN_JAIL, false)
+		return
+	}
+	if g_.state==traffic.GANG_DRIVE {
+		if g.tick>=g_.until {
+			tr_gang_end(g, st, traffic.CITIZEN_HOME, false)
+		} else {
+			// never got there
+			if !slow||!_on_piece(g, gs, pos3, t, pos, pairs.the(car).dest_piece, pairs.the(car).dest_along, num.ratio(3, 2)) {
+			} else {
+				let f = g.unit.data[pools.row(g.unit, g_.car)].facing
+				let right = vec.V3 { x: -f.z, y: num.zero(), z: f.x }
+				var i2 = 0
+				while i2<len(g_.members) {
+					var spot = pos3+right*num.ratio(3, 5)+f*num.ratio(i2*2-(len(g_.members)-1), 5)
+					if !map_grid.passable_at(gs.grid, spot, game_data.LAYER_GROUND) {
+						spot = pos3-right*num.ratio(3, 5)
+					}
+					if !map_grid.passable_at(gs.grid, spot, game_data.LAYER_GROUND) {
+						i2 += 1
+						continue
+					}
+					let type_ = gr.crew!=65535 ? gr.crew : st.citizens[g_.members[i2]].type_
+					let crew_e = game_core.spawn_(g, type_, gr.owner, spot, false)
+					if !(crew_e.index!=4294967295) {
+						i2 += 1
+						continue
+					}
+					let go = components.new_order()
+					go.type_ = components.OrderType.Move
+					go.point = v3__traffic_gangs(door)
+					game_core.issue(g, crew_e, go, false)
+					push(g_.crew, crew_e)
+					insert(st.exempt, pairs.lower_by(st.exempt, crew_e, (a, b) => a.index<b.index), crew_e)
+					// not a passer-by
+					i2 += 1
+				}
+				if len(g_.crew)==0 {
+					tr_gang_end(g, st, traffic.CITIZEN_HOME, false)
+				} else {
+					g_.state = traffic.GANG_OUT
+					g_.until = g.tick+(rate*20&4294967295)
+				}
+			}
+		}
+	} else if g_.state==traffic.GANG_OUT {
+		if len(g_.crew)==0 {
+			tr_gang_end(g, st, traffic.CITIZEN_HOSPITAL, false)
+		} else {
+			var there = g.tick>=g_.until
+			for cm in g_.crew {
+				there = there||vec.square2(v2__traffic_gangs(g.transform.data[pools.row(g.transform, cm)].pos)-door)<num.ratio(9, 4)
+			}
+			if !there {
+			} else {
+				g_.call = traffic_city.traffic_report(g, traffic.INCIDENT_CRIME, shop.pos, g_.car, g_.crew[0], true)
+				// the alarm
+				g_.state = traffic.GANG_ROB
+				g_.until = g.tick+gr.rob_ticks
+			}
+		}
+	} else if g_.state==traffic.GANG_ROB {
+		if len(g_.crew)==0 {
+			tr_gang_end(g, st, traffic.CITIZEN_HOSPITAL, false)
+		} else {
+			// shot at the door
+			if g.tick<g_.until {
+			} else {
+				let back = components.new_order()
+				back.type_ = components.OrderType.Move
+				back.point = pos3
+				for cm in g_.crew {
+					game_core.issue(g, cm, back, false)
+				}
+				g_.state = traffic.GANG_BACK
+				g_.until = g.tick+(rate*20&4294967295)
+			}
+		}
+	} else if g_.state==traffic.GANG_BACK {
+		if len(g_.crew)==0 {
+			tr_gang_end(g, st, traffic.CITIZEN_HOSPITAL, false)
+		} else {
+			var back = g.tick>=g_.until
+			if !back {
+				back = true
+				for cm in g_.crew {
+					back = back&&vec.square2(v2__traffic_gangs(g.transform.data[pools.row(g.transform, cm)].pos)-pos)<num.ratio(36, 25)
+				}
+			}
+			if !back {
+			} else {
+				for cm in g_.crew {
+					silent_remove__traffic_gangs(g, cm)
+				}
+				pairs.clear(g_.crew)
+				let home = t.places[st.citizens[g_.leader].home]
+				if home.piece<0 {
+					tr_gang_end(g, st, traffic.CITIZEN_HOME, true)
+				} else {
+					pairs.the(car).dest_piece = home.piece
+					pairs.the(car).dest_along = home.along
+					g_.state = traffic.GANG_FLEE
+					g_.until = g.tick+(rate*180&4294967295)
+				}
+			}
+		}
+	} else if g_.state==traffic.GANG_FLEE {
+		// the call follows the car; a patrol that gets to it makes the arrest
+		var inc: traffic.TrafficIncident? = none
+		for i2 in st.incidents {
+			if i2.id==g_.call {
+				inc = i2
+			}
+		}
+		if inc!=none&&g_.held==0 {
+			pairs.the(inc).pos = pos
+		}
+		var caught = false
+		let cell = map_grid.cell_of(gs.grid, pos3)
+		let piece = cell>=0 ? t.net.piece_at[cell] : -1
+		for at_o in pools.by_index(g.traffic_car) {
+			let o = pools.get(g.traffic_car, at_o)
+			if o.service<0||o.call!=g_.call||g_.call==0||g_.held!=0||!living__traffic_gangs(g, o.e) {
+				continue
+			}
+			if piece>=0&&o.task==traffic.TASK_GOING&&g.tick%20==0 {
+				o.dest_piece = piece
+				o.dest_along = traffic.traffic_along_of(t.net.pieces[piece], pos)
+			}
+			caught = caught||vec.square2(v2__traffic_gangs(g.transform.data[pools.row(g.transform, o.e)].pos)-pos)<num.ratio(49, 4)
+		}
+		if caught {
+			tr_gang_end(g, st, traffic.CITIZEN_JAIL, false)
+		} else {
+			if slow&&_on_piece(g, gs, pos3, t, pos, pairs.the(car).dest_piece, pairs.the(car).dest_along, num.of(2))||g.tick>=g_.until {
+				tr_gang_end(g, st, traffic.CITIZEN_HOME, true)
+			}
+		}
+	} else {
+	}
+	// got away
+}
+
+// The gang is over: its people are where `state` says (home, jail, the hospital).
+fn tr_gang_end(g: game.Game, st: traffic.TrafficStore, state: int, paid: bool) {
+	let t = traffic.traffic_data_of(g)
+	var g_ = st.gang
+	for cm in g_.crew {
+		silent_remove__traffic_gangs(g, cm)
+	}
+	for k in 0..len(g_.members) {
+		let id = g_.members[k]
+		if id<0||id>=len(st.citizens) {
+			continue
+		}
+		let c = st.citizens[id]
+		if c.state!=traffic.CITIZEN_GANG {
+			continue
+		}
+		// whoever was taken hold of at the scene is in jail however it ended for the rest (the last of the list)
+		let his = k+g_.held>=len(g_.members) ? traffic.CITIZEN_JAIL : state
+		c.state = his
+		c.e = pools.nobody()
+		c.eta = g.tick+(his==traffic.CITIZEN_JAIL ? t.rules.gangs.jail_ticks : t.rules.incidents.treat_ticks)
+	}
+	let c = car_of__traffic_gangs(g, g_.car)
+	if c!=none&&pairs.the(c).task==traffic.TASK_GANG {
+		// the car stays where it is, nobody's
+		let e = pairs.the(c).e
+		pools.drop(g.traffic_car, e)
+		if driving.driving_data(g)!=none {
+			driving.driving_adopt(g, e, num.zero())
+		}
+	}
+	// (with a prisoner taken the call stays with whoever holds him)
+	if g_.call!=0&&g_.held==0 {
+		pairs.drop_where(st.incidents, i => i.id==g_.call)
+	}
+	if paid {
+		st.gang_loot += g_.loot
+		st.gang_robberies += 1
+	}
+	if state==traffic.CITIZEN_JAIL||g_.held!=0 {
+		st.gang_caught += 1
+	}
+	traffic.become_traffic_gang(g_, traffic.traffic_gang_with([], []))
+}

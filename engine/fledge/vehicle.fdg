@@ -107,8 +107,8 @@ struct Health[T] {
 }
 
 fn _above[T: real.Real](v: T, most: long) -> bool = real.whole(v, 0)<v&&!(real.whole(v, most)<v)
-fn _from[T: real.Real](v: T, most: long) -> bool = !(v<real.whole(v, 0))&&!(real.whole(v, most)<v)
-fn _around[T: real.Real](v: T, most: long) -> bool = !(v<real.whole(v, -most))&&!(real.whole(v, most)<v)
+fn _from[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, most))
+fn _around[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, -most), real.whole(v, most))
 
 fn wrap[T: real.Real](turns: T) -> T {
 	let r = real.steps(turns)%65536

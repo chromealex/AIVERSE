@@ -1,0 +1,142 @@
+use game/diagnostics
+use game/pairs
+
+struct ConstructionGrid {
+	cell_size: long
+}
+
+struct Placement {
+	x: long
+	z: long
+	width: long
+	height: long
+	rotation: long
+	owner: long
+	max_slope: long
+	require_territory: bool
+}
+
+struct Cell {
+	x: long
+	z: long
+}
+
+struct CellInfo {
+	passable: bool
+	owner: long
+	slope: long
+	blocker: long
+}
+
+fn new_placement() -> Placement {
+	return Placement {
+		x: 0,
+		z: 0,
+		width: 1,
+		height: 1,
+		rotation: 0,
+		owner: 0,
+		max_slope: 0,
+		require_territory: false
+	}
+}
+
+fn new_cell_info() -> CellInfo {
+	return CellInfo {
+		passable: true,
+		owner: 0,
+		slope: 0,
+		blocker: 0
+	}
+}
+
+fn clone_construction_grid(x: ConstructionGrid) -> ConstructionGrid = ConstructionGrid { cell_size: x.cell_size }
+
+fn become_construction_grid(x, from: ConstructionGrid) {
+	x.cell_size = from.cell_size
+}
+
+fn placement_with(x: long, z: long, width: long, height: long) -> Placement {
+	let it = new_placement()
+	it.x = x
+	it.z = z
+	it.width = width
+	it.height = height
+	return it
+}
+
+fn cell_info_with(passable: bool, owner: long, slope: long) -> CellInfo {
+	let it = new_cell_info()
+	it.passable = passable
+	it.owner = owner
+	it.slope = slope
+	return it
+}
+
+fn placement_with2(x: long, z: long, width: long, height: long, rotation: long, owner: long, max_slope: long) -> Placement {
+	let it = new_placement()
+	it.x = x
+	it.z = z
+	it.width = width
+	it.height = height
+	it.rotation = rotation
+	it.owner = owner
+	it.max_slope = max_slope
+	return it
+}
+
+fn grid_placement(world_x: long, world_z: long, grid: ConstructionGrid, footprint: Placement) -> Placement? {
+	let cell = grid_cell(world_x, world_z, clone_construction_grid(grid))
+	if cell==none {
+		return none
+	}
+	footprint.x = pairs.the(cell).x
+	footprint.z = pairs.the(cell).z
+	return footprint
+}
+
+fn grid_cell(world_x: long, world_z: long, grid: ConstructionGrid) -> Cell? {
+	let x = grid_cell2(world_x, clone_construction_grid(grid))
+	let z = grid_cell2(world_z, clone_construction_grid(grid))
+	if x==none||z==none {
+		return none
+	}
+	return Cell { x: pairs.the(x), z: pairs.the(z) }
+}
+
+fn grid_cell2(world_: long, grid: ConstructionGrid) -> long? {
+	if grid.cell_size<=0 {
+		return none
+	}
+	var q = world_/grid.cell_size
+	if world_<0&&world_%grid.cell_size!=0 {
+		q -= 1
+	}
+	return q
+}
+
+fn check_placement(p: Placement, inspect: fn(Cell) -> CellInfo) -> diagnostics.Decision {
+	if p.width<1||p.height<1||p.width>256||p.height>256||p.rotation<0||p.rotation>3||p.max_slope<0 {
+		return diagnostics.decision_with(diagnostics.Reason.Invalid)
+	}
+	let w: long = p.rotation%2!=0 ? p.height : p.width
+	let h: long = p.rotation%2!=0 ? p.width : p.height
+	if p.x>9223372036854775807-w||p.z>9223372036854775807-h {
+		return diagnostics.decision_with(diagnostics.Reason.Invalid)
+	}
+	for z in 0..h {
+		for x in 0..w {
+			let c = inspect(Cell { x: p.x+x, z: p.z+z })
+			if !c.passable {
+				return diagnostics.decision_with2(diagnostics.Reason.Blocked, c.blocker)
+			}
+			if p.require_territory&&c.owner!=p.owner {
+				return diagnostics.Decision { reason: diagnostics.Reason.Territory, subject: c.owner, required: p.owner, available: c.owner }
+			}
+			if c.slope<0||c.slope>p.max_slope {
+				return diagnostics.Decision { reason: diagnostics.Reason.Slope, subject: 0, required: c.slope, available: p.max_slope }
+			}
+		}
+	}
+	return diagnostics.new_decision()
+}

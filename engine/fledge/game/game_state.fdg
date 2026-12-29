@@ -1,0 +1,639 @@
+use game/clones
+use game/colliders
+use game/components
+use game/game
+use game/game_data
+use game/map_grid
+use game/mech
+use game/modes_data
+use game/num
+use game/pairs
+use game/pools
+use game/routes
+use game/sides
+use game/stats
+use game/surface
+use game/triggers
+use game/vec
+
+const FOG_MEM_UNDER_CONSTRUCTION: int = 1
+
+struct SideVisibleCells {
+	cells: [int]
+}
+
+struct SideVision {
+	cells: [u8]
+}
+
+struct GameState {
+	mech: mech.MechState
+	mech_active: bool
+	grid: map_grid.MapGrid
+	hash_: map_grid.SpatialHash
+	colliders: colliders.StaticColliders
+	roads_only: bool
+	fog_mode: int
+	vision_base: [long]
+	vision_occ: [long]
+	vision_token: u64
+	regions: [pools.Entity]
+	victory: game_data.VictoryRules
+	tickets: [num.Num]
+	wave_players: [u8]
+	waves: [pools.Entity]
+	fields_dirty: bool
+	next_wave_tick: long
+	score: [num.Num]
+	winner_team: int
+	territory_total: int
+	territory_dirty: bool
+	rooms_dirty: bool
+	next_group_id: long
+	path_seq: long
+	routes: routes.RouteState
+	modes: modes_data.ModesState
+}
+
+struct WaveDef {
+	tick: long
+	player: int
+	spawn_: [pairs.Pair[int, int]]
+	at: vec.V3
+	spread: num.Num
+	every: long
+	growth: num.Num
+	repeats: int
+	done: int
+	route: [vec.V3]
+}
+
+struct SettlerRoads {
+	roads: map_grid.RoadGraph
+	road_comp: [int]
+	roads_dirty: bool
+}
+
+struct PlayerEconomy {
+	stock: [num.Num]
+	cap: [num.Num]
+	income: [num.Num]
+	cap_provided: [num.Num]
+	cap_used: [num.Num]
+	disabled_tags: u64
+	production_mult: num.Num
+	supply_used: num.Num
+	supply_cap: num.Num
+	type_count: [int]
+	type_count_all: [int]
+	researched: [u8]
+	researching: [u8]
+	mods: [stats.TypeMods]
+	gather_mult: num.Num
+	regions: int
+	faction: str
+	type_disabled: [u8]
+	statuses: [components.StatusInst]
+	status_flags: long
+	gather_mult_res: [num.Num]
+	heroes_made: int
+	dead_heroes: [DeadHero]
+	field_cells: [u8]
+	point2: vec.V3
+}
+
+struct EffectCtx {
+	caster: pools.Entity
+	owner: int
+	source_type: int
+	target_: pools.Entity
+	point: vec.V3
+	origin: vec.V3
+	scale: num.Num
+	depth: int
+	group: long
+	budget_ent: pools.Entity
+	budget_def: int
+	area_radius: num.Num
+}
+
+struct DungeonRooms {
+	room_zones: [RoomZone]
+}
+
+struct MapRegion {
+	slot: int
+	owner: int
+	name: str
+	adjacent: [u16]
+	center: vec.V3
+}
+
+struct SideFogMemory {
+	records: [FogMemoryRecord]
+}
+
+struct FogMemoryRecord {
+	entity: pools.Entity
+	type_: int
+	owner: int
+	flags: int
+	cell: int
+	pos: vec.V3
+	facing: vec.V3
+	hp: num.Num
+	build: num.Num
+	tick: long
+}
+
+struct DeadHero {
+	type_: int
+	level: int
+	xp: num.Num
+	skill: [u8]
+}
+
+struct Entry {
+	type_: int
+	owner: int
+	at: long
+}
+
+struct ResurfaceQueue {
+	resurface: [Entry]
+}
+
+struct LaneNetwork {
+	lanes: [components.Lane]
+	lanes_dirty: bool
+	lane_signature: long
+	lane_round_robin: [u32]
+}
+
+struct RoomZone {
+	type_: int
+	owner: int
+	cells: [int]
+	center: vec.V3
+}
+
+struct PlanetSurfaceState {
+	surface: surface.Surface?
+	authored_surface: surface.Surface?
+	revision: u64
+}
+
+fn new_planet_surface_state() -> PlanetSurfaceState {
+	return PlanetSurfaceState {
+		surface: none,
+		authored_surface: none,
+		revision: 0
+	}
+}
+
+fn new_dungeon_rooms() -> DungeonRooms {
+	return DungeonRooms {
+		room_zones: []
+	}
+}
+
+fn new_room_zone() -> RoomZone {
+	return RoomZone {
+		type_: 0,
+		owner: 0,
+		cells: [],
+		center: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_settler_roads() -> SettlerRoads {
+	return SettlerRoads {
+		roads: map_grid.new_road_graph(),
+		road_comp: [],
+		roads_dirty: true
+	}
+}
+
+fn new_map_region() -> MapRegion {
+	return MapRegion {
+		slot: 0,
+		owner: 0,
+		name: "",
+		adjacent: [],
+		center: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_lane_network() -> LaneNetwork {
+	return LaneNetwork {
+		lanes: [],
+		lanes_dirty: true,
+		lane_signature: 0,
+		lane_round_robin: []
+	}
+}
+
+fn new_wave_def() -> WaveDef {
+	return WaveDef {
+		tick: 0,
+		player: 0,
+		spawn_: [],
+		at: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		spread: num.of(3),
+		every: 0,
+		growth: num.of(1),
+		repeats: 0,
+		done: 0,
+		route: []
+	}
+}
+
+fn new_effect_ctx() -> EffectCtx {
+	return EffectCtx {
+		caster: pools.nobody(),
+		owner: 0,
+		source_type: 0xFFFF,
+		target_: pools.nobody(),
+		point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		origin: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		scale: num.of(1),
+		depth: 0,
+		group: 0,
+		budget_ent: pools.nobody(),
+		budget_def: -1,
+		area_radius: num.zero()
+	}
+}
+
+fn new_fog_memory_record() -> FogMemoryRecord {
+	return FogMemoryRecord {
+		entity: pools.new_entity(),
+		type_: 0,
+		owner: 0,
+		flags: 0,
+		cell: -1,
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		facing: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		hp: num.zero(),
+		build: num.zero(),
+		tick: 0
+	}
+}
+
+fn new_resurface_queue() -> ResurfaceQueue {
+	return ResurfaceQueue {
+		resurface: []
+	}
+}
+
+fn clone_wave_def(x: WaveDef) -> WaveDef = WaveDef { tick: x.tick, player: x.player, spawn_: clones.clone_list_pair_int_int(x.spawn_), at: x.at, spread: x.spread, every: x.every, growth: x.growth, repeats: x.repeats, done: x.done, route: x.route[..] }
+
+fn become_wave_def(x, from: WaveDef) {
+	x.tick = from.tick
+	x.player = from.player
+	x.spawn_ = clones.clone_list_pair_int_int(from.spawn_)
+	x.at = from.at
+	x.spread = from.spread
+	x.every = from.every
+	x.growth = from.growth
+	x.repeats = from.repeats
+	x.done = from.done
+	x.route = from.route[..]
+}
+
+fn clone_effect_ctx(x: EffectCtx) -> EffectCtx = EffectCtx { caster: x.caster, owner: x.owner, source_type: x.source_type, target_: x.target_, point: x.point, origin: x.origin, scale: x.scale, depth: x.depth, group: x.group, budget_ent: x.budget_ent, budget_def: x.budget_def, area_radius: x.area_radius }
+
+fn become_effect_ctx(x, from: EffectCtx) {
+	x.caster = from.caster
+	x.owner = from.owner
+	x.source_type = from.source_type
+	x.target_ = from.target_
+	x.point = from.point
+	x.origin = from.origin
+	x.scale = from.scale
+	x.depth = from.depth
+	x.group = from.group
+	x.budget_ent = from.budget_ent
+	x.budget_def = from.budget_def
+	x.area_radius = from.area_radius
+}
+
+fn clone_fog_memory_record(x: FogMemoryRecord) -> FogMemoryRecord = FogMemoryRecord { entity: x.entity, type_: x.type_, owner: x.owner, flags: x.flags, cell: x.cell, pos: x.pos, facing: x.facing, hp: x.hp, build: x.build, tick: x.tick }
+
+fn become_fog_memory_record(x, from: FogMemoryRecord) {
+	x.entity = from.entity
+	x.type_ = from.type_
+	x.owner = from.owner
+	x.flags = from.flags
+	x.cell = from.cell
+	x.pos = from.pos
+	x.facing = from.facing
+	x.hp = from.hp
+	x.build = from.build
+	x.tick = from.tick
+}
+
+fn clone_dead_hero(x: DeadHero) -> DeadHero = DeadHero { type_: x.type_, level: x.level, xp: x.xp, skill: x.skill[..] }
+
+fn become_dead_hero(x, from: DeadHero) {
+	x.type_ = from.type_
+	x.level = from.level
+	x.xp = from.xp
+	x.skill = from.skill[..]
+}
+
+struct MapWave {
+	slot: long
+	definition: WaveDef
+}
+
+struct SideAbilities {
+	list: [PlayerAbilityState]
+}
+
+struct SideAllyRequests {
+	to: [u8]
+}
+
+struct SideAutoBuilt {
+	count_: int
+}
+
+struct SideDeck {
+	abilities: [int]
+}
+
+struct SideHand {
+	units: [pools.Entity]
+}
+
+struct SidePossessed {
+	unit: pools.Entity
+}
+
+struct SideRoomCells {
+	per_room: [int]
+}
+
+struct SideTerritory {
+	cells: int
+}
+
+struct PlayerAbilityState {
+	ready_at: long
+	charges: int
+	rearm: num.Num
+	owned: bool
+	level: int
+	stolen_until: long
+	pending_at: long
+	pending_point: vec.V3
+	pending_target: pools.Entity
+	next_auto: long
+	slot: int
+}
+
+fn new_side_auto_built() -> SideAutoBuilt {
+	return SideAutoBuilt {
+		count_: 0
+	}
+}
+
+fn new_side_abilities() -> SideAbilities {
+	return SideAbilities {
+		list: []
+	}
+}
+
+fn new_player_economy() -> PlayerEconomy {
+	return PlayerEconomy {
+		stock: [],
+		cap: [],
+		income: [],
+		cap_provided: [],
+		cap_used: [],
+		disabled_tags: 0,
+		production_mult: num.of(1),
+		supply_used: num.zero(),
+		supply_cap: num.zero(),
+		type_count: [],
+		type_count_all: [],
+		researched: [],
+		researching: [],
+		mods: [],
+		gather_mult: num.of(1),
+		regions: 0,
+		faction: "",
+		type_disabled: [],
+		statuses: [],
+		status_flags: 0,
+		gather_mult_res: [],
+		heroes_made: 0,
+		dead_heroes: [],
+		field_cells: [],
+		point2: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_map_wave() -> MapWave {
+	return MapWave {
+		slot: 0,
+		definition: new_wave_def()
+	}
+}
+
+fn new_side_vision() -> SideVision {
+	return SideVision {
+		cells: []
+	}
+}
+
+fn new_side_territory() -> SideTerritory {
+	return SideTerritory {
+		cells: 0
+	}
+}
+
+fn new_side_possessed() -> SidePossessed {
+	return SidePossessed {
+		unit: pools.nobody()
+	}
+}
+
+fn new_side_visible_cells() -> SideVisibleCells {
+	return SideVisibleCells {
+		cells: []
+	}
+}
+
+fn new_side_deck() -> SideDeck {
+	return SideDeck {
+		abilities: []
+	}
+}
+
+fn new_side_hand() -> SideHand {
+	return SideHand {
+		units: []
+	}
+}
+
+fn new_side_fog_memory() -> SideFogMemory {
+	return SideFogMemory {
+		records: []
+	}
+}
+
+fn new_side_ally_requests() -> SideAllyRequests {
+	return SideAllyRequests {
+		to: []
+	}
+}
+
+fn new_side_room_cells() -> SideRoomCells {
+	return SideRoomCells {
+		per_room: []
+	}
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides2(g: game.Game, values: [[int]], member: fn(SideVisibleCells) -> [int]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_visible_cells)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_visible_cells, () => SideVisibleCells { cells: [] })
+	for slot in 0..len(values) {
+		pairs.become(member(sides.of(g, g.side_visible_cells, slot)), values[slot])
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides(g: game.Game, values: [[u8]], member: fn(SideVision) -> [u8]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_vision)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_vision, () => SideVision { cells: [] })
+	for slot in 0..len(values) {
+		pairs.become(member(sides.of(g, g.side_vision, slot)), values[slot])
+	}
+	return true
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides2(g: game.Game, member: fn(SideVisibleCells) -> [int]) -> [[int]] {
+	let out: [[int]] = []
+	for slot in 0..sides.sides_of(g, g.side_visible_cells) {
+		push(out, member(sides.of(g, g.side_visible_cells, slot))[..])
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides(g: game.Game, member: fn(SideVision) -> [u8]) -> [[u8]] {
+	let out: [[u8]] = []
+	for slot in 0..sides.sides_of(g, g.side_vision) {
+		push(out, member(sides.of(g, g.side_vision, slot))[..])
+	}
+	return out
+}
+
+fn map_wave(g: game.Game, gs: GameState, slot: int) -> WaveDef {
+	let wave = pools.look(g.map_wave, gs.waves[slot])
+	if wave==none||pairs.the(wave).slot!=slot {
+		pairs.stop("missing map wave entity")
+		return new_wave_def()
+	}
+	return pairs.the(wave).definition
+}
+
+fn settler_roads(g: game.Game) -> SettlerRoads {
+	let r = g.settler_roads
+	if r!=none {
+		return pairs.the(r)
+	}
+	g.settler_roads = new_settler_roads()
+	return pairs.the(g.settler_roads)
+}
+
+// Trigger handler pool, shared script variables and message texts (Triggers.h): a World resource of its own
+// (ECS-only E5), created at setup; the save stream keeps its former place inside the GameState block.
+fn trigger_state(g: game.Game) -> triggers.TriggerState {
+	let t = g.trigger_state
+	if t!=none {
+		return pairs.the(t)
+	}
+	g.trigger_state = triggers.new_trigger_state()
+	return pairs.the(g.trigger_state)
+}
+
+fn dungeon_rooms(g: game.Game) -> DungeonRooms {
+	let r = g.dungeon_rooms
+	return r!=none ? pairs.the(r) : new_dungeon_rooms()
+}
+
+fn map_region(g: game.Game, gs: GameState, slot: int) -> MapRegion {
+	let region = pools.look(g.map_region, gs.regions[slot])
+	if region==none||pairs.the(region).slot!=slot {
+		pairs.stop("missing map region entity")
+		return new_map_region()
+	}
+	return pairs.the(region)
+}
+
+fn resurface_queue(g: game.Game) -> ResurfaceQueue {
+	let r = g.resurface_queue
+	if r!=none {
+		return pairs.the(r)
+	}
+	g.resurface_queue = new_resurface_queue()
+	return pairs.the(g.resurface_queue)
+}
+
+fn lane_network(g: game.Game) -> LaneNetwork {
+	let l = g.lane_network
+	if l!=none {
+		return pairs.the(l)
+	}
+	g.lane_network = new_lane_network()
+	return pairs.the(g.lane_network)
+}
+
+fn dungeon_rooms2(g: game.Game) -> DungeonRooms {
+	let r = g.dungeon_rooms
+	if r!=none {
+		return pairs.the(r)
+	}
+	g.dungeon_rooms = new_dungeon_rooms()
+	return pairs.the(g.dungeon_rooms)
+}
+
+fn regions_owned(g: game.Game, player: int) -> int {
+	let count_: [int] = [0]
+	for i in 0..len(g.map_region.owner) {
+		if i>=len(g.map_region.owner) { break }
+		let r = pools.look_at(g.map_region, i)
+		if r.owner==player {
+			count_[0] += 1
+		}
+	}
+	return count_[0]
+}
+
+fn planet_surface_state2(g: game.Game) -> PlanetSurfaceState {
+	let state = g.planet_surface_state
+	return state!=none ? pairs.the(state) : new_planet_surface_state()
+}
+
+fn lane_network2(g: game.Game) -> LaneNetwork {
+	let l = g.lane_network
+	return l!=none ? pairs.the(l) : new_lane_network()
+}

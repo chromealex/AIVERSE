@@ -116,8 +116,6 @@ void setupCommerce(Simulation& sim, GameCore& m, const Json& rulesJson, const Js
 const CommerceRules* commerceRules(const World& w);              // null: the game has no commerce
 CommerceStore* commerceStore(Simulation& sim);                   // null: the game has no commerce
 const CommerceStore* commerceStore(const World& w);
-bool commerceCommand(Simulation& sim, GameCore& m, const Command& cmd);   // true: kCmdCommerce handled
-void tickCommerce(Simulation& sim, GameCore& m);
 void hashCommerce(Simulation& sim, Hasher& h);
 void ioCommerce(Simulation& sim, Archive& a);
 

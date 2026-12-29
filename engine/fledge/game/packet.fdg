@@ -1,0 +1,19 @@
+use game/json_values
+
+struct Unpacked {
+	at: [long]
+	rows: (fn(long) -> json_values.Json)?
+	sent: Packed?
+}
+
+struct Packed {
+	n: [long]
+	kept: [json_values.Json?]
+}
+
+fn new_packed() -> Packed {
+	return Packed {
+		n: [],
+		kept: []
+	}
+}

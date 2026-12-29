@@ -1,0 +1,270 @@
+// The materials of a game on the disk: materials.json names a file for each, content/materials/NAME.material.json, or has an old one in itself. The
+// host, apps/editor/core/MaterialLibrary.cpp, holds the lock of the project while a change is made.
+use fs
+use game_data as data
+use material_rules as rules
+use names
+use ops
+
+const _END = ".material.json"
+const _MOST_INDEX = 16777216
+const _MOST_FILE: long = 4611686018427387904
+
+fn _read(path: str) -> str! {
+	let info = fs.info(path)?
+	if !info.is_file { fail("no file: "+path) }
+	return fs.read(path, 0, info.size)?
+}
+
+fn _exists(path: str) -> bool = fs.exists(path)||fs.is_link(path)
+
+// The index of the library, an empty one when there is none.
+fn index(root: str) -> data.Node! {
+	let path = fs.join(root, "materials.json")
+	if let text = _read(path) { return data.parse(text)? }
+	if fs.exists(path) { fail("Cannot read materials.json") }
+	let out = data.new_object()
+	data.put(out, "materials", data.new_object())
+	return out
+}
+
+// {name: path} of those that have a file.
+fn paths(index: data.Node) -> data.Node {
+	let out = data.new_object()
+	let all = data.member(index, "materials")
+	for i in 0..len(all.names) { if all.items[i].kind==data.TEXT { data.put(out, all.names[i], all.items[i]) } }
+	return out
+}
+
+fn _is_asset(path: str) -> bool {
+	if !starts_with(path, "content/")||!ends_with(path, _END)||len(path)>512||contains(path, "\\")||contains(path, ":") { return false }
+	for part in split(path, "/") { if part==""||part=="."||part==".." { return false } }
+	return true
+}
+
+fn _file(root, path: str) -> str! {
+	if !_is_asset(path) { fail("Invalid material asset path: "+path) }
+	var at = root
+	for part in split(path, "/") {
+		at = fs.join(at, part)
+		if fs.is_link(at) { fail("Material asset crosses a symbolic link") }
+	}
+	return at
+}
+
+// All materials of an index, each with what its file says, of at most `most` bytes.
+fn all(root: str, index: data.Node, most: long) -> data.Node! {
+	let list = data.member(index, "materials")
+	if list.kind!=data.OBJECT { fail("Missing materials object") }
+	let out = data.new_object()
+	for i in 0..len(list.names) {
+		let x = list.items[i]
+		if x.kind!=data.TEXT {
+			data.put(out, list.names[i], x)
+			continue
+		}
+		let wrong = $"Cannot load material {list.names[i]} from {x.text}"
+		if !_is_asset(x.text) { fail(wrong) }
+		let info = fs.info(_file(root, x.text)?)??fs.Info { size: -1, modified: 0.0, is_dir: false, is_file: false, mode: 0 }
+		if !info.is_file||info.size>most { fail(wrong) }
+		let text = match fs.read(fs.join(root, x.text), 0, info.size) {
+			ok(text) => text
+			err(_) => fail(wrong)
+		}
+		let material = data.parse(text)?
+		if material.kind!=data.OBJECT { fail("Invalid material file: "+x.text) }
+		data.put(out, list.names[i], material)
+	}
+	return out
+}
+
+fn library(root: str) -> data.Node! = root=="" ? data.new_object() : (all(root, index(root)?, _MOST_FILE)?)
+
+// ---- changes
+
+// Files as they were before a change: "" is none for one that was not there.
+struct _Before { paths, texts: [str], was_there: [bool] }
+
+fn _keep(b: _Before, path: str) -> ! {
+	let there = _exists(path)
+	if there&&(fs.is_link(path)||!fs.info(path)?.is_file) { fail("Invalid material destination: "+path) }
+	push(b.texts, there ? (_read(path)?) : "")
+	push(b.paths, path)
+	push(b.was_there, there)
+}
+
+fn _put(path, text, lock: str) -> ! {
+	fs.make_dir(fs.dir(path))?
+	let pending = fs.join(lock, "candidate")
+	fs.write(pending, text)?
+	fs.rename(pending, path)?
+}
+
+fn _undo(b: _Before) {
+	var i = len(b.paths)-1
+	while i>=0 {
+		if b.was_there[i] {
+			if let _ = fs.write(b.paths[i], b.texts[i]) {}
+		} else if fs.exists(b.paths[i]) {
+			if let _ = fs.remove(b.paths[i]) {}
+		}
+		i--
+	}
+}
+
+fn _name_of_file(material: str) -> str {
+	let room: [u8] = array(len(material)*3+64, 0)
+	let n = names.material_file(map(range(0, len(material)), i => int(material[i])), room)
+	return str(room[..n])
+}
+
+// Where the file of a material goes. One that was in the index itself takes no name of another: a tilde is escaped in the usual names.
+fn _place(root, name: str, old, moved: data.Node) -> str {
+	let was = data.member(old, name)
+	let usual = was.kind==data.TEXT ? was.text : _name_of_file(name)
+	var path = data.text_in(moved, usual, usual)
+	if was.kind!=data.OBJECT { return path }
+	let stem = path[..len(path)-len(_END)]
+	var n = 1
+	while _exists(fs.join(root, path))||_exists(fs.join(root, path+".meta")) {
+		path = $"{stem}~{n}{_END}"
+		n++
+	}
+	return path
+}
+
+fn _saved(b: _Before, root: str, library, moved: data.Node, lock: str) -> data.Node! {
+	var made = index(root)?
+	let old = data.member(made, "materials")
+	if old.kind!=data.OBJECT||library.kind!=data.OBJECT { fail("Invalid material library") }
+	let entries = data.new_object()
+	for i in 0..len(library.names) {
+		let name = library.names[i]
+		let path = _place(root, name, old, moved)
+		let file = _file(root, path)?
+		if data.member(old, name).kind!=data.TEXT&&fs.exists(file) { fail("Material asset already exists: "+path) }
+		let before = _read(file)??""
+		if before==""||data.write(data.parse(before)?)!=data.write(library.items[i]) {
+			_keep(b, file)?
+			_put(file, data.indented(library.items[i], 2)+"\n", lock)?
+		}
+		data.put(entries, name, data.text_of(path))
+	}
+	for i in 0..len(old.names) {
+		if data.has_name(library, old.names[i])||old.items[i].kind!=data.TEXT { continue }
+		let file = _file(root, old.items[i].text)?
+		_keep(b, file)?
+		if fs.exists(file) { fs.remove(file)? }
+	}
+	data.put(made, "materials", entries)
+	let text = data.indented(made, 2)+"\n"
+	if len(text)>_MOST_INDEX { fail("Graph exceeds asset byte limit") }
+	_put(fs.join(root, "materials.json"), text, lock)?
+	return made
+}
+
+// Writes all materials, those that changed into their files, and gives the new index. `moved`: {old path: new path}. `lock` is the
+// folder that the caller holds. All files are as they were if something goes wrong.
+fn save(root: str, library, moved: data.Node, lock: str) -> data.Node! {
+	let before = _Before { paths: [], texts: [], was_there: [] }
+	return match _saved(before, root, library, moved, lock) {
+		ok(made) => made
+		err(why) => {
+			_undo(before)
+			fail(why)
+		}
+	}
+}
+
+// Whether a picture is in the project.
+fn _picture(root, path: str) -> bool! {
+	let at = data.clean(path)
+	if path==""||starts_with(path, "/")||starts_with(at, "..") { fail("path must be inside the game folder: "+path) }
+	return fs.exists(fs.join(root, at))
+}
+
+// ---- for the host, while it holds the lock: {"root", "lock", and more}. The answer has a "note" for the windows.
+
+fn _text(a: ops.Ask, key: str) -> str = ops.text_param(a, key, "")
+
+fn _part(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+// {"params" of material_set, "checked": the material that the engine has looked at, "problems" of it}.
+fn _set(a: ops.Ask) -> data.Node! {
+	let root = _text(a, "root")
+	let materials = library(root)?
+	let p = _part(a, "params")
+	let name = data.text_in(p, "name", "")
+	let q = data.new_object()
+	data.put(q, "library", materials)
+	data.put(q, "params", p)
+	let made = rules.draft(q)?
+	if data.write(made)!=data.write(_part(a, "checked")) { fail("Material changed meanwhile; try again") }
+	data.put(q, "name", data.text_of(name))
+	data.put(q, "material", made)
+	data.put(q, "problems", _part(a, "problems"))
+	let warnings: [str] = []
+	for x in rules.ready(q)?.items { if !_picture(root, x.items[0].text)? { push(warnings, x.items[1].text) } }
+	let note = (data.has_name(materials, name) ? "Материал изменён: " : "Материал создан: ")+name
+	data.put(materials, name, made)
+	let index = save(root, materials, data.new_object(), _text(a, "lock"))?
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "file", data.member(data.member(index, "materials"), name))
+	data.put(out, "summary", data.text_of(note))
+	data.put(out, "warnings", ops.words(warnings))
+	return _noted(out, note)
+}
+
+fn _noted(answer: data.Node, note: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "answer", answer)
+	data.put(out, "note", data.text_of(note))
+	return ops.result(out)
+}
+
+// {"name", "views" of the types, "force"}
+fn _delete(a: ops.Ask) -> data.Node! {
+	let root = _text(a, "root")
+	let materials = library(root)?
+	let q = ops.with_all(data.new_object(), a.params)
+	data.put(q, "library", materials)
+	let users = rules.leaving(q)?
+	save(root, data.without(materials, _text(a, "name")), data.new_object(), _text(a, "lock"))?
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "usedBy", users)
+	return _noted(out, "Материал удалён: "+_text(a, "name"))
+}
+
+fn _save(a: ops.Ask) -> data.Node! = _noted(save(_text(a, "root"), _part(a, "library"), _part(a, "moved"), _text(a, "lock"))?, _text(a, "note"))
+
+fn _has_inline(index: data.Node) -> bool = len(filter(data.member(index, "materials").items, x => x.kind==data.OBJECT))>0
+
+// Old materials in the index get files.
+fn _migrate(a: ops.Ask) -> data.Node! {
+	let root = _text(a, "root")
+	let old = index(root)?
+	if !_has_inline(old) { return ops.result(data.new_object()) }
+	return _noted(save(root, all(root, old, _MOST_FILE)?, data.new_object(), _text(a, "lock"))?, "Migrated inline materials to content")
+}
+
+fn _is_old(a: ops.Ask) -> data.Node! = ops.result(ops.truth(_has_inline(index(_text(a, "root"))?)))
+
+fn _library(a: ops.Ask) -> data.Node! = ops.result(library(_text(a, "root"))?)
+
+fn _paths(a: ops.Ask) -> data.Node! = ops.result(paths(index(_text(a, "root"))?))
+
+// {"root", "index", "most"}
+fn _resolved(a: ops.Ask) -> data.Node! = ops.result(all(_text(a, "root"), _part(a, "index"), ops.whole_param(a, "most", _MOST_FILE))?)
+
+fn _check(a: ops.Ask) -> data.Node! = ops.result(rules.check(a.params)?)
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+fn table() -> [ops.Op] {
+	return [
+		_op("set", _set), _op("delete", _delete), _op("save", _save), _op("migrate", _migrate), _op("is old", _is_old), _op("library", _library),
+		_op("paths", _paths), _op("resolved", _resolved), _op("check", _check),
+	]
+}

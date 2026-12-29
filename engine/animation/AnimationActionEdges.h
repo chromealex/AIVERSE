@@ -1,5 +1,6 @@
 // Opaque, game-independent named animation event edges. No gameplay authority.
 #pragma once
+#include "engine/animation/fledge/ClipRules.h"
 #include <algorithm>
 #include <cstdint>
 #include <map>
@@ -35,17 +36,13 @@ public:
             return events;
         }
         if(source.revision<last_.revision)return events;
-        for(const auto& [key,value]:source.counters) {
-            const auto prior=last_.counters.find(key);
-            if(prior!=last_.counters.end() && value>prior->second)
-                events.increased.push_back(key);
-        }
-        for(const auto& [key,value]:source.flags) {
-            const auto prior=last_.flags.find(key);
-            const bool was=prior!=last_.flags.end() && prior->second;
-            if(!was && value)events.activated.push_back(key);
-            if(was && !value)events.deactivated.push_back(key);
-        }
+        const auto marks=fledge::markChanges(last_.counters,source.counters,last_.flags,source.flags);
+        size_t i=0;
+        for(const auto& [key,value]:source.counters)
+            if(marks.grown[i++])events.increased.push_back(key);
+        i=0;
+        for(const auto& [key,value]:source.flags)
+            if(const auto turned=marks.turned[i++])(turned==2?events.activated:events.deactivated).push_back(key);
         last_=source;return events;
     }
     void reset(){ready_=false;last_={};}

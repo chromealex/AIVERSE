@@ -1,0 +1,100 @@
+// The program of an AI agent on this computer: where it is, and the command that starts it with a task (the host: apps/editor/core/WizardAgent.cpp).
+use fs
+use game_data as data
+use ops
+
+let _CODEX_APPS = ["/Applications/ChatGPT.app", "~/Applications/ChatGPT.app", "/Applications/Codex.app"]
+let _CODEX_IN_APP = ["codex-cli/CodexCLI.app/Contents/MacOS/codex", "codex-cli/bin/codex", "codex"]
+// where installers put it: a program with windows on macOS begins with a short PATH
+let _USUAL = [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin", ".yarn/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+
+fn _text(a: ops.Ask, key: str) -> str = ops.text_param(a, key, "")
+
+fn _runs(path: str) -> bool {
+	if let info = fs.info(path) { return info.is_file&&(info.mode&73)!=0 } // somebody may run it
+	return false
+}
+
+// Inside the applications of the makers: Claude Code in the data of the Claude app, the newest version first, Codex in ChatGPT.
+fn _bundled(name, home: str) -> [str] {
+	let out: [str] = []
+	if name=="claude" {
+		let versions = fs.join(home, "Library/Application Support/Claude/claude-code")
+		for version in fs.list(versions)??[] {
+			let at = fs.join(versions, version)
+			for part in fs.list(at)??[] { push(out, fs.join(fs.join(at, part), "claude.app/Contents/MacOS/claude")) }
+		}
+		sort_by(out, x => replace(x, "/", chr(1)))
+		reverse(out)
+		return out
+	}
+	if name!="codex" { return out }
+	for app in _CODEX_APPS {
+		for part in _CODEX_IN_APP { push(out, fs.join(fs.join(replace(app, "~", home), "Contents/Resources"), part)) }
+	}
+	return out
+}
+
+// The whole path of the program `name`, or "": in PATH, where installers put it, in applications.
+fn _found(a: ops.Ask) -> data.Node! {
+	let name = _text(a, "name")
+	let home = _text(a, "home")
+	for dir in split(_text(a, "path"), ":") { if dir!=""&&_runs(fs.join(dir, name)) { return _is(fs.join(dir, name)) } }
+	let dirs = map(_USUAL, x => fs.join(home, x))
+	let node = fs.join(home, ".nvm/versions/node")
+	for version in fs.list(node)??[] { push(dirs, fs.join(fs.join(node, version), "bin")) }
+	for dir in dirs { if _runs(fs.join(dir, name)) { return _is(fs.join(dir, name)) } }
+	for path in _bundled(name, home) { if _runs(path) { return _is(path) } }
+	return _is("")
+}
+
+fn _is(path: str) -> data.Node = ops.result(data.text_of(path))
+
+// The path in what the shell of the user said, after all that its start files print; "" when it is no program.
+fn _heard(a: ops.Ask) -> data.Node! {
+	let lines = split(_text(a, "said"), "\n")
+	var i = len(lines)-1
+	while i>=0 {
+		if contains(lines[i], "/") {
+			let path = _without_end(lines[i])
+			return _is(_runs(path) ? path : "")
+		}
+		i--
+	}
+	return _is("")
+}
+
+fn _without_end(line: str) -> str {
+	var n = len(line)
+	while n>0&&(line[n-1]==' '||line[n-1]=='\r'||line[n-1]=='\n') { n-- }
+	return line[..n]
+}
+
+fn _quoted(s: str) -> str = "'"+replace(s, "'", @"'\''")+"'"
+
+// Asks the shell of the user, with its start files.
+fn _asked(a: ops.Ask) -> data.Node! = _is($"{_text(a, "shell")} -ilc {_quoted("command -v "+_text(a, "name"))} 2>/dev/null </dev/null")
+
+// Starts the agent in the folder `dir` with the file `task` as its input. The folder of the program comes first in PATH: those
+// that npm installs begin with `env node`, which is next to them.
+fn _command(a: ops.Ask) -> data.Node! {
+	let client = _text(a, "client")
+	let program = _text(a, "program")
+	if program=="" { fail((client=="codex" ? "codex" : "claude")+" не найден: установите CLI или скопируйте задание") }
+	let task = _quoted(_text(a, "task"))
+	let more = _text(a, "more")
+	let call = match client {
+		"claude-code" => $" -p --output-format stream-json --verbose --allowedTools mcp__nemi --max-turns 400 {more} < {task}"
+		"codex" => $" exec --skip-git-repo-check --sandbox read-only --ephemeral --json {more} - < {task}"
+		_ => ""
+	}
+	if call=="" { fail("этот клиент нельзя запустить из редактора: скопируйте задание") }
+	let inner = $"PATH={_quoted(fs.dir(program))}:\"$PATH\" {_quoted(program)}{call}"
+	return _is($"cd {_quoted(_text(a, "dir"))} && exec {_quoted(_text(a, "shell"))} -lc {_quoted(inner)}")
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+fn table() -> [ops.Op] {
+	return [_op("found", _found), _op("asked", _asked), _op("heard", _heard), _op("command", _command)]
+}

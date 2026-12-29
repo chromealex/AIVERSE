@@ -1,0 +1,43 @@
+use game/nereid_water
+use game/num
+use game/vec
+
+@c value struct WaterSphereComponent {
+	kind: nereid_water.WaterKind
+	center: vec.V3
+	surface_radius: num.Num
+	floor_radius: num.Num
+	axis: vec.V3
+	current_speed: num.Num
+	priority: int
+	enabled: bool
+}
+
+@c value struct WaterSphereWavesComponent {
+	amplitude: num.Num
+	period: num.Num
+	cycles: num.Num
+	direction: vec.V3
+}
+
+fn new_water_sphere_component() -> WaterSphereComponent {
+	return WaterSphereComponent {
+		kind: nereid_water.WaterKind.Ocean,
+		center: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		surface_radius: num.of(1),
+		floor_radius: num.zero(),
+		axis: vec.V3 { x: num.zero(), y: num.of(1), z: num.zero() },
+		current_speed: num.zero(),
+		priority: 0,
+		enabled: true
+	}
+}
+
+fn new_water_sphere_waves_component() -> WaterSphereWavesComponent {
+	return WaterSphereWavesComponent {
+		amplitude: num.zero(),
+		period: num.of(8),
+		cycles: num.of(6),
+		direction: vec.V3 { x: num.of(1), y: num.zero(), z: num.zero() }
+	}
+}

@@ -1,0 +1,263 @@
+use game/clones
+use game/num
+use game/outside
+use game/pairs
+use game/perks
+use pickups as engine_pickups
+use game/vec
+
+const PICKUP_MAX_SPAWNS: int = 65536
+const PICKUP_MAX_COLLECTORS: int = 64
+
+struct OrbSpawn {
+	owner: long
+	value_: long
+	position: vec.V3
+}
+
+struct PickupConfig {
+	collect_radius: num.Num
+	magnet_radius: num.Num
+	grab_radius: num.Num
+	attract_speed: num.Num
+	attract_accel: num.Num
+	max_speed: num.Num
+	lifetime: long
+	landing: long
+	max_orbs: long
+}
+
+struct XpOrb {
+	id: long
+	owner: long
+	value_: long
+	position: vec.V3
+	spawned_at: long
+	ready_at: long
+	target_: long
+	speed: num.Num
+}
+
+struct PickupInput {
+	spawns: [OrbSpawn]
+	collectors: [XpCollector]
+}
+
+struct XpCollector {
+	player: long
+	position: vec.V3
+	radius: num.Num
+	magnet: bool
+	active: bool
+}
+
+enum PickupEventKind { Spawned, Merged, Evicted, Expired, Attracted, Released, Collected }
+
+fn ordinal_pickup_event_kind(x: PickupEventKind) -> int {
+	return match x {
+		Spawned => 0
+		Merged => 1
+		Evicted => 2
+		Expired => 3
+		Attracted => 4
+		Released => 5
+		Collected => 6
+	}
+}
+
+fn pickup_event_kind_of(n: int) -> PickupEventKind {
+	if n==1 { return PickupEventKind.Merged }
+	if n==2 { return PickupEventKind.Evicted }
+	if n==3 { return PickupEventKind.Expired }
+	if n==4 { return PickupEventKind.Attracted }
+	if n==5 { return PickupEventKind.Released }
+	if n==6 { return PickupEventKind.Collected }
+	return PickupEventKind.Spawned
+}
+
+struct PickupState {
+	orbs: [XpOrb]
+	next_id: long
+	last_tick: long
+	initialized: bool
+}
+
+struct PickupReport {
+	events: [PickupEvent]
+	collected: [pairs.Pair[long, long]]
+}
+
+struct PickupEvent {
+	kind: PickupEventKind
+	orb: long
+	player: long
+	value_: long
+}
+
+fn new_pickup_config() -> PickupConfig {
+	return PickupConfig {
+		collect_radius: num.ratio(5, 2),
+		magnet_radius: num.of(30),
+		grab_radius: num.ratio(1, 2),
+		attract_speed: num.zero(),
+		attract_accel: num.zero(),
+		max_speed: num.of(2),
+		lifetime: 0,
+		landing: 0,
+		max_orbs: 1024
+	}
+}
+
+fn new_xp_collector() -> XpCollector {
+	return XpCollector {
+		player: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		radius: num.zero(),
+		magnet: false,
+		active: true
+	}
+}
+
+fn new_pickup_report() -> PickupReport {
+	return PickupReport {
+		events: [],
+		collected: []
+	}
+}
+
+fn new_xp_orb() -> XpOrb {
+	return XpOrb {
+		id: 0,
+		owner: 0,
+		value_: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		spawned_at: 0,
+		ready_at: 0,
+		target_: 0,
+		speed: num.zero()
+	}
+}
+
+fn new_pickup_input() -> PickupInput {
+	return PickupInput {
+		spawns: [],
+		collectors: []
+	}
+}
+
+fn clone_orb_spawn(x: OrbSpawn) -> OrbSpawn = OrbSpawn { owner: x.owner, value_: x.value_, position: x.position }
+
+fn become_orb_spawn(x, from: OrbSpawn) {
+	x.owner = from.owner
+	x.value_ = from.value_
+	x.position = from.position
+}
+
+fn clone_xp_collector(x: XpCollector) -> XpCollector = XpCollector { player: x.player, position: x.position, radius: x.radius, magnet: x.magnet, active: x.active }
+
+fn become_xp_collector(x, from: XpCollector) {
+	x.player = from.player
+	x.position = from.position
+	x.radius = from.radius
+	x.magnet = from.magnet
+	x.active = from.active
+}
+
+fn clone_xp_orb(x: XpOrb) -> XpOrb = XpOrb { id: x.id, owner: x.owner, value_: x.value_, position: x.position, spawned_at: x.spawned_at, ready_at: x.ready_at, target_: x.target_, speed: x.speed }
+
+fn become_xp_orb(x, from: XpOrb) {
+	x.id = from.id
+	x.owner = from.owner
+	x.value_ = from.value_
+	x.position = from.position
+	x.spawned_at = from.spawned_at
+	x.ready_at = from.ready_at
+	x.target_ = from.target_
+	x.speed = from.speed
+}
+
+fn rules(c: PickupConfig) -> [long] {
+	return [c.lifetime, c.landing, c.max_orbs]
+}
+
+fn numbers(c: PickupConfig) -> [num.Num] {
+	return [c.collect_radius, c.magnet_radius, c.grab_radius, c.attract_speed, c.attract_accel, c.max_speed]
+}
+
+// Orbs, drops and takers as pickups.fdg reads them: 64 bits, numbers of the simulation and halves or bytes in lists of their own.
+fn step_pickups(c: PickupConfig, state: PickupState, tick: long, in_: PickupInput) -> PickupReport? {
+	if state.initialized&&tick<=state.last_tick||len(in_.spawns)>PICKUP_MAX_SPAWNS||len(in_.collectors)>PICKUP_MAX_COLLECTORS { return none }
+	let before = len(state.orbs)
+	let most = before+len(in_.spawns)
+	let w = array(9*most, long(0))
+	let o = array(9*most, num.zero())
+	let h: [u32] = array(18*most, 0)
+	for i in 0..before {
+		let b = state.orbs[i]
+		w[9*i] = b.id
+		w[9*i+1] = b.owner
+		w[9*i+2] = b.value_
+		_put(o, 9*i+3, b.position)
+		h[18*i+12] = b.spawned_at
+		h[18*i+13] = b.ready_at
+		w[9*i+7] = b.target_
+		o[9*i+8] = b.speed
+	}
+	let drops = array(5*len(in_.spawns), long(0))
+	let places = array(5*len(in_.spawns), num.zero())
+	for i in 0..len(in_.spawns) {
+		drops[5*i] = in_.spawns[i].owner
+		drops[5*i+1] = in_.spawns[i].value_
+		_put(places, 5*i+2, in_.spawns[i].position)
+	}
+	let takers = array(6*len(in_.collectors), long(0))
+	let spots = array(6*len(in_.collectors), num.zero())
+	let marks: [u8] = array(48*len(in_.collectors), 0)
+	for i in 0..len(in_.collectors) {
+		let t = in_.collectors[i]
+		takers[6*i] = t.player
+		_put(spots, 6*i+1, t.position)
+		spots[6*i+4] = t.radius
+		marks[48*i+40] = t.magnet ? 1 : 0
+		marks[48*i+41] = t.active ? 1 : 0
+	}
+	let told = engine_pickups.step([c.collect_radius, c.magnet_radius, c.grab_radius, c.attract_speed, c.attract_accel, c.max_speed], [c.lifetime, c.landing, c.max_orbs], w, o, h, before,
+		state.next_id, drops, places, takers, spots, marks, tick, (from, to) => _move(w, o, h, from, to))
+	if len(told)==0 { return none }
+	let orbs: [XpOrb] = []
+	for i in 0..int(told[0]) {
+		push(orbs, XpOrb { id: w[9*i], owner: w[9*i+1], value_: w[9*i+2], position: vec.V3 { x: o[9*i+3], y: o[9*i+4], z: o[9*i+5] }, spawned_at: h[18*i+12], ready_at: h[18*i+13], target_: w[9*i+7], speed: o[9*i+8] })
+	}
+	state.orbs = orbs
+	state.next_id = told[1]
+	state.last_tick = tick
+	state.initialized = true
+	let r = new_pickup_report()
+	var i = 3
+	for _ in 0..int(told[2]) {
+		push(r.collected, pairs.Pair { a: told[i], b: told[i+1] })
+		i += 2
+	}
+	while i<len(told) {
+		push(r.events, PickupEvent { kind: pickup_event_kind_of(int(told[i])), orb: told[i+1], player: told[i+2], value_: told[i+3] })
+		i += 4
+	}
+	return r
+}
+
+fn _put(to: [num.Num], at: int, p: vec.V3) {
+	to[at] = p.x
+	to[at+1] = p.y
+	to[at+2] = p.z
+}
+
+fn _move(w: [long], o: [num.Num], h: [u32], from, to: int) {
+	if from==to { return }
+	for k in 0..9 {
+		w[to+k] = w[from+k]
+		o[to+k] = o[from+k]
+		h[2*to+2*k] = h[2*from+2*k]
+		h[2*to+2*k+1] = h[2*from+2*k+1]
+	}
+}
+// deep

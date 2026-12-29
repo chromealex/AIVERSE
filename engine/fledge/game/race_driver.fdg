@@ -1,0 +1,22 @@
+use game/encounters
+use game/num
+
+struct RaceDriverRules {
+	numbers: [num.Num]
+	skill: long
+	band: long
+}
+
+struct RaceDriverCar {
+	car: [num.Num]
+	place: long
+	racers: long
+	others: encounters.EncounterMemory
+}
+
+struct RaceTrack {
+	points: [num.Num]
+	distances: [num.Num]
+	bends: [num.Num]
+	length: num.Num
+}

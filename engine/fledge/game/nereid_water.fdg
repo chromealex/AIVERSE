@@ -1,0 +1,19 @@
+enum WaterKind { Ocean, Lake, River, Pool, Puddle }
+
+fn ordinal_water_kind(x: WaterKind) -> int {
+	return match x {
+		Ocean => 0
+		Lake => 1
+		River => 2
+		Pool => 3
+		Puddle => 4
+	}
+}
+
+fn water_kind_of(n: int) -> WaterKind {
+	if n==1 { return WaterKind.Lake }
+	if n==2 { return WaterKind.River }
+	if n==3 { return WaterKind.Pool }
+	if n==4 { return WaterKind.Puddle }
+	return WaterKind.Ocean
+}

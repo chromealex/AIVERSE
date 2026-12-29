@@ -1,0 +1,70 @@
+// How bodies press on snow (engine/world/PhysisSnowBox3D.h): the points where the solver of bodies found them on the ground, put together by
+// places of the columns, as whole forces; and which part of what a body stands on is on which place.
+use math
+use real
+use snow_tracks
+use space
+
+const _STEEP = 2 // one over the least cosine: what is steeper than this is a wall
+const _MOST: long = 1000000000000000 // MOST_FORCE for a second, in uN*s
+
+// The points of one body. Out of the ground: where the body is pushed to, and up; how much, in N*s; the column, its place and the area of
+// that. `out` gets the loads in the order of the places. How many they are, -1 if something is wrong; `covered` gets their area.
+fn gather[T: real.Real](normals, ups: [T], pushes: [f32], column: [long], place: [int], area: [long], rate, wants: long, out, covered: [long]) -> int {
+	var many = 0
+	covered[0] = 0
+	for i in 0..len(pushes) {
+		let up = real.within(space.dot(_three(normals, i), _three(ups, i)), real.whole(ups[0], 0), real.whole(ups[0], 1))
+		if up<real.ratio(up, 1, _STEEP) { continue }
+		let push = f64(pushes[i])*real.float(up)*1000000.0
+		if !(push<=f64(_MOST)) { return -1 }
+		let raw = long(math.round(push))
+		if raw==0 { continue }
+		var low = 0
+		var high = many
+		while low<high {
+			let middle = (low+high)/2
+			if _before(out, middle, column[i], place[i]) { low = middle+1 } else { high = middle }
+		}
+		let at = snow_tracks.LOAD*low
+		if low<many&&out[at]==column[i]&&out[at+1]==long(place[i]) {
+			if out[at+3]!=area[i]||raw>_MOST-out[at+2] { return -1 }
+			out[at+2] += raw
+			continue
+		}
+		if many==snow_tracks.MOST_PLACES { return -1 }
+		var k = snow_tracks.LOAD*many-1
+		while k>=at {
+			out[k+snow_tracks.LOAD] = out[k]
+			k -= 1
+		}
+		out[at] = column[i]
+		out[at+1] = long(place[i])
+		out[at+2] = raw
+		out[at+3] = area[i]
+		many += 1
+	}
+	let places = array(3*many, long(0))
+	var loads = 0
+	for i in 0..many {
+		let force = snow_tracks.pushes(out[snow_tracks.LOAD*i+2], rate)
+		if force<0 { return -1 }
+		if force==0 { continue }
+		out[snow_tracks.LOAD*loads] = out[snow_tracks.LOAD*i]
+		out[snow_tracks.LOAD*loads+1] = out[snow_tracks.LOAD*i+1]
+		out[snow_tracks.LOAD*loads+2] = force
+		places[3*loads] = force
+		places[3*loads+1] = out[snow_tracks.LOAD*i+3]
+		loads += 1
+	}
+	if loads==0 { return 0 }
+	let used = places[0..3*loads]
+	covered[0] = snow_tracks.spread(used, wants)
+	if covered[0]<0 { return -1 }
+	for i in 0..loads { out[snow_tracks.LOAD*i+3] = used[3*i+2] }
+	return loads
+}
+
+fn _three[T](n: [T], i: int) -> space.Three[T] = space.Three { x: n[3*i], y: n[3*i+1], z: n[3*i+2] }
+fn _before(out: [long], i: int, column: long, place: int) -> bool =
+	out[snow_tracks.LOAD*i]<column||out[snow_tracks.LOAD*i]==column&&out[snow_tracks.LOAD*i+1]<long(place)

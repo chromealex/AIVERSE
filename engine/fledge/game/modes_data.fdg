@@ -1,0 +1,273 @@
+use game/num
+use game/pairs
+use game/pools
+
+const MS_LOST = 1
+const MS_KILLS = 0
+const MS_PRODUCED = 2
+const MS_CAPTURED_NEUTRAL = 4
+const MS_CAPTURED = 3
+const MS_STRUCTURES_LOST = 5
+const MS_UPGRADES = 6
+const MS_ABILITIES = 7
+const MS_MAX_UNITS = 8
+const MS_POINTS = 10
+const MS_MAX_POINTS = 9
+const MS_MODE_SCORE = 14
+const MS_LEVEL_UPS = 11
+const MS_LEVEL_DOWNS = 12
+const MS_MAX_LEVEL = 13
+const MS_COUNT = 15
+
+struct ModesRules {
+	any_: bool
+	stats: bool
+	garrison_points: bool
+	domination: bool
+	dom_hold: num.Num
+	dom_rule: DominationRule
+	dom_type: int
+	dom_garrison: int
+	koh: bool
+	koh_score: num.Num
+	koh_team_score: num.Num
+	koh_rate: num.Num
+	koh_alarm: num.Num
+	koh_type: int
+	koh_garrison: int
+	time_limit: bool
+	time_seconds: num.Num
+	time_win: TimeWin
+	time_coef: num.Num
+	time_speed: [pairs.Pair[num.Num, num.Num]]
+	sudden_death: bool
+	sd_at: num.Num
+	sd_preview: num.Num
+	sd_preview_speed: num.Num
+	sd_end: num.Num
+	sd_counter: num.Num
+	sd_status: int
+	sd_rule_sets: [[TimedRule]]
+	zones: bool
+	zone_start: [ZoneStep]
+	zone_steps: [ZoneStep]
+	zone_neutral_type: int
+	zone_sd_delay: num.Num
+	conquest_team: bool
+	timed_rules: [TimedRule]
+	levels: [ResourceLevels]
+}
+
+struct ZoneState {
+	start: int
+	cur: int
+	rect: ModeRect
+	on: bool
+}
+
+struct ModeRect {
+	x: num.Num
+	z: num.Num
+	w: num.Num
+	h: num.Num
+}
+
+struct ZoneStep {
+	rect: ModeRect
+	stay: num.Num
+	move: num.Num
+	next: int
+}
+
+@c value struct ModePointStats {
+	produced: long
+	kills: long
+}
+
+enum TimeWin { MaxPoints, Compare }
+
+fn ordinal_time_win(x: TimeWin) -> int {
+	return match x {
+		MaxPoints => 0
+		Compare => 1
+	}
+}
+
+fn time_win_of(n: int) -> TimeWin {
+	if n==1 { return TimeWin.Compare }
+	return TimeWin.MaxPoints
+}
+
+enum DominationRule { Auto, HoldAny, HoldAll }
+
+fn ordinal_domination_rule(x: DominationRule) -> int {
+	return match x {
+		Auto => 0
+		HoldAny => 1
+		HoldAll => 2
+	}
+}
+
+fn domination_rule_of(n: int) -> DominationRule {
+	if n==1 { return DominationRule.HoldAny }
+	if n==2 { return DominationRule.HoldAll }
+	return DominationRule.Auto
+}
+
+struct ModesState {
+	real_time: num.Num
+	speed: num.Num
+	time_speed: num.Num
+	sd_speed: num.Num
+	time_left: num.Num
+	time_index: int
+	sd_phase: int
+	sd_counter: bool
+	sd_rule_set: int
+	points: [ModePoint]
+	koh_score: [num.Num]
+	koh_alarmed: [u8]
+}
+
+struct TimedRule {
+	status: int
+	slots: [TimeSlot]
+	level_res: int
+}
+
+struct ResourceLevels {
+	res: int
+	levels: [LevelDef]
+}
+
+struct ModePoint {
+	e: pools.Entity
+	kind: int
+	last_owner: int
+	hold: num.Num
+}
+
+struct TimeSlot {
+	check_time: bool
+	inverse: bool
+	from: num.Num
+	to: num.Num
+	iterate: bool
+	every: num.Num
+	duration: num.Num
+	level_behind: bool
+	behind: int
+	every_abilities: int
+}
+
+struct LevelDef {
+	at: num.Num
+	mod_tags: [u64]
+	mod_stat: [u8]
+	mod_add: [num.Num]
+	mod_mul: [num.Num]
+	decay_every: num.Num
+	decay_amount: num.Num
+	decay_after: num.Num
+}
+
+fn new_mode_point_stats() -> ModePointStats {
+	return ModePointStats {
+		produced: 0,
+		kills: 0
+	}
+}
+
+fn new_modes_rules() -> ModesRules {
+	return ModesRules {
+		any_: false,
+		stats: false,
+		garrison_points: true,
+		domination: false,
+		dom_hold: num.ratio(3, 2),
+		dom_rule: DominationRule.Auto,
+		dom_type: 0xFFFF,
+		dom_garrison: -1,
+		koh: false,
+		koh_score: num.of(300),
+		koh_team_score: num.of(300),
+		koh_rate: num.of(1),
+		koh_alarm: num.of(100),
+		koh_type: 0xFFFF,
+		koh_garrison: -1,
+		time_limit: false,
+		time_seconds: num.of(120),
+		time_win: TimeWin.MaxPoints,
+		time_coef: num.of(1),
+		time_speed: [],
+		sudden_death: false,
+		sd_at: num.zero(),
+		sd_preview: num.of(3),
+		sd_preview_speed: num.ratio(1, 2),
+		sd_end: num.zero(),
+		sd_counter: num.zero(),
+		sd_status: -1,
+		sd_rule_sets: [],
+		zones: false,
+		zone_start: [],
+		zone_steps: [],
+		zone_neutral_type: 0xFFFF,
+		zone_sd_delay: num.zero(),
+		conquest_team: false,
+		timed_rules: [],
+		levels: []
+	}
+}
+
+fn clone_mode_rect(x: ModeRect) -> ModeRect = ModeRect { x: x.x, z: x.z, w: x.w, h: x.h }
+
+fn become_mode_rect(x, from: ModeRect) {
+	x.x = from.x
+	x.z = from.z
+	x.w = from.w
+	x.h = from.h
+}
+
+struct SideMatch {
+	zone: ZoneState
+	rule_on: [u8]
+	level: [i16]
+	decay_timer: [num.Num]
+	last_stock: [num.Num]
+	last_gain: [u32]
+	stats: [long]
+	ability_uses: [int]
+	outcome: int
+}
+
+fn new_side_match() -> SideMatch {
+	return SideMatch {
+		zone: new_zone_state(),
+		rule_on: [],
+		level: [],
+		decay_timer: [],
+		last_stock: [],
+		last_gain: [],
+		stats: [],
+		ability_uses: [],
+		outcome: 0
+	}
+}
+
+fn new_zone_state() -> ZoneState {
+	return ZoneState {
+		start: -1,
+		cur: -1,
+		rect: new_mode_rect(),
+		on: false
+	}
+}
+
+fn new_mode_rect() -> ModeRect {
+	return ModeRect {
+		x: num.zero(),
+		z: num.zero(),
+		w: num.zero(),
+		h: num.zero()
+	}
+}

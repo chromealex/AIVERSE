@@ -1,0 +1,388 @@
+use game/map_grid
+use game/map_grid_sphere
+use game/map_hpa
+use game/map_ways
+use game/num
+use game/outside
+use game/pairs
+use game/surface
+use game/vec
+
+const INF: long = map_grid.INF
+
+fn flow_step_into(me: map_grid.MapGrid, v: int, u: int, layer: int, diag: [bool]) -> bool {
+	if me.surf==none {
+		diag[0] = v%me.w!=u%me.w&&v/me.w!=u/me.w
+		return map_grid.step_ok(me, v%me.w, v/me.w, u%me.w, u/me.w, layer)
+	}
+	for k in 0..8 {
+		if surface.neighbor(pairs.the(me.surf), v, k)==u {
+			diag[0] = k>=4
+			return map_grid_sphere.can_move_dir(me, v, k, layer)
+		}
+	}
+	return false
+}
+
+fn flow_neighbor(me: map_grid.MapGrid, x: int, k: int) -> int {
+	if me.surf!=none {
+		return surface.neighbor(pairs.the(me.surf), x, k)
+	}
+	let nx = x%me.w+map_ways.map_right()[k]
+	let ny = x/me.w+map_ways.map_down()[k]
+	return map_grid.inside(me, nx, ny) ? map_grid.index(me, nx, ny) : -1
+}
+
+fn flow_local_index(me: map_grid.MapGrid, c: int, cell: int) -> int {
+	let parts = outside.map_ways_part(map_hpa.map_grid_tiles(me), me.w, me.h, c)
+	return (cell/me.w-parts[1])*parts[2]+cell%me.w-parts[0]
+}
+
+// Values of tile c, found again only when their seeds or the cells of the tile changed. Returns the block index.
+fn flow_block(me: map_grid.MapGrid, f: map_grid.FlowField, c: int) -> int {
+	let t = map_hpa.map_grid_tiles(me)
+	let g_ = map_hpa.tiles_for(me, f.layer)
+	if !f.started {
+		map_hpa.refresh_tiles(me, g_)
+		outside.map_ways_start(f.doors, map_grid.map_grid_land(me, f.layer, -1), t, g_.doors, f.seeds[..])
+		if len(f.block_of)!=map_ways.map_tiles_count(t) {
+			pairs.assign(f.block_of, map_ways.map_tiles_count(t), -1)
+			pairs.clear(f.block_val)
+			pairs.clear(f.block_dir)
+			pairs.clear(f.block_seed_hash)
+			pairs.clear(f.block_stamp)
+			pairs.clear(f.block_built)
+		}
+		f.started = true
+	}
+	var b = f.block_of[c]
+	if b>=0&&f.block_stamp[b]==f.stamp {
+		return b
+	}
+	let l = map_grid.map_grid_land(me, f.layer, -1)
+	let seeds = outside.map_ways_seeds(f.doors, l, t, g_.doors, c)
+	var hash_: u64 = 1469598103934665603
+	for s in seeds {
+		hash_ = (hash_^u64(s))*1099511628211
+	}
+	if b<0 {
+		b = len(f.block_val)
+		f.block_of[c] = b
+		push(f.block_val, [])
+		push(f.block_dir, [])
+		push(f.block_seed_hash, 0)
+		push(f.block_stamp, 0)
+		push(f.block_built, 0)
+	} else if f.block_seed_hash[b]==hash_&&(c>=len(me.flow_cluster_stamp)||me.flow_cluster_stamp[c]<=f.block_built[b]) {
+		f.block_stamp[b] = f.stamp
+		return b
+	}
+	let work_start = map_grid.path_work_start(me)
+	f.block_val[b] = outside.map_ways_map_costs(l, t, c, seeds, 0, [])
+	pairs.assign(f.block_dir[b], len(f.block_val[b]), -2)
+	f.block_seed_hash[b] = hash_
+	f.block_built[b] = me.flow_stamp
+	f.block_stamp[b] = f.stamp
+	map_grid.record_path_work(me, me.path_telemetry.flow_cluster, 1, work_start)
+	return b
+}
+
+fn flow_build_full(me: map_grid.MapGrid, f: map_grid.FlowField) {
+	let work_start = map_grid.path_work_start(me)
+	if f.clear>0&&me.clearance_dirty {
+		map_grid.update_clearance(me)
+	}
+	let seeds: [long] = []
+	for s in f.seeds {
+		push(seeds, s<<32)
+	}
+	f.value_ = outside.map_ways_map_costs(map_grid.map_grid_land(me, f.layer, -1), map_hpa.map_grid_tiles(me), -1, seeds, f.clear, me.clearance)
+	pairs.assign(f.dir, len(f.value_), -2)
+	f.built = true
+	map_grid.record_path_work(me, me.path_telemetry.flow_full, 1, work_start)
+}
+
+fn flow_seeds(me: map_grid.MapGrid, f: map_grid.FlowField) {
+	pairs.clear(f.seeds)
+	var r = f.radius
+	while r<=f.radius+6&&len(f.seeds)==0 {
+		for dy in -r..r+1 {
+			for dx in -r..r+1 {
+				if dx*dx+dy*dy>r*r {
+					continue
+				}
+				var c = -1
+				if me.surf!=none {
+					c = surface.offset(pairs.the(me.surf), f.goal, dx, dy)
+				} else if map_grid.inside(me, f.goal%me.w+dx, f.goal/me.w+dy) {
+					c = f.goal+dy*me.w+dx
+				}
+				if c>=0&&map_grid.passable(me, c%me.w, c/me.w, f.layer) {
+					push(f.seeds, c)
+				}
+			}
+		}
+		r += 1
+	}
+	sort(f.seeds)
+	pairs.drop_doubles(f.seeds)
+}
+
+fn flow_validate(me: map_grid.MapGrid, f: map_grid.FlowField) {
+	if f.stamp==me.flow_stamp {
+		return
+	}
+	f.stamp = me.flow_stamp
+	flow_seeds(me, f)
+	if !f.hier {
+		f.built = false
+		return
+	}
+	map_hpa.refresh_tiles(me, map_hpa.tiles_for(me, f.layer))
+	// up to date with the grid
+	f.started = false
+	for d in f.block_dir {
+		pairs.fill(d, -2)
+	}
+	// neighbours' values may have changed
+}
+
+fn flow_touch(me: map_grid.MapGrid, cell: int) {
+	let n = map_grid.flow_tile_count(me)
+	if n<=0 {
+		return
+	}
+	if len(me.flow_cluster_stamp)!=n {
+		pairs.assign(me.flow_cluster_stamp, n, 0)
+	}
+	let c = map_grid.flow_tile_of(me, cell)
+	if c>=0 {
+		me.flow_cluster_stamp[c] = me.flow_stamp
+	}
+}
+
+fn astar_cell_cost(me: map_grid.MapGrid, s: int, g_: int, layer: int, cells_out: [int]?) -> long {
+	let cells: [int] = []
+	let found = map_grid.cell_way(me, map_grid.plain_search(me, layer), s, g_, 1<<30, cells)
+	if !found||len(cells)==0||cells[len(cells)-1]!=g_ {
+		return -1
+	}
+	var cost: long = 0
+	for i in 1..len(cells) {
+		let a = cells[i-1]
+		let b = cells[i]
+		let diag: [bool] = [false]
+		if !flow_step_into(me, a, b, layer, diag) {
+			return -1
+		}
+		cost += diag[0] ? 14 : 10
+	}
+	if cells_out!=none {
+		pairs.become(pairs.the(cells_out), cells[..])
+	}
+	return cost
+}
+
+fn flow_bytes(me: map_grid.MapGrid) -> int {
+	var b = 0
+	for f in me.flows {
+		b += map_grid.bytes(f)
+	}
+	return b
+}
+
+fn flow_housekeeping(me: map_grid.MapGrid) {
+	while len(me.flows)>me.flow_max_fields||flow_bytes(me)>me.flow_budget_bytes {
+		var victim = -1
+		for i in 0..len(me.flows) {
+			if me.flows[i].refs==0&&(victim<0||me.flows[i].last_use<me.flows[victim].last_use) {
+				victim = i
+			}
+		}
+		if victim<0 {
+			break
+		}
+		remove(me.flows, victim)
+	}
+}
+
+fn _cache(me: map_grid.MapGrid, fi: int, cell: int) -> int {
+	let f = me.flows[fi]
+	if !f.hier {
+		return f.dir[cell]
+	}
+	let c = map_grid.flow_tile_of(me, cell)
+	return f.block_dir[f.block_of[c]][flow_local_index(me, c, cell)]
+}
+
+fn flow_dir(me: map_grid.MapGrid, fi: int, cell: int) -> int {
+	let v = flow_value(me, fi, cell)
+	if v==INF||v==0 {
+		return -1
+	}
+	if _cache(me, fi, cell)!=-2 {
+		return _cache(me, fi, cell)
+	}
+	let layer = me.flows[fi].layer
+	let clear = me.flows[fi].clear
+	let l = map_grid.map_grid_land(me, layer, -1)
+	let around: [u32] = array(8, 0)
+	for k in 0..8 {
+		around[k] = ((l.steps[cell]>>k)&1)!=0 ? flow_value(me, fi, flow_neighbor(me, cell, k)) : INF
+	}
+	let best = outside.map_ways_map_down2(l, cell, v, around, clear, me.clearance)
+	flow_value(me, fi, cell)
+	// make sure this cell's block exists again (neighbour lookups may have added blocks)
+	_set_cache(me, fi, cell, best)
+	return best
+}
+
+fn flow_value(me: map_grid.MapGrid, fi: int, cell: int) -> long {
+	let f = me.flows[fi]
+	flow_validate(me, f)
+	if cell<0 {
+		return INF
+	}
+	if !f.hier {
+		if !f.built {
+			flow_build_full(me, f)
+		}
+		return f.value_[cell]
+	}
+	if me.surf!=none&&surface.body_of_cell(pairs.the(me.surf), cell)!=surface.body_of_cell(pairs.the(me.surf), f.goal) {
+		return INF
+	}
+	let c = map_grid.flow_tile_of(me, cell)
+	if c<0 {
+		return INF
+	}
+	let b = flow_block(me, f, c)
+	return f.block_val[b][flow_local_index(me, c, cell)]
+}
+
+fn flow_steer(me: map_grid.MapGrid, fi: int, from: vec.V3, goal_pos: vec.V3, out: [vec.V3], arrived: [bool]) -> bool {
+	pairs.clear(out)
+	arrived[0] = false
+	let s = map_grid.cell_of(me, from)
+	if s<0 {
+		return false
+	}
+	let v = flow_value(me, fi, s)
+	if v==INF {
+		return false
+	}
+	if v==0 {
+		arrived[0] = true
+		return true
+	}
+	let layer = me.flows[fi].layer
+	let g_ = me.flows[fi].goal
+	let free = map_grid.plain_search(me, layer)
+	// straight line to the goal when it is close and clear (the field's own descent bends at cell centres)
+	let cs = me.surf!=none ? surface.cell_size(pairs.the(me.surf), surface.body_of_cell(pairs.the(me.surf), s)) : num.of(1)
+	if map_grid.passable(me, g_%me.w, g_/me.w, layer)&&vec.length(map_grid.center_of(me, s)-map_grid.center_of(me, g_))<=num.times(cs, 48)&&map_grid.sees(me, free, s, g_) {
+		push(out, goal_pos)
+		return true
+	}
+	let cells = [s][..]
+	var cur = s
+	for i in 0..40 {
+		let k = flow_dir(me, fi, cur)
+		if k<0 {
+			break
+		}
+		cur = flow_neighbor(me, cur, k)
+		push(cells, cur)
+		if flow_value(me, fi, cur)==0 {
+			break
+		}
+	}
+	if len(cells)<2 {
+		return false
+	}
+	// farthest visible descent cell: doubling then bisection (a few line tests instead of one per cell)
+	var ok_ = 1
+	var lo = 1
+	var hi = len(cells)-1
+	var step = 4
+	while true {
+		let j = min(hi, step)
+		if !map_grid.sees(me, free, s, cells[j]) {
+			hi = j
+			break
+		}
+		lo = j
+		ok_ = lo
+		if j==hi {
+			hi = j+1
+			break
+		}
+		step = step*2
+	}
+	while hi-lo>1 {
+		let mid = (lo+hi)/2
+		if map_grid.sees(me, free, s, cells[mid]) {
+			lo = mid
+			ok_ = lo
+		} else {
+			hi = mid
+		}
+	}
+	push(out, map_grid.center_of(me, cells[ok_]))
+	return true
+}
+
+fn flow_acquire(me: map_grid.MapGrid, goal_pos: vec.V3, from_radius: int, layer: int, from_clear: int, tick: long) -> int {
+	var radius = from_radius
+	var clear = from_clear
+	let g_ = map_grid.cell_of(me, goal_pos)
+	if g_<0 {
+		return -1
+	}
+	radius = min(max(radius, 0), 32)
+	let hier = flow_hier_for(me, g_)
+	if hier {
+		clear = 0
+	}
+	// HPA* routing has no clearance classes; refinement keeps bodies out of walls
+	var fi = flow_find(me, g_, radius, layer, clear)
+	if fi<0 {
+		let f = map_grid.new_flow_field()
+		f.goal = g_
+		f.radius = radius
+		f.layer = layer
+		f.clear = clear
+		f.hier = hier
+		f.stamp = me.flow_stamp-1&4294967295
+		push(me.flows, f)
+		fi = len(me.flows)-1
+	}
+	let f = me.flows[fi]
+	f.last_use = tick
+	flow_validate(me, f)
+	return len(f.seeds)==0 ? -1 : fi
+}
+
+fn flow_hier_for(me: map_grid.MapGrid, cell: int) -> bool {
+	return me.surf!=none ? map_hpa.sphere_hpa_body(me, surface.body_of_cell(pairs.the(me.surf), cell)) : map_grid.flat_hierarchy(me)
+}
+
+fn flow_find(me: map_grid.MapGrid, goal_cell: int, radius: int, layer: int, clear: int) -> int {
+	for i in 0..len(me.flows) {
+		let f = me.flows[i]
+		if f.goal==goal_cell&&f.radius==radius&&f.layer==layer&&f.clear==(f.hier ? 0 : clear) {
+			return i
+		}
+	}
+	return -1
+}
+
+fn _set_cache(me: map_grid.MapGrid, fi, cell, value: int) {
+	let f = me.flows[fi]
+	if !f.hier {
+		f.dir[cell] = value
+		return
+	}
+	let c = map_grid.flow_tile_of(me, cell)
+	f.block_dir[f.block_of[c]][flow_local_index(me, c, cell)] = value
+}

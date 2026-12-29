@@ -4,6 +4,7 @@
 // All mutations are revision-guarded and validated on copies before swap.
 #pragma once
 #include "engine/world/TerraWeavePersistence.h"
+#include "engine/world/fledge/LandMoves.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -70,48 +71,7 @@ inline constexpr uint32_t kTerraWeaveDeltaVersion=1;
 inline constexpr size_t kTerraWeaveDeltaMaxBytes=8u*1024u*1024u;
 
 inline void validateTerraWeaveStateDelta(const TerraWeaveStateDelta& delta){
-    if(delta.terrain.size()>65536u ||
-       delta.rooted.size()>65536u ||
-       delta.grass.size()>GrassCoverRegistry::kMaxPatches ||
-       delta.fell.size()>65536u ||
-       delta.beforeSoilRevision==UINT64_MAX)
-        throw std::invalid_argument("TerraWeave delta budget/revision");
-    if(delta.afterSoilRevision!=
-        delta.beforeSoilRevision+(delta.terrain.empty()?0ull:1ull))
-        throw std::invalid_argument("TerraWeave delta has invalid soil revision");
-    for(size_t i=1;i<delta.terrain.size();++i)
-        if(!(delta.terrain[i-1].vertex<delta.terrain[i].vertex))
-            throw std::invalid_argument("TerraWeave unsorted/duplicate earth vertices");
-    for(const auto& edit:delta.terrain)
-        if(edit.beforeCm==edit.afterCm)
-            throw std::invalid_argument("TerraWeave no-op earth delta");
-    for(size_t i=1;i<delta.rooted.size();++i)
-        if(!(delta.rooted[i-1].id<delta.rooted[i].id))
-            throw std::invalid_argument("TerraWeave unsorted/duplicate rooted changes");
-    for(size_t i=1;i<delta.grass.size();++i)
-        if(delta.grass[i-1].key>=delta.grass[i].key)
-            throw std::invalid_argument("TerraWeave unsorted/duplicate grass changes");
-    for(const auto& change:delta.grass)
-        if(!change.key || change.earthRevision!=delta.afterSoilRevision)
-            throw std::invalid_argument("TerraWeave invalid grass delta revision");
-    for(size_t i=1;i<delta.fell.size();++i)
-        if(!(delta.fell[i-1].id<delta.fell[i].id))
-            throw std::invalid_argument("TerraWeave unsorted/duplicate fallen changes");
-    for(const auto& fall:delta.fell) {
-        if(fall.sourceSoilRevision!=delta.afterSoilRevision ||
-           fall.tick!=delta.tick || !fall.id.key || !fall.id.speciesId ||
-           fall.habit==PlantHabit::Grass ||
-           fall.supportPermille>1000u)
-            throw std::invalid_argument("TerraWeave invalid falling plant delta");
-        const auto it=std::lower_bound(delta.rooted.begin(),delta.rooted.end(),
-            fall.id,[](const PlantSupportChange& a,AnchoredPlantId id){
-                return a.id<id;
-            });
-        if(it==delta.rooted.end() || !(it->id==fall.id) ||
-           !it->fallen || !it->support.uprooted)
-            throw std::invalid_argument(
-                "TerraWeave fall event must accompany uprooted state change");
-    }
+    if(const char* fault=fledge::newsFault(delta))throw std::invalid_argument(fault);
 }
 
 namespace delta_detail {

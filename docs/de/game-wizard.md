@@ -6,7 +6,7 @@ Modelle / Musik / Sounds des Nutzers, eine Karte mit hartem Tutorial, weiche Hin
 Meta-Spiel (Menüs, Upgrades, Shop, Tagesbelohnung, Profil, Einstellungen, Ergebnis), Käufe und Werbung auf Wunsch, Sprachen,
 Branding und eine Prüfung mit Bots. Alles, was er schreibt, sind gewöhnliche Spieldaten, die sich danach bearbeiten lassen.
 
-Code: `apps/editor/core/GameWizard*.cpp` (ohne UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Code: `apps/editor/fledge/wizard_*.fdg` (ohne UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (die Hub-Seite). Laufzeit-Kit, das in jedes Spiel kopiert wird: `tools/wizard/kit/` (Lua + RmlUi, siehe dessen README).
 
 ## Antworten (`WizardSpec`, alles optional)

@@ -15,7 +15,7 @@ CC=emcc bash tools/fledge/object.sh "$out/nemi_fdg.o"
 CC=emcc bash tools/fledge/object.sh "$out/nemi_editor_fdg.o" editor
 em++ -fexceptions -std=c++20 -O3 -flto -DNDEBUG -ffile-prefix-map="$PWD"=. \
     -I. -Ilibraries/include -Ithird_party/stb_image_write -Ithird_party/stb \
-    examples/ui-sprites/generator.cpp tools/art2d/UiSprites.cpp tools/art2d/UiControls.cpp tools/art2d/UiPaint.cpp tools/branding/BrandImage.cpp \
+    examples/ui-sprites/generator.cpp tools/art2d/UiSprites.cpp tools/branding/BrandImage.cpp \
     apps/editor/fledge/UiKit.cpp apps/editor/fledge/Pictures.cpp \
     "$out/UiArtData.cpp" engine/atlas/ImageDecode.cpp \
     engine/splash/SplashData.cpp engine/core/Fixed.cpp engine/data/Json.cpp "$out/nemi_fdg.o" "$out/nemi_editor_fdg.o" \

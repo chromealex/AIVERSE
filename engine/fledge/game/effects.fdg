@@ -1,0 +1,1350 @@
+use game/ability_data
+use game/chance
+use game/combat
+use game/components
+use game/events
+use game/fidelity
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/grid_fields
+use game/helpers
+use game/map_grid
+use game/map_zone
+use game/mech_units
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/projectile_events
+use game/sides
+use game/simulation
+use game/skill_objects
+use game/skills
+use game/triggers
+use game/units
+use game/vec
+
+const MAX_DEPTH: int = 8
+
+struct Ev {
+	holder: pools.Entity
+	in_: components.StatusInst
+	expired: bool
+}
+
+fn change_unit_type(g: game.Game, e: pools.Entity, type_: int) {
+	let gs = game_core.state(g)
+	let u = pools.row(g.unit, e)
+	if g.unit.data[u].type_==type_ {
+		return
+	}
+	let ot = game_core.rules(g).types[g.unit.data[u].type_]
+	let nt = game_core.rules(g).types[type_]
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	let frac = g.unit.data[u].hp/num.most(ot.max_hp, num.of(1))
+	if owner<sides.slots(g)&&len(sides.of(g, g.player_economy, owner).type_count_all)>0 {
+		if sides.of(g, g.player_economy, owner).type_count_all[g.unit.data[u].type_]>0 {
+			sides.of(g, g.player_economy, owner).type_count_all[g.unit.data[u].type_] -= 1
+		}
+		sides.of(g, g.player_economy, owner).type_count_all[type_] += 1
+	}
+	let f = pools.row(g.footprint, e)
+	if f>=0&&(g.footprint.data[f].w!=nt.footprint_w||g.footprint.data[f].h!=nt.footprint_h)&&nt.structure {
+		map_grid.block(gs.grid, g.footprint.data[f].x, g.footprint.data[f].y, g.footprint.data[f].w, g.footprint.data[f].h, -1)
+		let at_x = [g.footprint.data[f].x]
+		let at_y = [g.footprint.data[f].y]
+		game_core.footprint_at(g, nt, g.transform.data[pools.row(g.transform, e)].pos, at_x, at_y, none)
+		g.footprint.data[f].x = at_x[0]
+		g.footprint.data[f].y = at_y[0]
+		g.footprint.data[f].w = nt.footprint_w
+		g.footprint.data[f].h = nt.footprint_h
+		map_grid.block(gs.grid, g.footprint.data[f].x, g.footprint.data[f].y, g.footprint.data[f].w, g.footprint.data[f].h, 1)
+	}
+	g.unit.data[u].type_ = type_
+	g.unit.data[u].hp = num.most(num.of(1), nt.max_hp*frac)
+	if len(nt.weapons)>0&&!pools.has(g.combat, e) {
+		pools.place(g.combat, e, components.new_combat())
+	}
+	if (nt.garrison_max>0||nt.spawn_unit!=game_data.NO_TYPE)&&!pools.has(g.garrison, e) {
+		pools.put(g.garrison, e, components.new_garrison())
+	}
+	if len(nt.abilities)>0&&!pools.has(g.ability_state, e) {
+		pools.place(g.ability_state, e, components.new_ability_state())
+	}
+	if (len(nt.produces)>0||len(nt.researches)>0||len(nt.upgrades)>0)&&!pools.has(g.production, e) {
+		pools.place(g.production, e, components.new_production())
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_UPGRADED, owner, e, pools.nobody(), type_, g.transform.data[pools.row(g.transform, e)].pos))
+}
+
+fn dist_to_segment(p: vec.V3, a: vec.V3, b: vec.V3) -> num.Num {
+	let ab = vec.ground(b-a)
+	let ap = vec.ground(p-a)
+	let len2 = vec.square2(ab)
+	let t = len2>num.zero() ? num.within(vec.dot2(ap, ab)/len2, num.zero(), num.of(1)) : num.zero()
+	return vec.length2(ap-ab*t)
+}
+
+fn legacy_kind(k: ability_data.EffectKind) -> bool {
+	return ability_data.ordinal_effect_kind(k)<=ability_data.ordinal_effect_kind(ability_data.EffectKind.Blink)
+}
+
+fn fx_ticks(s: num.Num, rate: long) -> long {
+	return s<=num.zero() ? long(0) : num.cut(num.times(s, rate))
+}
+
+fn roll_amount(g: game.Game, e: ability_data.EffectDef) -> num.Num {
+	if e.random_amount {
+		return e.amount+(e.amount_max-e.amount)*chance.unit(g.chance)
+	}
+	return e.amount
+}
+
+fn impact_projectile(g: game.Game, p: pools.Entity) {
+	let pr = components.clone_projectile(pools.get(g.projectile, p))
+	let endpoint = g.transform.data[pools.row(g.transform, p)].pos
+	let at = helpers.flat(endpoint)
+	events.emit(g, projectile_events.projectile_finished_event(p, pr, endpoint))
+	game.destroy_later(g, p)
+	if pr.eff_list<0 {
+		return
+	}
+	let e = pairs.the(g.core.rules).payloads[pr.eff_list][pr.eff_index]
+	let ctx = game_state.new_effect_ctx()
+	ctx.caster = pr.source
+	ctx.owner = pr.owner
+	ctx.source_type = pr.source_type
+	ctx.point = at
+	ctx.origin = pr.start
+	ctx.scale = pr.scale
+	ctx.target_ = pools.alive(g.living, pr.target_) ? pr.target_ : pools.nobody()
+	events.emit(g, simulation.sim_event_with(components.EV_IMPACT, pr.owner, ctx.target_, pr.source, e.payload, at))
+	apply_payload(g, e.payload, ctx)
+}
+
+fn tick_statuses(g: game.Game) {
+	let tick = g.tick
+	let evs: [Ev] = []
+	for i in 0..len(g.statuses.owner) {
+		if i>=len(g.statuses.owner) { break }
+		let e = g.statuses.owner[i]
+		let st = pools.at(g.statuses, i)
+		if len(st.list)==0 {
+			continue
+		}
+		var changed = false
+		var i2 = 0
+		while i2<len(st.list) {
+			let in_ = st.list[i2]
+			let d = pairs.the(g.core.rules).statuses[in_.def]
+			// a tick that falls on the last tick still happens (duration 3, interval 1 = 3 ticks)
+			var broke = false
+			if d.end_when_empty&&in_.next_tick<=tick&&in_.next_tick<=in_.until {
+				// no unit left to pay
+				let g_ = pools.row(g.garrison, e)
+				if g_>=0&&g.garrison.data[g_].count_<1 {
+					in_.until = tick
+					broke = true
+				}
+			}
+			if !broke&&in_.next_tick<=tick&&in_.next_tick<=in_.until&&(d.tick_amount!=num.zero()||d.tick_payload>=0||d.garrison_per_second!=num.zero()||in_.def==pairs.the(g.core.rules).st_link) {
+				in_.next_tick = tick+max(fx_ticks(d.tick_interval, outside.simulation_tick_rate(g)), 1)
+				push(evs, Ev { holder: e, in_: components.clone_status_inst(in_), expired: false })
+			}
+			if in_.until<=tick {
+				push(evs, Ev { holder: e, in_: components.clone_status_inst(in_), expired: true })
+				remove(st.list, i2)
+				changed = true
+				continue
+			}
+			i2 += 1
+		}
+		if changed {
+			st.flags = 0
+			for in_ in st.list {
+				st.flags |= pairs.the(g.core.rules).statuses[in_.def].flags
+			}
+		}
+	}
+	for ev in evs {
+		if !pools.alive(g.living, ev.holder)||!pools.has(g.unit, ev.holder) {
+			continue
+		}
+		let d = pairs.the(g.core.rules).statuses[ev.in_.def]
+		let pos = g.transform.data[pools.row(g.transform, ev.holder)].pos
+		let ctx = game_state.new_effect_ctx()
+		ctx.caster = ev.holder
+		ctx.owner = ev.in_.owner
+		ctx.source_type = ev.in_.source_type
+		ctx.target_ = ev.holder
+		ctx.point = pos
+		ctx.origin = pos
+		ctx.budget_ent = ev.holder
+		ctx.budget_def = ev.in_.def
+		let gt = pools.row(g.group_tag, ev.holder)
+		if gt>=0 {
+			ctx.group = g.group_tag.data[gt].id
+		}
+		if ev.expired {
+			events.emit(g, simulation.sim_event_with(components.EV_STATUS_END, g.owner.data[pools.row(g.owner, ev.holder)].player, ev.holder, ev.in_.source, ev.in_.def, pos))
+			let o = pools.row(g.owner, ev.holder)
+			if ev.in_.reverts_owner&&g.owner.data[o].player==ev.in_.captured_by {
+				let old = g.owner.data[o].player
+				g.owner.data[o].player = ev.in_.revert_owner
+				let p = pools.find(g.production, ev.holder)
+				if p!=none {
+					pairs.clear(pairs.the(p).queue)
+				}
+				events.emit(g, simulation.sim_event_with(components.EV_CAPTURED, g.owner.data[o].player, ev.holder, pools.nobody(), old, pos))
+			}
+			if ev.in_.revert_type!=game_data.NO_TYPE {
+				change_unit_type(g, ev.holder, ev.in_.revert_type)
+			}
+			if d.on_expire>=0 {
+				ctx.caster = ev.in_.source
+				apply_payload(g, d.on_expire, ctx)
+			}
+			continue
+		}
+		if d.tick_amount>num.zero() {
+			combat.deal_damage(g, ev.holder, num.times(d.tick_amount, ev.in_.stacks), d.tick_damage_type, ev.in_.source, ev.in_.owner, none)
+		} else if d.tick_amount<num.zero() {
+			let u = pools.row(g.unit, ev.holder)
+			g.unit.data[u].hp = num.least(game_core.stat(g, ev.holder, game_data.Stat.MaxHp), g.unit.data[u].hp-num.times(d.tick_amount, ev.in_.stacks))
+		}
+		let g_ = pools.row(g.garrison, ev.holder)
+		if g_>=0 {
+			if d.garrison_per_second!=num.zero() {
+				for in_ in pools.get(g.statuses, ev.holder).list {
+					if in_.def!=ev.in_.def||in_.owner!=ev.in_.owner {
+						continue
+					}
+					in_.acc += num.times(d.garrison_per_second*d.tick_interval, in_.stacks)
+					while in_.acc>=num.one() {
+						g.garrison.data[g_].count_ += 1
+						in_.acc -= num.one()
+					}
+					while in_.acc<=-num.one()&&g.garrison.data[g_].count_>0 {
+						g.garrison.data[g_].count_ -= 1
+						in_.acc += num.one()
+					}
+					break
+				}
+			}
+			if ev.in_.def==pairs.the(g.core.rules).st_link&&pools.alive(g.living, ev.in_.link_) {
+				let g2 = pools.row(g.garrison, ev.in_.link_)
+				if g2>=0&&g.owner.data[pools.row(g.owner, ev.in_.link_)].player==g.owner.data[pools.row(g.owner, ev.holder)].player&&g.garrison.data[g_].count_>g.garrison.data[g2].count_+1 {
+					let move = (g.garrison.data[g_].count_-g.garrison.data[g2].count_)/2
+					g.garrison.data[g_].count_ -= move
+					g.garrison.data[g2].count_ += move
+				}
+			}
+		}
+		if d.tick_payload>=0 {
+			apply_payload(g, d.tick_payload, ctx)
+		}
+	}
+	// player statuses
+	for p in 1..sides.slots(g) {
+		let list = sides.of(g, g.player_economy, p).statuses
+		var changed = false
+		var i = 0
+		while i<len(list) {
+			if list[i].until<=tick {
+				let in_ = list[i]
+				remove(list, i)
+				changed = true
+				events.emit(g, simulation.sim_event_with(components.EV_STATUS_END, p, pools.nobody(), in_.source, in_.def, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				if pairs.the(g.core.rules).statuses[in_.def].on_expire>=0 {
+					let ctx = game_state.new_effect_ctx()
+					ctx.owner = in_.owner
+					ctx.caster = in_.source
+					apply_payload(g, pairs.the(g.core.rules).statuses[in_.def].on_expire, ctx)
+				}
+				continue
+			}
+			i += 1
+		}
+		if changed {
+			sides.of(g, g.player_economy, p).status_flags = 0
+			for in_ in list {
+				let it = sides.of(g, g.player_economy, p)
+				it.status_flags |= pairs.the(g.core.rules).statuses[in_.def].flags
+			}
+		}
+	}
+}
+
+fn _step(g: game.Game, tr: int, e: ability_data.EffectDef, ar: components.Area, owner: int, touch: [pools.Entity], c: pools.Entity) {
+	if !pools.has(g.unit, c) {
+		return
+	}
+	var dd = helpers.flat(g.transform.data[pools.row(g.transform, c)].pos-g.transform.data[tr].pos)
+	if e.filter_.aspect!=num.one() {
+		dd.z = dd.z/e.filter_.aspect
+	}
+	// ellipses
+	if vec.length(dd)>ar.radius {
+		return
+	}
+	if !(pairs.place(ar.touched, pools.packed(c))==len(ar.touched)) {
+		return
+	}
+	if filter_ok(g, e.filter_, c, owner, ar.caster) {
+		push(touch, c)
+	}
+}
+
+fn tick_areas(g: game.Game) {
+	let gs = game_core.state(g)
+	let tick = g.tick
+	let dt = g.dt
+	let areas: [pools.Entity] = []
+	for i in 0..len(g.area.owner) {
+		if i>=len(g.area.owner) { break }
+		let e = g.area.owner[i]
+		let c = pools.row_at(g.transform, e.index)
+		if c<0 { continue }
+		push(areas, e)
+	}
+	for a in areas {
+		if !pools.alive(g.living, a) {
+			continue
+		}
+		let ar = pools.get(g.area, a)
+		let e = pairs.the(g.core.rules).payloads[ar.eff_list][ar.eff_index]
+		let tr = pools.row(g.transform, a)
+		g.transform.data[tr].prev_pos = g.transform.data[tr].pos
+		let owner = g.owner.data[pools.row(g.owner, a)].player
+		// motion
+		if tick>=ar.fire_at {
+			var step = e.delivery.speed*dt
+			if e.delivery.motion==ability_data.AreaMotion.Toward {
+				if e.delivery.goal==ability_data.GOAL_NONE {
+					g.transform.data[tr].pos = g.transform.data[tr].pos+ar.dir*step
+				} else if !ar.arrived&&skill_objects.area_arrival(g, a, step) {
+					ar.arrived = true
+					ar.end_at = tick
+				}
+			} else if e.delivery.motion==ability_data.AreaMotion.Follow {
+				// skill objects
+				if pools.alive(g.living, ar.follow)&&pools.has(g.transform, ar.follow) {
+					g.transform.data[tr].pos = helpers.flat(g.transform.data[pools.row(g.transform, ar.follow)].pos)
+				} else {
+					ar.end_at = tick
+				}
+			} else if e.delivery.motion==ability_data.AreaMotion.Wander {
+				if (tick-ar.fire_at&4294967295)%(2*outside.simulation_tick_rate(g)&4294967295)==0 {
+					ar.dir = vec.V3 { x: num.times(chance.unit(g.chance), 2)-num.one(), y: num.zero(), z: num.times(chance.unit(g.chance), 2)-num.one() }
+					if vec.length(ar.dir)>num.zero() {
+						ar.dir = ar.dir/vec.length(ar.dir)
+					}
+				}
+				let np = g.transform.data[tr].pos+ar.dir*step
+				if map_grid.cell_of(gs.grid, np)>=0 {
+					g.transform.data[tr].pos = np
+				}
+			} else if e.delivery.motion==ability_data.AreaMotion.Lane {
+				if ar.lane>=0&&ar.lane<len(game_state.lane_network(g).lanes) {
+					let pts = game_state.lane_network(g).lanes[ar.lane].points
+					while step>num.zero()&&ar.lane_pos<len(pts) {
+						let wp = pts[ar.lane_reverse ? len(pts)-1-ar.lane_pos : ar.lane_pos]
+						let d = helpers.flat(wp-g.transform.data[tr].pos)
+						let len_ = vec.length(d)
+						if len_<=step {
+							g.transform.data[tr].pos = wp
+							step -= len_
+							ar.lane_pos += 1
+						} else {
+							g.transform.data[tr].pos = g.transform.data[tr].pos+d*(step/len_)
+							step = num.zero()
+						}
+					}
+					if ar.lane_pos>=len(pts) {
+						ar.end_at = tick
+						ar.arrived = ar.goal.index!=4294967295||e.delivery.on_arrive>=0
+					}
+				}
+			} else if e.delivery.motion==ability_data.AreaMotion.Orbit {
+				skill_objects.area_orbit(g, a)
+			} else {
+			}
+			// skill objects (tornado)
+			if e.delivery.grow>num.zero() {
+				// units filter: range = inRange + rangeVelocity * time
+				ar.radius = e.radius+num.part(num.times(e.delivery.grow, tick-ar.fire_at&4294967295), outside.simulation_tick_rate(g))
+			}
+		}
+		let ctx = game_state.new_effect_ctx()
+		ctx.caster = ar.caster
+		ctx.owner = owner
+		ctx.source_type = ar.source_type
+		ctx.point = g.transform.data[tr].pos
+		ctx.origin = g.transform.data[tr].pos
+		ctx.scale = ar.scale
+		ctx.budget_ent = a
+		ctx.area_radius = ar.radius
+		if pools.alive(g.living, ar.goal) {
+			ctx.target_ = ar.goal
+		}
+		// skill objects: per-target delayed casts, goal structures
+		if tick>=ar.fire_at&&tick<=ar.end_at {
+			if e.delivery.trigger==ability_data.AreaTrigger.Contact {
+				let touch: [pools.Entity] = []
+				map_grid.query31(g, gs.hash_, g.transform.data[tr].pos, ar.radius+num.one(), p1 => _step(g, tr, e, ar, owner, touch, p1))
+				// ellipses
+				pairs.sort_with(touch, (x, y) => pools.packed(x)<pools.packed(y))
+				for c in touch {
+					if !pools.alive(g.living, a) {
+						break
+					}
+					let a2 = pools.get(g.area, a)
+					if e.delivery.max_triggers>0&&a2.triggers>=e.delivery.max_triggers {
+						break
+					}
+					push(a2.touched, pools.packed(c))
+					a2.triggers += 1
+					events.emit(g, simulation.sim_event_with(components.EV_AREA_TRIGGER, owner, a, c, ar.eff_list, g.transform.data[tr].pos))
+					if e.delivery.teleport&&pools.has(g.mobile, c) {
+						let tp = ability_data.new_effect_def()
+						tp.kind = ability_data.EffectKind.Teleport
+						let c2 = game_state.clone_effect_ctx(ctx)
+						c2.target_ = c
+						c2.point = a2.dest
+						tp.filter_.shape = ability_data.Shape.Target
+						tp.filter_.neutral = true
+						tp.filter_.self_ = tp.filter_.neutral
+						tp.filter_.enemies = tp.filter_.self_
+						tp.filter_.allies = tp.filter_.enemies
+						// the area's filter already chose
+						apply_effect(g, tp, -1, -1, game_state.clone_effect_ctx(c2))
+					}
+					let c2 = game_state.clone_effect_ctx(ctx)
+					c2.target_ = c
+					c2.point = g.transform.data[pools.row(g.transform, c)].pos
+					apply_payload(g, e.payload, c2)
+				}
+				if pools.alive(g.living, a)&&e.delivery.max_triggers>0&&pools.get(g.area, a).triggers>=e.delivery.max_triggers {
+					pools.get(g.area, a).end_at = tick
+				}
+			} else if tick>=ar.next_at {
+				ar.next_at = tick+max(fx_ticks(e.delivery.interval, outside.simulation_tick_rate(g)), 1)
+				ar.triggers += 1
+				events.emit(g, simulation.sim_event_with(components.EV_AREA_TRIGGER, owner, a, pools.nobody(), ar.eff_list, g.transform.data[tr].pos))
+				apply_payload(g, e.payload, ctx)
+			}
+		}
+		if !pools.alive(g.living, a) {
+			continue
+		}
+		if tick>=pools.get(g.area, a).end_at&&tick>=pools.get(g.area, a).fire_at {
+			if e.delivery.on_arrive>=0||e.delivery.on_expire>=0 {
+				skill_objects.area_finished(g, a, e.delivery.max_triggers>0&&pools.get(g.area, a).triggers>=e.delivery.max_triggers)
+			}
+			if !pools.alive(g.living, a) {
+				continue
+			}
+			events.emit(g, simulation.sim_event_with(components.EV_AREA_END, owner, a, pools.nobody(), pools.get(g.area, a).eff_list, g.transform.data[pools.row(g.transform, a)].pos))
+			game.destroy_later(g, a)
+		}
+	}
+}
+
+fn sys_effects(g: game.Game) {
+	let tick = g.tick
+	tick_statuses(g)
+	tick_areas(g)
+	skill_objects.tick_skill_objects(g)
+	// channels: repeat the payload while the caster keeps still and isn't stunned or silenced
+	let chans: [pools.Entity] = []
+	for i in 0..len(g.channel.owner) {
+		if i>=len(g.channel.owner) { break }
+		let e = g.channel.owner[i]
+		push(chans, e)
+	}
+	for e in chans {
+		if !pools.alive(g.living, e) {
+			continue
+		}
+		let ch = g.channel.data[pools.row(g.channel, e)]
+		let stop = tick>=ch.end_at||(status_flags(g, e)&(ability_data.ST_STUN|ability_data.ST_SILENCE))!=0||helpers.dist2_d(g.transform.data[pools.row(g.transform, e)].pos, ch.start_pos)>num.ratio(3, 10)||g.unit.data[pools.row(g.unit, e)].hp<=num.zero()||ch.target_.index!=4294967295&&!pools.alive(g.living, ch.target_)
+		if stop {
+			pools.drop(g.channel, e)
+			events.emit(g, simulation.sim_event_with(components.EV_CHANNEL_END, g.owner.data[pools.row(g.owner, e)].player, e, pools.nobody(), ch.ability, g.transform.data[pools.row(g.transform, e)].pos))
+			continue
+		}
+		if tick<ch.next_at {
+			continue
+		}
+		g.channel.data[pools.row(g.channel, e)].next_at = tick+max(fx_ticks(ch.interval, outside.simulation_tick_rate(g)), 1)
+		let ctx = game_state.new_effect_ctx()
+		ctx.caster = e
+		ctx.owner = g.owner.data[pools.row(g.owner, e)].player
+		ctx.source_type = g.unit.data[pools.row(g.unit, e)].type_
+		ctx.target_ = ch.target_
+		ctx.point = pools.alive(g.living, ch.target_) ? g.transform.data[pools.row(g.transform, ch.target_)].pos : ch.point
+		ctx.origin = g.transform.data[pools.row(g.transform, e)].pos
+		apply_payload(g, ch.payload, ctx)
+	}
+	skills.tick_player_skills(g)
+}
+
+fn filter_ok(g: game.Game, f: ability_data.TargetFilter, e: pools.Entity, owner: int, caster: pools.Entity) -> bool {
+	let u = pools.row(g.unit, e)
+	if u<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+		return false
+	}
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	let so = g.owner.data[pools.row(g.owner, e)].player
+	let self_ = e==caster
+	let enemy = game_core.hostile(g, owner, so)
+	let ally = !enemy&&so!=0&&(so==owner||owner!=0&&so!=game_data.HOSTILE_NEUTRAL&&owner!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, so, owner))
+	if !(self_&&f.self_||enemy&&f.enemies||ally&&f.allies&&(!self_||f.self_||!f.enemies)||so==0&&f.neutral) {
+		return false
+	}
+	if (t.layer&f.layers)==0&&!(t.structure&&(f.layers&game_data.LAYER_GROUND)!=0) {
+		return false
+	}
+	if t.structure ? !f.structures : !f.units {
+		return false
+	}
+	if f.garrisons&&!pools.has(g.garrison, e) {
+		return false
+	}
+	if f.in_transit {
+		let ord = pools.find(g.orders, e)
+		if !pools.has(g.group_tag, e)||ord==none||len(pairs.the(ord).queue)==0||pairs.the(ord).queue[0].type_!=components.OrderType.Enter {
+			return false
+		}
+	}
+	if !game_data.target_tags_match(t.tags, f.tags, f.ignore_tags) {
+		return false
+	}
+	if f.type_!=game_data.NO_TYPE&&f.type_!=g.unit.data[u].type_ {
+		return false
+	}
+	if t.level<f.min_level||t.level>f.max_level {
+		return false
+	}
+	if enemy {
+		let fl = status_flags(g, e)
+		if (fl&ability_data.ST_INVISIBLE)!=0&&(fl&ability_data.ST_REVEALED)==0&&!(pairs.the(g.core.rules).mech.detection&&mech_units.detected(g, e, owner)) {
+			return false
+		}
+	}
+	if pairs.the(g.core.rules).advanced_effects&&!self_&&!t.structure&&(status_flags(g, e)&ability_data.ST_SKILL_IMMUNE)!=0 {
+		return false
+	}
+	// ignoreSkillUnitsFilter
+	if !(f.area=="") {
+		let a = triggers.find_area(pairs.the(g.core.triggers), f.area)
+		if a<0||!triggers.contains_(map_zone.map_zone2(g, a).bounds, g.transform.data[pools.row(g.transform, e)].pos) {
+			return false
+		}
+	}
+	return true
+}
+
+fn effect_players(g: game.Game, e: ability_data.EffectDef, ctx: game_state.EffectCtx) -> [u8] {
+	let out: [u8] = []
+	if e.filter_.shape==ability_data.Shape.Target&&e.kind!=ability_data.EffectKind.EqualizeResource&&pools.alive(g.living, ctx.target_)&&pools.has(g.owner, ctx.target_) {
+		let p = g.owner.data[pools.row(g.owner, ctx.target_)].player
+		if p!=0&&p!=game_data.HOSTILE_NEUTRAL {
+			push(out, p)
+		}
+		return out
+	}
+	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+		let pi = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+		if !pi.alive {
+			continue
+		}
+		let self_ = pi.slot==ctx.owner
+		let enemy = !self_&&game_core.hostile(g, ctx.owner, pi.slot)
+		let ally = !self_&&!enemy
+		if self_&&(e.filter_.self_||e.filter_.allies&&!e.filter_.enemies)||enemy&&e.filter_.enemies||ally&&e.filter_.allies {
+			push(out, pi.slot)
+		}
+	}
+	return out
+}
+
+fn _consider(g: game.Game, f: ability_data.TargetFilter, ctx: game_state.EffectCtx, out: [pools.Entity], c: pools.Entity) {
+	if filter_ok(g, f, c, ctx.owner, ctx.caster)&&(f.route==0||skill_objects.route_filter_ok(g, f.route, c, ctx)) {
+		push(out, c)
+	}
+}
+
+fn _fdist(g: game.Game, f: ability_data.TargetFilter, center: vec.V3, p: vec.V3) -> num.Num {
+	if f.aspect==num.one() {
+		return helpers.dist2_d(p, center)
+	}
+	var d = helpers.flat(p-center)
+	d.z = d.z/f.aspect
+	return vec.length(d)
+}
+
+fn _step_effect_targets(g: game.Game, cand: [pools.Entity], c: pools.Entity) {
+	push(cand, c)
+}
+
+fn _step_effect_targets2(g: game.Game, cand: [pools.Entity], c: pools.Entity) {
+	push(cand, c)
+}
+
+fn _key(g: game.Game, f: ability_data.TargetFilter, center: vec.V3, c: pools.Entity) -> num.Num {
+	let u = pools.row(g.unit, c)
+	if f.sort_==ability_data.SortBy.Nearest {
+		return helpers.dist2_d(g.transform.data[pools.row(g.transform, c)].pos, center)
+	} else if f.sort_==ability_data.SortBy.Farthest {
+		return -helpers.dist2_d(g.transform.data[pools.row(g.transform, c)].pos, center)
+	} else if f.sort_==ability_data.SortBy.LowestHp {
+		return g.unit.data[u].hp/num.most(game_core.stat(g, c, game_data.Stat.MaxHp), num.one())
+	} else if f.sort_==ability_data.SortBy.HighestHp {
+		return -g.unit.data[u].hp
+	} else if f.sort_==ability_data.SortBy.LevelLow {
+		return num.of(pairs.the(g.core.rules).types[g.unit.data[u].type_].level)
+	} else if f.sort_==ability_data.SortBy.LevelHigh {
+		return -num.of(pairs.the(g.core.rules).types[g.unit.data[u].type_].level)
+	} else if f.sort_==ability_data.SortBy.GarrisonLow {
+		let g_ = pools.row(g.garrison, c)
+		return num.of(g_>=0 ? g.garrison.data[g_].count_ : 0)
+	} else if f.sort_==ability_data.SortBy.GarrisonHigh {
+		let g_ = pools.row(g.garrison, c)
+		return -num.of(g_>=0 ? g.garrison.data[g_].count_ : 0)
+	} else {
+		return num.zero()
+	}
+}
+
+fn effect_targets(g: game.Game, e: ability_data.EffectDef, ctx: game_state.EffectCtx) -> [pools.Entity] {
+	let gs = game_core.state(g)
+	let f = e.filter_
+	let out: [pools.Entity] = []
+	let caster_pos = pools.alive(g.living, ctx.caster)&&pools.has(g.transform, ctx.caster) ? g.transform.data[pools.row(g.transform, ctx.caster)].pos : ctx.origin
+	let center = e.from_caster ? caster_pos : ctx.point
+	// skill filters are ellipses: z distances count 1 / aspect (filter "aspect", default 1 = circle)
+	if f.shape==ability_data.Shape.Target {
+		if f.self_&&!f.enemies&&!f.allies {
+			if pools.alive(g.living, ctx.caster)&&pools.has(g.unit, ctx.caster)&&game_data.target_tags_match(pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, ctx.caster)].type_].tags, f.tags, f.ignore_tags) {
+				push(out, ctx.caster)
+			}
+		} else if pools.alive(g.living, ctx.target_)&&pools.has(g.unit, ctx.target_) {
+			if legacy_kind(e.kind) ? game_data.target_tags_match(pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, ctx.target_)].type_].tags, f.tags, f.ignore_tags) : filter_ok(g, f, ctx.target_, ctx.owner, ctx.caster) {
+				push(out, ctx.target_)
+			}
+		}
+	} else if f.shape==ability_data.Shape.Group {
+		var g_ = ctx.group
+		if g_==0&&pools.alive(g.living, ctx.target_) {
+			let gt = pools.row(g.group_tag, ctx.target_)
+			if gt>=0 {
+				g_ = g.group_tag.data[gt].id
+			}
+		}
+		for m in group_members(g, g_) {
+			_consider(g, f, ctx, out, m)
+		}
+	} else if f.shape==ability_data.Shape.Map {
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let c = g.unit.owner[i]
+			let c2 = pools.row_at(g.owner, c.index)
+			if c2<0 { continue }
+			let c3 = pools.row_at(g.transform, c.index)
+			if c3<0 { continue }
+			_consider(g, f, ctx, out, c)
+		}
+	} else {
+		let r = num.most(e.area_radius ? ctx.area_radius : e.radius, helpers.half())
+		let cand: [pools.Entity] = []
+		if r>num.of(24)||f.aspect>num.one() {
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let c = g.unit.owner[i]
+				let c2 = pools.row_at(g.owner, c.index)
+				if c2<0 { continue }
+				let c3 = pools.row_at(g.transform, c.index)
+				if c3<0 { continue }
+				push(cand, c)
+			}
+		} else {
+			map_grid.query32(gs.hash_, center, r+num.of(2), p1 => _step_effect_targets(g, cand, p1))
+			if f.shape==ability_data.Shape.Line {
+				map_grid.query33(gs.hash_, caster_pos, r+num.of(2), p1 => _step_effect_targets2(g, cand, p1))
+			}
+		}
+		pairs.sort_with(cand, (a, b) => pools.packed(a)<pools.packed(b))
+		pairs.drop_doubles_by(cand, (a, b) => a==b)
+		var dir = helpers.flat(ctx.point-caster_pos)
+		let dl = vec.length(dir)
+		if dl>num.zero() {
+			dir = dir/dl
+		} else {
+			dir = vec.V3 { x: num.one(), y: num.zero(), z: num.zero() }
+		}
+		for c in cand {
+			if !pools.has(g.unit, c) {
+				continue
+			}
+			let p = g.transform.data[pools.row(g.transform, c)].pos
+			let body = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, c)].type_].radius
+			var in_ = false
+			if f.shape==ability_data.Shape.Circle {
+				in_ = _fdist(g, f, center, p)<=r+num.times(body, 0)
+			} else if f.shape==ability_data.Shape.Ring {
+				let d = _fdist(g, f, center, p)
+				in_ = d<=r&&d>=r-f.ring
+			} else if f.shape==ability_data.Shape.Line {
+				in_ = dist_to_segment(p, caster_pos, caster_pos+dir*r)<=num.part(f.width, 2)+body
+			} else if f.shape==ability_data.Shape.Cone {
+				let rel = helpers.flat(p-caster_pos)
+				let d = vec.length(rel)
+				in_ = d<=r&&(d==num.zero()||vec.dot(rel/d, dir)>=f.angle)
+			} else {
+			}
+			if in_ {
+				_consider(g, f, ctx, out, c)
+			}
+		}
+	}
+	// ordering and limits
+	if f.sort_!=ability_data.SortBy.None||f.own_first||f.max_targets>0 {
+		pairs.sort_with(out, (a, b) => pools.packed(a)<pools.packed(b))
+		if f.sort_==ability_data.SortBy.Random {
+			var i = len(out)
+			while i>1 {
+				let kept = out[i-1]
+				out[i-1] = out[chance.below(g.chance, i)]
+				out[chance.below(g.chance, i)] = kept
+				i -= 1
+			}
+		} else if f.sort_!=ability_data.SortBy.None {
+			pairs.sort_with(out, (a, b) => _key(g, f, center, a)<_key(g, f, center, b))
+		}
+		if f.own_first {
+			pairs.sort_with(out, (a, b) => (g.owner.data[pools.row(g.owner, a)].player==ctx.owner ? 1 : 0)>(g.owner.data[pools.row(g.owner, b)].player==ctx.owner ? 1 : 0))
+		}
+		if f.max_targets>0&&len(out)>f.max_targets {
+			pairs.resize(out, f.max_targets, pools.new_entity())
+		}
+	}
+	return out
+}
+
+fn _targets(g: game.Game, e: ability_data.EffectDef, ctx: game_state.EffectCtx) -> [pools.Entity] {
+	let t = effect_targets(g, e, ctx)
+	if e.budget>0 {
+		// at most `budget` targets over the life of the area / status it runs in
+		let list2 = skill_objects.budget_counter(g, ctx)
+		let used = 0
+		if len(list2)>used {
+			let left = max(e.budget-list2[used], 0)
+			if len(t)>left {
+				pairs.resize(t, left, pools.new_entity())
+			}
+			list2[used] += len(t)
+		}
+	}
+	if e.target_chance<num.one() {
+		// per target
+		let kept: [pools.Entity] = []
+		for h in t {
+			if chance.unit(g.chance)<e.target_chance {
+				push(kept, h)
+			}
+		}
+		pairs.swap(t, kept)
+	}
+	return t
+}
+
+fn _nearest(g: game.Game, hit: [pools.Entity], e: ability_data.EffectDef, ctx: game_state.EffectCtx, p: vec.V3, r: num.Num) -> pools.Entity {
+	let best: [pools.Entity] = [pools.new_entity()]
+	let bd: [num.Num] = [num.zero()]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let c = g.unit.owner[i]
+		let c2 = pools.row_at(g.owner, c.index)
+		if c2<0 { continue }
+		let t = pools.row_at(g.transform, c.index)
+		if t<0 { continue }
+		if !(pairs.place_where(hit, it => it==c)==len(hit)) {
+			continue
+		}
+		let d = helpers.dist2_d(g.transform.data[t].pos, p)
+		if d>r||!filter_ok(g, e.filter_, c, ctx.owner, ctx.caster) {
+			continue
+		}
+		if !(best[0].index!=4294967295)||d<bd[0] {
+			best[0] = c
+			bd[0] = d
+		}
+	}
+	return best[0]
+}
+
+fn apply_effect(g: game.Game, e: ability_data.EffectDef, list: int, index: int, ctx: game_state.EffectCtx) {
+	let gs = game_core.state(g)
+	if e.chance<num.one()&&chance.unit(g.chance)>=e.chance {
+		return
+	}
+	if e.every>num.zero()&&!skill_objects.every_due(g, e, ctx) {
+		return
+	}
+	// skill objects: an area payload effect every N s
+	let tick = g.tick
+	ctx.depth += 1
+	let caster_pos = pools.alive(g.living, ctx.caster)&&pools.has(g.transform, ctx.caster) ? g.transform.data[pools.row(g.transform, ctx.caster)].pos : ctx.origin
+	// at most `budget` targets over the life of the area / status it runs in
+	// per target
+	var amount = num.zero()
+	if e.use_weapon_damage {
+		let damage_ = game_core.current_weapon_damage(g, ctx.caster, e.weapon_index)
+		// An effect with no valid live source/slot cannot invent a weapon stat.
+		// Resolve at execution time, including delayed projectile/area delivery.
+		if damage_==none {
+			return
+		}
+		amount = pairs.the(damage_)*e.weapon_damage*ctx.scale
+		if amount<=num.zero() {
+			return
+		}
+	} else {
+		amount = roll_amount(g, e)*ctx.scale
+	}
+	if e.kind==ability_data.EffectKind.Damage {
+		for h in _targets(g, e, ctx) {
+			var dmg = amount
+			if e.delivery.falloff>num.zero()&&e.radius>num.zero() {
+				dmg = dmg*(num.one()-e.delivery.falloff*num.least(num.one(), helpers.dist2_d(g.transform.data[pools.row(g.transform, h)].pos, ctx.point)/e.radius))
+			}
+			combat.deal_damage(g, h, dmg, e.damage_type, ctx.caster, ctx.owner, none)
+		}
+	} else if e.kind==ability_data.EffectKind.Heal {
+		for h in _targets(g, e, ctx) {
+			let hu = pools.row(g.unit, h)
+			g.unit.data[hu].hp = num.least(game_core.stat(g, h, game_data.Stat.MaxHp), g.unit.data[hu].hp+amount)
+		}
+	} else if e.kind==ability_data.EffectKind.Stun {
+		let until = tick+fx_ticks(e.duration, outside.simulation_tick_rate(g))
+		for h in _targets(g, e, ctx) {
+			let b = pools.find(g.buffs, h)
+			if b!=none {
+				pairs.the(b).stun_until = max(pairs.the(b).stun_until, until)
+				units.stop_moving(g, h)
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.Buff {
+		let until = tick+fx_ticks(e.duration, outside.simulation_tick_rate(g))
+		for h in _targets(g, e, ctx) {
+			let b = pools.find(g.buffs, h)
+			if b!=none {
+				components.upsert_timed_buff(pairs.the(b), components.Buff { stat: e.mod.stat, add: e.mod.add, mul: e.mod.mul, until: until, source_type: ctx.source_type, stacking_group: e.mod.stacking_group })
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.Spawn {
+		let owner = e.mode==1 ? game_data.HOSTILE_NEUTRAL : (e.mode==2 ? 0 : ctx.owner)
+		let alive: [int] = [0]
+		if e.limit>0 {
+			for i in 0..len(g.summon.owner) {
+				if i>=len(g.summon.owner) { break }
+				let e2 = g.summon.owner[i]
+				let u = pools.row_at(g.unit, e2.index)
+				if u<0 { continue }
+				if g.unit.data[u].type_==e.spawn_type&&g.unit.data[u].hp>num.zero()&&g.summon.data[i].summoner==ctx.caster&&g.summon.data[i].summoner_type==ctx.source_type {
+					alive[0] += 1
+				}
+			}
+		}
+		let expire: long = e.duration>num.zero() ? tick+fx_ticks(e.duration, outside.simulation_tick_rate(g)) : long(0)
+		let at = e.from_caster ? caster_pos : ctx.point
+		for k in 0..e.count_ {
+			if e.limit>0&&alive[0]>=e.limit {
+				break
+			}
+			var p = at+vec.V3 { x: num.ratio(k%3-1, 1), y: num.zero(), z: num.ratio(k/3%3-1, 1) }
+			let st = pairs.the(g.core.rules).types[e.spawn_type]
+			if st.structure {
+				let x0: [int] = [0]
+				let y0: [int] = [0]
+				game_core.footprint_at(g, st, game_core.snap_to_footprint(g, st, p, none), x0, y0, none)
+				if !map_grid.area_buildable(gs.grid, x0[0], y0[0], st.footprint_w, st.footprint_h) {
+					continue
+				}
+			} else {
+				let cx: [int] = [0]
+				let cy: [int] = [0]
+				map_grid.cell_xy(gs.grid, p, cx, cy)
+				if !map_grid.nearest_passable(gs.grid, cx, cy, st.layer, 4) {
+					continue
+				}
+				p = map_grid.cell_center(gs.grid, cx[0], cy[0])
+			}
+			let n = game_core.spawn_(g, e.spawn_type, owner, p, false)
+			pools.put(g.summon, n, components.Summon { expire: expire, summoner_type: ctx.source_type, summoner: ctx.caster })
+			alive[0] += 1
+		}
+	} else if e.kind==ability_data.EffectKind.Blink {
+		if !pools.alive(g.living, ctx.caster) {
+		} else {
+			let g_ = gs.grid
+			let ct = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, ctx.caster)].type_]
+			if map_grid.passable_at(g_, ctx.point, ct.layer) {
+				let tr = pools.row(g.transform, ctx.caster)
+				g.transform.data[tr].pos = helpers.flat(ctx.point)
+				g.transform.data[tr].prev_pos = g.transform.data[tr].pos
+				units.stop_moving(g, ctx.caster)
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.Status {
+		for h in _targets(g, e, ctx) {
+			// duration [min, max]: rolled per target
+			add_status(g, h, e.status, e.duration_max>e.duration ? e.duration+(e.duration_max-e.duration)*chance.unit(g.chance) : e.duration, ctx)
+		}
+	} else if e.kind==ability_data.EffectKind.Dispel {
+		for h in _targets(g, e, ctx) {
+			dispel(g, h, e.dispel_tags, e.dispel_from)
+		}
+		if e.filter_.shape==ability_data.Shape.Map {
+			// whole-map dispel also clears player statuses
+			for p in effect_players(g, e, ctx) {
+				for in_ in sides.of(g, g.player_economy, p).statuses {
+					let d = pairs.the(g.core.rules).statuses[in_.def]
+					let hostile_src = game_core.hostile(g, in_.owner, p)
+					if e.dispel_tags!=0&&(d.tags&e.dispel_tags)==0||e.dispel_from==1&&!hostile_src||e.dispel_from==2&&hostile_src {
+						continue
+					}
+					in_.until = tick
+				}
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.Knockback {
+		let origin = e.from_caster ? caster_pos : ctx.point
+		for h in _targets(g, e, ctx) {
+			if !pools.has(g.mobile, h) {
+				continue
+			}
+			let tr = pools.row(g.transform, h)
+			let lw = pools.row(g.lane_walker, h)
+			if lw>=0 {
+				g.lane_walker.data[lw].pos = max(g.lane_walker.data[lw].pos-int(num.cut(num.times(amount, 2))), 0)
+				continue
+			}
+			var d = helpers.flat(g.transform.data[tr].pos-origin)
+			var dl = vec.length(d)
+			if dl==num.zero() {
+				d = vec.V3 { x: num.one(), y: num.zero(), z: num.zero() }
+				dl = num.one()
+			}
+			d = d/dl
+			let dist = amount<num.zero() ? -num.least(-amount, dl) : amount
+			let ht = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, h)].type_]
+			for k in 0..8 {
+				let np = g.transform.data[tr].pos+d*num.part(dist, 8)
+				if (ht.layer&game_data.LAYER_AIR)==0&&!map_grid.passable_at(gs.grid, np, ht.layer) {
+					break
+				}
+				g.transform.data[tr].pos = np
+			}
+			units.stop_moving(g, h)
+		}
+	} else if e.kind==ability_data.EffectKind.Teleport {
+		let who = e.mode==1 ? [ctx.caster][..] : _targets(g, e, ctx)
+		var k = 0
+		for h in who {
+			if !pools.alive(g.living, h)||!pools.has(g.mobile, h) {
+				continue
+			}
+			var p = helpers.flat(ctx.point)+vec.V3 { x: num.ratio(k%3-1, 2), y: num.zero(), z: num.ratio(k/3%3-1, 2) }
+			k += 1
+			let ht = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, h)].type_]
+			let cx: [int] = [0]
+			let cy: [int] = [0]
+			map_grid.cell_xy(gs.grid, p, cx, cy)
+			if (ht.layer&game_data.LAYER_AIR)==0&&!map_grid.passable(gs.grid, cx[0], cy[0], ht.layer) {
+				if !map_grid.nearest_passable(gs.grid, cx, cy, ht.layer, 3) {
+					continue
+				}
+				p = map_grid.cell_center(gs.grid, cx[0], cy[0])
+			}
+			let tr = pools.row(g.transform, h)
+			g.transform.data[tr].pos = p
+			g.transform.data[tr].prev_pos = p
+			units.stop_moving(g, h)
+			let lw = pools.row(g.lane_walker, h)
+			if lw>=0&&g.lane_walker.data[lw].lane>=0&&g.lane_walker.data[lw].lane<len(game_state.lane_network(g).lanes) {
+				// continue from the nearest point of the own lane
+				let pts = game_state.lane_network(g).lanes[g.lane_walker.data[lw].lane].points
+				var best = num.zero()
+				var bi = g.lane_walker.data[lw].pos
+				for i in 0..len(pts) {
+					let d = helpers.dist2_d(pts[g.lane_walker.data[lw].reverse_ ? len(pts)-1-i : i], p)
+					if i==0||d<best {
+						best = d
+						bi = i
+					}
+				}
+				g.lane_walker.data[lw].pos = bi
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.EnergyBurn {
+		for h in _targets(g, e, ctx) {
+			let hu = pools.row(g.unit, h)
+			let burn = num.least(g.unit.data[hu].energy, amount)
+			g.unit.data[hu].energy -= burn
+			if e.percent>num.zero() {
+				combat.deal_damage(g, h, burn*e.percent, e.damage_type, ctx.caster, ctx.owner, none)
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.Kill {
+		let list2 = _targets(g, e, ctx)
+		let n = e.percent>num.zero() ? int(num.floored(num.times(e.percent, len(list2))+num.from_steps(65535))) : len(list2)
+		var k = 0
+		while k<len(list2)&&k<n {
+			let hu = pools.row(g.unit, list2[k])
+			if pairs.the(g.core.rules).types[g.unit.data[hu].type_].invulnerable||(status_flags(g, list2[k])&ability_data.ST_INVULNERABLE)!=0 {
+				k += 1
+				continue
+			}
+			g.unit.data[hu].hp = num.zero()
+			g.unit.data[hu].last_attacker = ctx.owner
+			k += 1
+		}
+	} else if e.kind==ability_data.EffectKind.Field {
+		// grid field cells (GridFields.cpp)
+		if grid_fields.grid_fields_data(g)!=none {
+			grid_fields.grid_field_apply_effect(g, e, ctx)
+		}
+	} else if e.kind==ability_data.EffectKind.Script {
+		// deferred to the scripts phase of this tick (never runs inside a system's loop)
+		if g.core.script!=none {
+			outside.script_engine_queue_effect(pairs.the(g.core.script), e, ctx, _targets(g, e, ctx))
+		}
+	} else if e.kind==ability_data.EffectKind.Area||e.kind==ability_data.EffectKind.Reveal {
+		if list<0 {
+		} else {
+			if skill_objects.spawn_skill_objects(g, e, list, index, ctx) {
+			} else {
+				// one per origin unit (SkillObjects.cpp)
+				skill_objects.spawn_area(g, e, list, index, ctx, helpers.flat(e.from_caster||e.delivery.motion==ability_data.AreaMotion.Toward ? caster_pos : ctx.point), pools.nobody())
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.Projectile {
+		if list<0 {
+		} else {
+			if skill_objects.spawn_skill_objects(g, e, list, index, ctx) {
+			} else {
+				// one per origin unit (SkillObjects.cpp)
+				skill_objects.spawn_projectile(g, e, list, index, ctx, e.delivery.from_point ? helpers.flat(ctx.point) : caster_pos, pools.nobody())
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.Pull {
+		skill_objects.effect_pull(g, e, ctx, _targets(g, e, ctx))
+	} else if e.kind==ability_data.EffectKind.GarrisonSend {
+		skill_objects.garrison_send(g, e, ctx, _targets(g, e, ctx))
+	} else if e.kind==ability_data.EffectKind.CloseGroups {
+		skill_objects.close_groups(g, _targets(g, e, ctx))
+	} else if e.kind==ability_data.EffectKind.Defeat {
+		for p in effect_players(g, e, ctx) {
+			let pi = outside.simulation_player(g, p)
+			if pi!=none&&pairs.the(pi).alive {
+				pairs.the(pi).alive = false
+				events.emit(g, simulation.sim_event_with(components.EV_PLAYER_DEFEATED, p, pools.nobody(), pools.nobody(), components.DEFEAT_MODE, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.Chain {
+		let hit: [pools.Entity] = []
+		var cur = pools.alive(g.living, ctx.target_)&&pools.has(g.unit, ctx.target_)&&filter_ok(g, e.filter_, ctx.target_, ctx.owner, ctx.caster) ? ctx.target_ : pools.nobody()
+		var from = ctx.point
+		var scale = ctx.scale
+		if !(cur.index!=4294967295) {
+			cur = _nearest(g, hit, e, ctx, from, e.delivery.jump_radius)
+		}
+		var prev = ctx.caster
+		let caster = pools.alive(g.living, prev) ? pools.row(g.transform, prev) : -1
+		if caster>=0 {
+			from = g.transform.data[caster].pos
+		}
+		var j = 0
+		while j<=e.delivery.jumps&&cur.index!=4294967295 {
+			push(hit, cur)
+			let c2 = game_state.clone_effect_ctx(ctx)
+			c2.target_ = cur
+			c2.point = g.transform.data[pools.row(g.transform, cur)].pos
+			c2.scale = scale
+			let jump = simulation.sim_event_with(components.EV_CHAIN_JUMP, ctx.owner, prev, cur, j, c2.point)
+			jump.chain = simulation.ChainJumpPresentation { origin: from, payload: e.payload }
+			events.emit(g, jump)
+			apply_payload(g, e.payload, c2)
+			prev = cur
+			from = c2.point
+			scale = scale*e.delivery.jump_falloff
+			cur = _nearest(g, hit, e, ctx, from, e.delivery.jump_radius)
+			j += 1
+		}
+	} else if e.kind==ability_data.EffectKind.Cast {
+		if len(e.delivery.offsets)>0&&list>=0 {
+			// fixed points around the click, staggered
+			let order = array(len(e.delivery.offsets), 0)
+			for i in 0..len(order) {
+				order[i] = i
+			}
+			if e.delivery.shuffle {
+				// pick a random remaining position each time
+				var i = 0
+				while i+1<len(order) {
+					let kept = order[i]
+					order[i] = order[i+chance.below(g.chance, len(order)-i)]
+					order[i+chance.below(g.chance, len(order)-i)] = kept
+					i += 1
+				}
+			}
+			let shots = e.delivery.shots>0 ? e.delivery.shots : len(order)
+			for k in 0..shots {
+				let o = e.delivery.offsets[order[k%len(order)]]
+				let at = helpers.flat(ctx.point)+vec.V3 { x: o.x, y: num.zero(), z: o.y }
+				if k==0 {
+					let c2 = game_state.clone_effect_ctx(ctx)
+					c2.point = at
+					c2.target_ = pools.nobody()
+					apply_payload(g, e.payload, c2)
+					continue
+				}
+				skill_objects.stagger_cast_at(g, list, index, ctx, at, num.times(e.delivery.stagger, k))
+			}
+		} else {
+			let list2: [pools.Entity] = e.filter_.explicit_shape ? _targets(g, e, ctx) : []
+			if len(list2)==0 {
+				apply_payload(g, e.payload, ctx)
+			} else {
+				var k = 0
+				for h in list2 {
+					if e.delivery.stagger>num.zero()&&k>0&&list>=0 {
+						let was = k
+						k += 1
+						skill_objects.stagger_cast(g, list, index, ctx, h, num.times(e.delivery.stagger, was))
+						continue
+					}
+					k += 1
+					let c2 = game_state.clone_effect_ctx(ctx)
+					c2.target_ = h
+					c2.point = g.transform.data[pools.row(g.transform, h)].pos
+					apply_payload(g, e.payload, c2)
+				}
+			}
+		}
+	} else if e.kind==ability_data.EffectKind.GarrisonKill||e.kind==ability_data.EffectKind.GarrisonAdd||e.kind==ability_data.EffectKind.GarrisonConvert||e.kind==ability_data.EffectKind.GarrisonPanic||e.kind==ability_data.EffectKind.Capture||e.kind==ability_data.EffectKind.Swap||e.kind==ability_data.EffectKind.Transform||e.kind==ability_data.EffectKind.Level||e.kind==ability_data.EffectKind.Equalize||e.kind==ability_data.EffectKind.Link||e.kind==ability_data.EffectKind.Redirect||e.kind==ability_data.EffectKind.Sacrifice {
+		skills.effect_garrison(g, e, ctx, _targets(g, e, ctx))
+	} else if e.kind==ability_data.EffectKind.SendBack||e.kind==ability_data.EffectKind.Clone||e.kind==ability_data.EffectKind.Formation||e.kind==ability_data.EffectKind.Convert {
+		skills.effect_group(g, e, ctx, _targets(g, e, ctx))
+	} else if e.kind==ability_data.EffectKind.Resource||e.kind==ability_data.EffectKind.PlayerStatus||e.kind==ability_data.EffectKind.EqualizeResource||e.kind==ability_data.EffectKind.StealSkill||e.kind==ability_data.EffectKind.Cooldown {
+		skills.effect_player(g, e, ctx)
+	} else if e.kind==ability_data.EffectKind.AddCharges||e.kind==ability_data.EffectKind.TeleportGroup {
+		fidelity.effect_fidelity(g, e, ctx)
+	}
+	// Fidelity.cpp
+	if list>=0&&(e.kind==ability_data.EffectKind.Damage||e.kind==ability_data.EffectKind.Heal||e.kind==ability_data.EffectKind.Status) {
+		events.emit(g, simulation.sim_event_with(components.EV_IMPACT, ctx.owner, ctx.target_, ctx.caster, list, ctx.point))
+	}
+}
+
+fn payload_accepts(g: game.Game, from_payload: int, e: pools.Entity, owner: int) -> bool {
+	var payload = from_payload
+	var depth = 0
+	while depth<4&&payload>=0&&payload<len(pairs.the(g.core.rules).payloads)&&len(pairs.the(g.core.rules).payloads[payload])>0 {
+		let ef = pairs.the(g.core.rules).payloads[payload][0]
+		if (ef.kind==ability_data.EffectKind.Area||ef.kind==ability_data.EffectKind.Projectile||ef.kind==ability_data.EffectKind.Chain)&&ef.payload>=0 {
+			payload = ef.payload
+			depth += 1
+			continue
+		}
+		return filter_ok(g, ef.filter_, e, owner, pools.nobody())
+		depth += 1
+	}
+	return pools.has(g.owner, e)&&game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, e)].player)
+}
+
+fn group_members(g: game.Game, group: long) -> [pools.Entity] {
+	let out: [pools.Entity] = []
+	if group==0 {
+		return out
+	}
+	for i in 0..len(g.group_tag.owner) {
+		if i>=len(g.group_tag.owner) { break }
+		let e = g.group_tag.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		if g.group_tag.data[i].id==group&&g.unit.data[u].hp>num.zero() {
+			push(out, e)
+		}
+	}
+	return out
+}
+
+fn player_stat(g: game.Game, player: int, s: game_data.Stat, base: num.Num) -> num.Num {
+	if player>=sides.slots(g) {
+		return base
+	}
+	var add = num.zero()
+	var mul = num.one()
+	for in_ in sides.of(g, g.player_economy, player).statuses {
+		for m in pairs.the(g.core.rules).statuses[in_.def].mods {
+			if m.stat==s {
+				add += num.times(m.add, in_.stacks)
+				for k in 0..in_.stacks {
+					mul = mul*m.mul
+				}
+			}
+		}
+	}
+	return (base+add)*mul
+}
+
+fn dispel(g: game.Game, target_: pools.Entity, tags_: u64, from: int) -> int {
+	let st = pools.find(g.statuses, target_)
+	if st==none {
+		return 0
+	}
+	let holder = g.owner.data[pools.row(g.owner, target_)].player
+	var removed = 0
+	for in_ in pairs.the(st).list {
+		let d = pairs.the(g.core.rules).statuses[in_.def]
+		let builtin = !(d.id=="")&&int(d.id[0])=='_'
+		if tags_!=0 ? (d.tags&tags_)==0 : builtin&&in_.revert_type==game_data.NO_TYPE&&!in_.reverts_owner&&in_.def!=pairs.the(g.core.rules).st_fake {
+			continue
+		}
+		let hostile_src = game_core.hostile(g, in_.owner, holder)
+		if from==1&&!hostile_src||from==2&&hostile_src {
+			continue
+		}
+		in_.until = g.tick
+		// ends (with reverts) on the next status pass; no onExpire for dispelled statuses
+		if d.on_expire>=0 {
+			in_.def = pairs.the(g.core.rules).st_temp
+		}
+		removed += 1
+	}
+	if tags_==0 {
+		let b = pools.find(g.buffs, target_)
+		if b!=none {
+			if from!=2 {
+				pairs.the(b).stun_until = 0
+			}
+			pairs.clear(pairs.the(b).list)
+		}
+	}
+	return removed
+}
+
+fn add_player_status(g: game.Game, player: int, def: int, duration: num.Num, ctx: game_state.EffectCtx) {
+	if player==0||player>=sides.slots(g)||def<0 {
+		return
+	}
+	let list = sides.of(g, g.player_economy, player).statuses
+	let d = pairs.the(g.core.rules).statuses[def]
+	let until: long = duration>num.zero() ? g.tick+max(fx_ticks(duration, outside.simulation_tick_rate(g)), 1) : long(4294967295)
+	for in_ in list {
+		if in_.def==def&&d.stacking!=ability_data.Stacking.Independent {
+			in_.until = max(in_.until, until)
+			if d.stacking==ability_data.Stacking.Stack&&in_.stacks<d.max_stacks {
+				in_.stacks += 1
+			}
+			return
+		}
+	}
+	let in_ = components.new_status_inst()
+	in_.def = def
+	in_.owner = ctx.owner
+	in_.source = ctx.caster
+	in_.until = until
+	push(list, components.clone_status_inst(in_))
+	let it = sides.of(g, g.player_economy, player)
+	it.status_flags |= d.flags
+	events.emit(g, simulation.sim_event_with(components.EV_STATUS_START, player, pools.nobody(), ctx.caster, def, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+}
+
+fn add_status(g: game.Game, target_: pools.Entity, def: int, duration: num.Num, ctx: game_state.EffectCtx) {
+	let st = pools.find(g.statuses, target_)
+	if st==none||def<0 {
+		return
+	}
+	let d = pairs.the(g.core.rules).statuses[def]
+	let tick = g.tick
+	let until: long = duration>num.zero() ? tick+max(fx_ticks(duration, outside.simulation_tick_rate(g)), 1) : long(4294967295)
+	if d.stacking!=ability_data.Stacking.Independent {
+		for in_ in pairs.the(st).list {
+			if in_.def!=def {
+				continue
+			}
+			if d.stacking==ability_data.Stacking.Keep {
+				return
+			}
+			in_.until = max(in_.until, until)
+			in_.shield = num.most(in_.shield, d.shield*ctx.scale)
+			if d.stacking==ability_data.Stacking.Stack&&in_.stacks<d.max_stacks {
+				in_.stacks += 1
+			}
+			return
+		}
+	}
+	let in_ = components.new_status_inst()
+	in_.def = def
+	in_.owner = ctx.owner
+	in_.source = ctx.caster
+	in_.source_type = ctx.source_type
+	in_.until = until
+	in_.next_tick = tick+max(fx_ticks(d.tick_interval, outside.simulation_tick_rate(g)), 1)
+	in_.shield = d.shield*ctx.scale
+	push(pairs.the(st).list, components.clone_status_inst(in_))
+	let it = pairs.the(st)
+	it.flags |= d.flags
+	if (d.flags&(ability_data.ST_STUN|ability_data.ST_ROOT))!=0 {
+		units.stop_moving(g, target_)
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_STATUS_START, g.owner.data[pools.row(g.owner, target_)].player, target_, ctx.caster, def, g.transform.data[pools.row(g.transform, target_)].pos))
+}
+
+fn is_stunned(g: game.Game, e: pools.Entity) -> bool {
+	return (status_flags(g, e)&ability_data.ST_STUN)!=0
+}
+
+fn status_flags(g: game.Game, e: pools.Entity) -> long {
+	// const reads: also called from worker lanes (sysTargeting)
+	var f: long = 0
+	let st = pools.look(g.statuses, e)
+	if st!=none {
+		f = pairs.the(st).flags
+	}
+	let b = pools.look(g.buffs, e)
+	if b!=none&&pairs.the(b).stun_until>g.tick {
+		f |= ability_data.ST_STUN
+	}
+	return f
+}
+
+fn ability_for(g: game.Game, e: pools.Entity, index: int) -> ability_data.AbilityDef {
+	let base = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].abilities[index]
+	var level = 1
+	let h = pools.find(g.hero, e)
+	if h!=none {
+		level = pairs.the(g.core.rules).heroes.skills ? max(pairs.the(h).skill[index&7], 1) : pairs.the(h).level
+	}
+	// learned skill level
+	if level>=2&&len(base.levels)>0 {
+		return base.levels[min(level-2, len(base.levels)-1)]
+	}
+	return base
+}
+
+fn apply_payload(g: game.Game, payload: int, ctx: game_state.EffectCtx) {
+	if payload<0||payload>=len(pairs.the(g.core.rules).payloads)||ctx.depth>MAX_DEPTH {
+		return
+	}
+	let list = pairs.the(g.core.rules).payloads[payload]
+	for i in 0..len(list) {
+		apply_effect(g, list[i], payload, i, game_state.clone_effect_ctx(ctx))
+	}
+}
