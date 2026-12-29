@@ -2,15 +2,25 @@
 #include "shaders/generated/sprite_draw.h"
 #include "shaders/generated/sprite_reactive.h"
 #include "Renderer3D.h"
+#include "engine/fledge/Call.h"
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
 
 namespace nemi::render {
+using namespace fledge::detail;
 
 namespace {
+// The order of the quads is found in sprite_rows.fdg, which reads them as they lie in memory.
+static_assert(sizeof(SpriteVertex) == sizeof(SpriteCorner) && offsetof(SpriteVertex, color) == offsetof(SpriteCorner, color) &&
+              offsetof(SpriteVertex, rpos) == offsetof(SpriteCorner, x) && sizeof(gfx::TextureHandle) == 4);
+fl_arr_SpriteCorner corners(std::vector<SpriteVertex>& list) { return {reinterpret_cast<SpriteCorner*>(list.data()), int64_t(list.size())}; }
+template <class Q> fl_arr_SpriteQuad rows(std::vector<Q>& list) {
+    static_assert(sizeof(Q) == sizeof(SpriteQuad) && offsetof(Q, flags) == offsetof(SpriteQuad, flags) && offsetof(Q, v) == offsetof(SpriteQuad, a));
+    return {reinterpret_cast<SpriteQuad*>(list.data()), int64_t(list.size())};
+}
 constexpr uint32_t kMaxQuadsPerDraw = 16384;   // 16-bit indices
 struct Uniforms { float viewProj[16]; float params[4]; };
 struct LitUniforms { float viewProj[16]; float params[4]; float ref[4]; };
@@ -147,11 +157,12 @@ public:
 std::shared_ptr<SpriteBatch::PreparedFrame> SpriteBatch::beginFramePreparation() {
     if(preparingFrame_)throw std::logic_error("nested sprite frame preparation");
     auto frame=std::make_shared<PreparedFrame>();
-    frame->restore=[this,waterReactive=waterReactive_, casters=casters_, casterVerts=casterVerts_, quads=quads_, order=order_, verts=verts_, drawCalls=drawCalls_, drawUploadValid=drawUploadValid_, casterUploadValid=casterUploadValid_]() mutable noexcept {
+    frame->restore=[this,waterReactive=waterReactive_, casters=casters_, casterVerts=casterVerts_, casterRuns=casterRuns_, quads=quads_, order=order_, verts=verts_, drawCalls=drawCalls_, drawUploadValid=drawUploadValid_, casterUploadValid=casterUploadValid_]() mutable noexcept {
         using std::swap;
         swap(waterReactive_,waterReactive);
         swap(casters_,casters);
         swap(casterVerts_,casterVerts);
+        swap(casterRuns_,casterRuns);
         swap(quads_,quads);
         swap(order_,order);
         swap(verts_,verts);
@@ -225,20 +236,6 @@ void SpriteBatch::appendQuad(std::vector<SpriteVertex>& out, const TextureRef& t
     for (int i = 0; i < 4; ++i) out.push_back({c[i], st[i], color, 0, {c[i].x, c[i].y, c[i].z, 0}});
 }
 
-namespace {
-// Sutherland-Hodgman against the half-plane dot(n, p) <= d
-int clipHalf(const float2* in, int n, float2 nrm, float d, float2* out) {
-    int k = 0;
-    for (int i = 0; i < n; ++i) {
-        const float2 p = in[i], q = in[(i + 1) % n];
-        const float vp = d - (nrm.x * p.x + nrm.y * p.y), vq = d - (nrm.x * q.x + nrm.y * q.y);
-        if (vp >= 0 && k < kMaxSpriteShape) out[k++] = p;
-        if ((vp >= 0) != (vq >= 0) && k < kMaxSpriteShape) { const float t = vp / (vp - vq); out[k++] = {p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t}; }
-    }
-    return k;
-}
-} // namespace
-
 bool spriteShape(const TextureRef& t, float4 uv, SpriteShape& o) {
     o.tex = t.tex;
     if (!t.sprite) {
@@ -246,45 +243,24 @@ bool spriteShape(const TextureRef& t, float4 uv, SpriteShape& o) {
         o.ab[0] = {0, 0}; o.ab[1] = {1, 0}; o.ab[2] = {1, 1}; o.ab[3] = {0, 1};
         const float du = t.u(uv.z) - t.u(uv.x), dv = t.v(uv.w) - t.v(uv.y);
         const float m[6] = {du, 0, t.u(uv.x), 0, dv, t.v(uv.y)};
-        for (int i = 0; i < 6; ++i) o.m[i] = m[i];
+        std::copy_n(m, 6, o.m);
         return true;
     }
-    const AtlasSprite& s = *t.sprite;
-    const float W = float(t.width), H = float(t.height);
-    if (W <= 0 || H <= 0 || uv.z == uv.x || uv.w == uv.y) return false;
-    // the frame under the rect's centre
-    const int col = std::clamp(int(std::floor((uv.x + uv.z) * 0.5f * float(s.cols))), 0, s.cols - 1);
-    const int row = std::clamp(int(std::floor((uv.y + uv.w) * 0.5f * float(s.rows))), 0, s.rows - 1);
-    const AtlasFrame& f = s.frames[size_t(row * s.cols + col)];
+    if (t.width <= 0 || t.height <= 0 || uv.z == uv.x || uv.w == uv.y) return false;
+    static_assert(kMaxSpriteShape == 40 && sizeof(SpriteCut) == 7 * sizeof(float));
+    const SpriteSheet sheet{t.width, t.height, t.sprite->cols, t.sprite->rows};
+    const vec4 rect{uv.x, uv.y, uv.z, uv.w};
+    const int at = nemi_fdg_sprite_frame(sheet, rect);
+    const AtlasFrame& f = t.sprite->frames.at(size_t(at));
     const atlas::Region& r = f.region;
     o.tex = f.tex;
-    // content pixels -> rect parameters: logical px = cell origin + offset + content
-    const float ox = float(col) * W / float(s.cols) + float(r.offsetX), oy = float(row) * H / float(s.rows) + float(r.offsetY);
-    auto toAB = [&](float cx, float cy) { return float2{((ox + cx) / W - uv.x) / (uv.z - uv.x), ((oy + cy) / H - uv.y) / (uv.w - uv.y)}; };
-    float2 a[kMaxSpriteShape], b[kMaxSpriteShape];
-    int n = 0;
-    if (r.mesh.empty()) {
-        const float rw = float(r.w), rh = float(r.h);
-        a[0] = toAB(0, 0); a[1] = toAB(rw, 0); a[2] = toAB(rw, rh); a[3] = toAB(0, rh);
-        n = 4;
-    } else {
-        for (size_t i = 0; i + 1 < r.mesh.size() && n < kMaxSpriteShape; i += 2) a[n++] = toAB(r.mesh[i], r.mesh[i + 1]);
-    }
-    // only the part inside the rect (a sub-rect of one frame, a half-open grid)
-    n = clipHalf(a, n, {-1, 0}, 0, b);
-    n = clipHalf(b, n, {1, 0}, 1, a);
-    n = clipHalf(a, n, {0, -1}, 0, b);
-    n = clipHalf(b, n, {0, 1}, 1, a);
-    if (n < 3) return false;
-    for (int i = 0; i < n; ++i) o.ab[i] = a[i];
-    o.count = n;
-    // affine (a, b) -> page uv from three points (content pixels are affine in a and b)
-    auto contentOf = [&](float pa, float pb) { return float2{(uv.x + (uv.z - uv.x) * pa) * W - ox, (uv.y + (uv.w - uv.y) * pb) * H - oy}; };
-    float u[3], v[3];
-    const float2 p3[3] = {contentOf(0, 0), contentOf(1, 0), contentOf(0, 1)};
-    for (int i = 0; i < 3; ++i) atlas::regionPointUV(r, p3[i].x, p3[i].y, f.pageW, f.pageH, u[i], v[i]);
-    const float m[6] = {u[1] - u[0], u[2] - u[0], u[0], v[1] - v[0], v[2] - v[0], v[0]};
-    for (int i = 0; i < 6; ++i) o.m[i] = m[i];
+    const ThreadMemory memory;
+    const SpriteCut cut = nemi_fdg_sprite_shape(sheet, at, {.x = r.x, .y = r.y, .w = r.w, .h = r.h, .left = r.offsetX, .top = r.offsetY,
+        .page_w = f.pageW, .page_h = f.pageH, .turned = r.rotated}, items(std::span(r.mesh)), rect, items(std::span(o.ab)));
+    if (!cut.count) return false;
+    o.count = cut.count;
+    const float m[6] = {cut.a, cut.b, cut.c, cut.d, cut.e, cut.f};
+    std::copy_n(m, 6, o.m);
     return true;
 }
 
@@ -360,10 +336,10 @@ void SpriteBatch::prepareCasterUpload(gfx::Device& dev) {
     if(casters_.empty() || !casterPipe_.valid())return;
     // group by texture (no painter order in a depth pass)
     if (!casterUploadValid_) {
-        std::stable_sort(casters_.begin(), casters_.end(), [](const Caster& a, const Caster& b) { return a.tex.id < b.tex.id; });
-        casterVerts_.clear();
-        casterVerts_.reserve(casters_.size() * 4);
-        for (auto& k : casters_) for (auto& v : k.v) casterVerts_.push_back(v);
+        casterVerts_.resize(casters_.size() * 4);
+        const ThreadMemory memory;
+        const fl_arr_u32 runs = nemi_fdg_sprite_casters({reinterpret_cast<::SpriteCaster*>(casters_.data()), int64_t(casters_.size())}, corners(casterVerts_));
+        casterRuns_.assign(runs.ptr, runs.ptr + runs.len);
         if (casterVerts_.size() > std::numeric_limits<size_t>::max() / sizeof(SpriteVertex))
             throw std::length_error("SpriteBatch: caster vertex upload size overflow");
         dev.updateBuffer(casterVb_, casterVerts_.data(), casterVerts_.size() * sizeof(SpriteVertex));
@@ -374,16 +350,9 @@ void SpriteBatch::prepareDrawUpload(gfx::Device& dev) {
     if(quads_.empty())return;
     if (!drawUploadValid_) {
         order_.resize(quads_.size());
-        for (uint32_t i = 0; i < order_.size(); ++i) order_[i] = i;
-        std::sort(order_.begin(), order_.end(), [&](uint32_t a, uint32_t b) {
-            const Quad& A = quads_[a]; const Quad& B = quads_[b];
-            if (A.layer != B.layer) return A.layer < B.layer;
-            if (A.key != B.key) return A.key < B.key;
-            return A.seq < B.seq;
-        });
-        verts_.clear();
-        verts_.reserve(quads_.size() * 4);
-        for (uint32_t i : order_) for (auto& v : quads_[i].v) verts_.push_back(v);
+        verts_.resize(quads_.size() * 4);
+        const ThreadMemory memory;
+        nemi_fdg_sprite_order(rows(quads_), items(std::span(order_)), corners(verts_));
         if (verts_.size() > std::numeric_limits<size_t>::max() / sizeof(SpriteVertex))
             throw std::length_error("SpriteBatch: sprite vertex upload size overflow");
         dev.updateBuffer(vb_, verts_.data(), verts_.size() * sizeof(SpriteVertex));
@@ -400,13 +369,10 @@ void SpriteBatch::flushCasters(gfx::Device& dev, const mat4& lightViewProj) {
     u.params[0] = kCasterCut;
     dev.setUniforms(0, &u, sizeof u);
     uint32_t start = 0;
-    while (start < casters_.size()) {
-        gfx::TextureHandle tex = casters_[start].tex;
-        uint32_t end = start + 1;
-        while (end < casters_.size() && casters_[end].tex == tex) ++end;
-        dev.setTexture(0, tex);
-        drawRange(dev, casterVb_, start, end - start);
-        start = end;
+    for (size_t i = 0; i + 1 < casterRuns_.size(); i += 2) {
+        dev.setTexture(0, gfx::TextureHandle{casterRuns_[i + 1]});
+        drawRange(dev, casterVb_, start, casterRuns_[i]);
+        start += casterRuns_[i];
     }
 }
 
@@ -433,14 +399,16 @@ void SpriteBatch::flush(gfx::Device& dev, const mat4& viewProj, const SpriteLigh
     const bool canLight = lighting && lighting->bind && litPipe_.valid() && litDecalPipe_.valid();
     prepareDrawUpload(dev);
     // runs of equal texture and pipeline; the lit shader takes the sheet in slot 2 (0/1: shadow + lights)
-    auto flagsOf = [&](uint32_t qi) { uint32_t f = quads_[qi].flags; if (!canLight) f &= ~uint32_t(kSpriteLit); return f; };
+    std::vector<uint32_t> runs;
+    {
+        const ThreadMemory memory;
+        const fl_arr_u32 list = nemi_fdg_sprite_runs(rows(quads_), items(std::span(order_)), canLight ? ~0u : ~uint32_t(kSpriteLit));
+        runs.assign(list.ptr, list.ptr + list.len);
+    }
     uint32_t curFlags = ~0u;
     uint32_t start = 0;
-    while (start < order_.size()) {
-        const gfx::TextureHandle tex = quads_[order_[start]].tex;
-        const uint32_t fl = flagsOf(order_[start]);
-        uint32_t end = start + 1;
-        while (end < order_.size() && quads_[order_[end]].tex == tex && flagsOf(order_[end]) == fl) ++end;
+    for (size_t i = 0; i + 2 < runs.size(); i += 3) {
+        const uint32_t count = runs[i], fl = runs[i + 2];
         const bool lit = fl & kSpriteLit;
         if (fl != curFlags) {
             const bool decal = fl & kSpriteDecal;
@@ -448,9 +416,9 @@ void SpriteBatch::flush(gfx::Device& dev, const mat4& viewProj, const SpriteLigh
             setUniforms(dev, viewProj, lit, lighting);
             curFlags = fl;
         }
-        dev.setTexture(lit ? 2 : 0, tex);
-        drawRange(dev, vb_, start, end - start);
-        start = end;
+        dev.setTexture(lit ? 2 : 0, gfx::TextureHandle{runs[i + 1]});
+        drawRange(dev, vb_, start, count);
+        start += count;
     }
 }
 

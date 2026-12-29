@@ -160,8 +160,9 @@ private:
     gfx::BufferHandle vb_, ib_, casterVb_;
     std::vector<Caster> casters_;
     std::vector<SpriteVertex> casterVerts_;
+    std::vector<uint32_t> casterRuns_;   // count and texture of each group
     std::vector<Quad> quads_;
-    std::vector<uint32_t> order_;
+    std::vector<int32_t> order_;
     std::vector<SpriteVertex> verts_;
     uint32_t drawCalls_ = 0;
     // GPU uploads remain valid across repeated draws of unchanged geometry.
