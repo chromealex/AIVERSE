@@ -1,0 +1,30 @@
+use text_direction
+use fonts as _fonts
+use ui_colour
+@export(nemi_fdg_rtl_language) fn rtl_language(tag: str) -> bool {
+	return text_direction.is_rtl_language(tag)
+}
+@export(nemi_fdg_rtl_char) fn rtl_char(c: int) -> bool {
+	return text_direction.is_rtl(c)
+}
+@export(nemi_fdg_text_has_rtl) fn text_has_rtl(bytes: [u8]) -> bool {
+	return text_direction.has_rtl(bytes)
+}
+@export(nemi_fdg_text_first_strong) fn text_first_strong(text: [int]) -> int {
+	return text_direction.first_strong(text)
+}
+@export(nemi_fdg_text_decode) fn text_decode(bytes: [u8]) -> [int] {
+	return text_direction.decode(bytes)
+}
+@export(nemi_fdg_text_encode) fn text_encode(text: [int]) -> [u8] {
+	return text_direction.encode(text)
+}
+@export(nemi_fdg_text_shape) fn text_shape(text: [int]) -> [int] {
+	return text_direction.shape(text)
+}
+@export(nemi_fdg_text_order) fn text_order(text: [int], direction: int) -> [int] {
+	return text_direction.visual(text, direction)
+}
+@export(nemi_fdg_text_drawn) fn text_drawn(bytes: [u8], direction: int) -> [u8] {
+	return text_direction.drawn(bytes, direction)
+}

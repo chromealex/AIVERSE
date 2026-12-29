@@ -1,0 +1,419 @@
+// A picture of what moves in a way that nobody can tell the filters of a frame: things that are clear or fade, shapes that a picture cuts out, water,
+// particles. Where it is bright, blur and frames brought together leave the old picture alone (engine/render/Renderer3DReactive.cpp).
+// It is drawn anew for each picture and needs nothing of the one before. GPU-TWIN: exempt, it tells the card what to draw. SIMD: exempt.
+use drawn_model
+use gpu
+use gpu_draw as draw
+use look_rows
+use model_choice
+use model_draft
+use model_queue
+use model_texts
+use water_looks
+
+const _MOST_JOINTS = 80
+const JOINTS = drawn_model.JOINT_CELLS // numbers of one skin
+const STRENGTHS = drawn_model.MOST_SHAPES // that have to be there for a thing that is bent
+const VERTEX = 60 // bytes of a corner of a model
+const _SHEET_VERTEX = 28 // and of a plain mesh
+
+// A mesh that is no model: water, glass of the game.
+struct Sheet {
+	vertices, indices: int // buffers
+	count: u32 // indices of the whole mesh
+	place: mat4
+	alpha: f32
+	water: bool
+	held: bool // what the water needs is still there
+	first, part: u32 // the tile of the water, 0: all of it
+	box: [f32] // of that tile, low and high; empty: not known
+}
+
+// What of a picture this pass and `trail_pass` need.
+struct Shown {
+	width, height: int
+	depth: int // texture with the depth of the scene, only read
+	clip: mat4
+	items: [model_queue.Item]
+	joints, shapes: [f32]
+	sheets: [Sheet]
+	tiles: bool // of water that no camera sees are left out
+	from_zero: bool // depth is 0 to 1
+	white: int // texture
+	main: bool // the picture of the player, where a hero shows through walls
+	reveal: vec4 // where the hero is and how far to cut
+	flat: bool // no perspective
+	eye, target: vec3
+	kept: [bool] // for each item: its surface was traced, so its depth says more than its triangles; empty: none
+	own: [fn(gpu.Gpu, int, int, int)] // others draw into the picture of covers: they get the depth, width and height
+}
+
+struct Program { shader, pipeline: int }
+
+enum Kind { Plain, Cut, Posed, Clip }
+
+struct Programs {
+	texts: [model_texts.Source] // of shaders/object_cover.fdg, by `Kind`
+	all: [Program]
+	sheet: int // pipeline, with the shader of `Plain`
+}
+
+struct Counts {
+	things, bent, sheets, water: int
+	cut, dissolved, revealed, fading: int
+	own, own_lost: int // who draws himself; and those that could not
+	refused: int
+	done: bool
+}
+
+fn no_program() -> Program = Program { shader: 0, pipeline: 0 }
+fn new_counts() -> Counts = Counts { things: 0, bent: 0, sheets: 0, water: 0, cut: 0, dissolved: 0, revealed: 0, fading: 0, own: 0, own_lost: 0, refused: 0, done: false }
+
+fn new_programs(texts: [model_texts.Source]) -> Programs {
+	return Programs { texts: texts, all: [no_program(), no_program(), no_program(), no_program()], sheet: 0 }
+}
+
+// ---- What goes in
+
+fn _reveals(s: Shown, n: model_queue.ItemNumbers) -> bool = s.main&&s.reveal.w>0.0&&n.flags&drawn_model.REVEALS!=0
+fn _is_clear(it: model_queue.Item) -> bool = it.n.tint.w<0.99||it.look.clear||drawn_model.is_blended(it.look)||it.n.flags&drawn_model.CLEAR!=0
+fn _is_cut(it: model_queue.Item) -> bool = it.look.alpha==model_draft.Alpha.Mask
+fn fades(n: model_queue.ItemNumbers) -> bool = n.fade<1.0||n.fades_out
+fn is_bent(it: model_queue.Item) -> bool = it.part.shapes>0&&it.model.shapes!=0
+
+fn _drawable(it: model_queue.Item) -> bool {
+	let n = it.n
+	return n.in_view&&it.model.vertices!=0&&it.model.indices!=0&&n.count!=0&&!it.model.in_clusters&&it.look.graph==none&&
+		n.colour_role!=model_queue.IN_BATCH&&n.shadow_role!=model_queue.BATCH
+}
+
+// Clear, about to go, cut out by a picture, burning up, or a hero stands behind it.
+fn _loose(s: Shown, it: model_queue.Item) -> bool {
+	return _is_clear(it)||fades(it.n)&&it.look.alpha==model_draft.Alpha.Opaque||_is_cut(it)||_reveals(s, it.n)
+}
+
+fn _stiff(s: Shown, it: model_queue.Item) -> bool {
+	let n = it.n
+	return _drawable(it)&&n.rigid&&n.joints<0&&!n.baked&&n.shapes<0&&(n.burnt>0.0||_loose(s, it))
+}
+
+fn _supple(s: Shown, it: model_queue.Item) -> bool {
+	let n = it.n
+	return _drawable(it)&&(n.joints>=0||n.baked||is_bent(it))&&(n.burnt>0.0&&n.burnt<1.0||_loose(s, it))&&(!n.baked||it.model.clips!=0)
+}
+
+// Needs its picture or its place in the world, not only its shape.
+fn _detailed(s: Shown, it: model_queue.Item) -> bool = _is_cut(it)||it.n.burnt>0.0||_reveals(s, it.n)
+
+fn floats(m: mat4) -> [f32] {
+	let o: [f32] = array(16, 0.0)
+	put_place(o, 0, m)
+	return o
+}
+
+fn put_place(o: [f32], at: int, m: mat4) {
+	for c in 0..4 {
+		let v: vec4 = m[c]
+		put(o, at+4*c, v.x, v.y, v.z, v.w)
+	}
+}
+
+fn put(o: [f32], at: int, a, b, c, d: f32) {
+	o[at] = a
+	o[at+1] = b
+	o[at+2] = c
+	o[at+3] = d
+}
+
+fn _wet(s: Shown, w: Sheet) -> bool {
+	if w.vertices==0||w.indices==0||w.count==0||!(w.alpha>0.001&&w.alpha<0.99) { return false }
+	if !w.water { return true }
+	if !w.held||w.part!=0&&(w.first>w.count||w.part>w.count-w.first) { return false }
+	return !s.tiles||len(w.box)==0||water_looks.box_seen(w.box, floats(w.place), floats(s.clip), s.from_zero)
+}
+
+// ---- Programs
+
+fn _corners(kind: Kind) -> [draw.Attribute] {
+	let o = [draw.Attribute { location: 0, format: draw.FLOAT3, at: 0 }]
+	if kind==Kind.Plain { return o }
+	push(o, draw.Attribute { location: 2, format: draw.FLOAT2, at: 24 })
+	push(o, draw.Attribute { location: 4, format: draw.UBYTE4N, at: 48 })
+	if kind==Kind.Cut { return o }
+	push(o, draw.Attribute { location: 5, format: draw.UBYTE4, at: 52 })
+	push(o, draw.Attribute { location: 6, format: draw.UBYTE4N, at: 56 })
+	return o
+}
+
+fn _label(kind: Kind) -> str {
+	return match kind {
+		Kind.Plain => "prisma motion reactive coverage"
+		Kind.Cut => "prisma rigid alpha/dissolve reactive coverage"
+		Kind.Posed => "prisma animated skin reactive"
+		Kind.Clip => "prisma animated baked reactive"
+	}
+}
+
+// Nothing is tested against a depth of its own: the shader compares with that of the scene.
+fn overlay(shader: int, corners: [draw.Attribute], bytes, format: int, label: str) -> draw.PipelineDesc {
+	let d = draw.pipeline_desc(shader, corners, bytes, label)
+	d.indices = draw.UINT32
+	d.depth_test = false
+	d.depth_write = false
+	d.colors = [format]
+	return d
+}
+
+fn _index(kind: Kind) -> int {
+	return match kind {
+		Kind.Plain => 0
+		Kind.Cut => 1
+		Kind.Posed => 2
+		Kind.Clip => 3
+	}
+}
+
+fn _make(p: Programs, g: gpu.Gpu, kind: Kind) {
+	let one = p.all[_index(kind)]
+	if one.shader!=0 { return }
+	let bends = kind==Kind.Posed||kind==Kind.Clip
+	let t = p.texts[_index(kind)]
+	one.shader = draw.create_shader(g, draw.shader_desc(t.vertex, t.fragment, t.metal, _label(kind), bends ? 9 : kind==Kind.Cut ? 2 : 1, bends ? 6 : 1))
+	if one.shader==0 { return }
+	let d = overlay(one.shader, _corners(kind), VERTEX, draw.RGBA8, _label(kind))
+	if kind==Kind.Cut { d.cull = draw.CULL_NONE }
+	if kind!=Kind.Plain { d.blend = draw.SCREEN }
+	one.pipeline = draw.create_pipeline(g, d)
+}
+
+fn _make_sheet(p: Programs, g: gpu.Gpu) {
+	let shader = p.all[0].shader
+	if p.sheet!=0||shader==0 { return }
+	let d = overlay(shader, _corners(Kind.Plain), _SHEET_VERTEX, draw.RGBA8, "prisma mesh water reactive coverage")
+	d.cull = draw.CULL_NONE
+	d.blend = draw.SCREEN
+	p.sheet = draw.create_pipeline(g, d)
+}
+
+fn close(p: Programs, g: gpu.Gpu) {
+	if p.sheet!=0 { draw.destroy_pipeline(g, p.sheet) }
+	p.sheet = 0
+	for one in p.all { drop(one, g) }
+}
+
+fn drop(p: Program, g: gpu.Gpu) {
+	if p.pipeline!=0 { draw.destroy_pipeline(g, p.pipeline) }
+	if p.shader!=0 { draw.destroy_shader(g, p.shader) }
+	p.pipeline = 0
+	p.shader = 0
+}
+
+// ---- Numbers for the shaders
+
+fn _put_look(o: [f32], at: int, s: Shown, it: model_queue.Item) {
+	let n = it.n
+	let l = it.look
+	put(o, at, n.fade, n.fades_out ? 1.0 : 0.0, fades(n) ? 1.0 : 0.0, 0.0)
+	put(o, at+4, l.uv_at.x, l.uv_at.y, l.uv_size.x, l.uv_size.y)
+	put(o, at+8, l.uv_turn, 0.0, 0.0, 0.0)
+	// The alpha of a team colour takes the place of that of the picture and the vertices.
+	let other = l.team==model_draft.Team.BaseAlpha||l.team==model_draft.Team.VertexAlpha
+	put(o, at+12, l.colour.w, l.vertex_colours&&!l.own_shade&&!other ? 1.0 : 0.0, _is_cut(it) ? l.cutoff : -1.0, n.burnt>0.0 ? min(n.burnt, 1.0) : 0.0)
+	put_place(o, at+16, n.world)
+	if !_reveals(s, n) { return }
+	let to: vec3 = s.flat ? s.target : s.reveal.xyz
+	let way: vec3 = s.eye-to
+	let far: f32 = length(way)
+	let by_one: f32 = far>0.0 ? 1.0/far : 1.0
+	put(o, at+32, s.reveal.x, s.reveal.y, s.reveal.z, s.reveal.w)
+	put(o, at+36, way.x*by_one, way.y*by_one, way.z*by_one, s.flat ? 0.0 : 1.0/max(far, 0.01))
+}
+
+fn picture(s: Shown, it: model_queue.Item) -> int {
+	return it.look.team==model_draft.Team.BaseAlpha ? s.white : look_rows.card(it.model, it.look, look_rows.Slot.Colour, s.white)
+}
+
+fn joints_of(s: Shown, from: int) -> [f32] {
+	let o: [f32] = array(JOINTS, 0.0)
+	if from>=0 { for i in 0..JOINTS { o[i] = s.joints[from+i] } }
+	return o
+}
+
+// Which rows of the picture with baked clips the joints of a part are.
+fn palette(p: drawn_model.Part) -> [f32] {
+	let o: [f32] = array(_MOST_JOINTS, 0.0)
+	for i in 0..min(len(p.joints), _MOST_JOINTS) { o[i] = f32(p.joints[i]) }
+	return o
+}
+
+// Where the shapes of a part lie, from cell 16 on; the strengths come before that.
+fn put_shapes(o: [f32], it: model_queue.Item) {
+	let p = it.part
+	put(o, 16, f32(p.first_shape), f32(p.first_vertex), f32(p.vertices), f32(p.shapes))
+	o[20] = f32(it.model.shapes_wide)
+}
+
+fn draw_part(g: gpu.Gpu, it: model_queue.Item, many: int) {
+	let m = it.model
+	draw.set_vertices(g, m.vertices, 0)
+	draw.set_indices(g, m.indices, 0)
+	draw.draw_indexed(g, long(it.n.count), long(it.n.first)+long(m.first_index), long(m.base_vertex), many)
+}
+
+// ---- Drawing
+
+fn _draw_stiff(p: Programs, g: gpu.Gpu, s: Shown, it: model_queue.Item, k: Counts) {
+	let full = _detailed(s, it)
+	let pipeline = p.all[full ? 1 : 0].pipeline
+	if pipeline==0 {
+		k.refused += 1
+		return
+	}
+	draw.set_pipeline(g, pipeline)
+	if fades(it.n) { k.fading += 1 }
+	let u: [f32] = array(full ? 60 : 24, 0.0)
+	put_place(u, 0, drawn_model.times(s.clip, it.n.world))
+	put(u, 16, f32(s.width), f32(s.height), 1.0, 0.0)
+	if full {
+		_put_look(u, 20, s, it)
+		if _reveals(s, it.n) { k.revealed += 1 }
+		draw.set_floats(g, 0, u)
+		draw.set_texture(g, 1, picture(s, it))
+		k.cut += 1
+		if it.n.burnt>0.0 { k.dissolved += 1 }
+	} else {
+		put(u, 20, it.n.fade, it.n.fades_out ? 1.0 : 0.0, fades(it.n) ? 1.0 : 0.0, 0.0)
+		draw.set_floats(g, 0, u)
+	}
+	draw_part(g, it, 1)
+	k.things += 1
+}
+
+fn _draw_sheet(g: gpu.Gpu, s: Shown, w: Sheet, k: Counts) {
+	let u: [f32] = array(24, 0.0)
+	put_place(u, 0, drawn_model.times(s.clip, w.place))
+	put(u, 16, f32(s.width), f32(s.height), min(max(w.alpha, 0.0), 1.0), 0.0)
+	draw.set_floats(g, 0, u)
+	draw.set_vertices(g, w.vertices, 0)
+	draw.set_indices(g, w.indices, 0)
+	let tile = w.water&&w.part!=0 // tiles share their buffers
+	draw.draw_indexed(g, long(tile ? w.part : w.count), long(tile ? w.first : 0), 0, 1)
+	k.sheets += 1
+	if w.water { k.water += 1 }
+}
+
+fn _draw_supple(p: Programs, g: gpu.Gpu, s: Shown, it: model_queue.Item, k: Counts) {
+	let n = it.n
+	let pipeline = p.all[n.baked ? 3 : 2].pipeline
+	if pipeline==0 { return }
+	let bent = is_bent(it)
+	let skin = n.joints>=0
+	if skin&&n.joints+JOINTS>len(s.joints)||bent&&n.shapes>=0&&n.shapes+STRENGTHS>len(s.shapes) {
+		k.refused += 1
+		return
+	}
+	let u: [f32] = array(36, 0.0)
+	let clip = drawn_model.times(s.clip, n.world)
+	put_place(u, 0, clip)
+	put_place(u, 16, clip)
+	put(u, 32, f32(s.width), f32(s.height), n.baked ? (bent ? 1.0 : 0.0) : skin ? 1.0 : 0.0, !n.baked&&bent ? 1.0 : 0.0)
+	let b: [f32] = array(24, 0.0)
+	if bent {
+		if n.shapes>=0 {
+			for i in 0..8 {
+				b[i] = s.shapes[n.shapes+i]
+				b[8+i] = b[i]
+			}
+		}
+		put_shapes(b, it)
+	}
+	draw.set_pipeline(g, pipeline)
+	draw.set_floats(g, 0, u)
+	let look: [f32] = array(40, 0.0)
+	_put_look(look, 0, s, it)
+	draw.set_floats(g, 1, look)
+	if fades(n) { k.fading += 1 }
+	if n.burnt>0.0 { k.dissolved += 1 }
+	if _is_cut(it) { k.cut += 1 }
+	if _reveals(s, n) { k.revealed += 1 }
+	draw.set_texture(g, 0, s.depth)
+	draw.set_texture(g, 1, picture(s, it))
+	if n.baked {
+		let rows: [f32] = array(8, 0.0)
+		put(rows, 0, n.motion.x, n.motion.y, n.motion.z, n.motion.w)
+		put(rows, 4, n.motion.x, n.motion.y, n.motion.z, n.motion.w)
+		draw.set_floats(g, 3, palette(it.part))
+		draw.set_floats(g, 4, rows)
+		draw.set_floats(g, 5, b)
+		draw.set_texture(g, 7, it.model.clips)
+	} else {
+		let j = joints_of(s, n.joints)
+		draw.set_floats(g, 3, j)
+		draw.set_floats(g, 4, j)
+		draw.set_floats(g, 5, b)
+	}
+	draw.set_texture(g, 8, bent ? it.model.shapes : s.white)
+	draw_part(g, it, 1)
+	k.bent += 1
+}
+
+// The two pictures of a view, which its owner keeps: made here when they are first needed.
+struct Pictures { depth, covers: int }
+
+fn _picture(g: gpu.Gpu, s: Shown, format: int, label: str) -> int {
+	return draw.create_texture(g, draw.texture_desc(s.width, s.height, format, draw.TARGET, label), [])
+}
+
+struct _Needs { any, plain, cut, posed, clip, sheets: bool }
+
+fn _needs(s: Shown) -> _Needs {
+	let o = _Needs { any: false, plain: false, cut: false, posed: false, clip: false, sheets: any(s.sheets, w => _wet(s, w)) }
+	for it in s.items {
+		if _stiff(s, it) { if _detailed(s, it) { o.cut = true } else { o.plain = true } }
+		if _supple(s, it) { if it.n.baked { o.clip = true } else { o.posed = true } }
+	}
+	o.any = o.plain||o.cut||o.posed||o.clip||o.sheets||len(s.own)>0
+	return o
+}
+
+// Into `to.covers`; `Counts.done` says if there is a picture now.
+fn run(p: Programs, g: gpu.Gpu, s: Shown, to: Pictures, k: Counts) {
+	if s.depth==0 { return }
+	let need = _needs(s)
+	if !need.any { return }
+	if to.depth==0 { to.depth = _picture(g, s, draw.DEPTH, "prisma reactive scratch depth") }
+	if to.covers==0 { to.covers = _picture(g, s, draw.RGBA8, "prisma motion reactive mask") }
+	if need.plain||need.cut||need.sheets { _make(p, g, Kind.Plain) }
+	if need.cut { _make(p, g, Kind.Cut) }
+	if need.sheets { _make_sheet(p, g) }
+	if need.clip { _make(p, g, Kind.Clip) }
+	if need.posed { _make(p, g, Kind.Posed) }
+	// A program that failed must not leave an empty picture that counts.
+	let ready = need.plain&&p.all[0].pipeline!=0||need.cut&&p.all[1].pipeline!=0||need.posed&&p.all[2].pipeline!=0||need.clip&&p.all[3].pipeline!=0||
+		need.sheets&&p.sheet!=0||len(s.own)>0
+	if to.covers==0||to.depth==0||!ready {
+		k.own_lost += len(s.own)
+		return
+	}
+	let d = draw.pass_desc(to.covers, to.depth)
+	d.r = 0.0
+	d.g = 0.0
+	d.b = 0.0
+	d.a = 0.0
+	draw.begin_pass(g, d)
+	draw.viewport(g, 0, 0, s.width, s.height)
+	draw.set_texture(g, 0, s.depth)
+	for it in s.items { if _stiff(s, it) { _draw_stiff(p, g, s, it, k) } }
+	if p.sheet!=0 {
+		draw.set_pipeline(g, p.sheet)
+		draw.set_texture(g, 0, s.depth)
+		for w in s.sheets { if _wet(s, w) { _draw_sheet(g, s, w, k) } }
+	}
+	for it in s.items { if _supple(s, it) { _draw_supple(p, g, s, it, k) } }
+	for f in s.own {
+		f(g, s.depth, s.width, s.height)
+		k.own += 1
+	}
+	draw.end_pass(g)
+	k.done = true
+}

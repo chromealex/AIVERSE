@@ -1,0 +1,442 @@
+use drawn_model
+use encoding
+use game_data as data
+use gpu
+use gpu_draw
+use macro_profile as profile
+use model_draft
+use model_texts
+use model_trial as models
+use relief_frame as frame
+use relief_graph as graphs
+use relief_heights as heights
+use relief_history as history
+use relief_models as rays
+use relief_pieces as pieces
+use relief_pixels as pixels
+use texture_graphs
+use texture_images as images
+use texture_run as run
+
+const DEBUG = false
+
+struct Rand { x: long }
+fn some(d: Rand, n: long) -> int {
+	d.x = (d.x*1103515245+12345)&0x7FFFFFFF
+	return int((d.x>>4)%n)
+}
+fn part(d: Rand) -> f32 = f32(some(d, 10001))*f32(0.0001)
+fn put(h: [long], n: long) { h[0] = (h[0]*1000003+(n&0xFFFFFFFFFF))&0xFFFFFFFFFFF }
+fn putf(h: [long], x: f32) { put(h, x==0.0 ? 0 : gpu.bits(x)) }
+fn putb(h: [long], b: bool) { put(h, b ? 1 : 0) }
+fn put4(h: [long], v: vec4) {
+	putf(h, v.x)
+	putf(h, v.y)
+	putf(h, v.z)
+	putf(h, v.w)
+}
+fn putu(h: [long], x: u64) {
+	put(h, long(x&0xFFFFFFFF))
+	put(h, long(x>>32))
+}
+fn says(h: [long], text: str) { if DEBUG { print("  F "+text) }
+	 for c in encoding.bytes(text) { put(h, long(c)) } }
+
+fn odd(d: Rand, usual: f32) -> f32 {
+	let k = some(d, 60)
+	let off: f32 = 0.0
+	if k==0 { return off/off }
+	if k==1 { return f32(1.0)/off }
+	if k==2 { return -usual }
+	if k==3 { return off }
+	if k==4 { return usual*1000.0 }
+	return usual
+}
+
+
+// ---- whole graphs
+
+fn picture_of(asset, _version: str, _budget: int) -> run.File? {
+	let chain = contains(asset, "hain")
+	let light = starts_with(asset, "light")
+	var w = chain ? 12 : 7
+	var t = chain ? 5 : 9
+	let f = run.File { picture: images.Picture { colours: [], light: [], levels: [], clear: asset!="rgb" }, width: w, height: t, whole: chain }
+	var points = 0
+	while true {
+		if chain { for x in [w, t, points] { push(f.picture.levels, x) } }
+		points += w*t
+		if !chain||w==1&&t==1 { break }
+		w = max(1, w/2)
+		t = max(1, t/2)
+	}
+	for i in 0..points {
+		let v = unchecked(u32(i)*u32(2654435761))^unchecked(u32(i)<<7)
+		if light {
+			push(f.picture.light, f32(v&1023)/100.0)
+			push(f.picture.light, f32((v>>10)&1023)/300.0-1.0)
+			push(f.picture.light, f32((v>>20)&255)/40.0)
+			push(f.picture.light, f32(v>>24)/200.0)
+		} else { push(f.picture.colours, v) }
+	}
+	if asset=="short" { f.width = 8 }
+	if asset=="badChain" { f.picture.levels[3] += 1 }
+	if asset=="lightNan" { f.picture.light[5] = odd(Rand { x: 0 }, 0.0)/f32(0.0) }
+	if asset=="both" { for _ in 0..points*4 { push(f.picture.light, 0.0) } }
+	if asset=="noChain" {
+		f.whole = false
+		f.picture.levels = [f.width, f.height, 0]
+	}
+	return f
+}
+
+fn drawn(text, own: str, size: int, h: [long]) -> bool! {
+	let g = texture_graphs.read(text, own)?
+	let r = run.open(g, picture_of)?
+	for i in 0..len(g.ops) {
+		for x in run.pictures(r, [i], size)?[0] { put(h, long(x)) }
+		if DEBUG { print("  F "+str(i)+" "+r.names[i]+" "+str(h[0])) }
+	}
+	let all: [int] = []
+	for name in ["ao", "color", "emissive", "height", "mask", "metallic", "metallicRoughness", "normal", "radiance", "roughness"] {
+		let i = run.output(g, name)
+		put(h, i)
+		if i>=0 { push(all, i) }
+	}
+	for one in run.pictures(r, all, 0)? { for x in one { put(h, long(x)) } }
+	return true
+}
+
+@export(gi_trial_draw) fn draw(text, own: str, size: int, h: [long]) {
+	h[1] += result(h, drawn(text, own, size, h)) ? 1 : 0
+}
+
+fn result(h: [long], r: bool!) -> bool {
+	match r {
+		ok(x) => {
+			putb(h, x)
+			return true
+		}
+		err(e) => {
+			says(h, e)
+			return false
+		}
+	}
+}
+
+// ---- a graph on a model
+
+fn put_it(m: heights.ReliefModel, l: drawn_model.Look, text: str, fine: profile.MacroMaterial, n: heights.Numbers, h: [long], found: [rays.ReliefRays]) -> bool! {
+	let r = rays.put_graph(m, false, l, text, fine, n)?.rays
+	if let x = r {
+		push(found, x)
+		h[2] += 1
+	}
+	return r!=none
+}
+
+@export(gi_trial_put) fn put_graph(door: ptr, text: str, seed: int, cards: [int], h: [long]) {
+	let d = Rand { x: seed }
+	let g = gpu.Gpu { door }
+	let l = models.plain_look()
+	var fine = profile.plain()
+	fine.mode = profile.MacroMode.Height
+	fine.height = 0
+	fine.tile_u = some(d, 40)==0 ? 0.02 : 0.01
+	fine.tile_v = 0.01
+	fine.relief = some(d, 5)==0 ? 0.0004 : 0.001
+	fine.detail = 1+some(d, 3)
+	if some(d, 3)!=0 { fine.detail = 3 }
+	if some(d, 30)==0 { fine.mode = profile.MacroMode.Normal }
+	if some(d, 30)==0 { l.alpha = model_draft.Alpha.Mask }
+	if some(d, 30)==0 { l.normals = 0 }
+	let m = heights.ReliefModel { id: 1, pictures: [], shape_change: 1, look_change: 1, vertices: 0, indices: 0, first_index: 0, base_vertex: 0, own_clusters: false, closed: false, of: none }
+	let n = heights.Numbers { last: 0 }
+	let kept = rays.new_library()
+	let found: [rays.ReliefRays] = []
+	for _ in 0..2 {
+		h[1] += result(h, put_it(m, l, text, fine, n, h, found)) ? 1 : 0
+		put(h, len(m.pictures))
+		if some(d, 2)==0 { l.normals = -1 }
+	}
+	put(h, l.fine.height*100+l.normals)
+	for p in m.pictures {
+		says(h, p.name)
+		put(h, p.width)
+		for x in p.rgba { put(h, long(x)) }
+	}
+	if len(found)==0 { return }
+	let r = found[len(found)-1]
+	says(h, r.key)
+	if let t = rays.texts(kept, r) {
+		for x in [t.metal, t.gl] {
+			says(h, x.relief)
+			says(h, x.limits)
+			says(h, x.size)
+		}
+		put(h, kept.bytes)
+	} else { put(h, 5) }
+	putb(h, rays.may_ray(r, m, l))
+	for i in 0..len(m.pictures) { if some(d, 30)!=0 { m.pictures[i].card = cards[i] } }
+	for _ in 0..2 {
+		let a = rays.may_ray(r, m, l)
+		let b = rays.can_ray(r, g, m, l)
+		putb(h, a)
+		putb(h, b)
+		h[3] += b ? 1 : 0
+		let p = m.pictures[some(d, len(m.pictures))]
+		let k = some(d, 24)
+		if k==0 { p.width = 5 }
+		if k==1 { p.repeats = false }
+		if k==2 { p.near = true }
+		if k==3 { p.packed = true }
+		if k==4 { p.card_packed = true }
+		if k==5 { p.two_numbers = true }
+		if k==6 { p.small_side = 2 }
+		if k==7 { p.linear = true }
+		if k==8 { p.retired = true }
+		if k==9 { p.borrowed = true }
+		if k==10 { p.cached = true }
+		if k==11 { p.leased = true }
+		if k==12 { p.pixels = 77 }
+		if k==13 { l.both_sides = true }
+		if k==14 { l.bumps = 2.0 }
+		if k==15 { l.through = 0.5 }
+		if k==16 { l.scatter = 0.5 }
+		if k==17 { l.fine.detail = 1 }
+		if k==18 { l.fine.tile_v = 0.02 }
+		if k==19 { l.heights = 0 }
+		if k==20 { l.normals = l.fine.height }
+		if k==21 { l.clear = true }
+	}
+}
+
+// ---- pieces of models
+
+fn put_piece(h: [long], p: pieces.ReliefPiece) {
+	for v in [p.origin, p.u, p.v, p.n] {
+		putf(h, v.x)
+		putf(h, v.y)
+		putf(h, v.z)
+	}
+	for v in [p.uv, p.tile, p.c0, p.c1, p.c2, p.c3, p.c4, p.c5] {
+		putf(h, v.x)
+		putf(h, v.y)
+	}
+	for x in [p.mesh, p.primitive, p.first, p.count] { put(h, long(x)) }
+}
+
+fn put_patch(h: [long], p: pieces.ReliefPatch, faces: [pieces.ReliefFace]) {
+	for x in [p.mesh, p.primitive, p.first, p.count, p.faces] { put(h, long(x)) }
+	for i in 0..p.faces {
+		let f = faces[p.from+i]
+		put_piece(h, f.piece)
+		for v in [f.n0, f.n1, f.n2] {
+			putf(h, v.x)
+			putf(h, v.y)
+			putf(h, v.z)
+		}
+		for x in [f.a, f.b, f.c] { put(h, long(x)) }
+	}
+}
+
+fn rays_of(id: int, scale: [f32]) -> rays.ReliefRays {
+	let g = graphs.ReliefGraph { tile_u: scale[1], tile_v: scale[2], bound: 0.001, finest: scale[0], coarsest: 0.0, period_u: 1, period_v: 1, output: 0, steps: 0, stays: false }
+	return rays.ReliefRays { id: u64(id), graph: g, steps: [], key: "", heights: 1, normals: 2, side: 64 }
+}
+
+// `parts`: 7 numbers of each part: mesh, primitive, first index, count, first vertex, vertices, material.
+@export(gi_trial_catalog) fn catalog(seed: int, vertices: [model_draft.DraftVertex], indices, parts: [int], scales: [f32], h: [long]) {
+	let d = Rand { x: seed }
+	let w = rays.RayWishes { pieces: some(d, 30)!=0, triangles: some(d, 5)!=0, large: some(d, 2)==0, clusters: some(d, 3)!=0 }
+	let looks: [drawn_model.Look] = []
+	let own: [rays.ReliefRays?] = []
+	for i in 0..3 {
+		push(looks, models.plain_look())
+		push(own, i==2 ? none : rays_of(i+1, scales[i*3..i*3+3]))
+	}
+	if some(d, 9)==0 { looks[some(d, 3)].uv_turn = 0.5 }
+	let m = heights.ReliefModel { id: 1, pictures: [], shape_change: 1, look_change: 1, vertices: 7, indices: 8, first_index: 30, base_vertex: 4, own_clusters: false, closed: false, of: none }
+	let meshes: [[rays.RayPart]] = []
+	for i in 0..len(parts)/7 {
+		let p = parts[i*7..i*7+7]
+		while len(meshes)<=p[0] { push(meshes, []) }
+		push(meshes[p[0]], rays.RayPart { ask: pieces.PieceAsk { mesh: p[0], primitive: p[1], first: p[2], count: p[3], first_vertex: p[4], vertices: p[5], still: true }, material: p[6] })
+	}
+	if let c = rays.catalog(m, meshes, looks, own, vertices, indices, w, 1) {
+		put(h, len(c.charts)*10000+len(c.patches)*100+len(c.sources))
+		for p in c.charts { put_piece(h, p) }
+		for p in c.patches { put_patch(h, p, c.faces) }
+		for p in c.sources { put_patch(h, p, c.source_faces) }
+		h[1] += len(c.charts)
+		h[2] += len(c.patches)
+		h[3] += len(c.sources)
+		// draws of clusters
+		let alias = heights.ReliefModel { id: 2, pictures: [], shape_change: 1, look_change: 1, vertices: 7, indices: 9, first_index: 60, base_vertex: 4, own_clusters: false, closed: false, of: m }
+		let all = rays.cluster_catalog(alias, 5)
+		let asked: [rays.RayPart] = []
+		for _ in 0..3 {
+			let i = some(d, len(parts)/7)
+			let p = parts[i*7..i*7+7]
+			let faces = 1+some(d, min(6, p[3]/3))
+			let first = some(d, 40)*3
+			let corners: [u32] = []
+			let turn = some(d, 3)
+			for _ in 0..faces {
+				let f = some(d, p[3]/3)
+				for k in 0..3 { push(corners, u32(indices[p[2]+f*3+(k+turn)%3])) }
+			}
+			if some(d, 12)==0 { corners[0] = corners[1] }
+			var patch: rays.RayPatch? = none
+			if let s = rays.source_of(c, p[0], p[1]) { if let o = rays.order_of(s) { patch = rays.cluster_patch(o, corners, long(first), u64(10+len(asked))) } }
+			if let q = patch {
+				put_patch(h, q.patch, q.faces)
+				h[5] += 1
+			} else { put(h, 3) }
+			push(all.draws, rays.ClusterDraw { mesh: 0, primitive: len(asked), first: long(first), count: long(faces*3), material: p[6], patch })
+			push(asked, rays.RayPart { ask: pieces.PieceAsk { mesh: 0, primitive: len(asked), first, count: faces*3, first_vertex: 0, vertices: 0, still: true }, material: p[6] })
+		}
+		var epoch = 5
+		let k = some(d, 24)
+		if k==0 { m.shape_change += 1 }
+		if k==1 { m.vertices = 3 }
+		if k==2 { m.first_index = 1 }
+		if k==3 { looks[some(d, 3)].uv_size = vec2(2.0, 1.0) }
+		if k==4 { m.own_clusters = true }
+		if k==5 { alias.look_change += 1 }
+		if k==6 { epoch = 6 }
+		if k==7 { alias.vertices = 3 }
+		if k==8 { alias.own_clusters = true }
+		if k==9 { m.closed = true }
+		for i in 0..len(parts)/7 {
+			let p = parts[i*7..i*7+7]
+			var r = rays.RayRange { mesh: p[0], primitive: p[1], first: long(p[2]), count: long(p[3]), vertices: 7, indices: 8, card_first: long(p[2]+30), card_base: 4 }
+			let j = some(d, 20)
+			if j==0 { r.count -= 3 }
+			if j==1 { r.card_base = -1 }
+			if j==2 { r.card_first += 1 }
+			if j==3 { r.indices = 5 }
+			if let x = own[p[6]] {
+				let at = rays.chart_of(c, m, looks[p[6]], x, r, w)
+				if at>=0 {
+					put_piece(h, c.charts[at])
+					h[4] += 1
+				} else { put(h, 5) }
+				if let q = rays.patch_of(c, m, looks[p[6]], x, r, w) {
+					put_patch(h, q.patch, q.faces)
+					h[4] += 1
+				} else { put(h, 6) }
+			}
+		}
+		for i in 0..3 {
+			let a = asked[i]
+			var r = rays.RayRange { mesh: 0, primitive: i, first: long(a.ask.first), count: long(a.ask.count), vertices: 7, indices: 9, card_first: long(a.ask.first+60), card_base: 4 }
+			let j = some(d, 20)
+			if j==0 { r.count += 3 }
+			if j==1 { r.card_base = -1 }
+			if j==2 { r.card_first += 1 }
+			if j==3 { r.indices = 5 }
+			let at = rays.cluster_of(all, alias, c, a, r, u64(epoch), w)
+			put(h, at)
+			if at>=0 {
+				h[6] += 1
+				if let x = own[a.material] { if let q = rays.cluster_rays(all.draws[at], looks[a.material], x) {
+					put_patch(h, q.patch, q.faces)
+					h[7] += 1
+				} else { put(h, 7) } }
+			}
+		}
+	} else { put(h, 9) }
+}
+
+// ---- surfaces of two frames
+
+fn put_plan(h: [long], p: frame.RayPlan, extra: bool) {
+	putb(h, frame.has_plan(p))
+	for x in p.numbers { putf(h, x) }
+	put(h, p.sites)
+	put(h, p.covers)
+	if extra {
+		for i in 0..pixels.EXTRA { putf(h, i<len(p.extra) ? p.extra[i] : f32(0.0)) }
+		if let q = p.patch { put(h, len(q.faces)) } else { put(h, 0) }
+	}
+}
+
+fn put_all(h: [long], xs: [f32]) { for x in xs { putf(h, x) } }
+
+// `asks`: numbers for the plans: graphs, points, jittered, largest, most faces, cap, round, turning, texture 1, 2, depth, width, height, fence off, frame off, together, view.
+@export(gi_trial_receivers) fn receivers(door: ptr, all: [history.ReliefReceiver], split: int, scales: [f32], charts: [pieces.ReliefPiece], patches: [pieces.ReliefPatch], faces: [pieces.ReliefFace], ids: [long], view: [f32], asks: [int], h: [long]) {
+	let g = gpu.Gpu { door }
+	let own: [rays.ReliefRays] = []
+	for i in 0..len(scales)/3 { push(own, rays_of(i+1, scales[i*3..i*3+3])) }
+	let cut: [rays.RayPatch] = []
+	for i in 0..len(patches) {
+		let p = patches[i]
+		push(cut, rays.RayPatch { id: u64(ids[i]), patch: pieces.ReliefPatch { mesh: p.mesh, primitive: p.primitive, first: p.first, count: p.count, from: 0, faces: p.faces }, faces: faces[p.from..p.from+p.faces] })
+	}
+	let now: [frame.RaySurface] = []
+	let before: [frame.RaySurface] = []
+	for i in 0..len(all) {
+		let r = all[i]
+		var s = frame.RaySurface { facts: r, rays: none, chart: none, patch: none }
+		if r.graph!=0 { s.rays = own[r.graph-1] }
+		if r.chart!=0 { s.chart = frame.RayChart { id: u64(r.chart), piece: charts[r.chart-1] } }
+		if r.patch!=0 { s.patch = cut[r.patch-1] }
+		push(i<split ? now : before, s)
+	}
+	let l = frame.lists(now, before)
+	var v = history.HistoryView { projection: _matrix(view, 0), before: _matrix(view, 16), jitter: vec2(view[32], view[33]), jitter_before: vec2(view[34], view[35]), width: asks[11], height: asks[12],
+		graphs: asks[0]!=0, points: asks[1]!=0, jittered: asks[2]!=0 }
+	if !v.graphs { v = history.HistoryView { projection: mat4(1.0), before: v.before, jitter: vec2(0.0), jitter_before: vec2(0.0), width: 0, height: 0, graphs: false, points: false, jittered: false } }
+	let table: [f32] = array(32*history.ROW, 0.0)
+	let made = frame.rows(l, v, table)
+	for x in [made.all, made.graphs, made.points] { put(h, long(x)) }
+	put_all(h, table)
+	h[1] += made.graphs
+	h[2] += made.points
+	let w = asks[11]
+	let t = asks[12]
+	let first = frame.chart_plan(l, table, w, t, 0, asks[3]!=0)
+	put_plan(h, first, false)
+	let second = frame.chart_plan(l, table, w, t, frame.has_plan(first) ? int(first.numbers[0]) : 1, asks[3]!=0)
+	put_plan(h, second, false)
+	let third = frame.triangle_plan(l, table, w, t, asks[4])
+	put_plan(h, third, true)
+	for p in [first, second, third] { h[3] += frame.has_plan(p) ? 1 : 0 }
+	putb(h, frame.schedule(first, w, t, asks[5], u64(asks[6]), asks[7]!=0))
+	put_plan(h, first, false)
+	var left = copy(table)
+	put(h, frame.keep_planned(left, first, second))
+	put_all(h, left)
+	left = copy(table)
+	put(h, frame.keep_clusters(left, now, third))
+	put_all(h, left)
+	putb(h, frame.give_up(first, left))
+	put_all(h, left)
+	let together = asks[15]!=0
+	let targets = frame.MarkTargets { marks: asks[8], own_depth: asks[9], scene_depth: asks[10], width: w, height: t, fence: gpu.fence(g)-asks[13], frame: gpu.frame(g)-asks[14], view: 3, together }
+	putb(h, frame.good_targets(g, targets, asks[10], w, t))
+	let good = frame.good_marks(g, targets, now, asks[10], w, t, u64(asks[16]))
+	putb(h, good)
+	h[4] += good ? 1 : 0
+}
+
+fn _matrix(v: [f32], at: int) -> mat4 = mat4(_four(v, at), _four(v, at+4), _four(v, at+8), _four(v, at+12))
+
+fn _four(v: [f32], i: int) -> vec4 = vec4(v[i], v[i+1], v[i+2], v[i+3])
+
+@export(gi_trial_history) fn history_texts(shader: str, bytes, faces: int, parts: [int], text: str, h: [long]) {
+	let all: [str] = []
+	var at = 0
+	for n in parts {
+		push(all, text[at..at+n])
+		at += n
+	}
+	let c = rays.HistoryChoice { bytes, faces, first: len(all)>=3 ? model_texts.RayText { relief: all[0], limits: all[1], size: all[2] } : none, second: len(all)>=6 ? model_texts.RayText { relief: all[3], limits: all[4], size: all[5] } : none }
+	says(h, rays.history_shader(c, shader))
+	says(h, rays.storing_shader(bytes, shader))
+	for i in 0..240 {
+		putb(h, rays.list_mode(i%2==1, i/2%2==1, i/4%8, i/32))
+		put(h, rays.detail_of(i%6))
+	}
+}
