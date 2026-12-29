@@ -1,0 +1,54 @@
+use gpu
+use luma_kernels as kernels
+use ao_owners
+
+// `source` takes the place of a name in a text of all names.
+fn game(g: gpu.Gpu, source: fn(int) -> ptr, names: [str], set, which, textures: int) -> int {
+	let find: fn(str) -> ptr = name => source(_at(names, name))
+	let rays: fn(str, int) -> kernels.RayText = (name, n) => kernels.RayText { metal: $"m {name} {n}", glsl: $"g {name} {n}" }
+	let t = kernels.LumaTexts { source: find, rays }
+	let all = kernels.ao(g, t)
+	if set==0 {
+		let f = all.rays
+		return f(which)
+	}
+	if set==1 {
+		let f = all.trees
+		return f(which)
+	}
+	if set==2 {
+		let f = all.hardware
+		return f(which)
+	}
+	if set==3 {
+		let f = all.mixed
+		return f(which, textures)
+	}
+	if set==4 { return kernels.screen(g, t, which) }
+	if set==5 { return kernels.probes(g, t, which) }
+	if set==6 { return kernels.lamps(g, t, which) }
+	if which==0 {
+		let f = all.moved
+		return f()
+	}
+	if which==1 {
+		let f = all.put
+		return f()
+	}
+	if which==2 { return kernels.native_query(g, t) }
+	if which==3 { return kernels.light_of(g, t, false) }
+	if which==4 { return kernels.light_of(g, t, true) }
+	return kernels.kept_rays(g, t)
+}
+
+fn _at(names: [str], name: str) -> int {
+	for i in 0..len(names) {
+		if names[i]==name { return i }
+	}
+	fail_here(name)
+	return 0
+}
+
+fn fail_here(name: str) {
+	print($"no kernel {name}")
+}

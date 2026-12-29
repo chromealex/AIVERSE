@@ -1,0 +1,663 @@
+use archive
+use combat
+use combat_states as fights
+use ecs
+use ecs_world
+use gameplay_settings
+use goal_states as goals
+use objectives
+use match_rounds
+use keyed
+use locomotion as moves
+use locomotion_states as walks
+use motion_world as motion
+use rail_states as trains
+use real
+use shadow_rider as riders
+use small_stories as tales
+use space
+use story_states as stories
+use world_saves as saves
+
+fn _i(a: archive.Archive, v: int) -> int = archive.signed(a, v, 4)
+fn _u(a: archive.Archive, v: long) -> long = archive.wide(a, v, 4)
+fn _b(a: archive.Archive, v: int) -> int = int(archive.wide(a, v, 1))
+fn _w(a: archive.Archive, v: long) -> long = archive.wide(a, v, 8)
+fn _n[T: real.Real](a: archive.Archive, z: T, v: long) -> long = saves.held(a, z, v)
+// a component as an op puts it and as the state is told
+struct Kind {
+	take: fn(ecs.Entity)
+	drop: fn(ecs.Entity)
+	tell: fn()
+}
+fn _take[C](i, o: archive.Archive, p: ecs_world.Pool[C], blank: C, go: fn(archive.Archive, C) -> C, e: ecs.Entity) { ecs_world.put(p, e, go(i, blank)) }
+fn _kind[C](w: ecs_world.World, i, o: archive.Archive, p: ecs_world.Pool[C], blank: C, go: fn(archive.Archive, C) -> C) -> Kind {
+	return Kind { take: e => _take(i, o, p, blank, go, e), drop: e => ecs_world.drop(p, e), tell: () => saves.pool(o, w, p, blank, (e, c) => go(o, c)) }
+}
+
+struct Lab[T] {
+	z: T
+	i, o: archive.Archive
+	w: ecs_world.World
+	kinds: [Kind]
+}
+
+fn _bytes(a: archive.Archive, b: [u8]) {
+	archive.wide(a, len(b), 4)
+	for x in b { archive.wide(a, int(x), 1) }
+}
+fn _taken_bytes(a: archive.Archive) -> [u8] {
+	let n = archive.count(a, 0, 1)
+	let out: [u8] = []
+	for _ in 0..n { push(out, archive.wide(a, 0, 1)) }
+	return out
+}
+fn _common[T](l: Lab[T], op: int) -> bool {
+	if op<1||op>3 { return false }
+	let e = archive.entity(l.i, ecs.nobody())
+	if op==3 {
+		ecs_world.destroy(l.w, e)
+		return true
+	}
+	let k = l.kinds[int(archive.wide(l.i, 0, 1))]
+	if op==1 { k.take(e) } else { k.drop(e) }
+	return true
+}
+fn _tell[T](l: Lab[T]) { for k in l.kinds { k.tell() } }
+
+fn _mrules[T: real.Real](a: archive.Archive, z: T, v: motion.MotionRules) -> motion.MotionRules {
+	var c = v
+	c.ground = _n(a, z, c.ground)
+	c.air = _n(a, z, c.air)
+	c.quicker = _n(a, z, c.quicker)
+	c.slower = _n(a, z, c.slower)
+	c.gravity = _n(a, z, c.gravity)
+	c.jump = _n(a, z, c.jump)
+	c.coyote = _u(a, c.coyote)
+	c.buffer = _u(a, c.buffer)
+	c.jumps = _u(a, c.jumps)
+	return c
+}
+fn _motion[T: real.Real](a: archive.Archive, z: T, v: motion.Motion) -> motion.Motion {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.last = _u(a, c.last)
+	c.on_ground = _u(a, c.on_ground)
+	c.jumped_at = _u(a, c.jumped_at)
+	c.jumps = _u(a, c.jumps)
+	c.begun = archive.flag(a, c.begun)
+	c.has_ground = archive.flag(a, c.has_ground)
+	c.buffered = archive.flag(a, c.buffered)
+	return c
+}
+fn _mwish[T: real.Real](a: archive.Archive, z: T, v: motion.MotionWish) -> motion.MotionWish {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.z = _n(a, z, c.z)
+	c.grounded = archive.flag(a, c.grounded)
+	c.jump = archive.flag(a, c.jump)
+	c.ceiling = archive.flag(a, c.ceiling)
+	return c
+}
+fn _moved[T: real.Real](a: archive.Archive, z: T, v: motion.Moved) -> motion.Moved {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.tick = _u(a, c.tick)
+	c.jumped = archive.flag(a, c.jumped)
+	c.taken = archive.flag(a, c.taken)
+	return c
+}
+
+fn _sv(o: archive.Archive, b: [u8]) {
+	archive.flag(o, len(b)>0)
+	if len(b)>0 { _bytes(o, b) }
+}
+// A spoiled save: the state goes on with what was read.
+fn _again[S](i, o: archive.Archive, s: S, load: fn([u8]) -> S?, save: fn(S) -> [u8]) -> S {
+	if !archive.flag(i, false) { return s }
+	let r = load(_taken_bytes(i))
+	archive.flag(o, r!=none)
+	if let x = r {
+		_bytes(o, save(x))
+		return x
+	}
+	return s
+}
+fn _r[T: real.Real](a: archive.Archive, z: T) -> T = archive.number(a, z)
+fn _rs[T: real.Real](a: archive.Archive, z: T, n: int) -> [T] = map(range(0, n), _ => archive.number(a, z))
+fn _ro[T: real.Real](a: archive.Archive, list: [T]) { for v in list { archive.number(a, v) } }
+fn _f(a: archive.Archive) -> bool = archive.flag(a, false)
+fn _fw(a: archive.Archive) -> long = archive.flag(a, false) ? 1 : 0
+fn _sum(o: archive.Archive, v: u64) { archive.unsigned(o, v) }
+
+fn _shape[T: real.Real](i: archive.Archive, z: T, id, from, to: long) -> fights.Hitbox[T] {
+	let kind = _b(i, 0)
+	let n = [z]
+	for v in _rs(i, z, 11) { push(n, v) }
+	return fights.Hitbox { id, from, to, kind, n }
+}
+fn _shape_out[T: real.Real](o: archive.Archive, x: fights.Hitbox[T]) {
+	_b(o, x.kind)
+	for k in 1..12 { archive.number(o, x.n[k]) }
+}
+fn _body[T: real.Real](i: archive.Archive, z: T) -> fights.Fighter[T] {
+	let id = _w(i, 0)
+	let team = _w(i, 0)
+	let pose = _rs(i, z, 4)
+	let boxes: [fights.Hitbox[T]] = []
+	for _ in 0.._i(i, 0) { push(boxes, _shape(i, z, _w(i, 0), 0, 0)) }
+	return fights.Fighter { id, team, pose, boxes }
+}
+fn _asked(o: archive.Archive, id: long, mask: int) -> bool {
+	_w(o, id)
+	return (mask>>int(id/2%4))&1!=0
+}
+fn _dodges(o: archive.Archive, mask: int) -> bool {
+	_b(o, 9)
+	return mask&1!=0
+}
+fn _u32s(a: archive.Archive, n: int) -> [u32] {
+	let out: [u32] = []
+	for _ in 0..n { push(out, _u(a, 0)) }
+	return out
+}
+fn _fight[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	let z = l.z
+	let list: [fights.Blow] = []
+	for _ in 0.._i(i, 0) {
+		let b = fights.usual_blow(_w(i, 0))
+		b.windup = _u(i, 0)
+		b.active = _u(i, 0)
+		b.recovery = _u(i, 0)
+		b.cancel_from = _u(i, 0)
+		b.buffer = _u(i, 0)
+		for _ in 0.._i(i, 0) { push(b.combos, _w(i, 0)) }
+		push(list, b)
+	}
+	let blows = fights.blows(list)
+	let attacks: [long] = []
+	let groups: [[fights.Hitbox[T]]] = []
+	for _ in 0.._i(i, 0) {
+		push(attacks, _w(i, 0))
+		let g: [fights.Hitbox[T]] = []
+		for _ in 0.._i(i, 0) {
+			let id = _w(i, 0)
+			let from = _u(i, 0)
+			push(g, _shape(i, z, id, from, _u(i, 0)))
+		}
+		push(groups, g)
+	}
+	let w = fights.strikers(blows, attacks, groups)
+	archive.flag(o, combat.sound_blows(blows))
+	archive.flag(o, fights.sound_strikers(w))
+	let dc = _u32s(i, 4)
+	let arc = _r(i, z)
+	let gc = _u32s(i, 2)
+	let pc = [_w(i, 0), _w(i, 0), _w(i, 0)]
+	let pw = _u32s(i, 5)
+	let lc = _rs(i, z, 3)
+	let lw = [_w(i, 0), _w(i, 0)]
+	var m = fights.new_swing()
+	var a = fights.new_actor()
+	var rc = [z, z]
+	var pr = fights.new_shot(z)
+	for _ in 0.._i(i, 0) {
+		let t = _u(i, 0)
+		let wanted = _w(i, 0)
+		let mask = _b(i, 0)
+		archive.flag(o, fights.step(blows, m, t, wanted, id => _asked(o, id, mask)))
+		_b(o, fights.phase(blows, m, t))
+		_sv(o, fights.save_swing(m))
+		m = _again(i, o, m, fights.load_swing, fights.save_swing)
+		if _f(i) { archive.flag(o, fights.record_hit(blows, m, t, _w(i, 0))) }
+		let me = _body(i, z)
+		let friends = _f(i)
+		let them: [fights.Fighter[T]] = []
+		for _ in 0.._i(i, 0) { push(them, _body(i, z)) }
+		let hits = fights.collect(w, m, t, me, them, friends)
+		archive.flag(o, hits!=none)
+		if let h = hits {
+			_i(o, len(h))
+			for x in h {
+				_w(o, x.target)
+				_w(o, x.hitbox)
+				_w(o, x.hurtbox)
+			}
+		}
+		let live = fights.active_boxes(w, m, t, me.pose)
+		_i(o, len(live))
+		for x in live {
+			_w(o, x.id)
+			_shape_out(o, x)
+		}
+		let wd = _f(i)
+		let hold = _f(i)
+		let harm = _w(i, 0)
+		let con = _b(i, 0)
+		let from = _rs(i, z, 3)
+		let unb = _f(i)
+		let d = fights.step_dodge(dc, a.dodge, t, wd, () => _dodges(o, mask))
+		if let yes = d { _b(o, yes ? 1 : 0) } else { _b(o, 2) }
+		archive.flag(o, fights.safe(dc, a.dodge, t))
+		archive.flag(o, combat.dodging(dc, a.dodge.t, a.dodge.marks, t))
+		archive.flag(o, combat.guard(arc, gc, a.guard.t, a.guard.marks, t, hold))
+		archive.flag(o, fights.parries(gc, a.guard, t))
+		_b(o, fights.resolve(dc, a.dodge, arc, gc, a.guard, me.pose, from, t, unb))
+		archive.flag(o, combat.steady(pc, pw, a.poise.poise, a.poise.t, a.poise.marks, t))
+		let shaken = combat.shake(pc, pw, a.poise.poise, a.poise.t, a.poise.marks, t, harm, con)
+		archive.flag(o, shaken>=0)
+		if shaken>=0 {
+			_w(o, shaken/2)
+			archive.flag(o, shaken&1!=0)
+		}
+		archive.flag(o, fights.staggered(a.poise, t))
+		if fights.staggered(a.poise, t) { fights.interrupt(m) }
+		let cs: [fights.Candidate[T]] = []
+		for _ in 0.._i(i, 0) {
+			let id = _w(i, 0)
+			let p = _rs(i, z, 3)
+			push(cs, fights.Candidate { id, x: p[0], y: p[1], z: p[2], can: _f(i) })
+		}
+		let toggle = _f(i)
+		let r = fights.step_lock(lc, lw, a.lock, t, me.pose, cs, toggle, _i(i, 0))
+		archive.flag(o, r>=0)
+		if r>=0 {
+			archive.flag(o, r&1!=0)
+			archive.flag(o, r&2!=0)
+			_w(o, a.lock.target[0])
+		}
+		_sv(o, fights.save_actor(a))
+		_sv(o, fights.save_dodge(a.dodge))
+		_sv(o, fights.save_guard(a.guard))
+		_sv(o, fights.save_poise(a.poise))
+		_sv(o, fights.save_lock(a.lock))
+		_sum(o, fights.sum_of_actor(a))
+		a = _again(i, o, a, fights.load_actor, fights.save_actor)
+		if _f(i) {
+			a.dodge = _again(i, o, a.dodge, fights.load_dodge, fights.save_dodge)
+			a.guard = _again(i, o, a.guard, fights.load_guard, fights.save_guard)
+			a.poise = _again(i, o, a.poise, fights.load_poise, fights.save_poise)
+			a.lock = _again(i, o, a.lock, fights.load_lock, fights.save_lock)
+		}
+		rc = _rs(i, z, 2)
+		pr.n = _rs(i, z, 6)
+		pr.age = _u(i, 0)
+		pr.bounces = _u(i, 0)
+		pr.alive = _f(i)
+		_sv(o, fights.save_recoil(rc))
+		_sv(o, fights.save_shot(pr))
+		rc = _again(i, o, rc, b => fights.load_recoil(b, z), x => fights.save_recoil(x))
+		pr = _again(i, o, pr, b => fights.load_shot(b, z), x => fights.save_shot(x))
+	}
+}
+
+fn _events(o: archive.Archive, told, all: [long]) {
+	archive.flag(o, !goals.unsound(told))
+	if goals.unsound(told) { return }
+	_i(o, len(told)/4)
+	for k in 0..len(told)/4 {
+		_b(o, int(told[4*k]))
+		for j in 1..4 { _w(o, told[4*k+j]) }
+	}
+	for v in told { push(all, v) }
+	if len(told)>0 { _sum(o, goals.sum_of_events(told)) }
+}
+fn _row(i, o: archive.Archive, kind: int, s: [long], sums: bool) -> [long] {
+	_sv(o, goals.save_row(kind, s))
+	if sums { _sum(o, goals.sum_of_row(kind, s)) }
+	return _again(i, o, s, b => goals.load_row(kind, b), x => goals.save_row(kind, x))
+}
+fn _actors(i: archive.Archive) -> [long] {
+	let out: [long] = []
+	for _ in 0.._i(i, 0) {
+		push(out, _w(i, 0))
+		push(out, _w(i, 0))
+		push(out, _fw(i))
+	}
+	return out
+}
+fn _match[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	let z = l.z
+	let mc = [_u(i, 0), _u(i, 0), _u(i, 0), _u(i, 0), _u(i, 0), _u(i, 0), _w(i, 0)]
+	let teams = map(range(0, _i(i, 0)), _ => _w(i, 0))
+	let made = goals.new_match(teams)
+	archive.flag(o, made!=none)
+	var ms = goals.Match { s: [0, 0, 0, 1, 0, 0], teams: [] }
+	if let x = made { ms = x }
+	var cap = goals.new_capture()
+	let zc = [_u(i, 0), _u(i, 0), _u(i, 0), long(_b(i, 0)), _fw(i), _u(i, 0), _fw(i)]
+	var zs = goals.new_zone()
+	let pts = _rs(i, z, 3*_i(i, 0))
+	let marks = _rs(i, z, _i(i, 0))
+	let track = goals.cart_track(pts, marks, z)
+	archive.flag(o, track!=none)
+	if let t = track { archive.number(o, t.long_way) }
+	let cn = _rs(i, z, 3)
+	let cc = [_u(i, 0), _u(i, 0), _u(i, 0), _fw(i), _fw(i)]
+	var cs = goals.new_cart(_w(i, 0), z)
+	let ec = [_u(i, 0), _u(i, 0), _u(i, 0), _fw(i)]
+	let who = map(range(0, 2*_i(i, 0)), _ => _w(i, 0))
+	let el = goals.new_lives(ec, who)
+	archive.flag(o, el!=none)
+	var es = goals.Lives { s: [0, 0, 0, 0], players: [], gone: [] }
+	if let x = el { es = x }
+	let xc = [_u(i, 0), _u(i, 0), _u(i, 0), _fw(i), _fw(i)]
+	var xs = goals.new_exit()
+	let bc = [_u(i, 0), _u(i, 0), _u(i, 0), _u(i, 0), _fw(i), _fw(i)]
+	let at = [_w(i, 0), _w(i, 0), _w(i, 0)]
+	let bo = goals.new_bomb(at[0], at[1], at[2])
+	archive.flag(o, bo!=none)
+	var bs = [long(0), 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+	if let x = bo { bs = x }
+	let gates = _u(i, 0)
+	let laps = _u(i, 0)
+	let ro = goals.new_route(who)
+	archive.flag(o, ro!=none)
+	var rs = goals.Route { s: [0, 0, 0], racers: [] }
+	if let x = ro { rs = x }
+	let kc = [_u(i, 0), _u(i, 0), _u(i, 0), _u(i, 0), _fw(i)]
+	var ks = goals.new_clock()
+	archive.flag(o, objectives.start_clock(kc, ks, _u(i, 0)))
+	let sc = [_u(i, 0), _fw(i), _fw(i)]
+	let viewer = _w(i, 0)
+	let sp = goals.new_watcher(viewer, _w(i, 0))
+	archive.flag(o, sp!=none)
+	var ss = goals.new_clock()
+	if let x = sp { ss = x }
+	let score: [long] = []
+	for _ in 0.._i(i, 0) {
+		push(score, _b(i, 0))
+		push(score, _w(i, 0))
+	}
+	let counter: [u64] = [archive.unsigned(i, 0)]
+	for _ in 0.._i(i, 0) {
+		let t = _u(i, 0)
+		let occ: [long] = []
+		for _ in 0.._i(i, 0) {
+			push(occ, _w(i, 0))
+			push(occ, _u(i, 0))
+		}
+		let all: [long] = []
+		_events(o, objectives.step_zone(zc, zs, 7, occ, t), all)
+		zs = _row(i, o, goals.ZONE, zs, true)
+		let c = match_rounds.capture(cap, occ, _u(i, 0), t)
+		_b(o, c<0 ? 2 : c)
+		cap = _row(i, o, goals.CAPTURE, cap, false)
+		let more = _u(i, 0)
+		let less = _u(i, 0)
+		if let tr = track {
+			let place = [cs.at]
+			_events(o, objectives.step_cart(cn, cc, tr, place, cs.s, more, less, t), all)
+			cs.at = place[0]
+			let p = [z, z, z]
+			let on = objectives.on_track(tr, cs.at, p)
+			archive.flag(o, on)
+			if on { _ro(o, p) }
+		}
+		_sv(o, goals.save_cart(cs))
+		_sum(o, goals.sum_of_cart(cs))
+		cs = _again(i, o, cs, b => goals.load_cart(b, z), x => goals.save_cart(x))
+		let dead = map(range(0, _i(i, 0)), _ => _w(i, 0))
+		_events(o, goals.step_lives(ec, es, t, dead), all)
+		_sv(o, goals.save_lives(es))
+		_sum(o, goals.sum_of_lives(es))
+		es = _again(i, o, es, goals.load_lives, goals.save_lives)
+		let inside: [long] = []
+		for _ in 0.._i(i, 0) {
+			push(inside, _w(i, 0))
+			push(inside, _w(i, 0))
+			push(inside, _u(i, 0))
+		}
+		_events(o, goals.step_exit(xc, xs, t, inside), all)
+		_sv(o, goals.save_exit(xs))
+		_sum(o, goals.sum_of_exit(xs))
+		xs = _again(i, o, xs, goals.load_exit, goals.save_exit)
+		let site = _w(i, 0)
+		let down = _f(i)
+		let defusers = _actors(i)
+		_events(o, objectives.step_bomb(bc, bs, t, site, down, defusers, _actors(i)), all)
+		archive.flag(o, goals.bomb_waits(bs))
+		bs = _row(i, o, goals.BOMB, bs, true)
+		let passed: [long] = []
+		for _ in 0.._i(i, 0) {
+			push(passed, _w(i, 0))
+			push(passed, _u(i, 0))
+		}
+		_events(o, objectives.step_route(gates, laps, rs.s, rs.racers, passed, t), all)
+		for id in objectives.standings(rs.racers) { _w(o, id) }
+		_sv(o, goals.save_route(rs))
+		_sum(o, goals.sum_of_route(rs))
+		rs = _again(i, o, rs, goals.load_route, goals.save_route)
+		let fought = _f(i)
+		let longer = _u(i, 0)
+		if longer!=0 { archive.flag(o, objectives.extend(kc, ks, longer)) }
+		_events(o, objectives.step_clock(kc, ks, t, fought), all)
+		_u(o, goals.clock_left(ks, t))
+		ks = _row(i, o, goals.CLOCK, ks, true)
+		let what = _b(i, 0)
+		let killer = _w(i, 0)
+		let others = _actors(i)
+		let turn = _i(i, 0)
+		if what==0 { archive.flag(o, goals.watcher_lives(ss)) }
+		if what==1||what==2 { archive.flag(o, objectives.watcher_died(sc, ss, killer, t)) }
+		_events(o, objectives.step_watcher(sc, ss, t, others, turn), all)
+		ss = _row(i, o, goals.WATCHER, ss, true)
+		archive.flag(o, match_rounds.step(mc, ms.s, ms.teams, t))
+		let given = goals.award(ms, score, all, counter)
+		archive.flag(o, given>=0)
+		if given>=0 { _u(o, given) }
+		let wins = _w(i, 0)
+		if wins!=0 { archive.flag(o, goals.award_win(mc, ms, wins, counter)) }
+		_sum(o, counter[0])
+		_sv(o, goals.save_match(ms))
+		ms = _again(i, o, ms, goals.load_match, goals.save_match)
+	}
+}
+
+fn _pays(o: archive.Archive, cost: long, pays: bool) -> bool {
+	_w(o, cost)
+	return pays
+}
+fn _walk[T: real.Real](l: Lab[T], text: str) {
+	let i = l.i
+	let o = l.o
+	let z = l.z
+	let row = array(gameplay_settings.how_many(), long(0))
+	let wrong = gameplay_settings.read(text, row)
+	archive.flag(o, len(wrong)==0)
+	if !_f(i) { return }
+	let c = walks.of_settings(row, z)
+	let settings = _f(i) ? walks.usual(z) : c
+	if _f(i) { settings.n[moves.GLIDE_SPEED] = _r(i, z) }
+	_sum(o, walks.sum_of_settings(settings))
+	archive.text(o, walks.wrong(settings))
+	var s = walks.standing(z)
+	let dt = _r(i, z)
+	let owned = _f(i)
+	for _ in 0.._i(i, 0) {
+		let t = _u(i, 0)
+		let wish = _rs(i, z, 5)
+		let g = _rs(i, z, 25)
+		let wall = _w(i, 0)
+		let flags = int(_u(i, 0))
+		let pays = _f(i)
+		let r = walks.step(settings, s, wish, g, flags, wall, t, dt, owned, cost => _pays(o, cost, pays))
+		archive.flag(o, r!=none)
+		if let m = r {
+			s = m.body
+			_ro(o, s.speed)
+			_b(o, s.m.f[moves.MODE])
+			_w(o, m.events)
+			archive.flag(o, m.jumped)
+			archive.flag(o, s.m.f[moves.SLIDING]!=0)
+			archive.flag(o, m.through)
+		}
+		let n = _rs(i, z, 4)
+		archive.flag(o, walks.holds(n[0], n[1], n[2], n[3], _f(i), real.ratio(z, 1, 100)))
+		_sv(o, walks.save(s))
+		_sum(o, walks.sum_of(s))
+		s = _again(i, o, s, b => walks.load(b, z), x => walks.save(x))
+		s = _again(i, o, s, b => walks.load(b, z), x => walks.save(x))
+		_sv(o, walks.save_motion(s))
+		let q = walks.twin(s)
+		_again(i, o, q, b => walks.load_motion(b, z), x => walks.save_motion(x))
+	}
+}
+
+fn _rail[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	let z = l.z
+	let segments: [trains.Segment[T]] = []
+	for _ in 0.._i(i, 0) {
+		let id = _w(i, 0)
+		let block = _w(i, 0)
+		let station = _w(i, 0)
+		let n = _rs(i, z, 2)
+		push(segments, trains.Segment { id, block, station, length: n[0], limit: n[1] })
+	}
+	let rules: [trains.TrainRules[T]] = []
+	for _ in 0.._i(i, 0) {
+		let id = _w(i, 0)
+		let route = map(range(0, _i(i, 0)), _ => _w(i, 0))
+		let n = _rs(i, z, 3)
+		push(rules, trains.TrainRules { id, route, speed: n[0], faster: n[1], slower: n[2], stands: _u(i, 0) })
+	}
+	let g = trains.net(segments, rules, z)
+	archive.flag(o, trains.sound_net(g))
+	let p = trains.place(g, z)
+	archive.flag(o, p!=none)
+	if p==none { return }
+	var s = p??trains.new_trains[T]()
+	let dt = _r(i, z)
+	for _ in 0.._i(i, 0) {
+		let r = trains.step(g, s, _u(i, 0), dt)
+		archive.flag(o, r!=none)
+		if let told = r {
+			for k in 0..len(told.tracks) {
+				_w(o, told.tracks[k])
+				archive.number(o, s.y[8*k+6])
+			}
+			_i(o, len(told.events)/4)
+			for k in 0..len(told.events)/4 {
+				_b(o, int(told.events[4*k]))
+				for j in 1..4 { _w(o, told.events[4*k+j]) }
+			}
+		}
+		let b = trains.save(s, z)
+		_sv(o, b)
+		_sum(o, trains.sum_of(s, z))
+		s = _again(i, o, s, d => trains.load(d, z), x => trains.save(x, z))
+	}
+}
+
+fn _story[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	for _ in 0..12 {
+		let t = tales.Tale { places: [], choices: [], facts: [] }
+		for _ in 0.._i(i, 0) {
+			let id = _w(i, 0)
+			let text = _f(i)
+			let many = _i(i, 0)
+			push(t.places, tales.TalePlace { key: id, id, choices: many, text })
+			for _ in 0..many {
+				let c = _w(i, 0)
+				let next = _w(i, 0)
+				let said = _f(i)
+				let conditions = _i(i, 0)
+				let changes = _i(i, 0)
+				push(t.choices, tales.TaleChoice { id: c, next, conditions, changes, text: said })
+				for _ in 0..conditions {
+					let key = _w(i, 0)
+					let low = _w(i, 0)
+					push(t.facts, tales.TaleFact { key, low, high: _w(i, 0), adds: false })
+				}
+				for _ in 0..changes {
+					let key = _w(i, 0)
+					let low = _w(i, 0)
+					push(t.facts, tales.TaleFact { key, low, high: low, adds: _f(i) })
+				}
+			}
+		}
+		let at = _w(i, 0)
+		let facts = keyed.empty()
+		for _ in 0.._i(i, 0) {
+			let key = _w(i, 0)
+			keyed.put(facts, key, 0, _w(i, 0))
+		}
+		let b = stories.begin(t, at, facts)
+		archive.flag(o, b!=none)
+		var s = b??stories.new_state()
+		for _ in 0.._i(i, 0) {
+			let can = stories.choices(t, s)
+			_i(o, len(can))
+			for c in can { _w(o, c) }
+			let id = _w(i, 0)
+			archive.flag(o, stories.choose(t, s, id, archive.unsigned(i, 0)))
+			_sv(o, stories.save(s))
+			s = _again(i, o, s, stories.load, stories.save)
+		}
+	}
+}
+
+fn _swept[T: real.Real](o: archive.Archive, way: space.Three[T], lets: bool) -> bool {
+	archive.point(o, way)
+	return lets
+}
+fn _pin(a: archive.Archive, v: riders.Pin) -> riders.Pin {
+	let owner = archive.entity(a, v.owner)
+	return riders.Pin { owner, light: archive.entity(a, v.light) }
+}
+fn _ride[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	let z = l.z
+	let m = motion.movers(l.w)
+	push(l.kinds, _kind(l.w, i, o, m.rules, motion.usual_rules(z), (a, v) => _mrules(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, m.bodies, motion.standing(), (a, v) => _motion(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, m.wishes, motion.MotionWish { x: 0, z: 0, grounded: false, jump: false, ceiling: false }, (a, v) => _mwish(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, m.moved, motion.Moved { x: 0, y: 0, z: 0, tick: 0, jumped: false, taken: false }, (a, v) => _moved(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, m.follows, motion.Follow { leader: ecs.nobody() }, (a, v) => motion.Follow { leader: archive.entity(a, v.leader) }))
+	let g = riders.riders(m)
+	push(l.kinds, _kind(l.w, i, o, g.pins, riders.Pin { owner: ecs.nobody(), light: ecs.nobody() }, _pin))
+	for _ in 0.._i(i, 0) { ecs_world.create(l.w.entities) }
+	for _ in 0.._i(i, 0) {
+		for _ in 0.._i(i, 0) { _common(l, _b(i, 0)) }
+		let now = _u(i, 0)
+		let tick = _u(i, 0)
+		let feet_before = _r(i, z)
+		let feet = _r(i, z)
+		let f: riders.Frame[T] = riders.Frame { tick, feet_before, feet, dropping: _f(i), pins: _f(i), lets_go: _f(i), layers: [] }
+		let dt = _r(i, z)
+		let lets = _f(i)
+		let who = archive.entity(i, ecs.nobody())
+		for _ in 0.._i(i, 0) {
+			let owner = archive.entity(i, ecs.nobody())
+			let light = archive.entity(i, ecs.nobody())
+			let top = _r(i, z)
+			let lit = _f(i)
+			push(f.layers, riders.Layer { owner, light, shape: _rs(i, z, 15), top, lit })
+		}
+		archive.flag(o, riders.step(g, who, now, dt, f, way => _swept(o, way, lets)))
+		_tell(l)
+	}
+}
+
+fn _lab[T: real.Real](data: [u8], z: T) -> [u8] {
+	let l = Lab { z, i: archive.reader(data), o: archive.writer(), w: ecs_world.world(), kinds: [] }
+	let what = _b(l.i, 0)
+	if what==0 { _fight(l) } else if what==1 { _match(l) } else if what==2 { _walk(l, archive.text(l.i, "")) } else if what==3 { _rail(l) } else if what==4 { _story(l) } else { _ride(l) }
+	archive.flag(l.o, l.i.ok&&archive.left(l.i)==0)
+	return l.o.data
+}
+@export(nemi_fdg_lab_world) fn lab_world(data: [u8]) -> [u8] = _lab(data, real.Fix { raw: 0 })
+@export(nemi_fdg_lab_world_float) fn lab_world_float(data: [u8]) -> [u8] = _lab(data, real.Float { v: 0.0 })

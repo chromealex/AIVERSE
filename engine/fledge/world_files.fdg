@@ -1,0 +1,279 @@
+// The folder of a large world on the disk. Each generation is `checkpoint-N.bin`, all of the world at one moment, and `wal-N.bin`, the journal of
+// what came after it (world_wal.fdg). `manifest.bin` says which generation is the present one: it is put in place last, by one rename, so after a
+// crash there is always a whole generation. Older ones stay as backups until `clean`.
+use archive
+use digests
+use fs
+use kept_file as kept
+
+const MANIFEST = 92
+const _LAST: u64 = 0xffffffffffffffff
+
+struct Checkpoint {
+	world: [u8] // 16 bytes that name the world, never all 0
+	digest: [u8] // SHA-256 of the file
+	sequence: u64 // of the last frame before it
+	revision: u64 // of its book
+	generation, size: u64
+}
+
+fn named(id: [u8]) -> bool = len(id)==16&&any(id, b => b!=0)
+fn sound(c: Checkpoint) -> bool = named(c.world)&&len(c.digest)==32&&any(c.digest, b => b!=0)&&c.generation!=0&&c.size!=0
+fn same(a, b: Checkpoint) -> bool =
+	digests.equal(a.world, b.world)&&digests.equal(a.digest, b.digest)&&a.sequence==b.sequence&&a.revision==b.revision&&a.generation==b.generation&&a.size==b.size
+
+fn checkpoint_name(generation: u64) -> str = "checkpoint-"+str(generation)+".bin"
+fn wal_name(generation: u64) -> str = "wal-"+str(generation)+".bin"
+
+fn _all(a: archive.Archive, c: Checkpoint) -> bool {
+	for x in [0x52, 0x43, 0x4D, 1, 0x52, 0x57, 0x43, 1] { if archive.wide(a, x, 1)!=x { return false } } // RCM, RWC
+	for i in 0..16 { c.world[i] = int(archive.wide(a, c.world[i], 1)) }
+	for i in 0..32 { c.digest[i] = int(archive.wide(a, c.digest[i], 1)) }
+	c.sequence = archive.unsigned(a, c.sequence)
+	c.revision = archive.unsigned(a, c.revision)
+	c.generation = archive.unsigned(a, c.generation)
+	c.size = archive.unsigned(a, c.size)
+	return a.ok
+}
+
+fn _crc(a: archive.Archive) -> long = long(digests.crc32_start(a.data, MANIFEST-4))&0xffffffff
+
+// Nothing if it cannot be.
+fn manifest(c: Checkpoint) -> [u8] {
+	if !sound(c) { return [] }
+	let a = archive.writer()
+	_all(a, c)
+	archive.wide(a, _crc(a), 4)
+	return a.data
+}
+
+fn blank() -> Checkpoint = Checkpoint { world: array(16, 0), digest: array(32, 0), sequence: 0, revision: 0, generation: 0, size: 0 }
+
+fn read_manifest(data: [u8]) -> Checkpoint? {
+	if len(data)!=MANIFEST { return none }
+	let a = archive.reader(data)
+	let c = blank()
+	return _all(a, c)&&archive.wide(a, 0, 4)==_crc(a)&&sound(c) ? c : none
+}
+
+// The present generation of a folder.
+fn present(dir: str) -> Checkpoint? {
+	if let b = kept.part(fs.join(dir, "manifest.bin"), 0, MANIFEST+1) { return read_manifest(b) }
+	return none
+}
+
+// What a journal begins with. `mark`: four letters before it, or nothing.
+fn wal_start(c: Checkpoint, mark: [u8]) -> [u8] {
+	let out = mark[..]
+	for b in manifest(c) { push(out, b) }
+	return out
+}
+
+// The checkpoint that the journal of a generation belongs to.
+fn of_wal(dir: str, generation: u64, mark: [u8]) -> Checkpoint? {
+	if let b = kept.part(fs.join(dir, wal_name(generation)), 0, len(mark)+MANIFEST) {
+		if len(b)<len(mark)||!digests.equal(b[..len(mark)], mark) { return none }
+		if let c = read_manifest(b[len(mark)..]) { return c.generation==generation ? c : none }
+	}
+	return none
+}
+
+enum Published { Ok, Unsupported, Busy, Invalid, Failed, Unsure } // Unsure: the new generation may be the present one after a crash or not
+
+// Writes a new generation and makes it the present one. The folder is there and belongs to this world alone; nobody writes the old journal.
+fn publish(dir: str, c: Checkpoint, data: [u8], mark: [u8]) -> Published {
+	if !sound(c)||c.size!=u64(len(data)) { return Published.Invalid }
+	let lock = kept.closed()
+	let got = kept.hold(lock, fs.join(dir, "publish.lock"), false)
+	if got!=kept.OK { return got==kept.BUSY ? Published.Busy : got==kept.UNSUPPORTED ? Published.Unsupported : Published.Failed }
+	let result = _publish(dir, c, data, mark)
+	kept.close(lock)
+	return result
+}
+
+fn _publish(dir: str, c: Checkpoint, data, mark: [u8]) -> Published {
+	let now = fs.join(dir, "manifest.bin")
+	if fs.exists(now) {
+		let old = present(dir)
+		if old==none { return Published.Invalid }
+		if let o = old { if !digests.equal(o.world, c.world)||o.generation>=c.generation||o.sequence>c.sequence||o.revision>c.revision { return Published.Invalid } }
+	}
+	// A file that is there already stays as it is, also one that a crash left.
+	if !kept.write_new(fs.join(dir, checkpoint_name(c.generation)), data)||!kept.write_new(fs.join(dir, wal_name(c.generation)), wal_start(c, mark)) { return Published.Failed }
+	if !kept.sync_folder(dir) { return Published.Failed }
+	let next = fs.join(dir, "manifest-"+str(c.generation)+".tmp")
+	if !kept.write_new(next, manifest(c)) { return Published.Failed }
+	if let _ = fs.rename(next, now) {} else e { return Published.Failed }
+	return kept.sync_folder(dir) ? Published.Ok : Published.Unsure
+}
+
+// The bytes of a checkpoint, if they are those that its manifest names. `tell` hears how many are read and may stop it.
+fn checkpoint(dir: str, c: Checkpoint, most: long, tell: fn(long, long) -> bool) -> [u8]? {
+	if !sound(c)||most<0||c.size>u64(most) { return none }
+	let path = fs.join(dir, checkpoint_name(c.generation))
+	let size = long(c.size)
+	let out: [u8] = []
+	if !tell(0, size) { return none }
+	while long(len(out))<size {
+		if let more = kept.part(path, len(out), int(min(size-len(out), long(1048576)))) {
+			if len(more)==0 { return none }
+			for b in more { push(out, b) }
+		} else { return none }
+		if !tell(len(out), size) { return none }
+	}
+	if let more = kept.part(path, size, 1) { if len(more)>0 { return none } } else { return none }
+	return digests.equal(digests.sha256(out), c.digest)&&tell(size, size) ? out : none
+}
+
+// ---- generations ----
+
+fn is_file(path: str) -> bool {
+	if fs.is_link(path) { return false }
+	if let i = fs.info(path) { return i.is_file }
+	return false
+}
+
+// The number in a name like wal-12.bin, 0 if it is none.
+fn number_of(name, first: str) -> u64 {
+	let n = len(first)
+	if len(name)<=n+4||name[..n]!=first||name[len(name)-4..]!=".bin" { return 0 }
+	var x: u64 = 0
+	for c in name[n..len(name)-4] {
+		if c<'0'||c>'9' { return 0 }
+		let digit = u64(c-'0')
+		if x>(_LAST-digit)/10 { return 0 }
+		x = x*10+digit
+	}
+	return first+str(x)+".bin"==name ? x : 0
+}
+
+// Generations with a journal, the last one first; none if the folder cannot be read.
+fn journals(dir: str) -> [u64]? {
+	let out: [u64] = []
+	if let names = fs.list(dir) {
+		for name in names {
+			let g = number_of(name, "wal-")
+			if g!=0&&is_file(fs.join(dir, name)) { push(out, g) }
+		}
+		sort_by(out, g => g)
+		return map(range(0, len(out)), i => out[len(out)-1-i])
+	}
+	return none
+}
+
+struct Keeping {
+	previous: int // whole generations before the present one that stay in any case
+	most: long // bytes of all; 0: as many as there are
+}
+
+struct CleanPlan {
+	sound: bool
+	over: bool // still more bytes than allowed
+	bytes: long // that stay
+	remove: [u64]
+}
+
+struct _Pair { generation: u64, checkpoint, wal: bool, bytes: long }
+
+fn no_plan() -> CleanPlan = CleanPlan { sound: false, over: false, bytes: 0, remove: [] }
+
+fn _pairs(dir: str) -> [_Pair]? {
+	let all: {u64: _Pair} = {}
+	if let names = fs.list(dir) {
+		for name in names {
+			let first = number_of(name, "checkpoint-")
+			let g = first!=0 ? first : number_of(name, "wal-")
+			let path = fs.join(dir, name)
+			if g==0||!is_file(path) { continue }
+			if !has(all, g) { all[g] = _Pair { generation: g, checkpoint: false, wal: false, bytes: 0 } }
+			if let i = fs.info(path) { all[g].bytes += i.size } else e { return none }
+			if first!=0 { all[g].checkpoint = true } else { all[g].wal = true }
+		}
+	} else { return none }
+	let out: [_Pair] = map(keys(all), g => all[g])
+	sort_by(out, p => p.generation)
+	return out
+}
+
+// Which old generations may go. `good`: those that were tried and can be read; without it all that are whole. Files that belong to nothing stay.
+fn plan(dir: str, now: Checkpoint, rules: Keeping, good: [u64]?) -> CleanPlan {
+	let out = no_plan()
+	if !sound(now) { return out }
+	if let all = _pairs(dir) {
+		if !any(all, p => p.generation==now.generation&&p.checkpoint&&p.wal) { return out }
+		for p in all { out.bytes += p.bytes }
+		let old = filter(all, p => p.generation<now.generation&&p.checkpoint&&p.wal&&(good==none||any(good??[], g => g==p.generation)))
+		var left = len(old)
+		for p in old {
+			if left<=rules.previous { break }
+			push(out.remove, p.generation)
+			out.bytes -= p.bytes
+			left -= 1
+		}
+		out.over = rules.most!=0&&out.bytes>rules.most
+		out.sound = true
+	}
+	return out
+}
+
+struct Cleaned {
+	ok: bool
+	plan: CleanPlan
+	removed: [u64]
+	failed: u64 // the generation that could not go
+}
+
+fn not_cleaned() -> Cleaned = Cleaned { ok: false, plan: no_plan(), removed: [], failed: 0 }
+
+fn clean(dir: str, now: Checkpoint, rules: Keeping, good: [u64]?) -> Cleaned {
+	let out = not_cleaned()
+	if !is_present(dir, now) { return out }
+	out.plan = plan(dir, now, rules, good)
+	if !out.plan.sound { return out }
+	for g in out.plan.remove {
+		let c = fs.join(dir, checkpoint_name(g))
+		let w = fs.join(dir, wal_name(g))
+		if !is_file(c)||!is_file(w)||!_removed(w)||!_removed(c) {
+			out.failed = g
+			return out
+		}
+		push(out.removed, g)
+	}
+	out.ok = true
+	return out
+}
+
+fn is_present(dir: str, c: Checkpoint) -> bool {
+	if !is_file(fs.join(dir, "manifest.bin")) { return false }
+	if let now = present(dir) { return same(now, c) }
+	return false
+}
+
+fn _removed(path: str) -> bool {
+	if let _ = fs.remove(path) { return true } else e { return false }
+	return false
+}
+
+fn _of(world: int, generation, sequence: u64, data: [u8]) -> Checkpoint =
+	Checkpoint { world: array(16, world), digest: digests.sha256(data), sequence, revision: 3, generation, size: u64(len(data)) }
+
+test "a folder keeps generations" {
+	let dir = fs.temp_dir()?
+	let mark: [u8] = [85, 87, 84, 49]
+	let big: u64 = 18446744073709551615
+	let numbers: [u64] = [1, 2, 5, 9]
+	for g in numbers { assert publish(dir, _of(7, g, g, [1, 2, 3]), [1, 2, 3], mark)==Published.Ok }
+	let now = _of(7, 9, 9, [1, 2, 3])
+	assert is_present(dir, now)&&len(checkpoint(dir, now, 3, (a, b) => true)??[])==3&&checkpoint(dir, now, 2, (a, b) => true)==none&&checkpoint(dir, now, 3, (a, b) => a<3)==none
+	assert publish(dir, _of(7, 9, 9, [1]), [1], mark)==Published.Invalid&&publish(dir, _of(8, 10, 9, [1]), [1], mark)==Published.Invalid&&publish(dir, _of(7, 10, 8, [1]), [1], mark)==Published.Invalid
+	assert number_of("wal-18446744073709551615.bin", "wal-")==big&&number_of("wal-18446744073709551616.bin", "wal-")==0&&number_of("wal-01.bin", "wal-")==0&&number_of("wal-.bin", "wal-")==0
+	fs.write(fs.join(dir, "wal-4.bin"), "x")?
+	assert len(journals(dir)??[])==5&&of_wal(dir, 4, mark)==none&&(of_wal(dir, 5, mark)??now).sequence==5
+	let p = plan(dir, now, Keeping { previous: 1, most: 100 }, none)
+	assert p.sound&&p.over&&len(p.remove)==2&&p.remove[1]==2&&p.bytes==199
+	let tried: [u64] = [1, 5]
+	let c = clean(dir, now, Keeping { previous: 0, most: 0 }, tried)
+	assert c.ok&&len(c.removed)==2&&fs.exists(fs.join(dir, "wal-2.bin"))&&!fs.exists(fs.join(dir, "checkpoint-5.bin"))
+	assert !clean(dir, _of(7, 5, 5, [1, 2, 3]), Keeping { previous: 0, most: 0 }, none).ok
+	fs.remove(dir)?
+}

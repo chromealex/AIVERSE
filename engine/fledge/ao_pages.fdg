@@ -1,0 +1,301 @@
+// The pictures of leaves with holes that rays for shadows in corners look at: what stays of a picture after it went to the card, and the pages of all of
+// them as words for the card. A page keeps its place as long as the rules stay; a view that was not finished leaves nothing behind.
+// engine/render/ModelAlphaCoverage.h, LumaWeaveHybridAo{AlphaRegistry,AutoAlphaAtlas}.h. SIMD: ao_covers.fdg. GPU-TWIN: ao_covers.fdg.
+use ao_covers as covers
+use ao_scene as scene
+use ao_sources
+use gpu
+use gpu_draw
+
+const MOST_KEPT = 67108864 // bytes of all covers
+const COVER = 80 // bytes that one takes besides its points
+
+struct Covers {
+	bytes: long
+	last: u64
+}
+
+struct Cover {
+	id: u64 // never given twice, 0 none
+	width, height: int
+	near, repeats, copies: bool
+	low, high: int // on all copies
+	red: int // the greatest of the first bytes, for heights in the same picture
+	alpha: [u8] // of each point; one byte if they are all the same
+	cells_wide, cells_high: int
+	cells: [u16] // empty: nobody knows more than `low` and `high`
+	bytes: long
+}
+
+fn new_covers() -> Covers = Covers { bytes: 0, last: 0 }
+
+struct CoverCopy {
+	of: covers.CoverPicture
+	bytes: [u8]
+}
+
+struct CoverMade {
+	near, repeats, copies: bool // copies: the texture has smaller ones
+	low, high: int // of bytes on them that `exact` does not have; 255 and 0 if there are none
+	exact: [CoverCopy] // the smaller copies, all of them or none
+}
+
+// What stays of a picture. None: it is not sound, or there is no more room.
+fn keep(c: Covers, width, height: int, rgba: [u8], m: CoverMade) -> Cover? {
+	if width<=0||height<=0||width>covers.MOST_SIDE||height>covers.MOST_SIDE||long(len(rgba))!=long(width)*height*4 { return none }
+	let base = covers.look(rgba)
+	var low = base.low
+	var high = base.high
+	let count = low==high ? 1 : width*height
+	var cells: [u16] = []
+	let wide = min(width, covers.MOST_CELLS)
+	let tall = min(height, covers.MOST_CELLS)
+	if len(m.exact)>0 {
+		let whole = covers.CoverPicture { width, height, step: 4, byte: 3 }
+		if !m.copies||!_good_copies(whole, len(rgba), m.exact) { return none }
+		for x in m.exact {
+			let l = _look(x)
+			low = min(low, l.low)
+			high = max(high, l.high)
+		}
+		if m.low>=low&&m.high<=high { cells = _cells(whole, rgba, m, wide, tall) }
+	}
+	var bytes = long(count)+COVER
+	if c.bytes+bytes+len(cells)*2>MOST_KEPT { cells = [] } // they only make rays faster
+	bytes += len(cells)*2
+	if c.bytes+bytes>MOST_KEPT { return none }
+	c.bytes += bytes
+	c.last += 1
+	let alpha: [u8] = array(count, 0)
+	covers.take(rgba, alpha)
+	let has_cells = len(cells)>0
+	return Cover {
+		id: c.last, width, height, near: m.near, repeats: m.repeats, copies: m.copies, low: min(low, m.low), high: max(high, m.high), red: base.red, alpha
+		cells_wide: has_cells ? wide : 0, cells_high: has_cells ? tall : 0, cells, bytes
+	}
+}
+
+// Nobody needs it any more.
+fn drop(c: Covers, x: Cover) {
+	c.bytes -= x.bytes
+	x.bytes = 0
+}
+
+fn _good_copies(whole: covers.CoverPicture, bytes: int, exact: [CoverCopy]) -> bool {
+	let pictures = [whole]
+	let sizes = [long(bytes)]
+	for x in exact {
+		push(pictures, x.of)
+		push(sizes, long(len(x.bytes)))
+	}
+	return covers.good_copies(pictures, sizes)
+}
+
+fn _look(x: CoverCopy) -> covers.CoverLook {
+	if x.of.step==1 { return covers.look_one(x.bytes) }
+	if x.of.byte==3 { return covers.look(x.bytes) }
+	var low = 255
+	var high = 0
+	for i in 0..len(x.bytes)/4 {
+		let a = int(x.bytes[i*4+x.of.byte])
+		low = min(low, a)
+		high = max(high, a)
+	}
+	return covers.CoverLook { low, high, red: 0 }
+}
+
+fn _cells(whole: covers.CoverPicture, rgba: [u8], m: CoverMade, wide, tall: int) -> [u16] {
+	let cells: [u16] = array(wide*tall, 0)
+	covers.start(cells)
+	covers.include(rgba, whole, m.repeats, wide, tall, cells)
+	for x in m.exact { covers.include(x.bytes, x.of, m.repeats, wide, tall, cells) }
+	return cells
+}
+
+fn is_good(x: Cover) -> bool {
+	let n = len(x.alpha)
+	return x.width>0&&x.height>0&&x.width<=covers.MOST_SIDE&&x.height<=covers.MOST_SIDE&&(n==1||long(n)==long(x.width)*x.height)&&x.low<=x.high
+}
+
+// ---- pages
+
+const BASE = 1 // rays look only at the largest copy
+const CELLS = 2 // cells where a picture has them; otherwise the least and the greatest byte on all copies
+
+const _NEAR = 1
+const _REPEATS = 6
+const _HAS_CELLS = 16
+
+struct Pages {
+	of: {u64: ao_sources.AoPage}
+	more: {u64: ao_sources.AoPage} // of the view that is being made
+	words, draft: [u32]
+	has_draft: bool
+	rules: ao_sources.AoPageRules
+	domain, revision, serial: u64 // revision: of `words`
+	open: bool
+}
+
+fn new_pages() -> Pages {
+	return Pages {
+		of: {}, more: {}, words: [], draft: [], has_draft: false, rules: ao_sources.AoPageRules { enabled: false, mode: 0, most_texels: 2097152, most_pages: 4096, epoch: 1, uv_error: 1e-6, alpha_error: 1e-5 }
+		domain: 0, revision: 0, serial: 0, open: false
+	}
+}
+
+fn cancel(p: Pages) {
+	p.draft = []
+	p.has_draft = false
+	p.more = {}
+	p.open = false
+}
+
+fn reset(p: Pages) {
+	cancel(p)
+	p.words = []
+	p.of = {}
+	p.domain = 0
+}
+
+// Other rules or another `domain`: all begins anew. `rules.epoch` is there for that.
+fn begin(p: Pages, domain: u64, rules: ao_sources.AoPageRules) -> bool {
+	cancel(p)
+	if domain==0||!rules.enabled||!ao_sources.page_rules_good(rules) { return false }
+	if domain!=p.domain||!_same(rules, p.rules) {
+		reset(p)
+		p.domain = domain
+		p.rules = rules
+	}
+	if len(p.words)==0 {
+		p.serial += 1
+		p.revision = p.serial
+		p.words = [u32(65535)] // for what has no picture
+	}
+	p.open = true
+	return true
+}
+
+fn _same(a, b: ao_sources.AoPageRules) -> bool = a.enabled==b.enabled&&a.mode==b.mode&&a.most_texels==b.most_texels&&a.most_pages==b.most_pages&&a.epoch==b.epoch&&a.uv_error==b.uv_error&&a.alpha_error==b.alpha_error
+
+fn words(p: Pages) -> int = p.has_draft ? len(p.draft) : len(p.words)
+fn pages(p: Pages) -> int = len(p.of)+len(p.more)
+
+fn pages_with_cells(p: Pages) -> int {
+	var n = 0
+	for id in keys(p.of) { n += (p.of[id].flags&u32(_HAS_CELLS))!=0 ? 1 : 0 }
+	for id in keys(p.more) { n += (p.more[id].flags&u32(_HAS_CELLS))!=0 ? 1 : 0 }
+	return n
+}
+
+fn white(p: Pages) -> ao_sources.AoPage = ao_sources.AoPage {
+	first: 0, width: 1, height: 1, flags: u32(_NEAR), uv_error: p.rules.uv_error, alpha_error: p.rules.alpha_error, certified: true
+}
+
+fn _u(n: long) -> u32 = u32(n)
+
+// The page of a cover, the same one each time. Whoever asks has made sure that the texture still shows it.
+fn page_of(p: Pages, x: Cover) -> ao_sources.AoPage? {
+	if !p.open||!is_good(x) { return none }
+	if has(p.of, x.id) { return p.of[x.id] }
+	if has(p.more, x.id) { return p.more[x.id] }
+	let most = long(p.rules.most_texels)
+	if long(pages(p))>=long(p.rules.most_pages)||words(p)>most { return none }
+	let room = most-words(p)
+	let mode = int(p.rules.mode)
+	let fine = mode==CELLS&&covers.good_cells(x.cells, x.cells_wide, x.cells_high)
+	let how = covers.how(covers.CoverAsk {
+		points: len(x.alpha), cells: fine ? len(x.cells) : 0, low: x.low, high: x.high, copies: x.copies, fine, first: mode==BASE
+		varied: fine&&covers.varied(x.cells, x.low, x.high)
+		}, room)
+	let count = how==covers.CELLS ? len(x.cells) : how==covers.ONE ? 1 : len(x.alpha)
+	if count>room { return none }
+	if !p.has_draft {
+		p.draft = p.words[0..len(p.words)] // whoever has the words of the last view keeps them
+		p.has_draft = true
+	}
+	let across = how==covers.CELLS ? x.cells_wide : how==covers.ONE ? 1 : x.width
+	let tall = how==covers.CELLS ? x.cells_high : how==covers.ONE ? 1 : x.height
+	let flags = (x.near||how!=covers.WHOLE ? _NEAR : 0)+(x.repeats ? _REPEATS : 0)+(how==covers.CELLS ? _HAS_CELLS : 0)
+	let page = ao_sources.AoPage { first: u32(len(p.draft)), width: _u(across), height: _u(tall), flags: _u(flags), uv_error: p.rules.uv_error, alpha_error: p.rules.alpha_error, certified: true }
+	p.more[x.id] = page
+	if how==covers.CELLS { for v in x.cells { push(p.draft, _u(int(v))) } } else {
+		if how==covers.ONE&&x.copies&&mode!=BASE { push(p.draft, _u(x.low+x.high*256)) } else { for v in x.alpha { push(p.draft, _u(int(v)*257)) } }
+	}
+	return page
+}
+
+// The pages of this view are there to stay. False if no view was begun.
+fn seal(p: Pages) -> bool {
+	if !p.open { return false }
+	if p.has_draft {
+		p.serial += 1
+		p.revision = p.serial
+		for id in keys(p.more) { p.of[id] = p.more[id] }
+		p.more = {}
+		p.words = p.draft
+		p.draft = []
+		p.has_draft = false
+	}
+	p.open = false
+	return true
+}
+
+// ---- the picture of a material
+
+struct CoverTexture {
+	card: int // 0: none
+	mask: int // a texture with the holes alone, for a picture of which the card has only a smaller copy
+	covered: int // the texture that `cover` was made of
+	width, height: int
+	near, repeats: bool
+	made: bool // by a graph, now or once
+	packed, linear: bool
+	small_side: int // of the smaller copy, or 0
+	keeps_cover: bool
+	cover: Cover?
+}
+
+// The page of the holes of a material as its texture on the card has them; never of another copy that only looks alike. `x`: none if it has no picture.
+fn page_of_texture(p: Pages, g: gpu.Gpu, x: CoverTexture?) -> ao_sources.AoPage? {
+	if !p.open { return none }
+	if let t = x {
+		if t.made||t.packed||t.linear||t.card==0 { return none }
+		let small = t.small_side>0
+		if small&&(!t.keeps_cover||t.mask==0) { return none }
+		let texture = small ? t.mask : t.card
+		if let c = t.cover {
+			if texture!=t.covered||!is_good(c)||c.width!=t.width||c.height!=t.height||c.near!=t.near||c.repeats!=t.repeats { return none }
+			if let i = gpu_draw.texture_info(g, texture) {
+				if i.width!=t.width||i.height!=t.height||i.format!=(small ? gpu_draw.R8 : gpu_draw.RGBA8) { return none }
+				return page_of(p, c)
+			}
+		}
+		return none
+	}
+	return white(p)
+}
+
+// What a view and its trees are given.
+fn atlas(p: Pages) -> scene.AoAtlas = scene.AoAtlas { id: long(p.revision), revision: long(p.revision), sure: true, grows: true, texels: p.words }
+
+test "a page keeps its place, and an unfinished view leaves nothing" {
+	let c = new_covers()
+	let rgba: [u8] = [9, 0, 0, 255, 0, 0, 0, 0]
+	let rules = ao_sources.AoPageRules { enabled: true, mode: BASE, most_texels: 8, most_pages: 4, epoch: 1, uv_error: 0.0, alpha_error: 0.0 }
+	let p = new_pages()
+	assert begin(p, 1, rules)
+	if let x = keep(c, 2, 1, rgba, CoverMade { near: true, repeats: false, copies: false, low: 255, high: 0, exact: [] }) {
+		assert len(x.alpha)==2&&x.red==9&&c.bytes==82
+		assert _first(p, x)==1&&words(p)==3
+		cancel(p)
+		assert words(p)==1&&begin(p, 1, rules)&&_first(p, x)==1&&seal(p)&&p.revision==2
+		assert begin(p, 1, rules)&&_first(p, x)==1&&seal(p)&&p.revision==2
+		drop(c, x)
+	}
+	assert c.last==1&&c.bytes==0
+}
+
+fn _first(p: Pages, x: Cover) -> int {
+	if let a = page_of(p, x) { return int(a.first) }
+	return -1
+}

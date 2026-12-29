@@ -1,0 +1,355 @@
+// Lab: a world with PHYSIS from its first options to the bytes of its saves, tick after tick.
+use archive
+use climate_chunks as chunks
+use climate_grid as cells
+use ecs
+use ecs_world
+use climate_files
+use climate_picture as pictures
+use game_data as data
+use game_rows as doc
+use nature_air as skies
+use nature_index as indices
+use nature_map as maps
+use nature_parts as parts
+use nature_tornadoes as tornadoes
+use nature_touch as touch
+use nature_world as nw
+use real
+use rules_doc
+use space
+use world_saves as saves
+
+value struct Spot {
+	x, y, z: long
+}
+
+struct Lab[T] {
+	n: parts.Nature[T]
+	kept: parts.Kept
+	places: ecs_world.Pool[Spot]
+	out: archive.Archive
+	hurts: [int]
+}
+
+fn _s(a: archive.Archive) -> int = archive.signed(a, 0, 4)
+fn _w(a: archive.Archive) -> long = archive.wide(a, 0, 8)
+fn _f(a: archive.Archive) -> bool = archive.flag(a, false)
+fn _numbers[T: real.Real](a: archive.Archive, z: T, many: int) -> [T] {
+	let out: [T] = []
+	for _ in 0..many { push(out, archive.number(a, z)) }
+	return out
+}
+fn _three[T: real.Real](a: archive.Archive, z: T) -> space.Three[T] = archive.point(a, space.Three { x: z, y: z, z: z })
+
+fn _options[T: real.Real](a: archive.Archive, z: T) -> nw.Options[T] {
+	let o = nw.options(z)
+	let x0 = _s(a)
+	let z0 = _s(a)
+	let wide = _s(a)
+	let deep = _s(a)
+	o.grid = cells.ClimateGrid { x0: x0, z0: z0, wide: wide, deep: deep, side: _s(a) }
+	o.seed = archive.unsigned(a, 0)
+	o.warm = archive.number(a, z)
+	o.damp = archive.number(a, z)
+	o.wild = _f(a)
+	o.wild_rules = _numbers(a, z, 8)
+	o.flood_outside = _f(a)
+	o.storms = _f(a)
+	o.tornadoes = _f(a)
+	o.scar_side = _s(a)
+	o.air = _f(a)
+	o.sky_kind = int(archive.wide(a, 0, 1))
+	o.misty = _f(a)
+	o.sky = _numbers(a, z, 12)
+	o.forces = _f(a)
+	o.contacts = _f(a)
+	o.strains = _f(a)
+	o.news = _f(a)
+	o.winds = _f(a)
+	o.pulls = _f(a)
+	o.chunk = _s(a)
+	for _ in 0.._s(a) {
+		let p = _numbers(a, z, 4)
+		push(o.anchors, chunks.ClimateAnchor { x: real.bits(p[0]), y: real.bits(p[1]), z: real.bits(p[2]), radius: real.bits(p[3]) })
+	}
+	o.snow = _f(a)
+	for i in 0..9 { o.snow_rules[i] = archive.wide(a, 0, 4) }
+	o.outside_snow = _f(a)
+	return o
+}
+
+fn _spot(a: archive.Archive, s: Spot) -> Spot {
+	var c = s
+	c.x = archive.wide(a, c.x, 8)
+	c.y = archive.wide(a, c.y, 8)
+	c.z = archive.wide(a, c.z, 8)
+	return c
+}
+
+fn _save[T: real.Real](l: Lab[T]) {
+	for p in parts.parts(l.n, l.kept) {
+		let a = archive.writer()
+		p.go(a)
+		archive.text(l.out, p.name)
+		archive.count(l.out, len(a.data), 1)
+		for b in a.data { push(l.out.data, b) }
+	}
+	saves.pool(l.out, l.n.w, l.places, Spot { x: 0, y: 0, z: 0 }, (e, c) => _spot(l.out, c))
+}
+
+fn _load[T: real.Real](n: parts.Nature[T], k: parts.Kept, a: archive.Archive) -> int! {
+	for _ in 0.._s(a) {
+		let name = archive.text(a, "")
+		let size = archive.count(a, 0, 1)
+		let r = archive.reader(slice(a.data, a.at, a.at+size))
+		a.at += size
+		var known = false
+		for p in parts.parts(n, k) {
+			if p.name!=name { continue }
+			known = true
+			p.go(r)
+		}
+		if !known||!r.ok||r.at!=size { fail("load "+name) }
+	}
+	return 0
+}
+
+fn _place[T: real.Real](l: Lab[T], e: ecs.Entity) -> space.Three[T] {
+	let s = l.places.data[ecs_world.row(l.places, e)]
+	return space.Three { x: real.held(l.n.zero, s.x), y: real.held(l.n.zero, s.y), z: real.held(l.n.zero, s.z) }
+}
+fn _move[T: real.Real](l: Lab[T], e: ecs.Entity, p: space.Three[T]) {
+	l.places.data[ecs_world.row(l.places, e)] = Spot { x: real.bits(p.x), y: real.bits(p.y), z: real.bits(p.z) }
+}
+fn _hurt[T: real.Real](l: Lab[T], e: ecs.Entity, amount: T, by: ecs.Entity) {
+	archive.entity(l.out, e)
+	archive.number(l.out, amount)
+	archive.entity(l.out, by)
+	l.hurts[0] += 1
+	if l.hurts[0]%23==0 { ecs_world.destroy(l.n.w, e) }
+	if l.hurts[0]%97==0 { ecs_world.destroy(l.n.w, by) }
+}
+fn _depth[T: real.Real](z, x, k: T) -> T {
+	let i = long(real.floored(x))&63
+	return i<18&&(long(real.floored(k))&63)<40 ? real.ratio(z, i, 9) : z
+}
+
+fn _three_out[T: real.Real](a: archive.Archive, p: space.Three[T]) { archive.point(a, p) }
+fn _bits(a: archive.Archive, list: [long]) {
+	for b in list { archive.wide(a, b, 8) }
+}
+
+fn _sink(a: archive.Archive, e: ecs.Entity, w: touch.NatureNews) -> int {
+	archive.entity(a, e)
+	archive.unsigned(a, w.key)
+	archive.unsigned(a, w.tick)
+	_bits(a, [w.push_x, w.push_y, w.push_z, w.moment, w.damage])
+	return w.key%3!=0 ? nw.TAKEN : nw.RETRY
+}
+
+fn _felt[T: real.Real](l: Lab[T], p: space.Three[T]) {
+	if let f = skies.felt(l.n, p) { _felt_out(l.out, f) }
+}
+fn _felt_out[T: real.Real](o: archive.Archive, f: skies.Felt[T]) {
+	if true {
+		archive.unsigned(o, f.tick)
+		archive.flag(o, f.has_air)
+		if f.has_air {
+			_bits(o, [f.air.warm, f.air.damp, f.air.rain, f.air.snow, f.ground.wet, f.ground.snow, f.ground.ice])
+			archive.number(o, f.response.grip)
+			archive.number(o, f.response.runoff)
+			archive.number(o, f.response.damping)
+		}
+		archive.wide(o, f.pressure, 8)
+		_three_out(o, f.wind)
+		_three_out(o, f.pull)
+		_three_out(o, f.storm.wind)
+		archive.number(o, f.storm.rain)
+		archive.number(o, f.storm.pressure)
+		archive.flag(o, f.has_hazard)
+		_bits(o, [f.hazard.fuel, f.hazard.fire, f.hazard.water, f.hazard.quake])
+	}
+}
+
+fn _op[T: real.Real](l: Lab[T], a: archive.Archive) -> int! {
+	let n = l.n
+	let z = n.zero
+	let o = l.out
+	let what = int(archive.wide(a, 0, 1))
+	if what==1 {
+		let x = _s(a)
+		let k = _s(a)
+		archive.flag(o, skies.ignite(n, x, k, archive.number(a, z)))
+	} else if what==2 {
+		let p = _three(a, z)
+		let r = archive.number(a, z)
+		archive.wide(o, tornadoes.light_fire(n, p, r, archive.number(a, z)), 4)
+	} else if what==3 {
+		let x = _s(a)
+		let k = _s(a)
+		let water = archive.number(a, z)
+		archive.flag(o, nw.write_snow(n, x, k, water, archive.number(a, z))?)
+	} else if what==4 {
+		let t = nw.tell(n, _s(a), (e, w) => _sink(o, e, w))?
+		for v in [t.waited, t.seen, t.taken, t.again, t.stale, t.left] { archive.wide(o, v, 4) }
+	} else if what==5 {
+		let e = archive.entity(a, ecs.nobody())
+		let key = archive.unsigned(a, 0)
+		let at = archive.unsigned(a, 0)
+		if _f(a)&&ecs_world.has(n.strain, e) { ecs_world.put(n.strain, e, parts.no_strain()) }
+		archive.flag(o, nw.mended(n, e, key, at))
+	} else if what==6 {
+		ecs_world.destroy(n.w, archive.entity(a, ecs.nobody()))
+	} else if what==7 {
+		if let w = skies.weather_at(n, _three(a, z)) {
+			for i in 0..10 { archive.number(o, w.numbers[i]) }
+			_three_out(o, w.wind)
+		}
+	} else if what==8 {
+		_felt(l, _three(a, z))
+	} else if what==9 {
+		if let s = nw.snow_of(n, archive.entity(a, ecs.nobody())) {
+			for v in [s.water, s.depth, s.density, s.melted] { archive.number(o, v) }
+			archive.unsigned(o, s.tick)
+			archive.unsigned(o, s.own_tick)
+		}
+	} else if what==10||what==11 {
+		let w = ecs_world.world()
+		let e = ecs_world.create(w.entities)
+		let m = parts.nature(w, z)
+		let k = l.kept
+		_load(m, k, a)?
+		if what==10 {
+			archive.entity(o, skies.add_bank(n, m.bank.data[0])?)
+		} else {
+			let v: parts.Vortex? = ecs_world.has(m.vortex, e) ? m.vortex.data[0] : none
+			archive.entity(o, tornadoes.spawn(n, m.storm.data[0], m.track.data[0], m.ways.data[0], v))
+		}
+	} else if what==12 {
+		archive.wide(o, nw.awake_cells(n), 8)
+	} else if what==13 {
+		_three_out(o, skies.wind_without_storms(n, skies.fields(n), _three(a, z)))
+	} else if what==14 {
+		let x = archive.number(a, z)
+		archive.number(o, tornadoes.scar_at(n, x, archive.number(a, z)))
+	} else if what==15 {
+		archive.flag(o, nw.sound_snow(n, n.snow_rules))
+	} else if what==16 {
+		let water = archive.number(a, z)
+		nw.write_all_snow(n, water, archive.number(a, z))?
+	} else if what==17 {
+		_index_op(l, a)?
+	} else { fail("op") }
+	return 0
+}
+
+fn _deaf(a, b: int, c, d: str) { }
+fn _book[T: real.Real](text: str, z: T) -> rules_doc.Book[T] {
+	let d = doc.open(data.bytes_of(text)) ?? doc.Doc { text: [], plain: [], rows: [] }
+	return rules_doc.Book { doc: d, one: z, hears: false, tell: _deaf, given: len(d.rows) }
+}
+
+fn _run[T: real.Real](bytes: [u8], z: T, out: archive.Archive) -> int! {
+	let a = archive.reader(bytes)
+	let w = ecs_world.world()
+	let n = parts.nature(w, z)
+	let by_map = _f(a)
+	let plan = by_map ? archive.text(a, "") : ""
+	let given = by_map ? nw.options(z) : _options(a, z)
+	let rate = _w(a)
+	let m = by_map ? maps.install(n, _book(plan, z), rate, (x, k) => _depth(z, x, k), list => _tracked(n, list))? : _plain(n, given, rate)?
+	if !m.there {
+		archive.text(out, "nothing")
+		return 0
+	}
+	let o = m.options
+	let places: ecs_world.Pool[Spot] = ecs_world.member(w)
+	let l = Lab { n, kept: nw.kept(o), places, out, hurts: [0] }
+	_save(l)
+	let last = [ecs.nobody()]
+	let end = _s(a)
+	while last[0].index<end { last[0] = ecs_world.create(w.entities) }
+	ecs_world.destroy(w, last[0])
+	_load(n, l.kept, a)?
+	saves.pool(a, w, l.places, Spot { x: 0, y: 0, z: 0 }, (e, c) => _spot(a, c))
+	let host = tornadoes.Host {
+		seconds: real.ratio(z, 1, max(long(1), rate)), things: () => slice(l.places.owner, 0, len(l.places.owner)), place: e => _place(l, e),
+		move: (e, p) => _move(l, e, p), harms: true, hurt: (e, amount, by) => _hurt(l, e, amount, by), depth: (x, k) => _depth(z, x, k)
+	}
+	for _ in 0.._s(a) {
+		let step = _w(a)
+		for _ in 0.._s(a) { _op(l, a)? }
+		maps.tick(n, m, host, rate, step)?
+		ecs_world.flush(w)
+		_save(l)
+	}
+	if !a.ok||a.at!=len(bytes) { fail("lab: data") }
+	return 0
+}
+
+fn _tracked[T: real.Real](n: parts.Nature[T], list: [maps.Field]) {
+	for f in list { maps.spawn_field(n, f) }
+}
+fn _plain[T: real.Real](n: parts.Nature[T], o: nw.Options[T], rate: long) -> maps.Installed[T]! {
+	nw.begin(n, o, rate)?
+	let fires: [climate_files.Fire[T]] = []
+	return maps.Installed { there: true, options: o, fires, fields: [], tracked: false }
+}
+
+fn _index_op[T: real.Real](l: Lab[T], a: archive.Archive) -> int! {
+	let n = l.n
+	let o = l.out
+	let side = _s(a)
+	let each = _w(a)
+	let x = indices.index(n, indices.Settings { side, each, all: _w(a) })?
+	archive.wide(o, indices.filled(x), 8)
+	archive.wide(o, indices.everywhere(x), 4)
+	for _ in 0.._s(a) {
+		let p = _three(a, n.zero)
+		archive.wide(o, indices.candidates(x, p), 4)
+		_three_out(o, indices.wind_without_storms(x, p))
+		if let f = indices.felt(x, p) { _felt_out(o, f) }
+	}
+	for _ in 0.._s(a) {
+		let x0 = _s(a)
+		let z0 = _s(a)
+		let wide = _s(a)
+		let deep = _s(a)
+		let step = _s(a)
+		let v = pictures.ClimateView { x: x0, z: z0, wide, deep, step, layer: _s(a) }
+		_picture(o, indices.picture_of(n, v))
+		_picture(o, indices.picture_in(x, v))
+	}
+	return 0
+}
+fn _picture(o: archive.Archive, given: indices.Picture?) {
+	archive.flag(o, given!=none)
+	if let p = given {
+		archive.signed(o, p.wide, 4)
+		archive.signed(o, p.high, 4)
+		archive.unsigned(o, p.tick)
+		for i in 0..len(p.values) {
+			archive.wide(o, p.values[i], 8)
+			archive.wide(o, p.there[i], 1)
+		}
+		archive.wide(o, p.range.low, 8)
+		archive.wide(o, p.range.high, 8)
+		archive.signed(o, p.range.count, 4)
+	}
+}
+
+fn _all[T: real.Real](bytes: [u8], z: T) -> [u8] {
+	let out = archive.writer()
+	match _run(bytes, z, out) {
+		ok(v) => { return out.data }
+		err(e) => {
+			let only = archive.writer()
+			archive.text(only, "error: "+str(e))
+			return only.data
+		}
+	}
+	return out.data
+}
+@export(nemi_fdg_lab_world) fn lab_world(bytes: [u8]) -> [u8] = _all(bytes, real.Fix { raw: 0 })
+@export(nemi_fdg_lab_world_float) fn lab_world_float(bytes: [u8]) -> [u8] = _all(bytes, real.Float { v: 0.0 })

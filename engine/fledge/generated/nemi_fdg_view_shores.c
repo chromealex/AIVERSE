@@ -468,9 +468,9 @@ static inline S_vec3 f_shader_fn_max_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static inline S_vec3 f_shader_fn_cross_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static tn_arr * f_shader_fill_vec3(int32_t v0, S_vec3 v1);
 static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
-struct c_mesh_reduce_956 { int64_t a_372; S_view_shore_mesh__Pile * *o_372; };
-static void w_mesh_reduce_862(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_956 *c = c_;
+struct c_mesh_reduce_955 { int64_t a_372; S_view_shore_mesh__Pile * *o_372; };
+static void w_mesh_reduce_861(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_955 *c = c_;
 int64_t a_372 = c->a_372; S_view_shore_mesh__Pile * *o_372 = c->o_372;
 int32_t v6;
 for (int64_t i_372 = lo; i_372 < hi; i_372++) {
@@ -1619,8 +1619,8 @@ tn_arr *t_18 = tn_arr_new(n_18, 8, 16861102218);
 tn_arr *t_18 = tn_arr_new(n_18, 4, 16861102218);
 #endif
 S_view_shore_mesh__Pile * *o_18 = t_18->p;
-struct c_mesh_reduce_956 c_mesh_reduce_956 = { a_18, o_18 };
-if (tn_par(w_mesh_reduce_862, &c_mesh_reduce_956, sizeof c_mesh_reduce_956, n_18, 72, 0)) {
+struct c_mesh_reduce_955 c_mesh_reduce_955 = { a_18, o_18 };
+if (tn_par(w_mesh_reduce_861, &c_mesh_reduce_955, sizeof c_mesh_reduce_955, n_18, 72, 0)) {
 } else {
 for (int64_t i_18 = 0; i_18 < n_18; i_18++) {
 v6 = a_18 + i_18;

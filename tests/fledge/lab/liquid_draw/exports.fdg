@@ -1,0 +1,51 @@
+use gpu
+use liquid
+use liquid_draw
+use liquid_hold
+use real
+use vectors
+
+fn _lab(door: ptr, texts: [str], w: [long], f, at: [f32], material: [u32], turn: fn(int) -> int, say: fn(str) -> bool) {
+	let g = gpu.Gpu { door }
+	let s = liquid_draw.surface()
+	for round_ in 0..1000000 {
+		let what = turn(round_)
+		if what==0 { break }
+		if what==1 {
+			w[0] = liquid_draw.open(s, g, texts) ? 1 : 0
+		} else if what==2 {
+			w[0] = liquid_draw.upload(s, at[..4*int(w[1])], material[..int(w[1])]) ? 1 : 0
+		} else if what==3 {
+			let c = liquid_draw.Camera { view: f[..16], projection: f[16..32], width: int(w[1]), height: int(w[2]), from_zero: w[3]!=0, light: vectors.vec(f[32], f[33], f[34]), ambient: f[35] }
+			var mesh: liquid_draw.Mesh? = none
+			if w[4]!=0 { mesh = liquid_draw.Mesh { vertices: int(w[5]), order: int(w[6]), indices: w[7], count: int(w[4]) } }
+			w[0] = liquid_draw.prepare(s, c, mesh) ? 1 : 0
+		} else if what==4 {
+			liquid_draw.composite(s, int(w[1]), int(w[2]), w[3]!=0)
+		} else if what==5 {
+			let i = int(w[1])
+			s.looks[i] = w[2]<5 ? liquid_draw.preset(int(w[2])) : liquid_draw.Look { colour: vectors.vec(f[0], f[1], f[2]), opacity: f[3], glow: f[4], hot: f[5], cold: f[6], absorption: f[7] }
+			s.radius = f[8]
+			s.bend = f[9]
+			s.thickness = liquid_draw.thickness_scale(f[10], f[11])
+			s.divisor = int(w[3])
+			s.boxes = f[12..12+6*int(w[4])]
+			s.circles = f[72..72+4*int(w[5])]
+		} else {
+			liquid_draw.close(s)
+		}
+		w[8] = s.count
+		w[9] = s.sent
+		w[10] = liquid_draw.front(s)
+		w[11] = liquid_draw.thick(s)
+		say(s.error)
+	}
+	liquid_draw.close(s)
+}
+@export(nemi_fdg_lab_show) fn lab_show(door: ptr, texts: [str], w: [long], f, at: [f32], material: [u32], turn: fn(int) -> int, say: fn(str) -> bool) { _lab(door, texts, w, f, at, material, turn, say) }
+fn _seen[T: real.Real](setup: [T], counts: [int], place, warmth: [T], out: [f32]) {
+	let got = liquid_draw.places(liquid.setup(setup, counts), liquid_hold.Rows { place, speed: place, material: [], heat: warmth, twist: [] })
+	for i in 0..len(got) { out[i] = got[i] }
+}
+@export(nemi_fdg_lab_seen) fn lab_seen(setup: [real.Fix], counts: [int], place, warmth: [real.Fix], out: [f32]) { _seen(setup, counts, place, warmth, out) }
+@export(nemi_fdg_lab_seen_float) fn lab_seen_float(setup: [real.Float], counts: [int], place, warmth: [real.Float], out: [f32]) { _seen(setup, counts, place, warmth, out) }

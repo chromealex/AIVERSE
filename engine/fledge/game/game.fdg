@@ -1,6 +1,7 @@
 use ecs_world
 use ground_world
 use heat_world
+use liquid_world
 use nature_parts
 use compute_choice
 use game/ability_data
@@ -52,7 +53,10 @@ use game/mech
 use game/mob_behaviour
 use game/modes_data
 use game/native
+use game/nereid_buoyancy_systems
+use game/nereid_interactions
 use game/nereid_sphere_water
+use game/nereid_water
 use game/num
 use game/object_deformation
 use game/orca_gpu_batch
@@ -256,6 +260,19 @@ fn _leave(g: Game, index: int) {
 	pools.drop(g.vehicle_occupant, e)
 	pools.drop(g.vehicle_signals, e)
 	pools.drop(g.veteran, e)
+	pools.drop(g.water_body, e)
+	pools.drop(g.water_probe, e)
+	pools.drop(g.water_contact, e)
+	pools.drop(g.water_buoyancy, e)
+	pools.drop(g.water_velocity, e)
+	pools.drop(g.water_force, e)
+	pools.drop(g.water_interaction, e)
+	pools.drop(g.water_interaction_state, e)
+	pools.drop(g.water_interaction_output, e)
+	pools.drop(g.water_wake_direction, e)
+	pools.drop(g.water_sphere_contact, e)
+	pools.drop(g.water_sphere_state, e)
+	pools.drop(g.water_drifter, e)
 	pools.drop(g.water_sphere_component, e)
 	pools.drop(g.water_sphere_waves_component, e)
 	pools.drop(g.weathering, e)
@@ -267,6 +284,7 @@ struct Game {
 	world: ecs_world.World // also of the modules that keep their own components (nature_world.fdg, heat_world.fdg); `living` is its entities
 	living: ecs_world.Entities
 	heat: heat_world.Heat[num.Num]? // of a map with "heat"
+	liquids: liquid_world.Liquids[num.Num]? // of a map with "liqua"
 	nature: nature_parts.Nature[num.Num]? // of a map with "physis"
 	soft_ground: ground_world.Ground[num.Num]? // of a map with "ground"
 	// The casts of encounters have numbers of their own.
@@ -412,6 +430,19 @@ struct Game {
 	vehicle_occupant: pools.Pool[vehicles.VehicleOccupant]
 	vehicle_signals: pools.Pool[service_state.VehicleSignals]
 	veteran: pools.Pool[mech.Veteran]
+	water_body: pools.Pool[nereid_water.WaterBodyComponent]
+	water_probe: pools.Pool[nereid_water.WaterProbeComponent]
+	water_contact: pools.Pool[nereid_water.WaterContactComponent]
+	water_buoyancy: pools.Pool[nereid_buoyancy_systems.WaterBuoyancyComponent]
+	water_velocity: pools.Pool[nereid_buoyancy_systems.WaterVelocityInputComponent]
+	water_force: pools.Pool[nereid_buoyancy_systems.WaterForceComponent]
+	water_interaction: pools.Pool[nereid_interactions.WaterInteractionComponent]
+	water_interaction_state: pools.Pool[nereid_interactions.WaterInteractionStateComponent]
+	water_interaction_output: pools.Pool[nereid_interactions.WaterInteractionOutputComponent]
+	water_wake_direction: pools.Pool[nereid_interactions.WaterWakeDirectionComponent]
+	water_sphere_contact: pools.Pool[nereid_sphere_water.WaterSphereContactComponent]
+	water_sphere_state: pools.Pool[nereid_interactions.WaterInteractionStateComponent]
+	water_drifter: pools.Pool[nereid_sphere_water.WaterDrifterComponent]
 	water_sphere_component: pools.Pool[nereid_sphere_water.WaterSphereComponent]
 	water_sphere_waves_component: pools.Pool[nereid_sphere_water.WaterSphereWavesComponent]
 	weathering: pools.Pool[components.Weathering]
@@ -483,6 +514,7 @@ fn _empty(world: ecs_world.World) -> Game {
 		world: world,
 		living: world.entities,
 		heat: none,
+		liquids: none,
 		nature: none,
 		soft_ground: none,
 		casting: pools.new_living(),
@@ -626,6 +658,19 @@ fn _empty(world: ecs_world.World) -> Game {
 		vehicle_occupant: pools.pool(() => vehicles.new_vehicle_occupant()),
 		vehicle_signals: pools.pool(() => service_state.new_vehicle_signals()),
 		veteran: pools.pool(() => mech.new_veteran()),
+		water_body: pools.pool(() => nereid_water.new_water_body()),
+		water_probe: pools.pool(() => nereid_water.new_water_probe()),
+		water_contact: pools.pool(() => nereid_water.new_water_contact()),
+		water_buoyancy: pools.pool(() => nereid_buoyancy_systems.new_water_buoyancy_component()),
+		water_velocity: pools.pool(() => nereid_buoyancy_systems.new_water_velocity()),
+		water_force: pools.pool(() => nereid_buoyancy_systems.new_water_force()),
+		water_interaction: pools.pool(() => nereid_interactions.new_water_interaction_component()),
+		water_interaction_state: pools.pool(() => nereid_interactions.new_interaction_state()),
+		water_interaction_output: pools.pool(() => nereid_interactions.new_interaction_output()),
+		water_wake_direction: pools.pool(() => nereid_interactions.new_wake_direction()),
+		water_sphere_contact: pools.pool(() => nereid_sphere_water.new_water_sphere_contact()),
+		water_sphere_state: pools.pool(() => nereid_interactions.new_interaction_state()),
+		water_drifter: pools.pool(() => nereid_sphere_water.new_water_drifter()),
 		water_sphere_component: pools.pool(() => nereid_sphere_water.new_water_sphere_component()),
 		water_sphere_waves_component: pools.pool(() => nereid_sphere_water.new_water_sphere_waves_component()),
 		weathering: pools.pool(() => components.new_weathering()),

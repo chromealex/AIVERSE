@@ -71,7 +71,15 @@ struct Judgement {
 }
 
 // Decides a match again from its commands. It runs in a thread of its own.
-struct Judge { decide: fn(Case) -> Judgement }
+// The server asks again and again, with no wait: `begin` starts the work, `ready` tells what came out once it is known (and may do a small part of the
+// work itself, as game/match_judge.fdg does), `stop` ends it when the server closes. judge_thread.fdg makes one that works in its own thread.
+// This file starts no thread itself: a program with `spawn` has all code that a function value can reach checked for data races, here a whole game.
+struct Judge { begin: fn(Case) -> Judging }
+
+struct Judging {
+	ready: fn() -> Judgement?
+	stop: fn()
+}
 
 struct Ticket {
 	outside: str // the match
@@ -328,10 +336,9 @@ fn replay_file(t: Told, module, rules, map_path, build: str) -> [u8] {
 
 // ---- the server
 
-struct _Judging {
+struct _Asked {
 	id: long
-	task: task[Judgement]
-	done: atomic
+	work: Judging
 }
 
 struct _Call { call: fn(match_server.ServerOp, long, long, ptr) -> long }
@@ -341,7 +348,7 @@ struct Server {
 	object: [_Call] // one
 	conns: {long: net_conn.Conn}
 	machines: {long: Machine} // by room
-	judging: [_Judging]
+	judging: [_Asked]
 	reports: [Report]
 	replay: str // the last one
 	safe: net_udp.Door?
@@ -406,7 +413,7 @@ fn ask(s: Server, op: match_server.ServerOp, x: long) -> long {
 
 // Ends all connections and keeps the ratings.
 fn close(s: Server) {
-	for j in s.judging { wait(j.task) }
+	for j in s.judging { j.work.stop() }
 	s.judging = []
 	ask(s, match_server.ServerOp.SAVE, 0)
 	for id in keys(s.conns) { s.conns[id].close() }
@@ -639,20 +646,12 @@ fn _write(folder, path: str, file: [u8]) -> ! {
 	fs.write(path, str(file))?
 }
 
-// ---- the judge: a long match takes seconds, so it never runs in the thread of the network
-
-fn _decide(j: Judge, c: Case, done: atomic) -> Judgement {
-	let r = j.decide(c)
-	atomic_set(done, 1)
-	return r
-}
+// ---- the judge: a long match takes seconds, so nobody waits for it here
 
 fn _judge(s: Server, id: long, t: Told) {
 	if let j = s.settings.judge {
-		let done = atomic(0)
 		let c = Case { game: t.game, map_file: t.map_file, sum: t.data_sum, seed: t.seed, ticks: t.ticks, delay: t.delay, end: t.end, commands: t.commands, count: t.count, sums: t.sums }
-		let run: fn(Case, atomic) -> Judgement = (c, done) => _decide(j, c, done)
-		push(s.judging, _Judging { id, task: spawn run(c, done), done })
+		push(s.judging, _Asked { id, work: j.begin(c) })
 	}
 }
 
@@ -660,8 +659,7 @@ fn _verdict(s: Server, id: long) -> long {
 	var r = Judgement { good: false, result: 0, tick: 0, sum: 0, differs: 0, error: "" }
 	for i in 0..len(s.judging) {
 		if s.judging[i].id!=id { continue }
-		if atomic_get(s.judging[i].done)==0 { return 0 }
-		r = wait(s.judging[i].task)
+		if let done = s.judging[i].work.ready() { r = done } else { return 0 }
 		remove(s.judging, i)
 		break
 	}

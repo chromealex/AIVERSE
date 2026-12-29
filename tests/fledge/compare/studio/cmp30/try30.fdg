@@ -1,0 +1,179 @@
+use json
+use json_values as js
+use live_session as live
+use markup_captures as captures
+use markup_object_change as change
+use markup_reviews as reviews
+
+fn _t(v: json.Value, k: str) -> str = js.text(json.get(v, k), "")
+fn _i(v: json.Value, k: str) -> int = int(js.number(json.get(v, k), 0.0))
+fn _u(v: json.Value, k: str) -> u64 = change._number(_t(v, k))??0
+fn _b(v: json.Value, k: str) -> bool = js.truth(json.get(v, k))
+fn _list(v: json.Value) -> [json.Value] {
+	return match v {
+		Arr(a) => a
+		_ => []
+	}
+}
+fn _f(v: json.Value, k: str) -> [u64] = map(_list(json.get(v, k)), x => u64(js.number(x, 0.0)))
+fn _fl(v: json.Value, k: str) -> [f32] = map(_list(json.get(v, k)), x => f32(js.number(x, 0.0)))
+fn _strs(v: json.Value, k: str) -> [str] = map(_list(json.get(v, k)), x => js.text(x, ""))
+fn _none(v: json.Value, k: str) -> f64 {
+	let x = js.number(json.get(v, k), 0.0)
+	return x==-99.0 ? 1.0e308*10.0 : x
+}
+
+@export(try30_reviews) fn run(script: str) -> str! {
+	let out: [str] = []
+	let g = reviews.gate([1, 1, 4, 4])
+	var gate = g
+	let d = reviews.delivery()
+	let q = reviews.questions()
+	let r = reviews.rechecks()
+	let w = reviews.Reviewed[str] { review: none }
+	var roster = captures.roster()
+	var read = captures.read([1, 1, 4, 4], 1)
+	var doc = captures.Document { project: "p", path: "m", history: "h", epoch: 1, revision: 1 }
+	var scene = captures.scene_read(doc, 4, 4)
+	for v in _list(json.parse(script)?) {
+		let op = _t(v, "op")
+		let f = _f(v, "f")
+		let view = long(_i(v, "view"))
+		let on = _b(v, "on")
+		let a = _t(v, "a")
+		let b = _t(v, "b")
+		let c = _t(v, "c")
+		let e = _t(v, "e")
+		let s = _t(v, "s")
+		let now = _none(v, "now")
+		let lives: fn(str) -> bool = id => len(id)%3!=0
+		if op=="draft" {
+			if let x = reviews.draft(f, json.get(v, "p")) {
+				var line = "draft "+x.comment+"|"+join(x.hidden.words, ",")+"|"+join(map(x.hidden.boxes, z => str(long(f64(z)*1000000000.0))), ",")
+				var at = 0
+				for i in 0..len(x.marks.tools) {
+					line += $"|{x.marks.tools[i]} {x.marks.notes[i]} "+join(map(x.marks.points[at..at+2*x.marks.counts[i]], z => str(long(f64(z)*1000000000.0))), ",")
+					at += 2*x.marks.counts[i]
+				}
+				push(out, line)
+			} else z { push(out, "!"+z) }
+		} else if op=="gate" { gate = reviews.gate(f) } else if op=="offer" {
+			let o = _i(v, "over")
+			push(out, str(reviews.offer(gate, _u(v, "thing"), _u(v, "pixels"), o==2 ? none : o==1, on)))
+			push(out, join(gate.refs, ","))
+		} else if op=="permits" { push(out, str(reviews.permits(gate, f, a))) } else if op=="decimal" { push(out, str(reviews.is_decimal(a))+str(reviews.is_still(a, b))) } else if op=="deliver" { push(out, str(reviews.deliver(d, view, a, f))) } else if op=="delivered" { push(out, str(reviews.is_delivered(d, view, a, f))) } else if op=="issue" {
+			push(out, str(reviews.issue(w, s, reviews.Binding { project: a, lease: b, preview: c, frame: f, tick: _u(v, "tick") }, e, "d")))
+		} else if op=="take" {
+			let x = reviews.Binding { project: a, lease: b, preview: c, frame: f, tick: _u(v, "tick") }
+			if on { push(out, str(reviews.is_there(w, s, x))) } else if let y = reviews.take(w, s, x) { push(out, y.id+y.request+y.draft) } else { push(out, "none") }
+		} else if op=="prompt" { push(out, reviews.prompt(a, b, c, on)??"none") } else if op=="ask" { push(out, reviews.ask(q, view, a, b, c)??"none") } else if op=="asked" { push(out, str(reviews.is_asked(q, view, a, b, e, c))) } else if op=="answer" { push(out, str(reviews.answer(q, view, a, b, e, c))) } else if op=="retire" {
+			reviews.retire(q, view)
+			reviews.retire_recheck(r, view)
+		} else if op=="arm" { push(out, str(reviews.arm(r, view, a, b, c, s, now))) } else if op=="cancel" { reviews.cancel_capture(r, s) } else if op=="protects" { push(out, str(reviews.protects(r, a, c, now))) } else if op=="begin" { push(out, str(reviews.begin_capture(r, view, on, a, s, e, now))) } else if op=="show" { push(out, str(reviews.show(r, view, on, a, s, e, b, f, now))) } else if op=="retake" {
+			if let x = reviews.take_recheck(r, view, on, a, s, e, b, f, now) { push(out, x.project+x.feedback+x.run+x.surface+str(x.owner)) } else { push(out, "none") }
+		} else if op=="read" { read = captures.read(f, _u(v, "tick")) } else if op=="finish" { captures.finish(read, _u(v, "serial"), _i(v, "w"), _i(v, "h"), array(_i(v, "n"), 3)) } else if op=="taken" {
+			if let x = captures.take(read, _u(v, "epoch"), _u(v, "tick"), on) { push(out, $"{x.frame[1]} {x.tick} {len(x.rgba)}") } else { push(out, "none") }
+			push(out, str(read.done))
+		} else if op=="things" {
+			let x = captures.chosen(_strs(v, "ids"), lives)
+			push(out, join(x.ids, ",")+str(x.omitted))
+			for id in _strs(v, "ids") { push(out, str(captures.number_of(roster, id, lives))) }
+			push(out, captures.thing_of(roster, _u(v, "thing"))??"none")
+		} else if op=="live" {
+			let all: [captures.Owned] = []
+			for x in _list(json.get(v, "all")) { push(all, captures.Owned { world: _u(x, "w"), entity: _u(x, "e") }) }
+			push(out, str(captures.owners_live(f, _f(v, "g"), _u(v, "world"), all, (i, n) => i+n!=7)))
+		} else {
+			let now_doc = captures.Document { project: a, path: b, history: c, epoch: _u(v, "epoch"), revision: _u(v, "tick") }
+			if op=="scene" {
+				doc = now_doc
+				scene = captures.scene_read(doc, _i(v, "w"), _i(v, "h"))
+			} else if op=="drawn" {
+				let m = _fl(v, "cam")
+				push(out, str(captures.begin(scene, now_doc, _u(v, "serial"), _i(v, "w"), _i(v, "h"), captures.Camera { eye: m[0..3], target: m[3..6], fov: m[6], near: m[7], far: m[8], ortho: on }, roster)))
+				roster = captures.roster()
+			} else if op=="came" { captures.finish_scene(scene, _i(v, "w"), _i(v, "h"), array(_i(v, "n"), 3)) } else {
+				if let x = captures.take_scene(scene, now_doc) { push(out, $"{x.picture.frame[0]} {x.picture.frame[1]} {x.camera.ortho} {len(x.owners.ids)} {len(x.picture.rgba)}") } else { push(out, "none") }
+			}
+		}
+	}
+	return join(out, "\n")
+}
+
+struct _Toy {
+	digest, commands: u64
+	known: bool
+	poll, publish, rollback, adds, back: int
+	log: str
+	bytes: int
+}
+
+fn _poll(t: _Toy) -> int = t.poll
+fn _publish(t: _Toy) -> int {
+	t.log += "p"
+	if t.publish!=1 {
+		t.commands += u64(t.adds)
+		t.digest += 1
+	}
+	return t.publish
+}
+fn _rollback(t: _Toy) -> int {
+	t.log += "r"
+	if t.rollback!=1 {
+		t.commands -= u64(t.adds)
+		t.digest -= u64(t.back)
+	}
+	return t.rollback
+}
+fn _begin(t: _Toy, o: live.Offer, d: [u8]) -> live.Change? {
+	t.log += $"[{o.target} {o.kind} {len(d)} {o.revision}]"
+	if len(d)==3 { return none }
+	return live.Change { poll: () => _poll(t), publish: () => _publish(t), rollback: () => _rollback(t), release: live._nothing }
+}
+fn _random(t: _Toy, n: int) -> [u8] {
+	t.bytes += 1
+	let out: [u8] = array(n, 0)
+	for i in 0..n { out[i] = (t.bytes>>(8*min(i, 3)))&255 }
+	return out
+}
+
+@export(try30_change) fn changes(script: str) -> str! {
+	let out: [str] = []
+	let t = _Toy { digest: 100, commands: 5, known: true, poll: 1, publish: 0, rollback: 0, adds: 1, back: 1, log: "", bytes: 0 }
+	let w = change.work(n => _random(t, n), () => t.known ? change.Stamp { digest: t.digest, commands: t.commands } : none)
+	let owner = live.Owner { supports: (k, target) => k==live.OBJECT&&target!="entity:9:0", prepare: (o, d) => _begin(t, o, d) }
+	var id = ""
+	var receipt: change.Receipt? = none
+	for v in _list(json.parse(script)?) {
+		let op = _t(v, "op")
+		let f = _f(v, "f")
+		let b = live.Barrier { scope: live.Scope { build: join(array(40, "a"), ""), project: join(array(64, "b"), ""), session: join(array(32, _t(v, "session")), ""), epoch: _u(v, "epoch") }, tick: _u(v, "tick"), own: _b(v, "own"), paused: _b(v, "paused"), free: _b(v, "free") }
+		let mine = _b(v, "mine") ? id : "0123"
+		var r = -1
+		if op=="toy" {
+			t.known = _b(v, "own")
+			t.poll = _i(v, "poll")
+			t.publish = _i(v, "publish")
+			t.rollback = _i(v, "rollback")
+			t.adds = _i(v, "adds")
+			t.back = _i(v, "back")
+			t.digest += u64(_i(v, "digest"))
+			if _b(v, "last") { t.commands = change._LAST }
+			if _b(v, "first") { t.commands = 5 }
+		} else if op=="open" { r = change.open(w, b, f) } else if op=="stage" {
+			let g = reviews.gate(_f(v, "g"))
+			for x in ["7", "9", "30064771079"] { reviews.offer(g, change._number(x)??0, 4, false, true) }
+			r = change.stage(w, b, f, g, _t(v, "thing"), array(_i(v, "n"), 5), owner)
+			if r==live.OK { id = w.id }
+		} else if op=="preview" { r = change.preview(w, b, mine, f) } else if op=="drawn" {
+			let x = change.drawn(w, b, f)
+			r = x.result
+			if x.receipt!=none { receipt = x.receipt }
+		} else if op=="read" { if let x = receipt { r = change.read(w, b, x, f) } } else if op=="accept" { r = change.accept(w, b, mine, f) } else if op=="rollback" { r = change.rollback(w, b, mine) } else if op=="discard" { r = change.discard(w, b, mine) } else if op=="close" { r = change.close(w, b) } else { change.owner_is_new(w) }
+		var line = $"{op} {r} {change.may_resume(w)} {w.taken_back} {change.phase(w)} {t.log}"
+		if let o = w.outcome { line += $" outcome {o.kind} {o.id==id} {o.before_frame[1]} {o.frame[1]} {o.before.commands} {o.after.commands} {o.before.digest} {o.after.digest} {o.tick} {change.outcome_good(o)}" }
+		push(out, line)
+		t.log = ""
+	}
+	return join(out, "\n")
+}

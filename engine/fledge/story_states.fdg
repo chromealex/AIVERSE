@@ -1,0 +1,82 @@
+// Where a small story is (StoryState of engine/mechanics/Narrative.h): its place, the facts, how often each place was seen. The rules are small_stories.fdg.
+//
+// GPU-TWIN: exempt. One choice of a player at a time.
+use archive
+use keyed
+use small_stories as tales
+use state_saves
+
+struct StoryState {
+	place: long // 0: over
+	facts, visits: keyed.Table
+	last: u64 // the number of the last choice
+	over: bool
+}
+
+fn new_state() -> StoryState = StoryState { place: 0, facts: keyed.empty(), visits: keyed.empty(), last: 0, over: false }
+
+fn begin(t: tales.Tale, place: long, facts: keyed.Table) -> StoryState? {
+	if !tales.may_begin(t, place, facts.a) { return none }
+	let s = new_state()
+	s.place = place
+	s.facts = keyed.twin(facts)
+	keyed.put(s.visits, place, 0, 1)
+	return s
+}
+
+fn choices(t: tales.Tale, s: StoryState) -> [long] = s.over ? [] : tales.choices(t, s.place, s.facts)
+
+// Commands have numbers that rise, so none counts twice.
+fn choose(t: tales.Tale, s: StoryState, id: long, command: u64) -> bool {
+	if s.over||command<=s.last { return false }
+	let facts = keyed.twin(s.facts)
+	let visits = keyed.twin(s.visits)
+	let next = tales.choose(t, s.place, id, facts, visits)
+	if next<0 { return false }
+	s.place = next
+	s.over = next==0
+	s.last = command
+	s.facts = facts
+	s.visits = visits
+	return true
+}
+
+const STORY = 7 // kind of the save
+
+fn sound(s: StoryState) -> bool =
+	s.place>=0&&len(s.facts.a)<=10000&&len(s.visits.a)<=10000&&(!s.over||s.place==0)&&all(s.facts.a, k => k>0)&&all(s.visits.a, k => k>0)&&all(s.visits.v, n => n>=1)
+
+fn _table(a: archive.Archive, t: keyed.Table) {
+	let rows: [long] = []
+	for i in 0..len(t.a) {
+		push(rows, t.a[i])
+		push(rows, t.v[i])
+	}
+	state_saves.rows(a, rows, [8, 8], true)
+	if a.writing { return }
+	for i in 0..len(rows)/2 { keyed.put(t, rows[2*i], 0, rows[2*i+1]) }
+}
+
+fn _go(a: archive.Archive, s: StoryState) {
+	s.place = archive.wide(a, s.place, 8)
+	_table(a, s.facts)
+	_table(a, s.visits)
+	s.last = archive.unsigned(a, s.last)
+	s.over = archive.flag(a, s.over)
+}
+
+fn save(s: StoryState) -> [u8] = state_saves.save(STORY, s, sound, _go)
+fn load(data: [u8]) -> StoryState? = state_saves.load(STORY, data, new_state(), sound, _go)
+
+test "a story ends and is kept" {
+	let t = tales.Tale {
+		places: [tales.TalePlace { key: 1, id: 1, choices: 1, text: true }]
+		choices: [tales.TaleChoice { id: 5, next: 0, conditions: 0, changes: 1, text: true }]
+		facts: [tales.TaleFact { key: 7, low: 4, high: 4, adds: true }]
+	}
+	assert begin(t, 2, keyed.empty())==none
+	let s = begin(t, 1, keyed.empty())??new_state()
+	assert choices(t, s)[0]==5&&!choose(t, s, 5, 0)&&choose(t, s, 5, 1)&&s.over&&!choose(t, s, 5, 2)
+	let again = load(save(s))??new_state()
+	assert again.over&&keyed.value_or(again.facts, 7, 0, 0)==4&&len(choices(t, again))==0
+}

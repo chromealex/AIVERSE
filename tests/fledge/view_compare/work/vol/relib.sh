@@ -1,0 +1,2 @@
+cd @WORK@; F=@FLEDGE@ python3 mini.py && cd vol && gcc -O3 -DNDEBUG -std=gnu11 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -c ../mini/nemi_fdg.c -o o/fdg_gcc.o
+for t in cost doc; do X="o/cost.o o/cost_old.o o/cost_new.o o/doc_new.o"; [ $t = doc ] && X="o/doc.o o/doc_old.o o/doc_new.o"; g++ -Wl,--unresolved-symbols=ignore-all $X o/gg_gcc.o o/ev_gcc.o o/fdg_gcc.o ../gr/eg.o ../gr/pa.o $(ls ../so/n_*.o | grep -vE "Particle|Render") ../so/crc.o -lm -lpthread -o $t 2>&1 | grep multiple; done

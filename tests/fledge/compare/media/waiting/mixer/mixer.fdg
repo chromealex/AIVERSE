@@ -1,0 +1,1447 @@
+// The mixer of the audio thread (engine/audio/AudioMixer.h): voices, places in space, effects of distance, music with layers,
+// ducking and the limiter. The caller keeps all rows, the samples and the decoders; nothing here takes memory.
+// GPU-TWIN: exempt — at most some dozens of voices for each block of 5 ms, each with a running filter; a trip to the GPU is longer.
+// SIMD: the limiter and steady music; filters, fades and resampling need the frame before.
+use math
+use simd
+use sound_space
+
+extern fn fmod(x: f64, y: f64) -> f64
+
+const OPEN: f32 = 20000.0 // the low-pass that lets everything through, for the air
+const STEAL: f32 = 0.006  // seconds in which a voice goes that lost its place
+const GROUPS = 4
+
+// Rolloff
+const INVERSE = 0
+const LINEAR = 1
+const EXPONENTIAL = 2
+
+// Steal
+const OLDEST = 0
+const FARTHEST = 1
+const QUIETEST = 2
+const NONE = 3
+
+// the two halves of a sound with a distant variant
+const SINGLE = 0
+const NEAR = 1
+const FAR = 2
+
+// Quantize
+const NOW = 0
+const BEAT = 1
+const BAR = 2
+
+const MUSIC = 3 // the bus
+
+value struct MixEar {
+	at: sound_space.SoundSpot
+	ahead: sound_space.SoundSpot
+	up: sound_space.SoundSpot
+	hearing: f32
+}
+
+value struct MixAir {
+	cutoff: f32
+	rear: f32
+	sound: f32 // speed
+	size: f32
+	damping: f32
+	wet: f32
+	send_near: f32 // sent to the reverb at the least and the most distance
+	send_far: f32
+	doppler: f32
+	reverb: bool
+	binaural: bool
+}
+
+value struct MixDistance {
+	least: f32
+	most: f32
+	rolloff: f32
+	air: f32
+	reverb: f32
+	model: int
+}
+
+// How a source sounds at the ear.
+value struct MixPlaced {
+	gain: f32
+	pan: f32
+	t: f32      // 0 at the least distance, 1 at the most
+	cutoff: f32
+	send: f32
+	distance: f32
+	late: f32   // seconds between the ears, above 0: the source is on the right
+	left: f32   // low-pass of each ear, 0: none
+	right: f32
+}
+
+value struct MixState {
+	serial: long
+	wait: long     // frames until the playlist that waits for the beat
+	ear: MixEar
+	air: MixAir
+	master: f32
+	master_now: f32
+	music: f32
+	music_now: f32
+	duck: f32
+	intensity: f32
+	intensity_to: f32
+	peak: f32      // of the limiter
+	limit: f32
+	room: f32      // reverb of the room where the ear is
+	rate: int
+	voices: int    // the most that play
+	random: u32
+	now: int       // the stream of the music that plays; the other one fades out
+	field: bool
+	echo: bool     // there may be a reverb
+	waiting: bool
+}
+
+value struct MixGroup {
+	most: int
+	steal: int
+}
+
+value struct MixPlay {
+	frames: long
+	delay: long
+	id: u32
+	sound: int
+	bus: int
+	priority: int
+	most: int
+	steal: int
+	g0: int
+	g1: int
+	g2: int
+	g3: int
+	role: int
+	sync: int
+	rate: int      // of the clip or the feed
+	x: f32
+	y: f32
+	z: f32
+	volume: f32
+	pitch: f32
+	fade: f32
+	pair_from: f32
+	duck: f32
+	own: f32       // volume of the sound itself
+	pan: f32
+	start: f32
+	rms: f32
+	distance: MixDistance
+	pair: MixDistance
+	loop: bool
+	spatial: bool
+	stereo: bool
+	fed: bool      // a live stream
+}
+
+value struct MixVoice {
+	serial: long
+	frames: long
+	delay: long
+	still: long    // frames since the distance changed
+	pos: f64
+	step: f64
+	id: u32
+	sound: int
+	bus: int
+	priority: int
+	role: int
+	rate: int
+	g0: int
+	g1: int
+	g2: int
+	g3: int
+	volume: f32
+	x: f32
+	y: f32
+	z: f32
+	pair_from: f32
+	duck: f32
+	own: f32
+	pan: f32
+	rms: f32
+	before: f32    // two samples of a feed
+	after: f32
+	gl: f32        // what the end of the block before had
+	gr: f32
+	lp: f32
+	lpr: f32
+	send: f32
+	late: f32
+	last: f32      // Doppler: the distance at its last change
+	shift: f32
+	shift_to: f32
+	f1l: f32
+	f2l: f32
+	f1r: f32
+	f2r: f32
+	fade: f32
+	fading: f32    // each frame
+	way: sound_space.SoundWay
+	way_to: sound_space.SoundWay
+	asked: sound_space.SoundSpot
+	asked_ear: sound_space.SoundSpot
+	distance: MixDistance
+	pair: MixDistance
+	taken: int     // from the feed, and how many it did not have
+	missed: int
+	active: bool
+	stopping: bool
+	loop: bool
+	spatial: bool
+	stereo: bool
+	fed: bool
+	fresh: bool
+	paused: bool
+	known: bool    // way
+	ask: bool      // again
+}
+
+fn gain(d: MixDistance, distance, hearing: f32) -> f32 {
+	let h = max(f32(0.01), hearing)
+	let low = max(f32(0.01), d.least*h)
+	let high = max(low+0.01, d.most*h)
+	if distance<=low { return 1.0 }
+	if distance>=high { return 0.0 }
+	var g: f32 = 1.0
+	if d.model==INVERSE {
+		g = low/(low+d.rolloff*(distance-low))
+	} else if d.model==LINEAR {
+		g = max(f32(0.0), 1.0-d.rolloff*(distance-low)/(high-low))
+	} else if d.model==EXPONENTIAL {
+		g = math.pow(distance/low, -d.rolloff)
+	}
+	// every one of them is silent at the most distance: the last 20 % of the range fades out
+	let t = (distance-low)/(high-low)
+	if t>0.8 { g *= (1.0-t)/0.2 }
+	return math.clamp(g, 0.0, 1.0)
+}
+
+// 0: only the near variant, 1: only the far one.
+fn far_weight(t, from: f32) -> f32 {
+	if t<=from { return 0.0 }
+	let u = math.clamp((t-from)/max(f32(0.01), 1.0-from), 0.0, 1.0)
+	return u*u*(3.0-2.0*u)
+}
+
+fn _unit(v: sound_space.SoundSpot) -> sound_space.SoundSpot {
+	let n = math.sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+	return n>1.0e-6 ? sound_space.SoundSpot { x: v.x/n, y: v.y/n, z: v.z/n } : v
+}
+
+// Between two cutoffs by the logarithm.
+fn _between(a: f32, to, b: f32) -> f32 {
+	return math.exp(math.log(OPEN)*a+math.log(to)*b)
+}
+
+fn place(l: MixEar, e: MixAir, d: MixDistance, p: sound_space.SoundSpot) -> MixPlaced {
+	let h = max(f32(0.01), l.hearing)
+	let rx = p.x-l.at.x
+	let ry = p.y-l.at.y
+	let rz = p.z-l.at.z
+	let distance = math.sqrt(rx*rx+ry*ry+rz*rz)
+	let low = max(f32(0.01), d.least*h)
+	let high = max(low+0.01, d.most*h)
+	let t = math.clamp((distance-low)/(high-low), 0.0, 1.0)
+	var out = MixPlaced { gain: gain(d, distance, h), pan: 0.0, t, cutoff: 0.0, send: 0.0, distance, late: 0.0, left: 0.0, right: 0.0 }
+	let f = _unit(l.ahead)
+	let u = l.up
+	var r = _unit(sound_space.SoundSpot { x: f.y*u.z-f.z*u.y, y: f.z*u.x-f.x*u.z, z: f.x*u.y-f.y*u.x })
+	if r.x==0.0&&r.y==0.0&&r.z==0.0 { r = sound_space.SoundSpot { x: 1.0, y: 0.0, z: 0.0 } }
+	let side = rx*r.x+ry*r.y+rz*r.z
+	let front = rx*f.x+ry*f.y+rz*f.z
+	// a close source is wide and not at one side only
+	out.pan = math.clamp(side/max(distance, 0.5*low), -1.0, 1.0)*0.85
+	// air takes the highs with distance
+	if e.cutoff>0.0&&d.air>0.0 {
+		let a = min(f32(1.0), t*d.air)
+		if a>0.0 { out.cutoff = _between(1.0-a, max(f32(100.0), e.cutoff), a) }
+	}
+	// behind the listener: a bit quieter and duller
+	if e.rear>0.0&&distance>1.0e-3 {
+		let b = math.clamp(-front/distance, 0.0, 1.0)*min(f32(1.0), e.rear)
+		if b>0.0 {
+			out.gain *= 1.0-0.3*b
+			out.cutoff = _lower(out.cutoff, _between(1.0-b, 1500.0, b))
+		}
+	}
+	if e.reverb { out.send = max(f32(0.0), (e.send_near+(e.send_far-e.send_near)*t)*d.reverb) }
+	if e.binaural&&distance>1.0e-3 {
+		// a head: 0.66 ms between the ears at 90 degrees, a shadow on the far ear, dull sound from below, less of the level at the side
+		let across = math.clamp(side/distance, -1.0, 1.0)
+		out.late = 0.00066*across
+		let shadow = abs(across)
+		if shadow>0.0 {
+			let c = _between(1.0-shadow, 1800.0, shadow)
+			if across>0.0 { out.left = c } else { out.right = c }
+		}
+		let ux = r.y*f.z-r.z*f.y
+		let uy = r.z*f.x-r.x*f.z
+		let uz = r.x*f.y-r.y*f.x
+		let above = math.clamp((rx*ux+ry*uy+rz*uz)/distance, -1.0, 1.0)
+		if above<0.0 { out.cutoff = _lower(out.cutoff, _between(1.0+above, 4000.0, -above)) }
+		out.pan *= 0.6
+	}
+	return out
+}
+
+// The lower one of two low-passes, 0 is none.
+fn _lower(a, b: f32) -> f32 {
+	return a<=0.0 ? b : (b<=0.0 ? a : min(a, b))
+}
+
+fn _coefficient(cutoff: f32, rate: int) -> f32 {
+	if cutoff<=0.0||cutoff>=0.45*f32(rate) { return 1.0 }
+	return 1.0-math.exp(-6.2831853*cutoff/f32(rate))
+}
+
+fn _spot(x, y, z: f32) -> sound_space.SoundSpot = sound_space.SoundSpot { x, y, z }
+
+fn _distance(e: MixEar, x, y, z: f32) -> f32 {
+	let dx = x-e.at.x
+	let dy = y-e.at.y
+	let dz = z-e.at.z
+	return math.sqrt(dx*dx+dy*dy+dz*dz)
+}
+
+fn _stop(voices: [MixVoice], id: long, fading: f32) {
+	for i in 0..len(voices) {
+		if voices[i].active&&voices[i].id==id {
+			voices[i].stopping = true
+			voices[i].fading = fading
+		}
+	}
+}
+
+// How loud a sound is, or would be, now. The same for voices and new sounds, so that a voice that began in this block compares fairly.
+fn _loud(s: MixState, gains: [f32], rms, volume: f32, bus: int, spatial: bool, d: MixDistance, x, y, z, fade: f32) -> f32 {
+	let g = rms*volume*gains[bus]*fade
+	return spatial ? g*place(s.ear, s.air, d, _spot(x, y, z)).gain : g
+}
+
+fn _matches(v: MixVoice, sound, group: int) -> bool {
+	if group<0 { return v.sound==sound }
+	return v.g0==group||v.g1==group||v.g2==group||v.g3==group
+}
+
+// Makes room among the voices of the same sound, or of `group` when it is not below 0. False: the new sound does not play. The far
+// half of a pair does not count and goes with its near half.
+fn _room(s: MixState, gains: [f32], voices: [MixVoice], c: MixPlay, group, most, steal: int) -> bool {
+	if most<=0 { return true }
+	var count = 0
+	var victim = -1
+	var worst: f32 = 0.0
+	for i in 0..len(voices) {
+		let v = voices[i]
+		if !v.active||v.stopping||v.role==FAR||v.fed||!_matches(v, c.sound, group) { continue }
+		count++
+		if v.priority>c.priority { continue } // never goes for a less important sound
+		var key: f32 = 0.0
+		if steal==FARTHEST {
+			key = v.spatial ? _distance(s.ear, v.x, v.y, v.z) : f32(0.0)
+		} else if steal==QUIETEST {
+			key = -_loud(s, gains, v.rms, v.volume, v.bus, v.spatial, v.distance, v.x, v.y, v.z, v.fading>0.0 ? f32(1.0) : v.fade)
+		}
+		// equal ones, such as all without a place: the oldest; a lower priority goes first
+		if victim<0||v.priority<voices[victim].priority||(v.priority==voices[victim].priority&&(key>worst+1.0e-4||(abs(key-worst)<=1.0e-4&&v.serial<voices[victim].serial))) {
+			victim = i
+			worst = key
+		}
+	}
+	if count<most { return true }
+	if victim<0||steal==NONE { return false }
+	if voices[victim].priority==c.priority {
+		if steal==FARTHEST&&(c.spatial ? _distance(s.ear, c.x, c.y, c.z) : f32(0.0))>worst+1.0e-4 { return false }
+		if steal==QUIETEST&&-_loud(s, gains, c.rms, c.volume, c.bus, c.spatial, c.distance, c.x, c.y, c.z, 1.0)>worst+1.0e-6 { return false }
+	}
+	_stop(voices, voices[victim].id, _stolen(s))
+	return true
+}
+
+fn _stolen(s: MixState) -> f32 = -1.0/(STEAL*f32(s.rate))
+
+fn _group_ok(s: MixState, gains: [f32], voices: [MixVoice], groups: [MixGroup], c: MixPlay, g: int) -> bool {
+	if g<0||g>=len(groups) { return true }
+	return _room(s, gains, voices, c, g, groups[g].most, groups[g].steal)
+}
+
+fn _free(voices: [MixVoice]) -> int {
+	for i in 0..len(voices) {
+		if !voices[i].active { return i }
+	}
+	return -1
+}
+
+// Starts a sound. The result is the row it got, or -1: it does not play.
+fn play(state: [MixState], gains: [f32], voices: [MixVoice], groups: [MixGroup], music: [MixMusic], c: MixPlay) -> int {
+	if c.fed { return _play_feed(state, voices, c) }
+	if c.frames==0 { return -1 }
+	let s = state[0]
+	if c.role==FAR {
+		// comes right after its near half and plays only with it; no limit counts it
+		var near = false
+		for i in 0..len(voices) { near = near||(voices[i].active&&!voices[i].stopping&&voices[i].id==c.id&&voices[i].role==NEAR) }
+		if !near { return -1 }
+	} else {
+		if !_room(s, gains, voices, c, -1, c.most, c.steal) { return -1 }
+		if !_group_ok(s, gains, voices, groups, c, c.g0)||!_group_ok(s, gains, voices, groups, c, c.g1) { return -1 }
+		if !_group_ok(s, gains, voices, groups, c, c.g2)||!_group_ok(s, gains, voices, groups, c, c.g3) { return -1 }
+	}
+	// the limit of all: the least important voice goes, of equal ones the oldest
+	var playing = 0
+	var victim = -1
+	for i in 0..len(voices) {
+		if !voices[i].active||voices[i].stopping { continue }
+		playing++
+		if victim<0||voices[i].priority<voices[victim].priority||(voices[i].priority==voices[victim].priority&&voices[i].serial<voices[victim].serial) { victim = i }
+	}
+	if playing>=s.voices&&victim>=0 {
+		if voices[victim].priority>c.priority { return -1 }
+		if voices[victim].role==NEAR {
+			_stop(voices, voices[victim].id, _stolen(s)) // with its far half
+		} else {
+			voices[victim].stopping = true
+			voices[victim].fading = _stolen(s)
+		}
+	}
+	var at = _free(voices)
+	if at<0 { // all of them fade out: the quietest
+		at = 0
+		for i in 1..len(voices) {
+			if voices[i].fade<voices[at].fade { at = i }
+		}
+	}
+	state[0].serial += 1
+	var v = _voice(c, state[0].serial)
+	v.step = f64(c.pitch)*f64(c.rate)/f64(s.rate)
+	if c.start>0.0 { v.pos = min(f64(c.start)*f64(c.rate), max(0.0, f64(c.frames)-1.0)) }
+	let current = music[s.now]
+	if c.sync!=NOW&&current.active { v.delay += max(0, _until(s, current, c.sync)) } // on the beat of the music
+	if c.fade>0.0 {
+		v.fade = 0.0
+		v.fading = 1.0/(c.fade*f32(s.rate))
+	}
+	voices[at] = v
+	return at
+}
+
+// No limit holds a live stream. It takes a free row or that of the least important sound.
+fn _play_feed(state: [MixState], voices: [MixVoice], c: MixPlay) -> int {
+	var at = _free(voices)
+	if at<0 {
+		for i in 0..len(voices) {
+			if voices[i].fed { continue }
+			if at<0||voices[i].priority<voices[at].priority||(voices[i].priority==voices[at].priority&&voices[i].serial<voices[at].serial) { at = i }
+		}
+		if at<0||voices[at].priority>c.priority { return -1 }
+	}
+	state[0].serial += 1
+	var v = _voice(c, state[0].serial)
+	v.sound = -1
+	v.own = 1.0
+	v.delay = 0
+	v.role = SINGLE
+	v.g0 = -1
+	v.g1 = -1
+	v.g2 = -1
+	v.g3 = -1
+	v.loop = true
+	v.step = f64(c.rate)/f64(state[0].rate)
+	v.pos = 1.0 // the first frame takes the first sample
+	if c.fade>0.0 {
+		v.fade = 0.0
+		v.fading = 1.0/(c.fade*f32(state[0].rate))
+	}
+	voices[at] = v
+	return at
+}
+
+fn _voice(c: MixPlay, serial: long) -> MixVoice {
+	let nowhere = sound_space.SoundWay { from: _spot(0.0, 0.0, 0.0), gain: 1.0, cutoff: 0.0, distance: 0.0, hidden: 0.0 }
+	return MixVoice {
+		serial, frames: c.frames, delay: c.delay, still: 0, pos: 0.0, step: 1.0, id: c.id, sound: c.sound, bus: c.bus, priority: c.priority, role: c.role, rate: c.rate,
+		g0: c.g0, g1: c.g1, g2: c.g2, g3: c.g3, volume: c.volume, x: c.x, y: c.y, z: c.z, pair_from: c.pair_from, duck: c.duck, own: c.own,
+		pan: math.clamp(c.pan, -1.0, 1.0), rms: c.rms, before: 0.0, after: 0.0, gl: 0.0, gr: 0.0, lp: 1.0, lpr: 1.0, send: 0.0, late: 0.0, last: -1.0, shift: 1.0, shift_to: 1.0,
+		f1l: 0.0, f2l: 0.0, f1r: 0.0, f2r: 0.0, fade: 1.0, fading: 0.0, way: nowhere, way_to: nowhere, asked: _spot(0.0, 0.0, 0.0), asked_ear: _spot(0.0, 0.0, 0.0),
+		distance: c.distance, pair: c.pair, taken: 0, missed: 0, active: true, stopping: false, loop: c.loop, spatial: c.spatial, stereo: c.stereo, fed: c.fed,
+		fresh: true, paused: false, known: false, ask: true,
+	}
+}
+
+fn _fades(state: [MixState], fade: f32) -> f32 = -1.0/(max(fade, 0.002)*f32(state[0].rate))
+
+fn stop(state: [MixState], voices: [MixVoice], id: long, fade: f32) {
+	_stop(voices, id, _fades(state, fade)) // both halves of a pair have the id
+}
+
+fn stop_all(state: [MixState], voices: [MixVoice], buses: long, fade: f32) {
+	for i in 0..len(voices) {
+		if voices[i].active&&buses>>voices[i].bus&1!=0 {
+			voices[i].stopping = true
+			voices[i].fading = _fades(state, fade)
+		}
+	}
+}
+
+// `what`: 1 volume, 2 pan, 4 pitch.
+fn change(state: [MixState], voices: [MixVoice], id: long, what: int, volume, pan, pitch: f32) {
+	for i in 0..len(voices) {
+		if !voices[i].active||voices[i].id!=id { continue }
+		if what&1!=0 { voices[i].volume = voices[i].own*max(f32(0.0), volume) }
+		if what&2!=0 { voices[i].pan = math.clamp(pan, -1.0, 1.0) }
+		if what&4!=0&&!voices[i].fed { voices[i].step = f64(math.clamp(pitch, 0.01, 8.0))*f64(voices[i].rate)/f64(state[0].rate) }
+	}
+}
+
+fn pause(voices: [MixVoice], id: long, paused: bool) {
+	for i in 0..len(voices) {
+		if voices[i].active&&voices[i].id==id { voices[i].paused = paused }
+	}
+}
+
+fn seek(voices: [MixVoice], id: long, seconds: f32) {
+	for i in 0..len(voices) {
+		if voices[i].active&&!voices[i].fed&&voices[i].id==id { voices[i].pos = math.clamp(f64(seconds)*f64(voices[i].rate), 0.0, max(0.0, f64(voices[i].frames)-1.0)) }
+	}
+}
+
+fn move(voices: [MixVoice], id: long, x, y, z: f32) {
+	for i in 0..len(voices) {
+		if voices[i].active&&voices[i].id==id {
+			voices[i].x = x
+			voices[i].y = y
+			voices[i].z = z
+		}
+	}
+}
+
+// Another field of ways through the level, or none; `enclosed` says how much of a room the ear is in.
+fn level(state: [MixState], voices: [MixVoice], field: bool, enclosed: f32) {
+	state[0].field = field
+	state[0].room = field ? 0.6*enclosed : f32(0.0)
+	for i in 0..len(voices) { voices[i].ask = true }
+}
+
+// The way of a voice through the level goes to its new value within some blocks: a corner that comes into sight does not click.
+fn _travel(s: MixState, voices: [MixVoice], i: int, g: sound_space.SoundGrid, cells: [u8], length: [f32], bend, first: [int], root, n: int) -> sound_space.SoundWay {
+	let v = voices[i]
+	let at = _spot(v.x, v.y, v.z)
+	let e = s.ear.at
+	let a = v.asked
+	let b = v.asked_ear
+	if v.ask||a.x!=at.x||a.y!=at.y||a.z!=at.z||b.x!=e.x||b.y!=e.y||b.z!=e.z {
+		voices[i].way_to = sound_space.path(g, cells, length, bend, first, root, at, e)
+		voices[i].known = true
+		voices[i].ask = false
+		voices[i].asked = at
+		voices[i].asked_ear = e
+	}
+	let to = voices[i].way_to
+	let cutoff = to.cutoff>0.0 ? to.cutoff : OPEN
+	var w = v.way
+	if !v.known {
+		w = to
+		w.cutoff = cutoff
+	} else {
+		let k = 1.0-math.exp(-f32(n)/(0.06*f32(s.rate)))
+		w.from = _spot(w.from.x+(to.from.x-w.from.x)*k, w.from.y+(to.from.y-w.from.y)*k, w.from.z+(to.from.z-w.from.z)*k)
+		w.gain += (to.gain-w.gain)*k
+		w.hidden += (to.hidden-w.hidden)*k
+		w.cutoff *= math.pow(cutoff/w.cutoff, k)
+	}
+	voices[i].way = w
+	return w
+}
+
+// The start of a block of n frames. True: the playlist that waited for the beat starts now.
+fn begin(state: [MixState], n: int) -> bool {
+	var s = state[0]
+	s.music_now += (s.music-s.music_now)*0.5 // about one block, no clicks
+	if abs(s.music-s.music_now)<1.0e-4 { s.music_now = s.music }
+	s.master_now += (s.master-s.master_now)*0.5
+	if abs(s.master-s.master_now)<1.0e-4 { s.master_now = s.master }
+	var start = false
+	if s.waiting {
+		s.wait -= n
+		start = s.wait<=0
+		s.waiting = !start
+	}
+	state[0] = s
+	return start
+}
+
+// After begin() and the playlist: layers of the music and how much voices push it down, fast down and slowly up.
+fn duck(state: [MixState], voices: [MixVoice], n: int) {
+	var s = state[0]
+	s.intensity += (s.intensity_to-s.intensity)*(1.0-math.exp(-f32(n)/(1.5*f32(s.rate))))
+	var to: f32 = 0.0
+	for i in 0..len(voices) {
+		if voices[i].active&&!voices[i].stopping&&voices[i].delay==0 { to = max(to, voices[i].duck) }
+	}
+	s.duck += (to-s.duck)*(1.0-math.exp(-f32(n)/((to>s.duck ? 0.05 : 0.6)*f32(s.rate))))
+	state[0] = s
+}
+
+// Adds the voice i to `out` (stereo) and `send` (what goes to the reverb), n frames. `pcm` are the samples of its clip, or the ring of
+// its feed with `ready` samples from `head` on; the voice says how many it took. The last lists are the field of the level.
+fn voice(state: [MixState], gains: [f32], voices: [MixVoice], i: int, pcm: [i16], ring: [f32], head: long, ready: int, out, send: [f32], n: int, g: sound_space.SoundGrid, cells: [u8], length: [f32], bend, first: [int], root: int) {
+	let s = state[0]
+	let level = voices[i].volume*gains[voices[i].bus]
+	let base = level*s.master_now
+	var loud = base
+	var pan: f32 = 0.0
+	var lp: f32 = 1.0
+	var lpr: f32 = 1.0
+	var wet: f32 = 0.0
+	var late: f32 = 0.0
+	if voices[i].spatial {
+		var p = MixPlaced { gain: 0.0, pan: 0.0, t: 0.0, cutoff: 0.0, send: 0.0, distance: 0.0, late: 0.0, left: 0.0, right: 0.0 }
+		let own = _spot(voices[i].x, voices[i].y, voices[i].z)
+		if s.field {
+			let w = _travel(s, voices, i, g, cells, length, bend, first, root, n)
+			p = place(s.ear, s.air, voices[i].distance, w.from)
+			p.gain *= w.gain
+			if w.cutoff>0.0 { p.cutoff = p.cutoff>0.0 ? min(p.cutoff, w.cutoff) : w.cutoff }
+			if s.room>0.0 { p.send = max(p.send, s.room*(0.4+0.6*max(p.t, w.hidden))*voices[i].distance.reverb) }
+		} else {
+			voices[i].known = false
+			p = place(s.ear, s.air, voices[i].distance, own)
+		}
+		var pair: f32 = 1.0
+		if voices[i].role!=SINGLE { // from one half to the other by the distances of the near one
+			let near = voices[i].role==NEAR
+			let w = far_weight(near ? p.t : place(s.ear, s.air, voices[i].pair, own).t, voices[i].pair_from)
+			pair = near ? 1.0-w : w
+		}
+		loud = base*p.gain*pair
+		pan = p.pan
+		lp = _coefficient(_lower(p.cutoff, p.left), s.rate)
+		lpr = _coefficient(_lower(p.cutoff, p.right), s.rate)
+		late = p.late
+		_doppler(s, voices, i, p.distance, n)
+		// the tail gets quieter slower than the sound itself; master comes after the reverb, so that mute takes the tail too
+		if s.echo&&(s.air.reverb||s.room>0.0) { wet = level*pair*math.sqrt(p.gain)*p.send }
+	}
+	var v = voices[i]
+	pan = math.clamp(pan+v.pan, -1.0, 1.0)
+	let left = loud*min(f32(1.0), 1.0-pan)
+	let right = loud*min(f32(1.0), 1.0+pan)
+	var from = 0
+	let silent = v.paused&&!v.stopping // keeps its place
+	if !silent&&v.delay>0 {
+		from = int(min(v.delay, long(n)))
+		v.delay -= from
+	}
+	if v.fresh {
+		v.gl = left
+		v.gr = right
+		v.lp = lp
+		v.lpr = lpr
+		v.late = late
+		v.send = wet
+		v.fresh = false
+	}
+	v.taken = 0
+	v.missed = 0
+	if !silent&&from<n {
+		let span = f32(n-from)
+		let turn = _Ramp { gl: (left-v.gl)/span, gr: (right-v.gr)/span, lp: (lp-v.lp)/span, lpr: (lpr-v.lpr)/span, send: (wet-v.send)/span, late: (late-v.late)/span }
+		if v.fed {
+			v = _feed(v, turn, ring, head, ready, out, send, from, n)
+			v.gl = left
+			v.gr = right
+			v.lp = lp
+			v.send = wet
+			voices[i] = v
+			return
+		}
+		v = late!=0.0||v.late!=0.0 ? _apart(v, turn, pcm, out, send, from, n) : (v.stereo ? _two(v, turn, pcm, out, send, from, n) : _one(v, turn, pcm, out, send, from, n))
+	}
+	v.gl = left
+	v.gr = right
+	v.lp = lp
+	v.lpr = lpr
+	v.late = late
+	v.send = wet
+	voices[i] = v
+}
+
+// What changes with every frame of a block.
+value struct _Ramp {
+	gl: f32
+	gr: f32
+	lp: f32
+	lpr: f32
+	send: f32
+	late: f32
+}
+
+// Positions come with the frames of the game and blocks are shorter: the speed holds between them and goes when nothing moves.
+fn _doppler(s: MixState, voices: [MixVoice], i: int, distance: f32, n: int) {
+	if s.air.doppler<=0.0 {
+		voices[i].shift = 1.0
+		voices[i].shift_to = 1.0
+		return
+	}
+	voices[i].still += n
+	let last = voices[i].last
+	if distance!=last {
+		if last>=0.0&&voices[i].still>0 {
+			let c = s.air.sound>0.0 ? s.air.sound : f32(343.0)
+			let speed = (distance-last)*f32(s.rate)/f32(voices[i].still)
+			if abs(speed)<0.9*c { voices[i].shift_to = math.clamp(c/(c+speed*s.air.doppler), 0.5, 2.0) }
+		}
+		voices[i].last = distance
+		voices[i].still = 0
+	} else if voices[i].still>s.rate/4 {
+		voices[i].shift_to = 1.0
+	}
+	voices[i].shift += (voices[i].shift_to-voices[i].shift)*0.2
+}
+
+// A clip with one channel, the same for both ears.
+fn _one(start: MixVoice, turn: _Ramp, pcm: [i16], out, send: [f32], from, n: int) -> MixVoice {
+	var v = start
+	let step = v.step*f64(v.shift)
+	let frames = f64(v.frames)
+	let count = int(v.frames)
+	let loop = v.loop
+	var fading = v.fading
+	let sends = v.send!=0.0||turn.send!=0.0 // only sounds with a place do
+	var pos = v.pos
+	var fade = v.fade
+	var gl = v.gl
+	var gr = v.gr
+	var a = v.lp
+	var ar = v.lpr
+	var sg = v.send
+	var f1l = v.f1l
+	var f2l = v.f2l
+	var f1r = v.f1r
+	var f2r = v.f2r
+	for k in from..n {
+		if pos>=frames {
+			if !loop {
+				v.active = false
+				break
+			}
+			pos -= frames*floor(pos/frames)
+		}
+		let i0 = int(pos)
+		let i1 = i0+1<count ? i0+1 : (loop ? 0 : i0)
+		let t = f32(pos-f64(i0))
+		let l0 = f32(pcm[i0])
+		let l = (l0+(f32(pcm[i1])-l0)*t)*SCALE
+		gl += turn.gl
+		gr += turn.gr
+		a += turn.lp
+		ar += turn.lpr
+		sg += turn.send
+		// two poles of low-pass; a of 1 lets the signal through
+		f1l += a*(l-f1l)
+		f2l += a*(f1l-f2l)
+		f1r += ar*(l-f1r)
+		f2r += ar*(f1r-f2r)
+		out[k<<1] += f2l*gl*fade
+		out[k<<1|1] += f2r*gr*fade
+		if sends { send[k] += (f2l+f2r)*0.5*sg*fade }
+		if fading!=0.0 {
+			fade += fading
+			if fade>=1.0 {
+				fade = 1.0
+				fading = 0.0
+			} else if fade<=0.0 {
+				v.active = false
+				break
+			}
+		}
+		pos += step
+	}
+	v.pos = pos
+	v.fading = fading
+	v.fade = fade
+	v.f1l = f1l
+	v.f2l = f2l
+	v.f1r = f1r
+	v.f2r = f2r
+	return v
+}
+
+// The same with two channels.
+fn _two(start: MixVoice, turn: _Ramp, pcm: [i16], out, send: [f32], from, n: int) -> MixVoice {
+	var v = start
+	let step = v.step*f64(v.shift)
+	let frames = f64(v.frames)
+	let count = int(v.frames)
+	let loop = v.loop
+	var fading = v.fading
+	let sends = v.send!=0.0||turn.send!=0.0 // only sounds with a place do
+	var pos = v.pos
+	var fade = v.fade
+	// left and right side by side
+	var g = simd.f32x4(v.gl, v.gr, v.lp, v.lpr)
+	let dg = simd.f32x4(turn.gl, turn.gr, turn.lp, turn.lpr)
+	var f1 = simd.f32x4(v.f1l, v.f1r, 0.0, 0.0)
+	var f2 = simd.f32x4(v.f2l, v.f2r, 0.0, 0.0)
+	var sg = v.send
+	for k in from..n {
+		if pos>=frames {
+			if !loop {
+				v.active = false
+				break
+			}
+			pos -= frames*floor(pos/frames)
+		}
+		let i0 = int(pos)
+		let i1 = i0+1<count ? i0+1 : (loop ? 0 : i0)
+		let x = simd.f32x4(f32(pcm[i0<<1]), f32(pcm[i0<<1|1]), 0.0, 0.0)
+		let y = simd.f32x4(f32(pcm[i1<<1]), f32(pcm[i1<<1|1]), 0.0, 0.0)
+		let s = (x+(y-x)*f32(pos-f64(i0)))*SCALE
+		g = g+dg
+		sg += turn.send
+		let a = simd.f32x4(g.c, g.d, 0.0, 0.0)
+		f1 = f1+a*(s-f1)
+		f2 = f2+a*(f1-f2)
+		let o = f2*g*fade
+		out[k<<1] += o.a
+		out[k<<1|1] += o.b
+		if sends { send[k] += (f2.a+f2.b)*0.5*sg*fade }
+		if fading!=0.0 {
+			fade += fading
+			if fade>=1.0 {
+				fade = 1.0
+				fading = 0.0
+			} else if fade<=0.0 {
+				v.active = false
+				break
+			}
+		}
+		pos += step
+	}
+	v.pos = pos
+	v.fading = fading
+	v.fade = fade
+	v.f1l = f1.a
+	v.f2l = f2.a
+	v.f1r = f1.b
+	v.f2r = f2.b
+	return v
+}
+
+const SCALE: f32 = 1.0/32768.0
+
+// The sample of a clip at the frame p, which may lie outside.
+fn _sample(pcm: [i16], at, frames: f64, count, wide, side: int, loop: bool) -> f32 {
+	var p = at
+	if p<0.0 {
+		if !loop { return 0.0 }
+		p += frames*math.ceil(-p/frames)
+	}
+	if p>=frames { p = loop ? p-frames*floor(p/frames) : frames-1.0 }
+	return _inside(pcm, p, count, wide, side, loop)
+}
+
+fn _inside(pcm: [i16], p: f64, count, wide, side: int, loop: bool) -> f32 {
+	let i0 = int(p)
+	let i1 = i0+1<count ? i0+1 : (loop ? 0 : i0)
+	let a = f32(pcm[i0*wide+side])
+	return (a+(f32(pcm[i1*wide+side])-a)*f32(p-f64(i0)))*SCALE
+}
+
+// A clip that one ear hears later: the far ear reads a part of a millisecond earlier.
+fn _apart(start: MixVoice, turn: _Ramp, pcm: [i16], out, send: [f32], from, n: int) -> MixVoice {
+	var v = start
+	let step = v.step*f64(v.shift)
+	let frames = f64(v.frames)
+	let count = int(v.frames)
+	let loop = v.loop
+	let wide = v.stereo ? 2 : 1
+	let rate = f64(v.rate)
+	var late = v.late
+	var fading = v.fading
+	let sends = v.send!=0.0||turn.send!=0.0 // only sounds with a place do
+	var pos = v.pos
+	var fade = v.fade
+	// left and right side by side
+	var g = simd.f32x4(v.gl, v.gr, v.lp, v.lpr)
+	let dg = simd.f32x4(turn.gl, turn.gr, turn.lp, turn.lpr)
+	var f1 = simd.f32x4(v.f1l, v.f1r, 0.0, 0.0)
+	var f2 = simd.f32x4(v.f2l, v.f2r, 0.0, 0.0)
+	var sg = v.send
+	for k in from..n {
+		if pos>=frames {
+			if !loop {
+				v.active = false
+				break
+			}
+			pos -= frames*floor(pos/frames)
+		}
+		let lag = f64(late)*rate
+		// the ear on the side of the sound hears it now
+		let l = lag>0.0 ? _sample(pcm, pos-lag, frames, count, wide, 0, loop) : _inside(pcm, pos, count, wide, 0, loop)
+		let r = lag<0.0 ? _sample(pcm, pos+lag, frames, count, wide, wide-1, loop) : _inside(pcm, pos, count, wide, wide-1, loop)
+		let s = simd.f32x4(l, r, 0.0, 0.0)
+		late += turn.late
+		g = g+dg
+		sg += turn.send
+		let a = simd.f32x4(g.c, g.d, 0.0, 0.0)
+		f1 = f1+a*(s-f1)
+		f2 = f2+a*(f1-f2)
+		let o = f2*g*fade
+		out[k<<1] += o.a
+		out[k<<1|1] += o.b
+		if sends { send[k] += (f2.a+f2.b)*0.5*sg*fade }
+		if fading!=0.0 {
+			fade += fading
+			if fade>=1.0 {
+				fade = 1.0
+				fading = 0.0
+			} else if fade<=0.0 {
+				v.active = false
+				break
+			}
+		}
+		pos += step
+	}
+	v.pos = pos
+	v.fading = fading
+	v.fade = fade
+	v.f1l = f1.a
+	v.f2l = f2.a
+	v.f1r = f1.b
+	v.f2r = f2.b
+	return v
+}
+
+// A live stream: one channel at its own rate.
+fn _feed(start: MixVoice, turn: _Ramp, ring: [f32], head: long, ready: int, out, send: [f32], from, n: int) -> MixVoice {
+	var v = start
+	let mask = long(len(ring)-1)
+	for k in from..n {
+		while v.pos>=1.0 {
+			v.before = v.after
+			if v.taken<ready {
+				v.after = ring[int((head+v.taken)&mask)]
+				v.taken++
+			} else {
+				v.after = 0.0
+				v.missed++
+			}
+			v.pos -= 1.0
+		}
+		let x = v.before+(v.after-v.before)*f32(v.pos)
+		v.gl += turn.gl
+		v.gr += turn.gr
+		v.lp += turn.lp
+		v.send += turn.send
+		v.f1l += v.lp*(x-v.f1l)
+		v.f2l += v.lp*(v.f1l-v.f2l)
+		out[k<<1] += v.f2l*v.gl*v.fade
+		out[k<<1|1] += v.f2l*v.gr*v.fade
+		send[k] += v.f2l*v.send*v.fade
+		if v.fading!=0.0 {
+			v.fade += v.fading
+			if v.fade>=1.0 {
+				v.fade = 1.0
+				v.fading = 0.0
+			} else if v.fade<=0.0 {
+				v.active = false
+				break
+			}
+		}
+		v.pos += v.step
+	}
+	return v
+}
+
+// ---- music
+
+// What the caller does for turn(), and then calls it again with the answer.
+const DONE = 0  // nothing
+const READ = 1  // every layer gives `want` frames into its row of `decoded` and says in `got` how many came
+const SEEK = 2  // all layers go to the frame `to`; answer: 1 when all did
+const OPEN_TRACKS = 3 // `count` rows of the playlist from `from` on become the layers; answer: how many opened
+
+// A stream of music: a playlist with its volume and what plays of it. The first rows of the playlist are the tracks, then the layers.
+value struct MixMusic {
+	pos: long        // frames since the track began, a loop jumps back
+	loop_start: long
+	loop_end: long
+	to: long
+	volume: f32
+	bpm: f32
+	offset: f32      // seconds before the first beat
+	stems_from: f32  // the loop of the layers, seconds
+	stems_to: f32
+	gain: f32
+	target: f32
+	step: f32        // each frame
+	fade: f32        // frames in which a playlist that opens gets loud
+	beats: int       // in a bar
+	transition: int
+	tracks: int
+	stems: int
+	index: int
+	layers: int
+	from: int
+	count: int
+	want: int
+	phase: int
+	done: int        // frames of this block
+	part: int        // and of the track in it
+	whole: int
+	jumps: int
+	reopened: int
+	attempt: int
+	shuffle: bool
+	loop: bool
+	active: bool
+	starting: bool
+}
+
+value struct MixTrack {
+	start: f32 // of the loop, seconds; below 0: none
+	end: f32
+}
+
+value struct MixLayer {
+	threshold: f32 // the intensity at which it comes in
+	gain: f32
+	got: int
+}
+
+const TRACK = 0
+const NEXT = 1
+const CAME = 2
+const SOUGHT = 3
+const PICK = 4
+const OPENED = 5
+
+fn _until(s: MixState, m: MixMusic, unit: int) -> long {
+	if m.bpm<=0.0||unit==NOW { return 0 }
+	let beat = f64(s.rate)*60.0/f64(m.bpm)
+	let each = unit==BAR ? beat*f64(max(1, m.beats)) : beat
+	let t = f64(m.pos)-f64(m.offset)*f64(s.rate)
+	if t<0.0 { return long(-t) }
+	let rest = each-fmod(t, each)
+	return rest>=each-0.5 ? 0 : long(rest)
+}
+
+// Another playlist is asked for; `same` says that it plays already. False: nothing to do now, it plays or it waits for the beat.
+fn switch(state: [MixState], music: [MixMusic], same: bool) -> bool {
+	let m = music[state[0].now]
+	state[0].waiting = false
+	if m.active&&same&&m.target>0.0 { return false }
+	if m.active&&m.bpm>0.0&&m.transition!=NOW {
+		state[0].wait = _until(state[0], m, m.transition)
+		state[0].waiting = true
+		return false
+	}
+	return true
+}
+
+fn _fade_out(music: [MixMusic], i: int, frames: f32) {
+	music[i].target = 0.0
+	music[i].step = -max(music[i].volume, 0.0001)/frames // the whole volume in the time, a half in half of it
+}
+
+// The stream for the new playlist, or -1: it was fading out (`back`) and comes again from where it is.
+fn start(state: [MixState], music: [MixMusic], fade: f32, back: bool) -> int {
+	let frames = max(f32(1.0), fade*f32(state[0].rate))
+	let now = state[0].now
+	let other = 1-now
+	if music[other].active&&back {
+		state[0].now = other
+		if music[now].active { _fade_out(music, now, frames) }
+		music[other].target = music[other].volume
+		music[other].step = music[other].gain<music[other].target ? music[other].target/frames : f32(0.0)
+		if music[other].step==0.0 { music[other].gain = music[other].target }
+		return -1
+	}
+	var at = now
+	if music[now].active {
+		at = other
+		state[0].now = other
+		_fade_out(music, now, frames)
+	}
+	music[at].active = false
+	music[at].fade = frames
+	return at
+}
+
+// The caller has set the playlist of the stream m: its order, then turn() opens the first track.
+fn opens(state: [MixState], music: [MixMusic], m: int, order: [int]) {
+	let n = music[m].tracks
+	for i in 0..n { order[i] = i }
+	if music[m].shuffle&&n>1 { _shuffle(state, order, n) }
+	music[m].index = 0
+	music[m].attempt = 0
+	music[m].phase = PICK
+	music[m].starting = true
+	music[m].layers = 0
+}
+
+// The next number of xorshift with 32 bits.
+fn turned(random: long) -> long {
+	var r = random
+	r ^= r<<13&0xffffffff
+	r ^= r>>17
+	return r^(r<<5&0xffffffff)
+}
+
+fn _random(state: [MixState]) -> long {
+	state[0].random = turned(long(state[0].random))
+	return long(state[0].random)
+}
+
+fn _shuffle(state: [MixState], order: [int], n: int) {
+	for k in 1..n {
+		let i = n-k
+		let j = int(_random(state)%long(i+1))
+		let x = order[i]
+		order[i] = order[j]
+		order[j] = x
+	}
+}
+
+// A new block for the stream m.
+fn block(music: [MixMusic], m: int) {
+	music[m].done = 0
+	music[m].reopened = 0
+	music[m].phase = TRACK
+	music[m].starting = false
+}
+
+fn stop_music(state: [MixState], music: [MixMusic], fade: f32) {
+	state[0].waiting = false
+	let frames = max(f32(1.0), fade*f32(state[0].rate))
+	for i in 0..2 {
+		if music[i].active {
+			music[i].target = 0.0
+			music[i].step = -max(music[i].gain, 0.0001)/frames
+		}
+	}
+}
+
+// Adds n frames of the stream m to `out`, as far as it comes without the decoders; the result says what they have to do. `track` has room
+// for the frames, each row of `decoded` for ROW numbers.
+fn turn(state: [MixState], gains: [f32], music: [MixMusic], m: int, order: [int], tracks: [MixTrack], layers: [MixLayer], decoded, track, out: [f32], n, answer: int) -> int {
+	var s = music[m]
+	while true {
+		if s.phase==TRACK {
+			if s.done>=n||!s.active { break }
+			s.whole = n-s.done
+			s.part = 0
+			s.jumps = 0
+			for i in 0..s.whole*2 { track[i] = 0.0 }
+			s.phase = NEXT
+		} else if s.phase==NEXT {
+			if s.part>=s.whole||s.layers==0 {
+				s = _finish_track(state[0], gains, s, track, out)
+				continue
+			}
+			s.want = s.whole-s.part
+			if s.loop_end>0 { s.want = int(max(min(long(s.want), s.loop_end-s.pos), 0)) }
+			if s.want>0 {
+				s.phase = CAME
+				music[m] = s
+				return READ
+			}
+			if _jump(s) {
+				s.jumps++
+				s.to = max(0, s.loop_start)
+				s.phase = SOUGHT
+				music[m] = s
+				return SEEK
+			}
+			s = _finish_track(state[0], gains, s, track, out)
+		} else if s.phase==CAME {
+			let got = _add_layers(state[0].intensity, layers, s.layers, decoded, track, s.part, s.want)
+			s.pos += got
+			s.part += got
+			s.phase = NEXT
+			if got<s.want { // the end of the file: a loop, or the track is over
+				if _jump(s) {
+					s.jumps++
+					s.to = max(0, s.loop_start)
+					s.phase = SOUGHT
+					music[m] = s
+					return SEEK
+				}
+				s = _finish_track(state[0], gains, s, track, out)
+			}
+		} else if s.phase==SOUGHT {
+			if answer!=0 {
+				s.pos = s.to
+				s.phase = NEXT
+			} else {
+				s = _finish_track(state[0], gains, s, track, out)
+			}
+		} else if s.phase==PICK {
+			if s.stems>0&&s.attempt==0 {
+				s.from = s.tracks
+				s.count = s.stems
+			} else if s.stems>0||s.attempt>=s.tracks||!_pick(state, s, order) {
+				s.active = false
+				break
+			} else {
+				if s.index>=s.tracks { s.index = 0 }
+				s.from = order[s.index]
+				s.count = 1
+				s.index++
+			}
+			s.attempt++
+			s.phase = OPENED
+			music[m] = s
+			return OPEN_TRACKS
+		} else {
+			if answer<=0 {
+				s.phase = PICK
+				continue
+			}
+			s.layers = answer
+			for i in 0..answer { layers[i].gain = layers[i].threshold<=0.0||state[0].intensity>=layers[i].threshold ? 1.0 : 0.0 }
+			let start = s.stems>0 ? max(f32(0.0), s.stems_from) : tracks[s.from].start
+			let end = s.stems>0 ? s.stems_to : tracks[s.from].end
+			s.pos = 0
+			s.loop_start = start>=0.0 ? long(f64(start)*f64(state[0].rate)) : -1
+			s.loop_end = end>0.0 ? long(f64(end)*f64(state[0].rate)) : 0
+			if s.loop_end>0&&s.loop_start>=s.loop_end { s.loop_start = -1 }
+			s.phase = TRACK
+			if s.starting {
+				s.active = true
+				s.gain = 0.0
+				s.target = s.volume
+				s.step = s.target/s.fade
+				break
+			}
+		}
+	}
+	music[m] = s
+	return DONE
+}
+
+// Whether the track goes back to the start of its loop; more than four times in one block is an empty loop.
+fn _jump(s: MixMusic) -> bool = s.loop_start>=0&&s.jumps<4
+
+// The track after the last one: in the same order or shuffled again, but not the same track twice. False: the playlist is over.
+fn _pick(state: [MixState], s: MixMusic, order: [int]) -> bool {
+	if s.index<s.tracks { return true }
+	if !s.loop { return false }
+	if s.shuffle&&s.tracks>1 {
+		let last = order[s.tracks-1]
+		_shuffle(state, order, s.tracks)
+		if order[0]==last {
+			order[0] = order[s.tracks-1]
+			order[s.tracks-1] = last
+		}
+	}
+	return true
+}
+
+fn _add_layers(intensity: f32, layers: [MixLayer], count: int, decoded, track: [f32], at, want: int) -> int {
+	var least = want
+	let row = len(decoded)/len(layers)
+	for l in 0..count {
+		let target = layers[l].threshold<=0.0 ? f32(1.0) : math.clamp((intensity-layers[l].threshold)/0.15+0.5, 0.0, 1.0)
+		let step = (target-layers[l].gain)/f32(want)
+		var g = layers[l].gain
+		let got = layers[l].got
+		if step==0.0 {
+			for k in 0..got*2 { track[at*2+k] += decoded[l*row+k]*g }
+		} else {
+			for k in 0..got {
+				g += step
+				track[(at+k)*2] += decoded[l*row+k*2]*g
+				track[(at+k)*2+1] += decoded[l*row+k*2+1]*g
+			}
+		}
+		layers[l].gain = target
+		least = min(least, layers[l].got)
+	}
+	return least
+}
+
+fn _finish_track(state: MixState, gains: [f32], start: MixMusic, track, out: [f32]) -> MixMusic {
+	var s = start
+	let bus = gains[MUSIC]*state.master_now*(1.0-state.duck)*state.music_now
+	var gain = s.gain
+	var step = s.step
+	let from = s.done*2
+	if step==0.0 {
+		let g = gain*bus
+		for k in 0..s.part*2 { out[from+k] += track[k]*g }
+	}
+	for k in 0..step==0.0 ? 0 : s.part {
+		if step!=0.0 {
+			gain += step
+			if (step>0.0&&gain>=s.target)||(step<0.0&&gain<=s.target) {
+				gain = s.target
+				step = 0.0
+			}
+		}
+		let g = gain*bus
+		out[from+k*2] += track[k*2]*g
+		out[from+k*2+1] += track[k*2+1]*g
+	}
+	s.gain = gain
+	s.step = step
+	s.done += s.part
+	s.phase = TRACK
+	if s.target<=0.0&&s.step==0.0&&s.gain<=0.0 {
+		s.active = false
+	} else if s.part<s.whole {
+		s.reopened++
+		// a playlist of broken tracks must not go round for ever here
+		if s.reopened>s.tracks+1 { s.active = false }
+		s.attempt = 0
+		s.phase = s.active ? PICK : TRACK
+	}
+	return s
+}
+
+// ---- reverb and limiter
+
+// A delay line of the reverb in one list of samples; the order is that of the echo: for each ear four combs, then two all-passes.
+value struct MixEcho {
+	at: int
+	size: int
+	pos: int
+	kept: f32
+}
+
+const MOST: f32 = 0.7 // peak that the limiter leaves
+const COMBS = 4
+const PASSES = 2
+let _COMB = [1116, 1188, 1277, 1356]
+let _PASS = [556, 441]
+
+// Places the lines for a rate; the result is how many samples they need.
+fn echo_lines(rate: int, lines: [MixEcho]) -> int {
+	let scale = f64(rate)/44100.0
+	var at = 0
+	for i in 0..(COMBS+PASSES)*2 {
+		let k = i%(COMBS+PASSES)
+		let ear = i/(COMBS+PASSES)
+		let size = int(f64((k<COMBS ? _COMB[k] : _PASS[k-COMBS])+ear*23)*scale)+1
+		lines[i] = MixEcho { at, size, pos: 0, kept: 0.0 }
+		at += size
+	}
+	return at
+}
+
+fn echo_size(size: f32) -> f32 = 0.7+0.28*math.clamp(size, 0.0, 1.0)
+
+// For a tail that is 60 dB quieter after `seconds`.
+fn echo_seconds(seconds: f32) -> f32 {
+	let middle: f32 = 1234.0/44100.0 // of the combs
+	return math.clamp(math.pow(f32(10.0), -3.0*middle/max(seconds, 0.05)), 0.0, 0.985)
+}
+
+fn echo_damping(damping: f32) -> f32 = 0.4*math.clamp(damping, 0.0, 1.0)
+
+fn echo(lines: [MixEcho], held: [f32], input, out: [f32], n: int, feedback, damp, wet: f32) {
+	for ear in 0..2 {
+		let first = ear*(COMBS+PASSES)
+		var a = lines[first]
+		var b = lines[first+1]
+		var c = lines[first+2]
+		var d = lines[first+3]
+		var p = lines[first+4]
+		var q = lines[first+5]
+		let keep = 1.0-damp
+		for k in 0..n {
+			let x = input[k]*0.1
+			let ya = held[a.at+a.pos]
+			let yb = held[b.at+b.pos]
+			let yc = held[c.at+c.pos]
+			let yd = held[d.at+d.pos]
+			a.kept = ya*keep+a.kept*damp
+			b.kept = yb*keep+b.kept*damp
+			c.kept = yc*keep+c.kept*damp
+			d.kept = yd*keep+d.kept*damp
+			held[a.at+a.pos] = x+a.kept*feedback
+			held[b.at+b.pos] = x+b.kept*feedback
+			held[c.at+c.pos] = x+c.kept*feedback
+			held[d.at+d.pos] = x+d.kept*feedback
+			a.pos = a.pos+1<a.size ? a.pos+1 : 0
+			b.pos = b.pos+1<b.size ? b.pos+1 : 0
+			c.pos = c.pos+1<c.size ? c.pos+1 : 0
+			d.pos = d.pos+1<d.size ? d.pos+1 : 0
+			var sum = 0.0+ya+yb+yc+yd
+			let e = held[p.at+p.pos]
+			held[p.at+p.pos] = sum+e*0.5
+			sum = e-sum
+			let f = held[q.at+q.pos]
+			held[q.at+q.pos] = sum+f*0.5
+			sum = f-sum
+			p.pos = p.pos+1<p.size ? p.pos+1 : 0
+			q.pos = q.pos+1<q.size ? q.pos+1 : 0
+			out[k*2+ear] += sum*wet
+		}
+		lines[first] = a
+		lines[first+1] = b
+		lines[first+2] = c
+		lines[first+3] = d
+		lines[first+4] = p
+		lines[first+5] = q
+	}
+}
+
+// Many sounds at once stay under MOST: down within one block, up again in about 0.3 s. The gain never rises above what the peak of
+// the block allows, so nothing is left to clip.
+fn limit(state: [MixState], out: [f32], n: int) {
+	var peak: f32 = 0.0
+	var most = simd.f32x8_splat(0.0)
+	let whole = n*2-n*2%8
+	for k in 0..whole/8 { most = simd.f32x8_max(most, simd.f32x8_abs(simd.f32x8_load(out, k*8))) }
+	for i in 0..8 { peak = max(peak, most[i]) }
+	for k in whole..n*2 { peak = max(peak, abs(out[k])) }
+	peak = max(peak, state[0].peak*math.exp(-f32(n)/(0.3*f32(state[0].rate))))
+	let target = peak>MOST ? MOST/peak : f32(1.0)
+	var g = min(state[0].limit, target)
+	let step = (target-g)/f32(n)
+	state[0].peak = peak
+	state[0].limit = target
+	if step==0.0 {
+		if g!=1.0 { for k in 0..n*2 { out[k] = out[k]*g } }
+		return
+	}
+	for k in 0..n {
+		g += step
+		out[k*2] = out[k*2]*g
+		out[k*2+1] = out[k*2+1]*g
+	}
+}
+
+// ---- rows with nothing in them
+
+fn silent() -> MixVoice {
+	let at = sound_space.SoundSpot { x: 0.0, y: 0.0, z: 0.0 }
+	let way = sound_space.SoundWay { from: at, distance: 0.0, gain: 0.0, cutoff: 0.0, hidden: 0.0 }
+	let d = MixDistance { least: 0.0, most: 0.0, rolloff: 0.0, air: 0.0, reverb: 0.0, model: 0 }
+	return MixVoice {
+		serial: 0, frames: 0, delay: 0, still: 0, pos: 0.0, step: 0.0, id: 0, sound: 0, bus: 0, priority: 0, role: 0, rate: 1, g0: -1, g1: -1, g2: -1, g3: -1,
+		volume: 0.0, x: 0.0, y: 0.0, z: 0.0, pair_from: 0.0, duck: 0.0, own: 0.0, pan: 0.0, rms: 0.0, before: 0.0, after: 0.0, gl: 0.0, gr: 0.0, lp: 0.0, lpr: 0.0,
+		send: 0.0, late: 0.0, last: 0.0, shift: 0.0, shift_to: 0.0, f1l: 0.0, f2l: 0.0, f1r: 0.0, f2r: 0.0, fade: 0.0, fading: 0.0, way, way_to: way, asked: at,
+		asked_ear: at, distance: d, pair: d, taken: 0, missed: 0, active: false, stopping: false, loop: false, spatial: false, stereo: false, fed: false, fresh: false,
+		paused: false, known: false, ask: false
+	}
+}
+
+fn no_music() -> MixMusic {
+	return MixMusic {
+		pos: 0, loop_start: 0, loop_end: 0, to: 0, volume: 0.0, bpm: 0.0, offset: 0.0, stems_from: 0.0, stems_to: 0.0, gain: 0.0, target: 0.0, step: 0.0, fade: 0.0,
+		beats: 0, transition: 0, tracks: 0, stems: 0, index: 0, layers: 0, from: 0, count: 0, want: 0, phase: 0, done: 0, part: 0, whole: 0, jumps: 0, reopened: 0,
+		attempt: 0, shuffle: false, loop: false, active: false, starting: false
+	}
+}

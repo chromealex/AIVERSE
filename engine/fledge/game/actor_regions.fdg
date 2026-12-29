@@ -21,6 +21,7 @@ use game/wall_loads as walls
 use game_rows as doc
 use match_people as m
 use region_book as book
+use region_ledger
 use region_owners as owners
 use region_rest as rest
 use rule_rows
@@ -81,13 +82,12 @@ const TOLD_MIXED = 4 // woken because something came to rest there
 const TOLD_LAID = 5
 const _TOLD = 6
 
-fn _empty() -> owners.Book = owners.Book { rows: [], live: [], notes: [], before: [], book: array(book.BOOK, u64(0)) }
-
 fn _new(radius, budget: int) -> Regions = Regions {
-	b: _empty(), ties: [], marks: {}, acknowledged: 0, moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
+	b: region_ledger.empty(), ties: [], marks: {}, acknowledged: 0, moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
 }
 
 fn blank(r: Regions) -> Regions = _new(r.radius, r.budget)
+fn fresh() -> Regions = _new(0, 0)
 
 // By the rules of the whole match, when all is in its place.
 fn begin(h: host.Host, all: rules.Book[num.Num]) -> ! {
@@ -189,14 +189,6 @@ fn _riders(h: host.Host, car: long) -> [int] = filter(range(1, h.people.count+1)
 
 // ---- the book after a tick ----
 
-// Room for so many more things and notes.
-fn _room(b: owners.Book, more: int) {
-	let nothing = book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 }
-	while len(b.rows)<int(b.book[book.ROWS])+more { push(b.rows, nothing) }
-	while len(b.live)<int(b.book[book.LIVE])+more { push(b.live, 0) }
-	while len(b.notes)<int(b.book[book.NOTES])+int(b.book[book.LIVE])+3*more { push(b.notes, book.OwnedChange { revision: 0, id: 0 }) }
-}
-
 fn _now(h: host.Host, r: Regions, e: pools.Entity, rank: int, key: long, at: vec.V3) -> owners.OwnedNow {
 	let id = id_of(r, e)
 	return owners.OwnedNow {
@@ -247,7 +239,7 @@ fn _sync(h: host.Host, r: Regions) {
 	let marks: [u64] = map(pairs.in_order_of_keys(r.marks), key => key-1)
 	let told = array(owners.TOLD, 0)
 	told[owners.TIES] = len(r.asleep)
-	_room(r.b, len(now))
+	region_ledger.room(r.b, len(now))
 	let lost: [u64] = []
 	let seats = array(len(now), nobody)
 	let before: [owners.OwnedPair] = []
@@ -506,7 +498,7 @@ fn hand_over(h: host.Host, e: pools.Entity, from, to: [int]) -> ! {
 		}
 		push(moving, r.b.rows[at])
 	}
-	_room(r.b, len(moving))
+	region_ledger.room(r.b, len(moving))
 	if !book.transfer(r.b.rows, r.b.notes, r.b.before, r.b.book, moving, to[0], to[1], to[2], true) { fail("transfer failed ledger validation; no owner changed") }
 }
 
@@ -563,35 +555,6 @@ fn _many(a: archive.Archive, n, most: int) -> int {
 	let count = archive.wide(a, n, 4)
 	if count>most { a.ok = false }
 	return a.ok ? int(count) : 0
-}
-
-fn ledger_bytes(a: archive.Archive, b: owners.Book) {
-	let k = b.book
-	let layout = archive.wide(a, 2, 4)
-	if layout!=1&&layout!=2 { a.ok = false }
-	k[book.LAST] = archive.unsigned(a, k[book.LAST])
-	if layout==2 {
-		k[book.RETIRED] = archive.unsigned(a, k[book.RETIRED])
-		k[book.HISTORY] = archive.unsigned(a, k[book.HISTORY])
-	}
-	let n = archive.count(a, int(k[book.ROWS]), 29)
-	if n>book.MOST { a.ok = false }
-	if !a.writing { b.rows = [] }
-	for i in 0..n {
-		if !a.ok { return }
-		let old = a.writing ? b.rows[i] : book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 }
-		let id = archive.unsigned(a, old.id)
-		let x = archive.signed(a, old.x, 4)
-		let y = archive.signed(a, old.y, 4)
-		let z = archive.signed(a, old.z, 4)
-		let revision = archive.unsigned(a, old.revision)
-		let live = int(archive.wide(a, old.live, 1))
-		if !a.writing { push(b.rows, book.Owned { id, x, y, z, revision, live }) }
-	}
-	if a.writing||!a.ok { return }
-	b.live = array(n, u64(0))
-	b.notes = array(n, book.OwnedChange { revision: 0, id: 0 })
-	if !book.adopt(b.rows, b.live, b.notes, k) { a.ok = false }
 }
 
 fn marks_bytes(a: archive.Archive, r: Regions) {
@@ -713,7 +676,7 @@ fn _tie_bytes(a: archive.Archive, t: owners.OwnedPair) -> owners.OwnedPair {
 
 fn _bytes(a: archive.Archive, r: Regions) {
 	ties_bytes(a, r)
-	ledger_bytes(a, r.b)
+	region_ledger.bytes(a, r.b)
 	marks_bytes(a, r)
 	moves_bytes(a, r)
 	if r.radius==0 { return }

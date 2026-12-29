@@ -250,6 +250,8 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/render/StrataMetalIcbArguments.h`: `strata_icb.fdg`
 - `engine/render/StrataMetalIcbProbe.h`: `strata_icb.fdg`
 - `engine/render/StrataGpuCasterFrontier.h`: `strata_casters.fdg`
+- `engine/render/Renderer3DSurfaces.h`: `surface_targets.fdg`, `moved_things.fdg`
+- `engine/render/Renderer3DSurfaces.cpp`: `surface_targets.fdg`, `moved_things.fdg`
 - `engine/render/Renderer3DRipples.cpp`: `mesh_draw.fdg`, `water_rings.fdg`, `water_programs.fdg`
 - `engine/render/Renderer3DTransparent.cpp`: `water_draws.fdg`
 - `engine/render/Renderer3DWater.h`: `water_rings.fdg`, `water_programs.fdg`, `water_draws.fdg`

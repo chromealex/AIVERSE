@@ -1,0 +1,48 @@
+// The page of a package that shows previews of maps: it may load nothing from anywhere, and what it was given stands in it before its own code runs.
+use game_data as data
+use preview_rooms as rooms
+
+const ADDRESS = "nemi-preview-package://panel/index.html"
+
+fn page(body: str) -> str {
+	return "<!doctype html><html><head><meta charset=\"utf-8\">\n"+
+		"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; font-src data:\">\n"+
+		"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head><body>"+body+"</body></html>"
+}
+
+fn grant_script(g: rooms.Grant) -> str {
+	let maps = data.new_list()
+	for x in g.maps { push(maps.items, data.text_of(x)) }
+	let out = data.new_object()
+	data.put(out, "maps", maps)
+	data.put(out, "picking", data.Node { kind: data.TRUTH, text: str(g.picking), names: [], items: [] })
+	return "(()=>{const g="+data.write(out)+";Object.freeze(g.maps);Object.defineProperty(window,'__nemiPreviewGrant',{value:Object.freeze(g),writable:false,configurable:false});})();"
+}
+
+// A page to try all this with: it opens the first map that it was given, asks for a picture and for something that it may not have.
+fn sample() -> str {
+	return "<style>body{background:#171d27;color:#e5e9f1;font:14px system-ui;margin:16px}img{width:100%;max-height:380px;object-fit:contain}button{padding:8px;margin:4px}</style>\n"+
+		"<h2>Dedicated SDK preview fixture</h2><p id=\"status\">Opening…</p><button id=\"refresh\" disabled>Capture again</button><button id=\"denied\">Check shell denial</button><img id=\"image\" alt=\"Native preview\">\n"+
+		"<script>\n"+
+		"let sequence=0,session='',ticket='',running=false;\n"+
+		"const pending=new Map(),status=document.getElementById('status'),image=document.getElementById('image'),refresh=document.getElementById('refresh');\n"+
+		"window.__nemiReceive=m=>{const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(Error(m.error)):p.resolve(m.result);};\n"+
+		"function rpc(method,params){return new Promise((resolve,reject)=>{const id=++sequence;const timer=setTimeout(()=>{pending.delete(id);reject(Error('Preview request timeout'));},40000);pending.set(id,{resolve,reject,timer});(window.__nemiLinux??window.webkit.messageHandlers.nemi).postMessage({id,method,params});});}\n"+
+		"const preview=(action,p={})=>rpc('studio.previewSession.'+action,p);\n"+
+		"async function capture(){if(running)return;running=true;refresh.disabled=true;try{\n"+
+		" const deadline=Date.now()+40000;ticket='';\n"+
+		" while(Date.now()<deadline&&!ticket){const r=await preview('submit',{session,width:384,height:384});if(r.accepted)ticket=r.ticket;else await new Promise(r=>setTimeout(r,100));}\n"+
+		" if(!ticket)throw Error('Frame not admitted');\n"+
+		" while(Date.now()<deadline){const r=await preview('poll',{session});if(r.ready){if(r.error||!r.url||r.ticket!==ticket)throw Error(r.error||'Unexpected frame');image.src=r.url;status.textContent='Native frame '+r.ticket;return;}if(!r.pending)throw Error('Frame retired');await new Promise(r=>setTimeout(r,100));}\n"+
+		" throw Error('Capture timed out');\n"+
+		" }catch(e){status.textContent=String(e);}finally{running=false;refresh.disabled=!session;}}\n"+
+		"refresh.onclick=capture;document.getElementById('denied').onclick=async()=>{try{await rpc('studio.snapshot',{});status.textContent='FAIL: shell request accepted';}catch(e){status.textContent='Shell request denied: '+e.message;}};\n"+
+		"(async()=>{try{const map=window.__nemiPreviewGrant.maps[0];const r=await preview('open',{map,camera:{x:4,y:1,z:4,distance:12,yaw:35,pitch:35,ortho:false}});session=r.session;await capture();}catch(e){status.textContent=String(e);}})();\n"+
+		"</script>"
+}
+
+test "a page and what it was given" {
+	let script = grant_script(rooms.Grant { package: "p", project: "x", maps: ["maps/a.json"], picking: true })
+	assert contains(script, "g={\"maps\":[\"maps/a.json\"],\"picking\":true};")
+	assert contains(page(sample()), "default-src 'none'")&&ends_with(page(""), "<body></body></html>")
+}

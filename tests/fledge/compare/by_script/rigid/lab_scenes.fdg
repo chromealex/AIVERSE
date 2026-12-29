@@ -1,0 +1,221 @@
+use box3d/types
+use capsule_walk
+use ecs
+use encoding
+use rigid_rays as rays
+use rigid_scene as sc
+use rigid_step
+
+struct T { p: [str], at: int }
+fn s(t: T) -> str { t.at++
+	return t.p[t.at-1] }
+fn long_of(x: str) -> long { var v: long = 0
+	var minus = false
+	for c in x { if c==45 { minus = true } else { v = v*10+long(c-48) } }
+	return minus ? -v : v }
+fn l(t: T) -> long = long_of(s(t))
+fn i(t: T) -> int = int(l(t))
+fn b(t: T) -> bool = l(t)!=0
+fn f(t: T) -> f32 = f32(encoding.f32_from_bits(u64(l(t))))
+fn v3(t: T) -> vec3 { let x = f(t)
+	let y = f(t)
+	let z = f(t)
+	return vec3(x, y, z) }
+fn q4(t: T) -> types.Quat { let v = v3(t)
+	return types.Quat { v, s: f(t) } }
+struct Out { p: [str] }
+fn oi(o: Out, v: long) { push(o.p, $" {v}") }
+fn of(o: Out, v: f32) { if v!=v { push(o.p, " nan") } else { push(o.p, $" {encoding.f32_bits(f64(v))}") } }
+fn ov(o: Out, v: vec3) { of(o, v.x)
+	of(o, v.y)
+	of(o, v.z) }
+fn ob(o: Out, v: bool) { oi(o, v ? 1 : 0) }
+fn say(o: Out, w: str) { push(o.p, w) }
+fn corners(t: T, points: [vec3]) -> [int] { let out: [int] = []
+	for _ in 0..i(t) { push(points, v3(t)) }
+	for k in 0..i(t) { push(out, i(t)) }
+	return out }
+fn hit(o: Out, x: rays.SolidRay) { say(o, " r")
+	oi(o, x.body)
+	ov(o, x.point)
+	ov(o, x.normal)
+	of(o, x.part) }
+
+struct St { s: sc.Solids, h: [long], welds: [ecs.Entity] }
+
+fn line(st: St, t: T, w: str, o: Out) {
+	let s_ = st.s
+	if w=="body" {
+		let d = sc.wish(i(t), i(t))
+		d.size = v3(t)
+		d.radius = f(t)
+		d.half = f(t)
+		d.place = v3(t)
+		d.turn = q4(t)
+		d.speed = v3(t)
+		d.spin = v3(t)
+		d.density = f(t)
+		d.friction = f(t)
+		d.bounce = f(t)
+		d.slows = f(t)
+		d.turns_slower = f(t)
+		d.falls = f(t)
+		d.sleeps = b(t)
+		d.bullet = b(t)
+		d.sensor = b(t)
+		d.tells_hits = b(t)
+		d.category = unchecked(u64(l(t)))
+		d.mask = unchecked(u64(l(t)))
+		d.user = l(t)
+		d.mass = f(t)
+		d.inertia = f(t)
+		d.sweeps = b(t)
+		d.pairs = b(t)
+		d.exact = b(t)
+		d.limit = i(t)
+		d.policy = i(t)
+		d.corners = corners(t, d.points)
+		let h = sc.create(s_, d)
+		push(st.h, h)
+		say(o, "body")
+		oi(o, h)
+	} else if w=="step" {
+		rigid_step.step(s_)
+		say(o, "step")
+		for x in s_.met { say(o, " c")
+			oi(o, x.a)
+			oi(o, x.b)
+			ov(o, x.point)
+			ov(o, x.normal) }
+		for x in s_.hits { say(o, " h")
+			oi(o, x.a)
+			oi(o, x.b)
+			ov(o, x.point)
+			ov(o, x.normal)
+			of(o, x.speed) }
+		for x in s_.impacts { say(o, " i")
+			oi(o, x.a)
+			oi(o, x.b)
+			ov(o, x.point)
+			ov(o, x.normal)
+			ov(o, x.impulse)
+			of(o, x.part)
+			oi(o, x.ended_a)
+			oi(o, x.ended_b) }
+		for x in s_.visits { say(o, " s")
+			oi(o, x.sensor)
+			oi(o, x.visitor)
+			ob(o, x.begins) }
+		for x in s_.moved { say(o, " m")
+			oi(o, x.body)
+			ob(o, x.sleeps) }
+		say(o, "\nstate")
+		for h in st.h {
+			if !sc.lives(s_, h) { continue }
+			say(o, " b")
+			oi(o, h)
+			ov(o, sc.place(s_, h))
+			let q = sc.turn(s_, h)
+			ov(o, q.v)
+			of(o, q.s)
+			ov(o, sc.speed(s_, h))
+			ov(o, sc.spin(s_, h))
+			ob(o, sc.awake(s_, h))
+		}
+	} else if w=="walker" {
+		let p: [f32] = [0.35, 1.8, 4.0, 7.0, 40.0, 0.3, 6.0, 20.0, 0.8726646, 0.35, 20.0, 60.0]
+		p[capsule_walk.RADIUS] = f(t)
+		p[capsule_walk.HEIGHT] = f(t)
+		let feet = v3(t)
+		let h = sc.create_walker(s_, p, feet, l(t))
+		push(st.h, h)
+		say(o, "walker")
+		oi(o, h)
+	} else if w=="ask" {
+		let q = rays.SolidAsk { mask: unchecked(u64(l(t))), skip: l(t), sensors: b(t) }
+		let from = v3(t)
+		let way = v3(t)
+		let r = f(t)
+		let turn = q4(t)
+		say(o, "ask")
+		hit(o, rays.ray(s_, from, way, q))
+		hit(o, rays.ball(s_, from, way, r, q))
+		for x in rays.rays(s_, from, way, q) { hit(o, x) }
+		say(o, " o")
+		for x in rays.in_ball(s_, from, r*4.0, q) { oi(o, x) }
+		say(o, " o")
+		let e: f32 = r*3.0+0.1
+		let e2: f32 = r+0.1
+		for x in rays.in_box(s_, from, vec3(e, e2, 2.0), turn, q) { oi(o, x) }
+		say(o, " o")
+		for x in rays.in_capsule(s_, from, from+way, r, q) { oi(o, x) }
+	} else if w=="unweld" {
+		say(o, "unweld")
+		ob(o, sc.let_go(s_, st.welds[i(t)]))
+	} else {
+		let h = st.h[i(t)]
+		say(o, w)
+		if w=="destroy" { ob(o, sc.destroy(s_, h)) }
+		if w=="reshape" { let points: [vec3] = []
+			let c = corners(t, points)
+			ob(o, sc.reshape(s_, h, points, c)) }
+		if w=="put" { let p = v3(t)
+			ob(o, sc.put_at(s_, h, p, q4(t))) }
+		if w=="lead" { let p = v3(t)
+			ob(o, sc.lead(s_, h, p, q4(t))) }
+		if w=="speed" { ob(o, sc.set_speed(s_, h, v3(t))) }
+		if w=="spin" { ob(o, sc.set_spin(s_, h, v3(t))) }
+		if w=="hit" { ob(o, sc.hit(s_, h, v3(t))) }
+		if w=="hitat" { let p = v3(t)
+			ob(o, sc.hit_at(s_, h, p, v3(t))) }
+		if w=="pull" { ob(o, sc.pull(s_, h, v3(t))) }
+		if w=="twist" { ob(o, sc.twist(s_, h, v3(t))) }
+		if w=="wake" { ob(o, sc.wake(s_, h, b(t))) }
+		if w=="limit" { let n = i(t)
+			ob(o, sc.set_limit(s_, h, n))
+			ob(o, sc.set_policy(s_, h, i(t)))
+			oi(o, sc.limit(s_, h))
+			oi(o, sc.policy(s_, h)) }
+		if w=="weld" { let e = sc.hold_together(s_, h, st.h[i(t)])
+			push(st.welds, e)
+			ob(o, e.index>=0) }
+		if w=="walk" { let p = v3(t)
+			let q = q4(t)
+			ob(o, sc.move_walker(s_, h, p, q, b(t))) }
+		if w=="push" { let p = v3(t)
+			let d = v3(t)
+			let speed = f(t)
+			sc.push_all(s_, [capsule_walk.WalkPush { body: u32(h), x: p.x, y: p.y, z: p.z, dx: d.x, dy: d.y, dz: d.z, speed, most: f(t) }])
+			o.p = []
+			return }
+		if w=="touch" { for x in rays.touches(s_, h, i(t)) {
+			oi(o, x.other)
+			ov(o, x.point)
+			ov(o, x.normal)
+			ov(o, x.slides)
+			of(o, x.force) } }
+	}
+	say(o, "\n")
+}
+
+fn main() {
+	let k = args()[0]
+	let all: [str] = []
+	var st: St? = none
+	for x in split(read_file(k+".script"), "\n") {
+		if x=="" { continue }
+		let t = T { p: split(x, " "), at: 1 }
+		if t.p[0]=="new" {
+			push(all, $"new {t.p[1]}\n")
+			let g = v3n(t)
+			st = St { s: sc.scene(sc.SolidRules { gravity: g, rate: i(t), steps: i(t), most: i(t) }), h: [0], welds: [] }
+			continue
+		}
+		let o = Out { p: [] }
+		if let now = st { line(now, t, t.p[0], o) }
+		push(all, join(o.p, ""))
+	}
+	write_file(k+".new", join(all, ""))
+}
+fn v3n(t: T) -> vec3 { t.at = 2
+	return v3(t) }

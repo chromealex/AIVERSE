@@ -1,0 +1,127 @@
+use digests
+use fs
+use game_data as data
+use headless
+use loaded_rules
+use map_doc
+use map_files
+use open_project
+use ops
+use project_history as history
+use workspace as space
+
+let GROUPS = "lens geometry proxies animation motion shadergraphs worlds documents projects links map objects port packages tiles terrain terraweave caves generator project haptics neural xr sound voice overlay branding planets scenario materials textures scripts cloud strategic language fields raid routes roads fog water wizard building ai battle net mods checks time liqua heat ground mechanics"
+
+fn _hex(x: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(x)), false))
+
+fn _read(path: str) -> str! {
+	let info = fs.info(path)?
+	return fs.read(path, 0, info.size)?
+}
+
+fn _put(path, text: str) -> ! {
+	if !fs.exists(fs.dir(path)) { fs.make_dir(fs.dir(path))? }
+	fs.write(path, text)?
+}
+
+fn _publish(dir: str, edits: [history.FileEdit]) -> ! {
+	for e in edits {
+		if e.is_new&&fs.exists(dir+"/"+e.path) { fail("Project document changed or duplicated: "+dir+"/"+e.path) }
+		if !e.is_new&&_read(dir+"/"+e.path)??"-"!=e.before { fail("Project document changed or duplicated: "+dir+"/"+e.path) }
+	}
+	for e in edits { if e.is_new||e.before!=e.after { _put(dir+"/"+e.path, e.after)? } }
+}
+
+fn _begin(dir: str, expected: [str], first: str) -> str! {
+	let path = dir+"/"+history.CHECKPOINT
+	if fs.exists(path)!=(len(expected)>0) { fail("Project history changed in another editor; reopen the project") }
+	if len(expected)==0 {
+		_put(path, first)?
+		return first
+	}
+	let now = _read(path)?
+	if now!=expected[0] { fail("Project history changed in another editor; reopen the project") }
+	return now
+}
+
+let _stopped = [false]
+
+fn _missing(what: str) -> data.Node! {
+	_stopped[0] = true
+	fail("NOT MOVED "+what)
+}
+
+fn _stop(what: str) -> ! {
+	_stopped[0] = true
+	fail("NOT MOVED "+what)
+}
+
+fn _need(name: str) -> data.Node {
+	_stopped[0] = true
+	print("NOT MOVED "+name)
+	return data.nothing()
+}
+
+fn _show(w: space.Workspace) {
+	let kinds = ["cells", "entity", "players", "map", "rules", "project", "view", "fx"]
+	for c in w.changes { print($"~{find(kinds, c.kind)} {c.text}"+(len(c.area)==4 ? $" {c.area[0]} {c.area[1]} {c.area[2]} {c.area[3]}" : "")) }
+	w.changes = []
+	for l in w.log { print($"#{l.source} {l.is_error ? 1 : 0} {l.text}") }
+	w.log = []
+	let m = w.map.doc
+	let j = map_doc.to_json(m.map, map_files.stem_of(m.path), true).json
+	print($"r{m.revision} d{m.dirty ? 1 : 0} u{len(m.undo)} r{len(m.redo)} {_hex(data.write(j))[0..10]} {_hex(data.write(space.manifest(w)))[0..10]} {_hex(data.write(space.rules(w)))[0..10]}")
+	let dir = space.dir(w)
+	let all: [str] = []
+	for f in fs.walk(dir)??[] { push(all, f[len(dir)+1..]) }
+	sort(all)
+	var h = ""
+	for f in all { h += f+_hex(_read(dir+"/"+f)??"")+"\n" }
+	print($"f{len(all)} {_hex(h)[0..10]}")
+	if len(args())>3 { for f in all { print("  "+f+" "+_hex(_read(dir+"/"+f)??"")[0..10]) } }
+}
+
+fn main() {
+	if args()[0]=="tools" {
+		for t in headless.created(_space(""), split(GROUPS, " ")).tools { print(t.group+"\t"+t.op.name+"\t"+t.op.needs+"\t"+ops.schema(t.op.schema)) }
+		return
+	}
+	var n = 0
+	for line in split(read_file(args()[0]), "\n") {
+		if line=="" { continue }
+		let c = data.parse(line)??data.nothing()
+		print("== "+str(n))
+		n++
+		let dir = data.text_in(c, "dir", "")+args()[1]
+		let w = _space(args()[2])
+		if let _ = space.open(w, dir) {} else e {
+			print("! "+e)
+			continue
+		}
+		_stopped[0] = false
+		let e = headless.created(w, split(GROUPS, " "))
+		_show(w)
+		for a in data.member(c, "calls").items {
+			let name = a.items[0].text
+			if name=="undo project" {
+				let p = space.project(w)?
+				if let _ = open_project.step(p, false, open_project.version(p)) { print(name+" 1 ") } else why { print(name+" 0 "+why) }
+			} else {
+				print(name+" "+data.write(headless.call(e, name, a.items[1], a.items[2].text)))
+			}
+			_show(w)
+			if _stopped[0] { break }
+		}
+	}
+}
+
+fn _notes() -> [str]! { return [] }
+
+fn _space(engine: str) -> space.Workspace {
+	return space.created(engine, space.Host {
+		project: open_project.ProjectHost { read: _read, publish: _publish, begin_history: _begin, check: j => loaded_rules.check(j), check_actor: j => loaded_rules.check_session(j), epoch: () => "e" },
+		play: (a, b) => _notes(), state: () => data.new_object(), templates: "",
+		script: (what, _) => _missing(what), background: (what, x, a, b) => _stop(what), other: (x, what, y) => _missing(what), need: (_, name) => _need(name),
+		now: () => 0
+	})
+}

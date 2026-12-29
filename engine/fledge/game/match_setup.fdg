@@ -26,11 +26,14 @@ use game/map_setup
 use game/match_new
 use game/match_run
 use game/match_start as start
+use game/liquid_setup
 use game/matter_setup
 use game/modes_setup
 use game/nature_setup
 use game/num
 use game/pairs
+use game/planet_setup
+use game/planet_water
 use game/pools
 use game/progression
 use game/progression_loading
@@ -172,6 +175,11 @@ fn _systems(run: match_run.Run, s: start.Start, host: Host?) -> ! {
 	return
 }
 
+fn _seas_again(g: game.Game) {
+	let grid = pairs.the(g.state).grid
+	if grid.surf!=none&&!planet_setup.refresh_seas(g, pairs.the(grid.surf), grid) { pairs.stop("invalid restored conserved sea grid") }
+}
+
 fn _kept(run: match_run.Run, s: start.Start) {
 	let g = s.g
 	let parts = run.parts
@@ -179,7 +187,11 @@ fn _kept(run: match_run.Run, s: start.Start) {
 	if len(g.authored_pose.owner)>0 { saved_parts.poses(parts, g) }
 	if pairs.the(g.core.rules).possession.first_person { saved_parts.campaign_fights(parts, g) }
 	if g.wave_pacing_state!=none { saved_parts.wave_pacing(parts, g) }
-	if len(g.planet_sea_volume_component.owner)>0 { saved_parts.planet_seas(parts, g) }
+	if len(g.planet_sea_volume_component.owner)>0 {
+		saved_parts.planet_seas(parts, g)
+		// The cells of a loaded match follow its seas.
+		push(run.on_restored, () => _seas_again(g))
+	}
 	if traffic.traffic_data(g)!=none { saved_parts.traffic(parts, g) }
 	if g.shared_match!=none&&g.character_type!=none { saved_parts.characters(parts, g) }
 }
@@ -279,6 +291,8 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	for text in wrong { rule_scripts.wrong(own, 0, text) }
 	g.core.script = script.of_rules(own)
 	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
+	planet_water.setup(s, run)
+	liquid_setup.setup(s, run)?
 	matter_setup.heat_of(s, run, at => nature_setup.kelvins(g, at))?
 	matter_setup.ground_of(s, run)?
 	_systems(run, s, w.host)?
@@ -356,4 +370,21 @@ test "a match with matter that melts, soft ground and nature" {
 		}
 	}
 	assert pairs.the(g.nature).tick==40&&len(pairs.the(g.soft_ground).walkers.data)>0
+}
+
+// The checksums are those of the C++, as above.
+test "a match with a tank that floods, particles in a lake, lava and water on a grid" {
+	let water = "{\"surfaces\":[{\"id\":1,\"kind\":\"lake\",\"shape\":\"disc\",\"radius\":4,\"center\":[9,0,9],\"surfaceY\":0.9,\"bottomY\":-1},{\"id\":2,\"kind\":\"pool\",\"shape\":\"box\",\"halfExtents\":[1,1],\"center\":[5,0,2],\"surfaceY\":0.2,\"bottomY\":-1}]}"
+	let liqua = "{\"volumes\":[{\"id\":\"tank\",\"box\":{\"lo\":[2,0,2],\"hi\":[2.8,0.8,2.8]},\"h\":0.2,\"fills\":[{\"lo\":[2,0,2],\"hi\":[2.8,0.4,2.8]}],\"flood\":{\"surfaceId\":2,\"gridCm\":40,\"originXcm\":180,\"originZcm\":180,\"cells\":[[0,0,0],[0,1,0],[1,0,0],[1,1,0]],\"ports\":[{\"kind\":\"inflow\",\"x\":1,\"z\":1,\"maxCmPerTick\":9,\"lipCm\":20}]}},{\"id\":\"near\",\"bounds\":\"open\",\"box\":{\"lo\":[8,0,8],\"hi\":[10,2,10]},\"h\":0.2,\"terrain\":true,\"zone\":{\"radius\":0.6,\"depth\":0.4}},{\"id\":\"hot\",\"box\":{\"lo\":[5,0,2],\"hi\":[5.6,0.8,2.6]},\"h\":0.2,\"materials\":[{\"preset\":\"lava\"}],\"fills\":[{\"lo\":[5,0.2,2],\"hi\":[5.6,0.6,2.6],\"temperature\":900}],\"emitters\":[{\"position\":[5.3,0.6,2.3],\"velocity\":[0,-3,0],\"radius\":0.1,\"temperature\":1200}],\"nereid\":true},{\"id\":\"grid\",\"box\":{\"lo\":[12,0,2],\"hi\":[12.8,0.8,2.8]},\"h\":0.2,\"solver\":\"apic\",\"fills\":[{\"lo\":[12,0,2],\"hi\":[12.4,0.8,2.8]}]}]}"
+	let map_ = "{\"size\":[16,12],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+join(array(12, "\"................\""), ",")+"]},\"entities\":[{\"type\":\"rock\",\"player\":1,\"x\":1,\"y\":8}],\"terrainWaterSource\":\"nereidWater\",\"nereidWater\":"+water+",\"liqua\":"+liqua+"}"
+	let m = begin(Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline })?
+	assert unchecked(u64(match_run.checksum(m.run)))==899507472723171679
+	for _ in 0..10 { match_run.step(m.run) }
+	assert unchecked(u64(match_run.checksum(m.run)))==12354244003666135821
+	let bytes = match_run.write(m.run)
+	for _ in 0..3 { match_run.step(m.run) }
+	let later = match_run.checksum(m.run)
+	assert match_run.read(m.run, bytes)==""
+	for _ in 0..3 { match_run.step(m.run) }
+	assert match_run.checksum(m.run)==later
 }

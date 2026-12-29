@@ -1,0 +1,102 @@
+use body_scene_file as file
+use box3d/types
+use encoding
+use json_tree as jt
+use rigid_files
+use rigid_scene as sc
+use rigid_step
+use rigid_world as rw
+
+struct T { p: [str], at: int }
+fn s(t: T) -> str { t.at++
+	return t.p[t.at-1] }
+fn long_of(x: str) -> long { var v: long = 0
+	var minus = false
+	for c in x { if c==45 { minus = true } else { v = v*10+long(c-48) } }
+	return minus ? -v : v }
+fn l(t: T) -> long = long_of(s(t))
+fn i(t: T) -> int = int(l(t))
+fn b(t: T) -> bool = l(t)!=0
+fn f(t: T) -> f32 = f32(encoding.f32_from_bits(u64(l(t))))
+fn v3(t: T) -> vec3 { let x = f(t)
+	let y = f(t)
+	let z = f(t)
+	return vec3(x, y, z) }
+fn q4(t: T) -> types.Quat { let v = v3(t)
+	return types.Quat { v, s: f(t) } }
+struct Out { p: [str] }
+fn oi(o: Out, v: long) { push(o.p, $" {v}") }
+fn of(o: Out, v: f32) { if v!=v { push(o.p, " nan") } else { push(o.p, $" {encoding.f32_bits(f64(v))}") } }
+fn ov(o: Out, v: vec3) { of(o, v.x)
+	of(o, v.y)
+	of(o, v.z) }
+fn ob(o: Out, v: bool) { oi(o, v ? 1 : 0) }
+fn say(o: Out, w: str) { push(o.p, w) }
+
+struct St { json: str, w: rw.Rigid?, s: sc.Solids?, kept: [u8] }
+
+fn line(c: St, t: T, w: str, o: Out) {
+	if w=="world" {
+		if let x = _open(c.json) { c.w = x
+			say(o, "world 1 \n") } else e { say(o, $"world 0 {e}\n") }
+		return
+	}
+	if w=="scene" { let still = b(t)
+		if let x = _scene(c.json, still) { c.s = x
+			say(o, "scene 1 \n") } else e { say(o, $"scene 0 {e}\n") }
+		return
+	}
+	if let q = c.w {
+		if w=="step" { say(o, "step")
+			for _ in 0..i(t) { rw.step(q)
+				say(o, $" {rw.trail(q)}") }
+			for j in 0..len(q.ties) { of(o, rw.joint_value(q, j)) } }
+		if w=="hit" { let n = i(t)
+			say(o, "hit")
+			ob(o, rw.hit(q, $"b{n}", v3(t))) }
+		if w=="save" { c.kept = rw.save(q)
+			say(o, "save") }
+		if w=="restore" { say(o, "restore")
+			if let _ = rw.restore(q, c.kept) { say(o, " 1 ") } else e { say(o, $" 0 {e}") }
+			say(o, $" {q.tick} {rw.trail(q)}") }
+		say(o, "\n")
+	}
+	if let s_ = c.s {
+		if w=="more" { var why = ""
+			if let _ = _more(s_, c.json) {} else e { why = e }
+			say(o, $"more {sc.count(s_)} {why}\n") }
+		if w=="run" { for _ in 0..i(t) { rigid_step.step(s_)
+			say(o, $"run {len(s_.met)} {len(s_.impacts)}")
+			for j in 0..8 { let h = sc.find_body(s_, $"b{j}")
+				oi(o, h)
+				if !sc.lives(s_, h) { continue }
+				ov(o, sc.place(s_, h))
+				ov(o, sc.speed(s_, h))
+				ov(o, sc.spin(s_, h))
+				oi(o, sc.user(s_, h))
+				ob(o, sc.awake(s_, h)) }
+			say(o, "\n") } }
+	}
+}
+fn _open(x: str) -> rw.Rigid! = rw.open(jt.read(x)?, true)
+fn _scene(x: str, still: bool) -> sc.Solids! = rigid_files.scene_of(rigid_files.paper(x, true)?, still)
+fn _more(s_: sc.Solids, x: str) -> ! { rigid_files.load(s_, rigid_files.paper(x, true)?, false)? }
+
+fn main() {
+	let k = args()[0]
+	let all: [str] = []
+	var c = St { json: "", w: none, s: none, kept: [] }
+	for x in split(read_file(k+".script"), "\n") {
+		if x=="" { continue }
+		if starts_with(x, "J ") { c.json = x[2..len(x)]
+			continue }
+		let t = T { p: split(x, " "), at: 1 }
+		if t.p[0]=="new" { c = St { json: "", w: none, s: none, kept: [] }
+			push(all, x+"\n")
+			continue }
+		let o = Out { p: [] }
+		line(c, t, t.p[0], o)
+		push(all, join(o.p, ""))
+	}
+	write_file(k+".new", join(all, ""))
+}
