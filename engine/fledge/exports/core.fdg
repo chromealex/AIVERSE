@@ -6,6 +6,7 @@ use blake
 use breaking
 use collections
 use crowd_rules
+use ecs
 use geometry/space as corner_space
 use float_tree
 use light_bake
@@ -40,6 +41,7 @@ use space_ways
 use spatial
 use static_boxes
 use vectors
+use scene_tree
 
 // RGBA of the tile of a material of the roads.
 @export(nemi_fdg_road_tile) fn road_tile(mat, size: int) -> [u8] {
@@ -517,8 +519,8 @@ fn _field(t: map_ways.Tiles, at, data, base, goals: [int], cost: [u32], done: [u
 @export(nemi_fdg_public_key) fn public_key(secret: [u8]) -> [u8] = signing.public_key(secret)
 
 // MessagePack (engine/meta/MsgPack.h): msgpack.fdg.
-@export(nemi_fdg_msgpack_write) fn msgpack_write(items: [msgpack.Item], bytes: [u8], old: bool) -> [u8] {
-	return msgpack.write(items, bytes, old)
+@export(nemi_fdg_msgpack_write) fn msgpack_write(items: [msgpack.Item], bytes: [u8], old: bool, out: [u8]) -> int {
+	return msgpack.write_to(items, bytes, old, out)
 }
 
 @export(nemi_fdg_msgpack_read) fn msgpack_read(b: [u8], most_deep, most_items: long) -> [msgpack.Item] {
@@ -729,3 +731,24 @@ fn _tell(found: [str], texts: fn(str)) {
 @export(nemi_fdg_static_boxes) fn static_boxes_of(boxes: [static_boxes.GivenBox], x, y, z: f64) -> [static_boxes.StaticBody] {
 	return static_boxes.prepare(boxes, corner_space.vec(x, y, z))
 }
+
+fn _tree(nodes: [scene_tree.TreeNode], queue, state: [int]) -> scene_tree.Tree = scene_tree.Tree { nodes: nodes, queue: queue, state: state }
+
+@export(nemi_fdg_tree_attach) fn tree_attach(nodes: [scene_tree.TreeNode], queue, state: [int], e: ecs.Entity) -> bool = scene_tree.attach(_tree(nodes, queue, state), e)
+@export(nemi_fdg_tree_hang) fn tree_hang(nodes: [scene_tree.TreeNode], queue, state: [int], child, parent: ecs.Entity) -> scene_tree.Hung = scene_tree.set_parent(_tree(nodes, queue, state), child, parent)
+@export(nemi_fdg_tree_dirty) fn tree_dirty(nodes: [scene_tree.TreeNode], queue, state: [int], e: ecs.Entity) { scene_tree.invalidate(_tree(nodes, queue, state), e) }
+@export(nemi_fdg_tree_children) fn tree_children(nodes: [scene_tree.TreeNode], e: ecs.Entity) -> [int] = scene_tree.children(_tree(nodes, [], []), e)
+@export(nemi_fdg_tree_detach) fn tree_detach(nodes: [scene_tree.TreeNode], queue, state: [int], e: ecs.Entity) { scene_tree.detach(_tree(nodes, queue, state), e) }
+@export(nemi_fdg_tree_rebuild) fn tree_rebuild(nodes: [scene_tree.TreeNode], queue, state: [int], owners, children, parents: [ecs.Entity]) -> [ecs.Entity] =
+	scene_tree.rebuild(_tree(nodes, queue, state), owners, children, parents)
+@export(nemi_fdg_tree_lacking) fn tree_lacking(nodes: [scene_tree.TreeNode], gens: [int], alive: [u8], local_slot, place_slot: [int]) -> [ecs.Entity] =
+	scene_tree.lacking(_tree(nodes, [], []), ecs.Living { gens: gens, alive: alive }, local_slot, place_slot)
+
+@export(nemi_fdg_tree_update) fn tree_update(nodes: [scene_tree.TreeNode], queue, state, gens: [int], alive: [u8], local_slot: [int], local: [real.Fix], place_slot: [int], places: [real.Fix], rows: [int]) {
+	scene_tree.update(_tree(nodes, queue, state), ecs.Living { gens: gens, alive: alive }, local_slot, local, place_slot, places, rows)
+}
+@export(nemi_fdg_tree_update_float) fn tree_update_float(nodes: [scene_tree.TreeNode], queue, state, gens: [int], alive: [u8], local_slot: [int], local: [real.Float], place_slot: [int], places: [real.Float], rows: [int]) {
+	scene_tree.update(_tree(nodes, queue, state), ecs.Living { gens: gens, alive: alive }, local_slot, local, place_slot, places, rows)
+}
+@export(nemi_fdg_tree_place) fn tree_place(local, place: [real.Fix]) { scene_tree.place(local, 0, place, 0) }
+@export(nemi_fdg_tree_place_float) fn tree_place_float(local, place: [real.Float]) { scene_tree.place(local, 0, place, 0) }
