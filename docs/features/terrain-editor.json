@@ -10,7 +10,7 @@
     "apps/editor/core/TerrainDetailOps.cpp",
     "apps/editor/core/TerrainOps.cpp",
     "apps/editor/core/TerrainOps.h",
-    "apps/editor/core/TerrainScatterOps.cpp",
+    "apps/editor/fledge/terrain_ops.fdg",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioSession.h",
     "apps/studio-web/src/panels/SceneBrushBar.tsx",

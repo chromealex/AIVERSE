@@ -14,6 +14,7 @@
 //                "still" is the "revision" that the first file has to have then, 0 for none
 //   read         `result` with the text of a file of the project as "text"
 //   map          a part of the open map, then `result`
+//   things       {"remove": [places, the last one first], "add": [{"type", "owner", "x", "z", and more}]} of the open map, then `result`
 //   file         `result` with the text of a file of the engine as "text"
 //   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
 //                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON

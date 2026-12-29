@@ -64,6 +64,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | A race from the start to the results | `race_session.fdg` | the rules in `mechanics/RaceSession.h` |
 | Files of LIQUA volumes, maps with zones and floods, and writing them back | `liquid_file.fdg` | the readers and writers in `fluid/LiquaData.h` and `LiquaFloodScene.h` |
 | Files of things that break and their settings, and writing them back | `wreck_file.fdg` | the readers and writers in `destruction/Asset.h` |
+| Doors that lead into one another, seams of the world, rewinding, copies of time, forced perspective, signs | `portals.fdg`, `rewind.fdg`, `chronos.fdg`, `parallax.fdg`, `sign_glyphs.fdg` | the rules in `mechanics/PortalsRewind.h`, `Parallax.h`, `portals-rewind/*.h`, `systems/Glyph.h` |
+| SHATTER: chunks, bonds, hits, blasts, splits, loads, falling pieces, as systems of the ECS | `shatter.fdg`, `shatter_loads.fdg`, `shatter_fall.fdg` | the stages in `destruction/Destruction.h` |
 | Ball games: rules, how a team stands, the player of the machine | `sports.fdg`, `sports_team.fdg` | the rules in `nemilib/mechanics/SportsRules.h`, `SportsFormation.h`, `nemilib/bots/SportsBot.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
@@ -220,6 +222,10 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Body of about 10 zones: check, step with blows, step without | 0.68, 3.7, 1.5 us | 0.72, 4.4, 1.5 us |
 | Body of about 10 zones: shot, blast, box around it | 10.3, 2.3, 0.69 us | 4.6, 2.2, 0.66 us |
 | Body: profile from a file, one ready layer, how a blow goes along a bone | 38.6 us, 1, 29 ns | 38.6 us, 34, 84 ns (the cost of a call) |
+| SHATTER, 800 chunks: a tick without events (4 stages), loads after a change, the same with shared load and bending | 8.5, 344, 562 us | 1.2, 76, 215 us |
+| SHATTER, 800 chunks: 200 hits, a blast with splits, 512 bodies begin, a tick of 512 bodies | 17, 11400, 1200, 519 us | 5, 8650, 1840, 478 us |
+| Doors: 64 bodies at 8 doors, one body, a point through a seam, a body through a seam | 10.7 us, 189, 24, 587 ns | 22.6 us, 510, 54, 919 ns |
+| Rewinding: record, preview, review, 600 frames checked; doubles: record, step | 65, 65, 527 ns, 46.2 us; 15, 27 ns | 98, 80, 590 ns, 10.8 us; 38, 41 ns: the way from C++ |
 | Lifts: 127 thousand orders and ticks | 11.5 ms | 16 ms: the way from C++ for each |
 | A person who walks through the shapes of the world: step, step in turned axes, sweep | 3.48, 3.61, 1.44 us | 3.56, 3.67, 1.24 us |
 | Motion from video, 600 frames, written, read | 11.6 ms, 3.6 ms | 9.5 ms, 2.2 ms |
@@ -267,6 +273,7 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Races from the start to the results: pedals of 8 cars 2927 and 2808, a step 1712 and 1756.
 - Files of LIQUA, nanoseconds: reading a full pool 2517 and 4682, a lake 1096 and 2194, a flood 1769 and 3639, a small one 557 and 972; writing 10683 and 14785, 4687 and 7108,
   5602 and 10186, 2283 and 3932. Files of destruction, reading and writing: 15238 and 20199, 24207 and 27711, 3549 and 5825; settings 812 and 1826.
+- SHATTER: the beginning of many bodies at once (1.5 times), adding chunks one by one (1.25 times). Doors: 64 bodies at 8 doors (2.1 times).
 
 ## Differences
 
@@ -319,6 +326,8 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Meshes with `meshCCD`: where several pairs of triangles meet at the same time and equally near to the middle, the one with the lowest numbers counts; before it
   was the one that a tree of Box3D gave first. With the same choice in the old code all numbers are the same.
 - The network that finds people: settings that are not a finite number, or are written in hexadecimal, count as 0.
+- SHATTER: when a chunk splits that has several bonds to one neighbour and more than 16 neighbours, its bonds go over in the order of the World. The C++ sorted them with
+  `std::sort`, so among equal neighbours the order was that of the library.
 
 ## Loops that become SIMD
 
