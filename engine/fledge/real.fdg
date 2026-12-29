@@ -293,6 +293,10 @@ fn opposite[T: Real](a: T) -> T = whole(a, 0)-a
 fn size[T: Real](a: T) -> T = a<whole(a, 0) ? whole(a, 0)-a : a
 fn within[T: Real](a, low, high: T) -> T = least(most(a, low), high)
 
+// These two are false of what is not a number; `!(high<a)` would be true of it.
+fn at_most[T: Real](a, high: T) -> bool = a<high||a==high
+fn in_range[T: Real](a, low, high: T) -> bool = (low<a||low==a)&&(a<high||a==high)
+
 fn least[T: Real](a, b: T) -> T = a<b ? a : b
 fn most[T: Real](a, b: T) -> T = a<b ? b : a
 
@@ -321,6 +325,18 @@ test "fixed point as in C++" {
 	assert(root(Fix { raw: 131072 }).raw==92681)
 	assert((a/Fix { raw: 0 }).raw==9223372036854775807)
 	assert(steps(Float { v: -1.5 })==-98304)
+}
+
+fn _of(v: f64) -> Float = Float { v }
+
+test "what is not a number lies in no range" {
+	let none = _of(0.0/0.0)
+	let zero = _of(0.0)
+	let one = _of(1.0)
+	assert(in_range(_of(0.5), zero, one)&&in_range(zero, zero, one)&&in_range(one, zero, one)&&!in_range(_of(1.5), zero, one)&&!in_range(_of(-0.5), zero, one))
+	assert(!in_range(none, zero, one)&&!in_range(one, none, one)&&!in_range(zero, zero, none))
+	assert(at_most(one, one)&&!at_most(_of(2.0), one)&&!at_most(none, one)&&!at_most(one, none))
+	assert(in_range(Fix { raw: 65536 }, Fix { raw: 0 }, Fix { raw: 65536 })&&!at_most(Fix { raw: 1 }, Fix { raw: 0 }))
 }
 
 test "angles as in C++" {

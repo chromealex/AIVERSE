@@ -23,7 +23,7 @@ const SPHERE = 0
 const CAPSULE = 1
 const BOX = 2
 
-fn between[T: real.Real](v: T, low, high: long) -> bool = !(v<real.whole(v, low))&&!(real.whole(v, high)<v)
+fn between[T: real.Real](v: T, low, high: long) -> bool = real.in_range(v, real.whole(v, low), real.whole(v, high))
 
 fn _inside[T: real.Real](list: [T], at: int, most: long) -> bool =
 	between(list[at], -most, most)&&between(list[at+1], -most, most)&&between(list[at+2], -most, most)
@@ -437,7 +437,7 @@ fn dodge(c, t: [u32], marks: [u8], tick: long, wanted: bool, asked: int) -> int 
 
 // ---- Guard: `arc` the half of what it covers; `c` ticks in which it parries, ticks before it can parry again; `t` when it was raised, the
 // last tick; `marks` 1 if raised, can parry, was ever raised, begun.
-fn sound_guard[T: real.Real](arc: T, c: [u32]) -> bool = !(arc<real.whole(arc, 0))&&!(real.ratio(arc, 1, 2)<arc)&&c[0]<=3600&&c[1]<=36000
+fn sound_guard[T: real.Real](arc: T, c: [u32]) -> bool = real.in_range(arc, real.whole(arc, 0), real.ratio(arc, 1, 2))&&c[0]<=3600&&c[1]<=36000
 
 fn guard[T: real.Real](arc: T, c, t: [u32], marks: [u8], tick: long, held: bool) -> bool {
 	if !sound_guard(arc, c)||marks[3]!=0&&tick<=t[1] { return false }

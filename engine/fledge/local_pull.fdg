@@ -11,11 +11,7 @@ const UP = 2
 const LEFT = 3
 const RIGHT = 4
 
-// Not a number is out of bounds as well.
-fn _in[T: real.Real](v: T) -> bool {
-	let most = real.whole(v, MOST)
-	return (v<most||v==most)&&(real.minus(most)<v||real.minus(most)==v)
-}
+fn _in[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, -MOST), real.whole(v, MOST))
 fn sound[T: real.Real](p: space.Three[T]) -> bool = _in(p.x)&&_in(p.y)&&_in(p.z)
 
 // Where grains in an upright field, which looks south, fall: along the larger of the two numbers. NONE up to `calm`, -1 if something is wrong.
@@ -25,7 +21,7 @@ fn falls[T: real.Real](p: space.Three[T], calm: T) -> int {
 	let x = real.size(p.x)
 	let y = real.size(p.y)
 	let more = real.most(x, y)
-	if more<calm||more==calm { return NONE }
+	if real.at_most(more, calm) { return NONE }
 	if !(y<x) { return p.y<zero ? DOWN : UP }
 	return p.x<zero ? LEFT : RIGHT
 }
