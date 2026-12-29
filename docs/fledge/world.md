@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Headless actor matches](../agent-handoffs/fledge-world-headless-actor.md) use the actor host for game state and the shared match archive for saves. Persistent regional ownership still needs the native runner.
+
 [Headless restore verification](../agent-handoffs/fledge-world-headless-restore.md) checks snapshots and two archive continuations against the original ticks, command stream and bot memory. Page sharing for game pools still needs the native runner.
 
 The [headless save and load](../agent-handoffs/fledge-world-headless-save.md) use the match archive and a separate optional file for bot memory.

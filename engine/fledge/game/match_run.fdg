@@ -77,7 +77,7 @@ enum EditResult { Ok, NotReady, Hosted, Busy, Malformed, UnknownField, StaleEnti
 
 // A match module without the grid rules. It owns its component pools. The
 // usual seats, entity allocator, clocks and command history stay with Run.
-// Like a native module without serializeState it supports rollback only.
+// A module supports rollback alone until it also supplies a ModuleArchive.
 struct MatchModule {
 	hash: fn(digest.Hasher)
 	result: fn() -> int
@@ -85,8 +85,14 @@ struct MatchModule {
 	restore: fn(crossing.Row)
 }
 
+struct ModuleArchive {
+	minimum: fn() -> long
+	through: fn(archive.Archive) -> bool
+}
+
 struct Run {
 	module: MatchModule?
+	module_archive: ModuleArchive?
 	g: game.Game
 	seed: u64
 	delay: long // steps between a command and its step
@@ -138,7 +144,7 @@ fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
 }
 
 fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run = Run {
-	module: none,
+	module: none, module_archive: none,
 	g: g,
 	seed: seed,
 	delay: delay,
@@ -1026,15 +1032,20 @@ fn _is_sound(w: ecs_world.Entities) -> bool {
 	return true
 }
 
+fn _state(r: Run, a: archive.Archive) -> bool {
+	if let part = r.module_archive { return part.through(a) }
+	return save.serialize_state(r.g, a)
+}
+
 // Empty when the match cannot be written.
 fn write(r: Run) -> [u8] {
-	if r.module!=none { return [] }
+	if r.module!=none&&r.module_archive==none { return [] }
 	let g = r.g
 	let nothing: [u8] = []
 	_take_sent(r)
 	let all = seats(r)
 	var version: long = any(all, p => p.controller!=usual_controller(p.slot)) ? 11 : persistent_ecs.is_empty(r.parts) ? 9 : 10
-	version = max(version, planets.minimum_save_version(g))
+	if let part = r.module_archive { version = max(version, part.minimum()) } else { version = max(version, planets.minimum_save_version(g)) }
 	if num.FLOAT { version = max(version, 15) }
 	if version>SAVE_VERSION { return nothing }
 	let a = archive.writer()
@@ -1052,7 +1063,7 @@ fn write(r: Run) -> [u8] {
 	_commands(a, r.executed)
 	_numbers(a, r.sequence)
 	_living(a, g.living)
-	if !save.serialize_state(g, a) { return nothing }
+	if !_state(r, a) { return nothing }
 	if version>=10&&persistent_ecs.through(r.parts, a, none)!="" { return nothing }
 	archive.wide(a, checksum(r), 8)
 	return a.data
@@ -1060,7 +1071,7 @@ fn write(r: Run) -> [u8] {
 
 // What is wrong with a save, "" when the match now is what it says; else the match is as before.
 fn read(r: Run, bytes: [u8]) -> str {
-	if r.module!=none { return "match module does not support saves" }
+	if r.module!=none&&r.module_archive==none { return "match module does not support saves" }
 	let a = archive.reader(bytes)
 	let magic = archive.half(a, 0)
 	let version = archive.half(a, 0)
@@ -1140,7 +1151,7 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [simulation.PlayerInfo]) -> str {
 	let g = r.g
 	if !_restore_seats(r, players) { return "player entities differ from the save state" }
-	if !save.serialize_state(g, a)||!a.ok { return "corrupt module state" }
+	if !_state(r, a)||!a.ok { return "corrupt module state" }
 	if !_install_record(r) { return "live data reload in the save state does not apply to this game" }
 	if a.legacy_planet_v11&&planets.minimum_save_version(g)!=12 { return "missing legacy planetary terrain payload" }
 	let loaded = persistent_ecs.new_loaded()
@@ -1153,7 +1164,7 @@ fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [si
 	if (mode==1)!=num.FLOAT { return "" } // the same match has another checksum with the other numbers
 	let h = digest.new_hasher()
 	_header(r, h, true)
-	game_core.hash_archived_state(g, h, a.module_hash_version)
+	if let m = r.module { m.hash(h) } else { game_core.hash_archived_state(g, h, a.module_hash_version) }
 	if loaded.migrated { persistent_ecs.hash_chunks(loaded.chunks, h) } else { persistent_ecs.hash(r.parts, h) }
 	if digest.value_of(h)==sum { return "" }
 	return loaded.migrated ? "original checksum mismatch during native ECS migration" : "state checksum mismatch after loading (different rules or map?)"

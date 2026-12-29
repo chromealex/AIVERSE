@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-headless-actor.md",
+    "engine/fledge/game/headless_actor.fdg",
+    "engine/fledge/game/actor_run.fdg",
+    "engine/fledge/game/match_run.fdg",
+    "tests/fledge/modules/headless_actor_test.fdg",
     "docs/agent-handoffs/fledge-world-headless-restore.md",
     "engine/fledge/game/headless_restore.fdg",
     "tests/fledge/modules/headless_restore_test.fdg",

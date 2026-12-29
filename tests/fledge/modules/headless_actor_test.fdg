@@ -1,0 +1,58 @@
+use actor_project
+use game/headless_actor as fps
+use game/match_run as run
+use headless_options as options
+use match_bytes
+
+fn _files() -> {str: [u8]} {
+	return {
+		"p/game.json": match_bytes.letters("{\"module\":\"actor\",\"maps\":[{\"file\":\"map.json\"}]}"),
+		"p/rules.json": match_bytes.letters("{\"actor\":{\"tickRate\":20,\"worldLimit\":900,\"mode\":\"deathmatch\",\"weapons\":[{\"damage\":10,\"range\":60}]}}"),
+		"p/map.json": match_bytes.letters("{\"players\":[{\"team\":1},{\"team\":2}],\"spawns\":[[0,0.01,0],[10,0.01,0]],\"colliders\":[{\"id\":1,\"min\":[-900,-2,-900],\"max\":[900,0,900]}]}")
+	}
+}
+
+fn _write(files: {str: [u8]}, name: str, bytes: [u8]) -> bool {
+	if has(files, name) { return false }
+	files[name] = bytes
+	return true
+}
+fn _play(files: {str: [u8]}, args: [str]) -> str! {
+	let a = options.parse(args,"p")?
+	return fps.play(a, name => has(files, name) ? files[name] : fail("missing"), (name, bytes) => _write(files, name, bytes))?
+}
+
+test "actor restores both matches before the first save, then resumes to the same tick" {
+	let files = _files()
+	let checked = _play(files, ["--max-seconds","1","--save","one","--verify-restore-at","0","--verify-restore-ticks","24"])?
+	assert starts_with(checked,"Result: winner=0 ticks=20 sim=")
+	assert has(files,"one")&&!has(files,"one.ai")
+	let sum = split(checked," ms\nChecksum: ")[1]
+	let plain = _play(files, ["--max-seconds","1"])?
+	assert ends_with(plain, sum)
+	let back = _play(files, ["--max-seconds","1","--load","one"])?
+	assert ends_with(back, sum)
+}
+test "FPS errors" {
+	let files = _files()
+	if let _ = _play(files, ["--load","missing"]) { assert false } else why { assert why=="cannot read FPS save" }
+	if let _ = _play(files, ["--load","p/map.json"]) { assert false } else why { assert why=="not a save state" }
+	if let _ = _play(files, ["--record","rep"]) { assert false } else why { assert why=="FPS runner: recording and RTS map generation are not supported" }
+	if let _ = _play(files, ["--save","p/map.json"]) { assert false } else why { assert why=="cannot write FPS save" }
+}
+
+test "the actor save starts at tick one and a rejected archive leaves the running world intact" {
+	let files = _files()
+	let asset: fn(str) -> str! = name => str(files["p/"+name])
+	let p = actor_project.read_project(asset, 0)?
+	let m = fps._open(p, 1, asset)?
+	_play(files, ["--max-seconds","1","--save","first"])?
+	let bytes = files["first"]
+	assert run.read(m.r, bytes)==""
+	assert m.r.g.tick==1
+	assert run.step(m.r)
+	let before = run.checksum(m.r)
+	bytes[len(bytes)-1] = int(bytes[len(bytes)-1])^1
+	assert run.read(m.r, bytes)=="state checksum mismatch after loading (different rules or map?)"
+	assert m.r.g.tick==2&&run.checksum(m.r)==before
+}
