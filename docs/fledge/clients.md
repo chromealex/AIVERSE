@@ -741,3 +741,15 @@ and clears residual guidance afterward. The existing `magnets`,
 foot support. Ground links refuse planetary surfaces, and magnetic
 guidance requires synchronous movement. Run
 `python3 tools/fledge/module_tests.py workshop_physics`.
+
+## Historical workshop component saves
+
+Check the six workshop physics schemas against the original fixed and
+float saves at ticks 8, 13 and 31. Share the fixture reader with other
+mechanics tests and compare the selected records byte for byte.
+
+`tests/fledge/modules/workshop_chunks.fdg` checks the historical AVS5
+header and locates the ordered 32-schema section before the final
+checksum. Its `select` and `roundtrip` helpers operate on the caller's
+schema subset. `workshop_archive_test.fdg` verified 36 physics records
+across the six saves by comparing the bytes emitted by the ECS registry.
