@@ -1,6 +1,7 @@
 // The code of nemibuild that works with files and programs of this computer and so cannot be in the library of the editor, which
 // Studio on the web has too. Every @export is a C function; the headers next to this file call them (docs/fledge/apps.md).
 use build_modules as optional
+use command
 use game_data as data
 use json
 use platforms
@@ -149,19 +150,25 @@ fn _options(o: optional.Options) -> [str] {
 
 // ---- the build for a platform, see Platforms.h
 
+fn _facts(list: [str]) -> {str: str} {
+	let known: {str: str} = {}
+	for i in 0..len(list)/2 { known[list[2*i]] = list[2*i+1] }
+	return known
+}
+
 // `facts`: name, text, name, text.
 @export(nemi_build_fdg_platform_build) fn platform_build(
 	host, home: str, names, values: [str], flags: int, system: [str], mark: str, facts: [str], target: str, say: fn(str), run: fn(str) -> int,
 	ask: fn(str, str, str) -> str
 ) -> ! {
-	let known: {str: str} = {}
-	for i in 0..len(facts)/2 { known[facts[2*i]] = facts[2*i+1] }
-	platforms.build(platforms.Work { m: _machine(host, home, names, values, flags, system, mark, ""), facts: known, say: say, run: run, ask: ask }, target)?
+	platforms.build(platforms.Work { m: _machine(host, home, names, values, flags, system, mark, ""), facts: _facts(facts), say: say, run: run, ask: ask }, target)?
 }
 
-@export(nemi_build_fdg_platform_ndk) fn platform_ndk(host, home: str, names, values: [str], flags: int, system: [str], mark: str) -> str {
+// The whole command `nemibuild`; gives the code it ends with. `facts` are those that C++ knows.
+@export(nemi_build_fdg_command) fn command_run(
+	host, home: str, names, values: [str], flags: int, system: [str], mark: str, facts, args: [str], say: fn(str), run: fn(str) -> int,
+	ask: fn(str, str, str) -> str
+) -> int! {
 	let m = _machine(host, home, names, values, flags, system, mark, "")
-	let sdk = chains.android_sdk(m)
-	let name = sdk=="" ? "" : chains.newest_in(m, sdk, "ndk")
-	return name=="" ? "" : chains.inside(m, sdk, "ndk/"+name)
+	return command.run(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask }, args)?
 }
