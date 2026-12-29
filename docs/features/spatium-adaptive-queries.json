@@ -81,7 +81,7 @@
     "tests/libraries/spatium_dense_buckets.cpp",
     "docs/agent-handoffs/spatium-stage12-dense-buckets.md",
     "engine/world/SpatialWorld.h",
-    "engine/world/SpatialWorld.cpp",
+    "engine/world/fledge/SpatialWorld.cpp",
     "tests/libraries/spatium_collision.cpp",
     "docs/agent-handoffs/spatium-stage13-collision.md",
     "engine/spatial/IntegerCellRange.h",

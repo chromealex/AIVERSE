@@ -74,7 +74,7 @@
     "engine/view/game/GamePlanetView.cpp",
     "engine/world/GiTerraWeaveResidentBridge.h",
     "engine/world/GiWorldGeometryBridge.h",
-    "engine/world/SpatialWorld.cpp",
+    "engine/world/fledge/SpatialWorld.cpp",
     "engine/world/SpatialWorld.h",
     "engine/world/TerraWeaveBox3DTerrain.h",
     "engine/world/TerraWeaveCaverns.h",

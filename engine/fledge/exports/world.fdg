@@ -120,6 +120,7 @@ use water
 use water_files
 use water_cells
 use water_sheet
+use world_solids
 use zones
 
 // Trees (engine/fledge/Trees.h). A form, a recipe, a growth and a skeleton are each one list, see trees.fdg.
@@ -1851,6 +1852,91 @@ fn some_place_float(p: [real.Float]) -> real.Flat[real.Float]? = real.Flat { x: 
 @export(nemi_fdg_body_walk_float) fn body_walked_float(n: [real.Float], flags, ahead, aside, keys: int, ask: fn(int, int) -> bool) -> int = body_walk.walk(n, flags, ahead, aside, keys, ask)
 @export(nemi_fdg_body_walk_by) fn body_walked_by(n: [real.Fix], flags, ahead, aside, keys, before: int, ask: fn(int, int) -> bool) -> int = body_walk.walk_by(n, flags, ahead, aside, keys, before, ask)
 @export(nemi_fdg_body_walk_by_float) fn body_walked_by_float(n: [real.Float], flags, ahead, aside, keys, before: int, ask: fn(int, int) -> bool) -> int = body_walk.walk_by(n, flags, ahead, aside, keys, before, ask)
+
+// What bodies run into (world_solids.fdg): a world, to be made and called in a memory of its own.
+extern fn _move(to, from: ptr, bytes: long) = "memcpy"
+extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _floats_at(a: [f64], from: long) -> ptr = "fdg_c_offset"
+
+fn _give_fixes(to: ptr, a: [real.Fix]) {
+	let rows = array(len(a), long(0))
+	for i in 0..len(a) { rows[i] = a[i].raw }
+	_move(to, _longs_at(rows, 0), long(len(a))*8)
+}
+fn _give_floats(to: ptr, a: [real.Float]) {
+	let rows = array(len(a), 0.0)
+	for i in 0..len(a) { rows[i] = a[i].v }
+	_move(to, _floats_at(rows, 0), long(len(a))*8)
+}
+fn _pick_fixes(to: ptr, a: [real.Fix], order: [long], wide: int) {
+	let rows = array(len(order)*wide, long(0))
+	var i = 0
+	for o in order {
+		let from = int(o&4294967295)*wide
+		for k in from..from+wide {
+			rows[i] = a[k].raw
+			i++
+		}
+	}
+	_move(to, _longs_at(rows, 0), long(i)*8)
+}
+fn _take_fixes(from: ptr, n: int) -> [real.Fix] {
+	let rows = array(n, long(0))
+	_move(_longs_at(rows, 0), from, long(n)*8)
+	let out: [real.Fix] = []
+	for x in rows { push(out, real.Fix { raw: x }) }
+	return out
+}
+fn _pick_floats(to: ptr, a: [real.Float], order: [long], wide: int) {
+	let rows = array(len(order)*wide, 0.0)
+	var i = 0
+	for o in order {
+		let from = int(o&4294967295)*wide
+		for k in from..from+wide {
+			rows[i] = a[k].v
+			i++
+		}
+	}
+	_move(to, _floats_at(rows, 0), long(i)*8)
+}
+fn _take_floats(from: ptr, n: int) -> [real.Float] {
+	let rows = array(n, 0.0)
+	_move(_floats_at(rows, 0), from, long(n)*8)
+	let out: [real.Float] = []
+	for x in rows { push(out, real.Float { v: x }) }
+	return out
+}
+
+@export(nemi_fdg_world_solids) fn world_solids_of(size: int) -> fn(world_solids.SolidDo, long, u64, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, ptr, ptr, int) -> long {
+	let s = world_solids.solids(size, real.Fix { raw: 0 })
+	let lay = world_solids.Lay { give: _give_fixes, pick: _pick_fixes, take: _take_fixes }
+	return (what, id, number, a, b, c, d, e, f, g, h, i, at, more, count) => world_solids.operate(s, lay, what, id, number, world_solids.point(a, b, c), world_solids.point(d, e, f), world_solids.point(g, h, i), at, more, count)
+}
+
+@export(nemi_fdg_world_solids_float) fn world_solids_of_float(size: int) -> fn(world_solids.SolidDo, long, u64, real.Float, real.Float, real.Float, real.Float, real.Float, real.Float, real.Float, real.Float, real.Float, ptr, ptr, int) -> long {
+	let s = world_solids.solids(size, real.Float { v: 0.0 })
+	let lay = world_solids.Lay { give: _give_floats, pick: _pick_floats, take: _take_floats }
+	return (what, id, number, a, b, c, d, e, f, g, h, i, at, more, count) => world_solids.operate(s, lay, what, id, number, world_solids.point(a, b, c), world_solids.point(d, e, f), world_solids.point(g, h, i), at, more, count)
+}
+
+// Where a point that goes from x, y, z along d meets a box: the part of the way and the normal in `out`.
+fn _box_hit[T: real.Real](hit: world_solids.Hit[T]?, out: [T]) -> bool {
+	if let h = hit {
+		out[0] = h.part
+		out[1] = h.normal.x
+		out[2] = h.normal.y
+		out[3] = h.normal.z
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_box_hit) fn box_hit(x, y, z, dx, dy, dz, lx, ly, lz, hx, hy, hz: real.Fix, out: [real.Fix]) -> bool = _box_hit(world_solids.against_box(world_solids.point(x, y, z), world_solids.point(dx, dy, dz), world_solids.Sides { low: world_solids.point(lx, ly, lz), high: world_solids.point(hx, hy, hz) }, 1), out)
+@export(nemi_fdg_box_hit_float) fn box_hit_float(x, y, z, dx, dy, dz, lx, ly, lz, hx, hy, hz: real.Float, out: [real.Float]) -> bool = _box_hit(world_solids.against_box(world_solids.point(x, y, z), world_solids.point(dx, dy, dz), world_solids.Sides { low: world_solids.point(lx, ly, lz), high: world_solids.point(hx, hy, hz) }, 1), out)
+
+// Whether a triangle can stand in a world.
+fn _face_fits[T: real.Real](v: [T]) -> bool = world_solids.bounds(world_solids.Face { a: world_solids.three(v, 0), b: world_solids.three(v, 3), c: world_solids.three(v, 6) })!=none
+@export(nemi_fdg_face_fits) fn face_fits(v: [real.Fix]) -> bool = _face_fits(v)
+@export(nemi_fdg_face_fits_float) fn face_fits_float(v: [real.Float]) -> bool = _face_fits(v)
 
 // Bots that fight: bot_mind.fdg, bot_ways.fdg.
 @export(nemi_fdg_bot_next_point) fn bot_next_point(from: [int], links: [long], budget: long, clear: fn(int, int) -> bool) -> int = bot_ways.next(from, links, budget, clear)

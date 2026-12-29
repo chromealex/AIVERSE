@@ -397,7 +397,7 @@ void collisionPublishStaysTransactional() {
                           {Real::fromInt(1),Real::fromInt(1),Real::fromInt(1)}}}));
     TerrainPatch patch=bakeEarthworksTerrainPatch(earth,{0,0,0},kTileMetres,3);
     publisher.publish(spatial,patch,100);
-    const auto before=spatial.colliders();
+    const std::vector<std::pair<uint32_t,world::Collider>> before(spatial.colliders().begin(),spatial.colliders().end());
     CHECK(before.size()==1+patch.collision.size());
     TerrainPatch broken=patch;
     broken.sourceRevision=99;
