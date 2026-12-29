@@ -44,6 +44,11 @@ use heat_ops
 use icon_art
 use icon_set
 use inspector_edits
+use process_drag
+use scene_marks
+use studio_forms
+use studio_inspector
+use studio_telemetry
 use launch_look
 use launch_screens as launch
 use lens_ops
@@ -946,6 +951,20 @@ fn _put(change: agents.Change, place: [int]) -> str {
 	return _put(agents.toml_change(text, name, command, args, remove), place)
 }
 
+// ---- what a page of Studio may send, see StudioForms.h
+
+@export(nemi_editor_fdg_form_name) fn form_name(s: str) -> bool = studio_forms.is_name(s)
+
+@export(nemi_editor_fdg_form_number) fn form_number(form: int, key: str, value: f64) -> bool = studio_forms.is_number(form, key, value)
+
+@export(nemi_editor_fdg_form_text) fn form_text(form: int, key, value: str) -> bool = studio_forms.is_text(form, key, value)
+
+@export(nemi_editor_fdg_form_flag) fn form_flag(form: int, key: str) -> bool = studio_forms.is_flag(form, key)
+
+@export(nemi_editor_fdg_form_picture) fn form_picture(key: str) -> bool = studio_forms.is_picture(key)
+
+@export(nemi_editor_fdg_facing_to_yaw) fn facing_to_yaw(facing: f64) -> f64 = studio_inspector.facing_to_yaw(facing)
+
 // ---- names and versions, see Names.h
 
 @export(nemi_editor_fdg_name_fits) fn name_fits(kind: int, s: [u8]) -> bool {
@@ -1492,6 +1511,11 @@ fn _ops(group: str) -> [ops.Op] {
 		"project" => project_ops.table()
 		"build_window" => build_window.table()
 		"inspector_edits" => inspector_edits.table()
+		"process_drag" => process_drag.table()
+		"scene_marks" => scene_marks.table()
+		"studio_forms" => studio_forms.table()
+		"studio_inspector" => studio_inspector.table()
+		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
 		"replay_presets" => replay_presets.table()

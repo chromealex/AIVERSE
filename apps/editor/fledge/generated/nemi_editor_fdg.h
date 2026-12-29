@@ -903,6 +903,12 @@ fl_str nemi_editor_fdg_agent_command(fl_arr_u8 text, fl_str name);
 int32_t nemi_editor_fdg_agent_section(fl_arr_u8 text, fl_str name, fl_str command);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_agent_toml(fl_arr_u8 text, fl_str name, fl_str command, fl_arr_str args, bool remove, fl_arr_int place);
+bool nemi_editor_fdg_form_name(fl_str s);
+bool nemi_editor_fdg_form_number(int32_t form, fl_str key, double value);
+bool nemi_editor_fdg_form_text(int32_t form, fl_str key, fl_str value);
+bool nemi_editor_fdg_form_flag(int32_t form, fl_str key);
+bool nemi_editor_fdg_form_picture(fl_str key);
+double nemi_editor_fdg_facing_to_yaw(double facing);
 bool nemi_editor_fdg_name_fits(int32_t kind, fl_arr_u8 s);
 int32_t nemi_editor_fdg_name_version(fl_str version, fl_str range, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 int32_t nemi_editor_fdg_name_title(fl_arr_u8 id, fl_arr_u8 a1);

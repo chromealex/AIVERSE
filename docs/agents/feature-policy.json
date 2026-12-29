@@ -2058,7 +2058,7 @@
         "id": "accept-world-processes-planet-authoring"
       },
       "api_paths": [
-        "apps/studio-native/StudioWorldProcessesEditing.h",
+        "apps/studio-native/StudioSceneMarks.h",
         "libraries/include/nemilib/world/WorldProcessesNativeModule.h"
       ]
     },
