@@ -1,0 +1,345 @@
+// A 2D skeleton on the screen: its files (spine_rig.fdg), a pose of it, its animations (spine_play.fdg) and the triangles, which are drawn
+// with alpha in the colour, a pipeline for each kind of blending. Only a picture, never a part of a simulation.
+//
+//   let f = figure.figure(figure.load("hero.json", "", 1.0, read)?)
+//   figure.play(f, 0, "idle", true)
+//   every frame: let told = figure.step(f, seconds), then in a pass figure.show(g, card, f, place, false, 1.0, texture_of)
+//
+// SIMD: exempt: a few calls in a frame. GPU-TWIN: exempt: it draws with the GPU.
+use gpu
+use gpu_draw as draw
+use spine_play as plays
+use spine_pose as pose
+use spine_rig as rig
+
+extern fn _numbers_at(a: [u16], from: long) -> ptr = "fdg_c_offset"
+
+const TRACKS = 16
+
+struct SpineAsset {
+	rig: rig.Rig
+	pages: [str] // the files of the pictures
+}
+
+fn _folder(path: str) -> str = path[0.._last(path, '/')+1]
+
+fn _last(s: str, c: int) -> int {
+	var at = len(s)-1
+	while at>=0&&s[at]!=c { at-- }
+	return at
+}
+
+// The files `path` and `atlas`; "": the atlas of the same name, with .atlas or .atlas.txt.
+fn load(path, atlas: str, scale: f32, read: fn(str) -> str?) -> SpineAsset! {
+	let text = read(path)
+	if let text = text {
+		if atlas!="" {
+			let own = read(atlas)
+			if let own = own { return _asset(rig.read(text, own, scale)?, atlas) }
+			fail($"spine: can't read atlas '{atlas}'")
+		}
+		let dot = _last(path, '.')
+		let base = dot<0||dot<_last(path, '/') ? path : path[0..dot]
+		for end in [".atlas", ".atlas.txt"] {
+			let found = read(base+end)
+			if let found = found { return _asset(rig.read(text, found, scale)?, base+end) }
+		}
+		fail($"spine: no atlas next to '{path}' ({base}.atlas)")
+	}
+	fail($"spine: can't read '{path}'")
+}
+
+fn _asset(r: rig.Rig, atlas: str) -> SpineAsset {
+	let folder = _folder(atlas)
+	return SpineAsset { rig: r, pages: map(r.pages, p => folder+r.names[p.name]) }
+}
+
+struct SpineFigure {
+	asset: SpineAsset
+	pose: pose.Pose
+	play: plays.Play
+	speed: f32
+	corners: [pose.SpineCorner]
+	triangles: [u16]
+	runs: [pose.SpineRun]
+	sizes: [int] // how many of each there are now
+	textures: [int] // of the pages, from the first time that it is shown
+}
+
+const _ONE: f32 = 1.0
+
+// The pose as at first with the first skin; nothing plays.
+fn figure(a: SpineAsset) -> SpineFigure {
+	let r = a.rig.rows
+	let p = pose.Pose {
+		rig: r, bones: array(len(r.bones), pose.SpineBone {
+			x: 0.0, y: 0.0, rotation: 0.0, scale_x: 0.0, scale_y: 0.0, shear_x: 0.0, shear_y: 0.0, now_x: 0.0, now_y: 0.0, now_rotation: 0.0, now_scale_x: 0.0, now_scale_y: 0.0
+			now_shear_x: 0.0, now_shear_y: 0.0, a: 0.0, b: 0.0, c: 0.0, d: 0.0, world_x: 0.0, world_y: 0.0, active: 0, kept: 0, own_a: 0.0, own_b: 0.0, own_c: 0.0, own_d: 0.0
+		})
+		slots: array(len(r.slots), pose.SpineSlot { r: 0.0, g: 0.0, b: 0.0, a: 0.0, part: 0, moved: 0 }), moved: array(a.rig.moved, f32(0.0)), order: array(len(r.slots), 0)
+		limbs: array(pose.IK*len(r.iks)+pose.FOLLOW*len(r.follows)+pose.PATH*len(r.paths), f32(0.0)), x: 0.0, y: 0.0, across: 1.0, upward: 1.0, colour: array(4, _ONE), skin: 0
+	}
+	pose.choose_bones(p)
+	pose.first_bones(p)
+	pose.first_slots(p)
+	let play = plays.Play { motions: r.motions, keys: r.keys, tracks: [], nexts: [], mixes: [], mix: 0.2, events: [] }
+	return SpineFigure { asset: a, pose: p, play, speed: 1.0, corners: [], triangles: [], runs: [], sizes: [0, 0, 0], textures: [] }
+}
+
+// false: there is no such skin, it keeps the one it has.
+fn set_skin(f: SpineFigure, name: str) -> bool {
+	let skins = f.asset.rig.rows.skins
+	for i in 0..len(skins) {
+		if f.asset.rig.names[skins[i].name]==name {
+			f.pose.skin = i
+			pose.put_skin(f.pose)
+			return true
+		}
+	}
+	return false
+}
+
+// Which animation; -1: none.
+fn motion(f: SpineFigure, name: str) -> int {
+	let all = f.play.motions
+	for i in 0..len(all) { if f.asset.rig.names[all[i].name]==name { return i } }
+	return -1
+}
+
+fn motion_name(f: SpineFigure, i: int) -> str = f.asset.rig.names[f.play.motions[i].name]
+
+fn set_mix(f: SpineFigure, from, to: str, seconds: f32) {
+	let a = motion(f, from)
+	let b = motion(f, to)
+	if a<0||b<0 { return }
+	let rest = filter(f.play.mixes, m => m.from!=a||m.to!=b)
+	push(rest, plays.SpineMix { from: a, to: b, seconds })
+	f.play.mixes = rest
+}
+
+fn _has(f: SpineFigure, track: int) -> bool = track>=0&&track<len(f.play.tracks)
+
+fn _reach(f: SpineFigure, track: int) {
+	while len(f.play.tracks)<=track {
+		push(f.play.tracks, plays.SpineTrack { motion: plays.NOTHING, loops: 0, started: 0, completed: 0, from: -1, from_loops: 0, fading: 0, time: 0.0, last: -1.0, from_time: 0.0, mixed: 0.0, mix_long: 0.0 })
+	}
+}
+
+fn _forget(f: SpineFigure) {
+	for n in f.play.nexts {
+		if n.track<0 {
+			f.play.nexts = filter(f.play.nexts, m => m.track>=0)
+			return
+		}
+	}
+}
+
+fn _told(f: SpineFigure) -> [plays.SpineEvent] {
+	_forget(f)
+	let told = f.play.events
+	f.play.events = []
+	return told
+}
+
+// Plays now. Gives what that ends, or none if there is no such animation or track: then nothing changes.
+fn play(f: SpineFigure, track: int, name: str, loops: bool) -> [plays.SpineEvent]? {
+	let m = motion(f, name)
+	if m<0||track<0||track>=TRACKS { return none }
+	_reach(f, track)
+	plays.set(f.play, track, m, int(loops))
+	return _told(f)
+}
+
+// Plays after the one before: with a delay of 0 or less when that ends, less the time of the mix, else that many seconds after it started.
+fn add(f: SpineFigure, track: int, name: str, loops: bool, delay: f32) -> bool {
+	let m = motion(f, name)
+	if m<0||track<0||track>=TRACKS { return false }
+	_reach(f, track)
+	if f.play.tracks[track].motion==plays.NOTHING {
+		plays.add(f.play, track, m, int(loops))
+		_told(f)
+	} else { push(f.play.nexts, plays.SpineNext { track, motion: m, loops: int(loops), delay }) }
+	return true
+}
+
+fn fade_out(f: SpineFigure, track: int, seconds: f32) -> [plays.SpineEvent] {
+	if !_has(f, track) { return [] }
+	plays.fade_out(f.play, track, seconds)
+	return _told(f)
+}
+
+fn clear(f: SpineFigure, track: int) {
+	if !_has(f, track) { return }
+	plays.clear(f.play, track)
+	_told(f)
+}
+
+fn clear_all(f: SpineFigure) {
+	f.play.tracks = []
+	f.play.nexts = []
+}
+
+// The name of what plays, "" for nothing.
+fn current(f: SpineFigure, track: int) -> str {
+	let m = _has(f, track) ? f.play.tracks[track].motion : -1
+	return m<0 ? "" : motion_name(f, m)
+}
+
+fn finished(f: SpineFigure, track: int) -> bool = !_has(f, track)||plays.finished(f.play, track)
+
+// A frame: the animations go on, then the pose and its triangles. Gives what happened; the tracks may be changed after it for the next frame.
+fn step(f: SpineFigure, seconds: f32) -> [plays.SpineEvent] {
+	plays.update(f.play, seconds*f.speed)
+	plays.apply(f.play.tracks, f.pose)
+	pose.to_world(f.pose)
+	build(f)
+	return _told(f)
+}
+
+// The triangles of the pose as it is.
+fn build(f: SpineFigure) {
+	pose.draw(f.pose, f.corners, f.triangles, f.runs, f.sizes)
+	let n = f.sizes
+	if n[pose.CORNERS]<=len(f.corners)&&n[pose.TRIANGLES]<=len(f.triangles)&&n[pose.RUNS]<=len(f.runs) { return }
+	if n[pose.CORNERS]>len(f.corners) { f.corners = array(n[pose.CORNERS]*3/2, pose.SpineCorner { x: 0.0, y: 0.0, u: 0.0, v: 0.0, colour: 0 }) }
+	if n[pose.TRIANGLES]>len(f.triangles) {
+		let more: [u16] = array(n[pose.TRIANGLES]*3/2, 0)
+		f.triangles = more
+	}
+	if n[pose.RUNS]>len(f.runs) { f.runs = array(n[pose.RUNS]*3/2, pose.SpineRun { page: 0, blend: 0, first: 0, count: 0, base: 0 }) }
+	pose.draw(f.pose, f.corners, f.triangles, f.runs, f.sizes)
+}
+
+// Left, bottom, right and top of all that is drawn.
+fn bounds(f: SpineFigure) -> [f32] {
+	let r = f.asset.rig
+	return pose.bounds(f.pose, [r.x, r.y, r.x+r.width, r.y+r.height])
+}
+
+// ---- drawing
+
+struct SpineCard {
+	shader: int
+	pipelines: [int] // without and with a test of the depth: alpha in the colour, multiply, screen
+	corners, numbers: int // buffers
+	words: [u32] // the corners for the card
+	corner_room, number_room: long
+	calls: int // draws of the last figure
+}
+
+// `texts` are those of the program spine of flat_quads.fdg: vertices, points, Metal. none: gpu.last_error.
+fn open(g: gpu.Gpu, texts: [str]) -> SpineCard? {
+	let shader = draw.create_shader(g, draw.shader_desc(texts[0], texts[1], texts[2], "spine", 1, 1))
+	if shader==0 { return none }
+	let c = SpineCard { shader, pipelines: [], corners: 0, numbers: 0, words: [], corner_room: 0, number_room: 0, calls: 0 }
+	for depth in [false, true] {
+		for blend in [draw.PREMULTIPLIED, draw.MULTIPLY, draw.SCREEN] {
+			let d = draw.pipeline_desc(shader, [
+				draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }, draw.Attribute { location: 1, format: draw.FLOAT2, at: 8 }, draw.Attribute { location: 2, format: draw.UBYTE4N, at: 16 }
+				], 20, "spine")
+			d.cull = draw.CULL_NONE
+			d.blend = blend
+			d.depth_test = depth
+			d.depth_write = false
+			let made = draw.create_pipeline(g, d)
+			if made==0 {
+				close(g, c)
+				return none
+			}
+			push(c.pipelines, made)
+		}
+	}
+	return c
+}
+
+fn close(g: gpu.Gpu, c: SpineCard) {
+	for p in c.pipelines { draw.destroy_pipeline(g, p) }
+	if c.shader!=0 { draw.destroy_shader(g, c.shader) }
+	if c.corners!=0 { gpu.destroy_buffer(g, c.corners) }
+	if c.numbers!=0 { gpu.destroy_buffer(g, c.numbers) }
+	c.pipelines = []
+	c.shader = 0
+	c.corners = 0
+	c.numbers = 0
+}
+
+fn _packed(c: SpineCard, f: SpineFigure) -> [u32] {
+	let n = f.sizes[pose.CORNERS]
+	if len(c.words)<5*n {
+		let more: [u32] = array(5*len(f.corners), 0)
+		c.words = more
+	}
+	let to = c.words
+	for i in 0..n {
+		let v = f.corners[i]
+		to[5*i] = gpu.bits(v.x)
+		to[5*i+1] = gpu.bits(v.y)
+		to[5*i+2] = gpu.bits(v.u)
+		to[5*i+3] = gpu.bits(v.v)
+		to[5*i+4] = long(v.colour)&4294967295
+	}
+	return to
+}
+
+// Inside a pass. `place` takes the figure (x right, y up) to the screen, column by column; `texture_of` gives the texture of a file and is asked
+// once for each page.
+fn show(g: gpu.Gpu, c: SpineCard, f: SpineFigure, place: [f32], tests_depth: bool, alpha: f32, texture_of: fn(str) -> int) {
+	if len(f.textures)!=len(f.asset.pages) { f.textures = map(f.asset.pages, p => texture_of(p)) }
+	c.calls = 0
+	if c.shader==0||f.sizes[pose.RUNS]==0 { return }
+	let corner_bytes = 20*long(f.sizes[pose.CORNERS])
+	let number_bytes = 2*long(f.sizes[pose.TRIANGLES])
+	// Many figures of a frame share the buffers.
+	if c.corners==0||corner_bytes>c.corner_room {
+		if c.corners!=0 { gpu.destroy_buffer(g, c.corners) }
+		c.corner_room = max(corner_bytes*2, 65536)
+		c.corners = gpu.create_buffer(g, gpu.VERTEX, c.corner_room, gpu.DYNAMIC|gpu.SNAPSHOTS, "spine vertices")
+	}
+	if c.numbers==0||number_bytes>c.number_room {
+		if c.numbers!=0 { gpu.destroy_buffer(g, c.numbers) }
+		c.number_room = max(number_bytes*2, 32768)
+		c.numbers = gpu.create_buffer(g, gpu.INDEX, c.number_room, gpu.DYNAMIC|gpu.SNAPSHOTS, "spine indices")
+	}
+	gpu.update_words(g, c.corners, _packed(c, f), corner_bytes/4, 0)
+	gpu.data_at(g.door, gpu.UPDATE_BUFFER, c.numbers, 0, _numbers_at(f.triangles, 0), number_bytes)
+	let numbers = array(24, f32(0.0))
+	for i in 0..16 { numbers[i] = place[i] }
+	for i in 20..23 { numbers[i] = 1.0 }
+	numbers[23] = alpha
+	var last = -1
+	for i in 0..f.sizes[pose.RUNS] {
+		let r = f.runs[i]
+		if r.page<0||r.page>=len(f.textures)||r.count==0 { continue }
+		let texture = f.textures[r.page]
+		if texture==0 { continue }
+		let how = r.blend==2 ? 1 : r.blend==3 ? 2 : 0
+		if how!=last {
+			draw.set_pipeline(g, c.pipelines[tests_depth ? 3+how : how])
+			last = how
+		}
+		draw.set_vertices(g, c.corners, 20*long(r.base))
+		draw.set_indices(g, c.numbers, 0)
+		draw.set_texture(g, 0, texture)
+		numbers[16] = f.asset.rig.pages[r.page].premultiplied!=0 ? 1.0 : 0.0
+		numbers[17] = r.blend==1 ? 1.0 : 0.0
+		numbers[18] = how==1 ? 1.0 : 0.0
+		draw.set_floats(g, 0, numbers)
+		draw.draw_indexed(g, r.count, r.first, 0, 1)
+		c.calls++
+	}
+}
+
+test "names of files" {
+	let files = {"a/b.json": "{}", "a/b.atlas.txt": ""}
+	assert _folder("a/b/c")=="a/b/"&&_folder("c")==""
+	match load("a/none.json", "", 1.0, p => _file(files, p)) {
+		err(e) => assert str(e)=="spine: can't read 'a/none.json'"
+		_ => assert false
+	}
+	match load("a/b.json", "x", 1.0, p => _file(files, p)) {
+		err(e) => assert str(e)=="spine: can't read atlas 'x'"
+		_ => assert false
+	}
+}
+
+fn _file(files: {str: str}, path: str) -> str? = has(files, path) ? get(files, path, "") : none

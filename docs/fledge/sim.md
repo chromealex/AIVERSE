@@ -339,6 +339,21 @@ A frame of the weather for the eye 1.78 and 2.45, of the sky 1.62 and 1.54, of n
 
 A tone through a building of 1,000 members 251 and 149 microseconds; projecting a shadow 26 and 23 nanoseconds, being carried by it 58 and 44.
 
+## Ready, waits for its callers
+
+The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
+particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
+
+- `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaFlood.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaLattice.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaMesh.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaSurface.h`: `liquid_gpu.fdg`
+- `engine/fluid/LiquaGpuStep.h`: `liquid_steps.fdg`
+- `engine/fluid/LiquaRender.h`: `liquid_draw.fdg`
+- `engine/fluid/LiquaRender.cpp`: `liquid_draw.fdg`
+
 ## Slow places left for the end of the move
 
 The owner decided on 2026-12-29 to move the rest first and to tune afterwards, before 6.0.0. Now divided by before:

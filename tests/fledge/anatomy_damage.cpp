@@ -225,7 +225,7 @@ uint64_t bodies() {
             if (shot && stepAnatomy(p, *body, tick * 2 + 1, *shot)) d(*body);
             AnatomySpatialIndex::Bounds box{};
             if (AnatomySpatialIndex::computeBodyBounds({1, &p, &*body, pose, &bases}, box))
-                for (size_t i = 0; i < 3; ++i) d(box.min[i], box.max[i]);
+                for (size_t i = 0; i < 3; ++i) d(box.low[i], box.high[i]);
         }
         AnatomyBodyState back;
         const bool loaded = loadAnatomy(p, saveAnatomy(p, *body), back);
