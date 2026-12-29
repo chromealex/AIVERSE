@@ -1,0 +1,307 @@
+// EvolvePlanetRootSupport.h. The land owner supplies the anchored population.
+// Only spherical placement and physical delivery receipts live in this resource.
+use forest
+use game/archive as ar
+use game/cube_sphere as cube
+use game/game
+use game/match_run as run
+use game/num
+use game/outside
+use game/persistent_ecs as kept
+use game/process_frame as frames
+use game/process_gravity as gravity
+use game/surface
+use game/vec
+use nature_falls as terra
+use plant_soil as soil
+use processes
+
+const ID = "evolve.planet_root_delivery"
+const MAX_BINDINGS = 4096
+const MAX_EVENTS = 16384
+
+struct Binding {
+	id: soil.PlantId
+	body_id: str
+	planted: vec.V3
+}
+
+struct Fall {
+	id: soil.PlantId
+	kind: int
+	x,z: long
+	height,dx,dz,holds,exposed: int
+	revision,tick: u64
+	body_id: str
+	planted,tangent,gravity: vec.V3
+}
+
+struct Record {fall: Fall,acknowledged: bool}
+struct Delivery {bindings: [Binding],events: [Record]}
+struct Runtime {delivery: Delivery?}
+struct Outcome {changed: [terra.Rooted],falls: [Fall],authority_revision: u64}
+
+fn fresh() -> Delivery = Delivery {bindings:[],events:[]}
+
+fn _same(a,b: soil.PlantId) -> bool = a.species==b.species&&a.key==b.key
+fn _before(a,b: Fall) -> bool {
+	if !_same(a.id,b.id) {return forest.plant_before(a.id,b.id)}
+	return a.tick!=b.tick ? a.tick<b.tick : a.revision<b.revision
+}
+
+fn _valid(id: soil.PlantId,body: str) -> bool = id.species!=0&&id.key!=0&&len(body)>0&&len(body)<=128
+fn valid(f: Fall) -> bool =
+	_valid(f.id,f.body_id)&&f.kind>=soil.TREE&&f.kind<soil.GRASS&&f.holds>=0&&f.holds<=1000&&
+	f.exposed>=0&&f.exposed<=10000&&f.revision!=0&&f.tick<4294967295&&
+	f.dx>=-1000&&f.dx<=1000&&f.dz>=-1000&&f.dz<=1000
+
+fn _id(a: ar.Archive,v: soil.PlantId) -> soil.PlantId {
+	let species = ar.half(a,v.species)
+	return soil.PlantId {species,key:ar.unsigned(a,v.key)}
+}
+
+fn _blank() -> Binding = Binding {id:soil.PlantId {species:0,key:0},body_id:"",planted:vec.new_v3()}
+fn _zero() -> Fall = Fall {
+	id:_blank().id,kind:0,x:0,z:0,height:0,dx:0,dz:0,holds:0,exposed:0,revision:0,tick:0,
+	body_id:"",planted:vec.new_v3(),tangent:vec.new_v3(),gravity:vec.new_v3()
+}
+
+fn _binding(a: ar.Archive,b: Binding) -> Binding {
+	let id = _id(a,b.id)
+	let body_id = ar.text(a,b.body_id)
+	let planted = ar.point(a,b.planted)
+	if !_valid(id,body_id) {ar.fail(a)}
+	return Binding {id,body_id,planted}
+}
+
+fn _fall(a: ar.Archive,f: Fall) -> Fall {
+	let id = _id(a,f.id)
+	let kind = ar.small(a,f.kind,1)
+	let x = ar.wide(a,f.x,8)
+	let z = ar.wide(a,f.z,8)
+	let height = ar.signed(a,f.height,4)
+	let dx = ar.signed(a,f.dx,4)
+	let dz = ar.signed(a,f.dz,4)
+	let holds = ar.signed(a,f.holds,4)
+	let exposed = ar.signed(a,f.exposed,4)
+	let revision = ar.unsigned(a,f.revision)
+	let tick = ar.unsigned(a,f.tick)
+	let body_id = ar.text(a,f.body_id)
+	let planted = ar.point(a,f.planted)
+	let tangent = ar.point(a,f.tangent)
+	let pull = ar.point(a,f.gravity)
+	let v = Fall {id,kind,x,z,height,dx,dz,holds,exposed,revision,tick,body_id,planted,tangent,gravity:pull}
+	if !valid(v) {ar.fail(a)}
+	return v
+}
+
+fn io(a: ar.Archive,x: Delivery) -> Delivery {
+	let out = fresh()
+	let n = ar.count(a,len(x.bindings),40)
+	if !a.ok||n>MAX_BINDINGS {ar.fail(a); return out}
+	for i in 0..n {
+		let b = _binding(a,a.writing ? x.bindings[i] : _blank())
+		if !a.ok||i>0&&!forest.plant_before(out.bindings[i-1].id,b.id) {ar.fail(a); return out}
+		push(out.bindings,b)
+	}
+	let m = ar.count(a,len(x.events),80)
+	if !a.ok||m>MAX_EVENTS {ar.fail(a); return out}
+	for i in 0..m {
+		let f = _fall(a,a.writing ? x.events[i].fall : _zero())
+		let acknowledged = ar.flag(a,a.writing&&x.events[i].acknowledged)
+		if !a.ok||i>0&&!_before(out.events[i-1].fall,f) {ar.fail(a); return out}
+		push(out.events,Record {fall:f,acknowledged})
+	}
+	return out
+}
+
+fn _set(p: Runtime,x: Delivery?) {p.delivery=x}
+fn install(r: run.Run) -> Runtime! {
+	if kept._find(r.parts,ID)>=0 {fail("planet root delivery already installed")}
+	let p = Runtime {delivery:fresh()}
+	kept.resource(r.parts,ID,1,()=>p.delivery,x=>_set(p,x),fresh,io)
+	return p
+}
+
+fn _frame(s: surface.Surface,b: Binding) -> frames.Frame? {
+	let f = frames.frame(s,b.planted)?
+	if s.bodies[f.body].id!=b.body_id {return none}
+	return f
+}
+
+fn _sorted(bindings: [Binding]) -> [Binding] {
+	let rows = map(bindings,b=>Binding {id:b.id,body_id:b.body_id,planted:b.planted})
+	sort_by(rows,(a,b)=>forest.plant_before(a.id,b.id))
+	return rows
+}
+
+fn set_bindings(d: Delivery,land: terra.Land,s: surface.Surface,bindings: [Binding]) -> bool {
+	if len(bindings)>MAX_BINDINGS||len(bindings)!=len(land.plants) {return false}
+	let rows = _sorted(bindings)
+	let ids = map(land.plants,p=>p.id)
+	sort_by(ids,(a,b)=>forest.plant_before(a,b))
+	for i in 0..len(rows) {
+		let b = rows[i]
+		if i>0&&_same(ids[i-1],ids[i])||!_same(ids[i],b.id)||_frame(s,b)==none {return false}
+	}
+	d.bindings = rows
+	return true
+}
+
+fn _clone(f: Fall) -> Fall = Fall {
+	id:f.id,kind:f.kind,x:f.x,z:f.z,height:f.height,dx:f.dx,dz:f.dz,holds:f.holds,exposed:f.exposed,
+	revision:f.revision,tick:f.tick,body_id:f.body_id,planted:f.planted,tangent:f.tangent,gravity:f.gravity
+}
+
+fn append(d: Delivery,falls: [Fall]) -> bool {
+	if len(falls)>MAX_EVENTS-len(d.events) {return false}
+	let rows = copy(d.events)
+	for f in falls {
+		if !valid(f) {return false}
+		push(rows,Record {fall:_clone(f),acknowledged:false})
+	}
+	sort_by(rows,(a,b)=>_before(a.fall,b.fall))
+	for i in 1..len(rows) {
+		if !_before(rows[i-1].fall,rows[i].fall) {return false}
+	}
+	d.events = rows
+	return true
+}
+
+fn pending(d: Delivery) -> [Fall] = map(filter(d.events,r=>!r.acknowledged),r=>_clone(r.fall))
+
+fn _receipt(d: Delivery,key: Fall) -> int {
+	var lo = 0
+	var hi = len(d.events)
+	while lo<hi {
+		let mid = (lo+hi)/2
+		if _before(d.events[mid].fall,key) {lo=mid+1} else {hi=mid}
+	}
+	if lo>=len(d.events)||_before(key,d.events[lo].fall)||d.events[lo].acknowledged {return -1}
+	return lo
+}
+
+// The host stages its physical consequence in the same outer transaction.
+// Deliver the stored event even when the caller supplied a different payload.
+// Receipt operations replace whole arrays, so a failed callback can roll back.
+fn commit(d: Delivery,request: Fall,tick: long,stage: fn(Fall)->bool) -> bool {
+	if tick<0||tick>=processes.NEVER||request.tick>u64(tick) {return false}
+	let i = _receipt(d,request)
+	if i<0 {return false}
+	let events = d.events
+	let bindings = d.bindings
+	let key = events[i].fall
+	let receipt = stage(_clone(key)) ? _receipt(d,key) : -1
+	if receipt<0 {
+		d.events = events
+		d.bindings = bindings
+		return false
+	}
+	let rows = copy(d.events)
+	rows[receipt] = Record {fall:rows[receipt].fall,acknowledged:true}
+	d.events = rows
+	return true
+}
+
+fn _cm(v: num.Num) -> int {
+	let raw = num.steps(v)*100
+	return int(raw>=0 ? (raw+32768)/65536 : -((-raw+32768)/65536))
+}
+
+fn _ground(s: surface.Surface,f: frames.Frame,radius: num.Num,x,z: long) -> int {
+	let tangent = f.east*num.ratio(x,100)+f.south*num.ratio(z,100)
+	let distance = vec.length(tangent)
+	let turns = distance/(radius*cube.fx_two_pi())
+	if turns>=num.ratio(1,4) {return soil.NOWHERE}
+	let dir = distance>num.zero() ? outside.fixed_math_fx_normalize(f.up*num.cosine(turns)+(tangent/distance)*num.sine(turns)) : f.up
+	let sample = surface.anchor(f.body)+dir*radius
+	if let at = frames.frame(s,sample) {
+		if at.body==f.body {return _cm(surface.height_at(s,sample))}
+	}
+	return soil.NOWHERE
+}
+
+fn evaluate(s: surface.Surface,p: terra.Rooted,b: Binding) -> soil.RootHold? {
+	if !_same(p.id,b.id)||!soil.good_roots(p.roots) {return none}
+	let f = _frame(s,b)?
+	let radius = s.bodies[f.body].radius
+	if radius<=num.zero()||num.ratio(p.roots.radius,100)>=radius*cube.fx_two_pi()/num.of(4) {return none}
+	if _cm(surface.altitude(s,b.planted))!=p.planted {return none}
+	return soil.hold(0,0,p.planted,p.roots,(x,z)=>_ground(s,f,radius,x,z))
+}
+
+fn _event(g: game.Game,s: surface.Surface,p: terra.Rooted,b: Binding,revision: u64,tick: long) -> Fall? {
+	let f = _frame(s,b)?
+	var dx = p.hold.x
+	var dz = p.hold.z
+	if dx==0&&dz==0 {
+		let k = soil.falls_to(p.id)
+		dx = soil.east(k)
+		dz = soil.south(k)
+	}
+	let tangent = outside.fixed_math_fx_normalize(f.east*num.ratio(dx,1000)+f.south*num.ratio(dz,1000))
+	return Fall {
+		id:p.id,kind:p.roots.kind,x:p.x,z:p.z,height:p.planted,dx,dz,holds:p.hold.holds,exposed:p.hold.lost,
+		revision,tick:u64(tick),body_id:b.body_id,planted:b.planted,tangent,gravity:gravity.at(g,b.planted)
+	}
+}
+
+fn _unchanged(p: terra.Rooted,h: soil.RootHold) -> bool {
+	let a = p.hold
+	return _same(p.hold_of,p.id)&&p.hold_kind==p.roots.kind&&a.lost==h.lost&&a.holds==h.holds&&
+		a.shown==h.shown&&a.falls==h.falls&&a.x==h.x&&a.z==h.z
+}
+
+// The planar validator excludes grass. Planet forests may also hold a
+// live clump with a grass profile, never a fallen or uprooted one.
+fn _sound(p: terra.Rooted) -> bool {
+	if p.roots.kind!=soil.GRASS {return terra.fault_of(p)==""}
+	return !p.fallen&&!p.hold.falls&&p.id.key!=0&&p.id.species!=0&&soil.good_roots(p.roots)&&soil.good_care(p.care)&&
+		p.x>=-soil.FIELD&&p.x<=soil.FIELD&&p.z>=-soil.FIELD&&p.z<=soil.FIELD&&
+		(p.hold_of.key==0||_same(p.hold_of,p.id)&&p.hold_kind==soil.GRASS)&&
+		p.hold.holds>=0&&p.hold.holds<=1000&&p.hold.lost==0
+}
+
+fn reconcile(g: game.Game,s: surface.Surface,land: terra.Land?,delivery: Delivery?,bindings: [Binding],revision: u64,tick: long) -> Outcome? {
+	if len(bindings)>MAX_BINDINGS||tick<0||tick>=processes.NEVER {return none}
+	let out = Outcome {changed:[],falls:[],authority_revision:0}
+	if let l = land {out.authority_revision=l.revision}
+	if len(bindings)==0 {return out}
+	let l = land?
+	if revision==0||len(l.plants)>1000000 {return none}
+	let rows = _sorted(bindings)
+	let plants = copy(l.plants)
+	sort_by(plants,(a,b)=>forest.plant_before(a.id,b.id))
+	var j = 0
+	for i in 0..len(plants) {
+		var p = plants[i]
+		if i>0&&_same(plants[i-1].id,p.id) {return none}
+		let grass = p.roots.kind==soil.GRASS
+		if !_sound(p) {return none}
+		if j>=len(rows)||!_same(rows[j].id,p.id) {continue}
+		let b = rows[j]
+		j++
+		let h = evaluate(s,p,b)?
+		if grass||_unchanged(p,h) {continue}
+		p.hold = h
+		p.hold_of = p.id
+		p.hold_kind = p.roots.kind
+		if h.falls&&!p.fallen {
+			p.fallen = true
+			push(out.falls,_event(g,s,p,b,revision,tick)?)
+		}
+		push(out.changed,p)
+		plants[i] = p
+	}
+	if j!=len(rows) {return none}
+	if len(out.changed)>0 {
+		if l.revision==18446744073709551615 {return none}
+		if let d = delivery {
+			if !append(d,out.falls) {return none}
+		}
+		l.plants = plants
+		l.revision += 1
+		out.authority_revision = l.revision
+	}
+	return out
+}

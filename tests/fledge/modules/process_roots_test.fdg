@@ -1,0 +1,167 @@
+// checkPlanetRootSupport in tests/world_processes_gamecore_native_test.cpp
+use game/archive as ar
+use game/match_run as run
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/process_roots as roots
+use game/surface
+use game/vec
+use nature_falls as terra
+use plant_soil as soil
+use processes
+
+struct Fixture {
+	m: run.Run
+	runtime: roots.Runtime
+	land: terra.Land
+	d: roots.Delivery
+	s,low: surface.Surface
+	rows: [roots.Binding]
+}
+
+fn _tree(key: u64) -> terra.Rooted = terra.Rooted {
+	id:soil.PlantId {key,species:1},x:0,z:0,planted:0,
+	roots:soil.RootForm {kind:soil.TREE,radius:180,depth:120,shows:10,falls:280,parts:6},
+	hold:soil.RootHold {lost:0,holds:1000,shown:false,falls:false,x:0,z:0},
+	hold_of:soil.PlantId {key:0,species:0},hold_kind:0,
+	care:soil.PlantCare {age:0,ripe:0,life:0,light:1000,water:1000,food:1000},fallen:false
+}
+
+fn _fixture() -> Fixture! {
+	let body = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(body)
+	moon.id = "moon"
+	let s = surface.Surface {bodies:[body,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	let low = surface.clone_surface(s)
+	for i in 0..moon.corner_base {low.corners[i]= -32}
+	let m = run.new_run(1,20,0,false,run.Role.Offline)
+	let runtime = roots.install(m)?
+	let d = pairs.the(runtime.delivery)
+	let land = terra.Land {revision:0,ground:0,plants:[_tree(10),_tree(11)]}
+	let rows: [roots.Binding] = []
+	for i in 0..2 {
+		let planted = surface.cell_center(s,surface.grid_cell(s,i,0,7,7))
+		push(rows,roots.Binding {id:land.plants[i].id,body_id:s.bodies[i].id,planted})
+	}
+	assert roots.set_bindings(d,land,s,[rows[1],rows[0]])
+	assert d.bindings[0].id.key==10&&d.bindings[1].id.key==11
+	return Fixture {m,runtime,land,d,s,low,rows}
+}
+
+fn _lower(f: Fixture) -> roots.Outcome = pairs.the(roots.reconcile(f.m.g,f.low,f.land,f.d,f.d.bindings,1,7))
+
+test "planet roots reproduce one fall on terra and preserve moon, receipts and retry" {
+	let f = _fixture()?
+	let previous = f.land.plants
+	let before = f.d.events
+	f.rows[1].body_id = "terra"
+	assert roots.reconcile(f.m.g,f.low,f.land,f.d,f.rows,1,7)==none
+	assert f.land.revision==0&&!f.land.plants[0].fallen&&len(f.d.events)==0
+	let result = _lower(f)
+	assert len(result.falls)==1&&len(result.changed)==2&&result.authority_revision==1
+	let fall = result.falls[0]
+	assert fall.id.key==10&&fall.body_id=="terra"&&fall.holds==0&&fall.exposed==120
+	assert fall.gravity.y==num.ratio(-981,100)
+	assert num.size(vec.length(fall.tangent)-num.one())<num.ratio(1,100)
+	assert f.land.plants[0].fallen&&!f.land.plants[1].fallen&&!previous[0].fallen
+	let retry = _lower(f)
+	assert len(retry.falls)==0&&len(retry.changed)==0&&retry.authority_revision==1
+	let requested = roots.pending(f.d)[0]
+	assert !roots.commit(f.d,requested,6,x=>true)&&!roots.commit(f.d,requested,7,x=>false)
+	assert len(roots.pending(f.d))==1
+	requested.body_id = "forged"
+	assert roots.commit(f.d,requested,7,x=>x.body_id=="terra"&&x.id.key==10)
+	assert len(roots.pending(f.d))==0&&!roots.commit(f.d,requested,7,x=>true)
+	assert roots.set_bindings(f.d,f.land,f.s,f.d.bindings)&&len(f.d.events)==1
+	f.land.plants = previous
+	f.land.revision = 0
+	f.d.events = before
+	assert len(_lower(f).falls)==1
+}
+
+test "planet roots preserve the native archive and refuse malformed records" {
+	let f = _fixture()?
+	let first = _lower(f).falls[0]
+	let r = f.m.parts
+	let schema = r.all[kept._find(r,roots.ID)]
+	assert schema.version==1&&schema.kind==kept.RESOURCE
+	// Presence byte, two counts, bindings with 5 and 4 byte IDs, one receipt.
+	let bytes = kept._chunk(schema).bytes
+	assert len(bytes)==1+8+45+44+147
+	let save = ar.writer()
+	assert kept.through(r,save,none)==""
+	assert roots.commit(f.d,first,7,x=>true)
+	assert kept.through(r,ar.reader(save.data),none)==""
+	let d = pairs.the(f.runtime.delivery)
+	let got = roots.pending(d)[0]
+	assert got.id.key==10&&got.gravity==first.gravity&&got.planted==first.planted&&got.tangent==first.tangent
+	assert got.tick==7&&got.revision==1
+	let bad = copy(bytes)
+	bad[5] = 0
+	let a = ar.reader(bad)
+	schema.read(a)
+	assert !a.ok
+	let wrong = ar.writer()
+	roots.io(wrong,roots.Delivery {bindings:[f.rows[1],f.rows[0]],events:[]})
+	assert !wrong.ok
+	let duplicate = ar.writer()
+	roots.io(duplicate,roots.Delivery {bindings:[],events:[d.events[0],d.events[0]]})
+	assert !duplicate.ok
+	let cut = ar.reader(bytes[1..len(bytes)-1])
+	roots.io(cut,roots.fresh())
+	assert !cut.ok
+}
+
+test "planet roots reject stale mappings and revisions without a partial commit" {
+	let f = _fixture()?
+	let b = f.rows[0]
+	assert !roots.set_bindings(f.d,f.land,f.s,[b])
+	assert !roots.set_bindings(f.d,f.land,f.s,[b,b])
+	assert roots.reconcile(f.m.g,f.low,f.land,f.d,[b,b],1,7)==none
+	assert roots.reconcile(f.m.g,f.low,f.land,f.d,[b],0,7)==none
+	assert roots.reconcile(f.m.g,f.low,f.land,f.d,[b],1,processes.NEVER)==none
+	assert roots.reconcile(f.m.g,f.low,none,f.d,[b],1,7)==none
+	assert pairs.the(roots.reconcile(f.m.g,f.low,none,none,[],0,7)).authority_revision==0
+	f.land.plants[0].planted = 20
+	assert roots.reconcile(f.m.g,f.low,f.land,f.d,[b],1,7)==none
+	f.land.plants[0].planted = 0
+	f.land.revision = 18446744073709551615
+	assert roots.reconcile(f.m.g,f.low,f.land,f.d,[b],1,7)==none
+	assert len(f.d.events)==0&&!f.land.plants[0].fallen
+	f.land.revision = 0
+	let old = f.land.plants
+	let fall = _lower(f).falls[0]
+	f.land.plants = old
+	f.land.revision = 0
+	assert roots.reconcile(f.m.g,f.low,f.land,f.d,[b],1,7)==none
+	assert !f.land.plants[0].fallen&&f.land.revision==0&&len(f.d.events)==1
+	fall.kind = soil.GRASS
+	assert !roots.append(f.d,[fall])&&len(f.d.events)==1
+}
+
+test "planet roots skip live grass, allow selected mappings and latch falls after regrowth" {
+	let f = _fixture()?
+	f.land.plants[1].roots = soil.RootForm {kind:soil.GRASS,radius:0,depth:0,shows:0,falls:0,parts:0}
+	assert len(_lower(f).changed)==1&&f.land.plants[1].hold_of.key==0
+	let back = pairs.the(roots.reconcile(f.m.g,f.s,f.land,f.d,[f.rows[0]],2,8))
+	assert len(back.changed)==1&&len(back.falls)==0&&f.land.plants[0].fallen
+	let again = pairs.the(roots.reconcile(f.m.g,f.low,f.land,f.d,[f.rows[0]],3,9))
+	assert len(again.falls)==0&&again.authority_revision==3&&len(f.d.events)==1
+}
+
+test "planet roots recheck the committed receipt after an owner stages another fall" {
+	let f = _fixture()?
+	let first = _lower(f).falls[0]
+	let other = roots.pending(f.d)[0]
+	other.id.key = 5
+	assert !roots.commit(f.d,first,7,x=>roots.append(f.d,[other])&&x.id.key==5)
+	assert len(f.d.events)==1&&!f.d.events[0].acknowledged
+	assert roots.commit(f.d,first,7,x=>roots.append(f.d,[other]))
+	assert len(f.d.events)==2&&roots.pending(f.d)[0].id.key==5&&f.d.events[1].acknowledged
+}
