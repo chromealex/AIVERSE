@@ -20,6 +20,8 @@ use controller_settings
 use crystal
 use decimate
 use distance_tree
+use draw_commands
+use draw_hiding
 use draw_order
 use drawn_weather
 use encoding
@@ -37,13 +39,14 @@ use gi_lattice
 use gi_pages
 use gi_tree
 use gpu
+use gpu_owned
 use grain_count
 use grain_rays
 use grain_shapes
-use grass_patch
 use graph
 use graph_plan
 use graph_settings
+use grass_patch
 use ground_cover
 use ground_heights
 use ground_levels
@@ -53,9 +56,9 @@ use heat
 use json
 use json_tree
 use lamp_cells
+use lamp_choice
 use lamp_frame
 use lamp_grid
-use lamp_choice
 use lamp_shadow
 use lens_focus
 use lightmap_uv
@@ -71,10 +74,10 @@ use macro_profile
 use macro_relief
 use macro_screen
 use macro_surface
-use material_match
-use meadow
 use mannequin
+use material_match
 use matter_skins
+use meadow
 use mesh_clusters
 use mesh_merge
 use mesh_open
@@ -174,10 +177,10 @@ use texture_ops
 use texture_pack
 use texture_shaders
 use touch
+use tread_roots
 use tree_curves
 use tree_foliage
 use tree_model
-use tread_roots
 use trees
 use trunks
 use vectors
@@ -4646,3 +4649,63 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 @export(nemi_fdg_pool_blocked) fn pool_blocked(meshes: [int], coarser: [pool_page.PoolCoarser], parts: [u8], allow_coarser: bool) -> int {
 	return pool_page.blocked(meshes, coarser, parts, allow_coarser)
 }
+
+// ---- draws whose arguments the card writes, what hides them, memory of the card (draw_commands.fdg, draw_hiding.fdg, gpu_owned.fdg)
+
+@export(nemi_fdg_draws_on) fn draws_on(value: str) -> bool = draw_commands.is_on(value)
+
+@export(nemi_fdg_draws_asked) fn draws_asked(value: str) -> bool = draw_commands.is_asked(value)
+
+@export(nemi_fdg_draws_available) fn draws_available(door: ptr, on, asked: bool) -> bool = draw_commands.available(gpu.Gpu { door }, on, asked)
+
+@export(nemi_fdg_draws_begin) fn draws_begin(door: ptr, owner: [long], kernel: ptr, records, levels: [u32], frame: long) -> long {
+	return draw_commands.begin(gpu.Gpu { door }, owner, kernel, records, levels, frame)
+}
+
+@export(nemi_fdg_draws_write) fn draws_write(door: ptr, owner, place: [long], records, last, levels, last_levels: [u32], camera: [f32], v: draw_commands.DrawnView) -> bool {
+	return draw_commands.write(gpu.Gpu { door }, owner, place, records, last, levels, last_levels, camera, v)
+}
+
+@export(nemi_fdg_draws_current) fn draws_current(owner: [long], frame, place: long) -> bool = draw_commands.is_current(owner, frame, place)
+
+@export(nemi_fdg_draws_release_place) fn draws_release_place(door: ptr, place: [long]) { draw_commands.release_place(gpu.Gpu { door }, place) }
+
+@export(nemi_fdg_draws_release) fn draws_release(door: ptr, owner: [long]) { draw_commands.release(gpu.Gpu { door }, owner) }
+
+@export(nemi_fdg_scene_see) fn scene_see(door: ptr, owner: [long], kernel: ptr, scene: int, things, frame: long, camera: [f32]) -> bool {
+	return draw_commands.see(gpu.Gpu { door }, owner, kernel, scene, things, frame, camera)
+}
+
+@export(nemi_fdg_scene_seen) fn scene_seen(owner: [long], frame: long) -> int = draw_commands.seen(owner, frame)
+
+@export(nemi_fdg_scene_release_seen) fn scene_release_seen(door: ptr, owner: [long]) { draw_commands.release_seen(gpu.Gpu { door }, owner) }
+
+@export(nemi_fdg_hiding_packable) fn hiding_packable(count: long) -> int = draw_hiding.packable(count)
+
+@export(nemi_fdg_hiding_packed) fn hiding_packed(owner: [long], slot: long) -> long = draw_hiding.is_packed(owner, slot) ? draw_hiding.packed_at(owner, slot) : -1
+
+@export(nemi_fdg_hiding_begin) fn hiding_begin(
+	door: ptr, owner, levels, waiting: [long], reduce, plain, packed: ptr, cameras, camera: [f32], p: draw_hiding.HidingPass, rows: [f32],
+) -> bool {
+	return draw_hiding.begin(gpu.Gpu { door }, owner, levels, waiting, reduce, plain, packed, cameras, camera, p, rows)
+}
+
+@export(nemi_fdg_hiding_early) fn hiding_early(owner: [long]) -> int = draw_hiding.early(owner)
+
+@export(nemi_fdg_hiding_finish) fn hiding_finish(door: ptr, owner, levels: [long], cameras: [f32], depth: int) -> int {
+	return draw_hiding.finish(gpu.Gpu { door }, owner, levels, cameras, depth)
+}
+
+@export(nemi_fdg_hiding_release) fn hiding_release(door: ptr, owner, levels, waiting: [long]) { draw_hiding.release(gpu.Gpu { door }, owner, levels, waiting) }
+
+@export(nemi_fdg_memory_sum) fn memory_sum(a, b: long) -> long = gpu_owned.sum(a, b)
+
+@export(nemi_fdg_memory_owned) fn memory_owned(door: ptr, textures, buffers: [int]) -> gpu_owned.OwnedMemory = gpu_owned.owned(gpu.Gpu { door }, textures, buffers)
+
+@export(nemi_fdg_retired_release) fn retired_release(door: ptr, rows: [long], device, done: long, idle: bool, out: [int]) -> int {
+	return gpu_owned.release_ready(gpu.Gpu { door }, rows, device, done, idle, out)
+}
+
+@export(nemi_fdg_retired_bytes) fn retired_bytes(door: ptr, kind, id: int) -> long = gpu_owned.waiting_bytes(gpu.Gpu { door }, kind, id)
+
+@export(nemi_fdg_retired_count) fn retired_count(rows: [long], device: long, out: [long]) { gpu_owned.count_waiting(rows, device, out) }

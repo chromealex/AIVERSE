@@ -1,0 +1,278 @@
+// Draws whose arguments the graphics card writes itself: a kernel looks at the box of each part, chooses how fine it is drawn and writes the command
+// (engine/compute/shaders/scene_draws.fdg). The processor sends only the records that changed. Also: which of the things of a scene are seen.
+//
+// Memory: each of three frames in flight has places of its own, one for each time that something is drawn in the frame, for a buffer that an earlier
+// pass reads must not change. The rows are kept by the caller.
+use gpu
+
+// The row of the owner
+const KERNEL = 0
+const FRAMES = 1 // three numbers of frames
+const USED = 4 // and how many places each has used
+const OWNER = 7
+
+// The row of a place
+const INPUT = 0
+const OUTPUT = 1
+const DENSE = 2 // commands without gaps
+const SEEN = 3 // how many of them, then the coarser levels
+const ROOMS = 4 // bytes of these four
+const COMMANDS = 8 // that the kernel has written
+const RECORDS_KEPT = 9 // records that the card has
+const LEVELS_KEPT = 10
+const PACKED = 11
+const SENT_RECORDS = 12
+const SENT_RANGES = 13
+const SENT_BYTES = 14
+const PLACE = 15
+
+const IN_FLIGHT: long = 3
+const RECORD = 44 // words
+const LEVEL = 3
+const _LOD_FIRST = 30
+const _LOD_COUNT = 31
+const _COMMAND: long = 20 // bytes
+const _DENSE_COMMAND: long = 24
+
+extern fn _word_at(a: [u32], from: long) -> ptr = "fdg_c_offset"
+extern fn _compare(a, b: ptr, bytes: long) -> int = "memcmp"
+extern fn _copy(to, from: ptr, bytes: long) = "memcpy"
+
+// ---- switches of a program: a name that is not known turns the thing off
+
+fn is_asked(value: str) -> bool = value=="1"||value=="on"
+
+fn is_on(value: str) -> bool = value==""||value=="auto"||is_asked(value)
+
+// WebGPU only where it was asked for, until it has been tried on real cards.
+fn available(g: gpu.Gpu, on, asked: bool) -> bool {
+	if !on { return false }
+	let kind = gpu.fact(g, gpu.BACKEND)
+	if kind==gpu.WEBGPU {
+		if !asked||!gpu.can(g, gpu.RESIDENT_COMPUTE) { return false }
+	} else if kind!=gpu.METAL&&kind!=gpu.VULKAN||!gpu.can(g, gpu.COMPUTE) {
+		return false
+	}
+	return gpu.can(g, gpu.GPU_DRAWS)&&gpu.healthy(g)
+}
+
+// ---- places
+
+// Where the next pass of the frame puts its commands, or -1 if it cannot have any. `kernel` is made when it is needed first.
+fn begin(g: gpu.Gpu, o: [long], kernel: ptr, records, levels: [u32], frame: long) -> long {
+	let coarser = long(len(levels)/LEVEL)
+	let n = len(records)/RECORD
+	for i in 0..n {
+		let first = long(records[i*RECORD+_LOD_FIRST])
+		let count = long(records[i*RECORD+_LOD_COUNT])
+		if count!=0&&first+count>coarser { return -1 }
+	}
+	let kind = gpu.fact(g, gpu.BACKEND)
+	let modern = kind==gpu.VULKAN||kind==gpu.WEBGPU
+	if !modern&&kind!=gpu.METAL||modern&&!gpu.can(g, gpu.GPU_DRAWS)||!gpu.can(g, gpu.RESIDENT_COMPUTE)||frame==0||n==0 { return -1 }
+	if o[KERNEL]==0 {
+		o[KERNEL] = gpu.create_kernel(g, kernel, gpu.PLAIN, "GPU indexed draw command generator")
+		if o[KERNEL]==0 { return -1 }
+	}
+	let at = _of_frame(frame)
+	if o[FRAMES+at]!=frame {
+		o[FRAMES+at] = frame
+		o[USED+at] = 0
+	}
+	o[USED+at] += 1
+	return o[USED+at]-1
+}
+
+fn _of_frame(frame: long) -> int = int(unchecked(u64(frame))%u64(IN_FLIGHT))
+
+// Whether the place was filled in this frame and the memory for it is still the same.
+fn is_current(o: [long], frame, place: long) -> bool {
+	let at = _of_frame(frame)
+	return frame!=0&&o[FRAMES+at]==frame&&place>=0&&place<o[USED+at]
+}
+
+fn _grow(g: gpu.Gpu, p: [long], what: int, bytes: long, label: str) -> bool {
+	if p[what]!=0&&p[ROOMS+what]>=bytes { return true }
+	let next = gpu.create_buffer(g, gpu.STORAGE, bytes, 0, label)
+	if next==0 { return false }
+	if p[what]!=0 { gpu.destroy_buffer(g, int(p[what])) }
+	p[what] = next
+	p[ROOMS+what] = bytes
+	return true
+}
+
+// Records from one to another, that lie together.
+fn _send(g: gpu.Gpu, p: [long], records: [u32], from, to: int, checked: bool) -> bool {
+	let bytes = 4*long(RECORD)*(to-from)
+	let at = 4*long(RECORD)*from
+	let ok = gpu.data_at(g.door, checked ? gpu.UPDATE_STORAGE : gpu.UPDATE_BUFFER, p[INPUT], at, _word_at(records, at), bytes)!=0
+	p[SENT_RANGES] += 1
+	p[SENT_RECORDS] += to-from
+	p[SENT_BYTES] += bytes
+	return ok||!checked
+}
+
+// What of the records is new. `last` has room for all of them and says what the card has.
+fn _send_changed(g: gpu.Gpu, p: [long], records, last: [u32], checked: bool) -> bool {
+	let n = len(records)/RECORD
+	let known = int(p[RECORDS_KEPT])
+	p[RECORDS_KEPT] = n
+	let size = 4*long(RECORD)
+	// Often only the camera has moved.
+	if known==n&&_compare(_word_at(last, 0), _word_at(records, 0), size*n)==0 { return true }
+	var ok = true
+	var from = -1
+	for i in 0..n {
+		if i<known&&_compare(_word_at(last, size*i), _word_at(records, size*i), size)==0 {
+			if from>=0 {
+				if !_send(g, p, records, from, i, checked) { ok = false }
+				from = -1
+			}
+			continue
+		}
+		_copy(_word_at(last, size*i), _word_at(records, size*i), size)
+		if from<0 { from = i }
+	}
+	if from>=0&&!_send(g, p, records, from, n, checked) { ok = false }
+	if !ok { p[RECORDS_KEPT] = 0 }
+	return ok
+}
+
+struct DrawnView {
+	width, height: int // of the picture in pixels
+	compact: bool // also a list without gaps
+}
+
+// Writes the commands of a place from `begin`. The kernel has all its buffers even if it needs only some: Metal looks at them before it starts.
+fn write(g: gpu.Gpu, o, p: [long], records, last, levels, last_levels: [u32], camera: [f32], v: DrawnView) -> bool {
+	p[COMMANDS] = 0
+	p[PACKED] = 0
+	let n = len(records)/RECORD
+	let vulkan = gpu.fact(g, gpu.BACKEND)!=gpu.METAL
+	let old = p[INPUT]
+	if !_grow(g, p, INPUT, 4*long(len(records)), "GPU draw record input") { return false }
+	if p[INPUT]!=old { p[RECORDS_KEPT] = 0 }
+	if !_grow(g, p, OUTPUT, _COMMAND*n, "GPU authored draw arguments") { return false }
+	for i in SENT_RECORDS..PLACE { p[i] = 0 }
+	if !_send_changed(g, p, records, last, vulkan) { return false }
+	// At least one level: WebGPU looks whether the buffer has the size of the first one.
+	let level_bytes = 4*long(max(len(levels), LEVEL))
+	if p[SEEN]==0||p[ROOMS+SEEN]<4+level_bytes { p[LEVELS_KEPT] = 0 }
+	if !_grow(g, p, DENSE, v.compact ? _DENSE_COMMAND*n : _DENSE_COMMAND, "GPU dense visible draw records")||!_grow(g, p, SEEN, 4+level_bytes, "GPU visible draw count and LOD ranges") { return false }
+	if len(levels)>0&&!_send_levels(g, p, levels, last_levels) { return false }
+	if v.compact {
+		let zero: [u32] = [0]
+		if vulkan {
+			if !gpu.update_storage(g, int(p[SEEN]), zero, 1, 0) { return false }
+		} else {
+			gpu.update_words(g, int(p[SEEN]), zero, 1, 0)
+		}
+	}
+	if !gpu.begin_compute(g, int(o[KERNEL])) { return false }
+	for i in 0..4 { gpu.compute_buffer(g, i, int(p[i])) }
+	let u: [u32] = array(24, 0)
+	_put_matrix(u, 0, camera, 0)
+	u[16] = n
+	u[17] = v.compact ? 1 : 0
+	u[20] = v.width
+	u[21] = v.height
+	u[22] = vulkan ? 0 : 1 // the camera of Vulkan keeps the depth of OpenGL
+	gpu.compute_words(g, u)
+	let ok = gpu.dispatch(g, n, 1)
+	gpu.end_compute(g)
+	if !ok { return false }
+	p[COMMANDS] = n
+	p[PACKED] = v.compact ? 1 : 0
+	return true
+}
+
+fn _send_levels(g: gpu.Gpu, p: [long], levels, last: [u32]) -> bool {
+	let bytes = 4*long(len(levels))
+	if p[LEVELS_KEPT]==len(levels)&&_compare(_word_at(last, 0), _word_at(levels, 0), bytes)==0 { return true }
+	if !gpu.update_storage(g, int(p[SEEN]), levels, len(levels), 4) {
+		p[LEVELS_KEPT] = 0
+		return false
+	}
+	_copy(_word_at(last, 0), _word_at(levels, 0), bytes)
+	p[LEVELS_KEPT] = len(levels)
+	p[SENT_RANGES] += 1
+	p[SENT_BYTES] += bytes
+	return true
+}
+
+fn _put_matrix(u: [u32], at: int, m: [f32], from: int) {
+	for i in 0..16 { u[at+i] = gpu.bits(m[from+i])&0xFFFFFFFF }
+}
+
+fn release_place(g: gpu.Gpu, p: [long]) {
+	for i in 0..4 {
+		if p[i]!=0 { gpu.destroy_buffer(g, int(p[i])) }
+	}
+	for i in 0..PLACE { p[i] = 0 }
+}
+
+fn release(g: gpu.Gpu, o: [long]) {
+	if o[KERNEL]!=0 { gpu.destroy_compute(g, int(o[KERNEL])) }
+	for i in 0..OWNER { o[i] = 0 }
+}
+
+// ---- which things of a kept scene the camera sees: a word for each, only on Metal and only looked at by tests so far
+// The row: the kernel, then a buffer and its bytes for each frame in flight.
+
+const SEEN_OWNER = 7
+
+fn see(g: gpu.Gpu, s: [long], kernel: ptr, scene: int, things, frame: long, camera: [f32]) -> bool {
+	if gpu.fact(g, gpu.BACKEND)!=gpu.METAL||!gpu.can(g, gpu.COMPUTE)||scene==0||things==0||frame==0 { return false }
+	if s[0]==0 {
+		s[0] = gpu.create_kernel(g, kernel, gpu.PLAIN, "persistent scene frustum culling")
+		if s[0]==0 { return false }
+	}
+	let at = 1+2*_of_frame(frame)
+	if s[at]==0||s[at+1]<4*things {
+		if s[at]!=0 { gpu.destroy_buffer(g, int(s[at])) }
+		s[at] = gpu.create_buffer(g, gpu.STORAGE, 4*things, 0, "persistent scene visible flags")
+		s[at+1] = s[at]!=0 ? 4*things : 0
+		if s[at]==0 { return false }
+	}
+	if !gpu.begin_compute(g, int(s[0])) { return false }
+	gpu.compute_buffer(g, 0, scene)
+	gpu.compute_buffer(g, 1, int(s[at]))
+	let u: [u32] = array(24, 0)
+	_put_matrix(u, 0, camera, 0)
+	u[16] = things
+	u[22] = 1 // the depth of Metal goes from 0
+	gpu.compute_words(g, u)
+	gpu.dispatch(g, things, 1)
+	gpu.end_compute(g)
+	return true
+}
+
+fn seen(s: [long], frame: long) -> int = int(s[1+2*_of_frame(frame)])
+
+fn release_seen(g: gpu.Gpu, s: [long]) {
+	for i in 0..3 {
+		if s[1+2*i]!=0 { gpu.destroy_buffer(g, int(s[1+2*i])) }
+	}
+	if s[0]!=0 { gpu.destroy_compute(g, int(s[0])) }
+	for i in 0..SEEN_OWNER { s[i] = 0 }
+}
+
+test "switches" {
+	assert is_on("")
+	assert is_on("auto")
+	assert is_on("on")
+	assert !is_on("off")
+	assert !is_on("0")
+	assert is_asked("1")
+	assert !is_asked("auto")
+}
+
+test "places of a frame" {
+	let o: [long] = array(OWNER, 0)
+	o[FRAMES+1] = 7
+	o[USED+1] = 2
+	assert is_current(o, 7, 1)
+	assert !is_current(o, 7, 2)
+	assert !is_current(o, 4, 0)
+	assert !is_current(o, 0, 0)
+}

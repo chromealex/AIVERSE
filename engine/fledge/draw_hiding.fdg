@@ -1,0 +1,185 @@
+// Draws hidden behind others, in two passes: what the depth of the last picture hides is put off, and drawn after all if the depth of this picture does not
+// hide it (engine/compute/shaders/scene_occlusion.fdg). An old depth can only delay a command. The lists stay on the card and keep their order.
+use gpu
+use gpu_draw as draw
+use depth_chain as chain
+
+// The row; the pictures of depth and those that wait follow it
+const REDUCE = 0
+const FILTER = 1
+const EARLY = 2
+const LATE = 3
+const INPUT = 4
+const ORIGINAL = 5
+const FENCE = 6
+const HISTORY = 7 // the frame whose depth there is
+const FRAME = 8
+const COUNT = 9
+const SPLIT = 10 // the early list says less than the original
+const PACKED = 11 // slots drawn in runs of 32 with rows of their own
+const OWNER = 12
+
+const MOST = 65536
+const _MOST_DEPTH: long = 100663296 // bytes
+const _COMMAND: long = 20
+const RUN = 32
+const _ROW: long = 144 // bytes of a copy of a model
+const _ROOM: long = 1310720 // bytes of a list: MOST commands
+const _BLOCK: long = 4640 // a run: 32 bytes for its command, then its rows
+
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+fn _start(count: long) -> long = (count*_COMMAND+15)&~15
+
+// How many slots can be packed: the unused ends of the two lists hold them, so it needs no more memory.
+fn packable(count: long) -> int {
+	if count>MOST { return 0 }
+	return int(min(count/RUN, (_ROOM-_start(count))/(_BLOCK+RUN*_ROW))*RUN)
+}
+
+fn is_packed(s: [long], slot: long) -> bool = slot<s[PACKED]&&slot%RUN==0
+
+// Where the command of a run is; its rows are 32 bytes further.
+fn packed_at(s: [long], slot: long) -> long = _start(s[COUNT])+slot/RUN*_BLOCK
+
+// Metal takes levels of 4 x 4 and depth from 0, the others 2 x 2 and the depth of OpenGL: `Kind` of occlusion.fdg.
+struct _Way {
+	first_shift, next_shift, fine, most: int
+	metal: bool
+}
+
+fn _way(g: gpu.Gpu) -> _Way {
+	if gpu.fact(g, gpu.BACKEND)==gpu.METAL { return _Way { first_shift: 2, next_shift: 2, fine: 11, most: 11, metal: true } }
+	return _Way { first_shift: 0, next_shift: 1, fine: 1, most: 3, metal: false }
+}
+
+fn _split(g: gpu.Gpu, s, c: [long], cameras: [f32], late: bool) -> bool {
+	if !gpu.begin_compute(g, int(s[FILTER])) { return false }
+	gpu.compute_buffer(g, 0, int(s[INPUT]))
+	gpu.compute_buffer(g, 1, int(s[ORIGINAL]))
+	gpu.compute_buffer(g, 2, int(s[EARLY]))
+	gpu.compute_buffer(g, 3, int(s[LATE]))
+	let levels = int(c[chain.COUNT])
+	for i in 0..8 { gpu.compute_texture(g, i, chain.level(c, min(i, levels-1))) }
+	let w = _way(g)
+	let u: [u32] = array(28, 0)
+	for i in 0..16 { u[i] = gpu.bits(cameras[(late ? 16 : 0)+i])&0xFFFFFFFF }
+	u[16] = s[COUNT]
+	u[17] = levels
+	u[18] = 11 // rows of four in a record
+	u[19] = late ? 1 : 0
+	u[20] = c[chain.WIDTH]
+	u[21] = c[chain.HEIGHT]
+	u[22] = s[PACKED]
+	u[23] = w.metal ? 1 : 0
+	u[24] = w.first_shift
+	u[25] = w.next_shift
+	u[26] = w.fine
+	u[27] = w.most
+	gpu.compute_words(g, u)
+	let ok = gpu.dispatch(g, s[COUNT], 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+struct HidingPass {
+	frame, count: long
+	input, original, width, height: int
+}
+
+// Divides the commands by the depth of the last frame. `kernels`: reducing depth, dividing, dividing with packed runs. `cameras`: the last one, then
+// this one. `rows`: of the copies in the slots that `packable` gives, or nothing. False: the original list has to be drawn. After it
+// `early` may still be 0, then too.
+fn begin(g: gpu.Gpu, s, c, waiting: [long], reduce, plain, packed: ptr, cameras, camera: [f32], p: HidingPass, rows: [f32]) -> bool {
+	let kind = gpu.fact(g, gpu.BACKEND)
+	if p.frame==0||p.frame==s[FRAME]||p.count==0||p.count>MOST||!gpu.healthy(g)||kind!=gpu.METAL&&kind!=gpu.VULKAN&&kind!=gpu.WEBGPU||!gpu.can(g, gpu.RESIDENT_COMPUTE) { return false }
+	let fence = gpu.fence(g)
+	if fence==0 { return false }
+	s[SPLIT] = 0
+	s[INPUT] = p.input
+	s[ORIGINAL] = p.original
+	if p.input==0||p.original==0 { return false }
+	chain.collect(g, waiting, gpu.done_fence(g), false)
+	if !gpu.can_with(g, gpu.STORAGE_TEXTURE, draw.R32F, draw.D2) { return false }
+	let metal = kind==gpu.METAL
+	if !chain.matches(c, p.width, p.height) {
+		s[HISTORY] = 0
+		if !chain.wait(c, waiting, s[FENCE])||!chain.make(g, c, chain.ChainKind { quarter: metal, far_only: true }, p.width, p.height, _MOST_DEPTH) { return false }
+	}
+	if s[REDUCE]==0 { s[REDUCE] = gpu.create_kernel(g, reduce, gpu.PLAIN, "Hi-Z reduction") }
+	if s[FILTER]==0 { s[FILTER] = gpu.create_kernel(g, metal ? packed : plain, gpu.PLAIN, "Hi-Z indirect partition") }
+	if s[FILTER]==0||s[REDUCE]==0 { return false }
+	if s[EARLY]==0 { s[EARLY] = gpu.create_buffer(g, gpu.STORAGE, _ROOM, 0, "Hi-Z early") }
+	if s[LATE]==0 { s[LATE] = gpu.create_buffer(g, gpu.STORAGE, _ROOM, 0, "Hi-Z deferred") }
+	if s[EARLY]==0||s[LATE]==0 { return false }
+	s[FRAME] = p.frame
+	s[COUNT] = p.count
+	for i in 0..16 { cameras[16+i] = camera[i] }
+	s[FENCE] = fence
+	s[PACKED] = 0
+	let follows = s[HISTORY]!=0&&s[HISTORY]+1==p.frame
+	if metal&&len(rows)>0&&follows {
+		let n = long(packable(p.count))
+		let bytes = n*_ROW
+		if n>0&&4*long(len(rows))==bytes&&gpu.update_storage_at(g, int(s[EARLY]), _floats_at(rows, 0), bytes, _ROOM-bytes) { s[PACKED] = n }
+	}
+	s[SPLIT] = gpu.yes(follows&&_split(g, s, c, cameras, false))
+	s[HISTORY] = 0
+	return true
+}
+
+fn early(s: [long]) -> int = s[SPLIT]!=0 ? int(s[EARLY]) : 0
+
+// After the first pass, whose depth is given: the list of what was put off and has to be drawn, or 0. If a step fails, the list still has
+// everything that was put off.
+fn finish(g: gpu.Gpu, s, c: [long], cameras: [f32], depth: int) -> int {
+	let out = s[SPLIT]!=0 ? int(s[LATE]) : 0
+	s[SPLIT] = 0
+	if depth==0 { return out }
+	if let i = draw.texture_info(g, depth) {
+		if !i.replays||i.samples!=1||i.format!=draw.DEPTH||!chain.matches(c, i.width, i.height) { return out }
+		let way = _way(g)
+		let k = chain.ChainKind { quarter: way.metal, far_only: true }
+		var w = way.metal ? chain.smaller(k, i.width) : i.width
+		var h = way.metal ? chain.smaller(k, i.height) : i.height
+		if !chain.fill(g, int(s[REDUCE]), depth, chain.level(c, 0), w, h, false, false, way.first_shift) { return out }
+		for n in 1..int(c[chain.COUNT]) {
+			w = chain.smaller(k, w)
+			h = chain.smaller(k, h)
+			if !chain.fill(g, int(s[REDUCE]), chain.level(c, n-1), chain.level(c, n), w, h, false, true, way.next_shift) { return out }
+		}
+		s[HISTORY] = s[FRAME]
+		for n in 0..16 { cameras[n] = cameras[16+n] }
+		if out!=0 { _split(g, s, c, cameras, true) }
+	}
+	return out
+}
+
+// When the card does nothing.
+fn release(g: gpu.Gpu, s, c, waiting: [long]) {
+	chain.release(g, c)
+	chain.collect(g, waiting, 0, true)
+	for i in EARLY..LATE+1 {
+		if s[i]!=0 { gpu.destroy_buffer(g, int(s[i])) }
+		s[i] = 0
+	}
+	for i in REDUCE..FILTER+1 {
+		if s[i]!=0 { gpu.destroy_compute(g, int(s[i])) }
+		s[i] = 0
+	}
+	for i in [HISTORY, FRAME, FENCE, SPLIT] { s[i] = 0 }
+}
+
+test "room for packed runs" {
+	assert packable(31)==0
+	assert packable(64)==64
+	assert packable(65536)==0
+	assert packable(65537)==0
+	let s: [long] = array(OWNER, 0)
+	s[COUNT] = 3
+	s[PACKED] = 64
+	assert is_packed(s, 32)
+	assert !is_packed(s, 33)
+	assert !is_packed(s, 64)
+	assert packed_at(s, 32)==64+4640
+}
