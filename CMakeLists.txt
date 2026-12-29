@@ -1680,6 +1680,7 @@ add_library(nemi_models STATIC
     engine/render/ModelTextureBudget.cpp
     engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
+    engine/render/GeometryClipmapGpuRenderer.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GpuMaterialState.cpp   # which materials may go in one call of the card
     engine/render/GlobalGeometryPool.cpp

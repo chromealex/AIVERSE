@@ -94,6 +94,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Models that share buffers of the card: places, pieces that are used again, which models may | `pool_page.fdg` | the code in `GlobalGeometryPool.cpp`, `GeometryPoolEligibility.h` |
 | What throws the shadow of the sun: the box of all, ground with levels, the list of figures; how a thing gets into the rays | `sun_sources.fdg` | the code in `SunShadow{Projection,RigidPose,TerrainSource,ActorSource}.h`, `LumaCasterDrawRoute.h` |
 | Draws that MACRO and its rays repeat: numbers of surfaces, whether a draw is good, its price | `selected_draws.fdg` | the code in `MacroSelectedCommands.h`, `MacroTileReplay.h` |
+| Passes that draw the ground: variants of the shaders, what a draw may be, its blocks, key of a still ground | `land_passes.fdg` | the code in `GeometryClipmapGpuRenderer.h` and `GeometryClipmapTemporalHistory.h`; memory and handles are in `GeometryClipmapGpuRenderer.cpp` |
 | A triangle of the ground on the screen, vertices of a seam | `ground_triangle.fdg` | the code in `GeometryClipmapSurfaceSource.h` |
 | Pictures of models on the way to the card: as blocks, unpacked, smaller, with copies that keep holes of leaves; which pictures are kept for clicks and rays; faces in one texture; settings beside a model; heads of KTX2 files | `image_upload.fdg`, `model_upload.fdg`, `model_batching.fdg`, `ktx2_check.fdg` | the code in `Model.cpp`, `AlphaCoverageMips.h`, `Ktx2Transcode.h`, `ModelImageUploadTransaction.h`; `MaterialTechniqueData.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
@@ -870,6 +871,12 @@ The renderer takes the numbers of all squares and the seen part of a row of bloc
 
 Differences: a batch of heights that is over its budget is refused before any height is asked for, the C++ had asked for those of the finer squares by then;
 the counts of a refused tile-by-tile plan are zero or incomplete, as before, but not the same.
+
+Passes that draw the ground (`land_passes.fdg`): each variant of the shaders has one number and is made once, where the C++ had a member for each. Compared by every
+call that a device gets, for 153600 draws: ten passes with every mix of mask, material, sun, wishes for pages, MACRO, lamps, and refusals of the card, after
+`tests/geometry_clipmap_gpu_test.cpp`. The order in which variants are made, asked for and destroyed differs; `blockTests` of a draw that the card refused halfway
+counts all blocks. Microseconds of the processor for a pass, before and now: depth 0.76 / 0.93, with a mask 0.86 / 1.05, colour 3.05 / 3.22, colour with
+a mask 5.29 / 5.45, with MACRO 21.9 / 22.7; key of a still ground 0.25 / 0.24. The 0.2 more are several calls for each pass: one call could return all.
 
 `GPU-TWIN: exempt`: the shaders draw the squares; what is decided here is work of a few microseconds a frame, or asks the world for heights.
 
