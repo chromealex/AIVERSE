@@ -309,7 +309,7 @@ Engine zeichnet sie über ihr RHI (GL/Metal); Schriften laufen über engine/fled
   Hochformat-Layout (`@media (orientation: portrait)`) ist im Engine-Theme; auf dem PC prüfen Sie es mit `--size 540x960`.
 - Texte in Dokumenten werden als Schlüssel `@menu.play` geschrieben: Die Übersetzung kommt beim Laden aus `engine/assets/lang`
   (und dem `lang/` des Spiels); ein Sprachwechsel im Menü lädt die Dokumente neu.
-- Bildschirmtastatur (`engine/ui/UiKeyboard.*`): auf RmlUi gebaut, öffnet sich bei Fokus in einem Eingabefeld auf
+- Bildschirmtastatur (`engine/fledge/ui_keyboard.fdg`): auf RmlUi gebaut, öffnet sich bei Fokus in einem Eingabefeld auf
   Touch-Geräten (am PC — `NEMI_OSK=1`). Layouts (en, ru, Symbole; Shift, Caps per Doppeltipp, Sprachwechsel) stehen in
   `keyboard.json`, das Aussehen in `keyboard.rml` / `keyboard.rcss`; ein Spiel ersetzt jede dieser Dateien in seinem `ui/`.
   Steht der Cursor unten am Bildschirm, wandert die Tastatur nach oben.

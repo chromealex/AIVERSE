@@ -533,7 +533,18 @@
     "docs/features/game-localization.json",
     "docs/features/ui-touch-scroll.json",
     "docs/features/speech-synthesis.json",
-    "docs/agent-handoffs/fledge-view-reader.md"
+    "docs/agent-handoffs/fledge-view-reader.md",
+    "engine/fledge/ui_layer.fdg",
+    "engine/ui/UiLayer.h",
+    "engine/assets/ui/keyboard.rml",
+    "engine/assets/ui/keyboard.json",
+    "third_party/rmlui",
+    "tests/ui_touch_scroll.cpp",
+    "docs/enhanced-input.md",
+    "docs/agents/inputflow.md",
+    "docs/agents/xr.md",
+    "skills/ui/nemi-input/SKILL.md",
+    "docs/agent-handoffs/fledge-view-events.md"
   ],
   "traits": {
     "editable": false,

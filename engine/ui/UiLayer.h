@@ -92,7 +92,7 @@ public:
     using ImageSource = std::function<bool(const std::string& path, int& w, int& h, std::vector<unsigned char>& rgba)>;
     void setImageSource(ImageSource source);
 
-    // On-screen keyboard (UiKeyboard): opens when a text field gets focus. Auto = on touch devices
+    // On-screen keyboard (engine/fledge/ui_keyboard.fdg): opens when a text field gets focus. Auto = on touch devices
     // only (or with NEMI_OSK=1 in the environment, to try it on a desktop).
     enum class OnScreenKeyboard { Auto, Always, Never };
     void setOnScreenKeyboard(OnScreenKeyboard mode);
@@ -123,7 +123,7 @@ public:
 
     float dpRatio() const;              // framebuffer pixels per dp
     bool textInputFocused() const;
-    // Touch scrolling (engine/ui/UiTouchScroll.h): a finger dragged past 8 dp over an overflow: auto / scroll box
+    // Touch scrolling (engine/fledge/ui_touch.fdg): a finger dragged past 8 dp over an overflow: auto / scroll box
     // pans it and cancels the press under the finger; on release the box glides on and slows down. True while a
     // box is being panned or is gliding.
     bool touchScrolling() const;
@@ -133,11 +133,6 @@ public:
 
     struct Impl;
 private:
-    bool processEvent(const platform::Event& e);
-    bool moveTouchScroll(float dx, float dy);
-    void stepTouchScroll();
-    // Opens/closes the on-screen keyboard to follow the focused text field (platform::startTextInput).
-    void syncTextInput();
     std::unique_ptr<Impl> impl_;
 };
 
