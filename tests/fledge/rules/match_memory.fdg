@@ -1,0 +1,35 @@
+// How much memory each system of a match leaves behind in a step (Linux). A step that leaves 100 KB fills 2.4 GB in 20 minutes.
+//
+//   python3 tools/fledge/run.py tests/fledge/rules/match_memory.fdg RULES.json MAP.json [STEPS]
+use game/computer_player_host
+use game/match_run
+use game/match_setup
+
+fn _resident() -> long {
+	let t = read_file("/proc/self/statm")
+	return long(split(t, " ")[1])*4096
+}
+
+fn main() {
+	let a = args()
+	let w = match_setup.Wish { rules: read_file(a[0]), map_: read_file(a[1]), seed: 5, rate: 20, ways: -1, host: none, script: none, delay: 2, record: false, role: match_run.Role.Replay }
+	if let m = match_setup.begin(w) {
+		_run(m.run, len(a)>2 ? int(a[2]) : 2000)
+	} else why { print(why) }
+}
+
+fn _run(r: match_run.Run, steps: int) {
+	let seats = len(match_run.seats(r))
+	for i in 0..steps/2 { _step(r, seats) } // what grows once has grown
+	r.clock = [() => _resident()]
+	r.times = []
+	let before = _resident()
+	for i in 0..steps { _step(r, seats) }
+	print($"{(_resident()-before)/steps} bytes a step at tick {r.g.tick}")
+	for i in 0..len(r.systems) { if r.times[i]>=long(steps)*100 { print($"  {r.systems[i].name} {r.times[i]/steps}") } }
+}
+
+fn _step(r: match_run.Run, seats: int) {
+	for s in 1..seats+1 { computer_player_host.computer_player_update(r.g, s, 5) }
+	match_run.step(r)
+}

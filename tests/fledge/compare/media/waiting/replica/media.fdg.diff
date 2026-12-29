@@ -1,0 +1,126 @@
+--- a/engine/fledge/exports/media.fdg
++++ b/engine/fledge/exports/media.fdg
+@@ -28,6 +28,7 @@
+ use music
+ use net_air
+ use net_lan
++use net_channel
+ use net_link
+ use net_message
+ use net_pace
+@@ -37,6 +38,8 @@
+ use real
+ use reflect
+ use replica_client
++use replica_host
++use replica_viewer
+ use replica_layout
+ use replica_server
+ use sim_headset
+@@ -351,32 +354,8 @@
+ 	return net_link.kind(packet, token)
+ }
+ 
+-@export(nemi_fdg_net_start) fn net_start() -> net_link.NetLink {
+-	return net_link.new_link()
+-}
+-
+-@export(nemi_fdg_net_queue) fn net_queue(net: [net_link.NetLink], pieces: [net_link.NetPiece], start: long, size, on_way: int) {
+-	net_link.queue(net, pieces, start, size, on_way)
+-}
+-
+-@export(nemi_fdg_net_receive) fn net_receive(net: [net_link.NetLink], sent: [net_link.NetPiece], d: [u8], now: long, waiting: [net_link.NetPart], held: [u8], gone: [int]) -> int {
+-	return net_link.receive(net, sent, d, now, waiting, held, gone)
+-}
+-
+-@export(nemi_fdg_net_packet) fn net_packet(net: [net_link.NetLink], sent: [net_link.NetPiece], bytes: [u8], now, token: long, turn: [net_link.NetRound], out: [u8]) -> int {
+-	return net_link.packet(net, sent, bytes, now, token, turn, out)
+-}
+-
+-@export(nemi_fdg_net_new_snapshot) fn net_new_snapshot(latest: [net_link.NetLatest], size: int) -> int {
+-	return net_link.new_snapshot(latest, size)
+-}
+-
+-@export(nemi_fdg_net_slice) fn net_slice(latest: [net_link.NetLatest], message: [u8], i: int, token: long) -> [u8] {
+-	return net_link.slice(latest[0], message, i, token)
+-}
+-
+-@export(nemi_fdg_net_news) fn net_news(latest: [net_link.NetLatest], d, room: [u8], have: [bool]) -> net_link.NetNews {
+-	return net_link.news(latest, d, room, have)
++@export(nemi_fdg_net_open) fn net_open(out: fn(ptr, int), facts: ptr) -> fn(net_channel.NetOp, long, long, ptr) -> long {
++	return net_channel.open(out, facts)
+ }
+ 
+ // WebSocket, HTTP/1.1 and their addresses (engine/fledge/NetWeb.h).
+@@ -707,64 +686,18 @@
+ 	return replica_layout.open(field[0], numbers, 0)
+ }
+ 
+-@export(nemi_fdg_replica_begin) fn replica_begin(c: replica_layout.ReplicaClass, fields: [replica_layout.ReplicaField], numbers: [u64], thing: [replica_server.ReplicaThing], epoch: u64) {
+-	replica_server.begin(c, fields, numbers, thing, epoch)
+-}
+-
+-@export(nemi_fdg_replica_place) fn replica_place(c: replica_layout.ReplicaClass, fields: [replica_layout.ReplicaField], numbers: [u64], thing: [replica_server.ReplicaThing]) {
+-	replica_server.place(c, fields, numbers, thing, 0)
+-}
+-
+-@export(nemi_fdg_replica_change) fn replica_change(things: [replica_server.ReplicaThing], classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], numbers: [u64], values: [replica_layout.ReplicaValue], epoch: u64, logged: [u64], log: [int]) -> int {
+-	return replica_server.change(things, classes, fields, numbers, values, epoch, logged, log)
+-}
+-
+-@export(nemi_fdg_replica_moved) fn replica_moved(viewers, before: [f32], slack: f32) -> bool {
+-	return replica_server.moved(viewers, before, slack)
+-}
+-
+-@export(nemi_fdg_replica_cells) fn replica_cells(things: [replica_server.ReplicaThing], size: f32, deep: bool, usual: f32, start: [int], spots: [replica_server.ReplicaSpot], lists, owned: [int]) -> replica_server.ReplicaCells {
+-	return replica_server.cells(things, size, deep, usual, start, spots, lists, owned)
+-}
+-
+-@export(nemi_fdg_replica_look) fn replica_look(things: [replica_server.ReplicaThing], sights: [replica_server.ReplicaSight], classes: [replica_layout.ReplicaClass], tracks: [replica_server.ReplicaTrack], peer: [replica_server.ReplicaPeer], cells: replica_server.ReplicaCells, size: f32, deep: bool, start: [int], spots: [replica_server.ReplicaSpot], lists, owned: [int], viewers: [f32], found: [int]) -> long {
+-	return replica_server.look(things, sights, classes, tracks, peer, cells, size, deep, start, spots, lists, owned, viewers, found)
+-}
+-
+-@export(nemi_fdg_replica_distance) fn replica_distance(things: [replica_server.ReplicaThing], sights: [replica_server.ReplicaSight], tracks: [replica_server.ReplicaTrack], thing, slot: int, viewers: [f32]) -> f32 {
+-	return replica_server.distance(things, sights, tracks, thing, slot, viewers)
+-}
+-
+-@export(nemi_fdg_replica_snapshot) fn replica_snapshot(things: [replica_server.ReplicaThing], sights: [replica_server.ReplicaSight], classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], numbers: [u64], tracks: [replica_server.ReplicaTrack], peer: [replica_server.ReplicaPeer], listed, works, leaves: [int], data: [u64], free: [int], sent: [replica_server.ReplicaSent], found, changes: [int], viewers: [f32], now: [replica_server.ReplicaTurn], picks: [replica_server.ReplicaPick], ranks: [replica_server.ReplicaRank], events: [replica_server.ReplicaEvent], out: [u8], made: [replica_server.ReplicaMade]) {
+-	replica_server.snapshot(things, sights, classes, fields, numbers, tracks, peer, listed, works, leaves, data, free, sent, found, changes, viewers, now, picks, ranks, events, out, made)
+-}
+-
+-@export(nemi_fdg_replica_arrived) fn replica_arrived(peer: [replica_server.ReplicaPeer], sent: [replica_server.ReplicaSent], newest, bits: long, now: u64) -> long {
+-	return replica_server.arrived(peer, sent, newest, bits, now)
+-}
+-
+-@export(nemi_fdg_replica_read) fn replica_read(packet: [u8], newest: long, known: [replica_client.ReplicaKnown], held: [replica_client.ReplicaHeld], numbers: [u64], classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], class_bits: int, removed: [int], entries: [replica_client.ReplicaEntry], came: [u64]) -> replica_client.ReplicaHead {
+-	return replica_client.read(packet, newest, known, held, numbers, classes, fields, class_bits, removed, entries, came)
+-}
+-
+-@export(nemi_fdg_replica_apply) fn replica_apply(classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], entries: [replica_client.ReplicaEntry], came: [u64], held: [replica_client.ReplicaHeld], numbers: [u64], times: [f64], past: [replica_layout.ReplicaValue], time, interval, shown: f64) {
+-	replica_client.apply(classes, fields, entries, came, held, numbers, times, past, time, interval, shown)
+-}
+-
+-@export(nemi_fdg_replica_values) fn replica_values(classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], known: [replica_client.ReplicaKnown], held: [replica_client.ReplicaHeld], times: [f64], past: [replica_layout.ReplicaValue], time, newest, further: f64) {
+-	replica_client.values_at(classes, fields, known, held, times, past, time, newest, further)
+-}
+-
+-@export(nemi_fdg_replica_clock_snapshot) fn replica_clock_snapshot(clock: [replica_client.ReplicaClock], pace: replica_client.ReplicaPace, now: u64, time: f64, gap: long) {
+-	replica_client.clock_snapshot(clock, pace, now, time, gap)
++// The server: see replica_host.fdg.
++@export(nemi_fdg_replica_host) fn replica_host_of(asked: replica_host.ReplicaHost, classes: [replica_layout.ReplicaClass], fields, snaps: [replica_layout.ReplicaField], patched: [bool], radius, priority: [f32], position: [int], out: fn(int, bool, [u8], int), tell: fn([replica_server.ReplicaThing], [replica_host.ReplicaMore], [int], [replica_host.ReplicaPeerCounts], [replica_host.ReplicaCounts], [replica_layout.ReplicaValue], [u8])) -> fn(replica_host.HostOp, long, long, ptr) -> long {
++	return replica_host.open(asked, classes, fields, snaps, patched, radius, priority, position, out, tell)
+ }
+ 
+-@export(nemi_fdg_replica_clock_goes) fn replica_clock_goes(clock: [replica_client.ReplicaClock], pace: replica_client.ReplicaPace, now: u64, has_snapshot: bool) -> int {
+-	return replica_client.clock_goes(clock, pace, now, has_snapshot)
++// One client: see replica_viewer.fdg.
++@export(nemi_fdg_replica_view) fn replica_view(asked: replica_viewer.ReplicaView, classes: [replica_layout.ReplicaClass], fields, snaps: [replica_layout.ReplicaField], patched: [bool], tell: fn([replica_viewer.ReplicaNow], [replica_client.ReplicaClock], [replica_client.ReplicaKnown], [replica_client.ReplicaHeld], [u64], [replica_layout.ReplicaValue], [u64], [u64], [replica_viewer.ReplicaNews], [u8])) -> fn(replica_viewer.ViewOp, long, long, ptr) -> long {
++	return replica_viewer.open(asked, classes, fields, snaps, patched, tell)
+ }
+ 
+ @export(nemi_fdg_replica_patch) fn replica_patch(old, now, out: [u8]) -> int {
+-	return replica_layout.patch(old, now, out)
++	return replica_layout.patch(old, now, out, 0)
+ }
+ 
+ @export(nemi_fdg_replica_patched) fn replica_patched(old, change, out: [u8]) -> int {

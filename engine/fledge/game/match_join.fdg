@@ -1,0 +1,76 @@
+// Coming into a hosted match with the ticket of the game's matchmaker, and what the match brings for its players (engine/net/BattleJoin.h,
+// docs/battle-net.md). A ticket has the address of the server in it.
+//
+//   let c = match_join.join(text, wish)?        // the reason of a failure: "ticket", "expired", "compat", "connect"
+//   … as with any match: match_client.is_match_ready(c) → put_payload(map, payload) → the match is made → match_client.attach(c, run)
+// GPU-TWIN: exempt — once for a match.
+// SIMD: exempt — the same.
+use game/match_client
+use game/match_letters as letters
+use game_data as data
+use net_conn
+use net_tickets
+
+struct Wish {
+	name: str   // the server takes that of the matchmaker when it has one
+	game: str   // "id" of game.json
+	compat: str // net_tickets.compat_key of this program; empty: not asked here
+	key: u64
+	patience: long // ms to get a new connection
+	clock: fn() -> u64 // ms since 1970
+	connect: fn(net_tickets.Ticket) -> net_conn.Conn? // net_ways.connect_safe
+}
+
+fn wish(name, game, compat: str, clock: fn() -> u64, connect: fn(net_tickets.Ticket) -> net_conn.Conn?) -> Wish = Wish { name, game, compat, key: 0, patience: match_client.USUAL_PATIENCE, clock, connect }
+
+fn join(text: str, w: Wish) -> match_client.Client! {
+	if let t = net_tickets.decode(text) {
+		if t.claims.slot==0 { fail("ticket") }
+		let clock = w.clock
+		if t.claims.until!=0&&t.claims.until<=clock() { fail("expired") }
+		if w.compat!=""&&t.claims.build!=net_tickets.compat_hash(w.compat) { fail("compat") }
+		let connect = w.connect
+		let conn = connect(t)
+		if conn==none { fail("connect") }
+		let c = match_client.new_client(conn, match_client.Identity { name: w.name, game: w.game, key: w.key }, 0)
+		match_client.reconnect(c, () => connect(t), w.patience) // the server gives the seat to the new connection
+		return c
+	}
+	fail("ticket")
+}
+
+fn is_ours(p: letters.Payload, compat: str) -> bool = compat==""||p.compat==compat
+
+fn _object(d: [u8]) -> data.Node? {
+	if len(d)==0||d[0]!='{' { return none }
+	if let x = data.parse(str(d)) { return x.kind==data.OBJECT ? x : none } else e { return none }
+}
+
+// What a player brings goes into players[slot-1] of the map, key by key, and what all have goes into "battle", if it is JSON. Other bytes are for the
+// game. Everybody has the same bytes, so the matches are the same.
+fn put_payload(map_: data.Node, p: letters.Payload) {
+	if map_.kind!=data.OBJECT { return }
+	if let all = _object(p.data) { data.put(map_, "battle", all) }
+	let players = data.member(map_, "players")
+	if players.kind!=data.LIST { return }
+	for x in p.players {
+		if x.slot<1||x.slot>len(players.items) { continue }
+		if let own = _object(x.loadout) {
+			if players.items[x.slot-1].kind!=data.OBJECT { players.items[x.slot-1] = data.new_object() }
+			for i in 0..len(own.names) { data.put(players.items[x.slot-1], own.names[i], own.items[i]) }
+		}
+	}
+}
+
+fn _of(slot: int, loadout: str) -> letters.HostedPlayer = letters.HostedPlayer { slot, team: 1, kind: 1, name: "", loadout: data.bytes_of(loadout) }
+
+test "what players bring goes into the map" {
+	let m = data.parse("{\"size\": [8, 8], \"players\": [{\"name\": \"A\", \"team\": 1}, {\"name\": \"B\"}, 5]}")?
+	let p = letters.Payload { id: 1, compat: "c", map_id: "", data: data.bytes_of("{\"mode\": \"pve\"}"), players: [], join_ms: 0, most_seconds: 0 }
+	p.players = [_of(1, "{\"deck\": {\"tech\": 2}, \"team\": 9}"), _of(2, "ab"), _of(3, "{\"x\": 1}"), _of(4, "{}"), _of(0, "{}")]
+	put_payload(m, p)
+	let who = data.member(m, "players").items
+	assert data.member(data.member(who[0], "deck"), "tech").text=="2"&&data.member(who[0], "team").text=="9"&&data.text_in(who[0], "name", "")=="A"
+	assert len(who)==3&&len(who[1].names)==1&&data.member(who[2], "x").text=="1"&&data.text_in(data.member(m, "battle"), "mode", "")=="pve"
+	assert is_ours(p, "")&&is_ours(p, "c")&&!is_ours(p, "d")
+}
