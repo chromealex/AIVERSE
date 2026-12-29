@@ -2,6 +2,7 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use asset_names
 use check_ops
+use flat_marks
 use game_documents
 use game_projects
 use gen_ops
@@ -13,6 +14,7 @@ use geometry_ops
 use proxy_ops
 use terraweave_ops
 use planet_ops
+use planet_status
 use object_ops
 use studio_links
 use agent_runs as agent_journal
@@ -767,6 +769,42 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_pull_draw) fn pull_draw(m: [f32], eye: handles.HandleEye, all: [handles.Knob], sizes: bool, hot: int) -> [handles.FlatTriangle] {
 	return handles.pull_draw(m, eye, all, sizes, hot)
+}
+
+@export(nemi_editor_fdg_marks_draw) fn marks_draw(m: [f32], eye: handles.HandleEye, all: [flat_marks.FlatMark]) -> [handles.FlatTriangle] {
+	return flat_marks.draw(m, eye, all)
+}
+
+@export(nemi_editor_fdg_box_draw) fn box_draw(m: [f32], eye: handles.HandleEye, corners: [f32]) -> [handles.FlatTriangle] {
+	return flat_marks.box(m, eye, corners)
+}
+
+@export(nemi_editor_fdg_brush_draw) fn brush_draw(m: [f32], eye: handles.HandleEye, of: flat_marks.BrushRing) -> [handles.FlatTriangle] {
+	return flat_marks.brush(m, eye, of)
+}
+
+@export(nemi_editor_fdg_marquee_draw) fn marquee_draw(w, h, ax, ay, bx, by: f32) -> [handles.FlatTriangle] {
+	return flat_marks.marquee(w, h, ax, ay, bx, by)
+}
+
+@export(nemi_editor_fdg_light_lines) fn light_lines(all: [f32]) -> [flat_marks.SceneLine] {
+	return flat_marks.lights(all)
+}
+
+@export(nemi_editor_fdg_nature_lines) fn nature_lines(all: [flat_marks.NatureArrow]) -> [flat_marks.SceneLine] {
+	return flat_marks.nature(all)
+}
+
+@export(nemi_editor_fdg_flash) fn flash(left: f32) -> flat_marks.MapFlash {
+	return flat_marks.flash(left)
+}
+
+@export(nemi_editor_fdg_field_color) fn field_color(kind, amount: int) -> u32 {
+	return flat_marks.field_color(kind, amount)
+}
+
+@export(nemi_editor_fdg_border_color) fn border_color(letter: int, picked: bool) -> u32 {
+	return flat_marks.border_color(letter, picked)
 }
 
 @export(nemi_editor_fdg_shell_inside) fn shell_inside(corners: [f32], size: int, order: [u32]) -> f32 {
@@ -1628,6 +1666,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_brush" => studio_brush.table()
 		"studio_nature" => studio_nature.table()
 		"studio_play" => studio_play.table()
+		"planet_status" => planet_status.table()
 		"studio_regions" => studio_regions.table()
 		"studio_rules" => studio_rules.table()
 		"studio_objects" => studio_objects.table()

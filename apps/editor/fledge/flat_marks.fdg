@@ -1,0 +1,266 @@
+// What Studio draws over a scene: lines, rings, arrows and crosses that lie at places of the world and keep their size in pixels, the box
+// around the selected object, the circle of a brush, the rectangle of a selection. Drawings are flat triangles in pixels.
+// And the small lines that stand in the world itself: lights, wind and fire, the flash around what was found.
+// GPU-TWIN: exempt — some hundred lines of one picture, made next to the pointer.
+// SIMD: exempt — as above.
+use handles
+use math
+
+const LINE = 0
+const RING = 1
+const ARROW = 2
+const CROSS = 3
+const STROKE = 4 // from a to b in pixels of the picture
+
+const TURN: f32 = 6.2831855
+
+value struct FlatMark {
+	a, b: vec3
+	width, size: f32 // in pixels
+	color: u32
+	kind, parts: int // parts: of a ring
+}
+
+value struct BrushRing {
+	center: vec3
+	radius: f32
+	ball, fills: int
+}
+
+value struct SceneLine {
+	a, b: vec3
+	color: u32
+}
+
+value struct NatureArrow {
+	at: vec3
+	dx, dz, strength: f32
+	fire: int
+}
+
+fn _is_finite(x: f32) -> bool = x-x==0.0
+
+fn _spot(m: [f32], eye: handles.HandleEye, p: vec3) -> handles.Spot {
+	let s = handles.spot(m, eye, p)
+	return handles.Spot { x: s.x, y: s.y, seen: s.seen&&_is_finite(s.x)&&_is_finite(s.y) }
+}
+
+fn _ring(out: [handles.FlatTriangle], x, y, radius, width: f32, parts: int, color: u32) {
+	var last_x = x+radius
+	var last_y = y
+	for i in 1..parts+1 {
+		let angle = TURN*f32(i)/f32(parts)
+		let next_x = x+math.cosf(angle)*radius
+		let next_y = y+math.sinf(angle)*radius
+		handles.line(out, last_x, last_y, next_x, next_y, width, color)
+		last_x = next_x
+		last_y = next_y
+	}
+}
+
+fn _cross(out: [handles.FlatTriangle], x, y, size, width: f32, color: u32) {
+	handles.line(out, x-size, y, x+size, y, width, color)
+	handles.line(out, x, y-size, x, y+size, width, color)
+}
+
+fn _arrow(out: [handles.FlatTriangle], a, b: handles.Spot, width: f32, color: u32) {
+	let dx = b.x-a.x
+	let dy = b.y-a.y
+	let length = math.hypotf(dx, dy)
+	if length<3.0 { return }
+	let head = math.clamp(length*0.35, 5.0, 14.0)
+	let ux = dx/length
+	let uy = dy/length
+	handles.line(out, a.x, a.y, b.x, b.y, width, color)
+	handles.triangle(out, b.x, b.y, b.x-head*(ux+0.55*uy), b.y-head*(uy-0.55*ux), b.x-head*(ux-0.55*uy), b.y-head*(uy+0.55*ux), color)
+}
+
+fn draw(m: [f32], eye: handles.HandleEye, marks: [FlatMark]) -> [handles.FlatTriangle] {
+	let out: [handles.FlatTriangle] = []
+	for n in 0..len(marks) {
+		let k = marks[n]
+		if k.kind==STROKE {
+			handles.line(out, k.a.x, k.a.y, k.b.x, k.b.y, k.width, k.color)
+			continue
+		}
+		let a = _spot(m, eye, k.a)
+		if !a.seen { continue }
+		if k.kind==RING { _ring(out, a.x, a.y, k.size, k.width, k.parts, k.color) }
+		else if k.kind==CROSS { _cross(out, a.x, a.y, k.size, k.width, k.color) }
+		else {
+			let b = _spot(m, eye, k.b)
+			if !b.seen { continue }
+			if k.kind==ARROW { _arrow(out, a, b, k.width, k.color) } else { handles.line(out, a.x, a.y, b.x, b.y, k.width, k.color) }
+		}
+	}
+	return out
+}
+
+// `corners`: eight places, three numbers each. Drawn only when all of them are in front of the camera.
+fn box(m: [f32], eye: handles.HandleEye, corners: [f32]) -> [handles.FlatTriangle] {
+	let out: [handles.FlatTriangle] = []
+	let at: [handles.Spot] = []
+	for i in 0..8 {
+		push(at, handles.spot(m, eye, vec3(corners[3*i], corners[3*i+1], corners[3*i+2])))
+		if !at[i].seen { return out }
+	}
+	let width = max(1.5, min(eye.w, eye.h)*0.0025)
+	for way in [1, 2, 4] {
+		for i in 0..8 {
+			if i&way!=0 { continue }
+			handles.line(out, at[i].x, at[i].y, at[i+way].x, at[i+way].y, width, handles.rgba(255, 150, 40, 230))
+		}
+	}
+	return out
+}
+
+const _PARTS = 48
+
+// A circle on the ground; a brush for volumes is a ball of three circles.
+fn brush(m: [f32], eye: handles.HandleEye, of: BrushRing) -> [handles.FlatTriangle] {
+	let out: [handles.FlatTriangle] = []
+	if !(of.radius>0.0) { return out }
+	let ball = of.ball!=0
+	let blue = handles.rgba(120, 200, 255, 220)
+	let ink = ball&&of.fills!=0 ? handles.rgba(255, 175, 100, 220) : blue
+	let width = max(1.5, min(eye.w, eye.h)*0.002)
+	for plane in 0..(ball ? 3 : 1) {
+		var last = handles.Spot { x: 0.0, y: 0.0, seen: false }
+		for i in 0.._PARTS+1 {
+			let angle = f32(i)/f32(_PARTS)*TURN
+			let u = math.cosf(angle)*of.radius
+			let v = math.sinf(angle)*of.radius
+			let lift: f32 = ball ? 0.0 : 0.05
+			var way = vec3(0.0, u, v)
+			if plane==0 { way = vec3(u, lift, v) }
+			if plane==1 { way = vec3(u, v, 0.0) }
+			let s = handles.spot(m, eye, of.center+way)
+			if s.seen&&last.seen { handles.line(out, last.x, last.y, s.x, s.y, width, ink) }
+			last = s
+		}
+	}
+	let c = handles.spot(m, eye, of.center)
+	if c.seen { _cross(out, c.x, c.y, 4.0, width, blue) }
+	return out
+}
+
+// The rectangle that is pulled with the pointer, from corner to corner in shares of the picture.
+fn marquee(w, h, ax, ay, bx, by: f32) -> [handles.FlatTriangle] {
+	let out: [handles.FlatTriangle] = []
+	let x0 = min(ax, bx)*w
+	let x1 = max(ax, bx)*w
+	let y0 = min(ay, by)*h
+	let y1 = max(ay, by)*h
+	let fill = handles.rgba(130, 181, 255, 40)
+	handles.triangle(out, x0, y0, x1, y0, x1, y1, fill)
+	handles.triangle(out, x0, y0, x1, y1, x0, y1, fill)
+	let edge = handles.rgba(130, 181, 255, 220)
+	let width = max(1.0, min(w, h)*0.0015)
+	handles.line(out, x0, y0, x1, y0, width, edge)
+	handles.line(out, x1, y0, x1, y1, width, edge)
+	handles.line(out, x1, y1, x0, y1, width, edge)
+	handles.line(out, x0, y1, x0, y0, width, edge)
+	return out
+}
+
+// ---- lines in the world
+
+fn _in_world(out: [SceneLine], a, b: vec3, color: u32) { push(out, SceneLine { a: a, b: b, color: color }) }
+
+// `lights`: the place and the reach of each, four numbers.
+fn lights(all: [f32]) -> [SceneLine] {
+	let out: [SceneLine] = []
+	let yellow = handles.rgba(245, 200, 100, 255)
+	for n in 0..len(all)/4 {
+		let at = vec3(all[4*n], all[4*n+1], all[4*n+2])
+		let half: f32 = math.clamp(all[4*n+3]*0.08, 0.2, 2.0)
+		for way in [vec3(half, 0.0, 0.0), vec3(0.0, half, 0.0), vec3(0.0, 0.0, half)] { _in_world(out, at-way, at+way, yellow) }
+	}
+	return out
+}
+
+// An arrow along the wind; a small circle where it is still.
+fn nature(all: [NatureArrow]) -> [SceneLine] {
+	let out: [SceneLine] = []
+	for n in 0..len(all) {
+		let k = all[n]
+		let color = k.fire!=0 ? handles.rgba(255, int(150.0-110.0*k.strength), 40, 255) :
+			handles.rgba(int(80.0+175.0*k.strength), 210, int(255.0-130.0*k.strength), 255)
+		if k.dx!=0.0||k.dz!=0.0 {
+			let tip = vec3(k.at.x+k.dx, k.at.y, k.at.z+k.dz)
+			_in_world(out, k.at, tip, color)
+			_in_world(out, tip, vec3(tip.x-0.28*k.dx-0.15*k.dz, k.at.y, tip.z-0.28*k.dz+0.15*k.dx), color)
+			_in_world(out, tip, vec3(tip.x-0.28*k.dx+0.15*k.dz, k.at.y, tip.z-0.28*k.dz-0.15*k.dx), color)
+			continue
+		}
+		var last = k.at+vec3(0.5, 0.0, 0.0)
+		for i in 1..9 {
+			let angle = f32(i)*0.7853982
+			let next = k.at+vec3(0.5*math.cosf(angle), 0.0, 0.5*math.sinf(angle))
+			_in_world(out, last, next, color)
+			last = next
+		}
+	}
+	return out
+}
+
+// The flash around a rectangle of the map: how high above the ground, and its two colours. `left`: from 1 to 0 while it goes out.
+value struct MapFlash {
+	lift: f32
+	fill, edge: u32
+}
+
+fn flash(left: f32) -> MapFlash {
+	let k = math.clamp(left, 0.0, 1.0)
+	return MapFlash { lift: 0.35+(1.0-k)*0.4, fill: handles.rgba(120, 220, 255, int(70.0*k)), edge: handles.rgba(120, 220, 255, int(40.0+150.0*k)) }
+}
+
+// A field of a resource, by its kind and how much is in it.
+fn field_color(kind, amount: int) -> u32 {
+	let alpha = (60+18*amount)&255
+	if kind%3==0 { return handles.rgba(240, 170, 40, alpha) }
+	return kind%3==1 ? handles.rgba(80, 220, 255, alpha) : handles.rgba(230, 90, 220, alpha)
+}
+
+// The border of a region by its letter.
+fn border_color(letter: int, picked: bool) -> u32 = picked ? handles.rgba(125, 215, 255, 255) :
+	handles.rgba(80+letter*47%175, 80+letter*91%175, 80+letter*23%175, 255)
+
+fn _straight() -> [f32] {
+	let m = array(32, f32(0.0))
+	for i in 0..4 {
+		m[5*i] = 1.0
+		m[16+5*i] = 1.0
+	}
+	return m
+}
+
+fn _eye() -> handles.HandleEye = handles.HandleEye { at: vec3(0.0), ahead: vec3(0.0, 0.0, 1.0), w: 100.0, h: 100.0, half: 1.0, slope: 0.0, flat: 1 }
+
+fn _mark(kind: int, bx: f32) -> FlatMark = FlatMark { a: vec3(0.0), b: vec3(bx, 0.0, 0.0), width: 2.0, size: 7.0, color: 1, kind: kind, parts: 16 }
+
+test "marks turn into triangles" {
+	let m = _straight()
+	assert len(draw(m, _eye(), [_mark(LINE, 0.5)]))==2
+	assert len(draw(m, _eye(), [_mark(RING, 0.0), _mark(CROSS, 0.0)]))==36
+	assert len(draw(m, _eye(), [_mark(ARROW, 0.5)]))==3
+	assert len(draw(m, _eye(), [_mark(ARROW, 0.01)]))==0
+	assert len(draw(m, _eye(), [_mark(LINE, 1.0/0.0)]))==0
+	let line = draw(m, _eye(), [_mark(LINE, 0.5)])[0]
+	assert line.ax==50.0&&line.bx==75.0&&abs(line.ay-line.cy)==2.0
+}
+
+test "a brush is one circle, for volumes three" {
+	let m = _straight()
+	let on_ground = BrushRing { center: vec3(0.0), radius: 0.5, ball: 0, fills: 0 }
+	assert len(brush(m, _eye(), on_ground))<len(brush(m, _eye(), BrushRing { center: vec3(0.0), radius: 0.5, ball: 1, fills: 1 }))
+	assert len(brush(m, _eye(), BrushRing { center: vec3(0.0), radius: 0.0, ball: 0, fills: 0 }))==0
+}
+
+test "lines of the world" {
+	assert len(lights([0.0, 1.0, 0.0, 5.0, 3.0, 1.0, 0.0, 100.0]))==6
+	assert lights([0.0, 1.0, 0.0, 100.0])[0].b.x==2.0
+	let still = NatureArrow { at: vec3(0.0), dx: 0.0, dz: 0.0, strength: 0.5, fire: 1 }
+	assert len(nature([still, NatureArrow { at: vec3(0.0), dx: 1.0, dz: 0.0, strength: 0.5, fire: 0 }]))==11
+	assert flash(2.0).lift==0.35
+}

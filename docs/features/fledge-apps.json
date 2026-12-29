@@ -597,6 +597,10 @@
     "apps/editor/fledge/scan_cards.fdg",
     "apps/editor/fledge/studio_nature.fdg",
     "apps/editor/fledge/host_requests.fdg",
+    "apps/editor/fledge/flat_marks.fdg",
+    "apps/editor/fledge/FlatMarks.h",
+    "apps/editor/fledge/FlatMarks.cpp",
+    "apps/editor/fledge/planet_status.fdg",
     "apps/editor/fledge/studio_brush.fdg",
     "apps/editor/fledge/studio_play.fdg",
     "apps/editor/fledge/studio_regions.fdg",
@@ -706,7 +710,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "nemi::fledge::glbJsonLength, glbPrefix, wavefrontSlots, patchedSlots and others (apps/editor/fledge/ResourceRepair.h); packAtlas, atlasShape, atlasOutline, polygonArea (apps/editor/fledge/Atlas.h); resizedPicture, drawPicture, icoFile, icnsFile and others (apps/editor/fledge/Pictures.h); uiControl, uiResource, cutUiSheet, dyeUiPicture and others (apps/editor/fledge/UiKit.h); plantCards, plantBloom, plantNormals and others (apps/editor/fledge/Plant.h); groundHeight, regionBorders, coverTop and others (apps/editor/fledge/Ground.h); sculptCorners, sculptGlobe, heightRows and others (apps/editor/fledge/Relief.h); paintDisc, mirrorCells, resizeLayer, mapLetters and others (apps/editor/fledge/Cells.h); renameJsonKey, renameEngineInCode, renameTargets and others (apps/editor/fledge/OldNames.h); rayTriangles, rayBox, rayBoxes (apps/editor/fledge/Picking.h); handleHit, handleDragged, handleDrawing, orbited and others (apps/editor/fledge/Handles.h); drawSurfaceSide, growSurfaceSide (apps/editor/fledge/SurfaceSides.h); lostSides, wonBy, dueWaves, waveOffset, pickBuilding, grownCost, sellShare (engine/fledge/MatchRules.h).",
+      "note": "nemi::fledge::glbJsonLength, glbPrefix, wavefrontSlots, patchedSlots and others (apps/editor/fledge/ResourceRepair.h); packAtlas, atlasShape, atlasOutline, polygonArea (apps/editor/fledge/Atlas.h); resizedPicture, drawPicture, icoFile, icnsFile and others (apps/editor/fledge/Pictures.h); uiControl, uiResource, cutUiSheet, dyeUiPicture and others (apps/editor/fledge/UiKit.h); plantCards, plantBloom, plantNormals and others (apps/editor/fledge/Plant.h); groundHeight, regionBorders, coverTop and others (apps/editor/fledge/Ground.h); sculptCorners, sculptGlobe, heightRows and others (apps/editor/fledge/Relief.h); paintDisc, mirrorCells, resizeLayer, mapLetters and others (apps/editor/fledge/Cells.h); renameJsonKey, renameEngineInCode, renameTargets and others (apps/editor/fledge/OldNames.h); rayTriangles, rayBox, rayBoxes (apps/editor/fledge/Picking.h); handleHit, handleDragged, handleDrawing, orbited and others (apps/editor/fledge/Handles.h); markDrawing, brushDrawing, natureLines and others (apps/editor/fledge/FlatMarks.h); drawSurfaceSide, growSurfaceSide (apps/editor/fledge/SurfaceSides.h); lostSides, wonBy, dueWaves, waveOffset, pickBuilding, grownCost, sellShare (engine/fledge/MatchRules.h).",
       "evidence": []
     },
     "skill": {
