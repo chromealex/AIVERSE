@@ -113,7 +113,7 @@
   "engine/game/TrafficCommute.cpp": 6,
   "engine/game/TrafficPopulation.cpp": 2,
   "engine/game/Units.cpp": 4,
-  "engine/game/Vision.cpp": 22,
+  "engine/game/Vision.cpp": 2,
   "engine/game/gen/GenCity.cpp": 1,
   "engine/game/gen/GenContent.cpp": 17,
   "engine/game/gen/GenInternal.h": 1,

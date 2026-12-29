@@ -24,7 +24,9 @@ public:
         std::function<Json(const std::string& what)> facts;                    // "game", "languages", "safe"
         std::function<void(bool on)> engineMenu;
         // "products", "buy", "finish", "restore", "watch": results come back through answer() with the same `done`.
-        // "notice" with a text, "howto", "language" with a tag, "start" with the number of a map from 1 and its difficulty as `done`
+        // "notice" with a text, "howto", "language" with a tag, "sound" with a name,
+        // "interstitial" with the place of an ad, "start" with its difficulty as `done` and the number of a map from 1 or JSON:
+        // {"map": 1, "initialVars": {..}}
         std::function<void(const std::string& what, const std::string& id, int done)> service;
     };
     GameMenus();
@@ -34,6 +36,8 @@ public:
     void closeLua();   // before the state closes
     void event(const std::string& name, const Json& data);
     void answer(const std::string& what, const std::string& id, const Json& result);
+    // What call('action', ...) of a document does (docs/ui-scripting.md); null when the action answers nothing
+    Json act(const std::string& action, const Json& args);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -1,0 +1,52 @@
+// The game of the game wizard (wizard.fdg) as rows for its screens: the values wizCur, wizLevels, .. of the data model
+use json
+use profiles
+use ready
+use texts
+use wizard
+
+fn currencies(data: {str: json.Value}, cfg: json.Value) -> json.Value {
+	let out: [json.Value] = []
+	for c in json.items(cfg["currencies"]) {
+		let id = json.str_of(c["id"])
+		push(out, json.Obj({"id": c["id"], "value": profiles.or(profiles.find_value(data, id), json.Num(0.0)), "name": json.Str(texts.currency(id))}))
+	}
+	return json.Arr(out)
+}
+
+fn levels(data: {str: json.Value}, cfg, maps: json.Value) -> json.Value {
+	let out: [json.Value] = []
+	let all = json.items(cfg["levels"])
+	let titles = json.items(maps)
+	for i in 0..len(all) {
+		let level = all[i]
+		let map = wizard.whole(level["map"])
+		var title = json.str_of(texts.local(level["title"]))
+		if title=="" { title = map>=1&&map<=len(titles) ? json.str_of(titles[int(map-1)]) : $"#{i+1}" }
+		push(out, json.Obj({"index": json.Num(f64(i+1)), "map": level["map"], "title": json.Str(title), "stars": json.Num(f64(ready.stars_of(data, map))), "locked": json.Bool(wizard.locked(data, cfg, i)), "reward": json.Str(texts.amounts(level["reward"], "+")), "boss": json.Bool(profiles.truth(level["boss"]))}))
+	}
+	return json.Arr(out)
+}
+
+fn upgrades(data: {str: json.Value}, cfg: json.Value) -> json.Value {
+	let out: [json.Value] = []
+	for u in json.items(cfg["upgrades"]) {
+		let has = wizard.bought(data, json.str_of(u["id"]))
+		let price = wizard.cost(data, u)
+		let none_left = has>=wizard.most(u)
+		push(out, json.Obj({"id": u["id"], "name": profiles.or(texts.local(u["name"]), json.Str("")), "description": profiles.or(texts.local(u["description"]), json.Str("")), "level": json.Num(f64(has)), "max": json.Num(f64(wizard.most(u))), "maxed": json.Bool(none_left), "cost": json.Str(texts.amounts(price, "")), "affordable": json.Bool(!none_left&&profiles.lacking(data, price)=="")}))
+	}
+	return json.Arr(out)
+}
+
+fn outcome_shown(o: wizard.Outcome, doubled: bool) -> json.Value {
+	return json.Obj({"won": json.Bool(o.won), "rewardText": json.Str(texts.amounts(o.reward, "+")), "xp": json.Num(o.xp), "stars": json.Num(f64(o.stars)), "tutorial": json.Bool(o.tutorial), "first": json.Bool(o.first), "doubled": json.Bool(doubled)})
+}
+
+fn daily(data: {str: json.Value}, cfg: json.Value, today: str) -> json.Value {
+	if !wizard.has_daily(cfg) { return json.Obj({"available": json.Bool(false), "enabled": json.Bool(false)}) }
+	let gifts = wizard.gifts_of(cfg)
+	let day = wizard.day_of(data, len(gifts))
+	let text = day<len(gifts) ? texts.amounts(gifts[day], "+") : ""
+	return json.Obj({"enabled": json.Bool(true), "available": json.Bool(wizard.daily_waits(data, cfg, today)), "day": json.Num(f64(day+1)), "days": json.Num(f64(len(gifts))), "reward": json.Str(text)})
+}

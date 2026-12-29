@@ -230,7 +230,7 @@ fn _tagline(g: kit.Game) {
 fn meta(g: kit.Game) -> ! {
 	let s = _soft(g)
 	_profile(g)?
-	let config = data.new_object() // that of ui/wizard_meta.lua
+	let config = data.new_object() // engine/ui/fledge/wizard.fdg reads it
 	let currencies = data.new_list()
 	for id in g.currencies { push(currencies.items, kit.pair("id", data.text_of(id))) }
 	data.put(config, "currencies", currencies)
@@ -469,7 +469,7 @@ fn report(g: kit.Game) {
 ## Где что лежит
 
 - Обучение: `maps/wiz_tutorial.json`, шаги `scripts/wizard/tutorial_steps.lua`, тексты `lang/*.json` (`wiz.tut.*`).
-- Подсказки в бою: `scripts/wizard/hints_config.lua` (`wiz.hint.*`).
+- Подсказки в бою: `scripts/wizard/hints.json` (`wiz.hint.*`).
 - Уровни: `maps/wiz_level_*.json` (генератор карт, `generate`), награды и звёзды — `ui/wizard.json` → `levels`.
 - Мета: `ui/wizard.json` (валюты, награды, улучшения, награда дня, реклама), `ui/shop.json`, `ui/profile.json`, экраны `ui/screens/`.
 - Улучшения в матче: `scripts/wizard/meta_config.lua` + `scripts/wizard/meta_bonus.lua`.

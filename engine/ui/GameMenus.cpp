@@ -35,6 +35,12 @@ bool same(lua_State* L, const Json& j) {
     default: return false;
     }
 }
+// By the clock of the device
+std::string today() {
+    const std::time_t now = std::time(nullptr);
+    char out[16];
+    return std::string(out, std::strftime(out, sizeof out, "%Y-%m-%d", std::localtime(&now)));
+}
 } // namespace
 
 struct GameMenus::Impl {
@@ -246,6 +252,7 @@ bool GameMenus::init(Rml::Context* context, lua_State* L, Host asked) {
             im.given.clear();
             if (name == "saved") im.given = im.host.saved();
             else if (name.starts_with("ui/")) { if (!im.host.file(name, im.given)) im.given.clear(); }
+            else if (name == "today") im.given = today();
             else im.given = im.host.facts(name).dump(-1);
             return im.given.c_str();
         },
@@ -290,5 +297,10 @@ void GameMenus::closeLua() {
 }
 void GameMenus::event(const std::string& name, const Json& data) { impl_->tell("event", name, data.dump(-1)); }
 void GameMenus::answer(const std::string& what, const std::string& id, const Json& result) { impl_->tell(what, id, result.dump(-1)); }
+Json GameMenus::act(const std::string& action, const Json& args) {
+    std::string answer;
+    impl_->tell("act", action, args.dump(-1), &answer);
+    return answer.empty() ? Json() : Json::parse(answer);
+}
 
 } // namespace nemi::ui
