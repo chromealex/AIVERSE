@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/voxel_world.fdg",
+    "tests/fledge/modules/voxel_world_test.fdg",
+    "docs/agent-handoffs/fledge-apps-voxel-world.md",
     "engine/fledge/game/voxel_player.fdg",
     "tests/fledge/modules/voxel_player_test.fdg",
     "docs/agent-handoffs/fledge-apps-voxel-player.md",

@@ -464,3 +464,9 @@ comparison and voxel worlds still require their old hosts.
 Move the player part of VoxelGame.cpp onto game/command, game/num and
 voxel_ways. Compare steps, edge sneaking, jumping, swimming and landing
 with the existing native player before binding it to a voxel match.
+
+## Resident voxel chunks
+
+Use voxel_files and voxel_saves for edited and parked data. Compare
+block writes, revisions and the ordered world hash with VoxelWorld.h,
+including unloading and restoring a negative chunk coordinate.

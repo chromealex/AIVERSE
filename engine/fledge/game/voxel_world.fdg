@@ -1,0 +1,192 @@
+// VoxelWorld.h. Authoritative resident and parked chunks for the match.
+// GPU-TWIN and SIMD exempt for ordered updates, dirty sets and serialization.
+use game/pairs
+use hashes
+use voxel_files as files
+use voxel_saves as saves
+
+const EDGE = 4194304
+struct Chunk {
+	x,y,z: int
+	blocks: [u16]
+	meta,light: [u8]
+	revision: long
+	non_air: int
+	edited, render_dirty, light_dirty: bool
+}
+struct Edit { x,y,z,id,carried:int, revision, sequence:long }
+struct World {
+	low, high, known, limit: int
+	chunks: {long: Chunk}
+	parked: {long: [u8]}
+	sequence: long
+	overflow: bool
+	edits: [Edit]
+}
+
+fn world(low,high,known:int) -> World! {
+	// VoxelGame::readContent permits up to 33 layers, counting both ends.
+	if low>high||long(high)-low>32||known<1||known>65536 { fail("invalid voxel world bounds or block count") }
+	return World { low, high, known, limit:65536, chunks:{}, parked:{}, sequence:0, overflow:false, edits:[] }
+}
+
+fn empty(x,y,z:int) -> Chunk = Chunk {
+	x,y,z,blocks:array(4096,0),meta:array(4096,0),light:array(4096,0),revision:0,non_air:0,edited:false,render_dirty:true,light_dirty:true
+}
+
+// A key sorts the same way as ChunkPos (x, y, z), with signed coordinates.
+fn key_of(w: World,x,y,z:int) -> long {
+	if x<=-EDGE||x>=EDGE||z<=-EDGE||z>=EDGE||y<w.low||y>w.high { return -1 }
+	return (long(x+EDGE)<<29)|(long(y-w.low)<<23)|long(z+EDGE)
+}
+fn chunk(w:World,x,y,z:int) -> Chunk? {
+	let k = key_of(w,x,y,z)
+	return has(w.chunks,k) ? w.chunks[k] : none
+}
+fn ordered(w:World) -> [Chunk] = map(pairs.in_order_of_keys(w.chunks),k=>w.chunks[k])
+fn _at(x,y,z:int) -> int = ((y&15)<<8)|((z&15)<<4)|(x&15)
+fn block(w:World,x,y,z:int) -> int {
+	if let c = chunk(w,x>>4,y>>4,z>>4) { return int(c.blocks[_at(x,y,z)]) }
+	return -1
+}
+fn meta(w:World,x,y,z:int) -> int {
+	if let c = chunk(w,x>>4,y>>4,z>>4) { return int(c.meta[_at(x,y,z)]) }
+	return 0
+}
+fn _dirty(w:World,x,y,z:int) {
+	if let c = chunk(w,x,y,z) { c.render_dirty = true }
+}
+fn _neighbours(w:World,c:Chunk) {
+	for d in [-1,1] {
+		_dirty(w,c.x+d,c.y,c.z)
+		_dirty(w,c.x,c.y+d,c.z)
+		_dirty(w,c.x,c.y,c.z+d)
+	}
+}
+fn mark(w:World,x,y,z:int) {
+	for a in (x-1)>>4..((x+1)>>4)+1 {
+		for b in (y-1)>>4..((y+1)>>4)+1 {
+			for c in (z-1)>>4..((z+1)>>4)+1 { _dirty(w,a,b,c) }
+		}
+	}
+}
+fn insert(w:World,c:Chunk) -> bool {
+	let k = key_of(w,c.x,c.y,c.z)
+	if k<0||len(c.blocks)!=4096||len(c.meta)!=4096||len(c.light)!=4096 { return false }
+	c.non_air = files.count(c.blocks)
+	c.light_dirty = true
+	c.render_dirty = true
+	w.chunks[k] = c
+	_neighbours(w,c)
+	return true
+}
+fn unload(w:World,x,y,z:int) -> bool {
+	let k = key_of(w,x,y,z)
+	if !has(w.chunks,k) { return false }
+	let c = w.chunks[k]
+	if c.edited { w.parked[k] = files.pack(c.blocks,c.meta,c.revision) }
+	remove(w.chunks,k)
+	_neighbours(w,c)
+	return true
+}
+fn unpark(w:World,x,y,z:int) -> Chunk? {
+	let k = key_of(w,x,y,z)
+	if !has(w.parked,k) { return none }
+	let bytes = w.parked[k]
+	let c = empty(x,y,z)
+	c.revision = files.unpack(bytes,0,len(bytes),w.known,c.blocks,c.meta)
+	if c.revision<0 { return none }
+	c.edited = true
+	remove(w.parked,k)
+	return c
+}
+fn set(w:World,x,y,z,id,carried:int) -> int {
+	if id<0||id>=w.known||carried<0||carried>255 { return -1 }
+	let k = key_of(w,x>>4,y>>4,z>>4)
+	if !has(w.chunks,k) { return -1 }
+	let c = w.chunks[k]
+	let i = _at(x,y,z)
+	let old = int(c.blocks[i])
+	if old==id&&int(c.meta[i])==carried { return old }
+	c.non_air += (id!=0 ? 1 : 0)-(old!=0 ? 1 : 0)
+	c.blocks[i] = id
+	c.meta[i] = carried
+	c.revision = (c.revision+1)&4294967295
+	c.edited = true
+	mark(w,x,y,z)
+	if len(w.edits)>=w.limit {
+		w.edits = []
+		w.overflow = true
+	}
+	w.sequence += 1
+	push(w.edits,Edit { x,y,z,id,carried,revision:c.revision,sequence:w.sequence })
+	return old
+}
+
+fn _place(w:World,k:long) -> [int] = [int(k>>29)-EDGE,w.low+int((k>>23)&63),int(k&8388607)-EDGE]
+fn _coord(h:u64,v:int) -> u64 = hashes.fnv64_word(h,unchecked(u64(v)),4)
+
+fn hash(w:World) -> u64 {
+	var h = _coord(_coord(1469598103934665603,w.low),w.high)
+	for c in ordered(w) {
+		h = _coord(_coord(_coord(h,c.x),c.y),c.z)
+		h = hashes.fnv64_word(h,u64(c.revision),4)
+		h = hashes.fnv64_word(h,c.edited ? u64(1) : u64(0),1)
+		for b in c.blocks { h = hashes.fnv64_word(h,u64(b),2) }
+		h = hashes.fnv64_bytes(h,c.meta)
+	}
+	for k in pairs.in_order_of_keys(w.parked) {
+		for v in _place(w,k) { h = _coord(h,v) }
+		let bytes = w.parked[k]
+		h = hashes.fnv64_bytes(hashes.fnv64_word(h,u64(len(bytes)),8),bytes)
+	}
+	return h
+}
+
+fn _changes(w:World) -> {long:[u8]} {
+	let changes:{long:[u8]} = {}
+	for k in keys(w.parked) { changes[k] = w.parked[k] }
+	for k in keys(w.chunks) {
+		let c=w.chunks[k]
+		if c.edited { changes[k] = files.pack(c.blocks,c.meta,c.revision) }
+	}
+	return changes
+}
+
+fn save(w:World) -> [long] {
+	let here:[int] = []
+	for c in ordered(w) { pairs.append(here,[c.x,c.y,c.z]) }
+	let places:[int] = []
+	let ends:[int] = []
+	let bytes:[u8] = []
+	let changed = _changes(w)
+	for k in pairs.in_order_of_keys(changed) {
+		pairs.append(places,_place(w,k))
+		pairs.append(bytes,changed[k])
+		push(ends,len(bytes))
+	}
+	return saves.pack_world([long(w.low),long(w.high),long(EDGE),w.sequence],here,places,ends,bytes)
+}
+
+fn load(d:[long],known:int, generate:fn(int,int,int)->Chunk) -> World! {
+	let rows = saves.unpack_world(d,known,65536)??[]
+	if len(rows)==0 { fail("invalid voxel world") }
+	if d[4]!=EDGE { fail("unexpected voxel world width") }
+	let w = world(int(d[2]),int(d[3]),known)?
+	w.sequence = d[5]
+	var i = 1+3*rows[0]
+	while i<len(rows) {
+		let k = key_of(w,rows[i],rows[i+1],rows[i+2])
+		if has(w.parked,k) { fail("duplicate changed voxel chunk") }
+		w.parked[k] = saves._bytes(d,rows[i+3],rows[i+4])
+		i += 5
+	}
+	for j in 0..rows[0] {
+		let x = rows[1+j*3]
+		let y = rows[2+j*3]
+		let z = rows[3+j*3]
+		let c = unpark(w,x,y,z)??generate(x,y,z)
+		if c.x!=x||c.y!=y||c.z!=z||!insert(w,c) { fail("invalid generated voxel chunk") }
+	}
+	return w
+}
