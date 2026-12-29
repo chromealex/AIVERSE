@@ -237,7 +237,7 @@ void tornadoWaterWind(const NaturePresentationFrame& f, float focusX, float focu
     std::vector<float> rows;
     for (const auto& t : f.tornadoes) rows.insert(rows.end(), {t.x, t.z, t.outerRadius, t.tangentialWind, t.clockwise ? 1.f : 0.f});
     const SwirlWind w = nemi_fdg_field_swirl(items(std::span(rows)), focusX, focusZ, wind.x.toDouble(), wind.z.toDouble());
-    if (w.told) wind = {fromQ16(w.x), wind.y, fromQ16(w.z)};
+    if (w.told) wind = {Real::fromRatio(w.x, 65536), wind.y, Real::fromRatio(w.z, 65536)};
 }
 } // namespace nature_runtime_detail
 

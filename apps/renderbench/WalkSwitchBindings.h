@@ -32,10 +32,7 @@ struct WalkSwitchBindings {
     std::vector<std::string> warnings;
     size_t clones = 0;
 
-    static std::string base(const std::string& p) { const auto k = p.find_last_of("/\\"); return k == std::string::npos ? p : p.substr(k + 1); }
-    static bool matches(const std::string& id, const std::string& path, const std::string& ref) {
-        return ref.empty() || ref == id || ref == path || (!path.empty() && base(ref) == base(path));
-    }
+    static bool matches(const std::string& id, const std::string& path, const std::string& ref) { return fledge::benchSwitchMeans(id, path, ref); }
 
     // Streamed models not resident yet (id, path): references naming them wait for their bind().
     void declareStreamed(std::string id, std::string path) { streamed.push_back({std::move(id), std::move(path)}); }

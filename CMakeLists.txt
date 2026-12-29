@@ -722,6 +722,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     add_executable(nemi_ecs_transmute_test tests/ecs_transmute_test.cpp)
     target_include_directories(nemi_ecs_transmute_test PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_ecs_transmute_test PRIVATE nemi_fledge)
     add_test(NAME ecs_transmute_test COMMAND nemi_ecs_transmute_test)
     add_executable(nemi_transmute_demo_test demos/transmute/main.cpp)
     target_link_libraries(nemi_transmute_demo_test PRIVATE nemi_engine nemi_world NEMI::InputFlow NEMI::lib_transmute)
@@ -1639,7 +1640,8 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
-                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp)
+                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
+                                 engine/fx/fledge/EntityEffects.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
@@ -6393,7 +6395,7 @@ endif()
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     add_executable(nemi_vivid_renderer_preview tests/vivid/renderer_preview.cpp)
     target_link_libraries(nemi_vivid_renderer_preview PRIVATE
-        nemi_runtime NEMI::vivid_actor NEMI::MotionWeave)
+        nemi_runtime NEMI::vivid_actor NEMI::vivid_human NEMI::MotionWeave)
     target_compile_features(nemi_vivid_renderer_preview PRIVATE cxx_std_20)
 endif()
 
@@ -6555,7 +6557,7 @@ if(NEMI_BUILD_STRATA)
     # GPU metadata is a non-drawing, source-revision-checked storage buffer.
     # Original GPU geometry MUST remain owned by GlobalGeometryPool.
     add_library(nemi_strata_gpu_scene STATIC engine/render/StrataGpuScene.cpp)
-    target_link_libraries(nemi_strata_gpu_scene PUBLIC nemi_strata_model_adapter)
+    target_link_libraries(nemi_strata_gpu_scene PUBLIC nemi_strata_model_adapter PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_gpu_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     # Metal/Vulkan diagnostic GPU cluster selection. Vulkan also writes
     # guarded indexed indirect candidates, but Renderer3D is still the
@@ -9588,6 +9590,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_umbra_test tests/physics/umbra.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_umbra_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_umbra_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_umbra_test PRIVATE nemi_fledge)
     add_test(NAME umbra_policy COMMAND nemi_umbra_test)
     set_tests_properties(umbra_policy PROPERTIES LABELS "Gameplay;UMBRA")
     add_executable(nemi_nav_search_tests tests/libraries/nav_search.cpp engine/core/Fixed.cpp)

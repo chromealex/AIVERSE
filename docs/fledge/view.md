@@ -670,6 +670,11 @@ but still go on. Particles of a graph that are made again no longer start with t
   graphics card is done with it. C++ owns the emitters and pools, names and settings. 3,300 random scenarios with refusals: no difference, the same time,
   the same size of the process after 9,000 frames.
 
+- `fx_entities.fdg` hangs effects on what a game shows (`SpectraFxEntityEffects.h`, `EntityEffects.cpp`): reads the "spectraFx" blocks of files, merges
+  the rules of a kind of thing, starts, moves and ends effects with it and answers its cues. C++ keeps the queue for the graphics card and calls the
+  particle system. 15,000 random scenarios (files with mistakes too): no difference, the same size of the process after 3,000 frames,
+  1.3 times the time (0.56 us instead of 0.43 us for a thing in a frame, to do).
+
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
 `engine/fledge/AskDoor.h`, and the process has the same size after 12,000 frames of the pool and 5,000 pictures of the particle system.

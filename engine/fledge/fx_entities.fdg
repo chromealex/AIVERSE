@@ -1,0 +1,717 @@
+// Effects that files hang on what a game shows (docs/spectrafx-entity-effects.md): which effects a kind of thing has while it moves, stands or is
+// hurt, and which one a cue plays. They begin with a thing, follow it and end with it. Only pictures: nothing of the game depends on them.
+// C++ side: engine/fx/fledge/EntityEffects.cpp.
+//
+// SIMD, GPU-TWIN: exempt: few effects, each start is a call.
+use asset_fields as fields
+use encoding
+use game_data as data
+use game_rows as doc
+use gpu
+use math
+use vectors
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _byte_at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+// What C++ is asked (AskDoor.h).
+const ASK_SAY = 0 // a text: what is wrong, or a name
+const ASK_NAME = 1 // the effect `a` is called so
+const ASK_KIND = 2 // of the effect `a`
+const ASK_ROUTE = 3 // the way `a` leads to the effect of the low half of `b`, for as many seconds as the high half says
+const ASK_CUE = 4 // for the GPU: `a` is what to do and a way (<<8), `b` a key
+const ASK_PLAY = 5 // the effect `a` on the processor: its handle, or 0
+const ASK_MOVE = 6
+const ASK_END = 7 // of the handle `a`, at once if `b`
+const ASK_BINDING = 8 // for who looks at a table: the numbers of a binding; `a` 1 for a cue whose name was said before
+
+// Kinds of an effect; it is not known at first.
+const UNKNOWN = 0
+const ON_GPU = 1
+const ON_CPU = 2
+const NOWHERE = 3
+
+// What SpectraFxCue::Action says.
+const _PLAY = 0
+const _MOVE = 1
+const _STOP = 2
+const _KILL = 3
+
+const WAY_BASE = 0x5F000000
+const _FIRST_KEY = 0x5F00000000000000
+const _MOVES = 0.25 // metres in a second, smoothed
+
+enum EntityDo {
+	FACTS, READ, READ_LIST, NAMES, RESOLVE, SHOW_BINDINGS, CONFIGURE, BEGIN, SHOW, CUE, CUE_AT, POSE, KNOWS, END, RESET
+}
+
+// The numbers that C reads in place; the first ones are SpectraFxEntityEffects::Stats.
+const SPAWNED = 0
+const DIED = 1
+const GONE = 2
+const CUES = 3
+const STARTED = 4
+const STOPPED = 5
+const CPU_PLAYS = 6
+const GPU_PLAYS = 7
+const NO_EFFECT = 8
+const THINGS = 9
+const LIVE = 10
+const RULES = 11
+const IS_ON = 12
+const _FRAME = 13
+const _KEY = 14
+const _QUIET = 15
+const _QUIET_NEXT = 16
+const _FACTS = 17
+
+const ALWAYS = 0
+const MOVING = 1
+const IDLE = 2
+const DAMAGED = 3
+const UP = 0
+const FORWARD = 1
+const BACKWARD = 2
+
+struct Binding {
+	effect: int // of `names`
+	offset: vectors.Vec // right, up and ahead of the thing
+	scale, below, seconds: f32
+	when, axis: int
+	kills: bool
+	way: int // of the GPU, -1 before the first use
+}
+
+struct _Rule {
+	attach: [int]
+	cues: {str: int} // -1: switched off
+}
+
+// What a list of selectors means.
+struct Meaning {
+	attach: [int]
+	cues: {str: int}
+}
+
+// What plays of an attached effect. `mode` 0: nothing.
+value struct _Playing { key: long, mode: int }
+
+struct _Thing {
+	key, seen: long
+	rule: int
+	alive: bool
+	place, ahead: vectors.Vec
+	speed, health: f32
+	playing: [_Playing]
+}
+
+struct Effects {
+	host: ptr
+	now: [long]
+	names: [str]
+	named: {str: int}
+	kinds: [int]
+	bindings: [Binding]
+	rules: [_Rule]
+	ruled: {str: int}
+	meanings: [Meaning]
+	meant: {str: int}
+	ways: [long] // effect, and hundredths of its seconds in the high half
+	things, spare: [_Thing]
+	at: {long: int}
+	pose: [f32] // place, direction and size of a cue
+	args: [f32] // of a thing
+	dt: [f32]
+}
+
+fn effects(host: ptr) -> Effects {
+	let s = Effects {
+		host, now: array(_FACTS, 0), names: [], named: {}, kinds: [], bindings: [], rules: [], ruled: {}, meanings: [], meant: {}, ways: [], things: [],
+		spare: [], at: {}, pose: array(7, 0.0), args: array(7, 0.0), dt: [0.0]
+	}
+	s.now[_KEY] = _FIRST_KEY
+	return s
+}
+
+// ---- files
+
+struct _Reader {
+	s: Effects
+	d: doc.Doc
+	f: fields.Fields
+}
+
+fn _reader(s: Effects, d: doc.Doc) -> _Reader = _Reader { s, d, f: fields.fields(d) }
+
+fn _name(s: Effects, name: str) -> int {
+	let known = get(s.named, name, -1)
+	if known>=0 { return known }
+	push(s.names, name)
+	push(s.kinds, UNKNOWN)
+	s.named[name] = len(s.names)-1
+	return len(s.names)-1
+}
+
+fn _is_number(d: doc.Doc, at: doc.At) -> bool = doc.kind_of(d, at)==data.NUMBER
+
+fn _number(f: fields.Fields, name: str, other: f32) -> f32 {
+	let at = fields.find_in(f, name)
+	return _is_number(f.d, at) ? f32(doc.number(f.d, at)) : other
+}
+
+fn _is_finite(x: f32) -> bool = x-x==0.0
+
+fn _are_finite(v: vectors.Vec) -> bool = _is_finite(v.x)&&_is_finite(v.y)&&_is_finite(v.z)
+
+fn _binding(effect: int) -> Binding {
+	return Binding { effect, offset: vectors.vec(0.0, 0.0, 0.0), scale: 1.0, below: 0.5, seconds: 3.0, when: ALWAYS, axis: UP, kills: false, way: -1 }
+}
+
+// Adds the binding of a value; what is wrong with it, or "".
+fn _read_binding(r: _Reader, at: doc.At, place: str) -> str {
+	let d = r.d
+	let f = r.f
+	let kind = doc.kind_of(d, at)
+	var name = ""
+	let b = _binding(0)
+	if kind==data.TEXT { name = doc.text_of(d, at.row) } else if kind==data.OBJECT {
+		if !fields.enter(f, at, ["effect", "offset", "scale", "when", "below", "direction", "kill", "seconds"]) { return place+": unknown field "+fields.strange(f) }
+		name = fields.text(f, "effect", "")
+		let offset = fields.find_in(f, "offset")
+		if doc.kind_of(d, offset)!=data.NOTHING {
+			let v = doc.list_of(d, offset)
+			if len(v)!=3||!_is_number(d, v[0])||!_is_number(d, v[1])||!_is_number(d, v[2]) { return place+": offset must be [x,y,z]" }
+			b.offset = vectors.vec(f32(doc.number(d, v[0])), f32(doc.number(d, v[1])), f32(doc.number(d, v[2])))
+			if !_are_finite(b.offset) { return place+": offset must be [x,y,z]" }
+		}
+		b.scale = _number(f, "scale", 1.0)
+		b.below = _number(f, "below", 0.5)
+		b.seconds = _number(f, "seconds", 3.0)
+		b.kills = doc.flag(d, fields.find_in(f, "kill"), false)
+		b.when = fields.choice(f, "when", ["always", "moving", "idle", "damaged"], ALWAYS)
+		if b.when<0 { return place+": when must be always, moving, idle or damaged" }
+		b.axis = fields.choice(f, "direction", ["up", "forward", "backward"], UP)
+		if b.axis<0 { return place+": direction must be up, forward or backward" }
+	} else { return place+": effect must be a name or an object" }
+	if len(name)==0||len(name)>128 { return place+": effect name missing" }
+	if !(b.scale>0.0&&b.scale<=100.0&&_is_finite(b.below)&&b.seconds>0.0&&b.seconds<=60.0) { return place+": scale/below/seconds out of range" }
+	b.effect = _name(r.s, name)
+	push(r.s.bindings, b)
+	return ""
+}
+
+fn _rule_of(s: Effects, selector: str) -> _Rule {
+	let known = get(s.ruled, selector, -1)
+	if known>=0 { return s.rules[known] }
+	let rule = _Rule { attach: [], cues: {} }
+	push(s.rules, rule)
+	s.ruled[selector] = len(s.rules)-1
+	s.now[RULES] = len(s.rules)
+	return rule
+}
+
+fn _read_rule(r: _Reader, selector: str, at: doc.At) -> str {
+	let place = "spectraFx."+selector
+	let s = r.s
+	let d = r.d
+	if doc.kind_of(d, at)!=data.OBJECT { return place+" must be an object" }
+	let rule = _rule_of(s, selector)
+	if !fields.enter(r.f, at, ["attach", "on"]) { return place+": unknown field "+fields.strange(r.f) }
+	let attach = fields.find_in(r.f, "attach")
+	let cues = fields.find_in(r.f, "on")
+	if attach.row>=0 {
+		while len(rule.attach)>0 { pop(rule.attach) }
+		let kind = doc.kind_of(d, attach)
+		let all = kind==data.LIST ? doc.list_of(d, attach) : kind==data.NOTHING ? [] : [attach]
+		for item in all {
+			let wrong = _read_binding(r, item, place+".attach")
+			if wrong!="" { return wrong }
+			push(rule.attach, len(s.bindings)-1)
+		}
+	}
+	if cues.row>=0 {
+		if doc.kind_of(d, cues)!=data.OBJECT { return place+".on must be an object" }
+		var row = cues.row+1
+		for _ in 0..d.rows[cues.row].count {
+			let cue = doc.text_of(d, row)
+			let value = doc.At { row: row+1 }
+			row = doc.after(d, row+1)
+			if doc.kind_of(d, value)==data.NOTHING {
+				rule.cues[cue] = -1
+				continue
+			}
+			let wrong = _read_binding(r, value, place+".on."+cue)
+			if wrong!="" { return wrong }
+			rule.cues[cue] = len(s.bindings)-1
+		}
+	}
+	s.meant = {}
+	s.meanings = []
+	return ""
+}
+
+// The block "spectraFx" of a file; a later one overrides what it names, selector by selector.
+fn read(s: Effects, d: doc.Doc) -> str {
+	let root = doc.At { row: 0 }
+	let kind = doc.kind_of(d, root)
+	if kind==data.NOTHING { return "" }
+	if kind!=data.OBJECT { return "spectraFx must be an object" }
+	let r = _reader(s, d)
+	if !fields.enter(r.f, root, ["entities", "version"]) { return "spectraFx: unknown field "+fields.strange(r.f) }
+	let things = fields.find_in(r.f, "entities")
+	if doc.kind_of(d, things)==data.NOTHING { return "" }
+	if doc.kind_of(d, things)!=data.OBJECT { return "spectraFx.entities must be an object" }
+	return _each(r, things, (key, at) => _read_rule(r, key, at))
+}
+
+fn _each(r: _Reader, at: doc.At, take: fn(str, doc.At) -> str) -> str {
+	var row = at.row+1
+	for _ in 0..r.d.rows[at.row].count {
+		let wrong = take(doc.text_of(r.d, row), doc.At { row: row+1 })
+		if wrong!="" { return wrong }
+		row = doc.after(r.d, row+1)
+	}
+	return ""
+}
+
+// Blocks inside the items of a list or of an object of a file: the rule of `prefix` and the name of the item.
+fn read_list(s: Effects, d: doc.Doc, prefix, id: str) -> str {
+	let root = doc.At { row: 0 }
+	let kind = doc.kind_of(d, root)
+	let r = _reader(s, d)
+	if kind==data.OBJECT { return _each(r, root, (key, at) => _read_inside(r, prefix+key, at)) }
+	if kind!=data.LIST { return "" }
+	let items = doc.list_of(d, root)
+	for i in 0..len(items) {
+		let key = doc.kind_of(d, items[i])==data.OBJECT ? doc.word(d, doc.value_of(d, items[i], id), "") : ""
+		let wrong = _read_inside(r, prefix+(key=="" ? str(i) : key), items[i])
+		if wrong!="" { return wrong }
+	}
+	return ""
+}
+
+fn _read_inside(r: _Reader, selector: str, at: doc.At) -> str {
+	if doc.kind_of(r.d, at)!=data.OBJECT { return "" }
+	let block = doc.value_of(r.d, at, "spectraFx")
+	return doc.kind_of(r.d, block)==data.NOTHING ? "" : _read_rule(r, selector, block)
+}
+
+// ---- what selectors mean
+
+// `key`: the selectors, general ones first, each with a line end. Attached effects add up, a later binding of a cue overrides or removes one.
+fn meaning_of(s: Effects, key: str) -> int {
+	let known = get(s.meant, key, -1)
+	if known>=0 { return known }
+	let m = Meaning { attach: [], cues: {} }
+	let all = split(key, "\n")
+	for i in 0..len(all)-1 {
+		let selector = all[i]
+		let k = get(s.ruled, selector, -1)
+		if k>=0 {
+			let rule = s.rules[k]
+			for b in rule.attach { push(m.attach, b) }
+			for cue in keys(rule.cues) {
+				let b = rule.cues[cue]
+				if b>=0 { m.cues[cue] = b } else { remove(m.cues, cue) }
+			}
+		}
+	}
+	push(s.meanings, m)
+	s.meant[key] = len(s.meanings)-1
+	return len(s.meanings)-1
+}
+
+fn _tell(s: Effects, what: int, a: long, text: str) {
+	gpu.make(s.host, what, a, [0], gpu.nothing(), 0, text)
+}
+
+fn _tell_binding(s: Effects, b: Binding, of_cue: long) {
+	let row: [f32] = [b.offset.x, b.offset.y, b.offset.z, b.scale, b.below, b.seconds, f32(b.when), f32(b.axis), b.kills ? 1.0 : 0.0]
+	_tell(s, ASK_SAY, 0, s.names[b.effect])
+	gpu.data_at(s.host, ASK_BINDING, of_cue, 0, _float_at(row, 0), 36)
+}
+
+fn _tell_bindings(s: Effects, rule: int) {
+	let m = s.meanings[rule]
+	for b in m.attach { _tell_binding(s, s.bindings[b], 0) }
+	for cue in keys(m.cues) {
+		_tell(s, ASK_SAY, 0, cue)
+		_tell_binding(s, s.bindings[m.cues[cue]], 1)
+	}
+}
+
+// Every effect that a rule names, in order.
+fn effect_names(s: Effects) -> [str] {
+	let used = array(len(s.names), false)
+	for rule in s.rules {
+		for b in rule.attach { used[s.bindings[b].effect] = true }
+		for cue in keys(rule.cues) { if rule.cues[cue]>=0 { used[s.bindings[rule.cues[cue]].effect] = true } }
+	}
+	let names: [str] = []
+	for i in 0..len(used) { if used[i] { push(names, s.names[i]) } }
+	sort(names)
+	return names
+}
+
+// ---- playing
+
+fn _length(v: vectors.Vec) -> f32 = math.sqrt(vectors.dot(v, v))
+
+// Where a binding is of a thing at a place that looks ahead, for the next question.
+fn _put(s: Effects, b: Binding, place, ahead: vectors.Vec) {
+	let level = vectors.vec(ahead.x, 0.0, ahead.z)
+	let far = _length(level)
+	let f = far>0.00001 ? level*(1.0/far) : vectors.vec(0.0, 0.0, 1.0)
+	let at = place+vectors.vec(-f.z, 0.0, f.x)*b.offset.x+vectors.up(b.offset.y)+f*b.offset.z
+	let way = b.axis==UP ? vectors.up(1.0) : b.axis==FORWARD ? vectors.unit(ahead) : vectors.unit(ahead)*-1.0
+	_set_pose(s, at, way, b.scale)
+}
+
+fn _set_pose(s: Effects, at, way: vectors.Vec, scale: f32) {
+	let p = s.pose
+	p[0] = at.x
+	p[1] = at.y
+	p[2] = at.z
+	p[3] = way.x
+	p[4] = way.y
+	p[5] = way.z
+	p[6] = scale
+}
+
+fn _ask(s: Effects, what: int, a, b: long) -> long = gpu.data_at(s.host, what, a, b, _float_at(s.pose, 0), 28)
+
+fn _kind(s: Effects, effect: int) -> int {
+	if s.kinds[effect]==UNKNOWN {
+		_tell(s, ASK_NAME, effect, s.names[effect])
+		s.kinds[effect] = int(_ask(s, ASK_KIND, effect, 0))
+	}
+	return s.kinds[effect]
+}
+
+fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+
+// Bindings that play the same for as long share a way.
+fn _way(s: Effects, b: Binding) -> int {
+	if b.way>=0 { return b.way }
+	let wanted = long(int(b.seconds*100.0))<<32|long(b.effect)
+	for i in 0..len(s.ways) {
+		if s.ways[i]==wanted { b.way = WAY_BASE+i }
+	}
+	if b.way<0 {
+		push(s.ways, wanted)
+		b.way = WAY_BASE+len(s.ways)-1
+		_ask(s, ASK_ROUTE, b.way, _bits(b.seconds)<<32|long(b.effect))
+	}
+	return b.way
+}
+
+const _NOT = 0
+const _GPU = 1
+const _CPU = 2
+
+fn _nothing() -> _Playing = _Playing { key: 0, mode: _NOT }
+
+fn _start(s: Effects, b: Binding, place, ahead: vectors.Vec, stays: bool) -> _Playing {
+	let kind = _kind(s, b.effect)
+	if kind==NOWHERE {
+		s.now[NO_EFFECT] += 1
+		return _nothing()
+	}
+	if kind==ON_GPU {
+		let way = long(_way(s, b))
+		var key: long = 0
+		if stays {
+			s.now[_KEY] += 1
+			key = s.now[_KEY]
+		}
+		_put(s, b, place, ahead)
+		_ask(s, ASK_CUE, way<<8|_PLAY, key)
+		s.now[GPU_PLAYS] += 1
+		return _Playing { key, mode: _GPU }
+	}
+	_put(s, b, place, ahead)
+	let handle = _ask(s, ASK_PLAY, b.effect, 0)
+	if handle==0 { return _nothing() }
+	s.now[CPU_PLAYS] += 1
+	return _Playing { key: handle, mode: _CPU }
+}
+
+fn _stop(s: Effects, t: _Thing, i: int, kills: bool) {
+	let p = t.playing[i]
+	if p.mode==_NOT { return }
+	if p.mode==_GPU {
+		_set_pose(s, vectors.vec(0.0, 0.0, 0.0), vectors.up(1.0), 1.0)
+		_ask(s, ASK_CUE, kills ? _KILL : _STOP, p.key)
+	} else { _ask(s, ASK_END, p.key, gpu.yes(kills)) }
+	t.playing[i] = _nothing()
+	s.now[STOPPED] += 1
+}
+
+fn _stop_all(s: Effects, t: _Thing, kills: bool) {
+	let attach = s.meanings[t.rule].attach
+	for i in 0..len(t.playing) { _stop(s, t, i, kills||i<len(attach)&&s.bindings[attach[i]].kills) }
+}
+
+fn _play(s: Effects, rule: int, cue: str, place, ahead: vectors.Vec) {
+	let b = get(s.meanings[rule].cues, cue, -1)
+	if b>=0 { _start(s, s.bindings[b], place, ahead, false) }
+}
+
+fn _die(s: Effects, t: _Thing, place, ahead: vectors.Vec) {
+	_stop_all(s, t, false)
+	_play(s, t.rule, "died", place, ahead)
+	s.now[DIED] += 1
+}
+
+fn _wants(t: _Thing, b: Binding) -> bool {
+	if !t.alive { return false }
+	return match b.when {
+		MOVING => t.speed>_MOVES
+		IDLE => t.speed<=_MOVES
+		DAMAGED => t.health>=0.0&&t.health<b.below
+		_ => true
+	}
+}
+
+fn _follow(s: Effects, t: _Thing, b: Binding, i: int) {
+	let p = t.playing[i]
+	if !_wants(t, b) {
+		_stop(s, t, i, b.kills)
+	} else if p.mode==_NOT {
+		t.playing[i] = _start(s, b, t.place, t.ahead, true)
+		if t.playing[i].mode!=_NOT { s.now[STARTED] += 1 }
+	} else {
+		_put(s, b, t.place, t.ahead)
+		if p.mode==_GPU {
+			s.pose[6] = 1.0
+			_ask(s, ASK_CUE, _MOVE, p.key)
+		} else { _ask(s, ASK_MOVE, p.key, 0) }
+	}
+}
+
+fn _new_thing(s: Effects, key: long) -> _Thing {
+	if len(s.spare)==0 {
+		let zero = vectors.vec(0.0, 0.0, 0.0)
+		push(s.spare, _Thing { key, seen: 0, rule: -1, alive: true, place: zero, ahead: zero, speed: 0.0, health: -1.0, playing: [] })
+	}
+	let t = pop(s.spare)
+	t.key = key
+	s.at[key] = len(s.things)
+	push(s.things, t)
+	return t
+}
+
+fn _is_on(s: Effects) -> bool = s.now[IS_ON]!=0&&s.now[RULES]>0
+
+// A thing that this picture shows. `health` below 0 is unknown; one that is not alive stays known, without its attached effects.
+fn show(s: Effects, key: long, rule: int, place, ahead: vectors.Vec, health: f32, alive: bool) {
+	if !_is_on(s)||rule<0 { return }
+	let found = get(s.at, key, -1)
+	let is_new = found<0
+	let t = is_new ? _new_thing(s, key) : s.things[found]
+	let dt = s.dt[0]
+	if is_new||t.rule!=rule {
+		if !is_new { _stop_all(s, t, true) }
+		t.rule = rule
+		while len(t.playing)>0 { pop(t.playing) }
+		for _ in s.meanings[rule].attach { push(t.playing, _nothing()) }
+		t.alive = alive
+		t.speed = 0.0
+		if is_new&&alive&&s.now[_QUIET]==0 {
+			_play(s, rule, "spawned", place, ahead)
+			s.now[SPAWNED] += 1
+		}
+	} else if dt>0.0 {
+		let v = _length(place-t.place)/dt
+		t.speed = _is_finite(v) ? t.speed*0.6+v*0.4 : 0.0
+	}
+	t.place = place
+	t.ahead = ahead
+	t.health = health
+	t.seen = s.now[_FRAME]
+	if t.alive&&!alive { _die(s, t, place, ahead) }
+	t.alive = alive
+	let attach = s.meanings[rule].attach
+	for i in 0..len(attach) { _follow(s, t, s.bindings[attach[i]], i) }
+}
+
+// What was not shown since `begin` has left. The others stay in their order.
+fn end(s: Effects) {
+	var kept = 0
+	for i in 0..len(s.things) {
+		let t = s.things[i]
+		if t.seen!=s.now[_FRAME] {
+			if t.alive {
+				_play(s, t.rule, "despawned", t.place, t.ahead)
+				s.now[GONE] += 1
+			}
+			_stop_all(s, t, false)
+			_forget(s, t)
+			continue
+		}
+		if kept!=i {
+			s.things[kept] = t
+			s.at[t.key] = kept
+		}
+		kept += 1
+	}
+	while len(s.things)>kept { pop(s.things) }
+	var live: long = 0
+	for t in s.things {
+		for p in t.playing { if p.mode!=_NOT { live += 1 } }
+	}
+	s.now[THINGS] = kept
+	s.now[LIVE] = live
+}
+
+fn _forget(s: Effects, t: _Thing) {
+	remove(s.at, t.key)
+	push(s.spare, t)
+}
+
+fn reset(s: Effects, kills: bool) {
+	for t in s.things {
+		_stop_all(s, t, kills)
+		_forget(s, t)
+	}
+	while len(s.things)>0 { pop(s.things) }
+}
+
+// ---- C
+
+fn _text(at: ptr, n: int) -> str {
+	let v: [u8] = array(n, 0)
+	if n>0 { _bring(_byte_at(v, 0), at, n) }
+	return str(v)
+}
+
+fn _pose_at(at: ptr) -> [f32] {
+	let v: [f32] = array(6, 0.0)
+	_bring(_float_at(v, 0), at, 24)
+	return v
+}
+
+// Of a document of `n` bytes; `names` are the prefix, a line end and the field with the name of an item.
+fn _read_text(s: Effects, n: int, at: ptr, names: str) {
+	let v: [u8] = array(n, 0)
+	if n>0 { _bring(_byte_at(v, 0), at, n) }
+	if let d = doc.open(v) {
+		var wrong = ""
+		if names=="" { wrong = read(s, d) } else {
+			let cut = split(names, "\n")
+			wrong = read_list(s, d, cut[0], cut[1])
+		}
+		if wrong!="" { _tell(s, ASK_SAY, 0, wrong) }
+	}
+}
+
+fn _cue(s: Effects, rule: int, cue: str, place, ahead: vectors.Vec) {
+	s.now[CUES] += 1
+	_play(s, rule, cue, place, ahead)
+}
+
+fn _cue_of(s: Effects, key: long, cue: str, pose: ptr) {
+	if !_is_on(s) { return }
+	let k = get(s.at, key, -1)
+	if k>=0 {
+		let t = s.things[k]
+		var place = t.place
+		var ahead = t.ahead
+		if gpu.address(pose)!=0 {
+			let v = _pose_at(pose)
+			place = vectors.vec(v[0], v[1], v[2])
+			ahead = vectors.vec(v[3], v[4], v[5])
+		}
+		if cue=="died" {
+			if t.alive { _die(s, t, place, ahead) }
+			t.alive = false
+		} else { _cue(s, t.rule, cue, place, ahead) }
+	}
+}
+
+// `before`: the numbers of the effects that these follow, or none.
+fn _configure(s: Effects, live, has_particles: bool, before: ptr) {
+	if gpu.address(before)!=0 { _bring(_long_at(s.now, 0), before, 8*(LIVE+1)) }
+	if gpu.address(before)!=0 { _bring(_long_at(s.now, 8*_FRAME), gpu.pointer(gpu.address(before)+8*_FRAME), 24) }
+	s.now[_QUIET_NEXT] = gpu.yes(live)
+	s.now[IS_ON] = gpu.yes(has_particles)
+}
+
+fn _begin(s: Effects, dt: f32) {
+	s.dt[0] = dt>0.0&&_is_finite(dt) ? min(dt, 0.25) : 0.0
+	s.now[_FRAME] += 1
+	s.now[_QUIET] = s.now[_QUIET_NEXT]
+	s.now[_QUIET_NEXT] = 0
+}
+
+// `text`: `size` bytes. What an operation makes and does not keep is freed in rounds.
+fn operate(s: Effects, what: EntityDo, a, b: long, at, text: ptr, size: int) -> long {
+	match what {
+		FACTS => { return gpu.address(_long_at(s.now, 0)) }
+		READ => { _read_text(s, int(a), at, "") }
+		READ_LIST => { _read_text(s, int(a), at, _text(text, size)) }
+		NAMES => { for name in effect_names(s) { _tell(s, ASK_SAY, 0, name) } }
+		RESOLVE => {
+			var r = -1
+			for _ in 0..1 { r = get(s.meant, _text(text, size), -1) }
+			return r>=0 ? r : meaning_of(s, _text(text, size))
+		}
+		SHOW_BINDINGS => { _tell_bindings(s, int(a)) }
+		CONFIGURE => { _configure(s, a!=0, b!=0, at) }
+		BEGIN => { _begin(s, gpu.number(a)) }
+		SHOW => { _show_at(s, a, b, at) }
+		CUE => { for _ in 0..1 { _cue_of(s, a, _text(text, size), at) } }
+		CUE_AT => { for _ in 0..1 { _cue_at(s, int(a), _text(text, size), at) } }
+		POSE => { return _give_pose(s, a, at) }
+		KNOWS => { return gpu.yes((get(s.at, a, -1))>=0) }
+		END => { end(s) }
+		RESET => { reset(s, a!=0) }
+	}
+	return 0
+}
+
+fn _cue_at(s: Effects, rule: int, cue: str, pose: ptr) {
+	if !_is_on(s)||rule<0 { return }
+	let v = _pose_at(pose)
+	_cue(s, rule, cue, vectors.vec(v[0], v[1], v[2]), vectors.vec(v[3], v[4], v[5]))
+}
+
+// `b`: the rule, and with 1<<32 that it lives; `at`: its pose and health.
+fn _show_at(s: Effects, key, b: long, at: ptr) {
+	let v = s.args
+	_bring(_float_at(v, 0), at, 28)
+	show(s, key, int(b&0xffffffff)-1, vectors.vec(v[0], v[1], v[2]), vectors.vec(v[3], v[4], v[5]), v[6], b>>32!=0)
+}
+
+fn _give_pose(s: Effects, key: long, to: ptr) -> long {
+	let k = get(s.at, key, -1)
+	if k<0 { return 0 }
+	let t = s.things[k]
+	_set_pose(s, t.place, t.ahead, 0.0)
+	_bring(to, _float_at(s.pose, 0), 24)
+	return 1
+}
+
+test "later rules override cues and add what is attached" {
+	let s = effects(gpu.nothing())
+	let block = "{\"version\":1,\"entities\":{\"unit\":{\"attach\":[\"a\",{\"effect\":\"b\",\"when\":\"moving\",\"offset\":[1,2,3]}],\"on\":{\"died\":\"boom\",\"hit\":\"spark\"}},\"type:x\":{\"attach\":\"c\",\"on\":{\"died\":{\"effect\":\"big\",\"scale\":2},\"hit\":null}}}}"
+	if let d = doc.open(data.bytes_of(block)) { assert read(s, d)=="" } else { assert false }
+	let m = s.meanings[meaning_of(s, "*\nunit\ntype:x\n")]
+	assert len(m.attach)==3&&len(m.cues)==1&&s.names[s.bindings[get(m.cues, "died", 0)].effect]=="big"&&s.bindings[m.attach[1]].offset.z==3.0
+	assert meaning_of(s, "*\nunit\ntype:x\n")==0&&meaning_of(s, "")==1&&len(effect_names(s))==6
+}
+
+test "what is wrong with a block" {
+	let cases = [
+		"[]", "spectraFx must be an object",
+		"{\"entitys\":{}}", "spectraFx: unknown field entitys",
+		"{\"entities\":{\"x\":{\"attach\":[{\"effect\":\"a\",\"when\":\"sometimes\"}]}}}", "spectraFx.x.attach: when must be always, moving, idle or damaged",
+		"{\"entities\":{\"x\":{\"on\":{\"hit\":{\"effect\":\"a\",\"seconds\":61}}}}}", "spectraFx.x.on.hit: scale/below/seconds out of range",
+		"{\"entities\":{\"x\":{\"on\":{\"hit\":7}}}}", "spectraFx.x.on.hit: effect must be a name or an object"
+	]
+	for i in 0..len(cases)/2 {
+		if let d = doc.open(data.bytes_of(cases[i*2])) { assert read(effects(gpu.nothing()), d)==cases[i*2+1] } else { assert false }
+	}
+}

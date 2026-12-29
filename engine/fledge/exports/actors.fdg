@@ -14,6 +14,7 @@ use forest_wind
 use game_data
 use gpu
 use ground_stream
+use ground_tasks
 use house_panes
 use lift_frames
 use lift_passage
@@ -528,3 +529,12 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 }
 @export(nemi_fdg_forest_radius) fn forest_radius(boxes: [f32], most: f64) -> f32 = forest_draw.radius(boxes, most)
 @export(nemi_fdg_forest_left_out) fn forest_left_out(squares, here, keys, groups, drawn: [u64]) -> [int] = forest_draw.left_out(squares, here, keys, groups, drawn)
+
+// What a large ground has to do when it changes or the eye moves (engine/world/TerraWeaveTerrainRuntime.h).
+@export(nemi_fdg_task_touched) fn task_touched(tiles: [int], metres, step: int, rects: [long], edges: bool) -> [int] = ground_tasks.touched(tiles, metres, step, rects, edges)
+@export(nemi_fdg_task_grass) fn task_grass(boxes: [long], keys: [u64], area: [long], most: int) -> [int] = ground_tasks.grass_near(boxes, keys, area, most)
+@export(nemi_fdg_task_queue) fn task_queue(needed, resident, waiting, parked: [long], now: long) -> [long] = ground_tasks.queue(needed, resident, waiting, parked, now)
+@export(nemi_fdg_task_names) fn task_names(rows: [long], each: long, first: fn(long) -> long) -> int = ground_tasks.names_fine(rows, each, first)
+@export(nemi_fdg_task_heights) fn task_heights(x, z: long, metres, step: int, most: long, out: [int], ask: fn(long, long) -> int) -> long = ground_tasks.heights(x, z, metres, step, most, out, ask)
+@export(nemi_fdg_task_box) fn task_box(x, z: long, metres, low, high: int, origin: [long], out: [f32]) { ground_tasks.box(x, z, metres, low, high, origin, out) }
+@export(nemi_fdg_task_changes) fn task_changes(kept, more: [long]) -> [long] = ground_tasks.changes(kept, more)
