@@ -476,6 +476,14 @@
     "tests/fledge/region_book.cpp",
     "tests/fledge/region_owners.cpp",
     "tests/world/region_entity_ledger_test.cpp",
+    "engine/mechanics/world/RegionRest.h",
+    "engine/world/fledge/RegionRest.cpp",
+    "engine/fledge/region_rest.fdg",
+    "tests/fledge/region_rest.cpp",
+    "engine/mechanics/world/PersistentEntityReferences.h",
+    "engine/mechanics/world/VehicleRegionTransfer.h",
+    "engine/mechanics/world/RegionEcsBridge.h",
+    "engine/actor/ActorRegionResidency.cpp",
     "docs/agent-handoffs/fledge-actors-rig.md"
   ],
   "traits": {
