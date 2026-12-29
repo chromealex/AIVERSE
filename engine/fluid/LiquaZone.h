@@ -77,64 +77,25 @@ struct LiquaZoneStep { uint32_t spawned = 0, returned = 0; };
 template <class S>
 inline LiquaZoneStep liquaZoneUpdate(BasicLiquaSolver<S>& s, BasicLiquaZone<S>& z, const BasicVec3<S>& center,
                                      const BasicLiquaZoneWater<S>& water) {
-    using Real = S;
-    using Vec3 = BasicVec3<S>;
-    LiquaZoneStep out;
-    if (!s.configured() || !s.params().open) return out;
-    const auto& p = s.params();
-    if (!z.enabled || !water.found || !(water.bottom < water.top)) {   // no water here: give everything back
-        out.returned = s.drainIf([](const Vec3&) { return true; });
-        s.setZone(false, p.zoneX, p.zoneZ, p.zoneRadius, p.zoneTop, p.zoneBottom);
-        z.placed = false;
-        z.returned += out.returned;
+    if (!s.configured() || !s.params().open) return {};
+    const auto p = s.params();
+    const size_t before = s.size();
+    const bool on = z.enabled && water.found && water.bottom < water.top;   // else no water here: give everything back
+    const auto step = fledge::stepLiquidZone(liquaSetup(p), s.solid(), s.rows(), {center.x, center.z, z.radius, z.margin, z.placedCenter.x, z.placedCenter.z, z.placedTop,
+                                             z.placedBottom, water.top, water.bottom}, on, z.placed, spatial::kMaxGpuQueryEntries);
+    s.keepFirst(step.stay);
+    LiquaZoneStep out{s.put(step.added, {}, 0, p.ambientTemp), uint32_t(before - step.stay)};
+    if (step.end == fledge::LiquidZoneEnd::NoRoom) {
+        if (z.placedTop != water.top || z.placedBottom != water.bottom) z.placed = false;
         return out;
     }
-    const Real half = Real::fromRatio(1, 2);
-    const Real d = p.spacing * p.h;                       // lattice step, metres
-    // below the rim (surface + h) the zone's side holds the water: what is past it was left behind by a move (the
-    // solver would push it back in); above the rim splashes may fly up to the margin
-    const Real rim = water.top + p.h, floorY = water.bottom - p.h * Real::fromInt(2);
-    // the solver clamps the particles below the rim to radius - particleRadius; past that (plus rounding) means the
-    // zone moved away from them
-    const Real wet = z.radius - p.particleRadius * p.h + p.h / Real::fromInt(64), dry = z.radius + (z.margin < d ? d : z.margin);
-    const Real wet2 = wet * wet, dry2 = dry * dry;
-    out.returned = s.drainIf([&](const Vec3& w) {
-        const Real dx = w.x - center.x, dz = w.z - center.z, r2 = dx * dx + dz * dz;
-        return (w.y < rim ? wet2 : dry2) < r2 || w.y < floorY;
-    });
-    // the water changed under the zone (another body, another level): start over from a full zone
-    if (z.placed && (z.placedTop != water.top || z.placedBottom != water.bottom)) {
-        out.returned += s.drainIf([](const Vec3&) { return true; });
-        z.placed = false;
-    }
-    const Real inner = z.radius - d * half;               // lattice cells inside this distance are in the zone
-    const Real inner2 = inner * inner;
-    auto inZone = [&](Real x, Real zc, const Vec3& c) {
-        const Real dx = x - c.x, dz = zc - c.z;
-        return dx * dx + dz * dz < inner2;
-    };
-    const Real invD = Real::fromInt(1) / d, invH = Real::fromInt(1) / p.h;
-    const int64_t x0 = ((center.x - z.radius) * invD).floorInt() - 1, x1 = ((center.x + z.radius) * invD).floorInt() + 1;
-    const int64_t z0 = ((center.z - z.radius) * invD).floorInt() - 1, z1 = ((center.z + z.radius) * invD).floorInt() + 1;
-    for (int64_t iz = z0; iz <= z1; ++iz) {
-        const Real pz = (Real::fromInt(iz) + half) * d;
-        for (int64_t ix = x0; ix <= x1; ++ix) {
-            const Real px = (Real::fromInt(ix) + half) * d;
-            if (!inZone(px, pz, center) || (z.placed && inZone(px, pz, z.placedCenter))) continue;
-            for (Real py = water.bottom + d * half; py < water.top; py = py + d) {
-                Vec3 k = (Vec3{px, py, pz} - p.boxLo) * invH;
-                Real dist; Vec3 n;
-                if (s.sampleSdf(k, dist, n) && dist < p.particleRadius) continue;   // inside the ground
-                if (!s.addParticle({px, py, pz}, {}, 0)) return out;
-                ++out.spawned;
-            }
-        }
-    }
-    s.setZone(true, center.x, center.z, z.radius, rim, water.bottom);
-    z.placed = true;
-    z.placedCenter = center;
-    z.placedTop = water.top;
-    z.placedBottom = water.bottom;
+    z.placed = on;
+    if (on) {
+        s.setZone(true, center.x, center.z, z.radius, water.top + p.h, water.bottom);
+        z.placedCenter = center;
+        z.placedTop = water.top;
+        z.placedBottom = water.bottom;
+    } else s.setZone(false, p.zoneX, p.zoneZ, p.zoneRadius, p.zoneTop, p.zoneBottom);
     z.spawned += out.spawned;
     z.returned += out.returned;
     return out;

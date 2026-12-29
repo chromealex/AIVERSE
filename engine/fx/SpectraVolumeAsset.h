@@ -27,6 +27,8 @@ struct Asset {
 // A document that is not right changes only `error`.
 bool readAsset(const Json& root,Asset& output,std::string& error);
 Json writeAsset(const Asset& a);
+// Every place times `scale` and moved, with at most the 4 lamps and 16 sources that an asset may have. `withBox`: the cells too.
+Asset placedAsset(const Asset& a,float3 by,float scale,bool withBox);
 // {"eye":[x,y,z],"direction":[x,y,z],"distance":d} as seven numbers.
 bool readRay(const Json& ray,std::array<float,7>& out);
 // Atomic creation; explicit resource owner; no filesystem or RHI authority.

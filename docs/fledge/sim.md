@@ -10,7 +10,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | LIQUA: particles | `liquid.fdg` | the solver in `Liqua.h` |
 | LIQUA: lattice liquid with smoke | `liquid_lattice.fdg` | the steps in `LiquaLattice.h` |
 | LIQUA: water with FLIP and APIC | `liquid_flip.fdg` | the step in `LiquaFlip.h` |
-| LIQUA: surface for pictures | `liquid_mesh.fdg` | the marching cubes in `LiquaMesh.h` |
+| LIQUA: surface for pictures | `liquid_mesh.fdg` | the marching cubes in `LiquaMesh.h`, the grid around a box, the vertices that a mesh uses |
+| LIQUA: particles in and out, the zone of particles, the way to water bodies and floods, ground and bodies in the units of the solver, presets, reports | `liquid_hold.fdg` | the rules in `Liqua.h`, `LiquaZone.h`, `LiquaNereid.h`, `LiquaFlood.h`, `LiquaData.h`, `LiquaBox3D.h`, `LiquaEcs.h` |
 | Cloth | `cloth.fdg` | the solver in `Cloth.cpp` |
 | How often far cloths move | `cloth_lod.fdg` | the plan in `cloth/TemporalLod.cpp` |
 | Soft block of foam or gel under the hand, on the processor and the GPU | `volume.fdg`, `compute/shaders/volume.fdg` | `VolumeStep.inc`, `VolumeMetal.h.in` |
@@ -70,6 +71,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Reading rules from files: perks, vehicles, tracks and races, blows, encounters with bosses, weapons, doors and other things, goals, ball games, senses, stories, the last one standing, animals, blocks and their worlds, gear, regions that stay awake | `rule_rows.fdg`, `rule_reader.fdg`, `rule_perks.fdg`, `rule_cars.fdg`, `rule_fights.fdg`, `rule_things.fdg`, `rule_games.fdg`, `rule_worlds.fdg` | the readers in the `*Data.h` of `nemilib/mechanics`, `engine/mechanics` and `engine/toolkit`; the way in is `engine/data/fledge/RuleRows.h` |
 | Reading plans and stories from files: behaviour plans with what a bot knows and weighs, profiles, samples, stories with scenes, layers of prestige | `rule_minds.fdg`, `rule_tales.fdg` | the rules in `nemilib/BehaviorData.h`, `nemilib/mechanics/NarrativeSceneData.h`, `prestige/PrestigeData.h` |
 | Sensors and devices: adverts of Bluetooth sensors, profiles, frames, links, who is in which room | `beacons.fdg`, `beacon_files.fdg`, `beacon_rooms.fdg` | the rules in `nemilib/devices/*.h` |
+| Worlds of blocks in a save: chunks packed and read back, work of the ticks | `voxel_saves.fdg`, `exports/live.fdg` | C++ of `toolkit/voxel/VoxelPersistence.h` and `toolkit/voxelticks/VoxelTicksPersistence.h` |
 | Worlds of blocks: ground, caves, ores, trees, light, faces, saved pieces, liquids and falling blocks, rays | `voxel_maker.fdg`, `voxel_light.fdg`, `voxel_faces.fdg`, `voxel_files.fdg`, `voxel_ticks.fdg`, `voxel_ways.fdg` | the rules in `toolkit/voxel`, `voxelgen`, `voxellight`, `voxelmesh`, `voxelticks` |
 | Last one standing: circle and zone, fire, crates, the flight and the jump, who is down, out or first | `last_field.fdg`, `last_table.fdg` | the rules in `mechanics/laststanding` |
 | Hidden cards and zones, seals, decisions made at once | `secret_rules.fdg` | the rules in `nemilib/mechanics/SecretState.h` |
@@ -154,6 +156,8 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Soft ground, one step, 512x512 cells | 0.28 ms, 0.59 ms with SSE2 | 0.55 ms (0.30 ms with `--wide`, not in the build yet) |
 | Soft ground, one press of a foot | 9.4 us | 8.4 us |
 | Soft body of 10x10x10 cells, one tick | 6.2 ms | 6.8 ms (6.5 ms with https://github.com/chromealex/fledge/pull/80) |
+| 97,680 liquid particles: a drain, the limit, a sum over all, the zone moves | Fixed 135, 214, 6610, 678 us; Float 56, 170, 6640, 572 us | 389, 440, 6130, 566 us; 285, 383, 6240, 405 us: tune the drains, the region is asked anew for each particle |
+| The ground under a liquid, 80 x 42 x 80 samples | Fixed 0.67 ms, Float 0.23 ms | 1.06 ms, 0.68 ms: tune |
 | 4000 liquid particles, one step | Fixed 11.8 ms, Float 5.7 ms | 10.1 ms, 6.0 ms |
 | Liquid on a lattice of 48x48x48, one step | Fixed 81 ms, Float 40 ms | 28 ms, 22.5 ms |
 | Smoke on the lattice, one step | Fixed 45 ms, Float 19 ms | 11 ms, 10 ms |
@@ -310,8 +314,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
 The liquids work with both numbers of the simulation, `Fixed` and `FloatReal` (`real.fdg`); vectors are in `space.fdg`. Still C++: the
-search for neighbours of the particles, zones, the way to water bodies and floods (`LiquaZone.h`, `LiquaNereid.h`, `LiquaFlood.h`),
-scene data and components, as they stand on the ECS and on NEREID.
+search for neighbours of the particles, the steps on the GPU, components and what walks over them, as they stand on the ECS and on NEREID.
 
 The small ticks (character, blows, vehicles, drivers, perks, summons) are measured with the compiler of
 https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is a little slower until it is raised.

@@ -1,0 +1,148 @@
+// The bytes of a save (the layout of engine/core/Archive.h): the same functions write and read, and each gives back what it wrote or
+// read, so a type lists its fields once:
+//
+//     fn cart(a: archive.Archive, c: Cart) {
+//         c.wheels = archive.signed(a, c.wheels, 4)
+//         c.name = archive.text(a, c.name)
+//         c.speed = archive.number(a, c.speed)
+//     }
+//
+// Integers go from the low byte, without gaps. Broken or cut off bytes set `ok` to false and give zeros; the program does not stop.
+use ecs
+use real
+use space
+
+struct Archive {
+	writing: bool
+	data: [u8]
+	at: int // of the next byte to read
+	ok: bool
+	from_steps: bool // numbers were saved as steps of 1/65536 (a build with fixed point); one with floating point can read them
+}
+
+fn writer() -> Archive = Archive { writing: true, data: [], at: 0, ok: true, from_steps: false }
+fn reader(data: [u8]) -> Archive = Archive { writing: false, data: data, at: 0, ok: true, from_steps: false }
+
+fn left(a: Archive) -> int = a.writing ? 0 : len(a.data)-a.at
+
+// An integer without a sign in 1 to 8 bytes; that of 8 bytes is the bits of a long.
+fn wide(a: Archive, v: long, bytes: int) -> long {
+	if a.writing {
+		for i in 0..bytes { push(a.data, int((v>>(8*i))&255)) }
+		return v
+	}
+	if !a.ok||bytes>len(a.data)-a.at {
+		a.ok = false
+		return 0
+	}
+	var x = long(0)
+	for i in 0..bytes { x = x|unchecked(long(a.data[a.at+i])<<(8*i)) }
+	a.at += bytes
+	return x
+}
+
+fn flag(a: Archive, v: bool) -> bool = wide(a, v ? 1 : 0, 1)!=0
+fn unsigned(a: Archive, v: u64) -> u64 = unchecked(u64(wide(a, unchecked(long(v)), 8)))
+
+// An integer with a sign in 1, 2 or 4 bytes; for 8 take wide.
+fn signed(a: Archive, v, bytes: int) -> int {
+	let x = wide(a, v, bytes)
+	if a.writing { return v }
+	let top = long(1)<<(8*bytes-1)
+	return int(x>=top ? x-top-top : x)
+}
+
+fn number[T: real.Real](a: Archive, v: T) -> T {
+	let x = wide(a, a.writing ? real.bits(v) : 0, 8)
+	if a.writing { return v }
+	return a.from_steps ? real.from_steps(v, x) : real.held(v, x)
+}
+
+fn point[T: real.Real](a: Archive, v: space.Three[T]) -> space.Three[T] {
+	let first = number(a, v.x)
+	let second = number(a, v.y)
+	return space.Three { x: first, y: second, z: number(a, v.z) }
+}
+
+fn entity(a: Archive, e: ecs.Entity) -> ecs.Entity {
+	let index = signed(a, e.index, 4) // that of nobody is -1
+	return ecs.Entity { index: index, gen: signed(a, e.gen, 4) }
+}
+
+// How many follow, in 4 bytes, each of at least `least` bytes. More than the bytes that are left can hold is a broken save.
+fn count(a: Archive, n, least: int) -> int {
+	let v = wide(a, n, 4)
+	if !a.writing&&(v>left(a)/max(least, 1)+1||v>0x7FFFFFFF) {
+		a.ok = false
+		return 0
+	}
+	return int(v)
+}
+
+fn text(a: Archive, s: str) -> str {
+	let n = count(a, len(s), 1)
+	if a.writing {
+		for b in s { push(a.data, b) }
+		return s
+	}
+	if n>left(a) {
+		a.ok = false
+		return ""
+	}
+	a.at += n
+	return str(a.data[a.at-n..a.at])
+}
+
+// A list: its length, then every item by `each`, which gets `blank()` when reading.
+fn many[T](a: Archive, list: [T], least: int, blank: fn() -> T, each: fn(T) -> T) -> [T] {
+	let n = count(a, len(list), least)
+	if a.writing {
+		for x in list { each(x) }
+		return list
+	}
+	let out: [T] = []
+	for _ in 0..n {
+		if a.ok { push(out, each(blank())) }
+	}
+	return out
+}
+
+// The bytes that engine/core/Archive.h gave for the same values.
+const BEFORE = "fdfffbffffffffffffff040000007a6f6e650000feffffffffff0200000004000000f7ffffff01f8ffffffffffffff0100000000000000feffffffffffffff0300000000000000"
+
+fn _sample(a: Archive) {
+	let nothing: [int] = []
+	let zero = real.Fix { raw: 0 }
+	let w = a.writing
+	assert signed(a, w ? -3 : 0, 2)==-3
+	assert wide(a, w ? -5 : 0, 8)==-5
+	assert text(a, w ? "zone" : "")=="zone"
+	assert number(a, w ? real.Fix { raw: -131072 } : zero).raw==-131072
+	let list = many(a, w ? [4, -9] : nothing, 4, () => 0, x => signed(a, x, 4))
+	assert len(list)==2&&list[0]==4&&list[1]==-9
+	assert flag(a, w)
+	assert unsigned(a, w ? 18446744073709551608 : 0)==18446744073709551608
+	let p = point(a, w ? space.Three { x: real.Fix { raw: 1 }, y: real.Fix { raw: -2 }, z: real.Fix { raw: 3 } } : space.Three { x: zero, y: zero, z: zero })
+	assert p.x.raw==1&&p.y.raw==-2&&p.z.raw==3
+}
+
+test "the same bytes as before the move, and back" {
+	let w = writer()
+	_sample(w)
+	var hex = ""
+	for b in w.data { hex += "0123456789abcdef"[int(b)/16..int(b)/16+1]+"0123456789abcdef"[int(b)%16..int(b)%16+1] }
+	assert hex==BEFORE
+	let r = reader(w.data)
+	_sample(r)
+	assert r.ok&&left(r)==0
+	wide(r, 0, 4)
+	assert !r.ok
+}
+test "broken bytes" {
+	let r = reader([255, 255, 255, 127, 1])
+	assert text(r, "")==""
+	assert !r.ok
+	let f = reader([0, 0, 1, 0, 0, 0, 0, 0])
+	f.from_steps = true
+	assert number(f, real.Float { v: 0.0 }).v==1.0
+}

@@ -97,6 +97,7 @@ use lightning
 use lipsync
 use liquid
 use liquid_flip
+use liquid_hold
 use liquid_lattice
 use liquid_mesh
 use local_pull
@@ -3736,3 +3737,64 @@ fn _deaf(what, row: int, key, value: str) {}
 @export(nemi_fdg_step_air_float) fn step_air_float(parts: [real.Float], snow_: real.Float) -> bool = planet_steps.sound_air(parts, snow_)
 @export(nemi_fdg_step_distance_float) fn step_distance_float(far: real.Float) -> bool = planet_steps.sound_distance(far)
 @export(nemi_fdg_step_drinks_float) fn step_drinks_float(water: long, wet: real.Float) -> long = planet_steps.drinks(water, wet)
+// What the owner of a LIQUA liquid does between its steps: liquid_hold.fdg, for engine/fledge/LiquidHold.h.
+@export(nemi_fdg_liquid_link_ok) fn liquid_link_ok(lip, intake, jet, kept: long) -> bool = liquid_hold.sound_link(lip, intake, jet, kept)
+@export(nemi_fdg_liquid_table) fn liquid_table(many, most: long) -> long = liquid_hold.table(many, most)
+@export(nemi_fdg_liquid_mesh_used) fn liquid_mesh_used(vertices: [f32], cells, corners: [u32], many: [int]) -> [u32] {
+	let out: [u32] = []
+	let ends: [u32] = []
+	many[0] = -1
+	if !liquid_mesh.used(vertices, cells, out, ends) { return out }
+	many[0] = len(ends)
+	for i in 0..len(ends) { corners[i] = ends[i] }
+	return out
+}
+@export(nemi_fdg_liquid_mesh_around) fn liquid_mesh_around(x, y, z, far_x, far_y, far_z, spacing: f32) -> liquid_mesh.Samples = liquid_mesh.around(vec3(x, y, z), vec3(far_x, far_y, far_z), spacing)
+@export(nemi_fdg_liquid_remove) fn liquid_remove(setup: [real.Fix], counts: [int], solid: [int], solid_at, solid_values: [real.Fix], place, speed: [real.Fix], material: [u32], warmth, twist: [real.Fix], kind: int, region: [real.Fix], shapes: [int]) -> int = liquid_hold.remove(liquid.setup(setup, counts), _solid(solid, solid_at, solid_values), liquid_hold.Rows { place, speed, material, heat: warmth, twist }, liquid_hold.Region { kind, numbers: region, shapes })
+@export(nemi_fdg_liquid_remove_float) fn liquid_remove_float(setup: [real.Float], counts: [int], solid: [int], solid_at, solid_values: [real.Float], place, speed: [real.Float], material: [u32], warmth, twist: [real.Float], kind: int, region: [real.Float], shapes: [int]) -> int = liquid_hold.remove(liquid.setup(setup, counts), _solid(solid, solid_at, solid_values), liquid_hold.Rows { place, speed, material, heat: warmth, twist }, liquid_hold.Region { kind, numbers: region, shapes })
+@export(nemi_fdg_liquid_settle) fn liquid_settle(setup: [real.Fix], counts: [int], numbers, places, speeds: [real.Fix]) { liquid_hold.settle(liquid.setup(setup, counts), liquid.rules(numbers), places, speeds) }
+@export(nemi_fdg_liquid_settle_float) fn liquid_settle_float(setup: [real.Float], counts: [int], numbers, places, speeds: [real.Float]) { liquid_hold.settle(liquid.setup(setup, counts), liquid.rules(numbers), places, speeds) }
+@export(nemi_fdg_liquid_zone_step) fn liquid_zone_step(setup: [real.Fix], counts: [int], solid: [int], solid_at, solid_values: [real.Fix], place, speed: [real.Fix], material: [u32], warmth, twist: [real.Fix], zone_: [real.Fix], on, filled: bool, most: int, stay: [int], done: [int]) -> [real.Fix] {
+	let added: [real.Fix] = []
+	done[0] = liquid_hold.zone_step(liquid.setup(setup, counts), _solid(solid, solid_at, solid_values), liquid_hold.Rows { place, speed, material, heat: warmth, twist }, liquid_hold.zone_of(zone_, on, filled), most, added, stay)
+	return added
+}
+@export(nemi_fdg_liquid_zone_step_float) fn liquid_zone_step_float(setup: [real.Float], counts: [int], solid: [int], solid_at, solid_values: [real.Float], place, speed: [real.Float], material: [u32], warmth, twist: [real.Float], zone_: [real.Float], on, filled: bool, most: int, stay: [int], done: [int]) -> [real.Float] {
+	let added: [real.Float] = []
+	done[0] = liquid_hold.zone_step(liquid.setup(setup, counts), _solid(solid, solid_at, solid_values), liquid_hold.Rows { place, speed, material, heat: warmth, twist }, liquid_hold.zone_of(zone_, on, filled), most, added, stay)
+	return added
+}
+@export(nemi_fdg_liquid_flood_gives) fn liquid_flood_gives(setup: [real.Fix], counts: [int], trade, left: [long]) -> [real.Fix] = liquid_hold.flood_gives(liquid.setup(setup, counts), liquid_hold.flood_of(trade), left)
+@export(nemi_fdg_liquid_flood_gives_float) fn liquid_flood_gives_float(setup: [real.Float], counts: [int], trade, left: [long]) -> [real.Float] = liquid_hold.flood_gives(liquid.setup(setup, counts), liquid_hold.flood_of(trade), left)
+@export(nemi_fdg_liquid_flood_box) fn liquid_flood_box(like: real.Fix, trade: [long]) -> [real.Fix] = liquid_hold.flood_box(like, liquid_hold.flood_of(trade))
+@export(nemi_fdg_liquid_flood_box_float) fn liquid_flood_box_float(like: real.Float, trade: [long]) -> [real.Float] = liquid_hold.flood_box(like, liquid_hold.flood_of(trade))
+@export(nemi_fdg_liquid_flood_ready) fn liquid_flood_ready(setup: [real.Fix], counts: [int], trade: [long]) -> bool = liquid_hold.flood_ready(liquid.setup(setup, counts), liquid_hold.flood_of(trade))
+@export(nemi_fdg_liquid_flood_ready_float) fn liquid_flood_ready_float(setup: [real.Float], counts: [int], trade: [long]) -> bool = liquid_hold.flood_ready(liquid.setup(setup, counts), liquid_hold.flood_of(trade))
+@export(nemi_fdg_liquid_flood_takes) fn liquid_flood_takes(setup: [real.Fix], counts: [int], trade: [long], place, speed: [real.Fix], material: [u32], warmth, twist: [real.Fix], marks: [u32], left: [long]) -> int = liquid_hold.flood_takes(liquid.setup(setup, counts), liquid_hold.flood_of(trade), liquid_hold.Rows { place, speed, material, heat: warmth, twist }, marks, left)
+@export(nemi_fdg_liquid_flood_takes_float) fn liquid_flood_takes_float(setup: [real.Float], counts: [int], trade: [long], place, speed: [real.Float], material: [u32], warmth, twist: [real.Float], marks: [u32], left: [long]) -> int = liquid_hold.flood_takes(liquid.setup(setup, counts), liquid_hold.flood_of(trade), liquid_hold.Rows { place, speed, material, heat: warmth, twist }, marks, left)
+@export(nemi_fdg_liquid_holds) fn liquid_holds(p, low, high: space.Three[real.Fix]) -> bool = liquid_hold.holds(p, low, high)
+@export(nemi_fdg_liquid_holds_float) fn liquid_holds_float(p, low, high: space.Three[real.Float]) -> bool = liquid_hold.holds(p, low, high)
+@export(nemi_fdg_liquid_ground_in) fn liquid_ground_in(setup: [real.Fix], counts: [int], at, values: [real.Fix]) -> [real.Fix] = liquid_hold.ground_in(liquid.setup(setup, counts), at, values)
+@export(nemi_fdg_liquid_ground_in_float) fn liquid_ground_in_float(setup: [real.Float], counts: [int], at, values: [real.Float]) -> [real.Float] = liquid_hold.ground_in(liquid.setup(setup, counts), at, values)
+@export(nemi_fdg_liquid_ground_out) fn liquid_ground_out(setup: [real.Fix], counts: [int], at, values: [real.Fix]) -> [real.Fix] = liquid_hold.ground_out(liquid.setup(setup, counts), at, values)
+@export(nemi_fdg_liquid_ground_out_float) fn liquid_ground_out_float(setup: [real.Float], counts: [int], at, values: [real.Float]) -> [real.Float] = liquid_hold.ground_out(liquid.setup(setup, counts), at, values)
+@export(nemi_fdg_liquid_bodies_in) fn liquid_bodies_in(setup: [real.Fix], counts: [int], places: [real.Fix]) { liquid_hold.bodies_in(liquid.setup(setup, counts), places) }
+@export(nemi_fdg_liquid_bodies_in_float) fn liquid_bodies_in_float(setup: [real.Float], counts: [int], places: [real.Float]) { liquid_hold.bodies_in(liquid.setup(setup, counts), places) }
+@export(nemi_fdg_liquid_mass) fn liquid_mass(setup: [real.Fix], counts: [int]) -> real.Fix = liquid_hold.mass(liquid.setup(setup, counts))
+@export(nemi_fdg_liquid_mass_float) fn liquid_mass_float(setup: [real.Float], counts: [int]) -> real.Float = liquid_hold.mass(liquid.setup(setup, counts))
+@export(nemi_fdg_liquid_shove) fn liquid_shove(setup: [real.Fix], counts: [int], per_second: real.Fix, sum: space.Three[real.Fix], moment: bool) -> space.Three[real.Fix] = liquid_hold.shove(liquid.setup(setup, counts), per_second, sum, moment)
+@export(nemi_fdg_liquid_shove_float) fn liquid_shove_float(setup: [real.Float], counts: [int], per_second: real.Float, sum: space.Three[real.Float], moment: bool) -> space.Three[real.Float] = liquid_hold.shove(liquid.setup(setup, counts), per_second, sum, moment)
+@export(nemi_fdg_liquid_axes) fn liquid_axes(x, y, z, w: real.Fix) -> [real.Fix] = liquid_hold.axes(x, y, z, w)
+@export(nemi_fdg_liquid_axes_float) fn liquid_axes_float(x, y, z, w: real.Float) -> [real.Float] = liquid_hold.axes(x, y, z, w)
+@export(nemi_fdg_liquid_from_pose) fn liquid_from_pose(like: real.Fix, seat: [f64]) -> [real.Fix] = liquid_hold.from_pose(like, seat)
+@export(nemi_fdg_liquid_from_pose_float) fn liquid_from_pose_float(like: real.Float, seat: [f64]) -> [real.Float] = liquid_hold.from_pose(like, seat)
+@export(nemi_fdg_liquid_height_ground) fn liquid_height_ground(setup: [real.Fix], counts: [int], height: fn(real.Fix, real.Fix) -> real.Fix, size: [int], at: [real.Fix]) -> [real.Fix] = liquid_hold.height_ground(liquid.setup(setup, counts), height, size, at)
+@export(nemi_fdg_liquid_height_ground_float) fn liquid_height_ground_float(setup: [real.Float], counts: [int], height: fn(real.Float, real.Float) -> real.Float, size: [int], at: [real.Float]) -> [real.Float] = liquid_hold.height_ground(liquid.setup(setup, counts), height, size, at)
+@export(nemi_fdg_liquid_limits) fn liquid_limits(setup: [real.Fix], counts: [int], wide, deep: real.Fix) -> [real.Fix] = liquid_hold.limits(liquid.setup(setup, counts), wide, deep)
+@export(nemi_fdg_liquid_limits_float) fn liquid_limits_float(setup: [real.Float], counts: [int], wide, deep: real.Float) -> [real.Float] = liquid_hold.limits(liquid.setup(setup, counts), wide, deep)
+@export(nemi_fdg_liquid_preset) fn liquid_preset(like: real.Fix, kind: int) -> [real.Fix] = liquid_hold.preset(like, kind)
+@export(nemi_fdg_liquid_preset_float) fn liquid_preset_float(like: real.Float, kind: int) -> [real.Float] = liquid_hold.preset(like, kind)
+@export(nemi_fdg_liquid_digest) fn liquid_digest(place, speed: [real.Fix], material: [u32], warmth, twist: [real.Fix]) -> u64 = liquid_hold.digest(liquid_hold.Rows { place, speed, material, heat: warmth, twist })
+@export(nemi_fdg_liquid_digest_float) fn liquid_digest_float(place, speed: [real.Float], material: [u32], warmth, twist: [real.Float]) -> u64 = liquid_hold.digest(liquid_hold.Rows { place, speed, material, heat: warmth, twist })
+@export(nemi_fdg_liquid_report) fn liquid_report(setup: [real.Fix], counts: [int], place, speed: [real.Fix], material: [u32], warmth, twist: [real.Fix]) -> [f64] = liquid_hold.report(liquid.setup(setup, counts), liquid_hold.Rows { place, speed, material, heat: warmth, twist })
+@export(nemi_fdg_liquid_report_float) fn liquid_report_float(setup: [real.Float], counts: [int], place, speed: [real.Float], material: [u32], warmth, twist: [real.Float]) -> [f64] = liquid_hold.report(liquid.setup(setup, counts), liquid_hold.Rows { place, speed, material, heat: warmth, twist })

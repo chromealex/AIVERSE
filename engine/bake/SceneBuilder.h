@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 #include "BakeScene.h"
@@ -25,12 +26,16 @@ public:
                   bool receive, float scale, std::string& error, const std::vector<uint8_t>* nodeMask = nullptr);
     // Terrain over [x0, x0 + ex] x [z0, z0 + ez], one vertex every `step` world units.
     void addTerrain(const std::function<float(float, float)>& heightAt, float x0, float z0, float ex, float ez, float step, float3 albedo);
+    // The same from 0, 0 over nx by nz heights that are `step` apart.
+    void addTerrain(std::span<const float> heights, int nx, int nz, float ex, float ez, float step, float3 albedo);
     std::vector<std::string> warnings;
     int unwrapped = 0;   // models that got generated lightmap UVs
 private:
     struct Loaded { std::unique_ptr<render::Model> model; std::vector<int> meshIndex; std::map<int, int> material; };
     Loaded* load(const std::string& path, std::string& error);
     int material(Loaded& l, const render::Material& m, int key);
+    void addTerrain(const std::function<float(float, float)>& heightAt, std::span<const float> heights, int nx, int nz, float between,
+                    float x0, float z0, float ex, float ez, float step, float3 albedo);
     BakeScene& scene_;
     render::FileReader read_;
     WriteFn write_;

@@ -113,6 +113,15 @@ fn _give(d: pictures.Drawing, to: [int]) -> str {
 ) {
 	pictures.shut_down(_owner(door, s, views, shares, ask, time, kernel))
 }
+// Onto a copy of the picture of a scene. `ask` without its times.
+@export(nemi_fdg_volume_draw_over) fn volume_draw_over(
+	door: ptr, s: [long], ask: fn(int, long, long) -> long, width, height, light, depth: int, show: fn(int) -> bool, to: [int]
+) -> str {
+	return _give(pictures.draw_over(_owner(door, s, [], [], ask, t => 0.0, n => door), width, height, light, depth, show), to)
+}
+@export(nemi_fdg_volume_drop_over) fn volume_drop_over(door: ptr, s: [long], ask: fn(int, long, long) -> long) {
+	pictures.drop_picture(_owner(door, s, [], [], ask, t => 0.0, n => door))
+}
 @export(nemi_fdg_volume_release_times) fn volume_release_times(
 	door: ptr, s, views: [long], shares: [f64], ask: fn(int, long, long) -> long, time: fn(long) -> f64, kernel: fn(int) -> ptr, key: long
 ) {

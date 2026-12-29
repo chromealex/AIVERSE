@@ -706,6 +706,15 @@ but still go on. Particles of a graph that are made again no longer start with t
   `SpectraGpuVolumeRenderer.h` keeps its names without `timingQuality(key)`, which nobody asked for. 960,000 pictures in 24,000 random scenarios (a
   device that refuses, a small account of memory, wrong numbers, times of the card), every call to the device the same. Microseconds for a picture:
   gas 4.4 (4.1 before), shapes 12.0 (12.0), both 12.4 (11.9), four effects 16.2 (15.9).
+- Volumes and clouds of particles in a scene: `volume_scene.fdg` decides which begin, go on, follow and end, when they tick and which is drawn first,
+  and moves a gas to its place; `shared_spans.fdg` counts the free parts of a page of the graphics card that fields of distances share. C++ sides
+  `SceneVolumes.cpp` (`SpectraSceneVolumeWorld.h`, `SpectraSceneVolumetricParticles.h`) and `SharedFields.cpp`
+  (`SpectraSharedSdfGpuCache.h`): they hold the grids, the graphs and the buffers. 11,100 random scenarios of 40 to 120 frames with refusals of
+  the device and wrong sources, every call to the device the same. Microseconds for a frame: four volumes that follow and tick 52 (56 before),
+  four volumes with a picture 70 (72), 16 clouds 21.6 (19.1).
+- Programs of particles without an emitter: `program_alone.fdg` has the sources, the places of particles and the pass on the graphics card.
+  `kept_files.fdg` keeps files of a project in memory, `graph_library.fdg` puts functions of a library into a graph. C++ sides `ProgramAlone.cpp` and
+  `KeptFiles.cpp`. 16,000 random scenarios, no difference. To do: a particle in and out takes 0.17 us instead of 0.01.
 
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through

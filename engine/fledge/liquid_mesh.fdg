@@ -203,3 +203,56 @@ test "a ball is closed" {
 	points[3] = 0.0
 	assert !build(g, points, cases(), vertices, cells)
 }
+
+// Which vertices the cells use, in the order in which they are met, then the corners of the triangles as places in that order. `out` gets
+// the vertices, `corners` the triangles. False: a number of a vertex or a cell makes no sense, as after a GPU that failed.
+fn used(vertices: [f32], cells: [u32], out, corners: [u32]) -> bool {
+	let many = len(vertices)/VERTEX
+	if many!=len(cells)/CELL*3 { return false }
+	for c in 0..len(cells)/CELL {
+		let n = long(cells[CELL*c])
+		if n>10 { return false }
+		for j in 1..3*int(n)+1 {
+			let v = long(cells[CELL*c+j])
+			if v>=many { return false }
+			let at = VERTEX*int(v)
+			if vertices[at+3]!=1.0||!_finite(_squared(vertices, at))||!(abs(_squared(vertices, at+4)-1.0)<1e-3) { return false }
+		}
+	}
+	let place = array(many, -1)
+	for c in 0..len(cells)/CELL {
+		for j in 1..3*int(cells[CELL*c])+1 {
+			let v = int(cells[CELL*c+j])
+			if place[v]<0 {
+				place[v] = len(out)
+				push(out, v)
+			}
+			push(corners, place[v])
+		}
+	}
+	return true
+}
+
+fn _squared(a: [f32], at: int) -> f32 = a[at]*a[at]+a[at+1]*a[at+1]+a[at+2]*a[at+2]
+
+// A grid around a box that the particles stay in: the outer samples are dry, and it does not move with them. Samples of 0: too large.
+fn around(low, high: vec3, spacing: f32) -> Samples {
+	if !(spacing>0.0)||!_finite(spacing) { return Samples { nx: 0, ny: 0, nz: 0, x: 0.0, y: 0.0, z: 0.0, step: 0.05, iso: 0.3 } }
+	let step = spacing*0.75
+	let pad = 3.5*spacing
+	return Samples {
+		nx: _across(high.x-low.x, pad, step), ny: _across(high.y-low.y, pad, step), nz: _across(high.z-low.z, pad, step), x: low.x-pad, y: low.y-pad,
+		z: low.z-pad, step, iso: 0.42
+	}
+}
+
+fn _across(extent, pad, step: f32) -> int {
+	let cells = (extent+2.0*pad)/step
+	return extent>0.0&&cells>0.0&&cells<=63.0 ? int(ceil(cells))+1 : 0
+}
+
+test "a grid around a box is wider than the box" {
+	let g = around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 0.0), 0.1)
+	assert g.nx==24&&g.ny==24&&g.nz==0
+	assert abs(g.x+0.35)<1e-6
+}

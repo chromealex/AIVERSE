@@ -1,0 +1,46 @@
+// Files of a project that stay in memory: one that cannot be read again, or is wrong now, leaves what was there.
+use glsl_text
+
+// A row for each: the version, 1 for the first, 0 while there is none; a number made from the bytes; whether it has to be read again.
+const VERSION = 0
+const _HASH = 1
+const OLD = 2
+const ROW = 3
+
+fn _hash(bytes: [u8]) -> long = unchecked(long(glsl_text.hash_of(bytes)))
+
+fn needs_reading(r: [long]) -> bool = r[VERSION]==0||r[OLD]!=0
+
+// Whether these are the bytes that it was made from.
+fn is_same(r: [long], bytes: [u8]) -> bool {
+	if r[VERSION]==0||r[_HASH]!=_hash(bytes) { return false }
+	r[OLD] = 0
+	return true
+}
+
+fn keep(r: [long], bytes: [u8]) {
+	r[VERSION] += 1
+	r[_HASH] = _hash(bytes)
+	r[OLD] = 0
+}
+
+// It could not be read; not tried again until somebody asks for that. Whether there is one from before.
+fn stay(r: [long]) -> bool {
+	r[OLD] = 0
+	return r[VERSION]!=0
+}
+
+test "a file that changes, breaks and comes back" {
+	let r: [long] = [0, 0, 0]
+	let a: [u8] = [97]
+	let b: [u8] = [98]
+	assert needs_reading(r)&&!stay(r)&&!is_same(r, a)
+	keep(r, a)
+	assert !needs_reading(r)&&r[VERSION]==1
+	r[OLD] = 1
+	assert needs_reading(r)&&is_same(r, a)&&!needs_reading(r)
+	r[OLD] = 1
+	assert !is_same(r, b)&&stay(r)&&!needs_reading(r)&&r[VERSION]==1&&is_same(r, a)
+	keep(r, b)
+	assert r[VERSION]==2&&!is_same(r, a)
+}

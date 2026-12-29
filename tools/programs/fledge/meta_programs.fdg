@@ -1,0 +1,107 @@
+// The services of a game (engine/fledge/meta_service.fdg) as programs of a server.
+//
+//   nemi_meta_service service.json                       the services, for a host that keeps the states (tools/meta/server.py)
+//   nemi_meta_validate economy|boards|chats|service F    says whether definitions are sound
+//
+// The service gets one JSON document in each line, {"state", "player", "authority", "now", "request"}, and answers each with one,
+// {"code", "detail", "data", "state"}. The host takes who asks, their rights and the time from the session, never from the player.
+// `--parts economy,social` before the file picks the parts that are offered; the others answer that they are not there.
+use fs
+use game_data
+use json
+use meta_data as base
+use meta_host as host
+use meta_service as services
+use random
+
+fn _document(text: str) -> json.Value! = base.read(game_data.write(game_data.parse(text)?))
+
+// From 1 to `most`, all as likely. The system gives a new seed to each start of the program, and tools/meta/server.py starts it for each request.
+fn _drawn(most: long) -> long {
+	let size = u64(most)
+	let whole = size*((~u64(0))/size)
+	var x = random.bits()
+	while x>=whole { x = random.bits() }
+	return long(x%size)+1
+}
+
+fn _answer(all: json.Value, picked: [str], line: str) -> json.Value! {
+	let input = _document(line)?
+	let made = match services.service(all, picked, input["state"], (revision, rows) => true, _drawn) {
+		ok(x) => x
+		err(e) => fail(base.why_of(e))
+	}
+	let q = input["request"]
+	let request = base.Request { service: base.text(q, "service"), action: base.text(q, "action"), operation: base.text(q, "operation"), arguments: q["arguments"] }
+	let who = base.Caller { player: base.text(input, "player"), trusted: base.flag(input, "authority") }
+	let got = services.execute(made, who, request, base.whole_or(input, "now", -1))
+	let out = _reply(got.code, got.detail)
+	base.put(out, "data", got.data)
+	base.put(out, "state", made.state)
+	return out
+}
+
+fn _reply(code: base.Code, detail: str) -> json.Value {
+	let out = base.nothing()
+	base.put(out, "code", base.number(base.code_number(code)))
+	base.put(out, "detail", json.Str(detail))
+	return out
+}
+
+fn _definitions(path: str) -> str! {
+	if !fs.exists(path) { fail("cannot open "+path) }
+	return game_data.write(game_data.parse(fs.read(path, 0, fs.info(path)?.size)?)?)
+}
+
+// `line` gives the next line of the input with its end, or an empty text when there is no more.
+fn serve(args: [str], line: fn() -> str, say, warn: fn(str)) -> int {
+	let some = len(args)==3&&args[0]=="--parts"
+	if len(args)!=1&&!some {
+		warn("Usage: nemi_meta_service [--parts economy,social] service.json\n")
+		return 2
+	}
+	let picked = some ? split(args[1], ",") : filter(services.parts(), x => x!="world")
+	let path = args[len(args)-1]
+	let read = _definitions(path)
+	let why = match read {
+		ok(source) => host.wrong("service", source)
+		err(e) => e
+	}
+	if why!="" {
+		warn(why+"\n")
+		return 1
+	}
+	let all = json.parse(read??"")??json.Null
+	var more = true
+	while more {
+		let next = line()
+		more = next!=""
+		if more { say(_line(all, picked, ends_with(next, "\n") ? next[0..len(next)-1] : next)) }
+	}
+	return 0
+}
+
+fn _line(all: json.Value, picked: [str], next: str) -> str {
+	let out = match _answer(all, picked, next) {
+		ok(x) => x
+		err(e) => _reply(base.Invalid, e)
+	}
+	return json.write(out)+"\n"
+}
+
+fn validate(args: [str], say, warn: fn(str)) -> int {
+	if len(args)!=2 {
+		warn("Usage: nemi_meta_validate economy|boards|chats|service file.json\n")
+		return 2
+	}
+	let why = match _definitions(args[1]) {
+		ok(source) => host.wrong(args[0], source)
+		err(e) => e
+	}
+	if why!="" {
+		warn(why+"\n")
+		return 1
+	}
+	say("valid\n")
+	return 0
+}
