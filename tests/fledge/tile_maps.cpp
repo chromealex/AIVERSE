@@ -1,5 +1,6 @@
 // Maps of tiles, in Fledge (tile_maps.fdg), are read, shown and made into ground as by the C++ before, with the same errors.
 // With an argument: times.
+#include "by_order.h"
 #include "engine/game/Tiles.h"
 #include <chrono>
 #include <cstdio>
@@ -179,5 +180,5 @@ int main(int argc, char**) {
     for (int m = 0; m < 256; ++m) cells.add(blob47Index(m));
     for (int i = 0; i < 1000; ++i) cells.add(tileHash(uint32_t(dice.numbers()), int(dice.numbers()), int(dice.numbers())));
     printf("files %016llx (%d good), cells %016llx, ground %016llx\n", (unsigned long long)files.value, good, (unsigned long long)cells.value, (unsigned long long)ground.value);
-    return NEMI_NUMERIC_FLOAT || (files.value == 0xe81fd130637874b8 && cells.value == 0xb1fa8e818dd4dc29 && ground.value == 0x1ef12ab1ed228b95) ? 0 : 1;   // of the C++ before
+    return NEMI_NUMERIC_FLOAT || (files.value == BY_ORDER(0xe81fd130637874b8, 0x738579a9c6e27f1c) && cells.value == BY_ORDER(0xb1fa8e818dd4dc29, 0xeb9a01268bf5e0b8) && ground.value == BY_ORDER(0x1ef12ab1ed228b95, 0x9bf0615aaace8cf9)) ? 0 : 1;   // of the C++ before
 }

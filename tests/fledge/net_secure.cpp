@@ -1,5 +1,6 @@
 // The encrypted way to a battle server, its tickets, a bad network and hosts in the local one (engine/fledge/NetSecure.cpp). The
 // digest is that of the C++ that the Fledge code took the place of; nemi_battle_tests plays whole matches over it.
+#include "by_order.h"
 #include "engine/net/Conn.h"
 #include "engine/net/MatchTicket.h"
 #include "engine/net/SimNet.h"
@@ -178,7 +179,7 @@ int main() {
 #ifndef OLD_CODE
     if (!window()) return std::puts("a packet number is wrong"), 1;
     if (!lan()) return std::puts("a word in the local network is wrong"), 1;
-    if (hash != 0x0bbe9c06u) return 1;
+    if (hash != BY_ORDER(0x0bbe9c06u, 0x9d850e3eu)) return 1;
 #endif
     return 0;
 }

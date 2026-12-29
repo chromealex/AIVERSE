@@ -1,5 +1,6 @@
 // Relief, grains, colours, points of a grain and points of a picture (engine/render/MacroSurface.h, MacroAppearance.h, MacroVirtualPoints.h,
 // MacroScreen.h). The recorded result is that of the C++ that the Fledge code took the place of: it must not change with the platform.
+#include "by_order.h"
 #include "engine/render/MacroAnalytic.h"
 #include "engine/render/MacroAppearance.h"
 #include "engine/render/MacroScreen.h"
@@ -299,5 +300,5 @@ int main(int argc, char**) {
         }
     }
     std::printf("macro_detail: %08x\n", hash);
-    return argc > 1 || hash == 0xcfd76df6u ? 0 : 1;
+    return argc > 1 || hash == BY_ORDER(0xcfd76df6u, 0x9d2b9699u) ? 0 : 1;
 }

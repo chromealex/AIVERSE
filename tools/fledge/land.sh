@@ -14,6 +14,7 @@ git checkout -q -- "${made[@]}"
 join() {
 	git fetch -q origin "$target"
 	mapfile -t made < <(git ls-files "*/fledge/generated/VERSION" --with-tree=FETCH_HEAD | xargs -n1 dirname | sort -u | while read -r d; do ! git cat-file -e "FETCH_HEAD:$d" 2>/dev/null || echo "$d"; done)   # a new library of this branch stays
+	local before; before=$(git rev-parse HEAD)
 	git clean -fdq -- "${made[@]}"   # files that generate.py made here and the shared branch may have by now
 	if ! git merge -q --no-edit FETCH_HEAD; then
 		if [ -n "$(git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}")" ]; then
@@ -25,7 +26,10 @@ join() {
 		git checkout -q FETCH_HEAD -- "${made[@]}"
 		git commit -q --no-edit
 	fi
-	if [ -z "$GENERATED" ] && ! git diff --quiet FETCH_HEAD HEAD -- "${made[@]}"; then
+	if [ -n "$GENERATED" ]; then   # those of this branch win, also over files that an older compiler made on the shared branch
+		for d in "${made[@]}"; do ! git cat-file -e "$before:$d" 2>/dev/null || git checkout -q "$before" -- "$d"; done
+		git diff --cached --quiet || git commit -qm "Generated files of this branch"
+	elif ! git diff --quiet FETCH_HEAD HEAD -- "${made[@]}"; then
 		git checkout -q FETCH_HEAD -- "${made[@]}"
 		# A file for a new area is not there yet; checkout leaves it alone.
 		git diff --name-only --diff-filter=A FETCH_HEAD HEAD -- "${made[@]}" | xargs -r git rm -qf --

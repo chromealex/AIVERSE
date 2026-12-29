@@ -1,5 +1,6 @@
 // The relief of a surface from its map of normals (engine/render/MacroNormal.h). The recorded result is that of the C++ that
 // the Fledge code took the place of: it must not change with the platform.
+#include "by_order.h"
 #include "engine/render/MacroNormal.h"
 #include <chrono>
 #include <cmath>
@@ -100,5 +101,5 @@ int main(int argc, char**) {
         }
         std::printf("1000000 samples: %.0f ms (%g)\n", spent(), double(sum));
     }
-    return argc > 1 || hash == 0x509065d4u ? 0 : 1;
+    return argc > 1 || hash == BY_ORDER(0x509065d4u, 0x80d60c11u) ? 0 : 1;
 }

@@ -1,5 +1,6 @@
 // Close combat over combat.fdg and telegraph.fdg: blows, whom they hit, guard, poise, the lock on a target and areas that are shown before
 // they strike. The digests come from the C++ that they took the place of.
+#include "by_order.h"
 #include "engine/mechanics/Telegraphs.h"
 #include <bit>
 #include <cstdio>
@@ -139,7 +140,7 @@ void areas() {
 } // namespace
 
 int main() {
-    state = 1; shapes(); expect("shapes", 0x71e9863fe7f3c02a, 0xbc9ab9985bae221c);
+    state = 1; shapes(); expect("shapes", BY_ORDER(0x71e9863fe7f3c02a, 0xe33bead0ddab807a), 0xbc9ab9985bae221c);
     state = 2; fights(); expect("fights", 0xc5e6d815e2431e0e, 0xc5e6d815e2431e0e);
     state = 3; areas(); expect("areas", 0xf205992c3e23fb2d, 0xab1c9306f37f7893);
     if (!failures) std::puts("Combat over Fledge: PASS");

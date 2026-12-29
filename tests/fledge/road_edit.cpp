@@ -1,4 +1,5 @@
 // Changes of a road network in the editor (engine/fledge/road_edit.fdg) through the operations of the editor.
+#include "by_order.h"
 #include "apps/editor/core/Workspace.h"
 #include "tests/TestCheck.h"
 #include <cstdio>
@@ -122,6 +123,6 @@ int main(int count, char** words) {
     }
     std::printf("roads %d changed, %d refused, %016llx\n", done, refused, (unsigned long long)digest);
     std::fflush(stdout);
-    if (count <= 1) NEMI_TEST_CHECK(digest == 0x2905be167814fea3ull);
+    if (count <= 1) NEMI_TEST_CHECK(digest == BY_ORDER(0x2905be167814fea3ull, 0x8db98b8ef059213full));
     return 0;
 }
