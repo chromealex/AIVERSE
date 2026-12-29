@@ -26,7 +26,6 @@ constexpr size_t kProgramFields = 33;                                  // the nu
 std::string particleProgramFault(const std::string& json);             // empty: it is good
 std::vector<float> particleProgram(const std::string& json);           // as steps to run
 std::string particleProgramCardFault(const std::string& json, bool birthRandom);   // empty: a graphics card can run it
-bool isProgramField(std::string_view name);
 // False if a number left its limits; the field keeps what it had then.
 bool runParticleProgram(const std::vector<float>& program, ParticleStage stage, std::array<float, kProgramFields>& fields);
 
