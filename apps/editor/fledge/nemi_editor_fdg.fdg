@@ -2,6 +2,7 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use asset_names
 use check_ops
+use flat_hand
 use flat_marks
 use game_documents
 use game_projects
@@ -26,6 +27,7 @@ use app_icons
 use area_edit
 use asset_links as links
 use asset_moves as moves
+use asset_records
 use asset_repairs
 use asset_settings as imports
 use atlas
@@ -65,6 +67,7 @@ use heard_keys
 use heat_ops
 use icon_art
 use icon_set
+use human_requests
 use inspector_edits
 use process_drag
 use scan_cards
@@ -754,6 +757,18 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_shell_hides) fn shell_hides(eye, ahead: vec3, flat: bool, center: vec3, bound, inner: f32) -> bool {
 	return picking.shell_hides(eye, ahead, flat, center, bound, inner)
+}
+
+@export(nemi_editor_fdg_flat_events) fn flat_events(before: flat_hand.FlatHand, s: flat_hand.FlatSample) -> [flat_hand.FlatEvent] {
+	return flat_hand.events(before, s)
+}
+
+@export(nemi_editor_fdg_flat_next) fn flat_next(before: flat_hand.FlatHand, s: flat_hand.FlatSample) -> flat_hand.FlatHand {
+	return flat_hand.next(before, s)
+}
+
+@export(nemi_editor_fdg_own_sidecar) fn own_sidecar(name: str) -> bool {
+	return asset_records.is_own(name)
 }
 
 @export(nemi_editor_fdg_preview_press) fn preview_press(before: preview_view.PreviewHand, p: preview_view.PreviewPress) -> preview_view.PreviewAct {
@@ -1609,6 +1624,8 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_nature" => studio_nature.table()
 		"studio_play" => studio_play.table()
 		"planet_status" => planet_status.table()
+		"human_requests" => human_requests.table()
+		"asset_records" => asset_records.table()
 		"studio_regions" => studio_regions.table()
 		"studio_rules" => studio_rules.table()
 		"studio_objects" => studio_objects.table()

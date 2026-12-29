@@ -117,4 +117,6 @@ void checkImportSetting(std::string_view kind, std::string_view key, const JsonR
                                       {const_cast<int32_t*>(&value.rows.data()->kind), int64_t(value.rows.size() * 4)}));
 }
 
+bool isEditorSidecar(std::string_view name) { return nemi_editor_fdg_own_sidecar(given(name)); }
+
 } // namespace nemi::fledge
