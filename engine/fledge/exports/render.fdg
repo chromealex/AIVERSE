@@ -28,6 +28,7 @@ use gi_tree
 use grain_count
 use grain_rays
 use grain_shapes
+use grass_patch
 use graph
 use graph_plan
 use graph_settings
@@ -54,6 +55,7 @@ use macro_profile
 use macro_relief
 use macro_screen
 use macro_surface
+use meadow
 use mesh_clusters
 use mesh_merge
 use mesh_open
@@ -66,6 +68,7 @@ use motion_capture
 use moving_lamps
 use noise/lattice
 use picture_stones
+use plant_soil
 use pose
 use pose_cut
 use pose_play as plays
@@ -3838,3 +3841,29 @@ value struct CastRay {
 }
 
 @export(nemi_fdg_mirror_read) fn mirror_read(text: str) -> [flat_mirror.FlatMirror]! = flat_mirror.read(json.parse(text)?)
+
+// Patches of grass: grass_patch.fdg for engine/render/fledge/GrassPatch.cpp. `flags`: 1 there is a mask, 2 fire, 4 snow, 8 the wind moves it.
+// The indices of the blades and then those of the ones that burn go to `corners`, which has room for all, and how many to `counts`.
+@export(nemi_fdg_grass_patch) fn grass_patch_of(
+	area: plant_soil.GrassArea, care: plant_soil.PlantCare, key, seed: u64, q: grass_patch.GrassWish, flags: int, tufts: meadow.MeadowRules, numbers: [int],
+	ground: fn(long, long) -> int, allows: fn(long, long) -> bool, fire, snow: fn(long, long) -> int, corners, counts: [int]
+) -> [model_draft.DraftVertex]! {
+	let p = grass_patch.GrassPlaces { ground, allows, fire, snow, masked: flags&1!=0, burns: flags&2!=0, snows: flags&4!=0, sways: flags&8!=0 }
+	let s = grass_patch.stand(area, care, key, seed)
+	let m = len(numbers)>0 ? grass_patch.mixed(s, q, p, tufts, numbers)? : grass_patch.plain(s, q, p)?
+	let n = len(m.corners)
+	for i in 0..n { corners[i] = m.corners[i] }
+	for i in 0..len(m.glowing) { corners[n+i] = m.glowing[i] }
+	counts[0] = n
+	counts[1] = len(m.glowing)
+	return m.points
+}
+@export(nemi_fdg_grass_wish_good) fn grass_wish_good(q: grass_patch.GrassWish) -> bool = grass_patch.good(q)
+@export(nemi_fdg_grass_budget) fn grass_budget(tier: int, q: grass_patch.GrassWish) -> grass_patch.GrassWish = grass_patch.budget(tier, q)
+@export(nemi_fdg_grass_bound) fn grass_bound(segments: int) -> int = grass_patch.blade_bound(segments)
+@export(nemi_fdg_grass_triangles) fn grass_triangles(q: grass_patch.GrassWish, mixed: bool) -> long = grass_patch.triangles(q, mixed)
+@export(nemi_fdg_grass_coarser) fn grass_coarser(q: grass_patch.GrassWish, mixed: bool, maximum, part: int) -> grass_patch.GrassWish {
+	return grass_patch.coarser(q, mixed, maximum, part)
+}
+@export(nemi_fdg_grass_far_pixels) fn grass_far_pixels(mixed: bool, part: int) -> f32 = grass_patch.far_pixels(mixed, part)
+@export(nemi_fdg_grass_buried) fn grass_buried(high: f32, depth: int, sways: bool) -> bool = grass_patch.buries(high, depth, sways)

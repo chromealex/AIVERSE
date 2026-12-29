@@ -8135,6 +8135,56 @@ FL_STATIC_ASSERT(offsetof(FlatMirror, fine) == 56);
 FL_STATIC_ASSERT(offsetof(FlatMirror, far) == 60);
 FL_STATIC_ASSERT(offsetof(FlatMirror, least) == 64);
 FL_STATIC_ASSERT(offsetof(FlatMirror, on) == 68);
+typedef struct GrassArea { int64_t x0; int64_t z0; int64_t x1; int64_t z1; uint32_t blades; uint32_t covered; } GrassArea; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GrassArea) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(GrassArea) == 8);
+FL_STATIC_ASSERT(offsetof(GrassArea, x0) == 0);
+FL_STATIC_ASSERT(offsetof(GrassArea, z0) == 8);
+FL_STATIC_ASSERT(offsetof(GrassArea, x1) == 16);
+FL_STATIC_ASSERT(offsetof(GrassArea, z1) == 24);
+FL_STATIC_ASSERT(offsetof(GrassArea, blades) == 32);
+FL_STATIC_ASSERT(offsetof(GrassArea, covered) == 36);
+typedef struct PlantCare { uint64_t age; uint64_t ripe; uint64_t life; uint32_t light; uint32_t water; uint32_t food; } PlantCare; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PlantCare) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(PlantCare) == 8);
+FL_STATIC_ASSERT(offsetof(PlantCare, age) == 0);
+FL_STATIC_ASSERT(offsetof(PlantCare, ripe) == 8);
+FL_STATIC_ASSERT(offsetof(PlantCare, life) == 16);
+FL_STATIC_ASSERT(offsetof(PlantCare, light) == 24);
+FL_STATIC_ASSERT(offsetof(PlantCare, water) == 28);
+FL_STATIC_ASSERT(offsetof(PlantCare, food) == 32);
+typedef struct GrassWish { int32_t source; int32_t most; int32_t patches; int32_t uploads; int32_t segments; int32_t height; int32_t half_width; int32_t per_tuft; int32_t tuft_radius; int32_t stride; int32_t vary; bool crossed; bool natural; } GrassWish; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GrassWish) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(GrassWish) == 4);
+FL_STATIC_ASSERT(offsetof(GrassWish, source) == 0);
+FL_STATIC_ASSERT(offsetof(GrassWish, most) == 4);
+FL_STATIC_ASSERT(offsetof(GrassWish, patches) == 8);
+FL_STATIC_ASSERT(offsetof(GrassWish, uploads) == 12);
+FL_STATIC_ASSERT(offsetof(GrassWish, segments) == 16);
+FL_STATIC_ASSERT(offsetof(GrassWish, height) == 20);
+FL_STATIC_ASSERT(offsetof(GrassWish, half_width) == 24);
+FL_STATIC_ASSERT(offsetof(GrassWish, per_tuft) == 28);
+FL_STATIC_ASSERT(offsetof(GrassWish, tuft_radius) == 32);
+FL_STATIC_ASSERT(offsetof(GrassWish, stride) == 36);
+FL_STATIC_ASSERT(offsetof(GrassWish, vary) == 40);
+FL_STATIC_ASSERT(offsetof(GrassWish, crossed) == 44);
+FL_STATIC_ASSERT(offsetof(GrassWish, natural) == 45);
+typedef struct MeadowRules { uint64_t seed; int32_t spacing; int32_t radius; int32_t radius_vary; int32_t clumped; int32_t gap; int32_t mix; int32_t centre; int32_t fill; int32_t period; int32_t thin; int32_t tall; int32_t dry; } MeadowRules; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MeadowRules) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(MeadowRules) == 8);
+FL_STATIC_ASSERT(offsetof(MeadowRules, seed) == 0);
+FL_STATIC_ASSERT(offsetof(MeadowRules, spacing) == 8);
+FL_STATIC_ASSERT(offsetof(MeadowRules, radius) == 12);
+FL_STATIC_ASSERT(offsetof(MeadowRules, radius_vary) == 16);
+FL_STATIC_ASSERT(offsetof(MeadowRules, clumped) == 20);
+FL_STATIC_ASSERT(offsetof(MeadowRules, gap) == 24);
+FL_STATIC_ASSERT(offsetof(MeadowRules, mix) == 28);
+FL_STATIC_ASSERT(offsetof(MeadowRules, centre) == 32);
+FL_STATIC_ASSERT(offsetof(MeadowRules, fill) == 36);
+FL_STATIC_ASSERT(offsetof(MeadowRules, period) == 40);
+FL_STATIC_ASSERT(offsetof(MeadowRules, thin) == 44);
+FL_STATIC_ASSERT(offsetof(MeadowRules, tall) == 48);
+FL_STATIC_ASSERT(offsetof(MeadowRules, dry) == 52);
 typedef struct heat_Traits { float capacity; float liquid_capacity; float melts; float latent; float boils; float vapour; float conducts; float liquid_conducts; int32_t stiff; int32_t colour; int32_t liquid_colour; } heat_Traits; /* fields: in the order of the Fledge struct (@c) */
 FL_STATIC_ASSERT(sizeof(heat_Traits) == 44);
 FL_STATIC_ASSERT(FL_ALIGNOF(heat_Traits) == 4);
@@ -11842,15 +11892,6 @@ FL_STATIC_ASSERT(offsetof(PlantLook, size) == 0);
 FL_STATIC_ASSERT(offsetof(PlantLook, leaves) == 4);
 FL_STATIC_ASSERT(offsetof(PlantLook, vigour) == 8);
 FL_STATIC_ASSERT(offsetof(PlantLook, ageing) == 12);
-typedef struct PlantCare { uint64_t age; uint64_t ripe; uint64_t life; uint32_t light; uint32_t water; uint32_t food; } PlantCare; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(PlantCare) == 40);
-FL_STATIC_ASSERT(FL_ALIGNOF(PlantCare) == 8);
-FL_STATIC_ASSERT(offsetof(PlantCare, age) == 0);
-FL_STATIC_ASSERT(offsetof(PlantCare, ripe) == 8);
-FL_STATIC_ASSERT(offsetof(PlantCare, life) == 16);
-FL_STATIC_ASSERT(offsetof(PlantCare, light) == 24);
-FL_STATIC_ASSERT(offsetof(PlantCare, water) == 28);
-FL_STATIC_ASSERT(offsetof(PlantCare, food) == 32);
 typedef struct RootForm { int32_t kind; int32_t radius; int32_t depth; int32_t shows; int32_t falls; int32_t parts; } RootForm; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(RootForm) == 24);
 FL_STATIC_ASSERT(FL_ALIGNOF(RootForm) == 4);
@@ -11889,15 +11930,6 @@ FL_STATIC_ASSERT(sizeof(GrassDraw) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(GrassDraw) == 4);
 FL_STATIC_ASSERT(offsetof(GrassDraw, blades) == 0);
 FL_STATIC_ASSERT(offsetof(GrassDraw, size) == 4);
-typedef struct GrassArea { int64_t x0; int64_t z0; int64_t x1; int64_t z1; uint32_t blades; uint32_t covered; } GrassArea; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(GrassArea) == 40);
-FL_STATIC_ASSERT(FL_ALIGNOF(GrassArea) == 8);
-FL_STATIC_ASSERT(offsetof(GrassArea, x0) == 0);
-FL_STATIC_ASSERT(offsetof(GrassArea, z0) == 8);
-FL_STATIC_ASSERT(offsetof(GrassArea, x1) == 16);
-FL_STATIC_ASSERT(offsetof(GrassArea, z1) == 24);
-FL_STATIC_ASSERT(offsetof(GrassArea, blades) == 32);
-FL_STATIC_ASSERT(offsetof(GrassArea, covered) == 36);
 typedef struct GrassSpot { int64_t x; int64_t z; uint32_t age; uint32_t light; uint32_t size; } GrassSpot; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(GrassSpot) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(GrassSpot) == 8);
@@ -13041,22 +13073,6 @@ FL_STATIC_ASSERT(offsetof(ArchiveFacts, owned) == 76);
 FL_STATIC_ASSERT(offsetof(ArchiveFacts, boxes) == 80);
 FL_STATIC_ASSERT(offsetof(ArchiveFacts, seams) == 84);
 FL_STATIC_ASSERT(offsetof(ArchiveFacts, flat) == 88);
-typedef struct MeadowRules { uint64_t seed; int32_t spacing; int32_t radius; int32_t radius_vary; int32_t clumped; int32_t gap; int32_t mix; int32_t centre; int32_t fill; int32_t period; int32_t thin; int32_t tall; int32_t dry; } MeadowRules; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(MeadowRules) == 56);
-FL_STATIC_ASSERT(FL_ALIGNOF(MeadowRules) == 8);
-FL_STATIC_ASSERT(offsetof(MeadowRules, seed) == 0);
-FL_STATIC_ASSERT(offsetof(MeadowRules, spacing) == 8);
-FL_STATIC_ASSERT(offsetof(MeadowRules, radius) == 12);
-FL_STATIC_ASSERT(offsetof(MeadowRules, radius_vary) == 16);
-FL_STATIC_ASSERT(offsetof(MeadowRules, clumped) == 20);
-FL_STATIC_ASSERT(offsetof(MeadowRules, gap) == 24);
-FL_STATIC_ASSERT(offsetof(MeadowRules, mix) == 28);
-FL_STATIC_ASSERT(offsetof(MeadowRules, centre) == 32);
-FL_STATIC_ASSERT(offsetof(MeadowRules, fill) == 36);
-FL_STATIC_ASSERT(offsetof(MeadowRules, period) == 40);
-FL_STATIC_ASSERT(offsetof(MeadowRules, thin) == 44);
-FL_STATIC_ASSERT(offsetof(MeadowRules, tall) == 48);
-FL_STATIC_ASSERT(offsetof(MeadowRules, dry) == 52);
 typedef struct MeadowField { int32_t kinds; int32_t density; int32_t height; int32_t dry; } MeadowField; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(MeadowField) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(MeadowField) == 4);
@@ -16386,6 +16402,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GrainFace) == FL_ALIGNOF(int64_t));
 typedef struct { FlatMirror *ptr; int64_t len; } fl_arr_FlatMirror;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatMirror) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_long_long__int
+#define FL_TYPE_fl_fn_long_long__int
+typedef struct { int32_t (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_long_long__bool
+#define FL_TYPE_fl_fn_long_long__bool
+typedef struct { bool (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__bool) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_heat_Traits
 #define FL_TYPE_fl_arr_heat_Traits
 typedef struct { heat_Traits *ptr; int64_t len; } fl_arr_heat_Traits;
@@ -17561,11 +17587,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LifeBranch) == FL_ALIGNOF(int64_t));
 typedef struct { TuftForm *ptr; int64_t len; } fl_arr_TuftForm;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TuftForm) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_fn_long_long__int
-#define FL_TYPE_fl_fn_long_long__int
-typedef struct { int32_t (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__int;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__int) == FL_ALIGNOF(void *));
-#endif
 #ifndef FL_TYPE_fl_fn_RockSpot__void
 #define FL_TYPE_fl_fn_RockSpot__void
 typedef struct { void (*fn)(void *ctx, RockSpot); void *ctx; } fl_fn_RockSpot__void;
@@ -17715,11 +17736,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Mountain) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_HorizonCard
 typedef struct { HorizonCard *ptr; int64_t len; } fl_arr_HorizonCard;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_HorizonCard) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_fn_long_long__bool
-#define FL_TYPE_fl_fn_long_long__bool
-typedef struct { bool (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__bool;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__bool) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_arr_HorizonPoint
 #define FL_TYPE_fl_arr_HorizonPoint
@@ -20796,6 +20812,15 @@ FlatSeen nemi_fdg_mirror_seen(mat4 view, FlatCorners q, bool zero);
 float nemi_fdg_mirror_away(vec3 center, vec3 normal, vec3 up, float wide, float tall, vec3 p);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_mirror_read(fl_str text, fl_arr_FlatMirror *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_grass_patch(GrassArea area, PlantCare care, uint64_t key, uint64_t seed, GrassWish q, int32_t flags, MeadowRules tufts, fl_arr_int numbers, fl_fn_long_long__int ground, fl_fn_long_long__bool allows, fl_fn_long_long__int fire, fl_fn_long_long__int snow, fl_arr_int corners, fl_arr_int counts, fl_arr_DraftVertex *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+bool nemi_fdg_grass_wish_good(GrassWish q);
+GrassWish nemi_fdg_grass_budget(int32_t tier, GrassWish q);
+int32_t nemi_fdg_grass_bound(int32_t segments);
+int64_t nemi_fdg_grass_triangles(GrassWish q, bool mixed);
+GrassWish nemi_fdg_grass_coarser(GrassWish q, bool mixed, int32_t maximum, int32_t part);
+float nemi_fdg_grass_far_pixels(bool mixed, int32_t part);
+bool nemi_fdg_grass_buried(float high, int32_t depth, bool sways);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_heat_names(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

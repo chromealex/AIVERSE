@@ -437,9 +437,9 @@ static inline uint8_t f_scan_real_Fix_(S_view_orb_marks_OrbPieces * v0, tn_arr *
 static inline uint8_t f_scan_real_Float_(S_view_orb_marks_OrbPieces * v0, tn_arr * v1, tn_arr * v2, S_view_marks2_MarkCells * v3, S_view_marks2_MarkCells * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, int32_t v8, uint8_t v9, uint8_t v10);
 static inline int32_t f__part_real_Fix__view_orb_marks(S_real_Fix v0, S_real_Fix v1);
 static inline int32_t f__part_real_Float__view_orb_marks(S_real_Float v0, S_real_Float v1);
-struct c_mesh_reduce_614 { int64_t a_299; S_vec3 *o_299; S_vec3 v2; S_vec3 v3; int32_t v4; };
-static void w_mesh_reduce_572(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_614 *c = c_;
+struct c_mesh_reduce_616 { int64_t a_299; S_vec3 *o_299; S_vec3 v2; S_vec3 v3; int32_t v4; };
+static void w_mesh_reduce_574(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_616 *c = c_;
 int64_t a_299 = c->a_299; S_vec3 *o_299 = c->o_299;
 S_vec3 v2 = c->v2;
 S_vec3 v3 = c->v3;
@@ -6916,8 +6916,8 @@ int32_t t_12; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_12), 0)) tn_
 int64_t a_13 = 0, n_13 = tn_range_len(a_13, t_12, 30702305441);
 tn_arr *t_13 = tn_arr_new(n_13, sizeof(S_vec3), 30702305441);
 S_vec3 *o_13 = t_13->p;
-struct c_mesh_reduce_614 c_mesh_reduce_614 = { a_13, o_13, v2, v3, v4 };
-if (tn_par(w_mesh_reduce_572, &c_mesh_reduce_614, sizeof c_mesh_reduce_614, n_13, 92, 0)) {
+struct c_mesh_reduce_616 c_mesh_reduce_616 = { a_13, o_13, v2, v3, v4 };
+if (tn_par(w_mesh_reduce_574, &c_mesh_reduce_616, sizeof c_mesh_reduce_616, n_13, 92, 0)) {
 } else {
 for (int64_t i_13 = 0; i_13 < n_13; i_13++) {
 v5 = a_13 + i_13;
