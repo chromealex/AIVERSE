@@ -1151,6 +1151,25 @@ order of its few calls was only read. An exception of the C++ allocator had its 
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
 
+- `engine/render/Animation.cpp`: `skeleton.fdg`, `anim_play.fdg`
+- `engine/render/Animation.h`: `skeleton.fdg`, `anim_play.fdg`
+- `engine/render/AnimationContacts.cpp`: `anim_rig.fdg`
+- `engine/render/AnimationContacts.h`: `anim_rig.fdg`
+- `engine/render/AnimationController.cpp`: `anim_control.fdg`
+- `engine/render/AnimationController.h`: `anim_control.fdg`
+- `engine/render/AnimationGraph.cpp`: `anim_graph.fdg`, `anim_trial.fdg`
+- `engine/render/AnimationGraph.h`: `anim_graph.fdg`, `anim_trial.fdg`
+- `engine/render/AnimationMotion.cpp`: `anim_search.fdg`
+- `engine/render/AnimationMotion.h`: `anim_search.fdg`
+- `engine/render/AnimationRig.cpp`: `anim_rig.fdg`
+- `engine/render/AnimationRig.h`: `anim_rig.fdg`
+- `engine/render/FullBodyIK.cpp`: `anim_rig.fdg`
+- `engine/render/FullBodyIK.h`: `anim_rig.fdg`
+- `engine/render/ModelClips.cpp`: `clip_sidecar.fdg`, `skeleton.fdg`
+- `engine/render/ModelClips.h`: `clip_sidecar.fdg`, `skeleton.fdg`
+- `engine/render/SurfaceLocomotion.cpp`: `anim_rig.fdg`
+- `engine/render/SurfaceLocomotion.h`: `anim_rig.fdg`
+- `engine/render/graph/GraphExecutionProfile.h`: `anim_graph.fdg`
 - `engine/render/DynamicGiHost.h`: `gi_host.fdg`
 - `engine/render/GiAttention.h`: `gi_queue.fdg`
 - `engine/render/GiChunkedGeometry.h`: `gi_world.fdg`

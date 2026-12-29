@@ -57,7 +57,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S3_Wide product_u32(uin
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S3_Wide op_add(S3_Wide a, S3_Wide b) {
     uint low = a.low + b.low;
-    return S3_Wide{low, a.high + b.high + select(uint(0), uint(1), low < a.low)};
+    return S3_Wide{low, (a.high + b.high) + select(uint(0), uint(1), low < a.low)};
 }
 
 )"),
@@ -78,7 +78,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S3_Wide power(uint k) {
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S3_Wide op_sub(S3_Wide a, S3_Wide b) {
-    return S3_Wide{a.low - b.low, a.high - b.high - select(uint(0), uint(1), a.low < b.low)};
+    return S3_Wide{a.low - b.low, (a.high - b.high) - select(uint(0), uint(1), a.low < b.low)};
 }
 
 )"),
