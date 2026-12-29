@@ -15,7 +15,7 @@ Run:
 - Linux x86-64: the CPU device test, `fledge_gfx_cpu`, `rt_scene_contract`, `splash_boot_steps`; with Mesa lavapipe `vulkan_two_pass_hiz`,
   `fledge_gfx_vulkan`, `vulkan_backend`, `vulkan_texture_table`, `rt_vulkan_accel`, `vulkan_lod_fade`, `rt_gbuffer_vulkan`,
   `rt_reflection_chain_vulkan`, `rt_hit_lighting_vulkan`. On the tree with the shared branch: `vulkan_backend`, `fledge_gfx_vulkan`,
-  `rt_vulkan_accel`. The other Vulkan tests are running.
+  `rt_vulkan_accel`. Later all other Vulkan tests passed too.
 - Not run: real Windows with a real GPU, MSVC. The device test on 11 stops in Wine's own HLSL compiler, with the old C++ as well.
 
 Failures on the way: on Windows with GCC a call into Fledge costs 0.2 microseconds (every variable of a thread is looked up by a function),

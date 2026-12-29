@@ -2,6 +2,7 @@
 // scripts, UI, glTF). "Unused" means no file names the asset (scripts that build paths at runtime
 // are not followed), so the UI calls it "not referenced by name".
 #pragma once
+#include "apps/editor/fledge/StudioTexts.h"
 #include "engine/data/Json.h"
 #include <filesystem>
 #include <cctype>
@@ -98,25 +99,11 @@ inline StudioRecoveryTextScan studioRecoveryTextScan(const std::filesystem::path
 // Every "content/..." name in the texts, plus files a .gltf names by relative uri.
 inline std::set<std::string> studioNamedContent(const std::vector<StudioTextFile>& files) {
     std::set<std::string> named;
-    auto stop = [](char c) { return c == '"' || c == '\'' || c == '`' || c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ')' || c == ',' || c == '\\'; };
     for (const auto& f : files) {
-        for (size_t at = f.text.find("content/"); at != std::string::npos; at = f.text.find("content/", at + 8)) {
-            if (at > 0 && (std::isalnum(static_cast<unsigned char>(f.text[at - 1])) || f.text[at - 1] == '_')) continue;
-            size_t end = at + 8;
-            while (end < f.text.size() && !stop(f.text[end]) && end - at < 600) ++end;
-            named.insert(f.text.substr(at + 8, end - at - 8));
-        }
-        if (f.path.size() > 5 && f.path.compare(f.path.size() - 5, 5, ".gltf") == 0 && f.path.rfind("content/", 0) == 0) {
-            const std::string folder = f.path.substr(8, f.path.rfind('/') == std::string::npos ? 0 : f.path.rfind('/') + 1 - 8);
-            for (size_t at = f.text.find("\"uri\""); at != std::string::npos; at = f.text.find("\"uri\"", at + 5)) {
-                const size_t q1 = f.text.find('"', f.text.find(':', at) + 1);
-                if (q1 == std::string::npos) break;
-                const size_t q2 = f.text.find('"', q1 + 1);
-                if (q2 == std::string::npos) break;
-                const std::string uri = f.text.substr(q1 + 1, q2 - q1 - 1);
-                if (uri.rfind("data:", 0) != 0 && uri.find("..") == std::string::npos) named.insert(folder + uri);
-            }
-        }
+        for (const auto name : fledge::namedAssets(f.text)) named.emplace(name);
+        if (!f.path.starts_with("content/") || !f.path.ends_with(".gltf")) continue;
+        const std::string folder = f.path.substr(8, f.path.rfind('/') + 1 - 8);
+        for (const auto name : fledge::namedBesideModel(f.text)) named.insert(folder + std::string(name));
     }
     return named;
 }
@@ -124,19 +111,12 @@ inline std::set<std::string> studioNamedContent(const std::vector<StudioTextFile
 // Lines that name one asset (content-relative path), at most `limit`.
 inline Json studioAssetMentions(const std::vector<StudioTextFile>& files, const std::string& contentPath, size_t limit = 200) {
     Json out = Json::array();
-    const std::string needle = "content/" + contentPath;
     for (const auto& f : files) {
-        size_t line = 1, lineStart = 0, scanned = 0;
-        for (size_t at = f.text.find(needle); at != std::string::npos && out.size() < limit; at = f.text.find(needle, at + needle.size())) {
-            for (; scanned < at; ++scanned) if (f.text[scanned] == '\n') { ++line; lineStart = scanned + 1; }
-            size_t lineEnd = f.text.find('\n', at);
-            if (lineEnd == std::string::npos) lineEnd = f.text.size();
-            std::string snippet = f.text.substr(lineStart, std::min<size_t>(lineEnd - lineStart, 220));
-            const size_t first = snippet.find_first_not_of(" \t");
+        for (const auto& mention : fledge::assetMentions(f.text, "content/" + contentPath, limit - out.size())) {
             Json row = Json::object();
             row.set("file", Json::string(f.path));
-            row.set("line", Json::number(int64_t(line)));
-            row.set("text", Json::string(first == std::string::npos ? std::string() : snippet.substr(first)));
+            row.set("line", Json::number(int64_t(mention.line)));
+            row.set("text", Json::string(std::string(mention.shown)));
             out.push(std::move(row));
         }
     }

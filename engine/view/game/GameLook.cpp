@@ -232,7 +232,8 @@ void GameView::buildLook(gfx::Device& dev, const UnitType& t, TypeLook& L) {
                     ", matched " + std::to_string(report.mappedNodes) +
                     ", unbound " + std::to_string(report.unboundNodes) + ")");
             }
-            for (int k = 0; k < kAnimCount; ++k) { lc.clips[k] = L.models[0].clips[k]; lc.hasClip[k] = L.models[0].hasClip[k]; }
+            std::copy(std::begin(L.models[0].clips), std::end(L.models[0].clips), lc.clips);
+            lc.clipNumbers = L.models[0].clipNumbers; lc.clipEvents = L.models[0].clipEvents;
             procedural(lc, v);
             configureExtras(dev, t, v, lc);
             lc.attach.clear(); lc.fx.clear(); lc.legs.clear(); lc.additive.clear(); // far away: no sockets, effects, IK
@@ -1324,9 +1325,9 @@ void GameView::finishChoice(const UnitType& t, ModelChoice& c) {
     bool skinned = false;
     for (const auto& n : c.model->nodes) skinned |= n.skin >= 0 && n.mesh >= 0;
     bool anyClip = false, nodeProcs = false, overlays = false;
-    for (bool h : c.hasClip) anyClip |= h;
+    for (const ClipSpec& s : c.clips) anyClip |= s.clips > 0;
     for (auto& p : c.procs) nodeProcs |= p.node >= 0;
-    for (int k = 0; k < kAnimCount; ++k) overlays |= c.hasClip[k] && c.clips[k].layer > 0 && c.clips[k].mask >= 0;
+    for (int k = 0; k < kAnimCount; ++k) overlays |= c.hasClip(k) && c.clips[k].layer > 0 && c.clips[k].mask >= 0;
     // Baked skinning draws crowds instanced; per-object bone edits (masked overlays, node
     // modifiers, additive clips, IK) need the CPU palette path.
     const std::string mode = t.view.getStr("skinning", "auto");

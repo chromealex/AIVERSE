@@ -392,10 +392,10 @@ value struct MeadowArea {
 // A blade for each number.
 fn blades(r: MeadowRules, kinds: [MeadowKind], a: MeadowArea, numbers: [u64], out: [MeadowBlade]) {
 	let some = a.x1>a.x0&&a.z1>a.z0
-	for i in 0..len(numbers) { out[i] = some ? _blade(r, kinds, a, numbers[i]) : _nowhere() }
+	for i in 0..len(numbers) { out[i] = some ? blade(r, kinds, a, numbers[i]) : _nowhere() }
 }
 
-fn _blade(r: MeadowRules, kinds: [MeadowKind], a: MeadowArea, h: u64) -> MeadowBlade {
+fn blade(r: MeadowRules, kinds: [MeadowKind], a: MeadowArea, h: u64) -> MeadowBlade {
 	let ux = a.x0+long((h>>13)%u64(a.x1-a.x0))
 	let uz = a.z0+long((h>>35)%u64(a.z1-a.z0))
 	let g = trees.mix(h^0x626c6164)
@@ -451,7 +451,7 @@ test "kinds and meadows are sound" {
 	assert wrong(plain())==-1&&len(kind("bamboo"))==0
 	for n in kinds() { assert len(kind(n))==NUMBERS&&wrong(kind(n))==-1 }
 	for n in meadows() {
-		let m = meadow(n) ?? Meadow { names: ["?"], numbers: [], rules: rules() }
+		let m = meadow(n)??Meadow { names: ["?"], numbers: [], rules: rules() }
 		assert len(m.numbers)==NUMBERS*len(m.names)&&good_rules(m.rules)==0
 	}
 }

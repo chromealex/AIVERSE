@@ -1,0 +1,224 @@
+// Compute programs, their bindings, and tables of textures that a program picks from.
+use metal/api as m
+use metal/buffers
+use metal/state as s
+use metal/textures
+use metal/timing
+use objc
+
+const MOST_TABLE = 16384
+const GROUP: long = 64 // threads of a group
+const UNIFORMS_SLOT = 8
+const SMALL: long = 4096 // most bytes of uniforms
+
+fn _fault(d: s.Device, why: str) -> bool {
+	d.host.fault(why)
+	return false
+}
+
+fn _has(d: s.Device, id: int) -> bool { return id>0&&id<=len(d.computes)&&d.computes[id-1].live }
+
+fn no_tables(d: s.Device) -> str {
+	return !d.tier2 ? "Metal argument buffers tier 2 unavailable" : !d.resource_ids ? "Metal resource IDs need macOS 13 / iOS 16" : ""
+}
+
+fn create(d: s.Device, text: str, table: int) -> int {
+	let options = objc.new("MTLCompileOptions")
+	if d.math_mode { m.set_math_mode(options, m.MATH_SAFE) } else { m.set_fast_math(options, false) }
+	let e = s.no_error(d)
+	let library = m.new_library(d.device, objc.nsstr(text), options, e)
+	if objc.is_nil(library) {
+		_fault(d, s.error_text(e, "?"))
+		return 0
+	}
+	let program = m.new_function(library, objc.nsstr("cs_main"))
+	if objc.is_nil(program) {
+		_fault(d, "compute entry cs_main is missing")
+		return 0
+	}
+	s.no_error(d)
+	let state = m.new_compute_state(d.device, program, e)
+	if objc.is_nil(state)||m.max_threads(state)<GROUP {
+		_fault(d, s.error_text(e, "compute group size unsupported"))
+		return 0
+	}
+	if table!=0&&(no_tables(d)!=""||table>MOST_TABLE) {
+		_fault(d, "Metal: compute texture table needs tier-2 argument buffers")
+		return 0
+	}
+	let made = s.Compute { live: true, state, table }
+	if len(d.free_computes)>0 {
+		let id = pop(d.free_computes)
+		d.computes[id-1] = made
+		return id
+	}
+	push(d.computes, made)
+	return len(d.computes)
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !_has(d, id) { return }
+	d.computes[id-1].live = false
+	d.computes[id-1].state = objc.nil()
+	push(d.free_computes, id)
+}
+
+fn _dispatched(d: s.Device, ok: bool) -> bool {
+	s.show(d, s.SEEN_DISPATCHED, s.shown(ok))
+	return ok
+}
+
+fn begin(d: s.Device, id: int) -> bool {
+	_dispatched(d, false)
+	if !s.between(d)||!_has(d, id) { return false }
+	d.compute = id
+	d.compute_table = 0
+	d.computing = timing.compute_encoder(d)
+	if objc.is_nil(d.computing) { return false }
+	m.set_compute_state(d.computing, d.computes[id-1].state)
+	d.in_compute = true
+	s.show(d, s.SEEN_COMPUTING, 1)
+	return true
+}
+
+fn end(d: s.Device) {
+	d.compute = 0
+	d.compute_table = 0
+	if !d.in_compute { return }
+	m.end_encoding(d.computing)
+	d.computing = objc.nil()
+	d.in_compute = false
+	s.show(d, s.SEEN_COMPUTING, 0)
+}
+
+fn set_buffer(d: s.Device, slot, id: int) {
+	if d.in_compute&&buffers.has(d, id) { m.set_buffer(d.computing, buffers.current(d, d.buffers[id-1]), 0, slot) }
+}
+
+fn set_texture(d: s.Device, slot, id: int) {
+	if d.in_compute&&slot>=0&&slot<16&&textures.has(d, id) { m.set_compute_texture(d.computing, d.textures[id-1].tex, slot) }
+}
+
+fn set_image(d: s.Device, slot, id: int) -> bool {
+	if !d.in_compute||slot<0||slot>=16 {
+		return _fault(d, "Metal: a writable texture requires an active compute encoder and slot 0..15")
+	}
+	let wrong = "Metal: texture was not created for supported compute writes"
+	if !textures.has(d, id) { return _fault(d, wrong) }
+	let t = d.textures[id-1]
+	if !t.storage||t.samples>1||!textures.supports_storage(t.format, t.dimension) { return _fault(d, wrong) }
+	m.set_compute_texture(d.computing, t.tex, slot)
+	return true
+}
+
+fn set_uniforms(d: s.Device, data: ptr, size: long) {
+	if d.in_compute&&size<=SMALL { m.set_bytes(d.computing, data, size, UNIFORMS_SLOT) }
+}
+
+fn _barrier(d: s.Device) { m.barrier(d.computing, m.BARRIER_BUFFERS|m.BARRIER_TEXTURES) }
+
+fn dispatch(d: s.Device, x, y: long) -> bool {
+	_dispatched(d, false)
+	if !d.in_compute||x<1||y<1 { return false }
+	if d.computes[d.compute-1].table!=0&&d.compute_table==0 {
+		return _fault(d, "Metal: compute pipeline declares a texture table but none is bound")
+	}
+	m.dispatch(d.computing, (x+GROUP-1)/GROUP, y, 1, GROUP, 1, 1)
+	_barrier(d)
+	return _dispatched(d, true)
+}
+
+fn dispatch_gpu(d: s.Device, id: int, at: long) -> bool {
+	_dispatched(d, false)
+	if !d.in_compute||!buffers.has(d, id)||at&3!=0||at<0||!d.healthy { return false }
+	let b = d.buffers[id-1]
+	if b.kind!=s.STORAGE||at>b.size-12 { return false }
+	m.dispatch_indirect(d.computing, buffers.current(d, b), at, GROUP, 1, 1)
+	_barrier(d)
+	return _dispatched(d, true)
+}
+
+// Buffers that a program reaches by address: they must be named, else the GPU may not have them. uint32 ids.
+fn use_buffers(d: s.Device, ids: ptr, count: int) -> bool {
+	if !d.in_compute { return false }
+	for i in 0..count {
+		let id = m.get_int(ids, i)
+		if buffers.has(d, id) { m.use_resource(d.computing, buffers.current(d, d.buffers[id-1]), m.READS) }
+	}
+	return true
+}
+
+// ---- tables
+
+fn _table(d: s.Device, id: int) -> bool { return id>0&&id<=len(d.tables)&&d.tables[id-1].live }
+
+fn create_table(d: s.Device, capacity: int, label: str) -> int {
+	let why = no_tables(d)
+	if why!=""||capacity<1||capacity>MOST_TABLE {
+		_fault(d, why!="" ? why : "Metal: texture table capacity exceeds limit")
+		return 0
+	}
+	let size = long(capacity)*8 // MTLResourceID
+	let buffer = s.new_shared(d, size)
+	if objc.is_nil(buffer) {
+		_fault(d, "Metal: texture table buffer allocation failed")
+		return 0
+	}
+	m.fill(m.contents(buffer), 0, size)
+	if label!="" { m.set_label(buffer, objc.nsstr(label)) }
+	let made = s.Table { live: true, buffer, textures: array(capacity, objc.nil()), capacity }
+	if len(d.free_tables)>0 {
+		let id = pop(d.free_tables)
+		d.tables[id-1] = made
+		return id
+	}
+	push(d.tables, made)
+	return len(d.tables)
+}
+
+// `ids`: uint32 textures, 0 empties the place.
+fn write_table(d: s.Device, id, first, count: int, ids: ptr) -> bool {
+	if !_table(d, id)||first<0||count<0||first>d.tables[id-1].capacity-count||count>0&&m.is_null(ids) {
+		return _fault(d, "Metal: invalid texture table write")
+	}
+	let t = d.tables[id-1]
+	let to = m.contents(t.buffer)
+	for i in 0..count {
+		let one = m.get_int(ids, i)
+		if one==0 {
+			t.textures[first+i] = objc.nil()
+			m.put(to, first+i, 0)
+			continue
+		}
+		if !textures.has(d, one)||d.textures[one-1].dimension!=s.D2 { return _fault(d, "Metal: texture table entries must be 2D textures") }
+		let x = d.textures[one-1]
+		// Programs sample them as texture2d<float>: another type would read anything.
+		if x.format==s.DEPTH||x.samples!=1 { return _fault(d, "Metal: texture table entries must be single-sample colour textures") }
+		t.textures[first+i] = x.tex
+		m.put(to, first+i, m.resource_id(x.tex))
+	}
+	return true
+}
+
+fn destroy_table(d: s.Device, id: int) {
+	if !_table(d, id) { return }
+	if d.compute_table==id { d.compute_table = 0 }
+	let t = d.tables[id-1]
+	t.live = false
+	t.buffer = objc.nil()
+	t.textures = []
+	push(d.free_tables, id)
+}
+
+fn bind_table(d: s.Device, id: int) -> bool {
+	if !d.in_compute||!_table(d, id)||d.computes[d.compute-1].table!=d.tables[id-1].capacity {
+		return _fault(d, "Metal: texture table requires an active compute pipeline with the same capacity")
+	}
+	let t = d.tables[id-1]
+	m.set_buffer(d.computing, t.buffer, 0, s.TABLE_SLOT)
+	for x in t.textures {
+		if !objc.is_nil(x) { m.use_resource(d.computing, x, m.READS) }
+	}
+	d.compute_table = id
+	return true
+}

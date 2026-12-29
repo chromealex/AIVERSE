@@ -12,6 +12,7 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | OpenGL: GLES 3, WebGL 2 and desktop OpenGL 3.3: resources, programs and their builds, draws, compute, reads, times | `engine/gfx/gl/fledge/opengl/*.fdg` over `gl` of Fledge | C++ of `engine/gfx/gl/{GfxGL.cpp,GlesComputeRuntime.h}` |
 | Streaming of textures and pages: what waits, budgets of a frame, files that threads read, prefetching; pictures to draw into and what the GPU asks for | `engine/fledge/{texture_stream,texture_levels,texture_layout,page_stream,page_files,page_loader,page_places,stream_object,page_feedback,feedback_object,gpu_targets}.fdg` | C++ in `engine/gfx/{TextureStreaming,TextureResidentStreamer,RenderTargetSet}.h` and `VirtualTexture{Streamer,FileStreamer,DiskQueue,FeedbackPass,FeedbackRuntime,PrefetchAdapter}.h` |
 | WebGPU for the web build: device, pack of WGSL shaders, resources, pipelines, draws, compute, reads, times | `engine/gfx/webgpu/fledge/web/*.fdg` over `webgpu` of Fledge, `engine/fledge/wgsl_pack.fdg` | C++ of `engine/gfx/webgpu/{GfxWebGPU.cpp,WgslPack.h}` |
+| Metal device: window, buffers, textures, pipelines, draws, indirect draws from the CPU and the GPU, mesh shaders, compute, ray tracing, reads, times | `engine/gfx/metal/fledge/metal/*.fdg` over `objc` of Fledge | `engine/gfx/metal/GfxMetal.mm`, `MetalRayTracing.h` |
 | Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
 | Where algorithms run, on the CPU or the GPU: budgets, switches, averages of the profiler | `engine/fledge/compute_policy.fdg` | C++ in `engine/compute/{ComputePolicy,ComputeProfile,ComputeRuntime}.h` |
 | What the users of one device share: memory that is waited for, work in the background and for a picture, GPU times for each client | `engine/fledge/{gpu_budget,gpu_times}.fdg` | C++ of `engine/gfx/{GpuAllocationBudget,GpuBackgroundWorkBudget,GpuPresentationWorkBudget,GpuTimingRouter}.h` |
@@ -23,7 +24,9 @@ opens the device and gives back a function; every operation goes through it with
 `gfx::Device` for callers in C++ and goes when they do. Direct3D (`nemi_d3d_fdg`, `Direct3DDevice.cpp`) and the CPU backend
 (`nemi_cpu_fdg`, `CpuDevice.cpp`) are made the same way, and so is OpenGL (`nemi_gl_fdg`, `OpenGLDevice.cpp`, CMake target `nemi_gfx_gl`),
 which also exists for 32 bits and WebAssembly, and WebGPU (`nemi_webgpu_fdg`,
-`WebGPUDevice.cpp`, target `nemi_gfx_webgpu`), which exists only for WebAssembly. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
+`WebGPUDevice.cpp`, target `nemi_gfx_webgpu`), which exists only for WebAssembly. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory.
+Metal (`nemi_metal_fdg`, `MetalDevice.mm`) sends its messages with `metal/api.c`, which `bind.py` makes from `messages.txt`: a call of
+`objc_msgSend` with fixed types for each message. `MetalDevice.mm` keeps the packed shaders (`MetalShaderAssets.h`). It writes pipelines, textures, uniforms, buffers and draws into a list and sends
 that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them.
 `shaders.fdg` is a function for the whole program, as programs are compiled by threads: what these share is memory of C behind a mutex.
 
@@ -40,7 +43,8 @@ Vulkan) have every operation of `gfx::Device` under its name. What an operation 
 - What a pass sets and draws (viewport, scissor, pipeline, buffers, textures, uniforms, draws) goes straight into the list of the backend
   (`gpu_list.fdg`), without a call of C++. A backend gives its list with `Device::commandList()` and says with bits which commands may go
   there; for all others, and when the list is full, the door calls the device. The layout of the list stands in `Commands.h` and in
-  `gpu_list.fdg`: change both. Vulkan and Direct3D give theirs; Direct3D keeps indexed draws, as it looks at their instances first.
+  `gpu_list.fdg`: change both. Vulkan, Direct3D and Metal give theirs; Direct3D keeps
+  indexed draws, as it looks at their instances first, and Metal uniforms, of which it keeps an address.
 
 ## Measurements and differences
 
@@ -92,6 +96,18 @@ for Windows looks up every variable of a thread with a function, so sets, draws 
 | The same and a draw | | | 41000 | 18800 |
 | Empty frame | 600 | 700 | 700 | 800 |
 | Read of 1024x1024, ms | 3.7 | 2.3 | | |
+
+Metal, nanoseconds of the CPU per operation with a pretended Metal that does nothing, on an x64 Linux machine. The old C++ does not build
+there; both are to be compared on a Mac:
+
+| Operation | Fledge |
+| --- | --- |
+| Draw | 9.8 |
+| Draw with new uniforms of 256 bytes | 27 |
+| Draw with another pipeline, two textures and two sets of uniforms | 68 |
+| `updateBuffer` of 64 bytes | 6 |
+| Empty frame | 162 |
+| Pass on another target | 160 |
 
 Backend without a GPU, one core of an x64 Linux machine:
 
@@ -169,6 +185,7 @@ A call through the door costs 4 ns more than a virtual call in C++. A backend ne
 - Virtual textures: the results are the same, bit for bit, on random work (`tests/fledge/virtual_pages.cpp` has the hashes of the C++).
 - Direct3D and the CPU backend: pictures and texts of errors are the same, bit for bit, on random frames (`tests/render/direct3d_random.cpp`
   and `tests/fledge/gfx_cpu.cpp` have the hashes of the C++). A texture, pipeline or render state that is set already is not set again.
+- Metal: `tests/fledge/gfx_metal.cpp` reads pictures and buffers back from the GPU. A run of it needs a Mac.
 - Direct3D is in Fledge for 64-bit Windows only, as `com` is; there is no build of the engine for 32-bit Windows.
 
 - OpenGL: the 29 checks of GLES in the build give the same answers and pictures as with the C++. WebGL maps no buffers, so

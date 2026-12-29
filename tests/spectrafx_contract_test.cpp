@@ -2,6 +2,7 @@
 // no RHI device, editor, network, or GPU requirements.
 #include "apps/client/ClientFxEvents.h"
 #include "apps/client/NoticeEvents.h"
+#include "engine/render/shaders/generated/particle_crystals.h"
 #include "engine/fx/SpectraFxGraphCollector.h"
 #include "engine/fx/SpectraSceneCollision.h"
 #include <cmath>

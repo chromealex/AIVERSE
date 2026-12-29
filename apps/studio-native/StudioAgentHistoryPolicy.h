@@ -30,7 +30,7 @@ inline const char* studioAgentHistoryPolicy(const std::string& op){
     static const std::set<std::string> map={
         "mechanic_set",
         "transmute_set","map_set","map_area","map_heightfield","map_resize","map_mirror","terrain_paint","terrain_level",
-        "field_paint","region_name","region_paint","entity_place","entity_update","entity_delete",
+        "field_paint","resource_paint","region_name","region_paint","entity_place","entity_update","entity_delete",
         "road_toggle","player_set","player_remove","planet_forest_set","planet_forest_plant","planet_forest_move","planet_forest_remove"
     };
     static const std::set<std::string> project={"rules_set","rules_merge","rules_delete","set_manifest","web_graphics","gpu_preference"};
