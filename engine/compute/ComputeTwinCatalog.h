@@ -368,7 +368,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("gameplay.resonance_host", "gameplay", "libraries/include/nemilib/world/ResonanceHost.h", "", Exempt) \
     X("gameplay.resonance_links", "gameplay", "engine/world/ResonanceLinks.h", "", Exempt) \
     X("gameplay.umbra_arbitration", "gameplay", "engine/mechanics/UmbraSupport.h", "", Exempt) \
-    X("anatomy.damage_policy", "anatomy", "libraries/include/nemilib/mechanics/anatomy/AnatomyDamagePolicy.h", "", Exempt) \
+    X("anatomy.damage_policy", "anatomy", "engine/mechanics/fledge/Anatomy.h", "", Exempt) \
     X("anatomy.spatial_index", "anatomy", "libraries/include/nemilib/mechanics/anatomy/AnatomySpatialIndex.h", "", Exempt)
 
 struct TwinInfo {

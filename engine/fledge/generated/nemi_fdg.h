@@ -8101,6 +8101,141 @@ FL_STATIC_ASSERT(offsetof(BuildingLift, target) == 52);
 FL_STATIC_ASSERT(offsetof(BuildingLift, elapsed) == 56);
 FL_STATIC_ASSERT(offsetof(BuildingLift, passengers) == 60);
 FL_STATIC_ASSERT(offsetof(BuildingLift, moved) == 64);
+typedef struct AnatomyLaws { int64_t id; int64_t version; int32_t zones; int32_t disarm; int32_t fragments; int32_t gibs; int32_t wounds; int32_t crawl_slot; int32_t crawl_at; int32_t fall_slot; int32_t fall_drop; int32_t disarm_at; int32_t stagger_at; int32_t sever_scale; int32_t gib_scale; int32_t wound_scale; int32_t chunks; bool severs; bool gibs_allowed; bool exits; bool cavities; } AnatomyLaws; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyLaws) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyLaws) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, id) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, version) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, zones) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, disarm) == 20);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, fragments) == 24);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, gibs) == 28);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, wounds) == 32);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, crawl_slot) == 36);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, crawl_at) == 40);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, fall_slot) == 44);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, fall_drop) == 48);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, disarm_at) == 52);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, stagger_at) == 56);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, sever_scale) == 60);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, gib_scale) == 64);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, wound_scale) == 68);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, chunks) == 72);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, severs) == 76);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, gibs_allowed) == 77);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, exits) == 78);
+FL_STATIC_ASSERT(offsetof(AnatomyLaws, cavities) == 79);
+typedef struct AnatomyVec { Fix x; Fix y; Fix z; } AnatomyVec; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyVec) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyVec) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyVec, x) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyVec, y) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyVec, z) == 16);
+typedef struct AnatomyZone { int64_t key; int64_t id; int64_t parent; int64_t cut_wound; int64_t fracture_wound; int64_t sever_wound; AnatomyVec axis; int32_t stump; int32_t mass; int32_t body_scale; int32_t fracture_at; int32_t sever_at; int32_t gib_times; int32_t cut_cos; int32_t sever_bonus; int32_t shape; int32_t role; int32_t style; int32_t cap_tag; int32_t first; int32_t layers; int32_t first_part; int32_t parts; bool vital; bool severable; bool gibable; bool regrows; } AnatomyZone; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyZone) == 144);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyZone) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, key) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, id) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, parent) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, cut_wound) == 24);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, fracture_wound) == 32);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, sever_wound) == 40);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, axis) == 48);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, stump) == 72);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, mass) == 76);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, body_scale) == 80);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, fracture_at) == 84);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, sever_at) == 88);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, gib_times) == 92);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, cut_cos) == 96);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, sever_bonus) == 100);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, shape) == 104);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, role) == 108);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, style) == 112);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, cap_tag) == 116);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, first) == 120);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, layers) == 124);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, first_part) == 128);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, parts) == 132);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, vital) == 136);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, severable) == 137);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, gibable) == 138);
+FL_STATIC_ASSERT(offsetof(AnatomyZone, regrows) == 139);
+typedef struct AnatomyAbility { int32_t slot; int32_t whole; int32_t broken; int32_t gone; } AnatomyAbility; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AnatomyAbility) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyAbility) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyAbility, slot) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyAbility, whole) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyAbility, broken) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyAbility, gone) == 12);
+typedef struct AnatomyZoneNow { int64_t key; int32_t trauma; int32_t count; int32_t exposed; bool off; bool gibbed; bool broken; } AnatomyZoneNow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyZoneNow) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyZoneNow) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyZoneNow, key) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyZoneNow, trauma) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyZoneNow, count) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomyZoneNow, exposed) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyZoneNow, off) == 20);
+FL_STATIC_ASSERT(offsetof(AnatomyZoneNow, gibbed) == 21);
+FL_STATIC_ASSERT(offsetof(AnatomyZoneNow, broken) == 22);
+typedef struct AnatomyPiece { uint64_t id; int64_t zone; uint32_t tick; bool gib; } AnatomyPiece; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AnatomyPiece) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyPiece) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyPiece, id) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyPiece, zone) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyPiece, tick) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyPiece, gib) == 20);
+typedef struct AnatomyWound { uint64_t id; int64_t zone; AnatomyVec at; AnatomyVec normal; AnatomyVec out; uint32_t tick; int32_t radius; int32_t depth; int32_t weight; uint8_t kind; uint8_t harm; uint8_t layer; bool leaves; } AnatomyWound; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyWound) == 112);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyWound) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, id) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, zone) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, at) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, normal) == 40);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, out) == 64);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, tick) == 88);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, radius) == 92);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, depth) == 96);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, weight) == 100);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, kind) == 104);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, harm) == 105);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, layer) == 106);
+FL_STATIC_ASSERT(offsetof(AnatomyWound, leaves) == 107);
+typedef struct AnatomyHit { int64_t zone; AnatomyVec at; AnatomyVec way; AnatomyVec cut; int32_t amount; int32_t push; int32_t trauma; int32_t caliber; uint8_t harm; } AnatomyHit; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyHit) == 104);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyHit) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, zone) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, at) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, way) == 32);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, cut) == 56);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, amount) == 80);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, push) == 84);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, trauma) == 88);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, caliber) == 92);
+FL_STATIC_ASSERT(offsetof(AnatomyHit, harm) == 96);
+typedef struct AnatomyFix { uint8_t kind; int64_t zone; int32_t layer; int32_t amount; } AnatomyFix; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AnatomyFix) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyFix) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyFix, kind) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyFix, zone) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyFix, layer) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyFix, amount) == 20);
+typedef struct AnatomyShot { int32_t power; int32_t most; int32_t loss; int32_t push; uint8_t harm; } AnatomyShot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyShot) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyShot) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, power) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, most) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, loss) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, push) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, harm) == 16);
+typedef struct AnatomyBasis { int64_t zone; AnatomyVec right; AnatomyVec up; AnatomyVec forward; bool given; } AnatomyBasis; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyBasis) == 88);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyBasis) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyBasis, zone) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyBasis, right) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyBasis, up) == 32);
+FL_STATIC_ASSERT(offsetof(AnatomyBasis, forward) == 56);
+FL_STATIC_ASSERT(offsetof(AnatomyBasis, given) == 80);
 typedef struct fx_table_Turn { vectors_Vec x; vectors_Vec y; vectors_Vec z; } fx_table_Turn; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(fx_table_Turn) == 36);
 FL_STATIC_ASSERT(FL_ALIGNOF(fx_table_Turn) == 4);
@@ -13756,6 +13891,46 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_int_int__void) == FL_ALIGNOF(void *));
 typedef struct { BuildingLift *ptr; int64_t len; } fl_arr_BuildingLift;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BuildingLift) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_AnatomyZone
+#define FL_TYPE_fl_arr_AnatomyZone
+typedef struct { AnatomyZone *ptr; int64_t len; } fl_arr_AnatomyZone;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyZone) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AnatomyAbility
+#define FL_TYPE_fl_arr_AnatomyAbility
+typedef struct { AnatomyAbility *ptr; int64_t len; } fl_arr_AnatomyAbility;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyAbility) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AnatomyZoneNow
+#define FL_TYPE_fl_arr_AnatomyZoneNow
+typedef struct { AnatomyZoneNow *ptr; int64_t len; } fl_arr_AnatomyZoneNow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyZoneNow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AnatomyPiece
+#define FL_TYPE_fl_arr_AnatomyPiece
+typedef struct { AnatomyPiece *ptr; int64_t len; } fl_arr_AnatomyPiece;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyPiece) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AnatomyWound
+#define FL_TYPE_fl_arr_AnatomyWound
+typedef struct { AnatomyWound *ptr; int64_t len; } fl_arr_AnatomyWound;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyWound) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AnatomyHit
+#define FL_TYPE_fl_arr_AnatomyHit
+typedef struct { AnatomyHit *ptr; int64_t len; } fl_arr_AnatomyHit;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyHit) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AnatomyFix
+#define FL_TYPE_fl_arr_AnatomyFix
+typedef struct { AnatomyFix *ptr; int64_t len; } fl_arr_AnatomyFix;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyFix) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AnatomyBasis
+#define FL_TYPE_fl_arr_AnatomyBasis
+typedef struct { AnatomyBasis *ptr; int64_t len; } fl_arr_AnatomyBasis;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyBasis) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Emitter
 #define FL_TYPE_fl_arr_Emitter
 typedef struct { Emitter *ptr; int64_t len; } fl_arr_Emitter;
@@ -17738,6 +17913,21 @@ fl_str nemi_fdg_lift_wrong(fl_arr_long floors, float x0, float z0, float x1, flo
 float nemi_fdg_lift_opening(int32_t phase, int32_t elapsed);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_building_route(fl_arr_str rooms, fl_arr_str ids, fl_arr_str from, fl_arr_str to, fl_arr_int kinds, fl_str start, fl_str goal, bool stairs, bool elevators, bool need_lift, fl_arr_int lifts, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_anatomy_fault(AnatomyLaws laws, fl_arr_AnatomyZone zones, fl_arr_int layers, fl_arr_AnatomyAbility parts, fl_arr_int disarm, fl_arr_Fix shapes, fl_arr_long head, int32_t now_count, fl_arr_AnatomyZoneNow now, fl_arr_int left, fl_arr_AnatomyPiece pieces, fl_arr_AnatomyWound hurt, int32_t what);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_anatomy_step(AnatomyLaws laws, fl_arr_AnatomyZone zones, fl_arr_int layers, fl_arr_AnatomyAbility parts, fl_arr_int disarm, fl_arr_Fix shapes, fl_arr_long head, int32_t now_count, fl_arr_AnatomyZoneNow now, fl_arr_int left, fl_arr_AnatomyPiece pieces, fl_arr_AnatomyWound hurt, int64_t tick, fl_arr_AnatomyHit hits, fl_arr_AnatomyFix repairs);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_AnatomyHit nemi_fdg_anatomy_shot(AnatomyLaws laws, fl_arr_AnatomyZone zones, fl_arr_int layers, fl_arr_AnatomyAbility parts, fl_arr_int disarm, fl_arr_Fix shapes, fl_arr_long head, int32_t now_count, fl_arr_AnatomyZoneNow now, fl_arr_int left, fl_arr_AnatomyPiece pieces, fl_arr_AnatomyWound hurt, fl_arr_Fix stand, fl_arr_Fix way, AnatomyShot shot, fl_arr_AnatomyBasis bases, fl_arr_int ok);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_AnatomyHit nemi_fdg_anatomy_blast(AnatomyLaws laws, fl_arr_AnatomyZone zones, fl_arr_int layers, fl_arr_AnatomyAbility parts, fl_arr_int disarm, fl_arr_Fix shapes, fl_arr_long head, int32_t now_count, fl_arr_AnatomyZoneNow now, fl_arr_int left, fl_arr_AnatomyPiece pieces, fl_arr_AnatomyWound hurt, fl_arr_Fix stand, fl_arr_Fix ball, int32_t harm, int32_t power, int32_t push_most, fl_arr_AnatomyBasis bases, fl_arr_int ok);
+bool nemi_fdg_anatomy_bounds(AnatomyLaws laws, fl_arr_AnatomyZone zones, fl_arr_int layers, fl_arr_AnatomyAbility parts, fl_arr_int disarm, fl_arr_Fix shapes, fl_arr_long head, int32_t now_count, fl_arr_AnatomyZoneNow now, fl_arr_int left, fl_arr_AnatomyPiece pieces, fl_arr_AnatomyWound hurt, fl_arr_Fix stand, fl_arr_AnatomyBasis bases, fl_arr_long corners);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_anatomy_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_str path, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+void nemi_fdg_anatomy_layer(int32_t sort, int32_t id, int32_t strength, int32_t tag, fl_arr_int layer);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_anatomy_wounds(fl_arr_long zones, fl_arr_long severed, fl_arr_long broken, fl_arr_long cues);
+int32_t nemi_fdg_anatomy_along(fl_arr_Fix a, fl_arr_Fix b);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
