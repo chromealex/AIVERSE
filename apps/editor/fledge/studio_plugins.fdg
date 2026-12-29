@@ -1,5 +1,5 @@
 // Plugins of Studio: what the packages in the plugin folder say about themselves, which of them may run and in what order, and their
-// windows. The host, apps/editor/core/StudioPlugin.cpp, reads the folder, checks the bytes of files and loads native code. Each function
+// windows. plugin_files.fdg reads the folder and checks the bytes of files; the host, apps/editor/core/StudioPlugin.cpp, loads native code. Each function
 // gets what it needs as one object:
 //   found    folders with the name of a plugin: {"id", "link": is it a link, "plugin", "panel"}, the last two are the text of plugin.json
 //            and panel.json, {"error"} for one that cannot be read, nothing without the file
@@ -15,7 +15,7 @@ const _ABI = "aiverse-studio-plugin-1"
 // Two layouts from before that one: the first has a window of its own, the second adds to windows of Studio.
 const _ABI_WINDOW = "aiverse-studio-1"
 const _ABI_MEDICAL = "aiverse-medical-1"
-const _DISABLED = "Disabled in Plugin Manager."
+const DISABLED = "Disabled in Plugin Manager."
 
 fn _put_text(to: data.Node, key, value: str) { data.put(to, key, data.text_of(value)) }
 
@@ -36,7 +36,7 @@ fn _is(kind: int, name: str) -> bool = names.is_name(kind, data.bytes_of(name))
 fn _title(id: str) -> str = names.said(id, names.title_of)
 
 // The first with this id, or null.
-fn _of(list: [data.Node], id: str) -> data.Node {
+fn with_id(list: [data.Node], id: str) -> data.Node {
 	for x in list { if _text(x, "id")==id { return x } }
 	return data.nothing()
 }
@@ -172,7 +172,7 @@ fn _title_of(at: data.Node) -> str {
 // Why a plugin with these requirements cannot run, or "".
 fn _lacks(d: _Disk, needs: [_Need]) -> str! {
 	for x in needs {
-		let at = _of(d.found, x.id)
+		let at = with_id(d.found, x.id)
 		if at.kind!=data.OBJECT { return "Install "+x.id+" first." }
 		if has(d.disabled, x.id) { return "Enable "+x.id+" first." }
 		if data.has_name(at, "plugin") { _check_api(d, _doc(data.member(at, "plugin"))?)? }
@@ -217,7 +217,7 @@ fn _describe(d: _Disk, out: data.Node, id: str, info: data.Node) -> str! {
 // For each plugin with a page {id, version, title, reason, trust, native, permissions, ops, windows, files: [[name, hash, most bytes]],
 // revision, minApiVersion}; the reason is "" when it may run. The host checks the files, and native code. With "only" there is just the
 // plugin with that id, and with "operation" just those that may have it.
-fn _pages(a: data.Node) -> data.Node! {
+fn pages(a: data.Node) -> data.Node! {
 	let d = _disk(a)
 	let only = _text(a, "only")
 	let operation = _text(a, "operation")
@@ -264,7 +264,7 @@ fn _named_windows(at: data.Node) -> data.Node {
 }
 
 // What the page of Studio gets: the list above, with what the page said about each.
-fn _runtime(a: data.Node) -> data.Node! {
+fn runtime(a: data.Node) -> data.Node! {
 	let list = data.new_list()
 	let said = data.member(a, "page")
 	for u in _rows(a, "pages") {
@@ -314,7 +314,7 @@ fn _page_states(a: data.Node) -> data.Node! {
 // ---- native packages: they load once, at the start
 
 // For each package {id, abi, version, title, reason}, and for one that may load "needs" and "plan": what `_plan` says, or {"error"}.
-fn _packages(a: data.Node) -> data.Node! {
+fn packages(a: data.Node) -> data.Node! {
 	let d = _disk(a)
 	let out = data.new_list()
 	for at in d.found {
@@ -340,7 +340,7 @@ fn _package(d: _Disk, out: data.Node, read: data.Node!) -> bool! {
 	names.version_fits(_text(info, "version"), "")?
 	_check_api(d, info)?
 	if _text(info, "id")!=id||abi!=_ABI&&abi!=_ABI_WINDOW&&abi!=_ABI_MEDICAL { fail("Incompatible package") }
-	if has(d.disabled, id) { fail(_DISABLED) }
+	if has(d.disabled, id) { fail(DISABLED) }
 	if d.safe { fail("Safe mode: plugins are off for this session.") }
 	if let needs = _needs(info) {
 		let list = data.new_list()
@@ -427,8 +427,8 @@ fn _waits(x: data.Node, pending, ready: [data.Node]) -> str {
 	for need in needs.items {
 		let id = need.items[0].text
 		let range = need.items[1].text
-		let have = _of(ready, id)
-		if have.kind!=data.OBJECT { return _of(pending, id).kind==data.OBJECT ? "wait" : "Install "+id+" first." }
+		let have = with_id(ready, id)
+		if have.kind!=data.OBJECT { return with_id(pending, id).kind==data.OBJECT ? "wait" : "Install "+id+" first." }
 		let title = _text(have, "title")
 		if !_flag(have, "loaded") { return "Enable or repair "+title+" first." }
 		if range=="" { continue }
@@ -474,7 +474,7 @@ fn _panel(at: data.Node) -> data.Node! {
 }
 
 // {"file", "sha256", "version"} of the "window" of the package "at".
-fn _window(a: data.Node) -> data.Node! {
+fn window(a: data.Node) -> data.Node! {
 	let info = _panel(data.member(a, "at"))?
 	for x in _panel_windows(info) {
 		if _text(x, "id")!=_text(a, "window") { continue }
@@ -507,7 +507,7 @@ fn _add_windows(to: _Windows, windows: [data.Node]) {
 
 // {"windows", "skipped": what is wrong with packages}. "pages" is the list for the page, "packages" what became of the native ones:
 // {id, loaded, reason, windows}.
-fn _all_windows(a: data.Node) -> data.Node! {
+fn all_windows(a: data.Node) -> data.Node! {
 	let d = _disk(a)
 	let list = data.new_list()
 	let skipped = data.new_list()
@@ -528,7 +528,7 @@ fn _windows_of(a, at: data.Node, to: _Windows) -> bool! {
 		_add_windows(to, _panel_windows(_panel(at)?))
 		return true
 	}
-	let page = _of(_rows(a, "pages"), to.id)
+	let page = with_id(_rows(a, "pages"), to.id)
 	if page.kind==data.OBJECT { // the page draws these; no restart for them unless native code changed
 		to.kind = "plugin"
 		to.reason = _text(page, "reason")
@@ -537,13 +537,13 @@ fn _windows_of(a, at: data.Node, to: _Windows) -> bool! {
 	}
 	if !data.has_name(at, "plugin") { return true }
 	to.kind = "extension"
-	let native = _of(_rows(a, "packages"), to.id)
+	let native = with_id(_rows(a, "packages"), to.id)
 	if _flag(native, "loaded") {
 		_add_windows(to, _rows(native, "windows"))
 		return true
 	}
 	let info = _doc(data.member(at, "plugin"))?
-	let fresh = native.kind!=data.OBJECT||_text(native, "reason")==_DISABLED
+	let fresh = native.kind!=data.OBJECT||_text(native, "reason")==DISABLED
 	to.reason = fresh ? "Restart Studio to load this plugin." : _text(native, "reason")+" Then restart Studio."
 	if _text(info, "abi")==_ABI { _add_windows(to, _rows(data.member(info, "contributes"), "windows")) }
 	if _text(info, "abi")==_ABI_WINDOW { _add_windows(to, [_main_window(data.text_in(info, "title", _title(to.id)))]) }
@@ -575,7 +575,7 @@ fn _whole(at: data.Node, key: str) -> data.Node {
 }
 
 // How far the download is, from the "text" of the file that the manager writes; null when there is none or an old one.
-fn _progress(a: data.Node) -> data.Node! {
+fn progress(a: data.Node) -> data.Node! {
 	let out = data.new_object()
 	data.put(out, "active", ops.truth(false))
 	let text = data.member(a, "text")
@@ -592,7 +592,7 @@ fn _progress(a: data.Node) -> data.Node! {
 }
 
 // The answer of the manager with what runs now: native packages stay until a restart, pages change at once.
-fn _status(a: data.Node) -> data.Node! {
+fn status(a: data.Node) -> data.Node! {
 	let d = _disk(a)
 	let result = data.member(a, "result")
 	let list = data.new_list()
@@ -601,14 +601,14 @@ fn _status(a: data.Node) -> data.Node! {
 		let kind = _text(x, "kind")
 		let enabled = _flag(x, "enabled")
 		let wanted = enabled ? _text(x, "installed") : ""
-		let known = _of(_rows(a, "packages"), id)
+		let known = with_id(_rows(a, "packages"), id)
 		let running = _flag(known, "loaded")
-		let hot = kind=="panel"||kind=="plugin"&&!_has_native(d, _of(d.found, id))
+		let hot = kind=="panel"||kind=="plugin"&&!_has_native(d, with_id(d.found, id))
 		let active = hot ? wanted : running ? _text(known, "version") : ""
 		_put_text(x, "active", active)
 		data.put(x, "restart", ops.truth(kind!="panel"&&kind!=""&&active!=wanted))
 		if running&&len(_rows(known, "extends"))>0 { data.put(x, "extends", data.member(known, "extends")) }
-		if enabled&&!running&&known.kind==data.OBJECT&&_text(known, "reason")!=_DISABLED { data.put(x, "loadError", data.member(known, "reason")) }
+		if enabled&&!running&&known.kind==data.OBJECT&&_text(known, "reason")!=DISABLED { data.put(x, "loadError", data.member(known, "reason")) }
 		push(list.items, x)
 	}
 	let out = result.kind==data.OBJECT ? result : data.new_object()
@@ -629,16 +629,10 @@ fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
 // The functions by their names, as a group of ops.fdg that is not in the list of operations.
 fn table() -> [ops.Op] {
 	return [
-		_part_of("pages", _pages),
-		_part_of("runtime", _runtime),
+		_part_of("pages", pages),
 		_part_of("page_states", _page_states),
-		_part_of("packages", _packages),
 		_part_of("next", _next),
 		_part_of("module_operations", _module_operations),
-		_part_of("windows", _all_windows),
-		_part_of("window", _window),
 		_part_of("arguments", _arguments),
-		_part_of("progress", _progress),
-		_part_of("status", _status),
 	]
 }

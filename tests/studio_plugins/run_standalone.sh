@@ -14,7 +14,7 @@ ext=so; [ "$(uname)" = Darwin ] && ext=dylib
 "$cxx" -std=c++20 -shared -fPIC -DNEMI_FAKE_DEPENDENT=1 "$root/tests/studio_plugins/fake_modules.cpp" -o "$out/dependent.$ext"
 "$cxx" -std=c++20 ${CXXFLAGS:-} -I"$root" -I"$root/apps/editor/core" -I"$root/engine" -I"$root/libraries/include" \
   "$root/tests/studio_plugins/loader_test.cpp" "$root/apps/editor/core/StudioPlugin.cpp" "$root/engine/data/Json.cpp" \
-  "$root/engine/pack/fledge/Digests.cpp" "$root/apps/editor/fledge/Names.cpp" "$out/nemi_fdg.o" "$out/nemi_editor_fdg.o" "$root/engine/core/Fixed.cpp" "$root/tests/studio_plugins/standalone_stubs.cpp" \
+  "$root/engine/pack/fledge/Digests.cpp" "$root/apps/editor/fledge/Names.cpp" "$root/apps/editor/fledge/EditorOps.cpp" "$out/nemi_fdg.o" "$out/nemi_editor_fdg.o" "$root/engine/core/Fixed.cpp" "$root/tests/studio_plugins/standalone_stubs.cpp" \
   ${LDLIBS:--ldl} -lm -o "$out/loader_test"
 "$out/loader_test" "$out/base.$ext" "$out/dependent.$ext" > "$out/log.txt" 2>&1 || { cat "$out/log.txt"; exit 1; }
 tail -1 "$out/log.txt"
