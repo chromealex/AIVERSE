@@ -1679,7 +1679,7 @@ add_library(nemi_models STATIC
     engine/render/neural/NeuralSurface.cpp
     engine/render/TextureGen.cpp
     engine/render/graph/TextureGraph.cpp
-    engine/render/MacroSurfaceRays.cpp)
+    engine/render/MacroSurfaceRays.cpp engine/render/MacroSurfaceRayHistory.cpp engine/render/MacroSurfaceRayPieces.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
 # to invalidate an otherwise identical glTF archive cooked on x86 or Wasm.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
@@ -1788,7 +1788,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME macro_frustum_estimate COMMAND nemi_macro_frustum_estimate_tests)
     set_tests_properties(macro_frustum_estimate PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(nemi_macro_scene_tests tests/render/macro_scene.cpp)
-    target_link_libraries(nemi_macro_scene_tests PRIVATE nemi_macro)
+    target_link_libraries(nemi_macro_scene_tests PRIVATE nemi_models nemi_macro)
     add_test(NAME macro_scene COMMAND nemi_macro_scene_tests)
     set_tests_properties(macro_scene PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(nemi_macro_virtual_points_tests tests/render/macro_virtual_points.cpp)
@@ -6843,6 +6843,7 @@ option(NEMI_BUILD_RENDERBENCH "Build the Sponza rendering benchmark" OFF)
 if(NEMI_BUILD_RENDERBENCH AND NEMI_DESKTOP)
     add_executable(nemi_static_light_grid_test tests/render/StaticLightGrid.cpp)
     target_include_directories(nemi_static_light_grid_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_static_light_grid_test PRIVATE nemi_models)
     nemi_keep_test_asserts(nemi_static_light_grid_test)
     add_test(NAME static_light_grid COMMAND nemi_static_light_grid_test)
     add_executable(nemi_interior_volumes_test tests/render/InteriorVolumes.cpp)   # occluded hemisphere ambient
@@ -9547,6 +9548,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_spatium_migrations_render_tests tests/libraries/spatium_migrations_render.cpp)
     target_include_directories(nemi_spatium_migrations_render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_spatium_migrations_render_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_spatium_migrations_render_tests PRIVATE nemi_models nemi_materials)   # boxes of MACRO
     add_test(NAME spatium_migrations_render COMMAND nemi_spatium_migrations_render_tests)
     set_tests_properties(spatium_migrations_render PROPERTIES LABELS "SPATIUM")
     add_executable(nemi_spatium_migrations_voxel_tests tests/libraries/spatium_migrations_voxel.cpp engine/core/Fixed.cpp)
