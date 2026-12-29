@@ -452,8 +452,8 @@ Every level starts with the surviving balance distribution. Each attempt costs t
 #### Test a candidate and restore the baseline
 
 1. Save measured plan A. Edit a measured draft B of equal length. Open **Plan experiment** and confirm the start with a fresh ID and B allocation (1–99%). In Workspace use `balance_curve_experiment` with `action=start`, `id`, `percentB`, `spec` and the `expectedVersion` returned by `balance_curve_get`. Keep the ID and allocation stable for the whole reporting window.
-2. Deploy the reviewed configuration through the game's normal server configuration process. The editor makes no live deployment. On the trusted server include `engine/meta/DifficultyExperiment.h`. Call `nemi::meta::difficultyArm(curve, playerKey, ranked)` with the saved difficultyCurve block. Empty means skip both assignment and counting. A uses the baseline, B uses `curve["experiment"]["variant"]`. For an editor probe pass only the arm to `balance_curve_evaluate` with a level and observation while the experiment is active. Ranked play ignores B and returns no gameplay preset.
-3. Maintain one `nemi::meta::DifficultyAttempts` per experiment, arm, level and time window. Deduplicate terminal events at the source. Call `record(attemptNumber, lost)` once per outcome (one-based). Export nonempty `row(level, arm)` values. Include only completed first attempts with a defined outcome. Exclude retries, unresolved outcomes and personal identifiers. See `examples/libraries/app/difficulty-study.json` for illustrative counts on four levels.
+2. Deploy the reviewed configuration through the game's normal server configuration process. The editor makes no live deployment. On the trusted server use `engine/fledge/meta_difficulty.fdg`. Call `meta_difficulty.arm(curve, player, ranked)` with the saved difficultyCurve block. Empty means skip both assignment and counting. A uses the baseline, B uses `curve["experiment"]["variant"]`. For an editor probe pass only the arm to `balance_curve_evaluate` with a level and observation while the experiment is active. Ranked play ignores B and returns no gameplay preset.
+3. Keep one `meta_difficulty.window(manifest)` per experiment and time window. Deduplicate terminal events at the source. Call `record` once per outcome (attempts count from one). `report` gives a row for every arm and level with counts. Include only completed first attempts with a defined outcome. Exclude retries, unresolved outcomes and personal identifiers. See `examples/libraries/app/difficulty-study.json` for illustrative counts on four levels.
 4. Paste the aggregate JSON in **First attempts** or send those two fields and `expectedVersion` to `balance_curve_study` without a draft. Use an empty experimentId for baseline A alone. One row per arm and level. The target stays fixed at A. Each Wilson 95% interval lying wholly above or below the target prompts review for easing or hardening respectively, with at least 30 first attempts. Partial counts are fine with target or measured forecasts. Forecasting from an arm requires 30 or more at every level. These are per-group diagnostics. They do not establish an A/B winner or correct for repeated comparisons or survivor selection.
 5. Review the results. Use `action=rollback` to drop B, or `promote` to apply B and retain A. After promotion `rollback` restores the complete A document and `finish` releases that backup. Each operation requires the latest expectedVersion and uses project history. Ordinary saves are locked until the experiment or backup is resolved. Redeploy after a decision.
 
@@ -461,23 +461,20 @@ GPU-TWIN: exempt — bounded offline editor analysis, document I/O and per-event
 
 #### Refresh a report from the game server (5.0)
 
-Use one `nemi::meta::DifficultyWindow` per deployed plan and reporting window on the trusted game server. This wraps the first-attempt counters above. Recreate it when the deployment or reporting window changes. Pass the original parsed game manifest, including its nonempty id. The host supplies deduplicated terminal outcomes in order on one owner thread.
+Use one `meta_difficulty.Window` per deployed plan and reporting window on the trusted game server. Recreate it when the deployment or reporting window changes. Pass the original parsed game manifest, including its nonempty id. The host supplies deduplicated terminal outcomes in order on one owner thread.
 
-```cpp
+```
 // Once at deployment
-nemi::meta::DifficultyWindow window(manifest);
+let window = meta_difficulty.window(manifest)
 
 // Once per deduplicated terminal event
-window.record(playerKey, ranked, level, attemptNumber, lost);
+let counted = meta_difficulty.record(window, player, ranked, level, attempt, lost)
 
-// At the reporting boundary, on the same thread
-auto report = window.snapshot(unixSeconds);
-if (!report.isNull()) {
-    // When linked with engine/pack/PackWriter.h, use one writer per destination.
-    if (!nemi::pack::writeFileAtomic(reportFile, report.dump(-1)))
-        return false;
-}
+// At the reporting boundary; Null as long as nothing was counted
+let report = meta_difficulty.report(window, now)
 ```
+
+Write `json.write(report)` to a new file and rename it over the old one, with one writer per destination.
 
 The report contains schema 1, gameId, plan, experimentId, capturedAt (UTC seconds) and aggregate rows. The plan field uses the engine's FNV-1a 64-bit checksum of the compact saved difficultyCurve document, including its key order. Preserve the deployed document. This checksum detects a configuration mismatch. Restrict write access to the trusted publisher.
 
@@ -485,4 +482,4 @@ Expose the complete file to the Studio host using the project's trusted local st
 
 In **Campaign forecast**, enable **Use server report** and click **Refresh report**. Workspace callers pass `server=true` and the saved expectedVersion to `balance_curve_study`. Omit spec, rows and experimentId. Each refresh reads a complete snapshot once. Counts replace the previous view. Imported reports must match the game ID, exact plan and experiment and be no more than 24 hours old, with at most 60 seconds of forward clock skew. If the check fails, verify the host clock and publish a fresh report from the deployed plan. Do not mix multiple deployments in one window.
 
-To exercise this without live data, build the nemi_difficulty_report_fixture target from tests/meta. Pass it a saved four-level game.json. It writes one synthetic report to standard output. Set NEMI_TEST_DIFFICULTY_REPORT to this executable when running tests/difficulty_curve_mcp.py to exercise the full native producer and Workspace consumer.
+To exercise this without live data, build tests/fledge/modules/difficulty_report.fdg with `fledge build`, next to the modules of engine/fledge. Pass it a saved four-level game.json and the time in seconds. It writes one synthetic report to standard output. Set NEMI_TEST_DIFFICULTY_REPORT to it when running tests/difficulty_curve_mcp.py to exercise the full native producer and Workspace consumer.

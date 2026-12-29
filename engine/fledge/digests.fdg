@@ -128,21 +128,37 @@ fn _plus(state: [u32], i: int, x: u64) {
 	state[i] = long((u64(state[i])+x)&_LOW)
 }
 
-// What a byte does to the check.
-fn _crc_table() -> [int] {
-	let out = array(256, 0)
+// What a byte does to the check, and in the next seven tables what it does with one to seven bytes after it.
+fn _crc_tables() -> [int] {
+	let out = array(8*256, 0)
 	for i in 0..256 {
 		var x = long(i)
 		for _ in 0..8 { x = x>>1^((x&1)==1 ? 0xedb88320 : 0) }
 		out[i] = unchecked(int(x))
 	}
+	for i in 256..8*256 {
+		let x = out[i-256]
+		out[i] = x>>8&0xffffff^out[x&255]
+	}
 	return out
 }
 
-fn crc32(data: [u8]) -> int {
-	let table = _crc_table()
+fn crc32(data: [u8]) -> int = crc32_start(data, len(data))
+
+// Of the first `count` bytes, eight at a time.
+fn crc32_start(data: [u8], count: int) -> int {
+	let t = _crc_tables()
 	var x = -1
-	for c in data { x = x>>8&0xffffff^table[(x^c)&255] }
+	var i = 0
+	while i+8<=count {
+		let a = x^(data[i]|data[i+1]<<8|data[i+2]<<16|data[i+3]<<24)
+		x = t[7*256+(a&255)]^t[6*256+(a>>8&255)]^t[5*256+(a>>16&255)]^t[4*256+(a>>24&255)]^t[3*256+data[i+4]]^t[2*256+data[i+5]]^t[256+data[i+6]]^t[data[i+7]]
+		i += 8
+	}
+	while i<count {
+		x = x>>8&0xffffff^t[(x^data[i])&255]
+		i++
+	}
 	return ~x
 }
 
