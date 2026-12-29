@@ -51,8 +51,8 @@ Vulkan, instructions per operation with those of the driver (lavapipe, callgrind
 
 | Operation | C++ | Fledge |
 | --- | --- | --- |
-| Empty frame | 127206 | 127919 |
-| Change of the render target with an empty pass | 59542 | 59938 |
+| Empty frame | 127160 | 127720 |
+| Change of the render target with an empty pass | 59651 | 59459 |
 
 These need `vk.reset` of [Fledge 81](https://github.com/chromealex/fledge/pull/81); before it a call that fills structs clears 64 KB more.
 Nanoseconds per operation, two runs each on a machine with other work:

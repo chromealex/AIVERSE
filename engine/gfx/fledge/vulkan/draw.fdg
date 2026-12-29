@@ -255,7 +255,9 @@ fn _entered(d: s.Device, colors, samples: int, resolve: long, several: bool) {
 }
 
 // Row: colour, depth, clear colour, clear depth, 4 floats, depth value. No targets: the screen.
-fn begin_pass(d: s.Device, row: ptr) {
+// `before` commands of `play` come first, their address follows the row.
+fn begin_pass(d: s.Device, row: ptr, before: int) {
+	play(d, vk.ptr_at(row, 9), before)
 	if !d.recording||d.in_pass { return }
 	let screen = s.at(row, 0)==0&&s.at(row, 1)==0
 	let color = screen ? d.back : s.texture(d, s.int_at(row, 0))
@@ -391,7 +393,8 @@ fn _target_views(d: s.Device, row: ptr, colors: int, has_depth: bool) -> str {
 }
 
 // Row: number of colours, depth value, then TARGET values for each of 4 colours and the depth. C++ has checked the numbers.
-fn begin_targets(d: s.Device, row: ptr) -> bool {
+fn begin_targets(d: s.Device, row: ptr, before: int) -> bool {
+	play(d, vk.ptr_at(row, FIRST_TARGET+(s.COLORS+1)*TARGET), before)
 	if !d.recording||d.in_pass {
 		s.fault(d, "Vulkan: invalid or nested render-target pass")
 		return false
@@ -1065,6 +1068,7 @@ const DRAW_CANONICAL = 7
 const VIEWPORT = 8 // 0, x | y<<32, w | h<<32
 const SCISSOR = 9
 const UPDATE = 10 // buffer, where, bytes | writes joined to it<<20 | start<<32
+const END_PASS = 11
 
 fn _low(v: long) -> int { return int(v<<32>>32) }
 
@@ -1090,6 +1094,7 @@ fn play(d: s.Device, list: ptr, count: int) {
 			DRAW => draw(d, head>>32&0xFFFFFFFF, a)
 			DRAW_INDEXED => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, false, false)
 			DRAW_CANONICAL => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, true, false)
+			END_PASS => end_pass(d)
 			VIEWPORT => viewport(d, _low(a), _high(a), _low(b), _high(b))
 			_ => scissor(d, _low(a), _high(a), _low(b), _high(b))
 		}

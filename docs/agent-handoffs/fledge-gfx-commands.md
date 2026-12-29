@@ -22,3 +22,11 @@ Later, after the C of the library was cut into units: with GCC the units were sl
 `gnu_inline` and put the text of a panic into every function with a check. `tools/fledge/units.py` writes that line so that each unit has
 one copy (Fledge 114 does the same in the compiler). All units together: 30.3 to 22.2 MB of code; four operations 15.4 to 13.5 ns. Clang was
 not affected. `demos/liqua-optics` and `demos/physical-sky-mobile` compile the units through `tools/fledge/object.sh`.
+
+## Passes of Vulkan in the list
+
+- The end of a pass is command `END_PASS` of the list; the begin of a pass and the end of a frame take the list along in their own
+  call. Pictures that were read are only asked for if somebody waits for one.
+- Checked on lavapipe with Fledge 004810e0fb: `fledge_gpu_door`, `fledge_gpu_shares`, `fledge_gfx_vulkan`, `vulkan_backend` pass. Instructions per
+  change of the target: 59459, C++ 59651; per empty frame: 127720, C++ 127160. Not run on a real GPU or a phone.
+- Speeding up what is still slower comes at the end of the port (decision of the owner, 2026-12-29); the measurements stay in docs/fledge/gfx.md.
