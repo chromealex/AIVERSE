@@ -503,6 +503,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_int) == FL_ALIGNOF(int64_t));
 typedef struct { Sprite *ptr; int64_t len; } fl_arr_Sprite;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Sprite) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_u32
+#define FL_TYPE_fl_arr_u32
+typedef struct { uint32_t *ptr; int64_t len; } fl_arr_u32;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u32) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_f32
 #define FL_TYPE_fl_arr_f32
 typedef struct { float *ptr; int64_t len; } fl_arr_f32;
@@ -537,11 +542,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ProxyLook) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_ProxyPicture
 typedef struct { ProxyPicture *ptr; int64_t len; } fl_arr_ProxyPicture;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ProxyPicture) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_u32
-#define FL_TYPE_fl_arr_u32
-typedef struct { uint32_t *ptr; int64_t len; } fl_arr_u32;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u32) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_PickBox
 #define FL_TYPE_fl_arr_PickBox
@@ -630,6 +630,19 @@ fl_str nemi_editor_fdg_xml_escaped(fl_str text);
 int32_t nemi_editor_fdg_atlas_pack(fl_arr_Sprite items, fl_arr_int rows, fl_arr_str clusters, fl_arr_str keys, Settings s, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_atlas_shape(int32_t w, int32_t h, fl_arr_int rows, int32_t extrude, bool turned);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_atlas_config(fl_arr_u8 texts, fl_arr_int spots, fl_str profile, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_atlas_props(fl_arr_u8 texts, fl_arr_int spots, fl_arr_str paths, fl_arr_u8 grids, bool trim, fl_arr_int numbers);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_atlas_sheets(fl_arr_u8 texts, fl_arr_int spots);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_atlas_sheets_of(fl_arr_u8 text);
+void nemi_editor_fdg_atlas_seen(fl_arr_u32 px, int32_t w, int32_t h, bool trim, fl_arr_int a4);
+void nemi_editor_fdg_atlas_draw(fl_arr_u32 page, int32_t wide, fl_arr_u32 px, int32_t w, int32_t h, int32_t x, int32_t y, bool turned, int32_t more);
+void nemi_editor_fdg_atlas_draw_shape(fl_arr_u32 page, int32_t wide, fl_arr_u32 px, int32_t w, int32_t h, int32_t x, int32_t y, bool turned, fl_arr_int shape);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_atlas_page_name(fl_str group);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_f32 nemi_editor_fdg_atlas_outline(fl_arr_u8 alpha, int32_t w, int32_t h, int32_t corners, double saving, int32_t units);
 double nemi_editor_fdg_atlas_area(fl_arr_f32 polygon);

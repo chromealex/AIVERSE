@@ -1,13 +1,12 @@
 #include "AtlasBuild.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
-#include <set>
-#include <stdexcept>
+#include <span>
 
+#include "apps/editor/fledge/Atlas.h"
 #include "engine/pack/PackWriter.h"
 #include "tools/atlas/AtlasMesh.h"
 #include "engine/fledge/Zstd.h"
@@ -31,63 +30,10 @@ namespace {
 
 std::string lower(std::string s) { for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c))); return s; }
 bool endsWith(const std::string& s, const std::string& e) { return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0; }
-std::string stem(const std::string& path) {
-    size_t slash = path.find_last_of('/');
-    std::string n = slash == std::string::npos ? path : path.substr(slash + 1);
-    size_t dot = n.find_last_of('.');
-    return lower(dot == std::string::npos ? n : n.substr(0, dot));
-}
 std::string parentDir(const std::string& path) {
     size_t slash = path.find_last_of('/');
     return slash == std::string::npos ? std::string() : path.substr(0, slash);
 }
-bool isPow2(int v) { return v > 0 && (v & (v - 1)) == 0; }
-[[noreturn]] void bad(const std::string& m) { throw std::runtime_error("game.json atlas: " + m); }
-
-// Usage folders -> default group. Everything else (3D model textures, terrain splat maps that
-// tile, ...) stays a standalone texture unless the game says otherwise.
-std::string usageGroup(const std::string& path) {
-    std::string p = path.rfind("engine/", 0) == 0 ? path.substr(7) : path;
-    size_t slash = p.find('/');
-    if (slash == std::string::npos) return {};
-    std::string top = lower(p.substr(0, slash));
-    static const std::map<std::string, std::string> kMap = {
-        {"ui", "ui"}, {"icons", "ui"}, {"portraits", "ui"}, {"cursors", "ui"}, {"hud", "ui"},
-        {"sprites", "units"}, {"units", "units"}, {"buildings", "units"}, {"structures", "units"}, {"characters", "units"},
-        {"tiles", "tiles"}, {"tilesets", "tiles"}, {"terrain", "tiles"},
-        {"effects", "effects"}, {"fx", "effects"}, {"vfx", "effects"}, {"particles", "effects"}};
-    auto it = kMap.find(top);
-    return it == kMap.end() ? std::string() : it->second;
-}
-
-const char* kRuleKeys[] = {"group", "atlasGroup", "noAtlas", "wrap", "kind", "rotate", "trim", "mips", "splitAlpha", "padding", "extrude",
-                           "mesh", "tight", "frames", "meshVertices"};
-
-void checkKeys(const Json& o, const std::string& where) {
-    if (!o.isObject()) bad(where + " must be an object");
-    for (auto& [k, v] : o.members()) {
-        bool known = false;
-        for (const char* r : kRuleKeys) known |= k == r;
-        if (!known) bad(where + ": unknown key '" + k + "'");
-    }
-}
-
-void applyProps(FileProps& p, const Json& o) {
-    if (o.has("noAtlas")) p.noAtlas = o.getBool("noAtlas");
-    if (o.has("wrap")) p.repeat = o.getStr("wrap") == "repeat";
-    if (o.has("kind")) p.kind = o.getStr("kind");
-    if (o.has("rotate")) p.rotate = o.getBool("rotate");
-    if (o.has("trim")) p.trim = o.getBool("trim");
-    if (o.has("mips")) p.mips = o.getBool("mips");
-    if (o.has("splitAlpha")) p.splitAlpha = o.getBool("splitAlpha");
-    if (o.has("padding")) p.padding = int(o.getInt("padding"));
-    if (o.has("extrude")) p.extrude = int(o.getInt("extrude"));
-    if (o.has("mesh")) p.mesh = o.getBool("mesh");
-    if (o.has("tight")) p.tight = o.getBool("tight");
-    if (o.has("frames")) p.frames = o.getBool("frames");
-    if (o.has("meshVertices")) p.meshVertices = int(o.getInt("meshVertices"));
-}
-
 struct Prepared {
     std::string path;
     FileProps props;
@@ -109,47 +55,14 @@ uint64_t imageHash(const Image& img) {
     return h ^ (uint64_t(uint32_t(img.width)) << 32 | uint32_t(img.height)) * 0x9E3779B97F4A7C15ull;
 }
 
-Image trimImage(const Image& src, bool trim, int& ox, int& oy) {
-    ox = oy = 0;
-    if (!trim) return src;
-    int x0 = src.width, y0 = src.height, x1 = -1, y1 = -1;
-    for (int y = 0; y < src.height; ++y)
-        for (int x = 0; x < src.width; ++x)
-            if (src.px(x, y)[3] != 0) { x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y); }
-    if (x1 < 0) { x0 = y0 = x1 = y1 = 0; } // fully transparent: keep one texel
+Image crop(const Image& src, const fledge::AtlasSeen& part, int x, int y) {
+    if (part.w == src.width && part.h == src.height) return src;
     Image out;
-    out.width = x1 - x0 + 1;
-    out.height = y1 - y0 + 1;
+    out.width = part.w;
+    out.height = part.h;
     out.rgba.resize(size_t(out.width) * size_t(out.height) * 4);
-    for (int y = 0; y < out.height; ++y) std::memcpy(out.px(0, y), src.px(x0, y0 + y), size_t(out.width) * 4);
-    ox = x0;
-    oy = y0;
+    for (int row = 0; row < out.height; ++row) std::memcpy(out.px(0, row), src.px(x + part.x, y + part.y + row), size_t(out.width) * 4);
     return out;
-}
-
-// Content (rotated clockwise when asked) + `e` texels of edge extrusion around it.
-void blit(Image& page, const Image& img, int x, int y, bool rotated, int e) {
-    int pw = rotated ? img.height : img.width, ph = rotated ? img.width : img.height;
-    for (int py = -e; py < ph + e; ++py)
-        for (int px = -e; px < pw + e; ++px) {
-            int dx = std::clamp(px, 0, pw - 1), dy = std::clamp(py, 0, ph - 1);
-            // rotated: page (dx, dy) <- source (sx = dy, sy = h-1-dx)
-            const uint8_t* s = rotated ? img.px(dy, img.height - 1 - dx) : img.px(dx, dy);
-            std::memcpy(page.px(x + px, y + py), s, 4);
-        }
-}
-
-// Tight packing: only the texels of the item's shape (the rest of its rectangle may hold others).
-void blitMasked(Image& page, const Image& img, int x, int y, bool rotated, const RowMask& m) {
-    for (int r = 0; r < m.count(); ++r) {
-        const int dy = m.y0 + r;
-        for (int dx = m.rows[size_t(r) * 2]; dx < m.rows[size_t(r) * 2 + 1]; ++dx) {
-            int sx = rotated ? dy : dx, sy = rotated ? img.height - 1 - dx : dy;
-            sx = std::clamp(sx, 0, img.width - 1);
-            sy = std::clamp(sy, 0, img.height - 1);
-            std::memcpy(page.px(x + dx, y + dy), img.px(sx, sy), 4);
-        }
-    }
 }
 
 size_t zstdSize(const std::string& s) {
@@ -158,9 +71,34 @@ size_t zstdSize(const std::string& s) {
 }
 
 std::string pageName(const std::string& groupKey, int n, const std::string& ext) {
-    std::string s;
-    for (char c : groupKey) s += (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_') ? c : (c == '|' ? '-' : '_');
-    return std::string(kAtlasDir) + s + "-" + std::to_string(n) + ext;
+    return std::string(kAtlasDir) + fledge::atlasPageName(groupKey) + "-" + std::to_string(n) + ext;
+}
+
+FileProps propsFrom(const fledge::AtlasProps& a) {
+    FileProps p;
+    p.group = a.group; p.kind = a.kind;
+    p.noAtlas = a.noAtlas; p.repeat = a.repeat; p.rotate = a.rotate; p.mips = a.mips; p.trim = a.trim; p.splitAlpha = a.splitAlpha;
+    p.mesh = a.mesh; p.tight = a.tight; p.frames = a.frames;
+    p.padding = a.padding; p.extrude = a.extrude; p.meshVertices = a.corners;
+    return p;
+}
+
+std::vector<fledge::AtlasProps> propsOf(const AtlasConfig& c, std::span<const std::string> paths) {
+    JsonRows rules;
+    rules.list(2);
+    rules.add(c.groups);
+    rules.add(c.files);
+    std::vector<uint8_t> grids;
+    for (auto& path : paths) grids.push_back(c.sheets.count(path) != 0);
+    return fledge::atlasProps(rules, paths, grids, c.trim);
+}
+
+void addSheets(const std::vector<fledge::AtlasSheet>& found, std::map<std::string, std::pair<int, int>>& out) {
+    for (auto& s : found) {
+        const std::pair<int, int> size{s.wide, s.tall};
+        auto [it, fresh] = out.emplace(s.path, size);
+        if (!fresh && it->second != size) it->second = {-1, -1};
+    }
 }
 
 } // namespace
@@ -182,49 +120,15 @@ AtlasConfig AtlasConfig::fromGame(const Json& game, const std::string& profile) 
     AtlasConfig c;
     c.profile = profile;
     const Json& a = game["atlas"];
-    bool lowEnd = profile == "web" || profile == "android" || profile.find("low") != std::string::npos;
-    c.pack.maxPage = lowEnd ? 2048 : 4096;
+    JsonRows rows;
+    rows.add(a);
+    const fledge::AtlasNumbers n = fledge::atlasNumbers(rows, profile);
+    c.enabled = n.enabled; c.trim = n.trim; c.maxTextureSize = n.mostTexture; c.mipLevels = n.mipLevels; c.pageFormat = n.png ? "png" : "rtex";
     // GLES3 / WebGL2 / Metal sample any size; multiples of 4 keep pages block-compression friendly
     // and waste far less memory than powers of two (pow2 stays available for old formats).
-    c.pack.pow2 = false;
-    if (a.isNull()) return c;
-    if (!a.isObject()) bad("must be an object");
-    for (auto& [k, v] : a.members()) {
-        static const std::set<std::string> kKeys = {"enable", "maxPage", "padding", "extrude", "trim", "pageSize", "pageFormat",
-                                                    "maxTextureSize", "mipLevels", "groups", "files"};
-        if (!kKeys.count(k)) bad("unknown key '" + k + "'");
-    }
-    c.enabled = a.getBool("enable", true);
-    const Json& mp = a["maxPage"];
-    if (mp.isNumber()) c.pack.maxPage = int(mp.integer());
-    else if (mp.isObject()) {
-        if (mp.has(profile)) c.pack.maxPage = int(mp.getInt(profile));
-        else if (mp.has("default")) c.pack.maxPage = int(mp.getInt("default"));
-    } else if (!mp.isNull()) bad("maxPage must be a number or {\"<profile>\": size, \"default\": size}");
-    std::string ps = a.getStr("pageSize", "mul4");
-    if (ps != "pow2" && ps != "mul4") bad("pageSize must be \"pow2\" or \"mul4\"");
-    c.pack.pow2 = ps == "pow2";
-    if (c.pack.maxPage < 64 || c.pack.maxPage > 16384 || (c.pack.pow2 ? !isPow2(c.pack.maxPage) : c.pack.maxPage % 4 != 0))
-        bad("maxPage " + std::to_string(c.pack.maxPage) + " must be 64..16384 and a " + (c.pack.pow2 ? "power of two" : "multiple of 4"));
-    c.pack.padding = int(a.getInt("padding", 2));
-    c.pack.extrude = int(a.getInt("extrude", 1));
-    if (c.pack.padding < 0 || c.pack.padding > 64 || c.pack.extrude < 0 || c.pack.extrude > 32) bad("padding must be 0..64, extrude 0..32");
-    c.trim = a.getBool("trim", true);
-    c.maxTextureSize = int(a.getInt("maxTextureSize", 0));
-    c.mipLevels = int(a.getInt("mipLevels", 2));
-    if (c.mipLevels < 0 || c.mipLevels > 5) bad("mipLevels must be 0..5");
-    c.pageFormat = a.getStr("pageFormat", "rtex");
-    if (c.pageFormat != "rtex" && c.pageFormat != "png") bad("pageFormat must be \"rtex\" or \"png\"");
-    if (a.has("groups")) {
-        c.groups = a["groups"];
-        if (!c.groups.isObject()) bad("groups must be an object");
-        for (auto& [g, o] : c.groups.members()) checkKeys(o, "groups['" + g + "']");
-    }
-    if (a.has("files")) {
-        c.files = a["files"];
-        if (!c.files.isObject()) bad("files must be an object of \"<glob>\": { ... }");
-        for (auto& [g, o] : c.files.members()) checkKeys(o, "files['" + g + "']");
-    }
+    c.pack.maxPage = n.mostPage; c.pack.pow2 = n.pow2; c.pack.padding = n.padding; c.pack.extrude = n.extrude;
+    if (a.has("groups")) c.groups = a["groups"];
+    if (a.has("files")) c.files = a["files"];
     return c;
 }
 
@@ -233,32 +137,7 @@ std::string AtlasConfig::key() const {
     return "p" + std::to_string(pack.maxPage);
 }
 
-FileProps AtlasConfig::classify(const std::string& path) const {
-    FileProps p;
-    std::vector<const Json*> rules;
-    std::string group = usageGroup(path);
-    for (auto& [glob, o] : files.members())
-        if (pack::globMatch(glob.c_str(), path.c_str())) {
-            rules.push_back(&o);
-            if (o.has("group")) group = o.getStr("group");
-            if (o.has("atlasGroup")) group = o.getStr("atlasGroup");
-        }
-    p.group = group;
-    if (group.empty()) return p;
-    // built-in defaults per usage
-    p.trim = trim;
-    if (group == "tiles") { p.trim = false; p.splitAlpha = true; } // tilesets keep their grid; opaque ground draws without blending
-    std::string s = stem(path);
-    if (endsWith(s, "_n") || endsWith(s, "_nrm") || endsWith(s, "_normal") || endsWith(s, "_normals") || path.find("/normals/") != std::string::npos) p.kind = "normal";
-    else if (endsWith(s, "_mask")) p.kind = "mask";
-    if (endsWith(s, "_repeat") || endsWith(s, "_tiling") || endsWith(s, "_wrap")) p.repeat = true;
-    if (groups.has(group)) applyProps(p, groups[group]);
-    for (const Json* r : rules) applyProps(p, *r);
-    if (p.tight) p.mesh = true;
-    if (p.kind != "color") { p.trim = false; p.mesh = p.tight = false; } // alpha of normal maps / masks is data, not coverage
-    if (sheets.count(path) && !p.frames) { p.trim = false; p.rotate = false; p.mesh = p.tight = false; }
-    return p;
-}
+FileProps AtlasConfig::classify(const std::string& path) const { return propsFrom(propsOf(*this, {&path, 1})[0]); }
 
 // ------------------------------------------------------------------ build
 bool buildAtlas(const std::vector<SourceImage>& input, const AtlasConfig& cfg, AtlasOutput& out, std::string* error) {
@@ -275,8 +154,12 @@ bool buildAtlas(const std::vector<SourceImage>& input, const AtlasConfig& cfg, A
     int maxTex = cfg.maxTextureSize > 0 ? cfg.maxTextureSize : cfg.pack.maxPage / 4;
     std::map<std::string, std::vector<Prepared>> groups; // group key -> members, sorted by path
     std::map<std::string, SheetRec> sheetRecs;
-    for (const SourceImage* s : sorted) {
-        FileProps p = cfg.classify(s->path);
+    std::vector<std::string> paths;
+    for (const SourceImage* s : sorted) paths.push_back(s->path);
+    const std::vector<fledge::AtlasProps> props = propsOf(cfg, paths);
+    for (size_t n = 0; n < sorted.size(); ++n) {
+        const SourceImage* s = sorted[n];
+        FileProps p = propsFrom(props[n]);
         if (p.group.empty() || !isImagePath(s->path)) continue;
         ++st.candidates;
         if (p.noAtlas) { st.excluded.push_back({s->path, "noAtlas"}); continue; }
@@ -313,18 +196,16 @@ bool buildAtlas(const std::vector<SourceImage>& input, const AtlasConfig& cfg, A
             pr.srcW = fw;
             pr.srcH = fh;
             pr.fileBytes = cols * rows > 1 ? 0 : s->bytes.size();
+            const int cx = (f % cols) * fw, cy = (f / cols) * fh;
             Image cell;
-            const Image* src = &img;
-            if (cols * rows > 1) {
-                cell.width = fw; cell.height = fh;
-                cell.rgba.resize(size_t(fw) * size_t(fh) * 4);
-                const int cx = (f % cols) * fw, cy = (f / cols) * fh;
-                for (int y = 0; y < fh; ++y) std::memcpy(cell.px(0, y), img.px(cx, cy + y), size_t(fw) * 4);
-                src = &cell;
-            }
-            pr.trimmed = trimImage(*src, p.trim, pr.offX, pr.offY);
-            tooLarge = std::max(pr.trimmed.width, pr.trimmed.height) > sizeLimit || pad < 0;
-            for (size_t i = 3; i < pr.trimmed.rgba.size(); i += 4) if (pr.trimmed.rgba[i] != 255) { pr.opaque = false; break; }
+            if (cols * rows > 1) cell = crop(img, {0, 0, fw, fh, 0}, cx, cy);
+            const Image& src = cols * rows > 1 ? cell : img;
+            const fledge::AtlasSeen seen = fledge::atlasSeen(src.rgba, fw, fh, p.trim);
+            pr.trimmed = crop(src, seen, 0, 0);
+            pr.offX = seen.x;
+            pr.offY = seen.y;
+            pr.opaque = seen.solid;
+            tooLarge = std::max(seen.w, seen.h) > sizeLimit || pad < 0;
             pr.hash = imageHash(pr.trimmed);
             frames.push_back(std::move(pr));
         }
@@ -341,11 +222,8 @@ bool buildAtlas(const std::vector<SourceImage>& input, const AtlasConfig& cfg, A
         }
         // the frames of a sheet share one group (one page set): opaque only when all of them are
         const bool opaque = std::all_of(frames.begin(), frames.end(), [](const Prepared& f) { return f.opaque; });
-        std::string key = p.group;
-        if (p.kind != "color") key += "|" + p.kind;
-        if (p.splitAlpha) key += opaque ? "|opaque" : "|alpha";
-        if (p.mips) key += "|mips";
-        if (p.tight) key += "|tight";
+        std::string key = opaque ? props[n].solidKey : props[n].clearKey;
+        if (props[n].tight && !p.tight) key.resize(key.rfind('|'));   // it was turned off above
         for (auto& pr : frames) groups[key].push_back(std::move(pr));
     }
 
@@ -417,8 +295,14 @@ bool buildAtlas(const std::vector<SourceImage>& input, const AtlasConfig& cfg, A
         for (size_t k = 0; k < uniques.size(); ++k) {
             const Prepared& m = members[uniques[k]];
             const Placement& pl = pp.placements[k];
-            if (ps.tight) blitMasked(imgs[size_t(pl.page)], m.trimmed, pl.x, pl.y, pl.rotated, writtenMask(items[k], ps, pl.rotated));
-            else blit(imgs[size_t(pl.page)], m.trimmed, pl.x, pl.y, pl.rotated, ps.extrude);
+            Image& page = imgs[size_t(pl.page)];
+            const fledge::AtlasPlace at{pl.page, pl.x, pl.y, pl.rotated};
+            if (ps.tight) {
+                const RowMask mask = writtenMask(items[k], ps, pl.rotated);
+                std::vector<int32_t> shape{mask.y0};
+                shape.insert(shape.end(), mask.rows.begin(), mask.rows.end());
+                fledge::atlasDraw(page.rgba, page.width, m.trimmed.rgba, m.trimmed.width, m.trimmed.height, at, shape);
+            } else fledge::atlasDraw(page.rgba, page.width, m.trimmed.rgba, m.trimmed.width, m.trimmed.height, at, ps.extrude);
             if (!m.opaque) alpha[size_t(pl.page)] = true;
             gs.usedArea += uint64_t(m.trimmed.width) * uint64_t(m.trimmed.height);
         }
@@ -486,33 +370,15 @@ bool buildAtlas(const std::vector<SourceImage>& input, const AtlasConfig& cfg, A
 }
 
 void collectSheets(const Json& j, std::map<std::string, std::pair<int, int>>& out) {
-    if (j.isObject()) {
-        for (auto& [k, v] : j.members()) {
-            if (k == "sheet" && v.isString()) {
-                // as the sprite renderer reads it: frame [w, h], h defaults to w, no frame = the whole image
-                const Json& f = j["frame"];
-                std::pair<int, int> size{0, 0};
-                if (f.isArray() && f.size() >= 1 && f[0].isNumber()) {
-                    size.first = int(f[0].integer());
-                    size.second = f.size() >= 2 && f[1].isNumber() ? int(f[1].integer()) : size.first;
-                }
-                auto [it, fresh] = out.emplace(pack::normalizePath(v.str()), size);
-                if (!fresh && it->second != size) it->second = {-1, -1};
-            } else {
-                collectSheets(v, out);
-            }
-        }
-    } else if (j.isArray()) {
-        for (auto& v : j.items()) collectSheets(v, out);
-    }
+    JsonRows rows;
+    rows.add(j);
+    addSheets(fledge::atlasSheets(rows), out);
 }
 
 void scanSheets(const pack::PackWriter& w, AtlasConfig& cfg) {
     for (const std::string& p : w.paths()) {
-        if (!endsWith(lower(p), ".json")) continue;
         std::string text;
-        if (!w.readInput(p, text)) continue;
-        try { collectSheets(Json::parse(text), cfg.sheets); } catch (const std::exception&) {} // not our file to validate
+        if (endsWith(lower(p), ".json") && w.readInput(p, text)) addSheets(fledge::atlasSheets(text), cfg.sheets);
     }
 }
 
@@ -525,9 +391,13 @@ bool applyAtlas(pack::PackWriter& w, const AtlasConfig& cfgIn, AtlasStats& stats
     stats.maxPage = cfg.pack.maxPage;
     if (!cfg.enabled) return true;
     std::vector<SourceImage> imgs;
+    std::vector<std::string> pictures;
+    for (const std::string& p : w.paths()) if (isImagePath(p)) pictures.push_back(p);
+    const std::vector<fledge::AtlasProps> props = propsOf(cfg, pictures);
+    size_t n = 0;
     for (const std::string& p : w.paths()) {
         if (p.rfind(kAtlasDir, 0) == 0) { if (error) *error = "atlas: content already contains " + p + " (reserved folder _atlas/)"; return false; }
-        if (!isImagePath(p) || cfg.classify(p).group.empty()) continue;
+        if (!isImagePath(p) || props[n++].group.empty()) continue;
         SourceImage s;
         s.path = p;
         if (!w.readInput(p, s.bytes)) { if (error) *error = "atlas: cannot read " + p; return false; }

@@ -6,6 +6,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | --- | --- | --- |
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |
 | Pages and outlines of texture atlases, for `tools/atlas` | packages `atlas` and `geometry` (`outline`) of Fledge | C++ of `tools/atlas/{AtlasPacker,AtlasMesh}.cpp` |
+| Which pictures go to atlases, the frames of sheets, drawing of the pages (docs/game-format.md "Texture atlases") | `apps/editor/fledge/atlas_rules.fdg` | `tools/atlas/AtlasBuild.cpp` (rest of it: groups, files, counting) |
 | Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
 | The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
 | Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
