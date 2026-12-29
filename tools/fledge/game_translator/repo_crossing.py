@@ -37,11 +37,21 @@ for p in parts:
         assert m,code[:200]
         code=m[1]+" static "+code[m.start(2):]
     elif not re.match(r"(TAKE_)?CORE\(",code): raise SystemExit("what is "+code[:100])
+    # The external crossing_base.h assumes const vector<bool> indexing returns bool.
+    if code.startswith("template <class L> static void giveList("):
+        code=code.split("{",1)[0]+"""{
+    o.put(int64_t(n));
+    for (size_t i = 0; i < n; ++i) {
+        Step s(o, [&] { return "[" + std::to_string(i) + "]"; });
+        if constexpr (std::is_same_v<std::ranges::range_value_t<L>, bool>) give(o, bool(l[i]));
+        else give(o, l[i]);
+    }
+}"""
     inside.append((note+"\n" if note else "")+code)
 extra='''#include "engine/core/ECS.h"
 #include "engine/mechanics/EcsTransmuteBody.h"
 #include "engine/sim/Simulation.h"'''
-sysinc="algorithm array atomic bit bitset cstring deque map memory mutex optional set span stdexcept string string_view tuple type_traits unordered_map unordered_set utility vector".split()
+sysinc="algorithm array atomic bit bitset cstring deque map memory mutex optional ranges set span stdexcept string string_view tuple type_traits unordered_map unordered_set utility vector".split()
 text='''// A match as whole numbers, for the game layer in Fledge (engine/fledge/game): what crosses the border when Fledge gets it and when C++ gets it
 // back. Made from the C++ structs by the translator (docs/fledge/world.md); it goes when the last reader of these structs in C++ does.
 #include "engine/game/fledge/MatchCrossing.h"

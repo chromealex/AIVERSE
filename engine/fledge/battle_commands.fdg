@@ -1,0 +1,210 @@
+// The non-load commands in apps/battle/main.cpp. A host supplies system I/O.
+// Clocks are milliseconds. random must fill its entire buffer with secure
+// random bytes. The command's result belongs to the caller, never to a log.
+use battle_control as control
+use battle_options as options
+use data_fields as fields
+use encoding
+use game/texts
+use game_data as data
+use net_tickets as tickets
+use net_udp as udp
+use wire
+
+struct BattleTools {
+	read: fn(str) -> str!
+	random: fn([u8])
+	wall: fn() -> u64
+	now: fn() -> long
+	sleep: fn(int)
+	tcp: wire.Reach
+	resolve: fn(str, int) -> [u8]?
+	port: fn([u8]) -> udp.Port?
+}
+
+struct BattleReply {
+	code: int
+	out, error: str
+}
+
+fn _usage(why: str) -> BattleReply = BattleReply {
+	code: 2, out: "usage: nemi_battle keygen | ticket ... | control ... | ping host:port | load ... (see docs/battle-net.md)", error: why
+}
+
+fn _error(why: str) -> BattleReply = BattleReply { code: 1, out: "", error: "error: "+why }
+
+fn _answer(text: str) -> BattleReply = BattleReply { code: 0, out: text, error: "" }
+
+fn _key(h: BattleTools, path: str) -> [u8]? {
+	if path=="" { return none }
+	let s = h.read(path)??""
+	var i = 0
+	while i<len(s)&&texts.isspace(s[i])!=0 { i++ }
+	var end = i
+	while end<len(s)&&texts.isspace(s[end])==0 { end++ }
+	return end-i==2*tickets.KEY ? tickets.key_of(s[i..end]) : none
+}
+
+fn _bad_key(path: str) -> BattleReply = _usage(path=="" ? "" : "error: "+path+" does not hold a 64-digit hex key")
+
+struct _Address { host: str, port: int }
+
+fn _address(s: str) -> _Address? {
+	let i = texts.last_at(s, ":")
+	if i<0 { return none }
+	let port = options._word(s[i+1..])
+	if port==0||port>65535 { return none }
+	return _Address { host: i>2&&s[0]=='[' ? s[1..i-1] : s[..i], port: int(port) }
+}
+
+fn _claims(args: [str], now: u64) -> tickets.Claims? {
+	let id = control._unsigned(options._value(args, "--match", ""), 10)
+	let player = options._value(args, "--player", "")
+	let build = options._value(args, "--compat", "")
+	if id==0||player==""||build=="" { return none }
+	let ttl = control._unsigned(options._value(args, "--ttl", "3600"), 10)
+	return tickets.Claims {
+		game: id, player, slot: int(options._word(options._value(args, "--slot", "1"))&255)
+		until: unchecked(now+ttl*1000), build: tickets.compat_hash(build), to_server: [], to_client: []
+	}
+}
+
+fn _ticket(h: BattleTools, args: [str], key: [u8]) -> BattleReply {
+	if let claims = _claims(args, h.wall()) {
+		let t = tickets.issue(h.random, key, claims, options._value(args, "--server", "127.0.0.1:27017"))
+		let out = tickets.encode(t)
+		tickets.forget(t.claims.to_server)
+		tickets.forget(t.claims.to_client)
+		return _answer(out)
+	}
+	return _usage("")
+}
+
+fn _probe(h: BattleTools, address: str, server: [u8], port: udp.Port) -> BattleReply {
+	let from: [u8] = array(udp.ADDRESS, 0)
+	let buf: [u8] = array(64, 0)
+	for _ in 0..20 {
+		udp.ping(port, server, h.now())
+		for _ in 0..50 {
+			while true {
+				let n = port.receive(from, udp._at(buf, 0), len(buf))
+				if n<0 { break }
+				if !udp.same_address(from, server) { continue }
+				let got = udp.pong(buf[..n], h.now())
+				if got.round>=0 { return _answer($"{address}: {got.round} ms, load {got.load}%") }
+			}
+			h.sleep(10)
+		}
+	}
+	return BattleReply { code: 1, out: address+": no answer", error: "" }
+}
+
+fn _ping(h: BattleTools, s: str) -> BattleReply {
+	if let a = _address(s) {
+		if let server = h.resolve(a.host, a.port) {
+			if let port = h.port(server) {
+				let result = _probe(h, s, server, port)
+				port.close()
+				return result
+			}
+			return BattleReply { code: 1, out: "", error: "" }
+		}
+	}
+	return _usage("")
+}
+
+// The signed reply ends at the first newline. A peer can also close the
+// connection immediately after sending its complete answer.
+fn _exchange(h: BattleTools, w: wire.Wire, address: str, key: [u8], req: data.Node) -> BattleReply {
+	let end = h.now()+10000
+	while w.state==wire.WireState.REACHING&&h.now()<end {
+		w.step(h.now())
+		if w.state==wire.WireState.REACHING { h.sleep(5) }
+	}
+	if w.state!=wire.WireState.OPEN { return _error("cannot connect to "+address) }
+	w.say(encoding.bytes(control.sign(key, data.write(req))+"\n"))
+	while !w.left()&&h.now()<end {
+		w.step(h.now())
+		if !w.left() {
+			if w.ended||w.state!=wire.WireState.OPEN { return BattleReply { code: 1, out: "", error: "" } }
+			h.sleep(5)
+		}
+	}
+	var at = 0
+	while h.now()<end {
+		w.step(h.now())
+		while at<len(w.inbox)&&w.inbox[at]!=10 { at++ }
+		if at<len(w.inbox)||w.ended||w.state!=wire.WireState.OPEN { break }
+		h.sleep(5)
+	}
+	let line = w.inbox[..at]
+	let start = control.signed(key, line)
+	if start==0 { return _error("no valid signed answer") }
+	if let reply = data.parse(str(line[start..])) {
+		return BattleReply { code: fields.flag_in(reply, "ok", false) ? 0 : 1, out: data.indented(reply, 2), error: "" }
+	} else why { return _error(why) }
+}
+
+fn _control(h: BattleTools, address, op, arg: str, key: [u8]) -> BattleReply {
+	let a = _address(address)??_Address { host: "", port: 0 }
+	if a.port==0||op=="" { return _usage("") }
+	let req = data.new_object()
+	data.put(req, "op", data.text_of(op))
+	data.put(req, "ts", data.text_of($"{h.wall()}"))
+	let nonce: [u8] = array(12, 0)
+	h.random(nonce)
+	data.put(req, "nonce", data.text_of(tickets.hex(nonce)))
+	if op=="allocate" {
+		if let doc = h.read(arg) {
+			if let match_ = data.parse(doc) { data.put(req, "match", match_) } else why { return _error(why) }
+		} else why { return _error(why) }
+	}
+	if op=="release" { data.put(req, "matchId", data.text_of(arg)) }
+	let w = h.tcp.open(a.host, a.port, false, [], h.now())
+	var result = _error("cannot connect")
+	if w.state!=wire.WireState.FAILED {
+		result = _exchange(h, w, address, key, req)
+	} else if starts_with(w.why, "cannot resolve") {
+		result = _error("cannot resolve "+a.host)
+	}
+	w.shut()
+	return result
+}
+
+// args begin after the subcommand. The load command has its own runner.
+fn run(h: BattleTools, cmd: str, args: [str]) -> BattleReply {
+	if cmd=="keygen" {
+		let k = tickets._new_key(h.random)
+		let text = tickets.hex(k)
+		tickets.forget(k)
+		return _answer(text)
+	}
+	if cmd=="ping"&&len(args)>0 { return _ping(h, args[0]) }
+	if cmd=="ticket" {
+		let file = options._value(args, "--key-file", "")
+		let key = _key(h, file)??[]
+		if len(key)==0 { return _bad_key(file) }
+		let result = _ticket(h, args, key)
+		tickets.forget(key)
+		return result
+	}
+	if cmd!="control" { return _usage("") }
+	var file = ""
+	var address = ""
+	var op = ""
+	var arg = ""
+	var i = 0
+	while i<len(args) {
+		let item = args[i]
+		i++
+		if item=="--key-file"&&i<len(args) { file = args[i]; i += 1 }
+		else if item=="--address"&&i<len(args) { address = args[i]; i += 1 }
+		else if op=="" { op = item }
+		else { arg = item }
+	}
+	let key = _key(h, file)??[]
+	if len(key)==0 { return _bad_key(file) }
+	let result = _control(h, address, op, arg, key)
+	tickets.forget(key)
+	return result
+}

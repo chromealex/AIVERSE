@@ -1,0 +1,160 @@
+// Memory-only hosts. No system time, entropy, files or sockets.
+use battle_commands as cli
+use battle_control
+use encoding
+use game_data as data
+use net_secure
+use net_sim
+use net_tickets as tickets
+use net_udp as udp
+use wire
+
+fn _fixture(d: [u8]) { for i in 0..len(d) { d[i] = i+1 } }
+fn _bytes() -> [u8] = array(tickets.KEY, 5)
+fn _read(name: str) -> str! {
+	if name=="fixture" { return " \t"+tickets.hex(_bytes())+"\nignored" }
+	if name=="doc" { return "{\"id\":42}" }
+	fail("missing")
+}
+
+fn _server() -> [u8] = net_sim.address(10, 0, 0, 1, 21)
+fn _guest() -> [u8] = net_sim.address(10, 0, 0, 2, 22)
+fn _advance(n: net_sim.Network, ms: int) { n.now += ms }
+
+fn _host(n: net_sim.Network, w: wire.Wire) -> cli.BattleTools {
+	return cli.BattleTools {
+		read: _read, random: _fixture, wall: () => 1000, now: () => n.now, sleep: ms => _advance(n, ms)
+		tcp: wire.Reach { open: (host, port, safe, protocols, now) => w }
+		resolve: (host, port) => host=="test"&&port==21 ? _server() : none
+		port: server => net_sim.open(n, _guest(), net_sim.clean())
+	}
+}
+
+test "ticket claims, defaults, input checks and output shape" {
+	let h = _host(net_sim.new_network(1), wire.pair("")[0])
+	let generated = cli.run(h, "keygen", [])
+	assert generated.code==0&&len(generated.out)==64&&len(tickets.key_of(generated.out)?)==tickets.KEY
+	assert cli.run(h, "ticket", []).code==2
+	assert cli.run(h, "ticket", ["--key-file", "empty"]).error!=""
+	assert cli.run(h, "ticket", ["--key-file", "fixture", "--player", "a", "--match", "1"]).code==2
+	let args = ["--key-file", "fixture", "--match", "77x", "--player", "guest", "--compat", "map"]
+	let reply = cli.run(h, "ticket", args)
+	assert reply.code==0
+	let ticket = tickets.decode(reply.out)?
+	assert ticket.server=="127.0.0.1:27017"&&ticket.claims.until==3601000
+	let c = tickets.open(_bytes(), ticket.sealed, 1000)?
+	assert c.game==77&&c.player=="guest"&&c.slot==1&&c.build==tickets.compat_hash("map")
+	for arg in ["--server", "test:21", "--slot", "258", "--ttl", "30"] { push(args, arg) }
+	let t = tickets.decode(cli.run(h, "ticket", args).out)?
+	assert t.server=="test:21"&&t.claims.slot==2&&t.claims.until==31000
+}
+
+fn _respond(n: net_sim.Network, port: udp.Port, ms: int) {
+	_advance(n, ms)
+	let from: [u8] = array(udp.ADDRESS, 0)
+	let buf: [u8] = array(net_secure.PING_SIZE, 0)
+	let size = port.receive(from, udp._at(buf, 0), len(buf))
+	if size<0 { return }
+	let out: [u8] = array(net_secure.PONG_SIZE, 0)
+	assert net_secure.pong(buf[..size], 37, out)
+	assert port.post(from, udp._at(out, 0), len(out))
+}
+
+test "ping asks the simulated endpoint, closes its port and retries for ten seconds" {
+	let n = net_sim.new_network(2)
+	let h = _host(n, wire.pair("")[0])
+	assert cli.run(h, "ping", ["test:0"]).code==2
+	assert cli.run(h, "ping", ["unknown:21"]).code==2
+	let lost = cli.run(h, "ping", ["test:21"])
+	assert lost.code==1&&lost.out=="test:21: no answer"&&n.now==10000&&n.counts.sent==20
+	assert net_sim.find(n, _guest())==none
+	let port = net_sim.open(n, _server(), net_sim.clean())
+	h.sleep = ms => _respond(n, port, ms)
+	let reply = cli.run(h, "ping", ["test:21"])
+	assert reply.code==0&&reply.out=="test:21: 10 ms, load 37%"
+	assert net_sim.find(n, _guest())==none
+	port.close()
+}
+
+fn _request(peer: wire.Wire) -> data.Node! {
+	let line = peer.inbox[..len(peer.inbox)-1]
+	let from = battle_control.signed(_bytes(), line)
+	assert from!=0
+	return data.parse(str(line[from..]))?
+}
+
+test "control signs the requested operation, reads one signed reply and closes the stream" {
+	for op in ["allocate", "release", "status", "reports"] {
+		let pair = wire.pair("")
+		let h = _host(net_sim.new_network(3), pair[0])
+		let reply = battle_control.sign(_bytes(), "{\"ok\":true}")
+		pair[1].say(encoding.bytes(reply+"\nignored"))
+		let result = cli.run(h, "control", [op, "--address", "[::1]:21", "--key-file", "fixture", "doc"])
+		assert result.code==0&&result.out=="{\"ok\": true}"&&pair[1].ended
+		let req = _request(pair[1])?
+		assert data.text_in(req, "op", "")==op&&data.text_in(req, "ts", "")=="1000"&&len(data.text_in(req, "nonce", ""))==24
+		assert data.has_name(req, "match")==(op=="allocate")&&data.has_name(req, "matchId")==(op=="release")
+		if op=="allocate" { assert data.write(data.member(req, "match"))=="{\"id\":42}" }
+		if op=="release" { assert data.text_in(req, "matchId", "")=="doc" }
+	}
+}
+
+test "control refuses an unsigned answer and stops at its deadline" {
+	let argv = ["--address", "test:21", "--key-file", "fixture", "status"]
+	let n = net_sim.new_network(4)
+	let pair = wire.pair("")
+	pair[1].say(encoding.bytes("{\"ok\":true}\n"))
+	let bad = cli.run(_host(n, pair[0]), "control", argv)
+	assert bad.code==1&&bad.error=="error: no valid signed answer"&&pair[1].ended
+	let silent = wire.pair("")
+	let late = cli.run(_host(n, silent[0]), "control", argv)
+	assert late.code==1&&n.now==10000&&silent[1].ended
+}
+
+// Output of splitHostPort and the ticket fields in the original main.cpp.
+// Parse only, stopping before any file, ticket or transport operation.
+test "4096 combinations of addresses and ticket numbers as in C++" {
+	var h: u64 = 0
+	for host in ["test", "[::1]", "[fe80::a]", "localhost", "[x]", "::1", "", "test:3"] {
+		for port in ["0", "1", "65535", "65536", "-1", "bad", "  +23ms", ""] {
+			for id in ["0", "1", "42x", "-1", "bad", "  +23ms", "", "18446744073709551615"] {
+				for n in ["0", "1", "258", "-1", "bad", "  +23ms", "", "300"] {
+					if let a = cli._address(host+":"+port) {
+						h = unchecked(h*65599+u64(a.port))
+						h = unchecked(h*65599+u64(len(a.host)))
+						for c in a.host { h = unchecked(h*65599+u64(c)) }
+					} else { h = unchecked(h*65599) }
+					if let c = cli._claims(["--match", id, "--slot", n, "--ttl", n, "--player", "a", "--compat", "m"], 1000) {
+						h = unchecked(h*65599+c.game)
+						h = unchecked(h*65599+u64(c.slot))
+						h = unchecked(h*65599+c.until)
+					} else { h = unchecked(h*65599) }
+				}
+			}
+		}
+	}
+	assert h==9788367120318094804
+}
+
+fn _piece(peer: wire.Wire, line: str, now: long) {
+	if now==0 { peer.say(encoding.bytes(line[..5])) }
+	if now==5 {
+		peer.say(encoding.bytes(line[5..]))
+		peer.shut()
+	}
+}
+
+test "control handles split replies, peer close, service errors and connection timeout" {
+	let args = ["--key-file", "fixture", "status", "--address", "test:21"]
+	let pair = wire.pair("")
+	let line = battle_control.sign(_bytes(), "{\"ok\":false}")
+	pair[0].step = now => _piece(pair[1], line, now)
+	let n = net_sim.new_network(5)
+	let r = cli.run(_host(n, pair[0]), "control", args)
+	assert r.code==1&&r.out=="{\"ok\": false}"&&r.error==""&&n.now==5
+	let closed = wire.pair("")
+	closed[0].state = wire.WireState.REACHING
+	let timeout = cli.run(_host(n, closed[0]), "control", args)
+	assert timeout.code==1&&timeout.error=="error: cannot connect to test:21"&&closed[1].ended&&n.now==10005
+	assert len(closed[1].inbox)==0
+}

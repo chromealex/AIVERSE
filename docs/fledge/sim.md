@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [HeroDuel ECS and rollback](../agent-handoffs/fledge-sim-battle-duel.md) | `game/battle_duel.fdg` over `hero_duel.fdg` | `apps/battle/HeroDuel.h` and HeroDuelGame of `BattleLoad.cpp`, pending the battle host switch |
 | Heat and phases of matter | `heat.fdg` | `HeatField.cpp`, `HeatKernels.inl` |
 | Soft ground: tracks, slopes, falls of snow | `soft_ground.fdg` | `SoftGround.cpp`, `GroundKernels.inl` |
 | Soft bodies: jelly, rubber, clay | `soft_body.fdg` | `SoftBody.cpp` |
@@ -597,6 +598,13 @@ worlds of Fledge.
 
 Snow and tracks in it the same way: 320 random worlds in both number modes (flat maps with sleeping parts, planets and moons, wrong weather, wrong loads, cells that
 are gone, broken saves), all bytes of the saves and all answers after every tick equal.
+
+## SYNAPSE session checks on macOS arm64
+
+The CPU session test runs 17 ONNX fixtures with four option sets and five inputs per set. On macOS arm64 the original C++ and Fledge
+agree on all 17 cumulative checksums. The final one differs from the original test reference. The test selects the
+[measured C++ sequence](../agent-handoffs/fledge-sim-neural-macos-arm64.md) only for that target. All other targets keep the
+existing final checksum. The inference code and floating-point flags are unchanged.
 
 ## Slow places left for the end of the move
 

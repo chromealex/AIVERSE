@@ -1,0 +1,62 @@
+// apps/headless/main.cpp: the host supplies file access and setup for the recorded module.
+// GPU-TWIN and SIMD exempt for file orchestration and the serial playback loop.
+use actor_project
+use game/headless_sums as sums
+use game/match_run
+use game/replay
+use match_bytes
+
+struct Reply { code: int, out, error: str }
+
+// hashGameData hashes composed sources in inclusion order, before resolving the rules.
+fn data_sum(rules, map_file: str, read: fn(str) -> str!) -> long {
+	let files: [[u8]] = []
+	if let doc = actor_project.composed(rules, read) {
+		for name in doc.files { push(files, match_bytes.letters(doc.texts[name])) }
+	} else _ {
+		push(files, match_bytes.letters(read(rules)??""))
+	}
+	push(files, match_bytes.letters(read(map_file)??""))
+	return replay.sum_of_files(files)
+}
+
+fn recording(r: match_run.Run, build, module, rules, map_file: str, read: fn(str) -> str!) -> replay.Replay {
+	let rep = sums.begin(r, build)
+	rep.module = module
+	rep.rules_path = rules
+	rep.map_path = map_file
+	rep.data_sum = data_sum(rules, map_file, read)
+	return rep
+}
+
+fn save(rep: replay.Replay, r: match_run.Run, path: str, write: fn(str, [u8]) -> bool) -> Reply {
+	sums.finish(rep, r)
+	if !write(path, replay.encode(rep)) { return Reply { code: 2, out: "", error: "" } }
+	return Reply { code: 0, out: "Replay saved: "+path, error: "" }
+}
+
+fn _bad(why: str) -> Reply = Reply { code: 2, out: "", error: "replay: "+why }
+
+fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay) -> match_run.Run!) -> Reply {
+	let decoded = replay.decode(bytes)
+	if let rep = decoded.replay {
+		if data_sum(rep.rules_path, rep.map_path, read)!=rep.data_sum { return _bad("data files changed") }
+		let why = replay.why_not_here(rep, build)
+		if why!="" { return _bad(why) }
+		if let r = setup(rep) {
+			for c in rep.commands { match_run.inject(r, c) }
+			var at = 0
+			while r.g.tick<rep.end {
+				if !match_run.step(r) { return _bad("cannot step match") }
+				if at<len(rep.sums)&&rep.sums[at].tick==r.g.tick {
+					if match_run.checksum(r)!=rep.sums[at].value { return Reply { code: 1, out: $"DESYNC at tick {r.g.tick}", error: "" } }
+					at++
+				}
+			}
+			let ok = match_run.checksum(r)==rep.last_sum
+			let status = ok ? "OK" : "MISMATCH"
+			return Reply { code: ok ? 0 : 1, out: $"Replay {status}: {r.g.tick} ticks, {len(rep.commands)} commands, {at} checkpoints", error: "" }
+		} else error { return _bad(error) }
+	}
+	return _bad(decoded.why)
+}

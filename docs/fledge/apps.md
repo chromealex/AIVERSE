@@ -149,6 +149,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 ## Checks during the port
 
+The [match translator check](../agent-handoffs/fledge-apps-match-bits.md) covers packed boolean fields that cross from C++ into Fledge. The translator must write each flag as a single 0 or 1 even when libc++ returns a proxy.
+
 The [module runner](../../tools/fledge/module_tests.py) also tries the modules listed under “Ready, waits for its callers”. A module there can have no tests. Report that case as skipped and keep the named suites, system tests and in-place tests mandatory. [Stage and verification](../agent-handoffs/fledge-apps-module-discovery.md).
 
 ## The library of the editor
@@ -234,7 +236,7 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `engine/scene/SceneResourceBackend.h`: `scene_supplies.fdg`
 - `engine/scene/SceneStreamingCells.h`: `scene_stream.fdg`, `scene_cells.fdg`
 - `engine/scene/SimulationHost.h`: `scene_worlds.fdg`
-- `engine/scene/SceneCollisionBridge.h`: `scene_colliders.fdg`
+- `engine/scene/SceneCollisionBridge.h`: `scene_colliders.fdg`, `game/scene_walls.fdg`
 - `engine/scene/SceneCollisionNamespaces.h`: `scene_colliders.fdg`
 - `engine/scene/SceneCollisionPersistence.h`: `scene_colliders.fdg`
 - `engine/scene/PrefabStaticAuthoring.h`: `scene_configs.fdg`
@@ -366,3 +368,63 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |
 | One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
 | One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |
+
+## UnitBattle regression tests
+
+The [outcome tests](../agent-handoffs/fledge-apps-battle-outcome.md) exercise the hosted and offline UnitBattle scenarios from the native network tests with the Scrapyard Arena rules.
+
+## Standalone battle command
+
+Build the fixed-point CLI with the compiler in `engine/fledge/generated/VERSION` and run the offline test.
+
+```sh
+python3 tools/fledge/build_battle.py "$BUILD_ROOT/battle-cli/nemi_battle"
+python3 tests/tools/fledge_battle_test.py "$BUILD_ROOT/battle-cli/nemi_battle"
+```
+
+Add `--loopback` to the test command to exercise UDP ping and TCP control with local peers. Add `--release` to the build command for native optimizations. The separate entry point in `apps/battle/fledge/main.fdg` uses the game and network modules from the engine. CMake continues to build the C++ program. Use a project content directory with `game.json` for `--project`. This standalone build has no per-game compiled rules.
+
+## Scene collision integration
+
+`game/scene_walls.fdg` registers hashed world manifests with `scene_colliders`.
+Pass the same solids and ID counter to each source of a bridge. Bind the
+bridge's acquire and release callbacks to `scene_loading.loader`. Each stream
+receives the caller's request and publication limits. The game loop keeps its
+usual four requests and four publications per call to `wall_loads.bring`.
+
+`python3 tools/fledge/module_tests.py scene_colliders` checks the layouts,
+shared leases and scene lifetimes from `tests/ecs_scene_collision_bridge_test.cpp`.
+Keep the C++ test for native schema registration, simulation checksum, snapshot
+and cold restore until the host persists the collision resource in Fledge.
+
+## Headless match recordings
+
+Port the recording and playback paths of `apps/headless/main.cpp` to
+`game/headless_replay.fdg`. Reuse the composed rules, versioned replay codec
+and match runner. Compare checkpoints, final status and changed-file rejection
+with `tests/fledge/modules/headless_replay_test.fdg`. The host supplies the
+project reader, compiled game scripts and file I/O.
+
+## Headless match loop
+
+Connect `headless_options` to the project loader, bot updates, save and replay
+modules in `game/headless_cli.fdg`. Exercise the normal script-free game path
+with `python3 tools/fledge/module_tests.py headless_cli` before switching any
+native targets. The executable remains separate from the CMake program.
+
+For the standalone executable, use the same pinned compiler as the battle host.
+
+```sh
+python3 tools/fledge/build_battle.py --app headless "$BUILD_ROOT/headless-cli/nemi_headless"
+python3 tests/tools/fledge_headless_test.py "$BUILD_ROOT/headless-cli/nemi_headless"
+```
+
+The match loop supports script-free grid projects, map selection, bot ticks,
+saves and restores, recording and playback, tick times and checksum logs. The
+parser also recognizes modes that this host cannot run. Keep using the native
+entry point for special modes including benchmarks and playtest reports.
+
+Use `python3 tests/tools/fledge_headless_interop.py NATIVE FLEDGE_CLI SKIRMISH`
+with two fixed-point executables and the installed skirmish project to check
+both directions of replay and save compatibility. The test writes beside the
+Fledge executable and needs permission to link a directory.

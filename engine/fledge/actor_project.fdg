@@ -10,7 +10,7 @@ struct Project {
 fn _within(path: str) -> bool = path!=""&&path[0]!='/'&&!contains(path, "..")&&!contains(path, "\\")&&!contains(path, ":")
 
 // `path` with all that it includes, and what its entries extend put into them.
-fn rules_of(path: str, read: fn(str) -> str!) -> data.Node! {
+fn composed(path: str, read: fn(str) -> str!) -> data.Composed! {
 	let names: [str] = []
 	let texts: [str] = []
 	let wanted = data.wanted("", "", path)
@@ -25,7 +25,11 @@ fn rules_of(path: str, read: fn(str) -> str!) -> data.Node! {
 			for more in data.wanted(name, text, path) { push(wanted, more) }
 		}
 	}
-	return data.resolve(data.compose(path, names, texts)?.doc)
+	return data.compose(path, names, texts)?
+}
+
+fn rules_of(path: str, read: fn(str) -> str!) -> data.Node! {
+	return data.resolve(composed(path, read)?.doc)
 }
 
 // `read` gives the text of a file of the game, or an error if there is none. Without game.json there is one map, map.json.

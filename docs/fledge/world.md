@@ -2,8 +2,17 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+The [headless save and load](../agent-handoffs/fledge-world-headless-save.md) use the match archive and a separate optional file for bot memory.
+
+The [headless checksum log](../agent-handoffs/fledge-world-headless-sums.md) uses the match replay checkpoints. The normal runner records after each completed interval and writes the final tick again even when it falls on a checkpoint.
+
+[Projectile contact and motion checks](../agent-handoffs/fledge-world-projectile-contacts.md) compare the two Fledge helpers with the original C++ headers.
+
+Whole-build checks (2026-12-29). Fledge tests prompt decisions. The native fixture checks ECS access and snapshots. See [the stage record](../agent-handoffs/fledge-world-prompt-ecs.md).
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| Projectile wall contact and motion completion | `game/projectile_walls.fdg`, `game/projectile_events.fdg` | `engine/game/ProjectileWalls.h`, `engine/game/ProjectileEvents.h` |
 | Trees: growth towards light, whorls, palms, 16 species; the older recipe of trunk, limbs and twigs; what an old tree loses | `trees.fdg`, `tree_species.fdg` | C++ of `engine/world/TerraWeaveArbor.h`, `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h`, `TerraWeaveArborGrownTree.h` |
 | Pictures of grown trees: the light in a crown, sprigs, wood and cards for four levels of detail | `tree_foliage.fdg` | C++ of `TerraWeaveArborGrowthMesh.h` |
 | The older trees: curves of limbs, bark, roots, needles and leaves, capsules of limbs for collisions | `tree_curves.fdg`, `tree_mesh.fdg` | C++ of `TerraWeaveArborMesh.h`, `TerraWeaveTreeLimbColliders.h` |
@@ -421,7 +430,6 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/MechBattle.cpp`: `game/mech_battle.fdg`
 - `engine/game/MechSpace.cpp`: `game/mech_space.fdg`
 - `engine/sim/ProjectileData.h`: `game/projectile_data.fdg`
-- `engine/game/ProjectileWalls.h`: `game/projectile_walls.fdg`
 - `engine/game/StdRules.h`: `game/std_rules.fdg`
 - `engine/game/AIControllers.cpp`: `game/ai_controllers.fdg`
 - `engine/game/MechTurns.cpp`: `game/mech_turns.fdg`
@@ -431,7 +439,6 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/CampaignFight.h`: `game/campaign_fight.fdg`
 - `engine/game/TrafficRoads.h`: `game/traffic_roads.fdg`
 - `engine/game/ComputerPlayerSystem.h`: `game/computer_player_system.fdg`
-- `engine/game/ProjectileEvents.h`: `game/projectile_events.fdg`
 - `engine/game/MapRules.h`: `game/map_rules.fdg`
 - `engine/game/PlaytestHost.h`: `game/playtest.fdg`
 - `engine/game/PlaytestHost.cpp`: `game/playtest.fdg`

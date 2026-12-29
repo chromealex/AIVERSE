@@ -1,0 +1,98 @@
+use game/battle_duel
+use game/chance
+use game/command
+use game/components
+use game/crossing
+use game/digest
+use game/headless_sums as sums
+use game/match_run as run
+use game/replay
+use hashes
+use hero_duel
+use match_bytes
+
+// The native reference uses the tick and Random state of Simulation::hashHeader.
+// With no seats, module data, live edits or persistent components, these are
+// exactly the bytes consumed by Simulation::checksum.
+fn _empty_hash(h: digest.Hasher) {}
+fn _empty_keep(out: [long]) {}
+fn _empty_restore(row: crossing.Row) {}
+
+fn _sample(i: int) -> run.Run {
+	let r = run.new_run(u64(i+1), 20+i%41, 2, true, run.Role.Offline)
+	r.g.chance = chance.make_random(r.seed, 0xda3e39cb94b95bdb)
+	r.module = run.MatchModule { hash: _empty_hash, keep: _empty_keep, restore: _empty_restore, result: () => 0 }
+	r.g.tick = i%23
+	run.finish_setup(r)
+	return r
+}
+
+test "256 headless logs and their stdout lines agree with the C++ runner" {
+	var h = hashes.FNV64
+	var size = 0
+	for i in 0..256 {
+		let r = _sample(i)
+		let rep = sums.begin(r, "fixture")
+		if i%3==1 { rep.sums_every = 7 }
+		if i%3==2 { rep.sums_every = 1 }
+		for j in 0..i%65 {
+			assert run.step(r)
+			sums.observe(rep, r)
+		}
+		sums.finish(rep, r)
+		let out = match_bytes.letters(sums.log(rep)+sums.summary(rep)+"\n")
+		size += len(out)
+		h = hashes.fnv64_bytes(h, out)
+	}
+	assert size==79396&&h==16690690503096703567
+}
+
+fn _write(files: {str: [u8]}, path: str, data: [u8]) -> bool {
+	files[path] = data
+	return true
+}
+
+test "no output path, zero steps, unsigned formatting and a repeated final checkpoint" {
+	let files: {str: [u8]} = {}
+	let rep = replay.new_replay("test")
+	assert sums.write_log(rep, "", (path, data) => _write(files, path, data))
+	assert len(files)==0&&sums.log(rep)=="# tickRate 20\n0 0000000000000000\n"
+	rep.last_sum = -1
+	rep.end = 4294967295
+	push(rep.sums, replay.Sum { tick: 20, value: unchecked(long(u64(0x8000000000000000))) })
+	push(rep.sums, replay.Sum { tick: rep.end, value: rep.last_sum })
+	assert sums.write_log(rep, "fixture.log", (path, data) => _write(files, path, data))
+	assert str(files["fixture.log"])=="# tickRate 20\n20 8000000000000000\n4294967295 ffffffffffffffff\n4294967295 ffffffffffffffff\n"
+	assert sums.summary(rep)=="Checksum: ffffffffffffffff"
+	assert !sums.write_log(rep, "denied", (path, data) => false)
+}
+
+test "a live match shares absolute checkpoints and independent command copies with its replay" {
+	let duel = battle_duel.create(hero_duel.map(2, 1000, 100), 37, 30, 2, none, run.Role.Offline)?
+	let r = duel.match_
+	for i in 0..23 { assert run.step(r) }
+	let rep = sums.begin(r, "fixture")
+	assert rep.seed==37&&rep.delay==2&&rep.tick_rate==30&&rep.sums_every==20&&rep.build=="fixture"
+	let c = command.new_command()
+	c.player = 1
+	c.type_ = components.CMD_DIRECT_CONTROL
+	c.args_ = [9]
+	assert run.submit(r, c)==25
+	r.reloaded["map"] = run.Reloaded { base: "a", current: "b", sum: -19 }
+	for i in 0..37 {
+		assert run.step(r)
+		sums.observe(rep, r)
+	}
+	sums.finish(rep, r)
+	assert rep.end==60&&rep.last_sum==run.checksum(r)&&rep.last_sum!=run.state_checksum(r)
+	assert len(rep.sums)==2&&rep.sums[0].tick==40&&rep.sums[1].tick==60
+	assert rep.sums[1].value==rep.last_sum
+	let saved = sums.log(rep)
+	let lines = split(saved, "\n")
+	assert lines[2]==lines[3]&&starts_with(lines[2], "60 ")
+	let decoded = replay.decode(replay.encode(rep)).replay?
+	assert sums.log(decoded)==saved&&len(decoded.sums)==2
+	assert len(rep.commands)==1&&len(r.executed)==1
+	r.executed[0].args_[0] = 8
+	assert rep.commands[0].args_[0]==9
+}

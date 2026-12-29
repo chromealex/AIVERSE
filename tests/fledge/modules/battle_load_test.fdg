@@ -1,0 +1,93 @@
+use battle_options
+use game/battle_load as load
+use game/battle_project
+use game/chance
+use game/num
+use match_bytes
+use net_air
+
+fn _fill(c: chance.Random, to: [u8]) { for i in 0..len(to) { to[i] = int(chance.next(c)&255) } }
+
+// Same two-drone map, patch and checks as hosted_rts_topdown_battle_agrees_on_the_outcome.
+fn _host(hp: int) -> load.Host! {
+	let rows = join(array(10,"\"........................\""),",")
+	let text = "{\"size\":[24,10],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+rows+"]},\"entities\":[{\"type\":\"drone\",\"owner\":1,\"pos\":[5.5,5.5]},{\"type\":\"drone\",\"owner\":2,\"pos\":[18.5,5.5]}]}"
+	let rules = "{\"types\":{\"drone\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4},\"sight\":12,\"weapons\":[{\"range\":4,\"damage\":12,\"cooldown\":0.5}]}},\"topDown\":{\"heroes\":[\"drone\"]}}"
+	let patch = "{\"victory\":\"noUnits\",\"fogOfWar\":{\"mode\":\"off\"},\"topDown\":{\"respawn\":0},\"types\":{\"drone\":{\"health\":{\"max\":"+str(hp)+",\"regen\":0}}}}"
+	let files = { "game.json":"{}", "rules.json": rules }
+	let p = battle_project.load(name => has(files, name)?files[name]: fail("missing "+name),"", text, patch)?
+	return load.unit(p, () => none)
+}
+
+test "two simultaneous UnitBattle matches agree over a bad link" {
+	if num.FLOAT { return }
+	let cfg = battle_options.usual()
+	cfg.matches = 2
+	cfg.seconds = 40
+	let c = chance.make_random(77, 3)
+	let r = load.run(cfg, _host(220)?, to => _fill(c, to))?
+	print(load.summary(r))
+	assert r.matches==2&&r.finished==2&&r.consensus==2
+	assert r.desyncs==0&&r.broken_sessions==0&&len(r.reports)==2
+	for rep in r.reports {
+		assert rep.result!=0&&len(rep.report)>8&&rep.report[0]==79&&rep.report[2]==(rep.result&255)
+		for p in rep.players { assert p.joined&&match_bytes.same(p.report, rep.report)&&p.dropped==0 }
+	}
+	assert r.rollbacks>0&&r.resimulated_ticks>=r.rollbacks&&r.corrections>0
+	assert r.handshakes>=4&&r.up_bytes_per_sec>0.0&&r.down_bytes_per_sec>0.0
+	assert r.update_ms[0]<=r.update_ms[1]&&r.update_ms[1]<=r.update_ms[2]
+	assert r.max_drawn_jump<=r.max_raw_jump+0.1
+}
+
+test "UnitBattle reconnects a sleeping player and migrates a live one" {
+	if num.FLOAT { return }
+	let cfg = battle_options.usual()
+	cfg.matches = 1
+	cfg.seconds = 12
+	cfg.link = net_air.link("4g", [false])
+	cfg.suspend_one = true
+	cfg.rebind_one = true
+	let c = chance.make_random(77, 3)
+	let r = load.run(cfg, _host(220)?, to => _fill(c, to))?
+	print(load.summary(r))
+	assert r.finished==1&&r.consensus==1&&r.desyncs==0&&r.broken_sessions==0
+	assert r.reconnects>=1&&r.migrations>=1&&r.handshakes>=3
+}
+
+test "confirmed state corruption reaches the hosted report" {
+	if num.FLOAT { return }
+	let cfg = battle_options.usual()
+	cfg.matches = 1
+	cfg.seconds = 8
+	cfg.link = net_air.link("wifi", [false])
+	cfg.desync_one = true
+	// A single lost hit point changes which tick is fatal after 18 hits for 12.
+	let c = chance.make_random(77, 3)
+	let r = load.run(cfg, _host(217)?, to => _fill(c, to))?
+	print(load.summary(r))
+	assert r.desyncs>=1
+	assert len(r.reports)==1&&r.reports[0].desync&&!r.reports[0].agreed
+}
+
+test "load rejects invalid clocks or dimensions before opening the simulator" {
+	let cfg = battle_options.usual()
+	let c = chance.make_random(77, 3)
+	let h = _host(220)?
+	cfg.step_ms = 0
+	if let _ = load.run(cfg, h, to => _fill(c, to)) { assert false } else why { assert why==(num.FLOAT?"battle: lockstep requires fixed numbers":"battle: invalid clock") }
+	if num.FLOAT { return }
+	cfg.step_ms = 10
+	cfg.players = -1
+	if let _ = load.run(cfg, h, to => _fill(c, to)) { assert false } else why { assert why=="battle: invalid dimensions" }
+}
+
+test "the server rejects each empty match independently" {
+	if num.FLOAT { return }
+	let cfg = battle_options.usual()
+	cfg.matches = 2
+	cfg.players = 0
+	let c = chance.make_random(77, 3)
+	let r = load.run(cfg, _host(220)?, to => _fill(c, to))?
+	assert r.matches==0&&r.handshakes==0&&len(r.reports)==0
+	assert len(r.errors)==2&&r.errors[0]=="map has no player slots"&&r.errors[1]==r.errors[0]
+}

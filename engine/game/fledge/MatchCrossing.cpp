@@ -97,6 +97,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -158,7 +159,11 @@ template <class K, class C, class E, class A> static void give(Out& o, const std
 template <class T> static void field(Out& o, const char* name, const T& v) { Step s(o, [&] { return std::string(".") + name; }); give(o, v); }
 template <class L> static void giveList(Out& o, const L& l, size_t n) {
     o.put(int64_t(n));
-    for (size_t i = 0; i < n; ++i) { Step s(o, [&] { return "[" + std::to_string(i) + "]"; }); give(o, l[i]); }
+    for (size_t i = 0; i < n; ++i) {
+        Step s(o, [&] { return "[" + std::to_string(i) + "]"; });
+        if constexpr (std::is_same_v<std::ranges::range_value_t<L>, bool>) give(o, bool(l[i]));
+        else give(o, l[i]);
+    }
 }
 template <class A, class B> static void give(Out& o, const std::pair<A, B>& p) { field(o, "first", p.first); field(o, "second", p.second); }
 template <class A, class B, class C> static void give(Out& o, const std::tuple<A, B, C>& p) { give(o, std::get<0>(p)); give(o, std::get<1>(p)); give(o, std::get<2>(p)); }

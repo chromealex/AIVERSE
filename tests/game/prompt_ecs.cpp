@@ -17,20 +17,9 @@ struct PromptFixture final {
         s.setCommandAccess(promptCommandAccess());
     }
     void applyCommand(Simulation& s, const Command& cmd) {
-        if (auto call = consumePrompt(s, cmd)) {
-            const auto& pick = promptStore(s)->picks.back();
-            NEMI_TEST_CHECK(pick.player == cmd.player && pick.tick == s.tick());
-            NEMI_TEST_CHECK(!sideOf<SidePrompt>(static_cast<const World&>(s.world()), 1).prompt.open());
-            if (pick.option) {
-                NEMI_TEST_CHECK(pick.player == 1 && pick.id == "first" && pick.option == 2);
-                NEMI_TEST_CHECK(std::string(call->function) == "on_prompt" && call->argument == "first:2");
-                // Emulate synchronous Lua opening the next prompt.
-                NEMI_TEST_CHECK(showPrompt(s, 1, {"next", "", {}, {"ok"}}));
-            } else {
-                NEMI_TEST_CHECK(pick.id.empty());
-                NEMI_TEST_CHECK(std::string(call->function) == "on_interact" && call->argument.empty());
-            }
-        }
+        // Decisions run in tests/fledge/modules/prompt_ecs_test.fdg. Exercise
+        // the surviving native seat and resource writes under the ECS audit.
+        NEMI_TEST_CHECK(showPrompt(s, cmd.player, {"next", "", {}, {"ok"}}));
     }
     void hashState(Simulation& s, Hasher& h) { hashPrompts(s, h); }
     bool serializeState(Simulation& s, Archive& a) { ioPrompts(s, a); return a.ok(); }
@@ -43,41 +32,29 @@ void exercise(bool cow) {
     s.world().enableCowSnapshots(cow);
     s.setAccessAudit(true);
     s.setAccessDiscovery(true);
-    auto send = [&](uint8_t player, int option) {
+    auto send = [&] {
         Command c;
-        c.player = player;
+        c.player = 1;
         c.type = kCmdPrompt;
-        c.param = option;
+        c.param = 1;
         s.submit(c);
         s.step();
         NEMI_TEST_CHECK(s.accessViolations().empty());
     };
-    Command interact;
-    interact.type = kCmdPrompt;
-    interact.param = kPromptInteract;
-    interact.player = 2;
-    s.submit(interact);
-    send(1, kPromptInteract);
-    const auto& picks = promptStore(s)->picks;
-    NEMI_TEST_CHECK(picks.size() == 2 && picks[0].player == 1 && picks[1].player == 2);
     NEMI_TEST_CHECK(showPrompt(s, 1, {"first", "", {}, {"a", "b"}}));
-    send(2, 0);
-    send(1, kPromptInteract);
-    send(1, 2);
-    NEMI_TEST_CHECK(promptStore(s)->picks.empty() && promptOf(s, 1)->id == "first");
     SimSnapshot snap;
     s.saveState(snap);
     const auto bytes = s.serialize();
     NEMI_TEST_CHECK(!bytes.empty());
-    send(1, 1);
+    send();
     const auto expected = s.checksum();
     NEMI_TEST_CHECK(promptOf(s, 1)->id == "next");
     s.loadState(snap);
     NEMI_TEST_CHECK(promptOf(s, 1)->id == "first");
-    send(1, 1);
+    send();
     NEMI_TEST_CHECK(s.checksum() == expected);
     NEMI_TEST_CHECK(s.deserialize(bytes));
-    send(1, 1);
+    send();
     NEMI_TEST_CHECK(s.checksum() == expected);
     const auto& d = s.discoveredAccess().at("commands");
     NEMI_TEST_CHECK(d.declared && !d.structural && d.writes.size()==1 && d.resourceWrites.size()==1);
@@ -89,5 +66,5 @@ void exercise(bool cow) {
 int main() {
     exercise(false);
     exercise(true);
-    std::cout << "PASS prompt decisions, seat isolation, access audit, deep/COW rewind and save restore\n";
+    std::cout << "PASS prompt access audit, deep/COW rewind and save restore\n";
 }

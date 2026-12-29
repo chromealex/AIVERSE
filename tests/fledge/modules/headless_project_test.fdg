@@ -1,0 +1,57 @@
+use game/headless_project as project
+use game/headless_replay
+use game/match_run
+use game/pairs
+use headless_options as cli
+
+fn _read(files: {str: str}) -> fn(str) -> str! = name => has(files, name) ? files[name] : fail("missing "+name)
+
+fn _files() -> {str: str} {
+	let rows = join(array(12, "\"............\""), ",")
+	return {
+		"p/game.json": "{\"maps\":[{\"file\":\"maps/a.json\"}]}",
+		"p/rules.json": "{\"include\":\"base.json\"}",
+		"p/base.json": "{\"types\":{\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4}}}}",
+		"p/maps/a.json": "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"name\":\"Ann\"},{\"controller\":\"empty\"}],\"entities\":[{\"type\":\"scout\",\"pos\":[3,3],\"owner\":1}]}"
+	}
+}
+
+test "headless project: default paths, composed rules and replay header" {
+	let files = _files()
+	let read = _read(files)
+	let a = cli.parse(["--project", "p", "--seed", "37"], "default")?
+	let p = project.open(a, read)?
+	assert p.module=="game"&&p.rules_path=="p/rules.json"&&p.map_path=="p/maps/a.json"
+	let r = p.run
+	assert r.ready&&r.seed==37&&r.g.tick==0&&r.g.tick_rate==20&&r.delay==2&&r.record&&len(r.g.unit.owner)==1
+	let rep = headless_replay.recording(r, "test", p.module, p.rules_path, p.map_path, read)
+	remove(files, "p/game.json")
+	let restored = project.restore(rep, read)?
+	assert restored.g.tick==0&&restored.role==match_run.Role.Replay&&match_run.checksum(r)==match_run.checksum(restored)
+	rep.tick_rate = 25
+	rep.delay = 3
+	rep.seed = 9
+	let changed = project.restore(rep, read)?
+	assert changed.g.tick_rate==25&&changed.delay==3&&changed.seed==9
+}
+
+test "headless project: explicit map, custom rules and flow override" {
+	let files = _files()
+	files["p/game.json"] = "{\"rules\":\"cfg/game.json\"}"
+	files["p/cfg/game.json"] = files["p/base.json"]
+	let a = cli.parse(["--map", "maps/a.json", "--bench-flow", "on", "--planet-hpa", "off"], "p")?
+	let p = project.open(a, _read(files))?
+	assert p.rules_path=="p/cfg/game.json"&&pairs.the(p.run.g.core.rules).movement.flow.min_group==2
+	assert pairs.the(p.run.g.state).grid.sphere_hpa_min_cells==1<<30
+}
+
+test "headless project: refuse missing scripts, unknown modules and generated output" {
+	let files = _files()
+	let a = cli.usual("p")
+	files["p/rules.json"] = "{\"scripts\":[\"rules.lua\"]}"
+	if let _ = project.open(a, _read(files)) { assert false } else e { assert e=="headless: the project needs compiled rule scripts" }
+	files["p/game.json"] = "{\"module\":\"bad\",\"maps\":[{\"file\":\"maps/a.json\"}]}"
+	if let _ = project.open(a, _read(files)) { assert false } else e { assert e=="unknown module bad" }
+	a.generate = "isles"
+	if let _ = project.open(a, _read(files)) { assert false } else e { assert e!="" }
+}

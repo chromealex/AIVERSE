@@ -11,7 +11,6 @@
 // SIMD: exempt — the same.
 use game/command
 use game/computer_player
-use game/game_core
 use game/match_run
 use game/modes
 use game/num
@@ -236,7 +235,7 @@ fn _asked(p: Peer, what: net_rollback.PeerAsk, x, y, z, w: long) -> long {
 		FORGET => _forget(p, x)
 		CHECKSUM => return match_run.checksum(r)
 		CHECKPOINT => p.kept[int(x)] = _Kept { tick: r.g.tick, moment: match_run.moment(r) }
-		RESULT => return game_core.result(r.g)
+		RESULT => return match_run.result(r)
 		REWIND => {
 			p.corrected(true)
 			if let m = p.ring[int(x)] { _go_back(p, m) }

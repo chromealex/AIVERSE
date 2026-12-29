@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Offline CLI test for tools/fledge/build_battle.py --app headless."""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def fixture(project):
+    project.mkdir(parents=True)
+    (project / "game.json").write_text('{"maps":[{"file":"arena.json"}]}')
+    (project / "rules.json").write_text('{"include":"base.json"}')
+    rules = {
+        "victory": {"mode": "score", "seconds": 100000, "keyLoses": False},
+        "types": {"hall": {"structure": {"footprint": [2, 2]}, "health": {"max": 500}}},
+    }
+    arena = {
+        "size": [12, 12], "terrain": ["." * 12] * 12,
+        "players": [{"team": 1}, {"team": 2}],
+        "entities": [{"type": "hall", "owner": i, "pos": [x, x]}
+                     for i, x in enumerate([3, 8], start=1)],
+    }
+    (project / "base.json").write_text(json.dumps(rules))
+    (project / "arena.json").write_text(json.dumps(arena))
+
+
+def exercise(program, root):
+    project = Path("samples/skirmish")
+    fixture(root / project)
+
+    def invoke(*args, status=0):
+        proc = subprocess.run([program, *args], cwd=root, text=True, capture_output=True,
+                              env=dict(os.environ, NEMI_TEMPLATES_DIR="samples"), timeout=90)
+        assert proc.returncode == status, (args, proc.returncode, proc.stdout, proc.stderr)
+        if status:
+            assert not proc.stdout
+            return proc.stderr
+        assert not proc.stderr
+        return proc.stdout
+
+    # No --project selects the skirmish template. Setup alone writes no files.
+    assert invoke("--max-seconds", "0", "--record", "unused.rpl") == ""
+    assert not (root / "unused.rpl").exists()
+    options = ["--project", project, "--seed", "7", "--max-seconds", "3"]
+    out = invoke(*options, "--quiet", "--save", "one.sav", "--save-at", "2",
+                 "--record", "one.rpl", "--checksum-log", "sums", "--tick-times", "ticks")
+    assert "Match:" not in out and "Saved one.sav: t=2s," in out
+    assert out.endswith("Replay saved: one.rpl\n")
+    sums = (root / "sums").read_text().splitlines()
+    assert sums[0] == "# tickRate 20"
+    assert [int(row.split()[0]) for row in sums[1:]] == [20, 40, 60, 60]
+    assert sums[-1] == sums[-2] and re.fullmatch(r"60 [0-9a-f]{16}", sums[-1])
+    final = "Checksum: " + sums[-1].split()[1] + "\n"
+    assert final in out
+    ticks = (root / "ticks").read_text().splitlines()
+    assert len(ticks) == 60
+    for i, row in enumerate(ticks, 1):
+        tick, micros = map(int, row.split())
+        assert tick == i and micros >= 0
+    assert set(json.loads((root / "one.sav.ai").read_text())) == {"1", "2"}
+    loaded = invoke(*options, "--load", "one.sav")
+    assert "Loaded one.sav: t=2s\n" in loaded and loaded.endswith(final)
+    assert loaded.count(" u=  0 s= 1") == 2
+    raw = (root / "one.rpl").read_bytes()
+    assert raw.startswith(b"RTRP\x03\0\0\0") and b"|fledge_" in raw and raw.endswith(b"|deterministic")
+    playback = invoke("--replay", "one.rpl")
+    assert playback == "Replay OK: 60 ticks, 0 commands, 3 checkpoints\n"
+    (root / project / "base.json").write_text("{}")
+    assert invoke("--replay", "one.rpl", status=2) == "replay: data files changed\n"
+    (root / "broken.rpl").write_bytes(raw[:3])
+    assert invoke("--replay", "broken.rpl", status=2) == "replay: not a replay file\n"
+    print(final + playback, end="")
+
+
+if __name__ == "__main__":
+    exe = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory(dir=exe.parent) as temp:
+        exercise(exe, Path(temp))

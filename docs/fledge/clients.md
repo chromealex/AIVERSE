@@ -63,6 +63,8 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+- `apps/battle/BattleLoad.cpp` runs in `game/battle_load.fdg` and `game/battle_duel_host.fdg` for both game hosts. Native callers still use the old code. The Fledge runner rejects invalid dimensions, clocks and float lockstep.
+- `apps/battle/UnitBattle.cpp`: `game/battle_project.fdg`, `game/battle_map.fdg`, `game/battle_bot.fdg` serve the load host in `game/battle_load.fdg` and await the native callers
 - `engine/data/AssetLicenses.h`: `asset_licenses.fdg` of nemibuild; the editor calls it still
 - `engine/data/ProjectKeys.h`: `project_keys.fdg`
 - `engine/data/SectionReader.h`: `section_reader.fdg`; for soft ground and heat
@@ -328,7 +330,9 @@ differs: two clouds of smoke at one place cover the view once, not twice.
 
 ## Hosted unit battles
 
-The move of `apps/battle` is in progress. `game/battle_bot.fdg` queues the steering and taps of `RtsBattleGame::bot`. The timing, random stream and taps agree over 12,800 stationary pilot calls. The two-hero test covers steering. Project loading, match creation, rollback positions, results and the network host still have C++ owners. GPU-TWIN and SIMD exempt for the two scalar deadlines and ordered command appends. Steering uses the existing direct control system. See [battle bot](../agent-handoffs/fledge-clients-battle-bot.md).
+The [load loop](../agent-handoffs/fledge-clients-battle-load.md) uses the existing match server, clients and simulated datagrams. The [load command](../agent-handoffs/fledge-clients-battle-cli.md) selects the duel or a project in Fledge. The native executable still awaits the switch.
+
+The move of `apps/battle` is in progress. `game/battle_bot.fdg` queues the steering and taps of `RtsBattleGame::bot`. The timing, random stream and taps agree over 12,800 stationary pilot calls. The two-hero test covers steering. The [project and match stage](../agent-handoffs/fledge-clients-battle-project.md) covers project loading, match creation, rollback positions and results. The network host still owns submission. GPU-TWIN and SIMD exempt for the two scalar deadlines and ordered command appends. Steering uses the existing direct control system. See [battle bot](../agent-handoffs/fledge-clients-battle-bot.md).
 
 ## The duel of the battle network
 
@@ -530,3 +534,17 @@ programs that packages or tests need go there too.
 - 5,800 random meshes and as many scans (.ply, .splat, .aspl, glTF, broken ones, all options) against the C++ before: the same files, answers and
   codes. A scan of SPZ was not among them. `tools/models/test_autolod.py` passes with the new program.
 - 1.6 million triangles: 2.6 against 2.6 s; the garden scan 0.09 against 0.10 s.
+
+## Headless options
+
+`engine/fledge/headless_options.fdg` parses the arguments of
+`apps/headless/main.cpp`. The caller supplies the default project directory
+and owns environment changes, file access and execution. Check the command
+precedence and restore interval with `python3 tools/fledge/module_tests.py headless_options`.
+
+## Headless match setup
+
+`game/headless_project.fdg` opens a grid project at tick zero or restores
+the initial match described by a replay header. The host supplies a reader
+of complete paths. `game/headless_replay` retains playback and data checks.
+Run `python3 tools/fledge/module_tests.py headless_project` for setup tests.

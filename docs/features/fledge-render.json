@@ -3,6 +3,8 @@
   "id": "fledge-render",
   "owner": "render",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-render-crown-graphs.md",
+    "tests/render/crown_graphs.py",
     ".github/workflows/bim-static-physics.yml",
     "CMakeLists.txt",
     "apps/editor/fledge/generated/nemi_editor_fdg.c",

@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Compare the native and Fledge headless runners on a real skirmish."""
+import argparse
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def compare(native, fledge, project, root):
+    (root / "game").symlink_to(project, target_is_directory=True)
+    options = ["--project", "game", "--seed", "7", "--quiet", "--max-seconds", "15"]
+
+    def run(program, *args):
+        return subprocess.run([program, *options, *args], cwd=root, text=True, capture_output=True,
+                              check=True, timeout=180).stdout.splitlines()
+
+    def report(lines):
+        return [s for s in lines if s.startswith(("Player:", "Events:", "Checksum:"))]
+
+    games = {"native": native, "fledge": fledge}
+    outputs = {}
+    for name, program in games.items():
+        outputs[name] = run(program, "--record", name + ".rpl", "--save", name + ".sav",
+                            "--save-at", "8", "--checksum-log", name + ".log")
+    reference = report(outputs["native"])
+    assert report(outputs["fledge"]) == reference
+    assert sum(line.startswith("Player:") for line in reference) == 2
+    assert reference[-1].startswith("Checksum:")
+    for ext in (".log", ".sav", ".sav.ai"):
+        expected = (root / ("native" + ext)).read_bytes()
+        assert expected and (root / ("fledge" + ext)).read_bytes() == expected, ext
+    # In v3 the last field is the build ID. Different compilers have distinct IDs.
+    replays = [(root / (name + ".rpl")).read_bytes() for name in games]
+    prefixes = []
+    for data in replays:
+        assert data.startswith(b"RTRP\x03\0\0\0") and data.endswith(b"|deterministic")
+        start = data.rindex(b"nemi-")
+        assert int.from_bytes(data[start - 4:start], "little") == len(data) - start
+        prefixes.append(data[:start - 4])
+    assert prefixes[0] == prefixes[1]
+    for program, other in ((native, "fledge"), (fledge, "native")):
+        playback = run(program, "--replay", other + ".rpl")
+        assert re.fullmatch(r"Replay OK: 300 ticks, [1-9][0-9]* commands, 15 checkpoints", playback[-1])
+        resumed = run(program, "--load", other + ".sav")
+        assert resumed[-1] == reference[-1]
+        print(other, playback[-1], resumed[-1])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    for arg in ("native", "fledge", "project"):
+        parser.add_argument(arg, type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(dir=args.fledge.resolve().parent) as tmp:
+        compare(args.native.resolve(), args.fledge.resolve(), args.project.resolve(), Path(tmp))

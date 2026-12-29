@@ -1,0 +1,140 @@
+use game/battle_bot
+use game/battle_project as battle
+use game/command
+use game/common_components
+use game/components
+use game/digest
+use game/direct_control
+use game/game
+use game/game_core
+use game/match_new
+use game/match_run
+use game/num
+use game/pools
+use game/sides
+use game/vec
+use game_data as data
+
+fn _read(files: {str: str}) -> fn(str) -> str! {
+	return name => has(files, name) ? files[name] : fail("missing "+name)
+}
+
+test "UnitBattle project, tiles, generator, nested patches and scripts as in C++" {
+	let files = {
+		"game.json": "{\"id\":\"tiny\",\"maps\":[{\"file\":\"map.json\"}]}",
+		"map.json": "{\"size\":[2,2],\"scripts\":[\"a.lua\"]}",
+		"rules.json": "{\"include\":\"units.json\",\"directControl\":{\"heroes\":[\"pilot\"],\"respawn\":4},\"note\":[2,3]}",
+		"units.json": "{\"types\":{\"pilot\":{\"health\":{\"max\":42,\"regen\":2}}}}",
+		"a.lua": "require(\"sub.util\")",
+		"scripts/sub/util.lua": "return 42",
+		"tiles.json": "{\"size\":[2,2],\"tiles\":{\"tileset\":\"set.json\",\"rows\":[\"GX\",\"GG\"]},\"fields\":[{\"resource\":\"water\",\"rows\":[\"22\",\"33\"]}]}",
+		"set.json": "{\"atlas\":\"terrain.png\",\"terrains\":[{\"id\":\"grass\",\"char\":\"G\",\"cell\":\".\",\"tiles\":[0]},{\"id\":\"ore\",\"char\":\"X\",\"cell\":\"R\",\"level\":3,\"field\":{\"resource\":\"ore\",\"density\":5},\"tiles\":[1]}]}",
+		"generate.json": "{\"generate\":{\"players\":2,\"template\":\"layout.json\"}}",
+		"layout.json": "{\"rocks\":true}"
+	}
+	let read = _read(files)
+	let patch = "{\"topDown\":{\"respawn\":0},\"types\":{\"pilot\":{\"health\":{\"max\":23}}},\"note\":[9]}"
+	let p = battle.load(read, "", "", patch)?
+	assert p.id=="rts-tiny"&&p.map_json==files["map.json"]
+	assert p.rules=="{\"directControl\":{\"heroes\":[\"pilot\"],\"respawn\":0},\"note\":[9],\"types\":{\"pilot\":{\"health\":{\"max\":23,\"regen\":2}}},\"$scriptSources\":{\"a.lua\":\"require(\\\"sub.util\\\")\",\"scripts/sub/util.lua\":\"return 42\"}}"
+	if let _ = battle.create(p, p.map_json, 7, 20, 0, true, match_run.Role.Offline, none) { assert false } else why { assert why=="battle: the project needs compiled rule scripts" }
+	let t = battle.load(read, "tiles.json", "", patch)?
+	assert t.map_json=="{\"size\":[2,2],\"tiles\":{\"tileset\":\"set.json\",\"rows\":[\"GX\",\"GG\"]},\"fields\":[{\"resource\":\"water\",\"rows\":[\"20\",\"33\"]},{\"resource\":\"ore\",\"fromTiles\":true,\"rows\":[\"05\",\"00\"]}],\"terrain\":{\"rows\":[\".R\",\"..\"],\"levels\":[\"03\",\"00\"]}}"
+	assert t.rules=="{\"directControl\":{\"heroes\":[\"pilot\"],\"respawn\":0},\"note\":[9],\"types\":{\"pilot\":{\"health\":{\"max\":23,\"regen\":2}}}}"
+	let generated = battle.load(read, "generate.json", "", patch)?
+	assert generated.map_json=="{\"generate\":{\"players\":2,\"template\":\"layout.json\",\"templateData\":{\"rocks\":true},\"layerIds\":[]},\"players\":[{\"name\":\"Синие\",\"team\":1},{\"name\":\"Красные\",\"team\":2}]}"
+	let inline = battle.load(read, "missing", t.map_json, patch)?
+	assert inline.map_json==t.map_json
+	if let _ = battle.load(read, "", "{\"tiles\":{}}", "") { assert false } else why { assert starts_with(why, "map: map tiles: missing") }
+	if let _ = battle.load(read, "", "{\"scripts\":[\"no.lua\"]}", "") { assert false } else why { assert why=="scripts: script not found: no.lua" }
+	if let _ = battle.load(read, "", "", "{\"topDown\":{},\"directControl\":{}}") { assert false } else why { assert why=="topDown and directControl: keep one of them" }
+}
+
+test "positions, squad identities and forced corruption as in UnitBattle.cpp" {
+	let r = match_run.new_run(1, 20, 0, true, match_run.Role.Offline)
+	let g = r.g
+	let entities: [pools.Entity] = []
+	for i in 0..4 {
+		let e = game.create(g)
+		push(entities, e)
+		var u = components.new_unit()
+		u.hp = num.of(5000)
+		pools.put(g.unit, e, u)
+		pools.put(g.transform, e, common_components.new_transform())
+	}
+	match_new.seats(g, data.parse("[{},{}]")?)
+	let rules = direct_control.new_direct_control_rules()
+	rules.enabled = true
+	g.direct_control_config = direct_control.DirectControlConfig { rules }
+	g.direct_control_store = direct_control.DirectControlStore { active: 1 }
+	sides.assign(g, g.direct_control_pilot, () => direct_control.new_direct_control_pilot())
+	for k in 1..3 {
+		let seat = sides.of(g, g.direct_control_pilot, k)
+		seat.hero = entities[2*k-2]
+		push(seat.squad, entities[2*k-1])
+	}
+	let h = digest.new_hasher()
+	let out: {u64: battle.BattlePosition} = {}
+	for i in 0..4096 {
+		for k in 1..3 {
+			g.transform.data[2*k-2].pos = vec.V3 { x: num.ratio(i-k, 8), y: num.zero(), z: num.ratio(k-i, 16) }
+			g.transform.data[2*k-1].pos = vec.V3 { x: num.ratio(i*k, 4), y: num.zero(), z: num.of(-k) }
+		}
+		battle.hero_positions(r, out)
+		battle.corrupt(r, i%2+1)
+		assert len(out)==4
+		for id in [u64(1), u64(2), u64(9223372036854775809), u64(9223372036854775811)] {
+			digest.wide(h, unchecked(long(id)))
+			digest.signed_narrow(h, int(out[id].x*16.0))
+			digest.signed_narrow(h, int(out[id].z*16.0))
+		}
+		digest.signed_narrow(h, num.cut(g.unit.data[0].hp))
+		digest.signed_narrow(h, num.cut(g.unit.data[2].hp))
+	}
+	assert unchecked(u64(h.at))==5515554457350493853
+}
+
+test "the client uses the allocated map, restores positions and leaves network commands queued" {
+	let read = _read({"game.json": "{}", "rules.json": "{\"types\":{\"pilot\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4},\"abilities\":[{\"id\":\"jump\"}]}},\"topDown\":{\"heroes\":[\"pilot\"]}}"})
+	let p = battle.load(read, "", "{}", "")?
+	let rows = join(array(12, "\"............\""), ",")
+	let map_json = "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"pilot\",\"pos\":[3,3],\"owner\":1},{\"type\":\"pilot\",\"pos\":[9,3],\"owner\":2}]}"
+	let r = battle.create(p, map_json, 7, 20, 0, true, match_run.Role.Offline, none)?
+	assert p.id=="rts-rts"&&len(battle.result_blob(r))==0
+	assert p.steer_ms==100&&p.ability_ms==2500
+	let defaults = battle_bot.thumbs(139)
+	let both: [command.Command] = []
+	battle.bot(p, r, 1, defaults, 0, both)
+	assert len(both)==2&&defaults.next_input==100&&defaults.next_ability>=1250&&defaults.next_ability<3750
+	p.steer_ms = 37
+	p.ability_ms = 12
+	let faster = battle_bot.thumbs(139)
+	let changed: [command.Command] = []
+	battle.bot(p, r, 1, faster, 0, changed)
+	assert len(changed)==2&&faster.next_input==37&&faster.next_ability>=6&&faster.next_ability<18
+	p.ability_ms = 0
+	let before = match_run.checksum(r)
+	let point = match_run.moment(r)
+	let original: {u64: battle.BattlePosition} = {}
+	battle.hero_positions(r, original)
+	assert len(original)==2
+	let t = battle_bot.thumbs(139)
+	let commands: [command.Command] = []
+	battle.bot(p, r, 1, t, 0, commands)
+	assert len(commands)==1&&len(r.pending)==0
+	battle.corrupt(r, 1)
+	assert match_run.checksum(r)!=before
+	match_run.submit(r, commands[0])
+	assert match_run.step(r)
+	match_run.go_back(r, point)
+	assert match_run.checksum(r)==before&&t.next_input==37&&t.next_ability==0&&len(commands)==1
+	let restored: {u64: battle.BattlePosition} = {}
+	battle.hero_positions(r, restored)
+	for id in keys(original) {
+		assert original[id].x==restored[id].x&&original[id].z==restored[id].z
+	}
+	r.g.match_outcome = game_core.MatchOutcome { result: 1, tick: 20, blob: [79, 1, 1] }
+	let copied = battle.result_blob(r)
+	copied[0] = 0
+	assert battle.result_blob(r)[0]==79
+}
