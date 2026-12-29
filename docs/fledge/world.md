@@ -157,3 +157,7 @@ and `plants.cpp` keep sums of its meshes and pictures.
   before; now it is. If a building has several faults, another one of them may be named.
 - Slower are one look into the field of fire and wind (12 to 79 ns), the sounds of fires and tornadoes (0.85 to 1.4 us) and the smallest dab (58 to
   79 ns), by the time of calls from C++, and the choice among hundreds of scars (up to 1.1).
+- The ground and the ways of a building between its boxes (`building_ground.fdg`, `engine/buildings/BuildingNavSource.h`), the packets of the
+  states of lifts (`lift_frames.fdg`), the parts and stops of a drawn lift and the check of its model file (`lift_layout.fdg`, `lift_model.fdg`)
+  are the same to the bit in both numeric modes, also for 2800 damaged documents and models; `tests/fledge/building_ways.cpp` keeps digests.
+  All steps between neighbouring columns are found once with the heights: 60 buildings with all questions take 42 ms instead of 72.

@@ -1105,6 +1105,8 @@ fl_arr_int nemi_editor_fdg_points_near(fl_arr_f32 points, double x, double y, do
 int32_t nemi_editor_fdg_ui_component_size(fl_arr_u8 texts, fl_arr_int spots, Color accent, int32_t scale, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_ui_component(fl_arr_u8 texts, fl_arr_int spots, fl_arr_u8 frame, fl_arr_u8 button, Color accent, Color base, Color trim, bool painted, bool flat, int32_t scale, fl_arr_u8 image, int32_t w, int32_t h, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_time_series_preview(fl_str recording, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_op_table(fl_str group);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */

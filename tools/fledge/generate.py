@@ -21,6 +21,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import units
+
 ROOT = Path(__file__).resolve().parents[2]
 LIBRARIES = {
     "nemi_fdg": ROOT / "engine/fledge",
@@ -37,6 +39,8 @@ LIBRARIES = {
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
 # Direct3D is only in programs for 64-bit Windows.
 ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_build_fdg"}
+# Libraries that are compiled in units (units.py): one file of the engine's code took one core five minutes.
+IN_UNITS = {"nemi_fdg"}
 # C that a library calls, and how its names start: a part of the file of the library, so whoever compiles that one file has it too, and
 # the compiler can inline it.
 WITH_C = {"nemi_fdg": ("engine/fledge/gpu.c", "nemi_gpu_")}
@@ -136,13 +140,18 @@ def differences(a, b):
             yield inner, from_a + o, from_a + p, from_b + q, from_b + r
 
 
-def portable(name, wide, narrow, made_by):
+def without_glue(name, narrow):
+    """The C for 32 bits without the functions for JavaScript, the last thing in it."""
+    narrow, glue, _ = narrow.partition(f"\n/* functions of {name} for JavaScript")
+    if not glue:
+        sys.exit("no functions for JavaScript found in the 32-bit C: has the compiler changed?")
+    return narrow
+
+
+def portable(wide, narrow, made_by):
     """One file for both sizes of a pointer. The compiler writes the sizes of array items as numbers, so the C for 64 bits
     corrupts arrays of texts, arrays and structs on 32 bits (WebAssembly, 32-bit ARM). Where the two differ, both stay."""
     wide = wide.splitlines()
-    narrow, glue, _ = narrow.partition(f"\n/* functions of {name} for JavaScript")  # the last thing in it
-    if not glue:
-        sys.exit("no functions for JavaScript found in the 32-bit C: has the compiler changed?")
     # the numbers of the layout checks are those of WebAssembly, and other 32-bit processors align otherwise
     lines = narrow.splitlines()
     narrow = [line for line in lines if not LAYOUT.match(line)]
@@ -188,9 +197,14 @@ def make(name, compiler, folder, made_by=""):
     else:
         wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
                         for file in (f"{name}.c", f"{name}32.c"))
-        code = portable(name, wide, narrow, made_by)
-    if name == "nemi_fdg" and "static inline S_" not in code:
-        sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
+        narrow = without_glue(name, narrow)
+        if not LAYOUT.search(wide):
+            sys.exit("no layout checks found in the generated C: has the compiler changed?")
+        if name == "nemi_fdg" and "static inline S_" not in wide:
+            sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
+        if name in IN_UNITS:
+            return in_units(name, source, wide, narrow, made_by, version, (folder / f"{name}.h").read_text(encoding="utf-8"))
+        code = portable(wide, narrow, made_by)
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
     if name in WITH_C:
@@ -200,6 +214,21 @@ def make(name, compiler, folder, made_by=""):
         f"{name}.h": shared_vectors((folder / f"{name}.h").read_text(encoding="utf-8")),
         "VERSION": version,
     }
+
+
+def in_units(name, source, wide, narrow, made_by, version, header):
+    """A library in a unit of C for each area, a file `exports/<area>.fdg` each, and one with the state of the runtime that all share."""
+    areas = {file.stem: re.findall(r"^@export\((\w+)\)", file.read_text(encoding="utf-8"), re.M) for file in sorted((source / "exports").glob("*.fdg"))}
+    areas["base"] = re.findall(r"^@export\((\w+)\)", (source / f"{name}.fdg").read_text(encoding="utf-8"), re.M)
+    (start, wide, generic), (narrow_start, narrow, _) = (units.cut(code, areas) for code in (wide, narrow))
+    files = {f"{name}_start.h": portable(start, narrow_start, made_by)}
+    for area in wide:
+        code = portable(wide[area], narrow[area], made_by)
+        if name in WITH_C and f" x_{WITH_C[name][1]}" in code:
+            code = with_c(code, *WITH_C[name], source)
+        head = "" if area else "#define TN_UNIT_RT // the state of the runtime and of the standard library is here\n#define FDG_HOME\n"
+        files[f"{name}_{area}.c" if area else f"{name}.c"] = f'{head}#include "{name}_start.h"\n{code}'
+    return {**files, f"{name}.h": shared_vectors(units.with_instances(header, generic)), "VERSION": version}
 
 
 def same_types():
@@ -231,12 +260,15 @@ def main():
         if options.check:
             if old["VERSION"] != files["VERSION"]:
                 sys.exit(f"these files were made by {old['VERSION'].strip()}, this is {files['VERSION'].strip()}")
-            stale = [name for name in files if old[name] != files[name]]
+            stale = [name for name in files if old[name] != files[name]] + [f.name for f in out.iterdir() if f.name not in files]
             if stale:
                 sys.exit(f"not up to date: {', '.join(stale)}; run tools/fledge/generate.py")
             print(f"{library} is up to date")
             continue
         out.mkdir(exist_ok=True)
+        for file in out.glob("*.c"):
+            if file.name not in files:
+                file.unlink()  # of an area that is gone
         for name, text in files.items():
             (out / name).write_text(text, encoding="utf-8", newline="\n")
         print("wrote " + ", ".join(sorted(files)))

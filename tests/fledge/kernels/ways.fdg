@@ -1,0 +1,208 @@
+// The kernels of engine/compute/shaders/ray_boxes.fdg, packed_bvh.fdg and shape_cast.fdg, with trees of
+// engine/fledge/space_rows.fdg and packed_rows.fdg, against
+// geometry/space, all on the CPU.
+use bounds
+use geometry/space
+use packed_bvh
+use packed_rows
+use ray_boxes
+use record
+use shape_cast
+use space_rows
+use spatial
+use spatial/bvh
+use words
+
+fn _place(d: words.Dice, extent: int) -> int { return words.roll(d, 2*extent+1)-extent }
+fn _part(d: words.Dice) -> f64 { return f64(words.roll(d, 65537)-32768)/32768.0 }
+
+fn _box(d: words.Dice, extent, size: int) -> spatial.Box {
+	let x = _place(d, extent)
+	let y = _place(d, extent)
+	let z = _place(d, extent)
+	let a = x+words.roll(d, size+1)
+	let b = y+words.roll(d, size+1)
+	return spatial.box(x, y, z, a, b, z+words.roll(d, size+1))
+}
+
+fn _float(p: spatial.Point) -> vec4 { return vec4(float(p.x), float(p.y), float(p.z), 0.0) }
+fn _vec(p: spatial.Point) -> space.Vec { return space.vec(f64(p.x), f64(p.y), f64(p.z)) }
+fn _solid(b: spatial.Box) -> space.Box { return space.Box { low: _vec(b.low), high: _vec(b.high) } }
+fn _wide(v: vec4) -> space.Vec { return space.vec(f64(v.x), f64(v.y), f64(v.z)) }
+
+value struct Node {
+	low, high: vec4
+	info: uvec4
+}
+
+// A tree over some boxes and the boxes in its order, for all kernels here.
+struct Scene {
+	items: [spatial.Item]
+	nodes, boxes: [Node]
+	roots: int
+}
+
+fn _scene(name: str, d: words.Dice, count, extent, size: int) -> Scene {
+	let out = Scene { items: [], nodes: [], boxes: [], roots: 0 }
+	for i in 0..count { push(out.items, spatial.Item { id: i, box: _box(d, extent, size) }) }
+	if let t = bvh.tree(out.items) {
+		let f = space_rows.forest(t)
+		out.roots = f.roots
+		for i in 0..len(f.low) { push(out.nodes, _node(f.low[i], f.high[i], f.info[4*i..4*i+4])) }
+		for e in t.items { push(out.boxes, _node(e.box.low, e.box.high, [int(e.id), 0, 0, 0])) }
+	}
+	record.buffer($"nodes{name}", _rows(out.nodes))
+	record.buffer($"boxes{name}", _rows(out.boxes))
+	return out
+}
+
+fn _node(low, high: spatial.Point, info: [int]) -> Node {
+	return Node { low: _float(low), high: _float(high), info: uvec4(u32(info[0]), u32(info[1]), u32(info[2]), u32(info[3])) }
+}
+
+fn _rows(list: [Node]) -> [uvec4] {
+	let out: [uvec4] = []
+	for n in list {
+		push(out, record.bits(n.low))
+		push(out, record.bits(n.high))
+		push(out, n.info)
+	}
+	return out
+}
+
+fn _info(s: Scene, asked: int) -> uvec4 = uvec4(u32(asked), u32(len(s.boxes)), u32(len(s.nodes)), u32(s.roots))
+fn _pairs(hits: [uvec2]) -> [u32] { return map(range(0, 2*len(hits)), i => i%2==0 ? hits[i/2].x : hits[i/2].y) }
+
+// The hit of a kernel is the first one, or as near as numbers of 32 bits can tell.
+fn _right(hit: uvec2, times: [f64?]) {
+	var first = math_far()
+	for t in times { first = min(first, t??math_far()) }
+	if first==math_far() {
+		assert(hit.x==4294967295)
+		return
+	}
+	assert(hit.x!=4294967295)
+	let t = f64(bitcast_float(hit.y))
+	assert(abs(t-first)<1e-3*(1.0+first))
+	assert(abs((times[int(hit.x)]??math_far())-first)<1e-3*(1.0+first))
+}
+
+fn math_far() -> f64 { return 1e30 }
+
+// The same rays through the packed tree.
+fn _packed(name: str, items: [spatial.Item], rays: [ray_boxes.Ray]) -> [uvec2] {
+	let asked = len(rays)
+	let hits = array(asked, uvec2(0, 0))
+	if let p = packed_rows.pack(items) {
+		let boxes: [bounds.Item] = []
+		for place in p.order {
+			let i: int = place
+			push(boxes, bounds.Item { low: _float(items[i].box.low), high: _float(items[i].box.high), info: uvec4(u32(i), 0, 0, 0) })
+		}
+		let nodes: int = len(p.words)/packed_rows.WORDS
+		assert(p.depth<=packed_rows.DEEPEST&&len(p.order)==len(items))
+		let depth: int = p.depth
+		let info = uvec4(u32(asked), u32(len(boxes)), u32(nodes), u32(depth))
+		let q = packed_bvh.Params { info: info }
+		let own = map(rays, r => packed_bvh.Ray { origin: r.origin, way: r.way })
+		let rows: [uvec4] = []
+		for b in boxes {
+			push(rows, record.bits(b.low))
+			push(rows, record.bits(b.high))
+			push(rows, b.info)
+		}
+		record.numbers($"packed{name}", p.words)
+		record.buffer($"items{name}", rows)
+		record.numbers($"first{name}", array(2*asked, u32(0)))
+		for i in 0..asked { packed_bvh.first_hits(uvec3(u32(i), 0, 0), p.words, boxes, own, hits, q) }
+		record.run("packed_bvh firstHits", asked, [info], $"packed{name} items{name} rays{name} first{name}")
+		record.near($"first{name}", 0.0001, _pairs(hits))
+	}
+	return hits
+}
+
+fn _rays(name: str, count, asked, extent, size: int) {
+	let d = words.Dice { x: 400+count }
+	let s = _scene(name, d, count, extent, size)
+	let rays: [ray_boxes.Ray] = []
+	for i in 0..asked {
+		let o = _float(_box(d, 2*extent, 0).low)
+		let x = _part(d)
+		let y = i%7==0 ? 0.0 : _part(d)
+		let far: int = i%5==0 ? extent/2 : 8*extent
+		push(rays, ray_boxes.Ray { origin: vec4(o.xyz, 0.0), way: vec4(float(x), float(y), float(_part(d)), float(far)) })
+	}
+	let nodes = map(s.nodes, n => ray_boxes.Node { low: n.low, high: n.high, info: n.info })
+	let boxes = map(s.boxes, n => ray_boxes.Box { low: n.low, high: n.high, info: n.info })
+	let hits = array(asked, uvec2(0, 0))
+	let p = ray_boxes.Params { info: _info(s, asked) }
+	for i in 0..asked { ray_boxes.first_hits(uvec3(u32(i), 0, 0), nodes, boxes, rays, hits, p) }
+	record.buffer($"rays{name}", map(range(0, 2*asked), i => record.bits(i%2==0 ? rays[i/2].origin : rays[i/2].way)))
+	record.numbers($"hits{name}", array(2*asked, u32(0)))
+	record.run("ray_boxes firstHits", asked, [p.info], $"nodes{name} boxes{name} rays{name} hits{name}")
+	record.near($"hits{name}", 0.0001, _pairs(hits))
+	let packed = _packed(name, s.items, rays)
+	var found = 0
+	for i in 0..asked {
+		let ray = space.Ray { origin: _wide(rays[i].origin), direction: _wide(rays[i].way) }
+		let far = f64(rays[i].way.w)
+		let times: [f64?] = []
+		for e in s.items {
+			var time: f64? = none
+			if let span = space.ray_box(ray, _solid(e.box)) {
+				if span.enter<=far { time = span.enter }
+			}
+			push(times, time)
+		}
+		_right(hits[i], times)
+		_right(packed[i], times)
+		if hits[i].x!=4294967295 { found++ }
+	}
+	assert(count==1||found>10&&found<asked)
+}
+
+test "the first box on a ray" {
+	_rays("One", 1, 16, 10, 5)
+	_rays("Loose", 600, 100, 1000, 200)
+	_rays("Dense", 900, 100, 200, 30)
+}
+
+fn _shapes(name: str, count, asked, extent, size: int) {
+	let d = words.Dice { x: 500+count }
+	let s = _scene(name, d, count, extent, size)
+	let shapes: [shape_cast.Shape] = []
+	for i in 0..asked {
+		let o = _float(_box(d, 2*extent, 0).low)
+		let x = i%7==0 ? 0.0 : _part(d)
+		let y = _part(d)
+		let far: int = i%5==0 ? extent/2 : 8*extent
+		// A ball, a box, a box with round edges.
+		let half = _float(_box(d, size/4, 0).low)
+		let radius: int = i%3==1 ? 0 : 1+words.roll(d, size/4)
+		let extents: vec3 = i%3==0 ? vec3(0.0) : abs(half.xyz)
+		push(shapes, shape_cast.Shape { origin: vec4(o.xyz, 0.0), way: vec4(float(x), float(y), float(_part(d)), float(far)), extent: vec4(extents, float(radius)) })
+	}
+	let nodes = map(s.nodes, n => shape_cast.Node { low: n.low, high: n.high, info: n.info })
+	let boxes = map(s.boxes, n => shape_cast.Body { low: n.low, high: n.high, info: n.info })
+	let hits = array(asked, uvec2(0, 0))
+	let p = shape_cast.Params { info: _info(s, asked) }
+	for i in 0..asked { shape_cast.first_hits(uvec3(u32(i), 0, 0), nodes, boxes, shapes, hits, p) }
+	record.buffer($"shapes{name}", map(range(0, 3*asked), i => record.bits(i%3==0 ? shapes[i/3].origin : i%3==1 ? shapes[i/3].way : shapes[i/3].extent)))
+	record.numbers($"hits{name}", array(2*asked, u32(0)))
+	record.run("shape_cast firstHits", asked, [p.info], $"nodes{name} boxes{name} shapes{name} hits{name}")
+	record.near($"hits{name}", 0.0001, _pairs(hits))
+	let still = space.vec(0.0, 0.0, 0.0)
+	for i in 0..asked {
+		let e = shapes[i]
+		let at = _wide(e.origin)
+		let half = _wide(e.extent)
+		let body = space.Box { low: at-half, high: at+half }
+		_right(hits[i], map(s.items, b => space.sweep_rounded(body, f64(e.extent.w), _wide(e.way), _solid(b.box), still, f64(e.way.w))))
+	}
+}
+
+test "what a box with round edges hits first" {
+	_shapes("Alone", 1, 16, 10, 8)
+	_shapes("Few", 400, 90, 1000, 100)
+	_shapes("Many", 700, 90, 300, 40)
+}

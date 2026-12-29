@@ -1,4 +1,4 @@
-// Which things meet a box, through a tree of boxes (GpuBoxTree.h)?
+// Which things meet a box, through a tree of boxes (engine/fledge/space_rows.fdg)?
 
 use rows
 

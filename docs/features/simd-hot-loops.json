@@ -32,7 +32,6 @@
     "engine/nav/MapGrid.h",
     "engine/spatial/SpatialPredicates.h",
     "engine/spatial/SpatialSimd.h",
-    "engine/spatial/TemporalVisibilityTypes.h",
     "libraries/include/nemilib/Grid.h",
     "libraries/include/nemilib/algorithms/GridFields.h",
     "skills/catalog.json",

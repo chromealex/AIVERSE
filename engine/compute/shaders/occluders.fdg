@@ -1,7 +1,7 @@
-// Draws what hides other things into a small depth buffer (engine/spatial/CpuOcclusionRaster.h, GpuOcclusionRaster.h). Only pixels
+// Draws what hides other things into a small depth buffer (engine/fledge/occlusion.fdg). Only pixels
 // that one occluder covers whole count, with the farthest depth in them: the buffer never hides too much.
 
-const INSIDE = 0.001 // pixels a corner must be inside of each edge, kGpuOcclusionEdgeTolerance
+const INSIDE = 0.001 // pixels a corner must be inside of each edge
 
 struct Occluder {
 	c0: vec4 // from the object to clip space

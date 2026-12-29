@@ -24,6 +24,7 @@
 // same bytes and every persistent ECS load validator must accept the result, otherwise nothing changes.
 #include "LivePatchSession.h"
 #include "engine/data/Json.h"
+#include "engine/fledge/PatchPayloads.h"
 #include "engine/sim/Simulation.h"
 #include <charconv>
 #include <functional>
@@ -35,19 +36,12 @@ namespace nemi::livepatch {
 inline constexpr std::size_t kObjectPatchMaxBytes = 16u * 1024u;
 inline constexpr std::size_t kObjectPatchMaxOps = 16;
 
-inline std::optional<Entity> parseEntityAddress(std::string_view s) noexcept {
-    if (!s.starts_with("entity:")) return {};
-    s.remove_prefix(7);
-    const auto colon = s.find(':');
-    if (colon == std::string_view::npos) return {};
-    auto number = [](std::string_view t, uint32_t& out) {
-        if (t.empty() || t.size() > 10 || (t.size() > 1 && t.front() == '0')) return false;
-        const auto r = std::from_chars(t.data(), t.data() + t.size(), out);
-        return r.ec == std::errc{} && r.ptr == t.data() + t.size();
-    };
+inline std::optional<Entity> parseEntityAddress(std::string_view s) {
+    const auto n = fledge::patchNumbers(s, "entity:", 2, UINT32_MAX);
+    if (n.empty()) return {};
     Entity e;
-    if (!number(s.substr(0, colon), e.index) || !number(s.substr(colon + 1), e.gen) || !e.valid()) return {};
-    return e;
+    e.index = uint32_t(n[0]); e.gen = uint32_t(n[1]);
+    return e.valid() ? std::optional(e) : std::nullopt;
 }
 inline std::string entityAddress(Entity e) {
     return "entity:" + std::to_string(e.index) + ":" + std::to_string(e.gen);

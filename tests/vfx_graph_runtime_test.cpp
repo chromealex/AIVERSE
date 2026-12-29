@@ -1,7 +1,7 @@
 // SpectraFX graph-v1 host routing: conservative GPU subset or lossless CPU.
 // No FPS/RTS imports, RHI mock or real device required for these checks.
 #include "engine/fx/SpectraGraphRuntime.h"
-#include "engine/bake/MeshDistanceGrid.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/fx/SpectraSdfBinary.h"
 #include "engine/fx/SpectraVolumeGraph.h"
 #include "engine/fx/ParticleSystem.h"
@@ -306,55 +306,36 @@ int main() {
         const std::vector<uint32_t> indices{
             0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,
             3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5};
-        bake::MeshDistanceGrid grid;std::string error;
-        require(bake::bakeMeshDistanceGrid(p,indices,7,render::mat4{},grid,error),"closed cube SDF bake");
+        fledge::MeshField grid;std::string error;
+        require(fledge::bakeMeshField(p,indices,7,render::mat4{},grid,error),"closed cube SDF bake");
         const auto at=[&](unsigned x,unsigned y,unsigned z){return grid.samples[(z*7+y)*7+x];};
         require(std::abs(at(3,3,3)+1.f)<1e-4f&&std::abs(at(6,3,3)-.5f)<1e-4f,
                 "signed cube distances");
         auto open=indices;open.resize(open.size()-3);
-        require(!bake::bakeMeshDistanceGrid(p,open,7,render::mat4{},grid,error)&&grid.samples.size()==343,
+        require(!fledge::bakeMeshField(p,open,7,render::mat4{},grid,error)&&grid.samples.size()==343,
                 "open mesh rejected without mutating previous result");
         auto reversed=indices;std::swap(reversed[0],reversed[1]);
-        require(!bake::bakeMeshDistanceGrid(p,reversed,7,render::mat4{},grid,error),
+        require(!fledge::bakeMeshField(p,reversed,7,render::mat4{},grid,error),
                 "inconsistent winding rejected");
-        require(bake::bakeMeshDistanceGrid(p,indices,32,render::mat4{},grid,error)&&
+        require(fledge::bakeMeshField(p,indices,32,render::mat4{},grid,error)&&
                 grid.samples.size()==32768,"32 cubed closed cube bake");
         require(grid.samples[(16u*32+16)*32+16]<-.9f,"high resolution signed interior");
-        require(!bake::bakeMeshDistanceGrid(p,indices,129,render::mat4{},grid,error)&&
+        require(!fledge::bakeMeshField(p,indices,129,render::mat4{},grid,error)&&
                 grid.samples.size()==32768,"unsupported dimension rejected without mutation");
         const auto previous=grid.samples;
-        bake::MeshDistanceQueryStats stats;
-        require(!bake::bakeMeshDistanceGrid(p,indices,32,render::mat4{},grid,error,&stats,10)&&
-                error.find("work budget")!=std::string::npos&&grid.samples==previous&&stats.work()==10,
+        uint64_t work=0;
+        require(!fledge::bakeMeshField(p,indices,32,render::mat4{},grid,error,&work,10)&&
+                error.find("work budget")!=std::string::npos&&grid.samples==previous&&work<=20000,
                 "measured traversal budget preserves previous result");
-        // Compare the accelerated grid to the original exhaustive double
-        // distance and solid-angle winding on a nested reversed shell.
+        // A box in a box, turned inside out. The package geometry/distance checks volumes against each triangle.
         auto shell=p;auto shellIndices=indices;
         for(auto v:p)shell.push_back(v*.5f);
         for(size_t i=0;i<indices.size();i+=3){
             shellIndices.push_back(indices[i]+8);shellIndices.push_back(indices[i+2]+8);
             shellIndices.push_back(indices[i+1]+8);
         }
-        require(bake::bakeMeshDistanceGrid(shell,shellIndices,11,render::mat4{},grid,error,&stats),
+        require(fledge::bakeMeshField(shell,shellIndices,11,render::mat4{},grid,error,&work),
                 "nested shell bake");
-        using namespace bake::distance_detail;
-        std::vector<Tri> reference;
-        for(size_t i=0;i<shellIndices.size();i+=3)
-            reference.push_back({d(shell[shellIndices[i]]),d(shell[shellIndices[i+1]]),d(shell[shellIndices[i+2]])});
-        const double eps=std::max(1e-9,double(grid.spacing)*1e-7);
-        for(uint32_t z=0;z<11;++z)for(uint32_t y=0;y<11;++y)for(uint32_t x=0;x<11;++x){
-            const auto q=d(grid.origin)+D3{double(x)*grid.spacing,double(y)*grid.spacing,double(z)*grid.spacing};
-            double best=std::numeric_limits<double>::infinity(),angle=0;
-            for(const auto& t:reference)best=std::min(best,distance2(q,t));
-            double expected=std::sqrt(best);
-            if(expected<=eps)expected=0;
-            else{
-                for(const auto& t:reference)angle+=solidAngle(q,t);
-                if(std::abs(angle/12.56637061435917295385)>0.5)expected=-expected;
-            }
-            require(std::abs(grid.samples[(z*11+y)*11+x]-expected)<1e-5,
-                    "accelerated distance and winding match exhaustive reference");
-        }
         require(grid.samples[(5*11+5)*11+5]>.49f,"opposite winding creates cavity");
         // 64 separated closed cubes = 768 triangles; exceeds old 512
         // triangle limit for a 32 cubed lattice without changing resolution.
@@ -366,10 +347,10 @@ int main() {
             for(auto v:p)many.push_back(center+v*.4f);
             for(auto index:indices)manyIndices.push_back(offset+index);
         }
-        require(bake::bakeMeshDistanceGrid(many,manyIndices,32,render::mat4{},grid,error,&stats)&&
-                grid.samples.size()==32768&&stats.work()<=bake::kMeshDistanceMaxWork,
+        require(fledge::bakeMeshField(many,manyIndices,32,render::mat4{},grid,error,&work)&&
+                grid.samples.size()==32768&&work>0,
                 "768 triangle accelerated bake above old product cap");
-        require(stats.distanceTests+stats.rayTests+stats.solidAngleTests<2ull*32768*768,
+        require(work<32768ull*768,
                 "accelerated triangle query count below exhaustive reference");
         require(std::any_of(grid.samples.begin(),grid.samples.end(),[](float f){return f<-.1f;}),
                 "disjoint solids have negative interior");

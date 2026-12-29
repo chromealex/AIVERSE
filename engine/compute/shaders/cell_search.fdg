@@ -1,5 +1,5 @@
 // The cheapest way over a table of steps, as the searches of engine/fledge/map_ways.fdg and map_flow.fdg find it, and the way down
-// a field of values (engine/nav/GpuCellSearch.h). One invocation does one search.
+// a field of values (tables: engine/fledge/map_tables.fdg, sphere_tables.fdg). One invocation does one search.
 use heap
 
 struct Params {

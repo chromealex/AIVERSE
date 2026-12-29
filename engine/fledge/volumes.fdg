@@ -1,0 +1,316 @@
+// Volumes of samples, such as scans: a file of small blocks in a pack, with coarser copies, so that a view reads only what it shows
+// (docs/volume-fields.md). Samples lie one after another, first along x, then y, z and the frame, with the channels of a sample side by
+// side and the lowest byte first. The middle of the first sample is the origin of the marks.
+use encoding
+use fixed
+use frames
+use linear
+
+const EDGE = 16 // samples along a block
+const INDEX = "volume/index.bin"
+const _MAGIC: long = 827084630 // "VOL1"
+const _VERSION = 2 // 1 had marks in steps of 1/65536
+const _LONGEST = 32768
+const _LARGEST: long = 1099511627776 // bytes of all frames
+
+enum Kind {
+	U8
+	I8
+	U16
+	I16
+	U32
+	I32
+	F32
+}
+
+struct Size {
+	x, y, z: int
+}
+
+struct Layout {
+	size: Size
+	channels, frames: int
+	kind: Kind
+	marks: frames.Marks // where the samples (0, 0, 0), (1, 0, 0), (0, 1, 0) and (0, 0, 1) are, in millimetres
+	scale, offset: f64 // what a sample stands for: number*scale+offset
+}
+
+struct Field {
+	layout: Layout
+	bytes: [u8]
+}
+
+struct Block {
+	frame, level, x, y, z: int
+}
+
+struct File {
+	path: str
+	bytes: [u8]
+}
+
+fn count(s: Size) -> long = long(s.x)*s.y*s.z
+
+fn sample_bytes(k: Kind) -> int = match k {
+	U8 => 1
+	I8 => 1
+	U16 => 2
+	I16 => 2
+	_ => 4
+}
+
+fn stride(l: Layout) -> int = l.channels*sample_bytes(l.kind)
+fn frame_bytes(l: Layout) -> long = count(l.size)*stride(l)
+
+// How many copies there are, each with half the samples along an axis, until one sample is left.
+fn levels(l: Layout) -> int {
+	var n = 1
+	while max(l.size.x, max(l.size.y, l.size.z))>1<<(n-1) { n++ }
+	return n
+}
+
+fn size_at(l: Layout, level: int) -> Size! {
+	if level<0||level>=levels(l) { fail("Invalid volume LOD") }
+	return Size { x: ((l.size.x-1)>>level)+1, y: ((l.size.y-1)>>level)+1, z: ((l.size.z-1)>>level)+1 }
+}
+
+fn check(l: Layout) -> ! {
+	for n in [l.size.x, l.size.y, l.size.z] { if n<1||n>_LONGEST { fail("Invalid volume dimensions or scaling") } }
+	if l.channels<1||l.channels>16||l.frames<1||l.frames>65536||l.scale==0.0||l.scale-l.scale!=0.0||l.offset-l.offset!=0.0 {
+		fail("Invalid volume dimensions or scaling")
+	}
+	if frame_bytes(l)>_LARGEST/l.frames { fail("Volume exceeds 1 TiB") }
+	if let f = frames.calibrate(1, l.marks) {
+		for x in [0, l.size.x-1] {
+			for y in [0, l.size.y-1] {
+				for z in [0, l.size.z-1] {
+					if frames.to_world(f, linear.v3(fixed.q32(x), fixed.q32(y), fixed.q32(z)))==none { fail("Volume exceeds coordinate range") }
+				}
+			}
+		}
+	} else { fail("Degenerate volume axes") }
+}
+
+fn check_field(f: Field) -> ! {
+	check(f.layout)?
+	if long(len(f.bytes))!=frame_bytes(f.layout)*f.layout.frames { fail("Volume byte count mismatch") }
+}
+
+// What the sample that begins at `start` stands for.
+fn _value(l: Layout, from: [u8], start: long, channel: int) -> f64! {
+	let width = sample_bytes(l.kind)
+	let at = start+channel*width
+	if channel<0||channel>=l.channels||at<0||at+width>len(from) { fail("Invalid volume channel") }
+	let raw = frames.take(from, int(at), width)
+	let n = match l.kind {
+		F32 => encoding.f32_from_bits(u64(raw))
+		I8 => f64(raw-(raw>>7<<8))
+		I16 => f64(raw-(raw>>15<<16))
+		I32 => f64(raw-(raw>>31<<32))
+		_ => f64(raw)
+	}
+	let value = n*l.scale+l.offset
+	if value-value!=0.0 { fail("Non-finite volume sample") }
+	return value
+}
+
+fn _position(s: Size, x, y, z: int) -> long! {
+	if x<0||y<0||z<0||x>=s.x||y>=s.y||z>=s.z { fail("Voxel outside volume") }
+	return (long(z)*s.y+y)*s.x+x
+}
+
+fn sample(f: Field, x, y, z, channel, frame: int) -> f64! {
+	if frame<0||frame>=f.layout.frames { fail("Invalid volume frame") }
+	return _value(f.layout, f.bytes, frame_bytes(f.layout)*frame+(_position(f.layout.size, x, y, z)?)*stride(f.layout), channel)?
+}
+
+// How many samples the block has: fewer than 16 along an axis at the end of the volume.
+fn extent(l: Layout, b: Block) -> Size! {
+	if b.frame<0||b.frame>=l.frames { fail("Invalid frame index") }
+	let s = size_at(l, b.level)?
+	if b.x<0||b.y<0||b.z<0||b.x>(s.x-1)/EDGE||b.y>(s.y-1)/EDGE||b.z>(s.z-1)/EDGE { fail("Invalid volume block") }
+	return Size { x: min(EDGE, s.x-b.x*EDGE), y: min(EDGE, s.y-b.y*EDGE), z: min(EDGE, s.z-b.z*EDGE) }
+}
+
+fn path(b: Block) -> str = $"volume/{b.frame}/{b.level}/{b.z}_{b.y}_{b.x}.bin"
+
+// The files of a volume for a pack: the index first, then the blocks. The index and the coarse levels can come before the rest.
+fn files(f: Field) -> [File]! {
+	check_field(f)?
+	let l = f.layout
+	let out = [File { path: INDEX, bytes: _index(l) }]
+	for frame in 0..l.frames {
+		for level in 0..levels(l) {
+			let s = size_at(l, level)?
+			for z in 0..(s.z+EDGE-1)/EDGE {
+				for y in 0..(s.y+EDGE-1)/EDGE {
+					for x in 0..(s.x+EDGE-1)/EDGE {
+						let b = Block { frame, level, x, y, z }
+						push(out, File { path: path(b), bytes: _cut(f, b)? })
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// Coarser levels take the first of every 2^level samples: labels and whole numbers stay what they are.
+fn _cut(f: Field, b: Block) -> [u8]! {
+	let l = f.layout
+	let e = extent(l, b)?
+	let wide = stride(l)
+	let out: [u8] = array(e.x*e.y*e.z*wide, 0)
+	let step = wide<<b.level
+	var to = 0
+	for z in 0..e.z {
+		for y in 0..e.y {
+			let from = int(frame_bytes(l)*b.frame+(_position(l.size, b.x*EDGE<<b.level, (b.y*EDGE+y)<<b.level, (b.z*EDGE+z)<<b.level)?)*wide)
+			for x in 0..e.x {
+				for k in 0..wide { out[to+k] = f.bytes[from+x*step+k] }
+				to += wide
+			}
+		}
+	}
+	return out
+}
+
+fn _kinds() -> [Kind] = [U8, I8, U16, I16, U32, I32, F32]
+
+fn _number(k: Kind) -> int {
+	let all = _kinds()
+	for i in 0..len(all) { if all[i]==k { return i } }
+	return 0
+}
+
+fn _index(l: Layout) -> [u8] {
+	let out: [u8] = []
+	for n in [_MAGIC, _VERSION, EDGE, l.size.x, l.size.y, l.size.z, l.channels, l.frames] { frames.put(out, n, 4) }
+	frames.put(out, _number(l.kind), 1)
+	frames.put_marks(out, l.marks)
+	for x in [l.scale, l.offset] {
+		for _ in 0..8 { push(out, 0) }
+		encoding.put_le(out, len(out)-8, encoding.f64_bits(x), 8)
+	}
+	return out
+}
+
+fn read_index(from: [u8]) -> Layout! {
+	let wrong = "Invalid volume index or version"
+	if len(from)!=145||frames.take(from, 0, 4)!=_MAGIC||frames.take(from, 8, 4)!=EDGE||from[32]>6 { fail(wrong) }
+	let version = frames.take(from, 4, 4)
+	if version<1||version>_VERSION { fail(wrong) }
+	let n = map(range(0, 5), i => frames.take(from, 12+i*4, 4))
+	for x in n { if x>65536 { fail("Invalid volume dimensions or scaling") } }
+	if let marks = frames.marks_at(from, 33, version==1) {
+		let l = Layout {
+			size: Size { x: int(n[0]), y: int(n[1]), z: int(n[2]) },
+			channels: int(n[3]),
+			frames: int(n[4]),
+			kind: _kinds()[from[32]],
+			marks,
+			scale: encoding.f64_from_bits(encoding.get_le(from, 129, 8)),
+			offset: encoding.f64_from_bits(encoding.get_le(from, 137, 8)),
+		}
+		check(l)?
+		return l
+	}
+	fail(wrong)
+}
+
+// Reads a volume block by block and keeps the blocks used last, up to `budget` bytes. `load` gives a file of the pack: it fails if the file
+// is damaged or its part of a split pack is not there yet, and can be asked again later.
+struct Reader {
+	layout: Layout
+	load: fn(str) -> [u8]!
+	budget, resident: long
+	kept: {str: Kept}
+	clock: long
+	loads, hits, evictions: long
+}
+
+struct Kept {
+	bytes: [u8]
+	used: long
+}
+
+fn reader(load: fn(str) -> [u8]!, budget: long) -> Reader! {
+	let layout = read_index(load(INDEX)?)?
+	if budget<count(extent(layout, Block { frame: 0, level: 0, x: 0, y: 0, z: 0 })?)*stride(layout) { fail("Volume cache cannot fit a block") }
+	return Reader { layout, load, budget, resident: 0, kept: {}, clock: 0, loads: 0, hits: 0, evictions: 0 }
+}
+
+fn read(r: Reader, b: Block) -> [u8]! {
+	let size = count(extent(r.layout, b)?)*stride(r.layout)
+	let name = path(b)
+	r.clock++
+	if has(r.kept, name) {
+		let k = r.kept[name]
+		k.used = r.clock
+		r.hits++
+		return k.bytes
+	}
+	let load = r.load
+	let bytes = load(name)?
+	if len(bytes)!=size { fail("Truncated volume block") }
+	while r.resident>r.budget-size { _forget_oldest(r) }
+	r.kept[name] = Kept { bytes, used: r.clock }
+	r.resident += size
+	r.loads++
+	return bytes
+}
+
+fn _forget_oldest(r: Reader) {
+	var oldest = ""
+	var used = r.clock+1
+	for name in keys(r.kept) {
+		let k = r.kept[name]
+		if k.used<used {
+			oldest = name
+			used = k.used
+		}
+	}
+	r.resident -= len(r.kept[oldest].bytes)
+	remove(r.kept, oldest)
+	r.evictions++
+}
+
+fn sample_at(r: Reader, x, y, z, channel, frame, level: int) -> f64! {
+	if x<0||y<0||z<0 { fail("Voxel outside volume") }
+	let b = Block { frame, level, x: x/EDGE, y: y/EDGE, z: z/EDGE }
+	let at = _position(extent(r.layout, b)?, x%EDGE, y%EDGE, z%EDGE)?
+	return _value(r.layout, read(r, b)?, at*stride(r.layout), channel)?
+}
+
+// One whole frame at a level, of at most `most` bytes.
+fn frame(r: Reader, index, level: int, most: long) -> Field! {
+	let l = r.layout
+	if index<0||index>=l.frames { fail("Invalid volume frame") }
+	let m = l.marks
+	let times = fixed.q32(1<<level)
+	let marks = frames.Marks { origin: m.origin, x: m.origin+(m.x-m.origin)*times, y: m.origin+(m.y-m.origin)*times, z: m.origin+(m.z-m.origin)*times }
+	let size = size_at(l, level)?
+	let whole = Layout { size, channels: l.channels, frames: 1, kind: l.kind, marks, scale: l.scale, offset: l.offset }
+	if frame_bytes(whole)>most { fail("Frame exceeds decode budget") }
+	check(whole)?
+	let wide = stride(l)
+	let out: [u8] = array(int(frame_bytes(whole)), 0)
+	for z in 0..(size.z+EDGE-1)/EDGE {
+		for y in 0..(size.y+EDGE-1)/EDGE {
+			for x in 0..(size.x+EDGE-1)/EDGE {
+				let b = Block { frame: index, level, x, y, z }
+				let e = extent(l, b)?
+				let from = read(r, b)?
+				let row = e.x*wide
+				for k in 0..e.z {
+					for j in 0..e.y {
+						let to = int((_position(size, x*EDGE, y*EDGE+j, z*EDGE+k)?)*wide)
+						let start = (k*e.y+j)*row
+						for i in 0..row { out[to+i] = from[start+i] }
+					}
+				}
+			}
+		}
+	}
+	return Field { layout: whole, bytes: out }
+}

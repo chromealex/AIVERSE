@@ -1,0 +1,172 @@
+// Calibrated frames of coordinates in a common world, in millimetres: where a camera, a tracker or a scan is, and the same point as each
+// of them sees it. Worlds have numbers from 1; frames of two worlds have nothing to do with each other.
+use fixed
+use linear
+use linear/solve
+use units
+
+const KEPT = 4096
+const _VERSION = 2 // 1 had steps of 1/65536
+const _RECORD = 104 // bytes: tick, world, twelve longs
+fn _far() -> fixed.Q32 = fixed.q32(1048576) // the longest coordinate, a kilometre in millimetres
+fn _small() -> fixed.Q32 = fixed.ratio32(1, 4096) // the shortest axis
+fn _flat() -> fixed.Q32 = fixed.q32(512) // the largest number in the inverse of axes that are not almost in one plane
+
+// Where (0, 0, 0), (1, 0, 0), (0, 1, 0) and (0, 0, 1) of the frame are in the world.
+struct Marks {
+	origin, x, y, z: linear.Vec3
+}
+
+struct Frame {
+	world: long
+	marks: Marks
+	axes: linear.Mat3
+	back: linear.Mat3 // from the world to the axes with their largest coordinate as 1
+	sizes: linear.Vec3 // those coordinates
+}
+
+// None for a world 0, for marks that are too far, too close to each other or almost in one plane, and if a mark does not come back.
+fn calibrate(world: long, m: Marks) -> Frame? {
+	if world<1||world>4294967295||!_near(m.origin)||!_near(m.x)||!_near(m.y)||!_near(m.z) { return none }
+	let axes = linear.Mat3 { x: m.x-m.origin, y: m.y-m.origin, z: m.z-m.origin }
+	let sizes = linear.v3(_largest(axes.x), _largest(axes.y), _largest(axes.z))
+	for s in [sizes.x, sizes.y, sizes.z] { if s<_small()||_far()<s { return none } }
+	let a = axes.x/sizes.x
+	let b = axes.y/sizes.y
+	let c = axes.z/sizes.z
+	let cells = solve.inverse(solve.Matrix { rows: 3, columns: 3, cells: [a.x, b.x, c.x, a.y, b.y, c.y, a.z, b.z, c.z] })?.cells
+	for x in cells { if _flat()<fixed.q32_abs(x) { return none } }
+	let back = linear.Mat3 { x: linear.v3(cells[0], cells[3], cells[6]), y: linear.v3(cells[1], cells[4], cells[7]), z: linear.v3(cells[2], cells[5], cells[8]) }
+	let frame = Frame { world, marks: m, axes, back, sizes }
+	let one = fixed.q32(1)
+	let zero = fixed.q32(0)
+	let wrong = _largest(_from(frame, axes.x)?-linear.v3(one, zero, zero))+_largest(_from(frame, axes.y)?-linear.v3(zero, one, zero))+_largest(_from(frame, axes.z)?-linear.v3(zero, zero, one))
+	return _small()<wrong ? none : frame
+}
+
+// Axes along those of the world, with a unit of length.
+fn aligned(world: long, origin: linear.Vec3, unit: str) -> Frame? {
+	let long_side = units.convert(65536, units.unit(unit)?, units.unit("mm")?)?
+	let one = fixed.raw32(i128(long_side)*65536)
+	let zero = fixed.q32(0)
+	return calibrate(world, Marks { origin, x: origin+linear.v3(one, zero, zero), y: origin+linear.v3(zero, one, zero), z: origin+linear.v3(zero, zero, one) })
+}
+
+// A point of the frame in the world. None if it is too far.
+fn to_world(f: Frame, p: linear.Vec3) -> linear.Vec3? {
+	if !_near(p) { return none }
+	return _bounded(f.axes*p+f.marks.origin)
+}
+
+// The same for a direction with a length.
+fn turned_to_world(f: Frame, d: linear.Vec3) -> linear.Vec3? {
+	if !_near(d) { return none }
+	return _bounded(f.axes*d)
+}
+
+fn from_world(f: Frame, p: linear.Vec3) -> linear.Vec3? {
+	if !_near(p) { return none }
+	return _from(f, p-f.marks.origin)
+}
+
+fn turned_from_world(f: Frame, d: linear.Vec3) -> linear.Vec3? {
+	if !_near(d) { return none }
+	return _from(f, d)
+}
+
+// A point of one frame in another one of the same world.
+fn between(from, to: Frame, p: linear.Vec3) -> linear.Vec3? {
+	if from.world!=to.world { return none }
+	return from_world(to, to_world(from, p)?)
+}
+
+fn turned_between(from, to: Frame, d: linear.Vec3) -> linear.Vec3? {
+	if from.world!=to.world { return none }
+	return turned_from_world(to, turned_to_world(from, d)?)
+}
+
+// The calibrations of one frame: each is valid from its tick until the next one.
+struct History {
+	ticks: [long]
+	frames: [Frame]
+}
+
+fn history() -> History = History { ticks: [], frames: [] }
+
+fn append(h: History, tick: long, f: Frame) -> bool {
+	let n = len(h.ticks)
+	if n>=KEPT||tick<0||tick>4294967295||n>0&&(h.ticks[n-1]>=tick||h.frames[n-1].world!=f.world) { return false }
+	push(h.ticks, tick)
+	push(h.frames, f)
+	return true
+}
+
+fn at(h: History, tick: long) -> Frame? {
+	var low = 0
+	var high = len(h.ticks)
+	while low<high {
+		let mid = (low+high)/2
+		if h.ticks[mid]<=tick { low = mid+1 } else { high = mid }
+	}
+	return low==0 ? none : h.frames[low-1]
+}
+
+// Only the marks are written: whoever reads them calibrates again.
+fn encode(h: History) -> [u8] {
+	let out: [u8] = []
+	put(out, _VERSION, 4)
+	put(out, len(h.ticks), 4)
+	for i in 0..len(h.ticks) {
+		put(out, h.ticks[i], 4)
+		put(out, h.frames[i].world, 4)
+		put_marks(out, h.frames[i].marks)
+	}
+	return out
+}
+
+fn decode(from: [u8]) -> History? {
+	if len(from)<8 { return none }
+	let version = take(from, 0, 4)
+	let n = take(from, 4, 4)
+	if version<1||version>_VERSION||n>KEPT||len(from)-8!=n*_RECORD { return none }
+	let coarse = version==1
+	let h = history()
+	for i in 0..int(n) {
+		let start = 8+i*_RECORD
+		if !append(h, take(from, start, 4), calibrate(take(from, start+4, 4), marks_at(from, start+8, coarse)?)?) { return none }
+	}
+	return h
+}
+
+// Marks in a file: 96 bytes. `coarse`: in steps of 1/65536, as older files have them.
+fn put_marks(out: [u8], m: Marks) { for p in [m.origin, m.x, m.y, m.z] { for c in [p.x, p.y, p.z] { put(out, c.raw, 8) } } }
+
+fn marks_at(from: [u8], start: int, coarse: bool) -> Marks? {
+	return Marks { origin: _point(from, start, coarse)?, x: _point(from, start+24, coarse)?, y: _point(from, start+48, coarse)?, z: _point(from, start+72, coarse)? }
+}
+
+fn _point(from: [u8], start: int, coarse: bool) -> linear.Vec3? {
+	let times: long = coarse ? 65536 : 1
+	let c = [fixed.q32(0), fixed.q32(0), fixed.q32(0)]
+	for i in 0..3 { c[i] = fixed.raw32(i128(take(from, start+i*8, 8))*i128(times)) }
+	return _bounded(linear.v3(c[0], c[1], c[2]))
+}
+
+// `size` bytes of a number, the lowest first.
+fn put(out: [u8], n: long, size: int) { for i in 0..size { push(out, int(n>>(i*8)&255)) } }
+
+fn take(from: [u8], start, size: int) -> long {
+	var n: long = 0
+	for i in 0..size { n = n|long(from[start+i])<<(i*8) }
+	return n
+}
+
+fn _from(f: Frame, d: linear.Vec3) -> linear.Vec3? {
+	let v = f.back*d
+	if _far()*f.sizes.x<fixed.q32_abs(v.x)||_far()*f.sizes.y<fixed.q32_abs(v.y)||_far()*f.sizes.z<fixed.q32_abs(v.z) { return none }
+	return linear.v3(v.x/f.sizes.x, v.y/f.sizes.y, v.z/f.sizes.z)
+}
+
+fn _largest(v: linear.Vec3) -> fixed.Q32 = fixed.q32_max(fixed.q32_abs(v.x), fixed.q32_max(fixed.q32_abs(v.y), fixed.q32_abs(v.z)))
+fn _near(v: linear.Vec3) -> bool = !(_far()<_largest(v))
+fn _bounded(v: linear.Vec3) -> linear.Vec3? = _near(v) ? v : none

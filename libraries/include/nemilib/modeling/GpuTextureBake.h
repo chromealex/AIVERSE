@@ -1,5 +1,5 @@
 // Modeling library: GPU twins of the texture bake kernels in TextureBake.h (Vulkan / GLES 3.1 / Metal, one body each).
-//  - trace: bakeTraceTexel — cage ray through the target surface over the uploaded FloatBoxHierarchy (same
+//  - trace: bakeTraceTexel — cage ray through the target surface over the uploaded tree (same
 //    stack order, slab test and Möller–Trumbore as the CPU), tangent-space normal, curvature, hemisphere occlusion
 //    from the same direction / rotation tables and the same integer hash;
 //  - wear: bakeWearTexel — edge wear, dirt, chips through GpuNoise's latticeSample (the displace modifier's lattice).
@@ -49,7 +49,7 @@ public:
         if (!supported(d)) return false;
         return set_.initialize(d, {compute::texture_baker::look(), compute::texture_baker::wear()}, "GPU modeling texture bake");
     }
-    // Texels [first, first + count) of `texels` -> same slots of `samples`. Buffers: nodes (GpuBoxNode), tris (BakeTri),
+    // Texels [first, first + count) of `texels` -> same slots of `samples`. Buffers: nodes (fledge::BoxNode), tris (BakeTri),
     // directions / rotations (vec4, kBakeRotations rotations), texels (BakeTexel), samples (BakeSample).
     bool trace(gfx::Device& d, gfx::BufferHandle nodes, gfx::BufferHandle tris, gfx::BufferHandle directions, gfx::BufferHandle rotations,
                gfx::BufferHandle texels, gfx::BufferHandle samples, uint32_t first, uint32_t count, uint32_t nodeCount, uint32_t directionCount,
@@ -59,7 +59,7 @@ public:
             return false;
         using spatial::gpu_query_detail::bufferFits;
         if (!bufferFits(d, texels, size_t(totalTexels) * sizeof(BakeTexel)) || !bufferFits(d, samples, size_t(totalTexels) * sizeof(BakeSample)) ||
-            !bufferFits(d, nodes, size_t(nodeCount) * sizeof(spatial::GpuBoxNode)) || !bufferFits(d, rotations, size_t(kBakeRotations) * 16) ||
+            !bufferFits(d, nodes, size_t(nodeCount) * sizeof(fledge::BoxNode)) || !bufferFits(d, rotations, size_t(kBakeRotations) * 16) ||
             !bufferFits(d, directions, size_t(directionCount) * 16))
             return false;
         GpuBakeTraceParams p;

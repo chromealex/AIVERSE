@@ -1,0 +1,168 @@
+// Which lamps reach which part of the view, for shading with many of them. The view is cut into tiles and, away from the
+// eye, into slices that grow with the distance. engine/compute/shaders/light_clusters.fdg does `lists` on the GPU.
+//
+// View space: x right, y up, the camera looks along -z. The slice k begins at near*(far/near)^(k/slices).
+use geometry/space
+use math
+
+const MOST_CELLS = 65536
+const MOST_LIGHTS = 65535
+
+struct View {
+	tiles_x, tiles_y, slices: int
+	near, far: f64
+	wide, tall: f64 // how far the edge of the picture is from its middle at a distance of 1
+}
+
+// A ball of light, or a cone of it with its tip at `at`. `ball` holds all that it lights.
+struct Light {
+	at, way: space.Vec
+	range, sine, cosine: f64
+	ball: space.Sphere
+	cone: bool
+}
+
+// The lights of the cell c are lights[first[c]..first[c+1]], ascending.
+struct Lists {
+	first, lights: [int]
+}
+
+fn valid(v: View) -> bool {
+	if v.tiles_x<1||v.tiles_y<1||v.slices<1||v.tiles_x>4096||v.tiles_y>4096||v.slices>4096 { return false }
+	return long(v.tiles_x)*v.tiles_y*v.slices<=MOST_CELLS&&v.near>0.0&&v.far>v.near&&v.far<=1e9&&v.far<=v.near*1e9&&v.wide>0.0&&v.wide<=1e4&&v.tall>0.0&&v.tall<=1e4
+}
+
+fn cells(v: View) -> int { return v.tiles_x*v.tiles_y*v.slices }
+
+fn ball_light(at: space.Vec, range: f64) -> Light {
+	return Light { at: at, way: space.vec(0.0, 0.0, -1.0), range: range, sine: 0.0, cosine: -1.0, ball: space.Sphere { center: at, radius: range }, cone: false }
+}
+
+// `angle` is half of the cone, in radians; from a right angle on the light is a ball.
+fn cone_light(at, way: space.Vec, range, angle: f64) -> Light {
+	let long = sqrt(space.dot(way, way))
+	if !(long>0.0)||!(angle>=0.0&&angle<math.PI/2.0) { return ball_light(at, range) }
+	let to = way*(1.0/long)
+	let c = math.cos(angle)
+	let s = math.sin(angle)
+	// the smallest ball: through the tip and the rim, or, for a wide cone, around the rim
+	let narrow = c>=0.7071067811865476
+	let radius = narrow ? range/(2.0*c) : range*s
+	let middle = narrow ? radius : range*c
+	return Light { at: at, way: to, range: range, sine: s, cosine: c, ball: space.Sphere { center: at+to*middle, radius: radius*1.000001 }, cone: true }
+}
+
+fn valid_light(l: Light) -> bool {
+	return space.valid(l.at)&&space.valid(l.way)&&l.range>=0.0&&l.range<=space.LIMIT&&space.valid_sphere(l.ball)
+}
+
+// How far away the slice k begins.
+fn depth(v: View, k: int) -> f64 {
+	if k<=0 { return v.near }
+	return k>=v.slices ? v.far : v.near*math.pow(v.far/v.near, f64(k)/f64(v.slices))
+}
+
+// What a shader needs for the slice of a distance d: floor(math.log2(d)*x+y).
+fn slice_scale(v: View) -> space.Vec {
+	let all = math.log2(v.far/v.near)
+	return space.vec(f64(v.slices)/all, -f64(v.slices)*math.log2(v.near)/all, 0.0)
+}
+
+fn _within(x: f64, count: int) -> int {
+	return x<=0.0 ? 0 : x>=f64(count) ? count-1 : int(x)
+}
+
+// The cell at x and y of the picture, both from -1 to 1, and a distance along the view.
+fn cell_at(v: View, x, y, distance: f64) -> int {
+	let s = slice_scale(v)
+	let k = _within(floor(math.log2(max(distance, 1e-30))*s.x+s.y), v.slices)
+	return _within((x+1.0)*0.5*f64(v.tiles_x), v.tiles_x)+v.tiles_x*(_within((y+1.0)*0.5*f64(v.tiles_y), v.tiles_y)+v.tiles_y*k)
+}
+
+fn _low(at, tan, near, far: f64) -> f64 { return at*tan*(at<0.0 ? far : near) }
+fn _high(at, tan, near, far: f64) -> f64 { return at*tan*(at<0.0 ? near : far) }
+
+// The box around each cell, x first, then y, then the slices.
+fn boxes(v: View) -> [space.Box] {
+	let out: [space.Box] = []
+	if !valid(v) { return out }
+	for k in 0..v.slices {
+		let near = depth(v, k)
+		let far = depth(v, k+1)
+		for y in 0..v.tiles_y {
+			let low = 2.0*f64(y)/f64(v.tiles_y)-1.0
+			let high = 2.0*f64(y+1)/f64(v.tiles_y)-1.0
+			for x in 0..v.tiles_x {
+				let left = 2.0*f64(x)/f64(v.tiles_x)-1.0
+				let right = 2.0*f64(x+1)/f64(v.tiles_x)-1.0
+				push(out, space.Box { low: space.vec(_low(left, v.wide, near, far), _low(low, v.tall, near, far), -far), high: space.vec(_high(right, v.wide, near, far), _high(high, v.tall, near, far), -near) })
+			}
+		}
+	}
+	return out
+}
+
+// Whether a light may reach a box. `margin` makes it larger, in parts of the numbers that take part.
+fn reaches(b: space.Box, l: Light, margin: f64) -> bool {
+	let c = l.ball.center
+	let d = space.nearest_in_box(b, c)-c
+	let r = l.ball.radius+margin*(l.ball.radius+abs(c.x)+abs(c.y)+abs(c.z))
+	if space.dot(d, d)>r*r { return false }
+	if !l.cone { return true }
+	// the ball around the box against the cone
+	let v = (b.low+b.high)*0.5-l.at
+	let half = (b.high-b.low)*0.5
+	let size = sqrt(space.dot(half, half))
+	let along = space.dot(v, l.way)
+	let side = space.cross(v, l.way)
+	let most = size+margin*(abs(v.x)+abs(v.y)+abs(v.z)+size+l.range)
+	return along<=l.range+most&&along>=-most&&l.cosine*sqrt(space.dot(side, side))-along*l.sine<=most
+}
+
+// None if the view or a light is not valid.
+fn lists(v: View, lights: [Light], margin: f64) -> Lists? {
+	if !valid(v)||len(lights)>MOST_LIGHTS||!all(lights, l => valid_light(l)) { return none }
+	let b = boxes(v)
+	let cell: [int] = []
+	let light: [int] = []
+	let first = array(len(b)+1, 0)
+	for i in 0..len(lights) {
+		let c = lights[i].ball.center
+		let pad = (lights[i].ball.radius+margin*(lights[i].ball.radius+abs(c.x)+abs(c.y)+abs(c.z)))*1.000001
+		for k in 0..v.slices {
+			let slice = k*v.tiles_x*v.tiles_y
+			if b[slice].high.z<c.z-pad||b[slice].low.z>c.z+pad { continue }
+			for y in 0..v.tiles_y {
+				let row = slice+y*v.tiles_x
+				if b[row].high.y<c.y-pad||b[row].low.y>c.y+pad { continue }
+				for x in row+_before(b, row, v.tiles_x, c.x-pad)..row+v.tiles_x {
+					if b[x].low.x>c.x+pad { break }
+					if reaches(b[x], lights[i], margin) {
+						push(cell, x)
+						push(light, i)
+						first[x+1]++
+					}
+				}
+			}
+		}
+	}
+	for i in 0..len(b) { first[i+1] += first[i] }
+	let next = copy(first)
+	let out = array(len(cell), 0)
+	for i in 0..len(cell) {
+		out[next[cell[i]]] = light[i]
+		next[cell[i]]++
+	}
+	return Lists { first: first, lights: out }
+}
+
+// How many boxes of a row end before x.
+fn _before(b: [space.Box], row, count: int, x: f64) -> int {
+	var low = 0
+	var high = count
+	while low<high {
+		let middle = (low+high)/2
+		if b[row+middle].high.x<x { low = middle+1 } else { high = middle }
+	}
+	return low
+}

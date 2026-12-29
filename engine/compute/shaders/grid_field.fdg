@@ -1,5 +1,5 @@
 // The cost of the way from each cell of a grid to the nearest goal, and the tables of a grid cut in clusters
-// (engine/nav/GridPathfinding.h, GpuGridNavigation.h). As in graph_field.fdg the host runs a sweep until nothing gets better.
+// (package `navigation`). As in graph_field.fdg the host runs a sweep until nothing gets better.
 //
 // cost: a word for each cell, 0 for a wall. Links between far cells may come after them (GridLinks::gpuSection): how many, then
 // {from, to, cost, edge} in the order of `from`, with the top bit of `edge` for one that is off.

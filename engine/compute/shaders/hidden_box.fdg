@@ -1,4 +1,4 @@
-// Where a box is on a pyramid of the farthest depths (engine/spatial/HzbOcclusion.h). It is hidden if it is nearer than
+// Where a box is on a pyramid of the farthest depths (engine/fledge/occlusion.fdg). It is hidden if it is nearer than
 // none of the texels there, by more than 0.0001. What is not certain is not hidden.
 
 value struct Cover {

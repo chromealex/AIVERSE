@@ -1,4 +1,4 @@
-// Turns the nodes of a tree of boxes so that rays meet fewer of them (engine/spatial/BvhRotations.h, GpuBvhRotations.h): from the
+// Turns the nodes of a tree of boxes so that rays meet fewer of them (engine/fledge/float_tree.fdg): from the
 // deepest nodes up, one dispatch for each depth.
 use boxes
 

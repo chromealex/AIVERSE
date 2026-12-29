@@ -105,7 +105,6 @@
     "libraries/modeling/TextureBake.cpp",
     "skills/catalog.json",
     "skills/visuals/nemi-modeling/SKILL.md",
-    "tests/libraries/nav_sparse.cpp",
     "tests/modeling/fur.inc",
     "tests/modeling/fur_frame.cpp",
     "tests/modeling/fur_mcp.py",

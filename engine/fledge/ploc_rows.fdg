@@ -1,0 +1,111 @@
+// Trees of boxes that a graphics card builds and keeps for itself: what its owner has to know to run the kernels of
+// engine/compute/shaders/ploc_tree.fdg. The boxes are sorted along a Z curve, then neighbours that are cheap to join become
+// one, round after round, and what is left after the rounds is joined in pairs.
+//
+// The node 0..boxes are the boxes in their order, the last node is the root. `work` holds sums first, then the nearest of
+// each cluster, two lists of clusters and the state: clusters, nodes, nodes and roots of the flat forest, then for each
+// round the first and the end of the nodes that it made.
+
+const MOST = 2097152 // boxes
+const MOST_ROUNDS = 4096
+const GROUP = 256 // words that one group of radix_sort.fdg adds up
+const RANGE = 32767.0
+
+struct Plan {
+	boxes, nodes, rounds: int
+	flat: int // room for the nodes of the flat forest
+	nearest, lists, state, words: int // where the parts of `work` start, and its length
+	first, count: [int] // of each level of the sums
+}
+
+// What the kernels need of the space around all boxes; boxes outside are right too, but in a worse tree.
+struct Frame {
+	low, keys, costs: [f32] // three each
+}
+
+// One kernel to run. The job "sort" stands for radix_sort.fdg over 32 bits of the keys, "sums" for its scan and add over
+// the levels of the sums. `round` is the parameter info.z, `choice` info.w.
+struct Step {
+	kernel: str
+	threads, round, choice: int
+}
+
+fn default_rounds(boxes: int) -> int {
+	var bits = 0
+	while bits<31&&1<<bits<boxes { bits++ }
+	return 2*bits+12
+}
+
+// `rounds` 0 takes the usual number.
+fn plan(boxes, rounds: int) -> Plan? {
+	if boxes<1||boxes>MOST||rounds<0||rounds>MOST_ROUNDS { return none }
+	let r = rounds==0 ? default_rounds(boxes) : rounds
+	let first: [int] = []
+	let count: [int] = []
+	var words = 0
+	var length = boxes
+	while true {
+		push(first, words)
+		push(count, length)
+		words += length
+		if length<=GROUP { break }
+		length = _groups(length)
+	}
+	words = max(words, _sort_words(boxes))
+	let state = words+3*boxes
+	return Plan { boxes: boxes, nodes: 2*boxes-1, rounds: r, flat: 3*boxes-1, nearest: words, lists: words+boxes, state: state, words: state+4+4*(r+1), first: first, count: count }
+}
+
+fn _groups(count: int) -> int { return (count+GROUP-1)/GROUP }
+
+// The counts of radix_sort.fdg: 16 for each group, and their sums.
+fn _sort_words(boxes: int) -> int {
+	var length = 16*_groups(boxes)
+	var words = length
+	while length>GROUP {
+		length = _groups(length)
+		words += length
+	}
+	return words
+}
+
+fn _flush(x: f32) -> f32 { return abs(x)<f32(1.1754944e-38) ? f32(0.0) : x }
+
+fn frame(low, high: [f32]) -> Frame? {
+	let from: [f32] = []
+	let keys: [f32] = []
+	var widest = f32(1e-12)
+	for k in 0..3 {
+		if !(abs(low[k])<=f32(1e15)&&abs(high[k])<=f32(1e15)&&low[k]<=high[k]) { return none }
+		let extent = max(_flush(high[k])-_flush(low[k]), f32(1e-12))
+		push(from, _flush(low[k]))
+		push(keys, f32(1023.0)/extent)
+		widest = max(widest, extent)
+	}
+	// one scale for all sides, so that costs stay in proportion to the surface
+	let scale = f32(RANGE)/widest
+	return Frame { low: from, keys: keys, costs: [scale, scale, scale] }
+}
+
+fn build(p: Plan) -> [Step] {
+	let n = p.boxes
+	let out = [Step { kernel: "keys", threads: n, round: 0, choice: 0 }, Step { kernel: "sort", threads: n, round: 0, choice: 0 }, Step { kernel: "begin", threads: n, round: 0, choice: 0 }]
+	for r in 0..p.rounds {
+		for name in ["find_nearest", "flags", "sums", "join"] { push(out, Step { kernel: name, threads: n, round: r, choice: r%2 }) }
+		push(out, Step { kernel: "count", threads: 1, round: r, choice: r%2 })
+	}
+	push(out, Step { kernel: "finish", threads: 1, round: p.rounds, choice: p.rounds%2 })
+	push(out, _flatten(p))
+	return out
+}
+
+// The boxes have moved: the same tree around them.
+fn refit(p: Plan) -> [Step] {
+	let out = [Step { kernel: "update_leaves", threads: p.boxes, round: 0, choice: 0 }]
+	for r in 0..p.rounds { push(out, Step { kernel: "update_round", threads: p.boxes, round: r, choice: 0 }) }
+	push(out, Step { kernel: "update_round", threads: 1, round: p.rounds, choice: 1 })
+	push(out, _flatten(p))
+	return out
+}
+
+fn _flatten(p: Plan) -> Step { return Step { kernel: "flatten", threads: p.nodes, round: 0, choice: 0 } }
