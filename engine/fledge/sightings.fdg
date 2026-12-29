@@ -1,0 +1,68 @@
+// What someone remembers to have seen (libraries/include/nemilib/systems/Perception.h) and what of it a bot is told
+// (libraries/include/nemilib/bots/SensesPerception.h).
+//
+// GPU-TWIN: exempt. A few things for each mind a tick.
+
+value struct Sighting {
+	who, x, y, z, threat: long
+	seen: u64 // the tick
+}
+
+const PUT: long = -1 // the new one takes its place or a free one
+const REFUSED: long = -2
+
+// What to do with a new sighting; `known` rises by who. Otherwise the place of the one that it replaces.
+fn noted(known: [Sighting], most: u64, one: Sighting) -> long {
+	if one.who<=0||one.threat<0||most==0||u64(len(known))>most { return REFUSED }
+	for k in known { if k.who==one.who { return one.seen<k.seen ? REFUSED : PUT } }
+	if u64(len(known))<most { return PUT }
+	var old = 0
+	for i in 0..len(known) { if known[i].seen<known[old].seen { old = i } }
+	let last = known[old]
+	return one.seen<last.seen||one.seen==last.seen&&one.who<last.who ? REFUSED : long(old)
+}
+
+// Marks in `gone` what was seen too long ago; false if something was seen after `now`.
+fn faded(known: [Sighting], now, life: u64, gone: [bool]) -> bool {
+	for k in known { if k.seen>now { return false } }
+	for i in 0..len(known) { gone[i] = now-known[i].seen>=life }
+	return true
+}
+
+// The place of the most dangerous one that is not too old, or -1.
+fn worst(known: [Sighting], now, life: u64) -> int {
+	var best = -1
+	for i in 0..len(known) {
+		let k = known[i]
+		if k.seen>now||now-k.seen>=life { continue }
+		if best<0||k.threat>known[best].threat||k.threat==known[best].threat&&k.who<known[best].who { best = i }
+	}
+	return best
+}
+
+value struct Aware {
+	watcher, target: long
+	level: int
+	visible: bool
+}
+
+// The places of what `watcher` tells its bot, by target: twice the place, and one more for what it may fight. `told` says whether a target is still there.
+fn for_bot(list: [Aware], watcher: long, remember, engage: int, told: fn(int) -> bool) -> [int] {
+	let out: [int] = []
+	for i in 0..len(list) {
+		let a = list[i]
+		if a.watcher!=watcher||a.target<=0 { continue }
+		let fights = a.visible&&a.level>=engage
+		if (fights||a.level>=remember)&&told(i) { push(out, fights ? 2*i+1 : 2*i) }
+	}
+	sort_by(out, (a, b) => list[a/2].target<list[b/2].target)
+	return out
+}
+
+fn _one(who, threat: long, seen: u64) -> Sighting = Sighting { who, x: 0, y: 0, z: 0, threat, seen }
+
+test "the oldest is forgotten first" {
+	let known = [_one(1, 5, 10), _one(2, 9, 8), _one(3, 9, 12)]
+	assert noted(known, 3, _one(4, 1, 11))==1&&noted(known, 3, _one(4, 1, 7))==REFUSED&&noted(known, 3, _one(3, 1, 11))==REFUSED&&noted(known, 4, _one(4, 1, 0))==PUT
+	assert worst(known, 12, 5)==1&&worst(known, 12, 3)==2&&worst(known, 7, 3)==-1
+}
