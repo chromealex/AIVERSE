@@ -506,11 +506,10 @@ public:
            (!material||view->displacement->material.lock()!=material))return false;
         const auto& p=view->window.plan;
         // Validate ALL uniforms/topologies before encoding the first draw.
-        std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
+        auto uniforms=makeGeometryClipmapLevelUniforms(p,vp,origin,view->displacement?0.f:morphCells,colour);
         for(uint32_t i=0;i<p.count;++i) {
             const auto variant=static_cast<uint32_t>(p.levels[i].topology);
             if(variant>=index_.size()||!index_[variant].valid())return false;
-            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,view->displacement?0.f:morphCells,colour);
             setResidualReferenceUniforms(*view,i,uniforms[i]);
         }
         const bool receiver=geometryClipmapIsReceiver(pass);
@@ -756,10 +755,9 @@ public:
         if(view->displacement&&!geometryClipmapIsDepth(pass)&&
            (!material||view->displacement->material.lock()!=material))return false;
         const auto& p=view->window.plan;
-        std::array<GeometryClipmapDrawUniforms,kGeometryClipmapMaxLevels> uniforms{};
+        auto uniforms=makeGeometryClipmapLevelUniforms(p,vp,origin,
+            (view->displacement||view->bakedMorph)?0.f:mask.morphCells,colour,mask.tileSpanCm);
         for(uint32_t i=0;i<p.count;++i){
-            uniforms[i]=makeGeometryClipmapDrawUniforms(p,i,vp,origin,
-                (view->displacement||view->bakedMorph)?0.f:mask.morphCells,colour,mask.tileSpanCm);
             setResidualReferenceUniforms(*view,i,uniforms[i]);
         }
         const bool receiver=geometryClipmapIsReceiver(pass);
@@ -878,25 +876,14 @@ public:
                   mask.blocks[end].block==mask.blocks[end-1].block+1)++end;
             const auto& l=p.levels[level];
             const auto blocks=blockTemplates_->blocks(l.topology);
-            size_t firstVisible=end,lastVisible=end;
-            for(size_t i=begin;i<end;++i) {
-                ++stats_.blockTests;
-                auto item=mask.blocks[i];
-                if(view->displacement) {
-                    const int32_t expand=int32_t(std::ceil(view->displacement->maxOffsetMetres*100.f))+2;
-                    item.minHeightCm-=expand;item.maxHeightCm+=expand;
-                }
-                if(view->bakedMorph){
-                    // Do not assume a planner/reference rounding bound is
-                    // exact. Retained atlas extrema are conservative for all blocks.
-                    item.minHeightCm=std::min(item.minHeightCm,view->bakedMorph->minHeightCm);
-                    item.maxHeightCm=std::max(item.maxHeightCm,view->bakedMorph->maxHeightCm);
-                }
-                if(geometryClipmapBlockVisible(l,blocks[item.block],item,vp,origin,d.info().clipDepthZeroToOne)) {
-                    if(firstVisible==end)firstVisible=i;
-                    lastVisible=i;
-                }
-            }
+            // Do not assume a planner/reference rounding bound of a baked morph is
+            // exact. Retained atlas extrema are conservative for all blocks.
+            const auto [firstVisible,lastVisible]=geometryClipmapVisibleBlocks(l,blocks,mask.blocks,begin,end,
+                view->displacement?int32_t(std::ceil(view->displacement->maxOffsetMetres*100.f))+2:0,
+                view->bakedMorph?view->bakedMorph->minHeightCm:std::numeric_limits<int32_t>::max(),
+                view->bakedMorph?view->bakedMorph->maxHeightCm:std::numeric_limits<int32_t>::min(),
+                vp,origin,d.info().clipDepthZeroToOne);
+            stats_.blockTests+=end-begin;
             if(firstVisible==end)stats_.blocksOmitted+=end-begin;
             else {
                 stats_.blocksOmitted+=(firstVisible-begin)+(end-1-lastVisible);

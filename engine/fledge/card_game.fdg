@@ -1,0 +1,934 @@
+// A card game for 2 to 4 players with units, spells and instants (engine/fledge/CardGame.h): decks that are shuffled, a first exchange of
+// cards, phases, fights, a stack where every player may answer, and hands that others do not see. Rules and cards are data
+// (card_library.fdg). A game is a row of numbers between calls. Inside, a card is its place in the row of all cards, which is by number,
+// and a player is a seat.
+use card_library as laws
+use chances
+
+const MOST_VALUE = laws.MOST_VALUE
+const MOST_STACK = 32
+const MOST_HAND = 20
+const MOST_BOARD = 12
+const MOST_ACTIONS = 4096
+const LISTED_EXCHANGES = 10 // up to this many cards in a hand every choice of an exchange is listed
+const ALL = 255 // everybody sees it
+
+const NOBODY = -1 // has won yet
+const DRAW = -2
+
+// Zones of a card
+const DECK = 0
+const HAND = 1
+const BOARD = 2
+const DISCARD = 3
+const EXILE = 4
+const STACK = 5
+const LISTS = 5
+
+const EXCHANGE = 0
+const MAIN = 1
+const COMBAT = 2
+const OVER = 3
+
+// Kinds of targets: a seat, the number of a card, the number of an item of the stack
+const NONE = 0
+const PLAYER = 1
+const UNIT = 2
+const ITEM = 3
+
+// Actions
+const PASS = 0
+const REPLACE = 1
+const PLAY = 2
+const ATTACK = 3
+
+// Events
+const SHUFFLED = 0
+const DREW = 1
+const BURNED = 2
+const FATIGUE = 3
+const REPLACED = 4
+const TURN = 5
+const PHASE = 6
+const PASSED = 7
+const PLAYED = 8
+const ATTACKED = 9
+const RESOLVED = 10
+const FIZZLED = 11
+const COUNTERED = 12
+const DAMAGED = 13
+const HEALED = 14
+const BUFFED = 15
+const ENERGY = 16
+const REVEALED = 17
+const MILLED = 18
+const DIED = 19
+const ELIMINATED = 20
+const ENDED = 21
+
+value struct Card {
+	id: long
+	def: long // the number of its law
+	law: int // its place in the library, or -1
+	owner, zone: int
+	known: int // bits of the seats that may know it in the deck or a hand
+	damage, bonus: int // of a unit on the board
+	tired: bool
+}
+
+value struct Seat {
+	health, energy, most_energy, fatigue, turns: int
+	out, exchanged: bool
+}
+
+value struct Item {
+	id: long
+	card, seat: int
+	target: long
+	to: int // kind of the target
+	attack: bool // else a card
+}
+
+value struct Event {
+	def, target: long
+	card: long // its number, or 0
+	kind, player, to, value, seen: int
+}
+
+struct Game {
+	cards: [Card]
+	seats: [Seat]
+	lists: [[int]] // LISTS for each seat, the top last
+	stack: [Item]
+	phase, active, priority, passes, winner: int
+	turn, next: long // the number of the next item
+	last: long // the last command, bits of a u64
+	events: [Event]
+	silent: bool // no events
+}
+
+struct Reader {
+	row: [long]
+	at: int
+}
+
+fn _next(r: Reader) -> long {
+	r.at += 1
+	return r.row[r.at-1]
+}
+
+fn _int(r: Reader) -> int {
+	r.at += 1
+	return int(r.row[r.at-1])
+}
+
+// The place of a card with this number, or -1.
+fn place(cards: [Card], id: long) -> int {
+	let n = len(cards)
+	if id>=1&&id<=n&&cards[int(id)-1].id==id { return int(id)-1 }
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if cards[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<n&&cards[low].id==id ? low : -1
+}
+
+fn _in(x, low, high: long) -> bool = x>=low&&x<=high
+
+// Whether a game that was built with its cards in the right places can go on.
+fn sound(g: Game) -> bool {
+	let n = len(g.seats)
+	if len(g.cards)>n*laws.MOST_DECK||len(g.stack)>MOST_STACK||!_sound_head(g, n) { return false }
+	for c in g.cards { if !_sound_card(c, n) { return false } }
+	for p in 0..n { if !_sound_seat(g.seats[p])||len(_hand(g, p))>MOST_HAND||len(_board(g, p))>MOST_BOARD { return false } }
+	var before: long = 0
+	for f in g.stack {
+		if !_sound_item(g, f, before) { return false }
+		before = f.id
+	}
+	return true
+}
+
+fn _sound_head(g: Game, n: int) -> bool {
+	if g.phase<0||g.phase>OVER||g.next<=0||(g.phase==OVER)!=(g.winner!=NOBODY)||g.winner<DRAW||g.winner>=n { return false }
+	return g.active>=0&&g.active<n&&g.priority>=0&&g.priority<n&&g.passes>=0&&g.passes<n
+}
+
+fn _sound_card(c: Card, n: int) -> bool = c.id>0&&c.def>0&&c.owner>=0&&c.owner<n&&c.zone>=0&&c.zone<=STACK&&c.damage>=0&&c.damage<=MOST_VALUE&&c.bonus>=0&&c.bonus<=MOST_VALUE
+
+fn _sound_seat(s: Seat) -> bool = abs(s.health)<=MOST_VALUE&&s.energy>=0&&s.energy<=MOST_VALUE&&s.most_energy>=0&&s.most_energy<=1000&&s.fatigue>=0&&s.fatigue<=MOST_VALUE&&s.turns>=0
+
+fn _sound_item(g: Game, f: Item, before: long) -> bool {
+	if f.id<=before||f.id>=g.next||f.seat<0||f.seat>=len(g.seats)||f.to<0||f.to>ITEM||f.card<0 { return false }
+	return g.cards[f.card].owner==f.seat&&g.cards[f.card].zone==(f.attack ? BOARD : STACK)
+}
+
+// The game of a row, or none if it cannot go on. Without a library the numbers of the laws are not looked at.
+fn read(l: laws.Library?, row: [long]) -> Game? {
+	let r = Reader { row, at: 0 }
+	let n = _int(r)
+	let many = _int(r)
+	let waiting = _int(r)
+	let g = Game { cards: array(many, Card { id: 0, def: 0, law: -1, owner: 0, zone: 0, known: 0, damage: 0, bonus: 0, tired: false }),
+		seats: array(n, Seat { health: 0, energy: 0, most_energy: 0, fatigue: 0, turns: 0, out: false, exchanged: false }), lists: [], stack: [],
+		phase: _int(r), active: _int(r), priority: _int(r), passes: _int(r), winner: _int(r), turn: _next(r), next: _next(r), last: _next(r), events: [], silent: false }
+	if n<2||n>laws.MOST_SEATS||many>n*laws.MOST_DECK||waiting>MOST_STACK||!_sound_head(g, n) { return none }
+	var before: long = 0
+	var same_def: long = 0
+	var same_law = -1
+	var at = r.at
+	for i in 0..many {
+		let c = Card { id: row[at], def: row[at+1], law: -1, owner: int(row[at+2]), zone: int(row[at+3]), known: int(row[at+4]), damage: int(row[at+5]), bonus: int(row[at+6]), tired: row[at+7]!=0 }
+		at += 8
+		if c.id<=before||!_sound_card(c, n) { return none }
+		before = c.id
+		if let lib = l {
+			if c.def!=same_def {
+				same_def = c.def
+				same_law = laws.find(lib, c.def)
+				if same_law<0 { return none }
+			}
+		}
+		g.cards[i] = Card { id: c.id, def: c.def, law: same_law, owner: c.owner, zone: c.zone, known: c.known, damage: c.damage, bonus: c.bonus, tired: c.tired }
+	}
+	r.at = at
+	let placed = array(many, false)
+	var found = 0
+	for p in 0..n {
+		let s = Seat { health: _int(r), energy: _int(r), most_energy: _int(r), fatigue: _int(r), turns: _int(r), out: _next(r)!=0, exchanged: _next(r)!=0 }
+		if !_sound_seat(s) { return none }
+		g.seats[p] = s
+		for z in 0..LISTS {
+			let size = _int(r)
+			if size>many||z==HAND&&size>MOST_HAND||z==BOARD&&size>MOST_BOARD { return none }
+			let list = array(size, 0)
+			for k in 0..size {
+				let c = place(g.cards, _next(r))
+				if c<0||placed[c]||g.cards[c].owner!=p||g.cards[c].zone!=z { return none }
+				placed[c] = true
+				list[k] = c
+			}
+			found += size
+			push(g.lists, list)
+		}
+	}
+	before = 0
+	for _ in 0..waiting {
+		let id = _next(r)
+		let kind = _int(r)
+		let card = place(g.cards, _next(r))
+		let f = Item { id, card, seat: _int(r), to: _int(r), target: _next(r), attack: kind==1 }
+		if kind<0||kind>1||!_sound_item(g, f, before) { return none }
+		before = id
+		if kind==0 {
+			if placed[card] { return none }
+			placed[card] = true
+			found += 1
+		}
+		push(g.stack, f)
+	}
+	if found!=many { return none }
+	if let lib = l { if n!=lib.r.seats { return none } }
+	return g
+}
+
+// The row of a game, after the number of its events and before them.
+fn row_of(g: Game) -> [long] {
+	var size = 12+len(g.cards)*8+len(g.seats)*(7+LISTS)+len(g.stack)*6+len(g.events)*8
+	for list in g.lists { size += len(list) }
+	let out = array(size, long(0))
+	out[0] = len(g.events)
+	out[1] = len(g.seats)
+	out[2] = len(g.cards)
+	out[3] = len(g.stack)
+	out[4] = g.phase
+	out[5] = g.active
+	out[6] = g.priority
+	out[7] = g.passes
+	out[8] = g.winner
+	out[9] = g.turn
+	out[10] = g.next
+	out[11] = g.last
+	var at = 12
+	for c in g.cards {
+		_eight(out, at, c.id, c.def, c.owner, c.zone, c.known, c.damage, c.bonus, int(c.tired))
+		at += 8
+	}
+	for p in 0..len(g.seats) {
+		let s = g.seats[p]
+		_eight(out, at, s.health, s.energy, s.most_energy, s.fatigue, s.turns, int(s.out), int(s.exchanged), len(_deck(g, p)))
+		at += 7
+		for z in 0..LISTS {
+			let list = g.lists[p*LISTS+z]
+			out[at] = len(list)
+			at += 1
+			for c in list {
+				out[at] = g.cards[c].id
+				at += 1
+			}
+		}
+	}
+	for f in g.stack {
+		out[at] = f.id
+		out[at+1] = int(f.attack)
+		out[at+2] = g.cards[f.card].id
+		out[at+3] = f.seat
+		out[at+4] = f.to
+		out[at+5] = f.target
+		at += 6
+	}
+	for e in g.events {
+		_eight(out, at, e.kind, e.player, e.card, e.def, e.to, e.target, e.value, e.seen)
+		at += 8
+	}
+	return out
+}
+
+fn _eight(out: [long], at: int, a, b, c, d, e, f, g, h: long) {
+	out[at] = a
+	out[at+1] = b
+	out[at+2] = c
+	out[at+3] = d
+	out[at+4] = e
+	out[at+5] = f
+	out[at+6] = g
+	out[at+7] = h
+}
+
+fn twin(g: Game) -> Game = Game { cards: copy(g.cards), seats: copy(g.seats), lists: map(g.lists, a => copy(a)), stack: copy(g.stack), phase: g.phase,
+	active: g.active, priority: g.priority, passes: g.passes, winner: g.winner, turn: g.turn, next: g.next, last: g.last, events: [], silent: g.silent }
+
+fn _hand(g: Game, seat: int) -> [int] = g.lists[seat*LISTS+HAND]
+
+fn _board(g: Game, seat: int) -> [int] = g.lists[seat*LISTS+BOARD]
+
+fn _deck(g: Game, seat: int) -> [int] = g.lists[seat*LISTS+DECK]
+
+fn power(l: laws.Library, c: Card) -> int = l.cards[c.law].power+c.bonus
+
+fn health(l: laws.Library, c: Card) -> int = l.cards[c.law].health+c.bonus-c.damage
+
+// Whether these bits let a viewer, or a spectator (-1), see something.
+fn sees(bits, viewer: int) -> bool = bits==ALL||viewer>=0&&viewer<8&&bits>>viewer&1!=0
+
+// ------------------------------------------------------------- what one seat sees, and what it may do with that
+
+value struct Seen {
+	id, def: long
+	law, owner, power, health: int
+	tired: bool
+}
+
+value struct SeenSeat {
+	health, energy, most_energy, fatigue, deck, hand: int // of deck and hand how many cards
+	out, exchanged: bool
+}
+
+value struct SeenItem {
+	id: long
+	seat: int
+	target: long
+	to: int
+	attack: bool
+	card: Seen
+}
+
+struct View {
+	viewer, phase, active, priority, passes, winner: int
+	turn: long
+	seats: [SeenSeat]
+	lists: [[Seen]] // 4 for each seat: the hand as far as it is seen, board, discarded, exiled
+	stack: [SeenItem]
+}
+
+fn _seen(l: laws.Library, c: Card) -> Seen {
+	let unit = c.zone==BOARD&&l.cards[c.law].kind==laws.UNIT
+	return Seen { id: c.id, def: c.def, law: c.law, owner: c.owner, power: unit ? power(l, c) : 0, health: unit ? health(l, c) : 0, tired: c.tired }
+}
+
+fn view(l: laws.Library, g: Game, viewer: int) -> View {
+	let v = View { viewer, phase: g.phase, active: g.active, priority: g.priority, passes: g.passes, winner: g.winner, turn: g.turn, seats: [], lists: [], stack: [] }
+	for p in 0..len(g.seats) {
+		let s = g.seats[p]
+		push(v.seats, SeenSeat { health: s.health, energy: s.energy, most_energy: s.most_energy, fatigue: s.fatigue, deck: len(_deck(g, p)), hand: len(_hand(g, p)),
+			out: s.out, exchanged: s.exchanged })
+		for z in HAND..LISTS {
+			let list: [Seen] = []
+			for c in g.lists[p*LISTS+z] { if z!=HAND||p==viewer||sees(g.cards[c].known, viewer) { push(list, _seen(l, g.cards[c])) } }
+			push(v.lists, list)
+		}
+	}
+	for f in g.stack { push(v.stack, SeenItem { id: f.id, seat: f.seat, target: f.target, to: f.to, attack: f.attack, card: _seen(l, g.cards[f.card]) }) }
+	return v
+}
+
+fn _put_seen(out: [long], c: Seen) {
+	push(out, c.id)
+	push(out, c.def)
+	push(out, c.owner)
+	push(out, c.power)
+	push(out, c.health)
+	push(out, int(c.tired))
+}
+
+fn put_view(out: [long], v: View) {
+	push(out, v.viewer)
+	push(out, v.phase)
+	push(out, v.turn)
+	push(out, v.active)
+	push(out, v.priority)
+	push(out, v.passes)
+	push(out, v.winner)
+	push(out, len(v.seats))
+	push(out, len(v.stack))
+	for p in 0..len(v.seats) {
+		let s = v.seats[p]
+		push(out, s.health)
+		push(out, s.energy)
+		push(out, s.most_energy)
+		push(out, s.fatigue)
+		push(out, int(s.out))
+		push(out, int(s.exchanged))
+		push(out, s.deck)
+		push(out, s.hand)
+		for z in 0..4 {
+			push(out, len(v.lists[p*4+z]))
+			for c in v.lists[p*4+z] { _put_seen(out, c) }
+		}
+	}
+	for f in v.stack {
+		push(out, f.id)
+		push(out, int(f.attack))
+		_put_seen(out, f.card)
+		push(out, f.seat)
+		push(out, f.to)
+		push(out, f.target)
+	}
+}
+
+fn _read_seen(l: laws.Library, r: Reader) -> Seen {
+	let id = _next(r)
+	let def = _next(r)
+	return Seen { id, def, law: laws.find(l, def), owner: _int(r), power: _int(r), health: _int(r), tired: _next(r)!=0 }
+}
+
+// A view from outside. Cards that the library does not have get the law -1.
+fn read_view(l: laws.Library, row: [long]) -> View {
+	let r = Reader { row, at: 0 }
+	let viewer = _int(r)
+	let phase = _int(r)
+	let turn = _next(r)
+	let v = View { viewer, phase, active: _int(r), priority: _int(r), passes: _int(r), winner: _int(r), turn, seats: [], lists: [], stack: [] }
+	let n = _int(r)
+	let waiting = _int(r)
+	for _ in 0..n {
+		push(v.seats, SeenSeat { health: _int(r), energy: _int(r), most_energy: _int(r), fatigue: _int(r), out: _next(r)!=0, exchanged: _next(r)!=0, deck: _int(r), hand: _int(r) })
+		for _ in 0..4 {
+			let size = _int(r)
+			let list = array(size, Seen { id: 0, def: 0, law: -1, owner: 0, power: 0, health: 0, tired: false })
+			for i in 0..size { list[i] = _read_seen(l, r) }
+			push(v.lists, list)
+		}
+	}
+	for _ in 0..waiting {
+		let id = _next(r)
+		let attack = _next(r)!=0
+		let card = _read_seen(l, r)
+		push(v.stack, SeenItem { id, seat: _int(r), to: _int(r), target: _next(r), attack, card })
+	}
+	return v
+}
+
+value struct CardDeed {
+	card: long // its number
+	target: long
+	kind, to: int
+	mask: long // cards of the hand to give back, by place
+}
+
+value struct Target {
+	id: long
+	to: int
+}
+
+fn passing() -> CardDeed = CardDeed { card: 0, target: 0, kind: PASS, to: NONE, mask: 0 }
+
+fn same(a, b: CardDeed) -> bool = a.kind==b.kind&&a.card==b.card&&a.to==b.to&&a.target==b.target&&a.mask==b.mask
+
+fn _side_fits(side, me, seat: int) -> bool = side==laws.ANY||(side==laws.ENEMY)==(seat!=me)
+
+fn _push_sorted(out: [Target], from: int, t: Target) {
+	push(out, t)
+	var i = len(out)-1
+	while i>from&&out[i-1].id>t.id {
+		out[i] = out[i-1]
+		i -= 1
+	}
+	out[i] = t
+}
+
+// Targets of a card: seats, then units by number, then items of the stack.
+fn _targets(l: laws.Library, v: View, law: int, me: int) -> [Target] {
+	let d = l.cards[law]
+	let out: [Target] = []
+	if d.target==laws.TO_PLAYER||d.target==laws.TO_CHARACTER {
+		for p in 0..len(v.seats) { if !v.seats[p].out&&_side_fits(d.side, me, p) { push(out, Target { id: p, to: PLAYER }) } }
+	}
+	if d.target==laws.TO_UNIT||d.target==laws.TO_CHARACTER {
+		let from = len(out)
+		for p in 0..len(v.seats) {
+			if !v.seats[p].out&&_side_fits(d.side, me, p) { for u in v.lists[p*4+1] { _push_sorted(out, from, Target { id: u.id, to: UNIT }) } }
+		}
+	}
+	if d.target==laws.TO_ITEM { for f in v.stack { if _side_fits(d.side, me, f.seat) { push(out, Target { id: f.id, to: ITEM }) } } }
+	return out
+}
+
+// What a unit may attack: of a seat with guards only them.
+fn _foes(l: laws.Library, v: View, me: int) -> [Target] {
+	let guarded = array(len(v.seats), false)
+	let out: [Target] = []
+	for p in 0..len(v.seats) {
+		for u in v.lists[p*4+1] { if u.law>=0&&l.cards[u.law].guard { guarded[p] = true } }
+		if p!=me&&!v.seats[p].out&&!guarded[p] { push(out, Target { id: p, to: PLAYER }) }
+	}
+	let from = len(out)
+	for p in 0..len(v.seats) {
+		if p==me||v.seats[p].out { continue }
+		for u in v.lists[p*4+1] { if !guarded[p]||u.law>=0&&l.cards[u.law].guard { _push_sorted(out, from, Target { id: u.id, to: UNIT }) } }
+	}
+	return out
+}
+
+fn _by_number(cards: [Seen]) -> [Seen] {
+	let out = copy(cards)
+	for i in 1..len(out) {
+		let c = out[i]
+		var k = i
+		while k>0&&out[k-1].id>c.id {
+			out[k] = out[k-1]
+			k -= 1
+		}
+		out[k] = c
+	}
+	return out
+}
+
+fn _add(out: [CardDeed], a: CardDeed) { if len(out)<MOST_ACTIONS { push(out, a) } }
+
+// All that the viewer may do now, in the order of kind, card and target. It knows only the view, so nothing hidden can show in it.
+fn actions(l: laws.Library, v: View) -> [CardDeed] {
+	let out: [CardDeed] = []
+	let me = v.viewer
+	if me<0||me>=len(v.seats)||v.phase==OVER||v.priority!=me||v.seats[me].out { return out }
+	let own = v.seats[me]
+	let hand = v.lists[me*4]
+	if v.phase==EXCHANGE {
+		if own.exchanged { return out }
+		let every = (long(1)<<min(31, len(hand)))-1
+		if l.r.mulligan!=laws.FULL&&len(hand)<=LISTED_EXCHANGES {
+			for m in 0..int(every)+1 { push(out, CardDeed { card: 0, target: 0, kind: REPLACE, to: NONE, mask: m }) }
+			return out
+		}
+		push(out, CardDeed { card: 0, target: 0, kind: REPLACE, to: NONE, mask: 0 })
+		if len(hand)>0 { push(out, CardDeed { card: 0, target: 0, kind: REPLACE, to: NONE, mask: every }) }
+		return out
+	}
+	push(out, passing())
+	if len(v.stack)>=MOST_STACK { return out }
+	let quiet = v.active==me&&len(v.stack)==0
+	for c in _by_number(hand) {
+		if c.law<0 { continue }
+		let d = l.cards[c.law]
+		if d.cost>own.energy||d.kind!=laws.INSTANT&&!(quiet&&v.phase==MAIN)||d.kind==laws.UNIT&&len(v.lists[me*4+1])>=l.r.board_limit { continue }
+		if d.target==laws.TO_NONE { _add(out, CardDeed { card: c.id, target: 0, kind: PLAY, to: NONE, mask: 0 }) } else {
+			for t in _targets(l, v, c.law, me) { _add(out, CardDeed { card: c.id, target: t.id, kind: PLAY, to: t.to, mask: 0 }) }
+		}
+	}
+	if quiet&&v.phase==(l.r.separate_combat ? COMBAT : MAIN) {
+		let foes = _foes(l, v, me)
+		for u in _by_number(v.lists[me*4+1]) {
+			if u.tired||u.power<=0 { continue }
+			for t in foes { _add(out, CardDeed { card: u.id, target: t.id, kind: ATTACK, to: t.to, mask: 0 }) }
+		}
+	}
+	return out
+}
+
+// ------------------------------------------------------------- the rules
+
+fn _tell(g: Game, kind, player, card, to: int, target: long, value, seen: int) {
+	if g.silent { return }
+	let c = card>=0 ? g.cards[card] : Card { id: 0, def: 0, law: -1, owner: 0, zone: 0, known: 0, damage: 0, bonus: 0, tired: false }
+	push(g.events, Event { def: c.def, target, card: c.id, kind, player, to, value, seen })
+}
+
+fn _living(g: Game) -> int = count(g.seats, s => !s.out)
+
+fn _next_living(g: Game, from: int) -> int {
+	let n = len(g.seats)
+	for k in 1..n+1 { if !g.seats[(from+k)%n].out { return (from+k)%n } }
+	return from
+}
+
+fn _shuffle(list: [int], chance: [long]) {
+	var i = len(list)
+	while i>1 {
+		let k = int(chances.below(chance, i))
+		let x = list[i-1]
+		list[i-1] = list[k]
+		list[k] = x
+		i -= 1
+	}
+}
+
+fn _set_zone(c: Card, zone, known: int) -> Card = Card { id: c.id, def: c.def, law: c.law, owner: c.owner, zone, known, damage: c.zone==BOARD ? 0 : c.damage,
+	bonus: c.zone==BOARD ? 0 : c.bonus, tired: c.zone!=BOARD&&c.tired }
+
+fn _hurt(c: Card, damage, bonus: int, tired: bool) -> Card = Card { id: c.id, def: c.def, law: c.law, owner: c.owner, zone: c.zone, known: c.known, damage, bonus, tired }
+
+// Moves a card between the zones of its owner. In the deck nobody knows it; in the hand the owner does, and who knew it before; elsewhere
+// everybody. A unit that leaves the board gets back what it was.
+fn _move(g: Game, card, to: int) {
+	let c = g.cards[card]
+	if c.zone!=STACK {
+		let from = g.lists[c.owner*LISTS+c.zone]
+		remove(from, find(from, card))
+	}
+	let hidden = c.zone==DECK||c.zone==HAND
+	g.cards[card] = _set_zone(c, to, to==DECK ? 0 : (to==HAND&&hidden ? c.known|1<<c.owner : ALL))
+	if to!=STACK { push(g.lists[c.owner*LISTS+to], card) }
+}
+
+fn _seat(s: Seat, health, energy: int) -> Seat = Seat { health, energy, most_energy: s.most_energy, fatigue: s.fatigue, turns: s.turns, out: s.out, exchanged: s.exchanged }
+
+fn _hurt_player(g: Game, seat, amount, source: int) {
+	let s = g.seats[seat]
+	g.seats[seat] = _seat(s, max(-MOST_VALUE, s.health-amount), s.energy)
+	_tell(g, DAMAGED, seat, source, PLAYER, seat, amount, ALL)
+}
+
+fn _draw(l: laws.Library, g: Game, seat: int) {
+	let deck = _deck(g, seat)
+	if len(deck)==0 {
+		if !l.r.fatigue { return }
+		let s = g.seats[seat]
+		let tired = min(MOST_VALUE, s.fatigue+1)
+		g.seats[seat] = Seat { health: s.health, energy: s.energy, most_energy: s.most_energy, fatigue: tired, turns: s.turns, out: s.out, exchanged: s.exchanged }
+		_tell(g, FATIGUE, seat, -1, NONE, 0, tired, ALL)
+		_hurt_player(g, seat, tired, -1)
+		return
+	}
+	let c = deck[len(deck)-1]
+	if len(_hand(g, seat))>=l.r.max_hand {
+		_move(g, c, DISCARD)
+		_tell(g, BURNED, seat, c, NONE, 0, 0, ALL)
+		return
+	}
+	_move(g, c, HAND)
+	_tell(g, DREW, seat, c, NONE, 0, 0, g.cards[c].known)
+}
+
+fn _finish(g: Game, winner: int) {
+	var i = len(g.stack)
+	while i>0 {
+		i -= 1
+		if !g.stack[i].attack { _move(g, g.stack[i].card, DISCARD) }
+	}
+	g.stack = []
+	g.phase = OVER
+	g.winner = winner
+	g.passes = 0
+	_tell(g, ENDED, winner, -1, NONE, 0, 0, ALL)
+}
+
+fn _finish_by_health(g: Game) {
+	var best = DRAW
+	var most = 0
+	var tie = false
+	for p in 0..len(g.seats) {
+		let s = g.seats[p]
+		if s.out { continue }
+		if best==DRAW||s.health>most {
+			best = p
+			most = s.health
+			tie = false
+		} else if s.health==most { tie = true }
+	}
+	_finish(g, tie ? DRAW : best)
+}
+
+// After every change: units without health leave the board, players without health are out. False if the game is over.
+fn _clean(l: laws.Library, g: Game) -> bool {
+	for p in 0..len(g.seats) {
+		let board = _board(g, p)
+		var i = 0
+		while i<len(board) {
+			let c = board[i]
+			if health(l, g.cards[c])>0 { i += 1 } else {
+				_move(g, c, DISCARD)
+				_tell(g, DIED, p, c, NONE, 0, 0, ALL)
+			}
+		}
+	}
+	for p in 0..len(g.seats) {
+		let s = g.seats[p]
+		if s.out||s.health>0 { continue }
+		g.seats[p] = Seat { health: s.health, energy: s.energy, most_energy: s.most_energy, fatigue: s.fatigue, turns: s.turns, out: true, exchanged: s.exchanged }
+		_tell(g, ELIMINATED, p, -1, NONE, 0, 0, ALL)
+	}
+	if _living(g)<=1 {
+		var winner = DRAW
+		for p in 0..len(g.seats) { if !g.seats[p].out { winner = p } }
+		_finish(g, winner)
+		return false
+	}
+	if g.seats[g.priority].out { g.priority = _next_living(g, g.priority) }
+	return true
+}
+
+fn _start_turn(l: laws.Library, g: Game, first: int) {
+	var seat = first
+	for _ in 0..laws.MOST_SEATS+1 {
+		if l.r.turn_limit>0&&g.turn+1>l.r.turn_limit {
+			_finish_by_health(g)
+			return
+		}
+		g.turn = (g.turn+1)&4294967295
+		g.active = seat
+		g.priority = seat
+		g.passes = 0
+		g.phase = MAIN
+		let s = g.seats[seat]
+		let energy = int(min(long(l.r.energy_max), long(l.r.energy_start)+long(l.r.energy_gain)*s.turns))
+		g.seats[seat] = Seat { health: s.health, energy, most_energy: energy, fatigue: s.fatigue, turns: s.turns<MOST_VALUE ? s.turns+1 : s.turns, out: s.out, exchanged: s.exchanged }
+		for c in _board(g, seat) {
+			let u = g.cards[c]
+			g.cards[c] = _hurt(u, u.damage, u.bonus, false)
+		}
+		_tell(g, TURN, seat, -1, NONE, 0, int(min(g.turn, long(MOST_VALUE))), ALL)
+		if !(g.turn==1&&l.r.first_skips_draw) { for _ in 0..l.r.draw_per_turn { _draw(l, g, seat) } }
+		if !_clean(l, g)||!g.seats[seat].out { return }
+		seat = _next_living(g, seat) // the empty deck has put the new player out
+	}
+}
+
+fn _end_turn(l: laws.Library, g: Game) {
+	_tell(g, PHASE, g.active, -1, NONE, 0, -1, ALL)
+	_start_turn(l, g, _next_living(g, g.active))
+}
+
+fn _item(g: Game, id: long) -> int {
+	for i in 0..len(g.stack) { if g.stack[i].id==id { return i } }
+	return -1
+}
+
+fn _still_there(g: Game, f: Item) -> bool {
+	if f.to==PLAYER { return f.target<len(g.seats)&&!g.seats[int(f.target)].out }
+	if f.to==UNIT {
+		let c = place(g.cards, f.target)
+		return c>=0&&g.cards[c].zone==BOARD
+	}
+	return f.to==NONE||_item(g, f.target)>=0
+}
+
+fn _effect(l: laws.Library, g: Game, e: laws.CardWork, f: Item) {
+	let op = e.op&255
+	let to = e.to&255
+	if to==laws.AT_TARGET {
+		if f.to==PLAYER { _effect_player(l, g, op, e.amount, int(f.target), f) } else if f.to==UNIT { _effect_unit(g, op, e.amount, place(g.cards, f.target), f) }
+	} else if to==laws.AT_CONTROLLER { _effect_player(l, g, op, e.amount, f.seat, f) } else if to==laws.AT_OPPONENTS {
+		for p in 0..len(g.seats) { if p!=f.seat&&!g.seats[p].out { _effect_player(l, g, op, e.amount, p, f) } }
+	} else {
+		for p in 0..len(g.seats) {
+			if g.seats[p].out||(p!=f.seat)!=(to==laws.AT_ENEMY_UNITS) { continue }
+			for c in _board(g, p) { _effect_unit(g, op, e.amount, c, f) }
+		}
+	}
+	if op!=laws.COUNTER||f.to!=ITEM { return }
+	let at = _item(g, f.target)
+	if at<0 { return }
+	let item = g.stack[at]
+	remove(g.stack, at)
+	if !item.attack { _move(g, item.card, DISCARD) }
+	_tell(g, COUNTERED, item.seat, item.card, ITEM, item.id, 0, ALL)
+}
+
+fn _effect_unit(g: Game, op, amount, card: int, f: Item) {
+	let u = g.cards[card]
+	if u.zone!=BOARD { return }
+	if op==laws.DAMAGE {
+		g.cards[card] = _hurt(u, min(MOST_VALUE, u.damage+amount), u.bonus, u.tired)
+		_tell(g, DAMAGED, u.owner, f.card, UNIT, u.id, amount, ALL)
+	} else if op==laws.HEAL {
+		let healed = min(u.damage, amount)
+		g.cards[card] = _hurt(u, u.damage-healed, u.bonus, u.tired)
+		_tell(g, HEALED, u.owner, f.card, UNIT, u.id, healed, ALL)
+	} else if op==laws.BUFF {
+		g.cards[card] = _hurt(u, u.damage, min(MOST_VALUE, u.bonus+amount), u.tired)
+		_tell(g, BUFFED, u.owner, f.card, UNIT, u.id, amount, ALL)
+	}
+}
+
+fn _effect_player(l: laws.Library, g: Game, op, amount, seat: int, f: Item) {
+	let s = g.seats[seat]
+	if op==laws.DAMAGE { _hurt_player(g, seat, amount, f.card) } else if op==laws.HEAL {
+		let now = max(s.health, min(l.r.starting_health, s.health+amount))
+		g.seats[seat] = _seat(s, now, s.energy)
+		_tell(g, HEALED, seat, f.card, PLAYER, seat, now-s.health, ALL)
+	} else if op==laws.DRAW { for _ in 0..amount { _draw(l, g, seat) } } else if op==laws.ENERGY {
+		g.seats[seat] = _seat(s, s.health, min(MOST_VALUE, s.energy+amount))
+		_tell(g, ENERGY, seat, f.card, PLAYER, seat, amount, ALL)
+	} else if op==laws.REVEAL {
+		for k in _hand(g, seat) {
+			let c = g.cards[k]
+			g.cards[k] = _set_zone(c, c.zone, c.known|1<<f.seat)
+			_tell(g, REVEALED, seat, k, PLAYER, f.seat, 0, 1<<f.seat|1<<seat)
+		}
+	} else if op==laws.MILL {
+		for _ in 0..amount {
+			let deck = _deck(g, seat)
+			if len(deck)==0 { break }
+			let c = deck[len(deck)-1]
+			_move(g, c, DISCARD)
+			_tell(g, MILLED, seat, c, NONE, 0, 0, ALL)
+		}
+	}
+}
+
+// The top of the stack takes effect, or fizzles if its target is gone.
+fn _resolve(l: laws.Library, g: Game) {
+	let f = pop(g.stack)
+	g.passes = 0
+	let c = g.cards[f.card]
+	if !_still_there(g, f)||f.attack&&c.zone!=BOARD {
+		_tell(g, FIZZLED, f.seat, f.card, f.to, f.target, 0, ALL)
+		if !f.attack { _move(g, f.card, DISCARD) }
+	} else if f.attack {
+		_tell(g, RESOLVED, f.seat, f.card, f.to, f.target, 0, ALL)
+		let strength = power(l, c)
+		if f.to==PLAYER { _hurt_player(g, int(f.target), strength, f.card) } else {
+			let k = place(g.cards, f.target)
+			let foe = g.cards[k]
+			let back = power(l, foe)
+			g.cards[k] = _hurt(foe, min(MOST_VALUE, foe.damage+strength), foe.bonus, foe.tired)
+			_tell(g, DAMAGED, foe.owner, f.card, f.to, f.target, strength, ALL)
+			let own = g.cards[f.card]
+			g.cards[f.card] = _hurt(own, min(MOST_VALUE, own.damage+back), own.bonus, own.tired)
+			_tell(g, DAMAGED, c.owner, k, UNIT, c.id, back, ALL)
+		}
+	} else {
+		_tell(g, RESOLVED, f.seat, f.card, f.to, f.target, 0, ALL)
+		let d = l.cards[c.law]
+		for i in d.from..d.from+d.effects { _effect(l, g, l.works[i], f) }
+		if d.kind==laws.UNIT {
+			_move(g, f.card, BOARD)
+			let u = g.cards[f.card]
+			g.cards[f.card] = _hurt(u, u.damage, u.bonus, !(d.rush||l.r.attack_at_once))
+		} else { _move(g, f.card, DISCARD) }
+	}
+	if !_clean(l, g) { return }
+	if !g.seats[g.active].out { g.priority = g.active } else if len(g.stack)==0 { _start_turn(l, g, _next_living(g, g.active)) } else { g.priority = _next_living(g, g.active) }
+}
+
+fn _exchange(l: laws.Library, g: Game, seat: int, mask: long, chance: [long]) {
+	let hand = _hand(g, seat)
+	let back: [int] = []
+	for i in 0..len(hand) { if mask>>i&1!=0 { push(back, hand[i]) } }
+	if len(back)>0 {
+		for c in back { _move(g, c, DECK) }
+		_shuffle(_deck(g, seat), chance)
+		_tell(g, SHUFFLED, seat, -1, NONE, 0, 0, ALL)
+		let draws = l.r.mulligan==laws.FULL ? max(0, l.r.starting_hand-l.r.mulligan_penalty) : len(back)
+		for _ in 0..draws { _draw(l, g, seat) }
+	}
+	let s = g.seats[seat]
+	g.seats[seat] = Seat { health: s.health, energy: s.energy, most_energy: s.most_energy, fatigue: s.fatigue, turns: s.turns, out: s.out, exchanged: true }
+	_tell(g, REPLACED, seat, -1, NONE, 0, len(back), ALL)
+	let n = len(g.seats)
+	for k in 1..n+1 {
+		let p = (seat+k)%n
+		if !g.seats[p].exchanged {
+			g.priority = p
+			return
+		}
+	}
+	_start_turn(l, g, g.active)
+}
+
+// The laws of the cards of each deck by their places, or no decks for a number, a size or a card that the library does not allow.
+fn decks_of(l: laws.Library, numbers: [long], sizes: [int]) -> [[int]] {
+	if len(sizes)!=l.r.seats { return [] }
+	let out: [[int]] = []
+	var at = 0
+	for size in sizes {
+		if size<l.r.deck_min||size>l.r.deck_max { return [] }
+		let deck = array(size, 0)
+		for i in 0..size {
+			deck[i] = laws.find(l, numbers[at+i])
+			if deck[i]<0 { return [] }
+		}
+		push(out, deck)
+		at += size
+	}
+	return out
+}
+
+// The deck of each seat is shuffled and dealt; then the exchange begins, or the first turn. `decks`: laws by their places.
+fn begin(l: laws.Library, decks: [[int]], first: int, chance: [long]) -> Game {
+	let n = len(decks)
+	let g = Game { cards: [], seats: array(n, Seat { health: l.r.starting_health, energy: 0, most_energy: 0, fatigue: 0, turns: 0, out: false, exchanged: l.r.mulligan==laws.NO_EXCHANGE }),
+		lists: [], stack: [], phase: EXCHANGE, active: first, priority: first, passes: 0, winner: NOBODY, turn: 0, next: 1, last: 0, events: [], silent: false }
+	for p in 0..n {
+		let deck = copy(decks[p])
+		_shuffle(deck, chance)
+		for z in 0..LISTS { push(g.lists, []) }
+		for law in deck {
+			push(_deck(g, p), len(g.cards))
+			push(g.cards, Card { id: len(g.cards)+1, def: l.cards[law].id, law, owner: p, zone: DECK, known: 0, damage: 0, bonus: 0, tired: false })
+		}
+		_tell(g, SHUFFLED, p, -1, NONE, 0, 0, ALL)
+	}
+	for p in 0..n { for _ in 0..l.r.starting_hand { _draw(l, g, p) } }
+	if l.r.mulligan==laws.NO_EXCHANGE { _start_turn(l, g, first) }
+	return g
+}
+
+// Does what `actions` gave for the seat. Only an exchange uses `chance`.
+fn act(l: laws.Library, g: Game, me: int, a: CardDeed, chance: [long]) {
+	if a.kind==REPLACE {
+		_exchange(l, g, me, a.mask, chance)
+		return
+	}
+	if a.kind==PASS {
+		if len(g.stack)>0 {
+			_tell(g, PASSED, me, -1, NONE, 0, 0, ALL)
+			g.passes += 1
+			if g.passes>=_living(g) { _resolve(l, g) } else { g.priority = _next_living(g, me) }
+		} else if g.phase==MAIN&&l.r.separate_combat {
+			g.phase = COMBAT
+			_tell(g, PHASE, me, -1, NONE, 0, COMBAT, ALL)
+		} else { _end_turn(l, g) }
+		return
+	}
+	let k = place(g.cards, a.card)
+	let attack = a.kind==ATTACK
+	let u = g.cards[k]
+	if attack {
+		g.cards[k] = _hurt(u, u.damage, u.bonus, true)
+		_tell(g, ATTACKED, me, k, a.to, a.target, 0, ALL)
+	} else {
+		let cost = l.cards[u.law].cost
+		g.seats[me] = _seat(g.seats[me], g.seats[me].health, g.seats[me].energy-cost)
+		_move(g, k, STACK)
+		_tell(g, PLAYED, me, k, a.to, a.target, cost, ALL)
+	}
+	push(g.stack, Item { id: g.next, card: k, seat: me, target: a.target, to: a.to, attack })
+	g.next += 1
+	g.passes = 0
+	g.priority = _next_living(g, me)
+}
+
+fn may(l: laws.Library, g: Game, me: int, a: CardDeed) -> bool = me>=0&&me<len(g.seats)&&any(actions(l, view(l, g, me)), x => same(x, a))

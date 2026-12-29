@@ -11,10 +11,10 @@ value struct Color {
 	r, g, b, a: f32
 }
 
-fn byte(v: f32) -> int = _nearest(min(max(v, 0.0), 1.0)*255.0)
+fn byte(v: f32) -> int = nearest(min(max(v, 0.0), 1.0)*255.0)
 
 // To the nearest whole number, for values from 0. A half goes up.
-fn _nearest(v: f32) -> int {
+fn nearest(v: f32) -> int {
 	let whole = int(v)
 	return whole+(v-f32(whole)>=0.5 ? 1 : 0)
 }
@@ -259,9 +259,21 @@ fn blit(to, from: Picture, x0, y0: int, opacity: f32) {
 	for y in max(0, -y0)..min(from.h, to.h-y0) {
 		for x in max(0, -x0)..min(from.w, to.w-x0) {
 			let s = (y*from.w+x)*4
-			_over(to.px, ((y0+y)*to.w+x0+x)*4, _part(from.px[s]), _part(from.px[s+1]), _part(from.px[s+2]), _part(from.px[s+3])*opacity)
+			let at = ((y0+y)*to.w+x0+x)*4
+			let a = from.px[s+3]
+			if opacity==1.0&&(a==255||to.px[at+3]==0) { // as it is; without colour where nothing is seen
+				for c in 0..4 { to.px[at+c] = a==0 ? 0 : from.px[s+c] }
+				continue
+			}
+			_over(to.px, at, _part(from.px[s]), _part(from.px[s+1]), _part(from.px[s+2]), _part(from.px[s+3])*opacity)
 		}
 	}
+}
+
+// Every pixel.
+fn paint(to: Picture, c: Color) {
+	let px = [byte(c.r), byte(c.g), byte(c.b), byte(c.a)]
+	for i in 0..len(to.px) { to.px[i] = px[i%4] }
 }
 
 fn fill(to: Picture, x0, y0, w, h: int, c: Color) {
@@ -286,6 +298,8 @@ fn mask(p: Picture, shape: int, radius: f32) {
 	if shape==ROUNDED&&r<=0.0 { return }
 	for y in 0..p.h {
 		for x in 0..p.w {
+			let at = (y*p.w+x)*4+3
+			if p.px[at]==0 { continue }
 			let dx = f32(x)+0.5-cx
 			let dy = f32(y)+0.5-cy
 			let outside = match shape {
@@ -293,8 +307,7 @@ fn mask(p: Picture, shape: int, radius: f32) {
 				CIRCLE => math.hypotf(dx, dy)-min(cx, cy)
 				_ => (math.powf(math.powf(abs(dx)/cx, 4.0)+math.powf(abs(dy)/cy, 4.0), 0.25)-1.0)*min(cx, cy)
 			}
-			let at = (y*p.w+x)*4+3
-			p.px[at] = _nearest(f32(p.px[at])*min(max(0.5-outside, 0.0), 1.0))
+			p.px[at] = nearest(f32(p.px[at])*min(max(0.5-outside, 0.0), 1.0))
 		}
 	}
 }

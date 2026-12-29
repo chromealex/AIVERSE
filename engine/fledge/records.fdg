@@ -10,6 +10,7 @@
 //	t  a text or anything else that `rest` of the table looks at; it has no words
 // `!` behind the name: the document must have it. `*`: it is written only if it is not 0.
 use json_tree as jt
+use encoding
 
 struct Row {
 	f: [f32]
@@ -198,93 +199,105 @@ fn valid(t: Table, r: Row, at: int) -> bool {
 	return t.rest(jt.nothing(), r, at)==""
 }
 
-// The limits of a table as plain numbers, for a host that asks often: it holds them and gives them to `within`. First the lowest value of
-// each word, then the highest ones, then what the words are, then for lists how many words an item has.
-const NUMBER = 0
-const _WORD = 1
-const _LIST = 2 // the limits of all items that it may have follow
-const LIMIT = 4
-
-struct _Limits {
-	low, high, kind, size: [f32]
+// The limits of a table for a host that asks often, one for each word. A word is taken as a whole number that grows as its value does,
+// whatever the value is, so all words are compared in the same way and the compiler takes several at once.
+struct Limits {
+	low, high: [int]
+	lists: [int] // for each list its place, how many items it may have, and words of one
 }
 
-fn limits(t: Table) -> [f32] {
-	let out = _Limits { low: [], high: [], kind: [], size: [] }
+fn limits(t: Table) -> Limits {
+	let out = Limits { low: [], high: [], lists: [] }
 	_limits(t, out)
-	let all: [f32] = []
-	for part in [out.low, out.high, out.kind, out.size] {
-		for x in part { push(all, x) }
-	}
-	return all
+	return out
 }
 
-fn _limit(out: _Limits, low, high: f64, kind, size: int) {
-	push(out.low, f32(low))
-	push(out.high, f32(high))
-	push(out.kind, f32(kind))
-	push(out.size, f32(size))
+fn _bits(x: f64) -> int = int(long(encoding.f32_bits(x))<<32>>32)
+
+fn _ordered(word: int) -> int = word^((word>>31)&2147483647)
+
+fn _limit(out: Limits, low, high: int) {
+	push(out.low, low)
+	push(out.high, high)
 }
 
-fn _limits(t: Table, out: _Limits) {
+fn _numbers(out: Limits, low, high: f64) = _limit(out, low==0.0 ? -1 : _ordered(_bits(low)), _ordered(_bits(high))) // -0 is 0
+
+fn _list(out: Limits, f: Field, most: int) {
+	for x in [len(out.low), most, f.size] { push(out.lists, x) }
+	_limit(out, 0, most)
+	for _i in 0..most { _limits(f.of[0], out) }
+}
+
+fn _limits(t: Table, out: Limits) {
 	for f in t.fields {
 		match f.kind {
-			"n" => _limit(out, f.low, f.high, NUMBER, 0)
+			"n" => _numbers(out, f.low, f.high)
 			"v" => {
-				for _i in 0..3 { _limit(out, f.low, f.high, NUMBER, 0) }
+				for _i in 0..3 { _numbers(out, f.low, f.high) }
 			}
-			"w" => _limit(out, f.low, f.high, _WORD, 0)
-			"?" => _limit(out, 0.0, 1.0, _WORD, 0)
-			"c" => _limit(out, 0.0, f64(len(f.words)-1), _WORD, 0)
+			"w" => {
+				if f.high>2147483647.0 { _limit(out, -2147483647-1, 2147483647) } else { _limit(out, int(f.low), int(f.high)) }
+			}
+			"?" => _limit(out, 0, 1)
+			"c" => _limit(out, 0, len(f.words)-1)
 			"r" => _limits(f.of[0], out)
-			"m" => {
-				_limit(out, 0.0, 1.0, _LIST, f.size)
-				_limits(f.of[0], out)
-			}
-			"l" => {
-				_limit(out, 0.0, f.high, _LIST, f.size)
-				for _i in 0..int(f.high) { _limits(f.of[0], out) }
-			}
+			"m" => _list(out, f, 1)
+			"l" => _list(out, f, int(f.high))
 			_ => {}
 		}
 	}
 }
 
-// Whether the words from..end are in the limits. Without a way out in the loop the compiler takes several at once.
-fn _fit(limits: [f32], n: int, f: [f32], w: [u32], from, end: int) -> bool {
+fn _fit(low, high, words: [int], from, end: int) -> bool {
 	var out = 0
 	for i in from..end {
-		let x = limits[n+n+i]==0.0 ? f[i] : f32(w[i])
-		out |= x>=limits[i] ? 0 : 1
-		out |= x<=limits[n+i] ? 0 : 1
+		let x = words[i]^((words[i]>>31)&2147483647)
+		out |= x<low[i] ? 1 : 0
+		out |= x>high[i] ? 1 : 0
 	}
 	return out==0
 }
 
-// Whether all numbers of a row without lists are in the limits. The `rest` of its tables is not asked.
-fn within(limits: [f32], r: Row) -> bool {
-	let n = len(limits)/LIMIT
-	return len(r.f)>=n&&len(r.w)>=n&&_fit(limits, n, r.f, r.w, 0, n)
+// Whether all words of a row are in the limits, of a list only the items that it has. The `rest` of its tables is not asked.
+fn within(limits: Limits, words: [int]) -> bool {
+	let n = len(limits.low)
+	if len(words)<n { return false }
+	var from = 0
+	for i in 0..len(limits.lists)/3 {
+		let at = limits.lists[3*i]
+		// A list in an item that is not there has no say.
+		if at<from { continue }
+		let size = limits.lists[3*i+2]
+		if words[at]<0||words[at]>limits.lists[3*i+1]||!_fit(limits.low, limits.high, words, from, at+1+words[at]*size) { return false }
+		from = at+1+limits.lists[3*i+1]*size
+	}
+	return _fit(limits.low, limits.high, words, from, n)
 }
 
-// The same for a row with lists: of a list only the items that it has.
-fn all_within(limits: [f32], r: Row) -> bool {
-	let n = len(limits)/LIMIT
-	if len(r.f)<n||len(r.w)<n { return false }
-	var from = 0
-	var i = 0
-	while i<n {
-		if limits[2*n+i]!=f32(_LIST) {
-			i += 1
-			continue
+// The words of a row as C++ sees them, where numbers and whole numbers are the same memory.
+fn words(t: Table, r: Row) -> [int] {
+	let out: [int] = []
+	_words(t, r, 0, out)
+	return out
+}
+
+fn _words(t: Table, r: Row, at: int, out: [int]) {
+	for f in t.fields {
+		let first = at+f.at
+		match f.kind {
+			"n" => push(out, _bits(f64(r.f[first])))
+			"v" => {
+				for i in 0..3 { push(out, _bits(f64(r.f[first+i]))) }
+			}
+			"r" => _words(f.of[0], r, first, out)
+			"t" => {}
+			_ => {
+				push(out, int(long(r.w[first])<<32>>32))
+				if f.kind=="m"||f.kind=="l" { for i in 0..(f.kind=="m" ? 1 : int(f.high)) { _words(f.of[0], r, first+1+i*f.size, out) } }
+			}
 		}
-		if f32(r.w[i])>limits[n+i] { return false }
-		let size = int(limits[3*n+i])
-		if !_fit(limits, n, r.f, r.w, from, i+1+int(r.w[i])*size) { return false }
-		i += 1+int(limits[n+i])*size
-		from = i
 	}
-	return _fit(limits, n, r.f, r.w, from, n)
 }
 
 fn _literal(x: f32) -> jt.Tree {
@@ -325,7 +338,7 @@ test "limits say what valid says" {
 	let pair = table("a n 0 2\nb n 0 2 =2", [], fine)
 	let all = table("sort c one two\npairs l 2\nlast m\non ?\nmany w 1 9 =1", [pair, pair], fine)
 	let plan = limits(all)
-	assert len(plan)==all.size*LIMIT
+	assert len(plan.low)==all.size
 	for i in 0..all.size {
 		for x in [0, 1, 2, 3, 10, 1077936128] {
 			for listed in 0..3 {
@@ -335,7 +348,7 @@ test "limits say what valid says" {
 				r.w[i] = x
 				r.f[i] = f32(x)
 				let same = Row { f: map(range(0, all.size), k => contains([2, 3, 4, 5, 7, 8], k) ? r.f[k] : f32(0.0)), w: r.w }
-				assert all_within(plan, same)==valid(all, same, 0)
+				assert within(plan, words(all, same))==valid(all, same, 0)
 			}
 		}
 	}

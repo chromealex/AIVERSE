@@ -1,0 +1,209 @@
+// A player for card_game.fdg that knows no more than its seat may see. It rebuilds a game from its view, without the hidden cards, tries
+// what it may do with the real rules while the others pass, and takes what leaves it best. The same view always gives the same choice.
+use card_game as game
+use card_library as laws
+
+value struct CardWeights {
+	nodes: long // actions tried in one decision, 1 to 100000
+	depth: int // own actions in a row, 1 to 4
+	health, power, toughness, hand: int
+	dear: int // cards that cost more than this go back in the exchange
+}
+
+value struct CardChoice {
+	action: game.CardDeed
+	score, nodes: long
+}
+
+fn good(w: CardWeights) -> bool = w.nodes>=1&&w.nodes<=100000&&w.depth>=1&&w.depth<=4&&w.health>=0&&w.power>=0&&w.toughness>=0&&w.hand>=0&&w.dear>=0
+
+// The game that shows just this view, or none for a view that no game gives.
+fn game_of_view(l: laws.Library, v: game.View) -> game.Game? {
+	let n = len(v.seats)
+	if n<2||n>laws.MOST_SEATS { return none }
+	let cards: [game.Card] = []
+	var next: long = 1
+	for p in 0..n { for z in 0..4 { for c in v.lists[p*4+z] { if !_add(l, cards, c, game.HAND+z, n) { return none } } } }
+	for f in v.stack {
+		if !f.attack&&!_add(l, cards, f.card, game.STACK, n) { return none }
+		next = max(next, f.id+1)
+	}
+	let order = copy(cards)
+	sort_by(cards, c => c.id)
+	let lists: [[int]] = map(range(0, n*game.LISTS), _ => [])
+	for c in order { if c.zone!=game.STACK { push(lists[c.owner*game.LISTS+c.zone], game.place(cards, c.id)) } }
+	for i in 1..len(cards) { if cards[i-1].id==cards[i].id { return none } }
+	let g = game.Game { cards, seats: map(v.seats, s => game.Seat { health: s.health, energy: s.energy, most_energy: s.most_energy, fatigue: s.fatigue, turns: 0, out: s.out, exchanged: s.exchanged }),
+		lists, stack: map(v.stack, f => game.Item { id: f.id, card: game.place(cards, f.card.id), seat: f.seat, target: f.target, to: f.to, attack: f.attack }), phase: v.phase,
+		active: v.active, priority: v.priority, passes: v.passes, winner: v.winner, turn: v.turn, next, last: 0, events: [], silent: true }
+	return game.sound(g)&&l.r.seats==n ? g : none
+}
+
+fn _add(l: laws.Library, cards: [game.Card], c: game.Seen, zone, seats: int) -> bool {
+	if c.id==0||c.law<0||c.owner<0||c.owner>=seats { return false }
+	let d = l.cards[c.law]
+	let unit = zone==game.BOARD&&d.kind==laws.UNIT
+	let bonus = unit ? max(0, c.power-d.power) : 0
+	push(cards, game.Card { id: c.id, def: c.def, law: c.law, owner: c.owner, zone, known: game.ALL, damage: unit ? max(0, d.health+bonus-c.health) : 0, bonus, tired: c.tired })
+	return true
+}
+
+fn end_value(winner, seat: int) -> long = winner==game.DRAW ? 0 : (winner==seat ? long(1)<<40 : -(long(1)<<40))
+
+fn seat_value(health, hand: int, w: CardWeights) -> long = long(max(0, health))*w.health+long(hand)*w.hand
+
+fn unit_value(d: laws.CardLaw, bonus, damage: int, w: CardWeights) -> long = long(d.power+bonus)*w.power+long(max(0, d.health+bonus-damage))*w.toughness
+
+// The same from a row: of each seat its health, how many cards it holds, how many units it has, and of each its number, bonus and damage.
+fn value_of_row(l: laws.Library, winner: int, row: [long], seat: int, w: CardWeights) -> long {
+	if winner!=game.NOBODY { return end_value(winner, seat) }
+	var score: long = 0
+	var p = 0
+	var at = 0
+	while at<len(row) {
+		var v = seat_value(int(row[at]), int(row[at+1]), w)
+		let units = int(row[at+2])
+		at += 3
+		for _ in 0..units {
+			let k = laws.find(l, row[at])
+			if k>=0 { v += unit_value(l.cards[k], int(row[at+1]), int(row[at+2]), w) }
+			at += 3
+		}
+		score += p==seat ? v : -v
+		p += 1
+	}
+	return score
+}
+
+// How good a game is for a seat.
+fn value_of(l: laws.Library, g: game.Game, seat: int, w: CardWeights) -> long {
+	if g.winner!=game.NOBODY { return end_value(g.winner, seat) }
+	var score: long = 0
+	for p in 0..len(g.seats) {
+		var v = seat_value(g.seats[p].health, len(g.lists[p*game.LISTS+game.HAND]), w)
+		for k in g.lists[p*game.LISTS+game.BOARD] {
+			let c = g.cards[k]
+			v += unit_value(l.cards[c.law], c.bonus, c.damage, w)
+		}
+		score += p==seat ? v : -v
+	}
+	return score
+}
+
+// The game after an action, when all others have passed until the stack is empty.
+fn _after(l: laws.Library, from: game.Game, seat: int, a: game.CardDeed) -> game.Game {
+	let g = game.twin(from)
+	game.act(l, g, seat, a, [])
+	for _ in 0..512 {
+		if len(g.stack)==0||g.phase==game.OVER { break }
+		game.act(l, g, g.priority, game.passing(), [])
+	}
+	return g
+}
+
+struct _Left {
+	nodes, used: long
+}
+
+// The best that can follow with more actions in the same turn.
+fn _best_after(l: laws.Library, g: game.Game, seat, depth: int, left: _Left, w: CardWeights) -> long {
+	var best = value_of(l, g, seat, w)
+	if depth==0||g.phase==game.OVER||g.priority!=seat||g.active!=seat||len(g.stack)>0 { return best }
+	for a in game.actions(l, game.view(l, g, seat)) {
+		if a.kind==game.PASS { continue }
+		if left.nodes==0 { break }
+		left.nodes -= 1
+		left.used += 1
+		best = max(best, _best_after(l, _after(l, g, seat, a), seat, depth-1, left, w))
+	}
+	return best
+}
+
+fn choose(l: laws.Library, v: game.View, w: CardWeights) -> CardChoice? {
+	if !good(w) { return none }
+	let open = game.actions(l, v)
+	if len(open)==0 { return none }
+	if v.phase==game.EXCHANGE {
+		let hand = v.lists[v.viewer*4]
+		var mask: long = 0
+		var dear = 0
+		for i in 0..len(hand) {
+			if hand[i].law>=0&&l.cards[hand[i].law].cost>w.dear {
+				mask |= long(1)<<i
+				dear += 1
+			}
+		}
+		if l.r.mulligan==laws.FULL { mask = dear*2>len(hand) ? (long(1)<<len(hand))-1 : 0 }
+		let want = game.CardDeed { card: 0, target: 0, kind: game.REPLACE, to: game.NONE, mask }
+		return CardChoice { action: any(open, a => game.same(a, want)) ? want : open[0], score: 0, nodes: 0 }
+	}
+	if let g = game_of_view(l, v) {
+		// The decks are unknown and so empty here: drawing must not hurt.
+		let r = l.r
+		let sim = laws.Library { r: laws.CardVariant { seats: r.seats, starting_hand: r.starting_hand, max_hand: r.max_hand, starting_health: r.starting_health, energy_start: r.energy_start,
+			energy_gain: r.energy_gain, energy_max: r.energy_max, draw_per_turn: r.draw_per_turn, board_limit: r.board_limit, turn_limit: r.turn_limit, mulligan_penalty: r.mulligan_penalty,
+			deck_min: r.deck_min, deck_max: r.deck_max, mulligan: r.mulligan, first_skips_draw: r.first_skips_draw, fatigue: false, separate_combat: r.separate_combat,
+			attack_at_once: r.attack_at_once }, cards: l.cards, works: l.works }
+		return _search(sim, g, v.viewer, open, w)
+	}
+	return none
+}
+
+const _UNTRIED: long = -9223372036854775807-1
+
+fn _search(l: laws.Library, g: game.Game, me: int, open: [game.CardDeed], w: CardWeights) -> CardChoice {
+	let known = game.actions(l, game.view(l, g, me))
+	let left = _Left { nodes: w.nodes, used: 0 }
+	let score = array(len(open), _UNTRIED)
+	let after: [game.Game] = []
+	for i in 0..len(open) {
+		if left.nodes==0 { break }
+		left.nodes -= 1
+		left.used += 1
+		let a = open[i]
+		push(after, _after(l, g, me, any(known, x => game.same(x, a)) ? a : game.passing()))
+		if any(known, x => game.same(x, a)) { score[i] = value_of(l, after[i], me, w) }
+	}
+	if w.depth>1 {
+		for i in 0..len(after) {
+			if left.nodes==0 { break }
+			if score[i]==_UNTRIED { continue }
+			let part = _Left { nodes: min(left.nodes, max(1, left.nodes/(len(open)-i))), used: 0 }
+			score[i] = max(score[i], _best_after(l, after[i], me, w.depth-1, part, w))
+			left.nodes -= part.used
+			left.used += part.used
+		}
+	}
+	var best = 0
+	for i in 1..len(open) { if score[i]>score[best] { best = i } }
+	return score[best]==_UNTRIED ? CardChoice { action: open[0], score: 0, nodes: left.used } : CardChoice { action: open[best], score: score[best], nodes: left.used }
+}
+
+test "a duel" {
+	let r = laws.CardVariant { seats: 2, starting_hand: 3, max_hand: 6, starting_health: 10, energy_start: 2, energy_gain: 1, energy_max: 5, draw_per_turn: 1, board_limit: 6, turn_limit: 60,
+		mulligan_penalty: 0, deck_min: 1, deck_max: 60, mulligan: laws.PARTIAL, first_skips_draw: true, fatigue: true, separate_combat: false, attack_at_once: false }
+	let works = [laws.CardWork { op: laws.DAMAGE, amount: 2, to: laws.AT_TARGET }]
+	let bolt = laws.CardLaw { id: 1, kind: laws.INSTANT, cost: 1, power: 0, health: 0, target: laws.TO_CHARACTER, side: laws.ENEMY, from: 0, effects: 1, guard: false, rush: false }
+	let squire = laws.CardLaw { id: 2, kind: laws.UNIT, cost: 1, power: 1, health: 2, target: laws.TO_NONE, side: laws.ANY, from: 1, effects: 0, guard: true, rush: false }
+	let l = laws.Library { r, cards: [bolt, squire], works }
+	assert laws.valid(l)
+	let chance: [long] = [5, 3]
+	let g = game.begin(l, [[0, 1, 0, 1, 0, 1], [1, 1, 1, 0, 0, 0]], 0, chance)
+	let w = CardWeights { nodes: 256, depth: 2, health: 10, power: 6, toughness: 4, hand: 3, dear: 3 }
+	var steps = 0
+	while g.phase!=game.OVER&&steps<500 {
+		let choice = choose(l, game.view(l, g, g.priority), w)
+		if let c = choice {
+			assert game.may(l, g, g.priority, c.action)
+			game.act(l, g, g.priority, c.action, chance)
+		} else {
+			assert false
+			break
+		}
+		g.events = []
+		let row = game.row_of(g)
+		if let again = game.read(l, row[1..len(row)]) { assert again.priority==g.priority } else { assert false }
+		steps += 1
+	}
+	assert g.phase==game.OVER&&steps>10
+}

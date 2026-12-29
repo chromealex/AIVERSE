@@ -1,0 +1,393 @@
+// Boards of turn tactics (engine/fledge/Tactics.h): squares with 8 ways or hexagons, what a move costs, the line of fire, cover and the
+// chance of a shot. Hexagons have axial coordinates: q is x, r is y, the board is a parallelogram. A step costs 2 for each point of the
+// cost of the cell that it enters, a diagonal one of a square board 3; it may not cut a corner. Whole numbers only.
+
+const MOST_SIDE = 256
+const MOST_COST = 50
+const STEP = 2
+
+const NONE = 0
+const HALF = 1
+const FULL = 2
+
+// Who stands on a cell. Allies let pass, but nobody stops there.
+const FREE = 0
+const PASS = 1
+const TAKEN = 2
+const ASK = 3 // `taken` of reach() knows
+
+value struct TacticsGround {
+	cost: u8 // 0 for a cell that nobody enters
+	cover: u8 // that it gives to the cells next to it
+	blocks: bool // the sight
+}
+
+struct Board {
+	hex: bool
+	width, height: int
+	cells: [TacticsGround]
+}
+
+value struct TacticsFire {
+	half, full, flank, range, overwatch, least, most: int // thousandths of the chance to hit
+	cone: int // thousandths of the cosine of half the angle that a cover protects
+}
+
+value struct TacticsAim {
+	aim, best, most: int // the chance in thousandths, the range without a loss, the longest
+}
+
+value struct TacticsShelter {
+	cover: int
+	flanked: bool // there is cover, but not on this side
+	exposed: bool // no cover at all
+}
+
+value struct TacticsHit {
+	blocker: int // the cell that ends the line, or -1
+	cover, distance, chance: int
+	flanked, exposed, near, clear: bool
+}
+
+fn valid(b: Board) -> bool {
+	if !fits(b.width, b.height, len(b.cells)) { return false }
+	return sound(b.cells)
+}
+
+fn fits(width, height, cells: int) -> bool = width>=1&&height>=1&&width<=MOST_SIDE&&height<=MOST_SIDE&&cells==width*height
+
+fn sound(cells: [TacticsGround]) -> bool {
+	var worst = 0
+	var cover = 0
+	for i in 0..len(cells) {
+		worst = max(worst, int(cells[i].cost))
+		cover = max(cover, int(cells[i].cover))
+	}
+	return worst<=MOST_COST&&cover<=FULL
+}
+
+fn fair(f: TacticsFire) -> bool {
+	for x in [f.half, f.full, f.flank, f.range, f.overwatch, f.least, f.most, f.cone] { if x<0||x>1000 { return false } }
+	return f.half<=f.full&&f.least<=f.most
+}
+
+fn inside(b: Board, i: int) -> bool = i>=0&&i<b.width*b.height
+
+fn distance(b: Board, from, to: int) -> int {
+	let w = b.width
+	let dx = to%w-from%w
+	let dy = to/w-from/w
+	return b.hex ? (abs(dx)+abs(dy)+abs(dx+dy))/2 : max(abs(dx), abs(dy))
+}
+
+// The first four of a square board share a side.
+fn _ways(hex: bool) -> [int] = hex ? [1, 0, 1, -1, 0, -1, -1, 0, -1, 1, 0, 1] : [1, 0, 0, 1, -1, 0, 0, -1, 1, 1, -1, 1, -1, -1, 1, -1]
+
+fn neighbours(b: Board, i: int, sides: bool) -> [int] {
+	let ways = _ways(b.hex)
+	let out: [int] = []
+	for k in 0..(sides&&!b.hex ? 4 : len(ways)/2) {
+		let x = i%b.width+ways[k*2]
+		let y = i/b.width+ways[k*2+1]
+		if x>=0&&y>=0&&x<b.width&&y<b.height { push(out, y*b.width+x) }
+	}
+	return out
+}
+
+// What a step to a neighbour costs, or -1 if it is not allowed.
+fn step(b: Board, from, to: int) -> int {
+	let cost = int(b.cells[to].cost)
+	if cost==0 { return -1 }
+	if b.hex { return STEP*cost }
+	let w = b.width
+	if from%w==to%w||from/w==to/w { return STEP*cost }
+	return b.cells[from/w*w+to%w].cost==0||b.cells[to/w*w+from%w].cost==0 ? -1 : 3*cost
+}
+
+value struct TacticsLink {
+	from, to: int
+	cost: int
+}
+
+const _RING = 1024 // more than any step costs
+
+// The cheapest ways from a cell, up to a budget. `costs` gets what a cell costs or -1, `parents` the cell before it: of equal ways the
+// one whose last cell but one costs least and then has the lower number. Boards that lie on each other are one row of cells: links join
+// them, each to be used from its start. Nodes wait in a ring of lists, one for each cost.
+fn reach(b: Board, links: [TacticsLink], start, budget: int, held: [u8], taken: fn(long) -> long, costs, parents: [int]) {
+	let n = len(b.cells)
+	let w = b.width
+	let floor = w*b.height
+	for i in 0..n {
+		costs[i] = -1
+		parents[i] = -1
+	}
+	let ways = _ways(b.hex)
+	let many = len(ways)/2
+	let first = array(_RING, -1)
+	let after = array(n, 0)
+	let before = array(n, 0)
+	let from_here = array(len(links)>0 ? n : 0, -1) // the first link of a cell
+	let next_link = array(len(links), -1)
+	for k in 0..len(links) {
+		let i = len(links)-1-k
+		next_link[i] = from_here[links[i].from]
+		from_here[links[i].from] = i
+	}
+	costs[start] = 0
+	first[0] = start
+	after[start] = -1
+	before[start] = -1
+	var open = 1
+	var c = 0
+	while open>0 {
+		var u = first[c&_RING-1]
+		first[c&_RING-1] = -1
+		while u>=0 {
+			open -= 1
+			let base = u/floor*floor
+			let x = (u-base)%w
+			let y = (u-base)/w
+			for k in 0..many {
+				let vx = x+ways[k*2]
+				let vy = y+ways[k*2+1]
+				if vx<0||vy<0||vx>=w||vy>=b.height { continue }
+				let v = base+vy*w+vx
+				let cost = int(b.cells[v].cost)
+				if cost==0 { continue }
+				var nc = c+STEP*cost
+				if k>=4&&!b.hex {
+					if b.cells[base+y*w+vx].cost==0||b.cells[base+vy*w+x].cost==0 { continue }
+					nc += cost
+				}
+				if nc<=budget { open += _relax(v, u, nc, held, taken, costs, parents, first, after, before) }
+			}
+			if len(links)>0 {
+				var l = from_here[u]
+				while l>=0 {
+					let nc = c+links[l].cost
+					if nc<=budget { open += _relax(links[l].to, u, nc, held, taken, costs, parents, first, after, before) }
+					l = next_link[l]
+				}
+			}
+			u = after[u]
+		}
+		c += 1
+	}
+}
+
+// A way to v over u; gives how many more nodes wait.
+fn _relax(v, u, nc: int, held: [u8], taken: fn(long) -> long, costs, parents, first, after, before: [int]) -> int {
+	let old = costs[v]
+	if old>=0&&old<=nc {
+		if old==nc {
+			let p = parents[v]
+			if costs[u]<costs[p]||costs[u]==costs[p]&&u<p { parents[v] = u }
+		}
+		return 0
+	}
+	if held[v]>=TAKEN {
+		if held[v]==ASK { held[v] = taken(v)!=0 ? TAKEN : FREE }
+		if held[v]==TAKEN { return 0 }
+	}
+	if old>=0 {
+		if before[v]>=0 { after[before[v]] = after[v] } else { first[old&_RING-1] = after[v] }
+		if after[v]>=0 { before[after[v]] = before[v] }
+	}
+	let at = nc&_RING-1
+	costs[v] = nc
+	parents[v] = u
+	before[v] = -1
+	after[v] = first[at]
+	if first[at]>=0 { before[first[at]] = v }
+	first[at] = v
+	return old>=0 ? 0 : 1
+}
+
+fn may_stop(costs: [int], held: [u8], start, i: int) -> bool = costs[i]>=0&&i!=start&&held[i]==FREE
+
+// The cells from the first step to `to`; empty if there is no way.
+fn path(costs, parents: [int], start, to: int) -> [int] {
+	if to<0||to>=len(costs)||costs[to]<0||to==start { return [] }
+	let out: [int] = []
+	var i = to
+	while i!=start&&i>=0 {
+		push(out, i)
+		i = parents[i]
+	}
+	reverse(out)
+	return out
+}
+
+// Walks along the line between the centres of two cells, one cell for each step; exact ties go to one side. Rows, columns and, for
+// hexagons, the sum of both are kept as whole parts and rests of a division by the number of steps in thousandths.
+struct _Walk {
+	x, y, s: int
+	rx, ry, rs: int
+	dx, dy, ds: int
+	d: int
+}
+
+fn _walk(b: Board, from, to: int) -> _Walk {
+	let w = b.width
+	let n = distance(b, from, to)
+	let dx = to%w-from%w
+	let dy = to/w-from/w
+	let d = n*1000
+	return _Walk { x: from%w, y: from/w, s: from%w+from/w, rx: d/2+1, ry: d/2+2, rs: d/2+3, dx: dx*1000, dy: dy*1000, ds: (dx+dy)*1000, d }
+}
+
+fn _next(b: Board, l: _Walk, to: int) -> int {
+	l.rx += l.dx
+	l.ry += l.dy
+	if l.rx>=l.d {
+		l.rx -= l.d
+		l.x += 1
+	}
+	if l.rx<0 {
+		l.rx += l.d
+		l.x -= 1
+	}
+	if l.ry>=l.d {
+		l.ry -= l.d
+		l.y += 1
+	}
+	if l.ry<0 {
+		l.ry += l.d
+		l.y -= 1
+	}
+	if !b.hex { return l.y*b.width+l.x }
+	l.rs += l.ds
+	if l.rs>=l.d {
+		l.rs -= l.d
+		l.s += 1
+	}
+	if l.rs<0 {
+		l.rs += l.d
+		l.s -= 1
+	}
+	let half = l.d/2
+	let ex = abs(half-l.rx)
+	let ey = abs(half-l.ry)
+	let es = abs(half-l.rs)
+	var x = l.x
+	var y = l.y
+	if ex>ey&&ex>es { x = l.s-y } else if ey>es { y = l.s-x }
+	return x<0||y<0||x>=b.width||y>=b.height ? to : y*b.width+x
+}
+
+value struct TacticsTrace {
+	cells: int // how many the line has
+	blocker: int // the first one before the end that blocks the sight, or -1
+}
+
+// Writes the cells of the line after the first one into `row`, which has room for as many as there are steps.
+fn trace(b: Board, from, to: int, row: [int]) -> TacticsTrace {
+	let l = _walk(b, from, to)
+	var n = 0
+	for _ in 0..l.d/1000 {
+		let i = _next(b, l, to)
+		if n==0||row[n-1]!=i {
+			row[n] = i
+			n += 1
+		}
+	}
+	for k in 0..n-1 { if b.cells[row[k]].blocks { return TacticsTrace { cells: n, blocker: row[k] } } }
+	return TacticsTrace { cells: n, blocker: -1 }
+}
+
+// The first cell between the two that blocks the sight, or -1.
+fn blocker(b: Board, from, to: int) -> int {
+	let l = _walk(b, from, to)
+	var waiting = false // the end came too early and may block itself
+	for _ in 0..l.d/1000 {
+		let i = _next(b, l, to)
+		if i==to { waiting = b.cells[i].blocks } else {
+			if waiting { return to }
+			if b.cells[i].blocks { return i }
+		}
+	}
+	return -1
+}
+
+fn sees(b: Board, from, to, sight: int) -> bool = from==to||distance(b, from, to)<=sight&&blocker(b, from, to)<0
+
+// The best cover of a cell against an attacker. Centres of squares are 1000 apart, those of hexagons 2000.
+fn shelter(b: Board, at, attacker, cone: int) -> TacticsShelter {
+	if at==attacker { return TacticsShelter { cover: NONE, flanked: false, exposed: true } }
+	let w = b.width
+	let x = at%w
+	let y = at/w
+	let dx = attacker%w-x
+	let dy = attacker/w-y
+	let vx: long = b.hex ? long(2*dx+dy)*1000 : long(dx)*1000
+	let vy: long = long(dy)*(b.hex ? 1732 : 1000)
+	let far = long(sqrt(f64(vx*vx+vy*vy)))
+	var best = NONE
+	var exposed = true
+	for k in 0..(b.hex ? 6 : 4) {
+		let ox = b.hex ? _hex_x(k) : _side_x(k)
+		let oy = b.hex ? _hex_y(k) : _side_x(k+3)
+		let nx = x+ox
+		let ny = y+oy
+		if nx<0||ny<0||nx>=w||ny>=b.height { continue }
+		let level = int(b.cells[ny*w+nx].cover)
+		if level==NONE { continue }
+		exposed = false
+		let ux: long = (b.hex ? 2*ox+oy : ox)*1000
+		let uy: long = oy*(b.hex ? 1732 : 1000)
+		let long_side: long = b.hex ? (oy==0 ? 2000 : 1999) : 1000
+		let dot = ux*vx+uy*vy
+		if dot>0&&dot*1000>=long(cone)*long_side*far { best = max(best, level) }
+	}
+	return TacticsShelter { cover: best, flanked: !exposed&&best==NONE, exposed }
+}
+
+fn _side_x(k: int) -> int = k%4==0 ? 1 : (k%4==2 ? -1 : 0)
+
+fn _hex_x(k: int) -> int = k<2 ? 1 : (k==3||k==4 ? -1 : 0)
+
+fn _hex_y(k: int) -> int = k==1||k==2 ? -1 : (k>3 ? 1 : 0)
+
+// A shot as the attacker sees it before. The chance is 0 without a clear line or out of range.
+fn shot(b: Board, f: TacticsFire, from, to: int, w: TacticsAim, overwatch: bool) -> TacticsHit {
+	if from==to { return miss() }
+	let s = shelter(b, to, from, f.cone)
+	let far = distance(b, from, to)
+	return _judge(f, s, far, blocker(b, from, to), w, overwatch)
+}
+
+fn _judge(f: TacticsFire, s: TacticsShelter, far, wall: int, w: TacticsAim, overwatch: bool) -> TacticsHit {
+	let near = far<=w.most
+	return TacticsHit { blocker: wall, cover: s.cover, distance: far, chance: near&&wall<0 ? chance(f, s, far, w, overwatch) : 0, flanked: s.flanked, exposed: s.exposed, near, clear: wall<0 }
+}
+
+fn miss() -> TacticsHit = TacticsHit { blocker: -1, cover: NONE, distance: 0, chance: 0, flanked: false, exposed: true, near: false, clear: false }
+
+fn chance(f: TacticsFire, s: TacticsShelter, far: int, w: TacticsAim, overwatch: bool) -> int {
+	var hit = long(w.aim)
+	if s.cover==HALF { hit -= f.half }
+	if s.cover==FULL { hit -= f.full }
+	if s.flanked { hit += f.flank }
+	if far>w.best { hit -= long(f.range)*(far-w.best) }
+	if overwatch { hit -= f.overwatch }
+	return int(max(long(f.least), min(long(f.most), hit)))
+}
+
+test "a wall gives cover and ends the sight" {
+	let floor = TacticsGround { cost: 1, cover: 0, blocks: false }
+	let b = Board { hex: false, width: 5, height: 3, cells: array(15, floor) }
+	b.cells[7] = TacticsGround { cost: 0, cover: 2, blocks: true }
+	assert valid(b)
+	assert blocker(b, 5, 9)==7&&!sees(b, 5, 9, 9)&&sees(b, 0, 4, 9)
+	let row = array(MOST_SIDE, 0)
+	assert trace(b, 5, 9, row).cells==4&&row[1]==7&&row[3]==9
+	let s = shelter(b, 6, 9, 707)
+	assert s.cover==FULL&&!s.flanked
+	assert shelter(b, 6, 5, 707).flanked
+	let costs = array(15, 0)
+	let parents = array(15, 0)
+	reach(b, [], 5, 9, array(15, 0), i => 0, costs, parents)
+	assert costs[7]==-1&&costs[8]==9
+	assert len(path(costs, parents, 5, 8))==4
+}

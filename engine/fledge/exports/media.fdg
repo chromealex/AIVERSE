@@ -8,6 +8,7 @@ use contact_file
 use contact_modes
 use contact_sound
 use desync
+use field_edits
 use game_settings
 use grpc_link
 use grpc_text
@@ -21,6 +22,7 @@ use input_presets
 use json
 use key_codes
 use match_queue
+use match_relay
 use mixer
 use movie_file
 use music
@@ -55,12 +57,14 @@ use synth_file
 use touch_motion
 use video_codec
 use video_colour
+use video_planes
 use video_play
 use voice_command
 use voice_net
 use voice_settings
 use voice_sound
 use webxr
+use world_regions
 use xr_hands
 use xr_panel
 use xr_pose
@@ -1760,6 +1764,39 @@ struct HapticsEffect {
 	video_colour.to_nv12(rgba, width, height, k, y, uv, row_y, row_c)
 }
 
+@export(nemi_fdg_video_rows) fn video_rows(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.rows(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_swapped) fn video_swapped(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.swapped(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_halved) fn video_halved(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.halved(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_paired) fn video_paired(u: [u8], u_step: long, v: [u8], v_step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.paired(u, u_step, v, v_step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_webcam) fn video_webcam(from: [u8], step: long, w, h: int, y_to: [u8], y_step: long, c_to: [u8], c_step: long) {
+	video_planes.webcam(from, step, w, h, y_to, y_step, c_to, c_step)
+}
+
+// Parts of a piece of music, played together (engine/audio/gen/ProceduralSound.cpp).
+@export(nemi_fdg_music_join) fn music_join(sum, part: [f32]) {
+	music.add_part(sum, part)
+}
+
+@export(nemi_fdg_music_loudest) fn music_loudest(sum: [f32]) -> f32 {
+	return music.loudest(sum)
+}
+
+@export(nemi_fdg_music_louder) fn music_louder(part: [f32], gain: f32) {
+	music.louder(part, gain)
+}
+
 @export(nemi_fdg_video_middle) fn video_middle(a, b, c, d: int) -> int {
 	return video_colour.middle(a, b, c, d)
 }
@@ -2103,10 +2140,6 @@ struct HapticsEffect {
 	return match_queue.tick_at(clock, now)
 }
 
-@export(nemi_fdg_match_done) fn match_done(clock: match_queue.HostClock, now, lag, next, ready, last: long) -> long {
-	return match_queue.done_to(clock, now, lag, next, ready, last)
-}
-
 @export(nemi_fdg_match_fits) fn match_fits(seats: [u8], teams, size: int) -> bool {
 	return match_queue.fits(seats, teams, size)
 }
@@ -2121,6 +2154,46 @@ struct HapticsEffect {
 
 @export(nemi_fdg_match_rate) fn match_rate(rows: [match_queue.EloRow], seats: [match_queue.EloSeat], winner: int) {
 	match_queue.rate(rows, seats, winner)
+}
+
+@export(nemi_fdg_relay_step) fn relay_step(clock: match_queue.HostClock, rules: match_relay.RelayPace, seats: [match_relay.RelaySeat], now, next, stop: long, beat: bool, to: [long]) -> match_relay.RelayStep {
+	return match_relay.step(clock, rules, seats, now, next, stop, beat, to)
+}
+
+@export(nemi_fdg_relay_share) fn relay_share(seats: [match_relay.RelaySeat], done, seen: long, beat: bool, to: [long]) {
+	match_relay.share(seats, done, seen, beat, to)
+}
+
+@export(nemi_fdg_relay_order) fn relay_order(players: [u8], places, numbers: [int]) {
+	match_relay.order(players, places, numbers)
+}
+
+@export(nemi_fdg_relay_votes) fn relay_votes(seats: [match_relay.RelaySeat], slots: [u8], hashes: [u64], strict, late: bool) -> int {
+	return match_relay.votes(seats, slots, hashes, strict, late)
+}
+
+@export(nemi_fdg_relay_admit) fn relay_admit(players: [u8], kinds: [u16], slots, owned: [u8], closed, allowed: [u16], gate: match_relay.RelayGate, places, lost: [int]) -> int {
+	return match_relay.admit(players, kinds, slots, owned, closed, allowed, gate, places, lost)
+}
+
+@export(nemi_fdg_relay_keeper) fn relay_keeper(seats: [match_relay.RelaySeat], host: long) -> int {
+	return match_relay.keeper(seats, host)
+}
+
+@export(nemi_fdg_relay_alone) fn relay_alone(seats: [match_relay.RelaySeat], slots, teams, bots: [u8]) -> int {
+	return match_relay.alone(seats, slots, teams, bots)
+}
+
+@export(nemi_fdg_relay_pause) fn relay_pause(p: match_relay.RelayPause, client: long, on: bool) -> int {
+	return match_relay.pause(p, client, on)
+}
+
+@export(nemi_fdg_relay_patch) fn relay_patch(p: match_relay.RelayPause, client, tick, known, agreed: long) -> int {
+	return match_relay.patch(p, client, tick, known, agreed)
+}
+
+@export(nemi_fdg_match_done) fn match_done(clock: match_queue.HostClock, now, lag, next, ready, last: long) -> long {
+	return match_queue.done_to(clock, now, lag, next, ready, last)
 }
 
 // Sounds that audio.json describes (engine/audio/Synth.h, engine/audio/contact/ContactSound.h).
@@ -2192,4 +2265,118 @@ struct HapticsEffect {
 
 @export(nemi_fdg_speech_spoken) fn speech_spoken(v: speech_voice.SpeechVoice, language: int, vary: bool, character: long, neural: str, speaker: int, style, text: str) -> speech_line.SpokenKey {
 	return speech_line.spoken(v, language, vary, character, neural, speaker, style, text)
+}
+
+// Edits of the fields of a world from an editor to a server (engine/net/physis).
+@export(nemi_fdg_edit_packet_write) fn edit_packet_write(p: field_edits.EditPacket, out: [u8]) -> int {
+	return field_edits.write(p, out)
+}
+
+@export(nemi_fdg_edit_packet_read) fn edit_packet_read(d: [u8]) -> field_edits.EditPacket {
+	return field_edits.read(d)
+}
+
+@export(nemi_fdg_edit_words) fn edit_words(n: int) -> str {
+	return field_edits.words(n)
+}
+
+@export(nemi_fdg_edit_ask) fn edit_ask(desk: [field_edits.EditDesk]) -> bool {
+	return field_edits.ask(desk)
+}
+
+@export(nemi_fdg_edit_may_begin) fn edit_may_begin(d: field_edits.EditDesk, player, kind: int) -> int {
+	return field_edits.may_begin(d, player, kind)
+}
+
+@export(nemi_fdg_edit_begin) fn edit_begin(desk: [field_edits.EditDesk], request: u64, sent: bool) {
+	field_edits.begin(desk, request, sent)
+}
+
+@export(nemi_fdg_edit_link) fn edit_link(desk: [field_edits.EditDesk], up: bool) {
+	if up { field_edits.linked(desk) } else { field_edits.lost(desk) }
+}
+
+@export(nemi_fdg_edit_retry) fn edit_retry(desk: [field_edits.EditDesk]) {
+	field_edits.retry(desk)
+}
+
+@export(nemi_fdg_edit_heard) fn edit_heard(desk: [field_edits.EditDesk], p: field_edits.EditPacket, text: str, now: u64) -> int {
+	return field_edits.heard(desk, p, text, now)
+}
+
+@export(nemi_fdg_edit_due) fn edit_due(desk: [field_edits.EditDesk], now: u64) -> int {
+	return field_edits.due(desk, now)
+}
+
+@export(nemi_fdg_edit_unsent) fn edit_unsent(desk: [field_edits.EditDesk]) {
+	field_edits.unsent(desk)
+}
+
+@export(nemi_fdg_edit_observe) fn edit_observe(e: field_edits.EditEntry, has: bool, revision: u64, tick: u64, same: bool) -> field_edits.EditEntry {
+	return field_edits.observe(e, has, revision, tick, same)
+}
+
+@export(nemi_fdg_edit_answer) fn edit_answer(facts, stored: int) -> field_edits.EditAnswer {
+	return field_edits.answer(facts, stored)
+}
+
+@export(nemi_fdg_edit_room) fn edit_room(all: [field_edits.EditEntry], now: u64) -> int {
+	return field_edits.room(all, now)
+}
+
+@export(nemi_fdg_edit_refused) fn edit_refused(why: str) -> int {
+	return field_edits.refused(why)
+}
+
+@export(nemi_fdg_edit_journal) fn edit_journal(rows: [field_edits.EditRecord], fields: [field_edits.EditField], texts: [u8]) -> [u8] {
+	return field_edits.journal(rows, fields, texts)
+}
+
+@export(nemi_fdg_edit_records) fn edit_records(d: [u8]) -> [field_edits.EditRecord] {
+	return field_edits.records(d)
+}
+
+@export(nemi_fdg_edit_fields) fn edit_fields(d: [u8], at, many: int) -> [field_edits.EditField] {
+	return field_edits.fields(d, at, many)
+}
+
+// The regions of a world on several servers (engine/net/shard/WorldShard.h).
+@export(nemi_fdg_shard_split) fn shard_split(servers, reach: int, out: [world_regions.ShardRegion]) {
+	world_regions.split(servers, reach, out)
+}
+
+@export(nemi_fdg_shard_balance) fn shard_balance(map, load: [world_regions.ShardRegion], servers: int) -> world_regions.ShardRegion {
+	return world_regions.balance(map, load, servers)
+}
+
+@export(nemi_fdg_shard_reach) fn shard_reach(stands: [world_regions.ShardStand], map: [world_regions.ShardRegion], size: int, regions: [world_regions.ShardRegion], hear: [u64]) {
+	world_regions.reach(stands, map, size, regions, hear)
+}
+
+@export(nemi_fdg_shard_squares) fn shard_squares(places: [space.Three[real.Fix]], halo: real.Fix, table: [world_regions.ShardSquare], next: [int]) {
+	world_regions.squares(places, halo, table, next)
+}
+
+@export(nemi_fdg_shard_squares_float) fn shard_squares_float(places: [space.Three[real.Float]], halo: real.Float, table: [world_regions.ShardSquare], next: [int]) {
+	world_regions.squares(places, halo, table, next)
+}
+
+@export(nemi_fdg_shard_near) fn shard_near(places: [space.Three[real.Fix]], table: [world_regions.ShardSquare], next: [int], at: space.Three[real.Fix], halo, radius: real.Fix, out: [int]) -> int {
+	return world_regions.near(places, table, next, at, halo, radius, out)
+}
+
+@export(nemi_fdg_shard_near_float) fn shard_near_float(places: [space.Three[real.Float]], table: [world_regions.ShardSquare], next: [int], at: space.Three[real.Float], halo, radius: real.Float, out: [int]) -> int {
+	return world_regions.near(places, table, next, at, halo, radius, out)
+}
+
+@export(nemi_fdg_shard_seal) fn shard_seal(w: world_regions.ShardWord, out: [u8]) {
+	world_regions.seal(w, out)
+}
+
+@export(nemi_fdg_shard_open) fn shard_open(d: [u8]) -> world_regions.ShardWord {
+	return world_regions.open(d)
+}
+
+@export(nemi_fdg_shard_heard) fn shard_heard(w: world_regions.ShardWord, contract, now: u64, servers, me: int) -> int {
+	return world_regions.heard(w, contract, now, servers, me)
 }
