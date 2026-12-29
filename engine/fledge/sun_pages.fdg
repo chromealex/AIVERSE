@@ -1,0 +1,489 @@
+// The shadow map of the sun: what throws shadows now and in the last frame, the pages that have to be drawn again, and the atlases they are in, one for
+// all or one for what stands still and one for what moves (engine/render/SunShadowCasterPages.h).
+//
+// The host says everything that throws a shadow, or where something is missing; if it cannot, nothing is shown.
+//
+// SIMD and GPU-TWIN: exempt: it orders the work of the graphics card.
+use gpu
+use shadow_casters
+use shadow_draws
+use shadow_leaves
+use shadow_owner
+use shadow_pages
+use sun_shadow
+use sun_space
+
+const MOST_JOBS = 32 // pages of a frame
+const MOST_LEAVES = 65536 // of all models that are looked at in a frame
+const MOST_VISITS: long = 262144
+const PAGES = 1024 // of an atlas
+
+// Why nothing is shown.
+const FINE = 0
+const NOT_ALL = 1 // the host does not know everything
+const BAD_MODEL = 2 // this and the next are for the host
+const BAD_MATERIAL = 3
+const BAD_CASTER = 4
+const BAD_BOX = 5
+const TOO_MANY = 6
+const NO_WAY = 7 // to draw it, for the host
+const NO_ATLAS = 8
+const NOT_NOW = 9 // twice in a frame, or for another space
+
+// What throws shadows, and what is different from the last frame that was shown.
+struct SunRoster {
+	scene, old: shadow_draws.ShadowScene
+	version: u64 // of the space of `old`
+	kept: bool // `scene` will be the old one
+	sealed, whole: bool
+	refusal: int
+	excluded: [vec3] // two corners each
+	rects: [sun_shadow.ShadowRect] // of the casters in their order
+	areas: [[shadow_pages.ShadowArea]] // that changed: all of them, those of still casters and of the others
+	all: [bool] // the same: everything changed
+	without: [shadow_pages.ShadowArea]
+	added, removed, same, still: int
+}
+
+// The leaves of a model in the map.
+struct _Seen {
+	rects: [sun_shadow.ShadowRect]
+	twigs: [shadow_leaves.ShadowTwig]
+	order: [int]
+	good: bool
+}
+
+// What other views may read in this frame. The owner ends its life before it changes anything.
+struct SunShared {
+	live: bool
+	publication: u64
+	space: sun_space.SunSpace
+	sheet: shadow_owner.ShadowSheet
+	cohort: SunCohort?
+}
+
+// Everything that threw a shadow in a frame, to see whether a second list is the same.
+struct SunCohort {
+	scene: shadow_draws.ShadowScene
+	excluded: [vec3]
+	fence: long
+}
+
+struct SunPages {
+	g: gpu.Gpu
+	room: int
+	texts: [str]
+	roster: SunRoster
+	still, moving: shadow_owner.ShadowOwner // `still` has all of them if they are not split
+	sheet: shadow_owner.ShadowSheet?
+	space: sun_space.SunSpace // of the sheet
+	shared: SunShared?
+	last: long
+	tried, tried_moving, known, split, budgeted: bool
+	still_missing, moving_missing: int
+	work: shadow_draws.ShadowWork
+	budget, still_budget, moving_budget: int
+	refusal: int
+}
+
+fn roster() -> SunRoster {
+	return SunRoster {
+		scene: shadow_draws.scene(), old: shadow_draws.scene(), version: 0, kept: false, sealed: false, whole: false, refusal: FINE, excluded: [], rects: [],
+		areas: [[], [], []], all: [false, false, false], without: [], added: 0, removed: 0, same: 0, still: 0
+	}
+}
+
+// A new frame.
+fn begin_list(r: SunRoster) {
+	if r.kept { r.old = r.scene }
+	let fresh = roster()
+	r.scene = fresh.scene
+	r.kept = false
+	r.sealed = false
+	r.whole = false
+	r.refusal = FINE
+	r.excluded = fresh.excluded
+	r.rects = fresh.rects
+	r.areas = fresh.areas
+	r.all = fresh.all
+	r.without = fresh.without
+	r.added = 0
+	r.removed = 0
+	r.same = 0
+	r.still = 0
+}
+
+fn refuse(r: SunRoster, why: int) {
+	if r.refusal==FINE { r.refusal = why }
+	r.whole = false
+}
+
+fn _no(r: SunRoster, why: int) -> bool {
+	refuse(r, why)
+	return false
+}
+
+fn room_for_moving(r: SunRoster) -> bool = r.scene.moving<shadow_draws.MOST_MOVING
+
+fn add(r: SunRoster, c: shadow_casters.ShadowCaster, words: [int], numbers, looks: [f32], parts: shadow_draws.ShadowParts?) -> bool {
+	if r.sealed||r.refusal!=FINE { return false }
+	let full = len(r.scene.c.list)>=shadow_casters.MOST||len(words)>0&&!room_for_moving(r)
+	let into = full ? shadow_draws.scene() : r.scene
+	if !shadow_draws.add(into, c, words, numbers, looks, parts) { return _no(r, BAD_CASTER) }
+	return full ? _no(r, TOO_MANY) : true
+}
+
+// Something that is not in the list lies here, with all it could throw a shadow with.
+fn exclude(r: SunRoster, low, high: vec3) -> bool {
+	if r.sealed||r.refusal!=FINE { return false }
+	if !sun_shadow.good_box(low, high) { return _no(r, BAD_BOX) }
+	if len(r.excluded)>=2*shadow_owner.MOST_EXCLUDED { return _no(r, TOO_MANY) }
+	push(r.excluded, low)
+	push(r.excluded, high)
+	return true
+}
+
+fn forget(r: SunRoster) {
+	r.old = shadow_draws.scene()
+	r.kept = false
+	r.version = 0
+}
+
+fn _area(r: sun_shadow.ShadowRect) -> shadow_pages.ShadowArea {
+	return shadow_pages.ShadowArea { low_x: r.low_x, low_y: r.low_y, high_x: r.high_x, high_y: r.high_y, from: 0, to: sun_shadow.LEVELS }
+}
+
+// The list is complete, if `whole`. `low`..`high`: the box of the world.
+fn seal(r: SunRoster, s: sun_space.SunSpace, low, high: vec3, whole: bool) -> bool {
+	if r.sealed { return false }
+	r.sealed = true
+	if !whole||!sun_space.good(s)||!sun_shadow.good_box(low, high) { refuse(r, NOT_ALL) }
+	if r.refusal!=FINE {
+		forget(r)
+		return false
+	}
+	let none_ = sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 0.0, high_y: 0.0 }
+	r.rects = array(len(r.scene.c.list), none_)
+	let without = array(len(r.excluded)/2, none_)
+	let dirty = array(3*shadow_casters.CHANGES, none_)
+	let n = array(shadow_casters.NUMBERS, 0)
+	if !shadow_casters.seal(r.scene.c, r.old.c, r.version==s.version, s.axes, low, high, r.excluded, r.rects, without, dirty, n) {
+		forget(r)
+		return _no(r, BAD_BOX)
+	}
+	for x in without { push(r.without, _area(x)) }
+	r.removed = n[shadow_casters.REMOVED]
+	r.added = n[shadow_casters.ADDED]
+	r.same = n[shadow_casters.SAME]
+	r.still = n[shadow_casters.STILL_ONES]
+	for k in 0..3 {
+		r.all[k] = n[shadow_casters.DIRTY+k]<0
+		for i in 0..n[shadow_casters.DIRTY+k] { push(r.areas[k], _area(dirty[k*shadow_casters.CHANGES+i])) }
+	}
+	r.whole = true
+	return true
+}
+
+fn _changed(r: SunRoster, which: int) -> bool = r.all[which]||len(r.areas[which])>0
+
+// The atlas has taken what changed; the next frame is compared with this one.
+fn accept(r: SunRoster, version: u64) {
+	if !r.whole||!r.sealed||version==0 { return }
+	r.kept = true
+	r.version = version
+}
+
+// ---- the same list twice
+
+const MATCH = 0
+const NO_COHORT = 1
+const OTHER_FRAME = 2
+const REFUSED = 3
+const OTHER_COUNT = 4
+const NOT_FIXED = 5
+const OTHER_CASTER = 6
+const OTHER_EXCLUDED = 7
+
+// Ground that changes with the distance of a camera is not the same for another one.
+fn _fixed(s: shadow_draws.ShadowScene, fence: long) -> bool {
+	for c in s.c.list {
+		if c.layout==shadow_casters.TERRAIN&&(c.flags&shadow_casters.FIXED_BASE==0||c.fence!=fence) { return false }
+	}
+	return true
+}
+
+fn cohort(r: SunRoster, fence: long) -> SunCohort? {
+	if fence==0||!r.whole||r.refusal!=FINE||!_fixed(r.scene, fence) { return none }
+	return SunCohort { scene: r.scene, excluded: r.excluded, fence }
+}
+
+fn compare(a: SunCohort?, r: SunRoster, fence: long) -> int {
+	if let k = a {
+		if fence!=k.fence { return OTHER_FRAME }
+		if r.refusal!=FINE { return REFUSED }
+		if len(r.scene.c.list)!=len(k.scene.c.list) { return OTHER_COUNT }
+		if len(r.excluded)!=len(k.excluded) { return OTHER_EXCLUDED }
+		if !_fixed(r.scene, fence) { return NOT_FIXED }
+		let c = r.scene.c
+		let other = shadow_casters.Casters { list: c.list, order: array(len(c.list), 0), words: c.words, numbers: c.numbers, looks: c.looks }
+		if !shadow_casters.same(k.scene.c, other) { return OTHER_CASTER }
+		return shadow_casters.same_boxes(k.excluded, r.excluded) ? MATCH : OTHER_EXCLUDED
+	}
+	return NO_COHORT
+}
+
+// ---- the pages
+
+// `texts` as in shadow_atlas.make.
+fn pages(g: gpu.Gpu, still, moving: shadow_owner.ShadowOwner, room: int, texts: [str]) -> SunPages {
+	return SunPages {
+		g, room, texts, roster: roster(), still, moving, sheet: none, space: sun_space.no_space(), shared: none, last: 0, tried: false, tried_moving: false,
+		known: false, split: false, budgeted: false, still_missing: 0, moving_missing: 0, work: shadow_draws.no_work(), budget: 0, still_budget: 0,
+		moving_budget: 0, refusal: FINE
+	}
+}
+
+fn _clear(p: SunPages) {
+	p.sheet = none
+	p.work = shadow_draws.no_work()
+	p.budget = 0
+	p.still_budget = 0
+	p.moving_budget = 0
+	p.refusal = FINE
+}
+
+// Begins a new list. What other views read in this frame stays until the next `update`.
+fn begin(p: SunPages) {
+	begin_list(p.roster)
+	_clear(p)
+}
+
+fn _unshare(p: SunPages) {
+	if let s = p.shared { s.live = false }
+	p.shared = none
+}
+
+fn suspend(p: SunPages) {
+	_unshare(p)
+	begin(p)
+	forget(p.roster)
+	p.budgeted = false
+}
+
+fn _fail(p: SunPages, why: int) -> bool {
+	forget(p.roster)
+	p.budgeted = false
+	p.refusal = why
+	return false
+}
+
+struct _Frame {
+	space: sun_space.SunSpace
+	painter: shadow_draws.ShadowPainter
+	seen: {int: _Seen}
+	leaves: int // that may still be looked at
+	visits: long
+	picked, ranges: [shadow_leaves.ShadowRange]
+	casts: [shadow_casters.ShadowCast]
+	zero_to_one: bool
+}
+
+fn _range() -> shadow_leaves.ShadowRange = shadow_leaves.ShadowRange { first: 0, count: 0 }
+
+fn _look(f: _Frame, c: shadow_casters.ShadowCaster, leaves: [shadow_leaves.ShadowLeaf], w: shadow_draws.ShadowWork) -> _Seen {
+	let count = len(leaves)
+	let r = sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 0.0, high_y: 0.0 }
+	let s = _Seen { rects: array(count, r), twigs: array(2*count, shadow_leaves.ShadowTwig { box: r, first: 0, count: 0, left: 0, right: 0 }), order: array(count, 0), good: false }
+	if count<=shadow_leaves.MOST&&shadow_leaves.sun_rects(leaves, c.world, f.space.axes, s.rects) { s.good = shadow_leaves.grow(leaves, s.rects, s.twigs, s.order)>0 }
+	if s.good { w.trees++ }
+	return s
+}
+
+// The ranges of a model that touch a page, in f.ranges; -1: all of it is drawn.
+fn _pick(f: _Frame, i: int, c: shadow_casters.ShadowCaster, parts: shadow_draws.ShadowParts, sq: shadow_leaves.ShadowSquare, w: shadow_draws.ShadowWork) -> int {
+	let count = len(parts.leaves)
+	if !has(f.seen, i) {
+		if count>f.leaves { return -1 }
+		f.leaves -= count
+		f.seen[i] = _look(f, c, parts.leaves, w)
+	}
+	let s = f.seen[i]
+	if !s.good { return -1 }
+	while len(f.picked)<count { push(f.picked, _range()) }
+	let visits = [long(0)]
+	let n = shadow_leaves.tree_ranges(parts.leaves, s.rects, s.twigs, s.order, sq, f.picked, f.visits, visits)
+	f.visits -= visits[0]
+	w.visits += visits[0]
+	if n<0 {
+		w.misses++
+		return -1
+	}
+	let held: [shadow_leaves.ShadowRange] = parts.streamed ? parts.held : []
+	let there = shadow_leaves.resolve(parts.leaves, held, parts.first, f.picked[0..n], f.ranges, shadow_draws.MOST_RANGES)
+	if there<0&&parts.streamed { w.streamed_misses++ }
+	return there
+}
+
+fn _draw(p: SunPages, f: _Frame, which: int, j: shadow_pages.ShadowJob) -> bool {
+	let v = sun_shadow.page_view(f.space.axes, j.layer, j.x, j.y, f.zero_to_one)
+	if !v.good { return false }
+	let s = p.roster.scene
+	let w = p.work
+	let sq = shadow_leaves.square(j.layer, j.x, j.y)
+	let seen = [0]
+	let count = shadow_casters.cast(s.c, p.roster.rects, sq, which, shadow_draws.limit(f.painter), f.casts, seen)
+	w.tested += seen[0]
+	for k in 0..count {
+		let i = s.c.order[f.casts[k].at]
+		let c = s.c.list[i]
+		var how = shadow_draws.NOT_SO
+		if c.holes==0&&c.packet<0 {
+			if let parts = s.parts[i] {
+				if shadow_draws.usable(parts) {
+					let n = _pick(f, i, c, parts, sq, w)
+					if n>=0 { how = shadow_draws.by_ranges(p.g, s, f.painter, i, parts, f.ranges, n, v.matrix, w) }
+					if how==shadow_draws.DRAWN&&parts.streamed { w.streamed++ }
+				}
+			}
+		}
+		if how==shadow_draws.BROKEN { return false }
+		if how==shadow_draws.NOT_SO {
+			let members = array(f.casts[k].many, 0)
+			for m in 0..len(members) { members[m] = s.c.order[f.casts[k+m].at] }
+			if !shadow_draws.whole(s, f.painter, members, v.matrix, w) { return false }
+			w.triangles += (long(c.count)&0xFFFFFFFF)/3
+		}
+		w.encoded++
+		if c.flags&shadow_casters.STILL!=0 { w.still++ } else { w.moving++ }
+	}
+	return true
+}
+
+fn _nothing(j: shadow_pages.ShadowJob) -> bool = false
+
+// Nothing may be read any more, but the card may still be writing.
+fn _blank(o: shadow_owner.ShadowOwner, f: shadow_owner.ShadowFrame) {
+	if o.ready { let _ = shadow_owner.update(o, f, [], 0, [], true, [], _nothing) }
+}
+
+// Once a frame, outside a pass, when the list is complete. `f`: the levels around the camera; `wishes`: the pages the picture reads; `jobs`: how many
+// may be drawn. `split`: what stands still has an atlas of its own, so that it is not drawn again where something moves. False: nothing can be read.
+fn update(p: SunPages, s: sun_space.SunSpace, f: shadow_owner.ShadowFrame?, low, high: vec3, wishes: [shadow_pages.ShadowWish], whole: bool, painter: shadow_draws.ShadowPainter,
+	split: bool, jobs: int) -> bool {
+	_unshare(p)
+	_clear(p)
+	let total = clamp(jobs, 0, MOST_JOBS)
+	p.budget = total
+	let fence = gpu.fence(p.g)
+	if let frame = f {
+		if fence!=0&&fence>p.last&&frame.names[0].key==s.version { return _update(p, s, frame, low, high, wishes, whole, painter, split, total, fence) }
+	}
+	return _fail(p, NOT_NOW)
+}
+
+fn _update(p: SunPages, s: sun_space.SunSpace, f: shadow_owner.ShadowFrame, low, high: vec3, wishes: [shadow_pages.ShadowWish], whole: bool, painter: shadow_draws.ShadowPainter,
+	split: bool, total: int, fence: long) -> bool {
+	let r = p.roster
+	p.last = fence
+	// The first atlas gets another meaning.
+	if !p.known||p.split!=split {
+		forget(r)
+		p.budgeted = false
+	}
+	p.known = true
+	p.split = split
+	if !seal(r, s, low, high, whole) {
+		p.budgeted = false
+		p.refusal = r.refusal
+		_blank(p.still, f)
+		_blank(p.moving, f)
+		return false
+	}
+	// No memory on the card before a picture asks for a page.
+	let asks = total>0&&len(wishes)>0
+	if !p.tried&&asks {
+		p.tried = true
+		shadow_owner.open(p.still, p.room, sun_shadow.LEVELS, p.texts)
+	}
+	if !p.still.ready { return _fail(p, p.tried ? NO_ATLAS : FINE) }
+	if split&&!p.tried_moving&&asks {
+		p.tried_moving = true
+		shadow_owner.open(p.moving, p.room, sun_shadow.LEVELS, p.texts)
+	}
+	if split&&!p.moving.ready { return _fail(p, p.tried_moving ? NO_ATLAS : FINE) }
+	let fr = _Frame {
+		space: s, painter, seen: {}, leaves: MOST_LEAVES, visits: MOST_VISITS, picked: [], ranges: array(shadow_draws.MOST_RANGES, _range()),
+		casts: array(len(r.scene.c.list), shadow_casters.ShadowCast { at: 0, many: 0 }), zero_to_one: gpu.fact(p.g, gpu.CLIP_FROM_ZERO)!=0
+	}
+	if split {
+		// The others get what the still ones do not need.
+		p.still_budget = shadow_casters.still_share(total, p.budgeted, p.still_missing, p.moving_missing, _changed(r, 1), _changed(r, 2))
+		let a = shadow_owner.update(p.still, f, wishes, p.still_budget, r.areas[1], r.all[1], r.without, j => _draw(p, fr, shadow_casters.ONLY_STILL, j))
+		p.moving_budget = shadow_casters.rest(total, p.still.numbers.fence==fence ? p.still.numbers.planned : p.still_budget)
+		let b = shadow_owner.update(p.moving, f, wishes, p.moving_budget, r.areas[2], r.all[2], r.without, k => _draw(p, fr, shadow_casters.ONLY_MOVING, k))
+		p.sheet = shadow_owner.pair(a, b)
+	} else { p.sheet = shadow_owner.update(p.still, f, wishes, total, r.areas[0], r.all[0], r.without, j => _draw(p, fr, shadow_casters.ALL, j)) }
+	if p.still.numbers.fence==fence&&(!split||p.moving.numbers.fence==fence) {
+		accept(r, s.version)
+		p.budgeted = split
+		p.still_missing = p.still.numbers.missing
+		p.moving_missing = split ? p.moving.numbers.missing : 0
+	} else {
+		forget(r)
+		p.budgeted = false
+	}
+	if p.sheet==none { return false }
+	p.space = s
+	return true
+}
+
+// Only in the frame that made it.
+fn sheet_of(p: SunPages, fence: long) -> shadow_owner.ShadowSheet? {
+	if let s = p.sheet {
+		if s.fence==fence { return s }
+	}
+	return none
+}
+
+// Whether the card already has pages of this frame from here.
+fn has_drawn(p: SunPages) -> bool = p.last!=0&&p.last==gpu.fence(p.g)
+
+// Lets other views read the pages of this frame. The space has to be that they were drawn in, to the last number.
+fn share(p: SunPages, s: sun_space.SunSpace, publication: u64) -> SunShared? {
+	if !gpu.healthy(p.g)||publication==0||!sun_space.good(s)||!sun_space.sees_all(s.audience)||s.audience.audience==0||!p.roster.whole||!sun_space.same(p.space, s) { return none }
+	if let sheet = sheet_of(p, gpu.fence(p.g)) {
+		if sheet.frame.names[0].key!=s.version { return none }
+		_unshare(p)
+		let out = SunShared { live: true, publication, space: s, sheet, cohort: cohort(p.roster, sheet.fence) }
+		p.shared = out
+		return out
+	}
+	return none
+}
+
+// Whether another view of the same card may read them now.
+fn readable(s: SunShared, g: gpu.Gpu, reader: sun_space.ShadowAudience, publication, world: u64) -> bool {
+	return s.live&&gpu.healthy(g)&&s.sheet.fence==gpu.fence(g)&&sun_space.may_share(s.space.audience, reader, s.publication, publication, s.space.world, world)&&
+		s.space.audience.view!=reader.view
+}
+
+// The card has to be done with everything.
+fn close(p: SunPages) {
+	_unshare(p)
+	shadow_owner.close(p.still)
+	shadow_owner.close(p.moving)
+	suspend(p)
+	p.tried = false
+	p.tried_moving = false
+	p.known = false
+	p.last = 0
+	p.space = sun_space.no_space()
+}
+
+test "a list that is not whole is refused, and the first reason counts" {
+	let r = roster()
+	begin_list(r)
+	assert(exclude(r, vec3(0.0), vec3(1.0))&&!exclude(r, vec3(1.0), vec3(0.0))&&!exclude(r, vec3(0.0), vec3(1.0)))
+	assert(!seal(r, sun_space.no_space(), vec3(0.0), vec3(1.0), true)&&r.refusal==BAD_BOX&&!r.whole)
+	assert(cohort(r, 1)==none&&compare(none, r, 1)==NO_COHORT)
+}
