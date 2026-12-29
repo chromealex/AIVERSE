@@ -1,0 +1,4 @@
+use gpu
+use x_seen_game
+
+@export(nemi_fdg_seen_game) fn seen_game(door: ptr, script: [f64], nudge: fn(int) -> bool) -> [f64] = x_seen_game.seen_game(gpu.Gpu { door }, script, nudge)

@@ -1,0 +1,4 @@
+use x_host_game
+use lit_scene
+
+@export(nemi_fdg_host_game) fn host_game(door: ptr, vertex, fragment, metal, settings: str, kernel: fn(int, int) -> int, room: fn(long, bool) -> bool, ledger: fn(int, long) -> long, tick, say: fn(long), pages: fn(long, long, long, long, long) -> bool, slots: [int], tris: [lit_scene.LitTri], colors: [vec3], meshes: [long], lamps: [f32], whole, lists, script: [long], reals, views, backs: [f32], view_words, back_words: [u32], p: [f32], u: [u32]) { x_host_game.play(door, vertex, fragment, metal, kernel, room, ledger, tick, say, pages, slots, x_host_game.Things { settings, tris, colors, meshes, lamps, whole, lists, script, reals, views, backs, view_words, back_words, p, u }) }
