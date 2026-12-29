@@ -1,6 +1,7 @@
 use compute_profile
 use drawn_model
 use geometry_pool
+use gi_movers
 use gpu
 use gpu_budget
 use macro_profile
@@ -10,6 +11,7 @@ use pool_page
 use pretended_gpu
 use route_costs
 use strata
+use strata_casters
 use strata_chooser
 use strata_cull
 use strata_debug
@@ -194,7 +196,7 @@ fn _saw(seen: {str: int}, what: str) { seen[what] = has(seen, what) ? seen[what]
 fn _each(w: strata_chooser.Watch, i: int) -> strata_chooser.Watch = strata_chooser.one(w, i, w.view)
 
 // The program that was compared with engine/render/StrataView.cpp, StrataGpuScene.cpp, StrataRenderRouting.cpp, StrataRendererPreview.cpp and the
-// headers StrataSpatial*.h and StrataMetalIcb*.h on tests/fledge/trace_device.h, where every call to the device was equal.
+// headers StrataSpatial*.h, StrataMetalIcb*.h and StrataGpuCasterFrontier.h on tests/fledge/trace_device.h, where every call to the device was equal.
 fn _play(turns, fails: int, seen: {str: int}) -> u64 {
 	let door = pretended_gpu.device()
 	pretended_gpu.set(door, pretended_gpu.CAN, 1)
@@ -336,7 +338,7 @@ fn _play(turns, fails: int, seen: {str: int}) -> u64 {
 				strata_samples.say(d, why)
 			}
 			later = left
-			let what = _below(d, 12)
+			let what = _below(d, 13)
 			if what==0&&_below(d, 4)==0 { still = _roster(d, many) }
 			if what==1&&_below(d, 4)==0 { sv = _view(d) }
 			if what==2&&_below(d, 12)==0 { epoch += 1 }
@@ -363,6 +365,26 @@ fn _play(turns, fails: int, seen: {str: int}) -> u64 {
 				} else if what<11 {
 					_yes(d, strata_chooser.begin_group(group, r, w, 1, u64(epoch), true, x => true))
 					_ordinal(d, g, group, icb, r, m, w, kind, seen)
+				} else if what==12 {
+					let part = _below(d, len(c.parts)+1)
+					var world = _world(d)
+					if _below(d, 9)==0 { world = mat4(vec4(world[0].x, 0.0, 0.0, 1.0), world[1], world[2], world[3]) }
+					let token = _below(d, 9)
+					let room = _below(d, 9)==0 ? 0 : 3*(1+_below(d, 900))
+					let rev = _below(d, 9)
+					let o = strata_casters.casters(plain, r, m, part, world, sv, token, room, 1, rev)
+					_yes(d, o!=none)
+					if let x = o {
+						_saw(seen, "casters")
+						for n in x.numbers { _mix(d, n) }
+						for n in [x.buffers.pool, x.buffers.facts, x.buffers.ranges, x.buffers.counters, x.buffers.offsets] { _mix(d, n) }
+						_yes(d, gi_movers.are_groups_now(g, x, 1, rev))
+						_yes(d, gi_movers.are_groups_now(g, x, 1, rev+1))
+						if _below(d, 3)==0 {
+							m.look_change += 1
+							_yes(d, gi_movers.are_groups_now(g, x, 1, rev))
+						}
+					}
 				} else {
 					let l = _watch(sv, _roster(d, 1+_below(d, 4)))
 					_truth(e, door, c, l, first, m)
@@ -495,9 +517,9 @@ fn _ordinal(d: strata_samples.Dice, g: gpu.Gpu, p: strata_chooser.Group, icb: st
 
 test "choices of the card, their proofs and trials, and the draws of a model" {
 	let seen: {str: int} = {}
-	assert _play(24, 0, seen)==9329339985601010058
+	assert _play(24, 0, seen)==4719685473096665510
 	for i in 0..6 { assert has(seen, $"proof {i}") }
 	for i in 0..5 { assert has(seen, $"tick {i}") }
-	for what in ["by the tree", "metal", "probe", "group", "agrees", "differs"] { assert has(seen, what) }
-	assert _play(24, 40, {})==117927041130553713
+	for what in ["by the tree", "metal", "probe", "group", "casters", "agrees", "differs"] { assert has(seen, what) }
+	assert _play(24, 40, {})==15190887392282626937
 }

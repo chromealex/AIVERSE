@@ -2,12 +2,11 @@
 // takes its lamps and its triangles, sends them again when they change, and says so when the card cannot do it, so that the older light stays.
 // CPU-ONLY: choices, lists for the card and order of calls; the grid of the lamps is in lamp_cells.fdg, the tree in gi_tree.fdg
 use ao_layer
+use game_data as data
 use gi_pages
 use gi_tree
 use gi_world
 use gpu
-use json
-use json_values as js
 use lamp_cells
 use lit_scene
 use luma_layer
@@ -18,10 +17,9 @@ use luma_view
 use math
 use mixed_plan
 use mixed_screen
+use node_values as js
 use probe_rooms
 use shadow_packet
-
-fn _part(j: json.Value, key: str) -> json.Value = js.has_key(j, key) ? j[key] : json.Null
 
 // ---- shadows of single lamps
 
@@ -46,34 +44,28 @@ fn shadow_mode(s: str) -> int! {
 	return i
 }
 
-fn _truth(v: json.Value) -> bool! {
-	return match v {
-		Bool(b) => b
-		_ => fail("localShadows certified must be boolean")
-	}
+fn _truth(v: data.Node) -> bool! {
+	if !js.is_truth(v) { fail("localShadows certified must be boolean") }
+	return js.truth(v)
 }
 
-fn _budget(v: json.Value, key: str, low, high: f64) -> int! {
+fn _budget(v: data.Node, key: str, low, high: f64) -> int! {
 	let n = js.number(v, 0.0)
 	if !js.is_number(v)||n-n!=0.0||n!=floor(n)||n<low||n>high { fail("localShadows budget out of range: "+key) }
 	return int(n)
 }
 
-fn lamp_shadows(j: json.Value) -> LampShadows! {
+fn lamp_shadows(j: data.Node) -> LampShadows! {
 	var p = LampShadows { mode: RAYS, certified: false, diagnostics: false, faces: 16, jobs: 32 }
-	if js.is_null(j) { return p }
-	let m = match j {
-		Obj(x) => x
-		_ => fail("localShadows must be an object")
-	}
-	for key in keys(m) {
-		let v = m[key]
+	if js.is_nothing(j) { return p }
+	if !js.is_object(j) { fail("localShadows must be an object") }
+	for i in 0..len(j.names) {
+		let key = j.names[i]
+		let v = j.items[i]
 		match key {
 			"mode" => {
-				match v {
-					Str(s) => { p.mode = shadow_mode(s)? }
-					_ => fail("localShadows mode must be text")
-				}
+				if !js.is_text(v) { fail("localShadows mode must be text") }
+				p.mode = shadow_mode(v.text)?
 			}
 			"certified" => { p.certified = _truth(v)? }
 			"diagnostics" => { p.diagnostics = _truth(v)? }
@@ -101,15 +93,12 @@ struct LumaWish {
 	each: int
 	cell: f32
 	shadows: LampShadows
-	j: json.Value
+	j: data.Node
 }
 
-fn _point(j: json.Value) -> vec3? {
-	let xs = match j {
-		Arr(a) => a
-		_ => return none
-	}
-	if len(xs)!=3 { return none }
+fn _point(j: data.Node) -> vec3? {
+	let xs = j.items
+	if !js.is_list(j)||len(xs)!=3 { return none }
 	let v: [f32] = array(3, 0.0)
 	for i in 0..3 {
 		v[i] = f32(js.number(xs[i], 0.0))
@@ -118,10 +107,10 @@ fn _point(j: json.Value) -> vec3? {
 	return vec3(v[0], v[1], v[2])
 }
 
-fn _room(j: json.Value) -> luma_view.LumaRoom? {
+fn _room(j: data.Node) -> luma_view.LumaRoom? {
 	if !js.is_object(j) { return none }
-	if let low = _point(_part(j, "min")) {
-		if let high = _point(_part(j, "max")) {
+	if let low = _point(data.member(j, "min")) {
+		if let high = _point(data.member(j, "max")) {
 			if low.x>high.x||low.y>high.y||low.z>high.z { return none }
 			return luma_view.LumaRoom { low: low, high: high }
 		}
@@ -129,34 +118,31 @@ fn _room(j: json.Value) -> luma_view.LumaRoom? {
 	return none
 }
 
-fn _rooms(j: json.Value, wrong: str) -> [luma_view.LumaRoom]! {
+fn _rooms(j: data.Node, wrong: str) -> [luma_view.LumaRoom]! {
 	let out: [luma_view.LumaRoom] = []
-	let all = match j {
-		Arr(a) => a
-		_ => [j]
-	}
+	let all = js.is_list(j) ? j.items : [j]
 	for x in all {
 		if let r = _room(x) { push(out, r) } else { fail(wrong) }
 	}
 	return out
 }
 
-fn _pick(j: json.Value, key: str, names: [str], first: int, wrong: str) -> int! {
-	let i = find(names, js.text(_part(j, key), names[first]))
+fn _pick(j: data.Node, key: str, names: [str], first: int, wrong: str) -> int! {
+	let i = find(names, js.text(data.member(j, key), names[first]))
 	if i<0 { fail(wrong) }
 	return i
 }
 
-fn wish(j: json.Value) -> LumaWish! {
-	let shadows = lamp_shadows(_part(j, "localShadows"))?
+fn wish(j: data.Node) -> LumaWish! {
+	let shadows = lamp_shadows(data.member(j, "localShadows"))?
 	let must = _pick(j, "backend", ["auto", "gpu"], 0, "luma backend must be auto or gpu")?==1
 	let quality = [luma_lights.BALANCED, luma_lights.HIGH, luma_lights.ULTRA, luma_lights.EXACT][_pick(j, "quality", ["balanced", "high", "ultra", "exact"], 1, "luma quality must be balanced, high, ultra or exact")?]
 	let with_grid = _pick(j, "compose", ["exclusive", "staticGrid"], 0, "luma compose must be exclusive or staticGrid")?==1
-	let has_rooms = js.has_key(j, "region")
-	let rooms: [luma_view.LumaRoom] = has_rooms ? (_rooms(_part(j, "region"), "luma region needs min/max xyz with min <= max")?) : []
+	let has_rooms = data.has_name(j, "region")
+	let rooms: [luma_view.LumaRoom] = has_rooms ? (_rooms(data.member(j, "region"), "luma region needs min/max xyz with min <= max")?) : []
 	if has_rooms&&len(rooms)==0 { fail("luma region array is empty") }
 	let each = _pick(j, "exactShadowResolution", ["full", "half"], 0, "luma exactShadowResolution must be full or half")?+1
-	let cell = f32(js.number(_part(j, "cellSize"), 1.0))
+	let cell = f32(js.number(data.member(j, "cellSize"), 1.0))
 	if !(cell>=0.25&&cell<=64.0) { fail("luma cellSize must be 0.25..64 m") }
 	return LumaWish { must, quality, with_grid, has_rooms, rooms, each, cell, shadows, j }
 }
@@ -345,7 +331,7 @@ fn host(g: gpu.Gpu, texts: luma_view.LumaTexts, make: fn() -> luma_view.LumaView
 
 fn _wish() -> LumaWish = LumaWish {
 	must: false, quality: luma_lights.HIGH, with_grid: false, has_rooms: false, rooms: [], each: 1, cell: 1.0
-	shadows: LampShadows { mode: RAYS, certified: false, diagnostics: false, faces: 16, jobs: 32 }, j: json.Null
+	shadows: LampShadows { mode: RAYS, certified: false, diagnostics: false, faces: 16, jobs: 32 }, j: data.nothing()
 }
 
 fn _in_room(h: LumaHost, a, b, c: vec3) -> bool {
@@ -374,7 +360,7 @@ fn _flat(w: gi_world.World) -> gi_world.Packet! {
 }
 
 // `j`: the block of the map. `tris` and `colors`: all that does not move. `hdr`: the effects work on linear light. Without LUMA `fallback` says why.
-fn start(h: LumaHost, j: json.Value, tris: [lit_scene.LitTri], colors: [vec3], lamps: [MapLamp], hdr: bool) -> ! {
+fn start(h: LumaHost, j: data.Node, tris: [lit_scene.LitTri], colors: [vec3], lamps: [MapLamp], hdr: bool) -> ! {
 	h.w = wish(j)?
 	let w = h.w
 	let count = w.with_grid ? 0 : len(lamps)
@@ -405,9 +391,9 @@ fn start(h: LumaHost, j: json.Value, tris: [lit_scene.LitTri], colors: [vec3], l
 	h.on = true
 	// Lamps without shadows may also light what is outside of the rooms of the triangles.
 	let rooms = copy(w.rooms)
-	if w.has_rooms&&js.has_key(j, "additionalReceiverRegions") {
-		let more = _part(j, "additionalReceiverRegions")
-		if !js.is_array(more) { fail("additionalReceiverRegions must be an array") }
+	if w.has_rooms&&data.has_name(j, "additionalReceiverRegions") {
+		let more = data.member(j, "additionalReceiverRegions")
+		if !js.is_list(more) { fail("additionalReceiverRegions must be an array") }
 		for r in _rooms(more, "invalid additional Luma receiver bounds")? { push(rooms, r) }
 	}
 	v.rooms = rooms
@@ -672,12 +658,12 @@ fn stop(h: LumaHost) -> bool {
 }
 
 test "what a map asks for" {
-	if let w = wish(json.Null) { assert !w.must&&w.quality==luma_lights.HIGH&&!w.has_rooms&&w.each==1&&w.shadows.mode==RAYS } else { assert false }
-	if let j = json.parse("{\"backend\":\"gpu\",\"quality\":\"ultra\",\"exactShadowResolution\":\"half\",\"region\":{\"min\":[0,0,0],\"max\":[1,2,3]},\"localShadows\":{\"mode\":\"auto\",\"pageJobs\":0}}") {
+	if let w = wish(data.nothing()) { assert !w.must&&w.quality==luma_lights.HIGH&&!w.has_rooms&&w.each==1&&w.shadows.mode==RAYS } else { assert false }
+	if let j = data.parse("{\"backend\":\"gpu\",\"quality\":\"ultra\",\"exactShadowResolution\":\"half\",\"region\":{\"min\":[0,0,0],\"max\":[1,2,3]},\"localShadows\":{\"mode\":\"auto\",\"pageJobs\":0}}") {
 		if let w = wish(j) { assert w.must&&w.quality==luma_lights.ULTRA&&w.each==2&&len(w.rooms)==1&&w.rooms[0].high.z==3.0&&w.shadows.mode==AUTO&&w.shadows.jobs==0 } else { assert false }
 	} else { assert false }
 	for bad in ["{\"quality\":\"best\"}", "{\"cellSize\":0.1}", "{\"region\":[]}", "{\"localShadows\":{\"faceBudget\":17}}", "{\"localShadows\":{\"other\":1}}"] {
-		if let j = json.parse(bad) { if let w = wish(j) { assert false } } else { assert false }
+		if let j = data.parse(bad) { if let w = wish(j) { assert false } } else { assert false }
 	}
 }
 
