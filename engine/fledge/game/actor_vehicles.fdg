@@ -3,6 +3,7 @@
 // The driver steers, the others in the car may shoot. A car that is destroyed throws out and kills those inside.
 use game/actor_host as host
 use game/actor_people
+use game/actor_regions
 use game/actor_play
 use game/actor_rules
 use game/actor_standing
@@ -134,6 +135,25 @@ fn _carry(h: host.Host, d: vehicles.VehicleDrive, velocity: vec.V3, stands: bool
 		for s in t.seats.seats { if s.id==seat { actor_people.set_pos(p, k, at_car(d.controller, s.entry)+host.up(num.ratio(1, 2))) } }
 		actor_people.set_velocity(p, k, velocity)
 		if stands { actor_people.set_mark(p, k, m.GROUNDED, true) }
+		actor_regions.person_moved(h, k)
+	}
+}
+
+// Sent somewhere else with all in it: it looks where it looked, and stands.
+fn put_down(h: host.Host, row: int, to: vec.V3) {
+	let d = pairs.the(_drive(h, row))
+	let c = cars.clone_vehicle_state(d.controller)
+	cars.respawn_vehicle(_of(h, d).def, c, to, c.yaw)
+	if !sound_state(c) { pairs.stop("typed vehicle region commit failed: destination cannot be represented by vehicle state") }
+	d.controller = c
+	_move(h, row, d)
+	_carry(h, d, c.velocity, true)
+	let grid = h.g.vehicle_occupant
+	for i in 0..len(grid.owner) {
+		if grid.data[i].vehicle!=h.cars.owner[row] { continue }
+		grid.data[i] = vehicles.VehicleOccupant {
+			vehicle: h.cars.owner[row], type_: d.type_, position: c.position, yaw: c.yaw, speed: cars.vehicle_forward_speed(c), deck: d.deck
+		}
 	}
 }
 
@@ -285,6 +305,7 @@ fn _meet(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, hit: fn(vehicl
 		let j = cars.vehicle_resolve_pair(a, b, normal, h.rules.bounce, num.of(1), num.of(1))
 		actor_people.put(h.cars.n, row*m.CAR+m.C_AT, b.position)
 		actor_people.put(h.cars.n, row*m.CAR+m.C_VELOCITY, b.velocity)
+		actor_regions.car_moved(h, row)
 		out.hit = true
 		if num.zero()<j {
 			out.impact = num.most(out.impact, j)
@@ -296,6 +317,7 @@ fn _meet(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, hit: fn(vehicl
 
 fn _placed(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 	_move(h, _row(h, e), d)
+	actor_regions.car_moved(h, _row(h, e))
 	_carry(h, d, d.controller.velocity, true)
 }
 
@@ -431,6 +453,7 @@ fn _seats(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 			actor_people.set_vehicle(p, k, 0)
 			actor_people.set_pos(p, k, actor_people.three(places, 3*i))
 			actor_people.set_velocity(p, k, d.controller.velocity)
+			actor_regions.person_moved(h, k)
 			if wreck { actor_play.damage(h, 0, k, 1000, false) }
 		}
 	}
@@ -504,6 +527,7 @@ fn _back(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 	_move(h, row, d)
 	_still(h, row)
 	if host.car_health(h.cars, row)<=0 { h.cars.w[row*m.CAR4+m.C_HEALTH] = host.CAR_HEALTH }
+	actor_regions.car_moved(h, row)
 	_carry(h, d, vec.new_v3(), false)
 }
 
