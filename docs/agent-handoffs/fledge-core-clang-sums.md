@@ -16,7 +16,7 @@
 
 ## Open
 
-- About 18 tests fail with Clang for another reason than the order: follow_rig, region_book, region_rest, atlas, people_show, people_edits,
+- 18 more tests fail with Clang, and the script that recorded the sums found nothing to record in them; why is not known yet: follow_rig, region_book, region_rest, atlas, people_show, people_edits,
   match_config, match_people, goals, encounters, progression, harm, vehicle_care, race_driver, diplomacy, capture, soft_ground, liquid; and texture_files.
 - 35 tests give other sums on ARM than on x86-64 (sin, exp and such of the C library). A Mac still says that they fail.
 - The full check on the Mac Studio waits for its build disk, which hardly answers.
