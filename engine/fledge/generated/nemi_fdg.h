@@ -5617,6 +5617,67 @@ FL_STATIC_ASSERT(offsetof(ResidualRay, travel) == 56);
 FL_STATIC_ASSERT(offsetof(ResidualRay, most) == 64);
 FL_STATIC_ASSERT(offsetof(ResidualRay, wrong) == 72);
 FL_STATIC_ASSERT(offsetof(ResidualRay, room) == 80);
+typedef struct SeaHigh { double height; int32_t point; } SeaHigh; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SeaHigh) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(SeaHigh) == 8);
+FL_STATIC_ASSERT(offsetof(SeaHigh, height) == 0);
+FL_STATIC_ASSERT(offsetof(SeaHigh, point) == 8);
+typedef struct SeaWind { double gravity; double speed; double swell; double heading; int64_t seed; } SeaWind; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SeaWind) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(SeaWind) == 8);
+FL_STATIC_ASSERT(offsetof(SeaWind, gravity) == 0);
+FL_STATIC_ASSERT(offsetof(SeaWind, speed) == 8);
+FL_STATIC_ASSERT(offsetof(SeaWind, swell) == 16);
+FL_STATIC_ASSERT(offsetof(SeaWind, heading) == 24);
+FL_STATIC_ASSERT(offsetof(SeaWind, seed) == 32);
+typedef struct SeaCrest { double kx; double ky; double dx; double dy; double pace; double phase; double height; int32_t band; } SeaCrest; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SeaCrest) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(SeaCrest) == 8);
+FL_STATIC_ASSERT(offsetof(SeaCrest, kx) == 0);
+FL_STATIC_ASSERT(offsetof(SeaCrest, ky) == 8);
+FL_STATIC_ASSERT(offsetof(SeaCrest, dx) == 16);
+FL_STATIC_ASSERT(offsetof(SeaCrest, dy) == 24);
+FL_STATIC_ASSERT(offsetof(SeaCrest, pace) == 32);
+FL_STATIC_ASSERT(offsetof(SeaCrest, phase) == 40);
+FL_STATIC_ASSERT(offsetof(SeaCrest, height) == 48);
+FL_STATIC_ASSERT(offsetof(SeaCrest, band) == 56);
+typedef struct SeaSum { double east; double north; double up; } SeaSum; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SeaSum) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(SeaSum) == 8);
+FL_STATIC_ASSERT(offsetof(SeaSum, east) == 0);
+FL_STATIC_ASSERT(offsetof(SeaSum, north) == 8);
+FL_STATIC_ASSERT(offsetof(SeaSum, up) == 16);
+typedef struct SeaFour { double kx0; double kx1; double kx2; double kx3; double ky0; double ky1; double ky2; double ky3; double pace0; double pace1; double pace2; double pace3; double phase0; double phase1; double phase2; double phase3; float dx0; float dx1; float dx2; float dx3; float dy0; float dy1; float dy2; float dy3; float height0; float height1; float height2; float height3; } SeaFour; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SeaFour) == 176);
+FL_STATIC_ASSERT(FL_ALIGNOF(SeaFour) == 8);
+FL_STATIC_ASSERT(offsetof(SeaFour, kx0) == 0);
+FL_STATIC_ASSERT(offsetof(SeaFour, kx1) == 8);
+FL_STATIC_ASSERT(offsetof(SeaFour, kx2) == 16);
+FL_STATIC_ASSERT(offsetof(SeaFour, kx3) == 24);
+FL_STATIC_ASSERT(offsetof(SeaFour, ky0) == 32);
+FL_STATIC_ASSERT(offsetof(SeaFour, ky1) == 40);
+FL_STATIC_ASSERT(offsetof(SeaFour, ky2) == 48);
+FL_STATIC_ASSERT(offsetof(SeaFour, ky3) == 56);
+FL_STATIC_ASSERT(offsetof(SeaFour, pace0) == 64);
+FL_STATIC_ASSERT(offsetof(SeaFour, pace1) == 72);
+FL_STATIC_ASSERT(offsetof(SeaFour, pace2) == 80);
+FL_STATIC_ASSERT(offsetof(SeaFour, pace3) == 88);
+FL_STATIC_ASSERT(offsetof(SeaFour, phase0) == 96);
+FL_STATIC_ASSERT(offsetof(SeaFour, phase1) == 104);
+FL_STATIC_ASSERT(offsetof(SeaFour, phase2) == 112);
+FL_STATIC_ASSERT(offsetof(SeaFour, phase3) == 120);
+FL_STATIC_ASSERT(offsetof(SeaFour, dx0) == 128);
+FL_STATIC_ASSERT(offsetof(SeaFour, dx1) == 132);
+FL_STATIC_ASSERT(offsetof(SeaFour, dx2) == 136);
+FL_STATIC_ASSERT(offsetof(SeaFour, dx3) == 140);
+FL_STATIC_ASSERT(offsetof(SeaFour, dy0) == 144);
+FL_STATIC_ASSERT(offsetof(SeaFour, dy1) == 148);
+FL_STATIC_ASSERT(offsetof(SeaFour, dy2) == 152);
+FL_STATIC_ASSERT(offsetof(SeaFour, dy3) == 156);
+FL_STATIC_ASSERT(offsetof(SeaFour, height0) == 160);
+FL_STATIC_ASSERT(offsetof(SeaFour, height1) == 164);
+FL_STATIC_ASSERT(offsetof(SeaFour, height2) == 168);
+FL_STATIC_ASSERT(offsetof(SeaFour, height3) == 172);
 typedef struct heat_Traits { float capacity; float liquid_capacity; float melts; float latent; float boils; float vapour; float conducts; float liquid_conducts; int32_t stiff; int32_t colour; int32_t liquid_colour; } heat_Traits; /* fields: in the order of the Fledge struct (@c) */
 FL_STATIC_ASSERT(sizeof(heat_Traits) == 44);
 FL_STATIC_ASSERT(FL_ALIGNOF(heat_Traits) == 4);
@@ -9363,6 +9424,28 @@ FL_STATIC_ASSERT(FL_ALIGNOF(MouthLight) == 4);
 FL_STATIC_ASSERT(offsetof(MouthLight, front) == 0);
 FL_STATIC_ASSERT(offsetof(MouthLight, back) == 4);
 FL_STATIC_ASSERT(offsetof(MouthLight, depth) == 8);
+typedef struct ArchiveFacts { int64_t x; int64_t z; int64_t eye_x; int64_t eye_z; int32_t side; int32_t begin; int32_t skirt; int32_t lip; int32_t quads; int32_t most_cut; int32_t most_slope; int32_t blend; int32_t picture; int32_t points; int32_t cards; int32_t owned; int32_t boxes; int32_t seams; bool flat; } ArchiveFacts; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ArchiveFacts) == 96);
+FL_STATIC_ASSERT(FL_ALIGNOF(ArchiveFacts) == 8);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, x) == 0);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, z) == 8);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, eye_x) == 16);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, eye_z) == 24);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, side) == 32);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, begin) == 36);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, skirt) == 40);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, lip) == 44);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, quads) == 48);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, most_cut) == 52);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, most_slope) == 56);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, blend) == 60);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, picture) == 64);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, points) == 68);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, cards) == 72);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, owned) == 76);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, boxes) == 80);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, seams) == 84);
+FL_STATIC_ASSERT(offsetof(ArchiveFacts, flat) == 88);
 typedef struct Space { int32_t advance; int32_t bearing; } Space; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Space) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Space) == 4);
@@ -11490,6 +11573,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_f32_f32__GrainBase) == FL_ALIGNOF(void
 #define FL_TYPE_fl_fn_f64__f64
 typedef struct { double (*fn)(void *ctx, double); void *ctx; } fl_fn_f64__f64;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_f64__f64) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_SeaHigh
+#define FL_TYPE_fl_arr_SeaHigh
+typedef struct { SeaHigh *ptr; int64_t len; } fl_arr_SeaHigh;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SeaHigh) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SeaCrest
+#define FL_TYPE_fl_arr_SeaCrest
+typedef struct { SeaCrest *ptr; int64_t len; } fl_arr_SeaCrest;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SeaCrest) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SeaFour
+#define FL_TYPE_fl_arr_SeaFour
+typedef struct { SeaFour *ptr; int64_t len; } fl_arr_SeaFour;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SeaFour) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_heat_Traits
 #define FL_TYPE_fl_arr_heat_Traits
@@ -14521,6 +14619,13 @@ FieldMeet nemi_fdg_field_search(FieldSearch s, double rise, fl_fn_f64__f64 heigh
 FieldMeet nemi_fdg_field_meet_steady(FieldRay r, fl_fn_f64__f64 height);
 FieldMeet nemi_fdg_field_meet(FieldRay r, double wrong, fl_fn_f64__f64 height);
 FieldRay nemi_fdg_field_of(ResidualRay p);
+double nemi_fdg_sea_shortest(double gravity);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_SeaHigh nemi_fdg_sea_step(SeaWind wind, int32_t side, bool all, fl_arr_int at, fl_arr_f64 one, fl_arr_f64 far, fl_arr_f64 sums, fl_arr_f32 start, fl_arr_f32 scale, fl_arr_f32 steep);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_SeaCrest nemi_fdg_sea_largest(SeaWind wind, int32_t side, fl_arr_SeaHigh waves);
+double nemi_fdg_sea_rest(SeaWind wind, int32_t side);
+SeaSum nemi_fdg_sea_sum(fl_arr_SeaFour waves, int32_t count, double east, double north, double seconds);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_heat_names(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -16349,6 +16454,11 @@ int32_t nemi_fdg_mouth_shade(fl_arr_DraftVertex vertices, fl_arr_MouthPart parts
 bool nemi_fdg_mouth_seam(fl_arr_DraftVertex vertices, int32_t first, int32_t count, fl_arr_f32 moves, int32_t shapes, fl_arr_f32 a5);
 float nemi_fdg_mouth_opening(fl_arr_f32 gaps, fl_arr_f32 weights);
 float nemi_fdg_mouth_seen(float gap, bool teeth);
+uint64_t nemi_fdg_horizon_name(fl_arr_long words);
+int32_t nemi_fdg_horizon_write(ArchiveFacts facts, uint64_t named, fl_arr_u8 picture, fl_arr_FarPoint points, fl_arr_HorizonCard cards, fl_arr_u8 owned, fl_arr_FarBox boxes, fl_arr_FarSeam seams, fl_arr_u8 a8, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int64_t nemi_fdg_horizon_size(ArchiveFacts facts);
+int32_t nemi_fdg_horizon_open(fl_arr_u8 bytes, uint64_t named, ArchiveFacts *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_horizon_read(fl_arr_u8 bytes, ArchiveFacts facts, fl_arr_u8 picture, fl_arr_FarPoint points, fl_arr_HorizonCard cards, fl_arr_u8 owned, fl_arr_FarBox boxes, fl_arr_FarSeam seams, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);

@@ -28,7 +28,9 @@ use grass_picture
 use grass_tuft
 use hair
 use hair_contacts
+use far_ground
 use horizon
+use horizon_archive
 use land
 use leaf
 use look_fields
@@ -1257,3 +1259,16 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 }
 @export(nemi_fdg_mouth_opening) fn mouth_opening(gaps, weights: [f32]) -> f32 = mouth_shade.opening(gaps, weights)
 @export(nemi_fdg_mouth_seen) fn mouth_seen(gap: f32, teeth: bool) -> f32 = mouth_shade.seen(gap, teeth)
+
+// The land near the horizon as the bytes of a file (engine/world/TerraWeaveHorizonArchive.h).
+@export(nemi_fdg_horizon_name) fn horizon_name(words: [long]) -> u64 = horizon_archive.name(words)
+@export(nemi_fdg_horizon_write) fn horizon_write(
+	facts: horizon_archive.ArchiveFacts, named: u64, picture: [u8], points: [far_ground.FarPoint], cards: [horizon.HorizonCard], owned: [u8],
+	boxes: [far_ground.FarBox], seams: [far_ground.FarSeam], out: [u8]
+) -> bool! = horizon_archive.write(facts, named, picture, points, cards, owned, boxes, seams, out)
+@export(nemi_fdg_horizon_size) fn horizon_size(facts: horizon_archive.ArchiveFacts) -> long = horizon_archive.size(facts)
+@export(nemi_fdg_horizon_open) fn horizon_open(bytes: [u8], named: u64) -> horizon_archive.ArchiveFacts! = horizon_archive.open(bytes, named)
+@export(nemi_fdg_horizon_read) fn horizon_read(
+	bytes: [u8], facts: horizon_archive.ArchiveFacts, picture: [u8], points: [far_ground.FarPoint], cards: [horizon.HorizonCard], owned: [u8],
+	boxes: [far_ground.FarBox], seams: [far_ground.FarSeam]
+) -> bool! = horizon_archive.read(bytes, facts, picture, points, cards, owned, boxes, seams)

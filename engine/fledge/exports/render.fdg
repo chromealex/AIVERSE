@@ -42,6 +42,7 @@ use reach_body as limbs
 use relief_rays
 use rig_settings
 use screen_box
+use sea_waves
 use splat_aspl
 use splat_cloud
 use splat_files
@@ -2031,3 +2032,12 @@ value struct CrystalSpan {
 }
 
 @export(nemi_fdg_field_of) fn field_of(p: relief_rays.ResidualRay) -> relief_rays.FieldRay { return relief_rays.field_of(p) }
+
+// The waves of the open sea (engine/render/NereidSeaSpectrum.h, NereidSeaHeight.h).
+@export(nemi_fdg_sea_shortest) fn sea_shortest(gravity: f64) -> f64 = sea_waves.shortest(gravity)
+@export(nemi_fdg_sea_step) fn sea_step(
+	wind: sea_waves.SeaWind, side: int, all: bool, at: [int], one, far, sums: [f64], start, scale, steep: [f32]
+) -> [sea_waves.SeaHigh] = sea_waves.step(wind, side, all, at, one, far, sums, start, scale, steep)
+@export(nemi_fdg_sea_largest) fn sea_largest(wind: sea_waves.SeaWind, side: int, waves: [sea_waves.SeaHigh]) -> [sea_waves.SeaCrest] = sea_waves.largest(wind, side, waves)
+@export(nemi_fdg_sea_rest) fn sea_rest(wind: sea_waves.SeaWind, side: int) -> f64 = sea_waves.rest(wind, side)
+@export(nemi_fdg_sea_sum) fn sea_sum(waves: [sea_waves.SeaFour], count: int, east, north, seconds: f64) -> sea_waves.SeaSum = sea_waves.sum(waves, count, east, north, seconds)
