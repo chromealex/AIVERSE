@@ -324,7 +324,15 @@ fn _keep_apart(points: [BlockPoint], apart, near: f32) {
 			let x = p.x
 			let y = p.y
 			let z = p.z
-			for j in 0..len(points) {
+			var close = 0 // most often only itself: found several at once
+			for j in 0..many {
+				let dx = x-xs[j]
+				let dy = y-ys[j]
+				let dz = z-zs[j]
+				let one = dx*dx+dy*dy+dz*dz>=least ? 0 : 1
+				close = unchecked(close+one)
+			}
+			for j in 0..(close>1 ? many : 0) {
 				let dx = x-xs[j]
 				let dy = y-ys[j]
 				let dz = z-zs[j]
@@ -359,6 +367,12 @@ fn numbers(points: [BlockPoint]) -> [f32] {
 fn frames(m: Mesh, samples: [BlockSample]) -> [BlockFrame] {
 	let out: [BlockFrame] = []
 	let many = len(m.points)
+	let solids = len(m.solids)/4
+	let was = array(solids, f32(0.0))
+	for t in 0..solids {
+		let a = _rest(m.points[m.solids[4*t]])
+		was[t] = _six(a, _rest(m.points[m.solids[4*t+1]]), _rest(m.points[m.solids[4*t+2]]), _rest(m.points[m.solids[4*t+3]]))
+	}
 	for first in 0..(many>0 ? len(samples)/many : 0) {
 		let at = first*many
 		var force: f32 = 0.0
@@ -376,9 +390,12 @@ fn frames(m: Mesh, samples: [BlockSample]) -> [BlockFrame] {
 		var sum = 0.0
 		var least: f32 = 1.0
 		for t in 0..len(m.solids)/4 {
-			let now = map(range(0, 4), k => _sampled(samples[at+m.solids[4*t+k]]))
-			let was = map(range(0, 4), k => _rest(m.points[m.solids[4*t+k]]))
-			let share = _six(now[0], now[1], now[2], now[3])/_six(was[0], was[1], was[2], was[3])
+			let a = m.solids[4*t]
+			let b = m.solids[4*t+1]
+			let c = m.solids[4*t+2]
+			let d = m.solids[4*t+3]
+			let now = _six(_sampled(samples[at+a]), _sampled(samples[at+b]), _sampled(samples[at+c]), _sampled(samples[at+d]))
+			let share = now/was[t]
 			sum += f64(share)
 			least = min(least, share)
 		}

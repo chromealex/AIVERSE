@@ -30,6 +30,9 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Rounds of a match, points, wins, a zone that one team takes | `match_rounds.fdg` | the steps in `mechanics/Match.h` |
 | Goals of a match: zones, a cart, lives, ways out, a bomb, gates, the clock, whom one watches | `objectives.fdg` | the steps in `mechanics/MatchObjectives.h` |
 | Races over checkpoints: laps, order, the wrong way, starting again | `race.fdg` | the step in `mechanics/RaceCourse.h` |
+| Perks: stats, choices, experience, checks of a definition, decks of a battle | `perks.fdg` | the rules in `mechanics/Perks.h`, `BattleDeck.h` |
+| Orbs of experience that fly to who collects them | `pickups.fdg` | the step in `mechanics/XpPickups.h` |
+| Summons with points, pity and rates | `summons.fdg` | the rules in `mechanics/Summons.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
@@ -48,9 +51,9 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Heat, conduct, 96x32x96 cells | 0.95 ms, 1.16 ms with SSE2 | 0.83 ms |
 | Heat, settle, 96x32x96 cells | 1.23 ms | 0.6 ms |
 | Soft ground, one step, 512x512 cells | 0.28 ms, 0.59 ms with SSE2 | 0.55 ms (0.30 ms with `--wide`, not in the build yet) |
-| Soft ground, one press of a foot | 9.6 us | 10.4 us |
+| Soft ground, one press of a foot | 9.4 us | 8.4 us |
 | Soft body of 10x10x10 cells, one tick | 6.2 ms | 6.8 ms (6.5 ms with https://github.com/chromealex/fledge/pull/80) |
-| 4000 liquid particles, one step | Fixed 12.9 ms, Float 6.3 ms | 13.1 ms, 7.1 ms |
+| 4000 liquid particles, one step | Fixed 11.8 ms, Float 5.7 ms | 10.1 ms, 6.0 ms |
 | Liquid on a lattice of 48x48x48, one step | Fixed 81 ms, Float 40 ms | 28 ms, 22.5 ms |
 | Smoke on the lattice, one step | Fixed 45 ms, Float 19 ms | 11 ms, 10 ms |
 | FLIP, 4096 particles, one step | Fixed 0.39 ms, Float 0.24 ms | 0.29 ms, 0.24 ms |
@@ -62,20 +65,22 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Split of 32x32x32 cells between 32 sites | 2.6 ms | 1.6 ms |
 | PHYSIS, worlds of a random test with all parts | 197 to 236 ms | 213 to 246 ms |
 | PHYSIS, 2500 ticks of tornadoes in random worlds | Fixed 84 to 521 ms, Float 194 to 369 ms | 81 to 332 ms, 107 to 237 ms |
-| PHYSIS, 80 random worlds with tracks in the snow | 164 to 203 ms | 70 to 92 ms |
-| One step of a character, all ways of moving mixed, called from C++ | 0.23 us | 0.26 us (0.24 us with https://github.com/chromealex/fledge/pull/83) |
+| PHYSIS, 30 random worlds with tracks in the snow | 168 to 310 ms | 156 to 218 ms |
+| One step of a character, all ways of moving mixed, called from C++ | 0.230 us | 0.224 us |
 | Senses, one tick of 16, 64, 256 watchers and as many targets | Fixed 0.09 ms, 0.38 ms, 3.7 ms | 0.06 ms, 0.32 ms, 3.0 ms |
 | Two shapes that hit or miss | Fixed 0.37 us, Float 0.45 us | 0.32 us, 0.27 us |
-| Whom a blow hits among 1 to 60 bodies, called from C++ | Fixed 0.58 us, Float 0.90 us | 0.98 us, 0.99 us: the shapes of the bodies are copied on the way to Fledge |
-| One tick of the lock on a target, of an attack on an area | Fixed 0.24 us, 0.17 us, Float 0.20 us, 0.21 us | 0.33 us, 0.22 us, 0.26 us, 0.21 us |
-| One tick of a blow, of a dodge, guard or poise, called from C++ | 0.07 us, 0.03 us | 0.13 us, 0.06 us: the call itself costs 0.03 to 0.05 us, which ends with the C++ |
+| Whom a blow hits among 1 to 60 bodies, called from C++ | 0.54 us | 0.92 us: the shapes of the bodies are copied on the way to Fledge |
+| One tick of the lock on a target, of an attack on an area | 0.236 us, 0.168 us | 0.259 us, 0.191 us |
+| One tick of a blow, of a dodge, guard or poise, called from C++ | 0.067 us, 0.033 us | 0.117 us, 0.048 us: the way from C++, which ends with the C++ |
 | One tick of a goal of a match, called from C++: zone, clock, bomb, cart | 0.02 us, 0.001 us, 0.01 us, 0.01 us | 0.10 us, 0.04 us, 0.06 us, 0.07 us: the call itself, which ends with the C++ |
-| One tick of the lives of 64 players, of who watches whom among 12 | 0.88 us, 0.41 us | 1.3 us, 0.42 us |
-| One tick of a race of up to 8 racers, with the checks of a random test | Fixed 2.0 us, Float 2.2 us | 2.8 us, 2.8 us |
-| One step of a vehicle, all kinds mixed, called from C++ | 0.3 us | 0.5 us: the step itself takes as long as before, the rest is the way from C++ to Fledge and ends with the C++ |
-| One decision of a driver in traffic | 0.2 us | 0.28 us |
+| One tick of the lives of 64 players, of who watches whom among 12 | 1 | 1 to 1.1 times as long |
+| One tick of a race of up to 8 racers, with the checks of a random test | 1 | 1.15 to 1.2 times as long |
+| One step of a vehicle, all kinds mixed, called from C++ | 1 | 1.26 times as long: the way from C++, which ends with the C++ |
+| One decision of a driver in traffic | 1 | 0.67 times as long |
+| Perks: stat of 12 perks, open an offer, select | 0.14 us, 3.1 us, 0.14 us | 0.13 us, 4.0 us, 0.36 us |
+| A summon, the view of a banner, one tick of 200 orbs | 0.42 us, 0.07 us, 2.1 us | 0.80 us, 0.14 us, 2.9 us: the way from C++ |
 | Longest ways on foot in a city | 4.8 ms | 3.4 ms |
-| Soft blocks of a random test | 13.0 ms | 14.5 ms |
+| Soft blocks, 300 random tests | 150 ms | 116 ms |
 | Network, product of matrices 256x256, plain and turned | 2.4 ms, 16.1 ms | 1.5 ms, 2.9 ms |
 | Network, convolution 3x3, 1x1, with steps of 2, by channel, transposed | 29.3 ms, 12.0 ms, 13.7 ms, 1.9 ms, 9.3 ms | 20.0 ms, 11.9 ms, 7.2 ms, 1.1 ms, 4.5 ms |
 | Network, softmax, resize, transpose of 262 thousand numbers | 0.88 ms, 2.3 ms, 0.88 ms | 0.84 ms, 0.16 ms, 0.25 ms |
@@ -87,7 +92,12 @@ The liquids work with both numbers of the simulation, `Fixed` and `FloatReal` (`
 search for neighbours of the particles, zones, the way to water bodies and floods (`LiquaZone.h`, `LiquaNereid.h`, `LiquaFlood.h`),
 scene data and components, as they stand on the ECS and on NEREID.
 
+The small ticks (character, blows, vehicles, drivers, perks, summons) are measured with the compiler of
+https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is a little slower until it is raised.
+
 ## Differences
+
+- `confirmSummon` that refuses leaves the points as they are; before it wrote an empty record of points.
 
 - `HeatField` and `GroundField` have no choice of a SIMD backend any more: there is one code.
 - A soft body that is thrown stops 1 km from the corner of the field. The C++ ran over the end of its numbers there and could
@@ -110,6 +120,9 @@ arithmetic inside. `_pair` in `heat.fdg` and `_move` in `soft_ground.fdg` are ex
 
 Only few arrays may be in such a loop (up to four or five), as GCC gives up on more places that could overlap. So `heat.fdg` takes the
 neighbours two at a time.
+
+A choice in such a loop must not have the arithmetic behind it: write `1.0-min(1.0, a)` rather than a way out at 1 (`rest` and `spike` in
+`real.fdg`). Fetch what lies scattered in one loop and do the roots and divisions in the next one (`_press` in `liquid.fdg`).
 
 Do not take big arrays from the system at each call: 0.4 ms for the two of `conduct`. Work with a few rows (`soft_ground.fdg`), or let the
 caller keep them.
