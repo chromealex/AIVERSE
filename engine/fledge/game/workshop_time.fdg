@@ -1,0 +1,662 @@
+// TimeBindings.h and TimeActions.h. Local gates, the two pads and the
+// empty repair socket are reconstructed on admission. Only the ECS data
+// below belongs to the project save. GPU-TWIN and SIMD exempt for serial
+// command authorization, sparse component setup and archive IO.
+use archive as ar
+use broken_buildings as building
+use carrying
+use chronos
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/command
+use game/common_components as common
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/game_data as rules
+use game/map_grid as grid
+use game/match_run as run
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/units
+use game/vec
+use game/workshop_fields as fields
+use handling
+use locomotion
+use parallax
+use portals
+use rewind
+use space
+use world_solids as solids
+
+struct Source { player,limit:long }
+struct Clip { words,frames:[long], points:[num.Num] }
+struct Origin { point:vec.V3, first:long }
+struct Motor { speed:num.Num, layer:int, goal:vec.V3, velocity:[num.Num], ticks:[u32], flags:[u8] }
+struct History { owner:ecs.Entity, window:long, state,ticks:[long], samples:[[u8]] }
+struct Claim { player,debris,sample:long }
+struct Policy { limits:[num.Num], density:bool }
+struct Pose { id:long, point:vec.V3 }
+struct Runtime {
+	m:run.Run
+	sources:world.Pool[Source]
+	receipts:world.Pool[long]
+	clips:world.Pool[Clip]
+	origins:world.Pool[Origin]
+	motors:world.Pool[Motor]
+	structures:world.Pool[building.Building[num.Num]]
+	histories:world.Pool[History]
+	claims:world.Pool[Claim]
+	policies:world.Pool[Policy]
+	planks:world.Pool[carrying.Things[num.Num]]
+	poses:world.Pool[Pose]
+	gates:world.Pool[portals.Doors[num.Num]]
+	budgets:world.Pool[[long]]
+}
+
+fn _keep[T](r:Runtime,p:world.Pool[T],id:str,blank:T,io:fn(ar.Archive,T)->T) {
+	parts.save_pool(r.m.g,r.m.parts,id,p,blank,io)
+}
+fn _v(n:[num.Num],i:int)->vec.V3 = vec.V3 { x:n[i],y:n[i+1],z:n[i+2] }
+fn _put(n:[num.Num],i:int,p:vec.V3) { n[i]=p.x; n[i+1]=p.y; n[i+2]=p.z }
+fn _bounded(p:vec.V3)->bool {
+	let far=num.of(100000)
+	return num.size(p.x)<=far&&num.size(p.y)<=far&&num.size(p.z)<=far
+}
+fn _point(a:ar.Archive,p:vec.V3)->vec.V3 {
+	let x=ar.number(a,p.x)
+	let y=ar.number(a,p.y)
+	let v=vec.V3 { x,y,z:ar.number(a,p.z) }
+	if !_bounded(v) { a.ok=false }
+	return v
+}
+fn _controls(g:game.Game,e:pools.Entity,p:int)->bool {
+	if p==0||!pools.has(g.owner,e)||pools.get(g.owner,e).player!=p||!pools.has(g.unit,e) { return false }
+	let u=pools.get(g.unit,e)
+	let mask=unit.UNIT_OFF_MAP|unit.UNIT_DISABLED|unit.UNIT_UNDER_CONSTRUCTION|unit.UNIT_IN_TRANSIT|unit.UNIT_POSSESSED|unit.UNIT_FOLLOWER
+	return u.hp>num.zero()&&(u.flags&mask)==0
+}
+fn _mobile(g:game.Game,e:pools.Entity)->rules.UnitType? {
+	if !pools.has(g.mobile,e)||!pools.has(g.orders,e)||!pools.has(g.transform,e) { return none }
+	let types=core.rules(g).types
+	let i=pools.get(g.unit,e).type_
+	if i>=len(types)||!(types[i].speed>num.zero()&&types[i].speed<=num.of(100)) { return none }
+	return types[i]
+}
+fn _pass(g:game.Game,p:vec.V3,layer:int)->bool {
+	let map_=core.state(g).grid
+	let x=[0]
+	let y=[0]
+	return _bounded(p)&&grid.cell_xy(map_,p,x,y)&&grid.passable(map_,x[0],y[0],layer)
+}
+fn _walk(g:game.Game,from,to:vec.V3,layer:int)->bool {
+	let map_=core.state(g).grid
+	let x=[0]
+	let y=[0]
+	let u=[0]
+	let v=[0]
+	return grid.cell_xy(map_,from,x,y)&&grid.cell_xy(map_,to,u,v)&&grid.passable(map_,u[0],v[0],layer)&&grid.line_walkable(map_,x[0],y[0],u[0],v[0],layer)
+}
+
+fn _source(a:ar.Archive,x:Source)->Source {
+	let player=ar.wide(a,x.player,1)
+	let limit=ar.wide(a,x.limit,1)
+	if player<1||player>8||limit<1||limit>8 { a.ok=false }
+	return Source { player,limit }
+}
+fn _origin(a:ar.Archive,x:Origin)->Origin {
+	let point=_point(a,x.point)
+	return Origin { point,first:ar.wide(a,x.first,4) }
+}
+fn _motor(goal:vec.V3,speed:num.Num,layer:int)->Motor =
+	Motor { speed,layer,goal,velocity:array(3,num.zero()),ticks:array(4,0),flags:array(3,0) }
+fn _motor_io(a:ar.Archive,x:Motor)->Motor {
+	let b=_motor(x.goal,x.speed,x.layer)
+	for i in 0..3 { b.velocity[i]=ar.number(a,x.velocity[i]) }
+	for i in 0..4 { b.ticks[i]=ar.wide(a,x.ticks[i],4) }
+	for i in 0..3 { b.flags[i]=int(ar.wide(a,x.flags[i],1)) }
+	b.goal=_point(a,x.goal)
+	b.speed=ar.number(a,x.speed)
+	b.layer=int(ar.wide(a,x.layer,1))
+	if !(b.speed>num.zero()&&b.speed<=num.of(100)) { a.ok=false }
+	return b
+}
+fn _record(source,player,rate,tick:long)->Clip =
+	Clip { words:[source,player,rate,tick,0,0,chronos.NOBODY,0,0],frames:[],points:[] }
+fn _clip(a:ar.Archive,x:Clip)->Clip {
+	let mode:long=num.FLOAT ? 1 : 0
+	if ar.wide(a,mode,1)!=mode { a.ok=false }
+	let w=copy(x.words)
+	for i in [0,1,2,3,4,6,7,8] { w[i]=ar.wide(a,w[i],i==0||i==6 ? 8 : i==1 ? 1 : 4) }
+	w[5]=ar.count(a,int(w[5]),43)
+	if !a.ok||!chronos.shaped(w) { a.ok=false; return x }
+	let size=int(w[5])*chronos.FRAME
+	let f=a.writing ? x.frames : array(size,long(0))
+	let n=a.writing ? x.points : array(size,num.zero())
+	if len(f)!=size||len(n)!=size { a.ok=false; return x }
+	for i in 0..int(w[5]) {
+		let k=i*chronos.FRAME
+		let kind=ar.wide(a,f[k]&65535,2)
+		let flags=ar.wide(a,(f[k]>>16)&255,1)
+		let target=ar.wide(a,chronos.target(f,i),8)
+		if !a.writing {
+			f[k]=kind|(flags<<16)|unchecked(target<<32)
+			f[k+1]=(target>>32)&4294967295
+		}
+		for j in k+2..k+5 { n[j]=ar.number(a,n[j]) }
+		f[k+5]=ar.wide(a,f[k+5],8)
+	}
+	if !chronos.sound_frames(f,n) { a.ok=false }
+	return Clip { words:w,frames:f,points:n }
+}
+fn _seat(r:Runtime,e:ecs.Entity,p:int)->bool {
+	let i=world.row(r.sources,e)
+	if p<1||p>8||i<0||r.sources.data[i].player!=p { return false }
+	let g=r.m.g
+	if let seat=pools.find(g.player_info,outside.simulation_player_entity(g,p)) {
+		return seat.slot==p&&seat.alive&&seat.controller!=command.SeatController.Empty
+	}
+	return false
+}
+fn _frame(c:Clip,tick:long,kind:int,point:vec.V3)->bool {
+	if !chronos.records(c.words,tick) { return false }
+	let at=chronos.place(c.words)*chronos.FRAME
+	if at==len(c.frames) {
+		for _ in 0..chronos.FRAME { push(c.frames,0); push(c.points,num.zero()) }
+	}
+	c.frames[at]=unchecked(long(chronos.NOBODY)<<32)|long(kind)
+	c.frames[at+1]=0
+	c.frames[at+5]=0
+	_put(c.points,at+2,point)
+	return true
+}
+fn _key(e:pools.Entity)->long = unchecked(long(pools.packed(e)))
+fn _echo(r:Runtime,e:ecs.Entity,t:rules.UnitType,p:int)->bool {
+	let g=r.m.g
+	let i=world.row(r.clips,e)
+	let j=world.row(r.origins,e)
+	if i<0||j<0 { return false }
+	let c=r.clips.data[i]
+	let origin=r.origins.data[j]
+	let source=_key(pools.of_world(e))
+	let limit=r.sources.data[world.row(r.sources,e)].limit
+	let start=chronos.doubles(c.words,source,p,g.tick_rate,g.tick,limit)
+	if start<0||origin.first!=c.words[chronos.FIRST]||!_pass(g,origin.point,t.path_layer)||!chronos.sound_frames(c.frames,c.points) { return false }
+	var active=0
+	for other in r.clips.data {
+		if other.words[0]==source&&other.words[6]!=chronos.NOBODY { active++ }
+	}
+	if active>=limit { return false }
+	let actor=game.create(g)
+	let w=copy(c.words)
+	if !chronos.starts(w,_key(actor),start) { game.destroy_later(g,actor); return false }
+	let a=pools.in_world(actor)
+	world.put(r.clips,a,Clip { words:w,frames:copy(c.frames),points:copy(c.points) })
+	pools.put(g.transform,actor,common.Transform { pos:origin.point,prev_pos:origin.point,yaw:num.zero() })
+	world.put(r.motors,a,_motor(origin.point,t.speed,t.path_layer))
+	return true
+}
+fn _order(r:Runtime,e:pools.Entity,c:command.Command,echo:bool)->bool {
+	let g=r.m.g
+	let owner=pools.in_world(e)
+	if !_seat(r,owner,c.player) { return false }
+	let mobile=_mobile(g,e)
+	if mobile==none { return false }
+	let t=pairs.the(mobile)
+	if echo { return _echo(r,owner,t,c.player) }
+	if c.point.y!=num.zero()||!_pass(g,c.point,t.path_layer)||g.tick_rate<1||g.tick_rate>chronos.FASTEST_RATE { return false }
+	let i=world.row(r.clips,owner)
+	let j=world.row(r.origins,owner)
+	if i>=0&&j>=0&&r.clips.data[i].words[3]!=r.origins.data[j].first { world.drop(r.clips,owner) }
+	if !world.has(r.clips,owner) {
+		world.put(r.clips,owner,_record(_key(e),c.player,g.tick_rate,g.tick))
+		world.put(r.origins,owner,Origin { point:pools.get(g.transform,e).pos,first:g.tick })
+	}
+	let row=world.row(r.clips,owner)
+	let clip=r.clips.data[row]
+	if clip.words[0]!=_key(e)||clip.words[1]!=c.player||clip.words[2]!=g.tick_rate { return false }
+	world.changes(r.clips,row)
+	if !_frame(clip,g.tick,unit.CMD_MOVE,c.point) { return false }
+	let order=unit.new_order()
+	order.type_=unit.OrderType.Move
+	order.point=c.point
+	core.issue(g,e,order,false)
+	return true
+}
+fn _entity(key:long)->pools.Entity = pools.unpacked(unchecked(u64(key)))
+fn _present(r:Runtime,w:[long])->bool {
+	let i=world.row(r.clips,pools.in_world(_entity(w[0])))
+	if i<0 { return false }
+	let c=r.clips.data[i].words
+	return c[6]==chronos.NOBODY&&c[0]==w[0]&&c[1]==w[1]&&c[2]==w[2]
+}
+fn _play(r:Runtime) {
+	let g=r.m.g
+	for i in 0..len(r.clips.data) {
+		let e=r.clips.owner[i]
+		let clip=r.clips.data[i]
+		let w=clip.words
+		if w[6]==chronos.NOBODY {
+			if world.has(r.origins,e)&&chronos.records(w,g.tick) {
+				world.changes(r.clips,i)
+				_frame(clip,g.tick,0,vec.new_v3())
+			}
+			continue
+		}
+		let actor=pools.of_world(e)
+		let j=world.row(r.motors,e)
+		if j<0||!pools.has(g.transform,actor)||w[6]!=_key(actor) { continue }
+		let source=_entity(w[0])
+		let p=int(w[1])
+		if !_present(r,w)||!_seat(r,pools.in_world(source),p)||!_controls(g,source,p) {
+			world.changes(r.clips,i)
+			w[8]=w[5]
+			continue
+		}
+		let at=chronos.next(w,g.tick)
+		if at<0||!chronos.sound_frame(clip.frames,clip.points,at) { continue }
+		world.changes(r.clips,i)
+		w[8]++
+		world.changes(r.motors,j)
+		let b=r.motors.data[j]
+		let target=chronos.aims(w,chronos.target(clip.frames,at))
+		if (clip.frames[at*chronos.FRAME]&65535)==unit.CMD_MOVE&&(target==chronos.NOBODY||pools.alive(g.living,_entity(target))) {
+			b.goal=_v(clip.points,at*chronos.FRAME+2)
+		}
+		let t=pools.get(g.transform,actor)
+		let delta=b.goal-t.pos
+		let wish=vec.square(delta)>num.zero() ? delta/vec.length(delta) : vec.new_v3()
+		let config=[b.speed,num.of(6),num.of(30),num.of(40),num.of(20),num.of(7)]
+		if locomotion.move(config,[6,6,1],b.velocity,b.ticks,b.flags,wish.x,wish.z,true,false,false,g.tick,g.dt,false)==locomotion.UNSOUND { continue }
+		let step=_v(b.velocity,0)*g.dt
+		let next=vec.square(step)>=vec.square(delta) ? b.goal : t.pos+step
+		let tr=pools.row(g.transform,actor)
+		g.transform.data[tr].prev_pos=t.pos
+		if _walk(g,t.pos,next,b.layer) { g.transform.data[tr].pos=next }
+		else { b.velocity=array(3,num.zero()) }
+	}
+}
+fn _cleanup(r:Runtime) {
+	let g=r.m.g
+	for i in 0..len(r.clips.data) {
+		let w=r.clips.data[i].words
+		let actor=pools.of_world(r.clips.owner[i])
+		if w[6]==_key(actor)&&(!_present(r,w)||chronos.over(w,g.tick_rate,g.tick)) { game.destroy_later(g,actor) }
+	}
+}
+
+fn _piece(health,armour:long,holds:bool)->building.Piece[num.Num] {
+	let z=num.zero()
+	let o=num.one()
+	let box=building.Box { low:solids.point(z,z,z),high:solids.point(o,o,o) }
+	return building.Piece { id:1,health,armour,box,holds,across:1,up:1,along:1,breaks:0 }
+}
+fn _structure_io(a:ar.Archive,x:building.Building[num.Num])->building.Building[num.Num] {
+	let b:building.Building[num.Num]=a.writing ? x : building.building()
+	building.go(a,num.zero(),b)
+	return b
+}
+fn _history(owner:ecs.Entity,window:long)->History = History { owner,window,state:[0,0,0,0],ticks:[],samples:[] }
+fn _history_io(a:ar.Archive,x:History)->History {
+	let owner=ar.entity(a,x.owner)
+	let piece=ar.wide(a,1,8)
+	let window=ar.wide(a,x.window,4)
+	let n=ar.count(a,len(x.ticks),8+rewind.SAMPLE)
+	if !a.ok||owner.index<0||piece!=1||n<1||n>rewind.MOST_KEPT { a.ok=false; return x }
+	let h=a.writing ? x : _history(owner,window)
+	for i in 0..n {
+		let tick=ar.wide(a,a.writing ? x.ticks[i] : 0,4)
+		if ar.wide(a,rewind.SAMPLE,4)!=rewind.SAMPLE||i>0&&tick<=h.ticks[i-1] { a.ok=false; return x }
+		let bytes:[u8]=a.writing ? x.samples[i] : array(rewind.SAMPLE,0)
+		for j in 0..rewind.SAMPLE { bytes[j]=int(ar.wide(a,bytes[j],1)) }
+		if !rewind.read(bytes,[0,0,0,0]) { a.ok=false; return x }
+		if !a.writing { push(h.ticks,tick); push(h.samples,bytes) }
+	}
+	for i in 0..4 { h.state[i]=ar.wide(a,x.state[i],i==2 ? 8 : i==3 ? 1 : 4) }
+	if !rewind.sound_history(window,h.state,n,h.ticks[0],h.ticks[n-1])||h.state[2]!=n*rewind.SAMPLE { a.ok=false }
+	return h
+}
+fn _remember(h:History,p:building.Piece[num.Num],tick:long)->bool {
+	let config:[long]=[h.window,0,0,h.window*rewind.SAMPLE]
+	if !rewind.record(config,h.state,tick,rewind.SAMPLE) { return false }
+	let bytes:[u8]=array(rewind.SAMPLE,0)
+	rewind.write([1,p.health,p.armour,p.holds ? 1 : 0],bytes)
+	push(h.ticks,tick)
+	push(h.samples,bytes)
+	while len(h.ticks)>0&&rewind.drops(config,h.state,h.ticks[0],rewind.SAMPLE) {
+		h.ticks=h.ticks[1..]
+		h.samples=h.samples[1..]
+	}
+	return true
+}
+fn _claim(a:ar.Archive,x:Claim)->Claim {
+	let player=ar.wide(a,x.player,1)
+	let debris=ar.wide(a,x.debris,8)
+	let sample=ar.wide(a,x.sample,4)
+	if debris<0||(player==0)!=(debris==0) { a.ok=false }
+	return Claim { player,debris,sample }
+}
+fn _restore(s:building.Building[num.Num],h:History,c:Claim,p:int,tick:long)->bool {
+	if c.player!=p||c.debris==0||!rewind.in_window(h.window,c.sample,tick) { return false }
+	let sample:[long]=[0,0,0,0]
+	for i in 0..len(h.ticks) {
+		if h.ticks[i]==c.sample&&!rewind.read(h.samples[i],sample) { return false }
+	}
+	if sample[0]==0 { return false }
+	let piece=_piece(sample[1],sample[2],sample[3]!=0)
+	let rules_=building.usual_rules(num.one())
+	let debris:[long]=[]
+	for d in s.rubble {
+		if d.piece==1 { for v in [d.id,d.id,d.piece,d.came] { push(debris,v) } }
+	}
+	let facts:[long]=[len(s.pieces)>0 ? 1 : 0,len(s.pieces)>=rules_.most ? 1 : 0,building.sound_piece(piece) ? 0 : 1,
+		1,s.next,c.sample,s.last,s.next_rubble,piece.holds||!rules_.falls ? 1 : 0]
+	// Empty one-piece socket: no other collider or support can be present.
+	let verdict=rewind.restores(facts,debris,(what,i)=>what==rewind.ALLOWED&&debris[i*4]==c.debris)
+	if verdict.reason!=rewind.FINE||!building.add(s,piece) { return false }
+	pairs.drop_where(s.rubble,d=>d.id==c.debris)
+	return true
+}
+fn _structure(r:Runtime,e:ecs.Entity,player:int,restore:bool)->bool {
+	let i=world.row(r.structures,e)
+	let j=world.row(r.histories,e)
+	let k=world.row(r.claims,e)
+	if i<0||j<0 { return false }
+	let h=r.histories.data[j]
+	if !ecs.same(h.owner,e) { return false }
+	let s=r.structures.data[i]
+	let g=r.m.g
+	if restore {
+		if k<0 { return false }
+		world.changes(r.structures,i)
+		if !_restore(s,h,r.claims.data[k],player,g.tick) { return false }
+		world.drop(r.claims,e)
+		return true
+	}
+	if k>=0||len(s.pieces)!=1||g.tick>=4294967295 { return false }
+	let part=s.pieces[0]
+	if part.id!=1||!part.holds||part.armour>10000||part.health>1000000 { return false }
+	let z=num.zero()
+	let zero=solids.point(z,z,z)
+	let blow=building.Blow { id:1,at:zero,radius:num.one(),amount:part.health+part.armour,push:zero }
+	let piece=building.Piece { id:part.id,health:part.health,armour:part.armour,box:part.box,holds:part.holds,
+		across:part.across,up:part.up,along:part.along,breaks:part.breaks }
+	let next=building.Building { pieces:[piece],rubble:copy(s.rubble),next:s.next,next_rubble:s.next_rubble,last:s.last,begun:s.begun }
+	let result=building.step(building.usual_rules(num.one()),next,g.tick+1,g.dt,[blow])
+	if result==none||len(pairs.the(result).rubble)!=1||len(next.pieces)!=0 { return false }
+	if h.state[1]!=g.tick {
+		world.changes(r.histories,j)
+		if !_remember(h,part,g.tick) { return false }
+	}
+	world.put(r.structures,e,next)
+	world.put(r.claims,e,Claim { player,debris:pairs.the(result).rubble[0].id,sample:g.tick })
+	return true
+}
+
+fn _policy(v:[long])->Policy = Policy {
+	limits:[num.ratio(1,10),num.of(v[0]),num.ratio(1,10),num.ratio(v[1],100)],density:v[2]!=0
+}
+fn _policy_io(a:ar.Archive,x:Policy)->Policy {
+	let limits=map(x.limits,v=>ar.number(a,v))
+	let kind=ar.wide(a,x.density ? 1 : 0,1)
+	if !parallax.sound_limits(limits,0)||limits[1]<num.one()||limits[1]>num.of(1000)||limits[3]<num.one()||limits[3]>num.of(10)||kind>1 { a.ok=false }
+	return Policy { limits,density:kind==1 }
+}
+fn _plank(id:long)->carrying.Things[num.Num] = carrying.Things {
+	words:[id,1,1,0], numbers:[num.of(5),num.one(),num.ratio(1,4),num.ratio(1,2)]
+}
+fn _plank_io(a:ar.Archive,x:carrying.Things[num.Num])->carrying.Things[num.Num] {
+	let t=_plank(ar.wide(a,x.words[0],8))
+	t.words[1]=ar.wide(a,x.words[1],4)
+	t.numbers=map(x.numbers,v=>ar.number(a,v))
+	t.words[2]=ar.wide(a,x.words[2],1)
+	if !carrying.sound_thing(t,0)||t.words[1]==0 { a.ok=false }
+	return t
+}
+fn _pose_io(a:ar.Archive,x:Pose)->Pose {
+	let id=ar.wide(a,x.id,8)
+	if id<=0 { a.ok=false }
+	return Pose { id,point:_point(a,x.point) }
+}
+// WorldCollision ignores the plank itself. Contact with the top of a pad
+// is legal. Only strict penetration counts as occupation.
+fn _look(what:int,ask:[num.Num],p,h:vec.V3,pads:[solids.Sides[num.Num]])->long {
+	if what==parallax.WHERE { _put(ask,0,p-h); _put(ask,3,p+h); return 0 }
+	let a=handling.at(ask,0)
+	let b=handling.at(ask,3)
+	var id:long=-1
+	var closest=num.one()
+	for i in 0..len(pads) {
+		let pad=pads[i]
+		if what==parallax.BOX {
+			let l=pad.low
+			let u=pad.high
+			if a.x<u.x&&b.x>l.x&&a.y<u.y&&b.y>l.y&&a.z<u.z&&b.z>l.z { return 0 }
+		} else if let hit=solids.against_box(a,b,pad,i+2) {
+			if id<0||hit.part<closest { id=hit.id; closest=hit.part; handling.put(ask,10,hit.normal) }
+		}
+	}
+	return id
+}
+fn _place(r:Runtime,e:ecs.Entity,far:bool)->bool {
+	let i=world.row(r.policies,e)
+	let j=world.row(r.planks,e)
+	let k=world.row(r.poses,e)
+	if i<0||j<0||k<0 { return false }
+	let policy=r.policies.data[i]
+	let pose=r.poses.data[k]
+	let p=pose.point
+	let depth=num.of(far ? 8 : 4)
+	let prop=r.planks.data[j]
+	if p.z==depth||prop.words[1]==2||prop.words[1]==3 { return false }
+	let z=num.zero()
+	let half=num.ratio(1,2)
+	let one=num.one()
+	let q=num.ratio(1,4)
+	let pads=[
+		solids.Sides { low:solids.point(-one,-one,num.of(3)),high:solids.point(one,z,num.of(5)) },
+		solids.Sides { low:solids.point(-half,num.of(-2),num.of(7)),high:solids.point(half,z,num.of(9)) }
+	]
+	let n=[p.x,p.y,p.z,z,p.y,z,z,z,q,z,depth/num.of(16),z,z,z,q,depth]
+	for v in policy.limits { push(n,v) }
+	let out=array(7,z)
+	let ask=array(13,z)
+	let h=_v(prop.numbers,1)
+	let check=parallax.review(prop,pose.id,n,out,num.ratio(1,100),ask,what=>_look(what,ask,p,h,pads))
+	if check.reason!=parallax.FINE||check.support!=(far ? 3 : 2) { return false }
+	let t=carrying.Things { words:prop.words,numbers:[prop.numbers[0],out[3],out[4],out[5]] }
+	if policy.density&&!parallax.denser(t,out[6])||!carrying.sound_thing(t,0) { return false }
+	world.put(r.planks,e,t)
+	world.put(r.poses,e,Pose { id:pose.id,point:_v(out,0) })
+	return true
+}
+fn _pair(v:[long])->portals.Doors[num.Num] {
+	let z=num.zero()
+	let o=num.one()
+	let w=num.ratio(v[0],100)
+	let h=num.ratio(v[1],100)
+	return portals.Doors { words:[1,2,v[3],0,2,1,v[3],0],numbers:[z,z,z,z,z,o,z,o,z,w,h,o,num.of(v[2]),z,z,o,z,z,z,o,z,w,h,o] }
+}
+fn _gates(a:ar.Archive,x:portals.Doors[num.Num])->portals.Doors[num.Num] {
+	let s=portals.Doors { words:copy(x.words),numbers:copy(x.numbers) }
+	for i in 0..2 {
+		let k=i*4
+		let at=i*12
+		s.words[k]=ar.wide(a,x.words[k],8)
+		s.words[k+1]=ar.wide(a,x.words[k+1],8)
+		for j in at..at+11 { s.numbers[j]=ar.number(a,x.numbers[j]) }
+		s.words[k+2]=ar.wide(a,x.words[k+2],1)
+		s.numbers[at+11]=ar.number(a,x.numbers[at+11])
+		if s.words[k]!=i+1 { a.ok=false }
+		for j in at+9..at+11 {
+			if s.numbers[j]<num.ratio(1,10)||s.numbers[j]>num.of(50) { a.ok=false }
+		}
+	}
+	let geometry=portals.Doors { words:copy(s.words),numbers:s.numbers }
+	geometry.words[2]=1
+	geometry.words[6]=1
+	if portals.beyond(geometry,handling.nothing(num.zero()))==none { a.ok=false }
+	return s
+}
+fn _budget(a:ar.Archive,x:[long])->[long] {
+	let tick=ar.wide(a,x[0],4)
+	let used=ar.wide(a,x[1],1)
+	if used>portals.TURNS { a.ok=false }
+	return [tick,used]
+}
+fn _cross(r:Runtime,e,target:pools.Entity,p:int)->bool {
+	let g=r.m.g
+	let i=world.row(r.gates,pools.in_world(target))
+	let mobile=_mobile(g,e)
+	if i<0||target==e||mobile==none||!pools.has(g.transform,target)||!_controls(g,target,p) { return false }
+	let t=pairs.the(mobile)
+	let pair=r.gates.data[i]
+	let anchor=pools.get(g.transform,target).pos
+	let start=pools.get(g.transform,e).pos
+	let a=_v(pair.numbers,0)+anchor
+	let b=_v(pair.numbers,12)+anchor
+	let first=vec.square(start-a)<=vec.square(start-b)
+	let words:[long]=[]
+	let n:[num.Num]=[]
+	for at in (first ? [0,1] : [1,0]) {
+		for j in at*4..at*4+4 { push(words,pair.words[j]) }
+		for j in at*12..at*12+12 { push(n,pair.numbers[j]) }
+	}
+	let doors=portals.Doors { words,numbers:n }
+	_put(n,0,first ? a : b)
+	_put(n,12,first ? b : a)
+	n[first ? 5 : 17]=-num.one()
+	let normal=_v(n,3)
+	let delta=start-_v(n,0)
+	let distance=vec.dot(delta,normal)
+	let layer=t.path_layer
+	if vec.square(delta)>num.of(25)||distance<=num.zero()||!_walk(g,start,start-normal*distance,layer) { return false }
+	let z=num.zero()
+	let ask=array(3,z)
+	let around=portals.Around { ask,loaded:unused=>_pass(g,_v(ask,0),layer) }
+	if !portals.way(doors,[1,30],[z,num.one()],array(6,z),around) { return false }
+	let body=array(16,z)
+	_put(body,0,start)
+	_put(body,3,start-normal*(distance+num.one()))
+	_put(body,6,pools.get(g.mobile,e).vel)
+	_put(body,9,normal*(-num.one()))
+	body[13]=num.one()
+	body[15]=t.radius
+	let actor=pools.in_world(e)
+	let k=world.row(r.budgets,actor)
+	let budget:[long]=k<0 ? [0,0] : copy(r.budgets.data[k])
+	if !portals.pass(doors,body,portals.WALKS,g.tick,budget,true,around)||!_walk(g,_v(body,0),_v(body,3),layer) { return false }
+	units.stop_moving(g,e)
+	pairs.clear(pools.get(g.orders,e).queue)
+	let mover=pools.get(g.mobile,e)
+	mover.vel=_v(body,6)
+	mover.yielded=false
+	mover.flow_arrived=-1
+	mover.flow_goal_cell=-1
+	let point=_v(body,3)
+	pools.put(g.transform,e,common.Transform { pos:point,prev_pos:point,yaw:num.bearing(body[9],body[11]) })
+	g.unit.data[pools.row(g.unit,e)].facing=_v(body,9)
+	world.put(r.budgets,actor,budget)
+	return true
+}
+
+fn install(m:run.Run,bindings:[fields.Binding])->Runtime! {
+	let w=m.g.world
+	let r=Runtime {
+		m,sources:world.member(w),receipts:world.member(w),clips:world.member(w),origins:world.member(w),
+		motors:world.member(w),structures:world.member(w),histories:world.member(w),claims:world.member(w),
+		policies:world.member(w),planks:world.member(w),poses:world.member(w),gates:world.member(w),budgets:world.member(w)
+	}
+	for b in bindings {
+		let e=pools.in_world(b.e)
+		if !world.alive(m.g.living,e)||!fields.valid(b) { continue }
+		let v=b.values
+		if b.id=="Chronos"&&!world.has(r.sources,e) {
+			let source=Source { player:v[0],limit:v[1] }
+			if len(r.sources.owner)==0 {
+				_keep(r,r.sources,"project.chronos.source",source,_source)
+				_keep(r,r.receipts,"chronos.admission",long(0),(a,x)=>ar.wide(a,x,4))
+				_keep(r,r.clips,"chronos.clip",_record(0,1,1,0),_clip)
+			}
+			world.put(r.sources,e,source)
+			world.put(r.receipts,e,0)
+		}
+		if b.id=="Palimpsest"&&!world.has(r.histories,e) {
+			let piece=_piece(v[1],v[2],true)
+			let s:building.Building[num.Num]=building.building()
+			let h=_history(e,v[0])
+			if !building.add(s,piece)||!_remember(h,piece,m.g.tick) { fail("Invalid Palimpsest support") }
+			if len(r.histories.owner)==0 {
+				_keep(r,r.structures,"project.palimpsest.structure",s,_structure_io)
+				_keep(r,r.histories,"project.palimpsest.history",h,_history_io)
+			}
+			world.put(r.structures,e,s)
+			world.put(r.histories,e,h)
+		}
+		if b.id=="Parallax"&&!world.has(r.policies,e) {
+			let policy=_policy(v)
+			if len(r.policies.owner)==0 { _keep(r,r.policies,"project.parallax.policy",policy,_policy_io) }
+			world.put(r.policies,e,policy)
+		}
+		if b.id=="Fold"&&!world.has(r.gates,e) {
+			let gates=_pair(v)
+			if len(r.gates.owner)==0 {
+				_keep(r,r.gates,"project.fold.pair",gates,_gates)
+				_keep(r,r.budgets,"project.fold.budget",[0,0],_budget)
+			}
+			world.put(r.gates,e,gates)
+		}
+	}
+	return r
+}
+
+fn actions(r:Runtime,bindings:[fields.Binding])->! {
+	let m=r.m
+	var doubles=false
+	var history=false
+	var plank=false
+	for b in bindings {
+		let e=pools.in_world(b.e)
+		if !world.alive(m.g.living,e) { continue }
+		if b.id=="Chronos"&&world.has(r.sources,e) { doubles=true }
+		if b.id=="Palimpsest"&&world.has(r.histories,e) { history=true }
+		if b.id!="Parallax"||!world.has(r.policies,e)||world.has(r.planks,e)||world.has(r.poses,e) { continue }
+		plank=true
+		let id=long(e.index)+1
+		world.put(r.planks,e,_plank(id))
+		world.put(r.poses,e,Pose { id,point:vec.V3 { x:num.zero(),y:num.ratio(1,4),z:num.of(4) } })
+	}
+	if plank {
+		_keep(r,r.planks,"project.parallax.plank",_plank(1),_plank_io)
+		_keep(r,r.poses,"project.parallax.pose",Pose { id:1,point:vec.new_v3() },_pose_io)
+	}
+	if history { _keep(r,r.claims,"project.palimpsest.claim",Claim { player:0,debris:0,sample:0 },_claim) }
+	if !doubles { return }
+	_keep(r,r.origins,"project.chronos.origin",Origin { point:vec.new_v3(),first:0 },_origin)
+	_keep(r,r.motors,"project.chronos.motor",_motor(vec.new_v3(),num.one(),0),_motor_io)
+	run.add(m,"project.time.playback",false,g=>_play(r))
+	run.add(m,"chronos.cleanup",false,g=>_cleanup(r))
+}
+
+fn action(r:Runtime,id:str,c:command.Command)->bool {
+	let g=r.m.g
+	if len(c.units)!=1||c.tick!=g.tick||len(c.args_)!=0||c.player==0||c.flags!=0 { return false }
+	let e=c.units[0]
+	if !_controls(g,e,c.player)||id!="fold_cross"&&c.target_!=pools.nobody()||id!="chronos_move"&&c.point!=vec.new_v3() { return false }
+	let owner=pools.in_world(e)
+	if id=="chronos_move"||id=="chronos_echo" { return _order(r,e,c,id=="chronos_echo") }
+	if id=="palimpsest_break"||id=="palimpsest_restore" { return _structure(r,owner,c.player,id=="palimpsest_restore") }
+	if id=="parallax_far"||id=="parallax_near" { return _place(r,owner,id=="parallax_far") }
+	if id=="fold_cross" { return _cross(r,e,c.target_,c.player) }
+	if id!="fold_toggle" { return false }
+	let i=world.row(r.gates,owner)
+	if i<0 { return false }
+	world.changes(r.gates,i)
+	let words=r.gates.data[i].words
+	words[2]=words[6]==0 ? 1 : 0
+	words[6]=words[2]
+	return true
+}
