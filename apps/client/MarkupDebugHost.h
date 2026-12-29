@@ -1631,7 +1631,7 @@ private:
         const auto shown=view_.apply(fit);
         const float x0=float(shown.x),y0=float(shown.y),viewWide=float(shown.width),viewHigh=float(shown.height);
         ui.pushClip(room.fitX,room.fitY,room.fitX+room.fitWide,room.fitY+room.fitHigh);
-        ui.image((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id,x0,y0,x0+viewWide,y0+viewHigh);
+        ui.FlatDraw::image((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id,x0,y0,x0+viewWide,y0+viewHigh);
         const auto rectOf=[&](markup::Point a,markup::Point b) {
             ui.rect(x0+std::min(a.x,b.x)*viewWide,y0+std::min(a.y,b.y)*viewHigh,
                     x0+std::max(a.x,b.x)*viewWide,y0+std::max(a.y,b.y)*viewHigh,0xFF000000u);

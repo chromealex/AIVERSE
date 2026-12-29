@@ -399,7 +399,7 @@ fn close_window(w: FlatWindows) -> bool {
 	}
 	let all = v.inside+2.0*_pad(w)
 	let seen = high-bar
-	if !folded&&all>seen+1.0 {
+	if !folded&&v.marks&PLAIN==0&&all>seen+1.0 {
 		let grab = max(seen*seen/all, 2.0*w.d.size)
 		let y = v.y+bar+(seen-grab)*v.scroll/max(all-seen, 1.0)
 		let x = v.x+v.wide-0.7*_pad(w)
@@ -1054,13 +1054,13 @@ fn _item(w: FlatWindows, op: WindowDo, colour: long, a: int, x: [f32], b: [u8]) 
 		ROOM => { // left in the line, then the window
 			let v = w.windows[w.now]
 			x[0] = max(w.right-(w.stays ? w.last_right+w.gap : w.left+w.indent), 0.0)
-			x[1] = max(w.y1-w.bottom, 0.0)
+			x[7] = w.stays ? w.line_y : w.bottom>w.line_y ? w.bottom+_between(w) : w.line_y
+			x[1] = max((v.fits_high!=0 ? w.y1 : v.y+v.high)-_pad(w)-x[7], 0.0)
 			x[2] = v.x
 			x[3] = v.y
 			x[4] = v.wide
 			x[5] = v.high
 			x[6] = w.stays ? w.last_right+w.gap : w.left+w.indent
-			x[7] = w.stays ? w.line_y : w.bottom>w.line_y ? w.bottom+_between(w) : w.line_y
 		}
 		_ => {}
 	}
