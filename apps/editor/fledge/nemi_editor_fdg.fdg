@@ -11,6 +11,7 @@ use liqua_ops
 use ground_ops
 use geometry_ops
 use proxy_ops
+use terraweave_ops
 use planet_ops
 use object_ops
 use studio_links
@@ -1583,6 +1584,8 @@ fn _ops(group: str) -> [ops.Op] {
 		"ground" => ground_ops.table()
 		"geometry" => geometry_ops.table()
 		"proxies" => proxy_ops.table()
+		"terraweave" => terraweave_ops.table()
+		"terraweave parts" => terraweave_ops.parts()
 		"map" => map_ops.table()
 		"objects" => object_ops.table()
 		"tiles" => tile_ops.table()
