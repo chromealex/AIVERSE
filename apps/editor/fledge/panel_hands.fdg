@@ -1,0 +1,340 @@
+// Hands on a flat panel of Studio (a plan, a scheme, a map, a list): mouse, pen and keys become events of the panel. What a press means is
+// flat_hand.fdg. A panel may also name sentences that a person can say to it. Each panel has its own actions; no game and no scene hears of them.
+use flat_hand
+use input_file as file
+use input_flow as flow
+use input_hands as hands
+use input_names as names
+use studio_binds as binds
+use voice_command
+
+const CONTROLS = "PanelControls" // the context that the saved profile names
+const _VOICE = "PanelVoice"
+const VOICE = 16 // the kind of an event that was said; the others are those of flat_hand.fdg
+
+let _KINDS = ["select", "dragStart", "drag", "dragEnd", "dragCancel", "pan", "zoom", "hover", "rotate", "delete", "cancel", "undo", "redo", "rename", "focus", "duplicate", "voice"]
+
+fn kind_name(kind: int) -> str = _KINDS[kind]
+
+// Keys that a person may choose: rotate, delete, delete too, cancel; and of the list of objects rename, focus, duplicate.
+let _ids: [long] = [101, 102, 103, 104, 108, 109, 110]
+
+fn usual() -> [int] = [binds.KEY_R, binds.DELETE, binds.BACKSPACE, binds.ESCAPE, binds.F2, binds.KEY_F, binds.KEY_D]
+
+struct Sample {
+	buttons: int // first 1, second 2, middle 4
+	x, y: f64 // pixels of the panel
+	pointer: bool // false: only keys
+	wheel, seconds: f64
+	keys: [bool]
+	cancel: bool // the panel is left
+	pressure: f64 // of a pen, -1: no pen
+}
+
+fn still() -> Sample = Sample { buttons: 0, x: 0.0, y: 0.0, pointer: false, wheel: 0.0, seconds: 0.0, keys: array(binds.KEYS, false), cancel: false, pressure: -1.0 }
+
+struct Event {
+	kind: int
+	x, y, dx, dy, amount: f64
+	shift: bool
+	name: str // of the sentence that was said
+	slots: {str: str} // and what was said in its gaps
+}
+
+struct Command {
+	id: int
+	name: str
+	patterns: [str]
+}
+
+struct Panel {
+	f: names.Flow
+	h: hands.Hands
+	keys: [int]
+	hand: flat_hand.FlatHand
+	known, pen: bool // is the place of the pointer known
+	x, y: f64
+	commands: [Command]
+	sentences: [str]
+	of: [int] // the command of each sentence
+	voice: bool
+}
+
+fn _idle() -> flat_hand.FlatHand = flat_hand.FlatHand { press_x: 0.0, press_y: 0.0, travel: 0.0, pressure: 1.0, held: 0, dragging: 0, aborted: 0 }
+
+fn panel() -> Panel =
+	Panel { f: _flow(), h: hands.hands(), keys: usual(), hand: _idle(), known: false, pen: false, x: 0.0, y: 0.0, commands: [], sentences: [], of: [], voice: false }
+
+fn _held(id: long, action: str, c: file.Control) -> file.Binding = binds.bind(id, action, c, [], [], false)
+
+fn _flow() -> names.Flow {
+	let f = names.input()
+	binds.def(f, ["Primary", "Secondary", "Middle", "Shift", "Command", "Rotate", "Delete", "Cancel", "SecondaryRelease", "Undo", "Redo", "HierarchyRename", "HierarchyFocus", "HierarchyDuplicate"], flow._BOOLEAN)
+	binds.def(f, ["PointerMotion", "Pan"], flow._AXIS_2D)
+	binds.def(f, ["Zoom", "Pressure"], flow._AXIS_1D)
+	let press = binds.pressed()
+	let command = binds.with("Command")
+	let plain = [press, binds.without("Command")]
+	let all = [
+		_held(1, "Primary", binds.button(binds.MAIN)), _held(2, "Secondary", binds.button(binds.SECOND)),
+		binds.bind(3, "SecondaryRelease", binds.button(binds.SECOND), [], [binds.released()], false), _held(4, "Middle", binds.button(binds.MIDDLE))
+	]
+	binds.both(all, 5, "PointerMotion", [])
+	binds.both(all, 7, "Pan", [binds.with("Middle")])
+	for b in [
+		binds.bind(9, "Zoom", binds.wheel(), [], [], true), _held(16, "Pressure", binds.axis(2)),
+		_held(10, "Shift", binds.key(binds.LEFT_SHIFT)), _held(11, "Shift", binds.key(binds.RIGHT_SHIFT)),
+		_held(12, "Command", binds.key(binds.LEFT_CTRL)), _held(13, "Command", binds.key(binds.RIGHT_CTRL)),
+		_held(14, "Command", binds.key(binds.LEFT_SUPER)), _held(15, "Command", binds.key(binds.RIGHT_SUPER)),
+		binds.bind(101, "Rotate", binds.key(binds.KEY_R), [], plain, true), binds.bind(102, "Delete", binds.key(binds.DELETE), [], plain, true),
+		binds.bind(103, "Delete", binds.key(binds.BACKSPACE), [], plain, true),
+		binds.bind(105, "Undo", binds.key(binds.KEY_Z), [], [press, command, binds.without("Shift")], true),
+		binds.bind(106, "Redo", binds.key(binds.KEY_Z), [], [press, command, binds.with("Shift")], true),
+		binds.bind(107, "Redo", binds.key(binds.KEY_Y), [], [press, command], true),
+		binds.bind(104, "Cancel", binds.key(binds.ESCAPE), [], [press], true),
+		binds.bind(108, "HierarchyRename", binds.key(binds.F2), [], plain, false),
+		binds.bind(109, "HierarchyFocus", binds.key(binds.KEY_F), [], plain, false),
+		binds.bind(110, "HierarchyDuplicate", binds.key(binds.KEY_D), [], [press, command], false)
+	] { push(all, b) }
+	names.register(f, binds.context(CONTROLS, all))
+	names.activate(f, CONTROLS, 0)
+	return f
+}
+
+// ---- what a person chose
+
+// The rows of the saved profile.
+fn profile(keys: [int]) -> [file.Rebound] {
+	let out: [file.Rebound] = []
+	let was = usual()
+	for i in 0..len(keys) { if keys[i]!=was[i] { push(out, file.Rebound { context: CONTROLS, id: _ids[i], control: binds.key(keys[i]) }) } }
+	return out
+}
+
+fn may_have(k: int) -> bool =
+	binds.is_letter(k)||k>=binds.DIGIT_0&&k<=binds.DIGIT_9||k==binds.ESCAPE||k>=binds.BACKSPACE&&k<=binds.INSERT||k>=binds.F1&&k<=binds.F12
+
+fn _at(id: long) -> int {
+	for i in 0..len(_ids) { if _ids[i]==id { return i } }
+	return -1
+}
+
+// The keys of a profile. What it does not name is as usual. None: it is wrong. Old profiles may have F or F2 for another key of the panel, so the keys
+// of the list only count against those when the profile names them.
+fn keys_of(all: [file.Rebound]) -> [int]? {
+	let keys = usual()
+	let seen = array(len(keys), false)
+	for r in all {
+		let i = _at(r.id)
+		if r.context!=CONTROLS||i<0||seen[i]||r.control.device!=hands.KEYBOARD||r.control.index!=0||!may_have(r.control.code) { return none }
+		seen[i] = true
+		keys[i] = r.control.code
+	}
+	if !binds.differ(keys[0..4])||keys[4]==keys[5] { return none }
+	for i in 4..6 { if seen[i]&&contains(keys[1..4], keys[i]) { return none } }
+	return contains([binds.KEY_Z, binds.KEY_Y, binds.KEY_A, binds.KEY_F], keys[6]) ? none : keys
+}
+
+// False: the profile is wrong and nothing has changed.
+fn configure(p: Panel, all: [file.Rebound]) -> bool {
+	if let keys = keys_of(all) {
+		let f = _flow()
+		if !binds.apply(f, all) { return false }
+		p.f = f
+		p.keys = keys
+		cancel(p)
+		if len(p.commands)>0 { _hear_for(p, p.commands) }
+		return true
+	}
+	return false
+}
+
+// ---- what is said
+
+fn _wrong(c: Command, before: [Command]) -> str {
+	if c.id<0||c.id>4095 { return "voice command id must be 0..4095" }
+	if c.name==""||len(c.patterns)==0 { return "voice command needs a name and patterns" }
+	return any(before, b => b.id==c.id||b.name==c.name) ? "duplicate voice command "+c.name : ""
+}
+
+// The sentences of the panel, instead of those before.
+fn listen_for(p: Panel, commands: [Command]) -> bool! {
+	if len(commands)>64 { fail("Too many voice commands") }
+	let sentences: [str] = []
+	let of: [int] = []
+	for i in 0..len(commands) {
+		let why = _wrong(commands[i], commands[0..i])
+		if why!="" { fail(why) }
+		for pattern in commands[i].patterns {
+			let bad: [str] = []
+			push(sentences, voice_command.ready(pattern, bad))
+			push(of, i)
+			if len(bad)>0 { fail(bad[0]) }
+		}
+	}
+	p.sentences = sentences
+	p.of = of
+	_hear_for(p, commands)
+	return true
+}
+
+fn _action(id: int) -> str = $"Voice:{id}"
+
+fn _hear_for(p: Panel, commands: [Command]) {
+	let all: [file.Binding] = []
+	for c in commands {
+		let action = _action(c.id)
+		if !has(p.f.actions, action) { binds.def(p.f, [action], flow._AXIS_1D) }
+		push(all, binds.bind(0, action, names.control(hands_voice(), c.id, 0), [], [], true))
+	}
+	names.deactivate(p.f, _VOICE)
+	names.register(p.f, binds.context(_VOICE, all))
+	names.activate(p.f, _VOICE, 0)
+	p.commands = commands
+	p.voice = true
+}
+
+fn hands_voice() -> int = file._VOICE
+
+// What a person said, whole. No event if it is none of the sentences.
+fn heard(p: Panel, text: str) -> [Event] {
+	if !p.voice { return [] }
+	let found = voice_command.find(p.sentences, text)
+	if found.pattern<0 { return [] }
+	let c = p.commands[p.of[found.pattern]]
+	names.move(p.f, names.control(hands_voice(), c.id, 0), found.value)
+	let out: [Event] = []
+	for e in names.frame(p.f, 0.0) {
+		if e.phase!=flow._TRIGGERED||e.action!=_action(c.id) { continue }
+		let v = _event(VOICE, p.x, p.y)
+		v.amount = f64(e.v.x)
+		v.name = c.name
+		for i in 0..len(found.names) { v.slots[found.names[i]] = found.texts[i] }
+		push(out, v)
+	}
+	return out
+}
+
+// There is no microphone, or the person gave up: nothing happens later either.
+fn unheard(p: Panel) {
+	if p.voice { names.cancel_devices(p.f, [hands_voice()], 0) }
+	names.frame(p.f, 0.0)
+}
+
+// ---- what is done
+
+fn _event(kind: int, x, y: f64) -> Event = Event { kind, x, y, dx: 0.0, dy: 0.0, amount: 0.0, shift: false, name: "", slots: {} }
+
+// The panel is left: nothing is held, and a drag that was going on ends.
+fn cancel(p: Panel) -> [Event] {
+	let out: [Event] = []
+	if p.hand.dragging!=0 { push(out, _event(flat_hand.DRAG_CANCEL, p.x, p.y)) }
+	hands.away(p.h, p.f)
+	names.frame(p.f, 0.0)
+	p.hand = _idle()
+	p.known = false
+	p.pen = false
+	return out
+}
+
+fn _on(p: Panel, action: str) -> bool = binds.moves(names.value(p.f, action))
+
+fn _flag(p: Panel, action: str) -> int = _on(p, action) ? 1 : 0
+
+// What a press in a list does to what is chosen there.
+fn choice(p: Panel) -> str = _on(p, "Shift") ? (_on(p, "Command") ? "extend" : "range") : _on(p, "Command") ? "toggle" : "replace"
+
+// What is wrong with the samples, or "".
+fn wrong(samples: [Sample]) -> str {
+	if len(samples)>64 { return "Panel input batch limit" }
+	for s in samples {
+		let here = binds.bounded(s.x, 65536.0)&&binds.bounded(s.y, 65536.0)&&binds.bounded(s.wheel, 8192.0)
+		if s.buttons<0||s.buttons>7||!here||!(s.seconds>=0.0&&s.seconds<=1.0)||!binds.bounded(s.pressure, 1.0) { return "Invalid panel input sample" }
+	}
+	return ""
+}
+
+// `draws`: marks are drawn on it. `lists`: it is the list of objects.
+fn apply(p: Panel, samples: [Sample], draws, lists: bool) -> [Event]! {
+	let why = wrong(samples)
+	if why!="" { fail(why) }
+	let out: [Event] = []
+	for s in samples {
+		if s.cancel { for e in cancel(p) { push(out, e) } } else { _step(p, s, draws, lists, out) }
+	}
+	return out
+}
+
+fn _step(p: Panel, s: Sample, draws, lists: bool, out: [Event]) {
+	binds.hold(p.f, s.keys, s.buttons)
+	var dx = 0.0
+	var dy = 0.0
+	if s.pointer {
+		if p.known {
+			dx = s.x-p.x
+			dy = s.y-p.y
+		}
+		p.x = s.x
+		p.y = s.y
+		p.known = true
+		p.pen = s.pressure>=0.0
+		names.move(p.f, binds.axis(0), f32(dx))
+		names.move(p.f, binds.axis(1), f32(dy))
+		names.set(p.f, binds.axis(2), p.pen ? f32(s.pressure) : 0.0)
+	}
+	names.move(p.f, binds.wheel(), f32(s.wheel))
+	let done: {str: bool} = {}
+	var command = 0
+	for e in names.frame(p.f, f32(s.seconds)) {
+		if e.phase!=flow._TRIGGERED { continue }
+		done[e.action] = true
+		if lists { command = _command(e.action, command) }
+	}
+	let fired: fn(str) -> int = action => has(done, action) ? 1 : 0
+	let motion = names.value(p.f, "PointerMotion")
+	let pan = _on(p, "Pan") ? names.value(p.f, "Pan") : flow._none()
+	let zoom = _on(p, "Zoom") ? names.value(p.f, "Zoom").x : 0.0
+	let shift = _on(p, "Shift")
+	let sample = flat_hand.FlatSample {
+		x: p.x, y: p.y, motion_x: motion.x, motion_y: motion.y, pan_x: pan.x, pan_y: pan.y, zoom: zoom, pressure: names.value(p.f, "Pressure").x,
+		left: _flag(p, "Primary"), middle: _flag(p, "Middle"), right: _flag(p, "Secondary"), pointer: s.pointer ? 1 : 0,
+		moved: s.pointer&&s.buttons==0&&(dx!=0.0||dy!=0.0) ? 1 : 0, pen: p.pen ? 1 : 0, draws: draws ? 1 : 0, lists: lists ? 1 : 0,
+		rotates: fired("Rotate"), deletes: fired("Delete"), cancels: fired("Cancel"), right_ends: fired("SecondaryRelease"),
+		undoes: fired("Undo"), redoes: fired("Redo"), command: command
+	}
+	let step = flat_hand._step(p.hand, sample)
+	p.hand = step.hand
+	for e in step.events {
+		let mine = Event { kind: e.kind, x: e.x, y: e.y, dx: e.dx, dy: e.dy, amount: e.amount, shift, name: "", slots: {} }
+		let last = len(out)-1
+		if e.kind==flat_hand.HOVER&&last>=0&&out[last].kind==flat_hand.HOVER { out[last] = mine } else { push(out, mine) }
+	}
+}
+
+fn _command(action: str, other: int) -> int {
+	return match action {
+		"HierarchyRename" => flat_hand.RENAME
+		"HierarchyFocus" => flat_hand.FOCUS
+		"HierarchyDuplicate" => flat_hand.DUPLICATE
+		_ => other
+	}
+}
+
+test "a drag, a key and a sentence" {
+	let p = panel()
+	let a = still()
+	a.pointer = true
+	a.buttons = 1
+	let b = still()
+	b.pointer = true
+	b.buttons = 1
+	b.x = 9.0
+	let r = still()
+	r.keys[binds.KEY_R] = true
+	let kinds = map(apply(p, [a, b, still(), r], false, false)?, e => kind_name(e.kind))
+	assert join(kinds, " ")=="dragStart drag dragEnd rotate"
+	assert configure(p, [file.Rebound { context: CONTROLS, id: 101, control: binds.key(9) }])&&len(apply(p, [r], false, false)?)==0
+	assert listen_for(p, [Command { id: 7, name: "turn", patterns: ["turn {n:number}"] }])?
+	let said = heard(p, "Turn five")
+	assert len(said)==1&&said[0].amount==5.0&&said[0].slots["n"]=="5"&&len(heard(p, "go"))==0
+}

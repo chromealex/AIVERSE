@@ -1,0 +1,198 @@
+// The kind "neural" of capture_eye.fdg (engine/animation/capture/NeuralPoseEstimator.h): a network for the points of one person, run by neural_session.fdg on the
+// processor or the GPU. The file of the network is the project's own. It looks at the whole picture first, then where the person was in the picture before, and
+// at the whole picture again when the person is lost. Settings and shapes are in capture_net.fdg, pictures and what comes out in capture_picture.fdg.
+// GPU-TWIN: exempt — order of the steps; the network and the picture have their own kernels.
+// SIMD: exempt — order of the steps.
+use capture_eye as eye
+use capture_file as file
+use capture_net as net
+use capture_picture as picture
+use capture_trial as trial
+use neural_model
+use neural_onnx
+use neural_plan
+use neural_session as session
+
+struct Settings {
+	model: str // path of an ONNX file
+	set: file.PointSet
+	decoder: int // net.LINES or net.MAPS
+	input: picture.Net // a width or height of 0: that of the network
+	ratio: f32 // of net.LINES: columns for each pixel
+	more: f32 // how much larger than the person the part of the picture is
+	least: f32 // how sure a point has to be to count
+	fewest: int // so many points are a person
+	follows: bool
+	runs: int // net.CPU, GPU or EITHER
+	device: session.Device?
+}
+
+fn settings() -> Settings {
+	let input = picture.Net { wide: 192, high: 256, mean: [123.675, 116.28, 103.53], spread: [58.395, 57.12, 57.375], blue_first: false }
+	return Settings { model: "", set: file.point_sets()[1], decoder: net.LINES, input, ratio: 2.0, more: 1.25, least: 0.3, fewest: 6, follows: true, runs: net.CPU, device: none }
+}
+
+// Settings as words, by capture_net.read: model, preset, set, decoder, input_width, input_height, simcc_ratio, padding, min_score, track, bgr, mean, std, backend.
+fn read(options: {str: str}, s: Settings) -> Settings! {
+	let sets = file.point_sets()
+	let names = keys(options)
+	let was = net.Wishes { model: s.model, set: s.set.id, decoder: s.decoder, width: s.input.wide, height: s.input.high, runs: s.runs, ratio: s.ratio, padding: s.more, least: s.least,
+		follows: s.follows, bgr: s.input.blue_first, mean: s.input.mean, spread: s.input.spread }
+	let w = net.read(names, map(names, n => options[n]), map(sets, x => x.id), was)?
+	s.model = w.model
+	for x in sets { if x.id==w.set&&w.set!=s.set.id { s.set = x } }
+	s.decoder = w.decoder
+	s.input = picture.Net { wide: w.width, high: w.height, mean: w.mean, spread: w.spread, blue_first: w.bgr }
+	s.ratio = w.ratio
+	s.more = w.padding
+	s.least = w.least
+	s.follows = w.follows
+	s.runs = w.runs
+	return s
+}
+
+struct _Net {
+	s: Settings
+	run: session.Session
+	input, first, second: str // names of what goes in and comes out; for maps both are the same
+	points, wide, high: int // how many points, and the size of what tells their places
+}
+
+fn open(m: neural_model.Model, s: Settings) -> eye.Eye! {
+	if len(m.inputs)==0 { fail("pose model has no input") }
+	let size = net.size(m.inputs[0].shape, s.input.wide, s.input.high)?
+	s.input.wide = size[0]
+	s.input.high = size[1]
+	let o = session.options()
+	o.backend = s.runs==net.GPU ? session.GPU : s.runs==net.EITHER ? session.AUTO : session.CPU
+	o.device = s.device
+	let shape: [long] = [1, 3, s.input.high, s.input.wide]
+	o.shapes = [neural_plan.Given { name: m.inputs[0].name, shape }]
+	let run = _session(m, o)?
+	let names = map(m.outputs, p => p.name)
+	let used = net.outputs(s.decoder, names)?
+	let first = names[used[0]]
+	let second = names[used[1]]
+	let to = net.layout(s.decoder, session.output_shape(run, first)??[], session.output_shape(run, second)??[], s.set.id, s.set.points)?
+	let n = _Net { s, run, input: m.inputs[0].name, first, second, points: to[0], wide: to[1], high: to[2] }
+	let look: fn(eye.Eye, eye.View) -> eye.Seen! = (e, v) => _look(n, e, v)
+	return eye.Eye { kind: "neural", set: s.set, next: [0.0, 0.0, 0.0, 0.0], look }
+}
+
+fn _session(m: neural_model.Model, o: session.Options) -> session.Session! {
+	if let s = session.open(m, o) { return s } else e { fail("pose model: "+e) }
+}
+
+// The kind for capture_eye.add. Without a device all of its networks run on the processor.
+fn kind(device: session.Device?) -> eye.Kind {
+	let make: fn({str: str}) -> eye.Eye! = options => _made(options, device)
+	return eye.Kind { name: "neural", about: "on-device keypoint network (ONNX through SYNAPSE): RTMPose / RTMW SimCC, ViTPose / HRNet heatmaps", open: make }
+}
+
+fn _made(options: {str: str}, device: session.Device?) -> eye.Eye! {
+	let s = read(options, settings())?
+	s.device = device
+	if let m = neural_onnx.load(s.model) { return open(m, s) } else e { fail("pose model: "+e) }
+}
+
+// The part of the picture that holds all of it.
+fn whole(v: eye.View, n: picture.Net) -> [f32] {
+	let wide = f32(eye.wide(v))
+	let high = f32(eye.high(v))
+	let to: [f32] = [0.5*wide-0.5, 0.5*high-0.5, wide, high]
+	picture.fit(to, f32(n.wide)/f32(n.high), 1.0)
+	return to
+}
+
+fn _look(n: _Net, e: eye.Eye, v: eye.View) -> eye.Seen! {
+	let s = n.s
+	let p = v.p
+	if len(p.pixels)==0||p.wide<=0||p.high<=0 { fail("empty picture") }
+	let shape = f32(s.input.wide)/f32(s.input.high)
+	let part = s.follows&&e.next[2]>0.0&&e.next[3]>0.0 ? copy(e.next) : whole(v, s.input)
+	let numbers: [f32] = array(3*s.input.wide*s.input.high, 0.0)
+	picture.crop(p, picture.Part { x: part[0], y: part[1], wide: part[2], high: part[3] }, s.input, numbers)
+	session.give(n.run, n.input, numbers)
+	if let _ = session.run(n.run) {} else e { fail("pose model run: "+e) }
+	let found: [f32] = array(3*n.points, 0.0)
+	let first = session.taken(n.run, n.first)
+	if s.decoder==net.LINES { picture.from_lines(first, session.taken(n.run, n.second), n.points, n.wide, n.high, s.ratio, found) } else {
+		picture.from_maps(first, n.points, n.high, n.wide, s.input.wide, s.input.high, found)
+	}
+	let points: [f32] = array(3*n.points, 0.0)
+	let sure: [f32] = array(n.points, 0.0)
+	let many = net.places(found, part, s.input.wide, s.input.high, s.least, points, sure)
+	let person = many>=min(s.fewest, n.points)
+	if s.follows {
+		eye.forget(e)
+		if person { picture.around(points, sure, s.least, s.fewest, shape, s.more, e.next) }
+	}
+	let out = eye.nobody()
+	out.part = part
+	if !person { return out }
+	out.person = true
+	out.points = points
+	out.sure = sure
+	if s.set.id=="wholebody133"&&n.points>=133 {
+		out.face = points[3*23..3*91]
+		out.hands = array(2*file.HAND, 0.0)
+		for side in 0..2 {
+			for k in 0..file.HAND_POINTS {
+				let i = file.HANDS_FROM+side*file.HAND_POINTS+k
+				for x in 0..3 { out.hands[side*file.HAND+3*k+x] = points[3*i+x] }
+				out.hands[side*file.HAND+3*file.HAND_POINTS+k] = sure[i]
+			}
+		}
+	}
+	return out
+}
+
+// ---- tests
+
+// An eye for a network of the trial, with settings that suit it.
+fn trial_eye(d: trial.Dice, k: int) -> eye.Eye! {
+	let maps = k%3==2
+	let set = k%4==3 ? 3 : 1
+	let points = file.point_sets()[set].points
+	let s = settings()
+	s.set = file.point_sets()[set]
+	s.decoder = maps ? net.MAPS : net.LINES
+	s.input = picture.Net { wide: 0, high: 0, mean: [0.0, 2.0, 4.0], spread: [255.0, 250.0, 240.0], blue_first: k%5==4 }
+	s.ratio = 1.0
+	s.more = 1.0+trial.part(d)
+	s.least = maps ? 0.05 : 0.3
+	s.fewest = 4+trial.pick(d, 4)
+	s.follows = k%5!=1
+	return open(trial.network(points, maps, 48, 64), s)
+}
+
+test "the same as before" {
+	let d = trial.dice(5)
+	for k in 0..12 {
+		let e = trial_eye(d, k)?
+		for i in 0..6 {
+			let turn = 90*trial.pick(d, 4)
+			let v = trial.view(d, i, turn)
+			trial.add_seen(d, eye.see(e, v)?)
+			trial.add_all(d, e.next)
+			if i==4 { eye.forget(e) }
+		}
+		if let _ = eye.see(e, eye.View { p: picture.Picture { pixels: [], wide: 0, high: 0, turn: 0 }, at: 0 }) { assert false } else e { trial.add_text(d, e) }
+	}
+	let s = settings()
+	s.set = file.point_sets()[3]
+	for maps in [false, true] {
+		if let _ = open(trial.network(17, maps, 48, 64), s) { assert false } else e { trial.add_text(d, e) }
+	}
+	s.decoder = net.MAPS
+	for m in [trial.network(17, false, 48, 64), trial.network(17, true, 48, 64)] {
+		if let _ = open(m, s) { assert false } else e { trial.add_text(d, e) }
+	}
+	let all = [kind(none)]
+	let path = "../../tests/neural/fixtures/"
+	for o in [{"model": "nothing.onnx"}, {"preset": "rtmpose-coco17"}, {"preset": "x"}, {"model": path+"cnn_pose.onnx", "preset": "vitpose-coco17"}, {"model": path+"cnn_pose.onnx", "min_score": "0.1"},
+		{"model": path+"image_ops.onnx", "backend": "gpu"}, {"model": path+"mlp_policy.onnx"}] {
+		if let e = eye.open(all, "neural", o) { trial.add_seen(d, eye.see(e, trial.view(d, 0, 0))?) } else e { trial.add_text(d, e) }
+	}
+	assert $"{d.sum}"=="3337247654050912472"
+}

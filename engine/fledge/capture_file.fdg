@@ -333,6 +333,11 @@ fn read(d: doc.Doc, names: [str], w: Wish) -> Track! {
 	return t
 }
 
+// Hands as they stand in a picture whose rows go down, turned to go up, and back.
+fn flip_hands(hands: [f32], at, high: int) {
+	for side in 0..2 { for k in 0..HAND_POINTS { hands[at+side*HAND+3*k+1] = f32(high)-hands[at+side*HAND+3*k+1] } }
+}
+
 fn _names(names: [str]) -> jt.Tree = jt.list(map(names, s => jt.text(s)))
 
 fn write(t: Track, names: [str]) -> str {
