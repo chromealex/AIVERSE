@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/gather_llm_strategy.fdg",
+    "tests/fledge/modules/gather_llm_strategy_test.fdg",
+    "docs/agent-handoffs/fledge-sim-gather-llm-strategy.md",
     "engine/fledge/game/gather_creativity.fdg",
     "tests/fledge/modules/gather_creativity_test.fdg",
     "docs/agent-handoffs/fledge-sim-gather-creativity.md",

@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Gather Lab strategy advice](../agent-handoffs/fledge-sim-gather-llm-strategy.md) | `game/gather_llm_strategy.fdg` over the shared request bridge | `CommunityLlmStrategy.h`, pending the host switch |
 | [Gather Lab creative plans](../agent-handoffs/fledge-sim-gather-creativity.md) | `game/gather_creativity.fdg` over `plans.fdg` | `CommunityCreativity.h` and the plan history in `BehaviorCreativityEcs.h`, pending the host switch |
 | [Gather Lab worker trials](../agent-handoffs/fledge-sim-gather-evolution.md) | `game/gather_evolution.fdg` over `strategies.fdg` | `CommunityEvolution.h` and the trial and population archives of `BehaviorEvolutionEcs.h`, pending the host switch |
 | [HeroDuel ECS and rollback](../agent-handoffs/fledge-sim-battle-duel.md) | `game/battle_duel.fdg` over `hero_duel.fdg` | `apps/battle/HeroDuel.h` and HeroDuelGame of `BattleLoad.cpp`, pending the battle host switch |
