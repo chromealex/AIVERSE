@@ -38,6 +38,7 @@ struct Validator { name: str, check: fn() -> str } // what is wrong with the sta
 
 struct Registry {
 	all: [Schema]
+	world_parts: {str: bool}
 	validators: [Validator]
 	sealed: bool
 }
@@ -46,7 +47,7 @@ struct Registry {
 struct Chunk { id: str, kind: int, version: long, bytes: [u8] }
 struct Loaded { chunks: [Chunk], migrated: bool }
 
-fn registry() -> Registry = Registry { all: [], validators: [], sealed: false }
+fn registry() -> Registry = Registry { all: [], world_parts: {}, validators: [], sealed: false }
 fn new_loaded() -> Loaded = Loaded { chunks: [], migrated: false }
 
 fn _is_id(s: str) -> bool {
@@ -174,6 +175,7 @@ fn resource[T](r: Registry, id: str, version: long, now: fn() -> T?, set: fn(T?)
 
 // A part of a save that a module writes which stands on ecs_world.fdg. `kind`: COMPONENT, or RESOURCE if there is one of it for the whole match.
 fn part(r: Registry, p: world_saves.Part, kind: int) {
+	r.world_parts[p.name] = true
 	_insert(r, Schema {
 		id: p.name, kind: kind, version: p.version, write: a => _write_part(a, p), read: a => _read_part(a, p), older: [], value: e => Reading { found: Found.Failed, bytes: [] }
 		put: (e, b) => "only its module changes this component"

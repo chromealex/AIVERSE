@@ -546,3 +546,9 @@ Compare request labels, session reset, CLI errors and replay checksums.
 ### Project-specific Fledge installers
 
 Select a compiled project_native.fdg from the native source directory for headless. Keep the default installer generic and the planet demo gravity policy local to the example.
+
+### Match rewind with world systems
+
+Keep schemas supplied by world systems alongside project state in match snapshots.
+Exercise ordinary and shared rewind on a map with heat, soft ground and weather,
+then compare the continued save with the uninterrupted run.

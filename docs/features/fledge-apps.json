@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/persistent_ecs.fdg",
+    "tests/fledge/modules/world_moment_test.fdg",
+    "docs/agent-handoffs/fledge-apps-world-moment.md",
     "engine/fledge/project_native.fdg",
     "examples/native/world_processes/planet-demo/native/project_native.fdg",
     "tests/fledge/modules/project_native_test.fdg",
