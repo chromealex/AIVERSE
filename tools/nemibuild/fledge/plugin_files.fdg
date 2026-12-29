@@ -1,0 +1,255 @@
+// The native plugins of a game in a build: finds their folders, copies what the target needs of them and writes plugins.cmake,
+// plugin-notices.txt and the tags of the page. What their plugin.json (docs/plugins.md) means is in build_plugins.fdg.
+use build_plugins as native
+use fs
+use game_data as data
+use globs
+use plugin_text
+use process
+use toolchains as chains
+
+struct Set {
+	m: chains.Machine
+	say: fn(str)
+	project: str
+	wishes: native.Wishes
+	build: native.Build // those that have something for the platform
+	dirs, hints: [str] // of each: its folder, where to get its SDK
+	notes: [str] // what was taken and what not, for the log
+}
+
+fn _none() -> native.Wishes {
+	return native.Wishes { voice: false, camera: false, voice_reason: "", camera_reason: "", mocks: false, names: [] }
+}
+
+fn _in(s: Set, dir, parts: str) -> str = chains.inside(s.m, dir, parts)
+
+fn _text(path: str) -> str {
+	if let i = fs.info(path) { return fs.read(path, 0, i.size)??"" }
+	return ""
+}
+
+fn _make(s: Set, path, text: str) -> ! {
+	fs.make_dir(chains.folder(s.m, path))?
+	fs.write(path, text)?
+}
+
+fn _copy(s: Set, from, to: str) -> ! {
+	fs.make_dir(chains.folder(s.m, to))?
+	fs.copy(from, to)?
+}
+
+// The mistakes in the settings that the last step found.
+fn _warn(s: Set) {
+	for x in s.build.warnings { s.say("    [plugins] "+x) }
+	s.build.warnings = []
+}
+
+// A set for no platform at all.
+fn nobody(m: chains.Machine, say: fn(str)) -> Set {
+	let build = native.Build { platform: "", plugins: [], env: {}, warnings: [] }
+	return Set { m: m, say: say, project: "", wishes: _none(), build: build, dirs: [], hints: [], notes: [] }
+}
+
+// `game`: the text of game.json; that and plugin.json may have comments. `only`: names with commas between them instead of those in it.
+// A plugin of the game goes before one of the engine with the same name.
+fn load(m: chains.Machine, say: fn(str), engine, project, game, platform, only: str) -> Set! {
+	let doc = data.parse(plugin_text.bare(game))??data.new_object()
+	let s = nobody(m, say)
+	s.project = project
+	s.wishes = native.wishes(doc, only)
+	s.build.platform = platform
+	for name in s.wishes.names {
+		var dir = ""
+		for base in [engine, project] {
+			let here = _in(s, base, "plugins/"+name)
+			if fs.exists(_in(s, here, "plugin.json")) { dir = here }
+		}
+		if dir=="" {
+			push(s.notes, name+": plugin.json not found in plugins/ — skipped")
+			continue
+		}
+		let manifest = match data.parse(plugin_text.bare(_text(_in(s, dir, "plugin.json")))) {
+			ok(x) => x
+			err(e) => {
+				push(s.notes, name+": plugin.json: "+str(e)+" — skipped")
+				continue
+			}
+		}
+		if !native.has_part(manifest, platform) {
+			push(s.notes, name+": no "+platform+" part — not included")
+			continue
+		}
+		let own = native.for_platform(data.member(data.member(doc, "plugins"), name), platform)
+		let settings = own.kind==data.NOTHING ? data.new_object() : own
+		for variable in native.wanted_env(manifest, settings) {
+			let value = process.env(variable)??""
+			if value!="" { s.build.env[variable] = value }
+		}
+		push(s.build.plugins, native.Plugin { name: name, manifest: manifest, settings: settings })
+		push(s.dirs, dir)
+		push(s.hints, data.text_in(manifest, "sdkHint", ""))
+		push(s.notes, name+" ("+dir+")")
+	}
+	return s
+}
+
+// ---- files
+
+// CMake takes / everywhere.
+fn _plain(s: Set, path: str) -> str = s.m.mark=="\\" ? replace(path, "\\", "/") : path
+
+// The files of an SDK that is installed on this computer: said here if they are not there, and not by the compiler.
+fn _installed(s: Set, i: int, what: str) -> [str]! {
+	let p = s.build.plugins[i]
+	let out: [str] = []
+	for path in native.files_of(s.build, p, what) {
+		if contains(path, "$"+"{")||!fs.exists(path) {
+			_warn(s)
+			fail("плагин "+p.name+": не найден "+path+(s.hints[i]=="" ? "" : "\n    "+s.hints[i]))
+		}
+		push(out, _plain(s, path))
+	}
+	_warn(s)
+	return out
+}
+
+// Files below the folder of a plugin that fit "src/*.cpp": any * in the name, none before it. They come as they stand below it.
+fn _fitting(s: Set, i: int, pattern: str) -> [str] {
+	let name = chains.last_part(s.m, pattern)
+	if !contains(name, "*") { return fs.exists(_in(s, s.dirs[i], pattern)) ? [pattern] : [] }
+	let before = slice(pattern, 0, len(pattern)-len(name))
+	let dir = _in(s, s.dirs[i], before)
+	let found = filter(fs.list(dir)??[], x => globs.matches(name, x)&&!fs.is_dir(chains.inside(s.m, dir, x)))
+	return map(found, x => before+x)
+}
+
+// Copies a file of a plugin below `to`; gives where it is there.
+fn _taken(s: Set, i: int, file, to: str) -> str! {
+	let place = "plugins/"+s.build.plugins[i].name+"/"+file
+	_copy(s, _in(s, s.dirs[i], file), _in(s, to, place))?
+	return _plain(s, place)
+}
+
+// ---- notices
+
+fn _is_blank(s: str) -> bool {
+	for c in s { if c!=' '&&c!='\t'&&c!='\r'&&c!='\n' { return false } }
+	return true
+}
+
+// The licenses of what the plugins load, in one file; it is written without any too, as a build before may have had some.
+fn write_notices(s: Set, dir: str) -> str! {
+	var all = ""
+	for i in 0..len(s.build.plugins) {
+		let p = s.build.plugins[i]
+		let named = native.notices(s.build, p)?
+		_warn(s)
+		let files = map(named.own, x => _in(s, s.dirs[i], x))
+		for x in named.game { push(files, _in(s, s.project, x)) }
+		for file in files {
+			let text = _text(file)
+			if _is_blank(text) { fail("Missing or empty plugin notice: "+file) }
+			all += "\n=== "+p.name+" ("+s.build.platform+") / "+chains.last_part(s.m, file)+" ===\n"+text+"\n"
+		}
+	}
+	let out = _in(s, dir, "plugin-notices.txt")
+	_make(s, out, all=="" ? "No additional SDK notices for the selected plugins.\n" : all)?
+	return out
+}
+
+// ---- the targets
+
+fn _is_header(name: str) -> bool = any([".h", ".hpp", ".inc"], x => ends_with(name, x)&&len(name)>len(x))
+
+// Copies the sources and writes plugins.cmake; gives its path. It is there without plugins too, so that those of a build before are gone.
+fn write_cmake(s: Set, dir: str) -> str! {
+	let sources: [str] = []
+	let includes: [str] = []
+	let libraries: [str] = []
+	let runtime: [str] = []
+	for i in 0..len(s.build.plugins) {
+		for x in _installed(s, i, "includeDirs")? { push(includes, x) }
+		for x in _installed(s, i, "libraries")? { push(libraries, x) }
+		for x in _installed(s, i, "runtime")? { push(runtime, x) }
+		let folders: {str: bool} = {}
+		for pattern in native.files_of(s.build, s.build.plugins[i], "sources") {
+			for file in _fitting(s, i, pattern) {
+				push(sources, _taken(s, i, file, dir)?)
+				folders[slice(file, 0, len(file)-len(chains.last_part(s.m, file)))] = true
+			}
+		}
+		// The headers beside them are included, not compiled.
+		for folder in keys(folders) {
+			for name in fs.list(_in(s, s.dirs[i], folder))??[] {
+				if _is_header(name)&&!fs.is_dir(_in(s, s.dirs[i], folder+name)) { let _ = _taken(s, i, folder+name, dir)? }
+			}
+		}
+	}
+	let text = native.cmake(s.build, s.wishes, sources, includes, libraries, runtime)
+	_warn(s)
+	let _ = write_notices(s, dir)?
+	let out = _in(s, dir, "plugins.cmake")
+	_make(s, out, text)?
+	return out
+}
+
+// What a program for a computer loads goes next to it.
+fn copy_runtime(s: Set, dir: str) -> ! {
+	for i in 0..len(s.build.plugins) {
+		for file in _installed(s, i, "runtime")? { _copy(s, file, _in(s, dir, chains.last_part(s.m, file)))? }
+	}
+}
+
+// The marks of the template for Gradle and what stands for them: name, text, name, text.
+fn android_texts(s: Set) -> [str] {
+	let made = native.android(s.build, s.wishes)
+	_warn(s)
+	let names = ["DEPENDENCIES", "REPOSITORIES", "MANIFEST_ROOT", "MANIFEST_APPLICATION", "MANIFEST_ACTIVITY"]
+	let out: [str] = []
+	for i in 0..len(names) {
+		push(out, "@PLUGIN_"+names[i]+"@")
+		push(out, made[i])
+	}
+	return out
+}
+
+fn copy_java(s: Set, to: str) -> ! {
+	for i in 0..len(s.build.plugins) {
+		let named = native.files_of(s.build, s.build.plugins[i], "java")[0]
+		let from = _in(s, s.dirs[i], named)
+		if named!=""&&fs.exists(from) { fs.copy(from, to)? }
+	}
+}
+
+// "" if no plugin needs CocoaPods.
+fn podfile(s: Set, version: str) -> str {
+	let out = native.podfile(s.build, version)
+	_warn(s)
+	return out
+}
+
+// Copies the scripts next to the page and names them in it.
+fn install_web(s: Set, dir: str) -> ! {
+	let files: [str] = []
+	let counts: [int] = []
+	for i in 0..len(s.build.plugins) {
+		let before = len(files)
+		for pattern in native.files_of(s.build, s.build.plugins[i], "js") {
+			for file in _fitting(s, i, pattern) {
+				let place = "plugins/"+s.build.plugins[i].name+"/"+chains.last_part(s.m, file)
+				_copy(s, _in(s, s.dirs[i], file), _in(s, dir, place))?
+				push(files, place)
+			}
+		}
+		push(counts, len(files)-before)
+	}
+	let tags = native.web_tags(s.build, files, counts)
+	_warn(s)
+	let page = _in(s, dir, "index.html")
+	if let text = native.with_tags(_text(page), tags) {
+		_make(s, page, text)?
+	} else if tags!="" {
+		s.say("    [plugins] index.html has no aiverse-plugin-scripts marker: web plugins not inserted")
+	}
+}

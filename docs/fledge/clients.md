@@ -19,6 +19,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 | The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look; how people and machines limp, fall and walk, their bodies for the physics, shots, grenades, blood and pieces, the weapons in the hands; bodies cut into zones, wounds in the skin, what breaks, the light of the yard | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h`, `Called.h` and `JointMoves.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h`, `SofArena*.h`, `VividEnemyPose.h`, `VividWoundMeshBrush.h` and in the headers that now call it |
 | The small web demos: the pictures of 11 scenes of `mechanics520` and of nine other demos as lists of solids, their round shapes and paved place, the ground with its hills and colours | `demos/shared/fledge/*.fdg`, drawn by `demos/shared/{Shapes,ShapeView,Stage}.h` | The drawing code of `demos/mechanics520/*.cpp` and of the `View.cpp` of each demo, the shapes in `ShapeView.h`, the ground in `Stage.h` |
+| The examples of breaking things: two buildings in parts with their joints, a car, a stone gate, what the player shoots at, the picture around them | `examples/destruction/fledge/*.fdg`, called by `building_demo.cpp` and `gate_demo.cpp` | The same in these two programs |
 
 ## View scripts
 
@@ -243,3 +244,16 @@ numbers for each, as `demo::Piece` lies in memory. `hills.fdg` makes the ground,
 | The ground, once at the start, milliseconds | 24.8 to 25.4 (102 to 129 with the noise of the package) | 23.7 to 31.8 |
 
 Still C++: the simulations, texts and controls of the demos, and what puts lists into the renderer.
+
+## The examples of breaking things
+
+A library of their own, `nemi_wreck_fdg` (`examples/destruction/fledge`, target `nemi_wreck_fledge`). `tower.fdg` has the buildings, `joints.fdg`
+which parts hold on to each other and what a joint bears, `car.fdg`, `gate.fdg`, `aim.fdg` the player, `picture.fdg` the rest of the picture.
+`Rows.h` turns lists into rows and back.
+
+- Four runs of the building with and without `--layout`: the same checksum and the same `--export` file, byte for byte, with up to 13 550
+  pieces. 150 pictures of it and 60 of the gate are the same to the pixel. The start takes as long as before (1.41 to 1.51 s, 1.42 to 1.60 s).
+- `fledge_wreck` checks a sum for every list.
+
+Still C++: solids cut by planes and load paths come from the engine (`engine/destruction`), the run itself, `--export`, and the check of a
+frame without some parts (`NEMI_SHATTER_ANALYZE`).

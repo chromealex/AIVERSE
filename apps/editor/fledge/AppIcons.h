@@ -1,9 +1,13 @@
 #pragma once
-// Icons of a game: settings, drawing, files of each platform, previews. Written in Fledge (app_icons.fdg), for tools/branding.
+// Icons and launch screens of a game, for tools/branding and Studio: drawing, what is wrong, previews. Written in Fledge (app_icons.fdg,
+// icon_set.fdg, launch_look.fdg); the files of a build are made by brand_files.fdg of tools/nemibuild. A mistake in the settings of
+// game.json throws std::runtime_error.
 #include "Pictures.h"
 
+#include <string>
+
 namespace nemi {
-struct JsonRows;
+class Json;
 }
 
 namespace nemi::fledge {
@@ -13,39 +17,34 @@ struct AppIconLook {
     Paint paint;
     bool hasPaint, opaque, circle;
 };
-
-// Nine looks (the constants of app_icons.fdg have their order) and that of the layers of Android; thirteen pictures.
-struct AppIcons {
-    std::vector<AppIconLook> looks;
-    std::vector<std::string> images;
-};
-AppIcons appIcons(const JsonRows& game); // throws what is wrong in game.json
-
 std::vector<uint8_t> drawnIcon(Pixels from, int size, const AppIconLook& look);
 
-struct IconFile {
-    std::string file;
-    int what, look, size; // `what`: 0 an icon, 1 the foreground, 2 the background, 3 the picture in one colour, 4 the layers together
+// A picture that wantedIcons named, or why it could not be read.
+struct IconSource {
+    Pixels from;
+    std::string fault;
 };
-std::vector<IconFile> iconFiles(std::string_view platform, std::string_view program, bool back, bool single);
-std::vector<IconFile> iconParts(std::string_view platform); // those within its .ico or .icns
+// The pictures that the icons of a game are drawn from. `usual` is the one for all icons if the game names none, or "".
+std::vector<std::string> wantedIcons(const Json& game, const std::string& usual);
+// The picture for all icons ("" for that of the engine) and then what is wrong.
+std::vector<std::string> checkedIcons(const Json& game, const std::string& usual, std::span<const IconSource> sources);
 
-// A text among the files; app_icons.fdg has the functions and what they take.
-std::string iconText(std::string_view what, const std::vector<std::string>& words = {}, Paint paint = {}, bool back = false, bool single = false);
-
-struct IconUse {
-    std::string path, key;
+struct DrawnIcon {
+    std::string label;
+    int w, h;
+    std::vector<uint8_t> px;
 };
-std::vector<IconUse> iconUses(const std::vector<std::string>& images);
-std::vector<std::string> iconIssues(const IconUse& use, int w, int h);
+// The icons that a build for the platform ("iOS", "Android" ...) has, at their size; without a platform one picture with all of them.
+std::vector<DrawnIcon> shownIcons(const Json& game, const std::string& usual, std::span<const IconSource> sources, const std::string& platform,
+                                  std::vector<std::string>& warnings);
 
-struct ShownIcon {
-    std::string platform, label;
-    int what, look, size;
-    int mask, corner; // -1: no mask; ten thousandths of the size
+// The screen that the system shows before the engine draws.
+struct LaunchLook {
+    bool on = false;
+    std::string image, colour; // the colour as #rrggbb
 };
-std::vector<ShownIcon> shownIcons();
-// All of them with their labels, without the pictures: `places` gets the size of the sheet, then x and y of each.
-std::vector<uint8_t> iconSheet(const std::vector<std::string>& labels, std::span<const int32_t> sizes, std::vector<int32_t>& places);
+LaunchLook launchLook(const Json& game);
+// Pictures that a game needs at its start, for the first part of a split pack.
+std::vector<std::string> firstPictures(const Json& game);
 
 } // namespace nemi::fledge

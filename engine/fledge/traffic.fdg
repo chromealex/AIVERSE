@@ -213,7 +213,7 @@ struct Driver[T] {
 	steer, throttle, brake, near: T
 }
 
-fn _wrap[T: real.Real](turns: T) -> T {
+fn wrap[T: real.Real](turns: T) -> T {
 	let r = real.steps(turns)%65536
 	return real.from_steps(turns, r>32768 ? r-65536 : r<=-32768 ? r+65536 : r)
 }
@@ -229,7 +229,7 @@ fn drive[T: real.Real](out: [T], how: Driver[T], yaw, speed: T, from, to: real.F
 	out[2] = zero
 	let d = real.less(to, from)
 	if zero<real.dot(d, d) {
-		let off = _wrap(real.bearing(d.x, d.y)-yaw)
+		let off = wrap(real.bearing(d.x, d.y)-yaw)
 		out[0] = real.within(off*how.steer, real.minus(one), one)
 		// Slow down before it goes round for a place beside or behind it.
 		let angle = real.size(off)

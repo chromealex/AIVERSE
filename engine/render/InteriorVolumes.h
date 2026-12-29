@@ -19,8 +19,6 @@
 #pragma once
 #include "Math3D.h"
 #include "../data/Json.h"
-#include <algorithm>
-#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -41,17 +39,8 @@ constexpr int kMaxInteriorVolumes = 12;
 
 namespace interior_volume {
 
-inline std::string validate(const InteriorVolume& v) {
-    for(float c : {v.center.x, v.center.y, v.center.z, v.halfSize.x, v.halfSize.y, v.halfSize.z, v.yawRadians, v.portal.x, v.portal.y,
-                   v.portal.z, v.skyVisibility, v.blend, v.portalRadius, v.fill})
-        if(!std::isfinite(c)) return "interior volume: non-finite value";
-    if(!(v.halfSize.x > 0 && v.halfSize.y > 0 && v.halfSize.z > 0)) return "interior volume: halfSize must be positive";
-    if(v.skyVisibility < 0 || v.skyVisibility > 1) return "interior volume: skyVisibility must be 0..1";
-    if(v.fill < 0 || v.fill > 16) return "interior volume: fill must be 0..16";
-    if(v.blend < 0.01f || v.blend > 10) return "interior volume: blend must be 0.01..10 m";
-    if(v.portalRadius < 0 || v.portalRadius > 100) return "interior volume: portal radius must be 0..100 m";
-    return {};
-}
+// The rest is in Fledge: engine/fledge/lamp_frame.fdg, called by engine/render/fledge/InteriorVolumes.cpp.
+std::string validate(const InteriorVolume& v);
 
 inline std::vector<InteriorVolume> parse(const Json& list) {
     std::vector<InteriorVolume> out;
@@ -81,46 +70,11 @@ inline std::vector<InteriorVolume> parse(const Json& list) {
 }
 
 // CPU twin of the shader's interiorSky (tests, tools).
-inline float skyVisibility(const std::vector<InteriorVolume>& volumes, float3 p, float3 n) {
-    auto smooth = [](float e0, float e1, float x) { const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f); return t * t * (3 - 2 * t); };
-    float vis = 1;
-    for(size_t i = 0; i < volumes.size() && i < size_t(kMaxInteriorVolumes); ++i) {
-        const auto& v = volumes[i];
-        const float3 q = p - v.center;
-        const float c = std::cos(v.yawRadians), s = std::sin(v.yawRadians);
-        const float3 local{q.x * c + q.z * s, q.y, -q.x * s + q.z * c};
-        const float3 o{std::max(std::abs(local.x) - v.halfSize.x, 0.0f), std::max(std::abs(local.y) - v.halfSize.y, 0.0f),
-                       std::max(std::abs(local.z) - v.halfSize.z, 0.0f)};
-        const float w = 1 - smooth(0, std::max(v.blend, 1e-3f), std::sqrt(dot(o, o)));
-        if(w <= 0) continue;
-        float inside = v.skyVisibility;
-        if(v.portalRadius > 0) {
-            const float3 d = v.portal - p;
-            const float r = std::sqrt(dot(d, d));
-            const float nearPortal = 1 - smooth(0, v.portalRadius, r);
-            const float facing = 0.5f + 0.5f * (r > 1e-4f ? dot(n, d) / r : 1.0f);
-            inside = inside + (1 - inside) * nearPortal * nearPortal * facing;
-        }
-        vis = std::min(vis, 1 + (inside - 1) * w);
-    }
-    return vis;
-}
+float skyVisibility(const std::vector<InteriorVolume>& volumes, float3 p, float3 n);
 
 // Light block layout: info (x = count) + 4 vec4 per volume
 // (centre.xyz, skyVisibility | halfSize.xyz, blend | portal.xyz, radius | cos yaw, sin yaw, fill, 0).
-inline void pack(const std::vector<InteriorVolume>& volumes, float info[4], float (*out)[4]) {
-    const int count = int(std::min(volumes.size(), size_t(kMaxInteriorVolumes)));
-    info[0] = float(count); info[1] = info[2] = info[3] = 0;
-    for(int i = 0; i < kMaxInteriorVolumes * 4; ++i) out[i][0] = out[i][1] = out[i][2] = out[i][3] = 0;
-    for(int i = 0; i < count; ++i) {
-        const auto& v = volumes[size_t(i)];
-        float* a = out[i * 4]; float* b = out[i * 4 + 1]; float* c = out[i * 4 + 2]; float* d = out[i * 4 + 3];
-        a[0] = v.center.x; a[1] = v.center.y; a[2] = v.center.z; a[3] = v.skyVisibility;
-        b[0] = v.halfSize.x; b[1] = v.halfSize.y; b[2] = v.halfSize.z; b[3] = v.blend;
-        c[0] = v.portal.x; c[1] = v.portal.y; c[2] = v.portal.z; c[3] = v.portalRadius;
-        d[0] = std::cos(v.yawRadians); d[1] = std::sin(v.yawRadians); d[2] = v.fill;
-    }
-}
+void pack(const std::vector<InteriorVolume>& volumes, float info[4], float (*out)[4]);
 
 } // namespace interior_volume
 } // namespace nemi::render

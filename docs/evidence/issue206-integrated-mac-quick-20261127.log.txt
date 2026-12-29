@@ -1994,7 +1994,7 @@ In file included from /tmp/aiverse-issue223/engine/render/Renderer3DModels.cpp:8
 [ 86%] Building CXX object CMakeFiles/aiverse_game_view.dir/engine/view/game/GameLights.cpp.o
 [ 86%] Building CXX object CMakeFiles/aiverse_editor_core.dir/apps/editor/core/SimTools.cpp.o
 [ 87%] Building CXX object CMakeFiles/aiverse_editor_core.dir/apps/editor/core/ScenarioOps.cpp.o
-[ 87%] Building CXX object CMakeFiles/aiverse_game_view.dir/engine/view/game/GameLightsData.cpp.o
+[ 87%] Building CXX object CMakeFiles/aiverse_game_view.dir/engine/view/fledge/SceneLights.cpp.o
 [ 87%] Building CXX object CMakeFiles/aiverse_editor_core.dir/apps/editor/core/SchemaOps.cpp.o
 [ 87%] Building CXX object CMakeFiles/aiverse_editor_core.dir/apps/editor/core/PruneOps.cpp.o
 [ 87%] Building CXX object CMakeFiles/aiverse_editor_core.dir/apps/editor/core/CampaignOps.cpp.o
@@ -2301,7 +2301,7 @@ In file included from /tmp/aiverse-issue223/engine/render/Renderer3DModels.cpp:8
 [ 96%] Built target aiverse_editor_agent_link_tests
 [ 96%] Building CXX object CMakeFiles/aiverse_editor.dir/apps/editor/EditorGameWizard.cpp.o
 [ 96%] Built target aiverse_editor_scene_rotation_tests
-[ 96%] Building CXX object CMakeFiles/aiverse_tests.dir/engine/view/game/GameLightsData.cpp.o
+[ 96%] Building CXX object CMakeFiles/aiverse_tests.dir/engine/view/fledge/SceneLights.cpp.o
 [ 96%] Building CXX object CMakeFiles/aiverse_editor.dir/apps/editor/EditorMcpConnect.cpp.o
 [ 96%] Linking CXX executable aiverse_tests
 [ 97%] Built target aiverse_tests

@@ -6,7 +6,6 @@
 #include "apps/studio-native/StudioTerrainGeometry.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/view/game/GameLights.h"
-#include "engine/render/SunDirection.h"
 #include "engine/render/VirtualShadowHostSettings.h"
 #include <algorithm>
 #include <cmath>
@@ -35,7 +34,7 @@ inline render::Lighting studioMapEnvironment(const editor::MapDoc& doc,const Pre
                 std::max(.2f, float(dir[1].fx().toDouble())), float(dir[2].fx().toDouble())});
             const float time = lightScalar(block, "time", .5f);
             const float t = time - std::floor(time);
-            environment.sunDir = render::sunDirectionAtTime(base, t, std::sin(6.28318530718f * (t - .25f)));
+            environment.sunDir = game::GameLights::sunDirection(base, t);
         }
         environment.sunIntensity=day.sun;
         environment.skyColor={.5f*day.ambient,.58f*day.ambient,.7f*day.ambient};
@@ -54,7 +53,7 @@ inline std::vector<render::PointLight> studioAuthoredLights(
     const auto world=game::GameLights::parseLightWorld(list,count);
     world.eachExistingConst<game::GameLights::Light>([&](Entity, const auto& component) {
         if((bakedActive && component.bake==2) || (component.nightOnly && day.night<=.5f))return;
-        const auto i=component.sourceIndex;
+        const auto i=size_t(component.sourceIndex);
         const Json& item=list[i];
         // Keep full-precision authoring coordinates for large world-space maps.
         const bool pair=item["pos"].size()>=2;

@@ -20,7 +20,7 @@
     "engine/render/shaders/sea_surface.fdg",
     "tests/render/metal_two_pass_hiz.mm",
     "tests/tests_services_build.inc",
-    "tools/nemibuild/Plugins.cpp",
+    "tools/nemibuild/fledge/plugin_files.fdg",
     "tools/pkg/nemi_pkg.py",
     "tools/pkg/test_nemi_pkg.py"
   ],

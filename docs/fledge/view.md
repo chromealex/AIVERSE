@@ -416,7 +416,56 @@ drawn longer than its bank all stood in the corner of the map; now they are left
 | a picture of a material | 15562 | 10325 | 0.66 |
 | the height of a cliff at one place | 0.014 | 0.025 | 1.77 |
 
-The last one is the price of the call; no code of the engine asks for single heights any more. Still C++: reading and writing `shoreTypes` and `waterNetwork`.
+The last one is the price of the call; no code of the engine asks for single heights any more. 
+### Descriptions of the ground, shores and planets
+
+`terrain_look.fdg` reads the block `terrain`, `mark_look.fdg` its marks (territory, digging, lanes, roads, concrete), `shore_types.fdg` reads and writes
+`shoreTypes` and `waterNetwork`, `planet_file.fdg` the block `world` of a map. All ask through `view_fields.fdg`, as the fog of war does now too.
+The C++ sides are `TerrainLook.cpp`, `MarkLook.cpp`, `WaterFile.cpp` and `PlanetFile.cpp` in `engine/view/fledge`; a document goes over as `JsonRows`.
+
+- 45000 random descriptions, many of them with values of a wrong kind, gave the same numbers, texts, warnings and errors as the old C++.
+- A look may now use numbers with an exponent; before, one such number in the rules dropped the rest of the look of the marks.
+- Which value of a name that stands twice in one look counts is not said.
+- A row of a list or an object knows the row after it (`to` in `TextSpot`), so readers skip what they do not need; `JsonRows` no longer fills its memory first.
+
+Microseconds, the best of 75 runs, GCC on Linux; in brackets the ratio with Clang:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| three planets with 64 cells on an edge | 849 | 811 | 0.95 (1.20) |
+| heights of a planet's own relief, reading | 35.5 | 36.4 | 1.03 (1.5) |
+| the same, writing | 333 | 37.8 | 0.11 (0.12) |
+| painted layers of 256 x 256 cells | 34.6 | 19.6 | 0.57 (1.20) |
+| writing `waterNetwork` | 15.5 | 9.2 | 0.60 (0.57) |
+| reading it | 2.68 | 2.82 | 1.05 (1.13) |
+| two blocks `terrain` | 4.24 | 4.63 | 1.09 (1.60) |
+| marks of two blocks, with the parser | 17.4 | 19.1 | 1.10 (1.12) |
+| kinds of shores | 1.44 | 1.80 | 1.25 (1.52) |
+
+The last four run once for a game and are up to 1.3 us slower: about 1 us is the way of the document from `Json` to rows, which goes away with `Json` itself.
+Measure again then, and after the calls of Fledge PR 89 are in the pinned compiler.
+
+### Lights of a scene
+
+`scene_lights.fdg` has the lamps of types and maps, the flashes of a fight, day and night, clouds, storms and lightning; `SceneLights.cpp` is its C++ side.
+`GameLights.cpp` keeps what asks the view: which events flash, shadows under units, what is seen. The lamps of a picture are made in one call.
+
+7800 random games (types, lighting of the game and of the map, lamps, 18 pictures each) looked the same as with the old C++ to the fifth digit, but for one
+thing: `"contactShape": null` now counts as not said. Colours must be lists of three numbers; an object there used to mean black.
+
+Microseconds, GCC on Linux; in brackets the ratio with Clang:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| 2000 lamps of a picture | 125 | 84.8 | 0.68 (0.68) |
+| 10 lamps | 0.31 | 0.28 | 0.91 (0.95) |
+| reading 200 lamps of a map | 188 | 170 | 0.91 (1.07) |
+| reading the lights of 60 types | 73.6 | 104 | 1.41 (2.0) |
+| the lighting of a game and a map | 1.77 | 2.30 | 1.30 (1.6) |
+| the sky of a picture | 0.074 | 0.138 | 1.86 (2.5) |
+
+The three slower ones: two run once for a map and pay for the way from `Json` to rows, the third pays 0.06 us a picture for the call. To be measured again with the
+calls of Fledge PR 89.
 
 ### 2D skeletons
 

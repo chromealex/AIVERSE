@@ -38,6 +38,7 @@ LIBRARIES = {
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
     "nemi_anatomy_fdg": ROOT / "demos/anatomy-fps-spas/fledge",
     "nemi_demos_fdg": ROOT / "demos/shared/fledge",
+    "nemi_wreck_fdg": ROOT / "examples/destruction/fledge",
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
 # Direct3D and the codecs of Windows are only in programs for 64-bit Windows.

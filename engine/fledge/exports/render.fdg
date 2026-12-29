@@ -26,9 +26,13 @@ use ground_rings
 use json
 use json_tree
 use lamp_cells
+use lamp_frame
+use lamp_grid
 use lamp_shadow
 use lens_focus
 use lightmap_uv
+use lit_probes
+use lit_scene
 use macro_fields
 use macro_look
 use macro_optics
@@ -40,6 +44,7 @@ use macro_screen
 use macro_surface
 use mesh_clusters
 use mesh_merge
+use mesh_open
 use mirror_rooms
 use model_cards
 use model_draft
@@ -58,8 +63,13 @@ use post_effects
 use post_settings
 use post_volumes
 use quality_steps
+use ray_tree
 use reach_body as limbs
 use relief_graph
+use relief_budget
+use relief_history
+use relief_pieces
+use relief_pixels
 use relief_rays
 use rig_settings
 use screen_box
@@ -2959,3 +2969,406 @@ fn _relief_places(names, properties: [str], kinds, starts, links, order: [int], 
 @export(nemi_fdg_relief_graph_fine) fn relief_graph_fine(g: relief_graph.ReliefGraph, ray: relief_graph.GraphRay) -> bool = relief_graph.fine(g, ray)
 
 @export(nemi_fdg_relief_graph_sure) fn relief_graph_sure(g: relief_graph.ReliefGraph, hit: relief_graph.GraphHit) -> bool = relief_graph.sure(g, hit)
+
+// ---- rays of reliefs in two frames
+
+@export(nemi_fdg_relief_sites) fn relief_sites(width, height, most, round: u64, turning: bool) -> relief_budget.SitePlan {
+	return relief_budget.sites(width, height, most, round, turning)
+}
+
+@export(nemi_fdg_relief_asks) fn relief_asks(x, y, width, height, stride, phase: u64) -> bool = relief_budget.asks(x, y, width, height, stride, phase)
+
+@export(nemi_fdg_relief_site_cap) fn relief_site_cap(s: relief_budget.SiteCap, number: u64, ms: f64, read, done: u64, wish: f64) -> relief_budget.SiteCap {
+	return relief_budget.measured(s, number, ms, read, done, wish)
+}
+
+@export(nemi_fdg_relief_limits) fn relief_limits(wished: u64) -> relief_budget.RayLimits = relief_budget.limits(wished)
+
+@export(nemi_fdg_relief_load) fn relief_load(t: relief_budget.RayTurns, width, height: int, wished, frame, number: u64, ms: f64, read, done: u64) -> relief_budget.RayLoad {
+	return relief_budget.load(t, width, height, wished, frame, number, ms, read, done)
+}
+
+@export(nemi_fdg_relief_cost) fn relief_cost(width, height, indices, members, rays, draws: u64) -> u64 {
+	return relief_budget.cost(width, height, indices, members, rays, draws)
+}
+
+@export(nemi_fdg_relief_fits_twice) fn relief_fits_twice(pixels, samples, indices, members, rays, draws: u64) -> bool {
+	return relief_budget.fits_twice(pixels, samples, indices, members, rays, draws)
+}
+
+@export(nemi_fdg_relief_fits_once) fn relief_fits_once(pixels, indices, members, rays, draws: u64) -> bool {
+	return relief_budget.fits_once(pixels, indices, members, rays, draws)
+}
+
+@export(nemi_fdg_relief_patch_sites) fn relief_patch_sites(cap, faces: u64) -> int = relief_budget.patch_sites(cap, faces)
+
+@export(nemi_fdg_relief_pack_rows) fn relief_pack_rows(rows, out: [f32]) -> bool = relief_budget.pack_rows(rows, out)
+
+@export(nemi_fdg_matrix_finite) fn matrix_finite(m: mat4) -> bool = relief_history.finite_matrix(m)
+
+@export(nemi_fdg_matrix_rigid) fn matrix_rigid(m: mat4) -> bool = relief_history.rigid(m)
+
+@export(nemi_fdg_matrix_carried) fn matrix_carried(view, before, now: mat4) -> relief_history.GoodMatrix = relief_history.carried(view, before, now)
+
+@export(nemi_fdg_matrix_back) fn matrix_back(m: mat4) -> relief_history.GoodMatrix = relief_history.back(m)
+
+@export(nemi_fdg_receiver_good_jitter) fn receiver_good_jitter(jitter: vec2, width, height: int) -> bool = relief_history.good_jitter(jitter, width, height)
+
+@export(nemi_fdg_receiver_proven) fn receiver_proven(r: relief_history.ReliefReceiver) -> bool = relief_history.proven(r)
+
+@export(nemi_fdg_receiver_same_relief) fn receiver_same_relief(a, b: relief_history.ReliefReceiver) -> bool = relief_history.same_relief(a, b)
+
+@export(nemi_fdg_receiver_shift) fn receiver_shift(before, now: relief_history.ReliefReceiver, world_before, world: mat4) -> relief_history.ReliefShift {
+	return relief_history.shift(before, now, world_before, world)
+}
+
+@export(nemi_fdg_receiver_point_map) fn receiver_point_map(before, now: relief_history.ReliefReceiver, world_before, world: mat4) -> relief_history.PointMap {
+	return relief_history.point_map(before, now, world_before, world)
+}
+
+@export(nemi_fdg_receiver_unproject) fn receiver_unproject(back: mat4, uv: vec2, depth: f32, zero_to_one: bool) -> relief_history.WorldPoint {
+	return relief_history.unproject(back, uv, depth, zero_to_one)
+}
+
+@export(nemi_fdg_receiver_candidate) fn receiver_candidate(back, mapped: mat4, uv: vec2, depth: f32, zero_to_one: bool, width, height: int) -> relief_history.PointBefore {
+	return relief_history.candidate(back, mapped, uv, depth, zero_to_one, width, height)
+}
+
+@export(nemi_fdg_receiver_same_point) fn receiver_same_point(back_now, back_then: mat4, uv, uv_then: vec2, depth, depth_then: f32, zero_to_one: bool, reach: f32) -> bool {
+	return relief_history.same_point(back_now, back_then, uv, uv_then, depth, depth_then, zero_to_one, reach)
+}
+
+@export(nemi_fdg_receiver_table) fn receiver_table(all: [relief_history.ReliefReceiver], small: bool) -> bool = relief_history.good_table(all, 0, len(all), small)
+
+@export(nemi_fdg_receiver_one_jitter) fn receiver_one_jitter(all: [relief_history.ReliefReceiver], projection: mat4, width, height: int, jitter: vec2) -> bool {
+	return relief_history.one_jitter(all, projection, width, height, jitter)
+}
+
+// The first receiver is the one of now.
+@export(nemi_fdg_receiver_before) fn receiver_before(all: [relief_history.ReliefReceiver]) -> int {
+	return relief_history.before_of(all[0], all, 1)
+}
+
+@export(nemi_fdg_receiver_rows) fn receiver_rows(all: [relief_history.ReliefReceiver], split: int, view: relief_history.HistoryView, out: [f32]) -> relief_history.RowsMade {
+	return relief_history.rows(all, split, view, out)
+}
+
+@export(nemi_fdg_receiver_same_depth) fn receiver_same_depth(a, b: f32) -> bool = relief_history.same_depth(a, b)
+
+@export(nemi_fdg_receiver_owner_at) fn receiver_owner_at(pixel: vec4, depth: f32) -> u32 = relief_history.owner_at(pixel, depth)
+
+@export(nemi_fdg_receiver_fits_route) fn receiver_fits_route(r: relief_history.ReliefReceiver, route: f32) -> bool = relief_history.fits_route(r, route)
+
+@export(nemi_fdg_receiver_pack) fn receiver_pack(raw: vec4) -> vec4 = relief_history.pack(raw)
+
+@export(nemi_fdg_receiver_unpack) fn receiver_unpack(packed: vec4) -> vec4 = relief_history.unpack(packed)
+
+@export(nemi_fdg_receiver_load) fn receiver_load(s: relief_history.ReceiverLoad, number: u64, ms, wish: f64, fresh: bool) -> relief_history.ReceiverLoad {
+	return relief_history.load(s, number, ms, wish, fresh)
+}
+
+@export(nemi_fdg_piece_of) fn piece_of(ask: relief_pieces.PieceAsk, vertices: [model_draft.DraftVertex], indices: [int]) -> relief_pieces.ReliefPiece {
+	return relief_pieces.piece_of(ask, vertices, indices)
+}
+
+@export(nemi_fdg_piece_faces) fn piece_faces(ask: relief_pieces.PieceAsk, vertices: [model_draft.DraftVertex], indices: [int], most: int, out: [relief_pieces.ReliefFace]) -> bool {
+	return relief_pieces.faces_of(ask, vertices, indices, most, out, 0)
+}
+
+@export(nemi_fdg_piece_collect) fn piece_collect(asks: [relief_pieces.PieceAsk], vertices: [model_draft.DraftVertex], indices: [int], wish: relief_pieces.PieceWish,
+	found: [relief_pieces.ReliefPiece], patches: [relief_pieces.ReliefPatch], faces: [relief_pieces.ReliefFace], sources: [relief_pieces.ReliefPatch], source_faces: [relief_pieces.ReliefFace]) -> relief_pieces.PiecesFound {
+	return relief_pieces.collect(asks, vertices, indices, wish, found, patches, faces, sources, source_faces)
+}
+
+@export(nemi_fdg_piece_complete) fn piece_complete(patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], most: int) -> bool {
+	return relief_pieces.complete(patch, faces, most)
+}
+
+// Whether a repeat of the relief has the size of the picture on all of these.
+@export(nemi_fdg_piece_tiles) fn piece_tiles(faces: [relief_pieces.ReliefFace], u, v: f32) -> bool {
+	return all(faces, f => relief_pieces.same_tile(f.piece.tile, u, v))
+}
+
+@export(nemi_fdg_piece_same_tile) fn piece_same_tile(tile: vec2, u, v: f32) -> bool = relief_pieces.same_tile(tile, u, v)
+
+@export(nemi_fdg_piece_sort) fn piece_sort(corners: [u32], out: [relief_pieces.SourceFace]) -> bool = relief_pieces.sort_faces(corners, out)
+
+@export(nemi_fdg_piece_find) fn piece_find(sorted: [relief_pieces.SourceFace], corners: [u32], out: [int]) -> int = relief_pieces.find_faces(sorted, corners, out)
+
+@export(nemi_fdg_piece_pick) fn piece_pick(source: [relief_pieces.ReliefFace], which: [int], count: int, first: long, out: [relief_pieces.ReliefFace]) -> bool {
+	return relief_pieces.pick_faces(source, which, count, first, out)
+}
+
+@export(nemi_fdg_piece_box) fn piece_box(ask: relief_pieces.BoxAsk) -> relief_pieces.BoxMade = relief_pieces.grown_box(ask)
+
+@export(nemi_fdg_piece_tree) fn piece_tree(boxes: [relief_pieces.FlatBox], out: [relief_pieces.BoxNode]) -> int = relief_pieces.tree(boxes, len(boxes), out)
+
+@export(nemi_fdg_piece_may_hit) fn piece_may_hit(box: relief_pieces.FlatBox, x, y, z, tx, ty, tz, slack: f64) -> bool {
+	return relief_pieces.may_hit(box, x, y, z, tx, ty, tz, slack)
+}
+
+@export(nemi_fdg_piece_page_room) fn piece_page_room(faces: int) -> int = relief_pieces.page_room(faces)
+
+@export(nemi_fdg_piece_page) fn piece_page(patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], out: [f32], nodes: [relief_pieces.BoxNode]) -> relief_pieces.PageMade {
+	return relief_pieces.page(patch, faces, out, nodes)
+}
+
+@export(nemi_fdg_pixel_is_piece) fn pixel_is_piece(r: relief_history.ReliefReceiver, piece: relief_pieces.ReliefPiece, finest: f32) -> bool {
+	return relief_pixels.is_piece(r, piece, finest)
+}
+
+@export(nemi_fdg_pixel_is_patch) fn pixel_is_patch(r: relief_history.ReliefReceiver, patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], relief: relief_pixels.ReliefScale) -> bool {
+	return relief_pixels.is_patch(r, patch, faces, relief)
+}
+
+@export(nemi_fdg_pixel_same_piece) fn pixel_same_piece(before, now: relief_history.ReliefReceiver, piece: relief_pieces.ReliefPiece, finest: f32) -> bool {
+	return relief_pixels.same_piece(before, now, piece, finest)
+}
+
+@export(nemi_fdg_pixel_same_patch) fn pixel_same_patch(before, now: relief_history.ReliefReceiver, patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], relief: relief_pixels.ReliefScale) -> bool {
+	return relief_pixels.same_patch(before, now, patch, faces, relief)
+}
+
+@export(nemi_fdg_pixel_view) fn pixel_view(r: relief_history.ReliefReceiver) -> relief_pixels.PixelView = relief_pixels.view_of(r)
+
+@export(nemi_fdg_pixel_ray) fn pixel_ray(view: relief_pixels.PixelView, piece: relief_pieces.ReliefPiece, g: relief_graph.ReliefGraph, x, y: int) -> relief_pixels.PixelRay {
+	return relief_pixels.ray_at(view, piece, g, x, y, relief_pixels.room())
+}
+
+@export(nemi_fdg_pixel_depth) fn pixel_depth(view: relief_pixels.PixelView, g: relief_graph.ReliefGraph, ray: relief_pixels.PixelRay, hit: relief_graph.GraphHit) -> relief_pixels.PixelDepth {
+	return relief_pixels.depth_of(view, g, ray, hit)
+}
+
+@export(nemi_fdg_pixel_covers) fn pixel_covers(view: relief_pixels.PixelView, piece: relief_pieces.ReliefPiece) -> int = relief_pixels.covers(view, piece)
+
+@export(nemi_fdg_pixel_before) fn pixel_before(now, before: relief_history.ReliefReceiver, sample: relief_pixels.PixelSample) -> relief_history.PointBefore {
+	return relief_pixels.pixel_before(now, before, sample)
+}
+
+@export(nemi_fdg_pixel_check) fn pixel_check(now, before: relief_history.ReliefReceiver, piece: relief_pieces.ReliefPiece, g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep],
+	sample, then: relief_pixels.PixelSample) -> relief_pixels.PixelCheck {
+	return relief_pixels.check(now, before, piece, g, steps, sample, then)
+}
+
+@export(nemi_fdg_pixel_face) fn pixel_face(view: relief_pixels.PixelView, patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], finest: f32, x, y: int) -> relief_pixels.FaceFound {
+	return relief_pixels.face_at(view, patch, faces, finest, x, y)
+}
+
+@export(nemi_fdg_pixel_patch_ray) fn pixel_patch_ray(view: relief_pixels.PixelView, patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], g: relief_graph.ReliefGraph, x, y: int) -> relief_pixels.PixelRay {
+	return relief_pixels.patch_ray(view, patch, faces, g, x, y, relief_pixels.room())
+}
+
+@export(nemi_fdg_pixel_patch_depth) fn pixel_patch_depth(view: relief_pixels.PixelView, patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], g: relief_graph.ReliefGraph,
+	ray: relief_pixels.PixelRay, hit: relief_graph.GraphHit, x, y: int) -> relief_pixels.PixelDepth {
+	return relief_pixels.patch_depth(view, patch, faces, g, ray, hit, x, y)
+}
+
+@export(nemi_fdg_pixel_check_face) fn pixel_check_face(now, before: relief_history.ReliefReceiver, patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep],
+	sample, then: relief_pixels.PixelSample) -> relief_pixels.PixelCheck {
+	return relief_pixels.check_face(now, before, patch, faces, g, steps, sample, then)
+}
+
+@export(nemi_fdg_pixel_plan) fn pixel_plan(all: [relief_history.ReliefReceiver], split: int, rows: [f32], width, height: int, list: [relief_pieces.ReliefPiece], finest: [f32],
+	skip: int, largest: bool, out: [f32]) -> relief_pixels.PixelPlan {
+	return relief_pixels.plan(all, split, rows, width, height, list, finest, skip, largest, out)
+}
+
+@export(nemi_fdg_pixel_patch_plan) fn pixel_patch_plan(all: [relief_history.ReliefReceiver], split: int, rows: [f32], width, height: int, patches: [relief_pieces.ReliefPatch], faces: [relief_pieces.ReliefFace],
+	reliefs: [relief_pixels.ReliefScale], most: int, out, extra: [f32]) -> relief_pixels.PixelPlan {
+	return relief_pixels.patch_plan(all, split, rows, width, height, patches, faces, reliefs, most, out, extra)
+}
+
+@export(nemi_fdg_pixel_put_patch) fn pixel_put_patch(patch: relief_pieces.ReliefPatch, faces: [relief_pieces.ReliefFace], out: [f32]) -> bool {
+	return relief_pixels.put_patch(patch, faces, out)
+}
+
+@export(nemi_fdg_pixel_drop_row) fn pixel_drop_row(rows: [f32], owner, before: f32) -> bool = relief_pixels.drop_row(rows, owner, before)
+
+@export(nemi_fdg_pixel_keep_planned) fn pixel_keep_planned(rows: [f32], owner_a, before_a, owner_b, before_b: f32) -> int {
+	return relief_pixels.keep_planned(rows, owner_a, before_a, owner_b, before_b)
+}
+
+@export(nemi_fdg_pixel_keep_clusters) fn pixel_keep_clusters(rows: [f32], owners: [u32], owner, before: f32) -> int {
+	return relief_pixels.keep_clusters(rows, owners, owner, before)
+}
+
+// ---- lamps of a frame (engine/render/Lights.cpp, InteriorVolumes.h)
+@export(nemi_fdg_lamp_frame_area) fn lamp_frame_area(screen: mat4, focus: vec3, distance: f32, size: int) -> lamp_frame.LampArea = lamp_frame.area(screen, focus, distance, size)
+
+@export(nemi_fdg_lamp_frame_same) fn lamp_frame_same(then, now: lamp_frame.LampArea, size: int) -> bool = lamp_frame.same_area(then, now, size)
+
+// out: thirty rows for each lamp
+@export(nemi_fdg_lamp_frame_squares) fn lamp_frame_squares(lamps: [lamp_frame.PointLamp], a: lamp_frame.LampArea, shadowed: int, routes: [int], out: [vec4], drawn: [int]) -> int {
+	return lamp_frame.squares(lamps, a, shadowed, routes, out, drawn)
+}
+
+@export(nemi_fdg_lamp_frame_shadowed) fn lamp_frame_shadowed(lamps: [lamp_frame.PointLamp], focus: vec3, kept: u32) -> int = lamp_frame.shadowed(lamps, focus, kept)
+
+@export(nemi_fdg_lamp_frame_cone_view) fn lamp_frame_cone_view(l: lamp_frame.PointLamp, zero_to_one: bool) -> mat4 = lamp_frame.cone_view(l, zero_to_one)
+
+// kept: eight keys; block: that of LightUniforms
+@export(nemi_fdg_lamp_frame_detail) fn lamp_frame_detail(lamps: [lamp_frame.PointLamp], focus: vec3, shadowed: int, routes: [int], kept: [u32], block: [vec4]) -> int {
+	return lamp_frame.detail(lamps, focus, shadowed, routes, kept, block)
+}
+
+// out: six for each lamp
+@export(nemi_fdg_lamp_frame_glows) fn lamp_frame_glows(lamps: [lamp_frame.PointLamp], right, up: vec3, out: [lamp_frame.GlowCorner], from: int) -> int = lamp_frame.glows(lamps, right, up, out, from)
+
+@export(nemi_fdg_lamp_frame_beams) fn lamp_frame_beams(lamps: [lamp_frame.PointLamp], right, up: vec3, out: [lamp_frame.GlowCorner]) -> int = lamp_frame.beams(lamps, right, up, out)
+
+@export(nemi_fdg_lamp_frame_dark_spots) fn lamp_frame_dark_spots(spots: [lamp_frame.DarkSpot], out: [lamp_frame.GlowCorner]) { lamp_frame.dark_spots(spots, out) }
+
+@export(nemi_fdg_lamp_frame_block) fn lamp_frame_block(b: [vec4], f: lamp_frame.LampFrame) { lamp_frame.block(b, f) }
+
+@export(nemi_fdg_lamp_frame_clouds) fn lamp_frame_clouds(b: [vec4], cover, strength, scale, x, z: f32) { lamp_frame.clouds(b, cover, strength, scale, x, z) }
+
+@export(nemi_fdg_lamp_frame_good_scale) fn lamp_frame_good_scale(v: vec3) -> bool = lamp_frame.good_scale(v)
+
+@export(nemi_fdg_lamp_frame_as_light) fn lamp_frame_as_light(c: vec3) -> vec3 = lamp_frame.as_light(c)
+
+@export(nemi_fdg_lamp_frame_rows) fn lamp_frame_rows(changed: [u32], texels, width: int) -> [int]! {
+	if let all = lamp_frame.rows(changed, texels, width) { return all }
+	fail("a texel outside of the picture")
+}
+
+@export(nemi_fdg_lamp_room_fault) fn lamp_room_fault(r: lamp_frame.LampRoom) -> str = lamp_frame.fault(r)
+
+
+
+@export(nemi_fdg_lamp_room_sky) fn lamp_room_sky(rooms: [lamp_frame.LampRoom], p, n: vec3) -> f32 = lamp_frame.sky(rooms, p, n)
+
+@export(nemi_fdg_lamp_rooms) fn lamp_rooms(all: [lamp_frame.LampRoom], info, out: [vec4]) { lamp_frame.rooms(all, info, out) }
+
+// ---- light that is worked out when a scene loads (engine/render/StaticPointShadows.h, ProbeEnvironment.h, StaticPointBounce.h)
+// Puts `tris` in the order of the leaves and fills `rays`, which is as long.
+@export(nemi_fdg_lit_tree) fn lit_tree(tris: [lit_scene.LitTri], rays: [ray_tree.RayTri]) -> [ray_tree.RayNode] = lit_scene.build(tris, rays)
+
+value struct LitSeen {
+	normal, color: vec3
+	distance: f32
+}
+
+@export(nemi_fdg_lit_seen) fn lit_seen(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], tris: [lit_scene.LitTri], colors: [vec3], from, way: vec3, limit: f32) -> LitSeen {
+	let s = lit_scene.scene(nodes, rays, tris, colors)
+	let h = lit_scene.seen(s, from, way, limit)
+	return LitSeen { normal: lit_scene.normal(s, h.at), color: lit_scene.color(s, h.at), distance: h.distance }
+}
+
+@export(nemi_fdg_lit_cube) fn lit_cube(side: int, u, v: f32) -> vec3 = lit_scene.cube(side, u, v)
+
+@export(nemi_fdg_lit_bake) fn lit_bake(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], from: vec3, radius: f32, size: int, distances: [f32], normals: [vec3]) -> bool {
+	return lit_scene.bake(lit_scene.scene(nodes, rays, [], []), from, radius, size, distances, normals)
+}
+
+@export(nemi_fdg_lit_moments) fn lit_moments(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], from: vec3, radius: f32, size, sub: int, distances, squares: [f32]) -> bool {
+	if !lit_scene.good_moments(radius, size, sub) { return false }
+	lit_scene.moments(lit_scene.scene(nodes, rays, [], []), from, radius, lit_scene.moment_ways(size, sub), sub, distances, squares, 0)
+	return true
+}
+
+// distances, squares: 96 for each probe; `field` tells how many
+@export(nemi_fdg_lit_field_fault) fn lit_field_fault(low, high: vec3, spacing: f32) -> str = lit_probes.fault(low, high, spacing)
+
+@export(nemi_fdg_lit_field) fn lit_field(low, high: vec3, spacing: f32) -> lit_probes.LitField = lit_probes.field(low, high, spacing)
+
+@export(nemi_fdg_lit_views) fn lit_views(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], f: lit_probes.LitField, distances, squares: [f32]) {
+	lit_probes.views(lit_scene.scene(nodes, rays, [], []), f, distances, squares)
+}
+
+@export(nemi_fdg_lit_shown_sky) fn lit_shown_sky(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], f: lit_probes.LitField, rows: [vec4], place, normal: vec3) -> f32 {
+	return lit_probes.shown_sky(lit_scene.scene(nodes, rays, [], []), f, rows, place, normal, lit_probes.room())
+}
+
+@export(nemi_fdg_lit_sun_fault) fn lit_sun_fault(sun: vec3, samples: int, distance: f32, bounces: int) -> str = lit_probes.sun_fault(sun, samples, distance, bounces)
+
+// rows: ten for each probe
+@export(nemi_fdg_lit_environment) fn lit_environment(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], tris: [lit_scene.LitTri], colors: [vec3], f: lit_probes.LitField, rows: [vec4], sun: vec3, samples: int, distance: f32, bounces: int, shown: bool) {
+	lit_probes.environment(lit_scene.scene(nodes, rays, tris, colors), f, rows, sun, samples, distance, bounces, shown)
+}
+
+// sources, weights: eight, for one link; the number of them
+@export(nemi_fdg_lit_link) fn lit_link(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], f: lit_probes.LitField, place: vec3, sources: [int], weights: [f32]) -> int {
+	let l = lit_probes.links()
+	lit_probes.link(l, lit_scene.scene(nodes, rays, [], []), f, 0, place, vec3(0.0), vec3(0.0), vec3(0.0))
+	if len(l.all)==0 { return 0 }
+	for i in 0..8 {
+		sources[i] = l.sources[i]
+		weights[i] = l.weights[i]
+	}
+	return l.all[0].count
+}
+
+@export(nemi_fdg_lit_spread) fn lit_spread(rows: [vec4], links: [lit_probes.LitLink], sources: [int], weights: [f32], samples, bounces: int) {
+	lit_probes.spread(rows, lit_probes.LitLinks { all: links, sources: sources, weights: weights }, samples, bounces)
+}
+
+@export(nemi_fdg_lit_bounce) fn lit_bounce(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], tris: [lit_scene.LitTri], colors: [vec3], lamps: [lamp_frame.PointLamp], blank: lamp_frame.PointLamp, samples: int, radius, strength: f32) -> [lit_probes.LitBounce]! {
+	let bad = lit_probes.bounce_fault(lamps, samples, radius, strength)
+	if bad!="" { fail(bad) }
+	return lit_probes.bounce(lit_scene.scene(nodes, rays, tris, colors), lamps, blank, samples, radius, strength)
+}
+
+@export(nemi_fdg_lit_span) fn lit_span(lamps: [lamp_frame.PointLamp], bounces: [lit_probes.LitBounce]) -> lit_probes.LitSpan = lit_probes.span(lamps, bounces)
+
+@export(nemi_fdg_lit_lamps) fn lit_lamps(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], f: lit_probes.LitField, bounces: [lit_probes.LitBounce], rows: [vec4]) {
+	lit_probes.lit(lit_scene.scene(nodes, rays, [], []), f, bounces, rows)
+}
+
+// ---- lamps that stand still (engine/render/StaticLightGrid.h, LightGridCache.h)
+// field: none or one, with the lists of its probes; shape: one, written
+@export(nemi_fdg_lamp_grid) fn lamp_grid_of(lamps: [lamp_frame.PointLamp], side: f32, maps: [lamp_grid.GridMap], distances: [f32], normals: [vec3], field: [lit_probes.LitField], rows: [vec4], far, squares: [f32], planes: [vec3], hidden: bool, shape: [lamp_grid.GridShape]) -> [vec4]! {
+	var probes: lamp_grid.GridProbes? = none
+	if len(field)>0 { probes = lamp_grid.GridProbes { field: field[0], rows: rows, distances: far, squares: squares, normals: planes, hidden: hidden } }
+	let g = lamp_grid.build(lamps, side, maps, distances, normals, probes)
+	if g.fault!="" { fail(g.fault) }
+	shape[0] = g.shape
+	return g.rows
+}
+
+@export(nemi_fdg_lamp_grid_find) fn lamp_grid_find(rows: [vec4], boxes: long, lamps: [lamp_frame.PointLamp]) -> [int] = lamp_grid.find(rows, boxes, lamps)
+
+@export(nemi_fdg_lamp_grid_scale) fn lamp_grid_scale(rows: [vec4], at: [u32], baked, by: vec3, changed: [u32]) -> int = lamp_grid.scale(rows, at, baked, by, changed)
+
+@export(nemi_fdg_lamp_grid_combine) fn lamp_grid_combine(rows: [vec4], boxes: int, sun, sky: vec3) -> bool {
+	if !lamp_grid.good_sky(sun)||!lamp_grid.good_sky(sky) { return false }
+	if len(rows)>0 { lamp_grid.combine(rows, boxes, sun, sky) }
+	return true
+}
+
+@export(nemi_fdg_lamp_grid_file) fn lamp_grid_file(rows: [vec4], shape: lamp_grid.GridShape, key: u64) -> [u8] = lamp_grid.file(rows, shape, key)
+
+@export(nemi_fdg_lamp_grid_read) fn lamp_grid_read(bytes: [u8], key: u64, shape: [lamp_grid.GridShape]) -> [vec4]! {
+	let g = lamp_grid.read(bytes, key)
+	if g.fault!="" { fail(g.fault) }
+	shape[0] = g.shape
+	return g.rows
+}
+
+// ---- how open the corners of a mesh are (engine/render/MeshOcclusion.h, MeshOcclusionCache.h)
+@export(nemi_fdg_lit_openness) fn lit_openness(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], place, normal: vec3, radius: f32, samples: int) -> f32! {
+	if !lit_scene.good_open(radius, samples) { fail("invalid local occlusion settings") }
+	let out = array(1, f32(0.0))
+	lit_scene.openness(lit_scene.scene(nodes, rays, [], []), [lit_scene.LitCorner { place: place, normal: normal }], radius, samples, out)
+	return out[0]
+}
+
+fn _open_model(corners: [model_draft.DraftVertex], indices: [int], meshes: [mesh_open.OpenMesh], parts: [mesh_open.OpenPart], matters: [mesh_open.OpenMatter]) -> mesh_open.OpenModel {
+	return mesh_open.OpenModel { corners: corners, indices: indices, meshes: meshes, parts: parts, matters: matters }
+}
+
+// Writes into `corners` and `matters`.
+@export(nemi_fdg_mesh_open) fn mesh_open_bake(corners: [model_draft.DraftVertex], indices: [int], meshes: [mesh_open.OpenMesh], parts: [mesh_open.OpenPart], matters: [mesh_open.OpenMatter], radius: f32, rays: int) -> int! {
+	return mesh_open.bake(_open_model(corners, indices, meshes, parts, matters), radius, rays)
+}
+
+@export(nemi_fdg_mesh_open_key) fn mesh_open_key(corners: [model_draft.DraftVertex], indices: [int], meshes: [mesh_open.OpenMesh], parts: [mesh_open.OpenPart], matters: [mesh_open.OpenMatter], radius: f32, rays: int) -> u64 {
+	return mesh_open.key(_open_model(corners, indices, meshes, parts, matters), radius, rays)
+}
+
+@export(nemi_fdg_mesh_open_file) fn mesh_open_file(corners: [model_draft.DraftVertex], matters: [mesh_open.OpenMatter], key: u64) -> [u8] {
+	return mesh_open.file(_open_model(corners, [], [], [], matters), key)
+}
+
+@export(nemi_fdg_mesh_open_read) fn mesh_open_read(corners: [model_draft.DraftVertex], matters: [mesh_open.OpenMatter], bytes: [u8], key: u64) -> bool! {
+	return mesh_open.read(_open_model(corners, [], [], [], matters), bytes, key)
+}

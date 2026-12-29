@@ -41,11 +41,11 @@ struct Build {
         work.machine = {host, utf8(root / "home"), {{"PATH", utf8(root / "bin")}, {"ANDROID_HOME", ""}, {"ANDROID_SDK_ROOT", ""}, {"LOCALAPPDATA", ""}},
                         false, false, {}};
         for (const char* name : {"team", "jobs given", "generate only", "portable paths", "precompile metal", "ar", "ar probe", "install", "markup",
-                                 "markup release", "bridge ca", "bridge home", "small"})
+                                 "markup release", "bridge ca", "bridge home", "small", "bridge origin", "bridge build", "bridge project"})
             work.facts[name] = "";
         for (const auto& [name, value] : std::map<std::string, std::string>{{"name", "My Game"}, {"id", "com.a.b"}, {"version", "1.2"}, {"build", "7"},
                  {"orientation", "any"}, {"exe", "My_Game"}, {"config", "Release"}, {"jobs", "16"}, {"memory", "32.0"}, {"pack", "1"},
-                 {"engine", utf8(root / "engine")}, {"out", utf8(out)}, {"temp", utf8(out / ".temp")}})
+                 {"engine", utf8(root / "engine")}, {"project", utf8(root / "game")}, {"out", utf8(out)}, {"temp", utf8(out / ".temp")}})
             work.facts[name] = value;
         work.say = [this](const std::string& s) { said += s + "\n"; };
         work.run = [this](const std::string& s) { ran += s + "\n"; return tool(s); };
@@ -54,7 +54,9 @@ struct Build {
             if (what == "remove") fs::remove_all(path(a));
             if (what == "place") put(path(a) / "content.rpak");
             if (what == "plugin texts") return std::string("@PLUGIN_X@\0plugin\0", 18);
-            if (what == "export options") return " -DA=1  -DB=2";
+            if (what == "module options") return " -DA=1  -DB=2";
+            if (what == "pack folder") return utf8(root / "pack");
+            if (what == "audio profile") return "off";
             if (what == "abis") return "'arm64-v8a'";
             if (what == "podfile") return "";
             return {};
@@ -105,7 +107,7 @@ int main() {
     {   // Linux; a command that fails ends the build.
         Build b("linux");
         b.tool = [&](const std::string& line) { if (has(line, "--build")) put(b.out(".temp/build/linux/My_Game")); return 0; };
-        check(b.run("linux").empty() && fs::exists(b.out("linux/My_Game/My_Game")) && has(b.asked, "report linux"), "Linux");
+        check(b.run("linux").empty() && fs::exists(b.out("linux/My_Game/My_Game")) && has(read(b.out("linux/size-report.txt")), "linux: My_Game — 9 B\n"), "Linux");
         b.tool = [](const std::string&) { return 1; };
         check(b.run("linux") == "команда завершилась с ошибкой" && count(b.ran, "\n") == 3, "a command that fails");
         check(b.run("psp") == "неизвестная платформа: psp", "an unknown platform");
@@ -116,7 +118,7 @@ int main() {
         Build b("linux");
         check(b.run("android").empty() && b.ran.empty(), "Android without an SDK");
         const std::string text = read(b.out("android/My_Game/app/build.gradle"));
-        check(has(text, "id 'com.a.b' args , '-DA=1', '-DB=2', '-DCMAKE_JOB_POOLS=compile=6;link=1'") && has(text, "abi 'arm64-v8a' plugin ") &&
+        check(has(text, "id 'com.a.b' args , '-DA=1', '-DB=2', '-DNEMI_MARKUP_RELEASE=OFF', '-DNEMI_BRIDGE_ORIGIN=', '-DNEMI_BRIDGE_BUILD=', '-DNEMI_BRIDGE_PROJECT=', '-DNEMI_RELEASE_SIZE=OFF', '-DCMAKE_JOB_POOLS=compile=6;link=1'") && has(text, "abi 'arm64-v8a' plugin ") &&
               !has(text, "@"), "the template is filled");
         check(fs::exists(b.out("android/My_Game/app/src/main/assets/content/content.rpak")) && !fs::exists(b.out(".temp/build/android/My_Game")), "it moved out");
     }
@@ -126,6 +128,69 @@ int main() {
         check(b.run("ios") == "в .app для симулятора нет content/content.rpak (Release-iphonesimulator)", "content beside the .app");
         put(b.out("ios/xcode/Release-iphonesimulator/My_Game.app/content/content.rpak"));
         check(b.run("ios").empty(), "content inside of it");
+    }
+    {   // The parts of a split pack go next to the game, and Studio reads how large all is.
+        Build b("linux");
+        b.tool = [&](const std::string& line) { if (has(line, "--build")) put(b.out(".temp/build/linux/My_Game")); return 0; };
+        put(b.root / "pack/chunks/a.rpak", "12345");
+        put(b.root / "pack/size-report.txt", "all of it\n");
+        put(b.root / "pack/size-report.json", R"({"pack":{"a":1},"atlas":{},"split":{"parts":1}})");
+        put(b.root / "game/scripts/view/x.fdg");
+        check(b.run("linux").empty() && read(b.out("linux/chunks/a.rpak")) == "12345", "the parts of a pack");
+        check(has(b.ran, "scripts.py") && has(b.ran, "-DNEMI_SCRIPTS_DIR='" + utf8(b.out(".temp/scripts"))), "scripts of the game");
+        const std::string json = read(b.out("linux/size-report.json"));
+        check(has(json, "\"artifactBytes\": 9") && has(json, "\"split\"") && has(read(b.out("linux/size-report.txt")), "контент (content.rpak):\nall of it"),
+              "the report");
+    }
+    {   // The command.
+        Build b("linux");
+        std::map<std::string, std::string> set;
+        std::string game = R"({"name":"My Game!","id":"com.a.b","build":3})";
+        const auto ask = b.work.ask;
+        b.work.ask = [&](const std::string& what, const std::string& a, const std::string& to) -> std::string {
+            if (what == "set") return set[a] = to, "";
+            if (what == "real path") return fs::exists(path(a)) ? a : "";
+            if (what == "full path") return a;
+            if (what == "game") return game;
+            if (what == "numeric mode") return "deterministic lockstep";
+            if (what == "content pack") return utf8(b.root / "pack/content.rpak");
+            return ask(what, a, to);
+        };
+        const std::string engine = b.work.facts["engine"];
+        const auto run = [&](std::vector<std::string> args) -> std::string {
+            b.work.facts = {{"engine", engine}, {"jobs", "8"}, {"memory", "0"}};
+            b.said.clear();
+            set.clear();
+            try { return std::to_string(buildCommand(b.work, args)); }
+            catch (const std::runtime_error& e) { return e.what(); }
+        };
+        put(b.root / "engine/engine/core/Fixed.h");
+        put(b.root / "game/game.json", "{}");
+        put(b.root / "game/My.nemi");
+        const std::string dir = utf8(b.root / "game");
+        const auto with = [&](std::vector<std::string> more) {
+            more.insert(more.begin(), {"--project", utf8(b.root / "game/My.nemi"), "--target", "linux"});
+            return run(more);
+        };
+        check(run({}) == "2" && has(b.said, "usage: nemibuild") && run({"--zz"}) == "2" && run({"--jobs"}) == "2" && run({"--help"}) == "0", "how to use it");
+        check(run({"--project", "/none", "--target", "web"}) == "папка проекта не найдена", "no such game");
+        check(with({"--numeric-mode", "x"}) == "--numeric-mode must be deterministic or float", "a word that does not exist");
+        check(has(with({"--numeric-mode", "float"}), "lockstep"), "a game that has to be the same everywhere");
+        check(with({}) == "3" && has(b.said, "NEMI_MISSING_TOOLCHAIN linux: cxx,cmake"), "tools are missing");
+        check(set["project"] == dir && set["exe"] == "My_Game_" && set["build"] == "3" && set["config"] == "Release" &&
+              set["numeric mode"] == "deterministic", "what C++ hears");
+        put(b.root / "pack/size-report.json", "{}");
+        check(with({"--estimate", "--out", dir + "/Builds/.temp/estimate"}) == "0" && read(b.root / "game/Builds/.temp/estimate/linux/size-report.json") == "{}" &&
+              path(set["temp"]) == b.root / "game/Builds/.temp/estimate/work", "an estimate");
+        check(has(with({"--protect", "--config", "Debug"}), "--protect") && has(with({"--protect", "--no-pack"}), "--no-pack") &&
+              has(with({"--protect", "--markup-release"}), "MARKUP"), "what protection does not go with");
+        const std::string sha(40, 'a'), hash(64, 'b');
+        const auto bridge = [&](const std::string& origin) {
+            return with({"--config", "Debug", "--estimate", "--bridge-origin", origin, "--bridge-build", sha, "--bridge-project", hash});
+        };
+        check(bridge("https://a.b:5") == "0" && has(bridge("http://a.b"), "HTTPS origin") && has(bridge("https://a b"), "HTTPS origin"), "the Agent Bridge");
+        game = R"({"id":"a-b"})";
+        check(has(with({}), "id в game.json"), "an id that Android does not take");
     }
     fs::remove_all(fs::temp_directory_path() / "nemi_build_platforms");
     if (!failed) std::puts("PASS builds of a game for each platform");

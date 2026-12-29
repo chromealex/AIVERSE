@@ -83,8 +83,8 @@
     "tests/voice/voice_net_test.cpp",
     "third_party/notices.json",
     "third_party/opus/README.md",
-    "tools/nemibuild/Plugins.cpp",
-    "tools/nemibuild/Plugins.h",
+    "tools/nemibuild/fledge/plugin_files.fdg",
+    "tools/nemibuild/fledge/PluginFiles.h",
     "tools/nemibuild/main.cpp",
     "tools/skills/catalog.py"
   ],
