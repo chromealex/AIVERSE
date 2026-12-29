@@ -4,6 +4,12 @@
 #ifndef __SIZEOF_INT128__
 #define __int128 _BitInt(128)
 #endif
+// Android has no ucontext functions. Only coroutines on 32 bits call them, and code of the engine starts none.
+#if defined(__ANDROID__) && !defined(__LP64__)
+#define getcontext(c) abort()
+#define makecontext(...) abort()
+#define swapcontext(a, b) abort()
+#endif
 typedef struct S_road_shapes__Vec S_road_shapes__Vec;
 typedef struct S_road_shapes__Shape S_road_shapes__Shape;
 typedef struct S_model_draft_DraftVertex S_model_draft_DraftVertex;
@@ -7214,17 +7220,17 @@ int32_t t_2 = tn_f2i32(v1);
 v5 = t_2;
 v6 = (v0 - ((float)v4));
 v7 = (v1 - ((float)v5));
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10502537233, 0, 0);
-if (__builtin_expect(v2 == -1 && v4 == INT32_MIN, 0)) tn_panic(3, 10502537233, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10636754961, 0, 0);
+if (__builtin_expect(v2 == -1 && v4 == INT32_MIN, 0)) tn_panic(3, 10636754961, 0, 0);
 v8 = (v4 % v2);
-int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_3), 0)) tn_panic(217, 10502537234, 0, 0);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10502537234, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_3), 0)) tn_panic(217, 10636754962, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10636754962, 0, 0);
 v9 = (t_3 % v2);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10502537235, 0, 0);
-if (__builtin_expect(v2 == -1 && v5 == INT32_MIN, 0)) tn_panic(3, 10502537235, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10636754963, 0, 0);
+if (__builtin_expect(v2 == -1 && v5 == INT32_MIN, 0)) tn_panic(3, 10636754963, 0, 0);
 v10 = (v5 % v2);
-int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 10502537236, 0, 0);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10502537236, 0, 0);
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 10636754964, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10636754964, 0, 0);
 v11 = (t_4 % v2);
 v12 = ((v6 * v6) * ((3.0f) - ((2.0f) * v6)));
 v13 = ((v7 * v7) * ((3.0f) - ((2.0f) * v7)));
