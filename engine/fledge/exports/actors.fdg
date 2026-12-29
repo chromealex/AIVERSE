@@ -517,8 +517,8 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 	return forest_draw.trees_seen(p, species, s, near, far, g, points, numbers, whole, ids, fault)
 }
 @export(nemi_fdg_forest_upright) fn forest_upright(p: [u64], i: int, s: forest_draw.ForestShot, out: [f32]) { forest_draw.upright(p, i, s, out) }
-@export(nemi_fdg_forest_branches) fn forest_branches(order: [int], starts: [f32], key, species, tick: u64, wind: forest_wind.ForestWind, level: int, pose: [f32]) {
-	forest_draw.branches(order, starts, key, species, tick, wind, level, pose)
+@export(nemi_fdg_forest_branches) fn forest_branches(order: [int], starts: [f32], key, species, tick: u64, wind: forest_wind.ForestWind, level: int, out: [f32]) {
+	forest_draw.branches(order, starts, key, species, tick, wind, level, out)
 }
 @export(nemi_fdg_forest_roots_shown) fn forest_roots_shown(shows: bool, bare, depth: long) -> int = forest_draw.roots_shown(shows, bare, depth)
 @export(nemi_fdg_forest_coloured) fn forest_coloured(colour: [f32], tint: [int], cover: int) -> bool = forest_draw.coloured(colour, tint, cover)
