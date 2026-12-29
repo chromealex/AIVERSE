@@ -11,6 +11,31 @@ fn _same(a, b: data.Node) -> bool = data.write(a)==data.write(b)
 
 // ---- native mechanics on an entity
 
+// A family of them: their component if there is only one, and what is said against a call.
+struct Family {
+	id: str
+	open: str
+	entity: str
+	spawned: str
+	stale: str
+	argument: str
+	remove: str
+}
+
+fn _native() -> Family = Family {
+	id: "", open: "Open a saved map first", entity: "Mechanics require a map entity", spawned: "Requires a spawned ECS entity",
+	stale: "Stale map or revision. Read mechanic_get again", argument: "Unknown mechanic_set argument",
+	remove: "Remove requires an existing mechanic and no patch",
+}
+
+fn _body() -> Family = Family {
+	id: "TransmuteBody", open: "Open a saved map before editing TRANSMUTE", entity: "TRANSMUTE requires a map entity",
+	spawned: "TRANSMUTE requires a spawned ECS entity", stale: "Stale map or revision. Read transmute_get again",
+	argument: "Unknown TRANSMUTE argument", remove: "Remove requires an existing component and no patch",
+}
+
+fn _id(a: ops.Ask, f: Family) -> str = f.id=="" ? ops.text_param(a, "componentId", "") : f.id
+
 fn _list(a: ops.Ask) -> data.Node! {
 	if len(a.params.names)>0 { fail("mechanic_list takes no arguments") }
 	if let all = ops.answer(a) {
@@ -32,7 +57,7 @@ fn _config(id: str, original: data.Node) -> data.Node {
 fn _seen(a: ops.Ask, present: bool, config: data.Node) -> data.Node {
 	let out = data.new_object()
 	data.put(out, "entityId", _param(a, "entityId"))
-	data.put(out, "componentId", _param(a, "componentId"))
+	if ops.has_param(a, "componentId") { data.put(out, "componentId", _param(a, "componentId")) }
 	data.put(out, "map", data.member(a.around, "map.file"))
 	data.put(out, "revision", data.member(a.around, "map.revision"))
 	data.put(out, "present", ops.truth(present))
@@ -41,10 +66,10 @@ fn _seen(a: ops.Ask, present: bool, config: data.Node) -> data.Node {
 }
 
 // The next thing to ask before the mechanic of the entity is known, nothing after that.
-fn _look(a: ops.Ask) -> data.Node! {
+fn _look(a: ops.Ask, f: Family) -> data.Node! {
 	let got = ops.answers(a)
-	if data.text_in(a.around, "dir", "")==""||data.member(a.around, "map.path").text=="" { fail("Open a saved map first") }
-	let id = ops.text_param(a, "componentId", "")
+	if data.text_in(a.around, "dir", "")==""||data.member(a.around, "map.path").text=="" { fail(f.open) }
+	let id = _id(a, f)
 	if len(got)==0 {
 		let with = data.new_object()
 		data.put(with, "id", data.text_of(id))
@@ -53,7 +78,7 @@ fn _look(a: ops.Ask) -> data.Node! {
 	}
 	let place = got[0]
 	if data.member(place, "known").text!="true" { fail("Unknown mechanic. Use mechanic_list") }
-	if !data.has_name(place, "at") { fail("Mechanics require a map entity") }
+	if !data.has_name(place, "at") { fail(f.entity) }
 	let components = data.member(place, "components")
 	if components.kind!=data.NOTHING&&components.kind!=data.OBJECT { fail("Invalid components object") }
 	if len(got)==1 { return _config(id, _own(place, id)) }
@@ -67,12 +92,12 @@ fn _own(place: data.Node, id: str) -> data.Node {
 	return own.kind==data.NOTHING ? data.new_list() : own // a null there is a wrong document, not a missing one
 }
 
-fn _get(a: ops.Ask) -> data.Node! {
-	if len(a.params.names)!=2 { fail("Expected entityId and componentId") }
-	let next = _look(a)?
+fn _get(a: ops.Ask, f: Family) -> data.Node! {
+	if f.id==""&&len(a.params.names)!=2 { fail("Expected entityId and componentId") }
+	let next = _look(a, f)?
 	if next.kind==data.OBJECT { return next }
 	let got = ops.answers(a)
-	return ops.result(_seen(a, data.has_name(data.member(got[0], "components"), ops.text_param(a, "componentId", "")), got[1]))
+	return ops.result(_seen(a, data.has_name(data.member(got[0], "components"), _id(a, f)), got[1]))
 }
 
 fn _change(a: ops.Ask, id: str, config: data.Node, present: bool) -> data.Node {
@@ -96,25 +121,25 @@ fn _change(a: ops.Ask, id: str, config: data.Node, present: bool) -> data.Node {
 	return step
 }
 
-fn _set(a: ops.Ask) -> data.Node! {
+fn _set(a: ops.Ask, f: Family) -> data.Node! {
 	for x in a.params.names {
-		if !contains(split("entityId componentId map revision patch remove", " "), x) { fail("Unknown mechanic_set argument") }
+		if !contains(split(f.id=="" ? "entityId componentId map revision patch remove" : "entityId map revision patch remove", " "), x) { fail(f.argument) }
 	}
-	let next = _look(a)?
+	let next = _look(a, f)?
 	if next.kind==data.OBJECT { return next }
 	let got = ops.answers(a)
-	let id = ops.text_param(a, "componentId", "")
+	let id = _id(a, f)
 	let present = data.has_name(data.member(got[0], "components"), id)
 	let prior = _seen(a, present, got[1])
 	if !_same(_param(a, "map"), data.member(prior, "map"))||!_same(_param(a, "revision"), data.member(prior, "revision")) {
-		fail("Stale map or revision. Read mechanic_get again")
+		fail(f.stale)
 	}
 	if ops.has_param(a, "remove")&&_param(a, "remove").kind!=data.TRUTH { fail("remove must be boolean") }
 	if ops.flag_param(a, "remove") {
-		if ops.has_param(a, "patch")||!present { fail("Remove requires an existing mechanic and no patch") }
+		if ops.has_param(a, "patch")||!present { fail(f.remove) }
 		return len(got)==2 ? _config(id, data.nothing()) : _change(a, id, got[2], false)
 	}
-	if data.member(got[0], "collider").text=="true" { fail("Requires a spawned ECS entity") }
+	if data.member(got[0], "collider").text=="true" { fail(f.spawned) }
 	if len(got)==2 {
 		let with = data.new_object()
 		data.put(with, "id", data.text_of(id))
@@ -250,7 +275,7 @@ fn table() -> [ops.Op] {
 				@"""Palimpsest"",""Parallax"",""Fold"",""Polaris"",""Resonance"",""Umbra"",""Nexus"",""Oath"",""Forensics"","+
 				@"""Glyph""]}},""required"":[""entityId"",""componentId""],""additionalProperties"":false}",
 			needs: "map.path map.file map.revision",
-			run: _get,
+			run: a => _get(a, _native()),
 		},
 		ops.Op {
 			name: "mechanic_set",
@@ -262,7 +287,7 @@ fn table() -> [ops.Op] {
 				@"""minProperties"":1,""additionalProperties"":{""type"":""integer""}},""remove"":{""type"":""boolean""}},"+
 				@"""required"":[""entityId"",""componentId"",""map"",""revision""],""additionalProperties"":false}",
 			needs: "map.path map.file map.revision",
-			run: _set,
+			run: a => _set(a, _native()),
 		},
 		ops.Op {
 			name: "mechanic_blocks",
@@ -304,6 +329,32 @@ fn table() -> [ops.Op] {
 				@"mechanic_apply""}},""additionalProperties"":false}",
 			needs: "rules.types rules.statuses",
 			run: _apply,
+		},
+		ops.Op {
+			name: "transmute_get",
+			about: "Inspect a scene_entity_list map entity. Returns defaults when absent, plus map and revision for transmute_set.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""}},""required"":[""entityId""],""additionalProperties"":false}",
+			needs: "map.path map.file map.revision",
+			run: a => _get(a, _body()),
+		},
+		ops.Op {
+			name: "transmute_set",
+			about: "Add or patch TransmuteBody, or remove it with remove:true. Supply map and revision from transmute_get. One undo "+
+				"step. Persist with map_save.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""},""map"":{""type"":""string""},"+
+				@"""revision"":{""type"":""string""},""remove"":{""type"":""boolean""},""patch"":{""type"":""object"","+
+				@"""minProperties"":1,""additionalProperties"":false,""properties"":{""massKg"":{""type"":""number"","+
+				@"""minimum"":0.001,""maximum"":10000},""minMassKg"":{""type"":""number"",""minimum"":0.001,""maximum"":10000},"+
+				@"""maxMassKg"":{""type"":""number"",""minimum"":0.001,""maximum"":10000},""restitution"":{""type"":""number"","+
+				@"""minimum"":0,""maximum"":1},""minRestitution"":{""type"":""number"",""minimum"":0,""maximum"":1},"+
+				@"""maxRestitution"":{""type"":""number"",""minimum"":0,""maximum"":1},""credits"":{""type"":""integer"","+
+				@"""minimum"":0,""maximum"":4294967295},""cost"":{""type"":""integer"",""minimum"":0,""maximum"":4294967295},"+
+				@"""maxDurationTicks"":{""type"":""integer"",""minimum"":0,""maximum"":4294967295},"+
+				@"""massEnabled"":{""type"":""boolean""},""restitutionEnabled"":{""type"":""boolean""},"+
+				@"""send"":{""type"":""boolean""},""receive"":{""type"":""boolean""},""allowCopy"":{""type"":""boolean""}}}},"+
+				@"""required"":[""entityId"",""map"",""revision""],""additionalProperties"":false}",
+			needs: "map.path map.file map.revision",
+			run: a => _set(a, _body()),
 		},
 	]
 }

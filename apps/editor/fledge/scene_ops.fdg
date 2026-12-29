@@ -1,0 +1,255 @@
+// The objects of a scene for agents: their components, lights and the settings of light. What an object is and may become is in
+// scene_objects.fdg; the host lists the objects of the open map with their identities (apps/editor/core/SceneEntityOps.cpp).
+use game_data as data
+use light_ops
+use ops
+use scene_objects as objects
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "scene."+what, with)
+
+fn _param(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+fn _same(a, b: data.Node) -> bool = data.write(a)==data.write(b)
+
+fn _open(a: ops.Ask) -> ! { ops.project(a, "Open a project with open_game first")? }
+
+fn _answer(key: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, key, value)
+	return out
+}
+
+// One object as the host gives it: {"kind", "index", "id", "name", "of"}.
+fn _view(one: data.Node) -> data.Node {
+	let kind = data.text_in(one, "kind", "")
+	let of = data.member(one, "of")
+	let out = data.new_object()
+	data.put(out, "entityId", data.member(one, "id"))
+	data.put(out, "name", data.member(one, "name"))
+	data.put(out, "stableId", ops.truth(kind=="light"))
+	let all = data.new_list()
+	for c in objects.components(kind, of) {
+		let part = data.new_object()
+		data.put(part, "id", data.text_of(c[0]))
+		data.put(part, "data", objects.component(kind, of, c[0]))
+		data.put(part, "editable", ops.truth(c[2]=="true"))
+		push(all.items, part)
+	}
+	data.put(out, "components", all)
+	return out
+}
+
+fn _list(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	if let all = ops.answer(a) { return ops.result(_answer("entities", data.Node { kind: data.LIST, text: "", names: [], items: map(all.items, x => _view(x)) })) }
+	return _ask("nodes", data.nothing())
+}
+
+fn _which(a: ops.Ask) -> data.Node! {
+	if _param(a, "entityId").kind!=data.TEXT { fail("entityId is required") }
+	return _ask("nodes", _param(a, "entityId"))
+}
+
+fn _found(answer: data.Node) -> data.Node! {
+	if len(answer.items)==0 { fail("Unknown scene entity ID") }
+	return answer.items[0]
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	if let all = ops.answer(a) { return ops.result(_view(_found(all)?)) }
+	return _which(a)?
+}
+
+// ---- changing a component
+
+fn _belongs(id, key: str) -> bool = match id {
+	"Light" => true
+	"Transform" => key=="position"||key=="rotationY"||key=="scale"
+	"SpawnPoint" => key=="position"
+	_ => key=="min"||key=="max"
+}
+
+// The changed document, nothing if `patch` says what is there already.
+fn _patched(kind: str, of: data.Node, id: str, patch: data.Node) -> data.Node! {
+	if patch.kind!=data.OBJECT||len(patch.names)==0 { fail("Nonempty component patch required") }
+	if !all(patch.names, key => _belongs(id, key)) { fail("Property does not belong to this component") }
+	if kind=="entity"&&data.has_name(patch, "rotationY")&&len(patch.names)>1 { fail("Legacy map rotation must be edited separately") }
+	let before = objects.component(kind, of, id)
+	if id!="Light"&&!all(patch.names, key => data.has_name(before, key)) { fail("Field is not supported by this component instance") }
+	return match objects.changed(kind, of, id, patch) {
+		ok(next) => next
+		err(_) => data.nothing()
+	}
+}
+
+fn _unchanged(kind: str, of: data.Node, id: str, patch: data.Node) -> ! {
+	let before = objects.component(kind, of, id)
+	for i in 0..len(patch.names) {
+		if !data.has_name(before, patch.names[i])||!_same(data.member(before, patch.names[i]), patch.items[i]) { fail("Invalid or unsupported component patch") }
+	}
+}
+
+fn _save(key: str, value: data.Node, answer: data.Node) -> data.Node {
+	let step = ops.map_part(key, value, [], "", answer)
+	data.put(step, "checked", data.text_of("scene-entity"))
+	return step
+}
+
+fn _component_set(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _which(a)? }
+	let one = _found(got[0])?
+	let kind = data.text_in(one, "kind", "")
+	let of = data.member(one, "of")
+	let id = ops.text_param(a, "componentId", "")
+	let same = filter(objects.components(kind, of), c => c[0]==id)
+	if len(same)==0 { fail("Unknown component ID") }
+	if same[0][2]!="true" { fail("Component is read-only") }
+	let patch = _param(a, "patch")
+	var next = _patched(kind, of, id, patch)?
+	if kind=="entity"&&data.has_name(next, "components") {
+		if len(got)==1 { return _ask("fits", next) }
+		if got[1].text!="true" { next = data.nothing() }
+	}
+	if next.kind==data.NOTHING {
+		_unchanged(kind, of, id, patch)?
+		return ops.result(_answer("changed", ops.truth(false)))
+	}
+	let done = _answer("changed", ops.truth(true))
+	if kind=="entity" {
+		let place = data.new_list()
+		push(place.items, data.member(one, "index"))
+		push(place.items, next)
+		let list = data.new_list()
+		push(list.items, place)
+		let step = ops.result(done)
+		data.put(step, "things", _answer("set", list))
+		return step
+	}
+	let key = kind+"s" // "lights", "colliders", "spawns"
+	let list = data.member(a.around, "map."+key)
+	list.items[int(data.member(one, "index").text)] = next
+	return _save(key, list, done)
+}
+
+// ---- lights
+
+fn _lights(a: ops.Ask) -> data.Node {
+	let all = data.member(a.around, "map.lights")
+	return all.kind==data.LIST ? all : data.new_list()
+}
+
+fn _with(light: data.Node, id: str, patch: data.Node) -> data.Node! {
+	let next = _patched("light", light, id, patch)?
+	if next.kind!=data.NOTHING { return next }
+	_unchanged("light", light, id, patch)?
+	return light
+}
+
+fn _light_create(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = _param(a, "name")
+	if ops.has_param(a, "name")&&(name.kind!=data.TEXT||len(name.text)>128) { fail("Invalid entity name") }
+	let light = data.parse("{\"x\":0,\"z\":0,\"height\":1,\"type\":\"point\",\"radius\":4,\"intensity\":1.5,\"color\":[1,0.8,0.6]}")?
+	if ops.has_param(a, "name") { data.put(light, "name", name) }
+	let old = _lights(a)
+	push(old.items, light)
+	let all = light_ops.with_ids(old, data.member(a.around, "stamp"))
+	let last = len(all.items)-1
+	if ops.has_param(a, "position") { all.items[last] = _with(all.items[last], "Transform", _answer("position", _param(a, "position")))? }
+	if ops.has_param(a, "light") { all.items[last] = _with(all.items[last], "Light", _param(a, "light"))? }
+	let id = "light:"+data.text_in(all.items[last], "entityId", "")
+	return _save("lights", all, _answer("entityId", data.text_of(id)))
+}
+
+fn _light_delete(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _which(a)? }
+	let one = _found(got[0])?
+	if data.text_in(one, "kind", "")!="light" { fail("Expected a Light entity") }
+	let all = _lights(a)
+	remove(all.items, int(data.member(one, "index").text))
+	return _save("lights", all, _answer("deleted", ops.truth(true)))
+}
+
+// ---- settings of light
+
+fn _lighting_get(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	if let settings = ops.answer(a) { return ops.result(settings) }
+	return _ask("lighting", _answer("now", data.member(a.around, "map.renderLighting")))
+}
+
+fn _lighting_set(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let patch = _param(a, "patch")
+	if patch.kind!=data.OBJECT||len(patch.names)==0 { fail("Nonempty settings patch required") }
+	let now = data.member(a.around, "map.renderLighting")
+	if let settings = ops.answer(a) { return _same(settings, now) ? ops.result(settings) : _save("renderLighting", settings, settings) }
+	let with = _answer("now", now)
+	data.put(with, "patch", patch)
+	return _ask("lighting", with)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "scene_entity_list",
+			about: "List document entities with identity and real component data. Light IDs persist; other legacy IDs are "+
+				"provisional.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "scene_entity_get",
+			about: "Read one scene entity and its components by entityId.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""}},""required"":[""entityId""]}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "scene_component_set",
+			about: "Patch a declared editable component by entityId and componentId; native validation and Undo history, explicit "+
+				"map_save to persist.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""},""componentId"":{""type"":""string""},"+
+				@"""patch"":{""type"":""object""}},""required"":[""entityId"",""componentId"",""patch""]}",
+			needs: "map.lights map.colliders map.spawns",
+			run: _component_set,
+		},
+		ops.Op {
+			name: "scene_light_create",
+			about: "Create a Light entity with Transform and Light components in grid or world-space maps. Position is [x,height,"+
+				"z]; on grid maps height is relative to terrain.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""position"":{""type"":""array"",""minItems"":3,""maxItems"":3,"+
+				@"""items"":{""type"":""number""}},""light"":{""type"":""object""}}}",
+			needs: "map.lights stamp",
+			run: _light_create,
+		},
+		ops.Op {
+			name: "scene_light_delete",
+			about: "Delete a Light entity by persistent ID; rejects other entity kinds. Undoable until explicit map_save.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""}},""required"":[""entityId""]}",
+			needs: "map.lights",
+			run: _light_delete,
+		},
+		ops.Op {
+			name: "scene_render_lighting_get",
+			about: "Read validated map GI and direct lighting settings (renderLighting v1).",
+			schema: @"{""properties"":{}}",
+			needs: "map.renderLighting",
+			run: _lighting_get,
+		},
+		ops.Op {
+			name: "scene_render_lighting_set",
+			about: "Patch map renderLighting v1 settings; native validation, Undo history, explicit map_save. Does not imply "+
+				"hardware support.",
+			schema: @"{""properties"":{""patch"":{""type"":""object""}},""required"":[""patch""]}",
+			needs: "map.renderLighting",
+			run: _lighting_set,
+		},
+	]
+}

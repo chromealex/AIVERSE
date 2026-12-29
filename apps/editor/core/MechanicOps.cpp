@@ -5,12 +5,14 @@
 #include "SceneEntityOps.h"
 #include "engine/game/MechanicTrial.h"
 #include "engine/mechanics/MechanicDocument.h"
+#include "engine/mechanics/TransmuteDocument.h"
 
 #include <stdexcept>
 
 namespace nemi::editor {
 namespace {
 namespace ma = lib::mechanics::authoring;
+namespace tx = lib::mechanics::transmute;
 
 Json whole(int64_t n) { return Json::number(n); }
 
@@ -37,7 +39,7 @@ Json catalog() {
 // The entity that an "entityId" names: no "at" for a thing that is not one of the entities of the map.
 Json place(const Workspace& ws, const Json& with) {
     Json out = Json::object(), id = Json::object();
-    const bool known = ma::findSpec(with.getStr("id")) != nullptr;
+    const bool known = with.getStr("id") == tx::kBodyKey || ma::findSpec(with.getStr("id")) != nullptr;
     out.set("known", Json::fromBool(known));
     if (!known) return out;
     id.set("entityId", with["entity"]);
@@ -51,7 +53,16 @@ Json place(const Workspace& ws, const Json& with) {
     return out;
 }
 
+Json body(const Json& with) {
+    tx::BodyConfig config;
+    if (with.has("original") && !tx::readBodyConfig(with["original"], config)) throw std::runtime_error("Invalid TransmuteBody document");
+    if (with.has("patch") && (!with["patch"].size() || !tx::patchBodyConfig(with["patch"], config)))
+        throw std::runtime_error("Invalid TRANSMUTE property or range");
+    return tx::writeBodyConfig(config);
+}
+
 Json config(const Json& with) {
+    if (with.getStr("id") == tx::kBodyKey) return body(with);
     const auto& spec = *ma::findSpec(with.getStr("id"));
     if (!with.has("original")) return ma::defaults(spec);
     return with.has("patch") ? ma::editedConfig(spec, with["original"], with["patch"]) : ma::readConfig(spec, with["original"]);

@@ -113,6 +113,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Objects of a scene: place, components, moves, turns, light; TRANSMUTE on entities | `apps/editor/fledge/scene_objects.fdg`, `scene_ops.fdg`, `mechanic_ops.fdg` | C++ of `apps/editor/EditorEntityAdapter.h`, `AuthoringComponents.h`, `core/SceneEntityOps.h`, `core/TransmuteOps.h` |
 | Plans of AI and frozen models, mechanics on entities and from a description, questions to recordings of PULSE | `apps/editor/fledge/ai_ops.fdg`, `mechanic_ops.fdg`, `pulse_ops.fdg` | C++ of `apps/editor/core/AiGraphOps.h`, `MechanicOps.h`, `MechanicComposerOps.cpp`, `PulseOps.h` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
