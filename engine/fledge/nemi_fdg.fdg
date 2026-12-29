@@ -21,6 +21,7 @@ use exports/modeling as _modeling
 use exports/passes as _passes
 use exports/render as _render
 use exports/sim as _sim
+use exports/uploads as _uploads
 use exports/view as _view
 use exports/view_field_sheet as _view_field_sheet
 use exports/view_hero as _view_hero

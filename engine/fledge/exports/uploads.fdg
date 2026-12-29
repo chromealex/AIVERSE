@@ -1,0 +1,72 @@
+// C functions for models and pictures on their way to the graphics card (engine/render/Model.cpp, ModelImageUploadTransaction.h, Ktx2Transcode.h).
+use gpu
+use image_upload
+use ktx2_check
+use model_batching
+use model_upload
+use texture_blocks
+
+@export(nemi_fdg_picture_way) fn picture_way(door: ptr, f: image_upload.PictureFacts, last: image_upload.PictureWay) -> image_upload.PictureWay {
+	return image_upload.way(gpu.Gpu { door }, f, last)
+}
+
+@export(nemi_fdg_picture_format) fn picture_format(f: texture_blocks.Format, vulkan: int, normals: bool) -> int = image_upload.block_format(f, vulkan, normals)
+
+@export(nemi_fdg_picture_covered) fn picture_covered(f: image_upload.PictureFacts) -> bool = image_upload.covered(f)
+
+@export(nemi_fdg_picture_below) fn picture_below(width, height, pixel: int) -> long = image_upload.below(width, height, pixel)
+
+@export(nemi_fdg_picture_cover) fn picture_cover(rgba: [u8], width, height, threshold: int, out: [u8]) {
+	image_upload.cover(rgba, width, height, threshold, out)
+}
+
+@export(nemi_fdg_picture_send) fn picture_send(door: ptr, f: image_upload.PictureFacts, format: int, px: [u8], label: str) -> int {
+	return image_upload.send(gpu.Gpu { door }, f, format, px, label)
+}
+
+@export(nemi_fdg_picture_send_copies) fn picture_send_copies(door: ptr, f: image_upload.PictureFacts, format: int, px, copies: [u8], label: str) -> int {
+	return image_upload.send_copies(gpu.Gpu { door }, f, format, px, copies, label)
+}
+
+@export(nemi_fdg_picture_send_levels) fn picture_send_levels(door: ptr, f: image_upload.PictureFacts, format: int, at, bytes: [long], label: str) -> int {
+	return image_upload.send_levels(gpu.Gpu { door }, f, format, at, bytes, label)
+}
+
+@export(nemi_fdg_picture_send_reduced) fn picture_send_reduced(door: ptr, f: image_upload.PictureFacts, rgba: [int], label: str) -> int {
+	return image_upload.send_reduced(gpu.Gpu { door }, f, rgba, label)
+}
+
+@export(nemi_fdg_faces_good) fn faces_good(parts: [model_upload.FacePart], starts: [int], sent: bool) -> bool = model_upload.good_faces(parts, starts, sent)
+
+@export(nemi_fdg_faces_place) fn faces_place(parts: [model_upload.FacePart], room: long, places: [long]) -> long {
+	return model_upload.place_faces(parts, room, places)
+}
+
+@export(nemi_fdg_faces_room) fn faces_room(megabytes: str) -> long = model_upload.face_room(megabytes)
+
+@export(nemi_fdg_pictures_include) fn pictures_include(threshold: [int], clicks, holes, heights: [bool], uses: model_upload.PictureUses, for_clicks: bool) {
+	model_upload.include(model_upload.PictureKeeps { threshold, clicks, holes, heights }, uses, for_clicks)
+}
+
+@export(nemi_fdg_height_kept) fn height_kept(r: model_upload.HeightRoom, bytes: long) -> model_upload.HeightRoom = model_upload.height_kept(r, bytes)
+
+@export(nemi_fdg_height_wanted) fn height_wanted(r: model_upload.HeightRoom, width, height, channels: int) -> model_upload.HeightRoom {
+	return model_upload.height_wanted(r, width, height, channels)
+}
+
+@export(nemi_fdg_picture_place) fn picture_place(count: int, free, taken: [int]) -> int = model_upload.picture_place(count, free, taken)
+
+@export(nemi_fdg_pictures_after) fn pictures_after(count: int, taken: [int]) -> int = model_upload.pictures_after(count, taken)
+
+@export(nemi_fdg_batching_read) fn batching_read(text, path: str, materials: [str], far: f64, technique: fn(model_batching.TechniqueRule, str),
+	cards: fn(model_batching.CardWish), keep: fn(str), moves: fn(str) -> bool) -> model_batching.BatchingRules! {
+	return model_batching.read(text, path, materials, far, model_batching.BatchingHost { technique, cards, keep, moves })?
+}
+
+@export(nemi_fdg_ktx2_inspect) fn ktx2_inspect(b: [u8]) -> ktx2_check.Ktx2Source! {
+	return ktx2_check.inspect(b)?
+}
+
+@export(nemi_fdg_ktx2_check) fn ktx2_check_image(t: ktx2_check.Ktx2Source, format: texture_blocks.Format, known: bool, sizes: [long]) -> ! {
+	ktx2_check.check(t, format, known, sizes)?
+}

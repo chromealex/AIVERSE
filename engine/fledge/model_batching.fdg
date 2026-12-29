@@ -1,0 +1,212 @@
+// What a file `<model>.batching.json` says of a model (engine/render/Model.cpp): which parts may go together, when it is not drawn, cards that
+// stand for it far away, other materials far away. The first thing that is wrong ends the reading.
+use json
+use json_values as js
+
+enum GeometryPlace { Unsaid, Inherit, Dedicated, RigidLods } // after the first as Model::Batching::GeometryPoolPolicy
+enum CardFit { Auto, Full, Trim } // as ImpostorFit
+
+const COMPUTE = 1 // what the card must be able to do, as TechniqueCapability
+const HDR = 2
+const TEXTURE_ARRAYS = 4
+
+value struct TechniqueRule {
+	nearest, farthest: f64
+	source, use: int // materials
+	needs: int
+}
+
+value struct CardWish {
+	pixels: f32
+	tile: int
+	fit: CardFit
+}
+
+// -1 for a number that the file does not name.
+value struct BatchingRules {
+	least_pixels: f32
+	most_extent: f32
+	place: GeometryPlace
+	said: bool // whether the text is such a file
+	merge_rigid, auto_lod, own_shadow_lod: bool
+}
+
+struct BatchingHost {
+	technique: fn(TechniqueRule, str) // with the name of its scheme
+	cards: fn(CardWish)
+	keep: fn(str) // a node that stays by itself
+	moves: fn(str) -> bool // a node that the game moves; whether there is one
+}
+
+fn _material(v: json.Value, names: [str]) -> int! {
+	let name = js.text(v, "")
+	if name=="" { fail("expected a material name") }
+	var found = -1
+	for i in 0..len(names) {
+		if names[i]!=name { continue }
+		if found>=0 { fail("ambiguous material: "+name) }
+		found = i
+	}
+	if found<0 { fail("unknown material: "+name) }
+	return found
+}
+
+fn _distance(row: json.Value, field: str, other: f64) -> f64! {
+	if !js.has_key(row, field) { return other }
+	let d = js.number(row[field], -1.0)
+	if !(d>=0.0&&d-d==0.0) { fail(field+" must be finite and nonnegative") }
+	return d
+}
+
+fn _is_text(v: json.Value) -> bool {
+	return match v {
+		Str(_) => true
+		_ => false
+	}
+}
+
+fn _is_flag(v: json.Value) -> bool {
+	return match v {
+		Bool(_) => true
+		_ => false
+	}
+}
+
+fn _need(what: str) -> int! {
+	match what {
+		"compute" => { return COMPUTE }
+		"rgba16f" => { return HDR }
+		"texture2dArray" => { return TEXTURE_ARRAYS }
+		_ => fail("unknown material technique capability: "+what)
+	}
+}
+
+fn _fit(what: str) -> CardFit! {
+	match what {
+		"auto" => { return CardFit.Auto }
+		"full" => { return CardFit.Full }
+		"trim" => { return CardFit.Trim }
+		_ => fail("impostor fit must be auto, full or trim")
+	}
+}
+
+fn _place(what, path: str) -> GeometryPlace! {
+	match what {
+		"inherit" => { return GeometryPlace.Inherit }
+		"dedicated" => { return GeometryPlace.Dedicated }
+		"rigidLod" => { return GeometryPlace.RigidLods }
+		_ => fail(path+"geometryPool must be inherit, dedicated or rigidLod")
+	}
+}
+
+// `far`: the distance without an end.
+fn _techniques(rules: json.Value, names: [str], far: f64, host: BatchingHost) -> ! {
+	let known = ["source", "use", "minDistance", "maxDistance", "scheme", "requires"]
+	if !js.is_array(rules)||js.count(rules)>256 { fail("materialTechniques expects an array of up to 256 rules") }
+	for i in 0..js.count(rules) {
+		let row = json.at(rules, i)
+		match row {
+			Obj(m) => {
+				for key in keys(m) {
+					if !contains(known, key) { fail("unknown technique field: "+key) }
+				}
+			}
+			_ => {}
+		}
+		let source = _material(row["source"], names)?
+		let use = _material(row["use"], names)?
+		let nearest = _distance(row, "minDistance", 0.0)?
+		let farthest = _distance(row, "maxDistance", far)?
+		if nearest>=farthest { fail("empty material technique distance range") }
+		if js.has_key(row, "scheme")&&!_is_text(row["scheme"]) { fail("scheme must be a string") }
+		let asked = row["requires"]
+		if js.has_key(row, "requires")&&!js.is_array(asked) { fail("requires must be an array") }
+		var needs = 0
+		for k in 0..js.count(asked) {
+			needs |= _need(js.text(json.at(asked, k), ""))?
+		}
+		host.technique(TechniqueRule { nearest, farthest, source, use, needs }, js.text(row["scheme"], ""))
+	}
+}
+
+fn _cards(j: json.Value, path: str, host: BatchingHost) -> ! {
+	if !js.is_object(j) { fail(path+"impostor must be an object") }
+	var fit = CardFit.Auto
+	if js.has_key(j, "fit") {
+		if !_is_text(j["fit"]) { fail("impostor.fit must be a string") }
+		fit = _fit(js.text(j["fit"], ""))?
+	}
+	host.cards(CardWish { pixels: js.small(j["maxPixels"], 20.0), tile: js.whole(j["tile"], 256), fit })
+	return
+}
+
+fn _names(j: json.Value, key, path: str) -> [str]! {
+	let out: [str] = []
+	if !js.has_key(j, key) { return out }
+	if !js.is_array(j[key]) { fail(path+key+" must be an array") }
+	for i in 0..js.count(j[key]) {
+		let name = js.text(json.at(j[key], i), "")
+		if name=="" { fail(path+key+" entries must be nonempty names") }
+		push(out, name)
+	}
+	return out
+}
+
+// `path` stands before a message. Text that does not begin like an object says nothing: some readers of files give the model itself for a name
+// that they do not know.
+fn read(text, path: str, materials: [str], far: f64, host: BatchingHost) -> BatchingRules! {
+	if !starts_with(trim(text), "{") { return BatchingRules { least_pixels: -1.0, most_extent: -1.0, place: GeometryPlace.Unsaid, said: false, merge_rigid: false, auto_lod: true, own_shadow_lod: false } }
+	let j = json.parse(text)?
+	if js.has_key(j, "materialTechniques") {
+		match _techniques(j["materialTechniques"], materials, far, host) {
+			ok => {}
+			err(e) => fail(path+e)
+		}
+	}
+	if js.has_key(j, "impostor") { _cards(j["impostor"], path, host)? }
+	for key in ["autoLod", "independentShadowLod"] {
+		if js.has_key(j, key)&&!_is_flag(j[key]) { fail(path+key+" must be boolean") }
+	}
+	var place = GeometryPlace.Unsaid
+	if js.has_key(j, "geometryPool") {
+		if !_is_text(j["geometryPool"]) { fail(path+"geometryPool must be a string") }
+		place = _place(js.text(j["geometryPool"], ""), path)?
+	}
+	var least: f32 = -1.0
+	if js.has_key(j, "cullPixels") {
+		least = js.small(j["cullPixels"], 0.0)
+		if !(least>=0.0&&least<=4096.0) { fail(path+"cullPixels must be in [0, 4096]") }
+	}
+	var extent: f32 = -1.0
+	if js.has_key(j, "maxExtent") {
+		extent = js.small(j["maxExtent"], 0.0)
+		if !(extent>0.0&&extent<=1000000.0) { fail(path+"maxExtent must be finite and > 0") }
+	}
+	for name in _names(j, "preserveNodes", path)? { host.keep(name) }
+	for name in _names(j, "mutableNodes", path)? {
+		if !host.moves(name) { fail(path+"unknown mutable node "+name) }
+	}
+	return BatchingRules { least_pixels: least, most_extent: extent, place, said: true, merge_rigid: js.truth(j["mergeRigid"]),
+		auto_lod: !js.has_key(j, "autoLod")||js.truth(j["autoLod"]), own_shadow_lod: js.truth(j["independentShadowLod"]) }
+}
+
+fn _quiet() -> BatchingHost {
+	let seen: [str] = []
+	return BatchingHost { technique: (rule, scheme) => push(seen, scheme), cards: wish => push(seen, "cards"), keep: name => push(seen, name), moves: name => name=="wheel" }
+}
+
+fn _said(text: str) -> str {
+	return match read(text, "car: ", ["paint", "rust", "rust"], 1e9, _quiet()) {
+		ok(r) => r.said ? "good" : "nothing"
+		err(e) => e
+	}
+}
+
+test "what is wrong is told by its name" {
+	assert _said("glTF")=="nothing"
+	assert _said("  {}")=="good"
+	assert _said("{\"cullPixels\":5000}")=="car: cullPixels must be in [0, 4096]"
+	assert _said("{\"mutableNodes\":[\"wheel\",\"door\"]}")=="car: unknown mutable node door"
+	assert _said("{\"materialTechniques\":[{\"source\":\"paint\",\"use\":\"rust\"}]}")=="car: ambiguous material: rust"
+	assert _said("{\"materialTechniques\":[{\"source\":\"paint\",\"use\":\"paint\",\"requires\":[\"compute\"]}],\"geometryPool\":\"rigidLod\"}")=="good"
+}

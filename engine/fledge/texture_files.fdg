@@ -40,7 +40,7 @@ fn _none() -> Texture {
 }
 
 // How many levels lead from a size down to 1.
-fn _chain(size: int) -> int {
+fn chain(size: int) -> int {
 	var n = 1
 	while size>>n>0 { n++ }
 	return n
@@ -98,7 +98,7 @@ fn _is_srgb(n: long) -> bool {
 }
 
 // Three numbers of 64 bits for each level: where its bytes begin, how many there are, and how many they are unpacked.
-fn _index(b: [u8], level, which: int) -> u64 {
+fn index(b: [u8], level, which: int) -> u64 {
 	let at = 80+level*24+which*8
 	return u64(blocks.low_first(b, at))|u64(blocks.low_first(b, at+4))<<32
 }
@@ -126,7 +126,7 @@ fn open_ktx2(b: [u8]) -> Texture! {
 	if line&&(volume||faces!=1||layers>1)||volume&&(faces!=1||layers>1)||faces==6&&(width!=height||line) {
 		fail("KTX2: unsupported dimensional combination")
 	}
-	if levels>_chain(int(max(width, max(height, depth)))) { fail("KTX2: levelCount exceeds mip chain") }
+	if levels>chain(int(max(width, max(height, depth)))) { fail("KTX2: levelCount exceeds mip chain") }
 	if 80+levels*24>len(b) { fail("KTX2: truncated level index") }
 	let t = _none()
 	t.format = format??blocks.Plain
@@ -146,23 +146,23 @@ fn open_ktx2(b: [u8]) -> Texture! {
 		let place = $"KTX2 level {level}: "
 		let size = level_size(t, level)
 		if size>MOST_BYTES { fail(place+"payload too large") }
-		let from = _index(b, level, 0)
-		let count = _index(b, level, 1)
+		let from = index(b, level, 0)
+		let count = index(b, level, 1)
 		if from>u64(len(b))||count>u64(len(b))-from { fail(place+"data out of file bounds") }
 		if !t.packed&&count<u64(size) { fail(place+"data too short") }
-		if t.packed&&_index(b, level, 2)!=u64(size) { fail(place+"unexpected uncompressed size") }
+		if t.packed&&index(b, level, 2)!=u64(size) { fail(place+"unexpected uncompressed size") }
 	}
 	return t
 }
 
 // `out` has the bytes of the level: `level_size`.
 fn level_ktx2(b: [u8], t: Texture, level: int, out: [u8]) -> ! {
-	let from = int(_index(b, level, 0))
+	let from = int(index(b, level, 0))
 	if !t.packed {
 		for i in 0..len(out) { out[i] = b[from+i] }
 		return
 	}
-	let data = zstd.bytes(str(b[from..from+int(_index(b, level, 1))]), long(len(out)))??[]
+	let data = zstd.bytes(str(b[from..from+int(index(b, level, 1))]), long(len(out)))??[]
 	if len(data)!=len(out) { fail($"KTX2 level {level}: zstd: damaged data or size mismatch") }
 	for i in 0..len(out) { out[i] = data[i] }
 }
@@ -300,7 +300,7 @@ fn open_dds(b: [u8]) -> Texture! {
 	}
 	let depth = volume ? deep : 1
 	if depth>LARGEST { fail("DDS: unsupported volume depth") }
-	if levels>_chain(int(max(width, max(height, depth)))) { fail("DDS: mip count exceeds dimension chain") }
+	if levels>chain(int(max(width, max(height, depth)))) { fail("DDS: mip count exceeds dimension chain") }
 	let t = _none()
 	_layout(b, t)?
 	if t.masked&&t.bytes==0 { fail("DDS: unsupported channel bit layout") }
@@ -438,7 +438,7 @@ fn open_dds_picture(b: [u8]) -> Texture! {
 		t.format = t.stored
 		let named = (flags&0x20000)!=0 ? min(max(blocks.low_first(b, 28), long(1)), long(16)) : 1
 		var used = long(0)
-		for level in 0..int(min(named, long(_chain(max(t.width, t.height))))) {
+		for level in 0..int(min(named, long(chain(max(t.width, t.height))))) {
 			used += blocks.size(t.format, _part(t.width, level), _part(t.height, level))
 			if used>have { break }
 			t.levels += 1
@@ -461,6 +461,6 @@ fn picture_dds(b: [u8], t: Texture, out: [u8]) -> bool {
 test "what is no texture" {
 	assert !is_ktx2([1, 2])
 	if let _ = open_dds(array(200, 0)) { assert false } else e { assert e=="DDS: invalid or truncated header" }
-	assert _chain(1)==1&&_chain(8)==4&&_chain(9)==4
+	assert chain(1)==1&&chain(8)==4&&chain(9)==4
 	assert _channel(0x7e0, 0x7e0)==255&&_channel(0, 0xff000000)==0
 }

@@ -512,14 +512,14 @@ int64_t DeviceDoor::draw(int op, int64_t a, int64_t b, const More& m) {
             x.mipLevels = int(r[7]);
             x.sampleCount = int(r[8]);
             x.label = m.text[0];
-            const auto levels = size_t(r[9]);
+            const auto levels = size_t(std::abs(r[9]));   // below 0: an address follows for each
             std::vector<const void*> data(levels);
             std::vector<size_t> sizes(levels);
             const auto* at = static_cast<const uint8_t*>(m.data);
             for (size_t i = 0; i < levels; ++i) {
-                data[i] = at;
+                data[i] = r[9] < 0 ? pointer(r[10 + levels + i]) : at;
                 sizes[i] = size_t(r[10 + i]);
-                at += sizes[i];
+                if (at) at += sizes[i];
             }
             if (levels) {
                 x.levelCount = int(levels);
