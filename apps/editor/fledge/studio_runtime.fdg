@@ -1,0 +1,82 @@
+// What a page asks of the running game in Studio: the words of a search among its objects, a new value for a field, the end of a list.
+// The hosts are apps/studio-native/{StudioRuntimeInspect,StudioRuntimeEdit}.h: they own the world.
+// GPU-TWIN: exempt — single words of a person.
+// SIMD: exempt — as above.
+use game_data as data
+use ops
+
+// "sid:12 cell:1,0,2 ref:77 two words": the number that an object keeps, the region that owns it, its number now, and text to look for.
+fn _query(a: ops.Ask) -> data.Node! {
+	let text = ops.text_param(a, "text", "")
+	if len(text)>256 { fail("Invalid runtime query") }
+	let names = ["stable", "cell", "handle"]
+	let marks = ["sid:", "cell:", "ref:"]
+	let lists = [data.new_list(), data.new_list(), data.new_list()]
+	var shared = ""
+	var at = 0
+	while at<len(text) {
+		if _is_gap(int(text[at])) {
+			at += 1
+			continue
+		}
+		var end = at
+		while end<len(text)&&!_is_gap(int(text[end])) { end += 1 }
+		let word = text[at..end]
+		at = end
+		var marked = false
+		for i in 0..3 {
+			if !marked&&starts_with(word, marks[i]) {
+				push(lists[i].items, data.text_of(word[len(marks[i])..]))
+				marked = true
+			}
+		}
+		if !marked { shared += (shared=="" ? "" : " ")+word }
+	}
+	let out = data.new_object()
+	for i in 0..3 { data.put(out, names[i], lists[i]) }
+	data.put(out, "shared", data.text_of(shared))
+	return out
+}
+
+fn _is_gap(c: int) -> bool = c==' '||c>=9&&c<=13
+
+// A value that a person writes for a field: so few digits that a number of the simulation holds it.
+fn _decimal(a: ops.Ask) -> data.Node! {
+	let text = ops.text_param(a, "text", "")
+	if text==""||len(text)>17 { fail("Invalid decimal value") }
+	var whole = 0
+	var part = 0
+	var dot = false
+	for c in text {
+		if c=='.'&&!dot&&whole>0 {
+			dot = true
+			continue
+		}
+		if c<'0'||c>'9' { fail("Use a nonnegative decimal") }
+		if dot { part += 1 } else { whole += 1 }
+	}
+	if whole==0||whole>9||part>7||dot&&part==0 { fail("Use up to 9 integer and 7 fractional digits") }
+	return data.text_of(text)
+}
+
+fn _part(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_part("query", _query), _part("decimal", _decimal)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.new_object()
+	data.put(params, "text", data.text_of(text))
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "the words of a search" {
+	assert _said(_query, "  tank sid:4\tcell:1,0,-2 red ref: sid:5")=="{'stable':['4','5'],'cell':['1,0,-2'],'handle':[''],'shared':'tank red'}"
+	assert _said(_query, "")=="{'stable':[],'cell':[],'handle':[],'shared':''}"
+}
+
+test "a new value" {
+	for right in ["0", "12.5", "999999999.1234567"] { assert _said(_decimal, right)=="'"+right+"'" }
+	for wrong in ["1.", "1234567890", "1.12345678"] { assert _said(_decimal, wrong)=="Use up to 9 integer and 7 fractional digits" }
+	for wrong in [".5", "-1", "1e3", "1.2.3"] { assert _said(_decimal, wrong)=="Use a nonnegative decimal" }
+	assert _said(_decimal, "")=="Invalid decimal value"&&_said(_decimal, "000000000000000000")=="Invalid decimal value"
+}

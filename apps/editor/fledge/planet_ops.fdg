@@ -1,0 +1,374 @@
+// Planets of the open map for agents: brushes on their ground, the finer ground, cells and materials, which bodies there are, and the forests
+// planted on them. Globes and brushes stay with the host, apps/editor/core/PlanetOps.cpp.
+use amounts
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "planet."+what, with)
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+fn _number(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+
+fn _or(a: ops.Ask, key, otherwise: str) -> data.Node {
+	let x = data.member(a.params, key)
+	return x.kind==data.NUMBER ? x : _number(otherwise)
+}
+
+// Height in units of the world from the whole number that a map keeps.
+fn _height(x: data.Node, per_unit: f64) -> data.Node = _number(amounts.short(f64(x.text)/per_unit, 2))
+
+fn _changed(step: data.Node, note: str) -> data.Node {
+	data.put(step, "kind", data.text_of("map"))
+	return ops.noted(step, note)
+}
+
+// ---- the ground
+
+fn _name(a: ops.Ask) -> str = ops.text_param(a, "body", "")
+
+fn _pair(x, y: data.Node) -> data.Node {
+	let out = data.new_list()
+	push(out.items, x)
+	push(out.items, y)
+	return out
+}
+
+// Where a brush goes: a way from the middle of the body, or places on one face.
+fn _put_place(a: ops.Ask, to: data.Node) -> ! {
+	let way = data.member(a.params, "dir")
+	if way.kind==data.LIST&&len(way.items)>2 {
+		data.put(to, "dir", way)
+		return
+	}
+	if !ops.has_param(a, "face")||!ops.has_param(a, "x")||!ops.has_param(a, "y") {
+		fail("planet brush: give face + x + y (cells on that face) or dir [x, y, z]")
+	}
+	let face = ops.whole_param(a, "face", 0)
+	if face<0||face>5 { fail("face must be 0..5") }
+	data.put(to, "face", ops.whole_node(face))
+	let points = data.new_list()
+	push(points.items, _pair(data.member(a.params, "x"), data.member(a.params, "y")))
+	data.put(to, "points", points)
+}
+
+let _BRUSHES = ["raise", "lower", "smooth", "flatten", "noise", "set", "erode", "stamp"]
+
+fn sculpt(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("body", data.text_of(_name(a))) }
+	let op = ops.text_param(a, "op", "")
+	if !contains(_BRUSHES, op) { fail("op must be raise, lower, smooth, flatten, noise or set") }
+	let fine = ops.has_param(a, "detail") ? ops.flag_param(a, "detail") : data.member(got[0], "scale").text!="0"
+	let title = "Планета "+_name(a)+": "+op
+	if len(got)==2 {
+		let count = data.member(got[1], "changed")
+		let scale = data.member(got[1], "scale")
+		let out = _object(["ok", "summary"], [ops.truth(true), data.text_of(title+", углов изменено: "+count.text)])
+		if fine {
+			data.put(out, "summary", data.text_of(title+" (детально x"+scale.text+"), сэмплов изменено: "+count.text))
+			data.put(out, "samples", count)
+			data.put(out, "scale", scale)
+		} else { data.put(out, "corners", count) }
+		return _changed(ops.result(out), title+(fine ? " (детально)" : ""))
+	}
+	if fine&&(op=="erode"||op=="stamp") { fail("erode / stamp are not available on planets (raise, lower, smooth, flatten, noise, set)") }
+	let soft = fine||op=="smooth"||op=="flatten"
+	let with = _object(["body", "op", "detail", "radius", "strength", "hardness", "seed"], [
+		data.text_of(_name(a)),
+		data.text_of(op),
+		ops.truth(fine),
+		_or(a, "radius", fine ? "2" : "4"),
+		_or(a, "strength", soft ? "0.5" : "1"),
+		_or(a, "hardness", "0.3"),
+		ops.whole_node(ops.whole_param(a, "seed", 1)),
+	])
+	let stroke = data.member(a.params, "points")
+	if stroke.kind==data.LIST {
+		data.put(with, "face", ops.whole_node(min(max(ops.whole_param(a, "face", 0), long(0)), long(5))))
+		data.put(with, "points", stroke)
+	} else { _put_place(a, with)? }
+	return _ask("sculpt", with)
+}
+
+// Cells under a round brush get `value`: a letter of the map, or a layer of the materials.
+fn _painted(a: ops.Ask, layer: str, value: data.Node, shown, note: str) -> data.Node! {
+	if let count = ops.answer(a) {
+		return _changed(ops.result(ops.done("Планета "+_name(a)+": "+shown+", клеток: "+count.text)), "Планета "+_name(a)+": "+note)
+	}
+	let with = _object(["body", "radius", layer], [data.text_of(_name(a)), _or(a, "radius", "3"), value])
+	_put_place(a, with)?
+	return _ask("paint", with)
+}
+
+let _KINDS = ["ground", ".", "water", "~", "blocked", "#", "nobuild", ",", "shallow", "=", "ramp", "/", "rock", "R"]
+
+fn paint(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let kind = ops.text_param(a, "kind", "")
+	var letter = len(kind)==1 ? kind : ""
+	for i in 0..len(_KINDS)/2 { if _KINDS[2*i]==kind { letter = _KINDS[2*i+1] } }
+	if letter=="" { fail("unknown kind '"+kind+"'") }
+	return _painted(a, "cell", data.text_of(letter), "«"+kind+"»", kind)?
+}
+
+fn material(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	return _painted(a, "layer", ops.whole_node(ops.whole_param(a, "layer", 0)), "материал", "материал")?
+}
+
+fn detail(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let action = ops.text_param(a, "action", "info")
+	if action!="info"&&action!="create"&&action!="remove" { fail("action must be info, create or remove") }
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING {
+		let scale = action=="info" ? data.nothing() : action=="remove" ? data.number_of(0) : ops.whole_node(max(ops.whole_param(a, "scale", 4), long(1)))
+		return _ask("detail", _object(["body", "scale"], [data.text_of(_name(a)), scale]))
+	}
+	let scale = data.member(found, "scale")
+	let there = scale.text!="0"
+	let title = "Планета "+data.text_in(found, "id", "")+": детальный рельеф"+(action=="remove" ? " удалён" : "")
+	let state = there ? "Детальный рельеф x"+scale.text : "Нет детального рельефа (вид синтезирует при style smooth)"
+	let summary = action=="info" ? state : action=="create" ? title+" x"+scale.text : title
+	let out = data.new_object()
+	if action!="info" { data.put(out, "summary", data.text_of(summary)) }
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "body", data.member(found, "id"))
+	data.put(out, "scale", scale)
+	if there {
+		data.put(out, "samples", data.member(found, "samples"))
+		data.put(out, "min", _height(data.member(found, "low"), 256.0))
+		data.put(out, "max", _height(data.member(found, "high"), 256.0))
+	}
+	data.put(out, "summary", data.text_of(summary))
+	return action=="info" ? ops.result(out) : _changed(ops.result(out), title)
+}
+
+fn _info(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING { return _ask("bodies", data.nothing()) }
+	let bodies = data.new_list()
+	for one in data.member(found, "bodies").items {
+		let row = _object(["id"], [data.member(one, "id")])
+		let about = data.member(one, "meta")
+		for key in ["kind", "radius", "seaLevel", "orbitAltitude", "orbit"] { if data.has_name(about, key) { data.put(row, key, data.member(about, key)) } }
+		data.put(row, "faceSize", data.member(one, "faceSize"))
+		data.put(row, "detailScale", data.member(one, "scale"))
+		if data.has_name(one, "low") {
+			data.put(row, "heightMin", _height(data.member(one, "low"), 16.0))
+			data.put(row, "heightMax", _height(data.member(one, "high"), 16.0))
+		}
+		push(bodies.items, row)
+	}
+	return ops.result(_object(["bodies", "start", "summary"], [
+		bodies, data.text_of(data.text_in(found, "start", "")), data.text_of("Тел: "+str(len(bodies.items))),
+	]))
+}
+
+// ---- forests: `state` is the answer to "planet.forest"
+
+fn _forest(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let state = ops.answer(a) { return ops.result(state) }
+	return _ask("forest", data.nothing())
+}
+
+fn _check_state(a: ops.Ask, state: data.Node, message: str) -> ! {
+	for pair in [["mapPath", "mapPath"], ["expectedRevision", "revision"]] {
+		let given = data.member(a.params, pair[0])
+		if given.kind!=data.TEXT||given.text!=data.text_in(state, pair[1], "") { fail(message) }
+	}
+}
+
+// A whole number of the parameters from 1 on, 0 where there is none.
+fn _whole(a: ops.Ask, key: str, most: int) -> str! {
+	let x = data.member(a.params, key)
+	if !ops.has_param(a, key) { return "0" }
+	let n = ops.whole_of(x, 0)
+	if x.kind!=data.NUMBER||n<1||n>most||f64(x.text)!=f64(n) { fail("planetBanks invalid integer: "+key) }
+	return str(n)
+}
+
+fn _is_plant(row: data.Node, species, key: str) -> bool {
+	return str(ops.whole_of(data.member(row, "species"), 0))==species&&str(ops.whole_of(data.member(row, "key"), 0))==key
+}
+
+fn _put_forest(forest, catalog: data.Node) -> data.Node = _ask("plant", _object(["forest", "catalog"], [forest, catalog]))
+
+fn _with_plants(state, plants: data.Node) -> data.Node {
+	let forest = data.member(state, "forest")
+	data.put(forest, "plants", plants)
+	return _put_forest(forest, data.member(state, "catalog"))
+}
+
+fn _replaced(a: ops.Ask, state: data.Node) -> data.Node! {
+	_check_state(a, state, "Stale planet forest document; reload before editing")?
+	if !ops.has_param(a, "forest")||!ops.has_param(a, "catalog") { fail("Complete forest and catalog required") }
+	return _put_forest(data.member(a.params, "forest"), data.member(a.params, "catalog"))
+}
+
+fn _planted(a: ops.Ask, state: data.Node) -> data.Node! {
+	_check_state(a, state, "Stale forest planting request")?
+	let forest = data.member(state, "forest")
+	if forest.kind!=data.OBJECT { fail("Configure forest species first") }
+	let species = _whole(a, "species", 1000000)?
+	if species=="0" { fail("Choose species") }
+	let habit = ops.text_param(a, "habit", "tree")
+	if habit!="tree"&&habit!="shrub"&&habit!="grass" { fail("Invalid habit") }
+	let plants = data.member(forest, "plants")
+	let used = map(plants.items, row => str(ops.whole_of(data.member(row, "key"), 0)))
+	var key = 1
+	while contains(used, str(key)) { key += 1 }
+	if ops.has_param(a, "at")==ops.has_param(a, "entity") { fail("Give exactly one of at or entity") }
+	if plants.kind!=data.LIST { fail("Invalid plants array") }
+	let plant = _object(["species", "key", "habit"], [_number(species), data.number_of(key), data.text_of(habit)])
+	for name in ["at", "entity", "ageTicks"] { if ops.has_param(a, name) { data.put(plant, name, data.member(a.params, name)) } }
+	push(plants.items, plant)
+	return _with_plants(state, plants)
+}
+
+fn _moved(a: ops.Ask, state: data.Node) -> data.Node! {
+	_check_state(a, state, "Stale forest relocation request")?
+	let species = _whole(a, "species", 1000000)?
+	let key = _whole(a, "key", 1000000000)?
+	let plants = data.member(data.member(state, "forest"), "plants")
+	if species=="0"||key=="0"||plants.kind!=data.LIST { fail("Invalid forest relocation identity") }
+	let found = filter(plants.items, row => _is_plant(row, species, key))
+	if len(found)>1 { fail("Ambiguous forest identity") }
+	if len(found)==0 { fail("Plant no longer exists") }
+	if data.has_name(found[0], "entity")||!data.has_name(found[0], "at") { fail("Convert marker-bound plant to direct coordinates first") }
+	let to = data.member(a.params, "at")
+	if to.kind!=data.OBJECT { fail("Missing destination surface") }
+	if data.write(data.member(found[0], "at"))==data.write(to) { return data.nothing() }
+	data.put(found[0], "at", to)
+	return _with_plants(state, plants)
+}
+
+fn _removed(a: ops.Ask, state: data.Node) -> data.Node! {
+	_check_state(a, state, "Stale forest removal request")?
+	let species = _whole(a, "species", 1000000)?
+	let key = _whole(a, "key", 1000000000)?
+	let plants = data.member(data.member(state, "forest"), "plants")
+	if species=="0"||key=="0"||plants.kind!=data.LIST { fail("Invalid forest removal identity") }
+	let rest = data.new_list()
+	for row in plants.items { if !_is_plant(row, species, key) { push(rest.items, row) } }
+	if len(plants.items)-len(rest.items)!=1 { fail("Missing or ambiguous forest plant") }
+	return _with_plants(state, rest)
+}
+
+// What becomes of the forest: a question to the host that puts it into the map, or nothing for a plant that stays where it is.
+fn forest_change(a: ops.Ask, action: str, state: data.Node) -> data.Node! {
+	return match action {
+		"set" => _replaced(a, state)?
+		"plant" => _planted(a, state)?
+		"move" => _moved(a, state)?
+		_ => _removed(a, state)?
+	}
+}
+
+fn _forest_edit(a: ops.Ask, action: str) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("forest", data.nothing()) }
+	if len(got)==2 { return _ask("forest", data.nothing()) }
+	var same = false
+	if len(got)==1 {
+		let step = forest_change(a, action, got[0])?
+		if step.kind!=data.NOTHING {
+			data.put(data.member(step, "ask").items[1], "action", data.text_of(action))
+			return step
+		}
+		same = true
+	} else { same = got[1].text!="true" }
+	let out = got[len(got)-1]
+	let label = "Planet forest: "+action
+	data.put(out, "changed", ops.truth(!same))
+	data.put(out, "summary", data.text_of(same ? "Planet forest unchanged" : label))
+	return same ? ops.result(out) : _changed(ops.result(out), label)
+}
+
+fn _forest_set(a: ops.Ask) -> data.Node! = _forest_edit(a, "set")?
+
+fn _forest_plant(a: ops.Ask) -> data.Node! = _forest_edit(a, "plant")?
+
+fn _forest_move(a: ops.Ask) -> data.Node! = _forest_edit(a, "move")?
+
+fn _forest_remove(a: ops.Ask) -> data.Node! = _forest_edit(a, "remove")?
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "planet_info",
+			about: "Bodies of the open map's world block (planets, moons, stars): id, kind, radius, faceSize, seaLevel, orbit, "+
+				"corner height range. Planet tools take body + face (0..5) + x, y in cells (docs/planets.md).",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _info,
+		},
+		ops.Op {
+			name: "planet_forest_get",
+			about: "Read the authored planetary forest, catalogue, marker/body IDs and current revision. Not live ECS.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _forest,
+		},
+		ops.Op {
+			name: "planet_forest_set",
+			about: "Replace complete forest ecology/weather/plant config and ARBOR catalogue atomically; null inherits/removes. "+
+				"Read current mapPath/revision with planet_forest_get first.",
+			schema: @"{""properties"":{""mapPath"":{""type"":""string""},""expectedRevision"":{""type"":""string""},"+
+				@"""forest"":{""type"":[""object"",""null""]},""catalog"":{""type"":[""object"",""null""]}},"+
+				@"""required"":[""mapPath"",""expectedRevision"",""forest"",""catalog""],""additionalProperties"":false}",
+			needs: "",
+			run: _forest_set,
+		},
+		ops.Op {
+			name: "planet_forest_plant",
+			about: "Create one authored plant at face-local coordinates or existing surface marker, allocating a stable key. Not a "+
+				"live spawn.",
+			schema: @"{""properties"":{""mapPath"":{""type"":""string""},""expectedRevision"":{""type"":""string""},"+
+				@"""species"":{""type"":""integer"",""minimum"":1,""maximum"":1000000},""habit"":{""type"":""string"","+
+				@"""enum"":[""tree"",""shrub"",""grass""]},""ageTicks"":{""type"":""integer"",""minimum"":0,"+
+				@"""maximum"":1000000000},""entity"":{""type"":""string""},""at"":{""type"":""object"","+
+				@"""properties"":{""body"":{""type"":""string""},""face"":{""type"":""integer"",""minimum"":0,""maximum"":5},"+
+				@"""x"":{""type"":""number"",""minimum"":0},""y"":{""type"":""number"",""minimum"":0}},""required"":[""body"","+
+				@"""face"",""x"",""y""],""additionalProperties"":false}},""required"":[""mapPath"",""expectedRevision"","+
+				@"""species""],""oneOf"":[{""required"":[""at""]},{""required"":[""entity""]}],""additionalProperties"":false}",
+			needs: "",
+			run: _forest_plant,
+		},
+		ops.Op {
+			name: "planet_forest_move",
+			about: "Move one direct-coordinate authored plant by species/key; marker-bound plants require explicit conversion via "+
+				"set.",
+			schema: @"{""properties"":{""mapPath"":{""type"":""string""},""expectedRevision"":{""type"":""string""},"+
+				@"""species"":{""type"":""integer"",""minimum"":1,""maximum"":1000000},""key"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":1000000000},""at"":{""type"":""object"","+
+				@"""properties"":{""body"":{""type"":""string""},""face"":{""type"":""integer"",""minimum"":0,""maximum"":5},"+
+				@"""x"":{""type"":""number"",""minimum"":0},""y"":{""type"":""number"",""minimum"":0}},""required"":[""body"","+
+				@"""face"",""x"",""y""],""additionalProperties"":false}},""required"":[""mapPath"",""expectedRevision"","+
+				@"""species"",""key"",""at""],""additionalProperties"":false}",
+			needs: "",
+			run: _forest_move,
+		},
+		ops.Op {
+			name: "planet_forest_remove",
+			about: "Remove exactly one authored plant by species/key; never delete its shared marker entity or modify live ECS.",
+			schema: @"{""properties"":{""mapPath"":{""type"":""string""},""expectedRevision"":{""type"":""string""},"+
+				@"""species"":{""type"":""integer"",""minimum"":1,""maximum"":1000000},""key"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":1000000000}},""required"":[""mapPath"",""expectedRevision"",""species"",""key""],"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: _forest_remove,
+		},
+	]
+}

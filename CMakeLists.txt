@@ -1027,7 +1027,7 @@ if(NEMI_PLATFORM STREQUAL "windows")
 elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
     target_link_libraries(nemi_pack PUBLIC nemi_apple)
 elseif(NEMI_PLATFORM STREQUAL "web")
-    target_link_options(nemi_pack PUBLIC -sFETCH=1)
+    target_link_libraries(nemi_pack PUBLIC nemi_web)
 elseif(ANDROID)
     target_link_libraries(nemi_pack PUBLIC nemi_system)
 elseif(UNIX)
@@ -1089,7 +1089,7 @@ endif()
 if(WIN32)
     target_link_libraries(nemi_net PUBLIC ws2_32 bcrypt)
 elseif(EMSCRIPTEN)
-    target_link_options(nemi_net PUBLIC -lwebsocket.js)
+    target_link_libraries(nemi_net PUBLIC nemi_web)
 endif()
 
 # One world on several servers (engine/net/shard/WorldShard.h, docs/distributed-world.md). Messages only: the host brings the links.
@@ -1679,6 +1679,7 @@ add_library(nemi_models STATIC
     engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
+    engine/render/GpuMaterialState.cpp   # which materials may go in one call of the card
     engine/render/GlobalGeometryPool.cpp
     engine/render/GrassPatch.cpp engine/render/RockModel.cpp engine/render/TerrainLod.cpp engine/render/TreeModel.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
@@ -2659,7 +2660,7 @@ elseif(NEMI_PLATFORM STREQUAL "ios")
 elseif(NEMI_PLATFORM STREQUAL "android")
     list(APPEND NEMI_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/platform/android/ActivityAndroid.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/web/PlatformWeb.cpp)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/web/PlatformWeb.cpp engine/platform/web/fledge/Page.cpp)
     if(NEMI_WEB_XR)
         list(APPEND NEMI_RUNTIME_SRC engine/xr/WebXrHost.cpp)
     endif()
@@ -3105,6 +3106,7 @@ elseif(NEMI_PLATFORM STREQUAL "web")
     # -lidbfs.js: userDataDir() is persisted in IndexedDB (engine/platform/web)
     # Stack: a frame with PRISMA needs about 80 KB (issue 681), Emscripten gives 64 KB, and an overflow silently writes over
     # globals. The size stands here once: a value of the executable itself comes earlier on the link line and loses to this one.
+    target_link_libraries(nemi_runtime PUBLIC nemi_web)
     target_link_options(nemi_runtime PUBLIC -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB -lidbfs.js)
 elseif(NEMI_PLATFORM STREQUAL "windows")
     target_link_libraries(nemi_runtime PUBLIC opengl32 user32 gdi32 shell32)
@@ -3470,7 +3472,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and nemimcp.
     add_library(nemi_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
     apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
-    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/StrategicOps.cpp
+    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(nemi_editor_core PUBLIC nemi_game nemi_pack) # Studio history uses shared SHA-256
     target_link_libraries(nemi_editor_core PUBLIC nemi_editor_fledge)
@@ -3499,8 +3501,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     target_link_libraries(nemi_editor_core PUBLIC nemi_audio)
     target_link_libraries(nemi_editor_core PRIVATE nemi_game_audio)            # audio_sound_paths
     target_link_libraries(nemi_editor_core PRIVATE nemi_neural)   # neural_* ops (SYNAPSE)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/SoftlockOps.cpp)       # map_softlock_check (docs/softlock-check.md)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/CheckOps.cpp)          # playtest_*, map_softlock_check, rules_prune
     target_link_libraries(nemi_editor_core PRIVATE NEMI::lib_puzzle_solvers)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/MapCollab.cpp apps/editor/core/MapCollabSession.cpp apps/editor/core/MapCollabPresence.cpp apps/editor/core/MapCollabFiles.cpp apps/editor/core/MapCollabJournal.cpp)   # map as a COLLAB document (docs/collab.md)
     target_link_libraries(nemi_editor_core PUBLIC nemi_collab)
@@ -10310,7 +10311,7 @@ endif()
 # S4: paused runtime vital adapter, independent native fixture.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET nemi_game)
     add_executable(nemi_runtime_vitals_test tests/runtime_vitals_test.cpp)
-    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game)
+    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game nemi_editor_fledge)
     add_test(NAME runtime_vitals_test COMMAND nemi_runtime_vitals_test)
     set_tests_properties(runtime_vitals_test PROPERTIES LABELS "ECS;EDITOR")
 endif()

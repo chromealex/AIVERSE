@@ -68,7 +68,7 @@ function(nemi_fledge_add_c target name file)
     if(EMSCRIPTEN)
         # The runtime's form for WebAssembly. Without SIMD and LTO, as Clang else gives functions vector parameters, and
         # setjmp calls such functions through JavaScript, which cannot pass them on.
-        list(APPEND _flags -D__wasi__ -mno-simd128 -fno-lto)
+        list(APPEND _flags -D__wasi__ -mno-simd128 -fno-lto -include ${NEMI_FLEDGE_ROOT}/engine/fledge/WebRandom.h)
     elseif(ANDROID)
         # The runtime can start programs (posix_spawn, from Android 9), which a game never asks for: weak where it is missing.
         list(APPEND _flags -D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
@@ -170,6 +170,16 @@ if(EXISTS ${_dir} AND NOT NEMI_PLATFORM STREQUAL "ios")
     elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_gfx_gl PUBLIC EGL GLESv2)
     endif()
+endif()
+
+# The page of a browser (engine/platform/web/fledge): requests, sockets, input, saved files, plugins, pads, vibration and voice.
+if(EMSCRIPTEN)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/platform/web/fledge)
+    add_library(nemi_web STATIC EXCLUDE_FROM_ALL ${_dir}/Web.cpp)
+    target_include_directories(nemi_web PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_web PUBLIC cxx_std_20)
+    nemi_fledge_add_c(nemi_web nemi_web_fdg ${_dir}/generated/nemi_web_fdg.c)
+    target_link_options(nemi_web PUBLIC "SHELL:--js-library ${_dir}/generated/nemi_web_fdg.js")
 endif()
 
 # WebGPU of the browser (engine/gfx/webgpu/fledge), without its C++ side, which the runtime and the test page have themselves.

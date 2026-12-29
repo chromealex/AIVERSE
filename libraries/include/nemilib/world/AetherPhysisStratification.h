@@ -1,7 +1,10 @@
 // Optional bounded gameplay stratification, NOT atmospheric CFD.
 // PHYSIS owns gravity and temperature; AETHER owns quantized gas masses.
 #pragma once
-#include "AetherEcs.h"
+#include "engine/world/AetherEcs.h"
+#include <algorithm>
+#include <array>
+#include <optional>
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/core/FixedMath.h"
 #include "engine/sim/CommonComponents.h"
@@ -51,42 +54,41 @@ inline int64_t thermalBias(const Sample& a,const Sample& b,const StratificationS
     const auto mean=(*a.temperature+*b.temperature)*Real::fromRatio(1,2);
     return ((mean-Real::fromInt(s.referenceCelsius))*s.thermalPerDegree).toInt();
 }
-// Shared signed head using canonical stable endpoint order, including Fixed
-// rounding. Both the transport and read-only diagnostics use this policy.
-inline Mass effectiveHead(size_t kind,const Sample& a,const Sample& b,Mass from,Mass to,
-        bool forward,const StratificationSettings& settings){
+// What is added to the difference of two cells, in thousandths of their mean. Uses
+// the canonical stable endpoint order, including Fixed rounding.
+inline Mass lean(size_t kind,const Sample& a,const Sample& b,bool forward,const StratificationSettings& settings){
     const auto buoyancy=std::clamp<int64_t>(
         settings.buoyancyPermille[kind]+thermalBias(a,b,settings),-1000,1000);
     const auto magnitude=(riseFactor(forward?a:b,forward?b:a)*buoyancy).toInt();
-    const auto bias=forward?magnitude:-magnitude;
-    return from-to+((from+to)/2)*bias/1000;
+    return forward?magnitude:-magnitude;
+}
+// The difference that moves gas, for diagnostics (Studio).
+inline Mass effectiveHead(size_t kind,const Sample& a,const Sample& b,Mass from,Mass to,bool forward,const StratificationSettings& settings){
+    return from-to+((from+to)/2)*lean(kind,a,b,forward,settings)/1000;
 }
 } // namespace stratification_detail
 inline bool advanceWithStratification(World& world,const game::Surface* surface,
         uint32_t tick,const StratificationSettings& settings={}){
     if(!valid(settings))return false;
-    namespace wp=lib::worldprocess;
-    return advanceWithTransport(world,tick,[&](const World& read,
-            const std::vector<Entity>& cells,const std::vector<bool>& enabled,
-            std::array<std::vector<Mass>,3>& species,const std::vector<wp::Flow>& flows){
-        std::vector<std::optional<stratification_detail::Sample>> samples(cells.size());
+    return advanceWithLean(world,tick,[&](const World& read,const Ways& ways,std::vector<Mass>& lean){
+        std::vector<std::optional<stratification_detail::Sample>> samples(ways.cells.size());
+        lean.assign(ways.from.size()*3,0);
         // Only endpoints of actual nonzero ducts require spatial data.
-        for(const auto& f:flows){
-            if(!f.cap)continue;
-            for(auto i:{f.from,f.to}){
-                if(!enabled[i])return false;
-                if(!samples[i])samples[i]=stratification_detail::sample(read,surface,cells[i]);
+        for(size_t w=0;w<ways.from.size();++w){
+            if(!ways.cap[w])continue;
+            const auto from=size_t(ways.from[w]),to=size_t(ways.to[w]);
+            for(auto i:{from,to}){
+                if(!samples[i])samples[i]=stratification_detail::sample(read,surface,ways.cells[i]);
                 if(!samples[i])return false;
             }
             // An interplanetary transfer is a separate explicit owner action,
             // not a local atmospheric duct. Fail atomically on bad topology.
-            if(samples[f.from]->body!=samples[f.to]->body)return false;
+            if(samples[from]->body!=samples[to]->body)return false;
+            const bool forward=ways.cells[from].packed()<ways.cells[to].packed();
+            for(size_t kind=0;kind<3;++kind)
+                lean[w*3+kind]=stratification_detail::lean(kind,*samples[from],*samples[to],forward,settings);
         }
-        return wp::diffuseSpeciesWithHead(species,flows,
-            [&](size_t kind,wp::Flow f,Mass from,Mass to)->std::optional<Mass>{
-                const auto& a=*samples[f.from];const auto& b=*samples[f.to];
-                return stratification_detail::effectiveHead(kind,a,b,from,to,f.from<f.to,settings);
-            });
+        return true;
     });
 }
 } // namespace nemi::aether

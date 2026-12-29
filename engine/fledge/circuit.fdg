@@ -1,0 +1,123 @@
+// CIRCUIT: power along wires, and gates that hear at a tick what was true at the one before (libraries/include/nemilib/world/CircuitEcs.h).
+use ecs
+use processes
+use support_graph
+
+const UNITS: long = 1000000
+const OPS = 4 // and, or, xor, not
+const NOT = 3
+
+@c value struct CircuitNode {
+	supply, demand: long
+	drive, powered, signal, on: bool
+	tick: u32
+}
+
+@c value struct CircuitWire {
+	source, target: ecs.Entity
+	both_ways, on: bool
+}
+
+@c value struct CircuitGate {
+	a, b, output: ecs.Entity
+	op: u8
+	on: bool
+}
+
+// What is kept from step to step: the nodes by entity, their parts, and the net of the last step with the labels it had.
+struct Memory {
+	ids: [long]
+	parts: support_graph.Kept
+	last: support_graph.Net
+	last_labels: [int]
+	known: [int] // 1 if the last net may be used
+}
+
+// `nodes` are a copy, `net` has room for two ways for each wire. `work`: vertices, edges and parts of the topology, then what support_graph.power counts.
+fn advance(nodes: ecs.Column[CircuitNode], wires: ecs.Column[CircuitWire], gates: ecs.Column[CircuitGate], memory: Memory, net: support_graph.Net, tick: long, work, counts: [int]) -> int {
+	let n = len(nodes.owner)
+	if n>4096||len(wires.owner)>16384||len(gates.owner)>8192 { return processes.REFUSED }
+	var same = 0
+	for c in nodes.data {
+		if !processes.within(c.supply, UNITS)||!processes.within(c.demand, UNITS) { return processes.REFUSED }
+		if long(c.tick)==tick { same += 1 }
+	}
+	let turn = processes.turn(same, n)
+	if turn!=processes.CHANGED { return turn }
+	let order = processes.in_order(nodes.owner)
+	let number = array(n, 0)
+	for i in 0..n {
+		let e = nodes.owner[order[i]]
+		let id = long(e.gen)<<32|long(e.index)
+		if memory.ids[i]!=id {
+			memory.ids[i] = id
+			memory.parts.count[1] = 0
+			memory.known[0] = 0
+		}
+		number[order[i]] = i
+		net.gives[i] = nodes.data[order[i]].supply
+		net.takes[i] = nodes.data[order[i]].demand
+		net.works[i] = nodes.data[order[i]].on ? 1 : 0
+	}
+	support_graph.follow(memory.parts, _ways(nodes, wires, number, net), work)
+	let none: [int] = []
+	support_graph.power(net, memory.last, memory.parts.labels, memory.known[0]==1 ? memory.last_labels : none, counts)
+	for i in 0..n { memory.last_labels[i] = memory.parts.labels[i] }
+	memory.known[0] = 1
+	return _heard(nodes, gates, number, net.powered, tick) ? processes.CHANGED : processes.REFUSED
+}
+
+// Fills in the ways out of each node, upwards and each once, and gives them as edges.
+fn _ways(nodes: ecs.Column[CircuitNode], wires: ecs.Column[CircuitWire], number: [int], net: support_graph.Net) -> [long] {
+	let ways: [long] = [] // from above to
+	for w in wires.data {
+		if !w.on { continue }
+		let a = ecs.row(nodes, w.source)
+		let b = ecs.row(nodes, w.target)
+		if a<0||b<0||a==b||!nodes.data[a].on||!nodes.data[b].on { continue }
+		push(ways, long(number[a])<<32|long(number[b]))
+		if w.both_ways { push(ways, long(number[b])<<32|long(number[a])) }
+	}
+	sort(ways)
+	let edges: [long] = []
+	for i in 0..len(net.first) { net.first[i] = 0 }
+	for i in 0..len(ways) {
+		if i>0&&ways[i]==ways[i-1] { continue }
+		let from = support_graph.low(ways[i])
+		let to = support_graph.high(ways[i])
+		net.to[len(edges)] = to
+		net.first[from+1] += 1
+		push(edges, support_graph.edge(from, to))
+	}
+	for i in 1..len(net.first) { net.first[i] += net.first[i-1] }
+	return edges
+}
+
+// Gives the nodes their power and signals. False if two gates speak to one node.
+fn _heard(nodes: ecs.Column[CircuitNode], gates: ecs.Column[CircuitGate], number: [int], powered: [u8], tick: long) -> bool {
+	let n = len(number)
+	let before = map(nodes.data, c => c.signal)
+	let set = array(n, false)
+	for i in 0..n {
+		let on = powered[number[i]]!=0
+		nodes.data[i].powered = on
+		nodes.data[i].signal = on&&nodes.data[i].drive
+		nodes.data[i].tick = u32(tick)
+	}
+	for g in gates.data {
+		if !g.on { continue }
+		if g.op>=OPS { return false }
+		let out = ecs.row(nodes, g.output)
+		let a = ecs.row(nodes, g.a)
+		let b = ecs.row(nodes, g.b)
+		// an input that is gone must not make a "not" true
+		if out<0||a<0||!nodes.data[a].on||g.op!=NOT&&(b<0||!nodes.data[b].on) { continue }
+		if set[out] { return false }
+		set[out] = true
+		let y = b>=0&&nodes.data[b].on&&before[b]
+		nodes.data[out].signal = nodes.data[out].powered&&_logic(int(g.op), before[a], y)
+	}
+	return true
+}
+
+fn _logic(op: int, a, b: bool) -> bool = op==0 ? a&&b : op==1 ? a||b : op==2 ? a!=b : !a

@@ -3,8 +3,8 @@
 //
 // ECS: a campaign is its own World (StrategicGame::world). Provinces, armies and factions (player seats) are
 // entities with plain-data components (CampaignProvince, CampaignArmy, CampaignFaction); the campaign-wide data
-// (rules, turn order, recruit costs, battle log, diplomacy) is the CampaignState resource. All logic is the free
-// functions below. Deterministic like the simulation (Fixed math, seeded RNG, fixed iteration order: provinces by
+// (rules, turn order, recruit costs, battle log, diplomacy) is the CampaignState resource. All logic is Fledge,
+// engine/fledge/campaign.fdg. Deterministic like the simulation (Fixed math, seeded RNG, fixed iteration order: provinces by
 // index, armies by creation sequence); the whole state is JSON (campaignToJson / campaignFromJson) so it can be
 // saved, shown through MCP and hashed. Battles are either auto-resolved (Lanchester square law on hp x dps) or
 // simulated: a battle map is built from the two armies and played by bots on GameCore; the survivors return.
@@ -57,6 +57,7 @@ struct CampaignState {
     std::optional<CampaignDiplomacy> diplomacy;
     std::vector<std::string> resources;
     std::vector<std::pair<std::string, std::vector<std::pair<int, Real>>>> recruitCost;   // type -> cost
+    std::vector<std::pair<std::string, Real>> power;   // of each type of unit: what one of them is worth in a battle
     std::vector<BattleReport> battles; // the battle log (history records, not world objects)
     int movesPerTurn = 1, current = 1, turn = 1, nextArmy = 1, winner = 0, players = 0;
     uint64_t seed = 1, nextSeq = 1;
