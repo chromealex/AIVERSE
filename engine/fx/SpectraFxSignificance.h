@@ -1,7 +1,7 @@
 // SpectraFX — camera/host significance for visual presentation cues.
 // The weight is in engine/fledge/effect_budget.fdg. Opt-in and read-only. No ECS, gameplay/game, renderer, or RHI ownership.
 #pragma once
-#include "SpectraFxCueBridge.h"
+#include "SpectraFxCue.h"
 #include "SpectraFxView.h"
 #include <cmath>
 #include <cstdint>

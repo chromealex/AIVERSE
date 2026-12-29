@@ -2207,62 +2207,25 @@ is experimental and not a production-safe guarantee of recovery.
 
 ## Stage 29 — shared GPU-pool committed-tick cue bridge (functional source, tests deferred)
 
-`spectra::GpuCueBridge` adapts bounded one-shot presentation events
-to the existing `spectra::GpuPoolWorld`. It does **not** create its own
-particle simulator, GPU group, RHI resources, or gameplay ECS components.
-The pool continues to coalesce compatible graph/material/VM policy
-into shared `ComputeParticles` groups and uses the original shared CPU
-`BatchWorld` for unsupported effects.
+`Shots` of `engine/fledge/fx_signals.fdg` takes one-shot signals of a game by ticks and starts
+them in the pool of effects. It makes no particles, groups or resources of the graphics card.
 
-```cpp
-#include <nemilib/mechanics/SpectraFX.h>
-nemi::spectra::GpuPoolWorld pool;
-pool.init(device);
-pool.defineGraph("impact", graphJson, nemi::Json::object(), options);
+```rust
+import fx_signals as signals
 
-nemi::spectra::GpuCueBridge cues(pool);
-cues.bind(42, "impact");
-
-// Once AFTER a committed gameplay simulation tick:
-nemi::spectra::acceptSimGpuCueTick(cues, tick, simEvents);
-
-// Per render frame, after Device::beginFrame and before its scene pass:
-pool.beginPresentationFrame(camera, viewProjection, width, height);
-cues.flush(); // queues are bounded; effects route to GPU/CPU via pool
-pool.step(dt);
-// Within the open render pass:
-pool.draw(fog);
-// After the render pass:
-pool.endPresentationFrame();
-
-// On a gameplay rollback: outside GPU render/compute passes,
-// before replaying any restored committed tick:
-if (!cues.resetForRollback()) { /* handle cues.reason() */ }
+let shots = signals.shots(1024, 256, 64) // waiting, taken in a tick, started in a frame
+signals.bind(shots, 42, "impact")
+// Once after a committed tick of the simulation:
+signals.accept(shots, tick, list) // [Shot]: a signal and the eight numbers of its programs
+// In a frame, between the beginning of the frame and the step of the pool:
+signals.fire(shots, burst) // burst: fn(str, Signal, [f32]) -> bool
+// After the pool went back in time, before ticks are repeated:
+signals.rewind(shots)
 ```
 
-`GpuCueBudgets` controls `queued`, `acceptedPerTick`, and
-`dispatchedPerFrame`, independently of the pool's global
-`maxBurstsPerFrame`. `accept(tick, span<GpuCueEvent>)` refuses
-duplicate or decreasing ticks. Accepted cues capture the effect's
-**name** at admission time so later rebinding of an event type does
-not change queued events. The bridge tracks admission, drops,
-successful launches and world-level rejects. Failures during
-`flush` are not treated as emitted and are dropped rather than
-blocking future frames. `GpuCueEvent` optionally supplies a
-source generation key, a direction, tint and a snapshot of eight
-`param0..7` values.
-
-`resetForRollback()` calls `GpuPoolWorld::resetForRollback()`
-**before** clearing queued events and its tick cursor. A rejected
-reset leaves the bridge's state intact so a safe retry is possible.
-This reset clears the **entire pool**, not only the bridge's
-particles: the host must dedicate the pool to the same presentation
-rollback scope.
-
-Native ECS projects use
-`libraries/include/nemilib/mechanics/SpectraGpuCueEcsAdapter.h`
-and `acceptSimGpuCueTick` for the existing `SimEvent` type.
-The adapter is read-only and makes no FPS/RTS/genre assumptions.
+A tick that came already is refused. A signal keeps the effect that its number named when it was
+taken. Signals above the bounds, with no effect or with numbers that are not finite are counted and
+dropped. What the pool refuses waits for the next frame in its place, four times at most.
 
 **Important functional boundary:** This bridge handles only
 **one-shot** effects. The pool currently does not expose a per-source

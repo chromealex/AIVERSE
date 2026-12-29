@@ -1,4 +1,4 @@
-// Files of emitters: the stages of an emitter (engine/fx/SpectraFxEmitterAsset.h) and emitters on the GPU (SpectraFxGpuEmitterAsset.h).
+// Files of emitters: the stages of an emitter (played by fx_signals.fdg) and emitters on the GPU (SpectraFxGpuEmitterAsset.h).
 // A file with an unknown field, a wrong type or a value out of range is refused as a whole, with the reason.
 use asset_fields as fields
 use game_data as data

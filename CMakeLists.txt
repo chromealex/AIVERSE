@@ -1641,7 +1641,6 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
                                  engine/fx/fledge/EntityEffects.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -8246,7 +8245,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME gl_program_build_pool COMMAND nemi_gl_program_build_pool)
 endif()
 
-# Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
+# Files that graphs of effects name.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_vfx_assets_tests tests/vfx_graph_assets_test.cpp)
     target_include_directories(nemi_vfx_assets_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
