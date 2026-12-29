@@ -3888,6 +3888,15 @@
           "titleEn": "Verification — Smooth motion and camera tracking in network matches",
           "text": "Измерить плавность движения камеры при откате на разных платформах и показать сетевой пример.",
           "textEn": "Measure camera smoothness during rollback across platforms and publish a network example."
+        },
+        {
+          "id": "voice-fledge-opus",
+          "status": "planned",
+          "target": "6.1.0",
+          "title": "Сжатие голоса на Fledge вместо библиотеки Opus",
+          "titleEn": "Voice compression in Fledge instead of the Opus library",
+          "text": "Переписать на языке Fledge сжатие и распаковку голоса для голосового чата. Формат остаётся Opus. В 6.0.0 движок ещё использует исходную библиотеку на C.",
+          "textEn": "Rewrite voice compression and decompression for voice chat in the Fledge language. The format stays Opus. The engine still uses the original C library in 6.0.0."
         }
       ],
       "name": "Сеть и сервер",
@@ -5786,12 +5795,13 @@
         {
           "id": "accept-mobile-web-project-hosts",
           "acceptanceOf": "mobile-web-project-hosts",
-          "status": "planned",
-          "target": null,
+          "status": "done",
+          "date": "2026-12-29",
+          "target": "6.0.0",
           "title": "Приёмка — Гонки, шутеры и воксельные игры на телефоне и в браузере",
           "titleEn": "Verification — Racing, first person and voxel games on phones and in the browser",
-          "text": "Измерить частоту кадров шутера и мира из кубиков на настоящем iPhone. Гонка на iPhone 15 Pro, симулятор iPhone и телефон с Android пройдены.",
-          "textEn": "Measure the frame rate of the shooter and the block world on a real iPhone. The race on an iPhone 15 Pro, the iPhone simulator and an Android phone are done."
+          "text": "Все три игры прошли на iPhone 15 Pro, в симуляторе iPhone и на телефоне с Android. На iPhone около 60 кадров в секунду, в шутере её мерили в основном после гибели игрока.",
+          "textEn": "All three games passed on an iPhone 15 Pro, in the iPhone simulator and on an Android phone. About 60 frames per second on the iPhone; in the shooter it was measured mostly after the player died."
         },
         {
           "id": "inputflow-voice",
@@ -6468,6 +6478,15 @@
           "titleEn": "Long-note accuracy on the GPU",
           "text": "При синтезе музыки движок точнее рассчитывает фазу длинных нот. На устройствах с OpenGL ES снова слышны гармоники, которые могли пропадать целиком.",
           "textEn": "Music synthesis now tracks the phase of long notes more accurately. OpenGL ES devices reproduce harmonics that could previously disappear."
+        },
+        {
+          "id": "audio-fledge-miniaudio",
+          "status": "planned",
+          "target": "6.1.0",
+          "title": "Звук на Fledge вместо miniaudio",
+          "titleEn": "Sound in Fledge instead of miniaudio",
+          "text": "Переписать на языке Fledge то, что сейчас делает библиотека miniaudio: вывод звука на устройства и чтение аудиофайлов. В 6.0.0 движок ещё использует miniaudio.",
+          "textEn": "Rewrite in the Fledge language what the miniaudio library does today: output to audio devices and reading of audio files. The engine still uses miniaudio in 6.0.0."
         }
       ],
       "group": "interaction"

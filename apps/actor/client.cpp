@@ -1420,8 +1420,11 @@ struct App {
         }
         if(!client->snapshot().race.enabled)ImGui::TextUnformatted(text.c_str());   // a race shows its own HUD (engine/ui/RaceHud.h), no weapons
         if((streamedScene&&!streamedScene->status().complete())||(server&&server->module().streamingStatus()&&!server->module().streamingStatus()->complete()))ImGui::TextUnformatted(lang.tr("actor.worldLoading").c_str());
+        // Short notes share a line on a touch screen, so the panel does not grow down to the buttons on the left.
+        const auto beside=[&]{if(touch.active()&&!client->snapshot().race.enabled)ImGui::SameLine();};
         if(!client->snapshot().race.enabled){
         ImGui::TextUnformatted(lang.tr(weapon.nameKey).c_str());
+        if(actor.reloadUntil||actor.ammo==0)beside();
         if(actor.reloadUntil)ImGui::TextUnformatted(lang.tr("actor.reloading").c_str());
         else if(actor.ammo==0)ImGui::TextUnformatted(lang.tr("actor.empty").c_str());
         if(!touch.active())for(size_t i=0;i<config.weapons.size();++i) {   // on a touch screen: buttons
@@ -1431,7 +1434,7 @@ struct App {
         }   // !client->snapshot().race.enabled
         if(!client->ready()||!touch.active()){ImGui::PushTextWrapPos(580);ImGui::TextUnformatted(lang.tr(!client->ready()?"actor.connecting":client->snapshot().race.enabled?"race.controls":"actor.controls").c_str());ImGui::PopTextWrapPos();}
         if(!client->connected())ImGui::TextUnformatted(lang.tr("actor.disconnected").c_str());
-        if(client->snapshot().winner)ImGui::TextUnformatted(lang.tr("actor.finished").c_str());
+        if(client->snapshot().winner)beside(),ImGui::TextUnformatted(lang.tr("actor.finished").c_str());
         if(characterModel && characterAnimationStatsEnabled) {
             ImGui::Text("MotionWeave: %s (%zu visible)",
                 characterBakedCrowd?"GPU baked":"CPU graph",
@@ -1447,8 +1450,8 @@ struct App {
         }
         if(config.systems.enabled&&!client->snapshot().race.enabled){
             auto stats=lang.tr("actor.systems.status",i18n::Args().num("armor",actor.armor).num("money",actor.money));ImGui::TextUnformatted(stats.c_str());
-            if(actor.downed)ImGui::TextUnformatted(lang.tr("actor.downed").c_str());
-            if(actor.health<=0)ImGui::TextUnformatted(lang.tr("actor.dead").c_str());
+            if(actor.downed)beside(),ImGui::TextUnformatted(lang.tr("actor.downed").c_str());
+            if(actor.health<=0)beside(),ImGui::TextUnformatted(lang.tr("actor.dead").c_str());
             if(actor.activeAction!=actor::Action::None){auto remaining=std::max(0,int(actor.actionUntil)-int(client->snapshot().tick));ImGui::TextUnformatted(lang.tr("actor.action",i18n::Args().num("seconds",(remaining+int(config.tickRate)-1)/int(config.tickRate))).c_str());}
             if(!touch.active()){ImGui::PushTextWrapPos(580);ImGui::TextUnformatted(lang.tr("actor.systems.controls").c_str());ImGui::PopTextWrapPos();}
             if(held("ShowInventory"))for(auto item:actor.bag)ImGui::TextUnformatted(lang.tr("actor.item",i18n::Args().str("name",lang.tr("actor.item."+std::to_string(item.type))).num("count",item.count)).c_str());
