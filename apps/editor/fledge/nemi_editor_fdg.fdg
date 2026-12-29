@@ -30,6 +30,7 @@ use icon_art
 use picking
 use pictures
 use preview_view
+use place_samples
 use plant
 use map_tiles
 use markup_words
@@ -1333,4 +1334,10 @@ fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.P
 
 @export(nemi_editor_fdg_agent_without) fn agent_without(head, references, captures, checks: [str], what, id: str) -> [str]! {
 	return _agent_texts(agent_journal.without(_agent_run(head, references, captures, checks), _agent_part(what), id)?)
+}
+
+// ---- place_samples.fdg
+
+@export(nemi_editor_fdg_place_status) fn place_status(network, first, second: str, profiles: [str]) -> str {
+	return place_samples.status(network, first, second, profiles)
 }
