@@ -2126,7 +2126,7 @@
     "engine/world/nereid/NereidCascades.h",
     "engine/world/nereid/NereidRasterImport.h",
     "engine/world/nereid/NereidWaterSurfaceMesh.h",
-    "examples/spectrafx/functional_asset_export.cpp",
+    "examples/spectrafx/flame_pictures.fdg",
     "libraries/include/nemilib/animation/GenericRetarget.h",
     "libraries/include/nemilib/animation/LipSync.h",
     "libraries/include/nemilib/bots/ColonyPlanner.h",
