@@ -2,6 +2,7 @@
 
 use air_sky
 use ao_covers
+use ao_ranges
 use body_shapes
 use camera_blocks
 use camera_boom
@@ -49,6 +50,7 @@ use json_tree
 use lamp_cells
 use lamp_frame
 use lamp_grid
+use lamp_choice
 use lamp_shadow
 use lens_focus
 use lightmap_uv
@@ -141,6 +143,7 @@ use strata_seams
 use strata_tree
 use subsurface
 use subsurface_presets
+use sun_costs
 use sun_shadow
 use surface_walk
 use texture_blocks as blocks
@@ -4365,3 +4368,54 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 
 // The number of the structure of a shape, from its 48 words.
 @export(nemi_fdg_ray_shape) fn ray_shape(words: [u32]) -> u64 = ray_scene.shape_key(words)
+
+// Which lamps get shadow maps (lamp_choice.fdg).
+@export(nemi_fdg_lamp_choose) fn lamp_choose(sources: [lamp_choice.LampSource], eye: vec3, most: int, maps: [lamp_choice.LampMap], views: [lamp_shadow.LampView], out: [lamp_choice.LampSeat], numbers: [int]) -> int {
+	return lamp_choice.choose(sources, eye, most, maps, views, out, numbers)
+}
+
+@export(nemi_fdg_lamp_sampling) fn lamp_sampling(maps: [lamp_choice.LampMap], views: [lamp_shadow.LampView], owner: int, key, lifetime: u64, layout: vec4, out: [vec4]) -> bool {
+	return lamp_choice.sampling(maps, views, owner, key, lifetime, layout, out)
+}
+
+@export(nemi_fdg_lamp_surface) fn lamp_surface(lamps: [lamp_choice.SurfaceLamp], maps: [lamp_choice.LampMap], views: [lamp_shadow.LampView], spot: int, layout: vec4, out: [vec4]) -> int {
+	return lamp_choice.surface(lamps, maps, views, spot, layout, out)
+}
+
+// Free pieces of a buffer, how trees are joined, and where something moved (ao_ranges.fdg).
+@export(nemi_fdg_ao_free_places) fn ao_free_places(free: [ao_ranges.AoRange], pieces: int) -> long { return ao_ranges.free_places(free, pieces) }
+
+@export(nemi_fdg_ao_piece_take) fn ao_piece_take(free: [ao_ranges.AoRange], pieces: int, count: long) -> ao_ranges.AoTaken { return ao_ranges.take(free, pieces, count) }
+
+@export(nemi_fdg_ao_piece_give) fn ao_piece_give(free: [ao_ranges.AoRange], pieces: int, room: long, r: ao_ranges.AoRange) -> int { return ao_ranges.give(free, pieces, room, r) }
+
+@export(nemi_fdg_ao_join_trees) fn ao_join_trees(roots: [u32], out: ao_ranges.AoRange, room: long, joins: [ao_ranges.AoJoin], levels: [ao_ranges.AoRange]) -> int {
+	return ao_ranges.join_trees(roots, out, room, joins, levels)
+}
+
+@export(nemi_fdg_ao_parts_good) fn ao_parts_good(rows: [u32], step, flag: int, nodes, records: long) -> bool { return ao_ranges.parts_good(rows, step, flag, nodes, records) }
+
+@export(nemi_fdg_ao_moved_box) fn ao_moved_box(world: mat4, b: ao_ranges.AoBox, halo: f32) -> ao_ranges.AoBoxFound { return ao_ranges.moved_box(world, b, halo) }
+
+// Which way to draw ground under the shadows of the sun (sun_costs.fdg).
+@export(nemi_fdg_sun_cost_add) fn sun_cost_add(samples: [sun_costs.CostSample], counts: [int], last: [u64], workload, serial: u64, s: sun_costs.CostSample) -> bool {
+	return sun_costs.add(samples, counts, last, workload, serial, s)
+}
+
+@export(nemi_fdg_sun_cost_mean) fn sun_cost_mean(samples: [sun_costs.CostSample], counts: [int], way: int) -> sun_costs.CostMean { return sun_costs.mean(samples, counts, way) }
+
+@export(nemi_fdg_sun_cost_first) fn sun_cost_first(samples: [sun_costs.CostSample], counts: [int]) -> u64 { return sun_costs.first_frame(samples, counts) }
+
+@export(nemi_fdg_sun_cost_last) fn sun_cost_last(last: [u64]) -> u64 { return sun_costs.last_frame(last) }
+
+@export(nemi_fdg_sun_cost_next) fn sun_cost_next(before: sun_costs.CostState, samples: [sun_costs.CostSample], counts: [int], last: [u64], workload, serial: u64, approved: bool, frame: u64) -> sun_costs.CostState {
+	return sun_costs.next(before, samples, counts, last, workload, serial, approved, frame)
+}
+
+@export(nemi_fdg_sun_role_drawn) fn sun_role_drawn(role, phase: int, main, auxiliary, capture: bool) -> bool { return sun_costs.drawn(role, phase, main, auxiliary, capture) }
+
+@export(nemi_fdg_sun_role_pass) fn sun_role_pass(phase: int, main, auxiliary, far, probe, mirror, material, surface: bool) -> int {
+	return sun_costs.pass_of(phase, main, auxiliary, far, probe, mirror, material, surface)
+}
+
+@export(nemi_fdg_sun_raster_wish) fn sun_raster_wish(allowed: bool, mode, pixels: str) -> sun_costs.RasterWish { return sun_costs.wish(allowed, mode, pixels) }
