@@ -901,3 +901,15 @@ through `match_host.load` before applying overrides and the default
 1v1 queue. `control` returns the settings needed for a battle control
 desk after the secure listener reports its port. The four focused cases
 passed in fixed and float modes, with no network or key access.
+
+### Avoidance workspace
+
+Reuse the alliance table and cell grid across movement ticks of one game.
+Verify separate games, team changes, grid resizing and restore with the
+original short-match checksums.
+
+`game_core.CoreScratch` now owns the dense cells, active owners and
+alliance table used by `avoidance.move_agents`. In a short Lua Lab
+seed 2 run with bots, RSS growth through tick 500 fell from 55,312 to
+22,592 KiB. All eight sampled checksums through tick 600 matched.
+Long-match memory growth remains open.

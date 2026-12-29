@@ -904,9 +904,9 @@ fn move_agents(g: game.Game) {
 	// hash query covers at least `reach` around the agent), and the distance order is sorted only as far as it
 	// is read (the order is total: ties by entity index).
 	let cell_grid = !g.core.generic_separation
-	let own_cells = dense_cell_lists.new_dense_cell_lists()
-	// SPATIUM one-cell grid (members in ascending agent index)
-	let cells = own_cells
+	// DenseCellLists.build clears the previous occupied cells before reuse.
+	let scratch = game_core.core_scratch(g)
+	let cells = scratch.avoidance_cells
 	// the stepping thread's grid, read by every lane below
 	let gw = max(g_.w, 1)
 	let gh = max(g_.h, 1)
@@ -922,8 +922,13 @@ fn move_agents(g: game.Game) {
 	// pipelined: every tick records the batch (neighbour rows, as for the GPU) and applies last tick's velocities
 	let orca_batch = orca_on_gpu||pipelined&&orca_k>0
 	// The owners' alliances as a table: Simulation::allied may not be called from the workers.
-	let owners: [u8] = []
-	let allies: [u8] = array(256*256, 0)
+	// Only the pairs of the previous active owners can be nonzero. Clear
+	// those before rebuilding, including the first step after a restore.
+	let owners = scratch.avoidance_owners
+	if len(scratch.avoidance_allies)==0 { scratch.avoidance_allies = array(256*256, 0) }
+	let allies = scratch.avoidance_allies
+	for x in owners { for y in owners { allies[x*256+y] = 0 } }
+	pairs.clear(owners)
 	for a in agents {
 		if a.owner!=0&&a.owner!=game_data.HOSTILE_NEUTRAL&&pairs.place(owners, a.owner)==len(owners) {
 			push(owners, a.owner)

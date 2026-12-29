@@ -12,6 +12,7 @@ use game/commerce
 use game/common_components
 use game/components
 use game/construction_grid
+use game/dense_cell_lists
 use game/digest
 use game/direct_control
 use game/driving
@@ -81,6 +82,9 @@ struct VisionScratch {
 }
 
 struct CoreScratch {
+	avoidance_cells: dense_cell_lists.DenseCellLists
+	avoidance_owners: [u8]
+	avoidance_allies: [u8]
 	slot_claims: [SlotClaim]
 	death_spawns: [DeathSpawn]
 	area_deaths: [AreaDeath]
@@ -142,6 +146,9 @@ fn new_vision_scratch() -> VisionScratch {
 
 fn new_core_scratch() -> CoreScratch {
 	return CoreScratch {
+		avoidance_cells: dense_cell_lists.new_dense_cell_lists(),
+		avoidance_owners: [],
+		avoidance_allies: [],
 		slot_claims: [],
 		death_spawns: [],
 		area_deaths: [],
