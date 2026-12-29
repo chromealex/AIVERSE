@@ -6,6 +6,7 @@
 // already being included.
 #include <cstdint>
 #include "engine/render/GiGpuBvhValidator.h"
+#include "engine/spatial/SpatialPredicates.h"
 #include "tests/AlwaysCheck.h"
 #include <array>
 #include <cmath>

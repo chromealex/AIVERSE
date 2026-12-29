@@ -486,7 +486,6 @@ endif()
 add_library(nemi_engine STATIC
     engine/render/GeometryClipmap.cpp
     engine/render/GeometryClipmapCoverage.cpp
-    engine/render/LumaWeaveLights.cpp
     engine/render/ReflectionProbes.cpp
     engine/world/heat/HeatField.cpp
     engine/world/heat/HeatEcs.cpp
