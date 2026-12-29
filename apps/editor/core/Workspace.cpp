@@ -18,20 +18,14 @@
 #if NEMI_VIDEO_MOCAP
 #include "MocapOps.h"
 #endif
-#include "GeometryOps.h"
 #include "engine/actor/ActorModule.h"
 #include "ScenarioOps.h"
 #include "SchemaOps.h"
 namespace nemi::editor { void registerActorOps(Workspace& ws); void registerWorldPersistenceOps(Workspace& ws); }
 #include "OnlineOps.h"
-namespace nemi::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
-namespace nemi::editor { void registerGroundOps(Workspace& ws); }      // soft ground and soft bodies (engine/world/ground)
 namespace nemi::editor { void registerMechanicComposerOps(Workspace& ws); }    // mechanics from a description (engine/playtest/MechanicComposer.h)
 namespace nemi::editor { void registerNeuralMaterialOps(Workspace& ws); }   // maps compressed by a network (docs/neural-materials.md)
 namespace nemi::editor { void registerWorldShardOps(Workspace& ws); }   // one world on several servers (engine/net/shard)
-namespace nemi::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
-namespace nemi::editor { void registerPlaytestOps(Workspace& ws); }    // agent playtest (docs/playtest.md)
-namespace nemi::editor { void registerSoftlockOps(Workspace& ws); }    // "cannot get stuck" map proof (docs/softlock-check.md)
 namespace nemi::editor { void registerUiOps(Workspace& ws); }
 #include "VideoOps.h"        // video_* (REEL: codecs, file info, picture at a time)
 #include "SplatOps.h"        // splat_* (scans: list, info, .aspl convert, preview, place)
@@ -39,7 +33,6 @@ namespace nemi::editor { void registerUiOps(Workspace& ws); }
 #include "apps/editor/Devices.h"
 #include "TerraWeaveOps.h"
 #include "TerrainOps.h"
-#include "GenOps.h"
 #include "BalanceOps.h"
 #include "NumberOps.h"
 #include "XrOps.h"
@@ -49,7 +42,6 @@ namespace nemi::editor { void registerPhysisOps(Workspace&); }
 #include "PostFxOps.h"
 #include "LightBakeOps.h"   // agent-lightbake
 #include "HumanCreatorOps.h"   // VIVID human_* ops
-#include "PlanetOps.h"
 #include "OverlayOps.h"
 #include "WizardOps.h"
 #include "FxOps.h"
@@ -59,7 +51,6 @@ namespace nemi::editor { void registerPhysisOps(Workspace&); }
 #include "NativeBuildOps.h"
 #include "Projects.h"
 #include "ProjectFile.h"
-#include "tools/migrate/ProjectMigrate.h"
 #include "ProjectFileEdits.h"
 #include "ProjectHistoryPersistence.h"
 #include <algorithm>
@@ -131,26 +122,11 @@ Json* jsonPath(Json& j, const std::string& path, bool create) {
 const Json* jsonPath(const Json& j, const std::string& path) { return jsonPath(const_cast<Json&>(j), path, false); }
 
 namespace {
-bool erasePath(Json& j, const std::string& path) {
-    auto parts = splitPath(path);
-    if (parts.empty()) return false;
-    PathPart last = parts.back();
-    parts.pop_back();
-    Json* parent = &j;
-    for (auto& p : parts) {
-        parent = p.index >= 0 ? (parent->isArray() && size_t(p.index) < parent->size() ? &parent->at(size_t(p.index)) : nullptr) : parent->find(p.key);
-        if (!parent) return false;
-    }
-    if (last.index >= 0) { if (!parent->isArray() || size_t(last.index) >= parent->size()) return false; parent->eraseAt(size_t(last.index)); return true; }
-    return parent->erase(last.key);
-}
-Json ok(Json extra = Json::object()) { extra.set("ok", Json::fromBool(true)); return extra; }
 Json str(const std::string& s) { return Json::string(s); }
 Json num(double v) { return Json::number(v, 3); }
 Json schema(const char* text) { return Json::parse(text); }
 float pf(const Json& p, const char* k, float def = 0) { return p.has(k) ? float(p[k].toDouble(def)) : def; }
 int pi(const Json& p, const char* k, int def = 0) { return p.has(k) ? int(std::lround(p[k].toDouble(def))) : def; }
-std::string ps(const Json& p, const char* k, const std::string& def = "") { return p.getStr(k, def); }
 
 } // namespace
 
@@ -409,26 +385,25 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 
 // ================================================================= workspace
 
-Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerGeometryOps(*this); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
+Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerFledgeOps(*this, "geometry"); registerFledgeOps(*this, "proxies"); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
 #if NEMI_MOTION_DIRECTOR
     registerMotionDirectorOps(*this); registerFledgeOps(*this, "motion");   // 4.1.0 preview
 #endif
 #if NEMI_VIDEO_MOCAP
     registerMocapOps(*this);            // 4.2.0 preview, off by default
 #endif
-    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerFledgeOps(*this, "map"); registerFledgeOps(*this, "objects"); registerFledgeOps(*this, "port"); registerFledgeOps(*this, "packages"); registerFledgeOps(*this, "tiles"); registerFledgeOps(*this, "terrain"); registerTerraWeaveOps(*this); registerGenOps(*this); registerFledgeOps(*this, "project"); registerBalanceOps(*this); registerNumberOps(*this); registerFledgeOps(*this, "haptics"); registerFledgeOps(*this, "neural"); registerXrInspectors(); registerFledgeOps(*this, "xr"); registerFledgeOps(*this, "sound"); registerFledgeOps(*this, "voice"); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerFledgeOps(*this, "overlay"); registerFledgeOps(*this, "branding"); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerFledgeOps(*this, "scenario"); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerFledgeOps(*this, "scripts"); registerFledgeOps(*this, "cloud"); registerNativeBuildOps(*this); registerFledgeOps(*this, "strategic"); registerUiOps(*this); registerFledgeOps(*this, "language"); registerVideoOps(*this); registerSplatOps(*this); registerFledgeOps(*this, "fields"); registerFledgeOps(*this, "raid"); registerFledgeOps(*this, "routes"); registerFledgeOps(*this, "roads"); registerFledgeOps(*this, "fog"); registerFledgeOps(*this, "water"); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerFledgeOps(*this, "building"); registerGraphOps(*this); registerAiGraphOps(*this);
+    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerFledgeOps(*this, "documents"); registerFledgeOps(*this, "projects"); registerFledgeOps(*this, "links"); registerFledgeOps(*this, "map"); registerFledgeOps(*this, "objects"); registerFledgeOps(*this, "port"); registerFledgeOps(*this, "packages"); registerFledgeOps(*this, "tiles"); registerFledgeOps(*this, "terrain"); registerTerraWeaveOps(*this); registerFledgeOps(*this, "generator"); registerFledgeOps(*this, "project"); registerBalanceOps(*this); registerNumberOps(*this); registerFledgeOps(*this, "haptics"); registerFledgeOps(*this, "neural"); registerXrInspectors(); registerFledgeOps(*this, "xr"); registerFledgeOps(*this, "sound"); registerFledgeOps(*this, "voice"); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerFledgeOps(*this, "overlay"); registerFledgeOps(*this, "branding"); registerDeviceLinkOps(*this); registerFledgeOps(*this, "planets"); registerFledgeOps(*this, "scenario"); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerFledgeOps(*this, "scripts"); registerFledgeOps(*this, "cloud"); registerNativeBuildOps(*this); registerFledgeOps(*this, "strategic"); registerUiOps(*this); registerFledgeOps(*this, "language"); registerVideoOps(*this); registerSplatOps(*this); registerFledgeOps(*this, "fields"); registerFledgeOps(*this, "raid"); registerFledgeOps(*this, "routes"); registerFledgeOps(*this, "roads"); registerFledgeOps(*this, "fog"); registerFledgeOps(*this, "water"); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerFledgeOps(*this, "building"); registerGraphOps(*this); registerAiGraphOps(*this);
 #ifdef NEMI_BATTLE_OPS
     registerFledgeOps(*this, "battle");
 #endif
     registerFledgeOps(*this, "net");
     registerOnlineOps(*this);
     registerFledgeOps(*this, "mods");
-    registerPlaytestOps(*this);
-    registerSoftlockOps(*this);
-    registerTimeTravelOps(*this);
-    registerLiquaOps(*this);
+    registerFledgeOps(*this, "checks");
+    registerFledgeOps(*this, "time");
+    registerFledgeOps(*this, "liqua");
     registerFledgeOps(*this, "heat");
-    registerGroundOps(*this);
+    registerFledgeOps(*this, "ground");
     registerMechanicComposerOps(*this);
     registerNeuralMaterialOps(*this);
     registerWorldShardOps(*this);
@@ -978,207 +953,7 @@ void Workspace::registerCoreOps() {
             return out;
         });
     auto needProject = [this] { if (project.dir.empty()) throw std::runtime_error("no game is open: call open_game first"); };
-    auto rulesChanged = [this](const std::string& what) {
-        project.rulesDirty = true;
-        if(!project.reloadRules()) throw std::runtime_error("rules rejected by the loader: " + project.rulesError);
-        std::string err;
-        if(!project.saveRules(&err,what)) throw std::runtime_error(err);
-        note({Change::Rules, 0, 0, -1, -1, -1, what});
-    };
 
-    // ---------------------------------------------------------------- games
-    auto templatesJson = [this] {
-        Json arr = Json::array();
-        // official catalog templates (from the package cache) + engine templates the catalog does not replace
-        for (auto& t : hubTemplates(engineDir, true)) {
-            Json j = Json::object();
-            j.set("id", str(t.id)); j.set("name", str(t.name));j.set("genre",str(t.genre));
-            j.set("source", str(t.source));
-            if (!t.version.empty()) j.set("version", str(t.version));
-            if (!t.description.empty()) j.set("description", str(t.description));
-            if (!t.dir.empty()) j.set("dir", str(t.dir));
-            j.set("maps", Json::number(int64_t(t.maps)));
-            arr.push(j);
-        }
-        return arr;
-    };
-    auto projectsJson = [this] {
-        Json arr = Json::array();
-        for (auto& pr : recentProjects()) {
-            Json j = Json::object();
-            j.set("name", str(pr.name)); j.set("dir", str(pr.dir)); j.set("exists", Json::fromBool(pr.exists));
-            if (!pr.file.empty()) j.set("file", str(pr.file));
-            j.set("open", Json::fromBool(pr.dir == project.dir));
-            arr.push(j);
-        }
-        return arr;
-    };
-    add("list_projects", "Recently opened game projects (they live anywhere on disk) and the engine's templates to start a new one from.", "{}",
-        [=](const Json&) {
-            Json r = Json::object();
-            r.set("projects", projectsJson());
-            r.set("templates", templatesJson());
-            r.set("defaultLocation", str(defaultProjectsDir()));
-            return r;
-        });
-    add("list_games", "Same as list_projects (kept for older agents): recent projects + templates.", "{}", [=](const Json&) {
-        Json r = Json::object();
-        r.set("projects", projectsJson());
-        r.set("templates", templatesJson());
-        r.set("games", projectsJson());
-        return r;
-    });
-    add("open_game", "Open a game project by its .nemi (or legacy .rtsproj) file or folder path (or a template id from templates/ to edit the template itself); opens its first map.",
-        R"({"properties": {"game": {"type": "string", "description": "project .nemi / .rtsproj file or folder (absolute), or a template id"}}, "required": ["game"]})", [this](const Json& p) {
-            std::string err;
-            if (!openGame(ps(p, "game"), &err, DescriptorPolicy::DeferUntilMigration)) throw std::runtime_error(err);
-            Json r = ok();
-            r.set("dir", str(project.dir));
-            if (!project.file.empty()) r.set("file", str(project.file));
-            r.set("summary", str("Открыт проект " + project.manifest.getStr("name")));
-            return r;
-        });
-    auto create = [this](const Json& p) {
-        const std::string name = ps(p, "name");
-        std::string location = ps(p, "location", defaultProjectsDir());
-        const std::string folder = ps(p, "folder", ps(p, "id"));
-        std::string err;
-        const std::string dir = createProject(engineDir, ps(p, "template", "skirmish"), name, location, folder, &err);
-        if (dir.empty()) throw std::runtime_error(err);
-        if (!openGame(dir, &err)) throw std::runtime_error(err);
-        Json r = ok();
-        r.set("dir", str(dir));
-        if (!project.file.empty()) r.set("file", str(project.file));
-        r.set("summary", str("Создан проект «" + name + "» в " + dir));
-        return r;
-    };
-    add("create_project", "Create a new game project in a folder of your choice from a template (list_projects shows them; "
-        "'empty' = minimal game; 'pkg:<id>' = a template package of the catalog, package_search {category: templates} finds more) and open it. location: parent folder (default ~/NemiProjects); folder: name of the new folder (default: from the name).",
-        R"({"properties": {"name": {"type": "string"}, "template": {"type": "string"}, "location": {"type": "string"}, "folder": {"type": "string"}}, "required": ["name"]})",
-        create);
-    add("create_game", "Same as create_project (older name; 'id' = folder).",
-        R"({"properties": {"id": {"type": "string"}, "name": {"type": "string"}, "template": {"type": "string"}, "location": {"type": "string"}}, "required": ["name"]})",
-        create);
-    add("game_info", "Manifest (game.json), rules summary and maps of the open game.", "{}", [this, needProject](const Json&) {
-        needProject();
-        Json r = Json::object();
-        r.set("dir", str(project.dir));
-        r.set("manifest", project.manifest);
-        r.set("originalManifest", str(project.manifest.dump()));
-        Json s = Json::object();
-        s.set("resources", Json::number(int64_t(project.rules.resources.size())));
-        s.set("types", Json::number(int64_t(project.rules.types.size())));
-        s.set("techs", Json::number(int64_t(project.rules.techs.size())));
-        s.set("factions", Json::number(int64_t(project.rules.factions.size())));
-        r.set("rulesSummary", s);
-        if (!project.rulesError.empty()) r.set("rulesError", str(project.rulesError));
-        return r;
-    });
-    add("set_manifest", "Set a value in game.json (name, version, orientation, window, icon, maps, input, ...). Saved immediately. An empty path replaces the object root. valueJson accepts raw JSON without browser numeric conversion; expectedManifest guards against changes since game_info.originalManifest. window = desktop window: {mode: windowed|fixed|maximized|fullscreen, width, height, minWidth, minHeight, keepAspect, allowFullscreen, macos|windows|linux: overrides}.",
-        R"({"properties": {"path": {"type": "string"}, "value": {}, "valueJson": {"type": "string"}, "expectedManifest": {"type": "string"}}, "required": ["path"], "oneOf": [{"required": ["value"]}, {"required": ["valueJson"]}]})", [this, needProject](const Json& p) {
-            needProject();
-            if(p.has("expectedManifest") && (!p["expectedManifest"].isString() || p.getStr("expectedManifest")!=project.manifest.dump()))
-                throw std::runtime_error("Project settings changed; reload before saving");
-            if(!p["path"].isString() || p.has("value")==p.has("valueJson") ||
-               (p.has("valueJson") && !p["valueJson"].isString()))
-                throw std::runtime_error("Manifest path and exactly one value or valueJson are required");
-            const Json value=p.has("valueJson")?Json::parse(p.getStr("valueJson")):p["value"];
-            if(ps(p,"path").empty() && !value.isObject())
-                throw std::runtime_error("Project settings must be a JSON object");
-            Json backup=project.manifest;
-            *jsonPath(project.manifest, ps(p, "path"), true) = value;
-            std::string err;
-            if (!project.saveManifest(&err,"Manifest: "+ps(p,"path"))) {project.manifest=std::move(backup);throw std::runtime_error(err);}
-            Json r = ok();
-            r.set("summary", str("game.json: " + ps(p, "path")));
-            return r;
-        });
-
-    add("web_graphics", "Web graphics backend of the open game (docs/webgpu.md): mode auto|webgpu|webgl2 "
-        "(game.json graphics.web; auto = WebGPU when the project ships webgpu/shaders.wgslpack, else WebGL2) and the "
-        "WGSL pack state. Pass mode to change it (saved to game.json immediately); without mode it only reports. "
-        "Record the pack with tools/webgpu/record_pack.sh on a web build of this project, then copy it to webgpu/shaders.wgslpack.",
-        R"({"properties": {"mode": {"type": "string", "enum": ["auto", "webgpu", "webgl2"]}, "expectedManifest": {"type": "string"}}})",
-        [this, needProject](const Json& p) {
-            needProject();
-            if (p.has("mode")) {
-                const std::string mode = p["mode"].isString() ? p.getStr("mode") : std::string();
-                if (mode != "auto" && mode != "webgpu" && mode != "webgl2") throw std::runtime_error("mode must be auto, webgpu or webgl2");
-                if (p.has("expectedManifest") && (!p["expectedManifest"].isString() || p.getStr("expectedManifest") != project.manifest.dump()))
-                    throw std::runtime_error("Project settings changed; reload before saving");
-                if (nemi::fledge::webGraphicsMode(project.manifest.dump(-1)) != mode) {
-                    Json backup = project.manifest;
-                    const Json g = Json::parse(nemi::fledge::withWebGraphicsMode(project.manifest.dump(-1), mode));
-                    if (g.size()) project.manifest.set("graphics", g); else project.manifest.erase("graphics");
-                    std::string err;
-                    if (!project.saveManifest(&err, "Manifest: graphics.web")) { project.manifest = std::move(backup); throw std::runtime_error(err); }
-                }
-            }
-            const auto plan = nemi::fledge::webGraphicsPlan(project.manifest.dump(-1), project.dir);
-            Json r = ok();
-            r.set("mode", str(plan.mode));
-            r.set("webgpu", Json::fromBool(plan.webgpu));
-            r.set("pack", Json::fromBool(plan.packBytes > 0));   // present in the project (shipped unless webgl2)
-            r.set("packPath", str(nemi::fledge::kWebGpuPackPath));
-            r.set("packBytes", Json::number(int64_t(plan.packBytes)));
-            r.set("summary", str(plan.note));
-            r.set("originalManifest", str(project.manifest.dump()));
-            return r;
-        });
-
-    add("gpu_preference", "Which GPU the open game asks for on computers with two of them, such as laptops (docs/gpu-choice.md): "
-        "high-performance (default, the discrete GPU), low-power (the integrated one) or system (the driver and the OS decide). "
-        "Pass mode to change it, with platform for one of windows|linux|macos|web, without platform for all; saved to game.json "
-        "\"gpu\" immediately. Without mode it only reports. Players keep the last word in their driver panel and NEMI_GPU.",
-        R"({"properties": {"mode": {"type": "string", "enum": ["high-performance", "low-power", "system"]}, "platform": {"type": "string", "enum": ["windows", "linux", "macos", "web"]}, "expectedManifest": {"type": "string"}}})",
-        [this, needProject](const Json& p) {
-            needProject();
-            const std::string platform = p["platform"].isString() ? p.getStr("platform") : std::string();
-            if (p.has("platform") && !platform::gpuPlatformValid(platform)) throw std::runtime_error("platform must be windows, linux, macos or web");
-            if (p.has("mode")) {
-                gfx::GpuPreference mode{};
-                if (!p["mode"].isString() || !gfx::parseGpuPreference(p.getStr("mode"), mode))
-                    throw std::runtime_error("mode must be high-performance, low-power or system");
-                if (p.has("expectedManifest") && (!p["expectedManifest"].isString() || p.getStr("expectedManifest") != project.manifest.dump()))
-                    throw std::runtime_error("Project settings changed; reload before saving");
-                const Json next = platform::withGpuPreference(project.manifest, platform, mode);
-                if (next.dump() != project.manifest["gpu"].dump()) {
-                    Json backup = project.manifest;
-                    if (next.isNull()) project.manifest.erase("gpu"); else project.manifest.set("gpu", next);
-                    std::string err;
-                    if (!project.saveManifest(&err, "Manifest: gpu")) { project.manifest = std::move(backup); throw std::runtime_error(err); }
-                }
-            }
-            Json r = ok(), modes = Json::object(), problems = Json::array();
-            std::string summary;
-            for (const char* k : platform::kGpuPlatforms) {
-                const std::string mode = gfx::gpuPreferenceName(platform::gpuPreferenceFor(project.manifest, k));
-                modes.set(k, str(mode));
-                summary += (summary.empty() ? "" : ", ") + std::string(k) + ": " + mode;
-            }
-            for (const std::string& problem : platform::gpuSettingsProblems(project.manifest["gpu"])) problems.push(str(problem));
-            r.set("modes", modes);
-            r.set("problems", problems);
-            r.set("summary", str(summary));
-            r.set("originalManifest", str(project.manifest.dump()));
-            return r;
-        });
-
-    add("project_history_status","Inspect bounded project document history (separate from map history).","{}",[this,needProject](const Json&){
-        needProject();return project.historyStatus();
-    });
-    add("project_history_step","Undo or redo one saved project document edit. Requires exact version from project_history_status; refuses conflicts.",
-        R"({"properties":{"direction":{"type":"string","enum":["undo","redo"]},"expectedVersion":{"type":"string"}},"required":["direction","expectedVersion"]})",
-        [this,needProject](const Json& p){
-            needProject();
-            const auto direction=p.getStr("direction");
-            if(direction!="undo"&&direction!="redo")throw std::runtime_error("Invalid project history direction");
-            if(!p["expectedVersion"].isString())throw std::runtime_error("Project history version required");
-            std::string err;
-            if(!project.historyStep(direction=="redo",p.getStr("expectedVersion"),&err))throw std::runtime_error(err);
-            note({Change::Rules,0,0,-1,-1,-1,"Project history: "+direction});
-            return project.historyStatus();
-        });
     // Linked Studio-only asset operations. The standalone MCP registry
     // advertises the schema, but the native session owns the actual mutation.
     auto addLinked=[this](const char* name,const char* desc,const char* sch,OpFn fn){
@@ -1188,194 +963,8 @@ void Workspace::registerCoreOps() {
     addLinked("view_wind","Control forest and nature in the private PHYSIS viewport.",windShowcaseSchema,requireStudioLink);
     // Collaborative editing (docs/collab.md): the agent works inside the linked Studio's session as that
     // Studio's agent (own undo stack, its name on every change, its status shown to everyone).
-    addLinked("collab_status","Collaborative session of the linked Studio: link state, participants with cursors/selections/status, recent changes with authors, invite (host only).",
-        R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
-    addLinked("collab_host","Start hosting the open map as a collaborative session; returns the invite others join with. address: what others dial (default: this machine's LAN address); port 0 = 47390 or a free one. relay: host:port of the developer's own nemi_collab_relay to host over the internet instead of the LAN.",
-        R"({"type":"object","properties":{"address":{"type":"string"},"port":{"type":"integer","minimum":0,"maximum":65535},"loopbackOnly":{"type":"boolean"},"relay":{"type":"string"},"name":{"type":"string"}},"additionalProperties":false})",requireStudioLink);
-    addLinked("collab_join","Join a collaborative session with an invite (aiverse-collab:1:...); the linked Studio's map is replaced by the session map.",
-        R"({"type":"object","properties":{"invite":{"type":"string"},"name":{"type":"string"}},"required":["invite"],"additionalProperties":false})",requireStudioLink);
-    addLinked("collab_leave","Leave the collaborative session (the map keeps its current state).",
-        R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
-    addLinked("collab_presence","Tell the other participants what the agent is doing: name, status line, world cursor {x,y,z} and lease (ids it is working on). Selection comes from the Studio selection.",
-        R"({"type":"object","properties":{"name":{"type":"string"},"status":{"type":"string"},"cursor":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}}},"lease":{"type":"array","items":{"type":"string"}}},"additionalProperties":false})",requireStudioLink);
-    addLinked("collab_undo","Undo the agent's own last map edit in the session; paths someone else changed since are skipped and counted.",
-        R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
-    addLinked("collab_redo","Redo the agent's own last undone map edit in the session.",
-        R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
     addLinked("physis_nature_preview","Inspect or control the PHYSIS nature preview in linked Studio.",
         physisNatureCommandSchema,requireStudioLink);
-    for(const char* name:{"animation_runtime_status","rig_runtime_status"})
-        addLinked(name,"Read per-entity animation diagnostics from the running Studio play-test.",
-            R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
-    for(const char* name:{"animation_editor_open","rig_editor_open"})
-        addLinked(name,"Open a saved or inline animation graph in the linked editor.",
-            R"({"type":"object","properties":{"name":{"type":"string"},"graph":{"type":"object"}}})",requireStudioLink);
-    for(const char* name:{"animation_editor_status","rig_editor_status"})
-        addLinked(name,"Read the linked editor draft, evaluated local pose and contact diagnostics.",
-            R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
-    addLinked("studio_planet_forest_live","Read the completed local ECS forest snapshot for the current saved planetary map. No remote simulation, no mutation.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"mapPath":{"type":"string"},"expectedRevision":{"type":"string"}},"required":["expectedProject","mapPath","expectedRevision"],"additionalProperties":false})",requireStudioLink);
-    addLinked("studio_planet_scene_get","Read desired and rendered surface body and the current Scene orbit camera, with project/map/revision guards.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"mapPath":{"type":"string"},"expectedRevision":{"type":"string"}},"required":["expectedProject","mapPath","expectedRevision"],"additionalProperties":false})",requireStudioLink);
-    addLinked("studio_planet_scene_body_set","Select a surface body in linked Studio, or empty body for Auto. Changes only transient Scene state; wait for activeBody before camera edits.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"mapPath":{"type":"string"},"expectedRevision":{"type":"string"},"body":{"type":"string"}},"required":["expectedProject","mapPath","expectedRevision","body"],"additionalProperties":false})",requireStudioLink);
-    addLinked("studio_planet_scene_camera_set","Set the current planetary Scene orbit camera in body-local metres and radians. Transient view only; no ECS or document mutation.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"mapPath":{"type":"string"},"expectedRevision":{"type":"string"},"body":{"type":"string"},"target":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"distance":{"type":"number","minimum":2,"maximum":8192},"yaw":{"type":"number","minimum":-1000,"maximum":1000},"pitch":{"type":"number","minimum":-1.5707963,"maximum":1.5707963},"ortho":{"type":"boolean"}},"required":["expectedProject","mapPath","expectedRevision","body","target","distance","yaw","pitch","ortho"],"additionalProperties":false})",requireStudioLink);
-    addLinked("studio_asset_history","Read current linked Studio asset history and project identity.",
-        R"({"type":"object","properties":{},"additionalProperties":false})",[](const Json&)->Json{
-            throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");
-        });
-    addLinked("studio_asset_catalog","Read existing linked Studio content GUIDs and importer settings; no metadata creation.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}},"required":["expectedProject"]})",[](const Json&)->Json{
-            throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");
-        });
-    addLinked("studio_asset_meta_patch","Change one existing asset importer setting through linked Studio history.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"expectedVersion":{"type":"string"},"guid":{"type":"string"},"key":{"type":"string"},"value":{}},"required":["expectedProject","expectedVersion","guid","key","value"]})",[](const Json&)->Json{
-            throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");
-        });
-    addLinked("studio_asset_folder_create","Create a content folder through linked Studio history.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"expectedVersion":{"type":"string"},"parent":{"type":"string"},"name":{"type":"string"}},"required":["expectedProject","expectedVersion","parent","name"]})",[](const Json&)->Json{
-            throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");
-        });
-    addLinked("studio_history_capabilities","Inspect linked Studio history policy for every registered MCP operation. Unverified means potential side effects, not safe bulk undo.",
-        R"({"type":"object","properties":{},"additionalProperties":false})",[](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_move_preview","Review internal content move or rename by existing GUIDs; no external import.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"expectedVersion":{"type":"string"},"guids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":64},"destination":{"type":"string"},"newName":{"type":"string"}},"required":["expectedProject","expectedVersion","guids","destination"]})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_move_commit","Apply a reviewed linked Studio internal move using its token and explicit non-destructive decisions.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"expectedVersion":{"type":"string"},"token":{"type":"string"},"decisions":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"action":{"type":"string","enum":["import","keep-both","skip"]}},"required":["id","action"]}}},"required":["expectedProject","expectedVersion","token","decisions"]})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_dependencies","Read known direct or multi-hop dependency edges by existing GUID, paginated.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"guid":{"type":"string"},"depth":{"type":"integer","minimum":1,"maximum":16},"offset":{"type":"integer","minimum":0,"maximum":65536},"limit":{"type":"integer","minimum":1,"maximum":100},"direction":{"type":"string","enum":["all","incoming","outgoing"]},"expectedToken":{"type":"string"}},"required":["expectedProject","guid"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_recovery_storage","Read linked Studio logical recovery storage and quota.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"}},"required":["expectedProject"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_trash_list","Read paginated recovery records and retained-history protection.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["expectedProject"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_trash_restore_review","Review exact recovery record identity for restore only.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"id":{"type":"string"}},"required":["expectedProject","id"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_trash_restore","Restore a reviewed recovery record. Clears asset history; requires explicit confirmation.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"id":{"type":"string"},"token":{"type":"string"},"expectedVersion":{"type":"string"},"confirmed":{"type":"boolean"}},"required":["expectedProject","id","token","expectedVersion","confirmed"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_delete","Move an existing GUID to reversible project trash. Requires confirmation and current asset history.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"guid":{"type":"string"},"expectedVersion":{"type":"string"},"confirmed":{"type":"boolean"}},"required":["expectedProject","guid","expectedVersion","confirmed"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_recovery_quota_set","Set retained trash quota in MiB with expected old value; zero means unlimited.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"expectedMiB":{"type":"integer","minimum":0,"maximum":1048576},"quotaMiB":{"type":"integer","minimum":0,"maximum":1048576}},"required":["expectedProject","expectedMiB","quotaMiB"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_trash_cleanup_review","Review selected history-unprotected recovery slots for cleanup. Permanent purge remains native UI only.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":50}},"required":["expectedProject","ids"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_agent_history_list","Read retained conversation history links and exact owner boundaries; no mutation.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"offset":{"type":"integer","minimum":0,"maximum":2000},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["expectedProject"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_agent_history_step","Undo or redo an exact retained agent edit at its current owner boundary. Stop the hosted agent first.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"scope":{"type":"string","enum":["map","project","assets"]},"historyId":{"type":"string"},"direction":{"type":"string","enum":["undo","redo"]},"expectedVersion":{"type":"string"},"confirmed":{"type":"boolean"}},"required":["expectedProject","scope","historyId","direction","expectedVersion","confirmed"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_agent_batch_preview","Review the exact fully tracked conversation batch for undo or redo. Stop the hosted agent first.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"direction":{"type":"string","enum":["undo","redo"]}},"required":["expectedProject","direction"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_agent_batch_apply","Apply a reviewed conversation batch using its exact token; stop the hosted agent first.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"direction":{"type":"string","enum":["undo","redo"]},"token":{"type":"string"},"confirmed":{"type":"boolean"}},"required":["expectedProject","direction","token","confirmed"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_owner_history","Read linked Map, Project and Assets owner history, version tokens, dirty flags and save availability.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"}},"required":["expectedProject"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_owner_history_step","Navigate one owner step or the advertised modelFolder pair in assets. Requires exact owner version and confirmation. Stop hosted agent first.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"scope":{"type":"string","enum":["map","project","assets"]},"direction":{"type":"string","enum":["undo","redo"]},"expectedVersion":{"type":"string"},"confirmed":{"type":"boolean"},"modelFolder":{"type":"boolean"}},"required":["expectedProject","scope","direction","expectedVersion","confirmed"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_save_documents","Save the currently named map and dirty Project documents with native atomic checkpoints. No Save As or arbitrary file path.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"},"expectedMap":{"type":"string"},"expectedOwnerVersion":{"type":"string"},"confirmed":{"type":"boolean"}},"required":["expectedProject","expectedMap","expectedOwnerVersion","confirmed"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    addLinked("studio_asset_history_reset_review","Read a review of a damaged asset checkpoint. Archive/reset apply remains native UI only.",
-        R"({"type":"object","properties":{"expectedProject":{"type":"string"}},"required":["expectedProject"],"additionalProperties":false})",
-        [](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");});
-    // ---------------------------------------------------------------- rules
-    add("rules_get", "Read rules.json or a part of it by path (e.g. 'types.footman', 'resources', 'triggers[0]'). No path = whole file. "
-        "Rules split over files (rules.json \"include\") read as one document; \"extends\" entries are shown as written, "
-        "resolved: true shows them with their bases applied (what the game loads). 'files' lists the rules files.",
-        R"({"properties": {"path": {"type": "string"}, "resolved": {"type": "boolean"}}})", [this, needProject](const Json& p) {
-            needProject();
-            const Json resolved = p.getBool("resolved") && needsExtends(project.rulesJson) ? resolveExtends(project.rulesJson) : Json();
-            const Json& doc = resolved.isObject() ? resolved : project.rulesJson;
-            const Json* v = p.has("path") ? jsonPath(doc, ps(p, "path")) : &doc;
-            if (!v) throw std::runtime_error("path not found: " + ps(p, "path"));
-            Json r = Json::object();
-            r.set("value", *v);
-            if (project.rulesOrigin.files.size() > 1) {
-                Json files = Json::array();
-                for (auto& f : project.rulesFiles()) files.push(str(f));
-                r.set("files", files);
-            }
-            return r;
-        });
-    add("rules_list", "Compact list of resources, types (id, name, kind, cost) and techs of the open game.", "{}", [this, needProject](const Json&) {
-        needProject();
-        const auto& R = project.rules;
-        Json types = Json::array();
-        for (auto& t : R.types) {
-            Json j = Json::object();
-            j.set("id", str(t.id)); j.set("name", str(t.name));
-            j.set("kind", str(t.structure ? "structure" : t.resourceNode >= 0 ? "resource" : t.speed > Real{} ? "unit" : "object"));
-            std::string cost;
-            for (auto& c : t.cost) cost += std::to_string(c.value.toInt()) + " " + R.resources[c.res].id + " ";
-            if (!cost.empty()) j.set("cost", str(cost));
-            types.push(j);
-        }
-        Json res = Json::array();
-        for (auto& rd : R.resources) res.push(str(rd.id));
-        Json techs = Json::array();
-        for (auto& k : R.techs) techs.push(str(k.id));
-        Json r = Json::object();
-        r.set("resources", res); r.set("types", types); r.set("techs", techs);
-        return r;
-    });
-    add("rules_set", "Set a value in rules.json by path and save. Examples: path 'types.archer' value {...whole type...}; "
-        "'types.archer.weapons[0].damage' value 12; 'resources.oil' value {\"start\": 100}. The loader validates the result; "
-        "invalid data is rolled back and the error is returned.",
-        R"({"properties": {"path": {"type": "string"}, "value": {}}, "required": ["path", "value"]})", [this, needProject, rulesChanged](const Json& p) {
-            needProject();
-            Json backup = project.rulesJson;
-            const bool wasDirty=project.rulesDirty;
-            *jsonPath(project.rulesJson, ps(p, "path"), true) = p["value"];
-            try { rulesChanged("Правила: " + ps(p, "path")); }
-            catch (...) { project.rulesJson = std::move(backup); project.reloadRules(); project.rulesDirty=wasDirty; throw; }
-            Json r = ok();
-            r.set("summary", str("Правила: " + ps(p, "path")));
-            return r;
-        });
-    add("rules_merge", "Deep-merge an object into rules.json at path (keeps other fields), validate and save.",
-        R"({"properties": {"path": {"type": "string"}, "value": {"type": "object"}}, "required": ["path", "value"]})", [this, needProject, rulesChanged](const Json& p) {
-            needProject();
-            Json backup = project.rulesJson;
-            const bool wasDirty=project.rulesDirty;
-            std::function<void(Json&, const Json&)> merge = [&](Json& dst, const Json& src) {
-                if (!src.isObject() || !dst.isObject()) { dst = src; return; }
-                for (auto& [k, v] : src.members()) { Json* d = dst.find(k); if (d) merge(*d, v); else dst.set(k, v); }
-            };
-            merge(*jsonPath(project.rulesJson, ps(p, "path"), true), p["value"]);
-            try { rulesChanged("Правила: " + ps(p, "path")); }
-            catch (...) { project.rulesJson = std::move(backup); project.reloadRules(); project.rulesDirty=wasDirty; throw; }
-            Json r = ok();
-            r.set("summary", str("Правила (слияние): " + ps(p, "path")));
-            return r;
-        });
-    add("rules_delete", "Delete a value from rules.json by path (e.g. 'types.archer'), validate and save.",
-        R"({"properties": {"path": {"type": "string"}}, "required": ["path"]})", [this, needProject, rulesChanged](const Json& p) {
-            needProject();
-            Json backup = project.rulesJson;
-            const bool wasDirty=project.rulesDirty;
-            if (!erasePath(project.rulesJson, ps(p, "path"))) throw std::runtime_error("path not found");
-            try { rulesChanged("Правила: удалено " + ps(p, "path")); }
-            catch (...) { project.rulesJson = std::move(backup); project.reloadRules(); project.rulesDirty=wasDirty; throw; }
-            Json r = ok();
-            r.set("summary", str("Правила: удалено " + ps(p, "path")));
-            return r;
-        });
-
     // ---------------------------------------------------------------- testing
     registerNativeSimulationCheck(*this, {"match_run", "Run a fast bot-vs-bot match on the open map (headless, deterministic) and report the outcome: winner, duration, "
         "per-player economy/army timeline, event counts and fired triggers; optional event log. Use it to balance and to verify a map is playable.",
@@ -1486,149 +1075,7 @@ void Workspace::registerCoreOps() {
             return r;
         }});
 
-    // ---------------------------------------------------------------- assets
-    add("asset_import", "Copy a file (model .glb/.gltf, texture .png/.jpg, sound .wav/.ogg, font, UI .rml/.rcss) into the game folder.",
-        R"({"properties": {"source": {"type": "string", "description": "absolute path of the file to import"}, "dest": {"type": "string", "description": "path inside the game folder, e.g. models/tank.glb"}}, "required": ["source", "dest"]})",
-        [this, needProject](const Json& p) {
-            needProject();
-            fs::path dst = fs::path(project.dir) / ps(p, "dest");
-            fs::path canon = fs::weakly_canonical(dst);
-            if (canon.string().rfind(fs::weakly_canonical(project.dir).string(), 0) != 0) throw std::runtime_error("dest must stay inside the game folder");
-            fs::create_directories(dst.parent_path());
-            std::error_code ec;   // re-import over an existing file: MinGW-safe copy (FileCopy.h)
-            if (!nemi::pack::copyFileReplace(ps(p, "source"), dst, ec)) throw std::runtime_error("copy " + ps(p, "source") + ": " + ec.message());
-            Json r = ok();
-            r.set("summary", str("Импортирован " + ps(p, "dest")));
-            return r;
-        });
-    add("asset_list", "List files of the game folder (optionally a subfolder), with sizes.",
-        R"({"properties": {"dir": {"type": "string"}}})", [this, needProject](const Json& p) {
-            needProject();
-            Json arr = Json::array();
-            std::error_code ec;
-            fs::path root = fs::path(project.dir) / ps(p, "dir", "");
-            for (auto it = fs::recursive_directory_iterator(root, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
-                if (!it->is_regular_file()) continue;
-                Json j = Json::object();
-                j.set("path", str(relative(it->path().string())));
-                j.set("bytes", Json::number(int64_t(it->file_size())));
-                arr.push(j);
-                if (arr.size() > 2000) break;
-            }
-            Json r = Json::object();
-            r.set("files", arr);
-            return r;
-        });
-
-    // ---------------------------------------------------------------- project migration (build/project-migrate-5)
-    static_assert(kApiVersionMajor == 5, "project_migrate description names format 5: update it with the API major");
-    add("project_migrate", "Bring the open project to project format 5 (API 5.0, engine/core/ApiVersion.h): renames legacy names that 5.0 "
-        "removes (map \"royale\" -> \"lastStanding\", CMake target nemi_fps -> nemi_actor) and writes format 5 into "
-        "the project file. dryRun (default true) only reports the changes, file by file; notices list what cannot be converted "
-        "(4.x saves and replays). Same steps as `nemibuild --migrate`. Reopen the project after applying.",
-        R"({"properties": {"dryRun": {"type": "boolean", "description": "report only, write nothing; default true"}}})",
-        [this, needProject](const Json& p) {
-            needProject();
-            if (p.has("dryRun") && p["dryRun"].type() != Json::Type::Bool)
-                throw std::runtime_error("project_migrate requires a boolean dryRun.");
-            const bool dry = p.getBool("dryRun", true);
-            if (!dry && isTemplateProject())
-                throw std::runtime_error("Migrate a copy of the installed template.");
-            if (!dry && (map.dirty || project.manifestDirty || project.rulesDirty || building()))
-                throw std::runtime_error("Save changes and finish the build before migrating.");
-            const migrate::MigrationReport rep = migrate::migrateProject(project.dir, dry, engineVersion());
-            Json r = rep.toJson();
-            r.set("ok", Json::fromBool(rep.errors.empty()));
-            r.set("summary", str(rep.text()));
-            return r;
-        });
-
-    // ---------------------------------------------------------------- build
-    add("build_start", "Package the open game for a platform in the background: macos, ios, android, web, windows, linux, all. Poll build_status. "
-        "A missing toolchain ends the build with exit code 3 and a log line NEMI_MISSING_TOOLCHAIN <target>: <ids> (toolchain_check / toolchain_install).",
-        R"({"properties": {"target": {"type": "string"}, "config": {"type": "string", "enum": ["Debug", "Release"]}, "installMissing": {"type": "boolean", "description": "install missing toolchains first, see toolchain_check"}, "install": {"type": "boolean", "description": "android only: adb install -r on the connected phone and start the app; with markup the app also pairs with the Agent Bridge by itself, no code to type"}, "markup": {"type": "boolean", "description": "build with MARKUP Send to Agent: uses the running Agent Bridge profile (tools/agent_bridge/run_bridge.py); Debug unless MARKUP in Release is on: markupRelease or game.json markup.release"}, "markupRelease": {"type": "boolean", "description": "Release build that still carries MARKUP, LivePatch and the Agent Bridge client, for testers only: never publish it; refused with protect or a protected project, game.json protection.encryptAssets; game.json markup.release, set in the Studio Build window, does the same, see docs/markup.md"}, "protect": {"type": "boolean", "description": "Release-only protected build (encrypted content, stripped symbols) even if game.json protection.encryptAssets is off; mode, key source and key server come from game.json protection, see set_manifest path protection and docs/protected-build.md; refused for Debug"}, "shaderWarmup": {"type": "string", "enum": ["all", "visible", "after-first-frame"], "description": "web only: which model shaders link before the first map frame in browsers without KHR_parallel_shader_compile (Android Chrome); overrides game.json packaging.targets.web.shaderWarmup, default all"}}, "required": ["target"]})",
-        [this](const Json& p) {
-            const bool markup = p.getBool("markup");
-            const bool markupRelease = p.getBool("markupRelease") || project.manifest["markup"].getBool("release", false);
-            const std::string config = ps(p, "config", markup && !p.getBool("markupRelease") ? "Debug" : "Release");
-            if (markup && config != "Debug" && !markupRelease)
-                throw std::runtime_error("markup: MARKUP is Debug-only unless MARKUP in Release is on (markupRelease or game.json markup.release)");
-            const bool protect = p.getBool("protect");
-            if (protect && (markup || config != "Release"))
-                throw std::runtime_error("protect: protected builds are Release-only (never with MARKUP / Debug)");
-            if (config == "Release" && markupRelease && (protect || project.manifest["protection"].getBool("encryptAssets", false)))
-                throw std::runtime_error("markupRelease: MARKUP in Release cannot be combined with the protected build; turn one of them off");
-            std::string extra = p.getBool("installMissing") ? "--install-missing" : "";
-            if (markup) extra += std::string(extra.empty() ? "" : " ") + "--markup";
-            if (p.getBool("markupRelease")) extra += std::string(extra.empty() ? "" : " ") + "--markup-release";
-            if (p.getBool("install")) {
-                if (ps(p, "target") != "android") throw std::runtime_error("install: Android target only");
-                extra += std::string(extra.empty() ? "" : " ") + "--install";
-            }
-            if (protect) extra += std::string(extra.empty() ? "" : " ") + "--protect";
-            if (p.has("shaderWarmup")) {
-                const std::string w = ps(p, "shaderWarmup");
-                if (w != "all" && w != "visible" && w != "after-first-frame")
-                    throw std::runtime_error("shaderWarmup: expected all, visible or after-first-frame");
-                extra += std::string(extra.empty() ? "" : " ") + "--shader-warmup " + w;
-            }
-            startBuild(ps(p, "target"), config, extra);
-            Json r = ok();
-            r.set("summary", str("Сборка " + ps(p, "target") + " запущена"));
-            return r;
-        });
-    add("build_status", "State and log tail of the current/last build.", R"({"properties": {"tail": {"type": "integer"}}})", [this](const Json& p) {
-        std::string log = buildLog();
-        size_t tail = size_t(std::max(200, pi(p, "tail", 4000)));
-        if (log.size() > tail) log = "..." + log.substr(log.size() - tail);
-        Json r = Json::object();
-        r.set("running", Json::fromBool(building_));
-        r.set("exitCode", Json::number(int64_t(buildResult())));
-        r.set("cancelled", Json::fromBool(buildCancelled()));
-        r.set("log", str(log));
-        return r;
-    });
-    add("build_cancel", "Cancel the running build (build_start, toolchain_install, native_build): stops its whole process tree. "
-        "build_status then reports cancelled: true and the log ends with === CANCELLED ===.", R"({"properties": {}})", [this](const Json&) {
-        Json r = ok();
-        r.set("cancelled", Json::fromBool(cancelBuild()));
-        r.set("summary", str(building_ ? "Сборка отменяется" : "Сборка не запущена"));
-        return r;
-    });
-
     // ---------------------------------------------------------------- editor-only (implemented by the GUI)
-    auto gui = [this](const char* name, const char* desc, const char* sch) {
-        Op op{name, desc, schema(sch), [](const Json&) -> Json { throw std::runtime_error("Open HTML5 Studio and connect its agent link to use this tool"); }, true};
-        registerOp(std::move(op));
-    };
-    addLinked("studio_preview_session","Authenticated independent native preview: open/update/reload/submit/poll/pick/close/closeAll. Supply expectedProject; open/update require camera; poll returns native PNG image when ready. No main Scene or map edits.",
-        R"({"type":"object","properties":{"action":{"type":"string","enum":["open","update","reload","submit","poll","pick","close","closeAll"]},"expectedProject":{"type":"string"},"session":{"type":"string"},"map":{"type":"string","description":"Project-relative saved map; omit for current authored map"},"camera":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"distance":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"ortho":{"type":"boolean"}},"required":["x","y","z","distance","yaw","pitch","ortho"],"additionalProperties":false},"width":{"type":"integer","minimum":2,"maximum":512},"height":{"type":"integer","minimum":2,"maximum":512},"ticket":{"type":"string"},"generation":{"type":"string"},"u":{"type":"number","minimum":0,"maximum":1},"v":{"type":"number","minimum":0,"maximum":1},"displayedTicket":{"type":"string"},"knownImage":{"type":"string"}},"required":["action","expectedProject"],"additionalProperties":false})",requireStudioLink);
-    gui("view_screenshot", "HTML Studio captures its full main window by default (window: all). Game and PHYSIS capture their own visible native viewports. Scene screenshot defaults to clean render-texture capture; clean:false keeps viewport UI. Optional width/height render256..4096 up to8MP, pitch -89..89; camera inspection never changes the map.",
-        R"({"properties": {"window": {"type": "string", "enum": ["all", "scene", "game", "physis"]}, "device": {"type": "string", "description": "device preset id (see device_list) or 'none'"}, "clean":{"type":"boolean"}, "width":{"type":"integer"}, "height":{"type":"integer"}, "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}, "distance": {"type": "number"}, "pitch": {"type": "number"}, "yaw": {"type": "number"}}})");
-    gui("view_gizmos","Read or update Scene overlays for the local PHYSIS diagnostic heatmap, wind, fire spread, river flow, terrain slope, tree wind and erosion zones. Optional select is the map entity ID. Radius and spacing are metres. Use a non-clean Scene screenshot to capture overlays.",
-        R"({"properties":{"physisOutlines":{"type":"boolean"},"physisRadius":{"type":"integer","minimum":6,"maximum":24},"physisStride":{"type":"integer","minimum":1,"maximum":4},"physisLayer":{"type":"integer","minimum":0,"maximum":13},"physisHeatmap":{"type":"boolean"},"physisWind":{"type":"boolean"},"physisFire":{"type":"boolean"},"nereidFlow":{"type":"boolean"},"nereidAllWater":{"type":"boolean"},"terraSlope":{"type":"boolean"},"terraSlopeAtTarget":{"type":"boolean"},"terraTreeWind":{"type":"boolean"},"erosionZones":{"type":"boolean"},"radius":{"type":"number"},"spacing":{"type":"number"},"select":{"type":"string"}}})");
-    gui("view_ground","Read displayed ground heights in metres for world-space [x,z] points, in input order. Entity terrain maps sample terrain tile meshes with heightfield fallback.",
-        R"({"properties":{"points":{"type":"array","items":{"type":"array","minItems":2,"items":{"type":"number"}}}},"required":["points"]})");
-    gui("view_pick","Inspect a point in the visible Scene using normalized u,v coordinates from the top left. Returns hit, map entity index and entityId. HTML Studio also reports the picked document objectId. The current selection is preserved.",
-        R"({"properties":{"u":{"type":"number","minimum":0,"maximum":1},"v":{"type":"number","minimum":0,"maximum":1}},"required":["u","v"]})");
-    gui("view_focus", "Focus the visible Scene camera on x,y,z. On a planet, x,z are cells on the face under the center of the viewport. Height defaults to zero on planar maps. Distance is optional.",
-        R"({"properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}, "distance": {"type": "number"}}, "required": ["x", "z"]})");
-    addLinked("play_start","Launch the open map or client menu in the HTML Studio Game window.",
-        R"({"properties":{"speed":{"type":"number"},"human":{"type":"integer"},"device":{"type":"string"},"client":{"type":"boolean"}}})",requireStudioLink);
-    addLinked("play_stop", "Stop the Studio play-test and return to editing.", "{}",requireStudioLink);
-    addLinked("region_ownership_diagnostics", "Read the last successful live region ownership reconciliation of the Studio Game window match.", "{}", requireStudioLink);
-    addLinked("editor_select","Select map entities by docs with optional focus, inspect a project rule by key, the map, a named area, a region letter, a zero-based entity or a one-based player, or clear selection.",R"({"properties":{"docs":{"type":"array","items":{"type":"integer","minimum":0}},"refs":{"type":"array","items":{"type":["integer","string"]}},"epoch":{"type":"string"},"focus":{"type":"boolean"},"kind":{"type":"string","enum":["entity","player","area","region","type","resource","tech","faction","map","none"]},"key":{"type":"string"},"index":{"type":"integer","minimum":0}}})",requireStudioLink);
-    addLinked("geometry_stats","Read the last rendered Studio Scene geometry counters and completed GPU timings.","{}",requireStudioLink);
-    addLinked("editor_theme","Set Studio theme and accent.",R"({"properties":{"mode":{"type":"string","enum":["dark","light"]},"accent":{"type":"string","enum":["blue","violet","teal","orange"]}}})",requireStudioLink);
-    addLinked("editor_window","Open or close a panel, switch workspace or restore the layout.", R"({"properties":{"id":{"type":"string"},"open":{"type":"boolean"},"resetLayout":{"type":"boolean"},"workspace":{"type":"string","enum":["scene","world","look","animate","character","logic","publish"]}}})",requireStudioLink);
-    addLinked("world_regions_status","Read region ownership in the current preview or match.","{}",requireStudioLink);
-    addLinked("world_entities","List and group filtered objects in the edit or play world.",R"({"properties":{"filter":{"type":"string"},"group":{"type":"array","items":{"type":"string"}},"limit":{"type":"integer"}}})",requireStudioLink);
-    addLinked("world_entity","Inspect a world object by reference or map index.",R"({"properties":{"ref":{"type":"integer","minimum":1},"doc":{"type":"integer","minimum":0}}})",requireStudioLink);
-    addLinked("editor_windows","List HTML Studio panels and their open state.", "{}",requireStudioLink);
-    addLinked("editor_ui","Open a Studio panel, press a view toggle in it and choose dropdown options, without the pointer or window focus. Returns a request number; read the outcome and the panel's dropdowns and views with editor_ui_state.",
-        R"({"properties":{"panel":{"type":"string"},"view":{"type":"string"},"model":{"type":"string"},"choose":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"label":{"type":"string"},"value":{"type":"string"}},"required":["label","value"]}}}})",requireStudioLink);
-    addLinked("editor_ui_state","Outcome of the last editor_ui request: done, ok or error, the window and the panel's dropdowns (label, value, options) and views (label, pressed).","{}",requireStudioLink);
-    addLinked("play_status", "Current Studio play-test time, players, resources, units and result.", "{}",requireStudioLink);
     // Play-test and preview tools served by the linked HTML5 Studio (the ImGui editor that served them
     // was removed in 5.0). Shared logic: SimTools (play_*, regions), Devices.h (device_*).
     addLinked("play_units", kPlayUnitsDescription, kPlayUnitsSchema, requireStudioLink);
@@ -1636,28 +1083,6 @@ void Workspace::registerCoreOps() {
     registerOp({"device_list", "Device presets of the Game window simulator: id, name, group, size in points and pixels, scale, "
         "safe-area insets (portrait and landscape), cut-out, touch, GPU tier. Optional 'filter' matches name, id or group.",
         schema(R"({"properties": {"filter": {"type": "string"}}})"), [](const Json& p) { return deviceListJson(p.getStr("filter")); }});
-    addLinked("device_set", "Frame the Studio Game window as a device (phone simulator) or 'none'; orientation portrait | landscape; "
-        "'safeArea' shows the safe-area insets. Keeps the current value of an omitted key.",
-        R"({"properties": {"device": {"type": "string"}, "orientation": {"type": "string", "enum": ["portrait", "landscape"]}, "safeArea": {"type": "boolean"}}})",
-        requireStudioLink);
-    addLinked("animation_assets_open", "Open the Studio Animation Assets panel (Humanoid Avatar, Ragdoll, Montage, Root Motion). "
-        "Returns a request number; read the outcome with editor_ui_state.", "{}", requireStudioLink);
-    addLinked("fx_preview", "Play fx/<effect>.json in the Studio Effects panel preview (its own native viewport), then view_screenshot "
-        "{window: 'all'} shows it. Options: loop, moving (circles the emitter), speed 0.1..2, quality off | low | medium | high. "
-        "{stop: true} closes the preview. Returns a request number; read the outcome with editor_ui_state. Refused while the "
-        "panel has unsaved edits.",
-        R"({"properties": {"effect": {"type": "string"}, "loop": {"type": "boolean"}, "moving": {"type": "boolean"}, "speed": {"type": "number", "minimum": 0.1, "maximum": 2}, "quality": {"type": "string", "enum": ["off", "low", "medium", "high"]}, "stop": {"type": "boolean"}}})",
-        requireStudioLink);
-    addLinked("material_preview", "Show a library material in the Studio Materials panel GPU preview, then call "
-        "view_screenshot {window: 'all'}. Without material the panel previews its selection. Returns a request number; read the outcome "
-        "with editor_ui_state.",
-        R"({"properties": {"material": {"type": "string", "description": "library material name"}}})",
-        requireStudioLink);
-    addLinked("shader_graph_preview", "Open a saved (name) or inline (graph) shader graph in the Studio Shader Graph panel. Refuses to "
-        "replace unsaved edits. Returns a request number; read the outcome with editor_ui_state and shader_graph_preview_status.",
-        R"({"properties": {"name": {"type": "string"}, "graph": {"type": "object"}}})", requireStudioLink);
-    addLinked("shader_graph_preview_status", "Shader Graph panel state reported by Studio (graph name, unsaved edits, compile "
-        "diagnostic) and the native preview GPU diagnostic. Call after the panel rendered a frame.", "{}", requireStudioLink);
 }
 
 } // namespace nemi::editor

@@ -1,4 +1,4 @@
-// Calls for the looks of units (unit_look.fdg, engine/view/fledge/UnitLook.cpp). A document comes as JsonRows of engine/data/Json.h; `ask` finds a
+// Calls for the looks of units (unit_look.fdg, engine/view/game/fledge/UnitLook.cpp). A document comes as JsonRows of engine/data/Json.h; `ask` finds a
 // node, a clip or a resource, `tell` gets warnings and names.
 use game_data
 use game_rows

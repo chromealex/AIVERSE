@@ -4,7 +4,7 @@
   "owner": "agents",
   "changed_paths": [
     "CMakeLists.txt",
-    "apps/editor/core/PlaytestOps.cpp",
+    "apps/editor/core/CheckOps.cpp",
     "apps/editor/core/Workspace.cpp",
     "apps/headless/main.cpp",
     "apps/studio-native/StudioTools.h",
@@ -110,7 +110,7 @@
       "note": "No per-entity data: playtest options are per call and shown as fields of the Playtest tool panel (generic op form over the playtest_run schema); results are read back with playtest_report_get in the same panel.",
       "evidence": [
         "apps/studio-web/src/panels/toolPanels.ts",
-        "apps/editor/core/PlaytestOps.cpp"
+        "apps/editor/core/CheckOps.cpp"
       ]
     },
     "persistence": {

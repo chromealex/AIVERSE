@@ -1144,16 +1144,16 @@ void planetWorldProcessAuthoringWorkflow(){
         auto move=Json::parse(R"({"species":1,"key":7,"at":{"body":"moon","face":1,"x":2,"y":1}})");
         move.set("mapPath",Json::string(copy.path));move.set("expectedRevision",Json::string(std::to_string(copy.revision)));
         const auto startDepth=copy.undoDepth();
-        NEMI_TEST_CHECK(studio::moveStudioPlanetForest(copy,rules,move));
+        NEMI_TEST_CHECK(studio::changePlanetForest(copy,rules,"move",move));
         NEMI_TEST_CHECK(copy.undoDepth()==startDepth+1);
         const auto changed=studio::studioPlanetForestDocument(copy,rules);
         NEMI_TEST_CHECK(changed["forest"]["plants"].items()[0]["at"].getStr("body")=="moon");
-        bool rejected=false;try{studio::moveStudioPlanetForest(copy,rules,move);}catch(const std::exception&){rejected=true;}
+        bool rejected=false;try{studio::changePlanetForest(copy,rules,"move",move);}catch(const std::exception&){rejected=true;}
         NEMI_TEST_CHECK(rejected&&copy.undoDepth()==startDepth+1);
         move.set("expectedRevision",Json::string(std::to_string(copy.revision)));
-        NEMI_TEST_CHECK(!studio::moveStudioPlanetForest(copy,rules,move)&&copy.undoDepth()==startDepth+1);
+        NEMI_TEST_CHECK(!studio::changePlanetForest(copy,rules,"move",move)&&copy.undoDepth()==startDepth+1);
         move.set("key",Json::number(int64_t(8)));rejected=false;
-        try{studio::moveStudioPlanetForest(copy,rules,move);}catch(const std::exception&){rejected=true;}
+        try{studio::changePlanetForest(copy,rules,"move",move);}catch(const std::exception&){rejected=true;}
         NEMI_TEST_CHECK(rejected&&copy.undoDepth()==startDepth+1);
         copy.undo();NEMI_TEST_CHECK(!copy.data.worldExtra.has("planetForest"));
         copy.redo();NEMI_TEST_CHECK(copy.data.worldExtra["planetForest"]==changed["forest"]);

@@ -26,6 +26,9 @@ bool tickTracks(TracksTick& t, bool planet, TrackRules rules) {
 uint32_t trackDepth(std::span<const uint32_t> tracks, uint64_t entity, uint32_t place) {
     return uint32_t(nemi_fdg_tracks_depth(items(tracks), int64_t(entity), int64_t(place)));
 }
+int64_t trackRelief(std::span<const uint32_t> tracks, uint64_t entity, uint32_t u, uint32_t v, int32_t parts) {
+    return nemi_fdg_tracks_relief(items(tracks), int64_t(entity), int64_t(u), int64_t(v), parts);
+}
 int32_t trackFootprint(const uint32_t (&c)[4], uint64_t force, uint64_t column, TrackRules rules, std::span<uint64_t, 768> out) {
     return nemi_fdg_tracks_footprint(int64_t(c[0]), int64_t(c[1]), int64_t(c[2]), int64_t(c[3]), int64_t(force), int64_t(column), items(rules), items(out));
 }

@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "battle", "branding", "building", "cloud", "curves", "fields", "fog", "fx", "haptics", "heat", "language", "lens", "light", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "port", "project", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "ui", "voice", "water", "xr"})
+    for (const char* group : {"balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "time", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 321);
+    NEMI_TEST_CHECK(names.size() == 454);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -51,6 +51,51 @@ int main() {
     check(step("objects", "entity_delete", R"({"all":true,"type":"box"})", R"({"dir":"","got":[[{"index":0,"type":"box"},{"index":1,"type":"a"},{"index":2,"type":"box"}]]})"),
           R"({"result":{"ok":true,"removed":2,"summary":"Удалено объектов: 2"},"things":{"remove":[2,0]},"kind":"map","note":"Удалено объектов: 2"})");
     check(step("objects", "player_set", R"({"player":17})", R"({"dir":"","map.players":[]})"), "! player out of range");
+
+    // A change of a document asks for its part, then puts that part back.
+    check(step("documents", "rules_set", R"({"path":"types.a.hp","value":5})", R"({"dir":"/game","got":[]})"),
+          R"({"ask":["game.part",{"document":"rules","member":"types","resolved":false}]})");
+    check(step("documents", "rules_set", R"({"path":"types.a.hp","value":5})", R"({"dir":"/game","got":[{"part":{"types":{"a":{"hp":1,"b":2}}},"files":[]}]})"),
+          R"({"ask":["game.put",{"document":"rules","member":"types","history":"Правила: types.a.hp","value":{"a":{"hp":5,"b":2}}}]})");
+    check(step("documents", "rules_delete", R"({"path":"types"})", R"({"dir":"/game","got":[{"part":{"types":{}},"files":[]}]})"),
+          R"({"ask":["game.put",{"document":"rules","member":"types","history":"Правила: удалено types"}]})");
+    check(step("documents", "set_manifest", R"({"path":"name","value":1,"expectedManifest":"{}"})", R"({"dir":"/game","original":"{1}"})"),
+          "! Project settings changed; reload before saving");
+    check(step("projects", "build_start", R"({"target":"web","protect":true,"markup":true})", R"({"dir":"/game"})"),
+          "! protect: protected builds are Release-only (never with MARKUP / Debug)");
+    check(step("projects", "build_start", R"({"target":"android","install":true})", R"({"dir":"/game"})"), R"({"ask":["game.build",["android","Release","--install"]]})");
+    check(step("terrain", "terrain_sculpt", R"({"body":"luna","op":"smooth","face":1,"x":2,"y":3.5})", R"({"dir":"/game","got":[{"scale":0}]})"),
+          R"({"ask":["planet.sculpt",{"body":"luna","op":"smooth","detail":false,"radius":4,"strength":0.5,"hardness":0.3,"seed":1,"face":1,"points":[[2,3.5]]}]})");
+    check(step("map", "terrain_paint", R"({"body":"luna","kind":"rock","dir":[0,1,0]})", R"({"dir":"/game"})"),
+          R"({"ask":["planet.paint",{"body":"luna","radius":3,"cell":"R","dir":[0,1,0]}]})");
+    const char* forest = R"({"dir":"/game","got":[{"mapPath":"m","revision":"4","forest":{"plants":[{"species":1,"key":1,"entity":"a"}]},"catalog":null}]})";
+    check(step("planets", "planet_forest_plant", R"({"mapPath":"m","expectedRevision":"4","species":1,"entity":"b"})", forest),
+          R"({"ask":["planet.plant",{"forest":{"plants":[{"species":1,"key":1,"entity":"a"},{"species":1,"key":2,"habit":"tree","entity":"b"}]},"catalog":null,"action":"plant"}]})");
+    check(step("planets", "planet_forest_remove", R"({"mapPath":"m","expectedRevision":"3","species":1,"key":1})", forest), "! Stale forest removal request");
+    check(step("generator", "map_generate", R"({"preset":"islands","seedText":"9223372036854775807","mode":"fixed"})", R"({"dir":"/game","got":[true]})"),
+          R"({"map":["generate","generated"],"value":[{"preset":"islands","seed":9223372036854775807,"players":2,"symmetry":"auto"},null],)"
+          R"x("note":"Генерация при старте матча: islands","result":{"ok":true,"summary":"Карта будет генерироваться при старте матча (islands)"}})x");
+    check(step("generator", "map_generate", R"({"preset":"islands","seedText":"9223372036854775808"})", R"({"dir":"/game"})"),
+          "! Seed must be a whole number between 0 and 9223372036854775807");
+    // Checks of a game and walks through a replay (check_ops.fdg, time_ops.fdg).
+    check(step("checks", "map_softlock_check", R"({"player":300,"budget":5,"destroyWalls":false})"),
+          R"({"ask":["check.softlock",{"player":254,"unit":"","destroyWalls":false,"budget":1000,"frames":true,"out":"playtest/softlock"}]})");
+    check(step("time", "timetravel_open", R"({"replay":"a.rpl"})", "{}"), R"({"ask":["time.open",{"replay":"a.rpl","compare":"","every":100}]})");
+    // Liquids, soft ground, scenery and far stand-ins (liqua_ops.fdg, ground_ops.fdg, geometry_ops.fdg, proxy_ops.fdg).
+    check(step("liqua", "liqua_preview", R"({"lattice":{"size":[4,3,2],"source":[1,2,1],"solid":[[3,2,1]],"steps":5}})"),
+          R"({"ask":["liqua.lattice",{"size":[4,3,2],"steps":5,"solid":[23],"source":21,"probe":21}]})");
+    check(step("liqua", "liqua_delete", R"({"id":"a"})", R"({"dir":"/game","got":[[{"volume":{"id":"a"},"facts":{"id":"a"}}],true]})"),
+          R"({"map":"liqua","value":null,"cells":[],"note":"","result":{"ok":true}})");
+    check(step("ground", "ground_preview", R"({"ground":{},"path":[[0,0],[0.25,0]],"seconds":1})",
+               R"({"dir":"/game","got":[{"wide":10,"deep":10,"cell":0.5,"material":"snow"}]})"),
+          R"({"ask":["ground.run",{"ground":{},"field":0,"type":"","walk":[0,0,0.0833,0,0.1667,0,0.25,0],"times":1,"rest":20}]})");
+    check(step("geometry", "geometry_strata_set", R"({"id":"b","mode":"lod"})",
+               R"({"dir":"/game","manifest.geometryScene":"s.json","got":[{"instances":[{"id":"a"},{"id":"b","strata":true}]},true]})"),
+          R"({"ask":["geometry.save",{"file":"s.json","scene":{"instances":[{"id":"a"},{"id":"b","strata":false}]}}]})");
+    check(step("proxies", "geometry_proxy_lod", R"({"type":"t.x","source":"a.glb","model":"b.glb","distance":40})",
+               R"({"dir":"/game","got":[{"model":"a.glb","lod":[{"model":"c.glb","distance":20}]},true]})"),
+          R"({"call":["rules_merge",{"path":"","value":{"types":{"t.x":{"view":{"lod":[{"model":"c.glb","distance":20},{"model":"b.glb","distance":40}]}}}}}]})");
+    check(step("links", "view_pick", "{}"), "! Open HTML5 Studio and connect its agent link to use this tool");
 
     // A secret is marked, so that the host does not put it into a command line.
     check(step("cloud", "cloud_build_login", R"({"token":"t"})"), R"({"tool":"tools/cloudbuild/cloud_build.py","args":["login","--token-file",{"secret":"t"}]})");

@@ -45,32 +45,14 @@ inline bool parseArgs(int argc, char** argv, BenchArgs& a) {
 // parity (the bench doubles as a parity check), else 0.
 inline int report(gfx::Device& d, const std::vector<compute::TwinBenchResult>& results, const BenchArgs& a) {
     const auto& info = d.info();
-    // GL backends do not report the execution kind: recognise the common software rasterizers by name.
-    const bool software = info.executionKind == gfx::GpuExecutionKind::Software || info.name.find("llvmpipe") != std::string::npos ||
-                          info.name.find("lavapipe") != std::string::npos || info.name.find("SwiftShader") != std::string::npos;
-    std::printf("twin bench on %s (%s%s)\n", backendName(info.backend), info.name.c_str(), software ? ", software GPU: times are not representative" : "");
-    std::printf("%-22s %-28s %9s %10s %10s %10s %10s %8s  %s\n", "twin", "variant", "elements", "cpu ms", "gpu ms", "wait ms", "read ms", "speedup", "parity");
-    int rc = 0;
-    for (const auto& r : results) {
-        if (!r.ran) {
-            std::printf("%-22s %-28s %9u  %s\n", r.twin.c_str(), r.variant.c_str(), r.elements, r.error.c_str());
-            if (r.supported) rc = 1;
-            continue;
-        }
-        char gpu[16] = "         -";   // no GPU timestamps on this backend
-        if (r.gpuMs.n) std::snprintf(gpu, sizeof gpu, "%10.3f", r.gpuMs.median);
-        std::printf("%-22s %-28s %9u %10.3f %s %10.3f %10.3f %7.2fx  %s (%llu/%llu)\n", r.twin.c_str(), r.variant.c_str(),
-                    r.elements, r.cpuMs.median, gpu, r.gpuWallMs.median, r.readbackMs.median, r.speedup(),
-                    r.parity.ok ? r.parity.note.c_str() : "MISMATCH",
-                    (unsigned long long)(r.parity.compared - r.parity.mismatches), (unsigned long long)r.parity.compared);
-        if (a.requireParity && !r.parity.ok) rc = 1;
-    }
+    const bool software = info.executionKind == gfx::GpuExecutionKind::Software || compute::twinBenchSoftware(info.name);
+    std::printf("%s\n", compute::twinBenchTable(results, backendName(info.backend), info.name, software).c_str());
     if (!a.jsonPath.empty()) {
         std::ofstream f(a.jsonPath, std::ios::binary);
         f << compute::twinBenchJson(results, backendName(info.backend), info.name, software) << '\n';
         if (!f) { std::printf("cannot write the JSON report\n"); return 1; }
     }
-    return rc;
+    return compute::twinBenchPassed(results, a.requireParity) ? 0 : 1;
 }
 
 }  // namespace nemi::twinbench

@@ -1,0 +1,133 @@
+// GRANULAR: grains in a grid settle, one row in a tick (libraries/include/nemilib/world/GranularEcs.h).
+use ecs
+use processes
+
+const MOST_SIDE = 128
+const CELL: long = 1000000
+const RATE: long = 100000
+
+// A field of the world; its cells begin at `first` of `mass` and `solid`.
+@c value struct GranularField {
+	capacity: long
+	first, width, height: int
+	tick: u32
+	on: bool
+	whole: bool // it has as many cells as its sides say
+}
+
+@c value struct GranularSource {
+	field: ecs.Entity
+	x, y: u16
+	delta: long // what comes, or goes if it is below 0
+	on: bool
+}
+
+// All cells of all fields.
+struct Grains {
+	mass: [long]
+	solid: [u8]
+}
+
+const DOWN = 1
+const UP = 2
+const LEFT = 3
+const RIGHT = 4
+
+const ROWS = 0
+const ACTIVE = 1
+const SKIPPED = 2
+const TRIED = 3
+const MOVES = 4
+const MOVED = 5
+
+fn sound(f: GranularField, g: Grains) -> bool {
+	if !f.whole||f.width<1||f.height<1||f.width>MOST_SIDE||f.height>MOST_SIDE||f.capacity<1||f.capacity>CELL { return false }
+	for i in f.first..f.first+f.width*f.height {
+		if !processes.within(g.mass[i], f.capacity)||g.solid[i]>1||g.solid[i]!=0&&g.mass[i]!=0 { return false }
+	}
+	return true
+}
+
+// Whether a step may go. If so, the sources gave and took: after that each field settles.
+fn ready(fields: ecs.Column[GranularField], sources: ecs.Column[GranularSource], g: Grains, tick: long) -> int {
+	let n = len(fields.owner)
+	if n>16||len(sources.owner)>4096 { return processes.REFUSED }
+	var same = 0
+	for f in fields.data {
+		if !sound(f, g) { return processes.REFUSED }
+		if long(f.tick)==tick { same += 1 }
+	}
+	let turn = processes.turn(same, n)
+	if turn!=processes.CHANGED { return turn }
+	for r in processes.in_order(sources.owner) {
+		let s = sources.data[r]
+		if !s.on { continue }
+		if !processes.near(s.delta, RATE) { return processes.REFUSED }
+		let i = ecs.row(fields, s.field)
+		if i<0 { continue }
+		let f = fields.data[i]
+		if !f.on||int(s.x)>=f.width||int(s.y)>=f.height { return processes.REFUSED }
+		let at = f.first+int(s.y)*f.width+int(s.x)
+		if g.solid[at]!=0||!processes.within(g.mass[at]+s.delta, f.capacity) { return processes.REFUSED }
+		g.mass[at] += s.delta
+	}
+	return turn
+}
+
+// One row towards `way`: grains go down and, if there is no room, to both sides of it. From the lowest row up, so nothing falls twice.
+// The other ways are the same field turned round: cell (u, v) of it lies at `start+u*along+v*down`.
+fn settle(f: GranularField, g: Grains, way: int, tick: long, work: [long]) {
+	if !f.on { return }
+	let w = f.width
+	let h = f.height
+	let turned = way==LEFT||way==RIGHT
+	let wide = turned ? h : w
+	let high = turned ? w : h
+	if high<2 { return }
+	let start = f.first+(way==UP ? (h-1)*w : way==LEFT ? w-1 : 0)
+	let along = turned ? w : 1
+	let down = way==UP ? -w : way==LEFT ? -1 : way==RIGHT ? 1 : w
+	work[ROWS] = high-1
+	for up in 0..high-1 {
+		let v = high-1-up
+		_row(f.capacity, g, start+v*down, along, down, wide, tick+v, work)
+	}
+}
+
+// Grains of the row above go into this one. `odd` and the place decide which side comes first.
+fn _row(capacity: long, g: Grains, base, along, down, wide: int, odd: long, work: [long]) {
+	var tried = 0
+	// whether the three places below had room before anything of this row fell
+	var left = false
+	var here = _room(capacity, g, base)
+	for u in 0..wide {
+		let below = base+u*along
+		let right = u+1<wide&&_room(capacity, g, below+along)
+		let any = left||here||right
+		left = here
+		here = right
+		let at = below-down
+		if !any||g.mass[at]==0 { continue }
+		tried += 1
+		_fall(capacity, g, at, below, work)
+		if g.mass[at]==0 { continue }
+		let first = (odd+u)%2==0
+		if first&&u>0 { _fall(capacity, g, at, below-along, work) }
+		if u+1<wide { _fall(capacity, g, at, below+along, work) }
+		if !first&&u>0 { _fall(capacity, g, at, below-along, work) }
+	}
+	work[TRIED] += tried
+	work[tried>0 ? ACTIVE : SKIPPED] += 1
+}
+
+fn _room(capacity: long, g: Grains, i: int) -> bool = g.solid[i]==0&&g.mass[i]<capacity
+
+fn _fall(capacity: long, g: Grains, from, to: int, work: [long]) {
+	if g.solid[to]!=0 { return }
+	let some = min(g.mass[from], capacity-g.mass[to])
+	if some==0 { return }
+	g.mass[from] -= some
+	g.mass[to] += some
+	work[MOVES] += 1
+	work[MOVED] += some
+}

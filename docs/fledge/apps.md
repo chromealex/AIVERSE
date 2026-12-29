@@ -55,7 +55,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Materials of a game: keys and what they may say, merging, `base`, who uses one, which part of a model gets it | `apps/editor/fledge/material_rules.fdg` | `apps/editor/core/MaterialOps.cpp` (files, models, textures, graphs) |
 | Links of models and paths of materials when files of a project move; pages of the list of dependencies | `apps/editor/fledge/asset_repairs.fdg` | `apps/studio-native/StudioAssetReferences.h` (files, budgets of the history) |
 | Requests for buildings and bridges, materials of a project on a style, the start of a saved recipe | `apps/editor/fledge/building_requests.fdg` | `apps/studio-native/StudioBuildingGeneration.h` (files, textures, the generators of engine/toolkit) |
-| Keys of rules and maps that nobody reads, keys of the format, usual values (rules_lint, rules_schema, rules_prune) | `apps/editor/fledge/heard_keys.fdg` | `apps/editor/fledge/HeardKeys.h`; `apps/editor/core/SchemaOps.cpp`, `PruneOps.cpp` (load the game and listen) |
+| Keys of rules and maps that nobody reads, keys of the format, usual values (rules_lint, rules_schema, rules_prune) | `apps/editor/fledge/heard_keys.fdg` | `apps/editor/fledge/HeardKeys.h`; `apps/editor/core/SchemaOps.cpp`, `CheckOps.cpp` (load the game and listen) |
 | Objects of a running world: data of scripts, settings of the tree in game.json, search | `apps/editor/fledge/world_tree.fdg` | `apps/editor/fledge/WorldTree.h`; `apps/editor/core/WorldInspect.cpp` (reads the objects) |
 | Drafts of graphs: edits, properties, animation graphs and their new parts; links, files and inner graphs that a graph names | `apps/editor/fledge/graph_drafts.fdg`, `graph_links.fdg` | `apps/editor/core/GraphDraftEdits.h`, `GraphPropertySchema.h`, `GraphAssetDependencies.h` (looks at the files), `AnimationDocument.cpp`; links of AI plans are in `GraphOps.h` |
 | Names and versions of plugins, windows, screens and material files; which key was meant, which keys the docs lack | `apps/editor/fledge/names.fdg` | `StudioPlugin.cpp`, `SchemaOps.cpp`, `UiOps.cpp`, `MaterialOps.cpp` (rest of them) |
@@ -95,8 +95,15 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Panels of Studio with their operations, which of them only read, files that a script names, which requests change the document | `apps/editor/fledge/studio_tools.fdg` | `apps/studio-native/StudioTools.h`, C++ of `StudioSession.cpp`, `StudioHost.cpp` |
 | Properties of a map and its players, names of steps back, overlays in the preview | `apps/editor/fledge/{studio_map,studio_overlays}.fdg` | C++ of `StudioSession.cpp`, `StudioMapBlocks.h`, `StudioOverlayPlan.h` |
 | What a page asks of a private preview and of the scene window: camera, size, keys, pointer, touches, pads | `apps/editor/fledge/{studio_preview,studio_viewport}.fdg` | C++ of `StudioHost.cpp` |
+| The agent beside a person in Studio: what its operations change, its steps in the histories, undo of a whole conversation, checks of its calls, its task and start | `apps/editor/fledge/agent_session.fdg` | `StudioAgentHistoryPolicy.h`, `planHistoryBatch` of `StudioHistoryCoordinator.h`, C++ of `StudioSession.cpp` |
+| Lamps, sun and hour of a map in the scene window; the words of a search in a running game, a new value for a field | `apps/editor/fledge/{studio_lamps,studio_runtime}.fdg` | C++ of `apps/studio-native/{StudioAuthoredLights,StudioRuntimeInspect,StudioRuntimeEdit}.h`, `StudioLightPreviewMath.h` |
+| Wind and the private look at nature: what a page may set; a scan in the inspector; rows of objects, deleting one that a link needs | `apps/editor/fledge/{studio_nature,scan_cards,studio_objects}.fdg` | C++ of `apps/studio-native/{StudioWindPreview,StudioNaturePreview}.h`, `StudioSession.cpp` |
 | Layers over the scene of Studio, how many rows of a running planet fit into one message | `apps/editor/fledge/studio_layers.fdg` | `apps/studio-native/{StudioNatureLayers,StudioWorldProcessLiveOptions,StudioPlanetLiveBudget}.h` |
 | Files that the texts of a project name, and where | `apps/editor/fledge/asset_names.fdg` | C++ of `apps/studio-native/StudioAssetUsage.h` (rest of it: reading the files) |
+| Rules, settings, history and builds of a project for agents; the operations that only an open Studio does | `apps/editor/fledge/{game_documents,game_projects,studio_links}.fdg` | C++ of `apps/editor/core/Workspace.cpp` (host: `GameDocuments.cpp`) |
+| Planets, forests planted on them and the generator of maps, for agents | `apps/editor/fledge/{planet_ops,gen_ops}.fdg` | C++ of `apps/editor/core/{PlanetOps,PlanetDetailOps,GenOps}.cpp`, `PlanetForestDocument.h` |
+| Proofs of dead ends, playtests by bots, unread keys, time travel through replays, for agents | `apps/editor/fledge/{check_ops,time_ops}.fdg` | C++ of `apps/editor/core/{PlaytestOps,SoftlockOps,PruneOps,TimeTravelOps}.cpp` |
+| Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor
@@ -164,5 +171,10 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | One camera of a private preview, checked (`studio_preview.fdg`) | 0.32 us | 2.0 us | JSON goes to Fledge as text and back |
 | One sample of the hand over a preview, checked | 0.48 us | 3.3 us | The same |
 | Layers over the scene, one change (`studio_layers.fdg`) | 0.25 us | 0.93 us | The same |
+| 200 lamps of a map, read when it changes (`studio_lamps.fdg`) | 0.17 ms | 1.15 ms | JSON goes to Fledge as text and back |
+| The sun of a map, each frame | 0.14 us | 2.0 us | The same |
+| Deleting an object of a map with 5,000 linked objects (`studio_objects.fdg`) | 5.1 ms | 6.4 ms | The components of all objects go to Fledge as text |
 | Names of files in 20 MB of texts (`asset_names.fdg`) | 55 ms | 78 ms | Byte by byte instead of `memchr` |
 | One name looked for in 20 MB of texts | 5.8 ms | 16 ms | The same |
+| A change of a model, 170 KB and 1 MB of its document | 3 ms, 13 ms | 4.5 ms, 35 ms | The document goes to Fledge as text and back |
+| 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |

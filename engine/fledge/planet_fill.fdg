@@ -1,4 +1,4 @@
-// Whole worlds made from a seed (engine/game/gen/GenWorld.cpp): the ground of all bodies, where the players start, roads between them, and what stands on
+// Whole worlds made from a seed: the ground of all bodies, where the players start, roads between them, and what stands on
 // planets and moons. Players share one planet, equal by turns about its poles, or each has the same planet alone. 16 bits after the point unless a
 // name says otherwise.
 //

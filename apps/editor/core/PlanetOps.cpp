@@ -1,5 +1,6 @@
 #include "PlanetOps.h"
 #include "PlanetForestDocument.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "apps/editor/fledge/Relief.h"
 #include <algorithm>
 #include <functional>
@@ -13,8 +14,6 @@ namespace nemi::editor {
 using render::float3;
 
 namespace {
-Json okJson(const std::string& s) { Json r = Json::object(); r.set("ok", Json::fromBool(true)); r.set("summary", Json::string(s)); return r; }
-
 // Per face size: float corner directions (RtsSphere, duplicates identical) and duplicate lists.
 struct CornerCache {
     std::vector<float3> dirs;
@@ -41,13 +40,6 @@ const CornerCache& cornersOf(int N) {
     return cache.emplace(N, std::move(c)).first->second;
 }
 
-float3 readDir(const Json& p, int N) {
-    if (p["dir"].isArray() && p["dir"].size() >= 3) return render::normalize({float(p["dir"][0].toDouble()), float(p["dir"][1].toDouble()), float(p["dir"][2].toDouble())});
-    if (!p.has("face") || !p.has("x") || !p.has("y")) throw std::runtime_error("planet brush: give face + x + y (cells on that face) or dir [x, y, z]");
-    const int f = int(p["face"].integer(0));
-    if (f < 0 || f > 5) throw std::runtime_error("face must be 0..5");
-    return planetDir(f, float(p["x"].toDouble()), float(p["y"].toDouble()), N);
-}
 } // namespace
 
 DocBody* planetBody(MapDoc& doc, const std::string& id, std::string* err) {
@@ -68,7 +60,7 @@ float3 planetDir(int face, float a, float b, int N) {
     return {way.x, way.y, way.z};
 }
 
-int planetSculpt(MapDoc& doc, const std::string& id, Sculpt op, float3 dir, float radius, float strength, uint32_t seed) {
+static int planetSculpt(MapDoc& doc, const std::string& id, Sculpt op, float3 dir, float radius, float strength, uint32_t seed) {
     DocBody* body = planetBody(doc, id);
     if (!body) return 0;
     const CornerCache& cc = cornersOf(body->faceSize);
@@ -96,7 +88,7 @@ static int paintCells(MapDoc& doc, const std::string& id, float3 dir, float radi
     return changed;
 }
 
-int planetPaint(MapDoc& doc, const std::string& id, float3 dir, float radius, char cell) {
+static int planetPaint(MapDoc& doc, const std::string& id, float3 dir, float radius, char cell) {
     return paintCells(doc, id, dir, radius, [cell](DocBody& b, int f, int x, int y) {
         char& c = b.cells[b.cellIndex(f, x, y)];
         if (c == cell) return false;
@@ -106,7 +98,7 @@ int planetPaint(MapDoc& doc, const std::string& id, float3 dir, float radius, ch
 }
 
 // material rows per face: faces[f].material (digits 0..3, '.' = by cell kind), kept in DocBody::faceExtra
-int planetMaterial(MapDoc& doc, const std::string& id, float3 dir, float radius, int layer) {
+static int planetMaterial(MapDoc& doc, const std::string& id, float3 dir, float radius, int layer) {
     DocBody* body = planetBody(doc, id);
     if (!body) return 0;
     const int N = body->faceSize;
@@ -136,157 +128,130 @@ int planetMaterial(MapDoc& doc, const std::string& id, float3 dir, float radius,
     return n;
 }
 
-void registerPlanetOps(Workspace& ws) {
-    Workspace* w = &ws;
-    auto needMap = [w] { if (w->project.dir.empty()) throw std::runtime_error("no game is open: call open_game first"); };
-    // Shared native authoring API: standalone MCP and Studio use these exact
-    // same document validators and the MapDoc history owner.
-    ws.registerOp({"planet_forest_get","Read the authored planetary forest, catalogue, marker/body IDs and current revision. Not live ECS.",Json::parse(R"({"type":"object","properties":{},"additionalProperties":false})"),
-        [w,needMap](const Json&){needMap();return studioPlanetForestDocument(w->map,w->project.rulesJson);}});
-    const auto forestEdit=[w,needMap](const Json& p,const std::string& action){
-        needMap();
-        const auto before=w->map.revision;
-        if(action=="set")editStudioPlanetForest(w->map,w->project.rulesJson,p);
-        else if(action=="plant")placeStudioPlanetForest(w->map,w->project.rulesJson,p);
-        else if(action=="move")moveStudioPlanetForest(w->map,w->project.rulesJson,p);
-        else if(action=="remove")removeStudioPlanetForest(w->map,w->project.rulesJson,p);
-        const bool changed=w->map.revision!=before;
-        const std::string label="Planet forest: "+action;
-        if(changed){
-            if(w->map.undoDepth())w->map.setHistoryLabel(w->map.undoId(w->map.undoDepth()-1),label);
-            w->note({Change::Map,0,0,-1,-1,-1,label});
-        }
-        auto out=studioPlanetForestDocument(w->map,w->project.rulesJson);
-        out.set("changed",Json::fromBool(changed));out.set("summary",Json::string(changed?label:"Planet forest unchanged"));
+namespace {
+
+DocBody& bodyOf(MapDoc& map, const std::string& id) {
+    std::string error;
+    DocBody* body = planetBody(map, id, &error);
+    if (!body) throw std::runtime_error(error);
+    return *body;
+}
+
+// The ways from the middle of a body to the places of a brush: "dir", or "points" on a "face".
+std::vector<float3> waysOf(const Json& with, int cells) {
+    const auto pair = [](const Json& at, size_t i) { return float(at[i].toDouble()); };
+    if (const Json& way = with["dir"]; way.isArray()) return {render::normalize({pair(way, 0), pair(way, 1), pair(way, 2)})};
+    std::vector<float3> out;
+    for (const auto& at : with["points"].items()) out.push_back(planetDir(int(with.getInt("face")), pair(at, 0), pair(at, 1), cells));
+    return out;
+}
+
+Json sculpted(Workspace& ws, const Json& with) {
+    const std::string id = with.getStr("body");
+    const DocBody& body = bodyOf(ws.map, id);
+    Sculpt brush = Sculpt::Raise;
+    if (!parseSculpt(with.getStr("op"), brush)) throw std::runtime_error("unknown brush");
+    const auto number = [&with](const char* key) { return float(with[key].toDouble()); };
+    const auto seed = uint32_t(with.getInt("seed"));
+    ws.map.beginEdit();
+    int changed = 0;
+    for (const float3 way : waysOf(with, body.faceSize)) {
+        std::string error;
+        const int count = with.getBool("detail") ? planetDetailSculpt(ws, id, brush, way, number("radius"), number("strength"), number("hardness"), seed, &error)
+                                                 : planetSculpt(ws.map, id, brush, way, number("radius"), number("strength"), seed);
+        if (count < 0) throw std::runtime_error(error);
+        changed += count;
+    }
+    Json out = Json::object();
+    out.set("changed", Json::number(int64_t(changed)));
+    out.set("scale", Json::number(int64_t(body.detailScale)));
+    return out;
+}
+
+Json painted(MapDoc& map, const Json& with) {
+    const std::string id = with.getStr("body");
+    const float3 way = waysOf(with, bodyOf(map, id).faceSize).at(0);
+    const float radius = float(with["radius"].toDouble());
+    map.beginEdit();
+    return Json::number(int64_t(with.has("cell") ? planetPaint(map, id, way, radius, with.getStr("cell")[0]) : planetMaterial(map, id, way, radius, int(with["layer"].integer()))));
+}
+
+void putRange(Json& to, const std::vector<int16_t>& heights) {
+    if (heights.empty()) return;
+    const auto [low, high] = std::minmax_element(heights.begin(), heights.end());
+    to.set("low", Json::number(int64_t(*low)));
+    to.set("high", Json::number(int64_t(*high)));
+}
+
+// The finer ground of a body; "scale" makes it anew, 0 takes it away.
+Json finerGround(Workspace& ws, const Json& with) {
+    DocBody& body = bodyOf(ws.map, with.getStr("body"));
+    if (with["scale"].isNumber()) {
+        const int scale = int(std::min<int64_t>(with.getInt("scale"), 16));
+        ws.map.beginEdit();
+        body.detail.clear();
+        body.detailScale = 0;
+        if (scale > 0) ensurePlanetDetail(ws, body, scale);
+        else body.detailFile.clear();
+        ws.map.touched();
+    }
+    Json out = Json::object();
+    out.set("id", Json::string(body.id));
+    out.set("scale", Json::number(int64_t(body.detailScale)));
+    out.set("samples", Json::number(int64_t(body.detail.size())));
+    putRange(out, body.detail);
+    return out;
+}
+
+Json bodies(const MapData& data) {
+    Json out = Json::object(), all = Json::array();
+    for (const DocBody& body : data.bodies) {
+        Json one = Json::object();
+        one.set("id", Json::string(body.id));
+        one.set("meta", body.meta);
+        one.set("faceSize", Json::number(int64_t(body.faceSize)));
+        one.set("scale", Json::number(int64_t(body.detailScale)));
+        putRange(one, body.corners);
+        all.push(std::move(one));
+    }
+    out.set("bodies", all);
+    out.set("start", Json::string(data.worldExtra.getStr("start")));
+    return out;
+}
+
+// Puts a forest into the map; its step to undo has the name of the action.
+Json planted(MapDoc& map, const Json& rules, const Json& with, const std::string& action) {
+    if (!putPlanetForest(map, rules, with["forest"], with["catalog"])) return Json::fromBool(false);
+    if (map.undoDepth()) map.setHistoryLabel(map.undoId(map.undoDepth() - 1), "Planet forest: " + action);
+    return Json::fromBool(true);
+}
+
+} // namespace
+
+bool changePlanetForest(MapDoc& doc, const Json& rules, const std::string& action, const Json& params) {
+    Json around = Json::object(), got = Json::array();
+    around.set("dir", Json::string("."));
+    got.push(studioPlanetForestDocument(doc, rules));
+    around.set("got", got);
+    const Json step = fledge::editorStep("planets", "planet_forest_" + action, params, around, {});
+    return step.has("ask") && planted(doc, rules, step["ask"][size_t(1)], action).boolean();
+}
+
+std::optional<Json> planetAnswer(Workspace& ws, const std::string& what, const Json& with) {
+    if (!what.starts_with("planet.")) return {};
+    const std::string part = what.substr(7);
+    if (part == "body") {
+        Json out = Json::object();
+        out.set("scale", Json::number(int64_t(bodyOf(ws.map, with.str()).detailScale)));
         return out;
-    };
-    const auto addForest=[&](const char* name,const char* description,const char* schema,const char* action){
-        ws.registerOp({name,description,Json::parse(schema),
-            [forestEdit,action=std::string(action)](const Json& p){return forestEdit(p,action);}});
-    };
-    addForest("planet_forest_set","Replace complete forest ecology/weather/plant config and ARBOR catalogue atomically; null inherits/removes. Read current mapPath/revision with planet_forest_get first.",
-        R"({"type":"object","properties":{"mapPath":{"type":"string"},"expectedRevision":{"type":"string"},"forest":{"type":["object","null"]},"catalog":{"type":["object","null"]}},"required":["mapPath","expectedRevision","forest","catalog"],"additionalProperties":false})","set");
-    addForest("planet_forest_plant","Create one authored plant at face-local coordinates or existing surface marker, allocating a stable key. Not a live spawn.",
-        R"({"type":"object","properties":{"mapPath":{"type":"string"},"expectedRevision":{"type":"string"},"species":{"type":"integer","minimum":1,"maximum":1000000},"habit":{"type":"string","enum":["tree","shrub","grass"]},"ageTicks":{"type":"integer","minimum":0,"maximum":1000000000},"entity":{"type":"string"},"at":{"type":"object","properties":{"body":{"type":"string"},"face":{"type":"integer","minimum":0,"maximum":5},"x":{"type":"number","minimum":0},"y":{"type":"number","minimum":0}},"required":["body","face","x","y"],"additionalProperties":false}},"required":["mapPath","expectedRevision","species"],"oneOf":[{"required":["at"]},{"required":["entity"]}],"additionalProperties":false})","plant");
-    addForest("planet_forest_move","Move one direct-coordinate authored plant by species/key; marker-bound plants require explicit conversion via set.",
-        R"({"type":"object","properties":{"mapPath":{"type":"string"},"expectedRevision":{"type":"string"},"species":{"type":"integer","minimum":1,"maximum":1000000},"key":{"type":"integer","minimum":1,"maximum":1000000000},"at":{"type":"object","properties":{"body":{"type":"string"},"face":{"type":"integer","minimum":0,"maximum":5},"x":{"type":"number","minimum":0},"y":{"type":"number","minimum":0}},"required":["body","face","x","y"],"additionalProperties":false}},"required":["mapPath","expectedRevision","species","key","at"],"additionalProperties":false})","move");
-    addForest("planet_forest_remove","Remove exactly one authored plant by species/key; never delete its shared marker entity or modify live ECS.",
-        R"({"type":"object","properties":{"mapPath":{"type":"string"},"expectedRevision":{"type":"string"},"species":{"type":"integer","minimum":1,"maximum":1000000},"key":{"type":"integer","minimum":1,"maximum":1000000000}},"required":["mapPath","expectedRevision","species","key"],"additionalProperties":false})","remove");
-    // wrap an existing op: with `body` it edits that planet, otherwise the original op runs unchanged
-    auto wrap = [&ws](const char* name, const char* extraDesc, const char* extraProps, Workspace::OpFn planetFn) {
-        const Workspace::Op* orig = nullptr;
-        for (auto& o : ws.ops()) if (o.name == name) orig = &o;
-        if (!orig) return;
-        Workspace::Op op = *orig;
-        Workspace::OpFn flat = op.fn;
-        op.description += extraDesc;
-        Json props = op.schema["properties"];
-        const Json extra = Json::parse(extraProps);   // keep alive: members() refers into it
-        for (auto& [k, v] : extra.members()) props.set(k, v);
-        op.schema.set("properties", props);
-        op.schema.erase("required");   // planet calls take other parameters (kept documented in the description)
-        op.fn = [flat, planetFn](const Json& p) { return p.has("body") ? planetFn(p) : flat(p); };
-        ws.registerOp(std::move(op));
-    };
-    const char* where = R"J({"body": {"type": "string", "description": "planet / moon id of the map world block"},
-        "face": {"type": "integer", "description": "0..5, docs/planets.md"}, "dir": {"type": "array", "items": {"type": "number"}, "description": "surface direction [x, y, z] instead of face/x/y"}})J";
-    wrap("terrain_detail", " Planets: pass body (id) for that body's detail grid (6 faces x (N*scale+1)^2 samples; seams equal; "
-         "maps/<map>.<body>.detail.r16 on save).", R"({"body": {"type": "string", "description": "planet / moon id of the map world block"}})",
-         [w, needMap](const Json& p) { needMap(); return planetDetailOp(*w, p); });
-    wrap("terrain_sculpt", " Planets: pass body + face + x, y (cells on that face) or dir [x,y,z]; radius in cells; the brush is 3D and crosses face seams. "
-         "detail=true (default when the body has a detail grid) sculpts the body's detail grid (sub-cell radius, hardness; created on first use, corners follow).",
-         where, [w, needMap](const Json& p) {
-             needMap();
-             std::string err;
-             DocBody* b = planetBody(w->map, p.getStr("body"), &err);
-             if (!b) throw std::runtime_error(err);
-             Sculpt op = Sculpt::Raise;
-             if (!parseSculpt(p.getStr("op"), op)) throw std::runtime_error("op must be raise, lower, smooth, flatten, noise or set");
-             const int N = b->faceSize;
-             const bool detail = p.has("detail") ? p.getBool("detail") : b->detailScale > 0;
-             if (detail) { // the detail grid: sub-cell brush, corners follow
-                 w->map.beginEdit();
-                 const float rad = float(p["radius"].toDouble(2)), str = float(p["strength"].toDouble(0.5));
-                 const float hard = float(p["hardness"].toDouble(0.3));
-                 const uint32_t seed = uint32_t(p.getInt("seed", 1));
-                 int n = 0;
-                 std::string err2;
-                 auto dab = [&](float3 d) { const int c = planetDetailSculpt(*w, p.getStr("body"), op, d, rad, str, hard, seed, &err2); if (c < 0) throw std::runtime_error(err2); n += c; };
-                 if (p["points"].isArray()) {
-                     const int f = int(p["face"].integer(0));
-                     for (auto& q : p["points"].items()) dab(planetDir(f, float(q[0].toDouble()), float(q[1].toDouble()), N));
-                 } else dab(readDir(p, N));
-                 w->note({Change::Map, 0, 0, -1, -1, -1, "Планета " + p.getStr("body") + ": " + sculptName(op) + " (детально)"});
-                 Json r = okJson("Планета " + p.getStr("body") + ": " + sculptName(op) + " (детально x" + std::to_string(b->detailScale) + "), сэмплов изменено: " + std::to_string(n));
-                 r.set("samples", Json::number(int64_t(n)));
-                 r.set("scale", Json::number(int64_t(b->detailScale)));
-                 return r;
-             }
-             w->map.beginEdit();
-             int n = 0;
-             if (p["points"].isArray()) {
-                 const int f = int(p["face"].integer(0));
-                 for (auto& q : p["points"].items())
-                     n += planetSculpt(w->map, p.getStr("body"), op, planetDir(f, float(q[0].toDouble()), float(q[1].toDouble()), N), float(p["radius"].toDouble(4)),
-                                       float(p["strength"].toDouble(op == Sculpt::Smooth || op == Sculpt::Flatten ? 0.5 : 1.0)), uint32_t(p.getInt("seed", 1)));
-             } else
-                 n = planetSculpt(w->map, p.getStr("body"), op, readDir(p, N), float(p["radius"].toDouble(4)),
-                                  float(p["strength"].toDouble(op == Sculpt::Smooth || op == Sculpt::Flatten ? 0.5 : 1.0)), uint32_t(p.getInt("seed", 1)));
-             w->note({Change::Map, 0, 0, -1, -1, -1, "Планета " + p.getStr("body") + ": " + sculptName(op)});
-             Json r = okJson("Планета " + p.getStr("body") + ": " + sculptName(op) + ", углов изменено: " + std::to_string(n));
-             r.set("corners", Json::number(int64_t(n)));
-             return r;
-         });
-    wrap("terrain_paint", " Planets: pass body + face + x, y (or dir) + radius (cells) to paint the cells of a cube-sphere body.",
-         R"({"body": {"type": "string"}, "face": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}, "radius": {"type": "number"},
-            "dir": {"type": "array", "items": {"type": "number"}}})", [w, needMap](const Json& p) {
-             needMap();
-             std::string err;
-             DocBody* b = planetBody(w->map, p.getStr("body"), &err);
-             if (!b) throw std::runtime_error(err);
-             static const std::pair<const char*, char> kinds[] = {{"ground", '.'}, {"water", '~'}, {"blocked", '#'}, {"nobuild", ','}, {"shallow", '='}, {"ramp", '/'}, {"rock", 'R'}};
-             const std::string k = p.getStr("kind");
-             char c = k.size() == 1 ? k[0] : 0;
-             for (auto& [n, v] : kinds) if (k == n) c = v;
-             if (!c) throw std::runtime_error("unknown kind '" + k + "'");
-             w->map.beginEdit();
-             const int n = planetPaint(w->map, p.getStr("body"), readDir(p, b->faceSize), float(p["radius"].toDouble(3)), c);
-             w->note({Change::Map, 0, 0, -1, -1, -1, "Планета " + p.getStr("body") + ": " + k});
-             return okJson("Планета " + p.getStr("body") + ": «" + k + "», клеток: " + std::to_string(n));
-         });
-    wrap("terrain_material", " Planets: pass body + face + x, y (or dir) + radius; layer -1 = by cell kind.",
-         where, [w, needMap](const Json& p) {
-             needMap();
-             std::string err;
-             DocBody* b = planetBody(w->map, p.getStr("body"), &err);
-             if (!b) throw std::runtime_error(err);
-             w->map.beginEdit();
-             const int n = planetMaterial(w->map, p.getStr("body"), readDir(p, b->faceSize), float(p["radius"].toDouble(3)), int(p["layer"].integer(0)));
-             w->note({Change::Map, 0, 0, -1, -1, -1, "Планета " + p.getStr("body") + ": материал"});
-             return okJson("Планета " + p.getStr("body") + ": материал, клеток: " + std::to_string(n));
-         });
-    ws.registerOp({"planet_info", "Bodies of the open map's world block (planets, moons, stars): id, kind, radius, faceSize, seaLevel, orbit, "
-                   "corner height range. Planet tools take body + face (0..5) + x, y in cells (docs/planets.md).", Json::parse("{}"),
-                   [w, needMap](const Json&) {
-                       needMap();
-                       Json r = Json::object(), list = Json::array();
-                       for (const DocBody& b : w->map.data.bodies) {
-                           Json e = Json::object();
-                           e.set("id", Json::string(b.id));
-                           for (const char* k : {"kind", "radius", "seaLevel", "orbitAltitude", "orbit"}) if (b.meta.has(k)) e.set(k, b.meta[k]);
-                           e.set("faceSize", Json::number(int64_t(b.faceSize)));
-                           e.set("detailScale", Json::number(int64_t(b.detailScale)));
-                           if (!b.corners.empty()) {
-                               auto [mn, mx] = std::minmax_element(b.corners.begin(), b.corners.end());
-                               e.set("heightMin", Json::number(double(*mn) / 16.0, 2)); e.set("heightMax", Json::number(double(*mx) / 16.0, 2));
-                           }
-                           list.push(e);
-                       }
-                       r.set("bodies", list);
-                       r.set("start", Json::string(w->map.data.worldExtra.getStr("start")));
-                       r.set("summary", Json::string("Тел: " + std::to_string(list.size())));
-                       return r;
-                   }});
+    }
+    if (part == "sculpt") return sculpted(ws, with);
+    if (part == "paint") return painted(ws.map, with);
+    if (part == "detail") return finerGround(ws, with);
+    if (part == "bodies") return bodies(ws.map.data);
+    if (part == "forest") return studioPlanetForestDocument(ws.map, ws.project.rulesJson);
+    if (part == "plant") return planted(ws.map, ws.project.rulesJson, with, with.getStr("action"));
+    return {};
 }
 
 } // namespace nemi::editor

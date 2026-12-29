@@ -1,0 +1,57 @@
+// Makes the map that a game or a tool asks for with a seed: the way to the makers of flat maps, planets and cities.
+use city_build
+use game_data as data
+use game_rows as doc
+use map_build
+use map_request as q
+use planet_build
+use real
+use rules_doc
+
+// A map in place of `map`, whose names, players, triggers and so on stay. `look` is block "terrain" of game.json, if any.
+fn make[T: real.Real](r: q.Rules[T], map: doc.At, request: q.Request, look: doc.At) -> data.Node! {
+	let b = r.b
+	let m = q.making(r, map, request, 0x6d6170676e6e6e31)?
+	let template = rules_doc.at(b, rules_doc.at(b, map, "generate"), "templateData")
+	if rules_doc.is_object(b, template) { m.template = template }
+	let shape = lower(q.word(m, "shape", "classic"))
+	if shape=="city" {
+		q.find_layers(m, q.nowhere())
+		return city_build.make(m)?
+	}
+	q.find_layers(m, look)
+	return shape=="planet" ? planet_build.make(m)? : map_build.make(m, shape)?
+}
+
+// Before a match: makes the map and the ground of bodies that ask for it. NOTHING: none of them does.
+fn apply[T: real.Real](r: q.Rules[T], map: doc.At, match_seed: u64, players: int) -> data.Node! {
+	let b = r.b
+	let block = rules_doc.at(b, map, "generate")
+	var out = data.nothing()
+	if rules_doc.is_object(b, block) {
+		let asked = q.request(b, block, match_seed, players)?
+		asked.players = players // the match knows best
+		let made = make(r, map, asked, q.nowhere())?
+		if data.has_name(data.member(made, "generated"), "layout") { return made } // a whole world is complete
+		out = made
+	}
+	let world = rules_doc.at(b, map, "world")
+	let bodies = rules_doc.items(b, rules_doc.at(b, world, "bodies"))
+	if !any(bodies, j => rules_doc.is_object(b, rules_doc.at(b, j, "generate"))) { return out }
+	let all = data.new_list()
+	for i in 0..len(bodies) {
+		let j = bodies[i]
+		let own = rules_doc.at(b, j, "generate")
+		if !rules_doc.is_object(b, own) {
+			push(all.items, q.as_is(b, j))
+			continue
+		}
+		let asked = q.request(b, own, match_seed^unchecked(u64(i+1)*0x9e3779b97f4a7c15), players)?
+		push(all.items, planet_build.body(q.making(r, map, asked, 0x706c616e6574)?, j)?)
+	}
+	let new = q.opened(b, world)
+	data.put(new, "bodies", all)
+	let whole = out.kind==data.NOTHING ? q.opened(b, map) : out
+	data.put(whole, "world", new)
+	return whole
+}

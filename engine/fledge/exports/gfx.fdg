@@ -1,11 +1,13 @@
 // C functions of the parts that belong to the graphics interfaces Vulkan, GLES, Metal and WebGPU.
 use compute_policy
+use compute_report
 use feedback_object
 use gles_compute
 use glsl_text
 use gpu
 use gpu_budget
 use gpu_check
+use gpu_choice
 use gpu_sort
 use gpu_times
 use page_files
@@ -14,6 +16,7 @@ use page_store
 use stream_object
 use texture_residency
 use texture_stream
+use twin_report
 use virtual_pages
 use virtual_prefetch
 
@@ -193,6 +196,20 @@ use virtual_prefetch
 
 @export(nemi_fdg_compute_add) fn compute_add(sum, one: [compute_policy.ComputeStats]) { compute_policy.add(sum, one) }
 
+@export(nemi_fdg_compute_report) fn compute_report_text(
+	state: [compute_report.ComputeState],
+	device: str,
+	rows: [compute_report.ComputeRow], texts: [str], history: [f32], switches: [compute_policy.ComputeSwitch]
+) -> str {
+	return compute_report.document(state[0], device, rows, texts, history, switches)
+}
+
+@export(nemi_fdg_compute_refused) fn compute_refused(action, twin, mode: str, known: bool, frames: long) -> str {
+	return compute_report.refused(action, twin, mode, known, frames)
+}
+
+@export(nemi_fdg_compute_mode) fn compute_mode(name: str) -> int = compute_report.mode_named(name)
+
 // ---- a graphics device for code in Fledge (gpu.fdg, engine/compute/fledge/DeviceDoor.h); `door` is that of the device
 
 // engine/spatial/GpuRadixSort.h. `most`: pairs that a buffer may have.
@@ -316,3 +333,27 @@ use virtual_prefetch
 ) -> fn(feedback_object.FeedbackOp, long, long) -> bool {
 	return feedback_object.open(door, feedback_object.Host { said, give, where })
 }
+
+// ---- the choice of a GPU (engine/gfx/GpuPreference.h) and what its name says (GpuTier.h)
+
+@export(nemi_fdg_gpu_choose) fn gpu_choose(kinds: [int], bytes: [long], usable: [bool], preference: int) -> int {
+	return gpu_choice.choose(kinds, bytes, usable, preference)
+}
+
+@export(nemi_fdg_gpu_weak) fn gpu_weak(name: str) -> bool = gpu_choice.is_weak(name)
+
+@export(nemi_fdg_gpu_mobile) fn gpu_mobile(name: str) -> bool = gpu_choice.is_mobile(name)
+
+@export(nemi_fdg_gpu_ray_tier) fn gpu_ray_tier(name: str, traces, tables: bool) -> int = gpu_choice.ray_tier(name, traces, tables)
+
+// ---- the twin bench (engine/compute/TwinBench.h)
+
+@export(nemi_fdg_twin_summary) fn twin_summary(times: [f64]) -> twin_report.TwinSample = twin_report.summary(times)
+
+@export(nemi_fdg_twin_report) fn twin_report_text(rows: [twin_report.TwinRow], texts: [str], backend, device: str, software, table: bool) -> str {
+	return table ? twin_report.table(rows, texts, backend, device, software) : twin_report.document(rows, texts, backend, device, software)
+}
+
+@export(nemi_fdg_twin_software) fn twin_software(device: str) -> bool = twin_report.is_software(device)
+
+@export(nemi_fdg_twin_passed) fn twin_passed(rows: [twin_report.TwinRow], same: bool) -> bool = twin_report.passed(rows, same)

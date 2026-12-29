@@ -1399,7 +1399,7 @@ public:
     const Json& materialLibrary() const { return materialLib_; }
 private:
     void configureExtras(gfx::Device& dev, const UnitType& t, const Json& view, ModelChoice& c);
-    // engine/view/fledge/UnitLook.cpp
+    // engine/view/game/fledge/UnitLook.cpp
     static std::vector<size_t> firstModels(const Json& view);
     static bool readLook(const UnitType& t, TypeLook& out, const LookWarning& warn); // false: a value that a strict reload refuses
     static void configureClips(const UnitType& t, const Json& animations, ModelChoice& c, const LookWarning& warn);
@@ -1427,7 +1427,7 @@ private:
     render::float3 nodeWorldPos(const EntityAnim& st, const ModelChoice& ch, int node, render::float3 offset) const;
     uint32_t stateBits(const EntityAnim& st, const SceneObject& o, bool moving) const;
     static uint32_t toldState(const TypeLook& look, const SceneObject& o); // what the game says of it
-    // A frame of an object (engine/view/fledge/UnitMotion.cpp).
+    // A frame of an object (engine/view/game/fledge/UnitMotion.cpp).
     struct MotionStep {
         enum What { Way = 0, All = 1, Clips = 2 }; // only its way, its clips too, or the clips after the way
         render::float3 place, facing;

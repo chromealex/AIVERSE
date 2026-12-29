@@ -47,13 +47,8 @@ struct TileReplayBudget {
     uint32_t remainingPasses=2048;
 };
 
-inline bool tileReplayMetadata(uint32_t owner,float depth,TileReplayPhase phase,
-        bool eligible,float4& out) noexcept {
-    if(!validResolveDepth(depth)||!owner)return false;
-    const float state=phase==TileReplayPhase::Candidate?1.f:(eligible?2.f:1.f);
-    out={depth,float(owner&65535u),float(owner>>16u),state};
-    return true;
-}
+bool tileReplayMetadata(uint32_t owner,float depth,TileReplayPhase phase,
+        bool eligible,float4& out) noexcept;
 
 inline bool validateTileReplayResources(gfx::Device& dev,const ScreenGrid& grid,
         const ScreenTile& tile,gfx::TextureHandle sceneColor,gfx::TextureHandle sceneDepth,

@@ -19,5 +19,13 @@
 
 - `studio_viewport` checks what a page sends for the scene window; `StudioHost::viewportInput` reads it after that. Old against new with the
   same stand-in host: 400,000 requests, 0 differ.
+- `agent_session`: the whole functions of the old and the new `StudioSession.cpp` ran beside each other with stand-ins for histories, files and
+  connection: policies 38,697, steps and batches 60,000, calls 60,000, pictures 60,000, results of calls 60,000, starts 4,000. Differences: a
+  page number with an exponent (118) gets "Invalid history page"; of two mistakes in `studio_asset_dependencies` the number is named first.
+  `StudioOwnerHistoryTests` passed. 2,000 changes of an agent (the most) are looked up in 2.5 ms.
+- `studio_lamps`: 40,000 random maps with 49,646 lamps, old against new, 0 differ (numbers within 8e-6). `studio_runtime`: 200,000 searches and
+  values, 0 differ. `StudioAuthoredLightsTests`, `StudioLightPreviewMathTests` and `runtime_vitals_test` passed by hand-made links.
+- `studio_nature`, `scan_cards`, `studio_objects`: old functions against new ones, wind 200,000, nature 200,000, scans 400,000, rows of objects
+  200,000: 0 differ. Links 183,152: 11 differ, all for a component or field that stands twice in the same JSON object.
 
 Next: `StudioScene.cpp`, the rest of `StudioSession.cpp`.

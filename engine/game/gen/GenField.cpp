@@ -1,4 +1,5 @@
 #include "GenField.h"
+#include "engine/fledge/Call.h"
 #include "engine/game/fledge/MapMake.h"
 #include <algorithm>
 
@@ -7,30 +8,15 @@ namespace nemi::gen {
 // ---------------------------------------------------------------- symmetry
 
 bool Sym::make(const std::string& name, int players, int w, int h, Sym& s, std::string* err) {
-    s = Sym{}; s.w = w; s.h = h; s.n = std::max(1, players);
-    std::string k = name.empty() ? "auto" : name;
-    if (k == "auto") k = s.n == 1 ? "none" : s.n == 2 ? "point" : s.n == 4 ? (w == h ? "rot4" : "mirror4") : "rotational";
-    if (k == "none") { s.kind = None; return true; }
-    auto need = [&](int n) {
-        if (s.n == n) return true;
-        if (err) *err = "generate: symmetry '" + k + "' needs " + std::to_string(n) + " players (got " + std::to_string(s.n) + ")";
+    s = Sym{None, std::max(1, players), w, h};
+    const fledge::detail::ThreadMemory memory;
+    int32_t kind = 0;
+    if (nemi_fdg_map_symmetry(fledge::detail::given(name), players, w, h, &kind)) {
+        if (err) *err = nemi_fdg_error();
         return false;
-    };
-    if (k == "point") { s.kind = Point; return need(2); }
-    if (k == "mirror" || k == "mirror-x") { s.kind = MirrorX; return need(2); }
-    if (k == "mirror-y") { s.kind = MirrorY; return need(2); }
-    if (k == "mirror4") { s.kind = Mirror4; return need(4); }
-    if (k == "rot4") {
-        s.kind = Rot4;
-        if (w != h) { if (err) *err = "generate: symmetry 'rot4' needs a square map"; return false; }
-        return need(4);
     }
-    if (k == "rotational") {
-        if (s.n < 2 || s.n > 8) { if (err) *err = "generate: rotational symmetry needs 2..8 players"; return false; }
-        s.kind = RotN; return true;
-    }
-    if (err) *err = "generate: unknown symmetry '" + name + "' (auto, none, point, mirror, mirror-y, mirror4, rot4, rotational)";
-    return false;
+    s.kind = Kind(kind);
+    return true;
 }
 
 const char* Sym::name() const {

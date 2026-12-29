@@ -63,34 +63,41 @@ int main(){
     NEMI_TEST_CHECK(!nemi::studio::studioSceneViewAgentOperation("studio.planetForestSet"));
     std::cout<<"PASS explicit agent policy\n";
     using namespace nemi::studio;
-    std::map<std::string,HistoryBatchOwner> owners={
-        {"map",{{"user","m1","m2"},3}},{"project",{{"p1"},1}},{"assets",{{"a1"},1}}
-    };
-    const std::vector<HistoryBatchStep> links={{"map","m1"},{"project","p1"},{"assets","a1"},{"map","m2"}};
-    const auto undo=planHistoryBatch(links,owners,false);
-    NEMI_TEST_CHECK(undo.front().id=="m2"&&undo.back().id=="m1");
-    owners["map"].position=1;owners["project"].position=0;owners["assets"].position=0;
-    const auto redo=planHistoryBatch(links,owners,true);
-    NEMI_TEST_CHECK(redo.front().id=="m1"&&redo.back().id=="m2");
-    owners["map"].ids.insert(owners["map"].ids.begin()+2,"manual");
-    bool rejected=false;
-    try{(void)planHistoryBatch(links,owners,true);}catch(const std::runtime_error&){rejected=true;}
-    NEMI_TEST_CHECK(rejected);
+    using nemi::Json;
+    auto asked=Json::parse(R"({"project":"p","map":"m","safe":true,"tracked":true,"assetSteps":{},"owners":{
+        "map":{"ids":["user","m1","m2"],"position":3,"version":"a"},"project":{"ids":["p1"],"position":1,"version":"b"},
+        "assets":{"ids":["a1"],"position":1,"version":"c"}}})");
+    Json changes=Json::array();
+    for(const auto& [scope,id]:{std::pair{"map","m1"},{"project","p1"},{"assets","a1"},{"map","m2"}}){
+        Json c=Json::parse(R"({"op":"x","ok":true,"sourceProject":"p","sourceMap":"m"})");
+        c.set("scope",Json::string(scope));c.set("historyId",Json::string(id));changes.push(std::move(c));
+    }
+    asked.set("changes",std::move(changes));
+    const auto batch=[&](size_t redo){return nemi::fledge::editorStep("agent_session","batch",asked)["result"][redo];};
+    const auto undo=batch(0);
+    NEMI_TEST_CHECK(undo["steps"].size()==4&&undo["steps"][size_t(0)].getStr("historyId")=="m2"&&undo["steps"][size_t(3)].getStr("historyId")=="m1");
+    NEMI_TEST_CHECK(!batch(1).getBool("available"));
+    auto& now=asked.member("owners");
+    for(const auto& [owner,position]:{std::pair{"map",1},{"project",0},{"assets",0}})now.member(owner).set("position",Json::number(int64_t(position)));
+    const auto redo=batch(1);
+    NEMI_TEST_CHECK(redo["steps"][size_t(0)].getStr("historyId")=="m1"&&redo["steps"][size_t(3)].getStr("historyId")=="m2");
+    now.member("map").set("ids",Json::parse(R"(["user","m1","manual","m2"])"));
+    NEMI_TEST_CHECK(batch(1).getStr("reason")=="History contains intervening or evicted edits in map");
     std::cout<<"PASS cross-owner batch boundaries and intervening edit refusal\n";
     namespace fs=std::filesystem;
     const auto root=fs::temp_directory_path()/("studio-batch-chain-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directory(root);
     const auto file=root/"data.json";
     std::ofstream(file)<<"a";
-    HistoryFileBatch batch;batch.append({{file,"a","b"}});batch.append({{file,"b","c"}});
-    const auto plan=batch.plan();
+    HistoryFileBatch files;files.append({{file,"a","b"}});files.append({{file,"b","c"}});
+    const auto plan=files.plan();
     NEMI_TEST_CHECK(plan.size()==1&&plan[0].before=="a"&&plan[0].after=="c");
-    rejected=false;
-    try{batch.append({{file,"wrong","d"}});}catch(const std::runtime_error&){rejected=true;}
+    bool rejected=false;
+    try{files.append({{file,"wrong","d"}});}catch(const std::runtime_error&){rejected=true;}
     NEMI_TEST_CHECK(rejected);
     std::ofstream(file)<<"external";
     rejected=false;
-    try{(void)batch.plan();}catch(const std::runtime_error&){rejected=true;}
+    try{(void)files.plan();}catch(const std::runtime_error&){rejected=true;}
     NEMI_TEST_CHECK(rejected);
     fs::remove_all(root);
     std::cout<<"PASS merged file chain and external conflict refusal\n";

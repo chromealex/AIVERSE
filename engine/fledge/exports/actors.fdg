@@ -1,4 +1,6 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
+use decimate
+use face_mix
 use face_routes
 use face_shapes
 use flights
@@ -8,7 +10,9 @@ use match_config
 use match_people
 use model_draft
 use morph_bounds
+use people_edits
 use people_places
+use people_show
 use people_studio
 use people_walk
 use pose
@@ -268,3 +272,38 @@ use vectors
 // Rules of a match (engine/actor/ActorConfig.cpp).
 @export(nemi_fdg_match_config) fn match_config_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), other)
 @export(nemi_fdg_match_config_float) fn match_config_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), other)
+
+// What somebody changes on a digital person by hand (engine/character/vivid/HumanEdits.cpp).
+fn _unheard(what, row: int, key, value: str) {}
+fn _edits_book(texts: [u8], spots: [game_data.TextSpot]) -> rules_doc.Book[real.Fix] = rules_doc.open(texts, spots, real.Fix { raw: 0 }, false, _unheard)
+@export(nemi_fdg_people_edits_schema) fn people_edits_schema() -> [int] = people_edits.schema()
+@export(nemi_fdg_people_edits_field) fn people_edits_field(key: str) -> bool = people_edits.has_field(key)
+@export(nemi_fdg_people_edits_weight) fn people_edits_weight(joint: str, share: f32) -> bool = people_edits.good_weight(joint, share)
+@export(nemi_fdg_people_edits_move) fn people_edits_move(joint: str, x, y, z: f32) -> bool = people_edits.good_move(joint, x, y, z)
+@export(nemi_fdg_people_edits_way) fn people_edits_way(shape: str, gain: f64) -> int = people_edits.way_fault(shape, gain)
+@export(nemi_fdg_people_edits_file) fn people_edits_file(s: str) -> bool = people_edits.good_file(s)
+@export(nemi_fdg_people_edits_read_weights) fn people_edits_read_weights(texts: [u8], spots: [game_data.TextSpot], add: fn(long, str, f32)) -> ! { people_edits.read_weights(_edits_book(texts, spots), add)? }
+@export(nemi_fdg_people_edits_write_weights) fn people_edits_write_weights(vertices: [long], joints: [str], shares: [f32]) -> [int] = people_edits.write_weights(vertices, joints, shares)
+@export(nemi_fdg_people_edits_read_joints) fn people_edits_read_joints(texts: [u8], spots: [game_data.TextSpot], add: fn(str, f32, f32, f32)) -> ! { people_edits.read_joints(_edits_book(texts, spots), add)? }
+@export(nemi_fdg_people_edits_write_joints) fn people_edits_write_joints(names: [str], by: [f32]) -> [int] = people_edits.write_joints(names, by)
+@export(nemi_fdg_people_edits_write_shapes) fn people_edits_write_shapes(vertices: long, names: [str], counts: [int], rows: [face_shapes.ShapeDelta]) -> [int]! = people_edits.write_shapes(vertices, names, counts, rows)
+@export(nemi_fdg_people_edits_read_ways) fn people_edits_read_ways(texts: [u8], spots: [game_data.TextSpot], add: fn(str, str, f32) -> bool) -> ! { people_edits.read_ways(_edits_book(texts, spots), add)? }
+@export(nemi_fdg_people_edits_write_ways) fn people_edits_write_ways(channels, shapes: [str], gains: [f32]) -> [int] = people_edits.write_ways(channels, shapes, gains)
+@export(nemi_fdg_people_edits_apply) fn people_edits_apply(texts: [u8], spots: [game_data.TextSpot], change: fn(int, str, str, f64, f64, f64) -> bool) -> int! = people_edits.apply(_edits_book(texts, spots), change)
+
+// How a digital person is shown (engine/character/vivid/HumanShow.cpp).
+@export(nemi_fdg_people_show_pose) fn people_show_pose(name: str) -> int = people_show.pose(name)
+@export(nemi_fdg_face_can_try) fn face_can_try(name: str) -> bool = face_mix.can_try(name)
+@export(nemi_fdg_people_show_read) fn people_show_read(texts: [u8], spots: [game_data.TextSpot], said: fn(str, str, str)) -> people_show.ShownPerson! = people_show.read_shown(_edits_book(texts, spots), said)
+@export(nemi_fdg_people_show_write) fn people_show_write(s: people_show.ShownPerson, posing, face, clip: str) -> [int] = people_show.write_shown(s, posing, face, clip)
+@export(nemi_fdg_people_show_turn) fn people_show_turn(old, wanted: str, start, now, times: [f32], playing: bool, speed, dt: f32) -> bool = people_show.turn_face(old, wanted, start, now, times, playing, speed, dt)
+@export(nemi_fdg_people_show_wear) fn people_show_wear(names: [str], face, weights: [f32]) -> int = people_show.wear_face(names, face, weights)
+@export(nemi_fdg_people_show_level) fn people_show_level(name: str) -> int = people_show.level(name)
+@export(nemi_fdg_people_show_read_quality) fn people_show_read_quality(texts: [u8], spots: [game_data.TextSpot]) -> people_show.ShownQuality! = people_show.read_quality(_edits_book(texts, spots))
+@export(nemi_fdg_people_show_write_quality) fn people_show_write_quality(q: people_show.ShownQuality) -> [int] = people_show.write_quality(q)
+@export(nemi_fdg_people_show_soft) fn people_show_soft(name: str) -> bool = people_show.soft_name(name)
+@export(nemi_fdg_people_show_twins) fn people_show_twins(names: [str], parts: [people_show.HairPart], is_card: fn(int) -> bool) -> [int] = people_show.twins(names, parts, is_card)
+@export(nemi_fdg_people_show_follow) fn people_show_follow(names: [str], looks: [people_show.HairLook], quarters: bool) -> int = people_show.follow_cards(names, looks, quarters)
+@export(nemi_fdg_people_show_levels) fn people_show_levels(points: [decimate.Point], corners: [int], parts: [people_show.LevelPart], made_part: fn(int, int), made_level: fn(int, int, bool)) -> [int] = people_show.levels(points, corners, parts, made_part, made_level)
+@export(nemi_fdg_people_show_bytes) fn people_show_bytes(pairs: [u64]) -> u64 = people_show.bytes(pairs)
+@export(nemi_fdg_people_show_room) fn people_show_room(waiting, most, held, next, limit: u64) -> bool = people_show.room(waiting, most, held, next, limit)

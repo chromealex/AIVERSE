@@ -1,13 +1,21 @@
 // Calls for building models (libraries/modeling; engine/render/fledge/{MeshBrush,JointReach,PaintBake}.h).
+use cable_shape
+use contours
 use curve_asked
+use curves
+use document_tools
 use element_mesh
 use fur_coat
 use game_data as data
+use glyphs
 use joint_reach
 use mesh_brush
 use mesh_change
 use mesh_field
 use model_draft
+use model_shape
+use outline_shape
+use outlines
 use paint_bake
 use ray_tree
 use shape_asked
@@ -16,6 +24,7 @@ use silhouettes
 use solids
 use view_draw
 use view_match
+use volume_field
 
 @export(nemi_fdg_brush_touches) fn brush_touches(s: mesh_brush.BrushStroke, points: [mesh_brush.BrushPoint]) -> [mesh_brush.BrushTouch] = mesh_brush.touches(s, points)
 
@@ -166,14 +175,77 @@ fn _give(b: mesh_change.Body, triangle: fn(int, int, int), known: [int]) -> [sha
 	return b.points
 }
 
-@export(nemi_fdg_shape_made) fn shape_made(texts: [u8], rows: [data.TextSpot], triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
-	let s = data.tree(texts, texts, rows, 0)
-	return shape_asked.is_known(s) ? _give(shape_asked.made(s)?, triangle, known) : []
+// `stopped`, `open` and `part` are outline_shape.Shelf.
+@export(nemi_fdg_shape_made) fn shape_made(texts: [u8], rows: [data.TextSpot], stopped: fn() -> bool, open: fn(str, int) -> int, part: fn(int) -> long, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+	return _give(model_shape.made(data.tree(texts, texts, rows, 0), outline_shape.Shelf { stopped, open, part })?, triangle, known)
 }
 
-@export(nemi_fdg_shape_changed) fn shape_changed(texts: [u8], rows: [data.TextSpot], points: [shapes.Full], corners: [int], triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+@export(nemi_fdg_shape_changed) fn shape_changed(texts: [u8], rows: [data.TextSpot], points: [shapes.Full], corners: [int], stopped: fn() -> bool, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
 	let b = mesh_change.Body { points: copy(points), corners: copy(corners) }
-	return mesh_change.change(b, data.tree(texts, texts, rows, 0))? ? _give(b, triangle, known) : []
+	model_shape.change(b, data.tree(texts, texts, rows, 0), stopped)?
+	return _give(b, triangle, known)
+}
+
+@export(nemi_fdg_shape_even) fn shape_even(points: [shapes.Full], corners: [int], resolution, dimension: int, stopped: fn() -> bool, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+	if resolution<8||resolution>256 { fail("remesh resolution must be an integer in [8,256]") }
+	if dimension<4||dimension>128 { fail("remesh dimension must be an integer in [4,128]") }
+	return _give(volume_field.even_mesh(mesh_change.Body { points: points, corners: corners }, resolution, dimension, stopped)?, triangle, known)
+}
+
+@export(nemi_fdg_volume_lattice) fn volume_lattice(ops: [volume_field.FieldOp], bytes: [u8], samples: [f32], from, step: vec3, nx, ny, nz, first: int, closed: bool, out: [f32]) -> ! {
+	volume_field.lattice(volume_field.FieldList { ops: ops, bytes: bytes, samples: samples, even: false, margin: 0.0 }, from, step, nx, ny, nz, first, closed, out)?
+}
+
+// A number between those of a cube of side * side * side.
+@export(nemi_fdg_volume_between) fn volume_between(values: [f32], side: int, x, y, z: f32) -> f32 = volume_field.between(values, side, x, y, z)
+
+@export(nemi_fdg_cable) fn cable(f: cable_shape.CableForm, places: [solids.Vec3], stopped: fn() -> bool, triangle: fn(int, int, int), length: [f32]) -> [shapes.Full]! {
+	let c = cable_shape.made(f, places, stopped)?
+	length[0] = c.length
+	return _give(c.body, triangle, [0])
+}
+
+// ---- Letters and outlines (<nemilib/modeling/Outline.h>) ----
+
+@export(nemi_fdg_outline_ring) fn outline_ring(p: outlines.Rimmed, r: outline_shape.ThickRing) -> outline_shape.RingSpot = outline_shape.ring_spot(p, r)
+
+@export(nemi_fdg_outline_made) fn outline_made(texts: [u8], rows: [data.TextSpot], stopped: fn() -> bool, open: fn(str, int) -> int, part: fn(int) -> long, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+	return _give(outline_shape.asked(data.tree(texts, texts, rows, 0), outline_shape.Shelf { stopped, open, part }, [])?, triangle, known)
+}
+
+@export(nemi_fdg_outline_about) fn outline_about(texts: [u8], rows: [data.TextSpot], stopped: fn() -> bool, open: fn(str, int) -> int, part: fn(int) -> long) -> str! {
+	let about: [data.Node] = []
+	outline_shape.asked(data.tree(texts, texts, rows, 0), outline_shape.Shelf { stopped, open, part }, about)?
+	return data.write(about[0])
+}
+
+fn _drawn(d: outline_shape.Drawn, end: fn(int), note: fn(str)) -> [curves.Flat] {
+	for e in d.ends { end(e) }
+	for n in d.notes { note(n) }
+	return d.points
+}
+
+@export(nemi_fdg_outline_letters) fn outline_letters(file: [u8], text: str, how: contours.Layout, end: fn(int), note: fn(str)) -> [curves.Flat]! {
+	let font = match glyphs.open_in(file, 0) {
+		ok(f) => f
+		err(e) => fail("not a TrueType/OpenType font")
+	}
+	return _drawn(outline_shape.letters(font, text, how)?, end, note)
+}
+
+@export(nemi_fdg_outline_picture) fn outline_picture(text: str, width, height, tolerance: f32, end: fn(int), note: fn(str)) -> [curves.Flat]! = _drawn(outline_shape.picture(text, width, height, tolerance)?, end, note)
+
+// `counts` gets the numbers of regions, holes and points, `bevel` the one that fits.
+@export(nemi_fdg_outline_thick) fn outline_thick(points: [curves.Flat], ends: [int], f: outline_shape.ThickForm, stopped: fn() -> bool, note: fn(str), ring: fn(outline_shape.ThickRing), rim: fn(outlines.Rimmed), triangle: fn(int, int, int), known, counts: [int], bevel: [f32]) -> [shapes.Full]! {
+	let s = outline_shape.thick(points, ends, f, stopped)?
+	for n in s.notes { note(n) }
+	for r in s.rings { ring(r) }
+	for r in s.rims { rim(r) }
+	counts[0] = s.regions
+	counts[1] = s.holes
+	counts[2] = s.points
+	bevel[0] = s.bevel
+	return _give(s.body, triangle, known)
 }
 
 @export(nemi_fdg_shape_combined) fn shape_combined(points: [shapes.Full], corners: [int], more: [shapes.Full], more_corners: [int], how: str, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
@@ -202,3 +274,13 @@ fn _give(b: mesh_change.Body, triangle: fn(int, int, int), known: [int]) -> [sha
 }
 
 @export(nemi_fdg_fur_asked) fn fur_asked(texts: [u8], rows: [data.TextSpot], out: [fur_coat.FurTufts]) -> ! { out[0] = fur_coat.asked(data.tree(texts, texts, rows, 0))? }
+
+// ---- Documents (libraries/modeling/Document.cpp) ----
+
+// `rows` is a list of the values that `what` takes, see document_tools.done; the answer is a document as text.
+@export(nemi_fdg_modeling_done) fn modeling_done(what: str, texts: [u8], rows: [data.TextSpot]) -> str! {
+	return data.write(document_tools.done(what, data.tree(texts, texts, rows, 0).items)?)
+}
+
+// `stroke` as its document.
+@export(nemi_fdg_modeling_stroke) fn modeling_stroke(stroke: mesh_brush.BrushStroke, points: [mesh_brush.BrushPoint]) -> str = data.write(document_tools.stroke_node(stroke, points))

@@ -268,6 +268,30 @@ fn depth(tracks: [u32], entity, place: long) -> long {
 	return long(tracks[TRACK*low+3])
 }
 
+// How deep the tracks of a column lie at (u, v), in 1/65536 of the column: smooth between the middles of its `parts` x `parts` places and flat at its edges, so
+// that it meets the next column without a step.
+fn relief(tracks: [u32], entity, u, v: long, parts: int) -> long {
+	let one: long = 65536
+	let n = long(parts)
+	let gu = u*n
+	let gv = v*n
+	let x = gu-one/2>>16
+	let y = gv-one/2>>16
+	let du = gu-one/2-x*one
+	let dv = gv-one/2-y*one
+	let near: [long] = [0, 0, 0, 0]
+	for k in 0..4 {
+		let i = x+long(k%2)
+		let j = y+long(k/2)
+		if i>=0&&j>=0&&i<n&&j<n { near[k] = depth(tracks, entity, j<<16|i) }
+	}
+	let a = near[0]*(one-du)+near[1]*du
+	let b = near[2]*(one-du)+near[3]*du
+	let deep = (a*(one-dv)+b*dv+one*one/2)/(one*one)
+	let edge = min(min(min(one, 2*gu), min(2*gv, 2*(n*one-gu))), 2*(n*one-gv))
+	return deep*edge/one
+}
+
 // The loads of an even rectangle from (x0, z0) to (x1, z1) in 1/65536 of a column. Into `out` place, force and area of each part; the forces
 // add up to `force`. Returns how many there are, 0 if it covers nothing or is not sound.
 fn footprint(x0, z0, x1, z1: long, force, column: long, r: [u32], out: [long]) -> int {

@@ -7,7 +7,7 @@ Owner: view, fx, ui. Branch `claude/project-thread-fwc56w`, into the port branch
   outside of the file used it.
 - Compared with the old C++ on 27000 random pairs of lists: docs/fledge/view.md has the result and the times.
 
-- Stage 23: `overlay_draw.fdg`, `exports/view_overlay_shapes.fdg`, `engine/view/fledge/OverlayShapes.{h,cpp}`: shapes, screen, plan, cells. 11500 random scenes
+- Stage 23: `overlay_draw.fdg`, `exports/view_overlay_shapes.fdg`, `engine/view/game/fledge/OverlayShapes.{h,cpp}`: shapes, screen, plan, cells. 11500 random scenes
   equal in every bit. `GameOverlaysDraw.cpp` keeps the GPU buffers, ImGui, fonts and what needs the simulation.
 
 Not run at this commit: the full build and its tests, Metal, a phone.

@@ -34,7 +34,10 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | Mechanics that a game turns on: reading their settings, bags with stacks and what is worn, where a building may stand, keys and what is picked | `engine/fledge/{gameplay_settings,gameplay_spec,bag_rules,place_grid,picks}.fdg`, called through `engine/gameplay/*.h`. `gameplay_spec.fdg` comes from `tools/libraries/generate_gameplay.py` | The same in these headers; `Configuration.h` had a reader of 800 lines |
 | Sticks, buttons and gestures on a touch screen; settings for players who see or hear less | `engine/fledge/{touch_screen,player_access}.fdg`, called through `engine/gameplay/TouchAccessibility.h` | The same in this header, and the package `libraries/fledge/controls` |
 | Zones behind doors and the proof that nobody gets stuck | `engine/fledge/zone_graph.fdg`, called through `engine/strategy/ZoneGraph.h` | The same in this header |
-| What the check for dead ends tells about a map: the report and a picture of each way to get stuck | `engine/fledge/softlock_report.fdg`, called through `engine/fledge/SoftlockLook.h` | The same in `engine/game/SoftlockMap.cpp`; how a map becomes the model is still there |
+| What the check for dead ends tells about a map: the report and a picture of each way to get stuck | `engine/fledge/softlock_report.fdg`, called through `engine/fledge/SoftlockLook.h` | The same in `engine/game/SoftlockMap.cpp` |
+| How a map becomes the model of that check: triggers, the block "softlock", gates, places | `engine/fledge/softlock_map.fdg` | The same in `engine/game/SoftlockMap.cpp`, which now answers about the grid of the match |
+| What the engine adds to the rules "progression": perks of bullets, variants of weapons, orbs, summons | `engine/fledge/progression_rules.fdg` | The same in `engine/game/ProgressionData.cpp` |
+| Campaigns of provinces and armies: reading, saving, orders, battles without a match, maps of battles, the machine as a player | `engine/fledge/campaign.fdg` | The same in `engine/game/Strategic.cpp`, which keeps the World and plays battles as matches |
 
 ## View scripts
 
@@ -303,3 +306,37 @@ which parts hold on to each other and what a joint bears, `car.fdg`, `gate.fdg`,
 
 Still C++: solids cut by planes and load paths come from the engine (`engine/destruction`), the run itself, `--export`, and the check of a
 frame without some parts (`NEMI_SHATTER_ANALYZE`).
+
+## Maps from a seed
+
+`engine/fledge/{map_request,map_build,city_build,planet_build,map_maker}.fdg` read a request and write the document of the map; `engine/game/gen/MapGen.cpp`
+answers their questions about a grid (is this cell free, how long is the way) and starts the match that shows how far apart players on a planet are.
+
+- 20 000 random requests (flat maps, cities, planets, blocks `generate`, wrong settings) against the C++ before: the same documents and the same
+  refusals, byte for byte. 12 000 sets of "before a match" as well.
+- 5000 requests take 18.8 to 20.2 s, in C++ 20.0 to 21.5 s.
+- `fledge_map_requests` checks a digest of 72 requests that the C++ gave.
+
+## Progression, dead ends, campaigns
+
+Times are from the Linux container, x64, old C++ against now; the same random documents went to both.
+
+- Rules "progression": 122,000 documents, 39,000 of them sound, 0 differ, texts of errors included. 78 against 97 us each.
+- Models of the check for dead ends: 13,500 maps, 0 differ. 61 against 69 us each.
+- Campaigns: 72,000 documents, 37,000 campaigns with 2.7 million orders, saves and questions compared after each round, 0 differ; and 2,300 battles
+  that were played as matches. A document with all its orders takes 1.41 against 1.57 ms.
+- An order gets all of a campaign as one list of numbers and gives back what changed. If battles are played as matches, it stops at the first one without a
+  result; the host plays it and gives the order again with the results so far.
+- Differences of campaigns: numbers of all types of units are read when a campaign begins, so a broken one is refused there and not in the first save or
+  battle. If a match cannot begin, the campaign stays as it was; before, the army had lost its move. Faults in "diplomacy" of a document come as
+  `std::runtime_error`, with the same text.
+- Slower than before, for the end of the port: all three, by an eighth to a quarter.
+
+## Maps with planets
+
+`engine/fledge/world_block.fdg` reads the block "world" of a map: the bodies, their corners with the seams between faces, the flags, levels and fields
+of the cells, and where a position on a body is. `engine/game/Planets.cpp` puts it into the grid.
+
+- 50,000 random maps, a third of them sound and the rest wrong in 20 ways: grid, bodies, places of units and texts of errors are the same, bit for bit.
+- Slower than before, for the end of the port: a match set up from such a map takes 0.61 against 0.48 ms.
+- Still C++ here: the sea, the bounds of a planet and the systems of a match.

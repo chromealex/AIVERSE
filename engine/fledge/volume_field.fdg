@@ -1,0 +1,484 @@
+// Volumes out of fields: a list of shapes and of how they go together, each made of earlier ones, that gives a number at every place,
+// above 0 inside (docs/modeling.md, "Volume CSG geometry"). And the surface of such a volume as triangles.
+// GPU-TWIN: engine/compute/shaders/shape_field.fdg and volume_mesh.fdg.
+use cave_mesh
+use encoding
+use math
+use mesh_change
+use mesh_field
+use noise
+use shapes
+use solids
+use vectors
+
+// As SdfKind in <nemilib/modeling/SdfField.h>.
+const BALL = 0
+const BOX = 1
+const DRUM = 2
+const DENSITY = 3
+const NOISE = 4
+const UNION = 5
+const SUBTRACT = 6
+const INTERSECT = 7
+const ROUND_BOX = 8
+const CAPSULE = 9
+const TORUS = 10
+const CONE = 11
+const ELLIPSOID = 12
+const PLANE = 13
+const MESH = 14
+const SOFT_UNION = 15
+const SOFT_SUBTRACT = 16
+const SOFT_INTERSECT = 17
+const SHELL = 18
+const OFFSET = 19
+
+const MOST = 48
+const _ONE = 65536.0 // of the noise
+const _SIDE = 16 // cells to a side of a brick
+const _MOST_SAMPLES = 50331648
+
+value struct FieldOp {
+	kind, left, right, dimension, seed: int
+	mirror: int // 1 x, 2 y, 4 z: also on the other side of the middle
+	turned: int
+	first: int // where its numbers begin in `bytes` or `samples`
+	centre, size: solids.Vec3
+	radius, radius2, frequency, amplitude, threshold, soft: f32
+	x, y, z: solids.Vec3 // the rows of its turn, from its own axes to those of the volume
+	apart: solids.Vec3 // from one copy to the next, 0 for none
+	times_x, times_y, times_z: int
+	twist, bend: f32 // radians for a metre
+	low: solids.Vec3 // of the numbers of a mesh
+	step: f32
+}
+
+struct FieldList {
+	ops: [FieldOp]
+	bytes: [u8]
+	samples: [f32]
+	even: bool // no number changes faster than the way that one goes, but for `margin`
+	margin: f32
+}
+
+fn op(kind: int) -> FieldOp {
+	let zero = solids.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+	return FieldOp {
+		kind, left: -1, right: -1, dimension: 0, seed: 0, mirror: 0, turned: 0, first: 0, centre: zero, size: solids.Vec3 { x: 1.0, y: 1.0, z: 1.0 }, radius: 0.5, radius2: 0.1, frequency: 1.0,
+		amplitude: 1.0, threshold: 0.5, soft: 0.0, x: solids.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, y: solids.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, z: solids.Vec3 { x: 0.0, y: 0.0, z: 1.0 }, apart: zero,
+		times_x: 1, times_y: 1, times_z: 1, twist: 0.0, bend: 0.0, low: zero, step: 1.0
+	}
+}
+
+fn _long2(x, y: f32) -> f32 = math.sqrt(x*x+y*y)
+fn _long3(x, y, z: f32) -> f32 = math.sqrt(x*x+y*y+z*z)
+
+fn _soft_least(a, b, k: f32) -> f32 {
+	let h: f32 = max(k-abs(a-b), f32(0.0))/k
+	return min(a, b)-h*h*k*0.25
+}
+
+// From a to b, exact at both ends.
+fn _between(a, b, t: f32) -> f32 {
+	if (a<=f32(0.0)&&b>=f32(0.0))||(a>=f32(0.0)&&b<=f32(0.0)) { return t*b+(f32(1.0)-t)*a }
+	if t==f32(1.0) { return b }
+	let x: f32 = a+t*(b-a)
+	return (t>f32(1.0))==(b>a) ? (b<x ? x : b) : (x<b ? x : b)
+}
+
+fn _kept(x, most: f32) -> f32 = min(max(x, f32(0.0)), most)
+
+// Between the numbers of a cube of side * side * side.
+fn _in_cube(at: fn(int) -> f32, side: int, px, py, pz: f32) -> f32 {
+	let most = f32(side-1)
+	let x: f32 = _kept(px, most)
+	let y: f32 = _kept(py, most)
+	let z: f32 = _kept(pz, most)
+	let i = min(int(x), side-2)
+	let j = min(int(y), side-2)
+	let k = min(int(z), side-2)
+	let n = (k*side+j)*side+i
+	let fx: f32 = x-f32(i)
+	let fy: f32 = y-f32(j)
+	let a: f32 = _between(_between(at(n), at(n+1), fx), _between(at(n+side), at(n+side+1), fx), fy)
+	let m = n+side*side
+	let b: f32 = _between(_between(at(m), at(m+1), fx), _between(at(m+side), at(m+side+1), fx), fy)
+	return _between(a, b, z-f32(k))
+}
+
+fn between(values: [f32], side: int, x, y, z: f32) -> f32 = _in_cube(i => values[i], side, x, y, z)
+
+fn _again(v, apart: f32, times: int) -> f32 {
+	if apart<=0.0||times<=1 { return v }
+	let a: f32 = v+apart*f32(times-1)*0.5
+	return a-apart*_kept(f32(math.round(f64(a/apart))), f32(times-1))
+}
+
+// The place as the shape itself sees it.
+fn _own(f: FieldOp, p: vec3) -> solids.Vec3 {
+	let x: f32 = (f.mirror&1!=0 ? abs(p.x) : p.x)-f.centre.x
+	let y: f32 = (f.mirror&2!=0 ? abs(p.y) : p.y)-f.centre.y
+	let z: f32 = (f.mirror&4!=0 ? abs(p.z) : p.z)-f.centre.z
+	var q = solids.Vec3 { x, y, z }
+	if f.turned!=0 {
+		q = solids.Vec3 { x: f.x.x*x+f.y.x*y+f.z.x*z, y: f.x.y*x+f.y.y*y+f.z.y*z, z: f.x.z*x+f.y.z*y+f.z.z*z }
+	}
+	q = solids.Vec3 { x: _again(q.x, f.apart.x, f.times_x), y: _again(q.y, f.apart.y, f.times_y), z: _again(q.z, f.apart.z, f.times_z) }
+	if f.twist!=0.0 {
+		let a: f32 = f.twist*q.y
+		let c: f32 = math.cosf(a)
+		let s: f32 = math.sinf(a)
+		q = solids.Vec3 { x: c*q.x+s*q.z, y: q.y, z: -s*q.x+c*q.z }
+	}
+	if f.bend!=0.0 {
+		let a: f32 = f.bend*q.x
+		let c: f32 = math.cosf(a)
+		let s: f32 = math.sinf(a)
+		q = solids.Vec3 { x: c*q.x+s*q.y, y: -s*q.x+c*q.y, z: q.z }
+	}
+	return q
+}
+
+// How far it is to the shape, below 0 inside.
+fn _far(l: FieldList, f: FieldOp, q: solids.Vec3) -> f32 {
+	if f.kind==ROUND_BOX {
+		let x: f32 = abs(q.x)-(0.5*f.size.x-f.radius)
+		let y: f32 = abs(q.y)-(0.5*f.size.y-f.radius)
+		let z: f32 = abs(q.z)-(0.5*f.size.z-f.radius)
+		return _long3(max(x, f32(0.0)), max(y, f32(0.0)), max(z, f32(0.0)))+min(max(max(x, y), z), f32(0.0))-f.radius
+	}
+	if f.kind==CAPSULE {
+		let h: f32 = 0.5*f.size.y
+		return _long3(q.x, q.y-min(max(q.y, -h), h), q.z)-f.radius
+	}
+	if f.kind==TORUS { return _long2(_long2(q.x, q.z)-f.radius, q.y)-f.radius2 }
+	if f.kind==CONE {
+		let h: f32 = 0.5*f.size.y
+		let far: f32 = _long2(q.x, q.z)
+		let dx: f32 = f.radius2-f.radius
+		let dy: f32 = 2.0*h
+		let edge: f32 = q.y<0.0 ? f.radius : f.radius2
+		let ax: f32 = far-min(far, edge)
+		let ay: f32 = abs(q.y)-h
+		let t: f32 = min(max(((f.radius2-far)*dx+(h-q.y)*dy)/(dx*dx+dy*dy), f32(0.0)), f32(1.0))
+		let bx: f32 = far-f.radius2+dx*t
+		let by: f32 = q.y-h+dy*t
+		let near: f32 = math.sqrt(min(ax*ax+ay*ay, bx*bx+by*by))
+		return bx<0.0&&ay<0.0 ? -near : near
+	}
+	if f.kind==ELLIPSOID {
+		let x: f32 = 0.5*f.size.x
+		let y: f32 = 0.5*f.size.y
+		let z: f32 = 0.5*f.size.z
+		let a: f32 = _long3(q.x/x, q.y/y, q.z/z)
+		let b: f32 = _long3(q.x/(x*x), q.y/(y*y), q.z/(z*z))
+		return b>0.0 ? a*(a-1.0)/b : -min(min(x, y), z)
+	}
+	if f.kind==PLANE { return q.y }
+	// Outside of the numbers of a mesh the way to them is added.
+	let wide: f32 = f.step*f32(f.dimension-1)
+	let samples = l.samples
+	let inside: f32 = _in_cube(i => samples[f.first+i], f.dimension, (q.x-f.low.x)/f.step, (q.y-f.low.y)/f.step, (q.z-f.low.z)/f.step)
+	return inside+_long3(q.x-min(max(q.x, f.low.x), f.low.x+wide), q.y-min(max(q.y, f.low.y), f.low.y+wide), q.z-min(max(q.z, f.low.z), f.low.z+wide))
+}
+
+fn _dense(l: FieldList, f: FieldOp, p: vec3) -> f32 {
+	let x: f32 = (p.x-f.centre.x)/f.size.x+0.5
+	let y: f32 = (p.y-f.centre.y)/f.size.y+0.5
+	let z: f32 = (p.z-f.centre.z)/f.size.z+0.5
+	let edge: f32 = min(min(min(x, y), z), min(min(1.0-x, 1.0-y), 1.0-z))
+	let k = f32(f.dimension-1)
+	let bytes = l.bytes
+	let v: f32 = _in_cube(i => f32(bytes[f.first+i]), f.dimension, x*k, y*k, z*k)
+	return min(edge, v/255.0-f.threshold)
+}
+
+fn _grid(f: FieldOp, x: f32) -> long {
+	let v = f64(x)*f64(f.frequency)*_ONE
+	return abs(v)<9e18 ? long(math.round(v)) : 9000000000000000000
+}
+
+fn _noisy(f: FieldOp, p: vec3, before: f32) -> f32! {
+	let n = noise.value(noise.Vec { x: _grid(f, p.x-f.centre.x), y: _grid(f, p.y-f.centre.y), z: _grid(f, p.z-f.centre.z) }, u64(f.seed), noise.space(0, 0, 0))
+	if let some = n { return before+f.amplitude*f32(some.value)/f32(_ONE) }
+	fail("noise sample outside coordinate range")
+}
+
+// The number of the last field at a place, above 0 inside. `v` has room for each field.
+fn number(l: FieldList, p: vec3, v: [f32]) -> f32! {
+	let n = len(l.ops)
+	for i in 0..n {
+		let f = l.ops[i]
+		if f.kind==BALL {
+			let q = _own(f, p)
+			v[i] = f.radius-_long3(q.x, q.y, q.z)
+		} else if f.kind==BOX {
+			let q = _own(f, p)
+			v[i] = min(min(0.5*f.size.x-abs(q.x), 0.5*f.size.y-abs(q.y)), 0.5*f.size.z-abs(q.z))
+		} else if f.kind==DRUM {
+			let q = _own(f, p)
+			let far = f32(math.sqrt(f64(q.x)*f64(q.x)+f64(q.z)*f64(q.z)))
+			v[i] = min(f.radius-far, 0.5*f.size.y-abs(q.y))
+		} else if f.kind==UNION {
+			v[i] = max(v[f.left], v[f.right])
+		} else if f.kind==INTERSECT {
+			v[i] = min(v[f.left], v[f.right])
+		} else if f.kind==SUBTRACT {
+			v[i] = min(v[f.left], -v[f.right])
+		} else if f.kind==DENSITY {
+			v[i] = _dense(l, f, p)
+		} else if f.kind==NOISE {
+			v[i] = _noisy(f, p, f.left>=0 ? v[f.left] : f32(0.0))?
+		} else if f.kind==SOFT_UNION {
+			v[i] = -_soft_least(-v[f.left], -v[f.right], f.soft)
+		} else if f.kind==SOFT_INTERSECT {
+			v[i] = _soft_least(v[f.left], v[f.right], f.soft)
+		} else if f.kind==SOFT_SUBTRACT {
+			v[i] = _soft_least(v[f.left], -v[f.right], f.soft)
+		} else if f.kind==SHELL {
+			v[i] = 0.5*f.radius2-abs(v[f.left])
+		} else if f.kind==OFFSET {
+			v[i] = v[f.left]+f.radius
+		} else {
+			v[i] = -_far(l, f, _own(f, p))
+		}
+	}
+	return n==0 ? 0.0 : v[n-1]
+}
+
+// The numbers `first` to `first+len(out)` of a lattice of nx * ny * nz places, x before y before z. `closed`: at its border nothing is inside.
+fn lattice(l: FieldList, from, step: vec3, nx, ny, nz, first: int, closed: bool, out: [f32]) -> ! {
+	let v: [f32] = array(MOST, 0.0)
+	for i in 0..len(out) {
+		let n = first+i
+		let x = n%nx
+		let y = n/nx%ny
+		let z = n/(nx*ny)
+		let p: vec3 = vec3(from.x+f32(x)*step.x, from.y+f32(y)*step.y, from.z+f32(z)*step.z)
+		let a: f32 = number(l, p, v)?
+		let border = x==0||y==0||z==0||x==nx-1||y==ny-1||z==nz-1
+		out[i] = closed&&border&&!(a<0.0) ? f32(0.0) : a
+	}
+}
+
+// ---- The surface ----
+
+struct _Room {
+	list: FieldList
+	n: int
+	low, step: vec3
+	v: [f32]
+	out: mesh_change.Body
+}
+
+fn _node(r: _Room, x, y, z: int) -> f32! {
+	let a: f32 = number(r.list, vec3(r.low.x+f32(x)*r.step.x, r.low.y+f32(y)*r.step.y, r.low.z+f32(z)*r.step.z), r.v)?
+	let border = x==0||y==0||z==0||x==r.n||y==r.n||z==r.n
+	return border&&!(a<0.0) ? f32(0.0) : a
+}
+
+fn _put(r: _Room, list: [f32], i: int, bx, by, bz: f32) -> shapes.Full {
+	let x: f32 = bx+list[i]
+	let y: f32 = by+list[i+1]
+	let z: f32 = bz+list[i+2]
+	let at = solids.Vec3 { x: r.low.x+x*r.step.x, y: r.low.y+y*r.step.y, z: r.low.z+z*r.step.z }
+	let normal = solids.unit(solids.Vec3 { x: list[i+3]/r.step.x, y: list[i+4]/r.step.y, z: list[i+5]/r.step.z })
+	return mesh_change.vertex(at, normal, x/f32(r.n), z/f32(r.n))
+}
+
+fn _cells(x: long) -> f32 = f32(x)*f32(0.01)
+fn _fine(x: f32) -> long = long(math.round(f64(x)*1000000.0))
+
+// n * n * n cells from `low` to `high`. `skip`: large volumes leave out bricks that cannot have a surface.
+fn surface(l: FieldList, n: int, low, high: vec3, skip: bool, stopped: fn() -> bool) -> mesh_change.Body! {
+	let k: f32 = f32(1.0)/f32(n)
+	let step: vec3 = (high-low)*k
+	if !(min(min(step.x, step.y), step.z)>1e-5) { fail("volume extent is empty or too small") }
+	let r = _Room { list: l, n, low, step, v: array(MOST, 0.0), out: mesh_change.Body { points: [], corners: [] } }
+	if n<=64 { _whole(r, stopped)? } else { _bricks(r, skip&&l.even, stopped)? }
+	return r.out
+}
+
+fn _whole(r: _Room, stopped: fn() -> bool) -> ! {
+	let side = r.n+1
+	let grid: [f32] = array(side*side*side, 0.0)
+	for z in 0..side {
+		if stopped() { fail("build cancelled") }
+		for y in 0..side { for x in 0..side { grid[(z*side+y)*side+x] = _node(r, x, y, z)? } }
+	}
+	let made = cave_mesh.mesh(cave_mesh.CaveBlock { x: 0, y: 0, z: 0, n: r.n, size: 100 }, (x, y, z) => _fine(_in_cube(i => grid[i], side, _cells(x), _cells(y), _cells(z))))
+	if stopped() { fail("build cancelled") }
+	for i in 0..len(made)/6 {
+		push(r.out.points, _put(r, made, i*6, 0.0, 0.0, 0.0))
+		push(r.out.corners, i)
+	}
+}
+
+struct _Bricks {
+	count: int // to a side
+	full: [[f32]] // the numbers of each, none for one without a surface
+	room: _Room
+	wrong: str
+}
+
+// Large volumes: a brick is looked at if the number may be 0 in it.
+fn _bricks(r: _Room, skip: bool, stopped: fn() -> bool) -> ! {
+	let n = r.n
+	let count = (n+_SIDE-1)/_SIDE
+	let far: f32 = f32(0.5)*math.sqrt(f32(_SIDE*_SIDE)*(r.step.x*r.step.x+r.step.y*r.step.y+r.step.z*r.step.z))
+	let full: [[f32]] = []
+	let row = _SIDE+1
+	var samples = 0
+	for i in 0..count*count*count {
+		let bx = i%count
+		let by = i/count%count
+		let bz = i/(count*count)
+		if bx==0&&stopped() { fail("build cancelled") }
+		if skip {
+			let x: f32 = min(f32(bx*_SIDE)+0.5*f32(_SIDE), f32(n))
+			let y: f32 = min(f32(by*_SIDE)+0.5*f32(_SIDE), f32(n))
+			let z: f32 = min(f32(bz*_SIDE)+0.5*f32(_SIDE), f32(n))
+			let v: f32 = number(r.list, vec3(r.low.x+x*r.step.x, r.low.y+y*r.step.y, r.low.z+z*r.step.z), r.v)?
+			let border = bx==0||by==0||bz==0||(bx+1)*_SIDE>=n||(by+1)*_SIDE>=n||(bz+1)*_SIDE>=n
+			if abs(v)>far+r.list.margin&&!(border&&v>0.0) {
+				push(full, [])
+				continue
+			}
+		}
+		samples += row*row*row
+		if samples>_MOST_SAMPLES { fail("volume needs too many samples; lower the resolution or simplify the field") }
+		let values: [f32] = array(row*row*row, 0.0)
+		for z in 0..row { for y in 0..row { for x in 0..row { values[(z*row+y)*row+x] = _node(r, min(bx*_SIDE+x, n), min(by*_SIDE+y, n), min(bz*_SIDE+z, n))? } } }
+		push(full, values)
+	}
+	let b = _Bricks { count, full, room: r, wrong: "" }
+	let table = array(4096, -1)
+	let weld = _Weld { table, bits: [], out: r.out }
+	for i in 0..len(full) {
+		if len(full[i])==0 { continue }
+		if stopped() { fail("build cancelled") }
+		let bx = i%count
+		let by = i/count%count
+		let bz = i/(count*count)
+		let size = 100*_SIDE
+		// Cells behind the end of a brick at the border are closed and give nothing.
+		let made = cave_mesh.mesh(cave_mesh.CaveBlock { x: long(bx*size), y: long(by*size), z: long(bz*size), n: _SIDE, size: 100 }, (x, y, z) => _fine(_among(b, _cells(x), _cells(y), _cells(z))))
+		if b.wrong!="" { fail(b.wrong) }
+		for k in 0..len(made)/6 { _join(weld, _put(r, made, k*6, f32(bx*_SIDE), f32(by*_SIDE), f32(bz*_SIDE))) }
+		if len(r.out.points)>500000||len(r.out.corners)>1500000 { fail("volume surface exceeds the geometry budget (500000 vertices); lower the resolution") }
+	}
+}
+
+// A number of the lattice: out of its brick, else worked out.
+fn _at(b: _Bricks, px, py, pz: int) -> f32 {
+	let n = b.room.n
+	let x = min(max(px, 0), n)
+	let y = min(max(py, 0), n)
+	let z = min(max(pz, 0), n)
+	let bx = min(x/_SIDE, b.count-1)
+	let by = min(y/_SIDE, b.count-1)
+	let bz = min(z/_SIDE, b.count-1)
+	let values = b.full[(bz*b.count+by)*b.count+bx]
+	if len(values)!=0 { return values[((z-bz*_SIDE)*(_SIDE+1)+y-by*_SIDE)*(_SIDE+1)+x-bx*_SIDE] }
+	match _node(b.room, x, y, z) {
+		ok(v) => { return v }
+		err(e) => { b.wrong = str(e) }
+	}
+	return 0.0
+}
+
+fn _row(b: _Bricks, i, j, k: int, part: f32) -> f32 = _between(_at(b, i, j, k), _at(b, i+1, j, k), part)
+
+fn _among(b: _Bricks, px, py, pz: f32) -> f32 {
+	let n = b.room.n
+	let x: f32 = _kept(px, f32(n))
+	let y: f32 = _kept(py, f32(n))
+	let z: f32 = _kept(pz, f32(n))
+	let i = min(int(x), n-1)
+	let j = min(int(y), n-1)
+	let k = min(int(z), n-1)
+	let fx: f32 = x-f32(i)
+	let fy: f32 = y-f32(j)
+	return _between(_between(_row(b, i, j, k, fx), _row(b, i, j+1, k, fx), fy), _between(_row(b, i, j, k+1, fx), _row(b, i, j+1, k+1, fx), fy), z-f32(k))
+}
+
+// Corners with the same place and normal, bit by bit, become one.
+struct _Weld {
+	table: [int]
+	bits: [long] // three for each point: place and normal
+	out: mesh_change.Body
+}
+
+fn _pair(a, b: f32) -> long = long(encoding.f32_bits(f64(a)))<<32|long(encoding.f32_bits(f64(b)))&0xffffffff
+
+fn _slot(w: _Weld, a, b, c: long) -> int {
+	let h = a*7046029254386353131^b*4354685564936845319^c*1609587929392839161
+	let most = len(w.table)-1
+	var at = int((h^h>>29^h>>47)&long(most))
+	while w.table[at]>=0 {
+		let i = 3*w.table[at]
+		if w.bits[i]==a&&w.bits[i+1]==b&&w.bits[i+2]==c { return at }
+		at = at+1&most
+	}
+	return at
+}
+
+fn _join(w: _Weld, p: shapes.Full) {
+	let a = _pair(p.at.x, p.at.y)
+	let b = _pair(p.at.z, p.normal.x)
+	let c = _pair(p.normal.y, p.normal.z)
+	let at = _slot(w, a, b, c)
+	if w.table[at]<0 {
+		w.table[at] = len(w.out.points)
+		push(w.out.points, p)
+		push(w.bits, a)
+		push(w.bits, b)
+		push(w.bits, c)
+	}
+	push(w.out.corners, w.table[at])
+	if 2*len(w.out.points)>len(w.table) {
+		w.table = array(2*len(w.table), -1)
+		for i in 0..len(w.out.points) { w.table[_slot(w, w.bits[3*i], w.bits[3*i+1], w.bits[3*i+2])] = i }
+	}
+}
+
+// ---- Meshes as fields ----
+
+fn _snapped(x: f32) -> f32 = f32(math.round(f64(x)*1e5)/1e5)
+
+// Adds the distances to a closed mesh to the numbers of the list.
+fn mesh_op(l: FieldList, from: mesh_change.Body, dimension: int, id: str) -> FieldOp! {
+	// Faces that are made one by one can miss each other by the last bit.
+	let points = map(from.points, p => vectors.vec(_snapped(p.at.x), _snapped(p.at.y), _snapped(p.at.z)))
+	let turn: [f32] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+	let m = mesh_field.mesh(points, from.corners, dimension, turn)
+	if m.problem!="" { fail(id+": "+m.problem) }
+	let f = mesh_field.bake(m, 9223372036854775807)
+	if f.problem!="" { fail(id+": "+f.problem) }
+	let first = len(l.samples)
+	for x in f.values { push(l.samples, x) }
+	var o = op(MESH)
+	o.dimension = m.place.size
+	o.low = solids.Vec3 { x: m.place.low.x, y: m.place.low.y, z: m.place.low.z }
+	o.step = m.place.step
+	o.first = first
+	return o
+}
+
+// The surface of a closed mesh again, out of even triangles.
+fn even_mesh(b: mesh_change.Body, resolution, dimension: int, stopped: fn() -> bool) -> mesh_change.Body! {
+	if len(b.corners)==0 { fail("remesh needs a closed mesh") }
+	var low = b.points[0].at
+	var high = low
+	for p in b.points {
+		low = solids.Vec3 { x: min(low.x, p.at.x), y: min(low.y, p.at.y), z: min(low.z, p.at.z) }
+		high = solids.Vec3 { x: max(high.x, p.at.x), y: max(high.y, p.at.y), z: max(high.z, p.at.z) }
+	}
+	let wide: f32 = max(max(max(high.x-low.x, high.y-low.y), high.z-low.z), f32(0.001))
+	let half: f32 = f32(0.5)*wide+f32(2.0)*wide/f32(resolution)
+	let middle: vec3 = vec3((low.x+high.x)*0.5, (low.y+high.y)*0.5, (low.z+high.z)*0.5)
+	let l = FieldList { ops: [], bytes: [], samples: [], even: false, margin: 0.0 }
+	push(l.ops, mesh_op(l, b, dimension, "remesh")?)
+	let more: vec3 = vec3(half, half, half)
+	return surface(l, resolution, middle-more, middle+more, false, stopped)
+}

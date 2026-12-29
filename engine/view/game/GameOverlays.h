@@ -25,7 +25,7 @@
 #include "../../sim/Simulation.h"
 #include "engine/nav/MapGrid.h"
 #include "GameOverlayData.h"
-#include "engine/view/fledge/OverlayRules.h"
+#include "engine/view/game/fledge/OverlayRules.h"
 #include "ViewCanvas.h"
 
 namespace nemi::game {
@@ -203,7 +203,7 @@ private:
     render::detail::MotionFrame<uint64_t, float> carry_;
     std::vector<fledge::OverlaySpot> spots_;
     std::vector<render::float3> pathPts_;
-    // what goes to engine/view/fledge/OverlayShapes.h
+    // what goes to engine/view/game/fledge/OverlayShapes.h
     fledge::OverlayRows rows_;                // the definitions
     std::vector<fledge::OverlayMark> drawn_;
     std::vector<render::float3> ways_;

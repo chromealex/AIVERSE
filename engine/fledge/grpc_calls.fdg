@@ -1,0 +1,194 @@
+// The calls of a gRPC channel (engine/grpc/Channel.cpp): when one waits, starts, is sent again, ends, and what its owner hears. The host has the
+// texts, the callbacks, the transport and the gate that channels share; its list of calls has the same order. The object lives in a memory of
+// its own.
+// GPU-TWIN: exempt — some numbers for each call. SIMD: exempt — the same.
+
+enum CallOp {
+	ADD    // time, limit in ms (0: none), kind: 1 one answer, 2 may be sent again, 4 goes through the gate
+	CANCEL // which
+	END    // which: the host has a reason
+	POLL   // time
+	SWEEP  // the callbacks ran: calls that ended go
+	LEAVE  // the channel ends
+}
+
+enum CallAsk {
+	JOIN    // a place in the row before the gate
+	MAY     // place: is it the first, and is there room?
+	ENTER   // place
+	QUIT    // place or 0, 1: was inside
+	START   // which, how many ms are left or 0
+	WRITE   // which, 1: and nothing comes after
+	WIRE    // the transport works. time
+	NEXT    // which: its next event, CallEvent
+	KEEP    // which: the message is the answer
+	HAND    // which: headers or a message for its owner
+	AGAIN   // which, how often it was sent: ms until it is sent again, -1: never
+	STOP    // which: its stream goes, and what else came
+	FINISH  // which, CallEnd
+	FORGET  // which
+}
+
+enum CallEvent { NOTHING, HEADERS, MESSAGE, GOOD, BAD } // GOOD, BAD: the end
+
+enum CallEnd {
+	SERVER // as the server says
+	LATE
+	TWICE
+	EMPTY
+	CANCELLED
+	WAITED // cancelled before it ran
+	OWN // the reason of the host
+}
+
+enum _Phase { QUEUED, PAUSED, ACTIVE_NOW, DONE }
+
+struct Row {
+	single, again, gated: bool
+	phase: _Phase
+	inside, answered: bool
+	deadline, again_at, place: long
+	tries: long
+}
+
+struct Calls {
+	ask: fn(CallAsk, long, long) -> long
+	rows: [Row]
+	most: long // how often a call is sent
+}
+
+fn _leave_gate(c: Calls, r: Row) {
+	if r.place!=0||r.inside { c.ask(QUIT, r.place, r.inside ? 1 : 0) }
+	r.place = 0
+	r.inside = false
+}
+
+fn _finish(c: Calls, i: int, why: CallEnd) {
+	let r = c.rows[i]
+	if r.phase==DONE { return }
+	r.phase = DONE
+	_leave_gate(c, r)
+	let n = match why {
+		SERVER => 0
+		LATE => 1
+		TWICE => 2
+		EMPTY => 3
+		CANCELLED => 4
+		WAITED => 5
+		OWN => 6
+	}
+	c.ask(FINISH, i, n)
+}
+
+fn _line_up(c: Calls, r: Row) {
+	r.phase = QUEUED
+	if r.gated { r.place = c.ask(JOIN, 0, 0) }
+}
+
+fn _start(c: Calls, i: int, now: long) {
+	let r = c.rows[i]
+	if r.place!=0 {
+		c.ask(ENTER, r.place, 0)
+		r.place = 0
+		r.inside = true
+	}
+	r.tries++
+	r.phase = ACTIVE_NOW
+	r.answered = false
+	c.ask(START, i, r.deadline==0 ? 0 : max(r.deadline-now, long(1)))
+}
+
+fn _begin(c: Calls, i: int, now: long) {
+	let r = c.rows[i]
+	if r.phase==DONE { return }
+	if r.deadline!=0&&now>=r.deadline {
+		_finish(c, i, LATE)
+		return
+	}
+	if r.phase==PAUSED&&now>=r.again_at { _line_up(c, r) }
+	if r.phase==QUEUED&&(r.place==0||c.ask(MAY, r.place, 0)!=0) { _start(c, i, now) }
+	if r.phase==ACTIVE_NOW&&!r.single { c.ask(WRITE, i, 0) }
+}
+
+// The end of a call as the server or the connection gave it. A good end without an answer is an error of the server.
+fn _ended(c: Calls, i: int, good: bool, now: long) {
+	let r = c.rows[i]
+	if r.single&&r.again&&!r.answered&&r.tries<c.most {
+		let wait = c.ask(AGAIN, i, r.tries)
+		if wait>=0&&(r.deadline==0||now+wait<r.deadline) {
+			c.ask(STOP, i, 0)
+			_leave_gate(c, r)
+			r.phase = PAUSED
+			r.again_at = now+wait
+			return
+		}
+	}
+	_finish(c, i, good&&r.single&&!r.answered ? EMPTY : SERVER)
+}
+
+fn _hear(c: Calls, i: int, now: long) {
+	let r = c.rows[i]
+	while r.phase==ACTIVE_NOW {
+		match c.ask(NEXT, i, 0) {
+			0 => return
+			1 => { if !r.single { c.ask(HAND, i, 0) } }
+			2 => {
+				if !r.single {
+					r.answered = true
+					c.ask(HAND, i, 0)
+				} else if r.answered {
+					_finish(c, i, TWICE)
+				} else {
+					r.answered = true
+					c.ask(KEEP, i, 0)
+				}
+			}
+			3 => _ended(c, i, true, now)
+			_ => _ended(c, i, false, now)
+		}
+	}
+}
+
+fn _poll(c: Calls, now: long) {
+	for i in 0..len(c.rows) { _begin(c, i, now) }
+	c.ask(WIRE, now, 0)
+	for i in 0..len(c.rows) { _hear(c, i, now) }
+}
+
+fn _sweep(c: Calls) {
+	var i = 0
+	while i<len(c.rows) {
+		if c.rows[i].phase!=DONE {
+			i++
+			continue
+		}
+		c.ask(FORGET, i, 0)
+		remove(c.rows, i)
+	}
+}
+
+fn _add(c: Calls, now, limit, kind: long) {
+	let r = Row {
+		single: kind&1!=0, again: kind&2!=0, gated: kind&4!=0, phase: QUEUED, inside: false, answered: false,
+		deadline: limit==0 ? long(0) : now+limit, again_at: 0, place: 0, tries: 0,
+	}
+	_line_up(c, r)
+	push(c.rows, r)
+}
+
+fn _call(c: Calls, op: CallOp, x, y, z: long) -> long {
+	match op {
+		ADD => _add(c, x, y, z)
+		CANCEL => _finish(c, int(x), c.rows[x].phase==ACTIVE_NOW ? CANCELLED : WAITED)
+		END => _finish(c, int(x), OWN)
+		POLL => _poll(c, x)
+		SWEEP => _sweep(c)
+		LEAVE => { for r in c.rows { _leave_gate(c, r) } }
+	}
+	return 0
+}
+
+fn open(ask: fn(CallAsk, long, long) -> long, most: int) -> fn(CallOp, long, long, long) -> long {
+	let c = Calls { ask, rows: [], most }
+	return (op, x, y, z) => _call(c, op, x, y, z)
+}

@@ -1,0 +1,375 @@
+// The client of a match server (engine/net/NetClient.h): when it greets, asks for a new connection, gives up, measures the way there and back,
+// how a pause and the edits made in it go to all players, when the result is told. The host has the connection, the messages with their texts,
+// the session and the simulation. The object lives in a memory of its own.
+// GPU-TWIN: exempt — some numbers for each frame. SIMD: exempt — the same.
+
+const NEVER: long = 4294967295 // no tick
+const PING_EVERY: long = 2000 // ms
+const RETRY_AFTER: long = 2000
+const PATIENCE: long = 15000 // for the server to take our edits
+
+enum ClientOp {
+	UPDATE   // now in ms
+	ADVANCE  // the match runs: how many ticks
+	ATTACHED // there is a session
+	PAUSE    // 1: pause, 0: go on
+	COMMIT   // how many edits of ours in our pause: the place of the first
+	SUSPEND  // now
+	RESUME   // now, after how many ms away the connection is a new one
+	LEAVE
+}
+
+enum ClientAsk {
+	LINK        // ClientLink
+	PUMP        // the connection works. now
+	CUT         // the connection is closed and goes
+	RECONNECT   // 1: there is a new one
+	HELLO
+	RECEIVE     // the next message, ClientHeard. What the rules need of it stands in the facts
+	PING        // now
+	EVENT       // ClientEvent, value
+	AGAIN       // own input that is not confirmed goes once more
+	STOP_AT     // tick
+	SIM_TICK
+	CONFIRMED   // the first tick that is not
+	STEP        // the session runs: how many ticks
+	RESULT      // confirmed or 0
+	REPORT      // the result goes to the server
+	CLEAR_LIVE  // edits
+	TAKE_LIVE   // the edits of the message, from which place on they are new
+	RUN_LIVE    // the edits from a place on. 1: they were good
+	SEND_LIVE   // all edits
+	SEND_PAUSE  // 1 or 0
+	SEND_AWAY   // 1 or 0
+}
+
+enum ClientLink { NO_LINK, OPENING, OPEN, CLOSED }
+
+enum ClientHeard {
+	SILENCE // no message
+	OTHER   // nothing to decide
+	WELCOME // told: 1 when the match goes on
+	START   // a match
+	PAUSING // the pause stands in the facts. told: 1 when there was one
+	LIVE    // told: tick, by, first, count
+	PONG    // told: when it was sent
+}
+
+enum ClientEvent { CONNECTED, LOST, RETRYING, STARTED, PAUSED, PATCHED, UNSENT }
+
+enum ClientPhase { CONNECTING, ONLINE, RECONNECTING, GONE }
+
+value struct ClientFacts {
+	now: long
+	last_message: long
+	suspended: long // since when, 0: no
+	token: long // brings the place back
+	window: long // how many ms a new connection is tried
+	me: long
+	slot: long // 0: looks on
+	turn: long // there and back, ms
+	pause_tick: long
+	pause_by: long
+	live_tick: long // of the edits
+	live: long // edits
+	live_run: long // that ran here
+	live_known: long // that the server has
+	told: long // of the message
+	told_by: long
+	told_first: long
+	told_count: long
+	phase: int
+	match_on: bool
+	session: bool
+	pending: bool
+	again: bool // there is a way to a new connection
+	pause: bool
+	orphaned: bool // who paused is gone
+}
+
+struct Client {
+	ask: fn(ClientAsk, long, long) -> long
+	now: [ClientFacts]
+	greeted, pinged, wants, reported: bool
+	dropped, retry, ping, wanted_at: long
+}
+
+fn _do(c: Client, what: ClientAsk) -> long = c.ask(what, 0, 0)
+
+fn _link(c: Client) -> ClientLink {
+	return match _do(c, LINK) {
+		0 => NO_LINK
+		1 => OPENING
+		2 => OPEN
+		_ => CLOSED
+	}
+}
+
+fn _event(c: Client, what: ClientEvent, value: long) {
+	let n = match what {
+		CONNECTED => 0
+		LOST => 1
+		RETRYING => 2
+		STARTED => 3
+		PAUSED => 4
+		PATCHED => 5
+		UNSENT => 6
+	}
+	c.ask(EVENT, n, value)
+}
+
+fn _mine(c: Client) -> bool = c.now[0].pause&&c.now[0].pause_by==c.now[0].me
+
+fn _no_edits(c: Client, tick: long) {
+	c.now[0].live_tick = tick
+	c.now[0].live = 0
+	c.now[0].live_run = 0
+	c.now[0].live_known = 0
+	c.ask(CLEAR_LIVE, 0, 0)
+}
+
+// The session stops at the pause, and stays at the tick of the edits until they ran here.
+fn _stop(c: Client) {
+	let f = c.now[0]
+	if !f.session { return }
+	var tick = f.pause ? f.pause_tick : NEVER
+	if f.live_run<f.live { tick = min(tick, f.live_tick) }
+	c.ask(STOP_AT, tick, 0)
+}
+
+fn _run_edits(c: Client) {
+	let f = c.now[0]
+	if !f.session||f.live_run>=f.live { return }
+	let tick = _do(c, SIM_TICK)
+	if tick>f.live_tick { // past it: the input has them
+		c.now[0].live_run = f.live
+		_stop(c)
+		return
+	}
+	if tick!=f.live_tick||_do(c, CONFIRMED)<f.live_tick { return }
+	let good = c.ask(RUN_LIVE, f.live_run, 0)
+	c.now[0].live_run = f.live
+	_event(c, PATCHED, good)
+	_stop(c)
+}
+
+// Edits that the server may not have, after a new connection.
+fn _edits_again(c: Client) {
+	let f = c.now[0]
+	if f.pause&&f.live_tick==f.pause_tick&&f.live_known<f.live { _do(c, SEND_LIVE) }
+}
+
+fn _pause(c: Client, on: bool) {
+	let f = c.now[0]
+	if !f.match_on||f.slot==0 { return } // who looks on never pauses
+	let mine = _mine(c)
+	if !on&&!(mine||f.pause&&f.orphaned) { return }
+	if on&&f.pause&&(!f.orphaned||mine) { return }
+	// The server has all edits of the tick before the match goes on.
+	if !on&&mine&&f.live_tick==f.pause_tick&&f.live_known<f.live {
+		if !c.wants { c.wanted_at = f.now }
+		c.wants = true
+		return
+	}
+	c.ask(SEND_PAUSE, on ? 1 : 0, 0)
+}
+
+fn _go_on(c: Client) {
+	c.wants = false
+	_pause(c, false)
+}
+
+fn _live(c: Client) {
+	let f = c.now[0]
+	if f.told!=f.live_tick { _no_edits(c, f.told) }
+	let end = f.told_first+f.told_count
+	if f.told_by==f.me&&_mine(c) { // our own
+		c.now[0].live_known = max(c.now[0].live_known, end)
+		if c.wants&&c.now[0].live_known>=c.now[0].live { _go_on(c) }
+		return
+	}
+	if f.told_first>c.now[0].live { return } // a hole: the server sends all when the match goes on
+	c.now[0].live = max(c.now[0].live, end)
+	c.ask(TAKE_LIVE, c.now[0].live_run, 0)
+	_stop(c)
+	_run_edits(c)
+}
+
+fn _pong(c: Client) {
+	let f = c.now[0]
+	if !c.pinged||f.told!=c.ping||f.told>f.now { return }
+	c.pinged = false
+	let took = f.now-f.told
+	if took==0||took>PING_EVERY { return }
+	c.now[0].turn = f.turn!=0 ? (7*f.turn+took+4)/8 : took // frames are uneven
+}
+
+fn _forget_match(c: Client) {
+	c.now[0].pause = false
+	c.now[0].session = false
+	c.wants = false
+	_no_edits(c, NEVER)
+}
+
+fn _hear(c: Client, what: long) {
+	match what {
+		2 => {
+			let goes_on = c.now[0].told
+			c.now[0].phase = 1
+			c.dropped = 0
+			// What left while the line was dead may be lost. The server drops what it has.
+			if goes_on!=0&&c.now[0].session { _do(c, AGAIN) }
+			_event(c, CONNECTED, goes_on)
+		}
+		3 => {
+			_forget_match(c)
+			c.reported = false
+			c.now[0].match_on = true
+			c.now[0].pending = true
+			_event(c, STARTED, 0)
+		}
+		4 => {
+			let was = c.now[0].told
+			_stop(c)
+			if _mine(c) { _edits_again(c) }
+			if c.now[0].pause { _event(c, PAUSED, 1) } else if was!=0 { _event(c, PAUSED, 0) }
+		}
+		5 => _live(c)
+		6 => _pong(c)
+		_ => {}
+	}
+}
+
+// Lost, or a try failed: the session stays while the server keeps the place. False: nothing to do now.
+fn _connect_again(c: Client, now: long) -> bool {
+	c.ping = 0
+	c.pinged = false
+	c.now[0].turn = 0
+	let f = c.now[0]
+	let may = f.again&&f.token!=0&&(f.phase!=0||c.dropped!=0)
+	if !may||c.dropped!=0&&now-c.dropped>f.window {
+		c.now[0].phase = 3
+		_event(c, LOST, 0)
+		return false
+	}
+	if c.dropped==0 {
+		c.dropped = now
+		c.retry = now
+		_event(c, RETRYING, 0)
+	}
+	c.now[0].phase = 2
+	if now<c.retry { return false }
+	c.retry = now+RETRY_AFTER
+	c.greeted = false
+	if _do(c, RECONNECT)==0 { return false }
+	c.ask(PUMP, now, 0)
+	return true
+}
+
+fn _update(c: Client, now: long) {
+	c.now[0].now = now
+	if c.now[0].phase==3 { return }
+	var link = _link(c)
+	if c.wants&&c.now[0].phase==1&&link==OPEN&&now-c.wanted_at>PATIENCE { // refused: go on, the checksums will tell
+		c.now[0].live_known = c.now[0].live
+		c.wants = false
+		_event(c, UNSENT, 0)
+		_pause(c, false)
+	}
+	if link!=NO_LINK {
+		c.ask(PUMP, now, 0)
+		link = _link(c)
+	}
+	if link==NO_LINK||link==CLOSED {
+		if !_connect_again(c, now) { return }
+		link = _link(c)
+	}
+	if link==OPEN&&!c.greeted {
+		_do(c, HELLO)
+		c.greeted = true
+	}
+	var what = _do(c, RECEIVE)
+	while what!=0 {
+		c.now[0].last_message = now
+		_hear(c, what)
+		what = _do(c, RECEIVE)
+	}
+	if c.now[0].phase==1&&now-c.ping>PING_EVERY {
+		c.ask(PING, now, 0)
+		c.ping = now
+		c.pinged = true
+	}
+	c.ask(PUMP, now, 0) // answers leave at once
+}
+
+fn _advance(c: Client) -> long {
+	if !c.now[0].session { return 0 }
+	_run_edits(c)
+	let ticks = _do(c, STEP)
+	_run_edits(c)
+	if !c.reported&&c.now[0].match_on&&c.now[0].slot!=0&&_do(c, RESULT)!=0 {
+		_do(c, REPORT)
+		c.reported = true
+	}
+	if _link(c)!=NO_LINK { c.ask(PUMP, c.now[0].now, 0) } // input leaves now, not at the next update
+	return ticks
+}
+
+fn _commit(c: Client, count: long) -> long {
+	if c.now[0].pause_tick!=c.now[0].live_tick { _no_edits(c, c.now[0].pause_tick) }
+	let first = c.now[0].live
+	c.now[0].live = first+count
+	c.now[0].live_run = first+count // they ran here already
+	return first
+}
+
+fn _suspend(c: Client, now: long) {
+	if c.now[0].suspended!=0 { return }
+	c.now[0].suspended = now!=0 ? now : 1
+	if c.now[0].match_on&&_link(c)==OPEN {
+		c.ask(SEND_AWAY, 1, 0)
+		c.ask(PUMP, now, 0)
+	}
+}
+
+fn _resume(c: Client, now, most: long) {
+	let since = c.now[0].suspended
+	if since==0 { return }
+	c.now[0].suspended = 0
+	let link = _link(c)
+	if max(now-since, long(0))>=most&&c.now[0].again&&c.now[0].token!=0&&link!=NO_LINK {
+		// The old connection is most likely dead: do not wait until it says so.
+		_do(c, CUT)
+		if c.now[0].phase==1 { c.now[0].phase = 2 }
+		c.retry = 0
+	} else if link==OPEN&&c.now[0].match_on {
+		c.ask(SEND_AWAY, 0, 0)
+	}
+}
+
+fn _call(c: Client, op: ClientOp, x, y: long) -> long {
+	match op {
+		UPDATE => _update(c, x)
+		ADVANCE => return _advance(c)
+		ATTACHED => {
+			c.now[0].session = true
+			c.now[0].pending = false
+			_stop(c)
+		}
+		PAUSE => _pause(c, x!=0)
+		COMMIT => return _commit(c, x)
+		SUSPEND => _suspend(c, x)
+		RESUME => _resume(c, x, y)
+		LEAVE => {
+			_forget_match(c)
+			c.now[0].match_on = false
+			c.now[0].pending = false
+		}
+	}
+	return 0
+}
+
+fn open(ask: fn(ClientAsk, long, long) -> long, now: [ClientFacts]) -> fn(ClientOp, long, long) -> long {
+	let c = Client { ask, now, greeted: false, pinged: false, wants: false, reported: false, dropped: 0, retry: 0, ping: 0, wanted_at: 0 }
+	return (op, x, y) => _call(c, op, x, y)
+}

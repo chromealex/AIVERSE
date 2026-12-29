@@ -13,9 +13,8 @@ use cave_index
 use cave_mesh
 use cave_rim
 use cave_seam
+use campaign
 use campaign_treaties
-use city_fill
-use city_plan
 use cube_sphere
 use dead_wood
 use dressed_body
@@ -55,11 +54,11 @@ use look_fields
 use look_graph
 use map_cells
 use map_fields
-use map_fill
+use map_build
+use map_maker
+use map_request
 use map_ground
-use map_join
 use map_noise
-use map_shape
 use meadow
 use metahuman
 use model_draft
@@ -77,13 +76,12 @@ use people_look
 use people_motion
 use people_rig
 use people_surfaces
-use planet_fill
-use planet_land
 use planet_sight
 use plant_far
 use plant_macro
 use plant_soil
 use pose
+use progression_rules
 use real
 use ripples
 use rival_ground
@@ -104,6 +102,7 @@ use slopes
 use snow_grid
 use snow_ground
 use soft_ground
+use softlock_map
 use sprig
 use sprig_picture
 use terrain_patch
@@ -127,6 +126,7 @@ use water
 use water_files
 use water_cells
 use water_sheet
+use world_block
 use world_solids
 use zones
 
@@ -667,86 +667,14 @@ fn view_of(s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, heigh
 }
 @export(nemi_fdg_map_part) fn map_part(m: map_ground.MapFold, x, y: long) -> int = map_ground.part_of(m, map_ground.MapPlace { x, y })
 @export(nemi_fdg_map_fold) fn map_fold(m: map_ground.MapFold, x, y: long) -> map_ground.MapPlace = map_ground.fold(m, map_ground.MapPlace { x, y })
-// The starts, then the height of the sea, the height of a level, and 1 when bases have no place.
-@export(nemi_fdg_map_make) fn map_make(p: map_shape.MapPlan, given: [long], heights: [int], cells, levels, biomes: [u8], moist: [int]) -> [long] {
-	let s = map_shape.make(p, given)
-	for i in 0..len(heights) { heights[i] = s.heights[i] }
-	for i in 0..len(cells) {
-		cells[i] = s.cells[i]
-		levels[i] = s.levels[i]
-		biomes[i] = s.biomes[i]
-		moist[i] = s.moist[i]
-	}
-	let out = copy(s.starts)
-	push(out, s.sea)
-	push(out, s.level_step)
-	push(out, s.crowded ? 1 : 0)
-	return out
-}
 // The value that `share` of 65536 of all are not above. Orders the list.
 @export(nemi_fdg_map_share) fn map_share(list: [int], share: int) -> int {
 	sort(list)
 	return map_ground.share_of(list, share)
 }
 // Lists of the ground of a map are changed in place; what comes back is of join.
-@export(nemi_fdg_map_join) fn map_joined(
-	m: map_ground.MapFold, foot: map_join.MapFooting, letters, cells, levels: [u8], heights, starts: [int], r: map_join.MapRepair
-) -> [int] = map_join.join(map_join.land(m, foot, letters, cells, levels, heights), starts, r)
-@export(nemi_fdg_map_frame) fn map_frame(m: map_ground.MapFold, start: map_ground.MapPlace, x, y: long, whole: bool) -> long {
-	return map_fill.frame(m, start, x, y, whole)
-}
-@export(nemi_fdg_map_fill) fn map_filled(
-	m: map_ground.MapFold, foot: map_join.MapFooting, letters, cells, levels: [u8], heights: [int], p: map_fill.FillPlan, types: [map_fill.FillType],
-	starts: [map_ground.MapPlace], ways: [int], biomes: [u8], items: [map_fill.FillItem], sorts: [map_fill.FillSort], places: [map_fill.FillPlace],
-	fields: [map_fill.FillField], spawns: [int]
-) -> [map_fill.FillEvent] {
-	let l = map_join.land(m, foot, letters, cells, levels, heights)
-	let out = map_fill.fill(l, p, types, starts, ways, biomes, items, sorts, places, fields, spawns)
-	if !p.anywhere&&len(starts)>1&&!map_fill.clear_ways(l, types, starts, out) {
-		push(out, map_fill.FillEvent { what: map_fill.SHUT, kind: 0, owner: 0, from: 0, cx: 0, cy: 0, x: 0, y: 0, gone: false })
-	}
-	return out
-}
-@export(nemi_fdg_map_dug_ways) fn map_dug_ways(
-	m: map_ground.MapFold, foot: map_join.MapFooting, letters, cells, levels: [u8], heights: [int], starts: [map_ground.MapPlace], things: [map_fill.FillBlock]
-) -> [u8] = map(map_fill.dug_ways(map_join.land(m, foot, letters, cells, levels, heights), starts, things), ok => ok ? 1 : 0)
-@export(nemi_fdg_map_neighbours) fn map_neighbours(places: [map_ground.MapPlace]) -> [int] = map_fill.neighbours(places)
-@export(nemi_fdg_map_lands) fn map_lands(m: map_ground.MapFold, cells: [u8], seed: u64, starts: [map_ground.MapPlace], each: int) -> [int] {
-	return map_fill.lands(m, cells, seed, starts, each)
-}
 
-// Planets made from a seed. The ground goes into the last three lists; what comes back is of make in planet_land and planet_fill.
-fn _planet_made[T: real.Real](
-	like: T, r: planet_land.PlanetRelief, a: planet_land.PlanetAir, side, players, base: int, heights: [int], cells, biomes: [u8]
-) -> [long] {
-	let p = planet_land.planet(side, like)
-	let out = planet_land.make(p, r, a, players, base)
-	for i in 0..len(heights) { heights[i] = p.heights[i] }
-	for i in 0..len(cells) {
-		cells[i] = p.cells[i]
-		biomes[i] = p.biomes[i]
-	}
-	return out
-}
-@export(nemi_fdg_planet_make) fn planet_make(
-	r: planet_land.PlanetRelief, a: planet_land.PlanetAir, side, players, base: int, heights: [int], cells, biomes: [u8]
-) -> [long] = _planet_made(real.Fix { raw: 0 }, r, a, side, players, base, heights, cells, biomes)
-@export(nemi_fdg_world_make) fn world_make(
-	w: planet_fill.WorldPlan, bodies: [planet_fill.WorldBody], reliefs: [planet_land.PlanetRelief], airs: [planet_land.PlanetAir], types: [map_fill.FillType],
-	items: [map_fill.FillItem], sorts: [planet_fill.WorldSort], places: [map_fill.FillPlace], rich, heights: [int], cells, biomes: [u8]
-) -> [planet_fill.WorldEvent] = planet_fill.make(w, real.Fix { raw: 0 }, bodies, reliefs, airs, types, items, sorts, places, rich, heights, cells, biomes)
-@export(nemi_fdg_planet_make_float) fn planet_make_float(
-	r: planet_land.PlanetRelief, a: planet_land.PlanetAir, side, players, base: int, heights: [int], cells, biomes: [u8]
-) -> [long] = _planet_made(real.Float { v: 0.0 }, r, a, side, players, base, heights, cells, biomes)
-@export(nemi_fdg_world_make_float) fn world_make_float(
-	w: planet_fill.WorldPlan, bodies: [planet_fill.WorldBody], reliefs: [planet_land.PlanetRelief], airs: [planet_land.PlanetAir], types: [map_fill.FillType],
-	items: [map_fill.FillItem], sorts: [planet_fill.WorldSort], places: [map_fill.FillPlace], rich, heights: [int], cells, biomes: [u8]
-) -> [planet_fill.WorldEvent] = planet_fill.make(w, real.Float { v: 0.0 }, bodies, reliefs, airs, types, items, sorts, places, rich, heights, cells, biomes)
 
-// A city: see city_fill.make.
-@export(nemi_fdg_city_make) fn city_make(
-	p: city_plan.CityPlan, types: [city_fill.CityType], letters: [u8], looks, tiles, heights: [int], ground, stuff, rows: [u8]
-) -> [int] = city_fill.make(p, types, letters, looks, tiles, heights, ground, stuff, rows)
 
 // Caves: see cave_field.fdg. An index may be empty, then everything is looked at.
 @export(nemi_fdg_cave_at) fn cave_at(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], x, y, z: long) -> long {
@@ -2021,6 +1949,34 @@ fn _face_fits[T: real.Real](v: [T]) -> bool = world_solids.bounds(world_solids.F
 @export(nemi_fdg_lanes_door_float) fn lanes_door_float(n: [real.Float], left, top, wide, high: int, planet: bool, ask: fn(int, int, int) -> bool) { lanes.door(n, left, top, wide, high, planet, ask) }
 @export(nemi_fdg_lanes_make_float) fn lanes_make_float(n, way, end: [real.Float], left, right: int, planet: bool, ask: fn(int, int, int) -> bool) -> [real.Float] = lanes.lanes(n, way, end, left, right, planet, ask)
 
+// The block "world" of a map: world_block.fdg for engine/game/Planets.cpp.
+@export(nemi_fdg_world_bodies) fn world_bodies(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = world_block.bodies(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell))?
+@export(nemi_fdg_world_corners) fn world_corners(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), body, side: int, out: [i16]) -> bool! = world_block.corners(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), body, side, out)?
+@export(nemi_fdg_world_cells) fn world_cells(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), body, side, row, wide: int, n: [long], flags: [u8], level: [i8], dig: [u8], hard: [real.Fix], res: [i16], much: [real.Fix]
+) -> bool! = world_block.cells(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), body, side, row, world_block.known(n, real.Fix { raw: 0 }), world_block.WorldCells { wide, flags, level, dig, hard, res, much })?
+@export(nemi_fdg_world_place) fn world_place(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), names: [str], sides: [int], start: int) -> [long]! = world_block.place(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), names, sides, start)?
+@export(nemi_fdg_world_bodies_float) fn world_bodies_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = world_block.bodies(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell))?
+@export(nemi_fdg_world_corners_float) fn world_corners_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), body, side: int, out: [i16]) -> bool! = world_block.corners(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), body, side, out)?
+@export(nemi_fdg_world_cells_float) fn world_cells_float(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), body, side, row, wide: int, n: [long], flags: [u8], level: [i8], dig: [u8], hard: [real.Float], res: [i16], much: [real.Float]
+) -> bool! = world_block.cells(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), body, side, row, world_block.known(n, real.Float { v: 0.0 }), world_block.WorldCells { wide, flags, level, dig, hard, res, much })?
+@export(nemi_fdg_world_place_float) fn world_place_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), names: [str], sides: [int], start: int) -> [long]! = world_block.place(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), names, sides, start)?
+// Campaigns: campaign.fdg for engine/game/Strategic.h. `n` is all of a campaign, as `campaign_read` gives it.
+@export(nemi_fdg_campaign_read) fn campaign_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), seed: long) -> [long]! = campaign.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), seed)?
+@export(nemi_fdg_campaign_write) fn campaign_write(n: [long]) -> [int] = campaign.write(n, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_act) fn campaign_act(n: [long], what, player, a, b: int, kind: str, results: [long]) -> [long] = campaign.act(n, what, player, a, b, kind, results, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_request) fn campaign_request(n: [long], player: int, texts: [u8], spots: [game_data.TextSpot]) -> [long]! = campaign.request(n, player, game_rows.Doc { text: texts, plain: texts, rows: spots }, real.Fix { raw: 0 })?
+@export(nemi_fdg_campaign_view) fn campaign_view(n: [long]) -> [int] = campaign.view(n, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_entry) fn campaign_entry(n: [long], player, place: int) -> int = campaign.entry(n, player, place, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_battle_map) fn campaign_battle_map(n, sides: [long]) -> [int] = campaign.battle_map(n, sides, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_read_float) fn campaign_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), seed: long) -> [long]! = campaign.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), seed)?
+@export(nemi_fdg_campaign_write_float) fn campaign_write_float(n: [long]) -> [int] = campaign.write(n, real.Float { v: 0.0 })
+@export(nemi_fdg_campaign_act_float) fn campaign_act_float(n: [long], what, player, a, b: int, kind: str, results: [long]) -> [long] = campaign.act(n, what, player, a, b, kind, results, real.Float { v: 0.0 })
+@export(nemi_fdg_campaign_request_float) fn campaign_request_float(n: [long], player: int, texts: [u8], spots: [game_data.TextSpot]) -> [long]! = campaign.request(n, player, game_rows.Doc { text: texts, plain: texts, rows: spots }, real.Float { v: 0.0 })?
+@export(nemi_fdg_campaign_view_float) fn campaign_view_float(n: [long]) -> [int] = campaign.view(n, real.Float { v: 0.0 })
+@export(nemi_fdg_campaign_entry_float) fn campaign_entry_float(n: [long], player, place: int) -> int = campaign.entry(n, player, place, real.Float { v: 0.0 })
+@export(nemi_fdg_campaign_battle_map_float) fn campaign_battle_map_float(n, sides: [long]) -> [int] = campaign.battle_map(n, sides, real.Float { v: 0.0 })
 // Diplomacy of campaigns: campaign_treaties.fdg for engine/game/StrategicDiplomacy.h.
 @export(nemi_fdg_treaties_read) fn treaties_read(texts: [u8], spots: [game_data.TextSpot], players, round: long) -> [long]! = campaign_treaties.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, players, round)
 @export(nemi_fdg_treaties_write) fn treaties_write(n: [long]) -> [int] = campaign_treaties.write(n)
@@ -2123,5 +2079,84 @@ fn _face_fits[T: real.Real](v: [T]) -> bool = world_solids.bounds(world_solids.F
 @export(nemi_fdg_rules_environment_float) fn rule_environment_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.environment(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
 @export(nemi_fdg_rules_computer_player_float) fn rule_computer_player_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), where: str) -> [long]! = rules_read.computer_player(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), where)
 @export(nemi_fdg_routes_rules_float) fn routes_rules_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.route_rules(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+// What the engine adds to the progression of a match: first the document for the reader of the library, then the rest.
+@export(nemi_fdg_progression_library) fn progression_library(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> str! = progression_rules.library(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), game_rows.At { row: 0 })?
+@export(nemi_fdg_progression_rules) fn progression_extra(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = progression_rules.extra(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), game_rows.At { row: 0 }, n)?
+@export(nemi_fdg_progression_library_float) fn progression_library_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> str! = progression_rules.library(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), game_rows.At { row: 0 })?
+@export(nemi_fdg_progression_rules_float) fn progression_extra_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = progression_rules.extra(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), game_rows.At { row: 0 }, n)?
+// A map as the model of the check for dead ends: see softlock_map.fdg.
+@export(nemi_fdg_softlock_model) fn softlock_model(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str
+) -> [long]! = softlock_map.model(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n, ask, puzzle)?
+@export(nemi_fdg_softlock_model_float) fn softlock_model_float(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str
+) -> [long]! = softlock_map.model(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n, ask, puzzle)?
 @export(nemi_fdg_rules_stat) fn rule_stat(name: str) -> int = rules_read.stat(name)
 @export(nemi_fdg_rules_preset) fn rule_preset(name: str) -> bool = rules_game.is_ai_preset(name)
+
+// Maps from a seed as documents: see map_maker.fdg. The document has the rules, the map, the settings and block "terrain" of game.json, one behind
+// the other, or fewer of them.
+fn _map_rules[T: real.Real](
+	b: rules_doc.Book[T], facts: map_request.MapFacts, things: [map_request.MapThing], names, resources: [str], fields: [bool], tags: [str], letters: [u8],
+	ask: fn(int, long, long, long, long) -> long, tell: fn(str) -> str
+) -> map_request.Rules[T] = map_request.Rules { b, rules: game_rows.At { row: 0 }, facts, things, names, resources, fields, tags, letters, ask, tell }
+
+fn _behind[T: real.Real](b: rules_doc.Book[T], j: game_rows.At) -> game_rows.At = game_rows.At { row: game_rows.after(b.doc, j.row) }
+
+fn _map_made[T: real.Real](r: map_request.Rules[T], preset, symmetry: str, seed: u64, players: int) -> str! {
+	let map = _behind(r.b, r.rules)
+	let params = _behind(r.b, map)
+	return game_data.write(map_maker.make(r, map, map_request.Request { preset, symmetry, seed, players, params }, _behind(r.b, params))?)
+}
+
+fn _map_applied[T: real.Real](r: map_request.Rules[T], seed: u64, players: int) -> str! {
+	let out = map_maker.apply(r, _behind(r.b, r.rules), seed, players)?
+	return out.kind==game_data.NOTHING ? "" : game_data.write(out)
+}
+
+fn _unheard(what, row: int, key, value: str) {}
+
+fn _map_book(texts: [u8], spots: [game_data.TextSpot]) -> rules_doc.Book[real.Fix] {
+	return rules_doc.open(texts, spots, real.Fix { raw: 0 }, false, _unheard)
+}
+
+@export(nemi_fdg_map_presets) fn map_presets(texts: [u8], spots: [game_data.TextSpot]) -> str {
+	return game_data.write(map_request.preset_list(_map_book(texts, spots), game_rows.At { row: 0 }))
+}
+@export(nemi_fdg_map_preset) fn map_preset(texts: [u8], spots: [game_data.TextSpot], name: str) -> str! {
+	let b = _map_book(texts, spots)
+	return map_request.as_is(b, map_request.preset(b, game_rows.At { row: 0 }, name)?).text
+}
+// preset, symmetry; the seed; players; the row of the settings, or -1 for none
+@export(nemi_fdg_map_request) fn map_requested(texts: [u8], spots: [game_data.TextSpot], match_seed: u64, players: int, numbers: [long]) -> [str]! {
+	let r = map_request.request(_map_book(texts, spots), game_rows.At { row: 0 }, match_seed, players)?
+	numbers[0] = unchecked(long(r.seed))
+	numbers[1] = r.players
+	return [r.preset, r.symmetry]
+}
+// `read` gives a file of the game with a space before it, or nothing.
+@export(nemi_fdg_map_prepared) fn map_prepared(texts: [u8], spots: [game_data.TextSpot], read: fn(str) -> str) -> str! {
+	let out = map_request.prepare(_map_book(texts, spots), game_rows.At { row: 0 }, read)?
+	return out.kind==game_data.NOTHING ? "" : game_data.write(out)
+}
+@export(nemi_fdg_map_symmetry) fn map_symmetry(name: str, players, wide, high: int) -> int! = map_build.symmetry(name, players, wide, high)?
+@export(nemi_fdg_map_generate) fn map_generate(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), facts: map_request.MapFacts, things: [map_request.MapThing],
+	names, resources: [str], fields: [bool], tags: [str], letters: [u8], ask: fn(int, long, long, long, long) -> long, start: fn(str) -> str,
+	preset, symmetry: str, seed: u64, players: int
+) -> str! = _map_made(_map_rules(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), facts, things, names, resources, fields, tags, letters, ask, start), preset, symmetry, seed, players)?
+@export(nemi_fdg_map_apply) fn map_apply(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), facts: map_request.MapFacts, things: [map_request.MapThing],
+	names, resources: [str], fields: [bool], tags: [str], letters: [u8], ask: fn(int, long, long, long, long) -> long, start: fn(str) -> str,
+	seed: u64, players: int
+) -> str! = _map_applied(_map_rules(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), facts, things, names, resources, fields, tags, letters, ask, start), seed, players)?
+@export(nemi_fdg_map_generate_float) fn map_generate_float(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), facts: map_request.MapFacts, things: [map_request.MapThing],
+	names, resources: [str], fields: [bool], tags: [str], letters: [u8], ask: fn(int, long, long, long, long) -> long, start: fn(str) -> str,
+	preset, symmetry: str, seed: u64, players: int
+) -> str! = _map_made(_map_rules(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), facts, things, names, resources, fields, tags, letters, ask, start), preset, symmetry, seed, players)?
+@export(nemi_fdg_map_apply_float) fn map_apply_float(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), facts: map_request.MapFacts, things: [map_request.MapThing],
+	names, resources: [str], fields: [bool], tags: [str], letters: [u8], ask: fn(int, long, long, long, long) -> long, start: fn(str) -> str,
+	seed: u64, players: int
+) -> str! = _map_applied(_map_rules(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), facts, things, names, resources, fields, tags, letters, ask, start), seed, players)?

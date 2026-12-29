@@ -1,0 +1,375 @@
+// The workshop of digital people (engine/character/vivid/HumanCreatorWorkbench.h): what its window shows, the files of what somebody changed
+// by hand (weights of the skin, joints, shapes, ways of the face) and lists of changes that a tool sends.
+use face_mix
+use face_shapes
+use game_data as data
+use game_rows as doc
+use json_out as put
+use real
+use rules_doc as rules
+
+const _MOST_LETTERS = 128
+const _MOST_WEIGHTS = 65536
+const _MOST_JOINTS = 128
+const _MOST_WAYS = 256
+const _MOST_VERTEX: long = 4294967295
+
+// ---- what the window shows ----
+
+// `kind` is "number" with its limits, or what else stands there.
+struct _Field {
+	key, label, kind: str
+	low, high, step: f64
+}
+
+struct _Section {
+	id, title, hint: str
+	fields: [_Field]
+}
+
+fn _range(key, label: str, low, high, step: f64) -> _Field = _Field { key, label, kind: "number", low, high, step }
+
+fn _share(key, label: str) -> _Field = _range(key, label, 0.0, 1.0, 0.01)
+
+fn _other(key, label, kind: str) -> _Field = _Field { key, label, kind, low: 0.0, high: 0.0, step: 0.0 }
+
+fn _sections() -> [_Section] {
+	let shape = [_range("anatomy.heightMeters", "Height (m)", 0.8, 2.6, 0.01)]
+	for k in ["headScale", "headWidth", "jawWidth", "jawLength", "eyeScale", "earScale"] { push(shape, _range("anatomy."+k, k, 0.5, 1.8, 0.01)) }
+	for k in ["cheekFullness", "noseLength", "noseWidth", "eyeSpacing", "browHeight", "mouthWidth", "lipFullness", "neckLength", "shoulderWidth", "bodyBuild"] {
+		push(shape, _share("anatomy."+k, k))
+	}
+	let face: [_Field] = []
+	for i in 0..face_mix.CHANNELS { push(face, _share("expressionRest."+str(i), face_mix.name(i))) }
+	let bones = map(["rootBone", "headBone", "jawBone", "leftEyeBone", "rightEyeBone"], k => _other("rig."+k, k, "bone"))
+	push(bones, _other("rig.optionalBones", "Optional bones", "bones"))
+	return [
+		_Section { id: "identity", title: "Identity", hint: "Recipe id, display name and procedural seed", fields: [
+			_other("id", "Id", "string"),
+			_other("displayName", "Display name", "string"),
+			_other("seed", "Seed", "integer")
+			] },
+		_Section { id: "skin", title: "Skin / skin scattering", hint: "Melanin/hemoglobin pigment, subsurface scattering and micro surface", fields: [
+			_other("skin.melaninColor", "Melanin colour", "color"),
+			_share("skin.melanin", "Melanin"),
+			_share("skin.hemoglobin", "Hemoglobin"),
+			_range("skin.scatteringMm", "Scattering (mm)", 0.01, 6.0, 0.01),
+			_range("skin.roughness", "Roughness", 0.02, 1.0, 0.01),
+			_share("skin.oiliness", "Oiliness"),
+			_range("skin.poreScale", "Pore scale", 0.0, 2.0, 0.01),
+			_share("skin.wrinkleStrength", "Wrinkles"),
+			_share("skin.wetness", "Wetness")
+			] },
+		_Section { id: "eyes", title: "Eyes / iris / cornea", hint: "Layered eye: iris, pupil, corneal IOR and tear film", fields: [
+			_other("eyes.irisColor", "Iris colour", "color"),
+			_range("eyes.irisRadius", "Iris radius", 0.15, 0.75, 0.01),
+			_range("eyes.pupil", "Pupil", 0.05, 0.95, 0.01),
+			_range("eyes.corneaIor", "Cornea IOR", 1.25, 1.45, 0.001),
+			_share("eyes.limbus", "Limbus"),
+			_share("eyes.scleraRedness", "Sclera redness"),
+			_share("eyes.tearFilm", "Tear film"),
+			_range("eyes.gazeLimitDegrees", "Gaze limit (deg)", 0.0, 60.0, 1.0)
+			] },
+		_Section { id: "groom", title: "Hair / groom", hint: "Deterministic scalp guides and cards; guides x segments <= 262144", fields: [
+			_other("groom.color", "Hair colour", "color"),
+			_range("groom.guideCount", "Guides", 4.0, 8192.0, 1.0),
+			_range("groom.segments", "Segments", 2.0, 32.0, 1.0),
+			_range("groom.lengthMeters", "Length (m)", 0.0, 2.0, 0.01),
+			_share("groom.density", "Density"),
+			_share("groom.curl", "Curl"),
+			_share("groom.clump", "Clump"),
+			_share("groom.melanin", "Melanin"),
+			_range("groom.roughness", "Roughness", 0.05, 1.0, 0.01),
+			_share("groom.stiffness", "Stiffness"),
+			_share("groom.damping", "Damping"),
+			_range("groom.gravity", "Gravity", 0.0, 3.0, 0.01),
+			_range("groom.wind", "Wind", 0.0, 3.0, 0.01)
+			] },
+		_Section { id: "anatomy", title: "Face and body proportions", hint: "Head, face and upper body shape", fields: shape },
+		_Section { id: "expression", title: "Facial morph / 52 semantic channels", hint: "ARKit-order rest weights 0..1, baked into the preview through the shape routes", fields: face },
+		_Section { id: "routes", title: "Facial morph bindings", hint: "ARKit channel -> morph target routes; gain 0..4 (studio.humanCreatorRoute)", fields: [] },
+		_Section { id: "rig", title: "Rig / imported bone names", hint: "Named bones the DNA drives; must exist in an imported rig", fields: bones },
+		_Section { id: "rigCorrections", title: "Rig correction authoring", hint: "Presentation-only per-node translation overlay, |offset| <= 1 (studio.humanCreatorRig)", fields: [] },
+		_Section { id: "skinWeights", title: "Skin weight authoring", hint: "Set one model-relative vertex's weight to a named bone (studio.humanCreatorSkin)", fields: [] }
+	]
+}
+
+fn schema() -> [int] {
+	let o = put.new_out()
+	let all = _sections()
+	put.list(o, len(all))
+	for s in all {
+		put.object(o, 4)
+		put.word_at(o, "id", s.id)
+		put.word_at(o, "title", s.title)
+		put.word_at(o, "hint", s.hint)
+		put.name(o, "fields")
+		put.list(o, len(s.fields))
+		for f in s.fields {
+			let ranged = f.kind=="number"
+			put.object(o, ranged ? 6 : 3)
+			put.word_at(o, "key", f.key)
+			put.word_at(o, "label", f.label)
+			put.word_at(o, "kind", f.kind)
+			if !ranged { continue }
+			put.name(o, "min")
+			put.decimal(o, f.low, 6)
+			put.name(o, "max")
+			put.decimal(o, f.high, 6)
+			put.name(o, "step")
+			put.decimal(o, f.step, 6)
+		}
+	}
+	return o.rows
+}
+
+fn has_field(key: str) -> bool {
+	for s in _sections() { for f in s.fields { if f.key==key { return true } } }
+	return false
+}
+
+// ---- names ----
+
+// Of a joint or a shape: some letters in one line.
+fn good_name(s: str) -> bool {
+	if len(s)==0||len(s)>_MOST_LETTERS { return false }
+	for c in s { if c==10||c==13 { return false } }
+	return true
+}
+
+// Of a saved person, which is the name of its file.
+fn good_file(s: str) -> bool {
+	if len(s)==0||len(s)>64 { return false }
+	for c in s { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return true
+}
+
+// A share of a joint in the skin.
+fn good_weight(joint: str, share: f32) -> bool = good_name(joint)&&share>=0.0&&share<=1.0
+
+// How far a joint is moved by hand, in metres.
+fn good_move(joint: str, x, y, z: f32) -> bool = good_name(joint)&&abs(x)<=1.0&&abs(y)<=1.0&&abs(z)<=1.0
+
+// A way from a channel of the face to a shape: 0, 1 if it is too strong, 2 if the name cannot be.
+fn way_fault(shape: str, gain: f64) -> int {
+	if !(gain>=0.0&&gain<=4.0) { return 1 }
+	return good_name(shape) ? 0 : 2
+}
+
+// ---- what was changed by hand ----
+
+fn _version(b: rules.Book[real.Fix], j: doc.At) -> long! = rules.as_whole(b, rules.at(b, j, "version"), -1)?
+
+// `add` gets the vertex, the joint and its share.
+fn read_weights(b: rules.Book[real.Fix], add: fn(long, str, f32)) -> ! {
+	let j = doc.At { row: 0 }
+	let edits = rules.at(b, j, "edits")
+	if !rules.is_object(b, j)||_version(b, j)?!=1||!rules.is_list(b, edits)||rules.size(b, edits)>_MOST_WEIGHTS {
+		fail("VIVID skin weights: invalid authoring schema")
+	}
+	let known: {long: bool} = {}
+	for e in rules.items(b, edits) {
+		let vertex = rules.at(b, e, "vertex")
+		let joint = rules.at(b, e, "joint")
+		let weight = rules.at(b, e, "weight")
+		if !rules.is_object(b, e)||!rules.is_number(b, vertex)||!rules.is_text(b, joint)||!rules.is_number(b, weight) { fail("VIVID skin weights: malformed edit") }
+		let id = rules.as_whole(b, vertex, -1)?
+		if id<0||id>_MOST_VERTEX||has(known, id) { fail("VIVID skin weights: invalid or repeated edit") }
+		known[id] = true
+		let name = rules.as_text(b, joint, "")
+		let share = f32(doc.number(b.doc, weight))
+		if !good_weight(name, share) { fail("VIVID skin weights: invalid joint/weight") }
+		add(id, name, share)
+	}
+}
+
+fn write_weights(vertices: [long], joints: [str], shares: [f32]) -> [int] {
+	let o = put.new_out()
+	put.object(o, 2)
+	put.whole_at(o, "version", 1)
+	put.name(o, "edits")
+	put.list(o, len(vertices))
+	for i in 0..len(vertices) {
+		put.object(o, 3)
+		put.whole_at(o, "vertex", vertices[i])
+		put.word_at(o, "joint", joints[i])
+		put.name(o, "weight")
+		put.short(o, shares[i], 9)
+	}
+	return o.rows
+}
+
+// `add` gets a joint and how far it moves; those that stay where they are do not count.
+fn read_joints(b: rules.Book[real.Fix], add: fn(str, f32, f32, f32)) -> ! {
+	let j = doc.At { row: 0 }
+	let all = rules.at(b, j, "offsets")
+	if !rules.is_object(b, j)||_version(b, j)?!=1||!rules.is_list(b, all)||rules.size(b, all)>_MOST_JOINTS { fail("VIVID rig correction: invalid version/offsets") }
+	let known: {str: bool} = {}
+	for e in rules.items(b, all) {
+		let node = rules.at(b, e, "node")
+		let by = rules.at(b, e, "translation")
+		if !rules.is_object(b, e)||!rules.is_text(b, node)||!rules.is_list(b, by)||rules.size(b, by)!=3 { fail("VIVID rig correction: malformed entry") }
+		let n: [f32] = []
+		for v in rules.items(b, by) {
+			if !rules.is_number(b, v) { fail("VIVID rig correction: nonnumeric offset") }
+			push(n, f32(doc.number(b.doc, v)))
+		}
+		let name = rules.as_text(b, node, "")
+		if has(known, name)||!good_move(name, n[0], n[1], n[2]) { fail("VIVID rig correction: duplicate or invalid node") }
+		if n[0]==0.0&&n[1]==0.0&&n[2]==0.0 { continue }
+		known[name] = true
+		add(name, n[0], n[1], n[2])
+	}
+}
+
+fn _three(o: put.Out, key: str, x, y, z: f32) {
+	put.name(o, key)
+	put.list(o, 3)
+	put.short(o, x, 7)
+	put.short(o, y, 7)
+	put.short(o, z, 7)
+}
+
+fn write_joints(names: [str], by: [f32]) -> [int] {
+	let o = put.new_out()
+	put.object(o, 2)
+	put.whole_at(o, "version", 1)
+	put.name(o, "offsets")
+	put.list(o, len(names))
+	for i in 0..len(names) {
+		put.object(o, 2)
+		put.word_at(o, "node", names[i])
+		_three(o, "translation", by[3*i], by[3*i+1], by[3*i+2])
+	}
+	return o.rows
+}
+
+// Shapes of a face: `counts[i]` rows belong to `names[i]`.
+fn write_shapes(vertices: long, names: [str], counts: [int], rows: [face_shapes.ShapeDelta]) -> [int]! {
+	for r in rows { if long(r.vertex)&_MOST_VERTEX>=vertices { fail("VIVID morph export: generated LOD vertex cannot be authored") } }
+	let o = put.new_out()
+	put.object(o, 3)
+	put.whole_at(o, "version", 1)
+	put.whole_at(o, "vertices", vertices)
+	put.name(o, "targets")
+	put.list(o, len(names))
+	var at = 0
+	for i in 0..len(names) {
+		put.object(o, 2)
+		put.word_at(o, "name", names[i])
+		put.name(o, "deltas")
+		put.list(o, counts[i])
+		for k in at..at+counts[i] {
+			let r = rows[k]
+			put.object(o, 4)
+			put.whole_at(o, "vertex", r.vertex)
+			_three(o, "position", r.px, r.py, r.pz)
+			_three(o, "normal", r.nx, r.ny, r.nz)
+			_three(o, "tangent", r.tx, r.ty, r.tz)
+		}
+		at += counts[i]
+	}
+	return o.rows
+}
+
+// ---- ways from channels of the face to its shapes ----
+
+// `add` gets the channel, the shape and how strong it is; false if there is no such channel.
+fn read_ways(b: rules.Book[real.Fix], add: fn(str, str, f32) -> bool) -> ! {
+	let j = doc.At { row: 0 }
+	if !rules.is_list(b, j)||rules.size(b, j)>_MOST_WAYS { fail("Invalid routes") }
+	for e in rules.items(b, j) {
+		let gain = rules.at(b, e, "gain")
+		let strong = rules.is_number(b, gain) ? doc.number(b.doc, gain) : -1.0
+		let channel = rules.at(b, e, "channel")
+		let shape = rules.at(b, e, "target")
+		if !rules.is_text(b, channel)||!rules.is_text(b, shape)||way_fault(rules.as_text(b, shape, ""), strong)!=0 { fail("Invalid facial route") }
+		if !add(rules.as_text(b, channel, ""), rules.as_text(b, shape, ""), f32(strong)) { fail("Invalid facial route") }
+	}
+}
+
+fn write_ways(channels, shapes: [str], gains: [f32]) -> [int] {
+	let o = put.new_out()
+	put.list(o, len(channels))
+	for i in 0..len(channels) {
+		put.object(o, 3)
+		put.word_at(o, "channel", channels[i])
+		put.word_at(o, "target", shapes[i])
+		put.name(o, "gain")
+		put.short(o, gains[i], 6)
+	}
+	return o.rows
+}
+
+// ---- a list of changes ----
+
+// What `change` is asked to do with (a, b, x, y, z).
+const PRESET = 0 // a: its name
+const SET = 1 // a: the field, x: the row of the value
+const NO_WAYS = 2
+const WAY = 3 // a: channel, b: shape, x: which, y: how strong
+const JOINT = 4 // a: joint, by x, y, z
+const WEIGHT = 5 // a: joint, x: vertex, y: share
+const NO_WEIGHT = 6 // x: vertex
+
+// Does the changes of a document in order; how many. It stops with an error at the first that `change` refuses.
+fn apply(b: rules.Book[real.Fix], change: fn(int, str, str, f64, f64, f64) -> bool) -> int! {
+	let j = doc.At { row: 0 }
+	if !rules.is_object(b, j) { fail("human edit must be an object") }
+	var done = 0
+	if rules.has(b, j, "preset") {
+		if !change(PRESET, rules.text(b, j, "preset", ""), "", 0.0, 0.0, 0.0) { fail("preset") }
+		done += 1
+	}
+	if rules.has(b, j, "set") {
+		let all = rules.at(b, j, "set")
+		if !rules.is_object(b, all) { fail("'set' must be an object of {key: value}") }
+		for m in rules.members(b, all) {
+			if !change(SET, m.name, "", f64(m.value.row), 0.0, 0.0) { fail("set "+m.name) }
+			done += 1
+		}
+	}
+	if rules.has(b, j, "routes") { // all ways at once
+		let ways = rules.at(b, j, "routes")
+		if !rules.is_list(b, ways)||rules.size(b, ways)>_MOST_WAYS { fail("'routes' must be an array (max 256)") }
+		change(NO_WAYS, "", "", 0.0, 0.0, 0.0)
+		let list = rules.items(b, ways)
+		for i in 0..len(list) {
+			let gain = rules.at(b, list[i], "gain")
+			let strong = rules.is_number(b, gain) ? doc.number(b.doc, gain) : 1.0
+			if !change(WAY, rules.text(b, list[i], "channel", ""), rules.text(b, list[i], "target", ""), f64(i), strong, 0.0) { fail("route "+str(i)) }
+		}
+		done += 1
+	}
+	if rules.has(b, j, "rig") {
+		let all = rules.at(b, j, "rig")
+		if !rules.is_list(b, all) { fail("'rig' must be an array of {node, translation:[x,y,z]}") }
+		for e in rules.items(b, all) {
+			let by = rules.at(b, e, "translation")
+			let n: [f64] = []
+			if rules.is_list(b, by) { for v in rules.items(b, by) { if rules.is_number(b, v) { push(n, doc.number(b.doc, v)) } } }
+			if len(n)!=3||rules.size(b, by)!=3 { fail("rig translation must be [x,y,z]") }
+			let name = rules.text(b, e, "node", "")
+			if !change(JOINT, name, "", n[0], n[1], n[2]) { fail("rig "+name) }
+			done += 1
+		}
+	}
+	if rules.has(b, j, "skin") {
+		let all = rules.at(b, j, "skin")
+		if !rules.is_list(b, all) { fail("'skin' must be an array of {vertex, joint, weight} or {vertex, erase:true}") }
+		for e in rules.items(b, all) {
+			let v = rules.at(b, e, "vertex")
+			let vertex = doc.number(b.doc, v)
+			if !rules.is_number(b, v)||vertex<0.0||vertex>4294967295.0||vertex!=f64(rules.as_whole(b, v, 0)?) { fail("skin vertex must be a non-negative integer") }
+			if rules.flag(b, e, "erase", false) {
+				if !change(NO_WEIGHT, "", "", vertex, 0.0, 0.0) { fail("no skin edit on vertex "+str(long(vertex))) }
+			} else {
+				let weight = rules.at(b, e, "weight")
+				let share = rules.is_number(b, weight) ? doc.number(b.doc, weight) : -1.0
+				if !change(WEIGHT, rules.text(b, e, "joint", ""), "", vertex, share, 0.0) { fail("skin vertex "+str(long(vertex))) }
+			}
+			done += 1
+		}
+	}
+	return done
+}

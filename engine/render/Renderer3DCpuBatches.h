@@ -4,7 +4,7 @@
 #include "AutoCpuBatchPolicy.h"
 #include "CpuMdiAdaptivePolicy.h"
 #include "ModelRenderStats.h"
-#include "StaticCrossModelBatchPolicy.h"
+#include "DrawOrder.h"
 #include "../gfx/Gfx.h"
 #include <array>
 #include <cstdint>
@@ -156,9 +156,7 @@ private:
     uint64_t cpuMdiAdaptiveScope_ = 0; // default namespace, not an Entity ID
     bool mdiLayoutCacheEnabled_ = true;
     bool mdiGeometrySortRequested_ = false;
-    // Per-renderer reusable hash directory, group storage and item mode map.
-    // All records are invalidated at each independent render pass.
-    StaticCrossModelPreflightWorkspace staticCrossPreflight_;
+    DrawOrder drawOrder_;   // of the pass that is drawn now
     bool cpuMdiAdaptiveEnabled_ = false;
     double cpuMdiAdaptiveBudgetUs_ = 25.0;
     // Aggregate display-only diagnostics, not used to suppress any page.

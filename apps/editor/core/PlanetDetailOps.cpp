@@ -134,37 +134,4 @@ int planetDetailSculpt(Workspace& ws, const std::string& id, Sculpt op, float3 d
     return std::max(changed, 0);
 }
 
-// terrain_detail with `body`
-Json planetDetailOp(Workspace& ws, const Json& p) {
-    std::string err;
-    DocBody* b = planetBody(ws.map, p.getStr("body"), &err);
-    if (!b) throw std::runtime_error(err);
-    const std::string a = p.getStr("action", "info");
-    Json r = Json::object();
-    if (a == "create") {
-        ws.map.beginEdit();
-        b->detail.clear(); b->detailScale = 0;
-        ensurePlanetDetail(ws, *b, int(p.getInt("scale", 4)));
-        ws.map.touched();
-        ws.note({Change::Map, 0, 0, -1, -1, -1, "Планета " + b->id + ": детальный рельеф"});
-        r.set("summary", Json::string("Планета " + b->id + ": детальный рельеф x" + std::to_string(b->detailScale)));
-    } else if (a == "remove") {
-        ws.map.beginEdit();
-        b->detail.clear(); b->detailScale = 0; b->detailFile.clear();
-        ws.map.touched();
-        ws.note({Change::Map, 0, 0, -1, -1, -1, "Планета " + b->id + ": детальный рельеф удалён"});
-        r.set("summary", Json::string("Планета " + b->id + ": детальный рельеф удалён"));
-    } else if (a != "info") throw std::runtime_error("action must be info, create or remove");
-    r.set("ok", Json::fromBool(true));
-    r.set("body", Json::string(b->id));
-    r.set("scale", Json::number(int64_t(b->detailScale)));
-    if (b->detailScale > 0 && !b->detail.empty()) {
-        const auto [mn, mx] = std::minmax_element(b->detail.begin(), b->detail.end());
-        r.set("samples", Json::number(int64_t(b->detail.size())));
-        r.set("min", Json::number(double(*mn) / kU, 2)); r.set("max", Json::number(double(*mx) / kU, 2));
-    }
-    if (!r.has("summary")) r.set("summary", Json::string(b->detailScale > 0 ? "Детальный рельеф x" + std::to_string(b->detailScale) : "Нет детального рельефа (вид синтезирует при style smooth)"));
-    return r;
-}
-
 } // namespace nemi::editor

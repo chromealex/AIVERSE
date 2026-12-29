@@ -1,0 +1,398 @@
+// Maps that a game asks for with a seed: what is asked, ready sets of settings, and what all makers of maps read from the rules (map_build.fdg,
+// planet_build.fdg, city_build.fdg). docs/game-format.md "Map generation" has the settings.
+use game_data as data
+use game_rows as doc
+use map_ground
+use map_noise
+use map_shape
+use packet
+use real
+use rules_doc
+
+// Ready sets, with ' for ". "shape" says who makes the map; games add to these or replace them with "mapgen": {"presets": {...}} of their rules.
+const _PRESETS = @"{
+  'metropolis': {'title': 'Большой город: центр, кольца, пригород, холмы', 'hint': 'city: centre, rings, suburbs', 'params': {'shape': 'city', 'layout': 'organic', 'size': [384, 384], 'arterialSpacing': 26, 'blockWidth': 14, 'blockDepth': 12, 'downtown': 0.38, 'suburbs': 0.88, 'river': true, 'relief': 8, 'roundabouts': 0.2, 'parks': 0.15, 'parking': 0.08, 'trees': 0.18, 'props': 0.06, 'people': 0.04, 'cars': 0.22, 'treeBudget': 1500}},
+  'city':       {'title': 'Город', 'hint': 'city grid', 'params': {'shape': 'city', 'size': [96, 72], 'arterialSpacing': 26, 'blockWidth': 14, 'blockDepth': 12, 'river': true, 'roundabouts': 0.25, 'parks': 0.15, 'parking': 0.08, 'trees': 0.18, 'props': 0.06, 'people': 0.04, 'cars': 0.22}},
+  'continents': {'title': 'Континенты', 'hint': 'land and sea', 'params': {'shape': 'continents', 'size': [96, 96], 'water': 0.4, 'rivers': 0.5, 'levels': 1, 'connect': 'shallows', 'shallows': 0.6}},
+  'islands':    {'title': 'Архипелаг', 'hint': 'islands and shallows', 'params': {'shape': 'islands', 'size': [96, 96], 'water': 0.62, 'islands': 4, 'levels': 1, 'connect': 'shallows', 'shallows': 0.8}},
+  'highlands':  {'title': 'Нагорье', 'hint': 'relief, two levels', 'params': {'shape': 'highlands', 'size': [80, 80], 'water': 0.08, 'ridged': 0.7, 'levels': 2, 'peaks': 0.9, 'relief': 10}},
+  'canyons':    {'title': 'Каньоны', 'hint': 'ridged plateaus', 'params': {'shape': 'canyons', 'size': [80, 80], 'water': 0.0, 'ridged': 1.0, 'levels': 2, 'plateau': 0.6, 'peaks': 0.97, 'scale': 30}},
+  'classic':    {'title': 'Классика: суша, реки, лес', 'hint': 'land, rivers, forest', 'params': {'shape': 'classic', 'size': [64, 64], 'water': 0.1, 'rivers': 0.4, 'levels': 1, 'plateau': 0.3, 'trees': 1.0}},
+  'metal':      {'title': 'Металлическая карта: рельеф без воды', 'hint': 'heightfield, resources', 'params': {'shape': 'highlands', 'size': [72, 72], 'water': 0.0, 'ridged': 0.5, 'relief': 6, 'levels': 0, 'peaks': 1.0, 'rivers': 0, 'erosion': 4, 'thermal': 10, 'resources': 1.0, 'baseRadius': 12, 'nearRadius': 18}},
+  'caves':      {'title': 'Пещеры', 'hint': 'diggable rock', 'params': {'shape': 'caves', 'size': [48, 32], 'gold': 0.03, 'gems': 0.004, 'bedrock': 0.06, 'caverns': 0.06, 'baseRadius': 4}},
+  'lanes':      {'title': 'Линии', 'hint': 'three lanes between bases', 'params': {'shape': 'lanes', 'size': [32, 64], 'lanes': 3, 'laneWidth': 4, 'bend': 0.35, 'baseRadius': 5}},
+  'field':      {'title': 'Поле', 'hint': 'open field, one lane', 'params': {'shape': 'lanes', 'open': true, 'size': [44, 28], 'obstacles': 0.12, 'lanes': 1, 'laneWidth': 3, 'baseRadius': 3}},
+  'rocky':      {'title': 'Каменная планета', 'hint': 'planet', 'params': {'shape': 'planet', 'faceSize': 32, 'water': 0.25, 'relief': 8, 'ice': 0.12}},
+  'ocean':      {'title': 'Океанический мир', 'hint': 'planet', 'params': {'shape': 'planet', 'faceSize': 32, 'water': 0.7, 'relief': 6, 'ice': 0.1}},
+  'moon':       {'title': 'Луна', 'hint': 'planet', 'params': {'shape': 'planet', 'faceSize': 16, 'water': 0.0, 'relief': 3, 'craters': 10, 'ice': 0.0, 'baseRadius': 11}}
+}"
+
+// A type of the rules as the makers of maps see it.
+value struct MapThing {
+	tags: long // a bit for each name of a tag
+	amount: long // of its resource, 65536 is one
+	wide, high: int // cells of a building
+	resource: int // that is taken from it, or -1
+	field: int // the resource whose field it makes, or -1
+	garrison: int
+	worker: int // the first type that it makes and that is a worker, or -1
+	building, key: bool
+	below: bool // others are built on it
+	wanders: bool
+	yard: bool // needs free ground around
+	neutral: bool // a building that somebody can take or use
+	rock: bool // stands on rock only
+	orbit: bool
+}
+
+// Of the rules as a whole. Slopes are rise for each cell, 65536 is one.
+value struct MapFacts {
+	walk, build: long
+	walk_units, build_units: int // the same as a map of cells keeps them
+	plain, gold, gem: int // letters of ground to be dug, 0: none
+	levels, smooth: bool // cliffs, or heights that are walked on
+	kits: bool // a faction says what a player starts with
+	exact: bool
+}
+
+// What the makers of maps know. The host answers `ask` where the engine has to be asked (see each maker).
+struct Rules[T] {
+	b: rules_doc.Book[T]
+	rules: doc.At
+	facts: MapFacts
+	things: [MapThing]
+	names: [str] // of things
+	resources: [str]
+	fields: [bool] // which resources lie in fields
+	tags: [str]
+	letters: [u8] // of all ground to be dug
+	ask: fn(int, long, long, long, long) -> long
+	tell: fn(str) -> str // starts a match on a map; what is wrong with it, or nothing
+}
+
+// One map to be made.
+struct Making[T] {
+	r: Rules[T]
+	b: rules_doc.Book[T]
+	map: doc.At
+	template: doc.At // a map whose things say what to place
+	asked: doc.At // settings of the request
+	p: doc.At // all settings
+	preset, symmetry: str
+	request: u64 // the seed that was asked for
+	seed: u64
+	noise: int // the seed of noise, 32 bits
+	players: int
+	layers: [str] // names of the materials of the ground
+	warnings: [str]
+}
+
+struct Request {
+	preset, symmetry: str
+	seed: u64
+	players: int
+	params: doc.At
+}
+
+// The place of a text in a list, or -1.
+fn place_in(list: [str], s: str) -> int {
+	for i in 0..len(list) { if list[i]==s { return i } }
+	return -1
+}
+
+fn nowhere() -> doc.At = doc.At { row: -1 }
+
+// ---- documents ----
+
+// Adds a text of JSON to the document.
+fn add[T: real.Real](b: rules_doc.Book[T], json: str) -> doc.At {
+	let more = data.bytes_of(json)
+	let at = len(b.doc.text)
+	let row = len(b.doc.rows)
+	let empty: [data.TextSpot] = []
+	let new = doc.open(more)??doc.Doc { text: more, plain: more, rows: empty }
+	let end = len(new.rows)==0 ? 0 : doc.after(new, 0)
+	let text: [u8] = array(at+len(more), 0)
+	for i in 0..at { text[i] = b.doc.text[i] }
+	for i in 0..len(more) { text[at+i] = more[i] }
+	let rows = copy(b.doc.rows)
+	for i in 0..end {
+		let x = new.rows[i]
+		let tree = x.kind>=data.LIST&&x.kind<=data.OBJECT
+		push(rows, data.TextSpot { kind: x.kind, from: x.from+at, to: tree ? (x.to>0 ? x.to+row : 0) : x.to+at, count: x.count })
+	}
+	b.doc.text = text
+	b.doc.plain = text
+	b.doc.rows = rows
+	return end==0 ? nowhere() : doc.At { row: row }
+}
+
+// A part of the document as it stands there.
+fn as_is[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> data.Node = data.Node { kind: data.NUMBER, text: rules_doc.json(b, j), names: [], items: [] }
+
+fn raw(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+fn whole(n: long) -> data.Node = raw(str(n))
+fn truth(v: bool) -> data.Node = raw(v ? "true" : "false")
+
+// An object of the document with its members one by one.
+fn opened[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> data.Node {
+	let out = data.new_object()
+	for m in rules_doc.members(b, j) {
+		push(out.names, m.name)
+		push(out.items, as_is(b, m.value))
+	}
+	return out
+}
+
+// The shortest text of n/65536, five digits behind the point at most.
+fn decimal(n: long) -> str {
+	let a = n<0 ? unchecked(u64(-n)) : u64(n)
+	var before = a>>16
+	var rest = ((a&65535)*100000+32768)>>16
+	if rest>=100000 {
+		before += 1
+		rest -= 100000
+	}
+	if rest==0 { return (n<0&&before>0 ? "-" : "")+str(before) }
+	var behind = str(100000+rest)
+	var end = 6
+	while behind[end-1]=='0' { end-- }
+	return (n<0 ? "-" : "")+str(before)+"."+behind[1..end]
+}
+fn number(n: long) -> data.Node = raw(decimal(n))
+fn pair(x, y: long) -> data.Node = raw("["+decimal(x)+","+decimal(y)+"]")
+
+fn texts_node(list: [str]) -> data.Node {
+	let out = data.new_list()
+	for s in list { push(out.items, data.text_of(s)) }
+	return out
+}
+
+// Rows of letters.
+fn letters_node(cells: [u8], wide: int) -> data.Node {
+	let out = data.new_list()
+	for y in 0..len(cells)/wide { push(out.items, data.text_of(str(slice(cells, y*wide, (y+1)*wide)))) }
+	return out
+}
+
+fn numbers_node(list: [int]) -> data.Node = raw("["+join(map(list, n => str(n)), ",")+"]")
+
+// ---- settings ----
+
+fn setting[T: real.Real](m: Making[T], key: str) -> doc.At = rules_doc.at(m.b, m.p, key)
+
+// In steps of 1/65536.
+fn steps[T: real.Real](b: rules_doc.Book[T], j: doc.At, other: long) -> long! = rules_doc.is_number(b, j) ? real.steps(rules_doc.as_real(b, j, b.one)?) : other
+
+fn part[T: real.Real](m: Making[T], key: str, other: long) -> long! = long(rules_doc.int_of(steps(m.b, setting(m, key), other)?))
+fn share[T: real.Real](m: Making[T], key: str, other, low, high: long) -> long! = min(max(part(m, key, other)?, low), high)
+fn count[T: real.Real](m: Making[T], key: str, other: int) -> int! = rules_doc.int_of(rules_doc.as_whole(m.b, setting(m, key), long(other))?)
+fn few[T: real.Real](m: Making[T], key: str, other, low, high: int) -> int! = min(max(count(m, key, other)?, low), high)
+fn says[T: real.Real](m: Making[T], key: str, other: bool) -> bool = rules_doc.as_flag(m.b, setting(m, key), other)
+fn word[T: real.Real](m: Making[T], key, other: str) -> str = rules_doc.as_text(m.b, setting(m, key), other)
+fn warn[T: real.Real](m: Making[T], s: str) { push(m.warnings, s) }
+
+fn number_of[T: real.Real](b: rules_doc.Book[T], j: doc.At, key: str, other: int) -> int! = rules_doc.int_of(rules_doc.whole(b, j, key, long(other))?)
+
+// A place [x, y] or [x, height, y].
+fn place[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> map_ground.MapPlace! {
+	let y = rules_doc.size(b, j)>=3 ? 2 : 1
+	return map_ground.MapPlace { x: steps(b, rules_doc.item(b, j, 0), 0)?, y: steps(b, rules_doc.item(b, j, y), 0)? }
+}
+
+fn type_of[T: real.Real](r: Rules[T], name: str) -> int = place_in(r.names, name)
+
+// Sizes of a map: [wide, high].
+fn size_of[T: real.Real](b: rules_doc.Book[T], j: doc.At, wide, high: int) -> [int]! = [
+	rules_doc.int_of(rules_doc.as_whole(b, rules_doc.item(b, j, 0), long(wide))?), rules_doc.int_of(rules_doc.as_whole(b, rules_doc.item(b, j, 1), long(high))?)
+]
+
+// ---- ready sets ----
+
+fn _own_presets[T: real.Real](b: rules_doc.Book[T], rules: doc.At) -> doc.At = rules_doc.at(b, rules_doc.at(b, rules, "mapgen"), "presets")
+
+// All sets: those of the engine, then those of the game, which take the places of others with the same name at the end.
+fn preset_list[T: real.Real](b: rules_doc.Book[T], rules: doc.At) -> data.Node {
+	let engine = add(b, replace(_PRESETS, "'", "\""))
+	let names: [str] = []
+	let out = data.new_list()
+	for own in [false, true] {
+		for m in rules_doc.members(b, own ? _own_presets(b, rules) : engine) {
+			let i = place_in(names, m.name)
+			if i>=0 {
+				remove(names, i)
+				remove(out.items, i)
+			}
+			let e = data.new_object()
+			data.put(e, "id", data.text_of(m.name))
+			data.put(e, "title", data.text_of(rules_doc.text(b, m.value, "title", m.name)))
+			data.put(e, "hint", data.text_of(rules_doc.text(b, m.value, "hint", "")))
+			data.put(e, "source", data.text_of(own ? "game" : "engine"))
+			data.put(e, "params", as_is(b, rules_doc.at(b, m.value, "params")))
+			push(names, m.name)
+			push(out.items, e)
+		}
+	}
+	return out
+}
+
+// The settings of a set. One of a game can go on from one of the engine: "base".
+fn preset[T: real.Real](b: rules_doc.Book[T], rules: doc.At, name: str) -> doc.At! {
+	let engine = add(b, replace(_PRESETS, "'", "\""))
+	return _preset(b, rules, engine, name)?
+}
+
+fn _preset[T: real.Real](b: rules_doc.Book[T], rules, engine: doc.At, name: str) -> doc.At! {
+	let own = rules_doc.at(b, _own_presets(b, rules), name)
+	let ready = rules_doc.at(b, engine, name)
+	if !rules_doc.is_object(b, own)&&!rules_doc.is_object(b, ready) {
+		let list = preset_list(b, rules)
+		fail("generate: unknown preset '"+name+"' ("+join(map(list.items, e => data.text_in(e, "id", "")), ", ")+")")
+	}
+	var out = rules_doc.empty(b)
+	if rules_doc.is_object(b, own)&&rules_doc.has(b, own, "base") {
+		out = _preset(b, nowhere(), engine, rules_doc.text(b, own, "base", ""))?
+	} else if rules_doc.is_object(b, ready) {
+		out = rules_doc.with_all(b, out, rules_doc.at(b, ready, "params"))
+	}
+	return rules_doc.is_object(b, own) ? rules_doc.with_all(b, out, rules_doc.at(b, own, "params")) : out
+}
+
+// ---- requests ----
+
+// Seeds can be larger than the numbers of the simulation.
+fn whole_seed[T: real.Real](b: rules_doc.Book[T], j: doc.At, other: long) -> long! = rules_doc.as_whole(b, j, other)?
+
+// Block "generate". `match_seed` counts for the seed "match" and where there is none.
+fn request[T: real.Real](b: rules_doc.Book[T], j: doc.At, match_seed: u64, players: int) -> Request! {
+	if !rules_doc.is_object(b, j) { fail("generate: expected an object {\"preset\", \"seed\", \"players\", \"symmetry\", \"params\"}") }
+	let s = rules_doc.at(b, j, "seed")
+	var seed = match_seed
+	if rules_doc.is_text(b, s) {
+		if rules_doc.as_text(b, s, "")!="match" { fail("generate.seed: a number or \"match\"") }
+	} else if rules_doc.is_number(b, s) { seed = unchecked(u64(whole_seed(b, s, 1)?)) }
+	let count = number_of(b, j, "players", players)?
+	if count<1||count>8 { fail("generate.players: 1..8") }
+	let params = rules_doc.at(b, j, "params")
+	return Request {
+		preset: rules_doc.text(b, j, "preset", "continents"), symmetry: rules_doc.text(b, j, "symmetry", "auto"), seed, players: count,
+		params: rules_doc.is_object(b, params) ? params : rules_doc.empty(b)
+	}
+}
+
+// `salt` keeps the maps and the planets of one seed apart.
+fn making[T: real.Real](r: Rules[T], map: doc.At, q: Request, salt: u64) -> Making[T]! {
+	let p = rules_doc.with_all(r.b, preset(r.b, r.rules, q.preset)?, q.params)
+	let seed = map_shape.next(q.seed^salt)
+	let none_yet: [str] = []
+	return Making {
+		r, b: r.b, map, template: map, asked: q.params, p, preset: q.preset, symmetry: q.symmetry, request: q.seed, seed, noise: folded(seed), players: q.players,
+		layers: none_yet, warnings: []
+	}
+}
+
+// 64 bits as 32.
+fn folded(seed: u64) -> int = unchecked(int(seed^seed>>32))
+
+// Names of the materials: of the map, of the game's look, or else of the rules.
+fn find_layers[T: real.Real](m: Making[T], look: doc.At) {
+	let b = m.b
+	for x in rules_doc.items(b, rules_doc.at(b, rules_doc.at(b, m.map, "generate"), "layerIds")) { push(m.layers, rules_doc.as_text(b, x, "")) }
+	for x in rules_doc.items(b, rules_doc.at(b, look, "layers")) { push(m.layers, rules_doc.text(b, x, "id", "")) }
+	if len(m.layers)>0 { return }
+	for x in rules_doc.items(b, rules_doc.at(b, rules_doc.at(b, m.r.rules, "terrain"), "layers")) { push(m.layers, rules_doc.text(b, x, "id", "")) }
+}
+
+// The first of the names that is a material, or -1; `most`: only so many materials count.
+fn layer_of(layers, names: [str], most: int) -> int {
+	for name in names {
+		let i = place_in(layers, name)
+		if i>=0&&i<most { return i }
+	}
+	return -1
+}
+
+// The players of a finished map; `start` gives the place of each.
+fn players_node[T: real.Real](m: Making[T], start: fn(int) -> data.Node) -> data.Node {
+	let b = m.b
+	let old = rules_doc.at(b, m.map, "players")
+	let size = rules_doc.size(b, old)
+	let out = data.new_list()
+	for i in 0..m.players {
+		let e = i<size ? opened(b, rules_doc.item(b, old, i)) : data.new_object()
+		if !data.has_name(e, "name") { data.put(e, "name", data.text_of("Player "+str(i+1))) }
+		if !data.has_name(e, "team") { data.put(e, "team", whole(i+1)) }
+		data.put(e, "start", start(i))
+		push(out.items, e)
+	}
+	return out
+}
+
+// Members of the old map that its maker does not write.
+fn keep_others[T: real.Real](m: Making[T], out: data.Node, written: [str]) {
+	for x in rules_doc.members(m.b, m.map) { if !contains(written, x.name) { data.put(out, x.name, as_is(m.b, x.value)) } }
+}
+
+// The head of the report on the map.
+fn report[T: real.Real](m: Making[T]) -> data.Node {
+	let g = data.new_object()
+	data.put(g, "preset", data.text_of(m.preset))
+	data.put(g, "seed", whole(long(m.request&0x7fffffffffffffff)))
+	data.put(g, "players", whole(m.players))
+	return g
+}
+
+// ---- before a map is made ----
+
+let _PLAYER_NAMES: [str] = ["Синие", "Красные", "Зелёные", "Жёлтые", "Фиолетовые", "Оранжевые", "Бирюзовые", "Серые"]
+
+// Gives the map as many players as it asks for, and what the makers need of other files. `read` gives a file of the game with
+// a space before it, or nothing; NOTHING is given back if nothing changes.
+fn prepare[T: real.Real](b: rules_doc.Book[T], j: doc.At, read: fn(str) -> str) -> data.Node! {
+	let g = rules_doc.at(b, j, "generate")
+	if !rules_doc.is_object(b, g) { return data.nothing() } // planets with a block of their own get no materials: there is no place for them
+	let out = opened(b, j)
+	let block = opened(b, g)
+	let old = rules_doc.at(b, j, "players")
+	let count = number_of(b, g, "players", max(rules_doc.size(b, old), 2))?
+	if count<1||count>8 { fail("generate.players: 1..8") }
+	let players = map(rules_doc.items(b, old), x => as_is(b, x))
+	let first = rules_doc.item(b, old, 0)
+	while len(players)<count {
+		let n = len(players)
+		let e = data.new_object()
+		data.put(e, "name", data.text_of(_PLAYER_NAMES[n%8]))
+		data.put(e, "team", whole(n+1))
+		if rules_doc.has(b, first, "faction") {
+			let other = rules_doc.at(b, rules_doc.item(b, old, n%2), "faction")
+			data.put(e, "faction", rules_doc.size(b, old)>n%2 ? as_is(b, other) : raw("null"))
+		}
+		push(players, e)
+	}
+	data.put(out, "players", data.Node { kind: data.LIST, text: "", names: [], items: slice(players, 0, count) })
+	if rules_doc.has(b, g, "template")&&!rules_doc.has(b, g, "templateData") {
+		let file = rules_doc.text(b, g, "template", "")
+		let text = read(file)
+		if text=="" { fail("generate.template: cannot read '"+file+"'") }
+		match data.parse(text[1..]) {
+			ok(t) => data.put(block, "templateData", t)
+			err(e) => fail("generate.template '"+file+"': "+e)
+		}
+	}
+	if !rules_doc.has(b, g, "layerIds") {
+		let names: [str] = []
+		let text = read("game.json")
+		if text!="" {
+			if let game = data.parse(text[1..]) {
+				for x in data.member(data.member(game, "terrain"), "layers").items { push(names, data.text_in(x, "id", "")) }
+			}
+		}
+		data.put(block, "layerIds", texts_node(names))
+	}
+	data.put(out, "generate", block)
+	return out
+}
+
+test "numbers of a map" {
+	assert decimal(0)=="0"&&decimal(65536)=="1"&&decimal(-98304)=="-1.5"&&decimal(1)=="0.00002"&&decimal(-1)=="-0.00002"&&decimal(65535)=="0.99998"&&decimal(4096)=="0.0625"
+}

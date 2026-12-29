@@ -11,6 +11,7 @@
 #include "engine/render/GpuSceneDrawCommands.h"
 #include "engine/render/GpuIcbPolicy.h"
 #include "engine/render/StaticModelCachePolicy.h"
+#include "engine/render/DrawOrder.h"
 #include "engine/render/StaticCrossModelBatchPolicy.h"
 #include "engine/render/ModelLodTransition.h"
 #include "engine/render/EcsStaticModelRender.h"
@@ -378,60 +379,31 @@ static void verifyCutoutMipUploadPolicy() {
 }
 
 static void verifyIncrementalBatchingWorkspaceAndRhiCounters() {
-    // Stage 21-24: current-pass exact page/material grouping, epoch-safe
-    // membership, and deterministic bucket sorting of the admitted prefix.
-    StaticCrossModelPreflightWorkspace workspace;
-    workspace.beginPass(10);
-    const StaticCrossModelPreflightKey high{nullptr, 20u, 3u, 17u, 19u};
-    const StaticCrossModelPreflightKey low{nullptr, 10u, 3u, 17u, 19u};
-    const uint16_t highGroup = workspace.findOrCreate(high);
-    const uint16_t lowGroup = workspace.findOrCreate(low);
-    CHECK(highGroup != StaticCrossModelPreflightWorkspace::kInvalidGroup);
-    CHECK(lowGroup != StaticCrossModelPreflightWorkspace::kInvalidGroup);
-    CHECK(highGroup != lowGroup);
-    CHECK(workspace.findOrCreate(high) == highGroup);
-    Model first, second;
-    Primitive primitiveA, primitiveB;
-    auto& admitted = workspace.groups()[highGroup].group;
-    admitted.observe(&first, &primitiveA, 2);
-    admitted.observe(&second, &primitiveB, 2);
-    CHECK(admitted.opportunity(2, 16));
-    admitted.ready = true;
-    admitted.permitted = true;
-    auto& earlier = workspace.groups()[lowGroup].group;
-    earlier.ready = earlier.permitted = true;
-    for (uint32_t index = 1; index <= 4; ++index) {
-        workspace.rememberItem(index, index <= 2 ? highGroup : lowGroup);
-    }
-    workspace.activateModes(10);
-    for (uint32_t index = 1; index <= 4; ++index)
-        workspace.rememberMode(index, 1);
-    CHECK(workspace.modeOf(1) == 1);
-    CHECK(workspace.modeOf(5) == 0);
-    CHECK(workspace.prepareSortRanks() == 2);
-    CHECK(workspace.sortRankForPermittedItem(3) <
-          workspace.sortRankForPermittedItem(1));
-    std::vector<uint32_t> order{4, 1, 3, 2, 8};
-    CHECK(workspace.bucketizePermittedPrefix(
-        order, 4, [](uint32_t a, uint32_t b) { return a < b; }));
-    const std::vector<uint32_t> expected{3, 4, 1, 2, 8};
-    CHECK(order == expected);
-    // Invalid prefix does not corrupt the caller's ordering.
-    std::vector<uint32_t> invalid{5, 1, 2};
-    const auto unchanged = invalid;
-    CHECK(!workspace.bucketizePermittedPrefix(
-        invalid, 3, [](uint32_t a, uint32_t b) { return a < b; }));
-    CHECK(invalid == unchanged);
-    workspace.beginPass(10);
-    CHECK(workspace.groupForItem(1) ==
-          StaticCrossModelPreflightWorkspace::kInvalidGroup);
-    CHECK(workspace.modeOf(1) == 0);
-    workspace.activateModes(10);
-    CHECK(workspace.modeOf(1) == 0);
-    workspace.clearModes();
-    CHECK(workspace.modeOf(1) == 0);
-    workspace.release();
-    CHECK(workspace.retainedBytes() == 0);
+    // Groups of models of one page come first; the others keep the order of materials and shapes.
+    DrawOrder order;
+    auto& rows = order.begin(5);
+    const auto row = [&](uint64_t model, uint64_t shape, uint32_t material) {
+        DrawKey k;
+        k.page = 64, k.model = model, k.shape = shape, k.material = material;
+        k.vertices = 17, k.indices = 19, k.flags = 3, k.bits = DrawKey::Shared;
+        rows.push_back(k);
+    };
+    row(1, 5, 20), row(2, 6, 20), row(1, 7, 10), row(1, 8, 10), row(3, 5, 20);
+    std::vector<uint32_t> items{0, 2, 4, 6, 8};
+    const DrawOrder::Found found = order.findGroups(2, 16);
+    CHECK(found.groups == 2 && found.ready == 1 && !found.over);
+    CHECK(order.modeOf(0) == DrawOrder::Alone);
+    CHECK(order.setModes(items, 10) == 3);
+    CHECK(order.modeOf(2) == DrawOrder::Together && order.modeOf(4) == DrawOrder::Alone && order.modeOf(5) == DrawOrder::Alone);
+    order.arrange(items, {.shared = true});
+    CHECK((items == std::vector<uint32_t>{0, 8, 2, 4, 6}));
+    items = {0, 2, 4, 6, 8};
+    for (DrawGroup& group : order.groups()) group.allowed = false;
+    CHECK(order.setModes(items, 10) == 0 && order.modeOf(0) == DrawOrder::Repeated);
+    order.begin(0);
+    CHECK(order.modeOf(0) == DrawOrder::Alone && order.groups().empty());
+    order.release();
+    CHECK(order.retainedBytes() == 0);
 
     // Stage 28-29: counter differences are monotonic and retained-capacity
     // gauges are deliberately not added to per-pass transfer deltas.

@@ -1,0 +1,340 @@
+// Static scenery and the geometry of models, for agents and Studio: the file of the scene (geometry.json), how each object of it is drawn,
+// and what a model gives to clusters and STRATA. The host loads models, checks a scene and cooks it, see apps/editor/core/GeometryOps.cpp.
+use game_data as data
+use ops
+
+const _MOST_BUDGET = 1024.0 // MiB of vertices for one source
+let _CATALOG = @"{""surfaceProxy"":{""bake"":""geometry_proxy_bake: offline plane/box GLB with embedded material maps"","+
+	@"""bind"":""geometry_proxy_lod for RTS types; instance.proxy for static scenes"",""limits"":""distant rigid "+
+	@"opaque/masked PBR; sampled silhouette, no parallax; inspect oblique views""},"+
+	@"""policies"":{""shadowClusters"":""Opt-in rigid shadow detail using the light matrix and shadowErrorPixels; "+
+	@"masked casters stay fine. Never use camera occlusion for shadows."",""clusters"":""Large rigid opaque meshes: "+
+	@"spatial clusters with boundary-locked coarse indices and pixel-error selection. Instanced batches remain "+
+	@"whole."",""occlusion"":""Conservative current-frame CPU coverage, 64x36 cells, at most 8192 source triangles "+
+	@"per frame. No temporal GPU readback."",""occluder"":""Only real opaque source triangles; never windows, bounds, "+
+	@"transparent materials, animated or simplified HLOD proxies."",""hlod"":""Static decorative instances only. "+
+	@"Spatial hierarchy merges compatible materials and chooses a proxy by pixel extent and geometric error. Not "+
+	@"collision, entities, fog-of-war or destructible gameplay.""},""selection"":{""rtsCrowds"":""Keep instancing and "+
+	@"animation LOD; do not request clusters by default."",""largeStaticMeshes"":""Analyze triangle and material "+
+	@"counts, enable clusters if profiling helps."",""interiorsCities"":""Use a small number of simple opaque "+
+	@"occluders; test holes and camera changes."",""distantScenery"":""Put static decoration in geometry_scene_set "+
+	@"with HLOD enabled."",""mobileWeb"":""Start with policies off; compare frame time and memory on target "+
+	@"hardware.""},""limits"":{""sceneInstances"":4096,""sourceVertices"":2000000,""proxyVertices"":2000000},"+
+	@"""verification"":[""compare policy on/off"",""near/far and orthographic cameras"",""holes and near plane"","+
+	@"""shadows and reflections"",""CPU time and draw calls on target hardware""],""rtsScene"":""game.json "+
+	@"geometryScene; game-wide static scenery, flat maps only"",""fpsScene"":""map geometryScene; map-local scenery"","+
+	@"""limitations"":[""CPU preparation at scene load, no disk streaming"",""two cluster detail levels, not Nanite"","+
+	@"""HLOD transitions switch without cross-fade"",""static scenery is visible regardless of RTS fog-of-war""]}"
+
+let _LIMITS = @"{""ok"":true,""analysis"":""CPU import staging only"",""maxVertices"":250000,""maxIndices"":750000,""maxReadBytes"":67108864,"+
+	@"""changesRenderer"":false,""gpuVerified"":false,""documentation"":""docs/strata.md"",""skill"":""skills/visuals/nemi-strata/SKILL.md""}"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "geometry."+what, with)
+
+fn _one(key: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, key, value)
+	return out
+}
+
+fn _ok() -> data.Node = _one("ok", ops.truth(true))
+
+fn _nothing(x: data.Node) -> bool = x.kind==data.NOTHING
+
+// A switch that counts as `otherwise` where it is missing.
+fn _is_on(at: data.Node, key: str, otherwise: bool) -> bool {
+	let x = data.member(at, key)
+	return x.kind==data.TRUTH ? x.text=="true" : otherwise
+}
+
+fn _catalog(a: ops.Ask) -> data.Node! = ops.result(data.parse(_CATALOG)?)
+
+// ---- models
+
+fn _abilities(a: ops.Ask) -> data.Node! {
+	if let builder = ops.answer(a) {
+		let out = data.parse(_LIMITS)?
+		for key in ["builderAvailable", "cookOnSave", "meshletTables"] { data.put(out, key, builder) }
+		return ops.result(out)
+	}
+	return _ask("strata", data.nothing())
+}
+
+fn _staging(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) {
+		let out = ops.with_all(_ok(), found)
+		data.put(out, "note", data.text_of("CPU import analysis only. Certificates do not prove GPU pixel parity; bytes are auxiliary CPU "+
+			"index storage, not VRAM. Renderer settings unchanged."))
+		return ops.result(out)
+	}
+	return _ask("staging", data.text_of(ops.text_param(a, "model", "")))
+}
+
+fn _analyze(a: ops.Ask) -> data.Node! {
+	if let model = ops.answer(a) {
+		let context = ops.text_param(a, "context", "largeStatic")
+		let platform = ops.text_param(a, "platform", "desktop")
+		if context!="largeStatic"&&context!="crowd"&&context!="interior"&&context!="scenery" { fail("unknown geometry context") }
+		if platform!="desktop"&&platform!="mobile"&&platform!="web" { fail("unknown geometry platform") }
+		let triangles = ops.whole_of(data.member(model, "triangles"), 0)
+		let rigid = _is_on(model, "rigid", false)
+		let solid = rigid&&_is_on(model, "opaque", false)
+		let policy = _one("clusters", ops.truth(solid&&triangles>=4096&&context!="crowd"&&platform=="desktop"))
+		data.put(policy, "occlusion", ops.truth(rigid&&context=="interior"))
+		data.put(policy, "occluder", ops.truth(solid&&triangles<=1024&&context=="interior"))
+		data.put(policy, "errorPixels", data.number_of(platform=="desktop" ? 1 : 2))
+		let out = ops.with_all(_ok(), model)
+		data.put(out, "suggestedPolicy", policy)
+		data.put(out, "hlodCandidate", ops.truth(solid&&context=="scenery"))
+		data.put(out, "note", data.text_of("Heuristic recommendation, not a performance measurement. HLOD only for immutable decorative scenery."))
+		return ops.result(out)
+	}
+	return _ask("model", data.text_of(ops.text_param(a, "model", "")))
+}
+
+fn _set_policy(a: ops.Ask) -> data.Node! {
+	let kind = ops.text_param(a, "type", "")
+	let policy = data.member(a.params, "policy")
+	if _nothing(ops.answer(a)??data.nothing()) {
+		let with = _one("type", data.text_of(kind))
+		data.put(with, "policy", policy)
+		return _ask("policy", with)
+	}
+	// Names of types are no paths, they may have points in them: what is merged begins at the top.
+	let with = _one("path", data.text_of(""))
+	data.put(with, "value", _one("types", _one(kind, _one("view", _one("geometry", policy)))))
+	return ops.hand_over("call", "rules_merge", with)
+}
+
+// ---- the scene
+
+fn _check(a: ops.Ask) -> data.Node! {
+	if len(ops.answers(a))>0 { return ops.result(_ok()) }
+	return _ask("check", data.member(a.params, "scene"))
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	if let scene = ops.answer(a) {
+		let out = _ok()
+		data.put(out, "scene", scene)
+		return ops.result(out)
+	}
+	return _ask("scene", _one("file", data.text_of("geometry.json")))
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 {
+		let with = _one("file", data.text_of("geometry.json"))
+		data.put(with, "scene", data.member(a.params, "scene"))
+		data.put(with, "whole", ops.truth(true))
+		return _ask("save", with)
+	}
+	if data.member(a.around, "map.world").text!="true" {
+		if len(got)==1 { return ops.hand_over("ask", "operation", ops.setting("geometryScene", data.text_of("geometry.json"))) }
+		if data.has_name(got[1], "error") { return ops.result(got[1]) }
+	}
+	return ops.noted(ops.result(_ok()), "Geometry scene updated")
+}
+
+// The file of the scene: of the project, or of the open map where that has one of its own.
+fn _file(a: ops.Ask) -> str! {
+	let scope = ops.text_param(a, "scope", "project")
+	if scope!="project"&&scope!="document" { fail("Unknown geometry scope") }
+	let kind = data.text_in(a.around, "map.kind", "")
+	if scope=="document"&&kind=="planet" { return "" }
+	if scope=="document"&&kind=="scene" { return data.text_in(a.around, "map.geometryScene", "") }
+	return data.text_in(a.around, "manifest.geometryScene", "geometry.json")
+}
+
+fn _objects(a: ops.Ask) -> data.Node! {
+	let file = _file(a)?
+	let got = ops.answers(a)
+	if file!=""&&len(got)==0 {
+		let with = _one("file", data.text_of(file))
+		data.put(with, "optional", ops.truth(true))
+		return _ask("scene", with)
+	}
+	if file!=""&&len(got)==1 { return _ask("strata", data.nothing()) }
+	let out = _ok()
+	data.put(out, "file", data.text_of(file))
+	let own = ops.text_param(a, "scope", "")=="document"&&data.text_in(a.around, "map.kind", "")=="scene"
+	data.put(out, "source", data.text_of(own ? "map" : "project"))
+	let rows = data.new_list()
+	if file!=""&&!_nothing(got[0]) {
+		let settings = data.member(got[0], "strata")
+		let stream = data.member(settings, "streaming")
+		if got[1].text=="true" {
+			let streams = !_is_on(data.member(got[0], "hlod"), "enabled", false)&&_is_on(settings, "enabled", true)
+			data.put(out, "canStreamVertices", ops.truth(streams))
+		}
+		if _is_on(stream, "enabled", true)&&_is_on(stream, "diskPages", true)&&data.has_name(stream, "vertexBudgetMB") {
+			data.put(out, "vertexBudgetMB", data.member(stream, "vertexBudgetMB"))
+		}
+		for one in data.member(got[0], "instances").items {
+			let row = _one("id", data.member(one, "id"))
+			data.put(row, "model", data.member(one, "model"))
+			let how = data.member(one, "strata")
+			data.put(row, "mode", data.text_of(how.kind!=data.TRUTH ? "auto" : how.text=="true" ? "strata" : "lod"))
+			push(rows.items, row)
+		}
+	}
+	data.put(out, "instances", rows)
+	return ops.result(out)
+}
+
+fn _object_in(at: data.Node, key: str) -> data.Node = data.has_name(at, key) ? data.member(at, key) : data.new_object()
+
+// The scene with another budget of vertices for each source; 0 takes the budget out.
+fn _with_budget(a: ops.Ask, scene: data.Node, builder: bool) -> data.Node! {
+	if !builder { fail("STRATA editor support is unavailable") }
+	let budget = data.member(a.params, "vertexBudgetMB")
+	let size = budget.kind==data.NUMBER ? f64(budget.text) : -1.0
+	if ops.has_param(a, "id")||ops.has_param(a, "mode")||(size!=0.0&&!(size>=1.0&&size<=_MOST_BUDGET)) {
+		fail("Set a separate vertex budget of 1–1024 MiB or 0 to disable")
+	}
+	let settings = _object_in(scene, "strata")
+	if _is_on(data.member(scene, "hlod"), "enabled", false)||!_is_on(settings, "enabled", true) {
+		fail("Vertex streaming requires STRATA without HLOD")
+	}
+	var stream = _object_in(settings, "streaming")
+	if size==0.0 {
+		stream = data.without(stream, "vertexBudgetMB")
+	} else {
+		data.put(stream, "enabled", ops.truth(true))
+		data.put(stream, "diskPages", ops.truth(true))
+		data.put(stream, "vertexBudgetMB", budget)
+	}
+	data.put(settings, "streaming", stream)
+	data.put(scene, "strata", settings)
+	return scene
+}
+
+fn _with_mode(a: ops.Ask, scene: data.Node, file: str) -> data.Node! {
+	if !ops.has_param(a, "id") { fail("geometry_strata_set: missing instance id") }
+	let id = ops.text_param(a, "id", "")
+	let mode = ops.text_param(a, "mode", "")
+	if mode!="auto"&&mode!="strata"&&mode!="lod" { fail("geometry_strata_set: mode must be auto, strata or lod") }
+	var found = false
+	let all = data.new_list()
+	for one in data.member(scene, "instances").items {
+		if data.text_in(one, "id", "")!=id {
+			push(all.items, one)
+			continue
+		}
+		found = true
+		let next = data.without(one, "strata")
+		if mode!="auto" { data.put(next, "strata", ops.truth(mode=="strata")) }
+		push(all.items, next)
+	}
+	if !found { fail("geometry_strata_set: no instance '"+id+"' in "+file) }
+	data.put(scene, "instances", all)
+	return scene
+}
+
+fn _set_strata(a: ops.Ask) -> data.Node! {
+	let file = _file(a)?
+	if file=="" { fail("No static geometry file configured for this document") }
+	if ops.has_param(a, "expectedFile")&&ops.text_param(a, "expectedFile", "")!=file { fail("Static geometry file changed; reload the panel") }
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("scene", _one("file", data.text_of(file))) }
+	if len(got)==1 { return _ask("strata", data.nothing()) }
+	let budget = ops.has_param(a, "vertexBudgetMB")
+	if len(got)==2 {
+		let next = budget ? _with_budget(a, got[0], got[1].text=="true")? : _with_mode(a, got[0], file)?
+		let with = _one("file", data.text_of(file))
+		data.put(with, "scene", next)
+		return _ask("save", with)
+	}
+	let out = _ok()
+	data.put(out, "file", data.text_of(file))
+	let what = budget ? "STRATA vertex streaming budget" : "STRATA choice of "+ops.text_param(a, "id", "")+": "+ops.text_param(a, "mode", "")
+	return ops.noted(ops.result(out), what)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "strata_capabilities",
+			about: "Report compiled STRATA authoring support, analysis limits and verification boundaries; not live GPU status.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _abilities,
+		},
+		ops.Op {
+			name: "strata_model_analyze",
+			about: "Build bounded CPU STRATA staging from a project-relative model; report eligibility, seam certificates and "+
+				"auxiliary index bytes. Read-only; no GPU parity or performance claim.",
+			schema: @"{""properties"":{""model"":{""type"":""string"",""minLength"":1}},""required"":[""model""],"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: _staging,
+		},
+		ops.Op {
+			name: "geometry_catalog",
+			about: "Geometry optimization choices, eligibility and platform-independent budgets. Analyze assets before selecting "+
+				"policies.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _catalog,
+		},
+		ops.Op {
+			name: "geometry_analyze",
+			about: "Inspect a real model and report eligibility, cluster reduction and a suggested policy. Does not modify the game "+
+				"or claim measured GPU speedup.",
+			schema: @"{""properties"":{""model"":{""type"":""string""},""platform"":{""enum"":[""desktop"",""mobile"",""web""]},"+
+				@"""context"":{""enum"":[""largeStatic"",""crowd"",""interior"",""scenery""]}},""required"":[""model""]}",
+			needs: "",
+			run: _analyze,
+		},
+		ops.Op {
+			name: "geometry_policy_set",
+			about: "Validate and save a rules type's view.geometry policy. Existing LOD and instancing settings are preserved.",
+			schema: @"{""properties"":{""type"":{""type"":""string""},""policy"":{""type"":""object""}},""required"":[""type"","+
+				@"""policy""]}",
+			needs: "",
+			run: _set_policy,
+		},
+		ops.Op {
+			name: "geometry_scene_validate",
+			about: "Validate static scenery/HLOD schema without saving. Does not load assets or render.",
+			schema: @"{""properties"":{""scene"":{""type"":""object""}},""required"":[""scene""]}",
+			needs: "",
+			run: _check,
+		},
+		ops.Op {
+			name: "geometry_scene_get",
+			about: "Read the saved geometry.json static scenery manifest.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "geometry_scene_set",
+			about: "Validate and atomically save geometry.json. Grid maps: applies game-wide static scenery and rebuilds views. "+
+				"World-space maps: set map geometryScene=geometry.json separately. Never move gameplay entities into static "+
+				"scenery.",
+			schema: @"{""properties"":{""scene"":{""type"":""object""}},""required"":[""scene""]}",
+			needs: "map.world",
+			run: _set,
+		},
+		ops.Op {
+			name: "geometry_instances_list",
+			about: "List static scene objects and their configured rendering modes.",
+			schema: @"{""properties"":{""scope"":{""type"":""string"",""enum"":[""project"",""document""]}}}",
+			needs: "manifest.geometryScene map.kind map.geometryScene",
+			run: _objects,
+		},
+		ops.Op {
+			name: "geometry_strata_set",
+			about: "Set an object rendering mode or the per-model vertex streaming budget for the static scene.",
+			schema: @"{""properties"":{""scope"":{""type"":""string"",""enum"":[""project"",""document""]},"+
+				@"""expectedFile"":{""type"":""string""},""id"":{""type"":""string"",""description"":""instance id""},"+
+				@"""vertexBudgetMB"":{""type"":""number"",""minimum"":0,""maximum"":1024,""description"":""Scene-wide per-source "+
+				@"budget in MiB, 0 removes the override""},""mode"":{""type"":""string"",""enum"":[""auto"",""strata"",""lod""]}},"+
+				@"""oneOf"":[{""required"":[""id"",""mode""]},{""required"":[""vertexBudgetMB""]}]}",
+			needs: "manifest.geometryScene map.kind map.geometryScene",
+			run: _set_strata,
+		},
+	]
+}

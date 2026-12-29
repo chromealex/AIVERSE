@@ -1,0 +1,36 @@
+// Storms and fronts go on their way (engine/physis/PhysisStorm.h, PhysisClimate.h).
+use real
+
+@c value struct ClimateStorm {
+	x, y, z, drift_x, drift_y, drift_z: long
+	eye, rim, height, around, inwards, upwards, rain, pressure: long
+	start: u64
+	lasts: u32 // ticks; 0: for ever
+	kind: u8
+	clockwise, on: bool
+}
+
+@c value struct ClimateFront {
+	x, z, speed_x, speed_z, radius: long
+	warm, damp, pressure, wind_x, wind_z, rain: long
+}
+
+fn active(tick, start: u64, lasts: long) -> bool = tick>=start&&(lasts==0||tick-start<u64(lasts))
+
+fn storms[T: real.Real](list: [ClimateStorm], tick: u64, zero: T) {
+	for i in 0..len(list) {
+		if !list[i].on||!active(tick, list[i].start, list[i].lasts) { continue }
+		list[i].x = _sum(list[i].x, list[i].drift_x, zero)
+		list[i].y = _sum(list[i].y, list[i].drift_y, zero)
+		list[i].z = _sum(list[i].z, list[i].drift_z, zero)
+	}
+}
+
+fn fronts[T: real.Real](list: [ClimateFront], zero: T) {
+	for i in 0..len(list) {
+		list[i].x = _sum(list[i].x, list[i].speed_x, zero)
+		list[i].z = _sum(list[i].z, list[i].speed_z, zero)
+	}
+}
+
+fn _sum[T: real.Real](a, b: long, zero: T) -> long = real.bits(real.held(zero, a)+real.held(zero, b))

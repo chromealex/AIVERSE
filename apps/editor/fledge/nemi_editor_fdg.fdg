@@ -1,10 +1,22 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use asset_names
+use check_ops
+use game_documents
+use game_projects
+use gen_ops
 use map_ops
+use time_ops
+use liqua_ops
+use ground_ops
+use geometry_ops
+use proxy_ops
+use planet_ops
 use object_ops
+use studio_links
 use agent_runs as agent_journal
 use agent_settings as agents
+use agent_session
 use agent_work
 use app_icons
 use area_edit
@@ -50,13 +62,18 @@ use icon_art
 use icon_set
 use inspector_edits
 use process_drag
+use scan_cards
 use scene_marks
 use studio_forms
 use studio_inspector
+use studio_lamps
 use studio_layers
 use studio_map
+use studio_nature
+use studio_objects
 use studio_overlays
 use studio_preview
+use studio_runtime
 use studio_telemetry
 use studio_tools
 use studio_viewport
@@ -1558,6 +1575,17 @@ fn _ops(group: str) -> [ops.Op] {
 		"fields" => field_ops.table()
 		"roads" => road_ops.table()
 		"routes" => route_ops.table()
+		"documents" => game_documents.table()
+		"projects" => game_projects.table()
+		"links" => studio_links.table()
+		"generator" => gen_ops.table()
+		"planets" => planet_ops.table()
+		"checks" => check_ops.table()
+		"time" => time_ops.table()
+		"liqua" => liqua_ops.table()
+		"ground" => ground_ops.table()
+		"geometry" => geometry_ops.table()
+		"proxies" => proxy_ops.table()
 		"map" => map_ops.table()
 		"objects" => object_ops.table()
 		"tiles" => tile_ops.table()
@@ -1585,11 +1613,17 @@ fn _ops(group: str) -> [ops.Op] {
 		"scene_marks" => scene_marks.table()
 		"studio_forms" => studio_forms.table()
 		"studio_inspector" => studio_inspector.table()
+		"studio_lamps" => studio_lamps.table()
 		"studio_layers" => studio_layers.table()
 		"studio_map" => studio_map.table()
+		"studio_nature" => studio_nature.table()
+		"studio_objects" => studio_objects.table()
+		"scan_cards" => scan_cards.table()
 		"studio_overlays" => studio_overlays.table()
 		"studio_preview" => studio_preview.table()
+		"studio_runtime" => studio_runtime.table()
 		"studio_viewport" => studio_viewport.table()
+		"agent_session" => agent_session.table()
 		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()

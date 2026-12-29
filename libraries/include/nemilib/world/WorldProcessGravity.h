@@ -2,7 +2,7 @@
 // frame, and unit conversion; this adapter never creates gravity fields.
 #pragma once
 #include "engine/world/WorldProcessSurfaceFrame.h"
-#include "GranularEcs.h"
+#include "engine/world/GranularEcs.h"
 #include "engine/world/MorphEcs.h"
 #include "engine/physis/PhysisGravity.h"
 #include <optional>
@@ -50,54 +50,31 @@ inline std::optional<GravityAxis> granularGravityAxis(Vec3 local,
     if(y>=x)return local.y < Real{}?GravityAxis::Down:GravityAxis::Up;
     return local.x < Real{}?GravityAxis::Left:GravityAxis::Right;
 }
-// Reuse the canonical one-row settlement kernel. Remap the grid so its
-// positive row direction follows the selected axis, then map mass back.
+static_assert(int(GravityAxis::None)==int(granular::Way::None)&&int(GravityAxis::Down)==int(granular::Way::Down)&&
+              int(GravityAxis::Up)==int(granular::Way::Up)&&int(GravityAxis::Left)==int(granular::Way::Left)&&
+              int(GravityAxis::Right)==int(granular::Way::Right));
+inline std::optional<granular::Way> granularWay(Vec3 local){
+    const auto axis=granularGravityAxis(local);
+    if(!axis)return {};
+    return granular::Way(*axis);
+}
 // The original field's dimensions, obstacles and source coordinates stay
 // unchanged. This is directional 2D settlement, not continuous acceleration.
 inline bool settleWithGravity(granular::Field& field,uint32_t tick,Vec3 local){
-    if(!granular::valid(field))return false;
-    if(!field.enabled){field.sampledTick=tick;return true;}
-    const auto axis=granularGravityAxis(local);
-    if(!axis)return false;
-    if(*axis==GravityAxis::None){field.sampledTick=tick;return true;}
-    if(*axis==GravityAxis::Down)return granular::settle(field,tick);
-    const size_t w=field.width,h=field.height;
-    const bool horizontal=*axis==GravityAxis::Left||*axis==GravityAxis::Right;
-    granular::Field oriented;
-    oriented.width=horizontal?field.height:field.width;
-    oriented.height=horizontal?field.width:field.height;
-    oriented.capacity=field.capacity;
-    oriented.mass.resize(field.mass.size());
-    oriented.solid.resize(field.solid.size());
-    const auto map=[&](size_t u,size_t v){
-        switch(*axis){
-            case GravityAxis::Up:return (h-1-v)*w+u;
-            case GravityAxis::Left:return u*w+(w-1-v);
-            case GravityAxis::Right:return u*w+v;
-            default:return v*w+u;
-        }
-    };
-    for(size_t v=0;v<oriented.height;++v)for(size_t u=0;u<oriented.width;++u){
-        const auto i=v*oriented.width+u,j=map(u,v);
-        oriented.mass[i]=field.mass[j];oriented.solid[i]=field.solid[j];
-    }
-    if(!granular::settle(oriented,tick))return false;
-    for(size_t v=0;v<oriented.height;++v)for(size_t u=0;u<oriented.width;++u)
-        field.mass[map(u,v)]=oriented.mass[v*oriented.width+u];
-    field.sampledTick=tick;
-    return true;
+    if(!field.enabled)return granular::settle(field,tick);
+    const auto way=granularWay(local);
+    return way&&granular::settle(field,tick,nullptr,*way);
 }
 // Resolver: optional<Vec3>(const World&, Entity), in the field's local frame.
 // Unknown placement fails the entire staged tick without committing sources.
 template<class Resolver>
 inline bool advanceGranularWithGravity(World& world,uint32_t tick,
                                        const Resolver& resolver){
-    return granular::advanceWithSettler(world,tick,
-        [&](const World& read,Entity e,granular::Field& field,uint32_t now){
-            if(!field.enabled)return granular::settle(field,now);
-            const auto local=resolver(read,e);
-            return local&&settleWithGravity(field,now,*local);
-        });
+    return granular::advance(world,tick,[&](const World& read,Entity e)->std::optional<granular::Way>{
+        const auto local=resolver(read,e);
+        if(!local)return {};
+        return granularWay(*local);
+    });
 }
 // Register INSTEAD OF the legacy granular::install; never install both.
 template<class Resolver>

@@ -23,6 +23,7 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Landscapes: heights, climate, kinds of land, where plants stand; mountains; round planets | `lattice.fdg`, `land.fdg`, `mountains.fdg`, `globe.fdg` | C++ of `TerraWeave.h`, `TerraWeaveAlpine.h`, `TerraWeaveSphere.h`, a part of `TerraWeaveHeightmap.h` |
 | Forests and ground on the horizon | `horizon.fdg` | C++ of `TerraWeaveHorizon.h` |
 | Maps from a seed: noise, relief, rivers, cliffs, caves, lanes, symmetry, where players start; mines, trees and beasts on them, and what joins their parts | `map_noise.fdg`, `map_ground.fdg`, `map_shape.fdg`, `map_join.fdg`, `map_fill.fdg` | C++ of `engine/game/gen/GenNoise.cpp`, `GenField.cpp`, `GenDistance.h`, `GenTerrain.cpp`, `GenContent.cpp` |
+| A whole map from a request: ready sets, settings, symmetry, starts, fair ways, regions, the document that comes out; cities and worlds too | `map_request.fdg`, `map_build.fdg`, `city_build.fdg`, `planet_build.fdg`, `map_maker.fdg` | The rest of `engine/game/gen`; `MapGen.cpp` there answers what the makers ask about a grid or a started match |
 | Planets and moons of maps; a sphere of six squares | `planet_land.fdg`, `planet_fill.fdg`, `cube_sphere.fdg` | C++ of `GenPlanet.cpp` |
 | Cities of maps: streets, blocks, houses, parks, people and cars | `city_plan.fdg`, `city_fill.fdg` | C++ of `GenCity.cpp` |
 | Caves: how far a wall is, blocks of walls, an index of places, shafts to the ground, rays, room to stand | `cave_field.fdg`, `cave_mesh.fdg`, `cave_index.fdg` | C++ of `engine/world/TerraWeaveCaverns.h`, `...Mesh.h`, `...Entrances.h`, `...VolumeSnapshot.h`, `...SdfSpatialIndex.h`, `...Raycast.h`, a part of `...NavigationData.h` |
@@ -259,4 +260,4 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - A struct of rules is one list of numbers between C++ and Fledge: a new field goes into `rules_data.fdg`, `rules_packets.fdg` (there and back) and
   `engine/game/fledge/RulesFields.h`, in the same place of each.
 - Triggers and the environment (`rules_triggers.fdg`, `rules_environment.fdg`): 10,011 documents, whole and damaged, 0 differ from the C++.
-- Still in C++: `ProgressionData.cpp` (rules "progression"), `expandDesigns`, `effectiveModes`, `buildInitialField`.
+- Rules "progression" are in [clients](clients.md). Still in C++: `expandDesigns`, `effectiveModes`, `buildInitialField`.

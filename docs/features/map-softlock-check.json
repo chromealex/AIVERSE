@@ -3,8 +3,8 @@
   "id": "map-softlock-check",
   "owner": "agents",
   "changed_paths": [
-    "apps/editor/core/SoftlockOps.cpp",
-    "apps/editor/core/SoftlockOps.h",
+    "apps/editor/core/CheckOps.cpp",
+    "apps/editor/core/CheckOps.h",
     "demos/softlock/.gitattributes",
     "demos/softlock/README.md",
     "demos/softlock/Vault.cpp",
@@ -72,7 +72,7 @@
       "status": "pass",
       "note": "Operations map_softlock_check, with a test over MCP.",
       "evidence": [
-        "apps/editor/core/SoftlockOps.cpp",
+        "apps/editor/core/CheckOps.cpp",
         "tests/softlock_mcp.py"
       ]
     },

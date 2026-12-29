@@ -178,7 +178,7 @@ private:
     };
     struct Corpse { uint16_t type; uint8_t owner; render::float3 pos, facing; double start; };
     void loadLook(SpriteLook& L, const UnitType& t, const Json& s);
-    // engine/view/fledge/SpriteLay.cpp
+    // engine/view/game/fledge/SpriteLay.cpp
     SpriteView viewOf(const render::Camera& cam, render::float3 sun, render::ShadowQuality quality) const;
     void emit(const SpriteLook& L, render::float3 ground, render::float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool loopHold, float fade, const SpriteLook* sourceLook,float hp);
     bool preparingFrame_=false, frameTilesReplaced_=false, preparedGpuFrame_=false;

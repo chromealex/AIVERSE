@@ -1,17 +1,15 @@
 // MORPH: deterministic deformable constraint graph, not an alternative Box3D.
 // Quantized displacements are owned by ECS; render meshes/physics consume them.
+// In Fledge: engine/fledge/morph.fdg; the C++ side is engine/world/fledge/Processes.cpp (link nemi_fledge).
 #pragma once
 #include "engine/sim/Simulation.h"
-#include "engine/world/WorldProcesses.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <limits>
-#include <map>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace nemi::morph {
 using I=std::int64_t;
@@ -129,142 +127,10 @@ inline bool valid(const Force& f){
 // All calculations are staged. Writes to the native pools occur only on success.
 // Graph edges hold full Entity generations; a stale link never rejoins a new node.
 // A pure owner load resolver returns a staged continuous impulse in node
-// units per tick, or nullopt on invalid input. No ECS mutation from resolver.
-template<class LoadResolver>
-inline bool advanceWithLoad(World& world,std::uint32_t tick,const LoadResolver& load){
-    const World& read=world;
-    if(read.countExisting<Node>()>kMaxNodes||
-       read.countExisting<Spring>()>kMaxSprings||
-       read.countExisting<Force>()>kMaxForces||
-       read.countExisting<Impact>()>kMaxNodes)return false;
-    struct Item{Entity id;Node value;};
-    std::vector<Item> nodes;
-    read.eachExistingConst<Node>([&](Entity e,const Node& n){
-        if(read.alive(e))nodes.push_back({e,n});
-    });
-    std::sort(nodes.begin(),nodes.end(),[](auto& a,auto& b){return a.id.packed()<b.id.packed();});
-    if(nodes.empty())return true;
-    std::map<std::uint64_t,std::size_t> ids;
-    bool all=true,any=false;
-    for(std::size_t i=0;i<nodes.size();++i){
-        if(!valid(nodes[i].value))return false;
-        ids.emplace(nodes[i].id.packed(),i);
-        all &= nodes[i].value.sampledTick==tick;
-        any |= nodes[i].value.sampledTick==tick;
-    }
-    if(all)return true;
-    if(any)return false;
-    std::vector<std::pair<Entity,Spring>> springs;
-    read.eachExistingConst<Spring>([&](Entity e,const Spring& s){
-        if(read.alive(e)&&s.enabled)springs.push_back({e,s});
-    });
-    std::sort(springs.begin(),springs.end(),
-        [](auto& a,auto& b){return a.first.packed()<b.first.packed();});
-    std::vector<std::pair<Entity,Force>> forces;
-    read.eachExistingConst<Force>([&](Entity e,const Force& f){
-        if(read.alive(e)&&f.enabled)forces.push_back({e,f});
-    });
-    std::sort(forces.begin(),forces.end(),
-        [](auto& a,auto& b){return a.first.packed()<b.first.packed();});
-    std::vector<std::array<I,3>> acceleration(nodes.size());
-    for(const auto& [e,s]:springs){
-        (void)e;
-        if(!valid(s))return false;
-        const auto a=ids.find(s.a.packed()),b=ids.find(s.b.packed());
-        if(a==ids.end()||b==ids.end()||a==b)continue;
-        const auto& n=nodes[a->second].value;
-        const auto& m=nodes[b->second].value;
-        const I diff[3]={m.x-n.x-s.restDx,m.y-n.y-s.restDy,m.z-n.z-s.restDz};
-        for(int axis=0;axis<3;++axis){
-            // Bound positions to 1e6, rest offset to 1e6, stiffness<=1000:
-            // each scaled correction <=3e6 and cannot overflow int64.
-            const I delta=diff[axis]*s.stiffness/1000;
-            auto& aa=acceleration[a->second][std::size_t(axis)];
-            auto& bb=acceleration[b->second][std::size_t(axis)];
-            aa=limit(aa+limit(delta,kForceLimit),kForceLimit);
-            bb=limit(bb-limit(delta,kForceLimit),kForceLimit);
-        }
-    }
-    for(const auto& [e,f]:forces){
-        (void)e;
-        if(!valid(f))return false;
-        const auto it=ids.find(f.node.packed());
-        if(it==ids.end())continue;
-        const I v[3]={f.x,f.y,f.z};
-        for(int axis=0;axis<3;++axis){
-            auto& a=acceleration[it->second][std::size_t(axis)];
-            a=limit(a+v[axis],kForceLimit);
-        }
-    }
-    // Additional continuous loads occur after authored forces, before
-    // one-shot impacts. Stable node order and existing saturation policy.
-    for(size_t i=0;i<nodes.size();++i){
-        const auto& item=nodes[i];
-        if(!item.value.enabled||item.value.anchored)continue;
-        const auto extra=load(read,item.id,item.value);
-        if(!extra)return false;
-        for(size_t axis=0;axis<3;++axis){
-            const I value=(*extra)[axis];
-            if(value< -kForceLimit||value>kForceLimit)return false;
-            acceleration[i][axis]=limit(acceleration[i][axis]+value,kForceLimit);
-        }
-    }
-    // Apply scheduled one-shot contacts after continuous spring/Force terms.
-    // Stage their acknowledgement; no authoritative pool is mutated until
-    // all Nodes and pending Impact values have been validated.
-    std::vector<std::pair<Entity,Impact>> consumed;
-    read.eachExistingConst<Impact>([&](Entity e,const Impact& impulse){
-        if(read.alive(e))consumed.push_back({e,impulse});
-    });
-    std::sort(consumed.begin(),consumed.end(),
-        [](const auto& a,const auto& b){return a.first.packed()<b.first.packed();});
-    for(auto& [e,impulse]:consumed){
-        if(!valid(impulse))return false;
-        if(!impulse.pending)continue;
-        if(impulse.applyTick!=tick)return false;
-        const auto it=ids.find(e.packed());
-        if(it==ids.end())return false;
-        I delta[3]{impulse.x,impulse.y,impulse.z};
-        for(int axis=0;axis<3;++axis){
-            auto& out=acceleration[it->second][std::size_t(axis)];
-            out=limit(out+delta[axis],kForceLimit);
-        }
-        impulse.pending=false;
-        impulse.x=impulse.y=impulse.z=0;
-    }
-    for(std::size_t i=0;i<nodes.size();++i){
-        auto& n=nodes[i].value;
-        if(!n.enabled){n.sampledTick=tick;continue;}
-        if(n.anchored){
-            n.x=n.restX;n.y=n.restY;n.z=n.restZ;
-            n.vx=n.vy=n.vz=0;n.sampledTick=tick;continue;
-        }
-        I position[3]={n.x,n.y,n.z},vel[3]={n.vx,n.vy,n.vz};
-        const I rest[3]={n.restX,n.restY,n.restZ};
-        for(int j=0;j<3;++j){
-            // Local shape-memory correction uses the original MORPH policy.
-            I desired=position[j];
-            if(!lib::worldprocess::relax(desired,rest[j],250))return false;
-            I inertia=limit(vel[j]+acceleration[i][std::size_t(j)],kForceLimit);
-            inertia=inertia*(1000-n.drag)/1000;
-            vel[j]=limit(inertia,kForceLimit);
-            position[j]=limit(desired+vel[j],kPositionLimit);
-        }
-        n.x=position[0];n.y=position[1];n.z=position[2];
-        n.vx=vel[0];n.vy=vel[1];n.vz=vel[2];
-        n.sampledTick=tick;
-    }
-    if(!world.prepareExistingWrite<Node>())return false;
-    if(!consumed.empty()&&!world.prepareExistingWrite<Impact>())return false;
-    for(const auto& item:nodes)world.get<Node>(item.id)=item.value;
-    for(const auto& [e,impact]:consumed)world.get<Impact>(e)=impact;
-    return true;
-}
-inline bool advance(World& world,std::uint32_t tick){
-    return advanceWithLoad(world,tick,[](const World&,Entity,const Node&){
-        return std::optional<std::array<I,3>>{std::array<I,3>{}};
-    });
-}
+// units per tick, or nullopt on invalid input. It must not change the World.
+using LoadOf=std::function<std::optional<std::array<I,3>>(const World&,Entity,const Node&)>;
+bool advanceWithLoad(World& world,std::uint32_t tick,const LoadOf& load);
+inline bool advance(World& world,std::uint32_t tick){return advanceWithLoad(world,tick,{});}
 inline void registerPersistence(Simulation& sim){
     sim.registerPersistentComponent<Node>("morph.node",1);
     sim.registerPersistentComponent<Spring>("morph.spring",1);

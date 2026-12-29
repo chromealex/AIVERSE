@@ -1,0 +1,185 @@
+// Which parts of a graph hang together, kept from one look to the next: only the parts that a new or a missing edge touches are walked again. On it stand
+// the supports of a structure (engine/world/FractureEcs.h) and the power that generators give to a net (GraphPowerAllocation.h).
+
+// An edge is one number, the lower vertex above the higher one. `labels` has for each vertex the first one of its part.
+fn edge(a, b: int) -> long = long(min(a, b))<<32|long(max(a, b))
+fn low(e: long) -> int = int(e>>32)
+fn high(e: long) -> int = int(e&0xffffffff)
+
+// What a call before left: `count[0]` edges of `edges` and, if `count[1]` is 1, the labels.
+struct Kept {
+	edges: [long]
+	labels, count: [int]
+}
+
+const VERTICES = 0
+const EDGES = 1
+const PARTS = 2
+
+fn _top(labels: [int], i: int) -> int {
+	var x = i
+	while labels[x]!=x {
+		labels[x] = labels[labels[x]]
+		x = labels[x]
+	}
+	return x
+}
+
+// Takes the edges as they are now (any order, some twice, some from a vertex to itself). `kept` has room for them. `work` gets how many vertices and edges
+// were looked at again and how many parts there are.
+fn follow(k: Kept, now: [long], work: [int]) {
+	let n = len(k.labels)
+	sort(now)
+	var many = 0
+	for i in 0..len(now) {
+		if low(now[i])==high(now[i])||many>0&&now[many-1]==now[i] { continue }
+		now[many] = now[i]
+		many += 1
+	}
+	let full = k.count[1]==0
+	let again: [u8] = array(n, full ? 1 : 0)
+	if !full {
+		// parts with an edge that only one of the two lists has
+		let dirty: [u8] = array(n, 0)
+		var any = false
+		var i = 0
+		var j = 0
+		while i<many||j<k.count[0] {
+			if i<many&&j<k.count[0]&&now[i]==k.edges[j] {
+				i += 1
+				j += 1
+				continue
+			}
+			let mine = j>=k.count[0]||i<many&&now[i]<k.edges[j]
+			let e = mine ? now[i] : k.edges[j]
+			if mine { i += 1 } else { j += 1 }
+			dirty[k.labels[low(e)]] = 1
+			dirty[k.labels[high(e)]] = 1
+			any = true
+		}
+		if any {
+			for v in 0..n { again[v] = dirty[k.labels[v]] }
+		}
+	}
+	work[VERTICES] = 0
+	work[EDGES] = 0
+	for v in 0..n {
+		if again[v]==0 { continue }
+		k.labels[v] = v
+		work[VERTICES] += 1
+	}
+	if work[VERTICES]>0 {
+		for i in 0..many {
+			if again[low(now[i])]==0 { continue }
+			work[EDGES] += 1
+			let a = _top(k.labels, low(now[i]))
+			let b = _top(k.labels, high(now[i]))
+			if a<b { k.labels[b] = a } else { k.labels[a] = b }
+		}
+		for v in 0..n {
+			if again[v]!=0 { k.labels[v] = _top(k.labels, v) }
+		}
+	}
+	work[PARTS] = 0
+	for v in 0..n {
+		if k.labels[v]==v { work[PARTS] += 1 }
+	}
+	for i in 0..many { k.edges[i] = now[i] }
+	k.count[0] = many
+	k.count[1] = 1
+}
+
+// Whether each vertex is in one part with a root.
+fn held(labels: [int], roots, out: [u8]) {
+	let n = len(labels)
+	let has: [u8] = array(n, 0)
+	for i in 0..n {
+		if roots[i]!=0 { has[labels[i]] = 1 }
+	}
+	for i in 0..n { out[i] = has[labels[i]] }
+}
+
+// A net of power as it was at the last look: what each vertex gives and takes, 1 if it works, the ways out of it (`first` and `to`), and who had power.
+struct Net {
+	gives, takes: [long]
+	works: [u8]
+	first, to: [int]
+	powered: [u8]
+}
+
+const LOOKED = 0
+const PARTS_AGAIN = 1
+const VERTICES_AGAIN = 2
+const GENERATORS = 3
+
+// Gives power along the ways, from the generators in their order, to what is nearest. `last_labels` belong to `last`, or are empty. A part where nothing changed keeps what it had.
+fn power(net, last: Net, labels, last_labels, work: [int]) {
+	work[LOOKED] = 1
+	let n = len(labels)
+	let changed: [u8] = array(n, 0)
+	let known = len(last_labels)==n
+	for i in 0..n {
+		if known&&labels[i]==last_labels[i]&&net.gives[i]==last.gives[i]&&net.takes[i]==last.takes[i]&&net.works[i]==last.works[i]&&_same_ways(net, last, i) { continue }
+		changed[labels[i]] = 1
+		if known { changed[last_labels[i]] = 1 }
+	}
+	let seen = array(n, 0)
+	let queue = array(n, 0)
+	var round = 0
+	for i in 0..n {
+		if labels[i]==i&&changed[i]!=0 { work[PARTS_AGAIN] += 1 }
+		if changed[labels[i]]==0 {
+			net.powered[i] = last.powered[i]
+			continue
+		}
+		work[VERTICES_AGAIN] += 1
+		net.powered[i] = 0
+	}
+	for root in 0..n {
+		if changed[labels[root]]==0||net.works[root]==0||net.gives[root]<=0 { continue }
+		work[GENERATORS] += 1
+		round += 1
+		var left = net.gives[root]
+		queue[0] = root
+		seen[root] = round
+		var end = 1
+		var at = 0
+		while at<end {
+			let u = queue[at]
+			at += 1
+			if net.works[u]==0 { continue }
+			if net.powered[u]==0&&net.takes[u]<=left&&left>0 {
+				left -= net.takes[u]
+				net.powered[u] = 1
+			}
+			for e in net.first[u]..net.first[u+1] {
+				let v = net.to[e]
+				if seen[v]==round { continue }
+				seen[v] = round
+				queue[end] = v
+				end += 1
+			}
+		}
+	}
+}
+
+fn _same_ways(a, b: Net, i: int) -> bool {
+	let many = a.first[i+1]-a.first[i]
+	if b.first[i+1]-b.first[i]!=many { return false }
+	for e in 0..many {
+		if a.to[a.first[i]+e]!=b.to[b.first[i]+e] { return false }
+	}
+	return true
+}
+
+test "a missing edge splits a part and leaves the other alone" {
+	let k = Kept { edges: array(4, 0), labels: array(6, 0), count: [0, 0] }
+	let work = [0, 0, 0]
+	follow(k, [edge(0, 1), edge(2, 1), edge(3, 4), edge(4, 5)], work)
+	assert work[VERTICES]==6&&work[PARTS]==2&&k.labels[2]==0&&k.labels[5]==3
+	follow(k, [edge(0, 1), edge(3, 4), edge(4, 5)], work)
+	assert work[VERTICES]==3&&work[PARTS]==3&&k.labels[2]==2
+	let out: [u8] = array(6, 0)
+	held(k.labels, [0, 1, 0, 0, 0, 0], out)
+	assert out[0]==1&&out[2]==0&&out[3]==0
+}

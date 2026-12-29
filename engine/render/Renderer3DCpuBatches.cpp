@@ -177,7 +177,7 @@ void CpuModelBatches::clear() {
     cpuMdiPages_.clear();
     cpuMdiPageEpoch_ = 0;
     cpuMdiPageStats_ = {};
-    staticCrossPreflight_.release();
+    drawOrder_.release();
 }
 
 void CpuModelBatches::beginScene() {

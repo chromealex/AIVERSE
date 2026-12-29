@@ -11,12 +11,31 @@ Date: 2026-12-29. Branch: `claude/project-thread-5t7520`, stages go into `claude
 - `answer.fdg` reads numbers, vectors and words of a document with the messages that the C++ had.
 - `Advanced.cpp`, `Boolean.cpp` and `Curves.cpp` of `libraries/modeling` are gone. `FledgeMesh.h` there holds the way to Fledge: a document (`Asked`), a mesh (`take`).
 
+Second part, the same day:
+
+- `volume_field.fdg` (fields and their surface, also the modifier `remesh`), `volume_asked.fdg` (fields of a document), `cable_shape.fdg`, `outline_shape.fdg` (letters, logos,
+  outlines with a bevel) and `model_shape.fdg`, which makes the whole "geometry" of a document with its modifiers in one call. Files that a document names are asked of C++ by
+  `Shelf` (`FledgeMesh.h`), eight bytes at a time, as arrays cannot cross in callbacks.
+- `VolumeCsg.cpp`, `Cable.cpp`, `engine/cables/Cables.cpp` are gone; `Outline.cpp` only finds fonts and files. `SdfField.h` names what `engine/render/fledge/VolumeField.h` has.
+
+Third part, the same day:
+
+- `document_tools.fdg` answers everything that takes a document and gives one (`done`): `document_edit.fdg` (values, edits, catalog, presets), `document_parts.fdg` (parts,
+  patterns, generators), `document_joints.fdg` (joints and their keys), mirror and sculpt strokes. `model_space.fdg` has turns and matrices as models use them. In C++ it is
+  one call, `done("name", {values})` of `FledgeMesh.h`.
+- `Parts.cpp` and `Generators.cpp` are gone. The build itself (`Document.cpp`) asks for a plain document with `done("ready", ...)`.
+- `places.text` takes up to 9 places.
+
 ## Checked
+
+- `edits` in `tests/fledge/model_shapes.cpp`: 31000 answers for good and spoiled documents and 900 generated ones are the same bit by bit, errors included.
 
 - `tests/fledge/model_shapes.cpp`, built against the old C++ and the new: 33615 digests are the same bit by bit, among them 3000 random and spoiled descriptions with up to three
   changes each. The test in the tree keeps the first 500. Only a prefix differs: "unknown geometry kind" and "unknown modifier" now begin with "modeling: " like all others.
+- 1500 random volumes, cables, letters, drawings and outlines, partly spoiled, 250 of them made even again: the same bit by bit. One thing differs: the size of an outline without
+  any triangle is 0, before it was -2e30. The test keeps the first 600.
 - Linux, linked by hand with the libraries of the build: the tests `modeling_mesh_ops`, `generators`, `texture_bake`, `fur`, `parts`, `viewport`, `volume_fields`, `curves`,
-  `edges`, `sculpt`, `examples`, `physics`, `joints`, `surface` and `image_text` pass.
+  `edges`, `sculpt`, `examples`, `physics`, `joints`, `surface` and `image_text`, and `cables_geometry` pass.
 - Times: `docs/fledge/sim.md`.
 
 ## Not run
@@ -26,5 +45,4 @@ WebAssembly, MSVC, macOS, iOS, Android.
 
 ## Next
 
-Of `libraries/modeling`: documents and history, joints and clips, text, outlines and logos, volumes and `SdfField.h`, collision, fracture, export, packs, scripts. Then the CPU animation of
-`engine/render`: `AnimationGraph`, `Animation`, `AnimationController`, `AnimationRig`, `AnimationMotion`, `FullBodyIK`, `SurfaceLocomotion`.
+Of `libraries/modeling`: the build of a model from a plain document, clips, inspector, collision, fracture, export, packs, scripts. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.

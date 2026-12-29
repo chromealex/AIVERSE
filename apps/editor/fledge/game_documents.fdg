@@ -1,0 +1,333 @@
+// The two documents of the open game for agents and Studio: rules.json by path, game.json with its settings of graphics, and the history of
+// both. The host, apps/editor/core/GameDocuments.cpp, keeps them, checks a change with the loader of the game and writes the files.
+use build_settings
+use document_paths as paths
+use game_data as data
+use game_settings
+use ops
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "game."+what, with)
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+fn _need_game(a: ops.Ask) -> ! { let _ = ops.project(a, "no game is open: call open_game first")? }
+
+// The member of a document that a path goes into, "" for the document itself.
+fn _top(path: [paths.Step]) -> str = len(path)==0||path[0].at>=0 ? "" : path[0].name
+
+// Asks for the part of "rules" or "manifest" that a path goes into: an object with it, or the whole document.
+fn _part(document: str, path: [paths.Step], resolved: bool) -> data.Node {
+	return _ask("part", _object(["document", "member", "resolved"], [data.text_of(document), data.text_of(_top(path)), ops.truth(resolved)]))
+}
+
+// Puts `part`, changed, back and saves the document.
+fn _put(document: str, path: [paths.Step], part: data.Node, history: str) -> data.Node {
+	let top = _top(path)
+	let with = _object(["document", "member", "history"], [data.text_of(document), data.text_of(top), data.text_of(history)])
+	if top=="" { data.put(with, "value", part) } else if data.has_name(part, top) { data.put(with, "value", data.member(part, top)) }
+	return _ask("put", with)
+}
+
+// ---- rules
+
+fn _get(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	let path = paths.steps(ops.text_param(a, "path", ""))
+	if len(ops.answers(a))==0 { return _part("rules", path, ops.flag_param(a, "resolved")) }
+	let got = ops.answer(a)??data.nothing()
+	if let value = paths.found(data.member(got, "part"), path) {
+		let out = _object(["value"], [value])
+		let files = data.member(got, "files")
+		if len(files.items)>1 { data.put(out, "files", files) }
+		return ops.result(out)
+	}
+	fail("path not found: "+ops.text_param(a, "path", ""))
+}
+
+fn _changed(note, summary: str) -> data.Node {
+	let out = ops.result(ops.done(summary))
+	data.put(out, "kind", data.text_of("rules"))
+	return ops.noted(out, note)
+}
+
+// One change of rules.json: first its part, then that part put back.
+fn _change(a: ops.Ask, how, note, summary: str) -> data.Node! {
+	_need_game(a)?
+	let path = paths.steps(ops.text_param(a, "path", ""))
+	let got = ops.answers(a)
+	if len(got)==0 { return _part("rules", path, false) }
+	if len(got)==2 { return _changed(note, summary) }
+	let part = data.member(got[0], "part")
+	let value = data.member(a.params, "value")
+	if how=="set" { return _put("rules", path, paths.with_value(part, path, value)?, note) }
+	if how=="merge" { return _put("rules", path, paths.with_value(part, path, paths.merged(paths.found(part, path)??data.nothing(), value))?, note) }
+	if let rest = paths.without(part, path) { return _put("rules", path, rest, note) }
+	fail("path not found")
+}
+
+fn _path(a: ops.Ask) -> str = ops.text_param(a, "path", "")
+
+fn _set(a: ops.Ask) -> data.Node! = _change(a, "set", "Правила: "+_path(a), "Правила: "+_path(a))?
+
+fn _merge(a: ops.Ask) -> data.Node! = _change(a, "merge", "Правила: "+_path(a), "Правила (слияние): "+_path(a))?
+
+fn _delete(a: ops.Ask) -> data.Node! = _change(a, "delete", "Правила: удалено "+_path(a), "Правила: удалено "+_path(a))?
+
+fn _list(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING { return _ask("types", data.nothing()) }
+	let types = data.new_list()
+	for x in data.member(found, "types").items {
+		let out = _object(["id", "name", "kind"], [data.member(x, "id"), data.member(x, "name"), data.member(x, "kind")])
+		var cost = ""
+		let price = data.member(x, "cost")
+		for i in 0..len(price.items)/2 { cost += price.items[2*i].text+" "+price.items[2*i+1].text+" " }
+		if cost!="" { data.put(out, "cost", data.text_of(cost)) }
+		push(types.items, out)
+	}
+	return ops.result(_object(["resources", "types", "techs"], [data.member(found, "resources"), types, data.member(found, "techs")]))
+}
+
+// ---- game.json
+
+fn _info(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING { return _ask("counts", data.nothing()) }
+	let out = _object(["dir", "manifest", "originalManifest", "rulesSummary"], [
+		data.member(a.around, "dir"),
+		data.member(a.around, "manifest"),
+		data.member(a.around, "original"),
+		data.member(found, "counts"),
+	])
+	let wrong = data.text_in(found, "error", "")
+	if wrong!="" { data.put(out, "rulesError", data.text_of(wrong)) }
+	return ops.result(out)
+}
+
+fn _check_expected(a: ops.Ask) -> ! {
+	if !ops.has_param(a, "expectedManifest") { return }
+	let x = data.member(a.params, "expectedManifest")
+	if x.kind!=data.TEXT||x.text!=data.text_in(a.around, "original", "") { fail("Project settings changed; reload before saving") }
+}
+
+fn _set_manifest(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	let got = ops.answers(a)
+	if len(got)==2 { return ops.result(ops.done("game.json: "+_path(a))) }
+	_check_expected(a)?
+	let raw = data.member(a.params, "valueJson")
+	let has_raw = ops.has_param(a, "valueJson")
+	if data.member(a.params, "path").kind!=data.TEXT||ops.has_param(a, "value")==has_raw||(has_raw&&raw.kind!=data.TEXT) {
+		fail("Manifest path and exactly one value or valueJson are required")
+	}
+	let value = has_raw ? data.parse(raw.text)? : data.member(a.params, "value")
+	if _path(a)==""&&value.kind!=data.OBJECT { fail("Project settings must be a JSON object") }
+	let path = paths.steps(_path(a))
+	if len(got)==0 { return _part("manifest", path, false) }
+	return _put("manifest", path, paths.with_value(data.member(got[0], "part"), path, value)?, "Manifest: "+_path(a))
+}
+
+// A setting of game.json with its answer after the change: `value` is null to take the member away.
+fn _put_setting(member: str, value: data.Node, history: str) -> data.Node {
+	let part = data.new_object()
+	if value.kind!=data.NOTHING { data.put(part, member, value) }
+	return _put("manifest", paths.steps(member), part, history)
+}
+
+const _PACK = "webgpu/shaders.wgslpack"
+
+fn _web_graphics(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	let game = data.member(a.around, "manifest")
+	let now = build_settings.web_graphics(game)
+	let mode = ops.has_param(a, "mode") ? ops.text_param(a, "mode", "") : now
+	if mode!="auto"&&mode!="webgpu"&&mode!="webgl2" { fail("mode must be auto, webgpu or webgl2") }
+	if ops.has_param(a, "mode") { _check_expected(a)? }
+	let got = ops.answers(a)
+	if len(got)==0&&mode!=now {
+		let graphics = build_settings.with_web_graphics(game, mode)
+		return _put_setting("graphics", len(graphics.names)>0 ? graphics : data.nothing(), "Manifest: graphics.web")
+	}
+	if len(got)==(mode!=now ? 1 : 0) { return _ask("original", data.text_of(_PACK)) }
+	let last = got[len(got)-1]
+	let bytes = data.member(last, "bytes")
+	let pack = bytes.text!="0"
+	return ops.result(_object(["ok", "mode", "webgpu", "pack", "packPath", "packBytes", "summary", "originalManifest"], [
+		ops.truth(true),
+		data.text_of(mode),
+		ops.truth(build_settings.uses_webgpu(mode, pack)),
+		ops.truth(pack),
+		data.text_of(_PACK),
+		bytes,
+		data.text_of(build_settings.web_graphics_note(mode, pack, _PACK)),
+		data.member(last, "text"),
+	]))
+}
+
+let _MODES = ["high-performance", "low-power", "system"]
+
+fn _gpu(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	let platform = ops.text_param(a, "platform", "")
+	if ops.has_param(a, "platform")&&!game_settings.has_two_gpus(platform) { fail("platform must be windows, linux, macos or web") }
+	let now = data.write(data.member(data.member(a.around, "manifest"), "gpu"))
+	var next = now
+	if ops.has_param(a, "mode") {
+		var mode = -1
+		for i in 0..len(_MODES) { if _MODES[i]==ops.text_param(a, "mode", "") { mode = i } }
+		if mode<0 { fail("mode must be high-performance, low-power or system") }
+		_check_expected(a)?
+		next = game_settings.with_gpu(now, platform, mode)
+	}
+	let got = ops.answers(a)
+	if len(got)==0&&next!=now { return _put_setting("gpu", data.parse(next)?, "Manifest: gpu") }
+	if len(got)==(next!=now ? 1 : 0) { return _ask("original", data.text_of("")) }
+	let modes = data.new_object()
+	let said: [str] = []
+	for system in ["windows", "linux", "macos", "web"] {
+		let mode = _MODES[game_settings.gpu(next, system)]
+		data.put(modes, system, data.text_of(mode))
+		push(said, system+": "+mode)
+	}
+	return ops.result(_object(["ok", "modes", "problems", "summary", "originalManifest"], [
+		ops.truth(true),
+		modes,
+		ops.words(game_settings.gpu_problems(next)),
+		data.text_of(join(said, ", ")),
+		data.member(got[len(got)-1], "text"),
+	]))
+}
+
+// ---- history
+
+fn _history(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	if let now = ops.answer(a) { return ops.result(now) }
+	return _ask("history", data.nothing())
+}
+
+fn _history_step(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	let way = ops.text_param(a, "direction", "")
+	if way!="undo"&&way!="redo" { fail("Invalid project history direction") }
+	let version = data.member(a.params, "expectedVersion")
+	if version.kind!=data.TEXT { fail("Project history version required") }
+	if let now = ops.answer(a) {
+		let out = ops.result(now)
+		data.put(out, "kind", data.text_of("rules"))
+		return ops.noted(out, "Project history: "+way)
+	}
+	return _ask("history", ops.words([way, version.text]))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "rules_get",
+			about: "Read rules.json or a part of it by path (e.g. 'types.footman', 'resources', 'triggers[0]'). No path = whole "+
+				"file. Rules split over files (rules.json \"include\") read as one document; \"extends\" entries are shown as "+
+				"written, resolved: true shows them with their bases applied (what the game loads). 'files' lists the rules "+
+				"files.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""resolved"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "rules_list",
+			about: "Compact list of resources, types (id, name, kind, cost) and techs of the open game.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "rules_set",
+			about: "Set a value in rules.json by path and save. Examples: path 'types.archer' value {...whole type...}; "+
+				"'types.archer.weapons[0].damage' value 12; 'resources.oil' value {\"start\": 100}. The loader validates the "+
+				"result; invalid data is rolled back and the error is returned.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""value"":{}},""required"":[""path"",""value""]}",
+			needs: "",
+			run: _set,
+		},
+		ops.Op {
+			name: "rules_merge",
+			about: "Deep-merge an object into rules.json at path (keeps other fields), validate and save.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""value"":{""type"":""object""}},""required"":[""path"","+
+				@"""value""]}",
+			needs: "",
+			run: _merge,
+		},
+		ops.Op {
+			name: "rules_delete",
+			about: "Delete a value from rules.json by path (e.g. 'types.archer'), validate and save.",
+			schema: @"{""properties"":{""path"":{""type"":""string""}},""required"":[""path""]}",
+			needs: "",
+			run: _delete,
+		},
+		ops.Op {
+			name: "game_info",
+			about: "Manifest (game.json), rules summary and maps of the open game.",
+			schema: @"{""properties"":{}}",
+			needs: "manifest original",
+			run: _info,
+		},
+		ops.Op {
+			name: "set_manifest",
+			about: "Set a value in game.json (name, version, orientation, window, icon, maps, input, ...). Saved immediately. An "+
+				"empty path replaces the object root. valueJson accepts raw JSON without browser numeric conversion; "+
+				"expectedManifest guards against changes since game_info.originalManifest. window = desktop window: {mode: "+
+				"windowed|fixed|maximized|fullscreen, width, height, minWidth, minHeight, keepAspect, allowFullscreen, "+
+				"macos|windows|linux: overrides}.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""value"":{},""valueJson"":{""type"":""string""},"+
+				@"""expectedManifest"":{""type"":""string""}},""required"":[""path""],""oneOf"":[{""required"":[""value""]},"+
+				@"{""required"":[""valueJson""]}]}",
+			needs: "original",
+			run: _set_manifest,
+		},
+		ops.Op {
+			name: "web_graphics",
+			about: "Web graphics backend of the open game (docs/webgpu.md): mode auto|webgpu|webgl2 (game.json graphics.web; auto = "+
+				"WebGPU when the project ships webgpu/shaders.wgslpack, else WebGL2) and the WGSL pack state. Pass mode to "+
+				"change it (saved to game.json immediately); without mode it only reports. Record the pack with "+
+				"tools/webgpu/record_pack.sh on a web build of this project, then copy it to webgpu/shaders.wgslpack.",
+			schema: @"{""properties"":{""mode"":{""type"":""string"",""enum"":[""auto"",""webgpu"",""webgl2""]},"+
+				@"""expectedManifest"":{""type"":""string""}}}",
+			needs: "manifest original",
+			run: _web_graphics,
+		},
+		ops.Op {
+			name: "gpu_preference",
+			about: "Which GPU the open game asks for on computers with two of them, such as laptops (docs/gpu-choice.md): "+
+				"high-performance (default, the discrete GPU), low-power (the integrated one) or system (the driver and the OS "+
+				"decide). Pass mode to change it, with platform for one of windows|linux|macos|web, without platform for all; "+
+				"saved to game.json \"gpu\" immediately. Without mode it only reports. Players keep the last word in their "+
+				"driver panel and NEMI_GPU.",
+			schema: @"{""properties"":{""mode"":{""type"":""string"",""enum"":[""high-performance"",""low-power"",""system""]},"+
+				@"""platform"":{""type"":""string"",""enum"":[""windows"",""linux"",""macos"",""web""]},"+
+				@"""expectedManifest"":{""type"":""string""}}}",
+			needs: "manifest original",
+			run: _gpu,
+		},
+		ops.Op {
+			name: "project_history_status",
+			about: "Inspect bounded project document history (separate from map history).",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _history,
+		},
+		ops.Op {
+			name: "project_history_step",
+			about: "Undo or redo one saved project document edit. Requires exact version from project_history_status; refuses "+
+				"conflicts.",
+			schema: @"{""properties"":{""direction"":{""type"":""string"",""enum"":[""undo"",""redo""]},"+
+				@"""expectedVersion"":{""type"":""string""}},""required"":[""direction"",""expectedVersion""]}",
+			needs: "",
+			run: _history_step,
+		},
+	]
+}

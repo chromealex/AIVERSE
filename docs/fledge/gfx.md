@@ -16,6 +16,7 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
 | Where algorithms run, on the CPU or the GPU: budgets, switches, averages of the profiler | `engine/fledge/compute_policy.fdg` | C++ in `engine/compute/{ComputePolicy,ComputeProfile,ComputeRuntime}.h` |
 | What the users of one device share: memory that is waited for, work in the background and for a picture, GPU times for each client | `engine/fledge/{gpu_budget,gpu_times}.fdg` | C++ of `engine/gfx/{GpuAllocationBudget,GpuBackgroundWorkBudget,GpuPresentationWorkBudget,GpuTimingRouter}.h` |
+| Which GPU to draw on, what the name of a GPU says, the reports of the twin bench and of the compute profiler | `engine/fledge/{gpu_choice,twin_report,compute_report}.fdg` | C++ of `engine/gfx/{GpuPreference,GpuTier}.h`, `engine/compute/{TwinBench,ComputeReport}.h`, `apps/twinbench/TwinBenchReport.h` |
 | Radix sort on the GPU: its plan and its passes | `engine/fledge/gpu_sort.fdg` | C++ of `engine/spatial/GpuRadixSort.h` |
 
 `engine/gfx/fledge` is a Fledge library of its own, `nemi_gfx_fdg`: its state lives as long as the device, not as long as a call. One call
@@ -193,6 +194,10 @@ A call through the door costs 4 ns more than a virtual call in C++. A backend ne
   JSON that cannot be read and for errors of the disk says it in the words of Fledge.
 - What the users of a device share gives the same as the C++ on 1500 random runs (`tests/fledge/gpu_shares.cpp` has its hashes). Counts of 2^63
   bytes and more are held at 2^63-1.
+- The choice of a GPU and the twin bench give the same as the C++ on 20000 names with lists of GPUs and 400 reports (`tests/fledge/gpu_choice.cpp`).
+  Numbers in the JSON have the same six digits but no exponent. Whether a name is of a weak phone: 405 ns, 152 before, a few times a frame.
+- The report of the compute profiler is the same in 46 states of 12 random runs, and so are its errors. It takes 1.23 ms, 0.82 before, when the
+  panel of Studio asks for it: half of that is reading the text again into `Json`, which goes when Studio takes the text.
 - The policy of `engine/compute` chooses the same on 60 random runs of 1500 frames as the C++ did, 3840 switches among them.
 
 GPU-TWIN: the CPU backend is itself the twin of what the GPU backends draw. For the rest none; text and calls of the driver run once per shader or draw and not over data that a shader could take. The table of pages is
