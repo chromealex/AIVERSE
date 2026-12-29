@@ -25,5 +25,7 @@
   `StudioOwnerHistoryTests` passed. 2,000 changes of an agent (the most) are looked up in 2.5 ms.
 - `studio_lamps`: 40,000 random maps with 49,646 lamps, old against new, 0 differ (numbers within 8e-6). `studio_runtime`: 200,000 searches and
   values, 0 differ. `StudioAuthoredLightsTests`, `StudioLightPreviewMathTests` and `runtime_vitals_test` passed by hand-made links.
+- `studio_nature`, `scan_cards`, `studio_objects`: old functions against new ones, wind 200,000, nature 200,000, scans 400,000, rows of objects
+  200,000: 0 differ. Links 183,152: 11 differ, all for a component or field that stands twice in the same JSON object.
 
 Next: `StudioScene.cpp`, the rest of `StudioSession.cpp`.
