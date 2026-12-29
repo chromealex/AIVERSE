@@ -19,6 +19,7 @@ use agent_runs as agent_journal
 use agent_settings as agents
 use agent_session
 use agent_work
+use animation_ops
 use app_icons
 use area_edit
 use asset_links as links
@@ -1568,6 +1569,7 @@ fn _kit(frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: 
 // Every group by itself: a call builds the texts of the one that it needs.
 fn _ops(group: str) -> [ops.Op] {
 	return match group {
+		"animation" => animation_ops.table()
 		"balance" => balance_ops.table()
 		"cloud" => cloud_ops.table()
 		"curves" => curve_ops.table()
