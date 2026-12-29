@@ -1,0 +1,305 @@
+// The match of a player who is one of several (engine/net/Rollback.h, lockstep/MatchRecord.h). The server says which commands belong to each step.
+// The match does not wait for it: it runs ahead with its own commands and takes it that the others do nothing. When the server says otherwise, the match
+// goes back to the step and plays again up to where it was. net_rollback.fdg decides when; here are the match, its moments and the commands.
+//
+//   let p = match_peer.join(run, setup, slots, wire)?
+//   match_peer.confirm(p, first, count, commands)
+//   match_peer.update(p, seconds, now_ms)
+//   match_peer.leave(p)
+// Events of steps that are played again do not come again, and a step that was only guessed may have had events that never were: sounds and effects bear it.
+// GPU-TWIN: exempt — lists of commands.
+// SIMD: exempt — the same.
+use game/command
+use game/computer_player
+use game/game_core
+use game/match_run
+use game/modes
+use game/num
+use game/pools
+use game/replay
+use net_pace
+use net_rollback
+use time
+
+const NEVER: long = 4294967295 // no step
+
+struct Setup {
+	delay: long    // steps between a command and its step
+	window: long   // steps that the match may run ahead of the server; 0: it waits for each
+	interval: long // steps from one checksum to the next
+	budget: long   // ms in one update for catching up
+	keeps: bool    // moments of checksums stay, for a new connection
+}
+
+fn usual() -> Setup = Setup { delay: 2, window: 8, interval: 20, budget: 12, keeps: false }
+
+// What goes to the server.
+struct Wire {
+	frame: fn(long, [command.Command]) // the own commands of a step; also when there are none
+	sum: fn(long, long)                // step, checksum
+	rate: fn(long, long)               // step, speed of the game in 1/65536
+	rates: bool                        // does anybody want to know the speed?
+}
+
+struct _Kept { tick: long, moment: match_run.Moment }
+
+struct Peer {
+	run: match_run.Run
+	setup: Setup
+	wire: Wire
+	slots: [int] // whose commands leave from here; none: looks on
+	now: [net_rollback.PeerFacts]
+	counts: [net_rollback.PeerCounts]
+	tell: fn(net_rollback.PeerOp, long, long, f64) -> long
+	corrected: fn(bool) // true right before the match goes back, false when it is where it was
+	waiting: [command.Command] // since the last frame left
+	next: long // the step of the next frame
+	arrived: {long: [command.Command]} // while `confirm` runs
+	mine: {long: [command.Command]} // sent and not confirmed
+	confirmed: {long: [command.Command]}
+	guessed: {long: [command.Command]} // what steps ran with before the server had said
+	sums: [replay.Sum] // sent
+	ring: [match_run.Moment?]
+	kept: [_Kept?]
+	spare: pools.Pool[computer_player.ComputerPlayerState]
+}
+
+fn _nothing(before: bool) {}
+
+fn why_not(r: match_run.Run) -> str {
+	if num.FLOAT { return "lockstep needs the deterministic numeric mode (NEMI_NUMERIC_MODE=deterministic, game.json simulation.numericMode \"deterministic\"); this build is float" }
+	return r.role!=match_run.Role.LockstepPeer||r.session ? "incompatible rollback simulation" : ""
+}
+
+fn join(r: match_run.Run, setup: Setup, slots: [int], wire: Wire) -> Peer! {
+	let why = why_not(r)
+	if why!="" { fail(why) }
+	let window = len(slots)==0 ? long(0) : setup.window
+	let ring: [match_run.Moment?] = array(int(window)+2, none)
+	let p = Peer {
+		run: r, setup, wire, slots, now: [_facts(r.g.tick, slots)], counts: [net_rollback.PeerCounts { rollbacks: 0, again: 0, longest: 0, stalls: 0, predicted: 0 }],
+		tell: (op, x, y, z) => 0, corrected: b => _nothing(b), waiting: [], next: r.g.tick+setup.delay, arrived: {}, mine: {}, confirmed: {}, guessed: {}, sums: [], ring,
+		kept: [none, none], spare: pools.pool(() => computer_player.new_computer_player_state())
+	}
+	p.tell = net_rollback.open((what, x, y, z, w) => _asked(p, what, x, y, z, w), p.now, p.counts, setup.delay, window, setup.interval, setup.budget, setup.keeps)
+	r.session = true
+	r.sink = c => _submitted(p, c)
+	return p
+}
+
+fn _facts(tick: long, slots: [int]) -> net_rollback.PeerFacts = net_rollback.PeerFacts {
+	confirmed_next: tick, rollback_to: NEVER, stop: NEVER, server_tick: 0, server_at: 0, turn: 0, result_tick: 0, result_hash: 0, seconds: 0.0, rate: 1.0,
+	tick_rate: 0, result: 0, heard: false, plays: len(slots)>0, broken: false
+}
+
+fn leave(p: Peer) {
+	p.run.session = false
+	p.run.sink = c => 0
+	p.run.session_edits = false
+	p.run.edits_held = false
+}
+
+fn set_slots(p: Peer, slots: [int]) {
+	p.slots = slots
+	p.now[0].plays = len(slots)>0
+}
+
+fn _submitted(p: Peer, c: command.Command) -> long {
+	if !contains(p.slots, c.player) { return 0 }
+	push(p.waiting, c)
+	return max(p.next, p.run.g.tick+p.setup.delay)
+}
+
+// What computer players gave between two updates.
+fn _collect(p: Peer) {
+	let all = p.run.g.sent
+	p.run.g.sent = []
+	for c in all { match_run.submit(p.run, c) }
+}
+
+fn _in_order(all: [command.Command]) { sort_by(all, c => long(c.player)<<32|c.seq) }
+
+fn _same(a, b: command.Command) -> bool {
+	if a.tick!=b.tick||a.player!=b.player||a.flags!=b.flags||a.type_!=b.type_||a.seq!=b.seq||a.target_!=b.target_||a.param!=b.param { return false }
+	if a.point.x!=b.point.x||a.point.y!=b.point.y||a.point.z!=b.point.z||len(a.units)!=len(b.units)||len(a.args_)!=len(b.args_) { return false }
+	for i in 0..len(a.units) { if a.units[i]!=b.units[i] { return false } }
+	for i in 0..len(a.args_) { if a.args_[i]!=b.args_[i] { return false } }
+	return true
+}
+
+fn _all_same(a, b: [command.Command]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if !_same(a[i], b[i]) { return false } }
+	return true
+}
+
+// The commands of the steps from `first` on, `count` of them. They have to go on where the last ones ended.
+fn confirm(p: Peer, first, count: long, all: [command.Command]) {
+	let next = p.now[0].confirmed_next
+	if first<=next&&first+count>next {
+		for c in all {
+			if c.tick<first||c.tick>=first+count { continue }
+			if !has(p.arrived, c.tick) { p.arrived[c.tick] = [] }
+			push(p.arrived[c.tick], c)
+		}
+	}
+	p.tell(CONFIRM, first, count, 0.0)
+	for t in keys(p.arrived) { remove(p.arrived, t) }
+}
+
+// True when the step is past and ran with others.
+fn _take(p: Peer, tick: long, past: bool) -> bool {
+	let all: [command.Command] = has(p.arrived, tick) ? p.arrived[tick] : []
+	_in_order(all)
+	var other = false
+	if past {
+		other = has(p.guessed, tick) ? !_all_same(all, p.guessed[tick]) : len(all)>0
+		if has(p.guessed, tick) { remove(p.guessed, tick) }
+	}
+	p.confirmed[tick] = all
+	if has(p.mine, tick) { remove(p.mine, tick) }
+	return other
+}
+
+// The step at the clock of the server when it said so; `turn`: ms there and back.
+fn server_time(p: Peer, tick, turn, now: long) {
+	p.now[0].server_tick = tick
+	p.now[0].turn = turn
+	p.now[0].server_at = now
+	p.now[0].heard = true
+}
+
+// From this step on the clock of the server runs with another speed.
+fn clock_rate(p: Peer, tick, rate, turn, now: long) {
+	server_time(p, tick, turn, now)
+	p.now[0].rate = f64(rate)/65536.0
+}
+
+// Steps that the match is ahead of the server.
+fn drift(p: Peer, now: long) -> int {
+	let f = p.now[0]
+	return f.heard ? net_pace.ahead(p.run.g.tick, f.server_tick, u64(now-f.server_at), f.turn, f64(p.run.g.tick_rate), f.rate) : 0
+}
+
+fn _send_frame(p: Peer, tick: long) {
+	let last: {int: long} = {}
+	for c in p.waiting {
+		c.tick = tick
+		c.seq = get(last, c.player, long(0))+1
+		last[c.player] = c.seq
+	}
+	_in_order(p.waiting)
+	p.wire.frame(tick, p.waiting)
+	if tick>=p.now[0].confirmed_next { p.mine[tick] = p.waiting }
+	p.waiting = []
+	p.next = tick+1
+}
+
+fn _step(p: Peer, leaves: bool, tick: long, known: bool, place: int) -> bool {
+	let r = p.run
+	if !match_run.is_ready_to_step(r) { return false }
+	let s = r.g.tick
+	if leaves { _send_frame(p, tick) } // all that was wished until now
+	if !known { p.ring[place] = match_run.moment(r) }
+	let from = known ? p.confirmed : p.mine
+	let all: [command.Command] = has(from, s) ? from[s] : []
+	if !known { p.guessed[s] = all }
+	for c in all { match_run.inject_session(r, command.clone_command(c)) }
+	return match_run.step(r)
+}
+
+// Computer players do not think again about what they have sent: they stay as they are while the match around them goes back.
+fn _go_back(p: Peer, m: match_run.Moment) {
+	let g = p.run.g
+	if g.local_input_history==none {
+		match_run.go_back(p.run, m)
+		return
+	}
+	let history = g.local_input_history
+	let players = g.computer_player_state
+	g.computer_player_state = p.spare
+	match_run.go_back(p.run, m)
+	p.spare = g.computer_player_state
+	g.computer_player_state = players
+	g.local_input_history = history
+	for e in players.owner[..] { if !pools.has(g.player_info, e) { pools.drop(players, e) } }
+}
+
+fn _forget(p: Peer, before: long) { for t in keys(p.confirmed) { if t+1<before { remove(p.confirmed, t) } } }
+
+fn _asked(p: Peer, what: net_rollback.PeerAsk, x, y, z, w: long) -> long {
+	let r = p.run
+	match what {
+		TICK => return r.g.tick
+		STEP => return _step(p, x!=0, y, z==1, int(w)) ? 1 : 0
+		TAKE => return _take(p, x, y!=0) ? 1 : 0
+		FORGET => _forget(p, x)
+		CHECKSUM => return match_run.checksum(r)
+		CHECKPOINT => p.kept[int(x)] = _Kept { tick: r.g.tick, moment: match_run.moment(r) }
+		RESULT => return game_core.result(r.g)
+		REWIND => {
+			p.corrected(true)
+			if let m = p.ring[int(x)] { _go_back(p, m) }
+		}
+		REWOUND => p.corrected(false)
+		SEND_CHECKSUM => {
+			p.wire.sum(x, y)
+			push(p.sums, replay.Sum { tick: x, value: y })
+		}
+		WANTED_RATE => return p.wire.rates ? net_pace.asked(modes.speed_scale(r.g)) : 0
+		SEND_RATE => p.wire.rate(x, y)
+		CLOCK => return time.monotonic()/1000 // us
+	}
+	return 0
+}
+
+// So many seconds have gone by. How many new steps there were.
+fn update(p: Peer, seconds: f64, now: long) -> int {
+	_collect(p)
+	p.now[0].tick_rate = int(p.run.g.tick_rate)
+	return int(p.tell(UPDATE, now, 0, seconds))
+}
+
+// How far the time is between the last step and the next. When steps are owed it stays at the last.
+fn between_steps(p: Peer) -> f64 = min(max(p.now[0].seconds*f64(p.run.g.tick_rate), 0.0), 1.0)
+
+// After a new connection: what left on the old one may be lost.
+fn send_again(p: Peer) {
+	let ticks = keys(p.mine)
+	sort(ticks)
+	for t in ticks { p.wire.frame(t, p.mine[t]) }
+}
+
+// The match does not go past this step; NEVER: it does.
+fn stop_at(p: Peer, tick: long) { p.now[0].stop = tick }
+
+// It stands there, and nothing of it is only guessed.
+fn has_stopped(p: Peer) -> bool {
+	let f = p.now[0]
+	return f.stop!=NEVER&&p.run.g.tick==f.stop&&f.confirmed_next>=f.stop&&f.rollback_to==NEVER
+}
+
+// The state at a checksum that the server had from here.
+fn checkpoint(p: Peer, tick, sum: long) -> match_run.Moment? {
+	let f = p.now[0]
+	if f.broken||tick==0||tick>f.confirmed_next||f.rollback_to!=NEVER||!any(p.sums, s => s.tick==tick&&s.value==sum) { return none }
+	for k in p.kept { if let kept = k { if kept.tick==tick { return kept.moment } } }
+	return none
+}
+
+// The match as a replay up to its last checksum: only what can no longer change. Its paths, module and checksum of the data are for the caller.
+fn record(p: Peer, build: str) -> replay.Replay {
+	let o = replay.new_replay(build)
+	let r = p.run
+	o.seed = r.seed
+	o.tick_rate = r.g.tick_rate
+	o.delay = r.delay
+	o.sums_every = p.setup.interval
+	if len(p.sums)==0 { return o }
+	let last = p.sums[len(p.sums)-1]
+	o.sums = p.sums[..]
+	o.end = last.tick
+	o.last_sum = last.value
+	o.commands = map(filter(r.executed, c => c.tick<last.tick), c => command.clone_command(c))
+	return o
+}

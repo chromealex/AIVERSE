@@ -124,7 +124,7 @@ fn plain_item(m: drawn_model.Model, look: drawn_model.Look) -> Item {
 		clip_id: 0, call: 0, looks_key: 0, part_index: 0, material: 0, node: 0, mesh: 0, part: 0, first: 0, count: 0, flags: 0, flash_colour: 0, flash: 0.0, burnt: 0.0,
 		team_glow: 0.0, joints: -1, shapes: -1, fade: 1.0, level: -1.0, depth: 0.0, light: 0, page: -1, colour_role: WHOLE, shadow_role: WHOLE, side: 0,
 		card_first: 0, card_count: 0, card_mesh: 0, card_part: 0, card_pixels: 0.0, card_error: 0.0, card_fade: 0.0, card_shadow: 0.0, fades_out: false,
-		traced_grains: false, bends: false, rigid: false, casts: true, baked: false, in_view: true, in_shadow: true, sure_stream: false, sure_pose: false,
+		traced_grains: false, bends: false, look_given: false, rigid: false, casts: true, baked: false, in_view: true, in_shadow: true, sure_stream: false, sure_pose: false,
 		sure_wind: false, asks_hidden: false, sun_role: 0 } }
 }
 
@@ -159,6 +159,7 @@ value struct ItemNumbers {
 	fades_out: bool
 	traced_grains: bool
 	bends: bool // the vertices move in a way of the graph
+	look_given: bool // by the draw, not by the model
 	rigid, casts, baked: bool
 	in_view, in_shadow: bool
 	sure_stream, sure_pose, sure_wind: bool
@@ -939,7 +940,7 @@ fn _item(q: Queue, a: Asked, s: Shown, p: _Piece, part: drawn_model.Part, in_sha
 			card_mesh: card ? s.node.mesh : 0, card_part: card&&s.level.next>=0 ? (p.second ? 2 : 1) : 0, card_pixels: card ? base.simpler[0].pixels : 0.0,
 			card_error: card ? length(base.high-base.low) : 0.0, card_fade: card ? _card_fade(q, a, s) : 0.0, card_shadow: card ? s.held_pixels : 0.0,
 			level_low: card ? base.low : vec3(0.0), level_high: card ? base.high : vec3(0.0), fades_out: changes&&!p.second, traced_grains: false,
-			bends: a.moves, rigid: s.rigid, casts: casts, baked: baked, in_view: in_view&&shadow_role!=BATCH,
+			bends: a.moves, look_given: len(d.looks)>0, rigid: s.rigid, casts: casts, baked: baked, in_view: in_view&&shadow_role!=BATCH,
 			in_shadow: s.in_shadow&&casts&&(p.only_shadow||!s.shadow_apart), sure_stream: sure_stream, sure_pose: sure_pose, sure_wind: sure_wind, asks_hidden: d.asks_hidden, sun_role: 0 } }
 	_grains(q, a, item)
 	push(q.items, item)

@@ -1,0 +1,54 @@
+
+// ---------------------------------------------------------------- codecs of Apple, for engine/video/apple
+// `row`: 55 zeros at first (codecs_apple.fdg)
+@export fn nemi_system_fdg_apple_close(row: [long]) -> int {
+	codecs_apple.close(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_reset(row: [long]) -> int {
+	codecs_apple.reset(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_open_pictures(row: [long], hevc, full: bool, sets: ptr, sizes: [long], prefix: int) -> bool {
+	return codecs_apple.open_pictures(row, hevc, full, sets, sizes, prefix)
+}
+
+@export fn nemi_system_fdg_apple_put(row: [long], data: ptr, size: int, alone: bool, time, duration: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	return codecs_apple.put(row, data, size, alone, time, duration, take)
+}
+
+@export fn nemi_system_fdg_apple_finish(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	codecs_apple.finish(row, take)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_start_pictures(row: [long], width, height, frames, per, kilobits, keys: int) -> bool {
+	return codecs_apple.start_pictures(row, width, height, frames, per, kilobits, keys)
+}
+
+@export fn nemi_system_fdg_apple_put_picture(row: [long], light, color: ptr, stride, color_stride: int, time: long) -> bool {
+	return codecs_apple.put_picture(row, light, color, stride, color_stride, time)
+}
+
+@export fn nemi_system_fdg_apple_waiting(row: [long]) -> int { return codecs_apple.waiting(row) }
+
+@export fn nemi_system_fdg_apple_end(row: [long]) -> int {
+	codecs_apple.end(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_results(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool { return codecs_apple.results(row, take) }
+
+@export fn nemi_system_fdg_apple_open_sound(row: [long], cookie: ptr, size, rate, channels, other_channels: int) -> bool {
+	return codecs_apple.open_sound(row, cookie, size, rate, channels, other_channels)
+}
+
+@export fn nemi_system_fdg_apple_put_sound(row: [long], data: ptr, size: int, take: fn(ptr, int)) -> bool { return codecs_apple.put_sound(row, data, size, take) }
+
+@export fn nemi_system_fdg_apple_start_sound(row: [long], rate, channels: int) -> int { return codecs_apple.start_sound(row, rate, channels) }
+
+@export fn nemi_system_fdg_apple_encode_sound(row: [long], data: ptr, count: int, end: bool, take: fn(ptr, int, long, long)) -> int {
+	return codecs_apple.encode_sound(row, data, count, end, take)
+}

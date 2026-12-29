@@ -1,0 +1,387 @@
+use encoding
+use archive
+use ecs
+use ecs_world as world
+use game_data as data
+use scene_cells as cells
+use scene_colliders as colliders
+use scene_configs as configs
+use scene_loading as loading
+use scene_owners as owners
+use scene_stream as stream
+use scene_supplies as supplies
+use scene_worlds as worlds
+
+struct _Work { key: str, over: bool, alive: bool }
+
+struct H {
+	log: [str]
+	answers: [int]
+	at: int
+	names, texts: [str]
+	closed: {str: bool}
+	works: [_Work]
+	w: world.World
+	parent: world.Pool[ecs.Entity]
+}
+
+fn next(h: H) -> int {
+	h.at++
+	return h.answers[(h.at-1)%len(h.answers)]
+}
+fn say(h: H, s: str) { push(h.log, s) }
+
+fn begin(h: H, key: str) -> _Work {
+	let w = _Work { key, over: false, alive: true }
+	push(h.works, w)
+	return w
+}
+fn is_over(h: H, w: _Work) -> bool {
+	if !has(h.closed, w.key) { w.over = true }
+	return w.over
+}
+fn scene_work(h: H, w: _Work) -> supplies.Work[loading.Manifest] {
+	if !is_over(h, w) { return supplies.busy() }
+	let i = find(h.names, w.key)
+	if i<0 { return supplies.broken("not found") }
+	if h.texts[i]=="!" { return supplies.broken("scene asset read failed") }
+	if let m = loading.opened(w.key, h.texts[i]) { return supplies.done(m) } else e { return supplies.broken(e) }
+}
+fn key_no(key: str) -> int = int(key[1..])
+fn supply_work(h: H, w: _Work) -> supplies.Work[int] {
+	if !is_over(h, w) { return supplies.busy() }
+	let k = key_no(w.key)
+	if k%13==4 { return supplies.broken("bad "+w.key) }
+	if k%13==5 { return supplies.broken("") }
+	return supplies.done(k)
+}
+fn put_there(h: H, key: str, it: int) -> ! {
+	say(h, $"put {key} {it}")
+	let v = next(h)%20
+	if v==0 { fail("") }
+	if v==1 { fail("full") }
+}
+fn spawn_it(h: H, e: ecs.Entity, t: loading.Thing) -> ! {
+	say(h, $"spawn {e.index}.{e.gen} {t.id} {t.parent} {t.prefab} {data.write(t.properties)}")
+	let v = next(h)%40
+	if v==0 { fail("") }
+	if v==1 { fail("no such") }
+}
+fn attach(h: H, e: ecs.Entity) -> bool {
+	world.put(h.parent, e, ecs.nobody())
+	return true
+}
+fn detach(h: H, e: ecs.Entity) {
+	if !world.has(h.parent, e) { return }
+	for r in 0..len(h.parent.data) { if ecs.same(h.parent.data[r], e) { h.parent.data[r] = ecs.nobody() } }
+	world.put(h.parent, e, ecs.nobody())
+}
+fn set_parent(h: H, child, parent: ecs.Entity) -> bool {
+	world.put(h.parent, child, parent)
+	return true
+}
+struct Snap {
+	gens: [int]
+	alive: [u8]
+	free: [int]
+	slot: [int]
+	owner: [ecs.Entity]
+	data: [long]
+	pslot: [int]
+	powner, pdata: [ecs.Entity]
+	state: [u8]
+}
+fn snap(h: H, s: owners.Scenes) -> Snap {
+	let a = archive.writer()
+	owners.state(a, s.state)
+	let e = h.w.entities
+	return Snap { gens: copy(e.gens), alive: copy(e.alive), free: copy(e.free), slot: copy(s.owner.slot), owner: copy(s.owner.owner), data: copy(s.owner.data), pslot: copy(h.parent.slot), powner: copy(h.parent.owner), pdata: copy(h.parent.data), state: a.data }
+}
+fn back(h: H, s: owners.Scenes, k: Snap) {
+	let e = h.w.entities
+	e.gens = copy(k.gens)
+	e.alive = copy(k.alive)
+	e.free = copy(k.free)
+	s.owner.slot = copy(k.slot)
+	s.owner.owner = copy(k.owner)
+	s.owner.data = copy(k.data)
+	h.parent.slot = copy(k.pslot)
+	h.parent.owner = copy(k.powner)
+	h.parent.data = copy(k.pdata)
+	let a = archive.reader(k.state)
+	owners.state(a, s.state)
+	assert a.ok&&archive.left(a)==0
+}
+fn bits(x: f32) -> str = str(encoding.f32_bits(f64(x)))
+fn b01(b: bool) -> str = b ? "1" : "0"
+fn ms(x: f64) -> str = str(int(x*1000.0))
+
+fn told(h: H, p: loading.Pipeline[int], st: stream.Stream, tickets: [loading.Ticket], keys_: int) {
+	let s = p.loader.scenes
+	var out = $"next {s.state.next} {s.state.replacing}"
+	for id in owners.numbers(s.state) {
+		let r = s.state.scenes[id]
+		out += $" {id}:{r.asset}:{b01(r.active)}{b01(r.lasting)}"
+	}
+	out += " |"
+	for r in 0..len(s.owner.data) { out += $" {s.owner.owner[r].index}.{s.owner.owner[r].gen}={s.owner.data[r]}" }
+	out += " |"
+	for i in 0..len(h.w.entities.gens) {
+		let e = ecs.Entity { index: i, gen: h.w.entities.gens[i] }
+		if world.has(h.parent, e)&&h.parent.data[world.row(h.parent, e)].index>=0 { out += $" {i}<{h.parent.data[world.row(h.parent, e)].index}" }
+	}
+	out += " |"
+	for t in tickets {
+		out += $" {loading.status(p.loader, t)}{b01(loading.is_supplied(p, t))}{b01(loading.prepared(p.loader, t)!=none)}[{loading.fault(p, t)}]"
+	}
+	out += $" | {len(p.loader.jobs)} {len(p.loader.resident)} {len(p.loader.held)} {len(p.pending)} |"
+	for k in 0..keys_ {
+		let key = $"k{k}"
+		var pins = 0
+		var leases = 0
+		if has(p.stock.entries, key) {
+			pins = p.stock.entries[key].pins
+			leases = p.stock.entries[key].leases
+		}
+		out += $" {supplies.phase(p.stock, key)}.{pins}.{leases}.{has(p.loader.held, key) ? p.loader.held[key] : 0}"
+	}
+	out += $" {p.stock.staged} {p.stock.placed} |"
+	for c in st.parts {
+		out += $" {c.state}{b01(c.wanted)}{b01(c.behind)} {bits(c.distance)} {bits(c.box)} {c.loads} {c.releases} {c.failures} {c.kept} {ms(c.last)} {ms(c.longest)} {ms(c.away)}"
+	}
+	for e in stream.take_events(st) { out += $" ev{e.what}{e.part}@{ms(e.time)}+{ms(e.took)}[{e.error}]{bits(e.distance)}" }
+	say(h, out+" "+b01(stream.is_settled(st, p.stock)))
+}
+
+@export(try_scenes) fn try_scenes(names, texts: [str], ops, answers: [int], keys_, flags: int, sizes: [int], parts: [f32], needs: [str]) -> str {
+	let w = world.world()
+	// as in C++: the owners are the first pool, then the parents
+	let h = H { log: [], answers, at: 0, names, texts, closed: {}, works: [], w, parent: world.pool() }
+	var tree: owners.SceneTree? = none
+	if (flags&1)!=0 { tree = owners.SceneTree { attach: e => attach(h, e), set_parent: (a, b) => set_parent(h, a, b), detach: e => detach(h, e) } }
+	let s = owners.scenes(w, tree)
+	push(w.leave, index => world.drop_at(h.parent, index))
+	let stock: supplies.Stock[int] = supplies.stock()
+	stock.staging = 50
+	stock.resident = 90
+	stock.at_once = 2
+	let prepare: fn(str) -> fn() -> supplies.Work[int] = key => _supply(h, key)
+	supplies.add_kind(stock, supplies.RENDER, supplies.Kind { prepare, publish: (key, it) => put_there(h, key, it), retire: key => say(h, "retire "+key) })
+	for k in 0..keys_ { say(h, b01(supplies.define(stock, $"k{k}", sizes[4*k], supplies.Size { staging: sizes[4*k+1], resident: sizes[4*k+2], publish: sizes[4*k+3] }))) }
+	var spawner: (fn(ecs.Entity, loading.Thing) -> !)? = none
+	if (flags&2)!=0 { spawner = (e, t) => spawn_it(h, e, t) }
+	let l = loading.loader(s, key => _scene(h, key), key => supplies.lease(stock, key), key => supplies.unlease(stock, key), spawner)
+	l.most = 3
+	let p = loading.pipeline(l, stock)
+	let st = stream.stream()
+	for i in 0..len(parts)/20 {
+		let v: [f32] = parts[20*i..20*i+20]
+		let q = stream.part($"c{i}", vec3(v[0], v[1], v[2]), vec3(v[3], v[4], v[5]), filter(split(needs[i], " "), x => x!=""))
+		q.near = v[6]
+		q.far = v[7]
+		q.stay = v[8]
+		q.again = v[9]
+		q.wait = v[10]
+		q.door = cells.ScenePortal { point: vec3(v[11], v[12], v[13]), normal: vec3(v[14], v[15], v[16]), enter: v[17], exit: 1.5, shown: v[18]!=0.0 }
+		q.holds = v[19]!=0.0
+		if let _ = stream.add(st, q) { say(h, "added") } else e { say(h, e) }
+	}
+	let tickets: [loading.Ticket] = []
+	var kept = snap(h, s)
+	var there: [ecs.Entity] = []
+	for i in 0..len(ops)/8 {
+		let o = ops[8*i..8*i+8]
+		let t = len(tickets)>0 ? tickets[len(tickets)-1-o[1]%min(5, len(tickets))] : loading.refused()
+		if o[0]<3 {
+			let t2 = o[7]!=0 ? loading.ask(p, names[o[1]%len(names)], o[2]!=0, o[3]!=0) : loading.request(l, names[o[1]%len(names)], o[2]!=0, o[3]!=0)
+			say(h, $"ticket {t2.scene} {t2.epoch} {t2.serial}")
+			push(tickets, t2)
+		} else if o[0]<10 {
+			loading.update(p, o[1]%4, o[4]%5, long(o[5]))
+		} else if o[0]<13 {
+			say(h, b01(loading.enter(p, t)))
+		} else if o[0]==13 {
+			say(h, b01(loading.give_up(p, t)))
+		} else if o[0]==14 {
+			say(h, b01(loading.leave(p, long(o[2]))))
+		} else if o[0]==15 {
+			say(h, b01(o[2]!=0 ? loading.commit(l, t) : loading.cancel(l, t)))
+		} else if o[0]==16 {
+			kept = snap(h, s)
+		} else if o[0]==17 {
+			back(h, s, kept)
+			there = []
+			loading.all_restored(p)
+			for t2 in loading.queue_all_restored(p) {
+				say(h, $"again {t2.scene} {t2.epoch} {t2.serial}")
+				push(tickets, t2)
+			}
+		} else if o[0]<20 {
+			let key = o[2]!=0 ? $"k{o[1]%keys_}" : names[o[1]%len(names)]
+			if has(h.closed, key) { remove(h.closed, key) } else {
+				for x in h.works { is_over(h, x) }
+				h.closed[key] = true
+			}
+		} else if o[0]==20 {
+			let e = world.create(w.entities)
+			push(there, e)
+			say(h, $"{e.index} "+b01(owners.adopt(s, long(o[1]), e)))
+		} else if o[0]==21&&len(there)>0 {
+			let e = there[o[1]%len(there)]
+			say(h, b01(owners.transfer(s, e, long(o[2])))+str(owners.owner_of(s, e)))
+		} else if o[0]==22&&len(there)>0 {
+			world.destroy(w, there[o[1]%len(there)])
+		} else if o[0]<27 {
+			let people: [f32] = []
+			for k in 0..o[1]%3 { for q in 0..7 { push(people, f32((o[2]*(k+3)*(q+5)+o[3]*(q+1))%97-(q<3 ? 20 : 48))/f32(q<3 ? 1 : q<6 ? 9 : 40)) } }
+			stream.update(st, stock, people, f64(i)*0.7)
+		} else if o[0]==27 {
+			stock.at_once = 1+o[1]%4
+		} else if o[0]==28&&o[1]%4==0 {
+			stream.let_all_go(st, stock, f64(i)*0.7)
+		} else if o[0]==29 {
+			for t2 in loading.queue_all_restored(p) { push(tickets, t2) }
+		}
+		told(h, p, st, tickets[max(0, len(tickets)-6)..], keys_)
+	}
+	loading.drop_all(p)
+	loading.close(l)
+	supplies.close(stock)
+	return join(h.log, "\n")
+}
+fn _supply(h: H, key: str) -> fn() -> supplies.Work[int] {
+	let w = begin(h, key)
+	return () => supply_work(h, w)
+}
+fn _scene(h: H, key: str) -> fn() -> supplies.Work[loading.Manifest] {
+	let w = begin(h, key)
+	return () => scene_work(h, w)
+}
+
+struct Gun { power: int, name: str }
+fn code(a: archive.Archive, g: Gun) {
+	g.power = archive.signed(a, g.power, 4)
+	g.name = archive.text(a, g.name)
+}
+fn gun(j: data.Node) -> Gun! {
+	let power = data.member(j, "power")
+	if power.kind!=data.NUMBER { fail("no power") }
+	return Gun { power: int(power.text), name: data.text_in(j, "name", "") }
+}
+fn describe(g: Gun) -> data.Node {
+	if g.power%5==0 { return data.text_of(g.name) }
+	let o = data.new_object()
+	data.put(o, "power", data.number_of(g.power))
+	return o
+}
+
+@export(try_configs) fn try_configs(texts, prefabs: [str], flags, answers: [int]) -> str {
+	let out: [str] = []
+	let made: [configs.Catalog[Gun]] = []
+	for t in texts {
+		if let c = configs.read_text(t, "gun", j => gun(j), (a, g) => code(a, g)) {
+			push(made, c)
+			push(out, $"{u64(c.table)} {c.mark} {len(c.values)} "+join(map(prefabs, p => str(configs.number_of(c, p))), " "))
+		} else e {
+			push(made, configs.catalog(["a"], [Gun { power: 1, name: "x" }], (a, g) => code(a, g))??_nil())
+			push(out, e)
+		}
+	}
+	let w = world.world()
+	let one = configs.configs(w, made[0])
+	let two = configs.configs(w, made[1])
+	let d = configs.domains(w)
+	push(out, b01(configs.add(d, configs.domain("z/gun", "g.one", one, flags[0]!=0))))
+	push(out, b01(configs.add(d, configs.domain("z/gun", "g.two", two, flags[1]!=0))))
+	push(out, b01(configs.add(d, configs.domain("a", "g one", two, flags[1]!=0))))
+	push(out, b01(configs.add(d, configs.domain("a/b", "g.two", two, flags[1]!=0))))
+	push(out, b01(configs.seal(d)))
+	let at = [0]
+	let after: fn(ecs.Entity, loading.Thing) -> ! = (_e, _t) => _maybe(answers, at)
+	let all_ = configs.spawner_of(d, after)
+	let single = configs.spawner(one, flags[2]!=0, after)
+	let stages = configs.chain([single, after])
+	let there: [ecs.Entity] = []
+	let look = configs.inspector(one, "gun", flags[3]!=0 ? "The gun" : "", g => describe(g))
+	for i in 0..len(prefabs) {
+		if i==2 { push(out, b01(configs.bind_all(d))) }
+		let e = world.create(w.entities)
+		push(there, e)
+		let t = loading.Thing { id: 1, parent: 0, prefab: prefabs[i], properties: data.new_object() }
+		let who = there[answers[i]%len(there)]
+		if answers[i]%11==0 { world.destroy(w, there[0]) }
+		let go = i%3==0 ? all_ : i%3==1 ? single : stages
+		if let _ = go(who, t) { push(out, "ok") } else why { push(out, why) }
+		let parts = data.new_object()
+		let about = data.new_object()
+		push(out, b01(look.append(who, parts, about))+data.write(parts)+data.write(about))
+		if let g = configs.of(two, who) { push(out, $"{g.power} {g.name}") } else { push(out, "none") }
+	}
+	push(out, b01(configs.are_valid(d)))
+	return join(out, "\n")
+}
+fn _nil() -> configs.Catalog[Gun] = configs.Catalog { values: [], numbers: {}, table: 0, mark: 0 }
+fn _maybe(answers, at: [int]) -> ! {
+	at[0]++
+	let v = answers[at[0]%len(answers)]%9
+	if v==0 { fail("") }
+	if v==1 { fail("not now") }
+}
+
+struct Clock { ticks: int }
+fn tick(c: Clock) -> ! {
+	c.ticks++
+	if c.ticks%13==0 { fail("broken") }
+}
+fn flow(log: [str], room: colliders.Range, bad: bool) -> colliders.Flow[int]! {
+	push(log, $"open {room.first}+{room.count}")
+	if bad { fail("unreadable") }
+	return colliders.Flow {
+		prepare: (all_, a, b) => _pre(log, room, all_, a, b), covers: x => x%7>=room.first%5, close: () => push(log, $"close {room.first}")
+	}
+}
+fn _pre(log: [str], room: colliders.Range, all_: [int], a, b: int) -> bool {
+	push(log, $"prepare {room.first} {len(all_)} {a} {b}")
+	return len(all_)==0||all_[0]%3!=room.first%3
+}
+
+@export(try_others) fn try_others(ops: [int]) -> str {
+	let log: [str] = []
+	let h: worlds.Worlds[Clock] = worlds.worlds()
+	let seen: [worlds.WorldHandle] = [worlds.nowhere()]
+	let r = colliders.ranges()
+	let b: colliders.Bridge[int] = colliders.bridge(r)
+	for i in 0..len(ops)/4 {
+		let o = ops[4*i..4*i+4]
+		let at = seen[o[1]%len(seen)]
+		let name = $"n{o[1]%7}"
+		let key = $"key{o[2]%6}"
+		if o[0]==0 {
+			let w = worlds.insert(h, Clock { ticks: o[2] })
+			push(seen, w)
+			push(log, $"{w.index} {w.gen}")
+		} else if o[0]==1 { push(log, b01(worlds.erase(h, at))) } else if o[0]==2 { push(log, b01(worlds.pause(h, at, o[2]%2==0))) } else if o[0]==3 {
+			if let _ = worlds.each(h, c => tick(c)) { push(log, "stepped") } else e { push(log, e) }
+		} else if o[0]==4 {
+			if let c = worlds.get(h, at) { push(log, str(c.ticks)) } else { push(log, "no") }
+		} else if o[0]==5 { push(log, $"{worlds.count(h)} {b01(worlds.is_paused(h, at))}{b01(worlds.holds(h, at))}") } else if o[0]==6 {
+			push(log, b01(colliders.define(r, o[2]%5==0 ? "/"+name : name, o[3]*o[3]*7)))
+		} else if o[0]==7&&i>25 { push(log, b01(colliders.seal(r))+$" {r.mark} {r.total} {len(r.asked)}") } else if o[0]==8 {
+			let q = colliders.find_range(r, name)
+			push(log, $"{q.first} {q.count}")
+		} else if o[0]==9 {
+			let bad = o[3]%4==0
+			let open: fn(colliders.Range) -> colliders.Flow[int]! = room => flow(log, room, bad)
+			push(log, b01(colliders.add(b, key, o[3]*50, colliders.Source { place: name, open })))
+		} else if o[0]<13 {
+			if let _ = colliders.acquire(b, key) { push(log, "got") } else e { push(log, e) }
+		} else if o[0]<15 { colliders.release(b, key) } else if o[0]==15 {
+			push(log, b01(colliders.prepare(b, [o[1], 4], o[2], o[3]))+b01(colliders.covers(b, o[1])))
+		} else {
+			let m = colliders.bind(r, o[1]%3==0 ? r.mark : u64(o[1]))
+			push(log, $"{b01(m!=none)}{b01(colliders.is_valid(r, r.mark))} {len(r.used)} {colliders.users(b, key)}")
+		}
+	}
+	for key in keys(b.open) { let q = b.open[key].flow.close }
+	return join(log, "\n")
+}

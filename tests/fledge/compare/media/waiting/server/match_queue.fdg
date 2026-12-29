@@ -1,0 +1,210 @@
+// The server of matches: its clock, who plays with whom, the seats, and what a result does to the ratings (engine/net/server).
+// GPU-TWIN: exempt, a few players and numbers for each match.
+// SIMD: exempt, the same.
+use math
+
+const WHOLE: long = 65536000 // ms in a second times a game speed of one
+
+// Time of a match: at `ms` tick `tick` began, `rate` is the game speed (65536: usual).
+value struct HostClock {
+	ms: long
+	tick: long
+	rate: long
+	ticks: long // in a second
+	frozen: bool
+}
+
+fn tick_at(c: HostClock, now: long) -> long {
+	return c.frozen||now<=c.ms ? c.tick : c.tick+(now-c.ms)*c.ticks*c.rate/WHOLE
+}
+
+// Up to which tick the input is final. A tick is done when all players sent theirs, that is before `ready`, or when it was over
+// `lag` ms ago. None from `last` on.
+fn done_to(c: HostClock, now, lag, next, ready, last: long) -> long {
+	var t = max(next, min(ready, last))
+	while t<last {
+		if c.frozen&&t>=c.tick { return t }
+		let ahead = c.frozen||t+1<=c.tick ? long(0) : t+1-c.tick
+		if now<c.ms+ahead*WHOLE/(c.ticks*c.rate)+lag { return t }
+		t += 1
+	}
+	return t
+}
+
+// Teams of this size, and just as many, on the map?
+fn fits(seats: [u8], teams, size: int) -> bool {
+	if len(seats)!=teams*size { return false }
+	let count = array(256, 0)
+	var some = 0
+	for i in 0..len(seats) {
+		if count[seats[i]]==0 { some += 1 }
+		count[seats[i]] += 1
+	}
+	for n in count { if n!=0&&n!=size { return false } }
+	return some==teams
+}
+
+// Somebody who waits. `maps` numbers from `first` on are the maps he has.
+value struct QueueGuest {
+	since: long
+	rating: int
+	game: int
+	first: int
+	maps: int
+	taken: bool
+}
+
+value struct QueueRules {
+	need: int
+	range: int     // of ratings
+	widen: int     // more of it for each second
+	bots_after: int // s, 0: no bots
+}
+
+fn _has(maps: [int], g: QueueGuest, map: int) -> bool {
+	for i in g.first..g.first+g.maps { if maps[i]==map { return true } }
+	return false
+}
+
+// The next match, from guest `from` on; the guests come in the order they queued. `group` gets who plays, `common` the places of
+// the maps all of them have in the list of the first. Returns the first of the group, or how many guests there are if nobody is left.
+fn next_match(guests: [QueueGuest], maps: [int], rules: QueueRules, now: long, from: int, group, common, counts: [int]) -> int {
+	for anchor in from..len(guests) {
+		let a = guests[anchor]
+		if a.taken { continue }
+		let waited = (now-a.since)/1000
+		let range = rules.range+rules.widen*waited
+		group[0] = anchor
+		var n = 1
+		var left = a.maps
+		for i in 0..left { common[i] = i }
+		for o in 0..len(guests) {
+			if n==rules.need { break }
+			let g = guests[o]
+			if o==anchor||g.taken||g.game!=a.game||abs(long(g.rating)-a.rating)>range { continue }
+			var both = 0
+			for i in 0..left { if _has(maps, g, maps[a.first+common[i]]) { both += 1 } }
+			if both==0 { continue }
+			if both<left {
+				var at = 0
+				for i in 0..left {
+					let place = common[i]
+					if _has(maps, g, maps[a.first+place]) {
+						common[at] = place
+						at += 1
+					}
+				}
+				left = both
+			}
+			group[n] = o
+			n += 1
+		}
+		if n<rules.need&&!(rules.bots_after!=0&&waited>=rules.bots_after) { continue }
+		for i in 0..n { guests[group[i]].taken = true }
+		counts[0] = n
+		counts[1] = left
+		return anchor
+	}
+	return len(guests)
+}
+
+// Seats for a group: the strongest first, over the teams there and back (1, 2, 2, 1, 1, 2). `order` gets the places of the
+// group by strength, `out` the seat of each of them in that order.
+fn seats(ratings: [int], teams_of: [u8], teams: int, order, out: [int]) {
+	for i in 0..len(ratings) {
+		var at = i
+		while at>0&&ratings[order[at-1]]<ratings[i] {
+			order[at] = order[at-1]
+			at -= 1
+		}
+		order[at] = i
+	}
+	var all: [int] = []
+	for t in 0..256 { for i in 0..len(teams_of) { if teams_of[i]==t { push(all, t); break } } }
+	let used = array(len(teams_of), false)
+	for i in 0..len(ratings) {
+		let place = i%teams
+		var seat = _seat(teams_of, used, all[i/teams%2==0 ? place : teams-1-place])
+		for t in all { if seat<0 { seat = _seat(teams_of, used, t) } }
+		if seat>=0 { used[seat] = true }
+		out[i] = seat
+	}
+}
+
+fn _seat(teams_of: [u8], used: [bool], team: int) -> int {
+	for i in 0..len(teams_of) { if teams_of[i]==team&&!used[i] { return i } }
+	return -1
+}
+
+value struct EloRow {
+	value: int
+	games: int
+}
+
+value struct EloSeat {
+	who: int // row of his rating, -1: a bot
+	team: int
+	change: int
+}
+
+// Ratings after a match that `winner` won: Elo against the average of the other teams, where a bot counts as 1000.
+fn rate(rows: [EloRow], seats: [EloSeat], winner: int) {
+	let before = array(len(seats), 1000)
+	for i in 0..len(seats) { if seats[i].who>=0 { before[i] = rows[seats[i].who].value } }
+	for i in 0..len(seats) {
+		let s = seats[i]
+		if s.who<0 { continue }
+		var sum = 0.0
+		var n = 0
+		for o in 0..len(seats) {
+			if seats[o].team!=s.team {
+				sum += f64(before[o])
+				n += 1
+			}
+		}
+		if n==0 { continue }
+		let mine = rows[s.who]
+		let hope = 1.0/(1.0+math.pow(10.0, (sum/f64(n)-f64(mine.value))/400.0))
+		let weight = mine.games<20 ? 40.0 : 24.0
+		let change = int(math.round(weight*((s.team==winner ? 1.0 : 0.0)-hope)))
+		rows[s.who] = EloRow { value: mine.value+change, games: mine.games+1 }
+		seats[i].change = change
+	}
+}
+
+test "clock" {
+	let c = HostClock { ms: 1000, tick: 10, rate: 65536, ticks: 20, frozen: false }
+	assert tick_at(c, 900)==10&&tick_at(c, 1100)==12&&tick_at(c, 1149)==12
+	assert done_to(c, 1100, 0, 5, 7, 40)==12&&done_to(c, 1100, 100, 5, 7, 40)==10&&done_to(c, 1100, 100, 5, 30, 40)==30&&done_to(c, 1100, 100, 5, 90, 40)==40
+	let f = HostClock { ms: 1000, tick: 10, rate: 65536, ticks: 20, frozen: true }
+	assert tick_at(f, 9000)==10&&done_to(f, 9000, 0, 5, 5, 40)==10&&done_to(f, 9000, 0, 12, 5, 40)==12
+}
+
+test "matches" {
+	assert fits([1, 2, 1, 2], 2, 2)&&!fits([1, 1, 1, 2], 2, 2)&&!fits([1, 2], 2, 2)
+	let maps = [1, 2, 3, 3, 1, 2, 3]
+	let guests = [
+		QueueGuest { since: 0, rating: 1000, game: 0, first: 0, maps: 3, taken: false },
+		QueueGuest { since: 100, rating: 1300, game: 0, first: 3, maps: 1, taken: false },
+		QueueGuest { since: 200, rating: 1050, game: 1, first: 3, maps: 1, taken: false },
+		QueueGuest { since: 300, rating: 950, game: 0, first: 3, maps: 2, taken: false },
+	]
+	let rules = QueueRules { need: 2, range: 100, widen: 10, bots_after: 30 }
+	let group = array(4, 0)
+	let common = array(4, 0)
+	let counts = [0, 0]
+	assert next_match(guests, maps, rules, 1000, 0, group, common, counts)==0&&group[1]==3&&counts[0]==2&&counts[1]==2&&common[0]==0&&common[1]==2
+	assert next_match(guests, maps, rules, 1000, 0, group, common, counts)==4
+	assert next_match(guests, maps, rules, 40000, 1, group, common, counts)==1&&counts[0]==1&&counts[1]==1
+	let order = array(4, 0)
+	let out = array(4, 0)
+	seats([5, 9, 7, 9], [1, 1, 2, 2], 2, order, out)
+	assert order[0]==1&&order[1]==3&&order[2]==2&&order[3]==0&&out[0]==0&&out[1]==2&&out[2]==3&&out[3]==1
+}
+
+test "ratings" {
+	let rows = [EloRow { value: 1000, games: 0 }, EloRow { value: 1200, games: 30 }]
+	let seats = [EloSeat { who: 0, team: 1, change: 0 }, EloSeat { who: 1, team: 2, change: 0 }, EloSeat { who: -1, team: 2, change: 0 }]
+	rate(rows, seats, 1)
+	assert rows[0].value==1026&&seats[0].change==26&&rows[0].games==1&&seats[1].change==-18&&seats[2].change==0
+}
