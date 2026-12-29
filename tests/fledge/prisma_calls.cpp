@@ -1,9 +1,11 @@
 // Every call that PRISMA makes to a graphics device in many frames of any chains of effects, sizes, views and refusals, as one sum. The
-// sum was recorded with the C++ that engine/fledge/post_*.fdg replaced.
+// sum was recorded with the C++ that engine/fledge/post_*.fdg replaced. `wide` scenes also have the lens of close views, traced reflections, what
+// moves by itself and a foreign program that makes pictures larger.
 #include "recorder.h"
 #include "engine/platform/Platform.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/PrismaData.h"
+#include "engine/render/RtReflections.h"
 #include "engine/render/graph/ShaderGraph.h"
 #include <chrono>
 #include <vector>
@@ -23,7 +25,7 @@ namespace {
 bool chance(uint32_t percent) { return random(100) < percent; }
 
 struct Screen : Recorder {
-    bool hdr = true;
+    bool hdr = true, targets = false;
     bool canUpdateSharedBuffers() const override { return true; }
     bool supportsRenderTargetPasses() const override { return true; }
     void word(const char* name, uint64_t a = 0, uint64_t b = 0) { add(name), add(a), add(b); }
@@ -41,6 +43,17 @@ struct Screen : Recorder {
     void beginPass(const gfx::PassDesc& p) override {
         word("pass", p.colorTarget.id, p.depthTarget.id), word("", p.clearColorEnabled, p.clearDepthEnabled);
         if (p.clearColorEnabled) add(p.clearColor, sizeof p.clearColor);
+    }
+    bool beginRenderTargets(const gfx::RenderTargetPassDesc& p) override {
+        if (!targets) return false;
+        word("targets", uint64_t(p.colorCount), p.depth.texture.id), add(&p.clearDepth, 4);
+        for (int i = 0; i < p.colorCount; ++i) word("color", p.colors[size_t(i)].texture.id, p.colors[size_t(i)].clear), add(p.colors[size_t(i)].clearColor, 16);
+        return accepts();
+    }
+    bool setPipelineChecked(gfx::PipelineHandle h) override {
+        if (!targets) return false;
+        word("use checked", h.id);
+        return accepts();
     }
     void endPass() override { word("end pass"); }
     void setViewport(const gfx::Rect& r) override { add(&r, sizeof r); }
@@ -77,11 +90,11 @@ const char* kCompositor = R"({"targets": [{"id": "half", "divisor": 2}, {"id": "
     {"id": "b", "op": "bright", "inputs": ["scene"], "target": "half"}, {"id": "d", "op": "downsample", "inputs": ["half"], "target": "quarter"},
     {"id": "x", "op": "blurX", "inputs": ["quarter"], "target": "soft", "amount": 2}]})";
 
-PrismaSettings chain() {
+PrismaSettings chain(bool wide = false) {
     std::string text = "{\"hdr\": \"" + std::string(chance(80) ? "on" : "off") + "\", \"effects\": [";
     bool first = true;
-    const uint32_t many = 5 + random(70);
-    for (const auto& d : prismaCatalog()) if (chance(many)) {
+    const uint32_t many = 5 + random(wide ? 25 : 70);
+    for (const auto& d : prismaCatalog()) if (chance(wide && d.type == PrismaType::RayTracedReflections ? 50 : many)) {
         text += first ? "" : ", ";
         text += effect(d), first = false;
     }
@@ -117,7 +130,75 @@ void stats(const Prisma& p) {
                                  v.ownedHistoryKnownBytes, v.ownedTemporalKnownBytes, v.graphLiveKnownBytes, uint64_t(v.graphLiveTextures)}) add(n);
 }
 
-void scene(int k) {
+// Makes pictures larger, if it is not in a bad mood.
+struct Foreign : PrismaExternalUpscaler {
+    const char* id() const override { return "foreign"; }
+    bool supported(gfx::Device&, std::string& reason) override { return chance(90) || (reason = "not today", false); }
+    bool evaluate(gfx::Device&, const PrismaUpscaleInputs& in, std::string& error) override {
+        add("larger"), add(in.viewId), add(in.color.id), add(in.depth.id), add(in.velocity.id), add(in.output.id);
+        for (const int v : {in.renderWidth, in.renderHeight, in.outputWidth, in.outputHeight, int(in.reset), int(in.depthZeroToOne)}) add(uint64_t(v));
+        for (const float v : {in.jitterPixelsX, in.jitterPixelsY, in.sharpness, in.frameSeconds, in.depthNear, in.depthFar}) add(&v, 4);
+        if (chance(90)) return true;
+        if (chance(50)) error = "no luck";
+        return false;
+    }
+    void releaseView(uint64_t id) override { add("forget"), add(id); }
+};
+
+RtFrameResources traced() {
+    RtFrameResources r;
+    r.available = chance(95), r.reason = chance(50) ? "nothing to trace" : "";
+    r.tlas = {500}, r.materials = {501}, r.instances = {502}, r.textures = {503}, r.textureCapacity = 256, r.geometry = {{504}, {505}};
+    if (chance(50)) r.environment = {506};
+    r.instanceRecords = random(1000), r.materialRecords = random(500), r.instanceCount = random(1000), r.lights = random(2);
+    for (float& x : r.lightBlock) x = around(10);
+    return r;
+}
+
+// What a view gets besides: the lens, times of the card, what moves by itself, the scene for rays.
+void more(Prisma& p, PostFrame& f, int w, int h) {
+    const uint64_t id = p.viewId();
+    if (chance(70)) p.acceptViewGpuTiming(id, 4 + 40 * part());
+    if (chance(6)) {
+        Prisma::MacroFocusSettings s;
+        s.strength = part(), s.maxBlurPixels = 30 * part(), s.focusDistanceMetres = chance(30) ? part() : 0, s.responseSeconds = chance(80) ? part() : 0;
+        s.autofocusSpotPixels = 8 * part(), s.bokehTargetGpuMs = chance(80) ? 4 + 30 * part() : 0, s.focalPlaneSlope = around(1);
+        s.bokehMode = macro::MacroBokehMode(random(3)), s.bokehBudget = macro::MacroBokehBudget(random(3)), s.autofocus = chance(80), s.enabled = chance(90);
+        s.gradualFarDefocus = random(2);
+        p.setViewMacroFocus(id, s);
+    }
+    if (chance(3)) p.clearViewMacroFocus(id);
+    if (chance(3)) p.setViewDepthOfField(id, {bool(random(2)), 5, 3, 6});
+    if (chance(10)) p.clearViewDepthOfField(id);
+    f.macroFocus.targetDistanceMetres = 0.6f + part(), f.macroFocus.projectionY = 1 + part(), f.macroFocus.tier = uint8_t(random(4));
+    f.macroFocus.valid = chance(95), f.macroFocus.orthographic = f.orthographic = chance(5);
+    if (chance(5)) f.resolvedJitter = {0.001f, 0};
+    if (chance(40)) p.setObjectMotionVectors(id, MotionTextureInput::declared({9000}, chance(90) ? w : 5, h, gfx::PixelFormat::RGBA16F));
+    if (chance(30)) p.setMotionReactiveMask(id, MotionTextureInput::declared({9001}, w, h, chance(90) ? gfx::PixelFormat::RGBA8 : gfx::PixelFormat::RGBA16F));
+    if (chance(95)) p.acceptRayTracing(traced());
+    if (chance(95)) p.acceptSurfaceGBuffer({9002}, w, h);
+    if (chance(97)) p.acceptSpecularGBuffer({9003}, {9004}, w, h);
+    f.lighting.fogDensity = part(), f.forwardModelReflections = random(2);
+}
+
+void more(const PrismaStats& s) {
+    for (const uint64_t v : {uint64_t(s.macroFocusEncoded), uint64_t(s.macroFocusAutoDepth), uint64_t(s.macroFocusMeterEncoded), uint64_t(s.macroFocusHistoryUsed),
+                             uint64_t(s.macroFocusTier), uint64_t(s.macroFocusBokehMode), uint64_t(s.macroFocusBokehTapLimit), uint64_t(s.macroFocusBokehBudget),
+                             uint64_t(s.macroFocusBokehCompact), uint64_t(s.macroFocusBokehCeiling), uint64_t(s.macroFocusBokehTimingAdaptive),
+                             uint64_t(s.macroFocusBokehTimingUsed), uint64_t(s.macroFocusBokehTimingLimited), uint64_t(s.rtReflections), uint64_t(s.rtHybrid),
+                             uint64_t(s.rtTemporal), uint64_t(s.rtDenoise), uint64_t(s.rtHistoryReset), uint64_t(s.rtSsrFallback), uint64_t(s.rtGlass), uint64_t(s.rtHitAo),
+                             uint64_t(s.rtWidth), uint64_t(s.rtHeight), uint64_t(s.rtInstances), uint64_t(s.rtBounces), uint64_t(s.rtBouncesRequested),
+                             uint64_t(s.rtSamplesPerPixel), uint64_t(s.rtDenoiseIterations), uint64_t(s.rtDenoisePasses), uint64_t(s.rtGovernorLevel),
+                             uint64_t(s.rtGovernorChanges), uint64_t(s.rtAppliedIterations), uint64_t(s.rtAppliedShadowRays), uint64_t(s.externalUpscaled),
+                             uint64_t(s.reactiveUsed), uint64_t(s.ssrSurfaceGBuffer), uint64_t(s.ssrSkipsModelPixels)}) add(v);
+    for (const float v : {float(s.macroFocusSpotPixels), float(s.macroFocusBokehGpuMs), s.macroFocusRadiusCapPixels, s.macroFocusReferenceRadiusPixels,
+                          s.macroFocusReferenceDistanceMetres, s.macroFocusReferenceSharpRangeMetres, float(s.rtGovernorGpuMs), float(s.rtAppliedScale),
+                          float(s.rtAppliedMaxRoughness)}) add(&v, 4);
+    for (const std::string& v : {std::string(s.rtReason), std::string(s.rtDenoiseReason), std::string(s.rtGovernorTimer), std::string(s.rtTier), std::string(s.rtTierCeiling),
+                                 std::string(s.rtQualityPreset)}) add(v.c_str());
+}
+
+void scene(int k, bool wide) {
     Screen dev;
     dev.about.name = chance(20) ? "Adreno (TM) 610" : "Test";
     dev.about.clipDepthZeroToOne = random(2), dev.about.renderTargetFlipY = random(2);
@@ -128,13 +209,19 @@ void scene(int k) {
     for (const char* name : {"NEMI_PRISMA_GRAPH_BLOOM_CHAIN", "NEMI_PRISMA_GRAPH_BLOOM_POOL", "NEMI_PRISMA_GRAPH_BLOOM_PREFILTER", "NEMI_PRISMA_GRAPH_FXAA",
                              "NEMI_PRISMA_GRAPH_SUN_SHAFTS", "NEMI_PRISMA_GRAPH_TILT_SHIFT"}) flag(name, 40);
     flag("NEMI_MACRO_TEMPORAL_RECEIVERS", 60);
+    if (wide) {
+        dev.targets = chance(90), dev.about.rayTracing = chance(80), dev.compute = chance(90);
+        flag("NEMI_PRISMA_MACRO_FOCUS", 80), flag("NEMI_PRISMA_TEMPORAL", 40, "0");
+        if (chance(20)) dev.about.name = "Apple M1";
+    } else unsetenv("NEMI_PRISMA_MACRO_FOCUS");
     Prisma p;
+    if (wide && chance(40)) p.setExternalUpscaler(std::make_shared<Foreign>());
     if (!p.init(dev)) add("no start");
     p.setImageLoader([](const std::string&, int& w, int& h, std::vector<uint8_t>& out) {
         w = 256, h = 16, out.assign(256 * 16 * 4, 7);
         return true;
     });
-    p.setSettings(chain());
+    p.setSettings(chain(wide));
     p.setQuality(PrismaQuality(1 + random(3)));
     if (chance(50)) p.enableLiveTuning(1);
     PrismaHdrLiveTarget before;
@@ -147,7 +234,7 @@ void scene(int k) {
     for (int frame = 0, last = 6 + int(random(12)); frame < last; ++frame) {
         dev.next_frame(), now += 0.004 + 0.03 * part();
         if (chance(8)) size = int(random(5));
-        if (chance(6)) p.setSettings(chain());
+        if (chance(6)) p.setSettings(chain(wide));
         if (chance(4)) p.setQuality(PrismaQuality(1 + random(3)));
         if (chance(3)) dev.healthy = random(2);
         p.setViewId(random(4) ? 1 : 2 + random(2));
@@ -178,9 +265,11 @@ void scene(int k) {
         f.viewProj = camera.proj(float(drawn.first) / float(drawn.second), dev.about.clipDepthZeroToOne) * camera.view(), f.cameraPos = camera.eye();
         f.width = drawn.first, f.height = drawn.second;
         f.lighting.sunDir = {0.3f, 0.5f, 0.8f}, f.depthNear = 0.5f, f.depthFar = 500;
+        if (wide) more(p, f, drawn.first, drawn.second);
         p.resolve(dev, out, f);
         dev.endPass();
         add(uint64_t(p.stats().passes)), add(uint64_t(p.stats().effects)), add(p.lastError().c_str());
+        if (wide) more(p.stats());
         if (const auto* r = p.effectReport(p.viewId())) {
             add(uint64_t(r->compositorPasses)), add(uint64_t(int64_t(r->autoExposureTextureSlot))), add(r->compositeEncoded);
             for (const auto& e : r->effects) add(uint64_t(e.type)), add(e.requested), add(e.pipelinePrepared), add(e.encoded), add(e.degraded), add(e.reason.c_str());
@@ -203,15 +292,21 @@ void scene(int k) {
 
 } // namespace
 
-int nemiMain(int argc, char** argv) { // the platform layer of nemi_runtime has main()
-    const int count = argc > 1 ? std::atoi(argv[1]) : 400;
+int run(bool wide, int count, bool each, uint32_t want) {
+    state = 0x1234567 + wide, digest = 2166136261u, now = 100;
     for (int k = 0; k < count; ++k) {
-        scene(k);
-        if (argc > 1) std::printf("%d %08x\n", k, digest);
+        scene(k, wide);
+        if (each) std::printf("%d %08x\n", k, digest);
     }
-    std::printf("prisma calls %08x\n", digest);
+    std::printf("prisma calls%s %08x\n", wide ? ", wide" : "", digest);
 #ifdef __GLIBCXX__
-    if (count == 400 && digest != 0x8a7e0673u) return std::puts("FAILED: other calls than before"), 1;
+    if (!each && digest != want) return std::puts("FAILED: other calls than before"), 1;
 #endif
     return 0;
+}
+
+int nemiMain(int argc, char** argv) { // the platform layer of nemi_runtime has main()
+    if (argc > 1) return run(argc > 2, std::atoi(argv[1]), true, 0);
+    const int plain = run(false, 400, false, 0x8a7e0673u);
+    return run(true, 400, false, 0x24bfaafcu) + plain;
 }

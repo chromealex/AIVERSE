@@ -118,6 +118,7 @@ percentage.
 | [view](fledge/view.md) | `view`, `fx`, `ui`, `splash`, `spine` |
 | [sim](fledge/sim.md) | `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `destruction`, `vehicles`, `neural`, `toolkit`, `animation`, `scene`, `libraries`, `plugins` |
 | [world](fledge/world.md) | `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots` |
+| [water](fledge/water.md) | drawn water of `render` and `world` |
 | [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr` |
 | [apps](fledge/apps.md) | Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps` |
 | [clients](fledge/clients.md) | `apps/client`, `apps/actor`, `games`, `examples` and their Lua |
@@ -250,6 +251,44 @@ of a scene (`scene_tree.fdg`, `engine/sim/fledge/SceneTree.cpp`).
   order of rows, so take one that does not depend on history: by index.
 - **State of its own** (an index, a queue) is a few `std::vector`s of plain rows in the C++ class, sized before the call.
 - **Check** against the old C++ with random worlds, also with snapshots taken and restored in between, and compare the order of rows as well.
+
+### A world in Fledge
+
+`engine/fledge/ecs_world.fdg` is the World itself: entities, pools, what goes when an entity goes, snapshots that share pages. Write new and moved logic on it now;
+do not wait for the World of C++ to go.
+
+```
+struct Town {
+	w: ecs_world.World
+	place: ecs_world.Pool[Place]
+	crew: ecs_world.Pool[Crew]
+	calls: Calls // a resource: one struct, not a pool
+}
+
+fn new_town() -> Town {
+	let w = ecs_world.world()
+	return Town { w: w, place: ecs_world.member(w), crew: ecs_world.member(w), calls: new_calls() }
+}
+
+fn step_crews(t: Town) {
+	for r in 0..len(t.crew.data) {
+		let e = t.crew.owner[r]
+		let at = ecs_world.row(t.place, e)
+		if at<0 { continue }
+		...
+	}
+}
+```
+
+- **One struct holds the pools** that a module owns, each with its own type. There is no lookup by type. A module that is used in several games takes the
+  pools it needs as parameters, not the whole struct.
+- **A component** may be a struct with texts and lists here. A row is an index: do not keep one over anything that adds or removes components.
+- **Order is part of the result.** Rows lie as in `engine/core/ECS.h`, so a loop over a pool visits entities in the same order as `world.each`. `each` of C++ does not visit
+  what is added inside of it: take `len` before the loop.
+- **After each system** comes `ecs_world.flush`. With snapshots on, say `ecs_world.changes(p, row)` before each change of a component.
+- **While the entities still live in C++**, numbers cross in place (above). A module whose components have lists goes as an object with state: C++ gives what it has as one list of
+  numbers, Fledge makes its structs of them, runs all its systems and gives the numbers back, and only the parts that differ are written into the World. So the border is
+  crossed once for a tick and not once for a system. The game layer does it so.
 
 ## Numbers of the simulation
 

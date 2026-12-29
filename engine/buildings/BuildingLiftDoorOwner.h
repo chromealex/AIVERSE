@@ -222,21 +222,8 @@ private:
         for(const auto id:ids)spatial.remove(id);
     }
     static std::pair<world::Bounds,world::Bounds> leafBounds(const Door& door){
-        const float mid=(door.x0+door.x1)*0.5f;
-        const float z=door.frontZ-0.06f;
-        const float h=2.3f;
-        const auto p=[&](float x,float y,float zz){
-            return buildingLocalToWorld(x,y,zz,door.width,door.depth,
-                                        door.origin,door.yaw);
-        };
-        const float y=float(door.yMm)/1000.f;
-        const auto l0=p(door.x0,y,z),l1=p(mid,y+h,z+0.12f);
-        const auto r0=p(mid,y,z),r1=p(door.x1,y+h,z+0.12f);
-        auto box=[](Vec3 a,Vec3 b)->world::Bounds{
-            return {{fxMin(a.x,b.x),fxMin(a.y,b.y),fxMin(a.z,b.z)},
-                    {fxMax(a.x,b.x),fxMax(a.y,b.y),fxMax(a.z,b.z)}};
-        };
-        return {box(l0,l1),box(r0,r1)};
+        return buildingLiftDoorHalves(door.x0,door.x1,door.frontZ,door.yMm,
+                                      door.width,door.depth,door.origin,door.yaw);
     }
     std::map<BuildingLiftDoorKey,Door> entries_;
 };

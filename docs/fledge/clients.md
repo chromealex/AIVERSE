@@ -41,6 +41,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The program `nemi_glsl_webgpu_spv`: GLSL to SPIR-V that Tint can write as WGSL | `tools/webgpu/fledge/*.fdg`, a library of its own | `tools/webgpu/glsl_webgpu_spv.cpp`, now only the start of the program |
 | Projects of older engines, `nemibuild --migrate`: which files are looked at, the include graph of the rules, reading, writing, the reports | `apps/editor/fledge/{project_migrate,project_steps,old_names}.fdg`, called by `tools/migrate/ProjectMigrate.cpp` | The same in `ProjectMigrate.cpp` |
 | Texture atlases of a build: frames, copies, groups, pages, counts | `apps/editor/fledge/atlas_build.fdg` | The same in `tools/atlas/AtlasBuild.cpp`, which reads pictures and writes the files |
+| The program `nemimcp`: its options, the protocol, the link to the editor, how it finds and starts Studio | `tools/nemibuild/fledge/mcp_server.fdg` | The same in `tools/mcp/main.cpp`, which keeps the socket, the start of a program and the workspace |
+| Settings of single files of a build, textures by astcenc and Compressonator | `apps/editor/fledge/{file_rules,texture_files}.fdg` | The same in `tools/nemibuild/{FileRules,TextureCompress}.cpp`, which keep PNG, the pack and the start of an encoder |
 | The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
 
 ## View scripts
@@ -378,3 +380,14 @@ code is a DLL.
 
 - 27,000 random games with 65,000 pictures against the code before: the same pages, `atlas.json`, reports and warnings, byte for byte.
 - Slower with many tiny pictures: 1,000 such games take 1.55 against 1.09 s. To speed up before 6.0.0.
+
+## The MCP server
+
+- 316 sessions of random lines against the code before, both with a workspace that only repeats its input: alone, with editors that answer, refuse, send
+  rubbish, answer to other messages or break off, and with Studio started by the server. The same answers, messages to the editor and arguments.
+
+## Files and textures of a build
+
+- 2,100 random packs with 10,400 files against the code before, with a program in the place of both encoders that also fails and writes broken files: the
+  same packs, reports, warnings and calls of the encoder, in the same time.
+- Not run with the real astcenc and Compressonator.

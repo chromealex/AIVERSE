@@ -102,7 +102,7 @@ foreach(NEMI_RULES rules rule_minds devices voxels last_standing hidden_zones ra
 endforeach()
 nemi_fledge_test(volume engine/cloth/Volume.cpp)
 nemi_fledge_test(neural)
-foreach(NEMI_RULES liquid_files wreck_files portals shatter processes supports climate climate_files planet_snow seen_weather nature_places plates)   # these need the solver and the ECS
+foreach(NEMI_RULES liquid_files wreck_files portals shatter processes supports climate climate_files planet_snow seen_weather nature_places plates story_scenes mechanics_kit planet_pieces boss_fight)   # these need the solver and the ECS
     nemi_fledge_test(${NEMI_RULES})
     if(TARGET nemi_fledge_${NEMI_RULES}_tests)
         target_include_directories(nemi_fledge_${NEMI_RULES}_tests PRIVATE libraries/include)
@@ -120,8 +120,3 @@ target_link_libraries(nemi_fledge_neural_files_tests PRIVATE nemi_neural)
 nemi_fledge_test(figure_controls)
 target_link_libraries(nemi_fledge_figure_controls_tests PRIVATE nemi_animation_ecs nemi_neural_motion nemi_neural)
 nemi_fledge_test(ways_and_tales engine/cloth/Cloth.cpp engine/cloth/TemporalLod.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
-nemi_fledge_test(story_scenes)
-if(TARGET nemi_fledge_story_scenes_tests)
-    target_include_directories(nemi_fledge_story_scenes_tests PRIVATE libraries/include)
-    target_link_libraries(nemi_fledge_story_scenes_tests PRIVATE nemi_engine)
-endif()

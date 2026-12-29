@@ -1,0 +1,324 @@
+// Writes any model of the engine as a .glb: nodes, meshes with their levels and shapes, skins, clips, materials, pictures (docs/modeling.md,
+// "Export"). What glTF has no place for is in "extras", which the reader of the engine knows (model_gltf.fdg).
+// GPU-TWIN: exempt: once for a file.
+use answer
+use game_data as data
+use glb_out
+use model_draft
+
+const _FLOAT = 5126
+const _INT = 5125
+const _SHORT = 5123
+
+// The numbers of the model that documents are too slow for. Nodes, materials and so on say which of them are theirs.
+struct Lying {
+	vertices: [model_draft.DraftVertex]
+	corners: [int]
+	floats: [f32]
+	pictures: [u8] // PNG files
+}
+
+struct _Out {
+	bytes: [u8] // has room for all; so many are written:
+	size: int
+	views, accessors: [data.Node]
+}
+
+fn _int(at: data.Node, i: int) -> int = answer.whole_item(at, i, 0)
+fn _num(v: f32) -> data.Node = answer.num(f64(v), 8)
+fn _floats(all: [f32]) -> data.Node = answer.list(map(all, v => _num(v)))
+fn _ints(all: [int]) -> data.Node = answer.list(map(all, v => data.number_of(v)))
+fn _real(x: data.Node) -> f32 = x.kind==data.NUMBER ? f32(f64(x.text)) : 0.0
+fn _reals(x: data.Node) -> data.Node = answer.list(map(x.items, v => _num(_real(v))))
+fn _is_yes(at: data.Node, name: str) -> bool = answer.truth(at, name, false)
+
+// A place for `size` bytes, as a view.
+fn _place(o: _Out, size: int) -> int {
+	o.size = (o.size+3)/4*4
+	push(o.views, answer.object(["buffer", "byteOffset", "byteLength"], _ints([0, o.size, size]).items))
+	let at = o.size
+	o.size += size
+	return at
+}
+
+fn _accessor(o: _Out, kind, count: int, type: str) -> data.Node {
+	let a = answer.object(["bufferView", "componentType", "count", "type"], [data.number_of(len(o.views)-1), data.number_of(kind), data.number_of(count), data.text_of(type)])
+	push(o.accessors, a)
+	return data.number_of(len(o.accessors)-1)
+}
+
+fn _add(o: _Out, all: [f32], n: int, type: str, bounds: bool) -> data.Node {
+	glb_out.lay_floats(o.bytes, _place(o, len(all)*4), all)
+	let number = _accessor(o, _FLOAT, len(all)/n, type)
+	if bounds&&len(all)>=n {
+		let low: [f32] = []
+		let high: [f32] = []
+		for k in 0..n {
+			var a = all[k]
+			var b = a
+			for i in 0..len(all)/n {
+				a = min(a, all[i*n+k])
+				b = max(b, all[i*n+k])
+			}
+			push(low, a)
+			push(high, b)
+		}
+		data.put(o.accessors[len(o.accessors)-1], "min", _floats(low))
+		data.put(o.accessors[len(o.accessors)-1], "max", _floats(high))
+	}
+	return number
+}
+
+fn _in(from: [f32], at, count: int) -> [f32] = from[at..at+count]
+
+// ---- Nodes ----
+
+// [name, parent, mesh, skin, place, turn, size, children, how far each shape is used]
+fn _node(n: data.Node) -> data.Node {
+	let out = answer.object(["name", "translation", "rotation", "scale"], [n.items[0], _reals(n.items[4]), _reals(n.items[5]), _reals(n.items[6])])
+	if _int(n, 2)>=0 {
+		data.put(out, "mesh", n.items[2])
+		if len(n.items[8].items)>0 { data.put(out, "weights", _reals(n.items[8])) }
+	}
+	if _int(n, 3)>=0 { data.put(out, "skin", n.items[3]) }
+	if len(n.items[7].items)>0 { data.put(out, "children", n.items[7]) }
+	return out
+}
+
+// ---- Pictures ----
+
+// A picture is [name, repeated, sharp, the first byte of its PNG file, how many it has].
+fn _put_pictures(o: _Out, root: data.Node, all: [data.Node], m: Lying) {
+	if len(all)==0 { return }
+	let images: [data.Node] = []
+	let textures: [data.Node] = []
+	let samplers: [data.Node] = []
+	for i in 0..len(all) {
+		let first = _int(all[i], 3)
+		let size = _int(all[i], 4)
+		glb_out.lay_bytes(o.bytes, _place(o, size), m.pictures[first..first+size])
+		push(images, answer.object(["bufferView", "mimeType", "name"], [data.number_of(len(o.views)-1), data.text_of("image/png"), all[i].items[0]]))
+		let edge = _int(all[i], 1)!=0 ? 10497 : 33071
+		let sharp = _int(all[i], 2)!=0
+		push(samplers, answer.object(["wrapS", "wrapT", "magFilter", "minFilter"], _ints([edge, edge, sharp ? 9728 : 9729, sharp ? 9984 : 9987]).items))
+		push(textures, answer.object(["source", "sampler"], _ints([i, i]).items))
+	}
+	data.put(root, "images", answer.list(images))
+	data.put(root, "textures", answer.list(textures))
+	data.put(root, "samplers", answer.list(samplers))
+}
+
+// ---- Materials ----
+
+fn _use(to: data.Node, name: str, m: data.Node, from: str, pictures: int, strength: str) -> ! {
+	let i = answer.whole(m, from, -1)
+	if i<0 { return }
+	if i>=pictures { fail("GLB export: texture index out of range") }
+	let t = answer.object(["index"], [data.number_of(i)])
+	if strength!="" { data.put(t, strength, _num(_real(data.member(m, strength=="scale" ? "bumps" : "occlusion")))) }
+	data.put(to, name, t)
+}
+
+fn _extra(j: data.Node, name: str, value: data.Node) {
+	data.put(j, "extras", answer.with(data.member(j, "extras"), name, value))
+}
+
+fn _material(m: data.Node, pictures: int, root: data.Node) -> data.Node! {
+	let j = answer.object(["name"], [data.member(m, "name")])
+	let look = answer.object(["baseColorFactor", "metallicFactor", "roughnessFactor"], [_reals(data.member(m, "colour")), _num(_real(data.member(m, "metal"))), _num(_real(data.member(m, "rough")))])
+	_use(look, "baseColorTexture", m, "picture", pictures, "")?
+	_use(look, "metallicRoughnessTexture", m, "metalPicture", pictures, "")?
+	_use(j, "normalTexture", m, "normals", pictures, "scale")?
+	_use(j, "occlusionTexture", m, "occlusionPicture", pictures, "strength")?
+	_use(j, "emissiveTexture", m, "glowPicture", pictures, "")?
+	let blend = data.text_in(m, "blend", "")
+	if blend=="mask" {
+		data.put(j, "alphaMode", data.text_of("MASK"))
+		data.put(j, "alphaCutoff", _num(_real(data.member(m, "cutoff"))))
+	}
+	let turn = data.member(m, "moved") // where the picture is: its place, its size, its turn
+	if turn.kind==data.LIST&&data.has_name(look, "baseColorTexture") {
+		let v = map(turn.items, x => _real(x))
+		let moved = answer.object(["offset", "scale", "rotation"], [_floats([v[0], v[1]]), _floats([v[2], v[3]]), _num(v[4])])
+		data.put(data.member(look, "baseColorTexture"), "extensions", answer.object(["KHR_texture_transform"], [moved]))
+		data.put(root, "extensionsUsed", answer.words(["KHR_texture_transform"]))
+	}
+	let eye = data.member(m, "eye")
+	if eye.kind==data.LIST {
+		let v = map(eye.items, x => _real(x))
+		_extra(j, "aiverseEye", answer.object(["version", "optics", "ior", "tearFilm"], [data.number_of(1), _floats(v[0..4]), _num(v[4]), _num(v[5])]))
+	}
+	data.put(j, "pbrMetallicRoughness", look)
+	data.put(j, "emissiveFactor", _reals(data.member(m, "glow")))
+	data.put(j, "doubleSided", answer.flag(_is_yes(m, "bothSides")))
+	let through = _real(data.member(m, "through"))
+	if through>0.0 { data.put(j, "extras", answer.object(["aiverseThinTransmission"], [_num(through)])) }
+	let spread = _real(data.member(m, "spread"))
+	if spread>0.0 { _extra(j, "aiverseShadowDiffusion", _num(spread)) }
+	if data.has_name(m, "scatter") { _extra(j, "aiverseSubsurface", data.member(m, "scatter")) }
+	if contains(["blend", "additive", "additive-unweighted"], blend) { data.put(j, "alphaMode", data.text_of("BLEND")) }
+	if blend=="additive"||blend=="additive-unweighted" { _extra(j, "aiverseBlend", data.text_of(blend)) }
+	return j
+}
+
+// ---- Meshes ----
+
+// `p` is [first corner, corners, first vertex, vertices, material, shapes, the first number of the shapes, joints, how many numbers].
+fn _part(o: _Out, m: Lying, p, material: data.Node) -> data.Node! {
+	let first = _int(p, 2)
+	let count = _int(p, 3)
+	let joints = p.items[7].items
+	let at: [f32] = array(3*count, 0.0)
+	let normal: [f32] = array(3*count, 0.0)
+	let picture: [f32] = array(2*count, 0.0)
+	let along: [f32] = array(4*count, 0.0)
+	for i in 0..count {
+		let v = m.vertices[first+i]
+		at[3*i] = v.x
+		at[3*i+1] = v.y
+		at[3*i+2] = v.z
+		normal[3*i] = v.nx
+		normal[3*i+1] = v.ny
+		normal[3*i+2] = v.nz
+		picture[2*i] = v.u
+		picture[2*i+1] = v.v
+		along[4*i] = v.tx
+		along[4*i+1] = v.ty
+		along[4*i+2] = v.tz
+		along[4*i+3] = v.tw
+	}
+	let own = answer.object(["POSITION", "NORMAL", "TEXCOORD_0", "TANGENT"], [_add(o, at, 3, "VEC3", true), _add(o, normal, 3, "VEC3", false), _add(o, picture, 2, "VEC2", false), _add(o, along, 4, "VEC4", false)])
+	if _is_yes(material, "coloured") {
+		let c: [f32] = array(4*count, 0.0)
+		for i in 0..4*count { c[i] = f32(m.vertices[first+i/4].colour>>(8*(i%4))&255)/255.0 }
+		data.put(own, "COLOR_0", _add(o, c, 4, "VEC4", false))
+	}
+	if len(joints)>0 {
+		let of = map(joints, x => int(f64(x.text)))
+		let b: [u8] = array(8*count, 0)
+		let w: [f32] = array(4*count, 0.0)
+		for i in 0..4*count {
+			let v = m.vertices[first+i/4]
+			let slot = v.joints>>(8*(i%4))&255
+			if slot>=len(of) { fail("invalid joint palette slot") }
+			b[2*i] = of[slot]&255
+			b[2*i+1] = of[slot]>>8&255
+			w[i] = f32(v.weights>>(8*(i%4))&255)/255.0
+		}
+		glb_out.lay_bytes(o.bytes, _place(o, len(b)), b)
+		data.put(own, "JOINTS_0", _accessor(o, _SHORT, count, "VEC4"))
+		data.put(own, "WEIGHTS_0", _add(o, w, 4, "VEC4", false))
+	}
+	let out = data.new_object()
+	let shapes: [data.Node] = []
+	if _int(p, 5)!=0&&(_int(p, 5)>64||_int(p, 8)!=_int(p, 5)*count*6) { fail("GLB export: unavailable morph deltas") }
+	for k in 0.._int(p, 5) {
+		// for each vertex how far the place and the normal move
+		let from = _int(p, 6)+6*k*count
+		let place: [f32] = array(3*count, 0.0)
+		let way: [f32] = array(3*count, 0.0)
+		for i in 0..3*count {
+			place[i] = m.floats[from+i/3*6+i%3]
+			way[i] = m.floats[from+i/3*6+i%3+3]
+		}
+		push(shapes, answer.object(["POSITION", "NORMAL"], [_add(o, place, 3, "VEC3", true), _add(o, way, 3, "VEC3", false)]))
+	}
+	if len(shapes)>0 { data.put(out, "targets", answer.list(shapes)) }
+	data.put(out, "attributes", own)
+	let c = map(range(_int(p, 0), _int(p, 0)+_int(p, 1)), i => m.corners[i]-first)
+	glb_out.lay_ints(o.bytes, _place(o, 4*len(c)), c)
+	data.put(out, "indices", _accessor(o, _INT, len(c), "SCALAR"))
+	data.put(out, "material", p.items[4])
+	return out
+}
+
+fn _mesh(o: _Out, m: Lying, d: data.Node, materials: [data.Node]) -> data.Node! {
+	let parts: [data.Node] = []
+	for p in answer.items_in(d, "parts") {
+		let i = _int(p, 4)
+		if i<0||i>=len(materials) { fail("GLB export: material index out of range") }
+		push(parts, _part(o, m, p, materials[i])?)
+	}
+	let j = answer.object(["name", "primitives"], [data.member(d, "name"), answer.list(parts)])
+	let levels = answer.items_in(d, "levels")
+	if len(levels)>0 { _extra(j, "aiverseLods", answer.list(map(levels, l => answer.object(["mesh", "maxPixels"], [l.items[0], _num(_real(l.items[1]))])))) }
+	if len(answer.items_in(d, "weights"))>0 { data.put(j, "weights", _reals(data.member(d, "weights"))) }
+	if len(answer.items_in(d, "shapes"))>0 { _extra(j, "targetNames", data.member(d, "shapes")) }
+	return j
+}
+
+// ---- Skins and clips ----
+
+// [name, joints, the first number of the matrices, how many there are]
+fn _skin(o: _Out, m: Lying, s: data.Node) -> data.Node {
+	return answer.object(["name", "joints", "inverseBindMatrices"], [s.items[0], s.items[1], _add(o, _in(m.floats, _int(s, 2), 16*_int(s, 3)), 16, "MAT4", false)])
+}
+
+fn _paths() -> [str] = ["translation", "rotation", "scale", "weights"] // as render::AnimChannel::Path
+fn _joins() -> [str] = ["STEP", "LINEAR", "CUBICSPLINE"]
+
+// [name, channels]; a channel is [node, path, join, the first of its times, how many, the first of its values, how many, numbers of a value]
+fn _clip(o: _Out, m: Lying, c: data.Node) -> data.Node {
+	let channels: [data.Node] = []
+	let samplers: [data.Node] = []
+	for t in c.items[1].items {
+		let path = _paths()[_int(t, 1)]
+		let n = path=="weights" ? 1 : _int(t, 7)
+		let times = _add(o, _in(m.floats, _int(t, 3), _int(t, 4)), 1, "SCALAR", true)
+		let values = _add(o, _in(m.floats, _int(t, 5), _int(t, 6)), n, n==1 ? "SCALAR" : n==4 ? "VEC4" : "VEC3", false)
+		push(channels, answer.object(["sampler", "target"], [data.number_of(len(samplers)), answer.object(["node", "path"], [t.items[0], data.text_of(path)])]))
+		push(samplers, answer.object(["input", "output", "interpolation"], [times, values, data.text_of(_joins()[_int(t, 2)])]))
+	}
+	return answer.object(["name", "channels", "samplers"], [c.items[0], answer.list(channels), answer.list(samplers)])
+}
+
+// ---- The file ----
+
+// `d` has "extras", "nodes", "images", "materials", "meshes", "skins" and "clips".
+fn write(d: data.Node, m: Lying) -> [u8]! {
+	let root = data.new_object()
+	let asset = answer.object(["version", "generator"], [data.text_of("2.0"), data.text_of("Nemi modeling")])
+	if data.member(d, "extras").kind!=data.NOTHING { data.put(asset, "extras", data.member(d, "extras")) }
+	data.put(root, "asset", asset)
+	data.put(root, "scene", data.number_of(0))
+	let nodes = answer.items_in(d, "nodes")
+	let roots = filter(range(0, len(nodes)), i => _int(nodes[i], 1)<0)
+	data.put(root, "scenes", answer.list([answer.object(["nodes"], [_ints(roots)])]))
+	data.put(root, "nodes", answer.list(map(nodes, n => _node(n))))
+	let images = answer.items_in(d, "images")
+	let o = _Out { bytes: array(_room(d, m), 0), size: 0, views: [], accessors: [] }
+	_put_pictures(o, root, images, m)
+	let looks = answer.items_in(d, "materials")
+	let materials: [data.Node] = []
+	for l in looks { push(materials, _material(l, len(images), root)?) }
+	let meshes: [data.Node] = []
+	for x in answer.items_in(d, "meshes") { push(meshes, _mesh(o, m, x, looks)?) }
+	let skins = map(answer.items_in(d, "skins"), s => _skin(o, m, s))
+	let clips = map(answer.items_in(d, "clips"), c => _clip(o, m, c))
+	let out = data.new_object()
+	for name in ["asset", "scene", "scenes", "nodes"] { data.put(out, name, data.member(root, name)) }
+	_put_some(out, "meshes", meshes)
+	_put_some(out, "materials", materials)
+	_put_some(out, "skins", skins)
+	_put_some(out, "animations", clips)
+	_put_some(out, "bufferViews", o.views)
+	_put_some(out, "accessors", o.accessors)
+	data.put(out, "buffers", answer.list([answer.object(["byteLength"], [data.number_of(o.size)])]))
+	for name in ["images", "textures", "samplers", "extensionsUsed"] {
+		if data.has_name(root, name) { data.put(out, name, data.member(root, name)) }
+	}
+	return glb_out.packed(data.write(out), o.bytes, (o.size+3)/4*4)
+}
+
+fn _put_some(to: data.Node, name: str, all: [data.Node]) {
+	if len(all)>0 { data.put(to, name, answer.list(all)) }
+}
+
+// Enough bytes for all.
+fn _room(d: data.Node, m: Lying) -> int {
+	var room = 16+4*len(m.floats)+len(m.pictures)+4*len(answer.items_in(d, "images"))
+	for x in answer.items_in(d, "meshes") {
+		for p in answer.items_in(x, "parts") { room += 92*_int(p, 3)+4*_int(p, 1)+40+8*_int(p, 5) }
+	}
+	return room
+}

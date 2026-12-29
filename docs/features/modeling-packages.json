@@ -5,8 +5,8 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/editor/core/ModelingOps.cpp",
-    "apps/editor/core/ModelingPackOps.cpp",
-    "apps/editor/core/ModelingPackOps.h",
+    "apps/editor/core/ModelPartOps.cpp",
+    "apps/editor/fledge/model_part_ops.fdg",
     "apps/studio-web/src/panels/ModelingPackExport.css",
     "apps/studio-web/src/panels/ModelingPackExport.tsx",
     "apps/studio-web/src/panels/ToolPanel.tsx",
@@ -33,7 +33,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "libraries/modeling/AssetPack.cpp builds a models package of AIVERSE-PACKAGES (schema 2, layout of models/terraweave-rocks): GLB per model with LOD chain (extras.aiverseLods), files/catalog.json, editable sources, thumbnails, preview.jpg contact sheet, README.md, aiverse.package.json with provides.models and viewer. apps/editor/core/ModelingPackOps.cpp: modeling_pack_* ops; tools/pkg/publish_package.py: confirmed pull request.",
+      "note": "libraries/modeling/AssetPack.cpp builds a models package of AIVERSE-PACKAGES (schema 2, layout of models/terraweave-rocks): GLB per model with LOD chain (extras.aiverseLods), files/catalog.json, editable sources, thumbnails, preview.jpg contact sheet, README.md, aiverse.package.json with provides.models and viewer. apps/editor/core/ModelPartOps.cpp: modeling_pack_* ops; tools/pkg/publish_package.py: confirmed pull request.",
       "evidence": [
         "docs/evidence/modeling-packages-43ed69ac.json",
         "docs/modeling-packages.md"
@@ -66,7 +66,7 @@
       "status": "pass",
       "note": "modeling_pack_list/get/save/export/publish registered with the modeling ops; publish without confirm returns summary + token, with token publishes.",
       "evidence": [
-        "apps/editor/core/ModelingPackOps.cpp",
+        "apps/editor/core/ModelPartOps.cpp",
         "docs/evidence/modeling-packages-mcp-8c04ba67.json"
       ]
     },
@@ -89,7 +89,7 @@
       "status": "pass",
       "note": "Pack definitions saved as models/packs/<id>.pack.json (modeling_pack_save, read by list/get/export); export folder replaced atomically.",
       "evidence": [
-        "apps/editor/core/ModelingPackOps.cpp",
+        "apps/editor/core/ModelPartOps.cpp",
         "docs/evidence/modeling-packages-43ed69ac.json"
       ]
     },

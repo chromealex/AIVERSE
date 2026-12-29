@@ -5,6 +5,7 @@
 // leaves stair traversal/lift action as an explicit route segment for the
 // game movement owner. Never inject a fake horizontal nav portal.
 #include <engine/toolkit/BuildingCirculationRuntime.h>
+#include "engine/buildings/BuildingBoxes.h"
 #include "engine/nav/NavMesh.h"
 #include <algorithm>
 #include <array>
@@ -41,21 +42,6 @@ struct BuildingNavLinkBatch {
     explicit operator bool()const noexcept{return error.empty();}
 };
 
-inline Vec3 buildingLocalToWorld(float x,float y,float z,
-                                float width,float depth,
-                                Vec3 origin,uint32_t yaw){
-    float X=x,Z=z;
-    switch(yaw){
-      case 1:X=depth-z;Z=x;break;
-      case 2:X=width-x;Z=depth-z;break;
-      case 3:X=z;Z=width-x;break;
-      default:break;
-    }
-    auto fx=[](float value){return Real::fromRatio(
-        int64_t(std::llround(double(value)*1000.)),1000);};
-    return {origin.x+fx(X),origin.y+fx(y),origin.z+fx(Z)};
-}
-
 // Room centres may coincide with a stair or lift shaft, where NO walkable
 // floor span exists. Resolve an adjacent valid room point conservatively:
 // if no point actually locates in NavMesh, the edge is not published.
@@ -64,15 +50,7 @@ inline std::optional<std::pair<uint32_t,Vec3>> buildingRoomNavLanding(
     float W,float D,Vec3 origin,uint32_t yaw,
     Real tolerance=Real::fromRatio(2,5)){
     if(!mesh.built()||mesh.dirty()||yaw>3)return {};
-    constexpr std::array<std::array<float,2>,9> samples{{
-        {{0.5f,0.5f}},{{0.25f,0.25f}},{{0.75f,0.25f}},
-        {{0.25f,0.75f}},{{0.75f,0.75f}},{{0.5f,0.25f}},
-        {{0.5f,0.75f}},{{0.25f,0.5f}},{{0.75f,0.5f}}
-    }};
-    for(const auto& sample:samples){
-        const float x=room.x0+(room.x1-room.x0)*sample[0];
-        const float z=room.z0+(room.z1-room.z0)*sample[1];
-        const Vec3 point=buildingLocalToWorld(x,room.y0,z,W,D,origin,yaw);
+    for(const Vec3& point:buildingRoomLandings(room,W,D,origin,yaw)){
         auto id=mesh.locate(point,tolerance);
         if(!id)continue;
         if(*id>=mesh.rectCount())continue;
@@ -204,20 +182,11 @@ inline BuildingNavRoute planBuildingNavRoute(
                 // a teleport or a fictional vertical nav::Portal.
                 // The physical motor must still validate clearance along
                 // the returned waypoints and may reject the traversal.
-                const auto tag=step.edgeId.rfind("vertical/",0)==0?
-                    step.edgeId.substr(9):std::string{};
-                const auto slash=tag.find('/');
-                uint32_t feature=0;
-                if(slash==std::string::npos||slash==0||slash>9){
+                const int32_t feature=buildingStairFeature(step.edgeId);
+                if(feature<0){
                     result.steps.clear();
                     result.error="Malformed stair feature ID";
                     return result;
-                }
-                for(size_t i=0;i<slash;++i){
-                    const char c=tag[i];
-                    if(c<'0'||c>'9'){result.steps.clear();
-                        result.error="Malformed stair feature ID";return result;}
-                    feature=feature*10u+uint32_t(c-'0');
                 }
                 const auto fromRoomIt=std::find_if(graph.rooms.begin(),graph.rooms.end(),
                     [&](const auto& room){return room.id==step.fromRoom;});
@@ -228,33 +197,15 @@ inline BuildingNavRoute planBuildingNavRoute(
                 }
                 const float minY=std::min(fromRoomIt->y0,toRoomIt->y0)-0.1f;
                 const float maxY=std::max(fromRoomIt->y0,toRoomIt->y0)+0.1f;
-                struct StepPoint{float x,y,z;};
-                std::vector<StepPoint> points;
-                for(const auto& solid:graph.solids){
-                    if(solid.featureIndex!=feature||
-                       (solid.part!=BuildingGraphPart::StairTread&&
-                        solid.part!=BuildingGraphPart::StairLanding)||
-                       solid.y1<minY||solid.y1>maxY)continue;
-                    points.push_back({(solid.x0+solid.x1)*0.5f,solid.y1,
-                                      (solid.z0+solid.z1)*0.5f});
-                }
+                const auto points=buildingStairWay(graph,uint32_t(feature),minY,maxY,upward,
+                    links.width,links.depth,links.origin,links.yaw);
                 if(points.empty()){
                     result.steps.clear();
                     result.error="Stair has no physical tread geometry";
                     return result;
                 }
-                std::stable_sort(points.begin(),points.end(),
-                    [](const StepPoint& a,const StepPoint& b){
-                        if(a.y!=b.y)return a.y<b.y;
-                        if(a.z!=b.z)return a.z<b.z;
-                        return a.x<b.x;
-                    });
-                if(!upward)std::reverse(points.begin(),points.end());
                 output.corridor.push_back(*output.from);
-                for(const auto& pt:points)
-                    output.corridor.push_back(buildingLocalToWorld(
-                        pt.x,pt.y,pt.z,links.width,links.depth,
-                        links.origin,links.yaw));
+                output.corridor.insert(output.corridor.end(),points.begin(),points.end());
                 output.corridor.push_back(*output.to);
             }
         }

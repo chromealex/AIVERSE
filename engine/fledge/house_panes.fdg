@@ -1,0 +1,223 @@
+// The moving parts of a house as boxes in the world: doors, gates, windows and roofs that slide, the doors and the floors of lifts.
+use math
+use real
+
+// A house stands at `site` (three numbers) after `turn` quarters of a turn; `wide` and `deep` are its sizes before that. Boxes are six
+// numbers, x, y, z of both corners.
+
+const WINDOW = 4 // kinds of openings, as in C++
+const ROOF = 3
+const FRONT = 0 // sides of a house
+const BACK = 1
+const LEFT = 2
+const RIGHT = 3
+
+const TALL: f32 = 2.3 // the door of a lift
+const FORTH: f32 = 0.06 // it stands so far before the shaft
+const THICK: f32 = 0.12
+const WALL: f32 = 0.36 // the slab of an opening
+const FRAME: f32 = 0.06 // of a window
+const COVER: f32 = 0.28 // of a roof that slides
+
+// metres in whole millimetres
+fn _mm[T: real.Real](some: T, v: f32) -> T = real.ratio(some, long(math.round(f64(v)*1000.0)), 1000)
+
+fn _put[T: real.Real](site: [T], turn: int, wide, deep, x, y, z: f32, out: [T], at: int) {
+	let a = turn==1 ? deep-z : turn==2 ? wide-x : turn==3 ? z : x
+	let b = turn==1 ? x : turn==2 ? deep-z : turn==3 ? wide-x : z
+	out[at] = site[0]+_mm(site[0], a)
+	out[at+1] = site[1]+_mm(site[0], y)
+	out[at+2] = site[2]+_mm(site[0], b)
+}
+
+// Places inside the house, three numbers each, in the world.
+fn spots[T: real.Real](site: [T], turn: int, wide, deep: f32, from: [f32], out: [T]) {
+	for i in 0..len(from)/3 { _put(site, turn, wide, deep, from[3*i], from[3*i+1], from[3*i+2], out, 3*i) }
+}
+
+// The lower corner of each box first.
+fn _sorted[T: real.Real](out: [T]) {
+	for i in 0..len(out) {
+		if i%6>=3||!(out[i+3]<out[i]) { continue }
+		let low = out[i+3]
+		out[i+3] = out[i]
+		out[i] = low
+	}
+}
+
+fn boxes[T: real.Real](site: [T], turn: int, wide, deep: f32, from: [f32], out: [T]) {
+	spots(site, turn, wide, deep, from, out)
+	_sorted(out)
+}
+
+// The opening of a socket inside the house while it is shut. `s`: x, z, width, height, depth, the plane of the wall, the lower edge;
+// `high`: how high the house is. False: a window without room for a sash.
+fn opening(kind, side: int, s: [f32], high: f32, out: [f32]) -> bool {
+	let half: f32 = s[2]*0.5
+	var span = half
+	out[1] = s[6]
+	out[4] = s[6]+s[3]
+	if kind==ROOF {
+		let deep: f32 = s[4]*0.5
+		out[0] = s[0]-half
+		out[3] = s[0]+half
+		out[2] = s[1]-deep
+		out[5] = s[1]+deep
+		out[1] = high-COVER
+		out[4] = high
+		return true
+	}
+	if kind==WINDOW { // the lower sash, inside the frame
+		let tall: f32 = s[3]*0.5
+		span = half-FRAME
+		out[1] = s[6]+FRAME
+		out[4] = s[6]+tall
+		if !(span>0.0&&out[4]>out[1]) { return false }
+	}
+	let along = side==FRONT||side==BACK ? 0 : 2
+	let middle = along==0 ? s[0] : s[1]
+	out[along] = middle-span
+	out[along+3] = middle+span
+	let inward = side==FRONT||side==LEFT
+	out[2-along] = inward ? s[5] : s[5]-WALL
+	out[5-along] = inward ? s[5]+WALL : s[5]
+	return true
+}
+
+// The side along which a pane slides, 0 or 2.
+fn _along[T: real.Real](b: [T]) -> int = b[3]-b[0]<b[5]-b[2] ? 2 : 0
+
+// Both halves of a shut opening `b` when it is open to `share` of a thousand: they slide apart, or rise together (a window).
+fn halves[T: real.Real](b: [T], share: int, rises: bool, out: [T]) {
+	let k = _along(b)
+	let half = real.part(b[k+3]-b[k], 2)
+	let part = real.ratio(half, long(share), 1000)
+	for i in 0..12 { out[i] = b[i%6] }
+	if rises {
+		let up = (b[4]-b[1])*part
+		for i in 0..4 { out[3*i+1] = out[3*i+1]+up }
+		out[k+3] = b[k]+half
+		out[6+k] = b[k]+half
+		return
+	}
+	let shift = half*part
+	out[k+3] = b[k]+half-shift
+	out[k] = b[k]-shift
+	out[6+k] = b[k]+half+shift
+	out[9+k] = b[k+3]+shift
+}
+
+// The same opening as one slab that slides away by its own width.
+fn slab[T: real.Real](b: [T], share: int, out: [T]) {
+	let k = _along(b)
+	let way = (b[k+3]-b[k])*real.ratio(b[0], long(share), 1000)
+	for i in 0..6 { out[i] = b[i] }
+	out[k] = b[k]+way
+	out[k+3] = b[k+3]+way
+}
+
+// How a picture follows: `now` moves by at most `spent` of `most` ms towards `share` of a thousand.
+fn follow[T: real.Real](now: T, share: int, spent, most: long) -> T {
+	let goal = real.ratio(now, long(share), 1000)
+	let step = real.ratio(now, min(spent, most), most)
+	if now<goal { return real.least(goal, now+step) }
+	return goal<now ? real.most(goal, now-step) : now
+}
+
+// Where the lower corners of both halves are in the picture. `half` is half of the width, `rise` how high a window goes.
+fn shown[T: real.Real](corner: [T], half, rise, open: T, along: int, rises: bool, out: [T]) {
+	for i in 0..6 { out[i] = corner[i%3] }
+	let shift = half*open
+	if rises {
+		out[1] = out[1]+rise*open
+		out[4] = out[4]+rise*open
+		out[3+along] = out[3+along]+half
+		return
+	}
+	out[along] = out[along]-shift
+	out[3+along] = out[3+along]+(half+shift)
+}
+
+// Both shut halves of the door of a lift. `y` is the height of the landing in mm.
+fn lift_doors[T: real.Real](site: [T], turn: int, wide, deep, x0, x1, front: f32, y: long, out: [T]) {
+	let mid: f32 = (x0+x1)*0.5
+	let z: f32 = front-FORTH
+	let low: f32 = f32(y)/1000.0
+	_put(site, turn, wide, deep, x0, low, z, out, 0)
+	_put(site, turn, wide, deep, mid, low+TALL, z+THICK, out, 3)
+	_put(site, turn, wide, deep, mid, low, z, out, 6)
+	_put(site, turn, wide, deep, x1, low+TALL, z+THICK, out, 9)
+	_sorted(out)
+}
+
+// Where both halves of the door of a lift are in the picture, open to `open` of 1.
+fn lift_leaves[T: real.Real](site: [T], turn: int, wide, deep, x0, x1, front: f32, y: long, open: f32, out: [T]) {
+	let half: f32 = (x1-x0)*0.5
+	let mid: f32 = (x0+x1)*0.5
+	let low: f32 = f32(y)/1000.0
+	_put(site, turn, wide, deep, x0-half*open, low, front-FORTH, out, 0)
+	_put(site, turn, wide, deep, mid+half*open, low, front-FORTH, out, 3)
+}
+
+// The floor of a cabin at the height of `y` mm, between two corners of the shaft.
+fn lift_floor[T: real.Real](site: [T], turn: int, wide, deep, x0, z0, x1, z1, thick: f32, y: long, out: [T]) {
+	_put(site, turn, wide, deep, x0, 0.0, z0, out, 0)
+	_put(site, turn, wide, deep, x1, 0.0, z1, out, 3)
+	_sorted(out)
+	out[1] = site[1]+real.ratio(site[0], y, 1000)
+	out[4] = out[1]+_mm(site[0], thick)
+}
+
+fn _cell(n, size: long) -> long = n%size<0 ? n/size-1 : n/size
+
+// The cells of the mesh of ways around a box that changed, with one more on each side, because the borders to the neighbours can change
+// too. `b`: x0, z0, x1, z1 from the start of the mesh, in steps of 1/65536, like `size`. False: the box is outside.
+fn cells(b: [long], size: long, columns, rows: int, out: [int]) -> bool {
+	let x0 = _cell(b[0], size)-1
+	let z0 = _cell(b[1], size)-1
+	let x1 = _cell(b[2], size)+1
+	let z1 = _cell(b[3], size)+1
+	if x1<0||z1<0||x0>=long(columns)||z0>=long(rows) { return false }
+	out[0] = int(max(x0, 0))
+	out[1] = int(max(z0, 0))
+	out[2] = int(min(x1, long(columns)-1))
+	out[3] = int(min(z1, long(rows)-1))
+	return true
+}
+
+// Places of a room where a way to its stairs or lifts can start, the middle first. `room`: x0, y0, z0, x1, z1.
+fn landings[T: real.Real](site: [T], turn: int, wide, deep: f32, room: [f32], out: [T]) {
+	for i in 0..9 {
+		let x: f32 = room[0]+(room[3]-room[0])*_TRIES[2*i]
+		let z: f32 = room[2]+(room[4]-room[2])*_TRIES[2*i+1]
+		_put(site, turn, wide, deep, x, room[1], z, out, 3*i)
+	}
+}
+
+let _TRIES: [f32] = [0.5, 0.5, 0.25, 0.25, 0.75, 0.25, 0.25, 0.75, 0.75, 0.75, 0.5, 0.25, 0.5, 0.75, 0.25, 0.5, 0.75, 0.5]
+
+// How far an opening moves in one tick, of a thousand, to be open after `time` ms.
+fn step(time, rate: long, most: int) -> int {
+	if rate==0 { return 0 }
+	if time==0 { return most }
+	let ticks = max(1, (u64(time)*u64(rate)+999)/1000)
+	return int(min(max((ticks+999)/ticks, 1), u64(most)))
+}
+
+test "a door slides apart" {
+	let one = real.Fix { raw: 65536 }
+	let none = real.Fix { raw: 0 }
+	let b = [none, none, none, real.times(one, 4), one, one]
+	let out = array(12, none)
+	halves(b, 500, false, out)
+	assert out[0].raw==-65536&&out[3].raw==65536&&out[6].raw==196608&&out[9].raw==327680
+	halves(b, 1000, true, out)
+	assert out[1].raw==65536&&out[4].raw==131072&&out[3].raw==131072&&out[6].raw==131072
+}
+
+test "cells below zero" {
+	let out = [0, 0, 0, 0]
+	assert cells([-1, 5, 70, 80], 10, 8, 8, out)&&out[0]==0&&out[1]==0&&out[2]==7&&out[3]==7
+	assert !cells([-50, 5, -30, 80], 10, 8, 8, out)
+	assert step(1500, 20, 250)==34&&step(0, 20, 250)==250
+}

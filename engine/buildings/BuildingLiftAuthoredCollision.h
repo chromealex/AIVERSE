@@ -1,6 +1,7 @@
 #pragma once
 // Imported geometry publication into the existing SpatialWorld. No controller,
 // independent tick, ECS or alternate solver. Sparse owner-phase box batches.
+#include "engine/buildings/BuildingBoxes.h"
 #include "engine/buildings/BuildingLiftAuthoredPose.h"
 #include "engine/mechanics/world/SpatialWorld.h"
 #include <map>
@@ -84,25 +85,9 @@ public:
            !controller.readyAt(floor)||preflight(controller)!=MotionCheck::Clear)return {};
         const auto pair=layout_->landingDoorPair(floor);
         if(!pair)return {};
-        auto boundsFor=[&](const std::string& node)->std::optional<world::Bounds>{
-            const auto it=ids_.find(node);
-            if(it==ids_.end()||it->second.empty())return {};
-            auto box=leases_.at(it->second.front()).bounds;
-            for(auto id:it->second){
-                const auto& b=leases_.at(id).bounds;
-                box.min={fxMin(box.min.x,b.min.x),fxMin(box.min.y,b.min.y),fxMin(box.min.z,b.min.z)};
-                box.max={fxMax(box.max.x,b.max.x),fxMax(box.max.y,b.max.y),fxMax(box.max.z,b.max.z)};
-            }
-            return box;
-        };
-        const auto a=boundsFor(pair->negative),b=boundsFor(pair->positive);
-        if(!a||!b)return {};
-        world::Bounds gap{
-            {fxMax(a->min.x,b->min.x),fxMax(a->min.y,b->min.y),fxMax(a->min.z,b->min.z)},
-            {fxMin(a->max.x,b->max.x),fxMin(a->max.y,b->max.y),fxMin(a->max.z,b->max.z)}};
-        if(pair->alongX){gap.min.x=a->max.x;gap.max.x=b->min.x;}
-        else{gap.min.z=a->max.z;gap.max.z=b->min.z;}
-        if(!valid(gap))return {};
+        const auto a=boxesOf(pair->negative),b=boxesOf(pair->positive);
+        world::Bounds gap;
+        if(!liftPassage::gap(a,b,pair->alongX,gap))return {};
         return gap;
     }
     // Test a straight, translation-only passage across the landing aperture.
@@ -110,37 +95,12 @@ public:
     // external obstacles, floor support, actor ownership and path history.
     bool fitsLandingPassage(const Controller& controller,uint32_t floor,
                             const world::Bounds& from,const world::Bounds& to)const{
-        if(!valid(from)||!valid(to))return false;
-        const auto delta=to.min-from.min;
-        const auto deltaMax=to.max-from.max;
-        if(!sameDelta(delta.x,deltaMax.x)||!sameDelta(delta.y,deltaMax.y)||!sameDelta(delta.z,deltaMax.z))return false;
+        if(!liftPassage::moved(from,to))return false;
         const auto gap=landingAperture(controller,floor);
         const auto pair=layout_?layout_->landingDoorPair(floor):std::nullopt;
         if(!gap||!pair)return false;
-        const auto zero=Real::fromInt(0);
         // Only a horizontal normal-axis crossing is certified here.
-        if(!sameDelta(delta.y,zero)||!sameDelta(pair->alongX?delta.x:delta.z,zero))return false;
-        if(from.min.y<gap->min.y||from.max.y>gap->max.y)return false;
-        if(pair->alongX){
-            if(from.min.x<gap->min.x||from.max.x>gap->max.x)return false;
-            if(!((from.max.z<=gap->min.z&&to.min.z>=gap->max.z)||
-                 (to.max.z<=gap->min.z&&from.min.z>=gap->max.z)))return false;
-        }else{
-            if(from.min.z<gap->min.z||from.max.z>gap->max.z)return false;
-            if(!((from.max.x<=gap->min.x&&to.min.x>=gap->max.x)||
-                 (to.max.x<=gap->min.x&&from.min.x>=gap->max.x)))return false;
-        }
-        const world::Bounds sweep{
-            {fxMin(from.min.x,to.min.x),fxMin(from.min.y,to.min.y),fxMin(from.min.z,to.min.z)},
-            {fxMax(from.max.x,to.max.x),fxMax(from.max.y,to.max.y),fxMax(from.max.z,to.max.z)}};
-        for(const auto& [id,lease]:leases_){
-            (void)id;
-            const auto& c=lease.bounds;
-            if(sweep.min.x<c.max.x&&sweep.max.x>c.min.x&&
-               sweep.min.y<c.max.y&&sweep.max.y>c.min.y&&
-               sweep.min.z<c.max.z&&sweep.max.z>c.min.z)return false;
-        }
-        return true;
+        return liftPassage::through(from,to,*gap,pair->alongX,leaseBoxes());
     }
     // Conservative landing validation for a straight completed crossing.
     // The motor supplies the actor's current box lease (or zero for a body
@@ -159,16 +119,11 @@ public:
                spatial_->colliderGeneration(actorId)!=actorGeneration||
                !same(spatial_->colliders().at(actorId).bounds,to))return false;
         }else if(actorGeneration)return false;
-        const world::Bounds swept{
-            {fxMin(from.min.x,to.min.x),fxMin(from.min.y,to.min.y),fxMin(from.min.z,to.min.z)},
-            {fxMax(from.max.x,to.max.x),fxMax(from.max.y,to.max.y),fxMax(from.max.z,to.max.z)}};
-        for(auto id:spatial_->query(swept)){
-            if(id==actorId)continue;
-            const auto& c=spatial_->colliders().at(id).bounds;
-            if(swept.min.x<c.max.x&&swept.max.x>c.min.x&&
-               swept.min.y<c.max.y&&swept.max.y>c.min.y&&
-               swept.min.z<c.max.z&&swept.max.z>c.min.z)return false;
-        }
+        const auto way=swept(from,to);
+        std::vector<world::Bounds> close;
+        for(auto id:spatial_->query(way))
+            if(id!=actorId)close.push_back(spatial_->colliders().at(id).bounds);
+        if(liftPassage::hits(way,close))return false;
         // Reject destinations still on the cabin footprint, including
         // partial overlap; support must belong to the external world.
         const auto pose=controller.platformPose();
@@ -179,14 +134,11 @@ public:
         if(to.min.x<x1&&to.max.x>x0&&to.min.z<z1&&to.max.z>z0)return false;
         const world::Bounds below{{to.min.x,to.min.y-tolerance-Real::fromRatio(1,1000),to.min.z},
                                   {to.max.x,to.min.y,to.max.z}};
-        for(auto id:spatial_->query(below)){
-            if(id==actorId||leases_.contains(id)||!spatial_->isBoxCollider(id))continue;
-            const auto& c=spatial_->colliders().at(id).bounds;
-            if(c.min.x<=to.min.x&&c.max.x>=to.max.x&&
-               c.min.z<=to.min.z&&c.max.z>=to.max.z&&
-               c.max.y<=to.min.y&&to.min.y-c.max.y<=tolerance)return true;
-        }
-        return false;
+        close.clear();
+        for(auto id:spatial_->query(below))
+            if(id!=actorId&&!leases_.contains(id)&&spatial_->isBoxCollider(id))
+                close.push_back(spatial_->colliders().at(id).bounds);
+        return liftPassage::carried(to,close,tolerance);
     }
     // Query only committed geometry under the existing world owner phase.
     // The motor supplies the complete body bounds, not just its origin.
@@ -197,14 +149,7 @@ public:
            !layout_->supportsPassenger(controller,body.min,body.max,feetTolerance))return false;
         // Conservative full-volume clearance against authored cabin/door/
         // shaft boxes. Touching the floor is allowed, penetration is not.
-        for(const auto& [id,lease]:leases_){
-            (void)id;
-            const auto& c=lease.bounds;
-            if(body.min.x<c.max.x&&body.max.x>c.min.x&&
-               body.min.y<c.max.y&&body.max.y>c.min.y&&
-               body.min.z<c.max.z&&body.max.z>c.min.z)return false;
-        }
-        return true;
+        return !liftPassage::hits(body,leaseBoxes());
     }
 
     // Read-only preflight of a temporary controller; caller holds the same
@@ -299,77 +244,52 @@ private:
         return {{fxMin(a.min.x,b.min.x),fxMin(a.min.y,b.min.y),fxMin(a.min.z,b.min.z)},
                 {fxMax(a.max.x,b.max.x),fxMax(a.max.y,b.max.y),fxMax(a.max.z,b.max.z)}};
     }
-    static bool penetrates(const world::Bounds& a,const world::Bounds& b){
-        return a.min.x<b.max.x&&a.max.x>b.min.x&&a.min.y<b.max.y&&
-               a.max.y>b.min.y&&a.min.z<b.max.z&&a.max.z>b.min.z;
+    std::vector<world::Bounds> leaseBoxes()const{
+        std::vector<world::Bounds> out;out.reserve(leases_.size());
+        for(const auto& [id,lease]:leases_){(void)id;out.push_back(lease.bounds);}
+        return out;
     }
-    // Both boxes translate without rotation during a single phase substep.
-    // Test conservatively in the second box's reference frame. Equal
-    // translations preserve contact with a moving cabin floor.
-    static bool relativeBlocked(const world::Bounds& a,const world::Bounds& endA,
-                                const world::Bounds& b,const world::Bounds& endB){
-        const auto d=endB.min-b.min;
-        const world::Bounds relativeEnd{endA.min-d,endA.max-d};
-        return penetrates(swept(a,relativeEnd),b);
+    std::vector<world::Bounds> boxesOf(const std::string& node)const{
+        std::vector<world::Bounds> out;
+        if(const auto it=ids_.find(node);it!=ids_.end())
+            for(auto id:it->second)out.push_back(leases_.at(id).bounds);
+        return out;
     }
     MotionCheck checkSweep(const std::map<uint32_t,world::Bounds>& desired,
                            const std::vector<uint32_t>& changed,
                            const std::vector<world::BoxUpdate>& riders)const{
-        std::map<uint32_t,world::Bounds> riderTargets;
-        std::map<uint32_t,uint64_t> groups;
-        std::map<uint64_t,Vec3> groupDelta;
-        for(const auto& r:riders){
-            const auto& old=spatial_->colliders().at(r.id).bounds;
-            const auto d=r.bounds.min-old.min;
-            const auto e=r.bounds.max-old.max;
-            if(!sameDelta(d.x,e.x)||!sameDelta(d.y,e.y)||!sameDelta(d.z,e.z)||!sameDelta(d.x,Real{})||!sameDelta(d.z,Real{}))
-                return MotionCheck::OwnershipFault;
-            if(r.rigidGroup){
-                const auto [it,inserted]=groupDelta.emplace(r.rigidGroup,d);
-                if(!inserted&&(!sameDelta(it->second.x,d.x)||!sameDelta(it->second.y,d.y)||!sameDelta(it->second.z,d.z)))
-                    return MotionCheck::OwnershipFault;
-            }
-            groups.emplace(r.id,r.rigidGroup);
-            riderTargets.emplace(r.id,r.bounds);
+        std::map<uint32_t,const world::BoxUpdate*> moving; // riders by their numbers
+        for(const auto& r:riders)moving.emplace(r.id,&r);
+        std::vector<world::Bounds> from,to,close;
+        std::vector<uint64_t> groups;
+        for(const auto& [id,r]:moving){
+            from.push_back(spatial_->colliders().at(id).bounds);
+            to.push_back(r->bounds);groups.push_back(r->rigidGroup);
         }
+        if(!liftPassage::together(from,to,groups))return MotionCheck::OwnershipFault;
         // External static geometry; moving riders are checked separately in
         // relative coordinates, never blindly excluded from collision.
-        for(auto id:changed){
-            const auto sweep=swept(leases_.at(id).bounds,desired.at(id));
-            for(auto other:spatial_->query(sweep)){
-                if(leases_.contains(other)||riderTargets.contains(other))continue;
-                if(penetrates(sweep,spatial_->colliders().at(other).bounds))
-                    return MotionCheck::Obstructed;
-            }
+        const auto blocked=[&](const world::Bounds& a,const world::Bounds& b){
+            const auto way=swept(a,b);
+            close.clear();
+            for(auto other:spatial_->query(way))
+                if(!leases_.contains(other)&&!moving.contains(other))
+                    close.push_back(spatial_->colliders().at(other).bounds);
+            return !close.empty()&&liftPassage::hits(way,close);
+        };
+        for(auto id:changed)
+            if(blocked(leases_.at(id).bounds,desired.at(id)))return MotionCheck::Obstructed;
+        if(!from.empty()){
+            std::vector<world::Bounds> ends;ends.reserve(leases_.size());
+            for(const auto& [id,lease]:leases_){(void)lease;ends.push_back(desired.at(id));}
+            if(liftPassage::collide(from,to,groups,leaseBoxes(),ends))return MotionCheck::Obstructed;
         }
-        for(const auto& [id,target]:riderTargets){
-            const auto& old=spatial_->colliders().at(id).bounds;
-            for(const auto& [liftId,lease]:leases_)
-                if(relativeBlocked(old,target,lease.bounds,desired.at(liftId)))
-                    return MotionCheck::Obstructed;
-            for(const auto& [other,end]:riderTargets){
-                if(other<=id)continue;
-                if(groups.at(id)&&groups.at(id)==groups.at(other))continue;
-                if(relativeBlocked(old,target,spatial_->colliders().at(other).bounds,end))
-                    return MotionCheck::Obstructed;
-            }
-            const auto sweep=swept(old,target);
-            for(auto other:spatial_->query(sweep)){
-                if(leases_.contains(other)||riderTargets.contains(other))continue;
-                if(penetrates(sweep,spatial_->colliders().at(other).bounds))
-                    return MotionCheck::Obstructed;
-            }
-        }
+        for(size_t i=0;i<from.size();++i)
+            if(blocked(from[i],to[i]))return MotionCheck::Obstructed;
         return MotionCheck::Clear;
     }
     // The boxes of every part of the layout around its origin; none for a wrong document. engine/fledge/lift_layout.fdg
     static std::optional<LocalBoxes> readBoxes(const Json& doc,const BuildingLiftAuthoredLayout& layout);
-    // A rigid rider translation: the same delta on both corners. Exact in the deterministic mode; in the float mode
-    // (min + dy) - min and (max + dy) - max differ by rounding, so they agree within a nanometre.
-    static bool sameDelta(Real a,Real b){
-        if constexpr(kDeterministicSimulation)return a==b;
-        return fxAbs(a-b)<=realFromDouble(1e-9);
-    }
     static bool valid(const world::Bounds& b){
         return b.min.x<b.max.x&&b.min.y<b.max.y&&b.min.z<b.max.z;
     }

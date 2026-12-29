@@ -1,0 +1,270 @@
+// The steps of a picture with shadows in corners on the graphics card (engine/render/LumaWeaveHybridAo{Receivers,Rays,Weighted,SoftwareTrace,Temporal,
+// PoseHistoryBounds,RigidMotion,Composite}.h): places are read from the depth, rays leave them, run through a tree of boxes, are summed up, mixed with the
+// pictures before and put over the light of the scene. Each is one kernel (engine/compute/shaders/ao_screen.fdg, ao_trace.fdg) that is checked here first.
+// GPU-TWIN: ao_screen.fdg, ao_trace.fdg. SIMD: exempt, a few numbers for each call of the card
+use ao_build as build
+use gpu
+use gpu_draw
+
+const _WORDS: long = 4294967295
+const BOXES = 8 // what moved in a picture
+const GROUPS: long = 4 // boxes of posed models behind the places in the memory of a picture
+const POSED = 128
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn numbers_good(xs: [f32], from, n: int) -> bool {
+	for i in from..from+n {
+		if !_finite(xs[i]) { return false }
+	}
+	return true
+}
+
+fn inside(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn _works(g: gpu.Gpu, kernel: int) -> bool = kernel!=0&&gpu.healthy(g)&&gpu.can(g, gpu.COMPUTE)
+
+fn _all_different(b: [build.AoBuffer]) -> bool {
+	for i in 0..len(b) {
+		for j in 0..i {
+			if b[i].handle!=0&&b[i].handle==b[j].handle { return false }
+		}
+	}
+	return true
+}
+
+fn _have(b: [build.AoBuffer], bytes: [long]) -> bool {
+	for i in 0..len(b) {
+		if b[i].handle==0||b[i].bytes<bytes[i] { return false }
+	}
+	return _all_different(b)
+}
+
+fn _really_holds(g: gpu.Gpu, b: build.AoBuffer, bytes: long) -> bool {
+	if let i = gpu.buffer_info(g, int(b.handle)) { return i.bytes>=bytes }
+	return false
+}
+
+fn _handles(b: [build.AoBuffer]) -> [int] {
+	let out: [int] = array(len(b), 0)
+	for i in 0..len(b) { out[i] = int(b[i].handle) }
+	return out
+}
+
+// Places
+
+// HybridAoReceiverParams: 16 numbers of the matrix, sizes of the small and the whole picture, radius, bias, epsilon and the depth of nothing, flags, the area.
+fn _area_good(p: [f32]) -> bool = numbers_good(p, 28, 4)&&inside(p[28], -1000000.0, 1000000.0)&&inside(p[29], -1000000.0, 1000000.0)&&
+	inside(p[30], -1000000.0, 1000000.0)&&inside(p[31], -1000000.0, 1000000.0)&&p[28]<p[30]&&p[29]<p[31]
+
+fn _heights_good(p: [f32]) -> bool = p[32]>=-1000000.0&&p[33]<=1000000.0&&p[32]<p[33]&&p[34]==0.0&&p[35]==0.0
+
+// `p` and `w` are the same memory, read as numbers and as words.
+fn places(g: gpu.Gpu, kernel, depth, surface: int, out: build.AoBuffer, p: [f32], w: [u32], work: long) -> bool {
+	let n = long(w[16])*long(w[17])
+	if !_works(g, kernel)||depth==0||surface==0||depth==surface||out.handle==0||n==0||n>_WORDS||n>work||n>out.bytes/48 { return false }
+	if w[18]==0||w[19]==0||w[16]>w[18]||w[17]>w[19]||w[24]>1||w[25]>1||w[26]>1||w[27]>w[26] { return false }
+	if !(p[20]>0.0&&p[20]<=1000000.0&&p[21]>=0.0&&p[21]<p[20]&&p[22]>0.0&&p[22]<p[20]&&p[23]>=0.0&&p[23]<=1.0) { return false }
+	if w[26]!=0&&!_area_good(p)||w[27]!=0&&!_heights_good(p)||!numbers_good(p, 0, 16) { return false }
+	if !gpu.begin_compute(g, kernel) { return false }
+	gpu.compute_texture(g, 0, depth)
+	gpu.compute_texture(g, 1, surface)
+	gpu.compute_buffer(g, 0, int(out.handle))
+	gpu.compute_words(g, w)
+	let ok = gpu.dispatch(g, n, 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+// `each` rays from every place.
+fn rays(g: gpu.Gpu, kernel: int, from, to, ranges: build.AoBuffer, count, each, frame, work: long) -> bool {
+	if !_works(g, kernel)||count==0||each==0||each>1024 { return false }
+	let n = count*each
+	if n>_WORDS||n>work { return false }
+	let b = [from, to, ranges]
+	if !_have(b, [count*48, n*32, count*16]) { return false }
+	let u: [u32] = array(4, 0)
+	u[0] = n
+	u[1] = each
+	u[2] = frame
+	return gpu.run(g, kernel, _handles(b), u, n, 1)
+}
+
+// What the rays of each place found. `counts`: places, rays, rays of a place, whether light goes through.
+fn sums(g: gpu.Gpu, kernel: int, found, given, ranges, out: build.AoBuffer, counts: [u32], work: long) -> bool {
+	let n = long(counts[0])
+	let all = long(counts[1])
+	let each = long(counts[2])
+	if !_works(g, kernel)||n==0||all==0||each==0||each>1024||counts[3]>1||n>work/each { return false }
+	let b = [found, given, ranges, out]
+	if !_have(b, [all*32, all*32, n*16, n*32]) { return false }
+	return gpu.run(g, kernel, _handles(b), counts, n, 1)
+}
+
+// Rays through a tree
+
+// HybridAoSoftwareScene without what other passes need
+@c value struct AoTraceScene {
+	nodes, triangles, copies, holes, texels: build.AoBuffer
+	node_count, triangle_count, visits, root, copy_count, texel_count, source: u32
+	origin: vec3
+	pad, error, edge_guard, side_guard, through: f32
+	good: bool
+	fence, visit_work: long
+}
+
+fn _copies(source: long) -> bool = source==5||source==7||source==9
+
+fn _holes(source: long) -> bool = source>=6
+
+// `first`, `known` and `choices` belong to rays that ray tracing hardware has gone along already; without them they are none.
+fn trace(g: gpu.Gpu, kernel: int, s: AoTraceScene, given, out: build.AoBuffer, count: long, error, tolerance: f32, work: long, first, known, choices: build.AoBuffer) -> bool {
+	let source = long(s.source)
+	let ahead = first.handle!=0||known.handle!=0||choices.handle!=0||first.bytes!=0||known.bytes!=0||choices.bytes!=0
+	if ahead&&(first.handle==0||known.handle==0||choices.handle==0||source!=5||gpu.fact(g, gpu.RAY_HARDWARE)==0) { return false }
+	if !_works(g, kernel)||!s.good||count==0||s.fence!=0&&(s.fence!=gpu.fence(g)||s.fence<=gpu.done_fence(g)) { return false }
+	if count>work/(s.visit_work*long(s.visits))||!(error>=s.error&&error<=1000000.0&&tolerance>=0.0&&tolerance<=1000000.0) { return false }
+	let triangles = long(s.triangle_count)
+	let copies = _copies(source)
+	var b = [s.triangles, s.nodes, given, out]
+	var need = [triangles*48, long(s.node_count)*48, count*32, count*32]
+	if copies {
+		push(b, s.copies)
+		push(need, long(s.copy_count)*64)
+	}
+	if ahead {
+		push(b, first)
+		push(b, known)
+		push(b, choices)
+		push(need, count*32)
+		push(need, count*32)
+		push(need, count*4)
+	} else if _holes(source) {
+		push(b, s.holes)
+		push(b, s.texels)
+		push(need, triangles*64)
+		push(need, long(s.texel_count)*4)
+	}
+	if !_have(b, need) { return false }
+	for i in 0..len(b) {
+		if !_really_holds(g, b[i], need[i]) { return false }
+	}
+	let u: [u32] = array(20, 0)
+	u[0] = count
+	u[1] = s.triangle_count
+	u[2] = s.node_count
+	u[3] = s.visits
+	u[4] = gpu.bits(s.origin.x)
+	u[5] = gpu.bits(s.origin.y)
+	u[6] = gpu.bits(s.origin.z)
+	u[7] = gpu.bits(s.pad)
+	u[8] = gpu.bits(error)
+	u[9] = gpu.bits(tolerance)
+	u[10] = gpu.bits(s.edge_guard)
+	u[11] = gpu.bits(s.side_guard)
+	u[12] = s.root
+	u[13] = s.copy_count
+	u[14] = s.texel_count
+	u[15] = s.source
+	u[16] = gpu.bits(s.through)
+	return gpu.run(g, kernel, _handles(b), u, count, 1)
+}
+
+// The pictures before
+
+fn _box_good(p: [f32], low, high: int) -> bool {
+	for k in 0..3 {
+		let a = p[low+k]
+		let b = p[high+k]
+		if !_finite(a)||!_finite(b)||a>b||a<-2000000.0||b>2000000.0 { return false }
+	}
+	return true
+}
+
+// HybridAoTemporalUniforms: the matrix, sizes and whether there is something from before, limits, how old a value may get, clip from 0, how things moved, boxes;
+// 8 boxes low and 8 high, groups of posed models. `p` and `w` are the same memory.
+fn mix(g: gpu.Gpu, kernel: int, raw, places, last, out, moved: build.AoBuffer, p: [f32], w: [u32], work: long) -> bool {
+	let n = long(w[16])*long(w[17])
+	let boxes = int(w[27])
+	let groups = long(w[92])
+	if !_works(g, kernel)||n==0||n>_WORDS/4||boxes>BOXES||groups>1||w[93]!=0||w[94]!=0||w[95]!=0||w[26]!=0&&(boxes!=0||groups!=0) { return false }
+	if n>work/(10+2*long(boxes)+4*GROUPS*groups)||w[16]>16384||w[17]>16384||w[18]>1||w[19]>1||w[25]>1||w[26]>1||w[24]==0||w[24]>64 { return false }
+	if !(p[20]>0.0&&p[20]<=1000000.0&&p[21]>=0.0&&p[21]<=1.0&&p[22]>=0.0&&p[22]<1.0&&p[23]>0.0&&p[23]<=1.0)||!numbers_good(p, 0, 16) { return false }
+	for i in 0..boxes {
+		if !_box_good(p, 28+4*i, 60+4*i) { return false }
+	}
+	let more = n+GROUPS*groups
+	let b = [raw, places, last, out]
+	if !_have(b, [n*32, n*48, more*80, more*80]) { return false }
+	if groups!=0&&(!_really_holds(g, last, more*80)||!_really_holds(g, out, more*80)) { return false }
+	var fifth = int(places.handle) // not read without movement
+	if w[26]!=0 {
+		if moved.handle==0||n>moved.bytes/48 { return false }
+		for x in b {
+			if x.handle==moved.handle { return false }
+		}
+		if !_really_holds(g, moved, n*48) { return false }
+		fifth = int(moved.handle)
+	}
+	return gpu.run(g, kernel, [int(raw.handle), int(places.handle), int(last.handle), int(out.handle), fifth], w, n, 1)
+}
+
+// Boxes around posed models, taken from the tree of the scene, behind the places in the memory of a picture. `good`: the leaves belong to this submission.
+fn posed(g: gpu.Gpu, kernel: int, nodes: build.AoBuffer, node_count: long, leaves: [u32], count: int, at: vec3, halo: f32, good: bool, to: build.AoBuffer, places: long) -> bool {
+	let fence = gpu.fence(g)
+	if kernel==0||!gpu.healthy(g)||fence==0||fence<=gpu.done_fence(g)||!good||places==0||places>_WORDS/80||to.handle==0||to.handle==nodes.handle { return false }
+	let bytes = (places+GROUPS)*80
+	if bytes>to.bytes||!_really_holds(g, nodes, node_count*48)||!_really_holds(g, to, bytes) { return false }
+	let u: [u32] = array(8+POSED, 0)
+	u[0] = count
+	u[1] = node_count
+	u[2] = places
+	u[4] = gpu.bits(at.x)
+	u[5] = gpu.bits(at.y)
+	u[6] = gpu.bits(at.z)
+	u[7] = gpu.bits(halo)
+	for i in 0..count { u[8+i] = leaves[i] }
+	return gpu.run(g, kernel, [int(nodes.handle), int(to.handle)], u, 1, 1)
+}
+
+// The picture
+
+fn picture_like(g: gpu.Gpu, texture: int, width, height: long, format: int) -> bool {
+	if texture==0 { return false }
+	if let i = gpu_draw.texture_info(g, texture) { return long(i.width)==width&&long(i.height)==height&&i.format==format }
+	return false
+}
+
+// HybridAoCompositeUniforms: the matrix, sizes, limits, flags, the depth of nothing, the area. `pictures`: scene, light without corners, depth, surface, where to,
+// a surface to compare with or 0. `slots`: where each of the first five is read; the same surface goes there if there is none to compare with.
+fn put(g: gpu.Gpu, kernel: int, pictures, slots: [int], found: build.AoBuffer, p: [f32], w: [u32], good, gles: bool) -> bool {
+	let n = long(w[18])*long(w[19])
+	if !_works(g, kernel)||!good||n==0||w[18]>w[16]||w[19]>w[17]||found.handle==0||w[27]>1||n>_WORDS/5 { return false }
+	let bytes = n*(w[27]!=0 ? 80 : 32)
+	if bytes>found.bytes||w[24]>1||w[25]>1||!inside(p[28], 0.0, 1.0)||!numbers_good(p, 0, 16) { return false }
+	let width = long(w[16])
+	let height = long(w[17])
+	for i in 0..5 {
+		if !picture_like(g, pictures[i], width, height, i==2 ? gpu_draw.DEPTH : gpu_draw.RGBA16F) { return false }
+		for j in 0..i {
+			if pictures[i]==pictures[j] { return false }
+		}
+	}
+	let compared = pictures[5]
+	if compared!=0&&(!picture_like(g, compared, width, height, gpu_draw.RGBA16F)||compared==pictures[4]) { return false }
+	if let i = gpu.buffer_info(g, int(found.handle)) {
+		if i.bytes<bytes||gles&&!i.storage { return false }
+	} else { return false }
+	if !gpu.begin_compute(g, kernel) { return false }
+	if !gpu.compute_image(g, 0, pictures[4]) {
+		gpu.end_compute(g)
+		return false
+	}
+	for i in 0..4 { gpu.compute_texture(g, slots[i], pictures[i]) }
+	gpu.compute_texture(g, slots[4], compared!=0 ? compared : pictures[3])
+	gpu.compute_buffer(g, 0, int(found.handle))
+	gpu.compute_words(g, w)
+	let ok = gpu.dispatch(g, width, height)
+	gpu.end_compute(g)
+	return ok
+}

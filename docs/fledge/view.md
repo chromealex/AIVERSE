@@ -656,6 +656,20 @@ but still go on. Particles of a graph that are made again no longer start with t
 - `fx_cues.fdg` starts effects for ticks of the game and for what they hang on (`SpectraCueScheduler.h`, `CueScheduler.cpp`): each tick once, budgets of a
   tick, a picture and what lasts, what goes when the game goes back in time. C++ keeps the names. 4,500 random scenarios: no difference.
 
+- `fx_backend.fdg` chooses what moves the particles of an emitter (`SpectraFxExecutionPolicy.h`); `fx_emitter.fdg` is one emitter of the graphics card
+  (`SpectraFxHybridEmitter.h`, `GpuEmitter.cpp`): births, order of what is seen through, dead particles left out, hits on the ground, distance, the twin
+  on the processor, and the effect that goes on when the graphics card fails; `fx_arena.fdg` is one pool that many emitters share
+  (`SpectraFxGpuSharedArena.h`, `GpuArena.cpp`). `SpectraFxGpuImpactFeedback.h` is part of the emitter now. C++ keeps names and the calls of the
+  particle system.
+  Differences: a pool that cannot be made gives its shader back; an emitter that starts again no longer sorts by the camera of the one before, and no
+  longer repeats an error of the one before. 2,400 random scenarios with refusals, no other difference, 1.09 times the time (to do); the process has
+  the same size after 4,000 and 9,000 frames.
+
+- `fx_playback.fdg` plays the effects of the graphics card for cues (`SpectraFxHybridPlayback.h`, `HybridPlayback.cpp`): with a key or once for a time,
+  alone or in pools that alike ones share, bounds of all particles, what goes on when a pool or the graphics card fails, and what waits until the
+  graphics card is done with it. C++ owns the emitters and pools, names and settings. 3,300 random scenarios with refusals: no difference, the same time,
+  the same size of the process after 9,000 frames.
+
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
 `engine/fledge/AskDoor.h`, and the process has the same size after 12,000 frames of the pool and 5,000 pictures of the particle system.

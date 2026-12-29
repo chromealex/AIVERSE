@@ -1,18 +1,29 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
+use authored_ground
+use building_route
 use decimate
-use face_mix
 use face_card
+use face_mix
 use face_routes
 use face_shapes
 use flights
 use follow_rig
+use forest_draw
+use forest_view
+use forest_wind
 use game_data
+use gpu
+use ground_stream
+use house_panes
+use lift_frames
+use lift_passage
 use match_config
 use match_map
 use match_people
 use match_saved
 use model_draft
 use morph_bounds
+use owned_ground
 use people_edits
 use people_places
 use people_show
@@ -23,12 +34,15 @@ use real
 use region_book
 use region_owners
 use region_rest
+use room_sight
 use rules_doc
-use gpu
 use sculpt_draw
 use sculpt_ids
 use sculpt_sent
+use snow_cover
+use sparse_ground
 use vectors
+use wind_sway
 
 // Walks (engine/character/vivid/HumanWalkPreview.h).
 @export(nemi_fdg_people_walk_roots) fn people_walk_roots(names: [str]) -> [int] = people_walk.roots(names)
@@ -386,3 +400,131 @@ fn _edits_book(texts: [u8], spots: [game_data.TextSpot]) -> rules_doc.Book[real.
 @export(nemi_fdg_people_show_levels) fn people_show_levels(points: [decimate.Point], corners: [int], parts: [people_show.LevelPart], made_part: fn(int, int), made_level: fn(int, int, bool)) -> [int] = people_show.levels(points, corners, parts, made_part, made_level)
 @export(nemi_fdg_people_show_bytes) fn people_show_bytes(pairs: [u64]) -> u64 = people_show.bytes(pairs)
 @export(nemi_fdg_people_show_room) fn people_show_room(waiting, most, held, next, limit: u64) -> bool = people_show.room(waiting, most, held, next, limit)
+
+// The moving parts of buildings, their lifts and stairs, and what one sees inside (engine/buildings/BuildingBoxes.h, BuildingLiftCommandWire.h).
+@export(nemi_fdg_house_spots) fn house_spots(site: [real.Fix], turn: int, wide, deep: f32, from: [f32], out: [real.Fix]) { house_panes.spots(site, turn, wide, deep, from, out) }
+@export(nemi_fdg_house_spots_float) fn house_spots_float(site: [real.Float], turn: int, wide, deep: f32, from: [f32], out: [real.Float]) { house_panes.spots(site, turn, wide, deep, from, out) }
+@export(nemi_fdg_house_boxes) fn house_boxes(site: [real.Fix], turn: int, wide, deep: f32, from: [f32], out: [real.Fix]) { house_panes.boxes(site, turn, wide, deep, from, out) }
+@export(nemi_fdg_house_boxes_float) fn house_boxes_float(site: [real.Float], turn: int, wide, deep: f32, from: [f32], out: [real.Float]) { house_panes.boxes(site, turn, wide, deep, from, out) }
+@export(nemi_fdg_house_halves) fn house_halves(b: [real.Fix], share: int, rises: bool, out: [real.Fix]) { house_panes.halves(b, share, rises, out) }
+@export(nemi_fdg_house_halves_float) fn house_halves_float(b: [real.Float], share: int, rises: bool, out: [real.Float]) { house_panes.halves(b, share, rises, out) }
+@export(nemi_fdg_house_slab) fn house_slab(b: [real.Fix], share: int, out: [real.Fix]) { house_panes.slab(b, share, out) }
+@export(nemi_fdg_house_slab_float) fn house_slab_float(b: [real.Float], share: int, out: [real.Float]) { house_panes.slab(b, share, out) }
+@export(nemi_fdg_house_lift_doors) fn house_lift_doors(site: [real.Fix], turn: int, wide, deep: f32, x0, x1, front: f32, y: long, out: [real.Fix]) { house_panes.lift_doors(site, turn, wide, deep, x0, x1, front, y, out) }
+@export(nemi_fdg_house_lift_doors_float) fn house_lift_doors_float(site: [real.Float], turn: int, wide, deep: f32, x0, x1, front: f32, y: long, out: [real.Float]) { house_panes.lift_doors(site, turn, wide, deep, x0, x1, front, y, out) }
+@export(nemi_fdg_house_lift_leaves) fn house_lift_leaves(site: [real.Fix], turn: int, wide, deep: f32, x0, x1, front: f32, y: long, open: f32, out: [real.Fix]) { house_panes.lift_leaves(site, turn, wide, deep, x0, x1, front, y, open, out) }
+@export(nemi_fdg_house_lift_leaves_float) fn house_lift_leaves_float(site: [real.Float], turn: int, wide, deep: f32, x0, x1, front: f32, y: long, open: f32, out: [real.Float]) { house_panes.lift_leaves(site, turn, wide, deep, x0, x1, front, y, open, out) }
+@export(nemi_fdg_house_lift_floor) fn house_lift_floor(site: [real.Fix], turn: int, wide, deep: f32, x0, z0, x1, z1, thick: f32, y: long, out: [real.Fix]) { house_panes.lift_floor(site, turn, wide, deep, x0, z0, x1, z1, thick, y, out) }
+@export(nemi_fdg_house_lift_floor_float) fn house_lift_floor_float(site: [real.Float], turn: int, wide, deep: f32, x0, z0, x1, z1, thick: f32, y: long, out: [real.Float]) { house_panes.lift_floor(site, turn, wide, deep, x0, z0, x1, z1, thick, y, out) }
+@export(nemi_fdg_house_landings) fn house_landings(site: [real.Fix], turn: int, wide, deep: f32, room: [f32], out: [real.Fix]) { house_panes.landings(site, turn, wide, deep, room, out) }
+@export(nemi_fdg_house_landings_float) fn house_landings_float(site: [real.Float], turn: int, wide, deep: f32, room: [f32], out: [real.Float]) { house_panes.landings(site, turn, wide, deep, room, out) }
+@export(nemi_fdg_house_shown) fn house_shown(b: [real.Fix], along: int, rises: bool, share: int, spent, most: long, out: [real.Fix]) {
+	b[5] = house_panes.follow(b[5], share, spent, most)
+	house_panes.shown(b, b[3], b[4], b[5], along, rises, out)
+}
+@export(nemi_fdg_house_shown_float) fn house_shown_float(b: [real.Float], along: int, rises: bool, share: int, spent, most: long, out: [real.Float]) {
+	b[5] = house_panes.follow(b[5], share, spent, most)
+	house_panes.shown(b, b[3], b[4], b[5], along, rises, out)
+}
+@export(nemi_fdg_lift_gap) fn lift_gap(one, other: [real.Fix], along: int, out: [real.Fix]) -> bool = lift_passage.gap(one, other, along, out)
+@export(nemi_fdg_lift_gap_float) fn lift_gap_float(one, other: [real.Float], along: int, out: [real.Float]) -> bool = lift_passage.gap(one, other, along, out)
+@export(nemi_fdg_lift_moved) fn lift_moved(from, to: [real.Fix]) -> bool = lift_passage.moved(from, to)
+@export(nemi_fdg_lift_moved_float) fn lift_moved_float(from, to: [real.Float]) -> bool = lift_passage.moved(from, to)
+@export(nemi_fdg_lift_through) fn lift_through(from, to, space: [real.Fix], along: int, list: [real.Fix]) -> bool = lift_passage.slips_through(from, to, space, along, list)
+@export(nemi_fdg_lift_through_float) fn lift_through_float(from, to, space: [real.Float], along: int, list: [real.Float]) -> bool = lift_passage.slips_through(from, to, space, along, list)
+@export(nemi_fdg_lift_hits) fn lift_hits(box, list: [real.Fix]) -> bool = lift_passage.hits(box, list)
+@export(nemi_fdg_lift_hits_float) fn lift_hits_float(box, list: [real.Float]) -> bool = lift_passage.hits(box, list)
+@export(nemi_fdg_lift_carried) fn lift_carried(body, list, loose: [real.Fix]) -> bool = lift_passage.carried(body, list, loose[0])
+@export(nemi_fdg_lift_carried_float) fn lift_carried_float(body, list, loose: [real.Float]) -> bool = lift_passage.carried(body, list, loose[0])
+@export(nemi_fdg_lift_together) fn lift_together(from, to: [real.Fix], groups: [u64]) -> bool = lift_passage.together(from, to, groups)
+@export(nemi_fdg_lift_together_float) fn lift_together_float(from, to: [real.Float], groups: [u64]) -> bool = lift_passage.together(from, to, groups)
+@export(nemi_fdg_lift_collide) fn lift_collide(from, to: [real.Fix], groups: [u64], parts, ends: [real.Fix]) -> bool = lift_passage.collide(from, to, groups, parts, ends)
+@export(nemi_fdg_lift_collide_float) fn lift_collide_float(from, to: [real.Float], groups: [u64], parts, ends: [real.Float]) -> bool = lift_passage.collide(from, to, groups, parts, ends)
+@export(nemi_fdg_building_lift_of) fn building_lift_of(id: str) -> int = building_route.lift_of(id)
+@export(nemi_fdg_house_opening) fn house_opening(kind, side: int, s: [f32], high: f32, out: [f32]) -> bool = house_panes.opening(kind, side, s, high, out)
+@export(nemi_fdg_house_cells) fn house_cells(b: [long], size: long, columns, rows: int, out: [int]) -> bool = house_panes.cells(b, size, columns, rows, out)
+@export(nemi_fdg_house_step) fn house_step(time, rate: long, most: int) -> int = house_panes.step(time, rate, most)
+@export(nemi_fdg_house_climb) fn house_climb(solids: [f32], parts: [long], feature: long, low, high: f32, up: bool) -> [f32] = building_route.climb(solids, parts, feature, low, high, up)
+@export(nemi_fdg_room_sight) fn room_sight_look(rooms: [f32], doors: [room_sight.RoomDoor], eye: [f64], most: long, seen: [u8]) -> bool = room_sight.look(rooms, doors, eye, most, seen)
+@export(nemi_fdg_lift_ask_good) fn lift_ask_good(a: lift_frames.LiftAsk) -> bool = lift_frames.good_ask(a)
+@export(nemi_fdg_lift_ask_packed) fn lift_ask_packed(a: lift_frames.LiftAsk) -> [u8] = lift_frames.ask_packed(a)
+@export(nemi_fdg_lift_ask_read) fn lift_ask_read(from: [u8]) -> lift_frames.LiftAsk! = lift_frames.ask_read(from)
+
+// Tiles of a large ground (engine/world/TerraWeaveStreaming.h, TerraWeaveSparseTerrainAuthoring.h, TerraWeaveWorldHeightSource.h) and how snow on
+// it looks (engine/render/TerraWeaveSnowVisualPolicy.h).
+@export(nemi_fdg_stream_good) fn stream_good(r: ground_stream.StreamRules) -> bool = ground_stream.good_rules(r)
+@export(nemi_fdg_stream_fault) fn stream_fault(r: ground_stream.StreamRules, eyes: [ground_stream.StreamEye]) -> int = ground_stream.fault(r, eyes)
+@export(nemi_fdg_stream_plan) fn stream_plan(r: ground_stream.StreamRules, eyes: [ground_stream.StreamEye], before: [ground_stream.GroundSquare], s: [long]) -> [ground_stream.GroundSquare] = ground_stream.plan(r, eyes, before, s)
+@export(nemi_fdg_ground_fineness_fault) fn ground_fineness_fault(f: sparse_ground.GroundFineness) -> int = sparse_ground.fineness_fault(f)
+@export(nemi_fdg_ground_tile_at) fn ground_tile_at(x, z: long, metres: int, out: [int]) -> bool {
+	if let t = sparse_ground.tile_at(x, z, metres) {
+		out[0] = t.x
+		out[1] = t.z
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_ground_touched) fn ground_touched(tiles: [ground_stream.GroundSquare], x, z: long, radius, metres: int, fault: [int]) -> [ground_stream.GroundSquare] = sparse_ground.touched(tiles, x, z, radius, metres, fault)
+@export(nemi_fdg_ground_in_order) fn ground_in_order(tiles: [ground_stream.GroundSquare], metres: int) -> bool = sparse_ground.put_in_order(tiles, metres)
+@export(nemi_fdg_ground_flat) fn ground_flat(x, z, metres, probe: int, dug: [int], ask: fn(long, long) -> int) -> bool = sparse_ground.flat(x, z, metres, probe, dug, ask)
+@export(nemi_fdg_ground_views) fn ground_views(tiles: [ground_stream.GroundSquare], x, z: long, metres: int, f: sparse_ground.GroundFineness, most: long, flat: fn(int, int) -> bool) -> [sparse_ground.GroundView] {
+	return sparse_ground.views(tiles, x, z, metres, f, most, flat)
+}
+@export(nemi_fdg_ground_stitch) fn ground_stitch(heights: [int], n, west, east, north, south: int) -> bool = sparse_ground.stitch(heights, n, west, east, north, south)
+@export(nemi_fdg_authored_height) fn authored_height(heights: [int], n: int, x, z, side, whole: long) -> int = authored_ground.height(heights, n, x, z, side, whole)
+@export(nemi_fdg_authored_slope) fn authored_slope(x, z, side, reach: long, least: int, ask: fn(long, long) -> long, out: [int]) -> bool = authored_ground.slope(x, z, side, reach, least, ask, out)
+@export(nemi_fdg_authored_covered) fn authored_covered(tiles: [int], side, x0, z0, x1, z1, most: long, good: [int]) -> [long] {
+	let out: [long] = []
+	good[0] = authored_ground.covered(tiles, side, x0, z0, x1, z1, most, out) ? 1 : 0
+	return out
+}
+@export(nemi_fdg_snow_cover_buckets) fn snow_cover_buckets(depth: [u16], n: int, out: [u8]) -> bool = snow_cover.buckets(depth, n, out)
+@export(nemi_fdg_snow_cover_bucket) fn snow_cover_bucket(a, b, c: int) -> int = snow_cover.bucket(a, b, c)
+@export(nemi_fdg_snow_cover_buries) fn snow_cover_buries(high: f32, depth: int, wind: bool) -> bool = snow_cover.buries(high, depth, wind)
+
+// A forest (engine/world/TerraWeaveWind.h, TerraWeaveWindField.h, VegetationOwnershipCatalog.h, TerraWeaveFlora.h, TerraWeaveForestPlants.h).
+@export(nemi_fdg_forest_wind_good) fn forest_wind_good(w: forest_wind.ForestWind) -> bool = forest_wind.good(w)
+@export(nemi_fdg_forest_wind_lean) fn forest_wind_lean(w: forest_wind.ForestWind, tick, tree: u64) -> forest_wind.TreeLean = forest_wind.lean(w, tick, tree)
+@export(nemi_fdg_forest_wind_grid_good) fn forest_wind_grid_good(g: forest_wind.WindGrid, points: [int]) -> int = forest_wind.good_grid(g, points)
+@export(nemi_fdg_forest_wind_at) fn forest_wind_at(g: forest_wind.WindGrid, points: [int], x, z: long, around: forest_wind.ForestWind) -> forest_wind.ForestWind = forest_wind.at(g, points, x, z, around)
+@export(nemi_fdg_forest_wind_mixed) fn forest_wind_mixed(near, far: forest_wind.ForestWind, share: int) -> forest_wind.ForestWind = forest_wind.mixed(near, far, share)
+@export(nemi_fdg_owned_sound) fn owned_sound(area, rows: [long]) -> bool = owned_ground.sound(area, rows)
+@export(nemi_fdg_owned_of_cells) fn owned_of_cells(area: [long], side: long, cells: [long]) -> [long] = owned_ground.of_cells(area, side, cells)
+@export(nemi_fdg_owned_covered) fn owned_covered(rows: [long], side: long, cells: [long]) -> bool = owned_ground.covered(rows, side, cells)
+@export(nemi_fdg_owned_row_at) fn owned_row_at(area, rows: [long], x, z: long) -> int = owned_ground.row_at(area, rows, x, z)
+fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_view.ForestState = forest_view.ForestState { cut, fallen, dead, growing, care, roots, tick }
+@export(nemi_fdg_forest_rows) fn forest_rows(rows: [u64], width: int, n: [int]) -> bool = forest_view.put_in_order(rows, width, n)
+@export(nemi_fdg_forest_shown) fn forest_shown(p, cut, fallen, dead, growing, care, roots: [u64], tick: u64, out: [u64], had: int) -> int = forest_view.shown(p, _forest(cut, fallen, dead, growing, care, roots, tick), out, had)
+@export(nemi_fdg_forest_nearest) fn forest_nearest(p, cut, fallen, dead, growing, care, roots: [u64], tick: u64, x, z, radius: long, known: bool, best: [u64], far: [long]) -> int = forest_view.nearest(p, _forest(cut, fallen, dead, growing, care, roots, tick), x, z, radius, known, best, far)
+@export(nemi_fdg_forest_inside) fn forest_inside(p, cut, fallen, dead, growing, care, roots: [u64], tick: u64, x0, z0, x1, z1: long, room: int, fault: [int]) -> [u64] = forest_view.inside(p, _forest(cut, fallen, dead, growing, care, roots, tick), x0, z0, x1, z1, room, fault)
+@export(nemi_fdg_forest_reach) fn forest_reach(p, cut, fallen, dead, growing, care, roots: [u64], tick: u64, kinds: [u64], radii: [f32], origin: [long], blows: f64, most: f32, box: [f32], who: [u64]) -> int {
+	return forest_view.reach(p, _forest(cut, fallen, dead, growing, care, roots, tick), kinds, radii, origin[0], origin[1], origin[2], blows, most, box, who)
+}
+@export(nemi_fdg_forest_sorted) fn forest_sorted(p: [u64]) { forest_view.sorted(p) }
+@export(nemi_fdg_forest_batches) fn forest_batches(p: [u64], b: forest_view.ForestBands, fault: [int], tell: fn(long, int, int)) -> [u64] = forest_view.batches(p, b, fault, tell)
+@export(nemi_fdg_forest_squares) fn forest_squares(x, z: long, side: int, radius, most: int, only: [long]) -> [long] = forest_view.squares(x, z, side, radius, most, only)
+@export(nemi_fdg_forest_growth_good) fn forest_growth_good(species, first: long, since, grown: u64) -> bool = forest_view.good_growth(species, first, since, grown)
+@export(nemi_fdg_forest_plants_good) fn forest_plants_good(p, species: [u64]) -> bool = forest_view.good_plants(p, species)
+@export(nemi_fdg_forest_placed) fn forest_placed(p: [u64], side: int) -> [long] = forest_view.placed(p, side)
+@export(nemi_fdg_forest_on_squares) fn forest_on_squares(p: [u64], places: [long], x0, z0, x1, z1: long) -> [u64] = forest_view.on_squares(p, places, x0, z0, x1, z1)
+
+// How trees are drawn (engine/render/TerraWeaveForestAdapter.h, TerraWeaveVertexWind.h, WindRigShader.h).
+@export(nemi_fdg_sway_crown) fn sway_crown(w: forest_wind.ForestWind, tick: u64, yaw, share: f32) -> vec4 = wind_sway.crown(w, tick, yaw, share)
+@export(nemi_fdg_sway_far_forest) fn sway_far_forest(w: forest_wind.ForestWind, tick: u64) -> vec4 = wind_sway.far_forest(w, tick)
+@export(nemi_fdg_sway_parts) fn sway_parts(a: wind_sway.SceneAir, first, third: vec3) -> vec4 = wind_sway.parts(a, first, third)
+@export(nemi_fdg_sway_farthest) fn sway_farthest(x, z: f32) -> f32 = wind_sway.farthest(x, z)
+@export(nemi_fdg_forest_draws) fn forest_draws(p: [u64], species: u64, s: forest_draw.ForestShot, near, far: forest_wind.ForestWind, g: forest_wind.WindGrid, points: [int], numbers: [f32], whole: [int], ids: [u64], fault: [int]) -> int {
+	return forest_draw.trees_seen(p, species, s, near, far, g, points, numbers, whole, ids, fault)
+}
+@export(nemi_fdg_forest_upright) fn forest_upright(p: [u64], i: int, s: forest_draw.ForestShot, out: [f32]) { forest_draw.upright(p, i, s, out) }
+@export(nemi_fdg_forest_branches) fn forest_branches(order: [int], starts: [f32], key, species, tick: u64, wind: forest_wind.ForestWind, level: int, out: [f32]) {
+	forest_draw.branches(order, starts, key, species, tick, wind, level, out)
+}
+@export(nemi_fdg_forest_roots_shown) fn forest_roots_shown(shows: bool, bare, depth: long) -> int = forest_draw.roots_shown(shows, bare, depth)
+@export(nemi_fdg_forest_coloured) fn forest_coloured(colour: [f32], tint: [int], cover: int) -> bool = forest_draw.coloured(colour, tint, cover)
+@export(nemi_fdg_forest_eye) fn forest_eye(x, z: f32, from, out: [long]) -> bool = forest_draw.eye(x, z, from, out)
+@export(nemi_fdg_forest_strongest) fn forest_strongest(a: wind_sway.SceneAir, w: forest_wind.ForestWind, points: [int], field: bool, bends: f32) -> f64 {
+	return forest_draw.strongest(a, w, points, field, bends)
+}
+@export(nemi_fdg_forest_radius) fn forest_radius(boxes: [f32], most: f64) -> f32 = forest_draw.radius(boxes, most)
+@export(nemi_fdg_forest_left_out) fn forest_left_out(squares, here, keys, groups, drawn: [u64]) -> [int] = forest_draw.left_out(squares, here, keys, groups, drawn)

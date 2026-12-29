@@ -4,8 +4,9 @@
 #pragma once
 #include "engine/sim/Simulation.h"
 #include "engine/mechanics/world/SimulationLod.h"
+#include "engine/fledge/EntityTurns.h"
 #include "nemilib/runtime/WorkBudget.h"
-#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -54,118 +55,27 @@ inline std::optional<BasicEntityBudgetBatch<Pending>> prepare(
         const Items& items,uint32_t tick,
         const BasicEntityBudgetState<Pending>& state,EntityBudgetOptions options,
         size_t maxItems,Key key){
-    using Batch=BasicEntityBudgetBatch<Pending>;
-    const auto maxVisitsPerTick=options.maxVisitsPerTick;
-    namespace rt=lib::runtime;
-    if(items.size()>maxItems||state.pending.size()>maxItems||options.wake.size()>maxItems||
-       (state.lastTick&&tick<=*state.lastTick)||
-       (!state.lastTick&&(!state.pending.empty()||state.lastServedId||
-                         state.lastUrgentId||!state.preferUrgent)))
-        return std::nullopt;
-    uint64_t previous=0;
-    bool first=true;
-    for(const auto& item:items){
-        const auto id=key(item).packed();
-        if(!key(item).valid()||(!first&&id<=previous))return std::nullopt;
-        first=false;previous=id;
+    std::vector<int64_t> rows,waiting,wake;
+    if(items.size()<=maxItems&&state.pending.size()<=maxItems&&options.wake.size()<=maxItems){
+        rows.reserve(2*items.size());waiting.reserve(3*state.pending.size());wake.reserve(options.wake.size());
+        for(const auto& item:items)rows.insert(rows.end(),{int64_t(key(item).packed()),item.lod.due});
+        for(const auto& item:state.pending)waiting.insert(waiting.end(),{int64_t(key(item).packed()),item.firstDueTick,item.urgent});
+        for(auto e:options.wake)wake.push_back(int64_t(e.packed()));
+    }else return std::nullopt;
+    std::array<int64_t,5> turn{state.lastTick.has_value(),state.lastTick.value_or(0),int64_t(state.lastServedId),int64_t(state.lastUrgentId),state.preferUrgent};
+    const auto told=fledge::planTurns({rows,waiting,wake,tick,options.maxVisitsPerTick,maxItems},turn);
+    if(told.empty())return std::nullopt;
+    std::optional<BasicEntityBudgetBatch<Pending>> result(std::in_place);auto& out=*result;
+    out.next.lastTick=tick;out.next.lastServedId=uint64_t(turn[2]);out.next.lastUrgentId=uint64_t(turn[3]);out.next.preferUrgent=turn[4]!=0;
+    out.removed=size_t(told[0]);out.queued=size_t(told[1]);out.woken=size_t(told[2]);out.ignoredWake=size_t(told[3]);
+    out.urgentSelected=size_t(told[4]);out.urgentRemaining=size_t(told[5]);
+    const size_t served=size_t(told[6]);out.remaining=(told.size()-7)/3-served;
+    out.selected.reserve(served);out.next.pending.reserve(out.remaining);
+    for(size_t i=0;i<served+out.remaining;++i){
+        const auto* r=&told[7+3*i];
+        (i<served?out.selected:out.next.pending).push_back({Entity{uint32_t(r[0]),uint32_t(uint64_t(r[0])>>32)},uint32_t(r[1]),r[2]!=0});
     }
-    first=true;
-    for(const auto& item:state.pending){
-        const auto id=key(item).packed();
-        if(!key(item).valid()||(!first&&id<=previous)||
-           !state.lastTick||item.firstDueTick>*state.lastTick)return std::nullopt;
-        first=false;previous=id;
-    }
-    std::vector<uint64_t> wake;
-    wake.reserve(options.wake.size());
-    for(auto e:options.wake){
-        if(!e.valid())return std::nullopt;
-        wake.push_back(e.packed());
-    }
-    std::sort(wake.begin(),wake.end());
-    wake.erase(std::unique(wake.begin(),wake.end()),wake.end());
-    Batch out;
-    out.next.lastTick=tick;
-    out.next.lastServedId=state.lastServedId;
-    out.next.lastUrgentId=state.lastUrgentId;
-    out.next.preferUrgent=state.preferUrgent;
-    auto& pending=out.next.pending;
-    pending.reserve(items.size());
-    // Merge sorted inputs. Drop removed/disabled entities, preserve the
-    // oldest due tick and any pending wake across non-due phases.
-    size_t old=0,w=0;
-    for(const auto& item:items){
-        const auto id=key(item).packed();
-        while(old<state.pending.size()&&key(state.pending[old]).packed()<id){
-            ++old;++out.removed;
-        }
-        while(w<wake.size()&&wake[w]<id){++w;++out.ignoredWake;}
-        const bool forced=w<wake.size()&&wake[w]==id;
-        if(forced){++w;++out.woken;}
-        if(old<state.pending.size()&&key(state.pending[old])==key(item)){
-            auto retained=state.pending[old++];
-            retained.urgent=retained.urgent||forced;
-            pending.push_back(retained);
-        }else if(item.lod.due||forced){
-            pending.push_back({key(item),tick,forced});++out.queued;
-        }
-    }
-    out.removed+=state.pending.size()-old;
-    out.ignoredWake+=wake.size()-w;
-    for(const auto& item:pending)if(item.urgent)++out.urgentRemaining;
-    if(pending.empty()||!maxVisitsPerTick){out.remaining=pending.size();return out;}
-    // Both lanes use the existing WorkBudget primitive. Reserve alternating
-    // slots when both have work, including a one-visit budget across ticks.
-    // A continuing stream of wakes cannot monopolize ordinary pending work.
-    std::vector<rt::WorkItem> urgent,normal;
-    urgent.reserve(out.urgentRemaining);
-    normal.reserve(pending.size()-out.urgentRemaining);
-    // WorkCursor uses zero as the initial predecessor. Shift valid Entity
-    // IDs so the first ECS entity (packed()==0) remains serviceable.
-    for(const auto& item:pending)
-        (item.urgent?urgent:normal).push_back({key(item).packed()+1,1,0});
-    const size_t limit=std::min(maxVisitsPerTick,pending.size());
-    size_t uc=0,nc=0;
-    for(size_t i=0;i<limit;++i){
-        const bool u=uc<urgent.size(),n=nc<normal.size();
-        if(u&&n){
-            if(out.next.preferUrgent)++uc;else ++nc;
-            out.next.preferUrgent=!out.next.preferUrgent;
-        }else if(u)++uc;else if(n)++nc;
-    }
-    out.selected.reserve(limit);
-    std::vector<uint8_t> served(pending.size(),0);
-    auto service=[&](std::vector<rt::WorkItem>& lane,size_t count,uint64_t& lastId){
-        if(!count)return true;
-        const auto next=std::upper_bound(lane.begin(),lane.end(),lastId,
-            [](uint64_t id,const rt::WorkItem& item){return id<item.id;});
-        rt::WorkCursor cursor{next==lane.end()?0:size_t(next-lane.begin())};
-        const auto result=rt::runBudget(lane,cursor,count,[&](uint64_t id,uint64_t){
-            const auto packed=id-1;
-            const auto i=std::lower_bound(pending.begin(),pending.end(),packed,
-                [&key](const Pending& item,uint64_t idKey){return key(item).packed()<idKey;});
-            if(i==pending.end()||key(*i).packed()!=packed)return false;
-            const auto index=size_t(i-pending.begin());
-            if(served[index])return false;
-            served[index]=1;
-            out.selected.push_back(*i);
-            lastId=id;
-            return true;
-        });
-        return result.valid&&!result.blocked&&result.operations==count;
-    };
-    // Urgent outputs are listed first within a batch. Quotas, not output
-    // order, enforce fairness. Ordinary cursor is never moved by a wake.
-    if(!service(urgent,uc,out.next.lastUrgentId)||
-       !service(normal,nc,out.next.lastServedId))return std::nullopt;
-    out.urgentSelected=uc;
-    out.urgentRemaining-=uc;
-    size_t write=0;
-    for(size_t i=0;i<pending.size();++i)
-        if(!served[i])pending[write++]=pending[i];
-    pending.resize(write);
-    out.remaining=pending.size();
-    return out;
+    return result;
 }
 } // namespace work_detail
 inline std::optional<EntityBudgetBatch> prepareEntityBudget(

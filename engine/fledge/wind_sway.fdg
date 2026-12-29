@@ -1,0 +1,66 @@
+// How far wind bends what the card moves by itself: crowns, the forest near the horizon, plants with parts that hang on each other
+// (engine/render/TerraWeaveVertexWind.h, WindRigShader.h). Each gives the four numbers that the shader of the wind gets with a draw. For drawing only.
+//
+// GPU-TWIN: exempt. A few numbers per draw; the card bends the corners.
+use forest_wind
+
+extern fn fmod(x: f64, y: f64) -> f64
+
+const _TURN: f32 = 6.2831855
+const _BENDS: f32 = 0.35 // metres a crown goes at most
+const _LEVELS = 4
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+fn _phase(tick: u64, cycle: int) -> f32 = _TURN*f32(tick%u64(cycle))/f32(cycle)
+
+// A crown that is turned by `yaw`; `share` of the way.
+fn crown(w: forest_wind.ForestWind, tick: u64, yaw, share: f32) -> vec4 {
+	if w.x==0&&w.z==0 { return vec4(0.0) }
+	let way: f32 = _BENDS*(f32(w.most)/f32(3000.0))*(f32(w.flex)/f32(1000.0))*min(max(share, f32(0.0)), f32(1.0))
+	let x: f32 = way*f32(w.x)/f32(5000.0)
+	let z: f32 = way*f32(w.z)/f32(5000.0)
+	let c: f32 = cos(yaw)
+	let s: f32 = sin(yaw)
+	return vec4(c*x-s*z, s*x+c*z, _phase(tick, w.cycle), f32(w.gust)/f32(1000.0))
+}
+
+// The forest near the horizon has the direction of its wind in its corners.
+fn far_forest(w: forest_wind.ForestWind, tick: u64) -> vec4 {
+	return vec4(_BENDS*f32(0.3)*(f32(w.most)/f32(3000.0))*(f32(w.flex)/f32(1000.0)), 0.0, _phase(tick, w.cycle), 0.0)
+}
+
+// Wind over a scene in metres a second, and how far one of them bends what is soft.
+value struct SceneAir {
+	x, z, seconds, gust, bends: f32
+}
+
+fn _along(a: vec3, x, z: f32) -> f32 {
+	let l: f32 = a.x*a.x+a.y*a.y+a.z*a.z
+	return l>f32(1e-12) ? (a.x*x+a.z*z)/l : f32(0.0)
+}
+
+// For a thing whose first and third axis lie so: way along both, phase, gusts.
+fn parts(a: SceneAir, first, third: vec3) -> vec4 {
+	if !_finite(a.x)||!_finite(a.z)||a.x==0.0&&a.z==0.0 { return vec4(0.0) }
+	let x: f32 = a.x*a.bends
+	let z: f32 = a.z*a.bends
+	let speed: f32 = sqrt(a.x*a.x+a.z*a.z)
+	let phase = f32(fmod(f64(a.seconds)*(1.2+0.05*f64(speed)), 6.283185307179586*64.0))
+	return vec4(_along(first, x, z), _along(third, x, z), phase, min(max(a.gust, f32(0.0)), f32(1.0)))
+}
+
+// No corner goes farther than this.
+fn farthest(x, z: f32) -> f32 {
+	let s: f32 = sqrt(x*x+z*z)
+	return s*(f32(2.0)*f32(1.25)*f32(1.25)*f32(_LEVELS)+f32(0.08))+f32(0.01)
+}
+
+test "wind bends along the axes of a thing" {
+	let a = SceneAir { x: 2.0, z: 0.0, seconds: 0.0, gust: 3.0, bends: 0.5 }
+	let p = parts(a, vec3(2.0, 0.0, 0.0), vec3(0.0, 0.0, 2.0))
+	assert p.x==0.5&&p.y==0.0&&p.w==1.0
+	assert farthest(0.0, 0.0)>0.0099&&farthest(1.0, 0.0)>12.0
+	let w = forest_wind.ForestWind { x: 5000, z: 0, gust: 500, cycle: 100, most: 3000, flex: 1000 }
+	assert crown(w, u64(0), 0.0, 9.0).x==f32(0.35)&&crown(w, u64(50), 0.0, 1.0).z>3.14
+}

@@ -1,0 +1,234 @@
+// A node of a model document broken into pieces (docs/modeling.md, "Fracture"; docs/shatter.md): each piece is what the node and a cell have in
+// common, so it stays editable, and pieces whose cells share a side hold on to each other there.
+// GPU-TWIN: exempt: once for an edit.
+use answer
+use game_data as data
+use geometry/exact
+use math
+use model_scene
+use random
+use solids
+
+const _MOST_HEALTH = 1000000000
+const _MOST_MASS = 524288
+const _MOST_HOLD = 1000000000
+
+fn _spot(x, y, z: f64) -> exact.Spot = exact.Spot { x: x, y: y, z: z }
+fn _say(p: exact.Spot) -> data.Node = answer.list([answer.num(p.x, 6), answer.num(p.y, 6), answer.num(p.z, 6)])
+fn _over(a, b, c: exact.Spot) -> exact.Spot {
+	let e = exact.less(b, a)
+	let f = exact.less(c, a)
+	return _spot(e.y*f.z-e.z*f.y, e.z*f.x-e.x*f.z, e.x*f.y-e.y*f.x)
+}
+
+// A cell as a closed mesh. Its corners have no doubles, and the sides face outward.
+fn _mesh(rims: [solids.Rim]) -> data.Node {
+	var middle = _spot(0.0, 0.0, 0.0)
+	for r in rims { middle = _spot(middle.x+r.at.x, middle.y+r.at.y, middle.z+r.at.z) }
+	let share = 1.0/f64(len(rims))
+	middle = _spot(middle.x*share, middle.y*share, middle.z*share)
+	let points: [exact.Spot] = []
+	let corners: [data.Node] = []
+	var first = 0
+	while first<len(rims) {
+		var end = first
+		while end<len(rims)&&rims[end].side==rims[first].side { end++ }
+		var n = _spot(0.0, 0.0, 0.0)
+		for i in first+1..end-1 {
+			let one = _over(rims[first].at, rims[i].at, rims[i+1].at)
+			n = _spot(n.x+one.x, n.y+one.y, n.z+one.z)
+		}
+		let turned = exact.dot(n, exact.less(rims[first].at, middle))<0.0
+		for i in first+1..end-1 {
+			let a = _number(points, rims[first].at)
+			let b = _number(points, rims[i].at)
+			let c = _number(points, rims[i+1].at)
+			for k in turned ? [a, c, b] : [a, b, c] { push(corners, data.number_of(k)) }
+		}
+		first = end
+	}
+	return answer.object(["kind", "vertices", "indices"], [data.text_of("mesh"), answer.list(map(points, p => _say(p))), answer.list(corners)])
+}
+
+fn _number(points: [exact.Spot], p: exact.Spot) -> int {
+	for i in 0..len(points) {
+		if points[i].x==p.x&&points[i].y==p.y&&points[i].z==p.z { return i }
+	}
+	push(points, p)
+	return len(points)-1
+}
+
+// The document with all pieces; `broken` then leaves out the empty ones.
+fn begun(s: model_scene.Scene, doc: data.Node, node: str, pieces: int, seed: u64) -> data.Node! {
+	if pieces<2||pieces>32 { fail("pieces must be 2..32") }
+	let own = model_scene.find(s, node)
+	if own<0||s.meshes[own]<0 { fail("node '"+node+"' has no geometry to fracture") }
+	let nodes = copy(answer.items_in(doc, "nodes"))
+	var at = -1
+	for i in 0..len(nodes) {
+		if data.text_in(nodes[i], "id", "")==node { at = i }
+	}
+	if at<0 { fail("fracture a document node (not a part instance child)") }
+	if data.member(nodes[at], "geometry").kind!=data.OBJECT { fail("node has no geometry") }
+	var low = _spot(1e30, 1e30, 1e30)
+	var high = _spot(-1e30, -1e30, -1e30)
+	for p in s.pieces {
+		if p.node!=own { continue }
+		for k in p.first..p.first+p.count {
+			let v = s.vertices[s.corners[k]]
+			low = _spot(min(low.x, f64(v.x)), min(low.y, f64(v.y)), min(low.z, f64(v.z)))
+			high = _spot(max(high.x, f64(v.x)), max(high.y, f64(v.y)), max(high.z, f64(v.z)))
+		}
+	}
+	// some room, so that no side of a cell is on the surface
+	let rim = _spot((high.x-low.x)*0.0371+1e-3, (high.y-low.y)*0.0371+1e-3, (high.z-low.z)*0.0371+1e-3)
+	low = exact.less(low, rim)
+	high = _spot(high.x+rim.x, high.y+rim.y, high.z+rim.z)
+	let a = _spot(low.x+rim.x, low.y+rim.y, low.z+rim.z)
+	let b = exact.less(high, rim)
+	let dice = random.pcg(seed, 0x6672616374)
+	let sites: [exact.Spot] = []
+	for _k in 0..pieces {
+		let x = a.x+(b.x-a.x)*(f64(random.draw(dice))/4294967296.0)
+		let y = a.y+(b.y-a.y)*(f64(random.draw(dice))/4294967296.0)
+		let z = a.z+(b.z-a.z)*(f64(random.draw(dice))/4294967296.0)
+		push(sites, _spot(x, y, z))
+	}
+	let rims = solids.cells(low, high, sites)
+	nodes[at] = answer.with(nodes[at], "construction", answer.flag(true))
+	let material = data.member(nodes[at], "material")
+	let list: [data.Node] = []
+	let bonds: [data.Node] = []
+	for k in 0..pieces {
+		let cell = filter(rims, r => r.cell==k)
+		if len(cell)==0||cell[len(cell)-1].side<3 { continue }
+		let piece = node+".piece"+str(k)
+		push(nodes, answer.object(["id", "construction", "geometry"], [data.text_of(node+".cell"+str(k)), answer.flag(true), _mesh(cell)]))
+		let n = answer.object(["id", "parent"], [data.text_of(piece), data.text_of(node)])
+		if material.kind!=data.NOTHING { data.put(n, "material", material) }
+		data.put(n, "geometry", answer.object(["kind", "operation", "a", "b"], [data.text_of("boolean"), data.text_of("intersect"), data.text_of(node), data.text_of(node+".cell"+str(k))]))
+		push(nodes, n)
+		push(list, answer.object(["id", "site"], [data.text_of(piece), _say(sites[k])]))
+		for i in 0..len(cell) {
+			if cell[i].neighbour>k&&(i==0||cell[i-1].side!=cell[i].side) {
+				push(bonds, answer.object(["a", "b", "area"], [data.text_of(piece), data.text_of(node+".piece"+str(cell[i].neighbour)), answer.num(cell[i].area, 6)]))
+			}
+		}
+	}
+	return answer.object(["document", "pieces", "bonds"], [answer.with(doc, "nodes", answer.list(nodes)), answer.list(list), answer.list(bonds)])
+}
+
+// The number of a piece or cell of the node, as text.
+fn _part_of(id, node, kind: str) -> str? {
+	if !starts_with(id, node+kind) { return none }
+	let rest = id[len(node)+len(kind)..len(id)]
+	return find(rest, kind)>=0 ? none : rest
+}
+
+// `s` is the model of the document of `begun`. Cells beyond the shape of the node leave empty pieces.
+fn broken(s: model_scene.Scene, all: data.Node, node: str) -> data.Node {
+	let kept: {str: bool} = {}
+	for p in answer.items_in(all, "pieces") {
+		let id = data.text_in(p, "id", "")
+		let i = model_scene.find(s, id)
+		for x in s.pieces {
+			if x.node==i&&x.count>=3 { kept[id] = true }
+		}
+	}
+	let doc = data.member(all, "document")
+	let nodes: [data.Node] = []
+	for n in answer.items_in(doc, "nodes") {
+		let id = data.text_in(n, "id", "")
+		if _part_of(id, node, ".piece")!=none&&!has(kept, id) { continue }
+		if let k = _part_of(id, node, ".cell") {
+			if !has(kept, node+".piece"+k) { continue }
+		}
+		push(nodes, n)
+	}
+	return answer.object(["document", "pieces", "bonds"], [answer.with(doc, "nodes", answer.list(nodes)), answer.list(filter(answer.items_in(all, "pieces"), p => has(kept, data.text_in(p, "id", "")))),
+		answer.list(filter(answer.items_in(all, "bonds"), b => has(kept, data.text_in(b, "a", ""))&&has(kept, data.text_in(b, "b", ""))))])
+}
+
+// ---- The pieces as an asset of destruction ----
+
+value struct _Box {
+	low, high: vec3
+}
+
+fn _box_of(s: model_scene.Scene, node: int) -> _Box {
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for p in s.pieces {
+		if p.node!=node { continue }
+		for k in p.first..p.first+p.count {
+			let at = model_scene.point(s, p, k)
+			low = min(low, at)
+			high = max(high, at)
+		}
+	}
+	return _Box { low: low, high: high }
+}
+
+fn _volume(b: _Box) -> f64 = f64(b.high.x-b.low.x)*f64(b.high.y-b.low.y)*f64(b.high.z-b.low.z)
+
+fn _amount(v, per: f64, most: int) -> data.Node = data.number_of(int(min(max(math.round(v*per), 1.0), f64(most))))
+
+fn _per(options: data.Node, name: str, other: f64) -> f64 {
+	let x = data.member(options, name)
+	return x.kind==data.NUMBER ? (is_f64(x.text) ? f64(x.text) : 0.0) : other
+}
+
+fn _chunk(id: str, parent: int, fixed: bool, b: _Box, health, mass: f64) -> data.Node {
+	let sides = map([b.low.x, b.low.y, b.low.z, b.high.x, b.high.y, b.high.z], v => answer.num(f64(v), 5))
+	return answer.object(["id", "node", "parent", "anchored", "health", "armor", "mass", "box"], [data.text_of(id), data.text_of(id), data.number_of(parent), answer.flag(fixed),
+		_amount(_volume(b), health, _MOST_HEALTH), data.number_of(0), _amount(_volume(b), mass, _MOST_MASS), answer.list(sides)])
+}
+
+// `s` is the model of the document in `all`, which is the result of `broken`.
+fn asset(s: model_scene.Scene, all: data.Node, node: str, options: data.Node) -> data.Node! {
+	let health = _per(options, "healthPerCubicMeter", 1000.0)
+	let strength = _per(options, "strengthPerSquareMeter", 2000.0)
+	let mass = _per(options, "massPerCubicMeter", 1000.0)
+	if !(health>0.0&&strength>0.0&&mass>0.0) { fail("healthPerCubicMeter, strengthPerSquareMeter and massPerCubicMeter must be positive") }
+	let whole_first = answer.truth(options, "intact", true)
+	let ids: [str] = []
+	let boxes: [_Box] = []
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for p in answer.items_in(all, "pieces") {
+		let id = data.text_in(p, "id", "")
+		let n = model_scene.find(s, id)
+		if n<0 { fail("piece node missing from the document: "+id) }
+		let b = _box_of(s, n)
+		if b.low.x>b.high.x { fail("piece has no geometry: "+id) }
+		push(ids, id)
+		push(boxes, b)
+		low = min(low, b.low)
+		high = max(high, b.high)
+	}
+	if len(ids)==0 { fail("fracture has no pieces") }
+	let across: f32 = max(max(high.x-low.x, high.y-low.y), high.z-low.z)
+	let given = data.member(options, "anchorBelow")
+	let ground: f32 = given.kind==data.NUMBER ? f32(_per(options, "anchorBelow", 0.0)) : low.y+1e-3*across+1e-5
+	let out = answer.object(["format", "version", "id"], [data.text_of("aiverse.destruction"), data.number_of(1), data.text_of(data.text_in(options, "id", node))])
+	if data.has_name(options, "model") { data.put(out, "model", data.text_of(data.text_in(options, "model", ""))) }
+	data.put(out, "material", data.number_of(answer.whole(options, "material", 0)))
+	if data.has_name(options, "interiorMaterial") { data.put(out, "interiorMaterial", data.text_of(data.text_in(options, "interiorMaterial", ""))) }
+	let chunks: [data.Node] = []
+	if whole_first { push(chunks, _chunk(node, -1, low.y<=ground, _Box { low: low, high: high }, health, mass)) }
+	let index: {str: int} = {}
+	for i in 0..len(ids) {
+		index[ids[i]] = len(chunks)
+		push(chunks, _chunk(ids[i], whole_first ? 0 : -1, boxes[i].low.y<=ground, boxes[i], health, mass))
+	}
+	let bonds: [data.Node] = []
+	for b in answer.items_in(all, "bonds") {
+		let one = data.text_in(b, "a", "")
+		let two = data.text_in(b, "b", "")
+		if !has(index, one)||!has(index, two) { continue }
+		push(bonds, answer.object(["a", "b", "strength"], [data.number_of(index[one]), data.number_of(index[two]), _amount(_per(b, "area", 0.0), strength, _MOST_HOLD)]))
+	}
+	data.put(out, "chunks", answer.list(chunks))
+	data.put(out, "bonds", answer.list(bonds))
+	return out
+}
