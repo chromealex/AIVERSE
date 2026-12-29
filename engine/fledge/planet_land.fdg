@@ -1,4 +1,4 @@
-// The ground of planets made from a seed (engine/game/gen/GenPlanet.cpp): heights of the corners of a sphere of six faces, craters, sea, what grows
+// The ground of planets made from a seed: heights of the corners of a sphere of six faces, craters, sea, what grows
 // where, and where the players start. Heights are whole numbers: 4096 is one step of the world, 0 is the sea. 16 bits after the point in all
 // else unless a name says otherwise.
 //

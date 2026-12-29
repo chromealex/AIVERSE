@@ -1,0 +1,328 @@
+// Once a tick: which region owns each thing now. New things get an id, things that crossed a border go over, those that sit in a car together
+// with it, and what is gone leaves its row behind. The rows are those of region_book.fdg; the caller goes back to where it was if there is an error.
+
+use region_book
+
+// A thing that moves by itself or lies around. `rank` and `key` say who gets the first id: 0 has one already, then people, cars, loot, shots.
+@c value struct OwnedNow {
+	who, id, key: u64
+	rank: int
+	x, y, z: int // the region it is in
+	parked: u8 // must not move
+}
+
+@c value struct OwnedPair {
+	who, other: u64
+}
+
+// `typed`: `first` and `count` name all that belong to it in `members`; else those who sit in it are in `riders`, and the driver is `driver`.
+@c value struct OwnedRide {
+	who, id, driver: u64 // 0 for no driver, else the handle and one more
+	x, y, z: int
+	first, count: int
+	typed: u8
+}
+
+// Errors.
+const OK = 0
+const NO_KEY = 1
+const NO_ID = 2
+const NOT_LIVE = 3
+const TWICE = 4
+const CONFLICT = 5
+const PARKED = 6
+const CAR_ID = 7
+const ORPHAN = 8
+const NO_MEMBER = 9
+const NO_OWNER = 10
+const TWO_CARS = 11
+const UNREADY = 12
+const CAR_MOVE = 13
+const PARKED_MOVE = 14
+const SOLO_MOVE = 15
+const GONE = 16
+const AUDIT_SOLO = 17
+const AUDIT_GROUP = 18
+const AUDIT_LIFE = 19
+
+// What the caller asks for, and what `told` says.
+const ONLY_CHANGES = 1 // `things` are only those that were reported; the others stay as `ties` has them
+const OVERFLOW = 2
+const AUDIT = 4
+const HAD_SEATS = 8
+
+const CANDIDATES = 0
+const GROUPS = 1
+const LOST_SOLO = 2 // moves, groups and lives that nobody reported
+const LOST_GROUPS = 3
+const LOST_LIVES = 4
+const TIES = 5
+const SEATS = 6
+const TOLD = 7
+
+struct Book {
+	rows: [region_book.Owned]
+	live: [u64]
+	notes: [region_book.OwnedChange]
+	before: [region_book.Owned]
+	book: [u64]
+}
+
+fn _place(list: [OwnedPair], n: int, who: u64) -> int {
+	var low = 0
+	var high = n
+	while low<high {
+		let middle = (low+high)/2
+		if list[middle].who<who { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _at(list: [OwnedPair], n: int, who: u64) -> int {
+	let at = _place(list, n, who)
+	return at<n&&list[at].who==who ? at : -1
+}
+
+fn _has(list: [u64], v: u64) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let middle = (low+high)/2
+		if list[middle]<v { low = middle+1 } else { high = middle }
+	}
+	return low<len(list)&&list[low]==v ? low : -1
+}
+
+fn _row(b: Book, id: u64) -> int = region_book.find_in(b.rows, int(b.book[region_book.ROWS]), id)
+
+// False: its row says so now. True: it cannot.
+fn _gone(b: Book, id: u64) -> bool {
+	let at = _row(b, id)
+	return at>=0&&b.rows[at].live==1&&!region_book.despawn(b.rows, b.live, b.notes, b.before, b.book, b.rows[at])
+}
+
+fn _before(a, b: OwnedNow) -> bool {
+	if a.rank!=b.rank { return a.rank<b.rank }
+	return a.key!=b.key ? a.key<b.key : a.who<b.who
+}
+
+// `ties` holds who has which id: `parked` things first come in it when all are looked at, and with ONLY_CHANGES what the last call left. `lost`
+// are reported handles of nobody who is there. `marks` are all handles that were reported, in order. `seats` gets who sits in which car.
+fn reconcile(b: Book, things: [OwnedNow], ties: [OwnedPair], old_ties: [OwnedPair], lost, marks: [u64], cars: [OwnedRide], members: [u64], riders: [OwnedPair], seats, old_seats: [OwnedPair], asked: int,
+	ready: fn(int) -> bool, told: [int]) -> int {
+	let only = asked&ONLY_CHANGES!=0
+	let overflow = asked&OVERFLOW!=0
+	var known = told[TIES]
+	for who in lost {
+		let at = _at(ties, known, who)
+		if at<0 { continue }
+		if _gone(b, ties[at].other) { return GONE }
+		for i in at..known-1 { ties[i] = ties[i+1] }
+		known -= 1
+	}
+	for i in 1..len(things) {
+		if _before(things[i], things[i-1]) {
+			sort_by(things, (a, b) => _before(a, b))
+			break
+		}
+	}
+	for i in 0..len(things) {
+		let t = things[i]
+		if t.key==0||t.rank>4||i>0&&things[i-1].rank==t.rank&&things[i-1].key==t.key { return NO_KEY }
+	}
+	for i in 0..len(things) {
+		let t = things[i]
+		var id = t.id
+		let fresh = id==0
+		if fresh {
+			let rows = int(b.book[region_book.ROWS])
+			let highest = rows==0||b.rows[rows-1].id<b.book[region_book.RETIRED] ? b.book[region_book.RETIRED] : b.rows[rows-1].id
+			if highest==0xffffffffffffffff { return NO_ID }
+			id = highest+1
+			if _has(marks, t.who)<0 { told[LOST_LIVES] += 1 }
+			let row = region_book.Owned { id: id, x: t.x, y: t.y, z: t.z, revision: 0, live: 0 }
+			if !region_book.spawn(b.rows, b.live, b.notes, b.before, b.book, row, region_book.MOST) { return NO_ID }
+			things[i] = OwnedNow { who: t.who, id: id, key: t.key, rank: t.rank, x: t.x, y: t.y, z: t.z, parked: t.parked }
+		} else {
+			let row = _row(b, id)
+			if row<0||b.rows[row].live!=1 { return NOT_LIVE }
+		}
+		if !only {
+			ties[known] = OwnedPair { who: t.who, other: id }
+			known += 1
+			continue
+		}
+		let at = _place(ties, known, t.who)
+		if at<known&&ties[at].who==t.who {
+			if ties[at].other!=id { return CONFLICT }
+			continue
+		}
+		if !fresh { for k in 0..known { if ties[k].other==id { return CONFLICT } } }
+		for k in 0..known-at { ties[known-k] = ties[known-k-1] }
+		ties[at] = OwnedPair { who: t.who, other: id }
+		known += 1
+	}
+	told[TIES] = known
+	var present: [u64] = []
+	if !only {
+		for i in 0..known { push(present, ties[i].other) }
+		_order(present)
+		for i in 1..known { if present[i]==present[i-1] { return TWICE } }
+		var sorted = true
+		for i in 1..known { if ties[i].who<ties[i-1].who { sorted = false } }
+		if !sorted {
+			let all = ties[..known]
+			sort_by(all, p => p.who)
+			for i in 0..known { ties[i] = all[i] }
+		}
+		for i in 1..known { if ties[i].who==ties[i-1].who { return CONFLICT } }
+		for i in 0..known {
+			let row = _row(b, ties[i].other)
+			if row<0||b.rows[row].live!=1 { return PARKED }
+		}
+	}
+	// Cars with all that sit in them.
+	var where: [OwnedPair] = []
+	if len(cars)>0 {
+		for i in 0..len(things) { push(where, OwnedPair { who: things[i].who, other: u64(i) }) }
+		sort_by(where, p => p.who)
+		let error = _cars(b, things, where, ties, known, marks, cars, members, riders, seats, old_seats, asked, ready, told)
+		if error!=OK { return error }
+	} else { told[CANDIDATES] = len(_changed(asked&HAD_SEATS!=0, old_seats, seats, 0, [])) }
+	let sitting = told[SEATS]
+	// People on foot and loose things.
+	var one: [region_book.Owned] = [region_book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 }]
+	for t in things {
+		if sitting>0&&_at(seats, sitting, t.who)>=0 { continue }
+		let row = _row(b, t.id)
+		if row<0||b.rows[row].live!=1 { return NO_OWNER }
+		let r = b.rows[row]
+		if r.x==t.x&&r.y==t.y&&r.z==t.z { continue }
+		if !overflow&&_has(marks, t.who)<0 { told[LOST_SOLO] += 1 }
+		if t.parked!=0 { return PARKED_MOVE }
+		one[0] = r
+		if !region_book.transfer(b.rows, b.notes, b.before, b.book, one, t.x, t.y, t.z, false) { return SOLO_MOVE }
+	}
+	// What is gone.
+	if !only {
+		var gone: [u64] = []
+		var k = 0
+		for i in 0..int(b.book[region_book.LIVE]) {
+			let id = b.live[i]
+			while k<len(present)&&present[k]<id { k += 1 }
+			if k==len(present)||present[k]!=id { push(gone, id) }
+		}
+		if len(gone)>0 {
+			var reported = 0
+			for p in old_ties { if _has(gone, p.other)>=0&&_has(marks, p.who)>=0 { reported += 1 } }
+			told[LOST_LIVES] += len(gone)-reported
+			for id in gone { if _gone(b, id) { return GONE } }
+		}
+	}
+	if asked&AUDIT!=0 {
+		if told[LOST_SOLO]!=0 { return AUDIT_SOLO }
+		if told[LOST_GROUPS]!=0 { return AUDIT_GROUP }
+		if told[LOST_LIVES]!=0 { return AUDIT_LIFE }
+	}
+	return OK
+}
+
+fn _order(list: [u64]) {
+	for i in 1..len(list) {
+		if list[i]<list[i-1] {
+			sort_by(list, v => v)
+			return
+		}
+	}
+}
+
+// The cars of `touched` and those that somebody got into or out of, each once.
+fn _changed(had: bool, old_seats, seats: [OwnedPair], sitting: int, touched: [u64]) -> [u64] {
+	for p in old_seats {
+		let at = _at(seats, sitting, p.who)
+		if at>=0&&seats[at].other==p.other { continue }
+		push(touched, p.other)
+		if at>=0 { push(touched, seats[at].other) }
+	}
+	if had { for i in 0..sitting { if _at(old_seats, len(old_seats), seats[i].who)<0 { push(touched, seats[i].other) } } }
+	_order(touched)
+	var each: [u64] = []
+	for i in 0..len(touched) { if i==0||touched[i]!=touched[i-1] { push(each, touched[i]) } }
+	return each
+}
+
+fn _cars(b: Book, things: [OwnedNow], where, ties: [OwnedPair], known: int, marks: [u64], cars: [OwnedRide], members: [u64], riders: [OwnedPair], seats, old_seats: [OwnedPair], asked: int,
+	ready: fn(int) -> bool, told: [int]) -> int {
+	var ids: [u64] = []
+	for c in cars {
+		if c.id==0 { return CAR_ID }
+		push(ids, c.id)
+	}
+	_order(ids)
+	for i in 1..len(ids) { if ids[i]==ids[i-1] { return CAR_ID } }
+	for r in riders { if _has(ids, r.other)<0 { return ORPHAN } }
+	sort_by(riders, r => r.other)
+	var touched: [u64] = []
+	var crossing: [int] = []
+	var moving: [region_book.Owned] = []
+	var ends: [int] = []
+	var sitting = 0
+	for i in 0..len(cars) {
+		let c = cars[i]
+		var group: [u64] = []
+		if c.typed!=0 {
+			for k in c.first..c.first+c.count { push(group, members[k]) }
+		} else {
+			push(group, c.who)
+			for r in riders { if r.other==c.id { push(group, r.who) } }
+			if c.driver!=0 { push(group, c.driver-1) }
+		}
+		_order(group)
+		let from = len(moving)
+		var crosses = false
+		var parked = false
+		var reported = false
+		for k in 0..len(group) {
+			let who = group[k]
+			if k>0&&group[k-1]==who { continue }
+			let tie = _at(ties, known, who)
+			if tie<0 { return NO_MEMBER }
+			let row = _row(b, ties[tie].other)
+			if row<0||b.rows[row].live!=1 { return NO_OWNER }
+			let r = b.rows[row]
+			if r.x!=c.x||r.y!=c.y||r.z!=c.z { crosses = true }
+			push(moving, r)
+			let thing = _at(where, len(where), who)
+			if thing<0||things[int(where[thing].other)].parked!=0 { parked = true }
+			seats[sitting] = OwnedPair { who: who, other: c.who }
+			sitting += 1
+			if _has(marks, who)>=0 { reported = true }
+		}
+		if reported { push(touched, c.who) }
+		if !crosses {
+			while len(moving)>from { pop(moving) }
+			continue
+		}
+		if !ready(i) { return UNREADY }
+		if parked { return CAR_MOVE }
+		push(crossing, i)
+		push(ends, len(moving))
+	}
+	told[SEATS] = sitting
+	let all = seats[..sitting]
+	sort_by(all, p => p.who)
+	for i in 0..sitting {
+		if i>0&&all[i-1].who==all[i].who { return TWO_CARS }
+		seats[i] = all[i]
+	}
+	let known_cars = _changed(asked&HAD_SEATS!=0, old_seats, seats, sitting, touched)
+	told[CANDIDATES] = len(known_cars)
+	told[GROUPS] = len(crossing)
+	for i in crossing { if _has(known_cars, cars[i].who)<0 { told[LOST_GROUPS] += 1 } }
+	for i in 0..len(crossing) {
+		let c = cars[crossing[i]]
+		let some = moving[(i==0 ? 0 : ends[i-1])..ends[i]]
+		if !region_book.transfer(b.rows, b.notes, b.before, b.book, some, c.x, c.y, c.z, false) { return CAR_MOVE }
+	}
+	return OK
+}

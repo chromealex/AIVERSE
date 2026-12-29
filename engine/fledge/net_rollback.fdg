@@ -1,0 +1,260 @@
+// A match that runs ahead of the server and goes back when the server says something else (engine/net/Rollback.h): which ticks are confirmed,
+// when the match steps, stops, catches up or returns, which checksums may be sent, when a result holds. The host has the simulation, its saved
+// states and the commands. The object lives in a memory of its own.
+// GPU-TWIN: exempt — some numbers for each tick. SIMD: exempt — the same.
+use net_pace
+
+const NEVER: long = 4294967295 // no tick
+
+enum PeerOp {
+	CONFIRM // first tick, count: the host has their commands ready
+	UPDATE  // now in ms: how many new ticks
+}
+
+enum PeerAsk {
+	TICK            // of the simulation
+	STEP            // one tick. 1: a frame of own commands leaves before it; its tick; where the commands come from: 0 nowhere, 1 confirmed, 2 predicted; the place that keeps the state. 0: not ready
+	TAKE            // the confirmed commands of a tick; 1: the tick is past. 1 when it ran with others
+	FORGET          // confirmed commands of ticks more than one before this
+	CHECKSUM
+	CHECKPOINT      // keeps the state: which of two
+	RESULT
+	REWIND          // the state of a place comes back
+	REWOUND         // the match is where it was
+	SEND_CHECKSUM   // tick, sum
+	WANTED_RATE     // the speed of the game, 0: nobody wants to know
+	SEND_RATE       // tick, rate
+	CLOCK           // in us
+}
+
+value struct PeerFacts {
+	confirmed_next: long
+	rollback_to: long
+	stop: long
+	server_tick: long
+	server_at: long
+	turn: long // there and back, ms
+	result_tick: long
+	result_hash: long
+	seconds: f64 // that are not played yet
+	rate: f64
+	tick_rate: int
+	result: int
+	heard: bool // the clock of the server
+	plays: bool // has slots of its own
+	broken: bool
+}
+
+value struct PeerCounts {
+	rollbacks: int
+	again: int
+	longest: int
+	stalls: int
+	predicted: int
+}
+
+struct Peer {
+	ask: fn(PeerAsk, long, long, long, long) -> long
+	now: [PeerFacts]
+	counts: [PeerCounts]
+	delay, window, interval, budget, resume_check, next_frame, sent_rate: long
+	kept: bool
+	ring: [long] // the tick of each place
+	sum_ticks, sums: [long] // not sent yet, oldest first
+	maybe, maybe_tick, maybe_hash: long // the first result, perhaps only predicted
+}
+
+fn _do(p: Peer, what: PeerAsk) -> long = p.ask(what, 0, 0, 0, 0)
+
+fn _confirm(p: Peer, first, count: long) {
+	let end = (first+count)&NEVER
+	if end<=p.now[0].confirmed_next { return } // known, as after a new connection
+	if first>p.now[0].confirmed_next {
+		p.now[0].broken = true
+		return
+	}
+	let tick = _do(p, TICK)
+	for t in p.now[0].confirmed_next..end {
+		if p.ask(TAKE, t, t<tick ? 1 : 0, 0, 0)!=0 { p.now[0].rollback_to = min(p.now[0].rollback_to, t) }
+	}
+	p.now[0].confirmed_next = end
+	p.ask(FORGET, min(min(tick, p.now[0].rollback_to), end), 0, 0, 0)
+}
+
+fn _note_sum(p: Peer, tick, sum: long) {
+	let n = len(p.sums)
+	if n>0&&p.sum_ticks[n-1]==tick {
+		p.sums[n-1] = sum
+		return
+	}
+	push(p.sum_ticks, tick)
+	push(p.sums, sum)
+}
+
+fn _step(p: Peer, again: bool) -> bool {
+	let s = _do(p, TICK)
+	// All that was wished until now runs at s+delay.
+	let frame = s+p.delay
+	let leaves = !again&&frame>=p.next_frame&&p.now[0].plays
+	let known = s<p.now[0].confirmed_next
+	let place = s%len(p.ring)
+	if p.ask(STEP, leaves ? 1 : 0, frame, known ? 1 : 2, place)==0 { return false }
+	if leaves { p.next_frame = frame+1 }
+	if !known {
+		p.ring[place] = s
+		p.counts[0].predicted++
+	}
+	let now = _do(p, TICK)
+	if now==s {
+		p.now[0].broken = true
+		return false
+	}
+	if p.interval>0&&(now%p.interval==0||now==p.resume_check) {
+		_note_sum(p, now, _do(p, CHECKSUM))
+		if p.kept { p.ask(CHECKPOINT, now/p.interval%2, 0, 0, 0) }
+	}
+	if p.now[0].result==0&&p.maybe==0 {
+		let r = _do(p, RESULT)
+		if r!=0 {
+			p.maybe = r
+			p.maybe_tick = now
+			p.maybe_hash = _do(p, CHECKSUM)
+		}
+	}
+	return true
+}
+
+fn _return(p: Peer) {
+	let from = p.now[0].rollback_to
+	p.now[0].rollback_to = NEVER
+	let target = _do(p, TICK)
+	if from>=target { return }
+	let place = from%len(p.ring)
+	if p.ring[place]!=from {
+		p.now[0].broken = true
+		return
+	}
+	p.ask(REWIND, place, 0, 0, 0)
+	p.counts[0].rollbacks++
+	p.counts[0].longest = max(p.counts[0].longest, int(target-from))
+	while len(p.sums)>0&&p.sum_ticks[len(p.sums)-1]>from {
+		pop(p.sums)
+		pop(p.sum_ticks)
+	}
+	if p.maybe!=0&&p.maybe_tick>from { p.maybe = 0 }
+	while _do(p, TICK)<target {
+		if !_step(p, true) {
+			p.now[0].broken = true
+			break
+		}
+		p.counts[0].again++
+	}
+	_do(p, REWOUND)
+}
+
+fn _can_step(p: Peer) -> bool {
+	let tick = _do(p, TICK)
+	return tick<p.now[0].confirmed_next+p.window&&tick<p.now[0].stop
+}
+
+fn _ahead(p: Peer, now: long) -> int {
+	let f = p.now[0]
+	return f.heard ? net_pace.ahead(_do(p, TICK), f.server_tick, u64(now-f.server_at), f.turn, f64(f.tick_rate), f.rate) : 0
+}
+
+// Far behind the server, as after a new connection: as many ticks as fit into the time.
+fn _catch_up(p: Peer, now: long) -> long {
+	let from = _do(p, CLOCK)
+	var n: long = 0
+	while _can_step(p)&&_ahead(p, now)<0 {
+		if !_step(p, false) {
+			p.counts[0].stalls++
+			break
+		}
+		n++
+		if n%16==0&&_do(p, CLOCK)-from>p.budget*1000 { break }
+	}
+	p.now[0].seconds = 0.0
+	return n
+}
+
+fn _play(p: Peer, length: f64) -> long {
+	var n: long = 0
+	while p.now[0].seconds>=length&&n<8 {
+		if !_can_step(p)||!_step(p, false) {
+			p.counts[0].stalls++
+			p.now[0].seconds = min(p.now[0].seconds, length)
+			break
+		}
+		n++
+		p.now[0].seconds -= length
+	}
+	if p.now[0].seconds>length*4.0 { p.now[0].seconds = length*4.0 }
+	return n
+}
+
+// The host has put the time that went by into `past`.
+fn _update(p: Peer, now: long, past: f64) -> long {
+	if p.now[0].broken { return 0 }
+	if p.now[0].rollback_to!=NEVER { _return(p) }
+	if p.now[0].broken { return 0 }
+	let ahead = _ahead(p, now)
+	p.now[0].seconds += past*net_pace.speed(ahead)*p.now[0].rate
+	if p.now[0].plays {
+		// The speed is a part of the simulation: the next report mends a wrong prediction.
+		let rate = _do(p, WANTED_RATE)
+		if rate!=0&&rate!=p.sent_rate {
+			p.sent_rate = rate
+			p.ask(SEND_RATE, _do(p, TICK), rate, 0, 0)
+		}
+	}
+	let n = ahead<-p.now[0].tick_rate ? _catch_up(p, now) : _play(p, 1.0/f64(p.now[0].tick_rate))
+	if p.now[0].rollback_to!=NEVER { return n }
+	if p.now[0].result==0&&p.maybe!=0&&p.maybe_tick<=p.now[0].confirmed_next {
+		p.now[0].result = int(p.maybe)
+		p.now[0].result_tick = p.maybe_tick
+		p.now[0].result_hash = p.maybe_hash
+	}
+	// Sums of states that stay as they are.
+	var sent = 0
+	while sent<len(p.sums)&&p.sum_ticks[sent]<=p.now[0].confirmed_next {
+		p.ask(SEND_CHECKSUM, p.sum_ticks[sent], p.sums[sent], 0, 0)
+		sent++
+	}
+	if sent>0 {
+		for i in sent..len(p.sums) {
+			p.sums[i-sent] = p.sums[i]
+			p.sum_ticks[i-sent] = p.sum_ticks[i]
+		}
+		for _ in 0..sent {
+			pop(p.sums)
+			pop(p.sum_ticks)
+		}
+	}
+	return n
+}
+
+// window: how many ticks the match may run ahead of the confirmed ones; interval: ticks from one checksum to the next, 0: none; budget: ms for
+// catching up; kept: states of checksums stay for a new connection.
+fn open(ask: fn(PeerAsk, long, long, long, long) -> long, now: [PeerFacts], counts: [PeerCounts], delay, window, interval, budget: long, kept: bool) -> fn(PeerOp, long, long, f64) -> long {
+	let at = ask(TICK, 0, 0, 0, 0)
+	now[0].confirmed_next = at
+	now[0].rollback_to = NEVER
+	now[0].stop = NEVER
+	now[0].rate = 1.0
+	// After a new connection two ticks are enough to see that the states are the same. A checksum that is due earlier does it too.
+	let early = kept&&at>0&&interval>0&&interval-at%interval>2
+	let p = Peer {
+		ask, now, counts, delay, window, interval, budget, resume_check: early ? at+2 : long(0), next_frame: at+delay, sent_rate: 65536, kept,
+		ring: array(int(window)+2, NEVER), sum_ticks: [], sums: [], maybe: 0, maybe_tick: 0, maybe_hash: 0,
+	}
+	return (op, x, y, past) => _call(p, op, x, y, past)
+}
+
+fn _call(p: Peer, op: PeerOp, x, y: long, past: f64) -> long {
+	match op {
+		CONFIRM => _confirm(p, x, y)
+		UPDATE => return _update(p, x, past)
+	}
+	return 0
+}

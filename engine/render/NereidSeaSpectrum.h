@@ -20,6 +20,13 @@ struct SeaWind {
     bool operator==(const SeaWind&)const=default;
 };
 
+/// Whether the waves of one wind would not do for the other.
+bool windsDiffer(const SeaWind& a,const SeaWind& b);
+/// Where the wind blows to on a turning body, radians from the east to the north; y: of the unit direction, towards the pole.
+double beltHeading(double y,bool slow);
+/// Of the block of sea_waves.fdg: the bands and the noise for a place; side: points of a band; out: 104 numbers from `turn` on.
+void seaSheets(double east,double north,int side,float* out);
+
 class SeaSpectrum {
 public:
     // The result, whole once step() has said so.

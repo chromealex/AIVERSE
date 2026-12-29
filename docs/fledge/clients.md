@@ -28,6 +28,13 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The ZIP that the page of `examples/ui-sprites` gives | `engine/fledge/zip_store.fdg` | The same in `examples/ui-sprites/generator.cpp` |
 | The settings of a place that its server reads from the scene, and how much it sends | `engine/fledge/place_config.fdg`, called through `engine/fledge/PlaceSettings.h` | The same in `apps/place/PlaceServer.cpp` |
 | What a player can do at the doors of a city with an economy: the nearest door, titles and deals | `engine/fledge/city_deals.fdg`, called through `engine/fledge/CityDeals.h` | The same in `apps/client/ClientCommerce.cpp` |
+| Online play in the client: the file with the player's name, rows of queues, rooms and seats, who may start; clocks | `engine/fledge/lobby.fdg`, called through `engine/fledge/Lobby.h` | The same in `apps/client/{Lobby,ClientUi}.cpp` |
+| Which models a map needs before its first picture, the order of the others, how far the loading is | `engine/fledge/load_plan.fdg`, called through `engine/fledge/LoadPlan.h` | The same in `apps/client/ClientLoading.cpp` |
+| The picture of the forest that `nemi_evolve_forest_demo --svg` writes | `engine/fledge/ecology_page.fdg` | The same in `EvolveForestDemo.cpp` |
+| Mechanics that a game turns on: reading their settings, bags with stacks and what is worn, where a building may stand, keys and what is picked | `engine/fledge/{gameplay_settings,gameplay_spec,bag_rules,place_grid,picks}.fdg`, called through `engine/gameplay/*.h`. `gameplay_spec.fdg` comes from `tools/libraries/generate_gameplay.py` | The same in these headers; `Configuration.h` had a reader of 800 lines |
+| Sticks, buttons and gestures on a touch screen; settings for players who see or hear less | `engine/fledge/{touch_screen,player_access}.fdg`, called through `engine/gameplay/TouchAccessibility.h` | The same in this header, and the package `libraries/fledge/controls` |
+| Zones behind doors and the proof that nobody gets stuck | `engine/fledge/zone_graph.fdg`, called through `engine/strategy/ZoneGraph.h` | The same in this header |
+| What the check for dead ends tells about a map: the report and a picture of each way to get stuck | `engine/fledge/softlock_report.fdg`, called through `engine/fledge/SoftlockLook.h` | The same in `engine/game/SoftlockMap.cpp`; how a map becomes the model is still there |
 
 ## View scripts
 
@@ -242,6 +249,16 @@ stays C++ until the directly controlled heroes of the unit games are in Fledge; 
 
 What is slower is again the way into Fledge. [PR 87 of Fledge](https://github.com/chromealex/fledge/pull/87) makes it 4 to 8 ns for functions that only compute.
 
+Stage 33, the small rules of `engine/gameplay`, ns each, C++ and then Fledge. To be made faster before 6.0.0:
+
+| What | C++ | Fledge | How often |
+| --- | --- | --- | --- |
+| Cell of a place | 0.8 | 3.0 | a few for each building |
+| May a building of 4 x 4 stand here | 12 | 67 | in a search for a place: hundreds. It goes when `MapGrid::areaBuildable` is in Fledge |
+| Put two things into a bag of 10 stacks and take them out | 73 | 345 | when something is picked up |
+| A frame of a touch screen with 5 buttons and 2 fingers | 161 | 520 | once a frame |
+| Read the settings of a game | 400 | 96 000 | once at the start; most of it is reading the table |
+
 A frame of the gamepad (`fledge_pad_cursor`: 360 000 frames with settings by chance, the same as before) takes 134 ns with 20 things on the screen, 62 in C++.
 
 Files of the client: 60 000 files of ways and 60 000 of matches, good ones and ones with faults, are read and refused with the same words as before, and
@@ -286,3 +303,13 @@ which parts hold on to each other and what a joint bears, `car.fdg`, `gate.fdg`,
 
 Still C++: solids cut by planes and load paths come from the engine (`engine/destruction`), the run itself, `--export`, and the check of a
 frame without some parts (`NEMI_SHATTER_ANALYZE`).
+
+## Maps from a seed
+
+`engine/fledge/{map_request,map_build,city_build,planet_build,map_maker}.fdg` read a request and write the document of the map; `engine/game/gen/MapGen.cpp`
+answers their questions about a grid (is this cell free, how long is the way) and starts the match that shows how far apart players on a planet are.
+
+- 20 000 random requests (flat maps, cities, planets, blocks `generate`, wrong settings) against the C++ before: the same documents and the same
+  refusals, byte for byte. 12 000 sets of "before a match" as well.
+- 5000 requests take 18.8 to 20.2 s, in C++ 20.0 to 21.5 s.
+- `fledge_map_requests` checks a digest of 72 requests that the C++ gave.

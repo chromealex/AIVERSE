@@ -7,7 +7,7 @@
     "docs/agents/feature-policy.json",
     "docs/camera-system.md",
     "docs/devlog/systems.json",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/gfx/gl/WglWindow.h",
     "engine/render/OpenXrStereo.cpp",
     "engine/render/OpenXrStereo.h"

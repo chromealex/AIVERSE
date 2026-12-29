@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <vector>
@@ -39,6 +40,11 @@ static_assert(alignof(GpuMorphUniforms) == 16);
 // Reference packing uses float4 streams, not the 36-byte CPU MorphVertex ABI.
 GpuMorphVertex packMorphVertex(const MorphVertex& src) noexcept;
 MorphVertex unpackMorphVertex(const GpuMorphVertex& src) noexcept;
+
+// The bytes of buffers together, kMorphGpuTooMuch above 512 MiB. At most 8 of them.
+struct MorphGpuPart { std::size_t count = 0, size = 0; };
+inline constexpr std::size_t kMorphGpuTooMuch = ~std::size_t(0);
+std::size_t morphGpuBytes(std::initializer_list<MorphGpuPart> parts) noexcept;
 
 class GpuMorphDeformer {
 public:

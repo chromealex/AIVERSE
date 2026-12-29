@@ -5,6 +5,7 @@
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include "engine/world/nereid/NereidNativeWater.h"
 #include "nemilib/world/WorldProcessesMapHydration.h"
+#include "engine/fledge/EcologyPage.h"
 #include <algorithm>
 #include <iostream>
 #include <memory>
@@ -102,24 +103,12 @@ struct ForestDemo final {
 static void writeEcologySvg(const World& world,const std::string& path){
     std::ofstream out(path);
     if(!out)throw std::runtime_error("Cannot open ecology SVG");
-    out<<"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 960 520'>"
-          "<rect width='960' height='520' fill='#101820'/>"
-          "<text x='30' y='32' fill='white' font-size='20'>EVOLVE forest ecology</text>";
-    const auto x=[](std::int64_t cm){return 480.+double(cm)*.09;};
-    const auto z=[](std::int64_t cm){return 230.+double(cm)*.09;};
+    std::vector<fledge::GroundPatch> grounds;
+    std::vector<fledge::TreeSpot> trees;
     for(const auto& zone:evolve::extents(world)){
         const auto* region=world.tryGetConst<evolve::Region>(zone.region);
         if(!region||!region->enabled)continue;
-        const auto fertility=(region->fertility/1000000);
-        const auto pollution=(region->pollution/1000000);
-        const auto left=x(zone.minXcm),top=z(zone.minZcm);
-        const auto width=x(zone.maxXcm)-left,height=z(zone.maxZcm)-top;
-        out<<"<rect x='"<<left<<"' y='"<<top<<"' width='"<<width
-           <<"' height='"<<height<<"' fill='rgb("<<pollution*220/1000
-           <<","<<fertility*200/1000<<",55)' stroke='#b0c0c0'/>";
-        out<<"<text x='"<<left+8<<"' y='"<<top+18
-           <<"' fill='white' font-size='12'>F "<<fertility/10
-           <<"% / P "<<pollution/10<<"%</text>";
+        grounds.push_back({zone.minXcm,zone.minZcm,zone.maxXcm,zone.maxZcm,region->fertility/1000000,region->pollution/1000000});
     }
     const auto* ecology=world.resourceConst<terraweave::ForestEcologyResource>();
     if(const auto* authority=world.resourceConst<terraweave::TerraWeaveAuthorityResource>())
@@ -131,11 +120,9 @@ static void writeEcologySvg(const World& world,const std::string& path){
                     [](const auto& state,const auto& key){return state.id<key;});
                 dead=it!=ecology->plants.end()&&it->id==id&&it->dead;
             }
-            out<<"<circle cx='"<<x(p.anchor.xCm)<<"' cy='"<<z(p.anchor.zCm)
-               <<"' r='5' fill='"<<(dead||p.fallen?"#e0a060":"#a4e8a0")
-               <<"' stroke='#101820'/>";
+            trees.push_back({p.anchor.xCm,p.anchor.zCm,dead||p.fallen});
         }
-    out<<"<text x='30' y='480' fill='white' font-size='14'>Green: fertility / live tree; red: pollution; amber: dead or fallen</text></svg>";
+    out<<fledge::ecologyPage(grounds,trees);
     out.close();
     if(!out)throw std::runtime_error("Cannot write ecology SVG");
 }

@@ -7,7 +7,6 @@
 #include "SkinSeamSplit.h"
 #include "FaceShapeBinding.h"
 #include <cmath>
-#include <limits>
 #include <span>
 #include <vector>
 #include <utility>
@@ -17,33 +16,10 @@ namespace nemi::vivid {
 // LOD vertices remain unselectable; only seam-split clones map back to an
 // original authorable vertex. Reject invalid/duplicated clone destinations
 // without modifying the currently published mapping.
-inline bool buildSculptSourceVertexMap(
+bool buildSculptSourceVertexMap(
         std::size_t modelVertices,std::size_t sourceVertices,
         std::span<const SkinSeamSplit::Clone> clones,
-        std::vector<std::uint32_t>& output) {
-    if(!sourceVertices || sourceVertices>modelVertices ||
-       modelVertices>1000000u ||
-       sourceVertices>std::numeric_limits<std::uint32_t>::max())
-        return false;
-    std::vector<std::uint32_t> mapped(
-        modelVertices,std::numeric_limits<std::uint32_t>::max());
-    for(std::size_t i=0;i<sourceVertices;++i)
-        mapped[i]=static_cast<std::uint32_t>(i);
-    std::vector<std::uint8_t> assigned(modelVertices,0);
-    for(const auto& clone:clones) {
-        // Seams on authored LOD vertices can also be split. Keep those
-        // clones non-authorable, but reject duplicate or invalid targets.
-        if(clone.source>=modelVertices || clone.target<sourceVertices ||
-           clone.target>=modelVertices || assigned[clone.target])
-            return false;
-        assigned[clone.target]=1;
-        mapped[clone.target]=clone.source<sourceVertices
-            ?clone.source:std::numeric_limits<std::uint32_t>::max();
-    }
-    output=std::move(mapped);
-    return true;
-}
-
+        std::vector<std::uint32_t>& output);
 
 // Returns false without changing output on any invalid library/link, weight
 // or nonfinite bind-space result. The GPU's active published morph library

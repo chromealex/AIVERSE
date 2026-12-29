@@ -23,6 +23,7 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Landscapes: heights, climate, kinds of land, where plants stand; mountains; round planets | `lattice.fdg`, `land.fdg`, `mountains.fdg`, `globe.fdg` | C++ of `TerraWeave.h`, `TerraWeaveAlpine.h`, `TerraWeaveSphere.h`, a part of `TerraWeaveHeightmap.h` |
 | Forests and ground on the horizon | `horizon.fdg` | C++ of `TerraWeaveHorizon.h` |
 | Maps from a seed: noise, relief, rivers, cliffs, caves, lanes, symmetry, where players start; mines, trees and beasts on them, and what joins their parts | `map_noise.fdg`, `map_ground.fdg`, `map_shape.fdg`, `map_join.fdg`, `map_fill.fdg` | C++ of `engine/game/gen/GenNoise.cpp`, `GenField.cpp`, `GenDistance.h`, `GenTerrain.cpp`, `GenContent.cpp` |
+| A whole map from a request: ready sets, settings, symmetry, starts, fair ways, regions, the document that comes out; cities and worlds too | `map_request.fdg`, `map_build.fdg`, `city_build.fdg`, `planet_build.fdg`, `map_maker.fdg` | The rest of `engine/game/gen`; `MapGen.cpp` there answers what the makers ask about a grid or a started match |
 | Planets and moons of maps; a sphere of six squares | `planet_land.fdg`, `planet_fill.fdg`, `cube_sphere.fdg` | C++ of `GenPlanet.cpp` |
 | Cities of maps: streets, blocks, houses, parks, people and cars | `city_plan.fdg`, `city_fill.fdg` | C++ of `GenCity.cpp` |
 | Caves: how far a wall is, blocks of walls, an index of places, shafts to the ground, rays, room to stand | `cave_field.fdg`, `cave_mesh.fdg`, `cave_index.fdg` | C++ of `engine/world/TerraWeaveCaverns.h`, `...Mesh.h`, `...Entrances.h`, `...VolumeSnapshot.h`, `...SdfSpatialIndex.h`, `...Raycast.h`, a part of `...NavigationData.h` |
@@ -50,6 +51,9 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Tiles of 2D games: files of tiles, which tiles a cell shows, the ground that tiles make | `tile_maps.fdg` | C++ of `engine/game/Tiles.cpp` |
 | The ground as a computer player sees it: how wide ways are, what is overlooked, ways that avoid it, distances | `rival_ground.fdg` | C++ of `engine/game/ComputerPlayerTerrain.cpp` |
 | Lanes between buildings, on flat maps and planets | `lanes.fdg` | C++ of `engine/game/Lanes.cpp` |
+| Diplomacy of campaigns: requests, treaties, lords and their vassals, payments, saves and what players see | `campaign_treaties.fdg`, `json_out.fdg` | C++ of `engine/game/StrategicDiplomacy.h`, `StrategicTreatyEconomy.h` |
+| Routes of a map: their data, lines that units walk, flights, a screen | `routes_data.fdg` | C++ of `engine/game/RoutesData.cpp` |
+| Rules of a game: resources, types, weapons, effects, techs, modes, raids, fields and all other blocks | `rules_data.fdg`, `rules_doc.fdg`, `rules_names.fdg`, `rules_game.fdg`, `rules_effects.fdg`, `rules_originals.fdg`, `rules_modes.fdg`, `rules_mech.fdg`, `rules_raid.fdg`, `rules_fields.fdg`, `rules_packets.fdg`, `rules_read.fdg` | C++ of `engine/game`: `GameData.cpp`, `EffectsData.cpp`, `OriginalsData.cpp`, `FidelityData.cpp`, `ModesData.cpp`, `MechData.cpp`, `MechData4.cpp`, `RaidData.cpp`, `GridFieldData.cpp` |
 
 ## Measurements and differences
 
@@ -218,3 +222,42 @@ and `plants.cpp` keep sums of its meshes and pictures.
   `rival_ground.cpp` and `lanes.cpp` keep digests of the C++. The view of 2D maps now asks for all cells at once (`resolveCells`).
 - Slower: a file of tiles (7 us once in a game), one cell of tiles (24 to 66 ns), the sum of two products and a line over a grid in scripts, by the
   time of a call from C++.
+- The walk of a person in a preview, captured walks, the light of a studio, pictures of cards and the lists for picking on the graphics card while
+  sculpting (`people_walk.fdg`, `people_studio.fdg`, `sculpt_draw.fdg`) are the same to the bit; `tests/fledge/people_walk.cpp`,
+  `people_studio.cpp` and `sculpt_draw.cpp` keep digests of the C++. Walks and lists of corners take 0.35 to 0.95 of the time before.
+- Slower, to be tuned at the end: skin for the graphics card of a sculpted person (3.7 to 5.5 and 3.8 to 6.5 ms), looking a skin over again
+  (too short to measure to 1.2 ms), the four lamps of a hall (0.05 to 0.11 us) and the wall of a studio (1.8 to 2.7 us), both once for a change of
+  the light. A picture of a card of a megapixel takes 82 us, once when it is read; the compiler had left the C++ version out of the test program, so there
+  is no time to compare it with.
+- Faces of people on the graphics card and without it (`morph_bounds.fdg`, `face_routes.fdg`), the idle of a bust and the checks of what a view has
+  sent to the card while sculpting (`sculpt_sent.fdg`) are the same to the bit; `tests/fledge/face_stream.cpp` and `sculpt_sent.cpp` keep digests of
+  the C++. A face that is on the card already takes 11 ms instead of 34 for its second person, the box of a moved face 0.8 us instead of 1.1.
+- Slower, to be tuned at the end: the check of a view of 8 parts (0.2 to 1.9 us; of 400 parts 166 to 183), a mesh with holes in front (1.1 to 2.1,
+  180 to 212 us), numbers of the author's vertices (27 to 38 us for 100000, once for a mesh), weights of a face (0.08 to 0.11 us) and its shapes in a
+  pose (0.02 to 0.05 us).
+- What people do in a tick of a match (`match_people.fdg`: shots, harm, actions, blades, thrown things, plain bots, rounds, the end) works in the
+  components of the ECS themselves; `engine/actor/ActorPeople.cpp` lends the columns and answers for the world of boxes, bags, gear and events. Whole
+  random matches of six kinds are the same to the bit; `tests/fledge/match_people.cpp` keeps digests of the C++.
+- Slower, to be tuned at the end: a tick of 40 people by 0 to 20 % (95 to 106 us plain, 122 to 144 us with a bomb, 106 to 105 us with blades), 300 ticks
+  of 100 clients 246 to 317 ms. The columns are lent anew three times in a tick, and every sweep through the boxes is a question to C++.
+- Errands of bots, people in the air, bodies and cars pushed apart (`people_places.fdg`) and programmed shots (`flights.fdg`) are the same to the bit in
+  fourteen kinds of random matches. A tick of 40 people takes, C++ before and now: with programmed shots 666 and 678 us, houses 288 and 118, bots in
+  houses 901 and 480, a car park 64 and 62.
+- Slower, to be tuned at the end: a tick of 40 people with 30 units of a grid around (102 to 124 us, with buildings among them 115 to 136), in the
+  air of the last standing (51 to 57 us).
+- Joints of imported people that follow others and what hangs on the head (`follow_rig.fdg`) are the same on 400 random skeletons
+  (`tests/fledge/follow_rig.cpp`, numbers to 1/512). Slower, to be tuned at the end: 12 joints, a jaw and eyes 1.6 to 2.3 us.
+- Files of people, coarse faces and skeletons read and write JSON in Fledge now. Reading and checking an imported person is still slower (0.31 instead of
+  0.20 us, 2.7 instead of 1.9 us), 100,000 offsets of shapes take 147 ms instead of 128; a coarse face is written in 3.4 instead of 5.6 ms and split along its
+  seams in 2.0 instead of 3.9 ms; checking it takes 21 instead of 17 us, tying 300 bones again 46 instead of 40 us.
+- Diplomacy is the same to the bit (`tests/fledge/campaign_treaties.cpp`) and quicker: the end of a turn 6 instead of 10 us, a save 50 instead of 60 us.
+- Routes are the same to the bit (`tests/fledge/routes_data.cpp`, 60,000 documents). Slower: the rules of routes (0.1 to 0.6 us), one route read (1.2 to
+  3.8 us), six lines of a route (14 to 16 us), how long a computer player feels a route is (0.06 to 0.84 us). A route is written in 10 instead of 30 us.
+- Rules are the same to the bit, with the same messages and the same keys asked for: 107,000 documents, 358 of games, examples and tests and 300 changes of
+  each; `tests/fledge/rules_files.cpp` keeps a digest of 149 of them. They take as long as before (a twentieth more on a busy machine). Differences: a kernel
+  "consume" of a field without a "fuel" is refused (the C++ read behind the end of a list); keys of "raid.extraction" and "showUpgradeTarget" are heard
+  by the tools that ask which keys a reader knows, the C++ asked a copy. Where rules have several faults, another one of them may be named.
+- A struct of rules is one list of numbers between C++ and Fledge: a new field goes into `rules_data.fdg`, `rules_packets.fdg` (there and back) and
+  `engine/game/fledge/RulesFields.h`, in the same place of each.
+- Triggers and the environment (`rules_triggers.fdg`, `rules_environment.fdg`): 10,011 documents, whole and damaged, 0 differ from the C++.
+- Still in C++: `ProgressionData.cpp` (rules "progression"), `expandDesigns`, `effectiveModes`, `buildInitialField`.

@@ -7,7 +7,7 @@
 //   action crash    -> starts GET /v1/crash/<signature>, returns status
 //   action connect  -> server URL and read token for this Studio session only (never written to the project)
 //
-// Server: connect > $NEMI_TELEMETRY_SERVER > game.json telemetry.dashboard > telemetry.endpoint without /v1/report.
+// The rules are Fledge (apps/editor/fledge/studio_telemetry.fdg). Server: connect > $NEMI_TELEMETRY_SERVER > game.json telemetry.dashboard > telemetry.endpoint without /v1/report.
 // Read token: connect > $NEMI_TELEMETRY_READ_TOKEN. Neither is stored in project files.
 #pragma once
 #include <cstdint>
@@ -44,8 +44,5 @@ private:
     std::shared_ptr<State> state_ = std::make_shared<State>();
     std::string server_, token_;   // from connect (memory only)
 };
-
-// Allowed server URL: https://, or http:// on localhost / 127.0.0.1 (same rule as the game's endpoint).
-bool telemetryServerAllowed(const std::string& url);
 
 }  // namespace nemi::studio

@@ -1,0 +1,69 @@
+// How textures lie in memory: bytes of a pixel or a block, levels, and what a description of a texture may ask for.
+use gpu_draw
+
+const TOO_MANY: long = 0x7FFFFFFFFFFFFFFF
+
+fn pixel_bytes(format: int) -> int {
+	if format==gpu_draw.R8 { return 1 }
+	if format==gpu_draw.RG8||format==gpu_draw.R16F { return 2 }
+	if format==gpu_draw.RGBA8||format==gpu_draw.RGBA8_SRGB||format==gpu_draw.RG16F||format==gpu_draw.R32F { return 4 }
+	if format==gpu_draw.RGBA16F||format==gpu_draw.RG32F { return 8 }
+	return format==gpu_draw.RGBA32F ? 16 : 0 // depth and blocks are no rows of pixels
+}
+
+fn most_levels(w, h, d: int) -> int {
+	var n = 0
+	var size = max(w, max(h, d))
+	while size>0 {
+		size >>= 1
+		n++
+	}
+	return n
+}
+
+fn at_level(size, level: int) -> int { return max(1, size>>level) }
+
+// a*b, or -1 when a long cannot hold it or `a` is -1 already
+fn times(a, b: long) -> long { return a<0||b>0&&a>TOO_MANY/b ? -1 : a*b }
+
+// Bytes of the levels of a texture of plain pixels, each packed tightly; 0 if there is no such number.
+fn bytes(d: gpu_draw.TextureDesc) -> long {
+	var total: long = 0
+	for level in 0..max(1, d.levels) {
+		var n: long = pixel_bytes(d.format)
+		for size in [at_level(d.width, level), at_level(d.height, level), d.dimension==gpu_draw.D3 ? at_level(d.depth, level) : 1, d.layers] {
+			n = times(n, size)
+		}
+		if n<1||total>TOO_MANY-n { return 0 }
+		total += n
+	}
+	return total
+}
+
+// If the sizes, layers and levels go together, for a texture that is sampled and has no blocks.
+fn sizes_fit(d: gpu_draw.TextureDesc) -> bool {
+	if d.width<1||d.height<1||d.depth<1||d.layers<1 { return false }
+	let volume = d.dimension==gpu_draw.D3
+	let cube = d.dimension==gpu_draw.CUBE||d.dimension==gpu_draw.CUBE_ARRAY
+	if d.dimension<0||d.dimension>gpu_draw.CUBE_ARRAY||!volume&&d.depth!=1 { return false }
+	if d.dimension==gpu_draw.D1&&d.height!=1||cube&&(d.width!=d.height||d.layers%6!=0) { return false }
+	if (d.dimension<=gpu_draw.D3)&&d.layers!=1||d.dimension==gpu_draw.CUBE&&d.layers!=6 { return false }
+	return d.levels>=0&&d.levels<=most_levels(d.width, d.height, d.depth)
+}
+
+test "bytes and levels" {
+	let d = gpu_draw.texture_desc(8, 4, gpu_draw.RGBA8, 0, "")
+	assert bytes(d)==128&&sizes_fit(d)&&most_levels(8, 4, 1)==4
+	d.levels = 4
+	assert bytes(d)==4*(32+8+2+1)&&sizes_fit(d)
+	d.levels = 5
+	assert !sizes_fit(d)
+	d.levels = 1
+	d.layers = 6
+	assert !sizes_fit(d)
+	d.dimension = gpu_draw.D2_ARRAY
+	assert sizes_fit(d)&&bytes(d)==6*128
+	d.width = 2147483647
+	d.height = 2147483647
+	assert bytes(d)==0
+}

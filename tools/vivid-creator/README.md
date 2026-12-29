@@ -79,7 +79,7 @@ The package manifest is an open JSON file, for example:
 The three referenced file paths must be **relative to the manifest's folder**
 and cannot contain `..`. The loader uses the Nemi model import pipeline;
 GLB/glTF can include PBR textures and skeletons, FBX needs the optional
-`ufbx` build, OBJ supports a morph-only root/head reference without skinning.
+`fbx` module, OBJ supports a morph-only root/head reference without skinning.
 Imported image/albedo, normal, metallic-roughness, AO and emissive texture
 indices are preserved when installing VIVID skin/eye/hair BRDFs.
 
@@ -592,7 +592,7 @@ virtual bool gfx::Device::readTexturePixelAsync(
 ```
 
 It returns `false` on unsupported implementations. For now only
-`engine/gfx/metal/GfxMetal.mm` overrides it, using a Metal
+`engine/gfx/metal/fledge/MetalDevice.mm` overrides it, using a Metal
 texture-to-shared-buffer blit with a 256-byte padded row, asynchronous
 command-buffer completion, owner-thread callback on a later frame,
 and explicit **BGRA8 → canonical RGBA8** channel conversion.

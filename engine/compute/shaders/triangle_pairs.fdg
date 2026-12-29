@@ -1,5 +1,5 @@
 // Two triangles that touch: the axis between them, when they meet on their way, and how they bounce. The same as
-// third_party/box3d/src/mesh_pair_axes.inl, engine/physics/MeshSweep.inl and engine/physics/MeshImpact.inl on the CPU.
+// engine/fledge/mesh_sweep.fdg and third_party/box3d/src/mesh_pair_axes.inl on the CPU.
 
 struct Params {
 	info: uvec4 // pairs

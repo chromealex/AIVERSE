@@ -1,0 +1,69 @@
+// Where a building may stand: cells of the ground and what is on them. A cell holds [its corner, its corner + size).
+// GPU-TWIN: exempt, one building at a time. SIMD: exempt, the ground is asked cell by cell
+
+const _LEAST: long = -9223372036854775807-1
+const _MOST: long = 9223372036854775807
+
+const OK = 0 // the numbers of Reason in engine/gameplay/Diagnostics.h
+const INVALID = 1
+const BLOCKED = 2
+const TERRITORY = 3
+const SLOPE = 4
+
+value struct GridCell {
+	at: long
+	good: bool
+}
+
+fn cell(world, size: long) -> GridCell {
+	if size<=0 { return GridCell { at: 0, good: false } }
+	let q = world/size
+	return GridCell { at: world<0&&world%size!=0 ? q-1 : q, good: true }
+}
+
+// The least place of a cell.
+fn corner(cell, size: long) -> GridCell {
+	if size<=0||cell>_MOST/size||cell<_LEAST/size { return GridCell { at: 0, good: false } }
+	return GridCell { at: cell*size, good: true }
+}
+
+value struct GridHouse {
+	x, z, width, height, turned, owner, steepest: long // turned by quarters
+	own_ground: bool
+}
+
+value struct GridSaid {
+	about, needed, there: long
+	reason: int
+}
+
+fn _no(reason: int, about, needed, there: long) -> GridSaid = GridSaid { about, needed, there, reason }
+
+// `look` puts what is at a cell into `seen`: 1 if the ground is free, else 0, whose it is, how steep, and what stands there.
+fn check(h: GridHouse, look: fn(long, long), seen: [long]) -> GridSaid {
+	if h.width<1||h.height<1||h.width>256||h.height>256||h.turned<0||h.turned>3||h.steepest<0 { return _no(INVALID, 0, 0, 0) }
+	let w = h.turned%2==1 ? h.height : h.width
+	let d = h.turned%2==1 ? h.width : h.height
+	if h.x>_MOST-w||h.z>_MOST-d { return _no(INVALID, 0, 0, 0) }
+	for z in 0..int(d) {
+		for x in 0..int(w) {
+			look(h.x+x, h.z+z)
+			if seen[0]==0 { return _no(BLOCKED, seen[3], 0, 0) }
+			if h.own_ground&&seen[1]!=h.owner { return _no(TERRITORY, seen[1], h.owner, seen[1]) }
+			if seen[2]<0||seen[2]>h.steepest { return _no(SLOPE, 0, seen[2], h.steepest) }
+		}
+	}
+	return _no(OK, 0, 0, 0)
+}
+
+// The names of the reasons in the tables of texts.
+fn reason_key(reason: int) -> str {
+	let names = split("ok invalid blocked territory slope resources cooldown target range capacity busy missing version cancelled", " ")
+	return "library.reason."+(reason>=0&&reason<len(names) ? names[reason] : "invalid")
+}
+
+test "cells" {
+	assert cell(-1, 4).at==-1&&cell(-4, 4).at==-1&&cell(7, 4).at==1&&!cell(1, 0).good
+	assert corner(-2, 4).at==-8&&!corner(_MOST, 2).good
+	assert reason_key(4)=="library.reason.slope"&&reason_key(99)=="library.reason.invalid"
+}

@@ -308,7 +308,7 @@ private:
             }
             if(!registerBranch())return false;
             if(compiled.volume){
-                hybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware};
+                hybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware!=0};
                 volumeDefinitions_[name]=std::move(compiled.volumeAsset);
                 schemas_[name]=std::move(named);definitions_.insert(name);return true;
             }

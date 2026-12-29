@@ -1,0 +1,426 @@
+// What Studio draws over a scene: links and areas of World Processes as a map says them and as a running game has them, the parts of a
+// building that its graph made anew, the curve that is being edited. Only marks for the eye, nothing here changes a map. The host is
+// apps/studio-native/StudioHost.cpp; marks of a drag are in process_drag.fdg.
+// GPU-TWIN: exempt — a few hundred marks of one picture.
+// SIMD: exempt — as above.
+use game_data as data
+use game_rows as rows
+use math
+use ops
+use process_forms as forms
+
+const LINE = 1
+const CIRCLE = 2 // its radius is in pixels
+const POINT = 3
+const LABEL = 4
+const MOST = 1200 // marks of a map
+
+value struct Place { x, y, z: f32 }
+
+value struct Colour { r, g, b: int }
+
+// Marks as rows of 12 numbers: kind, a (3), b (3), size, colour (3), number of the text or -1.
+struct Marks {
+	rows: [f32]
+	texts: [str]
+	most: int
+}
+
+fn new_marks(most: int) -> Marks = Marks { rows: [], texts: [], most: most }
+
+fn count(m: Marks) -> int = len(m.rows)/12
+
+fn _add(m: Marks, kind: int, a, b: Place, size: f32, c: Colour, text: int) {
+	if count(m)>=m.most { return }
+	for v in [f32(kind), a.x, a.y, a.z, b.x, b.y, b.z, size, f32(c.r), f32(c.g), f32(c.b), f32(text)] { push(m.rows, v) }
+}
+
+fn line(m: Marks, a, b: Place, c: Colour, thick: f32) { _add(m, LINE, a, b, thick, c, -1) }
+
+fn point(m: Marks, at: Place, c: Colour, size: f32) { _add(m, POINT, at, Place { x: 0.0, y: 0.0, z: 0.0 }, size, c, -1) }
+
+fn circle(m: Marks, at: Place, c: Colour, size: f32) { _add(m, CIRCLE, at, Place { x: 0.0, y: 0.0, z: 0.0 }, size, c, -1) }
+
+fn label(m: Marks, at: Place, c: Colour, text: str) {
+	if count(m)>=m.most { return }
+	push(m.texts, text)
+	_add(m, LABEL, at, Place { x: 0.0, y: 0.0, z: 0.0 }, 5.0, c, len(m.texts)-1)
+}
+
+// A rectangle on the ground.
+fn rectangle(m: Marks, at: Place, width, depth: f32, c: Colour) {
+	let w = math.clamp(width, 0.05, 1000.0)*0.5
+	let d = math.clamp(depth, 0.05, 1000.0)*0.5
+	let corners = [Place { x: at.x-w, y: at.y, z: at.z-d }, Place { x: at.x+w, y: at.y, z: at.z-d }, Place { x: at.x+w, y: at.y, z: at.z+d }, Place { x: at.x-w, y: at.y, z: at.z+d }]
+	for i in 0..4 { line(m, corners[i], corners[(i+1)%4], c, 2.0) }
+}
+
+// A ring of the size that it has in the world, unlike `circle`.
+fn _ring(m: Marks, at: Place, radius: f32, c: Colour) {
+	let step: f32 = 6.2831855/24.0
+	for i in 0..24 {
+		let from = step*f32(i)
+		let to = step*f32(i+1)
+		line(m, Place { x: at.x+radius*math.cos(from), y: at.y, z: at.z+radius*math.sin(from) }, Place { x: at.x+radius*math.cos(to), y: at.y, z: at.z+radius*math.sin(to) }, c, 1.5)
+	}
+}
+
+// ---- numbers of documents
+
+fn number(at: data.Node, name: str, otherwise: f64) -> f64 {
+	let v = data.member(at, name)
+	return v.kind==data.NUMBER&&is_f64(v.text) ? f64(v.text) : otherwise
+}
+
+fn whole(at: data.Node, name: str, otherwise: long) -> long = ops.whole_of(data.member(at, name), otherwise)
+
+fn _capped(at: data.Node, name: str, otherwise, low, high: f64) -> f32 {
+	let v = number(at, name, otherwise)
+	return f32(abs(v)<1.0e300 ? math.clamp(v, low, high) : otherwise)
+}
+
+fn is_on(at: data.Node, name: str) -> bool {
+	let v = data.member(at, name)
+	return v.kind==data.TRUTH&&v.text=="true"
+}
+
+// Is this a right component of World Processes?
+fn is_form(name: str, value: data.Node) -> bool {
+	if forms.group_of(name)==forms.NO_FORM { return false }
+	let doc = rows.open(data.bytes_of(data.write(value)))
+	if let d = doc { return forms.wrong_with(name, d, rows.At { row: 0 })=="" }
+	return false
+}
+
+// ---- a map
+
+// An object is {"id", "x", "z", "components", "gizmo"}.
+fn _place(o: data.Node, y: f32) -> Place = Place { x: _capped(o, "x", 0.0, -100000.0, 100000.0), y: y, z: _capped(o, "z", 0.0, -100000.0, 100000.0) }
+
+// Lines from an object to those that it names: the component, its links, the colour.
+struct _Links { of: str, names: [str], c: Colour }
+
+fn colour(r, g, b: int) -> Colour = Colour { r: r, g: g, b: b }
+
+fn _to_others() -> [_Links] {
+	let mint = colour(100, 240, 155)
+	let amber = colour(255, 174, 82)
+	let yellow = colour(255, 222, 75)
+	let violet = colour(220, 130, 245)
+	return [
+		_Links { of: "MorphForce", names: ["node"], c: colour(60, 210, 245) }, _Links { of: "CrowdPreference", names: ["agent"], c: mint },
+		_Links { of: "CrowdPreference", names: ["slot0", "slot1", "slot2", "slot3"], c: colour(100, 200, 155) }, _Links { of: "ImprintDeposit", names: ["cell"], c: amber },
+		_Links { of: "ImprintTracker", names: ["source"], c: colour(255, 190, 95) }, _Links { of: "ImprintTracker", names: ["cell"], c: amber },
+		_Links { of: "CircuitGate", names: ["inputA", "inputB"], c: yellow }, _Links { of: "CircuitGate", names: ["output"], c: colour(255, 246, 140) },
+		_Links { of: "CircuitSwitch", names: ["node"], c: yellow }, _Links { of: "CircuitDevice", names: ["node"], c: yellow }, _Links { of: "GranularSource", names: ["field"], c: colour(220, 164, 96) },
+		_Links { of: "EvolvePressure", names: ["region"], c: colour(138, 190, 255) }, _Links { of: "SocietyMessage", names: ["source"], c: violet },
+		_Links { of: "SocietyNpcTrigger", names: ["person"], c: violet },
+	]
+}
+
+// Lines between the two objects that a third one names.
+fn _between() -> [_Links] = [
+	_Links { of: "MorphSpring", names: ["a", "b"], c: colour(60, 210, 245) }, _Links { of: "ImprintLink", names: ["a", "b"], c: colour(255, 174, 82) },
+	_Links { of: "CircuitWire", names: ["from", "to"], c: colour(255, 222, 75) }, _Links { of: "SocietyContact", names: ["source", "target"], c: colour(220, 130, 245) },
+]
+
+struct _Dot { of: str, y, size: f32, c: Colour }
+
+fn _dots() -> [_Dot] = [
+	_Dot { of: "MorphNode", y: 0.45, size: 6.0, c: colour(90, 220, 255) }, _Dot { of: "CrowdSlot", y: 0.45, size: 5.0, c: colour(100, 240, 155) },
+	_Dot { of: "CircuitNode", y: 0.55, size: 6.0, c: colour(255, 222, 75) }, _Dot { of: "SocietyPerson", y: 0.45, size: 5.0, c: colour(220, 130, 245) },
+]
+
+struct _Scene { objects: [data.Node], by_id: {str: int}, marks: Marks, dots: [_Dot], links, between: [_Links], layer: str }
+
+// The number of the object that a part names, -1 for none.
+fn _named(s: _Scene, part: data.Node, name: str) -> int {
+	let id = data.text_in(part, name, "")
+	return has(s.by_id, id) ? s.by_id[id] : -1
+}
+
+fn _links_of(s: _Scene, o, parts: data.Node) {
+	for l in s.links {
+		let part = data.member(parts, l.of)
+		if part.kind!=data.OBJECT { continue }
+		for name in l.names {
+			let to = _named(s, part, name)
+			if to>=0 { line(s.marks, _place(o, 0.18), _place(s.objects[to], 0.18), l.c, 1.5) }
+		}
+	}
+	for l in s.between {
+		let part = data.member(parts, l.of)
+		if part.kind!=data.OBJECT { continue }
+		let a = _named(s, part, l.names[0])
+		let b = _named(s, part, l.names[1])
+		if a>=0&&b>=0 { line(s.marks, _place(s.objects[a], 0.32), _place(s.objects[b], 0.32), l.c, 2.0) }
+	}
+}
+
+fn _dots_of(s: _Scene, o, parts: data.Node) {
+	let at = _place(o, 0.18)
+	for d in s.dots { if data.member(parts, d.of).kind==data.OBJECT { point(s.marks, Place { x: at.x, y: d.y, z: at.z }, d.c, d.size) } }
+	if is_on(data.member(parts, "MorphNode"), "anchored") { circle(s.marks, at, colour(110, 220, 255), 9.0) }
+	if data.member(parts, "CircuitDevice").kind==data.OBJECT { circle(s.marks, at, colour(255, 222, 75), 8.0) }
+	let agent = data.member(parts, "CrowdAgent")
+	if agent.kind==data.OBJECT {
+		let goal = Place { x: _capped(agent, "goalX", 0.0, -100000.0, 100000.0)/100.0, y: 0.35, z: _capped(agent, "goalZ", 0.0, -100000.0, 100000.0)/100.0 }
+		line(s.marks, at, goal, colour(100, 240, 155), 2.0)
+		circle(s.marks, goal, colour(100, 240, 155), 7.0)
+	}
+	let cell = data.member(parts, "ImprintCell")
+	if cell.kind==data.OBJECT {
+		let amount = _capped(cell, "footprint", 0.0, 0.0, 1000000.0)+_capped(cell, "scent", 0.0, 0.0, 1000000.0)
+		circle(s.marks, at, colour(255, 174, 82), math.clamp(amount/10000.0+5.0, 5.0, 35.0))
+	}
+}
+
+fn _shade(share: f32) -> int = int(40.0+share*215.0)
+
+// The colour of an area: what the author chose to see of its region.
+fn _area_colour(region: data.Node, layer: str) -> Colour {
+	let most = 1000000000.0
+	let good = _shade(_capped(region, "fertility", most/2.0, 0.0, most)/1000000000.0)
+	let bad = _shade(_capped(region, "pollution", 0.0, 0.0, most)/1000000000.0)
+	if layer=="fertility" { return colour(40, good, 90) }
+	if layer=="pollution" { return colour(bad, 40, 90) }
+	if layer=="succession" { return colour(40, _shade(_capped(region, "succession", 0.0, 0.0, most)/1000000000.0), 220) }
+	if layer=="durability" {
+		let whole = _capped(region, "durability", most, 0.0, most)/1000000000.0
+		return colour(_shade(1.0-whole), _shade(whole), 90)
+	}
+	return layer=="off" ? colour(138, 190, 255) : colour(bad, good, 90)
+}
+
+fn _percent(at: data.Node, name: str, otherwise: f64) -> str = str(int(_capped(at, name, otherwise, 0.0, 1000000000.0)/1000000000.0*100.0))
+
+fn _areas_of(s: _Scene, o, parts: data.Node) {
+	let at = _place(o, 0.18)
+	let grid = data.member(parts, "GranularField")
+	if grid.kind==data.OBJECT {
+		let cell = _capped(data.member(o, "gizmo"), "cellSizeMetres", 1.0, 0.05, 32.0)
+		let sand = colour(220, 164, 96)
+		rectangle(s.marks, at, _capped(grid, "width", 1.0, 1.0, 128.0)*cell, _capped(grid, "height", 1.0, 1.0, 128.0)*cell, sand)
+		label(s.marks, Place { x: at.x, y: 0.65, z: at.z }, sand, "GRANULAR")
+	}
+	let area = data.member(parts, "EvolveArea")
+	let region = data.member(parts, "EvolveRegion")
+	if area.kind==data.OBJECT {
+		let middle = Place { x: at.x+f32(whole(area, "offsetXcm", 0))/100.0, y: at.y, z: at.z+f32(whole(area, "offsetZcm", 0))/100.0 }
+		let c = _area_colour(region, s.layer)
+		rectangle(s.marks, middle, _capped(area, "halfWidthCm", 1000.0, 50.0, 50000.0)/100.0*2.0, _capped(area, "halfDepthCm", 1000.0, 50.0, 50000.0)/100.0*2.0, c)
+		let text = "EVOLVE authored F:"+_percent(region, "fertility", 500000000.0)+"% P:"+_percent(region, "pollution", 0.0)+"% S:"+_percent(region, "succession", 0.0)+"%"
+		label(s.marks, Place { x: middle.x, y: 0.65, z: middle.z }, c, text)
+	} else if region.kind==data.OBJECT { // maps from before areas have only a ring to look at
+		let c = colour(138, 190, 255)
+		_ring(s.marks, at, _capped(data.member(o, "gizmo"), "radiusMetres", 10.0, 0.5, 500.0), c)
+		label(s.marks, Place { x: at.x, y: 0.65, z: at.z }, c, "EVOLVE PREVIEW")
+	}
+}
+
+fn _map(m: Marks, objects: [data.Node], layer: str) {
+	let s = _Scene { objects: objects, by_id: {}, marks: m, dots: _dots(), links: _to_others(), between: _between(), layer: layer }
+	for i in 0..len(objects) {
+		let id = data.text_in(objects[i], "id", "")
+		if id!=""&&!has(s.by_id, id) { s.by_id[id] = i }
+	}
+	for o in objects {
+		if count(m)+24>=MOST { break }
+		let parts = data.member(o, "components")
+		if parts.kind!=data.OBJECT { continue }
+		_dots_of(s, o, parts)
+		_links_of(s, o, parts)
+		_areas_of(s, o, parts)
+	}
+}
+
+// ---- a running game
+
+fn _share(at: data.Node, name: str) -> f32 = math.clamp(f32(whole(at, name, 0))/1000000000.0, 0.0, 1.0)
+
+fn _live_colour(region: data.Node, layer: str) -> Colour {
+	var red = _share(region, "pollution")
+	var green = _share(region, "fertility")
+	var blue: f32 = 0.35
+	if layer=="fertility" { red = 0.15 }
+	if layer=="pollution" { green = 0.15 }
+	if layer=="succession" {
+		red = 0.15
+		green = _share(region, "succession")
+		blue = 0.85
+	}
+	if layer=="durability" {
+		green = _share(region, "durability")
+		red = 1.0-green
+	}
+	return colour(int(red*255.0), int(green*255.0), int(blue*255.0))
+}
+
+fn _metres(at: data.Node, name: str) -> f32 = f32(whole(at, name, 0))/100.0
+
+fn _live(m: Marks, live: data.Node, layer: str, before: int) {
+	for r in data.member(live, "regions").items {
+		if layer=="off"||before+count(m)+5>=1390 { break }
+		let x = _metres(r, "minXcm")
+		let z = _metres(r, "minZcm")
+		let to_x = _metres(r, "maxXcm")
+		let to_z = _metres(r, "maxZcm")
+		let c = _live_colour(r, layer)
+		let middle = Place { x: (x+to_x)*0.5, y: 0.9, z: (z+to_z)*0.5 }
+		rectangle(m, middle, to_x-x, to_z-z, c)
+		label(m, Place { x: middle.x, y: 1.3, z: middle.z }, c, "LIVE F:"+str(int(_share(r, "fertility")*100.0))+"% P:"+str(int(_share(r, "pollution")*100.0))+"%")
+	}
+	for p in data.member(live, "plants").items {
+		if before+count(m)>=1250 { break }
+		let young = data.has_name(p, "mature")&&!is_on(p, "mature")
+		let dead = is_on(p, "dead")
+		let fallen = is_on(p, "fallen")
+		let c = colour(dead ? 160 : fallen ? 240 : 100, dead ? 95 : fallen ? 150 : 230, young ? 240 : 80)
+		point(m, Place { x: _metres(p, "x"), y: 1.0, z: _metres(p, "z") }, c, young ? 3.0 : 5.0)
+	}
+	for w in data.member(live, "weather").items {
+		if before+count(m)+4>=1300 { break }
+		let size = _metres(w, "size")
+		let wet = f32(math.clamp(number(w, "wetness", 0.0), 0.0, 1.0))
+		if size<=0.0||wet<0.05 { continue }
+		rectangle(m, Place { x: _metres(w, "x")+size*0.5, y: 1.1, z: _metres(w, "z")+size*0.5 }, size, size, colour(60, int(80.0+wet*120.0), 240))
+	}
+}
+
+// ---- the graph of a building
+
+const _MOST_BOXES = 128
+
+// Edges of {"min", "max"}; a flat box is a rectangle. False for a box that is none.
+fn _box(m: Marks, row: data.Node, c: Colour) -> bool {
+	let low = data.member(row, "min").items
+	let high = data.member(row, "max").items
+	if len(low)!=3||len(high)!=3 { return false }
+	let a: [f64] = []
+	let b: [f64] = []
+	for i in 0..3 {
+		if low[i].kind!=data.NUMBER||high[i].kind!=data.NUMBER||!is_f64(low[i].text)||!is_f64(high[i].text) { return false }
+		push(a, f64(low[i].text))
+		push(b, f64(high[i].text))
+		if !(a[i]<=b[i]&&abs(a[i])<=10000000.0&&abs(b[i])<=10000000.0) { return false }
+	}
+	let flat = f32(a[1])==f32(b[1])
+	for corner in 0..8 {
+		for bit in [1, 2, 4] {
+			if corner&bit!=0||flat&&(bit==2||corner&2!=0) { continue }
+			line(m, _corner(a, b, corner), _corner(a, b, corner|bit), c, 2.0)
+		}
+	}
+	return true
+}
+
+fn _corner(a, b: [f64], n: int) -> Place = Place { x: f32(n&1!=0 ? b[0] : a[0]), y: f32(n&2!=0 ? b[1] : a[1]), z: f32(n&4!=0 ? b[2] : a[2]) }
+
+// "layers" are bits: the last change, tiles of ways, cells, clusters, bounds of owners.
+fn _boxes(m: Marks, graph: data.Node, layers: int) {
+	var drawn = 0
+	if layers&1!=0&&_box(m, data.member(graph, "lastChange"), colour(255, 120, 40)) { drawn++ }
+	for report in data.member(graph, "ownerTelemetry").items {
+		let all = data.member(report, "overlayBounds").items
+		for row in slice(all, 0, min(len(all), _MOST_BOXES)) {
+			if drawn>=_MOST_BOXES { return }
+			let kind = data.text_in(row, "kind", data.text_in(report, "overlayKind", ""))
+			var layer = 0
+			var c = colour(70, 200, 255)
+			if kind=="nav-tiles" { layer = 2 }
+			if kind=="grid-cells" {
+				layer = 4
+				c = colour(80, 230, 130)
+			}
+			if kind=="hpa-clusters" {
+				layer = 8
+				c = colour(185, 120, 255)
+			}
+			if kind=="owner-bounds" {
+				layer = 16
+				c = colour(255, 210, 70)
+			}
+			if layers&layer!=0&&_box(m, row, c) { drawn++ }
+		}
+	}
+}
+
+// ---- a curve
+
+// {"segments": [[x, z, x, z]], "handles": [{"id", "x", "z"}]}, "held" is the handle under the mouse.
+fn _curve(m: Marks, curve: data.Node, held: str) {
+	for s in data.member(curve, "segments").items {
+		let v = map(s.items, n => is_f64(n.text) ? f32(f64(n.text)) : f32(0.0))
+		if len(v)>=4 { line(m, Place { x: v[0], y: 0.15, z: v[1] }, Place { x: v[2], y: 0.15, z: v[3] }, colour(255, 200, 80), 2.0) }
+	}
+	for h in data.member(curve, "handles").items {
+		let taken = data.text_in(h, "id", "")==held
+		point(m, Place { x: f32(number(h, "x", 0.0)), y: 0.2, z: f32(number(h, "z", 0.0)) }, taken ? colour(255, 255, 255) : colour(255, 220, 120), taken ? 6.0 : 4.0)
+	}
+}
+
+// ---- the group
+
+// {"marks": the rows, "texts"}
+fn answer(m: Marks) -> data.Node {
+	let numbers = map(m.rows, v => data.Node { kind: data.NUMBER, text: str(v), names: [], items: [] })
+	let out = data.new_object()
+	data.put(out, "marks", data.Node { kind: data.LIST, text: "", names: [], items: numbers })
+	data.put(out, "texts", ops.words(m.texts))
+	return ops.result(out)
+}
+
+fn _marks_of_map(a: ops.Ask) -> data.Node! {
+	let m = new_marks(MOST)
+	_map(m, data.member(a.params, "objects").items, ops.text_param(a, "layer", ""))
+	return answer(m)
+}
+
+// "before" is how many marks there are already.
+fn _marks_of_game(a: ops.Ask) -> data.Node! {
+	let m = new_marks(1400)
+	_live(m, data.member(a.params, "live"), ops.text_param(a, "layer", ""), int(ops.whole_param(a, "before", 0)))
+	return answer(m)
+}
+
+fn _marks_of_graph(a: ops.Ask) -> data.Node! {
+	let m = new_marks(100000)
+	_boxes(m, data.member(a.params, "graph"), int(ops.whole_param(a, "layers", 0)))
+	return answer(m)
+}
+
+fn _marks_of_curve(a: ops.Ask) -> data.Node! {
+	let m = new_marks(1000000)
+	_curve(m, data.member(a.params, "curve"), ops.text_param(a, "held", ""))
+	return answer(m)
+}
+
+fn _part_of(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: run }
+
+fn table() -> [ops.Op] = [_part_of("map", _marks_of_map), _part_of("game", _marks_of_game), _part_of("graph", _marks_of_graph), _part_of("curve", _marks_of_curve)]
+
+test "marks of a map" {
+	let text = "{\"objects\":[{\"id\":\"a\",\"x\":1,\"z\":2,\"components\":{\"MorphNode\":{\"anchored\":true}}},{\"id\":\"b\",\"x\":3,\"z\":2,\"components\":{\"MorphForce\":{\"node\":\"a\"},\"EvolveArea\":{},\"CrowdPreference\":{\"agent\":\"none\"}}}]}"
+	let m = new_marks(MOST)
+	let objects = data.member(data.parse(text)??data.nothing(), "objects")
+	_map(m, objects.items, "combined")
+	assert count(m)==2+1+5&&len(m.texts)==1
+	assert m.texts[0]=="EVOLVE authored F:50% P:0% S:0%"
+	assert m.rows[24]==1.0&&m.rows[25]==3.0&&m.rows[28]==1.0
+}
+
+test "a box and a flat one" {
+	let m = new_marks(100)
+	let graph = data.parse("{\"lastChange\":{\"min\":[0,0,0],\"max\":[1,2,3]},\"ownerTelemetry\":{\"a\":{\"overlayKind\":\"nav-tiles\",\"overlayBounds\":[{\"min\":[0,1,0],\"max\":[1,1,1]},{\"min\":[2,0,0],\"max\":[1,1,1]}]}}}")??data.nothing()
+	_boxes(m, graph, 1)
+	assert count(m)==12
+	_boxes(m, graph, 3)
+	assert count(m)==12+12+4
+}
+
+test "no more marks than there is room" {
+	let m = new_marks(3)
+	rectangle(m, Place { x: 0.0, y: 0.0, z: 0.0 }, 2.0, 2.0, colour(1, 2, 3))
+	label(m, Place { x: 0.0, y: 0.0, z: 0.0 }, colour(1, 2, 3), "a")
+	assert count(m)==3&&len(m.texts)==0
+}

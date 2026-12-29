@@ -8,9 +8,11 @@ extern fn row(door: ptr, op: int, a, b: long, row: [long]) -> long = "nemi_gpu_r
 extern fn _bytes(door: ptr, op: int, a, b: long, data: [u8], bytes: long) -> long = "nemi_gpu_data"
 extern fn _words(door: ptr, op: int, a, b: long, data: [u32], bytes: long) -> long = "nemi_gpu_data"
 extern fn _floats(door: ptr, op: int, a, b: long, data: [f32], bytes: long) -> long = "nemi_gpu_data"
+extern fn data_at(door: ptr, op: int, a, b: long, data: ptr, bytes: long) -> long = "nemi_gpu_data" // from an address inside an array
 extern fn word_uniforms(door: ptr, op, slot: int, data: [u32], bytes: long) -> long = "nemi_gpu_uniforms"
 extern fn float_uniforms(door: ptr, op, slot: int, data: [f32], bytes: long) -> long = "nemi_gpu_uniforms"
 extern fn answer(door: ptr, op: int, a, b: long, to: [long], bytes: long) -> long = "nemi_gpu_data"
+extern fn _ints(door: ptr, op: int, a, b: long, data: [int], bytes: long) -> long = "nemi_gpu_data"
 extern fn make(door: ptr, op: int, a: long, row: [long], none: ptr, bytes: long, label: str) -> long = "nemi_gpu_make"
 extern fn make_of(door: ptr, op: int, a: long, row: [long], data: [u8], bytes: long, label: str) -> long = "nemi_gpu_make"
 extern fn _make_words(door: ptr, op: int, a: long, row: [long], data: [u32], bytes: long, label: str) -> long = "nemi_gpu_make"
@@ -21,6 +23,11 @@ extern fn bits(x: f32) -> long = "nemi_gpu_bits" // of a float, for a row or for
 extern fn number(bits: long) -> f32 = "nemi_gpu_float"
 extern fn address(p: ptr) -> long = "nemi_gpu_address"
 extern fn nothing() -> ptr = "nemi_gpu_none"
+extern fn pointer(address: long) -> ptr = "nemi_gpu_pointer"
+// Where a part of an array lies, `from` bytes after its start: for data that goes to the device without a copy.
+extern fn inside(a: [u8], from: long) -> ptr = "fdg_c_offset"
+extern fn copy(to, from: ptr, n: long) = "memcpy"
+extern fn inside_ints(a: [int], from: long) -> ptr = "fdg_c_offset"
 
 // The order is that of the enum in engine/compute/fledge/DeviceDoor.cpp.
 const CREATE_BUFFER = 0
@@ -131,6 +138,10 @@ fn create_floats(g: Gpu, kind: int, data: [f32], flags: int, label: str) -> int 
 	return int(_make_floats(g.door, CREATE_BUFFER, 0, [long(kind), long(flags), n], data, n, label))
 }
 
+fn create_buffer_at(g: Gpu, kind: int, data: ptr, bytes: long, flags: int, label: str) -> int {
+	return int(make(g.door, CREATE_BUFFER, 0, [long(kind), long(flags), bytes], data, bytes, label))
+}
+
 fn destroy_buffer(g: Gpu, buffer: int) {
 	ask(g.door, DESTROY_BUFFER, buffer, 0)
 }
@@ -160,6 +171,10 @@ fn update_shared(g: Gpu, buffer: int, data: [u8], n, at: long) -> bool {
 fn update_storage(g: Gpu, buffer: int, data: [u32], n, at: long) -> bool {
 	assert n<=long(len(data))
 	return _words(g.door, UPDATE_STORAGE, buffer, at, data, 4*n)!=0
+}
+
+fn update_storage_at(g: Gpu, buffer: int, data: ptr, bytes, at: long) -> bool {
+	return data_at(g.door, UPDATE_STORAGE, buffer, at, data, bytes)!=0
 }
 
 fn copy_storage(g: Gpu, from, to: int, bytes, from_at, to_at: long) -> bool {
@@ -388,6 +403,12 @@ fn take_into(g: Gpu, ticket: long, to: [u32]) -> bool {
 	let ok = ready(g, ticket)>=n
 	_words(g.door, READ_TAKE, ticket, 0, to, ok ? n : 0)
 	return ok
+}
+
+// `n` numbers from the place `from` on, which have to be there. The ticket stays: `drop` it at the end.
+fn take_part(g: Gpu, ticket, from: long, to: [int], n: int) {
+	assert n<=len(to)
+	_ints(g.door, READ_TAKE, ticket, 1+4*from, to, 4*long(n))
 }
 
 fn drop(g: Gpu, ticket: long) {

@@ -1,0 +1,253 @@
+// The shaders for the browser, translated ahead of time (tools/webgpu/wgsl_pack.py), and the resources that a WGSL module declares.
+
+// Kinds of a binding
+const UNIFORM = 0
+const STORAGE = 1
+const READ_STORAGE = 2
+const TEXTURE = 3
+const DEPTH_TEXTURE = 4
+const STORAGE_TEXTURE = 5
+const SAMPLER = 6
+const COMPARISON = 7
+
+// Its dimension
+const FLAT = 0
+const FLAT_ARRAY = 1
+const CUBE = 2
+const CUBE_ARRAY = 3
+const VOLUME = 4
+
+// What its texels are
+const FLOAT = 0
+const SINT = 1
+const UINT = 2
+
+struct Binding {
+	group: int
+	binding: int
+	kind: int
+	dim: int
+	sample: int
+	multisampled: bool
+	format: str // of a storage texture, as WGSL names it
+	access: str // write, read, read_write
+}
+
+struct Pack {
+	text: str
+	starts: [int] // of the modules
+	sizes: [int]
+	programs: {long: long} // by the hashes of their stages: vertex module | fragment module<<32
+	kernels: {long: int}
+}
+
+fn none() -> Pack { return Pack { text: "", starts: [], sizes: [], programs: {}, kernels: {} } }
+
+fn _pair(vertex, fragment: long) -> long { return vertex*1099511628211^(fragment-7046029254386353131) }
+
+fn program(p: Pack, vertex, fragment: long) -> long { return get(p.programs, _pair(vertex, fragment), long(-1)) }
+
+fn kernel(p: Pack, key: long) -> int { return get(p.kernels, key, -1) }
+
+fn module(p: Pack, i: int) -> str { return p.text[p.starts[i]..p.starts[i]+p.sizes[i]] }
+
+fn _hex(s: str) -> long {
+	var v: long = 0
+	for ch in s {
+		let digit = ch>='0'&&ch<='9' ? ch-'0' : ch>='a'&&ch<='f' ? ch-'a'+10 : ch>='A'&&ch<='F' ? ch-'A'+10 : 0
+		v = v<<4|digit
+	}
+	return v
+}
+
+fn _count(s: str) -> int { return is_int(s) ? int(s) : -1 }
+
+fn _line_end(text: str, from: int) -> int {
+	var i = from
+	while i<len(text)&&text[i]!='\n' { i += 1 }
+	return i<len(text) ? i : -1
+}
+
+fn _add(p: Pack, start, size: int) -> int {
+	push(p.starts, start)
+	push(p.sizes, size)
+	return len(p.starts)-1
+}
+
+// The module of a record: a number of one, or, in place, the text at `at`. -1 if it is not there.
+fn _module(p: Pack, at, value: int, shared: bool) -> int {
+	if shared { return value<len(p.starts) ? value : -1 } // also -1, not a number
+	return value<0||value>len(p.text)-at ? -1 : _add(p, at, value)
+}
+
+// The record with these words, whose texts begin at `at`: where the next one begins, or -1.
+fn _record(p: Pack, words: [str], at: int, shared: bool) -> int {
+	let n = len(words)
+	if n==2&&words[0]=="M"&&shared {
+		let size = _count(words[1])
+		return _module(p, at, size, false)<0 ? -1 : at+size
+	}
+	if n==3&&words[0]=="C" {
+		let k = _module(p, at, _count(words[2]), shared)
+		if k<0 { return -1 }
+		p.kernels[_hex(words[1])] = k
+		return shared ? at : at+p.sizes[k]
+	}
+	if n!=5||words[0]!="P" { return -1 }
+	let vertex = _module(p, at, _count(words[3]), shared)
+	if vertex<0 { return -1 }
+	let after = shared ? at : at+p.sizes[vertex]
+	let fragment = _module(p, after, _count(words[4]), shared)
+	if fragment<0 { return -1 }
+	p.programs[_pair(_hex(words[1]), _hex(words[2]))] = long(vertex)|long(fragment)<<32
+	return shared ? at : after+p.sizes[fragment]
+}
+
+// Format 2: "NAME-WGSL 2\n", then records:
+//   "M <bytes>\n<wgsl>"                 a module; they are counted from 0
+//   "P <vertex> <fragment> <vm> <fm>\n"  a program: the keys of its stages and their modules
+//   "C <key> <module>\n"                a kernel
+// Format 1 has the texts in place: "P <vertex> <fragment> <bytes> <bytes>\n<v><f>", "C <key> <bytes>\n<c>".
+fn _records(p: Pack, from: int, shared: bool) -> bool {
+	var at = from
+	while at<len(p.text) {
+		let end = _line_end(p.text, at)
+		if end<0 { return false }
+		at = _record(p, split(p.text[at..end], " "), end+1, shared)
+		if at<0 { return false }
+	}
+	return true
+}
+
+// Empty if the text is not a pack.
+fn parse(text: str) -> Pack {
+	let second = starts_with(text, "AIVERSE-WGSL 2\n")
+	if !second&&!starts_with(text, "AIVERSE-WGSL 1\n") { return none() }
+	let p = Pack { text, starts: [], sizes: [], programs: {}, kernels: {} }
+	return _records(p, 15, second) ? p : none()
+}
+
+// ---- what a module declares
+
+fn _number(s: str) -> int {
+	var v = 0
+	for ch in s {
+		if ch<'0'||ch>'9' { return v }
+		v = min(v, 99999)*10+ch-'0'
+	}
+	return v
+}
+
+fn _kind(head, type_: str) -> int {
+	if contains(head, "<uniform") { return UNIFORM }
+	if contains(head, "<storage") { return contains(head, "read_write") ? STORAGE : READ_STORAGE }
+	if starts_with(type_, "sampler_comparison") { return COMPARISON }
+	if starts_with(type_, "sampler") { return SAMPLER }
+	if starts_with(type_, "texture_storage_") { return STORAGE_TEXTURE }
+	if starts_with(type_, "texture_depth_") { return DEPTH_TEXTURE }
+	return starts_with(type_, "texture_") ? TEXTURE : -1
+}
+
+fn _dimension(type_: str) -> int {
+	if contains(type_, "cube_array") { return CUBE_ARRAY }
+	if contains(type_, "cube") { return CUBE }
+	if contains(type_, "2d_array") { return FLAT_ARRAY }
+	return contains(type_, "3d") ? VOLUME : FLAT
+}
+
+// `text`: what follows "@group(".
+fn _binding(text: str) -> Binding? {
+	let end = find(text, ";")
+	let number = find(text, "@binding(")
+	if end<0||number<0||number>end { return none }
+	let rest = text[number+9..end]
+	let name = find(rest, "var")
+	if name<0 { return none }
+	let decl = rest[name..]
+	let colon = find(decl, ":")
+	if colon<0 { return none }
+	let type_ = trim(decl[colon+1..])
+	let kind = _kind(decl[..colon], type_)
+	if kind<0 { return none }
+	let b = Binding {
+		group: _number(text), binding: _number(rest), kind, dim: FLAT, sample: FLOAT, multisampled: false, format: "", access: ""
+	}
+	if kind==STORAGE_TEXTURE {
+		let inside = split(replace(type_, ">", "<"), "<")
+		let names = len(inside)>=3 ? split(inside[1], ",") : []
+		if len(names)>=2 {
+			b.format = trim(names[0])
+			b.access = trim(names[1])
+		}
+	}
+	if kind>=TEXTURE&&kind<=STORAGE_TEXTURE {
+		b.multisampled = contains(type_, "multisampled")
+		b.dim = _dimension(type_)
+		b.sample = contains(type_, "<i32>") ? SINT : contains(type_, "<u32>") ? UINT : FLOAT
+	}
+	return b
+}
+
+// In the order of the text.
+fn bindings(module: str) -> [Binding] {
+	let out: [Binding] = []
+	let parts = split(module, "@group(")
+	for i in 1..len(parts) {
+		if let b = _binding(parts[i]) { push(out, b) }
+	}
+	return out
+}
+
+fn is_texture(b: Binding) -> bool { return b.kind==TEXTURE||b.kind==DEPTH_TEXTURE }
+
+fn is_sampler(b: Binding) -> bool { return b.kind==SAMPLER||b.kind==COMPARISON }
+
+fn is_storage(b: Binding) -> bool { return b.kind==STORAGE||b.kind==READ_STORAGE }
+
+test "the resources of a fragment shader" {
+	// As Tint writes a program of the engine.
+	let b = bindings(@"struct U0 { u_tint : vec4f, }
+@group(0) @binding(0) var<uniform> x_12 : U0;
+@group(0) @binding(8) var tex0 : texture_2d<f32>;
+@group(1) @binding(8) var tex0_sampler : sampler;
+@group(0) @binding(9) var tex1 : texture_depth_2d;
+@group(1) @binding(9) var tex1_sampler : sampler_comparison;
+@group(0) @binding(10) var tex2 : texture_cube<f32>;
+@group(0) @binding(11) var tex3 : texture_2d<u32>;
+@group(0) @binding(0) var img : texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(12) var<storage, read_write> buf : array<u32>;
+@group(0) @binding(13) var<storage, read> ro : array<u32>;
+@fragment fn main() {}
+")
+	assert join(map(b, x => str(x.kind)), " ")=="0 3 6 4 7 3 3 5 1 2"
+	assert join(map(b, x => str(x.binding)), " ")=="0 8 8 9 9 10 11 0 12 13"
+	assert join(map(b, x => str(x.group)), "")=="0010100000"
+	assert b[1].dim==FLAT&&b[5].dim==CUBE
+	assert b[6].sample==UINT
+	assert b[7].format=="rgba8unorm"&&b[7].access=="write"
+}
+
+fn _modules_of(p: Pack, vertex, fragment: long) -> str {
+	let m = program(p, vertex, fragment)
+	return m<0 ? "none" : module(p, int(m&4294967295))+" "+module(p, int(m>>32))
+}
+
+test "a pack with its texts in place" {
+	let p = parse("AIVERSE-WGSL 1\nP 00000000000000ab 00000000000000cd 3 4\nVVVFFFFC 0000000000000001 2\nCC")
+	assert len(keys(p.programs))==1&&len(keys(p.kernels))==1
+	assert _modules_of(p, 0xab, 0xcd)=="VVV FFFF"
+	assert _modules_of(p, 0xcd, 0xab)=="none"
+	assert module(p, kernel(p, 1))=="CC"
+	assert parse("AIVERSE-WGSL 1\nP 1 2 100 100\nshort").text==""
+	assert parse("not a pack").text==""
+}
+
+test "a pack with modules that programs share" {
+	let modules = "M 3\nVVVM 2\nF1M 2\nF2M 2\nCC"
+	let p = parse("AIVERSE-WGSL 2\n"+modules+"P 00000000000000ab 00000000000000c1 0 1\nP 00000000000000ab 00000000000000c2 0 2\nC 0000000000000007 3\n")
+	assert len(p.starts)==4&&len(keys(p.programs))==2
+	assert _modules_of(p, 0xab, 0xc1)=="VVV F1"&&_modules_of(p, 0xab, 0xc2)=="VVV F2"
+	assert module(p, kernel(p, 7))=="CC"&&kernel(p, 8)==-1
+	assert parse("AIVERSE-WGSL 2\nM 1\nVP 1 2 0 5\n").text==""
+	assert parse("AIVERSE-WGSL 2\nP 1 2 0 0\n").text==""
+}

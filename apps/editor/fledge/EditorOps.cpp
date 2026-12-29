@@ -62,4 +62,10 @@ Json buildingStep(std::string_view name, const Json& params) {
     });
 }
 
+Json roomsStep(std::string_view name, const Json& params) {
+    return step(params, Json::object(), 0, [&](auto words, auto spots, auto, auto rows, auto* texts) {
+        return nemi_editor_fdg_rooms_step(given(name), words, spots, rows, texts);
+    });
+}
+
 } // namespace nemi::fledge

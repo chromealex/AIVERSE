@@ -1,185 +1,101 @@
-// HTTP(S) fetcher for Android: java.net.HttpURLConnection over JNI (system TLS, no extra deps).
-// The download thread attaches itself to the JavaVM the platform layer hands over.
-#include <jni.h>
-
-#include <cstdio>
-
-#include <thread>
-
+// Android: web requests and downloads into a file, which go on where they stopped, through Java's HttpURLConnection (the TLS of the system). The calls
+// are Fledge (engine/system/fledge/http_java.fdg); here are the threads, which attach themselves to the JavaVM that the platform layer hands over.
 #include "HttpRequest.h"
 #include "ThreadDownload.h"
 
+#include "engine/system/fledge/Glue.h"
+
+#include <cstdio>
+
 namespace nemi::pack {
-
 namespace {
-JavaVM* g_vm = nullptr;
+int64_t g_vm = 0;
 
-bool check(JNIEnv* env, ThreadDownload& d, const char* what) {
-    if (!env->ExceptionCheck()) return true;
-    env->ExceptionClear();
-    d.fail(std::string(what) + " failed");
-    return false;
+// http_java.fdg
+constexpr int kStream = 9, kReading = 10, kRefused = 11, kLate = 256;
+std::string failure(int at) {
+    constexpr const char* steps[] = {"", "cannot attach to the JavaVM", "URL", "openConnection", "redirect policy", "setRequestMethod", "connect", "send", "HTTP request", "getInputStream", "read"};
+    at &= kLate - 1;
+    return at == 1 ? steps[at] : std::string(steps[at]) + " failed";
+}
+
+template <class T> T& of(void* self) { return *static_cast<T*>(self); }
+
+struct Reply {
+    HttpReply reply;
+    size_t limit;
+    void header(const fl_str& name, const fl_str& value) { reply.headers.emplace_back(native::text(name), native::text(value)); }
+    bool began(int status) { return reply.status = status, true; }
+    bool took(const char* bytes, size_t n) {
+        if (limit && n > limit - reply.body.size()) return false;
+        reply.body.append(bytes, n);
+        return true;
+    }
+};
+
+struct File {
+    ThreadDownload& download;
+    const std::string& path;
+    uint64_t have;
+    std::FILE* out = nullptr;
+    bool over = false;   // it is known how the download ended
+    void header(const fl_str&, const fl_str&) {}
+    bool fail(const std::string& why) { return download.fail(why), over = true, false; }
+    bool began(int status) {
+        if (status == 416) return download.succeed(), over = true, false;   // there was nothing left
+        if (status != 200 && status != 206) return fail("HTTP " + std::to_string(status));
+        if (status == 200) have = 0;   // everything again
+        out = std::fopen(path.c_str(), have ? "ab" : "wb");
+        if (!out) return fail("cannot write " + path);
+        download.bytes_ = have;
+        return true;
+    }
+    bool took(const char* bytes, size_t n) {
+        if (std::fwrite(bytes, 1, n, out) != n) return fail("cannot write " + path);
+        download.bytes_ += n;
+        return true;
+    }
+};
+
+template <class T> int send(T& to, const HttpCall& call, int connect, int read, bool alone) {
+    std::vector<fl_str> headers;
+    for (const auto& [name, value] : call.headers) headers.push_back(native::given(name)), headers.push_back(native::given(value));
+    const native::Memory memory;
+    return nemi_system_fdg_java_http(g_vm, native::given(call.url), native::given(call.method), {headers.data(), int64_t(headers.size())}, const_cast<char*>(call.body.data()),
+                                     int32_t(call.body.size()), connect, read, !call.forbidRedirects, alone, {[](void* t, int32_t status) { return of<T>(t).began(status); }, &to},
+                                     {[](void* t, fl_str name, fl_str value) { of<T>(t).header(name, value); }, &to},
+                                     {[](void* t, void* bytes, int32_t n) { return of<T>(t).took(static_cast<const char*>(bytes), size_t(n)); }, &to});
 }
 } // namespace
 
-void setAndroidJavaVm(void* vm) { g_vm = static_cast<JavaVM*>(vm); }
+void setAndroidJavaVm(void* vm) { g_vm = int64_t(reinterpret_cast<intptr_t>(vm)); }
 
 std::unique_ptr<Download> fetchHttp(const std::string& url, const std::string& destPath, std::string& error) {
     if (!g_vm) { error = "HTTP downloads: JavaVM not set"; return nullptr; }
     auto dl = std::make_unique<ThreadDownload>();
     dl->run([url, destPath](ThreadDownload& d) {
-        JNIEnv* env = nullptr;
-        if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) { d.fail("cannot attach to the JavaVM"); return; }
-        uint64_t have = 0;
-        if (std::FILE* f = std::fopen(destPath.c_str(), "rb")) { std::fseek(f, 0, SEEK_END); have = uint64_t(std::ftell(f)); std::fclose(f); }
-        env->PushLocalFrame(32);
-        [&] {
-            jclass urlCls = env->FindClass("java/net/URL");
-            jobject u = env->NewObject(urlCls, env->GetMethodID(urlCls, "<init>", "(Ljava/lang/String;)V"), env->NewStringUTF(url.c_str()));
-            if (!check(env, d, "URL")) return;
-            jobject conn = env->CallObjectMethod(u, env->GetMethodID(urlCls, "openConnection", "()Ljava/net/URLConnection;"));
-            if (!check(env, d, "openConnection")) return;
-            jclass hc = env->FindClass("java/net/HttpURLConnection");
-            env->CallVoidMethod(conn, env->GetMethodID(hc, "setConnectTimeout", "(I)V"), jint(20000));
-            env->CallVoidMethod(conn, env->GetMethodID(hc, "setReadTimeout", "(I)V"), jint(60000));
-            if (have) {
-                std::string range = "bytes=" + std::to_string(have) + "-";
-                env->CallVoidMethod(conn, env->GetMethodID(hc, "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V"),
-                                    env->NewStringUTF("Range"), env->NewStringUTF(range.c_str()));
-            }
-            jint code = env->CallIntMethod(conn, env->GetMethodID(hc, "getResponseCode", "()I"));
-            if (!check(env, d, "HTTP request")) return;
-            if (code == 416) { d.succeed(); return; }
-            if (code != 200 && code != 206) { d.fail("HTTP " + std::to_string(int(code))); return; }
-            if (code == 200) have = 0;
-            jobject in = env->CallObjectMethod(conn, env->GetMethodID(hc, "getInputStream", "()Ljava/io/InputStream;"));
-            if (!check(env, d, "getInputStream")) return;
-            jclass isCls = env->FindClass("java/io/InputStream");
-            jmethodID readM = env->GetMethodID(isCls, "read", "([B)I");
-            jbyteArray buf = env->NewByteArray(1 << 16);
-            std::FILE* f = std::fopen(destPath.c_str(), have ? "ab" : "wb");
-            if (!f) { d.fail("cannot write " + destPath); return; }
-            d.bytes_ = have;
-            for (;;) {
-                jint n = env->CallIntMethod(in, readM, buf);
-                if (!check(env, d, "read")) break;
-                if (n < 0) { d.succeed(); break; }
-                jbyte* p = env->GetByteArrayElements(buf, nullptr);
-                size_t w = std::fwrite(p, 1, size_t(n), f);
-                env->ReleaseByteArrayElements(buf, p, JNI_ABORT);
-                if (w != size_t(n)) { d.fail("cannot write " + destPath); break; }
-                d.bytes_ += uint64_t(n);
-            }
-            std::fclose(f);
-            env->CallVoidMethod(in, env->GetMethodID(isCls, "close", "()V"));
-            env->ExceptionClear();
-        }();
-        env->PopLocalFrame(nullptr);
-        g_vm->DetachCurrentThread();
+        File file{d, destPath, 0};
+        if (std::FILE* f = std::fopen(destPath.c_str(), "rb")) { std::fseek(f, 0, SEEK_END); file.have = uint64_t(std::ftell(f)); std::fclose(f); }
+        HttpCall call;
+        call.url = url;
+        if (file.have) call.headers = {{"Range", "bytes=" + std::to_string(file.have) + "-"}};
+        const int at = send(file, call, 20000, 60000, false);
+        if (file.out && std::fclose(file.out) != 0 && !file.over && !at) file.fail("cannot write " + destPath);
+        if (file.over) return;
+        if (at) d.fail(failure(at));
+        else d.succeed();
     });
     return dl;
 }
 
-} // namespace nemi::pack
-
-namespace nemi::pack {
-
-namespace {
-// Reads a java.io.InputStream (may be null) to the end.
-std::string readAll(JNIEnv* env, jobject in, std::size_t limit, bool& refused) {
-    std::string out;
-    if (!in) return out;
-    jclass isCls = env->FindClass("java/io/InputStream");
-    jmethodID readM = env->GetMethodID(isCls, "read", "([B)I");
-    jbyteArray buf = env->NewByteArray(1 << 16);
-    for (;;) {
-        jint n = env->CallIntMethod(in, readM, buf);
-        if (env->ExceptionCheck()) {env->ExceptionClear();refused=true;out.clear();break;}
-        if (n < 0) break;
-        if(limit && std::size_t(n)>limit-out.size()) {refused=true;out.clear();break;}
-        jbyte* p = env->GetByteArrayElements(buf, nullptr);
-        if(!p){env->ExceptionClear();refused=true;out.clear();break;}
-        out.append(reinterpret_cast<const char*>(p), size_t(n));
-        env->ReleaseByteArrayElements(buf, p, JNI_ABORT);
-    }
-    env->CallVoidMethod(in, env->GetMethodID(isCls, "close", "()V"));
-    env->ExceptionClear();
-    return out;
-}
-std::string jstr(JNIEnv* env, jstring s) {
-    if (!s) return {};
-    const char* c = env->GetStringUTFChars(s, nullptr);
-    std::string out = c ? c : "";
-    if (c) env->ReleaseStringUTFChars(s, c);
-    return out;
-}
-} // namespace
-
 bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
     if (!g_vm) return false;
     std::thread([call, done = std::move(done)]() {
-        HttpReply r;
-        JNIEnv* env = nullptr;
-        if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) { r.error = "cannot attach to the JavaVM"; done(std::move(r)); return; }
-        env->PushLocalFrame(64);
-        [&] {
-            auto failed = [&](const char* what) {
-                if (!env->ExceptionCheck()) return false;
-                jthrowable ex = env->ExceptionOccurred();
-                env->ExceptionClear();
-                r = HttpReply{};
-                r.timeout = env->IsInstanceOf(ex, env->FindClass("java/net/SocketTimeoutException"));
-                r.error = std::string(what) + " failed";
-                return true;
-            };
-            jclass urlCls = env->FindClass("java/net/URL");
-            jobject u = env->NewObject(urlCls, env->GetMethodID(urlCls, "<init>", "(Ljava/lang/String;)V"), env->NewStringUTF(call.url.c_str()));
-            if (failed("URL")) return;
-            jobject conn = env->CallObjectMethod(u, env->GetMethodID(urlCls, "openConnection", "()Ljava/net/URLConnection;"));
-            if (failed("openConnection")) return;
-            jclass hc = env->FindClass("java/net/HttpURLConnection");
-            if(call.forbidRedirects) {
-                env->CallVoidMethod(conn,env->GetMethodID(hc,"setInstanceFollowRedirects","(Z)V"),jboolean(false));
-                if(failed("redirect policy"))return;
-            }
-            env->CallVoidMethod(conn, env->GetMethodID(hc, "setConnectTimeout", "(I)V"), jint(call.timeoutMs));
-            env->CallVoidMethod(conn, env->GetMethodID(hc, "setReadTimeout", "(I)V"), jint(call.timeoutMs));
-            env->CallVoidMethod(conn, env->GetMethodID(hc, "setRequestMethod", "(Ljava/lang/String;)V"), env->NewStringUTF(call.method.c_str()));
-            if (failed("setRequestMethod")) return;
-            jmethodID setProp = env->GetMethodID(hc, "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V");
-            for (auto& [k, v] : call.headers) env->CallVoidMethod(conn, setProp, env->NewStringUTF(k.c_str()), env->NewStringUTF(v.c_str()));
-            if (!call.body.empty()) {
-                env->CallVoidMethod(conn, env->GetMethodID(hc, "setDoOutput", "(Z)V"), jboolean(true));
-                jobject os = env->CallObjectMethod(conn, env->GetMethodID(hc, "getOutputStream", "()Ljava/io/OutputStream;"));
-                if (failed("connect")) return;
-                jclass osCls = env->FindClass("java/io/OutputStream");
-                jbyteArray b = env->NewByteArray(jsize(call.body.size()));
-                env->SetByteArrayRegion(b, 0, jsize(call.body.size()), reinterpret_cast<const jbyte*>(call.body.data()));
-                env->CallVoidMethod(os, env->GetMethodID(osCls, "write", "([B)V"), b);
-                env->CallVoidMethod(os, env->GetMethodID(osCls, "close", "()V"));
-                if (failed("send")) return;
-            }
-            jint code = env->CallIntMethod(conn, env->GetMethodID(hc, "getResponseCode", "()I"));
-            if (failed("HTTP request")) return;
-            r.status = int(code);
-            jmethodID keyM = env->GetMethodID(hc, "getHeaderFieldKey", "(I)Ljava/lang/String;");
-            jmethodID valM = env->GetMethodID(hc, "getHeaderField", "(I)Ljava/lang/String;");
-            for (jint i = 1; i < 200; ++i) {   // index 0 is the status line
-                jstring k = jstring(env->CallObjectMethod(conn, keyM, i));
-                if (env->ExceptionCheck() || !k) { env->ExceptionClear(); break; }
-                r.headers.push_back({jstr(env, k), jstr(env, jstring(env->CallObjectMethod(conn, valM, i)))});
-            }
-            jobject in = env->CallObjectMethod(conn, env->GetMethodID(hc, code >= 400 ? "getErrorStream" : "getInputStream", "()Ljava/io/InputStream;"));
-            if (env->ExceptionCheck()) { env->ExceptionClear(); in = nullptr; }
-            bool refused=false;
-            r.body = readAll(env, in, call.maxReplyBytes, refused);
-            if(refused){r.status=0;r.error="response limit exceeded";}
-            env->CallVoidMethod(conn,env->GetMethodID(hc,"disconnect","()V"));
-            env->ExceptionClear();
-        }();
-        env->PopLocalFrame(nullptr);
-        g_vm->DetachCurrentThread();
-        done(std::move(r));
+        Reply r{{}, call.maxReplyBytes};
+        const int at = send(r, call, int(call.timeoutMs), int(call.timeoutMs), true), step = at & (kLate - 1);
+        if (step == kReading || step == kRefused) r.reply.status = 0, r.reply.body.clear(), r.reply.error = "response limit exceeded";
+        else if (step && step != kStream) r.reply = {}, r.reply.timeout = at & kLate, r.reply.error = failure(at);   // no stream: an answer without a body
+        done(std::move(r.reply));
     }).detach();
     return true;
 }

@@ -11,18 +11,7 @@ struct Decision {
     explicit operator bool() const { return reason==Reason::Ok; }
 };
 // Keys, not sentences: the host resolves these via Localization::tr and parameters.
-inline std::string_view reasonKey(Reason r) {
-    switch(r) {
-#define NEMI_REASON(value,key) case Reason::value:return "library.reason." key;
-        NEMI_REASON(Ok,"ok") NEMI_REASON(Invalid,"invalid") NEMI_REASON(Blocked,"blocked")
-        NEMI_REASON(Territory,"territory") NEMI_REASON(Slope,"slope") NEMI_REASON(Resources,"resources")
-        NEMI_REASON(Cooldown,"cooldown") NEMI_REASON(Target,"target") NEMI_REASON(Range,"range")
-        NEMI_REASON(Capacity,"capacity") NEMI_REASON(Busy,"busy") NEMI_REASON(Missing,"missing")
-        NEMI_REASON(Version,"version") NEMI_REASON(Cancelled,"cancelled")
-#undef NEMI_REASON
-    }
-    return "library.reason.invalid";
-}
+std::string_view reasonKey(Reason r); // engine/fledge/place_grid.fdg
 struct TraceEvent { std::int64_t tick=0,actor=0,action=0; Decision decision; };
 class DecisionTrace {
 public:

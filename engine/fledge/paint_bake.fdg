@@ -1,0 +1,462 @@
+// Textures for a simple mesh from a detailed one: the way the detailed surface faces, how open and how bent it is there, and paint that
+// has worn off by that (libraries/include/nemilib/modeling/TextureBake.h).
+// GPU-TWIN: engine/compute/shaders/texture_baker.fdg, compared in tests/render/compute_gpu_modeling_bake_fixture.h; what is done
+// once for a mesh or a picture has none. SIMD: the rays, in ray_tree.fdg.
+use float_tree
+use map_noise
+use math
+use mesh_brush
+use mesh_field
+use model_draft
+use ray_tree
+use vectors
+
+const TURNS = 64
+const _NONE = 4294967295 // of a texel that nothing covers
+const _FULL = 6.283185307179586
+
+// Every row has four numbers because a kernel reads the same list.
+value struct PaintTri {
+	corner, edge1, edge2, normal0, normal1, normal2, face: vec4
+	bend: vec4 // how much the surface bends at each corner
+}
+
+value struct PaintTexel {
+	place, normal: vec4
+	along: vec4 // the way of u; w: less than 0 if v goes the other way
+	key, unused1, unused2, unused3: u32
+}
+
+value struct PaintSample {
+	normal: vec4 // by the axes of the texture; w: 1 if there is a surface
+	surface: vec4 // how open it is, how much it bends, how far out it is
+	place: vec4
+}
+
+value struct PaintReach {
+	far: f32 // how far to look for the surface, out and in
+	shade: f32
+	off: f32 // a small step off the surface
+}
+
+fn _xyz(v: vec4) -> vec3 = vec3(v.x, v.y, v.z)
+fn _wide(v: vec3) -> vec4 = vec4(v.x, v.y, v.z, 0.0)
+fn _vec(v: vec3) -> vectors.Vec = vectors.vec(v.x, v.y, v.z)
+fn _least(a, b: vec3) -> vectors.Vec = vectors.vec(min(a.x, b.x), min(a.y, b.y), min(a.z, b.z))
+fn _most(a, b: vec3) -> vectors.Vec = vectors.vec(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z))
+
+fn _unit(a: vec3) -> vec3 {
+	let long: f32 = math.sqrt(dot(a, a))
+	return long>1e-8 ? a*(1.0/long) : vec3(0.0, 0.0, 1.0)
+}
+
+// ---- The detailed surface ----
+
+// Triangles without an area are left out. `nodes` and `ray_nodes` have room for twice as many as there are triangles, `rays` for as many;
+// `made` gets how many of the first two there are. The nodes are for the kernel, the rays for here; both go by the list that comes back.
+fn source(points, normals: [vec3], bends: [f32], corners: [int], nodes: [mesh_field.FieldNode], ray_nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], made: [int]) -> [PaintTri] {
+	let all: [PaintTri] = []
+	let low: [vectors.Vec] = []
+	let high: [vectors.Vec] = []
+	for t in 0..len(corners)/3 {
+		let i = corners[3*t]
+		let j = corners[3*t+1]
+		let k = corners[3*t+2]
+		let a = points[i]
+		let e1 = points[j]-a
+		let e2 = points[k]-a
+		let up = cross(e1, e2)
+		let long: f32 = math.sqrt(dot(up, up))
+		if !(long>1e-20) { continue }
+		push(all, PaintTri {
+			corner: _wide(a), edge1: _wide(e1), edge2: _wide(e2), normal0: _wide(normals[i]), normal1: _wide(normals[j]), normal2: _wide(normals[k])
+			face: _wide(up*(1.0/long)), bend: vec4(bends[i], bends[j], bends[k], 0.0)
+		})
+		let p = _least(points[j], points[k])
+		let q = _most(points[j], points[k])
+		push(low, _least(a, vec3(p.x, p.y, p.z)))
+		push(high, _most(a, vec3(q.x, q.y, q.z)))
+	}
+	let tree = float_tree.tree(low, high, 4)??float_tree.Tree { nodes: [], order: [] }
+	let rows = mesh_field.nodes(tree)
+	for i in 0..len(rows) { nodes[i] = rows[i] }
+	let out: [PaintTri] = map(tree.order, i => all[i])
+	let list: [ray_tree.RayTri] = []
+	for i in 0..len(out) {
+		push(list, ray_tree.RayTri { v0: _vec(_xyz(out[i].corner)), e1: _vec(_xyz(out[i].edge1)), e2: _vec(_xyz(out[i].edge2)), id: i })
+	}
+	let boxes = ray_tree.build(list)
+	for i in 0..len(list) { rays[i] = list[i] }
+	for i in 0..len(boxes) { ray_nodes[i] = boxes[i] }
+	made[0] = len(rows)
+	made[1] = len(boxes)
+	return out
+}
+
+// The bits of a number in the other order, as a share of 1: puts any first few numbers evenly.
+fn even(i: u32) -> f32 {
+	var x = long(i)
+	x = (x&0xffff)<<16|x>>16
+	x = (x&0x55555555)<<1|(x&0xaaaaaaaa)>>1
+	x = (x&0x33333333)<<2|(x&0xcccccccc)>>2
+	x = (x&0x0f0f0f0f)<<4|(x&0xf0f0f0f0)>>4
+	x = (x&0x00ff00ff)<<8|(x&0xff00ff00)>>8
+	return f32(f64(x)*2.3283064365386963e-10)
+}
+
+// Rays over a half sphere around z, more of them near it, and {cosine, sine} of turns of them.
+fn ways(out, turns: [vec4]) {
+	for i in 0..len(out) {
+		let share = (f64(i)+0.5)/f64(len(out))
+		let r = math.sqrt(share)
+		let a = _FULL*f64(even(u32(i)))
+		out[i] = vec4(f32(r*math.cos(a)), f32(r*math.sin(a)), f32(math.sqrt(max(0.0, 1.0-share))), 0.0)
+	}
+	for k in 0..len(turns) {
+		let a = _FULL*f64(k)/f64(len(turns))
+		turns[k] = vec4(f32(math.cos(a)), f32(math.sin(a)), 0.0, 0.0)
+	}
+}
+
+// ---- What a texel sees ----
+
+// Only triangles whose corners face the ray.
+struct _Front {
+	triangles: [PaintTri]
+	way: vec3
+}
+
+impl ray_tree.Cover for _Front {
+	fn there(c: _Front, id: int, u, v: f32) -> bool = _faces(c.triangles[id], c.way)
+}
+
+fn _faces(t: PaintTri, way: vec3) -> bool = dot(_xyz(t.normal0)+_xyz(t.normal1)+_xyz(t.normal2), way)<0.0
+
+fn look(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], triangles: [PaintTri], ways, turns: [vec4], r: PaintReach, texels: [PaintTexel], out: [PaintSample]) {
+	let front = _Front { triangles: triangles, way: vec3(0.0, 0.0, 0.0) }
+	let solid = ray_tree.Solid { unused: true }
+	let stack = array(ray_tree.DEEP, 0)
+	for i in 0..len(texels) {
+		let texel = texels[i]
+		let n = _xyz(texel.normal)
+		let from = _xyz(texel.place)+n*r.far
+		let way = n*-1.0
+		front.way = way
+		let hit = ray_tree.trace(nodes, rays, front, _vec(from), _vec(way), 0.0, r.far*2.0, false, stack)
+		var place = _xyz(texel.place)
+		var normal = n
+		var bend: f32 = 0.0
+		var height: f32 = 0.0
+		var open: f32 = 1.0
+		if hit.id>=0 {
+			let t = triangles[hit.id]
+			let hu: f32 = hit.u
+			let hv: f32 = hit.v
+			let w: f32 = 1.0-hu-hv
+			let far: f32 = hit.t
+			place = from+way*far
+			normal = _unit(_xyz(t.normal0)*w+_xyz(t.normal1)*hu+_xyz(t.normal2)*hv)
+			bend = t.bend.x*w+t.bend.y*hit.u+t.bend.z*hit.v
+			height = r.far-hit.t
+			var face = _xyz(t.face)
+			if dot(face, normal)<0.0 { face = face*-1.0 }
+			let off = _vec(place+face*r.off)
+			let s: f32 = normal.z>=0.0 ? 1.0 : -1.0
+			let a: f32 = -1.0/(s+normal.z)
+			let b: f32 = normal.x*normal.y*a
+			let side = vec3(1.0+s*normal.x*normal.x*a, s*b, -s*normal.x)
+			let up = vec3(b, s+normal.y*normal.y*a, -normal.y)
+			let turn = turns[int(map_noise.hash(u64(texel.key))%u64(TURNS))]
+			var used = 0
+			var hidden = 0
+			for l in ways {
+				let x: f32 = l.x*turn.x-l.y*turn.y
+				let y: f32 = l.x*turn.y+l.y*turn.x
+				let d = side*x+up*y+normal*l.z
+				if dot(d, face)<=0.0 { continue }
+				used++
+				if ray_tree.trace(nodes, rays, solid, off, _vec(d), 0.0, r.shade, true, stack).id>=0 { hidden++ }
+			}
+			if used>0 { open = 1.0-f32(hidden)/f32(used) }
+		}
+		let along = _unit(_xyz(texel.along)-n*dot(n, _xyz(texel.along)))
+		var across = cross(n, along)
+		if texel.along.w<0.0 { across = across*-1.0 }
+		let turned = _unit(vec3(dot(normal, along), dot(normal, across), dot(normal, n)))
+		out[i] = PaintSample {
+			normal: vec4(turned.x, turned.y, turned.z, f32(hit.id>=0 ? 1.0 : 0.0))
+			surface: vec4(open, bend, height, 0.0)
+			place: _wide(place)
+		}
+	}
+}
+
+// ---- Wear ----
+
+value struct PaintLayer {
+	colour: vec3
+	amount, rough, metal: f32
+	width: f32 // of an edge: how much of what stands out is worn
+}
+
+value struct PaintWear {
+	colour: vec3
+	rough, metal: f32
+	radius: f32 // a bend as round as this counts fully
+	fine, chips_fine: f32
+	seed: int
+	edge, dirt, chips: PaintLayer
+}
+
+value struct PaintWorn {
+	colour: vec4 // w: rough
+	extra: vec4 // metal, then how much is edge, dirt, chip
+}
+
+fn _rising(from, to, x: f32) -> f32 {
+	let t: f32 = min(max((x-from)/(to-from), 0.0), 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+fn _part(x: f32) -> f32 = min(max(x, 0.0), 1.0)
+
+fn _noise(place: vec3, fine: f32, seed: int) -> f32 {
+	if let v = mesh_brush.bump(mesh_brush.Bumps { rough: 1, height: 1.0, fine, seed, layers: 2 }, place) { return 0.5+0.5*min(max(v, -1.0), 1.0) }
+	return 0.5
+}
+
+fn _over(a: vec4, layer: PaintLayer, t: f32) -> vec4 {
+	return vec4(a.x+(layer.colour.x-a.x)*t, a.y+(layer.colour.y-a.y)*t, a.z+(layer.colour.z-a.z)*t, a.w+(layer.rough-a.w)*t)
+}
+
+fn wear(samples: [PaintSample], w: PaintWear, out: [PaintWorn]) {
+	for i in 0..len(samples) {
+		let place = _xyz(samples[i].place)
+		let bend: f32 = min(max(samples[i].surface.y*w.radius, -1.0), 1.0)
+		let edge = _part(w.edge.amount*_rising(1.0-w.edge.width, 1.0, bend)*(0.5+0.5*_noise(place, w.fine, w.seed)))
+		let hollow: f32 = bend<0.0 ? -bend : 0.0
+		let dirt = _part(w.dirt.amount*((1.0-samples[i].surface.x)+hollow)*(0.6+0.4*_noise(place, w.fine*1.7, w.seed+11)))
+		let chip: f32 = w.chips.amount>0.0&&bend>0.1&&_noise(place, w.chips_fine, w.seed+23)>1.0-w.chips.amount*_rising(0.1, 1.0, bend) ? 1.0 : 0.0
+		var colour = vec4(w.colour.x, w.colour.y, w.colour.z, w.rough)
+		colour = _over(_over(_over(colour, w.edge, edge), w.chips, chip), w.dirt, dirt)
+		var metal: f32 = w.metal
+		metal = metal+(w.edge.metal-metal)*edge
+		metal = metal+(w.chips.metal-metal)*chip
+		out[i] = PaintWorn { colour, extra: vec4(metal*(1.0-dirt), edge, dirt, chip) }
+	}
+}
+
+// ---- The texels of the simple mesh ----
+
+value struct PaintFrame {
+	x, y, z, at: vec3 // where the axes and the middle of the mesh go
+}
+
+fn turned(f: PaintFrame, v: vec3) -> vec3 {
+	return vec3(f.x.x*v.x+f.y.x*v.y+f.z.x*v.z, f.x.y*v.x+f.y.y*v.y+f.z.y*v.z, f.x.z*v.x+f.y.z*v.y+f.z.z*v.z)
+}
+
+fn put(f: PaintFrame, p: vec3) -> vec3 {
+	let v = turned(f, p)
+	return vec3(v.x+f.at.x, v.y+f.at.y, v.z+f.at.z)
+}
+
+// A normal stays upright on a surface that is stretched: by the cofactors of the matrix.
+fn put_normal(f: PaintFrame, n: vec3) -> vec3 {
+	let a = cross(f.y, f.z)
+	let b = cross(f.z, f.x)
+	let c = cross(f.x, f.y)
+	let v = vec3(a.x*n.x+b.x*n.y+c.x*n.z, a.y*n.x+b.y*n.y+c.y*n.z, a.z*n.x+b.z*n.y+c.z*n.z)
+	let long: f32 = math.sqrt(dot(v, v))
+	return long>1e-20 ? v*(1.0/long) : vec3(0.0, 1.0, 0.0)
+}
+
+// The middles of the texels of a square picture that the triangles cover by their texture places, in the order of the triangles; the
+// first one keeps a texel. `slots` gets for each texel of the picture its place in the list or all bits, `outside` how many triangles
+// lie beside the picture.
+fn cover(vertices: [model_draft.DraftVertex], corners: [int], f: PaintFrame, size: int, slots: [u32], outside: [int]) -> [PaintTexel] {
+	let out: [PaintTexel] = []
+	for i in 0..len(slots) { slots[i] = _NONE }
+	outside[0] = 0
+	let x = array(3, 0.0)
+	let y = array(3, 0.0)
+	let p = array(3, vec3(0.0, 0.0, 0.0))
+	let n = array(3, vec3(0.0, 0.0, 0.0))
+	let t = array(3, vec3(0.0, 0.0, 0.0))
+	for k in 0..len(corners)/3 {
+		var beside = false
+		for c in 0..3 {
+			let v = vertices[corners[3*k+c]]
+			if v.u<-0.0001||v.u>f32(1.0001)||v.v<-0.0001||v.v>f32(1.0001) { beside = true }
+			x[c] = f64(v.u)*f64(size)-0.5
+			y[c] = f64(v.v)*f64(size)-0.5
+		}
+		if beside {
+			outside[0]++
+			continue
+		}
+		let area = (x[1]-x[0])*(y[2]-y[0])-(x[2]-x[0])*(y[1]-y[0])
+		if abs(area)<1e-12 { continue }
+		let left = max(0, int(math.ceil(min(min(x[0], x[1]), x[2]))))
+		let right = min(size-1, int(math.floor(max(max(x[0], x[1]), x[2]))))
+		let top = max(0, int(math.ceil(min(min(y[0], y[1]), y[2]))))
+		let bottom = min(size-1, int(math.floor(max(max(y[0], y[1]), y[2]))))
+		for c in 0..3 {
+			let v = vertices[corners[3*k+c]]
+			p[c] = put(f, vec3(v.x, v.y, v.z))
+			n[c] = put_normal(f, vec3(v.nx, v.ny, v.nz))
+			t[c] = turned(f, vec3(v.tx, v.ty, v.tz))
+		}
+		let hand: f32 = vertices[corners[3*k]].tw<0.0 ? -1.0 : 1.0
+		for row in top..bottom+1 {
+			for column in left..right+1 {
+				let px = f64(column)
+				let py = f64(row)
+				let w0 = ((x[1]-px)*(y[2]-py)-(x[2]-px)*(y[1]-py))/area
+				let w1 = ((x[2]-px)*(y[0]-py)-(x[0]-px)*(y[2]-py))/area
+				let w2 = 1.0-w0-w1
+				if w0<-1e-9||w1<-1e-9||w2<-1e-9 { continue }
+				let id = row*size+column
+				if long(slots[id])!=_NONE { continue }
+				let a = f32(w0)
+				let b = f32(w1)
+				let c = f32(w2)
+				let mixed = n[0]*a+n[1]*b+n[2]*c
+				let long: f32 = math.sqrt(dot(mixed, mixed))
+				let normal: vec3 = long>1e-20 ? long>1e-8 ? mixed*(1.0/long) : vec3(0.0, 1.0, 0.0) : n[0]
+				let along = t[0]*a+t[1]*b+t[2]*c
+				slots[id] = u32(len(out))
+				push(out, PaintTexel {
+					place: _wide(p[0]*a+p[1]*b+p[2]*c), normal: _wide(normal), along: vec4(along.x, along.y, along.z, hand)
+					key: u32(id), unused1: 0, unused2: 0, unused3: 0
+				})
+			}
+		}
+	}
+	return out
+}
+
+// ---- The pictures ----
+
+const NORMALS = 0 // the way the surface faces
+const SURFACE = 1 // red open, green rough, blue metal
+const COLOURS = 2 // RGBA, sRGB
+const MASKS = 3 // red how much it stands out (half: flat), green how hollow, blue edge, alpha dirt
+
+value struct PaintPicture {
+	kind, size: int
+	rings: int // how far to go on beside what is covered
+	shaded: int // 1: how open it is counts
+	base: vec4 // colour of what is not worn, its w too
+	rough, metal: f32
+	radius: f32 // of a bend that counts fully in the masks
+}
+
+fn byte(x: f32) -> int = int(math.round(f64(_part(x)*255.0)))
+
+fn light(x: f32) -> int {
+	let c = _part(x)
+	return byte(c<=0.0031308 ? c*12.92 : 1.055*math.powf(c, f32(1.0)/f32(2.4))-0.055)
+}
+
+// `worn` is empty for paint that is as new.
+fn picture(p: PaintPicture, samples: [PaintSample], worn: [PaintWorn], slots: [u32], out: [u8]) {
+	let old = len(worn)>0
+	let covered = array(len(slots), false)
+	for i in 0..len(slots) {
+		if long(slots[i])==_NONE { continue }
+		covered[i] = true
+		let k = int(slots[i])
+		if p.kind==NORMALS {
+			let n = samples[k].normal
+			set(out, i, byte(n.x*0.5+0.5), byte(n.y*0.5+0.5), byte(n.z*0.5+0.5), 255)
+		} else if p.kind==SURFACE {
+			set(out, i, p.shaded!=0 ? byte(samples[k].surface.x) : 255, byte(old ? worn[k].colour.w : p.rough), byte(old ? worn[k].extra.x : p.metal), 255)
+		} else if p.kind==COLOURS {
+			let c = worn[k].colour
+			set(out, i, light(c.x), light(c.y), light(c.z), byte(p.base.w))
+		} else {
+			let c: f32 = min(max(samples[k].surface.y*p.radius, -1.0), 1.0)
+			set(out, i, byte(0.5+0.5*c), byte(c<0.0 ? -c : 0.0), old ? byte(worn[k].extra.y) : 0, old ? byte(worn[k].extra.z) : 0)
+		}
+	}
+	_go_on(out, covered, p.size, p.rings)
+	for i in 0..len(slots) {
+		if covered[i] { continue }
+		if p.kind==NORMALS { set(out, i, 128, 128, 255, 255) } else if p.kind==SURFACE {
+			set(out, i, 255, byte(p.rough), byte(p.metal), 255)
+		} else if p.kind==COLOURS { set(out, i, light(p.base.x), light(p.base.y), light(p.base.z), byte(p.base.w)) } else { set(out, i, 128, 0, 0, 0) }
+	}
+}
+
+fn set(out: [u8], i: int, r, g, b, a: int) {
+	out[4*i] = r
+	out[4*i+1] = g
+	out[4*i+2] = b
+	out[4*i+3] = a
+}
+
+// Texels next to covered ones get the mean of those, ring after ring, so that a seam does not show when the picture is made smaller.
+fn _go_on(out: [u8], covered: [bool], size, rings: int) {
+	var ring: [int] = []
+	for y in 0..size {
+		for x in 0..size {
+			if !covered[y*size+x]&&_near(covered, size, x, y) { push(ring, y*size+x) }
+		}
+	}
+	for _ in 0..rings {
+		if len(ring)==0 { break }
+		let means = _bytes(4*len(ring))
+		for k in 0..len(ring) {
+			let x = ring[k]%size
+			let y = ring[k]/size
+			var r = 0
+			var g = 0
+			var b = 0
+			var a = 0
+			var n = 0
+			for v in max(y-1, 0)..min(y+2, size) {
+				for u in max(x-1, 0)..min(x+2, size) {
+					let q = v*size+u
+					if !covered[q] { continue }
+					r += int(out[4*q])
+					g += int(out[4*q+1])
+					b += int(out[4*q+2])
+					a += int(out[4*q+3])
+					n++
+				}
+			}
+			set(means, k, (r+n/2)/n, (g+n/2)/n, (b+n/2)/n, (a+n/2)/n)
+		}
+		for k in 0..len(ring) {
+			covered[ring[k]] = true
+			set(out, ring[k], means[4*k], means[4*k+1], means[4*k+2], means[4*k+3])
+		}
+		let next: [int] = []
+		let seen: {int: bool} = {}
+		for i in ring {
+			let x = i%size
+			let y = i/size
+			for v in max(y-1, 0)..min(y+2, size) {
+				for u in max(x-1, 0)..min(x+2, size) {
+					let q = v*size+u
+					if covered[q]||get(seen, q, false) { continue }
+					seen[q] = true
+					push(next, q)
+				}
+			}
+		}
+		ring = next
+	}
+}
+
+fn _bytes(n: int) -> [u8] = array(n, 0)
+
+fn _near(covered: [bool], size, x, y: int) -> bool {
+	for v in max(y-1, 0)..min(y+2, size) {
+		for u in max(x-1, 0)..min(x+2, size) {
+			if covered[v*size+u] { return true }
+		}
+	}
+	return false
+}

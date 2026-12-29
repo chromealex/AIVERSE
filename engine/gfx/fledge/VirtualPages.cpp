@@ -1,11 +1,14 @@
 #include "engine/gfx/VirtualTextureFeedback.h"
-#include "engine/gfx/VirtualTexturePageArchiveWriter.h"
+#include "engine/gfx/VirtualTextureArchiveManifest.h"
 #include "engine/gfx/VirtualTexturePageTable.h"
 #include "engine/gfx/VirtualTexturePhysicalMips.h"
 #include "engine/gfx/VirtualTexturePrefetchWrap.h"
 #include "engine/gfx/TextureMipResidency.h"
 #include "engine/fledge/Call.h"
+#include <array>
 #include <bit>
+#include <cstdio>
+#include <limits>
 
 namespace nemi::gfx {
 using namespace fledge::detail;
@@ -163,19 +166,83 @@ bool buildVirtualTexturePhysicalMips(const void* base, size_t baseBytes, int sid
 }
 
 namespace {
-fl_arr_u8 bytes(std::span<const uint8_t> b) { return {const_cast<uint8_t*>(b.data()), int64_t(b.size())}; }
+
+constexpr int64_t kNumbers = 14; // of page_store.fdg
+
+struct Archive {
+    std::array<int64_t, kNumbers> a{};
+    std::string root;
+
+    explicit Archive(const std::filesystem::path& path) {
+        const auto utf8 = path.u8string();
+        root.assign(utf8.begin(), utf8.end());
+    }
+    fl_arr_long numbers() { return {a.data(), kNumbers}; }
+    // `why` is what is wrong.
+    bool done(const fl_str& why, VirtualTextureArchiveVersion& out, std::string& error) const {
+        error = text(why);
+        if (!error.empty()) return false;
+        out.revision = uint64_t(a[0]); out.contentHash = uint64_t(a[1]);
+        out.width = int(a[2]); out.height = int(a[3]);
+        out.baseTilesX = int(a[4]); out.baseTilesY = int(a[5]);
+        out.mipLevels = int(a[6]); out.virtualLayers = int(a[7]);
+        out.pageSize = int(a[8]); out.gutter = int(a[9]);
+        out.addressU = SamplerAddressMode(a[10]); out.addressV = SamplerAddressMode(a[11]);
+        out.pageCount = size_t(a[12]); out.archiveBytes = size_t(a[13]);
+        return true;
+    }
+};
+
+int64_t budget(size_t n) { return int64_t(std::min<uint64_t>(n, std::numeric_limits<int64_t>::max())); }
+
+} // namespace
+
+bool VirtualTexturePageArchiveWriter::pack(const std::filesystem::path& versionsRoot, uint64_t revision,
+                                           std::span<const VirtualTextureArchiveLayer> layers, const VirtualTextureArchivePackConfig& cfg,
+                                           VirtualTextureArchiveVersion& out, std::string& error) {
+    out = {};
+    Archive p(versionsRoot);
+    p.a[0] = int64_t(revision);
+    p.a[8] = cfg.pageSize; p.a[9] = cfg.gutter;
+    p.a[10] = int64_t(cfg.addressU); p.a[11] = int64_t(cfg.addressV);
+    std::vector<int64_t> sizes;
+    for (const auto& l : layers) sizes.insert(sizes.end(), {l.width, l.height, int64_t(l.rgba.size())});
+    int64_t limits[] = {budget(cfg.maxArchiveBytes), budget(cfg.maxPages), budget(cfg.maxSourceBytes)};
+    const auto image = [](void* from, int32_t i) -> void* {
+        return const_cast<uint8_t*>((*static_cast<std::span<const VirtualTextureArchiveLayer>*>(from))[size_t(i)].rgba.data());
+    };
+    const ThreadMemory memory;
+    if (!p.done(nemi_fdg_page_store_pack(given(p.root), p.numbers(), {sizes.data(), int64_t(sizes.size())}, {limits, 3}, {image, &layers}), out,
+                error))
+        return false;
+    char name[48];
+    std::snprintf(name, sizeof name, "v%llu-%016llx", static_cast<unsigned long long>(revision), static_cast<unsigned long long>(out.contentHash));
+    out.directory = versionsRoot / name;
+    return true;
 }
 
-void cutVirtualTexturePage(std::span<const uint8_t> image, int width, int height, std::span<uint8_t> page, int pageSize, int gutter, int x,
-                           int y, SamplerAddressMode addressU, SamplerAddressMode addressV) {
+bool importVirtualTextureArchiveManifest(std::string_view manifest, const std::filesystem::path& directory, VirtualTextureArchiveVersion& out,
+                                         std::string& error, size_t maxArchiveBytes, size_t maxPages, uint64_t importedRevision) {
+    out = {};
+    Archive p(directory);
+    p.a[0] = int64_t(importedRevision);
+    int64_t limits[] = {budget(maxArchiveBytes), budget(maxPages)};
     const ThreadMemory memory;
-    nemi_fdg_page_cut(bytes(image), width, height, bytes(page), pageSize, gutter, x, y, int(addressU), int(addressV));
+    if (!p.done(nemi_fdg_page_store_check(given(manifest), given(p.root), p.numbers(), {limits, 2}), out, error)) return false;
+    out.directory = directory;
+    return true;
 }
 
-void halveVirtualTextureImage(std::span<const uint8_t> image, int width, int height, std::span<uint8_t> smaller, SamplerAddressMode addressU,
-                              SamplerAddressMode addressV) {
+bool loadVirtualTextureArchiveManifest(const std::filesystem::path& directory, VirtualTextureArchiveVersion& out, std::string& error,
+                                       size_t maxArchiveBytes, size_t maxPages, uint64_t importedRevision) {
+    out = {};
+    Archive p(directory);
+    p.a[0] = int64_t(importedRevision);
+    int64_t limits[] = {budget(maxArchiveBytes), budget(maxPages)};
     const ThreadMemory memory;
-    nemi_fdg_page_halve(bytes(image), width, height, bytes(smaller), int(addressU), int(addressV));
+    if (!p.done(nemi_fdg_page_store_load(given(p.root), p.numbers(), {limits, 2}), out, error)) return false;
+    out.directory = directory;
+    return true;
 }
 
 // ---- what to load

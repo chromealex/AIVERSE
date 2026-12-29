@@ -7,12 +7,15 @@
 //   plugins      ask the manager of Studio plugins: [action, name]
 //   call         run another operation: [name, parameters]
 //   save         a part of game.json, or a list of parts with a list of values, then `result`; with "doc" as "rules" of rules.json, where
-//                "checked" says that the game has to load with it
-//   write        a text file of the project, then `result`
+//                "checked" says that the game has to load with it and "reload" only that it is loaded again
+//   write        a text file of the project, then `result`; "new": there must be none, and with `save` both are done or none. "saved" is
+//                then the note for what `save` changed
 //   publish      [path, text] of texts of the project, then the file "remove" if there is one is deleted, then `result`; see `publish`;
 //                "still" is the "revision" that the first file has to have then, 0 for none
 //   read         `result` with the text of a file of the project as "text"
-//   map          a part of the open map, then `result`
+//   map          a part of the open map, or a list of parts with a list of values, then `result`; "players" is a part too
+//   things       {"remove": [places, the last one first], "set": [[place, {"type", "owner", "x", "z", "id", "garrison", "amount", and more,
+//                null to take that away}]], "add": [the same without a place]} of the open map, then `result`; with `map` one step to undo
 //   file         `result` with the text of a file of the engine as "text"
 //   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
 //                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
@@ -134,6 +137,17 @@ fn hand_over(to: str, what: str, with: data.Node) -> data.Node {
 	return _step(to, list)
 }
 
+// What to ask as "operation" for a change of game.json that says whether it was done.
+fn setting(path: str, value: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "path", data.text_of(path))
+	data.put(with, "value", value)
+	let out = data.new_list()
+	push(out.items, data.text_of("set_manifest"))
+	push(out.items, with)
+	return out
+}
+
 // Puts `value` under `key` of game.json, or takes it out for null: one step of the history with the name `what`.
 fn save(key: str, value: data.Node, what, note: str, answer: data.Node) -> data.Node {
 	let out = _step("save", data.text_of(key))
@@ -195,6 +209,15 @@ fn map_part(key: str, value: data.Node, cells: [int], note: str, answer: data.No
 	let rect = data.new_list()
 	for x in cells { push(rect.items, data.number_of(x)) }
 	data.put(out, "cells", rect)
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
+}
+
+// The same for several parts of the map in one step to undo; `values` is a list.
+fn map_parts(keys: [str], values: data.Node, note: str, answer: data.Node) -> data.Node {
+	let out = _step("map", words(keys))
+	data.put(out, "value", values)
 	data.put(out, "note", data.text_of(note))
 	data.put(out, "result", answer)
 	return out

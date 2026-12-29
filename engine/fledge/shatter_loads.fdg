@@ -1,0 +1,180 @@
+// The weight in a thing made of chunks (shatter.fdg): when its structure changes, the load of each chunk looks for its way to the ground, and
+// bonds that have to carry more than is left of them give way. bearing.fdg does one round; here is what it works on and what follows.
+use bearing
+use ecs
+use real
+use shatter
+
+const MOST_CHUNKS = 4096
+const ROUNDS = 64
+
+// The chunks that stand, by entity, as bearing.fdg takes them. `holds` is the row of the bond of each pair of neighbours; of several the one whose
+// entity comes first.
+struct Weights {
+	rows: [int]
+	number: [int] // of a row of chunks, -1 if it does not stand
+	mass, anchor, height: [u32]
+	box: [int]
+}
+
+struct Ways {
+	first, beside: [u32]
+	holds: [int]
+	ends: [int] // two chunks and the row of the bond, for all bonds
+}
+
+// `upright`: chunks rest only on what is below them. None if there are too many or one lies too far out.
+fn weights[T: real.Real](c: shatter.Chunks[T], upright, bends: bool) -> Weights? {
+	let list: [long] = []
+	for r in 0..len(c.rows.owner) {
+		let m = ecs.row_at(c.members.slot, c.rows.owner[r].index)
+		if m<0||c.rows.data[r].dormant||c.members.data[m].broken||c.members.data[m].detached { continue }
+		push(list, shatter.packed(c.rows.owner[r]))
+	}
+	if len(list)>MOST_CHUNKS { return none }
+	sort(list)
+	let w = Weights { rows: [], number: array(len(c.rows.owner), -1), mass: [], anchor: [], height: [], box: [] }
+	let q = array(6, 0)
+	for p in list {
+		let index = int(p&0xffffffff)
+		let r = c.rows.slot[index]
+		w.number[r] = len(w.rows)
+		push(w.rows, r)
+		push(w.mass, min(c.rows.data[r].mass, shatter.MOST_MASS))
+		push(w.anchor, c.members.data[c.members.slot[index]].anchored ? 1 : 0)
+		let at = shatter.WIDE*r+shatter.BOX
+		if bends {
+			if !shatter.small_box(c.boxes, at, q, 0, 0) { return none }
+			for v in q { push(w.box, v) }
+		}
+		if upright {
+			let bottom = shatter.small(c.boxes[at+1])
+			if bottom==none { return none }
+			push(w.height, long(bottom??0)+shatter.FAR)
+		}
+	}
+	return w
+}
+
+// Who touches whom now. Neighbours are in order because they are written down twice: first by the one, then by the other.
+fn ways(chunks: ecs.Column[shatter.ShatterChunk], bonds: ecs.Column[shatter.ShatterBond], w: Weights) -> Ways {
+	let n = len(w.rows)
+	let ends: [int] = []
+	let count = array(n+1, 0)
+	for i in 0..len(bonds.owner) {
+		if !shatter.sound_bond(bonds.data[i]) { continue }
+		let a = ecs.row(chunks, bonds.data[i].first)
+		let b = ecs.row(chunks, bonds.data[i].second)
+		if a<0||b<0||w.number[a]<0||w.number[b]<0 { continue }
+		push(ends, w.number[a])
+		push(ends, w.number[b])
+		push(ends, i)
+		count[w.number[a]+1] += 1
+		count[w.number[b]+1] += 1
+	}
+	for i in 0..n { count[i+1] += count[i] }
+	let start = copy(count)
+	let once = array(count[n], 0)
+	let by = array(count[n], 0)
+	for k in 0..len(ends)/3 {
+		for side in 0..2 {
+			let at = start[ends[3*k+side]]
+			start[ends[3*k+side]] = at+1
+			once[at] = ends[3*k+1-side]
+			by[at] = ends[3*k+2]
+		}
+	}
+	for i in 0..n { start[i] = count[i] }
+	let beside = array(count[n], 0)
+	let holds = array(count[n], 0)
+	for i in 0..n {
+		for k in count[i]..count[i+1] {
+			let to = once[k]
+			let at = start[to]
+			start[to] = at+1
+			beside[at] = i
+			holds[at] = by[k]
+		}
+	}
+	// two chunks may have several bonds
+	let out = Ways { first: [0], beside: [], holds: [], ends: ends }
+	for i in 0..n {
+		for k in count[i]..count[i+1] {
+			let last = len(out.holds)-1
+			if k>count[i]&&beside[k]==beside[k-1] {
+				if shatter.packed(bonds.owner[holds[k]])<shatter.packed(bonds.owner[out.holds[last]]) { out.holds[last] = holds[k] }
+				continue
+			}
+			push(out.beside, beside[k])
+			push(out.holds, holds[k])
+		}
+		push(out.first, len(out.holds))
+	}
+	return out
+}
+
+// Breaks the bonds that cannot carry their load. Gives their rows. `shared`: a chunk rests on all that carries it and only on what is below; then only the
+// worst give way at a time and the load is looked at again, so the weak joint beside a lost support goes first and what it would have
+// handed on never comes to the far columns. `bends`: a load beside its supports bends the joints.
+fn settle[T: real.Real](c: shatter.Chunks[T], bonds: ecs.Column[shatter.ShatterBond], shared, bends: bool) -> [int] {
+	let gone: [int] = []
+	if let w = weights(c, shared, shared&&bends) {
+		var box = w.box
+		for round in 0..(shared ? ROUNDS : 1) {
+			let way = ways(c.rows, bonds, w)
+			var g = bearing.Graph { mass: w.mass, anchor: w.anchor, first: way.first, beside: way.beside, height: w.height, box: box }
+			if round==0&&len(box)>0&&!bearing.sound(g) {
+				box = []
+				g = bearing.Graph { mass: w.mass, anchor: w.anchor, first: way.first, beside: way.beside, height: w.height, box: box }
+			}
+			let rows = _too_much(bonds, g, way, shared)
+			if len(rows)==0 { break }
+			for r in rows {
+				bonds.data[r].damage = bonds.data[r].strength
+				push(gone, r)
+			}
+		}
+	}
+	return gone
+}
+
+// The rows of the bonds that give way in one round.
+fn _too_much(bonds: ecs.Column[shatter.ShatterBond], g: bearing.Graph, way: Ways, shared: bool) -> [int] {
+	let l = bearing.loads(g, shared)
+	let many = len(way.holds)
+	let out: [int] = []
+	let over: [u64] = array(shared ? many : 0, 0)
+	var worst: u64 = 0
+	let carrying: [u8] = array(shared ? many : 0, 0)
+	let share = shared ? bearing.shares(g, l, carrying) : []
+	let bend = shared ? bearing.bending(g, l) : []
+	for i in 0..len(g.mass) {
+		let from = int(way.first[i])
+		let to = int(way.first[i+1])
+		if !shared {
+			if l.parent[i]==bearing.NONE { continue }
+			for k in from..to {
+				if way.beside[k]!=l.parent[i] { continue }
+				let b = bonds.data[way.holds[k]]
+				if long(l.load[i])>b.strength-b.damage { push(out, way.holds[k]) }
+			}
+			continue
+		}
+		for k in from..to {
+			if l.parent[i]==bearing.NONE||carrying[k]==0 { continue }
+			let load = min(long(share[k])+long(bend[i]), 0xffffffff)
+			let left = bonds.data[way.holds[k]].strength-bonds.data[way.holds[k]].damage
+			if load<=left { continue }
+			over[k] = (u64(load)<<16)/u64(max(left, 1))
+			worst = max(worst, over[k])
+		}
+	}
+	for k in 0..len(over) {
+		if over[k]!=0&&2*over[k]>=worst { push(out, way.holds[k]) }
+	}
+	// what no support holds up tears off from what stands: joints are not pulled on
+	for k in 0..(shared ? len(way.ends)/3 : 0) {
+		if (l.level[way.ends[3*k]]==bearing.NONE)!=(l.level[way.ends[3*k+1]]==bearing.NONE) { push(out, way.ends[3*k+2]) }
+	}
+	return out
+}

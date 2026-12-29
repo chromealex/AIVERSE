@@ -743,7 +743,7 @@ fn _put(to: [f32], v: vec4, four: bool) {
 
 fn _clips(m: _Made) {
 	for q in m.s.sequences {
-		let clip = model_draft.Clip { name: q.name=="" ? "sequence"+str(len(m.d.clips)) : q.name, length: 0.0, channels: [] }
+		let clip = model_draft.clip(q.name=="" ? "sequence"+str(len(m.d.clips)) : q.name, 0.0)
 		if q.to<q.from {
 			_warn(m, $"sequence '{clip.name}' ends before it starts; skipped")
 			continue

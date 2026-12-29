@@ -22,6 +22,7 @@ class MediaClock {
         bool playing = false, loop = false, ended = false;
     } t_;
     friend struct MediaClockRows;
+    friend class VideoPlayer;
 
 public:
     void setDuration(int64_t us);

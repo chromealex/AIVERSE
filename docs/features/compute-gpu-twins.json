@@ -30,7 +30,7 @@
     "engine/compute/shaders/cloth.fdg",
     "engine/cloth/ClothGpu.cpp",
     "engine/cloth/ClothGpu.h",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "skills/visuals/nemi-cloth/SKILL.md",
     "tests/cloth/FakeDevice.h",
     "tests/cloth/gpu.cpp",

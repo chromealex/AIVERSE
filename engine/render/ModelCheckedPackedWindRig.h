@@ -38,49 +38,11 @@ struct CheckedPackedWindRig {
             rig.index==o.rig.index&&atlas.index==o.atlas.index&&rig.texture==o.rig.texture&&
             atlas.texture==o.atlas.texture&&rig.pixels==o.rig.pixels&&atlas.pixels==o.atlas.pixels;
     }
-    // Shader reads at most four parents. Validate ONLY this vertex's actual
-    // path, bounded by the triangle budget, before PackedWindRig evaluation.
-    bool validVertex(uint32_t color)const noexcept{
-        uint32_t n=color&65535u;
-        if(n==wind::kNoNode)return true;
-        if(n>=nodes)return false;
-        for(int level=0;level<wind::kMaxLevels&&n!=wind::kNoNode;++level){
-            if(n>=nodes)return false;
-            const size_t at=(1u+size_t(n)*4u)*4u;
-            if(at+15>=rig.pixels->size())return false;
-            const auto& bytes=*rig.pixels;
-            const uint32_t parent=uint32_t(bytes[at+10])|(uint32_t(bytes[at+11])<<8);
-            const size_t mask=bytes[at+12];
-            if((mask+1u)*size_t(wind::kMaskSamples)>atlas.pixels->size()||
-               (parent!=wind::kNoNode&&parent>=n))return false;
-            n=parent;
-        }
-        return true;
-    }
-    bool position(const ModelVertex& v,const mat4& xf,float4 anim,float3& out)const noexcept{
-        if(!canonicalCanopyParamsValid(anim)||!modelCpuFiniteAffine(xf)||
-           !canonicalCanopyFinite(v.pos,10000.f)||!canonicalCanopyFinite(v.nrm,2.f)||
-           !validVertex(v.color))return false;
-        const auto w=xf.transformPoint(v.pos);
-        if(!canonicalCanopyFinite(w,50000.f))return false;
-        // Exact SG_VERTEX normal convention, including mirrored and
-        // nonuniformly scaled nodes: transpose(M) * (cofactor(M)*n*sign).
-        const float3 c0{xf.at(0,0),xf.at(1,0),xf.at(2,0)};
-        const float3 c1{xf.at(0,1),xf.at(1,1),xf.at(2,1)};
-        const float3 c2{xf.at(0,2),xf.at(1,2),xf.at(2,2)};
-        const float determinant=dot(c0,cross(c1,c2));
-        if(!std::isfinite(determinant)||std::abs(determinant)<1.e-12f)return false;
-        const auto sg=(cross(c1,c2)*v.nrm.x+cross(c2,c0)*v.nrm.y+cross(c0,c1)*v.nrm.z)*
-            (determinant<0.f?-1.f:1.f);
-        const float3 localNormal{dot(c0,sg),dot(c1,sg)+1.e-6f,dot(c2,sg)};
-        const float len=length(localNormal);
-        if(!std::isfinite(len)||len<=0.f)return false;
-        const auto n=localNormal*(1.f/len);
-        const wind::PackedWindRig eval(*rig.pixels,rig.width,*atlas.pixels,atlas.width);
-        const auto offset=eval.offset({v.pos.x,v.pos.y,v.pos.z},{n.x,n.y,n.z},v.color,
-                                      {anim.x,anim.y,anim.z,anim.w});
-        out=xf.transformPoint(v.pos+float3{offset.x,offset.y,offset.z});
-        return canonicalCanopyFinite(out,50000000.f);
+    // What moves its vertices in this wind, borrowed from here.
+    VertexMovers movers(float4 anim)const noexcept{
+        VertexMovers out;
+        out.wind=anim;out.rig=*rig.pixels;out.masks=*atlas.pixels;
+        return out;
     }
 };
 inline std::optional<CheckedPackedWindRig> checkedPackedWindRig(

@@ -1,5 +1,5 @@
 #pragma once
-// Prelude of the GL backend's graphics shaders (GfxGL compileStart).
+// Prelude of the GL backend's graphics shaders (opengl/shaders.fdg).
 // GLSL ES gives sampler2D and samplerCube a default precision of lowp. Drivers that honour it
 // (Mesa, mobile GPUs) then fetch depth and HDR colour at reduced precision: PRISMA's ambient
 // occlusion reconstructed terraced ground from depth and drew bands on grazing terrain. Every

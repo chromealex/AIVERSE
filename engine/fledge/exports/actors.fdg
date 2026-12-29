@@ -1,0 +1,270 @@
+// People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
+use face_routes
+use face_shapes
+use flights
+use follow_rig
+use game_data
+use match_config
+use match_people
+use model_draft
+use morph_bounds
+use people_places
+use people_studio
+use people_walk
+use pose
+use real
+use region_book
+use region_owners
+use region_rest
+use rules_doc
+use sculpt_draw
+use sculpt_sent
+use vectors
+
+// Walks (engine/character/vivid/HumanWalkPreview.h).
+@export(nemi_fdg_people_walk_roots) fn people_walk_roots(names: [str]) -> [int] = people_walk.roots(names)
+@export(nemi_fdg_people_walkers) fn people_walkers(names: [str], parents: [int], root: int, out: [int]) -> bool {
+	return people_walk.walkers(names, parents, root, out)
+}
+@export(nemi_fdg_people_captured) fn people_captured(names: [str], parents: [int], root: int, joint: fn(str, int)) {
+	people_walk.captured(names, parents, root, joint)
+}
+@export(nemi_fdg_people_walk_partial) fn people_walk_partial(names: [str], parents: [int], root: int, nodes, paths: [int]) -> [people_walk.WalkLoan] {
+	return people_walk.partial(names, parents, root, nodes, paths)
+}
+@export(nemi_fdg_people_holds_head) fn people_holds_head(name: str) -> bool = people_walk.holds_head(name)
+@export(nemi_fdg_people_walk_parts) fn people_walk_parts(
+	names: [str], parents: [int], root: int, spots: [int], part: fn(str, int, str, int, str, int, str, int)
+) -> bool {
+	return people_walk.parts(names, parents, root, spots, p => part(p.source, p.target, p.aim, p.to, p.left, p.to_left, p.right, p.to_right))
+}
+@export(nemi_fdg_people_walk_twins) fn people_walk_twins(
+	names: [str], parents: [int], bind: [pose.Row], root, reference: int, nodes, out: [int]
+) -> bool {
+	return people_walk.twins(names, parents, bind, root, reference, nodes, out)
+}
+@export(nemi_fdg_people_walk_beside) fn people_walk_beside(
+	names: [str], bind: [pose.Row], parents, order: [int], world: [mat4], root, reference: int, clip: [pose.ClipTrack], numbers: [f32], threes: [vec3],
+	fours: [vec4], length: f32, times: [f32], members: [int]
+) -> [f32] {
+	let b = people_walk.WalkBody { names, bind: pose.Pose { rows: bind, numbers: [] }, parents, order, world }
+	let n = pose.ClipNumbers { times: numbers, values: numbers, threes, fours }
+	return people_walk.beside(b, root, reference, clip, n, length, times, members)
+}
+@export(nemi_fdg_people_walk_arms) fn people_walk_arms(
+	bind: [pose.Row], clip: [pose.ClipTrack], numbers: [f32], threes: [vec3], fours: [vec4], length, step: f32, frames: int
+) -> [f32] {
+	return people_walk.arms(bind, clip, pose.ClipNumbers { times: numbers, values: numbers, threes, fours }, length, step, frames)
+}
+
+// Light of the studio and pictures of hair (engine/character/vivid/HumanStudioLighting.h, HumanHairFringe.h).
+@export(nemi_fdg_people_studio_ids) fn people_studio_ids() -> [str] = people_studio.ids()
+@export(nemi_fdg_people_studio_labels) fn people_studio_labels() -> [str] = people_studio.labels()
+@export(nemi_fdg_people_studio_rig) fn people_studio_rig(id: str, out: [f32]) -> bool {
+	if let r = people_studio.rig(id) {
+		people_studio.numbers(r, out)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_people_studio_set_up) fn people_studio_set_up(id: str, degrees, gain: f32, foot: vec3, height: f32, out: [f32]) -> bool {
+	if let r = people_studio.rig(id) {
+		people_studio.numbers(people_studio.set_up(r, degrees, gain, foot, height), out)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_people_studio_in_hall) fn people_studio_in_hall(
+	id: str, degrees, gain: f32, foot: vec3, height, yaw, away: f32, out: [people_studio.HallLamp]
+) -> bool {
+	if let r = people_studio.rig(id) {
+		people_studio.in_hall(r, degrees, gain, foot, height, yaw, away, out)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_people_studio_wall) fn people_studio_wall(foot: vec3, height: f32, out: [f32], corners: [int]) {
+	people_studio.wall(foot, height, out, corners)
+}
+@export(nemi_fdg_people_card_picture) fn people_card_picture(rgba: [u8]) -> int = people_studio.card_picture(rgba)
+
+// What the GPU draws to find the triangle that an author points at (engine/character/vivid/SculptGpu*.h).
+@export(nemi_fdg_sculpt_triangles) fn sculpt_triangles(parts: [sculpt_draw.SculptPart], indices, before, most: int) -> int {
+	return sculpt_draw.triangles(parts, indices, before, most)
+}
+@export(nemi_fdg_sculpt_corners) fn sculpt_corners(
+	world: [vectors.Vec], used: [u8], vertices: [model_draft.DraftVertex], indices: [int], parts: [sculpt_draw.SculptPart], ids: [int], sources: int,
+	choose: bool, out: [sculpt_draw.SculptCorner], holes: [sculpt_draw.SculptHoleCorner]
+) -> bool {
+	return sculpt_draw.corners(world, used, vertices, indices, parts, ids, sources, choose, out, holes)
+}
+@export(nemi_fdg_sculpt_hiding) fn sculpt_hiding(
+	points: [vectors.Vec], vertices: [model_draft.DraftVertex], indices: [int], world: mat4, out: [sculpt_draw.SculptCorner]
+) -> int {
+	return sculpt_draw.hiding(points, vertices, indices, world, out)
+}
+@export(nemi_fdg_sculpt_skin) fn sculpt_skin(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [sculpt_draw.SculptPart], palettes: [int], joints: int, out: [sculpt_draw.SculptSkin]
+) -> bool {
+	return sculpt_draw.skin(vertices, indices, parts, palettes, joints, out)
+}
+@export(nemi_fdg_sculpt_joints) fn sculpt_joints(world, back: [mat4], nodes: [int], out: [mat4]) -> bool = sculpt_draw.joints(world, back, nodes, out)
+@export(nemi_fdg_sculpt_numbered) fn sculpt_numbered(
+	indices: [int], parts: [sculpt_draw.SculptPart], vertices: int, ids: [int], sources: int, out: [sculpt_draw.SculptIndex]
+) -> bool {
+	return sculpt_draw.numbered(indices, parts, vertices, ids, sources, out)
+}
+@export(nemi_fdg_sculpt_holes) fn sculpt_holes(vertices: [model_draft.DraftVertex], part: sculpt_draw.SculptPart, out: [sculpt_draw.SculptHole]) -> bool {
+	return sculpt_draw.holes(vertices, part, out)
+}
+@export(nemi_fdg_sculpt_usable) fn sculpt_usable(
+	matrices: [mat4], places: [sculpt_draw.SculptHole], indices: [sculpt_draw.SculptIndex], skins: [sculpt_draw.SculptSkin], joints, vertices: int
+) -> bool {
+	return sculpt_draw.usable(matrices, places, indices, skins, joints, vertices)
+}
+@export(nemi_fdg_sculpt_sure) fn sculpt_sure(matrices: [mat4]) -> bool = sculpt_draw.sure_all(matrices)
+@export(nemi_fdg_sculpt_rows) fn sculpt_rows(matrices: [mat4], out: [f32]) { sculpt_draw.rows(matrices, out) }
+@export(nemi_fdg_sculpt_seen) fn sculpt_seen(
+	list: [sculpt_draw.SculptSeen], node_meshes: [int], parts: [sculpt_draw.SculptPart], mesh: int, owners, found: [int]
+) -> sculpt_draw.SeenAs {
+	return sculpt_draw.seen(list, node_meshes, parts, mesh, owners, found)
+}
+@export(nemi_fdg_sculpt_sent) fn sculpt_was_sent(
+	staged: [sculpt_sent.SculptOrder], staged_at: [mat4], orders: [sculpt_sent.SculptOrder], orders_at: [mat4], mesh: int, checked: [int]
+) -> sculpt_sent.SentAs {
+	return sculpt_sent.sent(staged, staged_at, orders, orders_at, mesh, checked)
+}
+@export(nemi_fdg_sculpt_sent_text) fn sculpt_sent_text(as: sculpt_sent.SentAs) -> str = sculpt_sent.sent_text(as)
+@export(nemi_fdg_sculpt_stream) fn sculpt_stream(staged: [sculpt_sent.SculptOrder], mesh: int) -> int = sculpt_sent.stream(staged, mesh)
+@export(nemi_fdg_sculpt_blocker) fn sculpt_blocker(staged: [sculpt_sent.SculptOrder], at: [mat4], mesh, vertices, chosen: int) -> int {
+	return sculpt_sent.blocker(staged, at, mesh, vertices, chosen)
+}
+@export(nemi_fdg_sculpt_same_holes) fn sculpt_same_holes(made, seen: sculpt_sent.SculptOrder) -> bool = sculpt_sent.same_holes(made, seen)
+@export(nemi_fdg_sculpt_pickable) fn sculpt_pickable(node_meshes: [int], coarse: [bool], mesh: int) -> sculpt_sent.PickedAs {
+	return sculpt_sent.pickable(node_meshes, coarse, mesh)
+}
+@export(nemi_fdg_sculpt_pickable_text) fn sculpt_pickable_text(as: sculpt_sent.PickedAs) -> str = sculpt_sent.pickable_text(as)
+@export(nemi_fdg_sculpt_colour) fn sculpt_colour(triangle: int) -> int = sculpt_sent.colour(triangle)
+@export(nemi_fdg_sculpt_triangle) fn sculpt_triangle(colour: int) -> int = sculpt_sent.triangle(colour)
+@export(nemi_fdg_sculpt_covers) fn sculpt_covers(screen, id, empty, most: int, out: [int]) -> int = sculpt_sent.covers(screen, id, empty, most, out)
+@export(nemi_fdg_sculpt_depths) fn sculpt_depths(scene, id, tolerance: f32) -> f32 = sculpt_sent.depths(scene, id, tolerance)
+@export(nemi_fdg_sculpt_ask_valid) fn sculpt_ask_valid(a: sculpt_sent.SculptAsk) -> bool = sculpt_sent.valid(a)
+@export(nemi_fdg_sculpt_answer) fn sculpt_answer(
+	waiting, asked: sculpt_sent.SculptAsk, revision: long, frame: u64, width, height: long, colour: int, depth: f32, has_depth: bool
+) -> int {
+	return sculpt_sent.answer(waiting, asked, revision, frame, width, height, colour, depth, has_depth)
+}
+@export(nemi_fdg_sculpt_sources) fn sculpt_sources(vertices, authored: int, from, to, out: [int]) -> bool {
+	return sculpt_sent.sources(vertices, authored, from, to, out)
+}
+
+// Faces that the graphics card moves (engine/character/vivid/Gpu*.h, CpuActorStream.h).
+@export(nemi_fdg_morph_pack) fn morph_pack(points: [face_shapes.ShapePoint], out: [morph_bounds.MorphRow]) -> bool = morph_bounds.pack(points, out)
+@export(nemi_fdg_morph_unpack) fn morph_unpack(rows: [morph_bounds.MorphRow], out: [face_shapes.ShapePoint]) { morph_bounds.unpack(rows, out) }
+@export(nemi_fdg_morph_pack_model) fn morph_pack_model(vertices: [model_draft.DraftVertex], out: [morph_bounds.MorphRow]) -> bool {
+	return morph_bounds.pack_model(vertices, out)
+}
+@export(nemi_fdg_morph_points) fn morph_points(vertices: [model_draft.DraftVertex], out: [face_shapes.ShapePoint]) { morph_bounds.points_of(vertices, out) }
+@export(nemi_fdg_morph_moved) fn morph_moved(base: [model_draft.DraftVertex], points: [face_shapes.ShapePoint], out: [model_draft.DraftVertex]) {
+	morph_bounds.moved(base, points, out)
+}
+@export(nemi_fdg_morph_slots) fn morph_slots(vertices: [model_draft.DraftVertex]) -> int = morph_bounds.slots(vertices)
+@export(nemi_fdg_morph_envelope) fn morph_envelope(
+	vertices: [model_draft.DraftVertex], offsets: [int], links: [face_shapes.ShapeLink], rows: [face_shapes.ShapeRow], shapes: int, out: [f32]
+) -> bool {
+	return morph_bounds.envelope(vertices, offsets, links, rows, shapes, out)
+}
+@export(nemi_fdg_morph_reach) fn morph_reach(parts: [morph_bounds.BoundPart], box: [f32], vertices, needed, most: int) -> f32 {
+	return morph_bounds.reach(parts, box, vertices, needed, most)
+}
+@export(nemi_fdg_morph_skinned) fn morph_skinned(world: [mat4], nodes: [int], back: [mat4], box, out: [f32]) -> bool {
+	return morph_bounds.skinned(world, nodes, back, box, out)
+}
+@export(nemi_fdg_morph_bytes) fn morph_bytes(counts, sizes: [long], most: long) -> long = morph_bounds.bytes(counts, sizes, most)
+@export(nemi_fdg_morph_mark) fn morph_mark(state: [u64], words: [int]) { morph_bounds.mark(state, words) }
+
+// Which shapes a face moves (engine/character/vivid/MorphBinding.h, FaceShapeBinding.h), and the idle of a bust.
+@export(nemi_fdg_morph_weights) fn morph_weights(list: [f32]) -> bool = face_routes.weights(list)
+@export(nemi_fdg_face_routes_fault) fn face_routes_fault(routes: [face_routes.FaceRoute], meshes, shapes: [int]) -> face_routes.RouteFault {
+	return face_routes.fault(routes, meshes, shapes)
+}
+@export(nemi_fdg_face_route_usable) fn face_route_usable(channel: int, gain: f32) -> face_routes.RouteFault = face_routes.usable(channel, gain)
+@export(nemi_fdg_face_bend) fn face_bend(routes: [face_routes.FaceRoute], face, numbers: [f32], influence: f32, adds: bool) -> bool {
+	return face_routes.bend(routes, face, numbers, influence, adds)
+}
+@export(nemi_fdg_face_weigh) fn face_weigh(routes: [face_routes.FaceRoute], face: [f32], influence: f32, out: [f32]) -> bool {
+	return face_routes.weigh(routes, face, influence, out)
+}
+@export(nemi_fdg_bust_time) fn bust_time(key: int) -> f32 = face_routes.key_time(key)
+@export(nemi_fdg_bust_look_around) fn bust_look_around(rest: vec4, seed: u64, out: [f32]) { face_routes.look_around(rest, seed, out) }
+@export(nemi_fdg_bust_breathe) fn bust_breathe(rest: vec3, grows: bool, amount: f32, out: [f32]) { face_routes.breathe(rest, grows, amount, out) }
+
+// One part of the tick of a match of people (match_people.fdg says what the rows hold), for both numbers of the simulation.
+@export(nemi_fdg_match_people) fn match_people_run(what, one, two, three: int, tick: long, c: [long], r: [real.Fix], guns: [long], gun, ladders, sites, spawns: [real.Fix], bots: [u8], at, id4: [int], id1: [u8], body: [real.Fix], body4: [int], body1: [u8], health: [int], health1: [u8], arms: [real.Fix], arms4: [int], arms1: [u8], money: [int], keys: [real.Fix], keys4: [int], keys1: [u8], act: [real.Fix], act4: [int], act1: [u8], blade: [real.Fix], blade4: [int], blade1: [u8], cars: [int], car: [real.Fix], car4: [int], car1: [u8], unit: [real.Fix], unit1: [u8], units: [int], round: [real.Fix], round4: [int], round1: [u8], state: [int], hurt_by, hurt_with: [u8], fly: [real.Fix], fly4: [int], fly1: [u8], past: [real.Fix], past4: [int], q: [real.Fix], w: [long], ask: fn(int, int, int) -> bool) -> bool {
+	return match_people.run(match_people.Match { tick, c, r, guns, gun, ladders, sites, spawns, bots, at, id4, id1, body, body4, body1, health, health1, arms, arms4, arms1, money, keys, keys4, keys1, act, act4, act1, blade, blade4, blade1, cars, car, car4, car1, unit, unit1, units, round, round4, round1, state, hurt_by, hurt_with, fly, fly4, fly1, past, past4, q, w, ask, part: r[0] }, what, one, two, three)
+}
+@export(nemi_fdg_match_people_float) fn match_people_run_float(what, one, two, three: int, tick: long, c: [long], r: [real.Float], guns: [long], gun, ladders, sites, spawns: [real.Float], bots: [u8], at, id4: [int], id1: [u8], body: [real.Float], body4: [int], body1: [u8], health: [int], health1: [u8], arms: [real.Float], arms4: [int], arms1: [u8], money: [int], keys: [real.Float], keys4: [int], keys1: [u8], act: [real.Float], act4: [int], act1: [u8], blade: [real.Float], blade4: [int], blade1: [u8], cars: [int], car: [real.Float], car4: [int], car1: [u8], unit: [real.Float], unit1: [u8], units: [int], round: [real.Float], round4: [int], round1: [u8], state: [int], hurt_by, hurt_with: [u8], fly: [real.Float], fly4: [int], fly1: [u8], past: [real.Float], past4: [int], q: [real.Float], w: [long], ask: fn(int, int, int) -> bool) -> bool {
+	return match_people.run(match_people.Match { tick, c, r, guns, gun, ladders, sites, spawns, bots, at, id4, id1, body, body4, body1, health, health1, arms, arms4, arms1, money, keys, keys4, keys1, act, act4, act1, blade, blade4, blade1, cars, car, car4, car1, unit, unit1, units, round, round4, round1, state, hurt_by, hurt_with, fly, fly4, fly1, past, past4, q, w, ask, part: r[0] }, what, one, two, three)
+}
+
+// Where people of a match go and may stand (people_places.fdg says what the lists hold), for both numbers of the simulation.
+@export(nemi_fdg_people_stairs_way) fn people_stairs_way(n, stairs: [real.Fix], goal: bool) -> int = people_places.by_stairs(n, stairs, goal)
+@export(nemi_fdg_people_stairs_way_float) fn people_stairs_way_float(n, stairs: [real.Float], goal: bool) -> int = people_places.by_stairs(n, stairs, goal)
+@export(nemi_fdg_people_wanted_thing) fn people_wanted_thing(places: [real.Fix], kinds: [int], x, y, z: real.Fix, guns, armor: int, better: fn(int) -> bool) -> int = people_places.wanted(places, kinds, x, y, z, guns, armor, better)
+@export(nemi_fdg_people_wanted_thing_float) fn people_wanted_thing_float(places: [real.Float], kinds: [int], x, y, z: real.Float, guns, armor: int, better: fn(int) -> bool) -> int = people_places.wanted(places, kinds, x, y, z, guns, armor, better)
+@export(nemi_fdg_people_ring_place) fn people_ring_place(out: [real.Fix], x, z, radius: real.Fix, k: int) { people_places.ring_place(out, x, z, radius, k) }
+@export(nemi_fdg_people_ring_place_float) fn people_ring_place_float(out: [real.Float], x, z, radius: real.Float, k: int) { people_places.ring_place(out, x, z, radius, k) }
+@export(nemi_fdg_people_ring_turn) fn people_ring_turn(x, z, radius, at_x, at_z: real.Fix) -> real.Fix = people_places.ring_turn(x, z, radius, at_x, at_z)
+@export(nemi_fdg_people_ring_turn_float) fn people_ring_turn_float(x, z, radius, at_x, at_z: real.Float) -> real.Float = people_places.ring_turn(x, z, radius, at_x, at_z)
+@export(nemi_fdg_people_air_keys) fn people_air_keys(out: [real.Fix], yaw: real.Fix, ahead, aside: int) { people_places.air_keys(out, yaw, ahead, aside) }
+@export(nemi_fdg_people_air_keys_float) fn people_air_keys_float(out: [real.Float], yaw: real.Float, ahead, aside: int) { people_places.air_keys(out, yaw, ahead, aside) }
+@export(nemi_fdg_people_air_home) fn people_air_home(out: [real.Fix], dx, dz: real.Fix) { people_places.air_home(out, dx, dz) }
+@export(nemi_fdg_people_air_home_float) fn people_air_home_float(out: [real.Float], dx, dz: real.Float) { people_places.air_home(out, dx, dz) }
+@export(nemi_fdg_people_ground_below) fn people_ground_below(out: [real.Fix], y, limit: real.Fix, ask: fn() -> bool) -> real.Fix = people_places.ground(out, y, limit, ask)
+@export(nemi_fdg_people_ground_below_float) fn people_ground_below_float(out: [real.Float], y, limit: real.Float, ask: fn() -> bool) -> real.Float = people_places.ground(out, y, limit, ask)
+@export(nemi_fdg_people_free_side) fn people_free_side(at, body, boxes: [real.Fix], radius: real.Fix, blocked: fn() -> bool) -> bool = people_places.free_side(at, body, boxes, radius, blocked)
+@export(nemi_fdg_people_free_side_float) fn people_free_side_float(at, body, boxes: [real.Float], radius: real.Float, blocked: fn() -> bool) -> bool = people_places.free_side(at, body, boxes, radius, blocked)
+@export(nemi_fdg_people_pushed_out) fn people_pushed_out(n: [real.Fix], ask: fn() -> bool) -> bool = people_places.pushed(n, ask)
+@export(nemi_fdg_people_pushed_out_float) fn people_pushed_out_float(n: [real.Float], ask: fn() -> bool) -> bool = people_places.pushed(n, ask)
+@export(nemi_fdg_people_cars_meet) fn people_cars_meet(out, a, b: [real.Fix]) -> bool = people_places.cars_meet(out, a, b)
+@export(nemi_fdg_people_cars_meet_float) fn people_cars_meet_float(out, a, b: [real.Float]) -> bool = people_places.cars_meet(out, a, b)
+@export(nemi_fdg_people_nearest_helper) fn people_nearest_helper(places: [real.Fix], who: [int], k: int) -> int = people_places.helper(places, who, k)
+@export(nemi_fdg_people_nearest_helper_float) fn people_nearest_helper_float(places: [real.Float], who: [int], k: int) -> int = people_places.helper(places, who, k)
+
+// A programmed shot of a match of people for one tick; flights.fdg says what the lists hold.
+@export(nemi_fdg_flight) fn flight(n: [real.Fix], w: [long], changes: [real.Fix], changes4: [long], other: [real.Fix], other4: [long], targets: [real.Fix], targets4: [long], dt: real.Fix, ask: fn(int, int, int) -> bool) -> bool {
+	return flights.fly(flights.Shot { n, w, changes, changes4, other, other4, targets, targets4, ask }, dt)
+}
+@export(nemi_fdg_flight_float) fn flight_float(n: [real.Float], w: [long], changes: [real.Float], changes4: [long], other: [real.Float], other4: [long], targets: [real.Float], targets4: [long], dt: real.Float, ask: fn(int, int, int) -> bool) -> bool {
+	return flights.fly(flights.Shot { n, w, changes, changes4, other, other4, targets, targets4, ask }, dt)
+}
+
+// Joints that follow others, and what hangs on the head (follow_rig.fdg, engine/character/vivid/MetaHumanAdapter.h).
+@export(nemi_fdg_follow_joints) fn follow_joints(rows: [pose.Row], list: [follow_rig.Follower]) { follow_rig.follow(rows, list) }
+@export(nemi_fdg_follow_face) fn follow_face(rows: [pose.Row], numbers: [f32], parents, order, slots: [int], jaw, left, right: int, world: [mat4]) {
+	follow_rig.face(rows, numbers, parents, order, slots, jaw, left, right, world)
+}
+@export(nemi_fdg_follow_moves) fn follow_moves(deltas: [f32], from, count: int) -> bool = follow_rig.moves(deltas, from, count)
+@export(nemi_fdg_follow_apart) fn follow_apart(m: mat4, out: [f32]) -> bool = follow_rig.apart(m, out)
+@export(nemi_fdg_follow_widen) fn follow_widen(vertices: [model_draft.DraftVertex], from, count: int, box: [f32]) { follow_rig.widen(vertices, from, count, box) }
+
+// Who owns what in the regions of the world (engine/world/fledge/RegionEntityLedger.cpp).
+@export(nemi_fdg_region_find) fn region_find(rows: [region_book.Owned], id: u64) -> int = region_book.find(rows, id)
+@export(nemi_fdg_region_spawn) fn region_spawn(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], r: region_book.Owned, most: int) -> bool = region_book.spawn(rows, live, notes, before, book, r, most)
+@export(nemi_fdg_region_despawn) fn region_despawn(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], r: region_book.Owned) -> bool = region_book.despawn(rows, live, notes, before, book, r)
+@export(nemi_fdg_region_transfer) fn region_transfer(rows: [region_book.Owned], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], moving: [region_book.Owned], x, y, z: int, each: bool) -> bool = region_book.transfer(rows, notes, before, book, moving, x, y, z, each)
+@export(nemi_fdg_region_undo) fn region_undo(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], first: u64) { region_book.undo(rows, live, notes, before, book, first) }
+@export(nemi_fdg_region_sweep) fn region_sweep(rows: [region_book.Owned], notes: [region_book.OwnedChange], book: [u64]) { region_book.sweep(rows, notes, book) }
+@export(nemi_fdg_region_compact) fn region_compact(rows: [region_book.Owned], notes: [region_book.OwnedChange], book: [u64], through: u64, limit: long) -> int = region_book.compact(rows, notes, book, through, limit)
+@export(nemi_fdg_region_since) fn region_since(rows: [region_book.Owned], notes: [region_book.OwnedChange], after: u64, out: [region_book.Owned]) -> int = region_book.since(rows, notes, after, out)
+@export(nemi_fdg_region_adopt) fn region_adopt(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], book: [u64]) -> bool = region_book.adopt(rows, live, notes, book)
+@export(nemi_fdg_region_owners) fn region_owners_now(rows: [region_book.Owned], live: [u64], notes: [region_book.OwnedChange], before: [region_book.Owned], book: [u64], things: [region_owners.OwnedNow], ties, old_ties: [region_owners.OwnedPair], lost, marks: [u64], cars: [region_owners.OwnedRide], members: [u64], riders, seats, old_seats: [region_owners.OwnedPair], asked: int, ready: fn(int) -> bool, told: [int]) -> int = region_owners.reconcile(region_owners.Book { rows: rows, live: live, notes: notes, before: before, book: book }, things, ties, old_ties, lost, marks, cars, members, riders, seats, old_seats, asked, ready, told)
+@export(nemi_fdg_region_ties) fn region_ties(rows: [region_book.Owned], ids, handles: [region_owners.OwnedPair], check: bool) -> bool = region_rest.ties(rows, ids, handles, check)
+@export(nemi_fdg_region_tie) fn region_tie(list: [region_owners.OwnedPair], who: u64) -> int = region_rest.tie(list, who)
+@export(nemi_fdg_region_places) fn region_places(rows: [region_book.Owned], live: [u64], ids: [region_owners.OwnedPair], sleeping: [u64], eyes: [int], things: [u64], places: [region_rest.OwnedPlace]) -> int = region_rest.places(rows, live, ids, sleeping, eyes, things, places)
+@export(nemi_fdg_region_close) fn region_close(rows: [region_book.Owned], sleeping: [u64], eyes: [int], ring: int, out: [region_rest.OwnedPlace]) -> int = region_rest.close(rows, sleeping, eyes, ring, out)
+@export(nemi_fdg_region_crew) fn region_crew(car, driver, rides: u64, seats: [region_rest.OwnedSeat], riders: [region_owners.OwnedPair], out: [u64]) -> int = region_rest.crew(car, driver, rides, seats, riders, out)
+
+// Rules of a match (engine/actor/ActorConfig.cpp).
+@export(nemi_fdg_match_config) fn match_config_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), other)
+@export(nemi_fdg_match_config_float) fn match_config_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), other)

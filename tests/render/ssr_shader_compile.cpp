@@ -23,7 +23,7 @@ using namespace nemi;
 namespace {
 int failures = 0;
 
-// GL backend source: GfxGL.cpp compileStart (version line + precision) + colorShaderPrefix + body.
+// GL backend source: opengl/shaders.fdg (version line + precision) + colorShaderPrefix + body.
 bool parseGl(const std::string& body, EShLanguage stage, bool es, bool hdr, std::string& log) {
     const std::string src = (es ? std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")
                                 : std::string("#version 330 core\n")) + gfx::colorShaderPrefix(false, hdr) + body;

@@ -1,51 +1,23 @@
 #include "GpuMorphAssetCache.h"
+#include "engine/fledge/Call.h"
 
-#include <bit>
-#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <utility>
 
 namespace nemi::vivid {
-namespace {
-struct Hasher {
-    std::uint64_t left=14695981039346656037ull;
-    std::uint64_t right=1099511628211ull;
-    void bytes(std::span<const std::byte> values) noexcept {
-        for(const auto b:values) {
-            const auto octet=std::uint64_t(std::to_integer<unsigned char>(b));
-            left=(left^octet)*1099511628211ull;
-            right=(right^octet)*0x9e3779b185ebca87ull;
-            right=std::rotl(right,13);
-        }
-    }
-    void number(std::uint64_t value) noexcept {
-        for(int i=0;i<8;++i) {
-            const std::byte octet{static_cast<unsigned char>(value&255u)};
-            bytes({&octet,1});
-            value>>=8;
-        }
-    }
-    template<typename T>
-    void buffer(std::span<const T> values) noexcept {
-        number(values.size());
-        bytes(std::as_bytes(values));
-    }
-};
-}
+using namespace fledge::detail;
 
 GpuMorphAssetCache::Key GpuMorphAssetCache::keyFor(
         const SparseMorphLibrary& library,
         std::span<const render::ModelVertex> vertices) noexcept {
-    Hasher hash;
-    hash.number(vertices.size());
-    hash.number(library.vertices());
-    hash.number(library.targets());
-    hash.buffer(vertices);
-    hash.buffer(library.gpuDeltas());
-    hash.buffer(library.gpuVertexOffsets());
-    hash.buffer(library.gpuVertexLinks());
-    return {hash.left,hash.right,
+    std::uint64_t mark[2]={vertices.size(),library.targets()};
+    const auto add=[&](auto list) {
+        static_assert(sizeof(list[0])%4==0);
+        nemi_fdg_morph_mark(items(std::span(mark)),items(std::span(reinterpret_cast<const std::int32_t*>(list.data()),list.size_bytes()/4)));
+    };
+    add(vertices),add(library.gpuDeltas()),add(library.gpuVertexOffsets()),add(library.gpuVertexLinks());
+    return {mark[0],mark[1],
             static_cast<std::uint64_t>(vertices.size()),
             static_cast<std::uint64_t>(library.targets()),
             static_cast<std::uint64_t>(library.deltas()),

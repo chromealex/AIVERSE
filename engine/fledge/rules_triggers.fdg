@@ -1,0 +1,341 @@
+// Triggers of rules and maps: events, conditions and what happens then (engine/game/Triggers.h).
+use game_rows as doc
+use real
+use rules_data
+use rules_doc as rules
+use rules_names
+
+fn load_triggers[T: real.Real](b: rules.Book[T], rules_: rules_data.Rules[T], list, areas, more: doc.At, out: rules_data.TriggerSet[T]) -> ! {
+	for member in rules.members(b, areas) {
+		let name = member.name
+		let a = member.value
+		push(out.area_names, name)
+		push(out.areas, rules_data.TrigArea { x: rules.as_real(b, rules.item(b, a, 0), real.whole(b.one, 0))?, z: rules.as_real(b, rules.item(b, a, 1), real.whole(b.one, 0))?, w: rules.as_real(b, rules.item(b, a, 2), real.whole(b.one, 1))?, h: rules.as_real(b, rules.item(b, a, 3), real.whole(b.one, 1))? })
+	}
+	let p_ = rules_data.Parser { r: rules_, set: out, where: "" }
+	var n = 0
+	for t in rules.items(b, list) {
+		push(out.defs, def(b, p_, t, n)?)
+		n++
+	}
+	for t in rules.items(b, more) {
+		push(out.defs, def(b, p_, t, n)?)
+		n++
+	}
+	// trigger references are checked after all are known
+	for d in out.defs {
+		for a in d.actions {
+			if (a.kind==rules_data.ENABLE_TRIGGER||a.kind==rules_data.DISABLE_TRIGGER)&&find_trigger_of(out, a.name)<0 {
+				fail("trigger '"+d.id+"': unknown trigger '"+a.name+"'")
+			}
+		}
+	}
+}
+
+fn def[T: real.Real](b: rules.Book[T], self: rules_data.Parser[T], j: doc.At, n: int) -> rules_data.TriggerDef[T]! {
+	let d = rules_data.new_trigger_def(b.one)
+	d.id = rules.text(b, j, "id", "trigger"+str(n))
+	self.where = "'"+d.id+"'"
+	d.once = rules.flag(b, j, "once", true)
+	d.enabled = rules.flag(b, j, "enabled", true)
+	d.for_each_player = rules.flag(b, j, "forEachPlayer", false)
+	let e = rules.at(b, j, "event")
+	let t: str = rules.is_text(b, e) ? rules.as_text(b, e, "") : rules.text(b, e, "type", "start")
+	let evs = [rules_data.PairStrTrigEvent { a: "start", b: rules_data.TrigEvent.Start }, rules_data.PairStrTrigEvent { a: "time", b: rules_data.TrigEvent.Time }, rules_data.PairStrTrigEvent { a: "every", b: rules_data.TrigEvent.Every }, rules_data.PairStrTrigEvent { a: "enterArea", b: rules_data.TrigEvent.EnterArea }, rules_data.PairStrTrigEvent { a: "leaveArea", b: rules_data.TrigEvent.LeaveArea }, rules_data.PairStrTrigEvent { a: "unitDied", b: rules_data.TrigEvent.UnitDied }, rules_data.PairStrTrigEvent { a: "built", b: rules_data.TrigEvent.Built }, rules_data.PairStrTrigEvent { a: "trained", b: rules_data.TrigEvent.Trained }, rules_data.PairStrTrigEvent { a: "researched", b: rules_data.TrigEvent.Researched }, rules_data.PairStrTrigEvent { a: "captured", b: rules_data.TrigEvent.Captured }, rules_data.PairStrTrigEvent { a: "resource", b: rules_data.TrigEvent.Resource }, rules_data.PairStrTrigEvent { a: "variable", b: rules_data.TrigEvent.Variable }, rules_data.PairStrTrigEvent { a: "wave", b: rules_data.TrigEvent.Wave }, rules_data.PairStrTrigEvent { a: "regionClaimed", b: rules_data.TrigEvent.RegionClaimed }, rules_data.PairStrTrigEvent { a: "playerDefeated", b: rules_data.TrigEvent.PlayerDefeated }, rules_data.PairStrTrigEvent { a: "ability", b: rules_data.TrigEvent.Ability }, rules_data.PairStrTrigEvent { a: "levelUp", b: rules_data.TrigEvent.LevelUp }]
+	var known = false
+	for row in evs {
+		let k = row.a
+		let v = row.b
+		if t==k {
+			d.event = v
+			known = true
+		}
+	}
+	if !known {
+		fail_at(self.where, "unknown event '"+t+"'")?
+	}
+	if rules.is_object(b, e) {
+		d.seconds = rules.number(b, e, "seconds", real.whole(b.one, 0))?
+		d.area = read_area(b, self, e)?
+		d.filter = read_filter(b, self, e)?
+		d.player = parse_player(b, rules.at(b, e, "player"), 1)?
+		if rules.has(b, e, "resource") {
+			d.index = resource_of(self, rules.text(b, e, "resource", ""))?
+		}
+		if rules.has(b, e, "tech") {
+			d.index = tech_of(self, rules.text(b, e, "tech", ""))?
+		}
+		d.name = rules.text(b, e, "name", "")
+		let said = parse_cmp(b, e)?
+		d.cmp = said.cmp
+		d.value = said.v
+	} else {
+		d.player.rel = 1
+	}
+	if (d.event==rules_data.TrigEvent.Time||d.event==rules_data.TrigEvent.Every)&&!rules.above_zero(d.seconds)&&d.event==rules_data.TrigEvent.Every {
+		fail_at(self.where, "'every' needs seconds > 0")?
+	}
+	if (d.event==rules_data.TrigEvent.EnterArea||d.event==rules_data.TrigEvent.LeaveArea)&&d.area<0 {
+		fail_at(self.where, "area event needs an area")?
+	}
+	// repeating events default to repeatable triggers
+	if !(rules.has(b, j, "once"))&&(d.event==rules_data.TrigEvent.Every||d.event==rules_data.TrigEvent.UnitDied||d.event==rules_data.TrigEvent.Trained||d.event==rules_data.TrigEvent.Built||d.event==rules_data.TrigEvent.EnterArea||d.event==rules_data.TrigEvent.LeaveArea) {
+		d.once = false
+	}
+	for c in rules.items(b, rules.at(b, j, "conditions")) {
+		push(d.conditions, condition(b, self, c)?)
+	}
+	for a in rules.items(b, rules.at(b, j, "actions")) {
+		push(d.actions, action(b, self, a)?)
+	}
+	return d
+}
+
+fn find_trigger_of[T: real.Real](s: rules_data.TriggerSet[T], id: str) -> int {
+	for i in 0..len(s.defs) {
+		if s.defs[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn fail_at(where, msg: str) -> ! {
+	fail("trigger "+where+": "+msg)
+}
+
+fn read_area[T: real.Real](b: rules.Book[T], self: rules_data.Parser[T], j: doc.At) -> int! {
+	let a = rules.at(b, j, "area")
+	if rules.is_null(b, a) {
+		return -1
+	}
+	if rules.is_text(b, a) {
+		let i = rules_names.place_of(self.set.area_names, rules.as_text(b, a, ""))
+		if i<0 {
+			fail_at(self.where, "unknown area '"+rules.as_text(b, a, "")+"'")?
+		}
+		return i
+	}
+	let ar = rules_data.TrigArea { x: rules.as_real(b, rules.item(b, a, 0), real.whole(b.one, 0))?, z: rules.as_real(b, rules.item(b, a, 1), real.whole(b.one, 0))?, w: rules.as_real(b, rules.item(b, a, 2), real.whole(b.one, 1))?, h: rules.as_real(b, rules.item(b, a, 3), real.whole(b.one, 1))? }
+	push(self.set.areas, ar)
+	push(self.set.area_names, "")
+	return (len(self.set.areas)-1)
+}
+
+fn read_filter[T: real.Real](b: rules.Book[T], self: rules_data.Parser[T], j: doc.At) -> rules_data.TrigFilter! {
+	let f = rules_data.new_trig_filter(b.one)
+	if rules.has(b, j, "unit") {
+		f.type = type_of_id(self, rules.text(b, j, "unit", ""))?
+	}
+	for t in rules.items(b, rules.at(b, j, "tags")) {
+		f.tags |= rules_names.tag_mask(self.r, rules.as_text(b, t, ""))
+	}
+	let k = rules.text(b, j, "kind", "")
+	f.structures = k=="structure"
+	f.units = k=="unit"
+	return f
+}
+
+fn parse_player[T: real.Real](b: rules.Book[T], j: doc.At, def_rel: int) -> rules_data.TrigPlayer! {
+	let p_ = rules_data.new_trig_player(b.one)
+	p_.rel = def_rel
+	if rules.is_number(b, j) {
+		p_.rel = 4
+		p_.slot = rules.int_of(rules.as_whole(b, j, 0)?)
+		return p_
+	}
+	let s = rules.as_text(b, j, "")
+	if s=="all"||s=="any" {
+		p_.rel = 1
+	} else if s=="enemies" {
+		p_.rel = 2
+	} else if s=="allies" {
+		p_.rel = 3
+	} else if s=="creeps"||s=="hostile" {
+		p_.rel = 5
+	} else if s=="neutral" {
+		p_.rel = 4
+		p_.slot = 0
+	} else if s=="triggering"||s=="owner" {
+		p_.rel = 0
+	}
+	return p_
+}
+
+fn resource_of[T: real.Real](self: rules_data.Parser[T], id: str) -> int! {
+	let k = rules_names.find_resource(self.r, id)
+	if k<0 {
+		fail_at(self.where, "unknown resource '"+id+"'")?
+	}
+	return k
+}
+
+fn tech_of[T: real.Real](self: rules_data.Parser[T], id: str) -> int! {
+	let k = rules_names.find_tech(self.r, id)
+	if k<0 {
+		fail_at(self.where, "unknown tech '"+id+"'")?
+	}
+	return k
+}
+
+fn parse_cmp[T: real.Real](b: rules.Book[T], j: doc.At) -> rules_data.Compared[T]! {
+	let ops = [rules_data.PairStrTrigCmp { a: ">=", b: rules_data.TrigCmp.Ge }, rules_data.PairStrTrigCmp { a: ">", b: rules_data.TrigCmp.Gt }, rules_data.PairStrTrigCmp { a: "<=", b: rules_data.TrigCmp.Le }, rules_data.PairStrTrigCmp { a: "<", b: rules_data.TrigCmp.Lt }, rules_data.PairStrTrigCmp { a: "==", b: rules_data.TrigCmp.Eq }, rules_data.PairStrTrigCmp { a: "!=", b: rules_data.TrigCmp.Ne }]
+	for row in ops {
+		let k = row.a
+		let c = row.b
+		if rules.has(b, j, k) {
+			return rules_data.Compared { cmp: c, v: rules.as_real(b, rules.at(b, j, k), real.whole(b.one, 0))? }
+		}
+	}
+	return rules_data.Compared { cmp: rules_data.TrigCmp.Ge, v: rules.has(b, j, "value") ? (rules.number(b, j, "value", real.whole(b.one, 0))?) : real.whole(b.one, 0) }
+}
+
+fn condition[T: real.Real](b: rules.Book[T], self: rules_data.Parser[T], c: doc.At) -> rules_data.TrigCondition[T]! {
+	let o = rules_data.new_trig_condition(b.one)
+	let t = rules.text(b, c, "type", "count")
+	o.negate = rules.flag(b, c, "not", false)
+	o.player = parse_player(b, rules.at(b, c, "player"), 0)?
+	o.filter = read_filter(b, self, c)?
+	o.area = read_area(b, self, c)?
+	let said = parse_cmp(b, c)?
+	o.cmp = said.cmp
+	o.value = said.v
+	if t=="count" {
+		o.kind = rules_data.COUNT_
+	} else if t=="resource" {
+		o.kind = rules_data.RESOURCE
+		o.index = resource_of(self, rules.text(b, c, "resource", ""))?
+	} else if t=="variable" {
+		o.kind = rules_data.VARIABLE
+		o.name = rules.text(b, c, "name", "")
+	} else if t=="researched" {
+		o.kind = rules_data.RESEARCHED
+		o.index = tech_of(self, rules.text(b, c, "tech", ""))?
+	} else if t=="random" {
+		o.kind = rules_data.RANDOM
+		o.value = rules.number(b, c, "chance", real.ratio(b.one, 1, 2))?
+	} else if t=="time" {
+		o.kind = rules_data.TIME
+	} else if t=="alive" {
+		o.kind = rules_data.ALIVE
+	} else if t=="regions" {
+		o.kind = rules_data.REGIONS_OWNED
+	} else if t=="script" {
+		o.kind = rules_data.SCRIPT_SAYS
+		o.name = rules.text(b, c, "fn", "")
+		o.args = c
+		if len(o.name)==0 {
+			fail_at(self.where, "script condition needs 'fn'")?
+		}
+	} else {
+		fail_at(self.where, "unknown condition '"+t+"'")?
+	}
+	return o
+}
+
+fn action[T: real.Real](b: rules.Book[T], self: rules_data.Parser[T], a: doc.At) -> rules_data.TrigAction[T]! {
+	let o = rules_data.new_trig_action(b.one)
+	let t = rules.text(b, a, "type", "")
+	let kinds = [rules_data.PairStrInt { a: "spawn", b: rules_data.SPAWN_ }, rules_data.PairStrInt { a: "give", b: rules_data.GIVE }, rules_data.PairStrInt { a: "take", b: rules_data.TAKE }, rules_data.PairStrInt { a: "setOwner", b: rules_data.SET_OWNER }, rules_data.PairStrInt { a: "kill", b: rules_data.KILL }, rules_data.PairStrInt { a: "remove", b: rules_data.REMOVE_ }, rules_data.PairStrInt { a: "damage", b: rules_data.DAMAGE }, rules_data.PairStrInt { a: "heal", b: rules_data.HEAL }, rules_data.PairStrInt { a: "buff", b: rules_data.BUFF }, rules_data.PairStrInt { a: "message", b: rules_data.MESSAGE }, rules_data.PairStrInt { a: "setVariable", b: rules_data.SET_VARIABLE }, rules_data.PairStrInt { a: "addVariable", b: rules_data.ADD_VARIABLE }, rules_data.PairStrInt { a: "research", b: rules_data.RESEARCH }, rules_data.PairStrInt { a: "enableType", b: rules_data.ENABLE_TYPE }, rules_data.PairStrInt { a: "disableType", b: rules_data.DISABLE_TYPE }, rules_data.PairStrInt { a: "victory", b: rules_data.VICTORY }, rules_data.PairStrInt { a: "defeat", b: rules_data.DEFEAT }, rules_data.PairStrInt { a: "enableTrigger", b: rules_data.ENABLE_TRIGGER }, rules_data.PairStrInt { a: "disableTrigger", b: rules_data.DISABLE_TRIGGER }, rules_data.PairStrInt { a: "addScore", b: rules_data.ADD_SCORE }, rules_data.PairStrInt { a: "setRegionOwner", b: rules_data.SET_REGION_OWNER }, rules_data.PairStrInt { a: "attackMove", b: rules_data.ATTACK_MOVE }, rules_data.PairStrInt { a: "move", b: rules_data.MOVE_UNITS }, rules_data.PairStrInt { a: "setTickets", b: rules_data.SET_TICKETS }, rules_data.PairStrInt { a: "castAbility", b: rules_data.CAST_ABILITY }, rules_data.PairStrInt { a: "objective", b: rules_data.OBJECTIVE }, rules_data.PairStrInt { a: "dialog", b: rules_data.DIALOG }, rules_data.PairStrInt { a: "camera", b: rules_data.CAMERA }, rules_data.PairStrInt { a: "endMission", b: rules_data.END_MISSION }, rules_data.PairStrInt { a: "script", b: rules_data.SCRIPT }, rules_data.PairStrInt { a: "setResource", b: rules_data.SET_RESOURCE }, rules_data.PairStrInt { a: "resetCooldowns", b: rules_data.RESET_COOLDOWNS }, rules_data.PairStrInt { a: "setProduction", b: rules_data.SET_PRODUCTION }, rules_data.PairStrInt { a: "timeScale", b: rules_data.TIME_SCALE }]
+	var known = false
+	for row in kinds {
+		let k = row.a
+		let v = row.b
+		if t==k {
+			o.kind = v
+			known = true
+		}
+	}
+	if !known {
+		fail_at(self.where, "unknown action '"+t+"'")?
+	}
+	o.player = parse_player(b, rules.at(b, a, "player"), 0)?
+	o.filter = read_filter(b, self, a)?
+	o.area = read_area(b, self, a)?
+	o.triggering_unit = rules.text(b, a, "target", "")=="triggeringUnit"
+	if rules.has(b, a, "unit") {
+		o.type = type_of_id(self, rules.text(b, a, "unit", ""))?
+	}
+	o.count = rules.int_of(rules.whole(b, a, "count", 1)?)
+	o.amount = rules.number(b, a, "amount", rules.number(b, a, "value", rules.number(b, a, "coefficient", rules.number(b, a, "scale", real.whole(b.one, 0))?)?)?)?
+	if t=="setResource"&&!(rules.has(b, a, "resource")) {
+		fail_at(self.where, "setResource needs 'resource'")?
+	}
+	if (t=="setProduction"||t=="timeScale")&&o.amount<real.whole(b.one, 0) {
+		fail_at(self.where, t+": must be >= 0")?
+	}
+	o.duration = rules.number(b, a, "duration", real.whole(b.one, 0))?
+	o.text = rules.text(b, a, "text", "")
+	o.name = rules.text(b, a, "name", rules.text(b, a, "trigger", rules.text(b, a, "region", "")))
+	o.attack_move = rules.flag(b, a, "attackMove", false)
+	if rules.has(b, a, "at") {
+		o.at = rules_data.Place { x: rules.as_real(b, rules.item(b, rules.at(b, a, "at"), 0), real.whole(b.one, 0))?, y: real.whole(b.one, 0), z: rules.as_real(b, rules.item(b, rules.at(b, a, "at"), 1), real.whole(b.one, 0))? }
+		o.has_at = true
+	}
+	if rules.has(b, a, "resource") {
+		o.index = resource_of(self, rules.text(b, a, "resource", ""))?
+	}
+	if rules.has(b, a, "tech") {
+		o.index = tech_of(self, rules.text(b, a, "tech", ""))?
+	}
+	if o.kind==rules_data.SCRIPT {
+		o.name = rules.text(b, a, "fn", "")
+		o.args = a
+		if len(o.name)==0 {
+			fail_at(self.where, "script action needs 'fn'")?
+		}
+	}
+	if o.kind==rules_data.CAST_ABILITY {
+		let k2 = rules_names.find_player_ability(self.r, rules.text(b, a, "ability", ""))
+		if k2<0 {
+			fail_at(self.where, "unknown player ability '"+rules.text(b, a, "ability", "")+"'")?
+		}
+		o.index = k2
+		o.attack_move = rules.flag(b, a, "free", true)
+		// reused: free casts skip cost / cooldown / loadout
+	}
+	if o.kind==rules_data.OBJECTIVE {
+		o.name = rules.text(b, a, "id", "")
+		if len(o.name)==0 {
+			fail_at(self.where, "objective needs an id")?
+		}
+		o.op = rules.text(b, a, "op", "add")
+		if o.op!="add"&&o.op!="done"&&o.op!="fail" {
+			fail_at(self.where, "objective op: add, done or fail")?
+		}
+		o.flag = rules.flag(b, a, "primary", true)
+	}
+	if o.kind==rules_data.DIALOG {
+		o.speaker = rules.text(b, a, "speaker", "")
+		o.portrait = rules.text(b, a, "portrait", "")
+		o.voice = rules.text(b, a, "voice", "")
+	}
+	if o.kind==rules_data.CAMERA {
+		o.flag = rules.flag(b, a, "lock", false)
+		o.amount = rules.number(b, a, "zoom", real.whole(b.one, 0))?
+	}
+	if o.kind==rules_data.END_MISSION {
+		o.op = rules.text(b, a, "result", "victory")
+		if o.op!="victory"&&o.op!="defeat" {
+			fail_at(self.where, "endMission result: victory or defeat")?
+		}
+		o.name = rules.text(b, a, "next", "")
+	}
+	if o.kind==rules_data.BUFF {
+		o.mod.stat = rules_names.stat_named(rules.text(b, a, "stat", "damage"))
+		if !(rules_names.known_stat(rules.text(b, a, "stat", "damage"))) {
+			fail_at(self.where, "unknown stat '"+rules.text(b, a, "stat", "")+"'")?
+		}
+		o.mod.add = rules.number(b, a, "add", real.whole(b.one, 0))?
+		o.mod.mul = rules.number(b, a, "mul", real.whole(b.one, 1))?
+	}
+	return o
+}
+
+fn type_of_id[T: real.Real](self: rules_data.Parser[T], id: str) -> int! {
+	let k = rules_names.find_type(self.r, id)
+	if k<0 {
+		fail_at(self.where, "unknown type '"+id+"'")?
+	}
+	return k
+}

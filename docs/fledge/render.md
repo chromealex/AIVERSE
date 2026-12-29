@@ -32,6 +32,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
+| PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
+| The passes of models: the maps of the shadow of the sun, how long the steps of a pass take, the order of drawing and which models of one page of memory go together, whether indirect commands pay off | `sun_fit.fdg`, `stage_times.fdg`, `draw_order.fdg`, `batch_choice.fdg` | the same code of `Renderer3DShadows.cpp`, `Renderer3DCpuBatches.cpp`, `Renderer3DModelPass.cpp`, `StaticCrossModelBatchPolicy.h`, `AutoCpuBatchPolicy.h`, `CpuMdiAdaptivePolicy.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -56,6 +58,25 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | The ground clipmap: squares around the eye, pages of heights, which tiles the squares may draw, their triangles for the light | `ground_rings.fdg`, `ground_heights.fdg`, `ground_cover.fdg` | the code in `engine/render/GeometryClipmap.h`, `GeometryClipmapBlocks.h`, `GeometryClipmapDrawData.h`, `GeometryClipmapHeightCache.h`, `GeometryClipmapBakedMorph.h`, `GeometryClipmapCoverage.h`, `GeometryClipmapSeamTransition.h`, `GeometryClipmapMaskedCoverage.h`, `GeometryClipmapOccluderTriangles.h`, `ConservativeClipAabb.h` |
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
+| Triangles, leaves and relief that throw shadows, as rows for the card; rays through trees of them that see holes of leaves | `cast_rows.fdg` with `gi_tree.fdg` | the code in `LumaGpuAlphaPacket.h`, `LumaGpuReliefPacket.h`, `GiCpuAlphaVisibility.h`, `MacroUploadedRelief.h` |
+| Grids of light probes around the eye: their levels, places in the picture, moving, rays of a frame, the budget, which views have one | `probe_grids.fdg` | the code in `LumaWeaveDdgi{Volume,Atlas,Cascades,Scroll,Rays,AdaptiveBudget,IrradianceDispatch,Metadata,ViewRegistry}.h` |
+| Dark corners from the shapes themselves: the least and the most that a picture of leaves covers, its pages and names; sizes of the pictures of depth and of the answers | `ao_covers.fdg`, `mixed_plan.fdg` | the code in `ModelAlphaCoverage.h`, `ModelAlphaSpatialCoverage.h`, `LumaWeaveHybridAo{AlphaAbi,AlphaRegistry,InstanceAbi}.h`, `LumaWeaveHybrid{Atlas,CompactAtlas,DepthScratch,Resolution,ResolutionGovernor}.h` |
+| What things need of MACRO on the screen: their rectangle, how large a point is, which parts of a material show; how many grains a camera sees | `screen_needs.fdg`, `grain_count.fdg` | the code in `MacroScreenDemand.h`, `MacroProjectedDetail.h`, `MacroFrustumEstimate.h` |
+| Files with measured light (`.hdr`, `.exr`), numbers of 16 bits, writing `.exr` | `radiance.fdg`, `exr.fdg` | the code in `HdrTexture.h`, `ExrTexture.h`, `CameraExr.h` |
+| The light of a picture of the sky for smooth, rough and dull surfaces, and how much a surface throws back | `sky_bands.fdg`; its twin for the card is `engine/compute/shaders/sky_light.fdg` | the code in `EnvironmentIbl.h` |
+| Flat mirrors: the view through them, what of them is on the screen, their settings | `flat_mirror.fdg` | the code in `PlanarMirror.h` |
+| Cameras of a scene: in which order they draw and what each shares, views of a cube, a mirror and the eyes, history, joining their pictures, reading their settings | `camera_order.fdg`, `camera_views.fdg`, `camera_blocks.fdg` | the code in `CameraRenderScheduler.h`, `CameraCaptureGraph.h`, `CameraCaptureViews.h`, `CameraXrViews.h`, `CameraTemporalPolicy.h`, `CameraCompositor.h`, `CameraHdrResolve.h`, `CameraFrameRecorder.h`, `CameraBehavior.h`, `CameraShoulder.h`, `engine/data/CameraPresets.h` |
+| The sky, regions of fog and the weather that is drawn: settings, their blocks for the shaders, fog at a place | `air_sky.fdg`, `fog_regions.fdg`, `drawn_weather.fdg`, `seen_frame.fdg` | the code in `PhysicalSky.cpp`, `LocalFog.cpp`, `WeatherVolumes.cpp` |
+| Solids and a mannequin made by rule, plants and ground that feet press down | `body_shapes.fdg`, `mannequin.fdg`, `ground_tread.fdg`, `tread_roots.fdg` | the code in `ProceduralMesh.h`, `ProceduralHumanoid.h`, `GroundTread.h`, `GroundTreadModel.h` |
+| Meshes put together from boxes, balls and cylinders; the skins of matter that melts, soft ground and soft bodies | `mesh_shapes.fdg`, `matter_skins.fdg` | the code in `MeshBuilder.cpp`, `HeatSurface.h`, `GroundSurface.h` |
+| Boxes around figures that move, for the shadows of the sun | `skin_covers.fdg` | the code in `SunShadowSkinSource.h`, `SunShadowBakedSource.h` |
+| Where vertices are under wind, joints and faces, for shadows and light without the graphics card | `moved_vertices.fdg` | the code in `ModelCpuPosePrimitive.h`, `ModelCanonicalVertexMotion.h`, `ModelCheckedPackedWindRig.h`, `SunShadowWindPose.h`, `SunShadowImpostorSource.h`, `LumaRigidModelCasterSource.h`, `GiModelGeometry.h` |
+| Which pictures of a model are made smaller for a device; what of a model is under the mouse | `texture_budget.fdg`, `picked_model.fdg` | the code in `ModelTextureBudget.h`, `ModelSurfacePicking.h` |
+| Scenes of many still models: groups of them, one simple model for each group, what is far enough for it, how many triangles a frame may have | `scene_groups.fdg` | the code in `GeometryScene.cpp` |
+| Sprites of 2D games: corners, order, groups for one call of the card, sides that cast shadows | `sprite_rows.fdg` | the code in `SpriteBatch.cpp` |
+| Tables that a ray reads where it hits: pictures, materials and things, and what of them the card gets again | `ray_tables.fdg`, a state with a memory of its own | the code in `RtMaterials.h`, `RtMaterials.cpp` |
+| The scene that rays run through: which things are in it, a structure for each shape, what is built, moved or packed in a frame | `ray_scene.fdg`, a state with a memory of its own; it asks the card through a door (`gpu.c`) | the code in `RtScene.cpp` |
+| What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
 | Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
@@ -295,6 +316,10 @@ Nanoseconds of one call before and now, GCC / Clang:
 The settings of a game are read in one call. C++ keeps the list of effects it was given once, because the renderer asks for numbers by name.
 What one effect costs is asked by the editor only; most of its time is the way into the library.
 
+The numbers of a frame, nanoseconds before and now: the last pass 810 to 930 / 340 to 450 with Clang, 890 to 1020 / 500 to 860 with GCC; frames
+brought together 105 / 60 and 117 / 75. `Prisma::runSteps` draws a chain that Fledge planned, directly or through the render graph
+(`NEMI_PRISMA_GRAPH_*`).
+
 Still C++: that a shader graph compiles (`graph/ShaderGraph.cpp`), the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
 `tools/prisma/make_style_presets.py` writes `post_styles.fdg` now.
 
@@ -494,6 +519,138 @@ with a sign. `LumaWeaveHybridSdf*` headers that only bound buffers of kernels th
 
 `GPU-TWIN`: `luma_direct`, `field_make`, `ao_trace`, `surfaces_of` in `probe_lamps`.
 
+## Shadow casters, probe grids, dark corners, the sky and mirrors in detail
+
+Compared with the C++ before (Clang and GCC): equal bit for bit, except the ways that a rough surface looks, whose sines are worked out in f64 now
+(at most 6e-8 apart; the light of the sky itself is equal). Digests: tests/fledge/{cast_rows,probe_grids,ao_covers,screen_needs,sky_light}.cpp.
+Different from before: what is not a number becomes 0x7e00 in 16 bits, whatever its bits were; if the settings of a mirror have the same key twice,
+the last one counts; an `.exr` or `.hdr` file above 2 GB is refused.
+
+Before and now, µs:
+
+| | before | now |
+|---|---|---|
+| light of the sky, GCC / Clang | 1148000 / 1041000 | 574000 / 508000 |
+| moving a grid of 16384 probes | 117 | 15 |
+| parts of a material that show | 0.32 to 0.47 | 0.08 to 0.10 |
+| grains that a camera sees | 190 | 105 to 151 |
+
+Slower, to be made faster before 6.0.0, µs:
+
+| | before | now |
+|---|---|---|
+| rays through casters, Clang | 1 | 1.03 |
+| place of a probe in the picture, GCC / Clang | 0.012 / 0.014 | 0.028 / 0.026 |
+| five levels of a grid, Clang | 0.353 | 0.418 |
+| rays for 16 probes, Clang | 0.478 | 0.775 |
+| budget of a frame | 0.002 | 0.018 |
+| the least and the most of 1024 x 1024, Clang | 381 | 901 |
+| keeping a picture without copies, Clang | 1178 | 1727 |
+| a page of leaves, Clang | 935 | 1268 |
+| smaller copies, GCC | 2290 | 2604 |
+| sizes of the pictures of depth | 0.02 | 0.08 |
+| a frame of MACRO needs starts | 0.004 | 0.85 |
+| rectangle of a box, Clang | 0.093 | 0.123 |
+| 100 boxes | 9.9 | 14.7 |
+| how much a surface throws back, one place, GCC / Clang | 7.7 / 8.6 | 22.9 / 12.5 |
+| one mirror on the screen, Clang | 0.105 | 0.153 |
+
+`GPU-TWIN`: the light of the sky has one. `GPU-TWIN: exempt` for the rest: files that are read once, and choices of a few microseconds a frame.
+
+## Cameras of a scene, air, skins of matter, moved vertices and models before drawing in detail
+
+Compared with the C++ before (Clang and GCC): equal bit for bit. Digests: tests/fledge/{mannequin,ground_tread,camera_views,skin_covers,air_passes,
+matter_skins,model_picks,moved_vertices,scene_groups,model_rows}.cpp.
+Different from before: an id of a fog region written as `1e1` is refused with "invalid volume id"; faults of cameras that share a texture are told in
+the order of the cameras; the largest pictures of a budget that have the same size come in the order of the pictures; a triangle that names a vertex
+that is not there is an error when a model is finished (the C++ read outside its memory).
+
+Before and now, µs, GCC / Clang:
+
+| | before | now |
+|---|---|---|
+| a figure by rule | 1222 / 1150 | 718 / 853 |
+| skin of hot matter | 1195 / 1107 | 684 / 698 |
+| skin of a soft body | 8.98 / 32.2 | 6.95 / 8.6 |
+| boxes of baked figures | 917 / 818 | 524 / 606 |
+| 20 000 triangles put into the simple model of a group | 9043 / 12190 | 883 / 760 |
+| boxes of 100 000 triangles | 1503 / 1181 | 909 / 733 |
+
+Slower, to be made faster before 6.0.0, µs, GCC / Clang:
+
+| | before | now |
+|---|---|---|
+| a body by rule | 284 / 301 | 353 / 352 |
+| a frame of 20 bodies on plants | 10.9 / 16.0 | 13.3 / 17.8 |
+| how far one plant bends | 0.033 / 0.036 | 0.079 / 0.078 |
+| plan of 4 cameras | 1.24 / 0.98 | 1.84 / 1.86 |
+| views of a cube, Clang | 0.17 | 0.24 |
+| settings of a camera | 1.37 / 1.23 | 4.65 / 4.50 |
+| settings of the sky, Clang | 0.31 | 0.78 |
+| light of the sky, Clang | 1.72 | 1.83 |
+| a frame of the sky | 0.33 / 0.34 | 0.38 / 0.39 |
+| a frame of fog | 0.37 / 0.25 | 0.45 / 0.36 |
+| fog at a place, GCC | 1.04 | 1.11 |
+| a frame of rain | 398 / 335 | 580 / 494 |
+| one more box in a mesh, GCC | 0.314 | 0.393 |
+| a tile of soft ground, GCC | 51.2 | 56.2 |
+| boxes of joints | 704 / 752 | 1278 / 1343 |
+| a part of a figure in a pose | 0.84 / 0.83 | 1.05 / 1.06 |
+| rows of a baked table | 0.002 / 0.004 | 0.028 / 0.030 |
+| a picture half as large, Clang | 574 | 853 |
+| a budget that everything fits in | 0.102 / 0.101 | 0.275 / 0.299 |
+| a ray through a few triangles | 0.010 / 0.009 | 0.120 / 0.112 |
+| one leaf in the wind | 0.024 / 0.033 | 0.183 / 0.178 |
+| how far wind moves at most | 0.000 / 0.014 | 0.017 / 0.017 |
+| 20 000 triangles with joints and faces | 4143 / 2990 | 4256 / 5392 |
+| 20 000 still triangles as casters | 1875 / 1850 | 2705 / 2826 |
+| groups of 2000 instances | 1010 / 1387 | 1550 / 1764 |
+| whether a group is far, GCC | 0.105 | 0.170 |
+| boxes with four faces | 2911 / 2205 | 3085 / 2686 |
+| a clip by its name | 0.009 / 0.010 | 0.306 / 0.375 |
+| a clip by a part of its name | 0.347 / 0.360 | 0.372 / 0.425 |
+| a built solid of 20 000 vertices, GCC | 1366 | 1410 |
+
+`GPU-TWIN`: wind, joints and plants under feet are the shaders' own calculation; the C++ side is asked only where the CPU needs the places.
+`GPU-TWIN: exempt` for the rest: choices of a few microseconds a frame, or work once for a model.
+
+## Sprites and the tables of rays
+
+Compared with the C++ before (Clang and GCC): equal bit for bit. Digests: tests/fledge/{sprite_rows,ray_tables}.cpp. The memory of the tables
+stayed the same over 200 000 frames.
+
+Slower, to be made faster before 6.0.0, µs, GCC / Clang:
+
+| | before | now |
+|---|---|---|
+| corners of a sprite | 0.140 / 0.118 | 0.259 / 0.247 |
+| a frame of 2000 sprites with shadows, GCC | 512 | 532 |
+| tables of 5000 things that stand still | 804 / 440 | 924 / 724 |
+| tables of 5000 things that all move | 839 / 448 | 898 / 754 |
+| tables of things that come and go, Clang | 1114 | 1226 |
+
+## The scene of rays
+
+Compared with the C++ before (Clang and GCC): the same calls of the card, lists and numbers in 7500 random frames (tests/fledge/ray_scene.cpp).
+Different from before: when more structures wait to be packed than a frame may pack, others come first (the order was that of a hash table);
+if the card refuses more than 64 new structures in a frame, the rest waits for the next.
+
+A frame, µs, GCC / Clang, before and now: 5000 things that stand still 3133 / 3064, now 1565 / 1529; all move 3216 / 3132, now 1630 / 1555;
+all bend 1121 / 1066, now 1151 / 1091 (a little slower, to be made faster before 6.0.0).
+
+A state that calls C through a function value never frees what an operation makes, since the compiler does not know what that function keeps.
+Through a door (`gpu.ask`) it does.
+
+## The order of drawing models
+
+`Renderer3DModelPass.cpp` gives `draw_order.fdg` a row for each visible part, once for a pass; the groups that share a page of memory are found, the
+renderer may take some back (`batch_choice.fdg`), and the parts are put in order. The same order as before in 6000 random passes
+(`tests/fledge/draw_order.cpp`), but for what is seen through: parts at equal depth now keep the order of the scene, before they had none.
+
+A pass, us, Clang, before and now: 100 parts of 8 kinds 8.0 / 5.3, 1000 of 8 kinds 112 / 48, 10000 of 8 kinds 1490 / 530; with 400 kinds
+100 parts 7.6 / 11.9, 1000 parts 111 / 131, 10000 parts 1640 / 1820 (slower, to be made faster before 6.0.0). `GPU-TWIN: exempt`: a few thousand
+rows whose order the processor needs at once to give the commands.
+
 ## Groups of triangles and boxes
 
 `mesh_clusters.fdg` divides a model with many triangles into groups and makes a coarser form of each; `Renderer3D` asks once per draw which of them to
@@ -651,5 +808,38 @@ no `//` comments and no comma before a closing bracket; the message about a faul
 A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 83 / 81.
 A VOX with a ball of 200 cubes across: 392 / 314. A DAE of 400 x 400 places, 9 MB: 236 / 96.
 A GLB of 700 x 700 places, 29 MB: 90 to 97 / 90, with a skin 1590 / 436.
+
+`GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.
+
+## FBX files
+
+`engine/fledge/model_fbx.fdg` makes the `Draft` of an FBX file of versions 3 to 7.7, as bytes or as text. It took the place of `ModelFbx.cpp` and of the
+library ufbx, whose rules it keeps (`third_party/ufbx/LICENSE` stays for that). The way of a file:
+
+| Module | What it makes |
+|---|---|
+| `fbx_file` | elements with their values and lists |
+| `fbx_objects` | objects, properties with their templates, links; versions before 6 and 7 become the same objects |
+| `fbx_mesh`, `fbx_curve` | the numbers of meshes, shapes and curves |
+| `fbx_scene`, `fbx_space` | who belongs to whom, places of nodes with pivots, axes and units |
+| `fbx_skin`, `fbx_shape` | bones and weights, triangles, normals and layers |
+| `fbx_looks` | materials and their pictures, with the shaders of 3ds Max, Arnold and glTF |
+| `fbx_motion` | layers of movements, put together and turned into keys |
+
+Different from the C++ before:
+
+- With two layers of movements, an object that has no value for a property in the upper layer took the value of the next object that has one: a fault
+  of ufbx (the owner of the property was not compared). Now such a layer leaves it alone.
+- Damaged files: about 1 of 3000 is read further than before, or refused where it was read in part. A top element of which an element inside
+  says a wrong end is read to its own end, and lists are checked in objects that nobody uses too.
+- `NEMI_FBX=OFF` refuses FBX files, as `NEMI_OBJ=OFF` does for OBJ; the code stays in the library.
+- Lines and curved surfaces (NURBS) are left out as before; their numbers are not checked any more.
+
+Triangles of polygons are cut here and not by `geometry.triangulate`, which picks other ears than the files were seen with until now.
+
+About 60000 random files of versions 3 to 7.7, half of them with wrong values or damaged, gave the same models, messages and warnings as the C++.
+Milliseconds before and now (Clang, Linux container): 90000 quads as bytes 410 / 93, as text 453 / 131, a small file 0.07 / 0.09. **Slower, for the
+work on speed before 6.0.0:** 600 curves of 300 keys on 100 bones 24.3 / 41 (putting movements together in `fbx_motion.fdg`, which makes a list
+for each value and time).
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.
