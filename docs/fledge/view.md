@@ -680,6 +680,22 @@ but still go on. Particles of a graph that are made again no longer start with t
   burst that the backend refused, the statistics of data sources are those of this burst, not of the one before. The text about a wrong slot of a
   parameter no longer names it. The same size after 1.8 million bursts, 1.22 times the time (1.34 us instead of 1.09 us for a burst, a number, a step
   and a drawing, to do).
+- What a game tells effects and what effects tell each other is Fledge for games to call, `engine/fledge/fx_signals.fdg` and
+  `fx_signal_graphs.fdg`; only tests used the C++ classes, so there is nothing in C++ in front of it:
+
+  | Before | Now |
+  | --- | --- |
+  | `SpectraFxCommandQueue` | `effect_queue`, `order`, `flush`, `reset` |
+  | `SpectraFxCueBridge`, `SpectraFxEventMap`, `SpectraFxSimulationBridge` | `signal_map`, `send`, `from_event` |
+  | `SpectraFxEmitterEventRouter` | `echoes`, `link`, `tell`, `answer` |
+  | `SpectraFxEmitterRuntime`, `SpectraFxEmitterController`, `SpectraFxEmitterAsset` | `emitters`, `start`, `move`, `stop`, `finish`, `end_all` |
+  | `SpectraGpuCueBridge`, `SpectraGpuCueEcsAdapter` | `shots`, `accept`, `fire`, `rewind` |
+  | `SpectraFxGraph` with its files, changes and registry | `SignalGraph` (`graph`, `edit`, `read`, `write`, `run`), `SignalGraphs` (`define`, `route`, `dispatch`) |
+  | `VfxGraphAssets`, `SpectraFxGraphPlayback`, `SpectraFxGraphCollector` | `EffectGraphs` (`load`, `forget_effect`), `GraphPlayback` (`play`, `prune`, `end_all`) |
+
+  120,000 random scenarios (6.4 million lines of a log), no difference; `Shots`, `EffectGraphs` and `GraphPlayback` have only the tests of the C++,
+  written again in Fledge. One change: while an inbox is emptied, signals that come in meanwhile no longer count those already taken against its room.
+  `SpectraFxHybridPlayback::publishGpuImpacts` takes a function instead of the router.
 
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through

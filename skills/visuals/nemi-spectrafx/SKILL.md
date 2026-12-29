@@ -1148,24 +1148,11 @@ Do not claim Stage 104 native acceptance before fresh Mac Studio logs.
 
 ## Stage 29: GPU pool committed-tick one-shot cues
 
-Use `spectra::GpuCueBridge` over an already initialized
-`spectra::GpuPoolWorld` to route bounded gameplay cues into
-shared GPU emitters or lossless shared CPU fallback. Bind each
-game-defined event type to a graph name, call `accept(tick,events)`
-**once per committed simulation tick**, and call `flush()`
-between the pool's `beginPresentationFrame` and `step` operations.
-Native games include `<nemilib/mechanics/SpectraFX.h>` and use
-`acceptSimGpuCueTick` to convert existing `SimEvent` positions;
-no VFX state or handles enter authoritative ECS.
-
-Budget limits cover queued events, per-tick admissions and
-per-frame submissions, in addition to global pool burst limits.
-After gameplay rollback, call `bridge.resetForRollback()` only
-outside active render/compute encoders, then replay committed
-ticks. This clears the **whole** `GpuPoolWorld`; never share
-the pool with unrelated rollback owners if independent retention
-is required. Rejected reset preserves pending cues and tick
-cursor so callers can retry safely.
+Use `shots` of `engine/fledge/fx_signals.fdg` for one-shot signals of a game: `bind` a number to
+an effect, `accept(shots, tick, list)` **once per committed simulation tick**, `fire(shots, burst)`
+between the beginning of the frame and the step of the pool. The bounds are for waiting signals,
+those of a tick and those of a frame. After the pool went back in time call `rewind`, then repeat
+the ticks. No state of effects enters the simulation.
 
 **Only one-shots are supported**. For continuous ECS-attached
 sources with lifecycle/pose updates use existing CPU `CueScheduler`
@@ -1188,7 +1175,7 @@ before scene rendering: it emits bounded births and simulates.
 GPU/CPU particles without clearing unrelated pooled effects.
 `retireSource` releases its generation-safe presentation handle.
 A committed-tick rollback still invalidates all pool-source handles,
-and the existing `GpuCueBridge` continues to handle one-shots.
+and `shots` of `fx_signals.fdg` handles one-shots.
 
 The GPU backend tags physical particles with a unique pool source token;
 selective kill uploads dead-state ranges before subsequent GPU dispatch.

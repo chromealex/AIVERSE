@@ -1,0 +1,528 @@
+// Between a signal and its effects (fx_signals.fdg): what a person has drawn. A graph of signals (cue_graph.fdg) changes one and sends it on, once
+// or to more effects; graphs of effects (effect_graph.fdg) are read from files, with values of their own for each use, and read again when
+// a file changes.
+//
+// SIMD and GPU-TWIN: exempt: a few signals in a frame.
+use cue_graph
+use effect_graph
+use fx_effect as fx
+use fx_read
+use fx_signals as signals
+use game_data as data
+use game_rows as doc
+use graph_values
+use json
+use json_tree as jt
+use vectors
+use volume_records
+
+// ---- a graph of signals
+
+struct SignalGraph {
+	name: str
+	nodes: [cue_graph.CueNode]
+	labels: [str] // of the values that nodes ask for
+	wrong: int // a line of cue_graph.faults; 0: sound
+	usual: SignalValues
+	revision: long
+}
+
+// Values with a name, for one use of a graph or for all.
+struct SignalValues {
+	scales: {str: f32}
+	colours: {str: fx.Paint}
+	gates: {str: bool}
+}
+
+fn values() -> SignalValues = SignalValues { scales: {}, colours: {}, gates: {} }
+
+fn node(kind, source: int) -> cue_graph.CueNode {
+	return cue_graph.CueNode { kind, source, letters: 0, factor: 1.0, r: 1.0, g: 1.0, b: 1.0, a: 1.0, cue: 0, x: 0.0, y: 0.0, z: 0.0 }
+}
+
+// `labels`: a name for each node, "" for none.
+fn graph(name: str, nodes: [cue_graph.CueNode], labels: [str], usual: SignalValues) -> SignalGraph {
+	for i in 0..len(nodes) { nodes[i].letters = len(labels[i]) }
+	return SignalGraph { name, nodes, labels, wrong: cue_graph.fault(nodes, len(nodes)), usual, revision: 1 }
+}
+
+// The least that is a graph: what comes in goes on, as the signal `id` if that is not 0.
+fn plain_graph(name: str, id: int) -> SignalGraph {
+	var out = node(cue_graph.EMIT, 0)
+	out.cue = id
+	return graph(name, [node(cue_graph.INPUT, 0), out], ["", ""], values())
+}
+
+// A change by a person (cue_graph.edit); one that would break the graph changes nothing and is told in words.
+fn edit(g: SignalGraph, what, place: int, n: cue_graph.CueNode, label: str, source: int) -> str {
+	let nodes = copy(g.nodes)
+	push(nodes, n)
+	var now = n
+	now.letters = len(label)
+	let wrong = cue_graph.edit(nodes, len(g.nodes), what, place, now, source)
+	if wrong!=0 { return cue_graph.faults()[wrong] }
+	match what {
+		cue_graph.APPEND => push(g.labels, label)
+		cue_graph.REPLACE => g.labels[place] = label
+		cue_graph.REMOVE => { let _ = remove(g.labels, place) }
+		_ => {}
+	}
+	g.nodes = nodes[0..len(g.labels)]
+	g.wrong = 0
+	g.revision += 1
+	return ""
+}
+
+// The graph of a file, or what is wrong with it.
+fn read(text: str) -> SignalGraph! {
+	if let file = doc.open(data.bytes_of(text)) { return _graph_of(file, len(text))? }
+	fail("SpectraFX asset is no JSON")
+}
+
+fn _graph_of(d: doc.Doc, size: int) -> SignalGraph! {
+	let nodes = array(cue_graph.MOST, node(cue_graph.INPUT, 0))
+	let numbers: [f32] = array(size+4, 0.0)
+	let counts = array(4, 0)
+	let texts = cue_graph.read(d, nodes, numbers, counts)
+	if texts[0]!="" { fail(texts[0]) }
+	let n = counts[0]
+	let usual = values()
+	var t = 2+n
+	var k = 0
+	for _ in 0..counts[1] {
+		usual.scales[texts[t]] = numbers[k]
+		t++
+		k++
+	}
+	for _ in 0..counts[2] {
+		usual.colours[texts[t]] = fx.Paint { r: numbers[k], g: numbers[k+1], b: numbers[k+2], a: numbers[k+3] }
+		t++
+		k += 4
+	}
+	for _ in 0..counts[3] {
+		usual.gates[texts[t]] = numbers[k]!=0.0
+		t++
+		k++
+	}
+	return graph(texts[1], nodes[0..n], texts[2..2+n], usual)
+}
+
+fn write(g: SignalGraph) -> str {
+	let v = g.usual
+	let numbers: [f32] = []
+	let names: [str] = []
+	for name in keys(v.scales) {
+		push(names, name)
+		push(numbers, v.scales[name])
+	}
+	for name in keys(v.colours) {
+		push(names, name)
+		let c = v.colours[name]
+		for x in [c.r, c.g, c.b, c.a] { push(numbers, x) }
+	}
+	for name in keys(v.gates) {
+		push(names, name)
+		push(numbers, v.gates[name] ? 1.0 : 0.0)
+	}
+	return cue_graph.write(g.name, g.nodes, g.labels, numbers, names, [len(g.nodes), len(keys(v.scales)), len(keys(v.colours)), len(keys(v.gates))])
+}
+
+// What one signal of a graph became: how many went on, how many found no effect or no room. `is_sound` is false if the graph could not go.
+struct SignalRun { sent, refused: int, is_sound: bool }
+
+fn _run(sent, refused: int, is_sound: bool) -> SignalRun = SignalRun { sent, refused, is_sound }
+
+// `own` stands over the usual values of the graph.
+fn run(g: SignalGraph, c: signals.Signal, own: SignalValues, m: signals.SignalMap, q: signals.EffectQueue) -> SignalRun {
+	let n = len(g.nodes)
+	if g.wrong!=0 { return _run(0, 0, false) }
+	let numbers: [f32] = array(4*n, -1.0)
+	for i in 0..n {
+		let name = g.labels[i]
+		match g.nodes[i].kind {
+			cue_graph.NAMED_SCALE => numbers[4*i] = get(own.scales, name, get(g.usual.scales, name, -1.0))
+			cue_graph.NAMED_TINT => {
+				let no = fx.Paint { r: -1.0, g: -1.0, b: -1.0, a: -1.0 }
+				let p = get(own.colours, name, get(g.usual.colours, name, no))
+				numbers[4*i] = p.r
+				numbers[4*i+1] = p.g
+				numbers[4*i+2] = p.b
+				numbers[4*i+3] = p.a
+			}
+			cue_graph.GATE => numbers[4*i] = get(own.gates, name, get(g.usual.gates, name, false)) ? 1.0 : 0.0
+			_ => {}
+		}
+	}
+	let t = c.tint
+	let at = array(2*n, cue_graph.CuePart { id: unchecked(int(c.id)), ends: 0, x: c.place.x, y: c.place.y, z: c.place.z, scale: c.scale, r: t.r, g: t.g, b: t.b, a: t.a })
+	let count = cue_graph.run(g.nodes, c.key!=0, numbers, at)
+	if count<0 { return _run(0, 0, false) }
+	var sent = 0
+	for i in n..n+count {
+		let p = at[i]
+		var out = c
+		out.id = long(p.id)&0xffffffff
+		out.place = vectors.vec(p.x, p.y, p.z)
+		out.scale = p.scale
+		out.tint = fx.Paint { r: p.r, g: p.g, b: p.b, a: p.a }
+		if signals.send(m, out, q) { sent++ }
+	}
+	return _run(sent, count-sent, true)
+}
+
+// ---- all graphs of signals
+
+struct SignalGraphs {
+	graphs: {str: SignalGraph}
+	routes: {long: str} // which graph a signal goes through
+	received, ran, direct, missing, refused: long
+}
+
+fn signal_graphs() -> SignalGraphs = SignalGraphs { graphs: {}, routes: {}, received: 0, ran: 0, direct: 0, missing: 0, refused: 0 }
+
+// A copy of the graph takes the place of one with its name; a wrong one changes nothing.
+fn define(all: SignalGraphs, g: SignalGraph) -> str {
+	if g.name==""||len(g.name)>128 { return "SpectraFX graph name must have 1..128 bytes" }
+	if g.wrong!=0 { return cue_graph.faults()[g.wrong] }
+	let own = graph(g.name, copy(g.nodes), copy(g.labels), SignalValues { scales: copy(g.usual.scales), colours: copy(g.usual.colours), gates: copy(g.usual.gates) })
+	if has(all.graphs, g.name) { own.revision = all.graphs[g.name].revision+1 }
+	all.graphs[g.name] = own
+	return ""
+}
+
+fn forget(all: SignalGraphs, name: str) -> bool {
+	if !has(all.graphs, name) { return false }
+	remove(all.graphs, name)
+	for id in keys(all.routes) { if all.routes[id]==name { remove(all.routes, id) } }
+	return true
+}
+
+// The graph need not be there yet; "" takes the route away.
+fn route(all: SignalGraphs, id: long, name: str) {
+	if name=="" { remove(all.routes, id) } else { all.routes[id] = name }
+}
+
+// A signal without a route goes straight to its effect. One whose graph is missing starts nothing else instead.
+fn dispatch(all: SignalGraphs, c: signals.Signal, own: SignalValues, m: signals.SignalMap, q: signals.EffectQueue) -> SignalRun {
+	all.received += 1
+	let name = get(all.routes, c.id, "")
+	if name=="" {
+		let sent = signals.send(m, c, q)
+		if sent { all.direct += 1 } else { all.refused += 1 }
+		return sent ? _run(1, 0, true) : _run(0, 1, true)
+	}
+	if !has(all.graphs, name) {
+		all.missing += 1
+		return _run(0, 1, false)
+	}
+	let r = run(all.graphs[name], c, own, m, q)
+	if r.is_sound { all.ran += 1 } else { all.refused += 1 }
+	all.refused += r.refused
+	return r
+}
+
+// ---- effects from files of graphs
+
+const _MOST_SDF = 67108864+64
+
+// What the host does: reads a file, and gives the particles a definition (as the text of an effect, with the files of distances that it
+// names) under a name; the number of the effect, or -1.
+struct EffectFiles {
+	read: fn(str) -> [u8]?
+	define: fn(str, str, {str: [u8]}) -> int
+}
+
+struct _Compiled { of: str, source: u64, needs: u64, effect: int }
+
+struct EffectGraphs { files: EffectFiles, compiled: {str: _Compiled} }
+
+// `effect`: -1 if there is none. `is_old`: the file is wrong now and the effect is that of its last sound state.
+struct EffectLoad { effect: int, is_new, is_old: bool, name: str, wrong: str }
+
+fn effect_graphs(files: EffectFiles) -> EffectGraphs = EffectGraphs { files, compiled: {} }
+
+const _FNV: u64 = 14695981039346656037
+const _PRIME: u64 = 1099511628211
+
+fn _hash(bytes: [u8]) -> u64 {
+	var h = _FNV
+	for b in bytes { h = unchecked((h^u64(b))*_PRIME) }
+	return h
+}
+
+fn _with(h, x: u64) -> u64 = unchecked((h^x)*_PRIME)
+
+// The files of distances that an effect hits.
+fn _distance_files(effect: jt.Tree) -> [str] {
+	let out: [str] = []
+	for e in jt.part(effect, "emitters").items {
+		let path = jt.text_of(jt.part(e, "collision"), "staticSdf", "")
+		if path!=""&&!contains(out, path) { push(out, path) }
+	}
+	sort(out)
+	return out
+}
+
+// The effect of `fx/graphs/<name>.vfx.json` with `own` values for its parameters, a text with an object. Each set of values is an effect of its
+// own. The file is read each time and compiled when it, or a file that it needs, has changed.
+fn load(g: EffectGraphs, name, own: str) -> EffectLoad {
+	let out = EffectLoad { effect: -1, is_new: false, is_old: false, name: "", wrong: "" }
+	if name==""||len(name)>64||!graph_values.is_id(name) {
+		out.wrong = "vfx asset: invalid name (path traversal denied)"
+		return out
+	}
+	let values = jt.read(own)??jt.nothing()
+	if values.kind!=jt.OBJECT {
+		out.wrong = "vfx asset: overrides must be an object"
+		return out
+	}
+	let key = name+"#"+jt.write(values)
+	out.name = "graph:"+name+":"+_hex(_hash(data.bytes_of(jt.write(values))))
+	let made = _load(g, name, key, values, out)
+	if made=="" { return out }
+	out.wrong = made
+	if has(g.compiled, key) {
+		out.effect = g.compiled[key].effect
+		out.is_old = true
+	}
+	return out
+}
+
+fn _hex(x: u64) -> str {
+	let digits = "0123456789abcdef"
+	var out = ""
+	for i in 0..16 {
+		let d = int(x>>u64(60-4*i)&u64(15))
+		out += digits[d..d+1]
+	}
+	return out
+}
+
+// Gives "" or what is wrong.
+fn _load(g: EffectGraphs, name, key: str, values: jt.Tree, out: EffectLoad) -> str {
+	let path = "fx/graphs/"+name+".vfx.json"
+	let file = g.files.read(path)??[]
+	if len(file)==0 { return "vfx asset: cannot read "+path }
+	let source = _hash(file)
+	let nothing = _with(_FNV, 0)
+	let before = get(g.compiled, key, _Compiled { of: name, source: 0, needs: nothing, effect: -1 })
+	if before.effect>=0&&before.source==source&&before.needs==_FNV {
+		out.effect = before.effect
+		return ""
+	}
+	var wrong = ""
+	var made: _Made? = none
+	if let m = _made(g, str(file), values) { made = m } else e { wrong = e }
+	if let m = made {
+		if before.effect>=0&&before.source==source&&before.needs==m.needs {
+			out.effect = before.effect
+			return ""
+		}
+		let effect = g.files.define(out.name, m.effect, m.distances)
+		if effect<0 { return "vfx asset: compiled effect rejected by the particles" }
+		g.compiled[key] = _Compiled { of: name, source, needs: m.needs, effect }
+		out.effect = effect
+		out.is_new = true
+	}
+	return wrong
+}
+
+struct _Made { effect: str, distances: {str: [u8]}, needs: u64 }
+
+fn _made(g: EffectGraphs, text: str, values: jt.Tree) -> _Made! {
+	let graph = jt.read(text)??jt.nothing()
+	if graph.kind==jt.NOTHING { fail("vfx asset: invalid JSON") }
+	let tree = effect_graph.effect(graph, values)?
+	let effect = jt.write(tree)
+	let errors: [str] = []
+	let _ = fx_read.read(json.parse(effect)??json.Null, "vfx graph", true, errors)
+	if len(errors)>0 { fail(join(errors, "\n")) }
+	let distances: {str: [u8]} = {}
+	var needs = _FNV
+	for path in _distance_files(tree) {
+		let bytes = volume_records.is_path(path, ".sdfbin") ? g.files.read(path)??[] : []
+		if len(bytes)==0||len(bytes)>_MOST_SDF { fail("vfx graph: cannot read "+path) }
+		distances[path] = bytes
+		needs = _with(_with(needs, _hash(data.bytes_of(path))), _hash(bytes))
+	}
+	return _Made { effect, distances, needs }
+}
+
+// The next `load` compiles again; what plays stays until then. "": all graphs.
+fn forget_effect(g: EffectGraphs, name: str) {
+	for key in keys(g.compiled) { if name==""||g.compiled[key].of==name { remove(g.compiled, key) } }
+}
+
+// ---- signals that start effects of graphs
+
+struct EffectRoute { graph, own: str, is_on: bool }
+
+struct GraphPlayback {
+	graphs: EffectGraphs
+	routes: {long: EffectRoute}
+	playing: {long: long}
+	last: EffectLoad
+	received, played, moved, stopped, killed, invalid, missing, failed, replaced: long
+}
+
+fn graph_playback(graphs: EffectGraphs) -> GraphPlayback {
+	return GraphPlayback {
+		graphs, routes: {}, playing: {}, last: EffectLoad { effect: -1, is_new: false, is_old: false, name: "", wrong: "" }, received: 0, played: 0, moved: 0, stopped: 0, killed: 0,
+		invalid: 0, missing: 0, failed: 0, replaced: 0
+	}
+}
+
+// Unlike the queue it starts at once, by the name that the particles know (EffectLoad.name).
+fn play(p: GraphPlayback, c: signals.Signal, to: signals.Particles) -> bool {
+	p.received += 1
+	if c.act!=signals.PLAY { return _change(p, c, to) }
+	let r = get(p.routes, c.id, EffectRoute { graph: "", own: "{}", is_on: false })
+	if !r.is_on||r.graph=="" {
+		p.missing += 1
+		return false
+	}
+	p.last = load(p.graphs, r.graph, r.own)
+	let started = p.last.effect<0 ? 0 : to.play(p.last.name, c)
+	if started==0 {
+		p.failed += 1
+		return false
+	}
+	if c.key!=0 {
+		let before = get(p.playing, c.key, 0)
+		if before!=0 {
+			to.end(before, true)
+			p.replaced += 1
+		}
+		p.playing[c.key] = started
+	}
+	p.played += 1
+	return true
+}
+
+fn _change(p: GraphPlayback, c: signals.Signal, to: signals.Particles) -> bool {
+	if c.key==0 {
+		p.invalid += 1
+		return false
+	}
+	let now = get(p.playing, c.key, 0)
+	if now==0 {
+		p.missing += 1
+		return false
+	}
+	if c.act==signals.MOVE {
+		to.move(now, c)
+		p.moved += 1
+		return true
+	}
+	to.end(now, c.act==signals.KILL)
+	if c.act==signals.KILL { p.killed += 1 } else { p.stopped += 1 }
+	remove(p.playing, c.key)
+	return true
+}
+
+// After the step of the particles: forgets what emits no more, its last particles fly on.
+fn prune(p: GraphPlayback, of: signals.Particles) {
+	for key in keys(p.playing) { if !of.is_playing(p.playing[key]) { remove(p.playing, key) } }
+}
+
+fn end_all(p: GraphPlayback, to: signals.Particles) {
+	for key in keys(p.playing) { to.end(p.playing[key], true) }
+	p.playing = {}
+}
+
+// ---- tests
+
+fn _named(kind, source: int) -> cue_graph.CueNode = node(kind, source)
+
+test "a signal through a graph" {
+	let big = node(cue_graph.SCALE, 0)
+	var twice = big
+	twice.factor = 2.0
+	var out = node(cue_graph.EMIT, 1)
+	out.cue = 9
+	let g = graph("a", [node(cue_graph.INPUT, 0), twice, out, _named(cue_graph.GATE, 0), _named(cue_graph.EMIT, 3)], ["", "", "", "on", ""], values())
+	let all = signal_graphs()
+	let m = signals.signal_map()
+	let q = signals.effect_queue(8)
+	m.effects[9] = signals.effect_of("spark")
+	m.effects[4] = signals.effect_of("smoke")
+	let c = signals.signal(signals.PLAY, 4, 0, vectors.up(1.0))
+	assert define(all, g)==""&&define(all, graph("b", [], [], values()))!=""&&dispatch(all, c, values(), m, q).sent==1&&all.direct==1
+	route(all, 4, "a")
+	assert dispatch(all, c, values(), m, q).sent==1&&q.waiting[1].effect=="spark"&&q.waiting[1].how.scale==2.0
+	let own = values()
+	own.gates["on"] = true
+	assert dispatch(all, c, own, m, q).sent==2&&q.waiting[3].effect=="smoke"
+	route(all, 4, "c")
+	assert !dispatch(all, c, own, m, q).is_sound&&all.missing==1
+	route(all, 4, "a")
+	assert define(all, g)==""&&all.graphs["a"].revision==2&&forget(all, "a")&&!forget(all, "a")&&len(all.routes)==0
+}
+
+test "a person changes a graph of signals" {
+	let g = plain_graph("p", 7)
+	let gate = node(cue_graph.GATE, 0)
+	assert edit(g, cue_graph.APPEND, 0, gate, "", 0)!=""&&g.revision==1&&len(g.nodes)==2
+	assert edit(g, cue_graph.APPEND, 0, gate, "on", 0)==""&&g.revision==2&&g.labels[2]=="on"
+	assert edit(g, cue_graph.CONNECT, 1, gate, "", 1)!=""&&edit(g, cue_graph.REMOVE, 2, gate, "", 0)==""&&len(g.labels)==2
+	g.usual.colours["c"] = fx.Paint { r: 0.0, g: 1.0, b: 2.0, a: 3.0 }
+	g.usual.scales["s"] = 0.5
+	g.usual.gates["on"] = true
+	let text = write(g)
+	if let again = read(text) { assert write(again)==text&&again.usual.gates["on"]&&again.usual.colours["c"].b==2.0 } else { assert false }
+	if let _ = read("{") { assert false }
+}
+
+struct _Disk { files: {str: str}, defined: [str] }
+
+fn _read(d: _Disk, path: str) -> [u8]? {
+	if !has(d.files, path) { return none }
+	return data.bytes_of(d.files[path])
+}
+
+fn _define(d: _Disk, name, effect: str) -> int {
+	let i = find(d.defined, name)
+	if i>=0 { return i }
+	push(d.defined, name)
+	return len(d.defined)-1
+}
+
+fn _smoke(burst: int, more: str) -> str {
+	return "{\"version\":2,\"parameters\":{\"size\":0.25},\"nodes\":[{\"id\":\"spawn\",\"type\":\"Spawn\",\"properties\":{\"burst\":"+str(burst)+"}},{\"id\":\"init\",\"type\":\"Initialize\",\"properties\":{\"life\":1,\"speed\":0,\"size\":{\"$param\":\"size\"}}},{\"id\":\"hit\",\"type\":\"CollisionModule\",\"properties\":{\"ground\":false"+more+"}},{\"id\":\"out\",\"type\":\"SpriteOutput\",\"properties\":{\"texture\":\"builtin:soft\"}}],\"links\":[{\"from\":\"spawn\",\"to\":\"init\"},{\"from\":\"init\",\"to\":\"hit\"},{\"from\":\"hit\",\"to\":\"out\"}],\"outputs\":[\"out\"]}"
+}
+
+test "effects from files" {
+	let d = _Disk { files: {}, defined: [] }
+	let g = effect_graphs(EffectFiles { read: path => _read(d, path), define: (name, effect, distances) => _define(d, name, effect) })
+	let file = "fx/graphs/smoke.vfx.json"
+	assert load(g, "smoke", "{}").effect<0&&load(g, "../other", "{}").wrong!=""
+	d.files[file] = _smoke(4, "")
+	let a = load(g, "smoke", "{}")
+	assert a.wrong==""&&a.effect==0&&a.is_new&&!load(g, "smoke", "{}").is_new
+	let b = load(g, "smoke", "{\"size\":1.25}")
+	assert b.effect==1&&b.name!=a.name&&len(g.compiled)==2
+	d.files[file] = _smoke(9, "")
+	assert load(g, "smoke", "{}").is_new
+	d.files[file] = "{ broken"
+	let old = load(g, "smoke", "{}")
+	assert old.effect==0&&old.is_old&&old.wrong!=""
+	d.files[file] = _smoke(9, ",\"staticSdf\":\"content/test.sdfbin\"")
+	assert load(g, "smoke", "{}").is_old
+	d.files["content/test.sdfbin"] = "one"
+	assert load(g, "smoke", "{}").is_new&&!load(g, "smoke", "{}").is_new
+	d.files["content/test.sdfbin"] = "two"
+	assert load(g, "smoke", "{}").is_new
+	forget_effect(g, "smoke")
+	assert len(g.compiled)==0
+	let p = graph_playback(g)
+	p.routes[3] = EffectRoute { graph: "smoke", own: "{}", is_on: true }
+	let ends = [0]
+	let to = signals.Particles { play: (effect, how) => 6, move: (id, how) => _count([0]), end: (id, kills) => _count(ends), is_playing: id => false }
+	let c = signals.signal(signals.PLAY, 3, 5, vectors.up(0.0))
+	assert play(p, c, to)&&play(p, c, to)&&p.replaced==1&&ends[0]==1&&play(p, signals.signal(signals.STOP, 0, 5, c.place), to)&&!play(p, signals.signal(signals.MOVE, 0, 5, c.place), to)
+	assert play(p, c, to)&&len(p.playing)==1
+	prune(p, to)
+	assert len(p.playing)==0&&!play(p, signals.signal(signals.PLAY, 4, 5, c.place), to)&&p.missing==2
+}
+
+fn _count(ends: [int]) { ends[0]++ }
