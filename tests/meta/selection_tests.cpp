@@ -25,7 +25,7 @@ int main() {
     Service conflict(modules, config, saved, [](int64_t, const Json&) { return false; });
     if (conflict.execute({"p", false}, {"economy", "buy", "new", arguments}, 11).result.code != Code::Conflict) return 9;
     if (saved.dump(-1) != conflict.save().dump(-1)) return 10;
-    config.chats.emplace("global", ChatConfig{});
+    config.definitions.set("chats", Json::parse(R"({"global":{}})"));
     try { Service rejected(modules, config); }
     catch (const std::runtime_error& e) {
         return std::string(e.what()).find("without library") != std::string::npos ? 0 : 11;

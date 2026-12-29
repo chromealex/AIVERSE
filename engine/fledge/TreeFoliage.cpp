@@ -21,7 +21,7 @@ static_assert(sizeof(GrownTierSettings) == sizeof(Detail) && offsetof(GrownTierS
 
 static GrownTierSettings settings(const Detail& d) {
     GrownTierSettings out;
-    std::memcpy(&out, &d, sizeof out);
+    std::memcpy(static_cast<void*>(&out), &d, sizeof out);
     return out;
 }
 GrownTierSettings treeDetail(int32_t level, float sprigCm, size_t shoots) {

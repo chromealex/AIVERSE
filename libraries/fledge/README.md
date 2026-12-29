@@ -6,7 +6,7 @@ Each folder is a package with tests; general algorithms are packages of Fledge i
 | Package | From |
 |---|---|
 | `behavior` | memory, moods, groups, senses, director and learning of characters |
-| `gamerules` | power grids, paying with several resources, goals, jobs |
+| `gamerules` | paying with several resources, goals |
 | `controls` | touch sticks, buttons and gestures; colours, sizes and keys for more players |
 | `gametime` | clock, shifts, errands, weather |
 | `growth` | production while the player is away, prestige; uses Fledge's package `bignum` |

@@ -38,7 +38,7 @@ inline std::vector<WaterRasterRectangle> rectangleWaterCells(
     const auto boxes=fledge::waterBoxes(cells,width,height,int32_t(std::min(maxRectangles,cells.size()+1)));
     if(boxes.size()==1)throw std::length_error("NEREID raster exceeds maxRectangles");
     std::vector<WaterRasterRectangle> rectangles(boxes.size()/4);
-    if(!boxes.empty())std::memcpy(rectangles.data(),boxes.data(),boxes.size()*sizeof(int32_t));
+    if(!boxes.empty())std::memcpy(static_cast<void*>(rectangles.data()),boxes.data(),boxes.size()*sizeof(int32_t));
     return rectangles;
 }
 

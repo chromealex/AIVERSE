@@ -1,0 +1,70 @@
+// Compares two orders of difficulty of a game's levels: which players get which one, and how many of them lose their
+// first try. Only for servers; no name of a player leaves it.
+
+use json
+use meta_data as base
+use meta_economy as purse
+
+// The plan that a player gets: A, B, or "" for none, as in ranked play. `curve` is `difficultyCurve` of game.json.
+fn arm(curve: json.Value, player: str, ranked: bool) -> str {
+	let levels = base.size(curve["presets"])
+	if ranked||player==""||!base.is_list(curve["presets"])||levels==0 { return "" }
+	if !base.has_field(curve, "experiment") { return "A" }
+	let trial = curve["experiment"]
+	let id = base.text(trial, "id")
+	let share = base.whole(trial, "percentB")
+	let other = trial["variant"]["presets"]
+	if id==""||share<1||share>99||!base.is_list(other)||base.size(other)!=levels { return "" }
+	return purse.cohort(player, id, [100-share, share])==1 ? "B" : "A"
+}
+
+struct Tries {
+	players: long
+	losses: long
+}
+
+// The counts of one time of reporting. Make a new one when the plan changes. The host tells each finished try once.
+struct Window {
+	game: str
+	curve: json.Value
+	// by level and plan, "0001 A"
+	tries: {str: Tries}
+}
+
+fn window(manifest: json.Value) -> Window = Window { game: base.text(manifest, "id"), curve: manifest["difficultyCurve"], tries: {} }
+
+fn _key(level: int, plan: str) -> str {
+	let digits = $"{10000+level}"
+	return digits[1..]+" "+plan
+}
+
+// Counts the first try of a player on a level; false if it does not count.
+fn record(w: Window, player: str, ranked: bool, level: int, attempt: long, lost: bool) -> bool {
+	if w.game==""||level<1||level>1024||level>base.size(w.curve["presets"])||attempt!=1 { return false }
+	let plan = arm(w.curve, player, ranked)
+	if plan=="" { return false }
+	let k = _key(level, plan)
+	if !has(w.tries, k) { w.tries[k] = Tries { players: 0, losses: 0 } }
+	w.tries[k].players += 1
+	if lost { w.tries[k].losses += 1 }
+	return true
+}
+
+fn _mark(curve: json.Value) -> str {
+	var h: u64 = 14695981039346656037
+	for c in json.write(curve) { h = unchecked((h^u64(c))*1099511628211) }
+	return $"{h}"
+}
+
+// The counts as JSON, Null as long as there are none.
+fn report(w: Window, now: long) -> json.Value {
+	if now<=0||len(w.tries)==0 { return json.Null }
+	let rows: [json.Value] = []
+	let order = keys(w.tries)
+	sort(order)
+	for k in order {
+		let t = w.tries[k]
+		push(rows, json.Obj({"arm": json.Str(k[5..]), "level": base.number(long(int(k[..4]))), "players": base.number(t.players), "firstLosses": base.number(t.losses)}))
+	}
+	return json.Obj({"schema": base.number(1), "gameId": json.Str(w.game), "plan": json.Str(_mark(w.curve)), "experimentId": json.Str(base.text(w.curve["experiment"], "id")), "capturedAt": base.number(now), "rows": json.Arr(rows)})
+}
