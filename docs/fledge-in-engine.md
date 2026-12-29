@@ -178,6 +178,8 @@ still replaces its library, as the table above says.
 
 ## Files
 
+Keep Fledge sources and the text recordings in `tests/fledge/modules` on LF in every checkout. Raw strings include line endings, and the readers of the C++ recordings split on LF. Check with `python3 tests/fledge/source_lines.py` before generating C. [Build check](agent-handoffs/fledge-core-source-lines.md).
+
 - `engine/fledge/nemi_fdg.fdg` is the root of the library. Every `@export` in it and in `exports` is a C function. Other modules sit
   next to it. `fledge.toml` and `fledge.lock` pin the packages.
 - `engine/fledge/generated` holds the C that the compiler makes from it. It is committed, so building the engine needs
@@ -333,6 +335,8 @@ code once, for `[T: real.Real]`, and export a function for each of the two; the 
 most 64 bytes.
 
 ## Platforms
+
+For the [Apple language check](agent-handoffs/fledge-core-system-languages.md), keep CoreFoundation and the generated types in separate translation units. The platform supplies raw tags and `game_texts.tags` normalizes them.
 
 GCC and Clang compile the generated C on every platform, with the compiler of the engine; for WebAssembly it gets
 `-D__wasi__`, the form of the Fledge runtime without processes and signals, and `-mno-simd128 -fno-lto`,

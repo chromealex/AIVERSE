@@ -29,3 +29,7 @@ foreach(cave_test IN ITEMS
     add_test(NAME ${cave_test} COMMAND nemi_${cave_test})
     set_tests_properties(${cave_test} PROPERTIES LABELS "TerraWeave;Caverns;CPU")
 endforeach()
+
+# makeEntranceShaftSurface pulls in CavePlanets.cpp, which still queries the game surface.
+target_sources(nemi_terraweave_caverns_streaming_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/engine/game/Surface.cpp)

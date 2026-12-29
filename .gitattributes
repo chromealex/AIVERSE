@@ -1,3 +1,5 @@
+*.fdg text eol=lf
+tests/fledge/modules/*.txt text eol=lf
 *.sh text eol=lf
 *.bash text eol=lf
 docs/evidence/pr124-*.log.txt text eol=lf
