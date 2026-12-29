@@ -7,7 +7,6 @@
 #include "HybridAoReactiveHistory.h"
 #include <array>
 #include <span>
-#include <cstring>
 
 namespace nemi::render::hybrid {
 // GPU source contract: float32 XYZ, uint32 indices, affine column-major world.
@@ -24,26 +23,8 @@ struct HybridAoGpuIndexedSource {
  uint64_t submissionFence{};
  bool storageBindable{}; // required on Vulkan/GLES, attested by producer
  HybridAoAlphaSource alpha{}; // only regional cutout publication may consume it
- bool valid(gfx::Device& d,uint64_t fence)const{
-  if(!vertices.handle.valid()||!indices.handle.valid()||vertices.handle.id==indices.handle.id||
-   submissionFence!=fence||!fence||!vertexCount||firstValidVertex>=vertexCount||vertexStrideWords<3||
-   !indexCount||indexCount%3||((d.info().backend==gfx::Backend::Vulkan||d.info().backend==gfx::Backend::GLES3)&&!storageBindable))return false;
-  if(!alpha.valid(kHybridAoAlphaMaxTexels,vertexStrideWords))return false;
-  uint32_t tail=3;
-  if(alpha.enabled){
-   tail=std::max(tail,alpha.uvWord+2);
-   if(alpha.vertexAlphaWord!=UINT32_MAX)tail=std::max(tail,alpha.vertexAlphaWord+1);
-  }
-  const uint64_t v=uint64_t(vertexOffsetWords)+uint64_t(vertexCount-1)*vertexStrideWords+tail;
-  const uint64_t i=uint64_t(firstIndex)+indexCount;
-  if(v>UINT32_MAX||i>UINT32_MAX||v*4>vertices.bytes||i*4>indices.bytes)return false;
-  for(float x:world)if(!std::isfinite(x))return false;
-  if(world[3]!=0||world[7]!=0||world[11]!=0||world[15]!=1)return false;
-  gfx::BufferInfo vb{},ib{};
-  return d.bufferInfo(vertices.handle,vb)&&d.bufferInfo(indices.handle,ib)&&
-   v*4<=vb.logicalBytes&&i*4<=ib.logicalBytes&&
-   (d.info().backend!=gfx::Backend::GLES3||(vb.computeStorageBindable&&ib.computeStorageBindable));
- }
+ // engine/fledge/ao_build.fdg
+ bool valid(gfx::Device& d,uint64_t fence)const;
 };
 enum class HybridAoGpuOrdering : uint8_t { SourceOrder, Morton };
 // A regional producer enumerates the complete admitted AO region, not only
@@ -69,11 +50,7 @@ struct HybridAoGpuQualityPolicy {
  bool enabled{};
  uint32_t maxProbes{32},minRefits{2};
  float costGrowth{1.35f},overlapGrowth{0.20f};
- bool valid()const{
-  return !enabled||(maxProbes>0&&maxProbes<=32&&minRefits>0&&minRefits<=65536&&
-    std::isfinite(costGrowth)&&costGrowth>=1.05f&&costGrowth<=2.0f&&
-    std::isfinite(overlapGrowth)&&overlapGrowth>=0.05f&&overlapGrowth<=1.0f);
- }
+ bool valid()const;
 };
 struct HybridAoGpuGeometrySnapshot {
  std::vector<HybridAoGpuIndexedSource> sources;
@@ -111,15 +88,7 @@ struct HybridAoGpuTreeLayout {
  uint64_t bytes{},work{};
  bool valid()const{return triangles&&leaves&&nodes;}
 };
-inline HybridAoGpuTreeLayout hybridAoGpuTreeLayout(uint32_t triangles){
- if(!triangles||triangles>UINT32_MAX/2)return {};
- uint32_t leaves=1;const uint32_t minimum=(triangles+7)/8;
- while(leaves<minimum)leaves*=2;
- const uint32_t nodes=2*leaves-1;
- // Gather + leaf scan + internal union. Logical operations, not GPU cycles.
- return {triangles,leaves,nodes,uint64_t(triangles)*48+uint64_t(nodes)*48,
-  uint64_t(triangles)*2+nodes};
-}
+HybridAoGpuTreeLayout hybridAoGpuTreeLayout(uint32_t triangles);
 struct alignas(16) HybridAoGpuGatherParams {
  uint32_t ranges[4]; // vertex offset/stride/count, index offset
  uint32_t counts[4]; // triangle count, output offset, total triangles, first valid vertex
@@ -144,49 +113,8 @@ inline gfx::ComputeHandle createHybridAoGpuBuild(gfx::Device& d,bool gather){
  return gather?compute::createPipeline(d,compute::ao_tree::gather(),"Hybrid AO GPU triangle gather")
   :compute::createPipeline(d,compute::ao_tree::boxes(),"Hybrid AO GPU BVH level");
 }
-// Both gather shaders declare slots 0 and 1 readonly. Vulkan requires
-// explicit admission for dedicated draw geometry. Never retry a rejected
-// read through the ordinary writable storage path.
-inline bool bindHybridAoGpuGatherInputs(gfx::Device& d,const HybridAoGpuIndexedSource& src){
- if(d.info().backend==gfx::Backend::Vulkan)
-  return d.bindComputeGeometryRead(0,src.vertices.handle)&&d.bindComputeGeometryRead(1,src.indices.handle);
- d.setComputeBuffer(0,src.vertices.handle);d.setComputeBuffer(1,src.indices.handle);
- return true;
-}
-inline bool encodeHybridAoGpuGather(gfx::Device& d,gfx::ComputeHandle p,
- const HybridAoGpuIndexedSource& src,const float (&origin)[3],
- HybridLightingBuffer triangles,uint32_t offset,uint32_t total){
- if(src.alpha.enabled||!p.valid()||!src.valid(d,d.gpuSubmissionFence())||!triangles.handle.valid()||
-   triangles.handle.id==src.vertices.handle.id||triangles.handle.id==src.indices.handle.id||
-   uint64_t(total)*48>triangles.bytes||offset>total||src.indexCount/3>total-offset)return false;
- HybridAoGpuAlphaGatherParams all{};auto& u=all.geometry;u={{src.vertexOffsetWords,src.vertexStrideWords,src.vertexCount,src.firstIndex},
-  {src.indexCount/3,offset,total,src.firstValidVertex},{},{origin[0],origin[1],origin[2],0}};
- for(unsigned row=0;row<3;++row)for(unsigned col=0;col<4;++col)u.rows[row][col]=src.world[col*4+row];
- if(!d.beginCompute(p))return false;
- struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
- if(!bindHybridAoGpuGatherInputs(d,src))return false;
- d.setComputeBuffer(2,triangles.handle);d.setComputeUniforms(&all,sizeof all);
- return d.dispatchChecked(src.indexCount/3);
-}
-inline bool encodeHybridAoGpuLevels(gfx::Device& d,gfx::ComputeHandle p,
- HybridLightingBuffer triangles,HybridLightingBuffer nodes,const HybridAoGpuTreeLayout& tree,
- uint32_t triangleBase=0,uint32_t nodeBase=0){
- if(!p.valid()||!tree.valid()||!triangles.handle.valid()||!nodes.handle.valid()||
-  triangles.handle.id==nodes.handle.id||uint64_t(triangleBase)+tree.triangles>UINT32_MAX||
-  uint64_t(nodeBase)+tree.nodes>UINT32_MAX||triangles.bytes<(uint64_t(triangleBase)+tree.triangles)*48||
-  nodes.bytes<(uint64_t(nodeBase)+tree.nodes)*48)return false;
- gfx::BufferInfo tb{},nb{};
- if(!d.bufferInfo(triangles.handle,tb)||!d.bufferInfo(nodes.handle,nb)||
-  tb.logicalBytes<(uint64_t(triangleBase)+tree.triangles)*48||
-  nb.logicalBytes<(uint64_t(nodeBase)+tree.nodes)*48)return false;
- // Separate compute encoders/dispatch barriers per level, bottom to root.
- for(uint32_t n=tree.leaves;n;n/=2){
-  HybridAoGpuBuildParams u{{tree.triangles,tree.leaves,n-1,n},{triangleBase,nodeBase,0,0}};
-  if(!d.beginCompute(p))return false;
-  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
-  d.setComputeBuffer(0,triangles.handle);d.setComputeBuffer(1,nodes.handle);
-  d.setComputeUniforms(&u,sizeof u);if(!d.dispatchChecked(n))return false;
- }
- return true;
-}
+// Gathers the triangles of a source to `triangles` from place `offset` on. Both gather kernels only read slots 0 and 1: on Vulkan the
+// device has to allow that for geometry, and a refused read is not tried again another way.
+bool encodeHybridAoGpuGather(gfx::Device& d,gfx::ComputeHandle p,const HybridAoGpuIndexedSource& src,const float (&origin)[3],
+ HybridLightingBuffer triangles,uint32_t offset,uint32_t total);
 }

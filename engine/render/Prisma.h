@@ -173,6 +173,14 @@ PrismaUnderwaterBudget prismaUnderwaterBudget(PrismaQuality quality);
 
 class PrismaVolumeStack;
 struct PrismaStep; // PrismaFrame.h
+// How the eye of a view got used to the light: engine/fledge/post_eye.fdg.
+struct PrismaEye {
+    gfx::TextureHandle history[2];   // factors, one point each
+    int current = 0;
+    bool valid = false;
+    double time = 0;
+    int skipped = 0;                 // frames since the light was measured
+};
 
 // Screen distortion ring of an explosion / impact (heatHaze effect). Presentation only:
 // the game sends the live waves of a view every frame (radius grows, strength fades).
@@ -687,13 +695,6 @@ private:
     gfx::TextureHandle runSteps(Size, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result, bool graph,
                                 bool pooled = false);
     Target runCompositor(Size, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
-    struct ExposureView {
-        gfx::TextureHandle history[2];
-        int current = 0;
-        bool valid = false;
-        double time = 0;
-        int skipped = 0;   // frames since the last meter (AutoExposure meterInterval)
-    };
     struct MacroFocusView {
         gfx::TextureHandle history[2]; // 1x1 RGBA32F, metric focus + cap
         int current=0;
@@ -742,7 +743,6 @@ private:
     };
     bool dlssActive(std::string* reason = nullptr) const;
     bool spatialUpscaleActive() const;
-    Target ldrTarget(Size s, int role, int w, int h);
     gfx::TextureHandle imageTexture(const std::string& path);
     bool smaaTextures();
 
@@ -877,7 +877,7 @@ private:
     std::array<MacroVirtualTrianglePage,8> macroVirtualTrianglePages_{};
     PrismaStore store_;
     // Temporal state is keyed by view identity, NOT by render target size.
-    std::map<uint64_t, ExposureView> exposureViews_;
+    std::map<uint64_t, PrismaEye> exposureViews_;
     std::map<uint64_t, bool> viewExposureFreeze_;
     std::map<uint64_t, ExposureMeterRegion> viewExposureMeterRegions_;
     struct ManualExposureOverride { bool enabled = false; float ev = 0; };

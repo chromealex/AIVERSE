@@ -123,20 +123,22 @@ fn collect(q: Question, b: [f32], out: [u32]) -> Seen {
 }
 
 // The box in the world of a box that a matrix moves (by columns, without perspective), a little too large so that rounding never cuts.
-fn moved(b, m, out: [f32]) -> bool {
-	if !sane(b, 0) { return false }
-	for v in m {
-		if v-v!=0.0 { return false }
+fn moved(b, m, out: [f32]) -> bool = _moved(b, 0, m, 0, out)
+
+fn _moved(b: [f32], o: int, m: [f32], k: int, out: [f32]) -> bool {
+	if !sane(b, o) { return false }
+	for i in k..k+16 {
+		if m[i]-m[i]!=0.0 { return false }
 	}
-	if m[3]!=0.0||m[7]!=0.0||m[11]!=0.0||m[15]!=1.0 { return false }
+	if m[k+3]!=0.0||m[k+7]!=0.0||m[k+11]!=0.0||m[k+15]!=1.0 { return false }
 	let to: [f32] = array(8, 0.0)
 	for r in 0..3 {
-		var low = f64(m[12+r])
+		var low = f64(m[k+12+r])
 		var high = low
 		var most = abs(low)
 		for a in 0..3 {
-			let x = f64(m[a*4+r])*f64(b[a])
-			let y = f64(m[a*4+r])*f64(b[a+4])
+			let x = f64(m[k+a*4+r])*f64(b[o+a])
+			let y = f64(m[k+a*4+r])*f64(b[o+a+4])
 			low += min(x, y)
 			high += max(x, y)
 			most += max(abs(x), abs(y))
@@ -151,6 +153,62 @@ fn moved(b, m, out: [f32]) -> bool {
 	if !sane(to, 0) { return false }
 	for i in 0..8 { out[i] = to[i] }
 	return true
+}
+
+// The question whether things may be in a view, if somebody else multiplies `m`, the matrix of the view, with the matrix of each thing and then with a
+// corner of its box, in floats: the planes stand off by the most that this can be wrong. Boxes and matrices of the things. Empty if numbers are too
+// large or a plane is none.
+fn view_question(m, boxes, worlds: [f32]) -> [f32] {
+	let n = len(boxes)/8
+	if n==0||n>4096 { return [] }
+	for x in m {
+		if x-x!=0.0||abs(x)>LIMIT { return [] }
+	}
+	let most = array(4, 0.0) // of the terms of each row
+	let reach = array(3, 0.0)
+	let box = array(8, f32(0.0))
+	for i in 0..n {
+		if !_moved(boxes, 8*i, worlds, 16*i, box) { return [] }
+		for a in 0..3 { reach[a] = max(reach[a], f64(max(abs(box[a]), abs(box[a+4])))) }
+		for r in 0..4 {
+			var total = 0.0
+			for c in 0..4 {
+				var part = 0.0
+				for k in 0..4 { part += abs(f64(m[k*4+r])*f64(worlds[16*i+c*4+k])) }
+				total += part*(c==3 ? 1.0 : f64(max(abs(boxes[8*i+c]), abs(boxes[8*i+c+4]))))
+				if part>1e30 { return [] }
+			}
+			if total>1e30 { return [] }
+			most[r] = max(most[r], total)
+		}
+	}
+	let cells = array(QUESTION, f32(0.0))
+	for p in 0..6 {
+		let axis = p/2
+		let sign = p%2==1 ? -1.0 : 1.0
+		var off = 0.0
+		for c in 0..3 {
+			let exact = f64(m[c*4+3])+sign*f64(m[c*4+axis])
+			cells[8+4*p+c] = f32(exact)
+			off += abs(f64(cells[8+4*p+c])-exact)*reach[c]
+		}
+		let far = f64(m[15])+sign*f64(m[12+axis])+((most[3]+most[axis])*(64.0*1.1920928955078125e-7)+off+1e-6)
+		if !(abs(far)<=f64(LIMIT)) { return [] }
+		cells[8+4*p+3] = above(f32(far))
+	}
+	let words = view_words(cells, n)
+	for k in 32..QUESTION { cells[k] = number(words[k]) }
+	return question(cells, words)==none ? [] : cells
+}
+
+// The cells of such a question as bits.
+fn view_words(cells: [f32], count: int) -> [u32] {
+	let words: [u32] = array(QUESTION, 0)
+	for k in 0..32 { words[k] = bits(cells[k]) }
+	words[32] = count
+	words[33] = 1
+	words[34] = 6
+	return words
 }
 
 fn _asked(cells: [f32], count, planes: long) -> Question? {

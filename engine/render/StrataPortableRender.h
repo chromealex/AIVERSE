@@ -167,22 +167,17 @@ struct PortableRenderStats {
 // Per-instance dynamic index stream for compacted submission. Owned by the
 // host (one per drawn instance); release() with the staging device.
 // CPU copy of a source's combined STRATA index stream for compacted
-// submission, at about half the size: blocks of 256 indices stored as 16-bit
-// offsets from the block minimum when the block's range fits, else 32-bit.
+// submission, at about half the size (engine/fledge/strata_frontier.fdg, pack).
 // Gathering arbitrary ranges is only needed when a selection changes.
 class CompressedIndexStore {
 public:
     void build(const std::vector<uint32_t>& indices);
     void gather(uint32_t first, uint32_t count, std::vector<uint32_t>& out) const;
-    size_t bytes() const { return narrow_.size()*2 + wide_.size()*4 + blocks_.size()*sizeof(Block); }
+    size_t bytes() const { return packed_.size()*sizeof(uint32_t); }
     size_t size() const { return size_; }
-    void clear() { blocks_.clear(); narrow_.clear(); wide_.clear(); size_=0; }
+    void clear() { packed_.clear(); size_=0; }
 private:
-    static constexpr uint32_t kBlock = 256;
-    struct Block { uint32_t base = 0, offset = 0; bool wide = false; };
-    std::vector<Block> blocks_;
-    std::vector<uint16_t> narrow_;
-    std::vector<uint32_t> wide_;
+    std::vector<uint32_t> packed_;
     size_t size_ = 0;
 };
 class PortableSource;

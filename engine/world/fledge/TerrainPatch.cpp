@@ -1,6 +1,6 @@
-// A tile of a large ground in Fledge: terrain_patch.fdg. engine/world/TerraWeaveTerrainPatch.h.
+// A tile of a large ground in Fledge: terrain_patch.fdg, sparse_ground.fdg. engine/world/TerraWeaveTerrainPatch.h, TerraWeaveSparseTerrainAuthoring.h.
 #include "engine/fledge/Call.h"
-#include "engine/world/TerraWeaveTerrainPatch.h"
+#include "engine/world/TerraWeaveSparseTerrainAuthoring.h"
 
 namespace nemi::terraweave {
 using namespace fledge::detail;
@@ -83,6 +83,17 @@ TerrainPatch composeTerrainHeightOverlay(TerrainPatch patch, uint64_t epoch, con
     patch.snowBaseResolution = snowBase;
     patch.snowFineEdges = snowEdges;
     patch.surfaceEpoch = epoch;
+    return patch;
+}
+
+TerrainPatch bakeSparseTerrainVisual(const EarthworksLayer& ground, SparseTerrainView view, int32_t chunkMetres) {
+    if (view.resolution < 2 || view.resolution > 129) throw std::invalid_argument("TerraWeave visual LOD resolution");
+    TerrainPatch patch = bakeEarthworksTerrainPatch(ground, view.cell, chunkMetres, view.resolution);
+    patch.presentationOnly = true;
+    const auto n = [&](size_t side) { return int32_t(std::min(view.neighborResolution[side], 129u)); };
+    if (!nemi_fdg_ground_stitch(items(std::span(patch.heightsCm)), int32_t(patch.resolution), n(0), n(1), n(2), n(3)))
+        throw std::invalid_argument("TerraWeave mismatched LOD seam");
+    triangles(patch, 0, 0);
     return patch;
 }
 } // namespace nemi::terraweave

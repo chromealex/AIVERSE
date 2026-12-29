@@ -66,25 +66,4 @@ static_assert(sizeof(HybridAoGpuTopParams)==1040);
 inline gfx::ComputeHandle createHybridAoGpuTop(gfx::Device& d){
  return compute::createPipeline(d,compute::ao_tree::joins(),"Hybrid AO regional TLAS");
 }
-inline bool encodeHybridAoGpuTop(gfx::Device& d,gfx::ComputeHandle pipeline,
- HybridLightingBuffer nodes,uint32_t capacity,const HybridAoGpuTopPlan& plan){
- if(!pipeline.valid()||!nodes.handle.valid()||!capacity||plan.root>=capacity||
-    uint64_t(capacity)*48>nodes.bytes)return false;
- gfx::BufferInfo info{};
- if(!d.bufferInfo(nodes.handle,info)||uint64_t(capacity)*48>info.logicalBytes)return false;
- // Every level depends only on BLAS roots or earlier levels. Batches inside
- // a level are independent. Separate ordered dispatches supply barriers.
- for(auto level:plan.levels){
-  if(!level.count||uint64_t(level.first)+level.count>plan.links.size())return false;
-  for(uint32_t offset=0;offset<level.count;offset+=kHybridAoTopBatch){
-   HybridAoGpuTopParams u{};u.counts[0]=std::min(kHybridAoTopBatch,level.count-offset);u.counts[1]=capacity;
-   std::copy_n(plan.links.begin()+level.first+offset,u.counts[0],u.links);
-   if(!d.beginCompute(pipeline))return false;
-   struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
-   d.setComputeBuffer(0,nodes.handle);d.setComputeUniforms(&u,sizeof u);
-   if(!d.dispatchChecked(u.counts[0]))return false;
-  }
- }
- return true;
-}
 }

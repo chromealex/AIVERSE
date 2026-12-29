@@ -100,6 +100,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Wind and the private look at nature: what a page may set; a scan in the inspector; rows of objects, deleting one that a link needs | `apps/editor/fledge/{studio_nature,scan_cards,studio_objects}.fdg` | C++ of `apps/studio-native/{StudioWindPreview,StudioNaturePreview}.h`, `StudioSession.cpp` |
 | The brush over the scene; areas of EVOLVE regions; sections and fields of the rules, counts of a map; "Keep play changes" | `apps/editor/fledge/{studio_brush,studio_regions,studio_rules,studio_play}.fdg` | C++ of `apps/studio-native/StudioSession.cpp` |
 | Requests of the panels of Studio: boxes that things bump into, erosion, what of a game stays, plugins that see maps, textures, memory of caves, inputs of a face | `apps/editor/fledge/panel_rules.fdg` | C++ of `apps/studio-native/{StudioHost,StudioSession,StudioScene}.cpp`, `StudioOrientedCollider.h`, `StudioCavernsPreview.h`, `StudioFacialPreviewBinding.h` |
+| The render bench: what is wrong in a scene.json, its reference page, the start of a walk, what baked light depends on, reports of slow frames, of the card and the lines of a walk | `engine/fledge/{bench_recipe,bench_walk,bench_inputs,bench_stats}.fdg`, `engine/fledge/BenchRules.h` | C++ of `apps/renderbench/{RecipeCheck,WalkStart,GeometryInputs,LightCacheKey,FrameStalls,GpuPassStats,WalkStats}.h` |
 | The living forest of a planet in Studio: far plants in chunks, fading, seasons, wind, trunks that lie | `apps/editor/fledge/live_forest.fdg` | C++ of `apps/studio-native/StudioScene.cpp`, `StudioPlanetForestOverlays.h` |
 | The pointer over a flat panel of Studio: choices, drags, drawing with a pen | `apps/editor/fledge/flat_hand.fdg` | C++ of `apps/studio-native/StudioPanelInput.h` |
 | Requests of the page that makes people (clips, brush, clothes, a person as a type of the game); the records next to assets | `apps/editor/fledge/{human_requests,asset_records}.fdg` | C++ of `apps/studio-native/{StudioHumanCreator,StudioAssetCatalog}.cpp` |
@@ -113,6 +114,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Saves of worlds: what an operator may ask, jobs, the pair of servers, settings of what is awake | `apps/editor/fledge/world_save_ops.fdg` | half of `apps/editor/core/WorldPersistenceOps.cpp` |
+| Caves: brush, recipe, shafts, charts of planets, the ray that looks for a wall | `apps/editor/fledge/cave_ops.fdg` | C++ of `apps/editor/core/TerraWeaveCavernsOps.h`, half of `TerraWeavePlanetCavernsDoc.h` |
 | Objects of a scene: place, components, moves, turns, light; TRANSMUTE on entities | `apps/editor/fledge/scene_objects.fdg`, `scene_ops.fdg`, `mechanic_ops.fdg` | C++ of `apps/editor/EditorEntityAdapter.h`, `AuthoringComponents.h`, `core/SceneEntityOps.h`, `core/TransmuteOps.h` |
 | Plans of AI and frozen models, mechanics on entities and from a description, questions to recordings of PULSE | `apps/editor/fledge/ai_ops.fdg`, `mechanic_ops.fdg`, `pulse_ops.fdg` | C++ of `apps/editor/core/AiGraphOps.h`, `MechanicOps.h`, `MechanicComposerOps.cpp`, `PulseOps.h` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
@@ -184,6 +187,7 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | Layers over the scene, one change (`studio_layers.fdg`) | 0.25 us | 0.93 us | The same |
 | 200 lamps of a map, read when it changes (`studio_lamps.fdg`) | 0.17 ms | 1.15 ms | JSON goes to Fledge as text and back |
 | The sun of a map, each frame | 0.14 us | 2.0 us | The same |
+| One dab of the brush of caves with 4,000 dabs before it (`cave_ops.fdg`) | 2.6 ms | 23 ms | The whole document of the caves goes to Fledge and back twice |
 | Deleting an object of a map with 5,000 linked objects (`studio_objects.fdg`) | 5.1 ms | 6.4 ms | The components of all objects go to Fledge as text |
 | "Keep play changes" for 20,000 objects (`studio_play.fdg`) | 6.2 ms | 131 ms | Objects and states go to Fledge as text; once for a press of a button |
 | One setting of the scene brush and its answer (`studio_brush.fdg`) | 6 us | 49 us | The whole brush goes there and back as text |

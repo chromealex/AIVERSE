@@ -1,0 +1,144 @@
+// The last passes of PRISMA: the picture as it is shown, then smooth edges (SMAA or FXAA) and a larger size (FSR 1). The last one draws into
+// the pass of the caller, which stays open: menus come on top. All that lies between has eight bits for a colour, as a screen.
+use gpu_draw as draw
+use post_chain as chain
+use post_draw
+use post_passes as passes
+use post_store as store
+
+// Programs, as Prisma::Prog counts them.
+const FXAA = 6
+const SMAA_EDGES = 18
+const SMAA_WEIGHTS = 19
+const SMAA_BLEND = 20
+const FSR_LARGER = 21
+const FSR_CRISP = 22
+
+// Targets, as the roles of Prisma.cpp count them.
+const TO_EDGES = 140
+const TO_WEIGHTS = 141
+const TO_SHOWN = 142 // and the one after: they take turns
+const TO_LARGER = 144
+
+const _SPACE = passes.SPACE*4 // numbers of the block that these programs share
+const _SIMPLE = 12 // of FXAA and of a copy
+
+value struct PostEnding {
+	width, height: int // of the picture that is made
+	out_width, out_height: int // of what the caller draws into
+	level: int
+	smaa, fxaa, larger: bool
+	flipped: bool
+	area, search: int // the tables of SMAA
+}
+
+value struct PostEnded {
+	smaa, fxaa, larger: bool // that were drawn
+}
+
+struct _Chain {
+	d: post_draw.Drawing
+	e: PostEnding
+	left: int // passes after this one
+	turn: int
+	now: post_draw.Picture
+}
+
+fn _next(c: _Chain) -> post_draw.Picture {
+	let to = post_draw.target(c.d, TO_SHOWN+c.turn, c.e.width, c.e.height)
+	c.turn = 1-c.turn
+	return to
+}
+
+fn _numbers(c: _Chain, kind: int, v: [f32], width, height, count: int) -> [f32] {
+	let to = array(count, f32(0.0))
+	passes.screen(to, kind, v, width, height, c.e.width, c.e.height, c.e.level, 1, c.e.flipped)
+	return to
+}
+
+// The last pass, or one more before it.
+fn _last(c: _Chain, out: draw.PassDesc, program: int, numbers: [f32], textures: [int]) {
+	draw.begin_pass(c.d.s.g, out)
+	_cover(c.d, c.e.out_width, c.e.out_height, c.d.pipelines[program], numbers, textures)
+}
+
+fn _cover(d: post_draw.Drawing, width, height, pipeline: int, numbers: [f32], textures: [int]) {
+	draw.viewport(d.s.g, 0, 0, width, height)
+	if pipeline!=0 {
+		draw.set_pipeline(d.s.g, pipeline)
+		draw.set_vertices(d.s.g, d.triangle, 0)
+		draw.set_floats(d.s.g, 0, numbers)
+		for i in 0..len(textures)/2 { draw.set_texture(d.s.g, textures[2*i], textures[2*i+1]) }
+		draw.draw(d.s.g, 3, 0)
+	}
+	d.passes += 1
+}
+
+fn _go(c: _Chain, out: draw.PassDesc, program: int, numbers: [f32], textures: [int]) {
+	if c.left==0 {
+		_last(c, out, program, numbers, textures)
+		return
+	}
+	let to = _next(c)
+	post_draw.pass_over(c.d, to, c.d.pipelines[program], numbers, textures)
+	if to.texture!=0 { c.now = to }
+}
+
+// `pipeline`, `numbers` and `textures` (place, picture) make the picture that is shown. The numbers of the effects are those of post_effects.
+fn finish(given: post_draw.Drawing, out: draw.PassDesc, e: PostEnding, pipeline: int, numbers: [f32], textures: [int], smaa, fxaa, fsr: [f32]) -> PostEnded {
+	let d = post_draw.Drawing { s: given.s, owner: given.owner, pipelines: given.pipelines, triangle: given.triangle, hdr: false, passes: given.passes, error: "" }
+	let c = _Chain { d, e, left: (e.smaa ? 1 : 0)+(e.fxaa ? 1 : 0)+(e.larger ? 1 : 0), turn: 0, now: post_draw.Picture { texture: 0, width: 0, height: 0 } }
+	let first = draw.pass_desc(out.color, out.depth)
+	first.clear = out.clear
+	first.clear_depth = out.clear_depth
+	first.r = out.r
+	first.g = out.g
+	first.b = out.b
+	first.a = out.a
+	first.far = out.far
+	first.linked = out.linked
+	if c.left>0 {
+		c.now = _next(c)
+		let depth = store.depth(d.s, d.owner, e.width, e.height, true)
+		if c.now.texture!=0&&depth!=0 {
+			first.color = c.now.texture
+			first.depth = depth
+		} else { c.left = 0 } // shown as it is rather than with what nobody has drawn
+	}
+	let more = c.left>0
+	draw.begin_pass(d.s.g, first)
+	_cover(d, more ? e.width : e.out_width, more ? e.height : e.out_height, pipeline, numbers, textures)
+	if more { draw.end_pass(d.s.g) }
+	let done = more ? _after(c, out, smaa, fxaa, fsr) : PostEnded { smaa: false, fxaa: false, larger: false }
+	given.passes = d.passes
+	return done
+}
+
+fn _after(c: _Chain, out: draw.PassDesc, smaa, fxaa, fsr: [f32]) -> PostEnded {
+	let e = c.e
+	var smooth = false
+	if e.smaa {
+		c.left -= 1
+		let edges = post_draw.target(c.d, TO_EDGES, e.width, e.height)
+		let weights = post_draw.target(c.d, TO_WEIGHTS, e.width, e.height)
+		smooth = edges.texture!=0&&weights.texture!=0
+		if smooth {
+			post_draw.pass_over(c.d, edges, c.d.pipelines[SMAA_EDGES], _numbers(c, passes.EDGES, smaa, e.width, e.height, _SPACE), [0, c.now.texture])
+			post_draw.pass_over(c.d, weights, c.d.pipelines[SMAA_WEIGHTS], _numbers(c, passes.WEIGHTS, smaa, e.width, e.height, _SPACE), [0, edges.texture, 1, e.area, 2, e.search])
+			_go(c, out, SMAA_BLEND, _numbers(c, passes.BLEND, smaa, e.width, e.height, _SPACE), [0, c.now.texture, 1, weights.texture])
+		} else if c.left==0 { _last(c, out, chain.DOWN, _numbers(c, passes.COPY, smaa, e.width, e.height, _SIMPLE), [0, c.now.texture]) }
+	}
+	if e.fxaa {
+		c.left -= 1
+		_go(c, out, FXAA, _numbers(c, passes.SMOOTH, fxaa, e.width, e.height, _SIMPLE), [0, c.now.texture])
+	}
+	if e.larger {
+		let to = post_draw.target(c.d, TO_LARGER, e.out_width, e.out_height)
+		let numbers = _numbers(c, passes.LARGER, fsr, e.out_width, e.out_height, _SPACE)
+		if to.texture!=0 {
+			post_draw.pass_over(c.d, to, c.d.pipelines[FSR_LARGER], numbers, [0, c.now.texture])
+			_last(c, out, FSR_CRISP, _numbers(c, passes.CRISP, fsr, e.out_width, e.out_height, _SPACE), [0, to.texture])
+		} else { _last(c, out, FSR_LARGER, numbers, [0, c.now.texture]) }
+	}
+	return PostEnded { smaa: smooth, fxaa: e.fxaa, larger: e.larger }
+}
