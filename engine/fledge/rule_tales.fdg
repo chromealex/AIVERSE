@@ -1,0 +1,540 @@
+// Stories with scenes, people, consequences and remarks (nemilib/mechanics/NarrativeSceneData.h). Texts are keys of the translation; the older form, where
+// conditions name a "key" with "minimum" and "maximum", needs no list of facts.
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use rule_files as rules
+use rule_rows as rows
+
+const _TICKS: long = 10000000
+const _METER: long = 1000000000
+const _LIST = 256
+const _TERMS = 256
+const _DEPTH = 16
+fn _subjects() -> [str] = ["all", "any", "not", "fact", "meter", "knows", "flag", "visited", "chapter", "act", "chose", "key"]
+fn _changes() -> [str] = ["set", "add", "reveal", "forget", "flag", "chapter", "schedule", "cancel"]
+const _BETWEEN = 6
+
+// What a fact may be: 0 a number, 1 a truth, 2 one of some names.
+struct Fact { kind: int, low: long, high: long, names: [str] }
+
+struct Tale {
+	s: rows.Sheet
+	facts: [Fact]
+	spots: {long: int}
+	old: bool // facts are known from their use
+	found: [long]
+}
+
+fn _wrong(s: rows.Sheet, path, what: str) { rows.say(s, "narrative"+(path=="" ? "" : "."+path)+": "+what) }
+
+fn _sub(path, key: str) -> str = path=="" ? key : path+"."+key
+
+fn _keys(s: rows.Sheet, v: doc.At, path: str, known: [str]) -> kit.Place {
+	if kit.kind(s.r, v)!=data.OBJECT { _wrong(s, path, "expected object") }
+	let p = kit.Place { o: doc.object_of(s.r.doc, v), path }
+	_only(s, p, known)
+	return p
+}
+
+fn _only(s: rows.Sheet, p: kit.Place, known: [str]) { for row in p.o.names { if !any(known, k => doc.says(s.r.doc, row, k)) { _wrong(s, p.path, "unknown key '"+doc.text_of(s.r.doc, row)+"'") } } }
+
+fn _whole(s: rows.Sheet, v: doc.At, path: str) -> long {
+	if !kit.is_number(s.r, v) {
+		_wrong(s, path, "expected integer")
+		return 0
+	}
+	let quiet = kit.reader(s.r.doc, s.exact)
+	let n = rules.integer(quiet, v, "", "", -rules.HIGHEST-1, rules.HIGHEST)
+	if quiet.wrong!="" { _wrong(s, path, "invalid integer") }
+	return n
+}
+
+fn _whole_or(s: rows.Sheet, p: kit.Place, key: str, other: long) -> long = kit.has(p, key) ? _whole(s, kit.at(p, key), _sub(p.path, key)) : other
+
+fn _id(s: rows.Sheet, p: kit.Place, key: str) -> long {
+	if !kit.has(p, key) {
+		_wrong(s, _sub(p.path, key), "required")
+		return 1
+	}
+	let n = _whole(s, kit.at(p, key), _sub(p.path, key))
+	if n<=0 { _wrong(s, _sub(p.path, key), "must be positive") }
+	return n
+}
+
+fn _put_id(s: rows.Sheet, p: kit.Place, key: str) -> long {
+	let n = _id(s, p, key)
+	rows.put(s, n)
+	return n
+}
+
+fn _ticks(s: rows.Sheet, p: kit.Place, key: str) -> long {
+	let n = _whole_or(s, p, key, 0)
+	if n<0||n>_TICKS { _wrong(s, _sub(p.path, key), "expected 0..10000000 ticks") }
+	return n
+}
+
+fn _truth(s: rows.Sheet, p: kit.Place, key: str, other: bool) -> long {
+	let v = kit.at(p, key)
+	if v.row<0 { return other ? 1 : 0 }
+	if kit.kind(s.r, v)!=data.TRUTH { _wrong(s, _sub(p.path, key), "expected bool") }
+	return doc.flag(s.r.doc, v, other) ? 1 : 0
+}
+
+fn _text(s: rows.Sheet, p: kit.Place, key: str, needed: bool) {
+	if kit.has(p, key) {
+		let word = rows.text(s, kit.at(p, key))
+		if word=="" { _wrong(s, _sub(p.path, key), "expected nonempty localization key") }
+		rows.put_text(s, word)
+	} else {
+		if needed { _wrong(s, _sub(p.path, key), "required localization key") }
+		rows.put_text(s, "")
+	}
+}
+
+fn _list(s: rows.Sheet, p: kit.Place, key: str, most: int) -> [doc.At] {
+	if !kit.has(p, key) { return [] }
+	let v = kit.at(p, key)
+	if kit.kind(s.r, v)!=data.LIST||doc.size_of(s.r.doc, v)>most {
+		_wrong(s, _sub(p.path, key), $"expected array of at most {most}")
+		return []
+	}
+	return doc.list_of(s.r.doc, v)
+}
+
+fn _put_list(s: rows.Sheet, p: kit.Place, key: str, most: int) -> [doc.At] {
+	let all = _list(s, p, key, most)
+	rows.put(s, long(len(all)))
+	return all
+}
+
+fn _people(s: rows.Sheet, p: kit.Place, key: str, nobody: bool) {
+	let all = _put_list(s, p, key, 32)
+	for i in 0..len(all) {
+		let path = _sub(p.path, key)+$"[{i}]"
+		let n = _whole(s, all[i], path)
+		if n<0||n==0&&!nobody { _wrong(s, path, "invalid character id") }
+		rows.put(s, n)
+	}
+}
+
+fn _once(s: rows.Sheet, seen: {long: bool}, id: long, path, what: str) {
+	if has(seen, id) { _wrong(s, path+".id", $"duplicate {what} {id}") }
+	seen[id] = true
+}
+
+// ---- Facts.
+fn _fact(t: Tale, key: long, path: str) -> Fact {
+	if has(t.spots, key) { return t.facts[t.spots[key]] }
+	if !t.old||key<=0 { _wrong(t.s, path, $"unknown fact {key}") }
+	let f = Fact { kind: 0, low: -rules.HIGHEST-1, high: rules.HIGHEST, names: [] }
+	t.spots[key] = len(t.facts)
+	push(t.facts, f)
+	push(t.found, key)
+	return f
+}
+
+fn _value(s: rows.Sheet, f: Fact, v: doc.At, path: str) -> long {
+	if kit.kind(s.r, v)==data.TRUTH {
+		if f.kind!=1 { _wrong(s, path, "bool value for a non-bool fact") }
+		return doc.flag(s.r.doc, v, false) ? 1 : 0
+	}
+	if kit.is_text(s.r, v) {
+		if f.kind!=2 { _wrong(s, path, "named value for a non-enum fact") }
+		let n = rows.which(s, v, f.names)
+		if n<0 { _wrong(s, path, "unknown enum value '"+rows.text(s, v)+"'") }
+		return long(max(n, 0))
+	}
+	let n = _whole(s, v, path)
+	if n<f.low||n>f.high { _wrong(s, path, "outside the fact's domain") }
+	return n
+}
+
+fn _meter(s: rows.Sheet, v: doc.At, path: str) -> long {
+	let n = rows.which(s, v, ["affinity", "trust", "fear"])
+	if n<0 { _wrong(s, path, "expected affinity, trust or fear") }
+	return long(max(n, 0))
+}
+
+// ---- Conditions: kind, comparison, subject, person, value, second value, meter, the parts of it.
+struct Term { kind: long, op: long, subject: long, person: long, value: long, other: long, meter: long }
+
+fn _op(s: rows.Sheet, p: kit.Place, other: long) -> long {
+	if !kit.has(p, "op") { return other }
+	let n = rows.which(s, kit.at(p, "op"), ["eq", "ne", "lt", "le", "gt", "ge", "between"])
+	if n<0 { _wrong(s, _sub(p.path, "op"), "expected eq, ne, lt, le, gt, ge or between") }
+	return long(max(n, 0))
+}
+
+fn _operand(s: rows.Sheet, f: Fact?, v: doc.At, path: str) -> long {
+	if let own = f { return _value(s, own, v, path) }
+	return _whole(s, v, path)
+}
+
+// `other`: the value of a comparison without one, ABSENT where it has to be there.
+fn _operands(s: rows.Sheet, p: kit.Place, c: Term, f: Fact?, other: long) -> Term {
+	var out = c
+	if c.op==_BETWEEN {
+		if kit.has(p, "value")||!kit.has(p, "min")||!kit.has(p, "max") { _wrong(s, p.path, "between needs min and max") }
+		out.value = _operand(s, f, kit.at(p, "min"), _sub(p.path, "min"))
+		out.other = _operand(s, f, kit.at(p, "max"), _sub(p.path, "max"))
+		if out.value>out.other { _wrong(s, p.path, "min exceeds max") }
+		return out
+	}
+	if kit.has(p, "min")||kit.has(p, "max") { _wrong(s, p.path, "min/max need op between") }
+	if kit.has(p, "value") { out.value = _operand(s, f, kit.at(p, "value"), _sub(p.path, "value")) } else {
+		if other==rows.ABSENT { _wrong(s, _sub(p.path, "value"), "required") }
+		out.value = other
+	}
+	return out
+}
+
+fn _subject(s: rows.Sheet, p: kit.Place, names: [str], fault: str) -> int {
+	var found = -1
+	var count = 0
+	for i in 0..len(names) {
+		if kit.has(p, names[i]) {
+			found = i
+			count += 1
+		}
+	}
+	if count!=1 { _wrong(s, p.path, fault) }
+	return count==1 ? found : -1
+}
+
+fn _put_term(s: rows.Sheet, c: Term) { rows.put_all(s, [c.kind, c.op, c.subject, c.person, c.value, c.other, c.meter]) }
+
+fn _condition(t: Tale, v: doc.At, path: str, depth: int) {
+	let s = t.s
+	if kit.kind(s.r, v)!=data.OBJECT { _wrong(s, path, "expected condition object") }
+	if depth>_DEPTH { _wrong(s, path, "nested deeper than 16") }
+	let p = kit.Place { o: doc.object_of(s.r.doc, v), path }
+	let which = _subject(s, p, _subjects(), "expected exactly one of all, any, not, fact, meter, knows, flag, visited, chapter, act, chose")
+	if s.r.wrong!="" { return }
+	let name = _subjects()[which]
+	let at = _sub(path, name)
+	var c = Term { kind: long(which), op: 0, subject: 0, person: 0, value: 0, other: 0, meter: 0 }
+	if which<=1 {
+		_only(s, p, [name])
+		let all = _list(s, p, name, _TERMS)
+		if len(all)==0 { _wrong(s, at, "expected at least one term") }
+		_put_term(s, c)
+		rows.put(s, long(len(all)))
+		for i in 0..len(all) { _condition(t, all[i], at+$"[{i}]", depth+1) }
+		return
+	}
+	if which==2 {
+		_only(s, p, [name])
+		_put_term(s, c)
+		rows.put(s, 1)
+		_condition(t, kit.at(p, name), at, depth+1)
+		return
+	}
+	if name=="key" {
+		_only(s, p, ["key", "minimum", "maximum"])
+		c.kind = 3
+		c.op = _BETWEEN
+		c.subject = _whole(s, kit.at(p, name), at)
+		_fact(t, c.subject, at)
+		c.value = _whole(s, kit.at(p, "minimum"), _sub(path, "minimum"))
+		c.other = _whole(s, kit.at(p, "maximum"), _sub(path, "maximum"))
+		if c.value>c.other { _wrong(s, path, "minimum exceeds maximum") }
+	} else if name=="fact" {
+		_only(s, p, ["fact", "op", "value", "min", "max"])
+		c.subject = _whole(s, kit.at(p, name), at)
+		let f = _fact(t, c.subject, at)
+		c.op = _op(s, p, 0)
+		if f.kind!=0&&c.op>1 { _wrong(s, _sub(path, "op"), "bool and enum facts allow eq/ne only") }
+		c = _operands(s, p, c, f, f.kind==1 ? 1 : rows.ABSENT)
+	} else if name=="meter" {
+		_only(s, p, ["meter", "character", "op", "value", "min", "max"])
+		c.meter = _meter(s, kit.at(p, name), at)
+		c.person = _id(s, p, "character")
+		c.op = _op(s, p, 5)
+		c = _operands(s, p, c, none, rows.ABSENT)
+	} else if name=="knows" {
+		_only(s, p, ["knows", "character"])
+		c.subject = _id(s, p, name)
+		c.person = _whole_or(s, p, "character", 0)
+	} else if name=="flag" {
+		_only(s, p, ["flag"])
+		c.subject = _id(s, p, name)
+	} else if name=="visited" {
+		_only(s, p, ["visited", "op", "value", "min", "max"])
+		c.subject = _id(s, p, name)
+		c.op = _op(s, p, 5)
+		c = _operands(s, p, c, none, 1)
+	} else if name=="chose" {
+		_only(s, p, ["chose", "node"])
+		c.value = _id(s, p, name)
+		c.subject = _id(s, p, "node")
+	} else {
+		_only(s, p, [name, "op"])
+		c.value = _id(s, p, name)
+		c.op = _op(s, p, 0)
+		if c.op==_BETWEEN { _wrong(s, _sub(path, "op"), "between is not supported here") }
+	}
+	_put_term(s, c)
+	rows.put(s, 0)
+}
+
+fn _conditions(t: Tale, p: kit.Place) {
+	let all = _put_list(t.s, p, "conditions", _TERMS)
+	for i in 0..len(all) { _condition(t, all[i], _sub(p.path, "conditions")+$"[{i}]", 1) }
+}
+
+// ---- What a line or a choice does: kind, subject, person, value, meter, delay, whether it counts scenes, people.
+fn _effect(t: Tale, v: doc.At, path: str) {
+	let s = t.s
+	if kit.kind(s.r, v)!=data.OBJECT { _wrong(s, path, "expected effect object") }
+	let p = kit.Place { o: doc.object_of(s.r.doc, v), path }
+	if kit.has(p, "meter") {
+		_only(s, p, ["meter", "character", "add", "set"])
+		let meter = _meter(s, kit.at(p, "meter"), _sub(path, "meter"))
+		let person = _id(s, p, "character")
+		let adds = kit.has(p, "add")
+		if adds==kit.has(p, "set") { _wrong(s, path, "expected exactly one of add, set") }
+		let key = adds ? "add" : "set"
+		rows.put_all(s, [adds ? 3 : 2, 0, person, _whole(s, kit.at(p, key), _sub(path, key)), meter, 0, 0, 0])
+		return
+	}
+	if kit.has(p, "key") {
+		_only(s, p, ["key", "value", "add"])
+		let key = _whole(s, kit.at(p, "key"), _sub(path, "key"))
+		let f = _fact(t, key, _sub(path, "key"))
+		let adds = _truth(s, p, "add", false)
+		let value = kit.at(p, "value")
+		rows.put_all(s, [adds, key, 0, adds==1 ? _whole(s, value, _sub(path, "value")) : _value(s, f, value, _sub(path, "value")), 0, 0, 0, 0])
+		return
+	}
+	let which = _subject(s, p, _changes(), "expected exactly one of set, add, meter, reveal, forget, flag, chapter, schedule, cancel")
+	if s.r.wrong!="" { return }
+	let name = _changes()[which]
+	let at = _sub(path, name)
+	if which<=1 {
+		_only(s, p, [name, "value"])
+		let key = _whole(s, kit.at(p, name), at)
+		let f = _fact(t, key, at)
+		if !kit.has(p, "value") { _wrong(s, _sub(path, "value"), "required") }
+		if which==1&&f.kind!=0 { _wrong(s, _sub(path, "add"), "only int facts can be added to") }
+		let value = kit.at(p, "value")
+		rows.put_all(s, [long(which), key, 0, which==1 ? _whole(s, value, _sub(path, "value")) : _value(s, f, value, _sub(path, "value")), 0, 0, 0, 0])
+	} else if which<=3 {
+		let who = which==2 ? "to" : "from"
+		_only(s, p, [name, who])
+		let id = _id(s, p, name)
+		_fact(t, id, at)
+		if !kit.has(p, who) { _wrong(s, _sub(path, who), "required list of characters (0 = player)") }
+		rows.put_all(s, [long(which+2), id, 0, 0, 0, 0, 0])
+		_people(s, p, who, true)
+	} else if name=="schedule" {
+		_only(s, p, ["schedule", "afterTicks", "afterScenes"])
+		let id = _id(s, p, name)
+		let scenes = kit.has(p, "afterScenes")
+		if scenes==kit.has(p, "afterTicks") { _wrong(s, path, "expected exactly one of afterTicks, afterScenes") }
+		let key = scenes ? "afterScenes" : "afterTicks"
+		let delay = _ticks(s, p, key)
+		if delay==0 { _wrong(s, _sub(path, key), "must be at least 1") }
+		rows.put_all(s, [8, id, 0, 0, 0, delay, scenes ? 1 : 0, 0])
+	} else {
+		_only(s, p, [name])
+		rows.put_all(s, [name=="flag" ? 6 : name=="chapter" ? 7 : 9, _id(s, p, name), 0, 0, 0, 0, 0, 0])
+	}
+}
+
+fn _effects(t: Tale, p: kit.Place, key: str) {
+	let all = _put_list(t.s, p, key, _LIST)
+	for i in 0..len(all) { _effect(t, all[i], _sub(p.path, key)+$"[{i}]") }
+}
+
+fn _cues(s: rows.Sheet, p: kit.Place) {
+	let all = _put_list(s, p, "cues", 32)
+	for i in 0..len(all) {
+		let path = _sub(p.path, "cues")+$"[{i}]"
+		if kit.kind(s.r, all[i])==data.OBJECT {
+			let q = _keys(s, all[i], path, ["id", "delay"])
+			_put_id(s, q, "id")
+			rows.put(s, _ticks(s, q, "delay"))
+		} else {
+			let id = _whole(s, all[i], path)
+			if id<=0 { _wrong(s, path, "cue id must be positive") }
+			rows.put(s, id)
+			rows.put(s, 0)
+		}
+	}
+}
+
+// ---- The parts of a story.
+fn _read_fact(t: Tale, v: doc.At, path: str, seen: {long: bool}) {
+	let s = t.s
+	let p = _keys(s, v, path, ["id", "type", "min", "max", "initial", "persistent", "values"])
+	let id = _id(s, p, "id")
+	let kept = _truth(s, p, "persistent", false)
+	let kind = kit.has(p, "type") ? rows.which(s, kit.at(p, "type"), ["int", "bool", "enum"]) : 0
+	let names: [str] = []
+	var low: long = 0
+	var high: long = 1
+	var first: long = 0
+	if kind==0 {
+		if kit.has(p, "values") { _wrong(s, path+".values", "only enum facts have values") }
+		low = _whole_or(s, p, "min", 0)
+		high = _whole_or(s, p, "max", 1000000000)
+		if low>high { _wrong(s, path, "min exceeds max") }
+		first = _whole_or(s, p, "initial", low<=0&&high>=0 ? 0 : low)
+		if first<low||first>high { _wrong(s, path+".initial", "outside min..max") }
+	} else if kind==1 {
+		if kit.has(p, "min")||kit.has(p, "max")||kit.has(p, "values") { _wrong(s, path, "bool facts have no min/max/values") }
+		first = _truth(s, p, "initial", false)
+	} else if kind==2 {
+		if kit.has(p, "min")||kit.has(p, "max") { _wrong(s, path, "enum facts have no min/max") }
+		let all = _list(s, p, "values", 256)
+		if len(all)==0 { _wrong(s, path+".values", "expected 1..256 names") }
+		for k in 0..len(all) {
+			let name = rows.text(s, all[k])
+			if name=="" { _wrong(s, path+$".values[{k}]", "expected nonempty name") }
+			if contains(names, name) { _wrong(s, path+$".values[{k}]", "duplicate value '"+name+"'") }
+			push(names, name)
+		}
+		high = long(len(names))-1
+	} else { _wrong(s, path+".type", "expected int, bool or enum") }
+	let f = Fact { kind: max(kind, 0), low, high, names }
+	if kind==2&&kit.has(p, "initial") { first = _value(s, f, kit.at(p, "initial"), path+".initial") }
+	rows.put_all(s, [id, long(f.kind), low, high, first, kept, long(len(names))])
+	for name in names { rows.put_text(s, name) }
+	t.spots[id] = len(t.facts)
+	push(t.facts, f)
+	_once(s, seen, id, path, "fact")
+}
+
+// `usual`: lowest, highest and first value of a feeling that a person says nothing about.
+fn _person(s: rows.Sheet, v: doc.At, path: str, seen: {long: bool}, usual: [long]) {
+	let p = _keys(s, v, path, ["id", "nameKey", "meters"])
+	let id = _put_id(s, p, "id")
+	_text(s, p, "nameKey", true)
+	let there = kit.has(p, "meters")
+	let m = there ? _keys(s, kit.at(p, "meters"), path+".meters", ["affinity", "trust", "fear"]) : p
+	for name in ["affinity", "trust", "fear"] {
+		var low = usual[0]
+		var high = usual[1]
+		var first = usual[2]
+		if there&&kit.has(m, name) {
+			let q = _keys(s, kit.at(m, name), m.path+"."+name, ["min", "max", "initial"])
+			low = _whole_or(s, q, "min", low)
+			high = _whole_or(s, q, "max", high)
+			first = _whole_or(s, q, "initial", max(low, min(first, max(low, high))))
+			if low<-_METER||low>first||first>high||high>_METER { _wrong(s, q.path, "requires min <= initial <= max within +-1000000000") }
+		}
+		rows.put_all(s, [low, high, first])
+	}
+	_once(s, seen, id, path, "character")
+}
+
+fn _choice(t: Tale, v: doc.At, path: str, had: [long]) {
+	let s = t.s
+	let p = _keys(s, v, path, ["id", "textKey", "next", "once", "conditions", "effects", "changes", "cues"])
+	let id = _put_id(s, p, "id")
+	_text(s, p, "textKey", true)
+	if !kit.has(p, "next") { _wrong(s, path+".next", "required (0 ends the scene)") }
+	let next = _whole(s, kit.at(p, "next"), path+".next")
+	if next<0 { _wrong(s, path+".next", "must be a node id or 0") }
+	rows.put(s, next)
+	rows.put(s, _truth(s, p, "once", false))
+	_conditions(t, p)
+	_effects(t, p, "effects")
+	_effects(t, p, "changes")
+	_cues(s, p)
+	if contains(had, id) { _wrong(s, path+".id", $"duplicate choice {id}") }
+	push(had, id)
+}
+
+fn _node(t: Tale, v: doc.At, path: str, seen: {long: bool}) {
+	let s = t.s
+	let p = _keys(s, v, path, ["id", "textKey", "speaker", "participants", "cues", "onEnter", "choices", "next", "autoTicks"])
+	let id = _put_id(s, p, "id")
+	_text(s, p, "textKey", true)
+	let speaker = _whole_or(s, p, "speaker", 0)
+	if speaker<0 { _wrong(s, path+".speaker", "invalid character id") }
+	rows.put(s, speaker)
+	_people(s, p, "participants", false)
+	_cues(s, p)
+	_effects(t, p, "onEnter")
+	rows.put(s, _ticks(s, p, "autoTicks"))
+	let line = kit.has(p, "next")
+	if line==kit.has(p, "choices") { _wrong(s, path, "expected exactly one of choices (a choice line) or next (a linear line; 0 ends the scene)") }
+	rows.put(s, line ? 1 : 0)
+	if line {
+		let next = _whole(s, kit.at(p, "next"), path+".next")
+		if next<0 { _wrong(s, path+".next", "must be a node id or 0") }
+		rows.put(s, next)
+	} else {
+		let all = _put_list(s, p, "choices", 128)
+		if len(all)==0 { _wrong(s, path+".choices", "expected 1..128 choices") }
+		let had: [long] = []
+		for k in 0..len(all) { _choice(t, all[k], path+$".choices[{k}]", had) }
+	}
+	_once(s, seen, id, path, "node")
+}
+
+fn _remark(t: Tale, v: doc.At, path: str, seen: {long: bool}) {
+	let s = t.s
+	let p = _keys(s, v, path, ["id", "trigger", "speaker", "textKey", "priority", "cooldown", "once", "conditions", "cues"])
+	let id = _put_id(s, p, "id")
+	_put_id(s, p, "trigger")
+	rows.put(s, _whole_or(s, p, "speaker", 0))
+	_text(s, p, "textKey", true)
+	rows.put(s, _whole_or(s, p, "priority", 0))
+	rows.put(s, kit.has(p, "cooldown") ? _ticks(s, p, "cooldown") : -1)
+	rows.put(s, _truth(s, p, "once", false))
+	_conditions(t, p)
+	_cues(s, p)
+	_once(s, seen, id, path, "bark")
+}
+
+fn story(s: rows.Sheet, file: doc.At, usual: [long]) {
+	let p = _keys(s, file, "", ["facts", "characters", "flags", "chapters", "initialChapter", "scenes", "nodes", "consequences", "barks"])
+	let t = Tale { s, facts: [], spots: {}, old: !kit.has(p, "facts"), found: [] }
+	let kinds = ["facts", "characters", "flags", "chapters", "nodes", "scenes", "consequences", "barks"]
+	let most = [10000, 1024, 10000, 1024, 10000, 1024, 4096, 4096]
+	for k in 0..len(kinds) {
+		if k==4 {
+			rows.put(s, kit.has(p, "initialChapter") ? _id(s, p, "initialChapter") : 0)
+			if !kit.has(p, "nodes")&&!kit.has(p, "barks") { _wrong(s, "nodes", "required") }
+		}
+		let all = _put_list(s, p, kinds[k], most[k])
+		let seen: {long: bool} = {}
+		for i in 0..len(all) {
+			let path = kinds[k]+$"[{i}]"
+			let v = all[i]
+			if k==0 { _read_fact(t, v, path, seen) } else if k==1 { _person(s, v, path, seen, usual) } else if k==4 { _node(t, v, path, seen) } else if k==7 { _remark(t, v, path, seen) } else if k==2 {
+				let q = _keys(s, v, path, ["id", "persistent"])
+				let id = _put_id(s, q, "id")
+				rows.put(s, _truth(s, q, "persistent", true))
+				_once(s, seen, id, path, "flag")
+			} else if k==3 {
+				let q = _keys(s, v, path, ["id", "act", "titleKey"])
+				let id = _put_id(s, q, "id")
+				let act = _whole_or(s, q, "act", 1)
+				rows.put(s, act)
+				_text(s, q, "titleKey", true)
+				if act<1||act>1000000 { _wrong(s, path+".act", "must be 1..1000000") }
+				_once(s, seen, id, path, "chapter")
+			} else if k==5 {
+				let q = _keys(s, v, path, ["id", "entry", "titleKey", "chapter"])
+				let id = _put_id(s, q, "id")
+				_put_id(s, q, "entry")
+				rows.put(s, _whole_or(s, q, "chapter", 0))
+				_text(s, q, "titleKey", false)
+				_once(s, seen, id, path, "scene")
+			} else {
+				let q = _keys(s, v, path, ["id", "conditions", "effects", "cues"])
+				let id = _put_id(s, q, "id")
+				_conditions(t, q)
+				_effects(t, q, "effects")
+				_cues(s, q)
+				_once(s, seen, id, path, "consequence")
+			}
+		}
+	}
+	rows.put(s, long(len(t.found)))
+	rows.put_all(s, t.found)
+}

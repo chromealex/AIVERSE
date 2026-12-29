@@ -1,0 +1,532 @@
+// The liquids of a map: their volumes as the file has them (engine/fluid/LiquaData.h) and the way back to a file. A volume goes to C++ and
+// comes from there as one row of numbers; `_Place` tells the order.
+use encoding
+use game_data as data
+use game_rows as doc
+use json_tree as tree
+use real
+use rule_rows as rows
+
+const _MOST_MATERIALS = 8
+const _MOST_ITEMS = 64
+const _MOST_CELLS = 16384
+const _WATER = 0
+const _KINDS = "water oil honey mud lava"
+const _PARTS = "viscosity viscosityCold hotTemp coldTemp cohesion coolRate diffusion solidTemp yieldSpeed"
+const _SOLVERS = "pbf flip apic"
+
+// A number of the file, or what is there without one.
+struct _Number { row: long, size: f64 }
+
+struct _Spot { x, y, z: _Number }
+
+fn _less(s: rows.Sheet, a, b: _Number) -> bool = s.exact ? a.row<b.row : a.size<b.size
+
+fn _known(s: rows.Sheet, size: f64) -> _Number = _Number { row: rows.row_of(s, size), size }
+
+// A value that is not a number counts as none.
+fn _size(s: rows.Sheet, v: doc.At, other: _Number) -> _Number {
+	if doc.kind_of(s.r.doc, v)!=data.NUMBER { return other }
+	let n = rows.size_at(s, v, "")
+	return _Number { row: n.row, size: n.size }
+}
+
+fn _put(s: rows.Sheet, v: doc.At) { rows.put(s, _size(s, v, _Number { row: rows.ABSENT, size: 0.0 }).row) }
+
+fn _put_spot(s: rows.Sheet, p: _Spot) {
+	rows.put(s, p.x.row)
+	rows.put(s, p.y.row)
+	rows.put(s, p.z.row)
+}
+
+fn _spot(s: rows.Sheet, v: doc.At, what: str) -> _Spot {
+	let none_ = _Number { row: 0, size: 0.0 }
+	if doc.kind_of(s.r.doc, v)!=data.LIST||doc.size_of(s.r.doc, v)!=3 {
+		rows.say(s, what+": expected [x, y, z]")
+		return _Spot { x: none_, y: none_, z: none_ }
+	}
+	let all = doc.list_of(s.r.doc, v)
+	for one in all { if doc.kind_of(s.r.doc, one)!=data.NUMBER { rows.say(s, what+": expected numbers") } }
+	let p = _Spot { x: _size(s, all[0], none_), y: _size(s, all[1], none_), z: _size(s, all[2], none_) }
+	_put_spot(s, p)
+	return p
+}
+
+fn _given(s: rows.Sheet, o: doc.At, key: str) -> bool = rows.below(s, o, key).row>=0
+
+// Which one of the words of `words` a text is; `other` without a text, -1 for another word.
+fn _word(s: rows.Sheet, v: doc.At, words: str, other: int) -> int = doc.kind_of(s.r.doc, v)==data.TEXT ? rows.which(s, v, split(words, " ")) : other
+
+// The items of a list; an object has items without a value.
+fn _items(s: rows.Sheet, o: doc.At, key: str) -> [doc.At] {
+	let v = rows.below(s, o, key)
+	let many = doc.size_of(s.r.doc, v)
+	if many>_MOST_ITEMS { rows.say(s, key+": at most 64") }
+	return doc.kind_of(s.r.doc, v)==data.LIST ? doc.list_of(s.r.doc, v) : array(min(many, _MOST_ITEMS), doc.At { row: -1 })
+}
+
+fn _name_is_plain(id: str) -> bool {
+	for c in id { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return len(id)>0&&len(id)<=48
+}
+
+struct _Volume {
+	lo, hi: _Spot
+	h, spacing: _Number
+	materials: int
+	water: bool // the first material
+	open: bool
+}
+
+fn _flag(s: rows.Sheet, o: doc.At, key: str) -> bool {
+	let on = doc.flag(s.r.doc, rows.below(s, o, key), false)
+	rows.put(s, on ? 1 : 0)
+	return on
+}
+
+fn _put_flag(s: rows.Sheet, on: bool) { rows.put(s, on ? 1 : 0) }
+
+fn _materials(s: rows.Sheet, o: doc.At, w: _Volume) {
+	let v = rows.below(s, o, "materials")
+	if doc.kind_of(s.r.doc, v)!=data.LIST {
+		rows.put(s, 0)
+		return
+	}
+	let many = doc.size_of(s.r.doc, v)
+	if many==0||many>_MOST_MATERIALS { rows.say(s, "materials: 1..8 entries") }
+	rows.put(s, long(many))
+	w.materials = many
+	let all = doc.list_of(s.r.doc, v)
+	for i in 0..len(all) {
+		let kind = _word(s, rows.below(s, all[i], "preset"), _KINDS, _WATER)
+		if kind<0 { rows.say(s, $"materials[{i}].preset: water | oil | honey | mud | lava") }
+		if i==0 { w.water = kind==_WATER }
+		rows.put(s, long(kind))
+		for key in split(_PARTS, " ") { _put(s, rows.below(s, all[i], key)) }
+		let hard = rows.below(s, all[i], "solidifies")
+		rows.put(s, doc.kind_of(s.r.doc, hard)==data.TRUTH ? (doc.flag(s.r.doc, hard, false) ? 1 : 0) : rows.ABSENT)
+	}
+}
+
+fn _material(s: rows.Sheet, v: doc.At, at: str, many: int) {
+	let n = rows.loose(s, rows.below(s, v, "material"), 0)&0xffffffff
+	if n>=long(many) { rows.say(s, at+".material: no such material") }
+	rows.put(s, n)
+}
+
+fn _still(s: rows.Sheet, v: _Spot) -> bool {
+	if !s.exact { return v.x.size*v.x.size+v.y.size*v.y.size+v.z.size*v.z.size==0.0 }
+	let x = real.Fix { raw: v.x.row }
+	let y = real.Fix { raw: v.y.row }
+	let z = real.Fix { raw: v.z.row }
+	return (x*x+y*y+z*z).raw==0
+}
+
+fn _outside(s: rows.Sheet, p, lo, hi: _Spot) -> bool =
+	_less(s, p.x, lo.x)||_less(s, hi.x, p.x)||_less(s, p.y, lo.y)||_less(s, hi.y, p.y)||_less(s, p.z, lo.z)||_less(s, hi.z, p.z)
+
+// Fills, springs and drains; gives whether something is there from the start.
+fn _contents(s: rows.Sheet, o: doc.At, w: _Volume) -> bool {
+	let fills = _items(s, o, "fills")
+	let springs = _items(s, o, "emitters")
+	let drains = _items(s, o, "drains")
+	rows.put(s, long(len(fills)))
+	for i in 0..len(fills) {
+		let at = $"fills[{i}]"
+		let lo = _spot(s, rows.below(s, fills[i], "lo"), at+".lo")
+		let hi = _spot(s, rows.below(s, fills[i], "hi"), at+".hi")
+		_material(s, fills[i], at, w.materials)
+		_put(s, rows.below(s, fills[i], "temperature"))
+		if !(_less(s, lo.x, hi.x)&&_less(s, lo.y, hi.y)&&_less(s, lo.z, hi.z)) { rows.say(s, at+": lo must be below hi") }
+	}
+	rows.put(s, long(len(springs)))
+	for i in 0..len(springs) {
+		let at = $"emitters[{i}]"
+		let place = _spot(s, rows.below(s, springs[i], "position"), at+".position")
+		let way = _spot(s, rows.below(s, springs[i], "velocity"), at+".velocity")
+		let wide = _size(s, rows.below(s, springs[i], "radius"), _Number { row: rows.ABSENT, size: 1.0 })
+		rows.put(s, wide.row)
+		_material(s, springs[i], at, w.materials)
+		_put(s, rows.below(s, springs[i], "temperature"))
+		_put_flag(s, doc.flag(s.r.doc, rows.below(s, springs[i], "enabled"), true))
+		if _still(s, way) { rows.say(s, at+".velocity: must not be zero") }
+		if !(0.0<wide.size) { rows.say(s, at+".radius: must be positive") }
+		if _outside(s, place, w.lo, w.hi) { rows.say(s, at+".position: outside the box") }
+	}
+	rows.put(s, long(len(drains)))
+	for i in 0..len(drains) {
+		_spot(s, rows.below(s, drains[i], "lo"), $"drains[{i}].lo")
+		_spot(s, rows.below(s, drains[i], "hi"), $"drains[{i}].hi")
+	}
+	return len(fills)>0||len(springs)>0
+}
+
+fn _look(s: rows.Sheet, o: doc.At, w: _Volume) {
+	let look = rows.below(s, o, "render")
+	let wide = doc.number(s.r.doc, rows.below(s, look, "radius"))
+	if wide<0.0||wide>10.0 { rows.say(s, "render.radius: 0..10 m") }
+	rows.put(s, unchecked(long(encoding.f64_bits(wide))))
+	let fine = _word(s, rows.below(s, look, "resolution"), "auto full half", 0)
+	if fine<0 { rows.say(s, "render.resolution: auto, full or half") }
+	rows.put(s, long(fine))
+	let walls = _flag(s, look, "walls")
+	if look.row>=0&&doc.kind_of(s.r.doc, look)!=data.OBJECT { rows.say(s, "render: expected an object") }
+	var mesh = false
+	if _given(s, look, "surface") {
+		let how = _word(s, rows.below(s, look, "surface"), "mesh splats", -1)
+		if how<0 { rows.say(s, "render.surface: mesh or splats") }
+		mesh = how==0
+		if mesh&&(w.open||w.materials!=1||!w.water) { rows.say(s, "render.surface: mesh requires a closed water tank") }
+	}
+	_put_flag(s, mesh)
+	if w.open&&walls { rows.say(s, "render.walls: an open volume has no walls") }
+}
+
+fn _limit(s: rows.Sheet, o: doc.At, w: _Volume) {
+	let there = _given(s, o, "limit")
+	_put_flag(s, there)
+	if !there { return }
+	if !w.open { rows.say(s, "limit: only with \"bounds\": \"open\"") }
+	let v = rows.below(s, o, "limit")
+	let lo = _spot(s, rows.below(s, v, "lo"), "limit.lo")
+	let hi = _spot(s, rows.below(s, v, "hi"), "limit.hi")
+	if _outside(s, w.lo, lo, hi)||_outside(s, w.hi, lo, hi) { rows.say(s, "limit: must contain the box") }
+}
+
+fn _zone(s: rows.Sheet, o: doc.At, w: _Volume, filled: bool) {
+	let there = _given(s, o, "zone")
+	_put_flag(s, there)
+	if !there { return }
+	if !w.open { rows.say(s, "zone: only with \"bounds\": \"open\"") }
+	let z = rows.below(s, o, "zone")
+	if doc.kind_of(s.r.doc, z)!=data.OBJECT { rows.say(s, "zone: expected an object") }
+	let wide = _size(s, rows.below(s, z, "radius"), _known(s, 4.0))
+	let deep = _size(s, rows.below(s, z, "depth"), _known(s, 2.0))
+	let more = _size(s, rows.below(s, z, "margin"), _known(s, 0.5))
+	rows.put(s, wide.row)
+	rows.put(s, deep.row)
+	rows.put(s, more.row)
+	if !(w.h.size*2.0<wide.size)||1000.0<wide.size { rows.say(s, "zone.radius: 2 h .. 1000 m") }
+	if !(w.h.size<deep.size)||100.0<deep.size { rows.say(s, "zone.depth: h .. 100 m") }
+	if more.size<0.0||100.0<more.size { rows.say(s, "zone.margin: 0 .. 100 m") }
+	let middle = rows.below(s, z, "center")
+	_put_flag(s, middle.row>=0)
+	if middle.row>=0 {
+		if doc.kind_of(s.r.doc, middle)!=data.LIST||doc.size_of(s.r.doc, middle)!=2 { rows.say(s, "zone.center: [x, z]") } else {
+			for one in doc.list_of(s.r.doc, middle) { rows.put(s, _size(s, one, _known(s, 0.0)).row) }
+		}
+	}
+	let level = rows.below(s, z, "level")
+	_put_flag(s, level.row>=0)
+	if level.row>=0 { rows.put(s, _size(s, level, _known(s, 0.0)).row) }
+	let follow = _word(s, rows.below(s, z, "follow"), "fixed camera", 0)
+	if follow<0 { rows.say(s, "zone.follow: fixed or camera") }
+	rows.put(s, long(follow))
+	if filled { rows.say(s, "zone: a zone volume is filled from its water, no fills or emitters") }
+}
+
+// ---- A dry grid that this liquid runs over.
+fn _whole(s: rows.Sheet, v: doc.At, low, high: long, what: str) -> long {
+	var n: long = 0
+	var ok = doc.kind_of(s.r.doc, v)==data.NUMBER
+	if ok {
+		let x = s.r.doc.rows[v.row]
+		let text = s.r.doc.text
+		let minus = text[x.from]=='-'
+		for i in (minus ? x.from+1 : x.from)..x.to {
+			let d = long(text[i])-'0'
+			if d<0||d>9 { ok = false } else if n<=2147483648 { n = n*10+d }
+		}
+		if minus { n = -n }
+	}
+	if !ok||n<low||n>high {
+		rows.say(s, "flood: invalid integer "+what)
+		return low
+	}
+	return n
+}
+
+fn _whole_in(s: rows.Sheet, o: doc.At, key: str, low, high: long) -> long {
+	let n = _whole(s, rows.below(s, o, key), low, high, key)
+	rows.put(s, n)
+	return n
+}
+
+fn _whole_or(s: rows.Sheet, o: doc.At, key: str, low, high, other: long) -> long {
+	if _given(s, o, key) { return _whole_in(s, o, key, low, high) }
+	rows.put(s, other)
+	return other
+}
+
+// The tank in numbers of the simulation.
+struct _Tank[T] { lo_x, lo_y, lo_z, hi_x, hi_y, hi_z, h, spacing: T }
+
+const _LIP: long = 10 // centimetres of water that stay in front of an inflow
+const _WIDE: long = 20000000
+
+fn _is_fine[T: real.Real](t: _Tank[T]) -> bool {
+	let far = t.spacing*t.h
+	return !(real.whole(far, 1)<far)&&real.cut(real.times(far, 1000)+real.ratio(far, 1, 2))>=1
+}
+
+fn _in_tank[T: real.Real](t: _Tank[T], x, y, z, gap: T) -> bool {
+	let low_x = t.lo_x+gap
+	let low_y = t.lo_y+gap
+	let low_z = t.lo_z+gap
+	return !(x<low_x)&&x<t.hi_x-gap&&!(y<low_y)&&y<t.hi_y-gap&&!(z<low_z)&&z<t.hi_z-gap
+}
+
+// Does the square reach into the tank?
+fn _touches[T: real.Real](t: _Tank[T], x, z, wide, ground, lip: long) -> bool =
+	real.ratio(t.h, x, 100)<t.hi_x&&t.lo_x<real.ratio(t.h, x+wide, 100)&&real.ratio(t.h, z, 100)<t.hi_z&&t.lo_z<real.ratio(t.h, z+wide, 100)&&real.ratio(t.h, ground, 100)<t.hi_y&&t.lo_y<real.ratio(t.h, ground+lip, 100)
+
+fn _port[T: real.Real](s: rows.Sheet, v: doc.At, t: _Tank[T], ground: {long: long}, seen: {long: bool}, left, front, wide: long) -> bool {
+	let x = _whole_in(s, v, "x", -_WIDE, _WIDE)
+	let z = _whole_in(s, v, "z", -_WIDE, _WIDE)
+	let out = _word(s, rows.below(s, v, "kind"), "inflow outflow", -1)
+	if out<0 { rows.say(s, "flood: kind must be inflow or outflow") }
+	rows.put(s, long(out))
+	let key = (x+_WIDE)*100000000+z+_WIDE
+	if has(seen, 2*key+out) { rows.say(s, "flood: duplicate port") }
+	seen[2*key+out] = true
+	if !has(ground, key) { rows.say(s, "flood: port outside grid") }
+	_whole_in(s, v, "maxCmPerTick", 1, 5000)
+	let lip = out==1 ? long(0) : _whole_or(s, v, "lipCm", 0, 100000, _LIP)
+	if out==1 {
+		if _given(s, v, "lipCm")||_given(s, v, "maxIntake") { rows.say(s, "flood: inflow fields on outflow") }
+		_whole_or(s, v, "jetCmPerSec", 0, 100000, rows.ABSENT)
+	} else {
+		if _given(s, v, "jetCmPerSec") { rows.say(s, "flood: outflow field on inflow") }
+		_whole_or(s, v, "maxIntake", 1, 65536, rows.ABSENT)
+	}
+	let low = get(ground, key, 0)
+	let at_x = left+x*wide
+	let at_z = front+z*wide
+	if out==1 {
+		let gap = real.ratio(t.h, 1, 4)*t.h
+		if !_in_tank(t, real.ratio(t.h, 2*at_x+wide, 200), real.ratio(t.h, low, 100)+t.spacing*t.h, real.ratio(t.h, 2*at_z+wide, 200), gap) { rows.say(s, "flood: outflow nozzle outside tank") }
+	} else if !_touches(t, at_x, at_z, wide, low, lip) { rows.say(s, "flood: inflow outside tank") }
+	return out!=1
+}
+
+fn _flood[T: real.Real](s: rows.Sheet, v: doc.At, t: _Tank[T], still: bool) {
+	if !still||!_is_fine(t) { rows.say(s, "flood: use a closed water tank without static handover and 1..1000 mm rest spacing") }
+	_whole_in(s, v, "surfaceId", 1, 2147483647)
+	let wide = _whole_in(s, v, "gridCm", 10, 10000)
+	let left = _whole_or(s, v, "originXcm", -100000000, 100000000, 0)
+	let front = _whole_or(s, v, "originZcm", -100000000, 100000000, 0)
+	let list = rows.below(s, v, "cells")
+	let gates = rows.below(s, v, "ports")
+	let many = doc.kind_of(s.r.doc, list)==data.LIST ? doc.size_of(s.r.doc, list) : 0
+	let doors = doc.kind_of(s.r.doc, gates)==data.LIST ? doc.size_of(s.r.doc, gates) : 0
+	if many==0||many>_MOST_CELLS||doors==0||doors>_MOST_ITEMS {
+		rows.say(s, "flood: expected 1..16384 cells and 1..64 ports")
+		return
+	}
+	let ground: {long: long} = {}
+	rows.put(s, long(many))
+	for c in doc.list_of(s.r.doc, list) {
+		if doc.kind_of(s.r.doc, c)!=data.LIST||doc.size_of(s.r.doc, c)!=3 { rows.say(s, "flood: expected [x,z,groundCm]") } else {
+			let three = doc.list_of(s.r.doc, c)
+			let x = _whole(s, three[0], -_WIDE, _WIDE, "x")
+			let z = _whole(s, three[1], -_WIDE, _WIDE, "z")
+			let low = _whole(s, three[2], -10000000, 10000000, "groundCm")
+			ground[(x+_WIDE)*100000000+z+_WIDE] = low
+			rows.put_all(s, [x, z, low])
+		}
+	}
+	let seen: {long: bool} = {}
+	var takes = false
+	rows.put(s, long(doors))
+	for d in doc.list_of(s.r.doc, gates) { if _port(s, d, t, ground, seen, left, front, wide) { takes = true } }
+	if !takes { rows.say(s, "flood: a dry grid needs an inflow") }
+}
+
+fn _fix(n: _Number) -> real.Fix = real.Fix { raw: n.row }
+
+fn _float(n: _Number) -> real.Float = real.Float { v: n.size }
+
+fn read(s: rows.Sheet, o: doc.At) {
+	if doc.kind_of(s.r.doc, o)!=data.OBJECT { rows.say(s, "volume: expected an object") }
+	let id = rows.text(s, rows.below(s, o, "id"))
+	if !_name_is_plain(id) { rows.say(s, "id: 1-48 characters of A-Z a-z 0-9 _ -") }
+	rows.put_text(s, id)
+	let solver = _given(s, o, "solver") ? _word(s, rows.below(s, o, "solver"), _SOLVERS, -1) : 0
+	if solver<0 { rows.say(s, "solver: pbf | flip | apic") }
+	rows.put(s, long(solver))
+	let box = rows.below(s, o, "box")
+	let lo = _spot(s, rows.below(s, box, "lo"), "box.lo")
+	let hi = _spot(s, rows.below(s, box, "hi"), "box.hi")
+	let h = _size(s, rows.below(s, o, "h"), _Number { row: s.exact ? 6554 : rows.row_of(s, 0.1), size: s.exact ? 6554.0/65536.0 : 0.1 })
+	let spacing = _size(s, rows.below(s, o, "spacing"), _known(s, 0.5))
+	rows.put(s, h.row)
+	rows.put(s, spacing.row)
+	let pull = _given(s, o, "gravity")
+	_put_flag(s, pull)
+	if pull { _spot(s, rows.below(s, o, "gravity"), "gravity") }
+	rows.put(s, rows.loose(s, rows.below(s, o, "iterations"), 3))
+	_put(s, rows.below(s, o, "ambient"))
+	_put(s, rows.below(s, o, "density"))
+	let steps = rows.loose(s, rows.below(s, o, "substeps"), 2)
+	if steps<1||steps>8 { rows.say(s, "substeps: 1..8") }
+	rows.put(s, steps)
+	let w = _Volume { lo, hi, h, spacing, materials: 1, water: true, open: false }
+	_materials(s, o, w)
+	let bounds = _word(s, rows.below(s, o, "bounds"), "box open", 0)
+	if bounds<0 { rows.say(s, "bounds: box or open") }
+	rows.put(s, long(bounds))
+	w.open = bounds==1
+	let filled = _contents(s, o, w)
+	let sea = _flag(s, o, "nereid")
+	_flag(s, o, "terrain")
+	_look(s, o, w)
+	_limit(s, o, w)
+	_zone(s, o, w, filled)
+	let flood = rows.below(s, o, "flood")
+	_put_flag(s, flood.row>=0)
+	if flood.row<0 { return }
+	let still = !sea&&!w.open&&w.materials==1&&w.water
+	if s.exact {
+		_flood(s, flood, _Tank { lo_x: _fix(lo.x), lo_y: _fix(lo.y), lo_z: _fix(lo.z), hi_x: _fix(hi.x), hi_y: _fix(hi.y), hi_z: _fix(hi.z), h: _fix(h), spacing: _fix(spacing) }, still)
+	} else {
+		_flood(s, flood, _Tank { lo_x: _float(lo.x), lo_y: _float(lo.y), lo_z: _float(lo.z), hi_x: _float(hi.x), hi_y: _float(hi.y), hi_z: _float(hi.z), h: _float(h), spacing: _float(spacing) }, still)
+	}
+}
+
+// ---- The way back: a row that C++ wrote, in the order of `write`.
+fn _on(r: rows.Row) -> bool = rows.taken(r)!=0
+
+fn _number(r: rows.Row) -> tree.Tree = tree.decimals(rows.taken_real(r), 5)
+
+fn _whole_number(r: rows.Row) -> tree.Tree = tree.literal(str(rows.taken(r)))
+
+fn _numbers(r: rows.Row, many: int) -> tree.Tree {
+	let out: [tree.Tree] = []
+	for _ in 0..many { push(out, _number(r)) }
+	return tree.list(out)
+}
+
+fn _set(o: tree.Tree, name: str, x: tree.Tree) {
+	push(o.names, name)
+	push(o.items, x)
+}
+
+fn _set_box(o: tree.Tree, r: rows.Row) {
+	_set(o, "lo", _numbers(r, 3))
+	_set(o, "hi", _numbers(r, 3))
+}
+
+fn _new() -> tree.Tree = tree.object([], [])
+
+// Each part of a material that is not the one of its kind: the row has both.
+fn _written_material(r: rows.Row) -> tree.Tree {
+	let m = _new()
+	_set(m, "preset", tree.text(split(_KINDS, " ")[int(rows.taken(r))]))
+	for key in split(_PARTS, " ") {
+		let now = rows.taken_real(r)
+		if now!=rows.taken_real(r) { _set(m, key, tree.decimals(now, 5)) }
+	}
+	let hard = _on(r)
+	if hard!=_on(r) { _set(m, "solidifies", tree.flag(hard)) }
+	return m
+}
+
+fn _written_flood(r: rows.Row) -> tree.Tree {
+	let j = _new()
+	_set(j, "surfaceId", _whole_number(r))
+	_set(j, "gridCm", _whole_number(r))
+	for key in ["originXcm", "originZcm"] { if r.row[r.at]!=0 { _set(j, key, _whole_number(r)) } else { rows.taken(r) } }
+	let cells: [tree.Tree] = []
+	for _ in 0..int(rows.taken(r)) { push(cells, tree.list([_whole_number(r), _whole_number(r), _whole_number(r)])) }
+	let ports: [tree.Tree] = []
+	for _ in 0..int(rows.taken(r)) {
+		let p = _new()
+		let out = _on(r)
+		_set(p, "kind", tree.text(out ? "outflow" : "inflow"))
+		_set(p, "x", _whole_number(r))
+		_set(p, "z", _whole_number(r))
+		_set(p, "maxCmPerTick", _whole_number(r))
+		if out { _set(p, "jetCmPerSec", _whole_number(r)) } else {
+			_set(p, "lipCm", _whole_number(r))
+			_set(p, "maxIntake", _whole_number(r))
+		}
+		push(ports, p)
+	}
+	_set(j, "cells", tree.list(cells))
+	_set(j, "ports", tree.list(ports))
+	return j
+}
+
+fn write(r: rows.Row) -> str {
+	let j = _new()
+	_set(j, "id", tree.text(rows.taken_text(r)))
+	let solver = int(rows.taken(r))
+	if solver>0 { _set(j, "solver", tree.text(split(_SOLVERS, " ")[solver])) }
+	let box = _new()
+	_set_box(box, r)
+	_set(j, "box", box)
+	_set(j, "h", _number(r))
+	_set(j, "spacing", _number(r))
+	_set(j, "substeps", _whole_number(r))
+	_set(j, "iterations", _whole_number(r))
+	_set(j, "gravity", _numbers(r, 3))
+	_set(j, "ambient", _number(r))
+	_set(j, "density", _number(r))
+	let materials: [tree.Tree] = []
+	for _ in 0..int(rows.taken(r)) { push(materials, _written_material(r)) }
+	_set(j, "materials", tree.list(materials))
+	let fills: [tree.Tree] = []
+	for _ in 0..int(rows.taken(r)) {
+		let o = _new()
+		_set_box(o, r)
+		_set(o, "material", _whole_number(r))
+		_set(o, "temperature", _number(r))
+		push(fills, o)
+	}
+	_set(j, "fills", tree.list(fills))
+	let springs: [tree.Tree] = []
+	for _ in 0..int(rows.taken(r)) {
+		let o = _new()
+		_set(o, "position", _numbers(r, 3))
+		_set(o, "velocity", _numbers(r, 3))
+		_set(o, "radius", _number(r))
+		_set(o, "material", _whole_number(r))
+		_set(o, "temperature", _number(r))
+		if !_on(r) { _set(o, "enabled", tree.flag(false)) }
+		push(springs, o)
+	}
+	_set(j, "emitters", tree.list(springs))
+	let drains: [tree.Tree] = []
+	for _ in 0..int(rows.taken(r)) {
+		let o = _new()
+		_set_box(o, r)
+		push(drains, o)
+	}
+	_set(j, "drains", tree.list(drains))
+	if _on(r) { _set(j, "nereid", tree.flag(true)) }
+	if _on(r) { _set(j, "terrain", tree.flag(true)) }
+	if _on(r) { _set(j, "bounds", tree.text("open")) }
+	if _on(r) {
+		let o = _new()
+		_set_box(o, r)
+		_set(j, "limit", o)
+	}
+	if _on(r) {
+		let z = _new()
+		for key in ["radius", "depth", "margin"] { _set(z, key, _number(r)) }
+		_set(z, "center", _numbers(r, 2))
+		if _on(r) { _set(z, "level", _number(r)) }
+		_set(z, "follow", tree.text(_on(r) ? "camera" : "fixed"))
+		_set(j, "zone", z)
+	}
+	if _on(r) { _set(j, "flood", _written_flood(r)) }
+	let look = _new()
+	let wide = encoding.f64_from_bits(u64(rows.taken(r)))
+	if wide>0.0 { _set(look, "radius", tree.decimals(wide, 4)) }
+	let fine = rows.taken(r)
+	if fine!=0 { _set(look, "resolution", tree.text(fine==1 ? "full" : "half")) }
+	if _on(r) { _set(look, "surface", tree.text("mesh")) }
+	if _on(r) { _set(look, "walls", tree.flag(true)) }
+	if len(look.names)>0 { _set(j, "render", look) }
+	return tree.write(j)
+}

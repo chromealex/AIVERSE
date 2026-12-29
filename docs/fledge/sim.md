@@ -55,6 +55,15 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Bots in a fight, hand to hand and with a gun | `duels.fdg` | the rules in `nemilib/bots/ActionBotCommon.h`, `MeleeBot.h`, `RangedBot.h` |
 | Jobs that wait for places: runs, comparison, search for the best plan, trials | `workflows.fdg` | the rules in `nemilib/process` |
 | Cutscenes: clocks of the world, quick keys, scenes with their runs, reading their files | `time_domains.fdg`, `quick_events.fdg`, `scene_rules.fdg`, `scene_runs.fdg`, `scene_file.fdg`, `rule_files.fdg` | the rules in `nemilib/mechanics/Cinematic*.h` |
+| Reading rules from files: perks, vehicles, tracks and races, blows, encounters with bosses, weapons, doors and other things, goals, ball games, senses, stories, the last one standing, animals, blocks and their worlds, gear, regions that stay awake | `rule_rows.fdg`, `rule_reader.fdg`, `rule_perks.fdg`, `rule_cars.fdg`, `rule_fights.fdg`, `rule_things.fdg`, `rule_games.fdg`, `rule_worlds.fdg` | the readers in the `*Data.h` of `nemilib/mechanics`, `engine/mechanics` and `engine/toolkit`; the way in is `engine/data/fledge/RuleRows.h` |
+| Reading plans and stories from files: behaviour plans with what a bot knows and weighs, profiles, samples, stories with scenes, layers of prestige | `rule_minds.fdg`, `rule_tales.fdg` | the rules in `nemilib/BehaviorData.h`, `nemilib/mechanics/NarrativeSceneData.h`, `prestige/PrestigeData.h` |
+| Sensors and devices: adverts of Bluetooth sensors, profiles, frames, links, who is in which room | `beacons.fdg`, `beacon_files.fdg`, `beacon_rooms.fdg` | the rules in `nemilib/devices/*.h` |
+| Worlds of blocks: ground, caves, ores, trees, light, faces, saved pieces, liquids and falling blocks, rays | `voxel_maker.fdg`, `voxel_light.fdg`, `voxel_faces.fdg`, `voxel_files.fdg`, `voxel_ticks.fdg`, `voxel_ways.fdg` | the rules in `toolkit/voxel`, `voxelgen`, `voxellight`, `voxelmesh`, `voxelticks` |
+| Last one standing: circle and zone, fire, crates, the flight and the jump, who is down, out or first | `last_field.fdg`, `last_table.fdg` | the rules in `mechanics/laststanding` |
+| Hidden cards and zones, seals, decisions made at once | `secret_rules.fdg` | the rules in `nemilib/mechanics/SecretState.h` |
+| A race from the start to the results | `race_session.fdg` | the rules in `mechanics/RaceSession.h` |
+| Files of LIQUA volumes, maps with zones and floods, and writing them back | `liquid_file.fdg` | the readers and writers in `fluid/LiquaData.h` and `LiquaFloodScene.h` |
+| Files of things that break and their settings, and writing them back | `wreck_file.fdg` | the readers and writers in `destruction/Asset.h` |
 | Ball games: rules, how a team stands, the player of the machine | `sports.fdg`, `sports_team.fdg` | the rules in `nemilib/mechanics/SportsRules.h`, `SportsFormation.h`, `nemilib/bots/SportsBot.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
@@ -244,9 +253,31 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
   care of vehicles 1.2 to 1.6, races 1.2, diplomacy 1.4, plans as trees 1.24, exchange of minds 1.14, a body under blows 1.14, box houses from files 1.17, ball games with
   few players 1.2.
 - Cutscenes: a step of a small scene 1.65 (1.0 to 1.7 microseconds), checking a library 1.25, reading its file 1.35, judging one key 1.6, starting one 2.1.
+- Reading the rules of a file, once when a game loads: 1.0 to 1.8 for whole files (vehicles 17.1 and 17.5 microseconds, an encounter 21 and 34, blocks 9.4 and 14.4), 2 to 4.5 for
+  very small ones (a race 0.13 and 0.35), up to 18 for a file of one or two numbers or an empty one (0.01 and 0.13).
+- Reading plans and stories, in nanoseconds, C++ and Fledge: a set of plans 7052 and 7147, one plan 1339 and 2019, a profile 950 and 1117, weights 1105 and 1905, samples
+  1418 and 2139, a pace 1090 and 1662, places 862 and 1101, stories 28273 and 32424, 35831 and 37350, prestige 4904 and 6222.
+- Devices, nanoseconds, C++ and Fledge: a frame 10675 and 15197, an envelope 4714 and 10279, one to send 1603 and 4724, readings 1422 and 4025, one sighting in a room
+  130 and 1525.
+- Worlds of blocks, 348 pieces, milliseconds: the ground 84 and 54, light 165 and 74, but faces 55 and 76 to 102, 200 steps of liquids 2.7 and 6.5 to 10, faces after an edit
+  8.7 and 12.5 to 21.
+- Last one standing, nanoseconds: the same for steps of players; the order of all 210 and 1599, one place against the circle 3 and 23 or the zone 10 and 29, a place in the
+  flight 1 and 26.
+- Secrets, nanoseconds: what a player sees of 120 cards 20772 and 11449, the check of a whole state 852 and 3347, moving a card 42 and 62, a seal 1314 and 760.
+- Races from the start to the results: pedals of 8 cars 2927 and 2808, a step 1712 and 1756.
+- Files of LIQUA, nanoseconds: reading a full pool 2517 and 4682, a lake 1096 and 2194, a flood 1769 and 3639, a small one 557 and 972; writing 10683 and 14785, 4687 and 7108,
+  5602 and 10186, 2283 and 3932. Files of destruction, reading and writing: 15238 and 20199, 24207 and 27711, 3549 and 5825; settings 812 and 1826.
 
 ## Differences
 
+- A rule file with several faults may be refused for another of them than before. With one fault the text is the same.
+- In a file of LIQUA a number with an exponent, one that is too large and a fault of a flood come back as the text of an error with its place (`liqua.volumes[0]: ...`);
+  before, some of them came out as an exception.
+- A whole number in the profile of a device that is too large is a `ProfileError`; before it was a `JsonError`.
+- The small C++ helpers for adverts (`iBeacon`, `eddystone`, `btHome`, `FrameProfile::decode` and the like) are in `beacons.fdg` and `beacon_files.fdg` and have no C++ name any more.
+- Kept as it was: an ore or a tree that starts at a negative x or z never comes out in a world of blocks (32-bit addition without a sign in the C++). To mend it would change
+  worlds that exist: the two conditions `x0<0||z0<0` in `voxel_maker.fdg`.
+- A whole number in a prestige file that is too large comes back as the text of an error; before, `prestigeFromJson` let the exception through.
 - A boss whose attack in progress is unknown (a broken save) gets no rest after it; the C++ threw an exception.
 - An unknown kind of a wound or an illness in a broken save is refused; the C++ threw an exception.
 - A cutscene whose saved state sends somebody to a mark that the scene does not have goes on without the mark; the C++ threw `std::out_of_range`.
