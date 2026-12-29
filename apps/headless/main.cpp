@@ -2,6 +2,7 @@
 //   nemi_headless --project templates/skirmish [--map maps/valley.json] --seed 7 --record m.rpl
 //   nemi_headless --replay m.rpl
 //   nemi_headless --project templates/skirmish --seed 3 --playtest out/   (agent playtest run; --playtest-report out/)
+#include "engine/fledge/MatchReport.h"
 #include "engine/net/lockstep/Desync.h"
 #include "engine/platform/TemplatesDir.h"
 #include <algorithm>
@@ -34,6 +35,7 @@
 #include "nemilib/mechanics/PuzzleVerdict.h"
 
 using namespace nemi;
+namespace report = nemi::fledge::match_report;
 namespace fs = std::filesystem;
 
 static std::unique_ptr<game::GameCore> makeModule(const std::string& name) {
@@ -156,11 +158,13 @@ static void status(Simulation& sim) {
         });
         int garrison = 0;
         sim.world().each<game::Garrison, Owner>([&](Entity, game::Garrison& g, Owner& o) { if (o.player == p.slot) garrison += g.count; });
-        std::printf(" | %-5s u=%3d s=%2d", p.name.c_str(), units, structs);
-        if (garrison) std::printf(" g=%3d", garrison);
-        for (size_t r = 0; r < m->rules().resources.size(); ++r)
-            std::printf(" %s=%lld", m->rules().resources[r].id.c_str(), (long long)sideEconomy(sim.world(), p.slot).stock[r].toInt());
-        if (!p.alive) std::printf(" (out)");
+        std::vector<int64_t> counts{units, structs, garrison, p.alive};
+        std::vector<std::string> names;
+        for (size_t r = 0; r < m->rules().resources.size(); ++r) {
+            names.push_back(m->rules().resources[r].id);
+            counts.push_back(sideEconomy(sim.world(), p.slot).stock[r].toInt());
+        }
+        std::printf("%s", report::player(p.name, counts, names).c_str());
     }
     std::printf("\n");
 }
@@ -208,7 +212,7 @@ static int benchPaths(Simulation& sim, const Args& a) {
             Vec3 p = s;
             for (auto& wp : path) { length += (g.surf ? (wp - p).length() : (wp - p).xz().length()).toDouble(); p = wp; }
         }
-        std::printf("%-6s %d queries: found=%d avg=%.2f ms max=%.2f ms waypoints=%zu length=%.0f\n", name, int(q.size()), found, total / double(q.size()), worst, points, length);
+        std::printf("%s\n", report::ways(name, {int64_t(q.size()), found, int64_t(points)}, {total, worst, length}).c_str());
     };
     std::printf("Map %dx%d, heightfield=%d, clearance pass %.1f ms\n", g.w, g.h, int(g.hf), clearMs);
     auto t1 = std::chrono::steady_clock::now();
@@ -261,9 +265,7 @@ static int benchNav(Simulation& sim, const Args& a) {
             Vec3 p = s;
             for (auto& wp : path) { length += (wp - p).xz().length().toDouble(); p = wp; }
         }
-        std::printf("%-8s build %7.1f ms  found=%d avg=%.3f ms (found %.3f, unreachable %.3f) max=%.2f ms waypoints=%zu length=%.0f  (mesh answered %d, fell back %d)\n",
-                    names[mode], build, found, total / double(std::max<size_t>(1, q.size())), okMs / std::max(1, found),
-                    (total - okMs) / std::max<double>(1, double(q.size()) - found), worst, points, length, g.navStats[0], g.navStats[1]);
+        std::printf("%s\n", report::solver(names[mode], {int64_t(q.size()), found, int64_t(points), g.navStats[0], g.navStats[1]}, {build, total, okMs, worst, length}).c_str());
         if (mode == game::MapGrid::kPathHybrid) {
             const nav::Mesh* mesh = g.navMeshFor(layer);
             int coarse = 0, open = 0, empty = 0;
@@ -284,9 +286,7 @@ static int benchNav(Simulation& sim, const Args& a) {
     } src(g);
     nav::Config tc; tc.width = g.w; tc.depth = g.h; tc.tile = fledge::kMapTile;
     tiles.build(src, tc);
-    struct Bucket { int tiles = 0, queries = 0; double grid = 0, nav = 0; };
-    const double edges[] = {0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 1.01};
-    Bucket buckets[9];
+    report::Rows rows;
     std::vector<Vec3> path;
     nav::Query nq; nq.margin = Real::fromRatio(1, 2); nq.yTolerance = Real::fromInt(1 << 20); nq.maxVisits = 4 * 16 * 16;
     const size_t stride = std::max<size_t>(1, tiles.tileCount() / 512);   // big maps: a sample of the tiles
@@ -294,10 +294,8 @@ static int benchNav(Simulation& sim, const Args& a) {
         const auto ti = tiles.tileInfo(i);
         if (ti.spans < 8) continue;
         const double ratio = double(ti.merged) / double(ti.spans);
-        int b = 0;
-        while (ratio >= edges[b] && b < 8) ++b;
-        Bucket& bk = buckets[b];
-        ++bk.tiles;
+        const size_t b = report::row(ratio) * 2;
+        ++rows.counts[b];
         std::vector<std::pair<Vec3, Vec3>> tq;   // pairs inside the tile, connected through it (grid finds them)
         for (int tries = 0; tq.size() < 12 && tries < 200; ++tries) {
             int x0 = ti.x0 + int(rng.below(uint32_t(ti.w))), y0 = ti.z0 + int(rng.below(uint32_t(ti.d)));
@@ -314,33 +312,20 @@ static int benchNav(Simulation& sim, const Args& a) {
             for (int r = 0; r < 20; ++r) navOk = tiles.findPath(s, e, nq, path);
             const double nt = ms(t) / 20;
             if (!gridOk || !navOk) continue;   // compare paths both answer within their local budgets
-            bk.grid += gt; bk.nav += nt;
-            ++bk.queries;
+            rows.ms[b] += gt; rows.ms[b + 1] += nt;
+            ++rows.counts[b + 1];
         }
     }
     g.setPathMode(keep);
-    std::printf("Per 16x16 tile, paths inside the tile (blocked straight line): rectangles/cell -> avg us grid vs navmesh\n");
-    double lo = 0;
-    for (int b = 0; b < 9; ++b) {
-        const Bucket& bk = buckets[b];
-        if (bk.tiles) std::printf("  ratio %.2f-%.2f: %4d tiles, %5d queries  grid %7.2f us  navmesh %7.2f us  -> %s\n", lo, std::min(1.0, edges[b]), bk.tiles, bk.queries,
-                                   bk.queries ? 1000 * bk.grid / bk.queries : 0.0, bk.queries ? 1000 * bk.nav / bk.queries : 0.0, bk.nav < bk.grid ? "navmesh" : "grid");
-        lo = edges[b];
-    }
+    std::printf("%s", report::text(rows).c_str());
     return 0;
 }
 
 static void printProfile(Simulation& sim) {
-    int64_t tot = 0;
-    for (size_t i = 0; i < sim.systemCount(); ++i) tot += sim.systemTime(i);
-    std::printf("Profile (%u ticks, systems %.0f ms, %.3f ms/tick):\n", sim.tick(), tot / 1e6, sim.tick() ? tot / 1e6 / sim.tick() : 0.0);
-    std::vector<size_t> order(sim.systemCount());
-    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-    std::sort(order.begin(), order.end(), [&](size_t x, size_t y) { return sim.systemTime(x) > sim.systemTime(y); });
-    for (size_t i : order)
-        if (sim.systemTime(i) * 200 >= tot)
-            std::printf("  %-16s %8.0f ms  %6.3f ms/tick  %5.1f%%\n", sim.systemName(i).c_str(), sim.systemTime(i) / 1e6,
-                        sim.systemTime(i) / 1e6 / std::max<uint32_t>(1, sim.tick()), tot ? 100.0 * sim.systemTime(i) / tot : 0.0);
+    std::vector<std::string> names;
+    std::vector<int64_t> ns;
+    for (size_t i = 0; i < sim.systemCount(); ++i) { names.push_back(sim.systemName(i)); ns.push_back(sim.systemTime(i)); }
+    std::printf("%s", report::profile(names, ns, sim.tick()).c_str());
 }
 
 // Group movement benchmark: N units of the first mobile combat type of player 1 spread over a block, one move order to
@@ -425,10 +410,8 @@ static int benchGroup(Simulation& sim, const Args& a) {
     }
     (void)movementNs;
     if (a.profile) printProfile(sim);
-    std::printf("Group %d x %s on %dx%d%s: %u ticks %.0f ms = %.0f ticks/s | path total %.0f ms, %.3f ms/tick, worst tick %.1f ms | arrived %d/%d (90%% at %.0f s) | fields peak %zu, %.2f MB | %016llx\n",
-                a.benchGroup, m->rules().types[size_t(type)].id.c_str(), g.w, g.h, g.surf ? " planet" : "", ticks, ms, ticks / (ms / 1000.0),
-                double(g.pathNs) / 1e6, double(g.pathNs) / 1e6 / ticks, double(peakPathNs) / 1e6, near, a.benchGroup, done ? double(done) / sim.tickRate() : -1.0,
-                peakFields, double(peakBytes) / 1048576.0, (unsigned long long)sim.checksum());
+    std::printf("%s | %016llx\n", report::group(m->rules().types[size_t(type)].id, g.surf != nullptr, {a.benchGroup, g.w, g.h, ticks, sim.tickRate(), g.pathNs, peakPathNs, near,
+        done, int64_t(peakFields), int64_t(peakBytes)}, ms).c_str(), (unsigned long long)sim.checksum());
     return 0;
 }
 
