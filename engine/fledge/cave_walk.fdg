@@ -241,6 +241,22 @@ fn floors(w: Walk, x, z, low, high: long, step, most: int) -> [long] {
 	return out
 }
 
+// The lowest heights of the pieces of a column where somebody `tall` has air and is under the ground; one more than `most` if there are too many.
+fn pieces(low, high: long, step, tall, most: int, ground: long, field: fn(long) -> long) -> [long] {
+	let out: [long] = []
+	var before = false
+	for k in 0..int((high-low)/step)+1 {
+		let y = low+long(k)*step
+		let yes = y+tall<ground&&field(y)>0&&field(y+tall)>0
+		if yes&&!before {
+			push(out, y)
+			if len(out)>most { break }
+		}
+		before = yes
+	}
+	return out
+}
+
 // ---- a box of cells
 
 @c value struct CaveCells {
