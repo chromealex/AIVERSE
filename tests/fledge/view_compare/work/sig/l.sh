@@ -1,0 +1,2 @@
+cd @WORK@/sig; S=@REPO@; ld -r --whole-archive try.a -o try.o && objcopy --keep-global-symbol=nemi_fdg_try_signals try.o; g++ -std=c++20 -O1 -w -c main.cpp; [ -f files.o ] || g++ -std=c++20 -O1 -w -I$S -I$S/third_party -c $S/engine/fx/SpectraFxFiles.cpp -o files.o
+g++ -static -Wl,-z,muldefs -Wl,--unresolved-symbols=ignore-all main.o old.o files.o try.o ../gr/x/n_Json.o ../gr/x/n_Fixed.o ../gx/o_gcc/{fdg,gpu,c_off}.o -lm -lpthread -o t 2>&1 | grep -v warning | head

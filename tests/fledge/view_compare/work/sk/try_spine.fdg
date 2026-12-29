@@ -1,0 +1,55 @@
+use gpu
+use spine_figure as fig
+use spine_play as plays
+use spine_pose as pose
+
+fn _say(log: [str], e: [plays.SpineEvent]) { for x in e { push(log, $"e{x.kind} {x.track} {x.motion} {x.key}") } }
+fn _bits(a: [f32]) -> str = join(map(a, x => str(gpu.bits(x))), " ")
+
+@export(try_spine_run) fn run(door: ptr, json, atlas: str, scale: f32, files: int, sh: [str], c: [f64]) -> str! {
+	let g = gpu.Gpu { door }
+	let log: [str] = []
+	let read: fn(str) -> str? = p => p=="a/f.json"&&files&1!=0 ? json : p==(files&8!=0 ? "a/f.atlas" : "a/f.atlas.txt")&&files&2!=0||p=="b/x.at"&&files&2!=0 ? atlas : none
+	let a = match fig.load("a/f.json", files&4!=0 ? "b/x.at" : "", scale, read) {
+		ok(v) => v
+		err(e) => return str(e)
+	}
+	for w in a.rig.warnings { push(log, w) }
+	for p in a.pages { push(log, p) }
+	let f = fig.figure(a)
+	let card = fig.open(g, sh)
+	let k = match card {
+		none => return "no card"
+		some(x) => x
+	}
+	let n = len(f.play.motions)
+	for i in 0..len(c)/5 {
+		let op = int(c[5*i])
+		let t = int(c[5*i+1])
+		let m = int(c[5*i+2])
+		let on = c[5*i+3]!=0.0
+		let x = f32(c[5*i+4])
+		let name = m<n ? fig.motion_name(f, m) : "gone"
+		if op==0 {
+			_say(log, fig.step(f, x))
+			push(log, $"{f.sizes[0]} {f.sizes[1]} {f.sizes[2]}")
+		} else if op==1 {
+			let told = fig.play(f, t, name, on)
+			if let told = told { _say(log, told) } else { push(log, "no") }
+		} else if op==2 { push(log, fig.add(f, t, name, on, x) ? "added" : "no") } else if op==3 { _say(log, fig.fade_out(f, t, x)) } else if op==4 { fig.clear(f, t) } else if op==5 {
+			let skins = f.asset.rig.rows.skins
+			let skin = m<len(skins) ? f.asset.rig.names[skins[m].name] : "gone"
+			push(log, $"skin {fig.set_skin(f, skin)}")
+		} else if op==6 { fig.set_mix(f, name, t<n&&t>=0 ? fig.motion_name(f, t) : "gone", x) } else if op==7 {
+			push(log, $"{fig.current(f, t)} {fig.finished(f, t)}")
+			push(log, _bits(fig.bounds(f)))
+		} else if op==8 { fig.clear_all(f) } else if op==9 { f.speed = x } else {
+			let to: [f32] = array(16, 0.0)
+			for j in 0..16 { to[j] = x*f32(j) }
+			fig.show(g, k, f, to, on, x, p => len(p)*t)
+			push(log, $"calls {k.calls}")
+		}
+	}
+	fig.close(g, k)
+	return join(log, "\n")
+}

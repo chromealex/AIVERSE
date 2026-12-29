@@ -1,0 +1,1 @@
+extern "C" { void __objc_load(void*){} void objc_storeStrong(void**a,void*b){*a=b;} int __gnustep_objcxx_personality_v0(...){return 0;} void* objc_retainAutoreleaseReturnValue(void*o){return o;} void* objc_autoreleaseReturnValue(void*o){return o;} }
