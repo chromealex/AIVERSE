@@ -1,0 +1,36 @@
+// Calls for packs that are fetched, protected and built (engine/pack/fledge); their contents: pack_file.fdg in core.fdg.
+
+use chunk_loads
+use key_lock
+use pack_folder
+
+// Files of a split pack that are fetched
+@export(nemi_fdg_chunk_state_name) fn state_name(state: int) -> str = chunk_loads.state_name(state)
+@export(nemi_fdg_chunk_content_name) fn content_name(content: long) -> str = chunk_loads.content_name(content)
+@export(nemi_fdg_chunk_address) fn address(source, content, name: str) -> str = chunk_loads.address(source, content, name)
+@export(nemi_fdg_chunk_scheme) fn scheme(from: str) -> str = chunk_loads.scheme(from)
+@export(nemi_fdg_chunk_wish) fn wish(loads: [chunk_loads.ChunkLoad], i: int) -> bool = chunk_loads.wish(loads, i)
+@export(nemi_fdg_chunk_round) fn round(
+	loads: [chunk_loads.ChunkLoad], names: [str], sources, most: int, step: long, ask: fn(chunk_loads.LoadAsk, int, long) -> long, why: fn(int, str)
+) {
+	chunk_loads.round(loads, names, sources, most, step, ask, why)
+}
+@export(nemi_fdg_chunk_totals) fn totals(loads: [chunk_loads.ChunkLoad]) -> chunk_loads.LoadTotals = chunk_loads.totals(loads)
+@export(nemi_fdg_package_newest) fn newest(names: [str]) -> int = chunk_loads.newest(names)
+
+// The key of a protected build
+@export(nemi_fdg_key_is_order) fn is_order(order: [u8]) -> bool = key_lock.is_order(order)
+@export(nemi_fdg_key_shuffle) fn shuffle(order: [u8], left: int, random: [u8]) -> int = key_lock.shuffle(order, left, random)
+@export(nemi_fdg_key_lock) fn lock(out, key, share, order, pad: [u8]) { key_lock.lock(out, key, share, order, pad) }
+@export(nemi_fdg_key_unlock) fn unlock(out, stored, share, order, pad: [u8]) { key_lock.unlock(out, stored, share, order, pad) }
+@export(nemi_fdg_key_mix) fn mix(out, a, b: [u8]) { key_lock.mix(out, a, b) }
+@export(nemi_fdg_key_grant_text) fn grant_text(build, once, wrapped: [u8]) -> str = key_lock.grant_text(build, once, wrapped)
+@export(nemi_fdg_key_request_text) fn request_text(build: [u8], game: str) -> str = key_lock.request_text(build, game)
+@export(nemi_fdg_key_read_grant) fn read_grant(body: str, build, once, wrapped: [u8]) -> str = key_lock.read_grant(body, build, once, wrapped)
+@export(nemi_fdg_key_from_hex) fn from_hex(text: str, out: [u8]) -> bool = key_lock.from_hex(text, out)
+@export(nemi_fdg_key_is_server) fn is_server(url: str) -> bool = key_lock.is_server(url)
+@export(nemi_fdg_key_refusal) fn refusal(status: int, late: bool, error: str) -> str = key_lock.refusal(status, late, error)
+
+// Folders that go into a pack
+@export(nemi_fdg_pack_patterns) fn patterns(path: str) -> [str] = pack_folder.patterns(path)
+@export(nemi_fdg_pack_files) fn files(dir: str, ignore: [str], links: bool) -> [str] = pack_folder.files(dir, ignore, links)

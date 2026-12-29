@@ -1,33 +1,42 @@
 #include "GameLanguage.h"
 #include "../data/Json.h"
+#include "SourceStrings.h"
+#include "engine/fledge/Call.h"
 
-#include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
+
+using namespace nemi::fledge::detail;
+
+std::string nemi::game::mapStem(const std::string& mapFile) {
+    const ThreadMemory memory;
+    return text(nemi_fdg_map_stem(given(mapFile)));
+}
 
 namespace nemi::i18n {
 
 const std::vector<std::string> kDefaultLangDirs = {"engine/lang", "lang"};
 
 GameLanguages readGameLanguages(const Json& manifest) {
-    GameLanguages g;
-    std::string src = normalizeTag(manifest.getStr("sourceLanguage", "en"));
-    if (!src.empty()) g.source = src;
-    for (auto& l : manifest["languages"].items()) {
-        std::string t = normalizeTag(l.str());
-        if (!t.empty() && std::find(g.available.begin(), g.available.end(), t) == g.available.end()) g.available.push_back(t);
-    }
-    if (g.available.empty()) g.available.push_back(g.source);
-    return g;
+    std::vector<std::string> asked;
+    for (const Json& l : manifest["languages"].items()) asked.push_back(l.str());
+    const std::string source = manifest.getStr("sourceLanguage", "en");
+    const ThreadMemory memory;
+    auto all = texts(nemi_fdg_language_offered(given(source), GivenTexts(asked)));
+    return {all.at(0), {all.begin() + 1, all.end()}};
 }
 
 std::string chooseLanguage(const GameLanguages& g, const std::string& saved, const std::vector<std::string>& system) {
-    std::string s = normalizeTag(saved);
-    for (auto& a : g.available) if (a == s) return a;
-    std::string fallback = std::find(g.available.begin(), g.available.end(), g.source) != g.available.end()
-                               ? g.source : g.available.front();
-    return negotiate(system, g.available, fallback);
+    const ThreadMemory memory;
+    return text(nemi_fdg_language_chosen(given(g.source), GivenTexts(g.available), given(saved), GivenTexts(system)));
+}
+
+const std::vector<std::string>& siteLanguages() {
+    static const std::vector<std::string> all = [] {
+        const ThreadMemory memory;
+        return texts(nemi_fdg_site_languages());
+    }();
+    return all;
 }
 
 void loadGameLocalization(Localization& loc, const FileReader& read, const GameLanguages& g, const std::string& language) {
@@ -37,44 +46,32 @@ void loadGameLocalization(Localization& loc, const FileReader& read, const GameL
     loc.setPseudo(pseudo);
 }
 
-std::string languageSelfName(const FileReader& read, const std::string& tag) {
-    for (auto& dir : kDefaultLangDirs) {
-        std::string text;
-        if (!read(dir + "/" + tag + ".json", text)) continue;
-        try {
-            std::string n = Json::parse(text).getStr("@language");
-            if (!n.empty()) return n;
-        } catch (const std::exception&) {}
-    }
-    return tag;
-}
-
-std::vector<std::string> splitFontList(const std::string& fonts) {
+// What the tables of a language say in `name`, those of the engine first. Tables that cannot be read say nothing.
+static std::vector<std::string> said(const FileReader& read, const std::string& tag, const char* name) {
     std::vector<std::string> out;
-    size_t at = 0;
-    while (at < fonts.size()) {
-        size_t end = fonts.find_first_of(",;", at);
-        if (end == std::string::npos) end = fonts.size();
-        size_t a = at, b = end;
-        while (a < b && fonts[a] == ' ') ++a;
-        while (b > a && fonts[b - 1] == ' ') --b;
-        if (b > a) out.push_back(fonts.substr(a, b - a));
-        at = end + 1;
+    for (const std::string& dir : kDefaultLangDirs) {
+        std::string file;
+        if (!read(dir + "/" + tag + ".json", file)) continue;
+        try {
+            if (std::string x = Json::parse(file).getStr(name); !x.empty()) out.push_back(std::move(x));
+        } catch (const std::exception&) {}
     }
     return out;
 }
 
+std::string languageSelfName(const FileReader& read, const std::string& tag) {
+    const auto names = said(read, tag, "@language");
+    return names.empty() ? tag : names.front();
+}
+
+std::vector<std::string> splitFontList(const std::string& list) {
+    const ThreadMemory memory;
+    return texts(nemi_fdg_language_fonts(given(list)));
+}
+
 std::vector<std::string> languageFonts(const FileReader& read, const std::string& tag) {
-    std::string list;
-    for (auto& dir : kDefaultLangDirs) {
-        std::string text;
-        if (!read(dir + "/" + tag + ".json", text)) continue;
-        try {
-            std::string f = Json::parse(text).getStr("@font");
-            if (!f.empty()) list = f;
-        } catch (const std::exception&) {}
-    }
-    return splitFontList(list);
+    const auto lists = said(read, tag, "@font");
+    return lists.empty() ? lists : splitFontList(lists.back());
 }
 
 std::string readSavedLanguage(const std::string& userDir) {

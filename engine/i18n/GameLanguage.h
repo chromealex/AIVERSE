@@ -39,4 +39,7 @@ std::vector<std::string> languageFonts(const FileReader& read, const std::string
 std::string readSavedLanguage(const std::string& userDir);
 bool saveLanguage(const std::string& userDir, const std::string& tag);
 
+// The languages of the project site and README translations (`nemi_i18n languages --add site`).
+const std::vector<std::string>& siteLanguages();
+
 } // namespace nemi::i18n

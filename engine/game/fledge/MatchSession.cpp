@@ -5,6 +5,8 @@
 #include "engine/game/Script.h"
 #include "engine/game/fledge/MatchCrossing.h"
 #include "engine/game/fledge/generated/nemi_game_fdg.h"
+#include "engine/sim/HostSystems.h"
+#include "engine/world/nereid/NereidSphereInteractions.h"
 #include "engine/sim/Simulation.h"
 #include <bit>
 #include <exception>
@@ -22,7 +24,7 @@ int64_t bitsOf(Real v) {
 // The operations of the function that nemi_game_fdg_match gives.
 enum Operation { Load = 0, RunSystem = 1, RunCommand = 2, Think = 3, Save = 4, CopyOut = 5, Refresh = 6, Call = 7 };
 // What Fledge asks of scripts and native modules (engine/fledge/game/script.fdg).
-enum Ask { Damage, AllowCast, AllowCommand, ScriptCommand, Standard, AllowBuild, AllowTrain, Action, AllowNamed, HasFunction, QueueEffect, Condition, ModuleCommand, ModuleFilter };
+enum Ask { Damage, AllowCast, AllowCommand, ScriptCommand, Standard, AllowBuild, AllowTrain, Action, AllowNamed, HasFunction, QueueEffect, Condition, ModuleCommand, ModuleFilter, Sight };
 
 std::string textFrom(MatchReader& in) {
     std::string s(size_t(in.next()), '\0');
@@ -82,7 +84,19 @@ public:
         in.size = size_t(out[0]); in.sections = size_t(out[1]); in.cuts = out.data() + 2; in.w = in.cuts + in.sections; in.had = &had;
         if (in.sections != had.cuts.size()) throw std::logic_error("the game layer gives back other sections of a match");
         takeMatch(in, sim);
+        floatShips();
         sent.insert(sent.end(), out.begin() + 2 + ptrdiff_t(in.sections + in.size), out.end());
+    }
+    // Ships that came to a planet with water: their probes are components that only C++ has yet.
+    void floatShips() {
+        World& w = sim.world();
+        if (!w.count<lib::nereid::WaterSphereComponent>()) return;
+        const auto& types = core.rules().types;
+        std::vector<Entity> ships;
+        std::as_const(w).eachExistingConst<Unit>([&](Entity e, const Unit& u) {
+            if ((types[u.type].layer & kLayerNaval) && !w.has<lib::nereid::WaterProbeComponent>(e)) ships.push_back(e);
+        });
+        for (Entity e : ships) lib::nereid::attachSphereWaterActor(w, e);
     }
     static void back(Simulation&, void* me) { static_cast<Session*>(me)->bring(); }
 
@@ -109,6 +123,12 @@ private:
             if (what == HasFunction) return scripts && scripts->hasFunction(textFrom(in));
             if (what == QueueEffect) { if (scripts) queueEffect(*scripts, in, n); return 1; }
             const auto me = sim.pauseLoan();
+            if (what == Sight) {   // of the characters only the host knows, Fledge changes nothing of theirs
+                struct Again { Simulation& sim; const decltype(me)& held; ~Again() { sim.lend(held, back); } } again{sim, me};
+                const auto slot = size_t(in.next());
+                const auto characters = core.systems()->characters(sim);
+                return core.systems()->lineClear(pointFrom(in), characters.at(slot - 1).pos + Vec3{Real{}, Real::fromInt(1), Real{}});
+            }
             struct Stay { Simulation& sim; bool had; ~Stay() { sim.setMayStayLent(had); } } stay{sim, sim.setMayStayLent(false)};
             bring();
             const int64_t answer = asked(what, w, in, n);

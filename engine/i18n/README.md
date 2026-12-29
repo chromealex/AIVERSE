@@ -7,12 +7,12 @@ or stored in sim state, and the client localizes its own display copy of `Rules`
 
 | File | What |
 |---|---|
-| `Localization.{h,cpp}` | string tables, fallback chain, `{placeholders}`, CLDR plural rules, pseudo-locale, `check()` |
+| `Localization.{h,cpp}` | tables, fallback chain, `{placeholders}`, plural forms, pseudo-locale, `check()`; the rules are `engine/fledge/game_texts.fdg`, `locale_text.fdg`, `string_table.fdg`, where code in Fledge uses them directly |
 | `GameLanguage.{h,cpp}` | `game.json` languages, choosing the language (saved → OS → source), loading engine + game tables |
 | `SystemLanguage.cpp` | OS languages: CoreFoundation (macOS/iOS), `GetUserPreferredUILanguages` (Windows), `navigator.languages` (web), system properties (Android), `LANGUAGE`/`LANG` (Linux). `NEMI_LANG=de` overrides everywhere |
-| `engine/i18n/SourceStrings.{h,cpp}` | `mapStem()` and `collectSourceStrings()` read project JSON without game rules. GPU-TWIN: exempt — infrequent project JSON and string processing. |
+| `engine/i18n/SourceStrings.h` | `mapStem()` and the key of a script command; `string_table.sources` collects every text of the data of a game |
 | `engine/game/Localize.{h,cpp}` | `localizeRules()` and localized player names for the game client |
-| `Translation.{h,cpp}` | agent translation: `pendingBatch` (what to translate, with rules), `applyTranslations` (validated, in-place patch of the table), `languageStatus`; site languages |
+| `engine/fledge/string_table.fdg` | agent translation: `pending` (what to translate, with rules), `apply` (validated, in-place patch of the table), `status`, `extract` |
 | `ProjectLocalization.{h,cpp}` | `projectAnswer` for the `i18n_*` operations and `runTool` for `nemi_i18n`: read and write files; tables of a project, new languages, characters that fonts lack and widths are `engine/fledge/project_texts.fdg`, `language_answers.fdg`, `i18n_tool.fdg` |
 | `TextDirection.{h,cpp}` | RTL languages, UTF-8, Arabic shaping, simplified Unicode bidi (`toVisual`) — library `nemi_text` |
 | `tools/i18n` | `nemi_i18n check` / `extract` / `languages` / `status` / `pending` / `apply` / `fonts` / `fit` |
