@@ -14,7 +14,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Old and new C++ side by side in random worlds of Box3D (boxes, balls, slopes, sensors, platforms that turn, loose boxes, other people; spoiled settings and
   input): 3.4 million lines, each the bits of the whole state and of the pushes, equal.
 - Times in ns with a loaded cloud machine, old and new: a step 3,481 and 3,562, in turned axes 3,607 and 3,665, the sweep 1,440 and 1,240.
-@TESTS@
+- In the engine (Linux, gcc, release, Box3D built with it): `nemi_physics_scene_tests` and `nemi_physics_tests` pass, both with `examples/physics/scene.json`.
+- Not run: the collision test of caves on planets (terraweave with physics), macOS, Windows, Android, iOS, web.
 
 ## Good to know
 

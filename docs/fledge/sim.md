@@ -205,6 +205,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Body of about 10 zones: shot, blast, box around it | 10.3, 2.3, 0.69 us | 4.6, 2.2, 0.66 us |
 | Body: profile from a file, one ready layer, how a blow goes along a bone | 38.6 us, 1, 29 ns | 38.6 us, 34, 84 ns (the cost of a call) |
 | Lifts: 127 thousand orders and ticks | 11.5 ms | 16 ms: the way from C++ for each |
+| A person who walks through the shapes of the world: step, step in turned axes, sweep | 3.48, 3.61, 1.44 us | 3.56, 3.67, 1.24 us |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -214,6 +215,17 @@ scene data and components, as they stand on the ECS and on NEREID.
 
 The small ticks (character, blows, vehicles, drivers, perks, summons) are measured with the compiler of
 https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is a little slower until it is raised.
+
+## Slow places left for the end of the move
+
+The owner decided on 2026-12-29 to move the rest first and to tune afterwards, before 6.0.0. Now divided by before:
+
+- Most of these are small calls, where the way from C++ to Fledge costs more than the work. They get faster by themselves once the caller is Fledge too: clock and
+  weather up to 1.9, amounts of prestige 1.9, single moves of puzzles, wounds 1.3, due errands 2.2, items through a pack 1.8, equipping 1.7 to 2.3, demand of a small
+  process 2, carrying with idle hands 1.8, one survivor 1.8, style on a house 1.7, whom a blow hits 1.7, summons 1.9, orbs 1.4, lifts 1.4.
+- Larger ones: prestige layers 1.3, tactics (line, shot, reading files 2.2), card game (actions, faults, reading a library 2.2), colony (claim 1.5, plan 2 to 2.7, reading 1.8),
+  care of vehicles 1.2 to 1.6, races 1.2, diplomacy 1.4, plans as trees 1.24, exchange of minds 1.14, a body under blows 1.14, box houses from files 1.17, ball games with
+  few players 1.2.
 
 ## Differences
 
