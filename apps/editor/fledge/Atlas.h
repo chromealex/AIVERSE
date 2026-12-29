@@ -1,5 +1,5 @@
 #pragma once
-// Pages and outlines of texture atlases, for tools/atlas. Written in Fledge (atlas_pack.fdg, atlas_mesh.fdg). Throws
+// Pages and outlines of texture atlases, for tools/atlas. Written in Fledge (packages atlas and geometry). Throws
 // std::runtime_error when an item does not fit.
 #include <cstdint>
 #include <span>

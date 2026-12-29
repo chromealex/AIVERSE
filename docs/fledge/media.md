@@ -11,6 +11,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
 | Pictures and clock of a video: colours between YUV and RGBA, half size, which picture is due, the sound as the clock, plain sound, choice of a camera's mode; recording: size, which pictures are taken, what an instant replay keeps and how it becomes a file | `engine/fledge/video_colour.fdg`, `video_play.fdg`, `clip.fdg` | C++ of `engine/video/VideoColor.h`, `VideoClock.h`, `VideoAudio.h`, `VideoSystem.cpp`, `CameraCapture.cpp`, `ClipRecorder.cpp`, but for encoders, files and threads |
+| Calls to servers (gRPC): packed headers, HTTP/2, HTTP/1.1 as it comes in, pieces of messages, addresses, results, when a call is tried again | `engine/fledge/hpack.fdg`, `grpc_link.fdg`, `grpc_text.fdg`, `net_web.fdg` | C++ of `engine/grpc/Hpack.cpp`, `Http2.cpp`, `Http1.cpp`, `GrpcUtil.cpp`, `Transport.h` |
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
@@ -140,3 +141,9 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Slower by the price of a call, once for each picture: the clock 30 ns (C++ 2), the choice of the picture 22 ns (2), the voice as the clock 29 to 75 ns (2 to 4).
 - `GPU-TWIN` of the colours: `engine/compute/shaders/video_colors.fdg`, as before. JPEG stays the C library stb. The module `image` of Fledge writes JPEG
   2.6 times as fast, but the C that the compiler gives out does not hold it; a package for JPEG in Fledge is the next step there.
+- gRPC: the same bytes, events and texts as the C++ with gcc and clang (first number: C++ of the two). A call with its answer over HTTP/2
+  4.8 µs (4.3 to 7.1); with 100 kB each way 9.5 µs (41 to 49), with 4 MB 1.7 ms (25 to 26). Headers written 1.1 µs (1.4 to 2.2), read 2.0 µs
+  (1.9 to 3.2), all from the table 0.24 µs (0.15 to 0.2). An answer of HTTP/1.1 0.42 µs (0.32 to 0.48), one in 50 chunks 2.2 µs (4.3 to 6.4). A frame of
+  WebSocket with 4 kB 0.36 µs (3.4 to 6.6).
+- Slower by the price of a call: one message taken out of the stream 34 ns (9), the text of a time 34 ns (8 to 16), the address of a channel
+  240 ns (31 to 49), which is now read once and not for each call. 100 messages in one piece take 0.9 to 1.0 µs (0.5 to 0.6).

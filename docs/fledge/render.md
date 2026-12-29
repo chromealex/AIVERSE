@@ -30,6 +30,10 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Scans as a camera sees them, the picture of a scan for Studio, its solid ground and its light | `splat_view.fdg`, `splat_picture.fdg`, `splat_ground.fdg` | the code in `SplatProject.h`, `SplatRender.h`, `SplatPreview.h`, `SplatProxy.h`, `SplatLight.h` |
 | Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
 | Which clusters of STRATA are fine enough, and whether a tree is right | `strata_tree.fdg` | the code in `engine/render/StrataGeometry.h`, `StrataDiskPages.cpp`, `StrataIndexResidency.cpp` |
+| Which pages of STRATA indices are in memory, and which go when others come | `strata_room.fdg` | the code in `engine/render/StrataIndexResidency.cpp`, `StrataIndexPages.cpp` |
+| Boxes in a picture: outside of it, how many pixels an error is, behind other things | `screen_box.fdg` | the code in `engine/render/Geometry.cpp` |
+| Groups of triangles of a model, each with a coarser form, and which of them to draw | `mesh_clusters.fdg` | the code in `engine/render/Geometry.cpp` and `Renderer3D::drawGeometryBatch` |
+| Stones that a picture of ground shows, and where they stand | `picture_stones.fdg` | the code in `engine/render/PictureStones.cpp` |
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
 | Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
@@ -134,9 +138,31 @@ Different from the C++ before: a cluster of 2^31 indices or more is refused (its
 2.8 million triangles in 21845 clusters, milliseconds before and now: key 31.8 / 17.1, writing a cooked file 141 / 135, reading it 33 / 34.5, choosing clusters
 0.12 / 0.12, an archive 1264 / 390 (packed 3740 / 3640), opening it 59 / 50, a page 0.032 / 0.013 (packed 0.047 / 0.047).
 
+`strata_room.fdg` decides which pages of a model stay in memory: `StrataIndexResidency.cpp` keeps the lists and reads the pages that it asks for.
+Shares of a budget are exact now; for sizes of exabytes the C++ was one byte off. The vertices of each part of a model are gathered by `strata.part_of`.
+
+`strata_tree.plan` gives the clusters to draw in a picture in one call: it calculates the error of a cluster when it comes to it, so no list for the
+whole tree is filled. `engine/render/StrataView.cpp` calls it.
+
+Microseconds before and now, 4506 clusters: pages for the same view 96 / 34, for another one 327 / 218, whole models 45 / 31, the shares of 40 models
+2.3 / 1.8. A picture of 60 clusters 6.0 / 5.2, of 20000 clusters 1130 / 870.
+
 `GPU-TWIN: exempt`: work at import, whose steps depend on each other, and files; choosing clusters is `engine/compute/shaders/strata_select.fdg` there.
 `SIMD: exempt`: tables of points and edges, hashes of one word after another; the columns of packed pages have no checks inside, so the compiler makes
 vectors of them.
+
+## Groups of triangles and boxes
+
+`mesh_clusters.fdg` divides a model with many triangles into groups and makes a coarser form of each; `Renderer3D` asks once per draw which of them to
+draw. A primitive that would need more than four runs of indices is drawn as a whole, and the question ends there. `screen_box.fdg` has the questions
+about one box. Before and now: 51200 triangles 340 / 120 ms, choosing 256 groups 40.7 / 36.1 us, 1024 triangles that hide others 78 / 57 us; one box
+in the picture 65 / 74 ns, its error 52 / 72 ns, one box behind others 72 / 93 ns: what a single call into the library costs, until the callers are in
+Fledge. `GPU-TWIN`: `engine/compute/shaders/clip_box.fdg` for boxes; making the groups is exempt, it happens once when a model is loaded.
+
+## Stones of a picture
+
+`picture_stones.fdg`, before and now: finding the stones of 1024 x 1024 heights 1290 / 720 ms, placing them on a patch of 8 x 8 metres 0.33 / 0.33 ms, a plain
+repeat 0.006 / 0.008 ms. `GPU-TWIN: exempt`: it runs when a patch is made.
 
 ## Animation
 

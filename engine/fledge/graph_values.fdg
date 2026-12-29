@@ -1,0 +1,530 @@
+// The values of a graph of effects (engine/fx/VfxGraph.h, version 2): nodes that calculate numbers, vectors, colours and texts from each
+// other when the graph is compiled. A value that changes with the age of a particle becomes a curve of 2 to 64 keys.
+//
+// GPU-TWIN and SIMD: exempt: runs once when a graph is compiled.
+use json_tree as jt
+use math
+
+const _MOST_STEPS = 1000000 // of one compilation, with its functions; only a graph that nobody draws by hand needs more
+const _DEEPEST = 40
+
+const _LITERAL = 1
+const _ONE = 2 // operations on one value
+const _TWO = 3
+const _COMPOSE = 4
+const _VECTOR = 5
+
+// What all graphs of one compilation have in common.
+struct Common {
+	errors: [str]
+	functions: jt.Tree
+	active: [str] // functions that are being calculated
+	steps: [int]
+}
+
+// `memo` has the values of nodes by their place and, for those that depend on the age, the age.
+struct Graph {
+	common: Common
+	defaults, overrides: jt.Tree
+	places: {str: int}
+	nodes: [jt.Tree]
+	kinds: [str]
+	inputs: [jt.Tree] // the properties of the nodes
+	valued: [bool] // else a node of the way of a particle
+	busy: [bool]
+	aged: [int] // 1 if it depends on the age, 0 if not, -1 if nobody asked yet
+	scanned: [bool]
+	memo: {int: jt.Tree}
+}
+
+// A moment in the life of a particle: `key` is 0 for none.
+value struct Age {
+	key: int
+	share: f64
+}
+
+fn common(functions: jt.Tree, errors: [str]) -> Common = Common { errors, functions, active: [], steps: [0] }
+
+fn _sort_of(kind: str) -> int {
+	return match kind {
+		"Float" => _LITERAL
+		"Integer" => _LITERAL
+		"Bool" => _LITERAL
+		"Vec2" => _LITERAL
+		"Vec3" => _LITERAL
+		"Vec4" => _LITERAL
+		"Color" => _LITERAL
+		"String" => _LITERAL
+		"Range" => _LITERAL
+		"Gradient" => _LITERAL
+		"Curve" => _LITERAL
+		"Sin" => _ONE
+		"Cos" => _ONE
+		"Abs" => _ONE
+		"Negate" => _ONE
+		"Sqrt" => _ONE
+		"Floor" => _ONE
+		"Ceil" => _ONE
+		"Saturate" => _ONE
+		"Length" => _VECTOR
+		"Normalize" => _VECTOR
+		"Dot" => _VECTOR
+		"Cross" => _VECTOR
+		"ComposeVec2" => _COMPOSE
+		"ComposeVec3" => _COMPOSE
+		"ComposeVec4" => _COMPOSE
+		_ => contains(["Add", "Subtract", "Multiply", "Divide", "Min", "Max", "Clamp", "Lerp", "Pow", "Select", "Greater", "Less", "Equal"], kind) ? _TWO : 0
+	}
+}
+
+// Whether a node calculates a value.
+fn is_value(kind: str) -> bool = _sort_of(kind)!=0||contains(["Parameter", "AgeNormalized", "FunctionCall", "ParticleRead", "InstanceParameter", "DataInterface"], kind)
+
+fn _number(t: jt.Tree) -> f64 = is_f64(t.text) ? f64(t.text) : math.INF
+
+fn bounded(x: f64) -> bool = abs(x)<=10000000.0
+
+fn _is_number(t: jt.Tree) -> bool = t.kind==jt.NUMBER&&bounded(_number(t))
+
+fn is_vector(t: jt.Tree, width: int) -> bool = t.kind==jt.LIST&&len(t.items)==width&&all(t.items, x => _is_number(x))
+
+fn _wrong(g: Graph, what: str) -> jt.Tree? {
+	push(g.common.errors, "vfx graph v2: "+what)
+	return none
+}
+
+fn _refuse(g: Graph, what: str) -> bool {
+	push(g.common.errors, "vfx graph v2: "+what)
+	return false
+}
+
+fn _same_type(a, b: jt.Tree) -> bool {
+	if a.kind!=b.kind||len(a.items)!=len(b.items) { return false }
+	for i in 0..len(a.items) {
+		let at = a.kind==jt.OBJECT ? jt.place(b, a.names[i]) : i
+		if at<0||!_same_type(a.items[i], b.items[at]) { return false }
+	}
+	return true
+}
+
+fn is_id(id: str) -> bool = all(range(0, len(id)), i => id[i]>='a'&&id[i]<='z'||id[i]>='A'&&id[i]<='Z'||id[i]>='0'&&id[i]<='9'||id[i]=='_'||id[i]=='-')
+
+// None if the nodes or parameters are wrong; the errors say why.
+fn graph(nodes, defaults, overrides: jt.Tree, common: Common) -> Graph? {
+	let g = Graph { common, defaults, overrides, places: {}, nodes: nodes.items, kinds: [], inputs: [], valued: [], busy: [], aged: [], scanned: [], memo: {} }
+	return _ready(g, nodes) ? g : none
+}
+
+fn _ready(g: Graph, nodes: jt.Tree) -> bool {
+	if nodes.kind!=jt.LIST||len(nodes.items)>256 { return _refuse(g, "invalid v2 nodes") }
+	if g.defaults.kind!=jt.OBJECT&&g.defaults.kind!=jt.NOTHING { return _refuse(g, "parameters must be an object") }
+	if g.overrides.kind!=jt.OBJECT { return _refuse(g, "overrides must be an object") }
+	for i in 0..len(g.overrides.names) {
+		let name = g.overrides.names[i]
+		let at = jt.place(g.defaults, name)
+		if at<0 { return _refuse(g, $"unknown parameter override '{name}'") }
+		if !_same_type(g.defaults.items[at], g.overrides.items[i]) { return _refuse(g, $"parameter override '{name}' has a different type") }
+	}
+	for i in 0..len(g.nodes) {
+		let node = g.nodes[i]
+		if !jt.is_text(node, "id")||!jt.is_text(node, "type") { return _refuse(g, "v2 node requires string id and type") }
+		let id = jt.text_of(node, "id", "")
+		if id==""||len(id)>64 { return _refuse(g, "node id length must be 1..64") }
+		if !is_id(id) { return _refuse(g, $"invalid node id '{id}'") }
+		if has(g.places, id) { return _refuse(g, $"duplicate node '{id}'") }
+		g.places[id] = i
+		let kind = jt.text_of(node, "type", "")
+		push(g.kinds, kind)
+		push(g.inputs, jt.part(node, "properties"))
+		push(g.valued, is_value(kind))
+		push(g.busy, false)
+		push(g.aged, -1)
+		push(g.scanned, false)
+	}
+	return true
+}
+
+// Place of a node that calculates a value, or -1.
+fn value_place(g: Graph, id: str) -> int {
+	let i = has(g.places, id) ? g.places[id] : -1
+	return i>=0&&g.valued[i] ? i : -1
+}
+
+// The nodes that the properties of a node name. False with an error if they are wrong.
+fn _named(g: Graph, t: jt.Tree, to: [str], depth: int) -> bool {
+	if depth>_DEEPEST { return _refuse(g, "data dependency nesting exceeds 40") }
+	if t.kind==jt.OBJECT {
+		for word in ["$node", "$curve"] {
+			let i = jt.place(t, word)
+			if i<0 { continue }
+			if t.items[i].kind!=jt.TEXT { return _refuse(g, word+" reference must be a string") }
+			push(to, t.items[i].text)
+			return true
+		}
+	}
+	for x in t.items {
+		if !_named(g, x, to, depth+1) { return false }
+	}
+	return true
+}
+
+const _NEW = 0
+const _OPEN = 1
+const _DONE = 2
+
+fn _check(g: Graph, id: str, state: [int]) -> bool {
+	let i = value_place(g, id)
+	if i<0 { return _refuse(g, $"unknown data dependency '{id}'") }
+	if state[i]==_DONE { return true }
+	if state[i]==_OPEN { return _refuse(g, $"cycle in data graph involving '{id}'") }
+	state[i] = _OPEN
+	let named: [str] = []
+	if !_named(g, g.inputs[i], named, 0) { return false }
+	for x in named {
+		if !_check(g, x, state) { return false }
+	}
+	state[i] = _DONE
+	return true
+}
+
+// Whether no value depends on itself, also of those that nothing uses yet: they would do harm when someone connects them.
+fn sound(g: Graph) -> bool {
+	let state = array(len(g.nodes), _NEW)
+	let ids = keys(g.places)
+	sort(ids)
+	for id in ids {
+		if g.valued[g.places[id]]&&!_check(g, id, state) { return false }
+	}
+	return true
+}
+
+fn _step(g: Graph) -> bool {
+	let steps = g.common.steps
+	steps[0] += 1
+	if steps[0]<=_MOST_STEPS { return true }
+	if steps[0]==_MOST_STEPS+1 { _refuse(g, $"value graph evaluation exceeds {_MOST_STEPS} steps (too many shared references or nested function calls)") }
+	return false
+}
+
+// Whether a value can depend on the age: it is the age, a function, or it uses such a value. A curve takes ages of its own.
+fn _has_age(g: Graph, id: str) -> bool {
+	if !has(g.places, id) { return true }
+	let i = g.places[id]
+	if g.aged[i]>=0 { return g.aged[i]==1 }
+	if g.kinds[i]=="AgeNormalized"||g.kinds[i]=="FunctionCall" {
+		g.aged[i] = 1
+		return true
+	}
+	if g.scanned[i] { return true } // it uses itself
+	g.scanned[i] = true
+	let found = _names_age(g, g.inputs[i], 0)
+	g.scanned[i] = false
+	g.aged[i] = int(found)
+	return found
+}
+
+fn _names_age(g: Graph, t: jt.Tree, depth: int) -> bool {
+	if depth>64 { return true }
+	if t.kind==jt.OBJECT {
+		let i = jt.place(t, "$node")
+		if i>=0 { return t.items[i].kind!=jt.TEXT||_has_age(g, t.items[i].text) }
+		if jt.has_name(t, "$curve") { return false }
+	}
+	return any(t.items, x => _names_age(g, x, depth+1))
+}
+
+fn _parameter(g: Graph, name: str) -> jt.Tree? {
+	let i = jt.place(g.defaults, name)
+	if i<0 { return _wrong(g, $"unknown parameter '{name}'") }
+	let own = jt.place(g.overrides, name)
+	return own>=0 ? g.overrides.items[own] : g.defaults.items[i]
+}
+
+fn _common_part(a, b: int) -> int = b==0 ? a : _common_part(b, a%b)
+
+// The age of key `i` of `n`. Curves with other numbers of keys meet at the same ages, and those have the same `key`.
+fn _age(i, n: int) -> Age {
+	let part = _common_part(i, n-1)
+	return Age { key: (n-1)/part*64+i/part+1, share: f64(i)/f64(n-1) }
+}
+
+const _KEYS = 8192 // more than any key of an age
+
+fn _curve(g: Graph, t: jt.Tree, depth: int) -> jt.Tree? {
+	let name = jt.part(t, "$curve")
+	if name.kind!=jt.TEXT { return _wrong(g, "$curve must reference a scalar data node") }
+	let n = jt.whole_of(t, "samples", 33)
+	if len(t.items)!=1&&!(len(t.items)==2&&jt.has_name(t, "samples"))||n<2||n>64 { return _wrong(g, "$curve samples must be in [2,64]") }
+	let keys: [jt.Tree] = []
+	for i in 0..n {
+		let age = _age(i, n)
+		let v = value(g, name.text, depth+1, age)?
+		if !_is_number(v) { return _wrong(g, "$curve expression must return a finite scalar") }
+		push(keys, jt.list([jt.decimal(age.share), v]))
+	}
+	return jt.list(keys)
+}
+
+// Properties with every `$node`, `$param` and `$curve` replaced by its value.
+fn resolved(g: Graph, t: jt.Tree) -> jt.Tree? = _resolved(g, t, 0, Age { key: 0, share: 0.0 })
+
+fn _resolved(g: Graph, t: jt.Tree, depth: int, age: Age) -> jt.Tree? {
+	if depth>_DEEPEST { return _wrong(g, "value nesting or expression graph exceeds depth 40") }
+	if !_step(g) { return none }
+	if t.kind==jt.NUMBER&&!_is_number(t) { return _wrong(g, "nonfinite or unbounded numeric literal") }
+	if t.kind!=jt.OBJECT&&t.kind!=jt.LIST { return t }
+	if t.kind==jt.OBJECT {
+		let parameter = jt.place(t, "$param")
+		if parameter>=0 {
+			if len(t.items)!=1||t.items[parameter].kind!=jt.TEXT { return _wrong(g, "$param expects one string key") }
+			return _parameter(g, t.items[parameter].text)
+		}
+		let node = jt.place(t, "$node")
+		if node>=0 {
+			if len(t.items)!=1||t.items[node].kind!=jt.TEXT { return _wrong(g, "$node expects one data-node ID") }
+			return value(g, t.items[node].text, depth+1, age)
+		}
+		if jt.has_name(t, "$curve") { return _curve(g, t, depth) }
+	}
+	let items: [jt.Tree] = []
+	for x in t.items { push(items, _resolved(g, x, depth+1, age)?) }
+	return t.kind==jt.LIST ? jt.list(items) : jt.object(t.names, items)
+}
+
+// The value of a node. It depends only on the node and the age, so each is calculated once.
+fn value(g: Graph, id: str, depth: int, age: Age) -> jt.Tree? {
+	if depth>_DEEPEST { return _wrong(g, "value expression depth exceeds 40") }
+	let i = value_place(g, id)
+	if i<0 { return _wrong(g, $"unknown data node '{id}'") }
+	if !_step(g) { return none }
+	let key = i*_KEYS+(age.key!=0&&_has_age(g, id) ? age.key : 0)
+	if has(g.memo, key) { return g.memo[key] }
+	if g.busy[i] { return _wrong(g, $"cycle in data graph at '{id}'") }
+	g.busy[i] = true
+	let v = _calculated(g, i, id, depth, age)?
+	g.busy[i] = false
+	g.memo[key] = v
+	return v
+}
+
+fn _calculated(g: Graph, i: int, id: str, depth: int, age: Age) -> jt.Tree? {
+	let kind = g.kinds[i]
+	let p = g.inputs[i]
+	match kind {
+		"FunctionCall" => return _call(g, i, depth, age)
+		"ParticleRead" => return _wrong(g, _only_running(id))
+		"InstanceParameter" => return _wrong(g, _only_running(id))
+		"DataInterface" => return _wrong(g, _only_running(id))
+		"AgeNormalized" => return age.key==0 ? _wrong(g, "AgeNormalized needs a $curve sampling context") : jt.decimal(age.share)
+		"Parameter" => return _parameter(g, jt.text_of(g.nodes[i], "name", jt.text_of(p, "name", "")))
+		_ => {}
+	}
+	let sort = _sort_of(kind)
+	if sort==_LITERAL { return _literal(g, kind, p, id, depth, age) }
+	if p.kind!=jt.OBJECT { return _wrong(g, $"math node '{id}' needs properties") }
+	let a = _input(g, p, id, "a", depth, age)?
+	return match sort {
+		_COMPOSE => _composed(g, kind, p, id, a, depth, age)
+		_VECTOR => _of_vectors(g, kind, p, id, a, depth, age)
+		_ONE => _of_one(g, kind, id, a)
+		_ => _of_two(g, kind, p, id, a, _input(g, p, id, "b", depth, age)?, depth, age)
+	}
+}
+
+fn _only_running(id: str) -> str = $"runtime-only data node '{id}' requires $runtime in ParticleProgramModule"
+
+fn _input(g: Graph, p: jt.Tree, id, name: str, depth: int, age: Age) -> jt.Tree? {
+	let i = jt.place(p, name)
+	return i<0 ? _wrong(g, id+" missing "+name) : _resolved(g, p.items[i], depth+1, age)
+}
+
+fn _is_type(t: jt.Tree, name: str) -> bool {
+	return match name {
+		"number" => t.kind==jt.NUMBER
+		"bool" => t.kind==jt.FLAG
+		"string" => t.kind==jt.TEXT
+		"vec2" => is_vector(t, 2)
+		"vec3" => is_vector(t, 3)
+		"vec4" => is_vector(t, 4)
+		_ => false
+	}
+}
+
+// A function is a graph of its own. Its parameters are the arguments of the call, which have the types of its defaults.
+fn _call(g: Graph, i, depth: int, age: Age) -> jt.Tree? {
+	let p = g.inputs[i]
+	let c = g.common
+	let name = jt.text_of(p, "function", jt.text_of(g.nodes[i], "function", ""))
+	if c.functions.kind!=jt.OBJECT||!jt.has_name(c.functions, name) { return _wrong(g, $"unknown function '{name}'") }
+	if len(c.active)>=8||contains(c.active, name) { return _wrong(g, $"recursive/excessive function call '{name}'") }
+	let f = jt.part(c.functions, name)
+	let given = jt.place(p, "arguments")
+	let arguments = given<0 ? jt.object([], []) : _resolved(g, p.items[given], depth+1, age)?
+	if arguments.kind!=jt.OBJECT { return _wrong(g, "function arguments must be an object") }
+	push(c.active, name)
+	let inner = graph(jt.part(f, "nodes"), jt.part(f, "parameters"), arguments, c)?
+	if !sound(inner) { return none }
+	let v = value(inner, jt.text_of(f, "output", ""), depth+1, age)?
+	if jt.has_name(f, "returns")&&!_is_type(v, jt.text_of(f, "returns", "")) { return _wrong(g, $"function '{name}' returned wrong declared type") }
+	pop(c.active)
+	return v
+}
+
+fn _literal(g: Graph, kind: str, p: jt.Tree, id: str, depth: int, age: Age) -> jt.Tree? {
+	let i = jt.place(p, "value")
+	if i<0 { return _wrong(g, $"literal node '{id}' needs properties.value") }
+	let v = _resolved(g, p.items[i], depth+1, age)?
+	let what = match kind {
+		"Float" => v.kind==jt.NUMBER ? "" : " must contain a number"
+		"Integer" => v.kind!=jt.NUMBER ? " must contain a number" : jt.is_plain(v) ? "" : " must contain an integer literal"
+		"Bool" => v.kind==jt.FLAG ? "" : " must contain a bool"
+		"String" => v.kind==jt.TEXT ? "" : " must contain a string"
+		"Vec2" => is_vector(v, 2) ? "" : " has wrong vector width/type"
+		"Vec3" => is_vector(v, 3) ? "" : " has wrong vector width/type"
+		"Vec4" => is_vector(v, 4) ? "" : " has wrong vector width/type"
+		_ => ""
+	}
+	return what=="" ? v : _wrong(g, id+what)
+}
+
+fn _composed(g: Graph, kind: str, p: jt.Tree, id: str, a: jt.Tree, depth: int, age: Age) -> jt.Tree? {
+	let out: [jt.Tree] = []
+	let width = kind=="ComposeVec2" ? 2 : kind=="ComposeVec3" ? 3 : 4
+	for k in 0..width {
+		let name = ["a", "b", "c", "d"][k]
+		let what = k<2 ? " needs numeric vector components" : " missing numeric "+name
+		let x = k==0 ? a : _input(g, p, id, name, depth, age)??jt.nothing()
+		if !_is_number(x) { return _wrong(g, id+what) }
+		push(out, jt.decimal(_number(x)))
+	}
+	return jt.list(out)
+}
+
+fn _bounded(g: Graph, x: f64, id: str) -> jt.Tree? = bounded(x) ? jt.decimal(x) : _wrong(g, id+" nonfinite/unbounded result")
+
+fn _of_vectors(g: Graph, kind: str, p: jt.Tree, id: str, a: jt.Tree, depth: int, age: Age) -> jt.Tree? {
+	let two = kind=="Dot"||kind=="Cross"
+	let b = (two ? _input(g, p, id, "b", depth, age) : a)?
+	let width = len(a.items)
+	if width<2||width>4||!is_vector(a, width) { return _wrong(g, id+" needs a finite vector") }
+	if !is_vector(b, width)||kind=="Cross"&&width!=3 { return _wrong(g, id+" has incompatible vector operands") }
+	let x = map(a.items, t => _number(t))
+	let y = map(b.items, t => _number(t))
+	var dot = 0.0
+	for i in 0..width { dot += x[i]*y[i] }
+	let out: [f64] = []
+	match kind {
+		"Dot" => return _bounded(g, dot, id)
+		"Length" => return _bounded(g, sqrt(dot), id)
+		"Cross" => {
+			for i in 0..3 { push(out, x[(i+1)%3]*y[(i+2)%3]-x[(i+2)%3]*y[(i+1)%3]) }
+			if any(out, v => !bounded(v)) { return _wrong(g, id+" overflow") }
+		}
+		_ => {
+			let long = sqrt(dot)
+			if long<=0.00000001 { return _wrong(g, "Normalize of zero vector in "+id) }
+			for v in x { push(out, v/long) }
+		}
+	}
+	return jt.list(map(out, v => jt.decimal(v)))
+}
+
+fn _of_one(g: Graph, kind, id: str, a: jt.Tree) -> jt.Tree? {
+	if !_is_number(a) {
+		let vector = len(a.items)>=2&&len(a.items)<=4&&is_vector(a, len(a.items))
+		return _wrong(g, id+(vector ? " incompatible vector operands" : " expects a finite scalar or vector"))
+	}
+	let x = _number(a)
+	if kind=="Sqrt"&&x<0.0 { return _wrong(g, id+" negative square root") }
+	let y = match kind {
+		"Sin" => math.sin(x)
+		"Cos" => math.cos(x)
+		"Abs" => abs(x)
+		"Negate" => -x
+		"Sqrt" => sqrt(x)
+		"Floor" => floor(x)
+		"Ceil" => math.ceil(x)
+		_ => min(max(x, 0.0), 1.0)
+	}
+	return _bounded(g, y, id)
+}
+
+// Two vectors of one width, or a vector times or by a number.
+fn _by_parts(g: Graph, kind, id: str, a, b: jt.Tree) -> jt.Tree? {
+	let width = len(a.items)
+	if width<2||width>4||!is_vector(a, width) { return _wrong(g, id+" expects a finite scalar or vector") }
+	let single = b.kind==jt.NUMBER&&(kind=="Multiply"||kind=="Divide")
+	if !single&&!is_vector(b, width) { return _wrong(g, id+" incompatible vector operands") }
+	let out: [jt.Tree] = []
+	for i in 0..width {
+		let x = _number(a.items[i])
+		let y = _number(single ? b : b.items[i])
+		if kind=="Divide"&&abs(y)<1e-12 { return _wrong(g, id+" division by zero") }
+		if !contains(["Add", "Subtract", "Multiply", "Divide"], kind) { return _wrong(g, id+" does not support vector inputs") }
+		let z = kind=="Add" ? x+y : kind=="Subtract" ? x-y : kind=="Multiply" ? x*y : x/y
+		if !bounded(z) { return _wrong(g, id+" result overflow") }
+		push(out, jt.decimal(z))
+	}
+	return jt.list(out)
+}
+
+fn _of_two(g: Graph, kind: str, p: jt.Tree, id: str, a, b: jt.Tree, depth: int, age: Age) -> jt.Tree? {
+	if kind=="Select" {
+		if a.kind!=jt.FLAG { return _wrong(g, "Select.a must be a bool") }
+		let c = _input(g, p, id, "c", depth, age)?
+		if !_same_type(b, c) { return _wrong(g, "Select branches have different types") }
+		return a.text!="" ? b : c
+	}
+	if !_is_number(a) { return _by_parts(g, kind, id, a, b) }
+	if !_is_number(b) { return _wrong(g, id+" expects numeric b") }
+	let x = _number(a)
+	let y = _number(b)
+	match kind {
+		"Greater" => return jt.flag(x>y)
+		"Less" => return jt.flag(x<y)
+		"Equal" => return jt.flag(x==y)
+		"Clamp" => {
+			let most = _input(g, p, id, "c", depth, age)??jt.nothing()
+			if !_is_number(most)||y>_number(most) { return _wrong(g, id+" Clamp requires min <= max") }
+			return _bounded(g, min(max(x, y), _number(most)), id)
+		}
+		"Lerp" => {
+			let t = _input(g, p, id, "t", depth, age)??jt.nothing()
+			if !_is_number(t) { return _wrong(g, id+" Lerp.t must be numeric") }
+			return _bounded(g, x+(y-x)*min(max(_number(t), 0.0), 1.0), id)
+		}
+		_ => {}
+	}
+	if kind=="Divide"&&abs(y)<1e-12 { return _wrong(g, id+" division by zero") }
+	let z = match kind {
+		"Add" => x+y
+		"Subtract" => x-y
+		"Multiply" => x*y
+		"Divide" => x/y
+		"Min" => min(x, y)
+		"Max" => max(x, y)
+		_ => math.pow(x, y)
+	}
+	return _bounded(g, z, id)
+}
+
+fn _chain(n: int) -> jt.Tree! {
+	let nodes = [jt.read("{\"id\":\"n0\",\"type\":\"AgeNormalized\"}")?]
+	for i in 1..n+1 { push(nodes, jt.read($"{{\"id\":\"n{i}\",\"type\":\"Add\",\"properties\":{{\"a\":{{\"$node\":\"n{i-1}\"}},\"b\":{{\"$node\":\"n{i-1}\"}}}}}}")?) }
+	return jt.list(nodes)
+}
+
+test "values that several others use are calculated once" {
+	let errors: [str] = []
+	let empty = jt.object([], [])
+	if let g = graph(_chain(19)?, empty, empty, common(jt.nothing(), errors)) {
+		assert sound(g)
+		if let c = resolved(g, jt.read("{\"$curve\":\"n19\",\"samples\":64}")?) {
+			assert len(c.items)==64&&c.items[63].items[1].text=="524288"&&_number(c.items[32].items[1])>0.0
+		} else { assert false }
+	} else { assert false }
+	if let g = graph(_chain(30)?, empty, empty, common(jt.nothing(), errors)) {
+		if let _c = resolved(g, jt.read("{\"$curve\":\"n30\",\"samples\":64}")?) { assert false }
+	}
+	assert contains(errors[len(errors)-1], "depth")
+}

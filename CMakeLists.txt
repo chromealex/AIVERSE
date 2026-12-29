@@ -736,6 +736,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME transmute_demo COMMAND nemi_transmute_demo_test)
     add_executable(nemi_transmute_document_test tests/libraries/transmute_document_test.cpp
         engine/data/Json.cpp engine/core/Fixed.cpp)
+    target_link_libraries(nemi_transmute_document_test PRIVATE nemi_fledge)
     target_include_directories(nemi_transmute_document_test PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME transmute_document COMMAND nemi_transmute_document_test)
 
@@ -2929,7 +2930,7 @@ add_library(nemi_plugins STATIC
     engine/services/ServicesLua.cpp
     engine/services/Social.cpp engine/services/Push.cpp engine/services/Links.cpp engine/services/Consent.cpp   # social / push / links / consent services
     # device telemetry (docs/device-telemetry.md): opt-in session/upload queue + platform vitals and crash capture
-    engine/services/Telemetry.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
+    engine/services/Telemetry.cpp engine/services/TelemetryReport.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
 set_property(SOURCE engine/services/Telemetry.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(nemi_plugins PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nemi_plugins PUBLIC nemi_lua nemi_engine nemi_fledge ${CMAKE_DL_LIBS})   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
@@ -3555,7 +3556,7 @@ if(NEMI_BUILD_TOOLS)
     add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp tools/nemibuild/Plugins.cpp)
     target_sources(nemibuild PRIVATE tools/nemibuild/TextureCompress.cpp)   # agent-unity-materials: ASTC packaging
     target_sources(nemibuild PRIVATE tools/nemibuild/Toolchains.cpp tools/nemibuild/ToolchainInstall.cpp)   # toolchains agent
-    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge)
+    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge nemi_build_fledge)
     set_property(SOURCE tools/nemibuild/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
     add_executable(assetpipe tools/assetpipe/main.cpp)
     target_link_libraries(assetpipe PRIVATE nemi_pack_writer)
@@ -3907,7 +3908,9 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_tests PRIVATE nemi_lua)
     target_link_libraries(nemi_tests PRIVATE nemi_plugins)     # native plugins bridge, store/ads services
     target_sources(nemi_tests PRIVATE tools/nemibuild/Toolchains.cpp)   # toolchain detection (fake HOME)
+    target_link_libraries(nemi_tests PRIVATE nemi_build_fledge)
     target_sources(nemi_tests PRIVATE tools/nemibuild/Plugins.cpp)   # plugin step: Info.plist / SKAdNetwork / Podfile (agent-sdk-plugins)
+    target_link_libraries(nemi_tests PRIVATE nemi_editor_fledge)
     if(TARGET nemi_modelconv)   # model conversion step of packs (models agent)
         target_link_libraries(nemi_tests PRIVATE nemi_modelconv)
         target_compile_definitions(nemi_tests PRIVATE NEMI_TEST_MODELCONV=1)
@@ -4242,7 +4245,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     endif()
     if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_ui_sprite_tests tests/ui_sprites.cpp engine/ui/UiPatch.cpp)
-        target_link_libraries(nemi_ui_sprite_tests PRIVATE nemi_ui_art nemi_rmlui nemi_fledge)
+        target_link_libraries(nemi_ui_sprite_tests PRIVATE nemi_ui_art nemi_rmlui nemi_editor_fledge nemi_fledge)
         add_test(NAME ui_sprites COMMAND nemi_ui_sprite_tests)
         if(TARGET nemimcp AND Python3_EXECUTABLE)
             if(TARGET nemi_ui_sprites)
@@ -4275,7 +4278,7 @@ if(TARGET nemi_editor_core)
     target_link_libraries(nemi_editor_core PRIVATE nemi_splat)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
-        apps/editor/core/GameWizardTutorial.cpp apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
+        apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
         apps/editor/core/WizardAgent.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_lua)
 endif()
@@ -6474,7 +6477,7 @@ if(NEMI_BUILD_STRATA)
     # Per-pass CPU reference selection, using existing Geometry.cpp projection.
     # Output is non-submitting source-local index ranges, not GPU commands.
     add_library(nemi_strata_view STATIC engine/render/StrataView.cpp)
-    target_link_libraries(nemi_strata_view PUBLIC nemi_strata_model_adapter nemi_models)
+    target_link_libraries(nemi_strata_view PUBLIC nemi_strata_model_adapter nemi_models PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     # Offline archive IO is independently linkable by native import/editor
     # tools without pulling the complete renderer or a gfx::Device.
@@ -6495,8 +6498,7 @@ if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_portable STATIC
         engine/render/StrataPortableRender.cpp
         engine/render/StrataDebugView.cpp
-        engine/render/StrataIndexResidency.cpp
-        engine/render/StrataIndexPages.cpp)
+        engine/render/StrataIndexResidency.cpp)
     target_link_libraries(nemi_strata_portable PUBLIC
         nemi_strata_view nemi_models nemi_strata_disk
         PRIVATE nemi_fledge)
@@ -6541,10 +6543,12 @@ if(NEMI_BUILD_STRATA)
             tests/render/strata_spatial_benchmark.cpp
             engine/render/StrataGpuScene.cpp engine/render/StrataGpuCulling.cpp
             engine/render/GlobalGeometryPool.cpp engine/render/Geometry.cpp
-            engine/render/StrataView.cpp engine/data/Json.cpp
+            engine/render/StrataView.cpp engine/render/StrataTree.cpp engine/data/Json.cpp
             engine/core/Fixed.cpp engine/core/FixedMath.cpp)
+        target_link_libraries(nemi_strata_spatial_benchmark PRIVATE nemi_fledge)
         target_include_directories(nemi_strata_spatial_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_strata_spatial_benchmark PRIVATE cxx_std_20)
+        target_link_libraries(nemi_strata_spatial_benchmark PRIVATE nemi_fledge)
         if(NEMI_PLATFORM STREQUAL "macos")
             enable_language(OBJCXX)
             target_sources(nemi_strata_spatial_benchmark PRIVATE

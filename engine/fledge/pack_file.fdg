@@ -2,6 +2,9 @@
 // engine/pack/Pack.h describes the bytes. The host reads and writes files, compresses and encrypts; nothing here trusts what
 // was read: what does not fit is refused with a reason.
 
+use amounts
+use globs
+
 const HEAD = 64
 const ENTRY = 40
 const CHUNK_HEAD = 32
@@ -77,36 +80,9 @@ fn plain_path(path: str) -> str {
 	return join(filter(split(replace(path, "\\", "/"), "/"), p => p!=""&&p!="."), "/")
 }
 
-// `*` is any text, `?` any byte.
-fn matches(pattern, text: str) -> bool {
-	var p = 0
-	var t = 0
-	var star = -1
-	var mark = 0
-	while t<len(text) {
-		let c = p<len(pattern) ? pattern[p] : -1
-		if c=='?'||c==text[t]&&c!='*' {
-			p++
-			t++
-		} else if c=='*' {
-			star = p
-			p++
-			mark = t
-		} else if star>=0 {
-			p = star+1
-			mark++
-			t = mark
-		} else {
-			return false
-		}
-	}
-	while p<len(pattern)&&pattern[p]=='*' { p++ }
-	return p==len(pattern)
-}
-
 fn _first_match(patterns: [str], path: str) -> int {
 	for i in 0..len(patterns) {
-		if matches(patterns[i], path) { return i }
+		if globs.matches(patterns[i], path) { return i }
 	}
 	return -1
 }
@@ -147,7 +123,7 @@ fn ignored(patterns: [str], path: str, folder: bool) -> bool {
 		let only_folders = ends_with(p, "/")
 		if only_folders&&!folder { continue }
 		let q = only_folders ? p[..len(p)-1] : p
-		if matches(q, contains(q, "/") ? path : name) { return true }
+		if globs.matches(q, contains(q, "/") ? path : name) { return true }
 	}
 	return false
 }
@@ -367,7 +343,7 @@ fn place(paths: [str], blobs: [PackBlob], must, wishes: [str], chunk_size, most_
 				return out
 			}
 			if size>chunk_size-CHUNK_HEAD {
-				push(out, $"{paths[r.first]} ({bytes_text(size)}) is larger than the chunk size: it gets a chunk of its own")
+				push(out, $"{paths[r.first]} ({amounts.bytes_text(size)}) is larger than the chunk size: it gets a chunk of its own")
 			}
 			chunks++
 			filled = 0
@@ -377,8 +353,8 @@ fn place(paths: [str], blobs: [PackBlob], must, wishes: [str], chunk_size, most_
 	}
 	if most_base!=0&&base>most_base {
 		sort_by(needed, (a, b) => _larger(blobs, paths, a, b))
-		let list = map(range(0, min(len(needed), 5)), i => $" {paths[needed[i].first]} ({bytes_text(_aligned(blobs[needed[i].blob].stored))})")
-		out[0] = $"split: the files that must ship with the build take {bytes_text(base)}, more than the limit {bytes_text(most_base)}; largest:"+
+		let list = map(range(0, min(len(needed), 5)), i => $" {paths[needed[i].first]} ({amounts.bytes_text(_aligned(blobs[needed[i].blob].stored))})")
+		out[0] = $"split: the files that must ship with the build take {amounts.bytes_text(base)}, more than the limit {amounts.bytes_text(most_base)}; largest:"+
 			join(list, "")
 		return out
 	}
@@ -489,27 +465,6 @@ fn head(h: PackHead) -> [u8] {
 
 // For people
 
-// `n`/`unit` with `digits` places after the point, halves to the even one.
-fn _ratio(n, unit: long, digits: int) -> str {
-	let tens: long = digits==1 ? 10 : 100
-	let whole = n/unit
-	let rest = n%unit*tens
-	var part = rest/unit
-	let left = rest%unit*2
-	if left>unit||left==unit&&part%2!=0 { part++ }
-	let shown = whole+part/tens
-	let small = part%tens
-	return $"{shown}.{digits==2&&small<10 ? "0" : ""}{small}"
-}
-
-// 1.2 MB, 340.0 KB, 12 B
-fn bytes_text(n: long) -> str {
-	if n>=1<<30 { return _ratio(n, 1<<30, 2)+" GB" }
-	if n>=1<<20 { return _ratio(n, 1<<20, 1)+" MB" }
-	if n>=1024 { return _ratio(n, 1024, 1)+" KB" }
-	return $"{n} B"
-}
-
 struct _Folder {
 	name: str
 	raw: long
@@ -525,9 +480,9 @@ fn report(paths: [str], entries: [PackEntry], copies: [u8], packed: long, top: i
 		split_pack = split_pack||e.chunk!=0
 	}
 	let twins = count(copies, c => c!=0)
-	let part = raw>0 ? _ratio(packed*100, raw, 1) : "100.0"
+	let part = raw>0 ? amounts.ratio(packed*100, raw, 1) : "100.0"
 	let target = split_pack ? "базовый пак" : "пак"
-	var out = $"файлов: {len(paths)}, исходный размер {bytes_text(raw)} -> {target} {bytes_text(packed)} ({part}%)"
+	var out = $"файлов: {len(paths)}, исходный размер {amounts.bytes_text(raw)} -> {target} {amounts.bytes_text(packed)} ({part}%)"
 	if twins>0 { out += $", дубликатов: {twins}" }
 	out += "\n"
 	let folders: [_Folder] = []
@@ -549,14 +504,14 @@ fn report(paths: [str], entries: [PackEntry], copies: [u8], packed: long, top: i
 	if len(folders)>1 {
 		sort_by(folders, (a, b) => a.stored!=b.stored ? a.stored>b.stored : a.name<b.name)
 		out += "по папкам (в паке):\n"
-		for f in folders { out += $"  {bytes_text(f.stored)}\t{f.name}  (исходно {bytes_text(f.raw)})\n" }
+		for f in folders { out += $"  {amounts.bytes_text(f.stored)}\t{f.name}  (исходно {amounts.bytes_text(f.raw)})\n" }
 	}
 	sort_by(big, i => -entries[i].stored)
 	if top>0&&len(big)>0 {
 		out += "самые большие файлы (в паке):\n"
 		for i in 0..min(len(big), top) {
 			let e = entries[big[i]]
-			out += $"  {bytes_text(e.stored)}\t{paths[big[i]]}{e.codec==STORED ? "  [без сжатия]" : ""}\n"
+			out += $"  {amounts.bytes_text(e.stored)}\t{paths[big[i]]}{e.codec==STORED ? "  [без сжатия]" : ""}\n"
 		}
 	}
 	return out

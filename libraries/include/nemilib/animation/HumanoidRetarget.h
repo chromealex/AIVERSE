@@ -20,9 +20,6 @@ enum class HumanoidBone : uint8_t {
     RightUpperLeg,RightLowerLeg,RightFoot,RightToes,Count
 };
 constexpr size_t kHumanoidBoneCount=size_t(HumanoidBone::Count);
-inline render::quat inverseUnit(render::quat q) {
-    q=render::qnormalize(q);return {-q.x,-q.y,-q.z,q.w};
-}
 struct HumanoidAvatar {
     const render::Model* model=nullptr;
     std::array<int,kHumanoidBoneCount> nodes{};
@@ -52,7 +49,6 @@ struct HumanoidAvatar {
         }
         if(a.node(HumanoidBone::Hips)<0 || a.node(HumanoidBone::Head)<0)
             throw std::invalid_argument("avatar: hips and head are required");
-        a.bindWorld.resize(m.nodes.size());
         std::vector<uint8_t> seen(m.nodes.size(),0);
         for(int i:m.order) {
             if(i<0 || size_t(i)>=m.nodes.size() || seen[size_t(i)])
@@ -61,9 +57,9 @@ struct HumanoidAvatar {
             if(p>=0 && (size_t(p)>=m.nodes.size() || !seen[size_t(p)]))
                 throw std::invalid_argument("avatar: parents must precede children");
             seen[size_t(i)]=1;
-            a.bindWorld[size_t(i)]=render::qnormalize(
-                (p>=0?a.bindWorld[size_t(p)]:render::quat{})*m.nodes[size_t(i)].r);
         }
+        render::Pose rest;render::bindPose(m,rest);
+        a.bindWorld=fledge::figureTurns(m,rest);
         return a;
     }
     int node(HumanoidBone role) const {return nodes[size_t(role)];}
@@ -80,6 +76,10 @@ public:
         for(size_t i=0;i<kHumanoidBoneCount;++i)
             if(r.src_.nodes[i]>=0 && r.dst_.nodes[i]>=0)
                 r.pairs_.push_back({r.src_.nodes[i],r.dst_.nodes[i],HumanoidBone(i)});
+        for(const auto& n:r.src_.model->nodes)r.sourceParents_.push_back(n.parent);
+        for(const auto& n:r.dst_.model->nodes)r.targetParents_.push_back(n.parent);
+        r.sourceForTarget_.assign(r.dst_.model->nodes.size(),-1);
+        for(const auto& pair:r.pairs_)r.sourceForTarget_[size_t(pair.target)]=pair.source;
         // Avatar height scaling: hips to left/right foot in bind pose.
         auto legLength=[](const HumanoidAvatar& a)->float{
             render::Pose bind;render::bindPose(*a.model,bind);
@@ -109,33 +109,11 @@ public:
         const auto& sm=*src_.model;const auto& dm=*dst_.model;
         if(source.size()!=sm.nodes.size())
             throw std::invalid_argument("humanoid retarget: wrong source pose");
-        std::vector<render::quat> srcWorld(sm.nodes.size());
-        for(int i:sm.order) {
-            const int p=sm.nodes[size_t(i)].parent;
-            srcWorld[size_t(i)]=render::qnormalize(
-                (p>=0?srcWorld[size_t(p)]:render::quat{})*source[size_t(i)].r);
-        }
         render::bindPose(dm,destination);
-        // Target bone indices are unique; compute global rotations in
-        // topological order so child locals compensate retargeted parents.
-        std::vector<int> sourceForTarget(dm.nodes.size(),-1);
-        for(const auto& pair:pairs_) sourceForTarget[size_t(pair.target)]=pair.source;
-        std::vector<render::quat> dstWorld(dm.nodes.size());
-        for(int i:dm.order) {
-            const int parent=dm.nodes[size_t(i)].parent;
-            const auto parentR=parent>=0?dstWorld[size_t(parent)]:render::quat{};
-            if(const int s=sourceForTarget[size_t(i)];s>=0) {
-                // Convert source local bind-relative rotation into destination
-                // model-space bind orientation, then remove the new parent.
-                const auto relative=inverseUnit(src_.bindWorld[size_t(s)])*
-                    srcWorld[size_t(s)];
-                const auto desired=render::qnormalize(
-                    dst_.bindWorld[size_t(i)]*relative);
-                destination[size_t(i)].r=render::qnormalize(
-                    inverseUnit(parentR)*desired);
-            }
-            dstWorld[size_t(i)]=render::qnormalize(parentR*destination[size_t(i)].r);
-        }
+        // Turns in the space of the model, so that children make up for what
+        // their parents were given: engine/fledge/figure_map.fdg.
+        fledge::actFigure({src_.bindWorld,sourceParents_,sm.order},{dst_.bindWorld,targetParents_,dm.order},
+            sourceForTarget_,source,destination);
         for(const auto& pair:pairs_) {
             const bool root=pair.role==HumanoidBone::Root;
             const bool hips=pair.role==HumanoidBone::Hips;
@@ -175,6 +153,7 @@ private:
     struct Pair {int source,target;HumanoidBone role;};
     HumanoidAvatar src_,dst_;
     std::vector<Pair> pairs_;
+    std::vector<int> sourceParents_,targetParents_,sourceForTarget_;
     float heightScale_=1.f;
 };
 } // namespace nemi::lib::animation

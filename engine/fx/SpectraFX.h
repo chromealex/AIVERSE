@@ -6,7 +6,6 @@
 // and production GPU parity remain future work.
 #pragma once
 #include "VfxGraphAssets.h"
-#include "SpectraModuleSchema.h"
 #include "SpectraAuthoring.h"
 #include "SpectraFunctionAssets.h"
 #include "SpectraSdfBinary.h"

@@ -101,10 +101,10 @@ int main(int argc, char** argv) {
                 const auto& n = graph->nodes()[i];
                 if (!n.controller) continue;
                 const auto* pl = inst.controller(n.id);
-                for (size_t l = 0; l < n.controller->layers().size(); ++l) {
+                for (size_t l = 0; l < n.controller->layerNames().size(); ++l) {
                     Json lj = Json::object();
                     lj.set("node", Json::string(n.id));
-                    lj.set("layer", Json::string(n.controller->layers()[l].name));
+                    lj.set("layer", Json::string(n.controller->layerNames()[l]));
                     lj.set("state", Json::string(pl->state(l)));
                     lj.set("time", Json::number(double(pl->normalizedTime(l)), 4));
                     lj.set("transition", Json::number(double(pl->transition(l)), 3));

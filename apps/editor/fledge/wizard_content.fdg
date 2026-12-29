@@ -1,0 +1,433 @@
+// What the game wizard does with a folder of pictures, models, sounds and fonts: where each file goes and what it becomes, by its
+// name, kind and size. The editor lists the files and copies them.
+
+use game_data as data
+use wizard_kit as kit
+use math
+
+const _PICTURE = 0
+const _MODEL = 1
+const _PART = 2 // of a model
+const _SOUND = 3
+const _FONT = 4
+const _TEXT = 5
+const _OTHER = 6
+
+const _LONG_SOUND = 1228800 // bytes; a longer one is music
+
+struct _File { path, dir, stem, ending: str, kind: int, words: [str], size, w, h: long, full: str }
+
+fn _kind(ending: str) -> int {
+	return match lower(ending) {
+		".png"|".jpg"|".jpeg"|".tga"|".bmp" => _PICTURE
+		".glb"|".gltf"|".obj"|".fbx" => _MODEL
+		".bin"|".mtl" => _PART
+		".wav"|".ogg"|".mp3"|".flac" => _SOUND
+		".ttf"|".otf" => _FONT
+		".md"|".txt" => _TEXT
+		_ => _OTHER
+	}
+}
+
+// The place of the last of these letters, or -1.
+fn _last(s: str, letter: int) -> int {
+	var i = len(s)-1
+	while i>=0&&s[i]!=letter { i-- }
+	return i
+}
+
+fn _file(x: data.Node) -> _File {
+	let path = data.text_in(x, "path", "")
+	let slash = _last(path, '/')
+	let name = path[slash+1..]
+	let dot = _last(name, '.')
+	let cut = dot>0 ? dot : len(name)
+	return _File {
+		path: path, dir: path[..max(slash, 0)], stem: name[..cut], ending: name[cut..], kind: _kind(name[cut..]), words: kit.words(path)
+		size: kit.whole_in(x, "size", 0), w: kit.whole_in(x, "w", 0), h: kit.whole_in(x, "h", 0), full: data.text_in(x, "full", "")
+	}
+}
+
+fn _starts(words, starts: [str]) -> bool {
+	for w in words {
+		for s in starts {
+			if starts_with(w, s) { return true }
+		}
+	}
+	return false
+}
+
+// A name that every platform takes: small Latin letters, digits, - and _.
+fn _plain_name(f: _File) -> str {
+	let out: [u8] = []
+	for c in f.stem {
+		if c>='A'&&c<='Z' {
+			push(out, c+32)
+		} else if c>='a'&&c<='z'||c>='0'&&c<='9'||c=='-'||c=='_' {
+			push(out, c)
+		} else if len(out)>0&&out[len(out)-1]!='_' {
+			push(out, '_')
+		}
+	}
+	return (len(out)>0 ? str(out) : $"file{kit.hash(f.full)%100000}")+lower(f.ending)
+}
+
+struct _Import {
+	g: kit.Game
+	copies, assigned: data.Node
+	lists: {str: [str]} // the new files: images models music sounds
+	key_art, icon, menu_art: str
+	key_points, icon_points: long
+}
+
+// Copies a file into a folder of the game and gives its new place.
+fn _copy(to: _Import, f: _File, place: str) -> str {
+	push(to.copies.items, kit.list([f.path, place]))
+	return place
+}
+
+fn _assign(to: _Import, file, place, why: str) {
+	let x = kit.pair("file", data.text_of(file))
+	data.put(x, "to", data.text_of(place))
+	data.put(x, "why", data.text_of(why))
+	push(to.assigned.items, x)
+}
+
+// The type that the name of a file means ("knight_red.glb": the one that is called "Knight"), or -1.
+fn _meant(g: kit.Game, stem: str) -> int {
+	let words = kit.words(stem)
+	var best = -1
+	var most = 0
+	for i in 0..len(g.types) {
+		let t = g.types[i]
+		var points = 0
+		for name in [t.id, t.name, kit.type_name(g, t.id, "ru"), kit.type_name(g, t.id, "en")] {
+			for word in kit.words(name) {
+				if len(word)<3 { continue }
+				for w in words {
+					if w==word {
+						points = 10
+					} else if len(w)>=4&&len(word)>=4&&starts_with(w, word[..4]) {
+						points = max(points, 6)
+					}
+				}
+			}
+		}
+		if points>most {
+			most = points
+			best = i
+		}
+	}
+	return best
+}
+
+fn _rule_of(g: kit.Game, id: str) -> data.Node {
+	return data.member(data.member(g.rules, "types"), id)
+}
+
+fn _model(to: _Import, f: _File, place: str) {
+	let g = to.g
+	push(to.lists["models"], place)
+	let at = _meant(g, f.stem)
+	let rule = at<0 ? data.new_object() : _rule_of(g, g.types[at].id)
+	if at<0||data.has_name(data.member(rule, "view"), "model") {
+		_assign(to, f.path, place, "модель скопирована (юнит по имени не найден — назначьте в Инспекторе)")
+		return
+	}
+	let t = g.types[at]
+	if data.member(rule, "view").kind!=data.OBJECT { data.put(rule, "view", data.new_object()) }
+	let view = data.member(rule, "view")
+	let foot = kit.items(data.member(rule, "structure"), "footprint")
+	let wide = t.can.structure ? (len(foot)>0 ? max(kit.whole(foot[0], 2), 1) : 2) : 1
+	data.put(view, "model", data.text_of(place))
+	data.put(view, "height", kit.count(max(wide*8/10, 1)))
+	kit.set_rule(g, "types", data.member(g.rules, "types"))
+	_assign(to, f.path, $"types.{t.id}.view.model", $"имя файла совпало с юнитом «{kit.type_name(g, t.id, g.lang)}»")
+}
+
+fn _picture(to: _Import, f: _File) -> ! {
+	let g = to.g
+	let place = _copy(to, f, "content/art/"+(f.dir=="" ? "" : f.dir+"/")+_plain_name(f))
+	push(to.lists["images"], place)
+	let like_icon = _starts(f.words, ["icon", "logo", "app", "иконк", "лого", "эмблем", "emblem"])
+	let like_key = _starts(f.words, [
+		"splash", "key", "cover", "background", "bg", "menu", "title", "poster", "wallpaper", "фон", "заставк", "обложк", "постер", "меню",
+		"art"
+	])
+	let flat = len(filter(data.member(g.rules, "types").items, x => data.has_name(x, "sprite")))>0
+	if flat&&!like_icon&&!like_key { // a sprite with the name of a type: one frame, the whole picture
+		let at = _meant(g, f.stem)
+		if at>=0&&!data.has_name(_rule_of(g, g.types[at].id), "sprite") {
+			let id = g.types[at].id
+			data.put(_rule_of(g, id), "sprite", kit.doc("{'sheet':'$0','frame':['$1','$2']}", [
+				data.text_of(place), kit.count(f.w), kit.count(f.h)
+				])?)
+			kit.set_rule(g, "types", data.member(g.rules, "types"))
+			_assign(to, f.path, $"types.{id}.sprite", "спрайт по имени юнита")
+			return
+		}
+	}
+	let area = min(f.w*f.h/1000, 100000)
+	let square = f.w>0&&f.h>0 ? 100-abs(f.w-f.h)*100/max(f.w, f.h) : 0
+	let key = (like_key ? 4000 : 0)+area+(f.w>f.h ? 500 : 0)-(like_icon ? 3000 : 0)
+	let icon = (like_icon ? 4000 : 0)+square*10+min(area, 2000)-(f.w<256 ? 3000 : 0)
+	if f.w>0&&(to.key_art==""||key>to.key_points) {
+		to.key_points = key
+		to.key_art = place
+	}
+	if f.w>0&&(to.icon==""||icon>to.icon_points) {
+		to.icon_points = icon
+		to.icon = place
+	}
+	if like_key&&_starts(f.words, ["menu", "меню", "background", "bg", "фон"]) { to.menu_art = place }
+	return
+}
+
+fn _dirs_of_models(files: [_File]) -> [str] {
+	return map(filter(files, f => f.kind==_MODEL), f => f.dir)
+}
+
+// Counts the files of the folder and names the pictures whose sizes `import` has to know.
+fn look(g: kit.Game) {
+	let files = map(kit.items(g.given, "files"), x => _file(x))
+	let n = [0, 0, 0, 0, 0, 0, 0]
+	for f in files { n[f.kind]++ }
+	kit.did(g, $"контент: картинок {n[_PICTURE]}, моделей {n[_MODEL]}, звуков {n[_SOUND]}, шрифтов {n[_FONT]}, текстов {n[_TEXT]}")
+	if n[_OTHER]>0 {
+		kit.warn(g, $"{n[_OTHER]} файлов неизвестного типа пропущено (поддерживаются png/jpg/tga, glb/gltf/obj/fbx, wav/ogg/mp3/flac, ttf/otf, md/txt)")
+	}
+	let dirs = _dirs_of_models(files)
+	data.put(g.answer, "pictures", kit.list(map(filter(files, f => f.kind==_PICTURE&&!contains(dirs, f.dir)), f => f.path)))
+}
+
+// `files`: those of the folder in order: path in it and whole one, size, w and h of a picture that can be read, `lost` when it could
+// not be copied. The answer says what to copy where.
+fn import(g: kit.Game) -> ! {
+	let files = map(filter(kit.items(g.given, "files"), x => !kit.is_true(x, "lost")), x => _file(x))
+	let to = _Import {
+		g: g, copies: data.new_list(), assigned: data.new_list(), lists: {"images": [], "models": [], "music": [], "sounds": []}
+		key_art: "", icon: "", menu_art: "", key_points: 0, icon_points: 0
+	}
+	let dirs = _dirs_of_models(files) // what lies next to a model goes with it, so its links stay good
+	var title = ""
+	for f in files {
+		if f.kind==_MODEL||(f.kind==_PART||f.kind==_PICTURE)&&contains(dirs, f.dir) {
+			let place = _copy(to, f, "content/models/"+f.path)
+			if f.kind==_MODEL { _model(to, f, place) }
+		} else if f.kind==_PICTURE {
+			_picture(to, f)?
+		} else if f.kind==_SOUND {
+			let is_music = f.size>_LONG_SOUND||_starts(f.words, [
+				"music", "theme", "ost", "soundtrack", "track", "song", "loop", "музык", "тем", "саундтрек"
+			])
+			push(to.lists[is_music ? "music" : "sounds"], _copy(to, f, (is_music ? "content/audio/music/" : "content/audio/sfx/")+_plain_name(f)))
+		} else if f.kind==_FONT {
+			_copy(to, f, "content/fonts/"+_plain_name(f))
+			if title==""&&f.ending!=".otf" { // the first TrueType font is that of titles
+				title = f.path
+				_copy(to, f, "fonts/title.ttf")
+				data.put(g.files, "fonts/SOURCE.txt",
+					data.text_of($"fonts/title.ttf: {f.path} from the game's content folder (the game wizard). Check its license before release.\n"))
+				_assign(to, f.path, "fonts/title.ttf", "шрифт заголовков")
+			}
+		} else if f.kind==_TEXT {
+			_assign(to, f.path, _copy(to, f, "docs/"+_plain_name(f)), "текст (прочитан как идея / ГДД)")
+		}
+	}
+	if to.key_art!="" { _assign(to, to.key_art, "заставка и меню", "главный арт (по имени и размеру)") }
+	if to.icon!="" { _assign(to, to.icon, "иконка", "самая квадратная / с «icon», «logo» в имени") }
+	let count = map(["images", "models", "music", "sounds"], x => len(to.lists[x]))
+	kit.did(g, $"перенесено: картинок {count[0]}, моделей {count[1]}, музыки {count[2]}, звуков {count[3]}")
+	data.put(g.answer, "copies", to.copies)
+	data.put(g.answer, "assigned", to.assigned)
+	data.put(g.answer, "art", kit.doc("{'key':'$0','icon':'$1','menu':'$2'}", [
+		data.text_of(to.key_art), data.text_of(to.icon), data.text_of(to.menu_art)
+		])?)
+	_audio(to)?
+}
+
+// ---- music and sounds
+
+struct _Meaning { name: str, starts: [str] }
+
+fn _of(words: [str], all: [_Meaning], otherwise: str) -> str {
+	for x in all {
+		if _starts(words, x.starts) { return x.name }
+	}
+	return otherwise
+}
+
+fn _stem(place: str) -> str {
+	let name = place[_last(place, '/')+1..]
+	let dot = _last(name, '.')
+	return dot>0 ? name[..dot] : name
+}
+
+fn _object_in(at: data.Node, name: str) -> data.Node {
+	if !data.has_name(at, name) { data.put(at, name, data.new_object()) }
+	return data.member(at, name)
+}
+
+// Music goes into playlists by its name and else plays in matches. A sound with the name of an event is played at it.
+fn _audio(to: _Import) -> ! {
+	let g = to.g
+	if len(to.lists["music"])==0&&len(to.lists["sounds"])==0 { return }
+	let old = data.member(g.given, "audio")
+	let audio = old.kind==data.OBJECT ? old : data.new_object()
+	let when = [
+		_Meaning { name: "menu", starts: ["menu", "main", "title", "theme", "меню", "главн"] },
+		_Meaning { name: "battle", starts: ["battle", "fight", "combat", "war", "action", "бой", "битв", "сраж"] },
+		_Meaning { name: "victory", starts: ["victory", "win", "triumph", "побед"] },
+		_Meaning { name: "defeat", starts: ["defeat", "lose", "loss", "gameover", "пораж", "проигр"] }
+	]
+	let lists: {str: [str]} = {"battle": [], "defeat": [], "match": [], "menu": [], "victory": []}
+	for place in to.lists["music"] { push(lists[_of(kit.words(_stem(place)), when, "match")], place) }
+	if len(lists["menu"])==0&&len(lists["match"])>0 { push(lists["menu"], lists["match"][0]) }
+	let music = _object_in(audio, "music")
+	for name in ["battle", "defeat", "match", "menu", "victory"] {
+		let n = len(lists[name])
+		if n==0 { continue }
+		let one = kit.pair("files", kit.list(lists[name]))
+		data.put(one, "loop", kit.truth(name!="victory"&&name!="defeat"))
+		if n>1 { data.put(one, "shuffle", kit.truth(true)) }
+		data.put(music, name, one)
+		kit.did(g, $"музыка «{name}»: {n} трек(ов)")
+	}
+	let what = [
+		_Meaning { name: "click", starts: ["click", "button", "tap", "ui", "клик", "кнопк"] },
+		_Meaning { name: "select", starts: ["select", "выбор", "выдел"] },
+		_Meaning { name: "move", starts: ["move", "order", "go", "ack", "yes", "приказ", "идём", "иду"] },
+		_Meaning { name: "died", starts: ["death", "die", "dead", "explo", "boom", "смерт", "взрыв"] },
+		_Meaning { name: "underAttack", starts: ["attack", "alarm", "alert", "тревог", "атак"] },
+		_Meaning { name: "victory", starts: ["victory", "win", "побед"] },
+		_Meaning { name: "defeat", starts: ["defeat", "lose", "пораж"] },
+		_Meaning { name: "built", starts: ["build", "construct", "постро", "стро"] }
+	]
+	let sounds = _object_in(audio, "sounds")
+	let events = _object_in(audio, "events")
+	for place in to.lists["sounds"] {
+		let id = "wiz_"+_stem(place)
+		let words = kit.words(_stem(place))
+		let event = _of(words, what, "")
+		let sound = kit.pair("file", data.text_of(place))
+		if event=="click"||event=="select" { data.put(sound, "bus", data.text_of("ui")) }
+		data.put(sounds, id, sound)
+		if event!=""&&!data.has_name(events, event) {
+			data.put(events, event, data.text_of(id))
+			_assign(to, place, "audio.json events."+event, "звук по имени файла")
+		}
+		if _starts(words, ["coin", "buy", "purchase", "монет", "покуп"]) { // the screen of upgrades plays it
+			data.put(sounds, "wiz_buy", kit.doc("{'file':'$0','bus':'ui'}", [data.text_of(place)])?)
+		}
+	}
+	data.put(g.files, "audio.json", audio)
+}
+
+// ---- the icon, the first screen and colours
+
+fn _hex(r, g, b: int) -> str {
+	var out = "#"
+	for x in [r, g, b] {
+		let v = math.clamp(x, 0, 255)
+		for d in [v/16, v%16] { out += "0123456789abcdef"[d..d+1] }
+	}
+	return out
+}
+
+// The request for branding_set. `icon`: the picture that was made for it, `edge`: the colour at the edges of the key art.
+fn branding(g: kit.Game) -> ! {
+	let art = data.member(g.given, "art")
+	let key = data.text_in(art, "key", "")
+	let icon = data.text_in(g.given, "icon", "")
+	if key==""&&data.text_in(art, "icon", "")=="" { // without art the engine draws neutral ones: those of the template have its logos
+		data.put(g.answer, "branding", kit.doc("{'icons':null,'splash':{'background':'#0d1117','minSeconds':1}}", [])?)
+		return
+	}
+	let edge = kit.items(g.given, "edge")
+	let back = len(edge)==3 ? _hex(int(kit.whole(edge[0], 0)), int(kit.whole(edge[1], 0)), int(kit.whole(edge[2], 0))) : "#101418"
+	let out = data.new_object()
+	if icon!="" { data.put(out, "icons", kit.doc("{'default':'$0','background':'$1'}", [data.text_of(icon), data.text_of(back)])?) }
+	let splash = kit.pair("background", data.text_of(back))
+	if key!="" {
+		data.put(splash, "image", data.text_of(key))
+		data.put(splash, "fit", data.text_of("cover"))
+	}
+	if icon!=""&&icon!=key {
+		data.put(splash, "logos", kit.doc("[{'image':'$0','start':0,'duration':2.2,'scale':0.3,'animation':{'fadeIn':0.4,'fadeOut':0.4}}]", [
+			data.text_of(icon)
+			])?)
+	}
+	data.put(splash, "minSeconds", kit.doc("2.5", [])?)
+	data.put(splash, "skippable", kit.truth(true))
+	data.put(out, "splash", splash)
+	data.put(g.answer, "branding", out)
+}
+
+struct _Colors { weight, r, g, b: f64 }
+
+fn _shade(c: _Colors, by: f64) -> str {
+	return _hex(int(c.r/c.weight*by*255.0), int(c.g/c.weight*by*255.0), int(c.b/c.weight*by*255.0))
+}
+
+// Colours for the screens from a small copy of the key art, four bytes for each pixel: the accent is its most common strong colour,
+// panels are its dark parts. A document {accent, css, backdrop}, the last with `menu` behind the screens; empty without such colours.
+fn skin(px: [u8], key_art, menu: str) -> str {
+	let part: f32 = 255.0
+	let dull: f32 = 0.25
+	let dim: f32 = 0.4
+	let black: f32 = 0.35
+	let hues: [_Colors] = []
+	for 12 { push(hues, _Colors { weight: 0.0, r: 0.0, g: 0.0, b: 0.0 }) }
+	let dark = _Colors { weight: 0.0, r: 0.0, g: 0.0, b: 0.0 }
+	for i in 0..len(px)/4 {
+		let r = f32(px[i*4])/part
+		let g = f32(px[i*4+1])/part
+		let b = f32(px[i*4+2])/part
+		let most = max(max(r, g), b)
+		let d = most-min(min(r, g), b)
+		if most<black { _count_in(dark, 1.0, r, g, b) }
+		if d<dull||most<dim { continue }
+		var hue = most==r ? (g-b)/d : most==g ? (b-r)/d+2.0 : (r-g)/d+4.0
+		if hue<0.0 { hue += 6.0 }
+		_count_in(hues[math.clamp(int(hue*2.0), 0, 11)], f64(d*d*most*most), r, g, b) // strong colours count more than large dull parts
+	}
+	var best = 0
+	for i in 1..12 {
+		if hues[i].weight>hues[best].weight { best = i }
+	}
+	let c = hues[best]
+	if c.weight<=0.0 { return "" }
+	let most = max(max(c.r/c.weight, c.g/c.weight), c.b/c.weight)
+	let bright = _Colors { weight: 1.0, r: c.r/c.weight, g: c.g/c.weight, b: c.b/c.weight }
+	if most<0.75 { // to be read on dark panels
+		bright.r *= 0.85/most
+		bright.g *= 0.85/most
+		bright.b *= 0.85/most
+	}
+	let accent = _shade(bright, 1.0)
+	let panel = dark.weight>0.0 ? _shade(dark, 0.8)+"e8" : "#141820e8"
+	let back = dark.weight>0.0 ? _shade(dark, 0.6)+"b8" : "#0c0f14b8"
+	let css = $@"
+/* game wizard: colours from the key art ({key_art}); edit or delete freely */
+h1, .screen-title {{ color: {accent}; }}
+.panel {{ background-color: {panel}; border-color: {accent}; }}
+button.primary {{ border-color: {accent}; }}
+button:hover {{ border-color: {accent}; }}
+.progress-fill, progress fill {{ background-color: {accent}; }}
+.badge {{ border-color: {accent}; }}
+"
+	let backdrop = $@".screen {{ decorator: none; background-color: {back}; }}
+#menu-bg {{ decorator: image({menu} cover); }}
+"
+	let out = kit.pair("accent", data.text_of(accent))
+	data.put(out, "css", data.text_of(css))
+	data.put(out, "backdrop", data.text_of(backdrop))
+	return data.write(out)
+}
+
+fn _count_in(c: _Colors, weight: f64, r, g, b: f32) {
+	c.weight += weight
+	c.r += f64(r)*weight
+	c.g += f64(g)*weight
+	c.b += f64(b)*weight
+}

@@ -67,7 +67,7 @@
     "tests/build/build-size/msl_gate.cpp",
     "tests/build/build-size/run.sh",
     "tests/build/build-size/settings.cpp",
-    "tools/nemibuild/BuildSize.h",
+    "apps/editor/fledge/BuildSettings.h",
     "tools/nemibuild/main.cpp"
   ],
   "traits": {
@@ -95,7 +95,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "CMake options NEMI_RELEASE_SIZE / NEMI_STRIP_FOREIGN_SHADERS, macro NEMI_MSL_SOURCE_KEPT, tools/nemibuild/BuildSize.h (releaseSizeOn, androidAbis, androidAbiFilters).",
+      "note": "CMake options NEMI_RELEASE_SIZE / NEMI_STRIP_FOREIGN_SHADERS, macro NEMI_MSL_SOURCE_KEPT, apps/editor/fledge/BuildSettings.h (smallBuild, androidAbiFilters).",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md"
       ]

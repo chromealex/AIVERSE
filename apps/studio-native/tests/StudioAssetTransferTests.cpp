@@ -117,10 +117,14 @@ int main(){
             const auto incoming=studioTraverseAssetDependencies(edges,"D",false,true,16);
             NEMI_TEST_CHECK(incoming.size()==6);
             const StudioAssetReference ref{"content/Pack/model.gltf","glTF resource","/images/0/uri","content/Pack/tex.png","",false,"tex.png"};
-            NEMI_TEST_CHECK(studioGltfRelocationSafe(ref,{{"content/Pack","content/Renamed",true}}));
-            NEMI_TEST_CHECK(studioGltfRelocationSafe(ref,{{"content/Pack/model.gltf","content/Pack/renamed.gltf",false}}));
-            NEMI_TEST_CHECK(!studioGltfRelocationSafe(ref,{{"content/Pack/tex.png","content/Pack/renamed.png",false}}));
-            NEMI_TEST_CHECK(!studioGltfRelocationSafe(ref,{{"content/Pack/model.gltf","content/Else/model.gltf",false}}));
+            const auto stays=[&](const StudioReferenceRelocation& move){
+                const StudioReferenceRelocation moves[]={move};
+                return nemi::fledge::linksStay(studioAssetLinks({ref}),moves)[0]!=0;
+            };
+            NEMI_TEST_CHECK(stays({"content/Pack","content/Renamed",true}));
+            NEMI_TEST_CHECK(stays({"content/Pack/model.gltf","content/Pack/renamed.gltf",false}));
+            NEMI_TEST_CHECK(!stays({"content/Pack/tex.png","content/Pack/renamed.png",false}));
+            NEMI_TEST_CHECK(!stays({"content/Pack/model.gltf","content/Else/model.gltf",false}));
             fs::create_directories(project/"content"/"Pack");
             write(project/"content"/"Pack"/"model.gltf",R"({"images":[{"uri":"tex.png"}]})");
             write(project/"content"/"Pack"/"tex.png","texture");db.rebuild();

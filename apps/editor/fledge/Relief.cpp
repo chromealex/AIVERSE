@@ -5,7 +5,7 @@ namespace nemi::fledge {
 using namespace detail;
 
 Touched sculptCorners(std::span<int16_t> corners, int w, int h, Brush brush, const Dab& dab) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     const auto made = nemi_editor_fdg_relief_sculpt(items(corners), w, h, int32_t(brush), value(dab));
     return {made.x0, made.y0, made.x1, made.y1};
 }
@@ -21,24 +21,24 @@ std::vector<int16_t> heightsOf(std::span<const uint16_t> px, int fromW, int from
 }
 
 void followCorners(const Globe& globe, std::span<const int16_t> before) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     nemi_editor_fdg_globe_follow(globe.cells, globe.scale, items(globe.fine), items(globe.corners), items(before));
 }
 
 int sculptGlobe(const Globe& globe, std::span<const float> ways, std::span<const int32_t> first, Brush brush, const GlobeSpot& spot) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return nemi_editor_fdg_globe_sculpt(globe.cells, globe.scale, items(globe.fine), items(globe.corners), items(ways), items(first),
                                         int32_t(brush), value(spot));
 }
 
 int sculptPlanet(std::span<int16_t> corners, int cells, std::span<const float> ways, std::span<const int32_t> first, Brush brush,
                  const GlobeSpot& spot) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return nemi_editor_fdg_planet_sculpt(items(corners), cells, items(ways), items(first), int32_t(brush), value(spot));
 }
 
 Way faceWay(int face, float a, float b, int cells) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     const auto way = nemi_editor_fdg_planet_way(face, a, b, cells);
     return {way.x, way.y, way.z};
 }

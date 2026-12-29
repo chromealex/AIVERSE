@@ -9,6 +9,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 | Documents of a match that view scripts open | `engine/fledge/scripts/documents.fdg`, host `engine/ui/MatchDocuments.cpp` | `engine/assets/ui/lib/scriptui.lua`, its bridge in `ClientScriptUi.cpp` |
 | Menus around the matches: profile, shop, screens and popups | `engine/ui/fledge/{menus,ready,profiles}.fdg`, host `engine/ui/GameMenus.cpp` | What `engine/assets/ui/lib/meta.lua` did. It is now only the Lua names of these functions |
 | Screen templates: shop, levels, profile, settings, dialog, result of a match | `engine/ui/fledge/ready.fdg` and the actions in `menus.fdg` | The scripts in `engine/ui/templates/*.rml`. New screens have none; copies in games keep theirs |
+| Place servers: messages of the gate, names of guests, how often an address may come, when a player's link is lost and dials again, players without a person | `engine/fledge/{place_door,place_link,place_bot}.fdg`, called through `engine/fledge/PlaceRules.h` | Their code in `PlaceAdmission.cpp`, `PlaceLink.cpp` and `PlaceSim.cpp` of `apps/place` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 
 ## View scripts
@@ -104,3 +105,19 @@ answers with orders, and `BwAI.cpp` and `BwAIBots.cpp` turn them into commands a
 
 Still C++: the state of the players and how it is saved, what a skill does as read from the rules (`BwAISkills.cpp`) and the reader of the
 settings (`BwAIData.cpp`).
+
+## Place servers
+
+Keys, tickets, connections and the replica are still C++. In 400 000 messages, a million visits and 1.5 million looks at a link by chance the answers
+are those of the C++ before. The players without a person decide the same from the same random numbers, but draw them from
+`random.Pcg` instead of `std::mt19937`: a run with the same seed goes other ways than before, now the same with every standard library.
+
+| Nanoseconds, x64, GCC, Release | C++ before | Fledge | How often |
+| --- | --- | --- | --- |
+| Address of a connection | 91 | 64 | a connection |
+| The first message, written and read | 101, 35 | 222, 63 | a connection |
+| An answer of the gate; may it come | 3, 15 | 36, 50 | a connection |
+| A look at the link | 4 | 50 | a frame of a client |
+| What a player without a person does | 23 | 108 | a tick of each, only in load runs |
+
+What is slower is the way from C++ into Fledge, 35-45 ns a call. It goes when the callers are in Fledge.
