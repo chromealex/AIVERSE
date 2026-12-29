@@ -1,22 +1,17 @@
-// Small helpers shared by toolchain detection and the installers (tools/nemibuild/Toolchains.h).
+// What Toolchains.cpp, ToolchainInstall.cpp and main.cpp share about programs of this computer.
 #pragma once
 #include <string>
-#include <vector>
 
 #include "tools/nemibuild/Toolchains.h"
+#include "tools/nemibuild/fledge/BuildTools.h"
 
 namespace nemi::build::tc {
 
-bool there(const fs::path& p);
-bool isFile(const fs::path& p);
-std::string readFile(const fs::path& p);
-std::vector<fs::path> subdirs(const fs::path& dir);          // sorted, newest version last
+std::string utf8(const fs::path& p);                          // texts of a ToolchainStatus are UTF-8
+fs::path pathOf(const std::string& utf8);
+fledge::ToolMachine machine(const ToolEnv& env);
+std::string javaBehind(const ToolEnv& env);                   // what the found `java` is behind its links, or empty
 std::string capture(const std::string& cmd);                  // stdout + stderr of a command
-std::string shq(const fs::path& p);                           // shell quoting
-std::string firstLine(const std::string& s);
-char pathSep(const ToolEnv& env);
-std::vector<fs::path> extraDirs(const ToolEnv& env);          // searched after PATH
-fs::path exeIn(const fs::path& dir, const std::string& name, const ToolEnv& env);
 // cmd.exe strips the first and last quote of a command that starts with one: wrap it once more
 inline std::string sysCmd(const std::string& c) {
 #if defined(_WIN32)

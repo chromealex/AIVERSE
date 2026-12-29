@@ -1,0 +1,308 @@
+// Groups of triangles of a model that are drawn or left out as one, each with a coarser form (engine/render/Geometry.h).
+// GPU-TWIN: exempt (runs once when a model is loaded; each step decides the next)
+use encoding
+use screen_box
+
+const VERTEX = 15 // words: the place, the normal, the texture place, the tangent with its side, the colour in 4 bytes, 2 more
+const CLUSTER = 11 // words: first index and indices, the same of the coarser form, the low and the high corner of the box and the error as floats
+
+struct _Mesh {
+	places: [f32] // rows of VERTEX
+	words: [u32] // the same memory
+	triangles: [int] // 3 indices each
+	out: [int] // rows of CLUSTER
+	fine, coarse: [int] // indices of all clusters
+	slot: [int] // -1 for each vertex
+}
+
+fn _at(m: _Mesh, vertex, axis: int) -> f32 { return m.places[vertex*VERTEX+axis] }
+
+fn _place(m: _Mesh, vertex: int) -> vec3 {
+	let at = vertex*VERTEX
+	return vec3(m.places[at], m.places[at+1], m.places[at+2])
+}
+
+fn _bits(x: f32) -> int { return unchecked(int(encoding.f32_bits(f64(x)))) }
+
+// The triangles from `first` to `end` as one cluster, or as two halves along the longest axis of their box.
+fn _split(m: _Mesh, first, end, size: int) {
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for i in first*3..end*3 {
+		let p = _place(m, m.triangles[i])
+		low = min(p, low)
+		high = max(p, high)
+	}
+	if end-first<=size {
+		_cluster(m, first, end, low, high)
+		return
+	}
+	let wide = high-low
+	var axis = wide.y>wide.x ? 1 : 0
+	if wide.z>(axis==1 ? wide.y : wide.x) { axis = 2 }
+	let keys: [long] = array(end-first, 0)
+	for i in 0..end-first {
+		let t = (first+i)*3
+		var sum: f32 = 0.0
+		for k in t..t+3 { sum += _at(m, m.triangles[k], axis) }
+		let bits = _bits(sum+0.0)
+		keys[i] = long(bits<0 ? bits^0x7fffffff : bits)<<32|long(i) // grows with the number; equal ones keep their order
+	}
+	sort(keys)
+	let old = m.triangles[first*3..end*3]
+	for i in 0..end-first {
+		let from = int(keys[i]&0x7fffffff)*3
+		for k in 0..3 { m.triangles[(first+i)*3+k] = old[from+k] }
+	}
+	let middle = first+(end-first)/2
+	_split(m, first, middle, size)
+	_split(m, middle, end, size)
+}
+
+fn _cluster(m: _Mesh, first, end: int, low, high: vec3) {
+	push(m.out, len(m.fine))
+	push(m.out, (end-first)*3)
+	for i in first*3..end*3 { push(m.fine, m.triangles[i]) }
+	let start = len(m.coarse)
+	let error = _coarser(m, first*3, end*3)
+	push(m.out, start)
+	push(m.out, len(m.coarse)-start)
+	for x in [low.x, low.y, low.z, high.x, high.y, high.z, error] { push(m.out, _bits(x)) }
+}
+
+// ---- The coarser form: vertices are moved onto others over the shortest edges. Those at the edge of the cluster and at seams stay.
+
+struct _Patch {
+	m: _Mesh
+	from: [int] // the number in the model of each vertex here
+	corners: [int] // 3 for each triangle
+	held: [bool]
+	moved: [f32] // how far a vertex was moved at most
+	mark: [int] // how the last look at an edge saw each vertex
+	look: int
+}
+
+fn _patch(m: _Mesh, first, end: int) -> _Patch {
+	let p = _Patch { m: m, from: [], corners: [], held: [], moved: [], mark: [], look: 0 }
+	for i in first..end {
+		let v = m.triangles[i]
+		if m.slot[v]<0 {
+			m.slot[v] = len(p.from)
+			push(p.from, v)
+		}
+		push(p.corners, m.slot[v])
+	}
+	for v in p.from { m.slot[v] = -1 }
+	p.held = array(len(p.from), false)
+	p.moved = array(len(p.from), 0.0)
+	p.mark = array(len(p.from), 0)
+	let edges: [long] = []
+	for i in 0..len(p.corners) {
+		let a = p.corners[i]
+		let b = p.corners[i%3==2 ? i-2 : i+1]
+		push(edges, long(min(a, b))<<32|long(max(a, b)))
+	}
+	sort(edges)
+	var i = 0
+	while i<len(edges) {
+		var next = i+1
+		while next<len(edges)&&edges[next]==edges[i] { next += 1 }
+		if next-i!=2 {
+			p.held[int(edges[i]>>32)] = true
+			p.held[int(edges[i]&0x7fffffff)] = true
+		}
+		i = next
+	}
+	return p
+}
+
+// Whether two vertices look the same but for their place.
+fn _alike(m: _Mesh, a, b: int) -> bool {
+	let x = a*VERTEX
+	let y = b*VERTEX
+	let f = m.places
+	if m.words[x+12]!=m.words[y+12]||f[x+11]!=f[y+11] { return false }
+	if f[x+8]*f[y+8]+f[x+9]*f[y+9]+f[x+10]*f[y+10]<0.999 { return false }
+	if f[x+3]*f[y+3]+f[x+4]*f[y+4]+f[x+5]*f[y+5]<0.999 { return false }
+	return !(abs(f[x+6]-f[y+6])>0.02||abs(f[x+7]-f[y+7])>0.02)
+}
+
+// Whether the triangles around the edge from a to b stay a clean surface without it: two of them meet there, and no others share a neighbour.
+fn _clean(p: _Patch, a, b: int) -> bool {
+	p.look += 8 // the lower bits: seen beside a, beside b, and across from the edge
+	let c = p.corners
+	var together = 0
+	for t in 0..len(c)/3 {
+		let i = t*3
+		let has_a = c[i]==a||c[i+1]==a||c[i+2]==a
+		let has_b = c[i]==b||c[i+1]==b||c[i+2]==b
+		if !has_a&&!has_b { continue }
+		if has_a&&has_b { together += 1 }
+		let seen = (has_a ? 1 : 0)+(has_b ? 2 : 0)+(has_a&&has_b ? 4 : 0)
+		for k in i..i+3 {
+			let v = c[k]
+			if v==a||v==b { continue }
+			p.mark[v] = (p.mark[v]<p.look ? p.look : p.mark[v])|seen
+		}
+	}
+	if together!=2 { return false }
+	for seen in p.mark {
+		if seen==p.look+3 { return false }
+	}
+	return true
+}
+
+fn _side(p: _Patch, a, b, c: int) -> vec3 {
+	let start = _place(p.m, p.from[a])
+	return cross(_place(p.m, p.from[b])-start, _place(p.m, p.from[c])-start)
+}
+
+// Whether no triangle turns over, gets flat or becomes the same as another if `a` moves to `b`.
+fn _holds(p: _Patch, a, b: int, faces: [long]) -> bool {
+	let c = p.corners
+	while len(faces)>0 { pop(faces) }
+	for t in 0..len(c)/3 {
+		let x = c[t*3]
+		let y = c[t*3+1]
+		let z = c[t*3+2]
+		let i = x==a ? b : x
+		let j = y==a ? b : y
+		let k = z==a ? b : z
+		if i==j||j==k||i==k { continue }
+		let old = _side(p, x, y, z)
+		let new: vec3 = x==a||y==a||z==a ? _side(p, i, j, k) : old
+		if dot(old, new)<=0.0 { return false }
+		let low = min(min(i, j), k)
+		let high = max(max(i, j), k)
+		push(faces, long(low)<<40|long(i+j+k-low-high)<<20|long(high))
+	}
+	sort(faces)
+	for i in 1..len(faces) {
+		if faces[i]==faces[i-1] { return false }
+	}
+	return true
+}
+
+// Adds a form with about half of the triangles, and gives how far it may be from the true one.
+fn _coarser(m: _Mesh, first, end: int) -> f32 {
+	let p = _patch(m, first, end)
+	let target = (end-first)/6*3
+	let faces: [long] = []
+	var error: f32 = 0.0
+	for pass in 0..128 {
+		if len(p.corners)<=target { break }
+		var best = screen_box.NOTHING
+		var from = -1
+		var to = -1
+		for i in 0..len(p.corners) {
+			let a = p.corners[i]
+			let b = p.corners[i%3==2 ? i-2 : i+1]
+			if p.held[a]||p.held[b] { continue }
+			let way = _place(m, p.from[a])-_place(m, p.from[b])
+			let far = sqrt(way.x*way.x+way.y*way.y+way.z*way.z)
+			if far>=best||!_alike(m, p.from[a], p.from[b])||!_clean(p, a, b)||!_holds(p, a, b, faces) { continue }
+			best = far
+			from = a
+			to = b
+		}
+		if from<0 { break }
+		p.moved[to] = max(p.moved[to], p.moved[from]+best)
+		error = max(error, p.moved[to])
+		var kept = 0
+		for t in 0..len(p.corners)/3 {
+			let x = p.corners[t*3]==from ? to : p.corners[t*3]
+			let y = p.corners[t*3+1]==from ? to : p.corners[t*3+1]
+			let z = p.corners[t*3+2]==from ? to : p.corners[t*3+2]
+			if x==y||y==z||x==z { continue }
+			p.corners[kept] = x
+			p.corners[kept+1] = y
+			p.corners[kept+2] = z
+			kept += 3
+		}
+		while len(p.corners)>kept { pop(p.corners) }
+	}
+	for c in p.corners { push(m.coarse, p.from[c]) }
+	return error
+}
+
+// The clusters of the triangles in `indices`, `size` triangles each at most: how many there are, their rows, and then the indices of all of
+// them, first the fine ones. The rows count indices from the first of these on.
+fn clusters(vertices: [f32], words: [u32], indices: [int], size: int) -> [int] {
+	let m = _Mesh { places: vertices, words: words, triangles: indices[..], out: [], fine: [], coarse: [], slot: array(len(vertices)/VERTEX, -1) }
+	_split(m, 0, len(indices)/3, size)
+	let out = [len(m.out)/CLUSTER]
+	for i in 0..len(m.out) { push(out, i%CLUSTER==2 ? m.out[i]+len(m.fine) : m.out[i]) }
+	for i in m.fine { push(out, i) }
+	for i in m.coarse { push(out, i) }
+	return out
+}
+
+// ---- Which clusters to draw
+
+value struct ClusterAsk {
+	clip: mat4
+	width, height: f32 // pixels
+	error: f32 // pixels that a coarser form may be wrong by
+	coarse: bool // it may be taken at all
+	behind: bool // leave out what is behind `depth`
+	zero: bool // depth goes from 0 to 1
+}
+
+value struct ClusterDraw {
+	runs: int // -1: more than `runs` has room for
+	culled, coarser: int
+	indices: long
+}
+
+// The runs of indices to draw, first and count each. `rows` and `numbers` are the same memory, rows of CLUSTER.
+fn choose(rows: [int], numbers: [f32], ask: ClusterAsk, depth: [f32], runs: [int]) -> ClusterDraw {
+	var out = ClusterDraw { runs: 0, culled: 0, coarser: 0, indices: 0 }
+	var end = -1
+	for c in 0..len(rows)/CLUSTER {
+		let at = c*CLUSTER
+		let low = vec3(numbers[at+4], numbers[at+5], numbers[at+6])
+		let high = vec3(numbers[at+7], numbers[at+8], numbers[at+9])
+		if screen_box.outside(ask.clip, low, high, false)||ask.behind&&screen_box.hidden(ask.clip, low, high, ask.zero, depth) {
+			out.culled += 1
+			continue
+		}
+		let coarser = ask.coarse&&rows[at+3]<=rows[at+1]&&screen_box.pixels(ask.clip, low, high, numbers[at+10], ask.width, ask.height, ask.zero)<=ask.error
+		if coarser&&rows[at+3]<rows[at+1] { out.coarser += 1 }
+		let first = coarser ? rows[at+2] : rows[at]
+		let count = coarser ? rows[at+3] : rows[at+1]
+		out.indices += long(count)
+		if out.runs>0&&first==end {
+			runs[out.runs*2-1] += count
+		} else {
+			if out.runs*2+1>=len(runs) {
+				out.runs = -1
+				return out
+			}
+			runs[out.runs*2] = first
+			runs[out.runs*2+1] = count
+			out.runs += 1
+		}
+		end = first+count
+	}
+	return out
+}
+
+test "a square" {
+	let v: [f32] = []
+	for y in 0..21 {
+		for x in 0..21 {
+			for n in [f32(x), 0.0, f32(y), 0.0, 1.0, 0.0, f32(x)/2000.0, f32(y)/2000.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0] { push(v, n) }
+		}
+	}
+	let indices: [int] = []
+	for y in 0..20 {
+		for x in 0..20 {
+			let i = y*21+x
+			for k in [i, i+21, i+1, i+1, i+21, i+22] { push(indices, k) }
+		}
+	}
+	let words: [u32] = array(len(v), 0)
+	let out = clusters(v, words, indices, 128)
+	assert(out[0]==8&&out[2]==300)
+	assert(out[4]<=150&&len(out)==1+8*CLUSTER+2400+sum(range(0, 8), c => out[1+c*CLUSTER+3]))
+}

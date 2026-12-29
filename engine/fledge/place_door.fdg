@@ -1,0 +1,144 @@
+// The door of a place server (apps/place/PlaceAdmission.h): messages of the greeting on connections without encryption of their own, and
+// how often one address may knock. Keys and what they sign stay with the host.
+use encoding
+
+const HELLO = 'H'
+const CHALLENGE = 'C'
+const PROOF = 'P'
+const ADMIT = 'A'
+const REJECT = 'R'
+const VERSION = 1
+const HEAD = 3           // "PL" and the kind
+const MOST_NAME = 24
+const MOST_TICKET = 512
+const NONCE = 32
+const BAD_HELLO = 5
+
+fn head(kind: int, out: [u8]) {
+	out[0] = 'P'
+	out[1] = 'L'
+	out[2] = kind
+}
+
+fn _is(d: [u8], kind: int) -> bool = len(d)>=HEAD&&d[0]=='P'&&d[1]=='L'&&int(d[2])==kind
+
+// Letters, digits, - and _ of a guest's name; gives their number.
+fn guest(name, out: [u8]) -> int {
+	var n = 0
+	for c in name {
+		if n==MOST_NAME { break }
+		if c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_' {
+			out[n] = c
+			n += 1
+		}
+	}
+	return n
+}
+
+// The greeting; `out` has room for the longest one. Gives its size.
+fn hello(name, ticket, out: [u8]) -> int {
+	head(HELLO, out)
+	out[3] = VERSION
+	let clean: [u8] = array(MOST_NAME, 0)
+	let n = guest(name, clean)
+	out[4] = n
+	for i in 0..n { out[5+i] = clean[i] }
+	let size = min(len(ticket), MOST_TICKET)
+	encoding.put_le(out, 5+n, u64(size), 2)
+	for i in 0..size { out[7+n+i] = ticket[i] }
+	return 7+n+size
+}
+
+value struct PlaceHello {
+	name: int  // its size, from byte 5
+	ticket: int
+	ticket_size: int
+	good: bool
+}
+
+fn read_hello(d: [u8]) -> PlaceHello {
+	var h = PlaceHello { name: 0, ticket: 0, ticket_size: 0, good: false }
+	if !_is(d, HELLO)||len(d)<7||d[3]!=VERSION { return h }
+	h.name = int(d[4])
+	if h.name>MOST_NAME||7+h.name>len(d) { return h }
+	h.ticket = 7+h.name
+	h.ticket_size = int(encoding.get_le(d, 5+h.name, 2))
+	h.good = h.ticket_size<=MOST_TICKET&&h.ticket+h.ticket_size==len(d)
+	return h
+}
+
+// Is this a proof of `size` bytes, which begin at byte 3?
+fn is_proof(d: [u8], size: int) -> bool = _is(d, PROOF)&&len(d)==HEAD+size
+
+// What the server answered: the kind of the message, or REJECT with a reason also for what nobody understands.
+value struct PlaceReply {
+	kind: int
+	reason: int
+}
+
+fn reply(d: [u8], has_ticket: bool) -> PlaceReply {
+	if has_ticket&&_is(d, CHALLENGE)&&len(d)==HEAD+NONCE { return PlaceReply { kind: CHALLENGE, reason: 0 } }
+	if _is(d, ADMIT)&&len(d)>=4&&len(d)==4+int(d[3]) { return PlaceReply { kind: ADMIT, reason: 0 } }
+	return PlaceReply { kind: REJECT, reason: _is(d, REJECT)&&len(d)==4 ? int(d[3]) : BAD_HELLO }
+}
+
+value struct PlaceSource { at, size: int }
+
+fn _next(d: [u8], c, from, end: int) -> int {
+	for i in from..end { if int(d[i])==c { return i } }
+	return -1
+}
+
+// "udp 1.2.3.4:5 more", "ws [::1]:5": where the address without its port is.
+fn source(d: [u8]) -> PlaceSource {
+	let gap = _next(d, ' ', 0, len(d))
+	let at = gap+1
+	let second = gap<0 ? -1 : _next(d, ' ', at, len(d))
+	let end = second<0 ? len(d) : second
+	if at<end&&d[at]=='[' {
+		let close = _next(d, ']', at, end)
+		return PlaceSource { at: at, size: close<0 ? 0 : close+1-at }
+	}
+	let port = _next(d, ':', at, end)
+	return PlaceSource { at: at, size: (port>=0&&_next(d, ':', port+1, end)<0 ? port : end)-at }
+}
+
+// What one address or player may still do; it fills up with time.
+value struct PlaceBucket {
+	left: f64
+	at: u64
+}
+
+fn _filled(b: PlaceBucket, rate: f64, now: u64) -> f64 = b.left+f64(now-min(now, b.at))/1000.0*rate
+
+fn may(bucket: [PlaceBucket], rate, most: f64, now: u64) -> bool {
+	let left = min(most, _filled(bucket[0], rate, now))
+	bucket[0] = PlaceBucket { left: left<1.0 ? left : left-1.0, at: now }
+	return left>=1.0
+}
+
+// Nothing to remember about it any more.
+fn full(b: PlaceBucket, rate, most: f64, now: u64) -> bool = _filled(b, rate, now)>=most
+
+fn _letters(s: str) -> [u8] {
+	let out: [u8] = []
+	for i in 0..len(s) { push(out, s[i]) }
+	return out
+}
+
+test "a greeting is read as it was written" {
+	let out: [u8] = array(7+MOST_NAME+MOST_TICKET, 0)
+	let n = hello(_letters("Zoe <script>"), _letters("abc"), out)
+	let h = read_hello(out[..n])
+	assert h.good&&h.name==9&&h.ticket_size==3&&out[h.ticket]=='a'
+	assert !read_hello(out[..n-1]).good&&!read_hello(out[..5]).good
+}
+
+fn _address(s: str) -> str {
+	let p = source(_letters(s))
+	return s[p.at..p.at+p.size]
+}
+
+test "addresses" {
+	assert _address("udp 1.2.3.4:5 x")=="1.2.3.4"&&_address("ws [::1]:5")=="[::1]"&&_address("pipe")=="pipe"&&_address("ws ::1")=="::1"
+}

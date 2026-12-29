@@ -53,10 +53,12 @@ jobs:
         run: |
           set -euo pipefail
           g++ --version
+          CC=gcc bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_fdg.o"
           src=(
             demos/mechanics520/{Runtime,Chronos,Nexus,Polaris,Palimpsest,Oath,Resonance,Parallax,Forensics,Umbra,Fold,Glyph}.cpp
             engine/core/{Fixed,FixedMath}.cpp engine/sim/Simulation.cpp engine/data/Json.cpp
             engine/world/{SpatialWorld,TriangleCollision}.cpp
+            "$RUNNER_TEMP/nemi_fdg.o"
             third_party/imgui/{imgui,imgui_draw,imgui_tables,imgui_widgets}.cpp
             engine/net/{Loopback,Rollback,Protocol}.cpp tests/libraries/mechanics520_lab_tests.cpp
           )
