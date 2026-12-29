@@ -1,0 +1,171 @@
+// Work that an author leaves to the library (docs/modeling.md): the weights of a skin from its bones, clips from waves, copies of parts.
+// GPU-TWIN: exempt: once for an edit.
+use answer
+use document_tools
+use game_data as data
+use math
+use model_draft
+use model_scene
+use model_space
+
+const _TURN: f32 = 6.2831853
+const _MOST_POINTS = 100000
+
+fn _num(v: f32) -> data.Node = answer.num(f64(v), 8)
+
+// ---- Weights ----
+
+// The document whose model `weighed` needs: the node has the skin and no weights.
+fn dressed(doc, ask: data.Node) -> data.Node! {
+	let node = data.text_in(ask, "node", "")
+	let skin = data.text_in(ask, "skin", "")
+	if node==""||skin=="" { fail("auto weights needs node and skin") }
+	let nodes = copy(answer.items_in(doc, "nodes"))
+	var found = false
+	for i in 0..len(nodes) {
+		if data.text_in(nodes[i], "id", "")==node {
+			nodes[i] = data.without(answer.text_with(nodes[i], "skin", skin), "weights")
+			found = true
+		}
+	}
+	if !found { fail("unknown node") }
+	return answer.with(doc, "nodes", answer.list(nodes))
+}
+
+value struct _Bone {
+	far: f32
+	joint: int
+}
+
+fn _distance(p, a, b: vec3) -> f32 {
+	let e = b-a
+	let d = dot(e, e)
+	let t: f32 = d>1e-8 ? min(max(dot(p-a, e)/d, 0.0), 1.0) : 0.0
+	return model_space.size_of(p-(a+e*t))
+}
+
+fn _pull(b: _Bone) -> f32 = 1.0/(b.far*b.far+0.0001)
+
+// Each point holds on to the four bones nearest to it. `doc` is that of `dressed`, `joints` the nodes of the skin, and the points of the node
+// are `count` vertices from `first`.
+fn weighed(s: model_scene.Scene, doc, ask, joints: data.Node, first, count: int) -> data.Node! {
+	let node = data.text_in(ask, "node", "")
+	if joints.kind!=data.LIST { fail("auto weights requires skinned mesh") }
+	if count>_MOST_POINTS { fail("auto weights limited to 100000 vertices") }
+	let to: [vec3] = []
+	let from: [vec3] = []
+	for x in joints.items {
+		let j = int(f64(x.text))
+		push(to, model_draft.point(s.at[j], vec3(0.0)))
+		push(from, model_draft.point(s.at[s.parents[j]>=0 ? s.parents[j] : j], vec3(0.0)))
+	}
+	let rows = map(range(first, first+count), i => _row(vec3(s.vertices[i].x, s.vertices[i].y, s.vertices[i].z), from, to))
+	let nodes = answer.items_in(doc, "nodes")
+	var at = 0
+	for i in 0..len(nodes) {
+		if data.text_in(nodes[i], "id", "")==node { at = i }
+	}
+	return document_tools.with_node(doc, at, answer.with(nodes[at], "weights", answer.list(rows)))
+}
+
+fn _row(p: vec3, from, to: [vec3]) -> data.Node {
+	let best: [_Bone] = []
+	for j in 0..len(to) {
+		let b = _Bone { far: _distance(p, from[j], to[j]), joint: j }
+		push(best, b)
+		var k = len(best)-1
+		while k>0&&b.far<best[k-1].far {
+			best[k] = best[k-1]
+			k--
+		}
+		best[k] = b
+		if len(best)>4 { pop(best) }
+	}
+	var sum: f32 = 0.0
+	for b in best { sum += _pull(b) }
+	return answer.list(map(best, b => answer.list([data.number_of(b.joint), _num(_pull(b)/sum)])))
+}
+
+// ---- Clips ----
+
+fn _wave(kind: str, t, x, often, phase: f32) -> f32 {
+	if kind=="sine" { return math.sinf(_TURN*(t*often+phase)) }
+	if kind=="spin" { return (t*often+phase)*_TURN }
+	if kind=="fold" { return x*x*(3.0-2.0*x) }
+	return math.sinf(min(x*4.0, 1.0)*3.14159265)
+}
+
+// `rest` has the place, turn and size of each node.
+fn clip(s: model_scene.Scene, ask, rest: data.Node) -> data.Node! {
+	let long: f32 = answer.small_as(ask, "duration", 1.0, "duration")?
+	let rate = answer.whole(ask, "fps", 30)
+	if !(long>0.0&&long<=60.0&&rate>=1&&rate<=120) { fail("generator requires duration 0..60, fps 1..120") }
+	let tracks = data.member(ask, "tracks")
+	if tracks.kind!=data.LIST||len(tracks.items)<1||len(tracks.items)>512 { fail("tracks must contain 1..512 definitions") }
+	let frames = int(math.ceilf(long*f32(rate)))+1
+	if frames*len(tracks.items)>100000 { fail("generated key budget exceeded") }
+	let channels: [data.Node] = []
+	for t in tracks.items { push(channels, _track(s, t, rest, long, rate, frames)?) }
+	return answer.object(["id", "channels"], [data.text_of(data.text_in(ask, "clip", "Generated")), answer.list(channels)])
+}
+
+fn _at(x: data.Node, i: int) -> f32 = f32(f64(x.items[i].text))
+
+fn _track(s: model_scene.Scene, t, rest: data.Node, long: f32, rate, frames: int) -> data.Node! {
+	let name = data.text_in(t, "node", "")
+	let path = data.text_in(t, "path", "rotation")
+	let kind = data.text_in(t, "wave", "sine")
+	let node = model_scene.find(s, name)
+	if node<0 { fail("unknown generator node") }
+	if !contains(["rotation", "translation", "scale"], path) { fail("invalid generated channel path") }
+	if !contains(["sine", "spin", "fold", "recoil"], kind) { fail("unknown motion generator") }
+	let given: vec3 = answer.vector_as(t, "axis", vec3(0.0, 0.0, 1.0), "axis")?
+	if !(model_space.size_of(given)>1e-6) { fail("generator axis is zero") }
+	let axis = model_draft.unit(given)
+	let far: f32 = answer.small_as(t, "amplitude", 0.3, "amplitude")?
+	let often: f32 = answer.small_as(t, "frequency", 1.0, "frequency")?
+	let phase: f32 = answer.small_as(t, "phase", 0.0, "phase")?
+	let offset: f32 = answer.small_as(t, "offset", 0.0, "offset")?
+	let own = rest.items[node]
+	let times: [data.Node] = []
+	let values: [data.Node] = []
+	for f in 0..frames {
+		let at: f32 = min(long, f32(f)/f32(rate))
+		let value: f32 = offset+far*_wave(kind, at, at/long, often, phase)
+		push(times, _num(at))
+		if path=="rotation" {
+			push(values, answer.turn(model_draft.turned_by(vec4(_at(own, 3), _at(own, 4), _at(own, 5), _at(own, 6)), model_space.around(axis, value)), 8))
+		} else {
+			let k = path=="scale" ? 7 : 0
+			push(values, answer.vector(vec3(_at(own, k), _at(own, k+1), _at(own, k+2))+axis*value, 8))
+		}
+	}
+	return answer.object(["node", "path", "times", "values"], [data.text_of(name), data.text_of(path), answer.list(times), answer.list(values)])
+}
+
+// ---- Copies ----
+
+// A node and all that hangs on it once more, with another beginning of their names.
+fn doubled(s: model_scene.Scene, doc, ask: data.Node) -> data.Node! {
+	let prefix = data.text_in(ask, "prefix", "")
+	if prefix=="" { fail("duplicate needs prefix") }
+	let root = model_scene.find(s, data.text_in(ask, "node", ""))
+	if root<0 { fail("unknown duplicate root") }
+	let nodes = answer.items_in(doc, "nodes")
+	let out = copy(nodes)
+	for i in 0..len(s.names) {
+		var up = i
+		while up>=0&&up!=root { up = s.parents[up] }
+		if up<0 { continue }
+		let own = i<len(nodes) ? nodes[i] : data.nothing()
+		if data.has_name(own, "skin") { fail("duplicate skinned subtree requires explicit skin remapping") }
+		var n = answer.text_with(own, "id", prefix+data.text_in(own, "id", ""))
+		if i!=root {
+			n = answer.text_with(n, "parent", prefix+data.text_in(own, "parent", ""))
+		} else if data.has_name(ask, "translation") {
+			n = answer.with(n, "translation", data.member(ask, "translation"))
+		}
+		push(out, n)
+	}
+	return answer.with(doc, "nodes", answer.list(out))
+}

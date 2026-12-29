@@ -1,7 +1,6 @@
 #pragma once
 #include <array>
 #include <cstdint>
-#include <limits>
 
 namespace nemi::lib::mechanics {
 
@@ -15,16 +14,8 @@ struct WavePacingState {
     std::uint32_t maxRestTicks{};
     std::array<WaveRestWindow,256> rests{};
 };
-inline bool validWavePacing(const WavePacingState& s) {
-    if (!s.maxRestTicks || s.maxRestTicks>waveRestMaxTicks) return false;
-    for (std::size_t i=0;i<s.rests.size();++i) {
-        const auto& r=s.rests[i];
-        if (!r.start && !r.until) continue;
-        if (!i || i==255 || !r.start || r.until<=r.start ||
-            r.until-r.start>s.maxRestTicks) return false;
-    }
-    return true;
-}
+// The rules are in Fledge (engine/fledge/wave_rests.fdg).
+bool validWavePacing(const WavePacingState& s);
 inline bool waveRestActive(const WavePacingState& s,std::uint8_t participant,std::uint32_t tick) {
     const auto& r=s.rests[participant];
     return r.start && tick>=r.start && tick<r.until;
@@ -36,16 +27,8 @@ inline bool waveRestPendingOrActive(const WavePacingState& s,std::uint8_t partic
 // Start next tick so late director decisions do not retroactively change the
 // current wave stage. A live/pending rest cannot be shortened or extended.
 // Require at least one free tick before the next request can take effect.
-inline bool beginWaveRest(WavePacingState& s,std::uint8_t participant,
-                          std::uint32_t tick,std::uint32_t duration) {
-    if (!validWavePacing(s) || !participant || participant==255 ||
-        !duration || duration>s.maxRestTicks ||
-        waveRestPendingOrActive(s,participant,tick) ||
-        std::uint64_t(tick)+1+duration>std::numeric_limits<std::uint32_t>::max())
-        return false;
-    s.rests[participant]={tick+1,tick+1+duration};
-    return true;
-}
+bool beginWaveRest(WavePacingState& s,std::uint8_t participant,
+                   std::uint32_t tick,std::uint32_t duration);
 template<class Archive>
 void io(Archive& a,WavePacingState& s) {
     a(s.maxRestTicks);

@@ -1,5 +1,6 @@
 // Boxes, trees over them, floods and neighbours on the CPU: box_tests.fdg, box_trees.fdg, jump_flood.fdg, near_points.fdg.
 #include "engine/spatial/AffineWorldBounds.h"
+#include "engine/spatial/LegacyClipEnvelope.h"
 #include "engine/spatial/GpuCandidateMaskTypes.h"
 #include "engine/spatial/GpuMortonMaintenanceTypes.h"
 #include "engine/spatial/GpuNeighborGrid.h"
@@ -63,6 +64,17 @@ uint32_t spatialQueryCollect(std::span<const GpuBounds> bounds, const GpuQueryPa
 bool affineWorldBounds(const GpuBounds& local, const float (&m)[16], GpuBounds& out) {
     const SmallMemory memory;
     return nemi_fdg_box_moved(floats(one(local)), view(m), floats(std::span(&out, 1)));
+}
+bool legacyClipEnvelope(const float (&vp)[16], std::span<const LegacyClipInstance> instances, GpuQueryParams& out) {
+    if (instances.empty() || instances.size() > 4096) return false;
+    std::vector<GpuBounds> boxes;
+    std::vector<float> worlds;
+    for (const auto& i : instances) {
+        boxes.push_back(i.local);
+        worlds.insert(worlds.end(), i.objectToWorld, i.objectToWorld + 16);
+    }
+    const ThreadMemory memory;
+    return nemi_fdg_view_question(view(vp), floats(std::span<const GpuBounds>(boxes)), view(worlds), floats(std::span(&out, 1)));
 }
 std::vector<uint32_t> candidateMaskCpu(uint32_t count, std::span<const uint32_t> indices, const GpuQueryCounters& counters) {
     if (count > kMaxGpuQueryEntries) return {};

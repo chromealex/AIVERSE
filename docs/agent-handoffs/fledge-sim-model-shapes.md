@@ -36,7 +36,19 @@ Fourth part, the same day:
 - `TextureBake.cpp`, `MeshOps.cpp` and `FurBuild.h` are gone, `Document.cpp` and `Inspector.cpp` only pass things on. `applyTextureBakes` is no longer a function of C++: only the
   build called it.
 
+Fifth part, the same day:
+
+- `scene_tools.fdg` answers all questions about a built model: `model_measure.fdg` (sizes, parts that float, bodies of physics), `model_motion.fdg` (physics of joints, the room
+  that a joint has), `model_break.fdg` (pieces, destruction assets), `model_place.fdg` (rays, snapping, placing, drags, strokes on the picture), `model_recipes.fdg` (weights,
+  clips from waves, copies).
+- In C++ `SceneTools.cpp` builds the model and asks, `Viewport.cpp` keeps the camera, as `render::Camera` is C++. `Describe.cpp`, `Collision.cpp`, `Fracture.cpp`, `Destruction.cpp`,
+  `Edges.cpp`, `Recipes.cpp` and `Joints.cpp` are gone. `parseJoints`, `jointMatrix` and `basisRotation` have no C++ name any more, only these files called them:
+  `document_joints.joints_of`, `document_joints.matrix`, `model_space.upright`.
+
 ## Checked
+
+- `questions` in `tests/fledge/model_shapes.cpp`: 6344 answers to random and spoiled questions of 14 kinds are the same bit by bit, errors included. The test keeps the first 2000
+  turns. The tests `modeling_physics`, `joints`, `edges`, `sculpt`, `viewport`, `parts`, `generators`, `script` and `examples` pass.
 
 - `builds` in `tests/fledge/model_shapes.cpp`: 4000 whole documents, good and spoiled (about 1150 models, 189 kinds of errors, 24000 answers with caches, GLB files, pictures and the
   inspector), are the same bit by bit except one texel of one baked picture, see "Differences" in `docs/fledge/sim.md`.
@@ -58,4 +70,4 @@ WebAssembly, MSVC, macOS, iOS, Android.
 
 ## Next
 
-Of `libraries/modeling`: measures, collision, fracture, picking, recipes, export, packs, scripts, sampling of clips. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.
+Of `libraries/modeling`: export, packs, scripts, sampling of clips. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.

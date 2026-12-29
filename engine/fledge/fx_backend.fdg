@@ -1,0 +1,153 @@
+// Emitters of the GPU: whether a device can have one, and what an editor may change while it lives. Used by fx_emitter.fdg and fx_arena.fdg.
+//
+// SIMD: exempt: one emitter at a time. GPU-TWIN: exempt: it decides what the GPU gets.
+use gpu
+use gpu_draw as draw
+use gpu_particles as particles
+use particle_draw
+use vectors
+
+// SpectraFxExecutionPreference
+const CPU = 0
+const EITHER = 1
+const GPU = 2
+
+// SpectraFxFeature, bits
+const BILLBOARD = 1
+const ALPHA = 4
+const FEEDBACK = 16384
+const SORTS = 256
+const DEPTH_SORT = 32768
+const _KNOWN = 57607 // these, additive ones and a flat ground
+
+const _LAST = 65536 // particles
+
+// Why it is the CPU, or that it is the GPU.
+const FITS = 13
+const FITS_SORTED = 14
+
+fn choose(g: gpu.Gpu, prefers: int, needs, count: long) -> int {
+	if prefers==CPU { return 1 }
+	if count==0||count>_LAST { return 2 }
+	if needs&~_KNOWN!=0||needs&BILLBOARD==0 { return 3 }
+	if !gpu.healthy(g) { return 4 }
+	let backend = gpu.fact(g, gpu.BACKEND)
+	if backend==gpu.VULKAN {
+		if prefers!=GPU { return 5 }
+		if !gpu.can_with(g, gpu.STORAGE_TEXTURE, draw.RGBA32F, draw.D2) { return 6 }
+	}
+	if backend==gpu.GLES&&prefers!=GPU { return 7 }
+	if !gpu.can(g, gpu.COMPUTE)||!gpu.can_with(g, gpu.FORMAT, draw.RGBA32F, 0) { return 8 }
+	let by_depth = needs&DEPTH_SORT!=0
+	let sorts = needs&SORTS!=0
+	if by_depth&&(!sorts||needs&ALPHA==0) { return 9 }
+	if sorts&&!by_depth { return 10 }
+	if by_depth&&(backend!=gpu.METAL||count>4096||gpu.frame(g)==0) { return 11 }
+	if needs&FEEDBACK!=0&&(backend!=gpu.METAL||count>4096) { return 12 }
+	if backend!=gpu.METAL&&backend!=gpu.VULKAN&&backend!=gpu.GLES { return 15 }
+	return by_depth ? FITS_SORTED : FITS
+}
+
+fn is_gpu(chosen: int) -> bool = chosen==FITS||chosen==FITS_SORTED
+
+fn text(chosen: int) -> str {
+	return match chosen {
+		0 => "not evaluated"
+		1 => "CPU selected explicitly"
+		2 => "GPU particle capacity must be 1..65536"
+		3 => "requested particle modules require CPU fallback"
+		4 => "RHI GPU reported unhealthy; use authored CPU effect"
+		5 => "Vulkan particle evolution requires explicit GPU selection"
+		6 => "Vulkan requires writable RGBA32F position textures"
+		7 => "GLES particle evolution requires explicit GPU selection"
+		8 => "RHI compute or RGBA32F storage unavailable"
+		9 => "GPU depth sort only supports alpha billboard effects"
+		10 => "GPU alpha requires explicit back-to-front depth sorting"
+		11 => "GPU alpha depth sorting requires Metal and <=4096 slots"
+		12 => "GPU impact feedback requires Metal and <=4096 particles"
+		13 => "GPU billboard backend eligible"
+		14 => "Metal GPU-sorted alpha eligible"
+		_ => "SpectraFX GPU evolution requires Metal, Vulkan or GLES 3.1"
+	}
+}
+
+// ---- how many are born
+
+// The share of births that a quality leaves (FxQuality).
+fn quality_share(quality: int) -> f32 {
+	return match quality {
+		1 => 0.4
+		2 => 0.7
+		3 => 1.0
+		_ => 0.0
+	}
+}
+
+fn is_finite(v: vectors.Vec) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0
+
+fn distance(a, b: vectors.Vec) -> f32 {
+	let x = f64(a.x-b.x)
+	let y = f64(a.y-b.y)
+	let z = f64(a.z-b.z)
+	let square = x*x+y*y+z*z
+	return square-square==0.0 ? f32(sqrt(square)) : 1.0e30
+}
+
+// ---- what an editor changes
+
+// A look: a tint of four and a size.
+const TINT = 5
+
+fn is_tint(v: [f32]) -> bool {
+	for i in 0..4 {
+		if !(v[i]>=0.0&&v[i]<=1.0) { return false }
+	}
+	return v[4]>=0.25&&v[4]<=4.0
+}
+
+fn is_plain(v: [f32], at: int) -> bool = v[at]==1.0&&v[at+1]==1.0&&v[at+2]==1.0&&v[at+3]==1.0&&v[at+4]==1.0
+
+// The look of particle_draw.fdg with a tint: empty if it cannot have one, as crystals cannot.
+fn tinted(look, tint: [f32]) -> [f32] {
+	if look[particle_draw.SHAPE]!=particle_draw.SPOT||!is_tint(tint)||!particle_draw.is_look(look) { return [] }
+	let l = copy(look)
+	for i in 0..3 { l[i] *= tint[i] }
+	l[particle_draw.RADIUS] *= tint[4]
+	return particle_draw.is_look(l) ? l : []
+}
+
+// Births: in a second, on a metre, life, speed, spread.
+const FLOW = 5
+
+fn is_flow(v: [f32]) -> bool {
+	return v[0]>=0.0&&v[0]<=100000.0&&v[1]>=0.0&&v[1]<=100000.0&&v[2]>0.0&&v[2]<=3600.0&&v[3]>=0.0&&v[3]<=10000.0&&v[4]>=0.0&&v[4]<=1.0
+}
+
+fn with_flow(b: particles.GpuBirths, v: [f32]) -> particles.GpuBirths {
+	return particles.GpuBirths { rate: v[0], per_metre: v[1], burst: b.burst, life: v[2], speed: v[3], spread: v[4], seed: b.seed, most: b.most, shape: b.shape, radius: b.radius }
+}
+
+// How an emitter starts: births as bits and whole numbers in a row of C, in the order of GpuBirths.
+const BIRTHS = 10
+
+fn births_at(r: [long], at: int) -> particles.GpuBirths {
+	return particles.GpuBirths {
+		rate: gpu.number(r[at]), per_metre: gpu.number(r[at+1]), burst: u32(r[at+2]), life: gpu.number(r[at+3]), speed: gpu.number(r[at+4]),
+		spread: gpu.number(r[at+5]), seed: u32(r[at+6]), most: u32(r[at+7]), shape: int(r[at+8]), radius: gpu.number(r[at+9])
+	}
+}
+
+fn first_run(b: particles.GpuBirths) -> particles.GpuBirthRun {
+	return particles.GpuBirthRun { by_time: 0.0, by_way: 0.0, wished: 0.0, x: 0.0, y: 0.0, z: 0.0, chance: unchecked(int(b.seed==0 ? 1 : b.seed)), started: 0 }
+}
+
+test "what an editor may change" {
+	let look: [f32] = [1.0, 0.5, 1.0, 0.2, 0.0, 0.0, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+	let l = tinted(look, [0.5, 0.5, 1.0, 0.3, 2.0])
+	assert l[0]==0.5&&l[1]==0.25&&l[3]==0.4&&look[0]==1.0
+	assert len(tinted(look, [1.1, 1.0, 1.0, 1.0, 1.0]))==0&&len(tinted(look, [1.0, 1.0, 1.0, 1.0, 5.0]))==0
+	look[particle_draw.SHAPE] = particle_draw.HEXAGON
+	assert len(tinted(look, [1.0, 1.0, 1.0, 1.0, 1.0]))==0
+	assert is_flow([0.0, 0.0, 1.0, 0.0, 0.0])&&!is_flow([0.0, 0.0, 0.0, 0.0, 0.0])
+	assert distance(vectors.vec(1.0, 2.0, 3.0), vectors.vec(1.0, 6.0, 0.0))==5.0&&distance(vectors.vec(1.0/0.0, 0.0, 0.0), vectors.up(0.0))==1.0e30
+}

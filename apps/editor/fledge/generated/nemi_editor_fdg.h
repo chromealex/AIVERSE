@@ -715,11 +715,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__void) == FL_ALIGNOF(void *));
 typedef struct { float *ptr; int64_t len; } fl_arr_f32;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f32) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_f64
-#define FL_TYPE_fl_arr_f64
-typedef struct { double *ptr; int64_t len; } fl_arr_f64;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
-#endif
 #ifndef FL_TYPE_fl_arr_i16
 #define FL_TYPE_fl_arr_i16
 typedef struct { int16_t *ptr; int64_t len; } fl_arr_i16;
@@ -860,6 +855,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PackedFile) == FL_ALIGNOF(int64_t));
 typedef struct { ChangedFile *ptr; int64_t len; } fl_arr_ChangedFile;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChangedFile) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_f64
+#define FL_TYPE_fl_arr_f64
+typedef struct { double *ptr; int64_t len; } fl_arr_f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
+#endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_EDITOR_FDG_ABI_VERSION 1u
@@ -913,8 +913,6 @@ int32_t nemi_editor_fdg_atlas_build(fl_arr_u8 texts, fl_arr_int spots, fl_arr_st
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_f32 nemi_editor_fdg_atlas_outline(fl_arr_u8 alpha, int32_t w, int32_t h, int32_t corners, double saving, int32_t units);
 double nemi_editor_fdg_atlas_area(fl_arr_f32 polygon);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_long nemi_editor_fdg_cave_ground(fl_arr_long ray, fl_arr_f64 corners);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_picture_resized(fl_arr_u8 px, int32_t w, int32_t h, int32_t to_w, int32_t to_h);
 Color nemi_editor_fdg_picture_edge(fl_arr_u8 px, int32_t w, int32_t h);
