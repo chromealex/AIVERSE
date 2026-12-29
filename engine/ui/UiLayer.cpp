@@ -8,8 +8,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <cctype>
-#include <cmath>
 #include <map>
 #include <chrono>
 #include <cstdlib>
@@ -46,13 +44,13 @@ public:
     }
     int TranslateString(Rml::String& out, const Rml::String& input) override {
         // only whole "@key" strings (surrounding whitespace allowed): plain text stays untouched
-        const size_t b = input.find_first_not_of(" \t\r\n"), e = input.find_last_not_of(" \t\r\n");
-        if (!translate || b == Rml::String::npos || input[b] != '@' || e == b) { out = input; return 0; }
-        for (size_t i = b + 1; i <= e; ++i) {
-            const char c = input[i];
-            if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_' || c == '-')) { out = input; return 0; }
+        std::string key;
+        if (translate && input.find('@') != Rml::String::npos) {
+            const ThreadMemory memory;
+            key = text(nemi_fdg_ui_text_key(given(input)));
         }
-        out = translate(input.substr(b + 1, e - b));
+        if (key.empty()) { out = input; return 0; }
+        out = translate(key);
         return 1;
     }
     void SetClipboardText(const Rml::String& text) override { platform::setClipboardText(text); }
@@ -103,14 +101,9 @@ public:
     // file and the engine default. Owner thread only; empty unless a UI patch is previewed or accepted.
     std::map<std::string, std::shared_ptr<const std::string>> overlay;
     bool read(const std::string& path, std::string& out) {
-        static const std::string kEngine = "engine/ui/", kGame = "ui/";
-        if (!overlay.empty()) {
-            const std::string key = path.rfind(kEngine, 0) == 0 ? kGame + path.substr(kEngine.size()) : path;
-            if (auto it = overlay.find(key); it != overlay.end() && it->second) { out = *it->second; return true; }
-        }
-        if (path.rfind(kEngine, 0) == 0 && reader(kGame + path.substr(kEngine.size()), out)) return true;
-        if (reader(path, out)) return true;
-        if (path.rfind(kGame, 0) == 0) return reader(kEngine + path.substr(kGame.size()), out);
+        const auto places = uiPlaces(path);
+        if (auto it = overlay.find(places[0]); it != overlay.end() && it->second) { out = *it->second; return true; }
+        for (const auto& place : places) if (reader(place, out)) return true;
         return false;
     }
 };

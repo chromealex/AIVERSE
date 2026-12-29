@@ -1,0 +1,196 @@
+// Bags on a world of Fledge (nemilib/mechanics/EcsInventorySystems.h): who carries what, what is worn, and a queue of steps that are done one after the
+// other at one place of the tick (bag_rules.fdg). A step that is refused changes nothing.
+//
+// GPU-TWIN: exempt. One bag at a time, each step sees what the last one left.
+use archive
+use bag_rules
+use ecs
+use ecs_world
+
+const MOST_PLACES = 64
+
+value struct Worn {
+	place: int
+	kind: long
+}
+
+// The lists of a component are never changed in place, so snapshots may share them.
+struct Bag {
+	limits: bag_rules.BagLimits
+	items: [bag_rules.BagStack]
+}
+struct Gear {
+	worn: [Worn]
+}
+
+const ADD = 0
+const REMOVE = 1
+const GIVE = 2
+const WEAR = 3
+
+value struct Step {
+	id: u64
+	what: int
+	source, to: ecs.Entity // to: of GIVE only
+	thing: bag_rules.BagStack
+	place: long // of WEAR only
+}
+
+value struct Done {
+	id: u64
+	what: int
+	source, to: ecs.Entity
+	said: bag_rules.BagSaid
+}
+
+struct Carried {
+	w: ecs_world.World
+	bags: ecs_world.Pool[Bag]
+	gear: ecs_world.Pool[Gear]
+	kinds: {long: bag_rules.BagKind}
+	known: bool // whether there is a catalogue at all
+	next: u64
+	waiting: [Step]
+	done: [Done] // of the last time
+}
+
+fn carried(w: ecs_world.World) -> Carried {
+	return Carried { w, bags: ecs_world.member(w), gear: ecs_world.member(w), kinds: {}, known: false, next: 1, waiting: [], done: [] }
+}
+
+fn usual_limits() -> bag_rules.BagLimits = bag_rules.BagLimits { slots: 20, weight: 1000000 }
+
+// The number of the step, or 0.
+fn ask(c: Carried, s: Step) -> u64 {
+	if c.next==0||c.next==18446744073709551615 { return 0 }
+	var x = s
+	x.id = c.next
+	c.next += 1
+	push(c.waiting, x)
+	return x.id
+}
+
+fn _no(reason: int) -> bag_rules.BagSaid = bag_rules.BagSaid { about: 0, needed: 0, there: 0, reason }
+
+fn _kind(c: Carried, out: [bag_rules.BagKind], id: long) {
+	if !has(c.kinds, id)||any(out, k => k.id==id) { return }
+	var k = c.kinds[id]
+	k.id = id
+	push(out, k)
+}
+fn _kinds(c: Carried, items: [bag_rules.BagStack], id: long) -> [bag_rules.BagKind] {
+	let out: [bag_rules.BagKind] = []
+	for s in items { _kind(c, out, s.kind) }
+	_kind(c, out, id)
+	return out
+}
+
+fn _keep(c: Carried, r: int, items: [bag_rules.BagStack]) {
+	ecs_world.changes(c.bags, r)
+	c.bags.data[r] = Bag { limits: c.bags.data[r].limits, items }
+}
+
+fn _step(c: Carried, s: Step) -> bag_rules.BagSaid {
+	let from = ecs_world.row(c.bags, s.source)
+	if from<0 { return _no(bag_rules.TARGET) }
+	if !c.known { return _no(bag_rules.INVALID) }
+	let bag = c.bags.data[from]
+	let items = copy(bag.items)
+	if s.what==ADD||s.what==REMOVE {
+		let said = s.what==ADD ? bag_rules.add(items, bag.limits, _kinds(c, items, s.thing.kind), s.thing) : bag_rules.remove_from(items, s.thing)
+		if said.reason==bag_rules.OK { _keep(c, from, items) }
+		return said
+	}
+	if s.what==WEAR {
+		let g = ecs_world.row(c.gear, s.source)
+		if g<0||s.thing.count!=1||s.to.index>=0 { return _no(bag_rules.TARGET) }
+		let worn = c.gear.data[g].worn
+		let place = s.place>2147483647 ? int(s.place-4294967296) : int(s.place)
+		let said = bag_rules.wear(items, map(worn, x => x.place), _kinds(c, [], s.thing.kind), s.thing.kind, place)
+		if said.reason!=bag_rules.OK { return said }
+		_keep(c, from, items)
+		let next = copy(worn)
+		push(next, Worn { place, kind: s.thing.kind })
+		ecs_world.changes(c.gear, g)
+		c.gear.data[g] = Gear { worn: next }
+		return said
+	}
+	if s.what!=GIVE { return _no(bag_rules.INVALID) }
+	let to = ecs_world.row(c.bags, s.to)
+	if to<0||to==from { return _no(bag_rules.TARGET) }
+	let other = c.bags.data[to]
+	let theirs = copy(other.items)
+	let said = bag_rules.move(items, theirs, other.limits, _kinds(c, theirs, s.thing.kind), s.thing)
+	if said.reason!=bag_rules.OK { return said }
+	_keep(c, from, items)
+	_keep(c, to, theirs)
+	return said
+}
+
+// All steps that wait, in the order in which they were asked for; `done` says what became of each.
+fn resolve(c: Carried) {
+	c.done = []
+	if len(c.waiting)==0 { return }
+	let batch = c.waiting
+	c.waiting = []
+	for s in batch { push(c.done, Done { id: s.id, what: s.what, source: s.source, to: s.to, said: _step(c, s) }) }
+}
+
+fn _worn(a: archive.Archive, v: Worn, taken: [bool]) -> Worn {
+	let place = archive.wide(a, v.place, 4)
+	let kind = archive.wide(a, v.kind, 8)
+	if !a.ok||kind<=0||place<0||place>=MOST_PLACES||taken[int(place)] {
+		a.ok = false
+		return v
+	}
+	taken[int(place)] = true
+	return Worn { place: int(place), kind }
+}
+
+// What is worn. Whether the things are still in the catalogue is for the game to see.
+fn gear(a: archive.Archive, g: Gear) -> Gear {
+	if a.writing&&len(g.worn)>MOST_PLACES {
+		a.ok = false
+		return g
+	}
+	if archive.wide(a, 1, 1)!=1 { a.ok = false }
+	let n = int(archive.wide(a, len(g.worn), 1))
+	if n>MOST_PLACES { a.ok = false }
+	let taken = array(MOST_PLACES, false)
+	let out: [Worn] = []
+	for i in 0..n {
+		if !a.ok { return g }
+		push(out, _worn(a, a.writing ? g.worn[i] : Worn { place: 0, kind: 0 }, taken))
+	}
+	return a.ok ? Gear { worn: out } : g
+}
+
+test "steps are done in their order, and a refused one changes nothing" {
+	let c = carried(ecs_world.world())
+	c.known = true
+	c.kinds[4] = bag_rules.BagKind { id: 0, most: 5, weight: 1, places: 2 }
+	let a = ecs_world.create(c.w.entities)
+	let b = ecs_world.create(c.w.entities)
+	for e in [a, b] { ecs_world.put(c.bags, e, Bag { limits: usual_limits(), items: [] }) }
+	ecs_world.put(c.gear, b, Gear { worn: [] })
+	let step: fn(int, ecs.Entity, ecs.Entity, long) -> Step = (what, x, y, n) => Step { id: 0, what, source: x, to: y, thing: bag_rules.BagStack { kind: 4, count: n }, place: 1 }
+	assert ask(c, step(ADD, a, ecs.nobody(), 7))==1
+	ask(c, step(GIVE, a, b, 6))
+	ask(c, step(GIVE, a, b, 6))
+	ask(c, step(WEAR, b, ecs.nobody(), 1))
+	ask(c, step(WEAR, b, ecs.nobody(), 1))
+	ask(c, step(REMOVE, a, ecs.nobody(), 1))
+	ask(c, step(GIVE, a, a, 1))
+	resolve(c)
+	let said = map(c.done, d => d.said.reason)
+	let want = [0, 0, bag_rules.MISSING, 0, bag_rules.BUSY, 0, bag_rules.TARGET]
+	for i in 0..7 { assert said[i]==want[i] }
+	assert len(c.bags.data[0].items)==0&&len(c.bags.data[1].items)==2&&c.gear.data[0].worn[0].kind==4
+	let w = archive.writer()
+	gear(w, c.gear.data[0])
+	assert len(w.data)==2+12&&len(gear(archive.reader(w.data), Gear { worn: [] }).worn)==1
+	w.data[1] = 2
+	let r = archive.reader(w.data)
+	gear(r, Gear { worn: [] })
+	assert !r.ok
+}

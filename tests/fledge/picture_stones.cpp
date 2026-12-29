@@ -1,5 +1,6 @@
 // Stones of pictures of ground and their places (engine/render/PictureStones.h). The recorded result is that of the C++ that the Fledge code
 // took the place of.
+#include "by_order.h"
 #include "engine/render/PictureStones.h"
 #include <chrono>
 #include <cmath>
@@ -100,5 +101,5 @@ int main(int argc, char** argv) {
         for (const auto& t : out) add(t.x, 1e4), add(t.z, 1e4), add(int64_t(t.stone));
     }
     std::printf("%08x, %zu stones, %zu places\n", hash, found, placed);
-    if (argc < 2 && hash != 0x2a14ef2au) return std::printf("not what the C++ gave\n"), 1;
+    if (argc < 2 && hash != BY_ORDER(0x2a14ef2au, 0xc9941001u)) return std::printf("not what the C++ gave\n"), 1;
 }
