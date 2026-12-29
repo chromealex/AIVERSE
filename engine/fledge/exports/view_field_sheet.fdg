@@ -1,0 +1,29 @@
+// Calls for the fields of a map (field_sheet.fdg, engine/view/game/GameFieldView.cpp). A document comes as JsonRows of engine/data/Json.h.
+use field_sheet
+use game_data
+use game_rows
+
+@export(nemi_fdg_view_field_look) fn view_field_look(
+	texts: [u8], spots: [game_data.TextSpot], kind: field_sheet.MapFieldKind, stops: [f32], tell: fn(str)
+) -> field_sheet.MapFieldLook {
+	let d = game_rows.Doc { text: texts, plain: texts, rows: spots }
+	return field_sheet.read(d, game_rows.At { row: 0 }, kind, stops, tell)
+}
+
+@export(nemi_fdg_view_field_picture) fn view_field_picture(
+	g: field_sheet.MapFieldGrid, l: field_sheet.MapFieldLook, unit: f64, numbers: [int], sight, owners: [u8], coarse: int, out: [u8]
+) {
+	field_sheet.picture(g, l, unit, numbers, sight, owners, coarse, out)
+}
+
+@export(nemi_fdg_view_field_sparks) fn view_field_sparks(
+	g: field_sheet.MapFieldGrid, l: field_sheet.MapFieldLook, unit: f64, numbers: [int], sight: [u8], start: int
+) -> [int] {
+	return field_sheet.sparks(g, l, unit, numbers, sight, start)
+}
+
+@export(nemi_fdg_view_field_step) fn view_field_step(w, h: int) -> int = field_sheet.step(w, h)
+
+@export(nemi_fdg_view_field_sheet) fn view_field_sheet_of(w, h: int, height: fn(f32, f32) -> f32, out: [f32], corners: [u32]) {
+	field_sheet.sheet(w, h, height, out, corners)
+}

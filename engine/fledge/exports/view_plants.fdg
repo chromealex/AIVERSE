@@ -1,0 +1,8 @@
+// Calls for the plants of a planet (planet_plants.fdg, engine/view/fledge/PlanetPlants.cpp).
+use planet_plants
+use view_planet
+
+@export(nemi_fdg_orb_plants) fn orb_plants(cells, k: int, radius: f32, heights, corners: [f32], flags: [u8], woods: planet_plants.OrbWoods) -> [planet_plants.OrbPlant] {
+	let g = view_planet.Orb { cells, k, radius, ways: [], heights, normals: [], same: [] }
+	return planet_plants.plants(g, corners, flags, woods)
+}

@@ -115,6 +115,7 @@ use relief_rays
 use rig_settings
 use rock_model
 use scene_groups
+use ray_scene
 use ray_tables
 use sprite_rows
 use screen_box
@@ -4454,3 +4455,9 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 @export(nemi_fdg_ray_tables) fn ray_tables_of(facts: ptr) -> fn(ray_tables.RayDo, long, long, long, ptr, ptr) -> long = ray_tables.open(facts)
 
 @export(nemi_fdg_ray_row) fn ray_row(o: ray_tables.RayDrawn, material, flags: long) -> ray_tables.RayThing = ray_tables.row(o, material, flags)
+
+// The scene of rays of one renderer (ray_scene.fdg), to be made and called in a memory of its own.
+@export(nemi_fdg_ray_scene) fn ray_scene_of(facts, card: ptr) -> fn(ray_scene.RaySceneDo, ray_scene.RayRules, long, ptr) -> long = ray_scene.open(facts, card)
+
+// The number of the structure of a shape, from its 48 words.
+@export(nemi_fdg_ray_shape) fn ray_shape(words: [u32]) -> u64 = ray_scene.shape_key(words)

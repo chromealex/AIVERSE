@@ -386,7 +386,7 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
                 op.set("kind", Json::string("decimate"));
                 op.set("ratio", level.has("ratio") ? level["ratio"] : Json::number(std::pow(.5, double(k + 1)), 6));
                 op.set("error", level.has("error") ? level["error"] : Json::number(.02 * double(k + 1), 6));
-                meshOperation(coarse, op, cancel);
+                modifier(coarse, op);
                 require(m->vertices.size() + coarse.vertices.size() <= 500000 && m->indices.size() + coarse.indices.size() <= 1500000,
                         "model geometry budget exceeded by LOD levels");
                 Primitive lp = p;

@@ -264,7 +264,7 @@ private:
     // Parked regions within `ring` regions of an observer (character or
     // projectile), in Cell order. Read-only; shared by the selector and the
     // pre-tick collision residency request.
-    std::set<world::Cell> residencyWakeCells(const Simulation&,uint64_t ring)const;
+    std::vector<world::Cell> residencyWakeCells(const Simulation&,uint64_t ring)const;
     static world::Bounds residencyCellBounds(world::Cell);
     bool residencyCollisionReady(world::Cell)const;
     void tick(Simulation&);

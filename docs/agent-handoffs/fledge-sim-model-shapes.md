@@ -1,0 +1,30 @@
+# Fledge port, area sim: the shapes of the modeling library
+
+Date: 2026-12-29. Branch: `claude/project-thread-5t7520`, stages go into `claude/project-thread-85kgdi`.
+
+## Done
+
+- `shape_asked.fdg`, `curve_asked.fdg`: all kinds of geometry and curves of a model document, from the document to the mesh, with their checks and messages.
+- `mesh_change.fdg`: all modifiers and the cuts of two meshes, except `remesh`, which needs the volumes of `VolumeCsg.cpp`.
+- `mesh_brush.fdg`, `joint_reach.fdg`, `paint_bake.fdg`, `element_mesh.fdg`, `fur_coat.fdg`: brushes, ways of joints, baking of details, boxes, skeletons and foliage, fur.
+- `view_draw.fdg`, `view_match.fdg`: a picture as a model: silhouettes, views, likeness.
+- `answer.fdg` reads numbers, vectors and words of a document with the messages that the C++ had.
+- `Advanced.cpp`, `Boolean.cpp` and `Curves.cpp` of `libraries/modeling` are gone. `FledgeMesh.h` there holds the way to Fledge: a document (`Asked`), a mesh (`take`).
+
+## Checked
+
+- `tests/fledge/model_shapes.cpp`, built against the old C++ and the new: 33615 digests are the same bit by bit, among them 3000 random and spoiled descriptions with up to three
+  changes each. The test in the tree keeps the first 500. Only a prefix differs: "unknown geometry kind" and "unknown modifier" now begin with "modeling: " like all others.
+- Linux, linked by hand with the libraries of the build: the tests `modeling_mesh_ops`, `generators`, `texture_bake`, `fur`, `parts`, `viewport`, `volume_fields`, `curves`,
+  `edges`, `sculpt`, `examples`, `physics`, `joints`, `surface` and `image_text` pass.
+- Times: `docs/fledge/sim.md`.
+
+## Not run
+
+`modeling_script`, `modeling_authoring`, `modeling_pack`, `modeling_image_text_mcp` and the tests through the modeling program (they need the editor library), GPU tests, Metal,
+WebAssembly, MSVC, macOS, iOS, Android.
+
+## Next
+
+Of `libraries/modeling`: documents and history, joints and clips, text, outlines and logos, volumes and `SdfField.h`, collision, fracture, export, packs, scripts. Then the CPU animation of
+`engine/render`: `AnimationGraph`, `Animation`, `AnimationController`, `AnimationRig`, `AnimationMotion`, `FullBodyIK`, `SurfaceLocomotion`.
