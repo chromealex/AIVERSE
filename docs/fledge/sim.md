@@ -117,6 +117,11 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Card game: setup, step, actions, view | 10.9, 6.7, 3.2, 3.2 us | 8.3, 2.7, 2.0, 2.5 us |
 | Card game, a choice of the bot | 43 us | 6.9 us |
 | Card game: game of a view, value, faults, library file | 2.7, 0.09, 1.6, 6.7 us | 3.2, 0.25, 1.9, 15 us |
+| Tactics: cells in reach of a unit, over storeys too | 14.2, 17.7 us | 8.3, 8.8 us |
+| Tactics: a turn, actions, view, a round of orders | 7.1, 4.7, 3.3, 11.8 us | 1.6, 3.1, 1.7, 7.5 us |
+| Tactics, a choice of the bot | 77 us | 9.6 us |
+| Tactics: line, shot, cover, sight, distance | 0.16, 0.26, 0.15, 0.08, 0.03 us | 0.19, 0.29, 0.09, 0.09, 0.06 us |
+| Tactics: check of a state, scenario file | 0.23, 8.8 us | 0.38, 19 us |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
