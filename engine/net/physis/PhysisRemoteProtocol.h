@@ -1,27 +1,24 @@
 // PHYSIS Stage 25: versioned remote editor envelopes over net::Conn.
 // Independent of game-module gameplay input, editor GUI and platform transport.
+// The bytes, the rules of both sides and the texts are Fledge (engine/fledge/field_edits.fdg).
 #pragma once
 #include "engine/physis/PhysisFieldRuntime.h"
+#include "engine/fledge/FieldEdits.h"
 #include "engine/net/Conn.h"
+#include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <utility>
 
 namespace nemi::physis::remote {
-inline constexpr std::uint32_t kMagic=0x53594850u; // PHYS, little endian
-inline constexpr std::uint16_t kVersion=1;
 inline constexpr std::size_t kMaxFrame=40u*1024u;
 inline constexpr std::size_t kMaxText=240;
 // Stable V1 receipt diagnostics: when the durable journal is unavailable,
 // Unknown must NOT trigger automatic Submit retries. Keeping this as V1
 // receipt detail preserves existing binary layouts and journal schemas.
-inline constexpr const char* kJournalDurabilityUnavailable =
-    "PHYSIS journal unavailable; receipt durability unconfirmed";
-inline constexpr const char* kJournalRetrySuspended =
-    "PHYSIS journal unavailable; new edits and retries suspended";
 inline bool journalRetrySuspended(const std::string& detail) {
-    return detail==kJournalDurabilityUnavailable ||
-           detail==kJournalRetrySuspended;
+    return detail==fledge::edits::words(67) || detail==fledge::edits::words(53);
 }
 
 enum class Message : std::uint8_t { Submit=1, Query=2, Receipt=3 };
@@ -42,92 +39,51 @@ struct Packet {
     Command command{};
     Receipt receipt{};
 };
-inline bool terminal(Result r) {
-    return r==Result::Applied || r==Result::Rejected ||
-           r==Result::Conflict || r==Result::Denied;
+inline Receipt receiptOf(const fledge::edits::Packet& p,std::span<const std::uint8_t> bytes) {
+    return {Result(p.result),std::uint32_t(p.planned),p.revision,
+            {reinterpret_cast<const char*>(bytes.data())+p.at,std::size_t(p.size)}};
 }
-inline bool validResult(Result r) {
-    switch(r) {
-        case Result::Unknown: case Result::Queued: case Result::Applied:
-        case Result::Rejected: case Result::Conflict: case Result::Denied: return true;
-    }
-    return false;
-}
-inline bool protocolError(std::string* e,const char* what) {
-    if(e)*e=what;
+inline bool protocolError(std::string* e,int text) {
+    if(e)*e=fledge::edits::words(text);
     return false;
 }
 inline bool encode(const Packet& p,net::Bytes& result,std::string* error=nullptr) {
-    if(!p.clientInstance || !p.requestId)
-        return protocolError(error,"PHYSIS invalid session/request ID");
-    ByteWriter w;
-    w.u32(kMagic);w.u16(kVersion);w.u8(std::uint8_t(p.kind));
-    w.u64(p.clientInstance);w.u64(p.requestId);
-    if(p.kind==Message::Submit) {
-        if(p.command.args.empty() || p.command.args.size()>4096)
-            return protocolError(error,"PHYSIS command argument limit");
-        ByteWriter command;
+    ByteWriter command;
+    const bool submit=p.kind==Message::Submit && p.clientInstance && p.requestId;
+    if(submit) {
+        if(p.command.args.empty() || p.command.args.size()>4096)return protocolError(error,24);
         writeCommand(command,p.command);
-        if(command.buf.size()>kMaxFrame-32)
-            return protocolError(error,"PHYSIS oversize nested command");
-        w.u32(std::uint32_t(command.buf.size()));
-        w.buf.insert(w.buf.end(),command.buf.begin(),command.buf.end());
-    } else if(p.kind==Message::Receipt) {
-        if(!validResult(p.receipt.result)||p.receipt.detail.size()>kMaxText)
-            return protocolError(error,"PHYSIS invalid receipt");
-        w.u8(std::uint8_t(p.receipt.result));
-        w.u32(p.receipt.scheduledTick);w.u64(p.receipt.revision);
-        w.str(p.receipt.detail);
-    } else if(p.kind!=Message::Query)
-        return protocolError(error,"PHYSIS unknown message kind");
-    if(w.buf.size()>kMaxFrame)
-        return protocolError(error,"PHYSIS packet exceeds frame bound");
-    result=std::move(w.buf);
+    }
+    fledge::edits::Packet head;
+    head.editor=p.clientInstance;head.request=p.requestId;head.kind=int32_t(p.kind);
+    head.size=int32_t(submit ? command.buf.size() : p.receipt.detail.size());
+    head.result=int32_t(p.receipt.result);head.planned=p.receipt.scheduledTick;head.revision=p.receipt.revision;
+    std::array<std::uint8_t,fledge::edits::kHead> front;
+    const int size=fledge::edits::write(head,front);
+    if(size<0)return protocolError(error,-size);
+    const char* detail=p.receipt.detail.data();
+    result.clear();
+    result.reserve(std::size_t(size+head.size));
+    result.insert(result.end(),front.begin(),front.begin()+size);
+    if(submit)result.insert(result.end(),command.buf.begin(),command.buf.end());
+    else if(p.kind==Message::Receipt)result.insert(result.end(),detail,detail+head.size);
     if(error)error->clear();
     return true;
 }
 inline bool decode(const net::Bytes& bytes,Packet& output,std::string* error=nullptr) {
-    if(bytes.size()<23 || bytes.size()>kMaxFrame)
-        return protocolError(error,"PHYSIS packet length invalid");
-    ByteReader r(bytes.data(),bytes.size());
-    const std::uint32_t magic=r.u32();
-    const std::uint16_t version=r.u16();
-    const std::uint8_t kind=r.u8();
+    const auto p=fledge::edits::read(bytes);
+    if(p.fault && !p.late)return protocolError(error,p.fault);
     Packet candidate;
-    candidate.clientInstance=r.u64();candidate.requestId=r.u64();
-    if(!r.ok()||magic!=kMagic||version!=kVersion||
-       !candidate.clientInstance||!candidate.requestId)
-        return protocolError(error,"PHYSIS packet header invalid");
-    if(kind==1) {
-        candidate.kind=Message::Submit;
-        const auto length=r.u32();
-        if(!r.ok()||!length||length>kMaxFrame-32)
-            return protocolError(error,"PHYSIS command length invalid");
-        net::Bytes raw;raw.reserve(length);
-        for(std::uint32_t i=0;i<length&&r.ok();++i)raw.push_back(r.u8());
-        if(!r.ok())return protocolError(error,"PHYSIS command truncated");
-        ByteReader nested(raw.data(),raw.size());
+    candidate.kind=Message(p.kind);
+    candidate.clientInstance=p.editor;candidate.requestId=p.request;
+    if(candidate.kind==Message::Submit) {
+        ByteReader nested(bytes.data()+p.at,std::size_t(p.size));
         candidate.command=readCommand(nested);
         if(!nested.ok()||!nested.atEnd()||candidate.command.args.empty()||
            candidate.command.args.size()>4096)
-            return protocolError(error,"PHYSIS malformed nested command");
-    } else if(kind==2) candidate.kind=Message::Query;
-    else if(kind==3) {
-        candidate.kind=Message::Receipt;
-        candidate.receipt.result=Result(r.u8());
-        candidate.receipt.scheduledTick=r.u32();
-        candidate.receipt.revision=r.u64();
-        const auto len=r.u32();
-        if(!r.ok()||len>kMaxText)
-            return protocolError(error,"PHYSIS receipt length invalid");
-        candidate.receipt.detail.reserve(len);
-        for(std::uint32_t i=0;i<len&&r.ok();++i)
-            candidate.receipt.detail.push_back(char(r.u8()));
-        if(!validResult(candidate.receipt.result))
-            return protocolError(error,"PHYSIS invalid receipt status");
-    } else return protocolError(error,"PHYSIS packet type unknown");
-    if(!r.ok()||!r.atEnd())
-        return protocolError(error,"PHYSIS trailing/truncated packet");
+            return protocolError(error,5);
+    } else if(candidate.kind==Message::Receipt)candidate.receipt=receiptOf(p,bytes);
+    if(p.fault)return protocolError(error,p.fault);
     output=std::move(candidate);
     if(error)error->clear();
     return true;
