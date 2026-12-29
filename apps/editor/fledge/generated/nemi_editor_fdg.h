@@ -371,6 +371,51 @@ FL_STATIC_ASSERT(FL_ALIGNOF(MapFlash) == 4);
 FL_STATIC_ASSERT(offsetof(MapFlash, lift) == 0);
 FL_STATIC_ASSERT(offsetof(MapFlash, fill) == 4);
 FL_STATIC_ASSERT(offsetof(MapFlash, edge) == 8);
+typedef struct FlatEvent { double x; double y; double dx; double dy; double amount; int32_t kind; } FlatEvent; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FlatEvent) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(FlatEvent) == 8);
+FL_STATIC_ASSERT(offsetof(FlatEvent, x) == 0);
+FL_STATIC_ASSERT(offsetof(FlatEvent, y) == 8);
+FL_STATIC_ASSERT(offsetof(FlatEvent, dx) == 16);
+FL_STATIC_ASSERT(offsetof(FlatEvent, dy) == 24);
+FL_STATIC_ASSERT(offsetof(FlatEvent, amount) == 32);
+FL_STATIC_ASSERT(offsetof(FlatEvent, kind) == 40);
+typedef struct FlatHand { double press_x; double press_y; double travel; double pressure; int32_t held; int32_t dragging; int32_t aborted; } FlatHand; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FlatHand) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(FlatHand) == 8);
+FL_STATIC_ASSERT(offsetof(FlatHand, press_x) == 0);
+FL_STATIC_ASSERT(offsetof(FlatHand, press_y) == 8);
+FL_STATIC_ASSERT(offsetof(FlatHand, travel) == 16);
+FL_STATIC_ASSERT(offsetof(FlatHand, pressure) == 24);
+FL_STATIC_ASSERT(offsetof(FlatHand, held) == 32);
+FL_STATIC_ASSERT(offsetof(FlatHand, dragging) == 36);
+FL_STATIC_ASSERT(offsetof(FlatHand, aborted) == 40);
+typedef struct FlatSample { double x; double y; float motion_x; float motion_y; float pan_x; float pan_y; float zoom; float pressure; int32_t left; int32_t middle; int32_t right; int32_t pointer; int32_t moved; int32_t pen; int32_t draws; int32_t lists; int32_t rotates; int32_t deletes; int32_t cancels; int32_t right_ends; int32_t undoes; int32_t redoes; int32_t command; } FlatSample; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FlatSample) == 104);
+FL_STATIC_ASSERT(FL_ALIGNOF(FlatSample) == 8);
+FL_STATIC_ASSERT(offsetof(FlatSample, x) == 0);
+FL_STATIC_ASSERT(offsetof(FlatSample, y) == 8);
+FL_STATIC_ASSERT(offsetof(FlatSample, motion_x) == 16);
+FL_STATIC_ASSERT(offsetof(FlatSample, motion_y) == 20);
+FL_STATIC_ASSERT(offsetof(FlatSample, pan_x) == 24);
+FL_STATIC_ASSERT(offsetof(FlatSample, pan_y) == 28);
+FL_STATIC_ASSERT(offsetof(FlatSample, zoom) == 32);
+FL_STATIC_ASSERT(offsetof(FlatSample, pressure) == 36);
+FL_STATIC_ASSERT(offsetof(FlatSample, left) == 40);
+FL_STATIC_ASSERT(offsetof(FlatSample, middle) == 44);
+FL_STATIC_ASSERT(offsetof(FlatSample, right) == 48);
+FL_STATIC_ASSERT(offsetof(FlatSample, pointer) == 52);
+FL_STATIC_ASSERT(offsetof(FlatSample, moved) == 56);
+FL_STATIC_ASSERT(offsetof(FlatSample, pen) == 60);
+FL_STATIC_ASSERT(offsetof(FlatSample, draws) == 64);
+FL_STATIC_ASSERT(offsetof(FlatSample, lists) == 68);
+FL_STATIC_ASSERT(offsetof(FlatSample, rotates) == 72);
+FL_STATIC_ASSERT(offsetof(FlatSample, deletes) == 76);
+FL_STATIC_ASSERT(offsetof(FlatSample, cancels) == 80);
+FL_STATIC_ASSERT(offsetof(FlatSample, right_ends) == 84);
+FL_STATIC_ASSERT(offsetof(FlatSample, undoes) == 88);
+FL_STATIC_ASSERT(offsetof(FlatSample, redoes) == 92);
+FL_STATIC_ASSERT(offsetof(FlatSample, command) == 96);
 typedef struct PreviewHand { double travel; double touch_travel; int32_t held; int32_t armed; int32_t touched; int32_t several; int32_t touch_armed; } PreviewHand; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PreviewHand) == 40);
 FL_STATIC_ASSERT(FL_ALIGNOF(PreviewHand) == 8);
@@ -637,6 +682,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SceneLine) == FL_ALIGNOF(int64_t));
 typedef struct { NatureArrow *ptr; int64_t len; } fl_arr_NatureArrow;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureArrow) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_FlatEvent
+#define FL_TYPE_fl_arr_FlatEvent
+typedef struct { FlatEvent *ptr; int64_t len; } fl_arr_FlatEvent;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatEvent) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_PeerLine
 #define FL_TYPE_fl_arr_PeerLine
 typedef struct { PeerLine *ptr; int64_t len; } fl_arr_PeerLine;
@@ -843,38 +893,13 @@ bool nemi_editor_fdg_rows_matter(fl_arr_u8 at, int32_t usual);
 fl_arr_u8 nemi_editor_fdg_rows_digits(fl_arr_i8 levels);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_rows_field(fl_arr_i8 kinds, fl_arr_u8 amounts, int32_t number);
-int32_t nemi_editor_fdg_json_next(fl_str s, int32_t at);
-int32_t nemi_editor_fdg_json_text_end(fl_str s, int32_t at);
-int32_t nemi_editor_fdg_json_member(fl_str s, fl_str name);
-int32_t nemi_editor_fdg_json_object_end(fl_str s, int32_t at);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-int32_t nemi_editor_fdg_names_key(fl_str s, fl_str old, fl_str now, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_names_changed(fl_str what, fl_str s, fl_str old, fl_str now, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_project_format(fl_str folder, int32_t oldest);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_int nemi_editor_fdg_names_words(fl_str s, fl_str name);
+fl_arr_str nemi_editor_fdg_project_migrate(fl_str folder, fl_str engine, int32_t format, int32_t oldest, int32_t what);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_int nemi_editor_fdg_names_engine(fl_str s);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_u8 nemi_editor_fdg_names_engine_edited(fl_str s, fl_arr_int edits);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_int nemi_editor_fdg_names_targets(fl_str s, fl_arr_str old);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_u8 nemi_editor_fdg_names_edited(fl_str s, fl_arr_int edits, fl_arr_str names);
-bool nemi_editor_fdg_lua_defines(fl_str s, fl_str name);
-int32_t nemi_editor_fdg_project_kind(fl_str name);
-bool nemi_editor_fdg_project_skipped(fl_str folder);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_str nemi_editor_fdg_project_step(fl_str path, fl_arr_u8 text, bool is_map, int32_t of_rules);
-/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-int32_t nemi_editor_fdg_project_manifest(fl_str text, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
-int32_t nemi_editor_fdg_project_format(fl_str text, int32_t oldest);
-/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-int32_t nemi_editor_fdg_project_file(fl_str path, fl_str text, int32_t format, fl_str engine, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_str nemi_editor_fdg_project_new(fl_str title, int32_t format, fl_str engine);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_str nemi_editor_fdg_project_notices(int32_t from_format, fl_arr_str hooked);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_str nemi_editor_fdg_project_report(int32_t from_format, int32_t format, fl_str api, int32_t state, fl_arr_str changes, fl_arr_str notes, fl_arr_str errors);
+fl_str nemi_editor_fdg_project_report(bool json, int32_t from_format, int32_t format, fl_str api, int32_t state, fl_arr_str changes, fl_arr_str notes, fl_arr_str errors);
 float nemi_editor_fdg_ray_triangles(Ray ray, fl_arr_f32 corners, int32_t size, fl_arr_u32 order, float edge, float flat);
 float nemi_editor_fdg_ray_box(Ray ray, PickBox box);
 PickHit nemi_editor_fdg_ray_boxes(Ray ray, fl_arr_PickBox all);
@@ -909,6 +934,10 @@ int64_t nemi_editor_fdg_field_color(int32_t kind, int32_t amount);
 int64_t nemi_editor_fdg_border_color(int32_t letter, bool picked);
 float nemi_editor_fdg_shell_inside(fl_arr_f32 corners, int32_t size, fl_arr_u32 order);
 bool nemi_editor_fdg_shell_hides(vec3 eye, vec3 ahead, bool flat, vec3 center, float bound, float inner);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_FlatEvent nemi_editor_fdg_flat_events(FlatHand before, FlatSample s);
+FlatHand nemi_editor_fdg_flat_next(FlatHand before, FlatSample s);
+bool nemi_editor_fdg_own_sidecar(fl_str name);
 PreviewAct nemi_editor_fdg_preview_press(PreviewHand before, PreviewPress p);
 PreviewView nemi_editor_fdg_preview_go(PreviewView view, PreviewWay way);
 OrbitView nemi_editor_fdg_view_nearest(OrbitView from, OrbitView to);

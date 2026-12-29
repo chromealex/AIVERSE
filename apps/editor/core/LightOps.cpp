@@ -1,5 +1,3 @@
-#include "SceneEntityOps.h"
-#include "TransmuteOps.h"
 #include "FledgeOps.h"
 #include "DocumentLightIdentity.h"
 #include "LightOps.h"
@@ -45,8 +43,7 @@ void patchMapLighting(Json& document, const Json& patch) {
 }
 
 void registerLightOps(Workspace& ws) {
-    registerSceneEntityOps(ws);
-    registerTransmuteOps(ws);
+    registerFledgeOps(ws, "scene");
     registerFledgeOps(ws, "light");
     // Served by the linked HTML5 Studio (Scene weather preview, the same path as the Lighting panel).
     ws.registerOp({"view_lighting", "Studio Scene preview of time of day / clouds / storm (does not change the map): time 0..1, "

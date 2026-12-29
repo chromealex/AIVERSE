@@ -73,6 +73,8 @@ use inspector_edits
 use process_drag
 use scan_cards
 use scene_marks
+use scene_objects
+use scene_ops
 use studio_forms
 use studio_inspector
 use studio_lamps
@@ -1651,6 +1653,8 @@ fn _ops(group: str) -> [ops.Op] {
 		"mods" => mods_ops.table()
 		"net" => net_ops.table()
 		"scenario" => scenario_ops.table()
+		"scene" => scene_ops.table()
+		"scene_objects" => scene_objects.table()
 		"scripts" => script_ops.table()
 		"xr" => xr_ops.table()
 		"schema" => schema_ops.table()

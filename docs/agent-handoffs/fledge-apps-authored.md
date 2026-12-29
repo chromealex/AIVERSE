@@ -198,4 +198,17 @@ call has two mistakes. `tests/fledge/editor_ops.cpp`, `tests/ai_graph_mcp_test.p
 `tests/pulse/pipeline.py` and the MCP tests of mechanics and the registry pass. `StudioAssetTransfers.cpp` and `tools/mcp/main.cpp` were only
 checked for syntax. Not run: Studio with its tests, a build of the whole.
 
-Next step: entities of a scene, saves of worlds, caves, collaboration on a map; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
+## Stage 113: objects of a scene, TRANSMUTE
+
+`scene_objects.fdg` knows where an object of a map is, its components, how it is moved, turned and changed; `EditorEntityAdapter.cpp` keeps the C++
+calls that Studio uses. `scene_ops.fdg` has the 7 operations of scenes and their light. TRANSMUTE shares the rules of mechanics in
+`mechanic_ops.fdg`. `EditorEntityAdapter.h` and `AuthoringComponents.h` no longer hold the rules; `TransmuteOps.h` is gone.
+
+Checked: about 12,700 random calls on flat and world maps, old server against new, with files and map: the same. 400 runs of 200 random calls of the C++
+adapter: 386 the same; in the other 14 an object had a scale of 0 that no document may have, and a patch that sets both size and turn now mends it
+(before: refused). A move that would put an authored object outside the limits together with a change of height is now refused (before: written,
+and the object could not be read again). A patch with position and turn of an object of a flat map raises the revision once, not twice.
+`tests/fledge/editor_ops.cpp`, the tests of the scene adapter, rotation and oriented colliders, `tests/editor/scene_entity_mcp.py` and
+`tools/mcp/test_transmute_stdio.py` pass. Studio's session and its tests were only checked for syntax. Not run: Studio, a build of the whole.
+
+Next step: saves of worlds, caves, collaboration on a map; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
