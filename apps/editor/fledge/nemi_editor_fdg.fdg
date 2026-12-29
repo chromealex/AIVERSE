@@ -7,6 +7,10 @@ use game_projects
 use gen_ops
 use map_ops
 use time_ops
+use liqua_ops
+use ground_ops
+use geometry_ops
+use proxy_ops
 use planet_ops
 use object_ops
 use studio_links
@@ -1575,6 +1579,10 @@ fn _ops(group: str) -> [ops.Op] {
 		"planets" => planet_ops.table()
 		"checks" => check_ops.table()
 		"time" => time_ops.table()
+		"liqua" => liqua_ops.table()
+		"ground" => ground_ops.table()
+		"geometry" => geometry_ops.table()
+		"proxies" => proxy_ops.table()
 		"map" => map_ops.table()
 		"objects" => object_ops.table()
 		"tiles" => tile_ops.table()

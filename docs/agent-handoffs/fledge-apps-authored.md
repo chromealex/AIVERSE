@@ -153,4 +153,15 @@ Not run: Studio with its tests, tests_editor, a build of the whole.
 Found, old and new alike, not mended here: loading the save of a game with raids crashes in `hashRaid` (`engine/game/Raid.cpp`), seen with
 timetravel_restore_check, kind "save". Snapshots of the same game are fine.
 
-Next step: the document of a map (`MapDoc.cpp`); materials after `fs.is_link` of Fledge.
+## Stage 109: liquids, soft ground, static scenery, far stand-ins
+
+`liqua_ops.fdg`, `ground_ops.fdg`, `geometry_ops.fdg` and `proxy_ops.fdg` (22 operations). The C++ beside them (`LiquaOps`, `GroundOps`, `GeometryOps`,
+`SurfaceProxyOps`) reads and runs with the engine: parsers, solvers, models, cooked archives. The way of a walker over soft ground, the cells
+of a lattice and the changes of a scene are made in Fledge.
+
+Checked: 1,300 random calls, old server against new, with all files: the same, but where a call has two mistakes another one may be named.
+Archives of `strata-cooked` hold the time of cooking and differ between two runs of the old server too, so they were left out.
+MCP tests liqua, strata_cook and the registry pass, `tests/fledge/editor_ops.cpp` too. Not run: Studio with its tests, `tests/strata_editor_test.cpp`,
+a build of the whole.
+
+Next step: saves of worlds, animation, numbers; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
