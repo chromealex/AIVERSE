@@ -593,6 +593,7 @@
     "demos/xr-room/build.sh",
     "engine/i18n/SystemLanguage.cpp",
     "engine/pack/http/HttpWeb.cpp",
+    "engine/system/http/HttpWeb.cpp",
     "engine/platform/gamepad/GamepadWeb.cpp",
     "engine/platform/haptics/HapticsWeb.cpp",
     "engine/platform/speech/SystemSpeechWeb.cpp",
