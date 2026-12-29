@@ -1,0 +1,6 @@
+use game_texts
+
+test "system language preferences keep the first spelling after normalization" {
+	assert join(game_texts.tags(["", "ru_RU", "pt-BR", "ru-RU", "en", "en"]), "|")=="ru-RU|pt-BR|en"
+	assert len(game_texts.tags([]))==0
+}

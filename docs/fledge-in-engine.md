@@ -336,6 +336,8 @@ most 64 bytes.
 
 ## Platforms
 
+For the [Apple language check](agent-handoffs/fledge-core-system-languages.md), keep CoreFoundation and the generated types in separate translation units. The platform supplies raw tags and `game_texts.tags` normalizes them.
+
 GCC and Clang compile the generated C on every platform, with the compiler of the engine; for WebAssembly it gets
 `-D__wasi__`, the form of the Fledge runtime without processes and signals, and `-mno-simd128 -fno-lto`,
 as `setjmp` cannot call functions with vector parameters there. 32-bit ARM and x86 need Clang.
