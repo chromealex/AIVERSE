@@ -438,10 +438,14 @@ fn pay(g: game.Game, rec: int, amount: num.Num) {
 		}
 		return
 	}
-	var have = a.slot!=0 ? sides.of(g, g.player_economy, a.slot).stock[r.currency] : a.wallet
+	let have = a.slot!=0 ? sides.of(g, g.player_economy, a.slot).stock[r.currency] : a.wallet
 	let need = num.zero()-amount
 	let taken = num.least(need, num.most(have, num.zero()))
-	have -= taken
+	if a.slot!=0 {
+		sides.of(g, g.player_economy, a.slot).stock[r.currency] = have-taken
+	} else {
+		a.wallet = have-taken
+	}
 	a.debt += need-taken
 	// what he could not cover is owed to the bank
 }

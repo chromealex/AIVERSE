@@ -1,0 +1,501 @@
+// Reads the part "traffic" of a game's rules: the cars, buses and signals of a city, the people on its sidewalks, the services that answer what
+// happens, the citizens with homes and jobs, the gangs.
+use game/num
+use game/pairs
+use game/rule_book as book
+use game/traffic
+use game/vec
+use game_rows as doc
+use rules_doc
+
+const _NOBODY = 65535
+const _MOST_WEIGHT: long = 1000000
+let _KINDS = ["injured", "crime", "fire", "wreck"]
+
+fn _ticks(r: book.Reader, s: num.Num) -> long = max(long(0), num.cut(num.times(s, r.rate)))&4294967295
+
+fn _not_negative(r: book.Reader, j: doc.At, key: str, other: num.Num, where: str) -> num.Num! {
+	return book.has_key(r, j, key) ? book.not_negative(r, j, key, other, where)? : other
+}
+
+fn _positive(r: book.Reader, j: doc.At, key: str, other: num.Num, where: str) -> num.Num! {
+	return book.has_key(r, j, key) ? book.positive(r, j, key, other, where)? : other
+}
+
+fn _whole(r: book.Reader, j: doc.At, key: str, other: int, low, high: long, where: str) -> int! {
+	if !book.has_key(r, j, key) { return other }
+	let v = book.whole(r, j, key, other)?
+	if v<low||v>high { book.no(where+"."+key, str(low)+".."+str(high))? }
+	return int(v)
+}
+
+fn _held(r: book.Reader, j: doc.At, key: str, other, low, high: long) -> int! = int(book.within(r, j, key, other, low, high)?)
+
+fn _seconds(r: book.Reader, j: doc.At, key: str, other: num.Num, where: str) -> long! {
+	return _ticks(r, book.has_key(r, j, key) ? book.not_negative(r, j, key, num.zero(), where)? : other)
+}
+
+// A number that is there but is none counts as zero.
+fn _plain(r: book.Reader, j: doc.At, key: str, other: num.Num) -> num.Num! = book.has_key(r, j, key) ? book.number(r, j, key, num.zero())? : other
+
+struct Range { low: num.Num, high: num.Num }
+
+// "key": [least, most] or one number.
+fn _range(r: book.Reader, j: doc.At, key: str, low, high: num.Num, where: str) -> Range! {
+	let out = Range { low, high }
+	if !book.has_key(r, j, key) { return out }
+	let v = book.at(r, j, key)
+	if rules_doc.is_number(r.b, v) {
+		out.low = book.value(r, v)?
+		out.high = out.low
+	} else if book.is_list(r, v)&&rules_doc.size(r.b, v)==2 {
+		out.low = book.value(r, rules_doc.item(r.b, v, 0))?
+		out.high = book.value(r, rules_doc.item(r.b, v, 1))?
+	} else {
+		book.no(where+"."+key, "a number or [min, max]")?
+	}
+	if out.low<num.zero()||out.high<out.low { book.no(where+"."+key, "0 <= min <= max")? }
+	return out
+}
+
+fn _point(r: book.Reader, j: doc.At) -> vec.V2! {
+	return vec.V2 { x: book.value(r, rules_doc.item(r.b, j, 0))?, y: book.value(r, rules_doc.item(r.b, j, 1))? }
+}
+
+fn _same(list: [traffic.TrafficWeighted]) -> [traffic.TrafficWeighted] = map(list, x => traffic.TrafficWeighted { type_: x.type_, weight: x.weight })
+
+fn _weighted(r: book.Reader, v: doc.At, where: str) -> [traffic.TrafficWeighted]! {
+	let out: [traffic.TrafficWeighted] = []
+	if book.is_list(r, v) {
+		for e in rules_doc.items(r.b, v) {
+			if book.is_text(r, e) {
+				push(out, traffic.TrafficWeighted { type_: book.some_type(r, book.text(r, e), where)?, weight: 1 })
+			} else if book.is_object(r, e) {
+				let type_ = book.some_type(r, book.word(r, e, "type", ""), where)?
+				push(out, traffic.TrafficWeighted { type_, weight: _whole(r, e, "weight", 1, 1, _MOST_WEIGHT, where)? })
+			} else {
+				book.no(where, "type ids or {\"type\", \"weight\"}")?
+			}
+		}
+	} else if book.is_object(r, v) {
+		for m in rules_doc.members(r.b, v) {
+			let type_ = book.some_type(r, m.name, where)?
+			let n = rules_doc.as_whole(r.b, m.value, 1)?
+			if n<1||n>_MOST_WEIGHT { book.no(where+"."+m.name, "weight 1..1000000")? }
+			push(out, traffic.TrafficWeighted { type_, weight: int(n) })
+		}
+	} else if !book.is_null(r, v) {
+		book.no(where, "a list of type ids or {id: weight}")?
+	}
+	return out
+}
+
+// The same for the vehicles of a service and the citizens: weights are held in range, other kinds are passed over.
+fn _loosely_weighted(r: book.Reader, v: doc.At, where: str) -> [traffic.TrafficWeighted]! {
+	let out: [traffic.TrafficWeighted] = []
+	for e in rules_doc.items(r.b, v) { push(out, traffic.TrafficWeighted { type_: book.some_type(r, book.text(r, e), where)?, weight: 1 }) }
+	for m in rules_doc.members(r.b, v) {
+		let type_ = book.some_type(r, m.name, where)?
+		push(out, traffic.TrafficWeighted { type_, weight: int(max(long(1), min(rules_doc.as_whole(r.b, m.value, 1)?, _MOST_WEIGHT))) })
+	}
+	return out
+}
+
+fn _types(r: book.Reader, v: doc.At, where: str) -> [u16]! {
+	let out: [u16] = []
+	if book.is_text(r, v) {
+		push(out, book.some_type(r, book.text(r, v), where)?)
+	} else if book.is_list(r, v) {
+		for e in rules_doc.items(r.b, v) { push(out, book.some_type(r, book.text(r, e), where)?) }
+	} else if !book.is_null(r, v) {
+		book.no(where, "a type id or a list of type ids")?
+	}
+	sort(out)
+	return out
+}
+
+fn _type_at(r: book.Reader, j: doc.At, key, where: str) -> int! {
+	return book.has_key(r, j, key) ? book.some_type(r, book.word(r, j, key, ""), where+"."+key)? : _NOBODY
+}
+
+fn _pair_before(a, b: pairs.Pair[int, int]) -> bool = a.a<b.a||a.a==b.a&&a.b<b.b
+
+fn read(r: book.Reader, j: doc.At) -> traffic.TrafficRules! {
+	let out = traffic.new_traffic_rules()
+	if !book.is_object(r, j)||!book.flag(r, j, "enabled", true) { return out }
+	out.enabled = true
+	_roads(r, out, book.at(r, j, "roads"))?
+	_cars(r, out, book.at(r, j, "cars"))?
+	_buses(r, out, book.at(r, j, "buses"))?
+	_emergency(r, out, j)?
+	_signals(r, out, book.at(r, j, "signals"))?
+	let people = book.at(r, j, "pedestrians")
+	_people(r, out, people)?
+	for m in book.members(r, j, "services") { _service(r, out, m)? }
+	_incidents(r, out.incidents, book.at(r, j, "incidents"))?
+	_population(r, out, book.at(r, j, "population"))?
+	_gangs(r, out, book.at(r, j, "gangs"))?
+	out.driver_person = _type_at(r, people, "driver", "traffic.pedestrians")?
+	return out
+}
+
+fn _roads(r: book.Reader, out: traffic.TrafficRules, j: doc.At) -> ! {
+	let w = "traffic.roads"
+	out.road_tiles = book.word(r, j, "tiles", "")
+	out.road_network = book.flag(r, j, "network", false)
+	if out.road_tiles==""&&!out.road_network {
+		book.no(w+".tiles", "the map tile characters of road cells (or \"network\": true: the map's spline roads)")?
+	}
+	out.net.lane_width = _positive(r, j, "laneWidth", out.net.lane_width, w)?
+	out.net.parking_lanes = _whole(r, j, "parkingLanes", 0, 0, 8, w)?
+	out.net.max_road_width = _whole(r, j, "maxWidth", 6, 1, 64, w)?
+	let side = book.word(r, j, "side", "right")
+	if side!="left"&&side!="right" { book.no(w+".side", "'right' or 'left' (got '"+side+"')")? }
+	out.net.left_hand = side=="left"
+}
+
+fn _cars(r: book.Reader, out: traffic.TrafficRules, j: doc.At) -> ! {
+	let w = "traffic.cars"
+	out.cars = _weighted(r, book.at(r, j, "types"), w+".types")?
+	out.max_cars = _whole(r, j, "max", len(out.cars)==0 ? 0 : out.max_cars, 0, 512, w)?
+	out.car_owner = _whole(r, j, "owner", 0, 0, 255, w)?
+	out.spawn_min = _not_negative(r, j, "spawnMin", out.spawn_min, w)?
+	out.spawn_max = _positive(r, j, "spawnMax", out.spawn_max, w)?
+	out.despawn = _positive(r, j, "despawn", out.despawn, w)?
+	if out.spawn_max<=out.spawn_min||out.despawn<out.spawn_max { book.no(w, "spawnMin < spawnMax <= despawn")? }
+	let speed = _range(r, j, "speed", out.speed_min, out.speed_max, w)?
+	out.speed_min = speed.low
+	out.speed_max = speed.high
+	if out.speed_max<=num.zero() { book.no(w+".speed", "must be positive")? }
+	out.turn_speed = _positive(r, j, "turnSpeed", out.turn_speed, w)?
+	out.decel = _positive(r, j, "decel", out.decel, w)?
+	out.gap = _not_negative(r, j, "gap", out.gap, w)?
+	out.straight = _whole(r, j, "straight", out.straight, 0, 1000, w)?
+	out.turn = _whole(r, j, "turn", out.turn, 0, 1000, w)?
+	if out.straight+out.turn==0 { book.no(w, "straight + turn must be positive")? }
+	out.driver.steer_gain = _positive(r, j, "steering", out.driver.steer_gain, w)?
+}
+
+fn _buses(r: book.Reader, out: traffic.TrafficRules, j: doc.At) -> ! {
+	let w = "traffic.buses"
+	out.buses = _weighted(r, book.at(r, j, "types"), w+".types")?
+	out.max_buses = _whole(r, j, "max", len(out.buses)==0 ? 0 : 2, 0, 128, w)?
+	let stops = book.at(r, j, "stops")
+	if book.is_list(r, stops)||book.is_text(r, stops) { out.stop_types = _types(r, stops, w+".stops")? }
+	out.auto_stops = _whole(r, j, "autoStops", 0, 0, 100000, w)?
+	let speed = _range(r, j, "speed", out.bus_min, out.bus_max, w)?
+	out.bus_min = speed.low
+	out.bus_max = speed.high
+	let dwell = _range(r, j, "dwell", out.dwell_min, out.dwell_max, w)?
+	out.dwell_min = dwell.low
+	out.dwell_max = dwell.high
+	out.passengers = _whole(r, j, "passengers", out.passengers, 0, 16, w)?
+	let lines = book.at(r, j, "lines")
+	if rules_doc.is_number(r.b, lines) {
+		out.auto_lines = _whole(r, j, "lines", 4, 0, 7, w)?
+	} else if book.is_list(r, lines) {
+		out.auto_lines = 0
+		for line in rules_doc.items(r.b, lines) { push(out.line_defs, _line(r, line, len(out.line_defs))?) }
+		if len(out.line_defs)>64 { book.no(w+".lines", "at most 64")? }
+	}
+	let depot = book.at(r, j, "depot")
+	if book.is_list(r, depot) {
+		if rules_doc.size(r.b, depot)<2 { book.no(w+".depot", "[x, z]")? }
+		push(out.bus_depots, _point(r, depot)?)
+	}
+	var i = 0
+	for d in book.items(r, j, "depots") {
+		if !book.is_list(r, d)||rules_doc.size(r.b, d)<2 { book.no(w+".depots["+str(i)+"]", "[x, z]")? }
+		push(out.bus_depots, _point(r, d)?)
+		i += 1
+	}
+	if len(out.bus_depots)>0 {
+		out.bus_depot = true
+		out.bus_crew = book.word(r, j, "crew", "")
+	}
+	if len(out.buses)>0&&out.bus_max<=num.zero() { book.no(w+".speed", "must be positive")? }
+}
+
+fn _line(r: book.Reader, j: doc.At, i: int) -> traffic.LineDef! {
+	let w = "traffic.buses.lines["+str(i)+"].via"
+	let via = book.at(r, j, "via")
+	if !book.is_list(r, via)||rules_doc.size(r.b, via)<2 { book.no(w, "at least two points [[x, z], ...]")? }
+	let points: [vec.V2] = []
+	for q in rules_doc.items(r.b, via) {
+		if rules_doc.size(r.b, q)<2 { book.no(w, "points are [x, z]")? }
+		push(points, _point(r, q)?)
+	}
+	return traffic.LineDef { id: book.word(r, j, "id", str(i+1)), via: points }
+}
+
+fn _emergency(r: book.Reader, out: traffic.TrafficRules, all: doc.At) -> ! {
+	let w = "traffic.emergency"
+	let j = book.at(r, all, "emergency")
+	out.emergency = _weighted(r, book.at(r, j, "types"), w+".types")?
+	for t in book.items(r, all, "wideRoads") { push(out.wide_road_types, book.some_type(r, book.text(r, t), "traffic.wideRoads")?) }
+	out.max_emergency = _whole(r, j, "max", len(out.emergency)==0 ? 0 : 1, 0, 32, w)?
+	let speed = _range(r, j, "speed", out.em_min, out.em_max, w)?
+	out.em_min = speed.low
+	out.em_max = speed.high
+	let between = _range(r, j, "interval", out.em_interval_min, out.em_interval_max, w)?
+	out.em_interval_min = between.low
+	out.em_interval_max = between.high
+	out.yield_radius = _not_negative(r, j, "yield", out.yield_radius, w)?
+	if len(out.emergency)>0&&out.em_max<=num.zero() { book.no(w+".speed", "must be positive")? }
+}
+
+fn _signals(r: book.Reader, out: traffic.TrafficRules, j: doc.At) -> ! {
+	let w = "traffic.signals"
+	out.signals = rules_doc.as_flag(r.b, j, true)
+	out.green_s = _positive(r, j, "green", out.green_s, w)?
+	out.yellow_s = _not_negative(r, j, "yellow", out.yellow_s, w)?
+	out.all_red_s = _not_negative(r, j, "allRed", out.all_red_s, w)?
+	out.walk_s = _not_negative(r, j, "walk", num.least(out.walk_s, out.green_s), w)?
+	out.timing.green = max(long(1), _ticks(r, out.green_s))
+	out.timing.yellow = _ticks(r, out.yellow_s)
+	out.timing.all_red = _ticks(r, out.all_red_s)
+	out.timing.walk = _ticks(r, out.walk_s)
+	let off = book.word(r, j, "offset", "random")
+	out.offset_mode = book.index_of(["random", "wave", "none"], off)
+	if out.offset_mode<0 { book.no(w+".offset", "'random', 'wave' or 'none' (got '"+off+"')")? }
+	let lights = book.at(r, j, "lights")
+	if book.is_object(r, lights) {
+		for i in 0..3 {
+			let name = ["green", "yellow", "red"][i]
+			let id = book.word(r, lights, name, "")
+			if id=="" { book.no(w+".lights."+name, "a prop type id")? }
+			out.light[i] = book.some_type(r, id, w+".lights."+name)?
+		}
+	}
+	out.place_lights = book.flag(r, j, "place", true)
+	out.light_radius = _positive(r, j, "radius", num.most(out.despawn, out.spawn_max)+num.of(4), w)?
+}
+
+fn _people(r: book.Reader, out: traffic.TrafficRules, j: doc.At) -> ! {
+	let w = "traffic.pedestrians"
+	out.walk_tiles = book.word(r, j, "walk", "")
+	out.people = _weighted(r, book.at(r, j, "types"), w+".types")?
+	// On spline roads the sidewalks come from the road network, maps of tiles name the characters of their sidewalks.
+	if len(out.people)>0&&out.walk_tiles==""&&!(out.road_network||out.road_tiles=="") { book.no(w+".walk", "the map tile characters of sidewalk cells")? }
+	out.max_people = _whole(r, j, "max", len(out.people)==0 ? 0 : out.max_people, 0, 1024, w)?
+	out.people_owner = _whole(r, j, "owner", 0, 0, 255, w)?
+	out.people_min = _not_negative(r, j, "spawnMin", out.people_min, w)?
+	out.people_max = _positive(r, j, "spawnMax", out.people_max, w)?
+	out.people_despawn = _positive(r, j, "despawn", out.people_despawn, w)?
+	out.people_grace = num.floored(num.times(_not_negative(r, j, "grace", num.zero(), w)?, r.rate))&4294967295
+	if out.people_max<=out.people_min||out.people_despawn<out.people_max { book.no(w, "spawnMin < spawnMax <= despawn")? }
+	let route = _range(r, j, "route", num.of(out.route_min), num.of(out.route_max), w)?
+	out.route_min = max(1, rules_doc.int_of(num.cut(route.low)))
+	out.route_max = max(out.route_min, rules_doc.int_of(num.cut(route.high)))
+	let pause = _range(r, j, "pause", out.pause_min, out.pause_max, w)?
+	out.pause_min = pause.low
+	out.pause_max = pause.high
+	out.side = _not_negative(r, j, "side", out.side, w)?
+	if out.side>=num.ratio(1, 2) { book.no(w+".side", "below 0.5 cells")? }
+	let panic = book.at(r, j, "panic")
+	if book.is_object(r, panic) {
+		out.panic_radius = _not_negative(r, panic, "radius", out.panic_radius, w+".panic")?
+		out.panic_seconds = _not_negative(r, panic, "seconds", out.panic_seconds, w+".panic")?
+		out.panic_speed = _positive(r, panic, "speed", out.panic_speed, w+".panic")?
+	}
+}
+
+fn _service(r: book.Reader, out: traffic.TrafficRules, m: rules_doc.Member) -> ! {
+	let j = m.value
+	let w = "traffic.services."+m.name
+	let name = book.word(r, j, "answers", "")
+	let answers = book.index_of(_KINDS, name)
+	if answers<0 { book.no(w+".answers", "'injured', 'crime', 'fire' or 'wreck' (got '"+name+"')")? }
+	let types = _loosely_weighted(r, book.at(r, j, "types"), w+".types")?
+	if len(types)==0 { book.no(w+".types", "the vehicle types of the service")? }
+	let stations = _types(r, book.at(r, j, "stations"), w+".stations")?
+	let range_ = _plain(r, j, "range", num.of(90))?
+	let crew = _type_at(r, j, "crew", w)?
+	let crew_count = _held(r, j, "crewCount", 2, 1, 8)?
+	let officers = _types(r, book.at(r, j, "officers"), w+".officers")?
+	let wards = _types(r, book.at(r, j, "wards"), w+".wards")?
+	let work = max(long(1), _seconds(r, j, "work", num.of(5), w)?)
+	let most_work = max(work, _seconds(r, j, "maxWork", num.of(60), w)?)
+	let most = _held(r, j, "max", 1, 1, 32)?
+	var low = num.of(12)
+	var high = num.of(15)
+	let speed = book.at(r, j, "speed")
+	if book.is_list(r, speed)&&rules_doc.size(r.b, speed)==2 {
+		low = book.value(r, rules_doc.item(r.b, speed, 0))?
+		high = book.value(r, rules_doc.item(r.b, speed, 1))?
+	} else if rules_doc.is_number(r.b, speed) {
+		low = book.value(r, speed)?
+		high = low
+	} else if !book.is_null(r, speed) {
+		book.no(w+".speed", "a number or [min, max]")?
+	}
+	if low<=num.zero()||high<low { book.no(w+".speed", "0 < min <= max")? }
+	let owner = _held(r, j, "owner", 0, 0, 255)?
+	if len(out.services)>=100 { book.no("traffic.services", "at most 100")? }
+	push(out.services, traffic.TrafficService {
+		id: m.name, answers, types, stations, range_, crew, crew_count, custody: book.flag(r, j, "custody", false), officers, wards,
+		carry: book.flag(r, j, "carry", false), work_ticks: work, max_work_ticks: most_work, max_: most, speed_min: low, speed_max: high,
+		siren: book.flag(r, j, "siren", answers!=traffic.INCIDENT_WRECK), owner
+	})
+}
+
+fn _incidents(r: book.Reader, out: traffic.TrafficIncidentRules, j: doc.At) -> ! {
+	if !book.is_object(r, j) { return }
+	let w = "traffic.incidents"
+	out.body = _type_at(r, j, "body", w)?
+	out.wreck = _type_at(r, j, "wreck", w)?
+	out.fire = _type_at(r, j, "fire", w)?
+	out.body_ticks = _seconds(r, j, "bodyTime", num.of(90), w)?
+	out.wreck_ticks = _seconds(r, j, "wreckTime", num.of(300), w)?
+	out.burn_ticks = _seconds(r, j, "burn", num.of(45), w)?
+	out.crime_ticks = _seconds(r, j, "crimeTime", num.of(60), w)?
+	out.timeout_ticks = max(r.rate, _seconds(r, j, "timeout", num.of(150), w)?)
+	out.abandon_ticks = _seconds(r, j, "abandon", num.zero(), w)?
+	out.treat_ticks = _seconds(r, j, "treat", num.of(60), w)?
+	out.fire_damage = _plain(r, j, "fireDamage", out.fire_damage)?
+	out.fire_radius = _plain(r, j, "fireRadius", out.fire_radius)?
+	out.witness = _plain(r, j, "witness", out.witness)?
+	out.lethal = _plain(r, j, "lethal", out.lethal)?
+	if out.fire_damage<num.zero()||out.fire_radius<num.zero()||out.witness<num.zero() { book.no(w, "fireDamage, fireRadius and witness must not be negative")? }
+	out.lots = _types(r, book.at(r, j, "lots"), w+".lots")?
+	for m in book.members(r, j, "bodies") {
+		let who = book.some_type(r, m.name, w+".bodies")?
+		book.place(out.bodies, pairs.Pair { a: who, b: book.some_type(r, book.text(r, m.value), w+".bodies."+m.name)? }, _pair_before)
+	}
+	out.patient = _type_at(r, j, "patient", w)?
+	out.unarmed = book.texts(r, j, "unarmed")
+}
+
+// Hours of the day (8.5 is half past eight) as minutes.
+fn _minutes(r: book.Reader, j: doc.At, where: str) -> int! {
+	let hours = book.value(r, j)?
+	if !rules_doc.is_number(r.b, j)||hours<num.zero()||hours>num.of(24) { book.no(where, "hours of the day (0..24)")? }
+	return int(num.cut(num.times(hours, 60)))%1440
+}
+
+fn _few(r: book.Reader, j: doc.At, key: str, most: long) -> long! {
+	if !book.has_key(r, j, key) { return 0 }
+	let v = book.at(r, j, key)
+	let n = rules_doc.as_whole(r.b, v, 0)
+	if !rules_doc.is_number(r.b, v)||num.steps(book.value(r, v)?)%65536!=0||n?<0||n?>most { book.no("traffic.population."+key, "expected integer in 0.."+str(most))? }
+	return n?
+}
+
+fn _population(r: book.Reader, all: traffic.TrafficRules, j: doc.At) -> ! {
+	if !book.is_object(r, j) { return }
+	let w = "traffic.population"
+	let out = all.population
+	let count = book.whole(r, j, "count", 0)?
+	if count<0||count>200000 { book.no(w+".count", "0..200000")? }
+	out.count_ = int(count)
+	out.update_period_ticks = _few(r, j, "updatePeriodTicks", 36000)?
+	out.max_updates_per_tick = _few(r, j, "maxUpdatesPerTick", 200000)?
+	let day = book.number(r, j, "dayLength", num.of(1200))?
+	if day<num.of(24) { book.no(w+".dayLength", "at least 24 seconds")? }
+	out.day_ticks = max(long(24), _ticks(r, day))
+	if book.has_key(r, j, "startHour") { out.start_minute = _minutes(r, book.at(r, j, "startHour"), w+".startHour")? }
+	out.walk = _plain(r, j, "walk", out.walk)?
+	if out.walk<=num.zero() { book.no(w+".walk", "must be positive")? }
+	out.live = _held(r, j, "live", out.live, 0, 2000)?
+	out.parents = _held(r, j, "parents", 0, 0, 100)?
+	out.car_share = rules_doc.int_of(book.whole(r, j, "car", 0)?)
+	out.bus_share = rules_doc.int_of(book.whole(r, j, "bus", 0)?)
+	if out.car_share<0||out.bus_share<0||long(out.car_share)+out.bus_share>100 { book.no(w, "car + bus are percent of the citizens (0..100 together)")? }
+	out.drive = _plain(r, j, "drive", out.drive)?
+	out.ride = _plain(r, j, "ride", out.ride)?
+	if out.drive<=num.zero()||out.ride<=num.zero() { book.no(w, "drive and ride must be positive")? }
+	out.parked = _held(r, j, "parked", out.parked, 0, 500)?
+	out.stop_range = num.within(_plain(r, j, "stopRange", out.stop_range)?, num.zero(), num.of(1000))
+	out.car_types = _loosely_weighted(r, book.at(r, j, "carTypes"), w+".carTypes")?
+	if len(out.car_types)==0 { out.car_types = _same(all.cars) }
+	if out.car_share>0&&len(out.car_types)==0 { book.no(w+".car", "needs carTypes (or cars.types): what they drive")? }
+	if out.bus_share>0&&len(all.buses)==0 { book.no(w+".bus", "needs traffic.buses")? }
+	for m in book.members(r, j, "kinds") { push(out.kinds, _place(r, m, w+".kinds."+m.name)?) }
+	let ids = map(out.kinds, k => k.id)
+	for m in book.members(r, j, "objects") {
+		let name = book.text(r, m.value)
+		let kind = _last_of(ids, name)
+		if kind<0 { book.no(w+".objects."+m.name, "unknown kind '"+name+"'")? }
+		book.place(out.objects, pairs.Pair { a: book.some_type(r, m.name, w+".objects")?, b: kind }, _pair_before)
+	}
+	out.types = _loosely_weighted(r, book.at(r, j, "types"), w+".types")?
+	if len(out.types)==0 { out.types = _same(all.people) }
+	if count>0&&len(out.types)==0 { book.no(w+".types", "the citizens' unit types (or pedestrians.types)")? }
+	if count>0&&all.walk_tiles=="" { book.no(w, "needs pedestrians.walk (the sidewalk tiles they walk on)")? }
+}
+
+fn _last_of(list: [str], name: str) -> int {
+	var found = -1
+	for i in 0..len(list) { if list[i]==name { found = i } }
+	return found
+}
+
+fn _place(r: book.Reader, m: rules_doc.Member, w: str) -> traffic.TrafficPlaceKind! {
+	let j = m.value
+	let k = traffic.TrafficPlaceKind {
+		id: m.name, lives: _held(r, j, "lives", 0, 0, 100000)?, jobs: _held(r, j, "jobs", 0, 0, 100000)?, children: _held(r, j, "children", 0, 0, 100000)?,
+		live_within: _held(r, j, "liveWithin", 0, 0, 100000)?, shifts: []
+	}
+	for s in book.items(r, j, "shifts") {
+		let at = w+".shifts["+str(len(k.shifts))+"]"
+		if !book.is_list(r, s)||rules_doc.size(r.b, s)!=2 { book.no(at, "[from, to] hours")? }
+		push(k.shifts, pairs.Pair { a: _minutes(r, rules_doc.item(r.b, s, 0), at)?, b: _minutes(r, rules_doc.item(r.b, s, 1), at)? })
+	}
+	if k.jobs>0&&len(k.shifts)==0 { push(k.shifts, pairs.Pair { a: 9*60, b: 18*60 }) }
+	if len(k.shifts)>8 { book.no(w+".shifts", "at most 8")? }
+	return k
+}
+
+fn _gangs(r: book.Reader, all: traffic.TrafficRules, j: doc.At) -> ! {
+	if !book.is_object(r, j) { return }
+	let w = "traffic.gangs"
+	let out = all.gangs
+	let every = book.at(r, j, "every")
+	if book.is_list(r, every)&&rules_doc.size(r.b, every)==2 {
+		out.every_min = _ticks(r, book.value(r, rules_doc.item(r.b, every, 0))?)
+		out.every_max = _ticks(r, book.value(r, rules_doc.item(r.b, every, 1))?)
+	} else if rules_doc.is_number(r.b, every) {
+		out.every_min = _ticks(r, book.value(r, every)?)
+		out.every_max = out.every_min
+	} else {
+		out.every_min = r.rate*120
+		out.every_max = r.rate*300
+	}
+	if out.every_max<out.every_min||out.every_min==0 { book.no(w+".every", "[from, to] seconds, positive")? }
+	let size = book.at(r, j, "size")
+	if book.is_list(r, size)&&rules_doc.size(r.b, size)==2 {
+		out.size_min = rules_doc.int_of(rules_doc.as_whole(r.b, rules_doc.item(r.b, size, 0), 2)?)
+		out.size_max = rules_doc.int_of(rules_doc.as_whole(r.b, rules_doc.item(r.b, size, 1), 4)?)
+	}
+	if out.size_min<1||out.size_max<out.size_min||out.size_max>8 { book.no(w+".size", "[from, to] people, 1..8")? }
+	out.rob_ticks = _gang_time(r, j, "rob", 8)?
+	out.jail_ticks = _gang_time(r, j, "jail", 240)?
+	out.catch_chance = _held(r, j, "caughtUnseen", 40, 0, 100)?
+	out.owner = _held(r, j, "owner", all.people_owner, 0, 255)?
+	out.crew = _type_at(r, j, "crew", w)?
+	let ids = map(all.population.kinds, k => k.id)
+	for m in book.members(r, j, "targets") {
+		let kind = _last_of(ids, m.name)
+		if kind<0 { book.no(w+".targets", "unknown place kind '"+m.name+"' (traffic.population.kinds)")? }
+		let loot = int(max(long(0), min(rules_doc.as_whole(r.b, m.value, 0)?, 100000000)))
+		book.place(out.targets, pairs.Pair { a: kind, b: loot }, _pair_before)
+	}
+	out.on = len(out.targets)>0&&book.flag(r, j, "enabled", true)
+}
+
+fn _gang_time(r: book.Reader, j: doc.At, key: str, other: long) -> long! {
+	let v = book.number(r, j, key, num.of(other))?
+	if v<num.zero() { book.no("traffic.gangs."+key, "seconds, not negative")? }
+	return _ticks(r, v)
+}
+
+fn _read(text: str) -> traffic.TrafficRules! = read(book.over(text, ["tank", "miner", "crate"])?, doc.At { row: 0 })?
+
+test "cars, a service and gangs" {
+	let r = _read("{\"roads\": {\"tiles\": \"#\", \"side\": \"left\"}, \"cars\": {\"types\": {\"tank\": 3}, \"speed\": 9}, \"services\": {\"police\": {\"answers\": \"crime\", \"types\": [\"tank\"], \"work\": 2}}, \"population\": {\"kinds\": {\"bank\": {\"jobs\": 2}}}, \"gangs\": {\"targets\": {\"bank\": 500}}}")?
+	assert r.net.left_hand&&r.cars[0].weight==3&&r.speed_min==num.of(9)&&r.speed_max==num.of(9)&&r.max_cars==16
+	assert r.services[0].answers==traffic.INCIDENT_CRIME&&r.services[0].work_ticks==40&&r.services[0].siren
+	assert r.population.kinds[0].shifts[0].b==18*60&&r.gangs.on&&r.gangs.targets[0].b==500&&r.gangs.every_min==2400
+	assert book.why_not(_read("{}"))=="traffic.roads.tiles: the map tile characters of road cells (or \"network\": true: the map's spline roads)"
+	assert book.why_not(_read("{\"roads\": {\"tiles\": \"#\"}, \"gangs\": {\"targets\": {\"bank\": 1}}}"))=="traffic.gangs.targets: unknown place kind 'bank' (traffic.population.kinds)"
+}

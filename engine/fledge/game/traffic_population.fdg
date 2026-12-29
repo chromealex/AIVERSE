@@ -241,9 +241,10 @@ fn tr_populate(g: game.Game, st: traffic.TrafficStore) {
 	// shuffle the jobs (Fisher-Yates): who works where is random, every job has the same chance to be taken
 	var i = len(jobs)
 	while i>1 {
+		let other = chance.below(g.chance, i)
 		let kept = jobs[i-1]
-		jobs[i-1] = jobs[chance.below(g.chance, i)]
-		jobs[chance.below(g.chance, i)] = kept
+		jobs[i-1] = jobs[other]
+		jobs[other] = kept
 		i -= 1
 	}
 	let service_jobs: [Slot] = []
