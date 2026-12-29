@@ -45,4 +45,15 @@ The first run on GitHub (52427190207, cf5aab5b5) failed everywhere for two reaso
 - MinGW with warnings as errors refused copies of memory in `Liquid.cpp`, `Weather.cpp`, `TreeFoliage.cpp`; those and the same in
   `NereidRasterImport.h`, `VehicleControllers.h` say `static_cast<void*>` now. An unused function in `RoadView.cpp` is gone.
 
+The second run (52434924332, 9333969c1) got further. Repaired since:
+
+- An exported engine has no `tools/nemibuild`, so `Fledge.cmake` adds the libraries of the editor and of the build only where the folder exists.
+- `Arguments.h` takes `nullptr` in rows of arguments with MSVC. `NetSecure.h`, `CaveHoles.cpp`, `CaveSeams.cpp` and eight tests of parts build
+  without warnings of GCC and Clang. An unused colour in `tools/art2d/UiControls.cpp` is gone.
+- `windows.h` has macros `near` and `far`. Fields with these names in headers of `Traffic`, `Encounters`, `MotionDirector`, `RaceDriver` and
+  `SpaceWays` have other names now: `dead`, `around`, `lengths` and `off`, `distances`, `within`.
+- "Plugins (Android SDKs)" failed because the repository of RuStore did not serve its files. Nothing here to repair.
+
+All 170 tests of parts in Fledge passed on Linux after merge 5fd9743a6. After the later merges only the tests of changed parts ran.
+
 "Layer dependencies" still fails: `engine/fledge` counts as `foundation` and its headers for C++ include higher layers. That needs a decision.
