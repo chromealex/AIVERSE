@@ -22,13 +22,21 @@ int main() {
     std::printf("%d graphs, %d effects\n", graphs, effects);
     NEMI_TEST_CHECK(faults == 0 && effects >= 30 && graphs > 2 * effects);
 
-    NEMI_TEST_CHECK(fledge::graphNode("Add") == fledge::GraphNode::Value && fledge::graphNode("MeshOutput") == fledge::GraphNode::Output);
-    NEMI_TEST_CHECK(fledge::graphNode("NoiseModule") == fledge::GraphNode::Step && fledge::graphNode("noise") == fledge::GraphNode::None);
     NEMI_TEST_CHECK(fledge::graphName("fire-2", true) && !fledge::graphName("fire-2", false) && !fledge::graphName("../a", true));
 
-    Json object = Json::parse(R"({"update":[{"value":1}]})");
-    NEMI_TEST_CHECK(fledge::placeAt(object, "update.0.value", Json::string("x")) && fledge::placeAt(object, "noise.x", Json::number(int64_t(2))));
-    NEMI_TEST_CHECK(!fledge::placeAt(object, "update.1", Json()) && object.dump(-1) == R"({"update":[{"value":"x"}],"noise":{"x":2}})");
+    const Json nodes = fledge::graphNodes();
+    NEMI_TEST_CHECK(nodes["nodes"].size() == 79 && nodes["nodes"][size_t(7)]["fields"].size() == 6);
+    Json graph = nodes["newGraph"];
+    std::string error;
+    const auto edit = [&](const char* action, const char* args) { return fledge::editGraph(graph, action, Json::parse(args), error); };
+    NEMI_TEST_CHECK(edit("add", R"({"type":"ParticleProgramModule"})") && graph["nodes"][size_t(3)].getStr("id") == "node1");
+    NEMI_TEST_CHECK(edit("connect", R"({"from":"init","to":"node1"})") && edit("connect", R"({"from":"node1","to":"out"})"));
+    NEMI_TEST_CHECK(edit("setProperty", R"({"node":"node1","property":"update.0.value","value":2})"));
+    NEMI_TEST_CHECK(graph["nodes"][size_t(3)]["properties"]["update"][size_t(0)].getInt("value") == 2 && graph["links"].size() == 3);
+    const Json before = graph;
+    NEMI_TEST_CHECK(!edit("setProperty", R"({"node":"node1","property":"update.1","value":2})") && error.empty());
+    NEMI_TEST_CHECK(!edit("connect", R"({"from":"node1","to":"init"})") && !error.empty() && graph == before);
+    NEMI_TEST_CHECK(edit("addVolume", R"({"preset":"smoke"})") && graph["nodes"].size() == 10 && !edit("addVolume", "{}"));
 
     spectra::InstanceParameterTable inputs;
     spectra::DataInterfaceBindings bindings;

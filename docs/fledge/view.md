@@ -13,6 +13,7 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Graphs of effects: values and functions | `graph_values.fdg`, `json_tree.fdg` | `SpectraValueGraph.h` |
 | Graphs of effects: modules, links, programs, the way of particles | `effect_graph.fdg` | `VfxGraph.h`, `SpectraGraphV2.h`, `SpectraRuntimeCodegen.h` |
 | Graphs of effects: inputs from the game and their sources | `graph_inputs.fdg` | the readers in `SpectraInstanceParameters.h`, `SpectraDataInterfaces.h` |
+| Graphs of effects: nodes and steps of the editor | `graph_nodes.fdg`, `graph_edit.fdg`, `graph_volume.fdg` | `SpectraAuthoring.h`, `SpectraModuleSchema.h`, the presets in `SpectraVolumeGraph.h` |
 | Particles: built-in forms and pictures | `fx_shapes.fdg` | `FxMeshes.cpp`, the pictures in `FxNoise.h` |
 | Particles: effects as rows of numbers | `fx_table.fdg` | the curves and tables that `ParticleSystem.cpp` prepared |
 | Particles: births, forms, bursts, rates | `fx_spawn.fdg` | `FxEmit.cpp` |
@@ -64,6 +65,9 @@ the effect it takes 0.69 of the time for the examples in `examples/spectrafx` (9
 Differences: a function may stand in the arguments of a call of itself, `twice(twice(x))`, which the C++ took for a recursion; a number with an
 exponent is taken, where the C++ threw. The memory of a graph's values is one map by node and age, as before, so shared values are
 calculated once.
+
+The list of nodes and 300000 random steps of the editor were the same too. A step takes 21 us instead of 4, because the graph goes over as
+a text; what a person does then compiles the graph, and that saves more. Only a node that is no object differs: it cannot be edited.
 
 ### Steps of particles
 

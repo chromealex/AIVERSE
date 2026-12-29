@@ -168,9 +168,6 @@ fn _module(kind: str) -> str {
 	}
 }
 
-// What the editor asks of a node: 1 for a value, 2 for an output, 3 for another step of the way of particles, 0 for no known node.
-fn sort_of(kind: str) -> int = values.is_value(kind) ? 1 : _is_output(kind) ? 2 : _is_stage(kind) ? 3 : 0
-
 fn _is_stage(kind: str) -> bool = _on_way(kind)||_module(kind)!=""||contains(["ShapeModule", "FlipbookModule", "MaterialModule", "SortModule", "CustomModule"], kind)
 
 // The tree with a value at a path such as `particleProgram.update.0.value`: names of objects, which come into being, and places in lists,

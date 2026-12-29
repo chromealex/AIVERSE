@@ -146,6 +146,24 @@ fn with(t: Tree, name: str, value: Tree) -> Tree {
 	return object(names, items)
 }
 
+fn without(t: Tree, name: str) -> Tree {
+	let out = object([], [])
+	for i in 0..len(t.names) {
+		if t.names[i]!=name {
+			push(out.names, t.names[i])
+			push(out.items, t.items[i])
+		}
+	}
+	return out
+}
+
+// The list with one more item.
+fn added(t, item: Tree) -> Tree {
+	let items = copy(t.items)
+	push(items, item)
+	return list(items)
+}
+
 // The object with those of `over` on top: objects under the same name become one in the same way.
 fn merged(t, over: Tree) -> Tree {
 	let out = object(copy(t.names), copy(t.items))

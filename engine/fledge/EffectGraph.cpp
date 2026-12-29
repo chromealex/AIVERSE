@@ -19,16 +19,23 @@ bool effectOfGraph(const Json& graph, const Json& overrides, std::string& effect
     return false;
 }
 
-GraphNode graphNode(std::string_view type) { return GraphNode(nemi_fdg_effect_graph_node(detail::given(type))); }
-
 bool graphName(std::string_view name, bool dash) { return nemi_fdg_effect_graph_name(detail::given(name), dash); }
 
-bool placeAt(Json& object, const std::string& path, const Json& value) {
+Json graphNodes() {
     const detail::SmallMemory memory;
-    const std::string from = object.dump(-1), item = value.dump(-1);
-    const std::string out = detail::text(nemi_fdg_effect_graph_placed(detail::given(from), detail::given(path), detail::given(item)));
-    if (out.empty()) return false;
-    object = Json::parse(out);
+    return Json::parse(detail::text(nemi_fdg_effect_graph_nodes()));
+}
+
+bool editGraph(Json& graph, const std::string& action, const Json& args, std::string& error) {
+    const detail::SmallMemory memory;
+    const std::string from = graph.dump(-1), values = args.dump(-1);
+    std::string out = detail::text(nemi_fdg_effect_graph_edit(detail::given(from), detail::given(action), detail::given(values)));
+    if (!out.starts_with('{')) {
+        error = std::move(out);
+        return false;
+    }
+    graph = Json::parse(out);
+    error.clear();
     return true;
 }
 

@@ -8,7 +8,9 @@ use fx_step
 use fx_table
 use fx_world
 use fx_write
+use graph_edit
 use graph_inputs
+use graph_nodes
 use graph_values
 use json
 use json_tree
@@ -69,18 +71,15 @@ struct EffectFile {
 	if let t = effect_graph.compiled(text, overrides) { return t } else e { return e }
 }
 
-// See effect_graph.sort_of.
-@export(nemi_fdg_effect_graph_node) fn effect_graph_node(kind: str) -> int = effect_graph.sort_of(kind)
-
-// A JSON object with a value at a path, or "" if there is no such place.
-@export(nemi_fdg_effect_graph_placed) fn effect_graph_placed(object, path, value: str) -> str {
-	if let t = json_tree.read(object) {
-		if let x = json_tree.read(value) {
-			if let now = effect_graph.placed(t, path, x) { return json_tree.write(now) }
-		}
-	}
-	return ""
+// The graph after a step of the editor (graph_edit.edited), or what is wrong. Only the graph begins with "{".
+@export(nemi_fdg_effect_graph_edit) fn effect_graph_edit(graph, action, args: str) -> str {
+	if let t = _edited(graph, action, args) { return t } else e { return e }
 }
+
+fn _edited(graph, action, args: str) -> str! = json_tree.write(graph_edit.edited(json_tree.read(graph)?, action, json_tree.read(args)?)?)
+
+// All nodes that the editor offers, as JSON.
+@export(nemi_fdg_effect_graph_nodes) fn effect_graph_nodes() -> str = graph_nodes.catalog()??""
 
 // Whether a graph or, without `dash`, one of its inputs may have this name.
 @export(nemi_fdg_effect_graph_name) fn effect_graph_name(name: str, dash: bool) -> bool = dash ? name!=""&&len(name)<=64&&graph_values.is_id(name) : graph_inputs.is_name(name)

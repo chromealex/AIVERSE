@@ -7982,9 +7982,10 @@ void nemi_fdg_minimap_frame(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, 
 fl_arr_u8 nemi_fdg_effect_read(fl_str text, fl_str place, bool exact);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_effect_graph(fl_str text, fl_str overrides);
-int32_t nemi_fdg_effect_graph_node(fl_str kind);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_effect_graph_placed(fl_str object, fl_str path, fl_str value);
+fl_str nemi_fdg_effect_graph_edit(fl_str graph, fl_str action, fl_str args);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_effect_graph_nodes(void);
 bool nemi_fdg_effect_graph_name(fl_str name, bool dash);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_effect_inputs(fl_str text, fl_arr_f32 a1);

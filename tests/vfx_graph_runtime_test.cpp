@@ -805,9 +805,9 @@ int main() {
         auto pure=Json::parse(R"({"version":2,"nodes":[],"links":[],"outputs":[]})");
         std::string error;vol::PresentationGraph compiled;
         auto trail=pure;
-        require(vol::appendPreset(trail,"trail",error)&&vol::compilePresentationGraph(trail,Json::object(),compiled,errors)&&
+        require(fledge::editGraph(trail,"addVolume",Json::parse(R"({"preset":"trail"})"),error)&&vol::compilePresentationGraph(trail,Json::object(),compiled,errors)&&
                 compiled.volumeAsset.attachment=="trail"&&compiled.volumeAsset.sources.size()==1,"moving trail graph preset");
-        require(vol::appendPreset(pure,"fire",error)&&vol::compilePresentationGraph(pure,Json::object(),compiled,errors)&&
+        require(fledge::editGraph(pure,"addVolume",Json::parse(R"({"preset":"fire"})"),error)&&vol::compilePresentationGraph(pure,Json::object(),compiled,errors)&&
                 compiled.volume&&!compiled.particles&&compiled.volumeAsset.sources.size()==1,"volume graph compiler");
         require(!fx::compileSpectraGraph(pure,Json::object(),basic,errors),"legacy particle compiler rejects volume");
         auto broken=pure;broken.set("links",Json::array());
@@ -815,7 +815,7 @@ int main() {
         auto hybrid=graph();hybrid.set("version",Json::number(int64_t(2)));
         // Existing v1 fixture already has a compatible exec chain and output.
         if(!hybrid.has("outputs")){auto out=Json::array();out.push(Json::string("output"));hybrid.set("outputs",out);}
-        require(vol::appendPreset(hybrid,"smoke",error)&&vol::compilePresentationGraph(hybrid,Json::object(),compiled,errors)&&
+        require(fledge::editGraph(hybrid,"addVolume",Json::parse(R"({"preset":"smoke"})"),error)&&vol::compilePresentationGraph(hybrid,Json::object(),compiled,errors)&&
                 compiled.volume&&compiled.particles&&!compiled.particleEffect.emitters.empty(),"hybrid graph compiler");
         Json cross=Json::object();cross.set("from",Json::string("spawn"));cross.set("to",Json::string("volume_source"));
         hybrid.find("links")->push(cross);
@@ -825,7 +825,7 @@ int main() {
         namespace vol=sp::volume;
         auto explosion=Json::parse(R"({"version":2,"nodes":[],"links":[],"outputs":[]})");
         std::string error;vol::PresentationGraph compiled;
-        require(vol::appendPreset(explosion,"explosion",error)&&vol::compilePresentationGraph(explosion,Json::object(),compiled,errors),"explosion graph");
+        require(fledge::editGraph(explosion,"addVolume",Json::parse(R"({"preset":"explosion"})"),error)&&vol::compilePresentationGraph(explosion,Json::object(),compiled,errors),"explosion graph");
         require(compiled.volumeAsset.impulse&&compiled.volumeAsset.sources.empty()&&
             compiled.volumeAsset.impulse->radialAcceleration>0,"one-shot radial explosion");
         vol::Asset restored;

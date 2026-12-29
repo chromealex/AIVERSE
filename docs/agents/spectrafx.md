@@ -795,7 +795,7 @@ NOT RUN until actually executed.
 
 **Stage 17 — SpectraFX graph-v2 editor and safe drafts
 (source committed; tests deferred):**
-`engine/fx/SpectraAuthoring.h` is the pure common node catalog
+`engine/fledge/graph_nodes.fdg` is the pure common node catalog
 and model for execution/data links; `apps/editor/windows/SpectraGraphWindow.cpp`
 now creates v2 graphs, supports the grouped node catalog,
 math/data wires, field/curve/gradient editors, legacy v1 upgrades
