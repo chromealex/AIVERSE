@@ -1,0 +1,635 @@
+// Plants that nature broke, from the news of nature_world.fdg to a tree on the ground (engine/world/PhysisNatureFallHost.h, PhysisTerraWeaveFallBridge.h): which
+// entity stands for which plant, the ledger of falls that is saved with the world, the change of the land in the same step, the repair, and the bodies that a
+// picture's physics makes of the ledger.
+//
+// GPU-TWIN: exempt. A few plants a tick, and their order decides.
+use archive
+use ecs
+use ecs_world
+use encoding
+use nature_parts as parts
+use nature_touch as touch
+use nature_world as nw
+use plant_falls as ledger
+use plant_soil as soil
+use real
+use seen_frame as seen
+use world_saves as saves
+
+const MOST_BOUND = 8192
+const MOST_FALLS = 32768
+
+// ---- one fall ----
+
+value struct Fall {
+	entity, tick, event: u64
+	plant: soil.PlantId
+	kind: int // soil.TREE or SHRUB
+	x, z: long // cm
+	planted: int // height of the ground when it was planted, cm
+	to_x, to_z: int // of 1000
+	holds, bare: u32 // of 1000; cm of roots without ground
+	ground: u64 // which state of the ground
+	lies: bool // false once it was repaired
+}
+
+const _WORDS = 26
+
+fn _low(v: u64) -> long = long(v&u64(0xffffffff))
+fn _high(v: u64) -> long = long(v>>32)
+
+fn words(f: Fall) -> [u32] {
+	let out: [u32] = []
+	let wide: fn(u64) = v => _two(out, v)
+	for v in [f.entity, f.tick, f.event] { wide(v) }
+	push(out, f.plant.species)
+	push(out, 0)
+	wide(f.plant.key)
+	push(out, f.kind)
+	push(out, 0)
+	wide(unchecked(u64(f.x)))
+	wide(unchecked(u64(f.z)))
+	for v in [f.planted, f.to_x, f.to_z] { push(out, long(v)&0xffffffff) }
+	push(out, f.holds)
+	push(out, f.bare)
+	push(out, 0)
+	wide(f.ground)
+	push(out, f.lies ? 1 : 0)
+	push(out, 0)
+	return out
+}
+fn _two(out: [u32], v: u64) {
+	push(out, _low(v))
+	push(out, _high(v))
+}
+
+fn _wide(w: [u32], at: int) -> u64 = u64(w[at])|u64(w[at+1])<<u64(32)
+fn _int(v: long) -> int = int(v>=2147483648 ? v-4294967296 : v)
+
+fn fall_of(w: [u32], row: int) -> Fall {
+	let at = row*_WORDS
+	return Fall {
+		entity: _wide(w, at), tick: _wide(w, at+2), event: _wide(w, at+4), plant: soil.PlantId { key: _wide(w, at+8), species: w[at+6] }, kind: int(w[at+10])
+		x: unchecked(long(_wide(w, at+12))), z: unchecked(long(_wide(w, at+14))), planted: _int(w[at+16]), to_x: _int(w[at+17]), to_z: _int(w[at+18])
+		holds: w[at+19], bare: w[at+20], ground: _wide(w, at+22), lies: w[at+24]!=0
+	}
+}
+
+fn no_fall() -> Fall = Fall {
+	entity: 0, tick: 0, event: 0, plant: soil.PlantId { key: 0, species: 0 }, kind: 0, x: 0, z: 0, planted: 0, to_x: 0, to_z: 0, holds: 0, bare: 0, ground: 0, lies: true
+}
+
+fn packed(e: ecs.Entity) -> u64 = (u64(long(e.gen)&0xffffffff)<<32)|u64(long(e.index)&0xffffffff)
+fn _nobody() -> u64 = packed(ecs.nobody())
+
+// ---- the ledger ----
+
+struct Falls {
+	w: ecs_world.World
+	revision: u64
+	records: [u32] // rows of `words`, by entity, tick and event; never changed in place
+	plant: ecs_world.Pool[soil.PlantId]
+}
+
+fn falls(w: ecs_world.World) -> Falls = Falls { w, revision: 0, records: [], plant: ecs_world.member(w) }
+fn count(f: Falls) -> int = len(f.records)/_WORDS
+
+fn plant_of(f: Falls, e: ecs.Entity) -> soil.PlantId? {
+	let r = ecs_world.row(f.plant, e)
+	if r<0 { return none }
+	return f.plant.data[r]
+}
+
+fn _same(a, b: soil.PlantId) -> bool = a.key==b.key&&a.species==b.species
+
+fn _next(revision: u64) -> u64! {
+	if revision==~u64(0) { fail("nature fall host revision overflow") }
+	return revision+1
+}
+
+// An entity stands for one plant, and no two for the same.
+fn bind(f: Falls, e: ecs.Entity, p: soil.PlantId) -> bool! {
+	if !ecs_world.alive(f.w.entities, e)||p.species==0||p.key==0 { return false }
+	if let was = plant_of(f, e) { return _same(was, p) }
+	if len(f.plant.data)>=MOST_BOUND||any(f.plant.data, q => _same(p, q)) { return false }
+	f.revision = _next(f.revision)?
+	ecs_world.put(f.plant, e, p)
+	return true
+}
+
+// Not while a fall of the entity lies.
+fn unbind(f: Falls, e: ecs.Entity) -> bool! {
+	if !ecs_world.has(f.plant, e)||ledger.lies_of(f.records, packed(e)) { return false }
+	f.revision = _next(f.revision)?
+	ecs_world.drop(f.plant, e)
+	return true
+}
+
+// Takes a fall into the ledger: nw.TAKEN when it is there for good, else nw.RETRY. The entity must still wait with this very news.
+fn stage[T: real.Real](f: Falls, n: parts.Nature[T], e: ecs.Entity, news: touch.NatureNews, one: Fall) -> int! {
+	let row = words(one)
+	if !ecs_world.alive(f.w.entities, e)||!ledger.sound(row, _nobody())||one.entity!=packed(e)||one.event!=news.key||one.tick!=news.tick||!one.lies { return nw.RETRY }
+	let r = ecs_world.row(n.news, e)
+	if r<0||!touch.told(n.news.data[r], news.key, news.tick) { return nw.RETRY }
+	let bound = plant_of(f, e)??soil.PlantId { key: 0, species: 0 }
+	if !_same(bound, one.plant) { return nw.RETRY }
+	let place = ledger.placed(f.records, row, MOST_FALLS)
+	if place==ledger.TOLD { return nw.TAKEN }
+	if place<0 { return nw.RETRY }
+	let next = _next(f.revision)?
+	let records = f.records[..place*_WORDS]
+	for v in row { push(records, v) }
+	for i in place*_WORDS..len(f.records) { push(records, f.records[i]) }
+	f.records = records
+	f.revision = next
+	return nw.TAKEN
+}
+
+// After a repair, once the entity may break again. The record stays, so that the same news does not count twice.
+fn retire[T: real.Real](f: Falls, n: parts.Nature[T], e: ecs.Entity, key, tick: u64) -> bool! {
+	var asked = no_fall()
+	asked.entity = packed(e)
+	asked.tick = tick
+	asked.event = key
+	let at = ledger.lying(f.records, words(asked))
+	let r = ecs_world.row(n.news, e)
+	if at<0||!ecs_world.alive(f.w.entities, e)||r<0 { return false }
+	let box = n.news.data[r]
+	if int(box.state)!=touch.EMPTY||box.key!=key||box.tick!=tick { return false }
+	let next = _next(f.revision)?
+	let records = f.records[..]
+	records[at*_WORDS+24] = 0
+	f.records = records
+	f.revision = next
+	return true
+}
+
+// Forgets repaired falls from before a tick. Only once nothing can go back that far.
+fn prune(f: Falls, before: u64, most: int) -> int! {
+	if most<1||most>4096 { fail("nature fall prune budget 1..4096") }
+	let old = ledger.old(f.records, before, most)
+	if len(old)==0 { return 0 }
+	let kept: [u32] = []
+	var gone = 0
+	for r in 0..count(f) {
+		if gone<len(old)&&old[gone]==r {
+			gone += 1
+			continue
+		}
+		for k in 0.._WORDS { push(kept, f.records[r*_WORDS+k]) }
+	}
+	f.revision = _next(f.revision)?
+	f.records = kept
+	return gone
+}
+
+// ---- saves ----
+
+fn save_parts(f: Falls) -> [saves.Part] = [
+	saves.Part { name: "world.physis_nature_fall", version: 2, go: a => _whole(a, f) },
+	saves.Part { name: "world.physis_nature_fall_plant", version: 1, go: a => saves.pool(a, f.w, f.plant, soil.PlantId { key: 0, species: 0 }, (e, p) => _plant(a, p)) }
+]
+
+
+fn _plant(a: archive.Archive, p: soil.PlantId) -> soil.PlantId {
+	let species = archive.wide(a, p.species, 4)
+	return soil.PlantId { key: archive.unsigned(a, p.key), species }
+}
+
+// A save without a ledger has none that fell.
+fn _whole(a: archive.Archive, f: Falls) {
+	if saves.once(a, true, () => _ledger(a, f)) { return }
+	f.revision = 0
+	f.records = []
+}
+
+fn _ledger(a: archive.Archive, f: Falls) {
+	f.revision = archive.unsigned(a, f.revision)
+	let n = archive.count(a, count(f), 76)
+	if n>MOST_FALLS {
+		a.ok = false
+		return
+	}
+	let out: [u32] = []
+	for r in 0..n {
+		if !a.ok { return }
+		let one = _one(a, a.writing ? fall_of(f.records, r) : no_fall())
+		if !a.writing { for w in words(one) { push(out, w) } }
+	}
+	if a.writing||!a.ok { return }
+	if !ledger.ledger_sound(out, _nobody()) { a.ok = false }
+	f.records = out
+}
+
+fn _one(a: archive.Archive, was: Fall) -> Fall {
+	var f = was
+	f.entity = archive.unsigned(a, f.entity)
+	f.tick = archive.unsigned(a, f.tick)
+	f.event = archive.unsigned(a, f.event)
+	f.plant = _plant(a, f.plant)
+	f.kind = int(archive.wide(a, f.kind, 1)&255)
+	f.x = archive.wide(a, f.x, 8)
+	f.z = archive.wide(a, f.z, 8)
+	f.planted = archive.signed(a, f.planted, 4)
+	f.to_x = archive.signed(a, f.to_x, 4)
+	f.to_z = archive.signed(a, f.to_z, 4)
+	f.holds = archive.wide(a, f.holds, 4)
+	f.bare = archive.wide(a, f.bare, 4)
+	f.ground = archive.unsigned(a, f.ground)
+	f.lies = archive.flag(a, f.lies)
+	return f
+}
+
+// Why the bound plants of a loaded world cannot be right, "" when they are.
+fn fits(f: Falls) -> str {
+	let all = map(f.plant.data, p => ledger.RootId { key: p.key, species: p.species })
+	return ledger.plants_differ(all)&&len(all)<=MOST_BOUND ? "" : "nature fall: empty or duplicate rooted plant binding"
+}
+
+// ---- the land ----
+
+// A plant of the land (AnchoredPlant of engine/world/TerraWeaveRootEvents.h).
+value struct Rooted {
+	id: soil.PlantId
+	x, z: long // cm
+	planted: int
+	roots: soil.RootForm
+	hold: soil.RootHold
+	hold_of: soil.PlantId // whose hold it is; key 0: nobody measured it yet
+	hold_kind: int
+	care: soil.PlantCare
+	fallen: bool
+}
+
+// What the owner of the land keeps of it; with a fall both numbers and the plants change in the same step.
+struct Land {
+	revision: u64 // of anything
+	ground: u64 // of the ground
+	plants: [Rooted]
+}
+
+// "" for a plant that may stand.
+fn fault_of(p: Rooted) -> str {
+	if p.id.species==0||p.id.key==0||abs(p.x)>soil.FIELD||abs(p.z)>soil.FIELD { return "TerraWeave invalid root anchor" }
+	if !soil.good_roots(p.roots) { return "TerraWeave invalid root profile" }
+	if p.roots.kind==soil.GRASS { return "TerraWeave invalid grass clump" }
+	if !soil.good_care(p.care) { return "TerraWeave plant environment" }
+	if p.hold_of.key!=0&&(!_same(p.hold_of, p.id)||p.hold_kind!=p.roots.kind) { return "TerraWeave wrong support identity" }
+	return p.hold.holds<0||p.hold.holds>1000||p.hold.lost<0||p.hold.lost>p.roots.depth ? "TerraWeave invalid persisted root state" : ""
+}
+
+// The fall of a plant under this news, none if it can have none. The wind pushes it over; without wind it goes where its roots let go.
+fn fall_from[T: real.Real](e: ecs.Entity, news: touch.NatureNews, p: Rooted, ground: u64, zero: T) -> Fall? {
+	if e.index<0||news.key==0||p.id.key==0||p.id.species==0||p.roots.kind==soil.GRASS { return none }
+	let way = ledger.fall_way(real.steps(real.held(zero, news.push_x)), real.steps(real.held(zero, news.push_z)), p.hold.x, p.hold.z)
+	let out = Fall {
+		entity: packed(e), tick: news.tick, event: news.key, plant: p.id, kind: p.roots.kind, x: p.x, z: p.z, planted: p.planted, to_x: way.x, to_z: way.z
+		holds: long(p.hold.holds)&0xffffffff, bare: long(p.hold.lost)&0xffffffff, ground, lies: true
+	}
+	if !ledger.sound(words(out), _nobody()) { return none }
+	return out
+}
+
+// Hands out up to `most` (1 to 4096) news: the ledger, the plants of the land and the news change together, or nothing does. After the tick of nature and
+// after all changes of the land.
+fn dispatch[T: real.Real](f: Falls, n: parts.Nature[T], land: Land, most: int) -> nw.Told! {
+	if most<1||most>4096 { fail("PHYSIS/Terra fall host budget 1..4096") }
+	let all = nw.waiting(n)
+	let out = nw.Told { waited: len(all), seen: 0, taken: 0, again: 0, stale: 0, left: len(all) }
+	if len(all)==0 { return out }
+	let first = min(most, len(all))
+	let place = _places(f, land, all, first)?
+	let records = f.records
+	let revision = f.revision
+	let told: [int] = []
+	let fallen: [int] = []
+	for i in 0..first {
+		if !ecs_world.alive(f.w.entities, all[i]) {
+			out.stale += 1
+			continue
+		}
+		out.seen += 1
+		let news = n.news.data[ecs_world.row(n.news, all[i])]
+		var answer = nw.RETRY
+		if place[i]>=0 {
+			if let one = fall_from(all[i], news, land.plants[place[i]], land.ground, n.zero) {
+				match stage(f, n, all[i], news, one) {
+					ok(v) => { answer = v }
+					err(e) => {
+						f.records = records
+						f.revision = revision
+						fail(str(e))
+					}
+				}
+			}
+		}
+		if answer!=nw.TAKEN {
+			out.again += 1
+			continue
+		}
+		out.taken += 1
+		push(told, i)
+		if !land.plants[place[i]].fallen { push(fallen, place[i]) }
+	}
+	if len(fallen)>0&&land.revision==~u64(0) {
+		f.records = records
+		f.revision = revision
+		fail("TerraWeave fall authority revision overflow")
+	}
+	for i in told {
+		let r = ecs_world.row(n.news, all[i])
+		ecs_world.changes(n.news, r)
+		n.news.data[r].state = touch.TOLD
+	}
+	if len(fallen)>0 { land.revision += 1 }
+	for k in fallen { land.plants[k].fallen = true }
+	out.left -= len(told)
+	return out
+}
+
+// Where the plants of the first entities stand in the land, -1: nowhere.
+fn _places(f: Falls, land: Land, all: [ecs.Entity], first: int) -> [int]! {
+	let asked: {str: int} = {}
+	let name: fn(soil.PlantId) -> str = p => str(p.species)+":"+str(p.key)
+	for i in 0..first {
+		if let p = plant_of(f, all[i]) { asked[name(p)] = -1 }
+	}
+	for i in 0..len(land.plants) {
+		if len(asked)==0 { break }
+		let key = name(land.plants[i].id)
+		if !has(asked, key) { continue }
+		if asked[key]>=0 { fail("TerraWeave duplicate rooted plant identity") }
+		asked[key] = i
+	}
+	let out = array(first, -1)
+	for i in 0..first {
+		if let p = plant_of(f, all[i]) { out[i] = asked[name(p)] }
+	}
+	return out
+}
+
+// The game puts a plant back where one broke: the land gets it, nature forgets the break and the fall is over, all in one step. False when there is nothing
+// to repair.
+fn repair[T: real.Real](f: Falls, n: parts.Nature[T], land: Land, e: ecs.Entity, key, tick: u64, again: Rooted) -> bool! {
+	let r = ecs_world.row(n.news, e)
+	if !n.begun||!ecs_world.alive(f.w.entities, e)||r<0 { return false }
+	let box = n.news.data[r]
+	if int(box.state)!=touch.TOLD||box.key!=key||box.tick!=tick||n.tick<=tick||again.fallen { return false }
+	let bound = plant_of(f, e)??soil.PlantId { key: 0, species: 0 }
+	if !ecs_world.has(f.plant, e)||!_same(bound, again.id) { return false }
+	var asked = no_fall()
+	asked.entity = packed(e)
+	asked.tick = tick
+	asked.event = key
+	let at = ledger.lying(f.records, words(asked))
+	if at<0 { return false }
+	var root = 0
+	while root<len(land.plants)&&!_same(land.plants[root].id, bound) { root += 1 }
+	if root==len(land.plants) { return false }
+	let fault = fault_of(again)
+	if fault!="" { fail(fault) }
+	if land.revision==~u64(0) { fail("TerraWeave repair authority revision overflow") }
+	let s = ecs_world.row(n.strain, e)
+	if s<0||!n.strain.data[s].broken||!touch.ready_again(box, parts.no_strain(), key, tick, n.tick, n.zero) { return false }
+	_next(f.revision)?
+	ecs_world.changes(n.strain, s)
+	n.strain.data[s] = parts.no_strain()
+	nw.mended(n, e, key, tick)
+	retire(f, n, e, key, tick)?
+	land.plants[root] = again
+	land.revision += 1
+	return true
+}
+
+// ---- bodies ----
+
+// The physics of a picture that has the falling trees. A game without it leaves the ledger as it is.
+struct Bodies {
+	there: fn(soil.PlantId) -> bool // a body of this plant
+	fell: fn(Fall) -> bool // makes one, or finds that of the plant; false: it cannot now
+	hide: fn(soil.PlantId) // the standing plant
+	gone: fn(soil.PlantId, bool) // takes the body away; true: the plant stands again
+	pose: fn(soil.PlantId) -> Pose
+	put: fn(soil.PlantId, Pose) -> bool
+}
+
+struct Made {
+	plant: soil.PlantId
+	event: u64
+}
+
+struct Reconciled {
+	made, kept, failed, gone: int
+}
+
+fn _before(a, b: soil.PlantId) -> bool = a.species!=b.species ? a.species<b.species : a.key<b.key
+
+// Makes the bodies of all falls that lie and takes away those that do not. `mine`: the bodies that came from here, by plant.
+fn reconcile(f: Falls, land: Land?, mine: [Made], b: Bodies) -> Reconciled {
+	let out = Reconciled { made: 0, kept: 0, failed: 0, gone: 0 }
+	let lie: {str: bool} = {}
+	let name: fn(soil.PlantId) -> str = p => str(p.species)+":"+str(p.key)
+	for r in 0..count(f) {
+		let one = fall_of(f.records, r)
+		if !one.lies { continue }
+		lie[name(one.plant)] = true
+		let at = _mine(mine, one.plant)
+		if at<len(mine)&&_same(mine[at].plant, one.plant)&&mine[at].event!=one.event {
+			// It was repaired and broke again.
+			b.gone(one.plant, false)
+			remove(mine, at)
+		}
+		let had = b.there(one.plant)
+		if !b.fell(one) {
+			out.failed += 1
+			continue
+		}
+		if !had {
+			let to = _mine(mine, one.plant)
+			if to<len(mine)&&_same(mine[to].plant, one.plant) { mine[to].event = one.event } else { insert(mine, to, Made { plant: one.plant, event: one.event }) }
+		}
+		b.hide(one.plant)
+		if had { out.kept += 1 } else { out.made += 1 }
+	}
+	var i = 0
+	while i<len(mine) {
+		let p = mine[i].plant
+		if has(lie, name(p)) {
+			i += 1
+			continue
+		}
+		b.gone(p, _stands(land, p))
+		remove(mine, i)
+		out.gone += 1
+	}
+	return out
+}
+
+fn _mine(all: [Made], p: soil.PlantId) -> int {
+	var i = 0
+	while i<len(all)&&_before(all[i].plant, p) { i += 1 }
+	return i
+}
+
+fn _stands(land: Land?, p: soil.PlantId) -> bool {
+	if let l = land { for q in l.plants { if _same(q.id, p) { return !q.fallen } } }
+	return true
+}
+
+value struct Pose {
+	place: vec3
+	turn: vec4 // x, y, z, w
+	speed, spin: vec3
+}
+
+struct SeenPose {
+	plant: soil.PlantId
+	event: u64
+	pose: Pose
+}
+
+// Where the bodies are in the middle of their fall; it lies beside the save of the world, which only knows that they fell.
+struct PoseFrame {
+	tick: u64
+	poses: [SeenPose]
+}
+
+fn capture(tick: u64, mine: [Made], b: Bodies) -> PoseFrame {
+	let out = PoseFrame { tick, poses: [] }
+	for m in mine { if b.there(m.plant) { push(out.poses, SeenPose { plant: m.plant, event: m.event, pose: b.pose(m.plant) }) } }
+	return out
+}
+
+fn _numbers(p: Pose) -> [f32] = [
+	p.place.x, p.place.y, p.place.z, p.turn.x, p.turn.y, p.turn.z, p.turn.w, p.speed.x, p.speed.y, p.speed.z, p.spin.x, p.spin.y, p.spin.z
+]
+
+// After `reconcile`. Either all poses fit the bodies that came from here, or none is set.
+fn recall(frame: PoseFrame, mine: [Made], b: Bodies) -> bool {
+	if len(frame.poses)>MOST_BOUND { return false }
+	for i in 0..len(frame.poses) {
+		let p = frame.poses[i]
+		if i>0&&!_before(frame.poses[i-1].plant, p.plant) { return false }
+		let at = _mine(mine, p.plant)
+		if at==len(mine)||!_same(mine[at].plant, p.plant)||mine[at].event!=p.event||!b.there(p.plant) { return false }
+		if !all(_numbers(p.pose), v => seen.finite(v)) { return false }
+		let q = p.pose.turn
+		let size = q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w
+		if size<f32(0.95)||size>f32(1.05) { return false }
+	}
+	for p in frame.poses { if !b.put(p.plant, p.pose) { return false } }
+	return true
+}
+
+fn save_poses(a: archive.Archive, f: PoseFrame) {
+	f.tick = archive.unsigned(a, f.tick)
+	let n = archive.count(a, len(f.poses), 72)
+	if n>MOST_BOUND {
+		a.ok = false
+		return
+	}
+	if !a.writing { f.poses = [] }
+	for i in 0..n {
+		if !a.ok { return }
+		let was = a.writing ? f.poses[i] : SeenPose { plant: soil.PlantId { key: 0, species: 0 }, event: 0, pose: _rest() }
+		let plant = _plant(a, was.plant)
+		let event = archive.unsigned(a, was.event)
+		let v: [f32] = map(_numbers(was.pose), x => _float(a, x))
+		if a.writing { continue }
+		push(f.poses, SeenPose {
+			plant, event
+			pose: Pose { place: vec3(v[0], v[1], v[2]), turn: vec4(v[3], v[4], v[5], v[6]), speed: vec3(v[7], v[8], v[9]), spin: vec3(v[10], v[11], v[12]) }
+		})
+	}
+	if a.writing { return }
+	for i in 0..len(f.poses) {
+		let p = f.poses[i]
+		if p.plant.species==0||p.plant.key==0||p.event==0||i>0&&!_before(f.poses[i-1].plant, p.plant) { a.ok = false }
+	}
+}
+
+fn _rest() -> Pose = Pose { place: vec3(0.0), turn: vec4(0.0, 0.0, 0.0, 1.0), speed: vec3(0.0), spin: vec3(0.0) }
+
+fn _float(a: archive.Archive, v: f32) -> f32 {
+	let x = f32(encoding.f32_from_bits(u64(archive.wide(a, long(encoding.f32_bits(f64(v))), 4))))
+	if !a.writing&&!seen.finite(x) { a.ok = false }
+	return x
+}
+
+fn _tree(key: u64) -> Rooted = Rooted {
+	id: soil.PlantId { key, species: 1 }, x: 100, z: -200, planted: 30, roots: soil.RootForm { kind: soil.TREE, radius: 180, depth: 120, shows: 10, falls: 280, parts: 6 }
+	hold: soil.RootHold { lost: 0, holds: 1000, shown: false, falls: false, x: 0, z: 0 }, hold_of: soil.PlantId { key: 0, species: 0 }, hold_kind: 0
+	care: soil.PlantCare { age: 0, ripe: 0, life: 0, light: 1000, water: 1000, food: 1000 }, fallen: false
+}
+
+test "a tree falls once and is put back" {
+	let zero = real.Fix { raw: 0 }
+	let w = ecs_world.world()
+	let n = parts.nature(w, zero)
+	n.begun = true
+	n.tick = 7
+	let f = falls(w)
+	let e = ecs_world.create(w.entities)
+	let other = ecs_world.create(w.entities)
+	let plant = soil.PlantId { key: 5, species: 1 }
+	assert bind(f, e, plant)?
+	assert !bind(f, other, plant)?
+	let force = real.bits(real.whole(zero, 9))
+	ecs_world.put(n.news, e, touch.NatureNews { key: 11, tick: 7, push_x: force, push_y: 0, push_z: 0, moment: 0, damage: 0, state: touch.WAITING })
+	let land = Land { revision: 1, ground: 3, plants: [_tree(4), _tree(5)] }
+	let told = dispatch(f, n, land, 8)?
+	assert told.taken==1
+	assert told.left==0
+	assert land.revision==2
+	assert land.plants[1].fallen&&!land.plants[0].fallen
+	assert fall_of(f.records, 0).to_x==1000
+	assert !unbind(f, e)?
+	assert dispatch(f, n, land, 8)?.waited==0
+
+	// bodies: one is made, kept, and goes once the tree stands again
+	let made: [soil.PlantId] = []
+	let b = Bodies {
+		there: p => any(made, q => _same(p, q)), fell: one => _add(made, one.plant), hide: p => _nothing(), gone: (p, stands) => _nothing(), pose: p => _rest(), put: (p, q) => true
+	}
+	let mine: [Made] = []
+	assert reconcile(f, land, mine, b).made==1
+	assert reconcile(f, land, mine, b).kept==1
+	let a = archive.writer()
+	save_poses(a, capture(7, mine, b))
+	let back = PoseFrame { tick: 0, poses: [] }
+	save_poses(archive.reader(a.data), back)
+	assert back.tick==7
+	assert recall(back, mine, b)
+
+	var broken = parts.no_strain()
+	broken.broken = true
+	ecs_world.put(n.strain, e, broken)
+	assert !repair(f, n, land, e, 11, 7, _tree(5))? // not in the same tick
+	n.tick = 8
+	assert repair(f, n, land, e, 11, 7, _tree(5))?
+	assert !land.plants[1].fallen
+	assert reconcile(f, land, mine, b).gone==1
+	assert prune(f, 8, 10)?==1
+	assert unbind(f, e)?
+}
+fn _add(made: [soil.PlantId], p: soil.PlantId) -> bool {
+	push(made, p)
+	return true
+}
+fn _nothing() { }
+
+test "a damaged ledger is refused" {
+	let w = ecs_world.world()
+	let f = falls(w)
+	let part = save_parts(f)[0]
+	let a = archive.writer()
+	part.go(a)
+	assert len(a.data)==13
+	let whole = archive.reader(a.data)
+	part.go(whole)
+	assert whole.ok
+	a.data[0] = 9
+	let r = archive.reader(a.data)
+	part.go(r)
+	assert !r.ok
+}

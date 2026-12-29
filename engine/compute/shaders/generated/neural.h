@@ -994,7 +994,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide product(int a, 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide op_add(S2_Wide a, S2_Wide b) {
     uint low = a.low + b.low;
-    return S2_Wide{low, a.high + b.high + select(uint(0), uint(1), low < a.low)};
+    return S2_Wide{low, (a.high + b.high) + select(uint(0), uint(1), low < a.low)};
 }
 
 )"),
