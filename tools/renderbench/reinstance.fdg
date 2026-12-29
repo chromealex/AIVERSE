@@ -1,0 +1,427 @@
+// Gives a glTF file whose copies of a thing were baked into one mesh its instances back, and checks each copy against the first. It takes one mesh
+// without pictures; each of its parts has the same number of triangles for each copy, and the nodes below a named one say where they stand.
+//	FLEDGE=... python3 tools/fledge/run.py [--release OUT] tools/renderbench/reinstance.fdg input.gltf output.gltf NAME-OF-THE-NODE-WITH-THE-COPIES
+use amounts
+use encoding
+use fs
+use game_data as data
+use model_draft as places
+use model_space
+
+value struct Corner { place, normal: vec3, uv: vec2 }
+
+struct Part { corners: [Corner], indices: [int], material: int }
+
+// How far a copy may be from the first, and the worst that was found.
+const MOST_PLACE: f32 = 0.0001
+const MOST_NORMAL: f32 = 0.002
+const MOST_UV: f32 = 0.0001
+
+struct Worst { place, normal, uv: f32 }
+
+// ---- numbers of the document
+
+fn _whole(at: data.Node, name: str, otherwise: long) -> long {
+	let x = data.member(at, name)
+	return x.kind==data.NUMBER ? long(f64(x.text)) : otherwise
+}
+
+fn _number(at: data.Node) -> f32 = at.kind==data.NUMBER ? f32(f64(at.text)) : f32(0.0)
+
+fn _count(at: data.Node, name: str) -> int = len(data.member(at, name).items)
+
+fn _three(at: data.Node, otherwise: f32) -> vec3 {
+	let x = at.items
+	return len(x)==3 ? vec3(_number(x[0]), _number(x[1]), _number(x[2])) : vec3(otherwise, otherwise, otherwise)
+}
+
+fn _of(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+
+// With up to nine digits after the point. A number of 24 bits times 10^9 is exact.
+fn _short(v: f32) -> str {
+	let scaled = abs(f64(v))*1000000000.0
+	var n = long(scaled)
+	let rest = scaled-f64(n)
+	if rest>0.5||rest==0.5&&n%2==1 { n++ }
+	if n==0 { return "0" }
+	var out = str(n/1000000000)
+	var tail = str(n%1000000000+1000000000)[1..]
+	while ends_with(tail, "0") { tail = tail[..len(tail)-1] }
+	if tail!="" { out += "."+tail }
+	return v<0.0 ? "-"+out : out
+}
+
+fn _decimal(v: f32) -> data.Node = data.Node { kind: data.NUMBER, text: _short(v), names: [], items: [] }
+
+fn _vector(v: vec3) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: [_decimal(v.x), _decimal(v.y), _decimal(v.z)] }
+
+fn _local(n: data.Node) -> mat4 {
+	let m = data.member(n, "matrix").items
+	if len(m)==16 {
+		let f: [f32] = map(m, x => _number(x))
+		return mat4(vec4(f[0], f[1], f[2], f[3]), vec4(f[4], f[5], f[6], f[7]), vec4(f[8], f[9], f[10], f[11]), vec4(f[12], f[13], f[14], f[15]))
+	}
+	let q = data.member(n, "rotation").items
+	var turn = vec4(0.0, 0.0, 0.0, 1.0)
+	if len(q)==4 {
+		let v = vec4(_number(q[0]), _number(q[1]), _number(q[2]), _number(q[3]))
+		let size = sqrt(dot(v, v))
+		if size>1e-8 { turn = v/size }
+	}
+	return model_space.matrix(_three(data.member(n, "translation"), 0.0), turn, _three(data.member(n, "scale"), 1.0))
+}
+
+fn _to(m: mat4, p: vec3) -> vec3 = (m*vec4(p, 1.0)).xyz
+
+// Turns normals as `m` turns places, also where it stretches them.
+fn _normals(m: mat4) -> mat4 = transpose(places.inverse(m))
+
+fn _turned(m: mat4, v: vec3) -> vec3 = places.unit((m*vec4(v, 0.0)).xyz)
+
+// ---- numbers of the buffer
+
+struct Rows { bytes: str, start, stride, count: long, kind, parts: int }
+
+const _FLOAT = 5126
+const _U32 = 5125
+const _U16 = 5123
+
+fn _rows(doc: data.Node, bytes: str, id: long) -> Rows! {
+	let all = data.member(doc, "accessors").items
+	if id<0||id>=len(all) { fail("missing accessor") }
+	let a = all[int(id)]
+	if data.has_name(a, "sparse") { fail("sparse input is unsupported") }
+	let views = data.member(doc, "bufferViews").items
+	let at = _whole(a, "bufferView", -1)
+	let view = at>=0&&at<len(views) ? views[int(at)] : data.nothing()
+	if _whole(view, "buffer", 0)!=0 { fail("expected buffer 0") }
+	let kind = int(_whole(a, "componentType", 0))
+	let shape = data.text_in(a, "type", "")
+	let parts = shape=="VEC3" ? 3 : shape=="VEC2" ? 2 : shape=="SCALAR" ? 1 : 0
+	if parts==0 { fail("unsupported accessor shape") }
+	let size = long(parts*(kind==_U16 ? 2 : 4))
+	let r = Rows {
+		bytes: bytes, start: _whole(view, "byteOffset", 0)+_whole(a, "byteOffset", 0), stride: _whole(view, "byteStride", size), count: _whole(a, "count", 0),
+		kind: kind, parts: parts
+	}
+	let end = long(len(bytes))
+	if r.count<=0||r.stride<size||r.start<0||r.start>end||r.count-1>(end-r.start)/r.stride||r.start+(r.count-1)*r.stride+size>end {
+		fail("invalid accessor range")
+	}
+	return r
+}
+
+fn _at(r: Rows, i: long) -> int! {
+	if i<0||i>=r.count { fail("accessor index out of range") }
+	return int(r.start+i*r.stride)
+}
+
+fn _floats(r: Rows, parts: int) -> ! {
+	if r.kind!=_FLOAT||r.parts<parts { fail("expected float attribute") }
+}
+
+fn _float(r: Rows, at: int) -> f32 = f32(encoding.from_f32_le(r.bytes, at))
+
+fn _vec3(r: Rows, i: long) -> vec3! {
+	let at = _at(r, i)?
+	return vec3(_float(r, at), _float(r, at+4), _float(r, at+8))
+}
+
+fn _vec2(r: Rows, i: long) -> vec2! {
+	let at = _at(r, i)?
+	return vec2(_float(r, at), _float(r, at+4))
+}
+
+fn _index(r: Rows, i: long) -> long! {
+	let at = _at(r, i)?
+	if r.kind==_U32 { return encoding.from_u32_le(r.bytes, at) }
+	if r.kind!=_U16 { fail("expected uint indices") }
+	return int(r.bytes[at])|int(r.bytes[at+1])<<8
+}
+
+// ---- the copies
+
+fn _apart(a, b: vec3) -> f32 = max(abs(a.x-b.x), max(abs(a.y-b.y), abs(a.z-b.z)))
+
+fn _worlds(nodes: [data.Node], parents: [int]) -> [mat4]! {
+	let out = map(nodes, n => _local(n))
+	let done = array(len(nodes), false)
+	for i in 0..len(nodes) {
+		let way: [int] = []
+		var at = i
+		while at>=0&&!done[at] {
+			if len(way)>len(nodes) { fail("node cycle") }
+			push(way, at)
+			at = parents[at]
+		}
+		for k in 0..len(way) {
+			let n = way[len(way)-1-k]
+			if parents[n]>=0 { out[n] = out[parents[n]]*out[n] }
+			done[n] = true
+		}
+	}
+	return out
+}
+
+struct Copies {
+	worlds: [mat4] // of each copy
+	mesh, mesh_normals: mat4 // of the baked one
+	first, first_normals: mat4 // from the baked mesh to the place of the first copy
+	worst: Worst
+}
+
+fn _cell(v: vec3) -> [int] = [int(floor(v.x*1000.0)), int(floor(v.y*1000.0)), int(floor(v.z*1000.0))]
+
+fn _key(x, y, z: int) -> str = $"{x} {y} {z}"
+
+// The copy that begins at `p`; exporters may have other orders for the parts of a mesh and for nodes.
+fn _copy_at(c: Copies, spots: {str: [int]}, used: [bool], begin, p: vec3) -> int! {
+	let k = _cell(p)
+	var found = -1
+	for x in -1..2 {
+		for y in -1..2 {
+			for z in -1..2 {
+				let key = _key(k[0]+x, k[1]+y, k[2]+z)
+				if !has(spots, key) { continue }
+				for i in spots[key] {
+					if used[i]||_apart(p, _to(c.worlds[i], begin))>MOST_PLACE { continue }
+					if found>=0 { fail("ambiguous instance location") }
+					found = i
+				}
+			}
+		}
+	}
+	return found
+}
+
+fn _part(c: Copies, doc: data.Node, bytes: str, pr: data.Node) -> Part! {
+	let names = data.member(pr, "attributes")
+	if data.has_name(pr, "targets")||data.has_name(pr, "extensions")||len(names.items)!=3 { fail("unsupported primitive attributes or deformation") }
+	if _whole(pr, "mode", 4)!=4 { fail("requires triangle primitives") }
+	let indices = _rows(doc, bytes, _whole(pr, "indices", 0))?
+	let spots_of = _rows(doc, bytes, _whole(names, "POSITION", 0))?
+	let normals = _rows(doc, bytes, _whole(names, "NORMAL", 0))?
+	let uvs = _rows(doc, bytes, _whole(names, "TEXCOORD_0", 0))?
+	_floats(spots_of, 3)?
+	_floats(normals, 3)?
+	_floats(uvs, 2)?
+	let copies = len(c.worlds)
+	if indices.count%copies!=0 { fail("unequal instance index groups") }
+	let count = int(indices.count/copies)
+	if count%3!=0 { fail("invalid triangle groups") }
+	let p = Part { corners: [], indices: [], material: int(_whole(pr, "material", 0)) }
+	let known: {long: int} = {}
+	for k in 0..count {
+		let id = _index(indices, k)?
+		if !has(known, id) {
+			known[id] = len(p.corners)
+			push(p.corners, Corner {
+				place: _to(c.first, _vec3(spots_of, id)?), normal: _turned(c.first_normals, _vec3(normals, id)?), uv: _vec2(uvs, id)?
+			})
+		}
+		push(p.indices, known[id])
+	}
+	let begin = p.corners[p.indices[0]].place
+	let spots: {str: [int]} = {}
+	for i in 0..copies {
+		let k = _cell(_to(c.worlds[i], begin))
+		let key = _key(k[0], k[1], k[2])
+		if !has(spots, key) { spots[key] = [] }
+		push(spots[key], i)
+	}
+	let used = array(copies, false)
+	for i in 0..copies {
+		let from = long(i)*count
+		let at = _copy_at(c, spots, used, begin, _to(c.mesh, _vec3(spots_of, _index(indices, from)?)?))?
+		if at<0 { fail($"no instance matches flattened group {i}") }
+		used[at] = true
+		let world = c.worlds[at]
+		let turn = _normals(world)
+		let want = map(p.corners, v => _to(world, v.place))
+		let want_normals = map(p.corners, v => _turned(turn, v.normal))
+		for k in 0..count {
+			let id = _index(indices, from+k)?
+			let v = p.indices[k]
+			let at_uv: vec2 = _vec2(uvs, id)?
+			let want_uv: vec2 = p.corners[v].uv
+			let off = Worst {
+				place: _apart(_to(c.mesh, _vec3(spots_of, id)?), want[v]), normal: _apart(_turned(c.mesh_normals, _vec3(normals, id)?), want_normals[v]),
+				uv: max(abs(at_uv.x-want_uv.x), abs(at_uv.y-want_uv.y))
+			}
+			c.worst.place = max(c.worst.place, off.place)
+			c.worst.normal = max(c.worst.normal, off.normal)
+			c.worst.uv = max(c.worst.uv, off.uv)
+			if off.place>MOST_PLACE||off.normal>MOST_NORMAL||off.uv>MOST_UV {
+				fail($"instance {i} differs from prototype: position={amounts.decimal(f64(off.place), 6)} normal={amounts.decimal(f64(off.normal), 6)} UV={amounts.decimal(f64(off.uv), 6)}")
+			}
+		}
+	}
+	print($"Verified material {p.material}: {count/3} triangles x {copies}")
+	return p
+}
+
+// ---- the new file
+
+struct Out { views, accessors: data.Node, bytes: [u8] }
+
+fn _append(o: Out, numbers: [f32], indices: [int], count, kind: int, shape: str) -> data.Node {
+	while len(o.bytes)%4!=0 { push(o.bytes, 0) }
+	let start = len(o.bytes)
+	for x in numbers { _low(o.bytes, long(encoding.f32_bits(f64(x)))) }
+	for i in indices { _low(o.bytes, i) }
+	let view = data.new_object()
+	data.put(view, "buffer", _of(0))
+	data.put(view, "byteOffset", _of(start))
+	data.put(view, "byteLength", _of(len(o.bytes)-start))
+	push(o.views.items, view)
+	let a = data.new_object()
+	data.put(a, "bufferView", _of(len(o.views.items)-1))
+	data.put(a, "componentType", _of(kind))
+	data.put(a, "count", _of(count))
+	data.put(a, "type", data.text_of(shape))
+	push(o.accessors.items, a)
+	return a
+}
+
+fn _low(to: [u8], x: long) {
+	for i in 0..4 { push(to, int(x>>(8*i)&255)) }
+}
+
+fn _primitive(o: Out, p: Part) -> data.Node {
+	let spots: [f32] = []
+	let normals: [f32] = []
+	let uvs: [f32] = []
+	var low = vec3(1e30, 1e30, 1e30)
+	var high = -low
+	for v in p.corners {
+		for x in [v.place.x, v.place.y, v.place.z] { push(spots, x) }
+		for x in [v.normal.x, v.normal.y, v.normal.z] { push(normals, x) }
+		for x in [v.uv.x, v.uv.y] { push(uvs, x) }
+		low = min(low, v.place)
+		high = max(high, v.place)
+	}
+	let last: fn() -> data.Node = () => _of(len(o.accessors.items)-1)
+	let n = len(p.corners)
+	let names = data.new_object()
+	let a = _append(o, spots, [], n, _FLOAT, "VEC3")
+	data.put(a, "min", _vector(low))
+	data.put(a, "max", _vector(high))
+	data.put(names, "POSITION", last())
+	let _ = _append(o, normals, [], n, _FLOAT, "VEC3")
+	data.put(names, "NORMAL", last())
+	_append(o, uvs, [], n, _FLOAT, "VEC2")
+	data.put(names, "TEXCOORD_0", last())
+	let out = data.new_object()
+	data.put(out, "attributes", names)
+	_append(o, [], p.indices, len(p.indices), _U32, "SCALAR")
+	data.put(out, "indices", last())
+	data.put(out, "material", _of(p.material))
+	return out
+}
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: items }
+
+fn _text_of(path: str) -> str! {
+	let i = fs.info(path)?
+	return fs.read(path, 0, i.size)?
+}
+
+fn _stem(path: str) -> str = path[..len(path)-len(fs.ext(path))]
+
+fn _run(input, output, root_name: str) -> ! {
+	var text = ""
+	if let t = _text_of(input) { text = t } else { fail("cannot read "+input) }
+	let doc = data.parse(text)?
+	let meshes = data.member(doc, "meshes").items
+	let buffers = data.member(doc, "buffers").items
+	if len(meshes)!=1||len(buffers)!=1||_count(doc, "images")!=0||_count(doc, "skins")!=0||_count(doc, "animations")!=0 {
+		fail("requires one untextured static mesh and one external buffer")
+	}
+	let uri = data.text_in(buffers[0], "uri", "")
+	if uri==""||contains(uri, ":") { fail("requires an external buffer") }
+	var bytes = ""
+	let bin = fs.join(fs.dir(input), uri)
+	if let b = _text_of(bin) { bytes = b } else { fail("cannot read "+bin) }
+	let nodes = data.member(doc, "nodes").items
+	let parents = array(len(nodes), -1)
+	var root = -1
+	var flat = -1
+	for i in 0..len(nodes) {
+		if data.text_in(nodes[i], "name", "")==root_name { root = i }
+		if _whole(nodes[i], "mesh", -1)==0 {
+			if flat>=0 { fail("multiple flattened mesh nodes") }
+			flat = i
+		}
+		for x in data.member(nodes[i], "children").items {
+			let c = int(_number(x))
+			if c<0||c>=len(nodes) { fail("invalid node parent") }
+			if parents[c]!=-1 { fail("invalid node parent") }
+			parents[c] = i
+		}
+	}
+	if root<0||flat<0 { fail("instance root or mesh missing") }
+	let worlds = _worlds(nodes, parents)?
+	let copies = map(data.member(nodes[root], "children").items, x => int(_number(x)))
+	if len(copies)<2 { fail("need at least two instances") }
+	let back: mat4 = places.inverse(worlds[copies[0]])
+	let baked: mat4 = worlds[flat]
+	let first: mat4 = back*baked
+	let c = Copies {
+		worlds: map(copies, i => worlds[i]), mesh: worlds[flat], mesh_normals: _normals(worlds[flat]), first: first, first_normals: _normals(first),
+		worst: Worst { place: 0.0, normal: 0.0, uv: 0.0 }
+	}
+	let o = Out { views: data.new_list(), accessors: data.new_list(), bytes: [] }
+	let parts: [Part] = []
+	for pr in data.member(meshes[0], "primitives").items { push(parts, _part(c, doc, bytes, pr)?) }
+	var triangles = 0
+	let primitives: [data.Node] = []
+	for p in parts {
+		triangles += len(p.indices)/3
+		push(primitives, _primitive(o, p))
+	}
+	let mesh = data.new_object()
+	data.put(mesh, "name", data.text_of("shared prototype"))
+	data.put(mesh, "primitives", _list(primitives))
+	data.put(doc, "meshes", _list([mesh]))
+	for i in copies { data.put(nodes[i], "mesh", _of(0)) }
+	nodes[flat] = data.without(nodes[flat], "mesh")
+	data.put(doc, "accessors", o.accessors)
+	data.put(doc, "bufferViews", o.views)
+	let new_bin = _stem(output)+".bin"
+	let buffer = data.new_object()
+	data.put(buffer, "uri", data.text_of(fs.base(new_bin)))
+	data.put(buffer, "byteLength", _of(len(o.bytes)))
+	data.put(doc, "buffers", _list([buffer]))
+	let audit = data.new_object()
+	data.put(audit, "instances", _of(len(copies)))
+	data.put(audit, "maxPositionError", _decimal(c.worst.place))
+	data.put(audit, "maxNormalError", _decimal(c.worst.normal))
+	data.put(audit, "maxUvError", _decimal(c.worst.uv))
+	data.put(audit, "prototypeTriangles", _of(triangles))
+	let folder = fs.dir(output)
+	if folder!="" { fs.make_dir(folder)? }
+	fs.write(new_bin, str(o.bytes))?
+	fs.write(output, data.indented(doc, 2)+"\n")?
+	let report = data.indented(audit, 2)
+	fs.write(_stem(output)+".audit.json", report+"\n")?
+	print(report)
+	return
+}
+
+fn _main() -> ! {
+	let a = args()
+	if len(a)!=3 { fail("usage: reinstance input.gltf output.gltf instance-root-name") }
+	_run(a[0], a[1], a[2])?
+	return
+}
+
+fn main() {
+	if let _ = _main() { return } else why {
+		print(why)
+		exit(1)
+	}
+}
+
+test "numbers with nine digits" {
+	assert _short(0.5)=="0.5"&&_short(-1.25)=="-1.25"&&_short(0.0)=="0"&&_short(1e-10)=="0"&&_short(3.0)=="3"&&_short(f32(0.1))=="0.100000001"
+}

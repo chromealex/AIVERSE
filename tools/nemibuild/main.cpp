@@ -6,7 +6,7 @@
 //            [--no-pack] [--pack-level N] [--no-atlas] [--audio auto|off|desktop|mobile|web]
 //            [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]
 //
-// Split builds (game.json "packaging", see splitConfig): the app ships only the base pack with
+// Split builds (game.json "packaging", see content_pack.fdg): the app ships only the base pack with
 // what the game needs to start; the rest goes to <out>/<target>/chunks/ for upload, downloaded
 // at runtime from packaging.sources (engine/pack/Chunks.h).
 //
@@ -45,7 +45,6 @@
 #else
 #include <unistd.h>       // sysconf: Android compile job limit
 #endif
-#include "engine/data/JsonCompose.h"
 #include "engine/net/lockstep/ProjectMultiplayer.h"
 #include "Notices.h"
 #include "engine/platform/EngineDir.h"
@@ -62,6 +61,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -82,10 +82,7 @@
 #include "tools/nemibuild/fledge/Platforms.h"
 #include "tools/nemibuild/Toolchains.h"
 #include "tools/nemibuild/ToolchainUtil.h"
-#include "apps/editor/fledge/AppIcons.h"
-#include "apps/editor/fledge/BuildFiles.h"
 #include "apps/editor/fledge/BuildReport.h"
-#include "apps/editor/fledge/BuildSettings.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef NEMI_SOURCE_DIR
@@ -119,8 +116,6 @@ struct Options {
     fs::path path(const char* name) const { return nemi::build::tc::pathOf(at(name)); }
 
     Json gameJson;
-    std::map<std::string, fs::path> packFiles; // atlas + audio + split settings key -> built pack (shared by targets with equal settings)
-    std::map<std::string, fs::path> staged;    // game folder with audio re-encoded, per audio profile
     // Protected build, made once for the whole command ("make keys"): the plaintext key seals the resource pack; the scrambled form is
     // compiled into the game binary.
     nemi::pack::Key protectKey{};
@@ -150,11 +145,6 @@ double physicalMemoryGiB() {
 #endif
 }
 
-// game.json "module": "scene": the project has no game module. It ships the minimal scene client
-// (apps/client/SceneMain.cpp, CMake NEMI_SCENE_CLIENT) and only its own files, no engine/assets.
-bool sceneClient(const Options& o) { return o.gameJson.getStr("module", "") == "scene"; }
-
-void step(const std::string& s) { std::cout << "\n==> " << s << std::endl; }
 void info(const std::string& s) { std::cout << "    " << s << std::endl; }
 [[noreturn]] void die(const std::string& s) { std::cout << "ОШИБКА: " << s << std::endl; std::exit(1); }
 
@@ -170,300 +160,159 @@ int shell(const std::string& cmd) {
     return rc;
 }
 
-fs::path tempDir(const Options& o) { return o.path("temp"); } // hidden, for what only the build needs
-
-std::string readText(const fs::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
-void writeText(const fs::path& p, const std::string& s) {
-    fs::create_directories(p.parent_path());
-    std::ofstream f(p, std::ios::binary);
-    f << s;
-    if (!f) die("не удалось записать " + p.string());
-}
 // ------------------------------------------------------------------ content pack
-// "~/x", "${HOME}/x" and paths relative to the project.
-fs::path expandPath(const std::string& p, const fs::path& base) {
-    std::string s = p;
-    for (size_t a; (a = s.find("${")) != std::string::npos;) {
-        size_t b = s.find('}', a);
-        if (b == std::string::npos) break;
-        const char* v = std::getenv(s.substr(a + 2, b - a - 2).c_str());
-        s.replace(a, b - a + 1, v ? v : "");
+// The pack that content_pack.fdg makes, step by step: the answers to its questions "pack ...". Lists have \x1f between their texts.
+class Packing {
+public:
+    explicit Packing(const Options& options) : o(options) {}
+    using Texts = std::vector<std::string>;
+    static std::string joined(const Texts& all) {
+        std::string out;
+        for (const auto& s : all) (out += s) += '\x1f';
+        if (!out.empty()) out.pop_back();
+        return out;
     }
-    if (!s.empty() && s[0] == '~') if (const char* h = std::getenv("HOME")) s = h + s.substr(1);
-    fs::path r(s);
-    return r.is_relative() ? base / r : r;
-}
+    static Texts parts(const std::string& s) {
+        Texts out;
+        std::stringstream ss(s);
+        for (std::string x; std::getline(ss, x, '\x1f');) out.push_back(x);
+        if (!s.empty() && s.back() == '\x1f') out.emplace_back();
+        return out;
+    }
 
-// game.json "imports": third-party archives unpacked into the pack at build time, e.g.
-//   {"source": "~/Games/war2/DATA/MAINDAT.WAR", "prefix": "imported/war2", "optional": true}
-// Optional sources may be missing (CI, other machines); the build then goes without them.
-void addImports(const Options& o, nemi::pack::PackWriter& w, nemi::pack::IgnoreRules& rules, std::vector<std::string>& notes) {
-    Json m;
-    try { m = Json::parseFile((o.path("project") / "game.json").string()); } catch (const std::exception&) { return; }
-    const Json& imports = m["imports"];
-    if (imports.size() == 0) return;
-    nemi::pack::UnpackerRegistry reg;
-    reg.addDefaultDirs(o.path("engine").string(), o.path("project").string());
-    for (auto& e : reg.errors()) info("предупреждение: плагин пропущен: " + e);
-    for (auto& im : imports.items()) {
-        std::string src = im.getStr("source");
-        if (src.empty()) die("game.json: imports: у элемента нет \"source\"");
-        fs::path path = expandPath(src, o.path("project"));
-        std::error_code ec;
-        if (!fs::exists(path, ec)) {
-            if (im.getBool("optional")) { info("импорт пропущен (нет файла): " + path.string()); notes.push_back("пропущен импорт: " + src); continue; }
-            die("game.json: imports: не найден " + path.string() + " (добавьте \"optional\": true, если его может не быть)");
-        }
-        // An archive kept inside the game folder must not also land in the pack as a raw file.
-        fs::path rel = fs::relative(path, o.path("project"), ec);
-        if (!ec && !rel.empty() && rel.native()[0] != '.') rules.add(rel.generic_string());
+    std::string atlasKey() { const auto c = atlas(); return joined({c.key(), std::to_string(c.pack.maxPage)}); }
+    std::string start() { made = {}; return {}; }
+    std::string external() { made.w.markExternal(); return {}; }
+    std::string readers() {
+        made.readers.emplace().addDefaultDirs(o.at("engine"), o.at("project"));
+        return joined(made.readers->errors());
+    }
+    std::string archive(const std::string& path, const std::string& how) {
+        const Texts said = parts(how); // its name in game.json, format, prefix, external, patterns
         nemi::pack::ImportOptions io;
-        io.format = im.getStr("format");
-        io.prefix = im.getStr("prefix");
-        io.external = im.getBool("external");
-        for (auto& g : im["include"].items()) io.include.push_back(g.str());
+        io.format = said.at(1);
+        io.prefix = said.at(2);
+        io.external = said.at(3) == "1";
+        io.include.assign(said.begin() + 4, said.end());
         nemi::pack::ImportResult r;
-        std::string err;
-        if (!nemi::pack::importArchive(reg, path.string(), io, w, &r, &err)) die("импорт " + src + ": " + err);
-        info("импорт: " + src + " (" + r.format + ") -> " + (io.prefix.empty() ? "/" : io.prefix + "/") + ", файлов " + std::to_string(r.files) +
-             (r.external ? ", внешний контент" : ""));
+        if (!nemi::pack::importArchive(*made.readers, path, io, made.w, &r, &err)) die("импорт " + said[0] + ": " + err);
+        return joined({r.format, std::to_string(r.files), r.external ? "1" : ""});
     }
-}
-
-nemi::atlas::AtlasConfig atlasConfig(const Options& o) {
-    try {
-        nemi::atlas::AtlasConfig c = nemi::atlas::AtlasConfig::fromGame(o.gameJson, o.at("profile"));
-        if (o.is("no atlas")) c.enabled = false;
-        return c;
-    } catch (const std::exception& e) {
-        die(e.what());
+    std::string folder(const std::string& dir, const char* prefix, const std::string& without) {
+        nemi::pack::IgnoreRules rules;
+        for (const auto& x : parts(without)) rules.add(x);
+        must(made.w.addDirectory(dir, prefix, rules, &err) >= 0);
+        return {};
     }
-}
-
-// The build report for the Build window of the editor.
-nemi::fledge::PackReport packReport(const nemi::pack::WriteStats& st, const nemi::build::FileRulesReport& rules, const std::string& target, int level) {
-    nemi::fledge::PackReport r;
-    r.whole = st.rawBytes, r.packed = st.packBytes, r.copies = st.duplicates, r.target = target, r.level = level;
-    for (const auto& it : st.items) r.files.push_back({it.path, it.rawSize, it.storedSize, it.codec == nemi::pack::Codec::Zstd, it.duplicate});
-    for (const auto& it : rules.items) r.changed.push_back({it.path, it.what, it.before, it.after});
-    return r;
-}
-
-// ------------------------------------------------------------------ split builds
-// game.json "packaging" (all optional, the user decides):
-//   {"split": true, "chunkSize": "8MB", "baseSize": "40MB", "totalSize": "1GB", "fillBase": false,
-//    "base": ["maps/intro.json"], "order": ["maps/scena00*", "sprites/*"],
-//    "sources": ["https://cdn.example.com/mygame/{hash}/"],
-//    "targets": {"web": {"split": true, "baseSize": "15MB"}, "windows": {"split": false}}}
-// Per-target blocks override the common settings; command-line flags override both.
-struct SplitConfig {
-    bool enabled = false;
-    nemi::pack::SplitOptions opt;
-    std::vector<std::string> sources;
-    std::string settings; // the same for packs that can be shared
-    std::string key() const {
-        if (!enabled) return "";
-        char buf[24];
-        std::snprintf(buf, sizeof buf, "split-%08llx", static_cast<unsigned long long>(nemi::pack::hashBytes(settings.data(), settings.size()) & 0xffffffffu));
-        return buf;
+    std::string files() const { return joined(made.w.paths()); }
+    std::string text(const std::string& path) const { std::string s; return made.w.readInput(path, s) ? s : std::string(); }
+    // Formats that the game cannot read (.blend, .lwo, .x, ...) ship as glTF (tools/models/ModelConvert.h).
+    std::string models() {
+        nemi::models::ConvertReport r;
+        must(nemi::models::applyModelConversion(made.w, r, &err));
+        Texts out{std::to_string(r.items.size())};
+        for (const auto& it : r.items) for (const auto& s : {std::string(it.ok ? "1" : ""), it.path, it.result}) out.push_back(s);
+        out.insert(out.end(), r.warnings.begin(), r.warnings.end());
+        return joined(out);
     }
-};
-
-std::vector<std::string> spriteSheets(const Options& o) {
-    try {
-        const Json rules = nemi::readComposedJson((o.path("project") / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader());
-        return nemi::fledge::namedFiles(rules.dump(-1), nemi::fledge::Names::SheetsOfRules);
-    } catch (const std::exception&) { return {}; }
-}
-
-SplitConfig splitConfig(const Options& o) {
-    using nemi::fledge::Names;
-    SplitConfig c;
-    const std::string game = o.gameJson.dump(-1);
-    const nemi::fledge::SplitWords words{o.at("chunk size"), o.at("base size"), o.at("total size"), o.at("split").empty() ? -1 : o.number("split"), o.is("fill base") ? 1 : -1};
-    try {
-        c.enabled = nemi::fledge::splitsPack(game, o.at("profile"), words);
-        if (!c.enabled) return c;
-        std::vector<std::string> needed;
-        if (const Json& maps = o.gameJson["maps"]; maps.size() > 0) {
-            needed.push_back(maps[size_t(0)].getStr("file"));
-            for (const Names what : {Names::TilesetOfMap, Names::AtlasOfTileset}) { // the map, then its tileset
-                const auto named = nemi::fledge::namedFiles(readText(o.path("project") / needed.back()), what);
-                if (named.empty()) break;
-                needed.push_back(named[0]);
-            }
+    std::string fileRules(const std::string& fixed) {
+        nemi::build::TextureCompressContext tcx; // ASTC for "compress" rules (mobile targets)
+        tcx.encoder = nemi::build::findAstcenc();
+        tcx.cacheDir = (o.path("temp") / "astc-cache").string();
+        tcx.tmpDir = (o.path("temp") / "astc-tmp").string();
+        auto& r = made.rules;
+        must(nemi::build::applyFileRules(made.w, o.gameJson.dump(-1), o.at("profile"), made.levels, r, &err, parts(fixed), &tcx));
+        Texts out{std::to_string(r.items.size())};
+        for (const auto& it : r.items) for (const auto& s : {it.path, it.what, std::to_string(it.before), std::to_string(it.after)}) out.push_back(s);
+        out.insert(out.end(), r.warnings.begin(), r.warnings.end());
+        return joined(out);
+    }
+    std::string atlases(const std::string& fixed) {
+        must(nemi::atlas::applyAtlas(made.w, atlas(), made.pages, &err));
+        for (const auto& path : parts(fixed)) made.pages.resizeFixes.erase(path);
+        return joined(made.pages.warnings);
+    }
+    std::string write(const std::string& file, const std::string& how) {
+        const Texts said = parts(how); // level; for a split pack: sizes of a part, the base and all, whether to fill the base, its patterns, the order
+        nemi::pack::WriteOptions wo;
+        wo.level = made.level = std::atoi(said.at(0).c_str());
+        wo.threads = unsigned(std::strtoul(o.at("jobs").c_str(), nullptr, 10));
+        wo.levelRules = made.levels;
+        if (o.is("protected")) wo.encrypt = true, wo.key = o.protectKey;
+        nemi::pack::WriteStats& st = made.stats;
+        nemi::pack::SplitResult& sr = made.split;
+        if (said.size() > 1) {
+            nemi::pack::SplitOptions so;
+            so.chunkSize = made.chunk = std::stoull(said.at(1));
+            so.baseSize = std::stoull(said.at(2));
+            so.totalBudget = std::stoull(said.at(3));
+            so.fillBase = said.at(4) == "1";
+            const auto order = said.begin() + 6 + std::stol(said.at(5));
+            so.base.assign(said.begin() + 6, order);
+            so.priority.assign(order, said.end());
+            must(made.w.writeSplitFiles(file, (fs::path(file).parent_path() / "chunks").string(), wo, so, &st, &sr, &err));
+        } else {
+            must(made.w.write(file, wo, &st, &err));
         }
-        for (auto& sheet : spriteSheets(o)) needed.push_back(sheet);
-        auto s = nemi::fledge::packSplit(game, o.at("profile"), words, nemi::fledge::firstPictures(o.gameJson), needed);
-        c.settings = s.key;
-        c.sources = std::move(s.sources);
-        c.opt.chunkSize = s.chunk;
-        c.opt.baseSize = s.base;
-        c.opt.totalBudget = s.total;
-        c.opt.fillBase = s.fill;
-        c.opt.base = std::move(s.first);
-        c.opt.priority = std::move(s.order);
-    } catch (const std::runtime_error& e) { die(e.what()); }
-    return c;
-}
-
-// ------------------------------------------------------------------ audio
-std::string audioProfile(const Options& o) {
-    if (o.at("audio") == "off") return "off";
-    return o.at("audio") == "auto" ? nemi::audiopack::profileForTarget(o.at("profile")) : o.at("audio");
-}
-
-// The game folder as it ships for the current target: a copy with sounds and music re-encoded
-// for its audio profile (once per profile), or the project itself with --audio off.
-fs::path gameContent(Options& o) {
-    const std::string profile = audioProfile(o);
-    if (profile == "off") return o.path("project");
-    if (auto it = o.staged.find(profile); it != o.staged.end()) return it->second;
-    step("Звук: сжатие для профиля " + profile);
-    const fs::path dir = tempDir(o) / "audio" / profile;
-    nemi::audiopack::Report report;
-    std::string err;
-    if (!nemi::audiopack::stageGame(o.path("project").string(), dir.string(), profile, report, &err)) die(err);
-    std::stringstream ss(report.items.empty() ? std::string("без изменений\n") : report.text());
-    for (std::string line; std::getline(ss, line);) info(line);
-    writeText(tempDir(o) / "audio" / (profile + "-report.txt"), report.text());
-    o.staged[profile] = dir;
-    return dir;
-}
-
-// Builds <out>/.temp/pack[/<atlas key>][/audio-<profile>][/<split key>]/content.rpak (+ chunks/) from the
-// game folder and engine assets, once per distinct atlas + audio + split setting (targets that agree
-// share one pack).
-// Per-file rules (packaging.files) of the current target, as a short key for the pack cache.
-std::string fileRulesKey(const Options& o) {
-    const Json& p = o.gameJson["packaging"];
-    std::string k = p["files"].dump(-1) + "|" + p["targets"][o.at("profile")]["files"].dump(-1);
-    if (k == "null|null") return "";
-    char buf[24];
-    std::snprintf(buf, sizeof buf, "files-%08llx", static_cast<unsigned long long>(nemi::pack::hashBytes(k.data(), k.size()) & 0xffffffffu));
-    return buf;
-}
-
-fs::path packDir(const Options& o) {
-    std::string key = atlasConfig(o).key(), audio = audioProfile(o), split = splitConfig(o).key();
-    fs::path dir = key == "off" ? tempDir(o) / "pack" : tempDir(o) / "pack" / key;
-    if (std::string fk = fileRulesKey(o); !fk.empty()) dir /= fk;
-    if (!(audio == "desktop" || audio == "off")) dir /= "audio-" + audio;
-    return split.empty() ? dir : dir / split;
-}
-
-fs::path contentPack(Options& o) {
-    nemi::atlas::AtlasConfig ac = atlasConfig(o);
-    SplitConfig sc = splitConfig(o);
-    const std::string audio = audioProfile(o), key = ac.key() + "|" + audio + "|" + sc.key() + "|" + fileRulesKey(o);
-    if (auto it = o.packFiles.find(key); it != o.packFiles.end()) return it->second;
-    const fs::path game = gameContent(o);
-    step("Контент: сборка ресурс-пака" + (ac.key() == "off" ? std::string() : " (атласы: " + o.at("profile") + ", страница до " + std::to_string(ac.pack.maxPage) + ")") +
-         (audio == "off" ? std::string() : " (звук: " + audio + ")"));
-    nemi::pack::PackWriter w;
-    nemi::pack::IgnoreRules rules;
-    rules.add("models/source/*"); // editor authoring source/history; games consume exported GLB
-    rules.add("native/*"); // compiled game modules are source code, not runtime data (root only: "native/" would match any folder named native, e.g. models/native)
-    rules.add("unpackers/"); // the game's own unpacker plugins are build tools, not content
-    rules.add(nemi::fledge::kWebGpuPackPath); // WGSL pack: web builds ship it next to index.html, fetched only on WebGPU (root only)
-    rules.add("mods/*"); // player mods the author tests with (docs/mods.md): installed by players into their user data folder, never shipped
-    for (const char* d : {"Builds/", "Logs/", "logs/", "dist/", ".nemi/", ".aiverse/"}) rules.add(d);   // project outputs and editor state
-    rules.add("asset-licenses.json");
-    rules.add("*.nemi");   // the editor's project file (double-click target), not game content
-    rules.add("*.aiverse");   // its names before 6.0
-    rules.add("*.rtsproj");
-    std::vector<std::string> notes;
-    addImports(o, w, rules, notes);
-    // Game folders produced by importers (tools/importers) carry converted third-party data.
-    try {
-        if (Json::parseFile((o.path("project") / "game.json").string()).getBool("external")) w.markExternal();
-    } catch (const std::exception&) {}
-    std::string err;
-    // Engine assets only some games need: the road paint atlas (RoadView draws a generated one without it).
-    nemi::pack::IgnoreRules engineRules;
-    if (!o.is("roads")) engineRules.add("roads/markings.png");
-    if (!o.is("engine materials")) {
-        engineRules.add("materials/");
-        info("engine/materials не нужен проекту (материалы копируются в проект): не входит в пак");
-    }
-    if (!o.is("physis fx")) {
-        engineRules.add("fx/physis/");
-        info("engine/fx/physis (огонь и дым PHYSIS) не нужен проекту — в данных нет блока physis: не входит в пак");
-    }
-    if (w.addDirectory(game.string(), "", rules, &err) < 0 ||
-        (!sceneClient(o) && w.addDirectory((o.path("engine") / "engine" / "assets").string(), "engine", engineRules, &err) < 0))
-        die(err);
-    // models in formats the runtime doesn't read (.blend, .lwo, .x, ...) ship as glTF sidecars
-    // (tools/models/ModelConvert.h); their sources stay out of the pack
-    {
-        nemi::models::ConvertReport mr;
-        if (!nemi::models::applyModelConversion(w, mr, &err)) die(err);
-        for (auto& it : mr.items) info(std::string(it.ok ? "модель " : "предупреждение: модель ") + it.path + ": " + it.result);
-        for (auto& m : mr.warnings) info("предупреждение: " + m);
-    }
-    // per-file settings from the Build window (exclude, zstd level, image size) before atlases
-    nemi::build::FileRulesReport fr;
-    std::vector<std::pair<std::string, int>> levelRules;
-    std::vector<std::string> fixedImages = spriteSheets(o);   // frames addressed in pixels: sprite sheets, tile atlases
-    std::error_code e3;
-    for (auto it = fs::directory_iterator(o.path("project") / "tilesets", e3); !e3 && it != fs::directory_iterator(); it.increment(e3))
-        for (auto& atlas : nemi::fledge::namedFiles(readText(it->path()), nemi::fledge::Names::AtlasOfTileset)) fixedImages.push_back(atlas);
-    for (const auto& path : w.paths()) {
-        if (fs::path(path).extension() != ".rcss") continue;
-        std::string css;
-        if (!w.readInput(path, css)) continue;
-        for (const auto& image : nemi::fledge::spriteSheetImages(css, path)) {
-            fixedImages.push_back(image);
-            // Engine styles can resolve a game override via the UI file interface.
-            if (image.rfind("engine/ui/", 0) == 0) fixedImages.push_back("ui/" + image.substr(10));
-        }
-    }
-    nemi::build::TextureCompressContext tcx;   // ASTC for "compress" rules (mobile targets)
-    tcx.encoder = nemi::build::findAstcenc();
-    tcx.cacheDir = (tempDir(o) / "astc-cache").string();
-    tcx.tmpDir = (tempDir(o) / "astc-tmp").string();
-    if (!nemi::build::applyFileRules(w, o.gameJson.dump(-1), o.at("profile"), levelRules, fr, &err, fixedImages, &tcx)) die(err);
-    for (auto& m : fr.warnings) info("предупреждение: " + m);
-    for (auto& it : fr.items) info("файл " + it.path + ": " + it.what + (it.after ? " (" + nemi::pack::formatBytes(it.before) + " → " + nemi::pack::formatBytes(it.after) + ")" : ""));
-    nemi::atlas::AtlasStats as;
-    if (!nemi::atlas::applyAtlas(w, ac, as, &err)) die(err);
-    for (const auto& path : fixedImages) as.resizeFixes.erase(path);
-    for (auto& m : as.warnings) info("предупреждение: " + m);
-    nemi::pack::WriteOptions wo;
-    wo.level = o.number("pack level") ? o.number("pack level") : (o.at("config") == "Debug" ? 3 : 9);
-    wo.threads = unsigned(std::strtoul(o.at("jobs").c_str(), nullptr, 10));
-    wo.levelRules = levelRules;
-    if (o.is("protected")) { wo.encrypt = true; wo.key = o.protectKey; info("защищённая сборка: ресурсы шифруются (keySource: " + o.at("key source") + ")"); }
-    nemi::pack::WriteStats st;
-    fs::path dir = packDir(o), out = dir / "content.rpak";
-    nemi::pack::SplitResult sr;
-    std::error_code ec;
-    fs::remove_all(dir / "chunks", ec);
-    if (sc.enabled) {
-        if (!w.writeSplitFiles(out.string(), (dir / "chunks").string(), wo, sc.opt, &st, &sr, &err)) die(err);
-    } else if (!w.write(out.string(), wo, &st, &err)) {
-        die(err);
-    }
-    nemi::atlas::finishStats(as, st);
-    for (auto& m : st.warnings) info("предупреждение: " + m);
-    std::string report = nemi::pack::sizeReport(st, 15) + as.report();
-    nemi::fledge::SplitReport split{sr.baseBytes, sr.totalBytes, sc.opt.chunkSize, {}, sc.sources};
-    for (const auto& c : sr.chunks) split.parts.push_back({c.file, c.sha256, c.size, c.files});
-    if (sc.enabled) {
+        nemi::atlas::finishStats(made.pages, st);
         char content[17];
         std::snprintf(content, sizeof content, "%016llx", static_cast<unsigned long long>(st.contentHash));
-        report += nemi::fledge::splitText(split, content);
+        Texts out{content, nemi::pack::sizeReport(st, 15) + made.pages.report(), made.w.external() ? "1" : "", std::to_string(sr.baseBytes),
+                  std::to_string(sr.totalBytes), std::to_string(sr.chunks.size())};
+        for (const auto& c : sr.chunks) for (const auto& s : {c.file, c.sha256, std::to_string(c.size), std::to_string(c.files)}) out.push_back(s);
+        out.insert(out.end(), st.warnings.begin(), st.warnings.end());
+        return joined(out);
     }
-    for (auto& n : notes) report += n + "\n";
-    if (w.external())
-        report += "ВНИМАНИЕ: сборка содержит внешний контент (импорт из сторонних архивов) — только для личного использования, не распространять.\n";
-    std::stringstream ss(report);
-    for (std::string line; std::getline(ss, line);) info(line);
-    writeText(dir / "size-report.txt", report);
-    writeText(dir / "size-report.json",
-              nemi::fledge::packJson(packReport(st, fr, o.at("profile"), wo.level), as.summary(), sc.enabled ? &split : nullptr) + "\n");
-    o.packFiles[key] = out;
-    return out;
+    // For the Build window of the editor.
+    std::string document(const std::string& sources) const {
+        const auto& st = made.stats;
+        nemi::fledge::PackReport r;
+        r.whole = st.rawBytes, r.packed = st.packBytes, r.copies = st.duplicates, r.target = o.at("profile"), r.level = made.level;
+        for (const auto& it : st.items) r.files.push_back({it.path, it.rawSize, it.storedSize, it.codec == nemi::pack::Codec::Zstd, it.duplicate});
+        for (const auto& it : made.rules.items) r.changed.push_back({it.path, it.what, it.before, it.after});
+        nemi::fledge::SplitReport split{made.split.baseBytes, made.split.totalBytes, made.chunk, {}, parts(sources)};
+        for (const auto& c : made.split.chunks) split.parts.push_back({c.file, c.sha256, c.size, c.files});
+        return nemi::fledge::packJson(r, made.pages.summary(), made.chunk ? &split : nullptr);
+    }
+
+private:
+    void must(bool good) const { if (!good) die(err); }
+    nemi::atlas::AtlasConfig atlas() const {
+        try {
+            auto c = nemi::atlas::AtlasConfig::fromGame(o.gameJson, o.at("profile"));
+            if (o.is("no atlas")) c.enabled = false;
+            return c;
+        } catch (const std::exception& e) { die(e.what()); }
+    }
+
+    const Options& o;
+    std::string err;
+    struct {
+        nemi::pack::PackWriter w;
+        std::optional<nemi::pack::UnpackerRegistry> readers;
+        nemi::build::FileRulesReport rules;
+        std::vector<std::pair<std::string, int>> levels;
+        nemi::atlas::AtlasStats pages;
+        nemi::pack::WriteStats stats;
+        nemi::pack::SplitResult split;
+        uint64_t chunk = 0; // bytes of a part; 0: the pack is whole
+        int level = 0;
+    } made;
+};
+
+// A copy of the game with sounds and music for a profile: how many there are, and a report.
+std::string stageAudio(const Options& o, const std::string& dir, const std::string& profile) {
+    nemi::audiopack::Report report;
+    std::string err;
+    if (!nemi::audiopack::stageGame(o.path("project").string(), dir, profile, report, &err)) die(err);
+    return Packing::joined({std::to_string(report.items.size()), report.text()});
+}
+
+// Below the project, with / between its parts; empty if there is no such path.
+std::string insideGame(const Options& o, const fs::path& path) {
+    std::error_code ec;
+    const fs::path rel = fs::relative(path, o.path("project"), ec);
+    return ec ? std::string() : rel.generic_string();
 }
 
 // Protected build (docs/protected-build.md): "protected", "strip", "key source" and "key server" are only set for one.
@@ -560,6 +409,7 @@ int main(int argc, char** argv) {
     namespace nb = nemi::build;
     using nb::tc::pathOf, nb::tc::utf8;
     Options o;
+    Packing pack(o);
     const auto yes = [](bool on) { return std::string(on ? "1" : ""); };
     // An empty answer where there is something to do and nothing to say.
     using Answer = std::function<std::string(const std::string&, const std::string&)>;
@@ -592,10 +442,22 @@ int main(int argc, char** argv) {
         {"key bytes", [&](auto&, auto&) { return keyBytes(o); }},
         {"key grant", [&](auto&, auto&) { return keyGrant(o); }},
         {"project notices", [&](auto& file, auto&) { nb::collectProjectNotices(o.path("project"), o.path("out"), pathOf(file)); return ""; }},
-        {"content pack", [&](auto&, auto&) { return utf8(contentPack(o)); }},
-        {"pack folder", [&](auto&, auto&) { return utf8(packDir(o)); }},
-        {"audio profile", [&](auto&, auto&) { return audioProfile(o); }},
-        {"content", [&](auto&, auto&) { return utf8(gameContent(o)); }},
+        {"stage audio", [&](auto& dir, auto& profile) { return stageAudio(o, dir, profile); }},
+        {"inside the game", [&](auto& path, auto&) { return insideGame(o, pathOf(path)); }},
+        {"pack atlas key", [&](auto&, auto&) { return pack.atlasKey(); }},
+        {"pack new", [&](auto&, auto&) { return pack.start(); }},
+        {"pack external", [&](auto&, auto&) { return pack.external(); }},
+        {"pack readers", [&](auto&, auto&) { return pack.readers(); }},
+        {"pack archive", [&](auto& path, auto& how) { return pack.archive(path, how); }},
+        {"pack folder of game", [&](auto& dir, auto& without) { return pack.folder(dir, "", without); }},
+        {"pack folder of engine", [&](auto& dir, auto& without) { return pack.folder(dir, "engine", without); }},
+        {"pack files", [&](auto&, auto&) { return pack.files(); }},
+        {"pack text", [&](auto& path, auto&) { return pack.text(path); }},
+        {"pack models", [&](auto&, auto&) { return pack.models(); }},
+        {"pack file rules", [&](auto& fixed, auto&) { return pack.fileRules(fixed); }},
+        {"pack atlases", [&](auto& fixed, auto&) { return pack.atlases(fixed); }},
+        {"pack write", [&](auto& file, auto& how) { return pack.write(file, how); }},
+        {"pack document", [&](auto& sources, auto&) { return pack.document(sources); }},
         {"picture", [&](auto& path, auto&) { return nemi::branding::pictureAnswer("picture", path, ""); }},
         {"png", [&](auto& width, auto& pixels) { return nemi::branding::pictureAnswer("png", width, pixels); }},
         {"look options", [&](auto&, auto&) { return lookVars(o); }},
