@@ -1,0 +1,262 @@
+// A run through a map of rooms, as in Slay the Spire (engine/fledge/RuleKits.h). Layer after layer; each room has an encounter and offers
+// rewards, and paths lead to rooms of the next layer. Every room can be reached and leads to the end.
+const MOST_WEIGHT: long = 1000000
+
+// Where a run is
+const ENCOUNTER = 0
+const REWARD = 1
+const TRAVEL = 2
+const COMPLETED = 3
+const FAILED = 4
+
+value struct RunFoe {
+	id: long
+	weight: long // how often, 1 to 1000000
+	cost: int // of the budget of its layer, 1 to 1000000
+}
+
+value struct RunPrize {
+	id, weight: long
+}
+
+fn valid_config(widths, budgets: [int], foes: [RunFoe], prizes: [RunPrize], offers: int) -> bool {
+	let n = len(widths)
+	if n<2||n>64||len(budgets)!=n||widths[0]!=1||widths[n-1]!=1 { return false }
+	if len(foes)<1||len(foes)>256||len(prizes)<1||len(prizes)>256||offers<1||offers>16||offers>len(prizes) { return false }
+	for i in 0..len(foes) {
+		let f = foes[i]
+		if f.id<=0||f.weight<1||f.weight>MOST_WEIGHT||f.cost<1||f.cost>MOST_WEIGHT { return false }
+		for j in 0..i { if foes[j].id==f.id { return false } }
+	}
+	for i in 0..len(prizes) {
+		let p = prizes[i]
+		if p.id<=0||p.weight<1||p.weight>MOST_WEIGHT { return false }
+		for j in 0..i { if prizes[j].id==p.id { return false } }
+	}
+	let least = _least(foes)
+	return all(range(0, n), i => widths[i]>=1&&widths[i]<=16&&budgets[i]>=widths[i]*least&&budgets[i]<=16000000)
+}
+
+fn _least(foes: [RunFoe]) -> int {
+	var least = foes[0].cost
+	for f in foes { least = min(least, f.cost) }
+	return least
+}
+
+// One of the rows by weight, or -1 if `draw`, which gives 1 to its argument, gives something else.
+fn _choose(weights: [long], draw: fn(long) -> long) -> int {
+	let total = sum(weights)
+	var left = draw(total)
+	if left<1||left>total { return -1 }
+	for i in 0..len(weights) {
+		if left<=weights[i] { return i }
+		left -= weights[i]
+	}
+	return -1
+}
+
+// The rooms of a new run: how many, and then of each its layer, cost, encounter, number of offers, number of doors, offers and doors.
+// Nothing for wrong rules or a wrong number of `draw`.
+fn generate(widths, budgets: [int], foes: [RunFoe], prizes: [RunPrize], offers: int, draw: fn(long) -> long) -> [long] {
+	if !valid_config(widths, budgets, foes, prizes, offers) { return [] }
+	let least = _least(foes)
+	let starts = array(len(widths), 0)
+	let rooms: [[long]] = []
+	for layer in 0..len(widths) {
+		starts[layer] = len(rooms)
+		var budget = budgets[layer]
+		for i in 0..widths[layer] {
+			let most = budget-(widths[layer]-i-1)*least // the others need the rest
+			let e = _choose(map(foes, f => f.cost<=most ? f.weight : long(0)), draw)
+			if e<0 { return [] }
+			budget -= foes[e].cost
+			let room = [long(layer), long(foes[e].cost), foes[e].id, long(offers), 0]
+			let weights = map(prizes, p => p.weight)
+			for _ in 0..offers {
+				let k = _choose(weights, draw)
+				if k<0 { return [] }
+				weights[k] = 0
+				push(room, prizes[k].id)
+			}
+			push(rooms, room)
+		}
+	}
+	for layer in 0..len(widths)-1 {
+		let left = widths[layer]
+		let right = widths[layer+1]
+		// Going round connects every room of the next layer and gives every room a way out.
+		let shift = draw(long(right))
+		if shift<1||shift>right { return [] }
+		let doors = array(left*right, false)
+		for i in 0..max(left, right) { doors[i%left*right+(i+int(shift)-1)%right] = true }
+		for i in 0..left {
+			let room = rooms[starts[layer]+i]
+			for j in 0..right {
+				if doors[i*right+j] {
+					push(room, long(starts[layer+1]+j))
+					room[4] += 1
+				}
+			}
+		}
+	}
+	let out = [long(len(rooms))]
+	for room in rooms { for x in room { push(out, x) } }
+	return out
+}
+
+value struct RunSpot {
+	encounter: long
+	layer, cost: int
+	offers, doors: int // how many; they follow those of the room before
+}
+
+value struct RunClaim {
+	reward: long
+	room: long // its lower 32 bits
+}
+
+struct Run {
+	rooms: [RunSpot]
+	offers: [long]
+	doors: [int] // rooms, ascending
+	path: [int] // rooms so far; the last is the current one
+	claims: [RunClaim] // by room
+	phase: int
+}
+
+fn _reaches(from: int, starts, to: [int], n: int) -> bool {
+	let seen = array(n, false)
+	let queue = array(n, from)
+	seen[from] = true
+	var many = 1
+	var i = 0
+	while i<many {
+		let room = queue[i]
+		i += 1
+		for k in starts[room]..starts[room+1] {
+			let next = to[k]
+			if !seen[next] {
+				seen[next] = true
+				queue[many] = next
+				many += 1
+			}
+		}
+	}
+	return many==n
+}
+
+fn _claim(r: Run, room: int) -> long {
+	for c in r.claims { if int(c.room&2147483647)==room { return c.reward } }
+	return 0
+}
+
+// Whether a run from a file can go on.
+fn valid(r: Run) -> bool {
+	let n = len(r.rooms)
+	let steps = len(r.path)
+	if n<2||n>1024||steps<1||steps>64||r.path[0]!=0||r.phase<0||r.phase>FAILED||len(r.claims)>steps||r.rooms[0].layer!=0||r.rooms[n-1].layer<1 { return false }
+	let offers = array(n+1, 0)
+	let doors = array(n+1, 0)
+	let into = array(n+1, 0)
+	for i in 0..n {
+		let room = r.rooms[i]
+		if room.layer<0||room.layer>63||room.cost<1||room.cost>MOST_WEIGHT||room.encounter<=0||room.offers<1||room.offers>16||room.doors<0||room.doors>16 { return false }
+		offers[i+1] = offers[i]+room.offers
+		doors[i+1] = doors[i]+room.doors
+		for k in offers[i]..offers[i+1] {
+			if r.offers[k]<=0 { return false }
+			for j in offers[i]..k { if r.offers[j]==r.offers[k] { return false } }
+		}
+		var before = -1
+		for k in doors[i]..doors[i+1] {
+			let to = r.doors[k]
+			if to<=before||to>=n||r.rooms[to].layer!=room.layer+1 { return false }
+			before = to
+			into[to+1] += 1
+		}
+	}
+	for i in 0..n { into[i+1] += into[i] }
+	let back = array(len(r.doors), 0)
+	let filled = copy(into)
+	for i in 0..n {
+		for k in doors[i]..doors[i+1] {
+			let to = r.doors[k]
+			back[filled[to]] = i
+			filled[to] += 1
+		}
+	}
+	if !_reaches(0, doors, r.doors, n)||!_reaches(n-1, into, back, n) { return false }
+	for i in 1..steps { if !_has_door(r, doors[r.path[i-1]], doors[r.path[i-1]+1], r.path[i]) { return false } }
+	for c in r.claims {
+		let room = c.room&4294967295
+		if room>=n||find(r.path, int(room))<0 { return false }
+		var offered = false
+		for k in offers[int(room)]..offers[int(room)+1] { offered = offered||r.offers[k]==c.reward }
+		if !offered { return false }
+	}
+	for i in 0..steps-1 { if _claim(r, r.path[i])==0 { return false } }
+	let now = r.path[steps-1]
+	let claimed = _claim(r, now)!=0
+	if r.phase==COMPLETED { return now==n-1&&claimed }
+	if r.phase==TRAVEL { return now<n-1&&claimed }
+	return !claimed
+}
+
+fn _has_door(r: Run, from, end, to: int) -> bool {
+	for k in from..end { if r.doors[k]==to { return true } }
+	return false
+}
+
+fn _offers_here(r: Run, reward: long) -> bool {
+	let now = r.path[len(r.path)-1]
+	var at = 0
+	for i in 0..now { at += r.rooms[i].offers }
+	for k in at..at+r.rooms[now].offers { if r.offers[k]==reward { return true } }
+	return false
+}
+
+// Where the run is after the encounter, or -1.
+fn finish(r: Run, won: bool) -> int = r.phase==ENCOUNTER&&valid(r) ? (won ? REWARD : FAILED) : -1
+
+// Where the run is after taking this reward, or -1 if the room does not offer it.
+fn claim(r: Run, reward: long) -> int {
+	if r.phase!=REWARD||!valid(r)||!_offers_here(r, reward) { return -1 }
+	return r.path[len(r.path)-1]==len(r.rooms)-1 ? COMPLETED : TRAVEL
+}
+
+fn may_travel(r: Run, to: int) -> bool {
+	if r.phase!=TRAVEL||!valid(r) { return false }
+	let now = r.path[len(r.path)-1]
+	var at = 0
+	for i in 0..now { at += r.rooms[i].doors }
+	return _has_door(r, at, at+r.rooms[now].doors, to)
+}
+
+test "a run" {
+	let foes = [RunFoe { id: 7, weight: 3, cost: 2 }, RunFoe { id: 9, weight: 1, cost: 5 }]
+	let prizes = [RunPrize { id: 1, weight: 5 }, RunPrize { id: 2, weight: 1 }, RunPrize { id: 3, weight: 1 }]
+	let row = generate([1, 3, 1], [2, 9, 8], foes, prizes, 2, n => n)
+	assert row[0]==5
+	let r = Run { rooms: [], offers: [], doors: [], path: [0], claims: [], phase: ENCOUNTER }
+	var at = 1
+	for _ in 0..int(row[0]) {
+		push(r.rooms, RunSpot { encounter: row[at+2], layer: int(row[at]), cost: int(row[at+1]), offers: int(row[at+3]), doors: int(row[at+4]) })
+		at += 5
+		for _ in 0..r.rooms[len(r.rooms)-1].offers {
+			push(r.offers, row[at])
+			at += 1
+		}
+		for _ in 0..r.rooms[len(r.rooms)-1].doors {
+			push(r.doors, int(row[at]))
+			at += 1
+		}
+	}
+	assert valid(r)&&!may_travel(r, 1)
+	r.phase = finish(r, true)
+	assert r.phase==REWARD&&claim(r, 99)==-1
+	r.phase = claim(r, r.offers[0])
+	push(r.claims, RunClaim { reward: r.offers[0], room: 0 })
+	assert r.phase==TRAVEL&&may_travel(r, 2)&&!may_travel(r, 4)
+	assert len(generate([1, 3, 1], [2, 5, 8], foes, prizes, 2, n => n))==0
+	assert len(generate([1, 3, 1], [2, 9, 8], foes, prizes, 2, n => n+1))==0
+}
