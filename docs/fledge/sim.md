@@ -408,6 +408,14 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/animation/director/ClipBake.h`: `motion_maker.fdg`
 - `engine/animation/director/ExternalMotionProvider.h`: `motion_maker.fdg`
 - `engine/animation/director/GpuMotionEval.h`: `motion_gpu.fdg`
+- `engine/physics/MeshPairCompute.h`: `mesh_pair_gpu.fdg`
+- `engine/physics/StaticBoxBatch.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxBindings.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxEcs.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxPersistence.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxReference.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxRestoreBarrier.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxSimulation.h`: `rigid_boxes.fdg`
 - `engine/animation/director/MotionPath.h`: `motion_maker.fdg`
 - `engine/animation/director/MotionProvider.h`: `motion_maker.fdg`, `motion_trial.fdg`
 - `engine/animation/director/MotionSequence.h`: `motion_maker.fdg`

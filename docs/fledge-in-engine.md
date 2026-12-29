@@ -232,6 +232,8 @@ fn open(out: fn(ptr, int), facts: ptr) -> fn(NetOp, long, long, ptr) -> long {
   Examples: `world_solids.fdg` with `engine/world/fledge/SpatialWorld.cpp`.
 - **Who only looks** needs no `use`: an operation that stores nothing takes its temporary data from the memory of the calling thread, so any number
   of threads may ask at once while nobody changes the object.
+- **An owner in Fledge** does the same with `rooms.fdg`: `rooms.room` is a memory, `rooms.inside` calls a function in it, `rooms.door` makes a door that a function of
+  the owner answers in the memory of the owner, so a loop of the object that frees does not take what the owner keeps. Example: `effects.fdg` over `fx_show.fdg`.
 - **Maps with a value struct in them** leave a little behind for each key that comes back. Keep such structs in a list with free rows (`spatial/cells`).
 - **Nothing in an operation may be left over.** In such a memory temporary data stays until the end of the object. Keep buffers in the
   struct and use them again: `[T]` for numbers, `[u8]` for texts that change, a `[Struct]` of one item for what a function changes.

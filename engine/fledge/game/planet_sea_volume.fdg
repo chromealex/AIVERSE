@@ -2,8 +2,8 @@ use game/clones
 use game/cube_sphere
 use game/fixed
 use game/game
+use game/nereid_sphere_water
 use game/num
-use game/outside
 use game/pairs
 use game/pools
 use game/surface
@@ -58,7 +58,7 @@ fn new_planet_sea_volume_component() -> PlanetSeaVolumeComponent {
 }
 
 fn sea_body(g: game.Game, s: surface.Surface, sea: int) -> int {
-	if !outside.nereid_sphere_water_valid_water_sphere(g, sea) {
+	if !nereid_sphere_water.is_sound(g.water_sphere_component.data[sea]) {
 		return -1
 	}
 	for b in 0..len(s.bodies) {
