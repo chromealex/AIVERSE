@@ -11,6 +11,7 @@
 #include <vector>
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"
 #include "engine/gfx/ColorSpace.h"
+#include "engine/render/shaders/generated/particle_dots.h"
 
 namespace {
 struct F4 {float x,y,z,w;};
