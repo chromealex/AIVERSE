@@ -131,7 +131,7 @@ fn tr_gangs(g: game.Game, st: traffic.TrafficStore, foci: [vec.V2]) {
 		let car: [pools.Entity] = [pools.nobody()]
 		if len(foci)>0&&drv!=none&&pairs.the(drv).rules.enabled&&shop.piece>=0&&(nearest_sq__traffic_gangs(foci, home.pos)<=sight||nearest_sq__traffic_gangs(foci, shop.pos)<=sight) {
 			let best: [num.Num] = [num.of(12*12)]
-			map_grid.query19(g, gs.hash_, v3__traffic_gangs(home.pos), num.of(12), p1 => _step(g, t, home, best, car, p1))
+			map_grid.query(g, gs.hash_, v3__traffic_gangs(home.pos), num.of(12), p1 => _step(g, t, home, best, car, p1))
 			// not a patrol car, a bus, an ambulance
 			let along: [num.Num] = [num.zero()]
 			if !(car[0].index!=4294967295)&&len(t.rules.cars)>0&&traffic_commute.tr_kerb_spot(g, home, home.dir, along, pools.nobody(), [], num.zero()) {

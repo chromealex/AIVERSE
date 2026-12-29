@@ -137,7 +137,6 @@ template <class T> fl_arr_u64 words(const std::vector<T>& rows) { return words(s
 ForestTreeIdentity name(const ForestTreeIdentity& id) { return id; }
 ForestTreeIdentity name(const ForestRegrowthSchedule& s) { return s.tree; }
 ForestTreeIdentity name(const ForestPlantCondition& c) { return c.tree; }
-ForestTreeIdentity name(const FoliageInstance& p) { return {p.key, p.speciesId}; }
 ForestTreeIdentity name(const RootState& r) { return {r.plantKey, r.speciesId}; }
 
 template <class T> auto place(T& rows, const ForestTreeIdentity& id) {

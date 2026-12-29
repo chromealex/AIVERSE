@@ -1,0 +1,269 @@
+// What the graphics card works out for the fine surfaces of MACRO, one place at a time, and the numbers that it gets for that
+// (engine/render/MacroGpuScreen.h, MacroTileCapture.h, MacroTileComposition.h, MacroTileFeather.h): points of relief at the samples of a view, a
+// sample of a square from two pictures, which pixel of the scene may be replaced, how a square fades at its border.
+// GPU-TWIN: engine/compute/shaders/macro_screen.fdg. SIMD: exempt, single places to compare with.
+use gpu
+use macro_screen as screen
+use screen_tiles as tiles
+
+const MOST_SITES = 65536 // of one call
+const SURFACE = 24 // numbers of a surface: position and depth, normal and height, tangent and side, normal of the picture and detail, by x and u, by y and v
+const POINT = 20 // numbers of a point: position and depth, normal and detail, half along x and y, place in the picture and depth below
+const VIEW_WORDS = 28
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn finite_view(m: mat4) -> bool {
+	for c in 0..4 {
+		let v = m[c]
+		if !_finite(v.x)||!_finite(v.y)||!_finite(v.z)||!_finite(v.w) { return false }
+	}
+	return true
+}
+
+// ---- points of relief
+
+// `from`: what a point has of the surface, see macro_screen.fdg. Writes the numbers of the surface for the card, false if they are not good.
+fn pack_surface(from: [f32], depth: f64, normal: vec3, height: f32, most: int, out: [f32]) -> bool {
+	if most<1||most>3||!screen.good_surface(from, depth, normal.x, normal.y, normal.z, height) { return false }
+	let side = (from[4]*from[8]-from[5]*from[7])*from[9]+(from[5]*from[6]-from[3]*from[8])*from[10]+(from[3]*from[7]-from[4]*from[6])*from[11]
+	for k in 0..3 {
+		out[k] = from[k]
+		out[4+k] = from[3+k]
+		out[8+k] = from[6+k]
+		out[16+k] = from[14+k]
+		out[20+k] = from[17+k]
+	}
+	out[3] = f32(depth)
+	out[7] = height
+	out[11] = side<0.0 ? -1.0 : 1.0
+	out[12] = normal.x
+	out[13] = normal.y
+	out[14] = normal.z
+	out[15] = f32(most)
+	out[19] = from[12]
+	out[23] = from[13]
+	return true
+}
+
+// The numbers of a call for `count` points from `first` on, empty if there are no such points.
+fn view_words(s: screen.ScreenRaster, to_screen: mat4, first: long, count: int) -> [u32] {
+	if count<1||count>MOST_SITES||first<0||first>4294967295-(count-1)||!finite_view(to_screen) { return [] }
+	if screen.place(s, first)==none||screen.place(s, first+count-1)==none { return [] }
+	let out: [u32] = []
+	for c in 0..4 {
+		let v = to_screen[c]
+		push(out, u32(gpu.bits(v.x)))
+		push(out, u32(gpu.bits(v.y)))
+		push(out, u32(gpu.bits(v.z)))
+		push(out, u32(gpu.bits(v.w)))
+	}
+	let rest: [long] = [long(s.width), long(s.height), long(s.columns), long(s.step), long(s.each), long(s.detail), first, long(count), gpu.yes(s.from_zero), long(s.rows), 0, 0]
+	for n in rest { push(out, u32(n)) }
+	return out
+}
+
+fn _raster_of(w: [u32]) -> screen.ScreenRaster? {
+	if len(w)!=VIEW_WORDS||w[24]>1||w[26]!=0||w[27]!=0||w[23]==0||w[23]>MOST_SITES||w[16]>tiles.MOST_SIDE||w[17]>tiles.MOST_SIDE { return none }
+	if w[18]>4*tiles.MOST_SIDE||w[25]>4*tiles.MOST_SIDE||w[19]>tiles.MOST_SIDE||w[20]>4||w[21]>3 { return none }
+	for i in 0..16 {
+		if !_finite(gpu.number(long(w[i]))) { return none }
+	}
+	let s = screen.ScreenRaster { count: long(w[18])*long(w[25]), width: int(w[16]), height: int(w[17]), columns: int(w[18]), rows: int(w[25]), step: int(w[19]), each: int(w[20]), detail: int(w[21]), limited: false, from_zero: w[24]!=0, good: true }
+	let first = long(w[22])
+	if screen.place(s, first)==none||screen.place(s, first+long(w[23])-1)==none { return none }
+	return s
+}
+
+// The point that the card makes of place `i` of a call: zeros where the surface has no relief or is not to be seen. False if there is no such place.
+fn point_at(words: [u32], i: int, from, out: [f32]) -> bool {
+	if len(words)!=VIEW_WORDS||i<0||i>=long(words[23]) { return false }
+	if let s = _raster_of(words) {
+		if let p = screen.place(s, long(words[22])+i) {
+			let made = _point(words, s, p, from)
+			for k in 0..POINT { out[k] = len(made)==0 ? 0.0 : made[k] }
+			return true
+		}
+	}
+	return false
+}
+
+fn _point(words: [u32], s: screen.ScreenRaster, p: screen.ScreenPlace, from: [f32]) -> [f32] {
+	let most = from[15]
+	let side = from[11]
+	if most!=1.0&&most!=2.0&&most!=3.0||side!=1.0&&side!=-1.0 { return [] }
+	let at: [f32] = array(screen.FOUND, 0.0)
+	for k in 0..3 {
+		at[k] = from[k]
+		at[3+k] = from[4+k]
+		at[6+k] = from[8+k]
+		at[14+k] = from[16+k]
+		at[17+k] = from[20+k]
+	}
+	at[9] = (from[5]*from[10]-from[6]*from[9])*side
+	at[10] = (from[6]*from[8]-from[4]*from[10])*side
+	at[11] = (from[4]*from[9]-from[5]*from[8])*side
+	at[12] = from[19]
+	at[13] = from[23]
+	let m: [f32] = array(12, 0.0)
+	if !screen.moved(s, p, at, f64(from[3]), from[12], from[13], from[14], from[7], m) { return [] }
+	let clip: [f32] = []
+	for r in 0..4 { push(clip, _of(words, r)*m[0]+_of(words, 4+r)*m[1]+_of(words, 8+r)*m[2]+_of(words, 12+r)) }
+	let w = clip[3]
+	if !_finite(clip[0])||!_finite(clip[1])||!_finite(clip[2])||!_finite(w)||w<=0.0||abs(clip[0])>w||abs(clip[1])>w { return [] }
+	var depth = clip[2]/w
+	if !_finite(depth)||depth>1.0||depth<(s.from_zero ? 0.0 : -1.0) { return [] }
+	if !s.from_zero { depth = depth*0.5+0.5 }
+	return [m[0], m[1], m[2], depth, m[3], m[4], m[5], min(f32(s.detail), most), m[6], m[7], m[8], 0.0, m[9], m[10], m[11], 0.0, at[12], at[13], from[3], 0.0]
+}
+
+fn _of(words: [u32], i: int) -> f32 = gpu.number(long(words[i]))
+
+// ---- pixels of samples
+
+value struct Resolving {
+	first: long
+	pixels, each: int // `each`: samples of a pixel; 0 pixels: wrong
+	width, height, row: int // `row`: pixels in a row of a square, 0 for pixels one after another
+}
+
+fn _no_resolving() -> Resolving = Resolving { first: 0, pixels: 0, each: 0, width: 0, height: 0, row: 0 }
+
+fn resolving(s: screen.ScreenRaster, first: long, count: int) -> Resolving {
+	if count<1||first<0||first>4294967295-(count-1)||tiles.site(s, first, 0)<0 { return _no_resolving() }
+	let each = s.each*s.each
+	if count>MOST_SITES/each||tiles.site(s, first+count-1, each-1)<0 { return _no_resolving() }
+	return Resolving { first, pixels: count, each, width: s.width, height: s.height, row: 0 }
+}
+
+fn pixels_of(t: tiles.PlacedTile) -> int = int(t.width)*int(t.height)
+
+fn samples_of(t: tiles.PlacedTile) -> int = pixels_of(t)*int(t.each)*int(t.each)
+
+// Whether it is one of the squares of the picture, with as many samples as the points of the picture have.
+fn is_square(s: screen.ScreenRaster, t: tiles.PlacedTile) -> bool {
+	if s.step!=1||s.each!=int(t.each) { return false }
+	let own = tiles.tile(s.width, s.height, long(t.id), int(t.each))
+	return own.each!=0&&t.x==own.x&&t.y==own.y&&t.width==own.width&&t.height==own.height&&tiles.site(s, 0, 0)>=0
+}
+
+fn square_pixel(s: screen.ScreenRaster, t: tiles.PlacedTile, pixel: int) -> long {
+	if pixel<0||!is_square(s, t)||pixel>=pixels_of(t) { return -1 }
+	let wide = int(t.width)
+	return long(int(t.y)+pixel/wide)*s.width+int(t.x)+pixel%wide
+}
+
+fn square_site(s: screen.ScreenRaster, t: tiles.PlacedTile, pixel, part: int) -> long {
+	let p = square_pixel(s, t, pixel)
+	return p<0 ? -1 : tiles.site(s, p, part)
+}
+
+fn resolving_square(s: screen.ScreenRaster, t: tiles.PlacedTile) -> Resolving {
+	if !is_square(s, t)||samples_of(t)>MOST_SITES { return _no_resolving() }
+	let each = int(t.each)*int(t.each)
+	let last = square_site(s, t, pixels_of(t)-1, each-1)
+	if last<0||last>4294967295 { return _no_resolving() }
+	return Resolving { first: square_pixel(s, t, 0), pixels: pixels_of(t), each, width: s.width, height: s.height, row: int(t.width) }
+}
+
+fn resolving_words(r: Resolving) -> [u32] = [u32(r.pixels), u32(r.each), u32(r.first), u32(r.width), u32(r.row), u32(r.height), u32(0), u32(0)]
+
+// A square for the kernels; what `flags` says is written at each of them.
+fn square_words(s: screen.ScreenRaster, t: tiles.PlacedTile, flags: int) -> [u32] = [u32(s.width), u32(s.height), t.x, t.y, t.width, t.height, t.each, u32(flags)]
+
+// ---- a sample out of two pictures
+// The second picture tells of a pixel: depth, low and high half of the owner, and 1 for a surface or the background, 2 if relief may be there,
+// 0 for nothing.
+
+fn _half(x: f32) -> bool = x>=0.0&&x<=65535.0&&floor(x)==x
+
+fn _owner(told: vec4) -> long = _half(told.y)&&_half(told.z) ? long(told.y)+long(told.z)*65536 : -1
+
+fn _good_depth(d: f32) -> bool = d>=0.0&&d<=1.0
+
+fn good_color(c: vec4) -> bool = c.x>=0.0&&c.x<=65504.0&&c.y>=0.0&&c.y<=65504.0&&c.z>=0.0&&c.z<=65504.0&&c.w>=0.0&&c.w<=1.0
+
+fn _word(n: long) -> int = int(n>=2147483648 ? n-4294967296 : n)
+
+fn _no_sample() -> tiles.TileSample = tiles.TileSample { base: vec4(0.0), fine: vec4(0.0), depths: vec4(0.0), owners: ivec4(0), sites: ivec4(0) }
+
+// A wrong base gives a sample of zeros, so that the pixel stays as it is; a wrong fine one leaves the base. None if there is no such place.
+fn sample_of(s: screen.ScreenRaster, t: tiles.PlacedTile, pixel, part: int, base, base_told, fine, fine_told: vec4) -> tiles.TileSample? {
+	let id = square_site(s, t, pixel, part)
+	if id<0 { return none }
+	let kind = base_told.w
+	let owner = _owner(base_told)
+	if kind!=1.0&&kind!=2.0||owner<0||!_good_depth(base_told.x)||!good_color(base)||owner==0&&(kind!=1.0||base_told.x!=1.0) { return _no_sample() }
+	let site = _word(id&4294967295)
+	var out = _no_sample()
+	out.base = base
+	out.depths = vec4(base_told.x, 0.0, 1.0, 0.0)
+	out.owners = ivec4(_word(owner), 0, 0, 0)
+	let flags: int = kind==2.0 ? tiles.STAMPED|tiles.ELIGIBLE : tiles.STAMPED
+	out.sites = ivec4(site, 0, flags, 0)
+	let other = _owner(fine_told)
+	if fine_told.w==1.0&&other>0&&_good_depth(fine_told.x)&&good_color(fine) {
+		out.fine = fine
+		out.depths = vec4(base_told.x, fine_told.x, 1.0, 1.0)
+		out.owners = ivec4(_word(owner), 0, _word(other), 0)
+		out.sites = ivec4(site, site, flags, 0)
+	}
+	return out
+}
+
+// ---- into the scene
+
+const NEAR_DEPTHS = 4 // so many steps of a float the depth of the scene may differ from what was drawn again
+
+fn same_place(a, b: f32) -> bool {
+	if !_good_depth(a)||!_good_depth(b)||a>=1.0||b>=1.0 { return false }
+	let x = gpu.bits(a==0.0 ? 0.0 : a)
+	let y = gpu.bits(b==0.0 ? 0.0 : b)
+	return abs(x-y)<=NEAR_DEPTHS
+}
+
+// Whether the pixel may take the colour of the scene's place: all samples are of one surface, some have relief, and the middle of the pixel in the
+// scene shows the same surface. `told` is of the middle, `depth` what the scene has there.
+fn may_replace(p: tiles.TilePixel, first: tiles.TileSample, told: vec4, each: int, site: long, depth: f32) -> bool {
+	if each!=2&&each!=4 { return false }
+	let all = (1<<(each*each))-1
+	let whole = tiles.WHOLE|tiles.ONE_OWNER
+	if p.masks.w!=each*each||p.masks.y!=all||p.masks.x==0||(p.masks.x|all)!=all||p.masks.z&whole!=whole||(p.masks.z|7)!=7||!good_color(p.color) { return false }
+	if !tiles.good_base(first)||first.sites.z&tiles.STAMPED==0||long(first.sites.x)&4294967295!=site||first.owners.x==0||first.owners.y!=0 { return false }
+	let owner = _owner(told)
+	return told.w==2.0&&same_place(told.x, depth)&&owner>=0&&_word(owner)==first.owners.x
+}
+
+const MOST_FADE = 8 // pixels
+const FADE = 4
+
+// How much of the relief shows in a pixel of a square: none at a border with another square, all from `fade` pixels on and at the border of the
+// picture.
+fn fade_at(width, height: int, x, y, wide, tall: int, pixel, fade: int) -> f32 {
+	if width<1||height<1||wide<1||tall<1||wide>tiles.SIDE||tall>tiles.SIDE||x<0||y<0||x>=width||y>=height||wide>width-x||tall>height-y { return 0.0 }
+	if pixel<0||pixel>=wide*tall||fade<0||fade>MOST_FADE { return 0.0 }
+	if fade==0 { return 1.0 }
+	let at = pixel%wide
+	let down = pixel/wide
+	var d = fade
+	if x>0 { d = min(d, at) }
+	if y>0 { d = min(d, down) }
+	if wide<width-x { d = min(d, wide-1-at) }
+	if tall<height-y { d = min(d, tall-1-down) }
+	let t = f32(d)/f32(fade)
+	return t*t*(3.0-2.0*t)
+}
+
+test "a square of samples" {
+	if let s = screen.raster(100, 70, 3, 2, 1000000, true) {
+		let t = tiles.tile(100, 70, 3, 2)
+		assert(is_square(s, t)&&samples_of(t)==4*32*4&&square_pixel(s, t, 5)==197)
+		let r = resolving_square(s, tiles.tile(100, 70, 11, 2))
+		assert(r.pixels==4*6&&r.row==4&&r.first==64*100+96)
+		if let p = sample_of(s, t, 0, 0, vec4(1.0), vec4(0.5, 7.0, 1.0, 2.0), vec4(2.0, 2.0, 2.0, 1.0), vec4(0.4, 7.0, 1.0, 1.0)) {
+			assert(p.owners.x==65543&&p.owners.z==65543&&tiles.takes_fine(p))
+		} else { assert(false) }
+	} else { assert(false) }
+	assert(fade_at(100, 70, 32, 32, 32, 32, 0, 4)==0.0&&fade_at(100, 70, 0, 0, 32, 32, 0, 4)==1.0)
+	assert(same_place(0.5, 0.50000006)&&!same_place(0.5, 0.501)&&!same_place(1.0, 1.0))
+}

@@ -6,9 +6,8 @@
 #include "engine/render/Model.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatWindow.h"
 #include "engine/data/Json.h"
-#include "imgui.h"
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -17,7 +16,7 @@
 namespace nemi::bench {
 struct MacroReviewHud {
     using Clock=std::chrono::steady_clock;
-    render::ImGuiLayer ui;
+    render::FlatWindow ui;
     bool ready=false,shown=true,sourceValid=false;
     std::string reason="no granular chart snapshot";
     struct MaterialGroup {
@@ -250,53 +249,49 @@ struct MacroReviewHud {
         focus=post.stats().macroFocusEncoded;gi=renderer.dynamicGiOverlayEnabled();
         refreshEstimate(camera,w,h,staticSource);
         if(!ready||!shown)return;
-        ui.newFrame(std::clamp(dt,.001,.25));
-        const auto* vp=ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x+14,vp->Pos.y+14),ImGuiCond_Always);
-        ImGui::SetNextWindowBgAlpha(.83f);
-        const ImGuiWindowFlags flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoSavedSettings|
-            ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoFocusOnAppearing|
-            ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoInputs;
-        if(ImGui::Begin("##macro-inspector",nullptr,flags)){
-            ImGui::TextColored(ImVec4(.65f,.86f,1.f,1.f),"MACRO  /  LIVE REVIEW");
-            ImGui::SameLine();ImGui::TextDisabled("F2 hide");
-            ImGui::Separator();
-            if(fps>0)ImGui::Text("%.1f FPS  |  frame %.2f ms",fps,frameMs);
-            else ImGui::TextUnformatted("FPS: sampling...");
-            if(freshGpu(now))ImGui::Text("GPU whole frame: %.2f ms",gpuMs);
-            else ImGui::TextDisabled("GPU whole frame: waiting / unavailable");
-            ImGui::Text("Native view: %d x %d",w,h);
-            ImGui::Spacing();
-            ImGui::TextUnformatted("Granular chart in frustum (estimate)");
+        ui.newFrame();
+        ui.nextPlace(14,14);
+        ui.nextAlpha(.83f);
+        if(ui.begin("##macro-inspector",ui.Fits|ui.Plain|ui.Looks)){
+            ui.format(0xFFFFDBA6u, "MACRO  /  LIVE REVIEW");
+            ui.sameLine();ui.dim("F2 hide");
+            ui.separator();
+            if(fps>0)ui.format("%.1f FPS  |  frame %.2f ms",fps,frameMs);
+            else ui.label("FPS: sampling...");
+            if(freshGpu(now))ui.format("GPU whole frame: %.2f ms",gpuMs);
+            else ui.dim("GPU whole frame: waiting / unavailable");
+            ui.format("Native view: %d x %d",w,h);
+            ui.space();
+            ui.label("Granular chart in frustum (estimate)");
             if(estimate.valid){
-                ImGui::TextColored(ImVec4(1.f,.82f,.47f,1.f),"~ %s grain sites",count(estimate.expectedSites).c_str());
-                if(estimate.worldAreaM2<.001)ImGui::Text("Surface: %.2f mm2",estimate.worldAreaM2*1.e6);
-                else ImGui::Text("Surface: %.4f m2",estimate.worldAreaM2);
-                ImGui::Text("Projected footprint: %s px",count(estimate.projectedPixels).c_str());
+                ui.format(0xFF78D1FFu, "~ %s grain sites",count(estimate.expectedSites).c_str());
+                if(estimate.worldAreaM2<.001)ui.format("Surface: %.2f mm2",estimate.worldAreaM2*1.e6);
+                else ui.format("Surface: %.4f m2",estimate.worldAreaM2);
+                ui.format("Projected footprint: %s px",count(estimate.projectedPixels).c_str());
                 if(estimate.centreChartMetres>0)
-                    ImGui::Text("Ground chart before occlusion: %s (%.2f mm)",centreMaterial().c_str(),estimate.centreChartMetres*1000.);
-                else ImGui::TextDisabled("Centre ray: no granular chart");
-                ImGui::TextDisabled("Before occlusion / LOD; not unique hits");
-            }else ImGui::TextDisabled("%s",sourceValid?"Unsupported view/source pose":reason.c_str());
-            ImGui::Separator();
-            ImGui::Text("Scene peak: %s",macroOn?tierName(highest(allTiers)):"Off");
-            ImGui::TextDisabled("Encoded submissions  Base / M1 / M2 / M3");
-            if(groups.empty())ImGui::Text("Granular draws: %s",submittedTiers(sandTiers).c_str());
+                    ui.format("Ground chart before occlusion: %s (%.2f mm)",centreMaterial().c_str(),estimate.centreChartMetres*1000.);
+                else ui.dim("Centre ray: no granular chart");
+                ui.dim("Before occlusion / LOD; not unique hits");
+            }else ui.format(ui.kDim, "%s",sourceValid?"Unsupported view/source pose":reason.c_str());
+            ui.separator();
+            ui.format("Scene peak: %s",macroOn?tierName(highest(allTiers)):"Off");
+            ui.dim("Encoded submissions  Base / M1 / M2 / M3");
+            if(groups.empty())ui.format("Granular draws: %s",submittedTiers(sandTiers).c_str());
             for(const auto& group:groups){
                 const auto& t=group.tiers;
-                ImGui::Text("%s  %llu / %llu / %llu / %llu  (%s)",group.label.c_str(),
+                ui.format("%s  %llu / %llu / %llu / %llu  (%s)",group.label.c_str(),
                     (unsigned long long)t[0],(unsigned long long)t[1],(unsigned long long)t[2],
                     (unsigned long long)t[3],macroOn?submittedTiers(t).c_str():"Off");
             }
-            ImGui::Text("All      %llu / %llu / %llu / %llu",(unsigned long long)allTiers[0],
+            ui.format("All      %llu / %llu / %llu / %llu",(unsigned long long)allTiers[0],
                 (unsigned long long)allTiers[1],(unsigned long long)allTiers[2],(unsigned long long)allTiers[3]);
-            ImGui::Text("Draw calls: %s | model tris: %s",count(double(drawCalls)).c_str(),count(double(submittedModelTriangles)).c_str());
-            ImGui::Text("Sky %s  GI %s  TAA %s  Focus %s",sky?"ON":"--",gi?"ON":"--",temporal?"ON":"--",focus?"ON":"--");
-            ImGui::Text("Flight: %.3f mm/s | near: %.3f mm",speed*1000.,nearMetres*1000.);
-            ImGui::Text("Shadow texel: %.3f mm",shadowTexel*1000.);
-            ImGui::TextDisabled("CPU estimate %.2f ms / 4 Hz",estimateMs);
+            ui.format("Draw calls: %s | model tris: %s",count(double(drawCalls)).c_str(),count(double(submittedModelTriangles)).c_str());
+            ui.format("Sky %s  GI %s  TAA %s  Focus %s",sky?"ON":"--",gi?"ON":"--",temporal?"ON":"--",focus?"ON":"--");
+            ui.format("Flight: %.3f mm/s | near: %.3f mm",speed*1000.,nearMetres*1000.);
+            ui.format("Shadow texel: %.3f mm",shadowTexel*1000.);
+            ui.format(ui.kDim, "CPU estimate %.2f ms / 4 Hz",estimateMs);
         }
-        ImGui::End();ui.render();
+        ui.end();ui.render();
     }
     Json report()const{
         Json j=Json::object();

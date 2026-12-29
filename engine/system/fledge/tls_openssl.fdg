@@ -196,7 +196,7 @@ fn client(row: [long], host: str, verify: bool, roots: str, protocols: [str], to
 }
 
 // `kept`: memory of the host that stays as long as the connection, for the names of the protocols
-fn server(row: [long], certificate, key: str, protocols: [str], kept: [u8], told: fn(str)) -> bool {
+fn server(row: [long], certificate, key: str, protocols: [str], kept: long, room: int, told: fn(str)) -> bool {
 	if !_start(row, TLS_server_method, told) { return false }
 	let first = native.text(certificate)
 	let second = native.text(key)
@@ -211,13 +211,11 @@ fn server(row: [long], certificate, key: str, protocols: [str], kept: [u8], told
 	if secret!=0 { _call(EVP_PKEY_free, secret, 0, 0, 0) }
 	if !ok { return _fail(row, told, $"bad server certificate/key: {_last_error()}") }
 	let wire = _wire(protocols)
-	if len(wire)>0&&len(wire)+4<=len(kept) {
-		kept[0] = len(wire)&255
-		kept[1] = len(wire)>>8&255
-		kept[2] = 0
-		kept[3] = 0
-		for i in 0..len(wire) { kept[4+i] = wire[i] }
-		_call(SSL_CTX_set_alpn_select_cb, row[CONTEXT], native.picker(), native.at_bytes(kept), 0)
+	if len(wire)>0&&len(wire)+4<=room {
+		let size: [int] = [len(wire)]
+		native.copy(kept, native.at_ints(size), 4)
+		native.copy(kept+4, native.at_bytes(wire), len(wire))
+		_call(SSL_CTX_set_alpn_select_cb, row[CONTEXT], native.picker(), kept, 0)
 	}
 	if !_link(row, told) { return false }
 	_call(SSL_set_accept_state, row[LINK], 0, 0, 0)

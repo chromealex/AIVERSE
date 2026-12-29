@@ -145,7 +145,7 @@ fn _each_unit(g: game.Game, bs: [mech.Bounty], go: [Go], gs: game_state.GameStat
 	// 2. an enemy it can see, 3. somewhere unexplored
 	let foe: [pools.Entity] = [pools.new_entity()]
 	let fd: [num.Num] = [num.zero()]
-	map_grid.query49(g, gs.hash_, g.transform.data[t].pos, game_core.stat(g, e, game_data.Stat.Sight), p1 => _step(g, o, t, foe, fd, p1))
+	map_grid.query(g, gs.hash_, g.transform.data[t].pos, game_core.stat(g, e, game_data.Stat.Sight), p1 => _step(g, o, t, foe, fd, p1))
 	if foe[0].index!=4294967295 {
 		od.type_ = components.OrderType.Attack
 		od.target_ = foe[0]

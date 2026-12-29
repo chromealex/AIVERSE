@@ -64,7 +64,6 @@ struct ExtraU {
     float cam[4];
 };
 
-void put(float* d, float a, float b, float c, float e) { d[0] = a; d[1] = b; d[2] = c; d[3] = e; }
 
 } // namespace
 
@@ -1691,7 +1690,6 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // run before exposure metering, motion blur, DoF and bloom. Depth is sampled
     // (the scene pass has ended); every pass attaches its own scratch depth.
     const mat4 inverseViewProjFrame = f.viewProj.inverse();
-    const float zeroToOne = dev.info().clipDepthZeroToOne ? 1.0f : 0.0f;
     PrismaPassView passView; // what engine/fledge/post_passes.fdg makes the numbers of these passes from
     passView.viewProj = f.viewProj, passView.inverse = inverseViewProjFrame, passView.camera = f.cameraPos;
     passView.depthNear = f.depthNear, passView.depthFar = f.depthFar, passView.seed = seed, passView.width = w, passView.height = h;

@@ -1,5 +1,6 @@
 use game/combat
 use game/components
+use game/digest
 use game/effects
 use game/events
 use game/game
@@ -11,6 +12,7 @@ use game/map_grid
 use game/map_zone
 use game/mech
 use game/mech_data
+use game/mech_logistics
 use game/num
 use game/outside
 use game/pairs
@@ -117,7 +119,7 @@ fn mech_bridge_died(g: game.Game, e: pools.Entity) {
 	// ground units on the vanished deck fall into the water
 	for ci in pairs.the(bl).cells {
 		let c = map_grid.cell_center(g_, ci%g_.w, ci/g_.w)
-		map_grid.query51(g, gs.hash_, c, num.ratio(3, 4), p1 => _step(g, g_, ci, p1))
+		map_grid.query(g, gs.hash_, c, num.ratio(3, 4), p1 => _step(g, g_, ci, p1))
 	}
 }
 
@@ -280,7 +282,7 @@ fn mech_tick_world(g: game.Game) {
 				}
 				let owner = g.owner.data[pools.row(g.owner, e)].player
 				let c = g.transform.data[pools.row(g.transform, e)].pos
-				map_grid.query52(g, gs.hash_, c, num.of(max(g.footprint.data[f].w, g.footprint.data[f].h)), p1 => _step_mech_tick_world(g, e, locked, owner, gate, g_, f, push_, p1))
+				map_grid.query(g, gs.hash_, c, num.of(max(g.footprint.data[f].w, g.footprint.data[f].h)), p1 => _step_mech_tick_world(g, e, locked, owner, gate, g_, f, push_, p1))
 			}
 			for p in push_ {
 				let t = pools.row(g.transform, p.u)
@@ -485,5 +487,55 @@ fn mech_tick_world(g: game.Game) {
 			o.target_ = best[0]
 			game_core.issue(g, e, o, false)
 		}
+	}
+}
+
+fn hash_mech_global(g: game.Game, h: digest.Hasher) {
+	let m = game_core.state(g).mech
+	if pairs.the(g.core.rules).mech.conveyors {
+		mech_logistics.hash_logistics(g, h)
+	}
+	if pairs.the(g.core.rules).mech.turns {
+		digest.narrow(h, 0x7E5A)
+		digest.narrow(h, m.turn_player)
+		digest.narrow(h, m.turn_index)
+		digest.narrow(h, m.turn_start)
+	}
+	for p in m.prices {
+		digest.number(h, p)
+	}
+	digest.narrow(h, len(m.ground_items))
+	for gi in m.ground_items {
+		digest.point(h, gi.pos)
+		digest.narrow(h, gi.item)
+		digest.signed_narrow(h, gi.charges)
+	}
+	for s in 0..sides.sides_of(g, g.side_deck) {
+		for x in sides.of(g, g.side_deck, s).abilities {
+			digest.signed_narrow(h, x)
+		}
+	}
+	for s in 0..sides.sides_of(g, g.side_ally_requests) {
+		for x in sides.of(g, g.side_ally_requests, s).to {
+			digest.narrow(h, x)
+		}
+	}
+	for p in m.cycle_phase {
+		digest.signed_narrow(h, p)
+	}
+	digest.narrow(h, m.next_group)
+	for o in m.objectives {
+		digest.text(h, o.id)
+		digest.narrow(h, o.state)
+	}
+	digest.signed_narrow(h, m.mission_result)
+	digest.narrow(h, len(m.bounties))
+	digest.narrow(h, m.round_phase)
+	digest.signed_narrow(h, m.round_index)
+	digest.narrow(h, m.phase_end)
+	var i = 0
+	while i<len(m.cover) {
+		digest.narrow(h, m.cover[i])
+		i += 7
 	}
 }

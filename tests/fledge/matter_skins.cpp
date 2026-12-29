@@ -165,11 +165,11 @@ static void times() {
     heat::HeatField f(c);
     f.box({4, 0, 4}, {20, 9, 20}, "ice", 290), f.box({8, 9, 8}, {6, 4, 6}, "iron", 1700);
     HeatSurface s;
-    timed("skin of hot matter", 6, [&](int) { heatSurface(f, s), gKeep = s.parts[0].vertexCount(); });
+    timed("skin of hot matter", 6, [&](int) { heatSurface(f, s); gKeep = s.parts[0].vertexCount(); });
     ground::GroundField g{ground::GroundConfig{}};
-    timed("a tile of soft ground", 200, [&](int) { MeshBuilder b; groundTile(g, 0, 0, b), gKeep = b.vertexCount(); });
+    timed("a tile of soft ground", 200, [&](int) { MeshBuilder b; groundTile(g, 0, 0, b); gKeep = b.vertexCount(); });
     ground::SoftBody body{ground::SoftBodyConfig{}};
-    timed("skin of a soft body", 1000, [&](int) { MeshBuilder b; softBodySurface(body, b), gKeep = b.vertexCount(); });
+    timed("skin of a soft body", 1000, [&](int) { MeshBuilder b; softBodySurface(body, b); gKeep = b.vertexCount(); });
 }
 
 int main() {

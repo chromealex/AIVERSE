@@ -62,21 +62,20 @@ fn _number(s: Letters, of: uf.Sheet) {
 	push(s.sheets, of)
 }
 
-fn _part(b: [u8], from, end: int) -> str = str(b[from..end])
-
 enum LettersDo { ADD, HELP, LATER, HAS, FACE, EFFECTS, WIDTH, LINE, VERSION, PICTURE, DROP }
 
 const MESH = 5 // numbers for each mesh of a line: sheet, which picture of it, its size, colour, corners of rectangles
 
 // `a` is mostly a face. Weights come times two, plus 1 for italic. What stays is made here, `_work` below frees all that it makes.
-fn call(s: Letters, op: LettersDo, a, b: long, x: [f32], bytes: [u8], row: [long]) -> long {
+// `count` numbers at x, `many` bytes at `bytes`, `wide` numbers at `row`.
+fn call(s: Letters, op: LettersDo, a, b: long, x: ptr, count: int, bytes: ptr, many: int, row: ptr, wide: int) -> long {
 	let all = s.all
 	match op {
-		ADD => { return gpu.yes(uf.add(all, bytes[0..int(b)], _part(bytes, int(b), len(bytes)), a&1!=0, int(a>>1))) } // the file, then its name
-		HELP => { return gpu.yes(uf.add_help(all, bytes[0..int(b)], _part(bytes, int(b), len(bytes)))) }
+		ADD => { return gpu.yes(uf.add(all, gpu.bytes_at(bytes, int(b)), _name(bytes, int(b), many), a&1!=0, int(a>>1))) } // the file, then its name
+		HELP => { return gpu.yes(uf.add_help(all, gpu.bytes_at(bytes, int(b)), _name(bytes, int(b), many))) }
 		LATER => {
 			let host = s.host
-			uf.add_help_later(all, str(bytes), () => _read(host, a))
+			uf.add_help_later(all, _name(bytes, 0, many), () => _read(host, a))
 			return 0
 		}
 		DROP => {
@@ -87,74 +86,88 @@ fn call(s: Letters, op: LettersDo, a, b: long, x: [f32], bytes: [u8], row: [long
 		_ => {}
 	}
 	var r: long = 0
-	for _ in 0..1 { r = _work(s, op, a, b, x, bytes, row) }
+	for _ in 0..1 { r = _work(s, op, a, b, x, count, bytes, many, row, wide) }
 	if r!=_MAKE { return r }
 	match op {
 		FACE => {
-			let i = uf.face(all, str(bytes), b&1!=0, int(b>>1), int(a))
+			let i = uf.face(all, _name(bytes, 0, many), b&1!=0, int(b>>1), int(a))
 			_number(s, all.faces[i].sheet)
 		}
 		EFFECTS => {
 			let f = all.faces[int(a)]
-			for l in f.effects[uf.effects(f, _effects(s.host, row))] { if l.effect.own_sheet { _number(s, l.sheet) } }
+			for l in f.effects[uf.effects(f, _effects(s.host, gpu.longs_at(row, wide)))] { if l.effect.own_sheet { _number(s, l.sheet) } }
 		}
-		WIDTH => { uf.prepare(all, all.faces[int(a)], -1, bytes, int(b)) }
-		LINE => { uf.prepare(all, all.faces[int(a)], int(b), bytes, 0) }
+		WIDTH => { uf.prepare(all, all.faces[int(a)], -1, gpu.bytes_at(bytes, many), int(b)) }
+		LINE => { uf.prepare(all, all.faces[int(a)], int(b), gpu.bytes_at(bytes, many), 0) }
 		_ => {}
 	}
-	for _ in 0..1 { r = _work(s, op, a, b, x, bytes, row) }
+	for _ in 0..1 { r = _work(s, op, a, b, x, count, bytes, many, row, wide) }
 	return r
 }
 
 const _MAKE: long = -2
 
-fn _work(s: Letters, op: LettersDo, a, b: long, x: [f32], bytes: [u8], row: [long]) -> long {
+fn _name(bytes: ptr, from, end: int) -> str = str(gpu.bytes_at(_after(bytes, from), end-from))
+fn _after(p: ptr, bytes: long) -> ptr = gpu.pointer(gpu.address(p)+bytes)
+
+// Four bytes for each pixel of a sheet.
+fn _picture(s: uf.Sheet, to: ptr) {
+	let row: [u8] = array(4*s.wide, 0)
+	for y in 0..s.high {
+		uf.picture(s, y, row)
+		gpu.copy(_after(to, long(y)*len(row)), gpu.inside(row, 0), len(row))
+	}
+}
+
+fn _work(s: Letters, op: LettersDo, a, b: long, x: ptr, count: int, bytes: ptr, many: int, row: ptr, wide: int) -> long {
 	let all = s.all
-	if op==LettersDo.HAS { return gpu.yes(uf.has_help(all, str(bytes))) }
+	if op==LettersDo.HAS { return gpu.yes(uf.has_help(all, _name(bytes, 0, many))) }
 	if op==LettersDo.PICTURE {
-		uf.picture(s.sheets[int(a)], bytes)
+		_picture(s.sheets[int(a)], bytes)
 		return 0
 	}
 	if op==LettersDo.FACE {
-		let i = uf.known_face(all, str(bytes), b&1!=0, int(b>>1), int(a))
-		if i>=0&&len(x)>=6 {
+		let i = uf.known_face(all, _name(bytes, 0, many), b&1!=0, int(b>>1), int(a))
+		if i>=0&&count>=6 {
 			let f = all.faces[i]
-			x[0] = f.ascent
-			x[1] = f.descent
-			x[2] = f.line
-			x[3] = f.x_height
-			x[4] = f.underline
-			x[5] = f.underline_wide
+			let sizes = [f.ascent, f.descent, f.line, f.x_height, f.underline, f.underline_wide]
+			gpu.copy(x, gpu.inside_floats(sizes, 0), 24)
 		}
 		return i==uf.NEW_FACE ? _MAKE : i
 	}
 	let f = all.faces[int(a)]
 	if op==LettersDo.VERSION { return uf.version(f) }
 	if op==LettersDo.EFFECTS {
-		let i = uf.known_effects(f, row)
+		let i = uf.known_effects(f, gpu.longs_at(row, wide))
 		return i<0 ? _MAKE : i
 	}
 	let set = op==LettersDo.LINE ? int(b) : -1
 	let before = op==LettersDo.LINE ? 0 : int(b)
-	if !uf.is_prepared(f, set, bytes, before) { return _MAKE }
-	if op==LettersDo.WIDTH { return uf.width(f, bytes, x[0], before) }
+	let text = gpu.bytes_at(bytes, many)
+	if !uf.is_prepared(f, set, text, before) { return _MAKE }
+	let ask = gpu.floats_at(x, min(count, 4))
+	if op==LettersDo.WIDTH { return uf.width(f, text, ask[0], before) }
 	// x begins with the place, the opacity and the space between letters, row with the colour; both have room for the answer.
-	let l = uf.line(f, set, bytes, x[0], x[1], row[0], x[2], x[3])
-	var at = 0
+	let l = uf.line(f, set, text, ask[0], ask[1], gpu.longs_at(row, 1)[0], ask[2], ask[3])
+	let out: [long] = array(MESH*len(l.meshes), 0)
+	var at: long = 0
 	for i in 0..len(l.meshes) {
 		let m = l.meshes[i]
-		row[MESH*i] = m.sheet.number
-		row[MESH*i+1] = m.sheet.pictures
-		row[MESH*i+2] = gpu.pair(m.sheet.wide, m.sheet.high)
-		row[MESH*i+3] = m.colour
-		row[MESH*i+4] = len(m.places)/8
-		for k in 0..len(m.places) { x[at+k] = m.places[k] }
-		at += len(m.places)
+		out[MESH*i] = m.sheet.number
+		out[MESH*i+1] = m.sheet.pictures
+		out[MESH*i+2] = gpu.pair(m.sheet.wide, m.sheet.high)
+		out[MESH*i+3] = m.colour
+		out[MESH*i+4] = len(m.places)/8
+		gpu.copy(_after(x, at), gpu.inside_floats(m.places, 0), 4*len(m.places))
+		at += 4*len(m.places)
 	}
+	gpu.copy(row, gpu.inside_longs(out, 0), 8*len(out))
 	return gpu.pair(l.wide, len(l.meshes))
 }
 
 test "without a font there is no face" {
 	let s = letters(gpu.nothing())
-	assert call(s, LettersDo.HAS, 0, 0, [], [65], [])==0&&call(s, LettersDo.FACE, 12, 800, [], [65], [])==-1
+	let name: [u8] = [65]
+	let no = gpu.nothing()
+	assert call(s, LettersDo.HAS, 0, 0, no, 0, gpu.inside(name, 0), 1, no, 0)==0&&call(s, LettersDo.FACE, 12, 800, no, 0, gpu.inside(name, 0), 1, no, 0)==-1
 }

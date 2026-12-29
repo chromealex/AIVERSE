@@ -1,3 +1,4 @@
+use game/clones
 use game/pairs
 use game/perks
 
@@ -126,3 +127,28 @@ fn hand(room: perks.CallRows, d: BattleDeck) -> perks.PerkHand {
 	}
 	return h
 }
+
+fn new_deck_slot() -> DeckSlot {
+	return DeckSlot {
+		slot: 0,
+		unit: 0,
+		level: 1,
+		opened: true,
+		in_team: true,
+		perks: []
+	}
+}
+
+fn new_battle_deck() -> BattleDeck {
+	return BattleDeck {
+		player: 0,
+		tech_level: 0,
+		choice_count: 0,
+		enforce_unlocks: true,
+		slots: []
+	}
+}
+
+fn clone_battle_deck(x: BattleDeck) -> BattleDeck = BattleDeck { player: x.player, tech_level: x.tech_level, choice_count: x.choice_count, enforce_unlocks: x.enforce_unlocks, slots: clones.clone_list_deck_slot(x.slots) }
+
+fn clone_deck_slot(x: DeckSlot) -> DeckSlot = DeckSlot { slot: x.slot, unit: x.unit, level: x.level, opened: x.opened, in_team: x.in_team, perks: x.perks[..] }

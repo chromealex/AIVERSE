@@ -1,0 +1,258 @@
+// Edits of a running match as commands of player 0 (engine/sim/LiveEdit.h, LiveData.h): one thing or component changed, or a payload for an owner of
+// data (`rules`, a native module) in pieces. They lie in the record of commands, so a replay does them at the same step.
+use game/command
+use game/digest
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+
+const EDIT = 0x7ffe // the type of such a command
+const VERSION = 1
+const LONGEST_NAME = 64
+const LONGEST_COMPONENT = 4096 // bytes
+const PIECE = 32000 // bytes of a payload in one command
+const LONGEST_PAYLOAD = 1048576
+const PIECES = 33
+
+const SET_FIELD = 1
+const SPAWN = 2
+const REMOVE = 3
+const DATA = 4
+const ADD_COMPONENT = 5
+const REMOVE_COMPONENT = 6
+const SET_COMPONENT = 7
+
+struct LiveEdit {
+	op: int
+	entity: pools.Entity
+	component: str // of a spawn: the type
+	field: str
+	value: [long] // of a field; of a spawn: the owner
+	point: vec.V3
+	bytes: [u8] // of a component
+}
+
+struct Piece { target: str, data: [u8], index: int, count: int, total: int, sum: long }
+
+struct Payload { target: str, data: [u8] }
+
+// Puts the pieces together again. They come one after another; anything else between them ends it.
+struct Assembler { now: Piece?, next: int }
+
+fn new_edit(op: int) -> LiveEdit = LiveEdit { op: op, entity: pools.nobody(), component: "", field: "", value: [], point: vec.new_v3(), bytes: [] }
+fn assembler() -> Assembler = Assembler { now: none, next: 0 }
+fn reset(a: Assembler) { a.now = none }
+
+fn is_name(s: str) -> bool {
+	if len(s)==0||len(s)>LONGEST_NAME { return false }
+	for c in s {
+		let good = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'||c==':'
+		if !good { return false }
+	}
+	return true
+}
+
+fn sum_of(b: [u8]) -> long {
+	let h = digest.new_hasher()
+	digest.written(h, b)
+	return digest.value_of(h)
+}
+
+fn _pack(o: [long], b: [u8]) {
+	var i = 0
+	while i<len(b) {
+		var v: u64 = 0
+		for k in 0..min(8, len(b)-i) { v = v|u64(b[i+k])<<8*k }
+		push(o, unchecked(long(v)))
+		i += 8
+	}
+}
+
+fn _bytes(s: str) -> [u8] {
+	let o: [u8] = []
+	for c in s { push(o, c) }
+	return o
+}
+
+// `n` bytes from the word `at`; none when they are not there or the rest of the last word is not empty.
+fn _unpack(a: [long], at: int, n: int) -> [u8]? {
+	let words = (n+7)/8
+	if at>len(a)||len(a)-at<words { return none }
+	let o: [u8] = []
+	for i in 0..words*8 {
+		let v = int(a[at+i/8]>>8*(i%8)&255)
+		if i<n { push(o, v) } else {
+			if v!=0 { return none }
+		}
+	}
+	return o
+}
+
+fn _is_zero(p: vec.V3) -> bool = p.x==num.zero()&&p.y==num.zero()&&p.z==num.zero()
+fn _of_component(op: int) -> bool = op>=ADD_COMPONENT&&op<=SET_COMPONENT
+
+// None for an edit that says too little or too much.
+fn encode(e: LiveEdit) -> command.Command? {
+	let c = command.new_command()
+	c.type_ = EDIT
+	c.param = e.op
+	if _of_component(e.op) {
+		let carries = e.op!=REMOVE_COMPONENT
+		if !is_name(e.component)||e.field!=""||len(e.value)>0||e.entity.index==pools.NONE||!_is_zero(e.point)||len(e.bytes)>LONGEST_COMPONENT||!carries&&len(e.bytes)>0 { return none }
+		c.target_ = e.entity
+		c.args_ = [VERSION, e.op, len(e.component), 0]
+		_pack(c.args_, _bytes(e.component))
+		if carries {
+			push(c.args_, len(e.bytes))
+			_pack(c.args_, e.bytes)
+		}
+		return c
+	}
+	if len(e.bytes)>0||e.op<SET_FIELD||e.op>REMOVE||len(e.value)>3 { return none }
+	if e.op==REMOVE ? e.component!="" : !is_name(e.component) { return none }
+	if e.op==SET_FIELD ? !is_name(e.field) : e.field!="" { return none }
+	if e.op!=SPAWN { c.target_ = e.entity }
+	if e.op==SPAWN { c.point = e.point }
+	c.args_ = [VERSION, e.op, len(e.component), len(e.field)]
+	_pack(c.args_, _bytes(e.component+e.field))
+	for v in e.value { push(c.args_, v) }
+	return c
+}
+
+fn decode(c: command.Command) -> LiveEdit? {
+	let a = c.args_
+	if c.type_!=EDIT||c.player!=0||len(a)<4||a[0]!=VERSION||a[1]!=c.param { return none }
+	if a[1]<SET_FIELD||a[1]>SET_COMPONENT||a[1]==DATA { return none }
+	let e = new_edit(int(a[1]))
+	if _of_component(e.op) {
+		if a[2]<1||a[2]>LONGEST_NAME||a[3]!=0||c.target_.index==pools.NONE||!_is_zero(c.point)||len(c.units)>0||c.flags!=0 { return none }
+		e.entity = c.target_
+		let head = 4+(int(a[2])+7)/8
+		let name = _unpack(a, 4, int(a[2]))
+		if name==none { return none }
+		e.component = str(pairs.the(name))
+		if !is_name(e.component) { return none }
+		if e.op==REMOVE_COMPONENT { return len(a)==head ? e : none }
+		if len(a)<=head||a[head]<0||a[head]>LONGEST_COMPONENT||len(a)!=head+1+(int(a[head])+7)/8 { return none }
+		let bytes = _unpack(a, head+1, int(a[head]))
+		if bytes==none { return none }
+		e.bytes = pairs.the(bytes)
+		return e
+	}
+	let removes = e.op==REMOVE
+	if a[2]<(removes ? 0 : 1)||a[2]>(removes ? 0 : LONGEST_NAME)||a[3]<0||a[3]>LONGEST_NAME { return none }
+	let total = int(a[2]+a[3])
+	let words = (total+7)/8
+	if len(a)<4+words||len(a)-4-words>3 { return none }
+	let names = _unpack(a, 4, total)
+	if names==none { return none }
+	let both = pairs.the(names)
+	e.component = str(both[0..int(a[2])])
+	e.field = str(both[int(a[2])..total])
+	e.value = a[4+words..len(a)]
+	if e.op==SPAWN {
+		if e.field!=""||len(e.value)!=1||c.target_!=pools.nobody() { return none }
+		e.point = c.point
+	} else {
+		if !_is_zero(c.point)||c.target_.index==pools.NONE { return none }
+		if removes ? len(e.value)>0||e.field!="" : len(e.value)==0||e.field=="" { return none }
+		e.entity = c.target_
+	}
+	if len(c.units)>0||c.flags!=0 { return none }
+	return e
+}
+
+fn is_data(c: command.Command) -> bool = c.type_==EDIT&&len(c.args_)>=2&&c.args_[1]==DATA
+
+// The commands that bring a payload; none of them when it is not allowed.
+fn pieces(target: str, data: [u8]) -> [command.Command] {
+	let o: [command.Command] = []
+	if !is_name(target)||len(data)==0||len(data)>LONGEST_PAYLOAD { return o }
+	let count = (len(data)+PIECE-1)/PIECE
+	let sum = sum_of(data)
+	for i in 0..count {
+		let c = command.new_command()
+		c.type_ = EDIT
+		c.param = DATA
+		c.args_ = [VERSION, DATA, len(target), 0]
+		_pack(c.args_, _bytes(target))
+		let part = data[i*PIECE..min(len(data), (i+1)*PIECE)]
+		for v in [long(i), count, len(data), sum, len(part)] { push(c.args_, v) }
+		_pack(c.args_, part)
+		push(o, c)
+	}
+	return o
+}
+
+fn piece_of(c: command.Command) -> Piece? {
+	let a = c.args_
+	if c.type_!=EDIT||c.player!=0||c.param!=DATA||len(a)<9||a[0]!=VERSION||a[1]!=DATA||a[3]!=0||len(c.units)>0||c.flags!=0||c.target_!=pools.nobody()||!_is_zero(c.point) { return none }
+	if a[2]<1||a[2]>LONGEST_NAME { return none }
+	let head = 4+(int(a[2])+7)/8
+	if len(a)<head+5 { return none }
+	let name = _unpack(a, 4, int(a[2]))
+	if name==none { return none }
+	let target = str(pairs.the(name))
+	let index = a[head]
+	let count = a[head+1]
+	let total = a[head+2]
+	let bytes = a[head+4]
+	if !is_name(target)||count<1||count>PIECES||index<0||index>=count||total<1||total>LONGEST_PAYLOAD||bytes<1||bytes>PIECE { return none }
+	if bytes!=(index+1<count ? long(PIECE) : total-index*PIECE)||(count-1)*PIECE>=total { return none }
+	let data = _unpack(a, head+5, int(bytes))
+	if data==none||len(a)!=head+5+(int(bytes)+7)/8 { return none }
+	return Piece { target: target, data: pairs.the(data), index: int(index), count: int(count), total: int(total), sum: a[head+3] }
+}
+
+// The whole payload, with its last piece.
+fn feed(a: Assembler, c: command.Command) -> Payload? {
+	let found = piece_of(c)
+	if found==none {
+		reset(a)
+		return none
+	}
+	let k = pairs.the(found)
+	if k.index==0 {
+		a.now = k
+		a.next = 0
+	} else {
+		let good = a.now!=none&&_follows(pairs.the(a.now), k, a.next)
+		if !good {
+			reset(a)
+			return none
+		}
+		for b in k.data { push(pairs.the(a.now).data, b) }
+	}
+	a.next += 1
+	let all_ = pairs.the(a.now)
+	if a.next!=all_.count { return none }
+	reset(a)
+	if len(all_.data)!=all_.total||sum_of(all_.data)!=all_.sum { return none }
+	return Payload { target: all_.target, data: all_.data }
+}
+
+fn _follows(a, k: Piece, next: int) -> bool = k.index==next&&k.count==a.count&&k.total==a.total&&k.sum==a.sum&&k.target==a.target
+
+test "an edit and its command" {
+	let e = new_edit(SET_FIELD)
+	e.entity = pools.Entity { index: 7, gen: 2 }
+	e.component = "Transform"
+	e.field = "pos"
+	e.value = [1, -2, 3]
+	let back = pairs.the(decode(pairs.the(encode(e))))
+	assert back.component=="Transform"&&back.field=="pos"&&len(back.value)==3&&back.value[1]==-2&&back.entity==e.entity
+	e.field = "p s"
+	assert encode(e)==none
+}
+
+test "a payload in pieces" {
+	let data: [u8] = []
+	for i in 0..70001 { push(data, i*7&255) }
+	let all_ = pieces("rules", data)
+	assert len(all_)==3
+	let a = assembler()
+	assert feed(a, all_[0])==none&&feed(a, all_[1])==none
+	assert sum_of(pairs.the(feed(a, all_[2])).data)==sum_of(data)
+	assert feed(a, all_[0])==none&&feed(a, all_[2])==none&&feed(a, all_[1])==none
+}

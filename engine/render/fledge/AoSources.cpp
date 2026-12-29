@@ -74,7 +74,7 @@ bool appendHybridAoIndexedTriangles(std::vector<SdfTriangle>& out, std::span<con
 
 namespace {
 AoCooked cooked(const std::shared_ptr<const SdfGpuBvhPacket>& p, uint64_t source, uint64_t topology, uint64_t revision, uint64_t packetRevision, SdfVec3 origin) {
-    AoCooked k{.world = source, .order = topology, .revision = revision, .tree_revision = packetRevision, .origin = value(origin)};
+    AoCooked k{.world = source, .order = topology, .revision = revision, .tree_revision = packetRevision, .origin = value(origin), .error = 0, .bytes = 0, .triangles = 0};
     if (p) k.error = p->coordinateError, k.bytes = int64_t(p->nodes.size() * sizeof(SdfGpuNode) + p->triangles.size() * sizeof(SdfGpuTriangle)), k.triangles = int64_t(p->triangles.size());
     return k;
 }

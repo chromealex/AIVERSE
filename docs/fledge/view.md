@@ -757,6 +757,21 @@ fonts, effects, a card that fails) make the same calls of the card and the same 
 cannot be made. Such a play takes 1.35 of the time: nearly all of it is a picture of a file or of a sheet of glyphs byte after byte (`premultiply`,
 `picture`), once for each. To be made faster before 6.0.0.
 
+## What lies over the picture of a game
+
+`flat_draw.fdg` behind `engine/render/FlatDraw.h` draws bars, labels, lines, pictures and panels of text over a finished frame, instead of the lists of
+Dear ImGui (owner, 2026-12-29: ImGui leaves the engine before 6.0.0). It has the letters of `ui_font.fdg`. In use: overlays of a game and of a grid, the
+race, controls for fingers, the loading screen, the pointer of a gamepad, the voxel example, `apps/place`. Pictures of random scenes, made by one small
+rasterizer from the lists of both, differ by 0.0003 of full brightness on average, at the soft edges only; every text has the size it had.
+A frame of 30 bars with frames, dots and labels takes 112 microseconds instead of 17: 150 calls, each through the border. To be made faster before 6.0.0.
+
+`flat_window.fdg` behind `engine/render/FlatWindow.h` has the windows of tools, benches and examples: buttons, check boxes, sliders, numbers that are
+dragged, headers, trees, lists, fields with text, pictures, scrolling, hints; a call for each item in each frame, as before. In use: `apps/renderbench`,
+the examples of physics and cloth, `demos/anatomy-fps-spas`, `apps/actor`, `apps/modelview`. The same clicks, wheel and keys give the same numbers and
+texts as in Dear ImGui, sizes and places are the same within two points. Differences: a list opens below its field inside the window, not over it;
+windows lie in the order in which they are asked for, a press does not raise one; arrows are filled triangles; every title is blue. Three windows
+with 40 items take 59 microseconds instead of 14; the process keeps one size over 30,000 frames.
+
 ## Ready, waits for its callers
 
 The host of a client starts the loading screen and shows the skeletons, so these C++ files go when `apps/client` moves. Compared through a

@@ -61,7 +61,7 @@ public:
         memory = nemi_game_fdg_memory_new(int64_t(had.w.size()) * 32);
         const auto* scripts = core.scripts();
         Inside in(memory);
-        match = nemi_game_fdg_match(scripts ? int(scripts->hooks()) : 0, scripts ? int(scripts->ownStandard()) : 255, int(core.native().hooks()),
+        match = nemi_game_fdg_match(scripts ? int(scripts->hooks()) | (scripts->hasUserScripts() ? 1 << 30 : 0) : 0, scripts ? int(scripts->ownStandard()) : 255, int(core.native().hooks()),
             {[](void* me, int32_t what, void* at, int64_t n) { return static_cast<Session*>(me)->host(what, static_cast<int64_t*>(at), size_t(n)); }, this});
         call(Load, 0, had.w.data(), int64_t(had.w.size()));
     }

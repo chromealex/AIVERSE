@@ -1,5 +1,6 @@
 use game/ability_data
 use game/components
+use game/digest
 use game/effects
 use game/events
 use game/game
@@ -486,7 +487,7 @@ fn sys_fidelity(g: game.Game) {
 			}
 			let best: [pools.Entity] = [pools.new_entity()]
 			let bd: [num.Num] = [num.zero()]
-			map_grid.query24(g, gs.hash_, g.transform.data[tr].pos, d.radius+num.one(), p1 => _step(g, e, tr, d, o, best, bd, p1))
+			map_grid.query(g, gs.hash_, g.transform.data[tr].pos, d.radius+num.one(), p1 => _step(g, e, tr, d, o, best, bd, p1))
 			if best[0].index!=4294967295 {
 				push(fires, Fire { trap: e, victim: best[0] })
 			}
@@ -566,5 +567,46 @@ fn sys_fidelity(g: game.Game) {
 			pairs.the(cb).target_ = pools.nobody()
 		}
 		events.emit(g, simulation.sim_event_with(components.EV_GROUP_TELEPORT, g.owner.data[pools.row(g.owner, e)].player, e, tb.caster, 1, p))
+	}
+}
+
+fn hash_fidelity(g: game.Game, h: digest.Hasher) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	if len(g_.foundation)>0 {
+		var acc: long = 0
+		var n: long = 0
+		for i in 0..len(g_.foundation) {
+			if g_.foundation[i]!=0 {
+				acc = (acc*31&4294967295)+(i*7&4294967295)+g_.foundation[i]
+				n += 1
+			}
+		}
+		digest.narrow(h, n)
+		digest.narrow(h, acc)
+	}
+	for at_p in sides.all(g, g.player_economy) {
+		let p = sides.of(g, g.player_economy, at_p)
+		digest.point(h, p.point2)
+	}
+	for i in 0..len(g.weathering.owner) {
+		if i>=len(g.weathering.owner) { break }
+		let e = g.weathering.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.weathering.data[i].bare)
+	}
+	for i in 0..len(g.trap_state.owner) {
+		if i>=len(g.trap_state.owner) { break }
+		let e = g.trap_state.owner[i]
+		digest.entity(h, e)
+		digest.signed_narrow(h, g.trap_state.data[i].charges)
+		digest.narrow(h, g.trap_state.data[i].ready_at)
+	}
+	for i in 0..len(g.teleport_back.owner) {
+		if i>=len(g.teleport_back.owner) { break }
+		let e = g.teleport_back.owner[i]
+		digest.entity(h, e)
+		digest.point(h, g.teleport_back.data[i].home)
+		digest.narrow(h, g.teleport_back.data[i].at)
 	}
 }

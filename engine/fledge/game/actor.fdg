@@ -1,9 +1,11 @@
 // A match of people: how it begins out of rules and a map, its tick and its checksum (engine/actor/ActorModule.cpp).
 use archive
 use combat
+use game/actor_bots
 use game/actor_gear
 use game/actor_host as host
 use game/actor_houses
+use game/actor_modes
 use game/actor_people
 use game/actor_play
 use game/actor_rules
@@ -58,7 +60,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), nobody: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
 		shots: pools.pool(host.empty_shot), things: pools.pool(_nothing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
 		round4: array(16, 0), round1: array(64, 0), hurt_by: [], hurt_with: [], solids: world_solids.solids(32, num.zero()), made: [0], houses: [], soft: {}, first_things: [],
-		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing()
+		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, modes: none, pace: array(6, 0)
 	}
 	h.round1[m.S_CARRIER] = 1
 	let b = actor_rules.book(map_text)?
@@ -73,6 +75,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 		actor_play.equip(h, k)
 		push(h.who, pools.born(g.living))
 	}
+	actor_modes.begin(h, b)?
 	if r.mechanics.enabled {
 		_things(h, b)?
 		for t in lying {
@@ -84,6 +87,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	_standing(h, b)?
 	if len(r.gear)>0 { for _ in 0..count { push(h.gear, actor_gear.bare()) } }
 	actor_vehicles.begin(h, b)?
+	actor_bots.begin(h)?
 	actor_vehicles.begin_race(h, actor_rules.book(rules_text)?, b)?
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
@@ -282,6 +286,7 @@ fn command(h: host.Host, slot: int, sequence: long, a: [long]) {
 // ---- a tick: buildings of the grid, programmed shots, other shots, people ----
 
 fn tick(h: host.Host) {
+	actor_bots.new_tick(h)
 	if h.shared!=none { _buildings(h) }
 	if h.state[1]==0 { actor_shots.tick(h) }
 	if h.state[1]==0&&h.rules.mechanics.enabled { actor_play.shots(h) }
@@ -307,12 +312,15 @@ fn _buildings(h: host.Host) {
 	let bodies = h.g.grid_body
 	let wanted: {long: pools.Entity} = {}
 	for r in 0..len(bodies.owner) { if pools.at(bodies, r).structure { wanted[host.BUILDINGS+bodies.owner[r].index] = bodies.owner[r] } }
+	let made = h.made[0]
+	let gone = [false]
 	let old = keys(h.buildings)
 	sort(old)
 	for id in old {
 		if has(wanted, id)&&wanted[id]==h.buildings[id] { continue }
 		world_solids.erase(h.solids, id)
 		remove(h.buildings, id)
+		gone[0] = true
 	}
 	let new = keys(wanted)
 	sort(new)
@@ -326,6 +334,7 @@ fn _buildings(h: host.Host) {
 		assert host.put_box(h, id, body.min_, body.max_)
 		h.buildings[id] = wanted[id]
 	}
+	if gone[0]||h.made[0]!=made { actor_bots.solids_changed(h) }
 	if len(new)==0 { return }
 	for k in 1..h.people.count+1 { _beside(h, k) }
 }
@@ -425,7 +434,11 @@ fn program_bytes(a: archive.Archive, s: host.Shot, origin: bool) {
 	p.gravity = archive.number(a, p.gravity)
 	p.vertical_speed = archive.number(a, p.vertical_speed)
 	p.ballistic = archive.flag(a, p.ballistic)
-	if origin { p.origin = projectile_data.flight_origin_of(int(archive.wide(a, projectile_data.ordinal_flight_origin(p.origin), 1))) }
+	if origin {
+		let from = int(archive.wide(a, projectile_data.ordinal_flight_origin(p.origin), 1))
+		p.origin = projectile_data.flight_origin_of(from)
+		if from>projectile_data.ordinal_flight_origin(projectile_data.FlightOrigin.Ricochet) { a.ok = false }
+	}
 	s.speed[0] = archive.number(a, s.speed[0])
 	s.target = _entity(a, s.target)
 }
@@ -451,11 +464,11 @@ fn car_bytes(a: archive.Archive, c: host.Cars, r: int) {
 	c.w[m.CAR4*r+m.C_HEALTH] = archive.signed(a, c.w[m.CAR4*r+m.C_HEALTH], 4)
 }
 
-fn round_bytes(a: archive.Archive, h: host.Host) {
-	for i in [m.S_START, m.S_END, m.S_BOOM, m.S_A, m.S_B, m.S_WINNER] { h.round4[i] = archive.signed(a, h.round4[i], 4) }
-	h.round1[m.S_PLANTED] = int(archive.wide(a, h.round1[m.S_PLANTED], 1))
-	actor_people.spot(a, h.round, m.S_BOMB)
-	h.round1[m.S_CARRIER] = int(archive.wide(a, h.round1[m.S_CARRIER], 1))
+fn round_bytes(a: archive.Archive, n: [num.Num], w: [int], b: [u8]) {
+	for i in [m.S_START, m.S_END, m.S_BOOM, m.S_A, m.S_B, m.S_WINNER] { w[i] = archive.signed(a, w[i], 4) }
+	actor_people.flag(a, b, m.S_PLANTED)
+	actor_people.spot(a, n, m.S_BOMB)
+	b[m.S_CARRIER] = int(archive.wide(a, b[m.S_CARRIER], 1))
 }
 
 fn _people_bytes(a: archive.Archive, p: actor_people.Crowd) {
@@ -480,7 +493,7 @@ fn sum_up(h: host.Host, s: fnv_sum.Sum) {
 	for e in things { thing_bytes(a, pools.get(h.things, e)) }
 	archive.count(a, len(cars), 1)
 	for r in cars { car_bytes(a, h.cars, r) }
-	round_bytes(a, h)
+	round_bytes(a, h.round, h.round4, h.round1)
 	archive.count(a, len(h.past), 1)
 	for f in h.past {
 		archive.wide(a, f.tick, 4)
@@ -508,4 +521,10 @@ fn sum_up(h: host.Host, s: fnv_sum.Sum) {
 	}
 	for l in h.gear { fnv_sum.mask(s, actor_gear.mark(l)) }
 	actor_vehicles.sum_up(h, s)
+	if let bots = h.minds { for x in bots.minds {
+		let a = archive.writer()
+		if !x.lost { actor_bots.bytes(a, x) }
+		fnv_sum.bytes(s, a.data)
+		} }
+	if let modes = h.modes { for w in modes.who { actor_modes.sum_up(s, w) } }
 }
