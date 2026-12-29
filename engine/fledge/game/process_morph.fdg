@@ -97,12 +97,27 @@ fn _commit[T](pool: world.Pool[T], next: ecs.Column[T]) {
 	}
 }
 
-fn advance(p: Runtime, tick: long) -> bool {
+fn advance(p: Runtime, tick: long) -> bool = advance_with_load(p,tick,none)
+
+fn advance_with_load(p: Runtime,tick: long,load: (fn(ecs.Entity,morph.MorphNode)->[long]?)?) -> bool {
 	let turn = morph.ready(p.nodes.data,len(p.springs.owner),len(p.forces.owner),len(p.impacts.owner),tick)
 	if turn!=processes.CHANGED { return turn!=processes.REFUSED }
+	let loads: [long] = []
+	if let sample = load {
+		for i in 0..len(p.nodes.data) {
+			let node = p.nodes.data[i]
+			if !node.on||node.anchored {
+				for _ in 0..3 { push(loads,0) }
+			} else {
+				let extra = sample(p.nodes.owner[i],node)??[]
+				if len(extra)!=3 { return false }
+				for v in extra { push(loads,v) }
+			}
+		}
+	}
 	let nodes = _stage(p.nodes)
 	let impacts = _stage(p.impacts)
-	if !morph.advance(nodes,saves.column(p.springs),saves.column(p.forces),impacts,[],tick) { return false }
+	if !morph.advance(nodes,saves.column(p.springs),saves.column(p.forces),impacts,loads,tick) { return false }
 	_commit(p.nodes,nodes)
 	_commit(p.impacts,impacts)
 	return true

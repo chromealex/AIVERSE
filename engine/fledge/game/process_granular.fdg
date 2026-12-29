@@ -67,7 +67,9 @@ fn _source(a: ar.Archive,s: sand.GranularSource) -> sand.GranularSource {
 	return sand.GranularSource {field,x,y,delta,on:ar.flag(a,s.on)}
 }
 
-fn advance(p: Runtime,tick: long) -> bool {
+fn advance(p: Runtime,tick: long) -> bool = advance_with_direction(p,tick,none)
+
+fn advance_with_direction(p: Runtime,tick: long,direction: (fn(ecs.Entity)->int?)?) -> bool {
 	let fields = p.fields
 	if len(fields.owner)>16 { return false }
 	let grains = sand.Grains {mass:[],solid:[]}
@@ -81,7 +83,17 @@ fn advance(p: Runtime,tick: long) -> bool {
 	if turn!=processes.CHANGED { return turn!=processes.REFUSED }
 	for i in 0..len(rows) {
 		let row = rows[i]
-		sand.settle(row,grains,sand.DOWN,tick,array(6,long(0)))
+		var way = sand.DOWN
+		if row.on {
+			if let sample = direction {
+				way = sample(fields.owner[i])??-1
+				if way<0||way>sand.RIGHT { return false }
+			}
+		}
+		if way!=0 { sand.settle(row,grains,way,tick,array(6,long(0))) }
+	}
+	for i in 0..len(rows) {
+		let row = rows[i]
 		// Replace the entire value. Earlier snapshots retain the old arrays.
 		world.changes(fields,i)
 		fields.data[i] = Field {width:row.width,height:row.height,capacity:row.capacity,

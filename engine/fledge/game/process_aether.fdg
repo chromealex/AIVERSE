@@ -1,4 +1,4 @@
-// AetherEcs.h and Processes.cpp, ordinary transport only. The shared
+// AetherEcs.h and Processes.cpp, including host transport bias. The shared
 // aether kernel owns diffusion and flux. PHYSIS retains wind and fire.
 // GPU-TWIN and SIMD exempt for serial ECS registration, archive and commit.
 use aether
@@ -46,7 +46,9 @@ fn _flux(a: ar.Archive, x: aether.GasFlux) -> aether.GasFlux {
 	return aether.GasFlux { cell,smoke,toxin,oxygen,on:ar.flag(a,x.on) }
 }
 
-fn advance(p: Runtime, tick: long) -> bool {
+fn advance(p: Runtime, tick: long) -> bool = advance_with_lean(p,tick,none)
+
+fn advance_with_lean(p: Runtime,tick: long,bias: (fn([ecs.Entity],processes.Ways)->[long]?)?) -> bool {
 	let cells = p.cells
 	let room = len(p.ducts.owner)<=32768 ? 2*len(p.ducts.owner) : 0
 	let ways = processes.Ways { from:array(room,0),to:array(room,0),cap:array(room,long(0)),lean:[] }
@@ -55,6 +57,12 @@ fn advance(p: Runtime, tick: long) -> bool {
 	if turn!=processes.CHANGED { return turn!=processes.REFUSED }
 	let n = many[0]
 	let active = processes.Ways { from:ways.from[..n],to:ways.to[..n],cap:ways.cap[..n],lean:[] }
+	if let sample = bias {
+		if let values = sample(cells.owner,active) {
+			if len(values)!=0&&len(values)!=3*n { return false }
+			active.lean = values
+		} else { return false }
+	}
 	let next = ecs.Column { slot:cells.slot,owner:cells.owner,data:copy(cells.data) }
 	if !aether.advance(next,saves.column(p.fluxes),active,tick) { return false }
 	for i in 0..len(cells.data) {

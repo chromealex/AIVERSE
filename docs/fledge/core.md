@@ -157,6 +157,14 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `engine/world/EchoEcs.h` uses `game/process_echo.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/AetherEcs.h` uses `game/process_aether.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/MorphEcs.h` uses `game/process_morph.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/GranularEcs.h` uses `game/process_granular.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/CircuitEcs.h` uses `game/process_circuit.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/SocietyEcs.h` uses `game/process_society.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `libraries/include/nemilib/world/CircuitDevices.h` uses `game/process_circuit.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `libraries/include/nemilib/world/SocietyNpcTriggers.h` uses `game/process_society.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
 - `libraries/include/nemilib/mechanics/project/ProjectActions.h`: `game/workshop_actions.fdg` in the standalone Workshop. Native project builds still use this header.
 - `libraries/include/nemilib/mechanics/project/PhysicsActions.h`: `game/workshop_physics.fdg` in the standalone Workshop. Native project builds still use this header.
 - `libraries/include/nemilib/mechanics/project/PhysicsBindings.h`: `game/workshop_physics.fdg` in the standalone Workshop. Native project builds still use this header.
@@ -494,3 +502,7 @@ Reuse granular.ready and settle in flat matches. Verify atomic source changes, m
 ### Extended World Processes suite
 
 Check ordering, empty opt-ins, disabled references and saved matches for MORPH, CIRCUIT, GRANULAR and SOCIETY.
+
+### External loads on process fields
+
+Resolve host loads, transport bias and fall direction only on fresh ticks. Reject unresolved samples before publishing any field.
