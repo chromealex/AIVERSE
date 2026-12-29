@@ -1,7 +1,7 @@
 #pragma once
+#include "apps/editor/fledge/EditorOps.h"
 #include "engine/game/UnitVitals.h"
 #include "engine/mechanics/world/RegionEcsBridge.h"
-#include <charconv>
 #include <stdexcept>
 #include <string>
 
@@ -25,15 +25,9 @@ class StudioRuntimeEdit {
     }
     static Real decimal(const std::string& s){
         // Limit digits before Fixed::parse (which assumes bounded data).
-        if(s.empty()||s.size()>17)throw std::runtime_error("Invalid decimal value");
-        size_t integral=0,fraction=0;bool dot=false;
-        for(char c:s){
-            if(c=='.'&&!dot&&integral){dot=true;continue;}
-            if(c<'0'||c>'9')throw std::runtime_error("Use a nonnegative decimal");
-            if(dot)++fraction;else ++integral;
-        }
-        if(!integral||integral>9||fraction>7||(dot&&!fraction))
-            throw std::runtime_error("Use up to 9 integer and 7 fractional digits");
+        Json asked=Json::object();
+        asked.set("text",Json::string(s));
+        fledge::editorStep("studio_runtime","decimal",asked);
         bool ok=false;const Real out=Real::parse(s,&ok);
         if(!ok)throw std::runtime_error("Invalid decimal value");
         return out;

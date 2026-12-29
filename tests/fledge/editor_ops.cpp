@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "battle", "branding", "building", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "haptics", "heat", "language", "lens", "light", "links", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "ui", "voice", "water", "xr"})
+    for (const char* group : {"balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "haptics", "heat", "language", "lens", "light", "links", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "time", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 418);
+    NEMI_TEST_CHECK(names.size() == 432);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -77,6 +77,10 @@ int main() {
           R"x("note":"Генерация при старте матча: islands","result":{"ok":true,"summary":"Карта будет генерироваться при старте матча (islands)"}})x");
     check(step("generator", "map_generate", R"({"preset":"islands","seedText":"9223372036854775808"})", R"({"dir":"/game"})"),
           "! Seed must be a whole number between 0 and 9223372036854775807");
+    // Checks of a game and walks through a replay (check_ops.fdg, time_ops.fdg).
+    check(step("checks", "map_softlock_check", R"({"player":300,"budget":5,"destroyWalls":false})"),
+          R"({"ask":["check.softlock",{"player":254,"unit":"","destroyWalls":false,"budget":1000,"frames":true,"out":"playtest/softlock"}]})");
+    check(step("time", "timetravel_open", R"({"replay":"a.rpl"})", "{}"), R"({"ask":["time.open",{"replay":"a.rpl","compare":"","every":100}]})");
     check(step("links", "view_pick", "{}"), "! Open HTML5 Studio and connect its agent link to use this tool");
 
     // A secret is marked, so that the host does not put it into a command line.

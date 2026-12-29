@@ -70,6 +70,7 @@ use macro_profile
 use macro_relief
 use macro_screen
 use macro_surface
+use material_match
 use meadow
 use mannequin
 use matter_skins
@@ -90,6 +91,7 @@ use noise/lattice
 use picked_model
 use picture_stones
 use plant_soil
+use pool_page
 use pose
 use pose_cut
 use pose_play as plays
@@ -4560,4 +4562,44 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 
 @export(nemi_fdg_batch_spent) fn batch_spent(c: batch_choice.BatchCost, us: f64, commands: long, submitted: bool) -> batch_choice.BatchCost {
 	return batch_choice.spent(c, us, commands, submitted)
+}
+
+// Whether materials look the same to the card (material_match.fdg).
+@export(nemi_fdg_material_same) fn material_same(a, b: [f32], ka, kb: [u64]) -> bool = material_match.same(a, b, ka, kb)
+
+@export(nemi_fdg_material_word) fn material_word(h, word: u64) -> u64 = material_match.mix(h, word)
+
+@export(nemi_fdg_material_text) fn material_text(h: u64, bytes: [u8]) -> u64 = material_match.text(h, bytes)
+
+@export(nemi_fdg_material_number) fn material_number(start: u64, n: [u32], k: [u64]) -> u64 = material_match.number(start, n, k)
+
+@export(nemi_fdg_material_same_state) fn material_same_state(a, b: [u64]) -> bool = material_match.same_state(a, b)
+
+@export(nemi_fdg_material_same_pipeline) fn material_same_pipeline(a, b: [u64]) -> bool = material_match.same_pipeline(a, b)
+
+@export(nemi_fdg_material_pipeline_number) fn material_pipeline_number(k: [u64]) -> u64 = material_match.pipeline_number(k)
+
+@export(nemi_fdg_material_thin_and_deep) fn material_thin_and_deep(thin, deep: f32) -> f32 = material_match.thin_and_deep(thin, deep)
+
+// Models that share a buffer of the card (pool_page.fdg).
+@export(nemi_fdg_pool_settle) fn pool_settle(room: pool_page.PoolRoom, waiting, holes: [pool_page.PoolHole], completed: u64) -> pool_page.PoolRoom {
+	return pool_page.settle(room, waiting, holes, completed)
+}
+
+@export(nemi_fdg_pool_hole) fn pool_hole(list: [pool_page.PoolHole], vertex_bytes, triangle_bytes: long, completed: u64) -> int {
+	return pool_page.hole(list, vertex_bytes, triangle_bytes, completed)
+}
+
+@export(nemi_fdg_pool_fits) fn pool_fits(vertices, triangles, vertex_bytes, triangle_bytes: long) -> bool = pool_page.fits(vertices, triangles, vertex_bytes, triangle_bytes)
+
+@export(nemi_fdg_pool_done_count) fn pool_done_count(list: [pool_page.PoolHole], completed: u64) -> int = pool_page.done_count(list, completed)
+
+@export(nemi_fdg_pool_page_size) fn pool_page_size(bytes: long) -> long = pool_page.page_size(bytes)
+
+@export(nemi_fdg_pool_small_enough) fn pool_small_enough(vertices, vertex_bytes, corners: long) -> bool = pool_page.small_enough(vertices, vertex_bytes, corners)
+
+@export(nemi_fdg_pool_corners_good) fn pool_corners_good(corners: [u32], vertices: long) -> bool = pool_page.corners_good(corners, vertices)
+
+@export(nemi_fdg_pool_blocked) fn pool_blocked(meshes: [int], coarser: [pool_page.PoolCoarser], parts: [u8], allow_coarser: bool) -> int {
+	return pool_page.blocked(meshes, coarser, parts, allow_coarser)
 }
