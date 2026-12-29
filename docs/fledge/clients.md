@@ -878,3 +878,14 @@ delivery against the native ecology adapter.
 ecology, land, root delivery and optional deadwood for publication together.
 The focused fixed and float tests each passed four cases, including retry
 of cross-body seed placement and retirement of inherited grass clumps.
+
+### Planet consequence intents
+
+Port the sorted v1 consequence archive and delivery of a capsule against
+a stored root receipt. Check ARBOR sizing and basis conversion without a
+native physics session.
+
+`process_consequences.install` registers `worldprocess.planet_consequences`
+v1. `deliver` commits the stored fall receipt with its capsule intent.
+`resolve` uses the ledger's remaining mass for ARBOR. Four tests passed
+in each numeric mode. Native motion updates remain outside this stage.

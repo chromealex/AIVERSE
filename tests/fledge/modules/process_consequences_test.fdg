@@ -1,0 +1,149 @@
+use game/archive as ar
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/process_consequences as bodies
+use game/process_deadwood as wood
+use game/process_forest_authority as auth
+use game/process_forest_config as policy
+use game/process_roots as roots
+use game/surface
+use nature_falls as terra
+use plant_soil as soil
+use processes
+use game/num
+use game/pairs
+use game/vec
+
+test "process consequences converts all four native quaternion branches" {
+	let a = num.one()
+	let b = num.zero()
+	let x = vec.V3 {x:a,y:b,z:b}
+	let y = vec.V3 {x:b,y:a,z:b}
+	let z = vec.V3 {x:b,y:b,z:a}
+	assert pairs.the(bodies.rotation(x,y,z)).w==a
+	assert pairs.the(bodies.rotation(x,y*(-a),z*(-a))).x==a
+	assert pairs.the(bodies.rotation(x*(-a),y,z*(-a))).y==a
+	assert pairs.the(bodies.rotation(x*(-a),y*(-a),z)).z==a
+	assert bodies.rotation(x,y,z*(-a))==none&&bodies.rotation(x,y,y)==none
+}
+
+struct _Fixture { m:run.Run,s:surface.Surface,r:bodies.Runtime,d:roots.Delivery,p:terra.Rooted,f:roots.Fall }
+
+fn _setup() -> _Fixture! {
+	let body = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let s = surface.Surface {bodies:[body],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	let m = run.new_run(1,20,0,false,run.Role.Offline)
+	let r = bodies.install(m)?
+	let d = roots.fresh()
+	var p = auth.fresh()
+	p.id = soil.PlantId {key:19,species:1}
+	p.fallen = true
+	p.care.age = 100
+	p.care.ripe = 100
+	let planted = surface.cell_center(s,surface.grid_cell(s,0,0,3,3))
+	let b = roots.Binding {id:p.id,body_id:"terra",planted}
+	push(d.bindings,b)
+	let f = pairs.the(roots._event(m.g,s,p,b,1,3))
+	assert roots.append(d,[f])
+	return _Fixture {m,s,r,d,p,f}
+}
+
+fn _default() -> policy.Capsule = policy.Capsule {
+	radius:num.ratio(15,100),half_height:num.of(2),density:num.of(600),friction:num.ratio(1,2)
+}
+
+// checkPlanetNaturalFalls in tests/world_processes_gamecore_native_test.cpp
+test "process consequences stages a stored fall once and rolls back a duplicate" {
+	let f = _setup()?
+	let x = pairs.the(f.r.value)
+	var bad = _default()
+	bad.radius = num.zero()
+	assert !bodies.deliver(x,f.s,f.d,f.f,4,bad)&&!bodies.deliver(x,f.s,f.d,f.f,2,_default())
+	assert len(roots.pending(f.d))==1&&len(x.bodies)==0
+	let forged = roots.pending(f.d)[0]
+	forged.body_id = "forged"
+	forged.tangent = vec.new_v3()
+	assert bodies.deliver(x,f.s,f.d,forged,4,_default())
+	assert len(roots.pending(f.d))==0&&len(x.bodies)==1
+	let b = x.bodies[0]
+	assert b.body=="terra"&&b.shape==bodies.CAPSULE&&b.dimensions.x==b.dimensions.z&&b.dimensions.y==num.of(2)
+	assert b.motion.awake&&b.motion.linear==vec.new_v3()&&b.motion.angular==vec.new_v3()&&b.last==processes.NEVER
+	assert bodies.has_body(x,bodies.key(f.f))&&!bodies.deliver(x,f.s,f.d,f.f,4,_default())
+	let retry = roots.fresh()
+	assert roots.append(retry,[f.f])&&!bodies.deliver(x,f.s,retry,f.f,4,_default())&&len(roots.pending(retry))==1
+	let other = bodies.blank()
+	other.key = bodies.Key {kind:bodies.STRUCTURE,source:123,event:1,revision:0,species:0,tick:3}
+	other.motion.position = f.f.planted
+	other.body = "moon"
+	assert !bodies.stage(x,f.s,other)
+	other.body = "terra"
+	assert bodies.stage(x,f.s,other)&&len(x.bodies)==2&&bodies.same(x.bodies[0].key,other.key)
+	assert !bodies.stage(x,f.s,other)
+	let snapshot = bodies.clone(x)
+	other.last = 0
+	x.bodies[0].last = 1
+	assert !bodies.valid(x.bodies[0])&&bodies.valid(snapshot.bodies[0])
+}
+
+test "process consequences checks archive offsets, key order and motion bounds" {
+	let f = _setup()?
+	let registry = f.m.parts
+	let schema = registry.all[kept._find(registry,bodies.ID)]
+	assert schema.version==1&&schema.kind==kept.RESOURCE
+	let x = pairs.the(f.r.value)
+	assert bodies.deliver(x,f.s,f.d,f.f,4,_default())
+	let bytes = kept._chunk(schema).bytes
+	assert len(bytes)==197&&bytes[0]==1&&bytes[1]==1&&bytes[5]==1&&bytes[6]==19&&bytes[22]==1
+	assert bytes[30]==1&&bytes[34]==3&&bytes[38]==5&&bytes[47]==2&&bytes[192]==1&&bytes[196]==255
+	let save = ar.writer()
+	assert kept.through(registry,save,none)==""
+	let b = x.bodies[0]
+	x.bodies = []
+	assert kept.through(registry,ar.reader(save.data),none)==""
+	let restored = pairs.the(f.r.value).bodies[0]
+	assert restored.motion.position==b.motion.position&&restored.motion.rotation.w==b.motion.rotation.w
+	let roundtrip = kept._chunk(schema).bytes
+	for i in 0..len(bytes) { assert bytes[i]==roundtrip[i] }
+	for i in [5,14,47] {
+		let broken = copy(bytes)
+		broken[i] = 100
+		let a = ar.reader(broken[1..])
+		bodies.io(a,bodies.fresh())
+		assert !a.ok
+	}
+	let a = ar.writer()
+	bodies.io(a,bodies.Resource {bodies:[b,b]})
+	assert !a.ok
+	let cut = ar.reader(bytes[1..len(bytes)-1])
+	bodies.io(cut,bodies.fresh())
+	assert !cut.ok
+	b.motion.rotation.w = num.of(3)
+	assert !bodies.valid(b)
+}
+
+// checkPlanetArborCollision. Height and trunk radius are centimetres.
+test "process consequences sizes the ARBOR capsule from mass and appearance" {
+	let f = _setup()?
+	let t = policy.Trunk {species:1,height:1000,radius:50}
+	let one = num.one()
+	let full = pairs.the(bodies.derive(t,f.p,one,one,_default()))
+	assert full.radius==num.ratio(1,2)&&full.half_height+full.radius==num.of(5)
+	var young = f.p
+	young.care.age = 0
+	let small = pairs.the(bodies.derive(t,young,one,one,_default()))
+	assert small.radius<full.radius&&small.half_height<full.half_height
+	let ledger = pairs.the(wood.init(f.s,500))
+	assert wood.seed(ledger,f.s,f.p,f.d.bindings[0],3)
+	let land = terra.Land {revision:1,ground:0,plants:[f.p]}
+	ledger.logs[0].first = 100
+	ledger.logs[0].left = 25
+	let partial = pairs.the(bodies.resolve(land,ledger,f.f,t,one,_default()))
+	assert partial.radius==num.ratio(1,4)&&partial.radius+partial.half_height==num.of(5)
+	ledger.logs[0].left = 0
+	assert bodies.resolve(land,ledger,f.f,t,one,_default())==none
+}
