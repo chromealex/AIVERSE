@@ -72,11 +72,17 @@ double measure(const Run& r, const Json& c) {
         return it == game::triggerState(r.sim->world()).vars.end() ? 0.0 : it->second.toDouble();
     }
     if (c.has("distance")) {   // {"distance": "t1", "to": [x, z] | ref}
-        Entity e = r.refs->one(c["distance"]);
-        if (!w.alive(e)) return 1e9;
-        Vec3 p = w.get<Transform>(e).pos, q{};
+        const auto placeOf = [&](const Json& ref) -> const Transform* {
+            const Entity e = r.refs->one(ref);
+            return w.alive(e) ? w.tryGet<Transform>(e) : nullptr; // a number may name something without a place
+        };
+        const Transform *from = placeOf(c["distance"]), *to = nullptr;
+        if (!from) return 1e9;
+        const Vec3 p = from->pos;
+        Vec3 q{};
         if (c["to"].isArray() && c["to"].size() == 2 && c["to"][0].isNumber()) q = {toFixed(c["to"][0].toDouble()), Real{}, toFixed(c["to"][1].toDouble())};
-        else { Entity t = r.refs->one(c["to"]); if (!w.alive(t)) return 1e9; q = w.get<Transform>(t).pos; }
+        else if (!(to = placeOf(c["to"]))) return 1e9;
+        else q = to->pos;
         double dx = p.x.toDouble() - q.x.toDouble(), dz = p.z.toDouble() - q.z.toDouble();
         return std::sqrt(dx * dx + dz * dz);
     }
