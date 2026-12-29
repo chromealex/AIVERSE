@@ -37,11 +37,11 @@ std::optional<GlobeMade> addGlobe(render::MeshBuilder& to, const GlobeHeights& g
 struct LiveGlobe {
     int cells, step, side;
     float radius;
-    std::vector<int16_t> heights; // in 1/16 metre
-    std::vector<float> ways;
-    std::vector<int32_t> patches; // face, x and y of each square that has all its corners
-    std::vector<int16_t> fine;    // these, row by row, one square after the other
-    std::vector<float> fineWays;
+    std::vector<int16_t> heights{}; // in 1/16 metre
+    std::vector<float> ways{};
+    std::vector<int32_t> patches{}; // face, x and y of each square that has all its corners
+    std::vector<int16_t> fine{};   // these, row by row, one square after the other
+    std::vector<float> fineWays{};
     std::span<const char> cellLetters;
     int only = -1; // this face alone, below 0: all
 };

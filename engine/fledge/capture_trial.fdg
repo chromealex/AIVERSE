@@ -1,0 +1,218 @@
+// Takes, rigs and pictures by chance for the tests of the capture of motion. The C++ that the modules replace got the same ones and gave the sums in the tests.
+use capture_eye as eye
+use capture_file as file
+use capture_picture as picture
+use capture_take
+use capture_track as track
+use gpu
+use neural_model as net
+use pose
+
+struct Dice {
+	state, sum: u64
+}
+
+fn dice(seed: int) -> Dice = Dice { state: u64(88172645463325252+long(seed)*7919), sum: 1469598103934665603 }
+
+fn pick(d: Dice, many: int) -> int {
+	var x = d.state
+	x ^= unchecked(x<<13)
+	x ^= x>>7
+	x ^= unchecked(x<<17)
+	d.state = x
+	return int((x>>20)%u64(many))
+}
+
+fn part(d: Dice) -> f32 = f32(pick(d, 4097))/4096.0
+
+fn add(d: Dice, v: long) { d.sum = unchecked((d.sum^u64(v&0xffffffff))*1099511628211) }
+
+fn add_all(d: Dice, v: [f32]) {
+	add(d, len(v))
+	for x in v { add(d, x==x ? gpu.bits(x) : 1) }
+}
+
+fn add_text(d: Dice, s: str) { for c in s { add(d, c) } }
+
+// Where the joints of somebody who stands at rest are.
+let _STAND: [f32] = [0.0, 0.95, 0.0, 0.0, 1.45, 0.0, 0.0, 1.65, 0.02, 0.1, 0.92, 0.0, 0.11, 0.5, 0.03, 0.11, 0.09, 0.0, 0.11, 0.03, -0.05, 0.12, 0.02, 0.15, -0.1, 0.92,
+	0.0, -0.11, 0.5, 0.03, -0.11, 0.09, 0.0, -0.11, 0.03, -0.05, -0.12, 0.02, 0.15, 0.18, 1.42, 0.0, 0.22, 1.15, -0.02, 0.24, 0.9, 0.05, 0.25, 0.82, 0.08,
+	-0.18, 1.42, 0.0, -0.22, 1.15, -0.02, -0.24, 0.9, 0.05, -0.25, 0.82, 0.08, 0.0, 1.62, 0.12, 0.03, 1.66, 0.1, -0.03, 1.66, 0.1, 0.07, 1.64, 0.0, -0.07, 1.64,
+	0.0]
+
+fn take(d: Dice, image: bool, frames: int, hands: bool) -> capture_take.Take {
+	let t = capture_take.new_take(image)
+	t.rate = 24.0+f32(pick(d, 4))*2.0
+	t.wide = 1280
+	t.high = 720
+	t.source = "coco17"
+	let size: f32 = image ? 300.0 : 1.0
+	let x0: f32 = image ? 640.0 : 0.0
+	var time: f32 = 0.0
+	for i in 0..frames {
+		let at = track.FRAME*capture_take.add_frame(t.frames, time)
+		time += 0.03125*f32(1+pick(d, 2))
+		let lift = f32(pick(d, 65))/512.0
+		let foot = i/6%2
+		for j in 0..track.JOINTS {
+			for k in 0..3 {
+				let shake = f32(pick(d, 65)-32)/2048.0
+				var v = _STAND[3*j+k]+shake
+				if k==0 { v += f32(i)/64.0 }
+				if k==1&&(foot==0&&j>=4&&j<=7||foot==1&&j>=9&&j<=12) { v += lift }
+				t.frames.n[at+1+3*j+k] = k==2&&image ? 0.0 : v*size+(k==0 ? x0 : 0.0)
+			}
+			t.frames.n[at+track.SURE+j] = pick(d, 12)==0 ? 0.125 : 0.5+part(d)/2.0
+		}
+	}
+	if hands {
+		for _ in 0..2*frames {
+			let gone = pick(d, 7)==0
+			let flat = pick(d, 9)
+			for p in 0..file.HAND_POINTS {
+				let f = p==0 ? 0 : (p-1)/4
+				let k = p==0 ? 0 : (p-1)%4+1
+				push(t.hands, f32(f-2)/32.0+f32(pick(d, 17))/2048.0)
+				push(t.hands, -f32(k)/16.0-(flat==p ? 0.0 : f32(pick(d, 33))/1024.0))
+				push(t.hands, f32(pick(d, 65)-32)/1024.0)
+			}
+			for _ in 0..file.HAND_POINTS { push(t.hands, gone ? 0.125 : 0.75) }
+		}
+	}
+	return t
+}
+
+fn add_take(d: Dice, t: capture_take.Take) {
+	add(d, t.image ? 1 : 0)
+	add(d, t.hands_image ? 1 : 0)
+	add(d, t.wide)
+	add(d, t.high)
+	add_text(d, t.source)
+	add_all(d, [t.rate])
+	add(d, t.frames.many)
+	for i in 0..t.frames.many {
+		for k in 0..file.FRAME { add(d, gpu.bits(t.frames.n[track.FRAME*i+k])) }
+		for j in 0..track.JOINTS { add(d, t.frames.marks[track.FRAME_BYTES*i+track.MARKS+j]) }
+	}
+	add_all(d, t.hands)
+}
+
+struct Bones {
+	names: [str]
+	parents: [int]
+	rest: [pose.Row]
+	roles: {str: str}
+}
+
+let _ROLES: [str] = ["Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder", "RightUpperArm",
+	"RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes", "RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToes"]
+let _UPS: [int] = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 3, 10, 11, 12, 0, 14, 15, 16, 0, 18, 19, 20]
+let _WAYS: [f32] = [0.0, 0.95, 0.0, 0.0, 0.1, 0.0, 0.0, 0.15, 0.0, 0.0, 0.1, 0.0, 0.0, 0.15, 0.0, 0.0, 0.1, 0.0, 0.05, 0.1, 0.0, 0.12, 0.0, 0.0, 0.05, -0.27, 0.0, 0.02, -0.25, 0.0,
+	-0.05, 0.1, 0.0, -0.12, 0.0, 0.0, -0.05, -0.27, 0.0, -0.02, -0.25, 0.0, 0.1, -0.03, 0.0, 0.0, -0.42, 0.0, 0.0, -0.41, 0.0, 0.0, -0.06, 0.15, -0.1, -0.03, 0.0, 0.0, -0.42, 0.0, 0.0,
+	-0.41, 0.0, 0.0, -0.06, 0.15]
+let _FINGERS: [str] = ["Thumb", "Index", "Middle", "Ring", "Little"]
+
+fn _node(b: Bones, name: str, up: int, x, y, z: f32) -> int {
+	var r = pose.still()
+	r.place = vec3(x, y, z)
+	push(b.names, name)
+	push(b.parents, up)
+	push(b.rest, r)
+	return len(b.names)-1
+}
+
+// `kind`: 0 a good one, 1 with a node above the hips, 2 some roles unknown, 3 a needed one unknown, 4 no width, 5 fingers without names, 6 roles by their ways.
+fn bones(d: Dice, kind: int) -> Bones {
+	let b = Bones { names: [], parents: [], rest: [], roles: {} }
+	let above = kind==1||kind==6
+	if above { let _ = _node(b, "root", -1, 0.25, 0.5, -0.125) }
+	let first = len(b.names)
+	let size = 0.75+part(d)/2.0
+	for r in 0..len(_ROLES) {
+		let wide: f32 = kind==4 ? 0.0 : 1.0
+		let up = _UPS[r]
+		let _ = _node(b, "b_"+_ROLES[r], up<0 ? first-1 : first+up, _WAYS[3*r]*size*wide, _WAYS[3*r+1]*size, _WAYS[3*r+2]*size)
+		b.roles[_ROLES[r]] = "b_"+_ROLES[r]
+	}
+	for side in 0..2 {
+		for f in 0..5 {
+			var up = first+(side==0 ? 9 : 13)
+			for k in 0..3 {
+				if f==4&&k==2 { continue }
+				let name = kind==5 ? "x"+str(side)+str(f)+str(k) : _FINGERS[f]+str(k+1)+(side==0 ? "_L" : "_R")
+				up = _node(b, name, up, f32(f-2)/64.0, -0.03125*f32(k==0 ? 2 : 1), 0.0)
+			}
+		}
+	}
+	for i in 0..len(b.names) {
+		let q = pick(d, 6)
+		if kind!=0&&q<3 { b.rest[i].turn = q==0 ? vec4(0.6, 0.0, 0.0, 0.8) : q==1 ? vec4(0.0, 0.28, 0.0, 0.96) : vec4(0.0, 0.0, -0.6, 0.8) }
+	}
+	if above { b.rest[0].size = vec3(1.25, 1.25, 1.25) }
+	if kind==2 {
+		let gone = ["Spine", "UpperChest", "Neck", "LeftToes", "RightHand"]
+		for name in gone { if pick(d, 2)==0 { b.roles[name] = "" } }
+	}
+	if kind==3 { b.roles["LeftUpperArm"] = "nobody" }
+	if kind==6 { b.roles["Hips"] = "root/b_Hips" }
+	return b
+}
+
+fn _numbers(name: str, v: [long]) -> net.Attribute = net.Attribute { name, kind: net.INTS, f: 0.0, i: 0, s: "", floats: [], ints: v, texts: [], tensor: [] }
+
+fn _number(name: str, v: long) -> net.Attribute = net.Attribute { name, kind: net.AN_INT, f: 0.0, i: v, s: "", floats: [], ints: [], texts: [], tensor: [] }
+
+fn _step(op: str, from: [str], to: str, attributes: [net.Attribute]) -> net.Node = net.Node { name: "", op, domain: "", inputs: from, outputs: [to], attributes }
+
+fn _port(name: str, shape: [long]) -> net.Port = net.Port { name, kind: net.FLOAT, shape, names: [] }
+
+// A network whose point k is where colour k%3 is brightest: columns and rows that are likely, or maps of a quarter of the size.
+fn network(points: int, maps: bool, wide, high: int) -> net.Model {
+	let m = net.empty_model()
+	m.opset = 17
+	push(m.inputs, _port("input", [1, 3, high, wide]))
+	let w: [f32] = []
+	for k in 0..points { for c in 0..3 { push(w, c==k%3 ? 1.0 : 0.0) } }
+	push(m.tensors, net.Tensor { name: "w", kind: net.FLOAT, shape: [points, 3, 1, 1], floats: w, ints: [], place: -1 })
+	push(m.nodes, _step("Conv", ["input", "w"], "feat", []))
+	if maps {
+		push(m.outputs, _port("heatmaps", [1, points, high/4, wide/4]))
+		push(m.nodes, _step("AveragePool", ["feat"], "heatmaps", [_numbers("kernel_shape", [4, 4]), _numbers("strides", [4, 4])]))
+		return m
+	}
+	push(m.outputs, _port("simcc_x", [1, points, wide]))
+	push(m.outputs, _port("simcc_y", [1, points, high]))
+	push(m.nodes, _step("ReduceMax", ["feat"], "simcc_x", [_numbers("axes", [2]), _number("keepdims", 0)]))
+	push(m.nodes, _step("ReduceMax", ["feat"], "simcc_y", [_numbers("axes", [3]), _number("keepdims", 0)]))
+	return m
+}
+
+// A picture with a light spot in each colour, or without any.
+fn view(d: Dice, at: long, turn: int) -> eye.View {
+	let wide = 96
+	let high = 72
+	let x = 20+pick(d, 50)
+	let y = 20+pick(d, 30)
+	let empty = pick(d, 6)==0
+	let far = [pick(d, 17)-8, pick(d, 17)-8, pick(d, 17)-8, pick(d, 17)-8, pick(d, 17)-8, pick(d, 17)-8]
+	let pixels: [u32] = array(wide*high, 0)
+	for i in 0..wide*high {
+		var c: long = 0xff000000
+		for k in 0..3 {
+			let a = i%wide-x-far[2*k]
+			let b = i/wide-y-far[2*k+1]
+			if !empty { c |= long(max(0, 250-2*(a*a+b*b)))<<(8*k) }
+		}
+		pixels[i] = c
+	}
+	return eye.View { p: picture.Picture { pixels, wide, high, turn }, at }
+}
+
+fn add_seen(d: Dice, s: eye.Seen) {
+	add(d, s.person ? 1 : 0)
+	add_all(d, s.points)
+	add_all(d, s.sure)
+	add_all(d, s.part)
+	add_all(d, s.face)
+	for v in s.hands { add(d, gpu.bits(v)) }
+}

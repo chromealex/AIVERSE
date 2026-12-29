@@ -1,3 +1,4 @@
+
 // Small things that the game logic asks of its lists and maps.
 struct Pair[A, B] {
 	a: A
@@ -298,4 +299,15 @@ fn drop_doubles_by[T](a: [T], alike: fn(T, T) -> bool) {
 		n += 1
 	}
 	while len(a)>n { pop(a) }
+}
+
+fn fill_part[T](a: [T], from, to: long, value: T) {
+	for i in int(from)..int(to) { a[i] = value }
+}
+
+fn is_sorted[T](a: [T], less: fn(T, T) -> bool) -> bool {
+	for i in 1..len(a) {
+		if less(a[i], a[i-1]) { return false }
+	}
+	return true
 }

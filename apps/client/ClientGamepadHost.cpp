@@ -6,7 +6,6 @@ extern "C" {
 #include <lauxlib.h>
 #include <lua.h>
 }
-#include "imgui.h"
 #include "engine/view/game/ScriptHud.h"
 
 namespace nemi::client {
@@ -105,16 +104,14 @@ void GameClient::runPadAction(const ClientGamepad::Action& a) {
 
 void GameClient::drawGamepadCursor() {
     if (!gamepad_.active()) return;
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    ImVec2 c(gamepad_.cursorX(), gamepad_.cursorY());
-    dl->AddCircle(c, 14.f, IM_COL32(0, 0, 0, 160), 24, 5.f);
-    dl->AddCircle(c, 14.f, IM_COL32(255, 230, 120, 255), 24, 2.5f);
-    dl->AddCircleFilled(c, 3.f, IM_COL32(255, 230, 120, 255));
+    const float x = gamepad_.cursorX(), y = gamepad_.cursorY();
+    overlay_.circle(x, y, 14.f, rgba(0, 0, 0, 160), 24, 5.f);
+    overlay_.circle(x, y, 14.f, rgba(255, 230, 120, 255), 24, 2.5f);
+    overlay_.disc(x, y, 3.f, rgba(255, 230, 120, 255));
     if (padAiming_) {   // origin -> target arrow while the send modifier is held
-        ImVec2 o(padOriginX_, padOriginY_);
-        dl->AddLine(o, c, IM_COL32(0, 0, 0, 140), 7.f);
-        dl->AddLine(o, c, IM_COL32(255, 230, 120, 230), 3.f);
-        dl->AddCircle(o, 18.f, IM_COL32(255, 230, 120, 230), 24, 2.5f);
+        overlay_.line(padOriginX_, padOriginY_, x, y, rgba(0, 0, 0, 140), 7.f);
+        overlay_.line(padOriginX_, padOriginY_, x, y, rgba(255, 230, 120, 230), 3.f);
+        overlay_.circle(padOriginX_, padOriginY_, 18.f, rgba(255, 230, 120, 230), 24, 2.5f);
     }
 }
 

@@ -1,0 +1,317 @@
+// The capture of motion on the GPU (engine/animation/capture/GpuCapture.h, GpuPoseImage.h), by the kernels motion_capture.fdg and pose_image.fdg of
+// engine/compute/shaders. They give what the processor gives up to small differences of floats: places within 0.1 mm or 0.02 pixels, turns within 0.01 degrees,
+// channels of a face within 0.0001. What goes from frame to frame stays on the processor: jumps and gaps, the live filter, when feet stand, the search for depth.
+// Every call puts its work into the open frame; true: it was taken, not that it is done. After false ask the processor.
+use box_gpu
+use capture_face as face
+use capture_feet as feet
+use capture_file as file
+use capture_picture as picture
+use capture_pose as solver
+use capture_rig
+use capture_track as track
+use capture_trial as trial
+use gpu
+use gpu_kernels
+
+const SMOOTH = 0 // places in `motion`, in this order: smoothPoints, evenBones, pictureScale, solve, fingers, face, smoothFace, keepFeet
+const EVEN = 1
+const SCALE = 2
+const SOLVE = 3
+const FINGERS = 4
+const FACE = 5
+const SMOOTH_FACE = 6
+const FEET = 7
+const MOTION_KERNELS = 8
+
+const CROP = 0 // places in `pictures`: crop, peaks, lines
+const MAPS = 1
+const LINES = 2
+const PICTURE_KERNELS = 3
+
+const MOST_THREADS: long = 4194239 // of one dispatch
+const MOST_NODES = 256 // of a rig
+const FACE_ROWS = 14 // vec4 of a face: the channels, then how sure it is
+
+fn supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, 6, false)
+
+fn pictures_supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, 3, false)
+
+// `source(i)` gives the kernels in the order above. Empty if the device refuses.
+fn make_motion(g: gpu.Gpu, source: fn(int) -> ptr) -> [u32] = supported(g) ? gpu_kernels.make(g, MOTION_KERNELS, "MIMIC capture twins", source) : []
+
+fn make_pictures(g: gpu.Gpu, source: fn(int) -> ptr) -> [u32] = pictures_supported(g) ? gpu_kernels.make(g, PICTURE_KERNELS, "MIMIC pose image twins", source) : []
+
+// ---- what goes to the GPU and comes back. Buffers are never empty.
+
+fn _some(v: [f32], least: int) -> [f32] {
+	while len(v)<least { push(v, 0.0) }
+	return v
+}
+
+// Four numbers for each joint: its place and how sure it is.
+fn track_rows(t: track.Track) -> [f32] {
+	let v: [f32] = []
+	for i in 0..t.many {
+		for j in 0..track.JOINTS {
+			for k in 0..3 { push(v, t.n[track.FRAME*i+track.PLACES+3*j+k]) }
+			push(v, track.sure(t, i, j))
+		}
+	}
+	return _some(v, 4)
+}
+
+fn times(t: track.Track) -> [f32] = _some(map(range(0, t.many), i => track.time(t, i)), 1)
+
+fn take_places(t: track.Track, v: [f32]) {
+	for i in 0..t.many {
+		for j in 0..track.JOINTS {
+			let at = 4*(i*track.JOINTS+j)
+			track.put(t, i, j, vec3(v[at], v[at+1], v[at+2]))
+		}
+	}
+}
+
+fn bone_rows(lengths: [f32]) -> [f32] {
+	let v: [f32] = []
+	for j in 0..track.JOINTS { for x in [lengths[j], f32(track.parent(j)), 0.0, 0.0] { push(v, x) } }
+	return v
+}
+
+struct RigRows {
+	rig: [f32] // 36 rows of four, as `solve` of the shader reads them
+	nodes: [u32] // four for each node: its number and one more than that of its parent, parents first
+	turns: [f32] // eight for each node: its turn at rest relative to the parent, and in the model
+	many: int
+}
+
+fn _put(v: [f32], row: int, x: vec4) { for k in 0..4 { v[4*row+k] = x[k] } }
+
+fn rig_rows(b: capture_rig.Bound) -> RigRows {
+	let s = b.s
+	let many = len(s.parents)
+	let v: [f32] = array(4*36, 0.0)
+	for r in 0..solver.ROLES {
+		let n = s.nodes[r]
+		let place: vec3 = n>=0 ? s.world[n][3].xyz : vec3(0.0)
+		_put(v, r, vec4(place, f32(n)))
+	}
+	_put(v, 22, s.body[0])
+	_put(v, 23, s.body[1])
+	let up = s.parents[s.nodes[solver.HIPS]]
+	if up>=0 {
+		let m = s.world[up]
+		_put(v, 24, vec4(m[3].xyz, 1.0))
+		_put(v, 25, s.turns[up])
+		for k in 0..3 { v[4*26+k] = max(track.size(m[k].xyz), 0.000001) }
+	}
+	for l in 0..4 {
+		for k in 0..4 {
+			v[4*(28+l)+k] = f32(solver.LIMBS[8*l+k])
+			v[4*(32+l)+k] = f32(solver.LIMBS[8*l+4+k])
+		}
+	}
+	let nodes: [u32] = []
+	for n in s.order { for x in [n, s.parents[n]+1, 0, 0] { push(nodes, x) } }
+	let turns: [f32] = array(8*many, 0.0)
+	for n in 0..many {
+		_put(turns, 2*n, s.rest[n].turn)
+		_put(turns, 2*n+1, s.turns[n])
+	}
+	while len(nodes)<4 { push(nodes, 0) }
+	return RigRows { rig: v, nodes, turns: _some(turns, 4), many }
+}
+
+// What the kernel for poses gives as turns for capture_rig.poses_of.
+fn turns_of(v: [f32]) -> [vec4] = map(range(0, len(v)/4), i => vec4(v[4*i], v[4*i+1], v[4*i+2], v[4*i+3]))
+
+// The fingers at rest, 64 rows for each hand.
+fn finger_rows(b: capture_rig.Bound, chains, hands: [int]) -> [f32] {
+	let rows = array(128, vec4(0.0))
+	solver.finger_rows(b.s.parents, b.s.world, hands, chains, rows)
+	let v: [f32] = array(4*128, 0.0)
+	for i in 0..128 { _put(v, i, rows[i]) }
+	return v
+}
+
+// 42 rows for each frame out of hands as in capture_file.fdg; `seen(i, side)` is false for a hand that is not there.
+fn hand_rows(hands: [f32], frames: int, seen: fn(int, int) -> bool) -> [f32] {
+	let v: [f32] = array(max(1, 2*file.HAND*frames), 0.0)
+	for i in 0..frames {
+		for side in 0..2 {
+			if !seen(i, side) { continue }
+			let from = file.HAND*(2*i+side)
+			for k in 0..file.HAND_POINTS {
+				for x in 0..3 { v[from+4*k+x] = hands[from+3*k+x] }
+				v[from+4*k+3] = hands[from+3*file.HAND_POINTS+k]
+			}
+		}
+	}
+	return v
+}
+
+// 68 rows for each frame out of points in threes; 1 at the end of each if there is a face.
+fn face_points(frames: [[f32]]) -> [f32] {
+	let v: [f32] = []
+	for p in frames {
+		let ok = len(p)>=3*face.POINTS
+		for k in 0..face.POINTS {
+			for x in 0..3 { push(v, ok ? p[3*k+x] : 0.0) }
+			push(v, ok ? 1.0 : 0.0)
+		}
+	}
+	return _some(v, 4)
+}
+
+fn face_rows(frames: [f32]) -> [f32] {
+	let many = len(frames)/face.FRAME
+	let v: [f32] = array(4*max(1, many*FACE_ROWS), 0.0)
+	for i in 0..many { for c in 0..face.CHANNELS+1 { v[4*FACE_ROWS*i+c] = frames[face.FRAME*i+1+c] } }
+	return v
+}
+
+fn take_face(frames, v: [f32]) {
+	for i in 0..len(frames)/face.FRAME { for c in 0..face.CHANNELS+1 { frames[face.FRAME*i+1+c] = v[4*FACE_ROWS*i+c] } }
+}
+
+// Where each foot is held, two rows for each frame.
+fn feet_rows(t: track.Track, left, right: [u8], ease: f32) -> [f32] {
+	let v: [f32] = array(4*max(1, 2*t.many), 0.0)
+	feet.holds(t, 0, left, ease, 0, 8, v)
+	feet.holds(t, 1, right, ease, 4, 8, v)
+	return v
+}
+
+// ---- the work
+
+fn _apart(buffers: [int]) -> bool {
+	for i in 0..len(buffers) { for j in 0..i { if buffers[i]==buffers[j] { return false } } }
+	return true
+}
+
+fn _run(g: gpu.Gpu, kernels: [u32], kernel: int, buffers: [int], threads: long, words: [u32], first: int) -> bool {
+	if len(kernels)==0||gpu.frame(g)==0||!_apart(buffers) { return false }
+	var at: long = 0
+	while at<threads {
+		let count = min(MOST_THREADS, threads-at)
+		words[first] = at
+		words[first+1] = count
+		if !gpu.run(g, int(kernels[kernel]), buffers, words, count, 1) { return false }
+		at += count
+	}
+	return true
+}
+
+fn _motion(g: gpu.Gpu, kernels: [u32], kernel: int, buffers: [int], threads: long, many, way: int, numbers: [f32]) -> bool {
+	let words: [u32] = [0, 0, many, way]
+	for k in 0..8 { push(words, gpu.bits(k<len(numbers) ? numbers[k] : 0.0)) }
+	return _run(g, kernels, kernel, buffers, threads, words, 0)
+}
+
+// Smooths the points that are there. `rows` and `at` from track_rows and times, `to` as large as `rows`.
+fn smooth(g: gpu.Gpu, kernels: [u32], rows, at, to, frames: int, half, least: f32) -> bool {
+	return frames>0&&half>0.0&&_motion(g, kernels, SMOOTH, [rows, at, to], long(frames)*track.JOINTS, frames, 0, [half, least])
+}
+
+fn even(g: gpu.Gpu, kernels: [u32], rows, bones, to, frames: int, least: f32) -> bool {
+	return frames>0&&_motion(g, kernels, EVEN, [rows, bones, to], frames, frames, 0, [0.0, least])
+}
+
+// Pixels for a metre of each frame, one number for each.
+fn scale(g: gpu.Gpu, kernels: [u32], rows, bones, to, frames: int, least, slack: f32) -> bool {
+	return frames>0&&_motion(g, kernels, SCALE, [rows, bones, to], frames, frames, 0, [0.0, least, slack])
+}
+
+// `buffers`: rows of the track, of the rig, its nodes, its turns, a row for each node and frame that the fingers need, and what comes out: for each frame one row
+// more than there are nodes.
+fn solve(g: gpu.Gpu, kernels: [u32], buffers: [int], frames, nodes: int, size: f32, origin: vec3, s: capture_rig.Settings) -> bool {
+	if frames<=0||nodes<=0||nodes>MOST_NODES { return false }
+	let way = s.travel==capture_rig.Travel.Full ? 0 : s.travel==capture_rig.Travel.InPlace ? 1 : 2
+	return _motion(g, kernels, SOLVE, buffers, frames, nodes, way, [size, s.least, 0.0, 0.0, origin.x, origin.y, origin.z])
+}
+
+// After `solve` with its last two buffers. `buffers`: hands, fingers at rest, these two.
+fn fingers(g: gpu.Gpu, kernels: [u32], buffers: [int], frames, nodes: int, least: f32) -> bool {
+	return frames>0&&nodes>0&&nodes<=MOST_NODES&&_motion(g, kernels, FINGERS, buffers, 2*long(frames), nodes, 0, [0.0, least])
+}
+
+// `still`: how the face looks when it does nothing, from capture_face.calibrate.
+fn channels(g: gpu.Gpu, kernels: [u32], points, to, frames: int, still: [f32]) -> bool {
+	return frames>0&&_motion(g, kernels, FACE, [points, to], frames, frames, 0, still)
+}
+
+fn smooth_face(g: gpu.Gpu, kernels: [u32], rows, at, to, frames: int, half: f32) -> bool {
+	return frames>0&&half>0.0&&_motion(g, kernels, SMOOTH_FACE, [rows, at, to], 13*long(frames), frames, 0, [half])
+}
+
+// Holds the feet, in `rows` itself. `held` from feet_rows.
+fn hold(g: gpu.Gpu, kernels: [u32], rows, held, frames: int, r: feet.FeetRules) -> bool {
+	return frames>0&&_motion(g, kernels, FEET, [rows, held], 2*long(frames), frames, 0, [0.0, r.least, r.ankle])
+}
+
+fn _pictures(g: gpu.Gpu, kernels: [u32], kernel: int, buffers: [int], threads: long, about: [int], numbers: [f32]) -> bool {
+	let words: [u32] = []
+	for x in about { push(words, x) }
+	while len(words)<8 { push(words, 0) }
+	for k in 0..12 { push(words, gpu.bits(k<len(numbers) ? numbers[k] : 0.0)) }
+	return _run(g, kernels, kernel, buffers, threads, words, 6)
+}
+
+// `pixels`: a word for each stored one; `to`: 3 numbers for each pixel of the network, a colour after the other.
+fn crop(g: gpu.Gpu, kernels: [u32], pixels, to, wide, high, turn: int, part: [f32], n: picture.Net) -> bool {
+	if wide<=0||high<=0||n.wide<=0||n.high<=0||part[2]<=0.0||part[3]<=0.0 { return false }
+	let m = n.mean
+	let s = n.spread
+	return _pictures(g, kernels, CROP, [pixels, to], long(n.wide)*long(n.high), [n.wide, n.high, wide, high, turn, n.blue_first ? 1 : 0], [part[0], part[1], part[2], part[3], m[0], m[1], m[2], 0.0,
+		s[0], s[1], s[2], 1.0])
+}
+
+// `to`: four numbers for each point, a place in the pixels of the network and how sure it is.
+fn from_maps(g: gpu.Gpu, kernels: [u32], maps, to, many, high, wide: int, n: picture.Net) -> bool {
+	return many>0&&high>0&&wide>0&&_pictures(g, kernels, MAPS, [maps, to], many, [many, high, wide], [f32(n.wide), f32(n.high)])
+}
+
+fn from_lines(g: gpu.Gpu, kernels: [u32], columns, rows, to, many, wide, high: int, ratio: f32) -> bool {
+	return many>0&&wide>0&&high>0&&ratio>0.0&&_pictures(g, kernels, LINES, [columns, rows, to], many, [many, wide, high], [0.0, 0.0, ratio])
+}
+
+// ---- tests
+
+test "rows, the same as before" {
+	let d = trial.dice(4)
+	for k in 0..14 {
+		let b = trial.bones(d, [0, 1, 2, 5, 6][k%5])
+		let r = capture_rig.rig(b.names, b.parents, b.rest)
+		let bound = capture_rig.bind(r, b.roles)
+		let t = trial.take(d, false, k==5 ? 0 : 9, true)
+		let rows = track_rows(t.frames)
+		trial.add_all(d, rows)
+		trial.add_all(d, times(t.frames))
+		if t.frames.many>0 {
+			for i in 0..len(rows) { rows[i] += 1.0 }
+			take_places(t.frames, rows)
+			trial.add_take(d, t)
+		}
+		trial.add_all(d, bone_rows(map(range(0, track.JOINTS), j => f32(j)/8.0)))
+		let g = rig_rows(bound)
+		trial.add_all(d, g.rig)
+		trial.add_all(d, g.turns)
+		for x in g.nodes { trial.add(d, x) }
+		let hands = [bound.s.nodes[solver.LEFT_HAND], bound.s.nodes[solver.RIGHT_HAND]]
+		trial.add_all(d, finger_rows(bound, capture_rig.finger_chains(r, hands[0], hands[1]), hands))
+		if t.frames.many>0 { trial.add_all(d, hand_rows(t.hands, t.frames.many, (i, side) => (i+side)%3!=0)) }
+		let left: [u8] = map(range(0, t.frames.many), i => trial.pick(d, 3)>0 ? 1 : 0)
+		let right: [u8] = map(range(0, t.frames.many), i => trial.pick(d, 3)>0 ? 1 : 0)
+		trial.add_all(d, feet_rows(t.frames, left, right, 0.08))
+		let faces: [[f32]] = []
+		for i in 0..k%4 { push(faces, i==1 ? [] : map(range(0, 204), x => trial.part(d))) }
+		trial.add_all(d, face_points(faces))
+		let f: [f32] = map(range(0, 54*(k%3)), x => trial.part(d))
+		let v = face_rows(f)
+		trial.add_all(d, v)
+		for i in 0..len(v) { v[i] += 0.5 }
+		take_face(f, v)
+		trial.add_all(d, f)
+	}
+	assert $"{d.sum}"=="7872605361606937892"
+}

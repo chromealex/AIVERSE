@@ -1,8 +1,10 @@
+use game/archive
 use game/clones
 use game/colliders
 use game/combat
 use game/command
 use game/components
+use game/digest
 use game/direct_control
 use game/direct_control_input
 use game/game
@@ -12,12 +14,14 @@ use game/helpers
 use game/hero_input
 use game/map_grid
 use game/num
+use game/outside
 use game/pairs
 use game/pools
 use game/race_course
 use game/race_session
 use game/sides
 use game/swept_shapes
+use game/through
 use game/traffic
 use game/units
 use game/vec
@@ -732,7 +736,7 @@ fn dr_collide(g: game.Game, car: pools.Entity, pos: [vec.V3], impacts: fn(vehicl
 	}
 	// other bodies
 	let near: [Near] = []
-	map_grid.query60(g, gs.hash_, pos[0], vt.length+num.of(2), p1 => _step(g, car, c, half, r, t, pos, near, p1))
+	map_grid.query(g, gs.hash_, pos[0], vt.length+num.of(2), p1 => _step(g, car, c, half, r, t, pos, near, p1))
 	// too far to touch whatever the headings (no square root; a city block has dozens of bodies in the query)
 	// (a little over: the exact test follows)
 	pairs.sort_with(near, (a, b) => a.e.index<b.e.index)
@@ -810,7 +814,7 @@ fn dr_collide(g: game.Game, car: pools.Entity, pos: [vec.V3], impacts: fn(vehicl
 	}
 	// static colliders (Colliders.h): solid like the bodies above that never move (bollards, benches, beds)
 	if !colliders.static_colliders_empty(gs.colliders)&&c.deck<0 {
-		colliders.query5(gs.colliders, vec.ground(pos[0]), half+r, game_data.LAYER_GROUND, (p1, p2) => _step_dr_collide(g, offs, pos, f, r, out, c, t, p1, p2))
+		colliders.query(gs.colliders, vec.ground(pos[0]), half+r, game_data.LAYER_GROUND, (p1, p2) => _step_dr_collide(g, offs, pos, f, r, out, c, t, p1, p2))
 	}
 	let hit = out.hit
 	impacts(out)
@@ -1043,4 +1047,79 @@ fn active(g: game.Game, ctx: Tick, e: pools.Entity, unused: vehicles.VehicleDriv
 	}
 	let u = pools.row(g.unit, e)
 	return g.unit.data[u].hp>num.zero()&&(g.unit.data[u].flags&components.UNIT_IN_CARGO)==0
+}
+
+fn new_driving_deck() -> DrivingDeck {
+	return DrivingDeck {
+		id: "",
+		width: num.of(2),
+		pts: [],
+		at: []
+	}
+}
+
+fn driving_deck_with(id: str, pts: [vec.V3], at: [num.Num]) -> DrivingDeck {
+	let it = new_driving_deck()
+	it.id = id
+	it.pts = pts
+	it.at = at
+	return it
+}
+
+// The vehicles themselves are unit pools (VehicleDrive, VehicleOccupant: Save.cpp); here the decks and the race.
+fn io_driving(g: game.Game, a: archive.Archive) {
+	let t = driving_data_of(g)
+	if !t.rules.enabled {
+		return
+	}
+	let decks = decks_of(g)
+	var nd: long = len(decks)
+	nd = archive.half(a, nd)
+	if !a.writing {
+		if nd>100000 {
+			archive.fail(a)
+			return
+		}
+		pairs.assign_with(decks, int(nd), () => driving_deck_with("", [], []))
+	}
+	for d in decks {
+		d.id = archive.text(a, d.id)
+		d.width = archive.number(a, d.width)
+		through.through_list_v3(a, d.pts)
+		through.through_list_num(a, d.at)
+	}
+	if !a.writing {
+		for e in vehicles.vehicle_entities(g) {
+			let c = pairs.the(vehicles.drive_of(g, e))
+			if !outside.vehicles_valid(c)||c.deck>=int(nd)||!pools.has(g.unit, e)||vehicle_rules.type_(t.rules, c.type_)==none {
+				archive.fail(a)
+				return
+			}
+		}
+	}
+	if t.race!=none {
+		// maps with a race only: layout unchanged otherwise
+		let rs = vehicle_race.vehicle_race_state(g)
+		var one_of: vehicle_race.RaceState = vehicle_race.new_race_state()
+		if rs!=none {
+			one_of = pairs.the(rs)
+		} else {
+			g.race_state = vehicle_race.new_race_state()
+			one_of = pairs.the(g.race_state)
+		}
+		through.through_race_state_of_map(a, one_of)
+	}
+}
+
+fn hash_driving(g: game.Game, h: digest.Hasher) {
+	let t = driving_data_of(g)
+	if !t.rules.enabled {
+		return
+	}
+	let d = driving_decks(g)
+	outside.vehicles_hash_vehicles(g, h, d!=none&&len(pairs.the(d))>0)
+	if t.race!=none {
+		vehicle_race.vehicle_race_hash(g, pairs.the(t.race), h)
+	}
+	// maps with a race only
 }

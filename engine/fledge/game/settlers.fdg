@@ -1,6 +1,7 @@
 use game/clones
 use game/command
 use game/components
+use game/digest
 use game/events
 use game/game
 use game/game_core
@@ -369,7 +370,7 @@ fn apply_settlers_command(g: game.Game, cmd: command.Command) {
 		for c in road_comps_of(g, gs, s) {
 			push(target_comps, c)
 		}
-		for_ring2(g, pools.row(g.footprint, s), (p1, p2) => _step_apply_settlers_command(g, g_, target_cell, p1, p2))
+		for_ring(g, pools.row(g.footprint, s), (p1, p2) => _step_apply_settlers_command(g, g_, target_cell, p1, p2))
 	}
 	for i in 0..len(g_.flags) {
 		if game_state.settler_roads(g).road_comp[i]>=0&&!(pairs.place(target_comps, game_state.settler_roads(g).road_comp[i])==len(target_comps)) {
@@ -388,7 +389,7 @@ fn apply_settlers_command(g: game.Game, cmd: command.Command) {
 		// multi-source BFS from the ring of the structure to the nearest target cell
 		let parent = array(len(g_.flags), -2)
 		let q: [int] = []
-		for_ring3(g, f, (p1, p2) => _step_apply_settlers_command2(g, g_, parent, q, p1, p2))
+		for_ring(g, f, (p1, p2) => _step_apply_settlers_command2(g, g_, parent, q, p1, p2))
 		var hit = -1
 		var qi = 0
 		while qi<len(q)&&hit<0 {
@@ -441,24 +442,6 @@ fn apply_settlers_command(g: game.Game, cmd: command.Command) {
 					}
 				}
 			}
-		}
-	}
-}
-
-// Cells around (and under) a structure footprint.
-fn for_ring3(g: game.Game, f: int, fn_: fn(int, int)) {
-	for y in g.footprint.data[f].y-1..g.footprint.data[f].y+g.footprint.data[f].h+1 {
-		for x in g.footprint.data[f].x-1..g.footprint.data[f].x+g.footprint.data[f].w+1 {
-			fn_(x, y)
-		}
-	}
-}
-
-// Cells around (and under) a structure footprint.
-fn for_ring2(g: game.Game, f: int, fn_: fn(int, int)) {
-	for y in g.footprint.data[f].y-1..g.footprint.data[f].y+g.footprint.data[f].h+1 {
-		for x in g.footprint.data[f].x-1..g.footprint.data[f].x+g.footprint.data[f].w+1 {
-			fn_(x, y)
 		}
 	}
 }
@@ -848,4 +831,37 @@ fn road_connected(g: game.Game, a: pools.Entity, b: pools.Entity) -> bool {
 
 fn is_good(g: game.Game, res: int) -> bool {
 	return pairs.the(g.core.rules).building_storage&&res<len(pairs.the(g.core.rules).resources)&&pairs.the(g.core.rules).resources[res].kind==game_data.ResourceKind.Stock&&!pairs.the(g.core.rules).resources[res].global
+}
+
+fn hash_settlers(g: game.Game, h: digest.Hasher) {
+	let gs = game_core.state(g)
+	for i in 0..len(g.inventory.owner) {
+		if i>=len(g.inventory.owner) { break }
+		let e = g.inventory.owner[i]
+		let inv = pools.at(g.inventory, i)
+		digest.entity(h, e)
+		for x in inv.have {
+			digest.number(h, x)
+		}
+	}
+	for i in 0..len(g.workshop.owner) {
+		if i>=len(g.workshop.owner) { break }
+		let e = g.workshop.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.workshop.data[i].progress)
+		digest.narrow(h, g.workshop.data[i].running ? 1 : 0)
+	}
+	for i in 0..len(g.carrier.owner) {
+		if i>=len(g.carrier.owner) { break }
+		let e = g.carrier.owner[i]
+		digest.entity(h, e)
+		digest.entity(h, g.carrier.data[i].from)
+		digest.entity(h, g.carrier.data[i].to)
+		digest.signed_narrow(h, g.carrier.data[i].res)
+		digest.number(h, g.carrier.data[i].amount)
+		digest.number(h, g.carrier.data[i].loaded)
+	}
+	for f in gs.grid.flags {
+		digest.narrow(h, f)
+	}
 }

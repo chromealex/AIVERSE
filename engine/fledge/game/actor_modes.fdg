@@ -1,0 +1,420 @@
+// How people move with the rules "locomotion" (engine/actor/ActorMotor.cpp, engine/world/LocomotionMap.cpp): dashes, ledges, ropes, gliding, water.
+// locomotion.fdg decides the speed, body_walk.fdg moves the body, here is what a body keeps between ticks and what the map says about ledges and water.
+use archive
+use body_walk as body
+use game/actor_host as host
+use game/actor_people
+use game/actor_play
+use game/actor_rules
+use game/fnv_sum
+use game/num
+use game/vec
+use game_rows as doc
+use gameplay_settings
+use locomotion as loco
+use match_people as m
+use rules_doc as rules
+use water
+use water_files
+use world_solids
+
+struct Ways { // what one person keeps
+	speed: [num.Num]
+	n: [num.Num]
+	m: loco.Body
+	tied, ground: vec.V3 // the end of the rope, the ground under the feet
+	keys: long
+	life: long
+	on_rope, ceiling: bool
+}
+
+struct Water {
+	top, bottom: num.Num
+	form: int
+	middle: vec.V3
+	priority: long
+	half: [num.Num] // of a box; then the radius of a disc
+	nodes, grade: [num.Num]
+}
+
+struct Modes {
+	ground: [num.Num] // settings, where locomotion.fdg has them
+	n: [num.Num]
+	w: loco.Rules
+	on_map: bool // the map has ledges or water
+	ledges: {long: bool}
+	waters: [Water]
+	who: [Ways]
+}
+
+// ---- settings: thousandths, ticks and switches of the section "locomotion" of the settings of the mechanics ----
+
+fn _lengths() -> [str] = [
+	"maxSlopeMilliDegrees", "slideAccelerationMilli", "slideSpeedMilli", "ledgeMinHeightMilli", "ledgeMaxHeightMilli", "ledgeShimmySpeedMilli",
+	"ledgeClimbDepthMilli", "ladderSpeedMilli", "ladderExitRiseMilli", "ladderExitDepthMilli", "ladderJumpPushMilli", "swimExitDepthMilli",
+	"swimEnterDepthMilli", "swimFloatDepthMilli", "swimDiveDepthMilli", "swimSpeedMilli", "swimVerticalSpeedMilli", "swimAccelerationMilli",
+	"buoyancyMilli", "waterJumpSpeedMilli", "climbSpeedMilli", "wallJumpPushMilli", "mantleMinHeightMilli", "vaultMaxHeightMilli", "mantleMaxHeightMilli",
+	"vaultMinSpeedMilli", "dashSpeedMilli", "dashEndSpeedMilli", "wallSlideSpeedMilli", "wallRunSpeedMilli", "wallRunMinSpeedMilli",
+	"wallRunGravityScaleMilli", "grappleMaxLengthMilli", "grappleSpeedMilli", "grappleArriveMilli", "grappleReelSpeedMilli", "glideFallSpeedMilli",
+	"glideForwardSpeedMilli"
+]
+
+fn _times() -> [str] = [
+	"ledgeClimbTicks", "ledgeRegrabTicks", "ladderExitTicks", "vaultTicks", "mantleTicks", "dashTicks", "dashCooldownTicks", "airDashes", "wallRunTicks",
+	"wallRunCooldownTicks", "grappleTicks", "oneWayDropTicks", "wallReattachTicks"
+]
+
+fn _switches() -> [str] = [
+	"autoLedgeGrab", "climbEnabled", "dashEnabled", "wallSlideEnabled", "wallRunEnabled", "grappleEnabled", "grappleSwing", "glideEnabled"
+]
+
+fn _strength() -> [str] = [
+	"climbStamina", "climbStaminaDrain", "climbStaminaRegen"
+]
+
+fn _of(row: [long], names: [str]) -> [long] = map(names, name => row[gameplay_settings.place("locomotion", name)])
+
+fn _settings(text: str) -> Modes! {
+	let row: [long] = array(gameplay_settings.how_many(), 0)
+	let wrong = gameplay_settings.read("{\"schemaVersion\":1,\"locomotion\":"+text+"}", row)
+	if len(wrong)>0 { fail("rules."+wrong[0]) }
+	let ground = map(_of(row, ["groundSpeedMilli", "airSpeedMilli", "accelerationMilli", "brakingMilli", "gravityMilli", "jumpSpeedMilli"]), x => num.ratio(x, 1000))
+	let n = map(_of(row, _lengths()), x => num.ratio(x, 1000))
+	n[0] = num.ratio(_of(row, _lengths()[0..1])[0], 360000)
+	let mt: [u32] = map(_of(row, ["coyoteTicks", "bufferTicks", "maxJumps"]), x => u32(x))
+	let t: [u32] = map(_of(row, _times()), x => u32(x))
+	let f: [u8] = map(_of(row, _switches()), x => int(x))
+	let w = loco.Rules { mt, t, f, l: _of(row, _strength()) }
+	let bad = loco.wrong(ground, n, w)
+	if bad!="" { fail("rules."+bad) }
+	return Modes { ground, n, w, on_map: false, ledges: {}, waters: [], who: [] }
+}
+
+fn new_ways() -> Ways {
+	let mt: [u32] = array(4, 0)
+	let t: [u32] = array(13, 0)
+	let mf: [u8] = array(3, 0)
+	let f: [u8] = array(7, 0)
+	return Ways {
+		speed: array(3, num.zero()), n: array(10, num.zero()), m: loco.Body { mt, t, mf, f, l: array(2, long(0)) }, tied: vec.new_v3(), ground: host.up(num.of(1)), keys: 0,
+		life: 0, on_rope: false, ceiling: false
+	}
+}
+
+fn begin(h: host.Host, b: rules.Book[num.Num]) -> ! {
+	h.modes = none
+	if h.rules.locomotion=="" { return }
+	let s = _settings(h.rules.locomotion)?
+	_ledges(h, s, b)?
+	_waters(s, b)?
+	s.on_map = len(s.waters)>0||len(keys(s.ledges))>0
+	for k in 1..h.people.count+1 {
+		let w = new_ways()
+		w.life = actor_people.life(h.people, k)
+		push(s.who, w)
+	}
+	h.modes = s
+}
+
+// ---- ledges and water of the map ----
+
+fn _ledges(h: host.Host, s: Modes, b: rules.Book[num.Num]) -> ! {
+	for box in rules.items(b, rules.at(b, doc.At { row: 0 }, "colliders")) {
+		let is = rules.at(b, box, "ledge")
+		if is.row<0 { continue }
+		if !rules.is_truth(b, is) { fail("collider.ledge: expected boolean") }
+		if !rules.as_flag(b, is, false) { continue }
+		let id = rules.whole(b, box, "id", 0)?
+		if rules.has(b, box, "yaw")||world_solids.row(h.solids, id)<0 { fail("collider.ledge: expected an axis-aligned static box") }
+		s.ledges[id] = true
+	}
+}
+
+struct _Row {
+	all: [f64]
+	at: int
+}
+
+fn _next(r: _Row) -> f64 {
+	r.at += 1
+	return r.all[r.at-1]
+}
+
+fn _real(r: _Row) -> num.Num {
+	let x = _next(r)
+	return x!=x ? num.zero() : num.from_float(x)
+}
+
+fn _reals(r: _Row, n: int) -> [num.Num] = map(range(0, n), _ => _real(r))
+
+fn _waters(s: Modes, b: rules.Book[num.Num]) -> ! {
+	let top = doc.At { row: 0 }
+	let roots = [rules.at(b, top, "nereidWater").row]
+	for x in rules.items(b, rules.at(b, top, "entities")) {
+		let parts = rules.at(b, x, "components")
+		let water_ = rules.at(b, parts, "NereidWater")
+		if water_.row>=0 { for v in [rules.at(b, parts, "Transform").row, rules.at(b, x, "pos").row, water_.row] { push(roots, v) } }
+	}
+	let from = water_files.reader(b.doc, num.one())
+	water_files.waters(from, roots, false)?
+	if len(from.out)==0 { return }
+	let r = _Row { all: from.out, at: 0 }
+	for _ in 0..int(_next(r)) {
+		r.at += 2 // its id and its kind
+		let form = int(_next(r))
+		let on = _next(r)!=0.0
+		let high = _real(r)
+		let low = _real(r)
+		let middle = _reals(r, 3)
+		r.at += 3 // the current
+		let first = _next(r)
+		let priority: long = first!=first ? 0 : long(first)
+		let half = _reals(r, 3)
+		let nodes = _reals(r, 3*int(_next(r)))
+		if _next(r)!=0.0 {
+			r.at += 2
+			r.at = r.at+1+3*int(r.all[r.at])
+		}
+		r.at = r.at+1+5*max(0, int(r.all[r.at]))
+		var grade: [num.Num] = []
+		if _next(r)!=0.0 {
+			grade = _reals(r, 6)
+			r.at += 1
+		}
+		if on { push(s.waters, Water { top: high, bottom: low, form, middle: actor_people.three(middle, 0), priority, half, nodes, grade }) }
+	}
+}
+
+fn _covers(w: Water, p: vec.V3) -> bool {
+	if w.form<0 { return water.covers(w.nodes, w.form==water_files.RIVER, p.x, p.z) }
+	let x = p.x-w.middle.x
+	let z = p.z-w.middle.z
+	if w.form==water_files.BOX { return num.size(x)<=w.half[0]&&num.size(z)<=w.half[1] }
+	return w.form==water_files.INFINITE||x*x+z*z<=w.half[2]*w.half[2]
+}
+
+// How deep the feet are in the water with the highest priority, then with the highest surface.
+fn _depth(s: Modes, p: vec.V3) -> num.Num {
+	var found = false
+	var priority: long = 0
+	var top = num.zero()
+	var bottom = num.zero()
+	for w in s.waters {
+		if !_covers(w, p) { continue }
+		let level = [w.top, w.bottom]
+		if len(w.grade)>0 { water.slope(w.grade, w.nodes, w.form==water_files.RIVER, false, p.x, p.z, level, array(3, num.zero())) }
+		if found&&(w.priority<priority||w.priority==priority&&level[0]<=top) { continue }
+		found = true
+		priority = w.priority
+		top = level[0]
+		bottom = level[1]
+	}
+	if !found||p.y>=top||p.y<bottom { return num.zero() }
+	return num.least(top-p.y, num.of(10000))
+}
+
+// The nearest ledge at the height of the hands: its side and how high it is over the feet into what the body meets. A nearer wall hides it.
+fn _ledge(h: host.Host, s: Modes, p: vec.V3, g: [num.Num]) -> bool {
+	let one = num.of(1)
+	let zero = num.zero()
+	let from = p+host.up(s.n[loco.LEDGE_LOW])
+	let reach = h.rules.motor.radius+num.ratio(1, 10)
+	var part = zero
+	var id: long = -1
+	for way in [host.v3(one, zero, zero), host.v3(-one, zero, zero), host.v3(zero, zero, one), host.v3(zero, zero, -one)] {
+		if let hit = host.cast(h, from, way*reach, vec.new_v3()) {
+			let side = host.of_three(hit.normal)
+			if !has(s.ledges, hit.id)||vec.dot(side, way)!=-one { continue }
+			let rise = h.solids.sides[6*world_solids.row(h.solids, hit.id)+4]-p.y
+			if rise<s.n[loco.LEDGE_LOW]||rise>s.n[loco.LEDGE_HIGH]||id>=0&&(hit.part>part||hit.part==part&&hit.id>=id) { continue }
+			part = hit.part
+			id = hit.id
+			actor_people.put(g, loco.LEDGE_NORMAL, side)
+			g[loco.LEDGE_HEIGHT] = rise
+		}
+	}
+	return id>=0
+}
+
+// ---- a tick ----
+
+const _JUMP = 2
+const _DASH = 8192
+const _GLIDE = 32768
+
+struct _Walk {
+	h: host.Host
+	s: Modes
+	w: Ways
+	n: [num.Num]
+	keys, before, action: int
+	grounded: bool
+	hit: [long]
+}
+
+// The speed by the rules of the modes, out of what the body wants and touches. No if they refuse: then it stands still.
+fn _policy(t: _Walk, marks: int) -> bool {
+	let n = t.n
+	let w = t.w
+	let s = t.s
+	let zero = num.zero()
+	let ground = s.ground[..]
+	ground[loco.GROUND_SPEED] = num.least(n[body.GOES], num.of(100))
+	ground[loco.AIR_SPEED] = ground[loco.GROUND_SPEED]
+	ground[loco.JUMP] = n[body.JUMP]
+	ground[loco.GRAVITY] = n[body.GRAVITY]
+	let mode = w.m.f[loco.MODE]
+	let crouches = marks&body.CROUCHED!=0
+	let p = [n[body.WISH], n[body.WISH+1], zero, n[body.FACING], n[body.FACING+1]]
+	let g = array(25, zero)
+	actor_people.put(g, loco.GROUND_NORMAL, t.grounded ? w.ground : host.up(num.of(1)))
+	var flags: int = loco.RUNNABLE
+	var jumps = t.keys&_JUMP!=0&&!crouches&&marks&body.PRONE==0
+	if t.keys&_DASH!=0&&t.before&_DASH==0 { flags |= loco.DASH_PRESSED }
+	if t.keys&_GLIDE!=0 { flags |= loco.JUMP_HELD }
+	if t.grounded { flags |= loco.ON_GROUND }
+	if w.ceiling { flags |= loco.CEILING }
+	if s.on_map {
+		let feet = actor_people.pos(t.h.people, int(t.hit[1]))
+		g[loco.WATER] = _depth(s, feet)
+		let ledge = !t.grounded&&len(keys(s.ledges))>0&&_ledge(t.h, s, feet, g)
+		if ledge&&(!crouches||mode==loco.LEDGE) {
+			flags |= loco.AT_LEDGE
+			if t.action==m.INTERACT { flags |= loco.GRAB }
+			if crouches { flags |= loco.DROP }
+			// Room for the rounding on the way up before the body goes forward.
+			if mode==loco.LEDGE { g[loco.LEDGE_HEIGHT] = g[loco.LEDGE_HEIGHT]+num.ratio(1, 1000) }
+		}
+		if g[loco.WATER]>zero {
+			p[loco.VERTICAL] = num.of(crouches ? -1 : t.keys&_JUMP!=0 ? 1 : 0)
+			if mode==loco.SWIM&&t.before&_JUMP!=0 { jumps = false }
+		}
+	}
+	if jumps { flags |= loco.JUMP_PRESSED }
+	var wall: long = 0
+	if marks&body.AT_WALL!=0 {
+		flags |= loco.AT_WALL
+		wall = t.hit[0]
+		for i in 0..3 { g[loco.CONTACT_NORMAL+i] = n[body.WALL+i] }
+	}
+	if marks&body.ROPE_THERE!=0 {
+		flags |= loco.ANCHORED
+		for i in 0..3 { g[loco.ANCHOR+i] = n[body.TO_TIED+i] }
+	}
+	if marks&body.ROPE_THROWN!=0 { flags |= loco.ROPE_PRESSED }
+	if marks&body.ROPE_LEFT!=0 { flags |= loco.ROPE_FREED }
+	let speed = w.speed[..]
+	let numbers = w.n[..]
+	let next = loco.Body { mt: w.m.mt[..], t: w.m.t[..], mf: w.m.mf[..], f: w.m.f[..], l: w.m.l[..] }
+	let tick: long = w.m.f[loco.BEGUN]!=0 ? long(w.m.t[loco.LAST])+1 : 1
+	if loco.step(ground, s.n, s.w, speed, numbers, next, p, g, flags, wall, tick, n[body.DT], 0)<0 { return false }
+	w.speed = speed
+	w.n = numbers
+	w.m = next
+	w.on_rope = next.f[loco.MODE]==loco.GRAPPLE
+	if !w.on_rope { actor_people.put(n, body.TIED, vec.new_v3()) }
+	actor_people.put(n, body.VELOCITY, actor_people.three(speed, 0))
+	return true
+}
+
+// The body of person k, who can move. A new life begins anew.
+fn walk(h: host.Host, s: Modes, k, ahead, aside, keys, action: int) {
+	let p = h.people
+	if s.who[k-1].life!=actor_people.life(p, k) {
+		s.who[k-1] = new_ways()
+		s.who[k-1].life = actor_people.life(p, k)
+	}
+	let w = s.who[k-1]
+	let before = int(w.keys)
+	w.keys = long(keys)
+	let n = actor_play.walk_numbers(h, k, body.WITH_MODES)
+	actor_people.put(n, body.VELOCITY, actor_people.three(w.speed, 0))
+	actor_people.put(n, body.GROUND, w.ground)
+	actor_people.put(n, body.TIED, w.tied)
+	n[body.ROPE] = s.n[loco.ROPE_LONGEST]
+	let marks = actor_play.walk_marks(p, k)|(w.ceiling ? body.CEILING : 0)|(w.on_rope&&w.m.f[loco.MODE]==loco.GRAPPLE ? body.ON_ROPE : 0)|
+		(s.w.f[loco.CAN_GRAPPLE]!=0 ? body.MAY_ROPE : 0)
+	let t = _Walk { h, s, w, n, keys, before, action, grounded: marks&body.GROUNDED!=0, hit: [0, long(k)] }
+	let left = body.walk_by(n, marks, ahead, aside, keys, before, (kind, more) => kind==body.POLICY ? _policy(t, more) : actor_play.walk_asks(h, n, kind, t.hit))
+	actor_play.walked(p, k, n, left)
+	w.tied = actor_people.three(n, body.TIED)
+	w.ground = actor_people.three(n, body.GROUND)
+	w.ceiling = left&body.CEILING!=0
+}
+
+// ---- checksum ----
+
+fn sum_up(s: fnv_sum.Sum, w: Ways) {
+	let b = w.m
+	fnv_sum.place(s, actor_people.three(w.speed, 0))
+	for v in b.mt { fnv_sum.four(s, v) }
+	for i in 0..5 { fnv_sum.four(s, b.t[i]) }
+	var marks: long = 0
+	let all = [
+		b.mf[loco.M_BEGUN], b.mf[loco.M_HAS_GROUND], b.mf[loco.M_BUFFERED], b.f[loco.BEGUN], b.f[loco.SLIDING], b.f[loco.UNDER_WATER], b.f[loco.RELEASED]
+	]
+	for i in 0..len(all) { if all[i]!=0 { marks |= long(1)<<i } }
+	fnv_sum.four(s, marks)
+	fnv_sum.four(s, long(b.f[loco.MODE])|long(b.f[loco.WAY])<<8)
+	fnv_sum.place(s, actor_people.three(w.n, loco.RISE))
+	fnv_sum.place(s, actor_people.three(w.n, loco.FORWARD))
+	fnv_sum.wide(s, b.l[loco.LEFT])
+	// What came later counts only when it was used.
+	var used = b.f[loco.DROPPING]!=0||b.l[loco.LAST_WALL]!=0
+	for i in 5..13 { if b.t[i]!=0 { used = true } }
+	for i in loco.DASHING..loco.ROPE+1 { if w.n[i]!=num.zero() { used = true } }
+	if used {
+		fnv_sum.four(s, 0x30)
+		fnv_sum.place(s, actor_people.three(w.n, loco.DASHING))
+		for i in 5..12 { fnv_sum.four(s, b.t[i]) }
+		fnv_sum.number(s, w.n[loco.ROPE])
+		fnv_sum.four(s, b.f[loco.DROPPING])
+		fnv_sum.wide(s, b.l[loco.LAST_WALL])
+		fnv_sum.four(s, b.t[loco.BLOCKED])
+	}
+	fnv_sum.place(s, w.tied)
+	fnv_sum.place(s, w.ground)
+	fnv_sum.four(s, w.keys)
+	fnv_sum.four(s, w.life)
+	fnv_sum.four(s, (w.on_rope ? 1 : 0)+(w.ceiling ? 2 : 0))
+}
+
+// ---- bytes (io of LocomotionBody) ----
+
+fn bytes(a: archive.Archive, w: Ways) {
+	let b = w.m
+	actor_people.spot(a, w.speed, 0)
+	for i in 0..4 { b.mt[i] = u32(archive.wide(a, b.mt[i], 4)) }
+	for i in 0..3 { actor_people.flag(a, b.mf, i) }
+	for i in [loco.MODE, loco.WAY] { b.f[i] = int(archive.wide(a, b.f[i], 1)) }
+	for i in 0..5 { b.t[i] = u32(archive.wide(a, b.t[i], 4)) }
+	actor_people.spot(a, w.n, loco.RISE)
+	actor_people.spot(a, w.n, loco.FORWARD)
+	b.l[loco.LEFT] = archive.wide(a, b.l[loco.LEFT], 8)
+	for i in [loco.BEGUN, loco.SLIDING, loco.UNDER_WATER, loco.RELEASED] { actor_people.flag(a, b.f, i) }
+	actor_people.spot(a, w.n, loco.DASHING)
+	for i in 5..12 { b.t[i] = u32(archive.wide(a, b.t[i], 4)) }
+	w.n[loco.ROPE] = archive.number(a, w.n[loco.ROPE])
+	actor_people.flag(a, b.f, loco.DROPPING)
+	b.l[loco.LAST_WALL] = archive.wide(a, b.l[loco.LAST_WALL], 8)
+	b.t[loco.BLOCKED] = u32(archive.wide(a, b.t[loco.BLOCKED], 4))
+	let at = [w.tied.x, w.tied.y, w.tied.z, w.ground.x, w.ground.y, w.ground.z]
+	actor_people.spot(a, at, 0)
+	actor_people.spot(a, at, 3)
+	w.tied = actor_people.three(at, 0)
+	w.ground = actor_people.three(at, 3)
+	w.keys = archive.wide(a, w.keys, 4)
+	w.life = archive.wide(a, w.life, 4)
+	w.on_rope = archive.flag(a, w.on_rope)
+	w.ceiling = archive.flag(a, w.ceiling)
+}
+
+fn _said(text: str) -> str {
+	if let _ = _settings(text) { return "" } else e { return e }
+}
+
+test "settings of the ways of moving" {
+	assert _said("{}")==""&&_said("{\"dashTicks\":3,\"grappleSwing\":true}")==""
+	assert _said("{\"dashSpeedMilli\":1000}")!=""
+	assert _said("{\"fly\":1}")!=""
+}

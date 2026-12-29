@@ -6,6 +6,7 @@ use combat
 use game/actor_bots
 use game/actor_gear
 use game/actor_host as host
+use game/actor_modes
 use game/actor_people
 use game/actor_standing
 use game/actor_vehicles
@@ -222,15 +223,17 @@ fn walk_asks(h: host.Host, n: [num.Num], kind: int, hit: [long]) -> bool {
 	return false
 }
 
-fn _walk(h: host.Host, k, ahead, aside, keys: int) {
+fn _walk(h: host.Host, k, ahead, aside, keys, action: int) {
 	let p = h.people
 	if actor_people.health(p, k)>0&&actor_people.vehicle(p, k)==0&&!actor_people.mark(p, k, m.FROZEN) {
 		p.body[m.BODY*(k-1)+m.YAW] = actor_people.key_yaw(p, k)
 		p.body[m.BODY*(k-1)+m.PITCH] = actor_people.key_pitch(p, k)
-		let n = walk_numbers(h, k, 31)
-		actor_people.put(n, 3, actor_people.velocity(p, k))
-		let hit: [long] = [0]
-		walked(p, k, n, body_walk.walk(n, walk_marks(p, k), ahead, aside, keys, (kind, _) => walk_asks(h, n, kind, hit)))
+		if let modes = h.modes { actor_modes.walk(h, modes, k, ahead, aside, keys, action) } else {
+			let n = walk_numbers(h, k, 31)
+			actor_people.put(n, 3, actor_people.velocity(p, k))
+			let hit: [long] = [0]
+			walked(p, k, n, body_walk.walk(n, walk_marks(p, k), ahead, aside, keys, (kind, _) => walk_asks(h, n, kind, hit)))
+		}
 	}
 	_apart(h, k)
 }
@@ -483,7 +486,7 @@ fn _answer(t: _Turn, kind, a, b: int) -> bool {
 			return len(t.clouds)>0
 		}
 		m.ASK_CLOUD => actor_people.put(t.q, 0, actor_people.three(pools.get(h.shots, t.clouds[a]).n, m.F_AT))
-		m.ASK_WALK => _walk(h, a, int(t.w[0]), int(t.w[1]), int(t.w[2]))
+		m.ASK_WALK => _walk(h, a, int(t.w[0]), int(t.w[1]), int(t.w[2]), b)
 		m.ASK_STRIKE => return _strike(h, a, b)
 		m.ASK_CUTS => return _cuts(h, a, t.w[0])
 		_ => return false

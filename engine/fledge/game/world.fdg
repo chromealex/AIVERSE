@@ -65,7 +65,7 @@ fn sys_capture(g: game.Game) {
 		let present_team: [int] = [0]
 		let present_player: [int] = [0]
 		let contested: [bool] = [false]
-		map_grid.query23(g, gs.hash_, g.transform.data[tr].pos, t.capture_radius, p1 => _step(g, e, tr, t, present_team, present_player, contested, p1))
+		map_grid.query(g, gs.hash_, g.transform.data[tr].pos, t.capture_radius, p1 => _step(g, e, tr, t, present_team, present_player, contested, p1))
 		// deterministic choice
 		if contested[0]||present_team[0]==0 {
 			continue

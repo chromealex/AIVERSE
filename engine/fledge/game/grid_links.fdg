@@ -126,16 +126,7 @@ fn neighbors(me: GraphWithLinks, n: long, out: [graph_search.GraphEdge]) {
 	if !composite_planner.passable(me.graph, n) {
 		return
 	}
-	for_out2(me.links, n, p1 => _step_neighbors(me, out, p1))
-}
-
-// Edges leaving u / entering v in (cell, edge) order (disabled ones included: check enabled()).
-fn for_out2(me: GridLinks, u: long, f: fn(long)) {
-	var it = pairs.lower_by(me.out, pairs.Pair { a: u, b: long(0) }, (a, b) => clones.before_pair_long_long(a, b))
-	while !(it==len(me.out))&&me.out[it].a==u {
-		f(me.out[it].b)
-		it += 1
-	}
+	for_out(me.links, n, p1 => _step_neighbors(me, out, p1))
 }
 
 fn passable(me: GraphWithLinks, n: long) -> bool {

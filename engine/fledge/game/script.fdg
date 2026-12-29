@@ -98,3 +98,9 @@ fn order(c: command.Command) -> [long] {
 	for a in c.args_ { push(o, a) }
 	return o
 }
+
+const PART = 15 // a part of a save that C++ writes or reads: scripts, native modules, systems of the host
+const BYTES = 16 // what it wrote
+const HASH = 17 // a checksum goes on over what C++ holds
+const FLUSH = 18 // what the scripts have written goes into the world
+const TICK = 19 // a step of the scripts of a game

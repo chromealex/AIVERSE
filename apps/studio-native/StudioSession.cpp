@@ -1384,11 +1384,6 @@ Json manifestPatch(const std::string& path,Json value) {
 // Publish / Build: nemibuild runs in the background through the Workspace build runner (the same
 // one the legacy Build window and the MCP build_start use); the panel polls the log by offset.
 namespace {
-std::string shellQuote(const std::string& s) {
-    std::string o="'";
-    for(char c:s){if(c=='\'')o+="'\\''";else o+=c;}
-    return o+"'";
-}
 std::string clipText(const std::string& s,size_t n){return s.size()<=n?s:s.substr(0,n)+"…";}
 }
 // Explicit native adapters: never expose the generic browser dispatch or
