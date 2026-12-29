@@ -114,6 +114,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f32) == FL_ALIGNOF(int64_t));
 typedef struct { void (*fn)(void *ctx, void *, void *, void *, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int64_t); void *ctx; } fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_str_int__void
+#define FL_TYPE_fl_fn_str_int__void
+typedef struct { void (*fn)(void *ctx, fl_str, int32_t); void *ctx; } fl_fn_str_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int_int_int__void
+#define FL_TYPE_fl_fn_int_int_int__void
+typedef struct { void (*fn)(void *ctx, int32_t, int32_t, int32_t); void *ctx; } fl_fn_int_int_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int__bool
+#define FL_TYPE_fl_fn_int__bool
+typedef struct { bool (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__bool) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_system_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_SYSTEM_FDG_ABI_VERSION 1u
@@ -221,6 +236,22 @@ bool nemi_system_fdg_media_put_picture(fl_arr_long row, void *light, void *color
 int32_t nemi_system_fdg_media_put_sound(fl_arr_long row, void *data, int32_t count, int64_t time, bool end, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
 bool nemi_system_fdg_media_results(fl_arr_long row, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
 bool nemi_system_fdg_media_end(fl_arr_long row, bool asked, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
+void nemi_system_fdg_camera2_list(fl_fn_str_int__void found, fl_fn_int_int_int__void mode);
+/* the result lives until the call after next on this thread: copy it, or call nemi_system_fdg_keep() to keep it until nemi_system_fdg_thread_end() */
+fl_str nemi_system_fdg_camera2_start(fl_arr_long row, fl_str id, int32_t fps, fl_fn_int_int_int__void mode, fl_fn_int__int choose, void *pictures, void *device, void *session);
+void nemi_system_fdg_camera2_stop(fl_arr_long row);
+void nemi_system_fdg_camera2_picture(void *reader, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
+int64_t nemi_system_fdg_java_machine(void);
+bool nemi_system_fdg_java_tls_client(fl_arr_long row, int64_t vm, fl_str host, fl_str roots, bool verify, fl_arr_str protocols, fl_fn_str__void told);
+void nemi_system_fdg_java_tls_close(fl_arr_long row, int64_t vm);
+void nemi_system_fdg_java_tls_step(fl_arr_long row, int64_t vm, void *data, int32_t size, void *plain, int32_t plain_size, fl_fn_ptr_int__void send, fl_fn_ptr_int__void take, fl_fn_str__void told, fl_fn_str__void chosen);
+int64_t nemi_system_fdg_activity_call(int64_t vm, int64_t game, fl_arr_long known, fl_str name, fl_str kind, fl_arr_str texts, fl_arr_long numbers, fl_fn_str__void told);
+bool nemi_system_fdg_activity_copy(int64_t vm, int64_t game, void *data, int32_t size);
+void nemi_system_fdg_java_text(int64_t vm, void *text, fl_fn_str__void told);
+void nemi_system_fdg_java_leave(int64_t vm);
+bool nemi_system_fdg_android_event(fl_arr_long row, fl_arr_f32 pad_rows, void *event, int64_t vm, float scale, fl_fn_int__bool known, fl_fn_int_f32_f32_f32_f32_long_int__void tell);
+void nemi_system_fdg_android_wishes(fl_fn_str__void give);
+void nemi_system_fdg_android_fast_cores(void);
 
 #ifdef __cplusplus
 }

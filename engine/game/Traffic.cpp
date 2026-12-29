@@ -8,6 +8,7 @@
 #include "Systems.h"
 #include "TrafficPriority.h"
 #include "ServiceCustody.h"
+#include "engine/game/fledge/TrafficWays.h"
 #include "engine/mechanics/traffic/TrafficRoutes.h"
 #include "../core/Archive.h"
 #include "../core/FixedMath.h"
@@ -79,64 +80,14 @@ Real segDistSq(Vec2 p, Vec2 a, Vec2 b) {
     t = fxClamp(t, Real{}, kUnit);
     return (p - (a + ab * t)).lengthSq();
 }
-// A wheeled car's axles (cells): the rear axle's offset along the car from its centre (negative: behind it) and the
-// wheelbase, with the steering lock of its controller; a zero wheelbase for anything not on wheels. Traffic steers by
-// the rear axle (pure pursuit, the way a long vehicle actually follows a line) and plans its turns no tighter than the
-// car can drive them, so long vehicles do not swing out of their lane after a corner.
-struct Axles { Real rear{}, base{}, maxSteer{}, falloff{}; };
-Axles axlesOf(const vehicles::VehicleType* vt, Real mpc) {
-    Axles a;
-    if (!vt || vt->def.kind != lib::mechanics::VehicleKind::Wheeled || mpc <= Real{} || vt->def.wheeled.wheels.empty()) return a;
+// The axles of a car on wheels: traffic steers by the rear one, the way a long vehicle follows a line, and plans its turns no tighter than
+// the car can drive them, so long vehicles do not swing out of their lane after a corner.
+fledge::CarAxles axlesOf(const vehicles::VehicleType* vt, Real mpc) {
+    if (!vt || vt->def.kind != lib::mechanics::VehicleKind::Wheeled) return {};
     const auto& wc = vt->def.wheeled;
-    Real front = wc.wheels[0].offset.z, rear = front;
-    for (auto& w : wc.wheels) { front = fxMax(front, w.offset.z); rear = fxMin(rear, w.offset.z); }
-    if (front <= rear) return a;
-    a.rear = rear / mpc;
-    a.base = (front - rear) / mpc;
-    a.maxSteer = wc.maxSteer;
-    a.falloff = wc.steerFalloffSpeed;
-    return a;
-}
-// the steering lock (turns) at `speed` m/s, as the wheeled controller limits it
-Real steerLock(const Axles& a, Real speed) {
-    return a.falloff > Real{} ? a.maxSteer * a.falloff / (a.falloff + fxAbs(speed)) : a.maxSteer;
-}
-// the tightest radius (cells) the rear axle can drive at `speed` m/s
-Real minTurnRadius(const Axles& a, Real speed) {
-    const Real lock = steerLock(a, speed);
-    const Real sn = fxSinTurns(lock), cs = fxCosTurns(lock);
-    if (sn <= Real::fromRatio(1, 100)) return Real::fromInt(1000);
-    return a.base * cs / sn;
-}
-// the tightest radius (cells) along the quadratic Bezier e -> c (control) -> x
-Real curveMinRadius(Vec2 e, Vec2 c, Vec2 x) {
-    constexpr int n = 12;
-    Vec2 p[n + 1];
-    for (int i = 0; i <= n; ++i) {
-        const Real t = Real::fromRatio(i, n), u = kUnit - t;
-        p[i] = e * (u * u) + c * (u * t * 2) + x * (t * t);
-    }
-    Real best = Real::fromInt(1000);
-    for (int i = 1; i < n; ++i) {
-        const Vec2 a = p[i] - p[i - 1], b = p[i + 1] - p[i], d = p[i + 1] - p[i - 1];
-        const Real cr = fxAbs(lib::mechanics::trafficDetail::cross(a, d));
-        if (cr <= Real{}) continue;
-        best = fxMin(best, a.length() * b.length() * d.length() / (cr * 2));
-    }
-    return best;
-}
-// A turn a long vehicle can follow: when the curve E -> C -> X is tighter than `need`, its control point moves away
-// from the inside of the corner (the vehicle swings wide into the junction box, as drivers of long vehicles do)
-// until the curve is wide enough, at most as far as the shorter leg is long.
-Vec2 widenTurn(Vec2 e, Vec2 c, Vec2 x, Real need) {
-    if (need <= Real{} || curveMinRadius(e, c, x) >= need) return c;
-    const Vec2 din = lib::mechanics::trafficDetail::normalised(c - e), dout = lib::mechanics::trafficDetail::normalised(x - c);
-    const Vec2 out = lib::mechanics::trafficDetail::normalised(din - dout);
-    if (out.lengthSq() == Real{}) return c;
-    const Real lim = fxMin((c - e).length(), (x - c).length());
-    for (Real t = Real::fromRatio(1, 8); t <= lim; t += Real::fromRatio(1, 8))
-        if (curveMinRadius(e, c + out * t, x) >= need) return c + out * t;
-    return c + out * lim;
+    std::vector<Real> along;
+    for (auto& w : wc.wheels) along.push_back(w.offset.z);
+    return fledge::carAxles(along, mpc, wc.maxSteer, wc.steerFalloffSpeed);
 }
 // traffic records are components on their own entity (ECS-only E2.5)
 template <class T> void insertSorted(World& w, T x) { const Entity e = x.e; w.add<T>(e, std::move(x)); }
@@ -414,74 +365,7 @@ void setupTraffic(Simulation& sim, GameCore& m, const Json& rulesJson, const Jso
         T.net = tl::buildTrafficNet(w, h, road, T.rules.net);
     }
     if (!T.rules.signals) for (auto& j : T.net.junctions) j.signal = false;
-    // signal offsets: deterministic from the junction position (no RNG draw at setup)
-    T.offset.assign(T.net.junctions.size(), 0);
-    const uint32_t cyc = std::max<uint32_t>(T.rules.timing.cycle(), 1);
-    for (size_t i = 0; i < T.net.junctions.size(); ++i) {
-        const auto& jn = T.net.junctions[i];
-        if (T.rules.offsetMode == 0) T.offset[i] = (uint32_t(jn.x0) * 73856093u ^ uint32_t(jn.z0) * 19349663u) % cyc;
-        else if (T.rules.offsetMode == 1) T.offset[i] = uint32_t(((int64_t(jn.x0) + jn.z0) * sim.tickRate() / 2) % cyc);
-    }
-    // pedestrian graph: sidewalks + one crossing strip at each end of a piece that meets a junction
-    T.walk = side;
-    T.stripAt.assign(road.size(), -1);
-    T.strips.clear();
-    for (size_t pi = 0; pi < T.net.pieces.size(); ++pi) {
-        const auto& p = T.net.pieces[pi];
-        if (p.curved()) {
-            // spline roads: the crossing lies where the road view paints the zebra, the first cell of the arm off a
-            // junction of three or more arms; its cells are the arm's own road cells there, and it has to join the
-            // sidewalks on both sides (4-neighbours walkable beyond the road), else it is left out
-            for (int end = 0; end < 2; ++end) {
-                const int J = p.junction[size_t(end)];
-                if (J < 0 || T.net.junctions[size_t(J)].arms() < 3 || p.len < Real::fromInt(2)) continue;
-                const int sd = tl::trafficSideOf(p, end);
-                std::vector<int> cells;
-                int x0 = w, z0 = h, x1 = -1, z1 = -1;
-                for (auto& q : p.line) { x0 = std::min(x0, int(q.x.floorInt())); x1 = std::max(x1, int(q.x.floorInt())); z0 = std::min(z0, int(q.y.floorInt())); z1 = std::max(z1, int(q.y.floorInt())); }
-                x0 = std::max(0, x0 - 4); z0 = std::max(0, z0 - 4); x1 = std::min(w - 1, x1 + 4); z1 = std::min(h - 1, z1 + 4);
-                for (int z = z0; z <= z1; ++z)
-                    for (int x = x0; x <= x1; ++x) {
-                        const int cc = z * w + x;
-                        if (T.net.pieceAt[size_t(cc)] != int(pi) || T.stripAt[size_t(cc)] >= 0) continue;
-                        const Vec2 c{Real::fromInt(x) + kHalf, Real::fromInt(z) + kHalf};
-                        const Real a = tl::trafficAlongOf(p, c), d = end == 0 ? a : p.len - a;
-                        if (d >= Real{} && d < kUnit) cells.push_back(cc);
-                    }
-                if (cells.empty()) continue;
-                // the two kerbs: walkable cells next to the strip on its two sides across the road
-                bool lo = false, hi = false;
-                for (int cc : cells) {
-                    const int x = cc % w, z = cc / w;
-                    const int nb[4][2] = {{x - 1, z}, {x + 1, z}, {x, z - 1}, {x, z + 1}};
-                    for (auto& q : nb) {
-                        if (q[0] < 0 || q[1] < 0 || q[0] >= w || q[1] >= h) continue;
-                        const int nc = q[1] * w + q[0];
-                        if (!side[size_t(nc)] || T.net.pieceAt[size_t(nc)] >= 0 || T.net.junctionAt[size_t(nc)] >= 0) continue;
-                        const Real across = tl::trafficAcrossOf(p, Vec2{Real::fromInt(q[0]) + kHalf, Real::fromInt(q[1]) + kHalf});
-                        (across < Real{} ? lo : hi) = true;
-                    }
-                }
-                if (!lo || !hi) continue;
-                const int id = int(T.strips.size());
-                const uint8_t axis = uint8_t(sd == tl::kTrafficWest || sd == tl::kTrafficEast ? tl::TrafficAxis::X : tl::TrafficAxis::Z);
-                T.strips.push_back({int32_t(pi), int32_t(J), axis});
-                for (int cc : cells) { T.stripAt[size_t(cc)] = int32_t(id); T.walk[size_t(cc)] = 1; }
-            }
-            continue;
-        }
-        for (int end = 0; end < 2; ++end) {
-            if (p.junction[size_t(end)] < 0 || p.length() < 2) continue;
-            const int a = end == 0 ? p.along0 : p.along1;
-            // a strip joins two sidewalks: the cells just outside the band on both sides must be walkable
-            auto cellOf = [&](int across) { return p.axis == tl::TrafficAxis::X ? across * w + a : a * w + across; };
-            const bool inside0 = p.across0 - 1 >= 0, inside1 = p.across1 + 1 < (p.axis == tl::TrafficAxis::X ? h : w);
-            if (!inside0 || !inside1 || !side[size_t(cellOf(p.across0 - 1))] || !side[size_t(cellOf(p.across1 + 1))]) continue;
-            const int id = int(T.strips.size());
-            T.strips.push_back({int32_t(pi), int32_t(p.junction[size_t(end)]), uint8_t(p.axis)});
-            for (int k = p.across0; k <= p.across1; ++k) { const int cc = cellOf(k); T.stripAt[size_t(cc)] = int32_t(id); T.walk[size_t(cc)] = 1; }
-        }
-    }
+    fledge::trafficCrossings(T, side);
     for (size_t i = 0; i < side.size(); ++i) if (T.walk[i] && !g.passable(int(i % size_t(w)), int(i / size_t(w)), kLayerGround)) T.walk[i] = side[i] = 0;   // props, buildings
     T.side = std::move(side);
     // signalised junctions by bucket: light props exist only around the heroes
@@ -491,69 +375,9 @@ void setupTraffic(Simulation& sim, GameCore& m, const Json& rulesJson, const Jso
         const auto& jn = T.net.junctions[i];
         if (jn.signal) T.jbucket[size_t(((jn.z0 + jn.z1) / 2 / 16) * T.bw + (jn.x0 + jn.x1) / 2 / 16)].push_back(int32_t(i));
     }
-    // junctions with an island in the middle (a monument, a roundabout): traffic goes round it
-    T.ring.assign(T.net.junctions.size(), {});
-    // dead ends: toward an open end, or into a junction whose every other driven arm leads only into dead ends
-    // (peeled from the leaves until nothing changes). Cars without an address never turn into them.
-    T.deadEnd.assign(T.net.pieces.size() * 2, 0);
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (size_t pi = 0; pi < T.net.pieces.size(); ++pi)
-            for (int end = 0; end < 2; ++end) {
-                if (T.deadEnd[pi * 2 + size_t(end)] || T.net.pieces[pi].lanes <= 0) continue;
-                const int J = T.net.pieces[pi].junction[size_t(end)];
-                bool dead = J < 0;
-                if (!dead) {
-                    dead = true;
-                    for (int q : T.net.junctions[size_t(J)].piece) {
-                        if (q < 0 || q == int(pi) || T.net.pieces[size_t(q)].lanes <= 0) continue;
-                        const auto& Q = T.net.pieces[size_t(q)];
-                        const int far = Q.junction[0] == J ? 1 : 0;   // leaving J along q goes toward its other end
-                        if (!T.deadEnd[size_t(q) * 2 + size_t(far)]) { dead = false; break; }
-                    }
-                }
-                if (dead) { T.deadEnd[pi * 2 + size_t(end)] = 1; changed = true; }
-            }
-    }
-    for (size_t i = 0; i < T.net.junctions.size() && !splines; ++i) {   // spline junctions have no box of cells to look into
-        const auto& jn = T.net.junctions[i];
-        int ix0 = INT32_MAX, iz0 = INT32_MAX, ix1 = -1, iz1 = -1;
-        for (int z = jn.z0; z <= jn.z1; ++z)
-            for (int x = jn.x0; x <= jn.x1; ++x)
-                if (!road[size_t(z * w + x)]) { ix0 = std::min(ix0, x); ix1 = std::max(ix1, x); iz0 = std::min(iz0, z); iz1 = std::max(iz1, z); }
-        if (ix1 < 0 || ix0 <= jn.x0 || iz0 <= jn.z0 || ix1 >= jn.x1 || iz1 >= jn.z1) continue;   // none, or not an island
-        TrafficRing& r = T.ring[i];
-        r.on = true;
-        r.x0 = Real::fromRatio(jn.x0 + ix0, 2); r.x1 = Real::fromRatio(ix1 + 1 + jn.x1 + 1, 2);
-        r.z0 = Real::fromRatio(jn.z0 + iz0, 2); r.z1 = Real::fromRatio(iz1 + 1 + jn.z1 + 1, 2);
-    }
-    // sidewalk islands: cells that can reach each other on foot share a number (a goal on another island is known at once)
-    T.island.assign(T.walk.size(), -1);
-    {
-        int32_t next = 0;
-        std::vector<int32_t> stack;
-        for (size_t i = 0; i < T.walk.size(); ++i) {
-            if (!T.walk[i] || T.island[i] >= 0) continue;
-            T.island[i] = next; stack.assign(1, int32_t(i));
-            while (!stack.empty()) {
-                const int c = stack.back(); stack.pop_back();
-                const int cx = c % w, cz = c / w;
-                const int nx[4] = {cx - 1, cx + 1, cx, cx}, nz[4] = {cz, cz, cz - 1, cz + 1};
-                for (int d = 0; d < 4; ++d) {
-                    if (nx[d] < 0 || nz[d] < 0 || nx[d] >= w || nz[d] >= h) continue;
-                    const int ni = nz[d] * w + nx[d];
-                    if (T.walk[size_t(ni)] && T.island[size_t(ni)] < 0) { T.island[size_t(ni)] = next; stack.push_back(ni); }
-                }
-            }
-            ++next;
-        }
-        std::vector<int32_t> size(size_t(next), 0);
-        for (int32_t v : T.island) if (v >= 0) size[size_t(v)]++;
-        T.mainIsland = -1;
-        for (int32_t v = 0; v < next; ++v) if (T.mainIsland < 0 || size[size_t(v)] > size[size_t(T.mainIsland)]) T.mainIsland = v;   // the city's sidewalks (ties: the first)
-    }
+    fledge::trafficKnown(T, road, !splines, sim.tickRate());   // spline junctions have no box of cells to look into
     trFindStops(sim);
-    trSetupLines(T);
+    if (!T.rules.buses.empty() && T.rules.maxBuses > 0) fledge::trafficLines(T);
     trSetupCity(sim);
     trSetupPopulation(sim, map);
     sim.world().setResource<TrafficStore>();
@@ -566,56 +390,14 @@ void trFindStops(Simulation& sim) {
     T.stops.clear();
     if (T.rules.buses.empty()) return;
     World& w = sim.world();
-    struct Found { uint32_t index; Vec2 p; };
-    std::vector<Found> found;
+    std::vector<std::pair<uint32_t, Vec2>> found;
     w.each<Unit, Transform>([&](Entity e, Unit& u, Transform& t) {
         if (std::binary_search(T.rules.stopTypes.begin(), T.rules.stopTypes.end(), u.type)) found.push_back({e.index, v2(t.pos)});
     });
-    std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.index < b.index; });
-    for (auto& f : found) {
-        const int cx = int(f.p.x.floorInt()), cz = int(f.p.y.floorInt());
-        int piece = -1;
-        for (int r = 0; r <= 3 && piece < 0; ++r)
-            for (int dz = -r; dz <= r && piece < 0; ++dz)
-                for (int dx = -r; dx <= r; ++dx) {
-                    const int x = cx + dx, z = cz + dz;
-                    if (x < 0 || z < 0 || x >= T.net.w || z >= T.net.h) continue;
-                    const int pi = T.net.pieceAt[size_t(z * T.net.w + x)];
-                    if (pi >= 0 && T.net.pieces[size_t(pi)].lanes > 0 && T.net.pieces[size_t(pi)].length() >= 5) { piece = pi; break; }
-                }
-        if (piece < 0) continue;
-        const auto& P = T.net.pieces[size_t(piece)];
-        const bool high = tl::trafficAcrossOf(P, f.p) >= P.centre();
-        TrafficBusStop s;
-        s.piece = piece;
-        s.dir = int8_t((tl::trafficLaneAcross(T.net, P, 1, 0) >= P.centre()) == high ? 1 : -1);
-        s.along = fxClamp(tl::trafficAlongOf(P, f.p), Real::fromInt(P.along0 + 2), Real::fromInt(P.along1 - 1));
-        s.kerb = f.p;
-        T.stops.push_back(s);
-    }
-    if (T.rules.autoStops > 0)
-        for (size_t pi = 0; pi < T.net.pieces.size(); pi += size_t(T.rules.autoStops)) {
-            const auto& P = T.net.pieces[pi];
-            if (P.lanes <= 0 || P.length() < 8) continue;
-            for (int dir = -1; dir <= 1; dir += 2) {
-                TrafficBusStop s;
-                s.piece = int32_t(pi); s.dir = int8_t(dir);
-                s.along = Real::fromRatio(P.along0 + P.along1 + 1, 2);
-                const Real sign = tl::trafficLaneAcross(T.net, P, dir, 0) >= P.centre() ? kUnit : -kUnit;
-                s.kerb = tl::trafficDetail::at(P, s.along, P.centre() + sign * (Real::fromInt(P.width()) / 2 + kHalf));
-                T.stops.push_back(s);
-            }
-        }
-    std::stable_sort(T.stops.begin(), T.stops.end(), [](const TrafficBusStop& a, const TrafficBusStop& b) { return a.piece != b.piece ? a.piece < b.piece : a.along < b.along; });
-    // two stops within three cells on the same side are one (a shelter next to an automatic stop: the bus would call
-    // at each in turn and never leave); the one placed first stays
-    std::vector<TrafficBusStop> kept;
-    for (auto& s : T.stops) {
-        bool twin = false;
-        for (auto& k : kept) twin = twin || (k.piece == s.piece && k.dir == s.dir && fxAbs(k.along - s.along) < Real::fromInt(3));
-        if (!twin) kept.push_back(s);
-    }
-    T.stops = std::move(kept);
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<Vec2> signs;
+    for (auto& f : found) signs.push_back(f.second);
+    fledge::trafficStops(T, signs);
 }
 
 // ================================================================= queries
@@ -980,169 +762,32 @@ void trExtendRoute(Simulation& sim, GameCore&, TrafficCar& c) {
         const uint16_t ty = sim.world().get<Unit>(c.e).type;
         for (auto& t : drv->rules.vehicles)
             if (t.type == ty) {
-                const Axles ax = axlesOf(&t, T.mpc);
+                const fledge::CarAxles ax = axlesOf(&t, T.mpc);
                 if (ax.base > Real{}) {
                     const Real ts = t.length / 2 > Real::fromRatio(4, 5) ? fxMin(T.rules.turnSpeed, Real::fromRatio(5, 2)) : T.rules.turnSpeed;
-                    needR = minTurnRadius(ax, ts) * Real::fromRatio(5, 4);
+                    needR = fledge::turnRadius(ax, ts) * Real::fromRatio(5, 4);
                 }
                 break;
             }
     }
-    for (int guard = 0; guard < 4 && c.route.size() < size_t(c.wp) + 6; ++guard) {
-        if (c.tailPiece < 0 || size_t(c.tailPiece) >= T.net.pieces.size()) return;
-        const auto& P = T.net.pieces[size_t(c.tailPiece)];
-        const int s = c.tailDir, k = c.tailLane;
-        const Vec2 E = c.route.empty() ? tl::trafficLanePoint(T.net, P, s, k, tl::trafficPieceEnd(P, s)) : c.route.back().p;
-        const int J = P.junction[s > 0 ? 1 : 0];
-        std::vector<Vec2> pts;
-        int Q = c.tailPiece, s2 = -s;
-        if (J < 0) {   // dead end / map edge: turn around on the road
-            const int k2 = std::min(k, std::max(P.lanes - 1, 0));
-            const Real back = fxMin(Real::fromInt(2), tl::trafficPieceLength(P));
-            const Vec2 X = tl::trafficLanePoint(T.net, P, s2, k2, tl::trafficPieceEnd(P, s) - Real::fromInt(s) * back);
-            const Vec2 C = (E + X) * kHalf + tl::trafficDir(P, tl::trafficPieceEnd(P, s), s) * Real::fromRatio(1, 2);
-            tl::trafficCurve(E, C, X, 5, pts);
-            for (auto& q : pts) c.route.push_back({q, -1, 0, 1});
-            c.tailDir = int8_t(s2); c.tailLane = uint8_t(k2);
-            const auto& PP = T.net.pieces[size_t(Q)];
-            const int jEnd = PP.junction[s2 > 0 ? 1 : 0];
-            for (const Vec2& q : tl::trafficLaneCurve(T.net, PP, s2, k2, tl::trafficPieceEnd(P, s) - Real::fromInt(s) * back)) c.route.push_back({q, -1, 0, 0});
-            c.route.push_back({tl::trafficLanePoint(T.net, PP, s2, k2, tl::trafficPieceEnd(PP, s2)), int32_t(jEnd), uint8_t(tl::trafficApproachAxis(PP, s2 > 0 ? 1 : 0)), 0});
-            continue;
-        }
-        const auto& jn = T.net.junctions[size_t(J)];
-        const int inSide = tl::trafficSideOf(P, s > 0 ? 1 : 0);
-        int total = 0, cand[4] = {-1, -1, -1, -1}, wgt[4] = {0, 0, 0, 0};
-        for (int sd = 0; sd < 4; ++sd) {
-            const int q = jn.piece[size_t(sd)];
-            if (sd == inSide || q < 0 || T.net.pieces[size_t(q)].lanes <= 0) continue;
-            if (tl::trafficLanes(T.net.pieces[size_t(q)], tl::trafficExitDirAt(T.net, J, sd)) <= 0) continue;   // one-way, the other way
-            cand[sd] = q;
-            wgt[sd] = (sd ^ 1) == inSide ? T.rules.straight : T.rules.turn;   // the opposite side: straight on
-            total += wgt[sd];
-        }
-        int exitSide = inSide;
-        if (c.destPiece >= 0 && (c.task == kTaskGoing || c.task == kTaskHome || c.task == kTaskTrip || c.task == 250 || c.task == kTaskGang)) {   // on call, a citizen's trip: the way to the address
-            exitSide = trExitToward(T, J, inSide, c.tailPiece, c.destPiece); if(c.kind==kTrafficEmergency && T.rules.wideRoads(sim.world().get<Unit>(c.e).type))exitSide=lib::mechanics::trafficWideExit(T.net,J,inSide,c.tailPiece,c.destPiece,exitSide);
-        } else if (c.kind == kTrafficBus && c.line >= 0 && size_t(c.line) < T.lines.size()) {   // the line: on to its next point
-            const auto& via = T.lines[size_t(c.line)].via;
-            for (size_t n = 0; n < via.size() && via[c.lineLeg % via.size()] == c.tailPiece; ++n) c.lineLeg = uint16_t((c.lineLeg + 1) % via.size());
-            exitSide = trExitToward(T, J, inSide, c.tailPiece, via[c.lineLeg % via.size()]);
-        } else if (total > 0) {
-            // nobody drives into a dead end without business there (unless every way on is one)
-            int liveTotal = 0;
-            int liveW[4] = {0, 0, 0, 0};
-            for (int sd = 0; sd < 4; ++sd) {
-                if (cand[sd] < 0) continue;
-                const int toward = tl::trafficExitDirAt(T.net, J, sd) > 0 ? 1 : 0;
-                if (!T.deadEnd.empty() && T.deadEnd[size_t(cand[sd]) * 2 + size_t(toward)]) continue;
-                liveW[sd] = wgt[sd]; liveTotal += wgt[sd];
-            }
-            const int* w = liveTotal > 0 ? liveW : wgt;
-            int r = int(sim.rng().below(uint32_t(liveTotal > 0 ? liveTotal : total)));
-            for (int sd = 0; sd < 4; ++sd) { if (cand[sd] < 0 || w[sd] <= 0) continue; if (r < w[sd]) { exitSide = sd; break; } r -= w[sd]; }
-        }
-        Q = exitSide == inSide ? c.tailPiece : cand[exitSide];
-        const auto& QP = T.net.pieces[size_t(Q)];
-        s2 = tl::trafficExitDirAt(T.net, J, exitSide);
-        const int k2 = std::max(0, std::min(k, tl::trafficLanes(QP, s2) - 1));
-        const Vec2 X = tl::trafficLanePoint(T.net, QP, s2, k2, tl::trafficPieceStart(QP, s2));
-        if (const TrafficRing& rg = T.ring[size_t(J)]; rg.on) {   // round the island, keeping it on the driver's side
-            // corners in driving order (right-hand traffic: SE, NE, NW, SW on a map with z down the screen)
-            const Vec2 rh[4] = {{rg.x1, rg.z1}, {rg.x1, rg.z0}, {rg.x0, rg.z0}, {rg.x0, rg.z1}};
-            const Vec2 lh[4] = {{rg.x0, rg.z1}, {rg.x0, rg.z0}, {rg.x1, rg.z0}, {rg.x1, rg.z1}};
-            // first corner by the side the car comes in through, last one by the side it leaves through
-            static const int inRh[4] = {3, 1, 2, 0}, outRh[4] = {2, 0, 1, 3};   // index: kTrafficWest, East, North, South
-            static const int inLh[4] = {1, 3, 2, 0}, outLh[4] = {0, 2, 1, 3};
-            const bool left = T.rules.net.leftHand;
-            int k0 = (left ? inLh : inRh)[inSide];
-            const int k1 = (left ? outLh : outRh)[exitSide];
-            for (int n = 0; n < 4; ++n) { pts.push_back((left ? lh : rh)[k0]); if (k0 == k1) break; k0 = (k0 + 1) % 4; }
-            pts.push_back(X);
-        } else if (Q == c.tailPiece) {   // nowhere else to go: U-turn inside the box
-            const Real depth = Real::fromInt(P.axis == tl::TrafficAxis::X ? jn.x1 - jn.x0 + 1 : jn.z1 - jn.z0 + 1);
-            const Vec2 C = (E + X) * kHalf + tl::trafficDir(P, tl::trafficPieceEnd(P, s), s) * (depth * Real::fromRatio(3, 4));
-            tl::trafficCurve(E, C, X, 6, pts);
-        } else if (!P.curved() && !QP.curved() && QP.axis == P.axis) {
-            pts.push_back(X);
-        } else if (!P.curved() && !QP.curved()) {
-            const Vec2 C = widenTurn(E, P.axis == tl::TrafficAxis::X ? Vec2{X.x, E.y} : Vec2{E.x, X.y}, X, needR);
-            tl::trafficCurve(E, C, X, 6, pts);
-        } else {   // spline roads: the curve through the point where the way in and the way out meet
-            const Vec2 din = tl::trafficDir(P, tl::trafficPieceEnd(P, s), s), dout = tl::trafficDir(QP, tl::trafficPieceStart(QP, s2), s2);
-            const Real den = tl::trafficDetail::cross(din, dout);
-            Vec2 C = (E + X) * kHalf;
-            if (fxAbs(den) > Real::fromRatio(1, 20)) {
-                const Real u = tl::trafficDetail::cross(X - E, dout) / den;
-                if (u > Real{} && u < (X - E).length() * 2) C = widenTurn(E, E + din * u, X, needR);
-            }
-            tl::trafficCurve(E, C, X, 6, pts);
-        }
-        const bool through = P.curved() || QP.curved() ? (exitSide ^ 1) == inSide : QP.axis == P.axis;
-        const uint8_t turning = through && Q != c.tailPiece && !T.ring[size_t(J)].on ? 0 : 1;
-        for (auto& q : pts) c.route.push_back({q, -1, 0, turning});
-        const int jEnd = QP.junction[s2 > 0 ? 1 : 0];
-        for (const Vec2& q : tl::trafficLaneCurve(T.net, QP, s2, k2, tl::trafficPieceStart(QP, s2))) c.route.push_back({q, -1, 0, 0});
-        c.route.push_back({tl::trafficLanePoint(T.net, QP, s2, k2, tl::trafficPieceEnd(QP, s2)), int32_t(jEnd), uint8_t(tl::trafficApproachAxis(QP, s2 > 0 ? 1 : 0)), 0});
-        c.tailPiece = int32_t(Q); c.tailDir = int8_t(s2); c.tailLane = uint8_t(k2);
-    }
+    fledge::RouteWish wish;
+    wish.radius = needR;
+    if (c.destPiece >= 0 && (c.task == kTaskGoing || c.task == kTaskHome || c.task == kTaskTrip || c.task == 250 || c.task == kTaskGang)) {   // on call, a citizen's trip: the way to the address
+        wish.to = c.destPiece;
+        wish.byWide = c.kind == kTrafficEmergency && T.rules.wideRoads(sim.world().get<Unit>(c.e).type);
+    } else if (c.kind == kTrafficBus && c.line >= 0 && size_t(c.line) < T.lines.size()) wish.loop = T.lines[size_t(c.line)].via;   // the line: on to its next point
+    fledge::RouteTail tail{c.tailPiece, c.tailDir, c.tailLane, c.lineLeg};
+    fledge::extendRoute(T, c.route, c.wp, tail, wish, sim.rng());
+    c.tailPiece = tail.road; c.tailDir = int8_t(tail.way); c.tailLane = uint8_t(tail.lane); c.lineLeg = uint16_t(tail.next);
 }
 
 // New route from where the car is (pushed off its lane, just adopted): the lane of the piece under it that runs most
 // like its heading, or the arm of the junction it is in that it faces.
 bool trReroute(Simulation& sim, TrafficCar& c, Vec2 pos, Vec2 fwd) {
-    TrafficData& T = trafficDataOf(sim.world());
-    (void)sim;
-    const int w = T.net.w, h = T.net.h;
-    const int cx = int(pos.x.floorInt()), cz = int(pos.y.floorInt());
-    int piece = -1, junction = -1;
-    for (int r = 0; r <= 2 && piece < 0 && junction < 0; ++r)
-        for (int dz = -r; dz <= r && piece < 0 && junction < 0; ++dz)
-            for (int dx = -r; dx <= r; ++dx) {
-                const int x = cx + dx, z = cz + dz;
-                if (x < 0 || z < 0 || x >= w || z >= h) continue;
-                const size_t i = size_t(z * w + x);
-                if (T.net.pieceAt[i] >= 0 && T.net.pieces[size_t(T.net.pieceAt[i])].lanes > 0) { piece = T.net.pieceAt[i]; break; }
-                if (T.net.junctionAt[i] >= 0) { junction = T.net.junctionAt[i]; break; }
-            }
-    c.route.clear(); c.wp = 0;
-    if (piece < 0 && junction >= 0) {
-        const auto& jn = T.net.junctions[size_t(junction)];
-        Real best{}; int bestSide = -1;
-        for (int sd = 0; sd < 4; ++sd) {
-            const int q = jn.piece[size_t(sd)];
-            if (q < 0 || T.net.pieces[size_t(q)].lanes <= 0) continue;
-            const int od = tl::trafficExitDirAt(T.net, junction, sd);
-            if (tl::trafficLanes(T.net.pieces[size_t(q)], od) <= 0) continue;
-            const Real d = tl::trafficDir(T.net.pieces[size_t(q)], tl::trafficPieceStart(T.net.pieces[size_t(q)], od), od).dot(fwd);
-            if (bestSide < 0 || d > best) { best = d; bestSide = sd; }
-        }
-        if (bestSide < 0) return false;
-        piece = jn.piece[size_t(bestSide)];
-        const auto& P = T.net.pieces[size_t(piece)];
-        const int s = tl::trafficExitDirAt(T.net, junction, bestSide);
-        c.route.push_back({tl::trafficLanePoint(T.net, P, s, 0, tl::trafficPieceStart(P, s)), -1, 0, 1});
-        c.tailPiece = int32_t(piece); c.tailDir = int8_t(s); c.tailLane = 0;
-        for (const Vec2& q : tl::trafficLaneCurve(T.net, P, s, 0, tl::trafficPieceStart(P, s))) c.route.push_back({q, -1, 0, 0});
-        c.route.push_back({tl::trafficLanePoint(T.net, P, s, 0, tl::trafficPieceEnd(P, s)), int32_t(P.junction[s > 0 ? 1 : 0]), uint8_t(tl::trafficApproachAxis(P, s > 0 ? 1 : 0)), 0});
-        return true;
-    }
-    if (piece < 0) return false;
-    const auto& P = T.net.pieces[size_t(piece)];
-    int s = tl::trafficDir(P, tl::trafficAlongOf(P, pos), 1).dot(fwd) >= Real{} ? 1 : -1;
-    if (tl::trafficLanes(P, s) <= 0) s = -s;   // a one-way road: its own way
-    if (tl::trafficLanes(P, s) <= 0) return false;
-    int lane = 0; Real bd{};
-    for (int k = 0; k < tl::trafficLanes(P, s); ++k) {
-        const Real d = fxAbs(tl::trafficLaneAcross(T.net, P, s, k) - tl::trafficAcrossOf(P, pos));
-        if (k == 0 || d < bd) { bd = d; lane = k; }
-    }
-    // rejoin a little ahead of where the car is
-    const Real along = fxClamp(tl::trafficAlongOf(P, pos) + Real::fromInt(s) * Real::fromRatio(3, 2), tl::trafficPieceStart(P, 1), tl::trafficPieceEnd(P, 1));
-    c.route.push_back({tl::trafficLanePoint(T.net, P, s, lane, along), -1, 0, 0});
-    c.tailPiece = int32_t(piece); c.tailDir = int8_t(s); c.tailLane = uint8_t(lane);
-    for (const Vec2& q : tl::trafficLaneCurve(T.net, P, s, lane, along)) c.route.push_back({q, -1, 0, 0});
-    c.route.push_back({tl::trafficLanePoint(T.net, P, s, lane, tl::trafficPieceEnd(P, s)), int32_t(P.junction[s > 0 ? 1 : 0]), uint8_t(tl::trafficApproachAxis(P, s > 0 ? 1 : 0)), 0});
+    fledge::RouteTail tail{c.tailPiece, c.tailDir, c.tailLane};
+    c.wp = 0;
+    if (!fledge::rejoinRoute(trafficDataOf(sim.world()), c.route, tail, pos, fwd)) return false;
+    c.tailPiece = tail.road; c.tailDir = int8_t(tail.way); c.tailLane = uint8_t(tail.lane);
     return true;
 }
 
@@ -1738,20 +1383,14 @@ void trPlan(Simulation& sim, GameCore& m, TrafficStore& st, TrafficCar& c) {
     // a wheeled car steers by its rear axle (pure pursuit): the point `ld` ahead of the rear axle on the route sets
     // the curvature, the steering angle for it is atan(2 * wheelbase * sin(alpha) / ld). Pointing the middle of a
     // long body at a point close ahead cuts corners and then overshoots out of the lane.
-    const Axles ax = axlesOf(vt, T.mpc);
+    const fledge::CarAxles ax = axlesOf(vt, T.mpc);
     // (only following its route at speed: pulling round a parked car, to the kerb or out of the way of a siren, at a
     // crawl, it steers straight at its point as before)
     if (ax.base > Real{} && v > Real::fromRatio(4, 5) && target == target0 && !(fireResponse && c.ignore.valid() && sim.tick() < c.ignoreUntil)) {
         const Vec2 rearP = pos + fwd * ax.rear;
         const Real ld = fxMax(look - ax.rear, ax.base * Real::fromRatio(8, 5));
         const Vec2 tgt = tl::trafficPursuit(rearP, pts, ld);
-        const Vec2 d = tgt - rearP;
-        if (d.lengthSq() > Real{}) {
-            const Real alpha = lib::mechanics::vehicleDetail::wrap(fxAtan2Turns(d.x, d.y) - yaw);
-            const Real delta = fxAtan2Turns(ax.base * fxSinTurns(alpha) * 2, d.length());
-            const Real lock = steerLock(ax, v);
-            if (lock > Real{}) c.input.steer = fxClamp(delta / lock, -kUnit, kUnit);
-        }
+        c.input.steer = fledge::steerTo(ax, yaw, v, tgt - rearP, c.input.steer);
     }
 }
 

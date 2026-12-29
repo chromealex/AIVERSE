@@ -12,7 +12,7 @@
     "engine/render/TerrainControlMaterial.h",
     "engine/render/TerrainControlPbrBinding.h",
     "engine/render/shaders/land_layers.fdg",
-    "engine/view/game/GameTerrainLook.cpp",
+    "engine/view/fledge/TerrainLook.cpp",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/view/game/GameTerrainRender.h",
     "engine/render/shaders/terrain.fdg",

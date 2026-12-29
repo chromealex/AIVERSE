@@ -34,7 +34,7 @@ struct Icons {
 	images: [str]
 }
 
-fn _plain() -> IconLook {
+fn plain() -> IconLook {
 	let none_yet = pictures.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
 	return IconLook { padding: 0.0, margin: 0.0, corner: 0.0, colour: none_yet, has_colour: false, opaque: false, circle: false }
 }
@@ -104,10 +104,10 @@ fn _read(w: Icons, i: int, from: data.Node, where: str) -> ! {
 fn settings(game: data.Node) -> Icons! {
 	let j = data.member(game, "icons")
 	if j.kind!=data.NOTHING&&j.kind!=data.OBJECT&&j.kind!=data.TEXT { fail("icons: expected an object (or an image path)") }
-	let w = Icons { looks: array(10, _plain()), images: array(13, "") }
+	let w = Icons { looks: array(10, plain()), images: array(13, "") }
 	w.images[MASTER] = j.kind==data.TEXT ? j.text : data.text_in(j, "default", data.text_in(game, "icon", ""))
 	// Of the icons that have to be opaque squares.
-	var square = _plain()
+	var square = plain()
 	square.opaque = true
 	if data.has_name(j, "background") {
 		square.colour = _asked(j, "icons")?
@@ -142,7 +142,7 @@ fn settings(game: data.Node) -> Icons! {
 
 fn _android(w: Icons, from: data.Node, square: IconLook) -> ! {
 	if from.kind!=data.NOTHING&&from.kind!=data.OBJECT { fail("icons.android: expected an object {\"legacy\", \"foreground\", \"background\", ...}") }
-	var layers = _plain()
+	var layers = plain()
 	layers.colour = pictures.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
 	if data.has_name(from, "background") {
 		let back = data.member(from, "background")
@@ -178,11 +178,11 @@ fn _android(w: Icons, from: data.Node, square: IconLook) -> ! {
 
 fn _round(v: f32) -> int = pictures.nearest(v)
 
-fn _empty(size: int) -> pictures.Picture = pictures.Picture { w: size, h: size, px: array(size*size*4, 0) }
+fn empty(size: int) -> pictures.Picture = pictures.Picture { w: size, h: size, px: array(size*size*4, 0) }
 
-// The picture as large as it fits into size x size.
-fn _inside(p: pictures.Picture, size: int) -> pictures.Picture {
-	let k = min(f64(size)/f64(p.w), f64(size)/f64(p.h))
+// The picture as large as it fits into wide x high.
+fn inside(p: pictures.Picture, wide, high: int) -> pictures.Picture {
+	let k = min(f64(wide)/f64(p.w), f64(high)/f64(p.h))
 	let w = max(1, int(f64(p.w)*k+0.5))
 	let h = max(1, int(f64(p.h)*k+0.5))
 	return w==p.w&&h==p.h ? p : pictures.Picture { w: w, h: h, px: pictures.resized(p, w, h) }
@@ -191,12 +191,13 @@ fn _inside(p: pictures.Picture, size: int) -> pictures.Picture {
 fn drawn(from: pictures.Picture, size: int, l: IconLook) -> [u8] {
 	let margin = _round(f32(size)*l.margin)
 	let side = max(1, size-2*margin)
-	let body = _empty(side)
+	let body = empty(side)
 	if l.has_colour { pictures.paint(body, l.colour) }
-	let art = _inside(from, max(1, _round(f32(side)*(1.0-2.0*l.padding))))
+	let room = max(1, _round(f32(side)*(1.0-2.0*l.padding)))
+	let art = inside(from, room, room)
 	pictures.blit(body, art, (side-art.w)/2, (side-art.h)/2, 1.0)
 	if l.circle { pictures.mask(body, pictures.CIRCLE, 0.0) } else if l.corner>0.0 { pictures.mask(body, pictures.ROUNDED, l.corner*f32(side)) }
-	let out = _empty(size)
+	let out = empty(size)
 	pictures.blit(out, body, margin, margin, 1.0)
 	if l.opaque { pictures.flatten(out.px, l.has_colour ? l.colour : pictures.edge(from)) }
 	return out.px

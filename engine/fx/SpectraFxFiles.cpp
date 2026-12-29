@@ -42,7 +42,7 @@ template<class T, size_t N> struct Room {
     Items first(size_t n) { return {bytes, n, sizeof(T)}; }
 };
 
-template<class T> Items all(const std::vector<T>& list) { return items(std::span(list)); }
+template<class T> Items all(const T& list) { return items(std::span(list)); }
 
 Items letters(const JsonRows& of) { return items(std::span(reinterpret_cast<const uint8_t*>(of.texts.data()), of.texts.size())); }
 

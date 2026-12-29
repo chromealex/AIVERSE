@@ -1609,7 +1609,7 @@ if(NEMI_VIDEO_PLATFORM_CODECS)
     elseif(ANDROID)
         target_sources(nemi_video PRIVATE engine/video/android/VideoCodecAndroid.cpp engine/video/android/VideoEncoderAndroid.cpp engine/video/android/CameraAndroid.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_ANDROID=1)
-        target_link_libraries(nemi_video PUBLIC mediandk camera2ndk ${CMAKE_DL_LIBS})
+        target_link_libraries(nemi_video PUBLIC nemi_system)
     elseif(EMSCRIPTEN)
         target_sources(nemi_video PRIVATE engine/video/web/VideoCodecWeb.cpp engine/video/web/VideoEncoderWeb.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_WEB=1)
@@ -1687,7 +1687,7 @@ add_library(nemi_models STATIC
     engine/render/neural/NeuralSurface.cpp
     engine/render/TextureGen.cpp
     engine/render/graph/TextureGraph.cpp
-    engine/render/MacroSurfaceRays.cpp)
+    engine/render/MacroSurfaceRays.cpp engine/render/MacroSurfaceRayHistory.cpp engine/render/MacroSurfaceRayPieces.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
 # to invalidate an otherwise identical glTF archive cooked on x86 or Wasm.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
@@ -1796,7 +1796,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME macro_frustum_estimate COMMAND nemi_macro_frustum_estimate_tests)
     set_tests_properties(macro_frustum_estimate PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(nemi_macro_scene_tests tests/render/macro_scene.cpp)
-    target_link_libraries(nemi_macro_scene_tests PRIVATE nemi_macro)
+    target_link_libraries(nemi_macro_scene_tests PRIVATE nemi_models nemi_macro)
     add_test(NAME macro_scene COMMAND nemi_macro_scene_tests)
     set_tests_properties(macro_scene PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(nemi_macro_virtual_points_tests tests/render/macro_virtual_points.cpp)
@@ -2661,7 +2661,7 @@ if(NEMI_PLATFORM STREQUAL "macos")
 elseif(NEMI_PLATFORM STREQUAL "ios")
     list(APPEND NEMI_RUNTIME_SRC engine/platform/ios/PlatformIOS.mm engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
 elseif(NEMI_PLATFORM STREQUAL "android")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/gfx/gl/GfxGL.cpp)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/platform/android/ActivityAndroid.cpp engine/gfx/gl/GfxGL.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
     list(APPEND NEMI_RUNTIME_SRC engine/platform/web/PlatformWeb.cpp engine/gfx/gl/GfxGL.cpp)
     if(NEMI_WEB_XR)
@@ -3146,7 +3146,7 @@ add_library(nemi_game_view STATIC engine/view/game/GameView.cpp engine/view/game
     engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GamePictureStones.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
     engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
-    engine/view/game/GameLights.cpp engine/view/game/GameLightsData.cpp engine/view/game/GameGroundFx.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
+    engine/view/game/GameLights.cpp engine/view/fledge/SceneLights.cpp engine/view/game/GameGroundFx.cpp engine/view/fledge/MarkLook.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
     engine/view/game/GameFieldView.cpp engine/view/game/GridSceneView.cpp
     engine/view/game/DirectControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
     engine/view/game/EncounterDecals.cpp   # boss encounters: telegraph decals, status rings (agent-df-encounters-glue)
@@ -3156,7 +3156,7 @@ if(NEMI_GAME_WITH_ACTOR_SYSTEMS)
 endif()
 # visual terrain detail surface (agent-terrain): shared by the view and the editor core (sculpt, validate)
 # + the planet surface maths (GamePlanet*: float cube-sphere surface, detail grid synthesis; editor planet detail ops)
-add_library(nemi_terrain_detail STATIC engine/view/game/GameTerrainLook.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp)
+add_library(nemi_terrain_detail STATIC engine/view/fledge/TerrainLook.cpp engine/view/fledge/PlanetFile.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp)
 target_link_libraries(nemi_terrain_detail PUBLIC nemi_game)
 target_link_libraries(nemi_game_view PUBLIC nemi_game nemi_models nemi_imgui nemi_roads_view)
 # Public Caverns visual host headers expose the Box3D geometry types.
@@ -3568,7 +3568,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
 endif()
 
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp tools/nemibuild/Plugins.cpp)
+    add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp)
     target_sources(nemibuild PRIVATE tools/nemibuild/TextureCompress.cpp)   # agent-unity-materials: ASTC packaging
     target_sources(nemibuild PRIVATE tools/nemibuild/Toolchains.cpp tools/nemibuild/ToolchainInstall.cpp)   # toolchains agent
     target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge nemi_build_fledge nemi_unpackers)
@@ -3936,7 +3936,6 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_tests PRIVATE nemi_plugins)     # native plugins bridge, store/ads services
     target_sources(nemi_tests PRIVATE tools/nemibuild/Toolchains.cpp)   # toolchain detection (fake HOME)
     target_link_libraries(nemi_tests PRIVATE nemi_build_fledge nemi_unpackers)
-    target_sources(nemi_tests PRIVATE tools/nemibuild/Plugins.cpp)   # plugin step: Info.plist / SKAdNetwork / Podfile (agent-sdk-plugins)
     target_link_libraries(nemi_tests PRIVATE nemi_editor_fledge)
     if(TARGET nemi_modelconv)   # model conversion step of packs (models agent)
         target_link_libraries(nemi_tests PRIVATE nemi_modelconv)
@@ -4173,7 +4172,7 @@ if(TARGET nemi_editor_core) # lighting agent: light_* / lighting_set operations
     target_include_directories(nemi_editor_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include) # shared planetary forest document validator
 endif()
 if(TARGET nemi_tests) # lighting agent: GPU-free lighting logic under test
-    target_sources(nemi_tests PRIVATE engine/view/game/GameLightsData.cpp engine/render/QualityGovernor.cpp)
+    target_sources(nemi_tests PRIVATE engine/view/fledge/SceneLights.cpp engine/render/QualityGovernor.cpp)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -4290,9 +4289,6 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
             target_link_libraries(${t} PRIVATE nemi_branding)
         endif()
     endforeach()
-    if(TARGET nemibuild)
-        target_sources(nemibuild PRIVATE tools/nemibuild/Branding.cpp)
-    endif()
 endif()
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/BrandingOps.cpp)
@@ -4394,7 +4390,7 @@ nemi_game_module(NEMI_GAME_WITH_TRAFFIC "Include city traffic (rules \"traffic\"
 target_sources(nemi_game PRIVATE engine/game/TrafficRoads.cpp)
 target_link_libraries(nemi_game PUBLIC nemi_roads)
 # water from splines: editor-time / presentation data (never read by the simulation; the editor bakes it into cells)
-target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp)
+target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp engine/view/fledge/WaterFile.cpp)
 # the engine's standard Lua library (rule-level mechanics) is compiled in: engine/game/lua/*.lua
 file(GLOB NEMI_STD_LUA CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/*.lua)
 set(NEMI_STD_LUA_H ${CMAKE_CURRENT_BINARY_DIR}/gen/StdLua.h)
@@ -5088,7 +5084,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Link only legacy water's data source rather than all RTS/editor/renderer.
     add_executable(nemi_ecs_nereid_legacy_raster_test
         tests/ecs_nereid_legacy_raster_test.cpp
-        engine/view/game/GameWater.cpp)
+        engine/view/fledge/WaterFile.cpp engine/view/game/GameWater.cpp)
     target_link_libraries(nemi_ecs_nereid_legacy_raster_test PRIVATE
         nemi_engine NEMI::lib_nereid_water)
     add_test(NAME ecs_nereid_legacy_raster_test
@@ -6853,6 +6849,7 @@ option(NEMI_BUILD_RENDERBENCH "Build the Sponza rendering benchmark" OFF)
 if(NEMI_BUILD_RENDERBENCH AND NEMI_DESKTOP)
     add_executable(nemi_static_light_grid_test tests/render/StaticLightGrid.cpp)
     target_include_directories(nemi_static_light_grid_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_static_light_grid_test PRIVATE nemi_models)
     nemi_keep_test_asserts(nemi_static_light_grid_test)
     add_test(NAME static_light_grid COMMAND nemi_static_light_grid_test)
     add_executable(nemi_interior_volumes_test tests/render/InteriorVolumes.cpp)   # occluded hemisphere ambient
@@ -7140,9 +7137,7 @@ if(TARGET nemi_runtime)
         target_sources(nemi_runtime PRIVATE engine/platform/microphone/MicrophoneApple.mm)
         set_source_files_properties(engine/platform/microphone/MicrophoneApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(nemi_runtime PUBLIC "-framework AVFoundation")
-    elseif(NEMI_PLATFORM STREQUAL "android")
-        target_sources(nemi_runtime PRIVATE engine/platform/microphone/MicrophoneAndroid.cpp)
-    else()
+    elseif(NOT NEMI_PLATFORM STREQUAL "android")   # there it is in engine/platform/android/ActivityAndroid.cpp
         target_sources(nemi_runtime PRIVATE engine/platform/microphone/MicrophoneNone.cpp)
     endif()
 endif()
@@ -7151,9 +7146,7 @@ if(TARGET nemi_runtime)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
         target_sources(nemi_runtime PRIVATE engine/platform/camera/CameraPermissionApple.mm)
         set_source_files_properties(engine/platform/camera/CameraPermissionApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    elseif(NEMI_PLATFORM STREQUAL "android")
-        target_sources(nemi_runtime PRIVATE engine/platform/camera/CameraPermissionAndroid.cpp)
-    else()
+    elseif(NOT NEMI_PLATFORM STREQUAL "android")   # there it is in engine/platform/android/ActivityAndroid.cpp
         target_sources(nemi_runtime PRIVATE engine/platform/camera/CameraPermissionNone.cpp)
     endif()
 endif()
@@ -7190,7 +7183,7 @@ if(TARGET nemi_runtime)
     elseif(NEMI_PLATFORM STREQUAL "linux")
         target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechLinux.cpp)
     elseif(NEMI_PLATFORM STREQUAL "android")
-        # engine/platform/android/PlatformAndroid.cpp implements it over NemiActivity / SystemSpeech.java
+        # engine/platform/android/ActivityAndroid.cpp implements it over NemiActivity / SystemSpeech.java
     else()
         target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechNone.cpp)
     endif()
@@ -9561,6 +9554,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_spatium_migrations_render_tests tests/libraries/spatium_migrations_render.cpp)
     target_include_directories(nemi_spatium_migrations_render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_spatium_migrations_render_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_spatium_migrations_render_tests PRIVATE nemi_models nemi_materials)   # boxes of MACRO
     add_test(NAME spatium_migrations_render COMMAND nemi_spatium_migrations_render_tests)
     set_tests_properties(spatium_migrations_render PROPERTIES LABELS "SPATIUM")
     add_executable(nemi_spatium_migrations_voxel_tests tests/libraries/spatium_migrations_voxel.cpp engine/core/Fixed.cpp)
@@ -11202,15 +11196,16 @@ endif()
 # SHATTER demo: stone gate cut by the modeling library, hit at one pillar; frames from the CPU capture backend
 # (examples/destruction/gate_demo.cpp). Needs the modeling library and the headless model frame.
 if(NEMI_BUILD_TOOLS AND NEMI_DESKTOP AND TARGET nemi_modeling AND TARGET nemi_headless_model_frame)
+    include(examples/destruction/fledge/Library.cmake)
     add_executable(nemi_shatter_gate_demo examples/destruction/gate_demo.cpp)
-    target_link_libraries(nemi_shatter_gate_demo PRIVATE nemi_engine nemi_headless_model_frame nemi_modeling)
+    target_link_libraries(nemi_shatter_gate_demo PRIVATE nemi_wreck_fledge nemi_engine nemi_headless_model_frame nemi_modeling)
     if(NEMI_BUILD_TESTS)
         add_test(NAME destruction_demo COMMAND nemi_shatter_gate_demo ${CMAKE_CURRENT_BINARY_DIR}/shatter-demo 60 0 0)
         set_tests_properties(destruction_demo PROPERTIES LABELS "DESTRUCTION")
     endif()
     # First-person shooting at a generated eight-storey building with a car below (examples/destruction/building_demo.cpp).
     add_executable(nemi_shatter_building_demo examples/destruction/building_demo.cpp)
-    target_link_libraries(nemi_shatter_building_demo PRIVATE nemi_engine nemi_headless_model_frame nemi_modeling)
+    target_link_libraries(nemi_shatter_building_demo PRIVATE nemi_wreck_fledge nemi_engine nemi_headless_model_frame nemi_modeling)
     if(NEMI_BUILD_TESTS)
         add_test(NAME destruction_building_demo COMMAND nemi_shatter_building_demo ${CMAKE_CURRENT_BINARY_DIR}/shatter-building 330 0 0)
         set_tests_properties(destruction_building_demo PROPERTIES LABELS "DESTRUCTION")

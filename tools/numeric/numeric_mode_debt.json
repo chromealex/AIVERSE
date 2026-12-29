@@ -37,7 +37,7 @@
   "apps/editor/core/ScenarioOps.cpp": 2,
   "apps/editor/core/SimTools.cpp": 4,
   "apps/editor/core/Workspace.cpp": 2,
-  "apps/editor/core/WorldInspect.cpp": 4,
+  "apps/editor/core/WorldInspect.cpp": 3,
   "apps/renderbench/WalkRange.h": 2,
   "apps/studio-native/StudioCavernsPreview.h": 4,
   "apps/studio-native/StudioPlanetForestWeather.h": 2,
