@@ -154,6 +154,13 @@ fn update_texture(g: gpu.Gpu, texture, x, y, w, h: int, data: [u8], pitch: int) 
 	gpu.make_of(g.door, UPDATE_TEXTURE, texture, [0, x, y, w, h, pitch], data, len(data), "")
 }
 
+extern fn _make_floats(door: ptr, op: int, a: long, row: [long], data: [f32], bytes: long, label: str) -> long = "nemi_gpu_make"
+
+// The same for pixels of floats.
+fn update_floats(g: gpu.Gpu, texture, x, y, w, h: int, data: [f32], pitch: int) {
+	_make_floats(g.door, UPDATE_TEXTURE, texture, [0, x, y, w, h, pitch], data, 4*long(len(data)), "")
+}
+
 value struct Region {
 	level: int
 	layer: int

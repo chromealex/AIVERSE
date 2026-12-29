@@ -1,0 +1,193 @@
+// What an owner of models that never move says of them, so that the pages of the sun's shadow can keep what they threw (engine/render/
+// SunShadowSurfaceSource.h, SunShadowRigidPose.h): a list of the models with their boxes, made before the picture and once more when it is drawn.
+// Only if both are the same the pages count.
+// CPU-ONLY: a few hundred boxes a picture
+use drawn_model
+use model_draft
+use subsurface
+use sun_shadow
+use sun_sources
+
+const _MOST = 65536
+const OVERLAYS = 10
+
+struct Solid {
+	model, shape_change, look_change: u64
+	vertices, indices: int // buffers
+	world: mat4
+	low, high: vec3
+}
+
+struct Receipt {
+	renderer, device, revision, fence: u64
+	solids, clear: [Solid] // clear: throw no shadow
+	overlays: [int] // buffers and pictures that lie on them, colour only
+}
+
+fn _nowhere() -> sun_shadow.ShadowBox = sun_shadow.ShadowBox { low: vec3(0.0), high: vec3(0.0), good: false }
+
+// The box of a model whose nodes stand at `places` and bend nowhere; not good if something of it can move or is not known.
+fn box(m: drawn_model.Model, world: mat4, places: [mat4]) -> sun_shadow.ShadowBox {
+	if len(m.nodes)==0||len(m.nodes)>_MOST||len(places)!=len(m.nodes)||len(m.skins)>0||m.in_clusters||m.sight!=none||m.alias||m.shape_change==0||m.look_change==0 { return _nowhere() }
+	var e = sun_sources.Envelope { low: vec3(0.0), high: vec3(0.0), count: 0, good: true }
+	for i in 0..len(m.nodes) {
+		let n = m.nodes[i]
+		if n.skin>=0 { return _nowhere() }
+		if n.mesh<0 { continue }
+		if n.mesh>=len(m.meshes)||m.meshes[n.mesh].bends { return _nowhere() }
+		let placed = drawn_model.times(world, places[i])
+		for p in m.meshes[n.mesh].parts {
+			if p.shapes!=0||len(p.joints)>0 { return _nowhere() }
+			if p.count!=0 { e = sun_sources.with(e, p.low, p.high, placed) }
+			if !e.good { return _nowhere() }
+		}
+	}
+	return sun_sources.whole(e)
+}
+
+fn _still_look(l: drawn_model.Look) -> bool = l.graph==none&&l.light==drawn_model.Light.Real&&l.grains==none
+
+fn _throws(l: drawn_model.Look) -> bool = l.alpha==model_draft.Alpha.Opaque&&!l.clear&&_still_look(l)
+
+fn _is_clear(l: drawn_model.Look) -> bool = l.alpha==model_draft.Alpha.Blend&&l.clear&&!l.casts&&_still_look(l)
+
+fn _is_there(m: drawn_model.Model) -> bool = m.vertices!=0&&m.indices!=0&&!m.has_baked&&len(m.baked)==0&&!m.own_shadow_detail
+
+fn _fits(m: drawn_model.Model, clear: bool) -> bool {
+	if !_is_there(m)||any(m.rules, r => len(r)>0)||len(m.order)!=len(m.nodes) { return false }
+	for n in m.nodes {
+		if n.loose||n.skin>=0 { return false }
+		if n.mesh<0 { continue }
+		if n.mesh>=len(m.meshes) { return false }
+		let mesh = m.meshes[n.mesh]
+		if mesh.bends||len(mesh.simpler)>0 { return false }
+		for p in mesh.parts {
+			// Of the materials only those count that are used: roads give each of their models all that they have.
+			if p.count==0||p.count%3!=0||p.material<0||p.material>=len(m.looks)||len(p.looks)>0 { return false }
+			let l = m.looks[p.material]
+			if !(clear ? _is_clear(l) : _throws(l)) { return false }
+		}
+	}
+	return true
+}
+
+// None if it could throw another shadow later. `clear`: it has to be one that throws none.
+fn solid(m: drawn_model.Model, world: mat4, clear: bool) -> Solid? {
+	if !_fits(m, clear) { return none }
+	let b = box(m, world, m.rest)
+	if !b.good { return none }
+	return Solid { model: m.id, shape_change: m.shape_change, look_change: m.look_change, vertices: m.vertices, indices: m.indices, world, low: b.low, high: b.high }
+}
+
+// The same for a model alone, as an editor shows it: none of its materials may move or be clear, also those that nobody uses.
+fn preview(m: drawn_model.Model, world: mat4) -> sun_shadow.ShadowBox {
+	if !_is_there(m)||len(m.nodes)!=len(m.rest)||len(m.looks)==0||!all(m.looks, l => _throws(l))||any(m.nodes, n => n.loose) { return _nowhere() }
+	for mesh in m.meshes {
+		if len(mesh.simpler)>0||mesh.bends||any(mesh.parts, p => p.count==0||p.material<0||p.material>=len(m.looks)) { return _nowhere() }
+	}
+	return box(m, world, m.rest)
+}
+
+fn new_receipt(renderer, device, revision, fence: u64) -> Receipt {
+	return Receipt { renderer, device, revision, fence, solids: [], clear: [], overlays: array(OVERLAYS, 0) }
+}
+
+fn add(r: Receipt, m: drawn_model.Model, world: mat4, clear: bool) -> bool {
+	let list = clear ? r.clear : r.solids
+	if len(list)>=_MOST { return false }
+	if let s = solid(m, world, clear) {
+		push(list, s)
+		return true
+	}
+	return false
+}
+
+// The box of a scene grows by all of them; not good if one is not.
+fn around(r: Receipt, e: sun_sources.Envelope) -> sun_sources.Envelope {
+	let here = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	var out = e
+	for list in [r.solids, r.clear] {
+		for s in list { out = sun_sources.with(out, s.low, s.high, here) }
+	}
+	return out
+}
+
+fn _same(a, b: Solid) -> bool {
+	return a.model==b.model&&a.shape_change==b.shape_change&&a.look_change==b.look_change&&a.vertices==b.vertices&&a.indices==b.indices&&drawn_model.same_place(a.world, b.world)&&drawn_model.same3(a.low, b.low)&&drawn_model.same3(a.high, b.high)
+}
+
+fn _same_all(a, b: [Solid]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if !_same(a[i], b[i]) { return false } }
+	return true
+}
+
+fn matches(a, b: Receipt) -> bool {
+	if a.renderer!=b.renderer||a.device!=b.device||a.revision!=b.revision||a.fence==0||a.fence!=b.fence { return false }
+	for i in 0..OVERLAYS { if a.overlays[i]!=b.overlays[i] { return false } }
+	return _same_all(a.solids, b.solids)&&_same_all(a.clear, b.clear)
+}
+
+fn _look() -> drawn_model.Look {
+	return drawn_model.Look {
+		light: drawn_model.Light.Real, graph: none, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0, occlusion: 1.0, glow: vec3(0.0),
+		glow_strength: 1.0, alpha: model_draft.Alpha.Opaque, cutoff: 0.5, both_sides: false, own_shade: false, back_shade: false, vertex_colours: true,
+		casts: true, takes_shadow: true, clear: false, fringe: false, team: model_draft.Team.None, team_strength: 1.0, picture: -1, metal_picture: -1,
+		normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, fixed_light: vec4(0.0),
+		fixed_shade: vec2(1.0, 0.0), shadow_spread: 0.0, through: 0.0, scatter: 0.0, scatter_colour: vec3(1.0), scatter_wide: 0.5, scatter_deep: 0.0,
+		block: subsurface.plain(), human: vec2(0.0), eye: vec4(0.0), relief: false, tile: vec2(1.0), grains: none
+	}
+}
+
+fn _turned(k: f32) -> mat4 = mat4(vec4(k, 0.0, 0.0, 0.0), vec4(0.0, k, 0.0, 0.0), vec4(0.0, 0.0, k, 0.0), vec4(5.0, 0.0, 0.0, 1.0))
+
+fn _block() -> drawn_model.Model {
+	let p = drawn_model.Part {
+		first: 0, count: 36, first_vertex: 0, vertices: 8, material: 0, joints: [], looks: [], low: vec3(-1.0), high: vec3(1.0), shapes: 0, has_page: false,
+		in_shadow_batch: false
+	}
+	return drawn_model.Model {
+		id: 7, path: "", nodes: [drawn_model.Node { mesh: 0, skin: -1, loose: false, bent: [] }], order: [0], rest: [_turned(1.0)],
+		meshes: [drawn_model.Mesh { parts: [p], shadow: p, batches: [], simpler: [], low: p.low, high: p.high, bends: false }], looks: [_look()], skins: [],
+		rules: [[]], sight: none, pictures: [], low: p.low, high: p.high, least_pixels: 0.0, own_shadow_detail: false, in_clusters: false, alias: false,
+		vertices: 1, indices: 2, shapes: 0, pool: false, base_vertex: 0, first_index: 0, index_bytes: 4, baked_skin: -1, baked_rate: 0.0, baked: [],
+		has_baked: false, shape_change: 1, look_change: 1
+	}
+}
+
+// Whether a block still counts after a change.
+fn _counts(change: fn(drawn_model.Model)) -> bool {
+	let m = _block()
+	change(m)
+	return solid(m, _turned(1.0), false)!=none
+}
+
+fn _loose(m: drawn_model.Model) { m.nodes[0].loose = true }
+fn _glass(m: drawn_model.Model) { m.looks[0].alpha = model_draft.Alpha.Blend }
+fn _odd(m: drawn_model.Model) { m.meshes[0].parts[0].count = 35 }
+fn _moved(m: drawn_model.Model) { m.shape_change = 0 }
+fn _unused(m: drawn_model.Model) {
+	push(m.looks, _look())
+	m.looks[1].alpha = model_draft.Alpha.Mask
+}
+
+test "what stands still" {
+	assert _counts(_unused)&&!_counts(_loose)&&!_counts(_glass)&&!_counts(_odd)&&!_counts(_moved)
+	let m = _block()
+	assert preview(m, _turned(1.0)).good
+	_unused(m)
+	assert !preview(m, _turned(1.0)).good
+	if let s = solid(m, _turned(2.0), false) { assert abs(s.low.x-13.0)<0.02&&abs(s.high.x-17.0)<0.02 } else { assert false }
+}
+
+test "receipts" {
+	let m = _block()
+	let a = new_receipt(1, 2, 3, 4)
+	let b = new_receipt(1, 2, 3, 4)
+	assert add(a, m, _turned(1.0), false)&&add(b, m, _turned(1.0), false)&&!add(a, m, _turned(1.0), true)&&matches(a, b)
+	m.look_change = 2
+	let c = new_receipt(1, 2, 3, 4)
+	assert add(c, m, _turned(1.0), false)&&!matches(a, c)&&!matches(new_receipt(1, 2, 3, 0), new_receipt(1, 2, 3, 0))
+	b.overlays[3] = 9
+	assert !matches(a, b)
+}
