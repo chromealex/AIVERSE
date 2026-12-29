@@ -2,28 +2,39 @@
 use actor_hands
 use actor_screen
 use actor_touch
+use bag_rules
 use battle_report
 use city_deals
-use ecology_page
-use load_plan
-use lobby
 use city_load
 use client_card
 use client_marks
+use ecology_page
 use game_data
 use game_rows
+use gameplay_settings
 use headless_report
 use hero_duel
+use i18n_tool
+use language_answers
+use load_plan
+use lobby
 use match_file
 use pad_cursor
+use picks
 use place_bot
 use place_config
 use place_door
+use place_grid
 use place_link
 use place_report
+use player_access
+use project_texts
 use pulse_route
 use real
+use softlock_report
+use touch_screen
 use zip_store
+use zone_graph
 
 @export(nemi_fdg_door_guest) fn door_guest(name, out: [u8]) -> int {
 	return place_door.guest(name, out)
@@ -310,4 +321,127 @@ fn _scene(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc { return ga
 
 @export(nemi_fdg_ecology_page) fn ecology_page_of(grounds: [ecology_page.EcologyGround], trees: [ecology_page.EcologyTree]) -> str {
 	return ecology_page.page(grounds, trees)
+}
+
+// The languages of a project. "need" and the files that the host has to read first (a name that ends in '/' is a folder), or "wrong" and
+// the message, or "done", the answer as JSON, then path and text of each file to write.
+@export(nemi_fdg_language_answer) fn language_answer(what, with, dir, assets: str, paths, texts: [str], found: [u8]) -> [str] {
+	let files = project_texts.files_of(paths, texts, found)
+	let write: [str] = []
+	let got = language_answers.answer(what, game_data.parse(with)??game_data.nothing(), dir, assets, files, write)
+	if len(files.wanted)>0 { return _then(["need"], files.wanted) }
+	return match got {
+		ok(x) => _then(["done", game_data.write(x)], write)
+		err(e) => ["wrong", e]
+	}
+}
+
+fn _then(out, more: [str]) -> [str] {
+	for x in more { push(out, x) }
+	return out
+}
+
+// The program nemi_i18n: "need" as above, or "done", its exit code, what it says and what goes to the error output, then the files.
+@export(nemi_fdg_language_tool) fn language_tool(args: [str], assets: str, paths, texts: [str], found: [u8]) -> [str] {
+	let files = project_texts.files_of(paths, texts, found)
+	let said = i18n_tool.run(args, assets, files)
+	if len(files.wanted)>0 { return _then(["need"], files.wanted) }
+	return _then(["done", str(said.code), join(said.out, ""), join(said.notes, "")], said.write)
+}
+
+// Mechanics that a game turns on: their settings, bags, places to build, picks, zones (engine/gameplay, engine/strategy).
+@export(nemi_fdg_gameplay_settings) fn gameplay_settings_read(text: str, row: [long]) -> [str] { return gameplay_settings.read(text, row) }
+
+@export(nemi_fdg_bag_check) fn bag_check(items: [bag_rules.BagStack], limits: bag_rules.BagLimits, kinds: [bag_rules.BagKind]) -> bag_rules.BagSaid {
+	return bag_rules.check(items, limits, kinds)
+}
+// Each gives the new bag (`bag_move`: both, one after the other) and puts its answer into said[0]; with a no the bag is not to be used.
+@export(nemi_fdg_bag_add) fn bag_add(items: [bag_rules.BagStack], limits: bag_rules.BagLimits, kinds: [bag_rules.BagKind], thing: bag_rules.BagStack, said: [bag_rules.BagSaid]) -> [bag_rules.BagStack] {
+	let next = copy(items)
+	said[0] = bag_rules.add(next, limits, kinds, thing)
+	return next
+}
+@export(nemi_fdg_bag_remove) fn bag_remove(items: [bag_rules.BagStack], thing: bag_rules.BagStack, said: [bag_rules.BagSaid]) -> [bag_rules.BagStack] {
+	let next = copy(items)
+	said[0] = bag_rules.remove_from(next, thing)
+	return next
+}
+@export(nemi_fdg_bag_move) fn bag_move(from, to: [bag_rules.BagStack], limits: bag_rules.BagLimits, kinds: [bag_rules.BagKind], thing: bag_rules.BagStack, said: [bag_rules.BagSaid], left: [int]) -> [bag_rules.BagStack] {
+	let a = copy(from)
+	let b = copy(to)
+	said[0] = bag_rules.move(a, b, limits, kinds, thing)
+	left[0] = len(a)
+	for x in b { push(a, x) }
+	return a
+}
+@export(nemi_fdg_bag_craft) fn bag_craft(items: [bag_rules.BagStack], limits: bag_rules.BagLimits, kinds: [bag_rules.BagKind], takes, gives: [bag_rules.BagStack], said: [bag_rules.BagSaid]) -> [bag_rules.BagStack] {
+	let next = copy(items)
+	said[0] = bag_rules.craft(next, limits, kinds, takes, gives)
+	return next
+}
+@export(nemi_fdg_bag_wear) fn bag_wear(items: [bag_rules.BagStack], worn: [int], kinds: [bag_rules.BagKind], id: long, place: int, said: [bag_rules.BagSaid]) -> [bag_rules.BagStack] {
+	let next = copy(items)
+	said[0] = bag_rules.wear(next, worn, kinds, id, place)
+	return next
+}
+@export(nemi_fdg_bag_can_wear) fn bag_can_wear(places: u64, place: int) -> bool { return bag_rules.can_wear(places, place) }
+
+@export(nemi_fdg_grid_cell) fn grid_cell(world, size: long) -> place_grid.GridCell { return place_grid.cell(world, size) }
+@export(nemi_fdg_grid_corner) fn grid_corner(cell, size: long) -> place_grid.GridCell { return place_grid.corner(cell, size) }
+@export(nemi_fdg_grid_check) fn grid_check(h: place_grid.GridHouse, look: fn(long, long), seen: [long]) -> place_grid.GridSaid { return place_grid.check(h, look, seen) }
+@export(nemi_fdg_reason_key) fn reason_key(reason: int) -> str { return place_grid.reason_key(reason) }
+
+@export(nemi_fdg_pick_meant) fn pick_meant(bindings: [picks.PickBinding], key: picks.PickKey) -> int { return picks.meant(bindings, key) }
+@export(nemi_fdg_pick_past_still) fn pick_past_still(value, still: long) -> long { return picks.past_still(value, still) }
+@export(nemi_fdg_pick_drags) fn pick_drags(from_x, from_y, x, y: int, slack: long) -> bool { return picks.drags(from_x, from_y, x, y, slack) }
+@export(nemi_fdg_picked) fn picked_after(now, more: [long], mode: int) -> [long] { return picks.picked(now, more, mode) }
+
+@export(nemi_fdg_touch_frame) fn touch_frame(
+	sticks: [touch_screen.TouchStick], buttons: [touch_screen.TouchButton], times: [f32], tracks: [touch_screen.TouchTrack], counts: [int], marks: [u8], now: [f32],
+	fingers: [touch_screen.ScreenFinger], seconds: f32, ways: [touch_screen.TouchWay], presses: [touch_screen.TouchPress], made: [touch_screen.TouchGesture]
+) -> int {
+	let l = touch_screen.TouchLayout { sticks, buttons, double_tap: times[0], long_press: times[1], swipe: times[2], slop: times[3] }
+	return touch_screen.frame(l, tracks, counts, marks, now, fingers, seconds, ways, presses, made)
+}
+@export(nemi_fdg_access_seen) fn access_seen(c: player_access.AccessColour, sight: int) -> player_access.AccessColour { return player_access.seen(c, player_access.sight_of(sight)) }
+@export(nemi_fdg_access_helped) fn access_helped(c: player_access.AccessColour, sight: int, help: f32) -> player_access.AccessColour {
+	return player_access.helped(c, player_access.sight_of(sight), help)
+}
+@export(nemi_fdg_access_wrong) fn access_wrong(numbers: [f32], actions: [str], counts: [int], keys: [str]) -> str {
+	return player_access.wrong(player_access.of_host(numbers, actions, counts, keys))??""
+}
+// Pairs of a key and an action; those of one key follow each other.
+@export(nemi_fdg_access_conflicts) fn access_conflicts(numbers: [f32], actions: [str], counts: [int], keys: [str]) -> [str] {
+	let out: [str] = []
+	for c in player_access.conflicts(player_access.of_host(numbers, actions, counts, keys)) {
+		for a in c.actions {
+			push(out, c.key)
+			push(out, a)
+		}
+	}
+	return out
+}
+@export(nemi_fdg_access_binds) fn access_binds(action, key: str, place, count: int) -> bool { return player_access.binds(action, key, place, count) }
+@export(nemi_fdg_access_flashes) fn access_flashes(less_motion: bool, flashes: f32) -> f32 { return player_access.flashes_left(less_motion, flashes) }
+
+@export(nemi_fdg_zones_fit) fn zones_fit(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor]) -> bool { return zone_graph.fits(zones, doors) }
+@export(nemi_fdg_zones_state_fits) fn zones_state_fits(s: [int]) -> bool { return zone_graph.state_fits(s) }
+@export(nemi_fdg_zones_belong) fn zones_belong(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], s: [int]) -> bool { return zone_graph.belongs(zones, doors, s) }
+@export(nemi_fdg_zones_begin) fn zones_begin(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], start, abilities: int) -> [int] { return zone_graph.begin(zones, doors, start, abilities) }
+@export(nemi_fdg_zones_move) fn zones_move(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], s: [int], to: int) -> [int] { return zone_graph.move(zones, doors, s, to) }
+@export(nemi_fdg_zones_respawn) fn zones_respawn(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], s: [int]) -> [int] { return zone_graph.respawn(zones, doors, s) }
+@export(nemi_fdg_zones_prove) fn zones_prove(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], s: [int], respawns: bool, budget: long) -> [int] {
+	return zone_graph.prove(zones, doors, s, respawns, budget)
+}
+
+// The report of the check for dead ends. `n` and `names` hold what softlock_report.look_of reads.
+@export(nemi_fdg_softlock_report) fn softlock_report_of(n: [long], names: [str], verdict: str, place: fn(int, int) -> f64) -> str {
+	return game_data.write(softlock_report.report(softlock_report.look_of(n, names), verdict, place))
+}
+// The picture of a finding: its colours, then sides[0] is its width and sides[1] its height.
+@export(nemi_fdg_softlock_picture) fn softlock_picture(n: [long], names: [str], walkable: [u8], finding, size: int, sides: [int]) -> [u8] {
+	let p = softlock_report.picture(softlock_report.look_of(n, names), walkable, finding, size)
+	sides[0] = p.wide
+	sides[1] = p.high
+	return p.px
 }
