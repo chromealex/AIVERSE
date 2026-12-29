@@ -40,5 +40,7 @@
   `StudioPanelInputTests.cpp` linked by hand passes. `human_requests`: old branches against the new ones, 400,000 requests: 0 differ; wrong
   requests throw `std::runtime_error` with the same text. `asset_records`: two programs with the old and the new `StudioAssetCatalog.cpp` do
   the same 1,200 edits on a small project: the same answers, errors and files.
+- `live_forest`: the whole old drawing of the forest against the new one with a stand-in renderer, 2,000 pictures of random forests with up to
+  1,500 plants, 17.5 million numbers that go to the renderer: 0 differ; a picture 1.08 -> 0.57 ms.
 
 Next: the rest of `StudioScene.cpp`, the rest of `StudioSession.cpp`.

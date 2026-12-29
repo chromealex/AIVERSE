@@ -1634,22 +1634,23 @@ std::optional<render::float3> studioForestVec(const Json& value){
     return v;
 }
 std::optional<render::mat4> studioForestFrame(render::float3 origin,render::float3 up,render::float3 east){
-    if(render::dot(up,up)<.5f)return {};
-    up=render::normalize(up);east=east-up*render::dot(east,up);
-    if(render::dot(east,east)<.0001f)return {};
-    east=render::normalize(east);
-    const auto forward=render::normalize(render::cross(east,up));
-    render::mat4 basis;
-    const render::float3 axes[3]={east,up,forward};
-    for(int i=0;i<3;++i){basis.at(0,i)=axes[i].x;basis.at(1,i)=axes[i].y;basis.at(2,i)=axes[i].z;}
-    return render::mat4::translate(origin)*basis;
+    const fledge::LivingPlant plant{origin,up,east,1000,1000,0,2};
+    const auto shape=fledge::forestShapes({&plant,1},1.f)[0];
+    if(!shape.seen)return {};
+    return shape.frame(origin,{1,1,1});
+}
+fledge::LivingPlant studioForestPlant(const Json& row,bool shrub){
+    const auto small=[&](const char* key){return int32_t(std::clamp<int64_t>(row.getInt(key),-1,1001));};
+    const auto at=studioForestVec(row["position"]),up=studioForestVec(row["up"]),east=studioForestVec(row["east"]);
+    return {at.value_or(render::float3{}),up.value_or(render::float3{}),east.value_or(render::float3{}),
+        small("sizePermille"),small("foliagePermille"),shrub,at?(up&&east?2:1):0};
+}
+render::float4 studioForestColor(bool leafy,float opacity){
+    return leafy?render::float4{.13f,.31f,.10f,opacity}:render::float4{.27f,.15f,.08f,opacity};
 }
 uint32_t studioForestRootTier(const Json& row){
     if(!row.getBool("visibleRoots"))return 0;
-    const auto depth=row.getInt("rootDepthCm"),exposed=row.getInt("exposedCm");
-    if(depth<=0||depth>10000||exposed<=0||exposed>depth)return 0;
-    // Same three depth tiers as ArborForestAdapter::exposedRootTier.
-    return uint32_t(std::clamp<int64_t>((exposed*3+depth-1)/depth,1,3));
+    return fledge::forestRoots(row.getInt("rootDepthCm"),row.getInt("exposedCm"));
 }
 }
 void StudioScene::syncPlanetForestModels(const editor::MapDoc& doc,const std::string& projectPath){
@@ -1818,7 +1819,7 @@ void StudioScene::syncPlanetForestModels(const editor::MapDoc& doc,const std::st
         planetForestModelsPending_=true;return;
     }
 }
-void StudioScene::drawPlanetForestFarChunks(const Json& rows,float flora,int width,int height){
+void StudioScene::drawPlanetForestFarChunks(std::vector<ForestFarPlant> rows,float flora,int width,int height){
     const auto body=planetPreview_->bodyId;
     const auto epoch=planetLiveSnapshot_.getStr("epoch");
     const bool changed=planetForestFarBody_!=body||planetForestFarProject_!=planetLiveProject_||
@@ -1830,62 +1831,33 @@ void StudioScene::drawPlanetForestFarChunks(const Json& rows,float flora,int wid
         clearPlanetForestFarMesh();planetForestFarBody_=body;planetForestFarProject_=planetLiveProject_;
         planetForestFarPath_=planetLivePath_;planetForestFarEpoch_=epoch;planetForestFarRevision_=planetLiveRevision_;
     }
-    std::map<int64_t,Json> requested;
-    for(const auto& row:rows.items()){
-        const auto cell=row.getInt("cell",-1);if(cell<0)continue;
-        auto it=requested.find(cell);
-        if(it==requested.end())it=requested.emplace(cell,Json::array()).first;
-        it->second.push(row);
-    }
-    // Bound the actual proxy geometry, rather than culling a cell centre.
-    // Clip planes are extracted from the same view/projection as the Scene.
-    const auto view=viewCamera();
-    const auto clip=view.proj(float(std::max(1,width))/float(std::max(1,height)),false)*view.view();
-    const auto eye=view.eye();
-    struct Candidate { int64_t cell; bool horizon; float distance; size_t bytes; };
-    std::vector<Candidate> order;
-    size_t frustumRejected=0,horizonRejected=0;
-    const float inner=planetLiveTerrainVisible_?planetLiveOccluderRadius_:planetAuthoredOccluderRadius_;
-    constexpr size_t gpuBudget=64u*1024u*1024u;
-    // Each proxy is six vertices and twelve uint32 indices. Use the actual
-    // CPU upload vertex type and a conservative overhead per resident chunk.
-    render::MeshBuilder layout;
-    const size_t proxyBytes=6*sizeof(layout.vertices()[0])+12*sizeof(uint32_t);
-    for(const auto& [cell,chunkRows]:requested){
-        render::float3 lo{INFINITY,INFINITY,INFINITY},hi{-INFINITY,-INFINITY,-INFINITY};
-        for(const auto& row:chunkRows.items()){
-            const auto p=studioForestVec(row["position"]);if(!p)continue;
-            const float h=flora*float(std::clamp<int64_t>(row.getInt("sizePermille"),0,1000))*.006f;
-            lo={std::min(lo.x,p->x-h),std::min(lo.y,p->y-h),std::min(lo.z,p->z-h)};
-            hi={std::max(hi.x,p->x+h),std::max(hi.y,p->y+h),std::max(hi.z,p->z+h)};
+    // The same order of plants every time, so that a chunk is not made again for nothing.
+    std::erase_if(rows,[](const auto& row){return row.cell<0;});
+    std::sort(rows.begin(),rows.end(),[](const auto& a,const auto& b){return std::tie(a.cell,a.species,a.key)<std::tie(b.cell,b.species,b.key);});
+    std::vector<fledge::LivingPlant> plants;
+    std::vector<fledge::LivingChunk> chunks;
+    std::vector<int64_t> cells;
+    for(const auto& row:rows){
+        if(cells.empty()||cells.back()!=row.cell){
+            cells.push_back(row.cell);
+            chunks.push_back({int32_t(plants.size()),0,planetForestFarChunks_.count(row.cell)>0});
         }
-        if(!std::isfinite(lo.x))continue;
-        const auto center=(lo+hi)*.5f,half=(hi-lo)*.5f;
-        // Small padded frustum to prefetch at viewport boundaries.
-        const bool outside=fledge::boxBeside(clip,center,half,planetForestFarChunks_.count(cell)?.08f:.04f,view.distance);
-        if(outside){++frustumRejected;continue;}
-        if(studioPlanetOccludesSphere(view,center,std::sqrt(render::dot(half,half)),inner)){++horizonRejected;continue;}
-        const auto delta=center-eye;
-        // Non-occluded back-facing relief remains eligible, at lower priority.
-        const bool behind=render::dot(center,view.ortho?eye-view.target:eye-center)<0.f;
-        order.push_back({cell,behind,render::dot(delta,delta),chunkRows.size()*proxyBytes+4096u});
+        plants.push_back(row.plant);++chunks.back().count;
     }
-    std::sort(order.begin(),order.end(),[](const Candidate& a,const Candidate& b){
-        return std::tie(a.horizon,a.distance,a.cell)<std::tie(b.horizon,b.distance,b.cell);
-    });
+    const auto plantsOf=[&](const fledge::LivingChunk& c){return std::span<const fledge::LivingPlant>(plants).subspan(size_t(c.first),size_t(c.count));};
+    // Each plant is six vertices and twelve indices; some more for each chunk.
+    render::MeshBuilder layout;
+    const auto order=fledge::forestPlan(viewCamera(),float(std::max(1,width))/float(std::max(1,height)),
+        planetLiveTerrainVisible_?planetLiveOccluderRadius_:planetAuthoredOccluderRadius_,plants,chunks,flora,
+        int(6*sizeof(layout.vertices()[0])+12*sizeof(uint32_t)),4096);
+    constexpr size_t gpuBudget=64u*1024u*1024u;
     std::set<int64_t> resident;
-    size_t plannedBytes=0,budgetRejected=0;
-    for(const auto& c:order){
-        if(c.bytes>gpuBudget-plannedBytes){++budgetRejected;continue;}
-        plannedBytes+=c.bytes;resident.insert(c.cell);
-    }
-    // Stable identity order prevents camera ranking alone from invalidating a mesh.
-    for(auto& [cell,chunkRows]:requested){
-        auto sorted=chunkRows.items();
-        std::sort(sorted.begin(),sorted.end(),[](const Json& a,const Json& b){
-            return std::make_pair(a.getInt("species"),a.getStr("key"))<std::make_pair(b.getInt("species"),b.getStr("key"));
-        });
-        chunkRows=Json::array();for(auto& row:sorted)chunkRows.push(std::move(row));
+    size_t frustumRejected=0,horizonRejected=0,budgetRejected=0;
+    for(const auto& pick:order)switch(pick.state){
+        case fledge::LivingChunkState::Stays:resident.insert(cells[size_t(pick.chunk)]);break;
+        case fledge::LivingChunkState::Over:++budgetRejected;break;
+        case fledge::LivingChunkState::Beside:++frustumRejected;break;
+        case fledge::LivingChunkState::Behind:++horizonRejected;break;
     }
     for(auto it=planetForestFarChunks_.begin();it!=planetForestFarChunks_.end();){
         if(resident.count(it->first)){++it;continue;}
@@ -1898,15 +1870,22 @@ void StudioScene::drawPlanetForestFarChunks(const Json& rows,float flora,int wid
     constexpr size_t maxUploadsPerFrame=16;
     size_t residentBytes=0;
     for(const auto& [cell,chunk]:planetForestFarChunks_)residentBytes+=chunk.bytes;
-    std::vector<int64_t> drawCells,pendingCells;
+    std::vector<int64_t> drawCells;
+    std::vector<fledge::LivingChunk> pendingChunks;
     for(const auto& candidate:order){
-        const auto cell=candidate.cell;if(!resident.count(cell))continue;
-        const auto& chunkRows=requested.at(cell);
+        if(candidate.state!=fledge::LivingChunkState::Stays)continue;
+        const auto cell=cells[size_t(candidate.chunk)];
+        const auto& asked=chunks[size_t(candidate.chunk)];
+        const auto chunkPlants=plantsOf(asked);
+        const auto bytes=size_t(candidate.bytes);
         auto found=planetForestFarChunks_.find(cell);
-        if(found==planetForestFarChunks_.end()||!(found->second.rows==chunkRows)||found->second.scale!=flora){
-            if(uploads>=maxUploadsPerFrame||!acquireIdle()){++pending;pendingCells.push_back(cell);continue;}
+        const auto same=[&](const std::vector<fledge::LivingPlant>& old){
+            return old.size()==chunkPlants.size()&&!std::memcmp(old.data(),chunkPlants.data(),chunkPlants.size_bytes());
+        };
+        if(found==planetForestFarChunks_.end()||!same(found->second.plants)||found->second.scale!=flora){
+            if(uploads>=maxUploadsPerFrame||!acquireIdle()){++pending;pendingChunks.push_back(asked);continue;}
             // Prefer allocating the replacement before releasing the old mesh.
-            if(candidate.bytes>gpuBudget-std::min(gpuBudget,residentBytes)){
+            if(bytes>gpuBudget-std::min(gpuBudget,residentBytes)){
                 // If temporary double allocation cannot fit, free only this
                 // obsolete mesh and use the current-tick fallback until retry.
                 if(found!=planetForestFarChunks_.end()){
@@ -1914,45 +1893,34 @@ void StudioScene::drawPlanetForestFarChunks(const Json& rows,float flora,int wid
                     if(found->second.mesh.ib.valid())device_->destroyBuffer(found->second.mesh.ib);
                     residentBytes-=found->second.bytes;planetForestFarChunks_.erase(found);
                 }
-                if(candidate.bytes>gpuBudget-std::min(gpuBudget,residentBytes)){++pending;pendingCells.push_back(cell);continue;}
+                if(bytes>gpuBudget-std::min(gpuBudget,residentBytes)){++pending;pendingChunks.push_back(asked);continue;}
             }
             render::MeshBuilder builder;
-            for(const auto& row:chunkRows.items()){
-                const auto p=studioForestVec(row["position"]),up=studioForestVec(row["up"]),east=studioForestVec(row["east"]);
-                const auto size=row.getInt("sizePermille");
-                if(!p||!up||!east||size<=0||size>1000)continue;
-                const auto frame=studioForestFrame(*p,*up,*east);if(!frame)continue;
-                const float h=flora*float(size)*.001f*(row.getBool("shrub")?1.5f:6.f);
-                const float cover=float(std::clamp<int64_t>(row.getInt("foliagePermille"),0,1000))*.001f;
-                const auto u=render::normalize(*up),e=render::normalize(*east),n=render::normalize(render::cross(u,e));
-                const float w=h*(.035f+.24f*cover);
-                const auto color=cover>0.f?render::rgba(55,105,48):render::rgba(100,72,48);
-                // Two crossed, double-sided tapered silhouettes in the local tangent frame.
-                for(const auto side:{e,n}){
-                    const auto normal=render::normalize(render::cross(side,u));
-                    const auto b=uint32_t(builder.vertexCount());
-                    builder.addVertex(*p-side*w,normal,color);builder.addVertex(*p+side*w,normal,color);builder.addVertex(*p+u*h,normal,color);
-                    builder.addTriangle(b,b+1,b+2);builder.addTriangle(b+2,b+1,b);
-                }
+            // Two crossed triangles for each plant, seen from both sides.
+            const auto corners=fledge::forestCorners(chunkPlants,flora);
+            for(size_t i=0;i+2<corners.size();i+=3){
+                const auto first=uint32_t(builder.vertexCount());
+                for(size_t k=i;k<i+3;++k)
+                    builder.addVertex(corners[k].at,corners[k].facing,corners[k].leafy?render::rgba(55,105,48):render::rgba(100,72,48));
+                builder.addTriangle(first,first+1,first+2);builder.addTriangle(first+2,first+1,first);
             }
-
             ++uploads;
             if(builder.vertexCount()==0)continue;
             auto next=builder.upload(*device_);
             if(!next.vb.valid()||!next.ib.valid()){
                 if(next.vb.valid())device_->destroyBuffer(next.vb);
                 if(next.ib.valid())device_->destroyBuffer(next.ib);
-                ++pending;pendingCells.push_back(cell);continue;
+                ++pending;pendingChunks.push_back(asked);continue;
             }
             auto& chunk=planetForestFarChunks_[cell];
             if(chunk.mesh.vb.valid())device_->destroyBuffer(chunk.mesh.vb);
             if(chunk.mesh.ib.valid())device_->destroyBuffer(chunk.mesh.ib);
-            residentBytes-=chunk.bytes;chunk.mesh=next;chunk.rows=chunkRows;chunk.scale=flora;chunk.bytes=candidate.bytes;residentBytes+=chunk.bytes;
+            residentBytes-=chunk.bytes;chunk.mesh=next;chunk.plants.assign(chunkPlants.begin(),chunkPlants.end());chunk.scale=flora;chunk.bytes=bytes;residentBytes+=chunk.bytes;
             found=planetForestFarChunks_.find(cell);
         }
         if(found!=planetForestFarChunks_.end()&&found->second.mesh.vb.valid()&&found->second.mesh.ib.valid()){
             drawCells.push_back(cell);
-            drawn+=chunkRows.size();
+            drawn+=chunkPlants.size();
         }
     }
     // Do not destroy or upload a chunk after submitting a draw for it.
@@ -1962,23 +1930,18 @@ void StudioScene::drawPlanetForestFarChunks(const Json& rows,float flora,int wid
     // tangent proxies using the already resident primitive instead.
     size_t pendingProxies=0;
     constexpr size_t maxPendingProxies=2048;
-    for(const auto cell:pendingCells){
-        for(const auto& row:requested.at(cell).items()){
-            if(pendingProxies>=maxPendingProxies)break;
-            const auto p=studioForestVec(row["position"]),up=studioForestVec(row["up"]),east=studioForestVec(row["east"]);
-            const auto size=row.getInt("sizePermille");
-            if(!p||!up||!east||size<=0||size>1000)continue;
-            const auto frame=studioForestFrame(*p,*up,*east);if(!frame)continue;
-            const float h=flora*float(size)*.001f*(row.getBool("shrub")?1.5f:6.f);
-            const float cover=float(std::clamp<int64_t>(row.getInt("foliagePermille"),0,1000))*.001f;
-            const float w=h*(.035f+.24f*cover);
-            const render::float4 color=cover>0.f?render::float4{.13f,.31f,.10f,1}:render::float4{.27f,.15f,.08f,1};
-            renderer_.drawMesh(cube_,*frame*render::mat4::translate({0,h*.5f,0})*render::mat4::scale({w*2,h,w*2}),color,render::kDrawNoCastShadow);
+    for(const auto& asked:pendingChunks){
+        if(pendingProxies>=maxPendingProxies)break;
+        const auto chunkPlants=plantsOf(asked);
+        const auto shapes=fledge::forestShapes(chunkPlants,flora);
+        for(size_t i=0;i<shapes.size()&&pendingProxies<maxPendingProxies;++i){
+            const auto& shape=shapes[i];if(!shape.seen)continue;
+            renderer_.drawMesh(cube_,shape.frame(chunkPlants[i].at+shape.up*(shape.h*.5f),{shape.w*2,shape.h,shape.w*2}),
+                studioForestColor(shape.leafy,1),render::kDrawNoCastShadow);
             ++pendingProxies;
         }
-        if(pendingProxies>=maxPendingProxies)break;
     }
-    lightingStatus_+=statusText("chunks",{{"drawn",drawn},{"resident",drawCells.size()},{"asked",requested.size()},{"temporary",pendingProxies},
+    lightingStatus_+=statusText("chunks",{{"drawn",drawn},{"resident",drawCells.size()},{"asked",cells.size()},{"temporary",pendingProxies},
         {"beside",frustumRejected},{"behind",horizonRejected},{"over",budgetRejected},{"kib",residentBytes/1024},{"pending",pending}});
 }
 void StudioScene::drawLivePlanetForestMeshes(const editor::MapDoc& doc,const std::string& projectPath,int width,int height){
@@ -2001,10 +1964,8 @@ void StudioScene::drawLivePlanetForestMeshes(const editor::MapDoc& doc,const std
         return row.getStr("body")==planetPreview_->bodyId&&!row.getBool("spent")&&!row.getBool("physical")&&
             !row.getBool("fallen")&&!row.getBool("harvested")&&row.getStr("habit")!="grass";
     };
-    const auto proxyRow=[](const Json& row){
-        Json proxy=Json::object();
-        for(const char* key:{"cell","species","key","position","up","east","sizePermille","foliagePermille"})proxy.set(key,row[key]);
-        proxy.set("shrub",Json::fromBool(row.getStr("habit")=="shrub"));return proxy;
+    const auto farPlant=[](const Json& row,bool shrub){
+        return ForestFarPlant{row.getInt("cell",-1),row.getInt("species"),row.getStr("key"),studioForestPlant(row,shrub)};
     };
     // Shared unit silhouette. Transitional draws do not rebuild the cell mesh
     // each frame and do not retain any previous ECS pose or retirement state.
@@ -2021,50 +1982,49 @@ void StudioScene::drawLivePlanetForestMeshes(const editor::MapDoc& doc,const std
         else{if(next.vb.valid())device_->destroyBuffer(next.vb);if(next.ib.valid())device_->destroyBuffer(next.ib);}
     }
     const bool canBlend=planetForestBlendProxy_.vb.valid()&&planetForestBlendProxy_.ib.valid();
-    Json far=Json::array(),detail=Json::array();
+    std::vector<ForestFarPlant> far;
+    Json detail=Json::array();
     std::map<ForestVisualId,float> nextWeights;
-    std::vector<std::pair<Json,float>> fadingProxies;
-    constexpr size_t maxTransitions=256;
+    std::vector<fledge::LivingPlant> fadingPlants;
+    std::vector<float> fadingOpacity;
+    constexpr int maxTransitions=256;
     constexpr float blendSeconds=.30f;
-    const auto weight=[&](const ForestVisualId& id,float target){
-        const auto it=planetForestDetailWeights_.find(id);
-        const float previous=it==planetForestDetailWeights_.end()?0.f:it->second;
-        if(first||!canBlend||fadingProxies.size()>=maxTransitions)return target;
-        return previous+std::clamp(target-previous,-dt/blendSeconds,dt/blendSeconds);
+    std::vector<fledge::LivingFade> fades;
+    std::vector<std::pair<const Json*,bool>> fadeRows; // the row; does the plant stand
+    const auto fade=[&](const Json& row,bool isFar,bool stands){
+        const auto it=planetForestDetailWeights_.find(visualId(row));
+        fades.push_back({it==planetForestDetailWeights_.end()?0.f:it->second,isFar,stands&&planetForestModels_.count(uint32_t(row.getInt("species")))>0});
+        fadeRows.push_back({&row,stands});
     };
+    for(const auto& row:planetLiveSnapshot_["forest"]["plants"].items())fade(row,false,standing(row));
+    for(const auto& row:planetLiveSnapshot_["forest"]["farPlants"].items())fade(row,true,true);
+    const auto weights=fledge::forestFades(fades,dt/blendSeconds,first||!canBlend,maxTransitions);
     size_t fallback=0;
-    for(const auto& row:planetLiveSnapshot_["forest"]["plants"].items()){
-        if(!standing(row)){detail.push(row);continue;}
-        const auto id=visualId(row);
-        if(!planetForestModels_.count(uint32_t(id.first))){far.push(proxyRow(row));++fallback;continue;}
-        const float w=weight(id,1.f);nextWeights.emplace(id,w);
-        if(w<.999f){fadingProxies.emplace_back(proxyRow(row),1.f-w);}
-        detail.push(row);
-    }
-    for(const auto& row:planetLiveSnapshot_["forest"]["farPlants"].items()){
-        const auto id=visualId(row);
-        const float w=planetForestModels_.count(uint32_t(id.first))?weight(id,0.f):0.f;
-        if(w<=.001f){far.push(row);continue;}
-        nextWeights.emplace(id,w);
-        fadingProxies.emplace_back(row,1.f-w);
+    for(size_t i=0;i<fades.size();++i){
+        const Json& row=*fadeRows[i].first;
+        if(!fadeRows[i].second){detail.push(row);continue;}
+        const float w=weights[i];
+        const bool shrub=fades[i].far?row.getBool("shrub"):row.getStr("habit")=="shrub";
+        if(!fades[i].known||(fades[i].far&&w<=.001f)){
+            far.push_back(farPlant(row,shrub));fallback+=!fades[i].far;continue;
+        }
+        nextWeights.emplace(visualId(row),w);
+        if(fades[i].far||w<.999f){fadingPlants.push_back(studioForestPlant(row,shrub));fadingOpacity.push_back(1.f-w);}
+        if(!fades[i].far){detail.push(row);continue;}
         Json outgoing=row;
         outgoing.set("body",Json::string(planetPreview_->bodyId));
-        outgoing.set("habit",Json::string(row.getBool("shrub")?"shrub":"tree"));
+        outgoing.set("habit",Json::string(shrub?"shrub":"tree"));
         outgoing.set("dead",Json::fromBool(row.getInt("foliagePermille")==0));
         detail.push(std::move(outgoing));
     }
     planetForestDetailWeights_=std::move(nextWeights);
-    drawPlanetForestFarChunks(far,flora,width,height);
-    for(const auto& [row,opacity]:fadingProxies){
-        if(opacity<=.001f)continue;
-        const auto p=studioForestVec(row["position"]),up=studioForestVec(row["up"]),east=studioForestVec(row["east"]);
-        const auto size=row.getInt("sizePermille");if(!p||!up||!east||size<=0||size>1000)continue;
-        const auto frame=studioForestFrame(*p,*up,*east);if(!frame)continue;
-        const float h=flora*float(size)*.001f*(row.getBool("shrub")?1.5f:6.f);
-        const float cover=float(std::clamp<int64_t>(row.getInt("foliagePermille"),0,1000))*.001f;
-        const float w=h*(.035f+.24f*cover);
-        const render::float4 color=cover>0.f?render::float4{.13f,.31f,.10f,opacity}:render::float4{.27f,.15f,.08f,opacity};
-        renderer_.drawMesh(planetForestBlendProxy_,*frame*render::mat4::scale({w,h,w}),color,render::kDrawNoCastShadow);
+    drawPlanetForestFarChunks(std::move(far),flora,width,height);
+    const auto fadingShapes=fledge::forestShapes(fadingPlants,flora);
+    for(size_t i=0;i<fadingShapes.size();++i){
+        const auto& shape=fadingShapes[i];
+        if(!shape.seen||fadingOpacity[i]<=.001f)continue;
+        renderer_.drawMesh(planetForestBlendProxy_,shape.frame(fadingPlants[i].at,{shape.w,shape.h,shape.w}),
+            studioForestColor(shape.leafy,fadingOpacity[i]),render::kDrawNoCastShadow);
     }
     static const std::vector<uint8_t> barkOnly{1,0};
     planetForestSeasonMaterials_.clear();
@@ -2079,22 +2039,23 @@ void StudioScene::drawLivePlanetForestMeshes(const editor::MapDoc& doc,const std
             const auto species=uint32_t(row.getInt("species"));
             if(!center||!axis||radius<=0||radius>1000||half<=0||half>1000){++missing;continue;}
             const auto right=studioForestVec(cap["right"]);
-            const auto frame=studioForestFrame(*center,*axis,right.value_or(std::abs(axis->y)<.9f?render::float3{0,1,0}:render::float3{1,0,0}));
-            if(!frame){++missing;continue;}
+            fledge::LivingTrunk lying{*center,*axis,right.value_or(render::float3{}),radius,half,right.has_value(),0,0};
+            if(!fledge::forestTrunk(lying)){++missing;continue;}
             const auto trunk=planetForestOverlays_.arborTrunks.find(species);
             const auto prototype=planetForestModels_.find(species);
             if(trunk!=planetForestOverlays_.arborTrunks.end()&&prototype!=planetForestModels_.end()&&right){
                 render::ModelDraw draw;
                 draw.model=prototype->second.get();
                 draw.materialMask=&barkOnly;
-                draw.world=studioFallenArborTransform(*frame,trunk->second,radius,half);
+                lying.trunkRadius=int32_t(trunk->second.radiusCm);lying.trunkHeight=int32_t(trunk->second.heightCm);
+                draw.world=*fledge::forestTrunk(lying);
                 renderer_.drawModel(draw);++rendered;continue;
             }
             const auto log=planetForestLogModels_.find(species);
             if(log==planetForestLogModels_.end()){++missing;continue;}
             // Explicit capsule recipes have no associated structural branches.
             render::ModelDraw draw;draw.model=log->second.get();
-            draw.world=*frame*render::mat4::scale({radius*2,(half+radius)*2,radius*2});
+            draw.world=*fledge::forestTrunk(lying);
             renderer_.drawModel(draw);++rendered;continue;
         }
         if(row.getBool("fallen")||row.getBool("harvested"))continue;
@@ -2125,26 +2086,22 @@ void StudioScene::drawLivePlanetForestMeshes(const editor::MapDoc& doc,const std
                 draw.tint.w=transition->second;draw.flags|=render::kDrawKeepShadow;
             }
             if(draw.tint.w<=.001f)continue;
-            const auto foliage=std::clamp<int64_t>(row.getInt("foliagePermille",0),0,1000);
-            int season=10;
-            if(row["seasonPermille"].isNumber())season=int(std::clamp<int64_t>((row.getInt("seasonPermille")+1000)*10/2000,0,10));
             const bool evergreen=planetForestEvergreen_.count(id)&&planetForestEvergreen_.at(id);
             // Preview mapping of the actual PHYSIS seasonal signal, not an
             // independent climate or calendar. Quantized materials shared per species.
-            const int cover=int((foliage*(evergreen?1000:season*100)+99999)/100000);
+            const auto look=fledge::forestSeason(row.getInt("foliagePermille",0),
+                row["seasonPermille"].isNumber()?std::optional(row.getInt("seasonPermille")):std::nullopt,evergreen);
+            const int season=look.season,cover=look.cover;
             if(row.getBool("dead")||cover==0)draw.materialMask=&barkOnly;
             if((season<10||cover<10)&&model->second->materials.size()>1){
                 const auto materialKey=std::make_tuple(id,season,cover);
                 auto it=planetForestSeasonMaterials_.find(materialKey);
                 if(it==planetForestSeasonMaterials_.end()){
                     auto materials=model->second->materials;
-                    const float cold=1.f-float(season)*.1f;
                     auto& leaf=materials[1];
-                    if(evergreen){leaf.baseColor.x*=1.f-.10f*cold;leaf.baseColor.y*=1.f-.20f*cold;}
-                    else{leaf.baseColor.x=std::min(1.f,leaf.baseColor.x*(1.f+.65f*cold));leaf.baseColor.y*=1.f-.58f*cold;leaf.baseColor.z*=1.f-.65f*cold;}
-                    // Same partial-coverage policy as ArborForestAdapter: alpha fade,
-                    // not opaque summer shadows. Fully bare trees skip the leaf primitive.
-                    if(cover>0&&cover<10){leaf.baseColor.w*=float(cover)*.1f;leaf.alpha=render::AlphaMode::Blend;leaf.transparent=true;leaf.castShadow=false;}
+                    leaf.baseColor=fledge::forestLeaves(leaf.baseColor,look,evergreen);
+                    // Leaves with holes between them let the light through; a bare tree draws no leaves at all.
+                    if(cover>0&&cover<10){leaf.alpha=render::AlphaMode::Blend;leaf.transparent=true;leaf.castShadow=false;}
                     it=planetForestSeasonMaterials_.emplace(materialKey,std::move(materials)).first;
                 }
                 draw.materials=&it->second;
@@ -2154,11 +2111,8 @@ void StudioScene::drawLivePlanetForestMeshes(const editor::MapDoc& doc,const std
             render::wind::WindDrawParams wind;
             if(!row.getBool("dead")&&row["windLocal"].isArray()&&row["windLocal"].size()==2){
                 const auto& v=row["windLocal"].items();
-                wind.windX=float(v[0].toDouble())*.035f;
-                wind.windZ=float(v[1].toDouble())*.035f;
-                const auto key=std::stoull(row.getStr("key","0"));
-                constexpr double tau=6.283185307179586;
-                wind.phase=float(std::fmod(tau*double(tick%7680)/120.+double(key%1000)*.001*tau,tau*64.));
+                const auto sway=fledge::forestSway(v[0].toDouble(),v[1].toDouble(),tick,std::stoull(row.getStr("key","0")));
+                wind.windX=sway.x;wind.windZ=sway.z;wind.phase=sway.phase;
                 wind.gust=0.f; // actual local PHYSIS gust already included
             }
             draw.useVertexParameters=true;draw.vertexParameters=render::wind::windRigVertexParameters(wind);
@@ -2174,7 +2128,7 @@ void StudioScene::drawLivePlanetForestMeshes(const editor::MapDoc& doc,const std
             }else ++missing;
         }
     }
-    lightingStatus_+=statusText("plants",{{"simple",fallback},{"fading",fadingProxies.size()},{"drawn",rendered},{"missing",missing}});
+    lightingStatus_+=statusText("plants",{{"simple",fallback},{"fading",fadingPlants.size()},{"drawn",rendered},{"missing",missing}});
 }
 StudioScene::~StudioScene() {
     if(configuredModel_){
