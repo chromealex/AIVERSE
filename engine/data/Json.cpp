@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace nemi {
 using namespace fledge::detail;
@@ -28,14 +29,40 @@ struct Row {
 
 Items bytes(const std::string& text) { return fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
 
-// The rows and texts of the last document: most are small, and the next one needs no new memory. A large one gives it back.
+// Items that are put one after another. The next document uses the same memory; one that grew above 1 MB is given back.
 template <class T> struct Kept {
-    T& list;
-    explicit Kept(T& from) : list(from) { list.clear(); }
-    ~Kept() {
-        if (list.capacity() > (size_t(1) << 20) / sizeof(typename T::value_type)) T().swap(list);
+    std::unique_ptr<T[]> at;
+    size_t size = 0, room = 0;
+
+    // Room for `more` items; `size` is up to the caller.
+    T* next(size_t more) {
+        if (size + more > room) grow(more);
+        return at.get() + size;
+    }
+    void add(T x) {
+        *next(1) = x;
+        ++size;
+    }
+    void grow(size_t more) {
+        room = std::max(size + more, std::max(room * 2, size_t(256)));
+        std::unique_ptr<T[]> to(new T[room]);
+        std::copy_n(at.get(), size, to.get());
+        at = std::move(to);
+    }
+    void clear() {
+        size = 0;
+        if (room > (size_t(1) << 20) / sizeof(T)) at.reset(), room = 0;
     }
 };
+
+// Most texts of a document are a few letters: two parts that overlap are faster than a call of memcpy.
+void copyShort(uint8_t* to, const char* from, size_t size) {
+    if (size > 16) std::memcpy(to, from, size);
+    else if (size >= 8) std::memcpy(to, from, 8), std::memcpy(to + size - 8, from + size - 8, 8);
+    else if (size >= 4) std::memcpy(to, from, 4), std::memcpy(to + size - 4, from + size - 4, 4);
+    else
+        for (size_t i = 0; i < size; ++i) to[i] = uint8_t(from[i]);
+}
 } // namespace
 
 struct JsonText {
@@ -79,30 +106,45 @@ struct JsonText {
         return int32_t(of);
     }
 
-    static void list(const Json& j, std::vector<Row>& rows, std::string& texts) {
-        const auto kind = int32_t(j.type_);
-        switch (j.type_) {
-        case Json::Type::Null: rows.push_back({kind, 0}); return;
-        case Json::Type::Bool: rows.push_back({kind, j.bool_}); return;
-        case Json::Type::Number:
-        case Json::Type::String:
-            rows.push_back({kind, size(j.text_.size())});
-            texts += j.text_;
-            return;
-        case Json::Type::Array:
-            rows.push_back({kind, size(j.array_.size())});
-            for (const auto& item : j.array_) list(item, rows, texts);
-            return;
-        case Json::Type::Object:
-            rows.push_back({kind, size(j.object_.size())});
-            for (const auto& [name, item] : j.object_) {
-                rows.push_back({kName, size(name.size())});
-                texts += name;
-                list(item, rows, texts);
-            }
-            return;
+    // The rows and texts of a document that is written, see ShortRow in game_data.fdg.
+    struct Listing {
+        Kept<Row> rows;
+        Kept<uint8_t> texts;
+        size_t numbers = 0; // that are items of lists: these stand side by side
+
+        void text(int32_t kind, const std::string& from) {
+            const size_t length = from.size();
+            rows.add({kind, JsonText::size(length)});
+            copyShort(texts.next(length), from.data(), length);
+            texts.size += length;
         }
-    }
+
+        void value(const Json& j) {
+            const auto kind = int32_t(j.type_);
+            switch (j.type_) {
+            case Json::Type::Null: rows.add({kind, 0}); return;
+            case Json::Type::Bool: rows.add({kind, j.bool_}); return;
+            case Json::Type::Number:
+            case Json::Type::String: text(kind, j.text_); return;
+            case Json::Type::Array:
+                rows.add({kind, JsonText::size(j.array_.size())});
+                for (const auto& item : j.array_) {
+                    if (item.type_ == Json::Type::Number) {
+                        text(int32_t(Json::Type::Number), item.text_);
+                        ++numbers;
+                    } else value(item);
+                }
+                return;
+            case Json::Type::Object:
+                rows.add({kind, JsonText::size(j.object_.size())});
+                for (const auto& [name, item] : j.object_) {
+                    text(kName, name);
+                    value(item);
+                }
+                return;
+            }
+        }
+    };
 };
 
 Json Json::parse(const std::string& text) {
@@ -237,27 +279,39 @@ bool Json::operator==(const Json& o) const {
 }
 
 std::string Json::dump(int indent) const {
-    static thread_local std::vector<Row> keptRows;
-    static thread_local std::string keptTexts;
-    const Kept rowsKept(keptRows);
-    const Kept textsKept(keptTexts);
-    auto& rows = rowsKept.list;
-    auto& texts = textsKept.list;
-    JsonText::list(*this, rows, texts);
-    JsonText::size(texts.size());
+    static thread_local JsonText::Listing kept;
+    auto& [rows, texts, numbers] = kept;
+    struct Clear {
+        ~Clear() { kept.rows.clear(), kept.texts.clear(), kept.numbers = 0; }
+    } const clear;
+    kept.value(*this);
+    JsonText::size(texts.size);
     const BriefMemory memory;
     // Room for most documents; one with deep lines or many escapes is written again with the size that Fledge asks for.
-    size_t most = texts.size() + texts.size() / 8 + rows.size() * size_t(indent < 0 ? 4 : 8 + 3 * std::min(indent, 64)) + 16;
+    size_t most = texts.size + texts.size / 8 + numbers * 2 + (rows.size - numbers) * size_t(indent < 0 ? 4 : 8 + 3 * std::min(indent, 64)) + 16;
     static thread_local std::unique_ptr<uint8_t[]> small;
-    std::unique_ptr<uint8_t[]> large;
     for (;;) {
-        most = std::min(std::max(most, kSmall), kMost);
-        if (most > kSmall) large.reset(new uint8_t[most]); // not filled
-        else if (!small) small.reset(new uint8_t[kSmall]);
-        uint8_t* out = large ? large.get() : small.get();
-        const auto size = size_t(nemi_fdg_data_dump(fledge::detail::items(std::span(rows)), bytes(texts), indent, fledge::detail::items(std::span(out, most))));
-        if (size <= most) return std::string(reinterpret_cast<const char*>(out), size);
-        most = size;
+        most = std::min(most, kMost);
+        std::string large;
+        uint8_t* out;
+        if (most > kSmall) {
+            large.resize(most);
+            out = reinterpret_cast<uint8_t*>(large.data());
+        } else {
+            if (!small) small.reset(new uint8_t[kSmall]);
+            most = kSmall;
+            out = small.get();
+        }
+        const auto size = size_t(nemi_fdg_data_dump(fledge::detail::items(std::span(rows.at.get(), rows.size)), fledge::detail::items(std::span(texts.at.get(), texts.size)), indent,
+                                                    fledge::detail::items(std::span(out, most))));
+        if (size > most) {
+            most = size;
+            continue;
+        }
+        if (large.empty()) return std::string(reinterpret_cast<const char*>(out), size);
+        large.resize(size);
+        if (large.capacity() > size + size / 4) large.shrink_to_fit();
+        return large;
     }
 }
 

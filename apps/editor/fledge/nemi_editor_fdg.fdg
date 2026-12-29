@@ -338,11 +338,11 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 }
 
 @export(nemi_editor_fdg_cells_disc) fn cells_disc(w, h: int, at: [u8], x, y, radius, item: int) {
-	layers.disc(_layer(w, h, at), x, y, radius, item)
+	layers.disc(at, w, h, x, y, radius, item)
 }
 
 @export(nemi_editor_fdg_cells_rect) fn cells_rect(w, h: int, at: [u8], x0, y0, x1, y1, item: int) {
-	layers.rect(_layer(w, h, at), x0, y0, x1, y1, item)
+	layers.rect(at, w, h, x0, y0, x1, y1, item)
 }
 
 @export(nemi_editor_fdg_cells_raise) fn cells_raise(w, h: int, at: [i16], x, y, radius, by: int) {
@@ -350,7 +350,7 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 }
 
 @export(nemi_editor_fdg_cells_ramps) fn cells_ramps(w, h: int, at: [u8], levels: [i8], out: [u8]) {
-	layers.ramps(_layer(w, h, at), levels, out)
+	layers.ramps(at, w, h, levels, out)
 }
 
 @export(nemi_editor_fdg_cells_mirror_8) fn cells_mirror_8(at: [u8], w, h, first: int, turned: bool) {
@@ -374,7 +374,7 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 }
 
 @export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels, fields: [i8], amounts: [u8], step: int, things: [int], names: [u8]) -> [u8] {
-	return layers.letters(_layer(w, h, at), levels, fields, amounts, step, things, names)
+	return layers.letters(at, w, h, levels, fields, amounts, step, things, names)
 }
 
 @export(nemi_editor_fdg_rows_read) fn rows_read(letters: [u8], ends: [int], w, h: int, at: [u8], kind: int) {
@@ -723,7 +723,7 @@ fn _put(change: agents.Change, place: [int]) -> str {
 
 // ---- names and versions, see Names.h
 
-@export(nemi_editor_fdg_name_fits) fn name_fits(kind: int, s: str) -> bool {
+@export(nemi_editor_fdg_name_fits) fn name_fits(kind: int, s: [u8]) -> bool {
 	return naming.is_name(kind, s)
 }
 
@@ -731,8 +731,8 @@ fn _put(change: agents.Change, place: [int]) -> str {
 	return naming.version_fits(version, range)
 }
 
-@export(nemi_editor_fdg_name_title) fn name_title(id: str) -> str {
-	return naming.title_of(id)
+@export(nemi_editor_fdg_name_title) fn name_title(id, out: [u8]) -> int {
+	return naming.title_of(id, out)
 }
 
 @export(nemi_editor_fdg_name_meant) fn name_meant(list: [str], key: str) -> str {
@@ -743,8 +743,8 @@ fn _put(change: agents.Change, place: [int]) -> str {
 	return naming.missing(text, words)
 }
 
-@export(nemi_editor_fdg_name_material) fn name_material(name: str) -> str {
-	return naming.material_file(name)
+@export(nemi_editor_fdg_name_material) fn name_material(name, out: [u8]) -> int {
+	return naming.material_file(name, out)
 }
 
 // ---- the sounds of a game in a build, see AudioBank.h

@@ -288,7 +288,7 @@ fn _many(r: _Reader, kind: int) -> bool {
 	return true
 }
 
-fn _bytes(s: str) -> [u8] {
+fn bytes_of(s: str) -> [u8] {
 	let out: [u8] = array(len(s), 0)
 	for i in 0..len(s) { out[i] = int(s[i]) }
 	return out
@@ -333,7 +333,7 @@ fn tree(s, plain: [u8], rows: [TextSpot], row: int) -> Node = _node(_Builder { s
 
 fn parse(text: str) -> Node! {
 	let rows = array(most_rows(len(text)), TextSpot { kind: 0, from: 0, to: 0, count: 0 })
-	let s = _bytes(text)
+	let s = bytes_of(text)
 	let plain: [u8] = array(len(s), 0)
 	let wrong = scan(s, rows, plain)
 	if wrong!="" { fail(wrong) }
@@ -408,7 +408,7 @@ fn _written(put: fn(_Out)) -> str {
 fn quoted(s: str) -> str = _written(out => _quote_all(out, s))
 
 fn _quote_all(out: _Out, s: str) {
-	_quote(out, _bytes(s), 0, len(s))
+	_quote(out, bytes_of(s), 0, len(s))
 }
 
 fn _write(out: _Out, at: Node) {
@@ -458,12 +458,17 @@ fn _line(w: _Writer, deep: int) {
 // Lists of simple values stay on one line, long rows of texts do not. `at`: the first item.
 fn _one_line_list(w: _Writer, at, count: int) -> bool {
 	let rows = w.rows
-	let texts = count>0&&rows[at].kind==TEXT
-	var size = 0
+	if count>0&&rows[at].kind==TEXT {
+		var size = 0
+		for i in at..at+count {
+			let x = rows[i]
+			size += (x.kind==TRUTH ? 0 : x.size)+2
+			if x.kind>=LIST||size>=80 { return false }
+		}
+		return true
+	}
 	for i in at..at+count {
-		let x = rows[i]
-		size += (x.kind==TRUTH ? 0 : x.size)+2
-		if x.kind>=LIST||texts&&size>=80 { return false }
+		if rows[i].kind>=LIST { return false }
 	}
 	return true
 }
@@ -501,6 +506,40 @@ fn _dump_simple(w: _Writer, r: ShortRow) {
 	}
 }
 
+// The numbers that a list of `count` items begins with, as long as there is room and more texts follow; gives how many. `spaced`: a space after each comma.
+fn _dump_numbers(w: _Writer, count: int, spaced: bool) -> int {
+	let rows = w.rows
+	let texts = w.texts
+	let to = w.out.to
+	let first = w.at
+	var size = w.out.size
+	var from = w.from
+	var n = 0
+	while n<count {
+		let r = rows[first+n]
+		if r.kind!=NUMBER||size+r.size+10>len(to)||from+r.size+8>len(texts) { break }
+		if n>0 {
+			to[size] = ','
+			size++
+			if spaced {
+				to[size] = ' '
+				size++
+			}
+		}
+		// eight letters at once, some of them too many
+		for part in 0..(r.size+7)/8 {
+			for i in 0..8 { to[size+8*part+i] = texts[from+8*part+i] }
+		}
+		size += r.size
+		from += r.size
+		n++
+	}
+	w.at = first+n
+	w.from = from
+	w.out.size = size
+	return n
+}
+
 // The next value. `lines`: it may take several lines.
 fn _dump(w: _Writer, deep: int, lines: bool) {
 	let rows = w.rows
@@ -515,7 +554,7 @@ fn _dump(w: _Writer, deep: int, lines: bool) {
 	let small = lines&&(named ? _one_line_object(w, w.at, r.size) : _one_line_list(w, w.at, r.size))
 	let more = lines&&!small&&r.size>0
 	_say_byte(out, named ? '{' : '[')
-	for n in 0..r.size {
+	for n in (named||more ? 0 : _dump_numbers(w, r.size, small))..r.size {
 		if n>0 {
 			_say_byte(out, ',')
 			if small { _say_byte(out, ' ') }
@@ -544,28 +583,52 @@ fn dump(rows: [ShortRow], texts: [u8], step: int, to: [u8]) -> int {
 	return w.out.size
 }
 
-fn _rows(at: Node, rows: [ShortRow], texts: [u8]) {
-	if at.kind>=LIST {
-		push(rows, ShortRow { kind: at.kind, size: len(at.items) })
-		for i in 0..len(at.items) {
-			if at.kind==OBJECT {
-				push(rows, ShortRow { kind: NAME, size: len(at.names[i]) })
-				for c in at.names[i] { push(texts, c) }
-			}
-			_rows(at.items[i], rows, texts)
-		}
-		return
+// Rows and texts of a document that are put into arrays; without room they are only counted.
+struct _Listing { rows: [ShortRow], texts: [u8], count, size: int }
+
+fn _list_row(to: _Listing, kind, size: int) {
+	if to.count<len(to.rows) { to.rows[to.count] = ShortRow { kind: kind, size: size } }
+	to.count++
+}
+
+fn _list_text(to: _Listing, kind: int, s: str) {
+	_list_row(to, kind, len(s))
+	let texts = to.texts
+	let at = to.size
+	if at+len(s)<=len(texts) {
+		for i in 0..len(s) { texts[at+i] = s[i] }
 	}
-	push(rows, ShortRow { kind: at.kind, size: at.kind==TRUTH ? (at.text=="true" ? 1 : 0) : len(at.text) })
-	if at.kind==NUMBER||at.kind==TEXT { for c in at.text { push(texts, c) } }
+	to.size = at+len(s)
+}
+
+fn _list(to: _Listing, at: Node) {
+	if at.kind>=LIST {
+		_list_row(to, at.kind, len(at.items))
+		for i in 0..len(at.items) {
+			if at.kind==OBJECT { _list_text(to, NAME, at.names[i]) }
+			_list(to, at.items[i])
+		}
+	} else if at.kind==NUMBER||at.kind==TEXT {
+		_list_text(to, at.kind, at.text)
+	} else {
+		_list_row(to, at.kind, at.kind==TRUTH&&at.text=="true" ? 1 : 0)
+	}
 }
 
 // Over several lines, as the files of a game are saved: what `dump` gives for the rows of a document.
 fn indented(at: Node, step: int) -> str {
-	let rows: [ShortRow] = []
-	let texts: [u8] = []
-	_rows(at, rows, texts)
-	return _written(out => _dump(_Writer { out: out, rows: rows, texts: texts, step: step, at: 0, from: 0 }, 0, true))
+	let sizes = _Listing { rows: [], texts: [], count: 0, size: 0 }
+	_list(sizes, at)
+	let rows = array(sizes.count, ShortRow { kind: 0, size: 0 })
+	let texts: [u8] = array(sizes.size, 0)
+	_list(_Listing { rows: rows, texts: texts, count: 0, size: 0 }, at)
+	// Room for most documents; one with deep lines or many escapes is written again.
+	let to: [u8] = array(len(texts)+len(texts)/8+len(rows)*(8+3*step), 0)
+	let size = dump(rows, texts, step, to)
+	if size<=len(to) { return str(to[0..size]) }
+	let more: [u8] = array(size, 0)
+	dump(rows, texts, step, more)
+	return str(more)
 }
 
 // ---- one document of several files

@@ -148,6 +148,7 @@
     "engine/fledge/softlock.fdg",
     "engine/playtest/SoftlockCheck.cpp",
     "docs/agent-handoffs/fledge-apps-softlock.md",
+    "docs/agent-handoffs/fledge-apps-faster.md",
     "apps/editor/fledge/agent_work.fdg",
     "tools/nemibuild/fledge/toolchains.fdg",
     "tools/nemibuild/fledge/tool_install.fdg",

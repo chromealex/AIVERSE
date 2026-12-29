@@ -74,7 +74,7 @@ fn old_rect(l: cells.Layer, kind: str, x, y, wide, high: int) {
 	if kind=="nobuild" { letter = ',' }
 	if kind=="rock" { letter = 'R' }
 	if kind=="ramp" { letter = '/' }
-	cells.rect(l, x, y, x+wide-1, y+high-1, letter)
+	cells.rect(l.at, l.w, l.h, x, y, x+wide-1, y+high-1, letter)
 }
 
 // Whether a layer has something else than `usual`, so that a document needs it.
