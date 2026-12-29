@@ -453,7 +453,8 @@
     "engine/fx/fledge/ProgramAlone.cpp",
     "engine/fledge/splash_screen.fdg",
     "engine/fledge/splash_boot.fdg",
-    "engine/fledge/spine_figure.fdg"
+    "engine/fledge/spine_figure.fdg",
+    "engine/fledge/ui_font.fdg"
   ],
   "traits": {
     "editable": false,
