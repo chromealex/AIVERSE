@@ -345,10 +345,25 @@ fn _even(start, step: f32, k: int) -> f32 {
 fn light(s: Scene, page: int, texels: [BakeTexel], out: [BakeLit], from, end: int) {
 	for i in from..end {
 		if texels[i].region>=0 {
-			_start(s, _key(_key(u64(s.work.seed), u64(page)), u64(i)))
+			_start(s, texel_key(s.work, page, i))
 			out[i] = _lit(s, texels[i])
 		}
 	}
+}
+
+// Where the random numbers of a texel begin.
+fn texel_key(w: BakeWork, page, i: int) -> u64 = _key(_key(u64(w.seed), u64(page)), u64(i))
+
+// The same in an array of its own, for a part of the work.
+fn light_part(s: Scene, page: int, texels: [BakeTexel], from, end: int) -> [BakeLit] {
+	let out = array(end-from, BakeLit { indirect: vectors.up(0.0), direct: vectors.up(0.0), way: vectors.up(0.0), sun: 1.0, valid: 0 })
+	for i in from..end {
+		if texels[i].region>=0 {
+			_start(s, texel_key(s.work, page, i))
+			out[i-from] = _lit(s, texels[i])
+		}
+	}
+	return out
 }
 
 fn _lit(s: Scene, at: BakeTexel) -> BakeLit {
@@ -732,7 +747,12 @@ fn _along(size, step: f32) -> long = max(2, long(math.ceil(size/step))+1)
 
 // Lights probes from..end; `valid` gets 0 for those inside of something.
 fn probes(s: Scene, g: BakeGrid, samples: int, out: [f32], valid: [u8], from, end: int) {
-	for i in from..end { valid[i] = _probe(s, g, samples, out, i) ? 1 : 0 }
+	for i in from..end { valid[i] = _probe(s, g, samples, out, i, i*12) ? 1 : 0 }
+}
+
+// The same into arrays that begin with the probe `from`.
+fn probe_part(s: Scene, g: BakeGrid, samples: int, out: [f32], valid: [u8], from, end: int) {
+	for i in from..end { valid[i-from] = _probe(s, g, samples, out, i, (i-from)*12) ? 1 : 0 }
 }
 
 fn _add(out: [f32], at: int, light, way: vectors.Vec, k, grow: f32) {
@@ -749,7 +769,7 @@ fn _add(out: [f32], at: int, light, way: vectors.Vec, k, grow: f32) {
 	}
 }
 
-fn _probe(s: Scene, g: BakeGrid, samples: int, out: [f32], i: int) -> bool {
+fn _probe(s: Scene, g: BakeGrid, samples: int, out: [f32], i, at: int) -> bool {
 	let x = i%g.nx
 	let y = i/g.nx%g.ny
 	let z = i/(g.nx*g.ny)
@@ -757,7 +777,6 @@ fn _probe(s: Scene, g: BakeGrid, samples: int, out: [f32], i: int) -> bool {
 	_start(s, _key(u64(s.work.seed)^0x5052, u64(i)))
 	let r1 = _part(s)
 	let r2 = _part(s)
-	let at = i*12
 	for k in 0..12 { out[at+k] = 0.0 }
 	var backs = 0
 	for k in 0..samples {
