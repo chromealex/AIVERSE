@@ -1,0 +1,82 @@
+// Calls of gRPC in a real browser through engine/platform/web/fledge/web/calls.fdg: the same cases as those of network.cpp, with the same lines.
+use c
+use grpc_talk as talk
+use js
+use web/calls
+
+struct Case {
+	name: str
+	line: [str]
+	done: bool
+	talk: talk.Talk?
+}
+
+struct Trials {
+	carriers: [talk.Carrier]
+	cases: [Case]
+}
+
+fn _digest(m: [u8]) -> long {
+	var h: u64 = 2166136261
+	for b in m { h = (h^u64(b))*16777619&0xffffffff }
+	return long(h)
+}
+
+fn _hear(one: Case, news: talk.News) {
+	match news {
+		Heads(heads) => {
+			var own = ""
+			for i in 0..len(heads)/2 { if starts_with(heads[i*2], "x-") { own += $"{heads[i*2]}={heads[i*2+1]} " } }
+			push(one.line, $"heads {own};")
+		}
+		Message(m) => push(one.line, $"message {len(m)} {_digest(m)};")
+		End(s) => {
+			push(one.line, $"end {s.code} '{s.why}';")
+			one.done = true
+		}
+	}
+}
+
+fn _call(t: Trials, name, path: str, single: bool, by, count: int) {
+	let one = Case { name, line: [], done: false, talk: none }
+	push(t.cases, one)
+	let sent = t.carriers[by].open(talk.Question { path, heads: ["x-token", "seven"], single }, news => _hear(one, news))
+	for i in 0..count { sent.say(map(array(i*700, 0), x => 'a'+i)) }
+	sent.finish()
+	one.talk = sent
+}
+
+@export(nemi_calls_start) fn begin() {
+	let place = js.global("location")
+	let host = split(js.get_str(place, "host"), ":")
+	js.release(place)
+	let target = talk.Target { host: host[0], path: "", port: int(host[1]), safe: false }
+	let t = Trials { carriers: [calls.carrier(target, false), calls.carrier(target, true)], cases: [] }
+	_call(t, "rpc", "/rpc/echo", true, 0, 1)
+	_call(t, "rpc of two", "/rpc/echo", true, 0, 3)
+	_call(t, "rpc lost", "/missing", true, 0, 1)
+	_call(t, "rpc dead", "/dead", true, 0, 1)
+	_call(t, "stream", "/rpc/stream", false, 0, 4)
+	_call(t, "one over a stream", "/rpc/stream", true, 1, 1)
+	_call(t, "stream cut", "/rpc/cut", false, 0, 1)
+	_call(t, "dropped", "/rpc/stream", false, 0, 1)
+	if let gone = t.cases[len(t.cases)-1].talk { gone.drop() }
+	t.cases[len(t.cases)-1].done = true
+	// The host keeps what this call made (NAME_keep), so the page can go on by itself.
+	let page = js.global("window")
+	let every = js.callback(args => _step(t))
+	let time = js.from_num(10.0)
+	js.release(js.call(page, "setInterval", [every, time]))
+	for x in [page, every, time] { js.release(x) }
+}
+
+// When all calls have ended window.nemiResult has the lines.
+fn _step(t: Trials) {
+	for x in t.carriers { x.step(0) }
+	if any(t.cases, x => !x.done) { return }
+	let lines = map(t.cases, x => $"{x.name}: {join(x.line, "")}\n")
+	sort(lines)
+	let page = js.global("window")
+	js.set_str(page, "nemiResult", join(lines, ""))
+	js.release(page)
+}

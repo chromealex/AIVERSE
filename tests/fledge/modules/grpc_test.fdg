@@ -1,0 +1,135 @@
+// A gRPC client and a server in one program, with a clock of their own. The bytes of the messages are those of Google protobuf 5.
+use encoding
+use grpc
+use grpc_trials as trials
+use mock_grpc as mock
+use pb
+use test_pb
+use wire
+
+fn _tick(now: [long]) { now[0] += 1 }
+
+fn _join(server: mock.Server) -> wire.Wire {
+	let ends = wire.pair(server.http2 ? "h2" : "http/1.1")
+	mock.take(server, ends[1])
+	return ends[0]
+}
+
+fn _field(over_http2: bool) -> trials.Field {
+	let now: [long] = [1000]
+	let refuse = [0]
+	let server = mock.server(over_http2, (c, m) => trials.serve(c, m, refuse))
+	return trials.Field { server, reach: wire.Reach { open: (h, p, s, l, t) => _join(server) }, url: "http://here:80/", now: () => now[0], rest: () => _tick(now), refuse }
+}
+
+test "over HTTP/2" { trials.all(_field(true), false) }
+test "gRPC-Web, streams over the bridge" { trials.all(_field(false), false) }
+test "all over the bridge" { trials.all(_field(false), true) }
+
+test "gates and attempts" {
+	trials.gates(_field(true))
+	trials.retries(_field(true))
+}
+
+// ---------------------------------------------------------------- bytes of messages
+
+fn _digit(c: int) -> int = c<='9' ? c-'0' : c-'a'+10
+
+fn _bytes(hexes: str) -> [u8] {
+	let out: [u8] = []
+	for i in 0..len(hexes)/2 { push(out, _digit(hexes[i*2])*16+_digit(hexes[i*2+1])) }
+	return out
+}
+
+const SCALARS = "09000000000000f8bf150000504018f9ffffffffffffffff0120b5f693f088dcffffff012880d0acf30e30ffffffffffffffffff01380540ffe78887434defbeadde51efcdab89674523015dfeffffff61fdffffffffffffff6801720668c3a96c6c6f7a0200ff80010288010090012a"
+const BAG = "0a0d01ffffffffffffffffff01ac0212016112001a110a0573776f726410021a060a047261726522050a01781001220e0a017910feffffffffffffffff012a0b080712070a05736576656e320201023a08000000000000e03f42060a046265737452060a047069636b620301027f6a0d0a0512036b69641204726f6f74"
+
+test "numbers and texts" {
+	let s = test_pb.scalars()
+	s.d = -1.5
+	s.f = 3.25
+	s.i32 = -7
+	s.i64 = -1234567890123
+	s.u32 = 4000000000
+	s.u64_ = u64(-1)
+	s.s32 = -3
+	s.s64 = -9000000000
+	s.fx32 = 0xdeadbeef
+	s.fx64 = 0x0123456789abcdef
+	s.sfx32 = -2
+	s.sfx64 = -3
+	s.b = true
+	s.s = "héllo"
+	s.raw = [0, 255]
+	s.color = test_pb.COLOR_BLUE
+	s.maybe = 0 // it is there, so it is written
+	s.class = 42
+	assert str(test_pb.pack_scalars(s))==str(_bytes(SCALARS))
+	let back = test_pb.parse_scalars(_bytes(SCALARS))
+	assert back!=none
+	if let b = back {
+		assert str(test_pb.pack_scalars(b))==str(_bytes(SCALARS))
+		assert (b.maybe??5)==0&&b.d==-1.5&&b.f==3.25&&b.i32==-7&&b.u64_==u64(-1)&&b.s64==-9000000000&&b.sfx64==-3&&b.u32==4000000000
+	}
+	if let open = test_pb.parse_scalars(_bytes("800107")) { assert open.color==7 } else { assert false }
+}
+
+test "rows, tables, one of several, messages inside" {
+	let b = test_pb.bag()
+	b.ints = [1, -1, 300]
+	b.names = ["a", ""]
+	b.counts = {"y": -2, "x": 1} // written in the order of the keys
+	b.colors = [test_pb.COLOR_RED, test_pb.COLOR_BLUE]
+	b.ds = [0.5]
+	b.zz = [-1, 1, -64]
+	push(b.items, test_pb.Item { name: "sword", count: 2, tags: [test_pb.ItemTag { key: "rare" }] })
+	b.by_id[7] = test_pb.Item { name: "seven", count: 0, tags: [] }
+	b.best = test_pb.Item { name: "best", count: 0, tags: [] }
+	b.choice = test_pb.BagChoice.Item(test_pb.Item { name: "pick", count: 0, tags: [] })
+	b.next = test_pb.Bag2 { label: "root", children: [test_pb.Bag2 { label: "kid", children: [] }] }
+	let bytes = _bytes(BAG)
+	assert str(test_pb.pack_bag(b))==str(bytes)
+	if let c = test_pb.parse_bag(bytes) {
+		assert str(test_pb.pack_bag(c))==str(bytes)
+		match c.choice {
+			Item(x) => { assert x.name=="pick" }
+			_ => { assert false }
+		}
+	} else { assert false }
+	let zero = test_pb.bag()
+	zero.choice = Number(0)
+	assert str(test_pb.pack_bag(zero))==str(_bytes("5800"))
+	// Not packed, and fields that nobody knows
+	if let u = test_pb.parse_bag(_bytes("0801080208039a0603abcdef")) { assert len(u.ints)==3&&u.ints[2]==3 } else { assert false }
+	assert test_pb.parse_bag(bytes[..len(bytes)-3])==none
+}
+
+test "damaged bytes" {
+	let good = _bytes(BAG)
+	var x: u64 = 1234
+	var refused = 0
+	for _ in 0..4000 {
+		let d = copy(good)
+		var edits = 1
+		while edits>0 {
+			x = unchecked(x*6364136223846793005+1442695040888963407)
+			d[int((x>>33)%u64(len(d)))] = int(x>>24&255)
+			edits = int(x>>20&3)
+		}
+		let cut = x>>40&3
+		if test_pb.parse_bag(cut==0 ? d[..int((x>>44)%u64(len(d)))] : d)==none { refused++ }
+	}
+	assert refused>200
+	assert test_pb.parse_bag2(_nest(50))!=none
+	assert test_pb.parse_bag2(_nest(150))==none
+}
+
+fn _nest(depth: int) -> [u8] {
+	var m: [u8] = []
+	for _ in 0..depth {
+		let out: [u8] = []
+		pb.put_bytes(out, 1, m)
+		m = out
+	}
+	return m
+}
