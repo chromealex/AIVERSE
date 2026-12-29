@@ -210,7 +210,7 @@ fn wake[T: real.Real](n: parts.Nature[T]) {
 	n.woke += 1
 }
 
-fn _awake[T](n: parts.Nature[T], i: int) -> bool {
+fn is_awake[T](n: parts.Nature[T], i: int) -> bool {
 	if n.chunk<=0||n.all_awake||n.grid.wide<=0 { return true }
 	let c = i/n.grid.wide/n.chunk*n.chunks_wide+i%n.grid.wide/n.chunk
 	return c<len(n.awake)&&n.awake[c]!=0
@@ -255,7 +255,7 @@ fn _blow[T: real.Real](n: parts.Nature[T], storms, banked: bool) {
 	let side = long(n.grid.side)
 	for i in 0..len(n.list) {
 		let e = n.list[i]
-		if !_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
+		if !is_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
 		let k = ecs_world.row(n.cell, e)
 		let a = ecs_world.row(n.air, e)
 		if k<0||a<0 { continue }
@@ -319,7 +319,7 @@ fn _settle[T: real.Real](n: parts.Nature[T]) -> int! {
 	let matter: [T] = []
 	for i in 0..len(n.list) {
 		let e = n.list[i]
-		if !_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
+		if !is_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
 		let k = ecs_world.row(n.cell, e)
 		let a = ecs_world.row(n.air, e)
 		let g = ecs_world.row(n.ground, e)
@@ -354,7 +354,7 @@ fn _snow_tick[T: real.Real](n: parts.Nature[T]) -> int! {
 	let wrong = "PHYSIS invalid active snowpack cell"
 	for i in 0..count {
 		let e = n.list[i]
-		if !_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
+		if !is_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
 		let k = ecs_world.row(n.cell, e)
 		let a = ecs_world.row(n.air, e)
 		let g = ecs_world.row(n.ground, e)
@@ -406,11 +406,11 @@ fn snow_of[T: real.Real](n: parts.Nature[T], e: ecs.Entity) -> SeenSnow[T]? {
 	let l = n.layer.data[r]
 	let water = real.held(n.zero, n.ground.data[g].snow)
 	let depth = real.held(n.zero, l.depth)
-	if !_sound_column(n, water, l)||l.tick>n.tick||n.snow_tick!=n.tick { return none }
+	if !sound_column(n, water, l)||l.tick>n.tick||n.snow_tick!=n.tick { return none }
 	return SeenSnow { water, depth, density: snow.part_of(water, depth), melted: l.tick==n.tick ? real.held(n.zero, l.melted) : n.zero, tick: n.tick, own_tick: l.tick }
 }
 
-fn _sound_column[T: real.Real](n: parts.Nature[T], water: T, l: parts.SnowLayer) -> bool {
+fn sound_column[T: real.Real](n: parts.Nature[T], water: T, l: parts.SnowLayer) -> bool {
 	let zero = n.zero
 	let column = [water, real.held(zero, l.depth), real.held(zero, l.taken), real.held(zero, l.refused), real.held(zero, l.melted)]
 	return snow.all_sound(column, [l.falls, l.melts, l.packs, l.drifts], [1], n.snow_rules, zero)
@@ -434,7 +434,7 @@ fn sound_snow[T: real.Real](n: parts.Nature[T], rules: [u32]) -> bool {
 		let r = ecs_world.row(n.layer, e)
 		if k<0||s<0||r<0 { return false }
 		if n.layer.data[r].tick>n.tick||n.cell.data[k].x!=g.x0+i%g.wide||n.cell.data[k].z!=g.z0+i/g.wide { return false }
-		if !_sound_column(n, real.held(n.zero, n.ground.data[s].snow), n.layer.data[r]) { return false }
+		if !sound_column(n, real.held(n.zero, n.ground.data[s].snow), n.layer.data[r]) { return false }
 		many += 1
 	}
 	return many==len(n.layer.data)
@@ -495,7 +495,7 @@ fn disaster_tick[T: real.Real](n: parts.Nature[T], flood: bool) -> int! {
 		push(at, k<0 ? 0 : n.cell.data[k].x)
 		push(at, k<0 ? 0 : n.cell.data[k].z)
 		push(ground, k<0 ? zero : real.held(zero, n.cell.data[k].height))
-		push(live, _awake(n, i) ? 1 : 0)
+		push(live, is_awake(n, i) ? 1 : 0)
 		push(rows, h)
 	}
 	let centres: [int] = []

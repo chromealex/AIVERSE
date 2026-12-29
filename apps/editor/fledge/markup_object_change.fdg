@@ -1,0 +1,301 @@
+// A change of one thing of a stopped game that a MARKUP comment asks for: prepared, shown, looked at in a real picture, then kept or taken back
+// (engine/fledge/live_session.fdg). What was looked at has to be the world that is there: the digest of its state and the count of its commands are
+// compared at each step, and a picture counts only if it is newer than the one before.
+use live_session as live
+use markup_captures as captures
+use markup_reviews as reviews
+
+value struct Stamp {
+	digest, commands: u64
+}
+
+const ACCEPTED = 0
+const ROLLED_BACK = 1
+
+// What became of the change, for the record.
+struct Outcome {
+	kind: int
+	id: str
+	before_frame, frame: [u64]
+	before, after: Stamp
+	tick: u64
+}
+
+const _LAST: u64 = 0xffffffffffffffff
+const _MOST_PAYLOAD = 16384
+
+fn _same(a, b: Stamp) -> bool = a.digest==b.digest&&a.commands==b.commands
+
+fn _newer(a, b: [u64], floor: u64) -> bool = live.is_frame(b)&&a[0]==b[0]&&a[2]==b[2]&&a[3]==b[3]&&b[1]>floor
+
+fn outcome_good(o: Outcome) -> bool {
+	if !live.is_id(o.id, 32)||!live.is_frame(o.before_frame)||!_newer(o.before_frame, o.frame, o.before_frame[1]) { return false }
+	if o.kind==ROLLED_BACK { return _same(o.after, o.before) }
+	return o.kind==ACCEPTED&&o.before.commands!=_LAST&&o.after.commands==o.before.commands+1
+}
+
+// That a picture was drawn of the world as it is after a step. Made when it is drawn, kept until its pixels are there.
+struct Receipt {
+	frame: [u64]
+	state: Stamp
+	id: str
+	revision: u64
+}
+
+struct Work {
+	session: live.Session
+	random: fn(int) -> [u8]
+	state: fn() -> Stamp? // none: nobody knows it
+	scope: live.Scope
+	id: str
+	base: [u64] // the picture that was marked
+	tick, floor: u64 // floor: the number of the last picture that counted
+	is_open, taken_back, lost: bool // taken back, and nobody has seen the picture of it
+	before, shown: Stamp?
+	outcome: Outcome?
+	seen: [u64]? // the picture of the change that was looked at
+}
+
+fn work(random: fn(int) -> [u8], state: fn() -> Stamp?) -> Work = Work {
+	session: live.session(), random, state, scope: live._no_scope(), id: "", base: array(4, u64(0)), tick: 0, floor: 0, is_open: false, taken_back: false,
+	lost: false, before: none, shown: none, outcome: none, seen: none
+}
+
+fn _is(w: Work, expected: Stamp?) -> bool {
+	if let x = expected { if let now = w.state() { return _same(x, now) } }
+	return false
+}
+
+fn _clear(w: Work) {
+	w.before = none
+	w.shown = none
+	w.seen = none
+	w.id = ""
+	w.taken_back = false
+}
+
+fn _forget(w: Work) {
+	_clear(w)
+	w.scope = live._no_scope()
+	w.base = array(4, u64(0))
+	w.tick = 0
+	w.floor = 0
+	w.is_open = false
+	w.lost = false
+}
+
+fn _check(w: Work, b: live.Barrier) -> int {
+	if !w.is_open { return live.INACTIVE }
+	if w.lost||w.session.phase==live.LOST { return live.RECOVERY_REQUIRED }
+	if !live.same_scope(b.scope, w.scope) { return live.WRONG_SCOPE }
+	if b.tick!=w.tick { return live.STALE_TICK }
+	return live._is_safe(b) ? live.OK : live.UNSAFE_BARRIER
+}
+
+fn may_resume(w: Work) -> bool = live.may_resume(w.session)&&!w.taken_back&&!w.lost
+
+fn phase(w: Work) -> int = w.lost ? live.LOST : w.session.phase
+
+fn open(w: Work, b: live.Barrier, frame: [u64]) -> int {
+	if !live.is_frame(frame)||frame[0]!=b.scope.epoch { return live.WRONG_SCOPE }
+	if w.is_open { return live.WRONG_PHASE }
+	let r = live.open(w.session, b)
+	if r==live.OK {
+		w.outcome = none
+		w.scope = b.scope
+		w.tick = b.tick
+		w.base = copy(frame)
+		w.floor = frame[1]
+		w.is_open = true
+	}
+	return r
+}
+
+fn _number(s: str) -> u64? {
+	if s==""||len(s)>20 { return none }
+	var n = u64(0)
+	for c in s {
+		if c<'0'||c>'9' { return none }
+		let d = u64(int(c)-48)
+		if n>(_LAST-d)/10 { return none }
+		n = n*10+d
+	}
+	return n
+}
+
+// `payload` is made here in Studio from what was looked at, it never comes from a page as it is.
+fn stage(w: Work, b: live.Barrier, frame: [u64], gate: reviews.Gate, thing: str, payload: [u8], owner: live.Owner) -> int {
+	let r = _check(w, b)
+	if r!=live.OK { return r }
+	if !may_resume(w)||!captures._same(frame, w.base) { return live.WRONG_PHASE }
+	if !reviews.permits(gate, frame, thing)||len(payload)==0||len(payload)>_MOST_PAYLOAD { return live.INVALID_PATCH }
+	let number = _number(thing)??0
+	let index = number&4294967295
+	if number==0||index==4294967295 { return live.INVALID_PATCH }
+	if let before = w.state() {
+		if before.commands==_LAST { return live.UNSAFE_BARRIER }
+		if let p = live.propose(w.random, b.scope, w.session.revision, b.tick, live.OBJECT, $"entity:{index}:{number>>32}", payload, "") {
+			let done = live.stage(w.session, b, p.offer, p.payload, (o, d) => live.is_own(p, o, d), owner)
+			if done==live.OK {
+				_clear(w)
+				w.outcome = none
+				w.before = before
+				w.id = p.offer.id
+			}
+			return done
+		}
+		return live.INVALID_PATCH
+	}
+	return live.UNSAFE_BARRIER
+}
+
+fn preview(w: Work, b: live.Barrier, id: str, frame: [u64]) -> int {
+	let r = _check(w, b)
+	if r!=live.OK { return r }
+	if w.session.phase!=live.STAGED||!captures._same(frame, w.base) { return live.WRONG_PHASE }
+	if !_is(w, w.before) { return live.STALE_REVISION }
+	let done = live.preview(w.session, b, id)
+	if done!=live.OK { return done }
+	// one change is one command; anything else can only be taken back
+	if let before = w.before { if let now = w.state() { if now.commands==before.commands+1 {
+		w.shown = now
+		return live.OK
+	} } }
+	w.shown = none
+	return live.RECOVERY_REQUIRED
+}
+
+fn _expected(w: Work) -> Stamp? = w.taken_back ? w.before : w.shown
+
+struct Drawn {
+	result: int
+	receipt: Receipt?
+}
+
+fn _refused(result: int) -> Drawn = Drawn { result, receipt: none }
+
+// The picture `frame` has been drawn, and its pixels are to be read.
+fn drawn(w: Work, b: live.Barrier, frame: [u64]) -> Drawn {
+	let r = _check(w, b)
+	if r!=live.OK { return _refused(r) }
+	if !w.taken_back&&w.session.phase!=live.PREVIEW { return _refused(live.WRONG_PHASE) }
+	if !_newer(w.base, frame, w.floor) { return _refused(live.INVALID_PATCH) }
+	let x = _expected(w)
+	if !_is(w, x) { return _refused(live.STALE_REVISION) }
+	return Drawn { result: live.OK, receipt: Receipt { frame: copy(frame), state: x??Stamp { digest: 0, commands: 0 }, id: w.id, revision: w.session.revision } }
+}
+
+fn _ended(w: Work, kind: int, frame: [u64], after: Stamp) -> Outcome? {
+	if let before = w.before {
+		let o = Outcome { kind, id: w.id, before_frame: w.base, frame: copy(frame), before, after, tick: w.tick }
+		if outcome_good(o) { return o }
+	}
+	return none
+}
+
+// The pixels are there. A picture of the change that comes after it was taken back is no picture of the old world.
+fn read(w: Work, b: live.Barrier, receipt: Receipt, frame: [u64]) -> int {
+	let r = _check(w, b)
+	if r!=live.OK { return r }
+	if !w.taken_back&&w.session.phase!=live.PREVIEW { return live.WRONG_PHASE }
+	if !_newer(w.base, frame, w.floor)||!captures._same(receipt.frame, frame) { return live.INVALID_PATCH }
+	if w.id==""||receipt.id!=w.id { return live.WRONG_PATCH }
+	let x = _expected(w)
+	if receipt.revision!=w.session.revision||!_is(w, x) { return live.STALE_REVISION }
+	if let now = x { if !_same(receipt.state, now) { return live.STALE_REVISION } }
+	w.floor = frame[1]
+	if !w.taken_back {
+		w.seen = copy(frame)
+		return live.OK
+	}
+	if let o = _ended(w, ROLLED_BACK, frame, receipt.state) {
+		w.outcome = o
+		w.base = copy(frame)
+		_clear(w)
+		return live.OK
+	}
+	return live.RECOVERY_REQUIRED
+}
+
+fn accept(w: Work, b: live.Barrier, id: str, frame: [u64]) -> int {
+	let r = _check(w, b)
+	if r!=live.OK { return r }
+	let seen = w.seen ?? array(4, u64(0))
+	if w.session.phase!=live.PREVIEW||seen[0]==0||!captures._same(frame, seen) { return live.WRONG_PHASE }
+	if !_is(w, w.shown) { return live.STALE_REVISION }
+	if let shown = w.shown { if let o = _ended(w, ACCEPTED, frame, shown) {
+		let done = live.accept(w.session, b, id)
+		if done==live.OK {
+			w.outcome = o
+			w.base = copy(frame)
+			_clear(w)
+		}
+		return done
+	} }
+	return live.RECOVERY_REQUIRED
+}
+
+fn rollback(w: Work, b: live.Barrier, id: str) -> int {
+	let r = _check(w, b)
+	if r!=live.OK { return r }
+	let done = live.rollback(w.session, b, id)
+	if done!=live.OK { return done }
+	w.seen = none
+	w.shown = none
+	if !_is(w, w.before) {
+		w.lost = true
+		return live.RECOVERY_REQUIRED
+	}
+	w.taken_back = true
+	return live.OK
+}
+
+fn discard(w: Work, b: live.Barrier, id: str) -> int {
+	let r = _check(w, b)
+	if r!=live.OK { return r }
+	let done = live.discard(w.session, b, id)
+	if done==live.OK { _clear(w) }
+	return done
+}
+
+fn close(w: Work, b: live.Barrier) -> int {
+	let r = _check(w, b)
+	if r!=live.OK { return r }
+	if !may_resume(w) { return live.WRONG_PHASE }
+	let done = live.close(w.session, b)
+	if done==live.OK { _forget(w) }
+	return done
+}
+
+// Only after the old world is gone for sure.
+fn owner_is_new(w: Work) {
+	live.owner_is_new(w.session)
+	_forget(w)
+	w.outcome = none
+}
+
+struct _Toy { digest, commands: u64 }
+
+fn _add(t: _Toy, digest: u64) -> int {
+	t.digest = digest
+	t.commands = digest==2 ? 6 : 5
+	return live.DONE
+}
+
+fn _toy(t: _Toy) -> live.Owner = live.Owner {
+	supports: (kind, target) => target=="entity:7:0", prepare: (o, d) => live.Change { poll: () => live.READY, publish: () => _add(t, 2), rollback: () => _add(t, 1), release: live._nothing }
+}
+
+test "a change is looked at and taken back, then one is kept" {
+	let t = _Toy { digest: 1, commands: 5 }
+	let w = work(n => array(n, 1), () => Stamp { digest: t.digest, commands: t.commands })
+	let b = live.Barrier { scope: live._scope(), tick: 7, own: true, paused: true, free: true }
+	let f = [u64(3), u64(1), u64(8), u64(8)]
+	let g = reviews.gate(f)
+	reviews.offer(g, 7, 9, false, true)
+	assert open(w, b, f)==live.OK&&stage(w, b, f, g, "7", [1], _toy(t))==live.OK&&preview(w, b, w.id, f)==live.OK
+	assert accept(w, b, w.id, f)==live.WRONG_PHASE&&rollback(w, b, w.id)==live.OK&&!may_resume(w)&&t.commands==5
+	let next = [u64(3), u64(2), u64(8), u64(8)]
+	if let r = drawn(w, b, next).receipt { assert read(w, b, r, next)==live.OK&&may_resume(w) } else { assert false }
+	if let o = w.outcome { assert o.kind==ROLLED_BACK } else { assert false }
+}

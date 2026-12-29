@@ -1,0 +1,134 @@
+// Tracks in the snow of a world with PHYSIS on a flat map (engine/physis/PhysisPlanarSnowContacts.h): the columns are the cells of its grid.
+// `tick` comes after nw.tick, when whoever moves things has written what presses on the snow.
+use climate_grid as cells
+use ecs
+use ecs_world
+use nature_air as skies
+use nature_parts as parts
+use nature_world as nw
+use real
+use snow
+use snow_prints as prints
+use snow_tracks as tracks
+use snow_volume
+use space
+
+// The area of a cell in cm^2, 0 if it is too large.
+fn area(g: cells.ClimateGrid) -> long {
+	let cm = long(g.side)*100
+	return g.side<=0||cm>snow_volume.MOST_AREA/cm ? 0 : cm*cm
+}
+
+// Whether the climate and its snow have done tick `now`.
+fn done[T: real.Real](n: parts.Nature[T], now: u64) -> bool = n.begun&&n.snowy&&nw.sound_snow_rules(n.snow_rules)&&n.tick==now&&n.snow_tick==now
+
+fn _whole[T: real.Real](n: parts.Nature[T]) -> bool = n.grid.wide>0&&n.grid.deep>0&&long(n.grid.wide)*long(n.grid.deep)==long(len(n.list))
+
+// What lies on a cell after tick `now`.
+fn lies[T: real.Real](n: parts.Nature[T], now: u64, e: ecs.Entity) -> prints.Lies? {
+	if !done(n, now) { return none }
+	let g = n.grid
+	let a = area(g)
+	let r = ecs_world.row(n.layer, e)
+	let s = ecs_world.row(n.ground, e)
+	let k = ecs_world.row(n.cell, e)
+	if a==0||r<0||s<0||k<0||!_whole(n) { return none }
+	let l = n.layer.data[r]
+	let water = real.held(n.zero, n.ground.data[s].snow)
+	if l.tick>now||!nw.sound_column(n, water, l) { return none }
+	let x = long(n.cell.data[k].x)-long(g.x0)
+	let z = long(n.cell.data[k].z)-long(g.z0)
+	if x<0||x>=g.wide||z<0||z>=g.deep { return none }
+	let i = int(z*long(g.wide)+x)
+	if !ecs.same(n.list[i], e) { return none }
+	let awake = nw.is_awake(n, i)
+	if awake&&l.tick!=now { return none }
+	return prints.Lies {
+		area: a, bulk: real.steps(real.held(n.zero, l.depth))*a, least: real.steps(snow.depth(water, long(n.snow_rules[snow.DENSE])))*a,
+		fresh: awake ? real.steps(snow.depth(real.held(n.zero, l.taken), long(n.snow_rules[snow.LOOSE]))) : 0, awake
+	}
+}
+
+// The part of a cell under a place. That something touches the snow there is for the caller to know.
+fn site_at[T: real.Real](n: parts.Nature[T], p: prints.Prints, at: space.Three[T]) -> prints.Site? {
+	if !p.there||!n.begun||p.kind!=prints.PLANE||!tracks.sound_rules(p.rules)||area(n.grid)==0||!_whole(n) { return none }
+	let e = skies.cell_under(n, at.x, at.z)
+	if !ecs_world.alive(n.w.entities, e)||!ecs_world.has(n.layer, e) { return none }
+	let side = long(n.grid.side)*65536
+	let sides = int(p.rules[tracks.PARTS])
+	return prints.Site { column: e, u: tracks.part(real.steps(at.x), side, sides), v: tracks.part(real.steps(at.z), side, sides) }
+}
+
+// Before the first tick, after nw.begin.
+fn begin[T: real.Real](n: parts.Nature[T], p: prints.Prints, rules: [u32], rate: long) -> int! {
+	let own = rules[..]
+	own[tracks.RATE] = rate
+	let sides = long(own[tracks.PARTS])
+	if !done(n, 0)||p.there||!tracks.sound_rules(own)||own[tracks.RATE]!=n.snow_rules[snow.RATE]||area(n.grid)<sides*sides {
+		fail("PHYSIS invalid planar snow contact setup")
+	}
+	prints.begin(p, own, prints.PLANE)
+	return 0
+}
+
+// Presses the snow of tick `now` down. Nothing changes if something is not sound.
+fn tick[T: real.Real](n: parts.Nature[T], p: prints.Prints, now: u64) -> int! {
+	if !_tick(n, p, now) { fail("PHYSIS planar snow contact batch rejected") }
+	return 0
+}
+
+fn _tick[T: real.Real](n: parts.Nature[T], p: prints.Prints, now: u64) -> bool {
+	if !p.there||!n.snowy||p.rules[tracks.RATE]!=n.snow_rules[snow.RATE]||!done(n, now) { return false }
+	if let next = prints.plan(p, now, prints.PLANE, e => lies(n, now, e)) {
+		let depths: [long] = []
+		for s in next.sunk {
+			var l = n.layer.data[ecs_world.row(n.layer, s.column)]
+			l.depth = real.bits(real.from_steps(n.zero, (s.bulk+s.area-1)/s.area))
+			if !nw.sound_column(n, real.held(n.zero, n.ground.data[ecs_world.row(n.ground, s.column)].snow), l) { return false }
+			push(depths, l.depth)
+		}
+		for i in 0..len(depths) {
+			let r = ecs_world.row(n.layer, next.sunk[i].column)
+			if depths[i]==n.layer.data[r].depth { continue }
+			ecs_world.changes(n.layer, r)
+			n.layer.data[r].depth = depths[i]
+		}
+		prints.take(p, next)
+		return true
+	}
+	return false
+}
+
+// Whether a save that was read fits the game, whose rules these are.
+fn fits[T: real.Real](n: parts.Nature[T], p: prints.Prints, rules: [u32], rate: long) -> bool {
+	let own = rules[..]
+	own[tracks.RATE] = rate
+	return prints.fits(p, own, prints.PLANE, t => done(n, t), e => lies(n, p.tick, e))
+}
+
+test "a boot in the snow of a flat map" {
+	let zero = real.Fix { raw: 0 }
+	let n = parts.nature(ecs_world.world(), zero)
+	let o = nw.options(zero)
+	o.grid = cells.ClimateGrid { x0: 0, z0: 0, wide: 3, deep: 3, side: 4 }
+	o.snow = true
+	assert int(nw.begin(n, o, 20)??-1)>=0
+	for g in 0..len(n.ground.data) {
+		n.ground.data[g].snow = 65536
+		n.layer.data[g].depth = real.bits(snow.depth(real.Fix { raw: 65536 }, long(n.snow_rules[snow.LOOSE])))
+	}
+	let p = prints.prints(n.w)
+	let foot = ecs_world.create(n.w.entities)
+	assert int(begin(n, p, prints.usual_rules(), 20)??-1)==0&&int(begin(n, p, prints.usual_rules(), 20)??-1)==-1
+	ecs_world.put(p.load, foot, prints.no_load())
+	n.tick = 1
+	n.snow_tick = 1
+	for r in 0..len(n.layer.data) { n.layer.data[r].tick = 1 }
+	let five = real.Fix { raw: 5*65536 }
+	if let at = site_at(n, p, space.Three { x: five, y: zero, z: five }) {
+		assert at.u==16&&at.v==16
+		assert prints.publish(p, 1, [foot], [prints.Load { site: at, tick: 1, force: 300000, area: 30, on: true }])
+		assert int(tick(n, p, 1)??-1)==0&&prints.depth(p, at)>0
+	} else { assert false }
+	assert fits(n, p, prints.usual_rules(), 20)&&int(tick(n, p, 1)??-1)==-1
+}
