@@ -7,6 +7,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 | View scripts of games | `engine/fledge/scripts/{view,ui,game,native,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
 | Scripts of `order-upgrade`, `client-command-controls`, `material-techniques`, `model-triplanar`, `voce-speech`, `universal_ai_gather` and the test game `lua_lab` | `scripts/view/*.fdg` of each | `scripts/view/*.lua` |
 | Documents of a match that view scripts open | `engine/fledge/scripts/documents.fdg`, host `engine/ui/MatchDocuments.cpp` | `engine/assets/ui/lib/scriptui.lua`, its bridge in `ClientScriptUi.cpp` |
+| Menus around the matches: profile, shop, screens and popups | `engine/ui/fledge/{menus,ready,profiles}.fdg`, host `engine/ui/GameMenus.cpp` | What `engine/assets/ui/lib/meta.lua` did. It is now only the Lua names of these functions |
+| Screen templates: shop, levels, profile, settings, dialog, result of a match | `engine/ui/fledge/ready.fdg` and the actions in `menus.fdg` | The scripts in `engine/ui/templates/*.rml`. New screens have none; copies in games keep theirs |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 
 ## View scripts
@@ -27,6 +29,32 @@ How to write one: [scripting](../scripting.md#view-scripts-in-fledge).
 Documents of a match: the values of `ui.set` are JSON in `engine/ui/MatchDocuments.cpp`, which RmlUi reads as the data model `script` without
 Lua. `documents.fdg` is in the same program as the scripts, for every game, and decides which document shows. The Lua table `scriptui` and
 `scripthost` of the UI Lua are gone; nothing in this repository used them.
+
+Menus: `nemi_menus_fdg` is a library of its own (target `nemi_menus`). The profile, the history of screens and the shop live there, once for
+scripts and the host. A game's Lua asks through `ui`, `profile` and `shop`, and its documents, `ui/main.lua` and hooks work as before.
+
+- What asks leave in the memory of the library goes every 512 asks: the host takes the state as text, frees the whole memory and opens the menus
+  again with it. 75 000 changes of a profile, saves and screens add nothing.
+- The tables `profile.data` and what `profile.get` gives stay the same ones for Lua. When a game has one, the host compares it before each
+  ask and passes on what the game changed in it.
+- Values of the model `meta` that the menus own (`profile`, `params`, `menu`, `screen`, `shop`, `game`, `safe`, `safeStyle`) are JSON in the host.
+  Keys of the game and `state` stay with RmlUi's Lua plugin, which adds them to the same model. `call`, `open`
+  and `back` of documents come to the host: a function of the game's Lua goes first, then an action of the menus. They work without a Lua state.
+- Numbers of a profile are 64-bit floats: whole ones are exact up to 2^53.
+
+`fledge_game_menus` plays a game of the screen templates and one of the wizard kit, then the templates without a Lua state. Its arguments are the
+old `meta.lua` and the folder of the old templates with scripts: then it compares each step and 400 clicks and events by chance with them.
+Copies of the old templates in games do the same as before in the same order. The new templates look the same and leave the same profile; they
+save it at most twice for a won match where the scripts did it four times or more. Microseconds, Linux x64, GCC, Release:
+
+| | Templates | Old templates, Lua | Wizard kit | Lua |
+| --- | --- | --- | --- | --- |
+| A change of the profile | 12 | 27 | 50 | 65 |
+| A screen and back | 27 | 32 | 66 | 72 |
+| `ui.current()` and `profile.get` | 0.35 | 0.55 | 0.32 | 0.51 |
+| A click on a tab of the shop with the next update | 99-128 | 101-123 | | |
+
+The click by itself takes 1.6-2.0 us, 0.3 more than the script did; the update after it takes the rest.
 
 Not there yet: `state` of simulation scripts, most `game.*` queries, pictures and transforms in `view.draw`, `view.draw_ground`,
 `entity_fx`, animation, paint layers, controls, progression, UI Lua (`ui/*.lua`), modules of a project's own, a changed script without a new

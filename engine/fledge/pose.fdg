@@ -83,6 +83,25 @@ fn _key(times: [f32], c: ClipTrack, t: f32) -> int {
 	return low
 }
 
+// The keys of a channel that its value at a time needs.
+value struct KeyPart {
+	first, count: int
+}
+
+// These few keys alone give the same value as all of them: one before the time, the last that is not after it, and the next.
+fn needed(times: [f32], t: f32) -> KeyPart {
+	let last = len(times)-1
+	if last<=0||t<=times[0] { return KeyPart { first: 0, count: min(last+1, 1) } }
+	var first = last
+	var end = last
+	if !(t>=times[last]) {
+		first = _key(times, ClipTrack { node: 0, path: model_draft.Path.Turn, join: model_draft.Join.Lines, width: 0, keys: last+1, times: 0, values: 0 }, t)
+		end = first+1
+	}
+	while first>0&&times[first]>=t { first -= 1 }
+	return KeyPart { first: first, count: end-first+1 }
+}
+
 // Where a time is between the keys of a channel: at one key, or this far from it to the next.
 value struct _Moment {
 	times, keys: int // of the channel it was found for

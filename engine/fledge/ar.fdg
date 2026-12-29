@@ -1,0 +1,222 @@
+// The room that a phone sees: the flat places it found, what a ray meets on them and what changed since the last picture
+// (engine/xr/ArSession.h). A place is flat in its own x and z, and y points away from it.
+use xr_pose as pose
+
+value struct ArSheet {
+	id: u64
+	into: u64 // the place that this one became part of, or 0
+	at: pose.XrStand // the middle
+	wide: f32 // along x, in metres
+	deep: f32 // along z
+	sort: int // FLOOR, CEILING or WALL
+	seen: int // NOTHING, POORLY or WELL
+	first: int // its outline in the row of points
+	count: int
+}
+
+const FLOOR = 0
+
+const CEILING = 1
+
+const WALL = 2
+
+const NOTHING = 0
+
+const POORLY = 1
+
+const WELL = 2
+
+// Most points of an outline that a file or a page can give.
+const CORNERS = 64
+
+// A thing of the game that the phone keeps at its place in the room.
+value struct ArPin {
+	id: u64
+	at: pose.XrStand
+	seen: int
+	fresh: bool // made after the last picture, so the phone may not know it yet
+}
+
+value struct ArTouch {
+	at: pose.XrStand
+	far: f32
+	sheet: int // its number in the list
+}
+
+// Where on the floor of the game a thing stands and to where it looks, in whole turns.
+value struct ArSpot {
+	x: f32
+	y: f32
+	z: f32
+	yaw: f32
+}
+
+// Twice the area inside the points `count` from `first`: above 0 when they go round against the clock, seen from above.
+fn area(p: [f32], first, count: int) -> f32 {
+	if count<1 { return 0.0 }
+	var a: f32 = 0.0
+	var x = p[first*2]
+	var z = p[first*2+1]
+	for i in first+1..first+count {
+		let nx = p[i*2]
+		let nz = p[i*2+1]
+		a += x*nz-nx*z
+		x = nx
+		z = nz
+	}
+	return -(a+(x*p[first*2+1]-p[first*2]*z))
+}
+
+// Puts an outline in the order against the clock.
+fn wind(p: [f32], first, count: int) {
+	if count<3||!(area(p, first, count)<0.0) { return }
+	for i in 0..count/2 {
+		let a = (first+i)*2
+		let b = (first+count-1-i)*2
+		for k in 0..2 {
+			let v = p[a+k]
+			p[a+k] = p[b+k]
+			p[b+k] = v
+		}
+	}
+}
+
+// Is a place, in the x and z of the sheet, inside its outline? Without one the sheet is a rectangle.
+fn inside(p: [f32], first, count: int, wide, deep, x, z: f32) -> bool {
+	if count<3 { return abs(x)<=wide*0.5&&abs(z)<=deep*0.5 }
+	var ax = p[(first+count-1)*2]
+	var az = p[(first+count-1)*2+1]
+	for i in first..first+count {
+		let bx = p[i*2]
+		let bz = p[i*2+1]
+		if (bx-ax)*(z-az)-(bz-az)*(x-ax)>1e-6 { return false }
+		ax = bx
+		az = bz
+	}
+	return true
+}
+
+// The sheets that a ray meets no further than `most`, the nearest first. A floor and a ceiling have only a front side. Gives how many.
+fn hits(sheets: [ArSheet], points: [f32], from, way: vec3, most: f32, out: [ArTouch]) -> int {
+	var n = 0
+	for i in 0..len(sheets) {
+		let s = sheets[i]
+		if s.into!=0||s.seen!=WELL { continue }
+		let up = pose.turned(pose.turn(s.at), vec3(0.0, 1.0, 0.0))
+		let down = pose.dot(way, up)
+		if abs(down)<1e-6||s.sort!=WALL&&down>0.0 { continue }
+		let far = pose.dot(pose.place(s.at)-from, up)/down
+		if !(far>=0.0)||far>most { continue }
+		let at = from+way*far
+		let own = pose.turned(pose.back(pose.turn(s.at)), at-pose.place(s.at))
+		if !inside(points, s.first, s.count, s.wide, s.deep, own.x, own.z) { continue }
+		var k = n
+		while k>0&&far<out[k-1].far {
+			out[k] = out[k-1]
+			k -= 1
+		}
+		out[k] = ArTouch { at: pose.stand(at, pose.turn(s.at)), far, sheet: i }
+		n += 1
+	}
+	return n
+}
+
+fn _same_place(a, b: pose.XrStand) -> bool {
+	return a.valid==b.valid&&a.x==b.x&&a.y==b.y&&a.z==b.z&&a.qx==b.qx&&a.qy==b.qy&&a.qz==b.qz&&a.qw==b.qw
+}
+
+fn _same(a, b: ArSheet, p, q: [f32]) -> bool {
+	if !_same_place(a.at, b.at)||a.sort!=b.sort||a.wide!=b.wide||a.deep!=b.deep||a.count!=b.count||a.seen!=b.seen||a.into!=b.into { return false }
+	let i0 = a.first*2
+	let k0 = b.first*2
+	var other = 0
+	for i in 0..a.count*2 { other += p[i+i0]!=q[i+k0] ? 1 : 0 }
+	return other==0
+}
+
+// What became of a sheet of the new picture.
+const LEFT_OUT = 0 // the game did not ask for this sort
+
+const KEPT = 1
+
+const ADDED = 2
+
+const CHANGED = 3
+
+const AGAIN = 4 // added to those above: the picture has the sheet twice, the first one counts
+
+// The place of an id in sheets that lie in the order of their ids, or -1.
+fn _find(sheets: [ArSheet], id: u64) -> int {
+	var low = 0
+	var high = len(sheets)
+	while low<high {
+		let mid = (low+high)/2
+		if sheets[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(sheets)&&sheets[low].id==id ? low : -1
+}
+
+// Compares the sheets of a new picture with those of the last one, which lie in the order of their ids. `fate` says what became of
+// each new one, `gone` is 1 for each old one that the picture does not have.
+fn compare(was: [ArSheet], old: [f32], now: [ArSheet], points: [f32], floors, walls: bool, fate, gone: [u8]) {
+	for k in 0..len(was) { gone[k] = 1 }
+	var added: {u64: bool} = {}
+	for i in 0..len(now) {
+		let s = now[i]
+		if !(s.sort==WALL ? walls : floors) {
+			fate[i] = LEFT_OUT
+			continue
+		}
+		let k = _find(was, s.id)
+		if k<0 {
+			fate[i] = has(added, s.id) ? ADDED+AGAIN : ADDED
+			added[s.id] = true
+		} else {
+			fate[i] = (_same(was[k], s, old, points) ? KEPT : CHANGED)+(gone[k]==0 ? AGAIN : 0)
+			gone[k] = 0
+		}
+	}
+}
+
+const LOST = 2
+
+// Moves the pins of a game to where the picture has them. `fate` becomes 1 for each that moved and LOST for each that is gone.
+fn follow(pins, seen: [ArPin], fate: [u8]) {
+	for i in 0..len(pins) {
+		fate[i] = pins[i].fresh ? 0 : LOST
+		for s in seen {
+			if s.id!=pins[i].id { continue }
+			let moved = !_same_place(pins[i].at, s.at)||pins[i].seen!=s.seen
+			fate[i] = moved ? 1 : 0
+			if moved {
+				pins[i].at = s.at
+				pins[i].seen = s.seen
+			}
+			break
+		}
+		pins[i].fresh = false
+	}
+}
+
+const _TAU = 6.283185307179586
+
+// Where a thing stands that keeps `x`, `y`, `z` and `yaw` from a pin or a sheet.
+fn spot(p: pose.XrStand, x, y, z, yaw: f32) -> ArSpot {
+	let o = pose.turned(pose.turn(p), vec3(x, y, z))
+	return ArSpot { x: p.x+o.x, y: p.y+o.y, z: p.z+o.z, yaw: f32(f64(pose.heading(p))/_TAU)+yaw }
+}
+
+// The number of the last picture that is not later than `time`, or -1. A film that goes round starts again after its last one.
+fn frame_at(times: [f64], time: f64, round: bool) -> int {
+	let n = len(times)
+	var t = time
+	if round&&n>0&&times[n-1]>0.0&&t>times[n-1] { t -= floor(t/times[n-1])*times[n-1] }
+	// a place between: all before `low` are not later, those from `high` on are
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if times[mid]<=t+1e-9 { low = mid+1 } else { high = mid }
+	}
+	return low-1
+}

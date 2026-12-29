@@ -84,7 +84,7 @@ std::vector<std::string> subsurfacePresetNames() {
 }
 
 bool subsurfacePreset(const std::string& name, Subsurface& s) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     Flat flat;
     if (!nemi_fdg_subsurface_preset(given(name), flat.n(), flat.m())) return false;
     s = flat.block(name);
@@ -138,14 +138,14 @@ Subsurface subsurfaceFrom(std::string_view bytes) {
 
 Subsurface legacySubsurface(float thinTransmission, float sssStrength, float3 sssColor, float sssScale, float sssThickness) {
     if (!(thinTransmission > 0) && !(sssStrength > 0)) return {}; // most materials, for every draw
-    const ThreadMemory memory;
+    const SmallMemory memory;
     Flat flat;
     nemi_fdg_subsurface_from_old(thinTransmission, sssStrength, sssColor.x, sssColor.y, sssColor.z, sssScale, sssThickness, flat.n(), flat.m());
     return flat.block({});
 }
 
 SubsurfaceGpuRows gpuPackSubsurface(const Subsurface& s, int thicknessSource) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     Flat flat(s);
     SubsurfaceGpuRows rows{};
     nemi_fdg_subsurface_pack(flat.n(), flat.m(), thicknessSource, {&rows.v[0][0], 20});

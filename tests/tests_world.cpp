@@ -1997,23 +1997,16 @@ TEST(ui_lua_meta_and_templates) {
     CHECK(readFile(root + "/engine/assets/ui/lib/meta.lua", code));
     CHECK(luaL_loadbufferx(L, code.data(), code.size(), "@meta.lua", "t") == LUA_OK);
     lua_settop(L, 0);
-    int scripts = 0;
+    // the templates need no scripts; tests/fledge/game_menus.cpp plays them
+    int templates = 0;
     for (auto& e : std::filesystem::directory_iterator(root + "/engine/ui/templates")) {
         if (e.path().extension() != ".rml") continue;
         std::string rml;
         CHECK(readFile(e.path().string(), rml));
-        for (size_t at = rml.find("<script>"); at != std::string::npos; at = rml.find("<script>", at + 1)) {
-            const size_t end = rml.find("</script>", at);
-            std::string body = rml.substr(at + 8, end - at - 8);
-            for (size_t k = body.find("$NAME"); k != std::string::npos; k = body.find("$NAME")) body.replace(k, 5, "x");
-            const bool ok = luaL_loadbufferx(L, body.data(), body.size(), e.path().filename().string().c_str(), "t") == LUA_OK;
-            if (!ok) std::printf("    %s\n", lua_tostring(L, -1));
-            CHECK(ok);
-            lua_settop(L, 0);
-            ++scripts;
-        }
+        CHECK(rml.find("<script") == std::string::npos && rml.find("onclick=") == std::string::npos);
+        ++templates;
     }
-    CHECK(scripts >= 6);
+    CHECK(templates == 8);
     // JSON round trip: integers stay integers, floats floats, arrays arrays, keys sorted
     Json j = Json::parse(R"({"b": [1, 2, 3], "a": {"x": 1.5, "y": true, "s": "привет"}, "e": {}})");
     ui::luaPushJson(L, j);

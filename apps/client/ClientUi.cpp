@@ -245,7 +245,7 @@ void GameClient::loadDocuments() {
 }
 
 // LivePatch Kind::Ui (engine/livepatch/UiPatch.h): a UI file changed in the overlay. Reload the fixed documents,
-// the game's screens (meta.lua ui._reload) and the documents of the match. False when a fixed
+// the game's screens (engine/ui/fledge/menus.fdg) and the documents of the match. False when a fixed
 // document did not load, so the patch puts the previous text back.
 bool GameClient::reloadUiForPatch() {
     if (!ui_.context()) return false;
@@ -272,6 +272,7 @@ void GameClient::shutdownUi() {
     minimapEl_ = nullptr;
     menuDoc_ = hudDoc_ = lobbyDoc_ = howtoDoc_ = nullptr;
     matchDocuments_.reset();
+    menus_.closeLua();
     ui_.shutdown();
     shutdownLua();
     minimapListener_.reset();

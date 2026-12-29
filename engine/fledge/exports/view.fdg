@@ -11,6 +11,9 @@ use json
 use minimap
 use particle_program
 use reflect
+use spine_play
+use spine_pose
+use spine_rig
 use ui_colour
 use ui_patch
 use ui_reader
@@ -63,8 +66,7 @@ struct EffectFile {
 }
 
 // Particles without files (engine/fx/FxShapes.h).
-@export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).vertices
-@export(nemi_fdg_fx_shape_corners) fn fx_shape_corners(name: str) -> [int] = fx_shapes.shape(name).corners
+@export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).row
 @export(nemi_fdg_fx_pictures) fn fx_pictures() -> [u8] = fx_shapes.pictures()
 
 // The steps of particles (engine/fledge/Particles.h). The program of an emitter is a text of JSON.
@@ -194,20 +196,65 @@ fn _cuts(r: [int]) -> ui_patch.Cuts = ui_patch.Cuts { outer: _rect(r, 0), inner:
 @export(nemi_fdg_ui_collapse) fn ui_collapse(text: str) -> str = ui_reader.collapse(text)
 
 // A finger on a list (engine/ui/UiTouchScroll.h).
-fn _touch(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32]) -> ui_touch.Touch = ui_touch.Touch { rules, words, now, times, spots }
+@export(nemi_fdg_ui_touch_begin) fn ui_touch_begin(touch: [f64], at: f64) -> bool = ui_touch.begin(touch, at)
+@export(nemi_fdg_ui_touch_move) fn ui_touch_move(touch: [f64], dx, dy: f32, at: f64) { ui_touch.move(touch, dx, dy, at) }
+@export(nemi_fdg_ui_touch_end) fn ui_touch_end(touch: [f64], at: f64) -> bool = ui_touch.end(touch, at)
+@export(nemi_fdg_ui_touch_step) fn ui_touch_step(touch: [f64], dt: f32) { ui_touch.step(touch, dt) }
 
-@export(nemi_fdg_ui_touch_begin) fn ui_touch_begin(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], at: f64) -> bool {
-	return ui_touch.begin(_touch(rules, words, now, times, spots), at)
+// 2D skeletons (engine/spine/SpineSkeleton.h). The skeleton goes over in the binary form of `reflect`; its rows come back in place.
+@export(nemi_fdg_spine_read) fn spine_read(text, atlas: str, scale: f32) -> [u8]! = reflect.encode(spine_rig.read(text, atlas, scale)?)
+
+fn _rig(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int]) -> spine_rig.Rows {
+	return spine_rig.Rows { bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists }
 }
 
-@export(nemi_fdg_ui_touch_move) fn ui_touch_move(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], dx, dy: f32, at: f64, way: [f32]) {
-	ui_touch.move(_touch(rules, words, now, times, spots), dx, dy, at, way)
+fn _pose(rig: spine_rig.Rows, places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int) -> spine_pose.Pose {
+	return spine_pose.Pose { rig, bones: places, slots: shown, moved, order, limbs, x: root[0], y: root[1], across: root[2], upward: root[3], colour: root[4..8], skin }
 }
 
-@export(nemi_fdg_ui_touch_end) fn ui_touch_end(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], at: f64) -> bool {
-	return ui_touch.end(_touch(rules, words, now, times, spots), at)
+// `task`: 0 which bones there are with the skin, 1 bones and constraints as at first, 2 slots as at first, 3 the skin was changed.
+@export(nemi_fdg_spine_pose) fn spine_place(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, task: int) {
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	match task {
+		0 => spine_pose.choose_bones(p)
+		1 => spine_pose.first_bones(p)
+		2 => spine_pose.first_slots(p)
+		_ => spine_pose.put_skin(p)
+	}
 }
 
-@export(nemi_fdg_ui_touch_step) fn ui_touch_step(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], dt: f32, way: [f32]) {
-	ui_touch.step(_touch(rules, words, now, times, spots), dt, way)
+// The corners of what the slot `slot` draws; for -1 the borders of all, or the frame `frame` if nothing is drawn.
+@export(nemi_fdg_spine_corners) fn spine_corners(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, slot: int, frame: [f32]) -> [f32] {
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	return slot<0 ? spine_pose.bounds(p, frame) : spine_pose.corners(p, slot)
 }
+
+// What `asked` names, one after another: 1 the tracks go on by `seconds`, 2 the pose as at first with all tracks over it, 4 bones and constraints in
+// the world, 8 what is drawn. The result is what happened in the tracks.
+@export(nemi_fdg_spine_step) fn spine_step(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], mixes: [spine_play.SpineMix], mix, seconds: f32, asked: int, to: [spine_pose.SpineCorner], triangles: [u16], runs: [spine_pose.SpineRun], sizes: [int]) -> [spine_play.SpineEvent] {
+	let events: [spine_play.SpineEvent] = []
+	if asked&1!=0 { spine_play.update(spine_play.Play { motions, keys, tracks, nexts, mixes, mix, events }, seconds) }
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	if asked&2!=0 { spine_play.apply(tracks, p) }
+	if asked&4!=0 { spine_pose.to_world(p) }
+	if asked&8!=0 { spine_pose.draw(p, to, triangles, runs, sizes) }
+	return events
+}
+
+// `task`: 0 plays `motion` in `track` now, 1 where nothing plays, 2 ends the track within `seconds`, 3 at once.
+@export(nemi_fdg_spine_play) fn spine_tracks(motions: [spine_rig.RigMotion], keys: [spine_rig.RigKey], tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], mixes: [spine_play.SpineMix], mix: f32, task, track, motion: int, loops: bool, seconds: f32) -> [spine_play.SpineEvent] {
+	let p = spine_play.Play { motions, keys, tracks, nexts, mixes, mix, events: [] }
+	match task {
+		0 => spine_play.set(p, track, motion, int(loops))
+		1 => spine_play.add(p, track, motion, int(loops))
+		2 => spine_play.fade_out(p, track, seconds)
+		_ => spine_play.clear(p, track)
+	}
+	return p.events
+}
+
+@export(nemi_fdg_spine_finished) fn spine_finished(motions: [spine_rig.RigMotion], tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], track: int) -> bool {
+	return spine_play.finished(spine_play.Play { motions, keys: [], tracks, nexts, mixes: [], mix: 0.0, events: [] }, track)
+}
+
+@export(nemi_fdg_spine_fit) fn spine_fit(box: [f32], width, height: int, pad: f32, flip: bool, out: [f32]) { spine_pose.fit(box, width, height, pad, flip, out) }

@@ -1,5 +1,6 @@
 // Triangles in space for rays: a tree of boxes that is built once (engine/spatial/TriangleBvh.h). A ray meets what is
 // between two distances from its start, on both sides of a triangle.
+use simd
 use vectors
 
 const _BINS = 12
@@ -39,110 +40,141 @@ impl Cover for Solid {
 }
 
 value struct _Box {
-	low, high: vectors.Vec
+	low, high: simd.f32x4
 }
 
 value struct _Ref {
-	box: _Box
-	middle: vectors.Vec
-	tri: int
+	low, high: simd.f32x4
+	tri, unused: int
 }
+
+fn _box(r: _Ref) -> _Box = _Box { low: r.low, high: r.high }
 
 value struct _Task {
 	node, first, end: int
 }
 
-fn _nothing() -> _Box = _Box { low: vectors.vec(FAR, FAR, FAR), high: vectors.vec(-FAR, -FAR, -FAR) }
-
-fn low(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(a.x<b.x ? a.x : b.x, a.y<b.y ? a.y : b.y, a.z<b.z ? a.z : b.z)
-fn high(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(a.x>b.x ? a.x : b.x, a.y>b.y ? a.y : b.y, a.z>b.z ? a.z : b.z)
-
-fn _both(a, b: _Box) -> _Box = _Box { low: low(a.low, b.low), high: high(a.high, b.high) }
-
-fn _with(a: _Box, p: vectors.Vec) -> _Box = _Box { low: low(a.low, p), high: high(a.high, p) }
-
-fn _area(b: _Box) -> f32 {
-	if b.high.x<b.low.x { return 0.0 }
-	let d = b.high-b.low
-	return (d.x*d.y+d.y*d.z+d.z*d.x)*2.0
+// Room for one node: the boxes and the numbers of what falls into each part of each axis.
+struct _Bins {
+	boxes: [_Box]
+	counts: [int]
+	areas: [f32]
+	rest: [int]
 }
 
-fn _along(v: vectors.Vec, axis: int) -> f32 = axis==0 ? v.x : axis==1 ? v.y : v.z
+fn _nothing() -> _Box = _Box { low: simd.f32x4_splat(FAR), high: simd.f32x4_splat(-FAR) }
 
-fn _bin(r: _Ref, axis: int, low, k: f32) -> int = min(_BINS-1, int((_along(r.middle, axis)-low)*k))
+fn high(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(a.x>b.x ? a.x : b.x, a.y>b.y ? a.y : b.y, a.z>b.z ? a.z : b.z)
+
+fn _low(a, b: simd.f32x4) -> simd.f32x4 = simd.f32x4_mask_select(simd.f32x4_lt(a, b), a, b)
+fn _high(a, b: simd.f32x4) -> simd.f32x4 = simd.f32x4_mask_select(simd.f32x4_gt(a, b), a, b)
+
+fn _both(a, b: _Box) -> _Box = _Box { low: _low(a.low, b.low), high: _high(a.high, b.high) }
+
+fn _wide(v: vectors.Vec) -> simd.f32x4 = simd.f32x4(v.x, v.y, v.z, 0.0)
+fn _vec(v: simd.f32x4) -> vectors.Vec = vectors.vec(v.a, v.b, v.c)
+
+fn _area(b: _Box) -> f32 {
+	let d = b.high-b.low
+	if d.a<0.0 { return 0.0 }
+	return (d.a*d.b+d.b*d.c+d.c*d.a)*2.0
+}
+
+fn _middle(b: _Box) -> simd.f32x4 = (b.low+b.high)*0.5
 
 // The nodes, the root first. Puts `tris` in the order of the leaves.
 fn build(tris: [RayTri]) -> [RayNode] {
-	let nodes: [RayNode] = []
-	if len(tris)==0 { return nodes }
+	if len(tris)==0 { return [] }
 	let given = copy(tris)
-	let refs: [_Ref] = []
+	let refs = array(len(given), _Ref { low: simd.f32x4_splat(0.0), high: simd.f32x4_splat(0.0), tri: 0, unused: 0 })
 	for i in 0..len(given) {
 		let t = given[i]
-		let b = _with(_with(_with(_nothing(), t.v0), t.v0+t.e1), t.v0+t.e2)
-		push(refs, _Ref { box: b, middle: (b.low+b.high)*0.5, tri: i })
+		let a = _wide(t.v0)
+		let b = _wide(t.v0+t.e1)
+		let c = _wide(t.v0+t.e2)
+		refs[i] = _Ref { low: _low(_low(a, b), c), high: _high(_high(a, b), c), tri: i, unused: 0 }
 	}
-	push(nodes, RayNode { low: vectors.up(0.0), high: vectors.up(0.0), first: 0, count: 0 })
+	let nodes = array(2*len(tris), RayNode { low: vectors.up(0.0), high: vectors.up(0.0), first: 0, count: 0 })
+	var made = 1
+	let bins = _Bins { boxes: array(3*_BINS, _nothing()), counts: array(3*_BINS, 0), areas: array(_BINS, 0.0), rest: array(_BINS, 0) }
 	let stack = [_Task { node: 0, first: 0, end: len(refs) }]
 	while len(stack)>0 {
 		let task = pop(stack)
 		var box = _nothing()
 		var middles = _nothing()
 		for i in task.first..task.end {
-			box = _both(box, refs[i].box)
-			middles = _with(middles, refs[i].middle)
+			let b = _box(refs[i])
+			box = _both(box, b)
+			let m = _middle(b)
+			middles = _Box { low: _low(middles.low, m), high: _high(middles.high, m) }
 		}
 		let n = task.end-task.first
-		let cut = _cut(refs, task, box, middles)
-		nodes[task.node] = RayNode { low: box.low, high: box.high, first: task.first, count: n }
-		if cut<=task.first||cut>=task.end { continue }
-		let left = len(nodes)
-		nodes[task.node].first = left
-		nodes[task.node].count = 0
-		for _ in 0..2 { push(nodes, nodes[task.node]) }
+		let cut = n<=_LEAF ? 0 : _cut(refs, task, box, middles, bins)
+		if cut<=task.first||cut>=task.end {
+			nodes[task.node] = RayNode { low: _vec(box.low), high: _vec(box.high), first: task.first, count: n }
+			continue
+		}
+		let left = made
+		made += 2
+		nodes[task.node] = RayNode { low: _vec(box.low), high: _vec(box.high), first: left, count: 0 }
 		push(stack, _Task { node: left+1, first: cut, end: task.end })
 		push(stack, _Task { node: left, first: task.first, end: cut })
 	}
 	for i in 0..len(refs) { tris[i] = given[refs[i].tri] }
-	return nodes
+	return nodes[..made]
 }
 
+fn _part(x: f32) -> int = min(_BINS-1, int(x))
+
 // Where to cut a node so that rays meet few boxes (surface area); 0 for a leaf.
-fn _cut(refs: [_Ref], task: _Task, box, middles: _Box) -> int {
+fn _cut(refs: [_Ref], task: _Task, box, middles: _Box, room: _Bins) -> int {
 	let n = task.end-task.first
-	if n<=_LEAF { return 0 }
+	let bins = room.boxes
+	let counts = room.counts
+	let areas = room.areas
+	let rest = room.rest
+	let size = middles.high-middles.low
+	// an axis along which all lie at one place is left out
+	let used = simd.f32x4_ge(size, simd.f32x4_splat(f32(1e-9)))
+	let k = simd.f32x4_mask_select(used, simd.f32x4_splat(f32(_BINS))/size, simd.f32x4_splat(0.0))
+	for b in 0..3*_BINS {
+		bins[b] = _nothing()
+		counts[b] = 0
+	}
+	for i in task.first..task.end {
+		let r = _box(refs[i])
+		let at = (_middle(r)-middles.low)*k
+		let x = _part(at.a)
+		let y = _BINS+_part(at.b)
+		let z = 2*_BINS+_part(at.c)
+		bins[x] = _both(bins[x], r)
+		bins[y] = _both(bins[y], r)
+		bins[z] = _both(bins[z], r)
+		counts[x]++
+		counts[y]++
+		counts[z]++
+	}
 	var axis = -1
 	var split_at = 0
 	var best = f32(n)
 	let share: f32 = f32(1.0)/max(_area(box), f32(1e-20))
 	for a in 0..3 {
-		let from = _along(middles.low, a)
-		let to = _along(middles.high, a)
-		if to-from<f32(1e-9) { continue }
-		let k = f32(_BINS)/(to-from)
-		let bins = array(_BINS, _nothing())
-		let counts = array(_BINS, 0)
-		for i in task.first..task.end {
-			let b = _bin(refs[i], a, from, k)
-			bins[b] = _both(bins[b], refs[i].box)
-			counts[b] += 1
-		}
-		let areas: [f32] = array(_BINS, 0.0)
-		let rest = array(_BINS, 0)
+		if !(a==0 ? used.a : a==1 ? used.b : used.c) { continue }
+		let base = a*_BINS
 		var all = _nothing()
 		var c = 0
 		for s in 1.._BINS {
 			let b = _BINS-s
-			all = _both(all, bins[b])
-			c += counts[b]
+			all = _both(all, bins[base+b])
+			c += counts[base+b]
 			areas[b] = _area(all)
 			rest[b] = c
 		}
 		var left = _nothing()
 		var lefts = 0
 		for b in 0.._BINS-1 {
-			left = _both(left, bins[b])
-			lefts += counts[b]
+			left = _both(left, bins[base+b])
+			lefts += counts[base+b]
 			if lefts==0||rest[b+1]==0 { continue }
 			let cost: f32 = f32(0.5)+(_area(left)*f32(lefts)+areas[b+1]*f32(rest[b+1]))*share
 			if cost<best {
@@ -153,13 +185,13 @@ fn _cut(refs: [_Ref], task: _Task, box, middles: _Box) -> int {
 		}
 	}
 	if axis<0 { return n>64 ? task.first+n/2 : 0 } // too many at one place for a leaf
-	let from = _along(middles.low, axis)
-	let k = f32(_BINS)/(_along(middles.high, axis)-from)
+	let from = axis==0 ? middles.low.a : axis==1 ? middles.low.b : middles.low.c
+	let by = axis==0 ? k.a : axis==1 ? k.b : k.c
 	var i = task.first
 	var j = task.end
 	while true {
-		while i<j&&_bin(refs[i], axis, from, k)<=split_at { i++ }
-		while i<j&&_bin(refs[j-1], axis, from, k)>split_at { j-- }
+		while i<j&&_side(_box(refs[i]), axis, from, by)<=split_at { i++ }
+		while i<j&&_side(_box(refs[j-1]), axis, from, by)>split_at { j-- }
 		if i>=j { return i }
 		let r = refs[i]
 		refs[i] = refs[j-1]
@@ -170,19 +202,25 @@ fn _cut(refs: [_Ref], task: _Task, box, middles: _Box) -> int {
 	return i
 }
 
+fn _side(b: _Box, axis: int, from, by: f32) -> int {
+	let m = axis==0 ? (b.low.a+b.high.a)*0.5 : axis==1 ? (b.low.b+b.high.b)*0.5 : (b.low.c+b.high.c)*0.5
+	return _part((m-from)*by)
+}
+
 fn _inverse(d: f32) -> f32 = f32(1.0)/(abs(d)>f32(1e-12) ? d : f32(1e-12))
 
+fn _more(a, b: f32) -> f32 = a>b ? a : b
+fn _less(a, b: f32) -> f32 = a<b ? a : b
+
 // Where the ray comes into the box, or -1.
-fn _enter(n: RayNode, from, inverse: vectors.Vec, most: f32) -> f32 {
-	let ax = (n.low.x-from.x)*inverse.x
-	let bx = (n.high.x-from.x)*inverse.x
-	let ay = (n.low.y-from.y)*inverse.y
-	let by = (n.high.y-from.y)*inverse.y
-	let az = (n.low.z-from.z)*inverse.z
-	let bz = (n.high.z-from.z)*inverse.z
-	let near = max(max(max(ax<bx ? ax : bx, f32(0.0)), ay<by ? ay : by), az<bz ? az : bz)
-	let k: f32 = 1.0000004
-	let out = min(min(min((ax<bx ? bx : ax)*k, most), (ay<by ? by : ay)*k), (az<bz ? bz : az)*k)
+fn _enter(nodes: [RayNode], i: int, from, inverse: simd.f32x4, most: f32) -> f32 {
+	let a = (simd.f32x4(nodes[i].low.x, nodes[i].low.y, nodes[i].low.z, nodes[i].high.x)-from)*inverse
+	let b = (simd.f32x4(nodes[i].high.x, nodes[i].high.y, nodes[i].high.z, nodes[i].high.x)-from)*inverse
+	let less = simd.f32x4_lt(a, b)
+	let low = simd.f32x4_mask_select(less, a, b)
+	let high = simd.f32x4_mask_select(less, b, a)*1.0000004
+	let near = _more(_more(low.a, 0.0), _more(low.b, low.c))
+	let out = _less(_less(high.a, most), _less(high.b, high.c))
 	return near<=out ? near : -1.0
 }
 
@@ -190,44 +228,61 @@ fn _enter(n: RayNode, from, inverse: vectors.Vec, most: f32) -> f32 {
 fn trace[C: Cover](nodes: [RayNode], tris: [RayTri], cover: C, from, way: vectors.Vec, least, most: f32, any: bool, stack: [int]) -> RayHit {
 	var hit = RayHit { t: most, u: 0.0, v: 0.0, id: -1, back: false }
 	if len(nodes)==0 { return hit }
-	let inverse = vectors.vec(_inverse(way.x), _inverse(way.y), _inverse(way.z))
-	stack[0] = 0
-	var top = 1
-	while top>0 {
-		top--
-		let first = nodes[stack[top]].first
-		let count = nodes[stack[top]].count
+	let inverse = simd.f32x4(_inverse(way.x), _inverse(way.y), _inverse(way.z), 0.0)
+	let start = _wide(from)
+	let along = _wide(way)
+	let way1 = simd.f32x4(way.y, way.z, way.x, 0.0)
+	let way2 = simd.f32x4(way.z, way.x, way.y, 0.0)
+	var top = 0
+	var at = 0
+	while true {
+		let first = nodes[at].first
+		let count = nodes[at].count
 		for i in first..first+count {
-			let e1 = tris[i].e1
-			let e2 = tris[i].e2
-			let p = vectors.cross(way, e2)
-			let det = vectors.dot(e1, p)
+			// p = way x e2, q = s x e1, with the lanes one and two places on
+			let e2 = simd.f32x4(tris[i].e2.x, tris[i].e2.y, tris[i].e2.z, 0.0)
+			let e1 = simd.f32x4(tris[i].e1.x, tris[i].e1.y, tris[i].e1.z, 0.0)
+			let p = way1*simd.f32x4(e2.c, e2.a, e2.b, 0.0)-way2*simd.f32x4(e2.b, e2.c, e2.a, 0.0)
+			let d = e1*p
+			let det = d.a+d.b+d.c
 			if abs(det)<f32(1e-12) { continue }
 			let k = f32(1.0)/det
-			let s = from-tris[i].v0
-			let u = vectors.dot(s, p)*k
+			let s = start-simd.f32x4(tris[i].v0.x, tris[i].v0.y, tris[i].v0.z, 0.0)
+			let su = s*p
+			let u = (su.a+su.b+su.c)*k
 			if u<0.0||u>1.0 { continue }
-			let q = vectors.cross(s, e1)
-			let v = vectors.dot(way, q)*k
+			let q = simd.f32x4(s.b, s.c, s.a, 0.0)*simd.f32x4(e1.c, e1.a, e1.b, 0.0)-simd.f32x4(s.c, s.a, s.b, 0.0)*simd.f32x4(e1.b, e1.c, e1.a, 0.0)
+			let sv = q*along
+			let v = (sv.a+sv.b+sv.c)*k
 			if v<0.0||u+v>1.0 { continue }
-			let t = vectors.dot(e2, q)*k
+			let st = e2*q
+			let t = (st.a+st.b+st.c)*k
 			if t<=least||t>=hit.t||!there(cover, tris[i].id, u, v) { continue }
 			hit = RayHit { t: t, u: u, v: v, id: tris[i].id, back: det<0.0 }
 			if any { return hit }
 		}
-		if count>0 { continue }
-		let a = _enter(nodes[first], from, inverse, hit.t)
-		let b = _enter(nodes[first+1], from, inverse, hit.t)
-		if a>=0.0&&b>=0.0 {
-			if top>DEEP-2 { continue }
-			let turned = a<b ? 1 : 0
-			stack[top] = first+turned
-			stack[top+1] = first+1-turned
-			top += 2
-		} else if a>=0.0||b>=0.0 {
-			stack[top] = a>=0.0 ? first : first+1
-			top++
+		if count==0 {
+			let a = _enter(nodes, first, start, inverse, hit.t)
+			let b = _enter(nodes, first+1, start, inverse, hit.t)
+			if b<0.0 {
+				if a>=0.0 {
+					at = first
+					continue
+				}
+			} else if a<0.0 {
+				at = first+1
+				continue
+			} else if top<DEEP {
+				let second = a<b ? 0 : 1
+				stack[top] = first+1-second
+				top++
+				at = first+second
+				continue
+			}
 		}
+		if top==0 { break }
+		top--
+		at = stack[top]
 	}
 	return hit
 }

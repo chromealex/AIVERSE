@@ -80,13 +80,13 @@ normals 11 / 16.
 Packing and smaller levels have their twin in `engine/compute/shaders/block_textures.fdg`. `SIMD: exempt`: the C compiler makes vectors of
 the loops where it can; blocks go through tables and bits.
 
-A generated picture takes a seed of 53 bits (the C++ took 64). 1024 x 1024 pixels, milliseconds before and now: noise 145 / 172, brick 123 / 144,
-wood 181 / 206, hexagons 88 / 89. `engine/render/shaders/texture_patterns.fdg` is the twin on the graphics card.
+A generated picture takes a seed of 53 bits (the C++ took 64). 1024 x 1024 pixels, milliseconds before and now: noise 145 / 92, brick 123 / 82,
+wood 181 / 117, hexagons 88 / 72. `engine/render/shaders/texture_patterns.fdg` is the twin on the graphics card.
 
 ## Relief
 
-`engine/render/MacroNormal.h` declares the functions. 512 x 512 normals, 767 rounds: 1.4 / 2.8 seconds; it runs at import only. One sample of a
-relief: 65 / 120 ns. `GPU-TWIN: exempt`: each round needs sums over the whole tile in a fixed order, and the result is a part of the asset.
+`engine/render/MacroNormal.h` declares the functions. 512 x 512 normals, 767 rounds: 1.4 / 2.5 seconds; it runs at import only. One sample of a
+relief: 65 / 76 ns. `GPU-TWIN: exempt`: each round needs sums over the whole tile in a fixed order, and the result is a part of the asset.
 
 ## Numbers of materials
 
@@ -97,8 +97,8 @@ presets of light inside are in `engine/assets/materials/subsurface-presets.json`
 glTF reads light inside with the same code. A number of JSON above 1.8e308 is a fault of the text. In a glTF a seed of a grain above 2^53 needs
 quotes, else it loses digits; elsewhere it does not.
 
-Nanoseconds before and now: rows for the shader 31 / 188, a check of a MACRO profile below 1 / 57, a grain 43 / 109. Microseconds: to read a
-profile 1.5 / 2.5, a preset of light inside 2 / 14. A plan of 256 patches, 1365 nodes: 0.07 / 0.10 ms.
+Nanoseconds before and now: rows for the shader 31 / 77, a check of a MACRO profile below 1 / 57, a grain 43 / 109. Microseconds: to read a
+profile 1.5 / 2.0, a preset of light inside 2 / below 1. A plan of 256 patches, 1365 nodes: 0.07 / 0.10 ms.
 `GPU-TWIN: exempt`: reading and checks at load time. The shaders of MACRO find grains per pixel (`macro_analytic`); the plan is their
 reference on the CPU.
 
@@ -113,8 +113,8 @@ For the next parts: `image` in place of stb, `inflate`, `simd`, `glyphs`, `vk`, 
 
 ## MACRO in detail
 
-Before and now: 64 x 64 grains 0.98 / 0.65 ms, 64 x 64 cells 2.09 / 1.50 ms, a colour 743 / 772 ns, the colour of a grain 1556 / 1538 ns, the
-points of a grain 27.1 / 19.8 ms, a point of a picture 228 / 464 ns (three calls into the library, which are most of it).
+Before and now: 64 x 64 grains 0.98 / 0.51 ms, 64 x 64 cells 2.09 / 1.00 ms, a colour 743 / 633 ns, the colour of a grain 1556 / 1244 ns, the
+points of a grain 27.1 / 18.2 ms, a point of a picture 228 / 349 ns (calls into the library are most of it).
 
 ## STRATA
 
@@ -146,11 +146,11 @@ layers of an animator and their times; `pose_rules.fdg` the motions by rule. `en
 
 A clip plays from one piece of memory, `AnimClip::packed`: `packClip()` makes it, and `Model::finalize()` and the clip sidecar do so for all clips of a
 model. Channels with the same times share them, and the place between the keys is looked for once. A copy of a clip starts without this memory, so
-that changed keys are never played from old ones; such a clip plays the same, about four times slower. Code that makes a clip and plays it each frame
+that changed keys are never played from old ones; such a clip plays the same, about twice as slow. Code that makes a clip and plays it each frame
 calls `packClip()`; so does code that changes keys in place.
 
 60 joints with 180 channels, nanoseconds before and now: a clip 3700 / 2900, added on top 6500 / 5500, a whole animator with two layers and one clip on
-top 10300 / 7700, the joints 670 / 770, a leg 540 / 700, the times of an animator 42 / 82, eight rules 400 / 780. A frame of one model is 11.0 / 8.6
+top 10300 / 7700, the joints 670 / 770, a leg 540 / 700, the times of an animator 42 / 70, eight rules 400 / 750. A frame of one model is 11.0 / 8.6
 microseconds. The last four are slower because of what a call into the library costs; that goes away when the callers are in Fledge too.
 A bake of three clips: 710 / 510 microseconds.
 
@@ -164,7 +164,7 @@ and keeps capsules out of solids, `surface_walk.fdg` walks on floors, walls and 
 and what lasts between two frames; `RigParts.h` has both for the `.cpp` files, and hands the questions of `AnimationEnvironment` to the library. Moves of
 bones that follow each other go in one call. Microseconds before and now: eight legs walking 9.7 / 8.3, with capsules 15.8 / 11.0, a body of 60 joints
 that reaches two places 182 / 78, one that also touches 127 / 56, twelve moves of bones 9.9 / 7.4. Reading the settings of one walking body, which
-happens once, 6.1 / 10.2: they go through text until the callers are in Fledge too. `GPU-TWIN: exempt`: a few characters near the camera, each answer
+happens once, 6.1 / 9.1: they go through text until the callers are in Fledge too. `GPU-TWIN: exempt`: a few characters near the camera, each answer
 needed in the same frame.
 
 Controllers: `controller_settings.fdg` makes lists out of the settings, `controller.fdg` goes on from state to state and gives the steps that a pose is
@@ -177,7 +177,7 @@ Graphs: `graph_settings.fdg` goes through the settings and gives the host each p
 an operation or a trait of the host, is made by the host when its place comes; if that throws, the reading stops and the host throws it again.
 `graph.fdg` lets all clips of a state go on in one call and says what they tell on the way. `AnimationGraph.cpp` goes through the nodes, because operations
 and traits are functions of the host and parameters have names there. Nanoseconds before and now, 60 joints, two clips in step, a layer and a mask: an
-update 175 / 223, a pose 8890 / 8360, so a frame 9065 / 8583. The settings once: 6.3 / 10.1 microseconds, through text.
+update 175 / 223, a pose 8890 / 8360, so a frame 9065 / 8583. The settings once: 6.3 / 9.2 microseconds, through text.
 `GPU-TWIN: exempt`, as for rigs.
 
 GCC inlines functions of the generated C only if they are marked, so `tools/fledge/generate.py` marks those that give back a vector, a matrix or another
@@ -194,13 +194,14 @@ curve `spatial/curve`; the reader of the head of a PLY is the same as for models
 Different from the C++ before: a wrong checksum in the gzip of a `.spz` is an error; a file larger than 2 GB is refused, and a cloud has at most
 2 147 483 000 numbers, which is 36 million points with all harmonics.
 
-Milliseconds before and now, 100 000 points (glTF 20 000): PLY 66 / 40, PLY as text 112 / 14, `.aspl` 10.9 / 10.6, writing it 113 / 82, the order
-42.8 / 10.4, `.spz` 4 25.8 / 26.8. Slower: `.splat` 3.1 / 4.4, glTF with uneven nodes 18.9 / 23.6, `.spz` 3 of random numbers 14.2 / 20.5 (one with numbers
-like those of a real scan 58 / 54). The std reads a number byte by byte; with the faster `encoding` of the next Fledge these are 3.9, 22 and 19.6.
+Milliseconds before and now, 100 000 points (glTF 20 000): PLY 66 / 39, PLY as text 112 / 13, `.aspl` 10.9 / 10.9, writing it 113 / 84, the order
+42.8 / 10.1, `.spz` 4 25.8 / 25.1, glTF with uneven nodes 18.9 / 19.9. Slower: `.splat` 3.1 / 4.3, `.spz` 3 of random numbers 14.2 / 21.7 (one with
+numbers like those of a real scan 58 / 54). With the pull requests of Fledge that are open (79, 83, 86, 87, 92) these two are 3.0 and 15.7.
 
 What a camera sees, the ground and the light are the reference for the shaders `splat_view.fdg` and `splats.fdg` of `engine/compute/shaders`; the equal
 keys are sorted in two steps of 8 bits. Milliseconds before and now, 100 000 points: seeing and sorting 16.1 / 13.6, a picture 9.0 / 8.7, how far 5.3 / 5.3.
-Slower, all of it done once for a scan: records for the shaders 0.9 / 1.5 (in chunks 1.8 / 2.8), ground 2.1 / 2.8, its mesh 1.4 / 1.9, light 2.3 / 3.1.
+Slower, all of it done once for a scan: records for the shaders 0.9 / 1.4 (in chunks 1.8 / 2.8), ground 2.1 / 2.4, its mesh 1.4 / 1.5, light 2.3 / 3.5;
+with the open pull requests and larger loops without checks 0.7 (1.8), 1.7, 1.4 and 1.8.
 
 `GPU-TWIN: exempt` for the files: they are read once. `SIMD`: the loops over the lists have no checks inside, so the compiler makes vectors of them.
 

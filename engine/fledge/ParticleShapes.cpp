@@ -4,10 +4,12 @@
 namespace nemi::fledge {
 ParticleShape particleShape(std::string_view name) {
     const detail::ThreadMemory memory;
-    const auto text = detail::given(name);
+    const auto row = nemi_fdg_fx_shape(detail::given(name));
+    const auto vertices = size_t(*row.ptr);
+    const std::span numbers(row.ptr + 1, size_t(row.len) - 1);
     ParticleShape out;
-    out.vertices = detail::copiedAs<float>(nemi_fdg_fx_shape(text));
-    out.corners = detail::copied(nemi_fdg_fx_shape_corners(text));
+    out.vertices.assign(numbers.begin(), numbers.begin() + vertices);
+    out.corners.assign(numbers.begin() + vertices, numbers.end());
     return out;
 }
 
