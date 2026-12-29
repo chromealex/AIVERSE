@@ -1,0 +1,469 @@
+// Operations on graphs of textures: reading and saving them, pictures made of them, and materials that use these. The files are in
+// texture_graph_files.fdg. The host, apps/editor/core/MaterialOps.cpp, checks and draws a graph with the engine and keeps the journal of publications.
+use digests
+use fs
+use game_data as data
+use material_library as library
+use ops
+use texture_fields as fields
+use texture_graph_files as files
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "texture."+what, with)
+
+fn _root(a: ops.Ask) -> str! = ops.project(a, "no game is open (open_game first)")
+
+fn _with(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: items }
+
+fn _ok(names: [str], items: [data.Node]) -> data.Node = ops.with_all(_with(["ok"], [ops.truth(true)]), _with(names, items))
+
+fn _text(a: ops.Ask, key: str) -> str = ops.text_param(a, key, "")
+
+fn _part(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+// ---- publications that were interrupted
+
+fn _journal(a: ops.Ask, action, key: str) -> data.Node! {
+	_root(a)?
+	if let said = ops.answer(a) { return ops.result(key=="" ? _ok([], []) : _ok([key], [said])) }
+	return _ask("journal", _with(["action", "id"], [data.text_of(action), data.text_of(_text(a, "id"))]))
+}
+
+fn _publications(a: ops.Ask) -> data.Node! = _journal(a, "inspect", "publications")
+
+fn _finalize(a: ops.Ask) -> data.Node! = _journal(a, "finalize", "")
+
+fn _quarantine(a: ops.Ask) -> data.Node! = _journal(a, "quarantine", "quarantineId")
+
+fn _quarantined(a: ops.Ask) -> data.Node! = _journal(a, "quarantined", "quarantine")
+
+fn _restore(a: ops.Ask) -> data.Node! = _journal(a, "restore", "publicationId")
+
+fn _resume(a: ops.Ask) -> data.Node! {
+	let step = _journal(a, "resume", "")?
+	return len(ops.answers(a))==0 ? step : ops.noted(step, "Recovered texture publication")
+}
+
+// ---- what there is
+
+// The answer of the host is the answer.
+fn _said(a: ops.Ask, what: str, with: data.Node) -> data.Node! {
+	if let said = ops.answer(a) { return ops.result(said) }
+	return _ask(what, with)
+}
+
+fn _cache(a: ops.Ask) -> data.Node! = _said(a, "cache", ops.truth(ops.flag_param(a, "clear")))
+
+fn _catalog(a: ops.Ask) -> data.Node! = _said(a, "catalog", data.nothing())
+
+fn _templates(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) { return ops.result(_ok(["templates"], [all])) }
+	return _ask("templates", data.nothing())
+}
+
+// Those with the height and normals of a MACRO surface, each with its profile.
+fn _macro_templates(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("templates", data.nothing()) }
+	let all = got[0].items
+	if len(got)<=len(all) { return _ask("surface", _with(["graph"], [data.member(all[len(got)-1], "graph")])) }
+	let out = data.new_list()
+	for i in 0..len(all) {
+		if data.has_name(got[i+1], "profile") { push(out.items, ops.with_all(ops.with_all(data.new_object(), all[i]), _with(["profile"], [data.member(got[i+1], "profile")]))) }
+	}
+	return ops.result(_ok(["templates"], [out]))
+}
+
+fn _image(a: ops.Ask) -> data.Node! {
+	_root(a)?
+	let image = ops.answer(a)??data.nothing()
+	if image.kind!=data.OBJECT { return _ask("image", data.text_of(_text(a, "asset"))) }
+	return ops.result(ops.with_all(_ok(["asset"], [data.text_of(_text(a, "asset"))]), image))
+}
+
+fn _revisions(a: ops.Ask) -> data.Node! {
+	let root = _root(a)?
+	let assets = _part(a, "assets")
+	if assets.kind!=data.LIST||len(assets.items)>64 { fail("dependency scan requires at most 64 assets") }
+	var left: long = 67108864
+	let seen: [str] = []
+	let out = data.new_list()
+	for x in assets.items {
+		if x.kind!=data.TEXT||contains(seen, x.text) { fail("invalid or duplicate dependency asset") }
+		push(seen, x.text)
+		match _bytes(root, x.text, left) {
+			ok(bytes) => {
+				left -= len(bytes)
+				let revision = str(digests.hex(digests.sha256(data.bytes_of(bytes)), false))
+				push(out.items, _with(["asset", "revision", "status"], [x, data.text_of(revision), data.text_of("ready")]))
+			}
+			err(why) => { push(out.items, _with(["asset", "status", "error"], [x, data.text_of("unavailable"), data.text_of(why)])) }
+		}
+	}
+	return ops.result(_ok(["revisions"], [out]))
+}
+
+fn _bytes(root, path: str, most: long) -> str! {
+	let file = files.picture(root, path, most)?
+	return fs.read(file, 0, files.size(file))?
+}
+
+fn _list(a: ops.Ask) -> data.Node! = ops.result(_ok(["graphs"], [ops.words(files.graphs(_root(a)?)?)]))
+
+fn _get(a: ops.Ask) -> data.Node! = ops.result(_ok(["graph"], [files.graph(_root(a)?, _text(a, "name"))?]))
+
+// ---- one graph: "program" is {"nodes": [name], "outputs": {name: node}, "size"}, "surface" {"profile", "direct", "why"}, without a profile if it is none
+
+fn _overrides(a: ops.Ask) -> data.Node = ops.has_param(a, "overrides") ? _part(a, "overrides") : data.new_object()
+
+fn _program(a: ops.Ask) -> data.Node = _ask("program", _with(["graph", "overrides"], [_part(a, "graph"), _overrides(a)]))
+
+fn _validate(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return ops.result(_ok(["nodes", "size"], [data.number_of(len(data.member(made, "nodes").items)), data.member(made, "size")])) }
+	return _program(a)
+}
+
+fn _surface_of(a: ops.Ask) -> data.Node = _ask("surface", _with(["graph"], [_part(a, "graph")]))
+
+fn _surface_answer(made: data.Node) -> data.Node! {
+	if !data.has_name(made, "profile") { fail(data.text_in(made, "why", "")) }
+	let direct = data.member(made, "direct").text=="true"
+	let out = _ok(["profile", "evaluation"], [data.member(made, "profile"), data.text_of(direct ? "surfaceRay" : "bakedOnly")])
+	if !direct { data.put(out, "reason", data.member(made, "why")) }
+	return out
+}
+
+fn _surface(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return ops.result(_surface_answer(made)?) }
+	return _surface_of(a)
+}
+
+fn _saves(a: ops.Ask, surface: bool) -> data.Node! {
+	_root(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return surface ? _surface_of(a) : _ask("program", _with(["graph", "overrides"], [_part(a, "graph"), data.new_object()])) }
+	let out = surface ? (_surface_answer(got[0])?) : _ok([], [])
+	if len(got)==1 {
+		let with = _with(["name", "graph", "surface"], [data.text_of(_text(a, "name")), _part(a, "graph"), ops.truth(surface)])
+		if ops.has_param(a, "expected") { data.put(with, "expected", _part(a, "expected")) }
+		return _ask("save", with)
+	}
+	data.put(out, "graph", _part(a, "graph"))
+	return ops.result(out)
+}
+
+fn _set(a: ops.Ask) -> data.Node! = _saves(a, false)
+
+fn _surface_save(a: ops.Ask) -> data.Node! = _saves(a, true)
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _program(a) }
+	if len(got)==2 { return ops.result(_ok(got[1].names, got[1].items)) }
+	let nodes = data.member(got[0], "nodes").items
+	var target = len(nodes) // none
+	if ops.has_param(a, "node") {
+		for i in 0..len(nodes) { if nodes[i].text==_text(a, "node") { target = i } }
+	} else { target = int(ops.whole_of(data.member(data.member(got[0], "outputs"), _text(a, "output")), target)) }
+	return _ask("preview", _with(["graph", "overrides", "node"], [_part(a, "graph"), _overrides(a), data.number_of(target)]))
+}
+
+fn _bakes(a: ops.Ask, what, output, format: str) -> data.Node! {
+	_root(a)?
+	if let made = ops.answer(a) { return ops.result(made) }
+	if !fields.is_name(_text(a, "textureName")) { fail(what=="set" ? "invalid texture set name" : "invalid texture name") }
+	return _ask(what, _with(["graph", "overrides", "name", "output", "format", "mipmaps"], [
+		_part(a, "graph"), _overrides(a), data.text_of(_text(a, "textureName")), data.text_of(output), data.text_of(format),
+		ops.truth(!ops.has_param(a, "mipmaps")||ops.flag_param(a, "mipmaps")),
+	]))
+}
+
+fn _bake(a: ops.Ask) -> data.Node! {
+	let output = _text(a, "output")
+	var format = ops.text_param(a, "format", output=="radiance" ? "exr" : "png")
+	if output=="radiance"&&(format=="png"||format=="") { format = "exr" }
+	return _bakes(a, "bake", output, format)
+}
+
+fn _environment(a: ops.Ask) -> data.Node! = _bakes(a, "environment", "radiance", "exr")
+
+fn _bake_set(a: ops.Ask) -> data.Node! = _bakes(a, "set", "", "")
+
+// ---- materials of baked pictures
+
+fn _is_free(root, name, base: str) -> ! {
+	let all = library.library(root)?
+	if data.has_name(all, name)||data.member(all, base).kind!=data.OBJECT { fail("variant name exists or base material missing") }
+}
+
+fn _behind_link(root, path: str) -> bool {
+	var at = root
+	for part in split(path, "/") {
+		at = fs.join(at, part)
+		if fs.is_link(at) { return true }
+	}
+	return false
+}
+
+fn _material_set(name: str, material: data.Node, only_new: bool, by: str) -> data.Node {
+	let with = _with(["name", "material"], [data.text_of(name), material])
+	if only_new { data.put(with, "createOnly", ops.truth(true)) }
+	let call = data.new_list()
+	for x in [data.text_of("material_set"), with, data.text_of(by)] { push(call.items, x) }
+	return ops.hand_over("ask", "operation", call)
+}
+
+fn _hdr_variant(a: ops.Ask) -> data.Node! {
+	let root = _root(a)?
+	let got = ops.answers(a)
+	if len(got)==2 { return ops.result(got[1]) }
+	let set = _text(a, "textureName")
+	let name = _text(a, "materialName")
+	let base = _text(a, "base")
+	let channel = _text(a, "channel")
+	if !fields.is_name(set)||!fields.is_name(name)||!fields.is_name(base)||name==base||channel!="color"&&channel!="emissive" { fail("invalid HDR variant arguments") }
+	let format = ops.text_param(a, "format", "exr")
+	if !contains(["exr", "bc6h", "bc6hs"], format) { fail("Invalid HDR variant format") }
+	let path = "content/textures/"+set+(format=="exr" ? "_radiance.exr" : "_radiance_"+format+".dds")
+	let bytes = files.size(fs.join(root, path))
+	if _behind_link(root, path)||bytes<0||bytes>33554432 { fail("missing or invalid HDR bake") }
+	if len(got)==0 { return _ask("light", _with(["path", "format"], [data.text_of(path), data.text_of(format)])) }
+	_is_free(root, name, base)?
+	let material = _with(["base", channel=="color" ? "texture" : "emissiveMap"], [data.text_of(base), data.text_of(path)])
+	if channel=="emissive" {
+		data.put(material, "emissive", data.parse("[1,1,1]")?)
+		data.put(material, "emissiveStrength", data.number_of(1))
+	}
+	return _material_set(name, material, false, "texture-graph-hdr")
+}
+
+let _CHANNELS = ["color", "normal", "metallicRoughness", "ao", "emissive", "mask"]
+let _KEYS_OF = ["texture", "normalMap", "metallicRoughnessMap", "occlusionMap", "emissiveMap", "teamMask"]
+
+// The material of the pictures that a manifest names, all of them there.
+fn _pictured(root, set, base: str, manifest, program: data.Node) -> data.Node! {
+	let rows = data.member(manifest, "files")
+	let outputs = data.member(program, "outputs")
+	if rows.kind!=data.LIST||len(rows.items)!=len(outputs.names) { fail("incomplete texture set manifest") }
+	let material = _with(["base"], [data.text_of(base)])
+	let seen: [str] = []
+	for row in rows.items {
+		let output = data.text_in(row, "output", "")
+		let path = $"content/textures/{set}/{output}.png"
+		if !data.has_name(outputs, output)||contains(seen, output)||data.text_in(row, "path", "")!=path||files.size(fs.join(root, path))<0 {
+			fail("invalid or missing baked texture")
+		}
+		push(seen, output)
+		let k = find(_CHANNELS, output)
+		if k>=0 { data.put(material, _KEYS_OF[k], data.text_of(path)) }
+	}
+	return material
+}
+
+// Adds the MACRO relief of the pictures height and normal; alpha, roughness and the like stay.
+fn _relief(material, manifest, surface: data.Node, set: str) -> ! {
+	if !data.has_name(surface, "profile") { fail(data.text_in(surface, "why", "")) }
+	let rows = data.member(manifest, "files").items
+	let seen = map(rows, row => data.text_in(row, "output", ""))
+	if !contains(seen, "height")||!contains(seen, "normal") { fail("MACRO bake set is missing physical height/normal") }
+	for i in 0..len(rows) {
+		let srgb = data.member(rows[i], "sRGB")
+		if (seen[i]=="normal"||seen[i]=="height")&&(srgb.kind!=data.TRUTH||srgb.text=="true") { fail("MACRO height/normal bake manifest must declare linear data") }
+	}
+	let profile = data.member(surface, "profile")
+	data.put(profile, "heightTexture", data.text_of($"content/textures/{set}/height.png"))
+	data.put(material, "aiverseMacro", profile)
+	data.put(material, "normalScale", data.number_of(1))
+}
+
+fn _variant(a: ops.Ask) -> data.Node! {
+	let root = _root(a)?
+	let got = ops.answers(a)
+	let set = _text(a, "textureName")
+	let name = _text(a, "materialName")
+	let base = _text(a, "base")
+	if !fields.is_name(set)||!fields.is_name(name)||!fields.is_name(base)||name==base { fail("invalid variant names") }
+	let relief = ops.flag_param(a, "macroSurface")
+	if len(got)==(relief ? 3 : 2) {
+		let out = got[len(got)-1]
+		if data.member(out, "ok").text=="true" {
+			data.put(out, "note", data.text_of("Baked variant; configure texture importer metadata separately. Existing material library owner concurrency applies."))
+		}
+		return ops.result(out)
+	}
+	let path = $"content/textures/{set}/texture-set.json"
+	let bytes = files.size(fs.join(root, path))
+	if _behind_link(root, path)||bytes<0||bytes>524288 { fail("invalid texture set manifest") }
+	let manifest = data.parse(fs.read(fs.join(root, path), 0, bytes)?)?
+	if ops.whole_of(data.member(manifest, "version"), 0)!=1 { fail("unsupported texture set manifest") }
+	let graph = _with(["graph", "overrides"], [data.member(manifest, "graph"), data.member(manifest, "overrides")])
+	if len(got)==0 { return _ask("program", graph) }
+	let material = _pictured(root, set, base, manifest, got[0])?
+	if ops.has_param(a, "macroSurface")&&_part(a, "macroSurface").kind!=data.TRUTH { fail("macroSurface must be boolean") }
+	if relief {
+		if len(got)==1 { return _ask("surface", graph) }
+		_relief(material, manifest, got[1], set)?
+	}
+	if len(material.names)<2 { fail("no material-compatible outputs") }
+	_is_free(root, name, base)?
+	return _material_set(name, material, true, "texture-graph")
+}
+
+const _GRAPH = @"{""type"":""object"",""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},""expected"":{""type"":""object""},"+
+	@"""node"":{""type"":""string""},""output"":{""type"":""string""},""textureName"":{""type"":""string""},""overrides"":{""type"":""object""},"+
+	@"""format"":{""enum"":[""png"",""bc1"",""bc3"",""bc4"",""bc5"",""bc7"",""astc4x4"",""astc6x6"",""exr"",""bc6h"",""bc6hs""]},"+
+	@"""mipmaps"":{""type"":""boolean""}}}"
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "texture_graph_publications_get"
+			about: @"Inspect pending CPU/GPU texture publication intents; never delete or repair assets."
+			schema: @"{""type"":""object"",""additionalProperties"":false}"
+			needs: "", run: _publications
+		},
+		ops.Op {
+			name: "texture_graph_publication_finalize"
+			about: @"Archive verified texture publication journal; no asset deletion."
+			schema: @"{""type"":""object"",""properties"":{""id"":{""type"":""string""}},""required"":[""id""],""additionalProperties"":false}"
+			needs: "", run: _finalize
+		},
+		ops.Op {
+			name: "texture_graph_publication_quarantine"
+			about: @"Move an isolated unpublished texture intent to project-local quarantine; never move published assets."
+			schema: @"{""type"":""object"",""properties"":{""id"":{""type"":""string""}},""required"":[""id""],""additionalProperties"":false}"
+			needs: "", run: _quarantine
+		},
+		ops.Op {
+			name: "texture_graph_quarantine_get"
+			about: @"List isolated texture publication quarantine entries."
+			schema: @"{""type"":""object"",""additionalProperties"":false}"
+			needs: "", run: _quarantined
+		},
+		ops.Op {
+			name: "texture_graph_quarantine_restore"
+			about: @"Restore quarantined journal to pending state without publishing files."
+			schema: @"{""type"":""object"",""properties"":{""id"":{""type"":""string""}},""required"":[""id""],""additionalProperties"":false}"
+			needs: "", run: _restore
+		},
+		ops.Op {
+			name: "texture_graph_publication_resume"
+			about: @"Publish a complete verified isolated stage to a vacant destination."
+			schema: @"{""type"":""object"",""properties"":{""id"":{""type"":""string""}},""required"":[""id""],""additionalProperties"":false}"
+			needs: "", run: _resume
+		},
+		ops.Op {
+			name: "texture_graph_cache"
+			about: @"Inspect or clear this Workspace texture evaluation cache."
+			schema: @"{""properties"":{""clear"":{""type"":""boolean""}}}"
+			needs: "", run: _cache
+		},
+		ops.Op {
+			name: "texture_graph_image_asset"
+			about: @"Inspect a project PNG/JPEG/HDR/uncompressed EXR/DDS/KTX2 and return its immutable source revision, dimensions and format."
+			schema: @"{""type"":""object"",""properties"":{""asset"":{""type"":""string""}},""required"":[""asset""]}"
+			needs: "", run: _image
+		},
+		ops.Op {
+			name: "texture_graph_dependency_revisions"
+			about: @"Read current SHA-256 revisions of bounded project image dependencies, without decoding or writing."
+			schema: @"{""type"":""object"",""properties"":{""assets"":{""type"":""array"",""items"":{""type"":""string""}}},""required"":[""assets""]}"
+			needs: "", run: _revisions
+		},
+		ops.Op {
+			name: "texture_graph_catalog"
+			about: @"Native typed procedural CPU node catalog."
+			schema: @"{""type"":""object""}"
+			needs: "", run: _catalog
+		},
+		ops.Op {
+			name: "texture_graph_templates"
+			about: @"Validated native PBR starter graph documents."
+			schema: @"{""type"":""object""}"
+			needs: "", run: _templates
+		},
+		ops.Op {
+			name: "macro_material_templates"
+			about: @"List editable native MACRO starter graphs with validated metric tile and displacement profiles."
+			schema: @"{""type"":""object"",""properties"":{}}"
+			needs: "", run: _macro_templates
+		},
+		ops.Op {
+			name: "texture_graph_list"
+			about: @"List saved texture graph documents."
+			schema: @"{""type"":""object""}"
+			needs: "", run: _list
+		},
+		ops.Op {
+			name: "texture_graph_get"
+			about: @"Read saved source graph."
+			schema: _GRAPH
+			needs: "", run: _get
+		},
+		ops.Op {
+			name: "texture_graph_validate"
+			about: @"Validate types, topology, parameters and work budget without evaluating or writing."
+			schema: _GRAPH
+			needs: "", run: _validate
+		},
+		ops.Op {
+			name: "texture_graph_set"
+			about: @"Save validated graph; existing source requires matching expected document. No texture bake."
+			schema: _GRAPH
+			needs: "", run: _set
+		},
+		ops.Op {
+			name: "macro_surface_validate"
+			about: @"Check physical height and normal outputs and report SurfaceRay eligibility without writing."
+			schema: @"{""type"":""object"",""properties"":{""graph"":{""type"":""object""}},""required"":[""graph""],""additionalProperties"":false}"
+			needs: "", run: _surface
+		},
+		ops.Op {
+			name: "macro_surface_save"
+			about: @"Save an editable metric MACRO graph. Updates require the original expected document. No bake or material change."
+			schema: @"{""type"":""object"",""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},""expected"":{""type"":""object""}},"+
+				@"""required"":[""name"",""graph""],""additionalProperties"":false}"
+			needs: "", run: _surface_save
+		},
+		ops.Op {
+			name: "texture_graph_preview"
+			about: @"Evaluate one node or output at up to 32x32, return actual RGBA8 hex without disk writes."
+			schema: _GRAPH
+			needs: "", run: _preview
+		},
+		ops.Op {
+			name: "texture_graph_bake"
+			about: @"Evaluate one declared output at full resolution and publish new PNG or linear HALF EXR under content/textures; never "+
+				@"overwrite."
+			schema: _GRAPH
+			needs: "", run: _bake
+		},
+		ops.Op {
+			name: "texture_graph_bake_environment"
+			about: @"Bake graph radiance into a new 2:1 linear EXR lat-long environment; never overwrite."
+			schema: _GRAPH
+			needs: "", run: _environment
+		},
+		ops.Op {
+			name: "texture_graph_bake_set"
+			about: @"Bake all declared outputs into a new named directory; stage all PNGs before publication, no overwrite of existing set."
+			schema: _GRAPH
+			needs: "", run: _bake_set
+		},
+		ops.Op {
+			name: "texture_graph_hdr_material_variant"
+			about: @"Create an inherited persistent PBR material referencing an existing linear EXR or BC6H bake; does not overwrite assets."
+			schema: @"{""properties"":{""textureName"":{""type"":""string""},""materialName"":{""type"":""string""},""base"":{""type"":""string""},"+
+				@"""channel"":{""enum"":[""color"",""emissive""]},""format"":{""enum"":[""exr"",""bc6h"",""bc6hs""]}},""required"":[""textureName"",""materialName"","+
+				@"""base"",""channel""]}"
+			needs: "", run: _hdr_variant
+		},
+		ops.Op {
+			name: "texture_graph_material_variant"
+			about: @"Create a new inherited library material from a baked set manifest. Optional macroSurface binds validated metric "+
+				@"height+normal outputs. Requires explicit new material and base names; no regeneration or overwrite."
+			schema: @"{""properties"":{""textureName"":{""type"":""string""},""materialName"":{""type"":""string""},""base"":{""type"":""string""},"+
+				@"""macroSurface"":{""type"":""boolean""}},""required"":[""textureName"",""materialName"",""base""]}"
+			needs: "", run: _variant
+		},
+	]
+}

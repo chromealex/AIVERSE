@@ -623,7 +623,7 @@ and sounds. Reading a file takes 11.5 us, before 9.3 (1.23, to do).
 
 They speak to the card through `gpu.fdg` and `gpu_draw.fdg` and keep their state on the Fledge side; the C++ headers only pass calls on.
 
-- `gas_gpu.fdg` is the gas of effects, `volume_draw.fdg` draws volumes (C++ side `engine/fx/fledge/GpuGas.cpp`).
+- `gas_gpu.fdg` is the gas of effects (C++ side `engine/fx/fledge/GpuGas.cpp`).
 - `particle_pool.fdg` holds the particles of an emitter: making, steps, births, removal, the processor's twin (`GpuPool.cpp`). It is an object with state.
 - `particle_draw.fdg` sorts them by depth, packs the living ones and draws spots and crystals (`ParticleDraw.cpp`).
 
@@ -701,6 +701,17 @@ but still go on. Particles of a graph that are made again no longer start with t
   that push effects (`SpectraFxAccelerationFields.h`), all through `engine/fx/fledge/Surroundings.cpp`. 50,000 random scenarios with wrong
   numbers, no difference; the same size of the process after millions of calls. To do: a signal in and out takes 0.10 us instead of 0.01, a
   sweep through distances 0.34 instead of 0.11, four fields 0.10 instead of 0.02.
+- Pictures of volumes: `volume_pictures.fdg` puts gas, shapes, both or several effects between the camera and a scene, with `volume_draw.fdg` for the
+  numbers and the pass, and `volume_times.fdg` leaves less of them when the graphics card takes too long. C++ side `VolumePictures.cpp`,
+  `SpectraGpuVolumeRenderer.h` keeps its names without `timingQuality(key)`, which nobody asked for. 960,000 pictures in 24,000 random scenarios (a
+  device that refuses, a small account of memory, wrong numbers, times of the card), every call to the device the same. Microseconds for a picture:
+  gas 4.4 (4.1 before), shapes 12.0 (12.0), both 12.4 (11.9), four effects 16.2 (15.9).
+- Volumes and clouds of particles in a scene: `volume_scene.fdg` decides which begin, go on, follow and end, when they tick and which is drawn first,
+  and moves a gas to its place; `shared_spans.fdg` counts the free parts of a page of the graphics card that fields of distances share. C++ sides
+  `SceneVolumes.cpp` (`SpectraSceneVolumeWorld.h`, `SpectraSceneVolumetricParticles.h`) and `SharedFields.cpp`
+  (`SpectraSharedSdfGpuCache.h`): they hold the grids, the graphs and the buffers. 11,100 random scenarios of 40 to 120 frames with refusals of
+  the device and wrong sources, every call to the device the same. Microseconds for a frame: four volumes that follow and tick 52 (56 before),
+  four volumes with a picture 70 (72), 16 clouds 21.6 (19.1).
 
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through

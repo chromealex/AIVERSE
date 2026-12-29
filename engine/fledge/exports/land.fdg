@@ -1,0 +1,33 @@
+// C functions for the passes that draw the ground of a large world (engine/render/GeometryClipmapGpuRenderer.h).
+use gpu
+use ground_cover
+use ground_rings
+use land_passes
+
+@export(nemi_fdg_land_number) fn land_number(l: land_passes.LandWear) -> int = land_passes.number(l)
+
+@export(nemi_fdg_land_target) fn land_target(l: land_passes.LandWear, format: int) -> land_passes.LandTarget = land_passes.target(l, format)
+
+@export(nemi_fdg_land_make) fn land_make(door: ptr, l: land_passes.LandWear, format: int, vertex, fragment, metal: str) -> land_passes.LandMade {
+	return land_passes.make(gpu.Gpu { door }, l, format, vertex, fragment, metal)
+}
+
+@export(nemi_fdg_land_may) fn land_may(a: land_passes.LandAsk) -> bool = land_passes.may(a)
+
+@export(nemi_fdg_land_look) fn land_look(a: land_passes.LandAsk, pages, grains, seam: bool) -> land_passes.LandWear = land_passes.look(a, pages, grains, seam)
+
+@export(nemi_fdg_land_free) fn land_free(rooms: [land_passes.LandRoom], done: long) -> int = land_passes.free_room(rooms, done)
+
+@export(nemi_fdg_land_good_mask) fn land_good_mask(m: land_passes.LandMask, q: int, rings: [ground_rings.Ring], starts: [int], draws: [ground_rings.BlockDraw]) -> bool {
+	return land_passes.good_mask(m, q, rings, starts, draws)
+}
+
+@export(nemi_fdg_land_good_seams) fn land_good_seams(points: [ground_cover.SeamVertex], order: [int]) -> bool = land_passes.good_seams(points, order)
+
+@export(nemi_fdg_land_runs) fn land_runs(rings: [ground_rings.Ring], parts: [ground_rings.GroundBlock], starts: [int], draws: [ground_rings.BlockDraw], view: [f32], s: land_passes.LandSight, out: [land_passes.LandRun]) -> land_passes.LandRuns {
+	return land_passes.runs(rings, parts, starts, draws, view, s, out)
+}
+
+@export(nemi_fdg_land_words) fn land_words(at: [long], look: [f32], shadow: bool, tiles: [int], draws: [ground_rings.BlockDraw], points: [ground_cover.SeamVertex], order, out: [int]) -> int {
+	return land_passes.words(at, look, shadow, tiles, draws, points, order, out)
+}

@@ -338,13 +338,18 @@ fn check_view(view, colour: [f32]) -> ! {
 // The first and the last of the blocks `first` to `end` of `draws` that can be seen, or `end` for both. Heights are taken `room` cm further, and at least
 // from `low` to `high`.
 fn seen_range(r: Ring, blocks: [GroundBlock], draws: [BlockDraw], first, end, room, low, high: int, view: [f32], x, y, z: long, half: bool) -> ivec2 {
+	return seen_from(r, blocks, 0, draws, first, end, room, low, high, view, x, y, z, half)
+}
+
+// The same where the blocks of the square begin at `at`.
+fn seen_from(r: Ring, blocks: [GroundBlock], at: int, draws: [BlockDraw], first, end, room, low, high: int, view: [f32], x, y, z: long, half: bool) -> ivec2 {
 	var one = first
-	while one<end&&!_draw_seen(r, blocks, draws[one], room, low, high, view, x, y, z, half) { one += 1 }
+	while one<end&&!_draw_seen(r, blocks, at, draws[one], room, low, high, view, x, y, z, half) { one += 1 }
 	if one==end { return ivec2(end, end) }
 	var last = end-1
-	while last>one&&!_draw_seen(r, blocks, draws[last], room, low, high, view, x, y, z, half) { last -= 1 }
+	while last>one&&!_draw_seen(r, blocks, at, draws[last], room, low, high, view, x, y, z, half) { last -= 1 }
 	return ivec2(one, last)
 }
 
-fn _draw_seen(r: Ring, blocks: [GroundBlock], d: BlockDraw, room, low, high: int, view: [f32], x, y, z: long, half: bool) -> bool =
-	seen(r, blocks[d.block], min(d.low-room, low), max(d.high+room, high), view, x, y, z, half)
+fn _draw_seen(r: Ring, blocks: [GroundBlock], at: int, d: BlockDraw, room, low, high: int, view: [f32], x, y, z: long, half: bool) -> bool =
+	seen(r, blocks[at+d.block], min(d.low-room, low), max(d.high+room, high), view, x, y, z, half)

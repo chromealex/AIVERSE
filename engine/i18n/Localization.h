@@ -12,7 +12,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
-#include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,41 +47,21 @@ class Args {
 public:
     Args& str(std::string name, std::string value);
     Args& num(std::string name, int64_t value);
-    const std::string* find(std::string_view name) const;
-    bool number(std::string_view name, int64_t& out) const;
-    bool firstNumber(int64_t& out) const;  // plural selector when no "count" is given
+    // The number that picks a plural form: "count", else the first one. nullptr for none.
+    const int64_t* counted() const;
 private:
     friend std::string format(std::string_view pattern, const Args& args);
     struct A { std::string name, text; int64_t n = 0; bool isNum = false; };
     std::vector<A> args_;
 };
 
-struct Entry {
-    std::string text;                      // simple string
-    std::string forms[kPluralCount];       // plural forms (empty = not given)
-    bool plural = false;
-};
-
-// One language's table.
-class Catalog {
-public:
-    // Merges a JSON table; later merges override earlier ones key by key.
-    void merge(const Json& table);
-    const Entry* find(std::string_view key) const;
-    const std::map<std::string, Entry, std::less<>>& entries() const { return entries_; }
-    const std::map<std::string, std::string, std::less<>>& meta() const { return meta_; }
-    void set(const std::string& key, Entry e) { entries_[key] = std::move(e); }
-    std::string json() const;   // the entries, for engine/fledge/string_table.fdg
-private:
-    std::map<std::string, Entry, std::less<>> entries_;
-    std::map<std::string, std::string, std::less<>> meta_;
-};
-
 // Reads a content file (relative path); returns false if it does not exist.
 using FileReader = std::function<bool(const std::string& path, std::string& out)>;
 
+// The tables, the search and the plural forms are engine/fledge/game_texts.fdg, an object in a memory of its own. One thread at a time.
 class Localization {
 public:
+    Localization();
     // Loads `language` with its chain from every dir in order (later dirs override earlier ones,
     // e.g. {"engine/lang", "lang"}: the game can override engine strings). Missing files are fine;
     // malformed ones throw std::runtime_error naming the file.
@@ -95,15 +75,14 @@ public:
 
     const std::string& language() const { return language_; }
     const std::vector<std::string>& chain() const { return chain_; }
-    const Catalog* catalog(const std::string& language) const;
 
     // Pseudo-localization: every string comes out accented and ~35% longer, wrapped in [ ],
     // to spot hard-coded text and layouts that break with longer languages.
     void setPseudo(bool on) { pseudo_ = on; }
     bool pseudo() const { return pseudo_; }
 
-    bool has(std::string_view key) const { return lookup(key).first != nullptr; }
-    std::string tr(std::string_view key, const Args& args = {}) const;
+    bool has(std::string_view key) const;
+    std::string tr(std::string_view key, const Args& args = {}) const { return trOr(key, key, args); }
     // Same, with the text to use when no table has the key (source-language text from data).
     std::string trOr(std::string_view key, std::string_view fallback, const Args& args = {}) const;
     // Data strings: "@key" is looked up, "@@x" is the literal "@x", anything else is returned as is.
@@ -112,10 +91,8 @@ public:
     std::string meta(std::string_view key, std::string_view def = "") const;
 
 private:
-    std::pair<const Entry*, const std::string*> lookup(std::string_view key) const;
-    std::string render(const Entry* e, const std::string& lang, std::string_view fallback, const Args& args) const;
-
-    std::map<std::string, Catalog, std::less<>> catalogs_;
+    struct Texts;
+    std::shared_ptr<Texts> texts_;
     std::string language_;
     std::vector<std::string> chain_;
     bool pseudo_ = false;
@@ -137,11 +114,8 @@ struct Issue {
     enum Severity : uint8_t { Error, Warning } severity = Warning;
     std::string language, key, message;
 };
-// Compares `language` against `base`: missing keys, keys unknown to base, placeholder
+// Compares the table of `language` against that of `baseLanguage`: missing keys, keys unknown to base, placeholder
 // mismatches, missing plural forms, unbalanced braces.
-std::vector<Issue> check(const Catalog& base, const std::string& baseLanguage,
-                         const Catalog& lang, const std::string& language);
-// The issues in an answer of string_table.fdg, three texts each, from `at` on.
-std::vector<Issue> issuesIn(const std::vector<std::string>& answer, size_t at, const std::string& language);
+std::vector<Issue> check(const Json& base, const std::string& baseLanguage, const Json& table, const std::string& language);
 
 } // namespace nemi::i18n

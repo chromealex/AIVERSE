@@ -98,37 +98,7 @@ void RoadView::inheritRuntimeStateForReload(const RoadView& old) {
     dirty_=true; ghostDirty_=true;
 }
 
-namespace {
-constexpr float kSurfScale = 2048.0f;
-int64_t surfKey(int tx, int tz) { return (int64_t(tx) << 32) ^ (int64_t(tz) & 0xffffffff); }
-int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
-} // namespace
-
-float RoadView::surfaceSample(int sx, int sz, bool& ok) const {
-    const int tx = floorDiv(sx, kSurfSide), tz = floorDiv(sz, kSurfSide);
-    auto it = surface_.find(surfKey(tx, tz));
-    if (it == surface_.end()) { ok = false; return 0; }
-    const int16_t q = it->second.h[size_t(sz - tz * kSurfSide) * kSurfSide + size_t(sx - tx * kSurfSide)];
-    ok = q != INT16_MIN;
-    return float(q) / kSurfScale;
-}
-
-float RoadView::surfaceAt(float x, float z, float terrain) const {
-    if (surface_.empty()) return terrain;
-    const float gx = x * float(kSurfRes) - 0.5f, gz = z * float(kSurfRes) - 0.5f;
-    const int sx = int(std::floor(gx)), sz = int(std::floor(gz));
-    const float fx = gx - float(sx), fz = gz - float(sz);
-    float h[4];
-    int found = 0;
-    for (int k = 0; k < 4; ++k) {
-        bool ok = false;
-        h[k] = surfaceSample(sx + (k & 1), sz + (k >> 1), ok);
-        if (ok) ++found; else h[k] = terrain;
-    }
-    if (!found) return terrain;
-    const float top = (h[0] * (1 - fx) + h[1] * fx) * (1 - fz) + (h[2] * (1 - fx) + h[3] * fx) * fz;
-    return top;
-}
+float RoadView::surfaceAt(float x, float z, float terrain) const { return surface_.empty() ? terrain : surface_.at(x, z, terrain); }
 
 void RoadView::release(gfx::Device& dev) {
     // These resource handles may still be referenced by the previous
@@ -141,7 +111,7 @@ void RoadView::release(gfx::Device& dev) {
     for (auto& c : chunks_) retirement_.retireModel(dev,c.model);
     chunks_.clear();
     batchStats_ = {};
-    surface_.clear();
+    surface_ = {};
     props_.clear();
     retirement_.retireModel(dev,ghostModel_);
 }
@@ -212,7 +182,7 @@ int RoadView::paintedMaterial(gfx::Device& dev, int type, int variant) {
         RoadLaneDef l;
         l.width = Real::fromRatio(std::max(variant, 1), 1000);
         drive.forward.push_back(l);
-    } else if (type < 0 || size_t(type) >= types_.size() || !roadkit::roadSurfacePainted(types_[size_t(type)])) return -1;
+    } else if (type < 0 || size_t(type) >= types_.size()) return -1;
     const RoadTypeDef& tdef = type == kDrivewaySurface ? drive : types_[size_t(type)];
     const auto key = std::pair{type, variant};
     if (auto it = painted_.find(key); it != painted_.end()) return it->second;
@@ -389,9 +359,8 @@ void RoadView::buildUnpublished(gfx::Device& dev,
         const float* p = &parts.puddles[i];
         spots_.push_back({{p[0], p[1], p[2]}, {p[3], p[4]}, p[5], p[6], p[7], p[8] != 0});
     }
-    surface_.clear();
-    for (const fledge::RoadHeights& h : parts.heights)
-        std::copy(h.steps.begin(), h.steps.end(), surface_[surfKey(h.x, h.z)].h);
+    surface_ = {};
+    for (const fledge::RoadHeights& h : parts.heights) surface_.add(h.x, h.z, h.steps);
     batchStats_.sourceChunks = size_t(parts.parts);
     batchStats_.mergeGroup = parts.group;
     std::vector<std::span<const fledge::RoadPiece>> chunks;
@@ -502,9 +471,9 @@ std::shared_ptr<RoadView::PreparedRebuild> RoadView::prepareRebuild(
     // even when the authored road network itself is unchanged.
     candidate->replaceGeometry=dirty_ || forceGround;
     candidate->replaceFilm=candidate->replaceGeometry ||
-        int(std::lround(wet_*32.f))!=wetStep_;
+        fledge::roadRainStep(wet_)!=wetStep_;
     candidate->replacePuddles=candidate->replaceGeometry ||
-        int(std::lround(puddles_*32.f))!=puddleStep_;
+        fledge::roadRainStep(puddles_)!=puddleStep_;
     candidate->replaceGhost=candidate->replaceGeometry || ghostDirty_;
     candidate->staged=std::make_unique<RoadView>();
     RoadView& staged=*candidate->staged;
@@ -607,7 +576,7 @@ void RoadView::commitRebuild(std::shared_ptr<PreparedRebuild> candidate) noexcep
     painted_.swap(staged.painted_);
     using std::swap;
     swap(geom_,staged.geom_);
-    surface_.swap(staged.surface_);
+    swap(surface_,staged.surface_);
     film_.swap(staged.film_);
     spots_.swap(staged.spots_);
     swap(batchStats_,staged.batchStats_);
@@ -665,62 +634,23 @@ void RoadView::setWeather(float wet, float puddles) {
     puddles_ = std::clamp(puddles, 0.0f, 1.0f);
 }
 
-float RoadView::puddleScale(const PuddleSpot& p, float puddles) {
-    if (puddles <= p.from) return 0.0f;
-    return std::sqrt(std::clamp((puddles - p.from) / std::max(1.0f - p.from, 0.05f), 0.0f, 1.0f));   // grows fast, then slowly
-}
+float RoadView::puddleScale(const PuddleSpot& p, float puddles) { return fledge::roadPuddleGrown(p.from, puddles); }
 
 void RoadView::buildWeather(gfx::Device& dev) {
-    const int ws=int(std::lround(wet_*32)),ps=int(std::lround(puddles_*32));
+    const int ws=fledge::roadRainStep(wet_),ps=fledge::roadRainStep(puddles_);
     const bool updateFilm=ws!=wetStep_,updatePuddles=ps!=puddleStep_;
     if(!updateFilm && !updatePuddles)return;
     SpriteMesh stagedFilm{},stagedPuddles{};
     try {
         if(updateFilm && ws>0 && !film_.empty()) {
             std::vector<SpriteVertex> vertices=film_;
-            const uint32_t alpha=uint32_t(std::lround(
-                0.55f*float(ws)/32.0f*255.0f));
-            for(auto& v:vertices)
-                v.color=(v.color&0xffffffu)|(alpha<<24);
+            fledge::wetRoads(ws,vertices);
             stagedFilm=decalBatch_.buildMesh(dev,vertices);
             if(!stagedFilm.vb.valid())
                 throw std::runtime_error("RoadView: wet film GPU upload failed");
         }
         if(updatePuddles) {
-            const float level=float(ps)/32.0f;
-            std::vector<SpriteVertex> vertices;
-            const float u0=float(roadkit::kVergePuddleSlot)/
-                float(roadkit::kVergeSlots)+0.001f;
-            const float u1=float(roadkit::kVergePuddleSlot+1)/
-                float(roadkit::kVergeSlots)-0.001f;
-            for(size_t i=0;i<spots_.size() && ps>0;++i) {
-                const PuddleSpot& p=spots_[i];
-                const float k=puddleScale(p,level);
-                if(k<=0.02f)continue;
-                const float3 dl{p.dir.x*p.len*0.5f*k,0,
-                                p.dir.y*p.len*0.5f*k};
-                const float3 dw{-p.dir.y*p.width*0.5f*k,0,
-                                  p.dir.x*p.width*0.5f*k};
-                float3 c=p.c;
-                c.y+=0.0025f;
-                const float3 q[4]={c-dl-dw,c+dl-dw,c+dl+dw,c-dl+dw};
-                const bool fu=(i&1)!=0,fv=(i&2)!=0;
-                const float a0=fu?u1:u0,a1=fu?u0:u1;
-                const float b0=fv?1.0f:0.0f,b1=fv?0.0f:1.0f;
-                const float2 uv[4]={{a0,b0},{a1,b0},{a1,b1},{a0,b1}};
-                const uint32_t alpha=uint32_t(std::lround(
-                    std::min(1.0f,0.35f+k)*255.0f));
-                const uint32_t tint=p.dirt?0xd2e2f0u:0xffffffu;
-                for(int j=0;j<4;++j) {
-                    SpriteVertex v{};
-                    v.pos=q[j];
-                    v.uv=uv[j];
-                    v.color=tint|(alpha<<24);
-                    v.team=0;
-                    v.rpos={v.pos.x,v.pos.y,v.pos.z,0};
-                    vertices.push_back(v);
-                }
-            }
+            const std::vector<SpriteVertex> vertices=fledge::roadPuddles(spots_,ps);
             if(!vertices.empty()) {
                 stagedPuddles=decalBatch_.buildMesh(dev,vertices);
                 if(!stagedPuddles.vb.valid())

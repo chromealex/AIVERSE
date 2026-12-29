@@ -210,8 +210,8 @@ inline gfx::TextureHandle uploadKtx2UastcHdrWithLibktx(
     gfx::Device& device,std::string_view encoded,std::string& error) {
     error.clear();
 #if defined(NEMI_TEXTURE_WITH_LIBKTX)
-    ktx2_bridge_detail::Source src;
-    if (!ktx2_bridge_detail::inspect(encoded,src,error)) return {};
+    Ktx2Head src;
+    if (!inspectKtx2(encoded,src,error)) return {};
     if (!src.basis || encoded.size()>size_t(512)<<20 ||
         !device.supports(gfx::PixelFormat::RGBA16F)) {
         error="KTX2 HDR: invalid Basis source or RGBA16F GPU support unavailable";

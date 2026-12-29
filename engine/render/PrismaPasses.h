@@ -30,6 +30,9 @@ struct PrismaTracedTimes {
 // Bytes of the numbers of the pass that brings frames together, and with 32 receivers.
 inline constexpr size_t kPrismaTogetherBytes = 208, kPrismaReceiverBytes = 2768;
 
+// Where the last pass has the picture of the exposure, post_picture.AT_EXPOSURE.
+inline constexpr int kPrismaExposurePlace = 9;
+
 struct PrismaTogetherAsk {
     const mat4& before;                                  // the camera of the frame before as the pass takes it
     gfx::TextureHandle picture, depth, ownDepth, movement, covered;

@@ -1,0 +1,135 @@
+// What the view of roads asks while a game runs: the wet film and the puddles of a shower, and the height of a road under a wheel.
+use math
+use road_mesh
+use sprite_rows
+
+// Its middle, its long axis, its size, and the level of water at which it appears.
+value struct RoadPuddle {
+	x, y, z, along_x, along_z, length, wide, from: f32
+	dirt: bool
+}
+
+const _STEPS: f32 = 32.0
+const _TILE = 64
+
+// Meshes are made again when the rain changes by a step, not in every frame.
+fn step(x: f32) -> int = int(math.round(x*_STEPS))
+
+// The film is one white mesh; its alpha tells how wet it is.
+fn wet(step: int, film: [sprite_rows.SpriteCorner]) {
+	let alpha: f32 = 0.55*f32(step)/_STEPS*255.0
+	let cover = long(math.round(alpha))<<24
+	for i in 0..len(film) {
+		let color: long = (long(film[i].color)&0xffffff)|cover
+		film[i].color = u32(color)
+	}
+}
+
+// How much of a puddle there is at a level of water, 0 to 1: it grows fast, then slowly.
+fn grown(from, level: f32) -> f32 {
+	if level<=from { return 0.0 }
+	let part: f32 = math.clamp((level-from)/max(1.0-from, 0.05), 0.0, 1.0)
+	return math.sqrt(part)
+}
+
+// Four corners for each puddle that can be seen.
+fn puddles(spots: [RoadPuddle], step: int) -> [sprite_rows.SpriteCorner] {
+	let out: [sprite_rows.SpriteCorner] = []
+	if step<=0 { return out }
+	let level = f32(step)/_STEPS
+	let u0: f32 = f32(road_mesh.SLOT_PUDDLE)/road_mesh.SLOTS+0.001
+	let u1: f32 = f32(road_mesh.SLOT_PUDDLE+1)/road_mesh.SLOTS-0.001
+	for i in 0..len(spots) {
+		let p = spots[i]
+		let k = grown(p.from, level)
+		if k<=0.02 { continue }
+		let long_x: f32 = p.along_x*p.length*0.5*k
+		let long_z: f32 = p.along_z*p.length*0.5*k
+		let wide_x: f32 = -p.along_z*p.wide*0.5*k
+		let wide_z: f32 = p.along_x*p.wide*0.5*k
+		let y: f32 = p.y+0.0025
+		// Every other one is turned round, so that neighbours do not look the same.
+		let left: f32 = i&1!=0 ? u1 : u0
+		let right: f32 = i&1!=0 ? u0 : u1
+		let near: f32 = i&2!=0 ? 1.0 : 0.0
+		let far: f32 = 1.0-near
+		let cover: f32 = min(1.0, 0.35+k)*255.0
+		let color: long = long(p.dirt ? 0xd2e2f0 : 0xffffff)|(long(math.round(cover))<<24)
+		for j in 0..4 {
+			let ahead: f32 = j==1||j==2 ? 1.0 : -1.0
+			let aside: f32 = j>=2 ? 1.0 : -1.0
+			let x: f32 = p.x+ahead*long_x+aside*wide_x
+			let z: f32 = p.z+ahead*long_z+aside*wide_z
+			let u: f32 = ahead>0.0 ? right : left
+			let v: f32 = aside>0.0 ? far : near
+			push(out, sprite_rows.SpriteCorner {
+				pos: vec3(x, y, z), uv: vec2(u, v), color: u32(color), team: 0, x, y, z, w: 0.0
+			})
+		}
+	}
+	return out
+}
+
+fn _tile(tiles: [long], key: long) -> int {
+	var low = 0
+	var high = len(tiles)
+	while low<high {
+		let middle = (low+high)/2
+		if tiles[middle]<key { low = middle+1 } else { high = middle }
+	}
+	return low<len(tiles)&&tiles[low]==key ? low : -1
+}
+
+// The height of the roads at a place of the map: between the four nearest samples, so that a curb is a short ramp. `tiles` rise and are those of
+// road_model.heights, `steps` are their samples. Where no road lies it is the ground.
+fn height(tiles: [long], steps: [i16], x, z, ground: f32) -> f32 {
+	let gx: f32 = x*8.0-0.5
+	let gz: f32 = z*8.0-0.5
+	if !(abs(gx)<1000000000.0&&abs(gz)<1000000000.0) { return ground }
+	let sx = int(math.floor(gx))
+	let sz = int(math.floor(gz))
+	let fx: f32 = gx-f32(sx)
+	let fz: f32 = gz-f32(sz)
+	var known = false
+	var last = -1
+	var last_key: long = 0
+	var near: f32 = 0.0
+	var far: f32 = 0.0
+	for j in 0..2 {
+		var left: f32 = ground
+		var right: f32 = ground
+		for i in 0..2 {
+			let px = sx+i
+			let pz = sz+j
+			let key = long(px>>6)<<32^long(pz>>6)&0xffffffff
+			if i+j==0||key!=last_key {
+				last = _tile(tiles, key)
+				last_key = key
+			}
+			if last<0 { continue }
+			let h = int(steps[last*_TILE*_TILE+(pz&63)*_TILE+(px&63)])
+			if h== -32768 { continue }
+			known = true
+			if i==0 { left = f32(h)/2048.0 } else { right = f32(h)/2048.0 }
+		}
+		let across: f32 = left*(1.0-fx)+right*fx
+		if j==0 { near = across } else { far = across }
+	}
+	return known ? near*(1.0-fz)+far*fz : ground
+}
+
+test "a puddle grows" {
+	assert grown(0.5, 0.5)==0.0&&grown(0.5, 1.0)==1.0&&grown(0.0, 0.25)==0.5
+	let spot = RoadPuddle { x: 1.0, y: 0.0, z: 2.0, along_x: 1.0, along_z: 0.0, length: 2.0, wide: 1.0, from: 0.5, dirt: false }
+	assert len(puddles([spot], 0))==0&&len(puddles([spot], 16))==0
+	let all = puddles([spot], 32)
+	assert len(all)==4&&all[0].x==0.0&&all[0].z==1.5&&all[2].x==2.0&&all[2].z==2.5
+}
+
+test "a road under a wheel" {
+	let steps: [i16] = array(_TILE*_TILE, -32768)
+	for i in 0..len(steps) { if i%_TILE<8 { steps[i] = 2048 } }
+	assert height([0], steps, 0.5, 4.0, 0.25)==1.0
+	assert height([0], steps, 4.0, 4.0, 0.25)==0.25&&height([0], steps, -3.0, 4.0, 0.25)==0.25
+	assert height([0], steps, 1.0, 4.0, 0.0)==0.5
+}

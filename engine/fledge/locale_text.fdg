@@ -54,11 +54,14 @@ fn _slavic(ones, hundreds, rest: int) -> int {
 }
 
 // The category of a whole number: the rules of CLDR. A language that is not here has the rule of English.
-fn plural(tag: str, n: long) -> int {
+fn plural(tag: str, n: long) -> int = plural_in(base_of(tag), tag, n)
+
+// The same when base_of(tag) is known.
+fn plural_in(base, tag: str, n: long) -> int {
 	let a = n<0 ? -n : n
 	let ones = int(a%10)
 	let hundreds = int(a%100)
-	return match base_of(tag) {
+	return match base {
 		"ja"|"zh"|"ko"|"vi"|"th"|"id"|"ms"|"lo"|"my"|"km"|"yue" => OTHER
 		"ru"|"uk"|"be" => _slavic(ones, hundreds, MANY)
 		"pl" => a==1 ? ONE : _in(ones, 2, 4)&&!_in(hundreds, 12, 14) ? FEW : MANY

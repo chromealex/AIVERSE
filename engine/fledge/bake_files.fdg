@@ -1,0 +1,478 @@
+// The folder of baked light beside a map (engine/bake/LightmapData.h): what lightmap.json says the probes as numbers of 16 bits, and the settings
+// of a bake as a document. Pictures are C++.
+use game_data as data
+use game_rows as doc
+use json_out as out
+use radiance
+use real
+use rules_doc as rules
+
+const MODES = 3 // indirect, shadowmask, subtractive
+
+fn mode_name(mode: int) -> str = mode==0 ? "indirect" : mode==2 ? "subtractive" : "shadowmask"
+
+// -1: there is none of that name.
+fn mode_of(name: str) -> int {
+	if name=="indirect"||name=="baked-indirect" { return 0 }
+	if name=="shadowmask" { return 1 }
+	return name=="subtractive" ? 2 : -1
+}
+
+// ---- keys ----
+
+const _START: u64 = 1469598103934665603
+const _PRIME: u64 = 1099511628211
+
+fn _feed(h: u64, v: int) -> u64 {
+	var x = h
+	for i in 0..4 { x = (x^u64(v>>8*i&255))*_PRIME }
+	return x
+}
+
+// A node of a model at its place, in steps of 1/256: the same place worked out again has the same key.
+fn region_key(path: str, node: int, world: [f32]) -> u64 {
+	var h = _START
+	for i in 0..len(path) { h = (h^u64(path[i]))*_PRIME }
+	h = _feed(h, node)
+	for c in 0..4 {
+		for r in 0..3 {
+			let x = f64(world[c*4+r])*256.0
+			let n = abs(x)<4e18 ? long(abs(x)+0.5) : 0
+			h = _feed(h, unchecked(int(x<0.0 ? -n : n)))
+		}
+	}
+	return h
+}
+
+fn hex(v: u64) -> str {
+	let digits: [u8] = array(16, 0)
+	for i in 0..16 { digits[i] = "0123456789abcdef"[int(v>>4*(15-i)&15)] }
+	return str(digits)
+}
+
+fn from_hex(s: str) -> u64? {
+	if len(s)==0||len(s)>16 { return none }
+	var v: u64 = 0
+	for i in 0..len(s) {
+		let c = int(s[i])
+		let x = c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
+		if x<0 { return none }
+		v = v<<4|u64(x)
+	}
+	return v
+}
+
+// "maps/<id>.json" to "maps/<id>.bake".
+fn folder(path: str) -> str = (len(path)>5&&path[len(path)-5..len(path)]==".json" ? path[0..len(path)-5] : path)+".bake"
+
+// ---- numbers of 16 bits ----
+
+fn halves(numbers: [f32]) -> [u8] {
+	let to: [u8] = array(len(numbers)*2, 0)
+	for i in 0..len(numbers) {
+		let h = radiance.close_half(numbers[i])
+		to[i*2] = h&255
+		to[i*2+1] = h>>8&255
+	}
+	return to
+}
+
+fn wholes(bytes: [u8], to: [f32]) {
+	for i in 0..len(to) { to[i] = radiance.open_half(bytes[i*2]|bytes[i*2+1]<<8) }
+}
+
+// ---- settings ----
+
+// BakeSettings of C++ in the order of their members.
+const MODE = 0
+const DENSITY = 1
+const PAGE = 2
+const SMALLEST = 3
+const LARGEST = 4
+const PADDING = 5
+const SAMPLES = 6
+const BOUNCES = 7
+const AO_DISTANCE = 8
+const AO_STRENGTH = 9
+const DENOISE = 10
+const INDIRECT = 11
+const MASK_SAMPLES = 12
+const PROBE_SPACING = 13
+const PROBE_HEIGHT = 14
+const PROBE_SAMPLES = 15
+const MOST_PROBES = 16
+const THREADS = 17
+const SEED = 18
+const RANGE = 19
+const DAYLIGHT = 20
+const DIRECTIONAL = 21
+const SETTINGS = 22
+
+const _FLOAT = 0
+const _INT = 1
+const _FLAG = 2
+
+struct _Setting {
+	name: str
+	at, kind: int
+	low, high: f64
+}
+
+fn _setting(name: str, at, kind: int, low, high: f64) -> _Setting = _Setting { name, at, kind, low, high }
+
+fn _settings() -> [_Setting] = [
+	_setting("texelsPerUnit", DENSITY, _FLOAT, 0.05, 128.0), _setting("pageSize", PAGE, _INT, 64.0, 8192.0), _setting("minRegion", SMALLEST, _INT, 1.0, 4096.0),
+	_setting("maxRegion", LARGEST, _INT, 4.0, 8192.0), _setting("padding", PADDING, _INT, 1.0, 16.0), _setting("samples", SAMPLES, _INT, 1.0, 16384.0),
+	_setting("bounces", BOUNCES, _INT, 0.0, 8.0), _setting("aoDistance", AO_DISTANCE, _FLOAT, 0.0, 1000.0), _setting("aoStrength", AO_STRENGTH, _FLOAT, 0.0, 8.0),
+	_setting("followDaylight", DAYLIGHT, _FLAG, 0.0, 1.0), _setting("directional", DIRECTIONAL, _FLAG, 0.0, 1.0), _setting("denoise", DENOISE, _FLAG, 0.0, 1.0),
+	_setting("indirectIntensity", INDIRECT, _FLOAT, 0.0, 16.0), _setting("maskSamples", MASK_SAMPLES, _INT, 1.0, 1024.0),
+	_setting("probeSpacing", PROBE_SPACING, _FLOAT, 0.0, 1000.0), _setting("probeHeight", PROBE_HEIGHT, _FLOAT, 0.1, 1000.0),
+	_setting("probeSamples", PROBE_SAMPLES, _INT, 16.0, 16384.0), _setting("maxProbes", MOST_PROBES, _INT, 8.0, 1048576.0), _setting("threads", THREADS, _INT, 0.0, 256.0),
+	_setting("seed", SEED, _INT, 0.0, -1.0), _setting("rgbmRange", RANGE, _FLOAT, 1.0, 64.0)
+]
+
+// Threads are no part of it: the result is the same with any number of them.
+fn settings_out(s: [f64]) -> [int] {
+	let o = out.new_out()
+	out.object(o, SETTINGS-1)
+	out.name(o, "mode")
+	out.word(o, mode_name(int(s[MODE])))
+	for x in _settings() {
+		if x.at==THREADS { continue }
+		out.name(o, x.name)
+		if x.kind==_FLOAT { out.decimal(o, s[x.at], 4) } else if x.kind==_INT { out.whole(o, long(s[x.at])) } else { out.truth(o, s[x.at]!=0.0) }
+	}
+	return o.rows
+}
+
+fn _quality(s: [f64], samples, bounces, density, probes, mask: f64) {
+	s[SAMPLES] = samples
+	s[BOUNCES] = bounces
+	s[DENSITY] = density
+	s[PROBE_SAMPLES] = probes
+	s[MASK_SAMPLES] = mask
+}
+
+fn _book(texts: [u8], spots: [data.TextSpot]) -> rules.Book[real.Fix] = rules.open(texts, spots, real.Fix { raw: 0 }, false, (what, row, key, value) => _none())
+
+fn _none() {}
+
+fn _float(b: rules.Book[real.Fix], at: doc.At, other: f32) -> f32 = doc.kind_of(b.doc, at)==data.NUMBER ? f32(doc.number(b.doc, at)) : other
+
+// Members that are there replace those of `s`. "" or what is wrong.
+fn settings_in(texts: [u8], spots: [data.TextSpot], s: [f64]) -> str! {
+	let b = _book(texts, spots)
+	let root = doc.At { row: 0 }
+	if !rules.is_object(b, root) { return "bake settings: expected an object" }
+	if rules.has(b, root, "mode") {
+		let name = rules.text(b, root, "mode", "")
+		let mode = mode_of(name)
+		if mode<0 { return "bake settings: unknown mode '"+name+"' (indirect, shadowmask, subtractive)" }
+		s[MODE] = f64(mode)
+	}
+	if rules.has(b, root, "quality") {
+		let q = rules.text(b, root, "quality", "")
+		if q=="preview" {
+			_quality(s, 16.0, 1.0, 2.0, 64.0, 4.0)
+		} else if q=="medium" {
+			_quality(s, 64.0, 2.0, 4.0, 256.0, 16.0)
+		} else if q=="high" {
+			_quality(s, 256.0, 3.0, 8.0, 512.0, 32.0)
+		} else { return "bake settings: unknown quality '"+q+"' (preview, medium, high)" }
+	}
+	for x in _settings() {
+		let at = rules.at(b, root, x.name)
+		if at.row<0 { continue }
+		if x.kind==_FLAG {
+			s[x.at] = rules.as_flag(b, at, s[x.at]!=0.0) ? 1.0 : 0.0
+		} else if x.kind==_FLOAT {
+			s[x.at] = f64(min(max(_float(b, at, f32(s[x.at])), f32(x.low)), f32(x.high)))
+		} else {
+			let v = rules.as_whole(b, at, long(s[x.at]))?
+			s[x.at] = x.at==SEED ? f64(v&0xffffffff) : f64(min(max(v, long(x.low)), long(x.high)))
+		}
+	}
+	return ""
+}
+
+// ---- lightmap.json ----
+
+value struct BakeHead {
+	hash: u64
+	daylight, range, strength: f32
+	red, green, blue: f32 // the darkest that a shadow makes the light map
+	mode, directional: int
+	page: int // of the ground, -1: it has none
+	scale, scale_y, shift, shift_y: f32
+	x, z, width, depth: f32 // of the ground
+	probe_x, probe_y, probe_z, cell_x, cell_y, cell_z: f32
+	nx, ny, nz: int
+}
+
+value struct BakeSpot {
+	key: u64
+	page: int
+	scale, scale_y, shift, shift_y: f32
+}
+
+fn _start() -> BakeHead {
+	return BakeHead {
+		hash: 0, daylight: 0.0, range: 8.0, strength: 1.0, red: 0.08, green: 0.09, blue: 0.12, mode: 1, directional: 0, page: -1, scale: 1.0, scale_y: 1.0,
+		shift: 0.0, shift_y: 0.0, x: 0.0, z: 0.0, width: 1.0, depth: 1.0, probe_x: 0.0, probe_y: 0.0, probe_z: 0.0, cell_x: 1.0, cell_y: 1.0, cell_z: 1.0,
+		nx: 0, ny: 0, nz: 0
+	}
+}
+
+// "" or what is wrong. `head` has one place.
+fn _head(b: rules.Book[real.Fix], place: str, head: [BakeHead]) -> str! {
+	let root = doc.At { row: 0 }
+	var h = _start()
+	h.daylight = _float(b, rules.at(b, root, "referenceDaylight"), 0.0)
+	h.directional = rules.flag(b, root, "directional", false) ? 1 : 0
+	head[0] = h
+	let version = rules.int_of(rules.whole(b, root, "version", 0)?)
+	if version!=1 { return place+": unsupported version "+str(version) }
+	if let hash = from_hex(rules.text(b, root, "hash", "")) { h.hash = hash } else { return place+": bad 'hash'" }
+	let name = rules.text(b, root, "mode", "shadowmask")
+	h.mode = mode_of(name)
+	if h.mode<0 { return place+": unknown mode '"+name+"'" }
+	h.range = max(0.01, _float(b, rules.at(b, root, "rgbmRange"), 8.0))
+	h.strength = _float(b, rules.at(b, root, "intensity"), 1.0)
+	let colour = rules.at(b, root, "shadowColor")
+	if rules.size(b, colour)==3 {
+		h.red = _item(b, colour, 0, 0.0)
+		h.green = _item(b, colour, 1, 0.0)
+		h.blue = _item(b, colour, 2, 0.0)
+	}
+	head[0] = h
+	return ""
+}
+
+fn _item(b: rules.Book[real.Fix], list: doc.At, i: int, other: f32) -> f32 = _float(b, rules.item(b, list, i), other)
+
+fn header(texts: [u8], spots: [data.TextSpot], place: str, head: [BakeHead]) -> str! = _head(_book(texts, spots), place, head)
+
+// The whole file. `picture` gets a page, its width and height, the name of a file and whether it is the mask, and reads it; `probes` the name of their
+// file and how many there are. Where one of them gives false, C++ knows why, and the answer is "?".
+fn read(texts: [u8], spots: [data.TextSpot], place: str, head: [BakeHead], spot: fn(BakeSpot), picture: fn(int, int, int, str, bool) -> bool, probes: fn(str, long) -> bool) -> str! {
+	let b = _book(texts, spots)
+	let root = doc.At { row: 0 }
+	let wrong = _head(b, place, head)?
+	if wrong!="" { return wrong }
+	var h = head[0]
+	let pages = rules.items(b, rules.at(b, root, "pages"))
+	for i in 0..len(pages) {
+		let width = rules.int_of(rules.whole(b, pages[i], "width", 0)?)
+		let height = rules.int_of(rules.whole(b, pages[i], "height", 0)?)
+		if width<=0||height<=0||width>8192||height>8192 { return place+": bad page size" }
+		if !picture(i, width, height, rules.text(b, pages[i], "lightmap", ""), false) { return "?" }
+		let mask = rules.has(b, pages[i], "mask")
+		if mask&&!picture(i, width, height, rules.text(b, pages[i], "mask", ""), true) { return "?" }
+		if h.directional!=0&&!mask { return place+": missing direction page" }
+	}
+	let known: {u64: bool} = {}
+	for m in rules.members(b, rules.at(b, root, "regions")) {
+		let key = from_hex(m.name)
+		if key==none||rules.size(b, m.value)!=5 { return place+": bad region '"+m.name+"'" }
+		let page = int(rules.as_whole(b, rules.item(b, m.value, 0), 0)?&65535)
+		if page>=len(pages) { return place+": region '"+m.name+"' on a missing page" }
+		known[key??0] = true
+		spot(BakeSpot { key: key??0, page, scale: _item(b, m.value, 1, 0.0), scale_y: _item(b, m.value, 2, 0.0), shift: _item(b, m.value, 3, 0.0), shift_y: _item(b, m.value, 4, 0.0) })
+	}
+	if rules.has(b, root, "unityRenderers") {
+		let list = rules.at(b, root, "unityRenderers")
+		let all = rules.items(b, list)
+		if len(all)==0 { return place+": no Unity receivers" }
+		for x in all {
+			let s = _unity(b, x, len(pages), known)?
+			if len(s)==0 { return place+": invalid Unity binding for "+rules.text(b, x, "source", "") }
+			spot(s[0])
+		}
+	}
+	let ground = rules.at(b, root, "terrain")
+	if rules.is_object(b, ground) {
+		h.page = rules.int_of(rules.whole(b, ground, "page", -1)?)
+		if h.page>=len(pages) { return place+": terrain on a missing page" }
+		let st = rules.at(b, ground, "st")
+		h.scale = _item(b, st, 0, 1.0)
+		h.scale_y = _item(b, st, 1, 1.0)
+		h.shift = _item(b, st, 2, 0.0)
+		h.shift_y = _item(b, st, 3, 0.0)
+		let origin = rules.at(b, ground, "origin")
+		let extent = rules.at(b, ground, "extent")
+		h.x = _item(b, origin, 0, 0.0)
+		h.z = _item(b, origin, 1, 0.0)
+		h.width = max(0.001, _item(b, extent, 0, 1.0))
+		h.depth = max(0.001, _item(b, extent, 1, 1.0))
+		head[0] = h
+	}
+	let p = rules.at(b, root, "probes")
+	if rules.is_object(b, p) {
+		let origin = rules.at(b, p, "origin")
+		let cell = rules.at(b, p, "cell")
+		let dims = rules.at(b, p, "dims")
+		h.probe_x = _item(b, origin, 0, 0.0)
+		h.probe_y = _item(b, origin, 1, 0.0)
+		h.probe_z = _item(b, origin, 2, 0.0)
+		h.cell_x = _item(b, cell, 0, 1.0)
+		h.cell_y = _item(b, cell, 1, 1.0)
+		h.cell_z = _item(b, cell, 2, 1.0)
+		h.nx = rules.int_of(rules.as_whole(b, rules.item(b, dims, 0), 0)?)
+		h.ny = rules.int_of(rules.as_whole(b, rules.item(b, dims, 1), 0)?)
+		h.nz = rules.int_of(rules.as_whole(b, rules.item(b, dims, 2), 0)?)
+		head[0] = h
+		let count = _probes(h)
+		if !probes(rules.text(b, p, "file", "probes.bin"), count) { return "?" }
+	}
+	return ""
+}
+
+fn _probes(h: BakeHead) -> long = unchecked(long(max(h.nx, 0))*long(max(h.ny, 0))*long(max(h.nz, 0)))
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// Unity and Bakery name the renderer; its place is the matrix of the node of the engine, column by column. Empty: something is wrong with it.
+fn _unity(b: rules.Book[real.Fix], x: doc.At, pages: int, known: {u64: bool}) -> [BakeSpot]! {
+	let model = rules.text(b, x, "model", "")
+	let st = rules.at(b, x, "scaleOffset")
+	let matrix = rules.at(b, x, "world")
+	let node = rules.whole(b, x, "node", -1)?
+	let page = rules.whole(b, x, "page", -1)?
+	if model==""||node<0||node>2147483647||page<0||page>32767||page>=pages||!rules.is_list(b, matrix)||rules.size(b, matrix)!=16 { return [] }
+	if !rules.is_list(b, st)||rules.size(b, st)!=4 { return [] }
+	let world: [f32] = array(16, 0.0)
+	for i in 0..16 {
+		let at = rules.item(b, matrix, i)
+		if !rules.is_number(b, at) { return [] }
+		world[i] = _float(b, at, 0.0)
+		if !_finite(world[i])||abs(world[i])>=8388608.0 { return [] }
+	}
+	if world[3]!=0.0||world[7]!=0.0||world[11]!=0.0||world[15]!=1.0 { return [] }
+	let v: [f32] = array(4, 0.0)
+	for i in 0..4 {
+		let at = rules.item(b, st, i)
+		if !rules.is_number(b, at) { return [] }
+		v[i] = _float(b, at, 0.0)
+		if !_finite(v[i]) { return [] }
+	}
+	for i in 0..2 {
+		if v[i]<=0.0||v[i+2]<-0.001||v[i]+v[i+2]>1.001 { return [] }
+	}
+	let key = region_key(model, int(node), world)
+	if has(known, key) { return [] }
+	known[key] = true
+	// Its pictures begin at the bottom, those of PNG and glTF at the top.
+	return [BakeSpot { key, page: int(page), scale: v[0], scale_y: v[1], shift: v[2], shift_y: 1.0-v[1]-v[3] }]
+}
+
+fn _three(o: out.Out, x, y, z: f32) {
+	out.list(o, 3)
+	out.decimal(o, f64(x), 5)
+	out.decimal(o, f64(y), 5)
+	out.decimal(o, f64(z), 5)
+}
+
+// Without the settings and numbers of the bake, which are documents of their own. `pages`: width, height and whether there is a mask.
+fn written(h: BakeHead, pages: [int], spots: [BakeSpot]) -> [int] {
+	let o = out.new_out()
+	let count = len(pages)/3
+	out.object(o, 10+(h.page>=0 ? 1 : 0)+(h.nx>0 ? 1 : 0))
+	out.name(o, "version")
+	out.whole(o, 1)
+	out.name(o, "hash")
+	out.word(o, hex(h.hash))
+	out.name(o, "referenceDaylight")
+	out.decimal(o, f64(h.daylight), 7)
+	out.name(o, "directional")
+	out.truth(o, h.directional!=0)
+	out.name(o, "mode")
+	out.word(o, mode_name(h.mode))
+	out.name(o, "rgbmRange")
+	out.decimal(o, f64(h.range), 4)
+	out.name(o, "intensity")
+	out.decimal(o, f64(h.strength), 4)
+	out.name(o, "shadowColor")
+	_three(o, h.red, h.green, h.blue)
+	out.name(o, "pages")
+	out.list(o, count)
+	for i in 0..count {
+		let mask = pages[i*3+2]!=0
+		out.object(o, mask ? 4 : 3)
+		out.name(o, "width")
+		out.whole(o, pages[i*3])
+		out.name(o, "height")
+		out.whole(o, pages[i*3+1])
+		out.name(o, "lightmap")
+		out.word(o, "lm"+str(i)+".png")
+		if mask {
+			out.name(o, "mask")
+			out.word(o, "mask"+str(i)+".png")
+		}
+	}
+	out.name(o, "regions")
+	out.object(o, len(spots))
+	for s in spots {
+		out.name(o, hex(s.key))
+		out.list(o, 5)
+		out.whole(o, s.page)
+		_sevens(o, s.scale, s.scale_y, s.shift, s.shift_y)
+	}
+	if h.page>=0 {
+		out.name(o, "terrain")
+		out.object(o, 4)
+		out.name(o, "page")
+		out.whole(o, h.page)
+		out.name(o, "st")
+		out.list(o, 4)
+		_sevens(o, h.scale, h.scale_y, h.shift, h.shift_y)
+		out.name(o, "origin")
+		_two(o, h.x, h.z)
+		out.name(o, "extent")
+		_two(o, h.width, h.depth)
+	}
+	if h.nx>0 {
+		out.name(o, "probes")
+		out.object(o, 4)
+		out.name(o, "origin")
+		_three(o, h.probe_x, h.probe_y, h.probe_z)
+		out.name(o, "cell")
+		_three(o, h.cell_x, h.cell_y, h.cell_z)
+		out.name(o, "dims")
+		out.list(o, 3)
+		out.whole(o, h.nx)
+		out.whole(o, h.ny)
+		out.whole(o, h.nz)
+		out.name(o, "file")
+		out.word(o, "probes.bin")
+	}
+	return o.rows
+}
+
+fn _two(o: out.Out, a, b: f32) {
+	out.list(o, 2)
+	out.decimal(o, f64(a), 4)
+	out.decimal(o, f64(b), 4)
+}
+
+fn _sevens(o: out.Out, a, b, c, d: f32) {
+	for v in [a, b, c, d] { out.decimal(o, f64(v), 7) }
+}
+
+test "numbers of 16 bits" {
+	let bytes: [u8] = array(131072, 0)
+	for i in 0..65536 {
+		bytes[i*2] = i&255
+		bytes[i*2+1] = i>>8
+	}
+	let to: [f32] = array(65536, 0.0)
+	wholes(bytes, to)
+	let back = halves(to)
+	for i in 0..65536 {
+		if i&0x7c00!=0x7c00 { assert back[i*2]==bytes[i*2]&&back[i*2+1]==bytes[i*2+1] }
+	}
+}
+
+test "keys and names" {
+	assert hex(from_hex("00ffAB12")??0)=="0000000000ffab12"&&from_hex("g")==none&&from_hex("")==none
+	assert folder("maps/a.json")=="maps/a.bake"&&folder(".json")==".json.bake"
+}
