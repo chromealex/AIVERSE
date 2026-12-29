@@ -34,6 +34,8 @@ LIBRARIES = {
     "nemi_build_fdg": ROOT / "tools/nemibuild/fledge",
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
     "nemi_cpu_fdg": ROOT / "engine/gfx/cpu/fledge",
+    "nemi_gl_fdg": ROOT / "engine/gfx/gl/fledge",
+    "nemi_webgpu_fdg": ROOT / "engine/gfx/webgpu/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
     "nemi_apple_fdg": ROOT / "engine/platform/apple/fledge",
     "nemi_system_fdg": ROOT / "engine/system/fledge",
@@ -49,6 +51,8 @@ LIBRARIES = {
 ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg", "nemi_apple_fdg"}
 # The compiler takes the frameworks of Apple only for a target of Apple; the C is the same for a Mac and a phone.
 FOR_APPLE = {"nemi_apple_fdg"}
+# A page in a browser alone has it, with functions in JavaScript.
+FOR_WEB = {"nemi_webgpu_fdg"}
 # Libraries that are compiled in units (units.py): one file of the engine's code took one core five minutes.
 IN_UNITS = {"nemi_fdg"}
 # C that a library calls, and how its names start: a part of the file of the library, so whoever compiles that one file has it too, and
@@ -223,6 +227,8 @@ def make(name, compiler, folder, made_by=""):
     made_by = made_by or f"tools/fledge/generate.py from {source.relative_to(ROOT).as_posix()}"
     if (source / "fledge.lock").is_file():
         fledge(source, compiler, "fetch", "--locked")
+    if name in FOR_WEB:
+        return for_web(name, source, compiler, folder, made_by)
     tools = stub_tools(folder)
     small = folder / "32"
     small.mkdir()
@@ -258,6 +264,14 @@ def make(name, compiler, folder, made_by=""):
         f"{name}.h": shared_vectors((folder / f"{name}.h").read_text(encoding="utf-8")),
         "VERSION": version,
     }
+
+
+def for_web(name, source, compiler, folder, made_by):
+    fledge(source, compiler, "build", "--release", "--target", "wasm32-emscripten", "--lib", "static", f"{name}.fdg", "-o", folder / f"{name}.c")
+    code, header, glue = ((folder / f"{name}.{end}").read_text(encoding="utf-8") for end in ("c", "h", "js"))
+    version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
+    return {f"{name}.c": f"// Made by {made_by}. Do not edit.\n{with_sizes(without_local_paths(code)).replace('tn_prog_files', f'{name}_files')}",
+            f"{name}.h": shared_vectors(header), f"{name}.js": f"// Made by {made_by}. Do not edit.\n{glue}", "VERSION": version}
 
 
 def in_units(name, source, wide, narrow, made_by, version, header):
