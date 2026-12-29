@@ -749,6 +749,11 @@ fl_arr_int nemi_editor_fdg_plant_card_triangles(int32_t n, int32_t planes, bool 
 int32_t nemi_editor_fdg_plant_bloom(Clump s, fl_arr_u8 px, int32_t split, int32_t rows, int32_t sides, fl_arr_f32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_plant_bloom_triangles(int32_t rows, int32_t sides);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f32 nemi_editor_fdg_map_strewn(int32_t w, int32_t h, int32_t fine, fl_arr_i16 detail, fl_arr_i16 corners, fl_arr_i8 levels, float level, fl_arr_f32 rules, int32_t seed, bool turned, fl_arr_f32 there);
+void nemi_editor_fdg_map_follow(fl_arr_i16 corners, int32_t w, int32_t h, int32_t fine, fl_arr_i16 detail, int32_t x0, int32_t z0, int32_t x1, int32_t z1);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_map_weights(fl_arr_u8 cells, fl_arr_u8 painted, int32_t w, int32_t h, int32_t fine, fl_arr_int kinds);
 Touched nemi_editor_fdg_relief_sculpt(fl_arr_i16 corners, int32_t w, int32_t h, int32_t brush, Dab dab);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_relief_rows(fl_arr_i16 at, int32_t w, int32_t h, float scale, float low);

@@ -60,6 +60,7 @@ use water_ops
 use map_tiles
 use markup_words
 use material_rules
+use map_strew
 use modeling_ops
 use mods_ops
 use motion_ops
@@ -92,6 +93,7 @@ use strategic_ops
 use xr_ops
 use studio_plugins
 use surface_proxy as proxy
+use terrain_ops
 use time_series
 use ui_art
 use ui_controls
@@ -472,6 +474,19 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 
 @export(nemi_editor_fdg_plant_bloom_triangles) fn plant_bloom_triangles(rows, sides: int) -> [int] {
 	return plant.bloom_triangles(rows, sides)
+}
+
+// The finer ground of a map and things strewn over it (Relief.h).
+@export(nemi_editor_fdg_map_strewn) fn map_strewn(w, h, fine: int, detail, corners: [i16], levels: [i8], level: f32, rules: [f32], seed: int, turned: bool, there: [f32]) -> [f32] {
+	return map_strew.strewn(map_strew.HighGround { w, h, fine, detail, corners, levels, level }, rules, seed, turned, there)
+}
+
+@export(nemi_editor_fdg_map_follow) fn map_follow(corners: [i16], w, h, fine: int, detail: [i16], x0, z0, x1, z1: int) {
+	map_strew.follow(corners, w, h, fine, detail, x0, z0, x1, z1)
+}
+
+@export(nemi_editor_fdg_map_weights) fn map_weights(cells, painted: [u8], w, h, fine: int, kinds: [int]) -> [u8] {
+	return map_strew.weights(cells, painted, w, h, fine, kinds)
 }
 
 // Brushes for heights (Relief.h).
@@ -1514,6 +1529,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"roads" => road_ops.table()
 		"routes" => route_ops.table()
 		"tiles" => tile_ops.table()
+		"terrain" => terrain_ops.table()
 		"water" => water_ops.table()
 		"graph_drafts" => graph_drafts.table()
 		"graph_links" => graph_links.table()

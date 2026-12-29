@@ -189,7 +189,7 @@
     "apps/editor/core/MapDoc.cpp",
     "apps/editor/core/MapDoc.h",
     "apps/editor/core/MapObjectRows.h",
-    "apps/editor/core/TerrainScatterOps.cpp",
+    "apps/editor/fledge/terrain_ops.fdg",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioSession.cpp",
     "docs/agent-handoffs/ecs-encounter-casts-50.md",
