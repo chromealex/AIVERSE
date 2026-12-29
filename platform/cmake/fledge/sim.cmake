@@ -114,7 +114,7 @@ foreach(NEMI_RULES liquid_files wreck_files portals shatter processes supports c
         target_link_libraries(nemi_fledge_${NEMI_RULES}_tests PRIVATE nemi_engine)
     endif()
 endforeach()
-foreach(NEMI_RULES processes planet_snow seen_weather nature_places)   # surfaces of planets
+foreach(NEMI_RULES processes planet_snow seen_weather nature_places planet_pieces crowd_sites)   # surfaces of planets
     if(TARGET nemi_fledge_${NEMI_RULES}_tests)
         target_link_libraries(nemi_fledge_${NEMI_RULES}_tests PRIVATE nemi_game)
     endif()

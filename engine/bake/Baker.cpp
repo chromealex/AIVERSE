@@ -1,7 +1,7 @@
 // Light baker (agent-lightbake): threads, progress and the rows of a scene for engine/fledge/light_bake.fdg, which draws the
 // surfaces into pages, follows the paths of light, smooths and packs. See BakeScene.h for units / inputs.
 #include "BakerInternal.h"
-#include "engine/fledge/Call.h"
+#include "BakeRows.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -170,13 +170,13 @@ bool bakeLightingWith(const BakeScene& scene, const BakeSettings& settingsIn, Li
         r.inst = int32_t(ii);
         const float tpu = st.texelsPerUnit * std::max(in.scale, 0.01f);
         if (int(ii) == scene.terrain.instance) {
-            r.w = std::clamp(int(std::ceil(scene.terrain.extent[0] * tpu)), st.minRegion, st.pageSize - st.padding * 2);
-            r.h = std::clamp(int(std::ceil(scene.terrain.extent[1] * tpu)), st.minRegion, st.pageSize - st.padding * 2);
+            r.w = nemi_fdg_bake_texels(double(scene.terrain.extent[0] * tpu), st.minRegion, st.pageSize - st.padding * 2);
+            r.h = nemi_fdg_bake_texels(double(scene.terrain.extent[1] * tpu), st.minRegion, st.pageSize - st.padding * 2);
         } else {
             const ThreadMemory memory;
             const double side = nemi_fdg_bake_side(rows(m.pos), rows(m.uv2), view(m.idx), items(std::span(in.world.m)));
             if (side <= 0) continue;
-            r.w = r.h = int(std::clamp(std::ceil(double(tpu) * side), double(st.minRegion), double(std::min(st.maxRegion, st.pageSize - st.padding * 2))));
+            r.w = r.h = nemi_fdg_bake_texels(double(tpu) * side, st.minRegion, std::min(st.maxRegion, st.pageSize - st.padding * 2));
         }
         regs.push_back(r);
     }
@@ -240,9 +240,11 @@ bool bakeLightingWith(const BakeScene& scene, const BakeSettings& settingsIn, Li
         if (st.directional || st.mode == BakedMode::Shadowmask) pg.mask.assign(mask, light + both.len);
         out.pages.push_back(std::move(pg));
     }
-    for (const Region& r : regs) {
-        const float W = float(dims[size_t(r.page) * 2]), H = float(dims[size_t(r.page) * 2 + 1]);
-        const LightmapRegion lr{uint16_t(r.page), {float(r.w) / W, float(r.h) / H, float(r.x + st.padding) / W, float(r.y + st.padding) / H}};
+    const ThreadMemory memory;
+    const auto spots = nemi_fdg_bake_spots(rows(regs), rows(dims), st.padding);
+    for (size_t i = 0; i < regs.size(); ++i) {
+        const Region& r = regs[i];
+        const LightmapRegion lr = region(spots.ptr[i]);
         if (r.inst == scene.terrain.instance) {
             out.terrain.page = r.page;
             std::copy(lr.st, lr.st + 4, out.terrain.st);
