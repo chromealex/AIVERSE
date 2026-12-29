@@ -54,7 +54,7 @@ More of Lua's tables:
 | `services.*` | `rule_town`: `claim`, `board`, `walk`, `signals`, `door`, `hold`, `set_citizen`, `control`; what is asked is a component of `service_state.fdg` |
 | `game.grid_path`, `grid_sample_segment` | `rule_grid`: `path`, `line_open`, with a function that says which cell is open |
 
-`tests/fledge/rules/template_rules.fdg` has the rules of four templates.
+`engine/fledge/game/template_rules.fdg` has the rules of four templates.
 
 ## Compare a match with an older engine
 

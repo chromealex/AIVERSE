@@ -49,3 +49,15 @@ test "headless rules report native twins without claiming unexecuted parity" {
 	assert len(data.member(report, "twinned").items)==0&&data.member(report, "seed").text=="15"
 	fs.remove(dir)?
 }
+
+test "standard rule bindings require the exact entry points and order" {
+	let a = "scripts/rules.lua"
+	let b = "scripts/abilities.lua"
+	assert attached.select_binding([b,a],none)==none
+	assert attached.select_binding([a],none)==none
+	assert attached.select_binding(["scripts/raid.lua","extra.lua"],none)==none
+	if let chosen = attached.select_binding([a,b],none) {
+		assert has(chosen.hashes,"scripts/lib/util.lua")
+		assert rule_scripts.has_function(attached.fresh(chosen),"chain_heal")
+	} else { assert false }
+}

@@ -7,7 +7,7 @@ use game/match_run
 use game/match_setup
 use game/rule_scripts
 use lab_rules
-use template_rules
+use game/template_rules
 use bake_files
 
 fn _file(path: str) -> str! = str(fs.read(path, 0, fs.info(path)?.size)?)

@@ -5,6 +5,9 @@ use game/game_core
 use game/game_data
 use game/gameplay_actions as actions
 use game/num
+use game/match_start
+use game/progression
+use game/perks
 use game/outside
 use game/pairs
 use game/pools
@@ -25,13 +28,21 @@ fn one_more(g: game.Game, name: str) { tables.add_whole(rules.state(g), name, 1)
 fn boss_arena(s: rules.Scripts) {
 	rules.on(s, "boss_engaged", (g, e) => rules.say(g, $"boss engaged at tick {g.tick}"))
 	rules.on(s, "boss_phase", boss_phase)
-	rules.on(s, "boss_enraged", (g, e) => tell(g, 0, "the golem is enraged!"))
+	rules.on(s, "boss_enraged", enraged)
 	rules.on(s, "boss_adds", (g, e) => rules.say(g, $"adds: {e.value>>16}"))
-	rules.on(s, "boss_defeated", (g, e) => tell(g, 0, "the golem falls"))
+	rules.on(s, "boss_defeated", defeated)
 	rules.on(s, "telegraph_start", (g, e) => one_more(g, "telegraphs"))
 	rules.on(s, "telegraph_strike", (g, e) => one_more(g, "strikes"))
 	rules.on(s, "status_start", (g, e) => one_more(g, "statuses"))
 	rules.on(s, "unit_died", summary)
+}
+fn enraged(g: game.Game, e: rules.Event) {
+	tell(g, 0, "the golem is enraged!")
+	rules.say(g, "boss enraged")
+}
+fn defeated(g: game.Game, e: rules.Event) {
+	tell(g, 0, "the golem falls")
+	rules.say(g, "boss defeated")
 }
 fn boss_phase(g: game.Game, e: rules.Event) {
 	let names = ["the golem wakes", "the golem calls its brood", "the golem charges!"]
@@ -43,6 +54,10 @@ fn summary(g: game.Game, e: rules.Event) {
 	let st = rules.state(g)
 	if tables.flag(st, "reported")||len(heroes.bosses(g))>0||tables.whole(st, "telegraphs")==0 { return }
 	tables.set_flag(st, "reported", true)
+	let count = tables.whole(st,"telegraphs")
+	let hits = tables.whole(st,"strikes")
+	let statuses = tables.whole(st,"statuses")
+	rules.say(g,$"telegraphs={count} strikes={hits} statuses={statuses}")
 }
 
 fn extraction(s: rules.Scripts) {
@@ -66,9 +81,22 @@ fn can_extract(g: game.Game, player: int, point: str) -> str? {
 
 fn perk_arena(s: rules.Scripts) {
 	tables.set_whole(s.state, "burning", 0)
-	rules.action(s, "on_burning_hits", (g, c) => one_more(g, "burning"))
+	rules.action(s, "on_burning_hits", burning)
 	rules.veto(s, "progression_can_offer", can_offer)
-	rules.on(s, "progression_level", (g, e) => rules.say(g, $"player {e.player} has {heroes.kills(g, e.player)} kills"))
+	rules.on(s, "progression_level", level)
+}
+fn burning(g: game.Game, c: rules.Call) {
+	one_more(g,"burning")
+	let perk = tables.text(c.args,"perk")
+	let at = tables.whole(c.args,"level")
+	rules.say(g,$"player {c.player} took {perk} at level {at}")
+}
+fn level(g: game.Game, e: rules.Event) {
+	if let p = progression.progression_progress(g,e.player) {
+		let d = pairs.the(progression.progression_rules(g))
+		let next = p.level+perks.available_levels(d.defs,d.perk,p)
+		rules.say(g,$"player {e.player} reached level {next} ({heroes.kills(g,e.player)} kills)")
+	}
 }
 fn can_offer(g: game.Game, player: int, key: str) -> str? {
 	if key!="split_shot"||heroes.has_perk(g, player, heroes.perk(g, "rapid_fire")) { return none }
@@ -88,7 +116,7 @@ fn soldiers(owner: int) -> api.Filter {
 	f.kind = api.Kind.Units
 	return f
 }
-fn players(g: game.Game) -> [int] = filter(range(1, 255), p => outside.simulation_player(g, p)!=none&&pairs.the(outside.simulation_player(g, p)).alive)
+fn players(g: game.Game) -> [int] = map(filter(match_start.players(g), p=>p.alive),p=>p.slot)
 
 fn game_starts(g: game.Game, e: rules.Event) {
 	tables.group(rules.state(g), "trained")

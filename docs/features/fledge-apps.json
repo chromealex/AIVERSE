@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/template_rules.fdg",
+    "engine/fledge/game/headless_rules.fdg",
+    "tests/fledge/modules/headless_rules_test.fdg",
+    "tests/fledge/rules/rule_lab.fdg",
+    "tests/tools/fledge_headless_templates.py",
+    "docs/agent-handoffs/fledge-apps-headless-templates.md",
     "engine/fledge/game/voxel_match.fdg",
     "tests/fledge/modules/voxel_match_test.fdg",
     "tests/tools/fledge_headless_voxel.py",

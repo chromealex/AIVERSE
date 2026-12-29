@@ -7,7 +7,7 @@
     python3 tools/fledge/compare_match.py --playtest GAME MAP SEED SECONDS  the reports of playtests
 
 GAME is a folder with rules.json and maps/MAP.json. RULES names the rules in Fledge that stand for the game's scripts in Lua: a name of
-tests/fledge/rules/template_rules.fdg, or `lab`. FLEDGE is the compiler (the commit in engine/fledge/generated/VERSION), NEMI_OLD_HEADLESS the nemi_headless of the
+engine/fledge/game/template_rules.fdg, or `lab`. FLEDGE is the compiler (the commit in engine/fledge/generated/VERSION), NEMI_OLD_HEADLESS the nemi_headless of the
 old engine: check out 2f0b06df1c, configure with CMAKE_BUILD_TYPE=Release, build the target nemi_headless, copy it. Its current folder is that checkout, NEMI_OLD.
 """
 import json

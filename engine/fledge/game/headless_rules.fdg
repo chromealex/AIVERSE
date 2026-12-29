@@ -3,6 +3,7 @@
 use digests
 use game/battle_project
 use game/rule_scripts
+use game/template_rules as standard
 use game_data as data
 
 struct Selection { script: rule_scripts.Scripts? }
@@ -40,8 +41,27 @@ fn _verify(b: Binding, scripts: [str], sources: data.Node) -> ! {
 	}
 }
 
-// A script-free project stays script-free even in a project-specific executable.
-fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
+// Only exact ordered scripts and their imported sources select these ports.
+// An explicit project module is authoritative for its own executable.
+fn select_binding(names:[str], binding: Binding?) -> Binding? {
+	if binding!=none||len(names)==0 { return binding }
+	let first = names[0]
+	if len(names)==1 {
+		if first=="scripts/boss.lua" { return Binding { names, hashes:{first:"876fc08833b3c45b28a69b294c983bfc8d89e3cb1b291151cd303380cd06405f"}, register:standard.boss_arena } }
+		if first=="scripts/raid.lua" { return Binding { names, hashes:{first:"12a1e275ce2c6d1abca9e32fbdc833171f9268bf565dde164e62a46171d156ac"}, register:standard.extraction } }
+		if first=="scripts/perks.lua" { return Binding { names, hashes:{first:"abb0df52f973908947faaf10d098933acefe0f50e6129da86e85b56fe1a6904c"}, register:standard.perk_arena } }
+	}
+	if len(names)==2&&first=="scripts/rules.lua"&&names[1]=="scripts/abilities.lua" {
+		return Binding { names, hashes:{
+			"scripts/rules.lua":"08145672ddcfdbd110e9762c4e7fa01af30aa09098c7d06608a5eee47803d197",
+			"scripts/abilities.lua":"ef9f170127cd93499719046b7b3af28834decf5e0ee7f53468b304918b7e4cdb",
+			"scripts/lib/util.lua":"ca38ad8f7b979447063746694a5380b961ecf21f94ec1f456312000a77a5cb0a"
+		}, register:standard.scripted }
+	}
+	return none
+}
+
+fn entries(rules,map_:data.Node) -> [str] {
 	let scripts: [str] = []
 	for part in [rules, map_] {
 		let list = data.member(part, "scripts")
@@ -49,11 +69,18 @@ fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Sel
 			for item in list.items { if item.kind==data.TEXT { push(scripts, item.text) } }
 		}
 	}
-	if len(scripts)>0&&binding==none { fail("headless: the project needs compiled rule scripts") }
+	return scripts
+}
+
+// A script-free project stays script-free even in a project-specific executable.
+fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
+	let scripts = entries(rules,map_)
+	let chosen = select_binding(scripts,binding)
+	if len(scripts)>0&&chosen==none { fail("headless: the project needs compiled rule scripts") }
 	battle_project._embed(rules, map_, read)?
 	if len(scripts)>0 {
-		if let b = binding {
-			_verify(b, scripts, data.member(rules, "$scriptSources"))?
+		if let b = chosen {
+			_verify(b, scripts[..], data.member(rules, "$scriptSources"))?
 			return Selection { script: fresh(b) }
 		}
 	}

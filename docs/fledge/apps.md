@@ -213,6 +213,7 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
 The order of writes with `fs.sync` is still C++ only, and so is the match that `MapDoc::validate` begins at its end (`map_issues.fdg` has the rest).
 
+- `apps/headless/ActorRunner.h` uses `game/headless_actor.fdg` and `game/actor_run.fdg` in the standalone runner. Five template saves and continuations agreed with native. The default executable still includes the header.
 - `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
 - `apps/editor/core/MapDocPlanet.cpp`: `map_doc.fdg`, `map_issues.fdg`
 - `apps/editor/core/MapOps.cpp`: `map_host.fdg`, `map_issues.fdg`
@@ -482,3 +483,9 @@ Check spawn height and edited chunks after returning to a previous area.
 Connect the voxel systems to match_run for commands, simulation, snapshots,
 saves and verification. Check native and Fledge with the voxel_sandbox
 template and compare world state, commands and restored ticks.
+
+## Standard project scripts
+
+Use the four verified template modules in headless and rule_lab from the
+same source. Check ordered entry points and imported Lua source bytes
+before selecting the implementation. Keep explicit project bindings.

@@ -104,7 +104,8 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	names.data_sum = files.data_sum(p.rules_path, p.map_path, read)
 	var scripts: fn() -> rule_scripts.Scripts = rule_scripts.scripts
 	if p.wish.script!=none {
-		if let b = headless_binding.compiled() { scripts = () => headless_rules.fresh(b) }
+		let names_ = headless_rules.entries(data.parse(p.wish.rules)?,data.parse(p.wish.map_)?)
+		if let b = headless_rules.select_binding(names_,headless_binding.compiled()) { scripts = () => headless_rules.fresh(b) }
 	}
 	let test_ = playtest.Test {
 		wish: p.wish, scripts, limits: _limits(a, data.parse(p.wish.map_)?)
