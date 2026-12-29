@@ -11,6 +11,7 @@ platform. This script needs one: `fledge` on PATH, or FLEDGE=<path>. `VERSION` t
 of the compiler that made the files; another one may write other C, so the script asks for the same, unless --raise says that this is meant.
 """
 import argparse
+import concurrent.futures
 import difflib
 import itertools
 import json
@@ -65,6 +66,13 @@ def fledge(source, compiler, *args, **env):
 def shared_vectors(header):
     """vec2, vec3 and vec4 belong to the language, so all libraries write the same type of them: only the first one counts."""
     return re.sub(r"^typedef struct (vec[234]) .*$", r"#ifndef FLEDGE_\1\n#define FLEDGE_\1\n\g<0>\n#endif", header, flags=re.M)
+
+
+def with_sizes(code):
+    """Memory functions of C that Fledge code declares with `long` for a size, which is no size_t on 32 bits: WebAssembly stops at a call
+    of a function with another type than it has."""
+    return re.sub(r"^extern (?:void|void \*|(int32_t)) (x_mem(?:cpy|move|cmp))\(void \*, void \*, u?int64_t\)",
+                  lambda m: f"extern {m[1] or 'void *'} {m[2]}(void *, void *, size_t)", code, flags=re.M)
 
 
 def without_local_paths(code):
@@ -196,16 +204,23 @@ def make(name, compiler, folder, made_by=""):
     if (source / "fledge.lock").is_file():
         fledge(source, compiler, "fetch", "--locked")
     tools = stub_tools(folder)
-    if name not in ONLY_64_BITS:
-        fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
-               "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
-    fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
-           "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    def wide_c():
+        fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
+               "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
+
+    def narrow_c():
+        if name not in ONLY_64_BITS:
+            fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
+                   "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
+
+    with concurrent.futures.ThreadPoolExecutor() as both:  # each waits for a program
+        for done in [both.submit(wide_c), both.submit(narrow_c)]:
+            done.result()
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     if name in ONLY_64_BITS:
-        code = wide_only(with_inlined_values(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8"))), made_by)
+        code = wide_only(with_inlined_values(with_sizes(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8")))), made_by)
     else:
-        wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
+        wide, narrow = (with_inlined_values(with_likely_loops(with_sizes(without_local_paths((folder / file).read_text(encoding="utf-8")))))
                         for file in (f"{name}.c", f"{name}32.c"))
         narrow = without_glue(name, narrow)
         if not LAYOUT.search(wide):
@@ -230,10 +245,11 @@ def in_units(name, source, wide, narrow, made_by, version, header):
     """A library in a unit of C for each area, a file `exports/<area>.fdg` each, and one with the state of the runtime that all share."""
     areas = {file.stem: re.findall(r"^@export\((\w+)\)", file.read_text(encoding="utf-8"), re.M) for file in sorted((source / "exports").glob("*.fdg"))}
     areas["base"] = re.findall(r"^@export\((\w+)\)", (source / f"{name}.fdg").read_text(encoding="utf-8"), re.M)
-    (start, wide, generic), (narrow_start, narrow, _) = (units.cut(code, areas) for code in (wide, narrow))
+    with concurrent.futures.ProcessPoolExecutor() as pool:  # the texts are long, and each part takes one core
+        (start, wide, generic), (narrow_start, narrow, _) = pool.map(units.cut, (wide, narrow), (areas, areas))
+        joined = dict(zip(wide, pool.map(portable, wide.values(), (narrow[area] for area in wide), itertools.repeat(made_by))))
     files = {f"{name}_start.h": portable(start, narrow_start, made_by)}
-    for area in wide:
-        code = portable(wide[area], narrow[area], made_by)
+    for area, code in joined.items():
         if name in WITH_C and f" x_{WITH_C[name][1]}" in code:
             code = with_c(code, *WITH_C[name], source)
         head = "" if area else "#define TN_UNIT_RT // the state of the runtime and of the standard library is here\n#define FDG_HOME\n"

@@ -33,7 +33,6 @@ namespace nemi::editor { void registerGroundOps(Workspace& ws); }      // soft g
 namespace nemi::editor { void registerMechanicComposerOps(Workspace& ws); }    // mechanics from a description (engine/playtest/MechanicComposer.h)
 namespace nemi::editor { void registerNeuralMaterialOps(Workspace& ws); }   // maps compressed by a network (docs/neural-materials.md)
 namespace nemi::editor { void registerWorldShardOps(Workspace& ws); }   // one world on several servers (engine/net/shard)
-namespace nemi::editor { void registerHeatOps(Workspace& ws); }        // heat in matter (engine/world/heat)
 namespace nemi::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
 #endif
 namespace nemi::editor { void registerPlaytestOps(Workspace& ws); }    // agent playtest (docs/playtest.md)
@@ -50,22 +49,16 @@ namespace nemi::editor { void registerUiOps(Workspace& ws); }
 #include "GenOps.h"
 #include "BalanceOps.h"
 #include "NumberOps.h"
-#include "NeuralModelOps.h"
 #include "XrOps.h"
-#include "SoundGenOps.h"
-#include "SpeechOps.h"
-#include "VoiceOps.h"
 #include "LightOps.h"
 namespace nemi::editor { void registerPhysisOps(Workspace&); }
 #include "ScriptOps.h"
 #include "PostFxOps.h"
 #include "LightBakeOps.h"   // agent-lightbake
 #include "HumanCreatorOps.h"   // VIVID human_* ops
-#include "BuildingBridgeOps.h" // ARCHON building_* and bridge_* ops
 #include "PlanetOps.h"
 #include "OverlayOps.h"
 #include "FieldOps.h"
-#include "RaidOps.h"
 #include "RouteOps.h"
 #include "RoadOps.h"
 #include "WaterOps.h"
@@ -73,7 +66,6 @@ namespace nemi::editor { void registerPhysisOps(Workspace&); }
 #include "FxOps.h"
 #include "FledgeOps.h"
 #include "MaterialOps.h"
-#include "BrandingOps.h"
 #include "DeviceLinkOps.h"
 #include "NativeBuildOps.h"
 #include "Projects.h"
@@ -458,15 +450,14 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 
 // ================================================================= workspace
 
-void registerLensOps(Workspace& ws);
-Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
+Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerGeometryOps(*this); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
 #if NEMI_MOTION_DIRECTOR
-    registerMotionDirectorOps(*this);   // 4.1.0 preview, off by default
+    registerMotionDirectorOps(*this); registerFledgeOps(*this, "motion");   // 4.1.0 preview
 #endif
 #if NEMI_VIDEO_MOCAP
     registerMocapOps(*this);            // 4.2.0 preview, off by default
 #endif
-    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerFledgeOps(*this, "port"); registerFledgeOps(*this, "packages"); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerFledgeOps(*this, "project"); registerBalanceOps(*this); registerNumberOps(*this); registerFledgeOps(*this, "haptics"); registerNeuralModelOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerSoundSpaceOps(*this); registerSpeechOps(*this); registerVoiceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerFledgeOps(*this, "cloud"); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerSplatOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerFledgeOps(*this, "fog"); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
+    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerFledgeOps(*this, "port"); registerFledgeOps(*this, "packages"); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerFledgeOps(*this, "project"); registerBalanceOps(*this); registerNumberOps(*this); registerFledgeOps(*this, "haptics"); registerFledgeOps(*this, "neural"); registerXrOps(*this); registerFledgeOps(*this, "sound"); registerFledgeOps(*this, "voice"); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerFledgeOps(*this, "overlay"); registerFledgeOps(*this, "branding"); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerFledgeOps(*this, "cloud"); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerSplatOps(*this); registerFieldOps(*this); registerFledgeOps(*this, "raid"); registerRouteOps(*this); registerRoadOps(*this); registerFledgeOps(*this, "fog"); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerFledgeOps(*this, "building"); registerGraphOps(*this); registerAiGraphOps(*this);
 #ifdef NEMI_BATTLE_OPS
     registerBattleNetOps(*this);
 #endif
@@ -477,7 +468,7 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
     registerSoftlockOps(*this);
     registerTimeTravelOps(*this);
     registerLiquaOps(*this);
-    registerHeatOps(*this);
+    registerFledgeOps(*this, "heat");
     registerGroundOps(*this);
     registerMechanicComposerOps(*this);
     registerNeuralMaterialOps(*this);
