@@ -3519,6 +3519,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     endif()
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TimeTravelOps.cpp)     # timetravel_* (engine/net/lockstep/TimeTravel.h)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TerraWeaveOps.cpp)     # terraweave_* (engine/world/TerraWeave*.h)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/CaveOps.cpp)          # terraweave_caverns_*
     target_sources(nemi_editor_core PRIVATE apps/editor/core/GroundOps.cpp)         # ground_* (engine/world/ground)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/MechanicOps.cpp)       # mechanic_* (docs/mechanic-composer.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/NeuralMaterialOps.cpp) # neural_material_* (docs/neural-materials.md)
