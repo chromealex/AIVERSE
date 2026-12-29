@@ -3,6 +3,8 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/sample_projects_test.fdg",
+    "docs/agent-handoffs/fledge-core-sample-projects.md",
     "engine/fledge/game/selection_rules.fdg",
     "tests/fledge/modules/selection_rules_test.fdg",
     "docs/agent-handoffs/fledge-core-selection-rules.md",

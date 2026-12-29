@@ -1,0 +1,55 @@
+use fs
+use game/command
+use game/components as unit
+use game/computer_player_host as bots
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/rule_scripts as scripts
+use process
+use sample_digest
+
+fn _file(name: str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/demos/selection-targeting/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _start(seed: u64,script: scripts.Scripts) -> run.Run! {
+	let p = setup.begin(setup.Wish {
+		rules:_file("rules.json")?,map_:_file("maps/range.json")?,seed,rate:20,ways:-1,
+		host:none,script,delay:2,record:true,role:run.Role.Offline
+	})?
+	return p.run
+}
+
+// Same delayed orders, bot updates and save point as lua_port_parity_test.cpp.
+test "training range matches the native baseline and resumes at tick 211" {
+	for seed in 1..4 {
+		let script = scripts.scripts()
+		let r = _start(u64(seed),script)?
+		let restored = _start(u64(seed),scripts.scripts())?
+		var messages = 0
+		while r.g.tick<400 {
+			let t = r.g.tick
+			if t==40||t==100||t==160 {
+				let id = t==100 ? "disable_oaks" : "enable_oaks"
+				let c = command.new_command()
+				c.player = 1
+				c.type_ = unit.CMD_SCRIPT
+				c.param = -1
+				for i in 0..len(script.commands) { if script.commands[i].id==id { c.param = i } }
+				assert c.param>=0&&run.submit(r,c)==t+2
+			}
+			if t==211 { assert run.read(restored,run.write(r))=="" }
+			for player in 1..3 { bots.computer_player_update(r.g,player,seed) }
+			assert run.step(r)
+			for e in r.g.events { if e.type_==unit.EV_MESSAGE { messages++ } }
+			if t>=211 {
+				for player in 1..3 { bots.computer_player_update(restored.g,player,seed) }
+				assert run.step(restored)&&run.checksum(restored)==run.checksum(r)
+			}
+		}
+		assert messages==0&&run.result(r)==0
+		if !num.FLOAT { assert unchecked(u64(sample_digest.gameplay(r)))==0xac0494b49bf727c4 }
+	}
+}

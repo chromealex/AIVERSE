@@ -1,8 +1,11 @@
 // The standalone game's compiled rules, in nativeModules declaration order.
+use game/courtyard_rules
 use game/director_module
+use game/fog_tour
 use game/gather_lab
 use game/gather_module
 use game/match_run
+use game/outpost_rules
 use game/pools
 use game/native
 use game/resource_goal
@@ -20,6 +23,7 @@ fn _unchanged(fields, saved: {str: long}) -> bool {
 
 fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: data.Node, command: int, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
 	let waves = wave_rules.handles(id)
+	var valid: fn({str:long},{str:long})->bool = _unchanged
 	var fields: {str: long} = {}
 	if id=="ai_director_lab" {
 		director_module.install(r, config, placed)?
@@ -32,7 +36,21 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: dat
 	} else if id=="selection_range" {
 		fields = selection_rules.setup(r.g,config)?
 		rule_scripts.on_order(s,id,(g,o)=>selection_rules.order(g,fields,o))
+	} else if id=="courtyard" {
+		fields = courtyard_rules.setup(r.g,config)?
+		valid = courtyard_rules.valid
+		rule_scripts.on_order(s,id,(g,o)=>courtyard_rules.order(g,fields,o))
+		match_run.add(r,"native."+id,false,g=>courtyard_rules.tick(g,fields))
+	} else if id=="encounter" {
+		fields = outpost_rules.setup(r.g,config)?
+		valid = outpost_rules.valid
+		match_run.add(r,"native."+id,false,g=>outpost_rules.tick(g,fields))
+	} else if id=="fogtour" {
+		fields = fog_tour.setup(r.g,config)?
+		valid = fog_tour.valid
+		match_run.add(r,"native."+id,false,g=>fog_tour.tick(g,fields))
 	} else if waves {
+		valid = wave_rules.valid
 		fields = wave_rules.setup(r.g, id, config)?
 		rule_scripts.on_order(s, id, (g, o) => wave_rules.order(g, fields, o))
 		match_run.add(r, "native."+id, false, g => wave_rules.tick(g, id, fields))
@@ -42,7 +60,7 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: dat
 	}
 	push(r.g.core.native.entries, native.Entry {
 		id, config: data.write(config), version: 1, command, fields,
-		valid: waves ? wave_rules.valid : _unchanged
+		valid
 	})
 }
 
@@ -61,7 +79,7 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node,
 		let prefix = "native module '"+id+"': "
 		if has(ids, id) { fail(prefix+"duplicate id") }
 		ids[id] = true
-		if id!="selection_range"&&id!=workshop_module.ID&&id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
+		if id!="fogtour"&&id!="encounter"&&id!="courtyard"&&id!="selection_range"&&id!=workshop_module.ID&&id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
 		if data.text_in(item, "modTwin", "")!="" { fail(prefix+"Lua mod twins are unavailable in standalone matches") }
 		let config = data.has_name(item, "config") ? data.member(item, "config") : data.new_object()
 		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }

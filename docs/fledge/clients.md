@@ -63,6 +63,10 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+- `demos/selection-targeting/native/SelectionRules.cpp` uses `game/selection_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `demos/campaign-encounter/native/EncounterRules.cpp` uses `game/outpost_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `demos/fog-memory/native/FogTour.cpp` uses `game/fog_tour.fdg` in standalone matches. Native project builds still link the factory.
+- `demos/order-upgrade/native/CourtyardRules.cpp` uses `game/courtyard_rules.fdg` in standalone matches. Native project builds still link the factory.
 - `examples/genres/rts/action-rpg/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
 - `examples/genres/rts/city-builder/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
 - `examples/genres/rts/colony/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.

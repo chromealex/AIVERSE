@@ -474,3 +474,7 @@ groups selected by the command list. Check the original map and saves.
 
 Switch eligible oaks using the existing ownership query and unit transform.
 Check the actual map, both commands, owner filtering and archived type IDs.
+
+### Native sample registration
+
+Route courtyard, encounter and fogtour through shared match setup. Verify the training range against the native sample digest.
