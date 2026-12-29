@@ -3864,6 +3864,9 @@ if(NEMI_BUILD_TESTS)
         target_link_libraries(nemi_battle_tests PRIVATE nemi_battle_load nemi_battle_units)
         target_compile_definitions(nemi_battle_tests PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
         add_test(NAME nemi_battle_tests COMMAND nemi_battle_tests)
+        add_executable(nemi_fledge_hero_duel_tests tests/fledge/hero_duel.cpp)
+        target_link_libraries(nemi_fledge_hero_duel_tests PRIVATE nemi_battle_load)
+        add_test(NAME fledge_hero_duel COMMAND nemi_fledge_hero_duel_tests)
     endif()
     # Online backend: the C++ client against the reference server (tools/online/server.py) with a real battle server
     # allocation and tickets; the driver starts the servers and skips the meta part without the meta service binary.
