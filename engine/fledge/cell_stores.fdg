@@ -1,0 +1,408 @@
+// What is in which cell of a grid without end: things in groups by their middle, lists that are filled again each frame, rows sorted by cell, and boxes
+// with a limit for the cells they may fill. Boxes that come and go one by one: `spatial/cells`; the best index for a set of boxes: box_search.fdg.
+//
+// GPU-TWIN: exempt, these are the lists of one owner; kernels for many questions at once are space_grid.fdg and level_grid.fdg.
+// SIMD: exempt, lists of different lengths.
+use grid_walks as walks
+use spatial
+
+struct Places {
+	cells: [spatial.Point] // in the order in which they came
+	last: {u64: int} // by a hash of the cell
+	before: [int] // with the same hash, or -1
+}
+
+fn places() -> Places = Places { cells: [], last: {}, before: [] }
+
+fn _key(p: spatial.Point) -> u64 {
+	var h: u64 = 1469598103934665603
+	for v in [p.x, p.y, p.z] {
+		h = (h^u64(v))*1099511628211
+		h ^= h>>29
+	}
+	return h
+}
+
+fn _same(a, b: spatial.Point) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _less(a, b: spatial.Point) -> bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z
+
+// The number of a cell, or -1.
+fn number(p: Places, cell: spatial.Point) -> int {
+	var i = get(p.last, _key(cell), -1)
+	while i>=0&&!_same(p.cells[i], cell) { i = p.before[i] }
+	return i
+}
+
+fn enter(p: Places, cell: spatial.Point) -> int {
+	let found = number(p, cell)
+	if found>=0 { return found }
+	let key = _key(cell)
+	push(p.before, get(p.last, key, -1))
+	p.last[key] = len(p.cells)
+	push(p.cells, cell)
+	return len(p.cells)-1
+}
+
+// ---- Groups by the middle of their boxes ----
+
+// Ask first whether the box around a group is of interest, then its members.
+struct Group {
+	low, high: vec3 // around all members
+	members: [int]
+}
+
+struct Groups {
+	size: f32
+	places: Places
+	list: [Group]
+}
+
+fn groups(size: f32) -> Groups = Groups { size: size, places: places(), list: [] }
+
+fn _whole(x: f32) -> bool = f64(x)>=-2147483648.0&&f64(x)<2147483648.0
+
+fn _cell(p: vec3, size: f32) -> spatial.Point? {
+	if !(size>0.0)||size-size!=0.0 { return none }
+	let x: f32 = floor(p.x/size)
+	let y: f32 = floor(p.y/size)
+	let z: f32 = floor(p.z/size)
+	return _whole(x)&&_whole(y)&&_whole(z) ? spatial.Point { x: long(x), y: long(y), z: long(z) } : none
+}
+
+// False for a box without numbers or too far away. A point is a box without size.
+fn gather(g: Groups, low, high: vec3, member: int) -> bool {
+	let middle: vec3 = (low+high)*0.5
+	if let cell = _cell(middle, g.size) {
+		let i = enter(g.places, cell)
+		if i==len(g.list) { push(g.list, Group { low: low, high: high, members: [] }) } else {
+			g.list[i].low = min(g.list[i].low, low)
+			g.list[i].high = max(g.list[i].high, high)
+		}
+		push(g.list[i].members, member)
+		return true
+	}
+	return false
+}
+
+// The numbers of the groups by x, then y, then z of their cells.
+fn in_order(g: Groups) -> [int] {
+	let order = range(0, len(g.list))
+	sort_by(order, (a, b) => _less(g.places.cells[a], g.places.cells[b]))
+	return order
+}
+
+// The members in the cell of a point and the 26 around it. `look` gives true to stop; so does this then.
+fn around(g: Groups, p: vec3, look: fn(int) -> bool) -> bool {
+	if let c = _cell(p, g.size) {
+		for x in c.x-1..c.x+2 {
+			for y in c.y-1..c.y+2 {
+				for z in c.z-1..c.z+2 {
+					let i = number(g.places, spatial.Point { x: x, y: y, z: z })
+					if i<0 { continue }
+					for m in g.list[i].members {
+						if look(m) { return true }
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// ---- Lists that are filled again each frame ----
+
+// Lists and cells stay from frame to frame, so that the usual frame needs no memory.
+struct Frames {
+	places: Places
+	lists: [[int]]
+	used: int // cells with something in them
+}
+
+fn frames() -> Frames = Frames { places: places(), lists: [], used: 0 }
+
+// `expected`: how many things will come. Cells that nobody has visited for long go when there are far too many.
+fn begin(f: Frames, expected: int) {
+	if len(f.lists)>4*expected+64 {
+		f.places = places()
+		f.lists = []
+	}
+	for l in f.lists {
+		while len(l)>0 { pop(l) }
+	}
+	f.used = 0
+}
+
+fn put(f: Frames, cell: spatial.Point, thing: int) {
+	let i = enter(f.places, cell)
+	if i==len(f.lists) { push(f.lists, []) }
+	if len(f.lists[i])==0 { f.used++ }
+	push(f.lists[i], thing)
+}
+
+// The lists in the cells from `low` to `high`: z fastest, or in the order in which the cells came if the box has more than twice as many as are used.
+fn within(f: Frames, low, high: spatial.Point, look: fn([int])) {
+	if f.used==0||low.x>high.x||low.y>high.y||low.z>high.z { return }
+	var count = i128(1)
+	for a in 0..3 {
+		count *= i128(spatial.along(high, a))-i128(spatial.along(low, a))+1
+		if count>i128(2*f.used) { break }
+	}
+	if count>i128(2*f.used) {
+		let box = spatial.Box { low: low, high: high }
+		for i in 0..len(f.lists) {
+			if len(f.lists[i])>0&&spatial.inside(spatial.at(f.places.cells[i]), box) { look(f.lists[i]) }
+		}
+		return
+	}
+	for x in low.x..high.x+1 {
+		for y in low.y..high.y+1 {
+			for z in low.z..high.z+1 {
+				let i = number(f.places, spatial.Point { x: x, y: y, z: z })
+				if i>=0&&len(f.lists[i])>0 { look(f.lists[i]) }
+			}
+		}
+	}
+}
+
+// ---- Rows sorted by cell ----
+
+value struct CellRow {
+	cell: spatial.Point
+	thing: long
+}
+
+fn sort_rows(rows: [CellRow]) {
+	sort_by(rows, (a, b) => _same(a.cell, b.cell) ? a.thing<b.thing : _less(a.cell, b.cell))
+}
+
+// The first row of a cell; the others follow it, see `behind`.
+fn first(rows: [CellRow], cell: spatial.Point) -> int {
+	var a = 0
+	var b = len(rows)
+	while a<b {
+		let m = (a+b)/2
+		if _less(rows[m].cell, cell) { a = m+1 } else { b = m }
+	}
+	return a
+}
+
+// The row behind the last one with the cell of row `i`.
+fn behind(rows: [CellRow], i: int) -> int {
+	var k = i
+	while k<len(rows)&&_same(rows[k].cell, rows[i].cell) { k++ }
+	return k
+}
+
+// The cell of a coordinate if it has one within `limit`.
+fn float_cell(p, size, limit: f32) -> int? {
+	let c: f32 = floor(p/size)
+	return c-c==0.0&&abs(c)<=limit ? int(c) : none
+}
+
+// ---- Boxes with a limit for the cells they may fill ----
+
+// What would fill too many is asked about everywhere. Good for questions about points when most boxes are small.
+struct Budget {
+	size, each, all: long // of a cell; cells for one box, for all together
+	places: Places
+	lists: [[int]]
+	everywhere: [int]
+	count: int
+	filled: long
+}
+
+fn budget(size, each, all: long) -> Budget? {
+	if size<=0||each<=0||all<=0 { return none }
+	return Budget { size: size, each: each, all: all, places: places(), lists: [], everywhere: [], count: 0, filled: 0 }
+}
+
+// Each of these gives the number of the box: 0, 1, 2...
+fn add_everywhere(b: Budget) -> int {
+	push(b.everywhere, b.count)
+	b.count++
+	return b.count-1
+}
+
+fn add(b: Budget, box: spatial.Box) -> int {
+	let g = walks.cells_of(box, b.size, min(b.each, b.all-b.filled))
+	if g.count==0 { return add_everywhere(b) }
+	walks.each(g, cell => _fill(b, cell))
+	b.filled += g.count
+	b.count++
+	return b.count-1
+}
+
+fn _fill(b: Budget, cell: spatial.Point) {
+	let i = enter(b.places, cell)
+	if i==len(b.lists) { push(b.lists, []) }
+	push(b.lists[i], b.count)
+}
+
+fn add_around(b: Budget, p: spatial.Point, radius: long) -> int {
+	let l = spatial.LIMIT-radius
+	if radius<0||abs(p.x)>l||abs(p.y)>l||abs(p.z)>l { return add_everywhere(b) }
+	return add(b, spatial.around(p, radius))
+}
+
+// The boxes that may hold a point, by their numbers. Look closer: they share its cell, no more.
+fn candidates(b: Budget, p: spatial.Point) -> [int] {
+	let i = number(b.places, walks.cell_at(p, b.size))
+	if i<0 { return copy(b.everywhere) }
+	let list = b.lists[i]
+	let out: [int] = []
+	var k = 0
+	for e in b.everywhere {
+		while k<len(list)&&list[k]<e {
+			push(out, list[k])
+			k++
+		}
+		push(out, e)
+	}
+	while k<len(list) {
+		push(out, list[k])
+		k++
+	}
+	return out
+}
+
+// Whether `look` says yes to one of them; those that are everywhere come first.
+fn any_candidate(b: Budget, p: spatial.Point, look: fn(int) -> bool) -> bool {
+	if any(b.everywhere, look) { return true }
+	let i = number(b.places, walks.cell_at(p, b.size))
+	return i>=0&&any(b.lists[i], look)
+}
+
+// ---- Tests: the sums are those of the C++ that was in engine/spatial, over the same questions ----
+
+fn _next(s: [u64]) -> long {
+	s[0] ^= s[0]<<13
+	s[0] ^= s[0]>>7
+	s[0] ^= s[0]<<17
+	return long(s[0]>>1)
+}
+
+fn _to(s: [u64], n: long) -> long = _next(s)%(2*n+1)-n
+
+fn _add(h: [u64], v: long) { h[0] = (h[0]^u64(v))*1099511628211 }
+
+fn _all(h: [u64], list: [int]) {
+	_add(h, len(list))
+	for i in list { _add(h, i) }
+}
+
+fn _point(s: [u64], n: long) -> spatial.Point {
+	let x = _to(s, n)
+	let y = _to(s, n)
+	let z = _to(s, n)
+	return spatial.Point { x: x, y: y, z: z }
+}
+
+fn _place(s: [u64], n: long) -> vec3 {
+	let p = _point(s, n)
+	return vec3(f32(p.x), f32(p.y), f32(p.z))*0.125
+}
+
+fn _seen(h: [u64], m: int) -> bool {
+	_add(h, m)
+	return m%97==0
+}
+
+test "groups" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	let g = groups(32.0)
+	for i in 0..5000 {
+		let low = _place(s, 2000)
+		assert gather(g, low, i%5==0 ? low : low+abs(_place(s, 300)), i)
+	}
+	for i in in_order(g) {
+		let c = g.places.cells[i]
+		for v in [c.x, c.y, c.z] { _add(h, v) }
+		for v in [g.list[i].low, g.list[i].high] {
+			_add(h, long(v.x*16.0))
+			_add(h, long(v.y*16.0))
+			_add(h, long(v.z*16.0))
+		}
+		_all(h, g.list[i].members)
+	}
+	for _ in 0..3000 { _add(h, around(g, _place(s, 2200), m => _seen(h, m)) ? 1 : 0) }
+	assert h[0]==6109788669392539319
+	assert !gather(g, vec3(1e20), vec3(1e20), 1)&&!gather(g, vec3(0.0/0.0), vec3(0.0), 1)
+}
+
+test "frames" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	let f = frames()
+	for frame in 0..60 {
+		let n = int(_next(s)%200)
+		begin(f, n)
+		for i in 0..n { put(f, _point(s, 6), i) }
+		for _ in 0..40 {
+			let a = _point(s, 7)
+			let b = spatial.Point { x: a.x+_next(s)%5, y: a.y+_next(s)%5, z: a.z+_next(s)%(frame%3==0 ? 9 : 2) }
+			within(f, a, b, l => _all(h, l))
+		}
+		_add(h, f.used)
+		_add(h, len(f.lists))
+	}
+	assert h[0]==13632610067910147972
+}
+
+test "rows" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	let rows: [CellRow] = []
+	for _ in 0..3000 {
+		let c = _point(s, 5)
+		push(rows, CellRow { cell: c, thing: _next(s)%1000 })
+	}
+	sort_rows(rows)
+	var i = 0
+	while i<len(rows) {
+		let end = behind(rows, i)
+		_add(h, end)
+		i = end
+	}
+	for _ in 0..2000 {
+		let c = _point(s, 6)
+		let k = first(rows, c)
+		if k<len(rows)&&_same(rows[k].cell, c) {
+			for r in k..behind(rows, k) { _add(h, rows[r].thing) }
+		}
+		_add(h, float_cell(f32(_to(s, 100000))*0.0625, 0.75, 6000.0)??-9999)
+	}
+	assert h[0]==13709107709865965790
+}
+
+test "a budget" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	for round in 0..40 {
+		let size = _next(s)%50+1
+		let each = _next(s)%60+1
+		if let b = budget(size, each, _next(s)%2000+1) {
+			for i in 0..200 {
+				let p = _point(s, 300)
+				if i%23==0 {
+					_add(h, add_everywhere(b))
+				} else if i%3==0 {
+					_add(h, add_around(b, p, _next(s)%40))
+				} else {
+					let q = _point(s, 60)
+					_add(h, add(b, spatial.merge(spatial.at(p), spatial.at(spatial.Point { x: p.x+q.x, y: p.y+q.y, z: p.z+q.z }))))
+				}
+			}
+			_add(h, b.filled)
+			_add(h, len(b.everywhere))
+			for _ in 0..300 {
+				let p = _point(s, 320)
+				_all(h, candidates(b, p))
+				_add(h, any_candidate(b, p, m => m%7==round%7) ? 1 : 0)
+			}
+		}
+	}
+	assert h[0]==10169365864763425822
+	assert budget(0, 1, 1)==none
+}

@@ -1,7 +1,7 @@
 // Shadows that carry (engine/mechanics/Umbra.h, UmbraSupport.h): the shadow that one lamp throws of a triangle on a level floor, and how a square foot
 // that stands on it is carried along when the triangle or the lamp moves.
 //
-// The twin for the graphics card is engine/mechanics/GpuUmbra.h.
+// The twin for the graphics card is mechanic_gpu.fdg.
 use real
 
 fn _in[T: real.Real](low, x, high: T) -> bool = (low<x||low==x)&&(x<high||x==high)

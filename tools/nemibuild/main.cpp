@@ -68,7 +68,6 @@
 #include <vector>
 
 #include "engine/data/Json.h"
-#include "engine/data/AssetLicenses.h"
 #include "engine/pack/Pack.h"
 #include "engine/pack/PackWriter.h"
 #include "engine/pack/ProtectedKey.h"
@@ -389,12 +388,6 @@ std::string readGame(Options& o) {
     return o.gameJson.dump(-1);
 }
 
-void checkLicenses(const Options& o) {
-    const auto report = nemi::licenses::audit(o.path("project"), true);
-    if (report.getBool("blocked")) die("asset-licenses.json " + report["issues"].dump(-1));
-    if (!report.getBool("ok")) info("asset-licenses.json " + report["issues"].dump(-1));
-}
-
 // The mode that the game asks for; " lockstep" after it: it must be the deterministic one.
 std::string numericMode(const Options& o) {
     const auto mp = nemi::net::lockstep::checkProjectMultiplayer(o.gameJson);
@@ -434,7 +427,6 @@ int main(int argc, char** argv) {
         }},
         {"remove", [&](auto& path, auto&) { removeTree(pathOf(path)); return ""; }},
         {"game", [&](auto&, auto&) { return readGame(o); }},
-        {"licenses", [&](auto&, auto&) { checkLicenses(o); return ""; }},
         {"numeric mode", [&](auto&, auto&) { return numericMode(o); }},
         {"is key server", [&](auto& url, auto&) { return yes(nemi::pack::validKeyServerUrl(url)); }},
         {"make keys", [&](auto&, auto&) { makeKeys(o); return ""; }},

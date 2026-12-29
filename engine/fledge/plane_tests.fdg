@@ -1,0 +1,287 @@
+// Boxes, balls and rays, one at a time: behind a plane, in the sides of a view, on a ray, in a polygon. A plane has its normal in x, y, z and faces to
+// what is inside. For many boxes at once: box_tests.fdg; for boxes that are turned: turned_boxes.fdg.
+//
+// GPU-TWIN: exempt. One question of the CPU at a time; the kernels are flat_query.fdg, ray_boxes.fdg and view_cull.fdg.
+// SIMD: exempt, the same.
+
+fn _pick(a: f32, low, high: f32) -> f32 = a>=0.0 ? high : low
+
+// The corner of a box that is farthest along the plane.
+fn far_corner(plane: vec4, low, high: vec3) -> vec3 {
+	return vec3(_pick(plane.x, low.x, high.x), _pick(plane.y, low.y, high.y), _pick(plane.z, low.z, high.z))
+}
+
+fn point_behind(plane: vec4, p: vec3, limit: f32) -> bool {
+	let d: f32 = plane.x*p.x+plane.y*p.y+plane.z*p.z+plane.w
+	return d<limit
+}
+
+fn box_behind(plane: vec4, low, high: vec3) -> bool = point_behind(plane, far_corner(plane, low, high), 0.0)
+
+// The same with room for rounding, for whoever must not lose a box.
+fn box_surely_behind(plane: vec4, low, high: vec3) -> bool {
+	let q = far_corner(plane, low, high)
+	let x: f32 = plane.x*q.x
+	let y: f32 = plane.y*q.y
+	let z: f32 = plane.z*q.z
+	let room: f32 = (abs(x)+abs(y)+abs(z)+abs(plane.w))*f32(2e-6)+f32(1e-6)
+	let d: f32 = x+y+z+plane.w
+	return d<-room
+}
+
+// `size` is the length of the normal.
+fn ball_behind(plane: vec4, middle: vec3, radius, size: f32) -> bool {
+	let limit: f32 = -radius*size
+	return point_behind(plane, middle, limit)
+}
+
+// ---- The four sides of a view ----
+
+struct ViewSides {
+	planes: [vec4]
+	lengths: [f32] // of their normals
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// Left, right, bottom and top from the matrix to clip space. `unit`: normals get length 1, a plane that is none sees everything.
+fn sides(m: mat4, unit: bool) -> ViewSides {
+	let v = ViewSides { planes: [], lengths: [] }
+	for i in 0..4 {
+		let sign: f32 = i%2==1 ? -1.0 : 1.0
+		var p: vec4 = i<2 ? vec4(m[0].x, m[1].x, m[2].x, m[3].x) : vec4(m[0].y, m[1].y, m[2].y, m[3].y)
+		p = vec4(m[0].w+sign*p.x, m[1].w+sign*p.y, m[2].w+sign*p.z, m[3].w+sign*p.w)
+		let size: f32 = sqrt(p.x*p.x+p.y*p.y+p.z*p.z)
+		if !unit {
+			push(v.lengths, _finite(size) ? size : 0.0)
+		} else if _finite(size)&&size>f32(1e-12) {
+			p = vec4(p.x/size, p.y/size, p.z/size, p.w/size)
+			push(v.lengths, 1.0)
+		} else {
+			p = vec4(0.0)
+			push(v.lengths, 0.0)
+		}
+		push(v.planes, p)
+	}
+	return v
+}
+
+fn sees_box(v: ViewSides, low, high: vec3) -> bool {
+	for p in v.planes {
+		if box_behind(p, low, high) { return false }
+	}
+	return true
+}
+
+fn sees_ball(v: ViewSides, middle: vec3, radius: f32) -> bool {
+	if !_finite(radius)||radius<0.0 { return false }
+	for i in 0..4 {
+		if ball_behind(v.planes[i], middle, radius, v.lengths[i]) { return false }
+	}
+	return true
+}
+
+// ---- Rays ----
+
+value struct RaySpan {
+	near, far: f32
+	hit: bool
+}
+
+// As max and min, but a number that is none changes nothing.
+fn _more(a, b: f32) -> f32 = a<b ? b : a
+fn _less(a, b: f32) -> f32 = b<a ? b : a
+
+// Whether a ray meets a box before `most`. An axis along which it moves less than `flat` only asks whether it starts between the sides.
+fn ray_meets(low, high, from, way: vec3, most, flat: f32) -> bool {
+	var near: f32 = 0.0
+	var far = most
+	for k in 0..3 {
+		if abs(way[k])<flat {
+			if from[k]<low[k]||from[k]>high[k] { return false }
+			continue
+		}
+		var a: f32 = (low[k]-from[k])/way[k]
+		var b: f32 = (high[k]-from[k])/way[k]
+		if a>b {
+			let c = a
+			a = b
+			b = c
+		}
+		near = _more(near, a)
+		far = _less(far, b)
+		if near>far { return false }
+	}
+	return true
+}
+
+fn _over(x, least: f32) -> f32 = f32(1.0)/(abs(x)>least ? x : least)
+
+// 1/way for `ray_near`; an axis that goes less than `least` forward counts as `least`.
+fn inverse(way: vec3, least: f32) -> vec3 {
+	return vec3(_over(way.x, least), _over(way.y, least), _over(way.z, least))
+}
+
+// Where a ray enters a box, its far side `grow` times as far away so that rounding does not lose it. `far` is where that would be.
+fn ray_near(low, high, from, inverse: vec3, most, grow: f32) -> RaySpan {
+	var near: f32 = 0.0
+	var far = most
+	for k in 0..3 {
+		var a: f32 = (low[k]-from[k])*inverse[k]
+		var b: f32 = (high[k]-from[k])*inverse[k]
+		if a>b {
+			let c = a
+			a = b
+			b = c
+		}
+		near = _more(near, a)
+		far = _less(far, b*grow)
+	}
+	return RaySpan { near: near, far: far, hit: near<=far }
+}
+
+// The part of a ray in a box between `near` and `far`, for picking: no hit for a box that is upside down or anything without numbers.
+// `times`: multiply with 1/way instead of dividing by it, which rounds in another way.
+fn ray_span(low, high, from, way: vec3, near, far, flat: f32, times: bool) -> RaySpan {
+	let miss = RaySpan { near: 0.0, far: 0.0, hit: false }
+	var start = near
+	var end = far
+	for k in 0..3 {
+		let l = low[k]
+		let h = high[k]
+		let p = from[k]
+		let d = way[k]
+		if !_finite(l)||!_finite(h)||l>h||!_finite(p)||!_finite(d) { return miss }
+		if abs(d)<flat {
+			if p<l||p>h { return miss }
+			continue
+		}
+		let one: f32 = 1.0/d
+		let a: f32 = times ? (l-p)*one : (l-p)/d
+		let b: f32 = times ? (h-p)*one : (h-p)/d
+		start = _more(start, _less(a, b))
+		end = _less(end, _more(a, b))
+		if start>end { return miss }
+	}
+	return RaySpan { near: start, far: end, hit: true }
+}
+
+// ---- Polygons ----
+
+// Whether a point is inside of a polygon, which may cross itself: a line from it crosses the sides an odd number of times.
+fn even_odd(corners: [vec2], x, y: f64) -> bool {
+	if len(corners)<3 { return false }
+	var inside = false
+	var p = corners[len(corners)-1]
+	for a in corners {
+		if (f64(a.y)>y)!=(f64(p.y)>y) {
+			let wide: f32 = p.x-a.x
+			let tall: f32 = p.y-a.y
+			if x<f64(wide)*(y-f64(a.y))/f64(tall)+f64(a.x) { inside = !inside }
+		}
+		p = a
+	}
+	return inside
+}
+
+// ---- Tests: the sums are those of the C++ that was in engine/spatial, over the same questions ----
+
+fn _next(s: [u64]) -> long {
+	s[0] ^= s[0]<<13
+	s[0] ^= s[0]>>7
+	s[0] ^= s[0]<<17
+	return long(s[0]>>1)
+}
+
+fn _some(s: [u64], n: long) -> f32 = f32(_next(s)%(2*n+1)-n)
+
+fn _place(s: [u64], n: long, scale: f32) -> vec3 {
+	let x = _some(s, n)
+	let y = _some(s, n)
+	let z = _some(s, n)
+	return vec3(x*scale, y*scale, z*scale)
+}
+
+fn _add(h: [u64], v: long) { h[0] = (h[0]^u64(v))*1099511628211 }
+fn _yes(h: [u64], v: bool) { _add(h, v ? 1 : 0) }
+
+test "planes" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	for i in 0..60000 {
+		let n = _place(s, 1000, 0.37)
+		let low = _place(s, 1000, 0.13)
+		let high = low+abs(_place(s, 1000, i%2==0 ? 0.0 : 0.031))
+		// often right at the plane
+		let q = far_corner(vec4(n, 0.0), low, high)
+		let d: f32 = n.x*q.x+n.y*q.y+n.z*q.z
+		let w: f32 = i%3==0 ? _some(s, 100000) : -d
+		let p = vec4(n, w)
+		_yes(h, box_behind(p, low, high))
+		_yes(h, box_surely_behind(p, low, high))
+		_yes(h, ball_behind(p, low, _some(s, 50)*0.1, 1.7))
+	}
+	assert h[0]==9744362234258882372
+}
+
+test "sides of a view" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	for i in 0..4000 {
+		let c: [vec4] = []
+		for _ in 0..4 {
+			let v = _place(s, 1000, 0.01)
+			push(c, i%100==0 ? vec4(0.0) : vec4(v, f32(_some(s, 1000)*f32(0.02))))
+		}
+		let v = sides(mat4(c[0], c[1], c[2], c[3]), i%2==0)
+		for _ in 0..20 {
+			let low = _place(s, 1000, 0.01)
+			_yes(h, sees_box(v, low, low+abs(_place(s, 100, 0.07))))
+			_yes(h, sees_ball(v, low, _some(s, 100)*0.05))
+		}
+	}
+	assert h[0]==14961131215606327507
+}
+
+test "rays" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	for i in 0..60000 {
+		let low = _place(s, 100, 0.1)
+		let high = low+abs(_place(s, 100, 0.07))
+		var from = _place(s, 200, 0.1)
+		var way = _place(s, i%4==0 ? 1 : 100, 0.03)
+		if i%10==0 { from = low }
+		if i%500==0 { way = vec3(0.0/0.0, way.y, way.z) }
+		_yes(h, ray_meets(low, high, from, way, 9.0, f32(1e-6)))
+		let r = ray_near(low, high, from, inverse(way, f32(1e-6)), 9.0, f32(1.00001))
+		_yes(h, r.hit)
+		if r.hit { _add(h, long(r.near*65536.0)) }
+		for times in [false, true] {
+			let g = ray_span(low, high, from, way, 0.5, 20.0, f32(1e-8), times)
+			_yes(h, g.hit)
+			_add(h, long(g.near*65536.0))
+			_add(h, long(g.far*65536.0))
+		}
+	}
+	assert h[0]==14312965744161237103
+}
+
+test "polygons" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	for i in 0..3000 {
+		let c: [vec2] = []
+		for _ in 0..i%9 {
+			let x = _some(s, 40)
+			let y = _some(s, 40)
+			push(c, vec2(x*0.3, y*0.3))
+		}
+		for _ in 0..30 {
+			let x = f64(_some(s, 40)*f32(0.3))
+			let y = f64(_some(s, 40)*f32(0.3))
+			_yes(h, even_odd(c, x, y))
+		}
+	}
+	assert h[0]==6862096798008633292
+}

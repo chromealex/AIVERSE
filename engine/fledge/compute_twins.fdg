@@ -265,7 +265,7 @@ fn twin(i: int) -> TwinInfo {
 		229 => _row("playtest.softlock_map", "playtest", "engine/game/SoftlockMap.cpp", "", TwinCheck.Exempt)
 		230 => _row("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", TwinCheck.Exempt)
 		231 => _row("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", TwinCheck.Exempt)
-		232 => _row("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.cpp", "", TwinCheck.Exempt)
+		232 => _row("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.h", "", TwinCheck.Exempt)
 		233 => _row("ui.patch_layout", "ui", "engine/ui/UiPatch.h", "", TwinCheck.Exempt)
 		234 => _row("ui.text_fit", "ui", "engine/ui/UiTextFit.cpp", "", TwinCheck.Exempt)
 		235 => _row("ui.touch_scroll", "ui", "engine/ui/UiTouchScroll.h", "", TwinCheck.Exempt)
