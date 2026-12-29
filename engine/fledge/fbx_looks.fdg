@@ -1,0 +1,707 @@
+// The materials and textures of FBX files. What a property means depends on the shader that the material was made for.
+use fbx_file
+use fbx_objects
+use fbx_scene
+use fbx_space
+use math
+
+// The maps of a material
+const COLOUR = 0
+const FACTOR = 1
+const ROUGH = 2
+const METAL = 3
+const BUMPS = 4
+const GLOW_FACTOR = 5
+const GLOW = 6
+const OCCLUSION = 7
+const OPACITY = 8
+const CLEAR_FACTOR = 9
+const CLEAR = 10
+
+const _MAPS = 11
+
+struct Value {
+	known: bool
+	x: f64
+	y: f64
+	z: f64
+	texture: int // its object, or -1
+}
+
+struct Look {
+	object: int
+	name: str
+	maps: [Value]
+	both_sides: bool
+	unlit: bool
+}
+
+enum Source { file, layers, shader }
+
+struct Texture {
+	object: int
+	source: Source
+	files: [int] // the textures with files that this one uses
+	path: str
+	relative: str
+	absolute: str
+	content: str
+	repeats: bool
+	moved: bool // the matrix does something
+	move: fbx_space.Matrix // from the coordinates of the mesh to those of the texture
+}
+
+struct Looks {
+	all: [Look]
+	textures: [Texture]
+	place: {int: int} // of the textures, by object
+}
+
+// Rules: which property gives which map
+
+const _WIDE = 1 // one number stands for three
+const _SHINE = 2 // shininess, which is the opposite of rough
+const _TIMES = 3
+
+struct _Rule {
+	map: int
+	how: int
+	name: str
+}
+
+fn _r(map: int, name: str) -> _Rule = _Rule { map: map, how: 0, name: name }
+
+fn _q(map: int, how: int, name: str) -> _Rule = _Rule { map: map, how: how, name: name }
+
+enum _Shader { unknown, lambert, phong, osl, arnold, max, max_metal, max_gloss, gltf, open, graph }
+
+fn _old_rules() -> [_Rule] {
+	return [_r(CLEAR, "Transparent"), _r(CLEAR, "TransparentColor"), _r(CLEAR_FACTOR, "TransparentFactor"), _r(CLEAR_FACTOR, "TransparencyFactor")]
+}
+
+fn _lambert() -> [_Rule] {
+	return [_r(COLOUR, "Diffuse"), _r(COLOUR, "DiffuseColor"), _r(FACTOR, "DiffuseFactor"), _r(GLOW, "Emissive"), _r(GLOW, "EmissiveColor"), _r(GLOW_FACTOR, "EmissiveFactor"), _r(BUMPS, "NormalMap")]
+}
+
+fn _both(a, b: [_Rule]) -> [_Rule] {
+	for r in b { push(a, r) }
+	return a
+}
+
+fn _phong() -> [_Rule] {
+	return _both(_lambert(), [_q(ROUGH, _SHINE, "Shininess"), _q(ROUGH, _SHINE, "ShininessExponent")])
+}
+
+fn _osl() -> [_Rule] {
+	return [_r(FACTOR, "base"), _r(COLOUR, "base_color"), _r(ROUGH, "specular_roughness"), _r(METAL, "metalness"), _r(GLOW_FACTOR, "emission"), _r(GLOW, "emission_color"),
+		_q(OPACITY, _WIDE, "opacity"), _r(BUMPS, "NormalMap"), _r(BUMPS, "normalCamera")]
+}
+
+fn _arnold() -> [_Rule] {
+	return [_r(FACTOR, "base"), _r(COLOUR, "baseColor"), _r(ROUGH, "specularRoughness"), _r(METAL, "metalness"), _r(GLOW_FACTOR, "emission"), _r(GLOW, "emissionColor"),
+		_q(OPACITY, _WIDE, "opacity"), _r(BUMPS, "NormalMap"), _r(BUMPS, "normalCamera")]
+}
+
+fn _max() -> [_Rule] {
+	return [_r(FACTOR, "base_weight"), _r(COLOUR, "base_color"), _r(ROUGH, "roughness"), _r(METAL, "metalness"), _r(GLOW_FACTOR, "emission"), _r(GLOW, "emit_color"),
+		_q(OPACITY, _WIDE, "cutout"), _r(BUMPS, "bump"), _r(BUMPS, "bump_map_amt")]
+}
+
+fn _gltf() -> [_Rule] {
+	return [_r(COLOUR, "main|baseColor"), _r(ROUGH, "main|roughness"), _r(METAL, "main|metalness"), _r(BUMPS, "main|normal"), _r(OCCLUSION, "main|ambientOcclusion"),
+		_r(GLOW, "main|emission"), _r(GLOW, "main|emissionColor"), _q(OPACITY, _WIDE, "main|Alpha")]
+}
+
+fn _open() -> [_Rule] {
+	return [_r(FACTOR, "base_weight"), _r(COLOUR, "base_color"), _r(ROUGH, "specular_roughness"), _r(METAL, "base_metalness"), _r(GLOW_FACTOR, "emission_weight"),
+		_q(GLOW_FACTOR, _TIMES, "emission_luminance"), _r(GLOW, "emission_color"), _r(BUMPS, "bump"), _r(BUMPS, "bump_map_amt"), _q(OPACITY, _WIDE, "geometry_opacity")]
+}
+
+fn _max_common() -> [_Rule] {
+	return [_r(COLOUR, "base_color"), _r(COLOUR, "baseColor"), _r(OCCLUSION, "ao"), _r(BUMPS, "norm"), _r(GLOW, "emit_color"), _q(OPACITY, _WIDE, "opacity")]
+}
+
+fn _graph() -> [_Rule] {
+	return [_r(COLOUR, "color"), _r(COLOUR, "base_color"), _r(ROUGH, "roughness"), _r(METAL, "metallic"), _r(BUMPS, "normal"), _r(GLOW_FACTOR, "emissive_intensity"),
+		_r(GLOW, "emissive"), _r(OCCLUSION, "ao")]
+}
+
+fn _rules(s: _Shader) -> [_Rule] {
+	return match s {
+		_Shader.lambert => _lambert()
+		_Shader.osl => _osl()
+		_Shader.arnold => _arnold()
+		_Shader.max => _max()
+		_Shader.gltf => _gltf()
+		_Shader.open => _open()
+		_Shader.graph => _graph()
+		_Shader.max_metal => _both(_max_common(), [_r(ROUGH, "roughness"), _r(ROUGH, "Roughness_Map"), _r(METAL, "metalness")])
+		_Shader.max_gloss => _both(_max_common(), [_r(ROUGH, "glossiness")])
+		_ => _phong()
+	}
+}
+
+// What stands before the names of the properties of materials from 3ds Max.
+fn _before(s: _Shader) -> str {
+	return match s {
+		_Shader.max|_Shader.open => "3dsMax|Parameters|"
+		_Shader.gltf => "3dsMax|"
+		_Shader.max_metal|_Shader.max_gloss => "3dsMax|main|"
+		_ => ""
+	}
+}
+
+fn _after(s: _Shader) -> str {
+	return match s {
+		_Shader.max|_Shader.open|_Shader.max_metal|_Shader.max_gloss|_Shader.graph => "_map"
+		_Shader.gltf => "Map"
+		_ => ""
+	}
+}
+
+struct _Bind {
+	of_shader: str
+	of_material: str
+}
+
+struct _Work {
+	object: fbx_objects.Object
+	textures: [_Used] // by property
+	tables: [[_Bind]]
+	maps: [Value]
+}
+
+struct _Used {
+	prop: str
+	texture: int
+}
+
+fn _names(w: _Work, name: str) -> [str] {
+	for t in w.tables {
+		let found = filter(t, b => b.of_shader==name)
+		if len(found)>0 { return map(found, b => b.of_material) }
+	}
+	return [name]
+}
+
+fn _given(o: fbx_objects.Object, name: str) -> fbx_objects.Prop? {
+	if let p = fbx_objects.look(o, name) { if p.kind!=_REFERENCE { return p } }
+	return none
+}
+
+const _REFERENCE = 9
+const _COMPOUND = 7
+
+fn _fetch(w: _Work, rules: [_Rule], before, after: str, values: bool) {
+	for r in rules {
+		let m = w.maps[r.map]
+		for name in _names(w, before+r.name+after) {
+			if values { if let p = _given(w.object, name) { _set(m, r.how, p) } }
+			for u in w.textures {
+				if u.prop==name {
+					m.texture = u.texture
+					break
+				}
+			}
+		}
+	}
+}
+
+fn _set(m: Value, how: int, p: fbx_objects.Prop) {
+	m.known = true
+	if how==_TIMES {
+		m.x = m.x*p.x
+		return
+	}
+	m.x = p.x
+	m.y = p.y
+	m.z = p.z
+	if how==_SHINE {
+		if m.x>=0.0 { m.x = 1.0-math.sqrt(m.x)*0.1 }
+		if !(m.x>=0.0) { m.x = 0.0 }
+	} else if how==_WIDE&&p.wide==1 {
+		m.y = m.x
+		m.z = m.x
+	}
+}
+
+fn _is_on(w: _Work, name: str) -> bool {
+	var on = false
+	for n in _names(w, name) { if let p = _given(w.object, n) { on = p.whole!=0 } }
+	return on
+}
+
+fn _is_near_one(w: _Work, name: str) -> bool {
+	var on = false
+	for n in _names(w, name) { if let p = _given(w.object, n) { on = p.x>=0.5&&p.x<=1.5 } }
+	return on
+}
+
+fn _is_texture(kind: fbx_objects.Kind) -> bool {
+	return kind==fbx_objects.Kind.texture||kind==fbx_objects.Kind.layers
+}
+
+fn _number(o: fbx_objects.Object, name: str) -> long {
+	return fbx_objects.whole(o, name, 0)&4294967295
+}
+
+fn _shader_of(s: fbx_scene.Scene, o: fbx_objects.Object, shader: int) -> _Shader {
+	if shader>=0 {
+		return match _text(s.objects.all[shader], "RenderAPI") {
+			"ARNOLD_SHADER_ID" => _Shader.arnold
+			"OSL" => _Shader.osl
+			"SFX_PBS_SHADER" => _Shader.graph
+			_ => _Shader.unknown
+		}
+	}
+	var model = ""
+	// before version 6 the kind of a material is not looked at
+	if s.objects.version>=6000 { if let e = o.from { model = fbx_file.text(e, "ShadingModel")??"" } }
+	if model=="lambert"||model=="Lambert" { return _Shader.lambert }
+	if model=="phong"||model=="Phong" { return _Shader.phong }
+	let a = _number(o, "3dsMax|ClassIDa")
+	let b = _number(o, "3dsMax|ClassIDb")
+	if a==0x3d6b1cec&&b==0xdeadc001 { return _Shader.max }
+	if a==0xf1551e33&&b==0x37fb1337 { return _Shader.open }
+	if a==0x38420192&&b==0x45fe4e1b { return _Shader.gltf }
+	if a==0xd00f1e00&&b==0xbe77e500 { return _Shader.max_metal }
+	if a==0xd00f1e00&&b==0x01dbad33 { return _Shader.max_gloss }
+	return _Shader.unknown
+}
+
+fn _text(o: fbx_objects.Object, name: str) -> str {
+	if let p = fbx_objects.look(o, name) { return p.text }
+	return ""
+}
+
+fn _tables(s: fbx_scene.Scene, shader: int) -> [[_Bind]] {
+	let out: [[_Bind]] = []
+	if shader<0 { return out }
+	for i in fbx_scene.given(s, shader, fbx_objects.Kind.binding, false, false) {
+		let table: [_Bind] = []
+		if let e = s.objects.all[i].from {
+			for k in e.kids {
+				if k.name!="Entry"||!all(range(0, 4), i => fbx_file.is_text(k, i)) { continue }
+				let a = fbx_file.clean(k.values[0].text)
+				let b = fbx_file.clean(k.values[2].text)
+				if k.values[1].text=="FbxPropertyEntry"&&k.values[3].text=="FbxSemanticEntry" {
+					push(table, _Bind { of_shader: b, of_material: a })
+				} else if k.values[1].text=="FbxSemanticEntry"&&k.values[3].text=="FbxPropertyEntry" {
+					push(table, _Bind { of_shader: a, of_material: b })
+				}
+			}
+		}
+		push(out, table)
+	}
+	return out
+}
+
+fn _look(s: fbx_scene.Scene, object: int, used: [_Used]) -> Look {
+	let o = s.objects.all[object]
+	let shaders = fbx_scene.linked_to(s, object, fbx_objects.Kind.shader)
+	let shader = len(shaders)>0 ? shaders[0] : -1
+	let kind = _shader_of(s, o, shader)
+	let w = _Work { object: o, textures: used, tables: [], maps: map(range(0, _MAPS), i => Value { known: false, x: 0.0, y: 0.0, z: 0.0, texture: -1 }) }
+	_fetch(w, _old_rules(), "", "", true)
+	w.tables = _tables(s, shader)
+	let rules = _rules(kind)
+	let before = shader<0 ? _before(kind) : ""
+	let after = _after(kind)
+	if after!="" { _fetch(w, rules, before+(kind==_Shader.graph ? "TEX_" : ""), after, false) }
+	_fetch(w, rules, before, "", true)
+	// what is given as gloss is no roughness
+	let gloss = kind==_Shader.max&&_is_on(w, before+"roughness_inv")||(kind==_Shader.max_metal||kind==_Shader.max_gloss)&&_is_near_one(w, before+"useGlossiness")
+	if gloss { w.maps[ROUGH] = Value { known: false, x: 0.0, y: 0.0, z: 0.0, texture: -1 } }
+	return Look { object: object, name: o.name, maps: w.maps, both_sides: kind==_Shader.gltf&&_is_on(w, before+"main|DoubleSided"), unlit: kind==_Shader.gltf&&_is_on(w, before+"extension|unlit") }
+}
+
+// Textures
+
+struct _Input {
+	name: str
+	prop: str
+	other: str // the property that has its texture instead
+	texture: int
+}
+
+struct _Program {
+	picks: bool // passes on one output of another texture
+	inputs: [_Input]
+	main: int
+	output: long
+}
+
+struct _Making {
+	scene: fbx_scene.Scene
+	textures: [Texture]
+	place: {int: int}
+	layers: [[int]]
+	programs: {int: _Program} // by the place of the texture
+}
+
+fn _is_break(c: int) -> bool = c==47||c==92
+
+fn _segment(s: str, from: int, size: int) -> int {
+	for i in from..size { if _is_break(int(s[i])) { return i } }
+	return size
+}
+
+// The way from the folder of one file to another.
+fn _relative(from, to: str) -> str {
+	var size = len(from)
+	if size==0||len(to)==0||from[0]!=to[0] { return "" }
+	while size>0&&!_is_break(int(from[size-1])) { size-- }
+	if size==0 { return "" }
+	let mark = from[(size-1)..size]
+	var a = 0
+	var b = 0
+	while a<size&&b<len(to) {
+		let x = _segment(from, a, size)
+		let y = _segment(to, b, len(to))
+		if x!=y||from[a..x]!=to[b..y] { break }
+		a = x+1
+		b = y+1
+	}
+	var out = ""
+	while a<size {
+		out += ".."+mark
+		a = _segment(from, a, size)+1
+	}
+	while b<len(to) {
+		let y = _segment(to, b, len(to))
+		out += to[b..y]
+		if y<len(to) { out += mark }
+		b = y+1
+	}
+	return out
+}
+
+fn _file(e: fbx_file.Element, a, b: str) -> str {
+	return fbx_file.text(e, b)??(fbx_file.text(e, a)??"")
+}
+
+fn _paths(t: Texture, url: str) {
+	if t.relative=="" { t.relative = _relative(url, t.absolute) }
+	var from = 0
+	while from<len(t.relative)&&_is_break(int(t.relative[from])) { from++ }
+	t.path = replace(t.relative[from..len(t.relative)], "\\", "/")
+}
+
+fn _linked_texture(s: fbx_scene.Scene, object: int, prop: str) -> int {
+	for i in s.into[object] {
+		let l = s.links[i]
+		if l.to_prop==prop&&l.from_prop==""&&_is_texture(s.objects.all[l.from].kind) { return l.from }
+	}
+	return -1
+}
+
+fn _prefix(o: fbx_objects.Object, names: [str], shader: str) -> str {
+	let ends = shader!="" ? [" Parameters/Connections", shader, "3dsMax|parameters"] : [" Parameters/Connections", "3dsMax|parameters"]
+	for end in ends { for n in names { if o.props[n].kind==_COMPOUND&&ends_with(n, end) { return ends_with(n, "|") ? n : n+"|" } } }
+	for end in ends {
+		for n in names {
+			var size = len(n)
+			while size>0&&n[size-1]!='|' { size-- }
+			if size>1&&ends_with(n[0..(size-1)], end) { return n[0..(size-1)]+(n[size-2]=='|' ? "" : "|") }
+		}
+	}
+	return ""
+}
+
+fn _input(p: _Program, name: str) -> _Input? {
+	for i in p.inputs { if i.name==name { return i } }
+	return none
+}
+
+fn _cut(name, end: str) -> str? {
+	if ends_with(name, end) { return name[0..(len(name)-len(end))] }
+	return none
+}
+
+fn _add_input(p: _Program, name, prop: str) {
+	if let base = _cut(name, ends_with(name, "_map") ? "_map" : ".shader") {
+		if let i = _input(p, base) {
+			i.other = prop
+			return
+		}
+	} else if let base = _cut(name, ends_with(name, "Enabled") ? "Enabled" : ".connected") {
+		if _input(p, base)!=none { return }
+	}
+	push(p.inputs, _Input { name: name, prop: prop, other: "", texture: -1 })
+}
+
+// Textures that are programs of 3ds Max or Maya, some of which only read a picture.
+fn _program(m: _Making, t: Texture, video: int) {
+	let s = m.scene
+	let o = s.objects.all[t.object]
+	let a = _number(o, "3dsMax|ClassIDa")
+	let b = _number(o, "3dsMax|ClassIDb")
+	let kind = _text(o, "3dsMax|MaxTexture")
+	let picks = kind=="MULTIOUTPUT_TO_OSLMap"||a==0x896ef2fc&&b==0x44bd743f
+	let runs = kind=="OSLMap"||a==0x7f9a7b9d&&b==0x6fcdf00d
+	if !picks&&!runs&&!(t.source==Source.file&&t.relative==""&&t.absolute==""&&video<0) { return }
+	var shader = _text(o, "3dsMax|params|OSLShaderName")
+	let names = keys(o.props)
+	sort(names)
+	let prefix = _prefix(o, names, shader)
+	if shader=="" {
+		if let rest = _cut(prefix, " Parameters/Connections|") {
+			var from = len(rest)
+			while from>0&&rest[from-1]!='|' { from-- }
+			shader = rest[from..len(rest)]
+		}
+	}
+	if shader=="" { shader = kind }
+	if prefix=="" { return }
+	let p = _Program { picks: picks, inputs: [], main: -1, output: 0 }
+	for n in names { if starts_with(n, prefix) { _add_input(p, n[len(prefix)..len(n)], n) } }
+	t.source = Source.shader
+	var file = ""
+	if a==0x7e73161f&&b==0xad53b12a||shader=="ai_image" {
+		file = "filename"
+	} else if shader=="OSLBitmap"||shader=="OSLBitmap2"||shader=="OSLBitmap3"||shader=="UberBitmap"||shader=="UberBitmap2" {
+		file = "Filename"
+	}
+	if file!="" {
+		if let i = _input(p, file) {
+			t.absolute = _text(o, i.prop)
+			t.source = Source.file
+		}
+	}
+	for i in p.inputs {
+		i.texture = _linked_texture(s, t.object, i.prop)
+		if i.other!="" {
+			let other = _linked_texture(s, t.object, i.other)
+			if other>=0 { i.texture = other }
+		}
+	}
+	if picks {
+		if let i = _input(p, "outputChannelIndex") { p.output = fbx_objects.whole(o, i.prop, 0) }
+		if let i = _input(p, "sourceMap") { p.main = i.texture }
+	}
+	m.programs[m.place[t.object]] = p
+}
+
+fn _program_of(m: _Making, object: int) -> _Program? {
+	let at = m.place[object]
+	if has(m.programs, at) { return m.programs[at] }
+	return none
+}
+
+// Textures that only pass on another one stand for that one.
+fn _pass_on(m: _Making) {
+	var n = len(m.programs)
+	while n>0 {
+		n = n/2
+		for t in m.textures {
+			if let p = _program_of(m, t.object) {
+				if p.main<0||p.output!=0 { continue }
+				if let q = _program_of(m, p.main) {
+					if q.main>=0 {
+						p.main = q.main
+						p.output = q.output
+					}
+				}
+			}
+		}
+	}
+	for t in m.textures {
+		if let p = _program_of(m, t.object) { if p.main>=0&&p.output==0 { if let q = _program_of(m, p.main) { if q.main>=0 { p.main = -1 } } } }
+	}
+	for t in m.textures {
+		if let p = _program_of(m, t.object) {
+			for i in p.inputs { if i.texture>=0 { if let q = _program_of(m, i.texture) { if q.main>=0 { i.texture = q.main } } } }
+		}
+	}
+}
+
+fn _needs(m: _Making, at: int) -> [int] {
+	let out = m.layers[at][0..len(m.layers[at])]
+	if has(m.programs, at) { for i in m.programs[at].inputs { if i.texture>=0 { push(out, m.place[i.texture]) } } }
+	return out
+}
+
+// Which files each texture uses. In a circle only what was found until then counts.
+fn _find_files(m: _Making) {
+	let state = array(len(m.textures), 0)
+	let stack = range(0, len(m.textures))
+	while len(stack)>0 {
+		let at = pop(stack)
+		let t = m.textures[at]
+		if state[at]==2 { continue }
+		if state[at]==1 {
+			state[at] = 2
+			let files: [int] = []
+			let parts = t.source==Source.file ? [at] : []
+			for k in _needs(m, at) { if len(m.textures[k].files)>0&&!contains(parts, k) { push(parts, k) } }
+			for k in parts { for f in m.textures[k].files { if !contains(files, f) { push(files, f) } } }
+			t.files = files
+			continue
+		}
+		if t.source==Source.file {
+			t.files = [t.object]
+			if !has(m.programs, at) {
+				state[at] = 2
+				continue
+			}
+		}
+		state[at] = 1
+		push(stack, at)
+		for k in _needs(m, at) { push(stack, k) }
+	}
+}
+
+fn _move(t: Texture, o: fbx_objects.Object) {
+	let m = fbx_space.still()
+	let size_pivot = fbx_scene.vector(o, "TextureScalingPivot", 0.0)
+	let turn_pivot = fbx_scene.vector(o, "TextureRotationPivot", 0.0)
+	fbx_space.shift(m, size_pivot*-1.0)
+	fbx_space.grow(m, fbx_scene.vector(o, "Scaling", 1.0))
+	fbx_space.shift(m, size_pivot)
+	fbx_space.shift(m, turn_pivot*-1.0)
+	fbx_space.turn_by(m, fbx_scene.vector(o, "Rotation", 0.0), 0)
+	fbx_space.shift(m, turn_pivot)
+	fbx_space.shift(m, fbx_scene.vector(o, "Translation", 0.0))
+	if fbx_objects.whole(o, "UVSwap", 0)!=0 {
+		fbx_space.grow(m, fbx_space.vec(-1.0, 0.0, 0.0))
+		fbx_space.turn_by(m, fbx_space.vec(0.0, 0.0, -90.0), 0)
+	}
+	t.moved = !fbx_space.is_nowhere(m)
+	if t.moved { t.move = fbx_space.inverse(fbx_space.of_move(m)) }
+	t.repeats = fbx_objects.choice(o, "WrapModeU", 0, 1)==0||fbx_objects.choice(o, "WrapModeV", 0, 1)==0
+}
+
+struct _Video {
+	path: str
+	content: str
+}
+
+fn _content(e: fbx_file.Element) -> str {
+	if let l = fbx_file.list(e, "Content", fbx_file.FILES) { return join(l.texts, "") }
+	return ""
+}
+
+// The bytes of pictures in the file. Several can say that they are the same file.
+fn _videos(s: fbx_scene.Scene) -> {int: _Video} {
+	let out: {int: _Video} = {}
+	let known: {str: str} = {}
+	for i in fbx_scene.objects_of(s, fbx_objects.Kind.video) {
+		let v = _Video { path: "", content: "" }
+		if let e = s.objects.all[i].from {
+			v.path = _file(e, "FileName", "Filename")
+			v.content = _content(e)
+		}
+		if v.path!=""&&v.content!=""&&!has(known, v.path) { known[v.path] = v.content }
+		out[i] = v
+	}
+	for i in keys(out) { if out[i].content=="" { out[i].content = get(known, out[i].path, "") } }
+	return out
+}
+
+fn _textures(s: fbx_scene.Scene) -> _Making {
+	let m = _Making { scene: s, textures: [], place: {}, layers: [], programs: {} }
+	for o in s.objects.all {
+		if !_is_texture(o.kind) { continue }
+		let t = Texture { object: o.index, source: o.kind==fbx_objects.Kind.layers ? Source.layers : Source.file, files: [], path: "", relative: "", absolute: "", content: "",
+			repeats: true, moved: false, move: fbx_space.one() }
+		if t.source==Source.file {
+			if let e = o.from {
+				t.absolute = _file(e, "FileName", "Filename")
+				t.relative = _file(e, "RelativeFileName", "RelativeFilename")
+			}
+		}
+		m.place[o.index] = len(m.textures)
+		push(m.textures, t)
+	}
+	let videos = _videos(s)
+	for t in m.textures {
+		let mine = fbx_scene.given(s, t.object, fbx_objects.Kind.video, false, false)
+		let video = len(mine)>0 ? mine[0] : -1
+		if video>=0 { t.content = videos[video].content }
+		_program(m, t, video)
+		_paths(t, s.objects.url)
+		_move(t, s.objects.all[t.object])
+		let layers: [int] = []
+		if t.source==Source.layers {
+			for i in s.into[t.object] {
+				let l = s.links[i]
+				if l.to_prop!=""||l.from_prop!="" { break }
+				if _is_texture(s.objects.all[l.from].kind) { push(layers, m.place[l.from]) }
+			}
+		}
+		push(m.layers, layers)
+	}
+	return m
+}
+
+// Before version 7 meshes say which texture each face has.
+
+struct _Patch {
+	material: int
+	texture: int
+	prop: str
+}
+
+fn _patches(m: fbx_scene.Scene, mesh: int, materials: int, textures: int) -> [_Patch] {
+	let out: [_Patch] = []
+	if let shape = m.objects.all[mesh].mesh {
+		for p in shape.pictures {
+			if p.same {
+				let k = len(p.faces)>0 ? p.faces[0] : 0
+				if k>=0&&k<textures { for i in 0..materials { push(out, _Patch { material: i, texture: k, prop: p.prop }) } }
+				continue
+			}
+			for f in 0..min(len(p.faces), len(shape.materials)) {
+				let k = p.faces[f]
+				if k<0||k>=textures { continue }
+				let i = shape.materials[f]
+				let found = _Patch { material: i>=0&&i<materials ? i : 0, texture: k, prop: p.prop }
+				if len(out)>0 {
+					let last = out[len(out)-1]
+					if last.material==found.material&&last.texture==k&&last.prop==p.prop { continue }
+				}
+				push(out, found)
+			}
+		}
+	}
+	sort_by(out, (a, b) => a.material!=b.material ? a.material<b.material : a.texture!=b.texture ? a.texture<b.texture : a.prop<b.prop)
+	return out
+}
+
+fn _patch(s: fbx_scene.Scene, used: {int: [_Used]}) {
+	for mesh in fbx_scene.objects_of(s, fbx_objects.Kind.mesh) {
+		if let m = s.objects.all[mesh].mesh { if len(m.pictures)==0 { continue } }
+		let materials = fbx_scene.materials_of(s, mesh)
+		if len(materials)==0 { continue }
+		let textures = fbx_scene.textures_of(s, mesh)
+		let found: [[_Used]] = map(materials, i => [])
+		for p in _patches(s, mesh, len(materials), len(textures)) {
+			let u = _Used { prop: p.prop, texture: textures[p.texture] }
+			let list = found[p.material]
+			if len(list)==0||list[len(list)-1].prop!=u.prop||list[len(list)-1].texture!=u.texture { push(list, u) }
+		}
+		for i in 0..len(materials) { if len(found[i])>0&&len(used[materials[i]])==0 { used[materials[i]] = found[i] } }
+	}
+}
+
+fn read(s: fbx_scene.Scene) -> Looks {
+	let materials = fbx_scene.objects_of(s, fbx_objects.Kind.material)
+	let used: {int: [_Used]} = {}
+	for i in materials {
+		let list: [_Used] = []
+		for k in s.into[i] {
+			let l = s.links[k]
+			if l.from_prop==""&&_is_texture(s.objects.all[l.from].kind) { push(list, _Used { prop: l.to_prop, texture: l.from }) }
+		}
+		used[i] = list
+	}
+	_patch(s, used)
+	let m = _textures(s)
+	_pass_on(m)
+	for i in materials {
+		for u in used[i] { if let p = _program_of(m, u.texture) { if p.main>=0&&p.output==0 { u.texture = p.main } } }
+		sort_by(used[i], (a, b) => a.prop<b.prop)
+	}
+	_find_files(m)
+	return Looks { all: map(materials, i => _look(s, i, used[i])), textures: m.textures, place: m.place }
+}

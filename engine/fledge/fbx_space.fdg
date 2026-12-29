@@ -1,0 +1,293 @@
+// Places, turns and matrices with f64, as FBX files need them: angles are degrees around the axes in one of six orders.
+use math
+
+value struct Vec {
+	x, y, z: f64
+}
+
+value struct Quat {
+	x, y, z, w: f64
+}
+
+// The columns a, b, c and the place d.
+value struct Matrix {
+	ax, ay, az: f64
+	bx, by, bz: f64
+	cx, cy, cz: f64
+	dx, dy, dz: f64
+}
+
+struct Move {
+	at: Vec
+	turn: Quat
+	size: Vec
+}
+
+const TINY = 1.4916681462400413e-154
+
+fn +(a, b: Vec) -> Vec = Vec { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn -(a, b: Vec) -> Vec = Vec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn *(a: Vec, k: f64) -> Vec = Vec { x: a.x*k, y: a.y*k, z: a.z*k }
+
+fn vec(x, y, z: f64) -> Vec = Vec { x: x, y: y, z: z }
+
+fn dot(a, b: Vec) -> f64 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn cross(a, b: Vec) -> Vec = vec(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn times(a, b: Vec) -> Vec = vec(a.x*b.x, a.y*b.y, a.z*b.z)
+
+fn long(a: Vec) -> f64 = math.sqrt(dot(a, a))
+
+fn root(v: f64) -> f64 = math.sqrt(v)
+
+fn unit(a: Vec) -> Vec {
+	let l = long(a)
+	return l>TINY ? a*(1.0/l) : vec(0.0, 0.0, 0.0)
+}
+
+fn is(a: Vec, k: f64) -> bool = a.x==k&&a.y==k&&a.z==k
+
+fn at(list: [f64], i: int) -> Vec {
+	return vec(list[i*3], list[i*3+1], list[i*3+2])
+}
+
+fn put(list: [f64], i: int, v: Vec) {
+	list[i*3] = v.x
+	list[i*3+1] = v.y
+	list[i*3+2] = v.z
+}
+
+fn no_turn() -> Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+
+fn is_still(q: Quat) -> bool = q.x==0.0&&q.y==0.0&&q.z==0.0&&q.w==1.0
+
+fn *(a, b: Quat) -> Quat {
+	return Quat { x: a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y, y: a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x, z: a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w, w: a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z }
+}
+
+fn back(q: Quat) -> Quat = Quat { x: -q.x, y: -q.y, z: -q.z, w: q.w }
+
+fn alike(a, b: Quat) -> f64 = a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w
+
+fn turned(q: Quat, v: Vec) -> Vec {
+	let xy = q.x*v.y-q.y*v.x
+	let xz = q.x*v.z-q.z*v.x
+	let yz = q.y*v.z-q.z*v.y
+	return vec(2.0*(q.w*yz+q.y*xy+q.z*xz)+v.x, 2.0*(-q.x*xy-q.w*xz+q.z*yz)+v.y, 2.0*(-q.x*xz-q.y*yz+q.w*xy)+v.z)
+}
+
+// Part of the way from one turn to another, on the short side.
+fn between(a, to: Quat, t: f64) -> Quat {
+	var b = to
+	var cosine = alike(a, b)
+	if cosine<0.0 {
+		cosine = -cosine
+		b = Quat { x: -b.x, y: -b.y, z: -b.z, w: -b.w }
+	}
+	let angle = math.acos(min(max(cosine, 0.0), 1.0))
+	if angle<=1.175494351e-38 { return a }
+	let k = 1.0/math.sin(angle)
+	let u = math.sin((1.0-t)*angle)*k
+	let v = math.sin(t*angle)*k
+	let x = u*a.x+v*b.x
+	let y = u*a.y+v*b.y
+	let z = u*a.z+v*b.z
+	let w = u*a.w+v*b.w
+	let l = 1.0/math.sqrt(x*x+y*y+z*z+w*w)
+	return Quat { x: x*l, y: y*l, z: z*l, w: w*l }
+}
+
+// The orders of the angles: xyz, xzy, yzx, yxz, zxy, zyx; others turn nothing.
+
+fn of_angles(v: Vec, order: int) -> Quat {
+	if order<0||order>5 { return no_turn() }
+	let half = 3.14159265358979323846/180.0*0.5
+	let cx = math.cos(v.x*half)
+	let sx = math.sin(v.x*half)
+	let cy = math.cos(v.y*half)
+	let sy = math.sin(v.y*half)
+	let cz = math.cos(v.z*half)
+	let sz = math.sin(v.z*half)
+	let i = order==1||order>3 ? 1.0 : -1.0
+	let j = order==0||order==1||order==3 ? 1.0 : -1.0
+	let k = order==2||order==3||order==5 ? 1.0 : -1.0
+	return Quat { x: i*(cx*sy*sz)+cy*cz*sx, y: cx*cz*sy+j*(cy*sx*sz), z: cx*cy*sz+k*(cz*sx*sy), w: cx*cy*cz+i*j*k*(sx*sy*sz) }
+}
+
+fn angles(q: Quat, order: int) -> Vec {
+	if order<0||order>5 { return vec(0.0, 0.0, 0.0) }
+	let p = [q.x, q.y, q.z]
+	// the axes in their order
+	let i = order/2
+	let odd = order%2==1
+	let s = odd ? 1.0 : -1.0
+	let j = odd ? (i+2)%3 : (i+1)%3
+	let k = 3-i-j
+	let out = [0.0, 0.0, 0.0]
+	let t = 2.0*(q.w*p[j]+s*(p[i]*p[k]))
+	if abs(t)<0.999999999 {
+		out[j] = math.asin(t)
+		out[k] = math.atan2(2.0*(q.w*p[k]-s*(p[i]*p[j])), 2.0*(q.w*q.w+p[i]*p[i])-1.0)
+		out[i] = -math.atan2(-2.0*(q.w*p[i]-s*(p[j]*p[k])), 2.0*(q.w*q.w+p[k]*p[k])-1.0)
+	} else {
+		out[j] = t<0.0 ? -3.14159265358979323846*0.5 : 3.14159265358979323846*0.5
+		out[k] = math.atan2(s*2.0*t*(q.w*p[i]+s*(p[j]*p[k])), t*(2.0*q.w*p[j]-s*(2.0*p[i]*p[k])))
+	}
+	return at(out, 0)*(180.0/3.14159265358979323846)
+}
+
+fn one() -> Matrix = Matrix { ax: 1.0, ay: 0.0, az: 0.0, bx: 0.0, by: 1.0, bz: 0.0, cx: 0.0, cy: 0.0, cz: 1.0, dx: 0.0, dy: 0.0, dz: 0.0 }
+
+fn nothing() -> Matrix = Matrix { ax: 0.0, ay: 0.0, az: 0.0, bx: 0.0, by: 0.0, bz: 0.0, cx: 0.0, cy: 0.0, cz: 0.0, dx: 0.0, dy: 0.0, dz: 0.0 }
+
+fn is_nothing(m: Matrix) -> bool = m.ax==0.0&&m.ay==0.0&&m.az==0.0&&m.bx==0.0&&m.by==0.0&&m.bz==0.0&&m.cx==0.0&&m.cy==0.0&&m.cz==0.0&&m.dx==0.0&&m.dy==0.0&&m.dz==0.0
+
+fn direction(m: Matrix, v: Vec) -> Vec = vec(m.ax*v.x+m.bx*v.y+m.cx*v.z, m.ay*v.x+m.by*v.y+m.cy*v.z, m.az*v.x+m.bz*v.y+m.cz*v.z)
+
+fn point(m: Matrix, v: Vec) -> Vec = vec(m.ax*v.x+m.bx*v.y+m.cx*v.z+m.dx, m.ay*v.x+m.by*v.y+m.cy*v.z+m.dy, m.az*v.x+m.bz*v.y+m.cz*v.z+m.dz)
+
+fn of_columns(a, b, c, d: Vec) -> Matrix {
+	return Matrix { ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z, dx: d.x, dy: d.y, dz: d.z }
+}
+
+fn *(m, n: Matrix) -> Matrix {
+	return of_columns(direction(m, vec(n.ax, n.ay, n.az)), direction(m, vec(n.bx, n.by, n.bz)), direction(m, vec(n.cx, n.cy, n.cz)), point(m, vec(n.dx, n.dy, n.dz)))
+}
+
+fn volume(m: Matrix) -> f64 {
+	return -m.cx*m.by*m.az+m.bx*m.cy*m.az+m.cx*m.ay*m.bz-m.ax*m.cy*m.bz-m.bx*m.ay*m.cz+m.ax*m.by*m.cz
+}
+
+fn inverse(m: Matrix) -> Matrix {
+	let v = volume(m)
+	if abs(v)<=TINY { return nothing() }
+	let k = 1.0/v
+	return Matrix { ax: (-m.cy*m.bz+m.by*m.cz)*k, ay: (m.cy*m.az-m.ay*m.cz)*k, az: (-m.by*m.az+m.ay*m.bz)*k,
+		bx: (m.cx*m.bz-m.bx*m.cz)*k, by: (-m.cx*m.az+m.ax*m.cz)*k, bz: (m.bx*m.az-m.ax*m.bz)*k,
+		cx: (-m.cx*m.by+m.bx*m.cy)*k, cy: (m.cx*m.ay-m.ax*m.cy)*k, cz: (-m.bx*m.ay+m.ax*m.by)*k,
+		dx: (m.dx*m.cy*m.bz-m.cx*m.dy*m.bz-m.dx*m.by*m.cz+m.bx*m.dy*m.cz+m.cx*m.by*m.dz-m.bx*m.cy*m.dz)*k,
+		dy: (m.cx*m.dy*m.az-m.dx*m.cy*m.az+m.dx*m.ay*m.cz-m.ax*m.dy*m.cz-m.cx*m.ay*m.dz+m.ax*m.cy*m.dz)*k,
+		dz: (m.dx*m.by*m.az-m.bx*m.dy*m.az-m.dx*m.ay*m.bz+m.ax*m.dy*m.bz+m.bx*m.ay*m.dz-m.ax*m.by*m.dz)*k }
+}
+
+fn for_normals(m: Matrix) -> Matrix {
+	let s = volume(m)>=0.0 ? 1.0 : -1.0
+	return Matrix { ax: (-m.cy*m.bz+m.by*m.cz)*s, bx: (m.cy*m.az-m.ay*m.cz)*s, cx: (-m.by*m.az+m.ay*m.bz)*s,
+		ay: (m.cx*m.bz-m.bx*m.cz)*s, by: (-m.cx*m.az+m.ax*m.cz)*s, cy: (m.bx*m.az-m.ax*m.bz)*s,
+		az: (-m.cx*m.by+m.bx*m.cy)*s, bz: (m.cx*m.ay-m.ax*m.cy)*s, cz: (-m.bx*m.ay+m.ax*m.by)*s, dx: 0.0, dy: 0.0, dz: 0.0 }
+}
+
+fn of_move(t: Move) -> Matrix {
+	let q = t.turn
+	let sx = 2.0*t.size.x
+	let sy = 2.0*t.size.y
+	let sz = 2.0*t.size.z
+	let xx = q.x*q.x
+	let xy = q.x*q.y
+	let xz = q.x*q.z
+	let xw = q.x*q.w
+	let yy = q.y*q.y
+	let yz = q.y*q.z
+	let yw = q.y*q.w
+	let zz = q.z*q.z
+	let zw = q.z*q.w
+	return Matrix { ax: sx*(-yy-zz+0.5), ay: sx*(xy+zw), az: sx*(-yw+xz), bx: sy*(-zw+xy), by: sy*(-xx-zz+0.5), bz: sy*(xw+yz), cx: sz*(xz+yw), cy: sz*(-xw+yz), cz: sz*(-xx-yy+0.5),
+		dx: t.at.x, dy: t.at.y, dz: t.at.z }
+}
+
+fn _sided(v: Vec, l, sign: f64) -> Vec = v*(l>0.0 ? sign/l : 0.0)
+
+fn _half(a: f64) -> f64 = a!=0.0 ? 0.5/a : 0.0
+
+fn move_of(m: Matrix) -> Move {
+	let size = vec(long(vec(m.ax, m.ay, m.az)), long(vec(m.bx, m.by, m.bz)), long(vec(m.cx, m.cy, m.cz)))
+	// a mirrored one has one size below 0
+	let mirrored = volume(m)<0.0
+	let sx = mirrored&&size.x>0.0 ? -1.0 : 1.0
+	let sy = mirrored&&sx>0.0&&size.y>0.0 ? -1.0 : 1.0
+	let sz = mirrored&&sx>0.0&&sy>0.0&&size.z>0.0 ? -1.0 : 1.0
+	let x = _sided(vec(m.ax, m.ay, m.az), size.x, sx)
+	let y = _sided(vec(m.bx, m.by, m.bz), size.y, sy)
+	let z = _sided(vec(m.cx, m.cy, m.cz), size.z, sz)
+	let trace = x.x+y.y+z.z
+	var q = no_turn()
+	if trace>0.0 {
+		let a = math.sqrt(max(0.0, trace+1.0))
+		let b = _half(a)
+		q = Quat { x: (y.z-z.y)*b, y: (z.x-x.z)*b, z: (x.y-y.x)*b, w: 0.5*a }
+	} else if x.x>y.y&&x.x>z.z {
+		let a = math.sqrt(max(0.0, 1.0+x.x-y.y-z.z))
+		let b = _half(a)
+		q = Quat { x: 0.5*a, y: (y.x+x.y)*b, z: (z.x+x.z)*b, w: (y.z-z.y)*b }
+	} else if y.y>z.z {
+		let a = math.sqrt(max(0.0, 1.0-x.x+y.y-z.z))
+		let b = _half(a)
+		q = Quat { x: (y.x+x.y)*b, y: 0.5*a, z: (z.y+y.z)*b, w: (z.x-x.z)*b }
+	} else {
+		let a = math.sqrt(max(0.0, 1.0-x.x-y.y+z.z))
+		let b = _half(a)
+		q = Quat { x: (z.x+x.z)*b, y: (z.y+y.z)*b, z: 0.5*a, w: (x.y-y.x)*b }
+	}
+	let l = alike(q, q)
+	if abs(l-1.0)>TINY { q = abs(l)<=TINY ? no_turn() : Quat { x: q.x/l, y: q.y/l, z: q.z/l, w: q.w/l } }
+	return Move { at: vec(m.dx, m.dy, m.dz), turn: q, size: vec(size.x*sx, size.y*sy, size.z*sz) }
+}
+
+// Moves are made from their last step to their first.
+
+fn still() -> Move = Move { at: vec(0.0, 0.0, 0.0), turn: no_turn(), size: vec(1.0, 1.0, 1.0) }
+
+fn is_nowhere(t: Move) -> bool = is(t.at, 0.0)&&is_still(t.turn)&&is(t.size, 1.0)
+
+fn shift(t: Move, v: Vec) {
+	t.at = t.at+v
+}
+
+fn grow(t: Move, v: Vec) {
+	t.at = times(t.at, v)
+	t.size = times(t.size, v)
+}
+
+fn turn(t: Move, q: Quat) {
+	if is_still(q) { return }
+	_turn(t, q)
+}
+
+fn _turn(t: Move, q: Quat) {
+	t.turn = t.turn.w!=1.0 ? q*t.turn : q
+	if !is(t.at, 0.0) { t.at = turned(q, t.at) }
+}
+
+fn turn_by(t: Move, v: Vec, order: int) {
+	if !is(v, 0.0) { _turn(t, of_angles(v, order)) }
+}
+
+fn turn_back(t: Move, v: Vec) {
+	if !is(v, 0.0) { _turn(t, back(of_angles(v, 0))) }
+}
+
+fn _close(a, b: f64) -> bool = abs(a-b)<1e-9
+
+test "angles and back" {
+	for order in 0..6 {
+		for v in [vec(10.0, -20.0, 30.0), vec(-80.0, 45.0, 170.0), vec(0.0, 0.0, 12.0)] {
+			let q = of_angles(v, order)
+			let r = of_angles(angles(q, order), order)
+			assert abs(alike(q, r))>1.0-1e-9
+		}
+		// a right angle in the middle
+		let q = of_angles(order==0||order==5 ? vec(20.0, 90.0, 0.0) : order==1||order==2 ? vec(20.0, 0.0, 90.0) : vec(90.0, 20.0, 0.0), order)
+		assert abs(alike(q, of_angles(angles(q, order), order)))>1.0-1e-9
+	}
+}
+
+test "matrices" {
+	let t = Move { at: vec(1.0, 2.0, 3.0), turn: of_angles(vec(10.0, 20.0, 30.0), 0), size: vec(2.0, -3.0, 4.0) }
+	let m = of_move(t)
+	let p = point(inverse(m)*m, vec(5.0, 6.0, 7.0))
+	assert _close(p.x, 5.0)&&_close(p.y, 6.0)&&_close(p.z, 7.0)
+	let n = of_move(move_of(m))
+	assert _close(n.ax, m.ax)&&_close(n.by, m.by)&&_close(n.cz, m.cz)&&_close(n.az, m.az)&&_close(n.dz, 3.0)
+	assert is_nothing(inverse(nothing()))
+}

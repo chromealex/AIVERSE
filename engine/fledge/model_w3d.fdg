@@ -393,7 +393,7 @@ fn _clip(m: _Made, a: w3d.Movement, t: w3d.Tree) {
 		return
 	}
 	if a.frames==0 { return }
-	let clip = model_draft.Clip { name: _behind_dot(a.name), length: f32(a.frames-1)/a.rate, channels: [] }
+	let clip = model_draft.clip(_behind_dot(a.name), f32(a.frames-1)/a.rate)
 	if clip.name=="" { clip.name = $"anim{len(m.d.clips)}" }
 	if model_draft.find_clip(m.d, clip.name)>=0 { clip.name += $"_{len(m.d.clips)}" }
 	for pivot in _sorted(keys(a.tracks)) {

@@ -303,6 +303,10 @@ struct Taker {
             fill(p.morphDeltas, after(4));
             break;
         }
+        case More_Times:
+            std::memcpy(&m.clips.back().sourceStart, bytes.data(), 4);
+            std::memcpy(&m.clips.back().sourceFps, bytes.data() + 4, 4);
+            break;
         case More_Scatter: m.materials.back().subsurface = subsurfaceFrom(bytes); break;
         }
     }
@@ -405,6 +409,12 @@ std::unique_ptr<Model> loadGltf(const std::string& path, const std::string& byte
 #if !defined(NEMI_NO_OBJ)
 std::unique_ptr<Model> loadObj(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     return load(ModelFormat_Obj, path, bytes, read, warnings);
+}
+#endif
+
+#if !defined(NEMI_NO_FBX)
+std::unique_ptr<Model> loadFbx(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(ModelFormat_Fbx, path, bytes, read, warnings);
 }
 #endif
 

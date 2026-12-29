@@ -1,0 +1,742 @@
+// FBX files, as text and binary, from version 3 on: the nodes of the scene (fbx_scene) with their meshes (fbx_mesh, fbx_shape),
+// materials and pictures (fbx_looks), skins and blend shapes (fbx_skin) and movements (fbx_motion). Places are in metres with Y up.
+//
+// Vertices follow their 4 strongest joints; parts have at most 80 joints. A second set of texture coordinates is for baked light. Left
+// out are cameras, lights, NURBS, caches of vertices, and movements of anything but nodes and blend shapes.
+use encoding
+use fbx_file
+use fbx_looks
+use fbx_mesh
+use fbx_motion
+use fbx_objects
+use fbx_scene
+use fbx_shape
+use fbx_skin
+use fbx_space
+use math
+use model_draft
+
+const _MOST_JOINTS = 80 // kMaxPaletteJoints
+const _MOST_SHAPES = 64 // kMaxMorphTargets
+
+struct _Made {
+	s: fbx_scene.Scene
+	d: model_draft.Draft
+	host: model_draft.Host
+	said: {str: bool}
+	looks: fbx_looks.Looks
+	pictures: {int: int} // by the object of the texture
+	skins: [fbx_skin.Skin]
+	channels: fbx_skin.Channels
+	shapes: {int: bool} // those that are in metres already
+	plain: int // the material of what has none
+}
+
+fn _warn(m: _Made, text: str) {
+	if has(m.said, text) { return }
+	m.said[text] = true
+	m.host.warn(text)
+}
+
+fn _vec3(v: fbx_space.Vec) -> vec3 = vec3(f32(v.x), f32(v.y), f32(v.z))
+
+fn _turn(q: fbx_space.Quat) -> vec4 = model_draft.unit_turn(vec4(f32(q.x), f32(q.y), f32(q.z), f32(q.w)))
+
+fn _name(name: str, other: str) -> str = name=="" ? other : name
+
+// The number of a node in the model, which leaves out the root of the file.
+fn _node(m: _Made, object: int) -> int = m.s.place[object]-1
+
+fn _nodes(m: _Made) {
+	for i in 1..len(m.s.nodes) {
+		let n = m.s.nodes[i]
+		let out = model_draft.node(_name(m.s.objects.all[n.object].name, $"node{i}"), n.parent>=0 ? _node(m, n.parent) : -1, -1)
+		out.at = _vec3(n.local.at)
+		out.turn = _turn(n.local.turn)
+		out.size = _vec3(n.local.size)
+		push(m.d.nodes, out)
+		if n.seen { _warn(m, "cameras and lights are ignored") }
+	}
+}
+
+// Materials
+
+fn _slashes(s: str) -> str = replace(s, "\\", "/")
+
+fn _file_name(path: str) -> str {
+	let s = _slashes(path)
+	return s[len(model_draft.folder(s))..]
+}
+
+// The texture with a file that stands for this one, or -1.
+fn _source(m: _Made, object: int) -> int {
+	if object<0 { return -1 }
+	let t = m.looks.textures[m.looks.place[object]]
+	return t.source==fbx_looks.Source.file ? object : len(t.files)>0 ? t.files[0] : -1
+}
+
+fn _picture(m: _Made, object: int, where: str) -> int {
+	if object<0 { return -1 }
+	let source = _source(m, object)
+	if source<0 {
+		_warn(m, where+": procedural / shader texture ignored")
+		return -1
+	}
+	let from = m.looks.textures[m.looks.place[object]]
+	if from.source==fbx_looks.Source.layers&&len(from.files)>1 { _warn(m, where+": layered texture, only the first layer is used") }
+	if !has(m.pictures, source) { m.pictures[source] = _load(m, source) }
+	return m.pictures[source]
+}
+
+fn _picture_name(m: _Made, object: int) -> str {
+	let t = m.looks.textures[m.looks.place[object]]
+	return t.relative!="" ? _slashes(t.relative) : t.path!="" ? _file_name(t.path) : $"#{m.looks.place[object]}"
+}
+
+fn _load(m: _Made, object: int) -> int {
+	let t = m.looks.textures[m.looks.place[object]]
+	let name = _picture_name(m, object)
+	var picture = -1
+	if t.content!="" {
+		picture = m.host.texture(model_draft.Texture { source: object, inside: true, path: "", name: name, suffix: "", near: false, repeats: t.repeats, last: true })
+	} else {
+		// files are often moved next to the model
+		let folder = model_draft.folder(m.host.path)
+		let tries = t.relative!="" ? [folder+_slashes(t.relative)] : []
+		for path in [t.path, t.absolute, t.relative] { if path!="" { push(tries, folder+_file_name(path)) } }
+		if !any(tries, path => m.host.has(path)) {
+			_warn(m, $"texture '{name}' not found next to the model")
+			return -1
+		}
+		picture = m.host.decode(name, t.repeats)
+	}
+	if picture<0 { _warn(m, $"texture '{name}': unsupported format (PNG, JPEG, TGA only)") }
+	return picture
+}
+
+// The pictures in the file are unpacked together.
+fn _embed(m: _Made) {
+	let given: {int: bool} = {}
+	for l in m.looks.all {
+		for k in [fbx_looks.COLOUR, fbx_looks.BUMPS, fbx_looks.GLOW, fbx_looks.OCCLUSION] {
+			let source = _source(m, l.maps[k].texture)
+			if source<0||has(given, source) { continue }
+			given[source] = true
+			let content = m.looks.textures[m.looks.place[source]].content
+			if content!="" { m.host.embedded(source, _picture_name(m, source), content) }
+		}
+	}
+}
+
+fn _part(v: f32) -> f32 = min(max(v, 0.0), 1.0)
+
+fn _opacity(l: fbx_looks.Look) -> f32 {
+	let v = l.maps[fbx_looks.OPACITY]
+	if v.known { return f32(v.x) }
+	let factor = l.maps[fbx_looks.CLEAR_FACTOR]
+	let colour = l.maps[fbx_looks.CLEAR]
+	if !factor.known&&!colour.known { return 1.0 }
+	return f32(1.0-(factor.known ? factor.x : 1.0)*(colour.known ? (colour.x+colour.y+colour.z)/3.0 : 1.0))
+}
+
+fn _place_picture(m: _Made, out: model_draft.Material, texture: int, where: str) {
+	let t = m.looks.textures[m.looks.place[texture]]
+	if !t.moved { return }
+	let u = t.move
+	out.uv_size = vec2(f32(math.sqrt(u.ax*u.ax+u.ay*u.ay)), f32(math.sqrt(u.bx*u.bx+u.by*u.by)))
+	out.uv_at = vec2(f32(u.dx), f32(u.dy))
+	if abs(u.ay)>1e-6||abs(u.bx)>1e-6 { _warn(m, where+": texture rotation is ignored") }
+}
+
+fn _material(m: _Made, l: fbx_looks.Look, name: str) -> model_draft.Material {
+	let out = model_draft.material(name)
+	let where = $"material '{name}'"
+	let colour = l.maps[fbx_looks.COLOUR]
+	let factor = l.maps[fbx_looks.FACTOR]
+	let k: f32 = factor.known ? f32(factor.x) : f32(1.0)
+	if colour.known { out.colour = vec4(f32(colour.x)*k, f32(colour.y)*k, f32(colour.z)*k, 1.0) }
+	out.picture = _picture(m, colour.texture, where)
+	if colour.texture>=0 { _place_picture(m, out, colour.texture, where) }
+	let rough = l.maps[fbx_looks.ROUGH]
+	let metal = l.maps[fbx_looks.METAL]
+	if rough.known { out.rough = _part(f32(rough.x)) }
+	if metal.known { out.metal = _part(f32(metal.x)) }
+	if rough.texture>=0||metal.texture>=0 { _warn(m, where+": roughness / metalness textures are approximated by factors") }
+	out.normals = _picture(m, l.maps[fbx_looks.BUMPS].texture, where)
+	let glow = l.maps[fbx_looks.GLOW]
+	let glow_factor = l.maps[fbx_looks.GLOW_FACTOR]
+	let bright: f32 = glow_factor.known ? f32(glow_factor.x) : f32(1.0)
+	out.glow = vec3(f32(glow.x), f32(glow.y), f32(glow.z))*bright
+	out.glow_picture = _picture(m, glow.texture, where)
+	out.occlusion_picture = _picture(m, l.maps[fbx_looks.OCCLUSION].texture, where)
+	let opacity = _opacity(l)
+	if opacity<0.999 {
+		out.alpha = model_draft.Alpha.Blend
+		out.colour.w = _part(opacity)
+	}
+	let clear = l.maps[fbx_looks.OPACITY].texture
+	if clear>=0 {
+		if clear==colour.texture {
+			out.alpha = model_draft.Alpha.Blend
+		} else {
+			_warn(m, where+": separate opacity texture ignored (put alpha into the base colour texture)")
+		}
+	}
+	out.both_sides = l.both_sides
+	out.unlit = l.unlit
+	return out
+}
+
+fn _plain(m: _Made) -> int {
+	if m.plain<0 {
+		m.plain = len(m.d.materials)
+		push(m.d.materials, model_draft.material("default"))
+	}
+	return m.plain
+}
+
+// Skins
+
+fn _matrix(m: fbx_space.Matrix) -> mat4 {
+	return mat4(vec4(f32(m.ax), f32(m.ay), f32(m.az), 0.0), vec4(f32(m.bx), f32(m.by), f32(m.bz), 0.0), vec4(f32(m.cx), f32(m.cy), f32(m.cz), 0.0), vec4(f32(m.dx), f32(m.dy), f32(m.dz), 1.0))
+}
+
+fn _skins(m: _Made) {
+	for i in 0..len(m.skins) {
+		let from = m.skins[i]
+		let out = model_draft.Skin { name: _name(from.name, $"skin{i}"), nodes: [], back: [] }
+		for b in from.bones {
+			var node = _node(m, b.node)
+			if node<0 {
+				_warn(m, $"skin '{out.name}': cluster without a bone node bound to the first node")
+				node = 0
+			}
+			push(out.nodes, node)
+			push(out.back, _matrix(b.back))
+		}
+		if from.volume { _warn(m, $"skin '{out.name}': dual quaternion skinning approximated by linear skinning") }
+		push(m.d.skins, out)
+	}
+}
+
+// Blend shapes. A channel with several shapes goes from one to the next; each of them is one of its own in the model.
+
+fn _basis(c: fbx_skin.Channel, value: f64, out: [f32]) {
+	let n = len(c.keys)
+	let from = len(out)
+	for i in 0..n { push(out, 0.0) }
+	if value<=0.0 { return }
+	if value<=c.keys[0].weight {
+		out[from] = f32(min(max(value/c.keys[0].weight, 0.0), 1.0))
+		return
+	}
+	for i in 1..n {
+		let a = c.keys[i-1].weight
+		let b = c.keys[i].weight
+		if value>b { continue }
+		let t = min(max((value-a)/(b-a), 0.0), 1.0)
+		out[from+i-1] = f32(1.0-t)
+		out[from+i] = f32(t)
+		return
+	}
+	out[from+n-1] = 1.0
+}
+
+// What belongs to a mesh; before version 7 its node has it.
+fn _parts(s: fbx_scene.Scene, mesh: int, kind: fbx_objects.Kind) -> [int] = fbx_scene.given(s, mesh, kind, s.objects.version<7000, true)
+
+fn _channels(m: _Made, mesh: int) -> [fbx_skin.Channel] {
+	let out: [fbx_skin.Channel] = []
+	for d in _parts(m.s, mesh, fbx_objects.Kind.morph) {
+		for c in fbx_scene.given(m.s, d, fbx_objects.Kind.channel, false, true) { push(out, m.channels.all[m.channels.place[c]]) }
+	}
+	return out
+}
+
+fn _is_number(v: f64) -> bool = v-v==0.0
+
+fn _shapes(m: _Made, out: model_draft.Mesh, channels: [fbx_skin.Channel], where: str) -> [fbx_mesh.Shape]! {
+	let shapes: [fbx_mesh.Shape] = []
+	let seen: {str: bool} = {}
+	let names: {str: bool} = {}
+	for c in channels {
+		if c.name==""||has(seen, c.name) { fail(where+": empty or duplicate blendshape channel name") }
+		seen[c.name] = true
+		if len(c.keys)==0||len(c.keys)>_MOST_SHAPES-len(shapes) { fail(where+": shape targets exceed GPU morph capacity") }
+		var last = 0.0
+		for k in c.keys {
+			if !_is_number(k.weight)||k.weight<=last { fail(where+": invalid/nonascending in-between target weights") }
+			last = k.weight
+			var name = c.name
+			let o = m.s.objects.all[k.shape]
+			if len(c.keys)>1 {
+				if o.name=="" { fail(where+": in-between shape without authored name") }
+				name += "::"+o.name
+			}
+			if has(names, name) { fail(where+": duplicate semantic morph target name") }
+			names[name] = true
+			if has(m.channels.by_point, k.shape) { fail(where+": per-control-point morph weights unsupported") }
+			if let s = o.shape {
+				if !has(m.shapes, k.shape) {
+					m.shapes[k.shape] = true
+					fbx_shape.grow(s.moved, m.s.size)
+				}
+				push(shapes, s)
+			} else {
+				push(shapes, fbx_mesh.Shape { points: [], moved: [], turned: [] })
+			}
+			push(out.bend_names, name)
+		}
+		if !_is_number(c.weight) { fail(where+": invalid blendshape weight") }
+		_basis(c, c.weight, out.bent)
+	}
+	return shapes
+}
+
+// Meshes
+
+struct _Form {
+	from: fbx_mesh.Mesh
+	out: model_draft.Mesh
+	shapes: [fbx_mesh.Shape]
+	skin: int // or -1
+	stiff: int // the joint for points without weights, or -1
+	node: int
+	users: int
+	name: str
+	light: bool // has a place in a page of baked light
+	tangents: bool
+}
+
+fn _find(points: [int], p: int) -> int {
+	var from = 0
+	var to = len(points)
+	while from<to {
+		let mid = (from+to)/2
+		// those below 0 are last
+		if points[mid]>=0&&points[mid]<p { from = mid+1 } else { to = mid }
+	}
+	return from<len(points)&&points[from]==p ? from : -1
+}
+
+fn _bits(v: f32) -> u64 = encoding.f32_bits(f64(v))
+
+fn _same(a, b: f32) -> bool = a==b ? a!=0.0||_bits(a)==_bits(b) : a!=a&&b!=b
+
+fn _is_same(a, b: model_draft.DraftVertex) -> bool {
+	return a.colour==b.colour&&a.joints==b.joints&&_same(a.nx, b.nx)&&_same(a.ny, b.ny)&&_same(a.nz, b.nz)&&_same(a.u, b.u)&&_same(a.v, b.v)&&_same(a.tx, b.tx)&&
+		_same(a.ty, b.ty)&&_same(a.tz, b.tz)&&_same(a.tw, b.tw)
+}
+
+fn _at3(l: fbx_mesh.Layer, i: int) -> vec3 = _vec3(fbx_space.at(l.values, l.at[i]))
+
+fn _corner(f: _Form, i: int) -> model_draft.DraftVertex {
+	let m = f.from
+	let p = m.corners[i]
+	var v = model_draft.vertex(_vec3(fbx_space.at(m.points, p)), model_draft.unit(_at3(m.normals, i)))
+	if len(m.uvs)>0&&fbx_mesh.there(m.uvs[0].layer) {
+		let l = m.uvs[0].layer
+		v.u = f32(l.values[l.at[i]*2])
+		v.v = 1.0-f32(l.values[l.at[i]*2+1])
+	}
+	if f.light&&fbx_mesh.there(m.uvs[1].layer) {
+		let l = m.uvs[1].layer
+		v.joints = model_draft.place_in_light(f32(l.values[l.at[i]*2]), 1.0-f32(l.values[l.at[i]*2+1]))
+	}
+	if f.tangents {
+		let t = model_draft.unit(_at3(m.uvs[0].along, i))
+		let b = _at3(m.uvs[0].across, i)
+		v.tx = t.x
+		v.ty = t.y
+		v.tz = t.z
+		// turning the texture over mirrors them
+		v.tw = dot(cross(model_draft.normal(v), t), b)<0.0 ? 1.0 : -1.0
+	}
+	if len(m.colours)>0&&fbx_mesh.there(m.colours[0].layer) {
+		let l = m.colours[0].layer
+		let k = l.at[i]*4
+		v.colour = model_draft.four(ivec4(_byte(l.values[k]), _byte(l.values[k+1]), _byte(l.values[k+2]), _byte(l.values[k+3])))
+	}
+	return v
+}
+
+fn _byte(v: f64) -> int = int(math.round(min(max(v, 0.0), 1.0)*255.0))
+
+// The joints of a point with their weights, the strongest first.
+struct _Grip {
+	count: int
+	joints: [int]
+	weights: [f32]
+}
+
+fn _grip(m: _Made, f: _Form, point: int, g: _Grip) {
+	let k = m.skins[f.skin]
+	for i in 0..4 {
+		g.joints[i] = 0
+		g.weights[i] = 0.0
+	}
+	g.count = 1
+	let known = point+1<len(k.starts)
+	let from = known ? k.starts[point] : 0
+	let n = known ? k.starts[point+1]-from : 0
+	if n==0&&f.node>=0 {
+		// it stays with the node of the mesh, as in the FBX SDK
+		if f.stiff<0 {
+			if f.users>1 { _warn(m, $"mesh '{f.name}': instanced skinned mesh, unweighted vertices follow the first instance") }
+			let out = m.d.skins[f.skin]
+			f.stiff = len(out.nodes)
+			push(out.nodes, f.node)
+			push(out.back, model_draft.same())
+		}
+		g.joints[0] = f.stiff
+		g.weights[0] = 1.0
+	}
+	g.count = max(1, min(n, 4))
+	for i in 0..min(n, 4) {
+		g.joints[i] = k.which[from+i]
+		g.weights[i] = max(f32(0.0), f32(k.weights[from+i]))
+	}
+}
+
+// The corners of one material, those that are the same only once.
+struct _Heap {
+	vertices: [model_draft.DraftVertex]
+	points: [int]
+	corners: [int]
+}
+
+fn _heap(f: _Form, faces: [int], first: [int]) -> _Heap {
+	let h = _Heap { vertices: [], points: [], corners: [] }
+	let next: [int] = []
+	for face in faces {
+		let triangle: [int] = []
+		fbx_shape.triangles(f.from, face, triangle)
+		for i in triangle {
+			let v = _corner(f, i)
+			let p = f.from.corners[i]
+			var at = first[p]
+			while at>=0&&!_is_same(h.vertices[at], v) { at = next[at] }
+			if at<0 {
+				at = len(h.vertices)
+				push(h.vertices, v)
+				push(h.points, p)
+				push(next, first[p])
+				first[p] = at
+			}
+			push(h.corners, at)
+		}
+	}
+	for p in h.points { first[p] = -1 }
+	return h
+}
+
+fn _bends(f: _Form, points: [int]) -> model_draft.Bends! {
+	let n = len(points)
+	let out = model_draft.Bends { count: len(f.shapes), moves: array(len(f.shapes)*n*6, f32(0.0)) }
+	for k in 0..len(f.shapes) {
+		let s = f.shapes[k]
+		for i in 0..n {
+			let at = _find(s.points, points[i])
+			if at<0 { continue }
+			for c in 0..3 {
+				let moved = s.moved[at*3+c]
+				let turned = at*3+c<len(s.turned) ? s.turned[at*3+c] : 0.0
+				if !_is_number(moved)||!_is_number(turned) { fail("nonfinite FBX blendshape offset") }
+				out.moves[(k*n+i)*6+c] = f32(moved)
+				out.moves[(k*n+i)*6+3+c] = f32(turned)
+			}
+		}
+	}
+	return out
+}
+
+fn _finish(m: _Made, f: _Form, first_index, first_vertex, material: int, points, joints: [int]) -> ! {
+	var part = model_draft.part_from(m.d, first_index, first_vertex, material)
+	part.baked = f.light
+	push(f.out.parts, part)
+	push(f.out.joints, joints)
+	if len(f.shapes)>0 { push(f.out.bends, _bends(f, points)?) }
+	if !f.tangents&&m.d.materials[material].normals>=0 { model_draft.tangents(m.d.vertices, m.d.indices, first_index, part.indices) }
+}
+
+fn _stiff(m: _Made, f: _Form, h: _Heap, material: int) -> ! {
+	let first = len(m.d.vertices)
+	let index = len(m.d.indices)
+	for v in h.vertices { push(m.d.vertices, v) }
+	for c in h.corners { push(m.d.indices, first+c) }
+	_finish(m, f, index, first, material, h.points, [])?
+}
+
+// Vertices with joints, in as many parts as the number of joints needs.
+fn _bent(m: _Made, f: _Form, h: _Heap, material: int) -> ! {
+	let grips: {int: _Grip} = {}
+	for p in h.points {
+		if !has(grips, p) {
+			let g = _Grip { count: 0, joints: [0, 0, 0, 0], weights: [0.0, 0.0, 0.0, 0.0] }
+			_grip(m, f, p, g)
+			grips[p] = g
+		}
+	}
+	let slots = array(len(m.d.skins[f.skin].nodes)+1, -1)
+	let used = array(len(slots), -1)
+	let held = map(h.points, p => grips[p])
+	let new = array(len(h.vertices), -1)
+	var from = 0
+	var chunk = 0
+	while from<len(h.corners) {
+		// how many triangles fit
+		var to = from
+		var count = 0
+		while to<len(h.corners) {
+			var more = 0
+			for c in to..to+3 {
+				let g = held[h.corners[c]]
+				for e in 0..4 {
+					if (g.weights[e]>0.0||e==0)&&used[g.joints[e]]!=chunk {
+						used[g.joints[e]] = chunk
+						more++
+					}
+				}
+			}
+			if count+more>_MOST_JOINTS&&to>from { break }
+			count += more
+			to += 3
+		}
+		chunk++
+		_chunk(m, f, h, held, h.corners[from..to], slots, new, material)?
+		from = to
+	}
+}
+
+fn _chunk(m: _Made, f: _Form, h: _Heap, held: [_Grip], corners, slots, new: [int], material: int) -> ! {
+	let first = len(m.d.vertices)
+	let index = len(m.d.indices)
+	let joints: [int] = []
+	let points: [int] = []
+	let mine: [int] = []
+	for c in corners {
+		if new[c]<0 {
+			new[c] = len(m.d.vertices)-first
+			push(mine, c)
+			push(points, h.points[c])
+			push(m.d.vertices, _held(h.vertices[c], held[c], slots, joints))
+		}
+		push(m.d.indices, first+new[c])
+	}
+	for c in mine { new[c] = -1 }
+	for j in joints { slots[j] = -1 }
+	if len(joints)==0 { push(joints, 0) }
+	_finish(m, f, index, first, material, points, joints)?
+}
+
+fn _held(v: model_draft.DraftVertex, g: _Grip, slots, joints: [int]) -> model_draft.DraftVertex {
+	var out = v
+	var sum = g.weights[0]+g.weights[1]+g.weights[2]+g.weights[3]
+	let none_ = sum<=0.0
+	if none_ { sum = 1.0 }
+	let which = [0, 0, 0, 0]
+	let weights = [0, 0, 0, 0]
+	for e in 0..4 {
+		let w: f32 = none_&&e==0 ? f32(1.0) : g.weights[e]
+		if w<=0.0 { continue }
+		let j = g.joints[e]
+		if slots[j]<0 {
+			slots[j] = len(joints)
+			push(joints, j)
+		}
+		which[e] = slots[j]&255
+		weights[e] = int(math.round(f64(w/sum*255.0)))&255
+	}
+	out.joints = model_draft.four(ivec4(which[0], which[1], which[2], which[3]))
+	out.weights = model_draft.four(ivec4(weights[0], weights[1], weights[2], weights[3]))
+	return out
+}
+
+// Normals, metres and the matrix of the node.
+fn _prepare(m: _Made, from: fbx_mesh.Mesh, users: [int]) {
+	if !fbx_mesh.there(from.normals) { fbx_shape.make_normals(from) }
+	fbx_shape.grow(from.points, m.s.size)
+	if len(users)==1 {
+		let n = fbx_scene.node_of(m.s, users[0])
+		if n.bent { fbx_shape.move(from, n.shapes) }
+	}
+	fbx_shape.even_normals(from)
+}
+
+fn _faces(from: fbx_mesh.Mesh, count: int) -> [[int]] {
+	let out: [[int]] = map(range(0, max(count, 1)), i => [])
+	for f in 0..len(from.starts)-1 {
+		let k = count>1&&f<len(from.materials) ? from.materials[f] : 0
+		push(out[k>=0&&k<count ? k : 0], f)
+	}
+	return out
+}
+
+fn _mesh(m: _Made, object: int, number: int) -> ! {
+	let s = m.s
+	let o = s.objects.all[object]
+	if let from = o.mesh {
+		let users = fbx_scene.users_of(s, object)
+		let name = _name(_name(o.name, len(users)>0 ? s.objects.all[users[0]].name : ""), $"mesh{number}")
+		let where = $"mesh '{name}'"
+		let nodes = filter(map(users, u => _node(m, u)), n => n>=0)
+		let out = model_draft.mesh(name)
+		let shapes = _shapes(m, out, _channels(m, object), where)?
+		let skins = _parts(s, object, fbx_objects.Kind.skin)
+		var skin = -1
+		for i in 0..len(m.skins) { if len(skins)>0&&m.skins[i].object==skins[0] { skin = i } }
+		if len(_parts(s, object, fbx_objects.Kind.points_file))>0 { _warn(m, where+": vertex caches are ignored") }
+		if len(from.uvs)>2 { _warn(m, where+": only the first two UV sets are used (the second is the lightmap set)") }
+		if len(from.colours)>1 { _warn(m, where+": only the first vertex colour set is used") }
+		if len(skins)>1 { _warn(m, where+": only the first skin deformer is used") }
+		if skin>=0&&m.skins[skin].most>4 { _warn(m, where+": more than 4 joint influences per vertex; the 4 strongest are kept") }
+		_prepare(m, from, users)
+		let tangents = len(from.uvs)>0&&fbx_mesh.there(from.uvs[0].along)&&fbx_mesh.there(from.uvs[0].across)
+		let f = _Form { from: from, out: out, shapes: shapes, skin: skin, stiff: -1, node: len(nodes)>0 ? nodes[0] : -1, users: len(users), name: o.name,
+			light: skin<0&&len(from.uvs)>1, tangents: tangents }
+		let materials = fbx_scene.materials_of(s, object)
+		let faces = _faces(from, len(materials))
+		let first = array(len(from.points)/3, -1)
+		for i in 0..len(faces) {
+			let h = _heap(f, faces[i], first)
+			if len(h.corners)==0 { continue }
+			let material = i<len(materials) ? _look_of(m, materials[i]) : _plain(m)
+			if skin<0 { _stiff(m, f, h, material)? } else { _bent(m, f, h, material)? }
+		}
+		for n in nodes {
+			let node = m.d.nodes[n]
+			node.mesh = len(m.d.meshes)
+			// one with several meshes keeps what the last does not set
+			for i in 0..len(out.bent) { if i<len(node.bent) { node.bent[i] = out.bent[i] } else { push(node.bent, out.bent[i]) } }
+			if skin>=0 { node.skin = skin }
+		}
+		push(m.d.meshes, out)
+	}
+}
+
+fn _look_of(m: _Made, material: int) -> int {
+	for i in 0..len(m.looks.all) { if m.looks.all[i].object==material { return i } }
+	return _plain(m)
+}
+
+// Movements
+
+fn _floats(v: [f64]) -> [f32] = map(v, x => f32(x))
+
+fn _channel(clip: model_draft.Clip, node: int, path: model_draft.Path, times, values: [f32]) {
+	clip.length = max(clip.length, times[len(times)-1])
+	push(clip.channels, model_draft.Channel { node: node, path: path, join: model_draft.Join.Lines, times: times, values: values })
+}
+
+// Tracks that only hold what the node has anyway are left out.
+fn _move(clip: model_draft.Clip, node: int, path: model_draft.Path, t: fbx_motion.Track, rest: vec3) {
+	if len(t.times)==0 { return }
+	if t.still {
+		let gap = _vec3(fbx_space.at(t.values, 0))-rest
+		if sqrt(dot(gap, gap))<0.00001 { return }
+	}
+	_channel(clip, node, path, _floats(t.times), _floats(t.values))
+}
+
+fn _turns(clip: model_draft.Clip, node: int, t: fbx_motion.Track, rest: vec4) {
+	if len(t.times)==0 { return }
+	let values: [f32] = []
+	var last = vec4(0.0)
+	for i in 0..len(t.times) {
+		var q = _turn(fbx_space.Quat { x: t.values[i*4], y: t.values[i*4+1], z: t.values[i*4+2], w: t.values[i*4+3] })
+		if i==0&&t.still&&abs(dot(q, rest))>1.0-0.000001 { return }
+		if i>0&&dot(last, q)<0.0 { q = -q }
+		last = q
+		for v in [q.x, q.y, q.z, q.w] { push(values, v) }
+	}
+	_channel(clip, node, model_draft.Path.Turn, _floats(t.times), values)
+}
+
+// 30 times in a second, and at each key.
+fn _moments(m: _Made, a: fbx_motion.Motion, bent: {int: bool}) -> [f32] {
+	let steps = max(1, int(math.ceil(a.length*30.0)))
+	let all = map(range(0, steps+1), k => f32(a.length*f64(k)/f64(steps)))
+	for o in a.others {
+		if !has(bent, o.object) { continue }
+		for t in o.track.times { if t>=0.0&&t<=a.length { push(all, f32(t)) } }
+	}
+	sort(all)
+	let out: [f32] = []
+	for t in all { if len(out)==0||t!=out[len(out)-1] { push(out, t) } }
+	return out
+}
+
+// The weights of the blend shapes. Gives the channels that they come from.
+fn _weights(m: _Made, clip: model_draft.Clip, a: fbx_motion.Motion) -> {int: bool}! {
+	let bent: {int: bool} = {}
+	let meshes = fbx_scene.objects_of(m.s, fbx_objects.Kind.mesh)
+	let channels = map(meshes, i => _channels(m, i))
+	if !any(meshes, i => len(_parts(m.s, i, fbx_objects.Kind.morph))>0) { return bent }
+	if !_is_number(a.length)||a.length<0.0||a.length>1800.0 { fail("FBX blendshape animation duration is invalid or too long") }
+	for list in channels { for c in list { bent[c.object] = true } }
+	if len(bent)==0 { return bent }
+	let times = _moments(m, a, bent)
+	if len(times)>65536 { fail("FBX blendshape animation has too many baked sample times") }
+	for i in 0..len(meshes) {
+		if len(channels[i])==0 { continue }
+		let values: [f32] = []
+		for t in times {
+			for c in channels[i] {
+				let v = fbx_motion.number(a, c.object, "DeformPercent", c.weight*100.0, a.begin+f64(t))*0.01
+				if !_is_number(v) { fail("FBX animated blendshape produced invalid weight") }
+				_basis(c, v, values)
+			}
+		}
+		for u in fbx_scene.users_of(m.s, meshes[i]) {
+			let n = _node(m, u)
+			if n<0 { continue }
+			let rest = m.d.nodes[n].bent
+			let count = len(values)/len(times)
+			if any(range(0, len(values)), k => abs(values[k]-(k%count<len(rest) ? rest[k%count] : 0.0))>0.00001) { _channel(clip, n, model_draft.Path.Bend, copy(times), copy(values)) }
+		}
+	}
+	return bent
+}
+
+fn _clip(m: _Made, a: fbx_motion.Motion, number: int) -> ! {
+	let clip = model_draft.clip(_name(a.name, $"animation{number}"), 0.0)
+	for moved in a.nodes {
+		let n = moved.node-1
+		if n<0 { continue }
+		let rest = m.d.nodes[n]
+		_move(clip, n, model_draft.Path.Place, moved.at, rest.at)
+		_turns(clip, n, moved.turn, rest.turn)
+		_move(clip, n, model_draft.Path.Size, moved.size, rest.size)
+	}
+	let bent = _weights(m, clip, a)?
+	clip.length = max(clip.length, f32(a.length))
+	for o in a.others {
+		let known = has(bent, o.object)&&(o.name=="DeformPercent"||o.name=="Weight"||o.name=="UFBX_Weight")
+		if !o.track.still&&!known { _warn(m, $"animation '{clip.name}': property animation ({o.name}) is ignored") }
+	}
+	clip.begin = f32(a.begin)
+	clip.rate = f32(m.s.rate)
+	if len(clip.channels)>0 { push(m.d.clips, clip) }
+}
+
+fn _scene(data: str) -> fbx_scene.Scene! = fbx_scene.read(fbx_objects.read(data)?)?
+
+fn read(data: str, host: model_draft.Host) -> model_draft.Draft! {
+	var made: fbx_scene.Scene? = none
+	if let s = _scene(data) { made = s } else e { fail("FBX parse error: "+e) }
+	if let s = made {
+		let m = _Made { s: s, d: model_draft.draft(), host: host, said: {}, looks: fbx_looks.read(s), pictures: {}, skins: fbx_skin.skins(s)?, channels: fbx_skin.channels(s),
+			shapes: {}, plain: -1 }
+		_nodes(m)
+		_embed(m)
+		for i in 0..len(m.looks.all) { push(m.d.materials, _material(m, m.looks.all[i], _name(m.looks.all[i].name, $"material{i}"))) }
+		_skins(m)
+		let meshes = fbx_scene.objects_of(s, fbx_objects.Kind.mesh)
+		for i in 0..len(meshes) { _mesh(m, meshes[i], i)? }
+		let values = fbx_motion.values()
+		let stacks = fbx_scene.objects_of(s, fbx_objects.Kind.stack)
+		for i in 0..len(stacks) { _clip(m, fbx_motion.read(s, stacks[i], values), i)? }
+		return m.d
+	}
+	fail("FBX parse error")
+}
