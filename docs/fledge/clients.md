@@ -31,6 +31,10 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | Online play in the client: the file with the player's name, rows of queues, rooms and seats, who may start; clocks | `engine/fledge/lobby.fdg`, called through `engine/fledge/Lobby.h` | The same in `apps/client/{Lobby,ClientUi}.cpp` |
 | Which models a map needs before its first picture, the order of the others, how far the loading is | `engine/fledge/load_plan.fdg`, called through `engine/fledge/LoadPlan.h` | The same in `apps/client/ClientLoading.cpp` |
 | The picture of the forest that `nemi_evolve_forest_demo --svg` writes | `engine/fledge/ecology_page.fdg` | The same in `EvolveForestDemo.cpp` |
+| Mechanics that a game turns on: reading their settings, bags with stacks and what is worn, where a building may stand, keys and what is picked | `engine/fledge/{gameplay_settings,gameplay_spec,bag_rules,place_grid,picks}.fdg`, called through `engine/gameplay/*.h`. `gameplay_spec.fdg` comes from `tools/libraries/generate_gameplay.py` | The same in these headers; `Configuration.h` had a reader of 800 lines |
+| Sticks, buttons and gestures on a touch screen; settings for players who see or hear less | `engine/fledge/{touch_screen,player_access}.fdg`, called through `engine/gameplay/TouchAccessibility.h` | The same in this header, and the package `libraries/fledge/controls` |
+| Zones behind doors and the proof that nobody gets stuck | `engine/fledge/zone_graph.fdg`, called through `engine/strategy/ZoneGraph.h` | The same in this header |
+| What the check for dead ends tells about a map: the report and a picture of each way to get stuck | `engine/fledge/softlock_report.fdg`, called through `engine/fledge/SoftlockLook.h` | The same in `engine/game/SoftlockMap.cpp`; how a map becomes the model is still there |
 
 ## View scripts
 
@@ -244,6 +248,16 @@ stays C++ until the directly controlled heroes of the unit games are in Fledge; 
 | The line of a load run | 1250 | 700 |
 
 What is slower is again the way into Fledge. [PR 87 of Fledge](https://github.com/chromealex/fledge/pull/87) makes it 4 to 8 ns for functions that only compute.
+
+Stage 33, the small rules of `engine/gameplay`, ns each, C++ and then Fledge. To be made faster before 6.0.0:
+
+| What | C++ | Fledge | How often |
+| --- | --- | --- | --- |
+| Cell of a place | 0.8 | 3.0 | a few for each building |
+| May a building of 4 x 4 stand here | 12 | 67 | in a search for a place: hundreds. It goes when `MapGrid::areaBuildable` is in Fledge |
+| Put two things into a bag of 10 stacks and take them out | 73 | 345 | when something is picked up |
+| A frame of a touch screen with 5 buttons and 2 fingers | 161 | 520 | once a frame |
+| Read the settings of a game | 400 | 96 000 | once at the start; most of it is reading the table |
 
 A frame of the gamepad (`fledge_pad_cursor`: 360 000 frames with settings by chance, the same as before) takes 134 ns with 20 things on the screen, 62 in C++.
 

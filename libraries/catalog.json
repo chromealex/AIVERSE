@@ -398,7 +398,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": []
     },
     {
@@ -418,7 +420,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": [
         "diagnostics"
       ]
@@ -460,7 +464,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": [
         "diagnostics"
       ]
@@ -584,7 +590,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": []
     },
     {
@@ -654,7 +662,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": []
     },
     {
@@ -1912,7 +1922,9 @@
         "engine/core/Graphs.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": [
         "graphs"
       ]

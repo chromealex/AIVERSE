@@ -46,8 +46,6 @@
     "engine/assets/lang/zh-CN.json",
     "engine/assets/ui/theme.rcss",
     "engine/compute/ComputeTwinCatalog.h",
-    "engine/i18n/FontSet.cpp",
-    "engine/i18n/FontSet.h",
     "engine/i18n/GameLanguage.cpp",
     "engine/i18n/GameLanguage.h",
     "engine/i18n/ProjectLocalization.cpp",
@@ -104,7 +102,6 @@
         "engine/i18n/Translation.cpp",
         "engine/i18n/ProjectLocalization.cpp",
         "engine/i18n/TextDirection.cpp",
-        "engine/i18n/FontSet.cpp",
         "engine/ui/UiFont.cpp",
         "engine/ui/UiTextFit.cpp",
         "engine/ui/UiLanguage.h"
@@ -120,12 +117,11 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "i18n::pendingBatch/applyTranslations/languageStatus, loadProjectTables/openTable/addLanguages/checkFonts/estimateFit, i18n::toVisual/shapeArabic/languageDirection, FontSet, UiLayer::addFallbackFont/addLazyFallbackFont/setTextDirection/textOverflows; exercised by nemi_i18n_text_tests.",
+      "note": "i18n::pendingBatch/applyTranslations/languageStatus, projectAnswer/runTool, i18n::toVisual/shapeArabic/languageDirection, UiLayer::addFallbackFont/addLazyFallbackFont/setTextDirection/textOverflows; exercised by nemi_i18n_text_tests.",
       "evidence": [
         "engine/i18n/Translation.h",
         "engine/i18n/ProjectLocalization.h",
         "engine/i18n/TextDirection.h",
-        "engine/i18n/FontSet.h",
         "tests/i18n/i18n_text_tests.cpp"
       ]
     },

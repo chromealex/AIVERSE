@@ -7,7 +7,7 @@
 set -eo pipefail
 cd "$(dirname "$0")/../.."
 target=${1:-claude/project-thread-85kgdi}
-made=(engine/fledge/generated apps/editor/fledge/generated tools/nemibuild/fledge/generated)
+mapfile -t made < <(git ls-files '*/fledge/generated/VERSION' | xargs -n1 dirname)
 [ -z "$(git status --porcelain --untracked-files=no -- . "${made[@]/#/:!}")" ] || { echo "commit your work first"; exit 1; }
 git checkout -q -- "${made[@]}"
 
@@ -35,7 +35,7 @@ python3 tools/fledge/generate.py | tail -1 | cut -c1-300
 	git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.cpp' 'engine/*/fledge/*.cpp' 'tests/fledge/*.cpp' | sort -u
 	ls engine/fledge/generated/nemi_fdg*.c
 } | xargs -P "$(nproc)" -I{} bash -c '
-	case {} in *.c) gcc -std=gnu11 -fsyntax-only -w {} ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -isystem third_party -isystem third_party/box3d/include {} ;; esac' ||
+	case {} in *.c) gcc -std=gnu11 -fsyntax-only -w {} ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -Ilibraries/include -isystem third_party -isystem third_party/box3d/include {} ;; esac' ||
 	{ echo "syntax: not pushed"; exit 1; }
 if [ -n "$GENERATED" ]; then
 	git add -A -- "${made[@]}"
