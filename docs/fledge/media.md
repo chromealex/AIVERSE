@@ -21,7 +21,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | The calls of a gRPC channel: when one waits, starts, is sent again, ends, what its owner hears; what the headers of an answer mean and the headers of a question over HTTP/2, gRPC-Web and the WebSocket bridge | `engine/fledge/grpc_calls.fdg`, `grpc_answer.fdg` | C++ of `engine/grpc/Channel.cpp`, `Http2Transport.cpp`, `GrpcWebTransport.cpp`, `WebTransport.cpp`, but for the streams, callbacks and the gate |
 | Calls to servers (gRPC): packed headers, HTTP/2, HTTP/1.1 as it comes in, pieces of messages, addresses, results, when a call is tried again | `engine/fledge/hpack.fdg`, `grpc_link.fdg`, `grpc_text.fdg`, `net_web.fdg` | C++ of `engine/grpc/Hpack.cpp`, `Http2.cpp`, `Http1.cpp`, `GrpcUtil.cpp`, `Transport.h` |
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
-| WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
+| WebSocket and HTTP/1.1: handshake, frames, messages, pings, silence, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg`, `net_ws.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
 | The encrypted way to a battle server: open parts of packets, numbers seen before, tickets | `engine/fledge/net_secure.fdg` | C++ of `engine/net/SecureUdp.cpp`, `MatchTicket.cpp`, but for sessions, sockets and locks |
 | A bad network for tests and hosts in the local network | `engine/fledge/net_air.fdg`, `net_lan.fdg` | C++ of `engine/net/SimNet.cpp`, `Loopback.cpp`, `LanDiscovery.cpp`, but for queues and sockets |
@@ -35,7 +35,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Actions of a player from keys, sticks and fingers: modifiers, triggers, chords, contexts, who uses up a control, conflicts | `engine/fledge/input_flow.fdg` | C++ of `engine/platform/input/EnhancedInputCore.h` |
 | The files about it: `input/actions.json`, the profile of a player, the layouts that every game can start from | `engine/fledge/input_file.fdg`, `input_presets.fdg` | C++ of `engine/platform/EnhancedInputConfig.h`, `EnhancedInputPresets.h` |
 | Fingers, spoken commands and the hands of a headset as controls | `engine/fledge/touch_motion.fdg`, `voice_command.fdg`, `xr_hands.fdg` | C++ of `EnhancedInputAdapter.h`, `input/VoiceInput.h`, `input/XrInput.h`, but for events of the system |
-| Sounds of a game from audio.json: which one plays, how loud, limits, settings; the lines that characters speak | `engine/fledge/sound_bank.fdg`, `sound_choice.fdg`, `speech_line.fdg` | C++ of `engine/audio/AudioEngine.cpp`, `SpeechPlayer.cpp`, but for files, handles and devices |
+| Sounds of a game from audio.json: which one plays, how loud, limits, settings; the lines that characters speak, and who speaks when | `engine/fledge/sound_bank.fdg`, `sound_choice.fdg`, `speech_line.fdg`, `speech_desk.fdg` | C++ of `engine/audio/AudioEngine.cpp`, `SpeechPlayer.cpp`, but for files, handles and devices |
 | Voice chat: what the player set, as text and back, and how loud he is | `engine/fledge/voice_settings.fdg` | C++ of `engine/voice/VoiceChat.cpp`, but for sound, links and speakers |
 | A city on a server: what moves and what stands, what is near each player, all packets, tickets, the hero drawn ahead of the server | `engine/fledge/city.fdg` | C++ of `engine/net/city/CityNet.cpp`, `CityMirror.cpp`, but for the world, accounts and connections |
 | Descriptions of synthetic sounds and contacts in audio.json, the sound of a physics scene, neural voices: their settings, letters, pieces of a line, times | `engine/fledge/synth_file.fdg`, `contact_file.fdg`, `physics_sound.fdg`, `neural_lines.fdg` | C++ of `engine/audio/Synth.cpp`, `contact/ContactSound.cpp`, `contact/PhysicsSound.cpp`, `speech/NeuralVoice.cpp`, but for bodies, streams and the model |
@@ -187,7 +187,12 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
   point takes 290 ns (289), a tick of 4000 people on one server 7.1 ms (7.5), of 40 on four 85 µs (97), the choice of a region 59 µs (164).
 - `GPU-TWIN: exempt` and `SIMD: exempt` for both: packets and bookkeeping.
 
-A server of matches takes the same time as before (2 to 8 players: 0.2 to 0.6 us for an update without news). Pictures of 1920 x 1080 put into
+A server of matches takes the same time as before (2 to 8 players: 0.2 to 0.6 us for an update without news). A native end of a WebSocket gives the same bytes, messages and states as the C++ in 1,200 random connections with damaged and split frames, and takes
+half the time: a message of 60 bytes there and back 0.7 µs (1.8), of 20,000 bytes 50 µs (76). The way back in ms is 0 if the clock of the host went
+backwards; it was garbage. Lines of speech: the same sound to the bit, captions and warnings in 250 random scenes with neural voices that are late, fail
+or are refused; an update with 20 characters takes the same time. Lines that are rendered at the same moment are taken in the order they were asked for.
+
+Pictures of 1920 x 1080 put into
 frames, old and new in ms: NV12 0.31 and 0.31, NV21 0.40 and 0.40, P010 2.06 and 1.88, I420 0.56 and 0.47, YUYV 1.47 and 1.33. The sum of two
 parts of music with two million values takes 4.7 ms instead of 5.3.
 
