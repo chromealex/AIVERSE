@@ -1,0 +1,77 @@
+use encoding
+use maths
+use types
+
+// One source of random numbers and one sum for the programs that compare the package with the C library
+struct Rnd { s: long, trace: bool, scene: int, saves: [[u8]], quiet: bool, made: int }
+let R = Rnd { s: 1, trace: false, scene: 0, saves: [], quiet: false, made: 0 }
+fn rnd(a: f32, b: f32) -> f32 {
+	R.s = (R.s*1103515245+12345)%2147483648
+	let f = f32((R.s/256)%65536)/65535.0
+	return a+(b-a)*f
+}
+struct Hash { h: u64 }
+struct Scene { world: types.World, bodies: [types.BodyId], joints: [types.JointId], hulls: [types.HullData], shapes: [types.ShapeId] }
+
+fn qr() -> types.Quat {
+	let axis = maths.unit(vec3(rnd(-1.0, 1.0), rnd(-1.0, 1.0), rnd(-1.0, 1.0)))
+	return maths.make_quat_from_axis_angle(axis, rnd(-3.0, 3.0))
+}
+fn number(k: Hash, x: f32) {
+	if R.trace { print($"   {x}") }
+	k.h = (k.h^(x==x ? encoding.f32_bits(f64(x)) : 2143289344))*1099511628211
+}
+fn whole(k: Hash, x: int) {
+	if R.trace { print($"   {x}") }
+	k.h = (k.h^u64(long(x)&0xffffffff))*1099511628211
+}
+fn yes(k: Hash, x: bool) { whole(k, x ? 1 : 0) }
+fn vector(k: Hash, v: vec3) {
+	number(k, v.x)
+	number(k, v.y)
+	number(k, v.z)
+}
+fn turn(k: Hash, q: types.Quat) {
+	vector(k, q.v)
+	number(k, q.s)
+}
+fn pose(k: Hash, t: types.Transform) {
+	vector(k, t.p)
+	turn(k, t.q)
+}
+fn matrix(k: Hash, m: types.Matrix3) {
+	vector(k, m.cx)
+	vector(k, m.cy)
+	vector(k, m.cz)
+}
+fn box(k: Hash, b: types.AABB) {
+	vector(k, b.lower_bound)
+	vector(k, b.upper_bound)
+}
+fn mass(k: Hash, m: types.MassData) {
+	number(k, m.mass)
+	vector(k, m.center)
+	matrix(k, m.inertia)
+}
+fn any(a: f32, b: f32) -> f32 { return rnd(a, b) }
+fn any3() -> vec3 {
+	let x = rnd(-2.0, 2.0)
+	let y = rnd(-2.0, 2.0)
+	let z = rnd(-2.0, 2.0)
+	return vec3(x, y, z)
+}
+fn any_turn() -> types.Quat { return qr() }
+fn any_pose() -> types.Transform {
+	let p = any3()
+	return types.Transform { p: 0.25*p, q: qr() }
+}
+fn tell(name: str) {
+	if R.trace { print($" {name}") }
+}
+fn nothing() {
+}
+
+fn next_shape() -> u64 {
+	R.made += 1
+	return u64(R.made)
+}
