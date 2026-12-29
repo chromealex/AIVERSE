@@ -5299,8 +5299,8 @@ static tn_arr * f_cave_cells(S_cave_field_CaveForm v0, int64_t v1, int64_t v2, i
 static tn_arr * f_cave_shafts(S_cave_field_CaveForm v0, S_cave_field_CaveShaftForm v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, void * v6, void * v7);
 static tn_arr * f_cave_walls(S_cave_field_CaveForm v0, tn_arr * v1, tn_arr * v2, int64_t v3, S_cave_mesh_CaveBlock v4);
 static tn_arr * f_cave_walls_by(S_cave_mesh_CaveBlock v0, void * v1);
-static tn_arr * f_cave_edges_by(S_cave_mesh_CaveBlock v0, void * v1, tn_arr * v2, tn_arr * v3);
 static tn_arr * f_cave_edges(S_cave_field_CaveForm v0, S_cave_mesh_CaveBlock v1, tn_arr * v2, tn_arr * v3);
+static tn_arr * f_cave_edges_by(S_cave_mesh_CaveBlock v0, void * v1, tn_arr * v2, tn_arr * v3);
 static tn_arr * f_cave_index_of(tn_arr * v0, tn_arr * v1, int32_t v2);
 static inline int32_t f_cave_looked_at(int32_t v0, tn_arr * v1, int64_t v2, int64_t v3, int64_t v4, uint8_t v5);
 static S_cave_index_Probe * f__cave_probe(S_cave_field_CaveForm v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, S_cave_field_CavePoint v4);
@@ -13921,12 +13921,12 @@ static tn_arr * f_cave_walls_by(S_cave_mesh_CaveBlock v0, void * v1) {
 tn_arr * t_1 = f_mesh_cave_mesh(v0, v1);
 return t_1;
 }
-static tn_arr * f_cave_edges_by(S_cave_mesh_CaveBlock v0, void * v1, tn_arr * v2, tn_arr * v3) {
-tn_arr * t_1 = f_from_edges(v0, v1, v2, v3);
-return t_1;
-}
 static tn_arr * f_cave_edges(S_cave_field_CaveForm v0, S_cave_mesh_CaveBlock v1, tn_arr * v2, tn_arr * v3) {
 tn_arr * t_1 = f_of_edges(v0, v1, v2, v3);
+return t_1;
+}
+static tn_arr * f_cave_edges_by(S_cave_mesh_CaveBlock v0, void * v1, tn_arr * v2, tn_arr * v3) {
+tn_arr * t_1 = f_from_edges(v0, v1, v2, v3);
 return t_1;
 }
 static tn_arr * f_cave_index_of(tn_arr * v0, tn_arr * v1, int32_t v2) {
@@ -14623,9 +14623,9 @@ static tn_arr * f_look_texts(void) {
 tn_arr * v0;
 S_look_fields_LookField * v1;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 109655884866);
+tn_arr * t_1 = tn_arr_new(0, 8, 109655884868);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 109655884866);
+tn_arr * t_1 = tn_arr_new(0, 4, 109655884868);
 #endif
 v0 = t_1;
 tn_arr * t_2 = f_all_look_fields();
@@ -14657,7 +14657,7 @@ tn_arr * t_1 = f_all_look_fields();
 tn_arr *x_2 = t_1;
 int64_t n_2 = x_2->len;
 S_look_fields_LookField * *p_2 = x_2->p;
-tn_arr *t_2 = tn_arr_new(n_2, sizeof(S_look_fields_LookRange), 109655884873);
+tn_arr *t_2 = tn_arr_new(n_2, sizeof(S_look_fields_LookRange), 109655884875);
 S_look_fields_LookRange *o_2 = t_2->p;
 struct c_mesh_reduce_25 c_mesh_reduce_25 = { p_2, o_2 };
 if (tn_par(w_mesh_reduce_25, &c_mesh_reduce_25, sizeof c_mesh_reduce_25, n_2, 6, 0)) {
@@ -14698,7 +14698,7 @@ S_people_surfaces_PersonSurface * t_2 = f_surface_people_surfaces(t_1, v1, v2, v
 v6 = t_2;
 int64_t t_3 = (int64_t)0;
 S_people_surfaces_PersonMaterial t_4 = v6->f0;
-if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v5->len, 0)) tn_panic(1, 109655884886, t_3, v5->len);
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v5->len, 0)) tn_panic(1, 109655884888, t_3, v5->len);
 ((S_people_surfaces_PersonMaterial *)v5->p)[t_3] = t_4;
 tn_str * t_5 = v6->f1;
 return t_5;
@@ -14707,14 +14707,14 @@ static tn_str * f_look_wear(tn_str * v0, tn_arr * v1, tn_arr * v2) {
 S_people_look_Worn * v3;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 int64_t t_1 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v2->len, 0)) tn_panic(1, 109655884891, t_1, v2->len);
+if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v2->len, 0)) tn_panic(1, 109655884893, t_1, v2->len);
 S_people_look_LookMaterial t_2 = ((S_people_look_LookMaterial *)v2->p)[t_1];
 tn_ks = ks; tn_ksd = 0;
 S_people_look_Worn * t_3 = f_wear_people_look(v0, v1, t_2);
 v3 = t_3;
 int64_t t_4 = (int64_t)0;
 S_people_look_LookMaterial t_5 = v3->f1;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v2->len, 0)) tn_panic(1, 109655884892, t_4, v2->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v2->len, 0)) tn_panic(1, 109655884894, t_4, v2->len);
 ((S_people_look_LookMaterial *)v2->p)[t_4] = t_5;
 S_look_graph_Graph * t_6 = v3->f0;
 int32_t t_7 = v3->f2;
@@ -14727,14 +14727,14 @@ S_people_look_Worn * v10;
 S_look_graph_LookDot v11;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 int64_t t_1 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v2->len, 0)) tn_panic(1, 109655884899, t_1, v2->len);
+if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v2->len, 0)) tn_panic(1, 109655884901, t_1, v2->len);
 S_people_look_LookMaterial t_2 = ((S_people_look_LookMaterial *)v2->p)[t_1];
 tn_ks = ks; tn_ksd = 0;
 S_people_look_Worn * t_3 = f_wear_people_look(v0, v1, t_2);
 v10 = t_3;
 int64_t t_4 = (int64_t)0;
 S_people_look_LookMaterial t_5 = v10->f1;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v2->len, 0)) tn_panic(1, 109655884900, t_4, v2->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v2->len, 0)) tn_panic(1, 109655884902, t_4, v2->len);
 ((S_people_look_LookMaterial *)v2->p)[t_4] = t_5;
 S_look_graph_LookDot t_6;
 int32_t t_7 = v10->f1.f12;
@@ -14809,9 +14809,9 @@ static tn_arr * f_face_controls(void) {
 tn_arr * v0;
 S_face_form_FaceControl * v1;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 109655884925);
+tn_arr * t_1 = tn_arr_new(0, 8, 109655884927);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 109655884925);
+tn_arr * t_1 = tn_arr_new(0, 4, 109655884927);
 #endif
 v0 = t_1;
 tn_arr * t_2 = f_controls_face_form();
@@ -14843,7 +14843,7 @@ tn_arr * t_1 = f_controls_face_form();
 tn_arr *x_2 = t_1;
 int64_t n_2 = x_2->len;
 S_face_form_FaceControl * *p_2 = x_2->p;
-tn_arr *t_2 = tn_arr_new(n_2, sizeof(S_face_form_FaceRange), 109655884932);
+tn_arr *t_2 = tn_arr_new(n_2, sizeof(S_face_form_FaceRange), 109655884934);
 S_face_form_FaceRange *o_2 = t_2->p;
 struct c_mesh_reduce_26 c_mesh_reduce_26 = { p_2, o_2 };
 if (tn_par(w_mesh_reduce_26, &c_mesh_reduce_26, sizeof c_mesh_reduce_26, n_2, 6, 0)) {
@@ -14881,16 +14881,16 @@ S_face_form_FaceBoard * v6;
 S_face_form_FaceBoard * t_1 = f_board_face_form(v0, v1, v2, v3);
 v6 = t_1;
 int64_t t_2 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)v4->len, 0)) tn_panic(1, 109655884952, t_2, v4->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)v4->len, 0)) tn_panic(1, 109655884954, t_2, v4->len);
 S_vec3 t_3 = v6->f1;
 ((S_vec3 *)v4->p)[t_2] = t_3;
 int64_t t_4 = (int64_t)1;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v4->len, 0)) tn_panic(1, 109655884953, t_4, v4->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v4->len, 0)) tn_panic(1, 109655884955, t_4, v4->len);
 S_vec3 t_5 = v6->f2;
 ((S_vec3 *)v4->p)[t_4] = t_5;
 int64_t t_6 = (int64_t)0;
 int32_t t_7 = v6->f3;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)v5->len, 0)) tn_panic(1, 109655884954, t_6, v5->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)v5->len, 0)) tn_panic(1, 109655884956, t_6, v5->len);
 ((int32_t *)v5->p)[t_6] = t_7;
 tn_arr * t_8 = v6->f0;
 return t_8;
@@ -169417,8 +169417,8 @@ fl_arr_u8 nemi_fdg_cave_cells(CaveForm f, int64_t x, int64_t y, int64_t z, int32
 fl_arr_CaveShaft nemi_fdg_cave_shafts(CaveForm f, CaveShaftForm e, int64_t x0, int64_t z0, int64_t x1, int64_t z1, fl_fn_long_long__long surface, fl_fn_long_long__bool taken);
 fl_arr_f32 nemi_fdg_cave_mesh(CaveForm f, fl_arr_CaveShaft shafts, fl_arr_CaveBall balls, int64_t cap, CaveBlock b);
 fl_arr_f32 nemi_fdg_cave_mesh_by(CaveBlock b, fl_fn_long_long_long__long at);
-fl_arr_f32 nemi_fdg_cave_edges_by(CaveBlock b, fl_fn_long_long_long__long at, fl_arr_int edges, fl_arr_int faces);
 fl_arr_f32 nemi_fdg_cave_edges(CaveForm f, CaveBlock b, fl_arr_int edges, fl_arr_int faces);
+fl_arr_f32 nemi_fdg_cave_edges_by(CaveBlock b, fl_fn_long_long_long__long at, fl_arr_int edges, fl_arr_int faces);
 fl_arr_int nemi_fdg_cave_index(fl_arr_CaveShaft shafts, fl_arr_CaveBall balls, int32_t least);
 int32_t nemi_fdg_cave_looked_at(int32_t shafts, fl_arr_int index, int64_t x, int64_t y, int64_t z, bool balls);
 int64_t nemi_fdg_cave_ray(CaveForm f, fl_arr_CaveShaft shafts, fl_arr_CaveBall balls, fl_arr_int index, CavePoint from, CavePoint way, int64_t most, int64_t step);
@@ -172964,24 +172964,6 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_fdg_cave_mesh_by(CaveBloc
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_f32 nemi_fdg_cave_edges_by(CaveBlock fl_a0, fl_fn_long_long_long__long fl_a1, fl_arr_int fl_a2, fl_arr_int fl_a3) {
-	tn_lib_frame fr;
-	volatile fl_arr_f32 r;
-	memset((void *)&r, 0, sizeof r);
-	tn_lib_enter(&fr, 1);
-	if (!sigsetjmp(fr.j, 0)) {
-		tn_lib_globals_ready();
-		S_cave_mesh_CaveBlock q0 = fl_in_CaveBlock(fl_a0);
-		void * q1 = tn_lib_closure((void *)fl_tramp_64d06466, (void *)(fl_a1).fn, (fl_a1).ctx);
-		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(int32_t));
-		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(int32_t));
-		tn_arr * x = f_cave_edges_by(q0, q1, q2, q3);
-		tn_lib_ok();
-		r = (fl_arr_f32){ (float *)(x)->p, (x)->len };
-		tn_lib_leave(&fr);
-	} else tn_lib_failed(&fr);
-	return r;
-}
 __attribute__((visibility("default"))) fl_arr_f32 nemi_fdg_cave_edges(CaveForm fl_a0, CaveBlock fl_a1, fl_arr_int fl_a2, fl_arr_int fl_a3) {
 	tn_lib_frame fr;
 	volatile fl_arr_f32 r;
@@ -172994,6 +172976,24 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_fdg_cave_edges(CaveForm f
 		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(int32_t));
 		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(int32_t));
 		tn_arr * x = f_cave_edges(q0, q1, q2, q3);
+		tn_lib_ok();
+		r = (fl_arr_f32){ (float *)(x)->p, (x)->len };
+		tn_lib_leave(&fr);
+	} else tn_lib_failed(&fr);
+	return r;
+}
+__attribute__((visibility("default"))) fl_arr_f32 nemi_fdg_cave_edges_by(CaveBlock fl_a0, fl_fn_long_long_long__long fl_a1, fl_arr_int fl_a2, fl_arr_int fl_a3) {
+	tn_lib_frame fr;
+	volatile fl_arr_f32 r;
+	memset((void *)&r, 0, sizeof r);
+	tn_lib_enter(&fr, 1);
+	if (!sigsetjmp(fr.j, 0)) {
+		tn_lib_globals_ready();
+		S_cave_mesh_CaveBlock q0 = fl_in_CaveBlock(fl_a0);
+		void * q1 = tn_lib_closure((void *)fl_tramp_64d06466, (void *)(fl_a1).fn, (fl_a1).ctx);
+		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(int32_t));
+		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(int32_t));
+		tn_arr * x = f_cave_edges_by(q0, q1, q2, q3);
 		tn_lib_ok();
 		r = (fl_arr_f32){ (float *)(x)->p, (x)->len };
 		tn_lib_leave(&fr);
