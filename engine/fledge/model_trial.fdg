@@ -4,9 +4,12 @@ use drawn_model
 use encoding
 use model_draft
 use model_kept
+use model_moves
 use model_queue
+use model_submit
 use random
 use subsurface
+use wind_sway
 
 struct Dice { g: random.Pcg }
 
@@ -279,10 +282,10 @@ fn place(d: Dice, far: f32) -> mat4 {
 }
 
 fn plain_draw(m: drawn_model.Model, world: mat4) -> drawn_model.Draw {
-	return drawn_model.Draw { model: m, id: 0, world: world, places: [], looks: [], node_looks: [], shapes: [], baked: none, tint: vec4(1.0),
+	return drawn_model.Draw { model: m, traced: none, id: 0, world: world, places: [], looks: [], node_looks: [], shapes: [], baked: none, tint: vec4(1.0),
 		team: vec3(1.0), team_glow: 0.0, flash: 0.0, flash_colour: 0, burnt: 0.0, outline: vec4(0.0), flags: 0, variant: -1, only_material: -1,
 		materials: [], nodes: [], moves: false, motion: vec4(0.0), most_motion: 0.0, level: -1, level_shown: -1.0, own_level: false, stream: none,
-		still: none, sure: drawn_model.Sure { stream: false, moves: false, wind: false, card: false }, chosen: none, chosen_parts: [],
+		still: none, promise: none, sure: drawn_model.Sure { stream: false, moves: false, wind: false, card: false }, chosen: none, chosen_parts: [],
 		chosen_shadows: [], layers: 1, clip_id: 0, change: 0, owner: 0, owner_change: 0 }
 }
 
@@ -720,4 +723,114 @@ test "what is kept of models that never move changes nothing in the queue" {
 		for lively in [false, true] { used += _kept_agrees(seed, lively) }
 	}
 	assert used>500
+}
+
+// Owners that answer for how their draws move, a card and a wind. Most of it holds; here and there one thing does not.
+struct Moving {
+	now: model_moves.Now
+	air: model_moves.Air
+	ready, ready_indices: bool
+	stream_bytes, index_bytes: long
+}
+
+fn moving(seed: int, t: Trial) -> Moving {
+	let d = dice(seed+30000)
+	let trusts = chance(d, 50)
+	let number: u64 = chance(d, 96) ? 5 : 0
+	let out = Moving { now: model_moves.Now { streams: trusts||chance(d, 96), trusts: trusts, healthy: chance(d, 96), frame: number, fence: number,
+		vertices_ready: _ => true, indices_ready: _ => true, bytes: _ => 0 },
+		air: model_moves.Air { wind: wind_sway.SceneAir { x: chance(d, 80) ? around(d, 8.0) : 0.0, z: chance(d, 80) ? around(d, 8.0) : 0.0,
+			seconds: 100.0*share(d), gust: 1.2*share(d), bends: 0.035 }, shown: chance(d, 20) ? 1+below(d, 4) : 0 },
+		ready: chance(d, 96), ready_indices: chance(d, 96), stream_bytes: 0, index_bytes: chance(d, 96) ? 1000000 : 60 }
+	for a in t.draws {
+		let m = a.model
+		m.shape_change = 3
+		if chance(d, 80) { make_sure(d, a) }
+		a.sure = drawn_model.Sure { stream: false, moves: false, wind: false, card: false }
+		for l in a.looks { _other_graph(d, l) }
+		if chance(d, 20) {
+			for l in m.looks { _other_graph(d, l) }
+		}
+		if chance(d, 50) { a.moves = false } // the wind of the scene is for these
+		if let s = a.stream { out.stream_bytes = max(out.stream_bytes, long(s.count)*60) }
+		let streams = a.stream!=none
+		let when: u64 = chance(d, 50) ? number : chance(d, 96) ? 0 : 4
+		let moved: u64 = streams ? (len(a.places)>0&&chance(d, 60) ? 7 : 0) : chance(d, 95) ? 7 : 0
+		var pose: [mat4]? = none
+		if when!=0&&(moved!=0||chance(d, 4)) {
+			let places = copy(a.places)
+			if len(places)>0&&chance(d, 4) { places[0] = place(d, 1.0) }
+			pose = places
+		}
+		let size: f32 = chance(d, 97) ? 1.0 : -1.0
+		let half = vec3(size)
+		a.promise = drawn_model.Promise { source: chance(d, 96) ? 1 : 0, still: chance(d, 3), stream_change: chance(d, 96) ? 2 : 0,
+			stream_far: chance(d, 95) ? share(d) : f32([0.0/0.0, -1.0, 9000.0][below(d, 3)]), frame: when, fence: when, shape_change: chance(d, 97) ? 3 : 2,
+			stream_pose: pose, motion_change: moved, low: -half, high: half, card: chance(d, 80), clusters: chance(d, 3) }
+		if chance(d, 3) { a.motion.w = 2.0 }
+		if chance(d, 3) { a.motion.x = 1.5 }
+	}
+	if chance(d, 4) { out.stream_bytes -= 60 }
+	if !out.now.healthy { t.q.card_picks = false }
+	out.now.vertices_ready = _ => out.ready
+	out.now.indices_ready = _ => out.ready_indices
+	out.now.bytes = id => id==9000 ? out.stream_bytes : out.index_bytes
+	return out
+}
+
+fn _other_graph(d: Dice, l: drawn_model.Look) {
+	if let g = l.graph {
+		if g.kind==drawn_model.GraphKind.Canopy&&chance(d, 50) {
+			g.kind = chance(d, 50) ? drawn_model.GraphKind.Spatial : drawn_model.GraphKind.Field
+		}
+	}
+}
+
+// As `run`, with all of that.
+fn run_moving(t: Trial, x: Moving, takers: model_submit.Takers) {
+	takers.asks_sure = true
+	takers.probe_wants = (low, high) => low.x+high.y>0.0
+	let s = model_submit.Scene { queue: t.q, kept: model_kept.new_kept(false, false), air: x.air, now: x.now, takers: takers }
+	for d in t.draws { model_submit.draw(s, d, true) }
+}
+
+// Recorded with the C++ like the test above.
+test "a wind, streams and what owners promise go into the queue as they always did" {
+	var h: u64 = 1469598103934665603
+	var seen: [int] = [0, 0, 0]
+	for seed in 1..300 {
+		for lively in [false, true] {
+			let t = scene(seed, lively, true)
+			let x = moving(seed, t)
+			let blown = t.draws[0].motion
+			let takers = model_submit.no_takers()
+			takers.shadow_pages = _ => _add(seen, 0)
+			takers.copies = _ => _add(seen, 1)
+			takers.rays = (_, streams) => _add(seen, streams ? 2 : 1)
+			run_moving(t, x, takers)
+			assert drawn_model.same4(blown, t.draws[0].motion)
+			h = fold(fold(h, words(t.q)), counted(t.q))
+		}
+	}
+	assert h==0x0e14f8ef5e30335f
+	assert seen[0]>seen[1]/2&&seen[2]>0
+}
+
+fn _add(to: [int], i: int) { to[i] += 1 }
+
+test "a mask cuts the shadow as it cuts the colour" {
+	let l = plain_look()
+	l.alpha = model_draft.Alpha.Mask
+	l.vertex_colours = false
+	assert model_moves.cuts_alike(l)
+	l.team = model_draft.Team.VertexAlpha
+	assert !model_moves.cuts_alike(l)
+	l.team = model_draft.Team.Tint
+	l.cutoff = 0.0/0.0
+	assert !model_moves.cuts_alike(l)
+	l.cutoff = 0.5
+	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Wind, quality: 0, moves: true, pictures: 0 }
+	assert model_moves.cuts_alike(l)
+	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Field, quality: 0, moves: true, pictures: 0 }
+	assert !model_moves.cuts_alike(l)
 }
