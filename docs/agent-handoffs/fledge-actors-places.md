@@ -8,6 +8,7 @@ Owner: engine. Branch `claude/project-thread-otji7q`, goes into `claude/project-
 - `tests/fledge/match_people.cpp` has five more kinds of matches here: a crowd with units, last standing with bots that nobody commands, the same
   with `bots` rules, houses with such bots, buildings that are put on people. Each function was seen to be called in them.
 
-RESULTS
+Checked on Linux, gcc, Release, before the merge with the shared branch: the thirteen kinds of matches without programmed shots give the digests of the C++.
+The merged tree was checked by syntax only; its full build and tests are run by the main port thread.
 
 NOT RUN: numeric mode float of a whole match, Metal, WebAssembly, MSVC, macOS, iOS, Android, Studio, `check_feature.py`.
