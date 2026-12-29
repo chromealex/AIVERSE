@@ -1,4 +1,4 @@
-# fledge-apps, stages 96-104: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios, scripts, mods, networks
+# fledge-apps, stages 96-105: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios, scripts, mods, networks, the open map
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -99,4 +99,33 @@ Checked: 5,241 random calls with their files, old server against new. What diffe
 - with two mistakes in one call another one is named.
 MCP tests of terrain, TerraWeave, planets and the registry pass with the new server. Not run: Studio, tests_editor.
 
-Next step: numbers and devices (their rules are in libraries/), planets, materials after `fs.is_link` of Fledge.
+## Stage 105: the open map, its objects and players
+
+`map_ops.fdg` (22 operations: map_*, terrain_paint, terrain_level, terrain_height, region_*, undo, redo, resource_paint) and `object_ops.fdg`
+(entity_*, road_toggle, player_*). `document_paths.fdg` finds and changes values by a path such as "waves[0].route". The host is `MapOps.cpp`;
+`Workspace.cpp` lost 750 lines. A step `map` takes several parts, and `things` changes objects in place; both are one step to undo.
+
+Checked: 6,600 random calls, old server against new, with the whole map after each call and all files; 2D maps and one with planets. The same
+but for what is meant:
+- a call of player_set or entity_update with a mistake changes nothing now; before, it left what it had done until then and a step to undo;
+- map_set keeps the finer ground of a map, which it lost before; map_get does not give the raw bytes of files of heights as text any more;
+- the painting of ore and other resources had the name field_paint, which the grid fields took over, so no agent could call it: it is
+  resource_paint now;
+- the first map_generate of `Workspace.cpp`, replaced at each start by the one of `GenOps.cpp`, is gone.
+Not run: Studio, tests_editor.
+
+## Stage 106: rules, settings of a project, projects and builds, operations of Studio
+
+`game_documents.fdg` (rules_get, rules_list, rules_set, rules_merge, rules_delete, game_info, set_manifest, web_graphics, gpu_preference,
+project_history_*), `game_projects.fdg` (list_*, open_game, create_*, project_migrate, asset_*, build_*) and `studio_links.fdg` (66 operations that
+only an open Studio does: names, parameters and what they answer without one). The host is `GameDocuments.cpp`; `Workspace.cpp` lost 550 lines.
+A change asks for the part of a document that its path goes into and puts that part back; the loader of the game judges the whole, and a
+change that it refuses leaves memory and files as they were. New needs of an operation: "manifest", "original" and "link".
+
+Checked: 5,000 random calls, old server against new, with the rules and all files after each call: no difference. The list of tools with its
+descriptions is the same but for `resource_paint`; that comparison found that stage 104 had doubled a sentence in four descriptions, which is
+mended. Not run: Studio, tests_editor, a build that ends well.
+
+The test `nemibuild_content_skips_wgslpack` looked for a function that stage 84 had moved to `game_sources.fdg`; it looks there now.
+
+Next step: planets, generators of maps, materials after `fs.is_link` of Fledge.

@@ -1540,7 +1540,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME speech_neural COMMAND nemi_speech_neural_tests)
 endif()
 
-add_library(nemi_game_audio STATIC engine/view/game/GameAudio.cpp engine/view/fledge/GameSounds.cpp engine/view/game/GameAcoustics.cpp engine/audio/AudioScriptSound.cpp)
+add_library(nemi_game_audio STATIC engine/view/game/GameAudio.cpp engine/view/game/fledge/GameSounds.cpp engine/view/game/GameAcoustics.cpp engine/audio/AudioScriptSound.cpp)
 target_link_libraries(nemi_game_audio PUBLIC nemi_game nemi_audio)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_soft_ground_tests tests/ground/soft_ground.cpp)
@@ -1639,7 +1639,7 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 # Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraCueScheduler.cpp engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuPoolWorld.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphPool.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
@@ -1680,6 +1680,7 @@ add_library(nemi_models STATIC
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GlobalGeometryPool.cpp
+    engine/render/GrassPatch.cpp engine/render/RockModel.cpp engine/render/TerrainLod.cpp engine/render/TreeModel.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
     engine/render/ModelFiles.cpp   # readers in Fledge: OBJ, PLY, STL, 3DS
     engine/render/GltfDress.cpp
@@ -2788,7 +2789,7 @@ if(NEMI_VULKAN)
         endif()
         # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
         add_executable(nemi_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
-        target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan nemi_fledge)
         add_test(NAME rt_vulkan_accel COMMAND nemi_rt_vulkan_accel_tests)
         set_tests_properties(rt_vulkan_accel PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         # GL_EXT_ray_query debug kernel -> SPIR-V 1.4 and the debug blit, CPU only (vendored glslang).
@@ -3139,10 +3140,10 @@ nemi_game_module(NEMI_GAME_WITH_ROADS "Include the spline road view (map \"roadN
 
 add_library(nemi_game_view STATIC engine/view/game/GameView.cpp engine/view/game/GameTerrain.cpp
     engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GamePictureStones.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
-    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/fledge/UnitLook.cpp engine/view/fledge/RegionSwipe.cpp engine/view/fledge/PlanetPlants.cpp engine/view/fledge/HeroControls.cpp engine/view/fledge/UnitMotion.cpp engine/view/game/GameAnimate.cpp
+    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/fledge/UnitLook.cpp engine/view/fledge/RegionSwipe.cpp engine/view/fledge/PlanetPlants.cpp engine/view/fledge/HeroControls.cpp engine/view/game/fledge/UnitMotion.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/fledge/SceneLights.cpp engine/view/game/GameGroundFx.cpp engine/view/fledge/MarkLook.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
-    engine/view/game/GameFieldView.cpp engine/view/fledge/FieldSheet.cpp engine/view/game/GridSceneView.cpp
+    engine/view/game/GameFieldView.cpp engine/view/game/fledge/FieldSheet.cpp engine/view/game/GridSceneView.cpp
     engine/view/game/DirectControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
     engine/view/game/EncounterDecals.cpp   # boss encounters: telegraph decals, status rings (agent-df-encounters-glue)
     engine/view/game/GamePlanetRender.cpp engine/view/game/GamePlanetView.cpp engine/view/game/GamePlanetGroundFx.cpp engine/view/game/GamePlanetFlora.cpp)
@@ -4128,8 +4129,7 @@ target_sources(nemi_game PRIVATE engine/game/Tiles.cpp)
 # terrain / map generator (agent-terrain-gen): integer noise, erosion, biomes, fair starts, presets, planets
 nemi_game_module(NEMI_GAME_WITH_MAPGEN "Include the map generator (map \"generate\" blocks)"
     engine/game/disabled/MapGen.cpp
-    engine/game/gen/GenNoise.cpp engine/game/gen/GenField.cpp engine/game/gen/GenTerrain.cpp
-    engine/game/gen/GenContent.cpp engine/game/gen/GenCity.cpp engine/game/gen/GenPlanet.cpp engine/game/gen/GenWorld.cpp engine/game/gen/MapGen.cpp)
+    engine/game/gen/GenNoise.cpp engine/game/gen/GenField.cpp engine/game/gen/MapGen.cpp)
 add_library(nemi_render2d STATIC engine/render/SpriteBatch.cpp engine/render/TextureCache.cpp)
 target_include_directories(nemi_render2d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 target_link_libraries(nemi_render2d PUBLIC nemi_pack nemi_fledge)   # protected build: wipe plaintext pixels after upload
@@ -4137,7 +4137,7 @@ target_sources(nemi_game_view PRIVATE engine/view/fledge/SpriteFile.cpp)
 # sprite types (rules types with a "sprite" block) and tile maps (map "tiles")
 nemi_game_module(NEMI_GAME_WITH_2D_VIEW "Include the 2D view (sprite types, map \"tiles\")"
     engine/game/disabled/Rts2DView.cpp TARGET nemi_game_view
-    engine/view/game/GameSprites.cpp engine/view/fledge/SpriteLay.cpp engine/view/game/GameTileView.cpp)
+    engine/view/game/GameSprites.cpp engine/view/game/fledge/SpriteLay.cpp engine/view/game/GameTileView.cpp)
 target_link_libraries(nemi_game_view PUBLIC nemi_render2d)
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TileOps.cpp)
@@ -4185,7 +4185,7 @@ endif()
 # numbers, bars). nemi_overlay_data: GPU-free schema / validation / templates, shared by the view and
 # the editor core (MCP overlay_* operations); the evaluator + renderer live in nemi_game_view.
 # ---------------------------------------------------------------------------
-add_library(nemi_overlay_data STATIC engine/view/fledge/OverlayFile.cpp engine/view/fledge/OverlayShapes.cpp engine/view/fledge/OverlayRules.cpp)
+add_library(nemi_overlay_data STATIC engine/view/fledge/OverlayFile.cpp engine/view/game/fledge/OverlayShapes.cpp engine/view/game/fledge/OverlayRules.cpp)
 target_link_libraries(nemi_overlay_data PUBLIC nemi_game)
 target_include_directories(nemi_overlay_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(nemi_game_view PRIVATE engine/view/game/GameOverlays.cpp engine/view/game/GameOverlaysDraw.cpp)
@@ -4549,7 +4549,7 @@ endif()
 
 # Project import (shared Python pipeline + editor/MCP bridge).
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp apps/editor/core/MapOps.cpp apps/editor/core/GameDocuments.cpp
         apps/editor/core/PackageTool.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -7588,6 +7588,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # and fragment-only Shader Graph pipeline identity (no native GPU needed).
     add_executable(nemi_gpu_icb_material_contract_test tests/render/gpu_icb_material_contract.cpp)
     target_include_directories(nemi_gpu_icb_material_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_gpu_icb_material_contract_test PRIVATE nemi_macro nemi_models)
     add_test(NAME gpu_icb_material_contract COMMAND nemi_gpu_icb_material_contract_test)
     # Optional shader compiler: do not fail platforms that do not ship
     # glslangValidator, but register a real failing test when it is present.
@@ -9326,7 +9327,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(nemi_lighting_${lighting_fixture}_test
                                    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         # fixtures may use engine/data/Json (VirtualShadowHostSettings.h)
-        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_materials nemi_engine)
+        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_models nemi_materials nemi_engine)
         add_test(NAME lighting_${lighting_fixture}
                  COMMAND nemi_lighting_${lighting_fixture}_test)
         set_tests_properties(lighting_${lighting_fixture} PROPERTIES LABELS "Lighting")
