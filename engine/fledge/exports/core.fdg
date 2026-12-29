@@ -37,6 +37,7 @@ use sealing
 use signing
 use space_ways
 use spatial
+use static_boxes
 use vectors
 
 // RGBA of the tile of a material of the roads.
@@ -649,4 +650,9 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 @export(nemi_fdg_relaunch_report) fn relaunch_report(patch, build: str, tick: long, restored: bool, trouble: str, old: [long], old_texts: [str], new: [long], new_texts: [str]) -> str {
 	let nothing = relaunch.Trace { tick, target: "", digest: "", state: [], probes: [], values: [], there: [] }
 	return relaunch.report(patch, build, tick, restored, trouble, trouble=="" ? relaunch.of_rows(old, old_texts) : nothing, trouble=="" ? relaunch.of_rows(new, new_texts) : nothing)
+}
+
+// Boxes of a level for the physics scene (engine/physics/StaticBoxBatch.h).
+@export(nemi_fdg_static_boxes) fn static_boxes_of(boxes: [static_boxes.GivenBox], x, y, z: f64) -> [static_boxes.StaticBody] {
+	return static_boxes.prepare(boxes, corner_space.vec(x, y, z))
 }

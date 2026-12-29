@@ -1,0 +1,135 @@
+// Boxes of a level that never move, made ready for the physics scene (engine/physics/StaticBoxBatch.h): all of them or none.
+use geometry/space
+use math
+use turned_boxes
+
+const MOST = 4096
+const FARTHEST = 100000.0
+
+value struct GivenBox {
+	center, half: space.Vec
+	x, y, z: space.Vec // its axes in the world
+}
+
+value struct StaticBody {
+	px, py, pz: f32
+	sx, sy, sz: f32 // the whole size
+	qx, qy, qz, qw: f32
+}
+
+fn _finite(x: f64) -> bool = abs(x)<math.INF
+
+fn _turn(b: GivenBox) -> [f64] {
+	let trace = b.x.x+b.y.y+b.z.z
+	if trace>0.0 {
+		let s = 2.0*sqrt(1.0+trace)
+		return [(b.y.z-b.z.y)/s, (b.z.x-b.x.z)/s, (b.x.y-b.y.x)/s, s/4.0]
+	}
+	// m[column*3+row]
+	let m = [b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z]
+	var i = 0
+	if m[4]>m[0] { i = 1 }
+	if m[8]>m[i*4] { i = 2 }
+	let j = (i+1)%3
+	let k = (i+2)%3
+	let s = 2.0*sqrt(1.0+m[i*4]-m[j*4]-m[k*4])
+	let q = [0.0, 0.0, 0.0, (m[j*3+k]-m[k*3+j])/s]
+	q[i] = s/4.0
+	q[j] = (m[i*3+j]+m[j*3+i])/s
+	q[k] = (m[i*3+k]+m[k*3+i])/s
+	return q
+}
+
+fn _body(b: GivenBox, by: space.Vec) -> StaticBody? {
+	if !turned_boxes.is_frame(b.x, b.y, b.z, 1e-8) { return none }
+	let q = _turn(b)
+	let size = sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3])
+	if !_finite(size)||size<=0.0 { return none }
+	// one sign for one turn, also for half turns
+	var sign = 1.0
+	for i in 0..4 {
+		if q[3-i]!=0.0 {
+			sign = q[3-i]<0.0 ? -1.0 : 1.0
+			break
+		}
+	}
+	var out = StaticBody { px: 0.0, py: 0.0, pz: 0.0, sx: 0.0, sy: 0.0, sz: 0.0,
+		qx: f32(sign*q[0]/size), qy: f32(sign*q[1]/size), qz: f32(sign*q[2]/size), qw: f32(sign*q[3]/size) }
+	let c = b.center+by
+	for v in [b.half.x, b.half.y, b.half.z] {
+		if !(v>=0.005&&v<=10000.0) { return none }
+	}
+	for v in [c.x, c.y, c.z] {
+		if !(abs(v)<=FARTHEST) { return none }
+	}
+	out.px = f32(c.x)
+	out.py = f32(c.y)
+	out.pz = f32(c.z)
+	out.sx = f32(2.0*b.half.x)
+	out.sy = f32(2.0*b.half.y)
+	out.sz = f32(2.0*b.half.z)
+	return _fits(b, c, out) ? out : none
+}
+
+// Whether all corners are in the world, and no farther than a millimetre from where they were meant to be after the numbers became small ones.
+fn _fits(b: GivenBox, c: space.Vec, o: StaticBody) -> bool {
+	let l = sqrt(o.qx*o.qx+o.qy*o.qy+o.qz*o.qz+o.qw*o.qw)
+	if !_finite(f64(l))||l<=0.0 { return false }
+	let x = f64(o.qx/l)
+	let y = f64(o.qy/l)
+	let z = f64(o.qz/l)
+	let w = f64(o.qw/l)
+	let made = [1.0-2.0*(y*y+z*z), 2.0*(x*y+w*z), 2.0*(x*z-w*y), 2.0*(x*y-w*z), 1.0-2.0*(x*x+z*z), 2.0*(y*z+w*x), 2.0*(x*z+w*y), 2.0*(y*z-w*x), 1.0-2.0*(x*x+y*y)]
+	let meant = [b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z]
+	let half = [b.half.x, b.half.y, b.half.z]
+	let size = [f64(o.sx)/2.0, f64(o.sy)/2.0, f64(o.sz)/2.0]
+	let center = [c.x, c.y, c.z]
+	let place = [f64(o.px), f64(o.py), f64(o.pz)]
+	let e = turned_boxes.extent(_shape(b))
+	let wide = [e.x, e.y, e.z]
+	for a in 0..3 {
+		var wrong = abs(place[a]-center[a])
+		for i in 0..3 { wrong += abs(made[i*3+a]*size[i]-meant[i*3+a]*half[i]) }
+		if abs(center[a])+wide[a]>FARTHEST||wrong>0.001 { return false }
+	}
+	return true
+}
+
+fn _shape(b: GivenBox) -> space.Turned = space.Turned { center: b.center, x: b.x, y: b.y, z: b.z, half: b.half }
+
+fn _before(a, b: StaticBody) -> bool {
+	if a.px!=b.px { return a.px<b.px }
+	if a.py!=b.py { return a.py<b.py }
+	if a.pz!=b.pz { return a.pz<b.pz }
+	if a.sx!=b.sx { return a.sx<b.sx }
+	if a.sy!=b.sy { return a.sy<b.sy }
+	if a.sz!=b.sz { return a.sz<b.sz }
+	if a.qx!=b.qx { return a.qx<b.qx }
+	if a.qy!=b.qy { return a.qy<b.qy }
+	if a.qz!=b.qz { return a.qz<b.qz }
+	return a.qw<b.qw
+}
+
+// The bodies of the boxes moved by `by`, in an order that does not depend on the one given. Empty if a box is not valid, too thin or out of the world, or
+// if two of them share more than a side.
+fn prepare(boxes: [GivenBox], by: space.Vec) -> [StaticBody] {
+	let out: [StaticBody] = []
+	if len(boxes)==0||len(boxes)>MOST||!(abs(by.x)<=FARTHEST&&abs(by.y)<=FARTHEST&&abs(by.z)<=FARTHEST) { return out }
+	for b in boxes {
+		if let body = _body(b, by) { push(out, body) } else { return [] }
+	}
+	let around = map(boxes, b => turned_boxes.extent(_shape(b)))
+	for i in 0..len(boxes) {
+		let a = _shape(boxes[i])
+		let e = around[i]
+		for j in 0..i {
+			// most are nowhere near each other
+			let f = around[j]
+			let d = boxes[j].center
+			if abs(a.center.x-d.x)>e.x+f.x+1e-6||abs(a.center.y-d.y)>e.y+f.y+1e-6||abs(a.center.z-d.z)>e.z+f.z+1e-6 { continue }
+			if turned_boxes.inside_each_other(a, _shape(boxes[j]), 1e-9, 1e-12) { return [] }
+		}
+	}
+	sort_by(out, (a, b) => _before(a, b))
+	return out
+}
