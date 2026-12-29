@@ -14,6 +14,7 @@ use map_tables
 use map_ways
 use meta_host
 use globs
+use mods
 use msgpack
 use nav_ground
 use navigation/ground as floor_finder
@@ -631,3 +632,18 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 @export(nemi_fdg_meta_wrong_profile) fn meta_wrong_profile(all, profile: str) -> str = meta_host.wrong_profile(all, profile)
 
 @export(nemi_fdg_meta_purse) fn meta_purse(all, profile, act, args: str, now: long, operation: str, tell: fn(str, str)) -> int = meta_host.use_purse(all, profile, act, args, now, operation, tell)
+
+// Player mods (engine/mods/Mods.h): mods.fdg.
+@export(nemi_fdg_mods_resolve) fn mods_resolve(game, trust: str, always: bool, folders: [str], order: str) -> str! = mods.resolve(game, trust, always, folders, order)
+
+@export(nemi_fdg_mods_content) fn mods_content(path: str, layers, logic: [str], own: str) -> str! = mods.content(path, layers, logic, own)
+
+@export(nemi_fdg_mods_policy) fn mods_policy(game, trust: str) -> str! = mods.policy_text(game, trust)
+
+@export(nemi_fdg_mods_wrong_policy) fn mods_wrong_policy(block: str) -> str = mods.wrong_block(block)
+
+@export(nemi_fdg_mods_order) fn mods_order(source: str) -> str = mods.order_text(source)
+
+@export(nemi_fdg_mods_started) fn mods_started(id, title, author, game, version: str) -> str! = mods.started(id, title, author, game, version)
+
+@export(nemi_fdg_mods_list_files) fn mods_list_files(dir: str) -> str! = mods.list_files(dir)

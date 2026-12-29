@@ -1042,7 +1042,7 @@ target_link_libraries(nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Player mods (docs/mods.md): mod.json format, Ed25519 trust like Studio plugins, load order, conflicts and the
 # content overlay. Runtime library of the client; Workspace uses it for the mods_* MCP operations.
-add_library(nemi_mods STATIC engine/mods/Mods.cpp engine/mods/Ed25519.cpp)
+add_library(nemi_mods STATIC engine/mods/Mods.cpp)
 target_link_libraries(nemi_mods PUBLIC nemi_engine nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_mods PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_mods PUBLIC cxx_std_20)
