@@ -180,11 +180,16 @@ fn _push(f: Field, p: _Patch, soft, stiff: long, low: int) -> long {
 		let from = p.x0+f.nx*(p.z0+row)
 		let own = n*row
 		for x in 0..n {
-			let bottom = max(shape[own+x]+low, 0)
-			if height[from+x]>bottom {
-				cells += 1
-				deep += (top[from+x]-bottom)>>4
-			}
+			// no jump, so that several cells are done at once
+			let up = shape[own+x]
+			let here = height[from+x]
+			let upper = top[from+x]
+			let bottom = max(unchecked(up+low), 0)
+			let more = unchecked(upper-bottom)>>4
+			let one = here>bottom ? 1 : 0
+			let pressed = unchecked(more&-one)
+			cells = unchecked(cells+long(one))
+			deep = unchecked(deep+long(pressed))
 		}
 	}
 	return soft*cells*(METRE/16)+stiff*deep
@@ -262,14 +267,18 @@ fn press(f: Field, t: Tool) -> Track {
 	var gone: long = 0
 	var cells = 0
 	let hit = array(len(shape), false)
-	for i in 0..len(shape) {
-		let at = x0+i%n+f.nx*(z0+i/n)
-		let bottom = max(shape[i]+low, 0)
-		if f.height[at]<=bottom { continue }
-		gone += f.height[at]-bottom
-		f.height[at] = bottom
-		hit[i] = true
-		cells += 1
+	for z in z0..z1 {
+		let from = x0+f.nx*z
+		let own = n*(z-z0)
+		for x in 0..n {
+			let bottom = max(shape[own+x]+low, 0)
+			let here = f.height[from+x]
+			if here<=bottom { continue }
+			gone += here-bottom
+			f.height[from+x] = bottom
+			hit[own+x] = true
+			cells += 1
+		}
 	}
 	let track = Track { height: f32(low)/65536.0, sink: f32(highest-low)/65536.0, cells, carried }
 	if cells==0 { return track }

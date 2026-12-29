@@ -13,9 +13,11 @@
 #include "engine/compute/shaders/generated/caves.h"
 #include "engine/compute/shaders/generated/cell_fields.h"
 #include "engine/compute/shaders/generated/cell_search.h"
+#include "engine/compute/shaders/generated/circles.h"
 #include "engine/compute/shaders/generated/cloth.h"
 #include "engine/compute/shaders/generated/convex_hull.h"
 #include "engine/compute/shaders/generated/convex_pairs.h"
+#include "engine/compute/shaders/generated/corridor.h"
 #include "engine/compute/shaders/generated/cube_sphere.h"
 #include "engine/compute/shaders/generated/debris.h"
 #include "engine/compute/shaders/generated/delaunay_fan.h"
@@ -71,6 +73,7 @@
 #include "engine/compute/shaders/generated/motion.h"
 #include "engine/compute/shaders/generated/motion_capture.h"
 #include "engine/compute/shaders/generated/nav_funnel.h"
+#include "engine/compute/shaders/generated/nav_layers.h"
 #include "engine/compute/shaders/generated/near_points.h"
 #include "engine/compute/shaders/generated/neighbour_grid.h"
 #include "engine/compute/shaders/generated/neural.h"
@@ -196,9 +199,16 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"cell_fields volumeStep", cell_fields::volumeStep()},
         {"cell_search search", cell_search::search()},
         {"cell_search descend", cell_search::descend()},
+        {"circles points", circles::points()},
+        {"circles lines", circles::lines()},
+        {"circles crossings", circles::crossings()},
+        {"circles arcs", circles::arcs()},
         {"cloth cloth", cloth::cloth()},
         {"convex_hull sides", convex_hull::sides()},
         {"convex_pairs pairs", convex_pairs::pairs()},
+        {"corridor rays", corridor::rays()},
+        {"corridor cutCorners", corridor::cutCorners()},
+        {"corridor steer", corridor::steer()},
         {"cube_sphere cells", cube_sphere::cells()},
         {"debris moveBodies", debris::moveBodies()},
         {"debris meet", debris::meet()},
@@ -403,6 +413,18 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"motion_capture smoothFace", motion_capture::smoothFace()},
         {"motion_capture keepFeet", motion_capture::keepFeet()},
         {"nav_funnel corners", nav_funnel::corners()},
+        {"nav_layers solids", nav_layers::solids()},
+        {"nav_layers filterFloors", nav_layers::filterFloors()},
+        {"nav_layers floors", nav_layers::floors()},
+        {"nav_layers connect", nav_layers::connect()},
+        {"nav_layers erodeBegin", nav_layers::erodeBegin()},
+        {"nav_layers erode", nav_layers::erode()},
+        {"nav_layers erodeEnd", nav_layers::erodeEnd()},
+        {"nav_layers regionsBegin", nav_layers::regionsBegin()},
+        {"nav_layers regions", nav_layers::regions()},
+        {"nav_layers sidesBegin", nav_layers::sidesBegin()},
+        {"nav_layers sidesJump", nav_layers::sidesJump()},
+        {"nav_layers simplify", nav_layers::simplify()},
         {"near_points nearest", near_points::nearest()},
         {"neighbour_grid keys", neighbour_grid::keys()},
         {"neighbour_grid clear", neighbour_grid::clear()},

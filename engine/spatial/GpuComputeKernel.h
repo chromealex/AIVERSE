@@ -42,9 +42,13 @@ public:
     }
     bool encode(gfx::Device& d,size_t kernel,std::initializer_list<gfx::BufferHandle> buffers,const void* params,
                 size_t paramBytes,uint32_t threads){
+        return encode(d,kernel,buffers.begin(),buffers.size(),params,paramBytes,threads);
+    }
+    bool encode(gfx::Device& d,size_t kernel,const gfx::BufferHandle* buffers,size_t count,const void* params,
+                size_t paramBytes,uint32_t threads){
         if(!ready(d)||kernel>=kernels_.size()||!threads||threads>kMaxGpuQueryEntries)return false;
         if(!d.beginCompute(kernels_[kernel]))return false;
-        uint32_t slot=0;for(auto h:buffers)d.setComputeBuffer(slot++,h);
+        for(uint32_t slot=0;slot<count;++slot)d.setComputeBuffer(slot,buffers[slot]);
         d.setComputeUniforms(params,paramBytes);
         const bool ok=d.dispatchChecked(threads);d.endCompute();return ok;
     }

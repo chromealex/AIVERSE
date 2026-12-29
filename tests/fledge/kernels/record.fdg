@@ -1,0 +1,46 @@
+// What a kernel did on the CPU, as lines that tools/fledge/kernel_tests.py puts into tests/fledge/kernels/recorded:
+// tests/render/recorded_kernels.h does the same on a GPU. A buffer has a name for one test. Its words are hexadecimal, `N*` before
+// a word says that it is there N times.
+//
+//   buffer NAME WORDS        run FILE KERNEL THREADS WORDS of the parameters : BUFFERS        check NAME WORDS DIGEST
+use words
+
+fn _hex(w: u32) -> str {
+	var out = ""
+	var left = long(w)
+	while left>0||out=="" {
+		let digit = int(left%16)
+		out = "0123456789abcdef"[digit..digit+1]+out
+		left = left/16
+	}
+	return out
+}
+
+fn _all(list: [u32]) -> str {
+	let out: [str] = []
+	var i = 0
+	while i<len(list) {
+		var n = 1
+		while i+n<len(list)&&list[i+n]==list[i] { n++ }
+		if n>1 { push(out, $"{n}*{_hex(list[i])}") } else { push(out, _hex(list[i])) }
+		i += n
+	}
+	return join(out, " ")
+}
+
+fn _flat(list: [uvec4]) -> [u32] {
+	let out: [u32] = []
+	for w in list {
+		push(out, w.x)
+		push(out, w.y)
+		push(out, w.z)
+		push(out, w.w)
+	}
+	return out
+}
+
+fn numbers(name: str, list: [u32]) { print($"#buffer {name} {_all(list)}") }
+fn buffer(name: str, list: [uvec4]) { numbers(name, _flat(list)) }
+fn run(kernel: str, threads: int, params: [uvec4], buffers: str) { print($"#run {kernel} {threads} {_all(_flat(params))} : {buffers}") }
+fn check(name: str, list: [uvec4]) { print($"#check {name} {4*len(list)} {words.digest(7, list)}") }
+fn check_numbers(name: str, list: [u32]) { print($"#check {name} {len(list)} {words.digest_numbers(7, list)}") }
