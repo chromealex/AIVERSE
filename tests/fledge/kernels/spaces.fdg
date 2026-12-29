@@ -4,6 +4,7 @@ use brick_field
 use brick_paths
 use brick_rows
 use graph_field
+use grid_rows
 use navigation/volume
 use navigation/volume_field
 use navigation/volume_regions
@@ -11,6 +12,7 @@ use record
 use sparse_paths
 use spatial/bricks
 use spatial/voxels
+use volume_paths
 use voxel_tree
 use words
 
@@ -396,4 +398,65 @@ test "spaces of voxels and of values in bricks" {
 		} else { assert(false) }
 	}
 	assert(brick_rows.of_bricks(bricks.bricks(0), bricks.cell(0, 0, 0), bricks.cell(0, 1, 1), false, v => v>0)==none)
+}
+
+test "ways through a small volume" {
+	let d = words.Dice { x: 16 }
+	var partial = 0
+	var over = 0
+	for round in 0..4 {
+		let s = _space(d, 13+2*round, 7+round, 11+round, false, 40, 2*round)
+		for i in 0..120 { volume.set(s, _roll_cell(d, s), true) }
+		for l in s.links {
+			volume.set(s, l.from, false)
+			volume.set(s, l.to, false)
+		}
+		for i in 0..len(s.open) { s.open[i] = i%4!=3 }
+		let n = s.width*s.height*s.depth
+		let edges = len(s._edges)
+		let cells = grid_rows.space(s)
+		let asked = 20
+		let queries: [uvec4] = []
+		for i in 0..asked {
+			let start = grid_rows.number(s, _free_cell(d, s))
+			let goal = grid_rows.number(s, _free_cell(d, s))
+			push(queries, _four(long(start), long(goal), i%5==2 ? 15+words.roll(d, 40) : 200000, 0))
+		}
+		let stride = 2*n+2*edges
+		let room = 27*n+edges
+		let size = _four(long(s.width), long(s.height), long(s.depth), long(n))
+		let info = _four(long(asked), long(len(s.links)), long(stride), long(room))
+		let extra = _four(long(n), 0, 0, 0)
+		let scratch: [u32] = array(stride*asked, u32(0))
+		let items = array(room*asked, _four(0, 0, 0, 0))
+		let results = array(asked, _four(0, 0, 0, 0))
+		let path: [u32] = array(n*asked, u32(0))
+		let p = volume_paths.Params { size: size, info: info, extra: extra }
+		for i in 0..asked {
+			volume_paths.search(_at(i), cells, queries, scratch, items, results, path, p)
+			let most: int = int(queries[i].z)
+			if let w = volume.path(s, grid_rows.cell(s, int(queries[i].x)), grid_rows.cell(s, int(queries[i].y)), most) {
+				assert(int(results[i].x)==(w.reached ? 1 : 0)&&int(results[i].y)==w.looked)
+				assert(int(results[i].z)==len(w.cells)&&int(results[i].w)==0)
+				for k in 0..len(w.cells) {
+					let linked = w.links[k]>=0
+					if linked { over++ }
+					assert(long(path[i*n+k])==long(grid_rows.number(s, w.cells[k]))+(linked ? 2147483648 : 0))
+				}
+				if !w.reached { partial++ }
+			} else { assert(false) }
+		}
+		if round==1 {
+			record.numbers("cells", cells)
+			record.buffer("queries", queries)
+			record.numbers("scratch", array(stride*asked, u32(0)))
+			record.buffer("items", array(room*asked, _four(0, 0, 0, 0)))
+			record.buffer("results", array(asked, _four(0, 0, 0, 0)))
+			record.numbers("path", array(n*asked, u32(0)))
+			record.run("volume_paths search", asked, [size, info, extra], "cells queries scratch items results path")
+			record.check("results", results)
+			record.check_numbers("path", path)
+		}
+	}
+	assert(partial>0&&over>0)
 }

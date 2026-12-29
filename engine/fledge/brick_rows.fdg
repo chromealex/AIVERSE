@@ -1,5 +1,6 @@
 // Spaces of navigation/volume as rows for the kernels that search in them: brick_paths.fdg (from brick to brick),
 // sparse_paths.fdg (straight lines) and brick_field.fdg (the cost to the nearest goal), all in engine/compute/shaders.
+use link_rows
 use navigation/volume
 use navigation/volume_field
 use navigation/volume_regions
@@ -75,26 +76,11 @@ fn ends(s: volume.Space) -> [volume.Cell] {
 	return map(order, k => volume._cell(k))
 }
 
-// The table of links.fdg: how many, by where they start, by where they end, and in their order. Places are the numbers in `ends`.
+// The table of links.fdg. Places are the numbers in `ends`.
 fn _add_links(out: [u32], s: volume.Space, all: [volume.Cell]) {
 	let number: {long: int} = {}
 	for i in 0..len(all) { number[volume._key(all[i])] = i }
-	let from = map(s._edges, e => number[volume._key(e.from)])
-	let to = map(s._edges, e => number[volume._key(e.to)])
-	let n = len(s._edges)
-	_add(out, long(n))
-	for list in 0..3 {
-		let order = range(0, n)
-		if list==0 { sort_by(order, i => from[i]) }
-		if list==1 { sort_by(order, i => to[i]) }
-		for i in order {
-			let e = s._edges[i]
-			_add(out, long(list==1 ? to[i] : from[i]))
-			_add(out, long(list==1 ? from[i] : to[i]))
-			_add(out, e.cost)
-			_add(out, list==2 ? long(e.link) : long(i)+(s.open[e.link] ? 0 : OFF))
-		}
-	}
+	link_rows.add(out, map(s._edges, e => number[volume._key(e.from)]), map(s._edges, e => number[volume._key(e.to)]), map(s._edges, e => e.cost), map(s._edges, e => e.link), s.open)
 }
 
 // For sparse_paths.fdg: `words`, then from `links` on how many ends there are, each with the two halves of its key and its number,

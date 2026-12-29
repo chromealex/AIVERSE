@@ -1,4 +1,4 @@
-// The steps from cell to cell of a planet with their costs (engine/fledge/SphereWays.h): where the steps of each cell start,
+// The steps from cell to cell of a planet with their costs (package `navigation/sphere`): where the steps of each cell start,
 // then {cell, cost} for each step.
 
 value struct Walk {

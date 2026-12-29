@@ -577,7 +577,6 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"volume_mesh samplesOf", volume_mesh::samplesOf()},
         {"volume_mesh vertices", volume_mesh::vertices()},
         {"volume_paths search", volume_paths::search()},
-        {"volume_paths line", volume_paths::line()},
         {"volume_view gas", volume_view::gas()},
         {"volume_view shapes", volume_view::shapes()},
         {"volume_view manyShapes", volume_view::manyShapes()},

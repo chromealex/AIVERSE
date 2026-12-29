@@ -14,13 +14,8 @@
     "docs/features/nav-stage3-volume.json",
     "docs/nav.md",
     "engine/fledge/SpaceWays.h",
-    "engine/nav/GpuCellSearch.h",
-    "engine/nav/GpuSphereNavigation.h",
-    "engine/fledge/SphereWays.h",
     "skills/core/nemi-nav/SKILL.md",
-    "tests/fledge/sphere_ways.cpp",
-    "tests/render/nav_gpu_fixture.h",
-    "tests/render/nav_gpu_sphere_fixture.h"
+    "tests/render/nav_gpu_fixture.h"
   ],
   "traits": {
     "editable": false,
@@ -33,8 +28,7 @@
       "status": "pass",
       "note": "Sparse brick walkability source (bricks / SVO / dense), hierarchical volume search, 3D flow fields, volume Theta* and Lazy Theta*, planet A* / HPA* / flow fields on cube-sphere and geodesic topologies with great-circle smoothing; each with a GPU twin.",
       "evidence": [
-        "engine/fledge/SpaceWays.h",
-        "engine/fledge/SphereWays.h"
+        "engine/fledge/SpaceWays.h"
       ]
     },
     "architecture": {

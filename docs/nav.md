@@ -4,36 +4,38 @@ NAV is the engine's one pathfinding and navigation library: `engine/nav`, namesp
 (`engine/spatial`, spatial structures and queries only). It knows no game genre: callers describe walkability (cells,
 graphs, spans, circles) and NAV does the rest. It is integer / Q47.16 fixed-point code with fixed iteration orders and
 tie breaks, so every result is the same on every machine of a match. Every algorithm has a GPU twin (Vulkan, OpenGL ES
-and Metal from one shader body) that is checked against the CPU bit for bit (`nemi_nav_gpu_vulkan`,
-`nemi_nav_gpu_gles`, `nemi_nav_gpu_metal`).
+and Metal from one shader body) that is checked against the CPU: `tests/fledge/kernels` compares each kernel with the Fledge package and records what a GPU
+must give, `nemi_compute_gpu_vulkan` / `_gles` / `_metal` run the records; `nemi_nav_gpu_*` check ORCA.
 
 ## Algorithms
 
 | algorithm | header | GPU twin |
 |---|---|---|
 | best-first search loop (shared open set, settle/expand) | `BestFirstSearch.h` | - |
-| graph A* / Dijkstra / flow, hierarchy, region cache | `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h` | `GpuGraphSearch.h` |
-| flow fields, A*, search over regions, sliced A* (in the Fledge package `navigation`) | `GridPathfinding.h`, `engine/fledge/GridWays.h` | `GpuGridNavigation.h`, `GpuGridPathQueries.h` |
-| JPS, Theta*, string pulling, LPA* / D* Lite (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` | `GpuGridPathQueries.h` (and a bidirectional A* only there) |
-| grid line of sight with the caller's step rules | `GridLineOfSight.h` | `GpuGridPathQueries.h` |
+| graph A* / Dijkstra / flow, hierarchy, region cache | `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h`; in Fledge the package `graphs` | `graph_field.fdg` |
+| flow fields, A*, search over regions, sliced A* | Fledge package `navigation` | `grid_field.fdg`, `grid_paths.fdg` over the rows of `engine/fledge/grid_rows.fdg` |
+| JPS, Theta*, string pulling, LPA* / D* Lite | Fledge package `navigation` | `grid_paths.fdg` (and a bidirectional A* only there), `grid_planner.fdg` |
+| grid line of sight with the caller's step rules | `GridLineOfSight.h` | `grid_paths.fdg` |
 | ORCA avoidance (Fledge, `crowd_rules.fdg`) | `engine/fledge/Crowd.h` | `GpuOrca.h` |
-| navigation mesh + funnel (in `engine/fledge/nav_rooms.fdg` and `nav_path.fdg`) | `NavMesh.h` | `GpuNavFunnel.h` |
+| navigation mesh + funnel (in `engine/fledge/nav_rooms.fdg` and `nav_path.fdg`) | `NavMesh.h` | `nav_funnel.fdg` |
 | navigation-mesh generation from triangles (in the Fledge package `navigation`) | `NavGround.h`, `engine/fledge/NavGround.h` | none |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
 | corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | `engine/compute/shaders/corridor.fdg` |
-| ways over the cells of a map, long ways over tiles, flow fields (the map grid's own searches) | `engine/fledge/MapWays.h` (`map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`) | `GpuCellSearch.h` over the tables of `map_tables.fdg` |
+| ways over the cells of a map, long ways over tiles, flow fields (the map grid's own searches) | `engine/fledge/MapWays.h` (`map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`) | `cell_search.fdg` over the tables of `engine/fledge/map_tables.fdg` |
 | circles (paths among circular obstacles) | Fledge package `navigation/circles` | `engine/compute/shaders/circles.fdg` |
-| composite planner (an algorithm per map region) | `CompositePlanner.h` | `GpuGraphSearch.h` (abstract graph) |
-| formations (slot offsets, march frame, 3D slots), flocking | `engine/fledge/Crowd.h` | `GpuNavGroups.h` |
-| ways of agents that never meet: in turn, or the cheapest together (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` (`gridTogether`) | `GpuNavGroups.h` (meetings of pairs) |
-| path request scheduling: priorities, aging, search budget per tick, path cache | `PathRequestQueue.h` | `GpuCellSearch.h` for the map grid's searches |
-| volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `GpuVolumeNavigation.h` |
+| composite planner (an algorithm per map region) | `CompositePlanner.h` | `graph_field.fdg` (abstract graph) |
+| formations (slot offsets, march frame, 3D slots), flocking | `engine/fledge/Crowd.h` | `groups.fdg` |
+| ways of agents that never meet: in turn, or the cheapest together | Fledge package `navigation` (`navigation/together`) | `groups.fdg` (meetings of pairs) |
+| path request scheduling: priorities, aging, search budget per tick, path cache | `PathRequestQueue.h` | `cell_search.fdg` for the map grid's searches |
+| volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `volume_paths.fdg` |
 | sparse volumes: brick walkability source from SPATIUM brick volumes / SVO | `engine/fledge/brick_rows.fdg` (`of_bricks`, `of_voxels`) | `words()` of the same file, read by every sparse twin |
 | sparse volumes: search over regions, bricks as clusters (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `engine/compute/shaders/brick_paths.fdg` |
 | sparse volumes: 3D flow fields for groups (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `engine/compute/shaders/brick_field.fdg` |
 | sparse volumes: Theta*, Lazy Theta*, brick-skipping line of sight, string pulling (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `engine/compute/shaders/sparse_paths.fdg` |
-| planets: ways, fields, coarser levels, straight and round routes on geodesic cells (in the Fledge package `navigation`) | `engine/fledge/SphereWays.h` | `GpuSphereNavigation.h` (+ `GpuCellSearch.h` kernels) |
+| planets: ways, fields, coarser levels, straight and round routes on geodesic cells | Fledge packages `navigation/sphere`, `navigation/sphere_route` | `sphere_levels.fdg`, `sphere_lines.fdg`, `sphere_route.fdg`, and `cell_search.fdg` over the tables of `engine/fledge/sphere_tables.fdg` |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
+
+Kernels without a folder are in `engine/compute/shaders`.
 
 Users: the engine's game map grid (`engine/game/MapGrid`, see "Game map grid" below), the bots library
 (`libraries/.../bots`), TerraWeave Caverns (3D cave graphs) and building circulation.
@@ -46,17 +48,12 @@ cell is blocked, is never used.
 
 | search | how links enter | header |
 |---|---|---|
-| grid A* (whole or sliced) | `gridAStar(g, s, t, &links)`, `GridAStarQuery` | `GridPathfinding.h` |
-| flow fields | `gridFlow(g, goals, &links)`: costs and directions (codes: k, 8 + edge, none) | `GridPathfinding.h` |
-| over regions | `GridSearch::Regions` has no links of its own: with links it searches the cheapest way | `GridPathfinding.h` |
-| Theta* and JPS | `gridFind(g, search, s, t, &links)`: a turn reached over a link is never shortcut across it | `GridPathfinding.h` |
-| LPA* / D* Lite | `fledge::gridReplan(costs, ends, fromStart, changes)`: a change opens or closes a link | `engine/fledge/GridWays.h` |
+| grids: cheapest, jump points, free turns, fields, searches kept while the grid changes | `navigation.link(grid, link)`, `grid.open[n]`: a turn reached over a link is never shortcut across it; over regions a grid with links is searched whole | Fledge package `navigation` |
 | graphs (A*, Dijkstra, flow, hierarchy, region cache) | `withLinks(graph, links)` adds the enabled links to `neighbors()` | `GridLinks.h` |
 | navigation mesh | `Mesh::setLinks({MeshLink...})`, `Mesh::findRoute(from, to, query, route)`: walk legs + link legs | `NavMesh.h` |
 | point-to-point over any owner mesh, tick-by-tick traversal | `planWithLinks`, `beginLink`, `stepLinkTraversal` (moved from nav-links) | `OffMeshLinks.h` |
 
-Paths report which steps crossed a link: `viaLink[i]` = link index + 1 for the cell entered over a link (grid
-searches), `RouteLeg::isLink()` on the mesh.
+Paths report which steps crossed a link: `links[i]` of a path of the package, `RouteLeg::isLink()` on the mesh.
 
 **Heuristics.** A straight-line bound is no longer admissible once a teleport can shortcut it. `LinkHeuristic`
 computes the exact shortest distance in the relaxed graph "free movement + every link" (one O(E²) Dijkstra over the
@@ -67,10 +64,9 @@ Dijkstra over cells + links. With no links every search keeps its previous resul
 **Areas.** `Query::areaMask` filters rectangles (and links) by area id for agent types (areas >= 64 always pass);
 `Query::areaCost` scales travel cost per area.
 
-**GPU.** `GridLinks::gpuSection()` is appended to the kernel's cost buffer (`GpuGridPathParams::extra.z/w`,
-`GpuNavParams::extra.y/z`). Kernels walk the same sorted link lists and build the same `LinkHeuristic` per thread;
-path cells entered over a link carry bit 31 (`kGpuPathViaLink`). Planners keep per-planner link switches
-(`kGpuPlannerLinkChange | link`). The graph twin takes links through `packGpuGraph(withLinks(graph, links))`.
+**GPU.** `engine/fledge/link_rows.fdg` writes the links behind the costs of a kernel (`GridLinks::gpuSection()` in C++). Kernels walk
+the same sorted lists and build the same bound per thread; path cells entered over a link carry bit 31. Planners keep
+link switches of their own.
 
 ## Navigation-mesh generation
 
@@ -104,7 +100,7 @@ fills the lines, crossings and arcs of the same graph (`tests/fledge/kernels/cir
 
 `engine/nav/CompositePlanner.h` splits a map into regions, each answered by its own algorithm, and stitches them.
 Use `buildComposite(planner, regions, regionOf, transitions, links)` in `tests/libraries/nav_composite_regions.h` with
-`CompositeGridRegion` (grid A*, JPS or Theta*), `CompositeMeshRegion` or `CompositeCircleRegion` records.
+`CompositeGridRegion` (cells of a grid) or `CompositeMeshRegion` records.
 The planner stores their configuration by value. Keep the referenced navigation data alive during queries.
 For a custom policy use `planner.build(selectors, regionOf, solve, transitions, links)`. Each selector
 is an integer passed to the shared solver as `solve(selector, a, b, budget, out)`. The solver fills a
@@ -119,7 +115,7 @@ the legs (`CompositePath::steps`: leg / cross / link with the region that answer
 route is string-pulled across regions, never across a link. Costs are 1/256 world units; a leg costs at least its
 length, so the heuristic is admissible. `markDirty(region)` drops a region's cached legs after an edit;
 `setRegion(i, selector)` switches the algorithm and clears the affected cache entries. `useCache` lets an owner keep the leg cache. GPU: `prepare()` gives the
-abstract graph and links for the GPU graph twin (`packGpuGraph(withLinks(...))`, `GpuGraphSearch.h`); each region's
+abstract graph and links for the GPU graph twin (`graph_field.fdg`); each region's
 algorithm has its own twin.
 
 ## Groups: formations, flocking, multi-agent paths
@@ -131,15 +127,13 @@ NAV stage 2d. All three take off-mesh links where they search and are determinis
   offsets)` places a group ordered to a point so it keeps its shape; `formationSlot3D(leader, yaw, pitch, offset)` for open 3D space.
 - **Flocking** (`fledge::flock`): a bounded acceleration for each bird: apart from those too near, along with the others, to their
   middle, to its goal and away from walls as the owner says.
-- **Agents that never meet** (`fledge::gridTogether`): ways for several agents on a grid with links. One tick per step or
-  wait; a link takes its ticks. Two agents meet in one cell at one tick or when they change places (`fledge::gridMeeting`).
-  Agents plan one after the other (fast, may fail), or with `best` for the least cost together within `GridLimits`. They
-  stay on their goals after arriving.
-- **GPU** (`GpuNavGroups.h`): kernels Flock (one thread per agent), Slots (one thread per member, sin / cos from the
+- **Agents that never meet** (Fledge package `navigation/together`): ways for several agents on a grid with links. One tick per step
+  or wait; a link takes its ticks. Two agents meet in one cell at one tick or when they change places. Agents plan one after
+  the other (fast, may fail), or for the least cost together within limits. They stay on their goals after arriving.
+- **GPU** (`groups.fdg`): kernels Flock (one thread per agent), Slots (one thread per member, sin / cos from the
   same table as `fxSinTurns`) and Conflicts (every agent pair in parallel). The ways of agents
   are searched one after the other on the CPU.
-- Verify: `nemi_nav_groups_tests` (moved code equals the former code; nobody meets, ways are valid, the best is never
-  costlier than one after the other; links), GPU parity in `nemi_nav_gpu_vulkan` / `_gles` / `_metal`.
+- Verify: `nemi_nav_groups_tests` (moved code equals the former code), `tests/fledge/kernels/crowds.fdg` (kernels against the package).
 
 ## Large sparse 3D volumes
 
@@ -168,18 +162,19 @@ cutting), off-mesh links, integers, the same result on every machine.
 ## Planets
 
 Ways over a sphere, without the game map grid, are those of the Fledge package `navigation` (`navigation/sphere`, `navigation/sphere_route`).
-C++ calls them through `engine/fledge/SphereWays.h`. The cells are the hexagons and twelve pentagons of `spatial::GeodesicSphere(n)`,
+The cells are the hexagons and twelve pentagons of `spatial::GeodesicSphere(n)`,
 with the same numbers. Planets of the game map (cube-sphere) are searched by `game::MapGrid`.
 
-- `SphereCosts`: the frequency, a cost for each cell (0 blocked, 1..255) and links. A step costs (chord + 1) x the cost of the cell entered.
-- `sphereWays` finds the cheapest ways; with `coarseFirst` it searches a coarser sphere first and then only near that way, which is faster
-  for far goals and may be a little dearer, but finds a way exactly when the full search does. `sphereField` gives a group the cost and the
+- `sphere.sphere(frequency)` is a sphere of cells; its `grid` has a cost for each cell (0 blocked, 1..255) and links. A step costs
+  (chord + 1) x the cost of the cell entered.
+- `path` finds the cheapest way; `far_path` searches a coarser sphere first and then only near that way, which is faster for far goals
+  and may be a little dearer, but finds a way exactly when the full search does. `distances` and `next` give a group the cost and the
   next cell everywhere.
-- `sphereWalks` follows the arc between two cells, `spherePull` straightens a way (never dearer, never across a link), `sphereRoute` makes
-  round turns that stay on open cells and gives places and headings. To follow a route use `sphere_route.follow` from Fledge code.
-- GPU (`GpuSphereNavigation.h`): ways and fields run on `GpuCellSearch.h`'s kernels over `sphereSteps`; `GpuSphereLines` walks arcs,
-  `GpuSphereLevels` makes coarser spheres and corridors, `GpuSphereRoutes` samples and walks routes (places to 0.001, the rest bit for bit).
-- Verify: `nemi_fledge_sphere_ways_tests` (costs against a plain Dijkstra, a digest of the results), GPU parity in `nemi_nav_gpu_*`.
+- `walk` follows the arc between two cells, `pull` straightens a way (never dearer, never across a link), `sphere_route.route` makes
+  round turns that stay on open cells, `at` gives places and headings and `follow` moves along.
+- GPU: ways and fields run on `cell_search.fdg` over the tables of `engine/fledge/sphere_tables.fdg`; `sphere_lines.fdg` walks arcs,
+  `sphere_levels.fdg` makes coarser spheres and corridors, `sphere_route.fdg` samples and walks routes.
+- Verify: `tests/fledge/kernels/cells.fdg` and `sphere_walks.fdg` (kernels against the package), the tests of the package.
 
 ## Path requests: queue and cache
 
@@ -196,9 +191,8 @@ flight; `pathRequests().configure(...)`). A request starts with `beginPath` (str
 composite, HPA*, planets run whole there) and continues its plain A* stage with `stepPath` over later ticks. Any
 `block` / `cellChanged` / reload restarts searches in flight and drops the cache, so every completion equals a direct
 `findPath` on its completion tick, bit for bit. Soft requests run whole when they start and are never cached. GPU
-batch: `pathStepTable(job)` bakes the grid's steps for a begun job, `GpuCellSearch` runs the A* stages, and
-`finishPathCells` pulls the string (`tests/render/nav_gpu_cells_fixture.h`). Verify: `nemi_tests
-map_path_requests`.
+batch: `engine/fledge/map_tables.fdg` writes the steps of a body and `cell_search.fdg` searches them
+(`tests/fledge/kernels/cells.fdg`). Verify: `nemi_tests map_path_requests`.
 
 Unit paths of a game (rules `movement.pathRequests: "async"`, docs/game-format.md) use the same queue for the
 simulation: waiting requests are kept on the units (`Mobile::pathWait`, submit tick, priority), and each tick a fresh

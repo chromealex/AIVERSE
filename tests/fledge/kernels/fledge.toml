@@ -6,5 +6,6 @@ capabilities = ""
 [dependencies]
 grid = { git = "file:///home/user/fledge-pr", path = "packages/grid", rev = "1b4edce062654e65fd80000aadcb315b43192bb9" }
 geometry = { git = "file:///home/user/fledge-pr", path = "packages/geometry", rev = "1b4edce062654e65fd80000aadcb315b43192bb9" }
+graphs = { git = "file:///home/user/fledge-pr", path = "packages/graphs", rev = "1b4edce062654e65fd80000aadcb315b43192bb9" }
 navigation = { git = "file:///home/user/fledge-pr", path = "packages/navigation", rev = "1b4edce062654e65fd80000aadcb315b43192bb9" }
 spatial = { git = "file:///home/user/fledge-pr", path = "packages/spatial", rev = "1b4edce062654e65fd80000aadcb315b43192bb9" }

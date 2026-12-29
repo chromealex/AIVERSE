@@ -236,10 +236,6 @@ struct MapGrid {
     // change in between. rows: A* state to use (null: the job's own, for jobs kept across ticks).
     bool beginPath(MapPathJob& j, fledge::MapRows* rows = nullptr);
     bool stepPath(MapPathJob& j, size_t budget);
-    // GPU batches of the A* stage (NAV GpuCellSearch): the step table of a begun job (octile heuristic to cell
-    // (j.gx, j.gy) on a w-wide grid, start (j.sx, j.sy), j.maxNodes settles), and the finish from the cells it returns.
-    fledge::MapTable pathStepTable(const MapPathJob& j);
-    void finishPathCells(MapPathJob& j, const std::vector<int>& cells, bool found);
     // findPath in two parts for searches that run at the same time. openPath (one thread) answers the short cases,
     // refreshes every derived structure the search needs (clearance, HPA* graph, step masks) and returns true when
     // that was all. Otherwise solvePath finishes the job: it only reads the grid, so any number of jobs may be solved

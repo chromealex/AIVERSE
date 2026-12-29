@@ -66,20 +66,20 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.corridor", "nav", "tests/fledge/kernels/corridor.fdg", "engine/compute/shaders/corridor.fdg", BitExact) \
     X("nav.layers", "nav", "tests/fledge/kernels/nav_layers.fdg", "engine/compute/shaders/nav_layers.fdg", BitExact) \
     X("nav.static_mesh_scene", "nav", "engine/nav/StaticMeshScene.h", "", Exempt) \
-    X("nav.cell_search", "nav", "engine/fledge/MapWays.h", "engine/nav/GpuCellSearch.h", BitExact) \
-    X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/nav/GpuGraphSearch.h", BitExact) \
-    X("nav.grid_pathfinding", "nav", "engine/nav/GridPathfinding.h", "engine/nav/GpuGridNavigation.h", BitExact) \
-    X("nav.grid_path_queries", "nav", "engine/fledge/GridWays.h", "engine/nav/GpuGridPathQueries.h", BitExact) \
-    X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/nav/GpuNavFunnel.h", BitExact) \
-    X("nav.groups", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuNavGroups.h", BitExact) \
+    X("nav.cell_search", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/cell_search.fdg", BitExact) \
+    X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/compute/shaders/graph_field.fdg", BitExact) \
+    X("nav.grid_pathfinding", "nav", "tests/fledge/kernels/grids.fdg", "engine/compute/shaders/grid_field.fdg", BitExact) \
+    X("nav.grid_path_queries", "nav", "tests/fledge/kernels/grids.fdg", "engine/compute/shaders/grid_paths.fdg", BitExact) \
+    X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/compute/shaders/nav_funnel.fdg", BitExact) \
+    X("nav.groups", "nav", "engine/fledge/Crowd.h", "engine/compute/shaders/groups.fdg", BitExact) \
     X("nav.orca", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuOrca.h", BitExact) \
     X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/sparse_paths.fdg", BitExact) \
     X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/brick_field.fdg", BitExact) \
     X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/brick_paths.fdg", BitExact) \
-    X("nav.sphere_navigation", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
-    X("nav.sphere_navigation_lod", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
-    X("nav.sphere_route", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", Tolerance) \
-    X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
+    X("nav.sphere_navigation", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/sphere_lines.fdg", BitExact) \
+    X("nav.sphere_navigation_lod", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/sphere_levels.fdg", BitExact) \
+    X("nav.sphere_route", "nav", "tests/fledge/kernels/sphere_walks.fdg", "engine/compute/shaders/sphere_route.fdg", Tolerance) \
+    X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/compute/shaders/volume_paths.fdg", BitExact) \
     X("noise.integer_noise", "noise", "engine/fledge/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
     X("grid.fields", "grid", "engine/fledge/Grid.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
     X("texture.bc_encode", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", BitExact) \

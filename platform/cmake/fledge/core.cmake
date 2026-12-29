@@ -5,9 +5,7 @@ nemi_fledge_test(road_net engine/roads/RoadNet.cpp engine/roads/RoadTypes.cpp en
                  engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/data/Json.cpp)
 nemi_fledge_test(road_model engine/roads/RoadModel.cpp engine/roads/RoadNet.cpp engine/roads/RoadTypes.cpp engine/roads/RoadNetworkData.cpp
                  engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/data/Json.cpp)
-nemi_fledge_test(grid_ways)
 nemi_fledge_test(space_ways)
-nemi_fledge_test(sphere_ways engine/spatial/CubeSphere.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
 nemi_fledge_test(pack_file)
 target_link_libraries(nemi_fledge_pack_file_tests PRIVATE nemi_pack_writer)
 nemi_fledge_test(ray_tree)

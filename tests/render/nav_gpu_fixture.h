@@ -1,38 +1,10 @@
 #pragma once
-// NAV GPU twins: every fixture checks the GPU result against the CPU reference
-// of engine/nav (grid fields and HPA*, graph search, Theta*, JPS,
-// bidirectional A*, string pulling, LPA* / D* Lite, ORCA, navigation-mesh funnel,
-// off-mesh links in every grid search, composite planner, flocking, formation slots, multi-agent conflicts, volume A* and line tests).
-#include "nav_gpu_grid_fixture.h"
-#include "nav_gpu_graph_fixture.h"
-#include "nav_gpu_paths_fixture.h"
+// The step around others of the game (ORCA) on a GPU against the CPU. The other kernels of navigation run here from the
+// tests in tests/fledge/kernels (recorded_kernels.h).
 #include "nav_gpu_orca_fixture.h"
-#include "nav_gpu_funnel_fixture.h"
-#include "nav_gpu_links_fixture.h"
-#include "nav_gpu_composite_fixture.h"
-#include "nav_gpu_groups_fixture.h"
-#include "nav_gpu_volume_fixture.h"
-#include "nav_gpu_cells_fixture.h"
-#include "nav_gpu_sphere_fixture.h"
 
 namespace nemi::nav::test {
 inline int run(gfx::Device& d){
-    // Every fixture runs even after one fails, so a report lists all differing twins.
-    int failed=0;
-    auto one=[&](const char* name,void(*f)(gfx::Device&)){
-        try{f(d);}catch(const std::exception& e){std::cerr<<"NAV GPU FAIL ("<<name<<"): "<<e.what()<<'\n';++failed;}
-    };
-    one("runNavigation",runNavigation);
-    one("runGraphSearch",runGraphSearch);
-    one("runPathQueryTwins",runPathQueryTwins);
-    one("runOrca",runOrca);
-    one("runFunnel",runFunnel);
-    one("runLinks",runLinks);
-    one("runComposite",runComposite);
-    one("runGroups",runGroups);
-    one("runVolume",runVolume);
-    one("runCells",runCells);
-    one("runSphere",runSphere);
-    return failed?1:0;
+    try{runOrca(d);return 0;}catch(const std::exception& e){std::cerr<<"NAV GPU FAIL (runOrca): "<<e.what()<<'\n';return 1;}
 }
 } // namespace nemi::nav::test

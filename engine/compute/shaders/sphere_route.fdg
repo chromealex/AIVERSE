@@ -1,5 +1,5 @@
 // shaders.py: exact
-// Smooth ways over a planet, made of arcs and rounded corners (engine/fledge/SphereWays.h, engine/nav/GpuSphereNavigation.h).
+// Smooth ways over a planet, made of arcs and rounded corners (package `navigation/sphere_route`).
 use number
 use plane
 use cube_sphere

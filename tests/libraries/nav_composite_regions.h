@@ -1,4 +1,4 @@
-// Ready-made regions for the composite planner (CompositePlanner.h): grid A* / JPS / Theta* on a NavGrid, the
+// Ready-made regions for the composite planner (CompositePlanner.h): cheapest ways on a NavGrid, the
 // navigation mesh; and the transitions between regions of a cell grid.
 #pragma once
 #include <functional>
@@ -6,10 +6,37 @@
 #include <variant>
 #include "engine/core/FixedMath.h"
 #include "engine/nav/CompositePlanner.h"
-#include "engine/nav/GridPathfinding.h"
 #include "engine/nav/NavMesh.h"
 
 namespace nemi::nav {
+
+// A grid of cells with costs, 0 for a wall. Steps cost 10 or 14 times the cost of the cell they enter; no step cuts a corner.
+struct NavGrid {
+    uint32_t width = 0, height = 0;
+    std::vector<uint8_t> cost;
+    NavGrid(uint32_t w, uint32_t h, uint8_t fill = 1) : width(w), height(h), cost(size_t(w) * h, fill) {}
+    uint32_t cells() const { return width * height; }
+    bool passable(int x, int y) const { return x >= 0 && y >= 0 && uint32_t(x) < width && uint32_t(y) < height && cost[size_t(y) * width + uint32_t(x)] != 0; }
+};
+
+// The cells of a rectangle as a graph (GraphSearch.h).
+struct NavGridPart {
+    const NavGrid& grid;
+    uint32_t x0, y0, x1, y1;
+    size_t size() const { return grid.cells(); }
+    bool open(int x, int y) const { return x >= int(x0) && y >= int(y0) && x < int(x1) && y < int(y1) && grid.passable(x, y); }
+    bool passable(uint32_t c) const { return open(int(c % grid.width), int(c / grid.width)); }
+    void neighbors(uint32_t c, std::vector<GraphEdge>& out) const {
+        out.clear();
+        const int x = int(c % grid.width), y = int(c / grid.width);
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                if ((!dx && !dy) || !open(x + dx, y + dy) || !open(x + dx, y) || !open(x, y + dy)) continue;
+                const uint32_t to = uint32_t(y + dy) * grid.width + uint32_t(x + dx);
+                out.push_back({to, (dx && dy ? 14u : 10u) * grid.cost[to]});
+            }
+    }
+};
 
 // Cells <-> world points of a NavGrid: cell (x, y) covers origin + [x, x + 1) * cell along x (world x) and y (world z).
 struct CompositeGridFrame {
@@ -27,37 +54,22 @@ struct CompositeGridFrame {
     }
 };
 
-// Grid algorithms on the cells of a rectangle [x0, x1) x [y0, y1) of a NavGrid. A* stays inside the rectangle;
-// JPS and Theta* search the whole grid; the budget of a leg does not count here. Costs: grid cost (10 per straight
-// step x cell cost) scaled to world units.
+// Cheapest ways inside a rectangle [x0, x1) x [y0, y1) of a NavGrid; the budget of a leg does not count here. Costs: grid
+// cost scaled to world units.
 struct CompositeGridRegion {
-    enum Algorithm : uint8_t { AStar, JumpPoint, ThetaStar };
-    const NavGrid& grid;
+    NavGridPart part;
     CompositeGridFrame frame;
-    Algorithm algorithm;
-    uint32_t x0, y0, x1, y1;
 };
 struct CompositeMeshRegion { const Mesh& mesh; Query query{}; };
 using CompositeRegion = std::variant<CompositeGridRegion, CompositeMeshRegion>;
 
 inline bool compositeLeg(const CompositeGridRegion& region, Vec2 a, Vec2 b, uint32_t, CompositeLeg& out) {
-    const auto& [grid, frame, algorithm, x0, y0, x1, y1] = region;
+    const auto& [part, frame] = region;
+    const NavGrid& grid = part.grid;
     uint32_t ca = 0, cb = 0;
-    if (!frame.cellOf(grid, a, ca) || !frame.cellOf(grid, b, cb) || !grid.cost[ca] || !grid.cost[cb]) return false;
-    GridPath path;
-    if (algorithm == CompositeGridRegion::AStar) {
-        const auto contains = [&](uint32_t c) { return c % grid.width >= x0 && c % grid.width < x1 && c / grid.width >= y0 && c / grid.width < y1; };
-        if (!contains(ca) || !contains(cb)) return false;
-        NavGrid part(x1 - x0, y1 - y0);
-        for (uint32_t y = y0; y < y1; ++y) std::copy_n(&grid.cost[size_t(y) * grid.width + x0], part.width, &part.cost[size_t(y - y0) * part.width]);
-        const auto inside = [&](uint32_t c) { return (c / grid.width - y0) * part.width + c % grid.width - x0; };
-        path = gridAStar(part, inside(ca), inside(cb));
-        for (uint32_t& c : path.cells) c = (c / part.width + y0) * grid.width + c % part.width + x0;
-    } else {
-        path = gridFind(grid, algorithm == CompositeGridRegion::JumpPoint ? fledge::GridSearch::Jump : fledge::GridSearch::Free, ca, cb);
-    }
-    const auto& [cells, cost, links] = path;
-    if (!path.found()) return false;
+    if (!frame.cellOf(grid, a, ca) || !frame.cellOf(grid, b, cb)) return false;
+    const auto [cells, cost, reached] = findGraphDijkstra(part, ca, cb, 1u << 20);
+    if (!reached) return false;
     out.points.clear();
     out.points.push_back(a);
     for (size_t i = 1; i + 1 < cells.size(); ++i) out.points.push_back(frame.center(cells[i] % grid.width, cells[i] / grid.width));

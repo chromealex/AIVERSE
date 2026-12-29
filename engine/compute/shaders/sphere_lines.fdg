@@ -1,5 +1,5 @@
 // shaders.py: exact
-// Straight ways from cell to cell of a planet (engine/fledge/SphereWays.h, engine/nav/GpuSphereNavigation.h): is each cell on the way
+// Straight ways from cell to cell of a planet (package `navigation/sphere`): is each cell on the way
 // open, and what does it cost?
 use number
 use plane

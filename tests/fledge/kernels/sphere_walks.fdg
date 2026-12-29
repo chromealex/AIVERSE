@@ -1,5 +1,8 @@
 // The kernels of engine/compute/shaders/sphere_lines.fdg and sphere_route.fdg that walk over a sphere, both kinds of cells, against
-// navigation/sphere and navigation/sphere_route on the CPU. Prints some runs for the GPU.
+// navigation/sphere and navigation/sphere_route on the CPU, and those of cube_sphere.fdg and geodesic_sphere.fdg that find the cell of a
+// direction. Prints some runs for the GPU.
+use cube_sphere
+use geodesic_sphere
 use navigation
 use navigation/flock
 use navigation/sphere
@@ -189,4 +192,95 @@ test "round ways can be walked" {
 	}
 	// The kernel calculates with 65536ths, so a way that touches a corner of a cell can go through another one.
 	assert walks>150&&other*20<walks
+}
+
+test "places on round ways" {
+	let d = words.Dice { x: 79 }
+	let zero = uvec4(0, 0, 0, 0)
+	var turns = 0
+	var ends = 0
+	for s in _spheres() {
+		_blocked(s, d, 25)
+		for k in 0..6 {
+			let a = words.roll(d, sphere.cells(s))
+			let b = words.roll(d, sphere.cells(s))
+			if a==b { continue }
+			if let p = sphere.path(s, a, b, 100000) {
+				let way = sphere_route.route(s, sphere.pull(s, p, 32), 0.1)
+				if len(way._pieces)==0 { continue }
+				let route: [u32] = []
+				_pieces(route, way)
+				let total = int(way.length*65536.0+0.5)
+				let distances: [uvec4] = []
+				for i in 0..40 { push(distances, words.one(total/36*(i-1))) }
+				let q = route_kernels.Params { info: uvec4(40, u32(len(way._pieces)), 0, 0), extra: words.one(total) }
+				let out = array(160, zero)
+				for i in 0..40 {
+					route_kernels.places(uvec3(u32(i), 0, 0), route, distances, out, q)
+					let want = sphere_route.at(way, f64(total/36*(i-1))/65536.0)
+					let one = flock.vec(words.number(out[4*i].x, out[4*i].y), words.number(out[4*i].z, out[4*i].w), words.number(out[4*i+1].x, out[4*i+1].y))
+					let two = flock.vec(words.number(out[4*i+1].z, out[4*i+1].w), words.number(out[4*i+2].x, out[4*i+2].y), words.number(out[4*i+2].z, out[4*i+2].w))
+					// 3 of 1000: a heading comes from the corner of a turn, whose places are rounded to 65536ths.
+					assert(flock.length(one-want.direction)<0.001&&flock.length(two-want.heading)<0.003)
+					let state = int(out[4*i+3].y)
+					if i<36 { assert((state%2==1)==want.end) }
+					if state%2==1 { ends++ }
+					if state/2==1 { turns++ }
+				}
+				if k==0 {
+					record.numbers("route", route)
+					record.buffer("distances", distances)
+					record.buffer("results", array(160, zero))
+					record.run("sphere_route places", 40, [q.info, q.extra], "route distances results")
+					record.check("results", out)
+				}
+			}
+		}
+	}
+	assert(turns>50&&ends>30)
+}
+
+// Directions as whole 65536ths of any length.
+test "the cell of a direction" {
+	let d = words.Dice { x: 80 }
+	for s in _spheres() {
+		let r = _rows(s)
+		let n = 300
+		let rows: [uvec4] = []
+		let want: [int] = []
+		for i in 0..n {
+			let size = [50, 5000, 200000][i%3]
+			let x = words.roll(d, 2*size+1)-size
+			let y = i%11==0 ? 0 : words.roll(d, 2*size+1)-size
+			let z = i%13==0 ? 0 : words.roll(d, 2*size+1)-size
+			if x==0&&y==0&&z==0 { continue }
+			push(rows, words.pair(x, y))
+			push(rows, words.one(z))
+			push(want, sphere.cell_at(s, flock.vec(f64(x)/65536.0, f64(y)/65536.0, f64(z)/65536.0)))
+		}
+		let asked = len(want)
+		let out: [u32] = array(asked, u32(0))
+		let cube = len(s._edges)>0
+		let size: int = cube ? s.frequency : sphere.cells(s)
+		let info = uvec4(u32(asked), u32(size), 0, 0)
+		var other = 0
+		for i in 0..asked {
+			let id = uvec3(u32(i), 0, 0)
+			if cube {
+				cube_sphere.cells(id, rows, r.warp, out, cube_sphere.Params { info: info })
+			} else {
+				geodesic_sphere.cells(id, rows, r.centres, r.faces, r.first, r.beside, out, geodesic_sphere.Params { info: info })
+			}
+			if int(out[i])!=want[i] { other++ }
+		}
+		// On a border between two cells the package, which has more digits, may take the other one.
+		assert(other*50<=asked)
+		if s.frequency==8 {
+			_tell(r)
+			record.buffer("directions", rows)
+			record.numbers("cells", array(asked, u32(0)))
+			record.run(cube ? "cube_sphere cells" : "geodesic_sphere cells", asked, [info], cube ? "directions warp cells" : "directions centres faces first beside cells")
+			record.check_numbers("cells", out)
+		}
+	}
 }

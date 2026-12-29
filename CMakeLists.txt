@@ -9595,7 +9595,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             # same core sources as the Vulkan / GLES runners (nemi_engine: Fixed, FixedMath, ...), so a new core
             # dependency of a NAV twin cannot break only the Metal build
             target_link_libraries(nemi_nav_gpu_metal PRIVATE nemi_engine nemi_game nemi_fledge Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-            target_compile_definitions(nemi_nav_gpu_metal PRIVATE NEMI_NAV_GPU_MAP_GRID=1)   # map grid request batches, as on Vulkan / GLES
             add_test(NAME nav_gpu_metal COMMAND nemi_nav_gpu_metal)
             set_tests_properties(nav_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # Game ORCA through the runtime CPU/GPU switch (same check as game_orca_gpu_vulkan / _gles)
@@ -9651,7 +9650,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(spatium_gpu_vulkan PROPERTIES LABELS "SPATIUM;GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         add_executable(nemi_nav_gpu_vulkan tests/render/nav_gpu_vulkan.cpp $<TARGET_OBJECTS:nemi_runtime>)
         target_link_libraries(nemi_nav_gpu_vulkan PRIVATE nemi_runtime nemi_game nemi_fledge)
-        target_compile_definitions(nemi_nav_gpu_vulkan PRIVATE NEMI_NAV_GPU_MAP_GRID=1)   # map grid request batches
         add_test(NAME nav_gpu_vulkan COMMAND nemi_nav_gpu_vulkan)
         set_tests_properties(nav_gpu_vulkan PROPERTIES LABELS "NAV;GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         add_executable(nemi_neural_surface_vulkan tests/render/neural_surface_vulkan.cpp)
@@ -9742,7 +9740,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_nav_gpu_gles tests/render/nav_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
         target_include_directories(nemi_nav_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(nemi_nav_gpu_gles PRIVATE nemi_engine nemi_game nemi_fledge EGL GLESv2)
-        target_compile_definitions(nemi_nav_gpu_gles PRIVATE NEMI_NAV_GPU_MAP_GRID=1)   # map grid request batches
         target_compile_features(nemi_nav_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME nav_gpu_gles COMMAND nemi_nav_gpu_gles)
         set_tests_properties(nav_gpu_gles PROPERTIES LABELS "NAV;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")

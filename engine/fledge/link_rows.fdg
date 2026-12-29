@@ -1,0 +1,21 @@
+// Links as rows for the kernels that search with them: the table of engine/compute/shaders/links.fdg. It has how many there are, then
+// all of them three times: by where they start, by where they end, and in their order.
+
+const OFF: long = 2147483648
+
+// `from`, `to`, `cost` and `link` are of each edge; `open` of each link.
+fn add(out: [u32], from, to: [int], cost: [long], link: [int], open: [bool]) {
+	let n = len(from)
+	push(out, long(n))
+	for list in 0..3 {
+		let order = range(0, n)
+		if list==0 { sort_by(order, i => from[i]) }
+		if list==1 { sort_by(order, i => to[i]) }
+		for i in order {
+			push(out, long(list==1 ? to[i] : from[i]))
+			push(out, long(list==1 ? from[i] : to[i]))
+			push(out, cost[i])
+			push(out, list==2 ? long(link[i]) : long(i)+(open[link[i]] ? 0 : OFF))
+		}
+	}
+}
