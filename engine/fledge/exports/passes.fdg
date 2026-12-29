@@ -4,12 +4,15 @@ use frame_plan
 use gpu
 use gpu_draw
 use json_tree
+use lens_focus
 use post_compositor
 use post_chain
 use post_draw
 use post_eye
 use post_finish
+use post_lens
 use post_passes
+use post_report
 use post_scene
 use post_store
 
@@ -144,6 +147,26 @@ fn _said(d: post_draw.Drawing, drawn: [int], picture: post_draw.Picture) {
 	let out = post_eye.look(d, before, v, a, r, scene, flipped, program)
 	drawn[0] = d.passes
 	return out
+}
+
+// ---- the lens of close views: textures of the picture and of black are in the frame
+
+@export(nemi_fdg_lens_blur) fn lens_blur(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v: lens_focus.LensView, l: lens_focus.LensSettings, s: post_passes.PassView, a: post_lens.LensFrame, before: post_lens.LensEye, old: lens_focus.LensGovernor, drawn: [int], program: fn(int) -> bool) -> post_lens.LensDrawn {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_lens.blur(d, v, l, s, a, before, old, program)
+	drawn[0] = d.passes
+	return out
+}
+
+// ---- what became of an effect; `out`: asked, ready, drawn, worse
+
+@export(nemi_fdg_effect_told) fn effect_told(r: post_report.PostRan, pipelines: [int], kind: int, v: [f32], on: bool, least: int, has_text: bool, traced, foreign: str, out: [bool]) -> str {
+	let t = post_report.told(r, pipelines, kind, v, on, least, has_text, traced, foreign)
+	out[0] = t.asked
+	out[1] = t.ready
+	out[2] = t.drawn
+	out[3] = t.worse
+	return t.why
 }
 
 // ---- the last passes

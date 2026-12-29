@@ -10,6 +10,8 @@ The numbers of the passes, FBX, rays and draws by the card are in [render.md](re
 | `post_scene` | shaded corners, reflections of what is on the screen, movement, the open shutter, focus |
 | `post_eye` | how the eye of a view gets used to the light |
 | `post_finish` | the picture that is shown, SMAA or FXAA, FSR 1, into the pass of the caller |
+| `post_lens` | the lens of close views: the distance that it follows, the blur behind, fewer samples under load |
+| `post_report` | what became of each effect of the author, and why it was not drawn |
 | `post_compositor` | the `compositor` of a profile: reading it, its order, drawing it |
 
 `exports/passes.fdg` is for this area only, so other threads do not write into the same file.
@@ -22,7 +24,7 @@ What waits is a row too, with the number of the card's work, or without one wher
 
 `Prisma::runCompositor` and `runSteps` give programs and pictures through calls, because `Prisma.cpp` still makes them.
 
-`PrismaDrawing` of `PrismaPasses.h` is the C++ side of `post_scene`, `post_eye` and `post_finish`.
+`PrismaDrawing` of `PrismaPasses.h` is the C++ side of `post_scene`, `post_eye`, `post_lens` and `post_finish`; `prismaTold` of `post_report`.
 
 Gone: `PrismaRenderGraph.h`, `PrismaGraphDispatch.h`, `PrismaGraphResourcePool.h`, `PrismaRhiExecutor.h`, `PrismaBloomGraph.h`. `PrismaGpuRetirement.h`
 stays for `Renderer3DMotion.h` and `PrismaScreenLighting.h` until these move.
