@@ -1,0 +1,223 @@
+// What a screen of mixed light needs (LUMA hybrid): where the smaller and smaller copies of the depth lie in one picture, the two pictures that
+// make them, and how fine the rays are, from how long the card took. engine/render/LumaWeaveHybrid{Atlas,CompactAtlas,DepthScratch,Resolution,
+// ResolutionGovernor}.h
+const MOST_LEVELS = 15
+const MOST_SIDE = 16384
+
+value struct DepthCopy {
+	x, y: int
+	width, height: int
+	groups_x, groups_y: int // of 8 by 8
+}
+
+value struct DepthPlan {
+	bytes: long // 8 for a point
+	count: int // 0: it does not fit
+	width, height: int
+	unused: int
+}
+
+fn _no_plan() -> DepthPlan = DepthPlan { bytes: 0, count: 0, width: 0, height: 0, unused: 0 }
+
+fn _copy(x, y, w, h: int) -> DepthCopy = DepthCopy { x: x, y: y, width: w, height: h, groups_x: (w+7)/8, groups_y: (h+7)/8 }
+
+fn _finish(width, height, count: int, budget: long) -> DepthPlan {
+	let bytes = long(width)*height*8
+	return bytes>budget ? _no_plan() : DepthPlan { bytes: bytes, count: count, width: width, height: height, unused: 0 }
+}
+
+fn _good(w, h, most: int) -> bool = w>0&&h>0&&w<=min(most, MOST_SIDE)&&h<=min(most, MOST_SIDE)
+
+// One under the other.
+fn stacked(width, height, most: int, budget: long, out: [DepthCopy]) -> DepthPlan {
+	if !_good(width, height, most) { return _no_plan() }
+	var w = width
+	var h = height
+	var y = 0
+	for i in 0..MOST_LEVELS {
+		if h>most-y { return _no_plan() }
+		out[i] = _copy(0, y, w, h)
+		y += h
+		if w==1&&h==1 { return _finish(width, y, i+1, budget) }
+		w = (w+1)/2
+		h = (h+1)/2
+	}
+	return _no_plan()
+}
+
+// The second under the first, the others in a column to the right of it. Narrow pictures have them one under the other.
+fn compact(width, height, most: int, budget: long, out: [DepthCopy]) -> DepthPlan {
+	if !_good(width, height, most) { return _no_plan() }
+	var w = width
+	var h = height
+	var tall = height
+	var right = height // the end of the column
+	var second = 0 // how wide the second is
+	for i in 0..MOST_LEVELS {
+		var x = 0
+		var y = 0
+		if i==1 {
+			y = height
+			second = w
+			right = height
+		} else if i>1 {
+			if second+w<=width {
+				x = second
+				y = right
+			} else { y = tall }
+			right = y+h
+		}
+		if x+w>most||y+h>most { return _no_plan() }
+		out[i] = _copy(x, y, w, h)
+		tall = max(tall, y+h)
+		if w==1&&h==1 { return _finish(width, tall, i+1, budget) }
+		w = (w+1)/2
+		h = (h+1)/2
+	}
+	return _no_plan()
+}
+
+value struct DepthPair {
+	bytes: long
+	width, height: int
+	width2, height2: int
+	good, unused: int
+}
+
+// Two pictures that are read and written in turns to make all levels but the first.
+fn pair(levels: [DepthCopy], count: int, budget: long) -> DepthPair {
+	var p = DepthPair { bytes: 0, width: 0, height: 0, width2: 0, height2: 0, good: 0, unused: 0 }
+	if count<1||count>MOST_LEVELS { return p }
+	for i in 1..count {
+		let a = levels[i-1]
+		let b = levels[i]
+		if a.width<1||a.height<1||b.width!=(a.width+1)/2||b.height!=(a.height+1)/2 { return p }
+		if i%2==1 {
+			p.width = max(p.width, b.width)
+			p.height = max(p.height, b.height)
+		} else {
+			p.width2 = max(p.width2, b.width)
+			p.height2 = max(p.height2, b.height)
+		}
+	}
+	if max(max(p.width, p.height), max(p.width2, p.height2))>MOST_SIDE { return p }
+	p.bytes = long(p.width)*p.height*8+long(p.width2)*p.height2*8
+	p.good = p.bytes<=budget ? 1 : 0
+	return p
+}
+
+// ---- How fine
+
+// Steps from fine to coarse: 0 is the finest. It changes after some frames that took too long, and later back.
+value struct MixedPace {
+	time: f32 // in ms, of many frames
+	step, best: int // `best`: no finer than this
+	slow, quick: int // frames in a row
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+const LAST_STEP = 4
+
+// Of 100, 75, 50, 33 and 25 percent of a side
+fn part_of(side: int, step: int) -> int {
+	let percent = step<=0 ? 100 : step==1 ? 75 : step==2 ? 50 : step==3 ? 33 : 25
+	return int((long(side)*percent+99)/100)
+}
+
+// `heat`: 0 none to 3, as the system says. `full`: there is hardly any memory left.
+fn pace(p: MixedPace, took, wanted: f32, heat: int, full: bool) -> MixedPace {
+	var n = p
+	let least = max(p.best, heat>=3 ? 4 : heat==2 ? 3 : heat==1 ? 2 : 0)
+	n.step = max(n.step, least)
+	if full { n.step = min(LAST_STEP, n.step+1) }
+	if full||n.step!=p.step {
+		n.slow = 0
+		n.quick = 0
+		return n
+	}
+	if !_finite(took)||!_finite(wanted)||took<=0.0||wanted<=0.0 { return n }
+	n.time = p.time>0.0 ? p.time*0.85+took*0.15 : took
+	if n.time>wanted*1.1 {
+		n.quick = 0
+		n.slow += 1
+		if n.slow>=20 {
+			n.step = min(LAST_STEP, n.step+1)
+			n.slow = 0
+		}
+	} else if n.time<wanted*0.65 {
+		n.slow = 0
+		n.quick += 1
+		if n.quick>=120 {
+			if n.step>least { n.step -= 1 }
+			n.quick = 0
+		}
+	} else {
+		n.slow = 0
+		n.quick = 0
+	}
+	return n
+}
+
+fn pace_from(p: MixedPace, best: int) -> MixedPace {
+	var n = p
+	n.best = min(max(best, 0), LAST_STEP)
+	n.step = max(n.step, n.best)
+	n.slow = 0
+	n.quick = 0
+	return n
+}
+
+// The same with a ray for each 1, 2 or 4 points of a side: `step` is that number.
+fn trace_pace(p: MixedPace, took, wanted: f32, hot: bool) -> MixedPace {
+	var n = p
+	if hot {
+		n.slow = 0
+		n.quick = 0
+		n.step = p.step<4 ? p.step*2 : p.step
+		return n
+	}
+	if !_finite(took)||!_finite(wanted)||took<=0.0||wanted<=0.0 { return n }
+	n.time = p.time>0.0 ? p.time*0.9+took*0.1 : took
+	if n.time>wanted {
+		n.quick = 0
+		n.slow += 1
+		if n.slow>=20 {
+			n.slow = 0
+			if n.step<4 { n.step *= 2 }
+		}
+	} else if n.time<wanted*0.65 {
+		n.slow = 0
+		n.quick += 1
+		if n.quick>=120 {
+			n.quick = 0
+			if n.step>1 { n.step /= 2 }
+		}
+	} else {
+		n.slow = 0
+		n.quick = 0
+	}
+	return n
+}
+
+test "levels of depth" {
+	let l = array(MOST_LEVELS, _copy(0, 0, 0, 0))
+	let p = compact(100, 60, 4096, 1000000, l)
+	assert p.count==8&&p.width==100&&l[1].y==60&&l[2].x==50&&l[2].y==60&&l[3].y==75
+	let two = pair(l, p.count, 1000000)
+	assert two.good==1&&two.width==50&&two.width2==25
+	let s = stacked(100, 60, 4096, 1000000, l)
+	assert s.count==8&&l[1].y==60&&l[2].y==90&&s.height>p.height
+	assert stacked(100, 60, 80, 1000000, l).count==0&&compact(100, 60, 4096, 10, l).count==0
+}
+
+test "slower and faster" {
+	var p = MixedPace { time: 0.0, step: 2, best: 0, slow: 0, quick: 0 }
+	for i in 0..20 { p = pace(p, 9.0, 4.0, 0, false) }
+	assert p.step==3&&pace(p, 1.0, 1.0, 3, false).step==4
+	for i in 0..400 { p = pace(p, 1.0, 4.0, 0, false) }
+	assert p.step==0&&part_of(101, 1)==76
+	var t = MixedPace { time: 0.0, step: 2, best: 0, slow: 0, quick: 0 }
+	for i in 0..20 { t = trace_pace(t, 9.0, 4.0, false) }
+	assert t.step==4
+}
