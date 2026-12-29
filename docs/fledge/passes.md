@@ -39,6 +39,23 @@ stays for `Renderer3DMotion.h` and `PrismaScreenLighting.h` until these move.
 one. The recorded sums are those of the C++ before. Its third group of scenes has receivers of reliefs in several frames (`relief_receivers.h`, shared with
 `relief_history.cpp`).
 
+## The renderer of scenes in Fledge
+
+`Renderer3D` moves as Fledge that Fledge calls; nothing in C++ calls it yet. The old C++ stays until the whole renderer can switch.
+
+| Module | What it does | Instead of |
+| --- | --- | --- |
+| `drawn_model` | models and draws as the renderer uses them, which materials can go into a batch, rules of materials, rows of baked clips | the parts of `Model.h`, `ModelDraw.h`, `ModelMerge.h` that a frame reads |
+| `model_queue` | the parts of a draw: seen or not, the level of detail, material, pose, light, grains, whether the card can choose the level | most of `Renderer3DModelQueue.cpp`, `ModelLodTransition.h`, `ModelHostRigidLod.h` |
+| `model_trial` | random models, draws and pictures for the tests of these modules | |
+
+Still only in C++, of `Renderer3DModelQueue.cpp`: kept rows of what never moves (`staticRenderPackets`), the wind that is worked out for a draw and its debug
+view, what tells the pages of the sun's shadow that a movement is sure (`Renderer3DModelShadowChecks.h`; here `Sure` of a draw), and the calls that hand a
+draw to rays, ambient occlusion, the light baker and the list of the last frame.
+
+A scene of `model_trial` was given to both: the C++ read it as numbers. 5998 scenes with 150,000 parts are the same in every bit, with GCC and Clang and
+with the card's fading on and off. The sums in the module are those of the C++. Speed: not measured yet.
+
 ## Speeds
 
 Whole frames on a device that does nothing, 1280 x 720, Clang, microseconds before and now: only the last pass 4.8 / **5.9**, glow of nine passes

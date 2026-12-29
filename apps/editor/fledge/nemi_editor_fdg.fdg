@@ -138,6 +138,7 @@ use ops
 use overlay_ops
 use package_ops
 use picking
+use play_commands
 use pictures
 use place_samples
 use plant
@@ -1137,6 +1138,19 @@ fn _put(change: agents.Change, place: [int]) -> str {
 	return world_tree.is_found(query, texts, ends, components)
 }
 
+// ---- units of a running match, see apps/editor/core/SimTools.cpp
+
+@export(nemi_editor_fdg_play_matching) fn play_matching(filter: str, kind, player: [int], x, z: [f64], names: [str], tags: [long], tag_names: [str], buildings: [int]) -> [int]! {
+	return play_commands.matching(data.parse(filter)?, play_commands.Units { kind, player, x, z }, play_commands.Kinds { names, tags, tag_names, buildings })
+}
+
+// `way`: 0 the nearest, 1 in the order of the map, 2 the same on a planet.
+@export(nemi_editor_fdg_play_places) fn play_places(way: int, kind, player: [int], x, z: [f64], of_kind, of_player: [int], of_x, of_z: [f64]) -> [int] {
+	let o = play_commands.Units { kind, player, x, z }
+	let u = play_commands.Units { kind: of_kind, player: of_player, x: of_x, z: of_z }
+	return way==0 ? play_commands.nearest(o, u) : play_commands.in_order(o, u, way==1)
+}
+
 // ---- the sounds of a game in a build, see AudioBank.h
 
 @export(nemi_editor_fdg_audio_choice) fn audio_choice(bank, profile: str) -> sounds.AudioChoice! {
@@ -1766,6 +1780,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"building" => building_ops.table()
 		"voice" => voice_ops.table()
 		"voice_rules" => voice_ops.rules()
+		"play_commands" => play_commands.table()
 		"world_tree" => world_tree.table()
 		"zone_edits" => zone_edits.table()
 		_ => []

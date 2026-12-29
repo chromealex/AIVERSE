@@ -1,6 +1,7 @@
 // The command `nemibuild`: what its line asks for, the checks before a build, the targets one after another. The builds themselves are in
 // platforms.fdg. All that is known stands in the facts of the work under the names of the flags without their dashes; what C++ still has to
 // know of them it hears with "set".
+use asset_licenses as licenses
 use build_settings as asks
 use fs
 use game_data as data
@@ -316,6 +317,14 @@ fn program_name(name: str) -> str {
 	return out=="" ? "Game" : out
 }
 
+fn _licenses(w: platforms.Work) -> ! {
+	let found = licenses.audit(w.facts["project"], true)
+	if len(found.issues)==0&&!found.blocked { return }
+	let why = "asset-licenses.json "+licenses.issues_json(found)
+	if found.blocked { fail(why) }
+	_info(w, why)
+}
+
 fn _game(w: platforms.Work, release: bool) -> ! {
 	let game = data.parse(w.ask("game", "", ""))? // C++ says what is wrong with it
 	let usual = {"name": "Game", "id": "com.example.game", "version": "0.1.0", "orientation": "landscape"}
@@ -323,7 +332,7 @@ fn _game(w: platforms.Work, release: bool) -> ! {
 	_set(w, "build", str(_whole(game, "build", 1)?))
 	if w.facts["team"]=="" { _set(w, "team", data.text_in(game, "appleTeamId", "")) }
 	if number(w.facts["pack level"])==0 { _set(w, "pack level", str(_whole(data.member(game, "packaging"), "level", 0)?)) }
-	if w.facts["config"]=="Release" { let _ = w.ask("licenses", "", "") }
+	if w.facts["config"]=="Release" { _licenses(w)? }
 	// A game that computes in step on several computers needs numbers that are the same on each (engine/net/lockstep/Lockstep.h).
 	let numbers = split(w.ask("numeric mode", "", ""), " ")
 	if w.facts["numeric mode"]=="" {

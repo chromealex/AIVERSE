@@ -1,0 +1,718 @@
+// The light of all lamps on the whole screen (engine/render/LumaWeaveScreenMetal.h): a kernel asks the lamps of a cell for each point and sends rays through
+// the tree of triangles, or looks at the maps of lamps, a second one takes the noise away with the frame before. The result may be drawn in the same frame;
+// for later frames it counts only after the card has said that it is done.
+// GPU-TWIN: engine/compute/shaders/{luma_direct,luma_denoise}.fdg. SIMD: exempt, a few numbers for each call of the card
+use gpu
+use gpu_draw
+use lamp_cells
+use luma_lights
+use luma_send
+
+const MARKER = 1280527686 // "LSMF"
+const _COMPLETE: long = 2147483648 // what kernels write when a tree is whole
+const _PASS_WORDS = 68
+const _LABEL = "LumaWeave fullscreen GPU source/geometry/fence"
+
+// The kernels, in the order in which C makes them.
+const DIRECT = 0
+const DENOISE = 1
+const SHADED = 2
+const DENOISE_SHADED = 3
+const MAPS = 4 // then: shaded, counted, both
+const EXPAND = 8
+const REFIT = 9
+const SHADED_STATE = 10
+const ALPHA = 11
+const ALPHA_STATE = 12
+const RELIEF = 13
+const RELIEF_STATE = 14
+const LAND = 15
+const LAND_STATE = 16
+const SCAN = 17
+const CLUSTERS = 18
+const KERNELS = 19
+
+// The pictures, two of a kind are written by turns.
+const RAW = 0
+const FILTERED = 1
+const NORMALS = 3
+const RATIO = 5 // of half the size: how much of the lamps is not hidden
+const PICTURES = 7
+
+// Matrices that stay, 16 numbers each; they begin as those that change nothing.
+const BEFORE = 0
+const NEXT = 16
+const RATIO_VIEW = 32
+const VIEWS = 48
+
+// LumaScreenSettings
+@c value struct LumaSettings {
+	pixels, samples: u32
+	checks: u64
+	history, normal, depth, spatial, colour, cut: f32
+	exact: bool
+}
+
+// GiGpuCasterFrameStamp
+value struct LumaStamp {
+	frame, fence, scene, revision: u64
+}
+
+value struct LumaScreen {
+	source, geometry: u64 // revisions
+	caster, alpha: LumaStamp // of a tree that kernels made, or that knows holes: only for the frame it was made in
+	serial, pending_serial, pending_fence, ticket: long
+	near, casters, lamps: long // the most lamps, and lamps with shadows, that one place asks
+	eye_before, eye_next, eye_ratio: vec3
+	set: LumaSettings
+	marker, light, cells, tris, nodes: int // buffers
+	width, height, count: int // count: nodes
+	shown, next, ratio_at: int // which one of two
+	each: int // a shadow ray for `each` points of a side
+	ready, ordered, paged, relief, land: bool // ordered: the card does one frame after the other, there is no need to wait
+	has_lamps, has_tree, history, ratio_history, shaded: bool
+	pending, p_shaded, p_history, p_made, p_own, p_caster, p_alpha, p_maps, p_answered, p_good: bool // p_own: the host tells when it is done
+	p_read: bool // the state of the tree comes back
+	drew: bool // the last call read the tree
+}
+
+fn nothing(each: int) -> LumaScreen {
+	let no = LumaStamp { frame: 0, fence: 0, scene: 0, revision: 0 }
+	let o = vec3(0.0)
+	return LumaScreen {
+		source: 0, geometry: 0, caster: no, alpha: no, serial: 0, pending_serial: 0, pending_fence: 0, ticket: 0, near: 0, casters: 0, lamps: 0
+		eye_before: o, eye_next: o, eye_ratio: o
+		set: LumaSettings { pixels: 16384, samples: 4, checks: 24000000, history: 0.86, normal: 0.9, depth: 0.007, spatial: 0.004, colour: 2.0, cut: 2.0, exact: false }
+		marker: 0, light: 0, cells: 0, tris: 0, nodes: 0, width: 0, height: 0, count: 0, shown: 0, next: 0, ratio_at: 0, each: each
+		ready: false, ordered: false, paged: false, relief: false, land: false, has_lamps: false, has_tree: false, history: false, ratio_history: false, shaded: false
+		pending: false, p_shaded: false, p_history: false, p_made: false, p_own: false, p_caster: false, p_alpha: false, p_maps: false, p_answered: false, p_good: false, p_read: false, drew: false
+	}
+}
+
+fn _in(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+fn _good(s: LumaSettings) -> bool {
+	if s.pixels<64||s.pixels>luma_lights.MOST_PIXELS||s.samples<1||s.samples>8||s.checks<64||s.checks>1000000000 { return false }
+	if !_in(s.history, 0.0, 0.95)||!_in(s.normal, 0.0, 1.0)||!_in(s.depth, 0.0, 0.5) { return false }
+	return s.spatial>0.0&&s.spatial<=0.5&&_in(s.colour, 0.0, 100.0)&&_finite(s.cut)&&s.cut>0.0
+}
+
+fn shaded_can(s: LumaScreen, k: [int]) -> bool = s.ready&&k[SHADED]>0&&k[DENOISE_SHADED]>0
+
+fn _buffer(g: gpu.Gpu, bytes: long, data: [u8]) -> int {
+	return len(data)>0 ? gpu.create_bytes(g, gpu.STORAGE, data, 0, _LABEL) : gpu.create_buffer(g, gpu.STORAGE, bytes, 0, _LABEL)
+}
+
+// Everything goes, `each` stays. The caller has asked whether the card is done with it.
+fn stop(g: gpu.Gpu, s: [LumaScreen], k: [int], pictures: [u32]) {
+	let a = s[0]
+	for b in [a.marker, a.light, a.cells, a.tris, a.nodes] {
+		if b!=0 { gpu.destroy_buffer(g, b) }
+	}
+	for i in 0..PICTURES {
+		if pictures[i]!=0 { gpu_draw.destroy_texture(g, int(pictures[i])) }
+		pictures[i] = 0
+	}
+	for i in 0..KERNELS {
+		if k[i]>0 { gpu.destroy_compute(g, k[i]) }
+		k[i] = 0
+	}
+	s[0] = nothing(a.each)
+}
+
+fn start(g: gpu.Gpu, kernel: fn(int) -> int, s: [LumaScreen], k: [int], pictures: [u32], set: LumaSettings, ordered: bool) -> bool {
+	let b = gpu.fact(g, gpu.BACKEND)
+	if b!=gpu.METAL&&b!=gpu.VULKAN||!gpu.can(g, gpu.COMPUTE)||!gpu.can_with(g, gpu.FORMAT, gpu_draw.RGBA16F, 0)||!_good(set) { return false }
+	k[DIRECT] = kernel(DIRECT)
+	if k[DIRECT]==0 { return false }
+	k[DENOISE] = kernel(DENOISE)
+	if k[DENOISE]==0 {
+		gpu.destroy_compute(g, k[DIRECT])
+		k[DIRECT] = 0
+		return false
+	}
+	k[SHADED] = kernel(SHADED) // may be missing
+	if k[SHADED]!=0 {
+		k[DENOISE_SHADED] = kernel(DENOISE_SHADED)
+		if k[DENOISE_SHADED]==0 {
+			gpu.destroy_compute(g, k[SHADED])
+			k[SHADED] = 0
+		}
+	}
+	s[0].ready = true
+	s[0].ordered = b==gpu.METAL&&ordered
+	s[0].set = set
+	let mark: [u32] = array(1, 0)
+	mark[0] = MARKER
+	s[0].marker = gpu.create_words(g, gpu.STORAGE, mark, 0, _LABEL)
+	s[0].light = _buffer(g, 80, [])
+	s[0].cells = _buffer(g, 16, [])
+	s[0].tris = _buffer(g, 64, [])
+	s[0].nodes = _buffer(g, 48, [])
+	if s[0].marker!=0&&s[0].light!=0&&s[0].cells!=0&&s[0].tris!=0&&s[0].nodes!=0 { return true }
+	stop(g, s, k, pictures)
+	return false
+}
+
+fn _may_change(g: gpu.Gpu, s: LumaScreen) -> bool = s.ready&&!s.pending&&gpu.can_update_shared(g)
+
+fn forget(s: [LumaScreen]) {
+	s[0].history = false
+	s[0].ratio_history = false
+	s[0].p_history = false
+}
+
+// ---- lamps
+
+// `raw`: the same lists as bytes. The grid has 16 numbers: corner, size of a cell, how many, then the lamps and the entries of the list.
+fn set_lamps(g: gpu.Gpu, s: [LumaScreen], lamps: [luma_lights.LumaRow], cells: [lamp_cells.LampCell], list, grid: [u32], raw_lamps, raw_cells, raw_list: [u8], revision: u64) -> bool {
+	let n = len(lamps)
+	if !_may_change(g, s[0])||n>lamp_cells.MOST_LAMPS||len(cells)==0||len(cells)>lamp_cells.MOST_CELLS||len(list)>1048576 { return false }
+	if grid[12]!=n||grid[13]!=len(list)||!_cells_fit(grid, len(cells)) { return false }
+	for i in 0..3 {
+		let size = gpu.number(grid[4+i])
+		if !_finite(gpu.number(grid[i]))||!_finite(size)||!(size>0.0) { return false }
+	}
+	for c in cells {
+		if long(c.first)+long(c.count)>len(list) { return false }
+	}
+	for x in list {
+		if x>=n { return false }
+	}
+	let light = _buffer(g, 80, raw_lamps)
+	if light==0 { return false }
+	// A kernel takes four buffers: the list follows the cells.
+	let all: [u8] = array(len(raw_cells)+(len(raw_list)+15)/16*16, 0)
+	gpu.copy(gpu.inside(all, 0), gpu.inside(raw_cells, 0), len(raw_cells))
+	if len(raw_list)>0 { gpu.copy(gpu.inside(all, len(raw_cells)), gpu.inside(raw_list, 0), len(raw_list)) }
+	let both = _buffer(g, 0, all)
+	if both==0 {
+		gpu.destroy_buffer(g, light)
+		return false
+	}
+	gpu.destroy_buffer(g, s[0].light)
+	gpu.destroy_buffer(g, s[0].cells)
+	s[0].light = light
+	s[0].cells = both
+	let closed = gpu.number(grid[7])>f32(0.5)
+	var casters = 0
+	for l in lamps {
+		if l.more.z>f32(0.5) { casters += 1 }
+	}
+	var near: long = closed ? 0 : n
+	if closed {
+		for i in 0..len(cells) {
+			let c = cells[i]
+			near = max(near, raw_cells[i*16+12]&1!=0 ? long(n) : long(c.count))
+		}
+	}
+	s[0].near = near
+	s[0].casters = min(near, long(casters))
+	s[0].lamps = n
+	s[0].source = revision
+	s[0].has_lamps = true
+	s[0].history = false // the lamps may shine otherwise
+	return true
+}
+
+fn _cells_fit(grid: [u32], n: int) -> bool {
+	let layer = u64(grid[8])*u64(grid[9])
+	return layer>0&&grid[10]>0&&layer<=u64(n)&&layer*u64(grid[10])==u64(n)
+}
+
+// ---- triangles
+
+fn _stamped(a: LumaStamp) -> bool = a.frame!=0&&a.fence!=0&&a.scene!=0&&a.revision!=0
+
+fn casts(s: LumaScreen) -> bool = _stamped(s.caster)
+
+fn holes(s: LumaScreen) -> bool = _stamped(s.alpha)
+
+fn now(g: gpu.Gpu, scene, revision: u64) -> LumaStamp = LumaStamp { frame: u64(gpu.frame(g)), fence: u64(gpu.fence(g)), scene: scene, revision: revision }
+
+fn _is(a, b: LumaStamp) -> bool = _stamped(a)&&a.frame==b.frame&&a.fence==b.fence&&a.scene==b.scene&&a.revision==b.revision
+
+const REFUSED = 0
+const SAME = 1
+const GO = 2
+
+// Whether another tree may come now. `scene`: one for this frame only, it has to be newer than the one before.
+fn may_tree(g: gpu.Gpu, s: LumaScreen, k: [int], scene, revision: u64, frame: bool) -> int {
+	if revision==0||!_may_change(g, s)||!gpu.healthy(g) { return REFUSED }
+	if !frame {
+		if (casts(s)||holes(s))&&revision<=s.geometry { return REFUSED }
+		return s.has_tree&&revision==s.geometry ? SAME : GO
+	}
+	return shaded_can(s, k)&&scene!=0&&(!s.has_tree||revision>s.geometry)&&_stamped(now(g, scene, revision)) ? GO : REFUSED
+}
+
+fn flat_tree(g: gpu.Gpu, s: [LumaScreen], tris, nodes: [u8], revision: u64) -> bool {
+	let t = _buffer(g, 64, tris)
+	if t==0 { return false }
+	let n = _buffer(g, 48, nodes)
+	if n==0 {
+		gpu.destroy_buffer(g, t)
+		return false
+	}
+	gpu.destroy_buffer(g, s[0].tris)
+	gpu.destroy_buffer(g, s[0].nodes)
+	s[0].tris = t
+	s[0].nodes = n
+	let no = LumaStamp { frame: 0, fence: 0, scene: 0, revision: 0 }
+	_tree(s, no, no, len(nodes)/48, revision)
+	s[0].paged = false
+	return true
+}
+
+fn _tree(s: [LumaScreen], caster, alpha: LumaStamp, count: int, revision: u64) {
+	s[0].caster = caster
+	s[0].alpha = alpha
+	s[0].relief = false
+	s[0].land = false
+	s[0].paged = true
+	s[0].count = count
+	s[0].geometry = revision
+	s[0].has_tree = true
+	s[0].history = false
+}
+
+const STEADY = 0 // what a tree in pages is: one that stays
+const MADE = 1 // made by kernels, for this frame
+const HOLES = 2 // knows holes in leaves, for this frame
+const DEEP = 4 // and the depth of surfaces
+const GROUND = 8 // and that of the land
+
+// After the tree was sent in pages.
+fn paged_tree(g: gpu.Gpu, s: [LumaScreen], kind, count: int, scene, revision: u64) {
+	let no = LumaStamp { frame: 0, fence: 0, scene: 0, revision: 0 }
+	let at = now(g, scene, revision)
+	_tree(s, kind&MADE!=0 ? at : no, kind>MADE ? at : no, count, revision)
+	s[0].relief = kind&(DEEP|GROUND)!=0
+	s[0].land = kind&GROUND!=0
+	if kind!=STEADY { forget(s) }
+}
+
+// All of them, or none: those that are missing are made.
+fn kernels(g: gpu.Gpu, s: LumaScreen, k: [int], kernel: fn(int) -> int, wanted: [int], can: bool) -> bool {
+	var all = true
+	for i in wanted {
+		if k[i]<=0 { all = false }
+	}
+	if all { return true }
+	if !shaded_can(s, k)||!can { return false }
+	let fresh = array(len(wanted), 0)
+	var ok = true
+	for i in 0..len(wanted) {
+		fresh[i] = kernel(wanted[i])
+		ok = ok&&fresh[i]!=0
+	}
+	if !ok {
+		for f in fresh {
+			if f!=0 { gpu.destroy_compute(g, f) }
+		}
+		return false
+	}
+	for i in 0..len(wanted) { k[wanted[i]] = fresh[i] }
+	return true
+}
+
+// ---- pictures
+
+// -1: not now. Else how many old ones are in `old`, for the caller to keep until nothing draws with them; `free`: how many it can take.
+fn resize(g: gpu.Gpu, s: [LumaScreen], pictures: [u32], w, h: long, old: [u32], free: int) -> int {
+	if !_may_change(g, s[0])||w==0||h==0||w*h>long(s[0].set.pixels)||w*h>luma_lights.MOST_PIXELS { return -1 }
+	if s[0].width==w&&s[0].height==h&&pictures[RAW]!=0 { return 0 }
+	var n = 0
+	for x in pictures {
+		if x!=0 { n += 1 }
+	}
+	if n>free { return -1 }
+	let zero: [u8] = array(int(w*h*8), 0)
+	let d = gpu_draw.texture_desc(int(w), int(h), gpu_draw.RGBA16F, gpu_draw.IMAGE, "LumaWeave direct/temporal history")
+	let made = array(PICTURES, 0)
+	var ok = true
+	for i in 0..RATIO {
+		if ok { made[i] = gpu_draw.create_texture(g, d, zero) }
+		ok = ok&&made[i]!=0
+	}
+	if ok {
+		let half = gpu_draw.texture_desc(int((w+1)/2), int((h+1)/2), gpu_draw.RGBA16F, gpu_draw.IMAGE, "LumaWeave Exact half-resolution shadow ratio")
+		made[RATIO] = gpu_draw.create_texture(g, half, [])
+		made[RATIO+1] = gpu_draw.create_texture(g, half, [])
+		ok = made[RATIO]!=0&&made[RATIO+1]!=0
+	}
+	if !ok {
+		for t in made {
+			if t!=0 { gpu_draw.destroy_texture(g, t) }
+		}
+		return -1
+	}
+	n = 0
+	for i in [RAW, RATIO, RATIO+1, FILTERED, FILTERED+1, NORMALS, NORMALS+1] {
+		if pictures[i]!=0 {
+			old[n] = pictures[i]
+			n += 1
+		}
+	}
+	for i in 0..PICTURES { pictures[i] = made[i] }
+	s[0].ratio_at = 0
+	s[0].ratio_history = false
+	s[0].width = int(w)
+	s[0].height = int(h)
+	s[0].shown = 0
+	s[0].history = false
+	s[0].shaded = false
+	s[0].p_shaded = false
+	return n
+}
+
+// ---- a frame
+
+// The tree in pages, all 0 if there is none.
+value struct LumaTree {
+	tris, nodes, state: int
+	made: bool // by kernels
+}
+
+// The maps of lamps for this frame, all 0 if there are none.
+value struct LumaMaps {
+	rows, atlas, table: int
+	words, counts: int
+}
+
+value struct LumaLook {
+	scene: u64
+	width, height: long // of the depth
+	samples, seed: long
+	eye: vec3
+	depth, material, normal, surface_depth, moves: int
+}
+
+// LumaWeaveScreenMetal::Submission
+@c value struct LumaDone {
+	drawn, queued: bool
+	serial, source, geometry: u64
+	width, height, samples: u32
+	rays, checks: u64
+	shaded, gated, reads_state, maps, counts: bool
+}
+
+fn _no_done() -> LumaDone {
+	return LumaDone { drawn: false, queued: false, serial: 0, source: 0, geometry: 0, width: 0, height: 0, samples: 0, rays: 0, checks: 0, shaded: false, gated: false, reads_state: false, maps: false, counts: false }
+}
+
+// Whether the tree belongs to this frame and this scene; one that stays always does.
+fn current(g: gpu.Gpu, s: LumaScreen, t: LumaTree, scene: u64) -> bool {
+	if !casts(s)&&!holes(s) { return true }
+	let at = now(g, scene, s.geometry)
+	if holes(s)&&(!s.ready||!s.paged||t.made!=casts(s)||!_is(s.alpha, at)) { return false }
+	return !casts(s)||s.ready&&s.paged&&t.made&&t.state!=0&&_is(s.caster, at)
+}
+
+fn _far(a, b: vec3) -> f32 {
+	let d = a-b
+	return sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+}
+
+fn _four(u: [u32], at: int, x, y, z, w: f32) {
+	u[at] = gpu.bits(x)
+	u[at+1] = gpu.bits(y)
+	u[at+2] = gpu.bits(z)
+	u[at+3] = gpu.bits(w)
+}
+
+fn _maps_kernel(k: [int], kernel: fn(int) -> int, shaded, counted: bool) -> int {
+	let at = MAPS+(shaded ? 1 : 0)+(counted ? 2 : 0)
+	if k[at]==0 {
+		let made = kernel(at)
+		k[at] = made!=0 ? made : -1 // it is tried once
+	}
+	return max(k[at], 0)
+}
+
+struct _Pass {
+	g: gpu.Gpu
+	kernel, light, cells, tris, nodes: int
+	look: LumaLook
+	shaded, by_maps: bool
+	maps: LumaMaps
+	first: int // Metal counts pictures that are written first
+}
+
+fn _direct(p: _Pass, u: [u32], out, ratio: int, count: long) -> bool {
+	let g = p.g
+	if !gpu.begin_compute(g, p.kernel) { return false }
+	gpu.compute_words(g, u)
+	gpu.compute_buffer(g, 0, p.light)
+	gpu.compute_buffer(g, 1, p.by_maps ? p.maps.rows : p.cells)
+	gpu.compute_buffer(g, 2, p.tris)
+	gpu.compute_buffer(g, 3, p.nodes)
+	gpu.compute_texture(g, p.first, p.look.depth)
+	if p.shaded {
+		gpu.compute_texture(g, p.first+1, p.look.material)
+		gpu.compute_texture(g, p.first+2, p.look.normal)
+		gpu.compute_texture(g, p.first+3, p.look.surface_depth)
+	}
+	gpu.compute_texture(g, p.first+4, ratio)
+	if p.by_maps {
+		gpu.compute_texture(g, p.first+5, p.maps.atlas)
+		gpu.compute_texture(g, p.first+6, p.maps.table)
+	}
+	let ok = gpu.compute_image(g, 0, out)&&gpu.dispatch(g, count, 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+// Puts the whole frame down. `inverse` and `view`: the matrices of the camera, `kept` those that stay, all as the bits of their numbers.
+fn dispatch(g: gpu.Gpu, kernel: fn(int) -> int, s: [LumaScreen], k: [int], pictures: [u32], kept, grid, inverse, view: [u32], t: LumaTree, m: LumaMaps, a: LumaLook) -> LumaDone {
+	let no = _no_done()
+	s[0].drew = false
+	let x = s[0]
+	let made = casts(x)
+	let holed = holes(x)
+	let special = x.relief&&holed ? (x.land ? (made ? LAND_STATE : LAND) : made ? RELIEF_STATE : RELIEF) : made ? ALPHA_STATE : ALPHA
+	let surface = a.material!=0&&a.normal!=0&&a.surface_depth!=0
+	if !current(g, x, t, a.scene)||made&&(!surface||k[SHADED_STATE]<=0)||holed&&(!surface||k[special]<=0) { return no }
+	if !surface&&(a.material!=0||a.normal!=0||a.surface_depth!=0) { return no }
+	if x.pending||!x.ready||!gpu.healthy(g)||!x.has_lamps||!x.has_tree||x.paged&&(t.tris==0||gpu.fence(g)==0) { return no }
+	if pictures[RAW]==0||a.depth==0||a.width==0||a.height==0||!_finite3(a.eye)||a.samples<1&&!x.set.exact||a.samples>long(x.set.samples)||!gpu.can_update_shared(g) { return no }
+	let pixels = long(x.width)*x.height
+	let exact = a.samples==0
+	let checks = exact ? pixels*x.near : pixels*(a.samples+1)*x.lamps
+	if u64(checks)>x.set.checks { return no }
+	let to = 1-x.shown // never the one that is read, even if nothing is taken from it
+	let u: [u32] = array(_PASS_WORDS, 0)
+	for i in 0..16 { u[i] = inverse[i] }
+	_four(u, 16, a.eye.x, a.eye.y, a.eye.z, gpu.fact(g, gpu.TARGET_FLIPS)!=0 ? 1.0 : 0.0)
+	_four(u, 20, f32(x.width), f32(x.height), f32(a.width), f32(a.height))
+	for i in 0..16 { u[24+i] = grid[i] }
+	u[38] = pixels
+	u[39] = a.samples
+	u[40] = x.count
+	u[41] = a.seed
+	u[42] = x.width
+	u[43] = gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0 ? 1 : 0
+	for i in 0..4 { u[44+5*i] = 0x3f800000 } // no frame before: the matrix that changes nothing
+	let shaded = surface&&shaded_can(x, k)
+	var counted = false
+	var by_maps = 0
+	if !made&&!holed&&m.rows!=0&&m.words!=0 {
+		counted = m.counts!=0
+		by_maps = _maps_kernel(k, kernel, shaded, counted)
+		if counted&&by_maps==0 { // counting must not take the maps away
+			counted = false
+			by_maps = _maps_kernel(k, kernel, shaded, false)
+		}
+	}
+	var maps = by_maps!=0
+	if maps {
+		forget(s)
+		u[66] = m.words
+		u[67] = m.counts
+	}
+	// Light on white and light on a material are not the same history.
+	if made||holed||s[0].history&&x.shaded!=shaded { s[0].history = false }
+	if (made||holed)&&!shaded { return no }
+	let tris = x.paged ? t.tris : x.tris
+	let nodes = x.paged ? t.nodes : x.nodes
+	s[0].drew = x.paged
+	let node_bytes = _bytes(g, nodes)
+	let tri_bytes = _bytes(g, tris)
+	if node_bytes<0||tri_bytes<0 { return no }
+	u[64] = node_bytes/48
+	u[65] = tri_bytes/64
+	let metal = gpu.fact(g, gpu.BACKEND)==gpu.METAL
+	let split = exact&&!maps&&!made&&!holed&&x.each==2&&x.count>0&&x.casters>0&&pictures[RATIO]!=0&&pictures[RATIO+1]!=0
+	u[37] = split ? 2 : 0
+	let own = holed ? k[special] : made ? k[SHADED_STATE] : shaded ? k[SHADED] : k[DIRECT]
+	let p = _Pass { g: g, kernel: maps ? by_maps : own, light: x.light, cells: x.cells, tris: tris, nodes: nodes, look: a, shaded: shaded, by_maps: maps, maps: m, first: metal ? 1 : 0 }
+	var ok = true
+	var read = x.ratio_at
+	if split {
+		// One point of 2x2 finds out what is hidden, together with the frame before as it looks from here.
+		let half = copy(u)
+		let w = long(x.width+1)/2
+		let h = long(x.height+1)/2
+		let next = 1-x.ratio_at
+		half[37] = 1
+		half[38] = w*h
+		half[42] = w
+		for i in 0..16 { half[44+i] = kept[RATIO_VIEW+i] }
+		_four(half, 60, x.eye_ratio.x, x.eye_ratio.y, x.eye_ratio.z, x.ratio_history&&_far(a.eye, x.eye_ratio)<=x.set.cut ? 1.0 : 0.0)
+		ok = _direct(p, half, int(pictures[RATIO+next]), int(pictures[RATIO+x.ratio_at]), w*h)
+		s[0].ratio_history = ok
+		if ok {
+			read = next
+			s[0].ratio_at = next
+			for i in 0..16 { kept[RATIO_VIEW+i] = view[i] }
+			s[0].eye_ratio = a.eye
+		}
+	} else { s[0].ratio_history = false }
+	let raw = int(pictures[RAW])
+	let ratio = pictures[RATIO+read]!=0 ? int(pictures[RATIO+read]) : raw
+	ok = ok&&_direct(p, u, raw, ratio, pixels)
+	if !ok&&maps&&counted&&gpu.healthy(g) {
+		counted = false
+		p.kernel = _maps_kernel(k, kernel, shaded, false)
+		ok = p.kernel!=0&&_direct(p, u, raw, ratio, pixels)
+	}
+	if !ok&&maps&&gpu.healthy(g) { // then with rays alone, over all points again
+		maps = false
+		p.by_maps = false
+		p.kernel = own
+		u[66] = 0
+		u[67] = 0
+		u[37] = 0
+		ok = _direct(p, u, raw, ratio, pixels)
+	}
+	if !ok {
+		_wait(g, s, kept, view, a.eye, t.state, x.shown, false, false)
+		return no
+	}
+	let d: [u32] = array(92, 0)
+	for i in 0.._PASS_WORDS { d[i] = u[i] }
+	for i in 0..16 { d[68+i] = kept[BEFORE+i] }
+	let old = !maps&&!made&&!holed&&!exact&&s[0].history&&_far(a.eye, x.eye_before)<=x.set.cut
+	_four(d, 84, old ? 1.0 : 0.0, x.set.history, x.set.normal, x.set.depth)
+	_four(d, 88, x.set.spatial, x.set.colour, exact ? -1.0 : x.set.cut, a.moves!=0 ? 1.0 : 0.0)
+	if !_denoise(g, k[shaded ? DENOISE_SHADED : DENOISE], d, pictures, a, x.shown, to, shaded, metal ? 2 : 0, pixels) {
+		// The first pass is on its way: nothing may change what it reads, and what it writes is not to be shown.
+		_wait(g, s, kept, view, a.eye, t.state, x.shown, false, false)
+		return no
+	}
+	let queued = _wait(g, s, kept, view, a.eye, t.state, to, true, maps)
+	s[0].p_shaded = shaded
+	return LumaDone {
+		drawn: true, queued: queued, serial: u64(s[0].pending_serial), source: x.source, geometry: x.geometry, width: x.width, height: x.height, samples: a.samples
+		rays: u64(exact ? pixels*x.casters : pixels*a.samples), checks: u64(checks), shaded: shaded, gated: made, reads_state: made&&s[0].p_read, maps: maps, counts: maps&&counted
+	}
+}
+
+fn _bytes(g: gpu.Gpu, buffer: int) -> long {
+	if let i = gpu.buffer_info(g, buffer) { return i.bytes }
+	return -1
+}
+
+fn _denoise(g: gpu.Gpu, kernel: int, u, pictures: [u32], a: LumaLook, from, to: int, shaded: bool, first: int, pixels: long) -> bool {
+	if !gpu.begin_compute(g, kernel) { return false }
+	gpu.compute_words(g, u)
+	let raw = int(pictures[RAW])
+	gpu.compute_texture(g, first, raw)
+	gpu.compute_texture(g, first+1, int(pictures[FILTERED+from]))
+	gpu.compute_texture(g, first+2, int(pictures[NORMALS+from]))
+	gpu.compute_texture(g, first+3, a.depth)
+	if shaded { gpu.compute_texture(g, first+4, a.normal) }
+	gpu.compute_texture(g, first+5, a.moves!=0 ? a.moves : raw)
+	let ok = gpu.compute_image(g, 0, int(pictures[FILTERED+to]))&&gpu.compute_image(g, 1, int(pictures[NORMALS+to]))&&gpu.dispatch(g, pixels, 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+// Remembers what is on its way; false: the device cannot tell when it is done, the host has to.
+fn _wait(g: gpu.Gpu, s: [LumaScreen], kept, view: [u32], eye: vec3, state, at: int, made, maps: bool) -> bool {
+	let fence = gpu.fence(g)
+	let caster = casts(s[0])
+	s[0].ticket = caster ? gpu.read_buffer(g, state, 0, 4) : fence==0 ? gpu.read_buffer(g, s[0].marker, 0, 4) : 0
+	s[0].serial += 1
+	s[0].pending = true
+	s[0].pending_serial = s[0].serial
+	s[0].pending_fence = fence
+	s[0].p_caster = caster
+	s[0].p_alpha = holes(s[0])
+	s[0].p_maps = maps
+	s[0].p_read = caster&&s[0].ticket!=0
+	s[0].p_own = s[0].ticket==0&&fence==0
+	s[0].p_answered = false
+	s[0].p_good = false
+	s[0].next = at
+	s[0].p_history = made
+	s[0].p_made = made
+	for i in 0..16 { kept[NEXT+i] = view[i] }
+	s[0].eye_next = eye
+	return !s[0].p_own
+}
+
+// ---- when it is done
+
+// LumaWeaveScreenMetal::Completion
+@c value struct LumaEnd {
+	done, good: bool
+	serial: u64
+	gated, known: bool
+	state: u32
+}
+
+fn told(s: [LumaScreen], serial: long, good: bool) -> bool {
+	if !s[0].pending||s[0].pending_serial!=serial||!s[0].p_own||s[0].p_caster { return false }
+	s[0].p_good = good
+	s[0].p_answered = true
+	return true
+}
+
+fn poll(g: gpu.Gpu, s: [LumaScreen], kept: [u32]) -> LumaEnd {
+	var e = LumaEnd { done: false, good: false, serial: 0, gated: false, known: false, state: 0 }
+	let x = s[0]
+	if !x.pending { return e }
+	var answered = x.p_answered
+	var good = x.p_good
+	if x.ticket!=0 {
+		let bytes = gpu.ready(g, x.ticket)
+		if bytes>=0 {
+			let v: [u32] = array(1, 0)
+			let whole = bytes==4&&gpu.take_into(g, x.ticket, v)
+			if x.p_caster {
+				e.known = whole
+				e.state = v[0]
+				good = x.p_made&&whole&&v[0]==_COMPLETE
+			} else { good = whole&&v[0]==MARKER }
+			answered = true
+		}
+	}
+	// Where the card does all in order, what was sent in an earlier frame is done for all that comes after it.
+	if x.pending_fence!=0&&(x.ordered&&gpu.fence(g)>x.pending_fence&&!x.p_caster||gpu.done_fence(g)>=x.pending_fence)&&!x.p_read {
+		good = !x.p_caster&&gpu.healthy(g) // nobody knows whether the tree was whole
+		answered = true
+	}
+	if !answered { return e }
+	if x.ticket!=0 { gpu.drop(g, x.ticket) }
+	e.done = true
+	e.good = good
+	e.serial = u64(x.pending_serial)
+	e.gated = x.p_caster
+	let once = x.p_caster||x.p_alpha||x.p_maps
+	if good&&x.p_history&&!once {
+		s[0].shown = x.next
+		for i in 0..16 { kept[BEFORE+i] = kept[NEXT+i] }
+		s[0].eye_before = x.eye_next
+		s[0].history = true
+		s[0].shaded = x.p_shaded
+	} else if !good||once { s[0].history = false }
+	s[0].pending = false
+	s[0].ticket = 0
+	s[0].pending_fence = 0
+	s[0].pending_serial = 0
+	s[0].p_history = false
+	return e
+}
+
+// The picture of the frame that is being written, for a pass of the same frame.
+fn fresh(g: gpu.Gpu, s: LumaScreen, pictures: [u32], t: LumaTree, serial: long) -> int {
+	if !s.pending||s.p_caster&&!current(g, s, t, s.caster.scene)||s.p_alpha&&!current(g, s, t, s.alpha.scene) { return 0 }
+	return s.p_history&&s.pending_serial==serial ? int(pictures[FILTERED+s.next]) : 0
+}
+
+// The last one that is done.
+fn shown(s: LumaScreen, pictures: [u32]) -> int = s.ready&&s.history ? int(pictures[FILTERED+s.shown]) : 0
+
+// Whether it was made from here.
+fn fits(s: LumaScreen, pictures: [u32], kept, view: [f32], eye: vec3) -> bool {
+	if shown(s, pictures)==0||!_finite3(eye)||_far(eye, s.eye_before)>f32(0.0001) { return false }
+	for i in 0..16 {
+		if abs(view[i]-kept[BEFORE+i])>f32(0.00001) { return false }
+	}
+	return true
+}

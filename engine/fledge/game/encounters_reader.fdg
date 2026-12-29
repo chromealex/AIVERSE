@@ -1,0 +1,354 @@
+// Reads the part "encounters" of a game's rules: attacks with a warning on the ground, bosses with phases, mobs, the times at which bosses come.
+use boss_brain as engine_boss
+use boss_schedule as engine_schedule
+use game/boss_encounter
+use game/boss_schedule
+use game/encounters
+use game/mob_behaviour
+use game/num
+use game/rule_book as book
+use game/telegraphs
+use game/vec
+use game_data as data
+use game_rows as doc
+use mobs as engine_mobs
+use real
+use rules_doc
+
+const _MOST_REST: long = 36000
+
+fn read(r: book.Reader, j: doc.At) -> encounters.EncounterRules! {
+	let out = encounters.new_encounter_rules()
+	if !book.is_object(r, j) { return out }
+	out.enabled = true
+	if book.has_key(r, j, "wavePacing") { out.max_wave_rest_ticks = _pacing(r, book.at(r, j, "wavePacing"))? }
+	if r.rate==0 { r.rate = 20 }
+	for _ in r.names.types {
+		push(out.boss_of_type, -1)
+		push(out.mob_of_type, -1)
+	}
+	for m in book.members(r, j, "attacks") { _attack(r, out, m)? }
+	for m in book.members(r, j, "bosses") { _boss(r, out, m)? }
+	let tags = book.has_key(r, j, "preferTags") ? _tags(r, book.at(r, j, "preferTags"), "encounters.preferTags")? : u64(0)
+	let near = book.not_negative(r, j, "preferRange", num.zero(), "encounters")?
+	for m in book.members(r, j, "mobs") { _mob(r, out, m, tags, near)? }
+	let s = book.at(r, j, "schedule")
+	if book.is_object(r, s) { _schedule(r, out, s)? }
+	for a in out.attacks {
+		if a.ability!=""&&!contains(r.names.abilities, a.ability) {
+			book.no("encounters.attacks."+a.id+".ability", "no unit type has an ability '"+a.ability+"'")?
+		}
+	}
+	return out
+}
+
+fn _pacing(r: book.Reader, p: doc.At) -> long! {
+	let rest = book.at(r, p, "maxRestTicks")
+	if !book.is_object(r, p)||rules_doc.size(r.b, p)!=1||!rules_doc.is_number(r.b, rest) { book.no("encounters.wavePacing", "expected maxRestTicks")? }
+	let n = book.whole(r, p, "maxRestTicks", 0)?
+	if n<1||n>_MOST_REST||book.value(r, rest)?!=num.of(n) { book.no("encounters.wavePacing.maxRestTicks", "expected integer 1..36000")? }
+	return n
+}
+
+fn _shape(name, where: str) -> telegraphs.AreaShape! {
+	if name=="circle" { return telegraphs.AreaShape.Circle }
+	if name=="cone" { return telegraphs.AreaShape.Cone }
+	if name=="line" { return telegraphs.AreaShape.Line }
+	if name=="ring" { return telegraphs.AreaShape.Ring }
+	fail(where+".shape: circle, cone, line or ring")
+}
+
+fn _positive(r: book.Reader, a: doc.At, key: str, other: num.Num, where, shape: str) -> num.Num! {
+	let v = book.not_negative(r, a, key, other, where)?
+	if v<=num.zero() { book.no(where+"."+key, "must be positive ("+shape+")")? }
+	return v
+}
+
+fn _area(r: book.Reader, a: doc.At, w: str) -> telegraphs.AreaDef! {
+	let area = telegraphs.new_area_def()
+	let name = book.word(r, a, "shape", "")
+	area.shape = _shape(name, w)?
+	if name=="line" {
+		area.length = _positive(r, a, "length", num.of(6), w, name)?
+		area.half_width = num.part(_positive(r, a, "width", num.of(2), w, name)?, 2)
+	} else {
+		area.radius = _positive(r, a, "radius", num.of(3), w, name)?
+	}
+	if name=="ring" { area.inner = book.not_negative(r, a, "inner", num.part(area.radius, 2), w)? }
+	if name=="cone" {
+		let deg = book.not_negative(r, a, "angle", num.of(90), w)?
+		if deg<=num.zero()||deg>num.of(360) { book.no(w+".angle", "0 < angle <= 360 degrees (full opening)")? }
+		area.half_angle = num.part(deg, 720)
+	}
+	return area
+}
+
+fn _pair(r: book.Reader, list: doc.At, where, what: str) -> vec.V2! {
+	if rules_doc.size(r.b, list)!=2 { book.no(where, what)? }
+	return vec.V2 { x: book.value(r, rules_doc.item(r.b, list, 0))?, y: book.value(r, rules_doc.item(r.b, list, 1))? }
+}
+
+fn _attack(r: book.Reader, out: encounters.EncounterRules, m: rules_doc.Member) -> ! {
+	let a = m.value
+	let w = "encounters.attacks."+m.name
+	if !book.is_object(r, a) { book.no(w, "expected an object")? }
+	let area = _area(r, a, w)?
+	let anchor = book.word(r, a, "anchor", "source")
+	if anchor!="aim"&&anchor!="source" { book.no(w+".anchor", "'source' (at the caster, facing the aim) or 'aim' (centred on the aimed point)")? }
+	let o = book.at(r, a, "offset")
+	let offset = book.is_list(r, o) ? _pair(r, o, w+".offset", "expected [right, forward]")? : vec.V2 { x: num.zero(), y: num.zero() }
+	let windup = book.seconds(r, a, "windup", book.ticks(r, num.ratio(3, 4)), w)?
+	let active = max(long(1), book.seconds(r, a, "active", 1, w)?)
+	let recovery = book.seconds(r, a, "recovery", book.ticks(r, num.ratio(1, 2)), w)?
+	let interval = book.seconds(r, a, "interval", 0, w)?
+	let cooldown = book.seconds(r, a, "cooldown", 0, w)?
+	let harm = book.not_negative(r, a, "damage", num.zero(), w)?
+	let damage = num.floored(num.times(harm, 1000)) // thousandths: hits keep fractions
+	let damage_min = num.floored(num.times(book.not_negative(r, a, "damageMin", harm, w)?, 1000))
+	if damage_min>damage { book.no(w+".damageMin", "must not exceed damage")? }
+	let d = telegraphs.TelegraphDef {
+		id: len(out.attacks)+1, area, anchor: anchor=="aim" ? telegraphs.AreaAnchor.Aim : telegraphs.AreaAnchor.Source, offset, windup, active, recovery, interval, cooldown,
+		damage, damage_min, falloff: book.flag(r, a, "falloff", false), once_per_target: book.flag(r, a, "oncePerTarget", true),
+		track_aim: book.flag(r, a, "trackAim", false), sweep: book.flag(r, a, "sweep", false),
+		cancel_on_source_death: book.flag(r, a, "cancelOnDeath", true), friendly_fire: book.flag(r, a, "friendlyFire", false),
+		min_range: book.not_negative(r, a, "minRange", num.zero(), w)?, max_range: book.not_negative(r, a, "maxRange", num.zero(), w)?, statuses: []
+	}
+	if interval>active { book.no(w+".interval", "must not exceed active")? }
+	if d.sweep&&area.shape!=telegraphs.AreaShape.Line { book.no(w+".sweep", "only line attacks sweep")? }
+	if d.max_range>num.zero()&&d.min_range>d.max_range { book.no(w+".minRange", "above maxRange")? }
+	let statuses = _statuses(r, a, w)?
+	for k in 0..len(statuses) { push(d.statuses, long(k)+1) } // places in the list of the attack, which a hit names
+	var damage_type = 65535
+	if book.has_key(r, a, "damageType") {
+		let name = book.word(r, a, "damageType", "")
+		damage_type = book.index_of(r.names.damage_types, name)
+		if damage_type<0 { book.no(w+".damageType", "unknown damage type '"+name+"'")? }
+	}
+	let reach = d.max_range>num.zero() ? d.max_range : encounters.area_extent(d)
+	if !telegraphs.valid2(d) { book.no(w, "invalid attack (sizes, ranges or times out of bounds)")? }
+	out.telegraphs[d.id] = d
+	push(out.attacks, encounters.EncAttack { id: m.name, statuses, damage_type, ability: book.word(r, a, "ability", ""), reach, decal: book.flag(r, a, "decal", true) })
+}
+
+const _MOST_STATUSES = 16
+
+fn _statuses(r: book.Reader, a: doc.At, w: str) -> [encounters.EncStatusHit]! {
+	let usual = book.not_negative(r, a, "statusDuration", num.of(2), w)?
+	let out: [encounters.EncStatusHit] = []
+	for s in book.items(r, a, "statuses") {
+		if book.is_text(r, s) {
+			push(out, encounters.EncStatusHit { status: book.status(r, book.text(r, s), w+".statuses")?, duration: usual })
+		} else if book.is_object(r, s) {
+			let status = book.status(r, book.word(r, s, "status", ""), w+".statuses")?
+			push(out, encounters.EncStatusHit { status, duration: book.not_negative(r, s, "duration", usual, w+".statuses")? })
+		} else {
+			book.no(w+".statuses", "status id or {\"status\": id, \"duration\": seconds}")?
+		}
+	}
+	if len(out)>_MOST_STATUSES { book.no(w+".statuses", "too many")? }
+	return out
+}
+
+// The number of an attack as bosses and mobs name it: from 1 on.
+fn _attack_of(out: encounters.EncounterRules, id, where: str) -> long! {
+	for i in 0..len(out.attacks) { if out.attacks[i].id==id { return i+1 } }
+	fail(where+": unknown attack '"+id+"' (encounters.attacks)")
+}
+
+fn _boss(r: book.Reader, out: encounters.EncounterRules, m: rules_doc.Member) -> ! {
+	let b = m.value
+	let w = "encounters.bosses."+m.name
+	if !book.is_object(r, b) { book.no(w, "expected an object")? }
+	if len(out.attacks)==0 { book.no(w, "bosses need encounters.attacks")? }
+	let kind = book.unit_type(r, m.name, w)?
+	if r.names.structures[kind] { book.no(w, "a boss must be a mobile unit")? }
+	let engage = book.not_negative(r, b, "engageRange", num.of(12), w)?
+	let lose = num.most(engage, book.not_negative(r, b, "loseRange", num.most(num.of(24), engage), w)?)
+	let approach = book.not_negative(r, b, "approach", num.of(2), w)?
+	let weapons = book.flag(r, b, "weaponDamage", true)
+	let immune: [i16] = []
+	for s in book.items(r, b, "immune") { push(immune, book.status(r, book.text(r, s), w+".immune")?) }
+	sort(immune)
+	let archetype = int(book.within(r, b, "archetype", 0, 0, 8)?)
+	let phases: [boss_encounter.BossPhaseDef] = []
+	let list = book.at(r, b, "phases")
+	if !book.is_list(r, list)||rules_doc.size(r.b, list)==0 { book.no(w+".phases", "list at least one phase")? }
+	if rules_doc.size(r.b, list)>boss_encounter.BOSS_MAX_PHASES { book.no(w+".phases", "at most 16 phases")? }
+	for p in rules_doc.items(r.b, list) { push(phases, _phase(r, out, p, len(phases), w+".phases["+str(len(phases))+"]")?) }
+	let rage = _rage(r, book.at(r, b, "enrage"), w+".enrage")?
+	for p in phases { if p.speed_milli!=1000 { out.speed_mods = true } }
+	if rage.speed_milli!=1000 { out.speed_mods = true }
+	let def = boss_encounter.BossDef { id: kind+1, archetype, phases, enrage: rage }
+	if !_sound_boss(def, out) { book.no(w, "invalid boss (phases, ranges or multipliers out of bounds)")? }
+	if weapons&&(rage.damage_milli!=1000||any(phases, p => p.damage_milli!=1000)) { out.damage_mods = true }
+	out.boss_of_type[kind] = len(out.bosses)
+	out.boss_set[def.id] = def
+	push(out.bosses, encounters.EncBossDef { type_: kind, engage, lose, approach, immune, weapon_damage: weapons })
+}
+
+fn _rage(r: book.Reader, e: doc.At, w: str) -> boss_encounter.EnrageDef! {
+	if !book.is_object(r, e) { return boss_encounter.EnrageDef { after_ticks: 0, hp_below_milli: 0, damage_milli: 1000, speed_milli: 1000, cooldown_milli: 1000 } }
+	return boss_encounter.EnrageDef {
+		after_ticks: book.seconds_to(r, e, "after", 0, w, book.HOURS)?, hp_below_milli: book.thousandths(r, e, "hpBelow", 0, w, 1000)?,
+		damage_milli: book.thousandths(r, e, "damage", 1000, w, 100000)?, speed_milli: book.thousandths(r, e, "speed", 1000, w, 100000)?,
+		cooldown_milli: book.thousandths(r, e, "cooldown", 1000, w, 100000)?
+	}
+}
+
+fn _phase(r: book.Reader, out: encounters.EncounterRules, p: doc.At, i: int, w: str) -> boss_encounter.BossPhaseDef! {
+	let below = book.thousandths(r, p, "hpBelow", 1000, w, 1000)?
+	let after = book.seconds_to(r, p, "after", 0, w, book.HOURS)?
+	if i>0&&below>=1000&&after==0 { book.no(w, "needs \"hpBelow\" < 1 or \"after\" seconds")? }
+	let damage = book.thousandths(r, p, "damage", 1000, w, 100000)?
+	let speed = book.thousandths(r, p, "speed", 1000, w, 100000)?
+	let cooldown = book.thousandths(r, p, "cooldown", 1000, w, 100000)?
+	let between = book.seconds(r, p, "globalCooldown", 0, w)?
+	let pause = book.seconds(r, p, "transition", 0, w)?
+	let mode = book.index_of(["byRange", "sequence", "weighted"], book.word(r, p, "mode", "byRange"))
+	if mode<0 { book.no(w+".mode", "byRange, sequence or weighted")? }
+	let pattern: [boss_encounter.BossPatternEntry] = []
+	for e in book.items(r, p, "pattern") { push(pattern, _entry(r, out, e, w+".pattern")?) }
+	if len(pattern)>32 { book.no(w+".pattern", "at most 32 entries")? }
+	let adds: [boss_encounter.AddWaveDef] = []
+	for a in book.items(r, p, "adds") { push(adds, _helpers(r, a, w+".adds")?) }
+	if len(adds)>8 { book.no(w+".adds", "at most 8 waves")? }
+	return boss_encounter.BossPhaseDef {
+		id: i+1, hp_below_milli: below, damage_milli: damage, speed_milli: speed, cooldown_milli: cooldown, after_ticks: after, global_cooldown: between,
+		transition_ticks: pause, mode: boss_encounter.pattern_mode_of(mode), pattern, adds
+	}
+}
+
+fn _entry(r: book.Reader, out: encounters.EncounterRules, e: doc.At, w: str) -> boss_encounter.BossPatternEntry! {
+	if book.is_text(r, e) {
+		return boss_encounter.BossPatternEntry { attack: _attack_of(out, book.text(r, e), w)?, alternate: 0, min_range: num.zero(), max_range: num.zero(), weight: 1 }
+	}
+	return boss_encounter.BossPatternEntry {
+		attack: _attack_of(out, book.word(r, e, "attack", ""), w)?,
+		alternate: book.has_key(r, e, "alternate") ? _attack_of(out, book.word(r, e, "alternate", ""), w)? : long(0),
+		min_range: book.not_negative(r, e, "minRange", num.zero(), w)?, max_range: book.not_negative(r, e, "maxRange", num.zero(), w)?,
+		weight: book.within(r, e, "weight", 1, 1, 1000000)?
+	}
+}
+
+fn _helpers(r: book.Reader, a: doc.At, w: str) -> boss_encounter.AddWaveDef! {
+	let unit = book.unit_type(r, book.word(r, a, "unit", ""), w)?+1
+	let count_ = book.within(r, a, "count", 1, 1, 256)?
+	let max_alive = book.within(r, a, "maxAlive", 0, 0, 4096)?
+	let every = book.seconds_to(r, a, "every", 0, w, book.HOURS)?
+	let low = book.not_negative(r, a, "minRadius", num.of(2), w)?
+	let high = num.most(low, book.not_negative(r, a, "maxRadius", num.most(num.of(6), low), w)?)
+	return boss_encounter.AddWaveDef { unit, count_, max_alive, every, min_radius: low, max_radius: high }
+}
+
+fn _sound_boss(b: boss_encounter.BossDef, out: encounters.EncounterRules) -> bool {
+	if !telegraphs.valid(out.telegraphs) { return false }
+	let k = boss_encounter.new_book()
+	for p in b.phases { boss_encounter.add(k, p, out.telegraphs, [], id => long(0), id => long(0)) }
+	boss_encounter.enraged(k, b.enrage)
+	return engine_boss.sound(engine_boss.Boss { id: b.id, phases: k.phases, attacks: k.attacks, ranges: k.ranges, waves: k.waves, rings: k.rings, rage: k.rage })
+}
+
+fn _tags(r: book.Reader, list: doc.At, w: str) -> u64! {
+	if !book.is_list(r, list) { book.no(w, "expected a list of unit type tags")? }
+	var out: u64 = 0
+	for t in rules_doc.items(r.b, list) {
+		let i = book.index_of(r.names.tags, book.text(r, t))
+		if i<0 { book.no(w, "unknown tag '"+book.text(r, t)+"' (no unit type has it)")? }
+		out |= u64(1)<<i
+	}
+	return out
+}
+
+fn _mob(r: book.Reader, out: encounters.EncounterRules, member: rules_doc.Member, tags: u64, near: num.Num) -> ! {
+	let m = member.value
+	let w = "encounters.mobs."+member.name
+	if !book.is_object(r, m) { book.no(w, "expected an object")? }
+	let kind = book.unit_type(r, member.name, w)?
+	if r.names.structures[kind] { book.no(w, "a mob must be a mobile unit")? }
+	let aggro = book.not_negative(r, m, "aggroRange", num.of(12), w)?
+	let lose = book.not_negative(r, m, "loseRange", num.most(num.of(16), aggro), w)?
+	if lose<aggro { book.no(w+".loseRange", "must be at least aggroRange")? }
+	let stop = book.not_negative(r, m, "stopDistance", num.ratio(3, 2), w)?
+	let margin = book.not_negative(r, m, "switchMargin", num.of(1), w)?
+	let wander_min = book.not_negative(r, m, "wanderMin", num.of(2), w)?
+	let wander_max = book.not_negative(r, m, "wanderMax", num.most(num.of(6), wander_min), w)?
+	if wander_max<wander_min { book.no(w+".wanderMax", "must be at least wanderMin")? }
+	let arrive = book.not_negative(r, m, "arriveRadius", num.ratio(1, 2), w)?
+	if arrive<=num.zero() { book.no(w+".arriveRadius", "must be positive")? }
+	let leash = book.not_negative(r, m, "leash", num.zero(), w)?
+	let delay = book.seconds(r, m, "wanderDelay", book.ticks(r, num.of(1)), w)?
+	let leg = max(long(1), book.seconds(r, m, "wanderLeg", book.ticks(r, num.of(5)), w)?)
+	let attempts = book.within(r, m, "wanderAttempts", 10, 1, 32)?
+	let flees = book.thousandths(r, m, "fleeBelow", 0, w, 1000)?
+	let recovers = book.thousandths(r, m, "fleeRecover", flees, w, 1000)?
+	if recovers<flees { book.no(w+".fleeRecover", "must be at least fleeBelow")? }
+	let c = mob_behaviour.MobBehaviourConfig {
+		aggro_range: aggro, lose_range: lose, stop_distance: stop, switch_margin: margin, wander_min, wander_max, arrive_radius: arrive, leash_radius: leash,
+		wander_delay: delay, wander_leg_ticks: leg, wander_attempts: attempts, flee_below_milli: flees, flee_recover_milli: recovers,
+		flee_range: book.not_negative(r, m, "fleeRange", num.of(8), w)?, flee_ticks: book.seconds(r, m, "fleeTime", book.ticks(r, num.of(3)), w)?,
+		wander: book.flag(r, m, "wander", true), spacing_milli: max(long(1), book.thousandths(r, m, "spacing", 1100, w, 10000)?),
+		correction_milli: book.thousandths(r, m, "correction", 750, w, 1000)?, look_ahead: book.not_negative(r, m, "lookAhead", num.of(1), w)?,
+		max_neighbours: book.within(r, m, "neighbours", 8, 0, 256)?
+	}
+	let attack = book.has_key(r, m, "attack") ? int(_attack_of(out, book.word(r, m, "attack", ""), w+".attack")?-1) : -1
+	let think = max(long(1), book.seconds(r, m, "think", book.ticks(r, num.ratio(1, 5)), w)?)
+	let flow = book.not_negative(r, m, "flowDistance", num.of(10), w)?
+	let prefers = book.has_key(r, m, "preferTags") ? _tags(r, book.at(r, m, "preferTags"), w+".preferTags")? : tags
+	let prefer_range = book.not_negative(r, m, "preferRange", near, w)?
+	out.prefer_any |= prefers
+	let numbers = [c.aggro_range, c.lose_range, c.stop_distance, c.switch_margin, c.wander_min, c.wander_max, c.arrive_radius, c.leash_radius, c.flee_range, c.look_ahead]
+	if !engine_mobs.sound(mob_behaviour.make_rules(c).words, numbers) { book.no(w, "invalid behaviour (ranges or times out of bounds)")? }
+	out.mob_of_type[kind] = len(out.mobs)
+	push(out.mobs, encounters.EncMobDef { type_: kind, cfg: c, attack, think, flow_distance: flow, prefer_tags: prefers, prefer_range })
+}
+
+fn _schedule(r: book.Reader, out: encounters.EncounterRules, s: doc.At) -> ! {
+	let w = "encounters.schedule"
+	let d = out.schedule
+	d.personal = book.flag(r, s, "personal", true)
+	d.rotation = book.flag(r, s, "rotation", false)
+	d.archetypes = int(book.within(r, s, "archetypes", 0, 0, 8)?)
+	if d.rotation&&d.archetypes==0 { book.no(w+".archetypes", "rotation needs 1..8 archetypes")? }
+	let far = book.at(r, s, "spawnDistance")
+	if book.is_list(r, far) {
+		let ring = _pair(r, far, w+".spawnDistance", "expected [min, max]")?
+		out.spawn_min = ring.x
+		out.spawn_max = ring.y
+		if ring.x<num.zero()||ring.y<ring.x { book.no(w+".spawnDistance", "0 <= min <= max")? }
+	}
+	let list = book.at(r, s, "windows")
+	if rules_doc.size(r.b, list)>boss_schedule.SCHEDULE_MAX_WINDOWS { book.no(w+".windows", "at most 64 windows")? }
+	for x in rules_doc.places(r.b, list) { _window(r, out, x, w+".windows["+str(len(d.windows))+"]")? }
+	let windows: [long] = []
+	let variants: [long] = []
+	for x in d.windows {
+		for v in [x.id, x.start, x.end, x.breather, x.exclude_previous ? 1 : 0, x.pause_waves ? 1 : 0, len(variants)/3, len(x.variants)] { push(windows, v) }
+		for v in x.variants { for n in [v.boss, v.weight, long(v.archetype)] { push(variants, n) } }
+	}
+	if !engine_schedule.sound(engine_schedule.Plan { c: [d.personal ? 1 : 0, d.rotation ? 1 : 0, d.archetypes], windows, variants }) { book.no(w, "invalid schedule")? }
+}
+
+fn _window(r: book.Reader, out: encounters.EncounterRules, x: doc.At, w: str) -> ! {
+	let d = out.schedule
+	let start = book.seconds_to(r, x, "start", 0, w, book.HOURS)?
+	let end = book.seconds_to(r, x, "end", 0, w, book.HOURS)?
+	if end<=start { book.no(w+".end", "must be after start")? }
+	if len(d.windows)>0&&start<d.windows[len(d.windows)-1].start { book.no(w+".start", "windows must be in start order")? }
+	let breather = book.seconds_to(r, x, "breather", 0, w, book.HOURS)?
+	let variants: [boss_schedule.BossVariant] = []
+	for v in book.items(r, x, "variants") {
+		let id = book.is_text(r, v) ? book.text(r, v) : book.word(r, v, "boss", "")
+		let t = book.unit_type(r, id, w+".variants")?
+		if out.boss_of_type[t]<0 { book.no(w+".variants", "'"+id+"' is not in encounters.bosses")? }
+		let usual = out.boss_set[t+1].archetype
+		let objects = book.is_object(r, v)
+		let weight = objects ? book.within(r, v, "weight", 1, 1, 1000000)? : long(1)
+		let archetype = objects ? int(book.within(r, v, "archetype", usual, 0, 8)?) : usual
+		if d.rotation&&archetype>d.archetypes { book.no(w+".variants", "archetype above schedule.archetypes")? }
+		push(variants, boss_schedule.BossVariant { boss: t+1, weight, archetype })
+	}
+	if len(variants)==0 { book.no(w+".variants", "list at least one boss")? }
+	push(d.windows, boss_schedule.EncounterWindowDef {
+		id: len(d.windows)+1, start, end, breather, variants, exclude_previous: book.flag(r, x, "excludePrevious", false), pause_waves: book.flag(r, x, "pauseWaves", true)
+	})
+}
