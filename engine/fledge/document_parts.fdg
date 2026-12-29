@@ -1,0 +1,395 @@
+// Parts and generators of model documents (docs/modeling.md, "Parts", "Generators"): a node with "instance" stands for the nodes of a part, once or
+// in a row, around a circle or along a curve; a node with "generator" for a house, a tree and so on. Here they become plain nodes, before the
+// parameters of the document are put in: those of an instance may name them, so one number can change every copy.
+// GPU-TWIN: exempt: some hundred nodes at most, rewritten once for an edit.
+use answer
+use curve_asked
+use curves
+use game_data as data
+use generators
+use math
+use model_draft
+use model_space
+
+const _DEEPEST = 8
+const _MOST = 512
+const _FULL: f32 = 6.2831853
+
+// Lengths in metres; each part stands on its own origin, +Y is up.
+fn builtin() -> data.Node = answer.said("[{'id':'panel','description':'flat board with rounded edges','parameters':{'width':1,'height':1,'thickness':0.04,'bevel':0.008},'nodes':[{'id':'board'," +
+	"'geometry':{'kind':'bevelBox','size':[{'param':'width'},{'param':'height'},{'param':'thickness'}],'bevel':{'param':'bevel'},'steps':3}}]},{'id':'pipe'," +
+	"'description':'hollow tube along Y','parameters':{'length':1,'radius':0.1,'innerRadius':0.08,'segments':24},'nodes':[{'id':'outer','construction':true," +
+	"'geometry':{'kind':'cylinder','radius':{'param':'radius'},'height':{'param':'length'},'segments':{'param':'segments'}}},{'id':'inner','construction':true," +
+	"'geometry':{'kind':'cylinder','radius':{'param':'innerRadius'},'height':{'param':'length','offset':0.02},'segments':{'param':'segments'}}},{'id':'tube'," +
+	"'geometry':{'kind':'boolean','operation':'subtract','a':'outer','b':'inner'}}]},{'id':'bolt','description':'hex head on a round shaft; head on top of the origin, shaft below'," +
+	"'parameters':{'headRadius':0.03,'headHeight':0.02,'shaftRadius':0.015,'length':0.1},'nodes':[{'id':'head','translation':[0,{'param':'headHeight','scale':0.5}," +
+	"0],'geometry':{'kind':'cylinder','radius':{'param':'headRadius'},'height':{'param':'headHeight'},'segments':6}},{'id':'shaft','translation':[0,{'param':'length'," +
+	"'scale':-0.5},0],'geometry':{'kind':'cylinder','radius':{'param':'shaftRadius'},'height':{'param':'length'},'segments':20}}]},{'id':'wheel','description':'tyre and hub around the X axis'," +
+	"'parameters':{'radius':0.35,'width':0.2,'hubRadius':0.12},'nodes':[{'id':'tyre','rotation':[0,0,0.70710678,0.70710678],'geometry':{'kind':'cylinder','radius':{'param':'radius'}," +
+	"'height':{'param':'width'},'segments':40,'modifiers':[{'kind':'smooth','iterations':4}]}},{'id':'hub','rotation':[0,0,0.70710678,0.70710678],'geometry':{'kind':'cylinder'," +
+	"'radius':{'param':'hubRadius'},'height':{'param':'width','scale':1.1},'segments':24}}]},{'id':'column','description':'base, round shaft and cap; stands on the origin'," +
+	"'parameters':{'height':3,'radius':0.2},'nodes':[{'id':'base','translation':[0,0.05,0],'geometry':{'kind':'bevelBox','size':[{'param':'radius','scale':3}," +
+	"0.1,{'param':'radius','scale':3}],'bevel':0.01,'steps':2}},{'id':'shaft','translation':[0,{'param':'height','scale':0.5},0],'geometry':{'kind':'cylinder'," +
+	"'radius':{'param':'radius'},'height':{'param':'height'},'segments':32}},{'id':'cap','translation':[0,{'param':'height'},0],'geometry':{'kind':'bevelBox'," +
+	"'size':[{'param':'radius','scale':2.6},0.12,{'param':'radius','scale':2.6}],'bevel':0.01,'steps':2}}]},{'id':'stairs','description':'straight flight rising along +Y and +Z'," +
+	"'parameters':{'steps':8,'width':1,'rise':0.18,'run':0.28},'nodes':[{'id':'flight','geometry':{'kind':'box','size':[{'param':'width'},{'param':'rise'},{'param':'run'}]," +
+	"'modifiers':[{'kind':'array','count':{'param':'steps'},'offset':[0,{'param':'rise'},{'param':'run'}]}]}}]}]")
+
+// Puts the values of an instance where its part names them; one may itself name a parameter of the document.
+fn _bound(j, values: data.Node, depth: int) -> data.Node! {
+	if depth>=32 { fail("part nesting limit") }
+	if j.kind<data.LIST { return j }
+	if j.kind==data.OBJECT&&data.has_name(j, "param") {
+		let name = data.text_in(j, "param", "")
+		if !data.has_name(values, name) { return j }
+		let scale: f32 = answer.small_as(j, "scale", 1.0, "parameter scale")?
+		let offset: f32 = answer.small_as(j, "offset", 0.0, "parameter offset")?
+		let v = data.member(values, name)
+		if v.kind==data.OBJECT&&data.has_name(v, "param") {
+			let more: f32 = answer.small_as(v, "scale", 1.0, "parameter scale")?
+			let beside: f32 = answer.small_as(v, "offset", 0.0, "parameter offset")?
+			let all_scale: f32 = scale*more
+			let all_offset: f32 = scale*beside+offset
+			return answer.object(["param", "scale", "offset"], [data.member(v, "param"), answer.num(f64(all_scale), 8), answer.num(f64(all_offset), 8)])
+		}
+		let x: f32 = scale*answer.small_of(v, 0.0, name)?+offset
+		return answer.num(f64(x), 8)
+	}
+	let items: [data.Node] = []
+	for x in j.items { push(items, _bound(x, values, depth+1)?) }
+	return data.Node { kind: j.kind, text: "", names: j.names, items: items }
+}
+
+struct _Work {
+	own, known: [data.Node] // parts of the document and those that are always there
+	out: [data.Node]
+	open: [str] // the parts that are being put in
+}
+
+fn _part(w: _Work, id: str) -> data.Node! {
+	let i = answer.place_of(w.own, id)
+	if i>=0 { return w.own[i] }
+	let k = answer.place_of(w.known, id)
+	if k<0 { fail("unknown part '"+id+"'") }
+	return w.known[k]
+}
+
+// One copy of a part.
+struct _Copy {
+	part, values, slots: data.Node
+	material: str
+	prefix, parent: str
+}
+
+fn _name(c: _Copy, id: str) -> str = answer.place_of(answer.items_in(c.part, "nodes"), id)>=0 ? c.prefix+id : id
+
+fn _add_nodes(w: _Work, c: _Copy, depth: int) -> ! {
+	for raw in answer.items_in(c.part, "nodes") {
+		if data.has_name(raw, "skin") { fail("part '"+data.text_in(c.part, "id", "")+"': skinned nodes are not supported in parts") }
+		let n = answer.text_with(_bound(raw, c.values, 0)?, "id", c.prefix+data.text_in(raw, "id", ""))
+		let parent = data.text_in(raw, "parent", "")
+		data.put(n, "parent", data.text_of(parent=="" ? c.parent : _name(c, parent)))
+		if data.has_name(n, "material") {
+			let slot = data.text_in(n, "material", "")
+			if data.has_name(c.slots, slot) { data.put(n, "material", data.member(c.slots, slot)) }
+		} else if c.material!="" {
+			data.put(n, "material", data.text_of(c.material))
+		}
+		if data.has_name(n, "geometry") {
+			let g = answer.copied(data.member(n, "geometry"))
+			for key in ["a", "b", "node"] {
+				if data.has_name(g, key) { data.put(g, key, data.text_of(_name(c, data.text_in(g, key, "")))) }
+			}
+			if data.member(g, "operands").kind==data.LIST {
+				data.put(g, "operands", answer.words(map(data.member(g, "operands").items, o => _name(c, o.kind==data.TEXT ? o.text : ""))))
+			}
+			data.put(n, "geometry", g)
+		}
+		_expand(w, n, depth+1)?
+	}
+}
+
+fn _expand(w: _Work, node: data.Node, depth: int) -> ! {
+	if depth>_DEEPEST { fail("part instances nest deeper than 8 levels") }
+	if !data.has_name(node, "instance") {
+		push(w.out, node)
+		if len(w.out)>_MOST { fail("expanded document exceeds 512 nodes") }
+		return
+	}
+	let ask = data.member(node, "instance")
+	let id = data.text_in(node, "id", "")
+	if ask.kind!=data.OBJECT { fail("instance must be an object") }
+	if data.has_name(node, "geometry") { fail("instance node '"+id+"' cannot also have geometry") }
+	let name = data.text_in(ask, "part", "")
+	if contains(w.open, name) { fail("part '"+name+"' instances itself") }
+	let part = _part(w, name)?
+	let usual = data.member(part, "parameters")
+	let given = data.member(ask, "parameters")
+	let values = usual.kind==data.OBJECT ? answer.copied(usual) : data.new_object()
+	for i in 0..len(given.names) {
+		if !data.has_name(usual, given.names[i]) { fail("part '"+name+"' has no parameter '"+given.names[i]+"'") }
+		data.put(values, given.names[i], given.items[i])
+	}
+	push(w.out, data.without(node, "instance"))
+	let slots = data.member(ask, "materials")
+	if slots.kind==data.OBJECT {
+		for v in slots.items {
+			if v.kind!=data.TEXT { fail("instance materials map part slots to material ids") }
+		}
+	}
+	let c = _Copy { part: part, values: values, slots: slots.kind==data.OBJECT ? slots : data.new_object(), material: data.text_in(ask, "material", ""), prefix: id+".", parent: id }
+	push(w.open, name)
+	let pattern = data.member(ask, "pattern")
+	if pattern.kind==data.NOTHING { _add_nodes(w, c, depth)? } else { _repeat(w, c, pattern, id, depth)? }
+	pop(w.open)
+	if len(w.out)>_MOST { fail("expanded document exceeds 512 nodes") }
+}
+
+fn _repeat(w: _Work, c: _Copy, pattern: data.Node, id: str, depth: int) -> ! {
+	let kind = data.text_in(pattern, "kind", "linear")
+	if !contains(["linear", "radial", "curve"], kind) { fail("pattern kind must be linear, radial or curve") }
+	let wanted: f32 = answer.small_as(pattern, "count", 2.0, "pattern count")?
+	if !(wanted>=1.0&&wanted<=256.0&&floor(wanted)==wanted) { fail("pattern count must be an integer in [1,256]") }
+	let count = int(wanted)
+	let offset: vec3 = answer.vector_as(pattern, "offset", vec3(1.0, 0.0, 0.0), "pattern offset")?
+	let axis = data.text_in(pattern, "axis", "y")
+	if !contains(["x", "y", "z"], axis) { fail("pattern axis must be x, y or z") }
+	let radius: f32 = answer.small_as(pattern, "radius", 0.0, "pattern radius")?
+	let sweep: f32 = answer.small_as(pattern, "angle", _FULL, "pattern angle")?
+	var path = curve_asked.Sampled { points: [], far: [], closed: false }
+	if kind=="curve" {
+		path = curve_asked.sample(data.member(pattern, "curve"), 3, false)?
+		if !(path.far[len(path.far)-1]>0.0) { fail("pattern curve has zero length") }
+	}
+	let align = data.member(pattern, "align").kind==data.NOTHING||answer.truth(pattern, "align", false)
+	let up: vec3 = answer.vector_as(pattern, "up", vec3(0.0, 1.0, 0.0), "pattern up")?
+	for k in 0..count {
+		let name = id+"."+str(k)
+		let copy = answer.object(["id", "parent"], [data.text_of(name), data.text_of(id)])
+		var at = offset*f32(k)
+		if kind=="curve" {
+			let whole = path.far[len(path.far)-1]
+			let far: f32 = count==1 ? 0.0 : whole*f32(k)/f32(path.closed ? count : count-1)
+			let s = _along(path, far)
+			at = s.at
+			if align {
+				// +Z along the curve, +Y towards `up`
+				var top = up-s.way*dot(up, s.way)
+				if model_space.size_of(top)<1e-5 { top = abs(s.way.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0) }
+				data.put(copy, "rotation", answer.turn(model_space.upright(model_draft.unit(top), s.way), 8))
+			}
+		} else if kind=="radial" {
+			// all around they stand evenly; a part of the circle has one at each end
+			let full = abs(sweep-_FULL)<1e-4
+			let a: f32 = count==1 ? 0.0 : sweep*f32(k)/f32(full ? count : count-1)
+			let x: f32 = math.cosf(a)*radius
+			let y: f32 = math.sinf(a)*radius
+			at = axis=="y" ? vec3(x, 0.0, -y) : axis=="x" ? vec3(0.0, x, y) : vec3(x, y, 0.0)
+			data.put(copy, "rotation", _turn(axis, a))
+		}
+		data.put(copy, "translation", answer.vector(at, 8))
+		push(w.out, copy)
+		_add_nodes(w, _Copy { part: c.part, values: c.values, slots: c.slots, material: c.material, prefix: name+".", parent: name }, depth)?
+	}
+}
+
+fn _turn(axis: str, angle: f32) -> data.Node {
+	let half: f32 = angle*0.5
+	let s: f32 = math.sinf(half)
+	let c: f32 = math.cosf(half)
+	return answer.turn(axis=="x" ? vec4(s, 0.0, 0.0, c) : axis=="y" ? vec4(0.0, s, 0.0, c) : vec4(0.0, 0.0, s, c), 8)
+}
+
+value struct _Spot {
+	at, way: vec3
+}
+
+fn _along(path: curve_asked.Sampled, far: f32) -> _Spot {
+	let n = len(path.points)
+	var i = 0
+	while i+2<len(path.far)&&path.far[i+1]<far { i++ }
+	let p = path.points[i%n]
+	let q = path.points[(i+1)%n]
+	let a = vec3(p.x, p.y, p.z)
+	let b = vec3(q.x, q.y, q.z)
+	let step = path.far[i+1]-path.far[i]
+	let t: f32 = step>0.0 ? min(max((far-path.far[i])/step, 0.0), 1.0) : 0.0
+	return _Spot { at: a+(b-a)*t, way: model_draft.unit(b-a) }
+}
+
+// ---- Generators ----
+
+fn generator_catalog() -> data.Node = data.parse(generators.catalog())??data.nothing()
+
+fn _kind(id: str) -> int! {
+	let all = generators.kinds()
+	for i in 0..len(all) {
+		if all[i].name==id { return i }
+	}
+	fail("unknown generator '"+id+"' (building, room, stairs, fence, tree, bush, rock)")
+}
+
+fn _settled(which: int, given: data.Node, seed: u64, vary: bool) -> [f32]! {
+	let kind = generators.kinds()[which]
+	if given.kind!=data.NOTHING&&given.kind!=data.OBJECT { fail("generator parameters must be an object") }
+	for name in given.names {
+		if len(filter(kind.settings, s => s.name==name))==0 { fail("generator '"+kind.name+"' has no parameter '"+name+"'") }
+	}
+	let wanted: [f32] = []
+	let open: f32 = 0.0
+	for s in kind.settings { push(wanted, data.has_name(given, s.name) ? answer.small(given, s.name, s.usual)? : open/open) }
+	return generators.settings(which, seed, vary, wanted)
+}
+
+// The way of a fence in x and z: a curve, with its posts evenly along it, or a list of points.
+fn _way(path: data.Node, spacing: f32) -> [curves.Flat]! {
+	let out: [curves.Flat] = []
+	if path.kind==data.OBJECT {
+		let probe = curve_asked.sample(path, 2, false)?
+		if len(probe.points)<2||len(probe.far)==0 { fail("fence path curve is empty") }
+		let whole = probe.far[len(probe.far)-1]
+		if !(whole>0.05&&whole<=5000.0) { fail("fence path length must be 0.05..5000 m") }
+		let n = min(max(int(math.ceilf(whole/max(0.25, spacing*0.5))), 2), 1024)
+		let c = curve_asked.sample(answer.with(path, "resample", data.number_of(probe.closed ? n : n+1)), 2, false)?
+		for p in c.points { push(out, curves.Flat { x: p.x, y: p.y }) }
+		if c.closed&&len(c.points)>0 { push(out, out[0]) }
+	} else if path.kind==data.LIST&&len(path.items)>=2 {
+		if len(path.items)>256 { fail("fence path has at most 256 points") }
+		for p in path.items {
+			if p.kind!=data.LIST||len(p.items)!=2 { fail("fence path points are [x, z]") }
+			let x: f32 = answer.small_of(p.items[0], 0.0, "path")?
+			let z: f32 = answer.small_of(p.items[1], 0.0, "path")?
+			push(out, curves.Flat { x: x, y: z })
+		}
+	}
+	return out
+}
+
+fn _made(which: int, settings: [f32], seed: u64, ask: data.Node) -> data.Node! {
+	let kind = generators.kinds()[which]
+	var way: [curves.Flat] = []
+	if kind.name=="fence" {
+		for i in 0..len(settings) {
+			if kind.settings[i].name=="postSpacing" { way = _way(data.member(ask, "path"), settings[i])? }
+		}
+	}
+	return data.parse(generators.document(which, seed, settings, way))
+}
+
+fn _seed(x: data.Node) -> u64! {
+	if x.kind==data.NOTHING { return u64(1) }
+	let v = x.kind==data.NUMBER&&is_f64(x.text) ? f64(x.text) : -1.0
+	if !(v>=0.0&&v<=2147483647.0&&floor(v)==v) { fail("generator seed must be an integer in [0, 2147483647]") }
+	return u64(v)
+}
+
+// The parameters of a generator may name those of the document.
+fn _named(given, params: data.Node) -> data.Node! {
+	if given.kind!=data.OBJECT { return given }
+	let out = data.new_object()
+	for i in 0..len(given.names) {
+		let v = given.items[i]
+		if v.kind==data.OBJECT&&data.has_name(v, "param") {
+			let name = data.text_in(v, "param", "")
+			if !data.has_name(params, name) { fail("generator parameter '"+given.names[i]+"' references unknown parameter '"+name+"'") }
+			let x: f32 = answer.small_of(data.member(params, name), 0.0, name)?*answer.small(v, "scale", 1.0)?+answer.small(v, "offset", 0.0)?
+			data.put(out, given.names[i], answer.num(f64(x), 6))
+		} else {
+			data.put(out, given.names[i], v)
+		}
+	}
+	return out
+}
+
+fn _whether(x: data.Node, name: str) -> bool = answer.truth(x, name, true)
+
+// A document with one generated thing, in nodes or, not `expanded`, with one generator node.
+fn generated(id: str, parameters: data.Node, seed: long, options, empty: data.Node) -> data.Node! {
+	let which = _kind(id)?
+	if options.kind!=data.NOTHING&&options.kind!=data.OBJECT { fail("generator options must be an object") }
+	if seed<0||seed>2147483647 { fail("generator seed must be an integer in [0, 2147483647]") }
+	let settings = _settled(which, parameters, u64(seed), _whether(options, "vary"))?
+	let kind = generators.kinds()[which]
+	let values = answer.object(map(kind.settings, s => s.name), map(settings, v => answer.num(f64(v), 5)))
+	let number = answer.num(f64(seed), 0)
+	let doc = answer.with(empty, "generated", answer.object(["kind", "seed", "parameters"], [data.text_of(id), number, values]))
+	if !_whether(options, "expanded") {
+		let g = answer.object(["kind", "seed", "parameters"], [data.text_of(id), number, values])
+		if data.has_name(options, "path") { data.put(g, "path", data.member(options, "path")) }
+		data.put(doc, "nodes", answer.list([answer.object(["id", "generator"], [data.text_of(id), g])]))
+		return doc
+	}
+	let made = _made(which, settings, u64(seed), options)?
+	data.put(doc, "materials", data.member(made, "materials"))
+	data.put(doc, "nodes", data.member(made, "nodes"))
+	return doc
+}
+
+fn variants(id: str, parameters: data.Node, seed: long, count: int, options, empty: data.Node) -> data.Node! {
+	if count<1||count>64 { fail("variant count must be 1..64") }
+	let out: [data.Node] = []
+	for i in 0..count {
+		let s = long(generators.variant(u64(seed), i))
+		let doc = generated(id, parameters, s, options, empty)?
+		push(out, answer.object(["seed", "parameters", "document"], [answer.num(f64(s), 0), data.member(data.member(doc, "generated"), "parameters"), doc]))
+	}
+	return answer.list(out)
+}
+
+fn grown(doc: data.Node) -> data.Node! {
+	let given = answer.items_in(doc, "nodes")
+	if len(filter(given, n => data.has_name(n, "generator")))==0 { return doc }
+	let nodes: [data.Node] = []
+	let materials = copy(answer.items_in(doc, "materials"))
+	var count = 0
+	for n in given {
+		if !data.has_name(n, "generator") {
+			push(nodes, n)
+			continue
+		}
+		count++
+		if count>64 { fail("a document has at most 64 generator nodes") }
+		let g = data.member(n, "generator")
+		let id = data.text_in(n, "id", "")
+		if g.kind!=data.OBJECT { fail("generator must be an object") }
+		if data.has_name(n, "geometry")||data.has_name(n, "instance") { fail("generator node '"+id+"' cannot also have geometry or instance") }
+		let which = _kind(data.text_in(g, "kind", ""))?
+		let seed = _seed(data.member(g, "seed"))?
+		let settings = _settled(which, _named(data.member(g, "parameters"), data.member(doc, "parameters"))?, seed, _whether(g, "vary"))?
+		let made = _made(which, settings, seed, g)?
+		let known = data.member(g, "materials")
+		let names = known.kind==data.OBJECT ? known : data.new_object()
+		for m in answer.items_in(made, "materials") {
+			let old = data.text_in(m, "id", "")
+			if data.has_name(names, old) { continue }
+			if answer.place_of(materials, id+"."+old)<0 { push(materials, answer.text_with(m, "id", id+"."+old)) }
+		}
+		push(nodes, data.without(n, "generator"))
+		for child in answer.items_in(made, "nodes") {
+			let c = answer.text_with(child, "id", id+"."+data.text_in(child, "id", ""))
+			data.put(c, "parent", data.text_of(id))
+			let look = data.text_in(child, "material", "")
+			data.put(c, "material", data.text_of(data.has_name(names, look) ? data.text_in(names, look, "") : id+"."+look))
+			push(nodes, c)
+		}
+	}
+	if len(nodes)>_MOST { fail("expanded document exceeds 512 nodes") }
+	return answer.with(answer.with(doc, "nodes", answer.list(nodes)), "materials", answer.list(materials))
+}
+
+// The document without generators, instances and "parts".
+fn expanded(input: data.Node) -> data.Node! {
+	let doc = grown(input)?
+	let given = answer.items_in(doc, "nodes")
+	if len(filter(given, n => data.has_name(n, "instance")))==0 { return data.without(doc, "parts") }
+	let w = _Work { own: answer.items_in(doc, "parts"), known: builtin().items, out: [], open: [] }
+	for n in given { _expand(w, n, 0)? }
+	// parts may bring materials that the document does not have
+	let materials = copy(answer.items_in(doc, "materials"))
+	for p in w.own {
+		for m in answer.items_in(p, "materials") {
+			if answer.place_of(materials, data.text_in(m, "id", ""))<0 { push(materials, m) }
+		}
+	}
+	return data.without(answer.with(answer.with(doc, "nodes", answer.list(w.out)), "materials", answer.list(materials)), "parts")
+}

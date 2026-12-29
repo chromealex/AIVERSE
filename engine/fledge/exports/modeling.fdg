@@ -3,6 +3,7 @@ use cable_shape
 use contours
 use curve_asked
 use curves
+use document_tools
 use element_mesh
 use fur_coat
 use game_data as data
@@ -273,3 +274,13 @@ fn _drawn(d: outline_shape.Drawn, end: fn(int), note: fn(str)) -> [curves.Flat] 
 }
 
 @export(nemi_fdg_fur_asked) fn fur_asked(texts: [u8], rows: [data.TextSpot], out: [fur_coat.FurTufts]) -> ! { out[0] = fur_coat.asked(data.tree(texts, texts, rows, 0))? }
+
+// ---- Documents (libraries/modeling/Document.cpp) ----
+
+// `rows` is a list of the values that `what` takes, see document_tools.done; the answer is a document as text.
+@export(nemi_fdg_modeling_done) fn modeling_done(what: str, texts: [u8], rows: [data.TextSpot]) -> str! {
+	return data.write(document_tools.done(what, data.tree(texts, texts, rows, 0).items)?)
+}
+
+// `stroke` as its document.
+@export(nemi_fdg_modeling_stroke) fn modeling_stroke(stroke: mesh_brush.BrushStroke, points: [mesh_brush.BrushPoint]) -> str = data.write(document_tools.stroke_node(stroke, points))

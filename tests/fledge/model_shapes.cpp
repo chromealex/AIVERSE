@@ -5,10 +5,13 @@
 #include <nemilib/modeling/Fur.h>
 #include <nemilib/modeling/Generators.h>
 #include <nemilib/modeling/ImageMatch.h>
+#include <nemilib/modeling/Joints.h>
 #include <nemilib/modeling/JointSweep.h>
+#include <nemilib/modeling/MeshOps.h>
 #include <nemilib/modeling/Modeling.h>
 #include <nemilib/modeling/Outline.h>
 #include <nemilib/modeling/Sculpt.h>
+#include <nemilib/modeling/SculptDocument.h>
 #include <nemilib/modeling/TextureBake.h>
 
 #include <algorithm>
@@ -57,15 +60,21 @@ void add(const std::string& s) {
 template <class T> void addBytes(const std::vector<T>& v) { add(std::string(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(T))); }
 
 void note(const std::string& what) {
+    if (std::getenv("SAY")) std::printf("^ %s\n", what.c_str());
     if (list) std::fprintf(list, "%016llx %s\n", (unsigned long long)sum, what.c_str()), sum = 0;
 }
 // What is not the same in every run is left out.
+void put(const Json& j);
 void add(const Json& j) {
+    if (std::getenv("SAY")) std::printf("%s\n", j.dump(-1).c_str());
+    put(j);
+}
+void put(const Json& j) {
     if (j.isObject()) {
-        for (const auto& [k, v] : j.members()) if (k != "milliseconds") add(k), add(v);
+        for (const auto& [k, v] : j.members()) if (k != "milliseconds") add(k), put(v);
     } else if (j.isArray()) {
         add(uint64_t(j.size()));
-        for (const auto& v : j.items()) add(v);
+        for (const auto& v : j.items()) put(v);
     } else add(j.dump(-1));
 }
 
@@ -782,6 +791,160 @@ void documents() {
         for (uint64_t seed = 1; seed < 4; ++seed) model(generateDocument(kind, Json(), seed), std::string(kind) + std::to_string(seed));
 }
 
+// One value somewhere inside becomes another one, or goes away.
+Json spoiled(const Json& j) {
+    const size_t many = j.isObject() ? j.members().size() : j.isArray() ? j.size() : 0;
+    if (!many || once(9)) switch (pick(0, 13)) {
+        case 0: return Json();
+        case 1: return Json::string("");
+        case 2: return Json::string(any({"x", "lid", "base", "bolt", "size", "a b", "hinge", "ball", "slider", "joint", "steel"}));
+        case 3: return Json::number(int64_t(pick(-3, 3)));
+        case 4: return Json::number(2e6);
+        case 5: return Json::fromBool(once(2));
+        case 6: return row({part(-1, 1), part(-1, 1), part(-1, 1)});
+        case 7: return Json::array();
+        case 8: return Json::object();
+        case 9: return Json::parse(any({R"({"param":"open"})", R"({"param":"size","scale":2,"offset":0.01})", R"({"param":"nothing"})", R"({"param":3})"}));
+        case 10: return row({part(-1, 1), part(-1, 1), part(-1, 1), part(-1, 1)});
+        case 11: return row({0, 0, 0});
+        default: return j.isNumber() ? Json::number(j.toDouble() * part(-2, 3)) : Json::number(part(0, 100), 5);
+    }
+    const size_t at = size_t(pick(0, int64_t(many) - 1));
+    const bool drop = once(12);
+    Json out = j.isObject() ? Json::object() : Json::array();
+    size_t i = 0;
+    if (j.isObject()) {
+        for (const auto& [k, v] : j.members()) {
+            if (i != at) out.set(k, v);
+            else if (!drop) out.set(k, spoiled(v));
+            ++i;
+        }
+    } else for (const auto& v : j.items()) {
+        if (i != at) out.push(v);
+        else if (!drop) {
+            out.push(spoiled(v));
+            if (once(20)) out.push(v);
+        }
+        ++i;
+    }
+    return out;
+}
+
+std::string name_in(const Json& doc) {
+    const Json nodes = doc["nodes"];
+    return nodes.isArray() && nodes.size() && !once(15) ? nodes[size_t(pick(0, int64_t(nodes.size()) - 1))].getStr("id") : any({"", "lid", "nothing", "w.0.tyre"});
+}
+
+void asked(const Json& doc, const std::string& name) {
+    Json plain;
+    attempt([&] { add(evaluateDocument(doc)); });
+    note(name + " values");
+    attempt([&] { add(expandParts(doc)); });
+    note(name + " parts");
+    attempt([&] { add(expandGenerators(doc)); });
+    note(name + " generators");
+    attempt([&] { add(jointList(doc)); });
+    note(name + " joints");
+    auto values = Json::object();
+    for (int64_t i = pick(0, 2); i >= 0; --i) values.set(name_in(doc), once(3) ? row({part(-50, 50), part(-50, 50), part(-50, 50)}) : Json::number(part(-40, 120), 5));
+    if (once(4)) values = spoiled(values);
+    attempt([&] { add(setJointValues(doc, values, !once(3))); });
+    note(name + " joint values");
+    Json spec = Json::parse(any({R"({"type":"hinge","axisWorld":[0,1,1],"pivotWorld":[0.1,0.2,0.3],"limits":[-90,90],"value":45})", R"({"type":"slider","axis":[0,0,2],"value":0.2})",
+                                 R"({"type":"ball","cone":40,"value":[10,20,30],"pivotWorld":[0,1,0]})", R"({"type":"fixed"})", "null"}));
+    if (once(3)) spec = spoiled(spec);
+    attempt([&] { add(setJoint(doc, name_in(doc), spec)); });
+    note(name + " joint");
+    auto clip = Json::object(), keys = Json::object(), times = Json::array();
+    float at = 0;
+    for (int64_t i = pick(0, 3); i >= 0; --i, at += part(.01f, 2)) {
+        auto key = Json::array();
+        key.push(Json::number(at, 5)), key.push(once(4) ? row({part(-9, 9), part(-9, 9), part(-9, 9)}) : Json::number(part(0, 100), 5));
+        times.push(key);
+    }
+    keys.set(name_in(doc), times);
+    clip.set("clip", Json::string("Open")), clip.set("keys", keys);
+    if (once(3)) clip.set("interpolation", Json::string(any({"step", "linear", "cubic"})));
+    if (once(4)) clip = spoiled(clip);
+    attempt([&] { add(jointClip(doc, clip)); });
+    note(name + " joint clip");
+    attempt([&] { add(mirrorNode(doc, name_in(doc), once(9) ? name_in(doc) : "other", any({"x", "y", "z", "z", "w"}))); });
+    note(name + " mirror");
+    Json stroke = Json::parse(any({R"({"brush":"pull","radius":0.2,"strength":0.1,"points":[[0,0,0.3,0,0,1],[0.1,0,0.3,0,1,0,0.5]],"symmetry":"xz"})", R"({"brush":"maskInvert"})",
+                                   R"({"brush":"smooth","radius":0.4,"points":[[0,1,0,0,1,0]],"spacing":0.4})", R"({"brush":"unmask","radius":0.3,"strength":1,"points":[[0,1,0,0,1,0]]})"}));
+    if (once(3)) stroke = spoiled(stroke);
+    attempt([&] { add(sculptDocument(doc, name_in(doc), stroke)); });
+    note(name + " sculpt");
+    auto edits = Json::array();
+    for (int64_t i = pick(0, 4); i >= 0; --i) {
+        auto e = Json::object();
+        e.set("op", Json::string(any({"put", "put", "put", "remove", "remove", "parameters", "graph", "other"})));
+        e.set("collection", Json::string(any({"nodes", "nodes", "materials", "clips", "skins", "parts", "other"})));
+        e.set("id", Json::string(once(3) ? any({"steel", "new", "a b", "Open"}) : name_in(doc)));
+        e.set("value", once(6) ? Json() : Json::parse(R"({"geometry":{"kind":"sphere"},"id":"old"})"));
+        e.set("values", Json::parse(R"({"open":20,"wide":1.25})"));
+        edits.push(once(8) ? spoiled(e) : e);
+    }
+    if (once(9)) edits.push(Json::parse(R"({"op":"replace","document":{"version":1,"nodes":[]}})"));
+    attempt([&] { add(edit(doc, edits)); });
+    note(name + " edit");
+}
+
+const char* const sources[] = {
+    R"({"version":1,"parameters":{"open":0},"materials":[{"id":"default"}],"clips":[],"skins":[],"graph":null,"nodes":[
+{"id":"base","translation":[0,0.25,0],"geometry":{"kind":"box","size":[1,0.5,0.6]}},
+{"id":"lid","parent":"base","translation":[0,0.275,0],"geometry":{"kind":"box","size":[1,0.05,0.6]},"joint":{"type":"hinge","axis":[-1,0,0],"pivot":[0,0.25,-0.3],"limits":[0,110],"value":{"param":"open"},"physics":{"motor":2}}},
+{"id":"drawer","parent":"base","rotation":[0,0.3,0,1],"translation":[0,-0.1,0.25],"geometry":{"kind":"box","size":[0.8,0.2,0.1]},"joint":{"type":"slider","axis":[0,0.1,1],"limits":[0,0.4],"value":0.1}},
+{"id":"knob","parent":"drawer","translation":[0,0,0.08],"scale":[1,2,1],"geometry":{"kind":"sphere","radius":0.03},"joint":{"type":"ball","axis":[0,0,1],"cone":30,"value":[10,5,0]}},
+{"id":"plate","parent":"base","translation":[0.3,0,0.31],"geometry":{"kind":"box","size":[0.1,0.1,0.01]},"joint":{"type":"fixed"}}]})",
+    R"({"version":1,"parameters":{"size":0.05,"open":20},"materials":[{"id":"default"},{"id":"steel","metallic":1}],"clips":[{"id":"Turn","channels":[{"node":"k","path":"joint","times":[0,0.5,2],"values":[0,33,-20]},{"node":"w","path":"translation","times":[0],"values":[[0,1,0]]}]}],"skins":[],"graph":null,"nodes":[
+{"id":"w","translation":[0,1,0],"instance":{"part":"wheel","pattern":{"kind":"linear","count":4,"offset":[0,0,1.5]}}},
+{"id":"r","rotation":[0,0,0.2,1],"instance":{"part":"bolt","material":"steel","parameters":{"length":{"param":"size","scale":2},"shaftRadius":0.01},"pattern":{"kind":"radial","count":6,"radius":0.5,"axis":"y"}}},
+{"id":"k","joint":{"type":"hinge","value":{"param":"open","scale":0.5,"offset":3}},"instance":{"part":"bracket","parameters":{"w":0.6}}},
+{"id":"a","parent":"k","geometry":{"kind":"box"}},{"id":"b","geometry":{"kind":"ref","node":"a","modifiers":[{"kind":"transform","scale":[2,1,1]}]}}],
+"parts":[{"id":"bracket","parameters":{"w":0.4},"nodes":[{"id":"plate","construction":true,"geometry":{"kind":"box","size":[{"param":"w"},0.05,0.2]}},
+{"id":"hole","construction":true,"geometry":{"kind":"cylinder","radius":0.03,"height":0.2}},{"id":"cut","geometry":{"kind":"boolean","operation":"subtract","a":"plate","b":"hole"}},
+{"id":"pin","translation":[0.15,0.03,0],"instance":{"part":"bolt"}}]}]})",
+    R"({"version":1,"parameters":{"size":3},"materials":[{"id":"default"}],"clips":[],"skins":[],"nodes":[
+{"id":"home","translation":[1,0,2],"generator":{"kind":"stairs","seed":4,"parameters":{"height":{"param":"size"}}}},{"id":"tree","generator":{"kind":"tree"}},
+{"id":"fence","generator":{"kind":"fence","path":{"kind":"catmullRom","points":[[0,0],[4,1],[6,5]]}}},
+{"id":"posts","instance":{"part":"wheel","pattern":{"kind":"grid","count":[3,1,2],"spacing":[1,1,2]}}},
+{"id":"along","instance":{"part":"bolt","pattern":{"kind":"curve","count":5,"align":true,"curve":{"points":[[0,0,0],[1,0,0],[2,1,0],[3,1,2]]}}}}]})"};
+
+// Everything that takes a document and gives one, for good documents and spoiled ones.
+void edits() {
+    add(emptyDocument()), add(robotDocument()), add(builtinParts()), add(generatorCatalog()), add(jointCatalog()), add(textureBakeCatalog());
+    note("constants");
+    const Json known = catalog();
+    for (const auto& [k, v] : known.members()) add(k), add(v), note("catalog " + k);
+    std::vector<Json> all;
+    for (const char* s : sources) all.push_back(Json::parse(s));
+    all.push_back(robotDocument());
+    for (const auto& p : files(".", ".json")) if (!p.stem().string().starts_with("fur-bear")) all.push_back(Json::parse(text(p)));
+    for (size_t i = 0; i < all.size(); ++i) asked(all[i], "good " + std::to_string(i));
+    for (int turn = 0; turn < 3000; ++turn) {
+        const size_t i = size_t(once(12) ? pick(0, int64_t(all.size()) - 1) : pick(0, 2));
+        Json doc = spoiled(all[i]);
+        if (once(3)) doc = spoiled(doc);
+        asked(doc, "edit " + std::to_string(turn));
+    }
+    const Json kinds = generatorCatalog();
+    for (int turn = 0; turn < 900; ++turn) {
+        const std::string kind = any({"building", "room", "stairs", "fence", "tree", "bush", "rock"});
+        auto values = Json::object();
+        for (const auto& k : kinds["kinds"].items())
+            if (k.getStr("id") == kind)
+                for (const auto& p : k["parameters"].items())
+                    if (once(4)) values.set(p.getStr("name"), Json::number(part(p["min"].isNumber() ? float(p["min"].toDouble()) : 0.f, p["max"].isNumber() ? float(p["max"].toDouble()) : 5.f), 4));
+        if (once(9)) values = spoiled(values);
+        const uint64_t seed = uint64_t(pick(0, 100000));
+        Json options = once(2) ? Json() : Json::parse(any({R"({"vary":false})", R"({"expanded":false})", R"({"path":[[0,0],[3,1],[3,4]]})", R"({"path":{"kind":"circle","radius":4},"expanded":false})", R"({"path":{"kind":"circle","radius":4}})", "3"}));
+        if (once(5)) attempt([&] { add(generatorVariants(kind, values, seed, int(pick(-1, 20)), options)); });
+        else attempt([&] { add(generateDocument(once(30) ? "castle" : kind, values, seed, options)); });
+        note(kind + " " + std::to_string(turn));
+    }
+}
+
 struct Section {
     const char* name;
     void (*run)();
@@ -793,12 +956,14 @@ struct Section {
 int main(int argc, char** argv) {
     if (argc < 2) return std::puts("usage: model_shapes <examples/modeling> [list]"), 2;
     examples = argv[1];
-    if (argc > 2) list = std::fopen(argv[2], "w");
+    if (argc > 2) list = std::fopen(argv[2], "w"), std::setvbuf(list, nullptr, _IOLBF, 1 << 12);
     const Section sections[] = {
-        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
+        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"edits", edits, 0x345d868351019ad6}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
     };
     int wrong = 0;
+    const char* only = std::getenv("ONLY");
     for (const auto& s : sections) {
+        if (only && std::string(only) != s.name) continue;
         state = 1, sum = 0;
         const auto start = std::chrono::steady_clock::now();
         s.run();

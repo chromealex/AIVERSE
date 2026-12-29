@@ -9,16 +9,6 @@
 
 namespace nemi::modeling {
 namespace {
-struct BrushName {
-    const char *name;
-    SculptBrush brush;
-    float sign;
-};
-constexpr BrushName kBrushes[] = {{"pull", SculptBrush::Draw, 1},       {"push", SculptBrush::Draw, -1},
-                                  {"smooth", SculptBrush::Smooth, 1},   {"flatten", SculptBrush::Flatten, 1},
-                                  {"mask", SculptBrush::Mask, 1},       {"unmask", SculptBrush::Mask, -1},
-                                  {"maskInvert", SculptBrush::MaskInvert, 1}, {"maskClear", SculptBrush::MaskClear, 1}};
-
 float numberIn(const Json &v, float fallback, float lo, float hi, const std::string &what) {
     const float x = number(v, fallback, what);
     require(std::isfinite(x) && x >= lo && x <= hi, what + " must be in [" + std::to_string(lo) + "," + std::to_string(hi) + "]");
@@ -37,52 +27,13 @@ SculptStroke sculptStroke(const Json &j) {
 }
 
 Json sculptStrokeJson(const SculptStroke &s) {
-    auto j = Json::object();
-    for (const auto &b : kBrushes)
-        if (b.brush == s.brush && b.sign == s.sign) j.set("brush", Json::string(b.name));
-    if (s.brush == SculptBrush::MaskInvert || s.brush == SculptBrush::MaskClear) return j;
-    j.set("radius", num(s.radius));
-    j.set("strength", num(s.strength));
-    j.set("spacing", num(s.spacing));
-    std::string sym;
-    for (int k = 0; k < 3; ++k)
-        if (s.symmetry & (1u << k)) sym += char('x' + k);
-    if (!sym.empty()) j.set("symmetry", Json::string(sym));
-    auto pts = Json::array();
-    for (const auto &p : s.points) {
-        auto a = Json::array();
-        for (float v : {p.position.x, p.position.y, p.position.z, p.normal.x, p.normal.y, p.normal.z, p.pressure}) a.push(num(v));
-        pts.push(a);
-    }
-    j.set("points", pts);
-    return j;
+    const fledge::detail::ThreadMemory memory;
+    static_assert(sizeof(SculptPoint) == sizeof(BrushPoint));
+    const fl_str out = nemi_fdg_modeling_stroke({.brush = int32_t(s.brush), .way = s.sign, .radius = s.radius, .strength = s.strength, .spacing = s.spacing, .mirrors = int32_t(s.symmetry)}, all(s.points));
+    return Json::parse(fledge::detail::text(out));
 }
 
-Json sculptDocument(const Json &document, const std::string &nodeId, const Json &stroke) {
-    const auto parsed = sculptStroke(stroke);   // validates before the document changes
-    Json doc = document;
-    Json *target = nullptr;
-    for (auto &n : doc.member("nodes").itemsMut())
-        if (n.getStr("id") == nodeId) target = &n;
-    require(target != nullptr, "unknown node '" + nodeId + "'");
-    require(!target->has("instance"), "sculpt an instance's part nodes, not the instance node '" + nodeId + "'");
-    require((*target)["geometry"].isObject(), "node '" + nodeId + "' has no geometry to sculpt");
-    auto &geometry = target->member("geometry");
-    if (!geometry["modifiers"].isArray()) geometry.set("modifiers", Json::array());
-    auto &mods = geometry.member("modifiers");
-    if (!mods.size() || mods[mods.size() - 1].getStr("kind") != "sculpt") {
-        require(mods.size() < 64, "node has too many modifiers");
-        auto m = Json::object();
-        m.set("kind", Json::string("sculpt"));
-        m.set("strokes", Json::array());
-        mods.push(m);
-    }
-    auto &last = mods.at(mods.size() - 1);
-    if (!last["strokes"].isArray()) last.set("strokes", Json::array());
-    require(last["strokes"].size() < 4096, "sculpt modifier holds 4096 strokes; remesh and start a new one");
-    last.member("strokes").push(sculptStrokeJson(parsed));
-    return doc;
-}
+Json sculptDocument(const Json &document, const std::string &node, const Json &stroke) { return done("sculpt", {document, word(node), stroke}); }
 
 Json sculptScreenStroke(const Json &document, const Json &request) {
     const auto built = build(document);

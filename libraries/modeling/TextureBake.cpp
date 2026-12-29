@@ -256,19 +256,6 @@ Json bakeTarget(Model& m, const BakeSource& source, const Settings& s, const mat
 
 } // namespace
 
-Json textureBakeCatalog() {
-    auto out = Json::parse(R"J({"key":"bake","maps":["normal","occlusion","curvature"],
- "options":{"source":"node id of the detailed surface (default: the node itself)","resolution":"16..2048 (512)",
-  "maps":"default [normal, occlusion]","distance":"search distance along the normal (default 2% of the source size)",
-  "aoSamples":"0..256 (24)","aoDistance":"occlusion ray length (default 15% of the source size)","padding":"0..64 texels (4)",
-  "lods":"also bake every LOD level with its own material","wear":"preset name or {preset,seed,curvatureRadius,noiseFrequency,chipFrequency,edge,dirt,chips}"},
- "wearLayer":["amount","color","roughness","metallic","width"]})J");
-    auto presets = Json::array();
-    for (auto& [k, v] : wearPresets().members()) presets.push(Json::string(k));
-    out.set("wearPresets", presets);
-    return out;
-}
-
 Json applyTextureBakes(Model& m, const Json& doc, const std::map<std::string, Mesh>& built, const std::atomic<bool>* cancel) {
     auto reports = Json::array();
     std::map<std::string, int> index;

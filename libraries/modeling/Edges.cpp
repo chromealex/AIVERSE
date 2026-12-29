@@ -20,11 +20,6 @@ Json quatJson(quat q) {
     for (float c : {q.x, q.y, q.z, q.w}) a.push(Json::number(double(c), 6));
     return a;
 }
-int axisIndex(const std::string &axis, const char *what) {
-    require(axis == "x" || axis == "y" || axis == "z", std::string(what) + " axis must be x, y or z");
-    return axis[0] - 'x';
-}
-float componentOf(float3 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
 
 } // namespace
 
@@ -224,48 +219,4 @@ Json placeOnSurface(const Json &document, const std::string &nodeId, const std::
     return doc;
 }
 
-// ---- mirrorNode: a copy of a top-level node reflected across its parent's plane axis = 0. Translation and rotation
-// are reflected (S R S keeps a proper rotation) and the geometry gets a reflect modifier in local space; children are
-// not copied (mirror them one by one).
-Json mirrorNode(const Json &document, const std::string &nodeId, const std::string &newId, const std::string &axis) {
-    const int ax = axisIndex(axis, "mirror");
-    require(!newId.empty() && newId != nodeId, "mirror needs a new node id");
-    Json doc = document;
-    const Json *source = nullptr;
-    for (auto &n : doc["nodes"].items()) {
-        require(n.getStr("id") != newId, "node '" + newId + "' already exists");
-        if (n.getStr("id") == nodeId) source = &n;
-    }
-    require(source != nullptr, "unknown node '" + nodeId + "'");
-    require(!source->has("instance"), "mirror an instance by mirroring its pattern or part instead");
-    Json copy = *source;
-    copy.set("id", Json::string(newId));
-    if (copy["translation"].isArray()) {
-        Json t = copy["translation"];
-        require(t.size() == 3 && t[size_t(ax)].isNumber(), "mirror needs a plain numeric translation");
-        t.itemsMut()[size_t(ax)] = Json::number(-t[size_t(ax)].toDouble(), 8);
-        copy.set("translation", t);
-    }
-    if (copy["rotation"].isArray()) {
-        Json r = copy["rotation"];
-        for (int k = 0; k < 3; ++k)
-            if (k != ax) {
-                require(r.size() == 4 && r[size_t(k)].isNumber(), "mirror needs a plain numeric rotation");
-                r.itemsMut()[size_t(k)] = Json::number(-r[size_t(k)].toDouble(), 8);
-            }
-        copy.set("rotation", r);
-    }
-    if (copy["geometry"].isObject()) {
-        Json g = copy["geometry"];
-        Json mods = g["modifiers"].isArray() ? g["modifiers"] : Json::array();
-        auto m = Json::object();
-        m.set("kind", Json::string("reflect"));
-        m.set("axis", Json::string(axis));
-        mods.push(m);
-        g.set("modifiers", mods);
-        copy.set("geometry", g);
-    }
-    doc.member("nodes").push(copy);
-    return doc;
-}
 } // namespace nemi::modeling

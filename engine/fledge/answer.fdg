@@ -76,3 +76,41 @@ fn exact(at: data.Node, name: str, other, low, high: int, wrong: str) -> int! {
 	}
 	fail(wrong)
 }
+
+// ---- Making documents ----
+
+// A document that is written in the code, with ' for ".
+fn said(s: str) -> data.Node = data.parse(replace(s, "'", "\""))??data.nothing()
+
+fn object(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: items }
+
+fn flag(x: bool) -> data.Node = data.Node { kind: data.TRUTH, text: x ? "true" : "false", names: [], items: [] }
+
+fn turn(q: vec4, digits: int) -> data.Node = list([num(f64(q.x), digits), num(f64(q.y), digits), num(f64(q.z), digits), num(f64(q.w), digits)])
+
+// The same value for changes of its own; what is in it is shared.
+fn copied(x: data.Node) -> data.Node = data.Node { kind: x.kind, text: x.text, names: copy(x.names), items: copy(x.items) }
+
+// The same object with something else under a name.
+fn with(x: data.Node, name: str, value: data.Node) -> data.Node {
+	let out = x.kind==data.OBJECT ? copied(x) : data.new_object()
+	data.put(out, name, value)
+	return out
+}
+
+fn text_with(x: data.Node, name, value: str) -> data.Node = with(x, name, data.text_of(value))
+
+// The list under a name, or an empty one.
+fn items_in(at: data.Node, name: str) -> [data.Node] {
+	let x = data.member(at, name)
+	let none_there: [data.Node] = []
+	return x.kind==data.LIST ? x.items : none_there
+}
+
+// The item of a list with that "id", or -1.
+fn place_of(all: [data.Node], id: str) -> int {
+	for i in 0..len(all) {
+		if data.text_in(all[i], "id", "")==id { return i }
+	}
+	return -1
+}

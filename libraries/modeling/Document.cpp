@@ -1,3 +1,4 @@
+#include "FledgeMesh.h"
 #include "FurBuild.h"
 #include <nemilib/modeling/Generators.h>
 #include <nemilib/modeling/Inspector.h>
@@ -26,36 +27,32 @@ float3 vector3(const Json &v, float3 d, const std::string &p) {
     require(v.isArray() && v.size() == 3, p + ": expected three numbers");
     return {number(v[0], 0, p), number(v[1], 0, p), number(v[2], 0, p)};
 }
+// Everything but the build itself is Fledge: document_edit.fdg, document_parts.fdg, document_joints.fdg and document_tools.fdg.
+Json evaluateDocument(const Json& doc) { return done("values", {doc}); }
+Json emptyDocument() { return done("empty"); }
+Json robotDocument() { return done("robot"); }
+Json catalog() { return done("catalog"); }
+Json edit(const Json& doc, const Json& commands) { return done("edit", {doc, commands}); }
+Json builtinParts() { return done("parts"); }
+Json expandParts(const Json& doc) { return done("expand", {doc}); }
+Json textureBakeCatalog() { return done("bakes"); }
+Json jointCatalog() { return done("joint kinds"); }
+Json jointList(const Json& doc) { return done("joints", {doc}); }
+Json setJointValues(const Json& doc, const Json& values, bool clamp) { return done("joint values", {doc, values, Json::fromBool(clamp)}); }
+Json setJoint(const Json& doc, const std::string& node, const Json& spec) { return done("joint", {doc, word(node), spec}); }
+Json jointClip(const Json& doc, const Json& request) { return done("joint clip", {doc, request}); }
+Json mirrorNode(const Json& doc, const std::string& node, const std::string& newId, const std::string& axis) {
+    return done("mirror", {doc, word(node), word(newId), word(axis)});
+}
+Json generatorCatalog() { return done("generators"); }
+Json expandGenerators(const Json& doc) { return done("grow", {doc}); }
+Json generateDocument(const std::string& kind, const Json& parameters, uint64_t seed, const Json& options) {
+    return done("generate", {word(kind), parameters, Json::number(int64_t(std::min<uint64_t>(seed, INT64_MAX))), options});
+}
+Json generatorVariants(const std::string& kind, const Json& parameters, uint64_t seed, int count, const Json& options) {
+    return done("variants", {word(kind), parameters, Json::number(int64_t(seed)), Json::number(int64_t(count)), options});
+}
 namespace {
-void id(const std::string &s) {
-    require(!s.empty() && s.size() <= 96 &&
-                s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") ==
-                    std::string::npos,
-            "invalid identifier '" + s + "'");
-}
-Json resolved(const Json &j, const Json &params, int depth = 0) {
-    require(depth < 32, "document nesting limit");
-    if (j.isObject() && j.has("param")) {
-        auto name = j.getStr("param");
-        require(params.has(name), "unknown parameter '" + name + "'");
-        return Json::number(double(number(params[name], 0, name) * number(j["scale"], 1, "parameter scale") +
-                                   number(j["offset"], 0, "parameter offset")),
-                            8);
-    }
-    if (j.isArray()) {
-        auto a = Json::array();
-        for (auto &v : j.items())
-            a.push(resolved(v, params, depth + 1));
-        return a;
-    }
-    if (j.isObject()) {
-        auto a = Json::object();
-        for (auto &[k, v] : j.members())
-            a.set(k, resolved(v, params, depth + 1));
-        return a;
-    }
-    return j;
-}
 quat rotation(const Json &j) {
     if (j.isNull())
         return {};
@@ -65,126 +62,24 @@ quat rotation(const Json &j) {
     require(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w > 1e-8f, "zero quaternion");
     return qnormalize(q);
 }
-// Material presets (stage M4): "preset" fills color, metallic, roughness (and transmission) under explicit keys.
-constexpr char kMaterialPresets[] = R"({
-"steel":{"color":[0.62,0.63,0.65],"metallic":1,"roughness":0.35},
-"aluminium":{"color":[0.91,0.92,0.92],"metallic":1,"roughness":0.3},
-"copper":{"color":[0.95,0.64,0.54],"metallic":1,"roughness":0.3},
-"gold":{"color":[1,0.77,0.34],"metallic":1,"roughness":0.25},
-"chrome":{"color":[0.55,0.56,0.55],"metallic":1,"roughness":0.08},
-"plastic":{"color":[0.8,0.8,0.8],"metallic":0,"roughness":0.45},
-"rubber":{"color":[0.05,0.05,0.05],"metallic":0,"roughness":0.9},
-"wood":{"color":[0.55,0.38,0.22],"metallic":0,"roughness":0.7},
-"concrete":{"color":[0.6,0.6,0.58],"metallic":0,"roughness":0.9},
-"ceramic":{"color":[0.95,0.95,0.93],"metallic":0,"roughness":0.2},
-"fabric":{"color":[0.4,0.45,0.6],"metallic":0,"roughness":0.95},
-"paint":{"color":[0.7,0.1,0.1],"metallic":0,"roughness":0.4},
-"glass":{"color":[0.9,0.95,1],"metallic":0,"roughness":0.05,"thinTransmission":0.9}
-})";
-const Json &materialPresets() {
-    static const Json presets = Json::parse(kMaterialPresets);
-    return presets;
-}
-Json materialWithPreset(const Json &j) {
-    if (!j.has("preset")) return j;
-    const auto name = j.getStr("preset");
-    require(materialPresets().has(name), "unknown material preset '" + name + "'");
-    Json out = materialPresets()[name];
-    for (auto &[k, v] : j.members())
-        if (k != "preset") out.set(k, v);
-    return out;
+void id(const std::string &s) {
+    require(!s.empty() && s.size() <= 96 &&
+                s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") ==
+                    std::string::npos,
+            "invalid identifier '" + s + "'");
 }
 } // namespace
-Json evaluateDocument(const Json &doc) { return resolved(doc, doc["parameters"]); }
-Json emptyDocument() {
-    return Json::parse(
-        R"({"version":1,"parameters":{},"nodes":[],"materials":[{"id":"default","color":[0.65,0.7,0.8,1]}],"clips":[],"skins":[],"graph":null})");
-}
-Json catalog() {
-    Json out = Json::parse(
-        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","loft","cable","mesh","boolean","volumeCsg","ref","text","svg","outline","boxes","skeleton","foliage"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","bevelEdges","fillet","symmetrize","reflect","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh","extrude","unwrap","sculpt"],"selection":["normal","angle","min","max"],"instance":["part","parameters","material","materials","pattern"],"lod":["levels","ratio","error","maxPixels"],"curve":["polyline","catmullRom","bezier","circle","rect"],"curveOptions":["closed","samples","round","radius","size","angle","center","resample","axisEnds","offset"],"snap":["vertex","edge","face","grid"],"pattern":["linear","radial","curve"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins","parts"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
-    // Built-in parts (stage M3): id, description and default parameters; documents may add their own under "parts".
-    auto parts = Json::array();
-    const Json library = builtinParts();
-    for (auto &p : library.items()) {
-        auto entry = Json::object();
-        entry.set("id", p["id"]);
-        entry.set("description", p["description"]);
-        entry.set("parameters", p["parameters"]);
-        parts.push(entry);
-    }
-    out.set("parts", parts);
-    out.set("generators", generatorCatalog()["kinds"]);   // Generators.cpp
-    auto presets = Json::array();
-    for (auto &[k, v] : materialPresets().members()) presets.push(Json::string(k));
-    out.set("materialPresets", presets);
-    out.set("textureBake", textureBakeCatalog());
-    out.set("joints", jointCatalog());   // Joints.cpp
-    out.set("fur", Json::parse(R"({"key":"fur","style":["short","natural","spotted","wavy"],"lay":[0,3],"fade":[-1,1],"softness":[0,1],"clump":[0,1],"guard":[0,1],"lockWidth":[0,1],"splitTips":[false,true],"occlusion":[0,1],"shadowDiffusion":[0,1],"exposure":[-2,2],"taper":[-0.95,0.95],"size":[64,128,256,512],"tufts":[0,2048],"density":[0,1],"comb":[-1,1],"relief":[0,1],"variation":[0,1],"length":[0.0001,1],"radius":"0.00001..length/2","seed":[0,1000000],"columns":"8..size/2","rows":"2..size/4","flow":["v","-v","u","-u"],"repeat":[0.125,32],"along":[0.125,32],"select":"tufts only"})"));
-    return out;
-}
-Json edit(const Json &doc, const Json &commands) {
-    require(commands.isArray() && commands.size() <= 256, "commands must contain at most 256 edits");
-    Json next = doc;
-    for (auto &c : commands.items()) {
-        auto op = c.getStr("op");
-        if (op == "replace") {
-            require(c["document"].isObject(), "replacement must be document");
-            next = c["document"];
-            continue;
-        }
-        if (op == "parameters") {
-            require(c["values"].isObject(), "parameter values must be object");
-            for (auto &[k, v] : c["values"].members()) {
-                id(k);
-                number(v, 0, k);
-                next.member("parameters").set(k, v);
-            }
-            continue;
-        }
-        if (op == "graph") {
-            next.set("graph", c["value"]);
-            continue;
-        }
-        auto collection = c.getStr("collection");
-        require(collection == "nodes" || collection == "materials" || collection == "clips" || collection == "skins" ||
-                    collection == "parts",
-                "unknown edit collection");
-        auto key = c.getStr("id");
-        id(key);
-        if (collection == "parts" && !next["parts"].isArray()) next.set("parts", Json::array());   // optional collection
-        auto &arr = next.member(collection);
-        require(arr.isArray(), "collection must be array");
-        size_t i = 0;
-        while (i < arr.size() && arr[i].getStr("id") != key)
-            ++i;
-        if (op == "remove") {
-            require(i < arr.size(), "missing item '" + key + "'");
-            arr.eraseAt(i);
-        } else if (op == "put") {
-            auto v = c["value"];
-            require(v.isObject(), "put value must be object");
-            v.set("id", Json::string(key));
-            if (i == arr.size())
-                arr.push(v);
-            else
-                arr.at(i) = v;
-        } else
-            require(false, "unknown edit operation");
-    }
-    return next;
-}
 Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *cache) {
     require(input.isObject() && input.getInt("version") == 1, "unsupported document version");
     require(input.dump(-1).size() <= 16 * 1024 * 1024, "document exceeds 16 MiB");
-    auto doc = applyJoints(evaluateDocument(expandParts(input)));   // Joints.cpp: joint values -> node transforms
+    auto doc = done("ready", {input});
     require(doc["nodes"].isArray() && doc["nodes"].size() <= 512, "nodes must be array of at most 512 entries");
     auto m = std::make_unique<Model>();
     m->path = "authoring";
     std::map<std::string, int> nodes, materials;
     Json warnings = Json::array();
     for (auto &raw : doc["materials"].items()) {
-        const Json j = materialWithPreset(raw);
+        const Json& j = raw;
         auto key = j.getStr("id");
         id(key);
         require(!materials.count(key), "duplicate material '" + key + "'");
