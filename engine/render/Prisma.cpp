@@ -1137,35 +1137,23 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
     height=std::max(1,height);
     requestedOutputSizes_[viewId_]={width,height};
     viewHistoryAdmissionRejected_.erase(viewId_);
-    auto previous=temporalViews_.find(viewId_);
-    if (previous!=temporalViews_.end()) previous->second.preflightRejected=false;
-    if (width<64 || height<64 || !dev_ || !dev_->gpuHealthy() ||
-        !enabled_ || !settings_.enabled ||
-        quality_!=PrismaQuality::High || !hdrRequested()) {
-        adaptiveViews_.erase(viewId_);
-        adaptivePressure_.erase(viewId_);
-        return {width,height};
-    }
-    const auto* effect=settings_.find(PrismaType::TemporalResolve);
-    const bool temporal=prismaOptIn("NEMI_PRISMA_TEMPORAL");
-    const char* upscale=std::getenv("NEMI_PRISMA_UPSCALE");
-    const char* jitter=std::getenv("NEMI_PRISMA_JITTER");
-    // History quotas must protect normal 1:1 temporal resolve too; Stage 42
-    // can accumulate without jitter and without temporal upscaling.
-    const bool temporalActive=effect && effect->enabled &&
-        int(quality_)>=int(effect->minQuality) &&
-        temporal && effect->get("historyWeight")>0;
-    if (!temporalActive) {
-        adaptiveViews_.erase(viewId_);
-        adaptivePressure_.erase(viewId_);
-        return {width,height};
-    }
+    if (auto previous=temporalViews_.find(viewId_); previous!=temporalViews_.end()) previous->second.preflightRejected=false;
+    const auto isOne=[](const char* key) { const char* flag=std::getenv(key); return flag && std::strcmp(flag,"1")==0; };
     const auto policyIt=viewQualityPolicies_.find(viewId_);
-    const ViewQualityPolicy policy=policyIt==viewQualityPolicies_.end()
-        ? ViewQualityPolicy{} : policyIt->second;
-    const uint64_t historyBytes=uint64_t(width)*uint64_t(height)*16u;
-    if (policy.maxTemporalHistoryMiB &&
-        historyBytes>uint64_t(policy.maxTemporalHistoryMiB)*1024u*1024u) {
+    const ViewQualityPolicy policy=policyIt==viewQualityPolicies_.end() ? ViewQualityPolicy{} : policyIt->second;
+    const auto* effect=settings_.find(PrismaType::TemporalResolve);
+    PrismaSizeAsk ask;
+    ask.temporal=effect;ask.width=width;ask.height=height;ask.quality=quality_;ask.maxHistoryMiB=policy.maxTemporalHistoryMiB;
+    ask.healthy=dev_ && dev_->gpuHealthy() && enabled_ && settings_.enabled;ask.hdr=hdrRequested();
+    ask.together=prismaOptIn("NEMI_PRISMA_TEMPORAL");ask.jitter=isOne("NEMI_PRISMA_JITTER");
+    ask.upscale=isOne("NEMI_PRISMA_UPSCALE");ask.adaptive=isOne("NEMI_PRISMA_ADAPTIVE");
+    const PrismaSizing sizing=prismaSizing(ask);
+    if (!sizing.adaptive) {
+        adaptiveViews_.erase(viewId_);
+        adaptivePressure_.erase(viewId_);
+    }
+    if (sizing.mode==PrismaSizing::Refused) {
+        // History quotas protect normal 1:1 temporal resolve too.
         viewHistoryAdmissionRejected_[viewId_]=true;
         if (auto history=temporalViews_.find(viewId_);
             history!=temporalViews_.end()) {
@@ -1174,62 +1162,18 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
             for (auto& handle:history->second.history) retireTarget(handle);
             retireMacroReceiverHistory(history->second);
         }
-        adaptiveViews_.erase(viewId_);
-        adaptivePressure_.erase(viewId_);
-        return {width,height};
     }
-    const bool jitterRequested=jitter && std::strcmp(jitter,"1")==0 &&
-        effect->get("jitterPixels")>0;
-    const bool upscaleRequested=jitterRequested && upscale &&
-        std::strcmp(upscale,"1")==0;
-    // Scene jitter needs a history/velocity pipeline even when renderScale
-    // is native 1:1. Preflight before Renderer3D::beginScene so a failed
-    // allocation never produces an unresolvable jittered frame.
-    if (!upscaleRequested) {
-        adaptiveViews_.erase(viewId_);
-        adaptivePressure_.erase(viewId_);
-        if (jitterRequested) {
-            auto& history=temporalViews_[viewId_];
-            if (history.preflightCooldown) {
-                --history.preflightCooldown;
-                history.preflightRejected=true;
-            } else if (!preflightUpscale(width,height,width,height)) {
-                history.valid=false;
-                history.preflightRejected=true;
-                history.preflightCooldown=60;
-            }
-        }
-        return {width,height};
-    }
-    const float ceiling=PrismaAdaptiveResolution::quantize(
-        std::clamp(effect->get("renderScale"),0.5f,1.0f));
-    float scale=ceiling;
-    const char* adaptiveFlag=std::getenv("NEMI_PRISMA_ADAPTIVE");
-    const bool adaptiveRequested=adaptiveFlag &&
-        std::strcmp(adaptiveFlag,"1")==0 &&
-        effect->get("adaptiveResolution")>0.5f;
-    if (adaptiveRequested) {
+    if (sizing.mode<PrismaSizing::Shifted) return {width,height};
+    float scale=sizing.scale;
+    if (sizing.adaptive) {
         auto& adaptive=adaptiveViews_[viewId_];
         // Only what Prisma can actually enumerate counts toward this
         // threshold: once-counted resident caches, per-camera histories,
         // and pending fence-retired resources. Not total physical VRAM.
-        const auto saturatingAdd=[](uint64_t a,uint64_t b) {
-            constexpr uint64_t maximum=std::numeric_limits<uint64_t>::max();
-            return a>maximum-b?maximum:a+b;
-        };
-        const uint64_t liveBytes=saturatingAdd(
-            saturatingAdd(
-                saturatingAdd(memoryStats().liveKnownBytes,
-                              externalRendererLiveKnownBytes_),
-                externalGeometryPoolKnownBytes_),
-            externalPresentationAssetKnownBytes_);
-        const uint64_t pendingBytes=saturatingAdd(
-            retirementStats().knownPendingBytes,externalRendererPendingKnownBytes_);
-        const uint64_t knownBytes=saturatingAdd(liveBytes,pendingBytes);
-        const uint64_t memoryLimit=uint64_t(
-            std::clamp(effect->get("maxPrismaMemoryMiB"),32.0f,4096.0f))
-            * uint64_t(1024*1024);
-        const bool memoryPressure=knownBytes>memoryLimit;
+        const uint64_t knownBytes=prismaKnownBytes({memoryStats().liveKnownBytes,externalRendererLiveKnownBytes_,
+            externalGeometryPoolKnownBytes_,externalPresentationAssetKnownBytes_,
+            retirementStats().knownPendingBytes,externalRendererPendingKnownBytes_});
+        const bool memoryPressure=knownBytes>sizing.memoryLimit;
         // Prefer completed, bounded Metal-counter/GL33 viewport GPU
         // queries. Where scoped GPU samples are unavailable or stale, the
         // backend whole-frame timer remains a distinct fallback, NEVER
@@ -1237,60 +1181,37 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
         const auto scoped=scopedGpuTimings_.find(viewId_);
         const uint64_t completedFence=dev_->gpuCompletedFence();
         const bool scopedValid=scoped!=scopedGpuTimings_.end() &&
-            scoped->second.sampleSequence>0 &&
-            // Stale/closed tab GPU samples must not prevent a later
-            // whole-frame fallback; no extrapolation from old queries.
-            (completedFence==0 || scoped->second.gpuFenceAtRead==0 ||
-             (completedFence>=scoped->second.gpuFenceAtRead &&
-              completedFence-scoped->second.gpuFenceAtRead<=8));
+            prismaOwnTime(scoped->second.sampleSequence,scoped->second.gpuFenceAtRead,completedFence);
         const double gpuMs=scopedValid ? scoped->second.lastGpuMs :
             dev_->gpuFrameMs();
         const uint64_t sampleToken=scopedValid ?
             scoped->second.sampleSequence : completedFence;
         adaptive.observe(gpuMs,sampleToken,
             effect->get("targetGpuMs"),effect->get("minRenderScale"),
-            ceiling,memoryPressure,scopedValid,policy.priority);
+            sizing.scale,memoryPressure,scopedValid,policy.priority);
         adaptivePressure_[viewId_]={
-            knownBytes,memoryLimit,memoryPressure,scopedValid,gpuMs};
+            knownBytes,sizing.memoryLimit,memoryPressure,scopedValid,gpuMs};
         scale=adaptive.scale;
-    } else {
-        adaptiveViews_.erase(viewId_);
-        adaptivePressure_.erase(viewId_);
     }
-    if (scale>=0.999f) {
-        // Adaptive may recover to 1:1 but the camera still jitters.
-        // Guarantee output history and motion targets before beginScene.
-        auto& history=temporalViews_[viewId_];
-        if (history.preflightCooldown) {
-            --history.preflightCooldown;
-            history.preflightRejected=true;
-        } else if (!preflightUpscale(width,height,width,height)) {
-            history.valid=false;
-            history.preflightRejected=true;
-            history.preflightCooldown=60;
-        }
-        return {width,height};
-    }
-    const int renderW=std::clamp(int(std::lround(double(width)*scale)),32,width);
-    const int renderH=std::clamp(int(std::lround(double(height)*scale)),32,height);
+    // A shifted scene needs history and velocity targets even at 1:1. They are
+    // made before Renderer3D::beginScene, so that a failed allocation never
+    // produces a frame that cannot be resolved; after a failure the next
+    // attempt waits a second.
+    const auto size=prismaDrawnSize(width,height,scale);
     auto& history=temporalViews_[viewId_];
-    // Avoid hammering unsupported VRAM allocation every frame. A successful
-    // preflight clears the cooldown immediately.
-    if (history.preflightCooldown>0) {
+    if (history.preflightCooldown) {
         --history.preflightCooldown;
         history.preflightRejected=true;
         return {width,height};
     }
-    if (!preflightUpscale(width,height,renderW,renderH)) {
-        history.preflightRejected=true;
+    if (!preflightUpscale(width,height,size.first,size.second)) {
         history.valid=false;
+        history.preflightRejected=true;
         history.preflightCooldown=60;
-        if (error_.empty()) error_="PRISMA upscale preflight: missing GPU targets; using full-resolution unjittered fallback";
+        if (scale<0.999f && error_.empty()) error_="PRISMA upscale preflight: missing GPU targets; using full-resolution unjittered fallback";
         return {width,height};
     }
-    history.preflightRejected=false;
-    history.preflightCooldown=0;
-    return {renderW,renderH};
+    return size;
 }
 
 // Stage 43: projection-only Halton jitter. Keep the caller's unjittered camera
@@ -1320,16 +1241,11 @@ Camera Prisma::jitteredCamera(Camera camera, int width, int height) {
         // External temporal upscaler (DLSS): it owns the history, Prisma only
         // jitters the projection (Halton 2,3 with 8 phases) and reports it.
         auto& view = dlssViews_[viewId_];
-        const auto haltonDlss=[](uint32_t index,uint32_t base) {
-            float result=0.0f, factor=1.0f;
-            while (index>0) { factor/=float(base); result+=factor*float(index%base); index/=base; }
-            return result;
-        };
-        const uint32_t index=uint32_t((view.jitterSequence++ % 8u)+1u);
-        view.jitterPixelsX=haltonDlss(index,2)-0.5f;
-        view.jitterPixelsY=haltonDlss(index,3)-0.5f;
+        const float2 at=prismaPhase(view.jitterSequence++);
+        view.jitterPixelsX=at.x;
+        view.jitterPixelsY=at.y;
         view.jitterActive=true;
-        camera.jitter={2.0f*view.jitterPixelsX/float(width),2.0f*view.jitterPixelsY/float(height)};
+        camera.jitter={2.0f*at.x/float(width),2.0f*at.y/float(height)};
         return camera;
     }
     if (auto it=dlssViews_.find(viewId_); it!=dlssViews_.end()) it->second.jitterActive=false;
@@ -1342,38 +1258,12 @@ Camera Prisma::jitteredCamera(Camera camera, int width, int height) {
         return camera;
     }
     auto& state = temporalViews_[viewId_];
-    const float amplitude = std::clamp(effect->get("jitterPixels"),0.0f,0.5f);
     // Projection discontinuities invalidate both color and object-velocity
     // history, even when camera world position itself has not moved.
-    const bool projectionChanged = state.projectionKnown &&
-        (state.previousOrtho != camera.ortho ||
-         std::abs(state.previousFovY-camera.fovY)>0.002f ||
-         std::abs(state.previousNear-camera.zNear)>0.0001f ||
-         std::abs(state.previousFar-camera.zFar)>0.01f);
-    if (projectionChanged) resetMotionHistory(viewId_);
-    if (projectionChanged || !state.jitterActive ||
-        std::abs(state.lastJitterPixels-amplitude)>1e-6f) {
-        state.valid=false;
-        state.jitterSequence=0;
-        state.previousJitterUv={};
-    }
-    state.projectionKnown=true;
-    state.previousOrtho=camera.ortho;
-    state.previousFovY=camera.fovY;
-    state.previousNear=camera.zNear;
-    state.previousFar=camera.zFar;
-    const auto halton=[](uint32_t index,uint32_t base) {
-        float result=0.0f, factor=1.0f;
-        while (index>0) { factor/=float(base); result+=factor*float(index%base); index/=base; }
-        return result;
-    };
-    const uint32_t index=uint32_t((state.jitterSequence++ % 8u)+1u);
-    const float pixelX=(halton(index,2)-0.5f)*2.0f*amplitude;
-    const float pixelY=(halton(index,3)-0.5f)*2.0f*amplitude;
-    camera.jitter={2.0f*pixelX/float(width),2.0f*pixelY/float(height)};
-    state.currentJitterUv={camera.jitter.x*0.5f,camera.jitter.y*0.5f};
-    state.jitterActive=true;
-    state.lastJitterPixels=amplitude;
+    const PrismaShifted next = prismaShift(state, camera, effect->get("jitterPixels"), width, height);
+    if (next.cut) resetMotionHistory(viewId_);
+    if (next.restarted) state.valid=false;
+    camera.jitter=next.jitter;
     return camera;
 }
 

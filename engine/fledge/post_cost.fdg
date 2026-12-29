@@ -84,7 +84,7 @@ value struct PostSize {
 	width, height: int
 }
 
-fn _side(size: int, scale: f32) -> int = _between(int(floor(f64(size)*f64(scale)+0.5)), min(size, 32), size)
+fn side(size: int, scale: f32) -> int = _between(int(floor(f64(size)*f64(scale)+0.5)), min(size, 32), size)
 
 // The size of the scene for a picture of this size. The scale goes in steps of a sixteenth, so that pictures are not made anew all the time.
 fn scaled_size(width, height: int, scale: f32) -> PostSize {
@@ -92,7 +92,7 @@ fn scaled_size(width, height: int, scale: f32) -> PostSize {
 	let h = max(height, 1)
 	let given: f32 = scale-scale==0.0 ? scale : 1.0
 	let s = f32(_whole(_within(given, 0.25, 1.0)*16.0))/16.0
-	return s>=0.999 ? PostSize { width: w, height: h } : PostSize { width: _side(w, s), height: _side(h, s) }
+	return s>=0.999 ? PostSize { width: w, height: h } : PostSize { width: side(w, s), height: side(h, s) }
 }
 
 // ---- the estimate

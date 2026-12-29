@@ -186,6 +186,17 @@ struct PrismaShockwave {
     float strength = 1.0f;   // 0..1 (fade it out as the wave expands)
 };
 
+// By how much the picture of a view is shifted, and with which lens: frames that are brought together (engine/fledge/post_view.fdg).
+struct PrismaShift {
+    uint64_t jitterSequence = 0;
+    float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
+    bool jitterActive = false;
+    float lastJitterPixels = 0;
+    bool projectionKnown = false;
+    bool previousOrtho = false;
+    float previousFovY = 0, previousNear = 0, previousFar = 0;
+};
+
 // Inputs of an external temporal upscaler (DLSS through the NVIDIA NGX SDK, or any other
 // vendor library a host registers). All textures belong to Prisma and are valid for this
 // call only. Velocity RG = current-minus-previous screen UV (y up), B > 0.5 = object motion.
@@ -706,7 +717,7 @@ private:
         float depthNear=0,depthFar=0,spotPixels=0;
         double time=0;
     };
-    struct TemporalView {
+    struct TemporalView : PrismaShift {
         gfx::TextureHandle history[2]; // RGBA16F: HDR RGB + previous hardware depth in A
         int width = 0, height = 0;
         int inputWidth = 0, inputHeight = 0;
@@ -720,15 +731,8 @@ private:
         bool receiverNativeJitterGrid=false; // last stored route-4 native index grid
         macro::ReceiverReplayGovernor receiverReplayGovernor{};
         macro::SurfaceRayPlanarBudgetGovernor planarBudget{};
-        uint64_t jitterSequence = 0;
-        float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
-        bool jitterActive = false;
-        float lastJitterPixels = 0;
         bool preflightRejected = false;
         unsigned preflightCooldown = 0;
-        bool projectionKnown = false;
-        bool previousOrtho = false;
-        float previousFovY = 0, previousNear = 0, previousFar = 0;
     };
     struct MotionView {
         mat4 previousViewProj;

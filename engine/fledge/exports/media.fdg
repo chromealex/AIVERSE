@@ -4,6 +4,7 @@ use ar_camera as cam
 use ar_record
 use city
 use clip
+use clip_recorder
 use contact_file
 use contact_modes
 use contact_sound
@@ -1701,10 +1702,6 @@ struct HapticsEffect {
 	return clip.size(w, h, most_w, most_h)
 }
 
-@export(nemi_fdg_clip_ticks) fn clip_ticks(us: long) -> long {
-	return clip.ticks(us)
-}
-
 @export(nemi_fdg_clip_due) fn clip_due(p: clip.ClipPace, us: long, fps: int, most_seconds: f64) -> bool {
 	return clip.due(p, us, fps, most_seconds)
 }
@@ -1713,12 +1710,9 @@ struct HapticsEffect {
 	return clip.offer(p, us, fps, most_seconds, room)
 }
 
-@export(nemi_fdg_clip_trim) fn clip_trim(pictures: [clip.ClipPicture], sounds: [clip.ClipSound], seconds: f64, rate, fps: int) -> clip.ClipCut {
-	return clip.trim(pictures, sounds, seconds, rate, fps)
-}
-
-@export(nemi_fdg_clip_plan) fn clip_plan(pictures: [clip.ClipPicture], sounds: [clip.ClipSound], rate, fps: int, head: long, plain, heard: bool, shown, played: [clip.ClipEntry]) -> clip.ClipPlan {
-	return clip.plan(pictures, sounds, rate, fps, head, plain, heard, shown, played)
+// A whole recording: clip_recorder.fdg.
+@export(nemi_fdg_clip_recorder) fn clip_recorder_of(ask: fn(clip_recorder.ClipAsk, long, long, long, long) -> long, piece: [clip_recorder.ClipPiece], facts: [clip_recorder.ClipFacts], fps, most_w, most_h, rate, channels: int, seconds: f64, sounds: bool) -> fn(clip_recorder.ClipOp, long, long, long, long) -> long {
+	return clip_recorder.open(ask, piece, facts, fps, most_w, most_h, rate, channels, seconds, sounds)
 }
 
 // gRPC (engine/grpc). The state of a connection and all lists are those of the host.
