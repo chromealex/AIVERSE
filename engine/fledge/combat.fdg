@@ -222,6 +222,12 @@ fn _phase(b: [long], at: int, age: long) -> int {
 	return age<_all(b, at) ? RECOVERY : IDLE
 }
 
+// Where the blow of somebody is; IDLE too for a blow that is not there or did not begin yet.
+fn phase(b: [long], who, age: long) -> int {
+	let at = _blow(b, who)
+	return at<0||age<0 ? IDLE : _phase(b, at, age)
+}
+
 // The state of who strikes: two numbers of blows and three ticks.
 const NOW = 0
 const QUEUED = 1

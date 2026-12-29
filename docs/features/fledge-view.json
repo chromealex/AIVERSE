@@ -557,7 +557,15 @@
     "engine/render/graph/ShaderGraphNodes.h",
     "engine/render/graph/ShaderGraphExpression.h",
     "docs/agent-handoffs/fledge-view-shader-graphs.md",
-    "docs/fledge/render.md"
+    "docs/fledge/render.md",
+    "engine/fledge/rooms.fdg",
+    "engine/fledge/gpu.c",
+    "engine/fledge/fx_files.fdg",
+    "engine/fledge/effects.fdg",
+    "docs/fledge-in-engine.md",
+    "docs/agent-handoffs/fledge-view-effects.md",
+    "docs/agent-handoffs/fledge-view-handover.md",
+    "tests/fledge/view_compare/README.md"
   ],
   "traits": {
     "editable": false,

@@ -44,6 +44,15 @@ fn draw(w: whole_model.Whole, p: drawn_model.Part, s: model_cards.CardShot, r: m
 	model_cards.draw(w.vertices, w.indices, int(p.first), int(p.count), look, colours, shades, s, r)
 }
 
+fn fit_named(name: str) -> model_cards.CardFit! {
+	return match name {
+		"auto" => model_cards.CardFit.Auto
+		"full" => model_cards.CardFit.Full
+		"trim" => model_cards.CardFit.Trim
+		_ => fail("impostor fit must be auto, full or trim")
+	}
+}
+
 // The one node with a mesh, or why there is none.
 fn _only_node(w: whole_model.Whole) -> int! {
 	if len(w.drawn.skins)>0||len(w.clips)>0 { fail("animated or skinned model") }
@@ -143,7 +152,7 @@ test "two cards stand for a box far away" {
 	assert len(w.drawn.meshes)==2&&w.drawn.meshes[0].simpler[0].mesh==1
 	assert w.images[0].wide==64&&w.images[0].tall==64&&len(w.vertices)==16
 	assert drawn_model.same3(w.drawn.meshes[1].low, vec3(0.0))&&drawn_model.same3(w.drawn.meshes[1].high, vec3(1.0, 2.0, 1.0))
-	add_far_cards(w, 90.0, 64, model_cards.CardFit.Full)?
+	add_far_cards(w, 90.0, 64, fit_named("full")?)?
 	assert w.drawn.meshes[0].simpler[1].pixels==15.0
 	push(w.clips, model_draft.clip("walk", 1.0))
 	var why = ""

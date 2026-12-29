@@ -1,0 +1,104 @@
+use text_direction
+use gpu
+use fonts as _fonts
+use ui_font as uf
+
+fn _hash(b: [u8]) -> long {
+	var h: long = 7
+	for x in b { h = (h*31+x)%1000000007 }
+	return h
+}
+fn _outline(id: long, w: int, colour: long, front: bool) -> uf.FontEffect = uf.FontEffect { id, colour, is_front: front, own_sheet: true, place: g => _wider(g, w), pixels: (from, g, to) => _grown(from, g, to, w) }
+fn _wider(g: uf.UiGlyph, w: int) -> uf.UiGlyph? {
+	if g.wide==w+3 { return none }
+	return uf.UiGlyph { advance: g.advance, left: g.left-w, top: g.top-w, wide: g.wide+2*w, high: g.high+2*w, x: 0, y: 0 }
+}
+fn _grown(from: [u8], g, to: uf.UiGlyph, w: int) -> [u8] {
+	let out: [u8] = array(to.wide*to.high, 0)
+	for y in 0..to.high { for x in 0..to.wide {
+		var m = 0
+		for j in [y-2*w, y] { for i in [x-2*w, x] { if i>=0&&j>=0&&i<g.wide&&j<g.high { m = max(m, from[j*g.wide+i]) } } }
+		out[y*to.wide+x] = m
+	} }
+	return out
+}
+fn _shadow(id: long, x, y: int, colour: long, front: bool) -> uf.FontEffect = uf.FontEffect { id, colour, is_front: front, own_sheet: false, place: g => _moved(g, x, y), pixels: (from, _g, _t) => from }
+fn _moved(g: uf.UiGlyph, x, y: int) -> uf.UiGlyph? = uf.UiGlyph { advance: g.advance, left: g.left+x, top: g.top+y, wide: g.wide, high: g.high, x: g.x, y: g.y }
+
+fn _file(fonts: [str], i: int) -> [u8]? {
+	if i>=len(fonts) { return none }
+	return uf_bytes(fonts[i])
+}
+fn uf_bytes(s: str) -> [u8] {
+	let b: [u8] = array(len(s), 0)
+	for i in 0..len(s) { b[i] = s[i] }
+	return b
+}
+
+@export(try_uifont_run) fn run(files: [str], names, texts: [str], c: [f64]) -> str {
+	let log: [str] = []
+	let all = uf.fonts(s => push(log, s))
+	let faces: [uf.FontFace] = []
+	for i in 0..len(c)/8 {
+		let v = c[8*i..8*i+8]
+		let op = int(v[0])
+		let a = int(v[1])
+		let b = int(v[2])
+		let d = int(v[3])
+		let x = f32(v[4])
+		let y = f32(v[5])
+		let k = long(v[6])
+		let s = f32(v[7])
+		if op==0 { push(log, $"add {uf.add(all, uf_bytes(files[a]), names[b], d&1!=0, d>>1)}") } else if op==1 { push(log, $"help {uf.add_help(all, uf_bytes(files[a]), names[b])}") } else if op==2 { uf.add_help_later(all, names[b], () => _file(files, a)) } else if op==3 {
+			let f = uf.face(all, names[b], d&1!=0, d>>1, a)
+			if f<0 {
+				push(log, "no face")
+				continue
+			}
+			let t = all.faces[f]
+			push(faces, t)
+			push(log, $"face {f} {gpu.bits(t.ascent)} {gpu.bits(t.descent)} {gpu.bits(t.line)} {gpu.bits(t.x_height)} {gpu.bits(t.underline)} {gpu.bits(t.underline_wide)} {t.sheet.wide} {t.sheet.high} {_hash(t.sheet.pixels)}")
+		} else if len(all.faces)>0 {
+			let f = all.faces[a%len(all.faces)]
+			let text = uf_bytes(texts[b])
+			if op==4 { push(log, $"w {uf.width(all, f, text, s, d)}") } else if op==5 { push(log, $"v {uf.version(f)}") } else {
+				let set: [uf.FontEffect] = []
+				if d&1!=0 { push(set, _outline(5+(d>>4&1), 1+(d>>4&1), 0xff2a1300+(d&48), d&2!=0)) }
+				if d&4!=0 { push(set, _shadow(9, 2, 3-(d>>5&1), 0x80102030, d&8!=0)) }
+				let e = uf.effects(f, set)
+				let l = uf.line(all, f, e, text, x, y, k, f32(k&15)/15.0, s)
+				push(log, $"line {e} {l.wide} {uf.version(f)}")
+				for m in l.meshes { push(log, $"m {m.colour} {m.sheet.wide} {m.sheet.high} {_hash(m.sheet.pixels)} "+join(map(m.places, q => str(gpu.bits(q))), " ")) }
+			}
+		}
+	}
+	return join(log, "\n")
+}
+
+@export(nemi_fdg_rtl_language) fn rtl_language(tag: str) -> bool {
+	return text_direction.is_rtl_language(tag)
+}
+@export(nemi_fdg_rtl_char) fn rtl_char(c: int) -> bool {
+	return text_direction.is_rtl(c)
+}
+@export(nemi_fdg_text_has_rtl) fn text_has_rtl(bytes: [u8]) -> bool {
+	return text_direction.has_rtl(bytes)
+}
+@export(nemi_fdg_text_first_strong) fn text_first_strong(text: [int]) -> int {
+	return text_direction.first_strong(text)
+}
+@export(nemi_fdg_text_decode) fn text_decode(bytes: [u8]) -> [int] {
+	return text_direction.decode(bytes)
+}
+@export(nemi_fdg_text_encode) fn text_encode(text: [int]) -> [u8] {
+	return text_direction.encode(text)
+}
+@export(nemi_fdg_text_shape) fn text_shape(text: [int]) -> [int] {
+	return text_direction.shape(text)
+}
+@export(nemi_fdg_text_order) fn text_order(text: [int], direction: int) -> [int] {
+	return text_direction.visual(text, direction)
+}
+@export(nemi_fdg_text_drawn) fn text_drawn(bytes: [u8], direction: int) -> [u8] {
+	return text_direction.drawn(bytes, direction)
+}

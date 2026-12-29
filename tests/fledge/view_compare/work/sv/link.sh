@@ -1,0 +1,1 @@
+cd @WORK@/sv; g++ -static -Wl,-z,muldefs ${IGN--Wl,--unresolved-symbols=ignore-all} o/*.o $TRY ../gx/o_gcc/{fdg,gpu,c_off}.o -lm -lpthread -o t 2>&1 | grep -v warning | grep -o "undefined.*\|multiple.*" | sort -u | head -${1:-20} | cut -c1-200

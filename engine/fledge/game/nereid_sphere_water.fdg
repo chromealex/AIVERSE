@@ -1,6 +1,13 @@
+// Seas around planets in a match (engine/world/nereid/NereidSphereWater.h, engine/world/PlanetTerrainWater.h): up is away from the middle, the current
+// turns around an axis.
+use game/archive
+use game/game
 use game/nereid_water
 use game/num
+use game/pools
+use game/surface
 use game/vec
+use water
 
 @c value struct WaterSphereComponent {
 	kind: nereid_water.WaterKind
@@ -41,3 +48,160 @@ fn new_water_sphere_waves_component() -> WaterSphereWavesComponent {
 		direction: vec.V3 { x: num.of(1), y: num.zero(), z: num.zero() }
 	}
 }
+
+struct SphereWaterSample {
+	body: pools.Entity
+	kind: int
+	up: vec.V3
+	surface_radius: num.Num
+	floor_radius: num.Num
+	depth: num.Num
+	flow: vec.V3
+	surface_point: vec.V3 // the place that asked, moved up or down to the surface
+	priority: int
+	found: bool
+	submerged: bool
+}
+
+struct WaterSphereContactComponent {
+	sample: SphereWaterSample
+	sampled_tick: long
+}
+
+fn new_sphere_sample() -> SphereWaterSample = SphereWaterSample {
+	body: pools.nobody(), kind: 0, up: vec.new_v3(), surface_radius: num.zero(), floor_radius: num.zero(), depth: num.zero(), flow: vec.new_v3(),
+	surface_point: vec.new_v3(), priority: 0, found: false, submerged: false
+}
+fn new_water_sphere_contact() -> WaterSphereContactComponent = WaterSphereContactComponent { sample: new_sphere_sample(), sampled_tick: 0 }
+
+fn is_sound(s: WaterSphereComponent) -> bool = s.enabled&&s.surface_radius>num.zero()&&s.floor_radius>=num.zero()&&s.floor_radius<s.surface_radius
+
+// One sea at one place. Nothing is found in its middle.
+fn ask(g: game.Game, e: pools.Entity, s: WaterSphereComponent, position: vec.V3, seconds: num.Num) -> SphereWaterSample {
+	let out = new_sphere_sample()
+	if !is_sound(s) { return out }
+	var waves: [num.Num] = []
+	let row = pools.row(g.water_sphere_waves_component, e)
+	if row>=0 {
+		let w = g.water_sphere_waves_component.data[row]
+		waves = [w.amplitude, w.period, w.cycles, w.direction.x, w.direction.y, w.direction.z]
+	}
+	let at = array(11, num.zero())
+	let found = water.sea([s.center.x, s.center.y, s.center.z, s.surface_radius, s.floor_radius, s.axis.x, s.axis.y, s.axis.z, s.current_speed], waves, [position.x, position.y, position.z], seconds, at)
+	if found==0 { return out }
+	out.body = e
+	out.kind = nereid_water.ordinal_water_kind(s.kind)
+	out.up = vec.V3 { x: at[0], y: at[1], z: at[2] }
+	out.surface_radius = at[3]
+	out.floor_radius = s.floor_radius
+	out.depth = at[4]
+	out.flow = vec.V3 { x: at[5], y: at[6], z: at[7] }
+	out.surface_point = vec.V3 { x: at[8], y: at[9], z: at[10] }
+	out.priority = s.priority
+	out.found = true
+	out.submerged = found==2
+	return out
+}
+
+// The higher priority, then the sea that the place is in, then the higher surface.
+fn _better(a, best: SphereWaterSample) -> bool {
+	if !best.found||a.priority!=best.priority { return !best.found||a.priority>best.priority }
+	if a.submerged!=best.submerged { return a.submerged }
+	if a.surface_radius!=best.surface_radius { return a.surface_radius>best.surface_radius }
+	return pools.packed(a.body)<pools.packed(best.body)
+}
+
+fn sample(g: game.Game, position: vec.V3, seconds: num.Num) -> SphereWaterSample {
+	var best = new_sphere_sample()
+	let all = g.water_sphere_component
+	for i in 0..len(all.owner) {
+		let x = ask(g, all.owner[i], all.data[i], position, seconds)
+		if x.found&&_better(x, best) { best = x }
+	}
+	return best
+}
+
+// The seas around one middle.
+fn sample_around(g: game.Game, position: vec.V3, seconds: num.Num, center: vec.V3) -> SphereWaterSample {
+	var best = new_sphere_sample()
+	let all = g.water_sphere_component
+	for i in 0..len(all.owner) {
+		if !(all.data[i].center==center) { continue }
+		let x = ask(g, all.owner[i], all.data[i], position, seconds)
+		if x.found&&_better(x, best) { best = x }
+	}
+	return best
+}
+
+// The planet that a place belongs to; -1 far from all of them or in the middle of one.
+fn body_near(s: surface.Surface, position: vec.V3) -> int {
+	if !surface.on_sphere(position) { return -1 }
+	let b = (num.steps(position.x)-surface.SPHERE_MIN_RAW)/(long(surface.BODY_SPACING)<<16)
+	if b<0||b>=len(s.bodies)||!surface.has_surface(s.bodies[int(b)]) { return -1 }
+	let at = position-surface.anchor(int(b))
+	let most = num.of(2048)
+	if num.size(at.x)>most||num.size(at.y)>most||num.size(at.z)>most||at==vec.new_v3() { return -1 }
+	return int(b)
+}
+
+// The sea over the ground as it is now.
+fn sample_ground(g: game.Game, s: surface.Surface, position: vec.V3, seconds: num.Num) -> SphereWaterSample {
+	var best = new_sphere_sample()
+	let body = body_near(s, position)
+	if body<0 { return best }
+	let center = surface.anchor(body)
+	let far = vec.length(position-center)
+	let ground = s.bodies[body].radius+surface.height_at(s, position)
+	let all = g.water_sphere_component
+	for i in 0..len(all.owner) {
+		if !(all.data[i].center==center) { continue }
+		let x = ask(g, all.owner[i], all.data[i], position, seconds)
+		if !x.found { continue }
+		x.floor_radius = num.most(x.floor_radius, ground)
+		if x.floor_radius>=x.surface_radius { continue }
+		x.submerged = far<x.surface_radius&&far>=x.floor_radius
+		x.depth = x.submerged ? x.surface_radius-far : num.zero()
+		if far<x.floor_radius { continue } // in the ground
+		if _better(x, best) { best = x }
+	}
+	return best
+}
+
+fn save_sphere(a: archive.Archive, s: WaterSphereComponent) -> WaterSphereComponent {
+	let kind = nereid_water.water_kind_of(archive.small(a, nereid_water.ordinal_water_kind(s.kind), 1))
+	let center = archive.point(a, s.center)
+	let surface_radius = archive.number(a, s.surface_radius)
+	let floor_radius = archive.number(a, s.floor_radius)
+	let axis = archive.point(a, s.axis)
+	let current_speed = archive.number(a, s.current_speed)
+	let priority = archive.signed(a, s.priority, 4)
+	return WaterSphereComponent { kind, center, surface_radius, floor_radius, axis, current_speed, priority, enabled: archive.flag(a, s.enabled) }
+}
+
+fn save_waves(a: archive.Archive, w: WaterSphereWavesComponent) -> WaterSphereWavesComponent {
+	let amplitude = archive.number(a, w.amplitude)
+	let period = archive.number(a, w.period)
+	let cycles = archive.number(a, w.cycles)
+	return WaterSphereWavesComponent { amplitude, period, cycles, direction: archive.point(a, w.direction) }
+}
+
+fn save_sphere_contact(a: archive.Archive, c: WaterSphereContactComponent) -> WaterSphereContactComponent {
+	let s = c.sample
+	s.body = archive.entity(a, s.body)
+	s.kind = archive.small(a, s.kind, 1)
+	s.up = archive.point(a, s.up)
+	s.surface_radius = archive.number(a, s.surface_radius)
+	s.floor_radius = archive.number(a, s.floor_radius)
+	s.depth = archive.number(a, s.depth)
+	s.flow = archive.point(a, s.flow)
+	s.surface_point = archive.point(a, s.surface_point)
+	s.priority = archive.signed(a, s.priority, 4)
+	s.found = archive.flag(a, s.found)
+	s.submerged = archive.flag(a, s.submerged)
+	c.sampled_tick = archive.half(a, c.sampled_tick)
+	return c
+}
+
+// Debris that the current carries; a rigid body takes the drag of the water instead.
+struct WaterDrifterComponent { enabled: bool }
+fn new_water_drifter() -> WaterDrifterComponent = WaterDrifterComponent { enabled: true }

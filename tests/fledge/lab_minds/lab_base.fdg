@@ -1,0 +1,110 @@
+// The Fledge side of the lab: reads the same list of operations as lab.h.
+use archive
+use ecs
+use ecs_world
+use hashes
+use world_saves
+
+struct Lab {
+	words: [str]
+	at: int
+	op: int
+	all: [ecs.Entity]
+	dump: bool
+}
+
+fn load(file: str, dump: bool) -> Lab {
+	let words: [str] = []
+	for l in split(read_file(file), "\n") { for w in split(l, " ") { if w!="" { push(words, w) } } }
+	return Lab { words, at: 0, op: 0, all: [], dump }
+}
+fn more(l: Lab) -> bool = l.at<len(l.words)
+fn word(l: Lab) -> str {
+	if l.at>=len(l.words) { return "0" }
+	l.at += 1
+	return l.words[l.at-1]
+}
+fn u(l: Lab) -> u64 {
+	let w = word(l)
+	return w[0]=='-' ? unchecked(u64(long(w))) : u64(w)
+}
+fn i(l: Lab) -> long {
+	let w = word(l)
+	return w[0]=='-' ? long(w) : unchecked(long(u64(w)))
+}
+fn n(l: Lab) -> int = int(i(l))
+fn on(l: Lab) -> bool = i(l)!=0
+fn half(l: Lab) -> long = i(l)&4294967295
+fn e(l: Lab) -> ecs.Entity {
+	let k = i(l)
+	return k<0||k>=len(l.all) ? ecs.nobody() : l.all[int(k)]
+}
+fn say(l: Lab, s: str) { print($"{l.op} {s}") }
+fn flag(b: bool) -> str = b ? "1" : "0"
+
+fn show(l: Lab, name: str, b: [u8]) {
+	var hex = ""
+	if l.dump {
+		let d = "0123456789abcdef"
+		let out: [str] = [" "]
+		for x in b {
+			push(out, d[int(x)/16..int(x)/16+1])
+			push(out, d[int(x)%16..int(x)%16+1])
+		}
+		hex = join(out, "")
+	}
+	print($"{name[0]=='5' ? "" : " "}{name} {len(b)} {hashes.fnv64_bytes(hashes.FNV64, b)}{hex}")
+}
+
+fn bytes(p: world_saves.Part) -> archive.Archive {
+	let a = archive.writer()
+	p.go(a)
+	return a
+}
+
+fn show_all(l: Lab, parts: [world_saves.Part]) {
+	for p in parts {
+		let a = bytes(p)
+		if a.ok { show(l, p.name, a.data) } else { print($" {p.name} unsaved") }
+	}
+}
+
+fn back(p: world_saves.Part, was: [u8]) {
+	let a = archive.reader(was)
+	p.go(a)
+	if !a.ok||archive.left(a)!=0 { assert false }
+}
+
+// `fits`: whether all that was read belongs to this world.
+fn damage(l: Lab, parts: [world_saves.Part], fits: fn() -> bool) {
+	let p = parts[int(u(l)%u64(len(parts)))]
+	let many = n(l)
+	let where: [u64] = []
+	let what: [int] = []
+	for _ in 0..many {
+		push(where, u(l))
+		push(what, n(l))
+	}
+	let cut = n(l)
+	let a = bytes(p)
+	if !a.ok {
+		say(l, "unsaved")
+		return
+	}
+	var b = copy(a.data)
+	for k in 0..many {
+		if len(b)>0 {
+			let at = int(where[k]%u64(len(b)))
+			b[at] = int(b[at])^what[k]
+		}
+	}
+	if cut!=0&&len(b)>=cut { b = b[..len(b)-cut] }
+	let r = archive.reader(b)
+	p.go(r)
+	if !r.ok||archive.left(r)!=0||!fits() { say(l, "broken") }
+	else {
+		let c = bytes(p)
+		if c.ok { show(l, $"{l.op} {p.name}", c.data) } else { say(l, "unsaved again") }
+	}
+	back(p, a.data)
+}

@@ -31,6 +31,8 @@ use game/modes_setup
 use game/nature_setup
 use game/num
 use game/pairs
+use game/planet_setup
+use game/planet_water
 use game/pools
 use game/progression
 use game/progression_loading
@@ -172,6 +174,11 @@ fn _systems(run: match_run.Run, s: start.Start, host: Host?) -> ! {
 	return
 }
 
+fn _seas_again(g: game.Game) {
+	let grid = pairs.the(g.state).grid
+	if grid.surf!=none&&!planet_setup.refresh_seas(g, pairs.the(grid.surf), grid) { pairs.stop("invalid restored conserved sea grid") }
+}
+
 fn _kept(run: match_run.Run, s: start.Start) {
 	let g = s.g
 	let parts = run.parts
@@ -179,7 +186,11 @@ fn _kept(run: match_run.Run, s: start.Start) {
 	if len(g.authored_pose.owner)>0 { saved_parts.poses(parts, g) }
 	if pairs.the(g.core.rules).possession.first_person { saved_parts.campaign_fights(parts, g) }
 	if g.wave_pacing_state!=none { saved_parts.wave_pacing(parts, g) }
-	if len(g.planet_sea_volume_component.owner)>0 { saved_parts.planet_seas(parts, g) }
+	if len(g.planet_sea_volume_component.owner)>0 {
+		saved_parts.planet_seas(parts, g)
+		// The cells of a loaded match follow its seas.
+		push(run.on_restored, () => _seas_again(g))
+	}
 	if traffic.traffic_data(g)!=none { saved_parts.traffic(parts, g) }
 	if g.shared_match!=none&&g.character_type!=none { saved_parts.characters(parts, g) }
 }
@@ -279,6 +290,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	for text in wrong { rule_scripts.wrong(own, 0, text) }
 	g.core.script = script.of_rules(own)
 	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
+	planet_water.setup(s, run)
 	matter_setup.heat_of(s, run, at => nature_setup.kelvins(g, at))?
 	matter_setup.ground_of(s, run)?
 	_systems(run, s, w.host)?

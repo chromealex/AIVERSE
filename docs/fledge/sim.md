@@ -355,12 +355,20 @@ plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
 
+States and saves of fights, matches, ways to move, trains, stories and of a body carried by a shadow (`*_states.fdg`, `shadow_rider.fdg`): old and new ran the same
+1,200 random matches in each number mode, about 125,000 ticks; answers, states, events, sums and every byte of the saves were equal. The old code refused by not
+changing anything; here a step says `false` or `none`, and the state stays as it was.
+
 The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
 particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
 
 Networks: 17 of `tests/neural/fixtures` with four settings and random numbers give the same bits as `NeuralSession` on the processor, and the same calls and
 bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
 a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
+
+Turns of characters to think, their plans with the look of a debugger, and groups with a board, a plan and offices: 1,500 random worlds of 30 ticks (1.45 million
+lines), the same answers and the same bytes of every save after every tick, also with damaged saves, budgets of older versions and settings that make no sense
+(`tests/fledge/lab_minds/compare.sh turns_plans_groups`).
 
 Hits, weapons, shots, a shooting range, impacts in order, bags and the motion of characters as systems on `ecs_world.fdg`: 1,800 random matches in each number
 mode (about 55,000 ticks), the same components, queues, saves, sums and calls after every tick, with damaged saves and settings that make no sense.
@@ -404,6 +412,14 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/animation/director/ClipBake.h`: `motion_maker.fdg`
 - `engine/animation/director/ExternalMotionProvider.h`: `motion_maker.fdg`
 - `engine/animation/director/GpuMotionEval.h`: `motion_gpu.fdg`
+- `engine/physics/MeshPairCompute.h`: `mesh_pair_gpu.fdg`
+- `engine/physics/StaticBoxBatch.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxBindings.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxEcs.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxPersistence.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxReference.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxRestoreBarrier.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxSimulation.h`: `rigid_boxes.fdg`
 - `engine/animation/director/MotionPath.h`: `motion_maker.fdg`
 - `engine/animation/director/MotionProvider.h`: `motion_maker.fdg`, `motion_trial.fdg`
 - `engine/animation/director/MotionSequence.h`: `motion_maker.fdg`
@@ -474,6 +490,26 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/mechanics/AiTreatyPolicy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/AiSocialPolicy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/Locomotion.h`: `motion_world.fdg`
+- `libraries/include/nemilib/BehaviorBudgetEcs.h`: `mind_turns.fdg`
+- `libraries/include/nemilib/BehaviorSimulationLodEcs.h`: `mind_turns.fdg`
+- `libraries/include/nemilib/BehaviorEcs.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorIdentity.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorTraceEcs.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorBlackboardEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/BehaviorGroupEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/BehaviorOrganizationEcs.h`: `mind_groups.fdg`
+- `engine/mechanics/Melee.h`: `combat_states.fdg`
+- `engine/mechanics/CombatActions.h`: `combat_states.fdg`
+- `engine/mechanics/Weapons.h`: `small_arms.fdg`
+- `engine/mechanics/Match.h`: `goal_states.fdg`
+- `engine/mechanics/MatchObjectives.h`: `goal_states.fdg`
+- `engine/mechanics/LocomotionModes.h`: `locomotion_states.fdg`
+- `engine/mechanics/Railways.h`: `rail_states.fdg`
+- `engine/mechanics/Narrative.h`: `story_states.fdg`
+- `engine/mechanics/Persistence.h`: `state_saves.fdg`
+- `engine/mechanics/PolicyCommon.h`: `state_saves.fdg`
+- `engine/mechanics/UmbraSupport.h`: `shadow_rider.fdg`
+- `engine/mechanics/Locomotion.h`: `locomotion_states.fdg`
 - `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
 - `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`
 - `engine/physis/Physis.h`: `nature_world.fdg`
