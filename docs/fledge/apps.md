@@ -255,6 +255,24 @@ The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` 
 - `apps/studio-native/StudioMarkupFreshRecheck.h`: `markup_reviews.fdg`
 - `apps/studio-native/StudioMarkupObjectTransaction.h`: `markup_object_change.fdg`
 - `apps/studio-native/StudioMarkupObjectOutcome.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioPreviewSessions.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewWebOwners.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewPackageScopes.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewDelivery.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewReadback.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioSpectraIdentity.h`: `preview_rooms.fdg` (`next_id`)
+- `apps/studio-native/StudioFramePolicy.h`: `studio_host.fdg`
+- `apps/studio-native/StudioProjectAssetPath.h`: `studio_host.fdg`
+- `apps/studio-native/StudioProjectDirectory.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraPackageImport.h`: `studio_host.fdg`
+- `apps/studio-native/StudioViewportLayout.h`: `studio_host.fdg`
+- `apps/studio-native/StudioMapAreaBounds.h`: `studio_host.fdg`
+- `apps/studio-native/StudioDeviceMask.h`: `studio_host.fdg`
+- `apps/studio-native/StudioBackgroundPointer.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSceneCaptureGeneration.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraTransferLease.h`: `studio_host.fdg`
+- `apps/studio-native/StudioPluginOpCalls.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraErrorReport.h`: `studio_host.fdg`
 
 `apps/editor/core/MapDoc.cpp` and `MapDocPlanet.cpp` are `map_doc.fdg` and `map_edits.fdg` but for the checks.
 
