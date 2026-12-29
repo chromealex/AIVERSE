@@ -502,3 +502,5 @@ capacity-five example in both numeric modes, including restore.
 [Gather orders](../agent-handoffs/fledge-world-gather-module.md) use the host's visibility, path, command and deposit events. The same persistent reservation book supplies available capacity to ranking and dispatch. A pending movement or a released slot gives no delivery credit. Community extensions share this stage through callbacks. Comparison with native matches is pending.
 
 [Optional AI advice](../agent-handoffs/fledge-world-ai-llm-bridge.md) persists bounded requests and replies. The owner approves disclosure and checks the current context before using a choice. Expiration uses simulation ticks. The module performs no provider I/O.
+
+[AI advice host](../agent-handoffs/fledge-world-ai-llm-host.md) exports approved labels at a completed match tick. A valid response can only propose a future command through the application's submission callback. The host resets routing after rollback, load, scope or authority changes and calls close on shutdown.

@@ -670,6 +670,9 @@
     "engine/fledge/game/ai_llm_bridge.fdg",
     "tests/fledge/modules/ai_llm_bridge_test.fdg",
     "docs/agent-handoffs/fledge-world-ai-llm-bridge.md",
+    "engine/fledge/game/ai_llm_host.fdg",
+    "tests/fledge/modules/ai_llm_host_test.fdg",
+    "docs/agent-handoffs/fledge-world-ai-llm-host.md",
     "tools/layers/subsystems.json"
   ],
   "traits": {
