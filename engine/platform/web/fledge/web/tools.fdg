@@ -20,6 +20,31 @@ fn tried(o: ptr, method: str, args: [ptr]) -> bool {
 // o.method(args), or null when it throws
 fn call_or_null(o: ptr, method: str, args: [ptr]) -> ptr { return first(attempt_call(o, method, args)) }
 
+// o.method(args), and whether it did not throw; what it threw goes to the console after `name`, when there is one.
+fn worked(o: ptr, method: str, args: [ptr], name: str) -> bool {
+	let answer = attempt_call(o, method, args)
+	let good = js.length(answer)==1
+	if !good { _tell(answer, name) }
+	js.release(answer)
+	return good
+}
+
+// new kind(args), or null when it throws, also with a word to the console
+fn made_or_warned(kind: str, args: [ptr], name: str) -> ptr {
+	let type = js.global(kind)
+	let answer = attempt_new(type, args)
+	js.release(type)
+	if js.length(answer)!=1 { _tell(answer, name) }
+	return first(answer)
+}
+
+fn _tell(answer: ptr, name: str) {
+	if name=="" { return }
+	let error = js.at(answer, 1)
+	warn(name, error)
+	js.release(error)
+}
+
 // new kind(args), or null when it throws or when the browser does not have it
 fn make_or_null(kind: str, args: [ptr]) -> ptr {
 	let type = js.global(kind)
@@ -130,5 +155,31 @@ fn put_into_page(child: ptr) {
 fn warn(what: str, error: ptr) {
 	let bag: [ptr] = []
 	call_and_forget(global(bag, "console"), "warn", [text(bag, what+js.to_str(error))])
+	let_go(bag)
+}
+
+// The picture of a video, a camera or a decoder as RGBA at `to`, through a canvas that `keeper` holds.
+fn read_pixels(keeper, source: ptr, width, height: int, to: ptr) {
+	let bag: [ptr] = []
+	let w = number(bag, f64(width))
+	let h = number(bag, f64(height))
+	let zero = number(bag, 0.0)
+	var canvas = field(bag, keeper, "canvas")
+	if c.is_null(canvas)||int(num_of(canvas, "width"))!=width||int(num_of(canvas, "height"))!=height {
+		canvas = mine(bag, make_or_null("OffscreenCanvas", [w, h]))
+		if c.is_null(canvas) {
+			canvas = mine(bag, js.call(document(bag), "createElement", [text(bag, "canvas")]))
+			js.set_num(canvas, "width", f64(width))
+			js.set_num(canvas, "height", f64(height))
+		}
+		js.set(keeper, "canvas", canvas)
+		let how = mine(bag, js.new_object())
+		js.set_bool(how, "willReadFrequently", true)
+		give(keeper, "brush", js.call(canvas, "getContext", [text(bag, "2d"), how]))
+	}
+	let brush = field(bag, keeper, "brush")
+	call_and_forget(brush, "drawImage", [source, zero, zero, w, h])
+	let picture = mine(bag, js.call(brush, "getImageData", [zero, zero, w, h]))
+	put_bytes(field(bag, picture, "data"), to, width*height*4)
 	let_go(bag)
 }

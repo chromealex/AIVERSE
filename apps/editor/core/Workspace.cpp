@@ -11,7 +11,7 @@
 #include "AiGraphOps.h"
 #include "FeatureGateOps.h"
 #include "PulseOps.h"
-#include "AnimationOps.h"
+#include "AnimationPreviewSession.h"
 #if NEMI_MOTION_DIRECTOR
 #include "MotionDirectorOps.h"
 #endif
@@ -385,7 +385,7 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 
 // ================================================================= workspace
 
-Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerFledgeOps(*this, "geometry"); registerFledgeOps(*this, "proxies"); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
+Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerFledgeOps(*this, "geometry"); registerFledgeOps(*this, "proxies"); registerModelingOps(*this); registerModelingImageOps(*this); animationPreviews = std::make_shared<AnimationPreviewSessions>(); registerFledgeOps(*this, "animation");
 #if NEMI_MOTION_DIRECTOR
     registerMotionDirectorOps(*this); registerFledgeOps(*this, "motion");   // 4.1.0 preview
 #endif

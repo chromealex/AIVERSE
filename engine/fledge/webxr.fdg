@@ -1,4 +1,4 @@
-// The row of numbers that the page (engine/platform/web/webxr.js) makes of a frame of WebXR, read back: head, controllers, hands, and
+// The row of numbers that the page (engine/platform/web/fledge/web/xr.fdg) makes of a frame of WebXR, read back: head, controllers, hands, and
 // the room that a phone sees. engine/xr/WebXrProtocol.h says what lies where.
 use ar
 use ar_camera as cam

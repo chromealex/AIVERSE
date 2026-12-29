@@ -503,11 +503,11 @@ fn step_slots(g: gpu.Gpu, s: Pool) -> bool {
 }
 
 // `at` has the numbers: SEED for WRITE and EMIT, STEP for a step, eye and direction for VIEW.
-fn operate(s: Pool, what: PoolDo, g: gpu.Gpu, slot, generation: long, at: ptr) -> long {
+fn operate(s: Pool, what: PoolDo, door: ptr, slot, generation: long, at: ptr) -> long {
 	if what==FACTS { return gpu.address(_long(s.now, 0)) }
 	s.now[SAID] = 0
 	var r: long = 0
-	for _ in 0..1 { r = _work(s, what, g, slot, generation, at) }
+	for _ in 0..1 { r = _work(s, what, gpu.Gpu { door }, slot, generation, at) }
 	return r
 }
 

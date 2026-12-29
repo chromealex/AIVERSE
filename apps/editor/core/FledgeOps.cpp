@@ -1,4 +1,5 @@
 #include "FledgeOps.h"
+#include "AnimationOps.h"
 #include "BalanceOps.h"
 #include "BattleNetOps.h"
 #include "BrandingOps.h"
@@ -156,6 +157,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = gameAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = generatorAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = planetAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = animationAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = checkAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = timeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = mapAnswer(ws, what, with)) return *std::move(answer);
