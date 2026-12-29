@@ -4546,7 +4546,7 @@ endif()
 
 # Project import (shared Python pipeline + editor/MCP bridge).
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp apps/editor/core/MapOps.cpp
         apps/editor/core/PackageTool.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)

@@ -1,6 +1,8 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use asset_names
+use map_ops
+use object_ops
 use agent_runs as agent_journal
 use agent_settings as agents
 use agent_work
@@ -1555,6 +1557,8 @@ fn _ops(group: str) -> [ops.Op] {
 		"fields" => field_ops.table()
 		"roads" => road_ops.table()
 		"routes" => route_ops.table()
+		"map" => map_ops.table()
+		"objects" => object_ops.table()
 		"tiles" => tile_ops.table()
 		"terrain" => terrain_ops.table()
 		"water" => water_ops.table()

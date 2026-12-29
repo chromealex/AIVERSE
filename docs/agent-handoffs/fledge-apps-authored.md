@@ -1,4 +1,4 @@
-# fledge-apps, stages 96-104: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios, scripts, mods, networks
+# fledge-apps, stages 96-105: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios, scripts, mods, networks, the open map
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -99,4 +99,19 @@ Checked: 5,241 random calls with their files, old server against new. What diffe
 - with two mistakes in one call another one is named.
 MCP tests of terrain, TerraWeave, planets and the registry pass with the new server. Not run: Studio, tests_editor.
 
-Next step: numbers and devices (their rules are in libraries/), planets, materials after `fs.is_link` of Fledge.
+## Stage 105: the open map, its objects and players
+
+`map_ops.fdg` (22 operations: map_*, terrain_paint, terrain_level, terrain_height, region_*, undo, redo, resource_paint) and `object_ops.fdg`
+(entity_*, road_toggle, player_*). `document_paths.fdg` finds and changes values by a path such as "waves[0].route". The host is `MapOps.cpp`;
+`Workspace.cpp` lost 750 lines. A step `map` takes several parts, and `things` changes objects in place; both are one step to undo.
+
+Checked: 6,600 random calls, old server against new, with the whole map after each call and all files; 2D maps and one with planets. The same
+but for what is meant:
+- a call of player_set or entity_update with a mistake changes nothing now; before, it left what it had done until then and a step to undo;
+- map_set keeps the finer ground of a map, which it lost before; map_get does not give the raw bytes of files of heights as text any more;
+- the painting of ore and other resources had the name field_paint, which the grid fields took over, so no agent could call it: it is
+  resource_paint now;
+- the first map_generate of `Workspace.cpp`, replaced at each start by the one of `GenOps.cpp`, is gone.
+Not run: Studio, tests_editor.
+
+Next step: rules_* and set_manifest with `document_paths.fdg`, planets, generators of maps, materials after `fs.is_link` of Fledge.
