@@ -6,7 +6,6 @@
 #include "Workspace.h"
 #include "PackageTool.h"
 #include "engine/platform/EngineDir.h"
-#include "engine/pack/Sha256.h"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -35,22 +34,11 @@ fs::path pluginRoot() {
 #endif
     return {};
 }
-std::string read(const fs::path& file, size_t limit) {
-    if (fs::is_symlink(file)||!fs::is_regular_file(file)) throw std::runtime_error("Missing package file");
-    auto size=fs::file_size(file);
-    if (!size||size>limit) throw std::runtime_error("Invalid package size");
-    std::string data(size,'\0');
-    if (!std::ifstream(file,std::ios::binary).read(data.data(),size)) throw std::runtime_error("Package read failed");
+std::string readAll(const std::string& path) {
+    std::ifstream file(path,std::ios::binary);
+    std::string data{std::istreambuf_iterator<char>(file),{}};
+    if (!file && !file.eof()) throw std::runtime_error("Package read failed");
     return data;
-}
-// A file [name, SHA-256] that the manifest of a package names.
-std::string verifiedFile(const fs::path& dir, const Json& file, size_t limit) {
-    const auto name=file[size_t(0)].str();
-    auto bytes=read(dir/name,limit);
-    auto digest=pack::sha256(bytes.data(),bytes.size());
-    if (file[size_t(1)].str()!=pack::toHex(digest.data(),digest.size()))
-        throw std::runtime_error("Damaged package file: "+name+". Reinstall it in Plugin Manager.");
-    return bytes;
 }
 // NEMI_STUDIO_SAFE_MODE=1: no plugin code runs this session (native modules and trusted UI modules).
 bool safeMode() {
@@ -71,7 +59,6 @@ Json call(PluginRequest invoke, const std::string& op, const std::string& projec
 // Every installed package with plugin.json loads at start through one generic loader. The ABI, not the plugin id,
 // selects the entry points: aiverse-studio-plugin-1 (current) and the legacy aiverse-medical-1 / aiverse-studio-1
 // layouts kept for one release. No plugin id is known to the engine.
-bool pluginId(const std::string& id) { return fledge::isName(fledge::NameKind::Plugin,id); }
 const char* hostTarget() {
 #if defined(__APPLE__)
     const char* os="darwin";
@@ -93,23 +80,15 @@ const char* hostTarget() {
 Json decide(const char* what, const Json& with) {
     return fledge::editorStep("studio_plugins",what,with);
 }
-Json textOr(const fs::path& file, size_t limit) {
-    try { return Json::string(read(file,limit)); }
-    catch (const std::exception& e) { auto out=Json::object();out.set("error",Json::string(e.what()));return out; }
+// The same with the files of the folder: plugin_files.fdg.
+Json onDisk(const char* what, const Json& with) {
+    return fledge::editorStep("plugin_files",what,with)["result"];
 }
-Json described(const fs::path& dir, const std::string& id, bool link) {
-    auto one=Json::object();
-    one.set("id",Json::string(id));one.set("link",Json::fromBool(link));
-    std::error_code ec;
-    for (const char* kind:{"plugin","panel"}) {
-        const auto file=dir/(std::string(kind)+".json");
-        if (fs::is_regular_file(file,ec)) one.set(kind,textOr(file,64<<10));
-    }
-    return one;
-}
-// The plugin folder as studio_plugins.fdg gets it; "found" is missing without a folder.
-Json installed() {
+// What these want to know of this program; `host()` below adds what became of the native packages.
+Json self() {
     auto out=Json::object();
+    const auto root=pluginRoot();
+    out.set("root",Json::string(root.is_absolute() ? root.string() : std::string()));
     out.set("target",Json::string(hostTarget()));
     out.set("safe",Json::fromBool(safeMode()));
     out.set("engine",Json::string(kApiVersionString));
@@ -117,19 +96,6 @@ Json installed() {
     for (int n:{kApiVersionMajor,kApiVersionMinor}) api.push(Json::number(int64_t(n)));
     api.push(Json::string(kApiVersionString));
     out.set("api",std::move(api));
-    const auto root=pluginRoot();
-    std::error_code ec;
-    if (!root.is_absolute() || !fs::is_directory(root,ec)) return out;
-    out.set("state",textOr(root/"state.json",256<<10));
-    std::vector<std::pair<std::string,bool>> ids;
-    for (const auto& entry:fs::directory_iterator(root,ec)) {
-        const auto id=entry.path().filename().string();
-        if (entry.is_directory(ec) && pluginId(id)) ids.emplace_back(id,entry.is_symlink(ec));
-    }
-    std::sort(ids.begin(),ids.end());
-    auto found=Json::array();
-    for (const auto& [id,link]:ids) found.push(described(root/id,id,link));
-    out.set("found",std::move(found));
     return out;
 }
 struct Package {
@@ -159,23 +125,26 @@ void* moduleSymbol(void* handle, const char* symbol) {
 #endif
 }
 // Verifies and loads one package whose requirements are already loaded.
-void loadPackage(Package& p, const fs::path& dir, const Json& info, const std::vector<Package>& ready) {
+void loadPackage(Package& p, const Json& info, const std::vector<Package>& ready) {
     const auto& plan=info["plan"];
     p.windows=plan["windows"];p.extends=plan["extends"];p.projectScoped=plan.getBool("projectScoped");
-    const auto verified=[&](const char* kind,size_t limit){
-        return plan[kind][size_t(0)].str().empty() ? std::string() : verifiedFile(dir,plan[kind],limit);
+    const auto verified=[&](const char* kind,int64_t limit){
+        if (plan[kind][size_t(0)].str().empty()) return std::string();
+        auto asked=self();
+        asked.set("id",Json::string(p.id));asked.set("file",plan[kind]);asked.set("most",Json::number(limit));
+        return onDisk("file",asked).str();
     };
-    p.script=verified("ui",4<<20);
-    p.style=verified("style",1<<20);
+    const auto textOf=[&](const char* kind,int64_t limit){ const auto path=verified(kind,limit); return path.empty() ? path : readAll(path); };
+    p.script=textOf("ui",4<<20);
+    p.style=textOf("style",1<<20);
     // A native dependency is bound once: the first required package that has a module.
     PluginRequest dependency=nullptr;
     for (const auto& need:info["needs"].items())
         for (const auto& r:ready) if (r.id==need[size_t(0)].str() && r.invoke && !dependency) dependency=r.invoke;
-    const auto module=plan["module"][size_t(0)].str();
+    const auto module=verified("module",256<<20);
     if (!module.empty()) {
-        verified("module",256<<20);
         void* handle=nullptr;
-        p.invoke=reinterpret_cast<PluginRequest>(openModule(dir/module,plan.getStr("symbol").c_str(),&handle));
+        p.invoke=reinterpret_cast<PluginRequest>(openModule(module,plan.getStr("symbol").c_str(),&handle));
         if (!p.invoke) throw std::runtime_error("Cannot load module for this platform");
         auto bind=reinterpret_cast<void(*)(PluginRequest)>(moduleSymbol(handle,"aiverseBindV1"));
         if (p.abi=="aiverse-studio-1" && !bind) throw std::runtime_error("Missing dependency entry point");
@@ -202,8 +171,7 @@ Json summary(const std::vector<Package>& list) {
 const std::vector<Package>& packages() {
     static const std::vector<Package> list=[]{
         std::vector<Package> out;
-        const auto root=pluginRoot();
-        Json pending=decide("packages",installed());
+        Json pending=onDisk("packages",self());
         const auto take=[&](size_t at){
             const auto& info=pending.items()[at];
             Package p;
@@ -220,7 +188,7 @@ const std::vector<Package>& packages() {
             if (p.reason.empty()) {
                 try {
                     if (!next.getStr("reason").empty()) throw std::runtime_error(next.getStr("reason"));
-                    loadPackage(p,root/p.id,pending[size_t(from)],out);
+                    loadPackage(p,pending[size_t(from)],out);
                 } catch (const std::exception& e) {
                     p.reason=e.what();
                     std::cerr<<"Studio plugin "<<p.id<<" disabled: "<<e.what()<<'\n';
@@ -247,40 +215,15 @@ const Package* packageForOp(const std::string& op) {
 // A trusted aiverse-studio-plugin-1 package with entry.ui runs its module in Studio's page through activate(studio).
 // Unlike native modules it is read from disk on every request, so installing, updating, enabling or disabling one
 // takes effect without a restart. Its native module, if any, still loads at start.
-// Every one of them (trusted runs in the page, sandboxed in an isolated frame), see "pages" in studio_plugins.fdg; "reason" is empty
-// when it may run.
-Json uiPlugins(const Json& found) {
-    auto out=decide("pages",found);
-    const auto root=pluginRoot();
-    for (auto& u:out.itemsMut()) {
-        if (!u.getStr("reason").empty()) continue;
-        const auto id=u.getStr("id");
-        std::string reason;
-        try {  // damaged files show up in the list, not only when the module is requested
-            for (const auto& file:u["files"].items()) verifiedFile(root/id,file,size_t(std::stoul(file[size_t(2)].str())));
-            if (u.getBool("native")) {  // trusted only
-                // Native code loads at start: report why it failed then, or ask for a restart after a change.
-                const auto at=std::find_if(packages().begin(),packages().end(),[&](const Package& p){return p.id==id;});
-                const bool tried=at!=packages().end() && at->version==u.getStr("version") && at->reason!="Disabled in Plugin Manager.";
-                if (tried && !at->loaded) reason=at->reason;
-                else if (!tried) reason="Restart Studio to load this plugin's native code.";
-            }
-        } catch (const std::exception& e) { reason=e.what(); }
-        if (!reason.empty()) u.set("reason",Json::string(reason));
-    }
+Json host(const char* key={}, const Json& value={}) {
+    auto out=self();
+    out.set("packages",summary(packages()));
+    if (key) out.set(key,value);
     return out;
 }
-Json uiPlugins(const char* key={}, const std::string& value={}) {
-    auto found=installed();
-    if (key) found.set(key,Json::string(value));
-    return uiPlugins(found);
-}
-Json windowsOf(Json found) {
-    found.set("pages",uiPlugins(found));
-    found.set("packages",summary(packages()));
-    auto out=decide("windows",found);
-    for (const auto& why:out["skipped"].items()) std::cerr<<"Plugin window skipped: "<<why.str()<<'\n';
-    return out["windows"];
+Json windowsOf(const Json& made) {
+    for (const auto& why:made["skipped"].items()) std::cerr<<"Plugin window skipped: "<<why.str()<<'\n';
+    return made["windows"];
 }
 }
 bool dependentStudioOp(const std::string& op) {
@@ -310,7 +253,7 @@ std::vector<std::string>& uiOpNames() { static std::vector<std::string> names; r
 bool studioPluginUiOpRegistered(const std::string& name) { return std::find(uiOpNames().begin(),uiOpNames().end(),name)!=uiOpNames().end(); }
 std::string studioPluginUiOp(const std::string& name) {
     if (!fledge::isName(fledge::NameKind::Operation,name)) return {};
-    const auto list=uiPlugins("operation",name);
+    const auto list=onDisk("pages",host("operation",Json::string(name)));
     for (const auto& u:list.items()) {
         if (!u.getStr("reason").empty()) continue;
         for (const auto& op:u["ops"].items()) if (op.getStr("name")==name) return u.getStr("id");
@@ -319,7 +262,7 @@ std::string studioPluginUiOp(const std::string& name) {
 }
 void registerStudioPlugins(Workspace& ws) {
     // JS operations of UI plugins: listed for MCP, answered only through the Studio agent link while the plugin runs.
-    const auto list=uiPlugins();
+    const auto list=onDisk("pages",host());
     for (const auto& u:list.items()) {
         if (!u.getStr("reason").empty()) continue;
         for (const auto& op:u["ops"].items()) {
@@ -353,24 +296,15 @@ void registerStudioPlugins(Workspace& ws) {
         }
     }
 }
-Json studioPluginWindows() { return windowsOf(installed()); }
+Json studioPluginWindows() { return windowsOf(onDisk("windows",host())); }
 
 Json studioPluginWindow(const std::string& plugin, const std::string& window) {
-    const auto root=pluginRoot();
-    if (!root.is_absolute() || !pluginId(plugin)) throw std::runtime_error("Plugin unavailable");
-    const auto dir=root/plugin;
-    if (fs::is_symlink(dir) || !fs::is_directory(dir)) throw std::runtime_error("Plugin is not installed");
-    auto asked=Json::object();
-    asked.set("at",described(dir,plugin,false));asked.set("window",Json::string(window));
-    const auto wanted=decide("window",asked);
-    const auto file=wanted.getStr("file");
-    auto bytes=read(dir/file,64<<20);
-    auto digest=pack::sha256(bytes.data(),bytes.size());
-    if (pack::toHex(digest.data(),digest.size())!=wanted.getStr("sha256"))
-        throw std::runtime_error("Damaged plugin file: "+file+". Reinstall it in Plugin Manager.");
+    auto asked=self();
+    asked.set("plugin",Json::string(plugin));asked.set("window",Json::string(window));
+    const auto wanted=onDisk("window",asked);
     auto out=Json::object();
-    out.set("html",Json::string(std::move(bytes)));
-    out.set("version",Json::string(wanted.getStr("version")));
+    out.set("html",Json::string(readAll(wanted["path"].str())));
+    out.set("version",wanted["version"]);
     return out;
 }
 
@@ -378,12 +312,11 @@ Json manageStudioPlugins(const std::string& engineDir, const std::string& action
     auto asked=Json::object();
     if (action=="progress") {
         // Read while an install runs on another worker: the manager writes this file, no Python is started.
-        const auto root=pluginRoot();
-        const auto file=root/".downloads"/"progress.json";
         std::error_code ec;
-        const auto age=fs::file_time_type::clock::now()-fs::last_write_time(file,ec);
-        if (root.is_absolute() && !ec && age<std::chrono::seconds(30)) asked.set("text",textOr(file,4096));
-        return decide("progress",asked);
+        const auto age=fs::file_time_type::clock::now()-fs::last_write_time(pluginRoot()/".downloads"/"progress.json",ec);
+        asked=self();
+        asked.set("recent",Json::fromBool(!ec && pluginRoot().is_absolute() && age<std::chrono::seconds(30)));
+        return onDisk("progress",asked);
     }
     asked.set("action",Json::string(action));asked.set("id",Json::string(id));
     asked.set("absolute",Json::fromBool(fs::path(id).is_absolute()));
@@ -401,11 +334,7 @@ Json manageStudioPlugins(const std::string& engineDir, const std::string& action
     if (!root.is_absolute()) throw std::runtime_error("Missing Studio installation directory");
     auto result=runPythonJsonTool(root.string(),tool,args);
     // Running versions: native packages stay loaded until restart; HTML panels reload on open.
-    auto now=installed();
-    now.set("windows",windowsOf(now));
-    now.set("packages",summary(packages()));
-    now.set("result",std::move(result));
-    return decide("status",now);
+    return onDisk("status",host("result",result));
 }
 
 namespace {
@@ -422,29 +351,20 @@ void setStudioPluginPageStates(const Json& plugins) {
 }
 
 Json studioPluginRuntime() {
-    auto found=installed();
-    found.set("pages",uiPlugins(found));
-    found.set("found",Json());
-    { std::lock_guard<std::mutex> lock(pageStatesMutex); found.set("page",pageStates); }
-    return decide("runtime",found);
+    Json page;
+    { std::lock_guard<std::mutex> lock(pageStatesMutex); page=pageStates; }
+    return onDisk("runtime",host("page",page));
 }
 
 Json studioPluginModule(const std::string& id) {
-    if (!pluginId(id)) throw std::runtime_error("Invalid plugin id");
-    const auto list=uiPlugins("only",id);
-    for (const auto& u:list.items()) {
-        if (u.getStr("id")!=id) continue;
-        if (!u.getStr("reason").empty()) throw std::runtime_error(u.getStr("reason"));
-        const auto dir=pluginRoot()/id;
-        const auto& files=u["files"].items();
-        auto out=Json::object();
-        out.set("version",u["version"]);
-        out.set("revision",u["revision"]);
-        out.set("script",Json::string(verifiedFile(dir,files.front(),4<<20)));
-        out.set("style",Json::string(files.size()<2 ? std::string() : verifiedFile(dir,files.back(),1<<20)));
-        return out;
-    }
-    throw std::runtime_error("Not an installed, enabled plugin with a UI module");
+    const auto made=onDisk("module",host("only",Json::string(id)));
+    const auto& files=made["files"];
+    auto out=Json::object();
+    out.set("version",made["version"]);
+    out.set("revision",made["revision"]);
+    out.set("script",Json::string(readAll(files[size_t(0)].str())));
+    out.set("style",Json::string(files.size()<2 ? std::string() : readAll(files[size_t(1)].str())));
+    return out;
 }
 
 }

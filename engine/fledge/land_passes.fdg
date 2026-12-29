@@ -1,0 +1,422 @@
+// The passes that draw the ground of a large world (engine/render/GeometryClipmapGpuRenderer.h): the shader and the pipeline of each variant, which
+// variant a draw takes, which blocks of the ground it has, and whose memory on the graphics card is free again.
+use gpu
+use gpu_draw
+use ground_cover
+use ground_rings
+
+// ---- variants
+
+enum LandShows { Light, Material, Surface, Pages, Plain, Depth } // as LandVariant::Shows
+enum LandTile { None, Centre, Base, Candidate } // a part of the picture again with more pixels, as macro::TileModelPass
+enum LandRelief { None, Grains, Heights, Rest } // as LandVariant::Relief
+
+value struct LandWear {
+	shows: LandShows
+	tile: LandTile
+	relief: LandRelief
+	seam: bool // the meshes between two grids
+	pages: bool // materials are virtual textures
+	far: bool // cells beyond the near map
+	fine: bool // fine colours of MACRO
+	lamps: bool
+	exact: bool // the points of a tile are rgba32f
+}
+
+// How a variant is made: `slots` is what the card must be able to bind.
+value struct LandTarget {
+	slots, uniforms: int
+	format: int // of the picture, PixelFormat
+	places: bool // a second picture for where each point is
+}
+
+fn number(l: LandWear) -> int {
+	let shows = match l.shows {
+		Light => 0
+		Material => 1
+		Surface => 2
+		Pages => 3
+		Plain => 4
+		Depth => 5
+	}
+	let tile = match l.tile {
+		None => 0
+		Centre => 1
+		Base => 2
+		Candidate => 3
+	}
+	let relief = match l.relief {
+		None => 0
+		Grains => 1
+		Heights => 2
+		Rest => 3
+	}
+	var n = shows+8*tile+32*relief
+	for flag in [l.seam, l.pages, l.far, l.fine, l.lamps] { n = n*2+_one(flag) }
+	return n*2+_one(l.exact&&_wide(l))
+}
+
+fn _one(b: bool) -> int = b ? 1 : 0
+
+fn _wide(l: LandWear) -> bool = l.tile==LandTile.Base||l.tile==LandTile.Candidate
+
+const RELIEF_SLOTS = 15 // kTerrainMacroReliefTextureSlots
+const PAGE_SLOTS = 13 // kTerrainControlVirtualTextureSlots
+const MAP_SLOTS = 7 // heights and the materials around
+
+fn _slots(l: LandWear) -> int {
+	if l.shows==LandShows.Plain||l.shows==LandShows.Depth { return l.seam ? 0 : 2 }
+	if l.relief==LandRelief.Heights||l.relief==LandRelief.Rest { return RELIEF_SLOTS }
+	let maps = l.pages&&l.shows!=LandShows.Pages ? PAGE_SLOTS : MAP_SLOTS
+	return maps+_one(l.far)+_one(l.lamps)
+}
+
+fn _uniforms(l: LandWear) -> int {
+	if l.shows==LandShows.Plain||l.shows==LandShows.Depth { return 1 }
+	if l.tile!=LandTile.None { return 8 }
+	if l.lamps||l.relief!=LandRelief.None { return 7 }
+	if l.fine { return 6 }
+	if l.far { return 5 }
+	return l.pages ? 4 : 3
+}
+
+// `format`: of the main picture.
+fn target(l: LandWear, format: int) -> LandTarget {
+	let to = match l.shows {
+		Depth => gpu_draw.RGBA8
+		Pages => gpu_draw.RGBA8
+		Plain => format
+		Material => gpu_draw.RGBA16F
+		Surface => gpu_draw.RGBA16F
+		Light => l.tile==LandTile.Centre||_wide(l)&&l.exact ? gpu_draw.RGBA32F : l.tile!=LandTile.None||l.relief!=LandRelief.None ? gpu_draw.RGBA16F : format
+	}
+	return LandTarget { slots: _slots(l), uniforms: _uniforms(l), format: to, places: _wide(l) }
+}
+
+fn _name(l: LandWear) -> str {
+	let relief = l.relief!=LandRelief.None
+	return match l.shows {
+		Plain => l.seam ? "GeometryClipmap transition surface" : "GeometryClipmap surface"
+		Depth => l.seam ? "GeometryClipmap transition depth" : "GeometryClipmap depth"
+		Pages => "GeometryClipmap VT feedback"
+		Material => relief ? "GeometryClipmap MACRO material receiver" : "GeometryClipmap material receiver"
+		Surface => relief ? "GeometryClipmap MACRO surface receiver" : "GeometryClipmap surface receiver"
+		Light => _light_name(l)
+	}
+}
+
+fn _light_name(l: LandWear) -> str {
+	if l.relief==LandRelief.Rest { return "Clipmap MACRO displaced residual" }
+	if l.relief==LandRelief.Heights { return "Clipmap MACRO canonical relief" }
+	if l.relief==LandRelief.Grains { return "Clipmap MACRO canonical grain" }
+	if l.tile!=LandTile.None { return "Clipmap MACRO occluder replay" }
+	if l.lamps { return "GeometryClipmap local lights" }
+	if l.pages { return "GeometryClipmap VT PBR" }
+	return l.seam ? "GeometryClipmap PBR seam" : "GeometryClipmap PBR surface"
+}
+
+value struct LandMade {
+	shader, pipeline: int // 0: it failed
+}
+
+fn make(g: gpu.Gpu, l: LandWear, format: int, vertex, fragment, metal: str) -> LandMade {
+	let to = target(l, format)
+	var s = gpu_draw.shader_desc(vertex, fragment, metal, _name(l), to.slots, to.uniforms)
+	s.linear = l.shows!=LandShows.Depth&&l.shows!=LandShows.Pages&&to.format!=gpu_draw.RGBA8&&to.format!=gpu_draw.RGBA8_SRGB
+	let shader = gpu_draw.create_shader(g, s)
+	if shader==0 { return LandMade { shader: 0, pipeline: 0 } }
+	let grid = [gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT2, at: 0 }]
+	let seam = [gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT4, at: 0 }, gpu_draw.Attribute { location: 1, format: gpu_draw.FLOAT2, at: 16 }]
+	var p = gpu_draw.pipeline_desc(shader, l.seam ? seam : grid, l.seam ? 24 : 8, _name(l))
+	p.indices = gpu_draw.UINT32
+	p.cull = gpu_draw.CULL_NONE
+	p.colors = to.places ? [to.format, gpu_draw.RGBA32F] : [to.format]
+	p.color_write = l.shows!=LandShows.Depth
+	p.depth_only = l.shows==LandShows.Depth
+	return LandMade { shader, pipeline: gpu_draw.create_pipeline(g, p) }
+}
+
+// ---- which variant a draw takes
+
+enum LandPass { Colour, Depth, Pages, Material, Surface, Spot, Mirror, Still, Lamps, Receiver } // as GeometryClipmapGpuPass
+
+// What a draw is asked for and what there is for it.
+value struct LandAsk {
+	pass: LandPass
+	format: int // of the main picture
+	native: bool // Metal or Vulkan
+	masked: bool // only some blocks
+	recorded: bool // each draw is told to somebody
+	sun, lamps, wishes: bool // whether these are given: light of the sun, of lamps, which pages are asked for
+	material: bool
+	steady: bool // the material has the same way to its textures in all passes
+	paged, only_paged, direct: bool // it has virtual textures; must have them; must not
+	far, fine: bool
+	moved: bool // heights are moved by the material
+	grains: bool // MACRO is given
+	heights, rest, exact: bool // of MACRO: heights, only what the mesh left out, points in rgba32f
+}
+
+fn _captures(p: LandPass) -> bool = p==LandPass.Material||p==LandPass.Surface
+
+// Passes that must have exactly what they ask for, or nothing is drawn.
+fn strict(p: LandPass) -> bool = p!=LandPass.Colour&&p!=LandPass.Depth&&p!=LandPass.Pages
+
+// MACRO in a strict pass: that too must be exact.
+fn strict_grains(a: LandAsk) -> bool = a.masked&&a.grains&&(_captures(a.pass)||a.pass==LandPass.Receiver)
+
+fn lit(a: LandAsk) -> bool = a.material&&a.pass!=LandPass.Pages
+
+fn may(a: LandAsk) -> bool {
+	let half = a.format==gpu_draw.RGBA16F
+	let mirror = half||a.format==gpu_draw.RGBA8
+	let p = a.pass
+	if strict(p)&&p!=LandPass.Spot&&(!a.steady||a.recorded||a.grains&&!strict_grains(a)) { return false }
+	if strict_grains(a)&&(a.moved||a.rest||a.paged||a.far||!a.direct||a.exact) { return false }
+	if (p==LandPass.Receiver||p==LandPass.Still)&&!half { return false }
+	if (p==LandPass.Lamps||p==LandPass.Mirror)&&!mirror { return false }
+	if (p==LandPass.Lamps)!=a.lamps||(p==LandPass.Pages)!=a.wishes { return false }
+	if p==LandPass.Still&&a.paged { return false }
+	if p==LandPass.Spot&&(a.material||a.recorded||a.grains||a.sun) { return false }
+	if strict(p)&&!_captures(p)&&!a.native { return false }
+	if p==LandPass.Pages&&!a.material { return false }
+	return !lit(a)||a.sun&&p!=LandPass.Depth
+}
+
+// `pages`: the virtual textures are there; `grains`: MACRO is drawn.
+fn look(a: LandAsk, pages, grains, seam: bool) -> LandWear {
+	let shows = match a.pass {
+		Depth => LandShows.Depth
+		Spot => LandShows.Depth
+		Pages => LandShows.Pages
+		Material => LandShows.Material
+		Surface => LandShows.Surface
+		_ => a.material ? LandShows.Light : LandShows.Plain
+	}
+	let plain = shows==LandShows.Plain||shows==LandShows.Depth
+	let relief = !grains ? LandRelief.None : a.rest ? LandRelief.Rest : a.heights ? LandRelief.Heights : LandRelief.Grains
+	return LandWear { shows, tile: LandTile.None, relief, seam, pages: !plain&&(pages||shows==LandShows.Pages), far: !plain&&a.far, fine: !plain&&shows!=LandShows.Pages&&a.fine, lamps: a.pass==LandPass.Lamps, exact: false }
+}
+
+// ---- memory of the card
+
+// Something of the card that is used again once nobody holds it and the card is done with it.
+value struct LandRoom {
+	fence: long // of its last use
+	worth: int // the higher the sooner it is taken; -1 when it is held
+}
+
+fn free_room(rooms: [LandRoom], done: long) -> int {
+	var best = -1
+	for i in 0..len(rooms) {
+		let r = rooms[i]
+		if r.worth>=0&&r.fence<=done&&(best<0||r.worth>rooms[best].worth) { best = i }
+	}
+	return best
+}
+
+// ---- what is drawn
+
+// Of a mask; `span` is the side of a tile and `most` the widest change between two grids.
+value struct LandMask {
+	span: long
+	cells: f32 // width of the change between two grids
+	tiles, seams, points: int // how many: tiles that are not drawn, indices and vertices of the meshes between
+	version: bool
+}
+
+fn good_mask(m: LandMask, q: int, rings: [ground_rings.Ring], starts: [int], draws: [ground_rings.BlockDraw]) -> bool {
+	if len(draws)==0&&m.seams==0||m.tiles==0||!m.version||m.span<=0||m.span>409600 { return false }
+	if !(m.cells>=0.0&&m.cells<=f32(q-1))||(m.seams==0)!=(m.points==0)||m.seams>0&&m.cells!=0.0 { return false }
+	for i in 0..len(draws) {
+		let d = draws[i]
+		if d.level<0||d.level>=len(rings)||d.low>d.high||long(d.low)<-ground_cover.HIGHEST||long(d.high)>ground_cover.HIGHEST { return false }
+		let shape = int(rings[d.level].shape)
+		if d.block<0||d.block>=starts[2*shape+3]-starts[2*shape+1] { return false }
+		if i==0 { continue }
+		let before = draws[i-1]
+		if before.level>d.level||before.level==d.level&&before.block>=d.block { return false }
+	}
+	return true
+}
+
+fn _whole(v, most: f32) -> bool = abs(v)<=most&&trunc(v)==v
+
+fn good_seams(points: [ground_cover.SeamVertex], order: [int]) -> bool {
+	if len(order)==0||len(order)%3!=0||len(order)/3>262144||len(points)==0||len(points)>len(order) { return false }
+	let most = ground_rings.LIMIT
+	for p in points {
+		if !(_whole(p.x_high, 15259.0)&&_whole(p.z_high, 15259.0)&&_whole(p.x_low, 65535.0)&&_whole(p.z_low, 65535.0)&&abs(p.height)<=10000.0&&p.spare-p.spare==0.0) { return false }
+		let x = long(p.x_high)*65536+long(p.x_low)
+		let z = long(p.z_high)*65536+long(p.z_low)
+		if x<-most||x>most||z<-most||z>most { return false }
+	}
+	for i in order {
+		if i<0||i>=len(points) { return false }
+	}
+	return true
+}
+
+// Neighbouring blocks that go in one draw.
+value struct LandRun {
+	level: int
+	first, count: int // indices
+}
+
+value struct LandSight {
+	room, low, high: int // heights are taken `room` further, cm, and at least from `low` to `high`
+	x, y, z: long // the point from which the shaders count
+	half: bool // depth goes from 0 to 1
+}
+
+value struct LandRuns {
+	runs, left_out: int // how many there are, and blocks that are not seen
+}
+
+// Blocks at both ends of a run that cannot be seen are left out; those inside stay, so that there are no more draws.
+fn runs(rings: [ground_rings.Ring], parts: [ground_rings.GroundBlock], starts: [int], draws: [ground_rings.BlockDraw], view: [f32], s: LandSight, out: [LandRun]) -> LandRuns {
+	var made = 0
+	var left_out = 0
+	var from = 0
+	while from<len(draws) {
+		let level = draws[from].level
+		var end = from+1
+		while end<len(draws)&&draws[end].level==level&&draws[end].block==draws[end-1].block+1 { end += 1 }
+		let at = starts[2*int(rings[level].shape)+1]
+		let seen = ground_rings.seen_from(rings[level], parts, at, draws, from, end, s.room, s.low, s.high, view, s.x, s.y, s.z, s.half)
+		if seen.x==end {
+			left_out += end-from
+		} else {
+			left_out += seen.x-from+end-1-seen.y
+			let a = parts[at+draws[seen.x].block]
+			let b = parts[at+draws[seen.y].block]
+			out[made] = LandRun { level, first: a.first, count: b.first+b.count-a.first }
+			made += 1
+		}
+		from = end
+	}
+	return LandRuns { runs: made, left_out }
+}
+
+// ---- whether a camera sees the same ground as before
+
+fn _word(v: f32) -> int = unchecked(int(gpu.bits(v)))
+
+// Everything that says how the ground looks, as numbers: never a digest, as two grounds could have the same. Returns the words written,
+// or 0 if there are more than `out` has.
+fn words(at: [long], look: [f32], shadow: bool, tiles: [int], draws: [ground_rings.BlockDraw], points: [ground_cover.SeamVertex], order: [int], out: [int]) -> int {
+	let size = long(1+2*len(at)+len(look)+5)+len(tiles)+4*long(len(draws))+6*long(len(points))+len(order)
+	if size>len(out) { return 0 }
+	out[0] = 1
+	var n = 1
+	for v in at {
+		out[n] = unchecked(int(v))
+		out[n+1] = unchecked(int(v>>32))
+		n += 2
+	}
+	for v in look {
+		out[n] = _word(v)
+		n += 1
+	}
+	for v in [_one(shadow), len(tiles)/2, len(draws), len(points), len(order)] {
+		out[n] = v
+		n += 1
+	}
+	for v in tiles {
+		out[n] = v
+		n += 1
+	}
+	for d in draws {
+		out[n] = d.level
+		out[n+1] = d.block
+		out[n+2] = d.low
+		out[n+3] = d.high
+		n += 4
+	}
+	for p in points {
+		out[n] = _word(p.x_high)
+		out[n+1] = _word(p.z_high)
+		out[n+2] = _word(p.x_low)
+		out[n+3] = _word(p.z_low)
+		out[n+4] = _word(p.height)
+		out[n+5] = _word(p.spare)
+		n += 6
+	}
+	for v in order {
+		out[n] = v
+		n += 1
+	}
+	return n
+}
+
+fn _light() -> LandWear = LandWear { shows: LandShows.Light, tile: LandTile.None, relief: LandRelief.None, seam: false, pages: false, far: false, fine: false, lamps: false, exact: false }
+
+fn _is(t: LandTarget, slots, uniforms, format: int, places: bool) -> bool = t.slots==slots&&t.uniforms==uniforms&&t.format==format&&t.places==places
+
+fn _said(words: [int]) -> str = join(map(words, n => str(n)), " ")
+
+test "what a variant needs of the card" {
+	var l = _light()
+	assert _is(target(l, gpu_draw.RGBA8), 7, 3, gpu_draw.RGBA8, false)
+	l.far = true
+	l.pages = true
+	assert _is(target(l, gpu_draw.RGBA16F), 14, 5, gpu_draw.RGBA16F, false)
+	l.shows = LandShows.Pages
+	assert _is(target(l, gpu_draw.RGBA16F), 8, 5, gpu_draw.RGBA8, false)
+	l = _light()
+	l.relief = LandRelief.Heights
+	l.tile = LandTile.Base
+	l.exact = true
+	assert _is(target(l, gpu_draw.RGBA16F), 15, 8, gpu_draw.RGBA32F, true)
+}
+
+test "every variant has a number of its own" {
+	let seen: [int] = []
+	for shows in [LandShows.Light, LandShows.Material, LandShows.Pages, LandShows.Depth] {
+		for tile in [LandTile.None, LandTile.Centre, LandTile.Candidate] {
+			for k in 0..32 {
+				let l = LandWear { shows, tile, relief: k&1==0 ? LandRelief.None : LandRelief.Rest, seam: k&2!=0, pages: k&4!=0, far: k&8!=0, fine: k&16!=0, lamps: false, exact: false }
+				assert !contains(seen, number(l))
+				push(seen, number(l))
+			}
+		}
+	}
+	var l = _light()
+	l.exact = true
+	assert number(l)==number(_light())
+}
+
+test "a draw gets all that it needs or nothing" {
+	var a = LandAsk { pass: LandPass.Colour, format: gpu_draw.RGBA16F, native: true, masked: false, recorded: false, sun: true, lamps: false, wishes: false, material: true, steady: true, paged: false, only_paged: false, direct: true, far: false, fine: true, moved: false, grains: true, heights: true, rest: false, exact: false }
+	assert may(a)
+	assert look(a, false, true, true).relief==LandRelief.Heights
+	a.pass = LandPass.Receiver
+	assert !may(a)
+	a.masked = true
+	assert may(a)
+	a.far = true
+	assert !may(a)
+	a.grains = false
+	assert may(a)
+	a.pass = LandPass.Spot
+	assert !may(a)
+	a.material = false
+	a.sun = false
+	assert may(a)
+	assert look(a, false, false, false).shows==LandShows.Depth
+}
+
+test "memory that is free" {
+	let rooms = [LandRoom { fence: 9, worth: 3 }, LandRoom { fence: 2, worth: 1 }, LandRoom { fence: 1, worth: 2 }, LandRoom { fence: 0, worth: -1 }]
+	assert free_room(rooms, 5)==2
+	assert free_room(rooms, 9)==0
+	assert free_room(rooms, 0)==-1
+}
+
+test "words of a ground" {
+	let out = array(30, 0)
+	assert words([-1], [1.0], true, [3, 4], [ground_rings.BlockDraw { level: 1, block: 2, low: 3, high: 4 }], [], [7], out)==16
+	assert _said(out[0..5])=="1 -1 -1 1065353216 1"
+	assert _said(out[9..16])=="3 4 1 2 3 4 7"
+	assert words([-1], [1.0], true, [3, 4], [], [], array(40, 0), out)==0
+}
