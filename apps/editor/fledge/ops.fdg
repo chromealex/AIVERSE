@@ -7,8 +7,9 @@
 //   plugins      ask the manager of Studio plugins: [action, name]
 //   call         run another operation: [name, parameters]
 //   save         a part of game.json, or a list of parts with a list of values, then `result`; with "doc" as "rules" of rules.json, where
-//                "checked" says that the game has to load with it
-//   write        a text file of the project, then `result`
+//                "checked" says that the game has to load with it and "reload" only that it is loaded again
+//   write        a text file of the project, then `result`; "new": there must be none, and with `save` both are done or none. "saved" is
+//                then the note for what `save` changed
 //   publish      [path, text] of texts of the project, then the file "remove" if there is one is deleted, then `result`; see `publish`;
 //                "still" is the "revision" that the first file has to have then, 0 for none
 //   read         `result` with the text of a file of the project as "text"
@@ -132,6 +133,17 @@ fn hand_over(to: str, what: str, with: data.Node) -> data.Node {
 	push(list.items, data.text_of(what))
 	push(list.items, with)
 	return _step(to, list)
+}
+
+// What to ask as "operation" for a change of game.json that says whether it was done.
+fn setting(path: str, value: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "path", data.text_of(path))
+	data.put(with, "value", value)
+	let out = data.new_list()
+	push(out.items, data.text_of("set_manifest"))
+	push(out.items, with)
+	return out
 }
 
 // Puts `value` under `key` of game.json, or takes it out for null: one step of the history with the name `what`.

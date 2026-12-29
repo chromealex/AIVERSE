@@ -7,19 +7,15 @@
 //   chase        - behind and above a heading (chaseCamera);
 //   first person - eyes with mouse look (CameraLook).
 // Every block may name a preset (CameraPresets.h): {"preset": "follow-speed", "distance": 24}.
-// Presentation only: nothing here reads or writes the simulation. This header holds the settings and reads them; the calculations are in
-// engine/fledge/camera_ground.fdg and camera_rig.fdg.
+// Presentation only: nothing here reads or writes the simulation. This header holds the settings; they are read in engine/fledge/
+// camera_blocks.fdg, and the calculations are in camera_ground.fdg and camera_rig.fdg.
 //
 //   "camera": {"projection": "ortho", "pitch": 90, "yaw": 0, "fov": 43,
 //              "zoom": 18, "zoomMin": 8, "zoomMax": 40, "pixelsPerCell": 32, "rotate": false}
 // pitch/yaw/fov in degrees. Zoom values: visible map cells (vertically) for "ortho", camera distance for
 // "perspective". "pixelsPerCell" (ortho) sets the start zoom so one cell is that many framebuffer pixels.
 #pragma once
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
-#include <string>
-#include <vector>
 #include "../data/Json.h"
 #include "engine/data/CameraPresets.h"
 #include "Math3D.h"
@@ -30,28 +26,13 @@ constexpr float kCameraDeg = 3.14159265358979f / 180.0f;
 
 // ---- overhead (game.json "camera")
 struct CameraOverhead {
-    bool present = false, ortho = false, rotate = true;
     float pitch = 0.95f, yaw = 0, fovY = 0.75f;      // radians
     float zoom = -1, zoomMin = -1, zoomMax = -1;    // in the units above, -1 = keep
     float pixelsPerCell = 0, designAspect = 0;
+    bool present = false, ortho = false, rotate = true;
 };
 
-inline CameraOverhead overheadCameraFrom(const Json& manifest) {
-    CameraOverhead c;
-    const Json j = resolveCameraPreset(manifest["camera"]);
-    if (!j.isObject()) return c;
-    auto num = [&](const char* k, float def) { return j[k].isNumber() ? float(j[k].fx().toDouble()) : def; };
-    c.present = true;
-    c.ortho = j.getStr("projection", "perspective") == "ortho";
-    c.pitch = std::clamp(num("pitch", 54.4f), 5.0f, 90.0f) * kCameraDeg;
-    c.yaw = num("yaw", 0) * kCameraDeg;
-    c.fovY = std::clamp(num("fov", 43.0f), 5.0f, 120.0f) * kCameraDeg;
-    c.zoom = num("zoom", -1); c.zoomMin = num("zoomMin", -1); c.zoomMax = num("zoomMax", -1);
-    c.pixelsPerCell = num("pixelsPerCell", 0);
-    c.designAspect = std::max(0.f, num("designAspect", 0));
-    c.rotate = j.getBool("rotate", !c.ortho);
-    return c;
-}
+CameraOverhead overheadCameraFrom(const Json& manifest);
 
 // Converts a zoom value of the block into Camera::distance.
 float overheadDistanceFor(const CameraOverhead& c, float zoom);
@@ -88,32 +69,7 @@ struct CameraFollowSettings {
 
 // Reads the keys of one follow block onto c (absent keys keep their value; "preset" first). finishCameraFollow
 // clamps the result.
-inline void readCameraFollow(const Json& block, CameraFollowSettings& cam) {
-    const Json cj = resolveCameraPreset(block);
-    if (!cj.isObject()) return;
-    auto num = [&](const char* k, float& v) { v = float(cj[k].toDouble(v)); };
-    num("pitch", cam.pitch); num("yaw", cam.yaw); num("distance", cam.distance);
-    num("minDistance", cam.minDistance); num("maxDistance", cam.maxDistance);
-    num("smoothing", cam.smoothing); num("lookAhead", cam.lookAhead); num("aimLookAhead", cam.aimLookAhead);
-    num("lookAheadSmoothing", cam.lookAheadSmoothing); num("margin", cam.margin);
-    num("velocityLookAhead", cam.velocityLookAhead); num("maxLookAhead", cam.maxLookAhead);
-    num("fov", cam.fov);
-    if (const Json& sz = cj["speedZoom"]; sz.isObject()) {
-        cam.speedFrom = std::max(0.0f, float(sz["from"].toDouble(0)));
-        cam.speedTo = float(sz["to"].toDouble(0));
-        cam.speedDistance = float(sz["distance"].toDouble(cam.distance));
-        cam.speedSmoothing = std::max(0.0f, float(sz["smoothing"].toDouble(cam.speedSmoothing)));
-    }
-    cam.lockOffsetIfNoInput = cj.getBool("lockOffsetIfNoInput", cam.lockOffsetIfNoInput);
-    cam.bounds = cj.getBool("bounds", cam.bounds);
-    cam.fogFollow = cj.getBool("fogFollow", cam.fogFollow);
-    if (cj.has("projection")) {
-        const std::string pr = cj.getStr("projection");
-        cam.projection = pr == "ortho" ? CameraFollowSettings::Projection::Ortho
-                       : pr == "perspective" ? CameraFollowSettings::Projection::Perspective
-                                             : CameraFollowSettings::Projection::Keep;
-    }
-}
+void readCameraFollow(const Json& block, CameraFollowSettings& cam);
 
 void finishCameraFollow(CameraFollowSettings& cam);
 
@@ -160,20 +116,7 @@ struct CameraChaseSettings {
     float distance = 11, height = 1.4f, pitch = 0.26f, lead = 2.5f;   // pitch radians; lead: target ahead of pos
     float fovY = 1.05f, zNear = 0.1f, zFar = 1500;
 };
-inline CameraChaseSettings cameraChaseFrom(const Json& block) {
-    CameraChaseSettings s;
-    const Json j = resolveCameraPreset(block);
-    if (!j.isObject()) return s;
-    auto num = [&](const char* k, float v) { return float(j[k].toDouble(v)); };
-    s.distance = std::max(0.1f, num("distance", s.distance));
-    s.height = num("height", s.height);
-    s.pitch = std::clamp(num("pitch", s.pitch / kCameraDeg), -80.0f, 89.0f) * kCameraDeg;
-    s.lead = num("lead", s.lead);
-    s.fovY = std::clamp(num("fov", s.fovY / kCameraDeg), 5.0f, 120.0f) * kCameraDeg;
-    s.zNear = std::max(0.001f, num("near", s.zNear));
-    s.zFar = std::max(s.zNear * 2, num("far", s.zFar));
-    return s;
-}
+CameraChaseSettings cameraChaseFrom(const Json& block);
 Camera chaseCamera(float3 pos, float yawTurns, const CameraChaseSettings& s = {});
 // Shortest-arc interpolation of a heading in turns (between two snapshots).
 float lerpTurns(float a, float b, float t);
@@ -186,20 +129,7 @@ struct CameraLookSettings {
     float fovY = 1.22f, zNear = 0.03f, zFar = 1000;
     bool invertY = false;
 };
-inline CameraLookSettings cameraLookFrom(const Json& block) {
-    CameraLookSettings s;
-    const Json j = resolveCameraPreset(block);
-    if (!j.isObject()) return s;
-    auto num = [&](const char* k, float v) { return float(j[k].toDouble(v)); };
-    s.sensitivity = std::max(0.0f, num("sensitivity", s.sensitivity));
-    s.aimSensitivity = std::max(0.0f, num("aimSensitivity", s.aimSensitivity));
-    s.pitchLimit = std::clamp(num("pitchLimit", s.pitchLimit * 360), 1.0f, 89.9f) / 360;
-    s.fovY = std::clamp(num("fov", s.fovY / kCameraDeg), 5.0f, 120.0f) * kCameraDeg;
-    s.zNear = std::max(0.001f, num("near", s.zNear));
-    s.zFar = std::max(s.zNear * 2, num("far", s.zFar));
-    s.invertY = j.getBool("invertY", s.invertY);
-    return s;
-}
+CameraLookSettings cameraLookFrom(const Json& block);
 struct CameraLook {
     float yaw = 0, pitch = 0;        // turns
     CameraLookSettings settings{};
