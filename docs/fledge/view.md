@@ -15,6 +15,9 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Particles: births, forms, bursts, rates | `fx_spawn.fdg` | `FxEmit.cpp` |
 | Particles: steps, noise, forces, collisions, triggers, trails | `fx_step.fdg`, `fx_world.fdg` | the steps in `ParticleSystem.cpp`, `FxNoise.h`, `SpectraStaticSphereCollision.h` |
 | Particles: drawing (corners of pictures, trails, ribbons, meshes; order; lights) | `fx_draw.fdg` | the calculations in `FxRender.cpp` |
+| 2D skeletons: reading JSON and atlases | `spine_rig.fdg` | `SpineData.cpp`, `SpineData.h` |
+| 2D skeletons: pose, constraints, paths, clipping, triangles | `spine_pose.fdg` | the calculations in `SpineSkeleton.cpp` |
+| 2D skeletons: animations, mixes, queues, events | `spine_play.fdg` | `AnimationState` in `SpineSkeleton.cpp` |
 | Particles: programs of an effect | `particle_program.fdg` | the evaluation in `SpectraParticleProgram.h` |
 
 What is left of these headers passes the data on. `EffectFile.cpp` takes an effect over in the binary form of the module `reflect`, so the order of
@@ -119,3 +122,26 @@ about 0.1 us for each: the call itself.
 
 A trail is one record that is sorted, not one for each of its pieces, and what an emitter says about looks is kept in locals until the
 emitter changes: reading rows of an array for each particle costs more than the arithmetic.
+
+### 2D skeletons
+
+12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and
+by Fledge: all numbers were equal in every bit. After that a curve finds its place by Newton steps, not by 20 halvings, so results of
+steep curves differ a little: of 1061 random skeletons 947 stay within 0.01 of the old numbers in everything (47 of these are refused by both), the rest has very steep curves, where both
+are equally far from the true value (the time is found to 0.00001). A triangle that a polygon cuts is no longer three new arrays.
+
+`SpineSkeleton.h` keeps the names. A skeleton is one set of rows for all who show it (`SkeletonData`), a pose is another (`Skeleton`), and each call
+gives both in place. Read animations and attachments through it; the lists of keys are no longer public.
+
+Nanoseconds for one step with drawing, the best of 9 runs on a machine without other work, with the calls of
+[Fledge PR 89](https://github.com/chromealex/fledge/pull/89):
+
+| Skeleton | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| 37 bones, a clipping polygon | 12146 | 7137 | 0.59 |
+| 60 bones | 4398 | 3470 | 0.79 |
+| 26 bones, all constraints | 5590 | 5691 | 1.02 |
+| random, 10 bones, a path | 1098 | 1258 | 1.15 |
+| `mini` of the tests, 4 bones | 640 | 749 | 1.17 |
+
+The smallest are 0.1 to 0.2 us slower: a call hands over 26 arrays.

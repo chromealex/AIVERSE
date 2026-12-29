@@ -1,0 +1,372 @@
+// Animations of a 2D skeleton (spine_rig.fdg): tracks one over another, each with the animation it plays, the one it comes from and those that
+// follow, and the values of an animation at a time.
+//
+// Only for pictures. GPU-TWIN: exempt: some hundred keys for a skeleton. SIMD: exempt: for the same reason.
+use math
+use spine_rig as rig
+use spine_pose as pose
+
+const NOTHING = -2
+const EMPTY = -1 // fades out what was there
+
+value struct SpineTrack {
+	motion: int // NOTHING, EMPTY or which animation
+	loops, started, completed: int
+	from, from_loops: int // from: -1 when it no longer mixes
+	fading: int
+	time: f32
+	last: f32 // below 0 before the first step
+	from_time, mixed, mix_long: f32
+}
+
+// Plays in `track` after what is there; the first of a track comes first. track: -1 when it plays already.
+value struct SpineNext {
+	track, motion, loops: int
+	delay: f32
+}
+
+value struct SpineMix {
+	from, to: int
+	seconds: f32
+}
+
+const STARTED = 0
+const COMPLETED = 1
+const ENDED = 2
+const MARKED = 3
+
+value struct SpineEvent { kind, track, motion, key: int } // key: of MARKED
+
+struct Play {
+	motions: [rig.RigMotion]
+	keys: [rig.RigKey]
+	tracks: [SpineTrack]
+	nexts: [SpineNext]
+	mixes: [SpineMix]
+	mix: f32 // seconds for all that are not in `mixes`
+	events: [SpineEvent]
+}
+
+fn _free() -> SpineTrack = SpineTrack { motion: NOTHING, loops: 0, started: 0, completed: 0, from: -1, from_loops: 0, fading: 0, time: 0.0, last: -1.0, from_time: 0.0, mixed: 0.0, mix_long: 0.0 }
+
+fn _tell(p: Play, kind, track, motion, key: int) = push(p.events, SpineEvent { kind, track, motion, key })
+
+fn _mix(p: Play, from, to: int) -> f32 {
+	for m in p.mixes {
+		if m.from==from&&m.to==to { return m.seconds }
+	}
+	return p.mix
+}
+
+fn _start(p: Play, track, motion, loops: int) {
+	var t = p.tracks[track]
+	if t.motion>=0 {
+		if t.from>=0 { _tell(p, ENDED, track, t.from, -1) }
+		t.from = t.motion
+		t.from_loops = t.loops
+		t.from_time = t.time
+		t.mixed = 0.0
+		if motion>=0 { t.mix_long = _mix(p, t.motion, motion) }
+	} else {
+		t.from = -1
+		t.mix_long = 0.0
+	}
+	t.fading = int(motion<0)
+	t.motion = motion
+	t.loops = loops
+	t.time = 0.0
+	t.last = -1.0
+	t.started = 0
+	t.completed = 0
+	p.tracks[track] = t
+}
+
+fn _forget_nexts(p: Play, track: int) {
+	for i in 0..len(p.nexts) {
+		if p.nexts[i].track==track { p.nexts[i].track = -1 }
+	}
+}
+
+fn set(p: Play, track, motion, loops: int) {
+	_forget_nexts(p, track)
+	_start(p, track, motion, loops)
+}
+
+// In a track where nothing plays; else the animation has to wait in `nexts`: with a delay of 0 or less until the one before ends, less the time
+// of the mix, else that many seconds after that started.
+fn add(p: Play, track, motion, loops: int) = _start(p, track, motion, loops)
+
+fn fade_out(p: Play, track: int, seconds: f32) {
+	_forget_nexts(p, track)
+	if p.tracks[track].motion<0 { return }
+	_start(p, track, EMPTY, 0)
+	p.tracks[track].mix_long = seconds
+}
+
+fn clear(p: Play, track: int) {
+	_forget_nexts(p, track)
+	p.tracks[track] = _free()
+}
+
+fn _next_of(p: Play, track: int) -> int {
+	for i in 0..len(p.nexts) {
+		if p.nexts[i].track==track { return i }
+	}
+	return -1
+}
+
+fn finished(p: Play, track: int) -> bool {
+	let t = p.tracks[track]
+	return t.motion<0||t.loops==0&&t.time>=p.motions[t.motion].duration&&_next_of(p, track)<0
+}
+
+fn _marks(p: Play, track, motion: int, after, until, base: f32) {
+	let m = p.motions[motion]
+	for k in m.keys..m.keys+m.key_count {
+		let t = base+p.keys[k].time
+		if t>after&&t<=until { _tell(p, MARKED, track, motion, k) }
+	}
+}
+
+fn _passed(p: Play, track, motion: int, loops: bool, from, to: f32) {
+	let long = p.motions[motion].duration
+	if !loops||long<=0.0 {
+		_marks(p, track, motion, from, min(to, long), 0.0)
+		return
+	}
+	let first = int(math.floor(max(from, f32(0.0))/long))
+	let last = int(math.floor(to/long))
+	for c in max(first, last-3)..last+1 { _marks(p, track, motion, from, to, f32(c)*long) }
+	if last>first&&from>=0.0 { _tell(p, COMPLETED, track, motion, -1) }
+}
+
+// Goes on by `dt` seconds; what happened is in `events`.
+fn update(p: Play, dt: f32) {
+	for i in 0..len(p.tracks) {
+		if p.tracks[i].from>=0 {
+			p.tracks[i].from_time += dt
+			p.tracks[i].mixed += dt
+			if p.tracks[i].mixed>=p.tracks[i].mix_long {
+				_tell(p, ENDED, i, p.tracks[i].from, -1)
+				p.tracks[i].from = -1
+				if p.tracks[i].fading!=0 {
+					p.tracks[i].motion = NOTHING
+					p.tracks[i].fading = 0
+				}
+			}
+		}
+		let motion = p.tracks[i].motion
+		if motion<0 { continue }
+		let long = p.motions[motion].duration
+		let loops = p.tracks[i].loops!=0
+		if p.tracks[i].started==0 {
+			p.tracks[i].started = 1
+			_tell(p, STARTED, i, motion, -1)
+		}
+		let before = p.tracks[i].time
+		let now = before+dt
+		p.tracks[i].time = now
+		_passed(p, i, motion, loops, p.tracks[i].last<0.0 ? -1.0 : before, now)
+		p.tracks[i].last = now
+		if !loops&&p.tracks[i].completed==0&&now>=long {
+			p.tracks[i].completed = 1
+			_tell(p, COMPLETED, i, motion, -1)
+		}
+		let next = _next_of(p, i)
+		if next<0 { continue }
+		let n = p.nexts[next]
+		let mix = _mix(p, motion, n.motion)
+		var at = n.delay>0.0 ? n.delay : max(f32(0.0), long+n.delay-mix)
+		if loops&&n.delay<=0.0&&long>0.0 { at = math.ceil(max(now-0.000001, f32(0.0))/long)*long+n.delay-mix }
+		if now>=at {
+			p.nexts[next].track = -1
+			_start(p, i, n.motion, n.loops)
+			p.tracks[i].time = max(f32(0.0), now-at)
+		}
+	}
+}
+
+// ---- values at a time
+
+// The last of `count` keys from `at` on that is not after `t`, -1: none.
+fn _key(n: [f32], at, count: int, t: f32) -> int {
+	var low = 0
+	var high = count
+	while low<high {
+		let middle = (low+high)/2
+		if n[at+middle]<=t { low = middle+1 } else { high = middle }
+	}
+	return low-1
+}
+
+// Channel `c` of a track. from, to: where the values of the two keys stand, to is -1 if only the first counts; curve: where the control points
+// stand, or below 0 for a straight way from t1 to t2. No struct for all that: C passes one of this size through memory.
+fn _value(n: [f32], from, to, curve: int, t, t1, t2: f32, c: int) -> f32 {
+	let x = n[from+c]
+	if to<0 { return x }
+	let y = n[to+c]
+	return curve<0 ? x+(y-x)*(t-t1)/(t2-t1) : _curved(n, curve+4*c, x, y, t, t1, t2)
+}
+
+// The value at the time t on a cubic curve from t1 to t2. Newton's steps find its parameter, halves of the way where they would leave it.
+fn _curved(n: [f32], at: int, from, to, t, t1, t2: f32) -> f32 {
+	let long = t2-t1
+	let c = 3.0*(n[at]-t1)
+	let b = 3.0*(n[at+2]-n[at])-c
+	let a = long-c-b
+	let want = t-t1
+	var low: f32 = 0.0
+	var high: f32 = 1.0
+	var s = want/long
+	for _ in 0..24 {
+		let off = ((a*s+b)*s+c)*s-want
+		if abs(off)<0.00001 { break }
+		if off<0.0 { low = s } else { high = s }
+		let slope = (3.0*a*s+2.0*b)*s+c
+		let next = s-off/slope
+		s = next>low&&next<high ? next : (low+high)*0.5
+	}
+	let u = 1.0-s
+	return u*u*u*from+3.0*u*u*s*n[at+1]+3.0*u*s*s*n[at+3]+s*s*s*to
+}
+
+fn _toward(x, to, share: f32) -> f32 = x+(to-x)*share
+
+fn _bone(kind: int, start: rig.RigBone, bones: [pose.SpineBone], b: int, v, w, share: f32) {
+	match kind {
+		rig.ROTATE => bones[b].rotation += pose.turned(start.rotation+v-bones[b].rotation)*share
+		rig.PLACE => {
+			bones[b].x = _toward(bones[b].x, start.x+v, share)
+			bones[b].y = _toward(bones[b].y, start.y+w, share)
+		}
+		rig.PLACE_X => bones[b].x = _toward(bones[b].x, start.x+v, share)
+		rig.PLACE_Y => bones[b].y = _toward(bones[b].y, start.y+v, share)
+		rig.SCALE => {
+			bones[b].scale_x = _toward(bones[b].scale_x, start.scale_x*v, share)
+			bones[b].scale_y = _toward(bones[b].scale_y, start.scale_y*w, share)
+		}
+		rig.SCALE_X => bones[b].scale_x = _toward(bones[b].scale_x, start.scale_x*v, share)
+		rig.SCALE_Y => bones[b].scale_y = _toward(bones[b].scale_y, start.scale_y*v, share)
+		rig.SHEAR => {
+			bones[b].shear_x = _toward(bones[b].shear_x, start.shear_x+v, share)
+			bones[b].shear_y = _toward(bones[b].shear_y, start.shear_y+w, share)
+		}
+		rig.SHEAR_X => bones[b].shear_x = _toward(bones[b].shear_x, start.shear_x+v, share)
+		_ => bones[b].shear_y = _toward(bones[b].shear_y, start.shear_y+v, share)
+	}
+}
+
+// The points of what a slot shows, between those of two keys.
+fn _move(p: pose.Pose, l: rig.RigLine, way, share: f32) {
+	let s = l.target
+	let shown = p.slots[s].part
+	if shown<0||p.rig.parts[shown].like!=l.part { return }
+	let n = p.rig.numbers
+	let i = min(int(max(f32(0.0), math.floor(way))), l.count-1)
+	let part = way-f32(i)
+	let a = l.more+i*l.size
+	let b = i+1<l.count ? a+l.size : a
+	let at = p.rig.slots[s].moved
+	let moved = p.moved
+	if p.slots[s].moved!=l.size {
+		p.slots[s].moved = l.size
+		let own = p.rig.parts[shown].weighted==0 ? p.rig.parts[shown].numbers : 0
+		let points = p.rig.parts[shown].points
+		for k in 0..l.size { moved[at+k] = k<own ? n[points+k] : 0.0 }
+	}
+	for k in 0..l.size {
+		let to = n[a+k]+(n[b+k]-n[a+k])*part
+		moved[at+k] += (to-moved[at+k])*share
+	}
+}
+
+// The share `share` of an animation at `t` over what the pose is. `shows`: also what the slots show and their order.
+fn put(p: pose.Pose, motion: int, t, share: f32, shows: bool) {
+	let m = p.rig.motions[motion]
+	let n = p.rig.numbers
+	let lists = p.rig.lists
+	let lines = p.rig.lines
+	for line in m.lines..m.lines+m.line_count {
+		let l = lines[line]
+		let i = _key(n, l.times, l.count, t)
+		if i<0 { continue }
+		if l.kind==rig.SHOWN||l.kind==rig.ORDER {
+			if shows { _show(p, l.kind, l.target, lists[l.values+i]) }
+			continue
+		}
+		var from = l.values+i*l.channels
+		var to = -1
+		var curve = rig.STEP
+		var t1: f32 = 0.0
+		var t2: f32 = 0.0
+		if i+1<l.count {
+			curve = lists[l.curves+i]
+			t1 = n[l.times+i]
+			t2 = n[l.times+i+1]
+			if curve!=rig.STEP { if t2<=t1 { from += l.channels } else { to = from+l.channels } }
+		}
+		let v = _value(n, from, to, curve, t, t1, t2, 0)
+		if l.kind<=rig.SHEAR_Y { _bone(l.kind, p.rig.bones[l.target], p.bones, l.target, v, l.channels>1 ? _value(n, from, to, curve, t, t1, t2, 1) : 0.0, share) } else if l.kind<=rig.ALPHA {
+			let slots = p.slots
+			let s = l.target
+			if l.kind==rig.ALPHA { slots[s].a = _toward(slots[s].a, v, share) } else {
+				slots[s].r = _toward(slots[s].r, v, share)
+				slots[s].g = _toward(slots[s].g, _value(n, from, to, curve, t, t1, t2, 1), share)
+				slots[s].b = _toward(slots[s].b, _value(n, from, to, curve, t, t1, t2, 2), share)
+				if l.kind==rig.RGBA { slots[s].a = _toward(slots[s].a, _value(n, from, to, curve, t, t1, t2, 3), share) }
+			}
+		} else if l.kind==rig.MOVED { _move(p, l, v, share) } else {
+			let at = _limb(p, l.kind, l.target)
+			let m = p.limbs
+			m[at] = _toward(m[at], v, share)
+			for c in 1..l.channels { m[at+c] = _toward(m[at+c], _value(n, from, to, curve, t, t1, t2, c), share) }
+			if l.kind==rig.IK&&share>=0.5 {
+				for c in 0..3 { m[at+2+c] = f32(lists[l.more+3*i+c]) }
+			}
+		}
+	}
+}
+
+// Where the numbers of a constraint stand that a track changes.
+fn _limb(p: pose.Pose, kind, target: int) -> int {
+	return match kind {
+		rig.IK => pose.ik_at(p, target)
+		rig.FOLLOW => pose.follow_at(p, target)
+		rig.PATH_POSITION => pose.path_at(p, target)
+		rig.PATH_SPACING => pose.path_at(p, target)+1
+		_ => pose.path_at(p, target)+2
+	}
+}
+
+// What a slot shows, or the order of all.
+fn _show(p: pose.Pose, kind, target, value: int) {
+	if kind==rig.ORDER {
+		for k in 0..len(p.order) { p.order[k] = value<0 ? k : p.rig.lists[value+k] }
+		return
+	}
+	let part = pose.part_named(p, target, value)
+	if part==p.slots[target].part { return }
+	p.slots[target].part = part
+	p.slots[target].moved = 0
+}
+
+fn _time(r: rig.Rows, motion: int, t: f32, loops: int) -> f32 {
+	let long = r.motions[motion].duration
+	if long<=0.0 { return 0.0 }
+	if loops==0 { return min(t, long) }
+	let rest = pose.rest(t, long)
+	return rest<0.0 ? rest+long : rest
+}
+
+// The pose as at first and all tracks over it.
+fn apply(tracks: [SpineTrack], p: pose.Pose) {
+	pose.first_bones(p)
+	pose.first_slots(p)
+	for i in 0..len(tracks) {
+		let t = tracks[i]
+		if t.motion==NOTHING { continue }
+		let share: f32 = t.from>=0&&t.mix_long>0.0 ? min(f32(1.0), t.mixed/t.mix_long) : 1.0
+		if t.from>=0 { put(p, t.from, _time(p.rig, t.from, t.from_time, t.from_loops), i==0&&t.fading==0 ? 1.0 : 1.0-share, t.fading!=0) }
+		if t.motion>=0 { put(p, t.motion, _time(p.rig, t.motion, t.time, t.loops), share, true) }
+	}
+}
