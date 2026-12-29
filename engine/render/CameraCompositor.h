@@ -6,7 +6,6 @@
 #include "../gfx/Gfx.h"
 #include "../sim/CameraViewportComponents.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -18,19 +17,15 @@ struct CameraCompositeLayer {
     float opacity=1.f;
     uint64_t id=0;
 };
+// Pixels of a part of the screen, empty if it does not lie on it. engine/fledge/camera_views.fdg
+gfx::Rect cameraScreenPart(float x,float y,float width,float height,int w,int h);
 inline gfx::Rect cameraViewportRect(const CameraViewportComponent& v,int w,int h) {
     if(w<=0||h<=0)return {};
     if(!v.enabled)return {0,0,w,h};
-    const float x=float(v.x.toDouble()),y=float(v.y.toDouble());
-    const float width=float(v.width.toDouble()),height=float(v.height.toDouble());
-    if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(width)||!std::isfinite(height) ||
-       x<0||y<0||width<=0||height<=0||x+width>1.00001f||y+height>1.00001f) return {};
-    const int left=std::clamp(int(std::lround(x*w)),0,w);
-    const int top=std::clamp(int(std::lround(y*h)),0,h);
-    const int right=std::clamp(int(std::lround((x+width)*w)),left,w);
-    const int bottom=std::clamp(int(std::lround((y+height)*h)),top,h);
-    return {left,top,right-left,bottom-top};
+    return cameraScreenPart(float(v.x.toDouble()),float(v.y.toDouble()),float(v.width.toDouble()),float(v.height.toDouble()),w,h);
 }
+// From the farthest to the nearest.
+void cameraSortLayers(std::vector<CameraCompositeLayer>& layers);
 class CameraCompositor {
     gfx::Device* device_=nullptr;
     gfx::BufferHandle vb_{};
@@ -65,9 +60,7 @@ public:
     bool composite(const std::vector<CameraCompositeLayer>& input,int width,int height) {
         if(!device_||!pipe_.valid()||width<=0||height<=0)return false;
         auto layers=input;
-        std::stable_sort(layers.begin(),layers.end(),[](const auto& a,const auto& b){
-            return a.order!=b.order?a.order<b.order:a.id<b.id;
-        });
+        cameraSortLayers(layers);
         gfx::PassDesc pass;
         pass.clearColorEnabled=true;
         pass.clearDepthEnabled=false;
