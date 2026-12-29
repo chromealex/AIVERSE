@@ -25,7 +25,7 @@ def label(animated=False):
 
 
 def atlas():
-    # Pixel coordinates are shared with engine/splash/EngineIntro.h. Keep transparent gutters for mips.
+    # Pixel coordinates are shared with engine/fledge/splash_play.fdg. Keep transparent gutters for mips.
     word = ''.join(f'<path transform="{p.get("transform")}" d="{p.get("d")}"/>' for p in WORD)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="512">'
             f'<g transform="translate(16 16) scale(2.5)" fill="{PAPER}">{word}</g>'

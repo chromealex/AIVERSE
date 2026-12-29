@@ -1,0 +1,111 @@
+// Prestige in layers (engine/fledge/Growth.h), as in incremental games: the player gives up progress for a currency that lasts. Layer 0 is the ordinary run; each later layer takes its gain from a value of a lower one
+// and starts lower ones anew.
+use bignum/huge
+
+const LAYERS = 32
+const LONGEST = 64
+
+// The signs of a name as bits, those below 64 and the others.
+const LOW: u64 = 0x3ff600000000000
+const HIGH: u64 = 0x7fffffe87fffffe
+
+// Letters, digits, _ - and . ; not empty, and no @ in front.
+fn name(s: str) -> bool {
+	return len(s)>0&&len(s)<=LONGEST&&_signs(s)
+}
+
+fn _signs(s: str) -> bool {
+	for c in s { if c>=128||(c<64 ? LOW : HIGH)>>(c&63)&1==0 { return false } }
+	return true
+}
+
+// The same for many names in one text; `ends` is where each one ends.
+fn names(all: str, ends: [int]) -> bool {
+	var last = 0
+	for e in ends {
+		if e==last||e-last>LONGEST { return false }
+		last = e
+	}
+	return _signs(all)
+}
+
+fn _find(names: [str], many: int, s: str) -> int {
+	for i in 0..many { if names[i*4]==s { return i } }
+	return -1
+}
+
+fn _above(x: huge.Huge) -> bool = !x.negative&&x.digits!=0
+
+// What is wrong with the layers, "" if nothing. `ids`: id, currency, layer and value of the source, for each; `counts`: kind of gain, root, resets and keeps of each; `numbers`: threshold and scale; `resets`; `keeps`: layer and value.
+fn fault(ids: [str], counts: [int], numbers: [huge.Huge], resets, keeps: [str]) -> str {
+	let n = len(ids)/4
+	if n==0||n>LAYERS { return "prestige: 1..32 layers" }
+	var reset = 0
+	var keep = 0
+	for i in 0..n {
+		let id = ids[i*4]
+		let currency = ids[i*4+1]
+		if !name(id) { return "prestige: bad layer id at "+str(i) }
+		if _find(ids, i, id)>=0 { return "prestige: duplicate layer "+id }
+		if currency!=""&&!name(currency) { return id+": bad currency name" }
+		let own = resets[reset..reset+counts[i*4+2]]
+		let last = keep+counts[i*4+3]
+		if i==0 {
+			if ids[2]!=""||len(own)>0||last>0 { return id+": layer 0 is the run and cannot prestige" }
+			continue
+		}
+		if currency=="" { return id+": currency required" }
+		if _find(ids, i, ids[i*4+2])<0 { return id+": source layer must be a lower layer" }
+		if !name(ids[i*4+3]) { return id+": source value required" }
+		if !_above(numbers[i*2]) { return id+": threshold must be positive" }
+		if !_above(numbers[i*2+1]) { return id+": scale must be positive" }
+		if counts[i*4]==0&&(counts[i*4+1]<1||counts[i*4+1]>64) { return id+": root 1..64" }
+		if counts[i*4]>1 { return id+": unknown gain" }
+		for k in 0..len(own) {
+			if _find(ids, i, own[k])<0 { return id+": resets only lower layers ("+own[k]+")" }
+			for j in 0..k { if own[j]==own[k] { return id+": duplicate reset "+own[k] } }
+		}
+		for k in keep..last {
+			if !contains(own, keeps[k*2]) { return id+": keep names a layer it does not reset ("+keeps[k*2]+")" }
+			let what = keeps[k*2+1]
+			if what!="*"&&what!="@resets"&&!name(what) { return id+": bad keep value" }
+		}
+		reset += len(own)
+		keep = last
+	}
+	return ""
+}
+
+// What a prestige would bring, a whole number: scale*(source/threshold)^(1/root), or with root 0 scale*(1+log10(source/threshold)). `none` below the threshold.
+fn gain(source, threshold, scale: huge.Huge, root: int) -> huge.Huge? {
+	if huge.compare(source, threshold)<0 { return none }
+	let ratio = huge.divided(source, threshold)?
+	let base = root>0 ? huge.root(ratio, root) : huge.plus(huge.log10(ratio)?, huge.of(1))
+	return huge.floor(huge.times(base?, scale)?)
+}
+
+const WHOLE = 1
+const COUNT = 2
+
+// What a layer keeps when another one starts it anew for the `count`th time: bits WHOLE and COUNT. Marks in `stays` which values stay. `keeps`: layer and value of each rule, `from` when it begins.
+fn kept(target: str, values, keeps: [str], from: [u64], count: u64, stays: [int]) -> int {
+	var all = 0
+	for k in 0..len(from) {
+		if count<from[k]||keeps[k*2]!=target { continue }
+		let what = keeps[k*2+1]
+		if what=="*" { all |= WHOLE } else if what=="@resets" { all |= COUNT } else { for v in 0..len(values) { if values[v]==what { stays[v] = 1 } } }
+	}
+	return all
+}
+
+test "prestige" {
+	let none_: [str] = []
+	let one = huge.of(1)
+	let ids = ["run", "", "", "", "stars", "star", "run", "gold"]
+	assert fault(ids, [0, 2, 0, 0, 0, 2, 1, 1], [one, one, one, one], ["run"], ["run", "lamp"])==""
+	assert fault(ids, [0, 2, 0, 0, 0, 65, 1, 1], [one, one, one, one], ["run"], ["run", "lamp"])=="stars: root 1..64"
+	assert fault(none_, [], [], none_, none_)=="prestige: 1..32 layers"
+	if let g = gain(huge.of(100000), huge.of(1000), huge.of(3), 2) { assert huge.text(g)=="3e1" } else { assert false }
+	let stays = [0, 0]
+	assert kept("run", ["gold", "lamp"], ["run", "lamp", "run", "@resets"], [2, 3], 2, stays)==0&&stays[1]==1&&stays[0]==0
+}

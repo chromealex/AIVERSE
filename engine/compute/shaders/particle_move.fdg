@@ -1,0 +1,30 @@
+// A step of the particles that live on the GPU (particles.fdg) or, without compute shaders, on the CPU
+// (engine/fledge/gpu_particles.fdg). A particle is {place, age} and {velocity, how long it lives}, 0 for a free one.
+
+value struct Moved {
+	at: vec4
+	speed: vec4
+	hit: float // 1 if it hit the ground
+}
+
+fn is_live(at, speed: vec4) -> bool { return speed.w>0.0&&at.w<speed.w }
+
+fn moved(from, speed: vec4, step, keep: float, pull, ground: vec4) -> Moved {
+	var v = (speed.xyz+pull.xyz*step)*keep
+	var at = vec4(from.xyz+v*step, min(from.w+step, speed.w))
+	var hit: float = 0.0
+	if ground.w>0.5&&at.y<ground.x {
+		at.y = ground.x
+		if v.y<0.0 {
+			hit = 1.0
+			v = vec3(v.x*ground.z, -v.y*ground.y, v.z*ground.z)
+		}
+	}
+	return Moved { at: at, speed: vec4(v, speed.w), hit: hit }
+}
+
+// How much of its life is left; 0 for a free one.
+fn life_left(at, speed: vec4) -> float {
+	if speed.w<=0.0 { return 0.0 }
+	return clamp((speed.w-at.w)/speed.w, 0.0, 1.0)
+}
