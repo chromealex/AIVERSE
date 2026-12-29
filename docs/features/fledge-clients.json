@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/ai_policy_parts.fdg",
+    "tests/fledge/modules/ai_policy_parts_test.fdg",
+    "tests/fledge/ai_policy_parts.cpp",
+    "docs/agent-handoffs/fledge-clients-ai-policy-parts.md",
     "engine/fledge/game/director_module.fdg",
     "tests/fledge/modules/director_module_test.fdg",
     "docs/agent-handoffs/fledge-clients-director-module.md",

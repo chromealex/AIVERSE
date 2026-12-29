@@ -639,5 +639,16 @@ Run `python3 tools/fledge/module_tests.py director_module` for native
 checkpoints, save and rollback, wounded participants, occupied spawn cells,
 refused alliances and rejected configurations. Persistent state includes the
 shared budget, dispatch stamps, policy, observations, decisions, event cursor
-and progress. The five unused learned and social component pools must stay
-empty in this example.
+and progress.
+
+### Learned and social component persistence
+
+`game/ai_policy_parts.fdg` registers the director, frozen model, learned
+input and intent, social query and social intent. These use the native v1
+layout even when a project has no actors of a given kind. Call `learned`,
+`social` and `directors` once per required group during match setup.
+
+Run `python3 tools/fledge/module_tests.py ai_policy_parts director_module`.
+`tests/fledge/ai_policy_parts.cpp` produces the reference archive and hash
+for five nonempty component pools. The tests also check invalid edits,
+entity removal, unsigned action IDs and restoration.

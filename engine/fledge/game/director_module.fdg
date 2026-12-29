@@ -7,6 +7,7 @@ use attention
 use ecs
 use ecs_world as world
 use game/archive as save
+use game/ai_policy_parts as policy
 use game/command
 use game/components
 use game/encounters
@@ -38,9 +39,6 @@ const CHALLENGE = 8202
 const REST_TICKS = 60
 const MOST = 3
 
-struct _Director { settings, state: [int] }
-value struct _Input { tick: long, health, pressure: int, ready: bool }
-value struct _Intent { tick: long, difficulty, cue: int, accepted: bool }
 value struct _Query { definition, budget: long }
 value struct _Choice { tick: long, valid: bool, offer: u64, least, total: long }
 struct _Progress { challenge: pools.Entity, rests, requests, spawned, proposals, alliances: long }
@@ -52,9 +50,7 @@ struct _Lab {
 	kind, left, right: int
 	minds: turns.Turns
 	stamps: world.Pool[turns.MindStamp]
-	directors: world.Pool[_Director]
-	inputs: world.Pool[_Input]
-	intents: world.Pool[_Intent]
+	policy: policy.Directors
 	queries: world.Pool[_Query]
 	choices: world.Pool[_Choice]
 	progress: _Progress?
@@ -63,36 +59,7 @@ struct _Lab {
 
 fn _progress() -> _Progress = _Progress { challenge: pools.nobody(), rests: 0, requests: 0, spawned: 0, proposals: 0, alliances: 0 }
 fn _cursor() -> _Cursor = _Cursor { tick: 0, initialized: false }
-fn _input(tick: long) -> _Input = _Input { tick, health: 0, pressure: 0, ready: false }
-fn _intent(tick: long) -> _Intent = _Intent { tick, difficulty: 0, cue: 0, accepted: false }
 fn _choice(tick: long) -> _Choice = _Choice { tick, valid: false, offer: 0, least: 0, total: 0 }
-
-fn _director_io(a: archive.Archive, d: _Director) -> _Director {
-	let c = map(d.settings, x => archive.signed(a, x, 4))
-	let s = map(d.state[..3], x => archive.signed(a, x, 4))
-	let began = archive.flag(a, d.state[3]&1!=0)
-	let issued = archive.flag(a, d.state[3]&256!=0)
-	push(s, (began ? 1 : 0)+(issued ? 256 : 0))
-	if !tension.sound_settings(c)||!tension.sound(s)||s[2]<c[0]||s[2]>c[1] { a.ok = false }
-	return _Director { settings: c, state: s }
-}
-
-fn _input_io(a: archive.Archive, x: _Input) -> _Input {
-	let tick = archive.wide(a, x.tick, 4)
-	let health = archive.signed(a, x.health, 4)
-	let pressure = archive.signed(a, x.pressure, 4)
-	if health<0||health>1000||pressure<0||pressure>1000 { a.ok = false }
-	return _Input { tick, health, pressure, ready: archive.flag(a, x.ready) }
-}
-
-fn _intent_io(a: archive.Archive, x: _Intent) -> _Intent {
-	let tick = archive.wide(a, x.tick, 4)
-	let difficulty = archive.signed(a, x.difficulty, 4)
-	let cue = int(archive.wide(a, x.cue, 1))
-	let accepted = archive.flag(a, x.accepted)
-	if difficulty<0||difficulty>1000||cue>2||!accepted&&cue!=0 { a.ok = false }
-	return _Intent { tick, difficulty, cue, accepted }
-}
 
 fn _query_io(a: archive.Archive, x: _Query) -> _Query {
 	let definition = archive.wide(a, x.definition, 4)
@@ -131,13 +98,6 @@ fn _cursor_io(a: save.Archive, c: _Cursor) -> _Cursor {
 
 fn _set_progress(l: _Lab, p: _Progress?) { l.progress = p }
 fn _set_cursor(l: _Lab, c: _Cursor?) { l.cursor = c }
-fn _save_pool[T](r: match_run.Run, id: str, p: world.Pool[T], blank: T, io: fn(archive.Archive, T) -> T) {
-	kept.part(r.parts, world_saves.Part { name: id, version: 1, go: a => world_saves.pool(a, r.g.world, p, blank, (e, x) => io(a, x)) }, kept.COMPONENT)
-}
-
-// These schemas are registered by the native adaptive and social libraries.
-// The lab never installs learned or social actors. Refuse foreign rows.
-fn _empty(a: archive.Archive) { if archive.wide(a, 0, 4)!=0 { a.ok = false } }
 fn _old(a: archive.Archive, t: turns.Turns, v: int) { if !turns.old_budget(a, t, v) { a.ok = false } }
 fn _register(r: match_run.Run, l: _Lab) {
 	let t = l.minds
@@ -146,15 +106,11 @@ fn _register(r: match_run.Run, l: _Lab) {
 	kept.part(r.parts, parts[1], kept.RESOURCE)
 	for v in 1..12 { kept.older_part(r.parts, world_saves.Part { name: parts[1].name, version: v, go: a => _old(a, t, v) }, kept.RESOURCE) }
 	kept.validator(r.parts, "ai.budget.config", () => turns.fits(t))
-	_save_pool(r, "ai.planning.dispatch", l.stamps, turns.no_stamp(), turns.stamp_part)
-	_save_pool(r, "ai.director.state", l.directors, _Director { settings: array(9, 0), state: array(4, 0) }, _director_io)
-	_save_pool(r, "ai.director.input", l.inputs, _input(0), _input_io)
-	_save_pool(r, "ai.director.intent", l.intents, _intent(0), _intent_io)
-	_save_pool(r, "ai.negotiation.query", l.queries, _Query { definition: 1, budget: 2 }, _query_io)
-	_save_pool(r, "ai.negotiation.intent", l.choices, _choice(0), _choice_io)
-	for id in ["ai.learned.model", "ai.learned.input", "ai.learned.intent", "ai.social.query", "ai.social.intent"] {
-		kept.part(r.parts, world_saves.Part { name: id, version: 1, go: _empty }, kept.COMPONENT)
-	}
+	policy.save_pool(r.g, r.parts, "ai.planning.dispatch", l.stamps, turns.no_stamp(), turns.stamp_part)
+	policy.save_pool(r.g, r.parts, "ai.negotiation.query", l.queries, _Query { definition: 1, budget: 2 }, _query_io)
+	policy.save_pool(r.g, r.parts, "ai.negotiation.intent", l.choices, _choice(0), _choice_io)
+	policy.learned(r.g, r.parts)
+	policy.social(r.g, r.parts)
 	kept.resource(r.parts, "demo.ai.director.progress", 1, () => l.progress, x => _set_progress(l, x), () => _progress(), (a, p) => _progress_io(a, p))
 	kept.resource(r.parts, "demo.ai.director.events", 1, () => l.cursor, x => _set_cursor(l, x), () => _cursor(), (a, c) => _cursor_io(a, c))
 }
@@ -187,41 +143,21 @@ fn _sample(l: _Lab, e: pools.Entity, tick: long, ready: bool) {
 
 fn _observe(g: game.Game, l: _Lab) {
 	let e = pools.in_world(l.director)
-	var input = _input(g.tick)
-	if world.row(l.inputs, e)>=0 {
+	var input = policy.director_input(g.tick)
+	if world.row(l.policy.inputs, e)>=0 {
 		if _computer(g, 2)&&_owns(g, l.anchor, 2) {
 			let maximum = core.stat(g, l.anchor, units.Stat.MaxHp)
 			if maximum>num.zero() {
 				let health = int(max(0, min(1000, num.floored(num.times(pools.get(g.unit, l.anchor).hp/maximum, 1000)))))
 				let active = l.progress!=none&&pools.alive(g.living, pairs.the(l.progress).challenge)
-				input = _Input { tick: g.tick, health, pressure: max(1000-health, active ? 500 : 0), ready: true }
+				input = policy.DirectorInput { tick: g.tick, health, pressure: max(1000-health, active ? 500 : 0), ready: true }
 			}
 		}
-		world.put(l.inputs, e, input)
+		world.put(l.policy.inputs, e, input)
 	}
 	_sample(l, l.director, g.tick, input.ready)
 	_sample(l, l.anchor, g.tick, _eligible(g, l.anchor, 2, 3))
 	_sample(l, l.partner, g.tick, _eligible(g, l.partner, 3, 2))
-}
-
-fn _direct(g: game.Game, l: _Lab) {
-	for e in l.intents.owner {
-		if turns.thought(l.minds, e, g.tick, turns.DIRECTOR) { continue }
-		var result = _intent(g.tick)
-		let i = world.row(l.inputs, e)
-		let j = world.row(l.directors, e)
-		if i>=0&&j>=0&&l.inputs.data[i].ready&&l.inputs.data[i].tick==g.tick&&turns.use_turn(l.minds, e, g.tick, turns.DIRECTOR, 1) {
-			let input = l.inputs.data[i]
-			let d = l.directors.data[j]
-			let state = copy(d.state)
-			let cue = tension.step(d.settings, state, input.health, input.pressure, g.tick)
-			if cue>=0 {
-				world.put(l.directors, e, _Director { settings: d.settings, state })
-				result = _Intent { tick: g.tick, difficulty: state[2], cue, accepted: true }
-			}
-		}
-		world.put(l.intents, e, result)
-	}
 }
 
 fn _negotiate(g: game.Game, l: _Lab) {
@@ -292,10 +228,10 @@ fn _dispatch(g: game.Game, l: _Lab) {
 	if l.progress==none||encounters.encounter_config(g)==none { return }
 	let p = pairs.the(l.progress)
 	let e = pools.in_world(l.director)
-	let i = world.row(l.intents, e)
-	let j = world.row(l.inputs, e)
-	if i>=0&&j>=0&&l.inputs.data[j].tick==g.tick&&l.inputs.data[j].ready {
-		let out = l.intents.data[i]
+	let i = world.row(l.policy.intents, e)
+	let j = world.row(l.policy.inputs, e)
+	if i>=0&&j>=0&&l.policy.inputs.data[j].tick==g.tick&&l.policy.inputs.data[j].ready {
+		let out = l.policy.intents.data[i]
 		if out.accepted&&out.tick==g.tick&&out.cue!=0 {
 			_attempt(g, l, e, turns.DIRECTOR, u64(out.cue), () => _request(g, l, p, out.cue))
 		}
@@ -398,19 +334,18 @@ fn install(r: match_run.Run, config: data.Node, placed: [pools.Entity]) -> ! {
 	if !turns.share(minds, settings) { fail("invalid or duplicate shared AI budget") }
 	let director = game.create(g)
 	let l = _Lab { director, anchor, partner, point, kind, left: int(left), right: int(right), minds,
-		stamps: world.member(g.world), directors: world.member(g.world), inputs: world.member(g.world),
-		intents: world.member(g.world), queries: world.member(g.world), choices: world.member(g.world), progress: _progress(), cursor: _cursor() }
+		stamps: world.member(g.world), policy: policy.directors(g, r.parts), queries: world.member(g.world), choices: world.member(g.world), progress: _progress(), cursor: _cursor() }
 	_register(r, l)
 	_thinker(l, director, turns.DIRECTOR)
 	_thinker(l, anchor, turns.NEGOTIATION)
 	_thinker(l, partner, turns.NEGOTIATION)
 	let e = pools.in_world(director)
-	world.put(l.directors, e, _Director { settings: c, state: [0, 0, min(c[1], max(c[0], 500)), 0] })
-	world.put(l.inputs, e, _input(0))
-	world.put(l.intents, e, _intent(0))
+	world.put(l.policy.directors, e, policy.Director { settings: c, state: [0, 0, min(c[1], max(c[0], 500)), 0] })
+	world.put(l.policy.inputs, e, policy.director_input(0))
+	world.put(l.policy.intents, e, policy.director_intent(0))
 	match_run.add(r, "demo.ai.director.observe", false, g => _observe(g, l))
 	match_run.add(r, "ai.budget", false, g => turns.give(minds, g.tick))
-	match_run.add(r, "ai.director", false, g => _direct(g, l))
+	match_run.add(r, "ai.director", false, g => policy.direct(g, l.minds, l.policy))
 	match_run.add(r, "ai.negotiation", false, g => _negotiate(g, l))
 	match_run.add(r, "demo.ai.director.dispatch", false, g => _dispatch(g, l))
 	match_run.add(r, "demo.ai.director.content", false, g => _content(g, l))
