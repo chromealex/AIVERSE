@@ -2,6 +2,7 @@
 use ar
 use ar_camera as cam
 use ar_record
+use clip
 use contact_modes
 use contact_sound
 use desync
@@ -44,6 +45,8 @@ use speech_voice
 use speech_words
 use touch_motion
 use video_codec
+use video_colour
+use video_play
 use voice_command
 use voice_net
 use voice_sound
@@ -1720,4 +1723,119 @@ struct HapticsEffect {
 
 @export(nemi_fdg_sim_hand) fn sim_hand(palm: xr_pose.XrStand, right: bool, pinch, grab, point: f32, joints: [webxr.XrKnot]) {
 	sim_headset.hand(palm, right, pinch, grab, point, joints, 0)
+}
+
+// Colours of a video: video_colour.fdg.
+@export(nemi_fdg_video_from_yuv) fn video_from_yuv(old, limited: bool) -> video_colour.FromYuv {
+	return video_colour.from_yuv(old, limited)
+}
+
+@export(nemi_fdg_video_to_yuv) fn video_to_yuv(old, limited: bool) -> video_colour.ToYuv {
+	return video_colour.to_yuv(old, limited)
+}
+
+@export(nemi_fdg_video_pixel) fn video_pixel(y, u, v: int, k: video_colour.FromYuv) -> int {
+	return video_colour.pixel(y, u, v, k)
+}
+
+@export(nemi_fdg_video_rgba) fn video_rgba(y, u, v: [u8], width, height, row_y, row_c: int, apart: bool, k: video_colour.FromYuv, out: [int]) {
+	video_colour.to_rgba(y, u, v, width, height, row_y, row_c, apart, k, out)
+}
+
+@export(nemi_fdg_video_nv12) fn video_nv12(rgba: [int], width, height: int, k: video_colour.ToYuv, y, uv: [u8], row_y, row_c: int) {
+	video_colour.to_nv12(rgba, width, height, k, y, uv, row_y, row_c)
+}
+
+@export(nemi_fdg_video_middle) fn video_middle(a, b, c, d: int) -> int {
+	return video_colour.middle(a, b, c, d)
+}
+
+@export(nemi_fdg_video_halve) fn video_halve(rgba: [int], width, height: int, out: [int]) {
+	video_colour.halve(rgba, width, height, out)
+}
+
+@export(nemi_fdg_video_nearest) fn video_nearest(rgba: [int], width, height: int, out: [int], to_width, to_height: int) {
+	video_colour.nearest(rgba, width, height, out, to_width, to_height)
+}
+
+// Showing a video: video_play.fdg.
+@export(nemi_fdg_media_lasting) fn media_lasting(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.lasting(t, us)
+}
+
+@export(nemi_fdg_media_rate) fn media_rate(permille: int) -> int {
+	return video_play.rate(permille)
+}
+
+@export(nemi_fdg_media_play) fn media_play(t: video_play.MediaTime) -> video_play.MediaTime {
+	return video_play.play(t)
+}
+
+@export(nemi_fdg_media_seek) fn media_seek(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.seek(t, us)
+}
+
+@export(nemi_fdg_media_advance) fn media_advance(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.advance(t, us)
+}
+
+@export(nemi_fdg_media_follow) fn media_follow(t: video_play.MediaTime, heard: long) -> video_play.MediaTime {
+	return video_play.follow(t, heard)
+}
+
+@export(nemi_fdg_media_pick) fn media_pick(times: [long], now: long) -> video_play.FramePick {
+	return video_play.pick(times, now)
+}
+
+@export(nemi_fdg_media_voice) fn media_voice(v: video_play.VideoVoice, time: f32, us, duration: long, leads: bool) -> video_play.VideoVoice {
+	return video_play.voice(v, time, us, duration, leads)
+}
+
+@export(nemi_fdg_media_heard) fn media_heard(seconds: f32, loops: int, duration: long) -> long {
+	return video_play.heard(seconds, loops, duration)
+}
+
+@export(nemi_fdg_media_samples) fn media_samples(d: [u8], kind: int, out: [f32]) {
+	video_play.samples(d, kind, out)
+}
+
+@export(nemi_fdg_media_shorts) fn media_shorts(heard: [f32], out: [i16]) {
+	video_play.shorts(heard, out)
+}
+
+@export(nemi_fdg_media_clip) fn media_clip(heard: [f32], channels, kept: int, out: [i16]) {
+	video_play.clip(heard, channels, kept, out)
+}
+
+@export(nemi_fdg_camera_way) fn camera_way(ways: [video_play.CameraWay], width, height, fps: int) -> int {
+	return video_play.camera_way(ways, width, height, fps)
+}
+
+@export(nemi_fdg_camera_jpeg) fn camera_jpeg(picture: [u8]) -> [u8] {
+	return video_play.camera_jpeg(picture)
+}
+
+// Recording what a game shows: clip.fdg.
+@export(nemi_fdg_clip_size) fn clip_size(w, h, most_w, most_h: int) -> clip.ClipSize {
+	return clip.size(w, h, most_w, most_h)
+}
+
+@export(nemi_fdg_clip_ticks) fn clip_ticks(us: long) -> long {
+	return clip.ticks(us)
+}
+
+@export(nemi_fdg_clip_due) fn clip_due(p: clip.ClipPace, us: long, fps: int, most_seconds: f64) -> bool {
+	return clip.due(p, us, fps, most_seconds)
+}
+
+@export(nemi_fdg_clip_offer) fn clip_offer(p: clip.ClipPace, us: long, fps: int, most_seconds: f64, room: bool) -> clip.ClipPace {
+	return clip.offer(p, us, fps, most_seconds, room)
+}
+
+@export(nemi_fdg_clip_trim) fn clip_trim(pictures: [clip.ClipPicture], sounds: [clip.ClipSound], seconds: f64, rate, fps: int) -> clip.ClipCut {
+	return clip.trim(pictures, sounds, seconds, rate, fps)
+}
+
+@export(nemi_fdg_clip_plan) fn clip_plan(pictures: [clip.ClipPicture], sounds: [clip.ClipSound], rate, fps: int, head: long, plain, heard: bool, shown, played: [clip.ClipEntry]) -> clip.ClipPlan {
+	return clip.plan(pictures, sounds, rate, fps, head, plain, heard, shown, played)
 }

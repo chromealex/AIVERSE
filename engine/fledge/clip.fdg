@@ -1,0 +1,170 @@
+// Recording what a game shows: the size of the pictures, which of them are taken, times in the file, and the last seconds that are kept to
+// save them later. The host has the encoders, the file and the threads (engine/video/ClipRecorder.cpp).
+// GPU-TWIN: exempt — control of one recording. SIMD: exempt — a few numbers for each picture.
+const TICKS: long = 90000 // of the picture track in a second
+
+value struct ClipSize {
+	width: int // 0: too small
+	height: int
+	halvings: int
+}
+
+fn size(w, h, most_w, most_h: int) -> ClipSize {
+	var width = w
+	var height = h
+	var n = 0
+	while (width>max(most_w, 2)||height>max(most_h, 2))&&width>1&&height>1 {
+		width = width/2+width%2
+		height = height/2+height%2
+		n++
+	}
+	width = width&~1
+	height = height&~1
+	return width<2||height<2 ? ClipSize { width: 0, height: 0, halvings: n } : ClipSize { width: width, height: height, halvings: n }
+}
+
+fn ticks(us: long) -> long = (us*TICKS+500000)/1000000
+
+const NEVER: long = -9223372036854775808
+
+// Which pictures are taken.
+value struct ClipPace {
+	last: long // time of the last one, NEVER before the first
+	lost_end: long // end of the last picture that had to go, NEVER: none
+	missed: long // pictures that nobody offered
+	lost: long
+	taken: bool // the answer for this picture
+}
+
+fn due(p: ClipPace, us: long, fps: int, most_seconds: f64) -> bool {
+	let period: long = 1000000/fps
+	if most_seconds>0.0&&f64(us)>most_seconds*1e6 { return false }
+	return p.last==NEVER||us+period/8>=p.last+period
+}
+
+fn offer(was: ClipPace, us: long, fps: int, most_seconds: f64, room: bool) -> ClipPace {
+	var p = was
+	p.taken = false
+	let period: long = 1000000/fps
+	let late = most_seconds>0.0&&f64(us)>most_seconds*1e6
+	if p.last!=NEVER {
+		if us+period/8<p.last+period { return p }
+		if !late {
+			let slots = (us-p.last+period/2)/period
+			if slots>1 { p.missed += slots-1 }
+		}
+	}
+	if late||!room {
+		p.lost++
+		if !late {
+			p.lost_end = max(p.lost_end, us+period)
+			p.last = us
+		}
+		return p
+	}
+	p.last = us
+	p.taken = true
+	return p
+}
+
+// Pictures and sound that are kept: pictures in ticks, sound in frames.
+value struct ClipPicture {
+	dts: long
+	shift: long // from dts to when it is shown
+	sync: bool
+}
+
+value struct ClipSound {
+	start: long
+	frames: long
+}
+
+value struct ClipCut {
+	pictures: int // so many go from the front
+	sounds: int
+	lasting: long // us of what stays
+}
+
+// The newest picture that stands for itself and still leaves `seconds` behind it becomes the first; the sound begins there too.
+fn trim(pictures: [ClipPicture], sounds: [ClipSound], seconds: f64, rate, fps: int) -> ClipCut {
+	let keep = long(seconds*f64(TICKS))
+	let newest = pictures[len(pictures)-1].dts
+	var cut = 0
+	var i = len(pictures)-1
+	while i>0 {
+		if newest-pictures[i].dts>=keep&&pictures[i].sync {
+			cut = i
+			break
+		}
+		i -= 1
+	}
+	let from = pictures[cut].dts*rate/TICKS
+	var gone = 0
+	while gone+1<len(sounds)&&sounds[gone+1].start<=from { gone++ }
+	return ClipCut { pictures: cut, sounds: gone, lasting: (newest-pictures[cut].dts)*1000000/TICKS+1000000/max(fps, 1) }
+}
+
+// How the kept seconds become a file.
+value struct ClipPlan {
+	lasting: long // ticks
+	priming: long // frames of sound that a player leaves out, below 0 or over 2147483647: cannot be written
+	pictures: int
+	sounds: int
+}
+
+// One entry of the file. For sound: which part of the kept piece.
+value struct ClipEntry {
+	skip: long // frames
+	dts: long
+	duration: long
+	piece: int
+}
+
+// plain: sound without a codec, which can be cut at any frame. head: frames that the encoder puts before the sound, -1: none and no edit.
+// The entries of the pictures come first; both rows of entries are as long as what is kept.
+fn plan(pictures: [ClipPicture], sounds: [ClipSound], rate, fps: int, head: long, plain, heard: bool, shown, played: [ClipEntry]) -> ClipPlan {
+	let first = pictures[0].dts
+	let from = first*rate/TICKS
+	let step = TICKS/max(fps, 1)
+	var lasting = pictures[len(pictures)-1].dts+step-first
+	var priming: long = 0
+	var frames: long = 0
+	var n = 0
+	if heard&&len(sounds)>0 {
+		if head>=0 {
+			priming = from+head-sounds[0].start
+			if priming<0||priming>2147483647 { return ClipPlan { lasting: 0, priming: priming, pictures: 0, sounds: 0 } }
+			frames = -priming
+		}
+		let length = lasting*rate/TICKS
+		var dts: long = 0
+		for i in 0..len(sounds) {
+			if frames>=length { break }
+			let s = sounds[i]
+			var skip: long = 0
+			var take = s.frames
+			if plain {
+				skip = max(min(from-s.start, s.frames), long(0))
+				take = min(s.frames-skip, length-frames)
+				if take<=0 { continue }
+			}
+			played[n] = ClipEntry { skip: skip, dts: dts, duration: take, piece: i }
+			n++
+			dts += take
+			frames += take
+		}
+		// The newest sound is still in the encoder (60 to 70 ms for AAC): the pictures end where the sound ends. If more is missing, there is
+		// another reason, such as a device that stood still, and the pictures stay.
+		let sound = frames*TICKS/max(rate, 1)
+		if sound>0&&sound<lasting&&lasting-sound<=TICKS/10 { lasting = max(sound, step) }
+	}
+	var count = 0
+	for i in 0..len(pictures) {
+		let p = pictures[i]
+		if i>0&&p.dts-first>=lasting { break }
+		let next = min(i+1<len(pictures) ? pictures[i+1].dts : p.dts+step, first+lasting)
+		shown[i] = ClipEntry { skip: 0, dts: p.dts-first, duration: max(next-p.dts, long(1)), piece: i }
+		count++
+	}
+	return ClipPlan { lasting: lasting, priming: priming, pictures: count, sounds: n }
+}

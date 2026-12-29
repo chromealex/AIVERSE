@@ -1583,10 +1583,10 @@ endif()
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies but the Fledge part; platform codec backends join in later stages.
 add_library(nemi_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
+    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
 target_include_directories(nemi_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_video PUBLIC cxx_std_20)
-target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies and codec records (engine/fledge)
+target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies, codec records, colours, clock, clips (engine/fledge)
 if(NOT EMSCRIPTEN)   # web: the player decodes on the caller's thread (Options::threaded = false), no -pthread
     find_package(Threads REQUIRED)
     target_link_libraries(nemi_video PUBLIC Threads::Threads)
@@ -1623,7 +1623,7 @@ elseif(EMSCRIPTEN)
     target_sources(nemi_video PRIVATE engine/video/web/CameraWeb.cpp)
 endif()
 # REEL presentation system over ECS: player + texture + sound voice per entity (stage V2).
-add_library(nemi_video_runtime STATIC engine/video/VideoSystem.cpp)
+add_library(nemi_video_runtime STATIC engine/video/VideoAudio.cpp engine/video/VideoSystem.cpp)
 target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.

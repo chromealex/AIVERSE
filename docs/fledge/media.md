@@ -10,6 +10,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Voice through the network: packets, the buffer against uneven arrival, who hears whom | `engine/fledge/voice_net.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceRelay.cpp` |
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
+| Pictures and clock of a video: colours between YUV and RGBA, half size, which picture is due, the sound as the clock, plain sound, choice of a camera's mode; recording: size, which pictures are taken, what an instant replay keeps and how it becomes a file | `engine/fledge/video_colour.fdg`, `video_play.fdg`, `clip.fdg` | C++ of `engine/video/VideoColor.h`, `VideoClock.h`, `VideoAudio.h`, `VideoSystem.cpp`, `CameraCapture.cpp`, `ClipRecorder.cpp`, but for encoders, files and threads |
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
@@ -133,3 +134,9 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - These parts of `engine/platform` stay a thin layer of C++ over the system: windows, their loops and pads, plugins as libraries (locks and
   callbacks), crash reports (a signal handler must not ask for memory), heat and battery, files and folders.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for the platforms: a few numbers and texts in a frame.
+- Pictures of a video and recording: the same bits, and the same files of 60 recordings, as with the C++, with gcc and clang. A picture of
+  1920x1080 to NV12 takes 5.7 ms (C++ 12 to 29), to RGBA 5.8 ms (6.7 to 9.6), to half its size 1.3 ms (1.9 to 3.9), a picture of an instant replay of
+  30 s 9.8 µs (12). Writing plain sound takes 0.8 times as long, reading it 1.15 times.
+- Slower by the price of a call, once for each picture: the clock 30 ns (C++ 2), the choice of the picture 22 ns (2), the voice as the clock 29 to 75 ns (2 to 4).
+- `GPU-TWIN` of the colours: `engine/compute/shaders/video_colors.fdg`, as before. JPEG stays the C library stb. The module `image` of Fledge writes JPEG
+  2.6 times as fast, but the C that the compiler gives out does not hold it; a package for JPEG in Fledge is the next step there.

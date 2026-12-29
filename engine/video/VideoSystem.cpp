@@ -71,9 +71,9 @@ void VideoSystem::update(World& world, int64_t dtUs, const Host& host) {
             pb.ended = false;
             if (in.voice != audio::kNoVoice) {
                 host.audio->seekVoice(in.voice, float(double(in.player.clock().position()) / 1e6));
-                in.voiceLoops = in.player.clock().loops();
-                in.lastVoiceTime = float(double(in.player.clock().position()) / 1e6);
-                in.seekPending = true;   // the mixer reports the old voice time until it applies the seek
+                in.heard.loops = in.player.clock().loops();
+                in.heard.time = float(double(in.player.clock().position()) / 1e6);
+                in.heard.seekPending = true;   // the mixer reports the old voice time until it applies the seek
             }
         }
 
@@ -94,8 +94,8 @@ void VideoSystem::update(World& world, int64_t dtUs, const Host& host) {
             p.positional = positional;
             p.x = px; p.y = py; p.z = pz;
             in.voice = host.audio->playClip(in.clip, p, audio::Bus::Voice);
-            in.voiceLoops = in.player.clock().loops();
-            in.lastVoiceTime = p.startAt;
+            in.heard.loops = in.player.clock().loops();
+            in.heard.time = p.startAt;
         } else if (in.voice != audio::kNoVoice && (!soundOn)) {
             host.audio->stop(in.voice, 0.05f);
             in.voice = audio::kNoVoice;
@@ -114,15 +114,11 @@ void VideoSystem::update(World& world, int64_t dtUs, const Host& host) {
         int64_t heard = -1;
         if (in.voice != audio::kNoVoice && pb.playing) {
             const audio::VoiceState vs = host.audio->voiceState(in.voice);
-            if (vs.playing && in.seekPending) {
-                if (std::abs(vs.time - in.lastVoiceTime) < 0.1f) in.seekPending = false;   // seek applied
-            } else if (vs.playing) {
-                if (vs.time + 0.25f < in.lastVoiceTime) ++in.voiceLoops;   // the looping voice wrapped
+            if (vs.playing) {
                 // A voice whose time stands still while the game runs (stalled or silent device) stops being the
                 // clock after half a second, so the picture never freezes on a mixer that does not render.
-                in.stallUs = vs.time == in.lastVoiceTime ? in.stallUs + dtUs : 0;
-                in.lastVoiceTime = vs.time;
-                if (in.stallUs < 500000 && host.audioClock) heard = heardMicroseconds(vs.time, in.voiceLoops, in.player.durationUs());
+                in.heard.hear(vs.time, dtUs, in.player.durationUs(), host.audioClock);
+                heard = in.heard.heardUs;
             } else if (!src.loop) {
                 in.voice = audio::kNoVoice;   // the sound finished; the picture finishes on game time
             }
