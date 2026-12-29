@@ -1,0 +1,175 @@
+
+// Puzzles: puzzles.fdg, puzzle_*.fdg for engine/fledge/Puzzles.h. A stream of random numbers is its state and its step.
+@export(nemi_fdg_puzzle_flood_fill) fn puzzle_flood_fill(width, height, start: int, labels, found: [int]) -> int = puzzles.flood(width, height, start, labels, found)
+@export(nemi_fdg_puzzle_regions) fn puzzle_regions(width, height: int, labels, region, sizes: [int]) -> int = puzzles.regions(width, height, labels, region, sizes)
+
+fn _match3(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long]) -> puzzle_match3.Rules = puzzle_match3.Rules { n, holes, specials, collect }
+fn _board3(tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count) -> puzzle_match3.Board = puzzle_match3.Board { tiles, collected, count }
+
+@export(nemi_fdg_match3_valid) fn match3_valid(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long]) -> bool = puzzle_match3.valid(_match3(n, holes, specials, collect))
+@export(nemi_fdg_match3_valid_goals) fn match3_valid_goals(n: puzzle_match3.Match3Numbers, collect: [long]) -> bool = puzzle_match3.valid_goals(_match3(n, [], [], collect))
+@export(nemi_fdg_match3_valid_board) fn match3_valid_board(tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count) -> bool = puzzle_match3.valid_board(_board3(tiles, collected, count))
+@export(nemi_fdg_match3_fits) fn match3_fits(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count) -> bool = puzzle_match3.fits(_match3(n, holes, specials, []), _board3(tiles, collected, count))
+// For each group its color, shape, crossing, 1 for a row, how many cells, and those.
+@export(nemi_fdg_match3_groups) fn match3_groups(n: puzzle_match3.Match3Numbers, tiles: [puzzle_match3.PuzzleTile]) -> [int] {
+	let out: [int] = []
+	for g in puzzle_match3.groups(_match3(n, [], [], []), tiles) {
+		for v in [g.color, g.shape, g.crossing, int(g.in_row), len(g.cells)] { push(out, v) }
+		for v in g.cells { push(out, v) }
+	}
+	return out
+}
+@export(nemi_fdg_match3_legal) fn match3_legal(n: puzzle_match3.Match3Numbers, tiles: [puzzle_match3.PuzzleTile], from, to: int) -> bool = puzzle_match3.legal(_match3(n, [], [], []), tiles, from, to)
+@export(nemi_fdg_match3_moves) fn match3_moves(n: puzzle_match3.Match3Numbers, tiles: [puzzle_match3.PuzzleTile], most: int) -> [puzzle_match3.PuzzleSwap] = puzzle_match3.moves(_match3(n, [], [], []), tiles, most)
+@export(nemi_fdg_match3_shuffle) fn match3_shuffle(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], tiles: [puzzle_match3.PuzzleTile], stream: [long]) -> bool = puzzle_match3.shuffle(_match3(n, holes, specials, []), tiles, stream)
+@export(nemi_fdg_match3_generate) fn match3_generate(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], stream: [long]) -> [puzzle_match3.PuzzleTile] {
+	let r = _match3(n, holes, specials, [])
+	return puzzle_match3.valid(r) ? puzzle_match3.generate(r, stream) : []
+}
+// The tiles of a new game, or none.
+@export(nemi_fdg_match3_begin) fn match3_begin(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long], start: [puzzle_match3.PuzzleTile], stream: [long], counts: [puzzle_match3.Match3Count]) -> [puzzle_match3.PuzzleTile] {
+	if let b = puzzle_match3.begin(_match3(n, holes, specials, collect), start, stream) {
+		counts[0] = b.count
+		return b.tiles
+	}
+	return []
+}
+@export(nemi_fdg_match3_done) fn match3_done(n: puzzle_match3.Match3Numbers, collect: [long], tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count) -> bool = puzzle_match3.done(_match3(n, [], [], collect), _board3(tiles, collected, count))
+@export(nemi_fdg_match3_play) fn match3_play(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long], tiles: [puzzle_match3.PuzzleTile], collected: [u32], counts: [puzzle_match3.Match3Count], number: long, from, to: int, stream: [long], made: fn(int, int)) -> puzzle_match3.Match3Report {
+	let b = _board3(tiles, collected, counts[0])
+	let report = puzzle_match3.play(_match3(n, holes, specials, collect), b, number, from, to, stream, made)
+	counts[0] = b.count
+	return report
+}
+@export(nemi_fdg_match3_hint) fn match3_hint(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long], tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count, simple: bool) -> puzzle_match3.PuzzleSwap = puzzle_match3.hint(_match3(n, holes, specials, collect), _board3(tiles, collected, count), simple)
+@export(nemi_fdg_match3_bot) fn match3_bot(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long], tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_match3.PuzzleSwap = puzzle_bot.match3(_match3(n, holes, specials, collect), _board3(tiles, collected, count), skill, stream)
+
+fn _flood(n: puzzle_flood.FloodNumbers, cells: [u8]) -> puzzle_flood.Level = puzzle_flood.Level { n, cells }
+@export(nemi_fdg_flood_valid) fn flood_valid(n: puzzle_flood.FloodNumbers, cells: [u8]) -> bool = puzzle_flood.valid(_flood(n, cells))
+@export(nemi_fdg_flood_valid_board) fn flood_valid_board(cells: [u8], count: puzzle_flood.FloodCount) -> bool = puzzle_flood.valid_board(cells, count)
+@export(nemi_fdg_flood_fits) fn flood_fits(n: puzzle_flood.FloodNumbers, cells, now: [u8], count: puzzle_flood.FloodCount) -> bool = puzzle_flood.fits(_flood(n, cells), now, count)
+@export(nemi_fdg_flood_region) fn flood_region(n: puzzle_flood.FloodNumbers, now: [u8], found: [int]) -> int = puzzle_flood.region(_flood(n, []), now, found)
+@export(nemi_fdg_flood_play) fn flood_play(n: puzzle_flood.FloodNumbers, cells, now: [u8], counts: [puzzle_flood.FloodCount], number: long, color: int) -> int = puzzle_flood.play(_flood(n, cells), now, counts, number, color)
+@export(nemi_fdg_flood_solve) fn flood_solve(n: puzzle_flood.FloodNumbers, cells, now: [u8], count: puzzle_flood.FloodCount, most, used: long, path: [int]) -> puzzles.PuzzleEnd = puzzle_flood.solve(_flood(n, cells), now, count, most, used, path)
+@export(nemi_fdg_flood_hint) fn flood_hint(n: puzzle_flood.FloodNumbers, cells, now: [u8], count: puzzle_flood.FloodCount, most, used: long) -> int = puzzle_flood.hint(_flood(n, cells), now, count, most, used)
+@export(nemi_fdg_flood_bot) fn flood_bot(n: puzzle_flood.FloodNumbers, cells, now: [u8], count: puzzle_flood.FloodCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> int = puzzle_bot.flood(_flood(n, cells), now, count, skill, stream)
+
+fn _pipes(width, height: int, closed: bool, openings, flags: [u8]) -> puzzle_pipes.Level = puzzle_pipes.Level { width, height, closed, openings, flags }
+@export(nemi_fdg_pipes_turn) fn pipes_turn(openings, turns: int) -> int = puzzle_pipes.turn(openings, turns)
+@export(nemi_fdg_pipes_valid) fn pipes_valid(width, height: int, openings, flags: [u8]) -> bool = puzzle_pipes.valid(_pipes(width, height, false, openings, flags))
+@export(nemi_fdg_pipes_valid_board) fn pipes_valid_board(turned: [u8], count: puzzle_pipes.PipeCount) -> bool = puzzle_pipes.valid_board(turned, count)
+@export(nemi_fdg_pipes_fits) fn pipes_fits(width, height: int, openings, flags, turned: [u8], count: puzzle_pipes.PipeCount) -> bool = puzzle_pipes.fits(_pipes(width, height, false, openings, flags), turned, count)
+@export(nemi_fdg_pipes_reached) fn pipes_reached(width, height: int, openings, flags, turned, wet: [u8]) { puzzle_pipes.reached(_pipes(width, height, false, openings, flags), turned, wet) }
+@export(nemi_fdg_pipes_solved) fn pipes_solved(width, height: int, closed: bool, openings, flags, turned: [u8]) -> bool = puzzle_pipes.solved(_pipes(width, height, closed, openings, flags), turned)
+@export(nemi_fdg_pipes_play) fn pipes_play(width, height: int, closed: bool, openings, flags, turned: [u8], counts: [puzzle_pipes.PipeCount], number: long, cell, turns: int) -> bool = puzzle_pipes.play(_pipes(width, height, closed, openings, flags), turned, counts, number, cell, turns)
+@export(nemi_fdg_pipes_solve) fn pipes_solve(width, height: int, closed: bool, openings, flags: [u8], most, used: long, turned: [u8]) -> puzzles.PuzzleEnd = puzzle_pipes.solve(_pipes(width, height, closed, openings, flags), most, used, turned)
+@export(nemi_fdg_pipes_hint) fn pipes_hint(width, height: int, closed: bool, openings, flags, turned: [u8], count: puzzle_pipes.PipeCount, most, used: long) -> puzzle_pipes.PipeTurn = puzzle_pipes.hint(_pipes(width, height, closed, openings, flags), turned, count, most, used)
+@export(nemi_fdg_pipes_bot) fn pipes_bot(width, height: int, closed: bool, openings, flags, turned: [u8], count: puzzle_pipes.PipeCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_pipes.PipeTurn = puzzle_bot.pipes(_pipes(width, height, closed, openings, flags), turned, count, skill, stream)
+
+@export(nemi_fdg_tiles_valid) fn tiles_valid(width, height: int, tiles: [u16]) -> bool = puzzle_tiles.valid(width, height, tiles)
+@export(nemi_fdg_tiles_solvable) fn tiles_solvable(width, height: int, tiles: [u16]) -> bool = puzzle_tiles.solvable(width, height, tiles)
+@export(nemi_fdg_tiles_solved) fn tiles_solved(tiles: [u16]) -> bool = puzzle_tiles.solved(tiles)
+@export(nemi_fdg_tiles_shuffle) fn tiles_shuffle(width, height: int, tiles: [u16], stream: [long]) { puzzle_tiles.shuffle(width, height, tiles, stream) }
+@export(nemi_fdg_tiles_play) fn tiles_play(width, height: int, tiles: [u16], counts: [puzzle_tiles.TilesCount], number: long, cell: int) -> bool = puzzle_tiles.play(width, height, tiles, counts, number, cell)
+@export(nemi_fdg_tiles_solve) fn tiles_solve(width, height: int, tiles: [u16], count: puzzle_tiles.TilesCount, most, used: long, end: [puzzles.PuzzleEnd]) -> [int] {
+	let found: [int] = []
+	end[0] = puzzle_tiles.solve(width, height, tiles, count, most, used, found)
+	return found
+}
+@export(nemi_fdg_tiles_hint) fn tiles_hint(width, height: int, tiles: [u16], count: puzzle_tiles.TilesCount, most, used: long) -> int = puzzle_tiles.hint(width, height, tiles, count, most, used)
+@export(nemi_fdg_tiles_bot) fn tiles_bot(width, height: int, tiles: [u16], count: puzzle_tiles.TilesCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> int = puzzle_bot.tiles(width, height, tiles, count, skill, stream)
+
+fn _blocks(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock]) -> puzzle_blocks.Level = puzzle_blocks.Level { width, height, target, goal, walls, blocks }
+@export(nemi_fdg_blocks_valid) fn blocks_valid(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], start: [int]) -> bool = puzzle_blocks.valid(_blocks(width, height, target, goal, walls, blocks), start)
+@export(nemi_fdg_blocks_shift) fn blocks_shift(width, height: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], at: [int], block, direction: int) -> bool = puzzle_blocks.shift(_blocks(width, height, 0, 0, walls, blocks), at, block, direction)
+@export(nemi_fdg_blocks_play) fn blocks_play(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], start, at: [int], counts: [puzzle_blocks.BlocksCount], number: long, block, direction: int) -> bool = puzzle_blocks.play(_blocks(width, height, target, goal, walls, blocks), start, at, counts, number, block, direction)
+// Pairs of a block and a direction.
+@export(nemi_fdg_blocks_solve) fn blocks_solve(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], start, at: [int], most, used: long, end: [puzzles.PuzzleEnd]) -> [int] {
+	let found: [int] = []
+	end[0] = puzzle_blocks.solve(_blocks(width, height, target, goal, walls, blocks), start, at, most, used, found)
+	return found
+}
+// The block times 4 and the direction, or -1.
+@export(nemi_fdg_blocks_bot) fn blocks_bot(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], start, at: [int], count: puzzle_blocks.BlocksCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> int = puzzle_bot.blocks(_blocks(width, height, target, goal, walls, blocks), start, copy(at), count, skill, stream)
+
+fn _pack(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell]) -> puzzle_packing.Level = puzzle_packing.Level { width, height, all_pieces, shape, pieces, cells }
+@export(nemi_fdg_pack_forms) fn pack_forms(cells: [puzzle_packing.PuzzleCell], piece: puzzle_packing.PuzzlePiece) -> [puzzle_packing.PuzzleCell] {
+	let list: [puzzle_packing.PuzzleCell] = []
+	puzzle_packing.forms(cells, piece, list)
+	return list
+}
+@export(nemi_fdg_pack_valid) fn pack_valid(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell]) -> bool = puzzle_packing.valid(_pack(width, height, all_pieces, shape, pieces, cells))
+@export(nemi_fdg_pack_valid_board) fn pack_valid_board(placed: [puzzle_packing.PiecePlace], count: puzzle_packing.PackCount) -> bool = puzzle_packing.valid_board(placed, count)
+@export(nemi_fdg_pack_solve) fn pack_solve(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell], placed: [puzzle_packing.PiecePlace], ways, most, used: long, end: [puzzles.PuzzleEnd]) -> [puzzle_packing.PiecePlace] {
+	let found: [puzzle_packing.PiecePlace] = []
+	end[0] = puzzle_packing.solve(_pack(width, height, all_pieces, shape, pieces, cells), placed, ways, most, used, found)
+	return found
+}
+// All pieces that are placed after the move; `counts` stays as it is if the move is not allowed.
+@export(nemi_fdg_pack_play) fn pack_play(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell], placed: [puzzle_packing.PiecePlace], counts: [puzzle_packing.PackCount], number: long, action: int, p: puzzle_packing.PiecePlace) -> [puzzle_packing.PiecePlace] {
+	let now = copy(placed)
+	puzzle_packing.play(_pack(width, height, all_pieces, shape, pieces, cells), now, counts, number, action, p)
+	return now
+}
+@export(nemi_fdg_pack_hint) fn pack_hint(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell], placed: [puzzle_packing.PiecePlace], count: puzzle_packing.PackCount, most, used: long) -> puzzle_packing.PackAdvice = puzzle_packing.hint(_pack(width, height, all_pieces, shape, pieces, cells), placed, count, most, used)
+@export(nemi_fdg_pack_bot) fn pack_bot(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell], placed: [puzzle_packing.PiecePlace], count: puzzle_packing.PackCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_packing.PackAdvice = puzzle_bot.packing(_pack(width, height, all_pieces, shape, pieces, cells), placed, count, skill, stream)
+
+fn _rules(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int]) -> puzzle_rules.Level = puzzle_rules.Level { width, height, allowed, rules, cells, runs }
+@export(nemi_fdg_rules_valid) fn rules_valid(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int]) -> bool = puzzle_rules.valid(_rules(width, height, allowed, rules, cells, runs))
+@export(nemi_fdg_rules_valid_board) fn rules_valid_board(values: [i8], moves, last: long) -> bool = puzzle_rules.valid_board(values, moves, last)
+@export(nemi_fdg_rules_narrow) fn rules_narrow(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], most, used: long) -> puzzles.PuzzleEnd = puzzle_rules.narrow(_rules(width, height, allowed, rules, cells, runs), most, used)
+@export(nemi_fdg_rules_solve) fn rules_solve(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8], ways, most, used: long, found: [i8]) -> puzzles.PuzzleEnd = puzzle_rules.solve(_rules(width, height, allowed, rules, cells, runs), values, ways, most, used, found)
+@export(nemi_fdg_rules_broken) fn rules_broken(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8]) -> [int] = puzzle_rules.broken(_rules(width, height, allowed, rules, cells, runs), values)
+@export(nemi_fdg_rules_solved) fn rules_solved(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8]) -> bool = puzzle_rules.solved(_rules(width, height, allowed, rules, cells, runs), values)
+@export(nemi_fdg_rules_begin) fn rules_begin(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8]) -> bool = puzzle_rules.begin(_rules(width, height, allowed, rules, cells, runs), values)
+@export(nemi_fdg_rules_play) fn rules_play(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8], counts: [puzzle_rules.RulesCount], number: long, cell, value: int) -> bool = puzzle_rules.play(_rules(width, height, allowed, rules, cells, runs), values, counts, number, cell, value)
+@export(nemi_fdg_rules_hint) fn rules_hint(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8], count: puzzle_rules.RulesCount, most, used: long) -> puzzle_rules.PuzzleEntry = puzzle_rules.hint(_rules(width, height, allowed, rules, cells, runs), values, count, most, used)
+@export(nemi_fdg_rules_bot) fn rules_bot(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8], count: puzzle_rules.RulesCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_rules.PuzzleEntry = puzzle_bot.rules(_rules(width, height, allowed, rules, cells, runs), values, count, skill, stream)
+// A level as puzzle_levels.row has it, or nothing if these numbers make none.
+@export(nemi_fdg_rules_sudoku) fn rules_sudoku(box_width, box_height: int, cells: [i8]) -> [long] {
+	let out: [long] = []
+	if let l = puzzle_rules.sudoku(box_width, box_height, cells) { puzzle_levels.put_rules(out, l) }
+	return out
+}
+@export(nemi_fdg_rules_nonogram) fn rules_nonogram(width, height: int, lines, runs: [int]) -> [long] {
+	let out: [long] = []
+	if let l = puzzle_rules.nonogram(width, height, lines, runs) { puzzle_levels.put_rules(out, l) }
+	return out
+}
+
+fn _boxes(width, height: int, walls: [u8], goals: [int]) -> puzzle_boxes.Level = puzzle_boxes.Level { width, height, walls, goals }
+@export(nemi_fdg_boxes_valid) fn boxes_valid(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int]) -> bool = puzzle_boxes.valid(_boxes(width, height, walls, goals), player, boxes)
+@export(nemi_fdg_boxes_valid_all) fn boxes_valid_all(width, height: int, walls: [u8], goals, positions: [int]) -> bool = puzzle_boxes.valid_all(_boxes(width, height, walls, goals), positions)
+@export(nemi_fdg_boxes_solved) fn boxes_solved(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int]) -> bool {
+	let l = _boxes(width, height, walls, goals)
+	return puzzle_boxes.valid(l, player, boxes)&&puzzle_boxes.solved(l, boxes)
+}
+// player is -1, and nothing changes, if there is no such step.
+@export(nemi_fdg_boxes_step) fn boxes_step(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], direction: int) -> puzzle_boxes.BoxStep {
+	let l = _boxes(width, height, walls, goals)
+	return puzzle_boxes.valid(l, player, boxes) ? puzzle_boxes.step(l, player, boxes, direction) : puzzle_boxes.BoxStep { player: -1, box: -1 }
+}
+@export(nemi_fdg_boxes_dead_cells) fn boxes_dead_cells(width, height: int, walls: [u8], goals: [int]) -> [bool] = puzzle_boxes.dead_cells(_boxes(width, height, walls, goals))
+// `dead` may be empty.
+@export(nemi_fdg_boxes_stuck) fn boxes_stuck(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], dead: [bool]) -> bool {
+	let l = _boxes(width, height, walls, goals)
+	return puzzle_boxes.stuck(l, player, boxes, len(dead)==0 ? puzzle_boxes.dead_cells(l) : dead)
+}
+@export(nemi_fdg_boxes_solve) fn boxes_solve(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], wide: bool, most: long, end: [puzzles.PuzzleEnd]) -> [int] {
+	let l = _boxes(width, height, walls, goals)
+	let found: [int] = []
+	end[0] = wide ? puzzle_boxes.solve_wide(l, player, boxes, most, found) : puzzle_boxes.solve(l, player, boxes, most, found)
+	return found
+}
+@export(nemi_fdg_boxes_hint) fn boxes_hint(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], past: bool, most: long) -> puzzle_boxes.BoxAdvice = puzzle_boxes.hint(_boxes(width, height, walls, goals), player, boxes, past, most)
+@export(nemi_fdg_boxes_bot) fn boxes_bot(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], past: bool, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_boxes.BoxAdvice = puzzle_bot.boxes(_boxes(width, height, walls, goals), player, boxes, past, skill, stream)
+
+@export(nemi_fdg_machine_valid) fn machine_valid(program: [puzzle_machine.PuzzleOrder], words: int) -> bool = puzzle_machine.valid(program, words)
+@export(nemi_fdg_machine_valid_state) fn machine_valid_state(now: puzzle_machine.MachineNow, words, input: int) -> bool = puzzle_machine.valid_state(now, words, input)
+@export(nemi_fdg_machine_run) fn machine_run(program: [puzzle_machine.PuzzleOrder], words: int, before: puzzle_machine.MachineNow, registers, memory, input, output: [int], budget: int) -> puzzle_machine.MachineNow = puzzle_machine.run(program, words, before, registers, memory, input, output, budget)
+
+@export(nemi_fdg_puzzle_level) fn puzzle_level(kind: int, text, path: str) -> [long]! = puzzle_levels.row(kind, text, path)
+@export(nemi_fdg_puzzle_verdict) fn puzzle_verdict(text: str, nodes: long) -> int! {
+	return puzzle_levels.verdict(json.parse(text)?, nodes)
+}
+@export(nemi_fdg_puzzle_skill) fn puzzle_skill(skill: puzzle_bot.PuzzleSkill) -> bool = puzzle_bot.valid(skill)

@@ -1,0 +1,155 @@
+// What slows, holds, stuns or burns an actor (engine/mechanics/StatusEffects.h): how statuses add up, who is immune, harm on exact ticks.
+
+// A definition, whole numbers.
+const D_ID = 0
+const D_KIND = 1
+const D_LASTS = 2
+const D_EVERY = 3 // ticks between two harms
+const D_MOST = 4 // of one kind on an actor
+const D_SPEED = 5 // thousandths
+const D_HARM = 6
+const D_STACKING = 7
+const D_ANCHOR = 8
+const DEF = 9
+
+const SLOW = 0
+const ROOT = 1
+const STUN = 2
+const BURN = 3
+
+const EACH = 0 // every one counts by itself
+const REFRESH = 1
+const REJECT = 2
+
+// One on an actor: `words` of 64 bits, the same memory as `ticks` of 32 bits.
+const W_SERIAL = 0
+const W_DEF = 1
+const W_SOURCE = 2
+const WORDS = 5
+const T_FROM = 6
+const T_ENDS = 7
+const T_NEXT = 8
+const TICKS = 10
+
+const MOST = 256
+const LATEST = 4294967295
+
+fn sound(d: [long], at: int) -> bool {
+	let kind = d[at+D_KIND]
+	return d[at+D_ID]>0&&kind<=BURN&&d[at+D_LASTS]>0&&d[at+D_LASTS]<=360000&&d[at+D_EVERY]>0&&d[at+D_EVERY]<=36000
+		&&d[at+D_MOST]>=1&&d[at+D_MOST]<=64&&d[at+D_SPEED]>=0&&d[at+D_SPEED]<=1000&&d[at+D_HARM]>=0&&d[at+D_HARM]<=1000000000
+		&&d[at+D_STACKING]<=REJECT&&d[at+D_ANCHOR]<=1&&(kind==BURN||d[at+D_HARM]==0)
+}
+
+// How a status is taken.
+const APPLIED = 0
+const REFRESHED = 1
+const REJECTED = 2
+const IMMUNE = 3
+const INVALID = 4
+
+// 8 times the place of the one that is refreshed, or of the new one, and how it was taken. `held`: for how many there is room in `words`; a
+// new one is written behind the others.
+fn apply(d, words: [long], ticks: [u32], held: int, immune: bool, source, serial, last, tick: long) -> long {
+	if !sound(d, 0)||source<0||tick<last||tick+d[D_LASTS]>LATEST { return INVALID }
+	if immune { return IMMUNE }
+	var same = 0
+	var first = -1
+	for i in 0..held {
+		if words[WORDS*i+W_DEF]!=d[D_ID] { continue }
+		same += 1
+		if first<0 { first = i }
+	}
+	let ends = tick+d[D_LASTS]
+	if first>=0&&d[D_STACKING]==REJECT { return REJECTED }
+	if first>=0&&d[D_STACKING]==REFRESH {
+		ticks[TICKS*first+T_ENDS] = max(long(ticks[TICKS*first+T_ENDS]), ends)
+		words[WORDS*first+W_SOURCE] = source
+		return long(first)*8+REFRESHED
+	}
+	if same>=d[D_MOST]||held>=MOST { return REJECTED }
+	words[WORDS*held+W_SERIAL] = serial
+	words[WORDS*held+W_DEF] = d[D_ID]
+	words[WORDS*held+W_SOURCE] = source
+	ticks[TICKS*held+T_FROM] = tick
+	ticks[TICKS*held+T_ENDS] = ends
+	ticks[TICKS*held+T_NEXT] = min(tick+d[D_EVERY], ends)
+	return long(held)*8+APPLIED
+}
+
+// Where a definition is in the row that rises by id, or -1.
+fn found(defs: [long], id: long) -> int {
+	var low = 0
+	var high = len(defs)/DEF
+	while low<high {
+		let middle = (low+high)/2
+		if defs[DEF*middle+D_ID]<id { low = middle+1 } else { high = middle }
+	}
+	return DEF*low<len(defs)&&defs[DEF*low+D_ID]==id ? DEF*low : -1
+}
+
+// One tick. Gives how many stay, the speed in thousandths, 1 for stunned, 2 for held, how many harms there are, then the place in `defs`, the
+// serial and the source of each harm, and the place in `defs`, the serial and the last tick of each that ended. Nothing if a definition is
+// unknown. Those that stay move to the front.
+fn step(defs, words: [long], ticks: [u32], tick: long) -> [long] {
+	let held = len(words)/WORDS
+	let places = array(held, 0)
+	for i in 0..held {
+		places[i] = found(defs, words[WORDS*i+W_DEF])
+		if places[i]<0 { return [] }
+	}
+	let out: [long] = [0, 1000, 0, 0]
+	let ended: [long] = []
+	var stay = 0
+	for i in 0..held {
+		let d = places[i]
+		let kind = defs[d+D_KIND]
+		let w = WORDS*i
+		let t = TICKS*i
+		let from = long(ticks[t+T_FROM])
+		let ends = long(ticks[t+T_ENDS])
+		var next = long(ticks[t+T_NEXT])
+		if kind==BURN {
+			while next<=tick&&next<=ends&&next>from {
+				out[3] += 1
+				push(out, d)
+				push(out, words[w+W_SERIAL])
+				push(out, words[w+W_SOURCE])
+				if next==ends {
+					next = ends+1&LATEST
+					break
+				}
+				next = min(next+defs[d+D_EVERY], ends)
+			}
+		}
+		if ends<=tick {
+			push(ended, d)
+			push(ended, words[w+W_SERIAL])
+			push(ended, ends)
+			continue
+		}
+		if kind==STUN { out[2] = out[2]|1 } else if kind==ROOT { out[2] = out[2]|2 } else if kind==SLOW { out[1] = min(out[1], defs[d+D_SPEED]) }
+		if stay<i {
+			let to = WORDS*stay
+			for k in 0..WORDS { words[to+k] = words[w+k] }
+		}
+		ticks[TICKS*stay+T_NEXT] = next
+		stay += 1
+	}
+	if out[2]!=0 { out[1] = 0 }
+	out[0] = stay
+	for v in ended { push(out, v) }
+	return out
+}
+
+// The same status in the rules of a game (rules.json). `slow`, `every`: numbers as text.
+fn game_rules(d: [long], slow, every: str) -> str {
+	let what = match d[D_KIND] {
+		SLOW => $", \"mods\": [{{\"stat\": \"speed\", \"mul\": {slow}}}]"
+		ROOT => ", \"flags\": [\"root\"]"
+		STUN => ", \"flags\": [\"stun\"]"
+		_ => $", \"tick\": {{\"damage\": {d[D_HARM]}, \"interval\": {every}}}"
+	}
+	let stacking = d[D_STACKING]==EACH ? $", \"stacking\": \"independent\", \"maxStacks\": {d[D_MOST]}" : ", \"stacking\": \"refresh\""
+	return "{\"tags\": [\"debuff\"]"+what+stacking+"}"
+}

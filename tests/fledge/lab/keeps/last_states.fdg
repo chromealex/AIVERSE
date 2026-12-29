@@ -1,0 +1,416 @@
+// A match that the last one standing wins (engine/mechanics/laststanding/): what is kept of it from tick to tick, with saves and sums, and its rules from a file.
+// What happens in a tick is in last_field.fdg and last_table.fdg, where the places of the numbers have their names.
+use archive
+use last_field as field
+use last_table as table
+use random
+use real
+use rule_rows as rows
+use state_saves
+
+const CIRCLE = 120
+const FIRE = 121
+const CRATES = 122
+const FLIGHT = 123
+const JUMPER = 124
+const TABLE = 125
+const ROOM = 126
+
+// Whole numbers and places of one part of the match.
+struct Kept[T] {
+	s: [long]
+	n: [T]
+}
+
+fn _stream(seed: u64, way: u64) -> [long] {
+	let g = random.pcg(seed, way)
+	return [unchecked(long(g.state)), unchecked(long(g.step))]
+}
+
+fn _numbers[T: real.Real](a: archive.Archive, n: [T], from, to: int) { for i in from..to { n[i] = archive.number(a, n[i]) } }
+
+struct Event[T] {
+	kind: int
+	what: long // phase or number
+	n: [T] // a circle
+}
+
+fn _events[T](count: int, kinds: [int], circles: [T]) -> [Event[T]] {
+	let out: [Event[T]] = []
+	for i in 0..count { push(out, Event { kind: kinds[2*i], what: long(kinds[2*i+1])&0xffffffff, n: circles[3*i..3*i+3] }) }
+	return out
+}
+
+// ---- The circle that closes. Rules: `d` and `r` of last_field.fdg.
+fn new_circle[T: real.Real](like: T, seed: u64) -> Kept[T] {
+	let g = _stream(seed, 0x5a0e)
+	return Kept { s: [0, 0, 0, 0, 0, g[0], g[1]], n: array(6, real.whole(like, 0)) }
+}
+
+fn sound_circle[T: real.Real](k: Kept[T]) -> bool = field.sound_zone_state(k.s, k.n)
+
+fn _go_circle[T: real.Real](a: archive.Archive, k: Kept[T]) {
+	state_saves.row(a, k.s, 0, [1, 4, 4, 4])
+	_numbers(a, k.n, 0, 6)
+	state_saves.row(a, k.s, 5, [8, 8])
+	state_saves.row(a, k.s, 4, [0])
+}
+
+fn save_circle[T: real.Real](k: Kept[T]) -> [u8] = state_saves.save(CIRCLE, k, x => sound_circle(x), (a, x) => _go_circle(a, x))
+fn load_circle[T: real.Real](data: [u8], like: T) -> Kept[T]? = state_saves.load(CIRCLE, data, Kept { s: array(7, long(0)), n: array(6, real.whole(like, 0)) }, x => sound_circle(x), (a, x) => _go_circle(a, x))
+fn sum_of_circle[T: real.Real](k: Kept[T]) -> u64 = state_saves.sum_of(CIRCLE, k, (a, x) => _go_circle(a, x))
+
+// The events of a tick (field.ANNOUNCED ...); none if something is wrong, and then nothing changes.
+fn step_circle[T: real.Real](d: [long], r: [T], k: Kept[T], tick: long) -> [Event[T]]? {
+	let most = 3*field.PHASES+1
+	let kinds = array(2*most, 0)
+	let circles = array(3*most, r[0])
+	let count = field.zone(d, r, k.s, k.n, tick, kinds, circles)
+	return count<0 ? none : _events(count, kinds, circles)
+}
+
+fn _phase(d: [long], k: [long]) -> int = k[field.S_PHASE]<(len(d)-field.Z_PHASES)/field.PHASE ? field.Z_PHASES+field.PHASE*int(k[field.S_PHASE]) : -1
+
+// Where it is safe at a tick: x, z and the radius.
+fn circle_now[T: real.Real](d: [long], r: [T], k: Kept[T], tick: long) -> [T] {
+	let out = array(3, r[0])
+	let p = _phase(d, k.s)
+	field.zone_now(k.s[field.S_STAGE], k.s[field.S_SINCE], k.s[field.S_BEGUN]!=0, p<0 ? -1 : d[p+field.P_SHRINK], tick, r[field.Z_FIRST..field.Z_FIRST+3], k.n, out)
+	return out
+}
+
+// The circle that was announced.
+fn circle_next[T](r: [T], k: Kept[T]) -> [T] = k.s[field.S_STAGE]==field.IDLE ? r[field.Z_FIRST..field.Z_FIRST+3] : k.n[3..6]
+
+// Ticks to the end of the stage, 0 if there is none.
+fn circle_left(d, s: [long], tick: long) -> long {
+	let p = _phase(d, s)
+	let stage = s[field.S_STAGE]
+	if p<0||stage==field.CLOSED { return 0 }
+	if stage==field.IDLE { return max(d[field.Z_START]-tick, 0) }
+	return max(((s[field.S_SINCE]+d[p+(stage==field.WAITING ? field.P_WAIT : field.P_SHRINK)])&0xffffffff)-tick, 0)
+}
+
+// What one outside of the circle loses in this tick.
+fn circle_harm(d, s: [long], tick: long) -> long {
+	if s[field.S_STAGE]==field.IDLE {
+		let each = d[field.Z_EARLY_EACH]
+		return each!=0&&tick%each==0 ? d[field.Z_EARLY] : 0
+	}
+	let p = _phase(d, s)
+	if p<0||d[p+field.P_EACH]==0||tick<d[field.Z_START] { return 0 }
+	return (tick-d[field.Z_START])%d[p+field.P_EACH]==0 ? d[p+field.P_DAMAGE] : 0
+}
+
+fn out_of_circle[T: real.Real](d: [long], r: [T], k: Kept[T], tick: long, x, z: T) -> bool {
+	let c = circle_now(d, r, k, tick)
+	return !field.inside(c[0], c[1], c[2], x, z)
+}
+
+// ---- Places under fire.
+fn new_fire[T: real.Real](like: T, d: [long], seed: u64) -> Kept[T] {
+	let g = _stream(seed, 0xb0b)
+	return Kept { s: [0, 0, d[field.B_FIRST], 0, 0, g[0], g[1]], n: array(3, real.whole(like, 0)) }
+}
+
+fn sound_fire[T: real.Real](k: Kept[T]) -> bool = field.sound_fire_state(k.s, k.n)
+
+fn _go_fire[T: real.Real](a: archive.Archive, k: Kept[T]) {
+	state_saves.row(a, k.s, 0, [1, 4, 4, 4, 0])
+	_numbers(a, k.n, 0, 3)
+	state_saves.row(a, k.s, 5, [8, 8])
+}
+
+fn save_fire[T: real.Real](k: Kept[T]) -> [u8] = state_saves.save(FIRE, k, x => sound_fire(x), (a, x) => _go_fire(a, x))
+fn load_fire[T: real.Real](data: [u8], like: T) -> Kept[T]? = state_saves.load(FIRE, data, Kept { s: array(7, long(0)), n: array(3, real.whole(like, 0)) }, x => sound_fire(x), (a, x) => _go_fire(a, x))
+fn sum_of_fire[T: real.Real](k: Kept[T]) -> u64 = state_saves.sum_of(FIRE, k, (a, x) => _go_fire(a, x))
+
+fn step_fire[T: real.Real](d: [long], r: [T], k: Kept[T], safe: [T], tick: long) -> [Event[T]]? {
+	let kinds = array(2*67, 0)
+	let circles = array(3*67, r[0])
+	let count = field.fire(d, r, k.s, k.n, safe, tick, kinds, circles)
+	return count<0 ? none : _events(count, kinds, circles)
+}
+
+// ---- Crates. `s` is the state, `falling` and `places` are those in the air.
+struct Crates[T] {
+	s, falling: [long]
+	places: [T]
+}
+
+struct Crate[T] {
+	lands: bool // else it was only told
+	id, down: long // its number, the tick when it is on the ground
+	x, z: T
+}
+
+fn new_crates[T: real.Real](like: T, seed: u64) -> Crates[T] {
+	let g = _stream(seed, 0xd209)
+	let places: [T] = []
+	return Crates { s: [0, 0, 0, g[0], g[1]], falling: [], places }
+}
+
+fn sound_crates[T: real.Real](k: Crates[T]) -> bool = field.sound_crates_state(k.s, k.falling, k.places, len(k.falling)/field.CRATE)
+
+fn _go_crates[T: real.Real](a: archive.Archive, k: Crates[T], like: T) {
+	state_saves.row(a, k.s, 0, [4, 4])
+	let many = archive.count(a, len(k.falling)/field.CRATE, 1)
+	if !a.writing {
+		for _ in 0..field.CRATE*many { push(k.falling, 0) }
+		for _ in 0..2*many { push(k.places, like) }
+	}
+	for i in 0..many {
+		state_saves.row(a, k.falling, field.CRATE*i, [4, 4, 4])
+		_numbers(a, k.places, 2*i, 2*i+2)
+		state_saves.row(a, k.falling, field.CRATE*i+3, [0])
+	}
+	state_saves.row(a, k.s, field.D_STREAM, [8, 8])
+	state_saves.row(a, k.s, field.D_BEGUN, [0])
+}
+
+fn save_crates[T: real.Real](k: Crates[T], like: T) -> [u8] = state_saves.save(CRATES, k, x => sound_crates(x), (a, x) => _go_crates(a, x, like))
+fn load_crates[T: real.Real](data: [u8], like: T) -> Crates[T]? {
+	let places: [T] = []
+	return state_saves.load(CRATES, data, Crates { s: array(5, long(0)), falling: [], places }, x => sound_crates(x), (a, x) => _go_crates(a, x, like))
+}
+fn sum_of_crates[T: real.Real](k: Crates[T], like: T) -> u64 = state_saves.sum_of(CRATES, k, (a, x) => _go_crates(a, x, like))
+
+fn _crate[T](k: Crates[T], i: int, lands: bool) -> Crate[T] = Crate { lands, id: k.falling[field.CRATE*i], down: k.falling[field.CRATE*i+2], x: k.places[2*i], z: k.places[2*i+1] }
+
+// The crates that were told or are down in this tick.
+fn step_crates[T: real.Real](d: [long], r: [T], k: Crates[T], area: [T], tick: long) -> [Crate[T]]? {
+	let before = len(k.falling)/field.CRATE
+	for _ in 0..field.CRATE { push(k.falling, 0) } // room for one more
+	push(k.places, r[0])
+	push(k.places, r[0])
+	let news = [0, 0]
+	let still = field.crates(d, r, k.s, k.falling, k.places, before, area, tick, news)
+	let out: [Crate[T]] = []
+	if still>=0 {
+		if news[0]!=0 { push(out, _crate(k, d[field.C_FALL]!=0 ? still-1 : still+news[1]-1, false)) }
+		for i in still..still+news[1] { push(out, _crate(k, i, true)) }
+	}
+	let left = still<0 ? before : still
+	while len(k.falling)>field.CRATE*left { pop(k.falling) }
+	while len(k.places)>2*left { pop(k.places) }
+	return still<0 ? none : out
+}
+
+// ---- The flight. State: first tick, how long it takes, whether there is one; the way.
+fn _go_flight[T: real.Real](a: archive.Archive, k: Kept[T]) {
+	_numbers(a, k.n, 0, 6)
+	state_saves.row(a, k.s, 0, [4, 4, 0])
+}
+
+fn no_flight[T: real.Real](like: T) -> Kept[T] = Kept { s: [0, 0, 0], n: array(6, real.whole(like, 0)) }
+
+fn plan_flight[T: real.Real](r: [T], door: long, bounds: [T], seed: u64, start: long) -> Kept[T]? {
+	let k = no_flight(r[0])
+	let takes = field.plan_flight(r, door, bounds, _stream(seed, 0xf11), start, k.n)
+	if takes<=0 { return none }
+	k.s[0] = start
+	k.s[1] = takes
+	k.s[2] = 1
+	return k
+}
+
+fn sound_flight[T: real.Real](k: Kept[T]) -> bool = field.sound_flight(k.s[2]!=0, k.s[0], k.s[1], k.n)
+fn save_flight[T: real.Real](k: Kept[T]) -> [u8] = state_saves.save(FLIGHT, k, x => sound_flight(x), (a, x) => _go_flight(a, x))
+fn load_flight[T: real.Real](data: [u8], like: T) -> Kept[T]? = state_saves.load(FLIGHT, data, no_flight(like), x => sound_flight(x), (a, x) => _go_flight(a, x))
+fn sum_of_flight[T: real.Real](k: Kept[T]) -> u64 = state_saves.sum_of(FLIGHT, k, (a, x) => _go_flight(a, x))
+
+fn _takes(f: [long]) -> long = f[2]!=0 ? f[1] : -1
+
+fn flight_at[T: real.Real](k: Kept[T], tick: long) -> [T] {
+	let out = array(3, k.n[0])
+	field.flight_at(k.s[0], _takes(k.s), k.n, tick, out)
+	return out
+}
+
+fn flight_speed[T: real.Real](k: Kept[T]) -> [T] {
+	let out = array(3, k.n[0])
+	field.flight_speed(_takes(k.s), k.n, out)
+	return out
+}
+
+fn door_open(f: [long], door, tick: long) -> bool = f[2]!=0&&tick>=(f[0]+door&0xffffffff)
+fn flight_over(f: [long], tick: long) -> bool = f[2]!=0&&tick>=(f[0]+f[1]&0xffffffff)
+
+// ---- One who jumps.
+fn new_jumper[T: real.Real](like: T) -> Kept[T] = Kept { s: [0, 0, 0, 0], n: array(6, real.whole(like, 0)) }
+
+fn sound_jumper[T: real.Real](k: Kept[T]) -> bool = field.sound_jumper(k.s, k.n)
+
+fn _go_jumper[T: real.Real](a: archive.Archive, k: Kept[T]) {
+	state_saves.row(a, k.s, 0, [1])
+	_numbers(a, k.n, 0, 6)
+	state_saves.row(a, k.s, 1, [4, 4, 0])
+}
+
+fn save_jumper[T: real.Real](k: Kept[T]) -> [u8] = state_saves.save(JUMPER, k, x => sound_jumper(x), (a, x) => _go_jumper(a, x))
+fn load_jumper[T: real.Real](data: [u8], like: T) -> Kept[T]? = state_saves.load(JUMPER, data, new_jumper(like), x => sound_jumper(x), (a, x) => _go_jumper(a, x))
+fn sum_of_jumper[T: real.Real](k: Kept[T]) -> u64 = state_saves.sum_of(JUMPER, k, (a, x) => _go_jumper(a, x))
+
+// What happened (field.JUMPED ..., field.NOTHING), -1 if something is wrong. `does`: 1 jump, 2 open, 4 dive.
+fn step_jumper[T: real.Real](r: [T], delay: long, plane: [T], door: long, f, k: Kept[T], x, z: T, does: int, ground: T, tick: long) -> int =
+	field.jump(r, delay, plane, door, f.s[0], _takes(f.s), f.n, k.s, k.n, x, z, does, ground, tick)
+
+// ---- The table of the match.
+fn new_table(knocks, finish, friends: bool) -> table.Table = table.Table { m: [0, 0, 0, 0], players: [], teams: [], lines: [], count: 0, knocks, finish, friends }
+
+fn sound_table(t: table.Table) -> bool = table.sound(t.m, t.players, t.teams)
+
+fn _go_table(a: archive.Archive, t: table.Table) {
+	state_saves.rows(a, t.players, [8, 8, 1, 4, 4, 4, 4, 8, 8, 8], true)
+	state_saves.rows(a, t.teams, [8, 4, 4], true)
+	state_saves.row(a, t.m, 0, [8, 0, 0, 4])
+}
+
+fn save_table(t: table.Table) -> [u8] = state_saves.save(TABLE, t, sound_table, _go_table)
+fn load_table(data: [u8], knocks, finish, friends: bool) -> table.Table? = state_saves.load(TABLE, data, new_table(knocks, finish, friends), sound_table, _go_table)
+fn sum_of_table(t: table.Table) -> u64 = state_saves.sum_of(TABLE, t, _go_table)
+
+fn _place(list: [long], width: int, id: long) -> int {
+	var i = 0
+	while i<len(list)&&list[i]<id { i += width }
+	return i
+}
+
+fn _insert(list: [long], at: int, id: long, width: int) { for i in 0..width { insert(list, at+i, i==0 ? id : 0) } }
+
+// Another one for the match, before it begins.
+fn join(t: table.Table, player, team: long) -> bool {
+	let at = _place(t.players, table.PLAYER, player)
+	if t.m[table.M_BEGUN]!=0||player<=0||team<=0||at<len(t.players)&&t.players[at]==player||len(t.players)>=table.MOST*table.PLAYER { return false }
+	_insert(t.players, at, player, table.PLAYER)
+	t.players[at+table.TEAM] = team
+	let row = _place(t.teams, table.TEAMS, team)
+	if row==len(t.teams)||t.teams[row]!=team { _insert(t.teams, row, team, table.TEAMS) }
+	return true
+}
+
+// Room for what a call tells; the lines are those of the last call.
+fn _ready(t: table.Table) -> table.Table {
+	let most = table.LINE*(len(t.players)/table.PLAYER+len(t.teams)/table.TEAMS+2)
+	while len(t.lines)<most { push(t.lines, 0) }
+	t.count = 0
+	return t
+}
+
+fn begin(t: table.Table, tick: long) -> bool = table.begin(_ready(t), tick)
+fn down(t: table.Table, victim, by, with, tick: long) -> bool = table.down(_ready(t), victim, by, with, tick)
+fn out(t: table.Table, victims: [long], with, tick: long) -> bool = table.out(_ready(t), victims, with, tick) // victims: each with who did it
+fn help(t: table.Table, victim, by, tick: long) -> bool = table.help(_ready(t), victim, by, tick)
+fn hurt(t: table.Table, by, victim, much, tick: long) -> bool = table.hurt(_ready(t), by, victim, much, tick)
+
+fn teams_in(teams: [long]) -> int {
+	var n = 0
+	for i in 0..len(teams)/table.TEAMS { if teams[table.TEAMS*i+table.T_PLACE]==0 { n += 1 } }
+	return n
+}
+
+// ---- The waiting room.
+fn new_room() -> [long] = [0, 0, 0, 0, 0, 0]
+
+fn _go_room(a: archive.Archive, s: [long]) { state_saves.row(a, s, 0, [1, 4, 4, 4, 0]) }
+
+fn save_room(s: [long]) -> [u8] = state_saves.save(ROOM, s, table.sound_room_state, _go_room)
+fn load_room(data: [u8]) -> [long]? = state_saves.load(ROOM, data, new_room(), table.sound_room_state, _go_room)
+fn sum_of_room(s: [long]) -> u64 = state_saves.sum_of(ROOM, s, _go_room)
+
+// Ticks until the match begins, 0 if nobody counts.
+fn room_left(d, s: [long], tick: long) -> long = s[0]==table.COUNTS ? max((s[2]+d[table.W_COUNT]&0xffffffff)-tick, 0) : 0
+
+// ---- The rules of a match, from the row that a reader gave (rule_reader.fdg, 21).
+struct Rules[T] {
+	circle: [long]
+	circle_n: [T] // bounds, the first circle and so on
+	plane: [T] // none: nobody flies in
+	door: long
+	jump: [T]
+	delay: long
+	fire: [long]
+	fire_n: [T]
+	crates: [long]
+	crates_n: [T]
+	knocks, finish, friends: bool
+	room: [long]
+}
+
+fn _taken[T: real.Real](r: rows.Row, like: T, usual: [long], of: long) -> [T] = map(usual, v => rows.taken_number(r, real.ratio(like, v, of)))
+
+fn _whole(r: rows.Row, usual: [long]) -> [long] = map(usual, v => rows.taken_or(r, v))
+
+fn usual_jump[T: real.Real](like: T) -> [T] {
+	let out: [T] = []
+	let parts: [long] = [1, 30, 2, 1, 3, 1, 1, 1, 3, 2, 1, 5, 2, 3, 1, 20, 150, 1, 40, 1]
+	for i in 0..len(parts)/2 { push(out, real.ratio(like, parts[2*i], parts[2*i+1])) }
+	return out
+}
+
+// None if the rules are out of range.
+fn rules[T: real.Real](row: [long], like: T) -> Rules[T]? {
+	let r = rows.reading(row)
+	let zero = real.whole(like, 0)
+	let n = _taken(r, like, [0, 0, 0, 0], 1)
+	let wide = n[2]-n[0]
+	let deep = n[3]-n[1]
+	var x = real.part(n[0]+n[2], 2)
+	var z = real.part(n[1]+n[3], 2)
+	if rows.taken_part(r) {
+		x = rows.taken_number(r, x)
+		z = rows.taken_number(r, z)
+	}
+	push(n, x)
+	push(n, z)
+	push(n, rows.taken_number(r, real.part(real.root(wide*wide+deep*deep), 2)))
+	let circle = [rows.taken_or(r, 0), 0, 0]
+	push(n, rows.taken_number(r, real.whole(like, 1)))
+	circle[1] = rows.taken_or(r, 0)
+	circle[2] = rows.taken_or(r, 0)
+	for _ in 0..int(rows.taken(r)) {
+		push(circle, rows.taken_or(r, 0))
+		push(circle, rows.taken_or(r, 1))
+		push(n, rows.taken_number(r, zero))
+		push(circle, rows.taken_or(r, 1))
+		push(circle, rows.taken_or(r, 30))
+		let own = rows.taken_part(r)
+		push(circle, own ? 1 : 0)
+		for _ in 0..2 { push(n, own ? rows.taken_number(r, zero) : zero) }
+	}
+	let empty: [T] = []
+	let out = Rules { circle, circle_n: n, plane: empty, door: 150, jump: usual_jump(like), delay: 0, fire: [], fire_n: empty, crates: [], crates_n: empty, knocks: true, finish: true, friends: false, room: [] }
+	if rows.taken_part(r) {
+		out.plane = _taken(r, like, [3, 800, 200, 0], 1)
+		out.door = rows.taken_or(r, 150)
+		push(out.plane, rows.taken_number(r, real.ratio(like, 1, 4)))
+	}
+	if rows.taken_part(r) {
+		out.jump = map(out.jump, v => rows.taken_number(r, v))
+		out.delay = rows.taken_or(r, 0)
+	}
+	if rows.taken_part(r) {
+		out.fire = _whole(r, [0, 3600, 600, 0])
+		let radius = rows.taken_number(r, real.whole(like, 100))
+		for v in _whole(r, [150, 10, 1]) { push(out.fire, v) }
+		out.fire_n = [radius, rows.taken_number(r, real.whole(like, 6))]
+		push(out.fire, rows.taken_or(r, 60))
+	}
+	if rows.taken_part(r) {
+		out.crates = _whole(r, [0, 3600, 4, 600])
+		let high = rows.taken_number(r, real.whole(like, 300))
+		push(out.crates, rows.taken_or(r, 1))
+		out.crates_n = [high, rows.taken_number(r, real.whole(like, 10))]
+	}
+	if rows.taken_part(r) {
+		out.knocks = rows.taken_or(r, 1)!=0
+		out.finish = rows.taken_or(r, 1)!=0
+		out.friends = rows.taken_or(r, 0)!=0
+	}
+	if rows.taken_part(r) {
+		let w = _whole(r, [100, 100, 2, 1800, 300, 1])
+		out.room = [w[2], w[1], w[0], w[3], w[4], w[5]]
+	}
+	let sound = field.sound_zone(out.circle, out.circle_n)&&(len(out.plane)==0||field.sound_flight_rules(out.plane, out.door))&&field.sound_jump(out.jump, out.delay)
+	return sound&&(len(out.fire)==0||field.sound_fire(out.fire, out.fire_n))&&(len(out.crates)==0||field.sound_crates(out.crates, out.crates_n))&&(len(out.room)==0||table.sound_room(out.room)) ? out : none
+}

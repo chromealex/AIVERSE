@@ -1,0 +1,123 @@
+
+// Turn tactics: tactics_board.fdg, tactics_levels.fdg, tactics_turns.fdg, tactics_bot.fdg, tactics_files.fdg for engine/fledge/Tactics.h.
+fn _tactics_board(hex: bool, width, height: int, cells: [tactics_board.TacticsGround]) -> tactics_board.Board = tactics_board.Board { hex, width, height, cells }
+@export(nemi_fdg_tactics_grid) fn tactics_grid(hex: bool, width, height: int, cells: [tactics_board.TacticsGround]) -> bool = tactics_board.valid(_tactics_board(hex, width, height, cells))
+@export(nemi_fdg_tactics_fire) fn tactics_fire(f: tactics_board.TacticsFire) -> bool = tactics_board.fair(f)
+@export(nemi_fdg_tactics_distance) fn tactics_distance(hex: bool, width, height: int, from, to: int) -> int = tactics_board.distance(tactics_board.Board { hex, width, height, cells: [] }, from, to)
+@export(nemi_fdg_tactics_neighbours) fn tactics_neighbours(hex: bool, width, height: int, at: int, sides: bool) -> [int] = tactics_board.neighbours(tactics_board.Board { hex, width, height, cells: [] }, at, sides)
+@export(nemi_fdg_tactics_step) fn tactics_step(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], from, to: int) -> int = tactics_board.step(_tactics_board(hex, width, height, cells), from, to)
+@export(nemi_fdg_tactics_reach) fn tactics_reach(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], start, budget: int, held: [u8], costs, parents: [int]) -> bool {
+	let b = _tactics_board(hex, width, height, cells)
+	if budget<0||len(held)!=len(cells)||!tactics_board.valid(b)||!tactics_board.inside(b, start) { return false }
+	tactics_board.reach(b, [], start, budget, held, _ => 0, costs, parents)
+	return true
+}
+@export(nemi_fdg_tactics_path) fn tactics_path(costs, parents: [int], start, to: int) -> [int] = tactics_board.path(costs, parents, start, to)
+@export(nemi_fdg_tactics_line) fn tactics_line(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], from, to: int, row: [int]) -> tactics_board.TacticsTrace = tactics_board.trace(_tactics_board(hex, width, height, cells), from, to, row)
+@export(nemi_fdg_tactics_shelter) fn tactics_shelter(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], at, attacker, cone: int) -> tactics_board.TacticsShelter = tactics_board.shelter(_tactics_board(hex, width, height, cells), at, attacker, cone)
+@export(nemi_fdg_tactics_shot) fn tactics_shot(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], f: tactics_board.TacticsFire, from, to: int, w: tactics_board.TacticsAim, overwatch: bool) -> tactics_board.TacticsHit = tactics_board.shot(_tactics_board(hex, width, height, cells), f, from, to, w, overwatch)
+@export(nemi_fdg_tactics_sees) fn tactics_sees(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], from, to, sight: int) -> bool = tactics_board.sees(_tactics_board(hex, width, height, cells), from, to, sight)
+
+fn _tower(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int) -> tactics_levels.Tower = tactics_levels.Tower { b: _tactics_board(hex, width, height, cells), levels, floors, bonus }
+@export(nemi_fdg_tower_valid) fn tower_valid(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int, stairs: [tactics_levels.TacticsStairs]) -> bool = tactics_levels.valid(_tower(hex, width, height, cells, levels, floors, bonus), stairs)
+@export(nemi_fdg_tower_reach) fn tower_reach(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int, stairs: [tactics_levels.TacticsStairs], start, budget: int, taken: fn(long) -> long, costs, parents: [int]) {
+	tactics_levels.reach(_tower(hex, width, height, cells, levels, floors, bonus), stairs, start, budget, taken, costs, parents)
+}
+@export(nemi_fdg_tower_sees) fn tower_sees(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int, from_level, from, to_level, to, sight: int) -> bool = tactics_levels.sees(_tower(hex, width, height, cells, levels, floors, bonus), from_level, from, to_level, to, sight)
+@export(nemi_fdg_tower_shot) fn tower_shot(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int, f: tactics_board.TacticsFire, from_level, from, to_level, to: int, w: tactics_board.TacticsAim, overwatch: bool) -> tactics_board.TacticsHit = tactics_levels.shot(_tower(hex, width, height, cells, levels, floors, bonus), f, from_level, from, to_level, to, w, overwatch)
+
+fn _scene(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind]) -> tactics_turns.Scene = tactics_turns.Scene { b: _tactics_board(hex, width, height, cells), laws, kinds }
+// The fight of rows if it fits to the scene
+fn _fight(s: tactics_turns.Scene, units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, stream: [long]) -> tactics_turns.Fight? {
+	if let f = tactics_turns.open(units, speeds, order, guards, p, stream) { return tactics_turns.fits(s, f) ? f : none }
+	return none
+}
+@export(nemi_fdg_tactics_faults) fn tactics_faults(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], ids: [long]) -> [str] = tactics_turns.faults(_scene(hex, width, height, cells, laws, kinds), ids)
+@export(nemi_fdg_tactics_scene) fn tactics_scene(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind]) -> bool = tactics_turns.valid(_scene(hex, width, height, cells, laws, kinds))
+@export(nemi_fdg_tactics_valid) fn tactics_valid(units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace) -> bool = tactics_turns.open(units, speeds, order, guards, p, [])!=none
+@export(nemi_fdg_tactics_fits) fn tactics_fits(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace) -> bool = _fight(_scene(hex, width, height, cells, laws, kinds), units, speeds, order, guards, p, [])!=none
+@export(nemi_fdg_tactics_visible) fn tactics_visible(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], team, cell: int) -> bool {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	for o in units {
+		if !o.alive||o.team!=team||!tactics_board.inside(s.b, o.cell)||!tactics_board.inside(s.b, cell) { continue }
+		let k = tactics_turns.kind_of(s, o.def)
+		if k>=0&&tactics_board.sees(s.b, o.cell, cell, kinds[k].sight) { return true }
+	}
+	return false
+}
+@export(nemi_fdg_tactics_actions) fn tactics_actions(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, unit: long) -> [tactics_turns.TacticsDeed] {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	if let f = _fight(s, units, speeds, order, guards, p, []) { return tactics_turns.actions(s, f, unit) }
+	return []
+}
+@export(nemi_fdg_tactics_move_cost) fn tactics_move_cost(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, unit: long, cell: int) -> int {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	if let f = _fight(s, units, speeds, order, guards, p, []) {
+		let i = tactics_turns.place(units, unit)
+		return i<0 ? 0 : tactics_turns.move_cost(s, f, i, cell)
+	}
+	return 0
+}
+// `order` and `guards` have room for all units, `p` is one place, and its orders are -1 if the units do not fit.
+@export(nemi_fdg_tactics_begin) fn tactics_begin(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: [tactics_turns.TacticsPlace]) {
+	let f = tactics_turns.Fight { units, speeds, order: [], guards: [], spent: array(len(units), false), p: tactics_turns.TacticsPlace { last: 0, round: 1, cursor: 0, orders: 0, guards: 0, winner: tactics_turns.NOBODY }, news: [], chances: [] }
+	p[0].orders = -1
+	if tactics_turns.begin(_scene(hex, width, height, cells, laws, kinds), f) { p[0] = tactics_turns.close(f, order, guards) }
+}
+@export(nemi_fdg_tactics_act) fn tactics_act(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: [tactics_turns.TacticsPlace], stream: [long], team: int, unit: long, a: tactics_turns.TacticsDeed, last: long) -> [tactics_turns.TacticsNews] {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	let was = p[0]
+	p[0].orders = -1
+	if let f = _fight(s, units, speeds, order, guards, was, stream) {
+		if !tactics_turns.act(s, f, team, unit, a, last) { return [] }
+		p[0] = tactics_turns.close(f, order, guards)
+		return f.news
+	}
+	return []
+}
+@export(nemi_fdg_tactics_quicken) fn tactics_quicken(row: [tactics_turns.TacticsSpeed], n: int, m: tactics_turns.TacticsSpeed) -> int = tactics_turns.quicken(row, n, m)
+// `sights` and `ids` have room for all units; units are -1 if the fight does not fit.
+@export(nemi_fdg_tactics_view) fn tactics_view(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, team: int, sights: [tactics_turns.TacticsSight], ids: [long]) -> tactics_turns.TacticsSeen {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	if team>0 { if let f = _fight(s, units, speeds, order, guards, p, []) { return tactics_turns.view(s, f, team, sights, ids) } }
+	return tactics_turns.TacticsSeen { active: 0, units: -1, orders: 0 }
+}
+@export(nemi_fdg_tactics_heard) fn tactics_heard(units: [tactics_turns.TacticsSight], news: [tactics_turns.TacticsNews]) -> int = tactics_turns.heard(units, news)
+@export(nemi_fdg_tactics_may_order) fn tactics_may_order(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, team: int, wishes: [tactics_turns.TacticsWish]) -> bool {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	if let f = _fight(s, units, speeds, order, guards, p, []) { return tactics_turns.may_order(s, f, team, wishes) }
+	return false
+}
+@export(nemi_fdg_tactics_resolve) fn tactics_resolve(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: [tactics_turns.TacticsPlace], stream: [long], wishes: [tactics_turns.TacticsWish], last: long) -> [tactics_turns.TacticsNews] {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	let was = p[0]
+	p[0].orders = -1
+	if let f = _fight(s, units, speeds, order, guards, was, stream) {
+		if !tactics_turns.resolve(s, f, wishes, last) { return [] }
+		p[0] = tactics_turns.close(f, order, guards)
+		return f.news
+	}
+	return []
+}
+@export(nemi_fdg_tactics_weights) fn tactics_weights(w: tactics_bot.TacticsWeights) -> bool = tactics_bot.valid(w)
+@export(nemi_fdg_tactics_choose) fn tactics_choose(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsSight], team: int, active: long, winner, goal: int, w: tactics_bot.TacticsWeights) -> tactics_bot.TacticsChoice = tactics_bot.choose(_scene(hex, width, height, cells, laws, kinds), units, team, active, winner, goal, w)
+
+@export(nemi_fdg_tactics_read_laws) fn tactics_read_laws(text: str, r: tactics_turns.TacticsLaws) -> tactics_turns.TacticsLaws! {
+	return tactics_files.laws(json.parse(text)?, r)
+}
+// 11 numbers of the board and the rules (hexagons, width, height, 8 of the fire), the rounds, whether an attack ends the turn, how many kinds;
+// 3 for each cell, 11 for each kind, 4 for each unit (number, kind, team, cell).
+@export(nemi_fdg_tactics_read) fn tactics_read(text: str, r: tactics_turns.TacticsLaws) -> [long]! {
+	let start = tactics_files.read(json.parse(text)?, r)?
+	let b = start.s.b
+	let l = start.s.laws
+	let out: [long] = [long(b.hex), b.width, b.height, l.fire.half, l.fire.full, l.fire.flank, l.fire.range, l.fire.overwatch, l.fire.least, l.fire.most, l.fire.cone, l.rounds, long(l.attack_ends), len(start.s.kinds)]
+	for c in b.cells {
+		push(out, c.cost)
+		push(out, c.cover)
+		push(out, long(c.blocks))
+	}
+	for d in start.s.kinds { for x in [d.id, d.health, d.points, d.reach, d.aim, d.damage, d.flank_damage, d.best_range, d.most_range, d.sight, d.initiative] { push(out, x) } }
+	for u in start.units { for x in [u.id, u.def, u.team, u.cell] { push(out, x) } }
+	return out
+}

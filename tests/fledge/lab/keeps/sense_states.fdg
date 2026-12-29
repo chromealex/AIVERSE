@@ -1,0 +1,796 @@
+// What characters notice of others (engine/mechanics/Senses.h, SensesData.h, SensesPersistence.h): what each of them remembers from tick to tick, traces, news,
+// disguises and who hides, with saves and sums. The rules are senses.fdg, which reads one long row; here the row is put together and what comes out is taken in.
+//
+// GPU-TWIN: exempt, as senses.fdg.
+use archive
+use hashes
+use real
+use rule_rows as rows
+use senses
+use state_saves
+
+const STATE = 48
+const WATCHER = 49
+const SEARCH = 50
+const DISGUISE = 51
+const HIDING = 52
+
+struct Laws[T] {
+	n: [T] // the eleven numbers of senses.fdg from NEAR_RANGE on
+	w: [long] // the whole numbers from NEAR_MILLI on
+}
+
+fn usual_laws[T: real.Real](like: T) -> Laws[T] {
+	let out: [T] = []
+	let parts: [long] = [2, 1, 20, 1, 1, 8, 8, 1, 1, 4, 200, 1, 3, 1, 15, 1, 1, 1, 12, 1, 3, 2]
+	for i in 0..len(parts)/2 { push(out, real.ratio(like, parts[2*i], parts[2*i+1])) }
+	return Laws { n: out, w: [1000, 250, 400, 10, 4096, 20, 32, 256, 600, 1024, 20, 1000, 200, 500, 1000, 60, 300, 15, 2, 90, 30, 500, 1024, 0, 900, 6] }
+}
+
+struct Disguise {
+	id, scale, outside: long // thousandths, in its zones and outside
+	teams, zones, given_away_by: [long] // each rises
+}
+
+struct Spot[T] {
+	id, room: long
+	at: [T]
+}
+
+struct Places[T] { disguises: [Disguise], spots: [Spot[T]] } // both rise by their ids
+
+// What the owner tells in a tick. Watchers, noises and goals are rows as senses.fdg has them.
+struct Watcher[T] {
+	id, team: long
+	at: [T]
+	yaw, eyes: T
+	sees, hears, follows: long
+}
+
+struct Target[T] {
+	id, team: long
+	at: [T]
+	light, cover, stance, visible: long
+	zone: long
+	actions: [long]
+	puts_on: long // -1 keeps, 0 takes off
+	enters: long
+	exits, treads: bool
+	treads_milli: long
+}
+
+struct Noise[T] {
+	id, source, team: long
+	at: [T]
+	radius: T
+	loud: long
+}
+
+struct Goal[T] {
+	id: long
+	at: [T]
+	spot: long
+}
+
+struct Given[T] {
+	watchers: [Watcher[T]]
+	targets: [Target[T]]
+	noises: [Noise[T]]
+	goals: [Goal[T]]
+}
+
+// ---- What is kept.
+struct Known[T] {
+	target, meter: long
+	level: int
+	at: [T]
+	placed, last: long
+	by: int
+}
+
+struct Point[T] {
+	goal, spot: long
+	at: [T]
+}
+
+struct Search[T] {
+	runs: bool
+	target: long
+	at: [T]
+	points: [Point[T]]
+	next, begun, ends: long
+}
+
+struct Mind[T] {
+	id: long
+	known: [Known[T]] // rising by target
+	search: Search[T]
+}
+
+struct Trace[T] {
+	id, owner, team: long
+	at: [T]
+	laid, strength: long
+}
+
+struct Letter[T] {
+	arrives, sent, to, from, target: long
+	at: [T]
+}
+
+struct Worn {
+	who, disguise, since: long
+	blown: bool
+}
+
+struct Hidden {
+	who, spot, since: long
+	knows: [long]
+}
+
+struct State[T] {
+	like: T
+	minds: [Mind[T]]
+	traces: [Trace[T]]
+	next: long // number of the next trace
+	letters: [Letter[T]]
+	worn: [Worn]
+	hidden: [Hidden]
+	last: long
+	begun: bool
+}
+
+fn _nowhere[T: real.Real](like: T) -> [T] = array(3, real.whole(like, 0))
+fn no_search[T: real.Real](like: T) -> Search[T] {
+	let points: [Point[T]] = []
+	return Search { runs: false, target: 0, at: _nowhere(like), points, next: 0, begun: 0, ends: 0 }
+}
+fn new_mind[T: real.Real](like: T, id: long) -> Mind[T] {
+	let known: [Known[T]] = []
+	return Mind { id, known, search: no_search(like) }
+}
+fn new_state[T: real.Real](like: T) -> State[T] {
+	let minds: [Mind[T]] = []
+	let traces: [Trace[T]] = []
+	let letters: [Letter[T]] = []
+	return State { like, minds, traces, next: 1, letters, worn: [], hidden: [], last: 0, begun: false }
+}
+
+// ---- The row.
+struct _Sheet[T] { w: [long], n: [T], like: T }
+
+fn _word[T: real.Real](s: _Sheet[T], v: long) {
+	push(s.w, v)
+	push(s.n, s.like)
+}
+fn _words[T: real.Real](s: _Sheet[T], list: [long]) { for v in list { _word(s, v) } }
+fn _number[T: real.Real](s: _Sheet[T], v: T) {
+	push(s.w, real.bits(v))
+	push(s.n, v)
+}
+fn _numbers[T: real.Real](s: _Sheet[T], list: [T]) { for v in list { _number(s, v) } }
+
+fn _sheet[T: real.Real](like: T) -> _Sheet[T] {
+	let s = _Sheet { w: array(senses.HEAD, long(0)), n: array(senses.HEAD, like), like }
+	s.w[senses.NEXT_TRACE] = 1
+	return s
+}
+
+fn _open[T](s: _Sheet[T], list, many: int) {
+	s.w[list] = len(s.w)
+	s.w[list+1] = many
+}
+
+// Lists of the entries come behind all entries: where, how many. `later` keeps which word waits for which list.
+struct _Later { at: [int], lists: [[long]] }
+fn _list[T: real.Real](s: _Sheet[T], l: _Later, list: [long]) {
+	push(l.at, len(s.w))
+	push(l.lists, list)
+	_words(s, [0, len(list)])
+}
+fn _behind[T: real.Real](s: _Sheet[T], l: _Later) {
+	for i in 0..len(l.at) {
+		s.w[l.at[i]] = len(s.w)
+		_words(s, l.lists[i])
+	}
+}
+
+fn _laws[T: real.Real](s: _Sheet[T], c: Laws[T]) {
+	for i in 0..len(c.n) {
+		s.n[senses.NEAR_RANGE+i] = c.n[i]
+		s.w[senses.NEAR_RANGE+i] = real.bits(c.n[i])
+	}
+	for i in 0..len(c.w) { s.w[senses.NEAR_MILLI+i] = c.w[i] }
+}
+
+fn _places[T: real.Real](s: _Sheet[T], p: Places[T]) {
+	let l = _Later { at: [], lists: [] }
+	_open(s, senses.DISGUISES, len(p.disguises))
+	for d in p.disguises {
+		_words(s, [d.id, d.id, d.scale, d.outside])
+		for list in [d.teams, d.zones, d.given_away_by] { _list(s, l, list) }
+	}
+	_open(s, senses.SPOTS, len(p.spots))
+	for x in p.spots {
+		_words(s, [x.id, x.id])
+		_numbers(s, x.at)
+		_word(s, x.room)
+	}
+	_behind(s, l)
+}
+
+fn _goals[T: real.Real](s: _Sheet[T], list: [Goal[T]]) {
+	_open(s, senses.GOALS, len(list))
+	for g in list {
+		_word(s, g.id)
+		_numbers(s, g.at)
+		_word(s, g.spot)
+	}
+}
+
+fn _watcher[T: real.Real](s: _Sheet[T], o: Watcher[T]) {
+	_words(s, [o.id, o.team])
+	_numbers(s, o.at)
+	_number(s, o.yaw)
+	_number(s, o.eyes)
+	_words(s, [o.sees, o.hears, o.follows])
+}
+
+fn _target[T: real.Real](s: _Sheet[T], l: _Later, t: Target[T]) {
+	_words(s, [t.id, t.team])
+	_numbers(s, t.at)
+	_words(s, [t.light, t.cover, t.stance, t.visible, t.zone])
+	_list(s, l, t.actions)
+	_words(s, [t.puts_on, t.enters, t.exits ? 1 : 0, t.treads ? 1 : 0, t.treads_milli])
+}
+
+fn _given[T: real.Real](s: _Sheet[T], g: Given[T]) {
+	let l = _Later { at: [], lists: [] }
+	_open(s, senses.WATCHERS, len(g.watchers))
+	for o in g.watchers { _watcher(s, o) }
+	_open(s, senses.NOISES, len(g.noises))
+	for x in g.noises {
+		_words(s, [x.id, x.source, x.team])
+		_numbers(s, x.at)
+		_number(s, x.radius)
+		_word(s, x.loud)
+	}
+	_goals(s, g.goals)
+	_open(s, senses.TARGETS, len(g.targets))
+	for t in g.targets { _target(s, l, t) }
+	_behind(s, l)
+}
+
+fn _state[T: real.Real](s: _Sheet[T], x: State[T], tick: long) {
+	s.w[senses.TICK] = tick
+	s.w[senses.BEGUN] = x.begun ? 1 : 0
+	s.w[senses.LAST_TICK] = x.last
+	s.w[senses.NEXT_TRACE] = x.next
+	let known_at = [len(s.w)]
+	_open(s, senses.KNOWN, 0)
+	var known = 0
+	for m in x.minds {
+		for k in m.known {
+			_words(s, [k.target, k.meter, k.level])
+			_numbers(s, k.at)
+			_words(s, [k.placed, k.last, k.by])
+		}
+		known += len(m.known)
+		push(known_at, len(s.w))
+	}
+	s.w[senses.KNOWN+1] = known
+	let point_at = [len(s.w)]
+	_open(s, senses.POINTS, 0)
+	var points = 0
+	for m in x.minds {
+		for p in m.search.points {
+			_words(s, [p.goal, p.spot])
+			_numbers(s, p.at)
+		}
+		points += len(m.search.points)
+		push(point_at, len(s.w))
+	}
+	s.w[senses.POINTS+1] = points
+	_open(s, senses.MINDS, len(x.minds))
+	for i in 0..len(x.minds) {
+		let m = x.minds[i]
+		let q = m.search
+		_words(s, [m.id, known_at[i], len(m.known), q.runs ? 1 : 0, q.target])
+		_numbers(s, q.at)
+		_words(s, [point_at[i], len(q.points), q.next, q.begun, q.ends, 0])
+	}
+	_open(s, senses.TRACES, len(x.traces))
+	for t in x.traces {
+		_words(s, [t.id, t.owner, t.team])
+		_numbers(s, t.at)
+		_words(s, [t.laid, t.strength])
+	}
+	_open(s, senses.NEWS_LIST, len(x.letters))
+	for a in x.letters {
+		_words(s, [a.arrives, a.sent, a.to, a.from, a.target])
+		_numbers(s, a.at)
+	}
+	_open(s, senses.WORN, len(x.worn))
+	for d in x.worn { _words(s, [d.who, d.disguise, d.since, d.blown ? 1 : 0]) }
+	let l = _Later { at: [], lists: [] }
+	_open(s, senses.HIDDEN, len(x.hidden))
+	for h in x.hidden {
+		_words(s, [h.who, h.spot, h.since])
+		_list(s, l, h.knows)
+	}
+	_behind(s, l)
+}
+
+fn _row[T](s: _Sheet[T]) -> senses.Row[T] = senses.Row { w: s.w, n: s.n }
+
+// ---- What is sound.
+fn wrong[T: real.Real](c: Laws[T]) -> str {
+	let s = _sheet(c.n[0])
+	_laws(s, c)
+	return senses.wrong(_row(s))
+}
+
+fn sound_places[T: real.Real](p: Places[T], like: T) -> bool {
+	let s = _sheet(like)
+	_places(s, p)
+	return senses.sound_rules(_row(s))
+}
+
+fn sound[T: real.Real](x: State[T]) -> bool {
+	let s = _sheet(x.like)
+	_state(s, x, 0)
+	return senses.sound_state(_row(s))
+}
+
+const _LATEST: long = 0xffffffff
+fn _sound_mind[T: real.Real](like: T, m: Mind[T]) -> bool {
+	let x = new_state(like)
+	x.begun = true
+	x.last = _LATEST
+	push(x.minds, m)
+	return sound(x)
+}
+fn _sound_worn(d: Worn) -> bool = d.who>0&&d.disguise>0
+fn _sound_hidden(h: Hidden) -> bool {
+	let x = new_state(real.Fix { raw: 0 })
+	x.begun = true
+	x.last = _LATEST
+	push(x.hidden, h)
+	return sound(x)
+}
+
+// ---- Saves.
+fn _place[T: real.Real](a: archive.Archive, at: [T]) { for i in 0..3 { at[i] = archive.number(a, at[i]) } }
+fn _u(a: archive.Archive, v: long) -> long = archive.wide(a, v, 4)
+fn _i(a: archive.Archive, v: long) -> long = archive.wide(a, v, 8)
+fn _b(a: archive.Archive, v: int) -> int = int(archive.wide(a, long(v), 1))
+
+fn _go_known[T: real.Real](a: archive.Archive, k: Known[T]) -> Known[T] {
+	k.meter = _i(a, k.meter)
+	k.level = _b(a, k.level)
+	_place(a, k.at)
+	k.placed = _u(a, k.placed)
+	k.last = _u(a, k.last)
+	k.by = _b(a, k.by)
+	return k
+}
+
+fn _go_point[T: real.Real](a: archive.Archive, p: Point[T]) -> Point[T] {
+	p.goal = _i(a, p.goal)
+	p.spot = _i(a, p.spot)
+	_place(a, p.at)
+	return p
+}
+
+fn _go_search[T: real.Real](a: archive.Archive, q: Search[T], like: T) {
+	q.runs = archive.flag(a, q.runs)
+	q.target = _i(a, q.target)
+	_place(a, q.at)
+	q.points = archive.many(a, q.points, 1, () => Point { goal: 0, spot: 0, at: _nowhere(like) }, p => _go_point(a, p))
+	q.next = _u(a, q.next)
+	q.begun = _u(a, q.begun)
+	q.ends = _u(a, q.ends)
+}
+
+fn _go_mind[T: real.Real](a: archive.Archive, m: Mind[T], like: T) {
+	let last: [long] = []
+	m.known = archive.many(a, m.known, 1, () => Known { target: 0, meter: 0, level: 0, at: _nowhere(like), placed: 0, last: 0, by: 0 }, k => _go_known(a, _keyed(a, last, k)))
+	_go_search(a, m.search, like)
+}
+
+fn _keyed[T](a: archive.Archive, last: [long], k: Known[T]) -> Known[T] {
+	k.target = _key(a, last, k.target)
+	return k
+}
+
+// The keys of a table rise; one that does not spoils the save.
+fn _key(a: archive.Archive, last: [long], id: long) -> long {
+	let v = _i(a, id)
+	if len(last)>0&&v<=last[0] { a.ok = false }
+	if len(last)==0 { push(last, v) } else { last[0] = v }
+	return v
+}
+
+fn _go_whole_mind[T: real.Real](a: archive.Archive, last: [long], m: Mind[T], like: T) -> Mind[T] {
+	m.id = _key(a, last, m.id)
+	_go_mind(a, m, like)
+	return m
+}
+
+fn _go_trace[T: real.Real](a: archive.Archive, t: Trace[T]) -> Trace[T] {
+	t.id = _i(a, t.id)
+	t.owner = _i(a, t.owner)
+	t.team = _i(a, t.team)
+	_place(a, t.at)
+	t.laid = _u(a, t.laid)
+	t.strength = _i(a, t.strength)
+	return t
+}
+
+fn _go_letter[T: real.Real](a: archive.Archive, l: Letter[T]) -> Letter[T] {
+	l.arrives = _u(a, l.arrives)
+	l.sent = _u(a, l.sent)
+	l.to = _i(a, l.to)
+	l.from = _i(a, l.from)
+	l.target = _i(a, l.target)
+	_place(a, l.at)
+	return l
+}
+
+fn _go_worn(a: archive.Archive, d: Worn) {
+	d.disguise = _i(a, d.disguise)
+	d.since = _u(a, d.since)
+	d.blown = archive.flag(a, d.blown)
+}
+
+fn _go_hidden(a: archive.Archive, h: Hidden) {
+	h.spot = _i(a, h.spot)
+	h.since = _u(a, h.since)
+	state_saves.rows(a, h.knows, [8], false)
+}
+
+fn _worn_row(a: archive.Archive, last: [long], d: Worn) -> Worn {
+	d.who = _key(a, last, d.who)
+	_go_worn(a, d)
+	return d
+}
+
+fn _hidden_row(a: archive.Archive, last: [long], h: Hidden) -> Hidden {
+	h.who = _key(a, last, h.who)
+	_go_hidden(a, h)
+	return h
+}
+
+fn _go[T: real.Real](a: archive.Archive, x: State[T]) {
+	let like = x.like
+	let minds: [long] = []
+	x.minds = archive.many(a, x.minds, 1, () => new_mind(like, 0), m => _go_whole_mind(a, minds, m, like))
+	x.traces = archive.many(a, x.traces, 1, () => Trace { id: 0, owner: 0, team: 0, at: _nowhere(like), laid: 0, strength: 0 }, t => _go_trace(a, t))
+	x.next = _i(a, x.next)
+	x.letters = archive.many(a, x.letters, 1, () => Letter { arrives: 0, sent: 0, to: 0, from: 0, target: 0, at: _nowhere(like) }, l => _go_letter(a, l))
+	let worn: [long] = []
+	x.worn = archive.many(a, x.worn, 1, () => Worn { who: 0, disguise: 0, since: 0, blown: false }, d => _worn_row(a, worn, d))
+	let hidden: [long] = []
+	x.hidden = archive.many(a, x.hidden, 1, () => Hidden { who: 0, spot: 0, since: 0, knows: [] }, h => _hidden_row(a, hidden, h))
+	x.last = _u(a, x.last)
+	x.begun = archive.flag(a, x.begun)
+}
+
+fn save[T: real.Real](x: State[T]) -> [u8] = state_saves.save(STATE, x, s => sound(s), (a, s) => _go(a, s))
+fn load[T: real.Real](data: [u8], like: T) -> State[T]? = state_saves.load(STATE, data, new_state(like), s => sound(s), (a, s) => _go(a, s))
+fn sum_of[T: real.Real](x: State[T]) -> u64 = state_saves.sum_of_fields(x, (a, s) => _go(a, s))
+
+// Parts of a state for those who keep them alone. The number of the one they belong to is not in the save.
+fn save_mind[T: real.Real](m: Mind[T], like: T) -> [u8] = state_saves.save(WATCHER, m, x => _sound_mind(like, _alone(x)), (a, x) => _go_mind(a, x, like))
+fn load_mind[T: real.Real](data: [u8], like: T) -> Mind[T]? = state_saves.load(WATCHER, data, new_mind(like, 1), x => _sound_mind(like, x), (a, x) => _go_mind(a, x, like))
+fn _alone[T](m: Mind[T]) -> Mind[T] = Mind { id: 1, known: m.known, search: m.search }
+
+fn _sound_search[T: real.Real](q: Search[T], like: T) -> bool {
+	let m = new_mind(like, 1)
+	m.search = q
+	return _sound_mind(like, m)
+}
+fn save_search[T: real.Real](q: Search[T], like: T) -> [u8] = state_saves.save(SEARCH, q, x => _sound_search(x, like), (a, x) => _go_search(a, x, like))
+fn load_search[T: real.Real](data: [u8], like: T) -> Search[T]? = state_saves.load(SEARCH, data, no_search(like), x => _sound_search(x, like), (a, x) => _go_search(a, x, like))
+
+fn save_worn(d: Worn) -> [u8] = state_saves.save(DISGUISE, Worn { who: 1, disguise: d.disguise, since: d.since, blown: d.blown }, _sound_worn, _go_worn)
+fn load_worn(data: [u8]) -> Worn? = state_saves.load(DISGUISE, data, Worn { who: 1, disguise: 0, since: 0, blown: false }, _sound_worn, _go_worn)
+fn save_hidden(h: Hidden) -> [u8] = state_saves.save(HIDING, Hidden { who: 1, spot: h.spot, since: h.since, knows: h.knows }, _sound_hidden, _go_hidden)
+fn load_hidden(data: [u8]) -> Hidden? = state_saves.load(HIDING, data, Hidden { who: 1, spot: 0, since: 0, knows: [] }, _sound_hidden, _go_hidden)
+
+fn sum_of_laws[T: real.Real](c: Laws[T]) -> u64 {
+	let w = c.w
+	let h = state_saves.words(hashes.FNV64, map(c.n, v => real.bits(v)), 8)
+	// thousandths first, then counts and ticks
+	let long_ones = state_saves.words(h, [w[0], w[1], w[2], w[3], w[5], w[10], w[11], w[12], w[13], w[14], w[15], w[16], w[17], w[18], w[21]], 8)
+	return state_saves.words(long_ones, [w[4], w[6], w[7], w[8], w[9], w[19], w[20], w[22], w[24], w[25], w[23]], 4)
+}
+
+// ---- Questions.
+fn _find[X](list: [X], id: long, key: fn(X) -> long) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let middle = (low+high)/2
+		if key(list[middle])<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn mind_of[T](x: State[T], watcher: long) -> Mind[T]? {
+	let i = _find(x.minds, watcher, m => m.id)
+	return i<len(x.minds)&&x.minds[i].id==watcher ? x.minds[i] : none
+}
+
+fn known_of[T](x: State[T], watcher, target: long) -> Known[T]? {
+	if let m = mind_of(x, watcher) {
+		let i = _find(m.known, target, k => k.target)
+		if i<len(m.known)&&m.known[i].target==target { return m.known[i] }
+	}
+	return none
+}
+
+// Where someone who searches goes now.
+fn goal_of[T](x: State[T], watcher: long) -> Point[T]? {
+	if let m = mind_of(x, watcher) { if m.search.runs&&m.search.next<len(m.search.points) { return m.search.points[int(m.search.next)] } }
+	return none
+}
+
+fn hides[T](x: State[T], who: long) -> bool {
+	let i = _find(x.hidden, who, h => h.who)
+	return i<len(x.hidden)&&x.hidden[i].who==who
+}
+
+struct Sight[T] {
+	zone: int
+	far: T
+	base, strength: long // before and after light, cover, stance and eyes
+}
+
+fn sight[T: real.Real](c: Laws[T], o: Watcher[T], t: Target[T]) -> Sight[T] {
+	let s = _sheet(c.n[0])
+	_laws(s, c)
+	let watcher = len(s.w)
+	_watcher(s, o)
+	let l = _Later { at: [], lists: [] }
+	let target = len(s.w)
+	_target(s, l, t)
+	_behind(s, l)
+	let x = senses.seen(_row(s), watcher, target)
+	return Sight { zone: x.zone, far: x.far, base: x.base, strength: x.strength }
+}
+
+fn loud[T: real.Real](x: Noise[T], ear: [T]) -> long = senses.loud([x.at[0], x.at[1], x.at[2], x.radius], 0, 3, x.loud, ear[0], ear[1], ear[2])
+
+// How much a team notices of one who wears a disguise, in thousandths.
+fn disguised[T: real.Real](p: Places[T], x: State[T], target, team, zone: long) -> long {
+	let i = _find(x.worn, target, d => d.who)
+	if i>=len(x.worn)||x.worn[i].who!=target||x.worn[i].blown { return senses.FULL }
+	let s = _sheet(x.like)
+	_places(s, p)
+	return senses.disguised(s.w, x.worn[i].disguise, team, zone)
+}
+
+fn plan[T: real.Real](c: Laws[T], last: [T], goals: [Goal[T]]) -> [Point[T]] {
+	let s = _sheet(c.n[0])
+	_laws(s, c)
+	_goals(s, goals)
+	let place = len(s.w)
+	_numbers(s, last)
+	let at: [int] = []
+	for i in 0..len(goals) { push(at, int(s.w[senses.GOALS])+senses.GOAL*i) }
+	return map(senses.plan(_row(s), place, at, c.w[senses.MOST_POINTS-senses.NEAR_MILLI]), p => Point { goal: p.goal, spot: p.spot, at: s.n[p.place..p.place+3] })
+}
+
+// Somebody is gone for good.
+fn forget[T: real.Real](x: State[T], id: long) {
+	x.minds = filter(x.minds, m => m.id!=id)
+	for m in x.minds {
+		m.known = filter(m.known, k => k.target!=id)
+		if m.search.runs&&m.search.target==id { m.search = no_search(x.like) }
+	}
+	x.letters = filter(x.letters, l => l.to!=id&&l.from!=id&&l.target!=id)
+	x.traces = filter(x.traces, t => t.owner!=id)
+	x.worn = filter(x.worn, d => d.who!=id)
+	x.hidden = filter(x.hidden, h => h.who!=id)
+	for h in x.hidden { h.knows = filter(h.knows, k => k!=id) }
+}
+
+// ---- A tick.
+struct Event {
+	kind: int
+	watcher, target, value, more: long
+}
+
+struct Seen[T] { // one row for each target that a watcher knows of
+	watcher, target: long
+	level: int
+	meter: long
+	at: [T]
+	placed: long
+	by: int
+	visible: bool
+	strength: long // of this tick
+	searches: bool
+}
+
+struct Told[T] {
+	seen: [Seen[T]]
+	events: [Event]
+	counts: [long] // looked, not looked for want of room, the same of listening, noises dropped
+}
+
+struct _Taker { list: [long], at: int }
+fn _next(t: _Taker) -> long {
+	t.at += 1
+	return t.list[t.at-1]
+}
+fn _spot[T](t: _Taker, s: _Sheet[T]) -> [T] {
+	let at = int(_next(t))
+	return s.n[at..at+3]
+}
+
+fn _take_mind[T: real.Real](t: _Taker, s: _Sheet[T], x: State[T]) {
+	let m = new_mind(x.like, _next(t))
+	for _ in 0..int(_next(t)) {
+		let target = _next(t)
+		let meter = _next(t)
+		let level = int(_next(t))
+		let at = _spot(t, s)
+		let placed = _next(t)
+		let last = _next(t)
+		push(m.known, Known { target, meter, level, at, placed, last, by: int(_next(t)) })
+	}
+	let q = m.search
+	q.runs = _next(t)!=0
+	if q.runs {
+		q.target = _next(t)
+		q.at = _spot(t, s)
+		q.next = _next(t)
+		q.begun = _next(t)
+		q.ends = _next(t)
+		for _ in 0..int(_next(t)) {
+			let goal = _next(t)
+			let spot = _next(t)
+			push(q.points, Point { goal, spot, at: _spot(t, s) })
+		}
+	}
+	let i = _find(x.minds, m.id, y => y.id)
+	let there = i<len(x.minds)&&x.minds[i].id==m.id
+	if len(m.known)==0&&!q.runs {
+		if there { remove(x.minds, i) }
+	} else if there { x.minds[i] = m } else { insert(x.minds, i, m) }
+}
+
+fn _take_rest[T: real.Real](t: _Taker, s: _Sheet[T], x: State[T], tick: long) {
+	let gone = int(_next(t))
+	let stays: [Trace[T]] = []
+	var skip = 0
+	for i in 0..len(x.traces) { if skip<gone&&t.list[t.at+skip]==i { skip += 1 } else { push(stays, x.traces[i]) } }
+	t.at += gone
+	x.next = _next(t)
+	for _ in 0..int(_next(t)) {
+		let id = _next(t)
+		let owner = _next(t)
+		let team = _next(t)
+		let at = _spot(t, s)
+		push(stays, Trace { id, owner, team, at, laid: tick, strength: _next(t) })
+	}
+	x.traces = stays
+	let letters: [Letter[T]] = []
+	for _ in 0..int(_next(t)) {
+		let arrives = _next(t)
+		let sent = _next(t)
+		let to = _next(t)
+		let from = _next(t)
+		let target = _next(t)
+		push(letters, Letter { arrives, sent, to, from, target, at: _spot(t, s) })
+	}
+	x.letters = letters
+	state_saves.empty(x.worn)
+	for _ in 0..int(_next(t)) {
+		let who = _next(t)
+		let disguise = _next(t)
+		let since = _next(t)
+		push(x.worn, Worn { who, disguise, since, blown: _next(t)!=0 })
+	}
+	state_saves.empty(x.hidden)
+	for _ in 0..int(_next(t)) {
+		let who = _next(t)
+		let spot = _next(t)
+		let since = _next(t)
+		let knows: [long] = []
+		for _ in 0..int(_next(t)) { push(knows, _next(t)) }
+		push(x.hidden, Hidden { who, spot, since, knows })
+	}
+}
+
+// `free` tells if a watcher (its place in the list) sees a target, `heard` how much of a noise comes through, 0 to 1000. None if something is wrong, and then the
+// state stays as it was.
+fn step[T: real.Real](c: Laws[T], p: Places[T], x: State[T], tick: long, g: Given[T], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> Told[T]? {
+	let s = _sheet(x.like)
+	_laws(s, c)
+	_places(s, p)
+	_given(s, g)
+	_state(s, x, tick)
+	let list = senses.step(_row(s), free, heard)
+	if len(list)==0 { return none }
+	let t = _Taker { list, at: 5 }
+	let out: Told[T] = Told { seen: [], events: [], counts: list[0..5] }
+	for _ in 0..int(_next(t)) {
+		let kind = int(_next(t))
+		let watcher = _next(t)
+		let target = _next(t)
+		let value = _next(t)
+		push(out.events, Event { kind, watcher, target, value, more: _next(t) })
+	}
+	for _ in 0..int(_next(t)) {
+		let watcher = _next(t)
+		let target = _next(t)
+		let level = int(_next(t))
+		let meter = _next(t)
+		let at = _spot(t, s)
+		let placed = _next(t)
+		let by = int(_next(t))
+		let visible = _next(t)!=0
+		let strength = _next(t)
+		push(out.seen, Seen { watcher, target, level, meter, at, placed, by, visible, strength, searches: _next(t)!=0 })
+	}
+	for _ in g.watchers { _take_mind(t, s, x) }
+	_take_rest(t, s, x, tick)
+	x.last = tick
+	x.begun = true
+	return out
+}
+
+fn _go_told[T: real.Real](a: archive.Archive, t: Told[T]) {
+	archive.wide(a, len(t.seen), 4)
+	for s in t.seen {
+		_i(a, s.watcher)
+		_i(a, s.target)
+		_b(a, s.level)
+		_i(a, s.meter)
+		_place(a, copy(s.at))
+		_u(a, s.placed)
+		_b(a, s.by)
+		archive.flag(a, s.strength>0)
+		archive.flag(a, s.visible)
+		_i(a, s.strength)
+		archive.flag(a, s.searches)
+	}
+	archive.wide(a, len(t.events), 4)
+	for e in t.events {
+		_b(a, e.kind)
+		for v in [e.watcher, e.target, e.value, e.more] { _i(a, v) }
+	}
+	for v in t.counts { _u(a, v) }
+}
+fn sum_of_told[T: real.Real](t: Told[T]) -> u64 = state_saves.sum_of_fields(t, (a, x) => _go_told(a, x))
+
+// ---- Disguises and spots from the row that a reader gave (rule_reader.fdg, 19).
+fn _ids(r: rows.Row) -> [long] {
+	let out: [long] = []
+	for _ in 0..int(rows.taken(r)) { push(out, rows.taken(r)) }
+	return out
+}
+
+fn places[T: real.Real](row: [long], like: T) -> Places[T]? {
+	let r = rows.reading(row)
+	let out: Places[T] = Places { disguises: [], spots: [] }
+	for _ in 0..int(rows.taken(r)) {
+		let id = rows.taken_or(r, 0)
+		let teams = _ids(r)
+		let zones = _ids(r)
+		let given_away_by = _ids(r)
+		let scale = rows.taken_or(r, 250)
+		push(out.disguises, Disguise { id, scale, outside: rows.taken_or(r, 1000), teams, zones, given_away_by })
+	}
+	for _ in 0..int(rows.taken(r)) {
+		let id = rows.taken_or(r, 0)
+		let at = map(_nowhere(like), v => rows.taken_milli(r, v))
+		push(out.spots, Spot { id, at, room: rows.taken_or(r, 1) })
+	}
+	sort_by(out.disguises, d => d.id)
+	sort_by(out.spots, s => s.id)
+	return sound_places(out, like) ? out : none
+}

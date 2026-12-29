@@ -1,0 +1,53 @@
+
+// Kits of rules: turn_order.fdg, card_stack.fdg, factory.fdg, rhythm.fdg and room_run.fdg for engine/fledge/RuleKits.h.
+@export(nemi_fdg_turns_valid) fn turns_valid(actors: [turn_order.TurnRow], order: [long], pending: [turn_order.TurnDeed], place: turn_order.TurnPlace) -> bool = turn_order.valid(actors, order, pending, place)
+@export(nemi_fdg_turns_begin) fn turns_begin(actors: [turn_order.TurnRow]) -> [long] = turn_order.begin(actors)
+@export(nemi_fdg_turns_active) fn turns_active(actors: [turn_order.TurnRow], order: [long], pending: [turn_order.TurnDeed], place: turn_order.TurnPlace) -> long = turn_order.valid(actors, order, pending, place) ? turn_order.active(actors, order, place) : 0
+@export(nemi_fdg_turns_may) fn turns_may(actors: [turn_order.TurnRow], order: [long], pending: [turn_order.TurnDeed], place: turn_order.TurnPlace, player: int, a: turn_order.TurnDeed) -> int = turn_order.may(actors, order, pending, place, player, a)
+@export(nemi_fdg_turns_end) fn turns_end(actors: [turn_order.TurnRow], order: [long], pending: [turn_order.TurnDeed], place: turn_order.TurnPlace, player: int) -> turn_order.TurnPlace = turn_order.end_turn(actors, order, pending, place, player)
+
+fn _stack_game(cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn]) -> card_stack.Game = card_stack.Game { cards, seats, held, ends, stack, t: t[0] }
+@export(nemi_fdg_stack_valid_rules) fn stack_valid_rules(rules: [card_stack.StackRule], effects: [card_stack.StackEffect]) -> bool = card_stack.valid_rules(rules, effects)
+@export(nemi_fdg_stack_valid) fn stack_valid(cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn]) -> bool = card_stack.valid(_stack_game(cards, seats, held, ends, stack, t))
+@export(nemi_fdg_stack_fits) fn stack_fits(rules: [card_stack.StackRule], effects: [card_stack.StackEffect], cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn]) -> bool = card_stack.fits(rules, effects, _stack_game(cards, seats, held, ends, stack, t))
+@export(nemi_fdg_stack_deal) fn stack_deal(rules: [card_stack.StackRule], effects: [card_stack.StackEffect], decks, sizes: [int], hand: int, held: [u64], ends: [int]) -> int = card_stack.deal(rules, effects, decks, sizes, hand, held, ends)
+@export(nemi_fdg_stack_shuffle) fn stack_shuffle(deck: [u64], draw: fn(long) -> long) -> bool = card_stack.shuffle(deck, draw)
+@export(nemi_fdg_stack_play) fn stack_play(rules: [card_stack.StackRule], effects: [card_stack.StackEffect], cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn], player: int, card: u64, target: int, command: u64) -> bool {
+	let g = _stack_game(cards, seats, held, ends, stack, t)
+	let done = card_stack.play(rules, effects, g, player, card, target, command)
+	t[0] = g.t
+	return done
+}
+@export(nemi_fdg_stack_pass) fn stack_pass(rules: [card_stack.StackRule], effects: [card_stack.StackEffect], cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn], player: int, command: u64) -> bool {
+	let g = _stack_game(cards, seats, held, ends, stack, t)
+	let done = card_stack.pass(rules, effects, g, player, command)
+	t[0] = g.t
+	return done
+}
+@export(nemi_fdg_stack_end_turn) fn stack_end_turn(cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn], player, energy: int, command: u64) -> bool {
+	let g = _stack_game(cards, seats, held, ends, stack, t)
+	let done = card_stack.end_turn(g, player, energy, command)
+	t[0] = g.t
+	return done
+}
+@export(nemi_fdg_stack_seen) fn stack_seen(viewer, seat, place: int) -> bool = card_stack.seen(viewer, seat, place)
+
+@export(nemi_fdg_factory_pay) fn factory_pay(stock: [long], goods: [factory.FactoryGood]) -> bool = factory.pay(stock, 0, len(stock), goods, 0, len(goods))
+@export(nemi_fdg_factory_valid) fn factory_valid(nodes, stock, capacity: [long]) -> bool = factory.valid(nodes, stock, capacity)
+@export(nemi_fdg_factory_fits) fn factory_fits(nodes, stock, capacity: [long], makings: [factory.FactoryMaking], goods: [factory.FactoryGood], belts: [factory.FactoryBelt]) -> bool = factory.fits(nodes, stock, capacity, makings, goods, belts)
+@export(nemi_fdg_factory_step) fn factory_step(nodes, stock, capacity: [long], makings: [factory.FactoryMaking], goods: [factory.FactoryGood], belts: [factory.FactoryBelt]) -> bool = factory.step(nodes, stock, capacity, makings, goods, belts)
+
+@export(nemi_fdg_rhythm_pulse_time) fn rhythm_pulse_time(tempos: [rhythm.RhythmTempo], quarter, pulse: long) -> long = rhythm.pulse_time(tempos, quarter, pulse)
+@export(nemi_fdg_rhythm_valid_chart) fn rhythm_valid_chart(c: rhythm.RhythmChartRow, notes: [rhythm.RhythmMark]) -> bool = rhythm.valid_chart(c, notes)
+@export(nemi_fdg_rhythm_valid) fn rhythm_valid(p: rhythm.RhythmCount, held, results, heads: [u8]) -> bool = rhythm.valid(p, held, results, heads)
+@export(nemi_fdg_rhythm_fits) fn rhythm_fits(c: rhythm.RhythmChartRow, notes: [rhythm.RhythmMark], p: rhythm.RhythmCount, held, results, heads: [u8]) -> bool = rhythm.fits(c, notes, p, held, results, heads)
+@export(nemi_fdg_rhythm_advance) fn rhythm_advance(c: rhythm.RhythmChartRow, notes: [rhythm.RhythmMark], p: rhythm.RhythmCount, held, results, heads: [u8], now: long, moved: [rhythm.RhythmCount]) -> bool = rhythm.advance(c, notes, p, held, results, heads, now, moved)
+@export(nemi_fdg_rhythm_press) fn rhythm_press(c: rhythm.RhythmChartRow, notes: [rhythm.RhythmMark], p: rhythm.RhythmCount, held, results, heads: [u8], lane: long, down: bool, at: long, sequence: u64, moved: [rhythm.RhythmCount]) -> bool = rhythm.press(c, notes, p, held, results, heads, lane, down, at, sequence, moved)
+
+fn _run(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int) -> room_run.Run = room_run.Run { rooms, offers, doors, path, claims, phase }
+@export(nemi_fdg_run_valid_config) fn run_valid_config(widths, budgets: [int], foes: [room_run.RunFoe], prizes: [room_run.RunPrize], offers: int) -> bool = room_run.valid_config(widths, budgets, foes, prizes, offers)
+@export(nemi_fdg_run_generate) fn run_generate(widths, budgets: [int], foes: [room_run.RunFoe], prizes: [room_run.RunPrize], offers: int, draw: fn(long) -> long) -> [long] = room_run.generate(widths, budgets, foes, prizes, offers, draw)
+@export(nemi_fdg_run_valid) fn run_valid(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int) -> bool = room_run.valid(_run(rooms, offers, doors, path, claims, phase))
+@export(nemi_fdg_run_finish) fn run_finish(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int, won: bool) -> int = room_run.finish(_run(rooms, offers, doors, path, claims, phase), won)
+@export(nemi_fdg_run_claim) fn run_claim(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int, reward: long) -> int = room_run.claim(_run(rooms, offers, doors, path, claims, phase), reward)
+@export(nemi_fdg_run_may_travel) fn run_may_travel(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int, to: int) -> bool = room_run.may_travel(_run(rooms, offers, doors, path, claims, phase), to)

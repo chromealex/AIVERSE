@@ -1,0 +1,72 @@
+
+// The card game: card_game.fdg, card_library.fdg and card_bot.fdg for engine/fledge/CardGame.h. Games and views are rows of numbers; an
+// empty row is no answer.
+fn _cards(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork]) -> card_library.Library = card_library.Library { r, cards, works }
+fn _card_game(l: card_library.Library, row: [long]) -> card_game.Game? {
+	if !card_library.valid(l) { return none }
+	return card_game.read(l, row)
+}
+@export(nemi_fdg_card_faults) fn card_faults(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork]) -> [str] = card_library.faults(_cards(r, cards, works))
+@export(nemi_fdg_card_valid_library) fn card_valid_library(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork]) -> bool = card_library.valid(_cards(r, cards, works))
+@export(nemi_fdg_card_valid) fn card_valid(row: [long]) -> bool {
+	if let _ = card_game.read(none, row) { return true }
+	return false
+}
+@export(nemi_fdg_card_fits) fn card_fits(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], row: [long]) -> bool {
+	if let _ = _card_game(_cards(r, cards, works), row) { return true }
+	return false
+}
+@export(nemi_fdg_card_view) fn card_view(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], row: [long], viewer: int) -> [long] {
+	let l = _cards(r, cards, works)
+	let out: [long] = []
+	if let g = _card_game(l, row) { if viewer>=-1&&viewer<len(g.seats) { card_game.put_view(out, card_game.view(l, g, viewer)) } }
+	return out
+}
+@export(nemi_fdg_card_sees) fn card_sees(bits, viewer: int) -> bool = card_game.sees(bits, viewer)
+@export(nemi_fdg_card_view_actions) fn card_view_actions(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], view: [long]) -> [card_game.CardDeed] {
+	let l = _cards(r, cards, works)
+	return card_game.actions(l, card_game.read_view(l, view))
+}
+@export(nemi_fdg_card_actions) fn card_actions(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], row: [long], seat: int) -> [card_game.CardDeed] {
+	let l = _cards(r, cards, works)
+	if let g = _card_game(l, row) { if seat>=0&&seat<len(g.seats) { return card_game.actions(l, card_game.view(l, g, seat)) } }
+	return []
+}
+@export(nemi_fdg_card_begin) fn card_begin(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], decks: [long], sizes: [int], first: int, chance: [long]) -> [long] {
+	let l = _cards(r, cards, works)
+	let list = card_game.decks_of(l, decks, sizes)
+	return len(list)==0||!card_library.valid(l)||first<0||first>=len(list) ? [] : card_game.row_of(card_game.begin(l, list, first, chance))
+}
+@export(nemi_fdg_card_step) fn card_step(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], row: [long], command: long, seat: int, a: card_game.CardDeed, chance: [long]) -> [long] {
+	let l = _cards(r, cards, works)
+	if let g = _card_game(l, row) {
+		if !card_game.may(l, g, seat, a) { return [] }
+		card_game.act(l, g, seat, a, chance)
+		g.last = command
+		return g.next>=4294967295 ? [] : card_game.row_of(g)
+	}
+	return []
+}
+@export(nemi_fdg_card_game_of_view) fn card_game_of_view(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], view: [long]) -> [long] {
+	let l = _cards(r, cards, works)
+	if card_library.valid(l) { if let g = card_bot.game_of_view(l, card_game.read_view(l, view)) { return card_game.row_of(g) } }
+	return []
+}
+@export(nemi_fdg_card_value) fn card_value(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], winner: int, row: [long], seat: int, w: card_bot.CardWeights) -> long = card_bot.value_of_row(_cards(r, cards, works), winner, row, seat, w)
+@export(nemi_fdg_card_good_weights) fn card_good_weights(w: card_bot.CardWeights) -> bool = card_bot.good(w)
+@export(nemi_fdg_card_choose) fn card_choose(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], view: [long], w: card_bot.CardWeights) -> [card_bot.CardChoice] {
+	let l = _cards(r, cards, works)
+	if let c = card_bot.choose(l, card_game.read_view(l, view), w) { return [c] }
+	return []
+}
+// The variants, how many cards, the cards, and the effects of all.
+@export(nemi_fdg_card_read_library) fn card_read_library(text: str, r: card_library.CardVariant) -> [long]! {
+	let l = card_library.read(json.parse(text)?, r)?
+	let v = l.r
+	let out: [long] = [v.seats, v.starting_hand, v.max_hand, v.starting_health, v.energy_start, v.energy_gain, v.energy_max, v.draw_per_turn, v.board_limit, v.turn_limit, v.mulligan_penalty,
+		v.deck_min, v.deck_max, v.mulligan, int(v.first_skips_draw), int(v.fatigue), int(v.separate_combat), int(v.attack_at_once), len(l.cards)]
+	for c in l.cards { for x in [c.id, long(c.kind), long(c.cost), long(c.power), long(c.health), long(c.target), long(c.side), long(int(c.guard)), long(int(c.rush)), long(c.effects)] { push(out, x) } }
+	for e in l.works { for x in [e.op, e.amount, e.to] { push(out, x) } }
+	return out
+}
+@export(nemi_fdg_card_read_decks) fn card_read_decks(text: str, r: card_library.CardVariant, cards: [card_library.CardLaw]) -> [long]! = card_library.decks(json.parse(text)?, _cards(r, cards, []))

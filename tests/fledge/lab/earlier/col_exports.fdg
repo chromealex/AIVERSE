@@ -1,0 +1,52 @@
+
+// Jobs for workers: work_items.fdg for engine/fledge/Tasks.h.
+@export(nemi_fdg_job_claim) fn job_claim(list: [work_items.WorkItem], worker: long) -> int = work_items.claim(list, worker)
+@export(nemi_fdg_job_claim_if) fn job_claim_if(list: [work_items.WorkItem], worker: long, able: fn(long) -> long) -> int = work_items.claim_if(list, worker, able)
+@export(nemi_fdg_job_finish) fn job_finish(list: [work_items.WorkItem], worker: long) -> bool = work_items.finish(list, worker)
+@export(nemi_fdg_job_release) fn job_release(list: [work_items.WorkItem], worker: long) { work_items.release(list, worker) }
+
+// Settlements: settlement.fdg, settlement_bot.fdg, settlement_files.fdg and power_grid.fdg for engine/fledge/Colony.h.
+fn _laws(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long]) -> settlement.Laws {
+	return settlement.Laws { c: config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs }
+}
+fn _town(folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock) -> settlement.State {
+	return settlement.State { folk, piles, tickets, stations, jobs: chores, alarms, facts, t: clock }
+}
+@export(nemi_fdg_settle_quantities) fn settle_quantities(pairs: [long], may_be_empty: bool) -> bool = settlement.quantities(pairs, 0, len(pairs)/2, may_be_empty)
+@export(nemi_fdg_settle_fault) fn settle_fault(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long]) -> str {
+	let l = _laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs)
+	return settlement.fault(l, settlement.places(l))
+}
+@export(nemi_fdg_settle_good_laws) fn settle_good_laws(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long]) -> bool {
+	let l = _laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs)
+	return settlement.fault(l, settlement.places(l))==""
+}
+@export(nemi_fdg_settle_good_folk) fn settle_good_folk(folk: [settlement.SettleFolk], facts: [long]) -> bool = settlement.valid_folk(folk[0], facts)
+@export(nemi_fdg_settle_good) fn settle_good(folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock) -> bool = settlement.valid(_town(folk, piles, tickets, stations, chores, alarms, facts, clock))
+@export(nemi_fdg_settle_good_command) fn settle_good_command(kind: int, folk, target, ref, value, at: long) -> bool = settlement.good_command(kind, folk, target, ref, value, at)
+@export(nemi_fdg_settle_hours) fn settle_hours(sleep_from, sleep_to, leisure_from, leisure_to: int) -> [int] = settlement.hours(sleep_from, sleep_to, leisure_from, leisure_to)
+@export(nemi_fdg_settle_first_band) fn settle_first_band(config: settlement.SettleConfig) -> int = settlement.first_band(config)
+@export(nemi_fdg_settle_step) fn settle_step(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long], folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock, now: long, commands, raised, clear, moods, hurt, unpowered, gather: [long]) -> [long] {
+	return settlement.step(_laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs), _town(folk, piles, tickets, stations, chores, alarms, facts, clock), now, settlement.Input { commands, raised, clear, moods, hurt, unpowered, gather })
+}
+@export(nemi_fdg_settle_read) fn settle_read(text: str, config: settlement.SettleConfig) -> [long]! = settlement_files.row_of_laws(settlement_files.laws(json.parse(text)?, config)?)
+@export(nemi_fdg_settle_plan_fault) fn settle_plan_fault(interval, most: long, rules: [settlement_bot.SettleRule], when: [long], ids: [long], ends: [int]) -> str = settlement_bot.fault(settlement_bot.Plan { interval, most, rules, when }, ids, ends)
+@export(nemi_fdg_settle_good_mind) fn settle_good_mind(mind: settlement_bot.SettleMind, ready: [long]) -> bool = settlement_bot.valid(mind, ready)
+@export(nemi_fdg_settle_metric) fn settle_metric(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long], folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock, no_power, cold: long, custom: [long], what: int, ref: long) -> long {
+	return settlement_bot.metric(_laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs), _town(folk, piles, tickets, stations, chores, alarms, facts, clock), settlement_bot.Seen { no_power, cold, nodes: [], custom }, what, ref)
+}
+// Empty if something is wrong; one number if it is not time yet, and then the settlement may be left out.
+@export(nemi_fdg_settle_plan) fn settle_plan(interval, most: long, rules: [settlement_bot.SettleRule], when: [long], config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long], folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock, no_power, cold: long, nodes, custom: [long], mind: settlement_bot.SettleMind, ready: [long], now: long, ids: [long], ends: [int]) -> [long] {
+	let p = settlement_bot.Plan { interval, most, rules, when }
+	if now<0||mind.started&&now<=mind.last_tick||!settlement_bot.valid(mind, ready)||settlement_bot.fault(p, ids, ends)!="" { return [] }
+	if !settlement_bot.due(p, mind, now) { return [mind.next_seq] }
+	return settlement_bot.plan(p, _laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs), _town(folk, piles, tickets, stations, chores, alarms, facts, clock), settlement_bot.Seen { no_power, cold, nodes, custom }, mind, ready, now)
+}
+@export(nemi_fdg_settle_read_plan) fn settle_read_plan(text: str, ids: [long], ends: [int]) -> [long]! = settlement_files.planner(json.parse(text)?, ids, ends)
+@export(nemi_fdg_power_good_spot) fn power_good_spot(a: power_grid.PowerSpot) -> bool = power_grid.good(a)
+@export(nemi_fdg_power_good) fn power_good(spots: [power_grid.PowerSpot], links: [long], delay, last: long) -> bool = power_grid.ends(spots, links, delay, last)!=none
+@export(nemi_fdg_power_parts) fn power_parts(spots: [power_grid.PowerSpot], links: [long], delay, last: long) -> [long] = power_grid.parts(spots, power_grid.ends(spots, links, delay, last)??[])
+@export(nemi_fdg_power_step) fn power_step(spots: [power_grid.PowerSpot], links: [long], delay, last: long, started: bool, now: long, factors, switches: [long]) -> [long] {
+	return power_grid.step(spots, links, delay, last, started, now, factors, switches)
+}
+@export(nemi_fdg_power_read) fn power_read(text: str) -> [long]! = settlement_files.power(json.parse(text)?)

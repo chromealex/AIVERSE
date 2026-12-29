@@ -1,0 +1,283 @@
+// Rules from files as one row of numbers for the C++ side (engine/data/fledge/RuleRows.h): a list is its length and its items, a text its length and
+// eight bytes in each number, a value that was left out is ABSENT and keeps what the caller has.
+use encoding
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use real
+use rule_files as rules
+
+const ABSENT: long = -9223372036854775807-1
+
+struct Sheet {
+	r: kit.Reader
+	out: [long]
+	exact: bool // numbers of the simulation are fixed point numbers
+}
+
+fn sheet(d: doc.Doc, exact: bool) -> Sheet = Sheet { r: kit.reader(d, exact), out: [], exact }
+
+fn say(s: Sheet, what: str) { kit.say(s.r, what) }
+
+fn put(s: Sheet, x: long) { push(s.out, x) }
+
+fn put_all(s: Sheet, xs: [long]) { for x in xs { push(s.out, x) } }
+
+fn put_text(s: Sheet, word: str) {
+	let size = len(word)
+	push(s.out, long(size))
+	var at = 0
+	while at<size {
+		var eight: u64 = 0
+		for k in 0..min(8, size-at) { eight |= u64(word[at+k])<<(8*k) }
+		push(s.out, long(eight))
+		at += 8
+	}
+}
+
+// ---- Objects and lists.
+fn place(s: Sheet, v: doc.At, path: str, known: [str]) -> kit.Place = kit.place(s.r, v, path, known)
+
+fn need(s: Sheet, p: kit.Place, keys: [str]) { for k in keys { if !kit.has(p, k) { say(s, p.path+"."+k+": required") } } }
+
+// The items of a list with at most `most` of them.
+fn items(s: Sheet, v: doc.At, most: int, fault: str) -> [doc.At] {
+	if kit.kind(s.r, v)!=data.LIST||doc.size_of(s.r.doc, v)>most {
+		say(s, fault)
+		return []
+	}
+	return doc.list_of(s.r.doc, v)
+}
+
+// The same for a list that may be left out, or be null.
+fn items_if(s: Sheet, v: doc.At, most: int, fault: str) -> [doc.At] = kit.kind(s.r, v)==data.NOTHING ? [] : items(s, v, most, fault)
+
+fn below(s: Sheet, v: doc.At, key: str) -> doc.At = doc.value_of(s.r.doc, v, key)
+
+// ---- Whole numbers.
+fn num(s: Sheet, p: kit.Place, key: str, low, high: long) -> long {
+	let n = rules.of(s.r, p, key, low, high)
+	push(s.out, n)
+	return n
+}
+
+fn num_at(s: Sheet, v: doc.At, path, key: str, low, high: long) -> long {
+	let n = rules.integer(s.r, v, path, key, low, high)
+	push(s.out, n)
+	return n
+}
+
+fn num_or(s: Sheet, p: kit.Place, key: str, low, high, other: long) -> long {
+	let n = rules.or_else(s.r, p, key, low, high, other)
+	push(s.out, n)
+	return n
+}
+
+fn maybe(s: Sheet, p: kit.Place, key: str, low, high: long) -> long = num_or(s, p, key, low, high, ABSENT)
+
+// Many of them: the limits stand in pairs.
+fn maybes(s: Sheet, p: kit.Place, keys: [str], limits: [long]) { for i in 0..len(keys) { maybe(s, p, keys[i], limits[2*i], limits[2*i+1]) } }
+
+fn flag(s: Sheet, p: kit.Place, key, fault: str) -> long {
+	let v = kit.at(p, key)
+	var x = ABSENT
+	if v.row>=0 {
+		if kit.kind(s.r, v)!=data.TRUTH { say(s, p.path+"."+key+": "+fault) }
+		x = doc.flag(s.r.doc, v, false) ? 1 : 0
+	}
+	push(s.out, x)
+	return x
+}
+
+fn flags(s: Sheet, p: kit.Place, keys: [str], fault: str) { for k in keys { flag(s, p, k, fault) } }
+
+// Three (or `count`) whole numbers in a list.
+fn spot(s: Sheet, v: doc.At, path: str, count: int, low, high: long, fault: str) -> [long] {
+	let out = array(count, long(0))
+	if kit.kind(s.r, v)!=data.LIST||doc.size_of(s.r.doc, v)!=count { say(s, path+": "+fault) } else {
+		let all = doc.list_of(s.r.doc, v)
+		for i in 0..count { out[i] = rules.integer(s.r, all[i], path, $"[{i}]", low, high) }
+	}
+	put_all(s, out)
+	return out
+}
+
+fn no_spot(s: Sheet, count: int) { for _ in 0..count { push(s.out, ABSENT) } }
+
+// Numbers of things in order, each once.
+fn ids(s: Sheet, all: [doc.At], path: str, low: long) -> [long] {
+	let out = array(len(all), long(0))
+	for i in 0..len(all) { out[i] = rules.integer(s.r, all[i], path, $"[{i}]", low, rules.HIGHEST) }
+	sort(out)
+	for i in 1..len(out) { if out[i]==out[i-1] { say(s, path+": duplicate id") } }
+	push(s.out, long(len(out)))
+	put_all(s, out)
+	return out
+}
+
+// ---- Words.
+// Which one of `words` it is, -1: none of them.
+fn which(s: Sheet, v: doc.At, words: [str]) -> int {
+	if kit.is_text(s.r, v) { for i in 0..len(words) { if doc.says(s.r.doc, v.row, words[i]) { return i } } }
+	return -1
+}
+
+fn word(s: Sheet, p: kit.Place, key: str, words: [str], fault: str) -> int {
+	let n = which(s, kit.at(p, key), words)
+	if n<0 { say(s, p.path+"."+key+": "+fault) }
+	push(s.out, long(max(n, 0)))
+	return max(n, 0)
+}
+
+fn word_or(s: Sheet, p: kit.Place, key: str, words: [str], other: int, fault: str) -> int {
+	if kit.has(p, key) { return word(s, p, key, words, fault) }
+	push(s.out, other<0 ? ABSENT : long(other))
+	return other
+}
+
+fn text(s: Sheet, v: doc.At) -> str = kit.is_text(s.r, v) ? kit.word(s.r, v) : ""
+
+// ---- Numbers of the simulation: steps of 1/65536, or the bits of a floating point number.
+fn row_of(s: Sheet, x: f64) -> long = s.exact ? long(x*65536.0) : unchecked(long(encoding.f64_bits(x)))
+
+struct Size { row: long, size: f64, fits: bool }
+
+const _MINUS_ZERO: long = 9221120237041090561 // -0.0, whose bits are those of ABSENT
+
+fn size_of(s: Sheet, v: doc.At) -> Size {
+	let x = s.r.doc.rows[v.row]
+	if s.exact {
+		if let n = real.read(real.Fix { raw: 0 }, s.r.doc.text, x.from, x.to) { return Size { row: n.raw, size: f64(n.raw)/65536.0, fits: true } }
+	} else {
+		if let n = real.read(real.Float { v: 0.0 }, s.r.doc.text, x.from, x.to) {
+			let bits = long(encoding.f64_bits(n.v))
+			return Size { row: bits==ABSENT ? _MINUS_ZERO : bits, size: n.v, fits: true }
+		}
+	}
+	return Size { row: 0, size: 0.0, fits: false }
+}
+
+// As the game reads it: any number; it must be written without an exponent.
+fn size_at(s: Sheet, v: doc.At, fault: str) -> Size {
+	if !kit.is_number(s.r, v) {
+		say(s, fault)
+		return Size { row: 0, size: 0.0, fits: false }
+	}
+	let n = size_of(s, v)
+	if !n.fits { say(s, "number '"+doc.text_of(s.r.doc, v.row)+"' is not a plain decimal (exponents are not allowed in game data)") }
+	return n
+}
+
+fn put_size(s: Sheet, v: doc.At, fault: str) -> f64 {
+	let n = size_at(s, v, fault)
+	push(s.out, n.row)
+	return n.size
+}
+
+// A whole number that a game asks for without much ado: a value of another kind is `other`, a part behind the point is cut off.
+fn loose(s: Sheet, v: doc.At, other: long) -> long {
+	if !kit.is_number(s.r, v) { return other }
+	let x = s.r.doc.rows[v.row]
+	let text = s.r.doc.text
+	let minus = x.from<x.to&&text[x.from]=='-'
+	var n: long = 0 // below zero
+	var whole = true
+	var fits = true
+	for i in (minus ? x.from+1 : x.from)..x.to {
+		let d = long(text[i])-'0'
+		if d<0||d>9 { whole = false } else if whole&&fits {
+			let least = (-rules.HIGHEST-1+d)/10
+			if n<least { fits = false } else { n = n*10-d }
+		}
+	}
+	if whole&&fits&&!minus&&n==-rules.HIGHEST-1 { fits = false }
+	if whole {
+		if fits { return minus ? n : -n }
+		say(s, "integer '"+doc.text_of(s.r.doc, v.row)+"' is out of range")
+		return other
+	}
+	let size = size_at(s, v, "")
+	return s.exact ? real.cut(real.Fix { raw: size.row }) : real.cut(real.Float { v: size.size })
+}
+
+// The same for a value that has to lie between two others; "0..15" is all that is said.
+fn loose_in(s: Sheet, o: doc.At, path, key: str, other, low, high: long) -> long {
+	let n = loose(s, below(s, o, key), other)
+	if n<low||n>high { say(s, path+"."+key+$": {low}..{high}") }
+	push(s.out, n)
+	return n
+}
+
+// A number as "%.4f" writes it.
+fn four(x: f64) -> str {
+	let minus = x<0.0||x==0.0&&1.0/x<0.0
+	let size = minus ? -x : x
+	let whole = floor(size)
+	let much = (size-whole)*10000.0
+	var part = long(floor(much))
+	let rest = much-f64(part)
+	if rest>0.5||rest==0.5&&part%2==1 { part += 1 }
+	var n = long(whole)
+	if part==10000 {
+		part = 0
+		n += 1
+	}
+	let tail = $"{10000+part}"
+	return (minus ? "-" : "")+$"{n}."+tail[1..5]
+}
+
+fn done(s: Sheet) -> [long]! {
+	if s.r.wrong!="" { fail(s.r.wrong) }
+	return s.out
+}
+
+// A floating point number; -0.0 has other bits than its own.
+fn put_float(s: Sheet, x: f64) {
+	let bits = long(encoding.f64_bits(x))
+	push(s.out, bits==ABSENT ? _MINUS_ZERO : bits)
+}
+
+// ---- The way back: a row that C++ wrote (RuleRow), for the text of a file.
+struct Row { row: [long], at: int, exact: bool }
+
+fn taken(r: Row) -> long {
+	r.at += 1
+	return r.row[r.at-1]
+}
+
+fn taken_text(r: Row) -> str {
+	let size = int(taken(r))
+	let out: [u8] = array(size, 0)
+	for i in 0..size { out[i] = int(r.row[r.at+i/8]>>(8*(i%8))&255) }
+	r.at += (size+7)/8
+	return str(out)
+}
+
+fn taken_real(r: Row) -> f64 {
+	let n = taken(r)
+	return r.exact ? f64(n)/65536.0 : encoding.f64_from_bits(u64(n))
+}
+
+// What a reader of rules gave, for those who keep it: a number that the file left out is `other`.
+fn reading(row: [long]) -> Row = Row { row, at: 0, exact: false }
+
+fn taken_or(r: Row, other: long) -> long {
+	let n = taken(r)
+	return n==ABSENT ? other : n
+}
+
+// Is a part of the file there?
+fn taken_part(r: Row) -> bool = taken(r)!=0
+
+fn taken_number[T: real.Real](r: Row, other: T) -> T {
+	let n = taken(r)
+	return n==ABSENT ? other : real.held(other, !_exact(other)&&n==_MINUS_ZERO ? ABSENT : n)
+}
+
+fn _exact[T: real.Real](like: T) -> bool = real.bits(real.whole(like, 1))==65536
+
+// Thousandths.
+fn taken_milli[T: real.Real](r: Row, other: T) -> T {
+	let n = taken(r)
+	return n==ABSENT ? other : real.ratio(other, n, 1000)
+}
