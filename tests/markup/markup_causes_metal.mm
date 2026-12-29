@@ -3,7 +3,7 @@
 #import <Metal/Metal.h>
 #include "apps/client/MarkupCausesView.h"
 #include "engine/render/CameraPng.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatWindow.h"
 #include "tests/AlwaysCheck.h"
 #include <fstream>
 #include <iterator>
@@ -32,7 +32,7 @@ void captureHistory(const nemi::markup::CauseReport& r) {
         if(!MTLCreateSystemDefaultDevice())std::exit(77);
         auto dev=gfx::createMetalDevice(nullptr);
         NEMI_TEST_CHECK(dev&&dev->gpuHealthy());
-        render::ImGuiLayer layer;
+        render::FlatWindow layer;
         NEMI_TEST_CHECK(layer.init(*dev));
         gfx::TextureDesc texture{};
         texture.width=512;texture.height=640;texture.format=gfx::PixelFormat::RGBA8;texture.renderTarget=true;
@@ -41,14 +41,14 @@ void captureHistory(const nemi::markup::CauseReport& r) {
         bool delivered=false;
         for(int pass=0;pass<24&&!delivered;++pass) {
             NEMI_TEST_CHECK(dev->beginOffscreenFrame());
-            layer.newFrame(1./60.);
-            ImGui::SetNextWindowSize({512,640});
-            ImGui::SetNextWindowPos({0,0});
-            ImGui::Begin("MARKUP",nullptr,ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoCollapse);
-            ImGui::TextUnformatted(loc.tr("markup.trace.title").c_str());
-            ImGui::Separator();
-            client::MarkupCausesView::drawHistory(r,loc);
-            ImGui::End();
+            layer.newFrame(512,640,1);
+            layer.nextSize(512,640);
+            layer.nextPlace(0,0);
+            layer.begin("MARKUP",layer.Still);
+            layer.label(loc.tr("markup.trace.title"));
+            layer.separator();
+            client::MarkupCausesView::drawHistory(layer,r,loc);
+            layer.end();
             gfx::PassDesc desc{};desc.colorTarget=color;
             dev->beginPass(desc);layer.render();dev->endPass();
             if(pass==3) {

@@ -316,7 +316,7 @@ the *engine* add mechanics generically — never a special case for one game.
 | `engine/nav` | genre-independent navigation mesh: walkability source -> rectangles + portals, A* + funnel, tile refresh (docs/nav.md) | deterministic; no genre types |
 | `engine/gfx` | RHI `Gfx.h`; backends `gl/` (GLES3, WebGL2, GL 3.3), `metal/` and `vulkan/` (Windows, Linux, Android on request; the GLSL compiled to SPIR-V, docs/vulkan.md) | never call GL/Metal/Vulkan outside |
 | `engine/fx` | particles: effect data (`FxEffect`), `ParticleSystem` (CPU sim, RHI draw, quality tiers), own GLSL + MSL shaders; textures via `render::TextureCache` (docs/particles.md) | float OK, presentation only |
-| `engine/render` | Renderer3D (forward, shadows, PCF tiers), shaders (Fledge in `shaders/*.fdg`), models (glTF/OBJ, `Model.h`), animation (`Animation.h`), ImGui layer, camera math | float OK; format: docs/models.md |
+| `engine/render` | Renderer3D (forward, shadows, PCF tiers), shaders (Fledge in `shaders/*.fdg`), models (glTF/OBJ, `Model.h`), animation (`Animation.h`), small windows of tools (`FlatWindow.h`), camera math | float OK; format: docs/models.md |
 | `engine/platform` | Cocoa, UIKit, Android NativeActivity, Emscripten, Win32, X11 | `Platform.h` is the only API |
 | `engine/services`, `plugins/` | store / ads / analytics / privacy APIs over native plugins (Java, Obj-C, JS, C++); ready plugins: App Store, Google Play, RuStore, Yandex Games, Steam, Yandex Ads, AdMob, AppLovin MAX, ironSource LevelPlay, GameAnalytics, Facebook, AppMetrica, ATT; a build carries only the plugins the game selects (CI: check-plugin-isolation.py) | docs/plugins.md |
 | `engine/assets` | fonts, default assets copied into every build | data only (no code: it is bundled) |

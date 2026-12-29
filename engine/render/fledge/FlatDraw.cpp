@@ -17,10 +17,12 @@ struct FlatDraw::State {
     State(gfx::Device& device, const std::string& font, float size) : door(device) {
         const InMemory inside(memory);
         fl_str texts[]{given(flat_draw::kVertex), given(flat_draw::kFragment), given(flat_draw::kMetal)};
-        draw = nemi_fdg_flat_draw(door.door(), {texts, 3}, {reinterpret_cast<uint8_t*>(const_cast<char*>(font.data())), int64_t(font.size())}, size, platform::isTouchDevice() ? 1.6f : 1.f);
+        draw = nemi_fdg_flat_draw(door.door(), {texts, 3}, {reinterpret_cast<uint8_t*>(const_cast<char*>(font.data())), int64_t(font.size())}, size, roomScale());
     }
     ~State() { nemi_fdg_memory_free(memory); }
 };
+
+float FlatDraw::roomScale() { return platform::isTouchDevice() ? 1.6f : 1.f; }
 
 FlatDraw::FlatDraw() = default;
 FlatDraw::~FlatDraw() = default;
@@ -70,6 +72,14 @@ void FlatDraw::circle(float x, float y, float radius, uint32_t colour, int sides
     call(FlatDo_CIRCLE, colour, sides, n);
 }
 void FlatDraw::line(float x0, float y0, float x1, float y1, uint32_t colour, float thick) { float x[]{x0, y0, x1, y1, thick}; call(FlatDo_LINE, colour, 0, x); }
+void FlatDraw::oval(float x, float y, float wide, float high, uint32_t colour, int sides, float thick) {
+    float n[]{x, y, wide, high, thick};
+    call(FlatDo_OVAL, colour, sides, n);
+}
+void FlatDraw::arc(float x, float y, float radius, float from, float end, uint32_t colour, int sides, float thick) {
+    float n[]{x, y, radius, from, end, thick};
+    call(FlatDo_ARC, colour, sides, n);
+}
 void FlatDraw::image(uint32_t texture, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t colour) {
     float x[]{x0, y0, x1, y1, u0, v0, u1, v1};
     call(FlatDo_IMAGE, colour, int(texture), x);

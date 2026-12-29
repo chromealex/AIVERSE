@@ -122,6 +122,16 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   checked before anything changes. `sound_world` is the check of a match that came back entity by entity. A direction of a shot of more than two is refused;
   the C++ took such ones when the square of the length overflowed.
 
+## Regions in a match of people
+
+- `game/actor_regions.fdg` (`rules.regionOwnership`): the book of who owns what after each tick (`region_book.fdg`, `region_owners.fdg`), reports of what moved,
+  orders to send a person or a car far away (`send`, `send_id`), regions that rest (`region_rest.fdg`), and the bytes of each part in the layout the C++ had.
+  A host calls `actor.ready` before the keys of a tick: only orders from before it are carried out in this tick.
+- Always the whole match is looked at: the map switches `regionDirtyOnlySolo`, `regionDirtyOnlyLoot`, `regionDirtyOnlyVehicles` and `strictRegionJournalAudit`
+  chose between ways to the same result or checked one of them, and need the journals of changes of the C++ World. They come with the tuning of speed.
+- Other than before: a car that was ordered away does not go to sleep before it leaves (the C++ stopped the match with an exception); a save with a sleeping
+  thing of an unknown kind is refused when it is read, not when the thing wakes.
+
 ## Ready, waits for its callers
 
 - `engine/actor/ActorMotor.cpp`: `game/actor_modes.fdg`

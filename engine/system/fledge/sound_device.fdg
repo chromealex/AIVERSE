@@ -1,0 +1,191 @@
+// The loudspeaker, the microphone and the decoders of this computer for engine/fledge/sound_engine.fdg. SoundDevice.c has miniaudio: CoreAudio, AAudio
+// and OpenSL ES, Web Audio, WASAPI, ALSA and PulseAudio; files of WAV, OGG Vorbis, MP3 and FLAC.
+// GPU-TWIN: exempt — calls of the system. SIMD: exempt — the same.
+use c
+use fs
+use log
+use mixer_clip
+use sound_engine
+use sound_feed
+
+extern fn _decode(bytes: [u8], size: long, channels, rate: int, told: [long]) -> ptr = "nemi_sound_decode"
+extern fn _take(from: ptr, to: [i16], samples: long) = "nemi_sound_take"
+extern fn _song(bytes: [u8], size: long, rate: int) -> long = "nemi_sound_song"
+extern fn _song_read(song: long, to: ptr, frames: int) -> int = "nemi_sound_song_read"
+extern fn _song_seek(song: long, frame: long) -> bool = "nemi_sound_song_seek"
+extern fn _song_close(song: long) = "nemi_sound_song_close"
+extern fn _new() -> ptr = "nemi_sound_new"
+extern fn _lock(device: ptr, i: int) = "nemi_sound_lock"
+extern fn _try_lock(device: ptr, i: int) -> bool = "nemi_sound_try_lock"
+extern fn _unlock(device: ptr, i: int) = "nemi_sound_unlock"
+extern fn _open(device: ptr, rate, period: int, none_there: bool, fill: fn(ptr, int)) -> int = "nemi_sound_open"
+extern fn _listen(device: ptr, rate, period: int, none_there: bool, name: str, fill: fn(ptr, int)) -> int = "nemi_sound_listen"
+extern fn _start(device: ptr) -> bool = "nemi_sound_start"
+extern fn _stop(device: ptr) = "nemi_sound_stop"
+extern fn _close(device: ptr) = "nemi_sound_close"
+extern fn _free(device: ptr) = "nemi_sound_free"
+extern fn _get(to: [f32], from: ptr, n: long) = "memcpy"
+extern fn _microphone(i: int, to: [u8], room: int) = "nemi_sound_microphone"
+
+const _NAME = 256 // bytes
+
+// A file as samples. channels 1 or 2 (0: as they are, more than two become two), rate 0: its own.
+fn decode(bytes: [u8], channels, rate: int) -> mixer_clip.Clip! {
+	if len(bytes)==0 { fail("empty file") }
+	let told: [long] = [0, 0, 0, 0]
+	let at = _decode(bytes, long(len(bytes)), min(max(channels, 0), 2), max(rate, 0), told)
+	match told[3] {
+		0 => {}
+		2 => fail("cannot downmix to stereo")
+		3 => fail("no audio frames decoded")
+		4 => fail("no memory")
+		_ => fail("unsupported or corrupted audio (WAV, OGG, MP3, FLAC)")
+	}
+	let samples: [i16] = array(int(told[0]), 0)
+	_take(at, samples, told[0])
+	return mixer_clip.new_clip(samples, int(told[1]), int(told[2]))
+}
+
+// Keeps the function that C calls: it must not move while the device is there.
+struct _Speaker {
+	at: ptr
+	fill: [fn(ptr, int)]
+}
+
+fn _begin(s: _Speaker, rate, period: int, nothing: bool, fill: fn(ptr, int)) -> sound_engine.DeviceOpened {
+	while len(s.fill)>0 { pop(s.fill) }
+	push(s.fill, fill)
+	let got = _open(s.at, rate, period, nothing, s.fill[0])
+	return sound_engine.DeviceOpened { rate: max(got, 0), fault: got<0 ? "audio backend unavailable" : got==0 ? "no audio output device" : "" }
+}
+
+fn _write(path: str, bytes: [u8]) -> bool {
+	return match fs.write(path, str(bytes)) {
+		ok => true
+		err(e) => false
+	}
+}
+
+fn door() -> sound_engine.SoundDoor {
+	let s = _Speaker { at: _new(), fill: [] }
+	return sound_engine.SoundDoor {
+		decode, song: (bytes, size, rate) => _song(bytes, long(size), rate), read: _song_read, seek: _song_seek, close_song: _song_close,
+		open: (rate, period, nothing, fill) => _begin(s, rate, period, nothing, fill), start: () => _start(s.at), stop: () => _stop(s.at), close: () => _close(s.at),
+		lock: i => _lock(s.at, i), try_lock: i => _try_lock(s.at, i), unlock: i => _unlock(s.at, i), keep: _write, say: line => log.warn(line)
+	}
+}
+
+// ---- the microphone: samples of one channel come from its thread into a feed, the main thread reads them. Without a device or the permission of the
+// player `fault` says why, and there is nothing to read. It opens only when it is asked to.
+
+struct Microphone {
+	at: ptr
+	heard: [fn(ptr, int)]
+	feed: sound_feed.SoundFeed
+	rate: int
+	fault: str
+	has_device: bool
+	is_source: bool // the owner gives the samples: a test, a file
+	runs: bool
+}
+
+struct ListenSetup {
+	rate: int
+	device: str // of microphones(), "": the usual one
+	period: int // milliseconds
+	no_hardware: bool // silence on a real thread
+}
+
+fn usual_listening() -> ListenSetup = ListenSetup { rate: 48000, device: "", period: 10, no_hardware: false }
+
+fn microphones() -> [str] {
+	let out: [str] = []
+	while true {
+		let name: [u8] = array(_NAME, 0)
+		_microphone(len(out), name, _NAME)
+		var size = 0
+		while name[size]!=0 { size++ }
+		if size==0 { return out }
+		push(out, str(name[0..size]))
+	}
+	return out
+}
+
+fn new_microphone() -> Microphone {
+	return Microphone { at: _new(), heard: [], feed: sound_feed.new_feed(48000, 1), rate: 48000, fault: "", has_device: false, is_source: false, runs: false }
+}
+
+// Copies what C has into the feed, a block at a time.
+fn _hear(f: sound_feed.SoundFeed, block: [f32], from: ptr, frames: int) {
+	var done = 0
+	while done<frames {
+		let n = min(len(block), frames-done)
+		_get(block, c.offset(from, long(done)*4), long(n)*4)
+		sound_feed.write(f, block, n)
+		done += n
+	}
+}
+
+fn listen(m: Microphone, setup: ListenSetup) -> bool {
+	end(m)
+	m.fault = ""
+	m.rate = setup.rate>0 ? setup.rate : 48000
+	let feed = sound_feed.new_feed(m.rate, m.rate) // a second
+	let block = array(1024, f32(0.0))
+	m.feed = feed
+	while len(m.heard)>0 { pop(m.heard) }
+	push(m.heard, (from, frames) => _hear(feed, block, from, frames))
+	let got = _listen(m.at, m.rate, max(1, setup.period), setup.no_hardware, setup.device, m.heard[0])
+	if got<=0 {
+		m.fault = got<0 ? "audio backend unavailable" : "no microphone (or permission denied)"
+	} else if !_start(m.at) { m.fault = "cannot start the microphone" }
+	if m.fault!="" {
+		_close(m.at)
+		return false
+	}
+	m.has_device = true
+	m.runs = true
+	return true
+}
+
+// Without a device: `give` brings the samples.
+fn listen_to_source(m: Microphone, rate: int) {
+	end(m)
+	m.rate = rate>0 ? rate : 48000
+	m.feed = sound_feed.new_feed(m.rate, m.rate*4)
+	m.is_source = true
+}
+
+fn give(m: Microphone, samples: [f32]) { if m.is_source { sound_feed.write(m.feed, samples, len(samples)) } }
+
+fn hears(m: Microphone) -> bool = m.is_source||m.has_device
+
+fn heard(m: Microphone) -> int = hears(m) ? sound_feed.ready(m.feed) : 0
+
+// Up to `count` samples that are there; it never waits.
+fn read(m: Microphone, out: [f32], count: int) -> int {
+	let n = min(count, heard(m))
+	return n>0 ? sound_feed.read(m.feed, out, n) : 0
+}
+
+// The app is in the background: the device stops and keeps its settings.
+fn pause(m: Microphone, paused: bool) {
+	if !m.has_device||m.runs!=paused { return }
+	if paused {
+		_stop(m.at)
+		sound_feed.drain(m.feed)
+	}
+	m.runs = !paused&&_start(m.at)
+}
+
+fn end(m: Microphone) {
+	if m.has_device { _close(m.at) }
+	m.has_device = false
+	m.is_source = false
+	m.runs = false
+}
+
+fn free(m: Microphone) {
+	end(m)
+	_free(m.at)
+}

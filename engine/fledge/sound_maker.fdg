@@ -1,0 +1,364 @@
+// Sounds and music out of words: "generate" of audio.json and what an editor asks for. A provider gets a request and gives clips: takes of an
+// effect, or the parts of a piece of music, each with the intensity at which it comes in. Two providers are built in, work offline and give
+// the same on every machine: "sfx.procedural" (sound_words.fdg, sound.fdg) and "music.procedural" (music.fdg, sound.fdg). Learned models
+// come as further ones; only providers with `runtime` may work in a finished game, an editor turns the others into files.
+//
+//   let made = sound_maker.make(sound_maker.new_makers(), sound_maker.request(sound_maker.SoundKind.Effect, "heavy distant explosion"), "", none)
+// GPU-TWIN: exempt — of the pieces only the notes are long work, and they have one (gen/GpuNoteRender.h).
+// SIMD: exempt — see sound.fdg.
+use hashes
+use json
+use json_tree as tree
+use json_values as js
+use math
+use mixer_clip
+use music
+use sound
+use sound_words
+
+enum SoundKind { Effect, Ambient, Music }
+
+const MOST = 8 // takes
+const _KEYS = " text seed variations duration bpm bars beatsPerBar key scale sampleRate provider kind "
+const EFFECTS = "sfx.procedural"
+const MUSIC = "music.procedural"
+
+struct SoundRequest {
+	kind: SoundKind
+	text: str      // any of the supported languages
+	seed: long
+	duration: f32  // seconds, 0: the provider chooses; music: from its bars
+	takes: int     // of an effect
+	rate: int      // 0: that of the provider
+	pace: f32      // of music, 0 or "": from the text or as the provider likes
+	bars: int
+	beats: int     // in a bar
+	key: str       // C, F#, Eb
+	scale: str     // major, minor, dorian
+}
+
+struct MadePart {
+	name: str
+	intensity: f32 // of the music at which it comes in
+	clip: mixer_clip.Clip
+}
+
+struct SoundMade {
+	fault: str     // "" when it went well
+	cancelled: bool
+	provider: str
+	parts: [MadePart] // takes, or parts of equal length that play together
+	pace: f32
+	beats: int
+	loop_seconds: f32
+	known: [str]   // words that were understood, and those that were not
+	unknown: [str]
+	summary: str
+}
+
+struct SoundMaker {
+	id: str
+	name: str
+	version: str
+	effects: bool
+	ambient: bool
+	music: bool
+	same: bool    // the same request gives the same samples
+	remote: bool  // another process or over the network
+	runtime: bool // may work in a finished game
+	// The function gets how much is done, 0 to 1, and says whether to go on.
+	make: fn(SoundRequest, fn(f32) -> bool) -> SoundMade
+}
+
+struct SoundMakers { list: [SoundMaker] }
+
+fn kind_name(k: SoundKind) -> str {
+	return match k {
+		Effect => "effect"
+		Ambient => "ambient"
+		Music => "music"
+	}
+}
+
+fn kind_of(name: str) -> SoundKind? {
+	return match name {
+		"effect" => SoundKind.Effect
+		"sfx" => SoundKind.Effect
+		"ambient" => SoundKind.Ambient
+		"music" => SoundKind.Music
+		_ => none
+	}
+}
+
+fn request(kind: SoundKind, text: str) -> SoundRequest {
+	return SoundRequest { kind, text, seed: 0, duration: 0.0, takes: 1, rate: 0, pace: 0.0, bars: 0, beats: 0, key: "", scale: "" }
+}
+
+fn _made(provider, fault: str) -> SoundMade {
+	return SoundMade { fault, cancelled: false, provider, parts: [], pace: 0.0, beats: 4, loop_seconds: 0.0, known: [], unknown: [], summary: "" }
+}
+
+fn _stopped(m: SoundMade) -> SoundMade {
+	m.fault = "cancelled"
+	m.cancelled = true
+	return m
+}
+
+fn _effect(q: SoundRequest, going: fn(f32) -> bool) -> SoundMade {
+	if q.kind==SoundKind.Music { return _made(EFFECTS, "sfx.procedural makes effects and ambience; use music.procedural for music") }
+	let out = _made(EFFECTS, "")
+	let rate = q.rate>0 ? int(math.clamp(q.rate, 8000, 96000)) : 44100
+	let takes = int(math.clamp(q.takes, 1, MOST))
+	for take in 0..takes {
+		if !going(f32(take)/f32(takes)) { return _stopped(out) }
+		var e = sound_words.describe(q.text, q.seed, take, q.duration)
+		// ambience asked for with the word of a single sound: a bed of a few seconds
+		if q.kind==SoundKind.Ambient&&!e.loops&&q.duration<=0.0 { e = sound_words.describe(q.text, q.seed, take, 3.0) }
+		let samples = sound.effect(e.layers, rate, q.seed*0x9E3779B9+long(take)+1&0xFFFFFFFF)
+		if take==0 {
+			out.known = e.known
+			out.unknown = e.unknown
+			out.summary = e.name+(e.loops ? " (loop)" : "")+$", {len(e.layers)} layers"
+		}
+		push(out.parts, MadePart { name: $"take{take+1}", intensity: 0.0, clip: mixer_clip.new_clip(samples, 1, rate) })
+	}
+	going(1.0)
+	return out
+}
+
+// The notes of a part of music, `frames` of them in stereo. An editor may give a faster one with the same result.
+fn play_notes(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int) -> [f32] {
+	let out = array(int(frames)*2, f32(0.0))
+	sound.play(tools, notes, frames, rate, sound.blocks(tools, notes, frames, rate), 0, out)
+	return out
+}
+
+fn _music(q: SoundRequest, going: fn(f32) -> bool, play: fn([sound.Instrument], [sound.Note], long, int) -> [f32]) -> SoundMade {
+	if q.kind!=SoundKind.Music { return _made(MUSIC, "music.procedural makes music; use sfx.procedural for effects") }
+	let out = _made(MUSIC, "")
+	let rate = q.rate>0 ? int(math.clamp(q.rate, 8000, 48000)) : 32000
+	let p = music.plan(q.text, music.Wish { seed: q.seed, duration: q.duration, pace: q.pace, bars: q.bars, beats: q.beats, key: q.key, scale: q.scale })
+	let loop = music.length(music.Numbers { pace: p.pace, beats: p.beats, bars: p.bars, root: p.root, swing: p.swing, known: 0, drums: p.drums }, rate)
+	let stems = music.compose(p, q.seed, rate)
+	if loop<=0||len(stems)==0 { return _made(MUSIC, "empty composition") }
+	let frames = loop+long(2.5*f64(rate)) // the last notes fade
+	// Every part is played, then one gain for all: together they reach 0.89, and their balance stays.
+	let sum = array(int(loop)*2, f32(0.0))
+	let mixed: [[f32]] = []
+	for i in 0..len(stems) {
+		let s = stems[i]
+		if !going(f32(i)/f32(len(stems)+1)) { return _stopped(out) }
+		let wrong = sound.refused(s.tools, s.notes, frames, rate)
+		if wrong!="" { return _made(MUSIC, s.name+": "+wrong) }
+		let played = play(s.tools, s.notes, frames, rate)
+		if long(len(played))!=frames*2 { return _made(MUSIC, s.name+": renderer returned a wrong length") }
+		let part = array(int(loop)*2, f32(0.0))
+		sound.fold(played, part)
+		music.add_part(sum, part)
+		push(mixed, part)
+	}
+	let most = music.loudest(sum)
+	let gain: f32 = most>1.0e-6 ? 0.89/most : 1.0
+	for i in 0..len(stems) {
+		music.louder(mixed[i], gain)
+		let samples: [i16] = array(len(mixed[i]), 0)
+		sound.whole(mixed[i], 0.0, samples)
+		push(out.parts, MadePart { name: stems[i].name, intensity: stems[i].intensity, clip: mixer_clip.new_clip(samples, 2, rate) })
+	}
+	out.pace = p.pace
+	out.beats = p.beats
+	out.loop_seconds = f32(f64(loop)/f64(rate))
+	out.known = p.known
+	out.unknown = p.unknown
+	out.summary = music.summary(p)+": "+join(map(stems, s => s.name), ", ")
+	going(1.0)
+	return out
+}
+
+fn effect_maker() -> SoundMaker {
+	return SoundMaker { id: EFFECTS, name: "Procedural effects (built-in)", version: "1", effects: true, ambient: true, music: false, same: true, remote: false, runtime: true, make: _effect }
+}
+
+fn music_maker(play: fn([sound.Instrument], [sound.Note], long, int) -> [f32]) -> SoundMaker {
+	return SoundMaker {
+		id: MUSIC, name: "Procedural music (built-in)", version: "1", effects: false, ambient: false, music: true, same: true, remote: false, runtime: true,
+		make: (q, going) => _music(q, going, play)
+	}
+}
+
+// With the two that are built in.
+fn new_makers() -> SoundMakers = SoundMakers { list: [effect_maker(), music_maker(play_notes)] }
+
+fn find(all: SoundMakers, id: str) -> SoundMaker? {
+	for m in all.list { if m.id==id { return m } }
+	return none
+}
+
+// False when there is one of that name, or it has none.
+fn add(all: SoundMakers, m: SoundMaker) -> bool {
+	if m.id=="" { return false }
+	if let there = find(all, m.id) { return false }
+	push(all.list, m)
+	sort_by(all.list, x => x.id)
+	return true
+}
+
+fn forget(all: SoundMakers, id: str) -> bool {
+	for i in 0..len(all.list) {
+		if all.list[i].id==id {
+			remove(all.list, i)
+			return true
+		}
+	}
+	return false
+}
+
+// `id` may be "": the built-in one for that kind.
+fn make(all: SoundMakers, q: SoundRequest, id: str, going: fn(f32) -> bool) -> SoundMade {
+	let asked = id!="" ? id : q.kind==SoundKind.Music ? MUSIC : EFFECTS
+	if let m = find(all, asked) { return m.make(q, going) }
+	return _made("", "unknown sound provider '"+asked+"'")
+}
+
+struct Asked {
+	request: SoundRequest
+	provider: str
+}
+
+fn _long(v: json.Value, other, low, high: f64) -> f64 = math.clamp(floor(js.number(v, other)), low, high)
+
+fn _small(v: json.Value, high: f32) -> f32 = math.clamp(js.small(v, 0.0), 0.0, high)
+
+// "generate": the text, or an object with text, kind, seed, variations, duration, bpm, bars, beatsPerBar, key, scale, sampleRate, provider.
+fn read(v: json.Value, kind: SoundKind) -> Asked! {
+	let q = request(kind, "")
+	match v {
+		Str(s) => {
+			q.text = s
+			return Asked { request: q, provider: "" }
+		}
+		Obj(m) => { for k in keys(m) { if contains(k, " ")||!contains(_KEYS, " "+k+" ") { fail("\"generate\": unknown key '"+k+"'") } } }
+		_ => fail("\"generate\" must be a description or {\"text\": ...}")
+	}
+	q.text = js.text(v["text"], "")
+	if js.has_key(v, "kind") {
+		if let k = kind_of(js.text(v["kind"], "")) { q.kind = k } else { fail("\"generate\": kind must be effect, ambient or music") }
+	}
+	q.seed = long(_long(v["seed"], 0.0, 0.0, 4294967295.0))
+	q.takes = int(_long(v["variations"], 1.0, 1.0, f64(MOST)))
+	q.duration = _small(v["duration"], 150.0)
+	q.pace = _small(v["bpm"], 240.0)
+	q.bars = int(_long(v["bars"], 0.0, 0.0, 64.0))
+	q.beats = int(_long(v["beatsPerBar"], 0.0, 0.0, 7.0))
+	q.key = js.text(v["key"], "")
+	q.scale = js.text(v["scale"], "")
+	q.rate = int(_long(v["sampleRate"], 0.0, 0.0, 96000.0))
+	if q.text=="" { fail("\"generate\": text is empty") }
+	if len(q.text)>1024 { fail("\"generate\": text is longer than 1024 bytes") }
+	return Asked { request: q, provider: js.text(v["provider"], "") }
+}
+
+struct Pairs {
+	names: [str]
+	items: [tree.Tree]
+}
+
+fn _put(p: Pairs, name: str, there: bool, item: tree.Tree) {
+	if there {
+		push(p.names, name)
+		push(p.items, item)
+	}
+}
+
+fn _number(p: Pairs, name: str, there: bool, x: f32, places: int) { if there { _put(p, name, true, tree.decimals(f64(x), places)) } }
+
+// The request as an editor writes it back to audio.json.
+fn write(q: SoundRequest, provider: str) -> tree.Tree {
+	let p = Pairs { names: ["text"], items: [tree.text(q.text)] }
+	_put(p, "kind", q.kind==SoundKind.Ambient, tree.text("ambient"))
+	_put(p, "seed", q.seed>0, tree.literal(str(q.seed)))
+	_put(p, "variations", q.takes>1, tree.literal(str(q.takes)))
+	_put(p, "duration", q.duration>0.0, tree.decimals(f64(q.duration), 3))
+	_put(p, "bpm", q.pace>0.0, tree.decimals(f64(q.pace), 1))
+	_put(p, "bars", q.bars>0, tree.literal(str(q.bars)))
+	_put(p, "beatsPerBar", q.beats>0, tree.literal(str(q.beats)))
+	_put(p, "key", q.key!="", tree.text(q.key))
+	_put(p, "scale", q.scale!="", tree.text(q.scale))
+	_put(p, "sampleRate", q.rate>0, tree.literal(str(q.rate)))
+	_put(p, "provider", provider!="", tree.text(provider))
+	return tree.object(p.names, p.items)
+}
+
+const _WAVES = "sine square saw triangle noise"
+
+// Layers of an effect as "synth" of audio.json has them.
+fn synth(layers: [sound.Layer]) -> tree.Tree {
+	let waves = split(_WAVES, " ")
+	let out: [tree.Tree] = []
+	for l in layers {
+		let kind = match l.wave {
+			Sine => 0
+			Square => 1
+			Saw => 2
+			Triangle => 3
+			Noise => 4
+		}
+		let p = Pairs { names: ["wave"], items: [tree.text(waves[kind])] }
+		if l.from==l.to { _number(p, "freq", true, l.from, 2) } else {
+			_put(p, "freq", true, tree.list([tree.decimals(f64(l.from), 2), tree.decimals(f64(l.to), 2)]))
+		}
+		_number(p, "duration", true, l.duration, 4)
+		_number(p, "attack", true, l.attack, 4)
+		_number(p, "release", true, l.release, 4)
+		_number(p, "volume", true, l.volume, 3)
+		_number(p, "duty", l.wave==sound.Wave.Square&&l.duty!=0.5, l.duty, 3)
+		if l.shake_rate>0.0 {
+			_put(p, "vibrato", true, tree.list([tree.decimals(f64(l.shake_rate), 3), tree.decimals(f64(l.shake_depth), 4)]))
+		}
+		_number(p, "lowpass", l.lowpass>0.0, l.lowpass, 1)
+		_number(p, "crush", l.crush>0, f32(l.crush), 0)
+		_number(p, "delay", l.delay>0.0, l.delay, 4)
+		push(out, tree.object(p.names, p.items))
+	}
+	return tree.list(out)
+}
+
+// For a sound or a piece of music of a game. Without a seed the name gives it, so a description sounds the same in every build.
+fn for_bank(all: SoundMakers, v: json.Value, kind: SoundKind, name: str) -> SoundMade! {
+	let asked = read(v, kind)?
+	let q = asked.request
+	if !js.has_key(v, "seed") { q.seed = hashes.fnv32(name) }
+	let id = asked.provider
+	if id!=""&&id!=EFFECTS&&id!=MUSIC {
+		var may = false
+		if let m = find(all, id) { may = m.runtime }
+		if !may { fail("provider '"+id+"' cannot run in a game build; bake it into files with the editor (audio_generate_sound)") }
+	}
+	if kind==SoundKind.Music&&id==EFFECTS { fail("music needs a music provider") }
+	if kind!=SoundKind.Music&&id==MUSIC { fail("effects need an effect provider") }
+	let made = make(all, q, id, done => true)
+	if made.fault!="" { fail(made.fault) }
+	return made
+}
+
+test "a request in both directions" {
+	let a = read(json.parse("{\"text\": \"coin\", \"variations\": 99, \"seed\": 7, \"duration\": 0.25, \"kind\": \"ambient\", \"provider\": \"sfx.procedural\"}")?, SoundKind.Effect)?
+	assert a.request.takes==MOST&&a.request.kind==SoundKind.Ambient&&a.provider==EFFECTS
+	assert tree.write(write(a.request, a.provider))=="{\"text\":\"coin\",\"kind\":\"ambient\",\"seed\":7,\"variations\":8,\"duration\":0.25,\"provider\":\"sfx.procedural\"}"
+	match read(json.parse("{\"text\": \"coin\", \"pitch\": 2}")?, SoundKind.Effect) {
+		ok(x) => assert false
+		err(e) => assert e=="\"generate\": unknown key 'pitch'"
+	}
+}
+
+test "takes and parts" {
+	let all = new_makers()
+	let coin = for_bank(all, json.parse("{\"text\": \"retro coin pickup\", \"variations\": 2}")?, SoundKind.Effect, "coin")?
+	assert len(coin.parts)==2&&coin.parts[1].name=="take2"&&coin.parts[0].clip.rate==44100&&coin.parts[0].clip.rms>0.0
+	let tune = for_bank(all, json.parse("{\"text\": \"battle, 140 bpm\", \"bars\": 1, \"sampleRate\": 8000}")?, SoundKind.Music, "fight")?
+	assert len(tune.parts)==4&&tune.pace==140.0&&len(tune.parts[0].clip.samples)==len(tune.parts[3].clip.samples)
+	let half = make(all, request(SoundKind.Music, "calm"), "", done => done<0.1)
+	assert half.cancelled&&len(half.parts)==0
+	assert make(all, request(SoundKind.Effect, "x"), "model", d => true).fault=="unknown sound provider 'model'"
+	assert !add(all, effect_maker())&&forget(all, EFFECTS)&&add(all, effect_maker())
+}
