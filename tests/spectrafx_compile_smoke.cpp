@@ -6,7 +6,6 @@
 #include "engine/fx/SpectraFxCueInbox.h"
 #include "engine/fx/SpectraFxSignificance.h"
 #include "engine/fx/SpectraFxAccelerationFields.h"
-#include "engine/fx/SpectraFxCuePriority.h"
 #include "engine/fx/SpectraFxGpuSpawnScheduler.h"
 #include "engine/fx/SpectraFxGpuLod.h"
 #include "engine/fx/SpectraFxGpuBudgetGovernor.h"

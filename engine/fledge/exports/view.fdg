@@ -587,11 +587,9 @@ fn _lattice(side: int, head: [f32]) -> lattices.Lattice = lattices.Lattice { sid
 
 @export(nemi_fdg_fog_sign) fn fog_sign(bits: [int]) -> u64 = fog_field.sign(bits)
 
-// The order of cues and files of emitters (cue_graph.fdg, emitter_files.fdg); a document comes as rows (JsonRows of engine/data/Json.h) or,
+// Files of emitters (emitter_files.fdg); a document comes as rows (JsonRows of engine/data/Json.h) or,
 // in the functions `_text`, as it stands in its file: they give nothing for a text that is no document.
 fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
-
-@export(nemi_fdg_cue_rank) fn cue_rank(keys: [long], actions: [u8], scores: [f64], most: int, out: [int]) -> int = cue_graph.rank(keys, actions, scores, most, out)
 
 @export(nemi_fdg_emitter_gpu_read) fn emitter_gpu_read(texts: [u8], spots: [game_data.TextSpot], to: [emitter_files.GpuEmitter]) -> [str] = emitter_files.read_gpu(_rows_of(texts, spots), to)
 

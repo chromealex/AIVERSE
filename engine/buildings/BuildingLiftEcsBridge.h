@@ -81,11 +81,7 @@ public:
         const Real border=buildingFixedMm(120);
         const Real floor=origin.y+buildingFixedMm(pose.yMm)+buildingFixedMm(
             int64_t(std::llround(double(pose.thickness)*1000.)));
-        if(body->pos.x<fxMin(min.x,max.x)+border||
-           body->pos.x>fxMax(min.x,max.x)-border||
-           body->pos.z<fxMin(min.z,max.z)+border||
-           body->pos.z>fxMax(min.z,max.z)-border||
-           fxAbs(body->pos.y-floor)>buildingFixedMm(300))
+        if(!rules::feetOver(body->pos,min,max,floor,border,buildingFixedMm(300)))
             return fail("Actor feet are not physically inside the boarding volume");
         if(!host.boardRider(entity.packed(),liftFeature,snapshot.currentFloor))
             return fail("Lift denied actor boarding");
@@ -154,15 +150,12 @@ public:
             }
             // A duplicate publish or out-of-order replication cannot apply
             // the same elevator displacement twice to one actor.
-            if(move.revision<=marker->lastAppliedRevision)continue;
-            // Compare unsigned distance before subtracting signed coordinates:
-            // even malformed extreme endpoints cannot overflow the guard.
-            const uint64_t distance=move.toYmm>=move.fromYmm
-                ? uint64_t(move.toYmm)-uint64_t(move.fromYmm)
-                : uint64_t(move.fromYmm)-uint64_t(move.toYmm);
             // Authored and generated controllers share the 1400 mm/s
             // speed contract and at most 1000 ms per owner tick.
-            if(distance>uint64_t(lib::systems::BuildingLiftController::kSpeedMmPerSecond)){
+            const auto lifted=rules::riderLifted(marker->lastAppliedRevision,move.revision,move.fromYmm,move.toYmm,
+                int64_t(lib::systems::BuildingLiftController::kSpeedMmPerSecond));
+            if(!lifted)continue;
+            if(lifted==2){
                 report.complete=false;
                 report.error="Lift motion exceeds max one-tick travel";break;
             }
@@ -190,21 +183,14 @@ public:
         const auto it=host.lifts().find(liftFeature);
         if(it==host.lifts().end()||!it->second.readyAt(floor))return false;
         const auto pose=it->second.platformPose();
-        const float centre=(pose.x0+pose.x1)*0.5f;
         const auto left=buildingLocalToWorld(pose.x0,0,pose.z0-0.8f,
                                            width,depth,origin,yaw);
         const auto right=buildingLocalToWorld(pose.x1,0,pose.z0-0.8f,
                                             width,depth,origin,yaw);
-        (void)centre;
         const Real margin=buildingFixedMm(350);
         const Real landing=origin.y+buildingFixedMm(pose.yMm)+buildingFixedMm(
             int64_t(std::llround(double(pose.thickness)*1000.)));
-        if(body->pos.x<fxMin(left.x,right.x)-margin||
-           body->pos.x>fxMax(left.x,right.x)+margin||
-           body->pos.z<fxMin(left.z,right.z)-margin||
-           body->pos.z>fxMax(left.z,right.z)+margin||
-           fxAbs(body->pos.y-landing)>buildingFixedMm(350))
-            return false;
+        if(!rules::feetOver(body->pos,left,right,landing,Real{}-margin,margin))return false;
         if(!host.exitRider(entity.packed(),liftFeature,floor))return false;
         marker->attached=false;
         return true;

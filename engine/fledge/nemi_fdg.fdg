@@ -23,6 +23,7 @@ use exports/modeling as _modeling
 use exports/passes as _passes
 use exports/render as _render
 use exports/sim as _sim
+use exports/uploads as _uploads
 use exports/view as _view
 use exports/view_field_sheet as _view_field_sheet
 use exports/view_hero as _view_hero
@@ -40,6 +41,7 @@ use exports/view_cloud as _view_cloud
 use exports/view_cues as _view_cues
 use exports/view_emitters as _view_emitters
 use exports/view_playback as _view_playback
+use exports/view_scene as _view_scene
 use exports/view_entities as _view_entities
 use exports/view_graphs as _view_graphs
 use exports/view_graph_pool as _view_graph_pool
