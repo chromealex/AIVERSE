@@ -8,6 +8,7 @@
 // Vehicles without a type keep the arcade car (ActorSystems actorSystems). Passengers and gunners may shoot; the driver
 // steers. A destroyed vehicle ejects and kills its occupants.
 #include "ActorModule.h"
+#include "engine/fledge/Call.h"
 #include "engine/vehicles/VehicleSystems.h"
 #include "engine/mechanics/VehiclePersistence.h"
 #include "engine/mechanics/VehicleDrive.h"
@@ -82,17 +83,10 @@ struct ActorVehicleSystems {
             if(!od||!ov||ov->health<=0)continue;const auto* otype=ctx.owner.drive_.type(od->type);if(!otype)continue;
             auto [orad,ohalf]=shape(*otype);
             auto& a=d.controller;auto& b=od->controller;
-            if(fxAbs(a.position.y-b.position.y)>2_fx)continue;
-            Vec2 dp{a.position.x-b.position.x,a.position.z-b.position.z};auto reach=half+r+ohalf+orad;
-            if(fxAbs(dp.x)>reach||fxAbs(dp.y)>reach||dp.lengthSq()>=reach*reach)continue;
-            auto fa=lib::mechanics::vehicleDetail::forward(a.yaw),fb=lib::mechanics::vehicleDetail::forward(b.yaw);
-            Real deepest{};Vec3 normal{};
-            for(Real oa:{-half,Real{},half})for(Real ob:{-ohalf,Real{},ohalf}){
-                Vec2 v=dp+fa*oa-fb*ob;auto dist=v.length(),minD=r+orad;
-                if(dist>=minD||minD-dist<=deepest)continue;
-                deepest=minD-dist;normal=dist > Real{}?Vec3{v.x/dist,{},v.y/dist}:Vec3{-fa.x,{},-fa.y};
-            }
-            if(deepest <= Real{})continue;
+            const Real one[6]={a.position.x,a.position.y,a.position.z,a.yaw,r,half},two[6]={b.position.x,b.position.y,b.position.z,b.yaw,orad,ohalf};Real out3[3]{};
+            const fledge::detail::SmallMemory memory;
+            if(!fledge::detail::pick<Real>(nemi_fdg_people_cars_meet,nemi_fdg_people_cars_meet_float)(fledge::detail::items(std::span(out3)),fledge::detail::items(std::span<const Real>(one)),fledge::detail::items(std::span<const Real>(two))))continue;
+            const Real deepest=out3[2];const Vec3 normal{out3[0],{},out3[1]};
             auto shift=normal*(deepest/2);a.position+=shift;b.position=b.position-shift;
             auto j=vehicleResolvePair(a,b,normal,restitution);
             ov->pos=b.position;ov->velocity=b.velocity;ctx.world.notifyComponentChange<Vehicle>(o);

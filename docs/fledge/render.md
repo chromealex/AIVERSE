@@ -32,6 +32,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
+| PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -312,6 +313,10 @@ Nanoseconds of one call before and now, GCC / Clang:
 
 The settings of a game are read in one call. C++ keeps the list of effects it was given once, because the renderer asks for numbers by name.
 What one effect costs is asked by the editor only; most of its time is the way into the library.
+
+The numbers of a frame, nanoseconds before and now: the last pass 810 to 930 / 340 to 450 with Clang, 890 to 1020 / 500 to 860 with GCC; frames
+brought together 105 / 60 and 117 / 75. `Prisma::runSteps` draws a chain that Fledge planned, directly or through the render graph
+(`NEMI_PRISMA_GRAPH_*`).
 
 Still C++: that a shader graph compiles (`graph/ShaderGraph.cpp`), the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
 `tools/prisma/make_style_presets.py` writes `post_styles.fdg` now.
@@ -779,5 +784,38 @@ no `//` comments and no comma before a closing bracket; the message about a faul
 A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 83 / 81.
 A VOX with a ball of 200 cubes across: 392 / 314. A DAE of 400 x 400 places, 9 MB: 236 / 96.
 A GLB of 700 x 700 places, 29 MB: 90 to 97 / 90, with a skin 1590 / 436.
+
+`GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.
+
+## FBX files
+
+`engine/fledge/model_fbx.fdg` makes the `Draft` of an FBX file of versions 3 to 7.7, as bytes or as text. It took the place of `ModelFbx.cpp` and of the
+library ufbx, whose rules it keeps (`third_party/ufbx/LICENSE` stays for that). The way of a file:
+
+| Module | What it makes |
+|---|---|
+| `fbx_file` | elements with their values and lists |
+| `fbx_objects` | objects, properties with their templates, links; versions before 6 and 7 become the same objects |
+| `fbx_mesh`, `fbx_curve` | the numbers of meshes, shapes and curves |
+| `fbx_scene`, `fbx_space` | who belongs to whom, places of nodes with pivots, axes and units |
+| `fbx_skin`, `fbx_shape` | bones and weights, triangles, normals and layers |
+| `fbx_looks` | materials and their pictures, with the shaders of 3ds Max, Arnold and glTF |
+| `fbx_motion` | layers of movements, put together and turned into keys |
+
+Different from the C++ before:
+
+- With two layers of movements, an object that has no value for a property in the upper layer took the value of the next object that has one: a fault
+  of ufbx (the owner of the property was not compared). Now such a layer leaves it alone.
+- Damaged files: about 1 of 3000 is read further than before, or refused where it was read in part. A top element of which an element inside
+  says a wrong end is read to its own end, and lists are checked in objects that nobody uses too.
+- `NEMI_FBX=OFF` refuses FBX files, as `NEMI_OBJ=OFF` does for OBJ; the code stays in the library.
+- Lines and curved surfaces (NURBS) are left out as before; their numbers are not checked any more.
+
+Triangles of polygons are cut here and not by `geometry.triangulate`, which picks other ears than the files were seen with until now.
+
+About 60000 random files of versions 3 to 7.7, half of them with wrong values or damaged, gave the same models, messages and warnings as the C++.
+Milliseconds before and now (Clang, Linux container): 90000 quads as bytes 410 / 93, as text 453 / 131, a small file 0.07 / 0.09. **Slower, for the
+work on speed before 6.0.0:** 600 curves of 300 keys on 100 bones 24.3 / 41 (putting movements together in `fbx_motion.fdg`, which makes a list
+for each value and time).
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.

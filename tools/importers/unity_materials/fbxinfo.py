@@ -1,7 +1,7 @@
 """FBX node / material slot listing (binary 6.x-7.x and ASCII) for Unity submesh slot matching.
 
 Unity builds one submesh per material connected to a mesh node, in connection order, and a
-renderer's m_Materials[i] fills submesh i. The engine's FBX loader (ufbx) names its primitives'
+renderer's m_Materials[i] fills submesh i. The engine's FBX loader names its primitives'
 materials after the same FBX materials, so slot i of node N maps to the engine material name
 ``models[N].materials[i]``. Only names and connections are read; geometry is skipped.
 """

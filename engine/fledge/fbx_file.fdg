@@ -1,0 +1,814 @@
+// FBX files as a tree of named elements with values, lists of numbers and elements below them: binary ones and those of text, versions 3 to
+// 7.7. What the elements mean is in fbx_objects.fdg. Which numbers a list has depends on the name of its element alone.
+//
+// This and the other fbx_*.fdg give the same results as ufbx (https://github.com/ufbx/ufbx, MIT), whose rules for the many versions and
+// exporters they follow.
+use encoding
+use inflate
+use math
+use model_draft
+
+struct Value {
+	kind: int // NUMBER, TEXT, or 0 for a list where no list is known
+	whole: long
+	real: f64
+	text: str
+}
+
+const NUMBER = 1
+const TEXT = 2
+
+// What a list has: `reals`, `wholes`, `longs` or `texts`. The bits of numbers of 32 bits (FLOATS, or WHOLES in files of text) and booleans
+// are in `wholes`.
+const REALS = 'd'
+const WHOLES = 'i'
+const LONGS = 'l'
+const FLOATS = 'f'
+const MARKS = 'b'
+const TEXTS = 's'
+const FILES = 'C' // texts that are base64 in files of text
+const LEFT_OUT = '-'
+
+struct List {
+	kind: int
+	reals: [f64]
+	wholes: [int]
+	longs: [long]
+	texts: [str]
+}
+
+struct Element {
+	name: str
+	values: [Value]
+	kids: [Element]
+	list: List?
+}
+
+struct File {
+	version: int
+	of_text: bool
+	blender: bool // a file of text from Blender
+	sure: bool // it says that it is an FBX file
+	all: [Element]
+}
+
+const _MOST_VALUES = 8
+const _DEEPEST = 32
+const _HEADER = 27
+const _MAGIC = "Kaydara FBX Binary  \0"
+
+let _KINDS: {str: int} = {
+	"Vertices": 'd', "Points": 'd', "KnotVector": 'd', "KnotVectorU": 'd', "KnotVectorV": 'd', "Normals": 'd', "Binormals": 'd', "Tangents": 'd', "UV": 'd', "Colors": 'd',
+	"VertexCrease": 'd', "EdgeCrease": 'd', "TextureUV": 'd', "Transform": 'd', "TransformLink": 'd', "Weights": 'd', "BlendWeights": 'd', "FullWeights": 'd', "Matrix": 'd',
+	"Alphas": 'd', "KeyValueFloat": 'd', "Key": 'd',
+	"PolygonVertexIndex": 'i', "Edges": 'i', "Indexes": 'i', "PointsIndex": 'i', "NormalsIndex": 'i', "BinormalsIndex": 'i', "TangentsIndex": 'i', "UVIndex": 'i', "ColorIndex": 'i',
+	"VertexCreaseIndex": 'i', "PolygonGroup": 'i', "Materials": 'i', "TextureId": 'i', "TextureUVVerticeIndex": 'i', "BlendModes": 'i', "KeyAttrFlags": 'i', "KeyAttrRefCount": 'i',
+	"KeyTime": 'l', "KeyAttrDataFloat": 'f', "Smoothing": 'b', "Visibility": 'b', "Hole": 'b', "Children": 's', "Content": 'C', "BinaryData": 'C',
+	"NormalsW": '-', "BinormalsW": '-', "TangentsW": '-', "ModelUVTranslation": '-', "ModelUVScaling": '-', "Cropping": '-', "TransformAssociateModel": '-', "ImageData": '-'
+}
+
+fn _list(kind: int) -> List {
+	return List { kind: kind, reals: [], wholes: [], longs: [], texts: [] }
+}
+
+fn count(l: List) -> int {
+	if l.kind==REALS { return len(l.reals) }
+	if l.kind==LONGS { return len(l.longs) }
+	return l.kind==TEXTS||l.kind==FILES ? len(l.texts) : len(l.wholes)
+}
+
+fn _number(whole: long, real: f64) -> Value {
+	return Value { kind: NUMBER, whole: whole, real: real, text: "" }
+}
+
+fn _text(s: str) -> Value {
+	return Value { kind: TEXT, whole: 0, real: 0.0, text: s }
+}
+
+fn _whole_of(v: f64) -> int {
+	return v!=v ? int(-math.INF) : int(v)
+}
+
+fn _long_of(v: f64) -> long {
+	return v!=v ? long(-math.INF) : long(v)
+}
+
+fn _bits(v: f64) -> int {
+	return unchecked(int(encoding.f32_bits(v)))
+}
+
+fn _add_whole(l: List, v: long) {
+	if l.kind==REALS {
+		push(l.reals, f64(v))
+	} else if l.kind==WHOLES {
+		push(l.wholes, unchecked(int(v)))
+	} else if l.kind==LONGS {
+		push(l.longs, v)
+	} else if l.kind==FLOATS {
+		push(l.wholes, _bits(f64(f32(v))))
+	} else if l.kind==MARKS {
+		push(l.wholes, v!=0 ? 1 : 0)
+	}
+}
+
+fn _add_real(l: List, v: f64) {
+	if l.kind==REALS {
+		push(l.reals, v)
+	} else if l.kind==WHOLES {
+		push(l.wholes, _whole_of(v))
+	} else if l.kind==LONGS {
+		push(l.longs, _long_of(v))
+	} else if l.kind==FLOATS {
+		push(l.wholes, _bits(v))
+	} else if l.kind==MARKS {
+		push(l.wholes, v!=0.0 ? 1 : 0)
+	}
+}
+
+// Binary files
+
+struct _Bytes {
+	data: str
+	at: int
+	high_first: bool
+	version: int
+}
+
+fn _need(b: _Bytes, n: long) -> ! {
+	if n<0||n>len(b.data)-b.at { fail("unexpected end of file") }
+}
+
+fn _u32(b: _Bytes, at: int) -> long {
+	return b.high_first ? encoding.from_u32_be(b.data, at) : encoding.from_u32_le(b.data, at)
+}
+
+fn _i64(b: _Bytes, at: int) -> long {
+	return b.high_first ? encoding.from_i64_be(b.data, at) : encoding.from_i64_le(b.data, at)
+}
+
+fn _i32(b: _Bytes, at: int) -> int {
+	return b.high_first ? encoding.from_i32_be(b.data, at) : encoding.from_i32_le(b.data, at)
+}
+
+fn _i16(b: _Bytes, at: int) -> int {
+	return b.high_first ? encoding.from_i16_be(b.data, at) : encoding.from_i16_le(b.data, at)
+}
+
+fn _f32(b: _Bytes, at: int) -> f64 {
+	return b.high_first ? encoding.from_f32_be(b.data, at) : encoding.from_f32_le(b.data, at)
+}
+
+fn _f64(b: _Bytes, at: int) -> f64 {
+	return b.high_first ? encoding.from_f64_be(b.data, at) : encoding.from_f64_le(b.data, at)
+}
+
+// The bytes of a value after the letter of its type; 0 for what is no number.
+fn _size(type: int) -> int {
+	return match type {
+		'C'|'B'|'Z' => 1
+		'Y' => 2
+		'I'|'F' => 4
+		'L'|'D' => 8
+		_ => 0
+	}
+}
+
+fn _signed(c: int) -> int {
+	return c>=128 ? c-256 : c
+}
+
+fn _plain(b: _Bytes, type, at: int) -> Value {
+	if type=='F'||type=='D' {
+		let v = type=='F' ? _f32(b, at) : _f64(b, at)
+		return _number(_long_of(v), v)
+	}
+	let v: long = type=='L' ? _i64(b, at) : type=='I' ? long(_i32(b, at)) : type=='Y' ? long(_i16(b, at)) : long(b.data[at])
+	return _number(v, f64(v))
+}
+
+// The items of a list, which are all of one type.
+fn _items(b: _Bytes, type, n: int, l: List) -> ! {
+	if l.kind==REALS {
+		let out: [f64] = array(n, 0.0)
+		if type=='d' {
+			for i in 0..n { out[i] = _f64(b, i*8) }
+		} else if type=='f' {
+			for i in 0..n { out[i] = _f32(b, i*4) }
+		} else if type=='l' {
+			for i in 0..n { out[i] = f64(_i64(b, i*8)) }
+		} else if type=='i' {
+			for i in 0..n { out[i] = f64(_i32(b, i*4)) }
+		} else {
+			for i in 0..n { out[i] = f64(_signed(b.data[i])) }
+		}
+		l.reals = out
+	} else if l.kind==WHOLES&&type=='i' {
+		let out = array(n, 0)
+		for i in 0..n { out[i] = _i32(b, i*4) }
+		l.wholes = out
+	} else if l.kind==LONGS&&type=='l' {
+		let out: [long] = array(n, 0)
+		for i in 0..n { out[i] = _i64(b, i*8) }
+		l.longs = out
+	} else if l.kind==FLOATS&&type=='f' {
+		let out = array(n, 0)
+		for i in 0..n { out[i] = _i32(b, i*4) }
+		l.wholes = out
+	} else if l.kind==MARKS {
+		// only the lowest byte counts
+		for i in 0..n {
+			let v = type=='c' ? long(b.data[i]) : type=='i' ? long(_i32(b, i*4)) : type=='l' ? _i64(b, i*8) : _long_of(type=='f' ? _f32(b, i*4) : _f64(b, i*8))
+			push(l.wholes, (v&255)!=0 ? 1 : 0)
+		}
+	} else if l.kind==TEXTS||l.kind==FILES {
+		fail("bad type of a list")
+	} else {
+		for i in 0..n {
+			if type=='f'||type=='d' {
+				_add_real(l, type=='f' ? _f32(b, i*4) : _f64(b, i*8))
+			} else {
+				_add_whole(l, type=='l' ? _i64(b, i*8) : type=='i' ? long(_i32(b, i*4)) : long(_signed(b.data[i])))
+			}
+		}
+	}
+}
+
+// What zlib data has, which may have more bytes behind it.
+fn _unpacked(data: str, size: int) -> str! {
+	if let out = inflate.all(data, inflate.Format.Zlib, long(size)) { return out }
+	let s = inflate.open(inflate.Format.Zlib, long(size)+1)?
+	inflate.feed(s, data, true)
+	var out = ""
+	while len(out)<size {
+		let more = inflate.next(s)??""
+		if more=="" { break }
+		out += more
+	}
+	var wrong = ""
+	if let more = inflate.next(s) { if more!="" { wrong = "a list is longer than it says" } } else e {
+		// bytes behind the data may look like the beginning of more
+		if !any(["the end", "header", "method", "window"], x => contains(e, x))||(size==0&&!contains(e, "the end")) { wrong = e }
+	}
+	inflate.close(s)
+	if wrong!="" { fail(wrong) }
+	return out
+}
+
+fn _packed_list(b: _Bytes, l: List) -> ! {
+	let type = b.data[b.at]=='b' ? 'c' : b.data[b.at]
+	let n = _u32(b, b.at+1)
+	let way = _u32(b, b.at+5)
+	let bytes = _u32(b, b.at+9)
+	b.at += 13
+	let size = n*(type=='c' ? 1 : type=='i'||type=='f' ? 4 : 8)
+	_need(b, bytes)?
+	let from = b.at
+	b.at += int(bytes)
+	if size>2147483647 { fail("a list is too long") }
+	if way==0 {
+		if bytes!=size { fail("a list has another size than its data") }
+		_items(_Bytes { data: b.data[from..b.at], at: 0, high_first: b.high_first, version: 0 }, type, int(n), l)?
+	} else if way==1 {
+		let data = _unpacked(b.data[from..b.at], int(size))?
+		if len(data)!=size { fail("Bad DEFLATE data") }
+		_items(_Bytes { data: data, at: 0, high_first: b.high_first, version: 0 }, type, int(n), l)?
+	} else {
+		fail("Bad array encoding")
+	}
+}
+
+// Before version 7 the items are values after each other.
+fn _loose_list(b: _Bytes, n: long, l: List) -> ! {
+	for k in long(0)..n {
+		_need(b, 13)?
+		let type = b.data[b.at]
+		if l.kind==TEXTS||l.kind==FILES {
+			if type!='S'&&type!='R' { fail("a list of texts has something else") }
+			push(l.texts, _string(b)?)
+		} else {
+			let size = type=='Z' ? 0 : _size(type)
+			if size==0 { fail("Bad multivalue array type") }
+			if type=='F'&&l.kind==FLOATS {
+				push(l.wholes, _i32(b, b.at+1))
+			} else {
+				let v = _plain(b, type, b.at+1)
+				if l.kind==MARKS {
+					push(l.wholes, (v.whole&255)!=0 ? 1 : 0)
+				} else if type=='F'||type=='D' {
+					_add_real(l, v.real)
+				} else {
+					_add_whole(l, size==1 ? long(_signed(b.data[b.at+1])) : v.whole)
+				}
+			}
+			b.at += size+1
+		}
+	}
+}
+
+fn _string(b: _Bytes) -> str! {
+	let size = _u32(b, b.at+1)
+	b.at += 5
+	_need(b, size)?
+	b.at += int(size)
+	return b.data[(b.at-int(size))..b.at]
+}
+
+fn _values(b: _Bytes, n: long) -> [Value]! {
+	let out: [Value] = []
+	for i in long(0)..min(n, _MOST_VALUES) {
+		_need(b, 13)?
+		let type = b.data[b.at]
+		let size = _size(type)
+		if size>0 {
+			push(out, _plain(b, type, b.at+1))
+			b.at += size+1
+		} else if type=='S'||type=='R' {
+			push(out, _text(_string(b)?))
+		} else if contains("cbilfd", chr(type)) {
+			let bytes = _u32(b, b.at+9)
+			b.at += 13
+			_need(b, bytes)?
+			b.at += int(bytes)
+			push(out, Value { kind: 0, whole: 0, real: 0.0, text: "" })
+		} else {
+			fail("Bad value type")
+		}
+	}
+	return out
+}
+
+// Adds the next one; false at the end of the elements below another.
+fn _binary(b: _Bytes, depth: int, to: [Element]) -> bool! {
+	if depth>=_DEEPEST { fail("elements are nested too deep") }
+	let wide = b.version>=7500
+	let header = wide ? 25 : 13
+	_need(b, long(header))?
+	let said = wide ? _i64(b, b.at) : _u32(b, b.at)
+	let end = said<0 ? 9223372036854775807 : said // 64 bits without a sign
+	let values = wide ? _i64(b, b.at+8) : _u32(b, b.at+4)
+	let bytes = wide ? _i64(b, b.at+16) : _u32(b, b.at+8)
+	let letters = b.data[b.at+header-1]
+	b.at += header
+	if values<0||values>4294967295 { fail("too many values") }
+	if end==0&&letters==0 { return false }
+	_need(b, long(letters))?
+	let e = Element { name: b.data[b.at..(b.at+letters)], values: [], kids: [], list: none }
+	push(to, e)
+	b.at += letters
+	let after = long(b.at)+bytes
+	let kind = get(_KINDS, e.name, 0)
+	if kind==0 {
+		e.values = _values(b, values)?
+	} else {
+		let l = _list(kind)
+		e.list = l
+		_need(b, 13)?
+		if values>0&&kind!=LEFT_OUT {
+			if contains("cbilfd", chr(b.data[b.at])) { _packed_list(b, l)? } else { _loose_list(b, values, l)? }
+		}
+	}
+	if bytes<0||b.at>after||after>len(b.data) { fail("the values of an element are longer than it") }
+	b.at = int(after)
+	while b.at<end {
+		if !_binary(b, depth+1, e.kids)? { return true }
+	}
+	if (depth>0||b.version<6000)&&b.at!=end&&end!=0 { fail("the elements below another are longer than it") }
+	return true
+}
+
+// Files of text
+
+struct _Words {
+	data: str
+	at: int
+	version: int
+	known: bool // the version is
+	blender: bool
+	comments: int
+	// the next word
+	kind: int
+	text: str
+	whole: long
+	real: f64
+	negative: bool
+	exact: bool // numbers of 32 bits
+	number: model_draft.Text
+}
+
+const _END = 0
+const _NAME = 'N'
+const _BARE = 'B'
+const _WHOLE = 'I'
+const _REAL = 'F'
+const _STRING = 'S'
+
+fn _letter(c: int) -> bool {
+	return c>='A'&&c<='Z'||c>='a'&&c<='z'
+}
+
+fn _digit(c: int) -> bool {
+	return c>='0'&&c<='9'
+}
+
+fn _space(c: int) -> bool {
+	return c==' '||c=='\t'||c=='\r'||c=='\n'
+}
+
+fn _char(w: _Words) -> int {
+	return w.at<len(w.data) ? w.data[w.at] : 0
+}
+
+fn _line(w: _Words) -> str {
+	let from = w.at
+	while _char(w)!='\n'&&_char(w)!=0 { w.at++ }
+	return w.data[from..w.at]
+}
+
+// "; FBX 7.4.0 project file"
+fn _version(line: str) -> int {
+	let s = replace(replace(line, " ", ""), "\t", "")
+	if len(s)<8||s[..3]!="FBX"||s[4]!='.'||s[6]!='.' { return 0 }
+	if !_digit(s[3])||!_digit(s[5])||!_digit(s[7]) { return 0 }
+	return (s[3]-'0')*1000+(s[5]-'0')*100+(s[7]-'0')*10
+}
+
+fn _skip(w: _Words) {
+	while true {
+		while _space(_char(w)) { w.at++ }
+		if _char(w)!=';' { return }
+		w.at++
+		let line = _line(w)
+		w.comments++
+		if w.comments==1 {
+			let v = _version(line)
+			if v>0 {
+				w.version = v
+				w.known = true
+			}
+		} else if w.comments==2&&w.known {
+			w.blender = starts_with(line, " Created by Blender")
+		}
+		if _char(w)=='\n' { w.at++ }
+	}
+}
+
+fn _ignoring_case(s: str, at: int, small: str) -> bool {
+	return at+len(small)<=len(s)&&lower(s[at..(at+len(small))])==small
+}
+
+// NaN and infinity: also as 1.#INF, nan(ind) and infinity. none if it is another word.
+fn _strange(s: str) -> f64? {
+	var i = 0
+	let down = starts_with(s, "-")
+	if down||starts_with(s, "+") { i++ }
+	var infinite = false
+	if len(s)-i>=3&&_digit(s[i])&&s[i+1]=='.'&&s[i+2]=='#' {
+		i += 3
+		infinite = _ignoring_case(s, i, "inf")
+		if !infinite&&!_ignoring_case(s, i, "nan")&&!_ignoring_case(s, i, "ind") { return none }
+		i += 3
+		while i<len(s)&&_digit(s[i]) { i++ }
+	} else if _ignoring_case(s, i, "nan") {
+		i += 3
+		if i<len(s)&&s[i]=='(' {
+			i++
+			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
+			if i>=len(s)||s[i]!=')' { return none }
+			i++
+		}
+	} else if _ignoring_case(s, i, "inf") {
+		infinite = true
+		i += _ignoring_case(s, i+3, "inity") ? 8 : 3
+	}
+	if i<len(s) { return none }
+	return !infinite ? 0.0/0.0 : down ? -math.INF : math.INF
+}
+
+fn _read_number(w: _Words) -> ! {
+	let from = w.at
+	var real = false
+	w.negative = _char(w)=='-'
+	while true {
+		let c = _char(w)
+		if c=='.'||c=='e'||c=='E' { real = true } else if !_digit(c)&&c!='-'&&c!='+' { break }
+		w.at++
+	}
+	var strange = false
+	while true {
+		let c = _char(w)
+		if !_letter(c)&&!_digit(c)&&c!='#'&&c!='('&&c!=')' { break }
+		strange = true
+		w.at++
+	}
+	let s = w.data[from..w.at]
+	if !real&&!strange {
+		w.kind = _WHOLE
+		var i = s[0]=='-'||s[0]=='+' ? 1 : 0
+		if i==len(s)||len(s)>=30 { fail("bad number") }
+		var v = long(0)
+		while i<len(s) {
+			if !_digit(s[i]) { fail("bad number") }
+			v = v*10+(s[i]-'0')
+			i++
+		}
+		w.whole = w.negative ? -v : v
+		return
+	}
+	w.kind = _REAL
+	if strange {
+		if let v = _strange(s) { w.real = v } else { fail("bad number") }
+		return
+	}
+	w.number.at = from
+	if model_draft.number(w.number) {
+		w.real = w.number.value
+		// 1e and 1e+ end there
+		if w.number.at<w.at {
+			let rest = w.data[w.number.at..w.at]
+			if rest!="e"&&rest!="E"&&rest!="e+"&&rest!="e-"&&rest!="E+"&&rest!="E-" { fail("bad number") }
+		}
+		if w.exact&&is_f64(s)&&abs(w.real)<3.4e38 { w.real = f64(f32(s)) }
+	} else {
+		// "." and "-.e5" are 0
+		if contains(s[1..], "-")&&!contains(lower(s), "e") { fail("bad number") }
+		w.real = w.negative ? -0.0 : 0.0
+	}
+}
+
+fn _read_string(w: _Words) -> ! {
+	w.at++
+	let from = w.at
+	while _char(w)!='"' {
+		if w.at>=len(w.data) { fail("a text without an end") }
+		w.at++
+	}
+	let s = w.data[from..w.at]
+	// '&' itself is not written in another way
+	w.text = contains(s, "&") ? replace(replace(replace(s, "&quot;", "\""), "&cr;", "\r"), "&lf;", "\n") : s
+	w.kind = _STRING
+	w.at++
+	if _char(w)==':' {
+		w.kind = _NAME
+		w.at++
+	}
+}
+
+fn _next(w: _Words) -> ! {
+	_skip(w)
+	let c = _char(w)
+	if _letter(c)||c=='_' {
+		let from = w.at
+		while _letter(_char(w))||_digit(_char(w))||_char(w)=='_'||_char(w)=='-'||_char(w)=='('||_char(w)==')' { w.at++ }
+		w.text = w.data[from..w.at]
+		w.kind = _BARE
+		_skip(w)
+		if _char(w)==':' {
+			w.kind = _NAME
+			w.at++
+		}
+	} else if _digit(c)||c=='-'||c=='+'||c=='.' {
+		_read_number(w)?
+	} else if c=='"' {
+		_read_string(w)?
+	} else {
+		w.kind = c
+		if w.at<len(w.data) { w.at++ }
+	}
+}
+
+// Numbers with commas between them, from the next word on, without the work for words of all kinds. The last one stays the next word.
+fn _quick(w: _Words, l: List) -> ! {
+	if w.kind!=_WHOLE&&w.kind!=_REAL||w.exact { return }
+	let s = w.data
+	let n = len(s)
+	let t = w.number
+	let reals = l.kind==REALS
+	var real = w.kind==_WHOLE ? _of_whole(w) : w.real
+	var whole = w.kind==_WHOLE ? w.whole : _long_of(w.real)
+	if !reals&&w.kind==_REAL { return }
+	var at = w.at // behind the last comma
+	var i = at
+	while true {
+		while i<n&&_space(s[i]) { i++ }
+		if i>=n||s[i]!=',' { break }
+		i++
+		while i<n&&_space(s[i]) { i++ }
+		at = i
+		if reals {
+			push(l.reals, real)
+			t.at = i
+			if !model_draft.number(t)||t.at>=n { break }
+			real = t.value
+			i = t.at
+		} else {
+			_add_whole(l, whole)
+			let negative = i<n&&s[i]=='-'
+			if negative { i++ }
+			let from = i
+			whole = 0
+			while i<n&&_digit(s[i]) {
+				whole = whole*10+(s[i]-'0')
+				i++
+			}
+			if i==from||i-from>18||i>=n||s[i]!=','&&!_space(s[i]) { break }
+			if negative { whole = -whole }
+		}
+	}
+	if at!=w.at {
+		w.at = at
+		_next(w)?
+	}
+}
+
+// -0 stays below 0.
+fn _of_whole(w: _Words) -> f64 {
+	return w.whole==0&&w.negative ? -0.0 : f64(w.whole)
+}
+
+fn _put(l: List?, values: [Value], whole: long, real: f64, of_whole: bool) {
+	if let list = l {
+		if of_whole&&list.kind!=REALS { _add_whole(list, whole) } else { _add_real(list, real) }
+	} else {
+		if len(values)<_MOST_VALUES { push(values, _number(whole, real)) }
+	}
+}
+
+fn _put_text(l: List?, values: [Value], s: str) -> ! {
+	if let list = l {
+		if list.kind==TEXTS {
+			push(list.texts, s)
+		} else if list.kind==FILES {
+			// one bad part spoils all of them
+			if let data = encoding.from_base64(s) { push(list.texts, data) } else { push(list.wholes, 1) }
+		}
+	} else {
+		if len(values)<_MOST_VALUES { push(values, _text(s)) }
+	}
+}
+
+// The values of an element, and all of its list.
+fn _word_values(w: _Words, e: Element) -> ! {
+	var inside = false
+	while true {
+		if let l = e.list { if l.kind!=FILES&&l.kind!=TEXTS&&l.kind!=LEFT_OUT { _quick(w, l)? } }
+		if w.kind==_STRING {
+			_put_text(e.list, e.values, w.text)?
+		} else if w.kind==_WHOLE {
+			if e.name=="FBXVersion"&&!w.known&&len(e.values)==0&&w.whole>=6000&&w.whole<=10000 {
+				w.known = true
+				w.version = int(w.whole)
+			}
+			_put(e.list, e.values, w.whole, _of_whole(w), true)
+		} else if w.kind==_REAL {
+			_put(e.list, e.values, _long_of(w.real), w.real, false)
+		} else if w.kind==_BARE {
+			// the first letter, as in Shading: T
+			let strange = len(w.text)>1&&len(w.text)<64 ? _strange(w.text) : none
+			_put(e.list, e.values, strange==none ? long(w.text[0]) : long(0), strange??f64(w.text[0]), true)
+		} else if w.kind=='*' {
+			_next(w)?
+			if inside||w.kind!=_WHOLE { fail("bad list") }
+			_next(w)?
+			if w.kind=='{' {
+				_next(w)?
+				if w.kind!=_NAME { fail("bad list") }
+				inside = true
+				if let l = e.list { if l.kind==LEFT_OUT { while _char(w)!='}'&&w.at<len(w.data) { w.at++ } } }
+				_next(w)?
+			}
+			continue
+		} else {
+			break
+		}
+		_next(w)?
+		if w.kind!=',' { break }
+		_next(w)?
+	}
+	if inside {
+		if w.kind!='}' { fail("a list without an end") }
+		_next(w)?
+	}
+}
+
+fn _worded(w: _Words, depth: int, to: [Element]) -> bool! {
+	if w.kind=='}' {
+		_next(w)?
+		return false
+	}
+	if w.kind==_END {
+		// from version 6 a file may end between the elements of a top one
+		if depth>1||depth==1&&w.version<6000 { fail("Truncated file") }
+		return false
+	}
+	if depth>=_DEEPEST { fail("elements are nested too deep") }
+	if w.kind!=_NAME { fail(depth==0&&w.version==0 ? "Not an FBX file" : "an element without a name") }
+	let name = w.text
+	if len(name)>255 { fail("a name is too long") }
+	let e = Element { name: name, values: [], kids: [], list: none }
+	push(to, e)
+	var kind = get(_KINDS, name, 0)
+	// from 7.2 on text has the bits of these numbers, as whole numbers
+	if kind==FLOATS&&w.version>=7200 { kind = WHOLES }
+	if kind!=0 { e.list = _list(kind) }
+	w.exact = kind==FLOATS
+	_next(w)?
+	if w.kind==',' { _next(w)? }
+	_word_values(w, e)?
+	w.exact = false
+	if let l = e.list { if l.kind==FILES&&len(l.wholes)>0 { l.texts = [] } }
+	if w.kind=='{' {
+		_next(w)?
+		while _worded(w, depth+1, e.kids)? {}
+	}
+	return true
+}
+
+fn read(data: str) -> File! {
+	if len(data)<_HEADER { fail("the file is too short") }
+	let all: [Element] = []
+	if starts_with(data, _MAGIC)&&data[21]==26 {
+		let b = _Bytes { data: data, at: _HEADER, high_first: data[22]!=0, version: 0 }
+		b.version = unchecked(int(_u32(b, 23)))
+		while _binary(b, 0, all)? {}
+		return File { version: b.version, of_text: false, blender: false, sure: true, all: all }
+	}
+	let w = _Words { data: data, at: 0, version: 0, known: false, blender: false, comments: 0, kind: 0, text: "", whole: 0, real: 0.0, negative: false, exact: false,
+		number: model_draft.text(data, 0) }
+	_next(w)?
+	let sure = w.version>0
+	if !sure { w.version = 7400 }
+	while _worded(w, 0, all)? {}
+	return File { version: w.version, of_text: true, blender: w.blender, sure: sure, all: all }
+}
+
+// Looking into elements
+
+fn kid(e: Element, name: str) -> Element? {
+	for k in e.kids { if k.name==name { return k } }
+	return none
+}
+
+// The list of the first element of that name, if it is of that kind.
+fn list(e: Element, name: str, kind: int) -> List? {
+	if let k = kid(e, name) { if let l = k.list { if l.kind==kind { return l } } }
+	return none
+}
+
+fn reals(e: Element, name: str) -> [f64]? {
+	if let l = list(e, name, REALS) { return l.reals }
+	return none
+}
+
+fn wholes(e: Element, name: str) -> [int]? {
+	if let l = list(e, name, WHOLES) { return l.wholes }
+	return none
+}
+
+fn is_number(e: Element, i: int) -> bool {
+	return i<len(e.values)&&e.values[i].kind==NUMBER
+}
+
+fn is_text(e: Element, i: int) -> bool {
+	return i<len(e.values)&&e.values[i].kind==TEXT
+}
+
+fn whole(e: Element, name: str, other: long) -> long {
+	if let k = kid(e, name) { if is_number(k, 0) { return k.values[0].whole } }
+	return other
+}
+
+fn text(e: Element, name: str) -> str? {
+	if let k = kid(e, name) { if is_text(k, 0) { return k.values[0].text } }
+	return none
+}
+
+// The same bytes, with U+FFFD in place of what is no UTF-8, and of zero bytes.
+fn clean(s: str) -> str {
+	if encoding.is_utf8(s)&&!contains(s, "\0") { return s }
+	var out = ""
+	var i = 0
+	while i<len(s) {
+		let c = s[i]
+		let n = c==0 ? 0 : c<128 ? 1 : c>=0xc2&&c<0xe0 ? 2 : c>=0xe0&&c<0xf0 ? 3 : c>=0xf0&&c<0xf5 ? 4 : 0
+		if n>0&&i+n<=len(s)&&encoding.is_utf8(s[i..(i+n)]) {
+			out += s[i..(i+n)]
+			i += n
+		} else {
+			out += chr(0xef)+chr(0xbf)+chr(0xbd)
+			i++
+		}
+	}
+	return out
+}
+
+test "elements of text" {
+	let f = read("; FBX 6.1.0 project file\nA: 1, -0, \"x&quot;&y\", T, 1.#INF {\n Vertices: 1,2.5e0 ,\n 3\n KeyTime: *2 { a: 5,-7 }\n B: ,\"q\" { }\n}\n")?
+	assert f.version==6100&&len(f.all)==1
+	let a = f.all[0]
+	assert len(a.values)==5&&a.values[2].text=="x\"&y"&&a.values[3].whole=='T'&&a.values[4].real==math.INF
+	let v = reals(a, "Vertices")??[]
+	assert len(v)==3&&v[0]==1.0&&v[1]==2.5&&v[2]==3.0
+	let l = list(a, "KeyTime", LONGS)??_list(0)
+	assert len(l.longs)==2&&l.longs[1]==-7&&len(a.kids)==3&&text(a, "B")??""=="q"
+	assert clean(chr(200)+"a")==chr(0xef)+chr(0xbf)+chr(0xbd)+"a"
+}

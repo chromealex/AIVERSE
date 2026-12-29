@@ -442,7 +442,7 @@ Ein Typ wird aus seinem Block `"view"` gezeichnet: eine eingebaute Form (`"shape
   Effektpunkte (Rauch, Feuer, Auspuff); Clip-Ereignisse und `GameView::events()/effects()` für Ton und Partikel.
 - **Stufen**: Gerüst und Bauphasen, beschädigte Variante nach Lebenspunkten, Auflösen beim Erscheinen und Sterben,
   Auswahlumriss, durchscheinender Geist beim Platzieren eines Gebäudes, Porträts.
-- **Formate**: außerdem **FBX** (ufbx) und komprimierte **KTX2**-Texturen (ETC2/BC/ASTC, bleiben auf der GPU komprimiert);
+- **Formate**: außerdem **FBX** und komprimierte **KTX2**-Texturen (ETC2/BC/ASTC, bleiben auf der GPU komprimiert);
   **Collada**, **3DS**, **PLY**, **STL**; Voxel **MagicaVoxel .vox** und **.vxl/.hva** (Tiberian Sun, Red Alert 2);
   Modelle klassischer RTS aus der Kopie des Nutzers: **Warcraft III .mdx/.mdl** (+ BLP), **Total Annihilation .3do**,
   **C&C Generals .w3d** (+ DDS). Alles andere, was assimp liest (.blend, .lwo, .x, .ms3d, .md2/.md3, .smd, .b3d…), wandelt das
