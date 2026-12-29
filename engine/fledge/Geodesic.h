@@ -24,4 +24,9 @@ Geodesic geodesicSphere(int parts);
 // For each entry of `next` the straight way from its cell to that neighbour, rounded down.
 std::vector<uint32_t> sphereChords(std::span<const SpherePoint> centres, std::span<const uint32_t> first, std::span<const uint32_t> next);
 
+// The cell under a direction of any length.
+int sphereCellUnder(const Geodesic& sphere, const std::array<int64_t, 3>& direction);
+// The area of each cell with 4 corners, as Geodesic::areas.
+std::vector<int64_t> sphereQuadAreas(std::span<const SpherePoint> corners);
+
 } // namespace nemi::fledge
