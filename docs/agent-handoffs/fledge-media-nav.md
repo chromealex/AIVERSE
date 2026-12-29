@@ -25,4 +25,9 @@ Few ways over meshes are found in these caves (19 of 936 questions), so most of 
 
 NOT RUN: speed by itself, a build of the whole engine. `engine/nav/NavMesh.h` was moved by the graphics thread (`game/nav_mesh.fdg`).
 
-Next: those who walk these ways (`CaveSimulationNavigation.h`, `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`) on `ecs_world.fdg`.
+## Who walks through caves
+
+`engine/fledge/cave_walkers.fdg` on `ecs_world.fdg`, compared by `tests/fledge/modules/cave_walkers_test.fdg` (states and bytes of saves of 320 ticks, C++ built with GCC 13, `Fixed`).
+Installing systems, access lists and hooks after a load stay with the caller: a tick calls the functions in order.
+
+Still C++ of caves: `TerraWeaveCavernsNavigationEnvironment.h`, `...PlanetNavigation.h`, `...PlanetEcsNavigation.h` (they read water and PHYSIS out of the World of C++) and the hosts.

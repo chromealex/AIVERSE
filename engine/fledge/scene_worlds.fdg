@@ -1,0 +1,108 @@
+// Several simulations beside one another in one program (engine/scene/SimulationHost.h). Each has a world of its own, so an entity of one
+// says nothing in another: what points from one to another needs the handle of the world too.
+use ecs
+
+value struct WorldHandle {
+	index: int
+	gen: int // 0: none
+}
+
+value struct WorldEntity {
+	world: WorldHandle
+	entity: ecs.Entity
+}
+
+struct _Slot[S] {
+	gen: int
+	it: [S] // one, or none
+	paused: bool
+}
+
+struct Worlds[S] {
+	slots: [_Slot[S]]
+	free: [int]
+	stepping: bool
+}
+
+fn worlds[S]() -> Worlds[S] = Worlds { slots: [], free: [], stepping: false }
+
+fn nowhere() -> WorldHandle = WorldHandle { index: -1, gen: 0 }
+
+// Not while the worlds step.
+fn insert[S](h: Worlds[S], it: S) -> WorldHandle {
+	if h.stepping { return nowhere() }
+	if len(h.free)>0 {
+		let index = pop(h.free)
+		h.slots[index].it = [it]
+		h.slots[index].paused = false
+		return WorldHandle { index, gen: h.slots[index].gen }
+	}
+	push(h.slots, _Slot { gen: 1, it: [it], paused: false })
+	return WorldHandle { index: len(h.slots)-1, gen: 1 }
+}
+
+fn holds[S](h: Worlds[S], at: WorldHandle) -> bool {
+	return at.gen!=0&&at.index>=0&&at.index<len(h.slots)&&h.slots[at.index].gen==at.gen&&len(h.slots[at.index].it)>0
+}
+
+fn get[S](h: Worlds[S], at: WorldHandle) -> S? {
+	if holds(h, at) { return h.slots[at.index].it[0] }
+	return none
+}
+
+// What points into it is stale from now on.
+fn erase[S](h: Worlds[S], at: WorldHandle) -> bool {
+	if h.stepping||!holds(h, at) { return false }
+	let s = h.slots[at.index]
+	s.it = []
+	s.paused = false
+	if s.gen<2147483647 { // else the place is not used again
+		s.gen++
+		push(h.free, at.index)
+	}
+	return true
+}
+
+fn pause[S](h: Worlds[S], at: WorldHandle, paused: bool) -> bool {
+	if h.stepping||!holds(h, at) { return false }
+	h.slots[at.index].paused = paused
+	return true
+}
+
+fn is_paused[S](h: Worlds[S], at: WorldHandle) -> bool = holds(h, at)&&h.slots[at.index].paused
+
+fn count[S](h: Worlds[S]) -> int = len(filter(h.slots, s => len(s.it)>0))
+
+// `step` for each world that is not paused, in the order of their places. It may not add or take worlds.
+fn each[S](h: Worlds[S], step: fn(S) -> !) -> ! {
+	if h.stepping { fail("the worlds step already") }
+	h.stepping = true
+	var wrong = ""
+	if let _ = _steps(h, step) {} else e { wrong = e }
+	h.stepping = false
+	if wrong!="" { fail(wrong) }
+}
+
+fn _steps[S](h: Worlds[S], step: fn(S) -> !) -> ! {
+	for s in h.slots { if len(s.it)>0&&!s.paused { step(s.it[0])? } }
+}
+
+struct _Clock { ticks: int }
+
+fn _tick(c: _Clock) -> ! {
+	if c.ticks==9 { fail("broken") }
+	c.ticks++
+}
+
+test "worlds beside one another" {
+	let h: Worlds[_Clock] = worlds()
+	let a = insert(h, _Clock { ticks: 0 })
+	let b = insert(h, _Clock { ticks: 8 })
+	assert pause(h, a, true)&&is_paused(h, a)
+	each(h, c => _tick(c))?
+	assert h.slots[0].it[0].ticks==0&&h.slots[1].it[0].ticks==9
+	if let _ = each(h, c => _tick(c)) { assert false }
+	assert !h.stepping&&erase(h, a)&&!erase(h, a)&&get(h, a)==none&&count(h)==1
+	let c = insert(h, _Clock { ticks: 3 })
+	assert c.index==a.index&&c.gen==2&&holds(h, b)&&!holds(h, a)&&!is_paused(h, c)
+}
