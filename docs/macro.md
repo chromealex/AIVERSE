@@ -494,7 +494,7 @@ is not claimed outside that shared domain, and the 32-bit lattice hash
 period is 2^32 cells. Grain-local chart rebasing remains necessary for
 extreme zoom at large UV coordinates.
 
-MacroAppearanceShaders.h transactionally injects the band-limited field
+macro_look.fdg transactionally injects the band-limited field
 into the existing model fragment shader before tint and PBR lighting. It
 adds no textures, Model, mesh, point buffer or render pass. The field uses
 the existing transformed UV and authored tile metric, never pixel-seeded
@@ -600,7 +600,7 @@ linear-albedo reference and use bounded, symmetric colour headroom.
 MacroAppearance.h/.cpp provides evaluateGrainAppearance as the CPU
 reference. MacroAnalytic.h returns the local hit coordinates/footprint
 and extends U6 to 112 bytes (the 48-byte colour-only prefix is unchanged).
-MacroAnalyticShaders.h implements the corresponding GLSL/MSL evaluation
+macro_grains.fdg implements the corresponding GLSL/MSL evaluation
 before the original PBR shading. It preserves the chart field on misses;
 the contribution of the grain field fades with projected grain size.
 The additional coherent bands use local metric coordinates and a
@@ -684,7 +684,7 @@ A missing/unsupported resource, camera/pipeline failure or ineligible
 draw retries appearance-only then base PBR. The 112-byte U6 is unchanged,
 using grain.w for the maximum signed height in metres.
 
-`MacroReliefShaders.h` traverses at most 64 periodic bilinear texel cells
+`macro_height.fdg` traverses at most 64 periodic bilinear texel cells
 per covered fragment and chooses the nearest positive root of the local
 quadratic before the eye. Traversal exhaustion returns the original
 surface. Source chart derivatives, footprint fade and depth tests are
@@ -775,7 +775,7 @@ completed substrate. No partial candidate winner escapes. Negative-only
 relief does not remove source coverage. Existing small-ellipsoid profile
 admission and view-angle/float precision guards remain in effect.
 
-`MacroCompositeShaders.h` adds Renderer3D mode 4 on the existing analytic
+`macro_mix.fdg` adds Renderer3D mode 4 on the existing analytic
 PBR shader. The 112-byte U6 is unchanged; shape.w is the total displacement
 bound, grain.w the authored grain upper radius. Reuse tex13 for the
 resident signed RG16 chart and the stable material-cell seed. Only grain
@@ -1095,7 +1095,7 @@ experimental environment flag `NEMI_MACRO_LOCAL_TILES=1` registers it
 automatically before render when PRISMA is active. The renderer must
 have a live RenderDeviceLifetime lease. Default rendering stays unchanged.
 
-`MacroTileModelShaders.h` adds separate native-centre, base and candidate
+`MacroTileModel.h` adds separate native-centre, base and candidate
 model shader permutations, cached by phase and original MACRO mode.
 U7 contains the vertex clip crop, original physical screen-site mapping
 and exact owner words. Original full-view projection and shading inputs
@@ -2191,7 +2191,7 @@ remain pending. See docs/terrain/geometry-clipmap.md and stage 6c1 handoff.
 
 ### TerraWeave integration stage 6c2a — native grain source contract
 
-Use TerrainControlMacroGrains.h and GeometryClipmapMacroGrainShaders.h
+Use TerrainControlMacroGrains.h and land_relief.fdg
 on the isolated integration branch. The new 32-slot U6 ABI reuses
 AnalyticGpuParams and the U5 fixed metric chart. Main, native-centre
 and candidate share the canonical grain trace; base has no depth
@@ -2412,7 +2412,7 @@ Embedded MACRO surface graphs retain a runtime-only immutable SurfaceRayBinding 
 
 SurfaceRayProgram::specializationKey encodes explicit opcodes, scalar/morphology fields and physical metric rather than hashing JSON or object padding. Equivalent closures with different bake resolutions reuse the same source; changed parameters cannot collide by hash. SurfaceRaySourceCache is a bounded owner-thread cache of generated MSL/GLSL FUNCTIONS (16 variants and 512 KiB total source+key bytes, fail closed, no implicit eviction). It is not a native pipeline cache; its owner must separately account for native phase/backend/render state and GPU fences. Renderer3D records a validated optional binding on actual selected CPU mode-3 opaque draw commands and checks retained binding identity on replay; this is candidate provenance only, not a new selected pipeline. The selected draw, geometry, baked mode, temporal receiver route and RHI ABI remain unchanged.
 
-injectSurfaceRayModelShaders authors an atomic source-specialized standalone opaque PBR variant using the existing height-relief depth/UV/gradient/metric-chart machinery. A bracketed direct hit writes the projected depth and the analytical geometric normal without doubling the baked normal slope; a certified miss at a supported angle keeps base coverage. Invalid, NearContact, Indeterminate, out-of-range projection or incompatible metric/angle continue through the existing baked height kernel. No new sampler slot, buffer or mesh; the baked texture remains bound as fallback. This source adapter is NOT selected by production Renderer3D; native pipeline admission, compile/failure fallback, aggregate per-view work cap and matched HDR/D32 raster acceptance are still required. GPU/STRATA/ICB source certification and thin/alpha/Luma receivers are not activated. No native build, CTest, shader compiler, physical GPU, Studio or catalog run.
+`placeSurfaceRay` (engine/render/ModelDrawText.h) authors an atomic source-specialized standalone opaque PBR variant using the existing height-relief depth/UV/gradient/metric-chart machinery. A bracketed direct hit writes the projected depth and the analytical geometric normal without doubling the baked normal slope; a certified miss at a supported angle keeps base coverage. Invalid, NearContact, Indeterminate, out-of-range projection or incompatible metric/angle continue through the existing baked height kernel. No new sampler slot, buffer or mesh; the baked texture remains bound as fallback. This source adapter is NOT selected by production Renderer3D; native pipeline admission, compile/failure fallback, aggregate per-view work cap and matched HDR/D32 raster acceptance are still required. GPU/STRATA/ICB source certification and thin/alpha/Luma receivers are not activated. No native build, CTest, shader compiler, physical GPU, Studio or catalog run.
 
 
 ### Stage 20F — renderer-owned direct Surface Graph PSO and view admission

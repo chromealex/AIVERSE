@@ -1,0 +1,484 @@
+// How MACRO refines a material without new shapes: grain in the colour, a layer over it (water, dust, rust, frost), how rough it is and in
+// which direction, how it bends light, and the slopes of sand and soil. The same rules in C++: engine/render/MacroAppearance.h.
+
+use crystal
+
+// shaders.py: only Surface.grain = NEMI_MACRO >= 2
+// shaders.py: only Surface.shape = NEMI_MACRO >= 2
+// shaders.py: only Surface.view = NEMI_MACRO >= 2
+// shaders.py: only Surface.pigment = NEMI_MACRO >= 2
+
+// What a surface has, packed as in AppearanceGpuParams (MacroAppearanceShared.h) and, from `grain`, AnalyticGpuParams.
+struct Surface {
+	metric: vec4 // metres in a repeat of the texture; the coarsest and the finest band
+	detail: vec4 // how much, of it colour, how fast bands fade, what they sum to
+	keys: uvec4 // seed; bands, pattern, roughness, direction; on, index of refraction, coupling, layer; shape of grains, layer: cover, thickness, scale
+	grain: vec4 // distance, least and most size, height; or for heights alone: kind, share, fine, most
+	shape: vec4
+	view: vec4 // the way to the eye, where w says that all rays are parallel
+	pigment: vec4
+}
+
+fn finite(v: float) -> bool { return crystal.finite(v) }
+
+fn finite2(v: vec2) -> bool { return crystal.finite(v.x)&&crystal.finite(v.y) }
+
+fn finite3(v: vec3) -> bool { return crystal.finite3(v) }
+
+fn part(word: u32, bit: u32) -> u32 { return (word>>bit)&255 }
+
+fn mix32(x_in: u32) -> u32 {
+	var x = x_in
+	x ^= x>>16
+	x *= 2146121005
+	x ^= x>>15
+	x *= 2221713035
+	x ^= x>>16
+	return x
+}
+
+fn hash(seed: u32, cell: ivec2, channel: u32) -> float {
+	let h = mix32(((seed^mix32(u32(cell.x)))^mix32(u32(cell.y)^2839729435))^mix32(channel))
+	return float(h>>8)*(2.0/16777215.0)-1.0
+}
+
+fn noise(seed: u32, cell: ivec2, f: vec2, ch: u32) -> float {
+	return mix(mix(hash(seed, cell, ch), hash(seed, cell+ivec2(1, 0), ch), f.x),
+		mix(hash(seed, cell+ivec2(0, 1), ch), hash(seed, cell+ivec2(1, 1), ch), f.x), f.y)
+}
+
+fn sediment_band(cell: ivec2, f: vec2, seed: u32, band: u32, ratio: float, field: float, pocket: float, dark: bool) -> float {
+	if band<2 { return 0.18*field }
+	let d = f-0.5-0.29*vec2(hash(seed, cell, 6), hash(seed, cell, 7))
+	let radius = 0.035+0.076*(1.0+hash(seed, cell, 8))
+	let slope = 0.55*hash(seed, cell, 9)
+	let axis = abs(vec2(d.x+slope*d.y, (d.y-0.38*slope*d.x)*1.45))
+	let distance = max(axis.x, axis.y)+0.28*min(axis.x, axis.y)
+	let edge = max(0.022, ratio*0.75)
+	let fleck = 1.0-smoothstep(radius-edge, radius+edge, distance)
+	let filtered = 1.0-smoothstep(0.08, 0.33, ratio)
+	let occupied = select(0.0, 1.0, hash(seed, cell, 10)<pocket)
+	let pigment = select(0.33, -0.90, dark)*(fleck-0.045)*occupied*filtered*(1.3+0.7*field)
+	return 0.23*field+pigment*2.8
+}
+
+// Where the grids of the look begin, for ground far from the corner of the world: whole cells in xy, and the part of a cell in zw as a
+// fraction of 2^32. For the pockets of sediment, the two ways in which bands lie by turns, and the fine band.
+struct Origins {
+	pocket: uvec4
+	even: uvec4
+	odd: uvec4
+	fine: uvec4
+}
+
+fn fraction(origin: uvec4) -> vec2 { return vec2(float(origin.z), float(origin.w))*0.00000000023283064365386963 }
+
+fn shifted(origin: uvec4, cell: ivec2) -> ivec2 { return ivec2(int(origin.x+u32(cell.x)), int(origin.y+u32(cell.y))) }
+
+// The origin for cells that are 2^i times smaller.
+fn finer(origin: uvec4, i: u32) -> uvec4 {
+	if i==0 { return origin }
+	return uvec4((origin.x<<i)+(origin.z>>(32-i)), (origin.y<<i)+(origin.w>>(32-i)), origin.z<<i, origin.w<<i)
+}
+
+fn refine_albedo(base: vec3, uv: vec2, du: vec2, dv: vec2, metric: vec4, detail: vec4, keys: uvec4) -> vec3 {
+	let none = uvec4(0)
+	return refine_albedo_from(Origins { pocket: none, even: none, odd: none, fine: none }, base, uv, du, dv, metric, detail, keys)
+}
+
+fn refine_albedo_from(from: Origins, base: vec3, uv: vec2, du: vec2, dv: vec2, metric: vec4, detail: vec4, keys: uvec4) -> vec3 {
+	if !finite3(base)||!finite2(uv)||!finite2(du)||!finite2(dv)||min(base.x, min(base.y, base.z))<0.0||max(base.x, max(base.y, base.z))>1.0 ||
+		detail.x<=0.0||detail.w<=0.0||keys.y==0||part(keys.z, 0)==0 {
+		return base
+	}
+	var p = uv*metric.xy
+	// Derivatives of the unwrapped material coordinates, not gl_FragCoord.
+	// A conservative precision floor prevents fake sub-ULP detail at large
+	// chart coordinates. Deep grain-local coordinates are a later point path.
+	var footprint = max(length(du*metric.xy), length(dv*metric.xy))
+	footprint = max(footprint, max(abs(p.x), abs(p.y))*0.0000002384185791015625)
+	let bands = part(keys.y, 0)
+	let pattern = part(keys.y, 8)
+	if pattern==1 {
+		p.x *= 0.125
+	} else if pattern==2 {
+		p.y *= 0.125
+	} else if pattern==3 {
+		p.x *= 0.03125
+	} else if pattern==4 {
+		p.y *= 0.03125
+	}
+	let sediment = pattern==5||pattern==6
+	// Resolved grains carry their own pigment. Only one fine chart band is
+	// needed while the footprint is far smaller than a sediment deposit.
+	let meso = select(1.0, smoothstep(0.00055, 0.0025, footprint/metric.z), sediment)
+	var fine = float(0.0)
+	if meso<1.0 {
+		let last_band = metric.z*exp2(1.0-float(bands))
+		let fine_scale = min(metric.z, max(last_band, metric.w*32.0))
+		let q = p/fine_scale+fraction(from.fine)
+		if fine_scale<metric.z*0.125&&footprint<0.5*fine_scale&&max(abs(q.x), abs(q.y))<1048576.0 {
+			var t = q-floor(q)
+			t = t*t*(3.0-2.0*t)
+			fine = 0.16*detail.x*(1.0-smoothstep(0.125, 0.5, footprint/fine_scale))*noise(keys.x^600618129, shifted(from.fine, ivec2(floor(q))), t, 0)
+		}
+		if meso==0.0 { return base+min(base, vec3(1.0)-base)*fine }
+	}
+	var pocket = float(0.0)
+	if sediment {
+		let q = p/metric.z+fraction(from.pocket)
+		if max(abs(q.x), abs(q.y))<1048576.0 {
+			var f = q-floor(q)
+			f = f*f*(3.0-2.0*f)
+			pocket = clamp(0.05+1.5*noise(keys.x^3894978971, shifted(from.pocket, ivec2(floor(q))), f, 0), -0.9, 0.95)
+		}
+	}
+	var scale = metric.z
+	var amplitude = float(1.0)
+	var sum = vec3(0.0)
+	for i in u32(0)..u32(24) {
+		if i>=bands||scale<metric.w||amplitude<=0.0 { break }
+		let ratio = footprint/scale
+		if ratio>=0.5 { break }
+		var lattice = p/scale
+		if sediment {
+			let axis = select(vec2(0.8, 0.6), vec2(0.28, -0.96), (i&1)!=0)
+			lattice = vec2(dot(axis, lattice), dot(vec2(-axis.y, axis.x), lattice))
+		}
+		let origin = finer(select(from.even, from.odd, (i&1)!=0), i)
+		lattice += fraction(origin)
+		if !finite2(lattice)||max(abs(lattice.x), abs(lattice.y))>=1048576.0 { break }
+		let floor_cell = floor(lattice)
+		let cell = shifted(origin, ivec2(floor_cell))
+		var t = lattice-floor_cell
+		t = t*t*(3.0-2.0*t)
+		let weight = amplitude*(1.0-smoothstep(0.125, 0.5, ratio))
+		let band_seed = mix32(keys.x^mix32(i))
+		var mono = noise(band_seed, cell, t, 0)
+		if pattern==5||pattern==6 {
+			mono = sediment_band(cell, lattice-floor_cell, band_seed, i, ratio, mono, pocket, pattern==6)
+		}
+		var n = vec3(mono)
+		if detail.y>0.0 {
+			n = mix(n, vec3(noise(band_seed, cell, t, 1), noise(band_seed, cell, t, 2), noise(band_seed, cell, t, 3)), detail.y)
+		}
+		sum += weight*n
+		amplitude *= detail.z
+		scale *= 0.5
+	}
+	var delta = clamp(sum*(detail.x/detail.w), vec3(-1.0), vec3(1.0))
+	if meso<1.0 { delta = mix(vec3(fine), delta, meso) }
+	return base+min(base, vec3(1.0)-base)*delta
+}
+
+// Single effective surface coating. Physical thickness changes hiding
+// power, not geometry; unresolved patch detail keeps nominal coverage.
+fn coating_weight(uv: vec2, du: vec2, dv: vec2, metric: vec4, keys: uvec4) -> float {
+	let kind = part(keys.z, 24)
+	let cov = part(keys.w, 8)
+	let thickness = part(keys.w, 16)
+	if part(keys.z, 0)==0||kind==0||kind>4||cov==0||thickness==0 {
+		return 0.0
+	}
+	let mean = float(cov)/255.0
+	let t = float(thickness)/255.0
+	let scale = exp2(-16.0+16.0*float(part(keys.w, 24))/255.0)
+	var coverage = mean
+	if mean<1.0&&finite2(uv)&&finite2(du)&&finite2(dv) {
+		let p = uv*metric.xy
+		let fp = max(max(length(du*metric.xy), length(dv*metric.xy)), max(abs(p.x), abs(p.y))*0.0000002384185791015625)
+		let fade = 1.0-smoothstep(0.125, 0.5, fp/scale)
+		let lattice = p/scale
+		if fade>0.0&&finite2(lattice)&&max(abs(lattice.x), abs(lattice.y))<1048576.0 {
+			let cell = floor(lattice)
+			var frac = lattice-cell
+			frac = frac*frac*(3.0-2.0*frac)
+			let n = noise(mix32(keys.x^1668243828), ivec2(cell), frac, 0)
+			coverage = clamp(mean+min(mean, 1.0-mean)*n*fade, 0.0, 1.0)
+		}
+	}
+	let extinction = select(select(select(900.0, 1800.0, kind==3), 3000.0, kind==2), 20000.0, kind==1)
+	return coverage*(1.0-exp(-0.05*t*t*extinction))
+}
+
+struct Coated {
+	base: vec3
+	rough: float
+	metallic: float
+}
+
+// 1 water, 2 dust, 3 rust, 4 frost: a layer over the material.
+fn coated(base: vec3, rough: float, metallic: float, kind: u32, w: float) -> Coated {
+	if !(w>0.0) { return Coated { base: base, rough: rough, metallic: metallic } }
+	if kind==1 {
+		return Coated { base: base*(1.0-0.35*w*(1.0-clamp(metallic, 0.0, 1.0))), rough: mix(rough, 0.12, w), metallic: metallic }
+	}
+	var tint = vec3(0.86, 0.90, 0.94)
+	var end = float(0.75)
+	if kind==2 {
+		tint = vec3(0.48, 0.40, 0.30)
+		end = 0.88
+	} else if kind==3 {
+		tint = vec3(0.32, 0.11, 0.045)
+		end = 0.83
+	}
+	return Coated { base: mix(base, tint, w), rough: mix(rough, end, w), metallic: mix(metallic, 0.0, w) }
+}
+
+// Resolved dielectric micro-optics; no background sampling or extra light.
+fn optics_field(uv: vec2, du: vec2, dv: vec2, metric: vec4, keys: uvec4) -> vec3 {
+	let ior_code = part(keys.z, 8)
+	let coupling = part(keys.z, 16)
+	var field = vec3(1.5, 0.0, 0.0)
+	if (ior_code|coupling)==0||part(keys.z, 0)==0||!finite2(uv)||!finite2(du)||!finite2(dv)||!(metric.z>0.0) {
+		return field
+	}
+	let p = uv*metric.xy
+	let fp = max(max(length(du*metric.xy), length(dv*metric.xy)), max(abs(p.x), abs(p.y))*0.0000002384185791015625)
+	let ratio = fp/metric.z
+	if !finite(ratio)||ratio>=0.5 { return field }
+	let fade = 1.0-smoothstep(0.125, 0.5, ratio)
+	if ior_code!=0 {
+		field.x = 1.0+float(ior_code-1)*(1.5/254.0)
+		field.y = fade
+	}
+	field.z = float(coupling)*(1.0/255.0)*fade
+	return field
+}
+
+fn dielectric_f0(ior: float) -> float {
+	let r = (ior-1.0)/(ior+1.0)
+	return r*r
+}
+
+fn dielectric_fresnel(ior: float, cosine: float) -> float {
+	if ior==1.0 { return 0.0 }
+	let ci = clamp(cosine, 0.0, 1.0)
+	if ci<=0.0 { return 1.0 }
+	let ct = sqrt(max(0.0, 1.0-(1.0-ci*ci)/(ior*ior)))
+	let rs = (ci-ior*ct)/(ci+ior*ct)
+	let rp = (ior*ci-ct)/(ior*ci+ct)
+	return clamp(0.5*(rs*rs+rp*rp), 0.0, 1.0)
+}
+
+fn optics_f0(optics: vec3) -> float {
+	if !(optics.y>0.0) { return 0.04 }
+	return mix(0.04, dielectric_f0(optics.x), optics.y)
+}
+
+fn optics_fresnel(original: vec3, optics: vec3, cosine: float, metallic: float) -> vec3 {
+	let weight = optics.y*(1.0-metallic)
+	if !(weight>0.0) { return original }
+	let c = clamp(cosine, 0.0, 1.0)
+	let f0 = dielectric_f0(optics.x)
+	let schlick = f0+(1.0-f0)*pow(1.0-c, 5.0)
+	return clamp(original+vec3(weight*(dielectric_fresnel(optics.x, c)-schlick)), vec3(0.0), vec3(1.0))
+}
+
+fn optics_diffuse(optics: vec3, ndl: float, ndv: float) -> float {
+	if !(optics.z>0.0) { return 1.0 }
+	let ior = mix(1.5, optics.x, optics.y)
+	let transmission = (1.0-dielectric_fresnel(ior, ndl))*(1.0-dielectric_fresnel(ior, ndv))
+	return mix(1.0, transmission, optics.z)
+}
+
+// Optical detail is independent of albedo. Both optical bytes are zero for
+// every old material; a uniform early-out skips the noise in that case.
+fn microfacet_field(uv: vec2, du: vec2, dv: vec2, metric: vec4, keys: uvec4) -> vec2 {
+	let strength = part(keys.y, 16)
+	let aniso = part(keys.y, 24)
+	if (strength|aniso)==0||part(keys.z, 0)==0||!finite2(uv)||!finite2(du)||!finite2(dv)||!(metric.z>0.0) {
+		return vec2(0.0)
+	}
+	var p = uv*metric.xy
+	let fp = max(max(length(du*metric.xy), length(dv*metric.xy)), max(abs(p.x), abs(p.y))*0.0000002384185791015625)
+	let ratio = fp/metric.z
+	if !finite(ratio)||ratio>=0.5 { return vec2(0.0) }
+	let pattern = part(keys.y, 8)
+	if pattern==1 {
+		p.x *= 0.125
+	} else if pattern==2 {
+		p.y *= 0.125
+	} else if pattern==3 {
+		p.x *= 0.03125
+	} else if pattern==4 {
+		p.y *= 0.03125
+	}
+	let lattice = p/metric.z
+	if !finite2(lattice)||max(abs(lattice.x), abs(lattice.y))>=1048576.0 { return vec2(0.0) }
+	let fade = 1.0-smoothstep(0.125, 0.5, ratio)
+	let aniso_weight = float(aniso)*(1.0/255.0)*fade
+	if strength==0 { return vec2(0.0, aniso_weight) }
+	let floor_cell = floor(lattice)
+	var t = lattice-floor_cell
+	t = t*t*(3.0-2.0*t)
+	let n = noise(mix32(keys.x^1835426147), ivec2(floor_cell), t, 0)
+	return vec2(float(strength)*(1.0/255.0)*fade*n, aniso_weight)
+}
+
+fn refine_roughness(rough: float, delta: float) -> float {
+	if delta==0.0 { return rough }
+	let headroom = min(rough-0.045, 1.0-rough)
+	return clamp(rough+headroom*clamp(delta, -1.0, 1.0), 0.045, 1.0)
+}
+
+// Reconstruct the axis of the TRANSFORMED chart from source derivatives.
+// Project onto the final normal, including normal maps and analytic hits.
+// Axis sign is immaterial for the squared anisotropic GGX terms.
+fn microfacet_direct(legacy_d: float, legacy_vis: float, rough: float, strength: float, n: vec3, H: vec3, L: vec3, V: vec3, dpdx: vec3, dpdy: vec3,
+	dudx: vec2, dudy: vec2, keys: uvec4) -> float {
+	let legacy = legacy_d*legacy_vis
+	if !(strength>0.0)||!finite3(n)||!finite3(H)||!finite3(L)||!finite3(V)||!finite3(dpdx)||!finite3(dpdy)||!finite2(dudx)||!finite2(dudy) {
+		return legacy
+	}
+	let jac = dudx.x*dudy.y-dudx.y*dudy.x
+	let scale = max(length(dudx)*length(dudy), 0.000000000000000000000000000001)
+	if !finite(jac)||abs(jac)<=scale*0.0001 { return legacy }
+	let pattern = part(keys.y, 8)
+	var tangent = select((dpdx*dudy.y-dpdy*dudx.y)/jac, (dpdy*dudx.x-dpdx*dudy.x)/jac, pattern==2||pattern==4)
+	if !finite3(tangent) { return legacy }
+	tangent -= n*dot(n, tangent)
+	let len2 = dot(tangent, tangent)
+	if !finite(len2)||len2<=0.000000000001 { return legacy }
+	let T = tangent/sqrt(len2)
+	let B = cross(n, T)
+	let h = vec3(dot(H, T), dot(H, B), dot(H, n))
+	let l = vec3(dot(L, T), dot(L, B), dot(L, n))
+	let v = vec3(dot(V, T), dot(V, B), dot(V, n))
+	if !(h.z>0.0&&l.z>0.0&&v.z>0.0) { return legacy }
+	let a = rough*rough
+	let aspect = sqrt(max(0.1, 1.0-0.9*strength))
+	let au = max(0.045*0.045, a*aspect)
+	let av = min(1.0, a/aspect)
+	let scaled_h = vec3(h.x/au, h.y/av, h.z)
+	let d = dot(scaled_h, scaled_h)
+	let D = 1.0/(3.14159265*au*av*d*d)
+	let vis = 0.5/max(l.z*length(vec3(v.xy*vec2(au, av), v.z))+v.z*length(vec3(l.xy*vec2(au, av), l.z)), 0.0000001)
+	// Smooth identity to the engine's original Schlick masking at zero.
+	let result = D*mix(legacy_vis, vis, strength)
+	return select(legacy, result, finite(result)&&result>=0.0)
+}
+
+fn sediment_slope(chart: vec2, scale: float, footprint: float, seed: u32, dark: bool) -> vec2 {
+	let ratio = footprint/scale
+	if ratio>=0.15 { return vec2(0.0) }
+	let lattice = chart/scale
+	if max(abs(lattice.x), abs(lattice.y))>=1048576.0 { return vec2(0.0) }
+	let cell = ivec2(floor(lattice))
+	let mixed = mix32((seed^(u32(cell.x)*2654435769))^(u32(cell.y)*2246822507))
+	let randoms = vec4(float(mixed&255), float((mixed>>8)&255), float((mixed>>16)&255), float(mixed>>24))/255.0
+	let offset = lattice-floor(lattice)-0.5-(randoms.xy-0.5)*0.22
+	let axis = normalize(vec2(1.0, (randoms.z-0.5)*select(2.1, 4.0, dark)))
+	let across = vec2(-axis.y, axis.x)
+	let along = dot(offset, axis)
+	let bend = (randoms.y-0.5)*2.8
+	let crosswise = dot(offset, across)-bend*along*along
+	let length_radius = mix(0.21, 0.36, randoms.w)
+	let width_radius = mix(0.075, select(0.14, 0.17, dark), randoms.x)
+	let u = along/length_radius
+	let v = crosswise/width_radius
+	let bell = max(1.0-u*u-v*v, 0.0)
+	let amplitude = mix(0.012, 0.038, randoms.z)*select(1.0, 0.66, dark)
+	// h = -scale*amplitude*bell^3. Zero height and slope at the edge.
+	let dv = v/width_radius
+	let gradient = (u/length_radius-2.0*bend*along*dv)*axis+dv*across
+	return gradient*(6.0*amplitude*bell*bell*(1.0-smoothstep(0.025, 0.15, ratio)))
+}
+
+// Stationary height and analytic slope. All four corners belong to the
+// chart, so crests may continue through as many cells as the bank occupies.
+fn sediment_height(lattice: vec2, seed: u32) -> vec3 {
+	let cell = ivec2(floor(lattice))
+	let corner = u32(cell.x)*2654435769+u32(cell.y)*2246822507
+	let a = float(mix32(seed^corner)>>16)/65535.0
+	let b = float(mix32(seed^(corner+2654435769))>>16)/65535.0
+	let c = float(mix32(seed^(corner+2246822507))>>16)/65535.0
+	let d = float(mix32(seed^(corner+2654435769+2246822507))>>16)/65535.0
+	let f = lattice-floor(lattice)
+	let t = f*f*(3.0-2.0*f)
+	let slope = 6.0*f*(1.0-f)*vec2(mix(b-a, d-c, t.y), mix(c-a, d-b, t.x))
+	return vec3(mix(mix(a, b, t.x), mix(c, d, t.x), t.y), slope)
+}
+
+fn sediment_bedform(chart: vec2, scale: float, footprint: float, seed: u32, dark: bool) -> vec2 {
+	let ratio = footprint/scale
+	if ratio>=0.075 { return vec2(0.0) }
+	let p = chart/scale
+	if max(abs(p.x), abs(p.y))>=1048576.0 { return vec2(0.0) }
+	// Loose banks fill decimetre patches. Pressure-compacted areas retain
+	// the smaller isolated impressions. A shear curves the ridges through
+	// cell boundaries; the second oblique height field splits their ends.
+	let bank = sediment_height(p*0.68, seed)
+	let t = clamp((bank.x-0.30)*2.5, 0.0, 1.0)
+	var mask = t*t*(3.0-2.0*t)
+	// Compacted banks still retain a shallow relief floor.
+	mask = 0.20+0.80*mask
+	let drift = vec2(0.87, -0.83)
+	let shear = bank.yz*0.68
+	let offset = p+drift*bank.x
+	let u = vec2(1.48, 0.63)
+	let v = vec2(-2.87, 6.52)
+	let long_field = sediment_height(vec2(dot(offset, u), dot(offset, v)), seed^971934729)
+	let u2 = vec2(2.56, -0.60)
+	let v2 = vec2(1.97, 5.45)
+	let cross_field = sediment_height(vec2(dot(offset, u2), dot(offset, v2)), seed^3058772458)
+	var h = long_field.x-0.5+0.4*(cross_field.x-0.5)
+	var gradient = long_field.y*u+long_field.z*v+0.4*(cross_field.y*u2+cross_field.z*v2)
+	// Short, oblique cuts break the smooth faces. Their physical spacing
+	// is finer, so attenuate this band before the wider banks disappear.
+	let fine_weight = 0.26*(1.0-smoothstep(0.009, 0.041, ratio))
+	if fine_weight>0.0 {
+		let u3 = vec2(5.2, 2.1)
+		let v3 = vec2(-3.9, 14.4)
+		let cuts = sediment_height(vec2(dot(offset, u3), dot(offset, v3)), seed^4200699239)
+		h += fine_weight*(cuts.x-0.5)
+		gradient += fine_weight*(cuts.y*u3+cuts.z*v3)
+	}
+	gradient += dot(gradient, drift)*shear
+	let amplitude = select(0.40, 0.049, dark)
+	return amplitude*(1.0-smoothstep(0.018, 0.075, ratio))*(mask*gradient+h*(12.0*t*(1.0-t))*shear)
+}
+
+fn sediment_normal(n: vec3, uv: vec2, du_in: vec2, dv_in: vec2, dx: vec3, dy: vec3, metric: vec4, detail: vec4, keys: uvec4) -> vec3 {
+	var du = du_in
+	var dv = dv_in
+	let pattern = part(keys.y, 8)
+	if pattern!=5&&pattern!=6||detail.x<=0.0||detail.w<=0.0||metric.z<=0.0 { return n }
+	let chart = uv*metric.xy
+	du *= metric.xy
+	dv *= metric.xy
+	let footprint = max(max(length(du), length(dv)), max(abs(chart.x), abs(chart.y))*0.00000024)
+	if footprint>=metric.z*0.19||footprint<=metric.z*0.00055 { return n }
+	let meso = smoothstep(0.00055, 0.0025, footprint/metric.z)
+	let dark = pattern==6
+	var slope = vec2(0.0)
+	if dark {
+		slope = sediment_slope(chart, metric.z, footprint, keys.x, dark)
+		let rotated = vec2(0.8*chart.x+0.6*chart.y, -0.6*chart.x+0.8*chart.y)
+		let fine = sediment_slope(rotated+vec2(0.31, 0.57)*metric.z, metric.z*0.49, footprint, keys.x^1940467549, dark)
+		slope += 0.7*vec2(0.8*fine.x-0.6*fine.y, 0.6*fine.x+0.8*fine.y)
+		slope += sediment_bedform(chart, metric.z*2.5, footprint, keys.x^611962031, dark)
+	} else {
+		// Sand is compacted in irregular patches. Two near-isotropic fields
+		// give it rounded hollows without a common ridge direction.
+		let p = chart/metric.z
+		if max(abs(p.x), abs(p.y))>=262144.0 { return n }
+		let u = vec2(0.94, 0.38)
+		let v = vec2(-0.41, 1.02)
+		let hollows = sediment_height(vec2(dot(p, u), dot(p, v)), keys.x)
+		slope = 0.22*(hollows.y*u+hollows.z*v)
+		let fine = 1.0-smoothstep(0.028, 0.11, footprint/metric.z)
+		if fine>0.0 {
+			let a = vec2(4.67, -3.22)
+			let b = vec2(3.41, 4.80)
+			let grit = sediment_height(vec2(dot(p, a), dot(p, b)), keys.x^4200699239)
+			slope += fine*0.066*(grit.y*a+grit.z*b)
+		}
+		slope *= 1.0-smoothstep(0.10, 0.19, footprint/metric.z)
+	}
+	let area = cross(dx, dy)
+	let area2 = dot(area, area)
+	if area2<=0.00000000000000000000000000000001 { return n }
+	let gradient = (dot(slope, du)*cross(dy, area)+dot(slope, dv)*cross(area, dx))/area2
+	return normalize(n-gradient*(meso*clamp(detail.x, 0.0, 1.0)))
+}

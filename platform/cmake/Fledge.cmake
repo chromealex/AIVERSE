@@ -7,7 +7,7 @@ option(NEMI_FLEDGE_DLL "Windows: the Fledge code is nemi_fdg.dll made by a MinGW
 get_filename_component(NEMI_FLEDGE_ROOT ${CMAKE_CURRENT_LIST_DIR}/../.. ABSOLUTE)   # tests/libraries includes this file too
 set(NEMI_FLEDGE_C ${NEMI_FLEDGE_ROOT}/engine/fledge/generated/nemi_fdg.c)
 # What `fledge build --release` gives to the C compiler: numbers must not depend on it.
-set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w)
+set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -fno-trapping-math -ffp-contract=off -fno-strict-aliasing -w)
 
 enable_language(C)   # engine/meta and other parts also build in projects of C++ alone
 find_package(Threads REQUIRED)
@@ -71,6 +71,16 @@ target_include_directories(nemi_editor_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
 target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
 nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
+
+# Graphics backends (engine/gfx/fledge): only for programs with that backend, which add its C++ side themselves. The Vulkan of
+# Fledge has no 32-bit form.
+function(nemi_fledge_add_gfx target)
+    target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_link_libraries(${target} PUBLIC Threads::Threads)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        nemi_fledge_add_c(${target} nemi_gfx_fdg ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c)
+    endif()
+endfunction()
 
 # The view scripts of games in Fledge (docs/fledge/clients.md): nemi_scripts, for engine/view/game/GameViewScript.cpp.
 set(NEMI_SCRIPTS_DIR ${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/generated CACHE PATH

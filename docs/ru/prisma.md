@@ -906,7 +906,7 @@ attachment. Провайдер должен держать все заимств
 
 Встроенные реактивные pipeline теперь используют смешивание Screen для накопления
 нескольких перекрывающихся масок. Fallback для жёстких объектов также воспроизводит
-правило покрытия с попиксельным дизерингом из `ModelShaders` для LOD
+правило покрытия с попиксельным дизерингом из `model_draw.fdg` для LOD
 crossfade с дизерингом: эти пиксели помечают себя реактивными, а не
 ошибочно получают обычные скорости жёстких объектов. Это
 подавление размытия с учётом покрытия, **а не** полная реконструкция
@@ -3748,7 +3748,7 @@ HDR color history или ownership Reactives. Reactive mask остаётся
 Основной water/transparent/mesh pipeline оставлен без изменений.
 
 Шейдер повторяет фрагментные условия обычного
-`ModelShaders`: `baseTex` alpha, `baseColor.a`,
+`model_draw.fdg`: `baseTex` alpha, `baseColor.a`,
 опциональную vertex alpha (с исключением
 vertex-occlusion/AO), `alphaCutoff`, KHR base-UV
 offset/scale/rotation, screen-space 4×4 LOD dither
@@ -3789,7 +3789,7 @@ rigid-путём.
 отсутствии previous pose. **Dissolve у
 анимированных объектов консервативный** —
 маска может покрывать фрагменты, которые
-основной ModelShaders отбрасывает по
+основной model_draw.fdg отбрасывает по
 object-space noise. Точный анимированный
 alpha-cutout/actor aperture требует нового
 current-object-space varying или отдельного
@@ -3842,7 +3842,7 @@ Stage 54 не изменялись.
 **Фактически выполнено:** GitHub readback
 `Renderer3D.{h,cpp}`,
 `shaders/object_cover.fdg`,
-`ModelShaders.h` и `Model.h`;
+`model_draw.fdg` и `Model.h`;
 **51/51 static source-presence, binding и
 ownership checks**, статический баланс
 C++ и shader header brace scopes.

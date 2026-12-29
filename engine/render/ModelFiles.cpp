@@ -4,6 +4,7 @@
 #include "BspVisibility.h"
 #include "GltfDress.h"
 #include "ModelInterchange.h"
+#include "Subsurface.h"
 #include "engine/core/WorkerPool.h"
 #include "engine/fledge/Call.h"
 #include <algorithm>
@@ -92,6 +93,12 @@ struct Taker {
         return keep(std::move(image));
     }
 
+    void corners(const DraftCorners& c) {
+        static_assert(sizeof c == 17 * sizeof(uint32_t));
+        const auto* first = reinterpret_cast<const uint32_t*>(&c.a);
+        m.indices.insert(m.indices.end(), first, first + c.count);
+    }
+
     void part(const DraftPart& p) {
         Primitive out;
         out.firstIndex = uint32_t(p.first_index);
@@ -152,14 +159,13 @@ struct Taker {
     // What GltfDress.cpp adds to a material before it is given.
     std::optional<Json> document{};
     std::map<int, Material> dressed{};
-    int dress(int number, const DraftMaterial& from, const fl_str& name, bool details, const fl_str& json, std::string_view textures) {
+    int dress(int number, const DraftMaterial& from, const fl_str& name, const fl_str& json, std::string_view textures) {
         if (!document) document = Json::parse(text(json));
         std::vector<int> images(textures.size() / sizeof(int));
         if (!images.empty()) std::memcpy(images.data(), textures.data(), textures.size());
         Material out = made(from, name);
-        if (const auto before = dressed.find(number); before != dressed.end()) out.subsurface = before->second.subsurface;
         once = true;
-        dressGltf(m, *document, size_t(number), images, out, details, [&](const std::string& what) { warn(what); });
+        dressGltf(m, *document, size_t(number), images, out, [&](const std::string& what) { warn(what); });
         const int normals = out.normalTex;
         dressed.insert_or_assign(number, std::move(out));
         return normals;
@@ -182,7 +188,6 @@ struct Taker {
         Material out = made(from, name);
         if (const auto more = dressed.find(int(m.materials.size())); more != dressed.end()) {
             const Material& d = more->second;
-            out.subsurface = d.subsurface;
             out.macro = d.macro;
             out.macroDerivedHeightTex = d.macroDerivedHeightTex;
             out.macroSurfaceRay = d.macroSurfaceRay;
@@ -298,6 +303,7 @@ struct Taker {
             fill(p.morphDeltas, after(4));
             break;
         }
+        case More_Scatter: m.materials.back().subsurface = subsurfaceFrom(bytes); break;
         }
     }
     std::shared_ptr<BspVisibility> seen{};
@@ -333,9 +339,11 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
     Taker taker{path, read, warnings, *model};
     {
         const ThreadMemory memory;
+        const fl_arr_u8 data{reinterpret_cast<uint8_t*>(const_cast<char*>(bytes.data())), int64_t(bytes.size())};
+        model->vertices.resize(size_t(nemi_fdg_model_vertices(format, data)));
         fl_arr_DraftVertex vertices{};
         const int status = nemi_fdg_model_file(
-            format, given(bytes), given(path), function<[](Taker& t, fl_str s) { t.warn(text(s)); }>(taker),
+            format, data, given(path), {reinterpret_cast<DraftVertex*>(model->vertices.data()), int64_t(model->vertices.size())}, function<[](Taker& t, fl_str s) { t.warn(text(s)); }>(taker),
             function<[](Taker& t, fl_str s, bool only) { return int32_t(t.picture(text(s), only)); }>(taker),
             function<[](Taker& t, fl_str at, fl_str s) { return int32_t(t.exactly(text(at), text(s))); }>(taker),
             function<[](Taker& t, fl_str s) { return bool(t.read(text(s), t.file)); }>(taker),
@@ -356,10 +364,10 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
             }>(taker),
             function<[](Taker& t, DraftTexture p, fl_str at, fl_str s, fl_str suffix) { return int32_t(t.texture(p, text(at), text(s), text(suffix))); }>(taker),
             function<[](Taker& t, fl_str s, int32_t picture) { t.m.imageAliases.emplace(text(s), picture); }>(taker),
-            function<[](Taker& t, int32_t i, DraftMaterial m, fl_str s, bool details, fl_str json, fl_str pictures) {
-                return int32_t(t.dress(i, m, s, details, json, text(pictures)));
+            function<[](Taker& t, int32_t i, DraftMaterial m, fl_str s, fl_str json, fl_str pictures) {
+                return int32_t(t.dress(i, m, s, json, text(pictures)));
             }>(taker),
-            function<[](Taker& t, int32_t i) { t.m.indices.push_back(uint32_t(i)); }>(taker),
+            function<[](Taker& t, DraftCorners c) { t.corners(c); }>(taker),
             function<[](Taker& t, fl_str s) { t.m.meshes.emplace_back().name = text(s); }>(taker),
             function<[](Taker& t, DraftPart p) { t.part(p); }>(taker),
             function<[](Taker& t, int32_t j) { t.m.meshes.back().primitives.back().jointPalette.push_back(uint16_t(j)); }>(taker),
@@ -379,8 +387,10 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
             const std::string what = nemi_fdg_error();
             throw std::runtime_error(what.starts_with(path) ? what : path + ": " + what);
         }
-        const auto* first = reinterpret_cast<const ModelVertex*>(vertices.ptr);
-        model->vertices.assign(first, first + vertices.len);
+        if (model->vertices.empty()) {
+            const auto* first = reinterpret_cast<const ModelVertex*>(vertices.ptr);
+            model->vertices.assign(first, first + vertices.len);
+        }
         model->bspVisibility = std::move(taker.seen);
     }
     model->finalize();

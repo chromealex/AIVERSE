@@ -2,9 +2,8 @@
 // graph, in draws that the GPU makes itself and in the mesh stage. tools/fledge/metal_check.py reads them with clang.
 #include "engine/compute/shaders/generated/all.h"
 #include "engine/gfx/ColorSpace.h"
-#include "engine/render/ModelDrawText.h"
-#include "engine/render/shaders/generated/model_draw.h"
-#include "engine/render/shaders/generated/model_shadow.h"
+#include "engine/render/ModelProgram.h"
+#include "tests/render/LandVariants.h"
 #include <fstream>
 #include <iostream>
 
@@ -66,6 +65,52 @@ void models() {
     render::model_graph::placeShadow(shadow, true, graph, 13);
     write("model_shadow_graph", prefix + shadow);
 }
+
+// Surfaces that show grains and heights, their tiles, edges and slabs.
+void macro() {
+    const auto prefix = gfx::colorShaderPrefix(true, true);
+    const auto add = [&](const std::string& name, const render::ModelVariant& v) { write("macro_" + name, prefix + render::modelTexts(v).metal); };
+    render::ModelVariant ordinary;
+    ordinary.normalMap = true;
+    for (int mode = 0; mode <= 4; ++mode) {
+        const auto number = std::to_string(mode);
+        auto v = ordinary;
+        v.macro.mode = mode;
+        for (const auto capture : {render::ModelVariant::Capture::None, render::ModelVariant::Capture::Material, render::ModelVariant::Capture::Surface}) {
+            v.capture = capture;
+            if (mode) add(number + "_" + std::to_string(int(capture)), v);
+        }
+        v.capture = render::ModelVariant::Capture::None;
+        for (int tile = 1; tile <= 4; ++tile) {
+            v.macro.tile = tile;
+            add(number + "_tile_" + std::to_string(tile), v);
+        }
+        v.macro.tile = 0;
+        if (!mode) continue;
+        v.subsurface = v.macro.sediment = true;
+        v.pictures = 2;
+        add(number + "_sediment", v);
+        v = ordinary;
+        v.macro.mode = mode;
+        v.gpuBuffer = true;
+        v.instances = 32;
+        write("macro_" + number + "_table", prefix + line("NEMI_ICB_PBR 1") + render::modelTexts(v).metal);
+    }
+    for (const int side : {1, 2}) {
+        auto v = ordinary;
+        v.macro = {.mode = 4, .side = side, .owner = 4, .kind = side == 1 ? 10 : 3, .ownerKind = 10};
+        add("side_" + std::to_string(side), v);
+    }
+    auto slab = ordinary;
+    slab.macro.slab = true;
+    add("slab", slab);
+}
+
+// The ground of a large world.
+void land() {
+    const auto prefix = gfx::colorShaderPrefix(true, true);
+    for (const auto& [name, variant] : test::landVariants()) write(name, prefix + render::landTexts(variant).metal);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -77,5 +122,7 @@ int main(int argc, char** argv) {
     for (const bool exact : {false, true})
         for (const auto& [name, kernel] : compute::allKernels(exact)) write(std::string("kernel_") + name + (exact ? "_exact" : ""), kernel.metal);
     models();
+    macro();
+    land();
     return 0;
 }

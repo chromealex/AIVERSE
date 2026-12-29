@@ -6,6 +6,7 @@
 #include "engine/audio/NeuralSpeechBackend.h"
 #endif
 #include "engine/video/VideoSystem.h"   // Indirect<VideoSystem> member
+#include "HostShaderDefines.h"
 #include "ClientSplats.h"   // Indirect<ClientSplats> member
 #include "engine/ui/RaceHud.h"
 #include "engine/platform/WindowSettings.h"
@@ -244,7 +245,7 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             try {
                 platform::enhanced_config::Asset authored;
                 std::string inputError;
-                if (!platform::enhanced_config::readAsset(Json::parse(actionAsset), authored, &inputError) ||
+                if (!platform::enhanced_config::readAssetText(actionAsset, authored, &inputError) ||
                     !platform::enhanced_config::installAsset(inputShortcuts_.system(), authored, &inputError))
                     std::fprintf(stderr, "RTS Input Actions: %s\n", inputError.c_str());
             } catch (const std::exception& ex) {
@@ -268,33 +269,7 @@ void GameClient::initStep(gfx::Device& dev, int step) {
 #endif
         overlay_.init(dev, "fonts/ui.ttf", 17.0f);
         r3d_->setGpuDeviceLease(gpuDeviceLease_);
-        { // GLSL defines of this host, set before any lit pipeline exists
-        std::string glslPrelude;
-        // GLES / WebGL: the client never sets a static light grid, so its GLSL stays out of every lit program
-        // (LightShaders.h NEMI_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
-        // without; Galaxy J5 2017 lost the WebGL context during those builds. NEMI_LIGHT_GRID=1 keeps it.
-        // Vulkan on a mobile GPU takes the same mobile GLSL path (Renderer3D::mobileGlslBackend): the Vulkan
-        // backend applies this prelude too. Galaxy A05s Vulkan ran at a quarter of the GLES rate without it.
-        const bool mobileGlsl = render::Renderer3D::mobileGlslBackend(dev);
-        if (mobileGlsl && std::getenv("NEMI_LIGHT_GRID") == nullptr) {
-            glslPrelude += "#define NEMI_NO_LIGHT_GRID 1\n";
-            r3d_->lights.setStaticLightGridShaders(false);
-        }
-        // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h NEMI_HW_SHADOW), set before any
-        // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
-        if (platform::isTouchDevice() && mobileGlsl) {
-            const char* e = std::getenv("NEMI_HW_SHADOW");
-#if defined(__EMSCRIPTEN__)
-            // WebGL: only with NEMI_HW_SHADOW=1. Chrome on ANGLE D3D11 draws no sun shadow with it, and
-            // Chrome on Mali-G77 gets slower (8.2 against 11.2 fps in skirmish).
-            const bool hw = e && *e == '1';
-#else
-            const bool hw = !(e && *e == '0');
-#endif
-            if (hw) { glslPrelude += "#define NEMI_HW_SHADOW 1\n"; r3d_->setHardwareShadowCompare(true); }
-        }
-        if (!glslPrelude.empty()) dev.setGlslPrelude(glslPrelude);
-        }
+        applyHostShaderDefines(*r3d_, dev);   // before any lit pipeline exists
         // GLES / WebGL: build each GL program when it is first drawn or warmed. Eager builds linked every
         // pipeline twice at a battle start (base + HDR variant) and waited on each link. NEMI_EAGER_SHADERS=1
         // restores eager builds (compile errors at creation).

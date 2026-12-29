@@ -1,6 +1,6 @@
 #pragma once
 // Shared CPU numerical contract for the view-dependent bounded relief field.
-// Keep the two backend shader implementations in MacroAnalyticShaders.h in sync.
+// macro_grains.fdg and macro_relief.fdg do the same in the shaders.
 #include <algorithm>
 #include <cmath>
 

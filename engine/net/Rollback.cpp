@@ -1,5 +1,6 @@
 #include "Rollback.h"
 #include "LockstepMode.h"
+#include "../fledge/Call.h"
 #include "../sim/LocalInputHistory.h"
 #include <algorithm>
 #include <chrono>
@@ -82,9 +83,8 @@ void RollbackSession::clockRate(uint32_t serverTick, uint32_t rateQ16, uint32_t 
 
 int32_t RollbackSession::drift(uint64_t nowMs) const {
     if (!haveServerTime_) return 0;
-    const double tickMs = 1000.0 / sim_.tickRate();
-    const double est = serverTick_ + (double(nowMs - serverAt_) + rtt_ * 0.5) / tickMs * rate_;
-    return int32_t(double(sim_.tick()) - est);
+    const fledge::detail::SmallMemory memory;
+    return nemi_fdg_pace_ahead(sim_.tick(), serverTick_, nowMs - serverAt_, rtt_, sim_.tickRate(), rate_);
 }
 
 bool RollbackSession::stepTick(bool resim) {
@@ -181,14 +181,11 @@ int RollbackSession::update(double seconds, uint64_t nowMs) {
     const double tickLen = 1.0 / sim_.tickRate();
     // Pace to the server clock: speed up when behind, slow down when ahead.
     const int32_t d = drift(nowMs);
-    double speed = 1.0;
-    if (d < -2) speed = std::min(1.0 + 0.1 * double(-d), 2.0);
-    else if (d > 2) speed = std::max(1.0 - 0.1 * double(d), 0.5);
-    acc_ += seconds * speed * rate_;
+    const fledge::detail::SmallMemory memory;
+    acc_ += seconds * nemi_fdg_pace_speed(d) * rate_;
     if (sendClockRate_ && !controlled_.empty()) {
         // report the game speed of the simulation (deterministic state; a misprediction is corrected by the next report)
-        const double want = sim_.module().speedScale(sim_);
-        const uint32_t q = uint32_t(std::min(4.0, std::max(0.25, want)) * 65536.0 + 0.5);
+        const uint32_t q = uint32_t(nemi_fdg_pace_asked(sim_.module().speedScale(sim_)));
         if (q != sentRate_) { sentRate_ = q; sendClockRate_(sim_.tick(), q); }
     }
 

@@ -8,6 +8,7 @@
 // Axes: X/Z ground plane, Y up; yaw in turns around +Y (yaw 0 faces +Z, +X is right, positive yaw turns right).
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
+#include "engine/fledge/InPlace.h"
 #include "engine/fledge/Vehicle.h"
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 namespace nemi::lib::mechanics {
 inline constexpr Real kVehicleCoordLimit=Real::fromInt(100000),kVehicleMaxSpeed=Real::fromInt(1000),kVehicleMaxMass=Real::fromInt(1000000),
@@ -149,8 +151,8 @@ inline Vec2 rightOf(Vec2 f){return {f.y,-f.x};}
 namespace vehicleDetail {
 // A vehicle as the rows that vehicle.fdg reads. A list that is too long leaves `fits` false.
 struct Rows {
-    std::array<Real,fledge::kCarNumbers+kVehicleMaxGears+6*kVehicleMaxCurve+4*kVehicleMaxWheels> numbers;
-    std::array<int32_t,fledge::kCarCounts+kVehicleMaxWheels> counts;
+    fledge::Room<Real,fledge::kCarNumbers+kVehicleMaxGears+6*kVehicleMaxCurve+4*kVehicleMaxWheels> numbers;
+    fledge::Room<int32_t,fledge::kCarCounts+kVehicleMaxWheels> counts;
     std::size_t many=0,whole=0;int32_t kind=0;bool fits=true;
 
     explicit Rows(const VehicleWheeledConfig& c){
@@ -180,7 +182,7 @@ struct Rows {
         }
         return Rows();
     }
-    fledge::VehicleRows<Real> view()const{return {kind,std::span<const Real>(numbers).first(many),std::span<const int32_t>(counts).first(whole)};}
+    fledge::VehicleRows<Real> view()const{return {kind,numbers.first(many),counts.first(whole)};}
 private:
     Rows():fits(false){}
     template<class C>void all(const C& c){static_assert(sizeof(C)%sizeof(Real)==0);many=sizeof(C)/sizeof(Real);std::memcpy(numbers.data(),&c,sizeof(C));}
@@ -252,24 +254,28 @@ inline Real vehicleForwardSpeed(const VehicleState& s){auto f=vehicleDetail::for
 // (0,1] or a repeated/backwards tick return nullopt and leave the state untouched.
 inline std::optional<VehicleStepResult> stepVehicle(const VehicleControllerDef& d,VehicleState& s,uint32_t tick,Real dt,const VehicleInput& in,
     const VehicleContacts& k,const VehiclePerformance& p={}){
+    std::optional<VehicleStepResult> result(std::nullopt); // made in place, and not cleared before: it is long
     const auto rows=vehicleDetail::Rows::of(d);
-    if(!rows.fits||k.wheels.size()>kVehicleMaxWheels)return {};
+    if(!rows.fits||k.wheels.size()>kVehicleMaxWheels)return result;
     const std::array<Real,6> pedals{in.throttle,in.brake,in.steer,in.pitch,in.roll,in.yaw},under{k.groundHeight,k.groundNormal.x,k.groundNormal.y,k.groundNormal.z,k.grip,k.rolling};
     const std::array<Real,5> health{p.engine,p.grip,p.steering,p.brakes,p.lift};
-    std::array<Real,3*kVehicleMaxWheels> wheels;std::array<int32_t,kVehicleMaxWheels> touch;
+    fledge::Room<Real,3*kVehicleMaxWheels> wheels;fledge::Room<int32_t,kVehicleMaxWheels> touch;
     const std::size_t looked=k.wheels.size();
     for(std::size_t i=0;i<looked;++i){const auto& w=k.wheels[i];wheels[3*i]=w.grip;wheels[3*i+1]=w.rolling;wheels[3*i+2]=w.height;touch[i]=w.grounded;}
-    std::array<Real,fledge::kVehicleTold+fledge::kVehicleWheelTold*kVehicleMaxWheels> told{};
-    std::array<int32_t,kVehicleMaxWheels+1> marks{};std::array<int64_t,2*fledge::kVehicleEvents> events;
+    // of the wheels that there are; other vehicles have none
+    const std::size_t turning=d.kind==VehicleKind::Wheeled?d.wheeled.wheels.size():0;
+    fledge::Room<Real,fledge::kVehicleTold+fledge::kVehicleWheelTold*kVehicleMaxWheels> toldRoom;const auto told=toldRoom.first(fledge::kVehicleTold+fledge::kVehicleWheelTold*turning);
+    fledge::Room<int32_t,kVehicleMaxWheels+1> marksRoom;const auto marks=marksRoom.first(turning+1);std::array<int64_t,2*fledge::kVehicleEvents> events;
+    std::fill(told.begin(),told.end(),Real{});std::fill(marks.begin(),marks.end(),0);
     vehicleDetail::StateRows next(s);
     const int32_t many=fledge::stepVehicle<Real>(rows.view(),next.numbers,next.words,tick,dt,
-        {pedals,in.handbrake|in.shiftUp<<1|in.shiftDown<<2,k.grounded,under,std::span<const Real>(wheels).first(3*looked),std::span<const int32_t>(touch).first(looked),health},
+        {pedals,in.handbrake|in.shiftUp<<1|in.shiftDown<<2,k.grounded,under,std::as_const(wheels).first(3*looked),std::as_const(touch).first(looked),health},
         {told,marks,events});
-    if(many<0)return {};
-    VehicleStepResult out;out.from=s.position;s=next.state();out.to=s.position;out.forwardSpeed=told[0];
+    if(many<0)return result;
+    auto& out=result.emplace();out.from=s.position;s=next.state();out.to=s.position;out.forwardSpeed=told[0];
     for(int32_t i=0;i<many;++i)out.events.push_back({VehicleEventKind(events[2*i]),0,0,events[2*i+1]});
     auto& tel=out.telemetry;tel.speed=told[0];tel.longAccel=told[2];
-    if(d.kind!=VehicleKind::Wheeled)return out;
+    if(d.kind!=VehicleKind::Wheeled)return result;
     out.slipAngle=told[1];out.slipMask=s.slipMask;
     tel.wheelCount=uint32_t(d.wheeled.wheels.size());tel.latAccel=told[3];tel.brakeForce=told[4];tel.body=vehicleBody(s);
     tel.suspended=d.wheeled.suspension.enabled();tel.braking=told[4]>Real{};tel.drifting=s.drifting;tel.skidding=marks[tel.wheelCount]!=0;
@@ -277,6 +283,6 @@ inline std::optional<VehicleStepResult> stepVehicle(const VehicleControllerDef& 
         const Real* n=&told[fledge::kVehicleTold+fledge::kVehicleWheelTold*i];const int32_t m=marks[i];
         tel.wheels[i]={n[0],n[1],n[2],n[3],n[4],looked?k.wheels[i].surface:k.surface,(m&1)!=0,(m&2)!=0,(m&4)!=0,(m&8)!=0};
     }
-    return out;
+    return result;
 }
 }

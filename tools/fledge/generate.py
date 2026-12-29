@@ -11,6 +11,7 @@ of the compiler that made the files; another one may write other C, so --check a
 """
 import argparse
 import difflib
+import itertools
 import json
 import os
 import re
@@ -24,9 +25,12 @@ ROOT = Path(__file__).resolve().parents[2]
 LIBRARIES = {
     "nemi_fdg": ROOT / "engine/fledge",
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
+    "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
 }
+ONLY_64_BITS = {"nemi_gfx_fdg"}  # Vulkan of Fledge's std: its handles are pointers, which are too small on 32 bits
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
+VALUES = re.compile(r"^static (S_\w+ f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
@@ -66,6 +70,12 @@ def with_likely_loops(code):
     if not count:
         sys.exit("no loops without checks found in the generated C: has the compiler changed?")
     return code
+
+
+def with_inlined_values(code):
+    """GCC inlines a function that is not marked only if it is tiny, and a vector or a matrix that a call gives back goes through
+    memory. Marked as in C++, code with vectors takes about two thirds of the time. Clang does this without the mark."""
+    return VALUES.sub(r"static inline \1", code)
 
 
 def stub_tools(folder):
@@ -112,20 +122,30 @@ def portable(name, wide, narrow, made_by):
     return "\n".join(out) + "\n"
 
 
+def wide_only(code, made_by):
+    return f"// Made by {made_by}. Do not edit.\n#if __SIZEOF_POINTER__ == 8\n{code}#endif\n"
+
+
 def make(name, compiler, folder, made_by=""):
     source = LIBRARIES[name]
     made_by = made_by or f"tools/fledge/generate.py from {source.relative_to(ROOT).as_posix()}"
     if (source / "fledge.lock").is_file():
         fledge(source, compiler, "fetch", "--locked")
     tools = stub_tools(folder)
-    fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
-           "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
+    if name not in ONLY_64_BITS:
+        fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
+               "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
     fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
-    wide, narrow = (with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
-                    for file in (f"{name}.c", f"{name}32.c"))
-    code = portable(name, wide, narrow, made_by)
+    if name in ONLY_64_BITS:
+        code = wide_only(with_inlined_values(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8"))), made_by)
+    else:
+        wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
+                        for file in (f"{name}.c", f"{name}32.c"))
+        code = portable(name, wide, narrow, made_by)
+    if name == "nemi_fdg" and "static inline S_" not in code:
+        sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
     return {
@@ -136,12 +156,13 @@ def make(name, compiler, folder, made_by=""):
 
 
 def same_types():
-    """C++ of the editor includes the headers of both libraries, so a type may not have the same name in both. That of a game
+    """C++ of the editor includes the headers of several libraries, so a type may not have the same name in two. That of a game
     keeps the types of its library in a namespace."""
-    names = [set(re.findall(r"^typedef struct (\w+) ", (LIBRARIES[name] / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
-             for name in ("nemi_fdg", "nemi_editor_fdg")]
-    if both := (names[0] & names[1]) - {"vec2", "vec3", "vec4"}:
-        sys.exit(f"both libraries export a type with this name: {', '.join(sorted(both))}; rename one")
+    names = [set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
+             for name, folder in LIBRARIES.items() if name != "nemi_bunker_wars_fdg"]
+    for one, other in itertools.combinations(names, 2):
+        if both := (one & other) - {"vec2", "vec3", "vec4"}:
+            sys.exit(f"two libraries export a type with this name: {', '.join(sorted(both))}; rename one")
 
 
 def main():

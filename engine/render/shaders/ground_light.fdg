@@ -1,0 +1,14 @@
+// Light of the sun and from everywhere on a real material that is no metal.
+fn material_light(base: vec3, n: vec3, way: vec3, eye: vec3, sun: vec3, around: vec3, lit: float, rough: float, open: float) -> vec3 {
+	let r = clamp(rough, 0.045, 1.0)
+	let nl = max(dot(n, way), 0.0)
+	let nv = max(dot(n, eye), 0.0001)
+	let h = normalize(way+eye)
+	let nh = max(dot(n, h), 0.0)
+	let a2 = r*r*r*r
+	let d = nh*nh*(a2-1.0)+1.0
+	let k = (r+1.0)*(r+1.0)*0.125
+	let seen = 0.25/((nl*(1.0-k)+k)*(nv*(1.0-k)+k))
+	let f = vec3(0.04)+vec3(0.96)*pow(1.0-max(dot(way, h), 0.0), 5.0)
+	return base*around*open*0.96+sun*lit*((1.0-f)*base*nl+a2/(d*d)*seen*f*nl)
+}

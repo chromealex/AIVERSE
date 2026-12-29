@@ -13,7 +13,25 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
 | Pictures drawn from a description, their noise and cells | `texture_gen.fdg` | the code in `engine/render/TextureGen.cpp` |
 | The relief of a surface from its map of normals | `macro_relief.fdg` | the code in `engine/render/MacroNormal.cpp` |
+| What a material says about MACRO: presets, reading, limits | `macro_profile.fdg` | `MacroMaterial.h`, `MacroMaterialAuthoring.h`, `MacroMaterialBlock.h` |
+| Which grains of MACRO a view draws | `macro_plan.fdg` | the code in `engine/render/Macro.cpp` |
+| Relief and grains of MACRO | `macro_surface.fdg` | the code in `engine/render/MacroSurface.cpp` |
+| Colours of MACRO grains | `macro_look.fdg` | the code in `engine/render/MacroAppearance.cpp` |
+| Points on a MACRO grain | `macro_points.fdg` | the code in `engine/render/MacroVirtualPoints.cpp` |
+| MACRO on a picture of the screen | `macro_screen.fdg` | the code in `engine/render/MacroScreen.cpp` |
+| Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
+| Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
+| Motion matching: settings, rows of numbers, the search | `pose_search.fdg` | the code in `engine/render/AnimationMotion.cpp` |
+| Rigs: their settings, moves of bones, bodies that reach, feet and capsules that touch, walking on surfaces | `rig_settings.fdg`, `pose_rig.fdg`, `reach_body.fdg`, `touch.fdg`, `surface_walk.fdg` | the code in `engine/render/AnimationRig.cpp`, `FullBodyIK.cpp`, `AnimationContacts.cpp`, `SurfaceLocomotion.cpp` |
+| Controllers: layers of states, ways between them, mixes of clips | `controller_settings.fdg`, `controller.fdg` | the code in `engine/render/AnimationController.cpp` |
+| Graphs of poses: their settings, clocks of clips, what clips tell, transitions, mixes | `graph_settings.fdg`, `graph.fdg`, `pose.fdg` | the reader and the calculations in `engine/render/AnimationGraph.cpp` |
+| Scans made of soft points: PLY, .splat, .spz, .aspl, glTF; writing .aspl; the order and the chunks for the shader; cutting and turning a scan | `ply.fdg`, `splat_files.fdg`, `splat_aspl.fdg`, `splat_gltf.fdg`, `splat_cloud.fdg`, `splat_scan.fdg` | `SplatSpz.cpp`, `SplatAspl.cpp`, `SplatGltf.cpp` and the code in `SplatImport.cpp`, `SplatChunks.h`, `SplatConvert.h` of `engine/render/splat` |
+| Scans as a camera sees them, the picture of a scan for Studio, its solid ground and its light | `splat_view.fdg`, `splat_picture.fdg`, `splat_ground.fdg` | the code in `SplatProject.h`, `SplatRender.h`, `SplatPreview.h`, `SplatProxy.h`, `SplatLight.h` |
+| Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
+| Which clusters of STRATA are fine enough, and whether a tree is right | `strata_tree.fdg` | the code in `engine/render/StrataGeometry.h`, `StrataDiskPages.cpp`, `StrataIndexResidency.cpp` |
+| Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
+| Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
 
 ## Textures
 
@@ -47,17 +65,125 @@ wood 181 / 206, hexagons 88 / 89. `engine/render/shaders/texture_patterns.fdg` i
 `engine/render/MacroNormal.h` declares the functions. 512 x 512 normals, 767 rounds: 1.4 / 2.8 seconds; it runs at import only. One sample of a
 relief: 65 / 120 ns. `GPU-TWIN: exempt`: each round needs sums over the whole tile in a fixed order, and the result is a part of the asset.
 
+## Numbers of materials
+
+`engine/render/Subsurface.cpp` and `MacroProfile.cpp` call them; both are in the library `nemi_materials`, also for programs without models. The
+presets of light inside are in `engine/assets/materials/subsurface-presets.json`; `tools/render/gen_subsurface_presets.py` makes
+`subsurface_presets.fdg` of them. What stays in `MacroMaterialBlock.h` are the data and small functions that headers of shaders use.
+
+glTF reads light inside with the same code. A number of JSON above 1.8e308 is a fault of the text. In a glTF a seed of a grain above 2^53 needs
+quotes, else it loses digits; elsewhere it does not.
+
+Nanoseconds before and now: rows for the shader 31 / 188, a check of a MACRO profile below 1 / 57, a grain 43 / 109. Microseconds: to read a
+profile 1.5 / 2.5, a preset of light inside 2 / 14. A plan of 256 patches, 1365 nodes: 0.07 / 0.10 ms.
+`GPU-TWIN: exempt`: reading and checks at load time. The shaders of MACRO find grains per pixel (`macro_analytic`); the plan is their
+reference on the CPU.
+
+## What Fledge has ready
+
+Look into `packages/` and `spec/modules/` of Fledge before each new part. General algorithms are used from there and extended there by a pull
+request; the engine keeps no copy (owner, 2026-12-28). In use: `decimate`, `zstd`, `json`, `encoding`, `math`, `sort_by`, `collections`,
+`noise/picture` (texture generator), `noise/lattice` (MACRO), `spatial/curve` and a mesh prepared once for many reductions (`decimate`, both STRATA).
+`noise`, `spatial` and `decimate` are pinned to the commit of chromealex/fledge pull request 76 until it is merged. Waiting for the next compiler: `url.decode_loose` (names in glTF), `unicode.from_utf16`
+(XML), `random.mix`.
+For the next parts: `image` in place of stb, `inflate`, `simd`, `glyphs`, `vk`, `webgl`, `webgpu`, `com` with `fledge bind` for Direct3D 12, `objc` for Metal.
+
+## MACRO in detail
+
+Before and now: 64 x 64 grains 0.98 / 0.65 ms, 64 x 64 cells 2.09 / 1.50 ms, a colour 743 / 772 ns, the colour of a grain 1556 / 1538 ns, the
+points of a grain 27.1 / 19.8 ms, a point of a picture 228 / 464 ns (three calls into the library, which are most of it).
+
 ## STRATA
 
 `strata.fdg` builds the whole tree in one call; `engine/render/StrataBuilder.h` and `StrataSeamTopology.h` declare it. A mesh with both a triangle
-that names a point twice and an edge that is there twice may be refused for the other of the two. 500000 triangles: 5.6 / 6.3 seconds.
+that names a point twice and an edge that is there twice may be refused for the other of the two. 245000 triangles: 2.1 / 0.8 seconds.
 What works on a group gives back a number, so that its memory is free at once: with arrays as results the same took 15.8 seconds.
-`GPU-TWIN: exempt`: work at import, whose steps depend on each other. `SIMD: exempt`: tables of points and edges.
+
+`strata_seams.fdg` checks the borders between parts. Its tree has the segments in the order of a curve through space, where the C++ sorted at
+every level. A model of 1.26 million triangles in four parts, milliseconds before and now: 595 / 325.
+
+`strata_cook.fdg` and `strata_pages.fdg` have the formats of the files; `StrataCooked.cpp` and `StrataDiskPages.cpp` read and write the bytes, and the second
+one keeps the threads. Files are the same byte for byte as before. An archive is written in one pass, its list of pages again at the end. The places of
+packed pages need one rounding for a product and a sum, which Fledge has only on graphics cards: `_on_grid` does it.
+
+Different from the C++ before: a cluster of 2^31 indices or more is refused (its triangles were counted before that), and a cooked file over 2 GB too.
+
+2.8 million triangles in 21845 clusters, milliseconds before and now: key 31.8 / 17.1, writing a cooked file 141 / 135, reading it 33 / 34.5, choosing clusters
+0.12 / 0.12, an archive 1264 / 390 (packed 3740 / 3640), opening it 59 / 50, a page 0.032 / 0.013 (packed 0.047 / 0.047).
+
+`GPU-TWIN: exempt`: work at import, whose steps depend on each other, and files; choosing clusters is `engine/compute/shaders/strata_select.fdg` there.
+`SIMD: exempt`: tables of points and edges, hashes of one word after another; the columns of packed pages have no checks inside, so the compiler makes
+vectors of them.
+
+## Animation
+
+`pose.fdg` plays clips into a pose, places the joints, reaches with legs and arms, and bakes the table for the graphics card; `pose_play.fdg` has the
+layers of an animator and their times; `pose_rules.fdg` the motions by rule. `engine/render/Animation.cpp` calls them. `Row` there is
+`render::NodePose`, so the library works in the memory of the engine.
+
+A clip plays from one piece of memory, `AnimClip::packed`: `packClip()` makes it, and `Model::finalize()` and the clip sidecar do so for all clips of a
+model. Channels with the same times share them, and the place between the keys is looked for once. A copy of a clip starts without this memory, so
+that changed keys are never played from old ones; such a clip plays the same, about four times slower. Code that makes a clip and plays it each frame
+calls `packClip()`; so does code that changes keys in place.
+
+60 joints with 180 channels, nanoseconds before and now: a clip 3700 / 2900, added on top 6500 / 5500, a whole animator with two layers and one clip on
+top 10300 / 7700, the joints 670 / 770, a leg 540 / 700, the times of an animator 42 / 82, eight rules 400 / 780. A frame of one model is 11.0 / 8.6
+microseconds. The last four are slower because of what a call into the library costs; that goes away when the callers are in Fledge too.
+A bake of three clips: 710 / 510 microseconds.
+
+Motion matching reads its settings, makes the rows and finds the nearest one in `pose_search.fdg`; `MotionDatabase` keeps the memory. The search takes 16
+rows at once, so the compiler makes vectors of the loops with GCC and Clang alike (vectors of the module `simd` are vectors only with Clang). 1200
+moments of 21 numbers, microseconds before and now: the set 19100 / 11500, a row 15.4 / 9.8, a search 7.8 / 7.1, an update 2.9 / 2.1, a pose 2.7 / 2.7.
+`GPU-TWIN: exempt`: one search has a thousand rows and its answer is needed in the same step.
+
+Rigs: `rig_settings.fdg` reads the settings, `pose_rig.fdg` moves bones, `reach_body.fdg` lets a whole body reach several places, `touch.fdg` plants feet
+and keeps capsules out of solids, `surface_walk.fdg` walks on floors, walls and moving things. The classes in `engine/render` keep the compiled settings
+and what lasts between two frames; `RigParts.h` has both for the `.cpp` files, and hands the questions of `AnimationEnvironment` to the library. Moves of
+bones that follow each other go in one call. Microseconds before and now: eight legs walking 9.7 / 8.3, with capsules 15.8 / 11.0, a body of 60 joints
+that reaches two places 182 / 78, one that also touches 127 / 56, twelve moves of bones 9.9 / 7.4. Reading the settings of one walking body, which
+happens once, 6.1 / 10.2: they go through text until the callers are in Fledge too. `GPU-TWIN: exempt`: a few characters near the camera, each answer
+needed in the same frame.
+
+Controllers: `controller_settings.fdg` makes lists out of the settings, `controller.fdg` goes on from state to state and gives the steps that a pose is
+made of: rest, a clip, a mix, a layer. `AnimationController.cpp` keeps the lists and does the steps, one call each, because the clips of a model are not
+yet in one list for the library. The pose of a change that another one cuts is kept as it was. Shapes are mixed only if a clip of the model has them.
+Nanoseconds before and now, 60 joints, a mix of five clips and an added layer: an update 490 / 480, a pose 16100 / 13200. The settings once: 5.4 / 8.8
+microseconds, through text until the callers are in Fledge.
+
+Graphs: `graph_settings.fdg` goes through the settings and gives the host each piece in its order. What belongs to others, a rig, a search, a controller,
+an operation or a trait of the host, is made by the host when its place comes; if that throws, the reading stops and the host throws it again.
+`graph.fdg` lets all clips of a state go on in one call and says what they tell on the way. `AnimationGraph.cpp` goes through the nodes, because operations
+and traits are functions of the host and parameters have names there. Nanoseconds before and now, 60 joints, two clips in step, a layer and a mask: an
+update 175 / 223, a pose 8890 / 8360, so a frame 9065 / 8583. The settings once: 6.3 / 10.1 microseconds, through text.
+`GPU-TWIN: exempt`, as for rigs.
+
+GCC inlines functions of the generated C only if they are marked, so `tools/fledge/generate.py` marks those that give back a vector, a matrix or another
+struct: this made the pose code 1.3 to 2 times as fast.
+
+`GPU-TWIN`: the baked table and the skinning in the shaders are what the graphics card does of this; the pose itself is presentation of single models.
+`SIMD`: a turn, a place and a matrix are vectors of 4 that the compiler puts into one register.
+
+## Scans made of soft points
+
+The numbers of a cloud are one list with six parts, which goes to the host once. Gzip is the std `inflate`, zstd the package `zstd`, the order along a
+curve `spatial/curve`; the reader of the head of a PLY is the same as for models. `engine/render/splat/SplatImport.cpp` only hands lists over.
+
+Different from the C++ before: a wrong checksum in the gzip of a `.spz` is an error; a file larger than 2 GB is refused, and a cloud has at most
+2 147 483 000 numbers, which is 36 million points with all harmonics.
+
+Milliseconds before and now, 100 000 points (glTF 20 000): PLY 66 / 40, PLY as text 112 / 14, `.aspl` 10.9 / 10.6, writing it 113 / 82, the order
+42.8 / 10.4, `.spz` 4 25.8 / 26.8. Slower: `.splat` 3.1 / 4.4, glTF with uneven nodes 18.9 / 23.6, `.spz` 3 of random numbers 14.2 / 20.5 (one with numbers
+like those of a real scan 58 / 54). The std reads a number byte by byte; with the faster `encoding` of the next Fledge these are 3.9, 22 and 19.6.
+
+What a camera sees, the ground and the light are the reference for the shaders `splat_view.fdg` and `splats.fdg` of `engine/compute/shaders`; the equal
+keys are sorted in two steps of 8 bits. Milliseconds before and now, 100 000 points: seeing and sorting 16.1 / 13.6, a picture 9.0 / 8.7, how far 5.3 / 5.3.
+Slower, all of it done once for a scan: records for the shaders 0.9 / 1.5 (in chunks 1.8 / 2.8), ground 2.1 / 2.8, its mesh 1.4 / 1.9, light 2.3 / 3.1.
+
+`GPU-TWIN: exempt` for the files: they are read once. `SIMD`: the loops over the lists have no checks inside, so the compiler makes vectors of them.
 
 ## Models
 
-`engine/render/GltfDress.cpp` keeps what materials of glTF say about light inside of things and about MACRO, until `Subsurface.h` and
-`MacroMaterial.h` are in Fledge. `engine/render/Xml.h` stays until the headers of Studio that read XML use `xml.fdg`.
+`engine/render/GltfDress.cpp` keeps what makes pictures for MACRO of a glTF (`MacroNormalBake.h`, `MacroSurfaceGraph.h`), until these are in Fledge. `engine/render/Xml.h` stays until the headers of Studio that read XML use `xml.fdg`.
 
 A reader makes a `Draft` of vertices, triangles, meshes, nodes, materials and movements. `exports/render.fdg` gives it to
 `engine/render/ModelFiles.cpp` piece by piece, which makes a `Model` of it until `Model` itself is in Fledge. A reader asks for pictures and
@@ -72,8 +198,8 @@ a W3D object on bone 4294967295 is on the first (likewise), and a fault in the f
 In glTF a skinned mesh without normals keeps the joints of its vertices (the C++ read them outside of its memory). JSON is read by the standard:
 no `//` comments and no comma before a closing bracket; the message about a fault in it is another one. An accessor of 2^30 numbers is refused.
 
-A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 78 / 126.
+A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 83 / 81.
 A VOX with a ball of 200 cubes across: 392 / 314. A DAE of 400 x 400 places, 9 MB: 236 / 96.
-A GLB of 700 x 700 places, 29 MB: 78 / 139, with a skin 1590 / 436.
+A GLB of 700 x 700 places, 29 MB: 90 to 97 / 90, with a skin 1590 / 436.
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.

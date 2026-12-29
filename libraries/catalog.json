@@ -367,6 +367,12 @@
         "engine/gameplay/Configuration.h",
         "engine/platform/input/EnhancedInputCore.h",
         "engine/platform/input/InputFlowCore.h",
+        "engine/platform/input/InputFlow.cpp",
+        "engine/platform/input/InputFile.cpp",
+        "engine/platform/input/InputDevices.cpp",
+        "engine/platform/input/TouchMotion.h",
+        "engine/platform/input/VoiceInput.h",
+        "engine/platform/input/XrInput.h",
         "engine/platform/InputFlow.h",
         "engine/platform/EnhancedInputPresets.h",
         "engine/platform/EnhancedInputProfileIO.h",
@@ -3473,28 +3479,21 @@
       "version": "0.1.0",
       "layer": "presentation",
       "status": "cpp-foundation",
-      "source": "engine/geometry/fracture/MeshFracture.h",
+      "source": "engine/fledge/Breaking.h",
       "skill": "skills/core/nemi-mesh-fracture/SKILL.md",
-      "summary": "Engine-agnostic runtime mesh plane slicing, closed-loop cap triangulation with holes, connected island splitting, 2D radial glass shatter and 3D Voronoi fracture backed by SPATIUM",
-      "notes": "No dependency on the engine or the renderer; links the Fledge parts (nemi_fledge) for exact Delaunay cells; reuses SPATIUM FloatBoxHierarchy, Tetrahedralization, Delaunay2, OrientedBox, ConvexHull3 and ConvexDecomposition. Presentation/geometry cooking driven by deterministic simulation seeds and cut planes. Tests: tests/libraries/mesh_fracture_tests.cpp.",
+      "summary": "Meshes that break or are cut: closed pieces around a blow or of a pane of glass, both sides of a plane, new sides with their texture, joints, mass and neighbours",
+      "notes": "Written in Fledge (engine/fledge/breaking.fdg over the package geometry), linked as nemi_fledge. For pictures and rigid bodies: float numbers, driven by seeds and planes of the simulation. Tests: tests/fledge/breaking.cpp.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_mesh_fracture",
       "runtime": "header",
       "dependencies": [
-        "engine/geometry/fracture/MeshFractureTypes.h",
-        "engine/geometry/fracture/MeshConnectivity.h",
-        "engine/geometry/fracture/MeshCapTriangulator.h",
-        "engine/geometry/fracture/MeshPlaneSlicer.h",
-        "engine/geometry/fracture/ShardProperties.h",
-        "engine/geometry/fracture/VoronoiFracture.h",
-        "tests/libraries/mesh_fracture_tests.cpp"
+        "engine/fledge/breaking.fdg",
+        "tests/fledge/breaking.cpp"
       ],
       "linkDependencies": [
         "nemi_fledge"
       ],
-      "packageDependencies": [
-        "spatial"
-      ]
+      "packageDependencies": []
     }
   ]
 }

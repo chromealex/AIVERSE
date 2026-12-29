@@ -65,7 +65,8 @@ public:
     }
 
     uint32_t spawnFractured(b3WorldId world,
-                            const geometry::fracture::ShardOutput& shard,
+                            const fledge::BreakPiece& piece,
+                            float massKg,
                             const render::mat4& propWorld,
                             render::float3 linearVelocity,
                             render::float3 angularVelocity,
@@ -73,38 +74,33 @@ public:
                             uint32_t userTag,
                             bool highSpeedBullet) {
         using namespace render;
-        const auto frame = SchismPhysicsUtil::cookObbFrame(shard.props.obb, propWorld);
+        const auto frame = SchismPhysicsUtil::cookPieceFrame(piece, propWorld);
+        const float3 middle{piece.middle[0], piece.middle[1], piece.middle[2]};
 
         DynamicShardDesc desc;
-        desc.position = frame.worldCenter;
+        desc.position = propWorld.transformPoint(middle);
         desc.rotation = frame.worldRotation;
         desc.halfExtents = frame.scaledHalfExtents;
         desc.linearVelocity = linearVelocity;
         desc.angularVelocity = angularVelocity;
         desc.material = material;
         desc.highSpeedBullet = highSpeedBullet;
-        desc.userTag = (userTag != 0u) ? userTag : shard.shardId;
-        if (shard.props.mass > 1e-4f && std::isfinite(shard.props.mass)) {
-            desc.massOverrideKg = std::clamp(shard.props.mass, kMinShardMassKg, kMaxShardMassKg);
+        desc.userTag = userTag;
+        if (massKg > 1e-4f && std::isfinite(massKg)) {
+            desc.massOverrideKg = std::clamp(massKg, kMinShardMassKg, kMaxShardMassKg);
         }
 
+        // Every corner once: the sides of a piece have corners of their own.
+        std::vector<std::array<float, 3>> places;
+        places.reserve(piece.mesh.corners.size());
+        for (const auto& c : piece.mesh.corners) places.push_back({c.position[0], c.position[1], c.position[2]});
+        std::sort(places.begin(), places.end());
+        places.erase(std::unique(places.begin(), places.end()), places.end());
         std::vector<float3> localHull;
-        if (shard.convexHull.valid()) {
-            const float3 centroid{
-                shard.props.centroid[0], shard.props.centroid[1], shard.props.centroid[2]};
-            localHull.reserve(shard.convexHull.vertices.size());
-            for (const auto& v : shard.convexHull.vertices) {
-                const float3 d{v[0] - centroid.x, v[1] - centroid.y, v[2] - centroid.z};
-                localHull.push_back({
-                    dot(d, frame.baseR) * frame.uniformScale,
-                    dot(d, frame.baseU) * frame.uniformScale,
-                    dot(d, frame.baseF) * frame.uniformScale
-                });
-            }
-            desc.position = propWorld.transformPoint(centroid);
-            desc.hullPoints = localHull.data();
-            desc.hullPointCount = static_cast<int>(localHull.size());
-        }
+        localHull.reserve(places.size());
+        for (const auto& p : places) localHull.push_back((float3{p[0], p[1], p[2]} - middle) * frame.uniformScale);
+        desc.hullPoints = localHull.data();
+        desc.hullPointCount = static_cast<int>(localHull.size());
         return spawnDynamic(world, desc);
     }
 

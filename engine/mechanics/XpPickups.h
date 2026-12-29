@@ -6,13 +6,14 @@
 // growing without bound. Collection totals feed grantXp(..., pickupBonus=true). The owner supplies collector
 // positions each tick; the policy never moves units. Fixed math, ascending orb/player ids, ticks strictly increase.
 #include "engine/core/Fixed.h"
-#include "engine/core/FixedMath.h"
-#include <algorithm>
+#include "engine/fledge/InPlace.h"
+#include "engine/fledge/Perks.h"
+#include <array>
+#include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <string>
-#include <tuple>
+#include <utility>
 #include <vector>
 namespace nemi::lib::mechanics {
 inline constexpr Real kPickupCoordLimit=Real::fromInt(100000);
@@ -25,15 +26,11 @@ struct PickupConfig {
     Real attractSpeed{},attractAccel{},maxSpeed=2_fx; // per tick; attractSpeed 0 = collect on contact
     uint32_t lifetime=0,landing=0,maxOrbs=1024;         // lifetime 0 = forever
 };
-inline std::string pickupConfigError(const PickupConfig& c){
-    auto dist=[](Real v){return v>=Real{}&&v<=kPickupCoordLimit;};
-    if(!dist(c.collectRadius)||!dist(c.magnetRadius)||!dist(c.grabRadius))return "pickups: radii must be 0..100000";
-    if(c.attractSpeed<Real{}||c.attractAccel<Real{}||c.maxSpeed<c.attractSpeed||c.maxSpeed>Real::fromInt(1000))return "pickups.attractSpeed: speeds must be 0..maxSpeed (maxSpeed <= 1000)";
-    if(c.attractSpeed>Real{}&&c.grabRadius<=Real{})return "pickups.grabRadius: must be positive with attraction";
-    if(c.lifetime>10000000||c.landing>10000000)return "pickups.lifetime: ticks must be 0..10000000";
-    if(c.maxOrbs<1||c.maxOrbs>kPickupMaxOrbs)return "pickups.maxOrbs: must be 1..65536";
-    return {};
+namespace pickupDetail {
+inline auto numbers(const PickupConfig& c){return fledge::inPlace<const Real,6>(c.collectRadius);}
+inline std::array<int64_t,3> rules(const PickupConfig& c){return {c.lifetime,c.landing,c.maxOrbs};}
 }
+inline std::string pickupConfigError(const PickupConfig& c){return fledge::pickupRulesWrong<Real>(pickupDetail::numbers(c),pickupDetail::rules(c));}
 struct XpOrb {int64_t id=0,owner=0,value=0;Vec3 position{};uint32_t spawnedAt=0,readyAt=0;int64_t target=0;Real speed{};}; // owner 0 = anyone
 struct PickupState {std::vector<XpOrb> orbs;int64_t nextId=1;uint32_t lastTick=0;bool initialized=false;};
 struct XpCollector {int64_t player=0;Vec3 position{};Real radius{};bool magnet=false,active=true;};
@@ -43,56 +40,18 @@ enum class PickupEventKind:uint8_t {Spawned,Merged,Evicted,Expired,Attracted,Rel
 struct PickupEvent {PickupEventKind kind=PickupEventKind::Spawned;int64_t orb=0,player=0,value=0;};
 struct PickupReport {std::vector<PickupEvent> events;std::vector<std::pair<int64_t,int64_t>> collected;}; // (player, xp) ascending
 
-inline bool pickupBounded(Vec3 p){return p.x>= -kPickupCoordLimit&&p.x<=kPickupCoordLimit&&p.y>= -kPickupCoordLimit&&p.y<=kPickupCoordLimit&&p.z>= -kPickupCoordLimit&&p.z<=kPickupCoordLimit;}
-inline Real groundDistSq(Vec3 a,Vec3 b){auto dx=a.x-b.x,dz=a.z-b.z;return dx*dx+dz*dz;}
-inline bool valid(const PickupState& s){
-    if(s.orbs.size()>kPickupMaxOrbs||s.nextId<1)return false;
-    int64_t last=0;
-    for(const auto& o:s.orbs)if(o.id<=last||o.id>=s.nextId||o.owner<0||o.value<1||o.value>kPickupMaxValue||!pickupBounded(o.position)||o.readyAt<o.spawnedAt||o.target<0||o.speed<Real{})return false;else last=o.id;
-    return true;
-}
+// pickups.fdg reads these where they lie.
+static_assert(sizeof(XpOrb)==72&&sizeof(XpCollector)==48&&sizeof(OrbSpawn)==40&&offsetof(XpOrb,spawnedAt)==48&&offsetof(XpOrb,speed)==64&&offsetof(XpCollector,magnet)==40&&offsetof(XpCollector,active)==41);
+inline bool valid(const PickupState& s){return s.orbs.size()<=kPickupMaxOrbs&&fledge::soundPickups<Real>(s.orbs.data(),s.orbs.size(),s.nextId);}
 inline std::optional<PickupReport> stepPickups(const PickupConfig& c,PickupState& state,uint32_t tick,const PickupInput& in){
-    if(!pickupConfigError(c).empty()||(state.initialized&&tick<=state.lastTick)||in.spawns.size()>kPickupMaxSpawns||in.collectors.size()>kPickupMaxCollectors)return std::nullopt;
-    for(const auto& sp:in.spawns)if(sp.owner<0||sp.value<1||sp.value>kPickupMaxValue||!pickupBounded(sp.position))return std::nullopt;
-    std::vector<XpCollector> cols=in.collectors;std::sort(cols.begin(),cols.end(),[](const XpCollector& a,const XpCollector& b){return a.player<b.player;});
-    for(std::size_t i=0;i<cols.size();++i)if(cols[i].player<=0||(i&&cols[i].player==cols[i-1].player)||!pickupBounded(cols[i].position)||cols[i].radius<Real{}||cols[i].radius>kPickupCoordLimit)return std::nullopt;
-    auto s=state;PickupReport r;auto ev=[&](PickupEventKind k,int64_t orb,int64_t player,int64_t value){r.events.push_back({k,orb,player,value});};
-    auto add=[&](int64_t a,int64_t b){return std::min(kPickupMaxValue,a+b);};
-    for(const auto& sp:in.spawns){
-        if(s.orbs.size()>=c.maxOrbs){
-            XpOrb* best=nullptr;
-            for(auto& o:s.orbs)if(o.owner==sp.owner&&!o.target&&(!best||groundDistSq(o.position,sp.position)<groundDistSq(best->position,sp.position)))best=&o;
-            if(best){best->value=add(best->value,sp.value);ev(PickupEventKind::Merged,best->id,0,sp.value);continue;}
-            ev(PickupEventKind::Evicted,s.orbs.front().id,0,s.orbs.front().value);s.orbs.erase(s.orbs.begin());
-        }
-        if(s.nextId==INT64_MAX)return std::nullopt;
-        s.orbs.push_back({s.nextId++,sp.owner,sp.value,sp.position,tick,tick+c.landing,0,{}});ev(PickupEventKind::Spawned,s.orbs.back().id,sp.owner,sp.value);
-    }
-    std::map<int64_t,int64_t> totals;std::vector<XpOrb> kept;
-    auto find=[&](int64_t player)->const XpCollector*{for(const auto& x:cols)if(x.player==player&&x.active)return &x;return nullptr;};
-    for(auto& o:s.orbs){
-        if(c.lifetime&&!o.target&&tick-o.spawnedAt>=c.lifetime){ev(PickupEventKind::Expired,o.id,0,o.value);continue;}
-        if(tick<o.readyAt){kept.push_back(o);continue;}
-        if(o.target&&!find(o.target)){ev(PickupEventKind::Released,o.id,o.target,o.value);o.target=0;o.speed={};}
-        if(!o.target){
-            const XpCollector* best=nullptr;Real bestD{};
-            for(const auto& x:cols){
-                if(!x.active||(o.owner&&o.owner!=x.player))continue;
-                auto rad=x.radius>Real{}?x.radius:c.collectRadius;auto d=groundDistSq(o.position,x.position);
-                bool in=d<=rad*rad||(x.magnet&&d<=c.magnetRadius*c.magnetRadius);
-                if(in&&(!best||d<bestD)){best=&x;bestD=d;}
-            }
-            if(!best){kept.push_back(o);continue;}
-            if(c.attractSpeed<=Real{}){ev(PickupEventKind::Collected,o.id,best->player,o.value);totals[best->player]=add(totals[best->player],o.value);continue;}
-            o.target=best->player;o.speed=c.attractSpeed;ev(PickupEventKind::Attracted,o.id,o.target,o.value);
-        }else o.speed=std::min(c.maxSpeed,o.speed+c.attractAccel);
-        const auto* x=find(o.target);moveTowards(o.position,x->position,o.speed);
-        if(groundDistSq(o.position,x->position)<=c.grabRadius*c.grabRadius){ev(PickupEventKind::Collected,o.id,o.target,o.value);totals[o.target]=add(totals[o.target],o.value);continue;}
-        kept.push_back(o);
-    }
-    s.orbs=std::move(kept);s.lastTick=tick;s.initialized=true;
-    for(auto [p,v]:totals)r.collected.push_back({p,v});
-    if(!valid(s))return std::nullopt;
-    state=std::move(s);return r;
+    if((state.initialized&&tick<=state.lastTick)||in.spawns.size()>kPickupMaxSpawns||in.collectors.size()>kPickupMaxCollectors)return std::nullopt;
+    std::vector<XpOrb> orbs;orbs.reserve(state.orbs.size()+in.spawns.size());orbs=state.orbs;orbs.resize(state.orbs.size()+in.spawns.size());
+    const auto told=fledge::stepOrbs<Real>(pickupDetail::numbers(c),pickupDetail::rules(c),{orbs.data(),state.orbs.size(),orbs.size(),in.spawns.data(),in.spawns.size(),in.collectors.data(),in.collectors.size()},state.nextId,tick);
+    if(told.empty())return std::nullopt;
+    orbs.resize(std::size_t(told[0]));state.orbs=std::move(orbs);state.nextId=told[1];state.lastTick=tick;state.initialized=true;
+    PickupReport r;std::size_t i=3;
+    for(auto n=told[2];n>0;--n,i+=2)r.collected.push_back({told[i],told[i+1]});
+    r.events.reserve((told.size()-i)/4);for(;i<told.size();i+=4)r.events.push_back({PickupEventKind(told[i]),told[i+1],told[i+2],told[i+3]});
+    return r;
 }
 }

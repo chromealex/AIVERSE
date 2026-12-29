@@ -745,7 +745,7 @@ GPU confirmation: the existing CPU BVH picker remains active.
 
 ### Renderer / texture compatibility
 
-The mask shader matches the ordinary ModelShaders alpha test only
+The mask shader matches the ordinary model shader's alpha test only
 when the conventional base-colour sampling path is representable.
 Custom ShaderGraph alpha, team blending, local AO/back-occlusion
 vertex-color overrides and missing base texture references still
@@ -1135,7 +1135,7 @@ vertex displacement remain unfinished.
 
 Metal selected GPU triangle IDs now evaluate the same **three float4
 matrix rows per skin palette entry** used in
-`engine/render/ModelShaders.h` (`SKINNED` and non-baked path).
+`engine/render/shaders/model_draw.fdg` (`SKINNED` and non-baked path).
 `sculptGpuRendererSkinRows` packs one model-space joint
 `nodeWorld[joint] * inverseBind[joint]` into 48B
 `SculptGpuSkinRows`. The GPU kernels for both opaque 16B and

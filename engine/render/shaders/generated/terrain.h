@@ -39,7 +39,7 @@ R"(struct Terrain {
 };
 
 )",
-R"(struct S7_Frame {
+R"(struct S8_Frame {
     mat4x4 view_projection;
     mat4x4 sun_projection;
     mat4x4 from_clip;
@@ -70,7 +70,7 @@ R"(struct Corner {
 };
 
 )",
-R"(struct S5_Tiles {
+R"(struct S6_Tiles {
     vec2 uv0_;
     vec2 uv1_;
     vec2 uv2_;
@@ -83,7 +83,7 @@ R"(struct S5_Tiles {
 R"(layout(std140) uniform U0 { Terrain u0; };
 
 )",
-R"(layout(std140) uniform U1 { S7_Frame u1; };
+R"(layout(std140) uniform U1 { S8_Frame u1; };
 
 )",
 R"(uniform highp sampler2D tex2;
@@ -136,7 +136,7 @@ R"(vec3 cell_cover(Terrain terrain_1, int value_1) {
 }
 
 )",
-R"(Corner corner_of(vec3 place_1, vec3 n_1, vec4 paint_1, vec2 coarse_1, Terrain terrain_1, S7_Frame frame_1, highp sampler2D cells_1, highp sampler2D changes_1) {
+R"(Corner corner_of(vec3 place_1, vec3 n_1, vec4 paint_1, vec2 coarse_1, Terrain terrain_1, S8_Frame frame_1, highp sampler2D cells_1, highp sampler2D changes_1) {
     vec3 p_1 = vec3(0.0);
     vec3 change_1 = vec3(0.0);
     float count_1 = 0.0;
@@ -248,7 +248,7 @@ R"(vec2 turned(vec2 p_1, int turn_1) {
 }
 
 )",
-R"(vec4 colour(highp sampler2D picture_1, S5_Tiles t_1, vec2 dx_1, vec2 dy_1) {
+R"(vec4 colour(highp sampler2D picture_1, S6_Tiles t_1, vec2 dx_1, vec2 dy_1) {
     vec2 _e10 = turned(dx_1, t_1.turn.x);
     vec2 _e13 = turned(dy_1, t_1.turn.x);
     vec4 _e14 = textureGrad(picture_1, vec2(t_1.uv0_), _e10, _e13);
@@ -290,7 +290,7 @@ R"(void main() {
     vec4 paint_1 = _p2vs_location2;
     vec2 coarse_1 = _p2vs_location3;
     Terrain _e5 = u0;
-    S7_Frame _e7 = u1;
+    S8_Frame _e7 = u1;
     Corner _e10 = corner_of(place_1, n_1, paint_1, coarse_1, _e5, _e7, tex2, tex3);
     gl_Position = _e10.position;
     _vs2fs_location0 = _e10.n;
@@ -311,7 +311,7 @@ R"(struct Ground {
 };
 
 )",
-R"(struct S9_SunPlace {
+R"(struct S10_SunPlace {
     vec2 uv;
     float depth;
     bool outside;
@@ -328,7 +328,7 @@ R"(struct Baked {
 
 )",
 R"(#if !defined(NEMI_NO_LIGHT_GRID)
-struct S4_Shadow {
+struct S5_Shadow {
     int offset;
     int side;
     ivec2 texel;
@@ -340,7 +340,7 @@ struct S4_Shadow {
 };
 
 )",
-R"(struct S4_GridLamp {
+R"(struct S5_GridLamp {
     vec3 light;
     vec3 way;
     float facing;
@@ -349,14 +349,14 @@ R"(struct S4_GridLamp {
 
 )",
 R"(#endif
-struct S4_Lit {
+struct S5_Lit {
     vec3 diffuse;
     vec3 shine;
     float open;
 };
 
 )",
-R"(struct S4_Near {
+R"(struct S5_Near {
     vec3 way;
     float fade;
     float distance_;
@@ -460,7 +460,7 @@ R"(vec3 third_row(mat4x4 m_1) {
 }
 
 )",
-R"(vec2 plane_slope(S7_Frame frame_1, vec3 n_1) {
+R"(vec2 plane_slope(S8_Frame frame_1, vec3 n_1) {
     vec3 _e3 = first_row(frame_1.sun_projection);
     vec3 ax_1 = (0.5 * _e3);
     mat4x4 m_1 = frame_1.sun_projection;
@@ -476,19 +476,19 @@ R"(vec2 plane_slope(S7_Frame frame_1, vec3 n_1) {
 }
 
 )",
-R"(float depth_in_metre(S7_Frame frame_1) {
+R"(float depth_in_metre(S8_Frame frame_1) {
     vec3 _e2 = third_row(frame_1.sun_projection);
     return (length(_e2) * frame_1.shadow.y);
 }
 
 )",
-R"(float uv_in_metre(S7_Frame frame_1) {
+R"(float uv_in_metre(S8_Frame frame_1) {
     vec3 _e2 = first_row(frame_1.sun_projection);
     return (0.5 * length(_e2));
 }
 
 )",
-R"(S9_SunPlace sun_place(S7_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) {
+R"(S10_SunPlace sun_place(S8_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) {
     float off_1 = 0.0;
     vec2 slope_1 = vec2(0.0);
     float back_1 = (1.0 - clamp(dot(n_1, normalize(frame_1.sun.xyz)), 0.0, 1.0));
@@ -510,7 +510,7 @@ R"(S9_SunPlace sun_place(S7_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) 
     vec2 uv_1 = ((p_1.xy * 0.5) + vec2(0.5));
     vec3 p_2 = vec3(uv_1.x, ((shadow_1.x > 0.5) ? (1.0 - uv_1.y) : uv_1.y), ((p_1.z * shadow_1.y) + shadow_1.z));
     bool outside_1 = (((((p_2.x <= 0.0) || (p_2.x >= 1.0)) || (p_2.y <= 0.0)) || (p_2.y >= 1.0)) || (p_2.z >= 1.0));
-    S9_SunPlace simple_1 = S9_SunPlace(p_2.xy, p_2.z, outside_1, vec2(0.0), 1.0);
+    S10_SunPlace simple_1 = S10_SunPlace(p_2.xy, p_2.z, outside_1, vec2(0.0), 1.0);
 #if defined(NEMI_MOBILE_SINGLE_COMPARE)
     {
         return simple_1;
@@ -546,7 +546,7 @@ R"(S9_SunPlace sun_place(S7_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) 
         slope_1 = (_e159 * (steepest_1 / steep_1));
     }
     vec2 _e164 = slope_1;
-    return S9_SunPlace(p_2.xy, p_2.z, outside_1, _e164, max(length(dx_1), length(dy_1)));
+    return S10_SunPlace(p_2.xy, p_2.z, outside_1, _e164, max(length(dx_1), length(dy_1)));
 }
 
 )",
@@ -630,7 +630,7 @@ R"(float plane_compare(highp sampler2DShadow sun_map_1, vec2 uv_1, float depth_1
 }
 
 )",
-R"(float sun_light(S7_Frame frame_1, highp sampler2DShadow sun_map_1, S9_SunPlace at_1, vec2 pixel_1, float soft_1, bool flat_1) {
+R"(float sun_light(S8_Frame frame_1, highp sampler2DShadow sun_map_1, S10_SunPlace at_1, vec2 pixel_1, float soft_1, bool flat_1) {
     float r_1 = 0.0;
     float few_1 = 0.0;
     int i_1 = 0;
@@ -911,7 +911,7 @@ R"(float plane_compare(highp sampler2D sun_map_1, vec2 uv_1, float depth_1, vec2
 }
 
 )",
-R"(float sun_light(S7_Frame frame_1, highp sampler2D sun_map_1, S9_SunPlace at_1, vec2 pixel_1, float soft_1, bool flat_1) {
+R"(float sun_light(S8_Frame frame_1, highp sampler2D sun_map_1, S10_SunPlace at_1, vec2 pixel_1, float soft_1, bool flat_1) {
     float r_1 = 0.0;
     float few_1 = 0.0;
     int i_1 = 0;
@@ -1121,7 +1121,7 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2D sun_map_1, S9_SunPlace at_1
 
 )",
 R"(#endif
-float height(S7_Frame frame_1, highp sampler2D heights_1, vec2 place_1) {
+float height(S8_Frame frame_1, highp sampler2D heights_1, vec2 place_1) {
     vec2 uv_1 = ((place_1 - frame_1.field.xy) * frame_1.field.zw);
     if (((((uv_1.x < 0.0) || (uv_1.y < 0.0)) || (uv_1.x > 1.0)) || (uv_1.y > 1.0))) {
         return (frame_1.field_height.x - 10000.0);
@@ -1131,7 +1131,7 @@ float height(S7_Frame frame_1, highp sampler2D heights_1, vec2 place_1) {
 }
 
 )",
-R"(float hill_shadow(S7_Frame frame_1, highp sampler2D heights_1, vec3 place_1) {
+R"(float hill_shadow(S8_Frame frame_1, highp sampler2D heights_1, vec3 place_1) {
     float d_1 = 0.6;
     float dark_1 = 0.0;
     int i_1 = 0;
@@ -1405,14 +1405,14 @@ ivec3 cube_texel(int resolution_1, int side_1, ivec2 texel_1) {
 
 )",
 R"(#if !defined(NEMI_NO_LIGHT_GRID)
-int cube_place(S4_Shadow s_1, ivec3 at_1) {
+int cube_place(S5_Shadow s_1, ivec3 at_1) {
     return ((((s_1.offset + 1) + ((at_1.x * s_1.resolution) * s_1.resolution)) + (at_1.z * s_1.resolution)) + at_1.y);
 }
 #endif
 
 )",
 R"(#if !defined(NEMI_NO_LIGHT_GRID)
-float cube_lit(highp sampler2D light_map_1, int width_1, S4_Shadow s_1, ivec2 by_1) {
+float cube_lit(highp sampler2D light_map_1, int width_1, S5_Shadow s_1, ivec2 by_1) {
     float depth_1 = 0.0;
     ivec3 _e8 = cube_texel(s_1.resolution, s_1.side, (s_1.texel + by_1));
     int _e9 = cube_place(s_1, _e8);
@@ -1433,7 +1433,7 @@ float cube_lit(highp sampler2D light_map_1, int width_1, S4_Shadow s_1, ivec2 by
 
 )",
 R"(#if !defined(NEMI_NO_LIGHT_GRID)
-float cube_smooth(highp sampler2D light_map_1, int width_1, S4_Shadow s_1, ivec2 by_1, vec2 f_1) {
+float cube_smooth(highp sampler2D light_map_1, int width_1, S5_Shadow s_1, ivec2 by_1, vec2 f_1) {
     float _e5 = cube_lit(light_map_1, width_1, s_1, by_1);
     float _e10 = cube_lit(light_map_1, width_1, s_1, (by_1 + ivec2(1, 0)));
     float _e17 = cube_lit(light_map_1, width_1, s_1, (by_1 + ivec2(0, 1)));
@@ -1486,7 +1486,7 @@ float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 f
     vec2 t_1 = ((((_e43.yz * 0.5) + vec2(0.5)) * float(resolution_1)) - vec2(0.5));
     vec2 f_1 = (t_1 - floor(t_1));
     ivec2 base_1 = ivec2(ivec2(floor(t_1)));
-    S4_Shadow s_1 = S4_Shadow(offset_1, int(_e43.x), base_1, resolution_1, way_1, n_1, distance_1, (abs(_e10.y) + ((texel_1 * 0.5) * (1.0 - facing_1))));
+    S5_Shadow s_1 = S5_Shadow(offset_1, int(_e43.x), base_1, resolution_1, way_1, n_1, distance_1, (abs(_e10.y) + ((texel_1 * 0.5) * (1.0 - facing_1))));
     int _e71 = taps_1;
     if ((_e71 <= 1)) {
         float _e76 = cube_smooth(light_map_1, width_1, s_1, ivec2(0), f_1);
@@ -1939,7 +1939,7 @@ vec3 under_fog(Terrain terrain_1, vec2 place_1, vec2 pixel_1, vec3 c_1, highp sa
 }
 
 )",
-R"(S4_Near near_lamp_buf0_(int i_1, vec3 place_1) {
+R"(S5_Near near_lamp_buf0_(int i_1, vec3 place_1) {
     float fade_1 = 0.0;
     vec4 _e6 = u2[(5 + i_1)];
     vec3 to_1 = (_e6.xyz - place_1);
@@ -1956,7 +1956,7 @@ R"(S4_Near near_lamp_buf0_(int i_1, vec3 place_1) {
         fade_1 = ((_e50 * cone_1) * cone_1);
     }
     float _e53 = fade_1;
-    return S4_Near(way_1, _e53, sqrt(square_1));
+    return S5_Near(way_1, _e53, sqrt(square_1));
 }
 
 )",
@@ -1970,9 +1970,9 @@ R"(vec2 map_uv_buf1_(vec2 place_1) {
 
 )",
 R"(#if defined(NEMI_NO_LIGHT_GRID)
-S4_Lit grid_light_buf4_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+S5_Lit grid_light_buf4_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
     {
-        return S4_Lit(vec3(0.0), vec3(0.0), 1.0);
+        return S5_Lit(vec3(0.0), vec3(0.0), 1.0);
     }
 }
 
@@ -1989,7 +1989,7 @@ R"(vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
     int i_1 = 0;
     bool _e6 = has_grid_buf5_();
     if (_e6) {
-        S4_Lit _e9 = grid_light_buf4_(place_1, n_1, eye_1, 0.5, 1.0);
+        S5_Lit _e9 = grid_light_buf4_(place_1, n_1, eye_1, 0.5, 1.0);
         return (_e9.diffuse + (_e9.shine * shine_1));
     }
     float _e20 = u2[0].w;
@@ -2023,7 +2023,7 @@ R"(vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
         }
         {
             int _e109 = i_1;
-            S4_Near _e110 = near_lamp_buf0_(_e109, place_1);
+            S5_Near _e110 = near_lamp_buf0_(_e109, place_1);
             float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
             vec3 _e119 = c_1;
             int _e121 = i_1;
@@ -2038,21 +2038,21 @@ R"(vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
 )",
 R"(#endif
 #if !defined(NEMI_NO_LIGHT_GRID)
-S4_GridLamp grid_lamp_buf2_(highp sampler2D light_map_1, int width_1, int at_1, vec3 place_1, vec3 n_1, bool inside_1, int taps_1) {
-    S4_GridLamp lamp_1 = S4_GridLamp(vec3(0.0), vec3(0.0), 0.0, 0.0);
+S5_GridLamp grid_lamp_buf2_(highp sampler2D light_map_1, int width_1, int at_1, vec3 place_1, vec3 n_1, bool inside_1, int taps_1) {
+    S5_GridLamp lamp_1 = S5_GridLamp(vec3(0.0), vec3(0.0), 0.0, 0.0);
     float emits_1 = 1.0;
-    lamp_1 = S4_GridLamp(vec3(0.0), n_1, 0.0, 1.0);
+    lamp_1 = S5_GridLamp(vec3(0.0), n_1, 0.0, 1.0);
     vec4 _e13 = number(light_map_1, width_1, at_1);
     vec3 delta_1 = (_e13.xyz - place_1);
     float square_1 = dot(delta_1, delta_1);
     if ((square_1 >= (_e13.w * _e13.w))) {
-        S4_GridLamp _e21 = lamp_1;
+        S5_GridLamp _e21 = lamp_1;
         return _e21;
     }
     vec3 way_1 = (delta_1 * (1.0 / sqrt(max(square_1, 1e-6))));
     float facing_1 = dot(n_1, way_1);
     if ((!(inside_1) && (facing_1 <= 0.0))) {
-        S4_GridLamp _e33 = lamp_1;
+        S5_GridLamp _e33 = lamp_1;
         return _e33;
     }
     float fade_1 = (1.0 - (square_1 / (_e13.w * _e13.w)));
@@ -2067,7 +2067,7 @@ S4_GridLamp grid_lamp_buf2_(highp sampler2D light_map_1, int width_1, int at_1, 
     }
     float _e64 = emits_1;
     if ((_e64 <= 0.0)) {
-        S4_GridLamp _e67 = lamp_1;
+        S5_GridLamp _e67 = lamp_1;
         return _e67;
     }
     float _e79 = cube_shadow(light_map_1, width_1, int(_e42.w), -(delta_1), ((facing_1 < 0.0) ? -(n_1) : n_1), (inside_1 ? max(abs(facing_1), 0.05) : facing_1), taps_1);
@@ -2076,7 +2076,7 @@ S4_GridLamp grid_lamp_buf2_(highp sampler2D light_map_1, int width_1, int at_1, 
     lamp_1.light = ((((_e42.xyz * _e84.xyz) * ((fade_1 * fade_1) / (1.0 + square_1))) * _e79) * _e93);
     lamp_1.way = way_1;
     lamp_1.facing = facing_1;
-    S4_GridLamp _e97 = lamp_1;
+    S5_GridLamp _e97 = lamp_1;
     return _e97;
 }
 
@@ -2355,18 +2355,18 @@ R"(vec4 bounced_buf3_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1) {
 }
 
 )",
-R"(S4_Lit grid_light_buf4_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
-    S4_Lit lit_1 = S4_Lit(vec3(0.0), vec3(0.0), 0.0);
+R"(S5_Lit grid_light_buf4_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+    S5_Lit lit_1 = S5_Lit(vec3(0.0), vec3(0.0), 0.0);
     int i_1 = 0;
     vec4 _e7 = bounced_buf3_(light_map_1, place_1, n_1);
-    lit_1 = S4_Lit((_e7.xyz * bounce_1), vec3(0.0), _e7.w);
+    lit_1 = S5_Lit((_e7.xyz * bounce_1), vec3(0.0), _e7.w);
     vec4 _e17 = u2[21];
     float _e23 = u2[21].w;
     vec3 cell_1 = floor(((place_1 - _e17.xyz) * _e23));
     vec4 _e28 = u2[22];
     bool _e30 = inside_grid(cell_1, _e28.xyz);
     if (!(_e30)) {
-        S4_Lit _e32 = lit_1;
+        S5_Lit _e32 = lit_1;
         return _e32;
     }
     float _e36 = u2[22].w;
@@ -2390,7 +2390,7 @@ R"(S4_Lit grid_light_buf4_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
         }
         {
             int _e60 = i_1;
-            S4_GridLamp _e66 = grid_lamp_buf2_(light_map_1, width_1, (int(_e43.x) + (_e60 * 2)), place_1, n_1, false, 6);
+            S5_GridLamp _e66 = grid_lamp_buf2_(light_map_1, width_1, (int(_e43.x) + (_e60 * 2)), place_1, n_1, false, 6);
             if ((_e66.facing <= 0.0)) {
                 continue;
             }
@@ -2402,7 +2402,7 @@ R"(S4_Lit grid_light_buf4_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
             lit_1.shine = (_e88 + ((_e66.light * (((_e66.facing * pow(max(dot(n_1, half_1), 0.0), power_1)) * (power_1 + 8.0)) * 0.04)) * _e66.shines));
         }
     }
-    S4_Lit _e108 = lit_1;
+    S5_Lit _e108 = lit_1;
     return _e108;
 }
 
@@ -2423,7 +2423,7 @@ R"(vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
     int i_1 = 0;
     bool _e6 = has_grid_buf5_();
     if (_e6) {
-        S4_Lit _e9 = grid_light_buf4_(light_map_1, place_1, n_1, eye_1, 0.5, 1.0);
+        S5_Lit _e9 = grid_light_buf4_(light_map_1, place_1, n_1, eye_1, 0.5, 1.0);
         return (_e9.diffuse + (_e9.shine * shine_1));
     }
     float _e20 = u2[0].w;
@@ -2457,7 +2457,7 @@ R"(vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
         }
         {
             int _e109 = i_1;
-            S4_Near _e110 = near_lamp_buf0_(_e109, place_1);
+            S5_Near _e110 = near_lamp_buf0_(_e109, place_1);
             float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
             vec3 _e119 = c_1;
             int _e121 = i_1;
@@ -2483,7 +2483,7 @@ float cloud_shade_buf7_(vec3 place_1) {
 }
 
 )",
-R"(vec4 shaded_buf8_(Ground g_1, Corner corner_1, Terrain terrain_1, S7_Frame frame_1, highp sampler2D light_map_1, float shadow_1, highp sampler2D seen_1, highp sampler2D heights_1, highp sampler2D page_1, highp sampler2D shade_1, Baked baked_1) {
+R"(vec4 shaded_buf8_(Ground g_1, Corner corner_1, Terrain terrain_1, S8_Frame frame_1, highp sampler2D light_map_1, float shadow_1, highp sampler2D seen_1, highp sampler2D heights_1, highp sampler2D page_1, highp sampler2D shade_1, Baked baked_1) {
     float lit_1 = 0.0;
     vec3 around_1 = vec3(0.0);
     vec3 c_1 = vec3(0.0);
@@ -2548,9 +2548,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -2743,7 +2743,7 @@ R"(vec3 boxes_light_buf1_(highp sampler2D probes_1, vec3 place_1, vec3 n_1) {
 }
 
 )",
-R"(S4_Near near_lamp_buf2_(int i_1, vec3 place_1) {
+R"(S5_Near near_lamp_buf2_(int i_1, vec3 place_1) {
     float fade_1 = 0.0;
     vec4 _e6 = u2[(5 + i_1)];
     vec3 to_1 = (_e6.xyz - place_1);
@@ -2760,7 +2760,7 @@ R"(S4_Near near_lamp_buf2_(int i_1, vec3 place_1) {
         fade_1 = ((_e50 * cone_1) * cone_1);
     }
     float _e53 = fade_1;
-    return S4_Near(way_1, _e53, sqrt(square_1));
+    return S5_Near(way_1, _e53, sqrt(square_1));
 }
 
 )",
@@ -2774,9 +2774,9 @@ R"(vec2 map_uv_buf3_(vec2 place_1) {
 
 )",
 R"(#if defined(NEMI_NO_LIGHT_GRID)
-S4_Lit grid_light_buf6_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+S5_Lit grid_light_buf6_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
     {
-        return S4_Lit(vec3(0.0), vec3(0.0), 1.0);
+        return S5_Lit(vec3(0.0), vec3(0.0), 1.0);
     }
 }
 
@@ -2793,7 +2793,7 @@ R"(vec3 simple_light_buf8_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
     int i_1 = 0;
     bool _e6 = has_grid_buf7_();
     if (_e6) {
-        S4_Lit _e9 = grid_light_buf6_(place_1, n_1, eye_1, 0.5, 1.0);
+        S5_Lit _e9 = grid_light_buf6_(place_1, n_1, eye_1, 0.5, 1.0);
         return (_e9.diffuse + (_e9.shine * shine_1));
     }
     float _e20 = u2[0].w;
@@ -2827,7 +2827,7 @@ R"(vec3 simple_light_buf8_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
         }
         {
             int _e109 = i_1;
-            S4_Near _e110 = near_lamp_buf2_(_e109, place_1);
+            S5_Near _e110 = near_lamp_buf2_(_e109, place_1);
             float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
             vec3 _e119 = c_1;
             int _e121 = i_1;
@@ -2842,21 +2842,21 @@ R"(vec3 simple_light_buf8_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
 )",
 R"(#endif
 #if !defined(NEMI_NO_LIGHT_GRID)
-S4_GridLamp grid_lamp_buf4_(highp sampler2D light_map_1, int width_1, int at_1, vec3 place_1, vec3 n_1, bool inside_1, int taps_1) {
-    S4_GridLamp lamp_1 = S4_GridLamp(vec3(0.0), vec3(0.0), 0.0, 0.0);
+S5_GridLamp grid_lamp_buf4_(highp sampler2D light_map_1, int width_1, int at_1, vec3 place_1, vec3 n_1, bool inside_1, int taps_1) {
+    S5_GridLamp lamp_1 = S5_GridLamp(vec3(0.0), vec3(0.0), 0.0, 0.0);
     float emits_1 = 1.0;
-    lamp_1 = S4_GridLamp(vec3(0.0), n_1, 0.0, 1.0);
+    lamp_1 = S5_GridLamp(vec3(0.0), n_1, 0.0, 1.0);
     vec4 _e13 = number(light_map_1, width_1, at_1);
     vec3 delta_1 = (_e13.xyz - place_1);
     float square_1 = dot(delta_1, delta_1);
     if ((square_1 >= (_e13.w * _e13.w))) {
-        S4_GridLamp _e21 = lamp_1;
+        S5_GridLamp _e21 = lamp_1;
         return _e21;
     }
     vec3 way_1 = (delta_1 * (1.0 / sqrt(max(square_1, 1e-6))));
     float facing_1 = dot(n_1, way_1);
     if ((!(inside_1) && (facing_1 <= 0.0))) {
-        S4_GridLamp _e33 = lamp_1;
+        S5_GridLamp _e33 = lamp_1;
         return _e33;
     }
     float fade_1 = (1.0 - (square_1 / (_e13.w * _e13.w)));
@@ -2871,7 +2871,7 @@ S4_GridLamp grid_lamp_buf4_(highp sampler2D light_map_1, int width_1, int at_1, 
     }
     float _e64 = emits_1;
     if ((_e64 <= 0.0)) {
-        S4_GridLamp _e67 = lamp_1;
+        S5_GridLamp _e67 = lamp_1;
         return _e67;
     }
     float _e79 = cube_shadow(light_map_1, width_1, int(_e42.w), -(delta_1), ((facing_1 < 0.0) ? -(n_1) : n_1), (inside_1 ? max(abs(facing_1), 0.05) : facing_1), taps_1);
@@ -2880,7 +2880,7 @@ S4_GridLamp grid_lamp_buf4_(highp sampler2D light_map_1, int width_1, int at_1, 
     lamp_1.light = ((((_e42.xyz * _e84.xyz) * ((fade_1 * fade_1) / (1.0 + square_1))) * _e79) * _e93);
     lamp_1.way = way_1;
     lamp_1.facing = facing_1;
-    S4_GridLamp _e97 = lamp_1;
+    S5_GridLamp _e97 = lamp_1;
     return _e97;
 }
 
@@ -3159,18 +3159,18 @@ R"(vec4 bounced_buf5_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1) {
 }
 
 )",
-R"(S4_Lit grid_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
-    S4_Lit lit_1 = S4_Lit(vec3(0.0), vec3(0.0), 0.0);
+R"(S5_Lit grid_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+    S5_Lit lit_1 = S5_Lit(vec3(0.0), vec3(0.0), 0.0);
     int i_1 = 0;
     vec4 _e7 = bounced_buf5_(light_map_1, place_1, n_1);
-    lit_1 = S4_Lit((_e7.xyz * bounce_1), vec3(0.0), _e7.w);
+    lit_1 = S5_Lit((_e7.xyz * bounce_1), vec3(0.0), _e7.w);
     vec4 _e17 = u2[21];
     float _e23 = u2[21].w;
     vec3 cell_1 = floor(((place_1 - _e17.xyz) * _e23));
     vec4 _e28 = u2[22];
     bool _e30 = inside_grid(cell_1, _e28.xyz);
     if (!(_e30)) {
-        S4_Lit _e32 = lit_1;
+        S5_Lit _e32 = lit_1;
         return _e32;
     }
     float _e36 = u2[22].w;
@@ -3194,7 +3194,7 @@ R"(S4_Lit grid_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
         }
         {
             int _e60 = i_1;
-            S4_GridLamp _e66 = grid_lamp_buf4_(light_map_1, width_1, (int(_e43.x) + (_e60 * 2)), place_1, n_1, false, 6);
+            S5_GridLamp _e66 = grid_lamp_buf4_(light_map_1, width_1, (int(_e43.x) + (_e60 * 2)), place_1, n_1, false, 6);
             if ((_e66.facing <= 0.0)) {
                 continue;
             }
@@ -3206,7 +3206,7 @@ R"(S4_Lit grid_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
             lit_1.shine = (_e88 + ((_e66.light * (((_e66.facing * pow(max(dot(n_1, half_1), 0.0), power_1)) * (power_1 + 8.0)) * 0.04)) * _e66.shines));
         }
     }
-    S4_Lit _e108 = lit_1;
+    S5_Lit _e108 = lit_1;
     return _e108;
 }
 
@@ -3227,7 +3227,7 @@ R"(vec3 simple_light_buf8_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
     int i_1 = 0;
     bool _e6 = has_grid_buf7_();
     if (_e6) {
-        S4_Lit _e9 = grid_light_buf6_(light_map_1, place_1, n_1, eye_1, 0.5, 1.0);
+        S5_Lit _e9 = grid_light_buf6_(light_map_1, place_1, n_1, eye_1, 0.5, 1.0);
         return (_e9.diffuse + (_e9.shine * shine_1));
     }
     float _e20 = u2[0].w;
@@ -3261,7 +3261,7 @@ R"(vec3 simple_light_buf8_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
         }
         {
             int _e109 = i_1;
-            S4_Near _e110 = near_lamp_buf2_(_e109, place_1);
+            S5_Near _e110 = near_lamp_buf2_(_e109, place_1);
             float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
             vec3 _e119 = c_1;
             int _e121 = i_1;
@@ -3287,7 +3287,7 @@ float cloud_shade_buf9_(vec3 place_1) {
 }
 
 )",
-R"(vec4 shaded_buf10_(Ground g_1, Corner corner_1, Terrain terrain_1, S7_Frame frame_1, highp sampler2D light_map_1, float shadow_1, highp sampler2D seen_1, Baked baked_1, highp sampler2D probes_1) {
+R"(vec4 shaded_buf10_(Ground g_1, Corner corner_1, Terrain terrain_1, S8_Frame frame_1, highp sampler2D light_map_1, float shadow_1, highp sampler2D seen_1, Baked baked_1, highp sampler2D probes_1) {
     float lit_1 = 0.0;
     vec3 around_1 = vec3(0.0);
     vec3 c_1 = vec3(0.0);
@@ -3346,9 +3346,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -3361,7 +3361,7 @@ R"(void main() {
 }
 
 )",
-R"(struct S5_Site {
+R"(struct S6_Site {
     vec2 uv;
     int turn;
 };
@@ -3407,16 +3407,16 @@ R"(uint hash(ivec2 site_1, uint seed_1) {
 }
 
 )",
-R"(S5_Site site_uv(ivec2 origin_1, ivec2 site_1, vec2 uv_1, uint seed_1) {
+R"(S6_Site site_uv(ivec2 origin_1, ivec2 site_1, vec2 uv_1, uint seed_1) {
     uint _e5 = hash((origin_1 + site_1), seed_1);
     int turn_1 = int((_e5 >> 30u));
     vec2 middle_1 = vec2(((float(site_1.x) + (0.5 * float(site_1.y))) / 1.75), (0.5 * float(site_1.y)));
     vec2 _e24 = turned((uv_1 - middle_1), turn_1);
-    return S5_Site((_e24 + (vec2(float((_e5 & 32767u)), float(((_e5 >> 15u) & 32767u))) / vec2(32768.0))), turn_1);
+    return S6_Site((_e24 + (vec2(float((_e5 & 32767u)), float(((_e5 >> 15u) & 32767u))) / vec2(32768.0))), turn_1);
 }
 
 )",
-R"(S5_Tiles tiles(ivec2 origin_1, vec2 uv_1, float footprint_1, uint seed_1) {
+R"(S6_Tiles tiles(ivec2 origin_1, vec2 uv_1, float footprint_1, uint seed_1) {
     vec2 grid_1 = vec2(((1.75 * uv_1.x) - uv_1.y), (2.0 * uv_1.y));
     vec2 cell_1 = floor(grid_1);
     vec2 part_1 = (grid_1 - cell_1);
@@ -3428,17 +3428,17 @@ R"(S5_Tiles tiles(ivec2 origin_1, vec2 uv_1, float footprint_1, uint seed_1) {
     vec3 square_1 = (near_1 * near_1);
     vec3 weight_1 = (square_1 / vec3(max(((square_1.x + square_1.y) + square_1.z), 1e-6)));
     float gain_1 = (1.0 / sqrt(max(dot(weight_1, weight_1), 0.33333334)));
-    S5_Site _e61 = site_uv(origin_1, corner_1, uv_1, seed_1);
-    S5_Site _e65 = site_uv(origin_1, (corner_1 + ivec2(one_1, 0)), uv_1, seed_1);
-    S5_Site _e69 = site_uv(origin_1, (corner_1 + ivec2(0, one_1)), uv_1, seed_1);
-    return S5_Tiles(_e61.uv, _e65.uv, _e69.uv, ivec3(_e61.turn, _e65.turn, _e69.turn), weight_1, mix(gain_1, 1.0, smoothstep(0.03125, 0.125, footprint_1)));
+    S6_Site _e61 = site_uv(origin_1, corner_1, uv_1, seed_1);
+    S6_Site _e65 = site_uv(origin_1, (corner_1 + ivec2(one_1, 0)), uv_1, seed_1);
+    S6_Site _e69 = site_uv(origin_1, (corner_1 + ivec2(0, one_1)), uv_1, seed_1);
+    return S6_Tiles(_e61.uv, _e65.uv, _e69.uv, ivec3(_e61.turn, _e65.turn, _e69.turn), weight_1, mix(gain_1, 1.0, smoothstep(0.03125, 0.125, footprint_1)));
 }
 
 )",
 R"(vec4 layer_colour(Terrain terrain_1, highp sampler2D picture_1, int layer_1, vec2 uv_1, vec2 dx_1, vec2 dy_1) {
     bool _e7 = is_loose(terrain_1, layer_1);
     if (_e7) {
-        S5_Tiles _e14 = tiles(ivec2(0), uv_1, max(length(dx_1), length(dy_1)), uint(layer_1));
+        S6_Tiles _e14 = tiles(ivec2(0), uv_1, max(length(dx_1), length(dy_1)), uint(layer_1));
         vec4 _e15 = colour(picture_1, _e14, dx_1, dy_1);
         return _e15;
     }
@@ -3616,9 +3616,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex13);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -3679,7 +3679,7 @@ R"(vec4 layer_relief(Terrain terrain_1, highp sampler2D picture_1, int layer_1, 
         vec4 _e9 = relief(terrain_1, picture_1, layer_1, uv_1, dx_1, dy_1);
         return _e9;
     }
-    S5_Tiles _e16 = tiles(ivec2(0), uv_1, max(length(dx_1), length(dy_1)), uint(layer_1));
+    S6_Tiles _e16 = tiles(ivec2(0), uv_1, max(length(dx_1), length(dy_1)), uint(layer_1));
     vec4 _e22 = turned_relief(terrain_1, picture_1, layer_1, _e16.uv0_, dx_1, dy_1, _e16.turn.x);
     vec4 _e29 = turned_relief(terrain_1, picture_1, layer_1, _e16.uv1_, dx_1, dy_1, _e16.turn.y);
     vec4 _e37 = turned_relief(terrain_1, picture_1, layer_1, _e16.uv2_, dx_1, dy_1, _e16.turn.z);
@@ -3925,9 +3925,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex9, tex10, tex11, tex12, tex13, tex14);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -4178,9 +4178,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex9, tex13, tex14);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -4271,9 +4271,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex13, tex16);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -4477,9 +4477,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex13, tex16, tex17);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -4777,9 +4777,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex9, tex10, tex11, tex12, tex13, tex14, tex16, tex17);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -4796,9 +4796,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex13, tex14);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -4815,9 +4815,9 @@ R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex13, tex14, tex4);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -4900,7 +4900,7 @@ NEMI_COMPUTE_GLSL(R"(vec2 before_surface(highp sampler2D sun_map_1, vec2 uv_1, f
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float height(S7_Frame frame_1, highp sampler2D heights_1, vec2 place_1) {
+NEMI_COMPUTE_GLSL(R"(float height(S8_Frame frame_1, highp sampler2D heights_1, vec2 place_1) {
     vec2 uv_1 = ((place_1 - frame_1.field.xy) * frame_1.field.zw);
     if (((((uv_1.x < 0.0) || (uv_1.y < 0.0)) || (uv_1.x > 1.0)) || (uv_1.y > 1.0))) {
         return (frame_1.field_height.x - 10000.0);
@@ -4910,7 +4910,7 @@ NEMI_COMPUTE_GLSL(R"(float height(S7_Frame frame_1, highp sampler2D heights_1, v
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 shaded_buf10_(Ground g_1, Corner corner_1, Terrain terrain_1, S7_Frame frame_1, highp sampler2D light_map_1, float shadow_1, highp sampler2D seen_1, highp sampler2D heights_1, highp sampler2D page_1, highp sampler2D shade_1, Baked baked_1, highp sampler2D probes_1) {
+NEMI_COMPUTE_GLSL(R"(vec4 shaded_buf10_(Ground g_1, Corner corner_1, Terrain terrain_1, S8_Frame frame_1, highp sampler2D light_map_1, float shadow_1, highp sampler2D seen_1, highp sampler2D heights_1, highp sampler2D page_1, highp sampler2D shade_1, Baked baked_1, highp sampler2D probes_1) {
     float lit_1 = 0.0;
     vec3 around_1 = vec3(0.0);
     vec3 c_1 = vec3(0.0);
@@ -4980,9 +4980,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -4999,9 +4999,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex13);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -5018,9 +5018,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex9, tex10, tex11, tex12, tex13, tex14);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -5037,9 +5037,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex13, tex16);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -5056,9 +5056,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex13, tex16, tex17);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -5075,9 +5075,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S7_Frame frame_1 = u1;
+    S8_Frame frame_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex9, tex10, tex11, tex12, tex13, tex14, tex16, tex17);
-    S9_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
+    S10_SunPlace _e27 = sun_place(frame_1, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, frame_1.sun.xyz) > 0.0)) {
         float _e42 = sun_light(frame_1, tex0, _e27, corner_1.position.xy, 0.0, false);
         lit_1 = _e42;
@@ -5090,7 +5090,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(struct S8_Pages {
+NEMI_COMPUTE_GLSL(R"(struct S9_Pages {
     vec4 right;
     vec4 up;
     vec4 sun;
@@ -5102,8 +5102,8 @@ NEMI_COMPUTE_GLSL(R"(struct S8_Pages {
 };
 
 )"),
-NEMI_COMPUTE_GLSL(R"(struct S8_PagedFrame {
-    S7_Frame frame;
+NEMI_COMPUTE_GLSL(R"(struct S9_PagedFrame {
+    S8_Frame frame;
     mat4x4 probes0_;
     mat4x4 probes1_;
     mat4x4 probes2_;
@@ -5111,11 +5111,11 @@ NEMI_COMPUTE_GLSL(R"(struct S8_PagedFrame {
     mat4x4 probes4_;
     mat4x4 probes5_;
     vec4 probes6_;
-    S8_Pages pages;
+    S9_Pages pages;
 };
 
 )"),
-NEMI_COMPUTE_GLSL(R"(layout(std140) uniform U1 { S8_PagedFrame u1; };
+NEMI_COMPUTE_GLSL(R"(layout(std140) uniform U1 { S9_PagedFrame u1; };
 
 )"),
 NEMI_COMPUTE_GLSL(R"(void main() {
@@ -5124,7 +5124,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     vec4 paint_1 = _p2vs_location2;
     vec2 coarse_1 = _p2vs_location3;
     Terrain _e5 = u0;
-    S7_Frame _e8 = u1.frame;
+    S8_Frame _e8 = u1.frame;
     Corner _e11 = corner_of(place_1, n_1, paint_1, coarse_1, _e5, _e8, tex2, tex3);
     gl_Position = _e11.position;
     _vs2fs_location0 = _e11.n;
@@ -5177,7 +5177,7 @@ NEMI_COMPUTE_GLSL(R"(bool are_finite(vec4 v_1) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec3 as_light(S8_Pages pages_1, vec3 place_1) {
+NEMI_COMPUTE_GLSL(R"(vec3 as_light(S9_Pages pages_1, vec3 place_1) {
     return vec3(dot(pages_1.right.xyz, place_1), dot(pages_1.up.xyz, place_1), dot(pages_1.sun.xyz, place_1));
 }
 
@@ -5193,7 +5193,7 @@ NEMI_COMPUTE_GLSL(R"(float largest_texel(float distance_1) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 level_of(S8_Pages pages_1, int i_1) {
+NEMI_COMPUTE_GLSL(R"(vec4 level_of(S9_Pages pages_1, int i_1) {
     if ((i_1 < 4)) {
         return pages_1.near_levels[i_1];
     }
@@ -5206,7 +5206,7 @@ NEMI_COMPUTE_GLSL(R"(bool is_inside(vec2 p_1, float edge_1) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(int choose_level(S8_Pages pages_1, vec2 q_1, float distance_1, float footprint_1) {
+NEMI_COMPUTE_GLSL(R"(int choose_level(S9_Pages pages_1, vec2 q_1, float distance_1, float footprint_1) {
     int first_1 = -1;
     int best_1 = -1;
     int i_1 = 0;
@@ -5252,7 +5252,7 @@ NEMI_COMPUTE_GLSL(R"(int choose_level(S8_Pages pages_1, vec2 q_1, float distance
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec2 surface_slope(S8_Pages pages_1, vec3 n_1) {
+NEMI_COMPUTE_GLSL(R"(vec2 surface_slope(S9_Pages pages_1, vec3 n_1) {
     float range_1 = (pages_1.range.y - pages_1.range.x);
     float facing_1 = dot(n_1, pages_1.sun.xyz);
     if (((abs(facing_1) < 1e-7) || (range_1 <= 0.0))) {
@@ -5268,7 +5268,7 @@ NEMI_COMPUTE_GLSL(R"(vec2 surface_slope(S8_Pages pages_1, vec3 n_1) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(int page_place(S8_Pages pages_1, ivec2 page_1, int level_1, highp sampler2DArray table_1) {
+NEMI_COMPUTE_GLSL(R"(int page_place(S9_Pages pages_1, ivec2 page_1, int level_1, highp sampler2DArray table_1) {
     vec4 _e4 = level_of(pages_1, level_1);
     bool _e10 = is_inside((vec2(vec2(page_1)) - _e4.xy), 0.0);
     if (!(_e10)) {
@@ -5284,7 +5284,7 @@ NEMI_COMPUTE_GLSL(R"(int page_place(S8_Pages pages_1, ivec2 page_1, int level_1,
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float stored(S8_Pages pages_1, ivec2 texel_1, int place_1, highp sampler2D picture_1) {
+NEMI_COMPUTE_GLSL(R"(float stored(S9_Pages pages_1, ivec2 texel_1, int place_1, highp sampler2D picture_1) {
     int columns_1 = int(pages_1.u_layout.x);
     int rows_1 = int(pages_1.u_layout.y);
     if (((columns_1 < 1) || (rows_1 < 1))) {
@@ -5298,7 +5298,7 @@ NEMI_COMPUTE_GLSL(R"(float stored(S8_Pages pages_1, ivec2 texel_1, int place_1, 
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, vec2 slope_1, int level_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
+NEMI_COMPUTE_GLSL(R"(float filtered(S9_Pages pages_1, vec2 q_1, float depth_1, vec2 slope_1, int level_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
     int places_1[4] = int[4](-2, -2, -2, -2);
     int moving_places_1[4] = int[4](-2, -2, -2, -2);
     float sum_1 = 0.0;
@@ -5376,7 +5376,7 @@ NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, v
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
+NEMI_COMPUTE_GLSL(R"(float visible(S9_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
     bool local_1 = false;
     bool local_2 = false;
     int i_1 = 0;
@@ -5440,12 +5440,12 @@ NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, flo
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 from_screen(S8_Pages pages_1, mat4x4 from_clip_1, vec2 uv_1, float depth_1) {
+NEMI_COMPUTE_GLSL(R"(vec4 from_screen(S9_Pages pages_1, mat4x4 from_clip_1, vec2 uv_1, float depth_1) {
     return (from_clip_1 * vec4(((uv_1 * 2.0) - vec2(1.0)), ((pages_1.source.z > 0.5) ? depth_1 : ((2.0 * depth_1) - 1.0)), 1.0));
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float pixel_size(S8_Pages pages_1, S7_Frame frame_1, vec3 place_1) {
+NEMI_COMPUTE_GLSL(R"(float pixel_size(S9_Pages pages_1, S8_Frame frame_1, vec3 place_1) {
     bool local_1 = false;
     bool local_2 = false;
     if (((pages_1.source.x < 1.0) || (pages_1.source.y < 1.0))) {
@@ -5491,7 +5491,7 @@ NEMI_COMPUTE_GLSL(R"(float pixel_size(S8_Pages pages_1, S7_Frame frame_1, vec3 p
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float page_light(S8_Pages pages_1, S7_Frame frame_1, vec3 place_1, vec3 n_1, float other_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
+NEMI_COMPUTE_GLSL(R"(float page_light(S9_Pages pages_1, S8_Frame frame_1, vec3 place_1, vec3 n_1, float other_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
     if (((frame_1.quality.y < 0.5) || (pages_1.range.w < 0.5))) {
         return other_1;
     }
@@ -5501,7 +5501,7 @@ NEMI_COMPUTE_GLSL(R"(float page_light(S8_Pages pages_1, S7_Frame frame_1, vec3 p
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S4_Near near_lamp_buf0_res(int i_1, vec3 place_1) {
+NEMI_COMPUTE_GLSL(R"(S5_Near near_lamp_buf0_res(int i_1, vec3 place_1) {
     float fade_1 = 0.0;
     vec4 _e6 = u2[(5 + i_1)];
     vec3 to_1 = (_e6.xyz - place_1);
@@ -5518,7 +5518,7 @@ NEMI_COMPUTE_GLSL(R"(S4_Near near_lamp_buf0_res(int i_1, vec3 place_1) {
         fade_1 = ((_e50 * cone_1) * cone_1);
     }
     float _e53 = fade_1;
-    return S4_Near(way_1, _e53, sqrt(square_1));
+    return S5_Near(way_1, _e53, sqrt(square_1));
 }
 
 )"),
@@ -5532,9 +5532,9 @@ NEMI_COMPUTE_GLSL(R"(vec2 map_uv_buf1_res(vec2 place_1) {
 
 )"),
 NEMI_COMPUTE_GLSL(R"(#if defined(NEMI_NO_LIGHT_GRID)
-S4_Lit grid_light_buf4_res(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+S5_Lit grid_light_buf4_res(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
     {
-        return S4_Lit(vec3(0.0), vec3(0.0), 1.0);
+        return S5_Lit(vec3(0.0), vec3(0.0), 1.0);
     }
 }
 
@@ -5551,7 +5551,7 @@ NEMI_COMPUTE_GLSL(R"(vec3 simple_light_buf6_res(highp sampler2D light_map_1, vec
     int i_1 = 0;
     bool _e6 = has_grid_buf5_res();
     if (_e6) {
-        S4_Lit _e9 = grid_light_buf4_res(place_1, n_1, eye_1, 0.5, 1.0);
+        S5_Lit _e9 = grid_light_buf4_res(place_1, n_1, eye_1, 0.5, 1.0);
         return (_e9.diffuse + (_e9.shine * shine_1));
     }
     float _e20 = u2[0].w;
@@ -5585,7 +5585,7 @@ NEMI_COMPUTE_GLSL(R"(vec3 simple_light_buf6_res(highp sampler2D light_map_1, vec
         }
         {
             int _e109 = i_1;
-            S4_Near _e110 = near_lamp_buf0_res(_e109, place_1);
+            S5_Near _e110 = near_lamp_buf0_res(_e109, place_1);
             float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
             vec3 _e119 = c_1;
             int _e121 = i_1;
@@ -5600,21 +5600,21 @@ NEMI_COMPUTE_GLSL(R"(vec3 simple_light_buf6_res(highp sampler2D light_map_1, vec
 )"),
 NEMI_COMPUTE_GLSL(R"(#endif
 #if !defined(NEMI_NO_LIGHT_GRID)
-S4_GridLamp grid_lamp_buf2_res(highp sampler2D light_map_1, int width_1, int at_1, vec3 place_1, vec3 n_1, bool inside_1, int taps_1) {
-    S4_GridLamp lamp_1 = S4_GridLamp(vec3(0.0), vec3(0.0), 0.0, 0.0);
+S5_GridLamp grid_lamp_buf2_res(highp sampler2D light_map_1, int width_1, int at_1, vec3 place_1, vec3 n_1, bool inside_1, int taps_1) {
+    S5_GridLamp lamp_1 = S5_GridLamp(vec3(0.0), vec3(0.0), 0.0, 0.0);
     float emits_1 = 1.0;
-    lamp_1 = S4_GridLamp(vec3(0.0), n_1, 0.0, 1.0);
+    lamp_1 = S5_GridLamp(vec3(0.0), n_1, 0.0, 1.0);
     vec4 _e13 = number(light_map_1, width_1, at_1);
     vec3 delta_1 = (_e13.xyz - place_1);
     float square_1 = dot(delta_1, delta_1);
     if ((square_1 >= (_e13.w * _e13.w))) {
-        S4_GridLamp _e21 = lamp_1;
+        S5_GridLamp _e21 = lamp_1;
         return _e21;
     }
     vec3 way_1 = (delta_1 * (1.0 / sqrt(max(square_1, 1e-6))));
     float facing_1 = dot(n_1, way_1);
     if ((!(inside_1) && (facing_1 <= 0.0))) {
-        S4_GridLamp _e33 = lamp_1;
+        S5_GridLamp _e33 = lamp_1;
         return _e33;
     }
     float fade_1 = (1.0 - (square_1 / (_e13.w * _e13.w)));
@@ -5629,7 +5629,7 @@ S4_GridLamp grid_lamp_buf2_res(highp sampler2D light_map_1, int width_1, int at_
     }
     float _e64 = emits_1;
     if ((_e64 <= 0.0)) {
-        S4_GridLamp _e67 = lamp_1;
+        S5_GridLamp _e67 = lamp_1;
         return _e67;
     }
     float _e79 = cube_shadow(light_map_1, width_1, int(_e42.w), -(delta_1), ((facing_1 < 0.0) ? -(n_1) : n_1), (inside_1 ? max(abs(facing_1), 0.05) : facing_1), taps_1);
@@ -5638,7 +5638,7 @@ S4_GridLamp grid_lamp_buf2_res(highp sampler2D light_map_1, int width_1, int at_
     lamp_1.light = ((((_e42.xyz * _e84.xyz) * ((fade_1 * fade_1) / (1.0 + square_1))) * _e79) * _e93);
     lamp_1.way = way_1;
     lamp_1.facing = facing_1;
-    S4_GridLamp _e97 = lamp_1;
+    S5_GridLamp _e97 = lamp_1;
     return _e97;
 }
 
@@ -5917,18 +5917,18 @@ NEMI_COMPUTE_GLSL(R"(vec4 bounced_buf3_res(highp sampler2D light_map_1, vec3 pla
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S4_Lit grid_light_buf4_res(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
-    S4_Lit lit_1 = S4_Lit(vec3(0.0), vec3(0.0), 0.0);
+NEMI_COMPUTE_GLSL(R"(S5_Lit grid_light_buf4_res(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+    S5_Lit lit_1 = S5_Lit(vec3(0.0), vec3(0.0), 0.0);
     int i_1 = 0;
     vec4 _e7 = bounced_buf3_res(light_map_1, place_1, n_1);
-    lit_1 = S4_Lit((_e7.xyz * bounce_1), vec3(0.0), _e7.w);
+    lit_1 = S5_Lit((_e7.xyz * bounce_1), vec3(0.0), _e7.w);
     vec4 _e17 = u2[21];
     float _e23 = u2[21].w;
     vec3 cell_1 = floor(((place_1 - _e17.xyz) * _e23));
     vec4 _e28 = u2[22];
     bool _e30 = inside_grid(cell_1, _e28.xyz);
     if (!(_e30)) {
-        S4_Lit _e32 = lit_1;
+        S5_Lit _e32 = lit_1;
         return _e32;
     }
     float _e36 = u2[22].w;
@@ -5952,7 +5952,7 @@ NEMI_COMPUTE_GLSL(R"(S4_Lit grid_light_buf4_res(highp sampler2D light_map_1, vec
         }
         {
             int _e60 = i_1;
-            S4_GridLamp _e66 = grid_lamp_buf2_res(light_map_1, width_1, (int(_e43.x) + (_e60 * 2)), place_1, n_1, false, 6);
+            S5_GridLamp _e66 = grid_lamp_buf2_res(light_map_1, width_1, (int(_e43.x) + (_e60 * 2)), place_1, n_1, false, 6);
             if ((_e66.facing <= 0.0)) {
                 continue;
             }
@@ -5964,7 +5964,7 @@ NEMI_COMPUTE_GLSL(R"(S4_Lit grid_light_buf4_res(highp sampler2D light_map_1, vec
             lit_1.shine = (_e88 + ((_e66.light * (((_e66.facing * pow(max(dot(n_1, half_1), 0.0), power_1)) * (power_1 + 8.0)) * 0.04)) * _e66.shines));
         }
     }
-    S4_Lit _e108 = lit_1;
+    S5_Lit _e108 = lit_1;
     return _e108;
 }
 
@@ -5985,7 +5985,7 @@ NEMI_COMPUTE_GLSL(R"(vec3 simple_light_buf6_res(highp sampler2D light_map_1, vec
     int i_1 = 0;
     bool _e6 = has_grid_buf5_res();
     if (_e6) {
-        S4_Lit _e9 = grid_light_buf4_res(light_map_1, place_1, n_1, eye_1, 0.5, 1.0);
+        S5_Lit _e9 = grid_light_buf4_res(light_map_1, place_1, n_1, eye_1, 0.5, 1.0);
         return (_e9.diffuse + (_e9.shine * shine_1));
     }
     float _e20 = u2[0].w;
@@ -6019,7 +6019,7 @@ NEMI_COMPUTE_GLSL(R"(vec3 simple_light_buf6_res(highp sampler2D light_map_1, vec
         }
         {
             int _e109 = i_1;
-            S4_Near _e110 = near_lamp_buf0_res(_e109, place_1);
+            S5_Near _e110 = near_lamp_buf0_res(_e109, place_1);
             float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
             vec3 _e119 = c_1;
             int _e121 = i_1;
@@ -6045,7 +6045,7 @@ float cloud_shade_buf7_res(vec3 place_1) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 shaded_buf8_res(Ground g_1, Corner corner_1, Terrain terrain_1, S7_Frame frame_1, highp sampler2D light_map_1, float shadow_1, highp sampler2D seen_1, highp sampler2D heights_1, highp sampler2D page_1, highp sampler2D shade_1, Baked baked_1) {
+NEMI_COMPUTE_GLSL(R"(vec4 shaded_buf8_res(Ground g_1, Corner corner_1, Terrain terrain_1, S8_Frame frame_1, highp sampler2D light_map_1, float shadow_1, highp sampler2D seen_1, highp sampler2D heights_1, highp sampler2D page_1, highp sampler2D shade_1, Baked baked_1) {
     float lit_1 = 0.0;
     vec3 around_1 = vec3(0.0);
     vec3 c_1 = vec3(0.0);
@@ -6110,9 +6110,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6132,9 +6132,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex13);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6154,9 +6154,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex9, tex10, tex11, tex12, tex13, tex14);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6176,9 +6176,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex13, tex16);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6198,9 +6198,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex13, tex16, tex17);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6220,9 +6220,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex9, tex10, tex11, tex12, tex13, tex14, tex16, tex17);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6244,7 +6244,7 @@ NEMI_COMPUTE_GLSL(R"(uniform highp sampler2D tex27;
 NEMI_COMPUTE_GLSL(R"(uniform highp sampler2DArray tex28;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, vec2 slope_1, int level_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
+NEMI_COMPUTE_GLSL(R"(float filtered(S9_Pages pages_1, vec2 q_1, float depth_1, vec2 slope_1, int level_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
     int places_1[4] = int[4](-2, -2, -2, -2);
     int moving_places_1[4] = int[4](-2, -2, -2, -2);
     float sum_1 = 0.0;
@@ -6340,7 +6340,7 @@ NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, v
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
+NEMI_COMPUTE_GLSL(R"(float visible(S9_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
     bool local_1 = false;
     bool local_2 = false;
     int i_1 = 0;
@@ -6404,7 +6404,7 @@ NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, flo
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float page_light(S8_Pages pages_1, S7_Frame frame_1, vec3 place_1, vec3 n_1, float other_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
+NEMI_COMPUTE_GLSL(R"(float page_light(S9_Pages pages_1, S8_Frame frame_1, vec3 place_1, vec3 n_1, float other_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
     if (((frame_1.quality.y < 0.5) || (pages_1.range.w < 0.5))) {
         return other_1;
     }
@@ -6418,9 +6418,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6440,9 +6440,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex13);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6462,9 +6462,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex4, tex5, tex6, tex7, tex8, tex9, tex10, tex11, tex12, tex13, tex14);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6484,9 +6484,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex13, tex16);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6506,9 +6506,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex13, tex16, tex17);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6528,9 +6528,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
     Terrain terrain_1 = u0;
-    S8_PagedFrame whole_1 = u1;
+    S9_PagedFrame whole_1 = u1;
     Ground _e23 = ground(corner_1, terrain_1, tex5, tex6, tex7, tex8, tex9, tex10, tex11, tex12, tex13, tex14, tex16, tex17);
-    S9_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
+    S10_SunPlace _e28 = sun_place(whole_1.frame, corner_1.place, _e23.n, false);
     if ((dot(_e23.n, whole_1.frame.sun.xyz) > 0.0)) {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
@@ -6582,7 +6582,7 @@ NEMI_MSL_SOURCE(R"(struct Terrain {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S7_Frame {
+NEMI_MSL_SOURCE(R"(struct S8_Frame {
     float4x4 view_projection;
     float4x4 sun_projection;
     float4x4 from_clip;
@@ -6613,7 +6613,7 @@ NEMI_MSL_SOURCE(R"(struct Corner {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S5_Tiles {
+NEMI_MSL_SOURCE(R"(struct S6_Tiles {
     float2 uv0;
     float2 uv1;
     float2 uv2;
@@ -6632,7 +6632,7 @@ NEMI_MSL_SOURCE(R"(struct Ground {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S9_SunPlace {
+NEMI_MSL_SOURCE(R"(struct S10_SunPlace {
     float2 uv;
     float depth;
     bool outside;
@@ -6648,7 +6648,7 @@ NEMI_MSL_SOURCE(R"(struct Baked {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S4_Shadow {
+NEMI_MSL_SOURCE(R"(struct S5_Shadow {
     int offset;
     int side;
     int2 texel;
@@ -6660,7 +6660,7 @@ NEMI_MSL_SOURCE(R"(struct S4_Shadow {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S4_GridLamp {
+NEMI_MSL_SOURCE(R"(struct S5_GridLamp {
     float3 light;
     float3 way;
     float facing;
@@ -6668,14 +6668,14 @@ NEMI_MSL_SOURCE(R"(struct S4_GridLamp {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S4_Lit {
+NEMI_MSL_SOURCE(R"(struct S5_Lit {
     float3 diffuse;
     float3 shine;
     float open;
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S4_Near {
+NEMI_MSL_SOURCE(R"(struct S5_Near {
     float3 way;
     float fade;
     float distance_;
@@ -6712,7 +6712,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 cell_cover(Terra
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Corner corner_of(float3 place, float3 n, float4 paint, float2 coarse, Terrain terrain, S7_Frame frame, texture2d<float> cells, texture2d<float> changes) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Corner corner_of(float3 place, float3 n, float4 paint, float2 coarse, Terrain terrain, S8_Frame frame, texture2d<float> cells, texture2d<float> changes) {
     float3 p = place;
     float far = clamp((length(frame.eye.xyz - p) - terrain.map.x) / max(terrain.map.y - terrain.map.x, 0.001f), 0.0f, 1.0f);
     p.y = mix(p.y, coarse.x, far);
@@ -6761,7 +6761,7 @@ NEMI_MSL_SOURCE(R"(struct ground_vertex_in {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(vertex Corner vs_main(ground_vertex_in in_ [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], texture2d<float> cells [[texture(2)]], texture2d<float> changes [[texture(3)]]) {
+NEMI_MSL_SOURCE(R"(vertex Corner vs_main(ground_vertex_in in_ [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], texture2d<float> cells [[texture(2)]], texture2d<float> changes [[texture(3)]]) {
     float3 place = in_.place;
     float3 n = in_.n;
     float4 paint = in_.paint;
@@ -6784,12 +6784,12 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 turned(float2 p,
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 spread(S5_Tiles t, float4 mixed, float4 mean) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 spread(S6_Tiles t, float4 mixed, float4 mean) {
     return mean + (mixed - mean) * t.gain;
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 colour(texture2d<float> picture, sampler picture_sampler, S5_Tiles t, float2 dx, float2 dy) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 colour(texture2d<float> picture, sampler picture_sampler, S6_Tiles t, float2 dx, float2 dy) {
     float4 sum = t.weight.x * picture.sample(picture_sampler, t.uv0, gradient2d(turned(dx, t.turn.x), turned(dy, t.turn.x))) + t.weight.y * picture.sample(picture_sampler, t.uv1, gradient2d(turned(dx, t.turn.y), turned(dy, t.turn.y))) + t.weight.z * picture.sample(picture_sampler, t.uv2, gradient2d(turned(dx, t.turn.z), turned(dy, t.turn.z)));
     return clamp(spread(t, sum, picture.sample(picture_sampler, float2(0.5f), level(32.0f))), float4(0.0f), float4(1.0f));
 }
@@ -6845,7 +6845,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 third_row(float4
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 plane_slope(S7_Frame frame, float3 n) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 plane_slope(S8_Frame frame, float3 n) {
     float3 ax = 0.5f * first_row(frame.sun_projection);
     float3 up = 0.5f * second_row(frame.sun_projection);
     float3 ay = select(up, -up, frame.shadow.x > 0.5f);
@@ -6858,17 +6858,17 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 plane_slope(S7_F
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float depth_in_metre(S7_Frame frame) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float depth_in_metre(S8_Frame frame) {
     return length(third_row(frame.sun_projection)) * frame.shadow.y;
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float uv_in_metre(S7_Frame frame) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float uv_in_metre(S8_Frame frame) {
     return 0.5f * length(first_row(frame.sun_projection));
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S9_SunPlace sun_place(S7_Frame frame, float3 place, float3 n, bool flat) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S10_SunPlace sun_place(S8_Frame frame, float3 place, float3 n, bool flat) {
     float back = 1.0f - clamp(dot(n, normalize(frame.sun.xyz)), 0.0f, 1.0f);
     float off = frame.quality.w;
 #if defined(SKINNED) || defined(BAKED)
@@ -6880,7 +6880,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S9_SunPlace sun_place(S
 #endif
     float3 p = map_place(frame.sun_projection, frame.shadow, place + n * off * (0.35f + back));
     bool outside = is_outside(p);
-    S9_SunPlace simple = S9_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
+    S10_SunPlace simple = S10_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
 #if defined(NEMI_MOBILE_SINGLE_COMPARE)
     {
         return simple;
@@ -6910,7 +6910,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S9_SunPlace sun_place(S
     if (steep > steepest) {
         slope = slope * (steepest / steep);
     }
-    return S9_SunPlace{p.xy, p.z, outside, slope, max(length(dx), length(dy))};
+    return S10_SunPlace{p.xy, p.z, outside, slope, max(length(dx), length(dy))};
 }
 
 )"),
@@ -6983,7 +6983,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float plane_compare(tex
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float sun_light(S7_Frame frame, texture2d<float> sun_map, S9_SunPlace at, float2 pixel, float soft, bool flat) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float sun_light(S8_Frame frame, texture2d<float> sun_map, S10_SunPlace at, float2 pixel, float soft, bool flat) {
     if ((frame.quality.y < 0.5f) || at.outside) {
         return 1.0f;
     }
@@ -7076,7 +7076,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float sun_light(S7_Fram
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float height(S7_Frame frame, texture2d<float> heights, sampler height_sampler, float2 place) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float height(S8_Frame frame, texture2d<float> heights, sampler height_sampler, float2 place) {
     float2 uv = (place - frame.field.xy) * frame.field.zw;
     if ((((uv.x < 0.0f) || (uv.y < 0.0f)) || (uv.x > 1.0f)) || (uv.y > 1.0f)) {
         return frame.field_height.x - 10000.0f;
@@ -7086,7 +7086,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float height(S7_Frame f
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float hill_shadow(S7_Frame frame, texture2d<float> heights, sampler height_sampler, float3 place) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float hill_shadow(S8_Frame frame, texture2d<float> heights, sampler height_sampler, float3 place) {
     if (frame.field_height.y <= 0.0f) {
         return 1.0f;
     }
@@ -7281,12 +7281,12 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int3 cube_texel(int res
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int cube_place(S4_Shadow s, int3 at) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int cube_place(S5_Shadow s, int3 at) {
     return s.offset + 1 + at.x * s.resolution * s.resolution + at.z * s.resolution + at.y;
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_lit(texture2d<float> light_map, int width, S4_Shadow s, int2 by) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_lit(texture2d<float> light_map, int width, S5_Shadow s, int2 by) {
     int3 at = cube_texel(s.resolution, s.side, s.texel + by);
     float4 hit = number(light_map, width, cube_place(s, at));
     float3 ray = normalize(cube_way(at.x, (float2(float2(at.yz)) + 0.5f) * 2.0f / float(s.resolution) - 1.0f));
@@ -7300,7 +7300,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_lit(texture2
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_smooth(texture2d<float> light_map, int width, S4_Shadow s, int2 by, float2 f) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_smooth(texture2d<float> light_map, int width, S5_Shadow s, int2 by, float2 f) {
     return mix(mix(cube_lit(light_map, width, s, by), cube_lit(light_map, width, s, by + int2(1, 0)), f.x), mix(cube_lit(light_map, width, s, by + int2(0, 1)), cube_lit(light_map, width, s, by + int2(1, 1)), f.x), f.y);
 }
 
@@ -7332,7 +7332,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_shadow(textu
     float2 t = (at.yz * 0.5f + 0.5f) * float(resolution) - 0.5f;
     float2 f = t - floor(t);
     int2 base = int2(int2(floor(t)));
-    S4_Shadow s = S4_Shadow{offset, int(at.x), base, resolution, way, n, distance_, abs(head.y) + texel * 0.5f * (1.0f - facing)};
+    S5_Shadow s = S5_Shadow{offset, int(at.x), base, resolution, way, n, distance_, abs(head.y) + texel * 0.5f * (1.0f - facing)};
     if (taps <= 1) {
         return cube_smooth(light_map, width, s, int2(0), f);
     }
@@ -7577,7 +7577,7 @@ inline __attribute__((always_inline)) float3 under_fog(Terrain terrain, float2 p
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Near near_lamp_buf0(constant float4* lamps, int i, float3 place) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Near near_lamp_buf0(constant float4* lamps, int i, float3 place) {
     float3 to = lamps[5 + i].xyz - place;
     float square = dot(to, to);
     float radius = lamps[5 + i].w;
@@ -7589,7 +7589,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Near near_lamp_buf0(
         float cone = smoothstep(spot.w, lamps[13 + i].w, dot(-way, spot.xyz));
         fade = fade * cone * cone;
     }
-    return S4_Near{way, fade, sqrt(square)};
+    return S5_Near{way, fade, sqrt(square)};
 }
 
 )"),
@@ -7599,8 +7599,8 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 map_uv_buf1(cons
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_GridLamp grid_lamp_buf2(constant float4* lamps, texture2d<float> light_map, int width, int at, float3 place, float3 n, bool inside, int taps) {
-    S4_GridLamp lamp = S4_GridLamp{float3(0.0f), n, 0.0f, 1.0f};
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_GridLamp grid_lamp_buf2(constant float4* lamps, texture2d<float> light_map, int width, int at, float3 place, float3 n, bool inside, int taps) {
+    S5_GridLamp lamp = S5_GridLamp{float3(0.0f), n, 0.0f, 1.0f};
     float4 source = number(light_map, width, at);
     float3 delta = source.xyz - place;
     float square = dot(delta, delta);
@@ -7770,9 +7770,9 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3(con
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf4(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n, float3 eye, float rough, float bounce) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Lit grid_light_buf4(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n, float3 eye, float rough, float bounce) {
     float4 from_probes = bounced_buf3(lamps, light_map, place, n);
-    S4_Lit lit = S4_Lit{from_probes.xyz * bounce, float3(0.0f), from_probes.w};
+    S5_Lit lit = S5_Lit{from_probes.xyz * bounce, float3(0.0f), from_probes.w};
     float3 cell = floor((place - lamps[21].xyz) * lamps[21].w);
     if (!inside_grid(cell, lamps[22].xyz)) {
         return lit;
@@ -7781,7 +7781,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf4(
     float4 head = number(light_map, width, cell_number(cell, lamps[22].xyz));
     float power = mix(8.0f, 256.0f, (1.0f - rough) * (1.0f - rough));
     for (int i = 0, i_end19 = int(head.y); i < i_end19; i++) {
-        S4_GridLamp lamp = grid_lamp_buf2(lamps, light_map, width, int(head.x) + i * 2, place, n, false, 6);
+        S5_GridLamp lamp = grid_lamp_buf2(lamps, light_map, width, int(head.x) + i * 2, place, n, false, 6);
         if (lamp.facing <= 0.0f) {
             continue;
         }
@@ -7806,7 +7806,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf5(cons
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 simple_light_buf6(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float shine) {
     if (has_grid_buf5(lamps)) {
-        S4_Lit lit = grid_light_buf4(lamps, light_map, place, n, eye, 0.5f, 1.0f);
+        S5_Lit lit = grid_light_buf4(lamps, light_map, place, n, eye, 0.5f, 1.0f);
         return lit.diffuse + lit.shine * shine;
     }
     float3 c = float3(0.0f);
@@ -7821,7 +7821,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 simple_light_buf
         }
     }
     for (int i = 0, i_end20 = min(int(lamps[1].x), 8); i < i_end20; i++) {
-        S4_Near lamp = near_lamp_buf0(lamps, i, place);
+        S5_Near lamp = near_lamp_buf0(lamps, i, place);
         float part = (max(dot(n, lamp.way), 0.0f) - 0.5f) * 0.6f;
         c = c + lamps[13 + i].xyz * (lamp.fade * (part + powr(max(dot(n, normalize(lamp.way + eye)), 0.0f), 40.0f) * shine));
     }
@@ -7841,7 +7841,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cloud_shade_buf7(
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8(Ground g, Corner corner, Terrain terrain, S7_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked, constant float4* boxes) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8(Ground g, Corner corner, Terrain terrain, S8_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked) {
     float3 place = corner.place;
     float3 base = g.colour * g.colour;
     float3 way = normalize(frame.sun.xyz);
@@ -7877,15 +7877,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8(Grou
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -7984,7 +7984,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 boxes_light_buf1
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Near near_lamp_buf2(constant float4* lamps, int i, float3 place) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Near near_lamp_buf2(constant float4* lamps, int i, float3 place) {
     float3 to = lamps[5 + i].xyz - place;
     float square = dot(to, to);
     float radius = lamps[5 + i].w;
@@ -7996,7 +7996,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Near near_lamp_buf2(
         float cone = smoothstep(spot.w, lamps[13 + i].w, dot(-way, spot.xyz));
         fade = fade * cone * cone;
     }
-    return S4_Near{way, fade, sqrt(square)};
+    return S5_Near{way, fade, sqrt(square)};
 }
 
 )"),
@@ -8006,8 +8006,8 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 map_uv_buf3(cons
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_GridLamp grid_lamp_buf4(constant float4* lamps, texture2d<float> light_map, int width, int at, float3 place, float3 n, bool inside, int taps) {
-    S4_GridLamp lamp = S4_GridLamp{float3(0.0f), n, 0.0f, 1.0f};
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_GridLamp grid_lamp_buf4(constant float4* lamps, texture2d<float> light_map, int width, int at, float3 place, float3 n, bool inside, int taps) {
+    S5_GridLamp lamp = S5_GridLamp{float3(0.0f), n, 0.0f, 1.0f};
     float4 source = number(light_map, width, at);
     float3 delta = source.xyz - place;
     float square = dot(delta, delta);
@@ -8177,9 +8177,9 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf5(con
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf6(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n, float3 eye, float rough, float bounce) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Lit grid_light_buf6(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n, float3 eye, float rough, float bounce) {
     float4 from_probes = bounced_buf5(lamps, light_map, place, n);
-    S4_Lit lit = S4_Lit{from_probes.xyz * bounce, float3(0.0f), from_probes.w};
+    S5_Lit lit = S5_Lit{from_probes.xyz * bounce, float3(0.0f), from_probes.w};
     float3 cell = floor((place - lamps[21].xyz) * lamps[21].w);
     if (!inside_grid(cell, lamps[22].xyz)) {
         return lit;
@@ -8188,7 +8188,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf6(
     float4 head = number(light_map, width, cell_number(cell, lamps[22].xyz));
     float power = mix(8.0f, 256.0f, (1.0f - rough) * (1.0f - rough));
     for (int i = 0, i_end21 = int(head.y); i < i_end21; i++) {
-        S4_GridLamp lamp = grid_lamp_buf4(lamps, light_map, width, int(head.x) + i * 2, place, n, false, 6);
+        S5_GridLamp lamp = grid_lamp_buf4(lamps, light_map, width, int(head.x) + i * 2, place, n, false, 6);
         if (lamp.facing <= 0.0f) {
             continue;
         }
@@ -8213,7 +8213,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf7(cons
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 simple_light_buf8(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float shine) {
     if (has_grid_buf7(lamps)) {
-        S4_Lit lit = grid_light_buf6(lamps, light_map, place, n, eye, 0.5f, 1.0f);
+        S5_Lit lit = grid_light_buf6(lamps, light_map, place, n, eye, 0.5f, 1.0f);
         return lit.diffuse + lit.shine * shine;
     }
     float3 c = float3(0.0f);
@@ -8228,7 +8228,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 simple_light_buf
         }
     }
     for (int i = 0, i_end22 = min(int(lamps[1].x), 8); i < i_end22; i++) {
-        S4_Near lamp = near_lamp_buf2(lamps, i, place);
+        S5_Near lamp = near_lamp_buf2(lamps, i, place);
         float part = (max(dot(n, lamp.way), 0.0f) - 0.5f) * 0.6f;
         c = c + lamps[13 + i].xyz * (lamp.fade * (part + powr(max(dot(n, normalize(lamp.way + eye)), 0.0f), 40.0f) * shine));
     }
@@ -8248,7 +8248,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cloud_shade_buf9(
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf10(Ground g, Corner corner, Terrain terrain, S7_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, Baked baked, constant float4* boxes, texture2d<float> probes) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf10(Ground g, Corner corner, Terrain terrain, S8_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, Baked baked, constant float4* boxes, texture2d<float> probes) {
     float3 place = corner.place;
     float3 base = g.colour * g.colour;
     float3 way = normalize(frame.sun.xyz);
@@ -8279,10 +8279,10 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf10(Gro
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> probes [[texture(8)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> probes [[texture(8)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
@@ -8291,7 +8291,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S5_Site {
+NEMI_MSL_SOURCE(R"(struct S6_Site {
     float2 uv;
     int turn;
 };
@@ -8317,15 +8317,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint hash(int2 site, ui
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Site site_uv(int2 origin, int2 site, float2 uv, uint seed) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S6_Site site_uv(int2 origin, int2 site, float2 uv, uint seed) {
     uint h = hash(origin + site, seed);
     int turn = int(h >> 30);
     float2 middle = float2((float(site.x) + 0.5f * float(site.y)) / 1.75f, 0.5f * float(site.y));
-    return S5_Site{turned(uv - middle, turn) + float2(float(h & 32767u), float((h >> 15) & 32767u)) / 32768.0f, turn};
+    return S6_Site{turned(uv - middle, turn) + float2(float(h & 32767u), float((h >> 15) & 32767u)) / 32768.0f, turn};
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Tiles tiles(int2 origin, float2 uv, float footprint, uint seed) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S6_Tiles tiles(int2 origin, float2 uv, float footprint, uint seed) {
     float2 grid = float2(1.75f * uv.x - uv.y, 2.0f * uv.y);
     float2 cell = floor(grid);
     float2 part = grid - cell;
@@ -8337,10 +8337,10 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Tiles tiles(int2 ori
     float3 square = near * near;
     float3 weight = square / max(square.x + square.y + square.z, 1e-6f);
     float gain = 1.0f / sqrt(max(dot(weight, weight), 1.0f / 3.0f));
-    S5_Site a = site_uv(origin, corner, uv, seed);
-    S5_Site b = site_uv(origin, corner + int2(one, 0), uv, seed);
-    S5_Site c = site_uv(origin, corner + int2(0, one), uv, seed);
-    return S5_Tiles{a.uv, b.uv, c.uv, int3(a.turn, b.turn, c.turn), weight, mix(gain, 1.0f, smoothstep(0.03125f, 0.125f, footprint))};
+    S6_Site a = site_uv(origin, corner, uv, seed);
+    S6_Site b = site_uv(origin, corner + int2(one, 0), uv, seed);
+    S6_Site c = site_uv(origin, corner + int2(0, one), uv, seed);
+    return S6_Tiles{a.uv, b.uv, c.uv, int3(a.turn, b.turn, c.turn), weight, mix(gain, 1.0f, smoothstep(0.03125f, 0.125f, footprint))};
 }
 
 )"),
@@ -8452,15 +8452,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8488,7 +8488,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 layer_relief(Ter
     if (!is_loose(terrain, layer)) {
         return relief(terrain, picture, picture_sampler, layer, uv, dx, dy);
     }
-    S5_Tiles t = tiles(int2(0), uv, max(length(dx), length(dy)), uint(layer));
+    S6_Tiles t = tiles(int2(0), uv, max(length(dx), length(dy)), uint(layer));
     float4 sum = t.weight.x * turned_relief(terrain, picture, picture_sampler, layer, t.uv0, dx, dy, t.turn.x) + t.weight.y * turned_relief(terrain, picture, picture_sampler, layer, t.uv1, dx, dy, t.turn.y) + t.weight.z * turned_relief(terrain, picture, picture_sampler, layer, t.uv2, dx, dy, t.turn.z);
     return float4(sum.xy * t.gain, sum.zw);
 }
@@ -8637,15 +8637,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8787,15 +8787,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief_sampler, cliff, cliff_relief, cliff_sampler);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8837,15 +8837,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8951,15 +8951,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -9121,43 +9121,43 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(14)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(14)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(14)]], texture2d<float> detail_weights [[texture(4)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(14)]], texture2d<float> detail_weights [[texture(4)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf10(Ground g, Corner corner, Terrain terrain, S7_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked, constant float4* boxes, texture2d<float> probes) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf10(Ground g, Corner corner, Terrain terrain, S8_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked, constant float4* boxes, texture2d<float> probes) {
     float3 place = corner.place;
     float3 base = g.colour * g.colour;
     float3 way = normalize(frame.sun.xyz);
@@ -9196,10 +9196,10 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf10(Gro
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
@@ -9208,10 +9208,10 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
@@ -9220,10 +9220,10 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
@@ -9232,10 +9232,10 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
@@ -9244,10 +9244,10 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
@@ -9256,10 +9256,10 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> probes [[texture(21)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
@@ -9268,7 +9268,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S8_Pages {
+NEMI_MSL_SOURCE(R"(struct S9_Pages {
     float4 right;
     float4 up;
     float4 sun;
@@ -9280,8 +9280,8 @@ NEMI_MSL_SOURCE(R"(struct S8_Pages {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(struct S8_PagedFrame {
-    S7_Frame frame;
+NEMI_MSL_SOURCE(R"(struct S9_PagedFrame {
+    S8_Frame frame;
     float4x4 probes0;
     float4x4 probes1;
     float4x4 probes2;
@@ -9289,7 +9289,7 @@ NEMI_MSL_SOURCE(R"(struct S8_PagedFrame {
     float4x4 probes4;
     float4x4 probes5;
     float4 probes6;
-    S8_Pages pages;
+    S9_Pages pages;
 };
 
 )"),
@@ -9301,7 +9301,7 @@ NEMI_MSL_SOURCE(R"(struct paged_vertex_in {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(vertex Corner vs_main(paged_vertex_in in_ [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], texture2d<float> cells [[texture(2)]], texture2d<float> changes [[texture(3)]]) {
+NEMI_MSL_SOURCE(R"(vertex Corner vs_main(paged_vertex_in in_ [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], texture2d<float> cells [[texture(2)]], texture2d<float> changes [[texture(3)]]) {
     float3 place = in_.place;
     float3 n = in_.n;
     float4 paint = in_.paint;
@@ -9320,7 +9320,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool are_finite(float4 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 as_light(S8_Pages pages, float3 place) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 as_light(S9_Pages pages, float3 place) {
     return float3(dot(pages.right.xyz, place), dot(pages.up.xyz, place), dot(pages.sun.xyz, place));
 }
 
@@ -9336,7 +9336,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float largest_texel(flo
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 level_of(S8_Pages pages, int i) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 level_of(S9_Pages pages, int i) {
     if (i < 4) {
         return pages.near_levels[i];
     }
@@ -9349,7 +9349,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool is_inside(float2 p
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int choose_level(S8_Pages pages, float2 q, float distance_, float footprint) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int choose_level(S9_Pages pages, float2 q, float distance_, float footprint) {
     if (((!are_finite(float4(q, distance_, footprint))) || (distance_ < 0.0f)) || (footprint < 0.0f)) {
         return -1;
     }
@@ -9371,7 +9371,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int choose_level(S8_Pag
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 surface_slope(S8_Pages pages, float3 n) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 surface_slope(S9_Pages pages, float3 n) {
     float range = pages.range.y - pages.range.x;
     float facing = dot(n, pages.sun.xyz);
     if ((abs(facing) < 1e-7f) || (range <= 0.0f)) {
@@ -9386,7 +9386,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 surface_slope(S8
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int page_place(S8_Pages pages, int2 page, int level_, texture2d_array<float> table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int page_place(S9_Pages pages, int2 page, int level_, texture2d_array<float> table) {
     float4 l = level_of(pages, level_);
     if (!is_inside(float2(float2(page)) - l.xy, 0.0f)) {
         return -1;
@@ -9400,7 +9400,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int page_place(S8_Pages
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float stored(S8_Pages pages, int2 texel, int place, texture2d<float> picture) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float stored(S9_Pages pages, int2 texel, int place, texture2d<float> picture) {
     int columns = int(pages.layout.x);
     int rows = int(pages.layout.y);
     if ((columns < 1) || (rows < 1)) {
@@ -9413,7 +9413,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float stored(S8_Pages p
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages pages, float2 q, float depth, float2 slope, int level_, texture2d<float> picture, texture2d_array<float> table, bool split) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S9_Pages pages, float2 q, float depth, float2 slope, int level_, texture2d<float> picture, texture2d_array<float> table, bool split) {
     if (((pages.source.w == 1.0f) != (false)) || (pages.source.w != floor(pages.source.w))) {
         return -1.0f;
     }
@@ -9463,7 +9463,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S9_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split) {
     float long_ = length(n);
     float range = pages.range.y - pages.range.x;
     if ((((pages.range.w < 0.5f) || (!are_finite(float4(place, footprint)))) || (!is_finite(long_))) || (!((long_ > 1e-7f) && (range > 0.0f)))) {
@@ -9492,12 +9492,12 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 from_screen(S8_Pages pages, float4x4 from_clip, float2 uv, float depth) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 from_screen(S9_Pages pages, float4x4 from_clip, float2 uv, float depth) {
     return from_clip * float4(uv * 2.0f - 1.0f, select(2.0f * depth - 1.0f, depth, pages.source.z > 0.5f), 1.0f);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float pixel_size(S8_Pages pages, S7_Frame frame, float3 place) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float pixel_size(S9_Pages pages, S8_Frame frame, float3 place) {
     if ((pages.source.x < 1.0f) || (pages.source.y < 1.0f)) {
         return -1.0f;
     }
@@ -9522,7 +9522,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float pixel_size(S8_Pag
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pages pages, S7_Frame frame, float3 place, float3 n, float other, texture2d<float> picture, texture2d_array<float> table, bool split) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S9_Pages pages, S8_Frame frame, float3 place, float3 n, float other, texture2d<float> picture, texture2d_array<float> table, bool split) {
     if ((frame.quality.y < 0.5f) || (pages.range.w < 0.5f)) {
         return other;
     }
@@ -9531,7 +9531,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pag
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Near near_lamp_buf0_res(constant float4* lamps, int i, float3 place) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Near near_lamp_buf0_res(constant float4* lamps, int i, float3 place) {
     float3 to = lamps[5 + i].xyz - place;
     float square = dot(to, to);
     float radius = lamps[5 + i].w;
@@ -9543,7 +9543,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Near near_lamp_buf0_
         float cone = smoothstep(spot.w, lamps[13 + i].w, dot(-way, spot.xyz));
         fade = fade * cone * cone;
     }
-    return S4_Near{way, fade, sqrt(square)};
+    return S5_Near{way, fade, sqrt(square)};
 }
 
 )"),
@@ -9553,8 +9553,8 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 map_uv_buf1_res(
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_GridLamp grid_lamp_buf2_res(constant float4* lamps, texture2d<float> light_map, int width, int at, float3 place, float3 n, bool inside, int taps) {
-    S4_GridLamp lamp = S4_GridLamp{float3(0.0f), n, 0.0f, 1.0f};
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_GridLamp grid_lamp_buf2_res(constant float4* lamps, texture2d<float> light_map, int width, int at, float3 place, float3 n, bool inside, int taps) {
+    S5_GridLamp lamp = S5_GridLamp{float3(0.0f), n, 0.0f, 1.0f};
     float4 source = number(light_map, width, at);
     float3 delta = source.xyz - place;
     float square = dot(delta, delta);
@@ -9724,9 +9724,9 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3_res
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf4_res(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n, float3 eye, float rough, float bounce) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Lit grid_light_buf4_res(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n, float3 eye, float rough, float bounce) {
     float4 from_probes = bounced_buf3_res(lamps, light_map, place, n);
-    S4_Lit lit = S4_Lit{from_probes.xyz * bounce, float3(0.0f), from_probes.w};
+    S5_Lit lit = S5_Lit{from_probes.xyz * bounce, float3(0.0f), from_probes.w};
     float3 cell = floor((place - lamps[21].xyz) * lamps[21].w);
     if (!inside_grid(cell, lamps[22].xyz)) {
         return lit;
@@ -9735,7 +9735,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf4_
     float4 head = number(light_map, width, cell_number(cell, lamps[22].xyz));
     float power = mix(8.0f, 256.0f, (1.0f - rough) * (1.0f - rough));
     for (int i = 0, i_end27 = int(head.y); i < i_end27; i++) {
-        S4_GridLamp lamp = grid_lamp_buf2_res(lamps, light_map, width, int(head.x) + i * 2, place, n, false, 6);
+        S5_GridLamp lamp = grid_lamp_buf2_res(lamps, light_map, width, int(head.x) + i * 2, place, n, false, 6);
         if (lamp.facing <= 0.0f) {
             continue;
         }
@@ -9760,7 +9760,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf5_res(
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 simple_light_buf6_res(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float shine) {
     if (has_grid_buf5_res(lamps)) {
-        S4_Lit lit = grid_light_buf4_res(lamps, light_map, place, n, eye, 0.5f, 1.0f);
+        S5_Lit lit = grid_light_buf4_res(lamps, light_map, place, n, eye, 0.5f, 1.0f);
         return lit.diffuse + lit.shine * shine;
     }
     float3 c = float3(0.0f);
@@ -9775,7 +9775,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 simple_light_buf
         }
     }
     for (int i = 0, i_end28 = min(int(lamps[1].x), 8); i < i_end28; i++) {
-        S4_Near lamp = near_lamp_buf0_res(lamps, i, place);
+        S5_Near lamp = near_lamp_buf0_res(lamps, i, place);
         float part = (max(dot(n, lamp.way), 0.0f) - 0.5f) * 0.6f;
         c = c + lamps[13 + i].xyz * (lamp.fade * (part + powr(max(dot(n, normalize(lamp.way + eye)), 0.0f), 40.0f) * shine));
     }
@@ -9795,7 +9795,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cloud_shade_buf7_
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8_res(Ground g, Corner corner, Terrain terrain, S7_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked, constant float4* boxes) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8_res(Ground g, Corner corner, Terrain terrain, S8_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked) {
     float3 place = corner.place;
     float3 base = g.colour * g.colour;
     float3 way = normalize(frame.sun.xyz);
@@ -9831,85 +9831,85 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8_res(
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages pages, float2 q, float depth, float2 slope, int level_, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S9_Pages pages, float2 q, float depth, float2 slope, int level_, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
     if (((pages.source.w == 1.0f) != (split)) || (pages.source.w != floor(pages.source.w))) {
         return -1.0f;
     }
@@ -9972,7 +9972,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S9_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
     float long_ = length(n);
     float range = pages.range.y - pages.range.x;
     if ((((pages.range.w < 0.5f) || (!are_finite(float4(place, footprint)))) || (!is_finite(long_))) || (!((long_ > 1e-7f) && (range > 0.0f)))) {
@@ -10001,7 +10001,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pages pages, S7_Frame frame, float3 place, float3 n, float other, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S9_Pages pages, S8_Frame frame, float3 place, float3 n, float other, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
     if ((frame.quality.y < 0.5f) || (pages.range.w < 0.5f)) {
         return other;
     }
@@ -10010,81 +10010,81 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pag
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S9_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp);
-    S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
+    S10_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )")};

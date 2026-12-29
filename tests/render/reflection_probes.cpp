@@ -4,8 +4,7 @@
 // (U1 of the probe permutation = the shared frame block + the probe constants).
 // Shader compilation of the probe permutations: tests/render/ssr_shader_compile.cpp.
 #include "engine/render/ReflectionProbes.h"
-#include "engine/render/ReflectionProbeShaders.h"
-#include "engine/render/ModelShaders.h"
+#include "ModelVariants.h"
 #include "tests/TestCheck.h"
 #include <cmath>
 #include <cstdio>
@@ -143,23 +142,21 @@ void unitParse() {
 }
 
 void unitShaderContract() {
-    // The probe U1 must keep every member of the shared frame block in the same order (std140 offsets).
-    std::string frame = NEMI_GLSL_FRAME;
-    std::string probes = NEMI_GLSL_MODEL_FRAME;
-    const std::string tail = " };\n";
-    NEMI_TEST_CHECK(frame.size() > tail.size() && frame.compare(frame.size() - tail.size(), tail.size(), tail) == 0);
-    const std::string prefix = frame.substr(0, frame.size() - tail.size());
-    NEMI_TEST_CHECK(probes.find(prefix + " vec4 u_reflectionProbe[25]; };\n") != std::string::npos);
-    std::string mslFrame = NEMI_MSL_FRAME, mslProbes = NEMI_MSL_MODEL_FRAME;
-    const std::string mslPrefix = mslFrame.substr(0, mslFrame.size() - tail.size());
-    NEMI_TEST_CHECK(mslProbes.find(mslPrefix + " float4 reflectionProbe[25]; };\n") != std::string::npos);
+    // The frame block of a model ends with the probes: the count of vec4 is that of packUniforms.
     NEMI_TEST_CHECK(reflection_probe::kUniformVec4 == 25);
-    // Both model sources use the probes only under the define, GLSL and MSL alike.
-    const std::string fs = shaders::kModelFS, msl = shaders::kModelMSL;
-    NEMI_TEST_CHECK(fs.find("reflectionProbeSpecular(v_wpos, R, envRough, probeTotal)") != std::string::npos);
-    NEMI_TEST_CHECK(msl.find("reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, envRough, probeTotal)") != std::string::npos);
-    NEMI_TEST_CHECK(msl.find("reflectionProbeAtlas [[texture(REFLECTION_PROBE_SLOT)]]") != std::string::npos);
-    NEMI_TEST_CHECK(reflection_probe::glslAtlasDeclaration(14) == "uniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n");
+    ModelVariant v;
+    v.normalMap = true;
+    const auto without = test::chosen(v);
+    v.roomsSlot = 14;
+    const auto with = test::chosen(v);
+    for (const auto& text : {with.fragment, with.metal}) { // one row and six times four
+        const auto rows = test::terms(text.substr(text.find("struct S20_Rooms"), 400));
+        NEMI_TEST_CHECK(test::count(rows.substr(0, rows.find("};")), "4x4rows_") == 6 && test::has(rows, "4head;"));
+    }
+    // The atlas is there only for variants that read it, in the slot that the renderer gives.
+    NEMI_TEST_CHECK(test::has(with.fragment, "sampler2D tex14;") && test::has(with.metal, "[[texture(14)]]"));
+    NEMI_TEST_CHECK(!test::has(without.fragment, "sampler2D tex14;") && !test::has(without.metal, "[[texture(14)]]"));
+    NEMI_TEST_CHECK(!test::has(with.fragment, "tex44") && !test::has(with.metal, "texture(44)"));
 }
 } // namespace
 

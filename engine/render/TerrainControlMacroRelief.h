@@ -9,7 +9,6 @@
 #include <limits>
 
 namespace nemi::render {
-constexpr int kTerrainMacroReliefTextureSlot=14;
 constexpr int kTerrainMacroReliefTextureSlots=15;
 constexpr uint64_t kTerrainMacroReliefTexelBudget=macro::maxDerivedReliefTexels;
 

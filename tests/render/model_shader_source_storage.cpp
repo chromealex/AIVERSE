@@ -1,10 +1,6 @@
 // CPU-only contract test, also built with simulated Web storage and opt-out.
+#include "engine/render/shaders/generated/model_draw.h"
 #include "engine/render/shaders/generated/model_shadow.h"
-#include "engine/render/ModelShaders.h"
-#include "engine/render/SubsurfaceShaders.h"
-#include "engine/render/SurfaceGBuffer.h"
-#include "engine/render/MacroSlabTransmissionShaders.h"
-#include "engine/render/MacroParticleMixShaders.h"
 #include "engine/render/MacroScreenResolveShaders.h"
 #include "engine/render/MacroTileCaptureShaders.h"
 #include "engine/render/MacroTileCompositionShaders.h"
@@ -16,14 +12,11 @@
 #include "engine/render/LumaWeaveHybridAoNativeDiagnostic.h"
 #include "engine/render/RtDebugShaders.h"
 #include "engine/render/RtDebugShadersMetal.h"
-#include "engine/render/MacroAnalyticShaders.h"
 #include "engine/render/shaders/generated/particle_crystals.h"
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/particles.h"
 #include "engine/fx/SpectraFxGpuAlphaSort.h"
 #include "engine/fx/SpectraFxGpuCompaction.h"
-#include "engine/render/GeometryClipmapMacroCompositeShaders.h"
-#include "engine/render/GeometryClipmapMacroReliefShaders.h"
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -40,8 +33,7 @@ constexpr const char* kNativeOnlySources[]={
     macro::kScreenResolveMetal,macro::kScreenResolveVulkan,
     macro::kTileCaptureMetal,macro::kTileCaptureVulkan,
     macro::kTileCompositeMetal,macro::kTileCompositeVulkan,
-    macro::kTileFeatherMetal,macro::kTileFeatherVulkan,macro::kSlabMsl,
-    macro::kAppearanceMsl,macro::kHeightReliefMsl,macro::kCompositeMsl,macro::kCrystalMsl
+    macro::kTileFeatherMetal,macro::kTileFeatherVulkan
 };
 constexpr bool nativeStorageContract(){
     for(const auto* source:kNativeOnlySources){
@@ -54,6 +46,17 @@ constexpr bool nativeStorageContract(){
     return true;
 }
 static_assert(nativeStorageContract());
+// Too long to measure in a constant expression.
+constexpr bool modelMetalContract(){
+    for(const auto* source:{model_draw::whole::kMetal,model_draw::macro::kMetal,model_shadow::whole::kMetal})
+#if defined(__EMSCRIPTEN__)
+        if(source[0]!='\0')return false;
+#else
+        if(source[0]=='\0')return false;
+#endif
+    return true;
+}
+static_assert(modelMetalContract());
 constexpr const char* kNativeRaySources[]={
     rt_debug::kComputeGlsl,rt_debug::kComputeMetal,
     rt_debug::kBlitVertex,rt_debug::kBlitFragment,rt_debug::kBlitMetal
@@ -115,7 +118,7 @@ constexpr bool nativeAoStorageContract(){
     return true;
 }
 static_assert(nativeAoStorageContract());
-int main(int argc,char** argv) {
+int main() {
     const char* sharedRtBodies[]={rt::kRtHitGlsl,rt::kRtHitMsl,rtdn::kDnBlock,
         rtdn::kDnHelpers,rtdn::kDnTemporal,rtdn::kDnAtrous,rtdn::kDnUpsample};
     for(const auto* source:sharedRtBodies){
@@ -174,13 +177,11 @@ int main(int argc,char** argv) {
         std::cerr<<"FAIL native ray query source missing\n";return 1;
     }
 #endif
-    const std::string vs=shaders::kModelVS,fs=shaders::kModelFS,
+    const std::string vs=model_draw::whole::kVertex,fs=model_draw::whole::kFragment,
         sv=model_shadow::whole::kVertex,sf=model_shadow::whole::kFragment;
-    if(!unique(vs,"    // SG_VERTEX\n")||!unique(sv,"/*vertex_graph*/\n")||
-       !unique(fs,"    // SG_COLOR\n")||!unique(sf,"/*fragment_graph*/\n")||
-       !unique(fs,"    // SG_SURFACE\n")||!unique(fs,"// Actor aperture:")||
-       !unique(fs,"    } // lit material\n")) {
-        std::cerr<<"FAIL source injection markers\n";return 1;
+    if(!unique(vs,"/*vertex_graph*/\n")||!unique(sv,"/*vertex_graph*/\n")||
+       !unique(fs,"/*fragment_graph*/\n")||!unique(sf,"/*fragment_graph*/\n")) {
+        std::cerr<<"FAIL places of a shader graph\n";return 1;
     }
     const std::string_view crystalMetal=nemi::render::particle_crystals::kMetal;
     const std::string_view crystalFragment=nemi::render::particle_crystals::kFragment;
@@ -188,98 +189,21 @@ int main(int argc,char** argv) {
         std::cerr<<"FAIL SpectraFX GLSL crystal kernel\n";return 1;
     }
 #if defined(__EMSCRIPTEN__)
-    if(!macro::kAnalyticMsl.empty()||!crystalMetal.empty()||
-       !macro::particleOwnerKernel(true,true).empty()||
-       !shaders::terrainAppearanceChartKernel(true).empty()||
-       !shaders::terrainMacroAnalyticBody(true).empty()||
-       !shaders::terrainMacroHeightMsl().empty()||
-       !shaders::terrainMacroArrayAnchorMsl().empty()||
-       !shaders::terrainMacroCompositeMsl().empty()){
+    if(!crystalMetal.empty()){
         std::cerr<<"FAIL native MSL retained or generated\n";return 1;
     }
 #else
-    if(macro::kAnalyticMsl.size()<10000||crystalMetal.size()<1000||
+    if(crystalMetal.size()<1000||
        crystalMetal.find("crystal_hit(")==std::string_view::npos){
         std::cerr<<"FAIL native MSL missing\n";return 1;
     }
 #endif
-    auto v=vs,g=fs;
-    if(!subsurface::injectGlslVertex(v)||!subsurface::injectGlsl(g)){
-        std::cerr<<"FAIL Subsurface GLSL injection\n";return 1;
-    }
-    g=fs;
-    if(!macro::injectAppearanceGlsl(g)){
-        std::cerr<<"FAIL MACRO appearance GLSL injection\n";return 1;
-    }
-#if defined(__EMSCRIPTEN__)
-    for(unsigned mode=1;mode<=4;++mode){
-        g=fs;std::string metal="unchanged";
-        const bool ok=mode==1?macro::injectAppearanceShaders(g,metal,true):
-            mode==2?macro::injectAnalyticShaders(g,metal,true):
-            mode==3?macro::injectHeightReliefShaders(g,metal,true):
-                    macro::injectCompositeReliefShaders(g,metal,true);
-        if(ok||g!=fs||metal!="unchanged"){
-            std::cerr<<"FAIL unsupported MACRO Metal request\n";return 1;
+    // The texts for GL are always there; those for Metal are checked above.
+    for(const char* source:{model_draw::whole::kVertex,model_draw::whole::kFragment,model_draw::macro::kVertex,model_draw::macro::kFragment,
+                            model_shadow::whole::kVertex,model_shadow::whole::kFragment})
+        if(std::string_view(source).size()<1000){
+            std::cerr<<"FAIL GLSL of a model missing\n";return 1;
         }
-    }
-    v=vs;g=fs;
-    std::string particleMetal="unchanged";
-    if(macro::injectParticleMix(v,g,particleMetal,1,0,0,0,0,true)||
-       v!=vs||g!=fs||particleMetal!="unchanged"){
-        std::cerr<<"FAIL unsupported particle Metal request\n";return 1;
-    }
-    g=fs;
-    std::string unusedMetal="unchanged";
-    if(macro::injectSlabTransmissionShaders(g,unusedMetal,true)||
-       g!=fs||unusedMetal!="unchanged"){
-        std::cerr<<"FAIL native-only slab request did not fail closed\n";return 1;
-    }
-#endif
-    g=fs;
-    if(!macro::injectSlabTransmissionGlsl(g)){
-        std::cerr<<"FAIL MACRO slab GLSL injection\n";return 1;
-    }
-    g=fs;
-    if(!gbuffer::injectModelGlsl(g)||!gbuffer::injectIndirectDiffuseGlsl(g,true)){
-        std::cerr<<"FAIL GBuffer GLSL injection\n";return 1;
-    }
-    for(unsigned mode=2;mode<=4;++mode){
-        g=fs;
-        const bool ok=mode==2?macro::injectAnalyticGlsl(g):
-                      mode==3?macro::injectHeightReliefGlsl(g):
-                              macro::injectCompositeReliefGlsl(g);
-        if(!ok){std::cerr<<"FAIL MACRO GLSL injection mode "<<mode<<'\n';return 1;}
-    }
-    if(!unique(macro::kAnalyticGlsl,"// Rotate the existing normal-map result")||
-       !unique(macro::kHeightReliefGlsl,"// The full-resolution linear red channel represents signed metres:")){
-        std::cerr<<"FAIL MACRO extraction anchors\n";return 1;
-    }
-    const auto particle=macro::particleOwnerKernel(false,true);
-    if(particle.find("particleOwnerTraceGrains(")==std::string::npos||
-       particle.find("particleOwnerTraceHeight(")==std::string::npos||
-       particle.find("particleOwnerRotateNormal(")!=std::string::npos){
-        std::cerr<<"FAIL MACRO particle owner extraction\n";return 1;
-    }
-    constexpr std::string_view ordinary="// A single opaque Unlit draw";
-#if defined(__EMSCRIPTEN__) && !defined(NEMI_WEB_KEEP_SHADER_COMMENTS)
-    if(fs.find(ordinary)!=std::string::npos){
-#else
-    if(fs.find(ordinary)==std::string::npos){
-#endif
-        std::cerr<<"FAIL comment storage mode\n";return 1;
-    }
-    const std::string appearance=macro::kAppearanceGlsl,analytic=macro::kAnalyticGlsl,
-        relief=macro::kHeightReliefGlsl,composite=macro::kCompositeGlsl,crystal=macro::kCrystalGlsl;
-    if(argc==2){
-        const std::string root=argv[1];
-        const std::string* sources[]={&vs,&fs,&sv,&sf,&appearance,&analytic,&relief,&composite,&crystal};
-        const char* names[]={"vs","fs","shadow-vs","shadow-fs","appearance","analytic","relief","composite","crystal"};
-        for(unsigned i=0;i<9;++i){
-            std::ofstream out(root+"."+names[i],std::ios::binary);
-            out.write(sources[i]->data(),static_cast<std::streamsize>(sources[i]->size()));
-            if(!out)return 2;
-        }
-    }else if(argc!=1)return 2;
     std::cout<<"PASS model shader source storage GLSL="<<fs.size()<<'\n';
     return 0;
 }

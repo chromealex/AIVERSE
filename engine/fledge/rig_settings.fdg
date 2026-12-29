@@ -1,0 +1,586 @@
+// The settings of rigs from JSON: moves of bones (pose_rig.fdg), whole bodies that reach (reach_body.fdg), what they touch (touch.fdg) and walking
+// (surface_walk.fdg). Bones are found by name; what changes while it plays is named after parameters of the host.
+use json
+use json_values as js
+use model_draft
+use pose
+use pose_rig as moves
+use reach_body as whole
+use surface_walk as walks
+use touch
+use vector
+
+// The model and the parameters. `node` gives -1 for an unknown name.
+struct RigHost {
+	node: fn(str) -> int
+	number, vector: fn(str) -> bool // whether there is such a parameter
+	bind: [pose.Row]
+	parents, order: [int]
+}
+
+struct TouchSettings {
+	rules: touch.TouchRules
+	feet: [touch.TouchFoot]
+	plants: [str]
+	rods: [touch.TouchRod]
+	things: [touch.TouchThing]
+	places: [str] // of the things, or empty
+	masses: [touch.TouchMass]
+}
+
+struct WishNames {
+	target, angles, weight: str
+}
+
+struct BodySettings {
+	rules: whole.BodyRules
+	joints: [whole.BodyJoint]
+	wishes: [whole.BodyWish]
+	names: [WishNames]
+	touch: TouchSettings?
+}
+
+struct WalkSettings {
+	rules: walks.WalkRules
+	legs: [walks.WalkLeg]
+	on: [str]
+	velocity, holds, again, height, tilt: str
+	touch: TouchSettings
+	body: BodySettings?
+}
+
+struct MoveSettings {
+	move: moves.RigMove
+	weight, place, angles, size, target, pole: str
+	body: BodySettings?
+	walk: WalkSettings?
+}
+
+const _MOST: f32 = 1000000.0
+const _NEAR: f32 = 10000.0 // for walking
+
+fn _number(j: json.Value, other, most: f32) -> f32! {
+	if js.is_null(j) { return other }
+	let n = js.number(j, 0.0)
+	if !js.is_number(j)||!(abs(n)<=f64(most)) { fail("invalid number") }
+	return f32(n)
+}
+
+fn _three(j: json.Value, other: vec3, most: f32, wrong: str) -> vec3! {
+	if js.is_null(j) { return other }
+	if !js.is_array(j)||js.count(j)!=3 { fail(wrong) }
+	let x: f32 = _number(json.at(j, 0), 0.0, most)?
+	let y: f32 = _number(json.at(j, 1), 0.0, most)?
+	let z: f32 = _number(json.at(j, 2), 0.0, most)?
+	return vec3(x, y, z)
+}
+
+fn _truth(j: json.Value, key: str, other: bool) -> bool {
+	return match json.get(j, key) {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+fn _name(j: json.Value, key: str) -> str {
+	return js.text(json.get(j, key), "")
+}
+
+fn _no_list(j: json.Value) -> bool {
+	return js.is_object(j)&&js.count(j)==0
+}
+
+fn _items(j: json.Value) -> [json.Value] {
+	return match j {
+		Arr(a) => a
+		_ => []
+	}
+}
+
+fn _crossed(low, high: vec3) -> bool {
+	return low.x>high.x||low.y>high.y||low.z>high.z
+}
+
+fn _up() -> vec3 {
+	return vec3(0.0, 1.0, 0.0)
+}
+
+// What is touched
+
+fn _unit(v: vec3) -> vec3! {
+	if touch.size_of(v)<0.000001 { fail("direction is zero") }
+	return pose.direction(v)
+}
+
+fn _vec(j: json.Value, other: vec3) -> vec3! {
+	return _three(j, other, _MOST, "expected vector")
+}
+
+fn _bone(j: json.Value, key: str, host: RigHost) -> int! {
+	let b = host.node(_name(j, key))
+	if b<0 { fail($"unknown bone {_name(j, key)}") }
+	return b
+}
+
+fn _touch_rules(j: json.Value) -> touch.TouchRules! {
+	let up: vec3 = _unit(_vec(j["up"], _up())?)?
+	let part = _number(j["rootAdjust"], 0.5, _MOST)?
+	let weight = _number(j["collisionWeight"], 30.0, _MOST)?
+	let most = _number(j["maxCorrection"], 0.05, _MOST)?
+	let slope: f32 = _number(j["maxSlope"], 45.0, _MOST)?
+	if part<0.0||part>1.0||weight<=0.0||weight>1000.0||most<=0.0||most>2.0||slope<0.0||slope>=90.0 { fail("invalid contact settings") }
+	return touch.TouchRules { up: up, root_part: part, hit_weight: weight, most: most, least_up: cos(slope*0.017453292), balance: 0.0, margin: 0.02,
+		world: _truth(j, "world", true) }
+}
+
+fn _limit_list(j: json.Value, key: str, most: int) -> ! {
+	let list = j[key]
+	if js.has_key(j, key)&&(!js.is_array(list)&&!_no_list(list)||js.count(list)>most) { fail($"invalid array {key}") }
+}
+
+fn _foot(v: json.Value, host: RigHost) -> touch.TouchFoot! {
+	let bone = _bone(v, "bone", host)?
+	let offset: vec3 = _vec(v["offset"], vec3(0.0))?
+	let up: vec3 = _unit(_vec(v["up"], _up())?)?
+	let f = touch.TouchFoot { offset: offset, up: up, bone: bone, radius: _number(v["radius"], 0.08, _MOST)?, above: _number(v["probeUp"], 0.3, _MOST)?,
+		below: _number(v["probeDown"], 0.6, _MOST)?, release: _number(v["releaseDistance"], 0.5, _MOST)?, weight: _number(v["weight"], 20.0, _MOST)?,
+		align: _number(v["align"], 0.5, _MOST)? }
+	let plant = _name(v, "plantParameter")
+	if plant!=""&&!host.number(plant)||f.radius<=0.0||f.radius>2.0||f.above<0.0||f.above>5.0||f.below<=0.0||f.below>5.0 { fail("invalid foot settings") }
+	if f.release<=0.0||f.release>10.0||f.weight<=0.0||f.weight>1000.0||f.align<0.0||f.align>1.0 { fail("invalid foot settings") }
+	return f
+}
+
+fn _rod(v: json.Value, host: RigHost) -> touch.TouchRod! {
+	let bone = _bone(v, "bone", host)?
+	var end = -1
+	if js.has_key(v, "end") { end = _bone(v, "end", host)? }
+	let offset: vec3 = _vec(v["offset"], vec3(0.0))?
+	let radius = _number(v["radius"], 0.1, _MOST)?
+	let parts = js.whole(v["samples"], 4)
+	if parts<1||parts>8||radius<=0.0||radius>2.0||end>=0&&host.parents[end]!=bone { fail("capsule requires a direct child, radius>0 and 1..8 samples") }
+	return touch.TouchRod { offset: offset, bone: bone, end: end, radius: radius, parts: parts }
+}
+
+fn _thing(v: json.Value, host: RigHost) -> touch.TouchThing! {
+	let kind = _name(v, "kind")
+	let point: vec3 = _vec(v["point"], vec3(0.0))?
+	let name = _name(v, "positionParameter")
+	let normal: vec3 = _unit(_vec(v["normal"], _up())?)?
+	let extent: vec3 = _vec(v["extent"], vec3(0.5))?
+	let radius = _number(v["radius"], 0.5, _MOST)?
+	if kind!="plane"&&kind!="sphere"&&kind!="box"||name!=""&&!host.vector(name)||min(extent.x, min(extent.y, extent.z))<=0.0||radius<=0.0 { fail("invalid obstacle") }
+	let shape = kind=="plane" ? touch.Shape.Plane : kind=="box" ? touch.Shape.Box : touch.Shape.Ball
+	return touch.TouchThing { place: point, normal: normal, extent: extent, kind: shape, radius: radius }
+}
+
+fn _mass(v: json.Value, host: RigHost) -> touch.TouchMass! {
+	let bone = _bone(v, "bone", host)?
+	let mass = _number(v["mass"], 1.0, _MOST)?
+	let offset: vec3 = _vec(v["offset"], vec3(0.0))?
+	if mass<=0.0||mass>10000.0 { fail("mass must be positive") }
+	return touch.TouchMass { offset: offset, bone: bone, mass: mass }
+}
+
+fn _touch(j: json.Value, host: RigHost) -> TouchSettings! {
+	if !js.is_object(j) { fail("contacts must be object") }
+	let s = TouchSettings { rules: _touch_rules(j)?, feet: [], plants: [], rods: [], things: [], places: [], masses: [] }
+	_limit_list(j, "feet", 8)?
+	_limit_list(j, "capsules", 16)?
+	_limit_list(j, "obstacles", 32)?
+	for v in _items(j["feet"]) {
+		let f = _foot(v, host)?
+		if any(s.feet, o => o.bone==f.bone) { fail("duplicate foot") }
+		push(s.feet, f)
+		push(s.plants, _name(v, "plantParameter"))
+	}
+	for v in _items(j["capsules"]) { push(s.rods, _rod(v, host)?) }
+	for v in _items(j["obstacles"]) {
+		push(s.things, _thing(v, host)?)
+		push(s.places, _name(v, "positionParameter"))
+	}
+	let b = j["balance"]
+	if !js.is_null(b)&&!js.is_object(b) { fail("balance must be object") }
+	s.rules.balance = _number(b["strength"], 0.0, _MOST)?
+	s.rules.margin = _number(b["margin"], 0.02, _MOST)?
+	if s.rules.balance<0.0||s.rules.balance>1.0||s.rules.margin<0.0||s.rules.margin>1.0 { fail("invalid balance settings") }
+	if js.has_key(b, "masses")&&(!js.is_array(b["masses"])||js.count(b["masses"])>32) { fail("invalid masses") }
+	for v in _items(b["masses"]) { push(s.masses, _mass(v, host)?) }
+	if s.rules.balance>0.0&&(len(s.feet)==0||len(s.masses)==0) { fail("balance requires feet and masses") }
+	return s
+}
+
+fn touches(j: json.Value, host: RigHost) -> TouchSettings! {
+	if let s = _touch(j, host) { return s } else e { fail($"IK contacts: {e}") }
+}
+
+fn _bones_of(s: TouchSettings) -> [int] {
+	let out: [int] = []
+	for f in s.feet { push(out, f.bone) }
+	for r in s.rods { push(out, r.bone) }
+	for m in s.masses { push(out, m.bone) }
+	return out
+}
+
+// A whole body
+
+fn _parts(j: json.Value, other: vec3) -> vec3! {
+	return _three(j, other, _MOST, "expected three components")
+}
+
+fn _body_rules(j: json.Value, host: RigHost) -> whole.BodyRules! {
+	let root = host.node(_name(j, "bone"))
+	if root<0 { fail("unknown root bone") }
+	let rounds = js.whole(j["iterations"], 24)
+	if rounds<1||rounds>64 { fail("iterations must be 1..64") }
+	let r = whole.BodyRules { root: root, rounds: rounds, near: _number(j["tolerance"], 0.001, _MOST)?, damping: _number(j["damping"], 0.05, _MOST)?,
+		root_part: _number(j["rootPull"], 0.0, _MOST)? }
+	if r.near<=0.0||r.near>1.0||r.damping<0.001||r.damping>10.0||r.root_part<0.0||r.root_part>1.0 { fail("invalid solver settings") }
+	return r
+}
+
+fn _add_wish(s: BodySettings, v: json.Value, host: RigHost) -> ! {
+	let names = WishNames { target: _name(v, "target"), angles: _name(v, "rotation"), weight: _name(v, "weightParameter") }
+	let bone = host.node(_name(v, "bone"))
+	let weight = _number(v["weight"], 1.0, _MOST)?
+	let turns = _number(v["rotationWeight"], names.angles=="" ? 0.0 : 1.0, _MOST)?
+	if bone<0||!whole.below(host.parents, bone, s.rules.root) { fail("effector must descend from root") }
+	if !host.vector(names.target)||names.angles!=""&&!host.vector(names.angles)||names.weight!=""&&!host.number(names.weight) { fail("unknown control parameter") }
+	if weight<0.0||weight>1.0||turns<0.0||turns>1.0||turns>0.0&&names.angles=="" { fail("weights must be 0..1") }
+	if any(s.wishes, w => w.bone==bone) { fail("duplicate effector") }
+	push(s.wishes, whole.BodyWish { target: vec3(0.0), angles: vec3(0.0), bone: bone, weight: weight, turn_weight: turns, aimed: false })
+	push(s.names, names)
+}
+
+// All joints between the root and what is asked for, the last ones of the limbs first.
+fn _find_joints(s: BodySettings, touched: [int], host: RigHost) -> ! {
+	for k in 0..len(host.order) {
+		let bone = host.order[len(host.order)-1-k]
+		if !whole.below(host.parents, bone, s.rules.root) { continue }
+		if !any(s.wishes, w => whole.below(host.parents, w.bone, bone))&&!any(touched, b => whole.below(host.parents, b, bone)) { continue }
+		let far = vec3(3.14159)
+		push(s.joints, whole.BodyJoint { still: host.bind[bone].turn, low: -far, high: far, liked: vec3(0.0), bone: bone, stiff: 0.0, limited: false })
+	}
+	if len(s.joints)==0||len(s.joints)>128 { fail("solver supports 1..128 affected joints") }
+}
+
+fn _set_joint(s: BodySettings, v: json.Value, host: RigHost, done: [int]) -> ! {
+	let bone = host.node(_name(v, "bone"))
+	var at = -1
+	for i in 0..len(s.joints) {
+		if s.joints[i].bone==bone { at = i }
+	}
+	if at<0||any(done, b => b==bone) { fail("unknown, unaffected or duplicate joint") }
+	push(done, bone)
+	var j = s.joints[at]
+	j.stiff = _number(v["stiffness"], 0.0, _MOST)?
+	j.low = _parts(v["min"], j.low)?
+	j.high = _parts(v["max"], j.high)?
+	j.liked = _parts(v["preferred"], vec3(0.0))?
+	j.limited = js.has_key(v, "min")||js.has_key(v, "max")
+	if j.stiff<0.0||j.stiff>1.0||_crossed(j.low, j.high) { fail("invalid joint constraint") }
+	s.joints[at] = j
+}
+
+fn _touched(s: BodySettings, host: RigHost) -> [int]! {
+	if let t = s.touch {
+		let bones = _bones_of(t)
+		if any(bones, b => !whole.below(host.parents, b, s.rules.root)) { fail("contact bone must descend from root") }
+		return bones
+	}
+	return []
+}
+
+// Everything of a body after its rules and what it touches.
+fn _rest_of_body(s: BodySettings, j: json.Value, host: RigHost) -> ! {
+	let touched = _touched(s, host)?
+	let list = j["effectors"]
+	let empty = js.is_null(list)||_no_list(list)
+	if !js.is_array(list)&&!(s.touch!=none&&empty)||js.count(list)==0&&len(touched)==0||js.count(list)>16 {
+		fail("expected 1..16 effectors, or contacts with empty effectors")
+	}
+	for v in _items(list) { _add_wish(s, v, host)? }
+	_find_joints(s, touched, host)?
+	if !js.is_null(j["joints"])&&!js.is_array(j["joints"]) { fail("joints must be array") }
+	let done: [int] = []
+	for v in _items(j["joints"]) { _set_joint(s, v, host, done)? }
+}
+
+fn _in_body(e: str) -> str {
+	return $"full-body IK: {e}"
+}
+
+fn body(j: json.Value, host: RigHost) -> BodySettings! {
+	if let rules = _body_rules(j, host) {
+		let s = BodySettings { rules: rules, joints: [], wishes: [], names: [], touch: none }
+		if js.has_key(j, "contacts") { s.touch = touches(j["contacts"], host)? }
+		if let _ = _rest_of_body(s, j, host) { return s } else e { fail(_in_body(e)) }
+	} else e {
+		fail(_in_body(e))
+	}
+}
+
+// Walking
+
+fn _parameter(j: json.Value, key: str, known: fn(str) -> bool) -> str! {
+	let name = _name(j, key)
+	if name!=""&&!known(name) { fail($"unknown parameter {key}") }
+	return name
+}
+
+fn _above(j: json.Value, key: str, other, most: f32) -> f32! {
+	let n = _number(j[key], other, _NEAR)?
+	if n<=0.0||n>most { fail($"invalid {key}") }
+	return n
+}
+
+fn _walk_rules(j: json.Value, root: int) -> walks.WalkRules! {
+	let r = walks.WalkRules { root: root, least: js.whole(j["minSupport"], 3), swinging: js.whole(j["maxSwing"], 1), clearance: _above(j, "clearance", 0.5, 10.0)?,
+		probe: _above(j, "probe", 0.8, 20.0)?, step: _above(j, "stepDistance", 0.3, 10.0)?, step_time: _above(j, "stepDuration", 0.25, 5.0)?,
+		step_height: _above(j, "stepHeight", 0.15, 5.0)?, turn_speed: _above(j, "turnSpeed", 4.0, 20.0)?, speed: _above(j, "maxSpeed", 2.0, 20.0)?,
+		radius: _above(j, "bodyRadius", 0.2, 10.0)?, follows: _truth(j, "followSurface", true) }
+	if r.radius>r.clearance { fail("bodyRadius exceeds clearance") }
+	let legs = js.count(j["legs"])
+	if !js.is_array(j["legs"])||legs<3||legs>16 { fail("expected 3..16 legs") }
+	if r.least<1||r.least>=legs||r.swinging<1||r.swinging>legs-r.least { fail("invalid support/swing budget") }
+	return r
+}
+
+fn _leg(v: json.Value, s: WalkSettings, host: RigHost, world: [mat4]) -> walks.WalkLeg! {
+	let hip = host.node(_name(v, "hip"))
+	let knee = host.node(_name(v, "knee"))
+	let foot = host.node(_name(v, "foot"))
+	let root = s.rules.root
+	if min(hip, min(knee, foot))<0||hip==root||!whole.below(host.parents, hip, root)||host.parents[knee]!=hip||host.parents[foot]!=knee {
+		fail("leg needs a two-bone chain below body")
+	}
+	for o in s.legs {
+		for a in [o.hip, o.knee, o.foot] {
+			if a==hip||a==knee||a==foot { fail("legs must have independent chains") }
+		}
+	}
+	let back = model_draft.inverse(world[root])
+	let sole = pose.point(back, pose.point(world[foot], vec3(0.0)))
+	let bend = pose.point(back, pose.point(world[knee], vec3(0.0)))+vec3(0.0, 0.5, 0.0)
+	let home: vec3 = _three(v["home"], sole, _NEAR, "expected vector")?
+	let pole: vec3 = _three(v["pole"], bend, _NEAR, "expected vector")?
+	let reach = touch.size_of(host.bind[knee].place)+touch.size_of(host.bind[foot].place)
+	if reach<0.001 { fail("zero length leg") }
+	return walks.WalkLeg { home: home, pole: pole, hip: hip, knee: knee, foot: foot, reach: reach, on: true }
+}
+
+fn _walk(j: json.Value, host: RigHost, touched: TouchSettings) -> WalkSettings! {
+	let root = host.node(_name(j, "bone"))
+	if root<0 { fail("unknown body bone") }
+	let velocity = _parameter(j, "velocity", host.vector)?
+	if velocity=="" { fail("velocity parameter is required") }
+	let holds = _parameter(j, "adhesion", host.number)?
+	let again = _parameter(j, "resetParameter", host.number)?
+	let height = _parameter(j, "clearanceScaleParameter", host.number)?
+	let tilt = _parameter(j, "bodyTiltParameter", host.vector)?
+	let s = WalkSettings { rules: _walk_rules(j, root)?, legs: [], on: [], velocity: velocity, holds: holds, again: again, height: height, tilt: tilt,
+		touch: touched, body: none }
+	let world = array(len(host.parents), mat4(1.0))
+	pose.place(host.bind, host.parents, host.order, world)
+	for v in _items(j["legs"]) {
+		push(s.legs, _leg(v, s, host, world)?)
+		push(s.on, _parameter(v, "enabledParameter", host.number)?)
+	}
+	return s
+}
+
+// What the walking body touches: only the things and the world, and for its body the capsules.
+fn _around_walk(j: json.Value, with_rods: bool) -> json.Value {
+	let out: {str: json.Value} = {}
+	out["world"] = json.Bool(_truth(j, "world", true))
+	if js.has_key(j, "obstacles") { out["obstacles"] = j["obstacles"] }
+	if with_rods {
+		out["capsules"] = j["capsules"]
+		out["rootAdjust"] = json.Num(0.0)
+	}
+	return json.Obj(out)
+}
+
+fn _finish_walk_body(b: BodySettings, legs: [walks.WalkLeg], host: RigHost) -> ! {
+	let touched = _touched(b, host)?
+	for l in legs {
+		push(b.wishes, whole.BodyWish { target: vec3(0.0), angles: vec3(0.0), bone: l.foot, weight: 1.0, turn_weight: 0.0, aimed: true })
+		push(b.names, WishNames { target: "", angles: "", weight: "" })
+	}
+	_find_joints(b, touched, host)?
+	for i in 0..len(b.joints) {
+		if b.joints[i].bone==b.rules.root { b.joints[i].stiff = 1.0 }
+	}
+}
+
+// A body that keeps its parts out of walls while the feet stay: each foot is a wish, the root does not turn.
+fn _walk_body(j: json.Value, s: WalkSettings, host: RigHost) -> BodySettings! {
+	let of: {str: json.Value} = {}
+	of["bone"] = j["bone"]
+	of["iterations"] = js.has_key(j, "collisionIterations") ? j["collisionIterations"] : json.Num(24.0)
+	if let rules = _body_rules(json.Obj(of), host) {
+		let b = BodySettings { rules: rules, joints: [], wishes: [], names: [], touch: touches(_around_walk(j, true), host)? }
+		if let _ = _finish_walk_body(b, s.legs, host) { return b } else e { fail(_in_body(e)) }
+	} else e {
+		fail(_in_body(e))
+	}
+}
+
+fn walk(j: json.Value, host: RigHost) -> WalkSettings! {
+	let nothing: {str: json.Value} = {}
+	let empty = touches(json.Obj(nothing), host)?
+	if let s = _walk(j, host, empty) {
+		s.touch = touches(_around_walk(j, false), host)?
+		if js.count(j["capsules"])>0 { s.body = _walk_body(j, s, host)? }
+		return s
+	} else e {
+		fail($"surface locomotion: {e}")
+	}
+}
+
+// Rigs
+
+fn _named(j: json.Value, key: str, host: RigHost) -> str! {
+	let name = _name(j, key)
+	if js.has_key(j, key)&&(js.text(j[key], "?")!=name||!host.vector(name)) { fail($"unknown vector {key}") }
+	return name
+}
+
+fn _rig_bone(j: json.Value, key: str, host: RigHost) -> int! {
+	let b = host.node(_name(j, key))
+	if b<0 { fail($"unknown bone '{_name(j, key)}'") }
+	return b
+}
+
+fn _long3(j: json.Value, other: vec3) -> vec3! {
+	return _three(j, other, _MOST, "expected vector of length 3")
+}
+
+fn _kind(op: str) -> moves.Move! {
+	return match op {
+		"transform" => moves.Move.Set
+		"copy" => moves.Move.Copy
+		"aim" => moves.Move.Look
+		"twoBoneIK" => moves.Move.Reach
+		"fullBodyIK" => moves.Move.Body
+		"surfaceLocomotion" => moves.Move.Walk
+		"limit" => moves.Move.Limit
+		"angularLimit" => moves.Move.LimitTurn
+		_ => fail($"unknown operation '{op}'")
+	}
+}
+
+fn _still(bone: int) -> moves.RigMove {
+	let none = vec3(0.0)
+	return moves.RigMove { place: none, angles: none, size: vec3(1.0), axis: vec3(0.0, 0.0, 1.0), low: vec3(-1000000.0), high: vec3(1000000.0), target: none,
+		pole: none, move: moves.Move.Set, bone: bone, source: -1, middle: -1, end: -1, weight: 1.0, model_space: false, added: false }
+}
+
+// What belongs to only one kind of move.
+fn _own(s: MoveSettings, v: json.Value, host: RigHost) -> ! {
+	match s.move.move {
+		Copy => { s.move.source = _rig_bone(v, "source", host)? }
+		Look => {
+			s.target = _named(v, "target", host)?
+			if s.target=="" { fail("aim needs target") }
+			s.move.axis = _long3(v["axis"], s.move.axis)?
+			if touch.size_of(s.move.axis)<0.000001 { fail("aim axis is zero") }
+		}
+		Reach => {
+			s.move.middle = _rig_bone(v, "knee", host)?
+			s.move.end = _rig_bone(v, "end", host)?
+			s.target = _named(v, "target", host)?
+			s.pole = _named(v, "pole", host)?
+			if s.target==""||s.pole==""||host.parents[s.move.middle]!=s.move.bone||host.parents[s.move.end]!=s.move.middle||s.move.bone==s.move.end {
+				fail("invalid IK chain/controls")
+			}
+		}
+		Limit|LimitTurn => {
+			s.move.low = _long3(v["min"], s.move.low)?
+			s.move.high = _long3(v["max"], s.move.high)?
+			if _crossed(s.move.low, s.move.high) { fail("inverted limits") }
+		}
+		_ => {}
+	}
+}
+
+fn _common(s: MoveSettings, v: json.Value, host: RigHost) -> ! {
+	let space = js.text(v["space"], "local")
+	if space!="local"&&space!="model" { fail("space must be local or model") }
+	s.move.model_space = space=="model"
+	s.move.added = _truth(v, "additive", false)
+	s.move.weight = _number(v["weight"], 1.0, _MOST)?
+	if s.move.weight<0.0||s.move.weight>1.0 { fail("weight must be 0..1") }
+	s.weight = _name(v, "weightParameter")
+	if s.weight!=""&&!host.number(s.weight) { fail("unknown weight parameter") }
+	s.place = _named(v, "translationParameter", host)?
+	s.angles = _named(v, "rotationParameter", host)?
+	s.size = _named(v, "scaleParameter", host)?
+	s.move.place = _long3(v["translation"], vec3(0.0))?
+	s.move.angles = _long3(v["rotation"], vec3(0.0))?
+	s.move.size = _long3(v["scale"], vec3(1.0))?
+}
+
+fn _move(v: json.Value, host: RigHost) -> MoveSettings! {
+	let bone = _rig_bone(v, "bone", host)?
+	let s = MoveSettings { move: _still(bone), weight: "", place: "", angles: "", size: "", target: "", pole: "", body: none, walk: none }
+	s.move.move = _kind(_name(v, "op"))?
+	_own(s, v, host)?
+	return s
+}
+
+fn _in_rig(e: str) -> str {
+	return $"animation rig: {e}"
+}
+
+fn rig(j: json.Value, host: RigHost) -> [MoveSettings]! {
+	if !js.is_array(j)||js.count(j)>64 { fail(_in_rig("units must be an array with at most 64 entries")) }
+	let out: [MoveSettings] = []
+	for v in _items(j) {
+		if let s = _move(v, host) {
+			if s.move.move==moves.Move.Body { s.body = body(v, host)? }
+			if s.move.move==moves.Move.Walk { s.walk = walk(v, host)? }
+			if let _ = _common(s, v, host) { push(out, s) } else e { fail(_in_rig(e)) }
+		} else e {
+			fail(_in_rig(e))
+		}
+	}
+	return out
+}
+
+fn _row(y: f32) -> pose.Row {
+	let flat = mat4(0.0)
+	return pose.Row { place: vec3(0.0, y, 0.0), turn: vec4(0.0, 0.0, 0.0, 1.0), size: vec3(1.0), bends: flat, bends2: flat, bends3: flat, bends4: flat }
+}
+
+fn _arm() -> RigHost {
+	return RigHost { node: name => name=="upper" ? 0 : name=="lower" ? 1 : name=="hand" ? 2 : -1, number: name => name=="on", vector: name => name=="goal",
+		bind: [_row(0.0), _row(1.0), _row(1.0)], parents: [-1, 0, 1], order: [0, 1, 2] }
+}
+
+fn _refusal(text: str) -> str {
+	if let j = json.parse(text) {
+		if let _ = rig(j, _arm()) { return "" } else e { return e }
+	} else e {
+		return e
+	}
+}
+
+test "the units of a rig" {
+	let j = json.parse("[{\"op\":\"aim\",\"bone\":\"hand\",\"target\":\"goal\",\"weightParameter\":\"on\"},{\"op\":\"fullBodyIK\",\"bone\":\"upper\",\"effectors\":[{\"bone\":\"hand\",\"target\":\"goal\"}]}]")?
+	let found = rig(j, _arm())?
+	assert len(found)==2
+	assert found[0].move.move==moves.Move.Look&&found[0].move.bone==2&&found[0].weight=="on"
+	if let b = found[1].body {
+		assert len(b.joints)==3&&b.rules.rounds==24
+	} else {
+		assert false
+	}
+}
+
+test "units that are refused" {
+	assert _refusal("{\"op\":\"aim\"}")=="animation rig: units must be an array with at most 64 entries"
+	assert _refusal("[{\"op\":\"bend\",\"bone\":\"hand\"}]")=="animation rig: unknown operation 'bend'"
+	assert _refusal("[{\"op\":\"aim\",\"bone\":\"hand\"}]")=="animation rig: aim needs target"
+	assert _refusal("[{\"op\":\"fullBodyIK\",\"bone\":\"upper\"}]")=="full-body IK: expected 1..16 effectors, or contacts with empty effectors"
+}

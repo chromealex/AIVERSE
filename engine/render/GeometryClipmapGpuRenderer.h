@@ -3,13 +3,12 @@
 #pragma once
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
 #include "engine/render/GeometryClipmapBakedMorph.h"
-#include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/GeometryClipmapHeightRhi.h"
-#include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
-#include "engine/render/GeometryClipmapReceiverShaders.h"
-#include "engine/render/GeometryClipmapMacroReceiverShaders.h"
 #include "engine/render/GeometryClipmapLocalLighting.h"
+#include "engine/render/LandProgram.h"
+#include "engine/render/MacroTileModel.h"
 #include "engine/render/TerrainControlDisplacement.h"
+#include "engine/render/TerrainControlMacroGrains.h"
 #include <cassert>
 #include <memory>
 #include <string>
@@ -191,27 +190,19 @@ public:
         blockTemplates_=std::move(topology);
         stats_.immutableBufferBytes=bytes;
         gfx::ShaderDesc sd{};
-        sd.glslVertex=shaders::kGeometryClipmapVS;
-        sd.glslFragment=shaders::kGeometryClipmapFS;
-        sd.msl=shaders::kGeometryClipmapMSL;
-        sd.textureSlots=1;sd.uniformSlots=1;sd.label="GeometryClipmap surface";
+        plainTexts_=landTexts({.shows=LandVariant::Shows::Plain});
+        useTexts(sd,plainTexts_);
+        sd.textureSlots=kLandHeights+1;sd.uniformSlots=1;sd.label="GeometryClipmap surface";
         sd.linearTarget=format==gfx::PixelFormat::RGBA16F;
         colourShader_=d.createShader(sd);
         if(!colourShader_.valid())return false;
-#if defined(__EMSCRIPTEN__)
-        depthSource_.clear(); // GLSL depth shader is independent of Metal.
-#else
-        depthSource_=std::string("#define NEMI_CLIPMAP_DEPTH_ONLY 1\n")+shaders::kGeometryClipmapMSL;
-#endif
-        sd.glslFragment=shaders::kGeometryClipmapDepthFS;
-        sd.msl=depthSource_.c_str();sd.label="GeometryClipmap depth";
+        depthTexts_=landTexts({.shows=LandVariant::Shows::Depth});
+        useTexts(sd,depthTexts_);sd.label="GeometryClipmap depth";
         sd.linearTarget=false;
         depthShader_=d.createShader(sd);
         if(!depthShader_.valid())return false;
         gfx::PipelineDesc pd{};
-        pd.shader=colourShader_;pd.attrCount=1;
-        pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-        pd.stride=sizeof(std::array<float,2>);
+        pd.shader=colourShader_;setVertices(pd,false);
         pd.indexType=gfx::IndexType::UInt32;
         // Diagnostic geometry uses both sides, independent of backend winding.
         // Production raster policy can tighten culling after parity testing.
@@ -468,7 +459,7 @@ public:
         auto& d=*device_;
         if(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan)return false;
         const bool vt=bool(material->virtualTexture),far=bool(material->farControl),appearance=bool(material->macroAppearance);
-        if(d.maxFragmentTextureSlots()<=geometryClipmapLocalLightTextureSlot(vt,far)||
+        if(d.maxFragmentTextureSlots()<=landLampsSlot(vt,far)||
            d.maxUniformBytes()<sizeof(LightUniforms)||!preparePbr(view,material,origin,transition))return false;
         return prepareLocalLightPipeline(d,false,vt,far,appearance)&&
             (!transition||prepareLocalLightPipeline(d,true,vt,far,appearance));
@@ -567,11 +558,11 @@ public:
             if(!materialTextures)return false;
         }
         if((mirror||local||receiverColour)&&virtualColor!=bool(material->virtualTexture))return false;
-        const auto localKey=geometryClipmapLocalLightKey(false,virtualColor,far,macroAppearance);
-        const auto receiverKey=geometryClipmapReceiverIndex(surfaceReceiver,false,virtualColor,far,macroAppearance);
+        const auto localKey=landKey(false,virtualColor,far,macroAppearance);
+        const auto receiverKey=landReceiverKey(surfaceReceiver,false,virtualColor,far,macroAppearance);
         if(receiver&&(virtualColor!=bool(material->virtualTexture)||!receiverReady_[receiverKey]))return false;
         if(local&&(!localLightReady_[localKey]||d.maxUniformBytes()<sizeof(LightUniforms)||
-           d.maxFragmentTextureSlots()<=geometryClipmapLocalLightTextureSlot(virtualColor,far)))return false;
+           d.maxFragmentTextureSlots()<=landLampsSlot(virtualColor,far)))return false;
         bool grains=pbr&&!receiver&&!mirror&&!staticColour&&!local&&!receiverColour&&grainMatches(d,view,material,vp,grain)&&
             grainRouteReady(false,virtualColor,far,bool(grain->relief),grain->sampleColorFormat,bool(grain->residual));
         auto mainPipeline=local?localLightPipelines_[localKey]:receiver?receiverPipelines_[receiverKey]:feedback?feedbackPipelines_[variant]:pbr?
@@ -598,7 +589,7 @@ public:
             if(macroAppearance)bindTerrainControlMacroAppearance(d,*material);
             if(grains){
                 d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
-                if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
+                if(grain->relief)d.setTexture(kLandReliefSlot,grain->relief->texture);
             }
             if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
             if(local)bindGeometryClipmapLocalLighting(d,*localLighting,virtualColor,far);
@@ -606,8 +597,8 @@ public:
                 d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
                 d.setTexture(0,slot->texture); // reserved slot, not sampled
             }
-            d.setTexture(1,slot->texture);
-        }else d.setTexture(0,slot->texture);
+        }
+        d.setTexture(kLandHeights,slot->texture);
         for(uint32_t i=0;i<p.count;++i) {
             const auto variant=static_cast<uint32_t>(p.levels[i].topology);
             d.setIndexBuffer(index_[variant]);
@@ -822,16 +813,16 @@ public:
             if(!materialTextures)return false;
         }
         if((mirror||local||receiverColour)&&virtualColor!=bool(material->virtualTexture))return false;
-        const auto localKey=geometryClipmapLocalLightKey(false,virtualColor,far,macroAppearance);
-        const auto receiverKey=geometryClipmapReceiverIndex(surfaceReceiver,false,virtualColor,far,macroAppearance);
+        const auto localKey=landKey(false,virtualColor,far,macroAppearance);
+        const auto receiverKey=landReceiverKey(surfaceReceiver,false,virtualColor,far,macroAppearance);
         if(receiver&&(virtualColor!=bool(material->virtualTexture)||!receiverReady_[receiverKey]||
            (transition&&!receiverReady_[receiverKey+1])))return false;
         if(local&&(!localLightReady_[localKey]||(transition&&!localLightReady_[localKey+1])||
-           d.maxUniformBytes()<sizeof(LightUniforms)||d.maxFragmentTextureSlots()<=geometryClipmapLocalLightTextureSlot(virtualColor,far)))return false;
+           d.maxUniformBytes()<sizeof(LightUniforms)||d.maxFragmentTextureSlots()<=landLampsSlot(virtualColor,far)))return false;
         const auto checkedMacroPipeline=[&](bool seam)->gfx::PipelineHandle{
             if(!checkedGrains)return {};
             if(receiver){
-                const auto key=geometryClipmapMacroReceiverIndex(surfaceReceiver,seam,bool(grain->relief));
+                const auto key=landReliefReceiverKey(surfaceReceiver,seam,bool(grain->relief));
                 return macroReceiverReady_[key]?macroReceiverPipelines_[key]:gfx::PipelineHandle{};
             }
             const auto key=grainKey(seam,false,false,macro::TileModelPass::None,bool(grain->relief),
@@ -869,7 +860,7 @@ public:
             if(macroAppearance)bindTerrainControlMacroAppearance(d,*material);
             if(grains){
                 d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
-                if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
+                if(grain->relief)d.setTexture(kLandReliefSlot,grain->relief->texture);
             }
             if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
             if(local)bindGeometryClipmapLocalLighting(d,*localLighting,virtualColor,far);
@@ -877,8 +868,8 @@ public:
                 d.setUniforms(3,&*feedbackUniforms,sizeof *feedbackUniforms);
                 d.setTexture(0,slot->texture); // reserved slot, not sampled
             }
-            d.setTexture(1,slot->texture);
-        }else d.setTexture(0,slot->texture);
+        }
+        d.setTexture(kLandHeights,slot->texture);
         uint32_t boundLevel=std::numeric_limits<uint32_t>::max();
         for(size_t begin=0;begin<mask.blocks.size();) {
             size_t end=begin+1;
@@ -955,7 +946,7 @@ public:
                 if(macroAppearance)bindTerrainControlMacroAppearance(d,*material);
                 if(grains){
                 d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
-                if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
+                if(grain->relief)d.setTexture(kLandReliefSlot,grain->relief->texture);
             }
                 if(virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
                 if(local)bindGeometryClipmapLocalLighting(d,*localLighting,virtualColor,far);
@@ -1200,7 +1191,7 @@ public:
         if(draw.appearance)bindTerrainControlMacroAppearance(d,*material);
         if(draw.grains){
             d.setUniforms(6,&grain->uniforms,sizeof grain->uniforms);
-            if(grain->relief)d.setTexture(kTerrainMacroReliefTextureSlot,grain->relief->texture);
+            if(grain->relief)d.setTexture(kLandReliefSlot,grain->relief->texture);
         }
         if(draw.virtualColor)bindTerrainControlVirtual(d,*material->virtualTexture);
         d.setTexture(1,slot->texture);
@@ -1255,7 +1246,7 @@ public:
         if(transitionDepthShader_.valid())d.destroyShader(transitionDepthShader_);
         transitionColourPipeline_={};transitionDepthPipeline_={};
         transitionColourShader_={};transitionDepthShader_={};
-        transitionAttempted_=false;transitionDepthSource_.clear();
+        transitionAttempted_=false;transitionPlainTexts_=transitionDepthTexts_={};
         if(colourPipeline_.valid())d.destroyPipeline(colourPipeline_);
         if(depthPipeline_.valid())d.destroyPipeline(depthPipeline_);
         if(colourShader_.valid())d.destroyShader(colourShader_);
@@ -1266,7 +1257,7 @@ public:
         budget_.reset();meshCharge_=0;lastFence_=0;
         colourPipeline_={};depthPipeline_={};colourShader_={};depthShader_={};
         vertex_={};index_={};counts_={};source_=nullptr;sourceIdentity_=nullptr;device_=nullptr;ready_=false;
-        stats_={};depthSource_.clear();blockTemplates_.reset();
+        stats_={};plainTexts_=depthTexts_={};blockTemplates_.reset();
         return true;
     }
 private:
@@ -1296,34 +1287,33 @@ private:
         if(slot.bytes){budget_->retire(slot.bytes,0);stats_.transitionBytes-=slot.bytes;}
         slot={};
     }
+    static void useTexts(gfx::ShaderDesc& sd,const LandTexts& texts) {
+        sd.glslVertex=texts.vertex.c_str();sd.glslFragment=texts.fragment.c_str();sd.msl=texts.metal.c_str();
+    }
+    static void setVertices(gfx::PipelineDesc& pd,bool transition) {
+        pd.attrCount=transition?2:1;
+        pd.attrs[0]={0,transition?gfx::VertexFormat::Float4:gfx::VertexFormat::Float2,0};
+        if(transition)pd.attrs[1]={1,gfx::VertexFormat::Float2,16};
+        pd.stride=transition?sizeof(GeometryClipmapTransitionVertex):sizeof(std::array<float,2>);
+    }
     bool ensureTransitionPipelines(gfx::Device& d) {
         if(transitionAttempted_)return transitionColourPipeline_.valid()&&transitionDepthPipeline_.valid();
         transitionAttempted_=true;
         lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
         gfx::ShaderDesc sd{};
-        sd.glslVertex=shaders::kGeometryClipmapTransitionVS;
-        sd.glslFragment=shaders::kGeometryClipmapFS;
-        sd.msl=shaders::kGeometryClipmapTransitionMSL;
+        transitionPlainTexts_=landTexts({.shows=LandVariant::Shows::Plain,.seam=true});
+        useTexts(sd,transitionPlainTexts_);
         sd.textureSlots=0;sd.uniformSlots=1;sd.label="GeometryClipmap transition surface";
         sd.linearTarget=colourFormat_==gfx::PixelFormat::RGBA16F;
         transitionColourShader_=d.createShader(sd);
         if(!transitionColourShader_.valid())return false;
-#if defined(__EMSCRIPTEN__)
-        transitionDepthSource_.clear();
-#else
-        transitionDepthSource_=std::string("#define NEMI_CLIPMAP_DEPTH_ONLY 1\n")+
-            shaders::kGeometryClipmapTransitionMSL;
-#endif
-        sd.glslFragment=shaders::kGeometryClipmapDepthFS;
-        sd.msl=transitionDepthSource_.c_str();sd.label="GeometryClipmap transition depth";
+        transitionDepthTexts_=landTexts({.shows=LandVariant::Shows::Depth,.seam=true});
+        useTexts(sd,transitionDepthTexts_);sd.label="GeometryClipmap transition depth";
         sd.linearTarget=false;
         transitionDepthShader_=d.createShader(sd);
         if(!transitionDepthShader_.valid())return false;
         gfx::PipelineDesc pd{};
-        pd.shader=transitionColourShader_;pd.attrCount=2;
-        pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
-        pd.attrs[1]={1,gfx::VertexFormat::Float2,16};
-        pd.stride=sizeof(GeometryClipmapTransitionVertex);
+        pd.shader=transitionColourShader_;setVertices(pd,true);
         pd.indexType=gfx::IndexType::UInt32;pd.cull=gfx::CullMode::None;
         pd.colorFormat=colourFormat_;pd.label="GeometryClipmap transition surface";
         transitionColourPipeline_=d.createPipeline(pd);
@@ -1338,24 +1328,15 @@ private:
         if(pbrAttempted_[i])return pbrPipelines_[i].valid();
         pbrAttempted_[i]=true;
         lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
-        auto& source=pbrSources_[i];source=macroAppearance?shaders::geometryClipmapMacroShaderSource(transition,false,far):
-                                                far?shaders::geometryClipmapFarControlShaderSource(transition):
-                                                shaders::geometryClipmapPbrShaderSource(transition);
+        auto& source=pbrSources_[i];source=landTexts({.seam=transition,.farMaps=far,.look=macroAppearance});
         gfx::ShaderDesc sd{};
-        sd.glslVertex=source.vertex.c_str();sd.glslFragment=source.fragment.c_str();
-        sd.msl=source.metal.c_str();sd.textureSlots=far?8:7;sd.uniformSlots=macroAppearance?6:far?5:3;
+        useTexts(sd,source);sd.textureSlots=far?8:7;sd.uniformSlots=macroAppearance?6:far?5:3;
         sd.label=transition?"GeometryClipmap PBR seam":"GeometryClipmap PBR surface";
         sd.linearTarget=colourFormat_==gfx::PixelFormat::RGBA16F;
         pbrShaders_[i]=d.createShader(sd);if(!pbrShaders_[i].valid())return false;
         gfx::PipelineDesc pd{};pd.shader=pbrShaders_[i];pd.indexType=gfx::IndexType::UInt32;
         pd.cull=gfx::CullMode::None;pd.colorFormat=colourFormat_;pd.label=sd.label;
-        if(transition) {
-            pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
-            pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
-        }else {
-            pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-            pd.stride=sizeof(std::array<float,2>);
-        }
+        setVertices(pd,transition);
         pbrPipelines_[i]=d.createPipeline(pd);return pbrPipelines_[i].valid();
     }
     bool prepareVirtualVariants(gfx::Device& d,bool transition,bool feedback,bool far,bool macroAppearance=false) {
@@ -1382,11 +1363,10 @@ private:
         auto& sources=feedback?feedbackSources_:virtualSources_;
         if(attempted[i])return pipelines[i].valid();
         attempted[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
-        auto& source=sources[i];source=macroAppearance?shaders::geometryClipmapMacroShaderSource(transition,true,far):
-                                            far?shaders::geometryClipmapFarControlShaderSource(transition,!feedback,feedback):
-                                            shaders::geometryClipmapVirtualShaderSource(transition,feedback);
+        auto& source=sources[i];source=landTexts({.shows=feedback?LandVariant::Shows::Pages:LandVariant::Shows::Light,
+            .seam=transition,.pages=true,.farMaps=far,.look=macroAppearance});
         gfx::ShaderDesc sd{};
-        sd.glslVertex=source.vertex.c_str();sd.glslFragment=source.fragment.c_str();sd.msl=source.metal.c_str();
+        useTexts(sd,source);
         sd.textureSlots=(feedback?7:kTerrainControlVirtualTextureSlots)+(far?1:0);sd.uniformSlots=macroAppearance?6:far?5:4;
         sd.label=feedback?"GeometryClipmap VT feedback":"GeometryClipmap VT PBR";
         sd.linearTarget=!feedback&&colourFormat_==gfx::PixelFormat::RGBA16F;
@@ -1394,38 +1374,25 @@ private:
         gfx::PipelineDesc pd=feedback?gfx::virtualTextureFeedbackPipelineDesc(shaders[i],true):gfx::PipelineDesc{};
         pd.shader=shaders[i];pd.indexType=gfx::IndexType::UInt32;pd.cull=gfx::CullMode::None;
         pd.colorFormat=feedback?gfx::PixelFormat::RGBA8:colourFormat_;pd.label=sd.label;
-        if(transition) {
-            pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
-            pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
-        }else {
-            pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-            pd.stride=sizeof(std::array<float,2>);
-        }
+        setVertices(pd,transition);
         pipelines[i]=d.createPipeline(pd);return pipelines[i].valid();
     }
     bool prepareLocalLightPipeline(gfx::Device& d,bool transition,bool vt,bool far,bool appearance) {
-        const auto i=geometryClipmapLocalLightKey(transition,vt,far,appearance);
-        const int slots=geometryClipmapLocalLightTextureSlot(vt,far)+1;
+        const auto i=landKey(transition,vt,far,appearance);
+        const int slots=landLampsSlot(vt,far)+1;
         if(d.maxFragmentTextureSlots()<slots||d.maxUniformBytes()<sizeof(LightUniforms))return false;
         if(!localLightAttempted_[i]){
             localLightAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
             auto& src=localLightSources_[i];
-            try{src=shaders::geometryClipmapLocalLightShaderSource(transition,vt,far,appearance);}
-            catch(const std::logic_error&){return false;}
+            src=landTexts({.seam=transition,.pages=vt,.farMaps=far,.look=appearance,.lamps=true});
             gfx::ShaderDesc sd{};
-            sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
-            sd.textureSlots=slots;sd.uniformSlots=7;
+            useTexts(sd,src);
+            sd.textureSlots=slots;sd.uniformSlots=kLandLampsUniform+1;
             sd.label="GeometryClipmap local lights";sd.linearTarget=colourFormat_==gfx::PixelFormat::RGBA16F;
             localLightShaders_[i]=d.createShader(sd);if(!localLightShaders_[i].valid())return false;
             gfx::PipelineDesc pd{};pd.shader=localLightShaders_[i];pd.indexType=gfx::IndexType::UInt32;
             pd.cull=gfx::CullMode::None;pd.colorFormat=colourFormat_;pd.label=sd.label;
-            if(transition){
-                pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
-                pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
-            }else{
-                pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-                pd.stride=sizeof(std::array<float,2>);
-            }
+            setVertices(pd,transition);
             localLightPipelines_[i]=d.createPipeline(pd);
         }
         localLightReady_[i]=localLightPipelines_[i].valid()&&
@@ -1433,30 +1400,24 @@ private:
         return localLightReady_[i];
     }
     bool prepareReceiverPipeline(gfx::Device& d,bool surface,bool transition,bool vt,bool far,bool appearance) {
-        const auto i=geometryClipmapReceiverIndex(surface,transition,vt,far,appearance);
+        const auto i=landReceiverKey(surface,transition,vt,far,appearance);
         const int slots=(vt?kTerrainControlVirtualTextureSlots:7)+(far?1:0);
         const auto format=gfx::PixelFormat::RGBA16F;
         if(d.maxFragmentTextureSlots()<slots||!d.supports(format))return false;
         if(!receiverAttempted_[i]) {
             receiverAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
             auto& src=receiverSources_[i];
-            try{src=shaders::geometryClipmapReceiverShaderSource(surface,transition,vt,far,appearance);}
-            catch(const std::logic_error&){return false;}
+            src=landTexts({.shows=surface?LandVariant::Shows::Surface:LandVariant::Shows::Material,
+                .seam=transition,.pages=vt,.farMaps=far,.look=appearance});
             gfx::ShaderDesc sd{};
-            sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
+            useTexts(sd,src);
             sd.textureSlots=slots;sd.uniformSlots=appearance?6:far?5:vt?4:3;
             sd.label=surface?"GeometryClipmap surface receiver":"GeometryClipmap material receiver";
             sd.linearTarget=true;
             receiverShaders_[i]=d.createShader(sd);if(!receiverShaders_[i].valid())return false;
             gfx::PipelineDesc pd{};pd.shader=receiverShaders_[i];pd.indexType=gfx::IndexType::UInt32;
             pd.cull=gfx::CullMode::None;pd.colorFormat=format;pd.label=sd.label;
-            if(transition){
-                pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
-                pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
-            }else{
-                pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-                pd.stride=sizeof(std::array<float,2>);
-            }
+            setVertices(pd,transition);
             receiverPipelines_[i]=d.createPipeline(pd);
         }
         receiverReady_[i]=receiverPipelines_[i].valid()&&
@@ -1464,7 +1425,7 @@ private:
         return receiverReady_[i];
     }
     bool prepareMacroReceiverPipeline(gfx::Device& d,bool surface,bool transition,bool relief){
-        const auto i=geometryClipmapMacroReceiverIndex(surface,transition,relief);
+        const auto i=landReliefReceiverKey(surface,transition,relief);
         const auto format=gfx::PixelFormat::RGBA16F;
         const int slots=relief?kTerrainMacroReliefTextureSlots:7;
         if(d.maxFragmentTextureSlots()<slots||!d.supports(format)||
@@ -1472,22 +1433,16 @@ private:
         if(!macroReceiverAttempted_[i]){
             macroReceiverAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
             auto& src=macroReceiverSources_[i];
-            try{src=shaders::geometryClipmapMacroReceiverShaderSource(surface,transition,relief);}
-            catch(const std::logic_error&){return false;}
+            src=landTexts({.shows=surface?LandVariant::Shows::Surface:LandVariant::Shows::Material,.seam=transition,.look=true,
+                .relief=relief?LandVariant::Relief::Heights:LandVariant::Relief::Grains});
             gfx::ShaderDesc sd{};
-            sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
+            useTexts(sd,src);
             sd.textureSlots=slots;sd.uniformSlots=7;sd.linearTarget=true;
             sd.label=surface?"GeometryClipmap MACRO surface receiver":"GeometryClipmap MACRO material receiver";
             macroReceiverShaders_[i]=d.createShader(sd);if(!macroReceiverShaders_[i].valid())return false;
             gfx::PipelineDesc pd{};pd.shader=macroReceiverShaders_[i];pd.indexType=gfx::IndexType::UInt32;
             pd.cull=gfx::CullMode::None;pd.colorFormat=format;pd.label=sd.label;
-            if(transition){
-                pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
-                pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
-            }else{
-                pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-                pd.stride=sizeof(std::array<float,2>);
-            }
+            setVertices(pd,transition);
             macroReceiverPipelines_[i]=d.createPipeline(pd);
         }
         macroReceiverReady_[i]=macroReceiverPipelines_[i].valid()&&
@@ -1507,21 +1462,15 @@ private:
         if(!replayAttempted_[i]) {
             replayAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
             auto& src=replaySources_[i];
-            src=shaders::geometryClipmapMacroReplayShaderSource(transition,vt,far,appearance,native);
+            src=landTexts({.seam=transition,.pages=vt,.farMaps=far,.look=appearance,.tile=true,.tileCentre=native});
             gfx::ShaderDesc sd{};
-            sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
+            useTexts(sd,src);
             sd.textureSlots=slots;sd.uniformSlots=8;sd.linearTarget=true;sd.label="Clipmap MACRO occluder replay";
             replayShaders_[i]=d.createShader(sd);if(!replayShaders_[i].valid())return false;
             gfx::PipelineDesc pd{};pd.shader=replayShaders_[i];pd.indexType=gfx::IndexType::UInt32;
             pd.cull=gfx::CullMode::None;pd.colorFormat=format;pd.label=sd.label;
             pd.colorAttachmentCount=native?1:2;pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
-            if(transition){
-                pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
-                pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
-            }else{
-                pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-                pd.stride=sizeof(std::array<float,2>);
-            }
+            setVertices(pd,transition);
             replayPipelines_[i]=d.createPipeline(pd);
         }
         replayReady_[i]=replayPipelines_[i].valid()&&
@@ -1580,10 +1529,12 @@ private:
         if(!grainAttempted_[i]){
             grainAttempted_[i]=true;lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
             auto& src=grainSources_[i];
-            try {src=shaders::geometryClipmapMacroDetailShaderSource(transition,vt,far,phase,withRelief,residual);}
-            catch(const std::logic_error&){return false;}
+            using Relief=LandVariant::Relief;
+            src=landTexts({.seam=transition,.pages=vt,.farMaps=far,.look=true,.tile=!main,.tileCentre=native,
+                .relief=residual?Relief::Rest:withRelief?Relief::Heights:Relief::Grains,
+                .tileCandidate=phase==macro::TileModelPass::Candidate});
             gfx::ShaderDesc sd{};
-            sd.glslVertex=src.vertex.c_str();sd.glslFragment=src.fragment.c_str();sd.msl=src.metal.c_str();
+            useTexts(sd,src);
             sd.textureSlots=slots;sd.uniformSlots=main?7:8;sd.linearTarget=true;
             sd.label=residual?"Clipmap MACRO displaced residual":
                 withRelief?"Clipmap MACRO canonical relief":"Clipmap MACRO canonical grain";
@@ -1592,13 +1543,7 @@ private:
             pd.cull=gfx::CullMode::None;pd.colorFormat=format;pd.label=sd.label;
             pd.colorAttachmentCount=(main||native)?1:2;
             if(!main&&!native)pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
-            if(transition){
-                pd.attrCount=2;pd.attrs[0]={0,gfx::VertexFormat::Float4,0};
-                pd.attrs[1]={1,gfx::VertexFormat::Float2,16};pd.stride=sizeof(GeometryClipmapTransitionVertex);
-            }else{
-                pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-                pd.stride=sizeof(std::array<float,2>);
-            }
+            setVertices(pd,transition);
             grainPipelines_[i]=d.createPipeline(pd);
         }
         grainReady_[i]=grainPipelines_[i].valid()&&
@@ -1621,41 +1566,41 @@ private:
     std::array<uint32_t,5> counts_{};
     gfx::ShaderHandle colourShader_{},depthShader_{};
     gfx::PipelineHandle colourPipeline_{},depthPipeline_{};
-    std::string depthSource_;
+    LandTexts plainTexts_,depthTexts_;
     std::vector<Slot> slots_;
     std::vector<TransitionSlot> transitionSlots_;
     gfx::ShaderHandle transitionColourShader_{},transitionDepthShader_{};
     gfx::PipelineHandle transitionColourPipeline_{},transitionDepthPipeline_{};
-    std::string transitionDepthSource_;
+    LandTexts transitionPlainTexts_,transitionDepthTexts_;
     bool transitionAttempted_=false;
     std::array<gfx::ShaderHandle,8> pbrShaders_{};
     std::array<gfx::PipelineHandle,8> pbrPipelines_{};
     std::array<bool,8> pbrAttempted_{},pbrReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,8> pbrSources_{};
+    std::array<LandTexts,8> pbrSources_{};
     std::array<gfx::ShaderHandle,8> virtualShaders_{},feedbackShaders_{};
     std::array<gfx::PipelineHandle,8> virtualPipelines_{},feedbackPipelines_{};
     std::array<bool,8> virtualAttempted_{},feedbackAttempted_{},virtualReady_{},feedbackReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,8> virtualSources_{},feedbackSources_{};
+    std::array<LandTexts,8> virtualSources_{},feedbackSources_{};
     std::array<gfx::ShaderHandle,16> localLightShaders_{};
     std::array<gfx::PipelineHandle,16> localLightPipelines_{};
     std::array<bool,16> localLightAttempted_{},localLightReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,16> localLightSources_{};
+    std::array<LandTexts,16> localLightSources_{};
     std::array<gfx::ShaderHandle,32> receiverShaders_{};
     std::array<gfx::PipelineHandle,32> receiverPipelines_{};
     std::array<bool,32> receiverAttempted_{},receiverReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,32> receiverSources_{};
+    std::array<LandTexts,32> receiverSources_{};
     std::array<gfx::ShaderHandle,8> macroReceiverShaders_{};
     std::array<gfx::PipelineHandle,8> macroReceiverPipelines_{};
     std::array<bool,8> macroReceiverAttempted_{},macroReceiverReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,8> macroReceiverSources_{};
+    std::array<LandTexts,8> macroReceiverSources_{};
     std::array<gfx::ShaderHandle,64> replayShaders_{};
     std::array<gfx::PipelineHandle,64> replayPipelines_{};
     std::array<bool,64> replayAttempted_{},replayReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,64> replaySources_{};
+    std::array<LandTexts,64> replaySources_{};
     std::array<gfx::ShaderHandle,256> grainShaders_{};
     std::array<gfx::PipelineHandle,256> grainPipelines_{};
     std::array<bool,256> grainAttempted_{},grainReady_{};
-    std::array<shaders::GeometryClipmapPbrShaderSource,256> grainSources_{};
+    std::array<LandTexts,256> grainSources_{};
     size_t meshCharge_=0;
     uint64_t lastFence_=0;
     bool ready_=false;

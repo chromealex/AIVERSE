@@ -2,7 +2,6 @@
 #include "../gfx/GpuTier.h"
 #include "../gfx/metal/MetalIndirectSlots.h"
 #include "ModelMerge.h"
-#include "MacroSedimentSampling.h"
 #include "MacroMicroOptics.h"
 #include "MacroProjectedDetail.h"
 #include "MacroUploadedRelief.h"

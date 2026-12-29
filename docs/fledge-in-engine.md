@@ -74,7 +74,9 @@ limit, write down what exactly it lacks.
 | Velocity and reactive coverage of moving models | `object_motion` (5 programs), `object_cover` (4); libraries `model_pose` (skin, morph targets, clips) and `model_cover` (LOD pattern, dissolve, aperture, cutoff) | `Renderer3DMotionShaders.h`, `Renderer3DReactiveShaders.h` |
 | Lit surfaces and NEREID water | `lit` (one program, its variants by defines); libraries `screen_rays`, `nereid_lod`, `page_lamps` | `kLit*` in `Shaders.h`, `NereidWaveShaders.h`, `NereidFoamLodShaders.h`, `NereidRippleLodShaders.h`, `NereidWakeBudgetShaders.h`, `MacroTileMeshShaders.h`, the mesh part of the sun page and page lamp injectors |
 | Shadows and page feedback of models | `model_shadow`, `model_feedback`; libraries `model_shape`, `model_graph`, `page_feedback` | `kModelShadow*` in `ModelShaders.h`, the text in `VirtualTextureDeformedFeedback.h` |
-| The colour of models: PBR and unlit, skin, eyes, hair, cloth, snow, light that goes in, environment, probes, light maps, virtual textures, shader graphs, G-buffer, page shadows, debug views | `model_draw`; libraries `model_people`, `model_inner`, `room_probes`, `probe_grid`, `sky_picture`, `virtual_pages` | `kModelVS`, `kModelFS`, `kModelMSL` with their injectors: MACRO surfaces still use them |
+| The colour of models: PBR and unlit, skin, eyes, hair, cloth, snow, light that goes in, environment, probes, light maps, virtual textures, shader graphs, G-buffer, page shadows, debug views | `model_draw`; libraries `model_people`, `model_inner`, `room_probes`, `probe_grid`, `sky_picture`, `virtual_pages`. `ModelProgram.h` makes the texts of a variant | `ModelShaders.h`, `BakedShaders.h` and what put more text into them: `SubsurfaceShaders.h`, `SurfaceGBuffer.h`, `ReflectionProbeShaders.h`, `ModelVirtualTextureSampling.h`, `VirtualShadowSurfaceShaders.h`, `SunShadowSamplingShaders.h` |
+| MACRO on models: grains, heights, both, sediment, edges of particles, slabs, surfaces for rays, tiles | the program `macro` of `model_draw`; libraries `model_macro`, `macro_look`, `macro_hit`, `macro_height`, `macro_grains`, `macro_graph`, `macro_mix`, `macro_sediment`, `macro_slab` | `MacroModelReceiverShaders.h`, `MacroParticleMixShaders.h`, `MacroSedimentSampling.h`, `MacroSlabTransmissionShaders.h`, `MacroTileModelShaders.h`, `MacroSurfaceRayModelShaders.h` |
+| The ground of large worlds: near and far maps, materials from arrays or virtual textures, LumaWeave receivers, page requests, lamps, tiles, MACRO colours, grains and heights | `land` (4 programs, their variants by defines); libraries `land_cells`, `land_layers`, `land_relief`, `ground_light`. `LandProgram.h` makes the texts of a variant; `ground_probe` and `macro_chart` are for tests and the material microscope | 15 headers `GeometryClipmap*Shaders.h`, `TerrainControlSamplingShaders.h`, `TerrainControlAppearanceChartShaders.h`, `TerrainPbrShaders.h`, `MacroBoundedReliefSearchShaders.h`, `MacroAppearanceShaders.h`, `MacroAnalyticShaders.h`, `MacroReliefShaders.h`, `MacroCompositeShaders.h`, `MacroCrystalShaders.h`, the texts of `StochasticTileSampling.h` |
 | The interface, the canvas, the splash, Spine, overlays of the game, the video overlay | `engine/render/shaders/ui_draw.fdg`, `canvas_draw.fdg`, `engine/compute/shaders/flat_quads.fdg`, `overlay_draw.fdg` | `SplashShaders.h`, `SpineShaders.h`, `GameOverlayShaders.h`, the texts in `UiRender.cpp`, `UiLinear.cpp`, `RenderTexture.cpp`, `VideoOverlay.h` |
 | Cameras: panorama, photo, layers, the picture of a phone behind AR | `engine/render/shaders/camera_draw.fdg` | the texts in `Camera*.h`, `ArCameraBackground.h` |
 | The light of the sky in all roughness bands; rings on the water that a view sees | `engine/compute/shaders/sky_light.fdg`, `ripples.fdg` | the texts in `EnvironmentIblGpu.h`, `NereidRippleGpu*.h` |
@@ -189,7 +191,7 @@ A file can have several programs. Each has a line `// shaders.py: program name =
 where the program needs features, and its texts are in `nemi::render::file::name`.
 Shaders of the scene give each parameter its slot with `@slot(n)`. The top of `tools/fledge/shaders.py` tells what else a line there can say.
 
-Four things to know when a shader moves:
+Five things to know when a shader moves:
 
 - After a `discard()` or in a loop that depends on the pixel, `sample` is an error. For textures without mip levels
   `sample_level(..., 0.0)` reads the same.
@@ -197,6 +199,11 @@ Four things to know when a shader moves:
 - The samplers are `highp`. Shaders with `mediump` ones gave slightly coarser colours (plane mirrors: up to 0.0005).
   A line `// shaders.py: medium 1 2` keeps `mediump` for the textures of these slots, as the colour of models does for its own textures.
 - A local may not have the name of a texture that the function samples: Metal takes the local.
+- A member of a struct that `only` switches off is gone in Metal too. Do not give the whole struct to a function that names such a member: give
+  the members it needs.
+
+A test asks `render::modelTexts(variant)` for the shader of a model, as the renderer does. `tests/render/ModelVariants.h` shows what a variant really
+has (`chosen`) and whether each backend takes it (`compiles`).
 
 `tools/fledge/metal_check.py` (test `fledge_metal_texts`) reads all Metal texts with clang and a stand-in for `<metal_stdlib>`, so names, types
 and branches that do not fit show without a Mac. Run it after every change of a shader. It does not replace a run on a Mac.
@@ -223,6 +230,11 @@ what does not depend on the graph is Fledge, in one of two ways:
   `@uniform(N) c: [uvec4]` (`liqua.fdg`).
 - Compare a new kernel with the one before it on random input, every word, in both modes, before you delete that one. The CTest
   `fledge_kernels_spirv` compiles all of them for Vulkan; the tests of each twin compare them with the CPU.
+- **Test a kernel without C++.** A kernel is Fledge, so a test in Fledge calls it like any function. `tests/fledge/kernels/NAME.fdg`
+  compares `engine/compute/shaders/NAME.fdg` with a package on the CPU and prints runs of it with `record.fdg`.
+  `tools/fledge/kernel_tests.py NAME` runs it and writes `recorded/NAME.txt`. `nemi_compute_gpu_{metal,vulkan,gles}` repeat every
+  recorded run on the GPU and compare the buffers (`tests/render/recorded_kernels.h`). A new kernel needs no host in C++ for this
+  and no line in CMake. `circles.fdg` and `corridor.fdg` are examples.
 - `atomic_add` and the like give the new value; GLSL and MSL give the old one. Only `atomic_exchange` gives the old one.
 - WebGPU finds the translation of a shader by the hash of its GLSL: record its pack again (docs/webgpu.md).
 

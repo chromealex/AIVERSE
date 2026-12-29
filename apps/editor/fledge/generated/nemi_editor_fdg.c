@@ -11920,7 +11920,7 @@ static tn_arr * f_atlas_shape(int32_t v0, int32_t v1, tn_arr * v2, int32_t v3, u
 static tn_arr * f_atlas_outline(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, double v4, int32_t v5);
 static double f_atlas_area(tn_arr * v0);
 static tn_arr * f_picture_resized(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
-static S_9_Color f_picture_edge(tn_arr * v0, int32_t v1, int32_t v2);
+static inline S_9_Color f_picture_edge(tn_arr * v0, int32_t v1, int32_t v2);
 static void f_picture_flatten(tn_arr * v0, S_9_Color v1);
 static void f_picture_blit(tn_arr * v0, int32_t v1, int32_t v2, tn_arr * v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7, float v8);
 static void f_picture_fill(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, S_9_Color v7);
@@ -11935,7 +11935,7 @@ static tn_arr * f_icon_runs(tn_arr * v0);
 static tn_arr * f_ico_nemi_editor_fdg(tn_arr * v0, tn_arr * v1, tn_arr * v2);
 static tn_arr * f_icns_nemi_editor_fdg(tn_str * v0, tn_arr * v1, tn_arr * v2);
 static tn_enum * f_ui_palette(tn_str * v0);
-static S_18_Palette f_ui_design(int64_t v0);
+static inline S_18_Palette f_ui_design(int64_t v0);
 static tn_arr * f_ui_control(S_18_Palette v0, tn_str * v1, int32_t v2, int32_t v3, int32_t v4);
 static tn_arr * f_ui_resources(void);
 static tn_arr * f_ui_resource(S_18_Palette v0, int32_t v1, int32_t v2);
@@ -11949,7 +11949,7 @@ static S_5_Land * f__land(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_a
 static float f_ground_corner(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5, int32_t v6, int32_t v7);
 static float f_ground_height(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5, int32_t v6, tn_arr * v7, float v8, float v9);
 static float f_ground_drawn(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5, int32_t v6, tn_arr * v7, float v8, float v9);
-static S_5_GroundSpan f_ground_span(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5);
+static inline S_5_GroundSpan f_ground_span(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5);
 static tn_arr * f_ground_borders(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5, tn_arr * v6, S_5_GroundArea v7, uint8_t v8, int32_t v9);
 static void f_ground_cover(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3);
 static float f_ground_top(int32_t v0, int32_t v1, tn_arr * v2, float v3, float v4, float v5);
@@ -11962,7 +11962,7 @@ static tn_arr * f_plant_cards(S_11_Clump v0, tn_arr * v1, int32_t v2, uint8_t v3
 static tn_arr * f_plant_card_triangles(int32_t v0, int32_t v1, uint8_t v2);
 static tn_enum * f_plant_bloom(S_11_Clump v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4);
 static tn_arr * f_plant_bloom_triangles(int32_t v0, int32_t v1);
-static S_13_Touched f_relief_sculpt(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, S_13_Dab v4);
+static inline S_13_Touched f_relief_sculpt(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, S_13_Dab v4);
 static tn_arr * f_relief_rows(tn_arr * v0, int32_t v1, int32_t v2, float v3, float v4);
 static tn_arr * f_relief_heights(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, float v5, float v6);
 static void f_globe_follow(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4);
@@ -11991,43 +11991,43 @@ static tn_arr * f_names_edited(tn_str * v0, tn_arr * v1, tn_arr * v2);
 static uint8_t f_lua_defines(tn_str * v0, tn_str * v1);
 static float f_ray_triangles(S_8_Ray v0, tn_arr * v1, int32_t v2, tn_arr * v3, float v4, float v5);
 static float f_ray_box(S_8_Ray v0, S_8_PickBox v1);
-static S_8_PickHit f_ray_boxes(S_8_Ray v0, tn_arr * v1);
+static inline S_8_PickHit f_ray_boxes(S_8_Ray v0, tn_arr * v1);
 static int32_t f_handles_hit(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4);
-static S_6_HandleDrag f_handles_begin(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4);
-static S_6_HandleDrag f_handles_drag(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, float v3, float v4, S_6_HandleSteps v5, tn_arr * v6);
+static inline S_6_HandleDrag f_handles_begin(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4);
+static inline S_6_HandleDrag f_handles_drag(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, float v3, float v4, S_6_HandleSteps v5, tn_arr * v6);
 static tn_arr * f_handles_preview(S_6_HandleDrag v0);
 static tn_arr * f_handles_draw(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, S_6_HandleDrag v3, float v4);
 static int32_t f_corner_hit_nemi_editor_fdg(float v0, float v1, float v2, float v3, float v4, float v5);
 static tn_arr * f_corner_draw_nemi_editor_fdg(float v0, float v1, float v2, float v3, uint8_t v4);
-static S_6_PullDrag f_pull_begin_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5);
-static S_6_PullDrag f_pull_drag_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, S_6_PullDrag v2, float v3, float v4, uint8_t v5);
+static inline S_6_PullDrag f_pull_begin_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5);
+static inline S_6_PullDrag f_pull_drag_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, S_6_PullDrag v2, float v3, float v4, uint8_t v5);
 static tn_arr * f_pull_draw_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, int32_t v4);
 static float f_shell_inside_nemi_editor_fdg(tn_arr * v0, int32_t v1, tn_arr * v2);
 static uint8_t f_shell_hides_nemi_editor_fdg(S_vec3 v0, S_vec3 v1, uint8_t v2, S_vec3 v3, float v4, float v5);
-static S_10_PreviewAct f_preview_press(S_10_PreviewHand v0, S_10_PreviewPress v1);
-static S_10_PreviewView f_preview_go(S_10_PreviewView v0, S_10_PreviewWay v1);
-static S_6_OrbitView f_view_nearest(S_6_OrbitView v0, S_6_OrbitView v1);
-static S_6_OrbitView f_view_glide(S_6_OrbitView v0, S_6_OrbitView v1, float v2);
+static inline S_10_PreviewAct f_preview_press(S_10_PreviewHand v0, S_10_PreviewPress v1);
+static inline S_10_PreviewView f_preview_go(S_10_PreviewView v0, S_10_PreviewWay v1);
+static inline S_6_OrbitView f_view_nearest(S_6_OrbitView v0, S_6_OrbitView v1);
+static inline S_6_OrbitView f_view_glide(S_6_OrbitView v0, S_6_OrbitView v1, float v2);
 static tn_arr * f_peer_lines_nemi_editor_fdg(S_vec3 v0, S_vec3 v1);
 static uint8_t f_box_beside_nemi_editor_fdg(tn_arr * v0, S_vec3 v1, S_vec3 v2, float v3, float v4);
-static S_6_OrbitView f_view_orbit(S_6_OrbitView v0, float v1, float v2);
-static S_6_OrbitView f_view_look(S_6_OrbitView v0, float v1, float v2, float v3, float v4, float v5);
-static S_6_OrbitView f_view_zoom(S_6_OrbitView v0, float v1, float v2, float v3, uint8_t v4);
-static S_6_OrbitView f_view_pan(S_6_OrbitView v0, float v1, float v2);
-static S_6_OrbitView f_view_walk(S_6_OrbitView v0, float v1, float v2, float v3);
+static inline S_6_OrbitView f_view_orbit(S_6_OrbitView v0, float v1, float v2);
+static inline S_6_OrbitView f_view_look(S_6_OrbitView v0, float v1, float v2, float v3, float v4, float v5);
+static inline S_6_OrbitView f_view_zoom(S_6_OrbitView v0, float v1, float v2, float v3, uint8_t v4);
+static inline S_6_OrbitView f_view_pan(S_6_OrbitView v0, float v1, float v2);
+static inline S_6_OrbitView f_view_walk(S_6_OrbitView v0, float v1, float v2, float v3);
 static tn_arr * f_file_adpcm(tn_arr * v0, int32_t v1, int32_t v2, uint8_t v3);
 static tn_arr * f_file_tga(tn_arr * v0, int32_t v1, int32_t v2, uint8_t v3);
 static tn_arr * f_file_halved(tn_arr * v0, int32_t v1, int32_t v2);
 static tn_arr * f_file_astc(tn_arr * v0);
 static tn_arr * f_file_astc_ktx2(int32_t v0, uint8_t v1, int32_t v2, int32_t v3, tn_arr * v4);
 static int32_t f_planet_sculpt(tn_arr * v0, int32_t v1, tn_arr * v2, tn_arr * v3, int32_t v4, S_13_Daub v5);
-static S_vec3 f_planet_way(int32_t v0, float v1, float v2, int32_t v3);
+static inline S_vec3 f_planet_way(int32_t v0, float v1, float v2, int32_t v3);
 static tn_arr * f_planet_covered(int32_t v0, float v1, float v2, float v3, float v4);
 static tn_arr * f_picture_averaged(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, uint8_t v5);
 static void f_picture_green_down(tn_arr * v0, int32_t v1, int32_t v2);
-static S_1_Point f__(S_1_Point v0, S_1_Point v1);
-static S_1_Point f___121(S_1_Point v0, S_1_Point v1);
-static S_1_Point f___122(S_1_Point v0, double v1);
+static inline S_1_Point f__(S_1_Point v0, S_1_Point v1);
+static inline S_1_Point f___121(S_1_Point v0, S_1_Point v1);
+static inline S_1_Point f___122(S_1_Point v0, double v1);
 static double f__across_atlas_mesh(S_1_Point v0, S_1_Point v1);
 static int64_t f__side(S_1_Corner v0, S_1_Corner v1, S_1_Corner v2);
 static double f_area(tn_arr * v0);
@@ -12039,7 +12039,7 @@ static double f__length(S_1_Point v0);
 static tn_arr * f__simple(tn_arr * v0);
 static E9 f__meeting(tn_arr * v0, int32_t v1);
 static tn_arr * f__cut(tn_arr * v0, int32_t v1, S_1_Point v2);
-static S_1_Point f__outward(S_1_Point v0, S_1_Point v1);
+static inline S_1_Point f__outward(S_1_Point v0, S_1_Point v1);
 static tn_arr * f__wider(tn_arr * v0, double v1);
 static int64_t f__rounded_atlas_mesh(double v0);
 static tn_arr * f_outline(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, double v4, int32_t v5);
@@ -12056,16 +12056,16 @@ static int32_t f__after(tn_arr * v0, int32_t v1);
 static int32_t f__last_taken(tn_arr * v0, int32_t v1, int32_t v2);
 static int32_t f__next_free(S_2_Page * v0, int32_t v1, int32_t v2, int32_t v3);
 static void f__take(S_2_Page * v0, int32_t v1, int32_t v2, int32_t v3);
-static S_2_Spot f__spot_atlas_pack(S_2_Page * v0, S_2_Shape * v1, S_2_Shape * v2, int32_t v3);
+static inline S_2_Spot f__spot_atlas_pack(S_2_Page * v0, S_2_Shape * v1, S_2_Shape * v2, int32_t v3);
 static void f__put_atlas_pack(S_2_Page * v0, S_2_Shape * v1, int32_t v2, int32_t v3);
 static S_2_Shape * f__shape(S_2_Job * v0, int32_t v1, int32_t v2);
 static S_2_Shape * f__tested(S_2_Job * v0, int32_t v1, int32_t v2);
-static S_2_Size f__box(S_2_Shape * v0);
+static inline S_2_Size f__box(S_2_Shape * v0);
 static void f__prepare(S_2_Job * v0);
 static uint8_t f__fits(S_2_Job * v0, int32_t v1, int32_t v2);
 static S_2_Bin * f__bin(S_2_Job * v0, int32_t v1, int32_t v2);
 static S_2_Bin * f__again(S_2_Bin * v0);
-static S_2_Place f__add_atlas_pack(S_2_Job * v0, S_2_Bin * v1, int32_t v2);
+static inline S_2_Place f__add_atlas_pack(S_2_Job * v0, S_2_Bin * v1, int32_t v2);
 static tn_arr * f__sorted(S_2_Job * v0, tn_arr * v1);
 static uint8_t f__before(S_2_Job * v0, int32_t v1, int32_t v2);
 static tn_arr * f__packed_atlas_pack(S_2_Job * v0, tn_arr * v1, int32_t v2, int32_t v3);
@@ -12079,8 +12079,8 @@ static tn_enum * f__pack(S_2_Job * v0, int64_t v1);
 static int64_t f__whole(S_2_Pages * v0);
 static S_2_Job * f__job(S_2_Job * v0, int32_t v1, int32_t v2);
 static tn_enum * f_pack(S_2_Job * v0);
-static S_2_Settings f__set(int32_t v0, int32_t v1);
-static S_2_Sprite f__square_atlas_pack(int32_t v0);
+static inline S_2_Settings f__set(int32_t v0, int32_t v1);
+static inline S_2_Sprite f__square_atlas_pack(int32_t v0);
 static void f_disc(S_3_Layer * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
 static void f_rect(S_3_Layer * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5);
 static void f_raise(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6);
@@ -12105,7 +12105,7 @@ static float f__between(float v0, float v1, float v2, float v3, float v4, float 
 static float f__point(S_5_Land * v0, S_5_Detail * v1, int32_t v2, int32_t v3);
 static float f_height(S_5_Land * v0, S_5_Detail * v1, float v2, float v3);
 static float f_drawn(S_5_Land * v0, S_5_Detail * v1, float v2, float v3);
-static S_5_GroundSpan f_span(S_5_Land * v0);
+static inline S_5_GroundSpan f_span(S_5_Land * v0);
 static int32_t f__region(S_5_Land * v0, tn_arr * v1, int32_t v2, int32_t v3);
 static int32_t f__owner(int32_t v0, int32_t v1, int32_t v2);
 static uint8_t f__lines(tn_arr * v0, S_5_Land * v1, tn_arr * v2, S_5_GroundArea v3, uint8_t v4, int32_t v5, int32_t v6, uint8_t v7);
@@ -12116,28 +12116,28 @@ static int32_t f__to(float v0, float v1, float v2, int32_t v3);
 static void f_cover(S_5_Top * v0, tn_arr * v1);
 static float f_top_height(S_5_Top * v0, float v1, float v2, float v3);
 static S_5_Land * f__flat(int32_t v0, int32_t v1);
-static S_vec3 f__axis(S_6_HandleAxes v0, int32_t v1);
-static S_vec3 f__unit_handles(S_vec3 v0);
+static inline S_vec3 f__axis(S_6_HandleAxes v0, int32_t v1);
+static inline S_vec3 f__unit_handles(S_vec3 v0);
 static uint8_t f__finite_handles(float v0);
-static S_6__Spot f__spot_handles(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2);
-static S_vec3 f__behind(tn_arr * v0, float v1, float v2, float v3);
-static S_6__Ray f__ray(tn_arr * v0, S_6_HandleEye v1, float v2, float v3);
-static S_6__Hit f__plane(S_6__Ray v0, S_vec3 v1, S_vec3 v2);
-static S_6__Way f__along(S_6__Ray v0, S_vec3 v1, S_vec3 v2);
-static S_6__Placed f__place(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2, S_6_HandleAxes v3, tn_arr * v4);
-static S_6_HandleAxes f__across_handles(S_vec3 v0);
+static inline S_6__Spot f__spot_handles(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2);
+static inline S_vec3 f__behind(tn_arr * v0, float v1, float v2, float v3);
+static inline S_6__Ray f__ray(tn_arr * v0, S_6_HandleEye v1, float v2, float v3);
+static inline S_6__Hit f__plane(S_6__Ray v0, S_vec3 v1, S_vec3 v2);
+static inline S_6__Way f__along(S_6__Ray v0, S_vec3 v1, S_vec3 v2);
+static inline S_6__Placed f__place(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2, S_6_HandleAxes v3, tn_arr * v4);
+static inline S_6_HandleAxes f__across_handles(S_vec3 v0);
 static uint8_t f__square_handles(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2, S_6_HandleAxes v3, int32_t v4, float v5, tn_arr * v6);
 static uint8_t f__inside_handles(tn_arr * v0, float v1, float v2);
 static float f__off(float v0, float v1, float v2, float v3, float v4, float v5);
 static uint8_t f__skips(S_6_HandleSet v0, int32_t v1);
 static int32_t f_hit(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4);
-static S_6_HandleDrag f__no_drag(S_6_HandleSet v0);
-static S_6_HandleDrag f_begin(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4);
+static inline S_6_HandleDrag f__no_drag(S_6_HandleSet v0);
+static inline S_6_HandleDrag f_begin(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4);
 static float f__stepped(float v0, float v1);
 static float f__factor(float v0, S_6_HandleSteps v1);
-static S_6_HandleDrag f_drag(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, float v3, float v4, S_6_HandleSteps v5, tn_arr * v6);
-static S_6__Turn f__turn_handles(S_vec3 v0, float v1);
-static S_vec3 f__turned(S_6__Turn v0, S_vec3 v1);
+static inline S_6_HandleDrag f_drag(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, float v3, float v4, S_6_HandleSteps v5, tn_arr * v6);
+static inline S_6__Turn f__turn_handles(S_vec3 v0, float v1);
+static inline S_vec3 f__turned(S_6__Turn v0, S_vec3 v1);
 static tn_arr * f__times_handles(tn_arr * v0, tn_arr * v1);
 static tn_arr * f__moved(S_vec3 v0);
 static uint8_t f__changes(S_6_HandleDrag v0, int32_t v1);
@@ -12161,30 +12161,30 @@ static void f__text_handles(tn_arr * v0, float v1, float v2, float v3, tn_arr * 
 static int64_t f__axis_color(int32_t v0);
 static void f__draw_squares(tn_arr * v0, tn_arr * v1, S_6_HandleEye v2, S_6_HandleSet v3, S_6_HandleDrag v4, S_vec3 v5, float v6, float v7);
 static void f__draw_rings(tn_arr * v0, tn_arr * v1, S_6_HandleEye v2, S_6_HandleSet v3, S_6_HandleDrag v4, S_vec3 v5, float v6, float v7);
-static S_6__Spot f__on_ring(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, S_vec3 v3, float v4, float v5);
+static inline S_6__Spot f__on_ring(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, S_vec3 v3, float v4, float v5);
 static void f__draw_turn(tn_arr * v0, tn_arr * v1, S_6_HandleEye v2, S_6_HandleDrag v3, S_vec3 v4, float v5, float v6, float v7);
 static void f__draw_reading(tn_arr * v0, tn_arr * v1, S_6_HandleEye v2, S_6_HandleDrag v3, S_6__Placed v4, float v5);
 static tn_arr * f_draw_handles(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, S_6_HandleDrag v3, float v4);
-static S_6__Corner f__corner_handles(float v0, float v1);
-static S_6_HandleAxes f__basis(float v0, float v1);
-static S_vec3 f__arm_handles(int32_t v0);
+static inline S_6__Corner f__corner_handles(float v0, float v1);
+static inline S_6_HandleAxes f__basis(float v0, float v1);
+static inline S_vec3 f__arm_handles(int32_t v0);
 static int32_t f_corner_hit_handles(float v0, float v1, float v2, float v3, float v4, float v5);
 static void f__draw_letter(tn_arr * v0, int32_t v1, float v2, float v3, float v4, int64_t v5);
 static tn_arr * f_corner_draw_handles(float v0, float v1, float v2, float v3, uint8_t v4);
-static S_vec3 f__looking(float v0, float v1);
-static S_6_OrbitView f_orbit(S_6_OrbitView v0, float v1, float v2);
-static S_6_OrbitView f_look(S_6_OrbitView v0, S_vec3 v1, float v2, float v3);
-static S_6_OrbitView f_zoom(S_6_OrbitView v0, float v1, float v2, float v3, uint8_t v4);
-static S_6_OrbitView f_pan(S_6_OrbitView v0, float v1, float v2);
+static inline S_vec3 f__looking(float v0, float v1);
+static inline S_6_OrbitView f_orbit(S_6_OrbitView v0, float v1, float v2);
+static inline S_6_OrbitView f_look(S_6_OrbitView v0, S_vec3 v1, float v2, float v3);
+static inline S_6_OrbitView f_zoom(S_6_OrbitView v0, float v1, float v2, float v3, uint8_t v4);
+static inline S_6_OrbitView f_pan(S_6_OrbitView v0, float v1, float v2);
 static float f_remainderf(float v0, float v1);
-static S_6_OrbitView f_nearest_turn(S_6_OrbitView v0, S_6_OrbitView v1);
-static S_6_OrbitView f_glide(S_6_OrbitView v0, S_6_OrbitView v1, float v2);
+static inline S_6_OrbitView f_nearest_turn(S_6_OrbitView v0, S_6_OrbitView v1);
+static inline S_6_OrbitView f_glide(S_6_OrbitView v0, S_6_OrbitView v1, float v2);
 static tn_arr * f_peer_lines_handles(S_vec3 v0, S_vec3 v1);
 static uint8_t f_box_beside_handles(tn_arr * v0, S_vec3 v1, S_vec3 v2, float v3, float v4);
-static S_6_OrbitView f_walk(S_6_OrbitView v0, float v1, float v2, float v3);
-static S_vec3 f__pull_right(S_6_HandleEye v0);
-static S_6_PullDrag f_pull_begin_handles(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5);
-static S_6_PullDrag f_pull_drag_handles(tn_arr * v0, S_6_HandleEye v1, S_6_PullDrag v2, float v3, float v4, uint8_t v5);
+static inline S_6_OrbitView f_walk(S_6_OrbitView v0, float v1, float v2, float v3);
+static inline S_vec3 f__pull_right(S_6_HandleEye v0);
+static inline S_6_PullDrag f_pull_begin_handles(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5);
+static inline S_6_PullDrag f_pull_drag_handles(tn_arr * v0, S_6_HandleEye v1, S_6_PullDrag v2, float v3, float v4, uint8_t v5);
 static tn_arr * f_pull_draw_handles(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, int32_t v4);
 static tn_str * f__said(tn_arr * v0);
 static tn_arr * f__top(void);
@@ -12201,9 +12201,9 @@ static float f_triangles(S_8_Ray v0, tn_arr * v1, int32_t v2, tn_arr * v3, float
 static uint8_t f__finite_picking(float v0);
 static uint8_t f__slab(tn_arr * v0, float v1, float v2, float v3);
 static float f_box_picking(S_8_Ray v0, S_8_PickBox v1);
-static S_8_PickHit f_boxes(S_8_Ray v0, tn_arr * v1);
+static inline S_8_PickHit f_boxes(S_8_Ray v0, tn_arr * v1);
 static float f_shell_inside_picking(tn_arr * v0, int32_t v1, tn_arr * v2);
-static S_vec3 f__corner_picking(tn_arr * v0, int32_t v1);
+static inline S_vec3 f__corner_picking(tn_arr * v0, int32_t v1);
 static uint8_t f_shell_hides_picking(S_vec3 v0, S_vec3 v1, uint8_t v2, S_vec3 v3, float v4, float v5);
 static int32_t f_byte(float v0);
 static float f__part_pictures(int32_t v0);
@@ -12212,7 +12212,7 @@ static double f__slope(S_9_Picture * v0, int32_t v1, int32_t v2, int32_t v3);
 static void f_green_down(S_9_Picture * v0);
 static tn_arr * f__weights(int32_t v0, int32_t v1, int32_t v2);
 static tn_arr * f_resized_pictures(S_9_Picture * v0, int32_t v1, int32_t v2);
-static S_9_Color f_edge(S_9_Picture * v0);
+static inline S_9_Color f_edge(S_9_Picture * v0);
 static float f__mean(int32_t v0, int32_t v1);
 static int32_t f__seen(S_9_Picture * v0, int32_t v1, int32_t v2, tn_arr * v3);
 static void f_flatten(tn_arr * v0, S_9_Color v1);
@@ -12235,11 +12235,11 @@ static uint8_t f__run_pictures(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3);
 static tn_arr * f_icns_pictures(tn_str * v0, tn_arr * v1, tn_arr * v2);
 static uint8_t f__same(tn_arr * v0, tn_arr * v1);
 static double f_fmod(double v0, double v1);
-static S_10_PreviewAct f_press(S_10_PreviewHand v0, S_10_PreviewPress v1);
+static inline S_10_PreviewAct f_press(S_10_PreviewHand v0, S_10_PreviewPress v1);
 static double f__wrap(double v0);
 static uint8_t f__pushed(float v0, float v1, float v2);
-static S_10__Arm f__arm_preview_view(S_10_PreviewView v0);
-static S_10_PreviewView f_go(S_10_PreviewView v0, S_10_PreviewWay v1);
+static inline S_10__Arm f__arm_preview_view(S_10_PreviewView v0);
+static inline S_10_PreviewView f_go(S_10_PreviewView v0, S_10_PreviewWay v1);
 static uint8_t f__full(S_11_Photo * v0, int32_t v1, int32_t v2);
 static tn_arr * f_cutout(S_11_Photo * v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5);
 static void f_hide(S_11_Photo * v0, tn_arr * v1);
@@ -12248,7 +12248,7 @@ static int32_t f__packed_plant(float v0);
 static tn_arr * f_normals(S_11_Photo * v0);
 static void f_spread(S_11_Photo * v0, int32_t v1);
 static tn_enum * f_root(S_11_Photo * v0);
-static S_11__Way f__way(float v0, float v1, float v2);
+static inline S_11__Way f__way(float v0, float v1, float v2);
 static void f__vertex(tn_arr * v0, S_11_Clump v1, float v2, float v3, float v4, S_11__Way v5, float v6, float v7);
 static tn_arr * f_cards(S_11_Clump v0, tn_arr * v1, int32_t v2, uint8_t v3);
 static tn_arr * f_card_triangles(int32_t v0, int32_t v1, uint8_t v2);
@@ -12290,7 +12290,7 @@ static float f__signed(int64_t v0);
 static int64_t f__mixed_relief(int32_t v0, int32_t v1, int64_t v2);
 static float f__hills(float v0, float v1, int64_t v2);
 static int32_t f__index(S_13_Corners * v0, int32_t v1, int32_t v2);
-static S_13_Touched f_sculpt(S_13_Corners * v0, uint8_t v1, S_13_Dab v2);
+static inline S_13_Touched f_sculpt(S_13_Corners * v0, uint8_t v1, S_13_Dab v2);
 static tn_arr * f_rows(tn_arr * v0, int32_t v1, int32_t v2, float v3, float v4);
 static tn_arr * f_heights(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, float v5, float v6);
 static int32_t f__corner_relief(S_13_Globe * v0, int32_t v1, int32_t v2, int32_t v3);
@@ -12300,9 +12300,9 @@ static int32_t f_globe_sculpt_relief(S_13_Globe * v0, S_13_Points * v1, uint8_t 
 static int32_t f_coarse_sculpt(tn_arr * v0, int32_t v1, S_13_Points * v2, uint8_t v3, S_13_Daub v4);
 static float f__angle(S_13_Points * v0, int32_t v1, float v2, float v3, float v4);
 static float f__near(tn_arr * v0, S_13_Points * v1, int32_t v2, float v3);
-static S_vec3 f_face_way(int32_t v0, float v1, float v2, int32_t v3);
+static inline S_vec3 f_face_way(int32_t v0, float v1, float v2, int32_t v3);
 static float f__bent(float v0, int32_t v1);
-static S_vec3 f__face_way(int32_t v0, float v1, float v2);
+static inline S_vec3 f__face_way(int32_t v0, float v1, float v2);
 static tn_arr * f_covered(int32_t v0, float v1, float v2, float v3, float v4);
 static uint8_t f_is_glb(tn_str * v0);
 static int64_t f__word(tn_str * v0, int32_t v1);
@@ -12324,17 +12324,17 @@ static tn_enum * f_utf16_resource_repair(tn_str * v0, int32_t v1);
 static tn_str * f_escaped(tn_str * v0);
 static tn_str * f__file(tn_str * v0, tn_str * v1);
 static tn_str * f__links_resource_repair(tn_str * v0, uint8_t v1);
-static S_15__V f__add_surface_proxy(S_15__V v0, S_15__V v1);
-static S_15__V f__times_surface_proxy(S_15__V v0, float v1);
+static inline S_15__V f__add_surface_proxy(S_15__V v0, S_15__V v1);
+static inline S_15__V f__times_surface_proxy(S_15__V v0, float v1);
 static float f__dot(S_15__V v0, S_15__V v1);
-static S_15__V f__cross(S_15__V v0, S_15__V v1);
-static S_15__V f__unit_surface_proxy(S_15__V v0);
+static inline S_15__V f__cross(S_15__V v0, S_15__V v1);
+static inline S_15__V f__unit_surface_proxy(S_15__V v0);
 static float f__linear(float v0);
 static float f__srgb(float v0);
 static int32_t f__byte(float v0);
 static int32_t f__inside_surface_proxy(int32_t v0, int32_t v1, uint8_t v2);
-static S_15__Texel f__texel(S_15_Source * v0, S_15_ProxyPicture v1, int32_t v2, int32_t v3, uint8_t v4);
-static S_15__Texel f__sample_surface_proxy(S_15_Source * v0, int32_t v1, float v2, float v3, uint8_t v4);
+static inline S_15__Texel f__texel(S_15_Source * v0, S_15_ProxyPicture v1, int32_t v2, int32_t v3, uint8_t v4);
+static inline S_15__Texel f__sample_surface_proxy(S_15_Source * v0, int32_t v1, float v2, float v3, uint8_t v4);
 static float f__edge_surface_proxy(float v0, float v1, float v2, float v3, float v4, float v5);
 static int32_t f__least(float v0, float v1, float v2, int32_t v3);
 static int32_t f__most(float v0, float v1, float v2, int32_t v3);
@@ -12345,15 +12345,15 @@ static tn_arr * f__connected(S_9_Picture * v0, int32_t v1, tn_arr * v2);
 static float f__clamped(float v0);
 static float f__channel_ui_art(S_9_Color v0, int32_t v1);
 static void f_shade(S_9_Picture * v0, tn_str * v1, uint8_t v2, uint8_t v3, S_9_Color v4);
-static S_9_Color f__black(void);
-static S_9_Color f__mixed_ui_art(S_9_Color v0, S_9_Color v1, float v2);
-static S_9_Color f__lit(S_9_Color v0, float v1);
-static S_9_Color f__of(tn_arr * v0, int32_t v1);
+static inline S_9_Color f__black(void);
+static inline S_9_Color f__mixed_ui_art(S_9_Color v0, S_9_Color v1, float v2);
+static inline S_9_Color f__lit(S_9_Color v0, float v1);
+static inline S_9_Color f__of(tn_arr * v0, int32_t v1);
 static void f__put_ui_art(tn_arr * v0, int32_t v1, S_9_Color v2);
 static void f_state(tn_arr * v0, tn_str * v1);
 static float f__weight(float v0);
-static S_16__Shares f__shares(S_16_Dyes v0, float v1, float v2);
-static S_9_Color f__dyed(S_16_Dyes v0, S_9_Color v1, S_9_Color v2, uint8_t v3);
+static inline S_16__Shares f__shares(S_16_Dyes v0, float v1, float v2);
+static inline S_9_Color f__dyed(S_16_Dyes v0, S_9_Color v1, S_9_Color v2, uint8_t v3);
 static void f_dye(S_9_Picture * v0, S_16_Dyes v1);
 static tn_arr * f_plate(int32_t v0, int32_t v1, int32_t v2, uint8_t v3, S_9_Color v4, S_9_Color v5);
 static tn_arr * f_names(void);
@@ -12373,20 +12373,20 @@ static void f__made(S_18_Tile * v0, S_17__Look * v1, tn_str * v2);
 static void f__rare(S_18_Tile * v0, S_17__Look * v1, tn_str * v2);
 static tn_enum * f_sign(tn_str * v0, S_9_Color v1);
 static uint8_t f__pixels(S_18_Palette v0);
-static S_9_Color f_rgb(int32_t v0);
+static inline S_9_Color f_rgb(int32_t v0);
 static float f_between(float v0, float v1, float v2);
-static S_9_Color f_mix(S_9_Color v0, S_9_Color v1, float v2);
-static S_9_Color f_white(void);
-static S_9_Color f_ink(void);
-static S_18_Palette f__fixed(int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
+static inline S_9_Color f_mix(S_9_Color v0, S_9_Color v1, float v2);
+static inline S_9_Color f_white(void);
+static inline S_9_Color f_ink(void);
+static inline S_18_Palette f__fixed(int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
 static tn_enum * f_named(tn_str * v0);
 static int64_t f__next(S_18__Dice * v0);
 static S_18__Dice * f__dice(int64_t v0);
 static int32_t f__below(S_18__Dice * v0, int32_t v1);
 static int32_t f__range(S_18__Dice * v0, int32_t v1, int32_t v2);
-static S_9_Color f__wheel(int32_t v0, int32_t v1, int32_t v2);
+static inline S_9_Color f__wheel(int32_t v0, int32_t v1, int32_t v2);
 static float f__channel_ui_tiles(int32_t v0, int32_t v1, int32_t v2);
-static S_18_Palette f_generated(int64_t v0);
+static inline S_18_Palette f_generated(int64_t v0);
 static S_18_Tile * f_tile(S_18_Palette v0, int32_t v1, int32_t v2, int32_t v3);
 static void f_paint(S_18_Tile * v0, tn_arr * v1, S_9_Color v2, S_9_Color v3);
 static void f__crossed(tn_arr * v0, float v1, tn_arr * v2);
@@ -12446,21 +12446,21 @@ static double f_cos2(double v0);
 static float f_sin2f(float v0);
 static float f_cos2f(float v0);
 static int64_t f_shader_u32(int64_t v0);
-static S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1);
-static S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2);
-static S_vec3 f_shader_new_vec3_float(float v0);
-static S_vec2 f_shader_new_vec2_float_float(float v0, float v1);
-static S_vec3 f_shader_neg_vec3(S_vec3 v0);
-static S_vec3 f_shader_mul_vec3_float(S_vec3 v0, float v1);
+static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1);
+static inline S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2);
+static inline S_vec3 f_shader_new_vec3_float(float v0);
+static inline S_vec2 f_shader_new_vec2_float_float(float v0, float v1);
+static inline S_vec3 f_shader_neg_vec3(S_vec3 v0);
+static inline S_vec3 f_shader_mul_vec3_float(S_vec3 v0, float v1);
 static float f_shader_fn_length_vec3(S_vec3 v0);
 static float f_shader_fn_dot_vec3_vec3(S_vec3 v0, S_vec3 v1);
-static S_vec3 f_shader_fn_cross_vec3_vec3(S_vec3 v0, S_vec3 v1);
+static inline S_vec3 f_shader_fn_cross_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static int64_t f_shader_cvt_u32_int(int32_t v0);
-static S_vec3 f_shader_copy_vec3(S_vec3 v0);
-static S_vec2 f_shader_copy_vec2(S_vec2 v0);
+static inline S_vec3 f_shader_copy_vec3(S_vec3 v0);
+static inline S_vec2 f_shader_copy_vec2(S_vec2 v0);
 static void f_shader_assign_vec3(S_vec3 v0, S_vec3 v1);
 static void f_shader_assign_vec2(S_vec2 v0, S_vec2 v1);
-static S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
+static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static int32_t f_clamp_int_(int32_t v0, int32_t v1, int32_t v2);
 static float f_clamp_f32_(float v0, float v1, float v2);
 static double f_clamp_f64_(double v0, double v1, double v2);
@@ -12881,7 +12881,7 @@ t40->f2 = v0;
 tn_arr * t41 = f_resized_pictures(t40, v3, v4);
 return t41;
 }
-static S_9_Color f_picture_edge(tn_arr * v0, int32_t v1, int32_t v2) {
+static inline S_9_Color f_picture_edge(tn_arr * v0, int32_t v1, int32_t v2) {
 S_9_Picture * t42 = tn_alloc(sizeof(S_9_Picture));
 t42->f0 = v1;
 t42->f1 = v2;
@@ -12981,7 +12981,7 @@ static tn_enum * f_ui_palette(tn_str * v0) {
 tn_enum * t59 = f_named(v0);
 return t59;
 }
-static S_18_Palette f_ui_design(int64_t v0) {
+static inline S_18_Palette f_ui_design(int64_t v0) {
 S_18_Palette t60 = f_generated(v0);
 return t60;
 }
@@ -13073,7 +13073,7 @@ t79->f1 = v7;
 float t80 = f_drawn(t78, t79, v8, v9);
 return t80;
 }
-static S_5_GroundSpan f_ground_span(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5) {
+static inline S_5_GroundSpan f_ground_span(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5) {
 S_5_Land * t81 = f__land(v0, v1, v2, v3, v4, v5);
 S_5_GroundSpan t82 = f_span(t81);
 return t82;
@@ -13168,7 +13168,7 @@ static tn_arr * f_plant_bloom_triangles(int32_t v0, int32_t v1) {
 tn_arr * t105 = f_bloom_triangles(v0, v1);
 return t105;
 }
-static S_13_Touched f_relief_sculpt(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, S_13_Dab v4) {
+static inline S_13_Touched f_relief_sculpt(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, S_13_Dab v4) {
 S_13_Corners * t106 = tn_alloc(sizeof(S_13_Corners));
 t106->f0 = v1;
 t106->f1 = v2;
@@ -13333,7 +13333,7 @@ static float f_ray_box(S_8_Ray v0, S_8_PickBox v1) {
 float t144 = f_box_picking(v0, v1);
 return t144;
 }
-static S_8_PickHit f_ray_boxes(S_8_Ray v0, tn_arr * v1) {
+static inline S_8_PickHit f_ray_boxes(S_8_Ray v0, tn_arr * v1) {
 S_8_PickHit t145 = f_boxes(v0, v1);
 return t145;
 }
@@ -13341,11 +13341,11 @@ static int32_t f_handles_hit(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, fl
 int32_t t146 = f_hit(v0, v1, v2, v3, v4);
 return t146;
 }
-static S_6_HandleDrag f_handles_begin(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4) {
+static inline S_6_HandleDrag f_handles_begin(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4) {
 S_6_HandleDrag t147 = f_begin(v0, v1, v2, v3, v4);
 return t147;
 }
-static S_6_HandleDrag f_handles_drag(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, float v3, float v4, S_6_HandleSteps v5, tn_arr * v6) {
+static inline S_6_HandleDrag f_handles_drag(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, float v3, float v4, S_6_HandleSteps v5, tn_arr * v6) {
 S_6_HandleDrag t148 = f_drag(v0, v1, v2, v3, v4, v5, v6);
 return t148;
 }
@@ -13365,11 +13365,11 @@ static tn_arr * f_corner_draw_nemi_editor_fdg(float v0, float v1, float v2, floa
 tn_arr * t152 = f_corner_draw_handles(v0, v1, v2, v3, v4);
 return t152;
 }
-static S_6_PullDrag f_pull_begin_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5) {
+static inline S_6_PullDrag f_pull_begin_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5) {
 S_6_PullDrag t153 = f_pull_begin_handles(v0, v1, v2, v3, v4, v5);
 return t153;
 }
-static S_6_PullDrag f_pull_drag_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, S_6_PullDrag v2, float v3, float v4, uint8_t v5) {
+static inline S_6_PullDrag f_pull_drag_nemi_editor_fdg(tn_arr * v0, S_6_HandleEye v1, S_6_PullDrag v2, float v3, float v4, uint8_t v5) {
 S_6_PullDrag t154 = f_pull_drag_handles(v0, v1, v2, v3, v4, v5);
 return t154;
 }
@@ -13385,19 +13385,19 @@ static uint8_t f_shell_hides_nemi_editor_fdg(S_vec3 v0, S_vec3 v1, uint8_t v2, S
 uint8_t t157 = f_shell_hides_picking(v0, v1, v2, v3, v4, v5);
 return t157;
 }
-static S_10_PreviewAct f_preview_press(S_10_PreviewHand v0, S_10_PreviewPress v1) {
+static inline S_10_PreviewAct f_preview_press(S_10_PreviewHand v0, S_10_PreviewPress v1) {
 S_10_PreviewAct t158 = f_press(v0, v1);
 return t158;
 }
-static S_10_PreviewView f_preview_go(S_10_PreviewView v0, S_10_PreviewWay v1) {
+static inline S_10_PreviewView f_preview_go(S_10_PreviewView v0, S_10_PreviewWay v1) {
 S_10_PreviewView t159 = f_go(v0, v1);
 return t159;
 }
-static S_6_OrbitView f_view_nearest(S_6_OrbitView v0, S_6_OrbitView v1) {
+static inline S_6_OrbitView f_view_nearest(S_6_OrbitView v0, S_6_OrbitView v1) {
 S_6_OrbitView t160 = f_nearest_turn(v0, v1);
 return t160;
 }
-static S_6_OrbitView f_view_glide(S_6_OrbitView v0, S_6_OrbitView v1, float v2) {
+static inline S_6_OrbitView f_view_glide(S_6_OrbitView v0, S_6_OrbitView v1, float v2) {
 S_6_OrbitView t161 = f_glide(v0, v1, v2);
 return t161;
 }
@@ -13409,24 +13409,24 @@ static uint8_t f_box_beside_nemi_editor_fdg(tn_arr * v0, S_vec3 v1, S_vec3 v2, f
 uint8_t t163 = f_box_beside_handles(v0, v1, v2, v3, v4);
 return t163;
 }
-static S_6_OrbitView f_view_orbit(S_6_OrbitView v0, float v1, float v2) {
+static inline S_6_OrbitView f_view_orbit(S_6_OrbitView v0, float v1, float v2) {
 S_6_OrbitView t164 = f_orbit(v0, v1, v2);
 return t164;
 }
-static S_6_OrbitView f_view_look(S_6_OrbitView v0, float v1, float v2, float v3, float v4, float v5) {
+static inline S_6_OrbitView f_view_look(S_6_OrbitView v0, float v1, float v2, float v3, float v4, float v5) {
 S_vec3 t165 = f_shader_new_vec3_float_float_float(v1, v2, v3);
 S_6_OrbitView t166 = f_look(v0, t165, v4, v5);
 return t166;
 }
-static S_6_OrbitView f_view_zoom(S_6_OrbitView v0, float v1, float v2, float v3, uint8_t v4) {
+static inline S_6_OrbitView f_view_zoom(S_6_OrbitView v0, float v1, float v2, float v3, uint8_t v4) {
 S_6_OrbitView t167 = f_zoom(v0, v1, v2, v3, v4);
 return t167;
 }
-static S_6_OrbitView f_view_pan(S_6_OrbitView v0, float v1, float v2) {
+static inline S_6_OrbitView f_view_pan(S_6_OrbitView v0, float v1, float v2) {
 S_6_OrbitView t168 = f_pan(v0, v1, v2);
 return t168;
 }
-static S_6_OrbitView f_view_walk(S_6_OrbitView v0, float v1, float v2, float v3) {
+static inline S_6_OrbitView f_view_walk(S_6_OrbitView v0, float v1, float v2, float v3) {
 S_6_OrbitView t169 = f_walk(v0, v1, v2, v3);
 return t169;
 }
@@ -13458,7 +13458,7 @@ uint8_t t176 = f_brush(v4);
 int32_t t177 = f_coarse_sculpt(v0, v1, t175, t176, v5);
 return t177;
 }
-static S_vec3 f_planet_way(int32_t v0, float v1, float v2, int32_t v3) {
+static inline S_vec3 f_planet_way(int32_t v0, float v1, float v2, int32_t v3) {
 S_vec3 t178 = f_face_way(v0, v1, v2, v3);
 return t178;
 }
@@ -13483,21 +13483,21 @@ t182->f2 = v0;
 f_green_down(t182);
 tn_release(mark);
 }
-static S_1_Point f__(S_1_Point v0, S_1_Point v1) {
+static inline S_1_Point f__(S_1_Point v0, S_1_Point v1) {
 double t183 = v0.f0;
 double t184 = v1.f0;
 double t185 = v0.f1;
 double t186 = v1.f1;
 return ((S_1_Point){ .f0 = (t183 + t184), .f1 = (t185 + t186) });
 }
-static S_1_Point f___121(S_1_Point v0, S_1_Point v1) {
+static inline S_1_Point f___121(S_1_Point v0, S_1_Point v1) {
 double t187 = v0.f0;
 double t188 = v1.f0;
 double t189 = v0.f1;
 double t190 = v1.f1;
 return ((S_1_Point){ .f0 = (t187 - t188), .f1 = (t189 - t190) });
 }
-static S_1_Point f___122(S_1_Point v0, double v1) {
+static inline S_1_Point f___122(S_1_Point v0, double v1) {
 double t191 = v0.f0;
 double t192 = v0.f1;
 return ((S_1_Point){ .f0 = (t191 * v1), .f1 = (t192 * v1) });
@@ -14055,7 +14055,7 @@ if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow(v3, sizeof(S_1_Point));
 
 return v3;
 }
-static S_1_Point f__outward(S_1_Point v0, S_1_Point v1) {
+static inline S_1_Point f__outward(S_1_Point v0, S_1_Point v1) {
 S_1_Point v2;
 double v3;
 S_1_Point t390 = f___121(v1, v0);
@@ -15368,7 +15368,7 @@ int32_t t946 = t945 > v8 ? t945 : v8;
 if (__builtin_expect((uint64_t)t943 >= (uint64_t)t942->len, 0)) tn_panic(1, 50331886, t943, t942->len);
 ((int32_t *)t942->p)[t943] = t946;
 }
-static S_2_Spot f__spot_atlas_pack(S_2_Page * v0, S_2_Shape * v1, S_2_Shape * v2, int32_t v3) {
+static inline S_2_Spot f__spot_atlas_pack(S_2_Page * v0, S_2_Shape * v1, S_2_Shape * v2, int32_t v3) {
 S_2_Spot v4;
 int32_t v5;
 int32_t v6;
@@ -15736,7 +15736,7 @@ if (__builtin_expect((uint64_t)t1149 >= (uint64_t)t1145->len, 0)) tn_panic(1, 50
 S_2_Shape * t1150 = ((S_2_Shape * *)t1145->p)[t1149];
 return t1150;
 }
-static S_2_Size f__box(S_2_Shape * v0) {
+static inline S_2_Size f__box(S_2_Shape * v0) {
 int32_t v1;
 int32_t v2;
 int32_t v3;
@@ -15997,7 +15997,7 @@ t1256->f0 = t1245;
 t1256->f1 = t1255;
 return t1256;
 }
-static S_2_Place f__add_atlas_pack(S_2_Job * v0, S_2_Bin * v1, int32_t v2) {
+static inline S_2_Place f__add_atlas_pack(S_2_Job * v0, S_2_Bin * v1, int32_t v2) {
 S_2_Sprite v3;
 S_2_Place v4;
 int32_t v5;
@@ -17552,10 +17552,10 @@ default: __builtin_unreachable();
 }
 return t1828;
 }
-static S_2_Settings f__set(int32_t v0, int32_t v1) {
+static inline S_2_Settings f__set(int32_t v0, int32_t v1) {
 return ((S_2_Settings){ .f0 = 64, .f1 = 2, .f2 = 1, .f3 = 1, .f4 = 16, .f5 = v1, .f6 = v0 });
 }
-static S_2_Sprite f__square_atlas_pack(int32_t v0) {
+static inline S_2_Sprite f__square_atlas_pack(int32_t v0) {
 return ((S_2_Sprite){ .f0 = v0, .f1 = v0, .f2 = 0, .f3 = 0, .f4 = 0 });
 }
 static void f_disc(S_3_Layer * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4) {
@@ -19602,7 +19602,7 @@ int32_t t2628; if (__builtin_expect(__builtin_sub_overflow(v13, v11, &t2628), 0)
 float t2629 = f__between(t2623, t2624, t2625, t2626, ((v8 - ((float)v10)) / ((float)t2627)), ((v9 - ((float)v11)) / ((float)t2628)));
 return t2629;
 }
-static S_5_GroundSpan f_span(S_5_Land * v0) {
+static inline S_5_GroundSpan f_span(S_5_Land * v0) {
 S_5_GroundSpan v1;
 int32_t v2;
 int32_t v3;
@@ -20379,7 +20379,7 @@ t2842->f4 = t2841;
 t2842->f5 = (1.5f);
 return t2842;
 }
-static S_vec3 f__axis(S_6_HandleAxes v0, int32_t v1) {
+static inline S_vec3 f__axis(S_6_HandleAxes v0, int32_t v1) {
 if ((v1 == 0)) {
 S_vec3 t2843 = v0.f0;
 return t2843;
@@ -20391,7 +20391,7 @@ return t2844;
 S_vec3 t2845 = v0.f2;
 return t2845;
 }
-static S_vec3 f__unit_handles(S_vec3 v0) {
+static inline S_vec3 f__unit_handles(S_vec3 v0) {
 float v1;
 float t2846 = f_shader_fn_dot_vec3_vec3(v0, v0);
 float t2847 = sqrtf(t2846);
@@ -20416,7 +20416,7 @@ return t2848;
 static uint8_t f__finite_handles(float v0) {
 return ((v0 - v0) == (0.0f));
 }
-static S_6__Spot f__spot_handles(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2) {
+static inline S_6__Spot f__spot_handles(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2) {
 float v3;
 float v4;
 float v5;
@@ -20476,7 +20476,7 @@ float t2886 = v1.f3;
 S_6__Spot t2887 = (S_6__Spot){ .f0 = ((((v4 / v3) * (0.5f)) + (0.5f)) * t2885), .f1 = (((1.0f) - (((v5 / v3) * (0.5f)) + (0.5f))) * t2886), .f2 = 1 };
 return t2887;
 }
-static S_vec3 f__behind(tn_arr * v0, float v1, float v2, float v3) {
+static inline S_vec3 f__behind(tn_arr * v0, float v1, float v2, float v3) {
 float v4;
 int64_t t2888 = (int64_t)19;
 if (__builtin_expect((uint64_t)t2888 >= (uint64_t)v0->len, 0)) tn_panic(1, 117440609, t2888, v0->len);
@@ -20530,7 +20530,7 @@ float t2919 = ((float *)v0->p)[t2918];
 S_vec3 t2920 = f_shader_new_vec3_float_float_float((((((t2897 * v1) + (t2899 * v2)) + (t2901 * v3)) + t2903) / v4), (((((t2905 * v1) + (t2907 * v2)) + (t2909 * v3)) + t2911) / v4), (((((t2913 * v1) + (t2915 * v2)) + (t2917 * v3)) + t2919) / v4));
 return t2920;
 }
-static S_6__Ray f__ray(tn_arr * v0, S_6_HandleEye v1, float v2, float v3) {
+static inline S_6__Ray f__ray(tn_arr * v0, S_6_HandleEye v1, float v2, float v3) {
 float v4;
 float v5;
 S_vec3 v6;
@@ -20545,7 +20545,7 @@ S_vec3 t2925 = f_shader_sub_vec3_vec3(t2924, v6);
 S_vec3 t2926 = f__unit_handles(t2925);
 return ((S_6__Ray){ .f0 = v6, .f1 = t2926 });
 }
-static S_6__Hit f__plane(S_6__Ray v0, S_vec3 v1, S_vec3 v2) {
+static inline S_6__Hit f__plane(S_6__Ray v0, S_vec3 v1, S_vec3 v2) {
 S_6__Hit v3;
 float v4;
 float v5;
@@ -20576,7 +20576,7 @@ S_vec3 t2938 = f_shader_mul_vec3_float(t2937, v5);
 S_vec3 t2939 = f_shader_add_vec3_vec3(t2936, t2938);
 return ((S_6__Hit){ .f0 = t2939, .f1 = 1 });
 }
-static S_6__Way f__along(S_6__Ray v0, S_vec3 v1, S_vec3 v2) {
+static inline S_6__Way f__along(S_6__Ray v0, S_vec3 v1, S_vec3 v2) {
 S_vec3 v3;
 float v4;
 float v5;
@@ -20603,7 +20603,7 @@ v8 = (((v4 * v6) - v5) / v7);
 uint8_t t2948 = f__finite_handles(v8);
 return ((S_6__Way){ .f0 = v8, .f1 = t2948 });
 }
-static S_6__Placed f__place(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2, S_6_HandleAxes v3, tn_arr * v4) {
+static inline S_6__Placed f__place(tn_arr * v0, S_6_HandleEye v1, S_vec3 v2, S_6_HandleAxes v3, tn_arr * v4) {
 S_6__Placed v5;
 S_6__Spot v6;
 float v7;
@@ -20666,7 +20666,7 @@ float t2976 = v6.f1;
 float t2977 = tn_max_f32((6.0f), (v7 * (0.09f)));
 return ((S_6__Placed){ .f0 = t2975, .f1 = t2976, .f2 = t2977, .f3 = v7, .f4 = v9, .f5 = 1 });
 }
-static S_6_HandleAxes f__across_handles(S_vec3 v0) {
+static inline S_6_HandleAxes f__across_handles(S_vec3 v0) {
 S_vec3 v1;
 S_vec3 v2;
 S_vec3 t2978 = f_shader_new_vec3_float_float_float((1.0f), (0.0f), (0.0f));
@@ -21039,7 +21039,7 @@ v14 = v17;
 int32_t t3109 = v9;
 tn_release(mark); return t3109;
 }
-static S_6_HandleDrag f__no_drag(S_6_HandleSet v0) {
+static inline S_6_HandleDrag f__no_drag(S_6_HandleSet v0) {
 S_vec3 v1;
 S_vec3 t3110 = f_shader_new_vec3_float((0.0f));
 v1 = t3110;
@@ -21064,7 +21064,7 @@ int32_t t3117 = v0.f2;
 S_6_HandleDrag t3118 = (S_6_HandleDrag){ .f0 = t3111, .f1 = t3112, .f2 = t3113, .f3 = v1, .f4 = v1, .f5 = v1, .f6 = v1, .f7 = (0.0f), .f8 = (0.0f), .f9 = (1.0f), .f10 = (1.0f), .f11 = (0.0f), .f12 = (0.0f), .f13 = (0.0f), .f14 = (0.0f), .f15 = t3114, .f16 = (-1), .f17 = t3117, .f18 = 0, .f19 = 0 };
 return t3118;
 }
-static S_6_HandleDrag f_begin(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4) {
+static inline S_6_HandleDrag f_begin(tn_arr * v0, S_6_HandleEye v1, S_6_HandleSet v2, float v3, float v4) {
 S_6_HandleDrag v5;
 int32_t v6;
 S_6__Placed v7;
@@ -21209,7 +21209,7 @@ break;
 float t3176 = f_clamp_f32_(t3171, (0.01f), (100.0f));
 return t3176;
 }
-static S_6_HandleDrag f_drag(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, float v3, float v4, S_6_HandleSteps v5, tn_arr * v6) {
+static inline S_6_HandleDrag f_drag(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, float v3, float v4, S_6_HandleSteps v5, tn_arr * v6) {
 S_6_HandleDrag v7;
 float v8;
 float v9;
@@ -21455,12 +21455,12 @@ v7.f15 = t3286;
 }
 return v7;
 }
-static S_6__Turn f__turn_handles(S_vec3 v0, float v1) {
+static inline S_6__Turn f__turn_handles(S_vec3 v0, float v1) {
 S_vec3 t3287 = f__unit_handles(v0);
 S_vec3 t3288 = f_shader_mul_vec3_float(t3287, (f_sin2f((v1 * (0.5f)))));
 return ((S_6__Turn){ .f0 = t3288, .f1 = (f_cos2f((v1 * (0.5f)))) });
 }
-static S_vec3 f__turned(S_6__Turn v0, S_vec3 v1) {
+static inline S_vec3 f__turned(S_6__Turn v0, S_vec3 v1) {
 S_vec3 v2;
 S_vec3 t3289 = v0.f0;
 S_vec3 t3290 = f_shader_fn_cross_vec3_vec3(t3289, v1);
@@ -22400,7 +22400,7 @@ tn_release(m3530);
 }
 tn_side_exit(&sv0);
 }
-static S_6__Spot f__on_ring(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, S_vec3 v3, float v4, float v5) {
+static inline S_6__Spot f__on_ring(tn_arr * v0, S_6_HandleEye v1, S_6_HandleDrag v2, S_vec3 v3, float v4, float v5) {
 S_vec3 t3565 = v2.f1;
 S_6__Turn t3566 = f__turn_handles(t3565, (v4 * (0.017453292f)));
 S_vec3 t3567 = v2.f5;
@@ -22974,14 +22974,14 @@ f__draw_reading(v5, v0, v1, v3, v9, v10);
 }
 return v5;
 }
-static S_6__Corner f__corner_handles(float v0, float v1) {
+static inline S_6__Corner f__corner_handles(float v0, float v1) {
 float v2;
 float t3777 = tn_min_f32(v0, v1);
 float t3778 = f_clamp_f32_((t3777 * (0.065f)), (24.0f), (160.0f));
 v2 = t3778;
 return ((S_6__Corner){ .f0 = (v0 - (v2 * (1.75f))), .f1 = (v2 * (1.75f)), .f2 = v2 });
 }
-static S_6_HandleAxes f__basis(float v0, float v1) {
+static inline S_6_HandleAxes f__basis(float v0, float v1) {
 S_vec3 v2;
 S_vec3 v3;
 S_vec3 t3779 = f_shader_new_vec3_float_float_float(((- (f_sin2f(v0))) * (f_cos2f(v1))), (- (f_sin2f(v1))), ((- (f_cos2f(v0))) * (f_cos2f(v1))));
@@ -22991,7 +22991,7 @@ v3 = t3780;
 S_vec3 t3781 = f_shader_fn_cross_vec3_vec3(v3, v2);
 return ((S_6_HandleAxes){ .f0 = v3, .f1 = t3781, .f2 = v2 });
 }
-static S_vec3 f__arm_handles(int32_t v0) {
+static inline S_vec3 f__arm_handles(int32_t v0) {
 float v1;
 float t3782;
 uint8_t t3783 = ((v0 % 2) == 1);
@@ -23326,13 +23326,13 @@ break;
 f__quad(v5, (t3868 - v24), (t3869 - v24), (t3870 + v24), (t3871 - v24), (t3872 + v24), (t3873 + v24), (t3874 - v24), (t3875 + v24), t3876);
 return v5;
 }
-static S_vec3 f__looking(float v0, float v1) {
+static inline S_vec3 f__looking(float v0, float v1) {
 float v2;
 v2 = (f_cos2f(v1));
 S_vec3 t3880 = f_shader_new_vec3_float_float_float(((- (f_sin2f(v0))) * v2), (- (f_sin2f(v1))), ((- (f_cos2f(v0))) * v2));
 return t3880;
 }
-static S_6_OrbitView f_orbit(S_6_OrbitView v0, float v1, float v2) {
+static inline S_6_OrbitView f_orbit(S_6_OrbitView v0, float v1, float v2) {
 S_6_OrbitView v3;
 v3 = v0;
 float t3881 = v3.f2;
@@ -23342,7 +23342,7 @@ float t3883 = f_clamp_f32_((t3882 + (v2 * (0.007f))), (- (1.52f)), (1.52f));
 v3.f3 = t3883;
 return v3;
 }
-static S_6_OrbitView f_look(S_6_OrbitView v0, S_vec3 v1, float v2, float v3) {
+static inline S_6_OrbitView f_look(S_6_OrbitView v0, S_vec3 v1, float v2, float v3) {
 S_6_OrbitView v4;
 float v5;
 S_6_OrbitView t3884 = f_orbit(v0, v2, v3);
@@ -23359,7 +23359,7 @@ S_vec3 t3892 = f_shader_sub_vec3_vec3(v1, t3891);
 v4.f0 = t3892;
 return v4;
 }
-static S_6_OrbitView f_zoom(S_6_OrbitView v0, float v1, float v2, float v3, uint8_t v4) {
+static inline S_6_OrbitView f_zoom(S_6_OrbitView v0, float v1, float v2, float v3, uint8_t v4) {
 S_6_OrbitView v5;
 float v6;
 v5 = v0;
@@ -23389,7 +23389,7 @@ float t3903 = f_clamp_f32_(v6, v2, v3);
 v5.f1 = t3903;
 return v5;
 }
-static S_6_OrbitView f_pan(S_6_OrbitView v0, float v1, float v2) {
+static inline S_6_OrbitView f_pan(S_6_OrbitView v0, float v1, float v2) {
 S_6_OrbitView v3;
 float v4;
 S_vec3 v5;
@@ -23418,7 +23418,7 @@ v3.f0 = t3919;
 return v3;
 }
 static float f_remainderf(float v0, float v1) { return x_remainderf(v0, v1); }
-static S_6_OrbitView f_nearest_turn(S_6_OrbitView v0, S_6_OrbitView v1) {
+static inline S_6_OrbitView f_nearest_turn(S_6_OrbitView v0, S_6_OrbitView v1) {
 S_6_OrbitView v2;
 v2 = v1;
 float t3920 = v0.f2;
@@ -23428,7 +23428,7 @@ float t3923 = f_remainderf((t3921 - t3922), (6.2831855f));
 v2.f2 = (t3920 + t3923);
 return v2;
 }
-static S_6_OrbitView f_glide(S_6_OrbitView v0, S_6_OrbitView v1, float v2) {
+static inline S_6_OrbitView f_glide(S_6_OrbitView v0, S_6_OrbitView v1, float v2) {
 float v3;
 float v4;
 float t3924 = f_clamp_f32_((v2 / (0.24f)), (0.0f), (1.0f));
@@ -23651,7 +23651,7 @@ return 1;
 
 return 0;
 }
-static S_6_OrbitView f_walk(S_6_OrbitView v0, float v1, float v2, float v3) {
+static inline S_6_OrbitView f_walk(S_6_OrbitView v0, float v1, float v2, float v3) {
 S_6_OrbitView v4;
 float v5;
 S_vec3 v6;
@@ -23678,14 +23678,14 @@ S_vec3 t4044 = f_shader_add_vec3_vec3(t4033, t4043);
 v4.f0 = t4044;
 return v4;
 }
-static S_vec3 f__pull_right(S_6_HandleEye v0) {
+static inline S_vec3 f__pull_right(S_6_HandleEye v0) {
 S_vec3 t4045 = v0.f1;
 S_vec3 t4046 = f_shader_new_vec3_float_float_float((0.0f), (1.0f), (0.0f));
 S_vec3 t4047 = f_shader_fn_cross_vec3_vec3(t4045, t4046);
 S_vec3 t4048 = f__unit_handles(t4047);
 return t4048;
 }
-static S_6_PullDrag f_pull_begin_handles(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5) {
+static inline S_6_PullDrag f_pull_begin_handles(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5) {
 S_vec3 v6;
 S_6_Knob v7;
 S_6_PullDrag v8;
@@ -23836,7 +23836,7 @@ v8.f4 = v12;
 
 return v8;
 }
-static S_6_PullDrag f_pull_drag_handles(tn_arr * v0, S_6_HandleEye v1, S_6_PullDrag v2, float v3, float v4, uint8_t v5) {
+static inline S_6_PullDrag f_pull_drag_handles(tn_arr * v0, S_6_HandleEye v1, S_6_PullDrag v2, float v3, float v4, uint8_t v5) {
 S_6_PullDrag v6;
 S_6__Hit v7;
 S_vec3 v8;
@@ -24919,7 +24919,7 @@ break;
 float t4481 = t4473;
 tn_release(mark); return t4481;
 }
-static S_8_PickHit f_boxes(S_8_Ray v0, tn_arr * v1) {
+static inline S_8_PickHit f_boxes(S_8_Ray v0, tn_arr * v1) {
 S_8_PickHit v2;
 float v3;
 int32_t v4;
@@ -25093,7 +25093,7 @@ v3 = t4554;
 float t4555 = tn_max_f32((0.0f), ((v3 * (0.995f)) - (0.01f)));
 return t4555;
 }
-static S_vec3 f__corner_picking(tn_arr * v0, int32_t v1) {
+static inline S_vec3 f__corner_picking(tn_arr * v0, int32_t v1) {
 int64_t t4556 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t4556 >= (uint64_t)v0->len, 0)) tn_panic(1, 150995071, t4556, v0->len);
 float t4557 = ((float *)v0->p)[t4556];
@@ -25787,7 +25787,7 @@ if (__builtin_expect((uint64_t)t4888 >= (uint64_t)l4855, 0)) tn_panic(1, 1677722
 
 return v17;
 }
-static S_9_Color f_edge(S_9_Picture * v0) {
+static inline S_9_Color f_edge(S_9_Picture * v0) {
 tn_arr * v1;
 int32_t v2;
 int32_t v3;
@@ -27313,7 +27313,7 @@ return 0;
 return 1;
 }
 static double f_fmod(double v0, double v1) { return x_fmod(v0, v1); }
-static S_10_PreviewAct f_press(S_10_PreviewHand v0, S_10_PreviewPress v1) {
+static inline S_10_PreviewAct f_press(S_10_PreviewHand v0, S_10_PreviewPress v1) {
 S_10_PreviewHand v2;
 uint8_t v3;
 uint8_t v4;
@@ -27596,7 +27596,7 @@ static uint8_t f__pushed(float v0, float v1, float v2) {
 float t5624 = sqrtf((((v0 * v0) + (v1 * v1)) + (v2 * v2)));
 return (t5624 > (1e-5f));
 }
-static S_10__Arm f__arm_preview_view(S_10_PreviewView v0) {
+static inline S_10__Arm f__arm_preview_view(S_10_PreviewView v0) {
 double v1;
 double v2;
 double v3;
@@ -27610,7 +27610,7 @@ double t5628 = v0.f3;
 double t5629 = v0.f3;
 return ((S_10__Arm){ .f0 = (((f_sin2(v1)) * v3) * t5627), .f1 = ((f_sin2(v2)) * t5628), .f2 = (((f_cos2(v1)) * v3) * t5629) });
 }
-static S_10_PreviewView f_go(S_10_PreviewView v0, S_10_PreviewWay v1) {
+static inline S_10_PreviewView f_go(S_10_PreviewView v0, S_10_PreviewWay v1) {
 S_10_PreviewView v2;
 S_10__Arm v3;
 S_10__Arm v4;
@@ -28294,7 +28294,7 @@ t5928->tag = 0;
 ((V6_0 *)t5928)->f0 = (v1 / ((float)v2));
 return t5928;
 }
-static S_11__Way f__way(float v0, float v1, float v2) {
+static inline S_11__Way f__way(float v0, float v1, float v2) {
 float v3;
 float v4;
 float t5929 = sqrtf((((v0 * v0) + (v1 * v1)) + (v2 * v2)));
@@ -30408,7 +30408,7 @@ int32_t t6625 = t6624 < t6623 ? t6624 : t6623;
 int32_t t6626; if (__builtin_expect(__builtin_add_overflow(t6622, t6625, &t6626), 0)) tn_panic(217, 234881079, 0, 0);
 return t6626;
 }
-static S_13_Touched f_sculpt(S_13_Corners * v0, uint8_t v1, S_13_Dab v2) {
+static inline S_13_Touched f_sculpt(S_13_Corners * v0, uint8_t v1, S_13_Dab v2) {
 float v3;
 S_13_Touched v4;
 int64_t v5;
@@ -31945,7 +31945,7 @@ break;
 }
 return t7308;
 }
-static S_vec3 f_face_way(int32_t v0, float v1, float v2, int32_t v3) {
+static inline S_vec3 f_face_way(int32_t v0, float v1, float v2, int32_t v3) {
 float t7312 = f__bent(v1, v3);
 float t7313 = f__bent(v2, v3);
 S_vec3 t7314 = f__face_way(v0, t7312, t7313);
@@ -31954,7 +31954,7 @@ return t7314;
 static float f__bent(float v0, int32_t v1) {
 return (f_tanf((((((2.0f) * v0) / ((float)v1)) - (1.0f)) * (0.7853982f))));
 }
-static S_vec3 f__face_way(int32_t v0, float v1, float v2) {
+static inline S_vec3 f__face_way(int32_t v0, float v1, float v2) {
 S_vec3 v3;
 float v4;
 S_vec3 t7315;
@@ -33286,7 +33286,7 @@ static const struct { int32_t len; char d[2]; } s7774 = { 1, { 124,0 } };
 tn_str * t7775 = tn_join(t7748, ((tn_str *)&s7774));
 return t7775;
 }
-static S_15__V f__add_surface_proxy(S_15__V v0, S_15__V v1) {
+static inline S_15__V f__add_surface_proxy(S_15__V v0, S_15__V v1) {
 float t7776 = v0.f0;
 float t7777 = v1.f0;
 float t7778 = v0.f1;
@@ -33295,7 +33295,7 @@ float t7780 = v0.f2;
 float t7781 = v1.f2;
 return ((S_15__V){ .f0 = (t7776 + t7777), .f1 = (t7778 + t7779), .f2 = (t7780 + t7781) });
 }
-static S_15__V f__times_surface_proxy(S_15__V v0, float v1) {
+static inline S_15__V f__times_surface_proxy(S_15__V v0, float v1) {
 float t7782 = v0.f0;
 float t7783 = v0.f1;
 float t7784 = v0.f2;
@@ -33310,7 +33310,7 @@ float t7789 = v0.f2;
 float t7790 = v1.f2;
 return (((t7785 * t7786) + (t7787 * t7788)) + (t7789 * t7790));
 }
-static S_15__V f__cross(S_15__V v0, S_15__V v1) {
+static inline S_15__V f__cross(S_15__V v0, S_15__V v1) {
 float t7791 = v0.f1;
 float t7792 = v1.f2;
 float t7793 = v0.f2;
@@ -33326,7 +33326,7 @@ float t7802 = v1.f0;
 S_15__V t7803 = (S_15__V){ .f0 = ((t7791 * t7792) - (t7793 * t7794)), .f1 = ((t7795 * t7796) - (t7797 * t7798)), .f2 = ((t7799 * t7800) - (t7801 * t7802)) };
 return t7803;
 }
-static S_15__V f__unit_surface_proxy(S_15__V v0) {
+static inline S_15__V f__unit_surface_proxy(S_15__V v0) {
 float v1;
 float t7804 = f__dot(v0, v0);
 float t7805 = sqrtf(t7804);
@@ -33409,7 +33409,7 @@ break;
 }
 return t7816;
 }
-static S_15__Texel f__texel(S_15_Source * v0, S_15_ProxyPicture v1, int32_t v2, int32_t v3, uint8_t v4) {
+static inline S_15__Texel f__texel(S_15_Source * v0, S_15_ProxyPicture v1, int32_t v2, int32_t v3, uint8_t v4) {
 int64_t v5;
 float v6;
 float v7;
@@ -33461,7 +33461,7 @@ break;
 }
 return t7841;
 }
-static S_15__Texel f__sample_surface_proxy(S_15_Source * v0, int32_t v1, float v2, float v3, uint8_t v4) {
+static inline S_15__Texel f__sample_surface_proxy(S_15_Source * v0, int32_t v1, float v2, float v3, uint8_t v4) {
 S_15_ProxyPicture v5;
 float v6;
 float v7;
@@ -35396,10 +35396,10 @@ if (__builtin_expect((uint64_t)t8770 >= (uint64_t)t8767->len, 0)) tn_panic(1, 28
 }
 
 }
-static S_9_Color f__black(void) {
+static inline S_9_Color f__black(void) {
 return ((S_9_Color){ .f0 = (0.018f), .f1 = (0.024f), .f2 = (0.052f), .f3 = (1.0f) });
 }
-static S_9_Color f__mixed_ui_art(S_9_Color v0, S_9_Color v1, float v2) {
+static inline S_9_Color f__mixed_ui_art(S_9_Color v0, S_9_Color v1, float v2) {
 float t8774 = v0.f0;
 float t8775 = v1.f0;
 float t8776 = f_between(t8774, t8775, v2);
@@ -35411,7 +35411,7 @@ float t8781 = v1.f2;
 float t8782 = f_between(t8780, t8781, v2);
 return ((S_9_Color){ .f0 = t8776, .f1 = t8779, .f2 = t8782, .f3 = (1.0f) });
 }
-static S_9_Color f__lit(S_9_Color v0, float v1) {
+static inline S_9_Color f__lit(S_9_Color v0, float v1) {
 S_9_Color t8783;
 uint8_t t8784 = (v1 < (0.64f));
 switch (t8784) {
@@ -35431,7 +35431,7 @@ break;
 }
 return t8783;
 }
-static S_9_Color f__of(tn_arr * v0, int32_t v1) {
+static inline S_9_Color f__of(tn_arr * v0, int32_t v1) {
 int64_t t8789 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t8789 >= (uint64_t)v0->len, 0)) tn_panic(1, 285212800, t8789, v0->len);
 int32_t t8790 = ((tn_u8 *)v0->p)[t8789];
@@ -35529,7 +35529,7 @@ static float f__weight(float v0) {
 float t8833 = f__clamped(((0.5f) + v0));
 return t8833;
 }
-static S_16__Shares f__shares(S_16_Dyes v0, float v1, float v2) {
+static inline S_16__Shares f__shares(S_16_Dyes v0, float v1, float v2) {
 float v3;
 float v4;
 uint8_t v5;
@@ -35586,7 +35586,7 @@ float t8850 = f__weight(t8849);
 float t8851 = f__weight((((103.0f) - v1) / (27.0f)));
 return ((S_16__Shares){ .f0 = t8850, .f1 = t8851 });
 }
-static S_9_Color f__dyed(S_16_Dyes v0, S_9_Color v1, S_9_Color v2, uint8_t v3) {
+static inline S_9_Color f__dyed(S_16_Dyes v0, S_9_Color v1, S_9_Color v2, uint8_t v3) {
 float v4;
 if ((!v3)) {
 return v1;
@@ -39588,7 +39588,7 @@ t9824 = (t9825 == 1);
 }
 return t9824;
 }
-static S_9_Color f_rgb(int32_t v0) {
+static inline S_9_Color f_rgb(int32_t v0) {
 S_9_Color t9826 = (S_9_Color){ .f0 = (((float)((v0 >> (16 & 31)) & 255)) / (255.0f)), .f1 = (((float)((v0 >> (8 & 31)) & 255)) / (255.0f)), .f2 = (((float)(v0 & 255)) / (255.0f)), .f3 = (1.0f) };
 return t9826;
 }
@@ -39644,7 +39644,7 @@ break;
 }
 return t9832;
 }
-static S_9_Color f_mix(S_9_Color v0, S_9_Color v1, float v2) {
+static inline S_9_Color f_mix(S_9_Color v0, S_9_Color v1, float v2) {
 float t9834 = v0.f0;
 float t9835 = v1.f0;
 float t9836 = f_between(t9834, t9835, v2);
@@ -39659,15 +39659,15 @@ float t9844 = v1.f3;
 float t9845 = f_between(t9843, t9844, v2);
 return ((S_9_Color){ .f0 = t9836, .f1 = t9839, .f2 = t9842, .f3 = t9845 });
 }
-static S_9_Color f_white(void) {
+static inline S_9_Color f_white(void) {
 S_9_Color t9846 = f_rgb(16777215);
 return t9846;
 }
-static S_9_Color f_ink(void) {
+static inline S_9_Color f_ink(void) {
 S_9_Color t9847 = f_rgb(1052200);
 return t9847;
 }
-static S_18_Palette f__fixed(int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4) {
+static inline S_18_Palette f__fixed(int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4) {
 S_9_Color t9848 = f_rgb(v1);
 S_9_Color t9849 = f_rgb(v2);
 S_9_Color t9850 = f_rgb(v3);
@@ -39790,7 +39790,7 @@ int32_t t9889 = f__below(v0, t9888);
 int32_t t9890; if (__builtin_expect(__builtin_add_overflow(v1, t9889, &t9890), 0)) tn_panic(217, 318767241, 0, 0);
 return t9890;
 }
-static S_9_Color f__wheel(int32_t v0, int32_t v1, int32_t v2) {
+static inline S_9_Color f__wheel(int32_t v0, int32_t v1, int32_t v2) {
 float t9891 = f__channel_ui_tiles(v0, v1, v2);
 int32_t t9892; if (__builtin_expect(__builtin_add_overflow(v0, 240, &t9892), 0)) tn_panic(217, 318767247, 0, 0);
 float t9893 = f__channel_ui_tiles(t9892, v1, v2);
@@ -39811,7 +39811,7 @@ int32_t t9902; if (__builtin_expect(__builtin_sub_overflow(6000, t9901, &t9902),
 int32_t t9903; if (__builtin_expect(__builtin_mul_overflow(v2, t9902, &t9903), 0)) tn_panic(217, 318767255, 0, 0);
 return (((float)(t9903 / 6000)) / (255.0f));
 }
-static S_18_Palette f_generated(int64_t v0) {
+static inline S_18_Palette f_generated(int64_t v0) {
 S_18__Dice * v1;
 int32_t v2;
 int32_t v3;
@@ -41723,7 +41723,7 @@ static float f_cos2f(float v0) { return x_fdg_math_cos2f(v0); }
 static int64_t f_shader_u32(int64_t v0) {
 return (v0 & INT64_C(4294967295));
 }
-static S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1) {
+static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1) {
 float t10486 = v0.f0;
 float t10487 = v1.f0;
 float t10488 = v0.f1;
@@ -41732,22 +41732,22 @@ float t10490 = v0.f2;
 float t10491 = v1.f2;
 return ((S_vec3){ .f0 = (t10486 - t10487), .f1 = (t10488 - t10489), .f2 = (t10490 - t10491) });
 }
-static S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2) {
+static inline S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2) {
 return ((S_vec3){ .f0 = v0, .f1 = v1, .f2 = v2 });
 }
-static S_vec3 f_shader_new_vec3_float(float v0) {
+static inline S_vec3 f_shader_new_vec3_float(float v0) {
 return ((S_vec3){ .f0 = v0, .f1 = v0, .f2 = v0 });
 }
-static S_vec2 f_shader_new_vec2_float_float(float v0, float v1) {
+static inline S_vec2 f_shader_new_vec2_float_float(float v0, float v1) {
 return ((S_vec2){ .f0 = v0, .f1 = v1 });
 }
-static S_vec3 f_shader_neg_vec3(S_vec3 v0) {
+static inline S_vec3 f_shader_neg_vec3(S_vec3 v0) {
 float t10492 = v0.f0;
 float t10493 = v0.f1;
 float t10494 = v0.f2;
 return ((S_vec3){ .f0 = (- t10492), .f1 = (- t10493), .f2 = (- t10494) });
 }
-static S_vec3 f_shader_mul_vec3_float(S_vec3 v0, float v1) {
+static inline S_vec3 f_shader_mul_vec3_float(S_vec3 v0, float v1) {
 float t10495 = v0.f0;
 float t10496 = v0.f1;
 float t10497 = v0.f2;
@@ -41767,7 +41767,7 @@ float t10504 = v0.f2;
 float t10505 = v1.f2;
 return (((t10500 * t10501) + (t10502 * t10503)) + (t10504 * t10505));
 }
-static S_vec3 f_shader_fn_cross_vec3_vec3(S_vec3 v0, S_vec3 v1) {
+static inline S_vec3 f_shader_fn_cross_vec3_vec3(S_vec3 v0, S_vec3 v1) {
 float t10506 = v0.f1;
 float t10507 = v1.f2;
 float t10508 = v0.f2;
@@ -41786,13 +41786,13 @@ return t10518;
 static int64_t f_shader_cvt_u32_int(int32_t v0) {
 return (((int64_t)((int64_t)v0)) & INT64_C(4294967295));
 }
-static S_vec3 f_shader_copy_vec3(S_vec3 v0) {
+static inline S_vec3 f_shader_copy_vec3(S_vec3 v0) {
 float t10519 = v0.f0;
 float t10520 = v0.f1;
 float t10521 = v0.f2;
 return ((S_vec3){ .f0 = t10519, .f1 = t10520, .f2 = t10521 });
 }
-static S_vec2 f_shader_copy_vec2(S_vec2 v0) {
+static inline S_vec2 f_shader_copy_vec2(S_vec2 v0) {
 float t10522 = v0.f0;
 float t10523 = v0.f1;
 return ((S_vec2){ .f0 = t10522, .f1 = t10523 });
@@ -41811,7 +41811,7 @@ v0.f0 = t10527;
 float t10528 = v1.f1;
 v0.f1 = t10528;
 }
-static S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1) {
+static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1) {
 float t10529 = v0.f0;
 float t10530 = v1.f0;
 float t10531 = v0.f1;

@@ -9,12 +9,6 @@ namespace nemi::game {
 
 namespace {
 constexpr Real kOne = Real::fromInt(1);
-
-BwMode modeOf(BwAI::Ctx& c) {
-    if (!c.cfg.modeAuto) return c.cfg.mode;
-    for (auto& p : c.world().pts) { if (p.dom) return BwMode::Domination; if (p.koth) return BwMode::KingOfTheHill; }
-    return BwMode::Standard;
-}
 } // namespace
 
 Real BwImpl::calcTimeout(Ctx& c) {
@@ -77,38 +71,9 @@ void BwImpl::ai6Worker(Ctx& c) {
 }
 
 void BwImpl::ai6(Ctx& c) {
-    const BwMode mode = modeOf(c);
+    const BwMode mode = BwImpl::mode(c);
     const bool m11001 = c.prof.custom == "map11001", m17005 = c.prof.custom == "map17005";
-    if (m11001) {   // AI6Map11001 events: a group sent at the test target, the player taking its side
-        BwWorld& W = c.world();
-        BwAI& ai = c.ai;
-        if (ai.customFlags_.size() != c.prof.playerSidePoints.size()) {
-            ai.customFlags_.assign(c.prof.playerSidePoints.size(), 0);
-            for (size_t k = 0; k < c.prof.playerSidePoints.size(); ++k) {
-                const int pi = c.prof.playerSidePoints[k];
-                if (pi < int(W.pts.size())) {
-                    const uint8_t o = W.pts[size_t(pi)].owner;
-                    const bool bot = o == c.me() || std::find(c.cfg.botSlots.begin(), c.cfg.botSlots.end(), int(o)) != c.cfg.botSlots.end();
-                    if (o != 0 && !bot) ai.customFlags_[k] = 1;
-                }
-            }
-        }
-        if (ai.customState_ == 0)
-            for (auto& g : W.groups) if (g.to == c.prof.testAttackTarget) ai.customState_ = 1;
-        if (ai.customState_ == 1) {
-            bool all = true;
-            for (size_t k = 0; k < c.prof.playerSidePoints.size(); ++k) {
-                const int pi = c.prof.playerSidePoints[k];
-                if (pi < int(W.pts.size())) {
-                    const uint8_t o = W.pts[size_t(pi)].owner;
-                    const bool bot = o == c.me() || std::find(c.cfg.botSlots.begin(), c.cfg.botSlots.end(), int(o)) != c.cfg.botSlots.end();
-                    if (o != 0 && !bot) ai.customFlags_[k] = 1;
-                }
-                all = all && ai.customFlags_[k];
-            }
-            if (all) ai.customState_ = 2;
-        }
-    }
+    if (m11001) testAttack(c);
     BwAI& ai = c.ai;
     const BwProfile& p = c.prof;
     BwWorld& W = c.world();
@@ -148,34 +113,7 @@ void BwImpl::checkDefeat(Ctx& c) {
         ai.defeatClock_ = Real{};
         const int rnd = int(ai.rng_.below(100));
         if (d.chance <= 0 || d.chance < rnd) continue;
-        BwWorld& W = c.world();
-        bool pass = true;
-        for (auto& ck : d.checks) {
-            int my = 0, other = 0;
-            bool ok = false;
-            switch (ck.kind) {
-                case BwDefeatCheck::Points:
-                case BwDefeatCheck::Units: {
-                    if (ck.kind == BwDefeatCheck::Points) for (auto& p : W.pts) (p.owner == c.me() ? my : other)++;
-                    else {
-                        my = W.players[c.me()].units;
-                        for (auto& pi : c.sim.players()) if (pi.slot != c.me() && pi.alive) other += W.players[pi.slot].units;
-                    }
-                    const int all = my + other;
-                    if (all > 0) ok = bwCompare(ck.cmp, Real::fromInt(my * 100 / all + ck.delta), Real::fromInt(other * 100 / all));
-                    break;
-                }
-                case BwDefeatCheck::Morale: {
-                    Real lo = kBwInf;
-                    for (auto& pi : c.sim.players()) if (pi.slot != c.me() && pi.alive) lo = fxMin(lo, W.players[pi.slot].morale);
-                    ok = lo < kBwInf && bwCompare(ck.cmp, W.players[c.me()].morale + Real::fromInt(ck.delta), lo);
-                    break;
-                }
-                case BwDefeatCheck::Time: ok = bwCompare(ck.cmp, W.time, Real::fromInt(ck.delta)); break;
-            }
-            if (!ok) { pass = false; break; }
-        }
-        if (pass) { Command s; s.type = kCmdSurrender; c.submit(s); return; }
+        if (givesUp(c, d)) { Command s; s.type = kCmdSurrender; c.submit(s); return; }
     }
 }
 

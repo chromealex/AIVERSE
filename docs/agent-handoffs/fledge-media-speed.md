@@ -21,7 +21,8 @@ Times as shares of the C++ (Linux, x64), with the compiler of pull request 79 fo
 | Blake2b 32, 4096 bytes | 5.5, 7.3 | 1.3, 1.6 |
 
 Checks: old and new code in one program, 0 differ: links 10 000 cases, movies 5 000, codec records 100 000, sealing 20 000, Blake2b 200 000,
-effects 1 500, notes 1 500, speech 3 000. CTest: see the end.
+effects 1 500, notes 1 500, speech 3 000. CTest: 85 of 85 (Fledge parts of all areas, contact sounds, speech, battles,
+list of GPU twins).
 
 Pull request 79 of chromealex/fledge: loops without checks are the likely ones for the C compiler, also with `a[i*k+c]`; small arrays of zeros.
 Its checks have not finished.

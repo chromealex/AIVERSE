@@ -1,0 +1,627 @@
+// Grains of MACRO: sand, gravel, needles, pores and snow stand on the surface, one in each cell of a lattice, and the ray of a pixel meets
+// the nearest. The same in C++: MacroAnalytic.h.
+
+use crystal
+use macro_height
+use macro_hit
+use macro_look
+
+fn snow_hit(grain_layout: u32, q: vec3, d: vec3, from: float, to: float, seed: u32, cell: ivec2, last: bool) -> crystal.Span {
+	return crystal.crystal_hit(int(grain_layout), q, d, from, to, 0.82+0.10*macro_hit.random(seed, cell, 12), 0.24+0.12*macro_hit.random(seed, cell, 13), last)
+}
+
+fn grain_visibility(minor_radius: float, footprint: float, view_cosine: float, grain_layout: u32, authored_substrate: bool) -> float {
+	let pixels = 2.0*minor_radius/max(footprint, 0.00000001)
+	if grain_layout==10 { return smoothstep(0.45, 3.0, pixels)*smoothstep(0.015, 0.12, view_cosine) }
+	if authored_substrate&&grain_layout==2 {
+		return smoothstep(0.45, 3.0, pixels)*smoothstep(0.2, 0.28, view_cosine)
+	}
+	return smoothstep(2.0, 8.0, pixels)*macro_hit.view_angle_fade(view_cosine)
+}
+
+fn dense_height_scale(grain_layout: u32, dir: vec3, height_cells: float, substrate_cells: float) -> float {
+	if grain_layout!=10||height_cells<=0.0 { return 1.0 }
+	let cap = select(8.0, 9.0, substrate_cells>0.0)*dir.z/max(abs(dir.x)+abs(dir.y), 0.00000001)
+	return clamp((cap-substrate_cells)/height_cells, 0.0, 1.0)
+}
+
+fn grain_edge_weight(chord: float, minor_radius: float, footprint: float) -> float {
+	let width = sqrt(min(1.0, 2.0*max(footprint, 0.00000001)/max(minor_radius, 0.00000001)))
+	return smoothstep(0.0, width, chord)
+}
+
+fn grain_radii(seed: u32, cell: ivec2, grain_layout: u32, grain: vec4, shape: vec4) -> vec2 {
+	var t = macro_hit.random(seed, cell, 3)
+	if grain_layout>=4 { t = t*(2.0-t) }
+	let ru = 0.5*mix(grain.y, grain.z, t)/grain.x
+	let aspect_upper = select(1.0, min(0.25, 2.0*shape.x), grain_layout==5||grain_layout==6)
+	return vec2(ru, ru*mix(shape.x, aspect_upper, macro_hit.random(seed, cell, 4)))
+}
+
+fn packed_jitter(seed: u32, cell: ivec2, radii: vec2, axis: vec2) -> vec2 {
+	let major = radii.x*axis
+	let minor = radii.y*vec2(-axis.y, axis.x)
+	let extent = min(vec2(0.5), sqrt(major*major+minor*minor))
+	return extent+(vec2(1.0)-2.0*extent)*vec2(macro_hit.random(seed, cell, 1), macro_hit.random(seed, cell, 2))
+}
+
+fn facet_normal(plane: u32) -> vec3 {
+	if plane==0 { return vec3(0.8, 0.0, 0.6) }
+	if plane==1 { return vec3(-0.8, 0.0, 0.6) }
+	if plane==2 { return vec3(0.0, 0.8, 0.6) }
+	if plane==3 { return vec3(0.0, -0.8, 0.6) }
+	return vec3(0.0, 0.0, 1.0)
+}
+
+value struct Solid {
+	hit: bool
+	lo: float
+	hi: float
+	inner: bool // the ray leaves into the hollow
+}
+
+// Where a ray enters or leaves a grain.
+value struct Way {
+	hit: bool
+	ray: float
+	gradient: vec3
+	chord: float
+}
+
+fn past() -> Way { return Way { hit: false, ray: 0.0, gradient: vec3(0.0), chord: 0.0 } }
+
+// What is left of a span on a ray without the hollow in the middle of a grain.
+fn without_pore(q: vec3, d: vec3, from: float, to: float, last: bool) -> Solid {
+	let whole = Solid { hit: true, lo: from, hi: to, inner: false }
+	let none = Solid { hit: false, lo: from, hi: to, inner: false }
+	if !macro_look.finite(from)||!macro_look.finite(to)||!(to>from) { return none }
+	let a = dot(d.xy, d.xy)
+	let b = dot(q.xy, d.xy)
+	let c = dot(q.xy, q.xy)-0.45*0.45
+	if !macro_look.finite(a)||!macro_look.finite(b)||!macro_look.finite(c) { return none }
+	if a==0.0 { return Solid { hit: c>=0.0, lo: from, hi: to, inner: false } }
+	let disc = b*b-a*c
+	if !macro_look.finite(disc) { return none }
+	if disc<=0.0 { return whole }
+	let root = sqrt(disc)
+	let qr = -b-select(root, -root, b<0.0)
+	let h0 = qr/a
+	let h1 = select(c/qr, (-b+root)/a, qr==0.0)
+	if !macro_look.finite(h0)||!macro_look.finite(h1) { return none }
+	let hole_lo = min(h0, h1)
+	let hole_hi = max(h0, h1)
+	if hole_hi<=from||hole_lo>=to { return whole }
+	let left = hole_lo>from
+	let right = hole_hi<to
+	if last&&right { return Solid { hit: true, lo: hole_hi, hi: to, inner: false } }
+	if left { return Solid { hit: true, lo: from, hi: hole_lo, inner: true } }
+	if right { return Solid { hit: true, lo: hole_hi, hi: to, inner: false } }
+	return none
+}
+
+fn pore_exit(q: vec3, d: vec3) -> Way {
+	let a = dot(d, d)
+	let b = dot(q, d)
+	let c = dot(q, q)-1.0
+	let disc = b*b-a*c
+	if !macro_look.finite(a)||!macro_look.finite(b)||!macro_look.finite(disc)||a<=0.0||disc<=0.0 { return past() }
+	let root = sqrt(disc)
+	var lo = max(0.0, (-b-root)/a)
+	var hi = (-b+root)/a
+	if d.z>0.00000001 {
+		lo = max(lo, -q.z/d.z)
+	} else if d.z<-0.00000001 {
+		hi = min(hi, -q.z/d.z)
+	} else if q.z<=0.0 {
+		return past()
+	}
+	let left = without_pore(q, d, lo, hi, true)
+	if !left.hit { return past() }
+	let l = q+d*left.hi
+	if !macro_look.finite3(l)||l.z<0.0 { return past() }
+	return Way { hit: true, ray: left.hi, gradient: select(l, vec3(-l.xy, 0.0), left.inner), chord: (left.hi-left.lo)*sqrt(a) }
+}
+
+fn faceted_exit(q: vec3, d: vec3, seed: u32, cell: ivec2) -> Way {
+	let a = dot(d, d)
+	let b = dot(q, d)
+	let c = dot(q, q)-1.0
+	let disc = b*b-a*c
+	if !macro_look.finite(a)||!macro_look.finite(b)||!macro_look.finite(disc)||a<=0.0||disc<0.0 { return past() }
+	let root = sqrt(disc)
+	var lo = (-b-root)/a
+	var hi = (-b+root)/a
+	if !macro_look.finite(lo)||!macro_look.finite(hi) { return past() }
+	var facet = false
+	var g = vec3(0.0)
+	for plane in 0..5 {
+		let normal = facet_normal(plane)
+		let offset = select(0.68+0.24*macro_hit.random(seed, cell, 7+plane), 0.72+0.24*macro_hit.random(seed, cell, 11), plane==4)
+		let distance = offset-dot(normal, q)
+		let speed = dot(normal, d)
+		if !macro_look.finite(distance)||!macro_look.finite(speed) { return past() }
+		if abs(speed)<=0.00000001 {
+			if distance<0.0 { return past() }
+		} else {
+			let t = distance/speed
+			if !macro_look.finite(t) { return past() }
+			if speed>0.0&&t<hi {
+				hi = t
+				g = normal
+				facet = true
+			} else if speed<0.0 {
+				lo = max(lo, t)
+			}
+		}
+		if lo>hi { return past() }
+	}
+	let l = q+d*hi
+	if !macro_look.finite3(l)||l.z<0.0||hi<0.0 { return past() }
+	let upper_lo = select(lo, max(lo, -q.z/d.z), d.z>0.0)
+	return Way { hit: true, ray: hi, gradient: select(l, g, facet), chord: max(0.0, hi-upper_lo)*sqrt(a) }
+}
+
+// Sample the canonical material site once per candidate. Chart axes already carry the
+// inverse UV Jacobian and its parity. A shortest-arc rotation preserves seeded azimuth.
+fn site_normal(support_tex: texture2d, support_sampler: sampler, normal_options: vec2, uv: vec2, h: float) -> vec3 {
+	var n = sample_level(support_tex, support_sampler, uv, 0.0).xyz*2.0-1.0
+	if normal_options.y>0.5 { n.z = sqrt(max(0.0, 1.0-dot(n.xy, n.xy))) }
+	n = vec3(n.xy*normal_options.x, n.z)
+	if dot(n.xy, n.xy)<0.000032||n.z<=0.0 { return vec3(0, 0, 1) }
+	n = normalize(n)
+	// Keep the lateral sweep inside the enumerated margin, even on tall needles.
+	let sine = min(length(n.xy), min(0.8, 0.20/max(h, 0.000001)))
+	return vec3(normalize(n.xy)*sine, sqrt(max(0.0, 1.0-sine*sine)))
+}
+
+fn site_rotate(p: vec3, axis: vec3, sign: float) -> vec3 {
+	let k = vec3(-axis.y, axis.x, 0)*sign
+	return p+cross(k, p)+cross(k, cross(k, p))/(1.0+axis.z)
+}
+
+fn site_scale(axis: vec3, radius: float, h: float, layout_id: u32) -> vec2 {
+	// Intersect in a bounded rotated frame. The support functions of an
+	// ellipsoid and of a crystal prism differ. Both stay within the original
+	// broad-phase disk and depth envelope at every orientation.
+	let sine = length(axis.xy)
+	let ellipse = vec2(max(radius, length(vec2(radius*axis.z, h*sine))), length(vec2(radius*sine, h*axis.z)))
+	let prism = vec2(radius+h*sine, radius*sine+h*axis.z)
+	return min(vec2(1), vec2(radius, h)/max(select(ellipse, prism, layout_id==8||layout_id==9), vec2(0.00000001)))
+}
+
+// Intersect the actual upper grain solid along a short positive light segment.
+fn micro_shadow_entry(q: vec3, d: vec3, limit: float, seed: u32, cell: ivec2, grain_layout: u32) -> Way {
+	if !macro_look.finite(limit)||limit<=0.002||!macro_look.finite(d.z) { return past() }
+	if grain_layout==8||grain_layout==9 {
+		let hit = snow_hit(grain_layout, q, d, 0.002, limit, seed, cell, false)
+		if !hit.hit { return past() }
+		return Way { hit: true, ray: hit.low, gradient: vec3(0.0), chord: (hit.high-hit.low)*length(d) }
+	}
+	let a = dot(d, d)
+	let b = dot(q, d)
+	let c = dot(q, q)-1.0
+	let disc = b*b-a*c
+	if !macro_look.finite(a)||!macro_look.finite(b)||!macro_look.finite(disc)||a<=0.0||disc<=0.0 { return past() }
+	let root = sqrt(disc)
+	var lo = max(0.002, (-b-root)/a)
+	var hi = min(limit, (-b+root)/a)
+	if d.z>0.00000001 {
+		lo = max(lo, -q.z/d.z)
+	} else if d.z<-0.00000001 {
+		hi = min(hi, -q.z/d.z)
+	} else if q.z<=0.0 {
+		return past()
+	}
+	if !macro_look.finite(lo)||!macro_look.finite(hi)||lo>=hi { return past() }
+	if grain_layout==3||grain_layout==4||grain_layout==10 {
+		for plane in 0..5 {
+			let normal = facet_normal(plane)
+			let offset = select(0.68+0.24*macro_hit.random(seed, cell, 7+plane), 0.72+0.24*macro_hit.random(seed, cell, 11), plane==4)
+			let distance = offset-dot(normal, q)
+			let speed = dot(normal, d)
+			if !macro_look.finite(distance)||!macro_look.finite(speed) { return past() }
+			if abs(speed)<=0.00000001 {
+				if distance<0.0 { return past() }
+			} else {
+				let t = distance/speed
+				if !macro_look.finite(t) { return past() }
+				if speed>0.0 {
+					hi = min(hi, t)
+				} else {
+					lo = max(lo, t)
+				}
+			}
+			if lo>=hi { return past() }
+		}
+	}
+	if grain_layout==7 {
+		let left = without_pore(q, d, lo, hi, false)
+		if !left.hit { return past() }
+		lo = left.lo
+		hi = left.hi
+	}
+	return Way { hit: true, ray: lo, gradient: vec3(0.0), chord: (hi-lo)*sqrt(a) }
+}
+
+// Fixed three-cell reach, <=32 candidates. Missing anchor or invalid
+// window returns fully lit; never publish partial occlusion.
+fn micro_sun_visibility(frac: vec2, origin_in: ivec2, dir: vec3, ray_cells: float, grain_hit: bool, own_cell: ivec2, light_in: vec3, strength: float, fp: float,
+	ceiling: float, h_scale: float, support_tex: texture2d, support_sampler: sampler, normal_options: vec2, keys_in: uvec4, grain: vec4, shape: vec4, metric: vec4, on_height: bool, height_tex: texture2d, height_sampler: sampler,
+	height_size: ivec2, height_fade: float, total: float) -> float {
+	var origin = origin_in
+	var light = light_in
+	var keys = keys_in
+	keys.w = macro_look.part(keys.w, 0) // local geometry grainLayout; coating lives in upper bytes
+	if strength<=0.0||!macro_look.finite3(light) { return 1.0 }
+	let light_len = length(light)
+	if !macro_look.finite(light_len)||light_len<=0.000001 { return 1.0 }
+	light /= light_len
+	let angle = smoothstep(0.12, 0.25, light.z)
+	if angle<=0.0 { return 1.0 }
+	var start = vec3(frac, 0.0)+dir*ray_cells
+	if !macro_look.finite3(start)||max(abs(start.x), abs(start.y))>64.0 { return 1.0 }
+	let limit = min(3.0, (ceiling-start.z)/light.z)
+	if !macro_look.finite(limit)||limit<=0.002 { return 1.0 }
+	let shift = floor(start.xy)
+	origin += ivec2(shift)
+	start = vec3(start.xy-shift, start.z)
+	let travel = light.xy*limit
+	let inverse_travel = 1.0/max(dot(travel, travel), 0.00000000000000000001)
+	let radius = select(0.5, 1.0, keys.w==10)
+	let lo = ivec2(floor(min(start.xy, start.xy+travel)-radius))
+	let hi = ivec2(floor(max(start.xy, start.xy+travel)+radius))
+	let span = hi-lo+ivec2(1)
+	if span.x*span.y>select(32, 64, keys.w==10) { return 1.0 }
+	var occlusion = float(0.0)
+	for y in lo.y..hi.y+1 {
+		for x in lo.x..hi.x+1 {
+			let c = origin+ivec2(x, y)
+			if grain_hit&&c.x==own_cell.x&&c.y==own_cell.y { continue }
+			if shape.y<1.0&&macro_hit.random(keys.x, c, 0)>=shape.y { continue }
+			var jitter = vec2(0.35)+0.3*vec2(macro_hit.random(keys.x, c, 1), macro_hit.random(keys.x, c, 2))
+			var height_scale = float(1.0)
+			var axis = vec2(1.0, 0.0)
+			if keys.w>=2 {
+				jitter = vec2(0.08)+0.84*vec2(macro_hit.random(keys.x, c, 1), macro_hit.random(keys.x, c, 2))
+				height_scale = 0.55+0.45*macro_hit.random(keys.x, c, 5)
+				if keys.w==5 {
+					axis = vec2(1.0, 0.0)
+				} else if keys.w==6 {
+					axis = vec2(0.0, 1.0)
+				} else {
+					let rotation = 6.28318530718*macro_hit.random(keys.x, c, 6)
+					axis = vec2(cos(rotation), sin(rotation))
+				}
+			}
+			let both = grain_radii(keys.x, c, keys.w, grain, shape)
+			let ru = both.x
+			let rv = both.y
+			if ru<=0.000001||rv<=0.000001 { continue }
+			let visible_radius = rv*select(select(1.0, 0.075, keys.w==9), 0.275, keys.w==7)
+			let grain_fade = grain_visibility(visible_radius, fp, dir.z, keys.w, shape.w<0.0)
+			if grain_fade<=0.0 { continue }
+			if keys.w>=4&&keys.w<10 { jitter = packed_jitter(keys.x, c, both, axis) }
+			let light_centre = vec2(float(x), float(y))+jitter-start.xy
+			let light_separation = light_centre-travel*clamp(dot(light_centre, travel)*inverse_travel, 0.0, 1.0)
+			if on_height&&dot(light_separation, light_separation)>ru*ru*1.00001 { continue }
+			var z = float(0.0)
+			var h = grain.w/grain.x*grain_fade*height_scale*h_scale
+			if on_height&&height_fade>0.0 {
+				let centre_uv = (vec2(c)+jitter)*grain.x/metric.xy
+				let height = macro_height.anchor_height(height_tex, centre_uv, height_size, shape.w, height_sampler)
+				if height==macro_height.NONE { return 1.0 }
+				z = clamp(height*height_fade/grain.x, -total, total)
+			}
+			if on_height { h = min(h, total-z) }
+			if h<=0.000001||z+h<=start.z { continue }
+			let offset = start.xy-vec2(float(x), float(y))-jitter
+			let perp = vec2(-axis.y, axis.x)
+			let support = site_normal(support_tex, support_sampler, normal_options, (vec2(c)+jitter)*grain.x/metric.xy, h)
+			let size_scale = site_scale(support, max(ru, rv), h, keys.w)
+			let radii = vec3(ru, rv, h)
+			let local = site_rotate(vec3(offset/size_scale.x, (start.z-z)/size_scale.y), support, -1.0)
+			let travel_dir = site_rotate(vec3(light.xy/size_scale.x, light.z/size_scale.y), support, -1.0)
+			let q = vec3(dot(local.xy, axis), dot(local.xy, perp), local.z)/radii
+			let d = vec3(dot(travel_dir.xy, axis), dot(travel_dir.xy, perp), travel_dir.z)/radii
+			let way = micro_shadow_entry(q, d, limit, keys.x, c, keys.w)
+			if way.hit {
+				let weight = grain_fade*grain_edge_weight(way.chord, visible_radius, fp)*(1.0-smoothstep(2.5, 3.0, way.ray))
+				occlusion = max(occlusion, weight)
+			}
+		}
+	}
+	return 1.0-strength*angle*occlusion
+}
+
+fn trace_grains(position: vec3, normal: vec3, uv: vec2, dx: vec3, dy: vec3, ux: vec2, uy: vec2, eye: vec3, front: bool, base_depth: float, view_proj: mat4,
+	metric: vec4, keys_in: uvec4, grain: vec4, shape: vec4, view: vec4, sun_direction: vec3, shadow_strength: float, support_tex: texture2d, support_sampler: sampler,
+	normal_options: vec2, on_height: bool, height_tex: texture2d, height_sampler: sampler, substrate: macro_hit.Hit, height_range: float) -> macro_hit.Hit {
+	var keys = keys_in
+	keys.w = macro_look.part(keys.w, 0) // local geometry grainLayout, not the full material word
+	if on_height&&!substrate.trace_complete { return substrate }
+	var result = substrate
+	result = substrate
+	if !front||!macro_look.finite3(position)||!macro_look.finite3(normal)||!macro_look.finite3(dx)||!macro_look.finite3(dy)||!macro_look.finite2(uv)||!macro_look.finite2(ux)||!macro_look.finite2(uy) {
+		return result
+	}
+	// Infer physical chart axes from screen derivatives. Only a locally
+	// orthogonal, metrically calibrated chart is admitted by this reference.
+	let mx = ux*metric.xy
+	let my = uy*metric.xy
+	let jac = mx.x*my.y-mx.y*my.x
+	let denom = max(length(mx)*length(my), 0.000000000000000000000000000001)
+	if abs(jac)<denom*0.0001 { return result }
+	var U = (dx*my.y-dy*mx.y)/jac
+	var V = (dy*mx.x-dx*my.x)/jac
+	let tolerance = macro_hit.chart_tolerance(position, uv*metric.xy, mx, my, jac)
+	if !macro_look.finite3(U)||!macro_look.finite3(V)||abs(dot(U, U)-1.0)>tolerance||abs(dot(V, V)-1.0)>tolerance||abs(dot(U, V))>tolerance {
+		return result
+	}
+	U = normalize(U)
+	V = normalize(V-U*dot(U, V))
+	var N = normalize(cross(U, V))
+	if dot(N, normal)<0.0 { N = -N }
+	if dot(N, normal)<0.995 { return result }
+	var toward = eye-position
+	var max_ray = float(1000000.0)
+	// The substrate limit is expressed in metres; the grain ray is in cells.
+	if on_height { max_ray = 1000000.0/grain.x }
+	if view.w>0.5 {
+		toward = view.xyz
+	} else {
+		let distance = length(toward)
+		if distance<=0.0||distance>100000000000000000000.0 { return result }
+		toward = toward/distance
+		max_ray = distance/grain.x
+	}
+	let dir = vec3(dot(toward, U), dot(toward, V), dot(toward, N))
+	if !macro_look.finite3(dir)||dir.z<=select(0.2, 0.015, keys.w==10) { return result }
+	let lattice = uv*metric.xy/grain.x
+	if !macro_look.finite2(lattice)||max(abs(lattice.x), abs(lattice.y))>=1048576.0 { return result }
+	var fp = max(max(length(mx), length(my))/grain.x, max(abs(lattice.x), abs(lattice.y))*0.0000002384185791015625)
+	fp = max(fp, 0.00000001)
+	let transverse = grain.z*select(select(select(1.0, 0.075, keys.w==9), 0.275, keys.w==7), min(0.25, 2.0*shape.x), keys.w==5||keys.w==6)
+	let fade = grain_visibility(0.5*transverse/grain.x, fp, dir.z, keys.w, shape.w<0.0)
+	var base_h = grain.w/grain.x*fade
+	if base_h<=0.000001 { return result }
+	let floored = floor(lattice)
+	let frac = lattice-floored
+	let origin = ivec2(floored)
+	var best = result.ray_metres/grain.x
+	var found = false
+	var lo = ivec2(-1)
+	var hi = ivec2(1)
+	let varied = keys.w>=2
+	var swept = varied||dir.z<0.6
+	var substrate_envelope = float(0.0)
+	// Bound the swept candidate rectangle BEFORE casting or tracing.
+	// The full substrate is retained on exhaustion, never a partial winner.
+	var total = float(0.0)
+	var height_size = ivec2(0)
+	var height_fade = float(0.0)
+	if on_height {
+		total = abs(shape.w)/grain.x
+		height_size = size(height_tex)
+		if height_size.x<2||height_size.y<2||height_size.x>512||height_size.y>512 { return result }
+		let height_lattice = uv*vec2(height_size)
+		if !macro_look.finite2(height_lattice)||max(abs(height_lattice.x), abs(height_lattice.y))>=1048576.0 { return result }
+		let pitch_inv = vec2(height_size)/metric.xy
+		let chart_fp = max(max(length(mx), length(my)), max(abs(uv.x*metric.x), abs(uv.y*metric.y))*0.0000002384185791015625)
+		height_fade = macro_hit.bounded_height_fade(1.0 -
+			smoothstep(0.25, 1.0, chart_fp*max(pitch_inv.x, pitch_inv.y)), dir, abs(shape.w), pitch_inv, grain.x, keys.w==10&&shape.w<0.0)
+		// Limit work to the faded height envelope plus the visible grain radius.
+		substrate_envelope = total*height_fade
+		swept = true
+	}
+	let h_scale = dense_height_scale(keys.w, dir, base_h, substrate_envelope)
+	base_h *= h_scale
+	if base_h<=0.000001 { return result }
+	var reachable = base_h
+	if on_height { reachable = min(total, substrate_envelope*select(1.0, -1.0-height_range, height_range<0.0)+base_h) }
+	if swept {
+		let limit = min(max_ray, reachable/dir.z)
+		let travel = dir.xy*limit
+		if !macro_look.finite2(travel)||max(abs(travel.x), abs(travel.y))>64.0 { return result }
+		let radius = select(0.5, 1.0, keys.w==10)
+		lo = ivec2(floor(min(frac, frac+travel)-radius))
+		hi = ivec2(floor(max(frac, frac+travel)+radius))
+		let span = hi-lo+ivec2(1)
+		if span.x*span.y>64 { return result }
+	}
+	let projected_ray = dir.xy*min(max_ray, reachable/dir.z)
+	let inverse_length = 1.0/max(dot(projected_ray, projected_ray), 0.00000000000000000001)
+	var best_n = vec3(0.0, 0.0, 1.0)
+	var best_cell = ivec2(0)
+	var best_local = vec2(0.0)
+	var best_footprint = float(0.0)
+	var best_visibility = float(0.0)
+	for y in lo.y..hi.y+1 {
+		for x in lo.x..hi.x+1 {
+			let c = origin+ivec2(x, y)
+			if shape.y<1.0&&macro_hit.random(keys.x, c, 0)>=shape.y { continue }
+			var jitter = vec2(0.35)+0.3*vec2(macro_hit.random(keys.x, c, 1), macro_hit.random(keys.x, c, 2))
+			var height_scale = float(1.0)
+			var axis = vec2(1.0, 0.0)
+			if varied {
+				jitter = vec2(0.08)+0.84*vec2(macro_hit.random(keys.x, c, 1), macro_hit.random(keys.x, c, 2))
+				height_scale = 0.55+0.45*macro_hit.random(keys.x, c, 5)
+				if keys.w==5 {
+					axis = vec2(1.0, 0.0)
+				} else if keys.w==6 {
+					axis = vec2(0.0, 1.0)
+				} else {
+					let angle = 6.28318530718*macro_hit.random(keys.x, c, 6)
+					axis = vec2(cos(angle), sin(angle))
+				}
+			}
+			let both = grain_radii(keys.x, c, keys.w, grain, shape)
+			let ru = both.x
+			let rv = both.y
+			if ru<=0.000001||rv<=0.000001 { continue }
+			let visible_radius = rv*select(select(1.0, 0.075, keys.w==9), 0.275, keys.w==7)
+			let grain_fade = grain_visibility(visible_radius, fp, dir.z, keys.w, shape.w<0.0)
+			if grain_fade<=0.0 { continue }
+			if keys.w>=4&&keys.w<10 { jitter = packed_jitter(keys.x, c, both, axis) }
+			let centre = vec2(float(x), float(y))+jitter-frac
+			// Reject disks outside the swept segment before reading their height.
+			let nearest = projected_ray*clamp(dot(centre, projected_ray)*inverse_length, 0.0, 1.0)
+			let separation = centre-nearest
+			if on_height&&dot(separation, separation)>ru*ru*1.00001 { continue }
+			var z = float(0.0)
+			var h = grain.w/grain.x*grain_fade*height_scale*h_scale
+			if on_height&&height_fade>0.0 {
+				// Stable canonical grain centre, never based on screen sample ID.
+				let centre_uv = (vec2(c)+jitter)*grain.x/metric.xy
+				let height = macro_height.anchor_height(height_tex, centre_uv, height_size, shape.w, height_sampler)
+				if height==macro_height.NONE { return result }
+				z = clamp(height*height_fade/grain.x, -total, total)
+			}
+			if on_height { h = min(h, total-z) }
+			if h<=0.000001||z+h<=0.0 { continue }
+			let support = site_normal(support_tex, support_sampler, normal_options, (vec2(c)+jitter)*grain.x/metric.xy, h)
+			let size_scale = site_scale(support, max(ru, rv), h, keys.w)
+			let radii = vec3(ru, rv, h)
+			// The rim on the downslope side can lie below the anchor. Start
+			// before its lowest possible chart Z, inside the original ray window.
+			let below = max(ru, rv)*length(support.xy)*size_scale.y
+			let origin_ray = (z-below)/dir.z
+			if origin_ray>=max_ray { continue }
+			let local = site_rotate(vec3((dir.xy*origin_ray-centre)/size_scale.x, -below/size_scale.y), support, -1.0)
+			let travel_dir = site_rotate(vec3(dir.xy/size_scale.x, dir.z/size_scale.y), support, -1.0)
+			let perp = vec2(-axis.y, axis.x)
+			let q = vec3(dot(local.xy, axis), dot(local.xy, perp), local.z)/radii
+			let d = vec3(dot(travel_dir.xy, axis), dot(travel_dir.xy, perp), travel_dir.z)/radii
+			var local_t = float(0.0)
+			var chord = float(0.0)
+			var gradient = vec3(0.0)
+			if keys.w==3||keys.w==4||keys.w==10 {
+				let way = faceted_exit(q, d, keys.x, c)
+				if !way.hit { continue }
+				local_t = way.ray
+				gradient = way.gradient
+				chord = way.chord
+			} else if keys.w==7 {
+				let way = pore_exit(q, d)
+				if !way.hit { continue }
+				local_t = way.ray
+				gradient = way.gradient
+				chord = way.chord
+			} else if keys.w==8||keys.w==9 {
+				let hit = snow_hit(keys.w, q, d, 0.0, 100000000000000000000.0, keys.x, c, true)
+				if !hit.hit { continue }
+				local_t = hit.high
+				gradient = hit.normal
+				chord = (hit.high-hit.low)*length(d)
+			} else {
+				let a = dot(d, d)
+				let b = dot(q, d)
+				let c0 = dot(q, q)-1.0
+				let disc = b*b-a*c0
+				if disc<0.0||a<=0.0 { continue }
+				let root = sqrt(disc)
+				local_t = (-b+root)/a
+				chord = max(0.0, local_t-max(0.0, (-b-root)/a))*sqrt(a)
+			}
+			let t = origin_ray+local_t
+			if !(t>best&&t<max_ray) { continue }
+			if on_height&&t*dir.z>total*1.000001 { continue }
+			let l = q+d*local_t
+			var n = normalize(select(l, gradient, keys.w==3||keys.w==4||keys.w==10||keys.w==7||keys.w==8 ||
+				keys.w==9)/radii)
+			if varied { n = normalize(vec3(axis.x*n.x-axis.y*n.y, axis.y*n.x+axis.x*n.y, n.z)) }
+			if l.z<0.0 { continue }
+			n = site_rotate(n, support, 1.0)
+			n = vec3(n.xy/size_scale.x, n.z/size_scale.y)
+			n = normalize(n)
+			if !macro_look.finite3(n)||n.z<0.0 { continue }
+			let visibility = grain_fade*grain_edge_weight(chord, visible_radius, fp)
+			if visibility<=0.0 { continue }
+			found = true
+			best = t
+			best_visibility = visibility
+			best_n = normalize(mix(vec3(0.0, 0.0, 1.0), n, visibility))
+			result.support_tangent = support
+			best_cell = c
+			best_local = l.xy*radii.xy*grain.x
+			best_footprint = fp*grain.x/max(0.05, dot(n, dir))
+		}
+	}
+	if found {
+		let offset = toward*(best*grain.x)
+		let hit_position = position+offset
+		let clip = view_proj*vec4(hit_position, 1.0)
+		if !macro_look.finite3(clip.xyz)||!macro_look.finite(clip.w)||!(clip.w>0.0) { return result }
+		var depth = clip.z/clip.w
+		if shape.z<0.5 { depth = depth*0.5+0.5 }
+		// Standard (near=0, far=1) depth only. Never remove base coverage.
+		if !(depth>=0.0&&depth<=base_depth) { return result }
+		result.position = hit_position
+		result.normal = normalize(U*best_n.x+V*best_n.y+N*best_n.z)
+		result.uv = uv+vec2(dot(offset, U), dot(offset, V))/metric.xy
+		result.depth = depth
+		result.hit = true
+		result.grain_hit = true
+		result.ray_metres = best*grain.x
+		result.grain_cell = best_cell
+		result.local_metric = best_local
+		result.local_footprint = best_footprint
+		result.visibility = best_visibility
+	}
+	if shadow_strength>0.0 {
+		let light = vec3(dot(sun_direction, U), dot(sun_direction, V), dot(sun_direction, N))
+		result.sun_visibility = micro_sun_visibility(frac, origin, dir, result.ray_metres/grain.x, result.grain_hit, result.grain_cell, light, shadow_strength,
+			fp, reachable, h_scale, support_tex, support_sampler, normal_options, keys, grain, shape, metric, on_height, height_tex, height_sampler, height_size, height_fade, total)
+	}
+	return result
+}
+
+// Rotate the existing normal-map result from the source normal's frame
+// onto the analytical grain normal. This preserves the source normal map
+// instead of applying its slope a second time.
+fn site_shading_normal(normal: vec3, tangent: vec4, support: vec3) -> vec3 {
+	let t = normalize(tangent.xyz-normal*dot(normal, tangent.xyz))
+	return normalize(t*support.x+cross(normal, t)*tangent.w*support.y+normal*support.z)
+}
+
+fn rotate_normal(mapped: vec3, source: vec3, grain_normal: vec3) -> vec3 {
+	let k = cross(source, grain_normal)
+	return normalize(mapped+cross(k, mapped)+cross(k, cross(k, mapped))/max(1.0+dot(source, grain_normal), 0.01))
+}
+
+// Stable grain-local pigment and finer field. The footprint is computed
+// from the source chart and the actual grain normal, not differences of
+// adjacent pixels that may have hit different grains.
+fn grain_albedo(base: vec3, hit: macro_hit.Hit, du: vec2, dv: vec2, metric: vec4, detail: vec4, keys: uvec4, pigment: vec4) -> vec3 {
+	return coloured(macro_look.refine_albedo(base, hit.uv, du, dv, metric, detail, keys), base, hit, metric, detail, keys, pigment)
+}
+
+// chart: the colour with fine colours on it, base: without.
+fn coloured(chart, base: vec3, hit: macro_hit.Hit, metric: vec4, detail: vec4, keys: uvec4, pigment: vec4) -> vec3 {
+	if !hit.grain_hit||detail.x<=0.0||pigment.x<=0.0||!macro_look.finite3(base)||min(base.x, min(base.y, base.z))<0.0 ||
+		max(base.x, max(base.y, base.z))>1.0||!macro_look.finite2(hit.local_metric) {
+		return chart
+	}
+	let seed = macro_look.mix32(((keys.x^macro_look.mix32(u32(hit.grain_cell.x)))^macro_look.mix32(u32(hit.grain_cell.y)^2839729435))^macro_look.mix32(1835623282))
+	var local_keys = keys
+	local_keys.x = seed
+	var grain_field = base
+	let footprint = hit.local_footprint
+	if pigment.y<1.0 {
+		grain_field = macro_look.refine_albedo(base, hit.local_metric, vec2(footprint, 0.0), vec2(0.0, footprint), vec4(1.0, 1.0, metric.z, metric.w), detail, local_keys)
+	}
+	let mono = macro_look.hash(seed, ivec2(0), 0)
+	let tint = mix(vec3(mono), vec3(macro_look.hash(seed, ivec2(0), 1), macro_look.hash(seed, ivec2(0), 2), macro_look.hash(seed, ivec2(0), 3)), detail.y)
+	let grain_tint = base+min(base, vec3(1.0)-base)*tint*detail.x
+	return mix(chart, mix(grain_field, grain_tint, pigment.y), pigment.x*hit.visibility)
+}
+
+// Grains on heights.
+fn trace_composite(position: vec3, normal: vec3, uv: vec2, dx: vec3, dy: vec3, ux: vec2, uy: vec2, eye: vec3, front: bool, base_depth: float,
+	view_proj: mat4, metric: vec4, keys: uvec4, grain: vec4, shape: vec4, view: vec4, sun_direction: vec3, shadow_strength: float, support_tex: texture2d, support_sampler: sampler,
+	normal_options: vec2, height_range: float, height_tex: texture2d, height_sampler: sampler) -> macro_hit.Hit {
+	let substrate = macro_height.trace_height(position, normal, uv, dx, dy, ux, uy, eye, front, base_depth, view_proj, metric,
+		vec4(select(1.0, 0.0, shape.w<0.0), height_range, 0.0, abs(shape.w)), shape, view, grain.x, macro_look.part(keys.w, 0)==10&&shape.w<0.0, keys.x, height_tex)
+	if !substrate.trace_complete { return substrate }
+	return trace_grains(position, normal, uv, dx, dy, ux, uy, eye, front, base_depth, view_proj, metric, keys, grain, shape, view, sun_direction,
+		shadow_strength, support_tex, support_sampler, normal_options, true, height_tex, height_sampler, substrate, height_range)
+}

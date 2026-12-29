@@ -118,7 +118,7 @@ scales; fade by projected footprint, preserve the base when disabled and
 use separate authored material morphology/presets for realistic detail.
 GPU/Shader Graph evaluation, residual shading and visual parity are pending.
 
-MacroAppearanceShared.h and MacroAppearanceShaders.h define a portable hash,
+MacroAppearanceShared.h and macro_look.fdg define a portable hash,
 48-byte U6 and optional GLSL/MSL colour injection. Renderer3D binds this only
 for admitted main opaque PBR permutations; on failure retry base. Respect
 the existing texture/normal slots, shader key, material-state identity,
@@ -126,7 +126,7 @@ and U6 ownership. ICB/unsupported paths keep base. Float UV precision is
 bounded; use canonical local charts for deeper physical detail. No point
 visibility/depth resolve from this colour variant.
 
-MacroAnalytic.h and MacroAnalyticShaders.h implement the first bounded
+MacroAnalytic.h and macro_grains.fdg implement the first bounded
 per-fragment granular hit and depth path in the existing Renderer3D PBR
 submission. Use only admitted original rigid opaque metric charts, positive
 relief, bounded 3x3 cells and the current 112-byte U6; retry colour-only then base
@@ -159,7 +159,7 @@ across distinct grains. Existing U6 and texture ownership remain unchanged.
 
 For Stage 12 explicit normalHeight, MacroReliefGpu.h resolves a matching
 periodic resident linear RGBA8 height texture owned by Model (tex13 only
-if free); packHeightReliefGpu reuses 112-byte U6. MacroReliefShaders.h
+if free); packHeightReliefGpu reuses 112-byte U6. macro_height.fdg
 injects bounded 64-cell quadratic traversal and positive-depth output in
 the ordinary PBR shader, not a second render owner. Keep the existing
 normal map shading at hit UV without a second height slope. On missing
@@ -180,7 +180,7 @@ rebake, device depth parity and multisample coverage are pending.
 
 Stage 14: granular materials may prepare the same normal-derived chart
 as normal-only materials. Use intersectCompositeRelief and
-MacroCompositeShaders.h (PBR mode 4). Anchor each deterministic grain at
+macro_mix.fdg (PBR mode 4). Anchor each deterministic grain at
 the footprint-filtered substrate height; clamp its radius to the total
 signed displacement budget. Bound the swept positive ray by min(total cap,
 faded substrate bound + visible grain height), then expand the rectangle
@@ -1038,7 +1038,7 @@ TerrainControlMacroProfiles.h adapts existing macro::MaterialProfile and
 NormalHeightTile at asset time, never create a second normal solver or
 profile. Optional TerrainControlPbrAssets::macroPalette and per-view
 detail cap publish 32 canonical appearance records in U5. Use
-GeometryClipmapMacroShaders.h's canonical macroRefineAlbedo injection
+land.fdg's canonical macroRefineAlbedo injection
 for direct/VT/near/far/seam color; original depth/feedback unchanged.
 TerrainControlMacroSampling.h uses actual selected triangle references,
 canonical ScreenGrid / sampleProjectedTriangle / makeScreenPoint,
@@ -1068,7 +1068,7 @@ acceptance NOT RUN; see docs/terrain/geometry-clipmap.md.
 ## Stage 6c2a — terrain grain shader source contract
 
 Reuse TerrainControlMacroGrains.h (32 canonical AnalyticGpuParams in U6)
-and GeometryClipmapMacroGrainShaders.h (main/native-centre/base/candidate)
+and land_relief.fdg (main/native-centre/base/candidate)
 with the existing U5 fixed chart. Never bind an analytic replay mode
 unless the actual main native mode was selected. Per-fragment near
 single-slot, flat, neutral, non-detiled chart admission and categorical
@@ -1106,7 +1106,7 @@ allocates/unpublished-upload/publishes macroRelief and retains/marks
 actual resource usage; no per-frame bake or second texture owner.
 The relief-capable U6 retains 32 canonical records; nonzero keys.w is
 one-based layer and shape.xy logical dimensions. Grain-only keys.w=0.
-GeometryClipmapMacroReliefShaders.h adapts only array fetch/dimensions
+land_relief.fdg adapts only array fetch/dimensions
 in canonical height traversal, using actual terrain phase UV/gradients.
 Single near non-detiled neutral-scale detailed charts only, rotation
 and mild metric slopes allowed; complete actual hits certify candidates.
@@ -1121,7 +1121,7 @@ scratch host are pending; native/Metal acceptance NOT RUN. See 6c3a handoff.
 
 ## Stage 6c3b — certified combined relief
 
-Use GeometryClipmapMacroCombinedReliefShaders.h with the canonical
+Use land_relief.fdg with the canonical
 height array/phase table and terrainVirtualTap hash, quarter turns and
 smoothstep weights. Actual mixed relief uses terrainControlHeightBlend;
 retain fixed explicit gradients at the final hit. No averaging of
@@ -1154,7 +1154,7 @@ to prepareGeometryClipmapDisplacement (optional; uncertified unchanged).
 The existing R32F atlas optionally retains ONE extra original finest
 height slice (plan.count), charged to the same budget/fence/slot.
 No new mesh or texture slot; ordinary displaced fallback if unavailable.
-GeometryClipmapMacroResidualShaders.h uses the canonical periodic
+land_relief.fdg uses the canonical periodic
 height anchor and unchanged vertex/clip position. Interpolate original
 Y and grid; subtract actual displacement D and affine gradD in the
 bounded ray equation fade*strength*H - fade*D - (riseBase+fade*gradD*d)*t.
@@ -1312,7 +1312,7 @@ Embedded MACRO surface graphs retain a runtime-only immutable SurfaceRayBinding 
 
 SurfaceRayProgram::specializationKey encodes explicit opcodes, scalar/morphology fields and physical metric rather than hashing JSON or object padding. Equivalent closures with different bake resolutions reuse the same source; changed parameters cannot collide by hash. SurfaceRaySourceCache is a bounded owner-thread cache of generated MSL/GLSL FUNCTIONS (16 variants and 512 KiB total source+key bytes, fail closed, no implicit eviction). It is not a native pipeline cache; its owner must separately account for native phase/backend/render state and GPU fences. Renderer3D records a validated optional binding on actual selected CPU mode-3 opaque draw commands and checks retained binding identity on replay; this is candidate provenance only, not a new selected pipeline. The selected draw, geometry, baked mode, temporal receiver route and RHI ABI remain unchanged.
 
-injectSurfaceRayModelShaders authors an atomic source-specialized standalone opaque PBR variant using the existing height-relief depth/UV/gradient/metric-chart machinery. A bracketed direct hit writes the projected depth and the analytical geometric normal without doubling the baked normal slope; a certified miss at a supported angle keeps base coverage. Invalid, NearContact, Indeterminate, out-of-range projection or incompatible metric/angle continue through the existing baked height kernel. No new sampler slot, buffer or mesh; the baked texture remains bound as fallback. This source adapter is NOT selected by production Renderer3D; native pipeline admission, compile/failure fallback, aggregate per-view work cap and matched HDR/D32 raster acceptance are still required. GPU/STRATA/ICB source certification and thin/alpha/Luma receivers are not activated. No native build, CTest, shader compiler, physical GPU, Studio or catalog run.
+`placeSurfaceRay` (engine/render/ModelDrawText.h) authors an atomic source-specialized standalone opaque PBR variant using the existing height-relief depth/UV/gradient/metric-chart machinery. A bracketed direct hit writes the projected depth and the analytical geometric normal without doubling the baked normal slope; a certified miss at a supported angle keeps base coverage. Invalid, NearContact, Indeterminate, out-of-range projection or incompatible metric/angle continue through the existing baked height kernel. No new sampler slot, buffer or mesh; the baked texture remains bound as fallback. This source adapter is NOT selected by production Renderer3D; native pipeline admission, compile/failure fallback, aggregate per-view work cap and matched HDR/D32 raster acceptance are still required. GPU/STRATA/ICB source certification and thin/alpha/Luma receivers are not activated. No native build, CTest, shader compiler, physical GPU, Studio or catalog run.
 
 
 ### Stage 20F — renderer-owned direct Surface Graph PSO and view admission
