@@ -7,6 +7,7 @@
 #include <nemilib/modeling/ImageMatch.h>
 #include <nemilib/modeling/JointSweep.h>
 #include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/Outline.h>
 #include <nemilib/modeling/Sculpt.h>
 #include <nemilib/modeling/TextureBake.h>
 
@@ -562,6 +563,132 @@ void changes() {
     }
 }
 
+Json field(int64_t i, std::vector<std::string>& names) {
+    static const char* const shapes[] = {"sphere", "box", "cylinder", "roundedBox", "capsule", "torus", "cone", "ellipsoid", "plane", "noise", "densityTexture", "mesh", "sphere", "box"};
+    static const char* const joins[] = {"union", "subtract", "intersect", "smoothUnion", "smoothSubtract", "smoothIntersect", "shell", "offset", "noise"};
+    auto f = Json::object();
+    const std::string kind = once(200) ? "blob" : i < 2 || once(3) ? any(shapes) : any(joins);
+    const std::string id = once(200) ? "" : "f" + std::to_string(once(200) ? 0 : i);
+    f.set("id", Json::string(id)), f.set("op", Json::string(kind));
+    const auto earlier = [&](const char* name) { f.set(name, Json::string(names.empty() || once(200) ? "none" : names[size_t(once(2) ? int64_t(names.size()) - 1 : pick(0, int64_t(names.size()) - 1))])); };
+    const auto maybe = [&](const char* name, float low, float high) { if (once(2)) f.set(name, num(once(150) ? -part(low, high) : part(low, high))); };
+    if (kind == "shell" || kind == "offset" || (kind == "noise" && i)) earlier("input");
+    else if (kind.starts_with("union") || kind.starts_with("subtract") || kind.starts_with("intersect") || kind.starts_with("smooth")) earlier("a"), earlier("b"), maybe("k", .02f, .3f);
+    maybe("thickness", .05f, .3f), maybe("amount", .01f, .1f), maybe("radius", .05f, .5f), maybe("tube", .05f, .2f), maybe("topRadius", 0, .3f);
+    maybe("frequency", .5f, 6), maybe("amplitude", .02f, .2f), maybe("threshold", .2f, .7f);
+    if (once(3)) f.set("seed", Json::number(pick(0, 1000)));
+    if (once(2)) f.set("center", row({part(-.5f, .5f), part(-.5f, .5f), part(-.5f, .5f)}));
+    if (once(2)) f.set("size", row({part(.3f, 1.5f), part(.3f, 1.5f), part(.3f, once(100) ? -1.f : 1.5f)}));
+    if (once(3)) f.set("rotation", row({part(-3, 3), part(-3, 3), part(-3, 3)}));
+    if (once(5)) f.set("mirror", Json::string(any({"x", "y", "z", "xz", "xyz", "xz", "w"})));
+    if (once(5)) {
+        auto r = Json::object();
+        r.set("spacing", row({part(.2f, .8f), once(2) ? 0 : part(.2f, .8f), part(.2f, .8f)}));
+        if (!once(9)) r.set("count", row({float(pick(1, 4)), float(pick(1, 3)), float(pick(1, once(30) ? 70 : 3))}));
+        f.set("repeat", r);
+    }
+    if (once(6)) f.set("twist", num(part(-3, 3)));
+    if (once(6)) f.set("bend", num(part(-1, 1)));
+    if (kind == "densityTexture") {
+        const int64_t n = pick(once(20) ? 1 : 2, 6);
+        auto t = Json::array();
+        for (int64_t k = n * n * n - (once(50) ? 1 : 0); k > 0; --k) t.push(once(3000) ? num(.5f) : Json::number(pick(0, 255)));
+        f.set("dimension", Json::number(n)), f.set("texels", t);
+    }
+    if (kind == "mesh") {
+        auto g = at(any({R"({"kind":"box","size":[0.7,0.5,0.6]})", R"({"kind":"sphere","segments":9,"rings":6})", R"({"kind":"cylinder","segments":7,"height":0.8})", R"({"kind":"outline","contours":[[[0,0],[0.5,0],[0.5,0.4]]],"depth":0.3})", R"({"kind":"foliage","cards":[[0,0,0,0,1,0,1,1]]})", R"({"kind":"volumeCsg"})", R"({"kind":"sphere","segments":8,"rings":5})", R"({"kind":"box","modifiers":[{"kind":"subdivide","levels":1}]})"}));
+        f.set("geometry", g), f.set("dimension", Json::number(pick(once(30) ? 3 : 6, 16)));
+    }
+    names.push_back(id);
+    return f;
+}
+
+Json volume() {
+    auto g = Json::object();
+    g.set("kind", Json::string("volumeCsg"));
+    std::vector<std::string> names;
+    auto fields = Json::array();
+    for (int64_t i = 0, n = pick(once(100) ? 0 : 1, once(50) ? 49 : 7); i < n; ++i) fields.push(field(i, names));
+    g.set("fields", fields), g.set("root", Json::string(names.empty() || once(100) ? "f" : names.back()));
+    if (!once(9)) g.set("resolution", Json::number(once(100) ? 3 : once(60) ? pick(65, 90) : pick(4, 20)));
+    if (once(2)) g.set("min", row({part(-1.5f, -.4f), part(-1.5f, -.4f), part(-1.5f, -.4f)})), g.set("max", row({part(.4f, 1.5f), part(.4f, 1.5f), part(once(50) ? -2 : .4f, 1.5f)}));
+    if (once(9)) g.set("skipEmpty", Json::fromBool(false));
+    return g;
+}
+
+Json solid() {
+    auto g = Json::object();
+    const std::string kind = any({"cable", "text", "svg", "outline"});
+    g.set("kind", Json::string(kind));
+    const auto maybe = [&](const char* name, float low, float high) { if (once(2)) g.set(name, num(once(60) ? part(low - 2 * (high - low), high) : part(low, high))); };
+    if (kind == "cable") {
+        auto anchors = Json::array();
+        for (int64_t i = 0, n = pick(once(20) ? 1 : 2, 4); i < n; ++i) anchors.push(row({float(i) * 2 + part(-.4f, .4f), part(1, 3), part(-1, 1)}));
+        g.set("anchors", anchors);
+        maybe("sag", 0, 1), maybe("radius", .01f, .05f), maybe("uvRepeat", .5f, 2), maybe("spacing", .1f, .3f);
+        if (once(4)) g.set("down", row({part(-.3f, .3f), part(-1, once(9) ? 1.f : -.5f), part(-.3f, .3f)}));
+        if (once(4)) g.set("bundleAxis", row({part(-1, 1), part(-1, 1), part(-1, 1)}));
+        if (once(2)) g.set("segments", Json::number(pick(once(20) ? 1 : 2, 9)));
+        if (once(2)) g.set("sides", Json::number(pick(once(20) ? 2 : 3, 9)));
+        if (once(2)) g.set("strands", Json::number(pick(once(20) ? 0 : 1, 4)));
+        if (once(3)) g.set("caps", once(20) ? num(1) : Json::fromBool(once(2)));
+        return g;
+    }
+    maybe("depth", 0, .3f), maybe("bevel", 0, .05f), maybe("smoothAngle", 5, 90);
+    if (once(3)) g.set("bevelSegments", Json::number(pick(once(20) ? 0 : 1, 5)));
+    if (once(2)) g.set("bevelProfile", Json::string(any({"chamfer", "round", "round", "round", "flat"})));
+    if (once(3)) g.set("anchor", Json::string(any({"bottom", "baseline", "center", "center", "top"})));
+    g = flagged(g, {"front", "back"});
+    if (once(9)) g.set("depth", num(0));
+    if (once(30)) g.set("radius", num(-1));
+    if (kind == "text") {
+        g.set("text", Json::string(any({"Nemi", "B8&\n%g", "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82", "i j\nWA", "A\xe4\xb8\x96" "B", "", " "})));
+        if (once(3)) g.set("font", Json::string(any({"inter", "inter-semibold", "", "none.ttf", "none", "inter"})));
+        maybe("size", .05f, 1), maybe("letterSpacing", -.05f, .3f), maybe("lineSpacing", .5f, 2), maybe("tolerance", .002f, .05f);
+        if (once(3)) g.set("align", Json::string(any({"left", "right", "center", "left", "right", "middle"})));
+    } else if (kind == "svg") {
+        g.set("svg", Json::string(any({"<svg viewBox='0 0 10 10'><rect x='1' y='1' width='8' height='6' rx='2'/><circle cx='5' cy='4' r='1.5'/></svg>",
+            "<svg><g transform='rotate(30 10 10)'><path d='M0 0 C 10 0 10 10 20 10 L 20 20 Q 5 30 0 20 Z M4 6 L4 12 L9 12 Z'/></g><text>x</text><use href='#a'/><line x1='0' x2='3'/></svg>",
+            "<svg><polygon points='0,0 5,9 9,1'/><ellipse cx='12' cy='5' rx='2' ry='4'/><path fill='none' d='M0 0L1 1L2 0Z'/><image/><image/></svg>", "<html/>", ""})));
+        if (once(3)) g.set("file", Json::string("none.svg"));
+        maybe("width", 0, 2), maybe("height", 0, 2), maybe("tolerance", .001f, .05f);
+    } else {
+        auto contours = Json::array();
+        for (int64_t c = pick(once(30) ? 0 : 1, 3); c > 0; --c) {
+            auto ring = Json::array();
+            const float x = part(-1, 1), y = part(-1, 1), wide = part(.1f, 1);
+            const int64_t n = pick(once(30) ? 2 : 3, 14);
+            for (int64_t i = 0; i < n; ++i) {
+                const float a = 6.2831853f * float(i) / float(n), r = wide * part(.5f, 1);
+                ring.push(row({x + r * std::cos(a), y + r * std::sin(a)}));
+            }
+            if (once(80)) ring.push(row({1}));
+            contours.push(ring);
+        }
+        g.set("contours", contours);
+    }
+    return g;
+}
+
+void solids() {
+    for (int turn = 0; turn < 600; ++turn) {
+        const auto g = once(2) ? volume() : solid();
+        Mesh m;
+        const bool good = attempt([&] { add(m = geometry(g)); });
+        note("solid " + std::to_string(turn) + " " + g.getStr("kind"));
+        const std::string kind = g.getStr("kind");
+        if (kind == "text" || kind == "svg" || kind == "outline") attempt([&] {
+            const auto about = outlineInfo(g);
+            if (about.getInt("triangles")) add(about); // the size of nothing was a very large number
+        });
+        note("solid " + std::to_string(turn) + " about");
+        if (!good || !once(4)) continue;
+        attempt([&] { add(remeshVolume(m, int(pick(once(9) ? 7 : 8, once(40) ? 70 : 14)), int(pick(6, 14)))); });
+        note("solid " + std::to_string(turn) + " even");
+    }
+}
+
+
 
 // A few bodies seen from somewhere, one of them as the picture for the other.
 ViewRender seen() {
@@ -668,7 +795,7 @@ int main(int argc, char** argv) {
     examples = argv[1];
     if (argc > 2) list = std::fopen(argv[2], "w");
     const Section sections[] = {
-        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
+        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
     };
     int wrong = 0;
     for (const auto& s : sections) {

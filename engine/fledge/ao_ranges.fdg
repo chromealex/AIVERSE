@@ -1,0 +1,184 @@
+// Memory of the graphics card for the trees of hidden corners: free pieces of one buffer, how the trees of parts are joined, and boxes in which light of
+// the last picture is not used again, because something moved there (engine/render/LumaWeaveHybridAoRegionalArena.h, HybridAoReactiveHistory.h).
+// GPU-TWIN: exempt, the card does what this plans. SIMD: exempt, short lists
+
+extern fn nextafterf(x: f32, y: f32) -> f32
+
+value struct AoRange { first, count: u32 }
+
+value struct AoTaken {
+	first: long // -1: there is no piece so large
+	pieces: int // that are free after this
+}
+
+fn _end(r: AoRange) -> long = long(r.first)+long(r.count)
+
+fn free_places(free: [AoRange], pieces: int) -> long {
+	var n: long = 0
+	for i in 0..pieces { n += long(free[i].count) }
+	return n
+}
+
+// The first piece that is large enough.
+fn take(free: [AoRange], pieces: int, count: long) -> AoTaken {
+	if count==0 { return AoTaken { first: -1, pieces } }
+	for i in 0..pieces {
+		let r = free[i]
+		if long(r.count)<count { continue }
+		if long(r.count)>count {
+			free[i] = AoRange { first: long(r.first)+count, count: long(r.count)-count }
+			return AoTaken { first: long(r.first), pieces }
+		}
+		for j in i+1..pieces { free[j-1] = free[j] }
+		return AoTaken { first: long(r.first), pieces: pieces-1 }
+	}
+	return AoTaken { first: -1, pieces }
+}
+
+// Gives a piece back and joins it with its neighbours. Gives how many are free then, -1 if it is not all in use or the list is full.
+fn give(free: [AoRange], pieces: int, room: long, r: AoRange) -> int {
+	if r.count==0||_end(r)>room { return -1 }
+	var i = 0
+	while i<pieces&&free[i].first<r.first { i += 1 }
+	if (i>0&&_end(free[i-1])>long(r.first))||(i<pieces&&_end(r)>long(free[i].first)) { return -1 }
+	let left = i>0&&_end(free[i-1])==long(r.first)
+	let right = i<pieces&&_end(r)==long(free[i].first)
+	if left&&right {
+		free[i-1] = AoRange { first: free[i-1].first, count: long(free[i-1].count)+long(r.count)+long(free[i].count) }
+		for j in i+1..pieces { free[j-1] = free[j] }
+		return pieces-1
+	}
+	if left {
+		free[i-1] = AoRange { first: free[i-1].first, count: long(free[i-1].count)+long(r.count) }
+		return pieces
+	}
+	if right {
+		free[i] = AoRange { first: r.first, count: long(free[i].count)+long(r.count) }
+		return pieces
+	}
+	if pieces==len(free) { return -1 }
+	var j = pieces
+	while j>i {
+		free[j] = free[j-1]
+		j -= 1
+	}
+	free[i] = r
+	return pieces+1
+}
+
+value struct AoJoin { to, left, right, none: u32 }
+
+const _MOST_TREES = 1024
+
+fn _twice(all: [long]) -> bool {
+	sort(all)
+	for i in 1..len(all) {
+		if all[i]==all[i-1] { return true }
+	}
+	return false
+}
+
+// Joins trees in pairs until one is left; one without a partner goes up as it is. The joins of a level do not need each other. Fills `joins` and the levels,
+// gives how many levels, -1 if a tree is there twice or lies where the joins go.
+fn join_trees(roots: [u32], out: AoRange, room: long, joins: [AoJoin], levels: [AoRange]) -> int {
+	let n = len(roots)
+	if n==0||n>_MOST_TREES||room==0||long(out.count)!=long(n)-1||_end(out)>room { return -1 }
+	var now: [long] = []
+	for r in roots {
+		let at = long(r)
+		if at>=room||(at>=long(out.first)&&at<_end(out)) { return -1 }
+		push(now, at)
+	}
+	if _twice(now[..]) { return -1 }
+	var made = 0
+	var level = 0
+	while len(now)>1 {
+		let next: [long] = []
+		let first = made
+		var i = 0
+		while i+1<len(now) {
+			let to = long(out.first)+long(made)
+			joins[made] = AoJoin { to, left: now[i], right: now[i+1], none: 0 }
+			push(next, to)
+			made += 1
+			i += 2
+		}
+		if len(now)%2==1 { push(next, now[len(now)-1]) }
+		levels[level] = AoRange { first, count: made-first }
+		level += 1
+		now = next
+	}
+	return level
+}
+
+const _ONE: long = 1065353216 // the bits of 1.0
+
+// Whether the leaves and records of parts are all different and in the buffers, and no leaf is the tree of a part. `rows`: `step` words each, first the leaf,
+// the tree and the record; the number in word `flag` has to be 1.0.
+fn parts_good(rows: [u32], step, flag: int, nodes, records: long) -> bool {
+	let leaves: [long] = []
+	let places: [long] = []
+	let known: {long: bool} = {}
+	let n = len(rows)/step
+	for i in 0..n {
+		let leaf = long(rows[i*step])
+		let tree = long(rows[i*step+1])
+		let record = long(rows[i*step+2])
+		if leaf>=nodes||tree>=nodes||record>=records||leaf==tree||long(rows[i*step+flag])!=_ONE { return false }
+		push(leaves, leaf)
+		push(places, record)
+		known[leaf] = true
+	}
+	for i in 0..n {
+		if has(known, long(rows[i*step+1])) { return false }
+	}
+	return !_twice(leaves)&&!_twice(places)
+}
+
+// Boxes where something moved
+
+value struct AoBox { low, high: vec3 }
+
+value struct AoBoxFound {
+	box: AoBox
+	good: bool
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _side_good(low, high, most: f32) -> bool = _finite(low)&&_finite(high)&&low<=high&&low>=-most&&high<=most
+
+fn box_good(b: AoBox, most: f32) -> bool = _side_good(b.low.x, b.high.x, most)&&_side_good(b.low.y, b.high.y, most)&&_side_good(b.low.z, b.high.z, most)
+
+value struct _Span {
+	low, high: f32
+	good: bool
+}
+
+// Along one axis: what the box covers at most, a little more than that because numbers are rounded.
+fn _span(m: vec3, at: f32, b: AoBox, halo: f32) -> _Span {
+	var low = f64(at)
+	var high = f64(at)
+	for c in 0..3 {
+		let p = f64(m[c])*f64(b.low[c])
+		let q = f64(m[c])*f64(b.high[c])
+		low += q<p ? q : p
+		high += p<q ? q : p
+	}
+	if !(low-low==0.0)||!(high-high==0.0)||low<-1e6||high>1e6 { return _Span { low: 0.0, high: 0.0, good: false } }
+	let far: f32 = f32(1.0)/f32(0.0)
+	return _Span { low: nextafterf(f32(low-f64(halo)), -far), high: nextafterf(f32(high+f64(halo)), far), good: true }
+}
+
+fn moved_box(m: mat4, b: AoBox, halo: f32) -> AoBoxFound {
+	let none = AoBoxFound { box: b, good: false }
+	if !(halo>0.0&&halo<=1024.0)||m[0].w!=0.0||m[1].w!=0.0||m[2].w!=0.0||m[3].w!=1.0||!box_good(b, 1e6) { return none }
+	for c in 0..4 {
+		if !_finite(m[c].x)||!_finite(m[c].y)||!_finite(m[c].z) { return none }
+	}
+	let x = _span(vec3(m[0].x, m[1].x, m[2].x), m[3].x, b, halo)
+	let y = _span(vec3(m[0].y, m[1].y, m[2].y), m[3].y, b, halo)
+	let z = _span(vec3(m[0].z, m[1].z, m[2].z), m[3].z, b, halo)
+	let out = AoBox { low: vec3(x.low, y.low, z.low), high: vec3(x.high, y.high, z.high) }
+	return AoBoxFound { box: out, good: x.good&&y.good&&z.good&&box_good(out, 2000000.0) }
+}

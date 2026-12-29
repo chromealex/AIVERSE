@@ -29,8 +29,6 @@ Json robotDocument();
 Json edit(const Json &document, const Json &commands);
 Build build(const Json &document, const std::atomic<bool> *cancel = nullptr, GeometryCache *cache = nullptr);
 Mesh geometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
-Mesh volumeCsgGeometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
-Mesh cableGeometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
 // Stage M9 (engine/fledge/curve_asked.fdg). A curve: a point list, or {"type": polyline|catmullRom|bezier|circle|rect, "points",
 // "closed", "samples", "round", "radius", "size", "angle", "center", "resample"}; dims 2 (profiles) or 3 (paths;
 // circle and rect lie in XZ). length[i] is the arclength at points[i] (one more entry when closed).
