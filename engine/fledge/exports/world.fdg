@@ -1,5 +1,6 @@
 // C functions of the parts that belong to game logic and the world.
 use body_shape
+use building_pages
 use card_ways
 use cave_body
 use cave_chart
@@ -26,6 +27,7 @@ use globe
 use grass_cover
 use grass_picture
 use grass_tuft
+use ground_brush
 use hair
 use hair_contacts
 use horizon
@@ -40,10 +42,14 @@ use map_ground
 use map_join
 use map_noise
 use map_shape
+use meadow
 use metahuman
 use model_draft
 use mountains
 use mouth_shade
+use nature_cues
+use nature_looks
+use nature_view
 use near_surface
 use people_look
 use people_motion
@@ -1256,3 +1262,121 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 }
 @export(nemi_fdg_mouth_opening) fn mouth_opening(gaps, weights: [f32]) -> f32 = mouth_shade.opening(gaps, weights)
 @export(nemi_fdg_mouth_seen) fn mouth_seen(gap: f32, teeth: bool) -> f32 = mouth_shade.seen(gap, teeth)
+
+// Meadows (engine/world/TerraWeaveGrassSpecies.h).
+@export(nemi_fdg_meadow_name) fn meadow_name(i: int) -> str = meadow.name(i)
+@export(nemi_fdg_meadow_wrong) fn meadow_wrong(kind: [int]) -> int = meadow.wrong(kind)
+@export(nemi_fdg_meadow_good) fn meadow_good(r: meadow.MeadowRules) -> int = meadow.good_rules(r)
+@export(nemi_fdg_meadow_kinds) fn meadow_kinds() -> [str] = meadow.kinds()
+@export(nemi_fdg_meadow_kind) fn meadow_kind(name: str) -> [int] = name=="" ? meadow.plain() : meadow.kind(name)
+@export(nemi_fdg_meadow_all) fn meadow_all() -> [str] = meadow.meadows()
+@export(nemi_fdg_meadow_rules) fn meadow_rules(name: str) -> meadow.MeadowRules {
+	if let m = meadow.meadow(name) { return m.rules }
+	return meadow.rules()
+}
+@export(nemi_fdg_meadow_names) fn meadow_names(name: str) -> [str] {
+	if let m = meadow.meadow(name) { return m.names }
+	return []
+}
+@export(nemi_fdg_meadow_numbers) fn meadow_numbers(name: str) -> [int] {
+	if let m = meadow.meadow(name) { return m.numbers }
+	return []
+}
+@export(nemi_fdg_meadow_field) fn meadow_field(r: meadow.MeadowRules, x, z: long) -> meadow.MeadowField = meadow.field(r, x, z)
+@export(nemi_fdg_meadow_pick) fn meadow_pick(kinds: [meadow.MeadowKind], field: int, roll: u64) -> int = meadow.pick(kinds, field, roll)
+@export(nemi_fdg_meadow_middle) fn meadow_middle(r: meadow.MeadowRules, x, z: long) -> meadow.MeadowTuft = meadow.tuft_middle(r, x, z)
+@export(nemi_fdg_meadow_tuft) fn meadow_tuft(r: meadow.MeadowRules, kinds: [meadow.MeadowKind], x, z: long) -> meadow.MeadowTuft = meadow.tuft(r, kinds, x, z)
+@export(nemi_fdg_meadow_blades) fn meadow_blades(
+	r: meadow.MeadowRules, kinds: [meadow.MeadowKind], area: meadow.MeadowArea, numbers: [u64], out: [meadow.MeadowBlade]
+) {
+	meadow.blades(r, kinds, area, numbers, out)
+}
+
+// Brushes for ground and things strewn over it (engine/world/TerrainBrush.h, TerrainScatter.h).
+@export(nemi_fdg_brush_name) fn brush_name(what: int) -> str = ground_brush.name(what)
+@export(nemi_fdg_brush_named) fn brush_named(text: str) -> int = ground_brush.named(text)
+@export(nemi_fdg_brush_rect) fn brush_rect(w, h, fine: int, x, z, radius: f32) -> ground_brush.BrushRect = ground_brush.rect(w, h, fine, x, z, radius)
+@export(nemi_fdg_brush_paint_rect) fn brush_paint_rect(w, h, fine: int, x, z, radius: f32) -> ground_brush.BrushRect {
+	return ground_brush.paint_rect(w, h, fine, x, z, radius)
+}
+@export(nemi_fdg_brush_dab) fn brush_dab(heights: [i16], w, h, fine: int, d: ground_brush.BrushDab, stamp: [f32], sw, sh: int) -> ground_brush.BrushRect {
+	return ground_brush.dab(heights, w, h, fine, d, stamp, sw, sh)
+}
+@export(nemi_fdg_brush_paint) fn brush_paint(
+	weights: [u8], w, h, fine: int, x, z, radius: f32, layer: int, strength, hardness: f32
+) -> ground_brush.BrushRect {
+	return ground_brush.paint(weights, w, h, fine, x, z, radius, layer, strength, hardness)
+}
+@export(nemi_fdg_brush_is_stamp) fn brush_is_stamp(name: str) -> bool = ground_brush.is_stamp(name)
+@export(nemi_fdg_brush_stamp) fn brush_stamp(name: str, seed: int) -> [f32] = ground_brush.stamp(name, seed)
+@export(nemi_fdg_brush_strew) fn brush_strew(s: ground_brush.StrewRules, there: [f32], height: fn(f32, f32) -> f32) -> [ground_brush.StrewSpot] {
+	return ground_brush.strew(s, there, height)
+}
+
+// Fire, wind and tornadoes for a picture (engine/world/PhysisNaturePresentation.h, PhysisNatureCues.h, PhysisTornadoCues.h).
+@export(nemi_fdg_field_look) fn field_look(g: nature_view.FieldGrid, cells: [nature_view.FieldCell], x, z: f32) -> nature_view.FieldLook {
+	return nature_view.look(g, cells, x, z)
+}
+@export(nemi_fdg_field_height) fn field_height(g: nature_view.FieldGrid, cells: [nature_view.FieldCell], x, z: f32) -> f32 {
+	return nature_view.height(g, cells, x, z)
+}
+@export(nemi_fdg_field_signature) fn field_signature(g: nature_view.FieldGrid, cells: [nature_view.FieldCell], x0, z0, x1, z1: f32) -> u64 {
+	return nature_view.signature(g, cells, x0, z0, x1, z1)
+}
+@export(nemi_fdg_field_flames) fn field_flames(
+	g: nature_view.FieldGrid, cells: [nature_view.FieldCell], r: nature_view.FlameRules, step: [f32], flat: bool, ground: fn(f32, f32) -> f32
+) -> [nature_view.FlamePoint] {
+	return nature_view.flames(g, cells, r, step, flat, ground)
+}
+@export(nemi_fdg_flame_groups) fn flame_groups(size: f32, r: nature_view.FlameRules, step: f32, points: [nature_view.FlamePoint]) -> [nature_view.FlameGroup] {
+	return nature_view.groups(size, r, step, points)
+}
+@export(nemi_fdg_scoured) fn scoured(cells: [nature_view.ScourCell], metres: int, x0, z0, x1, z1: f32) -> [nature_view.ScourBlock] {
+	return nature_view.scoured(cells, metres, x0, z0, x1, z1)
+}
+@export(nemi_fdg_field_wind) fn field_wind(x, z: f32) -> nature_view.WindPlace = nature_view.wind(x, z)
+@export(nemi_fdg_field_gust) fn field_gust(speed: f32) -> int = nature_view.gust(speed)
+@export(nemi_fdg_field_winds) fn field_winds(
+	g: nature_view.FieldGrid, cells: [nature_view.FieldCell], mean_x, mean_z: f32, step: f64, columns, rows: int, out: [nature_view.WindPlace]
+) {
+	nature_view.winds(g, cells, mean_x, mean_z, step, columns, rows, out)
+}
+@export(nemi_fdg_cues_stop) fn cues_stop(old: [nature_cues.Cue]) -> [nature_cues.Cue] = nature_cues.stop_all(old)
+@export(nemi_fdg_cues_silence) fn cues_silence(old: [nature_cues.Cue]) -> [nature_cues.Cue] = nature_cues.silence(old)
+@export(nemi_fdg_cues_fires) fn cues_fires(
+	points: [nature_view.FlamePoint], spacing: f32, r: nature_cues.FireRules, old: [nature_cues.Cue]
+) -> [nature_cues.Cue] {
+	return nature_cues.fires(points, spacing, r, old)
+}
+@export(nemi_fdg_cues_whirls) fn cues_whirls(
+	all: [nature_cues.Whirl], debris, embers: [nature_cues.Thrown], scars: [nature_view.ScourBlock], g: nature_view.FieldGrid,
+	cells: [nature_view.FieldCell], late: f32, tick: f64, r: nature_cues.WhirlRules, old: [nature_cues.Cue]
+) -> [nature_cues.Cue] {
+	return nature_cues.whirls(all, debris, embers, scars, g, cells, late, tick, r, old)
+}
+@export(nemi_fdg_cues_fire_sounds) fn cues_fire_sounds(
+	all: [nature_view.FlameGroup], x, y, z, seconds, speed: f32, r: nature_cues.FireSoundRules, old: [nature_cues.Cue]
+) -> [nature_cues.Cue] {
+	return nature_cues.fire_sounds(all, x, y, z, seconds, speed, r, old)
+}
+@export(nemi_fdg_cues_whirl_sounds) fn cues_whirl_sounds(
+	all: [nature_cues.Whirl], x, y, z, seconds: f32, voices: int, reach, speed: f32, old: [nature_cues.Cue]
+) -> [nature_cues.Cue] {
+	return nature_cues.whirl_sounds(all, x, y, z, seconds, voices, reach, speed, old)
+}
+@export(nemi_fdg_nature_effect) fn nature_effect(name: str) -> str = nature_looks.effect(name)
+@export(nemi_fdg_nature_sound) fn nature_sound(name: str) -> str = nature_looks.sound(name)
+
+// Pages for whole buildings and triangles by room (engine/buildings/BuildingTextureAtlas.h, BuildingVisualGroups.h).
+@export(nemi_fdg_page_lay) fn page_lay(corners: [building_pages.PagePlace], charts: [building_pages.PageChart], out: [building_pages.PagePlace]) -> int {
+	return building_pages.lay(corners, charts, out)
+}
+@export(nemi_fdg_page_fill) fn page_fill(page: [u8], r, g, b, a: int) { building_pages.fill(page, r, g, b, a) }
+@export(nemi_fdg_page_paint) fn page_paint(page: [u8], size: int, charts: [building_pages.PageChart], material: int, pattern: [u8], n: int) {
+	building_pages.paint(page, size, charts, material, pattern, n)
+}
+@export(nemi_fdg_room_groups) fn room_groups(
+	ranges: [building_pages.RoomRange], vertices: int, parts: [building_pages.RoomPart], materials: int, before, after: [int], limit: int, out: [int]
+) -> [building_pages.RoomGroup] {
+	return building_pages.rooms(ranges, vertices, parts, materials, before, after, limit, out)
+}
