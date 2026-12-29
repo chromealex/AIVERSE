@@ -13,6 +13,14 @@ LOG = "edecc5fb4575030f6b0e390c2c2d89fae0348c99a6dfdadd0b16456c6e9b30e6"
 FINAL = "Checksum: 3999bea5887467eb"
 
 
+# The first three actors plan. The fourth uses a pinned policy.
+ROUTES = {
+    "planners": ("f8ea14a4acebcab8990f4d33477e27f6f0169cdbb0cc6be26121249daafd6db2", "46c4cb3a532162dd"),
+    "frozen": ("77accae42bd15b9a9662c3a7bc6a0bdf37fcf05e914f4b143f9cdd5932129b5b", "e519f58c3de1f8d1"),
+    "online": ("736f7c60c4cbad1d9c6d855f57f0bd17d457d21b0784063aabb22a14f09e6096", "c525839c620e7903"),
+}
+
+
 def check(games, root, waypoints):
     project, seed, digest, final = PROJECT, "1", LOG, FINAL
     if waypoints:
@@ -21,13 +29,17 @@ def check(games, root, waypoints):
         rules = project / "rules.json"
         doc = json.loads(rules.read_text(encoding="utf-8"))
         config = doc["nativeModules"][0]["config"]
-        for key in ("learnedModel", "livingWorld", "onlineLearning", "decisionAnalysis"):
-            del config[key]
-        config["actors"] = [a for a in config["actors"] if not a.get("learned")]
+        del config["decisionAnalysis"]
+        del config["livingWorld"]
+        if waypoints in ("planners", "frozen"):
+            del config["onlineLearning"]
+        if waypoints == "planners":
+            del config["learnedModel"]
+            config["actors"] = [a for a in config["actors"] if not a.get("learned")]
         rules.write_text(json.dumps(doc), encoding="utf-8")
         seed = "29"
-        digest = "f8ea14a4acebcab8990f4d33477e27f6f0169cdbb0cc6be26121249daafd6db2"
-        final = "Checksum: 46c4cb3a532162dd"
+        digest, checksum = ROUTES[waypoints]
+        final = "Checksum: " + checksum
 
     def run(program, *options):
         proc = subprocess.run([program, "--project", project, "--seed", seed,
@@ -58,7 +70,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fledge", type=Path)
     parser.add_argument("native", type=Path, nargs="?")
-    parser.add_argument("--waypoints", action="store_true", help="use the three waypoint planners")
+    parser.add_argument("--waypoints", nargs="?", const="planners", choices=ROUTES)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         games = {"fledge": args.fledge.resolve()}

@@ -518,3 +518,9 @@ NEMI_CONTENT_DIR. Check the Lua lab against the old runtime.
 
 Check three planner-controlled actors against the native waypoint installer.
 Reject optional AI channels until they have an implementation and a test.
+
+### Learned route verification
+
+Verify the native policy, training receipts and route state with frozen and
+online inference. Exercise real checkpoint logs, two snapshot modes and
+cross-loads, including changes to the immutable model.
