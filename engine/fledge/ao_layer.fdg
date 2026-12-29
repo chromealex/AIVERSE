@@ -1,0 +1,739 @@
+// Shadows in corners in the finished picture (engine/render/LumaWeavePostProcess.h, the part beside the light of lamps in luma_layer.fdg): a view asks for
+// them, the renderer gives a scene, and in the opaque pass the light without a direction gets darker where rays find something near. Only one way goes for a
+// view: once a picture may have been changed nothing is tried again.
+// CPU-ONLY: choices for each view; the rays are those of ao_owners.fdg
+use ao_ahead
+use ao_build as build
+use ao_hardware as hard
+use ao_owners as own
+use ao_policy as policy
+use ao_scene as scene
+use ao_scratch as scratch
+use ao_passes as passes
+use gpu
+use gpu_draw
+use luma_send
+use mixed_rays
+use mixed_screen
+
+// What the rest of the frame is like.
+value struct AoAround {
+	ready: bool // the light of lamps is, or this layer runs alone
+	alone: bool // without the light of lamps: only trees in software
+	linear: bool // the effects after it work on linear light
+	view: u64 // 0: none has begun
+	width, height: int
+}
+
+// Whoever knows the geometry. `on_card`: `parts` gives what is there already, `tree` what the processor made.
+struct AoMaker {
+	on_card: bool
+	parts: fn(u64) -> scene.AoGiven?
+	tree: fn(u64) -> scene.AoTreeGiven?
+	eye: [f32] // the matrix of the camera
+	width, height: int
+}
+
+// One ask, until its view is drawn.
+struct AoAsk {
+	v: scene.AoView
+	s: scene.AoSet
+	soft: scene.AoSoft
+	react: scene.AoReact
+}
+
+// HybridAoNativeDiagnosticReport and HybridAoNativeAssistReport, without what comes later.
+value struct AoTried {
+	asked, ready, sent: bool // `ready`: the hardware has the scene
+	counts: bool // they are on their way
+	measured, comparable, chosen, warm, tried: bool // `warm`: the scene was there before
+	world, revision, view: u64
+	fence, rays: long
+}
+
+struct AoLayer {
+	g: gpu.Gpu
+	o: own.AoOwners
+	slots: [int] // of the pictures of the last kernel, for this card
+	put: int // that kernel
+	used: long // the last frame that draws with it, see luma_send.used
+	// What is asked for: one of these at most.
+	later: bool // as soon as there is a scene
+	later_view: u64
+	later_room, later_work: long // bytes, and work of the card for the tree, 0: the processor makes it
+	now: bool // in the opaque pass
+	own_take: bool // the caller uses the answer
+	after: scene.AoPut // or it goes into a picture that is given, after all is drawn
+	ask: AoAsk
+	take: fn(build.AoBuffer, long, long) -> bool
+	turn: long
+	ran: own.AoRan
+	mixed: own.AoMixed
+	how: int // mixed_rays.NOBODY, SOFTWARE or HARDWARE
+	status: int // of the tree, see ao_scratch
+	solid: own.AoSolid
+	wants_solid: bool
+	native: hard.AoHardScene
+	checked, ahead: AoTried
+	compared: int
+	things: int // the picture that says which thing a place belongs to
+	rows: [u32]
+	side: int // the sides of what is seen
+	side_width, side_height: int
+}
+
+// HybridAoReflectionReplayRequest
+value struct AoReplay { target, triangles, draws, copies: long }
+
+// HybridAoMotionRasterRequest; `rows` 0: nothing is asked.
+value struct AoThings {
+	world, camera, epoch, revision, view: u64
+	rows, target, bent_rows: long
+	bent: bool
+}
+
+// The pictures of the opaque pass.
+value struct AoDrawn {
+	color, depth, side, light, out: int
+	width, height: int
+}
+
+fn _no_ask() -> AoAsk = AoAsk { v: scene.no_view(), s: scene.no_set(), soft: scene.no_soft(), react: scene.no_react() }
+
+fn _no_tried() -> AoTried = AoTried {
+	asked: false, ready: false, sent: false, counts: false, measured: false, comparable: false, chosen: false, warm: false, tried: false, world: 0, revision: 0, view: 0, fence: 0, rays: 0
+}
+
+fn _nobody(b: build.AoBuffer, w, h: long) -> bool = false
+
+// `slots`: textureSlot of the kernel ao_screen.apply on this card, for its five pictures.
+fn layer(o: own.AoOwners, slots: [int]) -> AoLayer {
+	return AoLayer {
+		g: o.g, o, slots, put: 0, used: -1, later: false, later_view: 0, later_room: 0, later_work: 0, now: false, own_take: false, after: scene.no_put(), ask: _no_ask()
+		take: _nobody, turn: 0, ran: own.no_run(), mixed: own.no_mix(), how: mixed_rays.NOBODY, status: scratch.IDLE, solid: own.no_solid(), wants_solid: false
+		native: own.no_hard(), checked: _no_tried(), ahead: _no_tried(), compared: 0, things: 0, rows: [], side: 0, side_width: 0, side_height: 0
+	}
+}
+
+// ---- what the card can
+
+// The last kernel writes a picture of light; GLES has to be able to.
+fn can_put(g: gpu.Gpu) -> bool {
+	if !scene.works(g, 4, 5) { return false }
+	return !scene.is_gles(g)||gpu.can_with(g, gpu.FORMAT, gpu_draw.RGBA16F, 0)&&gpu.can(g, gpu.TARGET_PASSES)&&gpu.can_with(g, gpu.STORAGE_TEXTURE, gpu_draw.RGBA16F, gpu_draw.D2)
+}
+
+fn _rays(g: gpu.Gpu) -> bool = gpu.can(g, gpu.RAYS)
+
+fn _ready(l: AoLayer, a: AoAround) -> bool = a.ready&&can_put(l.g)
+
+// Without the light of lamps. False: the card cannot, or something is still in use.
+fn start_alone(l: AoLayer) -> bool {
+	if !can_put(l.g)||!stop(l) { return false }
+	l.put = l.o.kernels.put()
+	return l.put!=0
+}
+
+fn may_stop(l: AoLayer) -> bool = (l.used<0||l.used!=0&&gpu.done_fence(l.g)>=l.used)&&own.may_stop(l.o, gpu.done_fence(l.g))
+
+fn stop(l: AoLayer) -> bool {
+	if !may_stop(l) { return false }
+	own.drop(l.o)
+	cancel(l)
+	l.turn = 0
+	if l.put!=0 { gpu.destroy_compute(l.g, l.put) }
+	l.put = 0
+	l.used = -1
+	return true
+}
+
+// The card has done all that it was given.
+fn drain(l: AoLayer) {
+	own.drop(l.o)
+	cancel(l)
+	l.used = -1
+}
+
+// ---- asking
+
+fn _good(l: AoLayer) -> bool = l.now&&scene.set_good(l.ask.s, l.ask.soft, l.ask.react)
+
+fn waits(l: AoLayer) -> bool = l.later||_good(l)||l.own_take||l.after.exact
+
+fn _ask(l: AoLayer, a: AoAsk) {
+	l.ask = a
+	l.ran = own.no_run()
+	l.how = mixed_rays.NOBODY
+}
+
+// The caller uses what the hardware found: before the frame, for its end.
+fn ask_own(l: AoLayer, v: scene.AoView, ready: bool, take: fn(build.AoBuffer, long, long) -> bool) -> bool {
+	let g = l.g
+	if !ready||waits(l)||!scene.view_good(v)||!_rays(g)||!gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g) { return false }
+	l.ask.v = v
+	l.own_take = true
+	l.take = take
+	l.ran = own.no_run()
+	return true
+}
+
+// The light without shadows and the new picture are given.
+fn ask_put(l: AoLayer, v: scene.AoView, p: scene.AoPut, ready: bool, view: u64) -> bool {
+	let g = l.g
+	if !ready||waits(l)||!scene.view_good(v)||!scene.put_good(p)||p.region.on||p.view!=view||v.width>p.width||v.height>p.height { return false }
+	if !_rays(g)||!gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g) { return false }
+	l.ask.v = v
+	l.after = p
+	l.ran = own.no_run()
+	return true
+}
+
+fn _halo(v: scene.AoView, distance, padding: f32) -> f64 = policy.least_halo(v.radius, v.bias, v.epsilon, distance, padding)
+
+// In the opaque pass of this view, with the tree in `k.soft` or the scene of the hardware.
+fn ask_now(l: AoLayer, k: AoAsk, a: AoAround) -> bool {
+	let g = l.g
+	let v = k.v
+	let s = k.s
+	let t = k.soft.t
+	let gles = scene.is_gles(g)
+	if !_ready(l, a)||waits(l)||!scene.set_good(s, k.soft, k.react)||v.clear!=1.0||gles&&s.rigid.on||!gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g) { return false }
+	if scene.reacts(k.react)&&f64(k.react.c.halo)<_halo(v, max(v.error, t.error), t.pad)+f64(s.past.distance) { return false }
+	if s.region.on&&f64(s.region.halo)<_halo(v, t.error, t.pad) { return false }
+	let through = scene.lets_through(k.soft)
+	let native = !a.alone&&!s.software&&!through&&gpu.fact(g, gpu.RAY_HARDWARE)!=0&&_rays(g)&&scene.view_good(v)
+	let soft = scene.can_trace(g, scene.has_copies(k.soft), scene.has_holes(k.soft))&&scene.soft_of(k.soft, a.view, gpu.fence(g))&&scene.soft_fits(k.soft, v)
+	if !native&&!soft { return false }
+	_ask(l, AoAsk { v, s, soft: k.soft, react: k.react })
+	if through||a.alone||gles { l.ask.s.software = true }
+	l.now = true
+	return true
+}
+
+// With a tree of somebody else, which stays as it is until the card is done.
+fn ask_shared(l: AoLayer, k: AoAsk, tree: own.AoTreeOwner, c: policy.AoCertificate, a: AoAround) -> bool {
+	if !_ready(l, a)||waits(l)||a.view==0||!scene.view_fits(k.v, long(c.visits), false, false, false) { return false }
+	if let s = own.lend_tree(tree, c, a.view) { return ask_now(l, AoAsk { v: k.v, s: k.s, soft: s, react: k.react }, a) }
+	return false
+}
+
+// As soon as the renderer has a scene. `room`: bytes for all trees; `work` 0: the processor makes the tree.
+fn ask_later(l: AoLayer, v: scene.AoView, s: scene.AoSet, react: scene.AoReact, room, work: long, a: AoAround) -> bool {
+	let g = l.g
+	let gles = scene.is_gles(g)
+	if !_ready(l, a)||waits(l)||a.view==0||!scene.set_base(s, scene.no_soft(), react)||gles&&s.rigid.on||!scene.view_base(v)||!v.complete||v.clear!=1.0||room<=0 { return false }
+	if !gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g) { return false }
+	_ask(l, AoAsk { v, s, soft: scene.no_soft(), react })
+	if a.alone||gles { l.ask.s.software = true }
+	l.later = true
+	l.later_view = a.view
+	l.later_room = room
+	l.later_work = work
+	l.status = scratch.IDLE
+	return true
+}
+
+fn _forget_past(l: AoLayer, s: scene.AoSet) {
+	if s.past.on { own.forget(l.o, s.past.world, s.past.camera) }
+}
+
+fn cancel(l: AoLayer) {
+	if l.later||l.now { _forget_past(l, l.ask.s) }
+	l.later = false
+	l.later_view = 0
+	l.later_room = 0
+	l.later_work = 0
+	l.now = false
+	l.own_take = false
+	l.take = _nobody
+	l.after = scene.no_put()
+	l.ask = _no_ask()
+	l.status = scratch.IDLE
+	l.native = own.no_hard()
+	l.checked = _no_tried()
+	l.ahead = _no_tried()
+	l.ran = own.no_run()
+	l.mixed = own.no_mix()
+	l.how = mixed_rays.NOBODY
+	l.things = 0
+	l.rows = []
+	l.compared = 0
+}
+
+// ---- a view
+
+// What was asked for another view is gone. `other`: this is not the view that has begun already.
+fn begin_view(l: AoLayer, other: bool) {
+	if other&&waits(l) { cancel(l) }
+	l.checked = _no_tried()
+	l.ahead = _no_tried()
+	l.native = own.no_hard()
+	own.hear(l.o, gpu.done_fence(l.g))
+}
+
+// Before its passes: what they gave the time before does not count.
+fn begin_passes(l: AoLayer) {
+	l.solid = own.no_solid()
+	l.ran = own.no_run()
+	l.mixed = own.no_mix()
+	l.how = mixed_rays.NOBODY
+	l.things = 0
+	l.rows = []
+	l.compared = 0
+	l.side = 0
+}
+
+fn leave(l: AoLayer) { l.side = 0 }
+
+// ---- a scene for it
+
+// Whether pictures before may be used: only the maker of the scene knows. If not, there is no history but still a picture.
+fn _with_past(l: AoLayer, k: AoAsk, v: scene.AoGiven?) {
+	let reacts = k.s.auto_reacts
+	let bent = k.s.auto_bent
+	let past = k.s.past
+	k.s.auto_still = false
+	k.s.auto_reacts = false
+	k.s.auto_bent = false
+	if let x = v {
+		let c = x.c
+		if x.world==past.world&&!c.holes&&len(x.copies)>0 {
+			let r = x.react
+			if reacts&&r.c.on_card==bent&&scene.react_of(r, past.world, r.c.revision, past.view)&&
+				f64(r.c.halo)>=_halo(k.v, max(k.v.error, c.distance), c.padding)+f64(past.distance) {
+				k.react = r
+				k.s.past.still = false
+				k.s.past.reacts = true
+				k.s.past.revision = r.c.revision
+				return
+			}
+			if x.still!=0&&x.still==c.revision {
+				k.s.past.revision = x.still
+				return
+			}
+		}
+	}
+	own.forget(l.o, past.world, past.camera)
+	k.s.past = scene.no_past()
+}
+
+// The hardware gets the same scene. If that fails, nothing else changes.
+fn _try_hardware(l: AoLayer, k: AoAsk, v: scene.AoGiven, view: u64, m: AoMaker) {
+	let o = l.o
+	let s = k.s
+	let rays = k.v.width*k.v.height*k.v.samples
+	let left = s.scratch-(l.checked.asked ? ao_ahead.ahead_bytes(o.ahead.rooms) : ao_ahead.ahead_bytes(o.check.rooms))
+	let n = ao_ahead.need(l.checked.asked ? ao_ahead.CHECKED : ao_ahead.AHEAD, rays, long(k.soft.t.visits))
+	var fits = n.work!=0&&left>=0&&n.bytes<=left&&n.work<=s.check
+	if l.checked.asked {
+		l.checked.world = v.world
+	} else {
+		l.ahead.world = v.world
+		l.ahead.revision = v.c.revision
+		l.ahead.comparable = v.solid&&fits&&own.time_view(o, v, k.soft, k.v, m.eye, m.width, m.height, view)
+		if !l.ahead.comparable { own.forget_times(o) }
+		l.ahead.chosen = !l.ahead.measured||l.ahead.comparable&&own.hardware_now(o, view)
+		fits = fits&&l.ahead.chosen
+	}
+	if !v.solid||!fits { return }
+	let native = own.publish_hard(o, v, view, s.room, s.build)
+	if native.top==0 { return }
+	l.native = native
+	l.checked.ready = l.checked.asked
+	l.ahead.ready = l.ahead.asked
+	l.ahead.warm = l.ahead.ready&&o.hard.s[0].reused
+}
+
+fn _on_card(l: AoLayer, k: AoAsk, view: u64, m: AoMaker, done: long) {
+	let o = l.o
+	var given = m.parts(view)
+	if let x = given {
+		if !scene.same_region(x.region, k.s.region) { given = none }
+	}
+	if k.s.auto_still { _with_past(l, k, given) }
+	if let v = given {
+		// The hardware has no light that goes through a thing.
+		if v.c.through { k.s.software = true }
+		if !scene.view_fits(k.v, long(v.c.visits), len(v.copies)>0, v.atlas.id!=0, v.c.through) { return }
+		own.trim_ring(o, 0, done)
+		let parts = scene.in_parts(v)
+		if parts { own.trim_all(o, 0, done) } else { own.trim_parts(o, 0, done) }
+		let others = own.ring_bytes(o)+(parts ? own.all_bytes(o) : own.parts_bytes(o))
+		if others>=l.later_room {
+			l.status = scratch.TOO_MUCH
+			return
+		}
+		let left = l.later_room-others
+		if !parts {
+			if let s = own.publish_all(o, v, view, left, l.later_work) { k.soft = s }
+			l.status = o.mesh.s[0].status
+			return
+		}
+		let made = own.publish_parts(o, v, view, left, l.later_work)
+		l.status = o.parts.s[0].status
+		if let s = made {
+			k.soft = s
+			if scene.tries(k.s) { _try_hardware(l, k, v, view, m) }
+		}
+	}
+}
+
+fn _of_processor(l: AoLayer, k: AoAsk, view: u64, m: AoMaker, done: long) {
+	let o = l.o
+	if let v = m.tree(view) {
+		if !scene.view_fits(k.v, long(v.c.visits), false, false, false) { return }
+		own.trim_all(o, 0, done)
+		own.trim_parts(o, 0, done)
+		let others = own.all_bytes(o)+own.parts_bytes(o)
+		if others>=l.later_room {
+			l.status = scratch.TOO_MUCH
+			return
+		}
+		if let s = own.publish_tree(o, v, view, l.later_room-others) { k.soft = s }
+		l.status = o.ring.s[0].status
+	}
+}
+
+// Before the passes of the view: from `ask_later` to `ask_now`.
+fn prepare(l: AoLayer, m: AoMaker, a: AoAround) {
+	if !l.later { return }
+	let g = l.g
+	let o = l.o
+	let k = l.ask
+	let view = l.later_view
+	l.later = false
+	l.later_view = 0
+	l.ask = _no_ask()
+	l.native = own.no_hard()
+	l.checked = _no_tried()
+	l.ahead = _no_tried()
+	l.checked.asked = scene.tries_check(k.s)
+	l.ahead.asked = scene.tries_ahead(k.s)
+	l.ahead.measured = k.s.measured
+	if !l.ahead.asked { own.forget_times(o) }
+	if !scene.tries(k.s) { own.trim_hard(o, 0) }
+	if !l.checked.asked { own.trim_tried(o.check) }
+	if !l.ahead.asked { own.trim_tried(o.ahead) }
+	l.status = scratch.INVALID
+	if _ready(l, a)&&a.view==view {
+		let done = gpu.done_fence(g)
+		if l.later_work>0 { _on_card(l, k, view, m, done) } else if !k.s.region.on&&!m.on_card { _of_processor(l, k, view, m, done) }
+		if k.s.auto_still { _with_past(l, k, none) }
+		// The boxes of posed models are only needed for the pictures before.
+		if k.react.c.on_card&&!scene.leaves_of(k.soft.leaves, k.react, gpu.fence(g), long(k.soft.t.node_count)) {
+			own.forget(o, k.s.past.world, k.s.past.camera)
+			k.s.past = scene.no_past()
+			k.react = scene.no_react()
+		}
+		if ask_now(l, k, a) { return }
+	}
+	_forget_past(l, k.s)
+}
+
+// ---- what the opaque pass has to draw for it
+
+// Bytes for the two pictures of light, 16 for a pixel.
+fn target_room(l: AoLayer, a: AoAround) -> long {
+	if !_good(l)||!_ready(l, a)||!a.linear { return 0 }
+	return min(l.ask.s.target/16, l.ask.s.work/4)*16
+}
+
+fn replay(l: AoLayer, a: AoAround) -> AoReplay {
+	let s = l.ask.s
+	if !_good(l)||!_ready(l, a)||!s.replay||!gpu.can(l.g, gpu.DEPTH_REPLAY)||!a.linear { return AoReplay { target: 0, triangles: 0, draws: 0, copies: 0 } }
+	return AoReplay { target: min(s.target/24, s.work/4)*24, triangles: s.triangles, draws: s.draws, copies: s.copies }
+}
+
+// Sides as they were drawn at first.
+fn set_compared(l: AoLayer, side: int) { l.compared = side }
+
+fn wants_things(l: AoLayer, w, h: int) -> AoThings {
+	let s = l.ask.s
+	let t = s.past
+	let r = s.rigid
+	let v = l.ask.v
+	if !_good(l)||!r.on||!t.moves||w<=0||h<=0||v.width>w||v.height>h||long(w)*long(h)>r.target/scene.rigid_pixel(r)||v.width*v.height>r.work {
+		return AoThings { world: 0, camera: 0, epoch: 0, revision: 0, view: 0, rows: 0, target: 0, bent_rows: 0, bent: false }
+	}
+	return AoThings { world: t.world, camera: t.camera, epoch: t.epoch, revision: t.revision, view: t.view, rows: r.rows, target: r.target, bent_rows: r.bent_rows, bent: r.bent }
+}
+
+// `rows`: 24 words for each thing, HybridAoRigidMotionRow.
+fn set_things(l: AoLayer, picture: int, rows: [u32]) {
+	l.things = picture
+	l.rows = rows
+}
+
+// Whether the renderer has to make the scene of the hardware.
+fn wants_scene(l: AoLayer, alone: bool) -> bool {
+	let native = !alone&&((l.later||_good(l))&&!l.ask.s.software||l.own_take||l.after.exact)
+	return l.wants_solid||native&&gpu.fact(l.g, gpu.RAY_HARDWARE)!=0
+}
+
+fn set_scene(l: AoLayer, s: own.AoSolid) {
+	if l.wants_solid||waits(l) { l.solid = s }
+}
+
+fn set_side(l: AoLayer, picture, w, h: int) {
+	l.side = picture
+	l.side_width = w
+	l.side_height = h
+}
+
+// ---- the picture
+
+struct _Places {
+	p: [f32]
+	w: [u32]
+}
+
+fn _number(x: _Places, i: int, v: f32) {
+	x.p[i] = v
+	x.w[i] = gpu.bits(v)
+}
+
+fn _whole(x: _Places, i: int, v: long) { x.w[i] = v }
+
+fn _area(x: _Places, at: int, r: policy.AoRegion) {
+	let all = [r.low_x, r.low_z, r.high_x, r.high_z, r.low_y, r.high_y]
+	for i in 0..6 { _number(x, at+i, all[i]) }
+}
+
+// HybridAoReceiverParams
+fn _places(g: gpu.Gpu, back: [f32], v: scene.AoView, w, h: int, r: policy.AoRegion) -> _Places {
+	let x = _Places { p: array(36, 0.0), w: array(36, 0) }
+	for i in 0..16 { _number(x, i, back[i]) }
+	_whole(x, 16, v.width)
+	_whole(x, 17, v.height)
+	_whole(x, 18, w)
+	_whole(x, 19, h)
+	let numbers = [v.radius, v.bias, v.epsilon, v.clear]
+	for i in 0..4 { _number(x, 20+i, numbers[i]) }
+	_whole(x, 24, gpu.fact(g, gpu.TARGET_FLIPS)!=0 ? 1 : 0)
+	_whole(x, 25, gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0 ? 1 : 0)
+	_whole(x, 26, r.on ? 1 : 0)
+	_whole(x, 27, r.has_height ? 1 : 0)
+	_area(x, 28, r)
+	return x
+}
+
+// Makes the light darker and puts the new picture in place of the old one. `past`: the answer is mixed with pictures before.
+fn _put(l: AoLayer, found: build.AoBuffer, at: _Places, i: scene.AoPut, w, h: long, color, depth, side: int, past: bool) -> bool {
+	let g = l.g
+	if l.put==0 { l.put = l.o.kernels.put() }
+	if l.put==0 { return false }
+	// HybridAoCompositeUniforms
+	let u = _Places { p: array(40, 0.0), w: array(40, 0) }
+	for k in 0..16 { _number(u, k, at.p[k]) }
+	_whole(u, 16, i.width)
+	_whole(u, 17, i.height)
+	_whole(u, 18, w)
+	_whole(u, 19, h)
+	let one: f32 = 1.0
+	let numbers = [i.strength, i.plane, i.distance, i.normal]
+	for k in 0..4 { _number(u, 20+k, numbers[k]) }
+	u.w[24] = at.w[24]
+	u.w[25] = at.w[25]
+	_whole(u, 26, i.darker ? 1 : 0)
+	_whole(u, 27, past ? 1 : 0)
+	_number(u, 28, at.p[23])
+	if i.compared!=0 { _number(u, 29, one) }
+	if i.region.on { _number(u, 30, one) }
+	if i.region.has_height { _number(u, 31, one) }
+	_area(u, 32, i.region)
+	// The card may use the kernel even if this fails half way.
+	l.used = luma_send.used(l.used, gpu.fence(g))
+	return passes.put(g, l.put, [color, i.light, depth, side, i.out, i.compared], l.slots, found, u.p, u.w, scene.put_good(i), scene.is_gles(g))&&gpu_draw.copy_color(g, i.out, color)
+}
+
+fn _take_drawn(l: AoLayer, k: AoAsk, d: AoDrawn, i: scene.AoPut, at: _Places, eye: [f32], software: bool, revision: u64, found, places: build.AoBuffer, w, h: long) -> bool {
+	let s = k.s
+	let t = k.soft.t
+	if s.past.on {
+		var moved = s.guides
+		if s.rigid.on { moved = own.guides(l.o, l.things, l.rows, places, at.w, s.past, s.rigid) }
+		let posed = software&&k.react.c.on_card ? own.AoPosed { nodes: t.nodes, count: t.node_count, at: t.origin } : own.no_posed()
+		l.mixed = own.mix(l.o, found, places, k.v, s.past, at.w, eye, revision, software ? long(t.source) : 0, moved, k.react, posed, k.soft.leaves,
+			b => _put(l, b, at, i, w, h, d.color, d.depth, d.side, true))
+		if l.mixed.taken { return true }
+		// It may have changed the picture already: not twice.
+		if l.mixed.drawn { return false }
+	}
+	return _put(l, found, at, i, w, h, d.color, d.depth, d.side, false)
+}
+
+fn _left(l: AoLayer, s: scene.AoSet, other: ao_ahead.Ahead) -> long = s.scratch-ao_ahead.ahead_bytes(other.rooms)
+
+fn _check(l: AoLayer, k: AoAsk, view: u64, rays, found: build.AoBuffer, n: long) {
+	let left = _left(l, k.s, l.o.ahead)
+	if !l.checked.ready||!scene.tries_check(k.s)||left<=0 { return }
+	l.checked.sent = own.try(l.o.check, l.native, k.soft, view, rays, found, n, k.v, left, k.s.check)
+	if !l.checked.sent { return }
+	l.checked.view = view
+	l.checked.fence = gpu.fence(l.g)
+	l.checked.rays = n
+}
+
+fn _first(l: AoLayer, k: AoAsk, view: u64, same: bool, rays, found: build.AoBuffer, n: long) -> bool {
+	if !l.ahead.ready||!scene.tries_ahead(k.s) { return false }
+	// A scene that was just made says nothing about the time of its rays.
+	if l.ahead.measured&&(!same||!l.ahead.warm||l.o.tag==0) { return false }
+	let left = _left(l, k.s, l.o.check)
+	if left<=0 { return false }
+	l.ahead.tried = true
+	l.ahead.sent = own.try(l.o.ahead, l.native, k.soft, view, rays, found, n, k.v, left, k.s.check)
+	l.ahead.counts = l.o.ahead.s[0].counts
+	if l.ahead.sent {
+		l.ahead.view = view
+		l.ahead.fence = gpu.fence(l.g)
+		l.ahead.rays = n
+	}
+	return l.ahead.sent
+}
+
+// In the opaque pass, after the light was drawn. `eye` and `back`: the matrix of the camera and its inverse.
+fn draw(l: AoLayer, d: AoDrawn, eye, back: [f32], a: AoAround) {
+	if !_good(l) { return }
+	let g = l.g
+	let o = l.o
+	let k = l.ask
+	let v = k.v
+	let s = k.s
+	l.now = false
+	l.ask = _no_ask()
+	l.ran = own.no_run()
+	if !a.linear||d.width<=0||d.height<=0||d.width!=a.width||d.height!=a.height||v.width>d.width||v.height>d.height||a.view==0||long(d.width)*long(d.height)>s.target/16 { return }
+	let put = scene.AoPut {
+		light: d.light, out: d.out, compared: l.compared, view: a.view, work: s.work, width: d.width, height: d.height, strength: s.strength, plane: s.plane, distance: s.distance
+		normal: s.normal, exact: true, darker: true, region: s.region
+	}
+	if !scene.put_good(put) { return }
+	let at = _places(g, back, v, d.width, d.height, s.region)
+	l.mixed = own.no_mix()
+	let copies = scene.has_copies(k.soft)
+	let holes = scene.has_holes(k.soft)
+	l.how = mixed_rays.who(g, mixed_rays.MixedWish {
+		enabled: true, hardware: !s.software&&scene.view_good(v), software: true, screen: false, real_hardware: true, have_screen: false
+		have_software: scene.soft_of(k.soft, a.view, gpu.fence(g))&&scene.soft_fits(k.soft, v), have_scene: l.solid.s.ready&&l.solid.s.textures!=0&&gpu.can(g, gpu.TABLES)
+		have_kernel: true, have_small: scene.is_gles(g)&&can_put(g)&&scene.can_trace(g, copies, holes)
+	})
+	let software = l.how==mixed_rays.SOFTWARE
+	// What moved has its own number: the tree is made again anyway.
+	let revision = !software ? l.solid.revision : (scene.reacts(k.react) ? k.react.c.revision : k.soft.revision)
+	l.turn = (l.turn+1)&4294967295
+	let e = own.AoSee { view: a.view, depth: d.depth, side: d.side, turn: l.turn }
+	let same = l.ahead.comparable&&own.timed_view(o, eye, d.width, d.height)
+	if !same { l.ahead.comparable = false }
+	if software {
+		l.ran = own.look(o, k.soft, v, e, at.p, at.w, own.AoWork {
+			take: (found, places, w, h) => _take_drawn(l, k, d, put, at, eye, software, revision, found, places, w, h)
+			see: (rays, found, n) => _check(l, k, a.view, rays, found, n)
+			first: (rays, found, n) => _first(l, k, a.view, same, rays, found, n)
+			measured: scene.tries_ahead(s)&&same&&own.may_time(o)&&(!l.ahead.ready||l.ahead.warm)
+		})
+	} else if l.how==mixed_rays.HARDWARE { l.ran = own.look_hard(o, l.solid, v, e, at.p, at.w, (found, places, w, h) => _take_drawn(l, k, d, put, at, eye, software, revision, found, places, w, h)) }
+	// A time in which the hardware failed says nothing about the software.
+	if software {
+		if l.ran.taken&&l.ran.whole&&same&&(!l.ahead.tried||l.ahead.sent) { own.keep_time(o, a.view, l.ahead.sent) } else { own.no_time(o) }
+	}
+	if !l.ran.taken { _forget_past(l, s) }
+}
+
+// After all is drawn: what was asked with `ask_own` or `ask_put`.
+fn finish(l: AoLayer, color, depth, w, h: int, eye, back: [f32], a: AoAround) {
+	// The opaque pass did not take it: not in this view.
+	if l.later||_good(l) { cancel(l) }
+	if !waits(l) { return }
+	let g = l.g
+	let v = l.ask.v
+	let put = l.after
+	let mine = l.take
+	l.ran = own.no_run()
+	l.own_take = false
+	l.take = _nobody
+	l.after = scene.no_put()
+	l.ask = _no_ask()
+	if !a.linear||a.width<=0||a.height<=0||w!=a.width||h!=a.height||l.side==0||l.side_width!=w||l.side_height!=h||v.width>w||v.height>h { return }
+	if put.exact&&(put.view!=a.view||put.width!=w||put.height!=h) { return }
+	let at = _places(g, back, v, w, h, scene.no_region())
+	l.turn = (l.turn+1)&4294967295
+	let e = own.AoSee { view: a.view, depth, side: l.side, turn: l.turn }
+	l.ran = own.look_hard(l.o, l.solid, v, e, at.p, at.w, (found, places, lw, lh) => put.exact ? _put(l, found, at, put, lw, lh, color, depth, l.side, false) : mine(found, lw, lh))
+}
+
+// ---- several sources at once
+
+// Rays that somebody gave, for the hardware alone (HybridTraceFrameBuffers).
+struct AoRays {
+	query, pack, fuse: int // kernels
+	b: mixed_rays.MixedRow
+	p: mixed_rays.MixedPack
+	work: long
+}
+
+fn trace_rays(l: AoLayer, r: AoRays) -> bool {
+	let g = l.g
+	return l.wants_solid&&l.solid.s.ready&&mixed_rays.batch(g, r.query, r.pack, r.fuse, l.solid.s, l.solid.geometry, r.b, r.p, r.work, step => gpu.healthy(g))
+}
+
+// The light of a camera of mixed_screen: its rays, then the picture with them.
+struct AoMixedLight {
+	kernels: mixed_screen.MixedKernels
+	v: [mixed_screen.MixedView]
+	textures: [u32]
+	p: [f32]
+	u: [u32]
+	steps, modes: long
+	kernel: int // puts the picture together, 0: only the rays are wanted
+	guided: bool
+	light: mixed_screen.MixedLight
+	out: int
+}
+
+// `material`, `shine` and `around`: pictures of this view, 0 if there are none. `mirrors`: the effects after it have reflections of their own. Tells which
+// kinds of light are in the picture.
+fn mix_light(l: AoLayer, m: AoMixedLight, color, depth, material, shine, around, w, h: int, mirrors, linear: bool) -> long {
+	let g = l.g
+	let b = gpu.fact(g, gpu.BACKEND)
+	if b!=gpu.METAL&&b!=gpu.VULKAN||!gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g)||m.modes==0||!linear||l.side==0||l.side_width!=w||l.side_height!=h||depth==0||color==0 { return 0 }
+	if !mixed_screen.look(g, m.kernels, m.v, m.textures, depth, l.side, color, m.p, m.u, m.steps, m.modes)||m.kernel==0||m.out==0||m.out==color { return 0 }
+	var x = m.light
+	x.scene = color
+	x.depth = depth
+	x.surface = l.side
+	if shine!=0&&around!=0 {
+		x.shine = shine
+		x.around = around
+	}
+	if material!=0 { x.material = material }
+	let from = mixed_screen.FOUND
+	let t = m.textures
+	let modes = mixed_screen.compose(g, m.kernel, m.guided, x, long(m.v[0].shown), long(t[from]), long(t[from+1]), long(t[from+2]), m.out, w, h, mirrors ? m.modes&6 : m.modes)
+	return modes!=0&&gpu_draw.copy_color(g, m.out, color) ? modes : 0
+}
+
+fn _nothing() {}
+
+fn _no_tag(tag: long) {}
+
+// Nothing here asks the card: a layer that was not started.
+fn _apart() -> AoLayer {
+	let k = own.AoKernels { rays: i => 0, trees: i => 0, hardware: i => 0, mixed: (i, n) => 0, moved: () => 0, put: () => 0 }
+	let c = own.AoClock { begin: () => 0, end: _nothing, cancel: _no_tag, poll: _nothing, take: tag => ao_ahead.NOT_YET }
+	return layer(own.owners(gpu.Gpu { door: gpu.nothing() }, k, c, (what, n) => 0), array(5, 0))
+}
+
+test "an ask waits for its picture, and is gone after it was called off" {
+	let l = _apart()
+	assert !waits(l)&&own.bytes(l.o)==0
+	l.later = true
+	l.wants_solid = true
+	assert waits(l)&&wants_scene(l, false)
+	cancel(l)
+	assert !waits(l)&&l.ask.v.width==0&&l.status==scratch.IDLE
+}
+
+test "a time counts only for the same picture" {
+	let o = _apart().o
+	assert !own.may_time(o)&&!own.timed_view(o, array(16, 0.0), 4, 4)&&!own.hardware_now(o, 1)
+}

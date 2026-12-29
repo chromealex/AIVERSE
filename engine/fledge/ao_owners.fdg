@@ -1,0 +1,815 @@
+// All that shadows in corners keep on the card, in one object (the owners of engine/render/LumaWeaveHybridAo*.h): rays and what they found, the pictures
+// before, where things were, the trees in software, the scenes of the hardware and what is measured about it. The parts are ao_frames, ao_steady, ao_ring,
+// ao_meshes, ao_regions, ao_hardware, ao_ahead and mixed_rays.fdg; here they get what a view asks for, if all rules allow it.
+// GPU-TWIN: see the parts. SIMD: exempt, a few numbers for each view
+use ao_ahead
+use ao_build as build
+use ao_frames
+use ao_hardware as hard
+use ao_meshes
+use ao_passes as passes
+use ao_policy as policy
+use ao_regions as regions
+use ao_ring
+use ao_scene as scene
+use ao_scratch as scratch
+use ao_steady
+use gpu
+use mixed_rays
+
+// The kernels, by the numbers of each part. A function gives 0 if the card cannot have it.
+struct AoKernels {
+	rays: fn(int) -> int // ao_frames
+	trees: fn(int) -> int // ao_build
+	hardware: fn(int) -> int // ao_hardware
+	mixed: fn(int, int) -> int // mixed_rays, for so many textures
+	moved, put: fn() -> int
+}
+
+// Times of parts of a frame (gpu_times.fdg). `begin` gives a tag, or 0; `take` ao_ahead.NOT_YET as long as the time is not there.
+struct AoClock {
+	begin: fn() -> long
+	end: fn()
+	cancel: fn(long)
+	poll: fn()
+	take: fn(long) -> f64
+}
+
+// What a room of the hardware was built for; the buffers in it may be gone.
+struct AoHardGiven {
+	p: hard.AoHardPlan
+	models: [hard.AoHardModel]
+	copies: [hard.AoHardCopy]
+}
+
+// HybridAoNativeAssistTimingKey: only the same picture of the same scene is compared.
+struct AoTimed {
+	world, revision: u64
+	width, height: int
+	words: [u32]
+}
+
+struct AoOwners {
+	g: gpu.Gpu
+	kernels: AoKernels
+	clock: AoClock
+	looks: ao_frames.Looks
+	moved: [ao_frames.AoMoved]
+	moved_kernels: [u32]
+	past: ao_steady.Steady
+	ring: ao_ring.Ring
+	packets: [scene.AoPacket] // what the ring has on the card
+	mesh: ao_meshes.Meshes
+	parts: regions.Regions
+	atlas: scene.AoAtlas // of the parts
+	hard: hard.Hard
+	plans: [AoHardGiven]
+	ahead, check: ao_ahead.Ahead
+	corners: mixed_rays.Corners
+	trials: [ao_ahead.AoTrials]
+	tests: [ao_ahead.AoTrial]
+	timed: AoTimed
+	tag, tag_fence: long // of the time of this picture, 0: it is not measured
+}
+
+fn no_packet() -> scene.AoPacket = scene.AoPacket { nodes: [], triangles: [], known: false, x: 0.0, y: 0.0, z: 0.0, error: 0.0 }
+
+fn _no_plan() -> AoHardGiven {
+	let p = hard.AoHardPlan { source: 0, view: 0, still: 0, revision: 0, fence: 0, bytes: 0, work: 0, triangles: 0, models: 0, copies: 0 }
+	return AoHardGiven { p, models: [], copies: [] }
+}
+
+fn _not_timed() -> AoTimed = AoTimed { world: 0, revision: 0, width: 0, height: 0, words: [] }
+
+// `ledger`: of the bytes of the card, see ao_hardware.
+fn owners(g: gpu.Gpu, kernels: AoKernels, clock: AoClock, ledger: fn(int, long) -> long) -> AoOwners {
+	return AoOwners {
+		g, kernels, clock, looks: ao_frames.looks(g, kernels.rays), moved: ao_frames.no_moved(), moved_kernels: array(1, 0), past: ao_steady.steady(g, kernels.rays)
+		ring: ao_ring.ring(g), packets: [no_packet(), no_packet(), no_packet()], mesh: ao_meshes.meshes(g, kernels.trees), parts: regions.regions(g, kernels.trees)
+		atlas: scene.no_atlas(), hard: hard.hard(g, kernels.hardware, ledger), plans: [_no_plan(), _no_plan(), _no_plan()]
+		ahead: ao_ahead.ahead(g, kernels.hardware, ledger, ao_ahead.AHEAD), check: ao_ahead.ahead(g, kernels.hardware, ledger, ao_ahead.CHECKED)
+		corners: mixed_rays.no_corners(g), trials: [ao_ahead.no_trials()], tests: array(8, ao_ahead.no_trial()), timed: _not_timed(), tag: 0, tag_fence: 0
+	}
+}
+
+// ---- all of them
+
+fn bytes(o: AoOwners) -> long {
+	return mixed_rays.looks_bytes(o.corners.looks)+ao_steady.bytes(o.past)+ao_frames.moved_bytes(o.moved)+ao_frames.bytes(o.looks)+tried_bytes(o)
+}
+
+// Of the rays that the hardware only tries.
+fn tried_bytes(o: AoOwners) -> long = ao_ahead.ahead_bytes(o.check.rooms)+ao_ahead.ahead_bytes(o.ahead.rooms)
+
+fn ring_bytes(o: AoOwners) -> long = ao_ring.ring_bytes(o.ring)
+
+fn all_bytes(o: AoOwners) -> long = ao_meshes.bytes(o.mesh)
+
+fn parts_bytes(o: AoOwners) -> long = regions.bytes(o.parts)
+
+fn tree_bytes(o: AoOwners) -> long = ao_ring.ring_bytes(o.ring)+ao_meshes.bytes(o.mesh)+regions.bytes(o.parts)+hard.hard_bytes(o.hard.rooms)
+
+// Whether the card is done with everything here.
+fn may_stop(o: AoOwners, done: long) -> bool {
+	for l in o.corners.looks {
+		if !mixed_rays.may_go(l, done) { return false }
+	}
+	for m in o.moved {
+		if m.broken||m.fence>done { return false }
+	}
+	let s = o.looks.s[0]
+	if s.busy||s.broken { return false }
+	for r in o.looks.rooms {
+		if r.broken||r.fence>done { return false }
+	}
+	let h = o.hard.s[0]
+	if h.busy||h.broken { return false }
+	for r in o.hard.rooms {
+		if r.bytes!=0&&r.fence>done { return false }
+	}
+	return ao_steady.can_go(o.past, done)&&ao_ring.ring_can_go(o.ring, min(done, gpu.done_fence(o.g)))&&ao_meshes.can_go(o.mesh, done)&&regions.can_go(o.parts, done)&&
+		ao_ahead.can_go(o.g, o.check.s[0], o.check.rooms, done)&&ao_ahead.can_go(o.g, o.ahead.s[0], o.ahead.rooms, done)
+}
+
+// The card has done all that it was given.
+fn drop(o: AoOwners) {
+	for i in 0..3 { mixed_rays.drop_look(o.corners, i) }
+	ao_steady.drop(o.past)
+	ao_frames.drop_moved(o.g, o.moved_kernels, o.moved)
+	ao_frames.drop(o.looks)
+	ao_ring.ring_drop(o.ring)
+	_forget_packets(o)
+	ao_meshes.drop(o.mesh)
+	regions.drop(o.parts)
+	o.atlas = scene.no_atlas()
+	o.parts.n[0] = regions.no_counts()
+	for a in [o.ahead, o.check] {
+		ao_ahead.drop(a)
+		a.s[0] = ao_ahead.no_state(a.s[0].kind)
+	}
+	hard.drop(o.hard)
+	o.hard.s[0] = hard.no_state()
+	o.plans = [_no_plan(), _no_plan(), _no_plan()]
+	forget_times(o)
+}
+
+// ---- rays of a picture
+
+value struct AoRan {
+	drawn, taken, whole: bool // calls were made; what came out was used; all of it is in one submission
+}
+
+fn no_run() -> AoRan = AoRan { drawn: false, taken: false, whole: false }
+
+// `use`: what the rays found and the places, width and height. `see` looks on when all went well; `first` may find it out another way.
+struct AoWork {
+	take: fn(build.AoBuffer, build.AoBuffer, long, long) -> bool
+	see: fn(build.AoBuffer, build.AoBuffer, long)
+	first: fn(build.AoBuffer, build.AoBuffer, long) -> bool
+	measured: bool
+}
+
+value struct AoSee {
+	view: u64
+	depth, side: int // pictures
+	turn: long // of the rays
+}
+
+fn _begin_time(o: AoOwners) {
+	o.tag = o.clock.begin()
+	o.tag_fence = o.tag!=0 ? gpu.fence(o.g) : 0
+}
+
+fn _no_time(o: AoOwners) {
+	if o.tag!=0 { o.clock.cancel(o.tag) }
+	o.tag = 0
+	o.tag_fence = 0
+}
+
+fn look(o: AoOwners, s: scene.AoSoft, v: scene.AoView, e: AoSee, p: [f32], w: [u32], work: AoWork) -> AoRan {
+	o.tag = 0
+	o.tag_fence = 0
+	var out = no_run()
+	let g = o.g
+	let fence = gpu.fence(g)
+	let holes = scene.has_holes(s)
+	let copies = scene.has_copies(s)
+	if !scene.can_trace(g, copies, holes)||!scene.soft_of(s, e.view, fence)||!scene.soft_fits(s, v)||e.depth==0||e.side==0||e.depth==e.side||w[16]!=v.width||w[17]!=v.height { return out }
+	if o.looks.s[0].busy { return out } // a picture inside of a picture
+	let through = scene.lets_through(s)
+	let t = scene.ready(s)
+	let a = ao_frames.AoLookAsk {
+		depth: e.depth, surface: e.side, trace: ao_frames.TRACE+(copies ? 1 : 0)+(through ? 4 : (holes ? 2 : 0)), good: true, through
+		count: v.width*v.height, each: v.samples, frame: e.turn, memory: v.memory, error: v.error, tolerance: v.tolerance
+	}
+	let n = a.count*a.each
+	ao_frames.open(o.looks, a, p, w)
+	let i = o.looks.s[0].slot
+	if i<0 { return out }
+	let r = o.looks.rooms[i]
+	if o.looks.s[0].encoded {
+		if work.measured { _begin_time(o) }
+		var done = work.first(r.rays, r.found, n)
+		if !done&&hard.still_same(g, fence) { done = ao_frames.trace(o.looks, a, t) }
+		let good = done&&hard.still_same(g, fence)
+		if o.tag!=0 {
+			o.clock.end()
+			if !good { _no_time(o) }
+		}
+		out.drawn = good&&ao_frames.sum(o.looks, a)
+	}
+	if out.drawn {
+		out.taken = work.take(r.out, r.places, v.width, v.height)
+		if out.taken&&hard.still_same(g, fence) { work.see(r.rays, r.found, n) }
+	}
+	out.whole = ao_frames.close(o.looks, fence)
+	if o.tag!=0&&(!out.taken||!out.whole) { _no_time(o) }
+	return out
+}
+
+// The scene of the hardware with its materials.
+struct AoSolid {
+	s: mixed_rays.MixedScene
+	geometry: [u32]
+	revision: u64
+}
+
+fn no_solid() -> AoSolid = AoSolid { s: mixed_rays.no_scene(), geometry: [], revision: 0 }
+
+fn look_hard(o: AoOwners, s: AoSolid, v: scene.AoView, e: AoSee, p: [f32], w: [u32], take: fn(build.AoBuffer, build.AoBuffer, long, long) -> bool) -> AoRan {
+	var out = no_run()
+	if !scene.view_good(v)||w[16]!=v.width||w[17]!=v.height { return out }
+	let c = o.corners
+	let a = mixed_rays.MixedAsk {
+		depth: e.depth, surface: e.side, pixels: v.width*v.height, each: v.samples, turn: e.turn, memory: v.memory, work: v.work, error: v.error, tolerance: v.tolerance
+		complete: v.complete, good: true
+	}
+	let fence = gpu.fence(o.g)
+	let i = mixed_rays.open(c, o.kernels.mixed, a, s.s)
+	if i<0 { return out }
+	out.drawn = mixed_rays.draw(c, i, a, s.s, s.geometry, p, w)
+	let l = c.looks[i]
+	out.taken = out.drawn&&take(l.out, l.places, v.width, v.height)
+	if c.looks[i].leased { out.whole = mixed_rays.close(c, i, fence) }
+	return out
+}
+
+// ---- where things were
+
+// `identity`: the picture that says to which of the `rows` (24 words each) a place belongs. `sure` false: nothing is known.
+fn guides(o: AoOwners, identity: int, rows: [u32], places: build.AoBuffer, w: [u32], s: scene.AoPastSet, r: scene.AoRigid) -> scene.AoGuides {
+	let none = scene.no_guides()
+	let n = long(w[16])*long(w[17])
+	let all = long(w[18])*long(w[19])
+	let count = len(rows)/24
+	if !gpu.healthy(o.g)||!scene.rigid_good(r)||!scene.past_good(s)||!s.moves||n==0||n>1073741823||n>r.work||all==0||all>r.target/scene.rigid_pixel(r) { return none }
+	if count==0||count>r.rows||identity==0||places.handle==0||n>places.bytes/48 { return none }
+	let a = ao_frames.AoMovedAsk {
+		identity, deformed: r.bent, good: true, places, low_w: w[16], low_h: w[17], width: w[18], height: w[19], memory: r.memory
+	}
+	let i = ao_frames.moved(o.g, n => o.kernels.moved(), o.moved_kernels, o.moved, a, rows)
+	if i<0 { return none }
+	return scene.AoGuides {
+		places: o.moved[i].places, world: s.world, camera: s.camera, epoch: s.epoch, revision: s.revision, view: s.view, before: s.view-1
+		low_w: w[16], low_h: w[17], width: w[18], height: w[19], sure: true
+	}
+}
+
+// ---- the pictures before
+
+value struct AoMixed { drawn, used, taken: bool } // `used`: there was something from before
+
+fn no_mix() -> AoMixed = AoMixed { drawn: false, used: false, taken: false }
+
+fn forget(o: AoOwners, world, camera: u64) { ao_steady.forget(o.past.e, world, camera) }
+
+// The tree of now, for the boxes of posed models.
+value struct AoPosed {
+	nodes: build.AoBuffer
+	count: u32
+	at: vec3
+}
+
+fn no_posed() -> AoPosed = AoPosed { nodes: build.no_buffer(), count: 0, at: vec3(0.0) }
+
+fn _posed_good(x: AoPosed, l: scene.AoLeaves, r: scene.AoReact, fence: long) -> bool {
+	if x.nodes.handle==0||long(x.count)>x.nodes.bytes/48||!scene.leaves_of(l, r, fence, long(x.count)) { return false }
+	for k in 0..3 {
+		if !(abs(x.at[k])<=1000000.0) { return false }
+	}
+	return true
+}
+
+fn _long(key: [u32], at: int, x: u64) {
+	key[at] = long(x&4294967295)
+	key[at+1] = long(x>>32)
+}
+
+// Everything that has to stay the same for a value of the picture before to be used.
+fn _key(v: scene.AoView, s: scene.AoPastSet, w: [u32], table: u64, source: long) -> [u32] {
+	let key: [u32] = array(ao_steady.KEY, 0)
+	_long(key, 0, s.epoch)
+	_long(key, 2, s.revision)
+	key[4] = (s.still ? 1 : 0)+(s.moves ? 2 : 0)+(s.reacts ? 4 : 0)+(v.complete ? 8 : 0)+(v.materials ? 16 : 0)
+	let numbers = [s.distance, s.normal, s.weight, s.sure, v.radius, v.bias, v.epsilon, v.clear, v.error, v.tolerance]
+	for i in 0..10 { key[5+i] = gpu.bits(numbers[i]) }
+	key[15] = s.most
+	key[16] = v.width
+	key[17] = v.height
+	key[18] = v.samples
+	_long(key, 19, table)
+	key[21] = source
+	for i in 0..2 {
+		key[22+i] = w[18+i]
+		key[24+i] = w[24+i]
+	}
+	return key
+}
+
+fn _set(p: [f32], w: [u32], i: int, x: f32) {
+	p[i] = x
+	w[i] = gpu.bits(x)
+}
+
+fn _finite(xs: [f32]) -> bool {
+	for x in xs {
+		if x-x!=0.0 { return false }
+	}
+	return true
+}
+
+// Mixes the picture before into what was found now. `eye`: how the camera sees; `table` and `source`: what the rays went through.
+fn mix(o: AoOwners, raw, places: build.AoBuffer, v: scene.AoView, s: scene.AoPastSet, w: [u32], eye: [f32], table: u64, source: long, m: scene.AoGuides, r: scene.AoReact, posed: AoPosed, l: scene.AoLeaves, take: fn(build.AoBuffer) -> bool) -> AoMixed {
+	var out = no_mix()
+	let past = o.past
+	if past.s[0].busy||past.s[0].broken { return out }
+	let g = o.g
+	let n = v.width*v.height
+	let fence = gpu.fence(g)
+	let reacts = scene.reacts(r)
+	let groups = r.c.on_card
+	let boxes = long(r.c.count)
+	let pose_work = groups ? passes.GROUPS+2*long(r.c.poses) : 0
+	let each = 10+2*boxes+(groups ? 4*passes.GROUPS : 0)
+	var good = scene.past_good(s)&&scene.view_base(v)&&v.complete&&table!=0&&source<=9&&scene.react_good(r)&&s.reacts==reacts&&gpu.healthy(g)&&n>0&&n<=53687091&&
+		n+(groups ? passes.GROUPS : 0)<=s.memory/240&&pose_work<=s.work&&n<=(s.work-pose_work)/each&&w[16]==v.width&&w[17]==v.height&&
+		raw.handle!=0&&places.handle!=0&&n<=raw.bytes/32&&n<=places.bytes/48&&_finite(eye)
+	if good&&reacts {
+		good = scene.react_of(r, s.world, s.revision, s.view)&&table==r.c.revision&&
+			f64(r.c.halo)>=f64(v.radius)+f64(v.bias)+f64(v.epsilon)+f64(v.error)+f64(s.distance)
+	}
+	if good&&groups { good = source==5&&_posed_good(posed, l, r, fence) }
+	if good&&s.moves { good = scene.guides_of(m, s, v.width, v.height, long(w[18]), long(w[19])) }
+	if !good {
+		forget(o, s.world, s.camera)
+		return out
+	}
+	let a = ao_steady.AoSteadyAsk {
+		world: s.world, camera: s.camera, sequence: s.view, before: r.c.before, good: true, reactive: reacts, groups, raw, places, moved: m.places, nodes: posed.nodes
+		node_count: posed.count, posed: l.count, at: posed.at, halo: r.c.halo, memory: s.memory, work: s.work, pose_work
+	}
+	let key = _key(v, s, w, table, source)
+	// HybridAoTemporalUniforms
+	let p: [f32] = array(96, 0.0)
+	let u: [u32] = array(96, 0)
+	u[16] = v.width
+	u[17] = v.height
+	u[19] = w[24]
+	let numbers = [s.distance, s.normal, s.weight, s.sure]
+	for i in 0..4 { _set(p, u, 20+i, numbers[i]) }
+	u[24] = s.most
+	u[25] = w[25]
+	u[26] = s.moves ? 1 : 0
+	u[27] = boxes
+	u[92] = groups ? 1 : 0
+	for i in 0..int(boxes) {
+		for k in 0..3 {
+			_set(p, u, 28+4*i+k, r.boxes[i].low[k])
+			_set(p, u, 60+4*i+k, r.boxes[i].high[k])
+		}
+	}
+	ao_steady.open(past, a, key, p, u, l.leaves)
+	let t = past.s[0]
+	if t.entry<0 { return out }
+	out.drawn = t.encoded
+	out.used = t.used
+	if out.drawn {
+		// The boxes of posed models behind the places are not points of the picture.
+		var b = past.b[t.entry*3+t.target].buffer
+		b.bytes = n*ao_steady.PLACE
+		out.taken = take(b)
+	}
+	ao_steady.close(past, a, key, eye, fence, out.taken)
+	return out
+}
+
+// ---- trees of the processor
+
+fn _forget_packets(o: AoOwners) {
+	for i in 0..3 {
+		if !o.ring.uploads[i].known { o.packets[i] = no_packet() }
+	}
+}
+
+fn _lendable(g: gpu.Gpu, c: policy.AoCertificate, view: u64) -> bool = policy.certified(c)&&!c.holes&&!c.through&&c.token==view&&scene.can_trace(g, false, false)
+
+// A tree on the card for the rays of this submission.
+fn _of_packet(g: gpu.Gpu, u: [ao_ring.TreeUpload], p: scene.AoPacket, c: policy.AoCertificate, source: int) -> scene.AoSoft? {
+	if !u[0].valid||!scene.packet_known(p)||!ao_ring.lend(g, u, long(c.upload))||!scene.packet_good(p, c) { return none }
+	var t = scene.no_soft().t
+	let nodes = len(p.nodes)/ao_ring.ROW
+	let triangles = len(p.triangles)/ao_ring.ROW
+	t.nodes = build.AoBuffer { handle: u[0].nodes, none: 0, bytes: long(nodes)*48 }
+	t.triangles = build.AoBuffer { handle: u[0].triangles, none: 0, bytes: long(triangles)*48 }
+	t.node_count = nodes
+	t.triangle_count = triangles
+	t.source = source
+	let s = scene.certify(c, t, vec3(f32(p.x), f32(p.y), f32(p.z)), c.token, u[0].lent)
+	s.revision = c.revision
+	return scene.soft_of(s, c.token, gpu.fence(g)) ? s : none
+}
+
+fn trim_ring(o: AoOwners, most, done: long) {
+	ao_ring.ring_trim(o.ring, most, min(done, gpu.done_fence(o.g)))
+	_forget_packets(o)
+}
+
+fn publish_tree(o: AoOwners, v: scene.AoTreeGiven, view: u64, most: long) -> scene.AoSoft? {
+	let g = o.g
+	let r = o.ring
+	let p = v.packet
+	var c = v.c
+	c.upload = 1 // the other fields are looked at before anything is made
+	let a = ao_ring.AoRingAsk {
+		source: v.world, revision: c.revision, most, nodes: len(p.nodes)/ao_ring.ROW, triangles: len(p.triangles)/ao_ring.ROW, x: p.x, y: p.y, z: p.z, error: p.error
+		good: v.world!=0&&v.c.upload==0&&_lendable(g, c, view)&&scene.packet_good(p, c)
+	}
+	let done = gpu.done_fence(g)
+	let i = ao_ring.ring_choose(r, a)
+	_forget_packets(o)
+	if i<0 { return none }
+	let u = [r.uploads[i]]
+	if r.s[0].fill {
+		let old = o.packets[i]
+		let ok = ao_ring.upload(g, u, false, old.nodes, old.triangles, p.nodes, p.triangles, most, done)
+		r.uploads[i] = u[0]
+		if ok { o.packets[i] = p }
+		if !ao_ring.ring_filled(r, i, a, ok, false) { return none }
+	}
+	if !ao_ring.ring_use(r, i, most) { return none }
+	u[0] = r.uploads[i]
+	c.upload = u64(u[0].version)
+	c.revision = u64(r.slots[i].serial) // two makers of scenes may count the same
+	let s = _of_packet(g, u, o.packets[i], c, scene.RING)
+	r.uploads[i] = u[0]
+	if let x = s {
+		r.s[0].status = scratch.READY
+		return x
+	}
+	return none
+}
+
+// SdfBvhUpload: a tree that several use.
+struct AoTreeOwner {
+	g: gpu.Gpu
+	u: [ao_ring.TreeUpload]
+	packet: scene.AoPacket
+}
+
+fn tree_owner(g: gpu.Gpu) -> AoTreeOwner = AoTreeOwner { g, u: [ao_ring.no_upload(0)], packet: no_packet() }
+
+fn put_tree(t: AoTreeOwner, p: scene.AoPacket, most, done: long) -> bool {
+	let old = t.packet
+	if !ao_ring.upload(t.g, t.u, false, old.nodes, old.triangles, p.nodes, p.triangles, most, done) { return false }
+	t.packet = p
+	return true
+}
+
+fn tree_version(t: AoTreeOwner) -> u64 = t.u[0].valid ? u64(t.u[0].version) : 0
+
+fn stop_tree(t: AoTreeOwner, done: long) -> bool {
+	if t.u[0].known&&!ao_ring.can_go(t.g, t.u[0], done) { return false }
+	if t.u[0].known { ao_ring.drop(t.g, t.u) }
+	t.packet = no_packet()
+	return true
+}
+
+fn lend_tree(t: AoTreeOwner, c: policy.AoCertificate, view: u64) -> scene.AoSoft? {
+	if !t.u[0].known||!_lendable(t.g, c, view) { return none }
+	return _of_packet(t.g, t.u, t.packet, c, scene.SHARED)
+}
+
+// ---- trees that the card makes
+
+fn _plain(v: scene.AoGiven) -> bool = !scene.in_parts(v)&&!v.rules.enabled&&v.atlas.id==0&&!v.c.holes&&!v.c.through
+
+fn publish_all(o: AoOwners, v: scene.AoGiven, view: u64, memory, work: long) -> scene.AoSoft? {
+	let g = o.g
+	let m = o.mesh
+	let fence = gpu.fence(g)
+	let a = ao_meshes.AoMeshAsk {
+		source: v.world, revision: v.c.revision, order: v.order, memory, work, origin: v.origin, refits: v.refits
+		good: scene.certified(v.c, view)&&v.fence==fence&&_plain(v)&&scene.can_trace(g, false, false), other: false, sorts: v.sorts
+	}
+	let i = ao_meshes.publish(m, a, v.sources)
+	if i<0 { return none }
+	var t = scene.no_soft().t
+	t.nodes = m.m[i].nodes
+	t.triangles = m.m[i].triangles
+	t.node_count = m.s[0].nodes
+	t.triangle_count = m.s[0].triangles
+	t.source = scene.ALL_IN_ONE
+	let s = scene.certify(v.c, t, v.origin, view, fence)
+	s.revision = u64(m.m[i].serial)
+	if !scene.soft_of(s, view, fence) { return none }
+	m.s[0].status = scratch.READY
+	return s
+}
+
+fn _regions_do(o: AoOwners) {
+	if o.parts.s[0].atlas==0 { o.atlas = scene.no_atlas() }
+}
+
+fn trim_all(o: AoOwners, most, done: long) { ao_meshes.trim(o.mesh, most, done) }
+
+fn trim_parts(o: AoOwners, most, done: long) {
+	regions.trim(o.parts, most, done)
+	_regions_do(o)
+}
+
+fn publish_parts(o: AoOwners, v: scene.AoGiven, view: u64, memory, work: long) -> scene.AoSoft? {
+	let g = o.g
+	let r = o.parts
+	let c = v.c
+	r.n[0] = regions.no_counts()
+	let fence = gpu.fence(g)
+	let copies = len(v.copies)>0
+	let holes = v.atlas.id!=0
+	let old = o.atlas
+	let a = regions.AoScene {
+		world: v.world, revision: c.revision, memory, work, atlas_revision: holes ? v.atlas.revision : 0, kept_revision: old.id!=0 ? old.revision : 0
+		origin: v.origin, numbers: vec4(c.padding, c.distance, c.inside, c.parallel), tolerance: c.tolerance, triangles: v.triangles, nodes: v.nodes, places: v.places
+		refits: v.refits, rules: v.rules, other: false, sorts: v.sorts, holes, through: c.through
+		same_atlas: old.id==v.atlas.id, grows: holes&&v.atlas.grows, kept_grows: old.id!=0&&old.grows
+		good: scene.certified(c, view)&&holes==c.holes&&(!holes||scene.atlas_good(v.atlas))&&v.fence==fence&&len(v.sources)==0&&len(v.parts)<=1024&&scene.can_trace(g, copies, holes)
+	}
+	r.s[0].atlas = old.id!=0 ? 1 : 0
+	let made = regions.publish(r, a, v.parts, v.part_sources, v.copies, v.atlas.texels, old.texels)
+	let x = r.s[0]
+	if x.atlas==0 { o.atlas = scene.no_atlas() } else if x.atlas==2 { o.atlas = v.atlas }
+	if !made { return none }
+	var t = scene.no_soft().t
+	t.nodes = x.nodes
+	t.triangles = x.triangles
+	// So many there is room for: only those that the root leads to are of this scene.
+	t.node_count = x.room_nodes
+	t.triangle_count = x.room_triangles
+	t.root = x.root
+	t.source = scene.PARTS+(c.through ? 4 : (holes ? 2 : 0))+(copies ? 1 : 0)
+	t.through = c.tolerance
+	if holes {
+		t.holes = x.about
+		t.texels = x.texels
+		t.texel_count = x.atlas_count
+	}
+	if copies {
+		t.copies = x.places
+		t.copy_count = x.room_places
+	}
+	let s = scene.certify(c, t, v.origin, view, fence)
+	s.revision = u64(x.serial)
+	s.world = v.world
+	s.geometry = c.revision
+	s.holes = holes
+	s.through = c.through
+	if !scene.soft_of(s, view, fence) { return none }
+	let e = v.react
+	if copies&&!holes&&e.c.on_card&&scene.react_of(e, v.world, e.c.revision, view) {
+		let l = scene.no_leaves()
+		l.world = v.world
+		l.view = view
+		l.fence = fence
+		l.count = int(e.c.poses)
+		if regions.boxes(x, r.tops, r.copies, v.poses[0..l.count], l.leaves)&&scene.leaves_of(l, e, fence, long(t.node_count)) { s.leaves = l }
+	}
+	r.s[0].status = scratch.READY
+	return s
+}
+
+fn count_parts(o: AoOwners) -> regions.AoCounts {
+	regions.count(o.parts)
+	return o.parts.n[0]
+}
+
+// ---- scenes of the hardware
+
+fn _no_hard_scene() -> hard.AoHardScene {
+	return hard.AoHardScene { top: 0, none: 0, right: build.no_buffer(), all: build.no_buffer(), source: 0, view: 0, fence: 0, revision: 0, triangles: 0, copies: 0 }
+}
+
+fn no_hard() -> hard.AoHardScene = _no_hard_scene()
+
+fn _may_plan(v: scene.AoGiven, view: u64, fence: long) -> bool {
+	if !v.solid||v.world==0||view==0||v.fence!=fence||!scene.certified(v.c, view)||v.c.holes||v.c.through||v.atlas.id!=0 { return false }
+	if !policy.region_good(v.region)||v.region.on||len(v.sources)>0||scene.reacts(v.react)||len(v.parts)==0||len(v.copies)==0||len(v.parts)>1024||len(v.copies)>1024 { return false }
+	if len(v.copies)>long(v.places)||v.triangles==0||v.triangles>build.MOST||v.origin.x!=0.0||v.origin.y!=0.0||v.origin.z!=0.0 { return false }
+	for p in v.parts {
+		if long(p.count)!=1 { return false }
+	}
+	return true
+}
+
+fn _no_model() -> hard.AoHardModel {
+	let b = build.no_buffer()
+	let holes = build.AoHoles {
+		enabled: false, certified: false, first: 0, width: 0, height: 0, uv_word: 0, alpha_word: 0, flags: 0, u: vec3(0.0), v: vec3(0.0), factor: 0.0, edge: 0.0, uv_error: 0.0
+		alpha_error: 0.0
+	}
+	let s = build.AoSource {
+		vertices: b, indices: b, vertex_at: 0, stride: 0, vertices_count: 0, first: 0, count: 0, first_good: 0, world: mat4(1.0), fence: 0, bindable: false, holes
+	}
+	return hard.AoHardModel { id: 0, revision: 0, first: 0, count: 0, source: s }
+}
+
+fn plan_hard(g: gpu.Gpu, v: scene.AoGiven, view: u64, memory, work: long) -> AoHardGiven {
+	let out = _no_plan()
+	if !_may_plan(v, view, gpu.fence(g)) { return out }
+	let zero = vec4(0.0)
+	out.models = array(len(v.parts), _no_model())
+	out.copies = array(len(v.copies), hard.AoHardCopy { model: 0, x: zero, y: zero, z: zero, user: 0, mask: 0, flags: 0, bottom: 0 })
+	let a = hard.AoHardAsk {
+		source: v.world, view, still: v.still==v.c.revision ? v.still : 0, revision: v.c.revision, memory, work, most_triangles: v.triangles, good: true
+	}
+	out.p = hard.plan(g, a, v.parts, v.part_sources, v.copies, out.models, out.copies)
+	return out
+}
+
+fn _refuse_hard(o: AoOwners, status: int) -> hard.AoHardScene {
+	o.hard.s[0].status = status
+	return _no_hard_scene()
+}
+
+// `top` 0: there is none.
+fn publish_hard(o: AoOwners, v: scene.AoGiven, view: u64, memory, work: long) -> hard.AoHardScene {
+	let g = o.g
+	let h = o.hard
+	let was = h.s[0]
+	h.s[0] = hard.no_state()
+	h.s[0].busy = was.busy
+	h.s[0].broken = was.broken
+	h.s[0].known = was.known
+	if was.busy||was.broken { return _refuse_hard(o, hard.BROKEN) }
+	let fence = gpu.fence(g)
+	if memory==0||fence==0||fence<=gpu.done_fence(g) { return _refuse_hard(o, hard.WRONG) }
+	let plan = plan_hard(g, v, view, memory, work)
+	if plan.p.triangles==0 { return _refuse_hard(o, hard.WRONG) }
+	h.s[0].known = true
+	var same = -1
+	for i in 0..3 {
+		let old = o.plans[i]
+		if same<0&&h.rooms[i].ready&&hard.same_plan(old.p, old.models, old.copies, plan.p, plan.models, plan.copies) { same = i }
+	}
+	let i = hard.publish(h, plan.p, plan.models, plan.copies, same, memory, work)
+	if i<0 { return _no_hard_scene() }
+	if !h.s[0].reused { o.plans[i] = plan }
+	let r = h.rooms[i]
+	return hard.AoHardScene {
+		top: r.top, none: 0, right: r.right, all: r.all, source: plan.p.source, view: plan.p.view, fence: u64(fence), revision: plan.p.revision
+		triangles: plan.p.triangles, copies: plan.p.copies
+	}
+}
+
+fn trim_hard(o: AoOwners, keep: long) {
+	if o.hard.s[0].known { hard.trim(o.hard, keep) }
+}
+
+// Counts that came back.
+fn hear(o: AoOwners, done: long) {
+	for a in [o.check, o.ahead] {
+		if a.s[0].known { ao_ahead.collect(a, done) }
+	}
+}
+
+fn trim_tried(a: ao_ahead.Ahead) {
+	if a.s[0].known { ao_ahead.trim(a) }
+}
+
+// Rays that the hardware goes along, before the software (`o.ahead`) or after it (`o.check`).
+fn try(a: ao_ahead.Ahead, native: hard.AoHardScene, s: scene.AoSoft, view: u64, rays, found: build.AoBuffer, count: long, v: scene.AoView, memory, work: long) -> bool {
+	a.s[0].counts = false
+	let ask = ao_ahead.AoAheadAsk {
+		rays, found, source: s.world, view, count, memory, work, error: max(v.error, s.t.error), tolerance: v.tolerance
+		good: s.view==view&&native.revision==s.geometry&&!scene.has_holes(s)&&!scene.lets_through(s)
+	}
+	let t = scene.ready(s)
+	if !ao_ahead.wanted(a.g, a.s[0], ask, native, t) { return false }
+	a.s[0].known = true
+	return ao_ahead.run(a, ask, native, t)
+}
+
+// ---- whether the hardware is worth it
+
+fn forget_times(o: AoOwners) {
+	for i in 0..len(o.tests) {
+		if o.tests[i].tag!=0 { o.clock.cancel(o.tests[i].tag) }
+		o.tests[i] = ao_ahead.no_trial()
+	}
+	o.trials[0] = ao_ahead.no_trials()
+	o.timed = _not_timed()
+}
+
+fn _plain_bits(x: f32) -> u32 = gpu.bits(x+0.0) // both zeros are the same
+
+fn _timed(v: scene.AoGiven, s: scene.AoSoft, w: scene.AoView, eye: [f32], width, height: int) -> AoTimed {
+	let out = _not_timed()
+	if v.still==0||v.still!=v.c.revision||v.world!=s.world||v.still!=s.geometry||s.t.source!=5||width<=0||height<=0 { return out }
+	if v.world==0||w.width==0||w.height==0||w.width>width||w.height>height||w.samples==0||s.t.visits==0||!_finite(eye) { return out }
+	let numbers = [w.radius, w.bias, w.epsilon, max(w.error, s.t.error), w.tolerance, s.t.pad, s.t.edge_guard, s.t.side_guard]
+	if !_finite(numbers) { return out }
+	let words: [u32] = array(28, 0)
+	for i in 0..16 { words[i] = _plain_bits(eye[i]) }
+	for i in 0..8 { words[16+i] = _plain_bits(numbers[i]) }
+	words[24] = w.width
+	words[25] = w.height
+	words[26] = w.samples
+	words[27] = s.t.visits
+	return AoTimed { world: v.world, revision: v.still, width, height, words }
+}
+
+fn _same_timed(a, b: AoTimed) -> bool {
+	if a.world!=b.world||a.revision!=b.revision||a.width!=b.width||a.height!=b.height||len(a.words)!=len(b.words) { return false }
+	for i in 0..len(a.words) {
+		if a.words[i]!=b.words[i] { return false }
+	}
+	return true
+}
+
+// Whether times of this view can be compared with those before.
+fn time_view(o: AoOwners, v: scene.AoGiven, s: scene.AoSoft, w: scene.AoView, eye: [f32], width, height: int, view: u64) -> bool {
+	let k = _timed(v, s, w, eye, width, height)
+	if k.world==0||view==0||!gpu.healthy(o.g) {
+		forget_times(o)
+		return false
+	}
+	let now = long(view)
+	if !_same_timed(k, o.timed)||now<=o.trials[0].last {
+		forget_times(o)
+		o.timed = k
+		o.trials[0].known = true
+	}
+	o.trials[0].last = now
+	var waits = false
+	for t in o.tests {
+		if t.tag!=0 { waits = true }
+	}
+	if waits { o.clock.poll() }
+	ao_ahead.times(o.trials, o.tests, now, gpu.done_fence(o.g), o.clock.take, o.clock.cancel)
+	return true
+}
+
+fn timed_view(o: AoOwners, eye: [f32], w, h: int) -> bool {
+	let k = o.timed
+	if k.world==0||w<=0||h<=0||w!=k.width||h!=k.height { return false }
+	for i in 0..16 {
+		if eye[i]-eye[i]!=0.0||_plain_bits(eye[i])!=k.words[i] { return false }
+	}
+	return true
+}
+
+fn may_time(o: AoOwners) -> bool {
+	if !o.trials[0].known { return false }
+	for t in o.tests {
+		if t.tag==0 { return true }
+	}
+	return false
+}
+
+fn hardware_now(o: AoOwners, view: u64) -> bool = ao_ahead.choose(o.trials, o.tests, long(view))
+
+// The time of this picture belongs to `ahead`, the hardware, or to the software alone.
+fn keep_time(o: AoOwners, view: u64, ahead: bool) {
+	if o.tag==0 { return }
+	if o.trials[0].known&&long(view)==o.trials[0].last&&o.tag_fence!=0&&hard.still_same(o.g, o.tag_fence) {
+		for i in 0..len(o.tests) {
+			if o.tests[i].tag==0 {
+				o.tests[i] = ao_ahead.AoTrial { tag: o.tag, fence: o.tag_fence, view: long(view), ahead }
+				o.tag = 0
+				return
+			}
+		}
+	}
+	_no_time(o)
+}
+
+fn no_time(o: AoOwners) { _no_time(o) }
+
+fn paces(o: AoOwners, world, revision: u64) -> ao_ahead.AoPaces {
+	if o.timed.world==0||o.timed.world!=world||o.timed.revision!=revision { return ao_ahead.paces(ao_ahead.no_trials()) }
+	return ao_ahead.paces(o.trials[0])
+}
+
+// What came back about the last picture that was checked (`o.check`) or went ahead (`o.ahead`) in this world.
+fn news(a: ao_ahead.Ahead, world: u64) -> ao_ahead.AoAheadNews {
+	let n = a.s[0].latest
+	return world!=0&&n.source==world ? n : ao_ahead.no_news()
+}
