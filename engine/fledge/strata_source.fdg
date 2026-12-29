@@ -1,0 +1,446 @@
+// STRATA models whose clusters the graphics card chooses: the rows that its kernels read, with all indices beside those of the model itself
+// (engine/render/StrataGpuScene.h), and what has to be true before such a choice may take the place of a usual draw (StrataRenderRouting.h,
+// StrataRendererPreview.h, StrataVulkanIndirectContract.h). Nothing here draws.
+// GPU-TWIN: exempt, it orders the work of the card. SIMD: exempt, for the same reason.
+use drawn_model
+use geometry_pool
+use gpu
+use model_draft
+use strata_cull
+use strata_gpu_rows
+use strata_model
+use strata_tree
+use strata_view
+
+// ---- rows on the card
+
+value struct SourceLimits {
+	source, all: long // bytes of rows: of one model, of all
+	source_indices, all_indices: long
+}
+
+const _MB: long = 1048576
+
+fn usual_limits() -> SourceLimits = SourceLimits { source: _MB, all: 8*_MB, source_indices: _MB, all_indices: 8*_MB }
+
+struct SourceCounts {
+	sources, declined, failed: int
+	index_declined, index_failed: int
+	bytes, index_bytes: long
+}
+
+// A model whose rows are on the card.
+struct SourceRows {
+	id: u64 // nothing else has it
+	key: str
+	metadata: int // buffer
+	strip: geometry_pool.Strip // its indices
+	clusters: strata_model.StrataModel
+	model, shape_change: u64 // whose, and which shape of it
+	vertices, indices: int
+	bytes: long
+	boxes: [f32] // 8 for each part: the low corner of all of its clusters, 0, the high one, 0
+}
+
+struct Sources {
+	rows: {str: SourceRows}
+	limits: SourceLimits
+	counts: SourceCounts
+	warnings: [str]
+	made: u64
+}
+
+fn sources(limits: SourceLimits) -> Sources = Sources { rows: {}, limits, counts: _no_counts(), warnings: [], made: 0 }
+
+fn _no_counts() -> SourceCounts = SourceCounts { sources: 0, declined: 0, failed: 0, index_declined: 0, index_failed: 0, bytes: 0, index_bytes: 0 }
+
+fn _place(mesh, part: int) -> long = long(mesh)<<32|long(part)
+
+fn _plan(s: strata_model.StrataModel) -> strata_gpu_rows.GpuRowsPlan {
+	return strata_gpu_rows.plan(len(s.parts), sum(map(s.parts, p => long(strata_model.clusters_of(p)))), sum(map(s.parts, p => long(len(p.roots)))))
+}
+
+// The words of a model for the card, still without the place of its indices.
+fn pack(s: strata_model.StrataModel) -> [int]! {
+	if len(s.parts)==0||len(s.parts)>65536 { fail("Strata GPU metadata requires 1..65536 primitives") }
+	let seen: {long: bool} = {}
+	for p in s.parts {
+		if !strata_tree.valid(p.nodes, p.numbers, p.roots)||len(p.boxes)!=strata_model.clusters_of(p)*strata_tree.BOX { fail("invalid Strata GPU cluster tree") }
+		if has(seen, _place(p.mesh, p.part))||p.material!=p.nodes[4] { fail("duplicate Strata primitive or inconsistent material") }
+		seen[_place(p.mesh, p.part)] = true
+		if !strata_gpu_rows.good(p.nodes, p.numbers, p.roots, p.boxes, len(p.indices), p.material) { fail("invalid Strata GPU bounds, index range or material") }
+	}
+	let plan = _plan(s)
+	if plan.words==0 { fail("Strata GPU metadata payload too large") }
+	let out = array(plan.words, 0)
+	var nodes = 0
+	var roots = 0
+	for i in 0..len(s.parts) {
+		let p = s.parts[i]
+		strata_gpu_rows.put(plan, i, [p.mesh, p.part, p.material, nodes, roots], p.nodes, map(p.boxes, x => unchecked(int(gpu.bits(x)))), p.roots, out)
+		nodes += strata_model.clusters_of(p)
+		roots += len(p.roots)
+	}
+	strata_gpu_rows.head(plan, len(s.parts), nodes, roots, out)
+	return out
+}
+
+fn _box(p: strata_model.StrataPart, out: [f32]) {
+	let at = len(out)
+	for k in 0..8 { push(out, k%4==3 ? 0.0 : p.boxes[k<3 ? k : k-1]) }
+	for i in 1..strata_model.clusters_of(p) {
+		for a in 0..3 {
+			let low = p.boxes[i*strata_tree.BOX+a]
+			let high = p.boxes[i*strata_tree.BOX+3+a]
+			if low<out[at+a] { out[at+a] = low }
+			if high>out[at+4+a] { out[at+4+a] = high }
+		}
+	}
+}
+
+// Whether the rows are still those of the model, on the card.
+fn holds(r: SourceRows, m: drawn_model.Model) -> bool {
+	return r.model==m.id&&m.pool&&r.shape_change==m.shape_change&&m.vertices==r.vertices&&m.indices==r.indices&&m.vertices!=0&&m.indices!=0&&geometry_pool.valid(r.strip)
+}
+
+fn find(s: Sources, key: str, m: drawn_model.Model) -> SourceRows? {
+	if !has(s.rows, key) { return none }
+	let r = s.rows[key]
+	return holds(r, m) ? r : none
+}
+
+// Sends the rows and the indices of a model that lies in `pool` at `at`. False: the model is drawn as before, `warnings` may say why.
+fn stage(g: gpu.Gpu, s: Sources, key: str, m: drawn_model.Model, clusters: strata_model.StrataModel, pool: geometry_pool.Pool, at: geometry_pool.Placed?) -> bool {
+	let n = s.counts
+	if key=="" {
+		n.failed += 1
+		push(s.warnings, "Strata GPU metadata: empty source key")
+		return false
+	}
+	if has(s.rows, key) {
+		if holds(s.rows[key], m) { return true } // never written again: the card may be reading it
+		n.failed += 1
+		push(s.warnings, "Strata GPU metadata: source changed; reload required: "+key)
+		return false
+	}
+	let backend = gpu.fact(g, gpu.BACKEND)
+	if backend!=gpu.METAL&&backend!=gpu.VULKAN||!gpu.can(g, gpu.COMPUTE)||!m.pool||m.vertices==0||m.vertices!=m.indices||m.index_bytes==0 {
+		n.declined += 1
+		return false
+	}
+	if let placed = at {
+		if placed.vertex_bytes!=0 { return _send(g, s, key, m, clusters, pool, placed) }
+	}
+	n.declined += 1
+	return false
+}
+
+fn _send(g: gpu.Gpu, s: Sources, key: str, m: drawn_model.Model, clusters: strata_model.StrataModel, pool: geometry_pool.Pool, at: geometry_pool.Placed) -> bool {
+	let n = s.counts
+	var words: [int] = []
+	if let w = pack(clusters) { words = w } else e {
+		n.failed += 1
+		push(s.warnings, "Strata GPU metadata '"+key+"': "+e)
+		return false
+	}
+	let bytes = long(len(words))*4
+	if bytes>s.limits.source||bytes>s.limits.all-n.bytes {
+		n.declined += 1
+		return false
+	}
+	let count = sum(map(clusters.parts, p => long(len(p.indices))))
+	if count==0||count>4294967295||count*4>s.limits.source_indices||count*4>s.limits.all_indices-n.index_bytes {
+		n.index_declined += 1
+		return false
+	}
+	let boxes: [f32] = []
+	let all: [u32] = []
+	for p in clusters.parts {
+		_box(p, boxes)
+		for i in p.indices { push(all, long(i)&0xFFFFFFFF) }
+	}
+	if let strip = geometry_pool.add(g, pool, at, all) {
+		if !strata_gpu_rows.place(_plan(clusters), strip.first, map(clusters.parts, p => len(p.indices)), words) {
+			geometry_pool.drop(g, pool, strip)
+			n.index_failed += 1
+			return false
+		}
+		let metadata = gpu.create_words(g, gpu.STORAGE, map(words, w => long(w)&0xFFFFFFFF), 0, "Strata experimental GPU cluster metadata + pooled indices (no draws)")
+		if metadata==0 {
+			geometry_pool.drop(g, pool, strip)
+			n.failed += 1
+			push(s.warnings, "Strata GPU metadata upload failed: "+key)
+			return false
+		}
+		s.made += 1
+		s.rows[key] = SourceRows { id: s.made, key, metadata, strip, clusters, model: m.id, shape_change: m.shape_change, vertices: m.vertices, indices: m.indices, bytes, boxes }
+		n.sources += 1
+		n.bytes += bytes
+		n.index_bytes += count*4
+		return true
+	}
+	n.index_declined += 1
+	return false
+}
+
+// Before the models leave the pool.
+fn drop(g: gpu.Gpu, s: Sources, pool: geometry_pool.Pool) {
+	let names = keys(s.rows)
+	sort(names)
+	for key in names {
+		let r = s.rows[key]
+		gpu.destroy_buffer(g, r.metadata)
+		geometry_pool.drop(g, pool, r.strip)
+	}
+	s.rows = {}
+	s.warnings = []
+	s.counts = _no_counts()
+}
+
+// ---- one part of a model drawn as clusters in place of itself
+
+enum SourcePass { Main, Sun, Mirror }
+
+fn _plain_mesh(h: drawn_model.Mesh) -> bool = !h.bends&&len(h.simpler)==0
+
+fn _plain_part(p: drawn_model.Part, material: int) -> bool {
+	return p.material==material&&p.shapes==0&&len(p.joints)==0&&len(p.looks)==0&&p.count>0
+}
+
+fn _solid(l: drawn_model.Look) -> bool = l.alpha==model_draft.Alpha.Opaque&&!l.clear&&l.graph==none
+
+fn _fits(m: drawn_model.Model, mesh, part, material: int, pass: SourcePass) -> bool {
+	if !m.pool||m.vertices==0||m.vertices!=m.indices||m.index_bytes==0||long(m.base_vertex)>2147483647||len(m.skins)>0||m.has_baked||m.shapes!=0||m.in_clusters { return false }
+	if mesh<0||mesh>=len(m.meshes)||material<0||material>=len(m.looks) { return false }
+	let h = m.meshes[mesh]
+	if !_plain_mesh(h)||len(h.batches)>0||h.shadow.count!=0||part<0||part>=len(h.parts)||!_plain_part(h.parts[part], material)||h.parts[part].in_shadow_batch { return false }
+	return !any(m.nodes, n => n.loose||n.skin>=0)&&_solid(m.looks[material])&&(pass!=SourcePass.Sun||m.looks[material].casts)
+}
+
+// Everything that has to be known before clusters are drawn: somebody else proves it.
+value struct SourceGate {
+	wanted, safe, there: bool
+	same_choice: bool // the card has chosen what the processor does
+	same_picture: bool
+	renderer: bool // it is the renderer that draws
+}
+
+fn opens(g: SourceGate) -> bool = g.wanted&&g.safe&&g.there&&g.same_choice&&g.same_picture&&g.renderer
+
+value struct SourceRange {
+	first, count: long // indices of the buffer
+	node: int
+}
+
+struct Candidate {
+	key: str
+	model: u64
+	pass: SourcePass
+	buffer, base_vertex: int
+	mesh, part, material: int
+	shape_change, look_change: u64
+	culled: int
+	ranges: [SourceRange]
+}
+
+// The clusters that the processor chooses for one part and one picture, as draws from the buffer of the model.
+fn candidate(s: Sources, key: str, m: drawn_model.Model, mesh, part: int, pass: SourcePass, ask: strata_view.ViewAsk) -> Candidate! {
+	if key=="" { fail("missing Strata source identity") }
+	if let r = find(s, key, m) { return _candidate(r, m, mesh, part, pass, ask) }
+	fail("no matching shared-pool sidecar lease")
+}
+
+fn _candidate(r: SourceRows, m: drawn_model.Model, mesh, part: int, pass: SourcePass, ask: strata_view.ViewAsk) -> Candidate! {
+	if r.strip.count==0||long(m.base_vertex)>2147483647 { fail("no matching shared-pool sidecar lease") }
+	var at = -1
+	var offset: long = 0
+	var all: long = 0
+	for i in 0..len(r.clusters.parts) {
+		let p = r.clusters.parts[i]
+		if p.mesh==mesh&&p.part==part {
+			at = i
+			offset = all
+		}
+		all += long(len(p.indices))
+		if all>long(r.strip.count) { fail("sidecar indices are incomplete") }
+	}
+	if at<0||all!=long(r.strip.count) { fail("Strata primitive not found in indexed source") }
+	let p = r.clusters.parts[at]
+	if !_fits(m, mesh, part, p.material, pass) { fail("live source geometry or material is incompatible") }
+	if let v = strata_view.plan(p, ask) {
+		if v.past { fail("view required an unverified cluster budget fallback") }
+		if len(v.clusters)>65536 { fail("Strata candidate output capacity exceeded") }
+		let out = Candidate { key: r.key, model: m.id, pass, buffer: m.vertices, base_vertex: int(m.base_vertex), mesh, part, material: p.material, shape_change: m.shape_change, look_change: m.look_change, culled: v.culled, ranges: [] }
+		for c in v.clusters {
+			let first = long(p.nodes[c*strata_tree.WIDTH+2])
+			let count = long(p.nodes[c*strata_tree.WIDTH+3])
+			if count<=0||count%3!=0||p.nodes[c*strata_tree.WIDTH+4]!=p.material||first<0||first>long(len(p.indices))-count { fail("invalid selected Strata cluster range") }
+			let from = r.strip.first+offset+first
+			if from+count>4294967295||from+count>r.strip.first+long(r.strip.count) { fail("Strata cluster range escapes shared GPU index lease") }
+			push(out.ranges, SourceRange { first: from, count, node: c })
+		}
+		return out
+	}
+	fail("CPU Strata view selection failed")
+}
+
+const COMMAND = 5 // words: indices, 1, the first one, the first vertex, the instance
+
+// The arguments of its draws, `slot`: which instance of the renderer. None: something has changed, or the gate is shut.
+fn commands(s: Sources, m: drawn_model.Model, c: Candidate, slot: long, gate: SourceGate) -> [u32]? {
+	if !opens(gate)||slot==0xFFFFFFFF||c.model!=m.id||!m.pool||c.shape_change!=m.shape_change||c.look_change!=m.look_change||c.buffer!=m.vertices||c.buffer!=m.indices||c.buffer==0 { return none }
+	if !_fits(m, c.mesh, c.part, c.material, c.pass) { return none }
+	if let r = find(s, c.key, m) {
+		if long(c.base_vertex)!=long(m.base_vertex) { return none }
+		let out: [u32] = []
+		for x in c.ranges {
+			if x.count<=0||x.count%3!=0||x.first<r.strip.first||x.first+x.count>r.strip.first+long(r.strip.count)||x.first>4294967295-x.count { return none }
+			for w in [x.count, long(1), x.first, long(c.base_vertex), slot] { push(out, w) }
+		}
+		return out
+	}
+	return none
+}
+
+// ---- how much of a scene could be drawn in this way
+
+struct Preview {
+	view, sun: mat4 // from the world to the picture
+	width, height, sun_size: int
+	zero: bool // depth goes from 0 to 1
+	sun_shines: bool
+	pixels, sun_pixels: f32 // of the draw
+}
+
+struct PreviewCounts {
+	asked, ready, refused: long
+	clusters, unseen: long // unseen: ready, but nothing of it is in the picture
+	odd: long // draws that are something else than a model as it is
+}
+
+fn no_preview() -> PreviewCounts = PreviewCounts { asked: 0, ready: 0, refused: 0, clusters: 0, unseen: 0, odd: 0 }
+
+const _WATER = 768 // ModelDraw.h: a surface of water, water that falls
+
+fn _odd(d: drawn_model.Draw) -> bool {
+	let m = d.model
+	let flags = drawn_model.CLEAR|drawn_model.FADES_SOLID|drawn_model.REVEALS|_WATER
+	return len(m.order)==0||len(m.rest)!=len(m.nodes)||len(d.places)>0||len(d.node_looks)>0||len(d.looks)>0||len(d.shapes)>0||d.baked!=none||d.variant>=0||d.tint.w<0.99||
+		d.burnt!=0.0||d.outline.w!=0.0||d.flags&flags!=0
+}
+
+fn preview(s: Sources, key: str, d: drawn_model.Draw, clusters: strata_model.StrataModel, p: Preview, n: PreviewCounts) {
+	let m = d.model
+	if key==""||_odd(d) {
+		n.odd += 1
+		return
+	}
+	for id in m.order {
+		if id<0||id>=len(m.nodes)||m.nodes[id].mesh>=len(m.meshes) {
+			n.odd += 1
+			return
+		}
+		let mesh = m.nodes[id].mesh
+		if mesh<0 { continue }
+		let world = drawn_model.times(d.world, m.rest[id])
+		for part in clusters.parts {
+			if part.mesh!=mesh { continue }
+			let shaded = p.sun_shines&&p.sun_size>0&&d.flags&drawn_model.NO_SHADOW==0&&part.material<len(m.looks)&&m.looks[part.material].casts
+			for sun in shaded ? [false, true] : [false] {
+				let ask = strata_view.usual(drawn_model.times(sun ? p.sun : p.view, world), sun ? p.sun_size : p.width, sun ? p.sun_size : p.height)
+				let pixels = sun ? p.sun_pixels : p.pixels
+				ask.zero = p.zero
+				ask.pixels = pixels-pixels==0.0&&pixels>0.0 ? pixels : 1.0
+				n.asked += 1
+				if let c = candidate(s, key, m, mesh, part.part, sun ? SourcePass.Sun : SourcePass.Main, ask) {
+					n.ready += 1
+					n.clusters += long(len(c.ranges))
+					if len(c.ranges)==0 { n.unseen += 1 }
+				} else { n.refused += 1 }
+			}
+		}
+	}
+}
+
+// ---- one part whose clusters the card chooses and draws
+
+struct CardDraw {
+	model, shape_change, look_change: u64
+	buffer, base_vertex: int
+	part, material: int
+	first, count: long // the indices of the whole part, for when the choice fails
+	frame: long
+	view: strata_cull.CullView // with this fallback
+}
+
+fn _lone(m: drawn_model.Model) -> bool {
+	return len(m.skins)==0&&!m.has_baked&&m.shapes==0&&!m.in_clusters&&len(m.nodes)==1&&len(m.order)==1&&m.order[0]==0&&len(m.rest)==1&&len(m.meshes)==1&&len(m.looks)>0&&
+		m.nodes[0].skin<0&&!m.nodes[0].loose&&m.nodes[0].mesh==0
+}
+
+// `rayed`: rays find the surface of the material, so that the card may never draw more indices than the part or its clusters have.
+fn _card_draw(g: gpu.Gpu, r: SourceRows, m: drawn_model.Model, part: int, v: strata_cull.CullView, matrix: [f32], alone, rayed: bool) -> CardDraw! {
+	let s = r.clusters
+	if !gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g)||gpu.frame(g)==0||!alone||!holds(r, m)||r.strip.count==0||len(s.parts)==0||len(s.parts)>16||len(s.left)>0||m.vertices!=m.indices||!_lone(m) {
+		fail("Vulkan indirect requires one rigid pooled mesh and main view")
+	}
+	let h = m.meshes[0]
+	if !_plain_mesh(h)||len(h.parts)==0||len(h.parts)>16||len(s.parts)!=len(h.parts)||part<0||part>=len(s.parts) { fail("Vulkan indirect source has incompatible primitive hierarchy") }
+	var all: long = 0
+	for i in 0..len(s.parts) {
+		let a = s.parts[i]
+		let p = h.parts[i]
+		if a.mesh!=0||a.part!=i||a.material<0||a.material>=len(m.looks)||!_plain_part(p, a.material)||p.count%3!=0 { fail("Vulkan indirect source/staged primitive identity mismatch") }
+		if !_solid(m.looks[a.material]) { fail("Vulkan indirect rejects alpha or authored material shaders") }
+		if (long(p.first)+long(p.count))*4>long(m.index_bytes) { fail("Vulkan indirect original pooled index span invalid") }
+		let count = strata_model.indices_of(a)
+		if count==0||all>4294967295-count { fail("Vulkan indirect staged index byte offsets overflow") }
+		all += count
+	}
+	if all!=long(r.strip.count)||long(m.base_vertex)>2147483647 { fail("Vulkan indirect shared staged index page or base vertex changed") }
+	let p = h.parts[part]
+	let first = long(m.first_index)+long(p.first)
+	if first>4294967295||v.most==0||v.most>2048||v.width<=0||v.height<=0||v.threshold-v.threshold!=0.0||v.threshold<=0.0 { fail("Vulkan indirect invalid primitive index or camera budget") }
+	if any(matrix, x => x-x!=0.0) { fail("Vulkan indirect invalid projection matrix") }
+	var w = v
+	w.base_vertex = int(m.base_vertex)
+	w.fallback = true
+	w.fallback_first = first
+	w.fallback_count = p.count
+	w.fallback_base = int(m.base_vertex)
+	w.most_indices = 0
+	if rayed {
+		let bound = max(long(p.count), strata_model.indices_of(s.parts[part]))
+		if bound<=4294967295&&bound%3==0 { w.most_indices = bound }
+	}
+	return CardDraw { model: m.id, shape_change: m.shape_change, look_change: m.look_change, buffer: m.vertices, base_vertex: int(m.base_vertex), part, material: s.parts[part].material, first, count: long(p.count), frame: gpu.frame(g), view: w }
+}
+
+// `alone`: no shadow and no mirror needs the same draw.
+fn card_draw(g: gpu.Gpu, r: SourceRows, m: drawn_model.Model, part: int, v: strata_cull.CullView, matrix: [f32], alone, rayed: bool) -> CardDraw! {
+	if gpu.fact(g, gpu.BACKEND)!=gpu.VULKAN||!gpu.can(g, gpu.MULTI_DRAW) { fail("Vulkan indirect backend unavailable") }
+	return _card_draw(g, r, m, part, v, matrix, alone, rayed)
+}
+
+// Of a model of one part.
+fn card_draw_only(g: gpu.Gpu, r: SourceRows, m: drawn_model.Model, v: strata_cull.CullView, matrix: [f32], alone, rayed: bool) -> CardDraw! {
+	if len(r.clusters.parts)!=1||len(m.meshes)!=1||len(m.meshes[0].parts)!=1 { fail("legacy Vulkan indirect contract requires one primitive") }
+	return card_draw(g, r, m, 0, v, matrix, alone, rayed)
+}
+
+// The same for draws that a kernel of Metal writes down: strata_icb.fdg.
+fn icb_draw(g: gpu.Gpu, r: SourceRows, m: drawn_model.Model, v: strata_cull.CullView, matrix: [f32], rayed: bool) -> CardDraw! {
+	if gpu.fact(g, gpu.BACKEND)!=gpu.METAL||len(r.clusters.parts)!=1||len(m.meshes)!=1||len(m.meshes[0].parts)!=1||v.most>256||v.hysteresis!=0.0||!v.frustum||v.fallback||v.most_indices!=0 {
+		fail("Metal ICB probe requires a stateless single-primitive source")
+	}
+	let d = _card_draw(g, r, m, 0, v, matrix, true, rayed)?
+	if d.view.most_indices!=0 { fail("Metal ICB probe requires a stateless single-primitive source") }
+	return d
+}
+
+// Whether a choice of the card is of this frame and still fits the model.
+fn may_draw(g: gpu.Gpu, m: drawn_model.Model, d: CardDraw, c: strata_cull.Chosen) -> bool {
+	if gpu.fact(g, gpu.BACKEND)!=gpu.VULKAN||!gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g)||gpu.frame(g)==0||c.ranges==0||c.counters==0||c.most==0||c.draws==0||c.masked||c.route!=0 { return false }
+	if c.frame!=gpu.frame(g)||c.frame!=d.frame||c.instances!=1||c.most>2048 { return false }
+	return d.model==m.id&&m.shape_change==d.shape_change&&m.look_change==d.look_change&&m.vertices==d.buffer&&m.indices==d.buffer&&long(m.base_vertex)==long(d.base_vertex)
+}
