@@ -9856,6 +9856,84 @@ FL_STATIC_ASSERT(offsetof(OverlayEvent, on) == 20);
 FL_STATIC_ASSERT(offsetof(OverlayEvent, most) == 24);
 FL_STATIC_ASSERT(offsetof(OverlayEvent, critical) == 28);
 FL_STATIC_ASSERT(offsetof(OverlayEvent, bounty) == 32);
+typedef struct ShapeFrame { vec3 right; vec3 up; float time; int32_t few; int32_t cells; int32_t plan; int32_t ground; } ShapeFrame; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ShapeFrame) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(ShapeFrame) == 4);
+FL_STATIC_ASSERT(offsetof(ShapeFrame, right) == 0);
+FL_STATIC_ASSERT(offsetof(ShapeFrame, up) == 12);
+FL_STATIC_ASSERT(offsetof(ShapeFrame, time) == 24);
+FL_STATIC_ASSERT(offsetof(ShapeFrame, few) == 28);
+FL_STATIC_ASSERT(offsetof(ShapeFrame, cells) == 32);
+FL_STATIC_ASSERT(offsetof(ShapeFrame, plan) == 36);
+FL_STATIC_ASSERT(offsetof(ShapeFrame, ground) == 40);
+typedef struct PlaceRules { float reach; float size; int32_t needs; int32_t own_ground; int32_t player; int32_t slope; int32_t w; int32_t h; } PlaceRules; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PlaceRules) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(PlaceRules) == 4);
+FL_STATIC_ASSERT(offsetof(PlaceRules, reach) == 0);
+FL_STATIC_ASSERT(offsetof(PlaceRules, size) == 4);
+FL_STATIC_ASSERT(offsetof(PlaceRules, needs) == 8);
+FL_STATIC_ASSERT(offsetof(PlaceRules, own_ground) == 12);
+FL_STATIC_ASSERT(offsetof(PlaceRules, player) == 16);
+FL_STATIC_ASSERT(offsetof(PlaceRules, slope) == 20);
+FL_STATIC_ASSERT(offsetof(PlaceRules, w) == 24);
+FL_STATIC_ASSERT(offsetof(PlaceRules, h) == 28);
+typedef struct ShapeMark { vec3 pos; float to_x; float to_z; float area_x; float area_z; float area_w; float area_h; float radius; float alpha; float age; float screen_x; float screen_y; float share; float text_w; float text_h; int32_t item; int32_t kin; int32_t owner; int32_t ok; int32_t popup; int32_t typed; int32_t structure; int32_t foot_w; int32_t foot_h; int32_t from; int32_t count; int32_t reaches; } ShapeMark; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ShapeMark) == 116);
+FL_STATIC_ASSERT(FL_ALIGNOF(ShapeMark) == 4);
+FL_STATIC_ASSERT(offsetof(ShapeMark, pos) == 0);
+FL_STATIC_ASSERT(offsetof(ShapeMark, to_x) == 12);
+FL_STATIC_ASSERT(offsetof(ShapeMark, to_z) == 16);
+FL_STATIC_ASSERT(offsetof(ShapeMark, area_x) == 20);
+FL_STATIC_ASSERT(offsetof(ShapeMark, area_z) == 24);
+FL_STATIC_ASSERT(offsetof(ShapeMark, area_w) == 28);
+FL_STATIC_ASSERT(offsetof(ShapeMark, area_h) == 32);
+FL_STATIC_ASSERT(offsetof(ShapeMark, radius) == 36);
+FL_STATIC_ASSERT(offsetof(ShapeMark, alpha) == 40);
+FL_STATIC_ASSERT(offsetof(ShapeMark, age) == 44);
+FL_STATIC_ASSERT(offsetof(ShapeMark, screen_x) == 48);
+FL_STATIC_ASSERT(offsetof(ShapeMark, screen_y) == 52);
+FL_STATIC_ASSERT(offsetof(ShapeMark, share) == 56);
+FL_STATIC_ASSERT(offsetof(ShapeMark, text_w) == 60);
+FL_STATIC_ASSERT(offsetof(ShapeMark, text_h) == 64);
+FL_STATIC_ASSERT(offsetof(ShapeMark, item) == 68);
+FL_STATIC_ASSERT(offsetof(ShapeMark, kin) == 72);
+FL_STATIC_ASSERT(offsetof(ShapeMark, owner) == 76);
+FL_STATIC_ASSERT(offsetof(ShapeMark, ok) == 80);
+FL_STATIC_ASSERT(offsetof(ShapeMark, popup) == 84);
+FL_STATIC_ASSERT(offsetof(ShapeMark, typed) == 88);
+FL_STATIC_ASSERT(offsetof(ShapeMark, structure) == 92);
+FL_STATIC_ASSERT(offsetof(ShapeMark, foot_w) == 96);
+FL_STATIC_ASSERT(offsetof(ShapeMark, foot_h) == 100);
+FL_STATIC_ASSERT(offsetof(ShapeMark, from) == 104);
+FL_STATIC_ASSERT(offsetof(ShapeMark, count) == 108);
+FL_STATIC_ASSERT(offsetof(ShapeMark, reaches) == 112);
+typedef struct ShapeCorner { float x; float y; float z; float u; float v; int32_t colour; } ShapeCorner; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ShapeCorner) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(ShapeCorner) == 4);
+FL_STATIC_ASSERT(offsetof(ShapeCorner, x) == 0);
+FL_STATIC_ASSERT(offsetof(ShapeCorner, y) == 4);
+FL_STATIC_ASSERT(offsetof(ShapeCorner, z) == 8);
+FL_STATIC_ASSERT(offsetof(ShapeCorner, u) == 12);
+FL_STATIC_ASSERT(offsetof(ShapeCorner, v) == 16);
+FL_STATIC_ASSERT(offsetof(ShapeCorner, colour) == 20);
+typedef struct ScreenPiece { float x0; float y0; float x1; float y1; float round; float thick; int32_t colour; int32_t kind; int32_t sides; int32_t mark; } ScreenPiece; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ScreenPiece) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(ScreenPiece) == 4);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, x0) == 0);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, y0) == 4);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, x1) == 8);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, y1) == 12);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, round) == 16);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, thick) == 20);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, colour) == 24);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, kind) == 28);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, sides) == 32);
+FL_STATIC_ASSERT(offsetof(ScreenPiece, mark) == 36);
+typedef struct Stop { float from; OverlayTint colour; } Stop; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Stop) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Stop) == 4);
+FL_STATIC_ASSERT(offsetof(Stop, from) == 0);
+FL_STATIC_ASSERT(offsetof(Stop, colour) == 4);
 typedef struct ShorePoint { float x; float z; float nx; float nz; float s; bool open; } ShorePoint; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(ShorePoint) == 24);
 FL_STATIC_ASSERT(FL_ALIGNOF(ShorePoint) == 4);
@@ -15415,6 +15493,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str__long) == FL_ALIGNOF(void *));
 typedef struct { OverlayTint *ptr; int64_t len; } fl_arr_OverlayTint;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_OverlayTint) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_ShapeMark
+#define FL_TYPE_fl_arr_ShapeMark
+typedef struct { ShapeMark *ptr; int64_t len; } fl_arr_ShapeMark;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ShapeMark) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ShapeCorner
+#define FL_TYPE_fl_arr_ShapeCorner
+typedef struct { ShapeCorner *ptr; int64_t len; } fl_arr_ShapeCorner;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ShapeCorner) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ScreenPiece
+#define FL_TYPE_fl_arr_ScreenPiece
+typedef struct { ScreenPiece *ptr; int64_t len; } fl_arr_ScreenPiece;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ScreenPiece) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Stop
+#define FL_TYPE_fl_arr_Stop
+typedef struct { Stop *ptr; int64_t len; } fl_arr_Stop;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Stop) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_ShorePoint
 #define FL_TYPE_fl_arr_ShorePoint
 typedef struct { ShorePoint *ptr; int64_t len; } fl_arr_ShorePoint;
@@ -19787,6 +19885,12 @@ fl_str nemi_fdg_overlay_players(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_O
 int32_t nemi_fdg_overlay_event_kind(fl_str name);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_overlay_event_name(int32_t kind);
+void nemi_fdg_overlay_world(fl_arr_OverlayRow rows, fl_arr_OverlayStyle style, fl_arr_OverlayEvent event, fl_arr_OverlayTint players, ShapeFrame frame, PlaceRules rules, fl_arr_u8 flags, fl_arr_u16 blocked, fl_arr_u16 slope, fl_arr_i16 field, fl_arr_long amount, fl_arr_u8 creep, fl_arr_u8 land, fl_arr_i16 region, fl_arr_u8 seen, fl_arr_vec3 bases, fl_arr_u8 kin, fl_arr_ShapeMark marks, fl_arr_vec3 points, fl_arr_f32 uv, fl_arr_ShapeCorner room, fl_fn_int_int__void take, fl_fn_f32_f32__f32 height);
+bool nemi_fdg_overlay_cell(int32_t what, int32_t x, int32_t y, PlaceRules rules, fl_arr_u8 flags, fl_arr_u16 blocked, fl_arr_u16 slope, fl_arr_i16 field, fl_arr_long amount, fl_arr_u8 creep, fl_arr_u8 land, fl_arr_i16 region, fl_arr_u8 seen, fl_arr_vec3 bases, fl_arr_u8 kin);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_ScreenPiece nemi_fdg_overlay_screen(fl_arr_OverlayRow rows, fl_arr_OverlayStyle style, fl_arr_OverlayEvent event, fl_arr_OverlayTint players, fl_arr_Stop stops, fl_arr_int stops_from, float time, fl_arr_ShapeMark marks);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_overlay_plan(fl_arr_OverlayRow rows, fl_arr_OverlayStyle style, fl_arr_OverlayEvent event, fl_arr_OverlayTint players, fl_arr_Stop stops, fl_arr_int stops_from, float time, fl_arr_ShapeMark marks, fl_arr_str texts, fl_arr_str images);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_ShorePoint nemi_fdg_shore_banks(fl_arr_vec3 points, Sea sea, int32_t w, int32_t h, float cell, fl_arr_long told);
 void nemi_fdg_shore_wet(fl_arr_vec3 points, Sea sea, int32_t w, int32_t h, float cell, fl_arr_u8 a5);

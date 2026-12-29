@@ -23,6 +23,7 @@ use exports/view_marks as _view_marks
 use exports/scene_lights as _scene_lights
 use exports/view_data as _view_data
 use exports/view_overlays as _view_overlays
+use exports/view_overlay_shapes as _view_overlay_shapes
 use exports/view_shores as _view_shores
 use exports/world as _world
 use fonts

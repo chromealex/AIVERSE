@@ -491,6 +491,27 @@ Microseconds, GCC on Linux; in brackets the ratio with Clang:
 
 The last one is an edit in the editor: 2 us more, for the way from `Json` to rows and back.
 
+`overlay_draw.fdg` makes the pictures: triangles and lines of the ground, what lies on the screen, the plan of the editor, and what is so about a cell.
+`OverlayShapes.h` is its C++ side. `GameOverlays` says which elements stand where, calls once for all of the ground and once for the screen, and gives the
+corners, some hundred at a time, to the renderer or to its own buffer. 11500 random scenes gave the same corners, marks of the minimap, calls of ImGui, plans and
+answers about cells as the old C++, in every bit.
+
+Microseconds for a frame with such an element, with a made-up ground of two waves; in brackets the ratio with Clang:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| 40 units with rings and bars | 150 | 123 | 0.82 (0.89) |
+| a ring on the ground | 4.00 | 3.22 | 0.81 (0.91) |
+| a filled ring | 26.8 | 15.7 | 0.59 (0.62) |
+| a grid around a building | 62.4 | 53.0 | 0.85 (0.83) |
+| borders of the players | 337 | 295 | 0.87 (0.89) |
+| cells around the cursor | 542 | 482 | 0.89 (0.80) |
+| a dashed line | 12.2 | 11.2 | 0.92 (1.06) |
+| a filled rectangle above all | 10.1 | 4.6 | 0.46 (0.73) |
+| the bar of one unit and nothing else | 0.12 | 0.25 | 2.1 (2.4) |
+
+A filled place asks for the height of each corner once, the old code did it up to four times. One bar alone pays 0.13 us for the call.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

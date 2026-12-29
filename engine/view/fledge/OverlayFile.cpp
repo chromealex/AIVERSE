@@ -191,10 +191,12 @@ std::string configurePlayerColors(const Json& list) {
     return text(nemi_fdg_overlay_players(doc.texts(), doc.spots(), items(std::span(gPlayerColors))));
 }
 
-render::float4 overlayPlayerColor(int player) {
+std::span<const render::float4, 9> overlayPlayerColors() {
     if (!gPlayerColorsSaid) [[unlikely]] configurePlayerColors({});
-    return gPlayerColors[player >= 0 && player < 9 ? player : 0];
+    return gPlayerColors;
 }
+
+render::float4 overlayPlayerColor(int player) { return overlayPlayerColors()[player >= 0 && player < 9 ? player : 0]; }
 
 uint16_t overlayEventKind(const std::string& name) {
     const ThreadMemory memory;

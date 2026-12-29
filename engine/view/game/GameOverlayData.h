@@ -11,6 +11,7 @@
 // code: the editor core / MCP server validate overlays with it, the view renders them.
 #pragma once
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 #include "../../data/Json.h"
@@ -171,6 +172,7 @@ Json overlayTemplates();
 
 // Player slot colours (0 = neutral); GameView::playerColor returns these.
 render::float4 overlayPlayerColor(int player);
+std::span<const render::float4, 9> overlayPlayerColors();
 // game.json "playerColors": [neutral, slot 1, ... slot 8] (overlay colour syntax, null keeps a slot). Resets to the
 // defaults first (call it whenever a game is loaded). Returns the first error (bad entries keep their default).
 std::string configurePlayerColors(const Json& list);

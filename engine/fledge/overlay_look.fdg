@@ -1454,18 +1454,18 @@ fn fault(d: doc.Doc, usual, list: doc.At, ask: fn(int, str) -> long) -> str {
 }
 
 fn _wrong_of(d: doc.Doc, row: int, ask: fn(int, str) -> long) -> str {
-	if let _ = read(d, row, [_row()], [_plain_style()], [_plain_event()], ask, _hears_nothing) { return "" } else e { return e }
+	if let _ = read(d, row, [plain_row()], [plain_style()], [plain_event()], ask, _hears_nothing) { return "" } else e { return e }
 }
 
-fn _row() -> OverlayRow = OverlayRow {
+fn plain_row() -> OverlayRow = OverlayRow {
 	enabled: 1, builtin: 0, order: 0, anchor: SELECTED, area_x: 0.0, area_z: 0.0, area_w: 0.0, area_h: 0.0, x: 0.0, z: 0.0, snap: 0, shape: RING, pred: 0
 	radius_from: 0, radius: 1.0, radius_add: 0.0, radius_scale: 1.0, index: 0, size_x: 1.0, size_z: 1.0, margin: 0.0, square: 0, highlight: 1, value: 0
 	bar: 26.0, bar_structure: 26.0, bar_height: 4.0, to: TO_NOTHING, to_x: 0.0, to_z: 0.0, head: 0.6, has_event: 0
 }
 
-fn _plain_event() -> OverlayEvent = OverlayEvent { lifetime: 1.2, rise: 0.0, grow: 0.0, spread: 0.0, by: 0, on: 0, most: 32, critical: -1, bounty: -1 }
+fn plain_event() -> OverlayEvent = OverlayEvent { lifetime: 1.2, rise: 0.0, grow: 0.0, spread: 0.0, by: 0, on: 0, most: 32, critical: -1, bounty: -1 }
 
-fn _plain_style() -> OverlayStyle {
+fn plain_style() -> OverlayStyle {
 	let none = OverlayTint { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
 	return OverlayStyle {
 		colour: _tint(1.0, 1.0, 1.0), good: none, bad: none, own: none, ally: none, enemy: none, neutral: none, fill_colour: none, line_colour: none
@@ -1518,9 +1518,9 @@ test "ring and conditions" {
 		let all = doc.Doc { text: d.text, plain: d.plain, rows: merged(d, doc.list_of(d, doc.At { row: 0 })) }
 		let list = doc.list_of(all, doc.At { row: 0 })
 		assert len(list)==2
-		let to = [_row()]
-		let style = [_plain_style()]
-		let out = read(all, list[0].row, to, style, [_plain_event()], _knows_nothing, _hears_nothing)?
+		let to = [plain_row()]
+		let style = [plain_style()]
+		let out = read(all, list[0].row, to, style, [plain_event()], _knows_nothing, _hears_nothing)?
 		assert to[0].builtin==1&&to[0].shape==RING&&style[0].lift==2.0&&style[0].player_colour==1
 		assert out[0]==0.0&&out[4]==f64(ANY)&&out[len(out)-1]==0.0
 		assert _wrong_of(all, list[1].row, _knows_nothing)=="overlay 'b': range weapon index 0..7"
