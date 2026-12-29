@@ -4711,3 +4711,12 @@ terrain path on the combined tree.
 `"waves": {"mode": "spectral"}` on the one infinite body: wind waves and swell by a GPU transform, surf, the bed through the
 water, the view from below. Default bodies are untouched. Guide `docs/nereid/spectral-sea.md`, decisions and traps
 `docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md`. Presentation only; phones not measured.
+
+## Headless planetary banks in Fledge
+
+Shore samples 7ba280099c, bank plans bc9ffd4b9b, sediment 3d13dc8534,
+configuration 4aad53c347, FRACTURE foundation support 1febe766b5 and
+scheduled publication b6f5586b3f. See docs/agent-handoffs/fledge-core-scheduled-banks.md.
+Three in-memory regressions passed in fixed and float. Native comparison,
+root delivery and forest integration remain. Progress 31.3% switched and
+55.8% written.
