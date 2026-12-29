@@ -72,7 +72,6 @@
   "engine/game/Driving.cpp": 3,
   "engine/game/Dungeon.cpp": 2,
   "engine/game/Effects.cpp": 1,
-  "engine/game/EffectsData.cpp": 5,
   "engine/game/Encounters.cpp": 4,
   "engine/game/GameCore.cpp": 9,
   "engine/game/GameCore.h": 1,
