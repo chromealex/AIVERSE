@@ -1,0 +1,207 @@
+// Cameras of Android through its libcamera2ndk (Android 7 and later): the list, a stream, and the planes of a picture. The host has the tables of
+// functions that Android calls, on threads of its own. GPU-TWIN: exempt - calls of the operating system.
+use native
+
+// NdkCameraMetadataTags.h
+const FPS_RANGE = 0x10005 // of the exposure: the wish
+const FPS_RANGES = 0x10014 // what there is: pairs
+const FACING = 0x80005
+const STREAMS = 0xd000a // format, width, height, whether it goes in
+
+const YUV = 0x23 // AIMAGE_FORMAT_YUV_420_888
+const FOR_RECORDING = 3 // TEMPLATE_RECORD
+const NOT_ALLOWED = -10013 // ACAMERA_ERROR_PERMISSION_DENIED
+const PICTURES = 3 // that the reader keeps
+
+// What the host keeps for a camera: addresses that Android gave
+const MANAGER = 0
+const READER = 1
+const DEVICE = 2
+const CONTAINER = 3
+const OUTPUT = 4
+const TARGET = 5
+const REQUEST = 6
+const SESSION = 7
+const WIDTH = 8
+const HEIGHT = 9
+
+fn _camera(name: str, a, b, c, d, e: long) -> long {
+	let f = native.symbol(native.library(["libcamera2ndk.so"]), name)
+	return f==0 ? -1 : native.call(f, a, b, c, d, e)
+}
+
+fn _media(name: str, a, b, c, d, e: long) -> long {
+	let f = native.symbol(native.library(["libmediandk.so"]), name)
+	return f==0 ? -1 : native.call(f, a, b, c, d, e)
+}
+
+fn _ok(answer: long) -> bool { return native.small(answer)==0 }
+
+// The address where Android may put one of its own
+fn _cell(row: [long], at: int) -> long { return native.at_longs(row)+at*8 }
+
+fn _manager() -> long { return max(_camera("ACameraManager_create", 0, 0, 0, 0, 0), long(0)) }
+
+// What a camera says of itself, 0 for nothing
+fn _about(manager, id: long) -> long {
+	let out: [long] = [0]
+	return _ok(_camera("ACameraManager_getCameraCharacteristics", manager, id, native.at_longs(out), 0, 0)) ? out[0] : 0
+}
+
+// The numbers behind a tag; -1 when there is no such tag
+struct _Entry {
+	at: long
+	count: int
+}
+
+fn _entry(about: long, tag: int) -> _Entry {
+	// ACameraMetadata_const_entry: tag, kind, count, address
+	let out: [long] = [0, 0, 0]
+	if !_ok(_camera("ACameraMetadata_getConstEntry", about, tag, native.at_longs(out), 0, 0)) { return _Entry { at: 0, count: -1 } }
+	return _Entry { at: native.cell()==8 ? out[2] : out[1]>>32, count: native.small(out[1]) }
+}
+
+fn _number(from: long, i: int) -> int { return native.small(native.peek(from+4*i, 4)) }
+
+fn _modes(about: long, mode: fn(int, int, int)) {
+	let streams = _entry(about, STREAMS)
+	if streams.count<0 { return }
+	let ranges = _entry(about, FPS_RANGES)
+	var fps = 30
+	for i in 0..ranges.count/2 { fps = max(fps, _number(ranges.at, 2*i+1)) }
+	for i in 0..streams.count/4 {
+		if _number(streams.at, 4*i)==YUV&&_number(streams.at, 4*i+3)==0 { mode(_number(streams.at, 4*i+1), _number(streams.at, 4*i+2), fps) }
+	}
+}
+
+fn _keep(row: [int], w, h, fps: int) {
+	push(row, w)
+	push(row, h)
+	push(row, fps)
+}
+
+// Calls `found` with the name and the side of every camera (0 front, 1 back, 2 other, 3 not known) and then `mode` with its modes: width, height,
+// pictures in a second. Those of the front come first, as they look at the player.
+fn list(found: fn(str, int), mode: fn(int, int, int)) {
+	let manager = _manager()
+	if manager==0 { return }
+	let ids: [long] = [0]
+	if _ok(_camera("ACameraManager_getCameraIdList", manager, native.at_longs(ids), 0, 0, 0))&&ids[0]!=0 {
+		let n = native.small(native.peek(ids[0], 4))
+		let cell = native.cell()
+		let names = n>0 ? native.peek(ids[0]+cell, cell) : 0
+		var others: [long] = [] // names
+		var rest: [int] = [] // of each: its side, how many numbers follow, its modes
+		for i in 0..n {
+			let id = native.peek(names+i*cell, cell)
+			let about = _about(manager, id)
+			if about==0 { continue }
+			let facing = _entry(about, FACING)
+			let side = facing.count<=0 ? 3 : min(int(native.peek(facing.at, 1)), 2)
+			if side==0 {
+				found(native.from_text(id, 256), side)
+				_modes(about, mode)
+			} else {
+				push(others, id)
+				push(rest, side)
+				let place = len(rest)
+				push(rest, 0)
+				_modes(about, (w, h, fps) => _keep(rest, w, h, fps))
+				rest[place] = len(rest)-place-1
+			}
+			_camera("ACameraMetadata_free", about, 0, 0, 0, 0)
+		}
+		var at = 0
+		for id in others {
+			found(native.from_text(id, 256), rest[at])
+			let most = at+2+rest[at+1]
+			at += 2
+			while at<most {
+				mode(rest[at], rest[at+1], rest[at+2])
+				at += 3
+			}
+		}
+		_camera("ACameraManager_deleteCameraIdList", ids[0], 0, 0, 0, 0)
+	}
+	_camera("ACameraManager_delete", manager, 0, 0, 0, 0)
+}
+
+// Starts the camera `id`. The host hears of its modes and `choose` gives the width (0) and height (1) of one, 0 for none. The three tables are
+// those of AImageReader, ACameraDevice and ACameraCaptureSession and stay until `stop`. "" or why it did not work.
+fn start(row: [long], id: str, fps: int, mode: fn(int, int, int), choose: fn(int) -> int, pictures, device, session: ptr) -> str {
+	let manager = _manager()
+	row[MANAGER] = manager
+	let name = native.text(id)
+	let about = manager==0 ? 0 : _about(manager, native.at_bytes(name))
+	if about==0 { return $"camera {id} not found" }
+	_modes(about, mode)
+	_camera("ACameraMetadata_free", about, 0, 0, 0, 0)
+	let width = choose(0)
+	let height = choose(1)
+	if width==0 { return "camera has no YUV output" }
+	row[WIDTH] = width
+	row[HEIGHT] = height
+	if !_ok(_media("AImageReader_new", width, height, YUV, PICTURES, _cell(row, READER))) { return "AImageReader_new failed" }
+	_media("AImageReader_setImageListener", row[READER], native.at(pictures), 0, 0, 0)
+	let opened = native.small(_camera("ACameraManager_openCamera", manager, native.at_bytes(name), native.at(device), _cell(row, DEVICE), 0))
+	if opened==NOT_ALLOWED { return "camera permission not granted (engine/platform/CameraPermission.h)" }
+	if opened!=0 { return $"ACameraManager_openCamera failed ({opened})" }
+	let window: [long] = [0]
+	if !_ok(_media("AImageReader_getWindow", row[READER], native.at_longs(window), 0, 0, 0)) { return "AImageReader_getWindow failed" }
+	_camera("ACaptureSessionOutputContainer_create", _cell(row, CONTAINER), 0, 0, 0, 0)
+	_camera("ACaptureSessionOutput_create", window[0], _cell(row, OUTPUT), 0, 0, 0)
+	_camera("ACaptureSessionOutputContainer_add", row[CONTAINER], row[OUTPUT], 0, 0, 0)
+	_camera("ACameraOutputTarget_create", window[0], _cell(row, TARGET), 0, 0, 0)
+	if !_ok(_camera("ACameraDevice_createCaptureRequest", row[DEVICE], FOR_RECORDING, _cell(row, REQUEST), 0, 0)) { return "createCaptureRequest failed" }
+	_camera("ACaptureRequest_addTarget", row[REQUEST], row[TARGET], 0, 0, 0)
+	if fps>0 {
+		let range: [int] = [min(fps, 15), fps]
+		_camera("ACaptureRequest_setEntry_i32", row[REQUEST], FPS_RANGE, 2, native.at_ints(range), 0)
+	}
+	if !_ok(_camera("ACameraDevice_createCaptureSession", row[DEVICE], row[CONTAINER], native.at(session), _cell(row, SESSION), 0)) {
+		return "createCaptureSession failed"
+	}
+	return _ok(_camera("ACameraCaptureSession_setRepeatingRequest", row[SESSION], 0, 1, _cell(row, REQUEST), 0)) ? "" : "setRepeatingRequest failed"
+}
+
+// The reader goes after the device: no picture comes from here on.
+fn stop(row: [long]) {
+	if row[SESSION]!=0 { _camera("ACameraCaptureSession_stopRepeating", row[SESSION], 0, 0, 0, 0) }
+	let places = [SESSION, REQUEST, TARGET, CONTAINER, OUTPUT, DEVICE]
+	let ends = ["ACameraCaptureSession_close", "ACaptureRequest_free", "ACameraOutputTarget_free", "ACaptureSessionOutputContainer_free",
+		"ACaptureSessionOutput_free", "ACameraDevice_close"]
+	for i in 0..len(places) { if row[places[i]]!=0 { _camera(ends[i], row[places[i]], 0, 0, 0, 0) } }
+	if row[READER]!=0 { _media("AImageReader_delete", row[READER], 0, 0, 0, 0) }
+	if row[MANAGER]!=0 { _camera("ACameraManager_delete", row[MANAGER], 0, 0, 0, 0) }
+	for i in 0..len(row) { row[i] = 0 }
+}
+
+// The newest picture of a reader: its three planes, the bytes from line to line of each, those from one color to the next, width, height and time in
+// microseconds. Broken pictures are left out.
+fn picture(reader: ptr, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) {
+	let image: [long] = [0]
+	if !_ok(_media("AImageReader_acquireLatestImage", native.at(reader), native.at_longs(image), 0, 0, 0))||image[0]==0 { return }
+	_give(image[0], take)
+	_media("AImage_delete", image[0], 0, 0, 0, 0)
+}
+
+fn _give(image: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) {
+	let size: [int] = [0, 0]
+	let time: [long] = [0]
+	_media("AImage_getWidth", image, native.at_ints(size), 0, 0, 0)
+	_media("AImage_getHeight", image, native.at_ints(size)+4, 0, 0, 0)
+	_media("AImage_getTimestamp", image, native.at_longs(time), 0, 0, 0)
+	let planes: [long] = [0, 0, 0]
+	let bytes: [int] = [0, 0, 0]
+	let lines: [int] = [0, 0, 0]
+	let step: [int] = [0]
+	for i in 0..3 { if !_ok(_media("AImage_getPlaneData", image, i, _cell(planes, i), native.at_ints(bytes)+4*i, 0)) { return } }
+	for i in 0..3 { _media("AImage_getPlaneRowStride", image, i, native.at_ints(lines)+4*i, 0, 0) }
+	_media("AImage_getPlanePixelStride", image, 1, native.at_ints(step), 0, 0)
+	let w = size[0]
+	let h = size[1]
+	if w<=0||h<=0||lines[0]<w||step[0]<1||long(lines[0])*(h-1)+w>bytes[0] { return }
+	let last = long(step[0])*((w+1)/2-1)
+	for i in 1..3 { if lines[i]<0||long(lines[i])*((h+1)/2-1)+last>=bytes[i] { return } }
+	take(native.pointer(planes[0]), native.pointer(planes[1]), native.pointer(planes[2]), lines[0], lines[1], lines[2], step[0], w, h, time[0]/1000)
+}

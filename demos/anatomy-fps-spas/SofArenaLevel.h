@@ -89,70 +89,33 @@ public:
         l.shadowContactHardening = false;
         l.shadowSoftness = 0.055f;
 
-        PhysicalSkySettings sky;
-        sky.enabled = true;
-        sky.clouds = true;
-        sky.godRays = true;
-
-        float lampIntensity = 0.35f;
-        float3 lampColor{1.0f, 0.90f, 0.74f};
-
-        if (atmosphere == YardAtmosphere::Daylight) {
-            l.sunDir = normalize({-0.42f, 0.56f, 0.71f});
-            l.sunColor = {1.0f, 0.96f, 0.89f};
-            l.sunIntensity = 1.28f;
-            l.skyColor = {0.42f, 0.54f, 0.72f};
-            l.groundColor = {0.26f, 0.25f, 0.23f};
-            l.fogColor = {0.58f, 0.68f, 0.80f};
-            l.fogDensity = 0.0038f;
-            sky.coverage = 0.48f;
-            sky.cloudBase = 1100.0f;
-            sky.cloudThickness = 1400.0f;
-            sky.cloudScale = 2200.0f;
-            sky.rayleigh = 1.2f;
-            sky.mie = 1.1f;
-            sky.sunRadiance = 24.0f;
-            sky.haze = 0.000018f;
-            lampIntensity = 0.40f;
-        } else if (atmosphere == YardAtmosphere::GoldenDusk) {
-            l.sunDir = normalize({-0.55f, 0.16f, 0.82f});
-            l.sunColor = {1.0f, 0.62f, 0.30f};
-            l.sunIntensity = 1.22f;
-            l.skyColor = {0.32f, 0.25f, 0.34f};
-            l.groundColor = {0.18f, 0.14f, 0.12f};
-            l.fogColor = {0.54f, 0.35f, 0.24f};
-            l.fogDensity = 0.0060f;
-            sky.coverage = 0.54f;
-            sky.cloudBase = 1050.0f;
-            sky.cloudThickness = 1500.0f;
-            sky.cloudScale = 2200.0f;
-            sky.rayleigh = 1.35f;
-            sky.mie = 1.6f;
-            sky.sunRadiance = 22.0f;
-            sky.haze = 0.000042f;
-            lampIntensity = 1.75f;
-            lampColor = {1.0f, 0.80f, 0.50f};
-        } else {
-            l.sunDir = normalize({0.35f, -0.32f, 0.88f});
-            l.sunColor = {0.42f, 0.56f, 0.82f};
-            l.sunIntensity = 0.22f;
-            l.skyColor = {0.11f, 0.15f, 0.24f};
-            l.groundColor = {0.06f, 0.07f, 0.09f};
-            l.fogColor = {0.07f, 0.09f, 0.14f};
-            l.fogDensity = 0.0090f;
-            sky.coverage = 0.30f;
-            sky.stars = true;
-            sky.moon = true;
-            sky.moonPhase = 0.46f;
-            sky.moonSize = 3.2f;
-            sky.moonBrightness = 2.4f;
-            sky.starBrightness = 1.8f;
-            sky.nightGlow = 1.4f;
-            lampIntensity = 3.2f;
-            lampColor = {1.0f, 0.86f, 0.62f};
-        }
+        const AnatomyAir air = nemi_anatomy_air(static_cast<int>(atmosphere));
+        l.sunDir = normalize({air.to_x, air.to_y, air.to_z});
+        l.sunColor = {air.sun_r, air.sun_g, air.sun_b};
+        l.sunIntensity = air.sun;
+        l.skyColor = {air.sky_r, air.sky_g, air.sky_b};
+        l.groundColor = {air.ground_r, air.ground_g, air.ground_b};
+        l.fogColor = {air.fog_r, air.fog_g, air.fog_b};
+        l.fogDensity = air.fog;
 
         if (prisma) {
+            PhysicalSkySettings sky;
+            sky.enabled = true;
+            sky.clouds = true;
+            sky.godRays = true;
+            sky.coverage = air.cover;
+            sky.cloudBase = air.base;
+            sky.cloudThickness = air.thick;
+            sky.cloudScale = air.scale;
+            sky.rayleigh = air.blue;
+            sky.mie = air.dust;
+            sky.sunRadiance = air.shine;
+            sky.haze = air.haze;
+            sky.moonPhase = air.phase;
+            sky.moonSize = air.wide;
+            sky.moonBrightness = air.moon;
+            sky.starBrightness = air.stars;
+            sky.nightGlow = air.glow;
             prisma->setPhysicalSky(sky);
             prisma->setPhysicalSkyTime(elapsedSec * 0.35 + 18.0);
         }
@@ -160,38 +123,18 @@ public:
         renderer.setShadowBounds({-22.0f, -0.5f, -18.0f}, {22.0f, 16.0f, 24.0f});
         renderer.lights.setQuality(LightQuality::High);
 
-        const float3 lampPositions[4] = {
-            {-11.2f, 5.7f, -4.8f},
-            { 11.2f, 5.7f, -4.8f},
-            {-11.2f, 5.7f,  8.8f},
-            { 11.2f, 5.7f,  8.8f}
-        };
-        for (int i = 0; i < 4; ++i) {
-            PointLight pl;
-            pl.pos = lampPositions[i];
-            pl.radius = 22.0f;
-            pl.color = lampColor;
-            pl.intensity = lampIntensity;
-            pl.key = static_cast<uint32_t>(0xA100 + i);
-            renderer.lights.add(pl);
-        }
-
-        PointLight targetFill;
-        targetFill.pos = {0.0f, 4.8f, 1.5f};
-        targetFill.radius = 16.0f;
-        targetFill.color = {0.96f, 0.94f, 0.90f};
-        targetFill.intensity = (atmosphere == YardAtmosphere::NightFloodlights) ? 2.4f : 0.75f;
-        targetFill.key = 0xA110u;
-        renderer.lights.add(targetFill);
-
-        if (muzzleLightStrength > 0.01f) {
-            PointLight flash;
-            flash.pos = muzzleLightPos;
-            flash.radius = 11.0f;
-            flash.color = {1.0f, 0.72f, 0.32f};
-            flash.intensity = 4.2f * muzzleLightStrength;
-            flash.key = 0xA120u;
-            renderer.lights.add(flash);
+        const fl_arr_f32 lamps = nemi_anatomy_lamps(
+            static_cast<int>(atmosphere), muzzleLightPos.x, muzzleLightPos.y, muzzleLightPos.z, muzzleLightStrength);
+        static constexpr uint32_t kKeys[] = {0xA100, 0xA101, 0xA102, 0xA103, 0xA110, 0xA120};
+        for (int64_t i = 0; i * 8 < lamps.len; ++i) {
+            const float* row = lamps.ptr + i * 8;
+            PointLight lamp;
+            lamp.pos = called::vec(row);
+            lamp.radius = row[3];
+            lamp.color = called::vec(row + 4);
+            lamp.intensity = row[7];
+            lamp.key = kKeys[i];
+            renderer.lights.add(lamp);
         }
     }
 

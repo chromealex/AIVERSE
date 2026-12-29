@@ -1,0 +1,400 @@
+// How open each corner of a mesh is to the light around it, kept in the colours of the corners, and the file it is kept in
+// (engine/render/MeshOcclusion.h, MeshOcclusionCache.h). Only what a mesh hides from itself. The opacity of a corner holds how open it is; for
+// cloth that is seen from both sides red holds the same for its back, which needs corners that are white.
+// GPU-TWIN: exempt, for loading only. SIMD: in ray_tree
+use encoding
+use lit_scene
+use model_draft
+use ray_tree
+use vectors
+
+const _BLOCK = 4096 // corners that are summed up together
+const _BLOCK_BYTES = 96
+const _HEAD = 28 // bytes: name, key, corners, materials
+const _NAME = 0x33415641 // AVA3; AVA2 has no backs, AVAO is the first one
+const _NAME2 = 0x32415641
+const _NAME1 = 0x4f415641
+const _OTHER = "mesh occlusion cache does not match geometry/settings"
+const _TEAM_IN_ALPHA = 4 // TeamMode::VertexAlpha
+
+value struct OpenMatter {
+	alpha, team, shading: int // the enums of engine/render/Model.h, 0 is opaque, no team and the usual look
+	through, two_sided: bool
+	kept, kept_back, colored: bool // the results: opacity holds how open it is, red the same for backs, corners have colours
+}
+
+value struct OpenMesh {
+	parts: int // the next so many
+	bends: bool
+}
+
+value struct OpenPart {
+	first, count, material, morphs, joints: int
+}
+
+struct OpenModel {
+	corners: [model_draft.DraftVertex]
+	indices: [int]
+	meshes: [OpenMesh]
+	parts: [OpenPart]
+	matters: [OpenMatter]
+}
+
+fn _plain(m: OpenMatter) -> bool = m.alpha==0&&!m.through&&m.shading==0
+
+fn _rigid(mesh: OpenMesh, p: OpenPart) -> bool = !mesh.bends&&p.joints==0&&p.morphs==0
+
+fn _inside(m: OpenModel) -> bool {
+	var at = 0
+	for mesh in m.meshes { at += mesh.parts }
+	if at!=len(m.parts) { return false }
+	for p in m.parts {
+		if p.material<0||p.material>=len(m.matters)||p.first<0||p.count<0||long(p.first)+long(p.count)>len(m.indices) { return false }
+		for i in p.first..p.first+p.count {
+			if m.indices[i]<0||m.indices[i]>=len(m.corners) { return false }
+		}
+	}
+	return true
+}
+
+// The mesh of each part.
+fn _meshes(m: OpenModel) -> [int] {
+	let out = array(len(m.parts), 0)
+	var n = 0
+	for i in 0..len(m.meshes) {
+		for _ in 0..m.meshes[i].parts {
+			out[n] = i
+			n += 1
+		}
+	}
+	return out
+}
+
+// Which materials seen from both sides can keep their backs: their corners are white and belong to no other kind of part.
+fn _backs(m: OpenModel, mesh_of: [int]) -> [bool] {
+	let good = array(len(m.matters), false)
+	for i in 0..len(m.matters) {
+		let a = m.matters[i]
+		good[i] = a.two_sided&&a.team==0&&_plain(a)
+	}
+	let other = array(len(m.corners), false)
+	for k in 0..len(m.parts) {
+		let p = m.parts[k]
+		if good[p.material]&&_rigid(m.meshes[mesh_of[k]], p) { continue }
+		for i in p.first..p.first+p.count { other[m.indices[i]] = true }
+	}
+	for k in 0..len(m.parts) {
+		let p = m.parts[k]
+		if !good[p.material] { continue }
+		if !_rigid(m.meshes[mesh_of[k]], p) {
+			good[p.material] = false
+			continue
+		}
+		for i in p.first..p.first+p.count {
+			let v = m.indices[i]
+			if (m.corners[v].colour&0xffffff)!=0xffffff||other[v] {
+				good[p.material] = false
+				break
+			}
+		}
+	}
+	return good
+}
+
+fn _blank() -> lit_scene.LitTri = lit_scene.LitTri { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0), surface: 0 }
+
+fn _byte(x: f32) -> int = int(floor(f64(x*f32(255.0))+0.5))
+
+// Writes how open the corners are into their colours and what the materials keep there into them: the number of corners. Changes nothing if it
+// fails.
+fn bake(m: OpenModel, radius: f32, rays: int) -> int! {
+	if !lit_scene.good_open(radius, rays) { fail("invalid mesh occlusion settings") }
+	for v in m.corners {
+		if (v.colour>>24&255)!=255 { fail("mesh occlusion requires unused vertex alpha") }
+	}
+	for a in m.matters {
+		if a.team==_TEAM_IN_ALPHA||a.kept { fail("mesh occlusion conflicts with existing vertex alpha use") }
+	}
+	if !_inside(m) { fail("mesh occlusion: a part is outside of the model") }
+	let mesh_of = _meshes(m)
+	let backs = _backs(m, mesh_of)
+	let reserved = array(len(m.corners), false)
+	let two = array(len(m.corners), false)
+	let used = array(len(m.matters), false)
+	let takes = array(len(m.parts), false)
+	for k in 0..len(m.parts) {
+		let p = m.parts[k]
+		let a = m.matters[p.material]
+		takes[k] = _rigid(m.meshes[mesh_of[k]], p)&&_plain(a)&&(!a.two_sided||backs[p.material])
+		if takes[k] { used[p.material] = true }
+		for i in p.first..p.first+p.count {
+			if !takes[k] { reserved[m.indices[i]] = true } else if a.two_sided { two[m.indices[i]] = true }
+		}
+	}
+	let owner = array(len(m.corners), -1)
+	let front = array(len(m.corners), f32(1.0))
+	let behind = array(len(m.corners), f32(1.0))
+	var count = 0
+	var k = 0
+	while k<len(m.parts) {
+		let mesh = mesh_of[k]
+		let tris: [lit_scene.LitTri] = []
+		let mine: [int] = []
+		while k<len(m.parts)&&mesh_of[k]==mesh {
+			let p = m.parts[k]
+			if takes[k] {
+				for t in 0..p.count/3 {
+					let first = p.first+3*t
+					for i in first..first+3 {
+						let v = m.indices[i]
+						if reserved[v] { fail("mesh occlusion vertex is also used by an unsupported primitive") }
+						if owner[v]>=0&&owner[v]!=mesh { fail("mesh occlusion requires unshared mesh vertex ranges") }
+						if owner[v]<0 {
+							owner[v] = mesh
+							push(mine, v)
+						}
+					}
+					push(tris, lit_scene.LitTri { a: _place(m, first), b: _place(m, first+1), c: _place(m, first+2), surface: 0 })
+				}
+			}
+			k += 1
+		}
+		if len(mine)==0 { continue }
+		_open(m, tris, mine, two, radius, rays, front, behind)
+		count += len(mine)
+	}
+	for i in 0..len(m.corners) {
+		if owner[i]<0 { continue }
+		var c = m.corners[i].colour&0xffffff|_byte(front[i])<<24
+		if two[i] { c = c&~255|_byte(behind[i]) }
+		m.corners[i].colour = c
+	}
+	for i in 0..len(m.matters) {
+		let a = m.matters[i]
+		if !_plain(a)||a.two_sided&&(!backs[i]||!used[i]) { continue }
+		m.matters[i].kept = true
+		if a.two_sided {
+			m.matters[i].kept_back = true
+			m.matters[i].colored = false
+		}
+	}
+	return count
+}
+
+fn _place(m: OpenModel, i: int) -> vec3 {
+	let v = m.indices[i]
+	return vec3(m.corners[v].x, m.corners[v].y, m.corners[v].z)
+}
+
+fn _open(m: OpenModel, tris: [lit_scene.LitTri], mine: [int], two: [bool], radius: f32, rays: int, front, behind: [f32]) {
+	let room = array(len(tris), ray_tree.RayTri { v0: vectors.up(0.0), e1: vectors.up(0.0), e2: vectors.up(0.0), id: 0 })
+	let nodes = lit_scene.build(tris, room)
+	let s = lit_scene.scene(nodes, room, tris, [])
+	let asked: [lit_scene.LitCorner] = []
+	for v in mine {
+		let c = m.corners[v]
+		push(asked, lit_scene.LitCorner { place: vec3(c.x, c.y, c.z), normal: vec3(c.nx, c.ny, c.nz) })
+	}
+	for v in mine {
+		if !two[v] { continue }
+		let c = m.corners[v]
+		push(asked, lit_scene.LitCorner { place: vec3(c.x, c.y, c.z), normal: vec3(-c.nx, -c.ny, -c.nz) })
+	}
+	let out = array(len(asked), f32(1.0))
+	lit_scene.openness(s, asked, radius, rays, out)
+	var n = 0
+	for v in mine {
+		front[v] = out[n]
+		n += 1
+	}
+	for v in mine {
+		if !two[v] { continue }
+		behind[v] = out[n]
+		n += 1
+	}
+}
+
+fn _mixed(h: u64, x: int) -> u64 {
+	var y = h
+	for i in 0..4 { y = (y^u64(x>>(8*i)&255))*1099511628211 }
+	return y
+}
+
+fn _mixed_long(h: u64, x: int) -> u64 {
+	var y = _mixed(h, x)
+	for _ in 0..4 { y = y*1099511628211 }
+	return y
+}
+
+fn _one(b: bool) -> int = b ? 1 : 0
+
+fn _start() -> u64 = 14695981039346656037
+
+// A number for all that decides how open the corners are but their places: compilers round those differently, so a file has sums of them.
+fn key(m: OpenModel, radius: f32, rays: int) -> u64 {
+	var h = _mixed(_mixed(_mixed(_start(), 2), unchecked(int(encoding.f32_bits(f64(radius))))), rays)
+	h = _mixed_long(_mixed_long(_mixed_long(_mixed_long(h, len(m.corners)), len(m.indices)), len(m.meshes)), len(m.matters))
+	for v in m.corners { h = _mixed(h, v.colour&0xffffff) }
+	for i in m.indices { h = _mixed(h, i) }
+	var n = 0
+	for mesh in m.meshes {
+		h = _mixed_long(_mixed(h, _one(mesh.bends)), mesh.parts)
+		for p in m.parts[n..n+mesh.parts] { h = _mixed_long(_mixed(_mixed(_mixed(_mixed(h, p.first), p.count), p.material), p.morphs), p.joints) }
+		n += mesh.parts
+	}
+	for a in m.matters {
+		h = _mixed(_mixed(_mixed(h, a.alpha), a.team), a.shading)
+		h = _mixed(_mixed(_mixed(h, _one(a.through)), _one(a.two_sided)), _one(a.kept))
+	}
+	return h
+}
+
+value struct _Sums {
+	x, y, z, nx, ny, nz, all: f64
+}
+
+fn _size(x: f32) -> f64 = f64(abs(x))
+
+fn _sums(corners: [model_draft.DraftVertex], first: int) -> _Sums {
+	var s = _Sums { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, all: 0.0 }
+	for i in first..min(len(corners), first+_BLOCK) {
+		let v = corners[i]
+		s = _Sums { x: s.x+f64(v.x), y: s.y+f64(v.y), z: s.z+f64(v.z), nx: s.nx+f64(v.nx), ny: s.ny+f64(v.ny), nz: s.nz+f64(v.nz),
+			all: s.all+_size(v.x)+_size(v.y)+_size(v.z)+_size(v.nx)+_size(v.ny)+_size(v.nz) }
+	}
+	return s
+}
+
+fn _sum(s: _Sums, i: int) -> f64 = i==0 ? s.x : i==1 ? s.y : i==2 ? s.z : i==3 ? s.nx : i==4 ? s.ny : s.nz
+
+fn _number(v: model_draft.DraftVertex, i: int) -> f32 = i==0 ? v.x : i==1 ? v.y : i==2 ? v.z : i==3 ? v.nx : i==4 ? v.ny : v.nz
+
+fn _put(out: [u8], at: int, x: u64) {
+	for i in 0..8 { out[at+i] = int(x>>(8*i)&255) }
+}
+
+fn _get(bytes: [u8], at: int) -> u64 {
+	var x: u64 = 0
+	for i in 0..8 { x = x|u64(bytes[at+i])<<(8*i) }
+	return x
+}
+
+fn _name(bytes: [u8]) -> int = len(bytes)<4 ? 0 : int(bytes[0])|int(bytes[1])<<8|int(bytes[2])<<16|int(bytes[3])<<24
+
+fn _all(bytes: [u8], size: int) -> u64 {
+	var h = _start()
+	for i in 0..size { h = (h^u64(bytes[i]))*1099511628211 }
+	return h
+}
+
+fn _blocks(corners: int) -> int = (corners+_BLOCK-1)/_BLOCK
+
+fn file(m: OpenModel, key: u64) -> [u8] {
+	let n = len(m.corners)
+	let rest = _HEAD+_blocks(n)*_BLOCK_BYTES
+	let out: [u8] = array(rest+2*n+len(m.matters)+8, 0)
+	for i in 0..4 { out[i] = _NAME>>(8*i)&255 }
+	_put(out, 4, key)
+	_put(out, 12, u64(n))
+	_put(out, 20, u64(len(m.matters)))
+	for b in 0.._blocks(n) {
+		let s = _sums(m.corners, b*_BLOCK)
+		let at = _HEAD+b*_BLOCK_BYTES
+		for i in 0..6 {
+			_put(out, at+8*i, encoding.f64_bits(_sum(s, i)))
+			_put(out, at+48+8*i, encoding.f32_bits(f64(_number(m.corners[b*_BLOCK], i))))
+		}
+	}
+	for i in 0..n {
+		out[rest+i] = m.corners[i].colour>>24&255
+		out[rest+n+i] = m.corners[i].colour&255
+	}
+	for i in 0..len(m.matters) { out[rest+2*n+i] = _one(m.matters[i].kept)|_one(m.matters[i].kept_back)<<1 }
+	_put(out, len(out)-8, _all(out, len(out)-8))
+	return out
+}
+
+fn _near(kept, now, room: f64) -> bool = abs(kept-now)<=room
+
+// The sums differ in their last digits where another compiler made them; another model differs more.
+fn _same_places(m: OpenModel, bytes: [u8]) -> bool {
+	for b in 0.._blocks(len(m.corners)) {
+		let s = _sums(m.corners, b*_BLOCK)
+		let at = _HEAD+b*_BLOCK_BYTES
+		for i in 0..6 {
+			if !_near(encoding.f64_from_bits(_get(bytes, at+8*i)), _sum(s, i), 1e-5*s.all+1e-6) { return false }
+			let one = encoding.f32_from_bits(_get(bytes, at+48+8*i)&0xffffffff)
+			if !_near(one, f64(_number(m.corners[b*_BLOCK], i)), 1e-4*(1.0+abs(one))) { return false }
+		}
+	}
+	return true
+}
+
+// Takes what a file has for this model; changes nothing if it fails.
+fn read(m: OpenModel, bytes: [u8], key: u64) -> bool! {
+	let name = _name(bytes)
+	if name==_NAME1 { fail("mesh occlusion cache uses the non-portable v1 format; rebake it") }
+	let backs = name==_NAME
+	let n = len(m.corners)
+	let rest = _HEAD+_blocks(n)*_BLOCK_BYTES
+	let flags = rest+(backs ? 2*n : n)
+	if !backs&&name!=_NAME2||len(bytes)!=flags+len(m.matters)+8 { fail(_OTHER) }
+	if _get(bytes, 4)!=key||_get(bytes, 12)!=u64(n)||_get(bytes, 20)!=u64(len(m.matters)) { fail(_OTHER) }
+	if _get(bytes, len(bytes)-8)!=_all(bytes, len(bytes)-8) { fail("mesh occlusion cache checksum mismatch") }
+	if !_same_places(m, bytes) { fail(_OTHER) }
+	for i in 0..len(m.matters) {
+		let flag = int(bytes[flags+i])
+		if flag>3||flag==2||flag==3&&!m.matters[i].two_sided { fail("invalid mesh occlusion material flag") }
+	}
+	for i in 0..n {
+		var c = m.corners[i].colour&0xffffff|int(bytes[rest+i])<<24
+		if backs { c = c&~255|int(bytes[rest+n+i]) }
+		m.corners[i].colour = c
+	}
+	for i in 0..len(m.matters) {
+		let flag = int(bytes[flags+i])
+		m.matters[i].kept = (flag&1)!=0
+		m.matters[i].kept_back = (flag&2)!=0
+		if (flag&2)!=0 { m.matters[i].colored = false }
+	}
+	return true
+}
+
+fn _model() -> OpenModel {
+	let up = vec3(0.0, 1.0, 0.0)
+	let corners = [model_draft.vertex(vec3(0.0), up), model_draft.vertex(vec3(1.0, 0.0, 0.0), up), model_draft.vertex(vec3(0.0, 0.0, 1.0), up),
+		model_draft.vertex(vec3(-20.0, 0.1, -20.0), up), model_draft.vertex(vec3(20.0, 0.1, 20.0), up), model_draft.vertex(vec3(20.0, 0.1, -20.0), up)]
+	return OpenModel { corners: corners, indices: [0, 1, 2, 3, 4, 5], meshes: [OpenMesh { parts: 1, bends: false }],
+		parts: [OpenPart { first: 0, count: 6, material: 0, morphs: 0, joints: 0 }],
+		matters: [OpenMatter { alpha: 0, team: 0, shading: 0, through: false, two_sided: true, kept: false, kept_back: false, colored: true }] }
+}
+
+fn _baked(m: OpenModel) -> int {
+	return match bake(m, 1.0, 64) {
+		ok(n) => n
+		err(_) => -1
+	}
+}
+
+fn _done(r: bool!) -> bool {
+	return match r {
+		ok(b) => b
+		err(_) => false
+	}
+}
+
+test "cloth under a lid is dark in front and light behind, and its file is read again" {
+	let m = _model()
+	let k = key(m, 1.0, 64)
+	assert _baked(m)==6
+	assert (m.corners[1].colour>>24&255)<64
+	assert (m.corners[1].colour&255)==255
+	let bytes = file(m, k)
+	let again = _model()
+	assert _done(read(again, bytes, k))
+	assert again.corners[1].colour==m.corners[1].colour
+	assert again.matters[0].kept_back&&!again.matters[0].colored
+	assert !_done(read(_model(), bytes, k+1))
+	bytes[28] = 255-int(bytes[28])
+	assert !_done(read(_model(), bytes, k))
+}

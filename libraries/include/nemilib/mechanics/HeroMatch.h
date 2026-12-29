@@ -11,21 +11,26 @@
 //   kill streak bounty, respawn timer from level.
 // Integer math, ascending ids, strictly increasing ticks; record kinds 218 (DraftState) and 219 (HeroMatchState).
 #include "engine/mechanics/PolicyCommon.h"
+#include "engine/mechanics/fledge/Society.h"
 namespace nemi::lib::mechanics {
 // ---- Draft.
 struct DraftTurn {int32_t team=0;bool ban=false;};
 struct DraftRules {std::vector<DraftTurn> turns;uint32_t turnTicks=900;std::set<int64_t> pool;};
 struct DraftState {std::size_t turn=0;uint32_t turnStart=0;std::map<int32_t,std::vector<int64_t>> picks;std::vector<int64_t> bans;uint32_t lastTick=0;bool done=false,initialized=false;};
 struct DraftAction {int32_t team=0;int64_t hero=0;};
-inline bool valid(const DraftRules& r){if(r.turns.empty()||r.turnTicks==0||r.pool.empty()||*r.pool.begin()<=0)return false;for(auto& t:r.turns)if(t.team<=0)return false;return true;}
-inline bool draftTaken(const DraftState& s,int64_t hero){if(std::find(s.bans.begin(),s.bans.end(),hero)!=s.bans.end())return true;for(auto& [t,p]:s.picks)if(std::find(p.begin(),p.end(),hero)!=p.end())return true;return false;}
+namespace detail_draft {inline void turns(fledge::LifeRow& row,const DraftRules& r){auto* w=fledge::rowEnd(row,2*r.turns.size());for(const auto& t:r.turns)fledge::rowWrite(w,t.team,t.ban);}}
+inline bool valid(const DraftRules& r){fledge::LifeRoom room;auto &turns=room.row(),&pool=room.row();detail_draft::turns(turns,r);pool.assign(r.pool.begin(),r.pool.end());return fledge::soundDraft(turns,r.turnTicks,pool);}
+// The rules of the draft and of the match are in engine/fledge/hero_match.fdg.
 inline std::optional<std::vector<DraftAction>> stepDraft(const DraftRules& r,DraftState& state,uint32_t tick,std::span<const DraftAction> actions){
-    if(!valid(r)||!policyTickOk(state.initialized,state.lastTick,tick))return std::nullopt;auto s=state;if(!s.initialized)s.turnStart=tick;s.initialized=true;s.lastTick=tick;
-    std::vector<DraftAction> applied;
-    auto take=[&](int64_t hero){auto& t=r.turns[s.turn];if(t.ban)s.bans.push_back(hero);else s.picks[t.team].push_back(hero);applied.push_back({t.team,hero});++s.turn;s.turnStart=tick;if(s.turn>=r.turns.size())s.done=true;};
-    for(auto& a:actions){if(s.done)break;auto& t=r.turns[s.turn];if(a.team!=t.team||!r.pool.contains(a.hero)||draftTaken(s,a.hero))continue;take(a.hero);}
-    while(!s.done&&tick-s.turnStart>=r.turnTicks){std::optional<int64_t> h;for(auto x:r.pool)if(!draftTaken(s,x)){h=x;break;}if(!h){s.done=true;break;}take(*h);}
-    state=std::move(s);return applied;
+    if(!policyTickOk(state.initialized,state.lastTick,tick))return std::nullopt;
+    fledge::LifeRoom room;auto &turns=room.row(),&pool=room.row(),&gone=room.row(),&choices=room.row(),&taken=room.row();detail_draft::turns(turns,r);pool.assign(r.pool.begin(),r.pool.end());
+    gone.assign(state.bans.begin(),state.bans.end());for(const auto& [team,list]:state.picks){(void)team;gone.insert(gone.end(),list.begin(),list.end());}
+    {auto* w=fledge::rowEnd(choices,2*actions.size());for(const auto& a:actions)fledge::rowWrite(w,a.team,a.hero);}
+    std::array<int64_t,3> now{int64_t(state.turn),state.initialized?state.turnStart:tick,state.done};
+    if(!fledge::stepDraftRows(turns,r.turnTicks,pool,now,gone,tick,choices,taken))return std::nullopt;
+    std::vector<DraftAction> applied;applied.reserve(taken.size()/3);
+    for(std::size_t i=0;i<taken.size();i+=3){const auto team=int32_t(taken[i]);applied.push_back({team,taken[i+1]});if(taken[i+2])state.bans.push_back(taken[i+1]);else state.picks[team].push_back(taken[i+1]);}
+    state.turn=std::size_t(now[0]);state.turnStart=uint32_t(now[1]);state.done=now[2]!=0;state.lastTick=tick;state.initialized=true;return applied;
 }
 inline void io(Archive& a,DraftState& s){uint64_t t=s.turn;a(t,s.turnStart,s.picks,s.bans,s.lastTick,s.done,s.initialized);s.turn=std::size_t(t);}
 inline uint16_t stateKind(const DraftState&){return 218;}
@@ -43,47 +48,37 @@ enum class HeroCommandKind:uint8_t {Buy,Sell,Recall,CancelRecall,Damage,UnitKill
 struct HeroCommand {HeroCommandKind kind{};int64_t hero=0,target=0,item=0;int32_t targetTeam=0;int64_t targetHealthMilli=1000;bool inShop=false,useCourier=false;};
 enum class HeroEventKind:uint8_t {Bought,Sold,BuyRefused,RecallStarted,RecallDone,RecallCancelled,Delivered,LastHit,Denied,Kill,Assist,Died,Respawned};
 struct HeroEvent {HeroEventKind kind{};int64_t hero=0,other=0,value=0;};
-inline bool valid(const HeroMatchConfig& c){if(c.slots<1||c.slots>32||c.sellPercent<0||c.sellPercent>100)return false;
-    for(auto& [id,i]:c.items){if(id!=i.id||id<=0||i.cost<0)return false;for(auto x:i.components)if(!c.items.contains(x)||x==id)return false;}return true;}
+namespace detail_heroes {
+inline fledge::HeroShop shop(fledge::LifeRoom& room,const HeroMatchConfig& c){
+    fledge::HeroShop out(room);out.laws={c.slots,c.sellPercent,c.lastHitGold,c.denyGold,c.lastHitXp,c.denyXp,c.killGold,c.assistGold,c.streakBounty,c.denyHealthMilli,c.assistWindow,c.recallTicks,c.courierTicks,c.respawnBase,c.respawnPerLevel};
+    auto* w=fledge::rowEnd(out.items,5*c.items.size());
+    for(const auto& [id,i]:c.items){const auto from=int64_t(out.parts.size());out.parts.insert(out.parts.end(),i.components.begin(),i.components.end());fledge::rowWrite(w,id,i.cost,from,int64_t(out.parts.size()),id!=i.id);}
+    return out;
+}
+}
+inline bool valid(const HeroMatchConfig& c){fledge::LifeRoom room;return fledge::soundHeroShop(detail_heroes::shop(room,c));}
 inline std::optional<std::vector<HeroEvent>> stepHeroMatch(const HeroMatchConfig& c,HeroMatchState& state,uint32_t tick,std::span<const HeroCommand> commands){
-    if(!valid(c)||!policyTickOk(state.initialized,state.lastTick,tick)||commands.size()>kPolicyMaxCommands)return std::nullopt;
-    for(auto& cmd:commands)if(!state.heroes.contains(cmd.hero))return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;std::vector<HeroEvent> ev;
-    auto give=[&](int64_t hero,int64_t gold,int64_t xp){auto& h=s.heroes.at(hero);h.gold+=gold;h.xp+=xp;while(h.xp>=int64_t(h.level)*200&&h.level<30){h.xp-=int64_t(h.level)*200;++h.level;}};
-    for(auto& cmd:commands){auto& h=s.heroes.at(cmd.hero);
-        switch(cmd.kind){
-        case HeroCommandKind::Buy:{auto it=c.items.find(cmd.item);if(it==c.items.end()||h.dead||(!cmd.inShop&&!cmd.useCourier)){ev.push_back({HeroEventKind::BuyRefused,cmd.hero,cmd.item,0});break;}
-            // pay with owned components first
-            auto owned=h.items;int64_t price=it->second.cost;std::vector<int64_t> used;
-            for(auto comp:it->second.components){auto f=std::find(owned.begin(),owned.end(),comp);if(f!=owned.end()){owned.erase(f);used.push_back(comp);}else price+=c.items.at(comp).cost;}
-            if(price>h.gold||(int32_t(owned.size())>=c.slots&&!cmd.useCourier)){ev.push_back({HeroEventKind::BuyRefused,cmd.hero,cmd.item,price});break;}
-            h.gold-=price;if(cmd.useCourier&&!cmd.inShop){h.items=owned;s.deliveries.push_back({cmd.hero,cmd.item,tick+c.courierTicks});}else{owned.push_back(cmd.item);h.items=owned;}
-            ev.push_back({HeroEventKind::Bought,cmd.hero,cmd.item,price});break;}
-        case HeroCommandKind::Sell:{auto f=std::find(h.items.begin(),h.items.end(),cmd.item);if(f==h.items.end()||!cmd.inShop)break;h.items.erase(f);
-            auto value=c.items.at(cmd.item).cost;for(auto comp:c.items.at(cmd.item).components)value+=c.items.at(comp).cost;auto back=value*c.sellPercent/100;h.gold+=back;ev.push_back({HeroEventKind::Sold,cmd.hero,cmd.item,back});break;}
-        case HeroCommandKind::Recall:if(!h.dead&&!h.recalling){h.recalling=true;h.recallStart=tick;ev.push_back({HeroEventKind::RecallStarted,cmd.hero,0,0});}break;
-        case HeroCommandKind::CancelRecall:case HeroCommandKind::Moved:if(h.recalling){h.recalling=false;ev.push_back({HeroEventKind::RecallCancelled,cmd.hero,0,0});}break;
-        case HeroCommandKind::Damage:{if(h.recalling){h.recalling=false;ev.push_back({HeroEventKind::RecallCancelled,cmd.hero,0,0});}   // hero dealt damage to target (hero or unit)
-            if(s.heroes.contains(cmd.target)){auto& v=s.heroes.at(cmd.target);if(v.recalling){v.recalling=false;ev.push_back({HeroEventKind::RecallCancelled,cmd.target,0,0});}}
-            s.damageLog[cmd.target].push_back({cmd.hero,tick});break;}
-        case HeroCommandKind::UnitKilled:{bool own=cmd.targetTeam==h.team;
-            if(own){if(cmd.targetHealthMilli<=c.denyHealthMilli){++h.denies;give(cmd.hero,c.denyGold,c.denyXp);ev.push_back({HeroEventKind::Denied,cmd.hero,cmd.target,c.denyGold});}}
-            else{++h.lastHits;give(cmd.hero,c.lastHitGold,c.lastHitXp);ev.push_back({HeroEventKind::LastHit,cmd.hero,cmd.target,c.lastHitGold});}
-            s.damageLog.erase(cmd.target);break;}
-        case HeroCommandKind::HeroKilled:{auto vit=s.heroes.find(cmd.target);if(vit==s.heroes.end()||vit->second.dead||vit->second.team==h.team)break;auto& v=vit->second;
-            auto bounty=c.killGold+c.streakBounty*v.streak;++h.kills;++h.streak;give(cmd.hero,bounty,int64_t(v.level)*100);ev.push_back({HeroEventKind::Kill,cmd.hero,cmd.target,bounty});
-            std::set<int64_t> helpers;for(auto& [att,t]:s.damageLog[cmd.target])if(att!=cmd.hero&&tick-t<=c.assistWindow&&s.heroes.contains(att)&&s.heroes.at(att).team==h.team)helpers.insert(att);
-            for(auto x:helpers){++s.heroes.at(x).assists;give(x,c.assistGold,int64_t(v.level)*50);ev.push_back({HeroEventKind::Assist,x,cmd.target,c.assistGold});}
-            v.dead=true;v.recalling=false;++v.deaths;v.streak=0;v.respawnAt=tick+c.respawnBase+c.respawnPerLevel*uint32_t(v.level);ev.push_back({HeroEventKind::Died,cmd.target,cmd.hero,v.respawnAt});
-            s.damageLog.erase(cmd.target);break;}
-        default:return std::nullopt;}
-    }
-    for(auto& [id,h]:s.heroes){if(h.recalling&&tick-h.recallStart>=c.recallTicks){h.recalling=false;ev.push_back({HeroEventKind::RecallDone,id,0,0});}
-        if(h.dead&&tick>=h.respawnAt){h.dead=false;ev.push_back({HeroEventKind::Respawned,id,0,0});}}
-    std::vector<Delivery> pending;for(auto& d:s.deliveries){if(tick>=d.arrives){auto& h=s.heroes.at(d.hero);if(int32_t(h.items.size())<c.slots){h.items.push_back(d.item);ev.push_back({HeroEventKind::Delivered,d.hero,d.item,0});}else pending.push_back(d);}else pending.push_back(d);}
-    s.deliveries=std::move(pending);
-    for(auto& [v,log]:s.damageLog)std::erase_if(log,[&](auto& e){return tick-e.second>c.assistWindow;});std::erase_if(s.damageLog,[](auto& e){return e.second.empty();});
-    state=std::move(s);return ev;
+    if(!policyTickOk(state.initialized,state.lastTick,tick)||commands.size()>kPolicyMaxCommands)return std::nullopt;
+    fledge::LifeRoom room;const auto shop=detail_heroes::shop(room,c);auto &heroes=room.row(),&things=room.row(),&blows=room.row(),&parcels=room.row(),&orders=room.row();
+    auto* w=fledge::rowEnd(heroes,17*state.heroes.size());
+    for(const auto& [id,h]:state.heroes){const auto from=int64_t(things.size());things.insert(things.end(),h.items.begin(),h.items.end());
+        fledge::rowWrite(w,id,h.team,h.level,h.gold,h.xp,h.kills,h.deaths,h.assists,h.lastHits,h.denies,h.streak,h.recallStart,h.respawnAt,h.recalling,h.dead,from,int64_t(things.size()));}
+    for(const auto& [whom,log]:state.damageLog){w=fledge::rowEnd(blows,3*log.size());for(const auto& [who,when]:log)fledge::rowWrite(w,whom,who,when);}
+    w=fledge::rowEnd(parcels,3*state.deliveries.size());for(const auto& d:state.deliveries)fledge::rowWrite(w,d.hero,d.item,d.arrives);
+    w=fledge::rowEnd(orders,7*commands.size());for(const auto& x:commands)fledge::rowWrite(w,int64_t(x.kind),x.hero,x.target,x.item,x.targetTeam,x.targetHealthMilli,int64_t(x.inShop)+2*int64_t(x.useCourier));
+    fledge::SocietyRow out;std::array<int32_t,4> sizes{};if(!fledge::stepHeroRows(shop,heroes,things,blows,parcels,tick,orders,out,sizes))return std::nullopt;
+    const auto has=out.part(std::size_t(sizes[0])),hits=out.part(std::size_t(sizes[1])),sent=out.part(std::size_t(sizes[2])),told=out.rest();
+    const int64_t* h=heroes.data();
+    for(auto& [id,x]:state.heroes){(void)id;x.level=int32_t(h[2]);x.gold=h[3];x.xp=h[4];x.kills=h[5];x.deaths=h[6];x.assists=h[7];x.lastHits=h[8];x.denies=h[9];x.streak=h[10];x.recallStart=uint32_t(h[11]);x.respawnAt=uint32_t(h[12]);x.recalling=h[13]!=0;x.dead=h[14]!=0;
+        x.items.assign(has.begin()+h[15],has.begin()+h[16]);h+=17;}
+    // Old blows stand by whom, new ones behind them.
+    for(auto& [whom,log]:state.damageLog){(void)whom;log.clear();}
+    auto last=state.damageLog.end();
+    for(std::size_t i=0;i<hits.size();i+=3)if(hits[i+1]){if(last==state.damageLog.end()||last->first!=hits[i])last=state.damageLog.try_emplace(hits[i]).first;last->second.push_back({hits[i+1],uint32_t(hits[i+2])});}
+    std::erase_if(state.damageLog,[](const auto& e){return e.second.empty();});
+    state.deliveries.clear();for(std::size_t i=0;i<sent.size();i+=3)if(sent[i])state.deliveries.push_back({sent[i],sent[i+1],uint32_t(sent[i+2])});
+    std::vector<HeroEvent> events;events.reserve(told.size()/4);for(std::size_t i=0;i<told.size();i+=4)events.push_back({HeroEventKind(told[i]),told[i+1],told[i+2],told[i+3]});
+    state.lastTick=tick;state.initialized=true;return events;
 }
 inline void io(Archive& a,HeroRecord& h){a(h.team,h.level,h.gold,h.xp,h.kills,h.deaths,h.assists,h.lastHits,h.denies,h.streak,h.items,h.recallStart,h.respawnAt,h.recalling,h.dead);}
 inline void io(Archive& a,Delivery& d){a(d.hero,d.item,d.arrives);}

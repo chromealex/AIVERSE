@@ -2,8 +2,15 @@
 #pragma once
 #include "Workspace.h"
 #include "MaterialOps.h"
+#include "AnimationDocument.h"
 #include "GraphDraftEdits.h"
 #include <nemilib/BehaviorData.h>
+#include <nemilib/modeling/Modeling.h>
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <map>
+#include <set>
 #include "GraphAssetDependencies.h"
 #include "GraphRuntimeProbe.h"
 #include "GraphDebugSession.h"
@@ -71,19 +78,17 @@ inline Json envelope(const Domain& d,const char* op,Json result) {
 }
 inline Json inspectDependencies(const Domain& d,const Json& source) {
     // Explicit schema references only. Not a resolved filesystem dependency closure.
-    Json edges=Json::array();
-    auto add=[&](const std::string& from,const std::string& to,const char* kind){
-        if(from.empty()||to.empty())return;
-        if(edges.size()>=8192)throw std::length_error("graph dependency report exceeds 8192 edges");
-        Json e=Json::object();e.set("from",Json::string(from));e.set("to",Json::string(to));e.set("kind",Json::string(kind));edges.push(e);
-    };
-    const auto id=std::string(d.id);
-    if(id=="spectrafx"){
-        for(const auto& e:source["links"].items())add(e.getStr("from"),e.getStr("to"),e.has("toPort")?"data":"execution");
-    }else if(id=="shader"||id=="texture"){
-        for(const auto& n:source["nodes"].items())for(const auto& input:n["inputs"].items())add(input.str(),n.getStr("id"),id=="texture"?"texture-input":"shader-input");
-        for(const auto& [key,value]:source["outputs"].members())add(value.str(),"output:"+key,id=="texture"?"texture-output":"shader-output");
-    }else if(id=="ai"){
+    Json edges;
+    if(std::string(d.id)!="ai"){
+        Json with=Json::object();with.set("family",Json::string(d.id));with.set("graph",source);
+        edges=fledge::editorStep("graph_links","links",with);
+    }else{
+        edges=Json::array();
+        auto add=[&](const std::string& from,const std::string& to,const char* kind){
+            if(from.empty()||to.empty())return;
+            if(edges.size()>=8192)throw std::length_error("graph dependency report exceeds 8192 edges");
+            Json e=Json::object();e.set("from",Json::string(from));e.set("to",Json::string(to));e.set("kind",Json::string(kind));edges.push(e);
+        };
         const auto authored=lib::readAiPlanning(source);
         for(const auto& def:authored.definitions){
             const auto prefix=std::to_string(def.id)+":";
@@ -105,20 +110,6 @@ inline Json inspectDependencies(const Domain& d,const Json& source) {
                 if(a.set&mask)add(action(a.id),fact,"sets");
                 if(a.clear&mask)add(action(a.id),fact,"clears");
             }
-        }
-    }else if(id=="motionweave"){
-        for(const auto& n:source["nodes"].items())for(auto key:{"a","b","input"})add(n.getStr(key),n.getStr("id"),"pose-input");
-        for(const auto& s:source["states"].items()){
-            add(s.getStr("output"),"state:"+s.getStr("id"),"state-pose");
-            for(const auto& t:s["transitions"].items())if(!t.getStr("to").empty())add("state:"+s.getStr("id"),"state:"+t.getStr("to"),"transition");
-        }
-        add(source.getStr("output"),"output","pose-output");
-    }else{
-        for(const auto& n:source["nodes"].items()){
-            add(n.getStr("parent"),n.getStr("id"),"transform-parent");
-            const auto& g=n["geometry"];
-            if(g.getStr("kind")=="boolean")for(auto key:{"a","b"})add(g.getStr(key),n.getStr("id"),"geometry-operand");
-            if(!n.getStr("material").empty())add("material:"+n.getStr("material"),n.getStr("id"),"material");
         }
     }
     Json r=Json::object();r.set("edges",edges);r.set("scope",Json::string("explicit authoring references only; not runtime dependencies or resolved asset paths"));return r;
@@ -294,20 +285,14 @@ inline void registerGraphOps(Workspace& ws) {
                 if(e.getStr("op")=="setProperty")graph_properties::set("modeling",graph_draft::entry(source,"nodes",e.getStr("node")),e);
                 else{Json one=Json::array();one.push(e);source=modeling::edit(source,one);}
             }
-        }else for(const auto& e:edits.items()){
-            if(id=="shader"||id=="texture"){
-                if(id=="texture"&&e.getStr("action")=="setProperty")throw std::invalid_argument("replace texture node properties as a complete node");
-                graph_draft::shader(source,e);
-            }
-            else if(id=="motionweave")graph_draft::motion(source,e);
-            else{
+        }else if(id!="spectrafx")source=graph_draft::edited(id,std::move(source),edits);
+        else for(const auto& e:edits.items()){
                 Json args=Json::object();args.set("graph",source);
                 for(auto key:{"action","type","from","to","toPort","node","property","value"})if(e.has(key))args.set(key,e[key]);
                 auto r=invoke(ws,d.edit,args);
                 if(failed(r))return envelope(d,d.edit,std::move(r));
                 if(!r["graph"].isObject())throw std::runtime_error("native edit omitted graph");
                 source=r["graph"];
-            }
         }
         // Complete draft diagnostics are distinct from successful command application.
         // Invalid drafts may be repaired; graph_save always revalidates.

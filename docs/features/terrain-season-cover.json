@@ -18,7 +18,7 @@
     "engine/physis/PhysisIntegration.h",
     "engine/physis/PhysisProjectConfig.h",
     "engine/view/game/GameTerrainDetailMesh.cpp",
-    "engine/view/game/GameTerrainLook.cpp",
+    "engine/view/fledge/TerrainLook.cpp",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/view/game/GameTerrainRender.h",
     "engine/render/shaders/terrain.fdg",

@@ -288,24 +288,16 @@ private:
                                 const render::float3& hitLocal, const render::float3& dirN,
                                 float impulseSpeed, uint8_t parentDepth,
                                 const render::mat4& bodyW, Random& rng) {
-        const float blowR = (kind_ == RangeTargetKind::GlassPaneProp) ? 0.85f : 0.72f;
         int dynAdded = 0;
         for (auto& sh : shards) {
-            const render::float3 c{sh.middle[0], sh.middle[1], sh.middle[2]};
-            const float d = render::length(c - hitLocal);
-            const bool keepStatic = sh.border && (d > blowR * 0.52f) &&
-                (kind_ == RangeTargetKind::ConcreteWallProp ? (sh.low[1] < -0.65f || d > blowR) : (d > blowR * 0.65f));
+            const fl_arr_f32 vel = nemi_anatomy_shard(
+                called::Dice(rng), kind_ == RangeTargetKind::GlassPaneProp, sh.middle[0], sh.middle[1], sh.middle[2], sh.low[1], sh.border,
+                hitLocal.x, hitLocal.y, hitLocal.z, dirN.x, dirN.y, dirN.z, impulseSpeed);
             PropPiece np = makePiece(std::move(sh), static_cast<uint8_t>(parentDepth + 1u));
-            if (keepStatic) {
+            if (vel.len == 0) {
                 sync_.addAnchoredPiece(std::move(np), bodyW);
             } else {
-                const float falloff = std::clamp(1.25f - d / (blowR * 1.6f), 0.35f, 1.35f);
-                const render::float3 vel = dirN * (impulseSpeed * falloff) + render::float3{
-                    (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.0018f,
-                    0.45f + static_cast<float>(rng.below(900)) * 0.0012f,
-                    (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.0018f
-                };
-                sync_.promotePieceToDynamic(std::move(np), bodyW, yawRad_, vel, rng);
+                sync_.promotePieceToDynamic(std::move(np), bodyW, yawRad_, called::vec(vel.ptr), rng);
                 ++dynAdded;
             }
         }

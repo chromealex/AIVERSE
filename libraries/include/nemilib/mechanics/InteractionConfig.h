@@ -17,23 +17,11 @@ struct InteractionConfig {
     // Ropes: fixed XPBD iteration count per tick and per-tick velocity damping (milli).
     uint32_t ropeIterations=8;int64_t ropeDampingMilli=10;
 };
-inline std::string interactionConfigError(const InteractionConfig& c){
-    auto in=[](Real v,Real lo,Real hi){return v>=lo&&v<=hi;};
-    if(!in(c.gravity,Real{},1000_fx))return "gravity: must be 0..1000";
-    if(!in(c.skin,fromQ16(1),Real::fromRatio(1,4)))return "skin: must be in (0,0.25]";
-    if(!in(c.maxMass,fromQ16(1),kPhysMaxMass))return "maxMass: must be in (0,100000]";
-    for(auto v:{c.reach,c.holdDistance,c.holdHeight,c.breakDistance})if(!in(v,Real{},100_fx))return "reach: distances must be 0..100";
-    if(!in(c.followSpeed,fromQ16(1),kPhysMaxSpeed))return "followSpeed: must be in (0,1000]";
-    if(c.speedPenaltyMilli<0||c.speedPenaltyMilli>1000)return "speedPenaltyMilli: must be 0..1000";
-    if(c.minSpeedMilli<0||c.minSpeedMilli>1000)return "minSpeedMilli: must be 0..1000";
-    if(!in(c.throwMinImpulse,Real{},kPhysMaxForce)||c.throwMaxImpulse<c.throwMinImpulse||c.throwMaxImpulse>kPhysMaxForce)return "throwMinImpulse: must be 0..throwMaxImpulse";
-    if(c.chargeTicks<1||c.chargeTicks>kPhysMaxPhaseTicks)return "chargeTicks: must be 1..3600";
-    if(c.maxFlightTicks<1||c.maxFlightTicks>kPhysMaxTicks)return "maxFlightTicks: must be 1..1000000";
-    if(!in(c.pushMaxSpeed,fromQ16(1),100_fx))return "pushMaxSpeed: must be in (0,100]";
-    if(c.gridMoveTicks<1||c.gridMoveTicks>kPhysMaxPhaseTicks)return "gridMoveTicks: must be 1..3600";
-    if(c.ropeIterations<1||c.ropeIterations>64)return "ropeIterations: must be 1..64";
-    if(c.ropeDampingMilli<0||c.ropeDampingMilli>1000)return "ropeDampingMilli: must be 0..1000";
-    return {};
+inline fledge::HandLaws<Real> interactionLaws(const InteractionConfig& c){
+    return {{c.gravity,c.skin,c.maxMass,c.reach,c.holdDistance,c.holdHeight,c.followSpeed,c.breakDistance,c.throwMinImpulse,c.throwMaxImpulse,c.pushMaxSpeed},
+        {c.speedPenaltyMilli,c.minSpeedMilli,c.chargeTicks,c.maxFlightTicks,c.gridMoveTicks,c.ropeIterations,c.ropeDampingMilli}};
 }
+// The first thing that is wrong, or nothing (engine/fledge/handling.fdg).
+inline std::string interactionConfigError(const InteractionConfig& c){return fledge::handFault(interactionLaws(c));}
 inline bool valid(const InteractionConfig& c){return interactionConfigError(c).empty();}
 }

@@ -1,0 +1,526 @@
+// The lamps of a scene that stand still, in boxes of the world: a picture of rows of four numbers that the shaders of the lamps read, with light
+// maps and light probes, and the file it is kept in (engine/render/StaticLightGrid.h, LightGridCache.h).
+// First a row for each box: where its lamps begin, how many, where its probe is, what the probe has (1 light of lamps, 2 of the sun, 4 of the
+// sky, 8 the sky is hidden by walls, 16 means of the way and its square). A lamp has two rows: place and radius, light and its light map.
+// GPU-TWIN: exempt, made when a scene loads. SIMD: exempt
+use encoding
+use lamp_frame
+use lit_probes
+use lit_scene
+
+const WIDTH = 2048 // of the picture
+const MOST_ROWS = 4194304
+const MOST_BOXES = 262144
+const PROBE = 107 // rows of a probe: 3 light of lamps, 1 its size, 96 views, 3 sun, 3 sky, 1 open
+const HEAD = 56 // bytes of the file before the rows
+
+// As the shadow maps of StaticPointShadow, whose distances and normals stand one after another in two lists.
+value struct GridMap {
+	emitter: vec3 // not 0: a lamp that lights only the half before it
+	bias: f32
+	size, distances, normals: int // size 0: no map
+	fast: bool
+}
+
+struct GridProbes {
+	field: lit_probes.LitField
+	rows: [vec4] // lit_probes.ROWS for each
+	distances, squares: [f32] // 96 for each
+	normals: [vec3] // 96 for each if there are no squares
+	hidden: bool // the light of around is less where the sky is not seen
+}
+
+value struct GridShape {
+	origin, size: vec4 // and 1/side of a box; and the width of the picture
+	most: int // lamps in one box
+}
+
+struct LampRows {
+	rows: [vec4]
+	shape: GridShape
+	fault: str
+}
+
+fn _fault(text: str) -> LampRows = LampRows { rows: [], shape: GridShape { origin: vec4(0.0), size: vec4(0.0), most: 0 }, fault: text }
+
+fn _finite4(v: vec4) -> bool = lit_scene.finite(v.x)&&lit_scene.finite(v.y)&&lit_scene.finite(v.z)&&lit_scene.finite(v.w)
+
+fn _share(x: f32) -> bool = x>=0.0&&x<=1.0
+
+fn _lamp_fault(l: lamp_frame.PointLamp) -> str {
+	if l.outer>-1.5||!(l.radius>0.0&&lit_scene.finite(l.radius))||!(l.power>=0.0&&lit_scene.finite(l.power)) { return "invalid static point light" }
+	if !lit_scene.finite3(l.place)||!lit_scene.finite3(l.color) { return "nonfinite static point light" }
+	return !_share(l.color.x)||!_share(l.color.y)||!_share(l.color.z)||l.power>f32(1e6) ? "static light radiance out of range" : ""
+}
+
+fn _maps_fault(maps: [GridMap], distances: [f32], normals: [vec3]) -> str {
+	var all = 0
+	for m in maps {
+		if m.size==0 { continue }
+		if m.size<16||m.size>256||m.distances!=6*m.size*m.size||!(m.bias>=0.0&&lit_scene.finite(m.bias)) { return "invalid point shadow map" }
+		if m.normals!=0&&m.normals!=m.distances { return "point shadow normal count mismatch" }
+		let l: f32 = dot(m.emitter, m.emitter)
+		if !lit_scene.finite(l)||l>0.0&&abs(l-1.0)>0.001 { return "invalid bounce emitter normal" }
+		all += m.distances
+	}
+	if all>len(distances) { return "invalid point shadow map" }
+	for n in normals {
+		if !lit_scene.finite3(n) { return "invalid shadow normal" }
+	}
+	for d in distances {
+		if !(d>=0.0&&lit_scene.finite(d)) { return "invalid point shadow distance" }
+	}
+	return ""
+}
+
+fn _probes_fault(p: GridProbes) -> str {
+	let n = p.field.x*p.field.y*p.field.z
+	if len(p.rows)!=n*lit_probes.ROWS { return "invalid diffuse field" }
+	if len(p.distances)!=n*96||len(p.squares)!=0&&len(p.squares)!=n*96||len(p.squares)==0&&len(p.normals)!=n*96 { return "invalid diffuse visibility map" }
+	for s in p.squares {
+		if !(s>=0.0&&lit_scene.finite(s)) { return "invalid probe visibility moment" }
+	}
+	for d in p.distances {
+		if !(d>=0.0&&lit_scene.finite(d)) { return "invalid probe visibility" }
+	}
+	for v in p.normals {
+		if !lit_scene.finite3(v) { return "invalid probe plane" }
+	}
+	for r in p.rows {
+		if !_finite4(r) { return "invalid diffuse coefficient" }
+	}
+	return ""
+}
+
+fn _side(x: int) -> bool = x>=1&&x<=256
+
+fn _whole(x: f32) -> int = int(x)
+
+value struct _Reach {
+	from, end: int
+}
+
+// The boxes along one axis that a lamp may reach.
+fn _reach(p, r, low, by: f32, many: int) -> _Reach {
+	return _Reach { from: max(0, _whole((p-r-low)*by)), end: min(many-1, _whole((p+r-low)*by))+1 }
+}
+
+// How far a number is from a span.
+fn _off(p, low, side: f32) -> f32 {
+	let end = low+side
+	return p<low ? low-p : end<p ? end-p : f32(0.0)
+}
+
+value struct _Spot {
+	box, lamp: int
+}
+
+// Which lamps reach which box, in the order of the lamps.
+fn _reached(lamps: [lamp_frame.PointLamp], low: vec3, side: f32, nx, ny, nz: int, counts: [int]) -> [_Spot] {
+	let by: f32 = f32(1.0)/side
+	let out: [_Spot] = []
+	for i in 0..len(lamps) {
+		let p = lamps[i].place
+		let r = lamps[i].radius
+		let xs = _reach(p.x, r, low.x, by, nx)
+		let ys = _reach(p.y, r, low.y, by, ny)
+		let zs = _reach(p.z, r, low.z, by, nz)
+		let most = r*r
+		for z in zs.from..zs.end {
+			let dz = _off(p.z, low.z+f32(z)*side, side)
+			for y in ys.from..ys.end {
+				let dy = _off(p.y, low.y+f32(y)*side, side)
+				for x in xs.from..xs.end {
+					let dx = _off(p.x, low.x+f32(x)*side, side)
+					if dx*dx+dy*dy+dz*dz<=most {
+						let box = x+nx*(y+ny*z)
+						counts[box]++
+						push(out, _Spot { box: box, lamp: i })
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+fn _any(rows: [vec4], first: int) -> bool {
+	for i in first..first+3 {
+		if rows[i].x!=0.0||rows[i].y!=0.0||rows[i].z!=0.0||rows[i].w!=0.0 { return true }
+	}
+	return false
+}
+
+fn _kinds(p: GridProbes, box: int) -> int {
+	let first = box*lit_probes.ROWS
+	return (p.hidden ? 8 : 0)+(_any(p.rows, first) ? 1 : 0)+(_any(p.rows, first+lit_probes.SUN) ? 2 : 0)+(_any(p.rows, first+lit_probes.SKY) ? 4 : 0)+(len(p.squares)>0 ? 16 : 0)
+}
+
+// The grid of these lamps with boxes of `side`; with `probes` that has the boxes. `maps` is empty or one for each lamp.
+fn build(lamps: [lamp_frame.PointLamp], side: f32, maps: [GridMap], distances: [f32], normals: [vec3], probes: GridProbes?) -> LampRows {
+	if len(lamps)>100000 { return _fault("too many static point lights") }
+	if !(side>=0.25&&lit_scene.finite(side)) { return _fault("invalid static light cell size") }
+	for l in lamps {
+		let bad = _lamp_fault(l)
+		if bad!="" { return _fault(bad) }
+	}
+	if len(maps)!=0&&len(maps)!=len(lamps) { return _fault("point shadow count mismatch") }
+	let bad = _maps_fault(maps, distances, normals)
+	if bad!="" { return _fault(bad) }
+	let span = lit_probes.span(lamps, [])
+	var low = span.low
+	var box = side
+	var nx = 0
+	var ny = 0
+	var nz = 0
+	if let p = probes {
+		let f = p.field
+		if !(f.spacing>=0.5&&lit_scene.finite(f.spacing))||!_side(f.x)||!_side(f.y)||!_side(f.z) { return _fault("invalid diffuse field") }
+		if !lit_scene.finite3(f.origin) { return _fault("invalid diffuse origin") }
+		let wrong = _probes_fault(p)
+		if wrong!="" { return _fault(wrong) }
+		low = f.origin
+		box = f.spacing
+		nx = f.x
+		ny = f.y
+		nz = f.z
+	} else {
+		let e = (span.high-span.low)*(f32(1.0)/side)
+		if !(e.x<=256.0&&e.y<=256.0&&e.z<=256.0) { return _fault("static light grid extent too large") }
+		nx = int(ceil(e.x))+1
+		ny = int(ceil(e.y))+1
+		nz = int(ceil(e.z))+1
+	}
+	let boxes = nx*ny*nz
+	if boxes>MOST_BOXES { return _fault("static light grid has too many cells") }
+	let counts = array(boxes, 0)
+	let spots = _reached(lamps, low, box, nx, ny, nz, counts)
+	var most = 0
+	var end: long = long(boxes)+2*long(len(spots))
+	let firsts = array(boxes, 0)
+	var at = boxes
+	for i in 0..boxes {
+		most = max(most, counts[i])
+		firsts[i] = at
+		at += 2*counts[i]
+	}
+	let map_at = array(len(lamps), 0)
+	for i in 0..len(maps) {
+		if maps[i].size==0 { continue }
+		map_at[i] = int(end)
+		end += long(1+maps[i].distances+(_emits(maps[i]) ? 1 : 0))
+		if end>MOST_ROWS { return _fault("static shadow atlas budget exceeded") }
+	}
+	let first_probe = int(end)
+	if let p = probes { end += long(boxes)*PROBE }
+	if end>MOST_ROWS { return _fault("static shadow atlas budget exceeded") }
+	if most>512 { return _fault($"static light grid budget exceeded: cell={most}") }
+	let rows = array((int(end)+WIDTH-1)/WIDTH*WIDTH, vec4(0.0))
+	if let p = probes {
+		for i in 0..boxes { rows[i] = vec4(f32(firsts[i]), f32(counts[i]), f32(first_probe+i*PROBE), f32(_kinds(p, i))) }
+	} else {
+		for i in 0..boxes { rows[i] = vec4(f32(firsts[i]), f32(counts[i]), 0.0, 0.0) }
+	}
+	let lights = array(len(lamps), vec4(0.0))
+	for i in 0..len(lamps) {
+		let c = lamp_light(lamps[i])
+		lights[i] = vec4(c.x, c.y, c.z, f32(map_at[i]))
+	}
+	for s in spots {
+		let to = firsts[s.box]
+		firsts[s.box] = to+2
+		let l = lamps[s.lamp]
+		rows[to] = vec4(l.place.x, l.place.y, l.place.z, l.radius)
+		rows[to+1] = lights[s.lamp]
+	}
+	var from = 0
+	var from_normal = 0
+	for i in 0..len(maps) {
+		if maps[i].size==0 { continue }
+		_map(rows, map_at[i], maps[i], lamps[i].source, distances, from, normals, from_normal)
+		from += maps[i].distances
+		from_normal += maps[i].normals
+	}
+	if let p = probes {
+		let ways = lit_scene.moment_ways(4, 1)
+		for i in 0..boxes { _probe(rows, first_probe+i*PROBE, p, i, ways) }
+	}
+	let shape = GridShape { origin: vec4(low.x, low.y, low.z, f32(1.0)/box), size: vec4(f32(nx), f32(ny), f32(nz), f32(WIDTH)), most: most }
+	return LampRows { rows: rows, shape: shape, fault: "" }
+}
+
+fn _emits(m: GridMap) -> bool = dot(m.emitter, m.emitter)>0.0
+
+// The light that a lamp sends, without its falloff.
+fn lamp_light(l: lamp_frame.PointLamp) -> vec3 {
+	let c = lit_probes.light(l.color)
+	return vec3(c.x*l.power, c.y*l.power, c.z*l.power)
+}
+
+// A row for the map: its size with the size of the lamp in the fraction, its bias (below 0: a cheap edge), where the way of the emitter is.
+fn _map(rows: [vec4], to: int, m: GridMap, source: f32, distances: [f32], from: int, normals: [vec3], from_normal: int) {
+	let emits = _emits(m)
+	let wide: f32 = lit_scene.low(lit_scene.high(source, 0.0), 0.99)
+	let bias: f32 = m.fast ? -(m.bias+f32(1e-6)) : m.bias
+	let end = to+1+m.distances
+	let one: f32 = emits ? 1.0 : 0.0
+	rows[to] = vec4(f32(m.size)+wide, bias, one, one*f32(end))
+	if m.normals==0 {
+		for i in 0..m.distances { rows[to+1+i] = vec4(distances[from+i], 0.0, 0.0, 0.0) }
+	} else {
+		for i in 0..m.distances {
+			let n = normals[from_normal+i]
+			rows[to+1+i] = vec4(distances[from+i], n.x, n.y, n.z)
+		}
+	}
+	if emits { rows[end] = vec4(m.emitter.x, m.emitter.y, m.emitter.z, 0.0) }
+}
+
+fn _probe(rows: [vec4], to: int, p: GridProbes, box: int, ways: [vec3]) {
+	let first = box*lit_probes.ROWS
+	let seen = box*96
+	for c in 0..3 { rows[to+c] = p.rows[first+c] }
+	rows[to+3] = vec4(4.0, f32(0.03), 0.0, 0.0)
+	if len(p.squares)>0 {
+		for i in 0..96 { rows[to+4+i] = vec4(p.distances[seen+i], p.squares[seen+i], 0.0, 0.0) }
+	} else {
+		for i in 0..96 {
+			let n = p.normals[seen+i]
+			let d = p.distances[seen+i]
+			let plane: f32 = d*dot(n, ways[i])
+			let k: f32 = abs(plane)>f32(1e-8) ? f32(1.0)/plane : f32(0.0)
+			rows[to+4+i] = vec4(d, n.x*k, n.y*k, n.z*k)
+		}
+	}
+	for c in 0..7 { rows[to+100+c] = p.rows[first+lit_probes.SUN+c] }
+}
+
+// The rows of light of each lamp, so that it can be dimmed: the number of the lamp and the row for each, in the order of the boxes.
+fn find(rows: [vec4], boxes: long, lamps: [lamp_frame.PointLamp]) -> [int] {
+	let out: [int] = []
+	if boxes>len(rows) { return out }
+	let order = array(len(lamps), 0)
+	for i in 0..len(lamps) { order[i] = i }
+	sort_by(order, i => _order(lamps[i].place.x))
+	for c in 0..int(boxes) {
+		let head = rows[c]
+		if !(head.x>=0.0&&head.y>0.0) { continue }
+		if f64(head.x)+2.0*f64(head.y)>f64(len(rows)) { continue }
+		let first = int(head.x)
+		for k in 0..int(head.y) {
+			let r = rows[first+2*k]
+			let lamp = _same(lamps, order, r)
+			if lamp>=0 {
+				push(out, lamp)
+				push(out, first+2*k+1)
+			}
+		}
+	}
+	return out
+}
+
+fn _order(x: f32) -> f32 = lit_scene.finite(x) ? x : f32(0.0)
+
+fn _same(lamps: [lamp_frame.PointLamp], order: [int], r: vec4) -> int {
+	var a = 0
+	var b = len(order)
+	while a<b {
+		let m = (a+b)/2
+		if _order(lamps[order[m]].place.x)<r.x { a = m+1 } else { b = m }
+	}
+	for i in a..len(order) {
+		let l = lamps[order[i]]
+		if _order(l.place.x)!=r.x { return -1 }
+		if l.place.x==r.x&&l.place.y==r.y&&l.place.z==r.z&&l.radius==r.w { return order[i] }
+	}
+	return -1
+}
+
+fn _dim(x: f32) -> bool = x>=0.0&&x<=1000.0
+
+// Writes the light times `by` into the rows `at` and those that were not so into `changed`: how many, -1 if `by` is not valid.
+fn scale(rows: [vec4], at: [u32], baked, by: vec3, changed: [u32]) -> int {
+	if !_dim(by.x)||!_dim(by.y)||!_dim(by.z) { return -1 }
+	let light = vec3(baked.x*by.x, baked.y*by.y, baked.z*by.z)
+	var n = 0
+	for t in at {
+		let i = int(t)
+		let old = rows[i]
+		if old.x==light.x&&old.y==light.y&&old.z==light.z { continue }
+		rows[i] = vec4(light.x, light.y, light.z, old.w)
+		changed[n] = t
+		n += 1
+	}
+	return n
+}
+
+fn good_sky(v: vec3) -> bool = _bright(v.x)&&_bright(v.y)&&_bright(v.z)
+
+fn _bright(x: f32) -> bool = x>=0.0&&x<=10000.0
+
+// Puts the light of the sun and of the sky of each probe together, for a sun and a sky that do not change.
+fn combine(rows: [vec4], boxes: int, sun, sky: vec3) {
+	let done = array(len(rows), false)
+	for i in 0..boxes {
+		let head = rows[i]
+		let kinds = int(head.w)
+		if head.z<=0.0||(kinds&6)==0 { continue }
+		rows[i] = vec4(head.x, head.y, head.z, f32(kinds-(kinds&6)+2))
+		let first = int(head.z)
+		if done[first] { continue }
+		done[first] = true
+		for c in 0..3 {
+			let a: vec4 = (kinds&2)!=0 ? rows[first+100+c] : vec4(0.0)
+			let b: vec4 = (kinds&4)!=0 ? rows[first+103+c] : vec4(0.0)
+			let x: f32 = c==0 ? sun.x : c==1 ? sun.y : sun.z
+			let y: f32 = c==0 ? sky.x : c==1 ? sky.y : sky.z
+			rows[first+100+c] = a*x+b*y
+		}
+	}
+}
+
+fn _sum(bytes: [u8], size: int) -> u64 {
+	var x: u64 = 14695981039346656037
+	for i in 0..size { x = (x^u64(bytes[i]))*1099511628211 }
+	return x
+}
+
+fn _put(out: [u8], at: int, x: u64, size: int) {
+	for i in 0..size { out[at+i] = int(x>>(8*i)&255) }
+}
+
+fn _put_row(out: [u8], at: int, v: vec4) {
+	_put(out, at, encoding.f32_bits(f64(v.x)), 4)
+	_put(out, at+4, encoding.f32_bits(f64(v.y)), 4)
+	_put(out, at+8, encoding.f32_bits(f64(v.z)), 4)
+	_put(out, at+12, encoding.f32_bits(f64(v.w)), 4)
+}
+
+const _NAME: u64 = 0x3530304349475641 // AVGIC005
+
+// The file of a grid: name, key, number of rows, lamps in one box, origin and size, the rows, a number for all bytes before it.
+fn file(rows: [vec4], shape: GridShape, key: u64) -> [u8] {
+	if len(rows)==0||len(rows)>MOST_ROWS { return [] }
+	let out: [u8] = array(HEAD+16*len(rows)+8, 0)
+	_put(out, 0, _NAME, 8)
+	_put(out, 8, key, 8)
+	_put(out, 16, u64(len(rows)), 4)
+	_put(out, 20, u64(shape.most), 4)
+	_put_row(out, 24, shape.origin)
+	_put_row(out, 40, shape.size)
+	for i in 0..len(rows) { _put_row(out, HEAD+16*i, rows[i]) }
+	_put(out, len(out)-8, _sum(out, len(out)-8), 8)
+	return out
+}
+
+fn _get(bytes: [u8], at, size: int) -> u64 {
+	var x: u64 = 0
+	for i in 0..size { x = x|u64(bytes[at+i])<<(8*i) }
+	return x
+}
+
+fn _get_row(bytes: [u8], at: int) -> vec4 = vec4(_float(bytes, at), _float(bytes, at+4), _float(bytes, at+8), _float(bytes, at+12))
+
+fn _float(bytes: [u8], at: int) -> f32 = f32(encoding.f32_from_bits(_get(bytes, at, 4)))
+
+// Reads the rows and sums up all bytes before the last eight on the way.
+fn _take(bytes: [u8], rows: [vec4]) -> u64 {
+	var x = _sum(bytes, HEAD)
+	for i in 0..len(rows) {
+		let at = HEAD+16*i
+		var low: u64 = 0
+		var high: u64 = 0
+		for k in 0..8 {
+			let b = u64(bytes[at+k])
+			x = (x^b)*1099511628211
+			low = low|b<<(8*k)
+		}
+		for k in 0..8 {
+			let b = u64(bytes[at+8+k])
+			x = (x^b)*1099511628211
+			high = high|b<<(8*k)
+		}
+		rows[i] = vec4(_bits(low&0xffffffff), _bits(low>>32), _bits(high&0xffffffff), _bits(high>>32))
+	}
+	return x
+}
+
+fn _bits(x: u64) -> f32 = f32(encoding.f32_from_bits(x))
+
+fn _is_whole(x: f32) -> bool = x==floor(x)
+
+// Are there `length` rows from `first` on, after the boxes?
+fn _inside(first: f32, length, boxes, rows: int) -> bool {
+	return first>=f32(boxes)&&first<=f32(rows)&&_is_whole(first)&&length<=rows-int(first)
+}
+
+fn _box_side(x: f32) -> bool = x>=1.0&&x<=256.0&&_is_whole(x)
+
+fn read(bytes: [u8], key: u64) -> LampRows {
+	let size = len(bytes)
+	if size<HEAD+8||size>HEAD+8+MOST_ROWS*16 { return _fault("invalid light cache header") }
+	if _get(bytes, 0, 8)!=_NAME { return _fault("invalid light cache header") }
+	if _get(bytes, 8, 8)!=key { return _fault("light cache recipe mismatch; rebake") }
+	let count = long(_get(bytes, 16, 4))
+	let most = long(_get(bytes, 20, 4))
+	if count==0||count>MOST_ROWS||long(size)!=long(HEAD+8)+count*16||most>512 { return _fault("invalid light cache budget") }
+	let shape = GridShape { origin: _get_row(bytes, 24), size: _get_row(bytes, 40), most: int(most) }
+	if !_finite4(shape.origin)||!_finite4(shape.size) { return _fault("nonfinite light cache") }
+	let n = int(count)
+	if shape.origin.w<=0.0||shape.origin.w>4.0||shape.size.w!=f32(WIDTH)||n%WIDTH!=0 { return _fault("invalid light cache layout") }
+	if !_box_side(shape.size.x)||!_box_side(shape.size.y)||!_box_side(shape.size.z) { return _fault("invalid light cache extent") }
+	let boxes = int(shape.size.x)*int(shape.size.y)*int(shape.size.z)
+	if boxes>MOST_BOXES||boxes>n { return _fault("invalid light cache cells") }
+	let rows = array(n, vec4(0.0))
+	if _get(bytes, size-8, 8)!=_take(bytes, rows) { return _fault("light cache checksum mismatch") }
+	for r in rows {
+		if !_finite4(r) { return _fault("nonfinite light cache") }
+	}
+	for i in 0..boxes {
+		let bad = _box_fault(rows, rows[i], boxes)
+		if bad!="" { return _fault(bad) }
+	}
+	return LampRows { rows: rows, shape: shape, fault: "" }
+}
+
+fn _box_fault(rows: [vec4], box: vec4, boxes: int) -> str {
+	let n = len(rows)
+	if !(box.w>=0.0&&box.w<=31.0&&_is_whole(box.w)&&box.y>=0.0&&box.y<=512.0&&_is_whole(box.y)) { return "invalid light cache cell offsets" }
+	if !_inside(box.x, 2*int(box.y), boxes, n)||box.z!=0.0&&!_inside(box.z, PROBE, boxes, n) { return "invalid light cache cell offsets" }
+	for k in 0..int(box.y) {
+		let light = rows[int(box.x)+2*k+1]
+		if rows[int(box.x)+2*k].w<=0.0||light.x<0.0||light.y<0.0||light.z<0.0 { return "invalid cached light" }
+		if light.w==0.0 { continue }
+		if !_inside(light.w, 1, boxes, n) { return "invalid cached shadow offset" }
+		let map = rows[int(light.w)]
+		let side = floor(map.x)
+		let soft: f32 = map.x-side
+		if !(side>=16.0&&side<=256.0)||soft>0.991||!_inside(light.w, 1+6*int(side)*int(side), boxes, n)||map.z!=0.0&&!_inside(map.w, 1, boxes, n) { return "invalid cached shadow" }
+	}
+	return box.z!=0.0&&rows[int(box.z)+3].x!=4.0 ? "invalid cached probe" : ""
+}
+
+fn _lamp(x: f32) -> lamp_frame.PointLamp {
+	var l = lamp_frame.lamp(x, 0.0, 2.0)
+	l.radius = 2.0
+	l.color = vec3(1.0, 0.5, 0.0)
+	return l
+}
+
+test "a grid keeps its lamps and can be read again" {
+	let lamps = [_lamp(0.0), _lamp(5.0)]
+	let g = build(lamps, 1.0, [], [], [], none)
+	assert g.fault==""
+	assert g.shape.most>=1
+	assert len(g.rows)%WIDTH==0
+	let bytes = file(g.rows, g.shape, 7)
+	assert read(bytes, 7).fault==""
+	assert len(read(bytes, 7).rows)==len(g.rows)
+	assert read(bytes, 8).fault!=""
+	bytes[300] = 255-int(bytes[300])
+	assert read(bytes, 7).fault!=""
+	let boxes = long(g.shape.size.x)*long(g.shape.size.y)*long(g.shape.size.z)
+	let found = find(g.rows, boxes, lamps)
+	assert len(found)>0
+	assert g.rows[found[1]].x==2.0
+}

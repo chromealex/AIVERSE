@@ -13,6 +13,9 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
 | Graphs of textures of the material editor: reading and checking, functions and parameters, formulas, drawing without the graphics card, the shaders of whole graphs and of single places, which places are made together and where their values stand | `texture_graphs.fdg`, `texture_ops.fdg`, `texture_fields.fdg`, `texture_formulas.fdg`, `texture_images.fdg`, `texture_draw.fdg`, `texture_shaders.fdg`, `graph_plan.fdg`; fine structure: `macro_fields.fdg` and `engine/render/shaders/macro_morph.fdg` | the code in `engine/render/graph/TextureGraph{,Gpu,KernelSource,CustomCompute,MacroSurface,Liveness,Fusion,DagLowering,PassSchedule,Incremental,OutputReuse}.h` |
 | Rays through the relief that such a graph makes: its steps, heights and how sure they are, one ray and two of different frames, how it goes over into the picture of heights, its lines for `macro_trace.fdg` | `relief_graph.fdg` | the code in `MacroSurfaceRayProgram.h`, `MacroSurfaceRayReintersection.h`, `MacroSurfaceRayText.h`, `MacroSurfaceRayTransition.h`, `MacroSurfaceGraphMetric.h` |
+| The same rays from one frame to the next: whether a matrix only turns and moves, the relief a pixel showed and shows, pieces and clusters of up to 128 triangles with a tree of boxes, which pixels are asked again, how many may be asked and drawn | `relief_history.fdg`, `relief_pieces.fdg`, `relief_pixels.fdg`, `relief_budget.fdg` | the code in `MacroRigidMotion.h`, `MacroTemporalReceivers.h`, `MacroSurfaceRay{History,PlanarModel,PlanarReplay,PlanarResolve,PlanarSchedule,ClusterIndices,RasterBudget,TriangleReplay,TriangleResolve,TriangleLargeBudget,TriangleLargeResolve,VirtualBvh,VirtualPage,StrataProof}.h` |
+| The lamps of a frame: which are shaded for each pixel, squares of the others in a map, glows, beams, dark spots under things, the block for the shaders; rooms that do not see the sky | `lamp_frame.fdg` | the code in `Lights.cpp`, `Lights.h`, `InteriorVolumes.h` |
+| Light worked out when a scene loads: rays through its triangles, light maps of lamps, probes for sun, sky and up to four bounces, the grid of lamps and its file, how open the corners of a mesh are and that file | `lit_scene.fdg`, `lit_probes.fdg`, `lamp_grid.fdg`, `mesh_open.fdg`; the tree is `ray_tree.fdg` | the code in `StaticPointShadows.h`, `ProbeEnvironment.h`, `ProbeTransport.h`, `StaticPointBounce.h`, `StaticLightGrid.h`, `LightGridCache.h`, `MeshOcclusion.h`, `MeshOcclusionCache.h`; `engine/spatial/SphereCellBins.h` |
 | Pictures drawn from a description, their noise and cells | `texture_gen.fdg` | the code in `engine/render/TextureGen.cpp` |
 | The relief of a surface from its map of normals | `macro_relief.fdg` | the code in `engine/render/MacroNormal.cpp` |
 | What a material says about MACRO: presets, reading, limits | `macro_profile.fdg` | `MacroMaterial.h`, `MacroMaterialAuthoring.h`, `MacroMaterialBlock.h` |
@@ -358,6 +361,70 @@ shader no longer depends on the compiler of the engine (GCC wrote the reads of t
 Nanoseconds before and now, Clang on both sides: checking a graph 604 / 2746, its steps 1410 / 3372 (the properties cross as JSON text, once for a
 material), its lines 9816 / 7330, its name 282 / 949, the height at a place 1207 / 650, a ray 101966 / 52786, two rays 103642 / 53937, how much is
 shown 3 / 22 (the way into the library). The name of a graph is a text now; it is kept only in memory.
+
+## Rays through relief from one frame to the next in detail
+
+The headers now only declare; `engine/render/MacroSurfaceRayHistory.cpp` and `MacroSurfaceRayPieces.cpp` hand the numbers over. The rows for the
+graphics card keep their layout. The tree of boxes comes from the package `spatial/bvh`.
+
+Different from before:
+- The package puts the boxes of a tree in order by their low corners, the C++ did by their middles, so other faces share a box. On 3000 patches and
+  147250 lines a line visits 25.74 boxes on average in both, at most 77 in both. Every other result is equal bit for bit.
+- A patch whose first index is above 2147483647 is refused; before the limit was 4294967295.
+
+Compared with the C++ before on 35 million numbers from random and spoiled inputs (Clang and GCC); digests in tests/fledge/relief_history.cpp.
+
+Before and now with Clang, ns: patch of 128 triangles 16700 / 8100, eight patches as a table 480 / 560, rows of 8 receivers 8900 / 6900, plan of
+a piece 6500 / 4800 and of a patch 3800 / 3200, matrix back 250 / 160, patch of a cluster 2600 / 2350. Slower are small pieces of work that C++ made
+part of the caller, now one call each: a pixel in two frames 2330 / 2570, its surface 43 / 100, packing it 7 / 60, a flat piece 105 / 300, sorting 128
+triangles 1500 / 2100, finding 64 of them 780 / 1300, rows without a plan 150 / 250, one jitter 46 / 210, limits and counts of a frame 1 / 30 to 60.
+A frame makes some dozens of these calls, a few microseconds in all; the rays of pixels run on the graphics card.
+
+## Lamps of a frame in detail
+
+`Lights.cpp` keeps the pictures, buffers and draws of the graphics device; what goes into them is written by `lamp_frame.fdg`. Rooms without sky are
+its last part, called from `engine/render/fledge/InteriorVolumes.cpp`.
+
+Different from before: dark spots under things become corners when they are drawn, not when they are added, so a prepared frame that is swapped back
+has its own spots again (the C++ kept those of the refused one).
+
+Compared with the C++ before on 40 million numbers, everything a graphics device gets (Clang and GCC): equal bit for bit; digests in
+tests/fledge/lamp_frame.cpp. Before and now with Clang, ns, for 8 / 60 / 1000 lamps:
+
+| | before | now |
+|---|---|---|
+| begin a frame and add the lamps | 699 / 916 / 6343 | 270 / 388 / 5900 |
+| which lamp gets a shadow | 75 / 121 / 1262 | 127 / 189 / 1405 |
+| the map | 502 / 2922 / 47557 | 496 / 2263 / 33429 |
+| glows, beams, 30 dark spots, with adding them | 1655 / 2675 / 23369 | 1023 / 1826 / 19534 |
+
+The sky in 12 rooms takes 195 instead of 167 ns; the shaders have their own copy of it.
+
+## Light that is worked out when a scene loads in detail
+
+The tree is the one of baked light (`ray_tree.fdg`): fewer boxes are met than in the C++ tree that halved the number of triangles, and the nearer half is
+asked first. `StaticShadowGeometry::build` puts the triangles in the order of its leaves, another one than before, and the same with every compiler.
+Where a ray meets the edge of two triangles, either may be the first.
+
+Compared with the C++ before on 18.5 million numbers: rays, light maps, probes, bounces, grids, files, about 5000 spoiled files and settings (Clang
+and GCC): equal bit for bit; digests in tests/fledge/baked_light.cpp. Before and now with Clang, a room of 43200 triangles, ms:
+
+| | before | now |
+|---|---|---|
+| tree | 9.4 | 12 |
+| 1000 rays | 1.8 | 1.0 |
+| light map of a lamp, 64 pixels a side | 33 | 15 |
+| 75 probes | 30 | 14 |
+| sun and sky, one bounce / three | 50 / 294 | 23 / 118 |
+| what 8 lamps throw back into the probes | 455 | 217 |
+| grid of 300 lamps / with 30 light maps | 2.0 / 9.0 | 0.4 / 4.6 |
+| file of a grid of 1 million rows, written / read | 38 / 25 | 34 / 21 |
+| how open 9000 corners are | 174 | 73 |
+
+The tree takes longer to make and is back after 4000 rays; a light map of 64 pixels a side is 24576. A lamp that is dimmed takes 0.19 instead of
+0.17 µs.
+
+`GPU-TWIN: exempt`: all of it is done once for a scene; the shaders read the grid.
 
 ## Groups of triangles and boxes
 

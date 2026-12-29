@@ -1,0 +1,121 @@
+// The Java side of a game on Android: methods of NemiActivity (platform/android/template), called by name on the thread of the game. An error in
+// Java never stops the game. GPU-TWIN: exempt - calls of the operating system.
+use jni
+use native
+
+const MISSING = -2 // answers besides those of the method: an older activity without it, or no Java at all
+const THREW = -1
+
+// Letters of a signature
+const CLOSE = 41 // )
+const SEMICOLON = 59
+const BOOL = 90 // Z
+const INT = 73 // I
+const LONG = 74 // J
+const VOID = 86 // V
+const OBJECT = 76 // L
+const ARRAY = 91 // [
+
+// Calls a method. `kind` is its signature; texts and numbers go to its arguments in their order, up to 8. An array ([I, [J) takes a number for its length
+// and then its items. The answer is the number that the method gives, 0 without one; a text goes to `told`. `known[0]` keeps the method for the
+// next call, 0 at first.
+fn call(vm, activity: long, known: [long], name, kind: str, texts: [str], numbers: [long], told: fn(str)) -> long {
+	let e = activity==0 ? 0 : jni.env(vm)
+	if e==0 { return MISSING }
+	let frame = known[0]==0||len(texts)>0||len(numbers)>1||kind[2]==OBJECT // else there is no object to give back
+	if frame { jni.begin(e) }
+	let out = _call(e, activity, known, name, kind, texts, numbers, told)
+	let threw = jni.pending(e)
+	if threw { jni.clear(e) }
+	if frame { jni.end(e) }
+	return threw&&out!=MISSING ? THREW : out
+}
+
+fn _call(e, activity: long, known: [long], name, kind: str, texts: [str], numbers: [long], told: fn(str)) -> long {
+	if known[0]==0 { known[0] = jni.method(e, jni.class_of(e, activity), name, kind) }
+	let m = known[0]
+	if m==0 { return MISSING }
+	let arguments: [long] = array(8, 0)
+	var n = 0
+	var text = 0
+	var number = 0
+	var i = 1
+	while kind[i]!=CLOSE {
+		let what = kind[i]
+		if what==OBJECT {
+			arguments[n] = jni.wide(e, texts[text])
+			text += 1
+			while kind[i]!=SEMICOLON { i += 1 }
+		} else if what==ARRAY {
+			i += 1
+			let size = int(numbers[number])
+			number += 1
+			let items = numbers[number..number+size]
+			number += size
+			arguments[n] = kind[i]==LONG ? jni.longs(e, items) : jni.ints(e, map(items, x => int(x)))
+		} else {
+			arguments[n] = numbers[number]
+			number += 1
+		}
+		n += 1
+		i += 1
+	}
+	let gives = kind[i+1]
+	if gives==BOOL { return jni.yes(e, activity, m, arguments) ? 1 : 0 }
+	if gives==INT { return jni.number(e, activity, m, arguments) }
+	if gives==VOID {
+		jni.run(e, activity, m, arguments)
+		return 0
+	}
+	let s = jni.object(e, activity, m, arguments)
+	if s==0||jni.pending(e) { return 0 }
+	told(jni.from_wide(e, s, ""))
+	return 1
+}
+
+// The sign that a key of a keyboard types with these modifiers, 0 for none. The events of the NDK have only the number of the key. `row` keeps the
+// class and its methods in three places from `at` on.
+fn sign(vm: long, row: [long], at, action, key, modifiers: int) -> int {
+	let e = jni.env(vm)
+	if e==0 { return 0 }
+	if row[at]==0 {
+		let of = jni.class(e, "android/view/KeyEvent")
+		if of!=0 {
+			row[at+1] = jni.method(e, of, "<init>", "(II)V")
+			row[at+2] = jni.method(e, of, "getUnicodeChar", "(I)I")
+			row[at] = jni.keep(e, of)
+			jni.drop(e, of)
+		}
+	}
+	var out = 0
+	let event = row[at]==0 ? 0 : jni.make_with(e, row[at], row[at+1], [action, key])
+	if event!=0 { out = jni.number(e, event, row[at+2], [modifiers]) }
+	let bad = jni.pending(e)
+	if bad { jni.clear(e) }
+	jni.drop(e, event)
+	return bad ? 0 : max(out, 0)
+}
+
+// Puts a PNG file on the clipboard with the class that MARKUP brings for that. The classes of the game are known only to the activity's own loader.
+fn copy_picture(vm, activity, data: long, size: int) -> bool {
+	let e = activity==0 ? 0 : jni.env(vm)
+	if e==0 { return false }
+	jni.begin(e)
+	let ok = _copy_picture(e, activity, data, size)
+	let bad = jni.trouble(e)!=""
+	jni.end(e)
+	return ok&&!bad
+}
+
+fn _copy_picture(e, activity, data: long, size: int) -> bool {
+	let loader = jni.ask(e, activity, jni.class_of(e, activity), "getClassLoader", "()Ljava/lang/ClassLoader;", [])
+	if loader==0||jni.pending(e) { return false }
+	let load = jni.method(e, jni.class_of(e, loader), "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;")
+	if load==0 { return false }
+	let provider = jni.object(e, loader, load, [jni.text(e, "software.nemi.platform.MarkupClipboardProvider")])
+	if provider==0||jni.pending(e) { return false }
+	let copy = jni.static_method(e, provider, "copyPng", "(Landroid/content/Context;[B)Z")
+	if copy==0 { return false }
+	let bytes = jni.bytes(e, data, size)
+	return bytes!=0&&jni.static_yes(e, provider, copy, [activity, bytes])
+}

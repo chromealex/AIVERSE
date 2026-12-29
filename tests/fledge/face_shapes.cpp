@@ -5,7 +5,7 @@
 #include "engine/character/vivid/MorphLodGpuAuthoring.h"
 #include "engine/character/vivid/MorphLodMapping.h"
 #include "engine/character/vivid/MorphLodTransfer.h"
-#include "engine/core/HashPrimitives.h"
+#include "engine/core/Hash.h"
 #include "engine/core/Random.h"
 #include <chrono>
 #include <cstdio>

@@ -4,6 +4,12 @@
 #ifndef __SIZEOF_INT128__
 #define __int128 _BitInt(128)
 #endif
+// Android has no ucontext functions. Only coroutines on 32 bits call them, and code of the engine starts none.
+#if defined(__ANDROID__) && !defined(__LP64__)
+#define getcontext(c) abort()
+#define makecontext(...) abort()
+#define swapcontext(a, b) abort()
+#endif
 typedef struct S_road_shapes__Vec S_road_shapes__Vec;
 typedef struct S_road_shapes__Shape S_road_shapes__Shape;
 typedef struct S_model_draft_DraftVertex S_model_draft_DraftVertex;
@@ -462,9 +468,9 @@ static inline S_vec3 f_shader_fn_max_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static inline S_vec3 f_shader_fn_cross_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static tn_arr * f_shader_fill_vec3(int32_t v0, S_vec3 v1);
 static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
-struct c_mesh_reduce_578 { int64_t a_310; S_view_shore_mesh__Pile * *o_310; };
-static void w_mesh_reduce_541(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_578 *c = c_;
+struct c_mesh_reduce_582 { int64_t a_310; S_view_shore_mesh__Pile * *o_310; };
+static void w_mesh_reduce_544(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_582 *c = c_;
 int64_t a_310 = c->a_310; S_view_shore_mesh__Pile * *o_310 = c->o_310;
 int32_t v6;
 for (int64_t i_310 = lo; i_310 < hi; i_310++) {
@@ -1599,8 +1605,8 @@ tn_arr *t_18 = tn_arr_new(n_18, 8, 9781117066);
 tn_arr *t_18 = tn_arr_new(n_18, 4, 9781117066);
 #endif
 S_view_shore_mesh__Pile * *o_18 = t_18->p;
-struct c_mesh_reduce_578 c_mesh_reduce_578 = { a_18, o_18 };
-if (tn_par(w_mesh_reduce_541, &c_mesh_reduce_578, sizeof c_mesh_reduce_578, n_18, 72, 0)) {
+struct c_mesh_reduce_582 c_mesh_reduce_582 = { a_18, o_18 };
+if (tn_par(w_mesh_reduce_544, &c_mesh_reduce_582, sizeof c_mesh_reduce_582, n_18, 72, 0)) {
 } else {
 for (int64_t i_18 = 0; i_18 < n_18; i_18++) {
 v6 = a_18 + i_18;
@@ -7214,17 +7220,17 @@ int32_t t_2 = tn_f2i32(v1);
 v5 = t_2;
 v6 = (v0 - ((float)v4));
 v7 = (v1 - ((float)v5));
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10502537233, 0, 0);
-if (__builtin_expect(v2 == -1 && v4 == INT32_MIN, 0)) tn_panic(3, 10502537233, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 11089739793, 0, 0);
+if (__builtin_expect(v2 == -1 && v4 == INT32_MIN, 0)) tn_panic(3, 11089739793, 0, 0);
 v8 = (v4 % v2);
-int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_3), 0)) tn_panic(217, 10502537234, 0, 0);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10502537234, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_3), 0)) tn_panic(217, 11089739794, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 11089739794, 0, 0);
 v9 = (t_3 % v2);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10502537235, 0, 0);
-if (__builtin_expect(v2 == -1 && v5 == INT32_MIN, 0)) tn_panic(3, 10502537235, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 11089739795, 0, 0);
+if (__builtin_expect(v2 == -1 && v5 == INT32_MIN, 0)) tn_panic(3, 11089739795, 0, 0);
 v10 = (v5 % v2);
-int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 10502537236, 0, 0);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 10502537236, 0, 0);
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 11089739796, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 11089739796, 0, 0);
 v11 = (t_4 % v2);
 v12 = ((v6 * v6) * ((3.0f) - ((2.0f) * v6)));
 v13 = ((v7 * v7) * ((3.0f) - ((2.0f) * v7)));

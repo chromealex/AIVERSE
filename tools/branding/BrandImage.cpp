@@ -130,6 +130,21 @@ std::string encodePng(const Image& img) {
     return out;
 }
 
+std::string pictureAnswer(const std::string& what, const std::string& a, const std::string& b) {
+    Image img;
+    if (what == "png") {
+        img.width = std::stoi(a);
+        img.height = int(b.size() / 4) / std::max(1, img.width);
+        img.rgba.assign(b.begin(), b.end());
+        return encodePng(img);
+    }
+    std::string fault;
+    if (!loadImageFile(a, img, &fault)) return "!" + fault;
+    std::string out = std::to_string(img.width) + " " + std::to_string(img.height) + " ";
+    out.append(img.rgba.begin(), img.rgba.end());
+    return out;
+}
+
 bool writeFile(const std::string& path, const std::string& bytes, std::string* err) {
     std::error_code ec;
     if (fs::path(path).has_parent_path()) fs::create_directories(fs::path(path).parent_path(), ec);
