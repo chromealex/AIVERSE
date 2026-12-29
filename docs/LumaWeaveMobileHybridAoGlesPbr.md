@@ -39,7 +39,7 @@ LumaWeave screen direct-light producer or activate every game/editor host.
   namespaces and UBO binding 8. Missing or extra image declarations,
   other formats, nonzero image bindings, read-write images and unsupported
   layouts refuse translation. Other portable kernels retain their old ABI.
-- GlesComputeRuntime queries real ES version/entry points, compute image
+- opengl/compute.fdg queries real ES version/entry points, compute image
   uniform count, image-unit and combined-output limits. It checks reflection
   of the declared image type/slot and existing UBO/sampler/SSBO resources.
   A dispatch without the required image or with a sampled/write alias is
@@ -84,7 +84,7 @@ LumaWeave screen direct-light producer or activate every game/editor host.
 ## Changed files
 
 - engine/gfx/Gfx.h, engine/gfx/GlesComputeSource.h,
-  engine/gfx/gl/GlesComputeRuntime.h, engine/gfx/gl/GfxGL.cpp
+  engine/gfx/gl/fledge
 - engine/render/LumaWeaveHybridAoComposite.h,
   engine/render/LumaWeaveHybridBackendPolicy.h,
   engine/render/LumaWeavePostProcess.h, engine/render/LumaHost.h

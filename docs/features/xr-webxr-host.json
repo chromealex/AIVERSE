@@ -6,7 +6,7 @@
     "CMakeLists.txt",
     "docs/agents/feature-policy.json",
     "docs/agents/xr.md",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/gfx/gl/GlExternalBlit.h",
     "engine/platform/web/PlatformWeb.cpp",
     "engine/xr/WebXrHost.cpp",

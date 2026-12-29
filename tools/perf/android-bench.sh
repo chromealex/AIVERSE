@@ -205,7 +205,7 @@ cases_gpu() {
     for g in ${G//,/ }; do run "$n" $g $U "$@"; done
   done
 }
-# GLES uniform upload strategy (GfxGL.cpp poolUniforms) + Vulkan, uncapped
+# GLES uniform upload strategy (pools of opengl/draw.fdg) + Vulkan, uncapped
 cases_ubo() {
   run pool gl $U; run ring gl $U NEMI_GL_UBO=ring; run base vulkan $U
   run pool_s050 gl $U NEMI_RENDER_SCALE=0.5; run vsync gl; run vsync vulkan

@@ -1,4 +1,4 @@
-// Android NDK opt-in. Link GfxGL.cpp, EGL, GLESv3 and log with static libc++.
+// Android NDK opt-in. Link nemi_gfx_gl, EGL, GLESv3 and log with static libc++.
 #include "engine/render/ModelVertexPlanes.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>

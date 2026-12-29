@@ -69,7 +69,7 @@
     "demos/museum/stage_website.py",
     "demos/museum/web/isolation.js",
     "demos/museum/web/start.js",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/render/DynamicGiHost.h",
     "tools/renderbench/macro_sand_grass.py",
     "tools/renderbench/macro_vegetation_profiles.py",

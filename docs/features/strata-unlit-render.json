@@ -22,7 +22,7 @@
     "docs/terrain/AGENT_HANDOFF.md",
     "engine/render/ModelGltf.cpp",
     "tests/tests.cpp",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/render/Model.cpp",
     "engine/render/GeometryScene.cpp",
     "engine/render/Model.h",
@@ -54,7 +54,7 @@
         "docs/agent-handoffs/strata-vertex-stream-2026-12-04.md",
         "engine/gfx/VertexPlanes.h",
         "engine/render/ModelVertexPlanes.h",
-        "engine/gfx/gl/GfxGL.cpp"
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp"
       ]
     },
     "architecture": {
