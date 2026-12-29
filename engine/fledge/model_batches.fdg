@@ -263,7 +263,7 @@ fn _allowed(d: Drawing, which: [int], c: Call) -> bool {
 	return !c.checked||c.submit&&n==1&&solid&&!tile&&!c.card&&!c.palette&&c.forced>=2&&c.forced<=4
 }
 
-fn _same_pages(a, b: Paged?) -> bool {
+fn same_pages(a, b: Paged?) -> bool {
 	if let x = a {
 		if let y = b {
 			return x.pages==y.pages&&x.table==y.table&&x.layer==y.layer&&x.border==y.border&&x.across==y.across&&x.down==y.down&&x.levels==y.levels&&
@@ -278,7 +278,7 @@ fn _same_pages(a, b: Paged?) -> bool {
 fn pages_alike(d: Drawing, which: [int]) -> bool {
 	let a = d.items[which[0]]
 	let first = d.others.paged(a.model, a.look)
-	for i in which { if !_same_pages(first, d.others.paged(d.items[i].model, d.items[i].look)) { return false } }
+	for i in which { if !same_pages(first, d.others.paged(d.items[i].model, d.items[i].look)) { return false } }
 	return true
 }
 
@@ -728,6 +728,12 @@ fn palette_fits(d: Drawing, which: [int]) -> bool {
 
 fn _card_row(d: Drawing, item: int) -> int = item<len(d.card_rows) ? d.card_rows[item] : -1
 
+// The number that the row of a solid thing brings: where it was in the picture before, in a pass that writes motion, or else `extra`.
+fn row_number(d: Drawing, item: int, extra: u32) -> u32 {
+	let motion = d.pass.extra==model_choice.Extra.Motion||d.pass.extra==model_choice.Extra.MotionBent
+	return motion&&item<len(d.old_rows)&&d.old_rows[item]!=0&&len(d.items[item].looks)==0 ? d.old_rows[item] : extra
+}
+
 fn _bind_things(d: Drawing, which: [int], c: Call, palette: _Palette) -> bool {
 	let p = d.pass
 	let many = len(which)>1
@@ -740,7 +746,7 @@ fn _bind_things(d: Drawing, which: [int], c: Call, palette: _Palette) -> bool {
 	if c.card { return true }
 	let view = item_rows.View { phase: c.phase, mask: p.mask, levels: shown&&p.view==_LEVELS_VIEW, calls: shown&&p.calls, call: tint }
 	let sorted = !c.submit&&many&&_is_solid(c)&&d.items[which[0]].n.card_fade>0.0&&c.tile==model_choice.Tile.None&&!c.palette&&c.list==List.None
-	let motion = _is_solid(c)&&(p.extra==model_choice.Extra.Motion||p.extra==model_choice.Extra.MotionBent)
+	let solid = _is_solid(c)
 	if many&&len(d.rows)!=p.instances*item_rows.ROW {
 		d.rows = array(p.instances*item_rows.ROW, f32(0.0))
 		d.used_rows = 0
@@ -753,7 +759,7 @@ fn _bind_things(d: Drawing, which: [int], c: Call, palette: _Palette) -> bool {
 		var extra: u32 = c.palette ? u32(_in_palette(d, palette, item)) : 0
 		if palette.full { return false }
 		if c.tile==model_choice.Tile.Receiver { extra = u32(selected_draws.owner_of(selected_draws.DIRECT, item)) }
-		if motion&&item<len(d.old_rows)&&d.old_rows[item]!=0&&len(d.items[item].looks)==0 { extra = d.old_rows[item] }
+		if solid { extra = row_number(d, item, extra) }
 		let other = sorted ? _card_row(d, item) : -1
 		let row = other>=0 ? other : i
 		item_rows.row(d.items[item], view, extra, to, row*item_rows.ROW)

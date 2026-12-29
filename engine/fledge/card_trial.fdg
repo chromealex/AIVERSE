@@ -1,0 +1,443 @@
+// Random pictures for `card_draws` and `card_runs`: many things of a few models, a camera that stays or moves on, what was asked for, and calls of the
+// passes that draw what the card has chosen. What is made here is flat, so that the comparison with the C++ that was there before could read the same.
+use batch_trial
+use card_draws
+use card_runs
+use choice_trial
+use drawn_model
+use gpu
+use item_rows
+use macro_profile
+use model_batches
+use model_choice
+use model_draft
+use model_programs
+use model_queue
+use model_texts
+use model_trial
+
+const ROUNDS = 4
+
+// Names of what can be asked for; `Scene.said` has for each -1 (nothing was said) or a number.
+let NAMES: [str] = ["NEMI_GPU_AUTHORED_DRAWS", "NEMI_GPU_ENCODED_ICB", "NEMI_GPU_ICB_RIGID", "NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH",
+	"NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT", "NEMI_EXPERIMENTAL_ICB_MIXED_VT", "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR", "NEMI_EXPERIMENTAL_ICB_MIXED_PBR",
+	"NEMI_GPU_ICB_ADAPTIVE", "NEMI_BATCH_AUTO", "NEMI_ADAPTIVE_DRAW_GROUPS", "NEMI_MACRO_TEMPORAL_RECEIVERS", "NEMI_MACRO_TEMPORAL_MRT", "NEMI_MACRO_GPU_ICB",
+	"NEMI_GPU_COMPACT_DRAW_RECORDS", "NEMI_GPU_ICB_MIN_COMMANDS"]
+
+struct Scene {
+	c: choice_trial.Case
+	s: batch_trial.Setup
+	models: [drawn_model.Model]
+	said: [int]
+	on, many, repeats, icb, scale: int // may draw, share commands, rows of many; the card writes lists; percent of the detail
+	fence: int // of the first picture
+	rounds: [Round]
+}
+
+struct Round {
+	step: int // pictures since the last one
+	items: [model_queue.Item]
+	changed: int // a model with another look, or -1
+	early, source, late: int // lists of the two passes, or 0
+	order: [int]
+	starts: [int] // where in it rows begin
+}
+
+fn _yes(d: model_trial.Dice, percent: int) -> int = model_trial.chance(d, percent) ? 1 : 0
+
+fn cells(sc: Scene) -> [long] {
+	let o = choice_trial.cells(sc.c)
+	for v in batch_trial.setup_cells(sc.s) { push(o, v) }
+	for v in sc.said { push(o, v) }
+	for v in [sc.on, sc.many, sc.repeats, sc.icb, sc.scale, sc.fence, len(sc.models), len(sc.rounds)] { push(o, v) }
+	for r in sc.rounds {
+		for v in [r.step, len(r.items), r.changed, r.early, r.source, r.late, len(r.order), len(r.starts)] { push(o, v) }
+		for v in r.order { push(o, v) }
+		for v in r.starts { push(o, v) }
+	}
+	return o
+}
+
+// ---- What there is
+
+fn _part(d: model_trial.Dice, first: int) -> drawn_model.Part {
+	let half = vec3(0.1+model_trial.share(d), 0.2, 0.1+model_trial.share(d))
+	let at = model_trial.spot(d, 1.0)
+	return drawn_model.Part { first: u32(first), count: u32(3+3*model_trial.below(d, 8)), first_vertex: u32(first), vertices: 30, material: 0, joints: [], looks: [],
+		low: at-half, high: at+half, shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+}
+
+// Four meshes of two parts; the first one has simpler ones.
+fn _fill(d: model_trial.Dice, m: drawn_model.Model, id: int, page: bool) {
+	m.id = u64(id)
+	m.page = page ? 9 : 0
+	m.vertices = page ? 41 : 40+id*10
+	m.indices = page ? 42 : 45+id*10
+	m.base_vertex = page ? u32(model_trial.below(d, 3)*500) : 0
+	m.first_index = page ? u32(model_trial.below(d, 3)*300) : 0
+	m.clips = model_trial.chance(d, 10) ? 70+id : 0
+	m.shapes = model_trial.chance(d, 10) ? 80+id : 0
+	m.shapes_wide = 512
+	m.alias = model_trial.chance(d, 3)
+	m.in_clusters = model_trial.chance(d, 3)
+	m.shape_change = u64(id*3)
+	m.look_change = u64(id*5)
+	m.meshes = []
+	m.nodes = []
+	for i in 0..4 {
+		let e = model_trial.empty_mesh()
+		push(e.parts, _part(d, 100*i))
+		push(e.parts, _part(d, 100*i+50))
+		push(m.meshes, e)
+		push(m.nodes, drawn_model.Node { mesh: i, skin: -1, loose: false, bent: [] })
+	}
+	let levels = model_trial.chance(d, 50) ? 1 : 3
+	for i in 1..levels+1 { push(m.meshes[0].simpler, model_draft.Simpler { mesh: i, pixels: f32(400>>i), bends: [] }) }
+	if model_trial.chance(d, 4) { m.vertices = 0 }
+}
+
+fn _look(d: model_trial.Dice, l: drawn_model.Look, plain: bool) {
+	if !plain { return }
+	l.alpha = model_trial.chance(d, 85) ? model_draft.Alpha.Opaque : model_draft.Alpha.Mask
+	l.light = model_trial.chance(d, 90) ? drawn_model.Light.Real : drawn_model.Light.Plain
+	l.clear = false
+	l.scatter = 0.0
+	l.block.mode = drawn_model.plain_look().block.mode
+	l.fine = drawn_model.plain_look().fine
+	l.normals = 1
+}
+
+// One as the case wants it, the same again, one with another colour, one with another picture; or fine surfaces.
+fn _looks(d: model_trial.Dice, seed: int, c: choice_trial.Case, code: drawn_model.Graph?) -> [drawn_model.Look] {
+	let a = choice_trial.some_look(seed, c)
+	_look(d, a, model_trial.chance(d, 90))
+	if model_trial.chance(d, 15) {
+		let names = macro_profile.presets()
+		a.fine = macro_profile.preset(names[model_trial.below(d, len(names))])
+	}
+	let again = drawn_model.copied(a)
+	let colour = drawn_model.copied(a)
+	colour.colour = vec4(model_trial.share(d), 0.25, 0.75, a.colour.w)
+	colour.metal = model_trial.share(d)
+	let other = drawn_model.copied(a)
+	other.picture = (a.picture+2)%4
+	if model_trial.chance(d, 20) { other.both_sides = !a.both_sides }
+	let out = [a, again, colour, other]
+	for l in out { l.graph = code }
+	if model_trial.chance(d, 20) { other.graph = none } else if model_trial.chance(d, 50) { sort_by(other.graph_pictures, (x, y) => x>y) }
+	return out
+}
+
+fn _wants_level(m: drawn_model.Model, percent: int, d: model_trial.Dice) -> bool = model_trial.chance(d, percent)&&len(m.meshes[0].simpler)>0
+
+struct _Mix { levels, fades, moving, odd, models, looks, spread: int } // percent; `models`: how many of them
+
+// Something that the card must not draw, or not with others.
+fn _spoil(d: model_trial.Dice, it: model_queue.Item) {
+	match model_trial.below(d, 26) {
+		0 => it.n.in_view = false
+		1 => it.n.rigid = false
+		2 => it.n.side = 1
+		3 => it.n.count = 0
+		4 => it.chosen = drawn_model.Chosen { commands: 7000, mesh: 0, part: 0, material: 0, first: 0, count: 3 }
+		5 => it.stream = drawn_model.Stream { buffer: 9000, count: 3 }
+		6 => it.n.joints = 0
+		7 => it.n.shapes = 0
+		8 => it.n.baked = true
+		9 => it.n.light = 1+model_trial.below(d, 2)
+		10 => it.n.colour_role = 1+model_trial.below(d, 2)
+		11 => it.n.shadow_role = 1+model_trial.below(d, 2)
+		12 => it.looks = [it.model.looks[0], it.model.looks[2], it.model.looks[3]]
+		13 => it.n.asks_hidden = true
+		14 => it.n.tint.w = 0.5
+		15 => it.n.flags |= drawn_model.CLEAR
+		16 => it.n.flags |= drawn_model.FADES_SOLID
+		17 => it.n.flags |= drawn_model.REVEALS
+		18 => it.n.burnt = 0.25
+		19 => it.n.outline.w = 1.0
+		20 => it.n.fade = 0.5
+		21 => it.n.fades_out = true
+		22 => it.n.bends = true
+		23 => it.n.node = 1
+		24 => it.n.flags |= 1024
+		_ => it.n.page = 2
+	}
+}
+
+fn _level(d: model_trial.Dice, it: model_queue.Item, fades: bool) {
+	let m = it.model
+	let p = m.meshes[0].parts[0]
+	it.n.card_first = p.first+m.first_index
+	it.n.card_count = p.count
+	it.n.card_mesh = 0
+	it.n.card_pixels = 200.0
+	it.n.card_error = model_trial.share(d)
+	it.n.card_shadow = 20.0
+	it.n.level_low = m.meshes[0].parts[0].low
+	it.n.level_high = m.meshes[0].parts[0].high
+	if fades { it.n.card_fade = 0.15 }
+}
+
+fn _thing(d: model_trial.Dice, sc: Scene, k: _Mix, at: int) -> model_queue.Item {
+	let m = sc.models[model_trial.below(d, k.models)]
+	let has_level = _wants_level(m, k.levels, d)
+	let any = !has_level||model_trial.chance(d, k.spread) // the processor has already chosen another level
+	let mesh = any ? model_trial.below(d, 4) : 0
+	let part = any ? model_trial.below(d, 2) : 0
+	let look = model_trial.chance(d, k.looks) ? model_trial.below(d, 4) : 0
+	let it = model_queue.plain_item(m, m.looks[look])
+	let p = m.meshes[mesh].parts[part]
+	it.part = p
+	it.n.mesh = mesh
+	it.n.node = mesh
+	it.n.part = part
+	it.n.material = look
+	it.n.first = p.first
+	it.n.count = p.count
+	it.n.rigid = true
+	it.n.call = u64(at+1)
+	it.n.looks_key = m.id*64+m.look_change
+	it.n.flags = model_trial.chance(d, k.moving) ? 0 : drawn_model.STATIC
+	it.n.level = f32(model_trial.below(d, 5)-1)
+	it.n.tint = vec4(model_trial.share(d), 1.0, 0.5, 1.0)
+	it.n.world = model_trial.place(d, 20.0)
+	it.n.team = vec3(0.0, model_trial.share(d), 1.0)
+	it.n.flash = model_trial.share(d)
+	if has_level { _level(d, it, model_trial.chance(d, k.fades)) }
+	if model_trial.chance(d, k.odd) { _spoil(d, it) }
+	return it
+}
+
+// The second half of a change that the processor has begun.
+fn _halves(d: model_trial.Dice, items: [model_queue.Item]) {
+	for i in 1..len(items) {
+		let a = items[i-1]
+		if a.n.card_fade==0.0||a.n.card_part!=0||!model_trial.chance(d, 10) { continue }
+		a.n.card_part = 1
+		a.n.fade = 0.5
+		if model_trial.chance(d, 10) { continue } // alone
+		let b = model_queue.twin(a)
+		b.n.card_part = 2
+		b.n.fades_out = true
+		b.part = a.model.meshes[a.model.meshes[0].simpler[0].mesh].parts[0]
+		b.n.mesh = a.model.meshes[0].simpler[0].mesh
+		b.n.part = 0
+		b.n.first = b.part.first
+		b.n.count = b.part.count
+		items[i] = b
+	}
+}
+
+fn _order(d: model_trial.Dice, items: [model_queue.Item]) -> [int] {
+	let out: [int] = []
+	for i in 0..len(items) { if items[i].n.card_fade>0.0||model_trial.chance(d, 10) { push(out, i) } }
+	if model_trial.chance(d, 90) {
+		sort_by(out, (a, b) => items[a].model.id!=items[b].model.id ? items[a].model.id<items[b].model.id :
+			items[a].n.material!=items[b].n.material ? items[a].n.material<items[b].n.material : a<b)
+	}
+	for _ in 0..len(out)/20 {
+		let i = model_trial.below(d, len(out))
+		let j = model_trial.below(d, len(out))
+		let x = out[i]
+		out[i] = out[j]
+		out[j] = x
+	}
+	return out
+}
+
+// `base`: from which numbers the things are made; the same ones make the same things.
+fn _round(sc: Scene, seed, base, n, at: int, k: _Mix) -> Round {
+	let d = model_trial.dice(base)
+	let items: [model_queue.Item] = []
+	for i in 0..n { push(items, _thing(d, sc, k, i)) }
+	if k.fades>0&&base%2==0 { _halves(d, items) }
+	let e = model_trial.dice(seed*7+at)
+	if at>0&&model_trial.chance(e, 40) { for it in items { it.n.world = model_trial.place(e, 20.0) } }
+	if at>0&&model_trial.chance(e, 20) { _spoil(e, items[model_trial.below(e, n)]) }
+	let r = Round { step: model_trial.chance(e, 90) ? 1 : model_trial.below(e, 4), items: items, changed: -1, early: 0, source: 0, late: 0, order: _order(e, items), starts: [] }
+	if model_trial.chance(e, 85) {
+		r.early = 900
+		r.source = 900
+	}
+	if r.early!=0&&model_trial.chance(e, 85) { r.late = 902 }
+	if len(r.order)>0 { for _ in 0..4 { push(r.starts, model_trial.below(e, len(r.order))) } }
+	return r
+}
+
+fn _said(d: model_trial.Dice) -> [int] {
+	let out: [int] = []
+	for p in [80, 80, 60, 60, 60, 60, 65, 65, 25, 15, 20, 30, 90, 70, 20] { push(out, model_trial.chance(d, 8) ? -1 : _yes(d, p)) }
+	push(out, [-1, 2, 3, 5, 8, 16, 300, 1][model_trial.below(d, 8)])
+	return out
+}
+
+fn _case(d: model_trial.Dice, c: choice_trial.Case, usual: bool) {
+	c.tile = 0
+	c.ray = 0
+	c.forced = -1
+	c.checked = 0
+	c.phase = 1
+	c.graph = model_trial.chance(d, 25) ? 3 : 0
+	c.graph_gives &= 127
+	if !usual { return }
+	c.backend = model_trial.chance(d, 80) ? 0 : 1
+	c.main = 1
+	c.aside = 0
+	c.sky = 0
+	c.rooms = 0
+	c.around = 0
+	c.extra = 0
+	c.capture = 0
+	c.pages = model_trial.chance(d, 30) ? 1+_yes(d, 10) : 0
+}
+
+fn some_scene(seed: int, wind, canopy: drawn_model.Code?) -> Scene {
+	let base = batch_trial.some_scene(seed*10, wind, canopy)
+	let d = model_trial.dice(seed+9000001)
+	let c = base.c
+	_case(d, c, model_trial.chance(d, 92))
+	let s = base.s
+	if model_trial.chance(d, 8) { s.width = 4000 }
+	let models = base.models
+	let pooled = model_trial.chance(d, 70)
+	for i in 0..len(models) {
+		_fill(d, models[i], i+1, pooled)
+		models[i].looks = _looks(d, seed*10+(model_trial.chance(d, 50) ? 0 : i*10), c, choice_trial.some_graph(c, wind, canopy))
+	}
+	let sc = Scene { c: c, s: s, models: models, said: _said(d), on: _yes(d, 97), many: _yes(d, 97), repeats: _yes(d, 95), icb: _yes(d, 92),
+		scale: 50+model_trial.below(d, 100), fence: _yes(d, 97), rounds: [] }
+	let n = [6, 20, 40, 90, 150][model_trial.below(d, 5)]
+	let kind = model_trial.below(d, 4)
+	let k = _Mix { levels: [0, 30, 95, 95][kind], fades: [0, 50, 90, 100][kind], moving: model_trial.chance(d, 40) ? 30 : 0, odd: model_trial.below(d, 3)*3,
+		models: 1+model_trial.below(d, len(models)), looks: [0, 10, 60][model_trial.below(d, 3)], spread: [0, 0, 50][model_trial.below(d, 3)] }
+	for i in 0..ROUNDS {
+		let again = i>0&&model_trial.chance(d, 60)
+		push(sc.rounds, _round(sc, seed, seed*16+(again ? 0 : i), n, i, k))
+		if i>0&&model_trial.chance(d, 15) { sc.rounds[i].changed = model_trial.below(d, len(models)) }
+	}
+	return sc
+}
+
+// Before a round: a model gets another look.
+fn change(sc: Scene, at: int) {
+	let m = sc.rounds[at].changed
+	if m<0 { return }
+	let l = sc.models[m].looks[2]
+	l.colour = vec4(f32(at)*0.125, 0.5, 0.25, l.colour.w)
+	l.rough = f32(at)*0.25
+	sc.models[m].look_change += 1
+	for r in sc.rounds[at..] { for it in r.items { if it.model.id==sc.models[m].id { it.n.looks_key += 1 } } }
+}
+
+// ---- What came of it
+
+fn _add(o: [long], row: [long]) { for x in row { push(o, x) } }
+fn _one(b: bool) -> long = b ? 1 : 0
+
+fn _list(o: [long], e: card_draws.Encoded) {
+	push(o, len(e.which))
+	for i in e.which { push(o, i) }
+	_add(o, [e.token, long(e.receivers), _one(e.fine), e.normals, e.heights, long(e.shape_change), long(e.look_change), _one(e.paged!=none), e.cover,
+		_one(e.own_paged), _one(e.own), _one(e.mixed_paged), _one(e.mixed), _one(e.mixed_graphs), _one(e.graph), e.ticket.index, len(e.tickets)])
+	for t in e.tickets { push(o, t.index) }
+}
+
+fn _prepared(o: [long], c: card_draws.CardDraws, n: int) {
+	let k = c.counts
+	_add(o, [k.fit, k.moving, k.levels, k.tried, k.made, k.refused, k.lost, k.groups, _one(k.plain), _one(c.ready), _one(card_draws.is_compact(c)),
+		card_draws.output(c), c.auto_least, c.auto_misses])
+	_add(o, card_draws.sent(c))
+	push(o, len(c.slots))
+	for s in c.slots { push(o, s) }
+	push(o, len(c.records))
+	for v in c.records { push(o, long(v)) }
+	push(o, len(c.lists))
+	for e in c.lists { _list(o, e) }
+}
+
+fn _runs(o: [long], c: card_draws.CardDraws) {
+	_add(o, [c.counts.tried, c.counts.made, c.counts.refused])
+	if let r = card_draws.runs(c) {
+		push(o, len(r.items))
+		if len(r.items)==0 { return }
+		for i in r.items { push(o, i) }
+		push(o, len(r.pages))
+		for p in r.pages { _add(o, [p.from, p.to, p.first, p.slots, p.used]) }
+		_add(o, [r.slots, r.lanes, r.early, r.late])
+	} else { push(o, -1) }
+}
+
+fn _drawn(o: [long], c: card_draws.CardDraws, d: model_batches.Drawing) {
+	_add(o, [d.counts.calls, d.counts.draws[1], c.counts.drawn, c.counts.lost, c.counts.calls, c.hiding.again, len(c.hiding.later)])
+}
+
+fn _drawing(sc: Scene, r: Round, g: gpu.Gpu, sources: model_texts.Sources, camera: [f32], w: card_draws.Wishes, marks: [long]) -> model_batches.Drawing {
+	let refused: [str] = []
+	let shown = batch_trial.Scene { c: sc.c, s: sc.s, models: sc.models, items: r.items, steps: [] }
+	let d = batch_trial.drawing_of(shown, g, sources, camera, refused)
+	d.others.sent = x => _add(marks, [x.item, x.kind, x.pipeline])
+	return d
+}
+
+// `k`: the kernels; `metal`: what only that system can do. Gives a row of numbers for each picture.
+fn run(sc: Scene, g: gpu.Gpu, sources: model_texts.Sources, camera: [f32], k: card_draws.Kernels, metal: card_runs.Metal, next: fn(int)) -> [[long]] {
+	let w = card_draws.wishes(name => _value(sc, name))
+	let c = card_draws.card_draws(w, k)
+	c.on = sc.on!=0
+	let out: [[long]] = []
+	for at in 0..len(sc.rounds) {
+		change(sc, at)
+		let r = sc.rounds[at]
+		next(r.step)
+		let o: [long] = []
+		push(out, o)
+		let marks: [long] = []
+		let d = _drawing(sc, r, g, sources, camera, w, marks)
+		d.pass.card_fine = it => card_draws.may_draw_fine(w, d, it)
+		card_draws.prepare(c, d, card_draws.Scene { many: sc.many!=0, repeats: sc.repeats!=0, scale: f32(sc.scale)*0.01, probe: false, reserved: [] }, false)
+		_prepared(o, c, len(r.items))
+		_passes(o, sc, r, c, d, metal)
+		push(o, -7)
+		_add(o, marks)
+		if !gpu.healthy(g) { return out }
+	}
+	return out
+}
+
+fn _value(sc: Scene, name: str) -> str {
+	for i in 0..len(NAMES) { if NAMES[i]==name { return sc.said[i]<0 ? "" : str(sc.said[i]) } }
+	return ""
+}
+
+fn _passes(o: [long], sc: Scene, r: Round, c: card_draws.CardDraws, d: model_batches.Drawing, metal: card_runs.Metal) {
+	c.hiding.later = []
+	c.hiding.again = 0
+	let paged = sc.c.pages!=0
+	if r.early!=0 { card_runs.prepare(c, d, metal, r.early, r.source, false, paged) }
+	_runs(o, c)
+	for page in 0..3 { push(o, _one(card_runs.draw_page(c, d, metal, page, false))) }
+	_drawn(o, c, d)
+	if len(c.records)>0 {
+		for from in r.starts {
+			push(o, card_runs.draw_row(c, d, metal, r.order[from..], [], r.early, card_draws.output(c)))
+			_drawn(o, c, d)
+		}
+	}
+	for p in c.hiding.later { _add(o, [p.item, p.slot, p.which]) }
+	if r.late==0 { return }
+	card_runs.prepare(c, d, metal, r.late, r.source, true, paged)
+	_runs(o, c)
+	var i = 0
+	while i<len(c.hiding.later) {
+		let p = c.hiding.later[i]
+		if p.which==card_draws.ORDERED {
+			push(o, _one(card_runs.draw_page(c, d, metal, p.slot, true)))
+			i += 1
+		} else {
+			let n = card_runs.draw_row(c, d, metal, [], c.hiding.later[i..], r.late, card_draws.output(c))
+			push(o, n)
+			i += max(n, 1)
+		}
+		_drawn(o, c, d)
+	}
+}

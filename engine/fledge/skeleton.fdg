@@ -25,6 +25,8 @@ struct Skeleton {
 	skins: [model_draft.Skin]
 	skinned: int // the skin of the first node with a mesh that has one, or -1
 	bends: bool // whether a clip changes the use of shapes
+	shapes: [[str]] // the names of the shapes of the mesh of each node
+	shape_counts: [int] // how many the parts of that mesh have; -1: there is no such mesh
 }
 
 // Numbers of a key, and in what the first value of a track is counted.
@@ -103,10 +105,31 @@ fn of(id: u64, nodes: [model_draft.Node], clips: [model_draft.Clip], skins: [mod
 		if skinned<0&&n.skin>=0&&n.mesh>=0 { skinned = n.skin }
 	}
 	return Skeleton { id: id, names: map(nodes, n => n.name), parents: parents, order: model_rows.node_order(parents), bind: bind, clips: map(clips, c => packed(c)),
-		skins: skins, skinned: skinned, bends: any(clips, c => any(c.channels, h => h.path==model_draft.Path.Bend)) }
+		skins: skins, skinned: skinned, bends: any(clips, c => any(c.channels, h => h.path==model_draft.Path.Bend)), shapes: map(nodes, n => _no_names()),
+		shape_counts: array(len(nodes), 0) }
 }
 
-fn of_draft(id: u64, d: model_draft.Draft) -> Skeleton = of(id, d.nodes, d.clips, d.skins)
+fn _no_names() -> [str] = []
+
+fn of_draft(id: u64, d: model_draft.Draft) -> Skeleton {
+	let s = of(id, d.nodes, d.clips, d.skins)
+	know_shapes(s, d.nodes, d.meshes)
+	return s
+}
+
+// Only faces and poses on another skeleton ask for the shapes.
+fn know_shapes(s: Skeleton, nodes: [model_draft.Node], meshes: [model_draft.Mesh]) {
+	for i in 0..len(nodes) {
+		let m = nodes[i].mesh
+		if m<0 { continue }
+		if m>=len(meshes) {
+			s.shape_counts[i] = -1
+			continue
+		}
+		s.shapes[i] = meshes[m].bend_names
+		for b in meshes[m].bends { s.shape_counts[i] = max(s.shape_counts[i], b.count) }
+	}
+}
 
 fn node(s: Skeleton, name: str) -> int {
 	for i in 0..len(s.names) {

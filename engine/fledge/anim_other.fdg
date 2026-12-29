@@ -1,0 +1,124 @@
+// A pose on another skeleton, for the simpler models that are seen from far: a plan is made once for a pair of models and serves any number of figures.
+// Only for what is seen: the skeleton that plays stays the one that counts.
+use pose
+use pose_other as other
+use skeleton as sk
+
+// Each node that is seen follows the one of the same name, if there is one; shapes follow nothing yet.
+fn by_names(source, seen: sk.Skeleton, scale: f32) -> other.Follows = other.Follows { nodes: map(seen.names, n => sk.node(source, n)), bends: [], scale: scale }
+
+fn rig(s: sk.Skeleton) -> other.Rig = other.Rig { rows: s.bind.rows, parents: s.parents, bends: map(s.shape_counts, n => max(n, 0)) }
+
+// Shapes that follow those of the same name. `source_names`, `seen_names`: the names of the shapes of each node.
+fn shapes_by_names(source, seen: sk.Skeleton, source_names, seen_names: [[str]], m: other.Follows) -> other.Follows! {
+	let from = rig(source)
+	let to = rig(seen)
+	if len(source_names)!=len(source.names)||len(seen_names)!=len(seen.names)||len(m.nodes)!=len(seen.names) { fail("morph name table / rig mapping size mismatch") }
+	let bends = array(len(seen.names)*pose.BENDS, -1)
+	for i in 0..len(seen.names) {
+		let s = m.nodes[i]
+		if s<-1||s>=len(source.names) { fail("invalid mapped morph source node") }
+		if s<0 { continue }
+		if from.bends[s]>pose.BENDS||to.bends[i]>pose.BENDS||len(source_names[s])!=from.bends[s]||len(seen_names[i])!=to.bends[i] {
+			fail("incomplete morph names or channel count exceeds limit")
+		}
+		let own = array(len(seen_names[i]), -1)
+		if !other.by_name(source_names[s], seen_names[i], own) { fail("empty or ambiguous morph name") }
+		for k in 0..len(own) { bends[i*pose.BENDS+k] = own[k] }
+	}
+	let out = other.Follows { nodes: m.nodes, bends: bends, scale: m.scale }
+	if other.check(from, to, out).fault!=other.FollowFault.None { fail("semantic morph channels incompatible with rig") }
+	return out
+}
+
+fn shapes_of_files(source, seen: sk.Skeleton, m: other.Follows) -> other.Follows! = shapes_by_names(source, seen, source.shapes, seen.shapes, m)?
+
+// Good for one pair of models as they were published: the host counts up a generation when it reads a model anew.
+struct Plan {
+	source, seen: u64 // the skeletons
+	source_generation, seen_generation: u64
+	scale: f32
+	bind: pose.Pose
+	steps: [other.FollowStep]
+	bends: [int]
+	mapped: int
+}
+
+enum PlanStatus {
+	Ready
+	NoSourceGeneration
+	NoSeenGeneration
+	OtherSource
+	OtherSeen
+	OtherSourceGeneration
+	OtherSeenGeneration
+	Shape
+}
+
+fn status_text(s: PlanStatus) -> str = match s {
+	Ready => "ready"
+	NoSourceGeneration => "source asset generation missing"
+	NoSeenGeneration => "visual asset generation missing"
+	OtherSource => "source model identity changed"
+	OtherSeen => "visual model identity changed"
+	OtherSourceGeneration => "source asset generation changed"
+	OtherSeenGeneration => "visual asset generation changed"
+	Shape => "compiled map shape invalid"
+}
+
+fn status(p: Plan, source, seen: sk.Skeleton, source_generation, seen_generation: u64) -> PlanStatus {
+	if source_generation==0 { return PlanStatus.NoSourceGeneration }
+	if seen_generation==0 { return PlanStatus.NoSeenGeneration }
+	if p.source!=source.id { return PlanStatus.OtherSource }
+	if p.seen!=seen.id { return PlanStatus.OtherSeen }
+	if p.source_generation!=source_generation { return PlanStatus.OtherSourceGeneration }
+	if p.seen_generation!=seen_generation { return PlanStatus.OtherSeenGeneration }
+	return len(p.steps)==len(seen.names) ? PlanStatus.Ready : PlanStatus.Shape
+}
+
+// None: `describe` tells why.
+fn plan(source, seen: sk.Skeleton, m: other.Follows, source_generation, seen_generation: u64) -> Plan? {
+	let report = describe(source, seen, m, source_generation, seen_generation)
+	if report.fault!=other.FollowFault.None { return none }
+	let bind = sk.at_rest(seen)
+	let steps: [other.FollowStep] = array(len(m.nodes), other.FollowStep { turn: vec4(0.0), back: vec4(0.0), place: vec3(0.0), size: vec3(0.0), from_place: vec3(0.0),
+		from_size: vec3(0.0), source: -1, first: 0, count: 0 })
+	let bends = other.steps(source.bind.rows, seen.bind.rows, m.nodes, m.bends, steps)
+	return Plan { source: source.id, seen: seen.id, source_generation: source_generation, seen_generation: seen_generation, scale: m.scale, bind: bind, steps: steps,
+		bends: bends, mapped: report.mapped }
+}
+
+fn describe(source, seen: sk.Skeleton, m: other.Follows, source_generation, seen_generation: u64) -> other.FollowReport {
+	if source_generation==0||seen_generation==0 { return other.FollowReport { fault: other.FollowFault.NoGeneration, node: 0, mapped: 0, unbound: 0 } }
+	return other.check(rig(source), rig(seen), m)
+}
+
+fn fault_text(f: other.FollowFault) -> str = match f {
+	None => "valid"
+	NoGeneration => "missing asset publication generation"
+	Shape => "map length does not match visual rig"
+	Scale => "nonfinite or out-of-range translation scale"
+	NoNodes => "no visual nodes reference source bones"
+	Source => "target node maps to an invalid source node"
+	Twice => "multiple visual nodes map to the same source bone"
+	Circle => "visual skeleton hierarchy has a cycle"
+	Parent => "visual skeleton parent index is invalid"
+	Family => "source and visual mapped hierarchy disagree"
+	Bends => "morph map references unavailable channel"
+	NotFinite => "source or visual bind has nonfinite transform"
+	NoSize => "source bind scale is zero or degenerate"
+	Other => "unsupported rig retarget mapping"
+}
+
+struct Followed {
+	pose: pose.Pose
+	places: [mat4]
+}
+
+// None: the plan is not for these models, or the pose has numbers that are not finite. Then show the pose at rest.
+fn follow(p: Plan, source, seen: sk.Skeleton, source_generation, seen_generation: u64, from: pose.Pose) -> Followed? {
+	if status(p, source, seen, source_generation, seen_generation)!=PlanStatus.Ready||len(from.rows)!=len(source.names) { return none }
+	let to = sk.copied(p.bind)
+	if !other.follow(p.steps, p.bends, p.scale, from, to) { return none }
+	return Followed { pose: to, places: sk.places(seen, to) }
+}

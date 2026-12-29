@@ -12,6 +12,9 @@ fn is_plain(path: str) -> bool {
 	return false
 }
 
+// A folder, no link to one.
+fn is_folder(path: str) -> bool = !fs.is_link(path)&&fs.is_dir(path)
+
 fn read(path: str) -> str! {
 	if !is_plain(path) { fail("Not a regular project document: "+path) }
 	let info = fs.info(path)?

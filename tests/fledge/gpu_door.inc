@@ -118,7 +118,7 @@ destroyAccel #118
 createTextureTable 1024 table
 writeTextureTable #119 5 #91 #0 #92 3
 destroyTextureTable #119
-prepareIcb #93 #94 #95 4 9 2 {1 2 3}
+prepareIcb #93 #94 #95 4 9 2 {0 0 128 63 0 0 0 64 0 0 64 64}
 executeIcb 201
 prepareIcbVirtual 9 2 #56 #57 #58 59 62 yes yes #65 #70 71 106 107 #108 #111
 executeIcb 202

@@ -1,0 +1,399 @@
+// New textures of a project that are not half there after a crash: a folder in the cache says what is being made, holds the files until all of
+// them are ready, and knows their hashes. What a crash left can be looked at, put aside, taken back, or finished; nothing here removes a texture.
+//
+// .aiverse-cache/texture-publications/ID/{intent.json,files.json,stage/}, ID = "set-NAME" for a folder of textures, "image-NAME.OUTPUT" for one.
+//
+// GPU-TWIN: exempt — files.
+use fs
+use game_data as data
+use ops
+use project_journal as journal
+use safe_files as files
+use texture_fields as fields
+use texture_graphs as graphs
+use texture_ops
+
+const _MOST_INTENT: long = 4096
+const _MOST_EVIDENCE: long = 16384
+const _MOST_MANIFEST: long = 524288
+const _MOST_FILE: long = 33554432
+const _MOST_ROWS = 256
+const _MOST_SLOTS = 10000
+const _FOLDER = "/"+journal.CACHE+"/texture-publications"
+const _LOCK = "/asset-writer.lock"
+
+struct Intent {
+	id, name, output: str // `output` is "" for a folder of textures
+}
+
+fn _is_output(s: str) -> bool {
+	if let _ = texture_ops.output_kind(s) { return true }
+	return false
+}
+
+fn _is_slot(s: str) -> bool {
+	if s==""||len(s)>128||s=="."||s==".." { return false }
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='_'||c=='-'||c=='.') { return false } }
+	return true
+}
+
+fn _id(name, output: str) -> str = output=="" ? "set-"+name : "image-"+name+"."+output
+
+fn _parsed(path: str, most: long, wrong: str) -> data.Node! {
+	if !files.is_plain(path)||fs.info(path)?.size>most { fail(wrong) }
+	return data.parse(files.read(path)?)?
+}
+
+fn _version(j: data.Node) -> long = ops.whole_of(data.member(j, "version"), 0)
+
+// ---- places
+
+fn _root(project: str) -> str! {
+	if fs.is_link(project+"/"+journal.CACHE)||fs.is_link(project+_FOLDER) { fail("Unsafe texture journal path") }
+	return project+_FOLDER
+}
+
+fn _aside(project: str) -> str! {
+	let dir = _root(project)?+"-quarantine"
+	if fs.is_link(dir) { fail("Unsafe quarantine directory") }
+	return dir
+}
+
+fn _place(i: Intent) -> str = "content/textures/"+(i.output=="" ? i.name : i.name+"_"+i.output+".png")
+
+fn _destination(project: str, i: Intent) -> str! {
+	if fs.is_link(project+"/content")||fs.is_link(project+"/content/textures") { fail("Unsafe texture destination") }
+	return project+"/"+_place(i)
+}
+
+// Where textures were made before they had a folder of their own in the cache.
+fn _old_stage(project: str, i: Intent) -> str = i.output=="" ? project+"/content/textures/."+i.name+".stage" : project+"/"+_place(i)+".stage"
+
+fn _must_be_free(project: str, i: Intent) -> ! {
+	if files.is_taken(_destination(project, i)?)||files.is_taken(_old_stage(project, i)) { fail("Texture destination or legacy staging already exists") }
+}
+
+// ---- the lock of everything that writes assets
+
+fn _take(project: str, disk: journal.Disk) -> str! {
+	if project==""||!fs.is_dir(project) { fail("Invalid project asset lock root") }
+	let cache = fs.real(project)?+"/"+journal.CACHE
+	if fs.is_link(cache) { fail("Unsafe project asset lock cache") }
+	fs.make_dir(cache)?
+	let lock = cache+_LOCK
+	if fs.is_link(lock)||fs.is_dir(lock) { fail("Legacy or unsafe asset lock; inspect offline") }
+	disk.lock(lock)?
+	return lock
+}
+
+// ---- what was made
+
+fn _hash(path: str) -> str! {
+	if !files.is_plain(path)||fs.info(path)?.size>_MOST_FILE { fail("Invalid publication file") }
+	return journal.digest(files.read(path)?)
+}
+
+fn _intent(folder: str) -> Intent! {
+	let wrong = "Invalid isolated publication journal"
+	if !files.is_folder(folder) { fail(wrong) }
+	let j = _parsed(folder+"/intent.json", _MOST_INTENT, wrong)?
+	let name = data.text_in(j, "name", "")
+	let output = data.text_in(j, "output", "")
+	if _version(j)!=2||!fields.is_name(name)||output!=""&&!_is_output(output) { fail("Invalid isolated publication identity") }
+	return Intent { id: _id(name, output), name, output }
+}
+
+// The files that the graph of a folder of textures makes.
+fn _files_of(manifest: data.Node) -> {str: bool}! {
+	let text = data.write(data.member(manifest, "graph"))
+	let own = data.member(manifest, "overrides")
+	var g = graphs.read(text, "")?
+	if own.kind!=data.OBJECT||len(own.items)>0 { g = graphs.read(text, data.write(own))? }
+	let out = {"texture-set.json": true}
+	for name in g.outputs { out[name+".png"] = true }
+	return out
+}
+
+fn _is_same(a, b: {str: bool}) -> bool {
+	if len(a)!=len(b) { return false }
+	for k in keys(a) { if !has(b, k) { return false } }
+	return true
+}
+
+fn _check_stage(folder: str, i: Intent) -> ! {
+	let stage = folder+"/stage"
+	if !files.is_folder(stage) { fail("Missing complete staged evidence") }
+	let rows = _parsed(folder+"/files.json", _MOST_EVIDENCE, "Missing complete staged evidence")?
+	if rows.kind!=data.LIST||len(rows.items)==0||len(rows.items)>10 { fail("Invalid staged evidence") }
+	var wanted = {"payload": true}
+	if i.output=="" {
+		let doc = _parsed(stage+"/texture-set.json", _MOST_MANIFEST, "Invalid staged texture manifest")?
+		if _version(doc)!=1 { fail("Unsupported texture manifest") }
+		wanted = _files_of(doc)?
+	}
+	let seen: {str: bool} = {}
+	for row in rows.items {
+		let name = data.text_in(row, "file", "")
+		let hash = data.text_in(row, "sha256", "")
+		if !has(wanted, name)||has(seen, name)||len(hash)!=64||_hash(stage+"/"+name)?!=hash { fail("Staged texture evidence mismatch") }
+		seen[name] = true
+	}
+	if !_is_same(wanted, seen) { fail("Incomplete staged texture set") }
+	let there = fs.list(stage)?
+	for name in there { if !has(wanted, name)||!files.is_plain(stage+"/"+name) { fail("Unexpected staged texture file") } }
+	if len(there)!=len(wanted) { fail("Incomplete staged texture files") }
+}
+
+// Whether what is at its place is what files.json says.
+fn _is_as_said(rows: data.Node, at: str, i: Intent) -> bool {
+	let is_set = i.output==""
+	if rows.kind!=data.LIST||len(rows.items)==0||len(rows.items)>10 { return false }
+	let seen: {str: bool} = {}
+	for row in rows.items {
+		let name = data.text_in(row, "file", "")
+		let is_picture = is_set&&len(name)>4&&ends_with(name, ".png")&&_is_output(name[..len(name)-4])
+		if !(is_picture||name==(is_set ? "texture-set.json" : "payload"))||has(seen, name) { return false }
+		seen[name] = true
+		if _hash(is_set ? at+"/"+name : at)??""!=data.text_in(row, "sha256", "-") { return false }
+	}
+	if !is_set { return len(seen)==1 }
+	if !has(seen, "texture-set.json")||len(seen)<2 { return false }
+	if let bytes = fs.read(at+"/texture-set.json", 0, _MOST_FILE) {
+		if let doc = data.parse(bytes) { if let wanted = _files_of(doc) { return _is_same(wanted, seen) } }
+	}
+	return false
+}
+
+// ---- looking
+
+fn _entry(folder, name, project: str) -> data.Node {
+	let row = data.new_object()
+	data.put(row, "id", data.text_of(name))
+	data.put(row, "status", data.text_of("unreadable_or_active"))
+	let j = _parsed(folder+"/intent.json", _MOST_INTENT, "")??data.nothing()
+	let i = Intent { id: name, name: data.text_in(j, "name", ""), output: data.text_in(j, "output", "") }
+	let version = _version(j)
+	if version!=1&&version!=2||!fields.is_name(i.name)||i.output!=""&&!_is_output(i.output)||name!=_id(i.name, i.output) { return row }
+	let at = project+"/"+_place(i)
+	let stage = version==2 ? folder+"/stage" : _old_stage(project, i)
+	let is_there = i.output=="" ? files.is_folder(at) : files.is_plain(at)
+	data.put(row, "destination", data.text_of(_place(i)))
+	data.put(row, "stagePresent", ops.truth(files.is_taken(stage)))
+	data.put(row, "quarantinable", ops.truth(version==2&&!files.is_taken(at)&&!fs.is_link(stage)))
+	data.put(row, "status", data.text_of(is_there ? "destination_present_unverified" : "incomplete_or_active"))
+	let said = folder+"/files.json"
+	if !is_there||!files.is_plain(said) { return row }
+	let info = fs.info(said)??fs.Info { size: _MOST_EVIDENCE+1, modified: 0.0, is_dir: false, is_file: false, mode: 0 }
+	if info.size>_MOST_EVIDENCE { return row }
+	if let rows = _parsed(said, _MOST_EVIDENCE, "") {
+		data.put(row, "status", data.text_of(_is_as_said(rows, at, i) ? "destination_matches_evidence" : "destination_evidence_mismatch"))
+	}
+	return row
+}
+
+// What is being made, or was when the program ended.
+fn inspect(project: str) -> data.Node! {
+	let out = data.new_list()
+	let root = _root(project)?
+	if !fs.exists(root) { return out }
+	if fs.is_link(project+"/content")||fs.is_link(project+"/content/textures") { fail("Unsafe texture publication destination") }
+	for name in fs.list(root)? {
+		if len(out.items)>=_MOST_ROWS { break }
+		if files.is_folder(root+"/"+name) { push(out.items, _entry(root+"/"+name, name, project)) }
+	}
+	return out
+}
+
+fn _set_aside(folder, project: str, row: data.Node) -> ! {
+	let i = _intent(folder)?
+	data.put(row, "publicationId", data.text_of(i.id))
+	let _ = _destination(project, i)?
+	data.put(row, "destination", data.text_of(_place(i)))
+	_must_be_free(project, i)?
+	if files.is_taken(_root(project)?+"/"+i.id) { fail("Active intent already exists") }
+	data.put(row, "restorable", ops.truth(true))
+	data.put(row, "status", data.text_of("incomplete"))
+	_check_stage(folder, i)?
+	data.put(row, "status", data.text_of("verified_stage"))
+}
+
+// What was put aside.
+fn quarantined(project: str) -> data.Node! {
+	let out = data.new_list()
+	let aside = _aside(project)?
+	if !fs.exists(aside) { return out }
+	for name in fs.list(aside)? {
+		if len(out.items)>=_MOST_ROWS { break }
+		let folder = aside+"/"+name
+		if !files.is_folder(folder)||!_is_slot(name)||!fs.exists(folder+"/journal") { continue }
+		let row = data.new_object()
+		data.put(row, "id", data.text_of(name))
+		data.put(row, "status", data.text_of("invalid"))
+		data.put(row, "restorable", ops.truth(false))
+		if let _ = _set_aside(folder+"/journal", project, row) {}
+		push(out.items, row)
+	}
+	return out
+}
+
+// ---- changes; the caller has the lock
+
+// Moves a journal into a new folder of `into`: its name there. What was there before stays.
+fn _filed(folder, into: str) -> str! {
+	fs.make_dir(into)?
+	for i in 0.._MOST_SLOTS {
+		let name = fs.base(folder)+"-"+str(i)
+		if files.is_taken(into+"/"+name) { continue }
+		fs.make_dir(into+"/"+name)?
+		if let _ = fs.rename(folder, into+"/"+name+"/journal") { return name } else why {
+			if let _ = fs.remove(into+"/"+name) {}
+			fail(why)
+		}
+	}
+	return ""
+}
+
+fn _archive(folder: str) -> ! {
+	if !files.is_folder(folder) { fail("Invalid publication journal") }
+	let into = fs.dir(folder)+"-completed"
+	if fs.is_link(into) { fail("Unsafe publication archive") }
+	if _filed(folder, into)?=="" { fail("Publication archive exhausted") }
+}
+
+fn _row(project, id: str) -> data.Node! {
+	for row in inspect(project)?.items { if data.text_in(row, "id", "")==id { return row } }
+	fail("Unknown texture publication")
+}
+
+fn _finalized(project, id: str) -> ! {
+	let row = _row(project, id)?
+	if data.text_in(row, "status", "")!="destination_matches_evidence"||data.member(row, "stagePresent").text=="true" {
+		fail("Texture publication not verified or staging remains")
+	}
+	_archive(_root(project)?+"/"+id)?
+}
+
+fn _put_aside(project, id: str) -> str! {
+	if data.member(_row(project, id)?, "quarantinable").text!="true" { fail("Publication is not eligible for isolated quarantine") }
+	let name = _filed(_root(project)?+"/"+id, _aside(project)?)?
+	if name=="" { fail("Texture quarantine exhausted") }
+	return name
+}
+
+fn _restored(project, slot: str) -> str! {
+	if !_is_slot(slot) { fail("Invalid quarantine identity") }
+	let folder = _aside(project)?+"/"+slot
+	if !files.is_folder(folder) { fail("Invalid quarantine slot") }
+	let i = _intent(folder+"/journal")?
+	_must_be_free(project, i)?
+	let root = _root(project)?
+	fs.make_dir(root)?
+	if files.is_taken(root+"/"+i.id) { fail("Active intent already exists") }
+	fs.rename(folder+"/journal", root+"/"+i.id)?
+	if len(fs.list(folder)??["?"])==0 { if let _ = fs.remove(folder) {} }
+	return i.id
+}
+
+fn _resumed(project, id: str) -> ! {
+	if !_is_slot(id) { fail("Invalid publication identity") }
+	let folder = _root(project)?+"/"+id
+	let i = _intent(folder)?
+	if i.id!=id { fail("Publication identity mismatch") }
+	_must_be_free(project, i)?
+	_check_stage(folder, i)?
+	let at = _destination(project, i)?
+	fs.make_dir(fs.dir(at))?
+	_must_be_free(project, i)?
+	if i.output=="" { fs.rename(folder+"/stage", at)? } else {
+		fs.link(folder+"/stage/payload", at)? // fails when somebody made the file in the meantime
+		fs.remove(folder+"/stage/payload")?
+		fs.remove(folder+"/stage")?
+	}
+	_archive(folder)?
+}
+
+// The texture is at its place: its journal goes to the finished ones.
+fn finalize(project, id: str, disk: journal.Disk) -> ! {
+	let lock = _take(project, disk)?
+	let done = _finalized(project, id)
+	disk.unlock(lock)
+	done?
+}
+
+// Puts a journal aside, with what it holds; the name it has there.
+fn quarantine(project, id: str, disk: journal.Disk) -> str! {
+	let lock = _take(project, disk)?
+	let done = _put_aside(project, id)
+	disk.unlock(lock)
+	return done?
+}
+
+// The other way; its id.
+fn restore(project, slot: str, disk: journal.Disk) -> str! {
+	let lock = _take(project, disk)?
+	let done = _restored(project, slot)
+	disk.unlock(lock)
+	return done?
+}
+
+// Finishes what a crash stopped after all files were ready.
+fn resume(project, id: str, disk: journal.Disk) -> ! {
+	let lock = _take(project, disk)?
+	let done = _resumed(project, id)
+	disk.unlock(lock)
+	done?
+}
+
+// ---- a new texture
+
+fn _put_json(path: str, j: data.Node) -> ! {
+	fs.write(path+".tmp", data.indented(j, 2)+"\n")?
+	fs.rename(path+".tmp", path+".json")?
+}
+
+// Says what is going to be made: the folder of its journal, with nothing in `stage` of it yet.
+fn begin(project, name, output: str) -> str! {
+	if !fields.is_name(name)||output!=""&&!_is_output(output) { fail("Invalid texture publication identity") }
+	let root = _root(project)?
+	fs.make_dir(root)?
+	let folder = root+"/"+_id(name, output)
+	if files.is_taken(folder) { fail("Texture publication pending; inspect journal") }
+	fs.make_dir(folder)?
+	let j = data.new_object()
+	data.put(j, "version", data.number_of(2))
+	data.put(j, "name", data.text_of(name))
+	data.put(j, "output", data.text_of(output))
+	if let _ = _put_json(folder+"/intent", j) { return folder } else why {
+		finish(folder)
+		fail(why)
+	}
+}
+
+// The files in `stage` with their hashes: [{"file", "sha256"}].
+fn evidence(folder: str, rows: data.Node) -> ! { _put_json(folder+"/files", rows)? }
+
+fn finish(folder: str) { if let _ = fs.remove(folder) {} }
+
+fn _done() -> ! {}
+
+fn _nothing() {}
+
+test "a texture that a crash left half made" {
+	let disk = journal.Disk { lock: p => _done(), unlock: p => _nothing(), set_mode: (p, m) => _done() }
+	let dir = fs.real(fs.temp_dir()?)?
+	let folder = begin(dir, "wood", "color")?
+	if let _ = begin(dir, "wood", "color") { assert false } else e { assert e=="Texture publication pending; inspect journal" }
+	fs.make_dir(folder+"/stage")?
+	fs.write(folder+"/stage/payload", "abc")?
+	evidence(folder, data.parse($"[{{\"file\":\"payload\",\"sha256\":\"{journal.digest("abc")}\"}}]")?)?
+	assert data.text_in(inspect(dir)?.items[0], "status", "")=="incomplete_or_active"
+	let slot = quarantine(dir, "image-wood.color", disk)?
+	assert slot=="image-wood.color-0"
+	assert data.text_in(quarantined(dir)?.items[0], "status", "")=="verified_stage"
+	assert restore(dir, slot, disk)?=="image-wood.color"
+	resume(dir, "image-wood.color", disk)?
+	assert files.read(dir+"/content/textures/wood_color.png")?=="abc"
+	assert len(inspect(dir)?.items)==0
+	if let _ = finalize(dir, "image-wood.color", disk) { assert false } else e { assert e=="Unknown texture publication" }
+	fs.remove(dir)?
+}
