@@ -5,7 +5,7 @@ Each folder is a package with tests; general algorithms are packages of Fledge i
 
 | Package | From |
 |---|---|
-| `behavior` | memory, moods, groups, senses, director and learning of characters |
+| `behavior` | who a character has seen; the rest of it is in `engine/fledge` now |
 | `gamerules` | paying with several resources, goals |
 | `controls` | touch sticks, buttons and gestures; colours, sizes and keys for more players |
 | `gametime` | clock, shifts, errands, weather |

@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/fledge/Facts.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -11,10 +12,6 @@
 #include <vector>
 
 namespace nemi::lib {
-
-// Pure policy. The ECS owner supplies facts, stores selected intents and executes
-// them via its validated command path. No action side effects during search.
-using AiFacts = std::uint64_t;
 
 // Optional, caller-owned diagnostic output. No allocation, callbacks or
 // simulation state. A full buffer truncates observation, never planner work.
@@ -54,18 +51,6 @@ private:
 inline void recordAiTrace(AiTraceBuffer* trace,AiTraceEvent event) noexcept {
     if(trace) trace->push(event);
 }
-struct AiCondition {
-    AiFacts yes{}, no{};
-    constexpr bool valid() const { return (yes & no) == 0; }
-    constexpr bool matches(AiFacts facts) const {
-        return (facts & yes) == yes && (facts & no) == 0;
-    }
-};
-struct AiAction {
-    std::uint32_t id{}, cost{};
-    AiCondition requiresFacts{};
-    AiFacts set{}, clear{};
-};
 enum class AiPlanStatus : std::uint8_t { Found, Unreachable, BudgetExceeded, Invalid };
 struct AiPlan {
     AiPlanStatus status{AiPlanStatus::Invalid};

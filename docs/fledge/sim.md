@@ -33,6 +33,10 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Perks: stats, choices, experience, checks of a definition, decks of a battle | `perks.fdg` | the rules in `mechanics/Perks.h`, `BattleDeck.h` |
 | Statuses of an actor: slow, held, stunned, burning | `status_rules.fdg` | the rules in `mechanics/StatusEffects.h` |
 | When bosses come, what a boss does | `boss_schedule.fdg`, `boss_brain.fdg` | the steps in `mechanics/BossSchedule.h`, `BossEncounter.h` |
+| What characters remember, feel and want | `memories.fdg`, `temper.fdg`, `small_talk.fdg` | `nemilib/BehaviorMemory.h`, `BehaviorPersonality.h`, `BehaviorDialogue.h` |
+| Groups with a leader, offices, customs, rumours, stories | `teams.fdg`, `offices.fdg`, `culture.fdg`, `rumours.fdg`, `tales.fdg` | `nemilib/BehaviorGroup.h`, `BehaviorOrganization.h`, `BehaviorCulture.h`, `BehaviorIntelligence.h`, `BehaviorEmergentStory.h` |
+| Learning, strategies, forecasts, how hard a match is | `habits.fdg`, `strategies.fdg`, `forecast.fdg`, `tension.fdg` | `nemilib/BehaviorLearning.h`, `BehaviorCapture.h`, `BehaviorEvolution.h`, `BehaviorPrediction.h`, `BehaviorCounterfactual.h`, `BehaviorAdaptive.h` |
+| What a group knows, places to go, the budget of thinking | `whereabouts.fdg`, `attention.fdg` | `nemilib/BehaviorContext.h`, `BehaviorAdmission.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
 | Wounds, bleeding, illnesses and their cure | `wounds.fdg` | the step in `mechanics/WoundsDisease.h` |
@@ -127,6 +131,13 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Settlement: check of a state, files of laws, planner, grid | 0.41, 13.0, 9.6, 6.7 us | 0.81, 22.9, 15.7, 11.0 us |
 | Power grid: a tick with 14 parts, with 50 to 600, what is connected | 1.2, 91, 10.0 us | 0.80, 32, 8.0 us |
 | Jobs: a worker takes one, with a condition | 0.040, 0.041 us | 0.061, 0.068 us |
+| Minds: remember, recall, what to expect of somebody | 0.17, 0.24, 0.29 us | 0.14, 0.20, 0.22 us |
+| Minds: a goal of up to 8, of 60 to 130, a line of a dialogue | 0.28, 2.4, 0.29 us | 0.28, 2.0, 0.29 us |
+| Minds: a group of up to 9, larger, an office, a story | 0.55, 2.5, 0.44, 0.55 us | 0.48, 1.7, 0.40, 0.44 us |
+| Minds: learning from examples, 40 and 300 | 10.1, 13.1 us | 6.3, 5.7 us |
+| Minds: 300 to 2000 places, influence of 200 | 65, 72 us | 19, 20 us |
+| Minds: a forecast of up to 4 actions, of up to 32 | 0.37, 1.8 us | 0.41, 2.2 us |
+| Minds: a feeling, a fitness, the director, a grant | 0.047, 0.072, 0.054, 0.044 us | 0.063, 0.099, 0.069, 0.063 us: the way from C++ |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
