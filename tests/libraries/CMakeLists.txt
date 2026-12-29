@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(RtsLibraryTests LANGUAGES C CXX)
 enable_testing()
 include(../../platform/cmake/Fledge.cmake)
+link_libraries(nemi_fledge)   # engine/data/Json.cpp and more of the engine sources below call it
 # The compact one-line style of the genre headers trips GCC's -Wmisleading-indentation (clang/MSVC do not warn);
 # every target here builds with -Werror, so silence that one diagnostic for GCC only.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

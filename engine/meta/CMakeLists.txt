@@ -10,6 +10,7 @@ else()
         include("${CMAKE_CURRENT_LIST_DIR}/../../platform/cmake/Fledge.cmake")
         set_target_properties(nemi_fledge PROPERTIES POSITION_INDEPENDENT_CODE ON)
     endif()
+    target_link_libraries(nemi_meta_data PUBLIC nemi_fledge)   # Json.cpp calls it
 endif()
 target_include_directories(nemi_meta_data INTERFACE "${CMAKE_CURRENT_LIST_DIR}/../..")
 target_compile_features(nemi_meta_data INTERFACE cxx_std_20)

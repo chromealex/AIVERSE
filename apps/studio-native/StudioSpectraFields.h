@@ -24,14 +24,8 @@ public:
         out->step_=std::max(1,(std::max(map.w,map.h)+255)/256);
         out->columns_=(map.w+out->step_-1)/out->step_+1;
         out->rows_=(map.h+out->step_-1)/out->step_+1;
-        out->values_.reserve(size_t(out->columns_)*out->rows_);
-        for(int z=0;z<out->rows_;++z)
-            for(int x=0;x<out->columns_;++x) {
-                const float value=terrainPreviewCorner(map,std::min(x*out->step_,map.w),
-                    std::min(z*out->step_,map.h),levelHeight);
-                if(!std::isfinite(value))return {};
-                out->values_.push_back(value);
-            }
+        out->values_=fledge::groundCorners(terrainPreviewGround(map,levelHeight,true),out->step_);
+        if(!std::ranges::all_of(out->values_,[](float value){return std::isfinite(value);}))return {};
         return out;
     }
     bool sample(std::string_view channel,render::float3 p,float& value)const {

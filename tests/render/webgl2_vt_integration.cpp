@@ -2,7 +2,7 @@
 // The browser test separately validates actual WebGL2 framebuffer pixels.
 #include "engine/platform/Platform.h"
 #include "engine/gfx/VirtualTextureStreamer.h"
-#include "engine/gfx/VirtualTextureSampling.h"
+#include "tests/render/PageColours.h"
 #include "tests/render/WebGL2VtSeamOracle.h"
 #include <algorithm>
 #include <string>
@@ -28,7 +28,6 @@ PipelineHandle samplerPipeline;
 TextureHandle samplerTarget;
 bool samplerQueued=false;
 bool samplerVerified=false;
-std::string samplerFragment;
 VirtualPageKey root{2,0,0,0}, detail{0,0,0,0}, replacement{0,3,3,0};
 std::vector<uint8_t> pageColor(uint8_t r,uint8_t g,uint8_t b) {
     std::vector<uint8_t> rgba(4u*4u*4u);
@@ -45,32 +44,11 @@ void check(bool ok,const char* description) {
 // This is a real GLSL draw through gfx::Device, not a JavaScript-produced
 // texture. Every pixel column probes a different virtual page/LOD case.
 void setupShader(Device& device) {
-    static constexpr const char* vertex=R"GLSL(
-void main() {
-    vec2 p=vec2(gl_VertexID==1 ? 3.0 : -1.0,
-                gl_VertexID==2 ? 3.0 : -1.0);
-    gl_Position=vec4(p,0.0,1.0);
-}
-)GLSL";
-    samplerFragment=std::string(kVirtualTextureGLSL)+R"GLSL(
-uniform highp sampler2DArray tex0;
-uniform highp sampler2DArray tex1;
-layout(location=0) out vec4 outColor;
-void main() {
-    int column=int(gl_FragCoord.x);
-    vec2 uv=column==0 ? vec2(0.125) : vec2(0.875);
-    float lod=column==2 ? 0.5 : 0.0;
-    int layer=column==3 ? 1 : 0;
-    outColor=nemiSampleVirtualTrilinear(
-        tex0,tex1,uv,layer,0.0,vec4(9.0/255.0,12.0/255.0,18.0/255.0,1.0),
-        vec2(0.0),vec2(0.0),lod,3,0,0);
-}
-)GLSL";
     ShaderDesc shader;
-    shader.glslVertex=vertex;
-    shader.glslFragment=samplerFragment.c_str();
+    shader.glslVertex=nemi::render::page_probe::colours::kVertex;
+    shader.glslFragment=nemi::render::page_probe::colours::kFragment;
     shader.textureSlots=2;
-    shader.uniformSlots=0;
+    shader.uniformSlots=1;
     // Fault injection at the real browser API, through the Emscripten GL binding.
     // The failed object must not reach shaderSource; the next allocation must work.
     EM_ASM({
@@ -107,6 +85,13 @@ void queueShaderOracle(Device& device) {
     pass.clearDepthEnabled=false;
     device.beginPass(pass);
     device.setPipeline(samplerPipeline);
+    nemi::test::PageColours look;
+    // Every column of pixels asks for another page or level.
+    look.everywhere(.875f,.875f,0,0);
+    look.at[0][0]=look.at[0][1]=.125f;look.at[2][3]=.5f;look.at[3][2]=1;
+    look.how[1]=1;look.how[2]=3;
+    look.other[0]=9/255.f;look.other[1]=12/255.f;look.other[2]=18/255.f;look.other[3]=1;
+    device.setUniforms(0,&look,sizeof look);
     device.setTexture(0,stream->physicalAtlas());
     device.setTexture(1,stream->indexedMipPageTableTexture());
     device.draw(3);
@@ -149,7 +134,6 @@ void init(Device& device) {
     started=false;
     samplerQueued=false;samplerVerified=false;
     samplerShader={};samplerPipeline={};samplerTarget={};
-    samplerFragment.clear();
     seamOracle=std::make_unique<nemi::test::WebGL2VtSeamOracle>(device);
     check(seamOracle->initialize(),"initialize independent nonuniform WebGL2 seam GPU fixture");
     setupShader(device);
@@ -266,7 +250,6 @@ void shutdown() {
     // Cleanup is handled by platform Device destructor for test-owned handles
     // when the lost context is already invalid.
     samplerShader={};samplerPipeline={};samplerTarget={};
-    samplerFragment.clear();
 }
 }
 extern "C" {

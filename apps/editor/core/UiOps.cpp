@@ -8,6 +8,7 @@
 //   ui_validate       Lua syntax, screen links, missing translations, JSON files
 //   ui_preview        renders one screen (or the game's start) in the real client on a device size -> PNG
 // Everything stays inside the open game's folder; engine files are only read.
+#include "apps/editor/fledge/Names.h"
 #include "UiOps.h"
 #include "engine/render/SpriteDeformation.h"
 #include "engine/view/game/DeformationProjection.h"
@@ -62,11 +63,7 @@ const fs::path& requireGame(const Workspace& ws, fs::path& out) {
     return out;
 }
 
-bool screenName(const std::string& n) {
-    if (n.empty() || n.size() > 48) return false;
-    for (char c : n) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) return false;
-    return true;
-}
+bool screenName(const std::string& n) { return fledge::isName(fledge::NameKind::Screen, n); }
 
 fs::path templatesDir(const Workspace& ws) { return fs::path(ws.engineDir) / "engine" / "ui" / "templates"; }
 

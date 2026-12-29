@@ -1,6 +1,5 @@
 // Colours from a virtual texture: `atlas` has the pages that are in memory, one in each layer with a rim, and `table` says for each tile which
 // layer has it, or a coarser page that does: number of the layer (two bytes), level, from 0.5 on it is there.
-// engine/gfx/VirtualTextureSampling.h has the same for shaders that are not in Fledge.
 //
 // modes: beyond the edges in x and y the texture 0 stays at the edge, 1 starts again, 2 is mirrored.
 

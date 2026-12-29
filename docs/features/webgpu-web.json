@@ -58,7 +58,7 @@
     "tests/tests_gameplay_kits.cpp",
     "tools/web/smoke.mjs",
     "docs/agent-handoffs/webgpu-web-w5.md",
-    "tools/nemibuild/WebGraphics.h",
+    "apps/editor/fledge/BuildSettings.h",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioTools.h",
@@ -150,7 +150,7 @@
       "status": "pass",
       "note": "game.json graphics.web and <project>/webgpu/shaders.wgslpack; read by nemibuild, editor and Studio through WebGraphics.h.",
       "evidence": [
-        "tools/nemibuild/WebGraphics.h",
+        "apps/editor/fledge/BuildSettings.h",
         "tests/webgpu/web_graphics_settings.cpp"
       ]
     },

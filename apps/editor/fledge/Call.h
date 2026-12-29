@@ -16,6 +16,18 @@ struct EditorMemory {
     ~EditorMemory() { nemi_editor_fdg_thread_end(); }
 };
 
+// The same for calls that are made very often and leave next to nothing, see BriefMemory of engine/fledge/Call.h.
+struct BriefEditorMemory {
+#ifdef _WIN32
+    ~BriefEditorMemory() { nemi_editor_fdg_thread_end(); }
+#else
+    BriefEditorMemory() {
+        static thread_local const EditorMemory end;
+        (void)&end;
+    }
+#endif
+};
+
 // `status` is that of a function that can fail.
 inline void need(int32_t status) {
     if (status == 0) return;

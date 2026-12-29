@@ -2,8 +2,6 @@
 #include "AudioPack.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -12,6 +10,7 @@
 #include <ogg/ogg.h>
 #include <vorbis/vorbisenc.h>
 
+#include "apps/editor/fledge/AudioBank.h"
 #include "apps/editor/fledge/GameFiles.h"
 #include "engine/audio/Audio.h"
 #include "engine/data/Json.h"
@@ -30,34 +29,14 @@ uint32_t fnv(const std::string& s) {
     return h;
 }
 
-std::string lower(std::string s) {
-    for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
-bool isLossy(const std::string& path, const std::string& bytes) {
-    const std::string ext = lower(fs::path(path).extension().string());
-    if (ext == ".ogg" || ext == ".oga" || ext == ".mp3" || ext == ".opus") return true;
-    return bytes.size() >= 4 && (bytes.compare(0, 4, "OggS") == 0 || bytes.compare(0, 3, "ID3") == 0);
-}
-
-std::string formatKb(uint64_t b) {
-    char buf[32];
-    if (b >= 1024 * 1024) std::snprintf(buf, sizeof(buf), "%.1f МБ", double(b) / (1024.0 * 1024.0));
-    else std::snprintf(buf, sizeof(buf), "%.0f КБ", std::ceil(double(b) / 1024.0));
-    return buf;
-}
-
-float num(const Json& j, float def) { return j.isNumber() ? float(j.fx().toDouble()) : def; }
-
 } // namespace
 
 const char* codecName(Codec c) { return kCodecNames[int(c)]; }
 
 bool codecFromName(const std::string& s, Codec& out) {
-    for (int i = 0; i < 4; ++i)
-        if (s == kCodecNames[i]) { out = Codec(i); return true; }
-    return false;
+    const int found = fledge::audioCodec(s);
+    if (found >= 0) out = Codec(found);
+    return found >= 0;
 }
 
 std::string profileForTarget(const std::string& target) {
@@ -135,211 +114,98 @@ bool encodeVorbis(const std::vector<int16_t>& pcm, int channels, int rate, float
     return true;
 }
 
-// ---------------------------------------------------------------- settings
+// ---------------------------------------------------------------- the bank
 
 bool settingsFor(const Json& bank, const std::string& profile, Settings& s, std::string* error) {
     s = Settings{};
-    if (profile == "mobile" || profile == "web") { // phones and browsers download and store everything
-        s.sounds = Codec::Adpcm;
-        s.music = Codec::Vorbis;
-        s.musicQuality = profile == "web" ? 0.25f : 0.3f;
-        s.soundQuality = 0.4f;
-        s.maxRate = 32000;
+    try {
+        const auto c = fledge::audioChoice(bank.dump(-1), profile);
+        s = {Codec(c.sounds), Codec(c.music), c.soundQuality, c.musicQuality, c.maxRate, c.mono == 1, c.longSound, c.lossy == 1};
+        return true;
+    } catch (const std::runtime_error& e) {
+        if (error) *error = e.what();
+        return false;
     }
-    const Json& b = bank["build"];
-    if (b.isNull()) return true;
-    auto fail = [&](const std::string& m) { if (error) *error = "audio.json build." + profile + ": " + m; return false; };
-    if (!b.isObject()) return fail("\"build\" must be an object of profiles");
-    const Json& p = b[profile];
-    if (p.isNull()) return true;
-    if (!p.isObject()) return fail("must be an object");
-    static const std::set<std::string> kKeys = {"sounds", "music", "soundQuality", "musicQuality", "maxRate", "monoSounds", "longSound", "reencodeLossy"};
-    for (auto& [k, unused] : p.members())
-        if (!kKeys.count(k)) return fail("unknown key '" + k + "' (sounds, music, soundQuality, musicQuality, maxRate, monoSounds, longSound, reencodeLossy)");
-    for (const char* key : {"sounds", "music"}) {
-        if (!p.has(key)) continue;
-        Codec c;
-        if (!codecFromName(p.getStr(key), c)) return fail(std::string(key) + ": unknown codec '" + p.getStr(key) + "' (keep, pcm, adpcm, vorbis)");
-        (std::string(key) == "sounds" ? s.sounds : s.music) = c;
-    }
-    s.soundQuality = std::clamp(num(p["soundQuality"], s.soundQuality), -0.1f, 1.0f);
-    s.musicQuality = std::clamp(num(p["musicQuality"], s.musicQuality), -0.1f, 1.0f);
-    s.maxRate = int(p.getInt("maxRate", s.maxRate));
-    if (s.maxRate != 0 && (s.maxRate < 8000 || s.maxRate > 192000)) return fail("maxRate must be 0 or 8000..192000");
-    s.monoSounds = p.getBool("monoSounds", s.monoSounds);
-    s.longSound = std::max(0.0f, num(p["longSound"], s.longSound));
-    s.reencodeLossy = p.getBool("reencodeLossy", s.reencodeLossy);
-    return true;
 }
-
-// ---------------------------------------------------------------- conversion
 
 uint64_t Report::before() const { uint64_t n = 0; for (auto& i : items) n += i.before; return n; }
 uint64_t Report::after() const { uint64_t n = 0; for (auto& i : items) n += i.after; return n; }
 
 std::string Report::text() const {
-    std::ostringstream s;
+    fledge::AudioReport r;
     for (auto& i : items) {
-        s << "  " << i.from;
-        if (i.to != i.from) s << " -> " << i.to;
-        s << " [" << i.codec << "] " << formatKb(i.before) << " -> " << formatKb(i.after) << "\n";
+        r.from.push_back(i.from);
+        r.to.push_back(i.to);
+        r.labels.push_back(i.codec);
+        r.sizes.push_back(int64_t(i.before));
+        r.sizes.push_back(int64_t(i.after));
     }
-    if (!items.empty()) s << "  звук всего: " << formatKb(before()) << " -> " << formatKb(after()) << "\n";
-    for (auto& w : warnings) s << "  предупреждение: " << w << "\n";
-    return s.str();
+    r.warnings = warnings;
+    return fledge::audioReport(r);
 }
-
-namespace {
-
-struct Job {
-    std::string path;
-    Codec codec = Codec::Keep, longCodec = Codec::Keep;  // longCodec: when a sound is longer than longSound
-    float quality = 0.5f, longQuality = 0.4f;
-    bool mono = false, isMusic = false, forced = false, loop = false;
-};
-
-} // namespace
 
 bool convert(const Json& bank, const FileReader& read, const Settings& st, Output& out, std::string* error) {
     out = Output{};
     auto fail = [&](const std::string& m) { if (error) *error = m; return false; };
-    std::map<std::string, Job> jobs;  // by source path (sorted: reproducible order)
-    auto addJob = [&](const std::string& path, const Job& j, const std::string& who) {
-        auto [it, inserted] = jobs.emplace(path, j);
-        if (!inserted && (it->second.codec != j.codec || it->second.mono != j.mono || it->second.isMusic != j.isMusic))
-            out.report.warnings.push_back(who + ": '" + path + "' is shared with another entry; the first one's settings are used");
-    };
-
-    for (auto& [name, d] : bank["sounds"].members()) {
-        const std::string who = "sound '" + name + "'";
-        Job j;
-        const std::string bus = d.getStr("bus", "sfx");
-        const bool spatial = d.getBool("spatial", bus == "sfx" || bus == "ambient");
-        const bool musicLike = bus == "music";
-        j.codec = musicLike ? st.music : st.sounds;
-        j.quality = musicLike ? st.musicQuality : st.soundQuality;
-        j.longCodec = st.music;
-        j.longQuality = st.musicQuality;
-        if (d.has("compress")) {
-            if (!codecFromName(d.getStr("compress"), j.codec)) return fail(who + ": unknown codec '" + d.getStr("compress") + "' (keep, pcm, adpcm, vorbis)");
-            j.longCodec = j.codec;
-            j.forced = true;
-        }
-        if (d.has("quality")) j.quality = j.longQuality = std::clamp(num(d["quality"], j.quality), -0.1f, 1.0f);
-        j.mono = st.monoSounds && spatial;
-        j.loop = d.getBool("loop", false);
-        if (d["file"].isString()) addJob(d.getStr("file"), j, who);
-        for (auto& f : d["files"].items()) if (f.isString()) addJob(f.str(), j, who);
+    const std::string text = bank.dump(-1);
+    fledge::AudioPlan plan;
+    try {
+        plan = fledge::audioPlan(text, {int(st.sounds), int(st.music), st.soundQuality, st.musicQuality, st.maxRate, st.monoSounds,
+                                        st.longSound, st.reencodeLossy});
+    } catch (const std::runtime_error& e) {
+        return fail(e.what());
     }
-    for (auto& [name, m] : bank["music"].members()) {
-        const std::string who = "music '" + name + "'";
-        Job j;
-        j.isMusic = true;
-        j.codec = j.longCodec = st.music;
-        j.quality = j.longQuality = st.musicQuality;
-        const Json* list = &m;
-        if (m.isObject()) {
-            if (m.has("compress") && !codecFromName(m.getStr("compress"), j.codec)) return fail(who + ": unknown codec '" + m.getStr("compress") + "'");
-            j.longCodec = j.codec;
-            if (m.has("quality")) j.quality = j.longQuality = std::clamp(num(m["quality"], j.quality), -0.1f, 1.0f);
-            list = &m["files"];
-        }
-        auto addEntry = [&](const Json& e) {
-            if (e.isString()) addJob(e.str(), j, who);
-            else if (e.isObject() && e["file"].isString()) addJob(e.getStr("file"), j, who);
-        };
-        if (list->isArray()) for (auto& e : list->items()) addEntry(e);
-        else addEntry(*list);
-        if (m.isObject()) for (auto& l : m["layers"].items()) addEntry(l);
-    }
+    out.report.warnings = std::move(plan.warnings);
 
-    std::set<std::string> taken;   // every path of the result
-    for (auto& [p, unused] : jobs) taken.insert(p);
+    std::set<std::string> taken(plan.paths.begin(), plan.paths.end()); // every path of the result
     std::map<std::string, std::string> renamed;
-    for (auto& [path, j] : jobs) {
+    for (size_t n = 0; n < plan.paths.size(); ++n) {
+        const std::string& path = plan.paths[n];
+        const fledge::AudioFile& j = plan.files[n];
         std::string bytes;
         if (!read(path, bytes)) { out.report.warnings.push_back("file not found '" + path + "'"); continue; }
         Report::Item item{path, path, "keep", bytes.size(), bytes.size()};
-        Codec codec = j.codec;
-        const bool lossy = isLossy(path, bytes);
+        Codec codec = Codec(j.codec);
+        float quality = j.quality;
+        const int channels = j.mono ? 1 : 0;
         audio::Clip clip;
         std::string why;
-        if (codec != Codec::Keep && !(lossy && !st.reencodeLossy && !j.forced)) {
-            if (!audio::decodeClipAs(bytes, j.mono ? 1 : 0, 0, clip, why)) {
+        if (codec != Codec::Keep && (st.reencodeLossy || j.forced || !fledge::isLossyAudio(path, bytes))) {
+            if (!audio::decodeClipAs(bytes, channels, 0, clip, why)) {
                 out.report.warnings.push_back("'" + path + "': " + why + " — kept as is");
                 codec = Codec::Keep;
             } else {
-                if (!j.isMusic && clip.seconds() > st.longSound) { codec = j.longCodec; j.quality = j.longQuality; }
-                if (st.maxRate > 0 && clip.sampleRate > st.maxRate && !audio::decodeClipAs(bytes, j.mono ? 1 : 0, st.maxRate, clip, why))
+                if (!j.music && clip.seconds() > st.longSound) { codec = Codec(j.longCodec); quality = j.longQuality; }
+                if (st.maxRate > 0 && clip.sampleRate > st.maxRate && !audio::decodeClipAs(bytes, channels, st.maxRate, clip, why))
                     return fail("'" + path + "': resampling failed: " + why);
             }
         } else {
             codec = Codec::Keep;
         }
-        std::string encoded, ext;
+        std::string encoded;
         switch (codec) {
         case Codec::Keep: break;
-        case Codec::Pcm: encoded = encodeWav(clip.pcm, clip.channels, clip.sampleRate); ext = ".wav"; break;
-        case Codec::Adpcm: encoded = encodeAdpcm(clip.pcm, clip.channels, clip.sampleRate, j.loop || j.isMusic); ext = ".wav"; break;
+        case Codec::Pcm: encoded = encodeWav(clip.pcm, clip.channels, clip.sampleRate); break;
+        case Codec::Adpcm: encoded = encodeAdpcm(clip.pcm, clip.channels, clip.sampleRate, j.repeats || j.music); break;
         case Codec::Vorbis:
-            if (!encodeVorbis(clip.pcm, clip.channels, clip.sampleRate, j.quality, fnv(path), encoded, &why)) return fail("'" + path + "': " + why);
-            ext = ".ogg";
+            if (!encodeVorbis(clip.pcm, clip.channels, clip.sampleRate, quality, fnv(path), encoded, &why)) return fail("'" + path + "': " + why);
             break;
         }
         if (codec != Codec::Keep && encoded.size() < bytes.size()) {
-            std::string to = fs::path(path).replace_extension(ext).generic_string();
-            if (to != path && taken.count(to)) to = fs::path(path).replace_extension(std::string(".") + codecName(codec) + ext).generic_string();
-            taken.insert(to);
-            item.to = to;
-            item.codec = codecName(codec);
-            if (codec == Codec::Vorbis) { char q[16]; std::snprintf(q, sizeof(q), " q%.2f", double(j.quality)); item.codec += q; }
-            if (clip.channels == 1 && j.mono) item.codec += ", моно";
-            if (st.maxRate > 0 && clip.sampleRate == st.maxRate) item.codec += ", " + std::to_string(clip.sampleRate / 1000) + " кГц";
+            item.to = fledge::audioFileName(path, int(codec), false);
+            if (item.to != path && taken.count(item.to)) item.to = fledge::audioFileName(path, int(codec), true);
+            taken.insert(item.to);
+            item.codec = fledge::audioLabel(int(codec), quality, clip.channels == 1 && j.mono,
+                                            st.maxRate > 0 && clip.sampleRate == st.maxRate ? clip.sampleRate : 0);
             item.after = encoded.size();
-            out.files[to] = std::move(encoded);
-            if (to != path) { renamed[path] = to; out.replaced.push_back(path); }
+            out.files[item.to] = std::move(encoded);
+            if (item.to != path) { renamed[path] = item.to; out.replaced.push_back(path); }
         } else if (codec != Codec::Keep) {
             item.codec = "keep (меньше не стало)";
         }
         out.report.items.push_back(item);
     }
-
-    // the bank with the new names; everything else is untouched
-    Json b = bank;
-    auto rename = [&](const Json& v) { auto it = renamed.find(v.str()); return Json::string(it == renamed.end() ? v.str() : it->second); };
-    if (Json* sounds = b.find("sounds")) {
-        for (auto& [name, unused] : bank["sounds"].members()) {
-            Json* d = sounds->find(name);
-            if (!d || !d->isObject()) continue;
-            if ((*d)["file"].isString()) d->set("file", rename((*d)["file"]));
-            if ((*d)["files"].isArray()) {
-                Json arr = Json::array();
-                for (auto& f : (*d)["files"].items()) arr.push(f.isString() ? rename(f) : f);
-                d->set("files", arr);
-            }
-        }
-    }
-    if (Json* music = b.find("music")) {
-        auto entry = [&](const Json& e) -> Json {
-            if (e.isString()) return rename(e);
-            Json c = e;
-            if (e.isObject() && e["file"].isString()) c.set("file", rename(e["file"]));
-            return c;
-        };
-        auto list = [&](const Json& l) -> Json {
-            if (!l.isArray()) return entry(l);
-            Json arr = Json::array();
-            for (auto& e : l.items()) arr.push(entry(e));
-            return arr;
-        };
-        for (auto& [name, m] : bank["music"].members()) {
-            if (!m.isObject()) { music->set(name, list(m)); continue; }
-            Json* pm = music->find(name);
-            if (m.has("files")) pm->set("files", list(m["files"]));
-            if (m["layers"].isArray()) pm->set("layers", list(m["layers"]));
-        }
-    }
-    out.audioJson = b.dump(2);
+    out.audioJson = fledge::bankWithNames(text, renamed);
     return true;
 }
 

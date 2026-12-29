@@ -13,7 +13,7 @@
 // gives each camera its own Prisma), reset on camera cuts, failed frames, resize and denoise off.
 // Output: premultiplied rgb + confidence at scene resolution (or reflection resolution when it is the
 // scene size); PRISMA kRtComposite reads it with p1.z = 1 (no second upsample).
-// Game-independent; shaders in RtDenoiseShaders.h (GLSL + MSL from one body).
+// Game-independent; shaders in engine/compute/shaders/rt_denoise.fdg.
 #pragma once
 
 #include "../gfx/Gfx.h"
@@ -86,13 +86,5 @@ private:
     bool failed_ = false;
     std::string error_;
 };
-
-// Kernel sources (tests compile every one of them): GLSL bodies for Vulkan, MSL for Metal.
-std::string rtDenoiseTemporalGlsl();
-std::string rtDenoiseAtrousGlsl();
-std::string rtDenoiseUpsampleGlsl();
-std::string rtDenoiseTemporalMsl();
-std::string rtDenoiseAtrousMsl();
-std::string rtDenoiseUpsampleMsl();
 
 } // namespace nemi::render

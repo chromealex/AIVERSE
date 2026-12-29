@@ -1,0 +1,19 @@
+// A floor and a wall with squares, seen through water: demos/liqua-optics and the tests of pictures of water.
+struct View { to_clip: mat4 }
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) world: vec3
+}
+
+@vertex
+fn vs_main(@location(0) at: vec3, view: View) -> Corner { return Corner { position: view.to_clip*vec4(at, 1.0), world: at } }
+
+@fragment
+fn fs_main(corner: Corner) -> vec4 {
+	let on_floor = corner.world.z>0.001
+	let at = floor(select(corner.world.xy, corner.world.xz, on_floor)*10.0)
+	let half = (at.x+at.y)*0.5
+	let colour = select(vec3(0.48, 0.52, 0.58), vec3(0.62, 0.60, 0.56), on_floor)
+	return vec4(colour*select(0.75, 1.0, fract(half)>0.25), 1.0)
+}

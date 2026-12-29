@@ -24,6 +24,10 @@ struct Program {
     // fragment slots; the renderer checks that at compilation time.
     bool usesVirtualTexture = false;
     int minQuality = 0; // material tier; particles use emitter.minQuality, postfx uses effect tiers
+    // Functions from Fledge that the statements of a graph of the engine call (`// shaders.py: functions`). Texture n of the graph is
+    // SG_PICTURE<n> for them. Equal statements call the same functions, so keys of shaders need the statements only.
+    const char* glslFunctions = "";
+    const char* mslFunctions = "";
 };
 // Host context: sg_uv/sg_screen (vec2), sg_input/sg_color/sg_particle (vec4),
 // sg_world/sg_object/sg_normal/sg_view (vec3), sg_time (float). Domains expose

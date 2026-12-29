@@ -9,6 +9,7 @@
 // Presentation-only blocks (view, sprite, visual terrain/fog keys, lights, ...) are read by the
 // view, not the simulation loader, so they are skipped.
 #include "SchemaOps.h"
+#include "apps/editor/fledge/Names.h"
 #include "engine/data/JsonCompose.h"
 #include <algorithm>
 #include <cctype>
@@ -67,33 +68,6 @@ Access record(const Json& rules, const Json& map, std::string* err) {
     return a;
 }
 
-int editDistance(const std::string& a, const std::string& b) {
-    std::vector<int> d(b.size() + 1);
-    for (size_t j = 0; j <= b.size(); ++j) d[j] = int(j);
-    for (size_t i = 1; i <= a.size(); ++i) {
-        int prev = d[0];
-        d[0] = int(i);
-        for (size_t j = 1; j <= b.size(); ++j) {
-            int cur = d[j];
-            int sub = prev + (std::tolower((unsigned char)a[i - 1]) == std::tolower((unsigned char)b[j - 1]) ? 0 : 1);
-            d[j] = std::min({d[j] + 1, d[j - 1] + 1, sub});
-            prev = cur;
-        }
-    }
-    return d[b.size()];
-}
-
-std::string closest(const std::vector<std::string>& names, const std::string& key) {
-    std::string best;
-    int bd = 1 << 30;
-    for (auto& n : names) {
-        if (n == key) continue;
-        int d = editDistance(n, key);
-        if (d < bd) { bd = d; best = n; }
-    }
-    return bd <= (key.size() < 8 ? 1 : 2) ? best : "";
-}
-
 void lintWalk(const Access& a, const Json& j, const std::string& path, bool isMap, int depth, Json& out) {
     if (j.isArray()) {
         for (size_t i = 0; i < j.items().size(); ++i) lintWalk(a, j.items()[i], path + "[" + std::to_string(i) + "]", isMap, depth + 1, out);
@@ -116,7 +90,7 @@ void lintWalk(const Access& a, const Json& j, const std::string& path, bool isMa
         if (out.size() >= 200) return;
         Json issue = Json::object();
         issue.set("path", str((isMap ? "map." : "") + sub));
-        std::string hint = asked != a.askedAt.end() ? closest(asked->second, k) : "";
+        std::string hint = asked != a.askedAt.end() ? fledge::meantName(asked->second, k) : "";
         if (!hint.empty() && present.count(hint)) issue.set("problem", str("unknown key, a misspelt duplicate of '" + hint + "' (which is set here too)?"));
         else if (!hint.empty()) issue.set("problem", str("unknown key, did you mean '" + hint + "'?"));
         else if (a.anyName.count(k)) issue.set("problem", str("not read here (the loader reads '" + k + "' in other blocks)"));
@@ -140,14 +114,6 @@ void addIds(Schema& s, const Json& rules) {
             if (std::string(block) == "damageTable") for (auto& [k2, v2] : v.members()) s.ids.insert(k2);
         }
     for (auto& a : rules["armorTypes"].items()) s.ids.insert(a.str());
-}
-
-bool wordIn(const std::string& doc, const std::string& w) {
-    for (size_t at = doc.find(w); at != std::string::npos; at = doc.find(w, at + 1)) {
-        auto isId = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
-        if ((at == 0 || !isId(doc[at - 1])) && (at + w.size() >= doc.size() || !isId(doc[at + w.size()]))) return true;
-    }
-    return false;
 }
 
 void schemaWalk(const Access& a, const Json& j, const std::string& path, std::map<const Json*, std::string>& paths) {
@@ -217,21 +183,22 @@ Json schemaJson(Workspace& ws, const std::string& prefix) {
 
     const std::string doc = readText(ws.engineDir + "/docs/game-format.md");
     Json blocks = Json::object();
-    std::set<std::string> undocumented;
+    std::set<std::string> undocumented;   // all of them, until the text is read
     for (auto& [path, ks] : s.keys) {
         if (!prefix.empty() && path.rfind(prefix, 0) != 0) continue;
         Json arr = Json::array();
         for (auto& k : ks) {
             if (s.ids.count(k) || (k.size() == 1 && std::isupper((unsigned char)k[0]))) continue;   // ids and map characters
             arr.push(str(k));
-            if (!doc.empty() && !wordIn(doc, k)) undocumented.insert(k);
+            if (!doc.empty()) undocumented.insert(k);
         }
         if (arr.size()) blocks.set(path, arr);
     }
     Json r = Json::object();
     r.set("blocks", blocks);
     Json u = Json::array();
-    for (auto& k : undocumented) u.push(str(k));
+    const std::vector<std::string> words(undocumented.begin(), undocumented.end());
+    for (const int32_t i : fledge::missingWords(doc, words)) u.push(str(words[size_t(i)]));
     r.set("undocumented", u);
     Json g = Json::array();
     for (auto& id : s.games) g.push(str(id));

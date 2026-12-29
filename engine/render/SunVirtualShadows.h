@@ -6,7 +6,7 @@
 //     shadows.begin(dev, frame);                        // the eye, the scene's axes and the sun in the world
 //     shadows.changed(place, radius);                   // what stands still but is new, gone or different
 //     shadows.render(dev, drawStill, movers, drawMoving);
-//   in the main pass:  shadows.bind(dev, atlasSlot, tableSlot, uniformSlot);   float s=sunVirtualShadow(p,n,-1.0);
+//   in the main pass:  shadows.bind(dev, atlasSlot, tableSlot, uniformSlot);   its shader: sun_own.light(own, p, n, -1.0, atlas, table)
 //   after it:          shadows.request(dev, sceneDepth, viewProj);
 //
 // The clipmap, its page choice, the filter, the residency cache, the page table and the feedback pass are those of
@@ -28,7 +28,7 @@
 #pragma once
 #include "SunShadowDepthAtlas.h"
 #include "SunShadowReceiverFeedback.h"
-#include "SunShadowSamplingShaders.h"
+#include "SunShadowSampling.h"
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -51,7 +51,7 @@ struct SunVirtualShadowsConfig {
     float sunStepDegrees = .05f;    // the shown sun waits for so much
     double reach = 4096;            // metres from the eye within which things cast and receive, up to 6000
     float normalBias = 1.5f;        // of a texel, along the normal
-    SunVsmReceiverPoint point;      // for a scene that squeezes its depth
+    SunVsmReceiverProgram asks;     // a scene that squeezes its depth has its own
 };
 
 struct SunVirtualShadowsFrame {
@@ -175,50 +175,6 @@ inline float fit(float coarser, double finer, double coarsest, double room) {
     if (finer <= room && (coarser <= 0 || finer > room * .45)) return coarser;
     return std::clamp(coarser + float(.5 * std::log2(std::max(finer, room * .1) / (room * .8))), 0.f, float(kSunVsmLevels));
 }
-
-inline constexpr char copyVs[] = R"(
-layout(location=0) in vec2 a_pos;
-layout(location=1) in vec4 a_texels;
-out vec4 v_texels;
-void main() { v_texels=a_texels; gl_Position=vec4(a_pos,0.0,1.0); }
-)";
-inline constexpr char copyFs[] = R"(
-uniform highp sampler2D tex0;
-in vec4 v_texels;
-void main() { gl_FragDepth=texelFetch(tex0,ivec2(v_texels.zw),0).r; }
-)";
-inline constexpr char mergeFs[] = R"(
-uniform highp sampler2D tex0;
-uniform highp sampler2D tex1;
-in vec4 v_texels;
-void main() {
-    float still=texelFetch(tex0,ivec2(v_texels.xy),0).r;
-    float moving=v_texels.z<0.0?1.0:texelFetch(tex1,ivec2(max(v_texels.zw,vec2(0.0))),0).r;
-    gl_FragDepth=min(still,moving);
-}
-)";
-inline constexpr char copyMsl[] = R"(
-#include <metal_stdlib>
-using namespace metal;
-struct In { float2 p [[attribute(0)]]; float4 t [[attribute(1)]]; };
-struct Out { float4 pos [[position]]; float4 t; };
-struct Depth { float z [[depth(any)]]; };
-vertex Out vs_main(In v [[stage_in]]) { Out o; o.pos=float4(v.p,0.0,1.0); o.t=v.t; return o; }
-fragment Depth fs_main(Out in [[stage_in]], depth2d<float> tex0 [[texture(0)]]) { return {tex0.read(uint2(in.t.zw))}; }
-)";
-inline constexpr char mergeMsl[] = R"(
-#include <metal_stdlib>
-using namespace metal;
-struct In { float2 p [[attribute(0)]]; float4 t [[attribute(1)]]; };
-struct Out { float4 pos [[position]]; float4 t; };
-struct Depth { float z [[depth(any)]]; };
-vertex Out vs_main(In v [[stage_in]]) { Out o; o.pos=float4(v.p,0.0,1.0); o.t=v.t; return o; }
-fragment Depth fs_main(Out in [[stage_in]], depth2d<float> tex0 [[texture(0)]], depth2d<float> tex1 [[texture(1)]]) {
-    const float still=tex0.read(uint2(in.t.xy));
-    const float moving=in.t.z<0.0?1.0:tex1.read(uint2(max(in.t.zw,float2(0.0))));
-    return {min(still,moving)};
-}
-)";
 } // namespace sun_virtual_shadows
 
 class SunVirtualShadows {
@@ -265,7 +221,8 @@ public:
         scratch_ = depth(int(side), int(side), "virtual sun shadows, region");
         tableGpu_ = table_.createGpuTexture(dev, true);
         if (!atlas_.valid() || (config.moving && !still_.valid()) || !scratch_.valid() || !tableGpu_.valid()) return false;
-        if (!pipeline(own::copyFs, own::copyMsl, 1, copy_) || (config.moving && !pipeline(own::mergeFs, own::mergeMsl, 2, merge_))) return false;
+        if (!pipeline(page_views::copy::kVertex, page_views::copy::kFragment, page_views::copy::kMetal, 1, copy_) || (config.moving &&
+            !pipeline(page_views::merge::kVertex, page_views::merge::kFragment, page_views::merge::kMetal, 2, merge_))) return false;
         std::vector<uint16_t> order;
         for (size_t i = 0; i < quads; ++i) for (int k : {0, 1, 2, 0, 2, 3}) order.push_back(uint16_t(i * 4 + size_t(k)));
         for (auto& b : corners_) {
@@ -274,7 +231,7 @@ public:
             b = dev.createBuffer(d);
         }
         order_ = dev.createBuffer({gfx::BufferType::Index, gfx::Usage::Immutable, order.size() * sizeof(uint16_t), order.data(), "virtual sun shadow tile order"});
-        for (auto& v : views_) if (!v.feedback.initialize(dev, config.feedbackWidth, config.feedbackHeight, &config_.point)) return false;
+        for (auto& v : views_) if (!v.feedback.initialize(dev, config.feedbackWidth, config.feedbackHeight, &config_.asks)) return false;
         ready_ = corners_[0].valid() && corners_[1].valid() && order_.valid();
         return ready_;
     }
@@ -421,7 +378,7 @@ public:
         return pack();
     }
 
-    /// What the shader reads. pages.depthRange.w is 0 when there is nothing: sunVirtualShadow() gives the fallback.
+    /// What the shader reads. pages.depthRange.w is 0 when there is nothing: sun_own.light() gives the fallback.
     const SunVirtualShadowsUniforms& uniforms() const { return uniforms_; }
     gfx::TextureHandle atlas() const { return atlas_; }
     gfx::TextureHandle table() const { return tableGpu_; }
@@ -444,41 +401,6 @@ public:
     const SunVirtualShadowsStats& stats() const { return stats_; }
     /// The sun the shadows are drawn for, in the world: light with it and they meet their casters exactly.
     float3 shownSun() const { return views_[size_t(shown_)].sun; }
-
-    /// float sunVirtualShadow(vec3 p, vec3 n, float fallback): 1 lit, 0 in shadow, `fallback` where no page is ready.
-    /// p: the place from the eye in units of the scene, n: the normal, both in its axes; turn n towards the sun on leaves and grass.
-    /// Give -1 to look into another shadow map only where it is needed. Put it after the block of the host.
-    static std::string glsl(int atlasSlot, int tableSlot, int uniformSlot) {
-        namespace s = sun_vsm_sampling_shader;
-        std::string body = s::glslHelpers();
-        s::once(body, "texelFetch(table,ivec3(p,l),0)", "texelFetch(table,ivec3(p,l+int(u.towardsSun.w)),0)");
-        s::once(body, "retry<3", "retry<8");
-        return std::string(s::glslStruct) + body + "uniform highp sampler2D tex" + std::to_string(atlasSlot) +
-            ";\nuniform highp sampler2DArray tex" + std::to_string(tableSlot) + ";\nlayout(std140) uniform U" + std::to_string(uniformSlot) +
-            " { SunVsmSampleU sunShadowPages; vec4 sunShadowEye; };\n"
-            "float sunVirtualShadow(vec3 p,vec3 n,float fallback){\n"
-            "    if(sunShadowPages.depthRange.w<.5)return fallback;\n"
-            "    p*=sunShadowPages.right.w;\n    float v=sunVsmVisibility(sunShadowPages,p+sunShadowEye.xyz,n,1.e9,length(p)*sunShadowEye.w,tex" + std::to_string(atlasSlot) +
-            ",tex" + std::to_string(tableSlot) + ");\n    return v>=0.0?v:fallback;\n}\n";
-    }
-    /// The same for Metal: float sunVirtualShadow(constant SunVirtualShadowsU& u, float3 p, float3 n, float fallback,
-    /// depth2d<float> atlas, texture2d_array<float,access::read> table). The host declares the arguments in its slots.
-    static std::string msl() {
-        namespace s = sun_vsm_sampling_shader;
-        std::string body = s::metalHelpers();
-        s::once(body, "table.read(uint2(p),uint(l),0)", "table.read(uint2(p),uint(l+int(u.towardsSun.w)),0)");
-        s::once(body, "retry<3", "retry<8");
-        return std::string(s::metalStruct) + body + R"(
-struct SunVirtualShadowsU { SunVsmSampleU pages; float4 eye; };
-inline float sunVirtualShadow(constant SunVirtualShadowsU& u,float3 p,float3 n,float fallback,
-                              depth2d<float> atlas,texture2d_array<float,access::read> table){
-    if(u.pages.depthRange.w<.5)return fallback;
-    p*=u.pages.right.w;
-    const float v=sunVsmVisibility(u.pages,p+u.eye.xyz,n,1.e9,length(p)*u.eye.w,atlas,table);
-    return v>=0.0?v:fallback;
-}
-)";
-    }
 
     /// The host has proven the device idle.
     void releaseAfterIdle() {
@@ -587,9 +509,9 @@ private:
         }
     }
 
-    bool pipeline(const char* fs, const char* msl, int textures, Pass& out) {
+    bool pipeline(const char* vs, const char* fs, const char* msl, int textures, Pass& out) {
         gfx::ShaderDesc s;
-        s.glslVertex = sun_virtual_shadows::copyVs; s.glslFragment = fs; s.msl = msl;
+        s.glslVertex = vs; s.glslFragment = fs; s.msl = msl;
         s.textureSlots = textures; s.uniformSlots = 0; s.requireLinkedProgram = true; s.label = "virtual sun shadow tiles";
         out.shader = dev_->createShader(s);
         if (!out.shader.valid()) return false;

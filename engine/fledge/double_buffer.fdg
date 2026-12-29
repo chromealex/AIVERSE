@@ -1,0 +1,148 @@
+// Two copies of something on the graphics card: one is read while the other is written. A copy may be used again when the work that used it
+// is done, which the number of that work tells. Fields of distance, probes and the history of a picture live like this.
+
+value struct _Copy {
+	last: long // the last work that used it
+	lost: bool // work without a number used it: nobody knows when it ends
+}
+
+struct Pair {
+	copies: [_Copy] // two
+	epoch: long // what both are for; history of another epoch is worth nothing
+	active, writer, next, reader: int // a copy, or -1
+	taken: bool // what is written now goes on from the active one
+}
+
+fn pair() -> Pair = Pair { copies: [_Copy { last: 0, lost: false }, _Copy { last: 0, lost: false }], epoch: 0, active: -1, writer: -1, next: -1, reader: -1, taken: false }
+
+// `done`: all work up to this number has ended.
+fn _free(p: Pair, i: int, done: long) -> bool = !p.copies[i].lost&&p.copies[i].last<=done
+
+fn _used(p: Pair, i: int, work: long) {
+	let c = p.copies[i]
+	p.copies[i] = _Copy { last: max(c.last, work), lost: c.lost||work<=0 }
+}
+
+// The copy to write, -1 if there is none now. `p.taken` tells if the active copy is history for it.
+fn write(p: Pair, epoch, done: long) -> int {
+	if p.writer>=0||p.next>=0 { return -1 }
+	let i = p.active==0 ? 1 : 0
+	if !_free(p, i, done) { return -1 }
+	p.taken = p.active>=0&&p.epoch==epoch
+	p.epoch = epoch
+	p.writer = i
+	return i
+}
+
+// The writing went to the card as `work`, 0 if that has no number. It counts only if it is `whole`.
+fn written(p: Pair, work: long, whole: bool) -> bool {
+	if p.writer<0 { return false }
+	let i = p.writer
+	p.writer = -1
+	_used(p, i, work)
+	if work<=0||!whole { return false }
+	p.next = i
+	return true
+}
+
+// Readers get what was written, when the card is done with it.
+fn switch_over(p: Pair, done: long) -> bool {
+	if p.next<0||p.reader>=0||!_free(p, p.next, done) { return false }
+	p.active = p.next
+	p.next = -1
+	return true
+}
+
+fn read(p: Pair, done: long) -> int {
+	if p.active<0||p.reader>=0||!_free(p, p.active, done) { return -1 }
+	p.reader = p.active
+	return p.reader
+}
+
+fn have_read(p: Pair, work: long) {
+	if p.reader<0 { return }
+	_used(p, p.reader, work)
+	p.reader = -1
+}
+
+// Work for all pairs of two lists in tiles, a tile for each call: all of the second list for some of the first, then the next ones.
+struct Tiles {
+	rows, columns: int
+	high, wide: int // the most of a tile
+	row, column: int
+}
+
+value struct Tile { row, rows, column, columns: int }
+
+fn tiles(rows, columns, high, wide: int) -> Tiles? = min(min(rows, columns), min(high, wide))<1 ? none : Tiles { rows, columns, high, wide, row: 0, column: 0 }
+
+fn done(t: Tiles) -> bool = t.row>=t.rows
+
+fn tile(t: Tiles) -> Tile = Tile { row: t.row, rows: min(t.high, t.rows-t.row), column: t.column, columns: min(t.wide, t.columns-t.column) }
+
+fn go_on(t: Tiles) {
+	if done(t) { return }
+	t.column += t.wide
+	if t.column>=t.columns {
+		t.column = 0
+		t.row += t.high
+	}
+}
+
+value struct Run { from, to, count: int }
+
+// Copies of single things as few copies of many: neighbours that move together go together.
+fn runs(from, to: [int]) -> [Run] {
+	let out: [Run] = []
+	for i in 0..min(len(from), len(to)) {
+		if len(out)>0 {
+			let r = out[len(out)-1]
+			if from[i]==r.from+r.count&&to[i]==r.to+r.count {
+				out[len(out)-1] = Run { from: r.from, to: r.to, count: r.count+1 }
+				continue
+			}
+		}
+		push(out, Run { from: from[i], to: to[i], count: 1 })
+	}
+	return out
+}
+
+test "read one, write the other" {
+	let p = pair()
+	assert read(p, 0)==-1&&write(p, 7, 0)==0&&!p.taken
+	assert write(p, 7, 0)==-1&&written(p, 5, true)
+	assert !switch_over(p, 4)&&switch_over(p, 5)
+	assert read(p, 5)==0&&read(p, 5)==-1
+	assert write(p, 7, 5)==1&&p.taken
+	assert written(p, 6, true)&&!switch_over(p, 6) // a reader has the old one
+	have_read(p, 7)
+	assert switch_over(p, 6)&&p.active==1
+	assert write(p, 8, 6)==-1 // the reader of 0 is not done
+	assert write(p, 8, 7)==0&&!p.taken // another epoch
+	assert !written(p, 9, false)&&!switch_over(p, 9)&&p.active==1
+	assert write(p, 8, 9)==0&&!written(p, 0, true)
+	assert write(p, 8, 1000)==-1&&read(p, 1000)==1
+}
+
+test "tiles" {
+	if let t = tiles(5, 7, 2, 3) {
+		let seen: [int] = array(35, 0)
+		var turns = 0
+		while !done(t) {
+			let a = tile(t)
+			for y in a.row..a.row+a.rows {
+				for x in a.column..a.column+a.columns { seen[y*7+x]++ }
+			}
+			go_on(t)
+			turns++
+		}
+		assert turns==9
+		for s in seen { assert s==1 }
+	} else { assert false }
+	if let _ = tiles(5, 0, 2, 3) { assert false }
+}
+
+test "copies that go together" {
+	let r = runs([4, 5, 6, 9, 10, 2], [0, 1, 2, 3, 4, 6])
+	assert len(r)==3&&r[0].count==3&&r[1].from==9&&r[1].to==3&&r[1].count==2&&r[2].count==1
+}

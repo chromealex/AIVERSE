@@ -16,25 +16,25 @@ HandleView::HandleView(const render::Camera& camera, float w, float h) {
 }
 
 int handleHit(const HandleView& view, const HandleSet& handles, float x, float y) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return nemi_editor_fdg_handles_hit(items(std::span(view.m)), value(view.eye), value(handles), x, y);
 }
 
 HandleDrag handleDragBegin(const HandleView& view, const HandleSet& handles, float x, float y) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<HandleDrag>(nemi_editor_fdg_handles_begin(items(std::span(view.m)), value(view.eye), value(handles), x, y));
 }
 
 HandleDrag handleDragged(const HandleView& view, const HandleDrag& drag, float x, float y, const HandleSteps& steps,
                          std::span<const render::float3> pivots) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     const std::span<const float> places(reinterpret_cast<const float*>(pivots.data()), 3 * pivots.size());
     return std::bit_cast<HandleDrag>(nemi_editor_fdg_handles_drag(items(std::span(view.m)), value(view.eye), value(drag), x, y,
                                                                   value(steps), items(places)));
 }
 
 render::mat4 handlePreview(const HandleDrag& drag) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     const auto made = nemi_editor_fdg_handles_preview(value(drag));
     render::mat4 out;
     std::copy(made.ptr, made.ptr + 16, out.m);
@@ -48,12 +48,12 @@ std::vector<FlatTriangle> handleDrawing(const HandleView& view, const HandleSet&
 }
 
 PullDrag pullDragBegin(const HandleView& view, std::span<const Pull> places, bool sizes, float x, float y) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<PullDrag>(nemi_editor_fdg_pull_begin(items(std::span(view.m)), value(view.eye), items(places), sizes, x, y));
 }
 
 PullDrag pullDragged(const HandleView& view, const PullDrag& drag, float x, float y, bool snap) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<PullDrag>(nemi_editor_fdg_pull_drag(items(std::span(view.m)), value(view.eye), value(drag), x, y, snap));
 }
 
@@ -63,7 +63,7 @@ std::vector<FlatTriangle> pullDrawing(const HandleView& view, std::span<const Pu
 }
 
 int cornerAxesHit(float w, float h, float yaw, float pitch, float x, float y) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return nemi_editor_fdg_corner_hit(w, h, yaw, pitch, x, y);
 }
 
@@ -73,37 +73,37 @@ std::vector<FlatTriangle> cornerAxesDrawing(float w, float h, float yaw, float p
 }
 
 OrbitView orbited(const OrbitView& view, float dx, float dy) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<OrbitView>(nemi_editor_fdg_view_orbit(value(view), dx, dy));
 }
 
 OrbitView looked(const OrbitView& view, render::float3 eye, float dx, float dy) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<OrbitView>(nemi_editor_fdg_view_look(value(view), eye.x, eye.y, eye.z, dx, dy));
 }
 
 OrbitView zoomed(const OrbitView& view, float wheel, float least, float most, bool pushes) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<OrbitView>(nemi_editor_fdg_view_zoom(value(view), wheel, least, most, pushes));
 }
 
 OrbitView panned(const OrbitView& view, float dx, float dy) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<OrbitView>(nemi_editor_fdg_view_pan(value(view), dx, dy));
 }
 
 OrbitView walked(const OrbitView& view, float right, float up, float ahead) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<OrbitView>(nemi_editor_fdg_view_walk(value(view), right, up, ahead));
 }
 
 OrbitView nearestTurn(const OrbitView& from, const OrbitView& to) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<OrbitView>(nemi_editor_fdg_view_nearest(value(from), value(to)));
 }
 
 OrbitView glided(const OrbitView& from, const OrbitView& to, float seconds) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return std::bit_cast<OrbitView>(nemi_editor_fdg_view_glide(value(from), value(to), seconds));
 }
 
@@ -113,7 +113,7 @@ std::vector<PeerLine> peerLines(render::float3 eye, render::float3 target) {
 }
 
 bool boxBeside(const render::mat4& clip, render::float3 center, render::float3 half, float margin, float distance) {
-    const EditorMemory memory;
+    const BriefEditorMemory memory;
     return nemi_editor_fdg_box_beside(items(std::span(clip.m)), value(center), value(half), margin, distance);
 }
 } // namespace nemi::fledge

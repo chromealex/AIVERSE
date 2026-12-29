@@ -1,43 +1,14 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
 #include "engine/gfx/Gfx.h"
 #include "engine/render/Math3D.h"
+#include "engine/render/shaders/generated/checker_floor.h"
 
 namespace nemi::fluid::demo {
-inline constexpr const char* kBgVertex = R"(
-layout(location=0) in vec3 pos;
-layout(std140) uniform U0 {mat4 vp;};
-out vec3 world;
-void main(){world=pos;gl_Position=vp*vec4(pos,1.0);})";
-inline constexpr const char* kBgFragment = R"(
-precision highp float;
-in vec3 world;
-layout(location=0) out vec4 frag;
-void main(){
-    vec2 g=world.z>0.001?world.xz:world.xy;
-    float c=mod(floor(g.x*10.0)+floor(g.y*10.0),2.0);
-    vec3 base=world.z>0.001?vec3(0.62,0.60,0.56):vec3(0.48,0.52,0.58);
-    frag=vec4(base*mix(0.75,1.0,c),1.0);
-})";
-
-inline constexpr const char* kBgMetal = NEMI_MSL_SOURCE(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct U0 {float4x4 vp;};
-struct VIn {float3 pos [[attribute(0)]];};
-struct VOut {float4 position [[position]];float3 world;};
-vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]){VOut o;o.world=in.pos;o.position=u.vp*float4(in.pos,1.0);return o;}
-fragment float4 fs_main(VOut in [[stage_in]]){
-    float2 g=in.world.z>0.001?in.world.xz:in.world.xy;
-    float c=fmod(floor(g.x*10.0)+floor(g.y*10.0)+1000.0,2.0);
-    float3 base=in.world.z>0.001?float3(0.62,0.60,0.56):float3(0.48,0.52,0.58);
-    return float4(base*mix(0.75,1.0,c),1.0);
-})");
-
 struct Background {
     gfx::ShaderHandle shader; gfx::PipelineHandle pipe, occluderPipe; gfx::BufferHandle vb, ib;
     bool init(gfx::Device& d) {
-        gfx::ShaderDesc s; s.glslVertex = kBgVertex; s.glslFragment = kBgFragment; s.msl = kBgMetal[0] ? kBgMetal : nullptr; s.label = "liqua test floor";
+        gfx::ShaderDesc s; s.glslVertex = render::checker_floor::kVertex; s.glslFragment = render::checker_floor::kFragment;
+        s.msl = *render::checker_floor::kMetal ? render::checker_floor::kMetal : nullptr; s.label = "liqua test floor";
         shader = d.createShader(s);
         // floor y=0 (x -1..2.5, z 0..2), back wall z=0 (x -1..2.5, y 0..1.5) and an occluder post in front of the
         // liquid (plane z=0.9, x 0.15..0.35, y 0..0.6) that writes depth
