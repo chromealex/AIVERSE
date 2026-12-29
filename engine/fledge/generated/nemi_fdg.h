@@ -8317,6 +8317,25 @@ FL_STATIC_ASSERT(offsetof(AnatomyBasis, right) == 8);
 FL_STATIC_ASSERT(offsetof(AnatomyBasis, up) == 32);
 FL_STATIC_ASSERT(offsetof(AnatomyBasis, forward) == 56);
 FL_STATIC_ASSERT(offsetof(AnatomyBasis, given) == 80);
+typedef struct WeatherTold { int64_t ambient; int64_t chill; int64_t wet; int64_t sun; int64_t wind; int64_t growth; int64_t activity; } WeatherTold; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(WeatherTold) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(WeatherTold) == 8);
+FL_STATIC_ASSERT(offsetof(WeatherTold, ambient) == 0);
+FL_STATIC_ASSERT(offsetof(WeatherTold, chill) == 8);
+FL_STATIC_ASSERT(offsetof(WeatherTold, wet) == 16);
+FL_STATIC_ASSERT(offsetof(WeatherTold, sun) == 24);
+FL_STATIC_ASSERT(offsetof(WeatherTold, wind) == 32);
+FL_STATIC_ASSERT(offsetof(WeatherTold, growth) == 40);
+FL_STATIC_ASSERT(offsetof(WeatherTold, activity) == 48);
+typedef struct HerdTimes { int64_t fright; int64_t rest; int64_t born; int64_t died; int64_t day; int64_t most; } HerdTimes; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(HerdTimes) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(HerdTimes) == 8);
+FL_STATIC_ASSERT(offsetof(HerdTimes, fright) == 0);
+FL_STATIC_ASSERT(offsetof(HerdTimes, rest) == 8);
+FL_STATIC_ASSERT(offsetof(HerdTimes, born) == 16);
+FL_STATIC_ASSERT(offsetof(HerdTimes, died) == 24);
+FL_STATIC_ASSERT(offsetof(HerdTimes, day) == 32);
+FL_STATIC_ASSERT(offsetof(HerdTimes, most) == 40);
 typedef struct fx_table_Turn { vectors_Vec x; vectors_Vec y; vectors_Vec z; } fx_table_Turn; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(fx_table_Turn) == 36);
 FL_STATIC_ASSERT(FL_ALIGNOF(fx_table_Turn) == 4);
@@ -18269,6 +18288,46 @@ void nemi_fdg_anatomy_layer(int32_t sort, int32_t id, int32_t strength, int32_t 
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_long nemi_fdg_anatomy_wounds(fl_arr_long zones, fl_arr_long severed, fl_arr_long broken, fl_arr_long cues);
 int32_t nemi_fdg_anatomy_along(fl_arr_Fix a, fl_arr_Fix b);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_life_fault(fl_arr_long laws);
+bool nemi_fdg_life_weather_sound(fl_arr_long laws);
+WeatherTold nemi_fdg_life_weather(fl_arr_long laws, int64_t warm, int64_t wind, int64_t rain, int64_t sun);
+bool nemi_fdg_life_sound(fl_arr_long bodies);
+int64_t nemi_fdg_life_felt(int64_t wet_chill, int64_t ambient, int64_t chill, int64_t wetness, fl_arr_long care);
+int64_t nemi_fdg_life_mood(int32_t state);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_life_step(fl_arr_long laws, fl_arr_long bodies, fl_arr_long cares, int64_t warm, int64_t wind, int64_t rain, int64_t sun, fl_arr_long felts, fl_arr_int ok);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_ecology_fault(int64_t period, int64_t noise, fl_arr_long kinds, fl_arr_long diets, fl_arr_long places, fl_arr_long rooms, fl_arr_long near);
+bool nemi_fdg_ecology_sound(fl_arr_long groups);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_ecology_step(int64_t period, int64_t noise, fl_arr_long kinds, fl_arr_long diets, fl_arr_long places, fl_arr_long rooms, fl_arr_long near, fl_arr_long groups, int64_t tick, fl_arr_long harvests, fl_arr_long factors, int64_t growth, fl_arr_long dice, fl_arr_int ok);
+bool nemi_fdg_ecology_bushes_sound(fl_arr_long bushes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_ecology_grow(fl_arr_long bushes, int64_t tick, fl_arr_long harvests, fl_arr_long factors, int64_t growth, fl_arr_int ok);
+bool nemi_fdg_animals_sound(fl_arr_long all);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_animals_fault(int64_t hour, fl_arr_Fix bounds, fl_arr_long kinds, fl_arr_long ids, fl_arr_Fix reach);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_animals_fault_float(int64_t hour, fl_arr_Float bounds, fl_arr_long kinds, fl_arr_long ids, fl_arr_Float reach);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_animals_step(int64_t hour, fl_arr_Fix bounds, fl_arr_long kinds, fl_arr_long ids, fl_arr_Fix reach, fl_arr_long all, fl_arr_Fix spots, fl_arr_int moved, int64_t tick, fl_arr_long seen, fl_arr_Fix at, fl_arr_long facts, fl_arr_Fix fact_at, fl_arr_long green, int64_t activity, fl_arr_long dice, fl_arr_int dead, fl_arr_int ok);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_animals_step_float(int64_t hour, fl_arr_Float bounds, fl_arr_long kinds, fl_arr_long ids, fl_arr_Float reach, fl_arr_long all, fl_arr_Float spots, fl_arr_int moved, int64_t tick, fl_arr_long seen, fl_arr_Float at, fl_arr_long facts, fl_arr_Float fact_at, fl_arr_long green, int64_t activity, fl_arr_long dice, fl_arr_int dead, fl_arr_int ok);
+bool nemi_fdg_pipes_sound(int64_t sweeps, fl_arr_long nodes, fl_arr_long tubes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_pipes_flow(int64_t sweeps, fl_arr_long nodes, fl_arr_long tubes, fl_arr_int ok);
+bool nemi_fdg_rooms_sound(fl_arr_long rooms, fl_arr_long walls, fl_arr_long devices);
+int64_t nemi_fdg_rooms_warm(fl_arr_long rooms, fl_arr_long walls, fl_arr_long devices, int64_t outside, fl_arr_int ok);
+int64_t nemi_fdg_herds_chance(int64_t seed, int64_t tick, int64_t herd, int64_t salt);
+void nemi_fdg_herds_goal(fl_arr_Fix wide, int64_t seed, int64_t tick, int64_t herd);
+void nemi_fdg_herds_goal_float(fl_arr_Float wide, int64_t seed, int64_t tick, int64_t herd);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_herds_step(fl_arr_Fix reach, HerdTimes pace, fl_arr_long rows, fl_arr_long members, fl_arr_Fix places, fl_arr_long who, fl_arr_Fix at, int64_t seed, int64_t tick, fl_arr_long steers, fl_arr_Fix ways, fl_arr_int left, fl_arr_int ok);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_herds_step_float(fl_arr_Float reach, HerdTimes pace, fl_arr_long rows, fl_arr_long members, fl_arr_Float places, fl_arr_long who, fl_arr_Float at, int64_t seed, int64_t tick, fl_arr_long steers, fl_arr_Float ways, fl_arr_int left, fl_arr_int ok);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_herds_tame(fl_arr_long tastes, fl_arr_long bonds, fl_arr_long wishes, int64_t tick, bool day_ends, fl_arr_int count);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
