@@ -8,7 +8,9 @@ use mechanic_blocks as blocks
 use mechanic_plan
 use mechanic_words
 use planet_map
+use playtest_frame
 use playtest_report
+use playtest_watch as watch
 use real
 use softlock
 use telemetry
@@ -204,6 +206,39 @@ fn _listed(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc {
 
 @export(nemi_fdg_playtest_html) fn playtest_html(texts: [u8], spots: [game_data.TextSpot]) -> str! {
 	return playtest_report.html(_listed(texts, spots))
+}
+
+// What watches a playtest (playtest_watch.fdg) and its pictures (playtest_frame.fdg).
+@export(nemi_fdg_playtest_follow) fn playtest_follow(old: [watch.PlaytestMover], ids: [long], rows: [f64], tick: long, limits: watch.PlaytestLimits, stuck: [u8]) -> [watch.PlaytestMover] {
+	return watch.follow(old, ids, rows, tick, limits, stuck)
+}
+
+@export(nemi_fdg_playtest_groups) fn playtest_groups(spots: [f64], size: f64) -> [watch.PlaytestStuck] = watch.groups(spots, size)
+
+@export(nemi_fdg_playtest_look) fn playtest_look(before: watch.PlaytestWatch, objects: int, tick: long, rate, dead_end_seconds, idle_seconds: f64, plays: bool) -> watch.PlaytestWatch {
+	return watch.look(before, objects, tick, rate, dead_end_seconds, idle_seconds, plays)
+}
+
+@export(nemi_fdg_playtest_stuck_text) fn playtest_stuck_text(count, times: long, x, z, seconds, goal_x, goal_z: f64) -> str {
+	return watch.stuck_text(count, times, x, z, seconds, goal_x, goal_z)
+}
+
+@export(nemi_fdg_playtest_dead_end_text) fn playtest_dead_end_text(name: str, seconds: f64, objects: int) -> str {
+	return watch.dead_end_text(name, seconds, objects)
+}
+
+@export(nemi_fdg_playtest_idle_text) fn playtest_idle_text(name: str, seconds: f64) -> str = watch.idle_text(name, seconds)
+
+@export(nemi_fdg_playtest_frozen_text) fn playtest_frozen_text(seconds: f64) -> str = watch.frozen_text(seconds)
+
+@export(nemi_fdg_playtest_timeout_text) fn playtest_timeout_text(seconds: f64) -> str = watch.timeout_text(seconds)
+
+@export(nemi_fdg_playtest_view) fn playtest_view(bounds, spots: [f64], size: int) -> playtest_frame.PlaytestView {
+	return playtest_frame.view(bounds, spots, size)
+}
+
+@export(nemi_fdg_playtest_draw) fn playtest_draw(px: [u8], v: playtest_frame.PlaytestView, rock: [str], wide: int, spots: [f64], owners: [u8], focus: playtest_frame.PlaytestFocus) {
+	playtest_frame.draw(px, v, rock, wide, spots, owners, focus)
 }
 
 // Mechanics from a description (mechanic_*.fdg, docs/mechanic-composer.md). Rules and parts come as rows, answers go as JSON.
