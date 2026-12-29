@@ -1,0 +1,249 @@
+// Light that comes back from walls, worked out by the graphics card (engine/render/GiGpuSmallScene.h, GiMainGpuBridge.h): the scene, the lamps
+// and the probes go into buffers, a kernel writes the light into a picture. And the nested lattices of probes around the eye.
+// GPU-TWIN: gi_bounce.fdg does the same on the processor. SIMD: exempt, some dozens of numbers for a frame; gi_pages.fdg compares the scene.
+use gi_bounce
+use gi_lattice
+use gi_pages
+use gi_tree
+use gpu
+
+const TRIANGLES = 8192
+const NODES = 2*TRIANGLES+4096
+const LABEL = "GI bounded compute input"
+const _TRI_WORDS = 16
+const _NODE_WORDS = 12
+const _PARTS = 16 // pieces of a buffer that are sent for themselves
+
+value struct GiHeld {
+	tris, nodes: int // buffers
+	tri_room, node_room: int // for how many
+}
+
+value struct GiSent {
+	bytes: long
+	now: GiHeld // what is new in place of the old: 0 for a buffer that stays
+	parts: int
+	full, ok: bool
+}
+
+// Sends what has changed since the last scene, all of it to a buffer that had to be made larger. The items are given as words. If something
+// is refused the new buffers are told all the same: they have to go.
+fn send(g: gpu.Gpu, held: GiHeld, sure: bool, tris_before, nodes_before, tris, nodes: [int]) -> GiSent {
+	let tri_count = len(tris)/_TRI_WORDS
+	let node_count = len(nodes)/_NODE_WORDS
+	let tri_room = gi_pages.grow(held.tri_room, tri_count, TRIANGLES)
+	let node_room = gi_pages.grow(held.node_room, node_count, NODES)
+	let more_tris = tri_room>held.tri_room
+	let more_nodes = node_room>held.node_room
+	var new_tris = 0
+	var new_nodes = 0
+	if more_tris {
+		new_tris = gpu.create_buffer(g, gpu.STORAGE, 64*long(tri_room), 0, LABEL)
+		if new_tris==0 { return _refused(0, 0) }
+	}
+	if more_nodes {
+		new_nodes = gpu.create_buffer(g, gpu.STORAGE, 48*long(node_room), 0, LABEL)
+		if new_nodes==0 { return _refused(new_tris, 0) }
+	}
+	let a = _send(g, more_tris ? new_tris : held.tris, tris_before, tris, _TRI_WORDS, more_tris||!sure)
+	if !a.ok { return _refused(new_tris, new_nodes) }
+	let b = _send(g, more_nodes ? new_nodes : held.nodes, nodes_before, nodes, _NODE_WORDS, more_nodes||!sure)
+	if !b.ok||!gpu.healthy(g) { return _refused(new_tris, new_nodes) }
+	return GiSent { bytes: a.bytes+b.bytes, now: GiHeld { tris: new_tris, nodes: new_nodes, tri_room, node_room }, parts: a.parts+b.parts, full: more_tris||more_nodes||a.full||b.full, ok: true }
+}
+
+fn _refused(tris, nodes: int) -> GiSent {
+	return GiSent { bytes: 0, now: GiHeld { tris, nodes, tri_room: 0, node_room: 0 }, parts: 0, full: false, ok: false }
+}
+
+value struct _Part {
+	bytes: long
+	parts: int
+	full, ok: bool
+}
+
+fn _send(g: gpu.Gpu, buffer: int, before, now: [int], words: int, fresh: bool) -> _Part {
+	let count = len(now)/words
+	let rows = array(min(_PARTS, count+1), gi_tree.GiRow { first: 0, count: 0 })
+	let p = gi_pages.patch(before, now, words, fresh, rows)
+	var bytes: long = 0
+	for i in 0..p.parts {
+		let at = 4*long(words)*long(rows[i].first)
+		let n = 4*long(words)*long(rows[i].count)
+		if gpu.data_at(g.door, gpu.UPDATE_SHARED, buffer, at, gpu.inside_ints(now, at), n)==0 { return _Part { bytes: 0, parts: 0, full: false, ok: false } }
+		bytes += n
+	}
+	return _Part { bytes, parts: p.parts, full: p.full!=0||fresh&&count>0, ok: true }
+}
+
+fn _positive3(v: vec3) -> bool = gi_lattice.finite3(v)&&v.x>=0.0&&v.y>=0.0&&v.z>=0.0
+
+fn _good_lamp(l: gi_bounce.GiLamp) -> bool {
+	if !gi_lattice.finite3(l.place)||!_positive3(l.color)||!gi_lattice.finite(l.radius)||l.radius<=0.0 { return false }
+	if !gi_lattice.finite(l.power)||l.power<0.0||!gi_lattice.finite(l.outer)||!gi_lattice.finite(l.inner) { return false }
+	if !gi_bounce.cone(l) { return true }
+	return gi_lattice.finite3(l.way)&&abs(dot(l.way, l.way)-f32(1.0))<=f32(0.002)&&l.outer>=-1.0&&l.outer<1.0&&l.inner>=l.outer&&l.inner<=1.0
+}
+
+// A buffer with the lamps in the order of their keys; 0 if one is wrong, a key comes twice or the device refuses.
+fn lamps(g: gpu.Gpu, all: [gi_bounce.GiLamp]) -> int {
+	if len(all)==0 { return gpu.create_buffer(g, gpu.STORAGE, 64, 0, LABEL) }
+	for l in all { if !_good_lamp(l) { return 0 } }
+	sort_by(all, (a, b) => gi_bounce.key_before(a.key, b.key))
+	for i in 1..len(all) { if all[i].key==all[i-1].key { return 0 } }
+	let rows: [f32] = array(16*len(all), 0.0)
+	for i in 0..len(all) {
+		let l = all[i]
+		let numbers = [l.place.x, l.place.y, l.place.z, l.radius, l.color.x, l.color.y, l.color.z, l.power, l.way.x, l.way.y, l.way.z, l.outer, l.inner]
+		for k in 0..len(numbers) { rows[16*i+k] = numbers[k] }
+	}
+	return gpu.create_floats(g, gpu.STORAGE, rows, 0, LABEL)
+}
+
+value struct GiCard {
+	kernel, tris, nodes, lamps, jobs, picture: int
+	tri_count, node_count, lamp_count: int
+	probes: int // of the picture
+}
+
+// The probes of the tickets with so many rays each; 0 rays make them dark.
+fn run(g: gpu.Gpu, c: GiCard, tickets: [gi_lattice.GiTicket], rays: int, reach: f32, sky: gi_bounce.GiSky) -> bool {
+	let n = len(tickets)
+	if n==0||n>c.probes||!gi_lattice.finite(reach)||reach<=0.0||reach>1000.0 { return false }
+	let seen = array(c.probes, false)
+	let rows = array(4*n, 0)
+	for i in 0..n {
+		let t = tickets[i]
+		if t.at<0||t.at>=c.probes||!gi_lattice.finite3(t.place) { return false }
+		if seen[t.at] { return false }
+		seen[t.at] = true
+		rows[4*i] = t.at
+		rows[4*i+1] = _word(t.place.x)
+		rows[4*i+2] = _word(t.place.y)
+		rows[4*i+3] = _word(t.place.z)
+	}
+	if gpu.data_at(g.door, gpu.UPDATE_SHARED, c.jobs, 0, gpu.inside_ints(rows, 0), 16*long(n))==0||!gpu.begin_compute(g, c.kernel) { return false }
+	let buffers = [c.tris, c.lamps, c.jobs, c.nodes]
+	for i in 0..4 { gpu.compute_buffer(g, i, buffers[i]) }
+	if !gpu.compute_image(g, 0, c.picture) {
+		gpu.end_compute(g)
+		return false
+	}
+	let s = sky
+	gpu.compute_words(g, [u32(c.tri_count), u32(c.lamp_count), u32(n), u32(rays), _bits(reach), u32(c.node_count), 0, 0, _bits(s.sun_way.x), _bits(s.sun_way.y), _bits(s.sun_way.z), _bits(s.sun),
+		_bits(s.sun_color.x), _bits(s.sun_color.y), _bits(s.sun_color.z), _bits(s.sky), _bits(s.sky_color.x), _bits(s.sky_color.y), _bits(s.sky_color.z), 0])
+	let ok = gpu.dispatch(g, n, 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+fn _bits(x: f32) -> u32 = u32(gpu.bits(x))
+
+fn _word(x: f32) -> int = unchecked(int(gpu.bits(x)))
+
+// ---- lattices around the eye
+
+value struct GiVolume {
+	origin: vec3
+	spacing, reach: f32
+	x, y, z: int
+}
+
+fn _size(v: GiVolume) -> vec3 = vec3(v.spacing*f32(v.x), v.spacing*f32(v.y), v.spacing*f32(v.z))
+
+// The lattice around the same middle whose cells and rays are 1, 2 or 4 times as long.
+fn cascade(v: GiVolume, level: int) -> GiVolume {
+	let scale = f32(1<<level)
+	let size = _size(v)
+	let middle = v.origin+size*0.5
+	return GiVolume { origin: middle-size*(0.5*scale), spacing: v.spacing*scale, reach: v.reach*scale, x: v.x, y: v.y, z: v.z }
+}
+
+// With half its size more on each side: the scene for it is good until the lattice has moved that far.
+fn wide(v: GiVolume) -> GiVolume {
+	let x = (v.x+1)/2
+	let y = (v.y+1)/2
+	let z = (v.z+1)/2
+	return GiVolume { origin: v.origin-vec3(f32(x), f32(y), f32(z))*v.spacing, spacing: v.spacing, reach: v.reach, x: v.x+2*x, y: v.y+2*y, z: v.z+2*z }
+}
+
+value struct GiSteps {
+	x, y, z: int
+}
+
+fn _cells(v: f32) -> int = gi_lattice.finite(v) ? int(clamp(v, -1000000.0, 1000000.0)) : 0
+
+// How many cells the lattice has to go so that its middle is where the eye is: whole ones towards 0, so nothing flickers at the edge of a cell.
+fn steps(v: GiVolume, eye: vec3) -> GiSteps {
+	let f = (eye-_size(v)*0.5-v.origin)*(f32(1.0)/v.spacing)
+	return GiSteps { x: _cells(f.x), y: _cells(f.y), z: _cells(f.z) }
+}
+
+fn high(v: GiVolume) -> vec3 = v.origin+vec3(f32(v.x), f32(v.y), f32(v.z))*v.spacing
+
+// Whether the box that the scene was chosen for still has the whole lattice in it.
+fn covered(v: GiVolume, low, top: vec3) -> bool {
+	let h = high(v)
+	return !(v.origin.x<low.x||v.origin.y<low.y||v.origin.z<low.z||h.x>top.x||h.y>top.y||h.z>top.z)
+}
+
+fn good(v: GiVolume, rays, levels: int, lights: f32) -> bool {
+	if rays<8||rays>64||levels<1||levels>3 { return false }
+	return gi_lattice.finite(v.reach)&&v.reach>0.0&&v.reach*f32(1<<(levels-1))<=1000.0&&gi_lattice.finite(lights)&&lights>=0.0
+}
+
+test "lattices around the same middle" {
+	let v = GiVolume { origin: vec3(0.0), spacing: 1.0, reach: 10.0, x: 8, y: 4, z: 8 }
+	let c = cascade(v, 1)
+	assert c.origin.x==-4.0&&c.origin.y==-2.0&&c.spacing==2.0&&c.reach==20.0
+	let w = wide(v)
+	assert w.x==16&&w.y==8&&w.origin.x==-4.0
+	assert covered(v, w.origin, high(w))&&!covered(c, v.origin, high(v))
+}
+
+test "whole cells towards the eye" {
+	let v = GiVolume { origin: vec3(0.0), spacing: 2.0, reach: 10.0, x: 8, y: 4, z: 8 }
+	let s = steps(v, vec3(11.9, 4.0, 3.0))
+	assert s.x==1&&s.y==0&&s.z==-2
+	assert !good(v, 7, 1, 0.0)&&good(v, 8, 3, 64.0)&&!good(v, 8, 4, 64.0)
+}
+
+// ---- triangles in pages
+
+const PAGE = 2048
+
+fn good_tris(tris: [gi_tree.GiTri]) -> bool {
+	for t in tris { if !gi_tree.good_tri(t) { return false } }
+	return true
+}
+
+// Which pages of triangles, given as words, are not as before; how many.
+fn changed_pages(before, now: [int], out: [int]) -> int {
+	let words = PAGE*_TRI_WORDS
+	var n = 0
+	var at = 0
+	while at<len(now) {
+		let end = min(at+words, len(now))
+		if min(at+words, len(before))!=end||_differs(before, now, at, end) {
+			out[n] = at/words
+			n += 1
+		}
+		at += words
+	}
+	return n
+}
+
+fn _differs(a, b: [int], from, to: int) -> bool {
+	for i in from..to { if a[i]!=b[i] { return true } }
+	return false
+}
+
+test "only pages with other numbers" {
+	let a = array(PAGE*_TRI_WORDS+32, 7)
+	let b = array(PAGE*_TRI_WORDS+16, 7)
+	let out = [0, 0]
+	assert changed_pages(a, a, out)==0
+	assert changed_pages(a, b, out)==1&&out[0]==1
+	b[5] = 1
+	assert changed_pages(a, b, out)==2&&out[0]==0
+}
