@@ -1,0 +1,63 @@
+// Configuration of a hosted load run (apps/battle/BattleLoad.h) and the
+// arguments after "load" in apps/battle/main.cpp. No file or socket access.
+use battle_control
+use match_house
+use net_air
+
+struct Config {
+	matches, players: int
+	seconds, tick_rate, step_ms: long
+	link: net_air.AirLink
+	seed: u64
+	suspend_one, rebind_one, desync_one: bool
+	suspend_ms: long
+	settings: match_house.RoomRules?
+	half_ms: f32
+}
+
+fn usual() -> Config = Config {
+	matches: 4, players: 2, seconds: 20, tick_rate: 20, step_ms: 10, link: net_air.link("bad", [false]), seed: 1
+	suspend_one: false, rebind_one: false, desync_one: false, suspend_ms: 6000, settings: none, half_ms: 50.0
+}
+
+struct LoadOptions {
+	config: Config
+	project, map_file, rules_patch: str
+	json: bool
+}
+
+// The first occurrence wins, even if its value looks like another flag.
+fn _value(args: [str], key, other: str) -> str {
+	let at = find(args, key)
+	return at>=0&&at+1<len(args) ? args[at+1] : other
+}
+
+// The original CLI keeps the low 32 bits of the decimal prefix.
+fn _word(text: str) -> long = long(battle_control._unsigned(text, 10)&0xFFFFFFFF)
+
+fn load(args: [str]) -> LoadOptions! {
+	let cfg = usual()
+	cfg.matches = unchecked(int(_word(_value(args, "--matches", "8"))))
+	cfg.players = unchecked(int(_word(_value(args, "--players", "2"))))
+	cfg.seconds = _word(_value(args, "--seconds", "30"))
+	cfg.tick_rate = _word(_value(args, "--tick-rate", "20"))
+	cfg.seed = battle_control._unsigned(_value(args, "--seed", "1"), 10)
+	let found = [false]
+	var link = net_air.link(_value(args, "--profile", "bad"), found)
+	if !found[0] { fail("unknown profile") }
+	let loss = _value(args, "--loss", "")
+	let rtt = _value(args, "--rtt", "")
+	let jitter = _value(args, "--jitter", "")
+	if loss!="" { link.loss = _word(loss) }
+	if rtt!="" { link.delay = _word(rtt)/2 }
+	if jitter!="" { link.uneven = _word(jitter) }
+	cfg.link = link
+	cfg.suspend_one = contains(args, "--suspend")
+	cfg.rebind_one = contains(args, "--rebind")
+	let project = _value(args, "--project", "")
+	return LoadOptions {
+		config: cfg, project: project, json: contains(args, "--json")
+		map_file: project=="" ? "" : _value(args, "--map", "")
+		rules_patch: project=="" ? "" : _value(args, "--rules-patch", "")
+	}
+}

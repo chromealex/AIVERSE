@@ -6,6 +6,8 @@ The [Mac landing check](../agent-handoffs/fledge-media-land-mac.md) runs with th
 
 The [Caverns streaming check](../agent-handoffs/fledge-media-caverns-streaming.md) links the same surface queries as the `cave_show` test while the planet adapter still calls C++.
 
+The [battle load options](../agent-handoffs/fledge-media-battle-options.md) share their configuration with the virtual-clock load runner. Project reading and match startup remain separate from argument parsing.
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Short effects from layers, notes of generated music, WAV files, loops without a seam | `engine/fledge/sound.fdg` | C++ of `engine/audio/Synth.cpp`, `gen/NoteRender.cpp`, `gen/NoteRenderMath.h` |

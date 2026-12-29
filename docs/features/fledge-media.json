@@ -3,6 +3,9 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-media-battle-options.md",
+    "engine/fledge/battle_options.fdg",
+    "tests/fledge/modules/battle_options_test.fdg",
     "tests/tools/fledge_land.sh",
     "docs/agent-handoffs/fledge-media-land-mac.md",
     "docs/agent-handoffs/fledge-media-caverns-streaming.md",
