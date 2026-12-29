@@ -1,0 +1,130 @@
+// Signals of several sources with one clock (docs/time-series.md). Times are microseconds, values steps of 1/65536, so a recording
+// gives the same everywhere.
+use units
+
+const CHANNELS = 32
+const SAMPLES = 65536
+const BYTES = 4194304
+const _TIME: long = 17592186044416 // 2^44
+const _VALUE: long = 1152921504606846976 // 2^60
+
+struct Channel {
+	id, source, unit: str
+	offset, gap: long // `gap`: the longest time between two samples that values are made up in
+	times: [long] // those of the session
+	values: [long?]
+}
+
+struct Recording {
+	channels: [Channel]
+	samples: int
+}
+
+enum Quality {
+	Missing
+	Recorded
+	Interpolated
+}
+
+struct Reading {
+	quality: Quality
+	value: long // 0 if missing
+}
+
+fn recording() -> Recording = Recording { channels: [], samples: 0 }
+
+fn add(r: Recording, id, source, unit: str, offset, gap: long) -> bool {
+	if len(r.channels)>=CHANNELS||!_label(id)||!_label(source)||units.unit(unit)==none||offset<-_TIME||offset>_TIME||gap<1||gap>_TIME { return false }
+	for c in r.channels { if c.id==id { return false } }
+	push(r.channels, Channel { id, source, unit, offset, gap, times: [], values: [] })
+	return true
+}
+
+// Adds a sample at a time of its source, later than those before it; none is one that got lost.
+fn record(r: Recording, channel: int, time: long, value: long?) -> bool {
+	if channel<0||channel>=len(r.channels)||r.samples>=SAMPLES||time<-_TIME||time>_TIME { return false }
+	if let v = value { if v<-_VALUE||v>_VALUE { return false } }
+	let c = r.channels[channel]
+	let t = time+c.offset
+	if t<-_TIME||t>_TIME||len(c.times)>0&&t<=c.times[len(c.times)-1] { return false }
+	push(c.times, t)
+	push(c.values, value)
+	r.samples++
+	return true
+}
+
+// What the channel says at a time of the session: a sample, or a value on the line between two neighbours.
+fn at(c: Channel, time: long) -> Reading {
+	var low = 0
+	var high = len(c.times)
+	while low<high {
+		let mid = (low+high)/2
+		if c.times[mid]<time { low = mid+1 } else { high = mid }
+	}
+	if low==len(c.times) { return Reading { quality: Missing, value: 0 } }
+	if let next = c.values[low] {
+		if c.times[low]==time { return Reading { quality: Recorded, value: next } }
+		if low==0 { return Reading { quality: Missing, value: 0 } }
+		let span = c.times[low]-c.times[low-1]
+		if span>c.gap { return Reading { quality: Missing, value: 0 } }
+		if let before = c.values[low-1] {
+			let t = long((i128(time-c.times[low-1])*131072+i128(span))/(i128(span)*2))
+			return Reading { quality: Interpolated, value: before+long(i128(next-before)*i128(t)>>16) }
+		}
+	}
+	return Reading { quality: Missing, value: 0 }
+}
+
+fn encode(r: Recording) -> str {
+	let out = ["AITS1"]
+	for c in r.channels {
+		push(out, $"@ {c.id} {c.source} {c.unit} {c.offset} {c.gap}")
+		for i in 0..len(c.times) {
+			if let v = c.values[i] { push(out, $"{c.times[i]-c.offset} {v}") } else { push(out, $"{c.times[i]-c.offset} ?") }
+		}
+	}
+	return join(out, "\n")+"\n"
+}
+
+// None if a line is wrong.
+fn decode(text: str) -> Recording? {
+	if len(text)>BYTES { return none }
+	let lines = split(text, "\n")
+	if _line(lines[0])!="AITS1" { return none }
+	let r = recording()
+	for i in 1..len(lines) {
+		if i==len(lines)-1&&lines[i]=="" { return r }
+		let f = split(_line(lines[i]), " ")
+		if f[0]=="@" {
+			if len(f)!=6||!add(r, f[1], f[2], f[3], _whole(f[4])?, _whole(f[5])?) { return none }
+			continue
+		}
+		if len(f)!=2 { return none }
+		let value: long? = f[1]=="?" ? none : (_whole(f[1])?)
+		if !record(r, len(r.channels)-1, _whole(f[0])?, value) { return none }
+	}
+	return r
+}
+
+fn _line(s: str) -> str = ends_with(s, "\r") ? slice(s, 0, len(s)-1) : s
+
+fn _label(s: str) -> bool {
+	if len(s)<1||len(s)>64 { return false }
+	for i in 0..len(s) {
+		let c = s[i]
+		if !(c>=65&&c<=90||c>=97&&c<=122||c>=48&&c<=57||c==46||c==95||c==45) { return false }
+	}
+	return true
+}
+
+fn _whole(s: str) -> long? {
+	let from = starts_with(s, "-") ? 1 : 0
+	if len(s)==from { return none }
+	var n: i128 = 0
+	for i in from..len(s) {
+		if s[i]<48||s[i]>57 { return none }
+		n = n*10+i128(s[i]-48)
+		if n>i128(9223372036854775807)+i128(from) { return none }
+	}
+	return from==1 ? long(0-n) : long(n)
+}

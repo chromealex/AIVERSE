@@ -1,15 +1,13 @@
 #include "tests/NumericCheck.h"
-// NAV stage 2d: formations (as the former engine code) and flocks (engine/fledge/Crowd.h), and multi-agent
-// ways that never meet (one after the other, and the cheapest together) with off-mesh links.
+// NAV stage 2d: formations (as the former engine code) and flocks (engine/fledge/Crowd.h).
 #include "engine/fledge/Crowd.h"
-#include "engine/nav/GridPathfinding.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 
 using namespace nemi;
-using namespace nemi::nav;
 
 namespace {
 int failures = 0;
@@ -38,41 +36,6 @@ std::vector<Vec3> formerShapeOffsets(int shape, int n, Real spacing) {
         out.push_back({spacing * (2 * c - (inRow - 1)) / 2, Real{}, spacing * r});
     }
     return out;
-}
-
-bool validPath(const NavGrid& g, const GridLinks* links, const fledge::GridEnds& a, const fledge::GridWay& p) {
-    if (p.cells.empty() || p.cells.front() != a.start || p.cells.back() != a.goal) return false;
-    int64_t cost = 0;
-    for (size_t t = 0; t + 1 < p.cells.size();) {
-        const uint32_t u = uint32_t(p.cells[t]);
-        size_t t1 = t + 1;
-        while (t1 < p.cells.size() && p.cells[t1] < 0) ++t1;
-        if (t1 >= p.cells.size()) return false;
-        const uint32_t v = uint32_t(p.cells[t1]);
-        bool ok = false;
-        if (t1 == t + 1) {
-            if (u == v) { ok = true; cost += 10; }
-            for (int k = 0; k < 8 && !ok; ++k) { uint32_t c = 0; if (g.step(u, k, c) == int32_t(v)) { ok = true; cost += c; } }
-        }
-        if (!ok && links) links->forOut(u, [&](uint32_t e) {
-            if (!ok && links->enabled(e) && links->edge(e).to == v && links->ticks(e) == t1 - t) { ok = true; cost += links->edge(e).cost; }
-        });
-        if (!ok) return false;
-        t = t1;
-    }
-    // trailing waits on the goal are free only when the search stopped there, so recompute must match
-    return cost == p.cost;
-}
-
-bool apart(const fledge::GridTogether& found) {
-    std::vector<std::vector<int32_t>> tracks;
-    for (const auto& t : found.tracks) tracks.push_back(t.cells);
-    return fledge::gridMeeting(tracks).tick < 0;
-}
-int64_t costOf(const fledge::GridTogether& found) {
-    int64_t sum = 0;
-    for (const auto& t : found.tracks) sum += t.cost;
-    return sum;
 }
 } // namespace
 
@@ -133,79 +96,6 @@ int main() {
         for (size_t i = 0; same && i < many.size(); ++i) same = nemi::test::vecNear(all[i], back[many.size() - 1 - i], 1e-9) && all[i].length() <= rules.maxAccel + Real::fromRatio(1, 100);
         check(same, "a flock in another order gives the same and stays bounded");
         std::printf("flocking: 200 birds in two orders\n");
-    }
-    // ---- multi-agent paths
-    {
-        // corridor with one alcove: two agents swap ends
-        NavGrid g(9, 3, 0);
-        for (uint32_t x = 0; x < 9; ++x) g.cost[9 + x] = 1;
-        g.cost[4] = 1;   // alcove above the middle
-        const std::vector<fledge::GridEnds> ag{{9, 17}, {17, 9}};
-        const auto best = fledge::gridTogether(gridCosts(g), ag, true);
-        check(best.complete && apart(best), "corridor swap solved");
-        for (size_t i = 0; best.complete && i < ag.size(); ++i) check(validPath(g, nullptr, ag[i], best.tracks[i]), "corridor path valid");
-        std::printf("corridor swap: cost %lld\n", (long long)costOf(best));
-
-        // random rooms: nobody meets, ways are valid, cost >= each agent alone, best <= one after the other when both solve
-        Rng r{11};
-        int solved = 0, turnsSolved = 0, cheaper = 0, scenes = 0;
-        for (int sc = 0; sc < 40; ++sc) {
-            const uint32_t w = 12 + r.next() % 8, h = 10 + r.next() % 6;
-            NavGrid gg(w, h);
-            for (auto& c : gg.cost) c = (r.next() % 100) < 18 ? 0 : uint8_t(1 + (r.next() % 9 == 0));
-            std::vector<fledge::GridEnds> agents;
-            int64_t lower = 0;
-            std::vector<uint8_t> usedS(gg.cells()), usedG(gg.cells());
-            const uint32_t n = 3 + r.next() % 6;
-            for (int tries = 0; agents.size() < n && tries < 1000; ++tries) {
-                const uint32_t s = r.next() % gg.cells(), t = r.next() % gg.cells();
-                if (!gg.cost[s] || !gg.cost[t] || usedS[s] || usedG[t] || s == t) continue;
-                const auto alone = gridAStar(gg, s, t);
-                if (!alone.found()) continue;
-                lower += alone.cost;
-                usedS[s] = usedG[t] = 1;
-                agents.push_back({int32_t(s), int32_t(t)});
-            }
-            ++scenes;
-            fledge::GridLimits limits; limits.tries = 2000;
-            const auto best = fledge::gridTogether(gridCosts(gg), agents, true, limits);
-            const auto turns = fledge::gridTogether(gridCosts(gg), agents, false, limits);
-            const std::string at = std::to_string(sc);
-            if (turns.complete) {
-                ++turnsSolved;
-                check(apart(turns), "nobody meets, one after the other " + at);
-                for (size_t i = 0; i < agents.size(); ++i) check(validPath(gg, nullptr, agents[i], turns.tracks[i]), "way valid, one after the other " + at);
-            }
-            if (!best.complete) continue;
-            ++solved;
-            check(apart(best), "nobody meets " + at);
-            for (size_t i = 0; i < agents.size(); ++i) check(validPath(gg, nullptr, agents[i], best.tracks[i]), "way valid " + at);
-            check(costOf(best) >= lower, "cost >= each alone " + at);
-            if (turns.complete) { check(costOf(best) <= costOf(turns), "best <= one after the other " + at); cheaper += costOf(best) < costOf(turns); }
-            const auto again = fledge::gridTogether(gridCosts(gg), agents, true, limits);
-            bool same = again.tracks.size() == best.tracks.size();
-            for (size_t i = 0; same && i < agents.size(); ++i) same = again.tracks[i].cells == best.tracks[i].cells;
-            check(same, "same again " + at);
-        }
-        check(solved >= scenes * 3 / 4, "most random scenes solved");
-        std::printf("random scenes: %d, best solved %d, one after the other solved %d, best cheaper in %d\n", scenes, solved, turnsSolved, cheaper);
-
-        // links: a two-way teleport (3 ticks) across a wall; both agents need it in opposite directions
-        NavGrid lg(11, 5);
-        for (uint32_t y = 0; y < 5; ++y) lg.cost[y * 11 + 5] = 0;
-        GridLinks links(lg.cells(), {GridLink{2 * 11 + 3, 2 * 11 + 7, 20, true, true, 3}});
-        const std::vector<fledge::GridEnds> la{{2 * 11 + 1, 2 * 11 + 9}, {2 * 11 + 9, 2 * 11 + 1}, {1 * 11 + 2, 3 * 11 + 8}};
-        const auto lc = fledge::gridTogether(gridCosts(lg, &links), la, true);
-        check(lc.complete && apart(lc), "links scene solved");
-        uint32_t transit = 0;
-        for (size_t i = 0; lc.complete && i < la.size(); ++i) {
-            check(validPath(lg, &links, la[i], lc.tracks[i]), "links path valid");
-            for (int32_t c : lc.tracks[i].cells) transit += c < 0;
-        }
-        check(transit >= 6, "every agent crosses through the link");
-        links.setEnabled(0, false);
-        check(!fledge::gridTogether(gridCosts(lg, &links), la, true).complete, "no route without the link");
-        std::printf("links: cost %lld, %u transit ticks\n", (long long)costOf(lc), transit);
     }
     if (failures) { std::printf("nav groups: %d failures\n", failures); return 1; }
     std::printf("nav groups PASS\n");

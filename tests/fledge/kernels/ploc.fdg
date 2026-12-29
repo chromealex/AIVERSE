@@ -1,0 +1,385 @@
+// The kernels of engine/compute/shaders/ploc_tree.fdg with the steps of engine/fledge/ploc_rows.fdg, on the CPU: is each
+// tree right, do rays find the same boxes as without it, and is it as good as a tree of the package `spatial`?
+use bounds
+use morton
+use ploc_rows
+use ploc_tree
+use ray_boxes
+use record
+use slab
+use spatial
+use spatial/bvh
+use words
+
+struct Work {
+	plan: ploc_rows.Plan
+	boxes: [bounds.Bounds]
+	pairs: [uvec2]
+	nodes: [ploc_tree.Node]
+	sums: [u32]
+	flat, entries: [bounds.Item]
+	params: ploc_tree.Params
+	name: str // of the record, or empty
+}
+
+fn _bounds(low, high: vec3) -> bounds.Bounds { return bounds.Bounds { low: vec4(low, 0.0), high: vec4(high, 0.0) } }
+
+fn _boxes(count: int, odd: bool) -> [bounds.Bounds] {
+	let d = words.Dice { x: 30+count }
+	let out: [bounds.Bounds] = []
+	for i in 0..count {
+		let close: bool = i%3==0
+		let x = close ? 250*words.roll(d, 8)+words.roll(d, 40) : words.roll(d, 2000)
+		let y = close ? 250*words.roll(d, 8)+words.roll(d, 40) : words.roll(d, 2000)
+		let low = vec3(float(x), float(y), float(words.roll(d, close ? 30 : 200)))
+		let size = float(1+words.roll(d, i%97==0 ? 300 : 12))
+		push(out, _bounds(low, low+vec3(size, size*0.5, size)))
+	}
+	if odd&&count>40 {
+		out[1] = _bounds(vec3(5.0), vec3(1.0))
+		out[3] = _bounds(vec3(-1e20, 100.0, 50.0), vec3(1e20, 104.0, 54.0))
+		for i in 10..40 { out[i] = out[9] }
+	}
+	return out
+}
+
+fn _three(v: [f32]) -> vec4 {
+	let x: float = v[0]
+	let y: float = v[1]
+	let z: float = v[2]
+	return vec4(x, y, z, 0.0)
+}
+
+fn _four(a, b, c, d: int) -> uvec4 { return uvec4(u32(a), u32(b), u32(c), u32(d)) }
+fn _xyz(v: vec4) -> vec3 { return v.xyz }
+fn _empty(count: int) -> [bounds.Item] { return array(count, bounds.Item { low: vec4(0.0), high: vec4(0.0), info: uvec4(0) }) }
+
+fn _work(name: str, boxes: [bounds.Bounds], rounds: int) -> Work {
+	let n = len(boxes)
+	let p = ploc_rows.plan(n, rounds)??ploc_rows.Plan { boxes: 0, nodes: 0, rounds: 0, flat: 0, nearest: 0, lists: 0, state: 0, words: 0, first: [], count: [] }
+	assert(p.boxes==n)
+	let f = ploc_rows.frame([f32(0.0), f32(0.0), f32(0.0)], [f32(2300.0), f32(2300.0), f32(500.0)])??ploc_rows.Frame { low: [], keys: [], costs: [] }
+	let params = ploc_tree.Params {
+		low: _three(f.low)
+		key_scale: _three(f.keys)
+		cost_scale: _three(f.costs)
+		info: uvec4(u32(n), u32(n), 0, 0)
+		at: _four(p.nearest, p.lists, p.lists+n, p.state)
+	}
+	let nodes = array(p.nodes, ploc_tree.Node { low: vec4(0.0), high: vec4(0.0), link: uvec4(0), cost: uvec4(0), size: uvec4(0) })
+	let w = Work { plan: p, boxes: boxes, pairs: array(n, uvec2(0, 0)), nodes: nodes, sums: array(p.words, u32(0)), flat: _empty(p.flat), entries: _empty(n), params: params, name: name }
+	if name!="" {
+		record.buffer($"boxes{name}", _box_rows(boxes))
+		record.numbers($"pairs{name}", array(2*n, u32(0)))
+		record.numbers($"nodes{name}", array(20*p.nodes, u32(0)))
+		record.numbers($"work{name}", w.sums)
+		record.numbers($"flat{name}", array(12*p.flat, u32(0)))
+		record.numbers($"entries{name}", array(12*n, u32(0)))
+	}
+	return w
+}
+
+fn _box_rows(boxes: [bounds.Bounds]) -> [uvec4] {
+	let out: [uvec4] = []
+	for b in boxes {
+		push(out, record.bits(b.low))
+		push(out, record.bits(b.high))
+	}
+	return out
+}
+
+fn _item_rows(items: [bounds.Item]) -> [uvec4] {
+	let out: [uvec4] = []
+	for b in items {
+		push(out, record.bits(b.low))
+		push(out, record.bits(b.high))
+		push(out, b.info)
+	}
+	return out
+}
+
+fn _pair_words(pairs: [uvec2]) -> [u32] {
+	let out: [u32] = []
+	for p in pairs {
+		push(out, p.x)
+		push(out, p.y)
+	}
+	return out
+}
+
+fn _less(a, b: uvec2) -> bool { return morton.before(a, b) }
+
+// What radix_sort.fdg does with its scan and add over all levels.
+fn _sums(w: Work) {
+	let p = w.plan
+	for l in 1..len(p.first) {
+		for i in 0..p.count[l] {
+			var sum = u32(0)
+			for k in i*ploc_rows.GROUP..min((i+1)*ploc_rows.GROUP, p.count[l-1]) { sum += w.sums[p.first[l-1]+k] }
+			w.sums[p.first[l]+i] = sum
+		}
+	}
+	for l in 0..len(p.first) {
+		var sum = u32(0)
+		for i in 0..p.count[l] {
+			let own = w.sums[p.first[l]+i]
+			w.sums[p.first[l]+i] = sum
+			sum += own
+		}
+	}
+	if w.name=="" { return }
+	for l in 0..len(p.first) {
+		let up = l+1<len(p.first) ? p.first[l+1] : -1
+		record.run("radix_sort scan", 64*((p.count[l]+255)/256), [uvec4(0), _four(p.first[l], p.count[l], up, 0)], $"work{w.name}")
+	}
+	for k in 1..len(p.first) {
+		let l = len(p.first)-1-k
+		record.run("radix_sort add", p.count[l], [uvec4(0), _four(p.first[l], p.count[l], p.first[l+1], 0)], $"work{w.name}")
+	}
+}
+
+fn _run(w: Work, steps: [ploc_rows.Step]) {
+	for s in steps {
+		if s.kernel=="sums" {
+			_sums(w)
+			continue
+		}
+		if s.kernel=="sort" {
+			if w.name!="" { record.check_numbers($"pairs{w.name}", _pair_words(w.pairs)) }
+			sort_by(w.pairs, (a, b) => _less(a, b))
+			if w.name!="" { record.numbers($"sorted{w.name}", _pair_words(w.pairs)) }
+			continue
+		}
+		var q = w.params
+		q.info.z = u32(s.round)
+		q.info.w = u32(s.choice)
+		var buffers = ""
+		var name = s.kernel
+		for i in 0..s.threads {
+			let id = uvec3(u32(i), 0, 0)
+			match s.kernel {
+				"keys" => ploc_tree.keys(id, w.boxes, w.pairs, q)
+				"begin" => ploc_tree.begin(id, w.boxes, w.pairs, w.nodes, w.sums, q)
+				"find_nearest" => ploc_tree.find_nearest(id, w.nodes, w.sums, q)
+				"flags" => ploc_tree.flags(id, w.sums, q)
+				"join" => ploc_tree.join(id, w.nodes, w.sums, q)
+				"count" => ploc_tree.count(id, w.sums, q)
+				"finish" => ploc_tree.finish(id, w.nodes, w.sums, q)
+				"flatten" => ploc_tree.flatten(id, w.nodes, w.flat, w.entries, w.sums, q)
+				"update_leaves" => ploc_tree.update_leaves(id, w.boxes, w.nodes, q)
+				_ => ploc_tree.update_round(id, w.nodes, w.sums, q)
+			}
+		}
+		if w.name=="" { continue }
+		let n = w.name
+		match s.kernel {
+			"keys" => { buffers = $"boxes{n} pairs{n}" }
+			"begin" => { buffers = $"boxes{n} sorted{n} nodes{n} work{n}" }
+			"find_nearest" => {
+				buffers = $"nodes{n} work{n}"
+				name = "findNearest"
+			}
+			"flags" => { buffers = $"work{n}" }
+			"count" => { buffers = $"work{n}" }
+			"flatten" => { buffers = $"nodes{n} flat{n} entries{n} work{n}" }
+			"update_leaves" => {
+				buffers = $"boxes{n} nodes{n}"
+				name = "updateLeaves"
+			}
+			"update_round" => {
+				buffers = $"nodes{n} work{n}"
+				name = "updateRound"
+			}
+			_ => { buffers = $"nodes{n} work{n}" }
+		}
+		record.run($"ploc_tree {name}", s.threads, [record.bits(q.low), record.bits(q.key_scale), record.bits(q.cost_scale), q.info, q.at], buffers)
+	}
+	if w.name=="" { return }
+	let rows: [uvec4] = []
+	for x in w.nodes {
+		push(rows, record.bits(x.low))
+		push(rows, record.bits(x.high))
+		push(rows, x.link)
+		push(rows, x.cost)
+		push(rows, x.size)
+	}
+	record.check($"nodes{w.name}", rows)
+	record.check_numbers($"work{w.name}", w.sums)
+	record.check($"flat{w.name}", _item_rows(w.flat))
+	record.check($"entries{w.name}", _item_rows(w.entries))
+}
+
+fn _same(a, b: vec4) -> bool {
+	let x = record.bits(a)
+	let y = record.bits(b)
+	return x.x==y.x&&x.y==y.y&&x.z==y.z&&x.w==y.w
+}
+
+// Each box once, children before their parents, each node the box around its valid leaves, the rounds without gaps.
+fn _right_tree(w: Work) {
+	let n = len(w.boxes)
+	let seen = array(n, false)
+	let above = array(w.plan.nodes, 0)
+	for i in 0..w.plan.nodes {
+		let x = w.nodes[i]
+		if i<n {
+			let box = int(x.link.x)
+			assert(!seen[box]&&(x.link.w&2)!=0&&x.cost.w==1&&x.size.x==1)
+			seen[box] = true
+			assert(_same(x.low, w.boxes[box].low)&&_same(x.high, w.boxes[box].high))
+			assert(((x.link.w&1)==0)==bounds.valid(x.low.xyz, x.high.xyz))
+			continue
+		}
+		let a = w.nodes[int(x.link.x)]
+		let b = w.nodes[int(x.link.y)]
+		assert(int(x.link.x)<i&&int(x.link.y)<i&&int(a.link.z)==i&&int(b.link.z)==i)
+		above[int(x.link.x)]++
+		above[int(x.link.y)]++
+		assert(x.cost.w==a.cost.w+b.cost.w&&x.link.w==((a.link.w|b.link.w)&1))
+		for k in 0..3 {
+			assert(x.low[k]==min(ploc_tree.low_of(a)[k], ploc_tree.low_of(b)[k]))
+			assert(x.high[k]==max(ploc_tree.high_of(a)[k], ploc_tree.high_of(b)[k]))
+		}
+	}
+	for i in 0..w.plan.nodes { assert(above[i]==(i==w.plan.nodes-1 ? 0 : 1)) }
+	var next = n
+	for r in 0..w.plan.rounds+1 {
+		let at = w.plan.state+4+4*r
+		assert(int(w.sums[at])==next&&int(w.sums[at+1])>=next)
+		next = int(w.sums[at+1])
+	}
+	assert(next==w.plan.nodes&&w.sums[w.plan.state]==1&&int(w.sums[w.plan.state+1])==next)
+}
+
+fn _rays(count: int) -> [ray_boxes.Ray] {
+	let d = words.Dice { x: 77 }
+	let out: [ray_boxes.Ray] = []
+	for i in 0..count {
+		let up: float = i%7==0 ? 0.0 : _part(d)*0.1
+		let way = i%11==0 ? vec4(1.0, 0.0, 0.0, 40.0) : vec4(_part(d), _part(d), up, 1e9)
+		push(out, ray_boxes.Ray { origin: vec4(float(words.roll(d, 2000)), float(words.roll(d, 2000)), float(words.roll(d, 200)), 0.0), way: way })
+	}
+	return out
+}
+
+fn _part(d: words.Dice) -> float { return float(words.roll(d, 201)-100)/64.0 }
+
+// The flat forest holds each box once and gives each ray the box that a look at all of them gives.
+fn _right_rays(w: Work, rays: [ray_boxes.Ray]) {
+	let n = len(w.boxes)
+	let used = int(w.sums[w.plan.state+2])
+	let roots = int(w.sums[w.plan.state+3])
+	assert(roots>=1&&roots<=n&&used<=w.plan.flat)
+	let seen = array(n, false)
+	for e in w.entries {
+		let i = int(e.info.x)
+		assert(!seen[i])
+		seen[i] = true
+	}
+	for i in roots..n { assert(w.flat[i].info.x==0&&w.flat[i].info.z==0) }
+	// the roots of a kernel are the first nodes, and none of them points at another
+	let nodes = map(w.flat, x => ray_boxes.Node { low: x.low, high: x.high, info: x.info })
+	let boxes = map(w.entries, x => ray_boxes.Box { low: x.low, high: x.high, info: x.info })
+	let hits = array(len(rays), uvec2(0, 0))
+	let q = ray_boxes.Params { info: uvec4(u32(len(rays)), u32(n), u32(used), u32(roots)) }
+	var found = 0
+	for i in 0..len(rays) {
+		ray_boxes.first_hits(uvec3(u32(i), 0, 0), nodes, boxes, rays, hits, q)
+		var best = -1
+		var t = rays[i].way.w
+		for k in 0..n {
+			let hit = slab.enter(rays[i].origin.xyz, rays[i].way.xyz, w.boxes[k].low.xyz, w.boxes[k].high.xyz, 0.0, t)
+			if hit.hit&&(best<0||hit.t<t) {
+				best = k
+				t = hit.t
+			}
+		}
+		assert(hits[i].x==(best<0 ? u32(4294967295) : u32(best)))
+		if best>=0 {
+			found++
+			assert(hits[i].y==bitcast_u32(t))
+		}
+	}
+	assert(n<1000||found>len(rays)/8)
+}
+
+fn _move(boxes: [bounds.Bounds]) -> [bounds.Bounds] {
+	let out = copy(boxes)
+	for i in 0..len(out) {
+		if i%3!=0 { continue }
+		let by = vec3(float(i%50)-25.0, 0.0, float(i%20)-10.0)
+		out[i] = _bounds(_xyz(out[i].low)+by, _xyz(out[i].high)+by)
+	}
+	if len(out)>8 {
+		out[1] = _bounds(vec3(1.0), vec3(5.0))
+		out[0] = _bounds(vec3(2.0), vec3(1.0))
+	}
+	return out
+}
+
+fn _check(name: str, boxes: [bounds.Bounds], rounds: int) -> Work {
+	let w = _work(name, boxes, rounds)
+	let rays = _rays(120)
+	_run(w, ploc_rows.build(w.plan))
+	_right_tree(w)
+	_right_rays(w, rays)
+	let before = map(w.nodes, x => ploc_tree.Node { low: x.low, high: x.high, link: x.link, cost: x.cost, size: x.size })
+	let first = copy(boxes)
+	let moved = _move(boxes)
+	for i in 0..len(boxes) { w.boxes[i] = moved[i] }
+	if name!="" { record.buffer($"boxes{name}", _box_rows(moved)) }
+	_run(w, ploc_rows.refit(w.plan))
+	_right_tree(w)
+	_right_rays(w, rays)
+	w.name = ""
+	for i in 0..len(boxes) { w.boxes[i] = first[i] }
+	_run(w, ploc_rows.refit(w.plan))
+	for i in 0..len(before) { assert(_same(before[i].low, w.nodes[i].low)&&_same(before[i].high, w.nodes[i].high)&&before[i].link.w==w.nodes[i].link.w) }
+	return w
+}
+
+test "a tree of neighbours along a curve" {
+	for n in [1, 2, 3, 9, 64, 100, 300, 3000] {
+		_check(n==1 ? "One" : n==300 ? "Some" : "", _boxes(n, true), 0)
+		_check(n==100 ? "Short" : "", _boxes(n, true), 1)
+	}
+}
+
+test "boxes that are not valid, and one as large as can be" {
+	let boxes = map(range(0, 20), i => _bounds(vec3(1.0), vec3(0.0)))
+	boxes[5] = _bounds(vec3(-1e15), vec3(1e15))
+	_check("", boxes, 0)
+	assert(ploc_rows.plan(0, 0)==none&&ploc_rows.plan(ploc_rows.MOST+1, 0)==none&&ploc_rows.plan(5, 5000)==none)
+	assert(ploc_rows.frame([f32(1.0), f32(0.0), f32(0.0)], [f32(0.0), f32(1.0), f32(1.0)])==none)
+	// numbers that some devices take for 0 have the key of 0
+	assert(ploc_tree.key_of(1e-40, 2e-40, -3.0, 170.5)==ploc_tree.key_of(0.0, 0.0, -3.0, 170.5))
+	let all = uvec4(2147418112, 2147418112, 2147418112, 0)
+	assert(long(ploc_tree.pair_cost(all, uvec4(0)))==3*32767*32767)
+}
+
+// Half the surface of each node, times the boxes in it where the search looks at them one by one.
+fn _cost(w: Work, at: int) -> f64 {
+	let x = w.nodes[at]
+	let e = x.high.xyz-x.low.xyz+vec3(1.0)
+	let area = f64(e.x)*f64(e.y)+f64(e.y)*f64(e.z)+f64(e.z)*f64(e.x)
+	if x.cost.w<=8 { return area*f64(x.cost.w) }
+	return area+_cost(w, int(x.link.x))+_cost(w, int(x.link.y))
+}
+
+test "as good as a tree built with more care" {
+	let boxes = _boxes(5000, false)
+	for i in 0..len(boxes) { boxes[i] = _bounds(boxes[i].low.xyz, ceil(boxes[i].high.xyz)) }
+	let w = _work("", boxes, 0)
+	_run(w, ploc_rows.build(w.plan))
+	let items: [spatial.Item] = []
+	for i in 0..len(boxes) {
+		let a = boxes[i].low
+		let b = boxes[i].high
+		push(items, spatial.Item { id: i, box: spatial.box(int(a.x), int(a.y), int(a.z), int(b.x), int(b.y), int(b.z)) })
+	}
+	for policy in [bvh.Policy.Merge, bvh.Policy.Area] {
+		if let t = bvh.tree_with(items, policy, 8, 2) {
+			assert(_cost(w, w.plan.nodes-1)<1.5*f64(bvh.cost(t)))
+		}
+	}
+}

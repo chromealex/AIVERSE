@@ -1,0 +1,164 @@
+// The board of a sign: letters of 5 by 7 dots (Latin, Russian, digits), as big as they fit, in a double frame. Colours are of 8 bits.
+
+use house_kit
+use math
+
+// A letter as 7 rows of 5 bits, the upper row and the left dot first.
+fn _glyph(c: int) -> long {
+	if c>=65&&c<=90 { return _latin()[c-65] }
+	if c>=0x410&&c<=0x42F { return _russian()[c-0x410] }
+	if c>=48&&c<=57 { return _digits()[c-48] }
+	if c==0x401 { return 0x2bf0f421f } // Ё
+	if c==45 { return 0xf8000 } // -
+	if c==43 { return 0x84f9080 } // +
+	if c==47 { return 0x44222110 } // /
+	if c==46 { return 0x18c } // .
+	if c==58 { return 0x18c03180 } // :
+	if c==33 { return 0x108421004 } // !
+	return 0
+}
+
+fn _latin() -> [long] = [
+	0x3a31fc631, 0x7a31f463e, 0x3a308422e, 0x72518c65c, 0x7e10f421f, 0x7e10f4210, 0x3a30bc62f, 0x4631fc631, 0x38842108e, 0x1c4214a4c,
+	0x4654c5251, 0x42108421f, 0x4775ac631, 0x47359c631, 0x3a318c62e, 0x7a31f4210, 0x3a318d64d, 0x7a31f5251, 0x3e107043e, 0x7c8421084,
+	0x46318c62e, 0x46318c544, 0x4631ad771, 0x462a22a31, 0x462a21084, 0x7c222221f
+]
+
+fn _russian() -> [long] = [
+	0x3a31fc631, 0x7e10f463e, 0x7a31f463e, 0x7e1084210, 0x194a52bf1, 0x7e10f421f, 0x56ae23ab5, 0x3a213062e, 0x4633ae631, 0x3a33ae631,
+	0x4654c5251, 0x1d294a531, 0x4775ac631, 0x4631fc631, 0x3a318c62e, 0x7e318c631, 0x7a31f4210, 0x3a308422e, 0x7c8421084, 0x46317862e,
+	0x11d5ab884, 0x462a22a31, 0x4a5294be1, 0x463178421, 0x56b5ad6bf, 0x56b5ad7e1, 0x61087252e, 0x4631ece7d, 0x4210f463e, 0x3a213862e,
+	0x5ab5ed6b6, 0x3e3179531
+]
+
+fn _digits() -> [long] = [
+	0x3a33ae62e, 0x11842108e, 0x3a213221f, 0x3a213062e, 0x8ca97c42, 0x7e1e0862e, 0x1910f462e, 0x7c2222108, 0x3a317462e, 0x3a317844c
+]
+
+// Letters of a text in UTF-8, small ones as big ones. Bytes that belong to nothing are left out.
+fn _letters(s: str) -> [int] {
+	let out: [int] = []
+	var i = 0
+	while i<len(s) {
+		let b = s[i]
+		var c = b
+		if b<0x80 { i++ }
+		else if b&0xE0==0xC0&&i+1<len(s) {
+			c = (b&0x1F)<<6|s[i+1]&0x3F
+			i += 2
+		} else if b&0xF0==0xE0&&i+2<len(s) {
+			c = (b&0x0F)<<12|(s[i+1]&0x3F)<<6|s[i+2]&0x3F
+			i += 3
+		} else {
+			i++
+			continue
+		}
+		if c>=97&&c<=122 { c -= 32 }
+		else if c>=0x430&&c<=0x44F { c -= 0x20 }
+		else if c==0x451 { c = 0x401 }
+		push(out, c)
+	}
+	return out
+}
+
+fn _byte(v: f32) -> int = min(max(int(math.round(v)), 0), 255)
+
+// Channels: 0 colour, 1 roughness and metal, 2 normals, 3 what stays in the shade. `out` has width*height*4 bytes.
+fn paint(text: str, seed: long, channel, width, height: int, out: [u8]) {
+	let letters = _letters(text)
+	let many = max(1, len(letters))*6-1
+	let dot = max(2, min((width-width/14*2)/many, (height-height/6*2)/7))
+	let left = (width-many*dot)/2
+	let top = (height-7*dot)/2
+	let mask: [u8] = array(width*height, 0) // 255 letters, 160 the frame
+	for y in 6..height-6 {
+		let row = y*width
+		if y<11||y>=height-11 { for x in row+6..row+width-6 { mask[x] = 160 } }
+		else {
+			for x in row+6..row+min(11, width-6) { mask[x] = 160 }
+			for x in row+max(width-11, 6)..row+width-6 { mask[x] = 160 }
+		}
+	}
+	for k in 0..len(letters) {
+		let bits = _glyph(letters[k])
+		for cell in 0..35 {
+			if bits>>(34-cell)&1==0 { continue }
+			let x0 = left+(k*6+cell%5)*dot
+			let y0 = top+cell/5*dot
+			for y in max(y0, 0)..min(y0+dot, height) { for x in max(x0, 0)..min(x0+dot, width) { mask[y*width+x] = 255 } }
+		}
+	}
+	if channel==0 { _colour(mask, seed, width, height, out) }
+	else if channel==2 { _normals(mask, width, height, out) }
+	else if channel==1 {
+		for i in 0..width*height {
+			let m = mask[i]
+			out[i*4+3] = 255
+			out[i*4] = 255
+			out[i*4+1] = m>=240 ? 65 : m>=120 ? 100 : 185
+			out[i*4+2] = m>=120 ? 190 : 60
+		}
+	} else {
+		for i in 0..width*height {
+			let v = mask[i]>=120 ? 255 : 225
+			out[i*4+3] = 255
+			out[i*4] = v
+			out[i*4+1] = v
+			out[i*4+2] = v
+		}
+	}
+}
+
+// Warm white letters and a frame of brass on a dark board with a slight horizontal brush.
+fn _colour(mask: [u8], seed: long, width, height: int, out: [u8]) {
+	let tone = array((width+1)/2, 0)
+	for y in 0..height {
+		let line = y&3==0 ? 3 : 0
+		for x in 0..len(tone) { tone[x] = min(max(28+(int(house_kit.mixed_pixel(seed^0x5194, x, y)&15)-7)/2+line, 16), 44) }
+		let row = y*width
+		for x in 0..width {
+			let v = tone[x>>1]
+			let at = (row+x)*4
+			out[at+3] = 255
+			out[at] = v&255
+			out[at+1] = v+3&255
+			out[at+2] = v+7&255
+		}
+	}
+	for i in 0..width*height {
+		let m = mask[i]
+		if m==0 { continue }
+		out[i*4+2] = m>=240 ? 232 : 132
+		out[i*4] = m>=240 ? 248 : 185
+		out[i*4+1] = m>=240 ? 244 : 168
+	}
+}
+
+fn _normals(mask: [u8], width, height: int, out: [u8]) {
+	let lean = map(range(0, 511), i => _byte(128.0-f32(i-255)*0.45))
+	for y in 0..height {
+		let row = y*width
+		let up = max(y-1, 0)*width
+		let down = min(y+1, height-1)*width
+		for x in 0..width {
+			let at = (row+x)*4
+			out[at+3] = 255
+			out[at] = lean[mask[row+min(x+1, width-1)]-mask[row+max(x-1, 0)]+255]
+			out[at+1] = lean[mask[down+x]-mask[up+x]+255]
+			out[at+2] = 255
+		}
+	}
+}
+
+test "a sign" {
+	let codes = _letters("ab Ёё я")
+	let expected = [65, 66, 32, 0x401, 0x401, 32, 0x42F]
+	assert len(codes)==7
+	for i in 0..7 { assert codes[i]==expected[i] }
+	let out: [u8] = array(512*128*4, 0)
+	paint("HOTEL", 7, 0, 512, 128, out)
+	assert out[(64*512+3)*4]<60&&out[(8*512+8)*4]==185
+	var white = 0
+	for i in 0..512*128 { if out[i*4]==248 { white++ } }
+	assert white>4000
+}

@@ -1,3 +1,4 @@
+#include <cmath>
 #include "engine/physics/StaticBoxBatch.h"
 #include <iostream>
 #include <stdexcept>

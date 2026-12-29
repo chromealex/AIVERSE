@@ -1,4 +1,4 @@
-// Rays through a tree of voxels, eight children to a node (engine/spatial/SparseVoxelOctree.h, GpuSparseVoxelOctree.h).
+// Rays through a tree of voxels, eight children to a node (made by `spatial/voxels`).
 
 const FAR = 3.4e38
 const STEPS = 4096

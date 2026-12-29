@@ -1,25 +1,24 @@
-// shaders.py: exact
-// Paths and straight lines through a volume of cells (engine/nav/VolumeNavigation.h). One invocation answers one query.
+// Paths through a small volume where each cell has a word, as navigation/volume finds them; sparse_paths.fdg is for large ones. One
+// invocation answers one query. The number of a cell is z+depth*(y+height*x): engine/fledge/grid_rows.fdg.
 use heap
 use links
-use number
 use volume_steps
 
 struct Params {
 	size: uvec4 // cells along x, y, z; where the links start in `cells`
 	info: uvec4 // queries, 1 if there are links, words of `scratch` and places of `items` for each query
-	origin: uvec4 // x and y of the corner of the volume, as numbers
-	origin_z: uvec4 // z of it, the size of a cell
 	extra: uvec4 // places of `path` for each query
 }
 
 fn solid(cells: [u32], size: uvec4, at: ivec3) -> bool {
 	if at.x<0||at.y<0||at.z<0||at.x>=int(size.x)||at.y>=int(size.y)||at.z>=int(size.z) { return true }
-	return cells[u32(at.x)+size.x*(u32(at.y)+size.y*u32(at.z))]!=0
+	return cells[number_of(size, at)]!=0
 }
 
+fn number_of(size: uvec4, at: ivec3) -> u32 { return u32(at.z)+size.z*(u32(at.y)+size.y*u32(at.x)) }
+
 fn place(size: uvec4, cell: u32) -> ivec3 {
-	return ivec3(int(cell%size.x), int((cell/size.x)%size.y), int(cell/(size.x*size.y)))
+	return ivec3(int(cell/(size.z*size.y)), int((cell/size.z)%size.y), int(cell%size.z))
 }
 
 fn distance(size: uvec4, a, b: u32) -> u32 { return volume_steps.distance(place(size, a), place(size, b)) }
@@ -128,7 +127,7 @@ fn search(@builtin(global_invocation_id) id: uvec3, cells: [u32], queries: [uvec
 			if solid(cells, size, at+d) { continue }
 			if !across(cells, size, at, d) { continue }
 			let next = here+volume_steps.length(d)
-			let v = u32(at.x+d.x)+size.x*(u32(at.y+d.y)+size.y*u32(at.z+d.z))
+			let v = number_of(size, at+d)
 			if next>=scratch[costs+v] { continue }
 			scratch[costs+v] = next
 			scratch[before+v] = u
@@ -174,29 +173,4 @@ fn search(@builtin(global_invocation_id) id: uvec3, cells: [u32], queries: [uvec
 		path[k-1] = start
 	}
 	results[i] = uvec4(select(u32(0), u32(1), found), settled, length, state)
-}
-
-fn axis(ends: [uvec4], k, lane: u32) -> number.Number { return number.pick(ends[k+lane/2], lane) }
-
-// Is the straight line free, looked at 4 times in a cell? ends: {x, y}, {z, 0} of the start, then of the end, as numbers.
-@compute(64)
-fn line(@builtin(global_invocation_id) id: uvec3, cells: [u32], ends: [uvec4], out: [u32], params: Params) {
-	let i = id.x
-	if i>=params.info.x { return }
-	let origin = number.three(number.pick(params.origin, u32(0)), number.pick(params.origin, u32(1)), number.pick(params.origin_z, u32(0)))
-	let cell = number.pick(params.origin_z, u32(1))
-	let a = number.three(axis(ends, 4*i, u32(0)), axis(ends, 4*i, u32(1)), axis(ends, 4*i, u32(2)))
-	let b = number.three(axis(ends, 4*i+2, u32(0)), axis(ends, 4*i+2, u32(1)), axis(ends, 4*i+2, u32(2)))
-	let d = b-a
-	let steps = u32(max(1, number.floor_int(number.root(number.dot3(d, d))/(cell/number.whole(4)))+1))
-	var free = u32(1)
-	for k in 0..int(steps)+1 {
-		let at = a+d*number.part(u32(k), steps)-origin
-		let place = ivec3(number.floor_int(at.x/cell), number.floor_int(at.y/cell), number.floor_int(at.z/cell))
-		if solid(cells, params.size, place) {
-			free = u32(0)
-			break
-		}
-	}
-	out[i] = free
 }

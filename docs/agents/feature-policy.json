@@ -204,8 +204,6 @@
         "engine/compute/shaders/morton.fdg",
         "engine/spatial/GpuMortonMaintenanceTypes.h",
         "engine/spatial/GpuMortonMaintenance.h",
-        "engine/spatial/TemporalVisibilityTypes.h",
-        "engine/spatial/GpuTemporalVisibility.h",
         "engine/spatial/SpatialPerformanceRouter.h",
         "engine/spatial/Spatial.h",
         "engine/spatial/SpatialTree.h",
@@ -629,7 +627,7 @@
         "id": "volume"
       },
       "api_paths": [
-        "engine/pack/Volume.h"
+        "engine/fledge/volumes.fdg"
       ]
     },
     "checkpoint": {
@@ -729,7 +727,7 @@
         "id": "time-series"
       },
       "api_paths": [
-        "engine/core/TimeSeries.h"
+        "engine/fledge/recordings.fdg"
       ]
     },
     "content-pack-skip-wgslpack": {
@@ -749,7 +747,7 @@
         "id": "coordinate-frames"
       },
       "api_paths": [
-        "engine/core/CoordinateFrames.h"
+        "engine/fledge/frames.fdg"
       ]
     },
     "physical-units": {
@@ -759,7 +757,7 @@
         "id": "physical-units"
       },
       "api_paths": [
-        "engine/core/PhysicalUnits.h"
+        "engine/fledge/units.fdg"
       ]
     },
     "strata-metal-mesh": {
@@ -3371,7 +3369,7 @@
     "fledge-world": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/Trees.h", "engine/world/TerraWeaveArborGrowth.h"]},
     "fledge-view": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/ui/UiPatch.h", "engine/fledge/MapPicture.h", "engine/fledge/ParticleShapes.h"]},
     "fledge-sim": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/world/heat/HeatField.h", "engine/world/ground/SoftGround.h", "engine/world/ground/SoftBody.h"]},
-    "fledge-engine": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/MeshReduce.h", "engine/fledge/MeshUnwrap.h", "engine/fledge/Font.h", "engine/fledge/Solids.h", "engine/fledge/NavGround.h", "engine/fledge/Bevel.h", "engine/fledge/MeshEdit.h", "engine/fledge/Curves.h", "engine/fledge/Outlines.h", "engine/fledge/Contours.h", "engine/fledge/Generators.h", "engine/fledge/Silhouettes.h", "engine/fledge/NavPath.h", "engine/fledge/NavRooms.h", "engine/fledge/Shapes.h", "engine/fledge/Delaunay.h", "engine/fledge/Geodesic.h"]},
+    "fledge-engine": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/MeshReduce.h", "engine/fledge/MeshUnwrap.h", "engine/fledge/Font.h", "engine/fledge/Solids.h", "engine/fledge/NavGround.h", "engine/fledge/Bevel.h", "engine/fledge/MeshEdit.h", "engine/fledge/Curves.h", "engine/fledge/Outlines.h", "engine/fledge/Contours.h", "engine/fledge/Generators.h", "engine/fledge/Silhouettes.h", "engine/fledge/NavPath.h", "engine/fledge/NavRooms.h", "engine/fledge/Shapes.h", "engine/fledge/Geodesic.h"]},
     "fledge-clients": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/scripts/Host.h"]},
     "fledge-gfx": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/gfx/vulkan/VkGlslText.h"]},
     "fledge-media": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/audio/gen/NoteRender.h", "engine/voice/VoiceDsp.h"]},

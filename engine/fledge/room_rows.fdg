@@ -1,0 +1,37 @@
+// Rooms of the package `geometry` as rows for engine/compute/shaders/portals.fdg, which finds what many eyes see at once.
+use geometry/rooms
+
+const MOST_ROOMS = 1024
+const MOST_CORNERS = 8 // of an opening
+const MOST_SIDES = 6 // of a picture
+
+struct Rows {
+	ranges: [int] // for each room its first link and the one after its last
+	links: [int] // four numbers each: the opening, the room behind it, its first corner, how many corners
+	corners: [f32] // three numbers each
+}
+
+// None for more rooms or corners than the kernel takes.
+fn rows(r: rooms.Rooms) -> Rows? {
+	if len(r.of_room)>MOST_ROOMS||!all(r.gates, g => len(g.corners)<=MOST_CORNERS) { return none }
+	let out = Rows { ranges: [], links: [], corners: [] }
+	let first: [int] = []
+	for g in r.gates {
+		push(first, len(out.corners)/3)
+		for p in g.corners {
+			for v in [p.x, p.y, p.z] { push(out.corners, f32(v)) }
+		}
+	}
+	for room in 0..len(r.of_room) {
+		push(out.ranges, len(out.links)/4)
+		for i in r.of_room[room] {
+			let g = r.gates[i]
+			for v in [i, g.a==room ? g.b : g.a, first[i], len(g.corners)] { push(out.links, v) }
+		}
+		push(out.ranges, len(out.links)/4)
+	}
+	return out
+}
+
+// The words of an answer: 1 if the kernel had not enough room for all of it, then a bit for each room.
+fn words(count: int) -> int { return (count+31)/32+1 }

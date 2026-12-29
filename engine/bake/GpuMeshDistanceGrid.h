@@ -1,18 +1,15 @@
-// GPU path of the offline mesh SDF baker (bakeMeshDistanceGrid, MeshDistanceGrid.h), Vulkan / GLES 3.1 / Metal.
-// GPU-TWIN: exempt — baked output, not sim state; tolerance-verified. The CPU bake measures distances in double
-// and signs them with the solid-angle winding number; GPUs have no portable double, so the GPU path reuses
-// SPATIUM's float mesh SDF kernel (engine/spatial/GpuMeshSdf.h: closest triangle over a FloatBoxHierarchy, sign
-// from the closest feature's angle-weighted pseudonormal) instead of a second copy of the distance kernel. For the
-// meshes the baker accepts (closed, consistently wound, welded) both signs agree away from the surface, so the
-// check is: same validation and lattice, every sample within float rounding of the CPU value (test:
-// compute_gpu_* "bake", max error <= 2e-6 x lattice extent, sign equal wherever |d| > that bound).
+// The volume of distances to a mesh on the GPU (Vulkan / GLES 3.1 / Metal): the kernel engine/compute/shaders/mesh_distance.fdg with
+// the rows of engine/bake/fledge/MeshField.h.
+// GPU-TWIN: exempt — baked output, not sim state; tolerance-verified. The CPU measures in f64 and tells the side by counting crossings;
+// GPUs have no portable f64, so the kernel measures in f32 and takes the side from the normal of the nearest face, edge or corner. Each
+// value is within 2e-6 of the side of the volume (tests/fledge/kernels/distances.fdg, compute_gpu_* "bake").
 //
-// Flow: prepare() validates on the CPU exactly like bakeMeshDistanceGrid (same errors, same lattice) and builds the
-// SPATIUM mesh SDF; upload() creates the buffers; encode() records the bake in the current frame; finish() turns
-// the read-back values into a MeshDistanceGrid (surface epsilon and distance checks as on the CPU).
+// Flow: prepare() checks the mesh like bakeMeshField, with the same errors and the same places; upload() makes the buffers; encode()
+// records one pass in the current frame; finish() turns what was read back into a MeshField.
 #pragma once
-#include "MeshDistanceGrid.h"
-#include "engine/spatial/GpuMeshSdf.h"
+#include "engine/compute/shaders/generated/mesh_distance.h"
+#include "engine/bake/fledge/MeshField.h"
+#include "engine/spatial/GpuComputeKernel.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -21,83 +18,81 @@
 namespace nemi::bake {
 
 struct GpuMeshDistanceJob {
-    MeshDistanceGrid grid;                 // origin, spacing, dimension (samples filled by finish)
-    spatial::MeshSdf mesh;
-    spatial::GpuSdfParams params{};
-    uint32_t triangleCount=0;
-    size_t sampleCount()const{return size_t(grid.dimension)*grid.dimension*grid.dimension;}
+    fledge::MeshField grid;   // the samples come with finish
+    fledge::MeshFieldRows rows;
+    size_t sampleCount() const { return size_t(grid.dimension) * grid.dimension * grid.dimension; }
+};
+struct GpuMeshDistanceBuffers {
+    gfx::BufferHandle nodes, order, triangles, values;
 };
 
 class GpuMeshDistanceGrid {
-    spatial::GpuMeshSdf sdf_;
-public:
-    static bool supported(const gfx::Device& d){return spatial::GpuMeshSdf::supported(d);}
-    bool initialize(gfx::Device& d){return sdf_.initialize(d);}
-    void shutdown(gfx::Device& d){sdf_.shutdown(d);}
-
-    // Same validation and lattice as bakeMeshDistanceGrid; returns false with error set on rejection.
-    static bool prepare(const std::vector<render::float3>& positions,const std::vector<uint32_t>& indices,
-                        uint32_t dimension,const render::mat4& transform,GpuMeshDistanceJob& job,std::string& error){
-        MeshDistancePrepared prepared;
-        if(const char* why=prepareMeshDistanceGrid(positions,indices,dimension,transform,prepared)){error=why;return false;}
-        std::vector<std::array<float,3>> points(prepared.points.size());
-        for(size_t i=0;i<points.size();++i)points[i]={prepared.points[i].x,prepared.points[i].y,prepared.points[i].z};
-        job.mesh.build(points,prepared.indices);
-        job.grid=std::move(prepared.grid);
-        job.triangleCount=uint32_t(prepared.indices.size()/3);
-        job.params.dims={job.grid.dimension,job.grid.dimension,job.grid.dimension,
-                         uint32_t(job.mesh.hierarchy().nodes.size())};
-        job.params.origin={job.grid.origin.x,job.grid.origin.y,job.grid.origin.z,job.grid.spacing};
-        error.clear();
-        return true;
+    struct alignas(16) Params {
+        std::array<uint32_t, 4> size{};    // x, y, z; nodes, or places for sample
+        std::array<float, 4> origin{};     // xyz, step
+        std::array<uint32_t, 4> range{};   // first value, end
+    };
+    spatial::GpuKernelSet set_;
+    static Params params(const fledge::MeshField& g, uint32_t count) {
+        return {{g.dimension, g.dimension, g.dimension, count}, {g.origin.x, g.origin.y, g.origin.z, g.spacing}, {}};
     }
-    // Buffers for the job: nodes, order, triangles uploaded; values sized for every lattice node.
-    static spatial::GpuMeshSdfBuffers upload(gfx::Device& d,const GpuMeshDistanceJob& job){
-        auto make=[&](size_t bytes,const void* data){
-            gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.size=std::max<size_t>(bytes,16);bd.data=data;
+public:
+    static bool supported(const gfx::Device& d) { return spatial::gpuKernelSupported(d, 4); }
+    bool initialize(gfx::Device& d) {
+        return supported(d) && set_.initialize(d, {compute::mesh_distance::bake(), compute::mesh_distance::sampleAt()}, "GPU mesh distances");
+    }
+    void shutdown(gfx::Device& d) { set_.shutdown(d); }
+
+    static bool prepare(const std::vector<render::float3>& positions, const std::vector<uint32_t>& indices, uint32_t dimension,
+                        const render::mat4& transform, GpuMeshDistanceJob& job, std::string& error) {
+        return fledge::meshFieldRows(positions, indices, dimension, transform, job.grid, job.rows, error);
+    }
+    static GpuMeshDistanceBuffers upload(gfx::Device& d, const GpuMeshDistanceJob& job) {
+        auto make = [&](size_t bytes, const void* data) {
+            gfx::BufferDesc bd{};
+            bd.type = gfx::BufferType::Storage; bd.size = std::max<size_t>(bytes, 16); bd.data = data;
             return d.createBuffer(bd);
         };
-        const auto& h=job.mesh.hierarchy();
-        spatial::GpuMeshSdfBuffers b;
-        b.nodes=make(h.nodes.size()*sizeof(spatial::GpuBoxNode),h.nodes.data());
-        b.order=make(h.order.size()*4,h.order.data());
-        b.triangles=make(job.mesh.triangles().size()*sizeof(spatial::MeshSdfTriangle),job.mesh.triangles().data());
-        b.values=make(job.sampleCount()*4,nullptr);
-        return b;
+        const auto& r = job.rows;
+        return {make(r.nodes.size() * sizeof(fledge::BoxNode), r.nodes.data()), make(r.order.size() * 4, r.order.data()),
+                make(r.triangles.size() * 4, r.triangles.data()), make(job.sampleCount() * 4, nullptr)};
     }
-    static void release(gfx::Device& d,spatial::GpuMeshSdfBuffers& b){
-        for(auto* h:{&b.nodes,&b.order,&b.triangles,&b.values})if(h->valid())d.destroyBuffer(*h);
-        b={};
+    static void release(gfx::Device& d, GpuMeshDistanceBuffers& b) {
+        for (auto* h : {&b.nodes, &b.order, &b.triangles, &b.values}) if (h->valid()) d.destroyBuffer(*h);
+        b = {};
     }
-    // The bake is split into passes of at most kPassSamples lattice nodes; submit each pass in its own frame
-    // (encode(d, job, b, pass) then wait). One long dispatch over a large lattice (64^3 x 4096 triangles) runs
-    // past the mobile GPU watchdog on Adreno and loses the device. Values are the same per node either way.
-    static constexpr uint32_t kPassSamples=32768;
-    static uint32_t passCount(const GpuMeshDistanceJob& job){
-        return uint32_t((job.sampleCount()+kPassSamples-1)/kPassSamples);
+    // Submit each pass in its own frame and wait: one long dispatch over a large volume (64^3 x 4096 triangles) runs past the
+    // watchdog of Adreno phones and loses the device. The values do not depend on it.
+    static constexpr uint32_t kPassSamples = 32768;
+    static uint32_t passCount(const GpuMeshDistanceJob& job) {
+        return uint32_t((job.sampleCount() + kPassSamples - 1) / kPassSamples);
     }
-    bool encode(gfx::Device& d,const GpuMeshDistanceJob& job,const spatial::GpuMeshSdfBuffers& b,uint32_t pass){
-        const uint64_t first=uint64_t(pass)*kPassSamples;
-        if(first>=job.sampleCount())return false;
-        spatial::GpuSdfParams p=job.params;
-        p.range={uint32_t(first),uint32_t(std::min<uint64_t>(first+kPassSamples,job.sampleCount())),0u,0u};
-        return sdf_.bake(d,b,p,job.triangleCount);
+    bool encode(gfx::Device& d, const GpuMeshDistanceJob& job, const GpuMeshDistanceBuffers& b, uint32_t pass) {
+        const uint64_t first = uint64_t(pass) * kPassSamples, end = std::min<uint64_t>(first + kPassSamples, job.sampleCount());
+        if (!set_.ready(d) || !d.frameSerial() || first >= end || job.rows.nodes.empty() ||
+            !spatial::gpuBuffersDistinct({b.nodes, b.order, b.triangles, b.values})) return false;
+        Params p = params(job.grid, uint32_t(job.rows.nodes.size()));
+        p.range = {uint32_t(first), uint32_t(end), 0, 0};
+        return set_.encode(d, 0, {b.nodes, b.order, b.triangles, b.values}, &p, sizeof p, uint32_t(end - first));
     }
-    // Whole lattice in one dispatch: fine for small grids and desktop GPUs; prefer the passes above.
-    bool encode(gfx::Device& d,const GpuMeshDistanceJob& job,const spatial::GpuMeshSdfBuffers& b){
-        return sdf_.bake(d,b,job.params,job.triangleCount);
+    // What a volume says at `count` places (four floats each, the last unused), between its points too.
+    bool sample(gfx::Device& d, const fledge::MeshField& grid, gfx::BufferHandle volume, gfx::BufferHandle places, gfx::BufferHandle out,
+                uint32_t count) {
+        if (!set_.ready(d) || !d.frameSerial() || !count || !grid.dimension || !spatial::gpuBuffersDistinct({volume, places, out})) return false;
+        const Params p = params(grid, count);
+        return set_.encode(d, 1, {volume, places, out}, &p, sizeof p, count);
     }
-    // values: the read-back float per node (x fastest). On error output stays untouched.
-    static bool finish(GpuMeshDistanceJob& job,std::vector<float> values,MeshDistanceGrid& output,std::string& error){
-        if(values.size()!=job.sampleCount()){error="GPU SDF bake read-back size";return false;}
-        const double eps=meshDistanceSurfaceEpsilon(job.grid.spacing);
-        for(float& v:values){
-            if(!std::isfinite(v)||std::abs(v)>100000){error="invalid baked distance";return false;}
-            if(std::abs(double(v))<=eps)v=0;
+    // `values`: what was read back. On failure `out` stays as it was.
+    static bool finish(const GpuMeshDistanceJob& job, std::vector<float> values, fledge::MeshField& out, std::string& error) {
+        if (values.size() != job.sampleCount()) { error = "GPU SDF bake read-back size"; return false; }
+        const double near = fledge::meshFieldNear(job.grid.spacing);
+        for (float& v : values) {
+            if (!std::isfinite(v) || std::abs(v) > 100000) { error = "invalid baked distance"; return false; }
+            if (std::abs(double(v)) <= near) v = 0;
         }
-        MeshDistanceGrid grid=job.grid;
-        grid.samples=std::move(values);
-        output=std::move(grid);error.clear();
+        out = job.grid;
+        out.samples = std::move(values);
+        error.clear();
         return true;
     }
 };

@@ -178,3 +178,7 @@ and `plants.cpp` keep sums of its meshes and pictures.
   where a count stands.
 - Slower: files of an imported person and of a coarse face, which are read once at an import and pass as text from C++, and a skeleton tied again (1.2),
   which an author does by hand. They wait for JSON values that stay in Fledge.
+- The ground and the ways of a building between its boxes (`building_ground.fdg`, `engine/buildings/BuildingNavSource.h`), the packets of the
+  states of lifts (`lift_frames.fdg`), the parts and stops of a drawn lift and the check of its model file (`lift_layout.fdg`, `lift_model.fdg`)
+  are the same to the bit in both numeric modes, also for 2800 damaged documents and models; `tests/fledge/building_ways.cpp` keeps digests.
+  All steps between neighbouring columns are found once with the heights: 60 buildings with all questions take 42 ms instead of 72.

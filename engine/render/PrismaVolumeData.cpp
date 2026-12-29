@@ -1,189 +1,155 @@
 #include "PrismaVolumeData.h"
-#include <cmath>
-#include <limits>
+#include "engine/fledge/Call.h"
 #include <stdexcept>
 #include <string>
-#include <unordered_set>
 #include <utility>
 
 namespace nemi::render {
+using namespace fledge::detail;
+
 namespace {
 
-float number(const Json& src, const char* key, float fallback, float lo, float hi) {
-    if (!src.has(key)) return fallback;
-    if (!src[key].isNumber()) throw std::runtime_error(std::string(key) + " must be a number");
-    const double v = src[key].toDouble();
-    if (!std::isfinite(v) || v < lo || v > hi)
-        throw std::runtime_error(std::string(key) + " outside allowed range");
-    return static_cast<float>(v);
+vec3 flat(float3 v) { return {v.x, v.y, v.z}; }
+float3 back(vec3 v) { return {v.x, v.y, v.z}; }
+
+enum Flag { kOn = 1, kSaysOn = 2, kSaysHdr = 4, kEffectsOn = 8 };       // of PostZone
+enum Said { kEnabled = 1, kLeast = 2, kText = 4, kGraph = 8, kSaid = 16 }; // of PostUse
+
+PostZone flat(const PrismaVolume& v) {
+    PostZone z{};
+    z.at = flat(v.center), z.half = flat(v.halfExtents);
+    z.radius = v.radius, z.fade = v.blendDistance, z.weight = v.weight;
+    z.priority = v.priority, z.layers = int(v.layerMask), z.shape = int(v.shape), z.hdr = int(v.profile.hdr);
+    z.flags = (v.enabled ? kOn : 0) | (v.overrideEnabled ? kSaysOn : 0) | (v.overrideHdr ? kSaysHdr : 0) | (v.profile.enabled ? kEffectsOn : 0);
+    return z;
 }
-float3 vector3(const Json& src, const char* key) {
-    const Json& a = src[key];
-    if (!a.isArray() || a.size() != 3)
-        throw std::runtime_error(std::string(key) + " must be [x,y,z]");
-    float v[3]{};
-    for (int i = 0; i < 3; ++i) {
-        if (!a[size_t(i)].isNumber())
-            throw std::runtime_error(std::string(key) + " contains a non-number");
-        const double f = a[size_t(i)].toDouble();
-        if (!std::isfinite(f) || std::abs(f) > 1000000.0)
-            throw std::runtime_error(std::string(key) + " outside world coordinate range");
-        v[i] = static_cast<float>(f);
+
+// All effects of a call one after another.
+struct Uses {
+    std::vector<const PrismaEffect*> from;
+    std::vector<PostUse> list;
+    std::vector<float> values;
+    std::vector<uint8_t> marks; // of the numbers: whether an author wrote them
+    void add(const PrismaEffect& e, const PrismaVolumeEffectMask* m) {
+        PostUse u{};
+        u.kind = int(e.type), u.least = int(e.minQuality), u.on = e.enabled;
+        u.values = int(values.size()), u.count = int(e.values.size()), u.text = u.graph = int(from.size());
+        if (m) u.said = kSaid | (m->enabled ? kEnabled : 0) | (m->minQuality ? kLeast : 0) | (m->text ? kText : 0) | (m->graph ? kGraph : 0);
+        values.insert(values.end(), e.values.begin(), e.values.end());
+        if (m) marks.insert(marks.end(), m->numeric.begin(), m->numeric.begin() + long(std::min(m->numeric.size(), e.values.size())));
+        marks.resize(values.size(), 0);
+        list.push_back(u);
+        from.push_back(&e);
     }
-    return {v[0],v[1],v[2]};
-}
+};
+
+[[noreturn]] void refuse() { throw std::runtime_error(nemi_fdg_error()); }
+
 std::vector<PrismaVolumeEffectMask> authoredEffects(const Json& profile) {
     std::vector<PrismaVolumeEffectMask> out;
-    const Json& effects = profile["effects"];
-    if (!effects.isArray()) return out;
-    for (const Json& effect : effects.items()) {
-        if (!effect.isObject()) continue;
-        const auto* desc = prismaType(effect.getStr("type"));
-        if (!desc) continue; // parsePrisma reports or throws for unknown IDs
-        PrismaVolumeEffectMask mask;
-        mask.type = desc->type;
-        mask.enabled = effect.has("enabled");
-        mask.minQuality = effect.has("minQuality");
-        mask.graph = effect.has("graph");
-        for (const auto& param : desc->params) {
-            if (param.kind == PrismaParamKind::Text) {
-                mask.text |= effect.has(param.name);
-                continue;
-            }
-            const size_t count = param.kind == PrismaParamKind::Color ? 3u : 1u;
-            for (size_t i = 0; i < count; ++i)
-                mask.numeric.push_back(effect.has(param.name) ? uint8_t(1) : uint8_t(0));
-        }
-        auto previous = std::find_if(out.begin(), out.end(),
-            [&](const PrismaVolumeEffectMask& item){ return item.type == mask.type; });
-        if (previous == out.end()) out.push_back(std::move(mask));
-        else *previous = std::move(mask); // last effect of a type wins, like PrismaData
+    const std::string document = profile.dump(-1);
+    const ThreadMemory memory;
+    fl_arr_int list{};
+    if (nemi_fdg_post_said(given(document), &list)) refuse();
+    for (const int32_t *at = list.ptr, *end = at + list.len; at < end; at += 3 + at[2]) {
+        const int said = at[1];
+        out.push_back({PrismaType(at[0]), std::vector<uint8_t>(at + 3, at + 3 + at[2]), (said & kEnabled) != 0, (said & kLeast) != 0, (said & kText) != 0, (said & kGraph) != 0});
     }
     return out;
 }
-PrismaVolume one(const Json& j, const std::string& fallback, std::vector<std::string>* issues) {
-    if (!j.isObject()) throw std::runtime_error("volume entry must be an object");
-    PrismaVolume v;
-    if (j.has("id") && !j["id"].isString())
-        throw std::runtime_error("volume id must be a string");
-    v.id = j.getStr("id", fallback);
-    if (v.id.empty() || v.id.size() > 96)
-        throw std::runtime_error("volume id must be 1..96 characters");
-    const auto shape = j.getStr("shape", "global");
-    if (shape == "global") v.shape = PrismaVolumeShape::Global;
-    else if (shape == "sphere") v.shape = PrismaVolumeShape::Sphere;
-    else if (shape == "box") v.shape = PrismaVolumeShape::Box;
-    else throw std::runtime_error("unknown shape '" + shape + "'");
-    v.weight = number(j,"weight",1.f,0.f,1.f);
-    v.blendDistance = number(j,"blendDistance",0.f,0.f,100000.f);
-    v.enabled = j.getBool("enabled",true);
-    if (j.has("priority")) {
-        const auto n = j["priority"].integer(std::numeric_limits<int64_t>::min());
-        if (!j["priority"].isNumber() || n < -100000 || n > 100000)
-            throw std::runtime_error("priority must be integer in [-100000,100000]");
-        v.priority = static_cast<int>(n);
-    }
-    if (j.has("layerMask")) {
-        // Json::integer() uses simulation Fixed and can overflow 0xffffffff.
-        // Read the authored integer literal instead; this is presentation-only data.
-        if (!j["layerMask"].isNumber())
-            throw std::runtime_error("layerMask must be unsigned 32-bit integer");
-        const std::string literal = j["layerMask"].numberLiteral();
-        if (literal.empty()) throw std::runtime_error("layerMask must not be empty");
-        uint64_t mask = 0;
-        for (char digit : literal) {
-            if (digit < '0' || digit > '9')
-                throw std::runtime_error("layerMask must be unsigned 32-bit integer");
-            mask = mask * 10u + uint64_t(digit - '0');
-            if (mask > std::numeric_limits<uint32_t>::max())
-                throw std::runtime_error("layerMask exceeds 32 bits");
-        }
-        v.layerMask = static_cast<uint32_t>(mask);
-    }
-    if (v.shape == PrismaVolumeShape::Sphere) {
-        v.center = vector3(j, "center");
-        v.radius = number(j,"radius",1.f,0.00001f,100000.f);
-    } else if (v.shape == PrismaVolumeShape::Box) {
-        v.center = vector3(j, "center");
-        v.halfExtents = vector3(j, "halfExtents");
-        if (v.halfExtents.x <= 0 || v.halfExtents.y <= 0 || v.halfExtents.z <= 0)
-            throw std::runtime_error("box halfExtents must be positive on all axes");
-    }
-    const Json& profile = j["profile"];
-    if (!profile.isObject())
-        throw std::runtime_error("profile must be a postfx settings object");
-    v.overrideEnabled = profile.has("enabled");
-    v.overrideHdr = profile.has("hdr");
-    v.profile = parsePrisma(profile, Json(), issues);
-    v.effectMasks = authoredEffects(profile);
-    return v;
-}
+
 } // namespace
 
-Json makePrismaVolumeJson(const std::string& id, PrismaVolumeShape shape, float3 center) {
-    if (id.empty() || id.size() > 96)
-        throw std::invalid_argument("PRISMA volume id must be 1..96 characters");
-    if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z))
-        throw std::invalid_argument("PRISMA volume center must be finite");
-    Json v = Json::object();
-    v.set("id", Json::string(id));
-    v.set("shape", Json::string(shape == PrismaVolumeShape::Global ? "global" :
-                                 shape == PrismaVolumeShape::Sphere ? "sphere" : "box"));
-    if (shape != PrismaVolumeShape::Global) {
-        Json c = Json::array();
-        c.push(Json::number(double(center.x), 3));
-        c.push(Json::number(double(center.y), 3));
-        c.push(Json::number(double(center.z), 3));
-        v.set("center", std::move(c));
-    }
-    if (shape == PrismaVolumeShape::Sphere)
-        v.set("radius", Json::number(8.0));
-    if (shape == PrismaVolumeShape::Box) {
-        Json e = Json::array();
-        for (int i = 0; i < 3; ++i) e.push(Json::number(8.0));
-        v.set("halfExtents", std::move(e));
-    }
-    v.set("blendDistance", Json::number(2.0));
-    Json profile = Json::object();
-    profile.set("effects", Json::array());
-    v.set("profile", std::move(profile));
-    return v;
+float PrismaVolumeStack::influence(const PrismaVolume& v, float3 camera, uint32_t cameraMask) {
+    return nemi_fdg_post_influence(flat(v), flat(camera), int(cameraMask));
 }
 
-PrismaVolumeStack parsePrismaVolumes(const Json& game, const Json& map,
-                                    std::vector<std::string>* issues) {
+PrismaSettings PrismaVolumeStack::resolve(const PrismaSettings& base, float3 camera, uint32_t cameraMask) const {
+    Uses uses;
+    std::vector<PostZone> zones;
+    for (const auto& e : base.effects) uses.add(e, nullptr);
+    for (const auto& v : volumes) {
+        PostZone z = flat(v);
+        z.first = int(uses.list.size()), z.count = int(v.profile.effects.size());
+        for (const auto& e : v.profile.effects) {
+            const auto m = std::find_if(v.effectMasks.begin(), v.effectMasks.end(), [&](const auto& x) { return x.type == e.type; });
+            uses.add(e, m == v.effectMasks.end() ? nullptr : &*m);
+        }
+        zones.push_back(z);
+    }
+    PrismaSettings out;
+    out.compositor = base.compositor;
+    int32_t head[2] = {base.enabled, int(base.hdr)};
+    std::vector<float> values(uses.list.size() * 64); // MOST of post_effects.fdg
+    const ThreadMemory memory;
+    const fl_arr_PostUse list = nemi_fdg_post_mix(items(std::span(zones)), flat(camera), int(cameraMask), items(std::span(uses.list)), int(base.effects.size()),
+                                                  items(std::span(uses.values)), items(std::span(uses.marks)), {head, 2}, items(std::span(values)));
+    out.enabled = head[0] != 0, out.hdr = HdrMode(head[1]);
+    out.effects.reserve(size_t(list.len));
+    for (const PostUse& u : std::span(list.ptr, size_t(list.len))) {
+        PrismaEffect& e = out.effects.emplace_back();
+        e.type = PrismaType(u.kind), e.enabled = u.on != 0, e.minQuality = PrismaQuality(u.least);
+        e.values.assign(values.begin() + u.values, values.begin() + u.values + u.count);
+        if (u.text >= 0) e.text = uses.from[size_t(u.text)]->text;
+        else if (e.type == PrismaType::RayTracedReflections) e.text = "hybrid";
+        if (u.graph >= 0) e.shaderGraph = uses.from[size_t(u.graph)]->shaderGraph;
+    }
+    return out;
+}
+
+Json makePrismaVolumeJson(const std::string& id, PrismaVolumeShape shape, float3 center) {
+    const ThreadMemory memory;
+    fl_str out{};
+    if (nemi_fdg_post_new_zone(given(id), int(shape), flat(center), &out)) throw std::invalid_argument(nemi_fdg_error());
+    return Json::parse(text(out));
+}
+
+PrismaVolumeStack parsePrismaVolumes(const Json& game, const Json& map, std::vector<std::string>* issues) {
     PrismaVolumeStack stack;
+    const auto say = [&](const std::string& s) { if (issues) issues->push_back(s); };
     const auto parseBlock = [&](const Json& block, bool mapScope) {
         if (block.isNull()) return;
-        if (!block.isObject()) {
-            if (issues) issues->push_back("prismaVolumes: expected {volumes:[...]} object");
-            return;
-        }
+        if (!block.isObject()) return say("prismaVolumes: expected {volumes:[...]} object");
         if (mapScope && block.getBool("replace", false)) stack.volumes.clear();
         const Json& list = block["volumes"];
         if (list.isNull()) return;
-        if (!list.isArray()) {
-            if (issues) issues->push_back("prismaVolumes.volumes must be an array");
-            return;
+        if (!list.isArray()) return say("prismaVolumes.volumes must be an array");
+        std::vector<PostZone> zones(list.size());
+        std::vector<int32_t> again(list.size());
+        std::vector<std::string> names;
+        {
+            const std::string document = block.dump(-1);
+            const ThreadMemory memory;
+            fl_arr_str found{};
+            if (nemi_fdg_post_zones(given(document), given(mapScope ? "map:" : "game:"), items(std::span(zones)), items(std::span(again)), &found)) refuse();
+            names = texts(found);
         }
-        std::unordered_set<std::string> idsInBlock;
         for (size_t i = 0; i < list.size(); ++i) {
-            const std::string generated = std::string(mapScope ? "map:" : "game:") + std::to_string(i);
-            try {
-                PrismaVolume v = one(list[i], generated, issues);
-                if (!idsInBlock.insert(v.id).second)
-                    throw std::runtime_error("duplicate id in same scope: " + v.id);
-                auto it = std::find_if(stack.volumes.begin(), stack.volumes.end(),
-                                       [&](const PrismaVolume& x){ return x.id == v.id; });
-                if (it != stack.volumes.end()) *it = std::move(v);
-                else stack.volumes.push_back(std::move(v));
-            } catch (const std::exception& e) {
-                if (issues) issues->push_back("prismaVolumes[" + std::to_string(i) + "]: " + e.what());
+            const std::string where = "prismaVolumes[" + std::to_string(i) + "]: ";
+            if (!names[2 * i + 1].empty()) {
+                say(where + names[2 * i + 1]);
+                continue;
             }
+            const PostZone& z = zones[i];
+            const Json& profile = list[i]["profile"];
+            PrismaVolume v;
+            v.id = names[2 * i];
+            v.overrideEnabled = z.flags & kSaysOn, v.overrideHdr = z.flags & kSaysHdr, v.enabled = z.flags & kOn;
+            v.shape = PrismaVolumeShape(z.shape), v.center = back(z.at), v.halfExtents = back(z.half);
+            v.radius = z.radius, v.blendDistance = z.fade, v.weight = z.weight, v.priority = z.priority, v.layerMask = uint32_t(z.layers);
+            v.profile = parsePrisma(profile, Json(), issues);
+            v.effectMasks = authoredEffects(profile);
+            if (again[i]) {
+                say(where + "duplicate id in same scope: " + v.id);
+                continue;
+            }
+            const auto it = std::find_if(stack.volumes.begin(), stack.volumes.end(), [&](const PrismaVolume& x) { return x.id == v.id; });
+            if (it != stack.volumes.end()) *it = std::move(v);
+            else stack.volumes.push_back(std::move(v));
         }
     };
-    parseBlock(game,false);
-    parseBlock(map,true);
+    parseBlock(game, false);
+    parseBlock(map, true);
     return stack;
 }
 

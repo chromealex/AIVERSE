@@ -8,7 +8,9 @@ namespace {
 
 int64_t count(uint64_t v) { return int64_t(std::min<uint64_t>(v, uint64_t(std::numeric_limits<int64_t>::max()))); }
 
-::ScreenRaster flat(const ScreenGrid& g) {
+} // namespace
+
+::ScreenRaster flatGrid(const ScreenGrid& g) {
     ::ScreenRaster r{};
     r.count = count(g.sampleCount);
     r.width = whole(g.width), r.height = whole(g.height);
@@ -18,6 +20,8 @@ int64_t count(uint64_t v) { return int64_t(std::min<uint64_t>(v, uint64_t(std::n
     r.limited = g.budgetLimited, r.from_zero = g.clipDepthZeroToOne, r.good = true;
     return r;
 }
+
+namespace {
 
 ::ScreenPlace flat(const ScreenLocation& p) { return {p.x, p.y, p.halfWidth, p.halfHeight}; }
 
@@ -38,7 +42,7 @@ bool makeScreenGrid(const ScreenConfig& c, ScreenGrid& out) {
 }
 
 bool screenLocation(const ScreenGrid& g, uint64_t sample, ScreenLocation& out) {
-    const ::ScreenPlace p = nemi_fdg_macro_screen_place(flat(g), count(sample));
+    const ::ScreenPlace p = nemi_fdg_macro_screen_place(flatGrid(g), count(sample));
     if (!(p.half_x > 0)) return false;
     out = {p.x, p.y, p.half_x, p.half_y};
     return true;
@@ -47,7 +51,7 @@ bool screenLocation(const ScreenGrid& g, uint64_t sample, ScreenLocation& out) {
 bool sampleProjectedTriangle(const ScreenGrid& g, const ScreenLocation& p, const ScreenSurfaceVertex (&v)[3], VisibleSurfaceSample& out) {
     const fledge::detail::SmallMemory memory;
     VisibleSurfaceSample s;
-    s.depth01 = nemi_fdg_macro_on_triangle(flat(g), flat(p), {const_cast<float*>(&v[0].position.x), 48}, {&s.position.x, 20});
+    s.depth01 = nemi_fdg_macro_on_triangle(flatGrid(g), flat(p), {const_cast<float*>(&v[0].position.x), 48}, {&s.position.x, 20});
     if (s.depth01 < 0) return false;
     out = s;
     return true;
@@ -55,7 +59,7 @@ bool sampleProjectedTriangle(const ScreenGrid& g, const ScreenLocation& p, const
 
 bool makeScreenPoint(const ScreenGrid& g, const ScreenLocation& p, const VisibleSurfaceSample& s, float3 mapNormal, float height, ScreenPoint& out) {
     float r[12];
-    if (!nemi_fdg_macro_screen_point(flat(g), flat(p), {const_cast<float*>(&s.position.x), 20}, s.depth01, mapNormal.x, mapNormal.y, mapNormal.z, height,
+    if (!nemi_fdg_macro_screen_point(flatGrid(g), flat(p), {const_cast<float*>(&s.position.x), 20}, s.depth01, mapNormal.x, mapNormal.y, mapNormal.z, height,
                                      {r, 12}))
         return false;
     out = {{r[0], r[1], r[2]}, {r[3], r[4], r[5]}, s.uv, {r[6], r[7], r[8]}, {r[9], r[10], r[11]}, g.detail};

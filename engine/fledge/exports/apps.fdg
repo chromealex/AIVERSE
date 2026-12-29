@@ -77,12 +77,12 @@ use telemetry
 	return planet_map.system_at(bodies, u, v)
 }
 
-@export(nemi_fdg_map_ground) fn map_ground(heights: [f32], flags: [u8], low, high, sea: f32, moon: bool) -> [int] {
-	return planet_map.ground(heights, flags, low, high, sea, moon)
+@export(nemi_fdg_map_ground) fn map_ground(side: int, corners: [f32], flags: [u8], low, high, sea: f32, moon: bool) -> [int] {
+	return planet_map.ground(side, corners, flags, low, high, sea, moon)
 }
 
-@export(nemi_fdg_map_globe) fn map_globe(cells: [int], shades: [f32], g: planet_map.MapGlobe, sun: vec3, cell_at: fn(f32, f32, f32) -> int) {
-	planet_map.globe(cells, shades, g, sun, cell_at)
+@export(nemi_fdg_map_globe) fn map_globe(cells: [int], shades: [f32], g: planet_map.MapGlobe, sun: vec3, side: int) {
+	planet_map.globe(cells, shades, g, sun, side)
 }
 
 @export(nemi_fdg_map_planet) fn map_planet(pixels, colors, cells: [int], shades: [f32], seen: [u8], g: planet_map.MapGlobe, dots: [planet_map.MapDot], half: f32) {

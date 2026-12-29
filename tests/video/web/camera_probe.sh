@@ -10,9 +10,8 @@ command -v em++ >/dev/null || { echo "skip: em++ not found"; exit 77; }
 command -v node >/dev/null || { echo "skip: node not found"; exit 77; }
 mkdir -p "$out"
 v="$root/engine/video"
-# The engine's Fledge code, with the flags of platform/cmake/Fledge.cmake.
-emcc -std=gnu11 -O1 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -D__wasi__ -mno-simd128 -fno-lto \
-    -c "$root/engine/fledge/generated/nemi_fdg.c" -o "$out/nemi_fdg.o"
+# The engine's Fledge code.
+CC=emcc NEMI_FLEDGE_OPT=-O1 bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
 fledge=("$root/engine/video/fledge/VideoCodecConfig.cpp" "$root/engine/video/fledge/MovieFile.cpp" "$out/nemi_fdg.o")
 em++ -std=c++20 -O1 -I"$root" "$root/tests/video/web/camera_probe.cpp" "$v/web/CameraWeb.cpp" "$v/CameraCapture.cpp" "$v/VideoCodec.cpp" \
     "${fledge[@]}" "$v/Mp4.cpp" "$v/VideoFrameReader.cpp" "$v/VideoPlayer.cpp" -sALLOW_MEMORY_GROWTH -o "$out/index.html"

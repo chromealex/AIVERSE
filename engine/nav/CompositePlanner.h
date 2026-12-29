@@ -12,7 +12,7 @@
 // a crossing max(its cost, its length), so the straight-distance heuristic is admissible. Legs are taken as
 // symmetric (a -> b reversed is b -> a). A region whose cells or obstacles change is marked dirty: its cached legs
 // are recomputed at the next query. The abstract graph follows the graph contract of GraphSearch.h, so the GPU graph
-// twin (GpuGraphSearch.h) searches it bit for bit (packGpuGraph(withLinks(search.graph, search.links))).
+// twin (graph_field.fdg) searches it bit for bit.
 #pragma once
 #include <algorithm>
 #include <array>

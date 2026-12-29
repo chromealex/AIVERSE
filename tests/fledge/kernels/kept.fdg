@@ -1,0 +1,184 @@
+// The kernels of engine/compute/shaders/kept_query.fdg against engine/fledge/kept_seen.fdg, all on the CPU.
+use bounds
+use kept_query
+use kept_seen
+use record
+use words
+
+fn _stamp(now, before: long) -> kept_seen.Stamp {
+	return kept_seen.Stamp { world: 1, view: 2, pass: 3, boxes: 4, origin: 5, rules: 6, versions: 7, now: now, before: before }
+}
+
+fn _rows(n: int) -> [f32] {
+	let rows: [f32] = array(8*n, 0.0)
+	for i in 0..n { _put(rows, i, i%101-50, -1) }
+	return rows
+}
+fn _put(rows: [f32], i: int, x, y: int) {
+	rows[8*i] = f32(x)
+	rows[8*i+1] = f32(y)
+	rows[8*i+2] = f32(y)
+	rows[8*i+4] = f32(x+1)
+	rows[8*i+5] = 1.0
+	rows[8*i+6] = 1.0
+}
+
+fn _box(x: f32) -> kept_seen.Query = kept_seen.Query { values: [x, -2.0, -2.0, 5.0, 2.0, 2.0], planes: false }
+fn _planes(w: f32) -> kept_seen.Query {
+	return kept_seen.Query { values: [1.0, 0.0, 0.0, w, -1.0, 0.0, 0.0, 5.0, 0.0, 1.0, 0.0, 2.0, 0.0, -1.0, 0.0, 2.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, -1.0, 2.0], planes: true }
+}
+
+// Each box by the shader's rules.
+fn _one(rows: [f32], i: int, q: kept_seen.Query) -> int {
+	let low = _vec(rows[8*i], rows[8*i+1], rows[8*i+2], 0.0)
+	let high = _vec(rows[8*i+4], rows[8*i+5], rows[8*i+6], 0.0)
+	if !bounds.valid(low.xyz, high.xyz) { return 3 }
+	let v = q.values
+	if !q.planes { return bounds.meet(low.xyz, high.xyz, _vec(v[0], v[1], v[2], 0.0).xyz, _vec(v[3], v[4], v[5], 0.0).xyz) ? 1 : 0 }
+	for k in 0..len(v)/4 {
+		if bounds.behind(low.xyz, high.xyz, _vec(v[4*k], v[4*k+1], v[4*k+2], v[4*k+3])) { return 0 }
+	}
+	return 1
+}
+fn _vec(x, y, z, w: f32) -> vec4 = vec4(x, y, z, w)
+
+fn _check(k: kept_seen.Kept, rows: [f32], q: kept_seen.Query) -> bool {
+	let seen: [int] = []
+	var bad = 0
+	for i in 0..len(rows)/8 {
+		let m = _one(rows, i, q)
+		if m!=0 { push(seen, i) }
+		if m==3 { bad++ }
+	}
+	if len(seen)!=len(k.seen)||bad!=k.bad { return false }
+	for i in 0..len(seen) {
+		if seen[i]!=k.seen[i] { return false }
+	}
+	return true
+}
+
+test "what a view keeps of its last look" {
+	let nan: f32 = bitcast_float(u32(2143289344))
+	for n in [0, 1, 65, 1025, 8193] {
+		let rows = _rows(n)
+		let versions: [u32] = array(n, 1)
+		let k = kept_seen.kept()
+		var q = _box(-5.0)
+		assert((kept_seen.look(k, rows, versions, _stamp(1, 0), q)??-1)==n&&_check(k, rows, q))
+		assert((kept_seen.look(k, rows, versions, _stamp(1, 0), q)??-1)==0&&_check(k, rows, q))
+		for frame in 0..32 {
+			if n>0 {
+				let id = frame*13%n
+				_put(rows, id, frame, 0)
+				if frame%5==0 { rows[8*id] = nan }
+				versions[id]++
+			}
+			assert((kept_seen.look(k, rows, versions, _stamp(frame+2, frame+1), q)??-1)==min(n, 1)&&_check(k, rows, q))
+		}
+		for other in [_box(-2.0), _planes(2.0), _planes(3.0)] {
+			q = other
+			assert((kept_seen.look(k, rows, versions, _stamp(33, 32), q)??-1)==n&&_check(k, rows, q))
+		}
+		// Another view, world, set of boxes or a gap between the states: all is tested.
+		for j in 0..9 {
+			let s = _stamp(33, 32)
+			if j==0 { s.view = 9 }
+			if j==1 { s.world = 9 }
+			if j==2 { s.pass = 9 }
+			if j==3 { s.boxes = 9 }
+			if j==4 { s.origin = 9 }
+			if j==5 { s.rules = 9 }
+			if j==6 { s.versions = 9 }
+			if j==7 { s.now = 36 }
+			if j==7 { s.before = 35 }
+			if j==8 { s.now = 1 }
+			if j==8 { s.before = 0 }
+			assert(kept_seen.way(k, n, s, q)==kept_seen.Way.All)
+		}
+		let s = _stamp(33, 32)
+		s.world = 0
+		assert(kept_seen.look(k, rows, versions, s, q)==none)
+		assert(kept_seen.look(k, rows, versions, _stamp(33, 33), q)==none)
+		assert(kept_seen.look(k, rows, versions, _stamp(33, 32), _planes(nan))==none)
+		assert((kept_seen.look(k, rows, versions, _stamp(33, 32), q)??-1)==0)
+		k.warm = false
+		assert((kept_seen.look(k, rows, versions, _stamp(33, 32), q)??-1)==n&&_check(k, rows, q))
+	}
+}
+
+fn _info(n, kind, planes: int, again: bool) -> uvec4 {
+	var last = 0
+	if again { last = 1 }
+	return uvec4(u32(n), u32(kind), u32(planes), u32(last))
+}
+
+fn _params(q: kept_seen.Query, n: int, again: bool) -> kept_query.Params {
+	let v = q.values
+	let none_: vec4 = vec4(0.0, 0.0, 0.0, 0.0)
+	let planes: [vec4] = array(6, none_)
+	if q.planes {
+		for k in 0..len(v)/4 { planes[k] = _vec(v[4*k], v[4*k+1], v[4*k+2], v[4*k+3]) }
+		return kept_query.Params { low: none_, high: none_, planes: planes, info: _info(n, 1, len(v)/4, again) }
+	}
+	return kept_query.Params { low: _vec(v[0], v[1], v[2], 0.0), high: _vec(v[3], v[4], v[5], 0.0), planes: planes, info: _info(n, 0, 0, again) }
+}
+
+fn _words(p: kept_query.Params) -> [uvec4] {
+	let out = [record.bits(p.low), record.bits(p.high)]
+	for v in p.planes { push(out, record.bits(v)) }
+	push(out, p.info)
+	return out
+}
+
+test "the kernels keep the same" {
+	let n = 400
+	let rows = _rows(n)
+	rows[8*7] = bitcast_float(u32(2143289344))
+	let versions: [u32] = array(n, 1)
+	let k = kept_seen.kept()
+	let zero: uvec2 = uvec2(0, 0)
+	let entries: [uvec2] = array(n, zero)
+	record.numbers("kept", array(2*n, u32(0)))
+	var now = 0
+	for q in [_box(-5.0), _planes(2.0)] {
+		for step in 0..3 {
+			if step==1 {
+				for i in 0..20 {
+					_put(rows, 17*i, i-10, 0)
+					versions[17*i]++
+				}
+			}
+			now++
+			let tested = kept_seen.look(k, rows, versions, _stamp(now, now-1), q)??-1
+			assert(tested==[n, 20, 0][step])
+			let boxes: [bounds.Bounds] = []
+			let flat: [uvec4] = []
+			for i in 0..n {
+				let b = bounds.Bounds { low: _vec(rows[8*i], rows[8*i+1], rows[8*i+2], 0.0), high: _vec(rows[8*i+4], rows[8*i+5], rows[8*i+6], 0.0) }
+				push(boxes, b)
+				push(flat, record.bits(b.low))
+				push(flat, record.bits(b.high))
+			}
+			let p = _params(q, n, step>0)
+			let seen: [u32] = array(n, 0)
+			let counters: [u32] = array(4, 0)
+			for i in 0..n { kept_query.update(uvec3(u32(i), 0, 0), boxes, versions, entries, p) }
+			for i in 0..n { kept_query.compact(uvec3(u32(i), 0, 0), entries, seen, counters, p) }
+			assert(int(counters[0])==len(k.seen)&&int(counters[1])==k.bad&&int(counters[3])==tested)
+			for i in 0..len(k.seen) { assert(int(seen[i])==k.seen[i]) }
+			record.buffer("boxes", flat)
+			record.numbers("versions", versions)
+			record.numbers("seen", array(n, u32(0)))
+			record.numbers("counters", array(4, u32(0)))
+			record.run("kept_query update", n, _words(p), "boxes versions kept")
+			record.run("kept_query compact", n, _words(p), "kept seen counters")
+			let state: [u32] = []
+			for e in entries {
+				push(state, e.x)
+				push(state, e.y)
+			}
+			record.check_numbers("kept", state)
+			record.check_numbers("counters", counters)
+		}
+	}
+}

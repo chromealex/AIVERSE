@@ -28,12 +28,7 @@
       "cmakeTarget": null,
       "dependencies": [
         "engine/core/FixedInterpolation.h",
-        "engine/core/FixedQuaternion.h",
-        "engine/core/FixedMatrix.h",
-        "engine/core/FixedCurves.h",
-        "engine/core/FixedNumerical.h",
-        "engine/core/FixedLinear.h",
-        "engine/core/FixedQR.h"
+        "engine/core/FixedQuaternion.h"
       ]
     },
     {

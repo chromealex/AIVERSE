@@ -7,8 +7,8 @@
 // RGBM encoding and probes exactly as the CPU bake; only the per-texel integration of each page (hemisphere paths,
 // bounces, sun / light shadow rays, sun visibility mask, AO, directional moments) runs here. It is the same
 // algorithm line by line with the same random streams (PCG32 on (lo, hi) pairs, keyed by the texel like the CPU)
-// and the same R2 sample pattern. Differences come from float rounding and from the GPU BVH (an object-median
-// FloatBoxHierarchy over the same triangles instead of the CPU's binned SAH tree): a ray that grazes an edge can
+// and the same R2 sample pattern. Differences come from float rounding and from the GPU tree (halves of
+// float_tree.fdg over the same triangles instead of the CPU's binned SAH tree): a ray that grazes an edge can
 // hit a different triangle, after which that texel's path diverges. The check is therefore statistical: decoded
 // lightmap PSNR and mean absolute difference over every page (tests bake_gpu_vulkan / bake_gpu_gles / bake_gpu_metal).
 //
@@ -16,7 +16,7 @@
 // baking thread owns (offline / headless), not one a renderer is drawing with.
 #pragma once
 #include "BakerInternal.h"
-#include "engine/spatial/FloatBoxHierarchy.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/compute/shaders/generated/light_baker.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <cstring>
@@ -74,17 +74,18 @@ class GpuLightBaker {
         using namespace gpu_bake_detail;
         if (scene_ == &rt && !fresh) return true;
         releaseScene();
-        std::vector<std::array<float, 6>> boxes(rt.tris.size());
-        for (size_t i = 0; i < boxes.size(); ++i) {
+        std::vector<render::float3> low(rt.tris.size()), high(low.size());
+        for (size_t i = 0; i < low.size(); ++i) {
             const detail::Tri& g = rt.tris[i];
             const render::float3 a = g.v0, b = g.v0 + g.e1, c = g.v0 + g.e2;
-            boxes[i] = {std::min({a.x, b.x, c.x}), std::min({a.y, b.y, c.y}), std::min({a.z, b.z, c.z}),
-                        std::max({a.x, b.x, c.x}), std::max({a.y, b.y, c.y}), std::max({a.z, b.z, c.z})};
+            low[i] = render::min3(render::min3(a, b), c);
+            high[i] = render::max3(render::max3(a, b), c);
         }
-        spatial::FloatBoxHierarchy h; h.build(boxes, 4);
+        std::vector<uint32_t> order;
+        const std::vector<fledge::BoxNode> nodes = fledge::boxNodes(low, high, order);
         std::vector<GTri> tris(rt.tris.size());
-        for (size_t j = 0; j < h.order.size(); ++j) {
-            const detail::Tri& t = rt.tris[h.order[j]];
+        for (size_t j = 0; j < order.size(); ++j) {
+            const detail::Tri& t = rt.tris[order[j]];
             GTri& o = tris[j];
             o.v0 = f4(t.v0); o.e1 = f4(t.e1); o.e2 = f4(t.e2);
             o.n0 = f4(t.n0); o.n1 = f4(t.n1); o.n2 = f4(t.n2); o.fn = f4(t.face);
@@ -97,8 +98,8 @@ class GpuLightBaker {
         std::vector<GLight> lights;
         for (const detail::Lamp& l : rt.lamps)
             lights.push_back({f4(l.pos, l.radius), f4(l.color, l.bakedOnly ? 1.f : 0.f), f4(l.dir, l.outer), {l.inner, 0, 0, 0}});
-        nodeCount_ = uint32_t(h.nodes.size()); lightCount_ = uint32_t(lights.size());
-        nodes_ = make(h.nodes.size() * sizeof(spatial::GpuBoxNode), h.nodes.data());
+        nodeCount_ = uint32_t(nodes.size()); lightCount_ = uint32_t(lights.size());
+        nodes_ = make(nodes.size() * sizeof(fledge::BoxNode), nodes.data());
         tris_ = make(tris.size() * sizeof(GTri), tris.data());
         mats_ = make(mats.size() * sizeof(GMat), mats.data());
         lights_ = make(lights.size() * sizeof(GLight), lights.data());

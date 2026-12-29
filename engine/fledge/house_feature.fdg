@@ -1,0 +1,1328 @@
+// A building with rooms as meshes: walls and floors from the graph (house_rooms), roofs, stairs, frames, furniture and the outside of the style.
+
+use house_kit
+use house_mesh
+use house_rooms
+use math
+
+struct Form {
+	mesh: house_mesh.Mesher
+	x: f32
+	y: f32
+	z: f32
+	w: f32
+	h: f32
+	d: f32
+}
+
+fn _record_room(mesh: house_mesh.Mesher, result: house_kit.FunctionalBuildingResult, id: str, first: int) {
+	if house_mesh.dots(mesh)>first {
+		push(result.building.room_visual_ranges, house_kit.BuildingRoomVisualRange { room_id: id, first_vertex: first, vertex_count: (house_mesh.dots(mesh)-first) })
+	}
+}
+
+fn _to_fixed(recipe: house_kit.FunctionalBuildingRecipe, value_: f32) -> f64 {
+	return house_kit.thousandths(recipe.exact, long(math.round(f64(value_)*1000.0)))
+}
+
+fn generate_functional_building(style: house_kit.BuildingStyle, recipe: house_kit.FunctionalBuildingRecipe, origin: house_kit.Spot, yaw: int, include_initial_lift_platform, include_dynamic_panels: bool, visual_detail: int, mesh: house_mesh.Mesher) -> house_kit.FunctionalBuildingResult {
+	let result = house_kit.new_functional_building_result()
+	if yaw>3 {
+		return rejected_building(result, "Invalid building yaw (expected 0..3)")
+	}
+	if visual_detail>3 {
+		return rejected_building(result, "Invalid building visual detail level")
+	}
+	let graph = house_rooms.build_functional_structure_graph(recipe)
+	if !(len(graph.error)==0) {
+		return rejected_building(result, graph.error)
+	}
+	let w = recipe.width
+	let h = recipe.height
+	let d = recipe.depth
+	let sm = style.structure
+	let base_hull: int = sm.hull>=0 ? sm.hull : style.shell
+	let hull: int = (recipe.pgs_exterior&&style.facade.ground_material>=0&&style.engineering.system!=house_kit.StructuralSystem.RcFrame&&style.engineering.system!=house_kit.StructuralSystem.SteelFrame) ? style.facade.ground_material : base_hull
+	let trim_: int = sm.plate>=0 ? sm.plate : hull
+	let dark: int = sm.dark>=0 ? sm.dark : hull
+	let ground: int = sm.pad>=0 ? sm.pad : style.interior
+	if hull<0||ground<0||dark<0 {
+		return rejected_building(result, "Style requires hull and floor materials")
+	}
+	let rng = house_kit.stream(recipe.seed, 0x6275696c64)
+	result.building.mesh.materials = map(style.materials, x => house_kit.copy_style_material(x))
+	if !(len(style.palettes)==0) {
+		let palette = style.palettes[house_kit.below(rng, len(style.palettes))]
+		for mat_idx in keys(palette) {
+			let color = palette[mat_idx]
+			if mat_idx<0||mat_idx>=len(result.building.mesh.materials) {
+				continue
+			}
+			let mat = result.building.mesh.materials[mat_idx]
+			if mat.emissive.x+mat.emissive.y+mat.emissive.z>0.0 {
+				mat.emissive = color
+			} else {
+				mat.color = color
+			}
+		}
+	}
+	house_mesh.emptied(mesh, len(result.building.mesh.materials))
+	let sign_board_mat: int = !(len(recipe.facade_sign)==0) ? house_mesh.append_material(result.building.mesh.materials, mesh, recipe.facade_sign, house_kit.low32(recipe.seed^0x5194)) : -1
+	let steel_mat: int = style.engineering.secondary_material>=0 ? style.engineering.secondary_material : dark
+	let frame_mat: int = style.engineering.frame_material>=0 ? style.engineering.frame_material : trim_
+	let exterior_ctx = house_kit.BuildingExteriorContext { mesh: mesh, style: style, recipe: recipe, graph: graph, collision_boxes: result.building.boxes, hull_mat: hull, trim_mat: trim_, frame_mat: frame_mat, steel_mat: steel_mat, sign_board_mat: sign_board_mat, visual_detail: visual_detail }
+	// 1. Emit graph solids (visual mesh + exact physics AABB colliders).
+	for solid in graph.solids {
+		if !include_initial_lift_platform&&solid.part==house_kit.BuildingGraphPart.ElevatorPlatform {
+			continue
+		}
+		if !include_dynamic_panels&&(solid.part==house_kit.BuildingGraphPart.DoorLeaf||solid.part==house_kit.BuildingGraphPart.RoofPanel) {
+			continue
+		}
+		let material = resolve_material(style, recipe, solid, hull, trim_, dark, ground)
+		if solid.furniture_index>=0&&solid.furniture_index<len(graph.furniture) {
+			let item = graph.furniture[solid.furniture_index]
+			let finish: int = style.interior>=0 ? style.interior : hull
+			let detail: int = style.panels.accent>=0 ? style.panels.accent : trim_
+			let x = solid.x0
+			let y = solid.y0
+			let z = solid.z0
+			let x2 = solid.x1
+			let y2 = solid.y1
+			let z2 = solid.z1
+			let first = house_mesh.dots(mesh)
+			if visual_detail==0 {
+				let form = Form { mesh: mesh, x: x, y: y, z: z, w: x2-x, h: y2-y, d: z2-z }
+				furniture(form, style, item.kind, finish, detail, dark)
+			} else if visual_detail<3 {
+				house_mesh.mesher_box(mesh, finish, x, y, z, x2, y2, z2, 0)
+			}
+			_record_room(mesh, result, item.room_id, first)
+			building_exterior_context_add_box(exterior_ctx, material, x, y, z, x2, y2, z2, true, false)
+			continue
+		}
+		let rendered_railing = (solid.part==house_kit.BuildingGraphPart.StairRailing&&visual_detail<2)&&emit_openwork_stair_railing(mesh, material, solid)
+		let rendered_trim = emit_structural_trim_and_parapet(mesh, style, recipe, solid, hull, trim_, dark, visual_detail)
+		let dressed: bool = rendered_railing||rendered_trim||solid.collision_only||(!recipe.pgs_exterior&&visual_detail<2&&!solid.damage_cut&&dress_wall_relief(mesh, style, solid, w, d, recipe.seed, hull, trim_))||dress_roof_cell(mesh, recipe, solid, style.roof>=0 ? style.roof : material)
+		building_exterior_context_add_box(exterior_ctx, material, solid.x0, solid.y0, solid.z0, solid.x1, solid.y1, solid.z1, true, !dressed)
+	}
+	// 2. Run ordered ARCHON exterior & circulation dressing pipeline.
+	if visual_detail<3 {
+		dress_exterior(exterior_ctx)
+	}
+	// 3. Emit chamfered visual prisms, interior lights, decor, and socket anchors.
+	for block in graph.visual_prisms {
+		let lower_: [vec3] = []
+		let upper_: [vec3] = []
+		for p in block.polygon {
+			push(lower_, vec3(p.x, block.y0, p.y))
+			push(upper_, vec3(p.x, block.y1, p.y))
+		}
+		let material2: int = (block.part==house_kit.BuildingGraphPart.Floor) ? ground : (block.part==house_kit.BuildingGraphPart.Roof ? (style.roof>=0 ? style.roof : trim_) : hull)
+		house_mesh.prism(mesh, material2, lower_, upper_, true, false)
+	}
+	for light in graph.interior_lights {
+		let first2 = house_mesh.dots(mesh)
+		let glow: int = sm.glow>=0 ? sm.glow : trim_
+		if visual_detail==0 {
+			let form2 = Form { mesh: mesh, x: light.x-0.22, y: light.ceiling-0.16, z: light.z-0.22, w: 0.44, h: 0.16, d: 0.44 }
+			fixture(form2, style, trim_, glow)
+		} else if visual_detail<3 {
+			house_mesh.mesher_box(mesh, glow, light.x-0.22, light.ceiling-0.12, light.z-0.22, light.x+0.22, light.ceiling, light.z+0.22, 0)
+		}
+		_record_room(mesh, result, light.room_id, first2)
+		let pos = house_kit.turned(house_kit.Spot { x: _to_fixed(recipe, light.x), y: _to_fixed(recipe, light.y), z: _to_fixed(recipe, light.z) }, yaw, _to_fixed(recipe, w), _to_fixed(recipe, d))+origin
+		push(result.building.lights, house_kit.StyledBuildingLight { id: light.id, position: vec3(f32(pos.x), f32(pos.y), f32(pos.z)), color: vec3(light.color.x*style.interior_grammar.light_tint.x, light.color.y*style.interior_grammar.light_tint.y, light.color.z*style.interior_grammar.light_tint.z), intensity: light.intensity*style.interior_grammar.light_gain, range_: light.range_ })
+	}
+	if visual_detail==0 {
+		for item in graph.interior_decor {
+			let first3 = house_mesh.dots(mesh)
+			let form3 = Form { mesh: mesh, x: item.x0, y: item.y0, z: item.z0, w: item.x1-item.x0, h: item.y1-item.y0, d: item.z1-item.z0 }
+			decor(form3, style, trim_, style.panels.accent>=0 ? style.panels.accent : trim_)
+			_record_room(mesh, result, item.room_id, first3)
+		}
+	}
+	for socket in graph.sockets {
+		let anchor = house_kit.new_building_feature_anchor()
+		anchor.kind = socket.kind
+		anchor.side = socket.side
+		anchor.index = socket.repeat_index
+		anchor.feature_index = socket.feature_index
+		anchor.socket_id = socket.id
+		anchor.width = socket.width
+		anchor.height = socket.height
+		anchor.depth = socket.depth
+		anchor.open = socket.open
+		anchor.outside = house_kit.Spot { x: _to_fixed(recipe, socket.x), y: _to_fixed(recipe, socket.y), z: _to_fixed(recipe, socket.z) }
+		push(result.anchors, anchor)
+		if socket.floor_==0&&anchor.kind!=house_kit.BuildingFeatureKind.SlidingRoof&&anchor.kind!=house_kit.BuildingFeatureKind.Window&&anchor.kind!=house_kit.BuildingFeatureKind.Stairs&&anchor.kind!=house_kit.BuildingFeatureKind.Elevator&&anchor.kind!=house_kit.BuildingFeatureKind.FireEscape&&anchor.kind!=house_kit.BuildingFeatureKind.Ladder {
+			push(result.building.gates, anchor.outside)
+		}
+	}
+	result.graph = graph
+	// 4. Apply world yaw rotation and origin offset to vertices, boxes, gates, and anchors.
+	house_mesh.into_world(mesh, yaw, w, d, f32(origin.x), f32(origin.y), f32(origin.z), result.building.mesh)
+	for at_box in 0..len(result.building.boxes) {
+		let a = house_kit.turned(result.building.boxes[at_box].min_, yaw, _to_fixed(recipe, w), _to_fixed(recipe, d))+origin
+		let c = house_kit.turned(result.building.boxes[at_box].max_, yaw, _to_fixed(recipe, w), _to_fixed(recipe, d))+origin
+		result.building.boxes[at_box] = house_kit.SpotBox { min_: house_kit.Spot { x: min(a.x, c.x), y: min(a.y, c.y), z: min(a.z, c.z) }, max_: house_kit.Spot { x: max(a.x, c.x), y: max(a.y, c.y), z: max(a.z, c.z) } }
+	}
+	for at_gate in 0..len(result.building.gates) {
+		result.building.gates[at_gate] = house_kit.turned(result.building.gates[at_gate], yaw, _to_fixed(recipe, w), _to_fixed(recipe, d))+origin
+	}
+	for anchor in result.anchors {
+		anchor.outside = house_kit.turned(anchor.outside, yaw, _to_fixed(recipe, w), _to_fixed(recipe, d))+origin
+	}
+	house_mesh.counted(mesh, result.building.mesh)
+	result.building.construction_size = house_kit.StructureSize { width: w, height: h, depth: d }
+	return result
+}
+
+fn generate_functional_building_visual_lods(style: house_kit.BuildingStyle, recipe: house_kit.FunctionalBuildingRecipe, base: house_kit.StyledStructure, anchors: int, origin: house_kit.Spot, yaw: int, include_initial_lift_platform, include_dynamic_panels: bool, mesh: house_mesh.Mesher) {
+	if base.mesh.dots==0 {
+		return
+	}
+	base.visual_lods = []
+	var previous = house_mesh.triangles(base.mesh)
+	var vertices = base.mesh.dots
+	var triangles_ = previous
+	let k_thresholds = vec3(220.0, 100.0, 45.0)
+	for level in 1..3+1 {
+		let candidate = generate_functional_building(style, recipe, origin, yaw, include_initial_lift_platform, include_dynamic_panels, level, mesh)
+		if !(len(candidate.error)==0)||candidate.building.mesh.dots==0||!(house_kit.same_list(candidate.building.boxes, base.boxes, (x, y) => house_kit.same_spot_box(x, y)))||!(house_kit.same_list(candidate.building.mesh.materials, base.mesh.materials, (x, y) => house_kit.same_style_material(x, y)))||len(candidate.anchors)!=anchors {
+			continue
+		}
+		let made = candidate.building.mesh
+		if house_mesh.triangles(made)>=previous||vertices+made.dots>400000||triangles_+house_mesh.triangles(made)>450000 {
+			continue
+		}
+		previous = house_mesh.triangles(made)
+		vertices += made.dots
+		triangles_ += previous
+		push(base.visual_lods, house_kit.StyledBuildingLod { detail_level: level, max_pixels: k_thresholds[level-1], mesh: made })
+		house_mesh.give(mesh)
+	}
+}
+
+fn rejected_building(result: house_kit.FunctionalBuildingResult, why: str) -> house_kit.FunctionalBuildingResult {
+	result.error = why
+	result.building.fit_error = why
+	return house_kit.copy_functional_building_result(result)
+}
+
+fn _resolve_feature_material(solid: house_kit.BuildingGraphSolid, recipe: house_kit.FunctionalBuildingRecipe, sm: house_kit.StructureMaterials, hull: int, style: house_kit.BuildingStyle, dark, trim_, fallback: int) -> int {
+	if solid.feature_index>=0&&solid.feature_index<len(recipe.features) {
+		let feat = recipe.features[solid.feature_index]
+		if feat.kind==house_kit.BuildingFeatureKind.Stairs {
+			if feat.stair_material==house_kit.BuildingStairMaterial.Concrete {
+				return sm.pad>=0 ? sm.pad : hull
+			} else if feat.stair_material==house_kit.BuildingStairMaterial.Steel {
+				return style.engineering.secondary_material>=0 ? style.engineering.secondary_material : dark
+			} else if feat.stair_material==house_kit.BuildingStairMaterial.Timber {
+				return style.facade.timber_material>=0 ? style.facade.timber_material : trim_
+			} else if feat.stair_material==house_kit.BuildingStairMaterial.Stone {
+				return style.facade.ground_material>=0 ? style.facade.ground_material : hull
+			}
+		}
+		if feat.kind==house_kit.BuildingFeatureKind.FireEscape||feat.kind==house_kit.BuildingFeatureKind.Ladder {
+			return style.engineering.secondary_material>=0 ? style.engineering.secondary_material : dark
+		}
+		if feat.kind==house_kit.BuildingFeatureKind.Elevator&&solid.part==house_kit.BuildingGraphPart.ShaftWall {
+			if feat.shaft_kind==house_kit.BuildingElevatorShaftKind.Glass&&style.window.glass>=0 {
+				return style.window.glass
+			}
+			if feat.shaft_kind==house_kit.BuildingElevatorShaftKind.SteelFrame {
+				return dark
+			}
+			return hull
+		}
+	}
+	return fallback
+}
+
+fn resolve_material(style: house_kit.BuildingStyle, recipe: house_kit.FunctionalBuildingRecipe, solid: house_kit.BuildingGraphSolid, hull, trim_, dark, ground: int) -> int {
+	let sm = style.structure
+	// An operable window sash is a moving leaf but stays glazing.
+	if solid.part==house_kit.BuildingGraphPart.DoorLeaf&&solid.feature_index>=0&&solid.feature_index<len(recipe.features)&&recipe.features[solid.feature_index].kind==house_kit.BuildingFeatureKind.Window {
+		return style.window.glass>=0 ? style.window.glass : trim_
+	}
+	if solid.part==house_kit.BuildingGraphPart.Floor {
+		return ground
+	} else if solid.part==house_kit.BuildingGraphPart.Wall {
+		return hull
+	} else if solid.part==house_kit.BuildingGraphPart.Trim {
+		return trim_
+	} else if solid.part==house_kit.BuildingGraphPart.DoorLeaf {
+		return dark
+	} else if solid.part==house_kit.BuildingGraphPart.Roof {
+		return trim_
+	} else if solid.part==house_kit.BuildingGraphPart.RoofPanel {
+		return dark
+	} else if solid.part==house_kit.BuildingGraphPart.WindowPane {
+		return style.window.glass>=0 ? style.window.glass : trim_
+	} else if solid.part==house_kit.BuildingGraphPart.Partition {
+		return style.interior>=0 ? style.interior : hull
+	} else if solid.part==house_kit.BuildingGraphPart.StairTread {
+		return _resolve_feature_material(solid, recipe, sm, hull, style, dark, trim_, sm.plate>=0 ? sm.plate : hull)
+	} else if solid.part==house_kit.BuildingGraphPart.StairLanding {
+		return _resolve_feature_material(solid, recipe, sm, hull, style, dark, trim_, sm.pad>=0 ? sm.pad : trim_)
+	} else if solid.part==house_kit.BuildingGraphPart.StairStringer {
+		return _resolve_feature_material(solid, recipe, sm, hull, style, dark, trim_, dark)
+	} else if solid.part==house_kit.BuildingGraphPart.StairRailing {
+		return _resolve_feature_material(solid, recipe, sm, hull, style, dark, trim_, dark)
+	} else if solid.part==house_kit.BuildingGraphPart.LadderRail {
+		return _resolve_feature_material(solid, recipe, sm, hull, style, dark, trim_, dark)
+	} else if solid.part==house_kit.BuildingGraphPart.LadderRung {
+		return _resolve_feature_material(solid, recipe, sm, hull, style, dark, trim_, trim_)
+	} else if solid.part==house_kit.BuildingGraphPart.ShaftWall {
+		return _resolve_feature_material(solid, recipe, sm, hull, style, dark, trim_, hull)
+	} else if solid.part==house_kit.BuildingGraphPart.ElevatorPlatform {
+		return sm.plate>=0 ? sm.plate : trim_
+	} else if solid.part==house_kit.BuildingGraphPart.ElevatorGuide {
+		return sm.dark>=0 ? sm.dark : hull
+	}
+	return hull
+}
+
+fn _shell(f: Form, g: house_kit.BuildingInteriorGrammar, m: int, a, b, c, a1, b1, c1: f32) {
+	surface(f, g.form, m, a, b, c, a1, b1, c1)
+}
+
+fn furniture(f: Form, style: house_kit.BuildingStyle, kind: house_kit.BuildingFurnitureKind, from_finish, from_detail, dark: int) {
+	var finish = from_finish
+	var detail = from_detail
+	let g = style.interior_grammar
+	if g.finish>=0 {
+		finish = g.finish
+	}
+	if g.frame>=0 {
+		detail = g.frame
+	}
+	let accent: int = g.accent>=0 ? g.accent : detail
+	if kind==house_kit.BuildingFurnitureKind.Desk||kind==house_kit.BuildingFurnitureKind.Table||kind==house_kit.BuildingFurnitureKind.Bench {
+		let top: f32 = kind==house_kit.BuildingFurnitureKind.Bench ? f32(0.77) : 0.82
+		supports(f, g.support, detail, top)
+		_shell(f, g, finish, 0.0, top, 0.0, 1.0, 1.0, 1.0)
+		if g.form==house_kit.InteriorForm.Layered {
+			form_box(f, accent, 0.04, top-0.05, 0.04, 0.96, top, 0.96)
+		}
+	} else if kind==house_kit.BuildingFurnitureKind.Bed {
+		supports(f, g.support, detail, 0.34)
+		_shell(f, g, detail, 0.0, 0.34, 0.0, 1.0, 0.51, 1.0)
+		_shell(f, g, finish, 0.04, 0.51, 0.04, 0.96, 0.74, 0.96)
+		_shell(f, g, accent, 0.07, 0.74, 0.07, 0.93, 0.86, 0.29)
+		_shell(f, g, detail, 0.0, 0.34, 0.0, 1.0, 1.0, 0.1)
+	} else if kind==house_kit.BuildingFurnitureKind.Sofa {
+		supports(f, g.support, detail, 0.15)
+		_shell(f, g, finish, 0.0, 0.15, 0.0, 1.0, 0.49, 1.0)
+		_shell(f, g, detail, 0.0, 0.49, 0.0, 1.0, 1.0, 0.21)
+		_shell(f, g, accent, 0.0, 0.49, 0.21, 0.14, 0.8, 1.0)
+		_shell(f, g, accent, 0.86, 0.49, 0.21, 1.0, 0.8, 1.0)
+	} else if kind==house_kit.BuildingFurnitureKind.Shelf {
+		supports(f, g.support, detail, 0.12)
+		_shell(f, g, detail, 0.0, 0.12, 0.0, 0.12, 1.0, 1.0)
+		_shell(f, g, detail, 0.88, 0.12, 0.0, 1.0, 1.0, 1.0)
+		for b in [f32(0.12), 0.39, 0.66, 0.94] {
+			_shell(f, g, finish, 0.0, b, 0.0, 1.0, b+0.06, 1.0)
+		}
+	} else {
+		supports(f, g.support, detail, 0.12)
+		_shell(f, g, finish, 0.0, 0.12, 0.0, 1.0, 0.91, 1.0)
+		_shell(f, g, detail, 0.0, 0.91, 0.0, 1.0, 1.0, 1.0)
+		// The front panel is inset into the silhouette, never a detached prop.
+		if kind==house_kit.BuildingFurnitureKind.Machine {
+			form_box(f, dark, 0.22, 0.34, 0.015, 0.78, 0.63, 0.11)
+			form_box(f, accent, 0.3, 0.43, 0.005, 0.7, 0.53, 0.025)
+		} else {
+			form_box(f, accent, 0.28, 0.43, 0.015, 0.72, 0.49, 0.1)
+		}
+	}
+	// Style-specific framing stays within the conservative object AABB.
+	if g.form==house_kit.InteriorForm.Ribbed {
+		for z in [f32(0.22), 0.48, 0.74] {
+			form_box(f, accent, 0.02, 0.18, z, 0.07, 0.79, z+0.06)
+		}
+	}
+	if g.form==house_kit.InteriorForm.Layered {
+		form_box(f, accent, 0.1, 0.12, 0.03, 0.9, 0.19, 0.09)
+	}
+}
+
+fn _to_fixed_add_box(self: house_kit.BuildingExteriorContext, value_: f32) -> f64 {
+	return house_kit.thousandths(self.recipe.exact, long(math.round(f64(value_)*1000.0)))
+}
+
+fn building_exterior_context_add_box(self: house_kit.BuildingExteriorContext, material: int, x0, y0, z0, x1, y1, z1: f32, collider, visible: bool) {
+	if visible {
+		house_mesh.mesher_box(self.mesh, material, x0, y0, z0, x1, y1, z1, 0)
+	}
+	if collider&&x1>x0&&y1>y0&&z1>z0 {
+		push(self.collision_boxes, house_kit.SpotBox { min_: house_kit.Spot { x: _to_fixed_add_box(self, x0), y: _to_fixed_add_box(self, y0), z: _to_fixed_add_box(self, z0) }, max_: house_kit.Spot { x: _to_fixed_add_box(self, x1), y: _to_fixed_add_box(self, y1), z: _to_fixed_add_box(self, z1) } })
+	}
+}
+
+// Openwork tubular handrails + mid-rail + vertical balusters inside the exact collider box.
+fn emit_openwork_stair_railing(mesh: house_mesh.Mesher, material: int, solid: house_kit.BuildingGraphSolid) -> bool {
+	let dx = solid.x1-solid.x0
+	let dy = solid.y1-solid.y0
+	let dz = solid.z1-solid.z0
+	if dy<0.55||!((dx>0.35&&dz<=0.14)||(dz>0.35&&dx<=0.14)) {
+		return false
+	}
+	let along_x = (dx>=dz)
+	let length: f32 = along_x ? dx : dz
+	let k_rail_thickness: f32 = 0.045
+	house_mesh.mesher_box(mesh, material, solid.x0, solid.y1-k_rail_thickness, solid.z0, solid.x1, solid.y1, solid.z1, 0)
+	let mid_y = (solid.y0+solid.y1)*0.5
+	house_mesh.mesher_box(mesh, material, solid.x0, mid_y-k_rail_thickness*0.4, solid.z0, solid.x1, mid_y+k_rail_thickness*0.4, solid.z1, 0)
+	house_mesh.mesher_box(mesh, material, solid.x0, solid.y0, solid.z0, solid.x1, solid.y0+0.07, solid.z1, 0)
+	let num_posts = min(max(int(math.round(length/0.26)), 2), 40)
+	for i in 0..num_posts+1 {
+		let t = f32(i)/f32(num_posts)
+		if along_x {
+			let px = solid.x0+t*(dx-k_rail_thickness)
+			house_mesh.mesher_box(mesh, material, px, solid.y0, solid.z0, px+k_rail_thickness, solid.y1, solid.z1, 0)
+		} else {
+			let pz = solid.z0+t*(dz-k_rail_thickness)
+			house_mesh.mesher_box(mesh, material, solid.x0, solid.y0, pz, solid.x1, solid.y1, pz+k_rail_thickness, 0)
+		}
+	}
+	return true
+}
+
+// Proud window/door casing trim (+2.8cm, no Z-fighting) and roof parapet with coping cap.
+fn emit_structural_trim_and_parapet(mesh: house_mesh.Mesher, style: house_kit.BuildingStyle, recipe: house_kit.FunctionalBuildingRecipe, solid: house_kit.BuildingGraphSolid, hull, trim_, dark, visual_detail: int) -> bool {
+	if !recipe.pgs_exterior||solid.part!=house_kit.BuildingGraphPart.Trim||visual_detail>=2 {
+		return false
+	}
+	if solid.feature_index<0||solid.feature_index>=len(recipe.features) {
+		let parapet_mat: int = style.roof_style.parapet_material>=0 ? style.roof_style.parapet_material : hull
+		let coping_mat: int = style.roof_style.coping_material>=0 ? style.roof_style.coping_material : trim_
+		let k_cap_h: f32 = 0.08
+		let k_overhang: f32 = 0.045
+		let body_top = max(solid.y0+0.05, solid.y1-k_cap_h)
+		house_mesh.mesher_box(mesh, parapet_mat, solid.x0, solid.y0, solid.z0, solid.x1, body_top, solid.z1, 0)
+		house_mesh.mesher_box(mesh, coping_mat, solid.x0-k_overhang, body_top, solid.z0-k_overhang, solid.x1+k_overhang, solid.y1+0.02, solid.z1+k_overhang, 0)
+		return true
+	}
+	let casing_mat: int = style.window.frame>=0 ? style.window.frame : dark
+	let k_eps: f32 = 0.005
+	let k_protrusion: f32 = 0.028
+	var x0 = solid.x0
+	var x1 = solid.x1
+	var z0 = solid.z0
+	var z1 = solid.z1
+	if z0<k_eps&&z1<0.4 {
+		z0 -= k_protrusion
+		z1 += 0.012
+	} else if z1>recipe.depth-k_eps&&z0>recipe.depth-0.4 {
+		z1 += k_protrusion
+		z0 -= 0.012
+	} else if x0<k_eps&&x1<0.4 {
+		x0 -= k_protrusion
+		x1 += 0.012
+	} else if x1>recipe.width-k_eps&&x0>recipe.width-0.4 {
+		x1 += k_protrusion
+		x0 -= 0.012
+	}
+	house_mesh.mesher_box(mesh, casing_mat, x0, solid.y0, z0, x1, solid.y1, z1, 0)
+	return true
+}
+
+fn _emit_piece(a, b: f32, solid: house_kit.BuildingGraphSolid, recess: f32, side: int, mesh: house_mesh.Mesher, mat: int, from_l, from_r, from_bottom, from_top, depth: f32) {
+	var l = from_l
+	var r = from_r
+	var bottom = from_bottom
+	var top = from_top
+	l = min(max(l, a), b)
+	r = min(max(r, a), b)
+	bottom = min(max(bottom, solid.y0), solid.y1)
+	top = min(max(top, solid.y0), solid.y1)
+	if r-l<0.002||top-bottom<0.002 {
+		return
+	}
+	let near_d = min(max(depth, 0.0), recess-0.005)
+	let far_d = recess+0.012
+	if side==0 {
+		house_mesh.mesher_box(mesh, mat, l, bottom, solid.z0+near_d, r, top, solid.z0+far_d, 0)
+	} else if side==1 {
+		house_mesh.mesher_box(mesh, mat, l, bottom, solid.z1-far_d, r, top, solid.z1-near_d, 0)
+	} else if side==2 {
+		house_mesh.mesher_box(mesh, mat, solid.x0+near_d, bottom, l, solid.x0+far_d, top, r, 0)
+	} else {
+		house_mesh.mesher_box(mesh, mat, solid.x1-far_d, bottom, l, solid.x1-near_d, top, r, 0)
+	}
+}
+
+// Style-specific relief contained inside the graph-owned wall box (max 9 cm recess).
+fn dress_wall_relief(mesh: house_mesh.Mesher, style: house_kit.BuildingStyle, solid: house_kit.BuildingGraphSolid, building_w, building_d: f32, seed: long, hull, trim_: int) -> bool {
+	let residence = house_mesh.structure_at(style, "residence")
+	if residence<0||style.structures[residence].body==house_kit.StructureBody.Armour||solid.part!=house_kit.BuildingGraphPart.Wall {
+		return false
+	}
+	let profile = style.structures[residence].body
+	let k_eps: f32 = 0.001
+	var side = -1
+	if solid.z0<k_eps&&solid.z1<0.37 {
+		side = 0
+	} else if solid.z1>building_d-k_eps&&solid.z0>building_d-0.37 {
+		side = 1
+	} else if solid.x0<k_eps&&solid.x1<0.37 {
+		side = 2
+	} else if solid.x1>building_w-k_eps&&solid.x0>building_w-0.37 {
+		side = 3
+	}
+	if side<0 {
+		return false
+	}
+	let a: f32 = side<2 ? solid.x0 : solid.z0
+	let b: f32 = side<2 ? solid.x1 : solid.z1
+	let span_ = b-a
+	let height = solid.y1-solid.y0
+	let thickness: f32 = side<2 ? solid.z1-solid.z0 : solid.x1-solid.x0
+	if span_<0.45||height<0.35||thickness<0.19 {
+		return false
+	}
+	let recess = min(thickness*0.25, 0.09)
+	let accent: int = style.panels.accent>=0 ? style.panels.accent : trim_
+	let face: int = (hull!=style.structure.hull) ? hull : (style.panels.material>=0 ? style.panels.material : hull)
+	let frame: int = style.window.frame>=0 ? style.window.frame : trim_
+	let core = house_kit.copy_building_graph_solid(solid)
+	if side==0 {
+		core.z0 += recess
+	} else if side==1 {
+		core.z1 -= recess
+	} else if side==2 {
+		core.x0 += recess
+	} else {
+		core.x1 -= recess
+	}
+	house_mesh.mesher_box(mesh, hull, core.x0, core.y0, core.z0, core.x1, core.y1, core.z1, 0)
+	let edge = min(span_*0.18, 0.12)
+	_emit_piece(a, b, solid, recess, side, mesh, frame, a, a+edge, solid.y0, solid.y1, 0.0)
+	_emit_piece(a, b, solid, recess, side, mesh, frame, b-edge, b, solid.y0, solid.y1, 0.0)
+	_emit_piece(a, b, solid, recess, side, mesh, frame, a, b, solid.y0, solid.y0+edge, 0.0)
+	_emit_piece(a, b, solid, recess, side, mesh, frame, a, b, solid.y1-edge, solid.y1, 0.0)
+	let col_step: f32 = (profile==house_kit.StructureBody.Stacked||profile==house_kit.StructureBody.Facet) ? f32(1.35) : 2.5
+	let cols = min(max((int(span_/col_step)), 1), 24)
+	let rows = min(max((int(height/2.8)), 1), 12)
+	let detail = house_kit.stream(seed^int(long(math.round(a*1000.0)))^(side+1)*0x9e3779b9, 0x666163616465)
+	for row in 0..rows {
+		for col in 0..cols {
+			let x0 = a+span_*f32(col)/f32(cols)
+			let x1 = a+span_*f32((col+1))/f32(cols)
+			let y0 = solid.y0+height*f32(row)/f32(rows)
+			let y1 = solid.y0+height*f32((row+1))/f32(rows)
+			let w = x1-x0
+			let ht = y1-y0
+			let m = min(min(w*0.13, ht*0.13), 0.1)
+			if w<0.22||ht<0.22 {
+				continue
+			}
+			_emit_piece(a, b, solid, recess, side, mesh, face, x0+m, x1-m, y0+m, y1-m, recess*0.55)
+			_emit_piece(a, b, solid, recess, side, mesh, frame, x0, x0+m, y0, y1, 0.0)
+			if profile==house_kit.StructureBody.Gable||profile==house_kit.StructureBody.Pagoda {
+				_emit_piece(a, b, solid, recess, side, mesh, frame, x0, x1, y1-m, y1, 0.0)
+				if profile==house_kit.StructureBody.Pagoda {
+					_emit_piece(a, b, solid, recess, side, mesh, accent, x0+m, x1-m, y0+ht*0.7, y0+ht*0.8, 0.0)
+				}
+			} else if profile==house_kit.StructureBody.Spire||profile==house_kit.StructureBody.Pyramid||profile==house_kit.StructureBody.Ziggurat {
+				for q in 1..3+1 {
+					_emit_piece(a, b, solid, recess, side, mesh, trim_, x0, x1, y0+ht*f32(q)/4.0, y0+ht*f32(q)/4.0+m*0.6, 0.0)
+				}
+				if profile==house_kit.StructureBody.Spire {
+					for q in 0..4 {
+						let half = w*(0.4-0.075*f32(q))
+						let mid = (x0+x1)*0.5
+						_emit_piece(a, b, solid, recess, side, mesh, accent, mid-half, mid+half, y0+ht*(0.32+0.0325*f32(q)), y0+ht*(0.3525+0.0325*f32(q)), 0.0)
+					}
+				}
+			} else if profile==house_kit.StructureBody.Barrel||profile==house_kit.StructureBody.Dome||profile==house_kit.StructureBody.Bulb {
+				_emit_piece(a, b, solid, recess, side, mesh, trim_, x0, x1, y0+ht*0.46, y0+ht*0.46+m, 0.0)
+				if profile!=house_kit.StructureBody.Barrel {
+					let rad = min(w, ht)*0.28
+					for q in 0..8 {
+						let angle = 6.2831855*f32(q)/8.0
+						let px = (x0+x1)*0.5+rad*math.cosf(angle)
+						let py = (y0+y1)*0.5+rad*math.sinf(angle)
+						_emit_piece(a, b, solid, recess, side, mesh, accent, px-m*0.5, px+m*0.5, py-m*0.5, py+m*0.5, 0.0)
+					}
+				}
+			} else if profile==house_kit.StructureBody.Stacked||profile==house_kit.StructureBody.Facet||profile==house_kit.StructureBody.Flat {
+				_emit_piece(a, b, solid, recess, side, mesh, trim_, x0, x1, y1-m, y1, 0.0)
+				if profile==house_kit.StructureBody.Stacked&&house_kit.below(detail, 3)==0 {
+					_emit_piece(a, b, solid, recess, side, mesh, accent, x0+m, x1-m, y0+ht*0.2, y0+ht*0.35, 0.0)
+				}
+				if profile==house_kit.StructureBody.Facet {
+					_emit_piece(a, b, solid, recess, side, mesh, accent, x0+w*0.3, x0+w*0.42, y0+m, y1-m, 0.0)
+				}
+			} else if profile==house_kit.StructureBody.Greenhouse||profile==house_kit.StructureBody.Terrace {
+				_emit_piece(a, b, solid, recess, side, mesh, trim_, x0, x1, y0+ht*0.22, y0+ht*0.22+m, 0.0)
+				_emit_piece(a, b, solid, recess, side, mesh, accent, x0+w*0.22, x1-w*0.22, y0+ht*0.23, y0+ht*0.38, 0.0)
+			} else if profile==house_kit.StructureBody.Shed {
+				if house_kit.below(detail, 2)==0 {
+					_emit_piece(a, b, solid, recess, side, mesh, accent, x0+m, x1-m, y0+ht*0.45, y0+ht*0.45+m, 0.0)
+				}
+			} else {
+			}
+		}
+	}
+	return true
+}
+
+fn _top_corner(profile: house_kit.FunctionalRoofProfile, recipe: house_kit.FunctionalBuildingRecipe, solid: house_kit.BuildingGraphSolid, x, z: f32) -> vec3 {
+	let f = house_rooms.functional_roof_fraction(profile, x*2.0/recipe.width-1.0, z*2.0/recipe.depth-1.0)
+	return vec3(x, min(max(solid.y0+f*recipe.roof_rise, solid.y0), solid.y1), z)
+}
+
+fn dress_roof_cell(mesh: house_mesh.Mesher, recipe: house_kit.FunctionalBuildingRecipe, solid: house_kit.BuildingGraphSolid, material: int) -> bool {
+	let profile = recipe.roof_profile
+	if solid.part!=house_kit.BuildingGraphPart.Roof||profile==house_kit.FunctionalRoofProfile.Flat||profile==house_kit.FunctionalRoofProfile.Terrace||profile==house_kit.FunctionalRoofProfile.Pagoda||solid.y0<house_rooms.functional_core_height(recipe)-0.0001 {
+		return false
+	}
+	let base = [vec3(solid.x0, solid.y0, solid.z0), vec3(solid.x1, solid.y0, solid.z0), vec3(solid.x1, solid.y0, solid.z1), vec3(solid.x0, solid.y0, solid.z1)]
+	let top = [_top_corner(profile, recipe, solid, solid.x0, solid.z0), _top_corner(profile, recipe, solid, solid.x1, solid.z0), _top_corner(profile, recipe, solid, solid.x1, solid.z1), _top_corner(profile, recipe, solid, solid.x0, solid.z1)]
+	if solid.roof_top.x>=0.0 {
+		var i = 0
+		while i<len(top) {
+			top[i].y = min(max(solid.roof_top[i], solid.y0), solid.y1)
+			i++
+		}
+	}
+	house_mesh.poly(mesh, material, [top[0], top[1], top[2]], vec3(0.0, 1.0, 0.0))
+	house_mesh.poly(mesh, material, [top[0], top[2], top[3]], vec3(0.0, 1.0, 0.0))
+	let outward = [vec3(0.0, 0.0, f32(-1)), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(f32(-1), 0.0, 0.0)]
+	for i in 0..4 {
+		let j = (i+1)%4
+		house_mesh.poly(mesh, material, [base[i], base[j], top[j], top[i]], outward[i])
+	}
+	return true
+}
+
+// Exterior and circulation dressing, one after the other.
+fn dress_exterior(ctx: house_kit.BuildingExteriorContext) {
+	interior_stairs_pass_execute(ctx)
+	facade_signage_pass_execute(ctx)
+	exterior_access_pass_execute(ctx)
+	subgrade_footing_pass_execute(ctx)
+	structural_shell_pass_execute(ctx)
+}
+
+fn fixture(f: Form, style: house_kit.BuildingStyle, from_frame, from_glow: int) {
+	var frame = from_frame
+	var glow = from_glow
+	let g = style.interior_grammar
+	if g.frame>=0 {
+		frame = g.frame
+	}
+	if g.emitter>=0 {
+		glow = g.emitter
+	}
+	form_box(f, frame, 0.28, 0.75, 0.28, 0.72, 1.0, 0.72)
+	if g.fixture==house_kit.InteriorFixture.Lantern {
+		chamfer(f, frame, 0.12, 0.03, 0.12, 0.88, 0.24, 0.88, 0.16, 1.0)
+		chamfer(f, glow, 0.21, 0.24, 0.21, 0.79, 0.72, 0.79, 0.12, 1.0)
+		for x in [f32(0.14), 0.78] {
+			for z in [f32(0.14), 0.78] {
+				form_box(f, frame, x, 0.18, z, x+0.08, 0.78, z+0.08)
+			}
+		}
+	} else if g.fixture==house_kit.InteriorFixture.Ring {
+		ring(f, frame, 0.04, 0.38, 0.04, 0.96, 0.74, 0.96, 12, 1.0, 1.0, 0.0)
+		ring(f, glow, 0.12, 0.12, 0.12, 0.88, 0.38, 0.88, 12, 0.8, 1.0, 0.0)
+	} else if g.fixture==house_kit.InteriorFixture.Strip {
+		form_box(f, frame, 0.02, 0.42, 0.26, 0.98, 0.76, 0.74)
+		form_box(f, glow, 0.06, 0.16, 0.38, 0.94, 0.42, 0.62)
+	} else if g.fixture==house_kit.InteriorFixture.Cage {
+		ring(f, glow, 0.23, 0.14, 0.23, 0.77, 0.75, 0.77, 8, 1.0, 1.0, 0.0)
+		for x in [f32(0.14), 0.8] {
+			for z in [f32(0.14), 0.8] {
+				form_box(f, frame, x, 0.08, z, x+0.06, 0.82, z+0.06)
+			}
+		}
+		chamfer(f, frame, 0.1, 0.0, 0.1, 0.9, 0.12, 0.9, 0.2, 1.0)
+	} else if g.fixture==house_kit.InteriorFixture.Orb {
+		ring(f, glow, 0.08, 0.0, 0.08, 0.92, 0.38, 0.92, 12, 0.25, 1.0, 0.0)
+		ring(f, glow, 0.08, 0.38, 0.08, 0.92, 0.8, 0.92, 12, 1.0, 0.38, 0.0)
+	} else if g.fixture==house_kit.InteriorFixture.Layered {
+		for i in 0..3 {
+			let t = 0.06+f32(i)*0.12
+			chamfer(f, i==1 ? glow : frame, t, 0.12+f32(i)*0.2, t, 1.0-t, 0.32+f32(i)*0.2, 1.0-t, 0.1, 1.0)
+		}
+	} else {
+		form_box(f, frame, 0.0, 0.48, 0.0, 1.0, 1.0, 1.0)
+		form_box(f, glow, 0.12, 0.06, 0.12, 0.88, 0.48, 0.88)
+	}
+}
+
+fn decor(f: Form, style: house_kit.BuildingStyle, from_frame, from_accent: int) {
+	var frame = from_frame
+	var accent = from_accent
+	let g = style.interior_grammar
+	if g.frame>=0 {
+		frame = g.frame
+	}
+	if g.accent>=0 {
+		accent = g.accent
+	}
+	chamfer(f, frame, 0.04, 0.0, 0.04, 0.96, 0.13, 0.96, 0.13, 1.0)
+	if g.decor==house_kit.InteriorDecor.Vessel {
+		ring(f, accent, 0.08, 0.13, 0.08, 0.92, 0.44, 0.92, 10, 0.6, 1.0, 0.0)
+		ring(f, accent, 0.08, 0.44, 0.08, 0.92, 0.9, 0.92, 10, 1.0, 0.56, 0.0)
+	} else if g.decor==house_kit.InteriorDecor.Crystal {
+		ring(f, accent, 0.12, 0.13, 0.12, 0.88, 0.72, 0.88, 5, 0.7, 1.0, 0.0)
+		ring(f, accent, 0.12, 0.72, 0.12, 0.88, 1.0, 0.88, 5, 1.0, 0.04, 0.0)
+	} else if g.decor==house_kit.InteriorDecor.Gauge {
+		form_box(f, frame, 0.4, 0.13, 0.4, 0.6, 0.65, 0.6)
+		chamfer(f, accent, 0.08, 0.5, 0.18, 0.92, 1.0, 0.82, 0.25, 1.0)
+	} else if g.decor==house_kit.InteriorDecor.Terminal {
+		chamfer(f, frame, 0.12, 0.13, 0.1, 0.88, 0.82, 0.9, 0.16, 0.8)
+		form_box(f, accent, 0.26, 0.35, 0.04, 0.74, 0.67, 0.12)
+	} else if g.decor==house_kit.InteriorDecor.Plant {
+		ring(f, frame, 0.16, 0.13, 0.16, 0.84, 0.48, 0.84, 8, 0.8, 1.0, 0.0)
+		ring(f, accent, 0.06, 0.48, 0.06, 0.94, 0.94, 0.94, 7, 0.3, 1.0, 0.0)
+	} else if g.decor==house_kit.InteriorDecor.Relic {
+		chamfer(f, accent, 0.18, 0.13, 0.18, 0.82, 0.48, 0.82, 0.12, 0.7)
+		ring(f, accent, 0.22, 0.48, 0.22, 0.78, 0.96, 0.78, 4, 1.0, 0.3, 0.785)
+	} else if g.decor==house_kit.InteriorDecor.Stack {
+		for i in 0..3 {
+			let t = 0.04+f32(i)*0.08
+			form_box(f, (i%2)!=0 ? frame : accent, t, 0.13+f32(i)*0.23, t, 1.0-t, 0.36+f32(i)*0.23, 1.0-t)
+		}
+	} else {
+		form_box(f, frame, 0.35, 0.13, 0.35, 0.65, 0.71, 0.65)
+		form_box(f, accent, 0.05, 0.71, 0.05, 0.95, 1.0, 0.95)
+	}
+}
+
+fn surface(f: Form, form: house_kit.InteriorForm, mat: int, a, b, c, a1, b1, c1: f32) {
+	if form==house_kit.InteriorForm.Organic {
+		ring(f, mat, a, b, c, a1, b1, c1, 12, 0.82, 1.0, 0.0)
+	} else if form==house_kit.InteriorForm.Faceted {
+		chamfer(f, mat, a, b, c, a1, b1, c1, 0.24, 0.9)
+	} else if form==house_kit.InteriorForm.Pressure {
+		chamfer(f, mat, a, b, c, a1, b1, c1, 0.32, 1.0)
+	} else if form==house_kit.InteriorForm.Layered {
+		chamfer(f, mat, a, b, c, a1, b1, c1, 0.1, 1.0)
+	} else if form==house_kit.InteriorForm.Monumental {
+		chamfer(f, mat, a, b, c, a1, b1, c1, 0.08, 0.94)
+	} else {
+		form_box(f, mat, a, b, c, a1, b1, c1)
+	}
+}
+
+fn supports(f: Form, support: house_kit.InteriorSupport, mat: int, top: f32) {
+	if support==house_kit.InteriorSupport.Trestle {
+		for z in [f32(0.14), 0.76] {
+			form_box(f, mat, 0.1, 0.0, z, 0.9, 0.13, z+0.1)
+			form_beam(f, mat, 0.17, 0.08, z, 0.42, top, z+0.1, 0.12)
+			form_beam(f, mat, 0.83, 0.08, z, 0.58, top, z+0.1, 0.12)
+		}
+		form_box(f, mat, 0.43, 0.22, 0.18, 0.57, 0.34, 0.82)
+	} else if support==house_kit.InteriorSupport.Buttress {
+		chamfer(f, mat, 0.1, 0.0, 0.1, 0.32, top, 0.9, 0.1, 0.58)
+		chamfer(f, mat, 0.68, 0.0, 0.1, 0.9, top, 0.9, 0.1, 0.58)
+	} else if support==house_kit.InteriorSupport.Pipe {
+		for x in [f32(0.04), 0.78] {
+			for z in [f32(0.05), 0.76] {
+				ring(f, mat, x, 0.0, z, x+0.18, top, z+0.18, 8, 1.0, 1.0, 0.0)
+			}
+		}
+		form_box(f, mat, 0.1, 0.1, 0.12, 0.9, 0.2, 0.2)
+	} else if support==house_kit.InteriorSupport.Rail {
+		for x in [f32(0.07), 0.75] {
+			form_box(f, mat, x, 0.0, 0.06, x+0.18, 0.13, 0.94)
+			form_beam(f, mat, x+0.09, 0.13, 0.38, x+0.2, top, 0.62, 0.13)
+		}
+	} else if support==house_kit.InteriorSupport.Pedestal {
+		chamfer(f, mat, 0.24, 0.0, 0.18, 0.76, 0.14, 0.82, 0.25, 1.0)
+		chamfer(f, mat, 0.32, 0.14, 0.32, 0.68, top, 0.68, 0.25, 0.88)
+	} else if support==house_kit.InteriorSupport.Organic {
+		ring(f, mat, 0.12, 0.0, 0.12, 0.88, top, 0.88, 10, 0.56, 0.96, 0.0)
+	} else if support==house_kit.InteriorSupport.Salvage {
+		for z in [f32(0.1), 0.79] {
+			form_beam(f, mat, 0.12, 0.0, z, 0.8, top, z+0.1, 0.1)
+			form_beam(f, mat, 0.87, 0.0, z, 0.2, top, z+0.1, 0.1)
+		}
+	} else if support==house_kit.InteriorSupport.Column {
+		for x in [f32(0.08), 0.7] {
+			for z in [f32(0.06), 0.74] {
+				ring(f, mat, x, 0.0, z, x+0.22, 0.12, z+0.2, 8, 1.0, 1.0, 0.0)
+				ring(f, mat, x+0.025, 0.12, z+0.025, x+0.195, top, z+0.175, 8, 0.95, 0.78, 0.0)
+			}
+		}
+	} else if support==house_kit.InteriorSupport.Plinth {
+		form_box(f, mat, 0.06, 0.0, 0.05, 0.94, 0.18, 0.95)
+		form_box(f, mat, 0.13, 0.18, 0.12, 0.87, top, 0.88)
+	} else if support==house_kit.InteriorSupport.Sled {
+		for z in [f32(0.1), 0.78] {
+			chamfer(f, mat, 0.06, 0.0, z, 0.94, 0.1, z+0.12, 0.22, 1.0)
+			form_beam(f, mat, 0.2, 0.1, z, 0.38, top, z+0.12, 0.12)
+			form_beam(f, mat, 0.8, 0.1, z, 0.62, top, z+0.12, 0.12)
+		}
+	} else {
+		for a in [f32(0.04), 0.84] {
+			for c in [f32(0.06), 0.8] {
+				form_box(f, mat, a, 0.0, c, a+0.12, top, c+0.14)
+			}
+		}
+	}
+}
+
+fn form_box(self: Form, mat: int, a, b, c, a1, b1, c1: f32) {
+	house_mesh.mesher_box(self.mesh, mat, self.x+self.w*a, self.y+self.h*b, self.z+self.d*c, self.x+self.w*a1, self.y+self.h*b1, self.z+self.d*c1, 0)
+}
+
+fn interior_stairs_pass_execute(ctx: house_kit.BuildingExteriorContext) {
+	for stair in ctx.graph.stairs {
+		let rail_mat: int = (stair.material==house_kit.BuildingStairMaterial.Timber&&ctx.style.facade.timber_material>=0) ? ctx.style.facade.timber_material : ctx.steel_mat
+		let slab_mat = resolve_stair_slab_material(ctx, stair.material)
+		if stair.kind==house_kit.BuildingStairKind.Spiral&&stair.radius>=0.5 {
+			build_spiral_stair(ctx, stair)
+		} else if stair.well_x1>stair.well_x0+0.5&&stair.well_z1>stair.well_z0+0.5&&ctx.visual_detail<2 {
+			if stair.kind==house_kit.BuildingStairKind.Switchback {
+				build_switchback_stair(ctx, stair, slab_mat, rail_mat)
+			} else if stair.kind==house_kit.BuildingStairKind.PublicU {
+				build_public_u_stair(ctx, stair, slab_mat, rail_mat)
+			} else if stair.kind==house_kit.BuildingStairKind.Straight&&(stair.well_z1-stair.well_z0)>1.0 {
+				build_straight_stair(ctx, stair, slab_mat, rail_mat)
+			}
+		}
+	}
+}
+
+fn facade_signage_pass_execute(ctx: house_kit.BuildingExteriorContext) {
+	if ctx.sign_board_mat<0||ctx.visual_detail>=2 {
+		return
+	}
+	let width = width(ctx)
+	let depth = depth(ctx)
+	let core_h = core_height(ctx)
+	let top_floor: int = ctx.recipe.floors>0 ? (ctx.recipe.floors-1) : 0
+	let cell_w = width/f32(max(ctx.recipe.rooms_x, 1))
+	let cell_d = depth/f32(max(ctx.recipe.rooms_z, 1))
+	var sign_z: f32 = 0.0
+	var span_x0: f32 = 0.0
+	var span_x1 = width
+	if !(len(ctx.recipe.floor_footprints)==0) {
+		var front_row = ctx.recipe.rooms_z
+		var rz = 0
+		while rz<ctx.recipe.rooms_z&&front_row==ctx.recipe.rooms_z {
+			for rx in 0..ctx.recipe.rooms_x {
+				if house_rooms.functional_cell(ctx.recipe, rx, rz, top_floor) {
+					front_row = rz
+					break
+				}
+			}
+			rz++
+		}
+		if front_row<ctx.recipe.rooms_z {
+			sign_z = f32(front_row)*cell_d
+			var min_x = width
+			var max_x: f32 = 0.0
+			for rx in 0..ctx.recipe.rooms_x {
+				if house_rooms.functional_cell(ctx.recipe, rx, front_row, top_floor) {
+					min_x = min(min_x, f32(rx)*cell_w)
+					max_x = max(max_x, (f32(rx+1))*cell_w)
+				}
+			}
+			if max_x>min_x+1.0 {
+				span_x0 = min_x
+				span_x1 = max_x
+			}
+		}
+	}
+	let avail_w = max(span_x1-span_x0, 2.5)
+	let sign_w = min(max(avail_w*0.42, 3.0), min(avail_w-0.6, 9.5))
+	let center_x = (span_x0+span_x1)*0.5
+	let on_parapet = (ctx.recipe.roof_profile==house_kit.FunctionalRoofProfile.Flat&&ctx.recipe.roof_parapet)
+	let sign_h: f32 = on_parapet ? min(max(sign_w*0.18, 0.62), 0.86) : min(max(sign_w*0.22, 0.75), 1.45)
+	let sign_y: f32 = on_parapet ? (core_h+0.12) : max(core_h-sign_h-0.2, 2.75)
+	add_facade_panel(ctx.mesh, ctx.sign_board_mat, ctx.steel_mat, center_x, sign_y, sign_z, sign_w, sign_h)
+}
+
+fn exterior_access_pass_execute(ctx: house_kit.BuildingExteriorContext) {
+	let width_ = width(ctx)
+	let depth_ = depth(ctx)
+	for access in ctx.graph.exterior_access {
+		let side = house_kit.ordinal_building_feature_side(access.side)
+		let outward: vec3 = (side==0) ? vec3(0.0, 0.0, f32(-1)) : (side==1) ? vec3(0.0, 0.0, 1.0) : (side==2) ? vec3(f32(-1), 0.0, 0.0) : vec3(1.0, 0.0, 0.0)
+		let wall_coord: f32 = (side==0) ? 0.0 : (side==1) ? depth_ : (side==2) ? 0.0 : width_
+		if access.kind==house_kit.BuildingFeatureKind.FireEscape {
+			let side_off: vec3 = (side<2) ? vec3(0.0, 0.0, access.width*0.44) : vec3(access.width*0.44, 0.0, 0.0)
+			house_mesh.add_beam3_d(ctx.mesh, ctx.steel_mat, vec3(access.entry_x-side_off.x, access.entry_y, access.entry_z-side_off.z), vec3(access.exit_x-side_off.x, access.exit_y, access.exit_z-side_off.z), outward, 0.12, 0.06, 0.01)
+			house_mesh.add_beam3_d(ctx.mesh, ctx.steel_mat, vec3(access.entry_x+side_off.x, access.entry_y, access.entry_z+side_off.z), vec3(access.exit_x+side_off.x, access.exit_y, access.exit_z+side_off.z), outward, 0.12, 0.06, 0.01)
+			house_mesh.add_beam3_d(ctx.mesh, ctx.steel_mat, vec3(access.entry_x+side_off.x, access.entry_y+0.96, access.entry_z+side_off.z), vec3(access.exit_x+side_off.x, access.exit_y+0.96, access.exit_z+side_off.z), outward, 0.045, 0.045, 0.01)
+			let bracket_top = vec3(access.exit_x, access.exit_y-0.12, access.exit_z)
+			let bracket_wall: vec3 = (side<2) ? vec3(access.exit_x, access.exit_y-1.05, wall_coord) : vec3(wall_coord, access.exit_y-1.05, access.exit_z)
+			house_mesh.add_beam3_d(ctx.mesh, ctx.steel_mat, bracket_wall, bracket_top, vec3(0.0, 1.0, 0.0), 0.08, 0.08, 0.01)
+		} else if access.kind==house_kit.BuildingFeatureKind.Ladder {
+			var y: f32 = 0.9
+			while y<access.exit_y {
+				for sign in [f32(-1.0), 1.0] {
+					let offset = sign*(access.width*0.5-0.025)
+					let a: vec3 = (side<2) ? vec3(access.entry_x+offset, y, wall_coord) : vec3(wall_coord, y, access.entry_z+offset)
+					let b: vec3 = (side<2) ? vec3(access.entry_x+offset, y, wall_coord+outward.z*0.24) : vec3(wall_coord+outward.x*0.24, y, access.entry_z+offset)
+					house_mesh.add_beam3_d(ctx.mesh, ctx.steel_mat, a, b, vec3(0.0, 1.0, 0.0), 0.04, 0.04, 0.01)
+				}
+				y += 1.8
+			}
+		}
+	}
+}
+
+fn subgrade_footing_pass_execute(ctx: house_kit.BuildingExteriorContext) {
+	if !ctx.recipe.pgs_exterior&&ctx.recipe.footing_depth<=0.01 {
+		return
+	}
+	let eff_footing: f32 = min(max(ctx.recipe.footing_depth>0.0 ? ctx.recipe.footing_depth : ctx.style.foundation.footing_depth, 0.0), 8.0)
+	if eff_footing<=0.01 {
+		return
+	}
+	let foot_mat: int = ctx.style.foundation.material>=0 ? ctx.style.foundation.material : (ctx.style.structure.pad>=0 ? ctx.style.structure.pad : ctx.hull_mat)
+	let cap_mat: int = ctx.style.foundation.cap_material>=0 ? ctx.style.foundation.cap_material : foot_mat
+	if is_chamfered(ctx)&&len(ctx.graph.footprint_polygon)>=3 {
+		build_chamfered_footing(ctx, eff_footing, foot_mat, cap_mat)
+	} else if ctx.style.foundation.kind==house_kit.FoundationKind.Piles {
+		build_pile_footing(ctx, eff_footing, foot_mat)
+	} else {
+		build_strip_footing(ctx, eff_footing, foot_mat, cap_mat)
+	}
+}
+
+fn structural_shell_pass_execute(ctx: house_kit.BuildingExteriorContext) {
+	if !ctx.recipe.pgs_exterior||ctx.visual_detail>=2 {
+		return
+	}
+	apply_structural_exterior(ctx, ctx.style.engineering.system)
+	add_elevator_penthouses(ctx)
+	add_strata_pitched_roof(ctx)
+}
+
+fn chamfer(self: Form, mat: int, a, b, c, a1, b1, c1, cut, taper: f32) {
+	let cx = (a+a1)*0.5
+	let cz = (c+c1)*0.5
+	let kx = (a1-a)*cut
+	let kz = (c1-c)*cut
+	let p = [vec2(a+kx, c), vec2(a1-kx, c), vec2(a1, c+kz), vec2(a1, c1-kz), vec2(a1-kx, c1), vec2(a+kx, c1), vec2(a, c1-kz), vec2(a, c+kz)]
+	let lo: [vec3] = []
+	let hi: [vec3] = []
+	for q in p {
+		push(lo, vec3(self.x+self.w*q.x, self.y+self.h*b, self.z+self.d*q.y))
+		push(hi, vec3(self.x+self.w*(cx+(q.x-cx)*taper), self.y+self.h*b1, self.z+self.d*(cz+(q.y-cz)*taper)))
+	}
+	house_mesh.prism(self.mesh, mat, lo, hi, true, false)
+}
+
+fn ring(self: Form, mat: int, a, b, c, a1, b1, c1: f32, sides: int, scale0, scale1, twist: f32) {
+	let lo: [vec3] = []
+	let hi: [vec3] = []
+	let cx = (a+a1)*0.5
+	let cz = (c+c1)*0.5
+	let rx = (a1-a)*0.5
+	let rz = (c1-c)*0.5
+	for i in 0..sides {
+		let t = 6.2831855*f32(i)/f32(sides)+twist
+		let u = math.cosf(t)
+		let v = math.sinf(t)
+		push(lo, vec3(self.x+self.w*(cx+rx*u*scale0), self.y+self.h*b, self.z+self.d*(cz+rz*v*scale0)))
+		push(hi, vec3(self.x+self.w*(cx+rx*u*scale1), self.y+self.h*b1, self.z+self.d*(cz+rz*v*scale1)))
+	}
+	house_mesh.prism(self.mesh, mat, lo, hi, true, false)
+}
+
+fn form_beam(self: Form, mat: int, a, b, c, a1, b1, c1, width_: f32) {
+	// Flat-ended inclined beam in X/Y, extruded along Z.
+	let dx = a1-a
+	let dy = b1-b
+	let l = sqrt(dx*dx+dy*dy)
+	if l<0.0001 {
+		return
+	}
+	let u = -dy/l*width_*0.5
+	let v = dx/l*width_*0.5
+	let p: [vec3] = []
+	let q: [vec3] = []
+	for t in [vec2(a+u, b+v), vec2(a1+u, b1+v), vec2(a1-u, b1-v), vec2(a-u, b-v)] {
+		push(p, vec3(self.x+self.w*min(max(t.x, 0.0), 1.0), self.y+self.h*min(max(t.y, 0.0), 1.0), self.z+self.d*c))
+		push(q, vec3(self.x+self.w*min(max(t.x, 0.0), 1.0), self.y+self.h*min(max(t.y, 0.0), 1.0), self.z+self.d*c1))
+	}
+	house_mesh.prism(self.mesh, mat, p, q, true, false)
+}
+
+fn resolve_stair_slab_material(ctx: house_kit.BuildingExteriorContext, mat: house_kit.BuildingStairMaterial) -> int {
+	if mat==house_kit.BuildingStairMaterial.Concrete&&ctx.style.structure.pad>=0 {
+		return ctx.style.structure.pad
+	}
+	if mat==house_kit.BuildingStairMaterial.Timber&&ctx.style.facade.timber_material>=0 {
+		return ctx.style.facade.timber_material
+	}
+	if mat==house_kit.BuildingStairMaterial.Stone&&ctx.style.facade.ground_material>=0 {
+		return ctx.style.facade.ground_material
+	}
+	return (mat==house_kit.BuildingStairMaterial.Steel) ? ctx.steel_mat : ctx.hull_mat
+}
+
+fn build_spiral_stair(ctx: house_kit.BuildingExteriorContext, stair: house_kit.BuildingStairMetrics) {
+	let col_radius = min(max(stair.radius*0.18, 0.14), 0.32)
+	let col_mat: int = (stair.material==house_kit.BuildingStairMaterial.Timber&&ctx.style.facade.timber_material>=0) ? ctx.style.facade.timber_material : (stair.material==house_kit.BuildingStairMaterial.Stone&&ctx.style.facade.ground_material>=0) ? ctx.style.facade.ground_material : ctx.steel_mat
+	house_mesh.cylinder(ctx.mesh, col_mat, vec3(stair.center_x, stair.bottom_y, stair.center_z), 1, col_radius, stair.top_y-stair.bottom_y+0.95, ctx.visual_detail==0 ? 14 : 8, true)
+	let walk_radius = max(stair.radius*0.67, 0.55)
+	let d_theta = min(max(stair.tread/walk_radius, 0.16), 0.38)
+	let rail_radius = stair.radius-0.05
+	var j = 0
+	while j+1<stair.total_steps {
+		let a0 = f32(j)*d_theta
+		let a1 = (f32(j+1))*d_theta
+		let p0 = vec3(stair.center_x+math.cosf(a0)*rail_radius, stair.bottom_y+stair.riser*(f32(j+1))+0.95, stair.center_z+math.sinf(a0)*rail_radius)
+		let p1 = vec3(stair.center_x+math.cosf(a1)*rail_radius, stair.bottom_y+stair.riser*(f32(j+2))+0.95, stair.center_z+math.sinf(a1)*rail_radius)
+		house_mesh.add_beam3_d(ctx.mesh, ctx.steel_mat, p0, p1, vec3(0.0, 1.0, 0.0), 0.055, 0.055, 0.01)
+		j++
+	}
+}
+
+fn build_switchback_stair(ctx: house_kit.BuildingExteriorContext, stair: house_kit.BuildingStairMetrics, slab_mat, rail_mat: int) {
+	let well_w = stair.well_x1-stair.well_x0
+	let mid_y = (stair.bottom_y+stair.top_y)*0.5
+	let z_landing = stair.well_z1-stair.landing_depth
+	let z_flight_end = min(max(stair.well_z0+f32(max(stair.total_steps/2, 1))*stair.tread, stair.well_z0+0.8), z_landing)
+	let lane = (well_w-0.18)*0.5
+	add_sloped_waist_slab(ctx.mesh, slab_mat, stair.well_x0, stair.well_x0+lane, stair.well_z0, stair.bottom_y, z_flight_end, mid_y, 0.22)
+	add_sloped_waist_slab(ctx.mesh, slab_mat, stair.well_x1-lane, stair.well_x1, z_flight_end, mid_y, stair.well_z0, stair.top_y, 0.22)
+	house_mesh.mesher_box(ctx.mesh, slab_mat, stair.well_x0+0.02, stair.bottom_y, z_landing, stair.well_x0+0.18, mid_y-0.12, z_landing+0.16, 0)
+	house_mesh.mesher_box(ctx.mesh, slab_mat, stair.well_x1-0.18, stair.bottom_y, z_landing, stair.well_x1-0.02, mid_y-0.12, z_landing+0.16, 0)
+	house_mesh.mesher_box(ctx.mesh, slab_mat, stair.well_x0+0.02, mid_y-0.28, z_landing, stair.well_x1-0.02, mid_y-0.12, z_landing+0.16, 0)
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.well_x0+lane-0.03, stair.bottom_y, stair.well_z0), vec3(stair.well_x0+lane-0.03, mid_y, z_flight_end))
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.well_x1-lane+0.03, mid_y, z_flight_end), vec3(stair.well_x1-lane+0.03, stair.top_y, stair.well_z0))
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.well_x0+0.04, stair.bottom_y, stair.well_z0), vec3(stair.well_x0+0.04, mid_y, z_flight_end))
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.well_x1-0.04, mid_y, z_flight_end), vec3(stair.well_x1-0.04, stair.top_y, stair.well_z0))
+	house_mesh.add_beam3_d(ctx.mesh, rail_mat, vec3(stair.well_x0+lane-0.03, mid_y+0.96, z_flight_end), vec3(stair.well_x1-lane+0.03, mid_y+0.96, z_flight_end), vec3(0.0, 1.0, 0.0), 0.055, 0.055, 0.01)
+}
+
+fn build_public_u_stair(ctx: house_kit.BuildingExteriorContext, stair: house_kit.BuildingStairMetrics, slab_mat, rail_mat: int) {
+	let well_w = stair.well_x1-stair.well_x0
+	let mid_y = (stair.bottom_y+stair.top_y)*0.5
+	let z_landing = stair.well_z1-stair.landing_depth
+	let center_w = min(max(well_w*0.38, 1.5), 2.8)
+	let side_w = max((well_w-center_w-0.36)*0.5, 1.05)
+	add_sloped_waist_slab(ctx.mesh, slab_mat, stair.center_x-center_w*0.5, stair.center_x+center_w*0.5, stair.well_z0, stair.bottom_y, z_landing, mid_y, 0.24)
+	add_sloped_waist_slab(ctx.mesh, slab_mat, stair.well_x0, stair.well_x0+side_w, z_landing, mid_y, stair.well_z0, stair.top_y, 0.22)
+	add_sloped_waist_slab(ctx.mesh, slab_mat, stair.well_x1-side_w, stair.well_x1, z_landing, mid_y, stair.well_z0, stair.top_y, 0.22)
+	house_mesh.mesher_box(ctx.mesh, slab_mat, stair.well_x0+0.04, stair.bottom_y, z_landing, stair.well_x0+0.24, mid_y-0.16, z_landing+0.2, 0)
+	house_mesh.mesher_box(ctx.mesh, slab_mat, stair.well_x1-0.24, stair.bottom_y, z_landing, stair.well_x1-0.04, mid_y-0.16, z_landing+0.2, 0)
+	house_mesh.mesher_box(ctx.mesh, slab_mat, stair.well_x0+0.04, mid_y-0.32, z_landing, stair.well_x1-0.04, mid_y-0.16, z_landing+0.2, 0)
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.center_x-center_w*0.5+0.04, stair.bottom_y, stair.well_z0), vec3(stair.center_x-center_w*0.5+0.04, mid_y, z_landing))
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.center_x+center_w*0.5-0.04, stair.bottom_y, stair.well_z0), vec3(stair.center_x+center_w*0.5-0.04, mid_y, z_landing))
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.well_x0+side_w-0.04, mid_y, z_landing), vec3(stair.well_x0+side_w-0.04, stair.top_y, stair.well_z0))
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.well_x1-side_w+0.04, mid_y, z_landing), vec3(stair.well_x1-side_w+0.04, stair.top_y, stair.well_z0))
+}
+
+fn build_straight_stair(ctx: house_kit.BuildingExteriorContext, stair: house_kit.BuildingStairMetrics, slab_mat, rail_mat: int) {
+	add_sloped_waist_slab(ctx.mesh, slab_mat, stair.well_x0, stair.well_x1, stair.well_z0, stair.bottom_y, stair.well_z1, stair.top_y, 0.22)
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.well_x0+0.04, stair.bottom_y, stair.well_z0), vec3(stair.well_x0+0.04, stair.top_y, stair.well_z1))
+	add_sloped_handrail(ctx.mesh, rail_mat, vec3(stair.well_x1-0.04, stair.bottom_y, stair.well_z0), vec3(stair.well_x1-0.04, stair.top_y, stair.well_z1))
+}
+
+fn width(self: house_kit.BuildingExteriorContext) -> f32 {
+	return self.recipe.width
+}
+
+fn depth(self: house_kit.BuildingExteriorContext) -> f32 {
+	return self.recipe.depth
+}
+
+fn core_height(self: house_kit.BuildingExteriorContext) -> f32 {
+	return house_rooms.functional_core_height(self.recipe)
+}
+
+fn add_facade_panel(m: house_mesh.Mesher, sign_mat, frame_mat: int, cx, y0, z_wall, width_, height: f32) {
+	house_mesh.building_signage_builder_add_facade_panel(m, sign_mat, frame_mat, cx, y0, z_wall, width_, height)
+}
+
+fn is_chamfered(self: house_kit.BuildingExteriorContext) -> bool {
+	return house_rooms.cut_corner(self.recipe)
+}
+
+fn build_chamfered_footing(ctx: house_kit.BuildingExteriorContext, depth_: f32, foot_mat, cap_mat: int) {
+	let out = max(ctx.style.foundation.out, 0.14)
+	let cx = width(ctx)*0.5
+	let cz = depth(ctx)*0.5
+	let bot: [vec3] = []
+	let top: [vec3] = []
+	let cap_bot: [vec3] = []
+	let cap_top: [vec3] = []
+	for pt_ in ctx.graph.footprint_polygon {
+		let dx = pt_.x-cx
+		let dz = pt_.y-cz
+		let len__ = max(math.hypotf(dx, dz), 0.01)
+		let ex = pt_.x+dx/len__*out
+		let ez = pt_.y+dz/len__*out
+		let ex2 = pt_.x+dx/len__*(out+0.06)
+		let ez2 = pt_.y+dz/len__*(out+0.06)
+		push(bot, vec3(ex, -depth_, ez))
+		push(top, vec3(ex, 0.04, ez))
+		push(cap_bot, vec3(ex2, -0.08, ez2))
+		push(cap_top, vec3(ex2, 0.06, ez2))
+	}
+	house_mesh.prism(ctx.mesh, foot_mat, bot, top, true, false)
+	house_mesh.prism(ctx.mesh, cap_mat, cap_bot, cap_top, true, false)
+	building_exterior_context_add_box(ctx, foot_mat, 0.0, -depth_, 0.0, width(ctx), 0.0, depth(ctx), true, false)
+}
+
+fn build_pile_footing(ctx: house_kit.BuildingExteriorContext, depth_: f32, foot_mat: int) {
+	let nx = (house_mesh.pgs_column_grid(width(ctx), ctx.style.engineering.column_grid_min, ctx.style.engineering.column_grid_max)).a
+	let nz = (house_mesh.pgs_column_grid(depth(ctx), ctx.style.engineering.column_grid_min, ctx.style.engineering.column_grid_max)).a
+	let radius = min(max(ctx.style.foundation.pile_radius, 0.14), 0.55)
+	for ix in 0..nx+1 {
+		for iz in 0..nz+1 {
+			if ix>0&&ix<nx&&iz>0&&iz<nz&&ctx.visual_detail>=2 {
+				continue
+			}
+			let px = radius+(width(ctx)-2.0*radius)*f32(ix)/f32(nx)
+			let pz = radius+(depth(ctx)-2.0*radius)*f32(iz)/f32(nz)
+			house_mesh.cylinder(ctx.mesh, foot_mat, vec3(px, -depth_, pz), 1, radius, depth_+0.06, ctx.visual_detail==0 ? 12 : 6, true)
+		}
+	}
+	building_exterior_context_add_box(ctx, foot_mat, 0.0, -depth_, 0.0, width(ctx), 0.0, depth(ctx), true, false)
+}
+
+fn build_strip_footing(ctx: house_kit.BuildingExteriorContext, depth_: f32, foot_mat, cap_mat: int) {
+	let out = max(ctx.style.foundation.out, 0.18)
+	building_exterior_context_add_box(ctx, foot_mat, -out, -depth_, -out, width(ctx)+out, 0.04, depth(ctx)+out, true, true)
+	house_mesh.mesher_box(ctx.mesh, cap_mat, -out-0.06, -0.08, -out-0.06, width(ctx)+out+0.06, 0.06, depth(ctx)+out+0.06, 0)
+}
+
+fn apply_structural_exterior(ctx: house_kit.BuildingExteriorContext, system: house_kit.StructuralSystem) {
+	if is_chamfered(ctx) {
+		return
+	}
+	if system==house_kit.StructuralSystem.SteelFrame||system==house_kit.StructuralSystem.RcFrame||system==house_kit.StructuralSystem.ScrapFrame {
+		frame_exterior_policy_apply(ctx)
+	} else if system==house_kit.StructuralSystem.Masonry||system==house_kit.StructuralSystem.None {
+		masonry_exterior_policy_apply(ctx)
+	}
+}
+
+fn add_elevator_penthouses(ctx: house_kit.BuildingExteriorContext) {
+	let core_h = core_height(ctx)
+	for feat in ctx.recipe.features {
+		if feat.kind!=house_kit.BuildingFeatureKind.Elevator||feat.shaft_kind==house_kit.BuildingElevatorShaftKind.Open {
+			continue
+		}
+		for sock in ctx.graph.sockets {
+			if sock.kind==house_kit.BuildingFeatureKind.Elevator&&sock.repeat_index==0 {
+				let mx0 = sock.x-feat.width*0.5-0.18
+				let mx1 = sock.x+feat.width*0.5+0.18
+				let mz0 = sock.z-feat.depth*0.5-0.18
+				let mz1 = sock.z+feat.depth*0.5+0.18
+				house_mesh.mesher_box(ctx.mesh, ctx.hull_mat, mx0, core_h, mz0, mx1, core_h+2.1, mz1, 0)
+				house_mesh.mesher_box(ctx.mesh, ctx.frame_mat, mx0-0.18, core_h+2.1, mz0-0.18, mx1+0.18, core_h+2.32, mz1+0.18, 0)
+				break
+			}
+		}
+	}
+}
+
+fn add_strata_pitched_roof(ctx: house_kit.BuildingExteriorContext) {
+	if !house_mesh.is_strata_detail(ctx)||ctx.recipe.roof_profile!=house_kit.FunctionalRoofProfile.Gable||ctx.recipe.roof_rise<=0.4 {
+		return
+	}
+	let roof_mat: int = ctx.style.roof>=0 ? ctx.style.roof : ctx.trim_mat
+	let is_shingle = (roof_mat>=0&&roof_mat<len(ctx.style.materials)&&ctx.style.materials[roof_mat].surface_pattern=="shingles")
+	let core_h = core_height(ctx)
+	let scale = house_mesh.strata_scale(ctx)
+	if is_shingle {
+		house_mesh.add_strata_roof_tiles(ctx.mesh, roof_mat, 0.0, core_h, width(ctx)*0.5, core_h+ctx.recipe.roof_rise, 0.0, depth(ctx), ctx.recipe.seed, scale)
+		house_mesh.add_strata_roof_tiles(ctx.mesh, roof_mat, width(ctx), core_h, width(ctx)*0.5, core_h+ctx.recipe.roof_rise, 0.0, depth(ctx), ctx.recipe.seed^0x33, scale)
+	} else {
+		house_mesh.add_strata_corrugated_roof(ctx.mesh, roof_mat, 0.0, core_h, width(ctx)*0.5, core_h+ctx.recipe.roof_rise, 0.0, depth(ctx), scale)
+		house_mesh.add_strata_corrugated_roof(ctx.mesh, roof_mat, width(ctx), core_h, width(ctx)*0.5, core_h+ctx.recipe.roof_rise, 0.0, depth(ctx), scale)
+	}
+}
+
+fn add_sloped_waist_slab(mesh: house_mesh.Mesher, slab_mat: int, x0, x1, z_a, y_a, z_b, y_b, thick: f32) {
+	if slab_mat<0||x1-x0<0.05||abs(z_b-z_a)<0.1 {
+		return
+	}
+	let left_face = [vec3(x0, y_a-thick, z_a), vec3(x0, y_a+0.02, z_a), vec3(x0, y_b+0.02, z_b), vec3(x0, y_b-thick, z_b)]
+	let right_face = [vec3(x1, y_a-thick, z_a), vec3(x1, y_a+0.02, z_a), vec3(x1, y_b+0.02, z_b), vec3(x1, y_b-thick, z_b)]
+	house_mesh.prism(mesh, slab_mat, left_face, right_face, true, false)
+}
+
+fn add_sloped_handrail(mesh: house_mesh.Mesher, rail_mat: int, a, b: vec3) {
+	let k_rail_height: f32 = 0.96
+	house_mesh.add_beam3_d(mesh, rail_mat, vec3(a.x, a.y+k_rail_height, a.z), vec3(b.x, b.y+k_rail_height, b.z), vec3(0.0, 1.0, 0.0), 0.055, 0.055, 0.01)
+	house_mesh.add_beam3_d(mesh, rail_mat, vec3(a.x, a.y+k_rail_height*0.52, a.z), vec3(b.x, b.y+k_rail_height*0.52, b.z), vec3(0.0, 1.0, 0.0), 0.032, 0.032, 0.01)
+	let dist = math.hypotf(b.x-a.x, b.z-a.z)
+	let num_posts = min(max(int(math.round(dist/0.35)), 2), 18)
+	for i in 0..num_posts+1 {
+		let t = f32(i)/f32(num_posts)
+		let px = a.x+(b.x-a.x)*t
+		let py = a.y+(b.y-a.y)*t
+		let pz = a.z+(b.z-a.z)*t
+		let half_w: f32 = (i==0||i==num_posts) ? f32(0.038) : 0.02
+		house_mesh.mesher_box(mesh, rail_mat, px-half_w, py, pz-half_w, px+half_w, py+k_rail_height, pz+half_w, 0)
+	}
+}
+
+fn frame_exterior_policy_apply(ctx: house_kit.BuildingExteriorContext) {
+	let width_ = width(ctx)
+	let depth_ = depth(ctx)
+	let core_h = core_height(ctx)
+	let storey = storey_height(ctx)
+	let is_steel = (ctx.style.engineering.system==house_kit.StructuralSystem.SteelFrame)
+	let is_strata = house_mesh.is_strata_detail(ctx)
+	for side in 0..4 {
+		let wall = house_kit.ArchWall { side: side, w: width_, d: depth_, inset: 0.0 }
+		let span_ = house_mesh.arch_wall_span(wall)
+		let bays_bay_len_ = house_mesh.pgs_column_grid(span_, ctx.style.engineering.column_grid_min, ctx.style.engineering.column_grid_max)
+		let bays = bays_bay_len_.a
+		let bay_len = bays_bay_len_.b
+		let col_w = min(max(ctx.style.engineering.column_base_size, 0.3), 0.68)
+		let col_d = col_w*0.5
+		for c in 0..bays+1 {
+			let pu: f32 = (c==0) ? col_w*0.4 : (c==bays) ? (span_-col_w*0.4) : (span_*f32(c)/f32(bays))
+			if c>0&&c<bays&&hits_opening(ctx, side, pu-col_w*0.5, pu+col_w*0.5) {
+				continue
+			}
+			for fl in 0..ctx.recipe.floors {
+				if !(is_outer_cell_occupied(ctx, side, fl, pu)) {
+					continue
+				}
+				let y_bot: f32 = (fl==0) ? 0.0 : (0.24+storey*f32(fl)+0.24)
+				let y_top: f32 = (fl+1==ctx.recipe.floors) ? core_h : (0.24+storey*(f32(fl+1))+0.24)
+				if is_steel {
+					house_mesh.add_i_beam_column(ctx.mesh, wall, ctx.frame_mat, ctx.steel_mat, pu, y_bot, y_top, col_w, col_d, is_strata)
+				} else {
+					house_mesh.arch_wall_box(wall, ctx.mesh, ctx.frame_mat, pu-col_w*0.5, y_bot, -0.02, pu+col_w*0.5, y_top, col_d)
+				}
+			}
+		}
+		let beam_h = min(max(bay_len/max(ctx.style.engineering.beam_span_ratio, 5.0), 0.26), 0.85)
+		let num_cells: int = (side==0||side==2) ? ctx.recipe.rooms_x : ctx.recipe.rooms_z
+		let cell_span = span_/f32(max(num_cells, 1))
+		for fl in 1..ctx.recipe.floors+1 {
+			let floor_y: f32 = (fl==ctx.recipe.floors) ? core_h : (0.24+storey*f32(fl)+0.24)
+			let bh: f32 = (fl==1) ? beam_h : 0.26
+			for ci in 0..num_cells {
+				let u_mid = (f32(ci)+0.5)*cell_span
+				if !(is_outer_cell_occupied(ctx, side, fl-1, u_mid)) {
+					continue
+				}
+				let u0: f32 = f32(ci)*cell_span-(ci==0 ? col_d*0.4 : 0.0)
+				let u1: f32 = (f32(ci+1))*cell_span+(ci+1==num_cells ? col_d*0.4 : 0.0)
+				house_mesh.arch_wall_box(wall, ctx.mesh, ctx.frame_mat, u0, max(floor_y-bh, 0.1), -0.02, u1, floor_y, col_d*1.12)
+				house_mesh.arch_wall_box(wall, ctx.mesh, ctx.steel_mat, u0, floor_y-0.05, col_d*1.1, u1, floor_y+0.02, col_d*1.18)
+			}
+		}
+	}
+}
+
+fn masonry_exterior_policy_apply(ctx: house_kit.BuildingExteriorContext) {
+	let width_ = width(ctx)
+	let depth_ = depth(ctx)
+	let core_h = core_height(ctx)
+	let storey = storey_height(ctx)
+	let stone_mat: int = ctx.style.foundation.material>=0 ? ctx.style.foundation.material : (ctx.style.facade.quoin_material>=0 ? ctx.style.facade.quoin_material : ctx.hull_mat)
+	let cornice_mat: int = ctx.style.foundation.cap_material>=0 ? ctx.style.foundation.cap_material : stone_mat
+	for side in 0..4 {
+		let wall = house_kit.ArchWall { side: side, w: width_, d: depth_, inset: 0.0 }
+		let span_ = house_mesh.arch_wall_span(wall)
+		let num_cells: int = (side==0||side==2) ? ctx.recipe.rooms_x : ctx.recipe.rooms_z
+		let cell_span = span_/f32(max(num_cells, 1))
+		for ci in 0..num_cells {
+			let u_mid = (f32(ci)+0.5)*cell_span
+			let u0 = f32(ci)*cell_span
+			let u1 = (f32(ci+1))*cell_span
+			if is_outer_cell_occupied(ctx, side, 0, u_mid)&&!(hits_opening(ctx, side, u0+0.1, u1-0.1)) {
+				house_mesh.arch_wall_box(wall, ctx.mesh, stone_mat, u0, 0.0, -0.01, u1, 0.44, 0.06)
+			}
+			if is_outer_cell_occupied(ctx, side, ctx.recipe.floors-1, u_mid) {
+				house_mesh.arch_wall_box(wall, ctx.mesh, cornice_mat, u0-0.04, max(core_h-0.22, 0.5), -0.01, u1+0.04, core_h, 0.1)
+			}
+		}
+		if ctx.style.facade.quoins {
+			let k_quoin_h: f32 = 0.4
+			var row = 0
+			var y: f32 = 0.44
+			while y+k_quoin_h<core_h-0.24 {
+				let quoin_w: f32 = (row%2==0) ? f32(0.52) : 0.34
+				let fl = min(ctx.recipe.floors-1, (int(y/max(storey, 1.0))))
+				if is_outer_cell_occupied(ctx, side, fl, 0.2) {
+					house_mesh.arch_wall_box(wall, ctx.mesh, stone_mat, 0.0, y, -0.01, quoin_w, y+k_quoin_h, 0.055)
+				}
+				if is_outer_cell_occupied(ctx, side, fl, span_-0.2) {
+					house_mesh.arch_wall_box(wall, ctx.mesh, stone_mat, span_-quoin_w, y, -0.01, span_, y+k_quoin_h, 0.055)
+				}
+				y += k_quoin_h+0.03
+				row++
+			}
+		}
+	}
+}
+
+fn storey_height(self: house_kit.BuildingExteriorContext) -> f32 {
+	return (core_height(self)-0.52)/f32(self.recipe.floors)
+}
+
+fn hits_opening(self: house_kit.BuildingExteriorContext, side: int, u0, u1: f32) -> bool {
+	for socket in self.graph.sockets {
+		if socket.kind==house_kit.BuildingFeatureKind.Stairs||socket.kind==house_kit.BuildingFeatureKind.Elevator||socket.kind==house_kit.BuildingFeatureKind.SlidingRoof {
+			continue
+		}
+		let wall_side: int = (socket.side==house_kit.BuildingFeatureSide.Front) ? 0 : (socket.side==house_kit.BuildingFeatureSide.Right) ? 1 : (socket.side==house_kit.BuildingFeatureSide.Back) ? 2 : 3
+		if wall_side!=side {
+			continue
+		}
+		let center: f32 = (side==0||side==2) ? socket.x : socket.z
+		if u1>center-socket.width*0.5-0.12&&u0<center+socket.width*0.5+0.12 {
+			return true
+		}
+	}
+	return false
+}
+
+fn is_outer_cell_occupied(self: house_kit.BuildingExteriorContext, side, floor_index: int, u: f32) -> bool {
+	if floor_index>=self.recipe.floors {
+		return false
+	}
+	let cell_w = self.recipe.width/f32(max(self.recipe.rooms_x, 1))
+	let cell_d = self.recipe.depth/f32(max(self.recipe.rooms_z, 1))
+	let limit: f32 = (side==0||side==2) ? self.recipe.width : self.recipe.depth
+	let clamped = min(max(u, 0.05), limit-0.05)
+	if side==0 {
+		let rx = min(max((int(clamped/cell_w)), 0), self.recipe.rooms_x-1)
+		return house_rooms.functional_cell(self.recipe, rx, 0, floor_index)
+	}
+	if side==2 {
+		let rx2 = min(max((int(clamped/cell_w)), 0), self.recipe.rooms_x-1)
+		return house_rooms.functional_cell(self.recipe, rx2, self.recipe.rooms_z-1, floor_index)
+	}
+	if side==1 {
+		let rz = min(max((int(clamped/cell_d)), 0), self.recipe.rooms_z-1)
+		return house_rooms.functional_cell(self.recipe, self.recipe.rooms_x-1, rz, floor_index)
+	}
+	let rz2 = min(max((int(clamped/cell_d)), 0), self.recipe.rooms_z-1)
+	return house_rooms.functional_cell(self.recipe, 0, rz2, floor_index)
+}
+
+fn _quiet(at: ptr, what, count: int) {}
+
+// Every kind of legs and of surfaces stays in the box of its piece of furniture and is a shape of its own.
+test "furniture" {
+	let seen: [str] = []
+	for s in [house_kit.InteriorSupport.Legs, house_kit.InteriorSupport.Trestle, house_kit.InteriorSupport.Buttress, house_kit.InteriorSupport.Rail, house_kit.InteriorSupport.Pedestal, house_kit.InteriorSupport.Column, house_kit.InteriorSupport.Plinth, house_kit.InteriorSupport.Sled] {
+		let m = house_mesh.new_mesher([], _quiet)
+		house_mesh.emptied(m, 1)
+		supports(Form { mesh: m, x: 0.0, y: 0.0, z: 0.0, w: 1.4, h: 0.8, d: 0.8 }, s, 0, 0.82)
+		assert m.used>0
+		var all = ""
+		for i in 0..m.used {
+			let p = m.v[i].pos
+			assert p.x>=-0.001&&p.x<=1.401&&p.y>=-0.001&&p.y<=0.801&&p.z>=-0.001&&p.z<=0.801
+			all += $"{p.x} {p.y} {p.z} "
+		}
+		for old in seen { assert old!=all }
+		push(seen, all)
+	}
+}
