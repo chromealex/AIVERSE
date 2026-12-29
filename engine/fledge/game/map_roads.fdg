@@ -1,0 +1,77 @@
+// The spline roads of a map (map "roadNetwork", rules "roadTypes") as the setup of a match needs them: the network, its shape and its bridges.
+use game/num
+use game_data as data
+use game_rows as doc
+use road_data
+use road_lines
+use road_net
+use road_types
+use real
+use rules_doc
+
+struct Bridge { scheme, material: str, open: num.Num }
+
+struct Roads {
+	kinds: [road_types.Kind[num.Num]]
+	net: road_net.Net[num.Num]
+	bridges: [Bridge?] // of each edge
+}
+
+const _GRAVEL = 4 // and behind it dirt and grass
+
+fn _lanes(all: [road_types.Lane[num.Num]]) -> [road_net.Lane[num.Num]] = map(all, l => road_net.Lane { use_of: l.use_of, width: l.width })
+
+fn kind(k: road_types.Kind[num.Num]) -> road_net.Kind[num.Num] = road_net.Kind {
+	name: k.id, highway: k.category=="highway", unpaved: k.surface>=_GRAVEL, median: k.median, forward: _lanes(k.forward), backward: _lanes(k.backward),
+	sides: [k.left.shoulder, k.left.sidewalk, k.right.shoulder, k.right.sidewalk]
+}
+
+fn kinds_of(b: rules_doc.Book[num.Num], types: doc.At) -> [road_types.Kind[num.Num]]! = road_types.load(rules_doc.json(b, types), num.zero())
+
+// `network` is an object; `step`: between the points of a line, `metres`: of a cell, `ground`: the height of the land.
+fn read(b: rules_doc.Book[num.Num], network: doc.At, kinds: [road_types.Kind[num.Num]], step, metres: num.Num) -> Roads! {
+	let own = doc.open(data.bytes_of(rules_doc.json(b, network)))
+	if own==none { fail(road_data.PLACE+": broken document") }
+	let lanes: [int] = []
+	for k in kinds {
+		push(lanes, len(k.forward))
+		push(lanes, len(k.backward))
+	}
+	let own_ = own??_none()
+	let all = road_data.network(own_, doc.At { row: 0 }, map(kinds, k => k.id), lanes, num.zero())?
+	let bridges: [Bridge?] = map(all.bridges, b => b.there ? Bridge { scheme: b.scheme, material: b.material, open: b.open } : none)
+	return Roads {
+		kinds, bridges,
+		net: road_net.Net { nodes: all.nodes, edges: all.edges, kinds: map(kinds, k => kind(k)), step: real.most(step, num.ratio(1, 8)), metres, ground: (x, y) => num.zero(), has_ground: false, issue: s => _nothing() }
+	}
+}
+
+fn _none() -> doc.Doc = doc.Doc { text: [], plain: [], rows: [] }
+fn _nothing() {}
+
+fn passable(b: Bridge?) -> bool {
+	if let x = b { return x.scheme!="movable-bascule"&&x.scheme!="movable-lift"&&x.scheme!="movable-swing"||x.open<num.ratio(1, 20) }
+	return true
+}
+
+// Bridges and tunnels as ways on a second level: a name, a width and points [x, z, height].
+struct Deck { id: str, width: num.Num, path: [num.Num] }
+
+fn decks(r: Roads) -> [Deck] {
+	let shape = road_net.build(r.net)
+	let out: [Deck] = []
+	for i in 0..len(r.net.edges) {
+		let line = shape.lines[i]
+		let kind = r.net.kinds[r.net.edges[i].kind]
+		let width = road_net.reach(kind, 1)+road_net.reach(kind, -1)+num.ratio(1, 2)
+		let points: [num.Num] = []
+		for p in line.points { for x in [p.p.x, p.p.y, p.t.x, p.t.y, p.s, p.y, p.e] { push(points, x) } }
+		for k in 0..len(line.spans) {
+			let span = line.spans[k]
+			if !span.tunnel&&!passable(r.bridges[i]) { continue }
+			let path = road_lines.deck(points, span.s0, span.s1, line.long)
+			if len(path)>=6 { push(out, Deck { id: $"road_{r.net.edges[i].id}_{k}", width, path }) }
+		}
+	}
+	return out
+}

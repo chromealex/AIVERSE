@@ -567,6 +567,12 @@ fn _write[T: real.Real](w: Edit[T], some: T) -> [T] {
 // of the map.
 fn changed[T: real.Real](net, order: [T], kinds: [str], wet: [u8], wide: int) -> [T]! {
 	let w = read(net, kinds)
+	follow(w, order, wet, wide)?
+	return _write(w, net[0])
+}
+
+// Does what an order says.
+fn follow[T: real.Real](w: Edit[T], order: [T], wet: [u8], wide: int) -> ! {
 	let r = road_rows.Row { items: order, at: 0 }
 	let what = road_rows.count(r)
 	if what==DRAW { draw(w, _road(r), Water { cells: wet, wide: wide })? }
@@ -585,5 +591,4 @@ fn changed[T: real.Real](net, order: [T], kinds: [str], wet: [u8], wide: int) ->
 		let p = road_rows.place(r)
 		move(w, id, p, road_rows.next(r))?
 	}
-	return _write(w, net[0])
 }

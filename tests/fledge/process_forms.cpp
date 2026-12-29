@@ -1,5 +1,6 @@
 // What a map says about World Processes (engine/fledge/process_forms.fdg): random documents and changes give the digest that the C++
 // before it gave.
+#include "by_order.h"
 #include "nemilib/world/WorldProcessesExtendedLinks.h"
 #include <cstdio>
 #include <string>
@@ -97,7 +98,7 @@ int main() {
         add(granular::authoring::paint(doc, uint16_t(below(4)), uint16_t(below(4)), below(20) - 2, !below(3)));
         add(std::string_view(doc.dump(-1)));
     }
-    const bool same = digest == 0xb86bfcf3232dbf5bull;
+    const bool same = digest == BY_ORDER(0xb86bfcf3232dbf5bull, 0x7812863863840e41ull);
     std::printf("process forms: %s, %d accepted, digest %016llx\n", same ? "OK" : "DIFFERENT", accepted, static_cast<unsigned long long>(digest));
     return same ? 0 : 1;
 }

@@ -24,7 +24,7 @@ fn _looks(d: model_draft.Draft) -> [drawn_model.Look] {
 }
 
 fn plain_look() -> drawn_model.Look {
-	return drawn_model.Look { light: drawn_model.Light.Real, graph: none, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0,
+	return drawn_model.Look { light: drawn_model.Light.Real, graph: none, graphed: false, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0,
 		occlusion: 1.0, glow: vec3(0.0), glow_strength: 1.0, alpha: model_draft.Alpha.Opaque, cutoff: 0.5, both_sides: false, own_shade: false,
 		back_shade: false, vertex_colours: true, casts: true, takes_shadow: true, clear: false, fringe: false, team: model_draft.Team.None,
 		team_strength: 1.0, picture: -1, metal_picture: -1, normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1,
@@ -46,17 +46,17 @@ fn _model(d: model_draft.Draft, places: [mat4]) -> drawn_model.Model {
 		let parts: [drawn_model.Part] = []
 		for p in m.parts {
 			push(parts, drawn_model.Part { first: u32(p.first_index), count: u32(p.indices), first_vertex: u32(p.first_vertex), vertices: u32(p.vertices), material: p.material, joints: [], looks: [],
-				low: vec3(0.0), high: vec3(0.0), shapes: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() })
+				low: vec3(0.0), high: vec3(0.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() })
 		}
 		push(meshes, drawn_model.Mesh { parts, shadow: _none(), batches: [], simpler: m.simpler, low: vec3(0.0), high: vec3(0.0), bends: false })
 	}
 	return drawn_model.Model { id: 5, path: "m", nodes: map(d.nodes, n => drawn_model.Node { mesh: n.mesh, skin: -1, loose: false, bent: [] }), order: [], rest: places, meshes, looks: _looks(d), skins: [],
 		rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: false, in_clusters: false, alias: false, vertices: 7, indices: 8, shapes: 0,
-		pool: false, base_vertex: 0, first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 0.0, baked: [], has_baked: false, shape_change: 1, look_change: 1 }
+		page: 0, base_vertex: 0, first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 0.0, baked: [], has_baked: false, clips: 0, shapes_wide: 0, shape_change: 1, look_change: 1 }
 }
 
 fn _none() -> drawn_model.Part {
-	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
 }
 
 fn _shown(d: strata_samples.Dice, o: strata_drawn.StrataShown, meshes: bool) {
@@ -156,7 +156,7 @@ fn _play(door: ptr, turns: int, reuse: bool) -> u64! {
 			if let p = at {
 				a.pool = pool
 				a.placed = p
-				m.pool = true
+				m.page = 1
 				m.vertices = p.page.buffer
 				m.indices = p.page.buffer
 				m.base_vertex = p.vertex

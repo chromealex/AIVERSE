@@ -100,7 +100,10 @@ private:
     std::unique_ptr<State> state_;
 };
 
-// Text that overflows its box or is clipped, for every visible document (UiTextFit.cpp).
+// Where a file of the interface is looked for, the game's own first: engine/fledge/ui_files.fdg.
+std::vector<std::string> uiPlaces(std::string_view path);
+
+// Text that overflows its box or is clipped, for every visible document (fledge/Tree.cpp).
 std::vector<UiLayer::TextOverflow> collectTextOverflows(Rml::Context& context);
 
 } // namespace nemi::ui

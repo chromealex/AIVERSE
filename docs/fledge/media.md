@@ -112,7 +112,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
   itself, which takes 240 µs for five streams in both.
 - Neural voices: the same numbers for the model and the same times. For a line of 80 letters the numbers take 2.0 µs (C++ 1.6), the times
   1.0 µs (1.0); the settings of a voice 7.5 µs (7.3). The model then needs some 100 ms. A symbol of a voice has 8 bytes at most; a sound of
-  speech has 4. The change of the graph of Kokoro (`kokoroAngleFix`) stays C++ until the models of `engine/neural` move.
+  speech has 4. The change of the graph of Kokoro is `mend_angle` in `neural_voice.fdg`.
 - A line that a character says again is found in 0.08 µs (C++ 0.14), a long one in 0.19 µs (0.25).
 - Speech: the same sounds, times and samples to the bit with the same C library. A line takes 0.8 times as long to plan as in the C++, the
   table of the voice 0.96 times, the samples 1.01 times.
@@ -338,7 +338,7 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Make a handler once, keep it with `js.callback` and bind what it serves with `Function.bind` (`web/tools.fdg`). A handler made for each call dies.
 - What the page throws comes back as a value from `web/attempt.js`. Bytes go straight into the memory that the C++ gives (`room`).
 - `web::breathe()` frees what handlers left. 40,000 messages of a socket and 4000 requests leave the memory where it was.
-- `engine/fledge/WebRandom.h` gives `arc4random` to the C of Fledge: Emscripten has none, and the engine did not compile for the web without it.
+- The C of Fledge asks Emscripten for `getentropy` since Fledge daf7494932, so the engine needs no `arc4random` of its own for the web.
 - Tests in Chromium: `tests/web/network` (35 cases), `tests/web/page` (321 lines), `tests/web/video` (748) and `tests/web/xr` (310), each with `build.sh`, `run.mjs` and the results of the old code.
 - Other than before: after WebGPU gives way to WebGL2 a key is reported once, not twice. An event of a plugin with `null` as data gives `{}`. An answer
   that a plugin refuses may come two steps of the promise queue earlier.
@@ -372,6 +372,83 @@ Only native modules of games in C++ and the C++ tests still use `engine/grpc`.
 - `engine/grpc/TlsApple.cpp`: `lines.fdg`
 - `engine/grpc/TlsAndroid.cpp`: `lines.fdg`
 
+The sound engine is whole in Fledge (`sound_engine.fdg`, docs/agent-handoffs/fledge-media-sound-engine.md). Its C++ goes with the view, the client and
+the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, library `nemi_system_fdg`, with miniaudio) when the first caller moves.
+
+- `engine/audio/Audio.h`: `sound_engine.fdg`, `mixer_clip.fdg`
+- `engine/audio/AudioEngine.cpp`: `sound_engine.fdg`
+- `engine/audio/Mixer.h`: `sound_mixer.fdg`
+- `engine/audio/AudioMixer.h`: `sound_mixer.fdg`
+- `engine/audio/AudioMixer.cpp`: `sound_mixer.fdg`
+- `engine/audio/AudioFeed.h`: `sound_feed.fdg`
+- `engine/audio/AudioDecode.cpp`: `sound_device.fdg` in `engine/system/fledge`
+- `engine/audio/AudioCapture.h`: `sound_device.fdg` (`Microphone`)
+- `engine/audio/AudioCapture.cpp`: `sound_device.fdg`
+- `engine/audio/Synth.h`: `sound_maker.fdg`
+- `engine/audio/Synth.cpp`: `sound_maker.fdg`
+- `engine/audio/propagation/SoundSpace.h`: `sound_field.fdg`, `sound_space.fdg`
+- `engine/audio/propagation/SoundSpace.cpp`: `sound_field.fdg`
+- `engine/audio/propagation/SoundPropagation.h`: `sound_field.fdg`
+- `engine/audio/propagation/SoundPropagation.cpp`: `sound_field.fdg`
+- `engine/audio/contact/ContactSound.h`: `contact_body.fdg`
+- `engine/audio/contact/ContactSound.cpp`: `contact_body.fdg`
+- `engine/audio/contact/ModalShape.h`: `contact_body.fdg`
+- `engine/audio/gen/MusicCompose.h`: `sound_maker.fdg`
+- `engine/audio/gen/NoteRender.h`: `sound_maker.fdg`
+- `engine/audio/gen/ProceduralSound.h`: `sound_maker.fdg`
+- `engine/audio/gen/ProceduralSound.cpp`: `sound_maker.fdg`
+- `engine/audio/gen/SoundDescribe.h`: `sound_maker.fdg`
+- `engine/audio/gen/SoundDescribe.cpp`: `sound_maker.fdg`
+- `engine/audio/gen/SoundProvider.h`: `sound_maker.fdg`
+- `engine/audio/fledge/Contact.cpp`: `contact_body.fdg`
+- `engine/audio/fledge/Sound.cpp`: `sound_mixer.fdg`
+- `engine/audio/fledge/SoundWords.cpp`: `sound_maker.fdg`
+- `engine/audio/AudioEmitter.h`: `sound_emitters.fdg`
+- `engine/audio/contact/PhysicsSound.h`: `body_sounds.fdg`
+- `engine/audio/contact/PhysicsSound.cpp`: `body_sounds.fdg`
+- `engine/audio/SpeechPlayer.h`: `speaker.fdg`
+- `engine/audio/SpeechPlayer.cpp`: `speaker.fdg`
+- `engine/audio/NeuralSpeechBackend.h`: `neural_voices.fdg`
+- `engine/audio/NeuralSpeechBackend.cpp`: `neural_voices.fdg`
+- `engine/audio/speech/NeuralVoice.h`: `neural_voice.fdg`
+- `engine/audio/speech/NeuralVoice.cpp`: `neural_voice.fdg`
+- `engine/audio/speech/Speech.h`: `speech.fdg`
+- `engine/audio/fledge/Speech.cpp`: `speech.fdg`
+- `engine/net/Conn.h`: `net_conn.fdg`
+- `engine/net/Loopback.cpp`: `net_conn.fdg`
+- `engine/net/NetEnd.cpp`: `net_udp.fdg`
+- `engine/net/Udp.h`: `net_udp.fdg`
+- `engine/net/SecureUdp.h`: `net_udp.fdg`
+- `engine/net/Datagram.h`: `net_udp.fdg`
+- `engine/net/SimNet.h`: `net_sim.fdg`
+- `engine/net/SimNet.cpp`: `net_sim.fdg`
+- `engine/net/MatchTicket.h`: `net_tickets.fdg`
+- `engine/net/MatchTicket.cpp`: `net_tickets.fdg`
+- `engine/net/Crypto.h`: `net_tickets.fdg`
+- `engine/net/Crypto.cpp`: `net_tickets.fdg`
+- `engine/net/WebSocket.h`: `net_ways.fdg`
+- `engine/net/WebSocket.cpp`: `net_ways.fdg`
+- `engine/net/Socket.h`: `net_ways.fdg`
+- `engine/net/Socket.cpp`: `net_ways.fdg`
+- `engine/net/LanDiscovery.h`: `net_ways.fdg`
+- `engine/net/LanDiscovery.cpp`: `net_ways.fdg`
+- `engine/net/PlainHttp.h`: `net_ways.fdg`
+- `engine/net/PlainHttp.cpp`: `net_ways.fdg`
+- `engine/net/server/Server.h`: `match_host.fdg`
+- `engine/net/server/Server.cpp`: `match_host.fdg`
+- `engine/net/server/ServerInternal.h`: `match_house.fdg`
+- `engine/net/server/ServerMatch.cpp`: `match_play.fdg`
+- `engine/net/server/ServerHosted.cpp`: `match_hosted.fdg`
+- `engine/net/server/ServerReserved.cpp`: `match_guests.fdg`
+- `engine/net/server/ServerVoice.cpp`: `match_host.fdg`
+- `engine/net/server/Matchmaker.cpp`: `match_guests.fdg`
+- `engine/net/server/BattleControl.h`: `match_ports.fdg`
+- `engine/net/server/BattleControl.cpp`: `battle_control.fdg`
+- `engine/platform/input/InputFlow.cpp`: `input_names.fdg`
+- `engine/platform/input/InputFlowCore.h`: `input_names.fdg`
+- `engine/platform/input/TouchMotion.h`: `input_hands.fdg`
+- `engine/platform/EnhancedInputAdapter.h`: `input_hands.fdg`
+
 ## To speed up before 6.0.0
 
 New time (time of the C++). The price of a call from C++ goes away with the C++ around it.
@@ -384,11 +461,4 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - Client of a match: about 0.2 µs more for a frame.
 - gRPC channel: about 0.1 µs more for one `poll()`.
 - gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.
-
-## Ready, waits for its callers
-
-- `engine/platform/input/InputFlow.cpp`: `input_names.fdg`
-- `engine/platform/input/InputFlowCore.h`: `input_names.fdg`
-- `engine/platform/input/TouchMotion.h`: `input_hands.fdg`
-- `engine/platform/EnhancedInputAdapter.h`: `input_hands.fdg`
 - The whole gRPC client in Fledge (`grpc.fdg`) has not been timed against the C++ one. Only its parts have (above).

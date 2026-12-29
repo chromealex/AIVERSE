@@ -1,0 +1,559 @@
+// What the pictures of a material do to the triangles that light may not pass: holes that are cut out of them exactly, holes that a ray looks up,
+// grains and relief that shorten a ray; and pictures that move leaves. All of it only as long as the card shows precisely the pictures that are
+// kept here (engine/render/ModelCheckedAlphaDrawSidecars.h, ModelCheckedNearestCutout.h, ModelCheckedPackedWindRig.h).
+// GPU-TWIN: luma_rays.fdg in engine/compute/shaders looks the same holes up. SIMD: exempt, a few points of a picture at a time
+use cast_rows
+use drawn_model
+use gi_holes
+use gi_tree
+use gpu
+use gpu_draw
+use grain_rays
+use look_match
+use look_rows
+use macro_profile
+use math
+use model_draft
+use relief_heights as heights
+use relief_rays
+use subsurface
+use wind_rig
+
+const MOST_CUTS = 256 // pictures of one kind
+const MOST_WORK = 1048576 // that one scene may ask for
+const NO_TILE: long = -9223372036854775807
+const _MOST_SIDE = 4096
+const _MOST_SENT: long = 16777216 // bytes of holes and relief on the card
+const _MOST_MASKS = 256
+
+// How much has been looked at. Endless lists of nothing cost time too.
+struct Work { left: long }
+
+fn new_work() -> Work = Work { left: MOST_WORK }
+
+fn used(w: Work) -> long = MOST_WORK-w.left
+
+fn spend(w: Work, much: long) -> bool {
+	if much>w.left { return false }
+	w.left -= much
+	return true
+}
+
+// The holes of a picture as they went to the card with it.
+struct SentHoles {
+	id: u64 // nothing else has it
+	card: int
+	picture: gi_holes.Picture
+}
+
+// What the processor still has of a model that is on the card.
+struct Kept {
+	vertices: [model_draft.DraftVertex]
+	indices: [int]
+	moves: [[[f32]]] // of faces, by mesh and part: for each shape and vertex six numbers
+	pictures: heights.ReliefModel
+	holes: [SentHoles?] // by picture; may be shorter
+	clips: int // of movement
+}
+
+// The triangles that light may not pass
+struct Thrown {
+	tris: [gi_tree.GiTri]
+	tiles: [long] // which tile of the plain ground a triangle belongs to, or NO_TILE. Finer ground can take its place
+	covers: [cast_rows.CastCover] // of those that are not plain, by their `at`
+}
+
+fn nothing() -> Thrown = Thrown { tris: [], tiles: [], covers: [] }
+
+// Tiles in the order of x, then z.
+fn tile(x, z: int) -> long = long(x)*4294967296+long(z)+2147483648
+
+// Puts `more` behind the others.
+fn add(out, more: Thrown) {
+	let from = len(out.tris)
+	for t in more.tris { push(out.tris, t) }
+	for t in more.tiles { push(out.tiles, t) }
+	for c in more.covers {
+		var x = c
+		x.at += from
+		push(out.covers, x)
+	}
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _picture(k: Kept, i: int) -> heights.ReliefPicture? = i>=0&&i<len(k.pictures.pictures) ? k.pictures.pictures[i] : none
+
+// Its colours are those of a file, whole and not in blocks.
+fn _is_whole(p: heights.ReliefPicture) -> bool = !heights.by_graph(p)&&!p.card_packed&&!p.two_numbers&&!p.linear&&p.small_side==0&&!heights.is_made(p)
+
+fn _on_card(g: gpu.Gpu, p: heights.ReliefPicture) -> bool {
+	if let i = gpu_draw.texture_info(g, p.card) { return i.width==p.width&&i.height==p.height&&i.format==gpu_draw.RGBA8 }
+	return false
+}
+
+// The place on the picture that the material shows at a vertex; `size` for pictures in metres.
+fn _shown(l: drawn_model.Look, v: model_draft.DraftVertex, size: vec2) -> vec2 {
+	let x = v.u*l.uv_size.x
+	let y = v.v*l.uv_size.y
+	let c = cos(l.uv_turn)
+	let s = sin(l.uv_turn)
+	return vec2((c*x+s*y+l.uv_at.x)*size.x, (-s*x+c*y+l.uv_at.y)*size.y)
+}
+
+fn _near(p: vec2) -> bool = _finite(p.x)&&_finite(p.y)&&abs(p.x)<=10000.0&&abs(p.y)<=10000.0
+
+// Vertices with holes of their own are not known to look the same everywhere
+fn _is_solid(l: drawn_model.Look, v: model_draft.DraftVertex) -> bool = !l.vertex_colours||l.own_shade||(v.colour>>24&255)==255
+
+fn _may_have_holes(l: drawn_model.Look) -> bool {
+	return l.alpha==model_draft.Alpha.Mask&&!l.clear&&!l.fringe&&l.team==model_draft.Team.None&&(l.light==drawn_model.Light.Real||l.light==drawn_model.Light.Plain)&&
+		l.cutoff>0.0&&l.cutoff<=1.0&&l.colour.w>=0.0&&l.colour.w<=1.0&&_finite(l.uv_turn)
+}
+
+// ---- holes that are cut out
+
+// The picture of a mask with hard edges, as it was when it was looked at.
+struct Cut {
+	model: drawn_model.Model
+	kept: Kept
+	shape_change, look_change: u64
+	at, width, height, card: int
+	pixels: u64
+	rgba: [u8]
+}
+
+fn is_cut_now(c: Cut, g: gpu.Gpu) -> bool {
+	if c.shape_change!=c.model.shape_change||c.look_change!=c.model.look_change||c.pixels==0||c.card==0 { return false }
+	if let p = _picture(c.kept, c.at) {
+		return p.card==c.card&&p.width==c.width&&p.height==c.height&&p.near&&!p.repeats&&_is_whole(p)&&!p.packed&&!p.cover&&!p.cover_copies&&p.pixels==c.pixels&&_on_card(g, p)
+	}
+	return false
+}
+
+fn _same_cut(a, b: Cut) -> bool {
+	return a.model.id==b.model.id&&a.shape_change==b.shape_change&&a.look_change==b.look_change&&a.at==b.at&&a.card==b.card&&a.pixels==b.pixels
+}
+
+// None: this material does not cut its triangles, or not in a way that is known.
+fn cut_of(g: gpu.Gpu, m: drawn_model.Model, k: Kept, l: drawn_model.Look) -> Cut? {
+	if !_may_have_holes(l) { return none }
+	if let shown = look_rows.picture(m, l, look_rows.Slot.Colour) {
+		if let p = _picture(k, l.picture) {
+			if p.width<=0||p.height<=0||p.width>_MOST_SIDE||p.height>_MOST_SIDE||shown.card!=p.card||len(p.rgba)!=p.width*p.height*4 { return none }
+			let c = Cut { model: m, kept: k, shape_change: m.shape_change, look_change: m.look_change, at: l.picture, width: p.width, height: p.height, card: p.card, pixels: p.pixels, rgba: p.rgba }
+			return is_cut_now(c, g) ? c : none
+		}
+	}
+	return none
+}
+
+// False: there are too many.
+fn add_cut(all: [Cut], c: Cut) -> bool {
+	for x in all { if _same_cut(x, c) { return true } }
+	if len(all)>=MOST_CUTS { return false }
+	push(all, c)
+	return true
+}
+
+// A corner of what is left of a triangle: on the picture, and how much of the second and third corner is in it.
+value struct _Corner { u, v, b, c: f64 }
+
+fn _side(p: _Corner, down: bool, edge: f64, over: bool) -> f64 {
+	let d = (down ? p.v : p.u)-edge
+	return over ? d : -d
+}
+
+// The part of `p` on one side of an edge
+fn _clip(p: [_Corner], down: bool, edge: f64, over: bool) -> [_Corner] {
+	let out: [_Corner] = []
+	if len(p)==0 { return out }
+	var a = p[len(p)-1]
+	var from = _side(a, down, edge, over)
+	for b in p {
+		let to = _side(b, down, edge, over)
+		if (from>=0.0)!=(to>=0.0) {
+			let t = from/(from-to)
+			push(out, _Corner { u: a.u+(b.u-a.u)*t, v: a.v+(b.v-a.v)*t, b: a.b+(b.b-a.b)*t, c: a.c+(b.c-a.c)*t })
+		}
+		if to>=0.0 { push(out, b) }
+		a = b
+		from = to
+	}
+	return out
+}
+
+fn _mix(a, b, c: f32, p: _Corner) -> f32 = f32((1.0-p.b-p.c)*f64(a)+p.b*f64(b)+p.c*f64(c))
+
+fn _point(t: gi_tree.GiTri, p: _Corner) -> vec4 = vec4(_mix(t.a.x, t.b.x, t.c.x, p), _mix(t.a.y, t.b.y, t.c.y, p), _mix(t.a.z, t.b.z, t.c.z, p), 0.0)
+
+fn _cell(x: f64, size: int) -> int = int(min(max(floor(x*f64(size)), 0.0), f64(size-1)))
+
+fn _wide(uv: vec2) -> bool = _finite(uv.x)&&_finite(uv.y)
+
+// What a triangle leaves between the holes. Cells of the picture that touch in a row stay together; outside of the picture its last cells go on.
+// False: there is not enough room for it, or it asks for too much work; `out` is then as it was.
+fn cut(c: Cut, l: drawn_model.Look, t: gi_tree.GiTri, a, b, d: vec2, tile: long, limit: int, w: Work, out: Thrown) -> bool {
+	if len(out.tris)>limit||!_wide(a)||!_wide(b)||!_wide(d) { return false }
+	let left = _cell(f64(min(min(a.x, b.x), d.x)), c.width)
+	let right = _cell(f64(max(max(a.x, b.x), d.x)), c.width)
+	let top = _cell(f64(min(min(a.y, b.y), d.y)), c.height)
+	let bottom = _cell(f64(max(max(a.y, b.y), d.y)), c.height)
+	if !spend(w, long(right-left+1)*long(bottom-top+1)) { return false }
+	let whole = [_Corner { u: f64(a.x), v: f64(a.y), b: 0.0, c: 0.0 }, _Corner { u: f64(b.x), v: f64(b.y), b: 1.0, c: 0.0 }, _Corner { u: f64(d.x), v: f64(d.y), b: 0.0, c: 1.0 }]
+	let made: [gi_tree.GiTri] = []
+	for y in top..bottom+1 {
+		var row = whole
+		if y>0 { row = _clip(row, true, f64(y)/f64(c.height), true) }
+		if y+1<c.height { row = _clip(row, true, f64(y+1)/f64(c.height), false) }
+		if len(row)<3 { continue }
+		var x = left
+		while x<=right {
+			let first = x
+			while x<=right&&_is_there(c, l, x, y) { x++ }
+			if x==first {
+				x++
+				continue
+			}
+			var p = row
+			if first>0 { p = _clip(p, false, f64(first)/f64(c.width), true) }
+			if x<c.width { p = _clip(p, false, f64(x)/f64(c.width), false) }
+			for k in 1..len(p)-1 {
+				let area = (p[k].b-p[0].b)*(p[k+1].c-p[0].c)-(p[k].c-p[0].c)*(p[k+1].b-p[0].b)
+				if area<=0.0 { continue }
+				if len(made)>=limit-len(out.tris) { return false }
+				push(made, gi_tree.GiTri { a: _point(t, p[0]), b: _point(t, p[k]), c: _point(t, p[k+1]), color: vec4(0.0) })
+			}
+		}
+	}
+	for x in made {
+		push(out.tris, x)
+		push(out.tiles, tile)
+	}
+	return true
+}
+
+fn _is_there(c: Cut, l: drawn_model.Look, x, y: int) -> bool = f32(c.rgba[(y*c.width+x)*4+3])/255.0*l.colour.w>=l.cutoff
+
+// The place of a vertex on the picture of a mask; none if the vertex has a hole of its own, or lies too far out.
+fn on_mask(l: drawn_model.Look, v: model_draft.DraftVertex) -> vec2? {
+	if !_is_solid(l, v) { return none }
+	let p = _shown(l, v, vec2(1.0))
+	return _near(p) ? p : none
+}
+
+// ---- leaves on twigs on branches: the pictures that say how they sway
+
+struct RigPicture {
+	at, width, height, card: int
+	pixels: u64
+}
+
+struct Rig {
+	model: drawn_model.Model
+	kept: Kept
+	shape_change, look_change: u64
+	parts, masks: RigPicture
+	words: [u32] // for moved_vertices
+	curves: [u8]
+}
+
+fn _is_rig_picture(g: gpu.Gpu, k: Kept, r: RigPicture) -> bool {
+	if r.card==0||r.pixels==0 { return false }
+	if let p = _picture(k, r.at) {
+		return p.card==r.card&&p.width==r.width&&p.height==r.height&&_is_whole(p)&&p.near&&!p.repeats&&p.pixels==r.pixels&&_on_card(g, p)
+	}
+	return false
+}
+
+fn is_rig_now(r: Rig, g: gpu.Gpu) -> bool {
+	return r.shape_change==r.model.shape_change&&r.look_change==r.model.look_change&&_is_rig_picture(g, r.kept, r.parts)&&_is_rig_picture(g, r.kept, r.masks)
+}
+
+fn _same_rig(a, b: Rig) -> bool {
+	return a.model.id==b.model.id&&a.shape_change==b.shape_change&&a.look_change==b.look_change&&a.parts.at==b.parts.at&&a.masks.at==b.masks.at&&
+		a.parts.card==b.parts.card&&a.masks.card==b.masks.card&&a.parts.pixels==b.parts.pixels&&a.masks.pixels==b.masks.pixels
+}
+
+fn _rig_picture(g: gpu.Gpu, m: drawn_model.Model, k: Kept, l: drawn_model.Look, slot: int) -> RigPicture? {
+	if slot>=len(l.graph_pictures) { return none }
+	let at = l.graph_pictures[slot]
+	if let p = _picture(k, at) {
+		if p.width!=wind_rig.WIDTH||p.height<=0||p.height>_MOST_SIDE||p.card==0||look_rows.graph_card(m, l, slot, 0)!=p.card||len(p.rgba)!=p.width*p.height*4 { return none }
+		let r = RigPicture { at, width: p.width, height: p.height, card: p.card, pixels: p.pixels }
+		return _is_rig_picture(g, k, r) ? r : none
+	}
+	return none
+}
+
+fn is_rig(l: drawn_model.Look) -> bool {
+	if let x = l.graph { return x.kind==drawn_model.GraphKind.Wind }
+	return false
+}
+
+// `known`: a rig that is already there is not read again.
+fn rig_of(g: gpu.Gpu, m: drawn_model.Model, k: Kept, l: drawn_model.Look, known: [Rig]) -> Rig? {
+	if !is_rig(l) { return none }
+	if let parts = _rig_picture(g, m, k, l, 0) {
+		if let masks = _rig_picture(g, m, k, l, 1) {
+			if parts.card==masks.card { return none }
+			let r = Rig { model: m, kept: k, shape_change: m.shape_change, look_change: m.look_change, parts, masks, words: [], curves: [] }
+			for x in known { if _same_rig(x, r) { return x } }
+			let bytes = k.pictures.pictures[parts.at].rgba
+			r.curves = k.pictures.pictures[masks.at].rgba
+			let count = int(bytes[0])+int(bytes[1])*256
+			if bytes[3]!=1||bytes[2]>40||count==0||count>=wind_rig.NO_PART||(1+count*4)*4>len(bytes)||len(r.curves)>_MOST_MASKS*wind_rig.SAMPLES { return none }
+			for i in 0..len(bytes)/4 {
+				let word: long = long(bytes[i*4])+long(bytes[i*4+1])*256+long(bytes[i*4+2])*65536+long(bytes[i*4+3])*16777216
+				push(r.words, u32(word))
+			}
+			return r
+		}
+	}
+	return none
+}
+
+// False: there are too many.
+fn add_rig(all: [Rig], r: Rig) -> bool {
+	for x in all { if _same_rig(x, r) { return true } }
+	if len(all)>=MOST_CUTS { return false }
+	push(all, r)
+	return true
+}
+
+// ---- holes, grains and relief that a ray looks up
+
+struct HolesSource {
+	model: drawn_model.Model
+	kept: Kept
+	shape_change, look_change: u64
+	at: int
+	holes: SentHoles
+}
+
+struct GrainsSource {
+	model: drawn_model.Model
+	kept: Kept
+	shape_change, look_change: u64
+	vertices, indices: int
+	at, card: int // the normals
+	look: drawn_model.Look // that was drawn
+}
+
+struct ReliefSource {
+	model: drawn_model.Model
+	pictures: heights.ReliefModel
+	shape_change: u64
+	vertices, indices: int
+	look: drawn_model.Look
+	kept: heights.KeptHeights
+}
+
+// All that the triangles of a scene need besides themselves
+struct Sides {
+	fine, relief: bool // grains, and relief too
+	holes: [HolesSource]
+	pictures: [gi_holes.Picture] // what `source` of a cover counts
+	ids: [u64] // of these
+	bytes: long
+	grains: [GrainsSource]
+	reliefs: [ReliefSource] // the same for relief
+	relief_bytes, sent_bytes: long // of the reliefs: here, and on the card
+	with_grains, with_relief: int // triangles
+}
+
+fn new_sides() -> Sides {
+	return Sides { fine: false, relief: false, holes: [], pictures: [], ids: [], bytes: 0, grains: [], reliefs: [], relief_bytes: 0, sent_bytes: 0, with_grains: 0, with_relief: 0 }
+}
+
+fn _is_holes_now(s: HolesSource, g: gpu.Gpu) -> bool {
+	let h = s.holes
+	if s.shape_change!=s.model.shape_change||s.look_change!=s.model.look_change||h.card==0||s.at>=len(s.kept.holes) { return false }
+	if let now = s.kept.holes[s.at] { if now.id!=h.id { return false } } else { return false }
+	if let p = _picture(s.kept, s.at) {
+		if p.card!=h.card||!_is_whole(p)||p.packed||p.cover||p.width<=0||p.height<=0||len(h.picture.levels)==0 { return false }
+		let first = h.picture.levels[0]
+		let last = h.picture.levels[len(h.picture.levels)-1]
+		if first.width!=p.width||first.height!=p.height||h.picture.repeat_u!=p.repeats||h.picture.repeat_v!=p.repeats { return false }
+		if p.near&&(h.picture.filter!=0||p.cover_copies||len(h.picture.levels)!=1) { return false }
+		if !p.near&&(h.picture.filter!=2||!p.cover_copies||last.width!=1||last.height!=1) { return false }
+		return _on_card(g, p)
+	}
+	return false
+}
+
+fn _is_grains_now(s: GrainsSource, g: gpu.Gpu) -> bool {
+	let m = s.model
+	if s.shape_change!=m.shape_change||s.look_change!=m.look_change||s.vertices!=m.vertices||s.indices!=m.indices||s.card==0 { return false }
+	if let p = _picture(s.kept, s.at) {
+		if p.card!=s.card { return false }
+		if let i = gpu_draw.texture_info(g, p.card) { return i.width>0&&i.height>0 }
+	}
+	return false
+}
+
+fn _is_relief_now(s: ReliefSource, g: gpu.Gpu) -> bool {
+	let m = s.model
+	return s.shape_change==m.shape_change&&s.vertices==m.vertices&&s.indices==m.indices&&heights.still_kept(s.kept, g, s.pictures, s.look)
+}
+
+fn are_sides_now(s: Sides, g: gpu.Gpu) -> bool {
+	return all(s.holes, x => _is_holes_now(x, g))&&all(s.grains, x => _is_grains_now(x, g))&&all(s.reliefs, x => _is_relief_now(x, g))
+}
+
+// The number of the picture in `pictures`, or -1: rays cannot look these holes up.
+fn holes_of(s: Sides, g: gpu.Gpu, m: drawn_model.Model, k: Kept, l: drawn_model.Look, w: Work) -> int {
+	if !_may_have_holes(l) { return -1 }
+	if let shown = look_rows.picture(m, l, look_rows.Slot.Colour) {
+		if l.picture>=len(k.holes) { return -1 }
+		if let h = k.holes[l.picture] {
+			let x = HolesSource { model: m, kept: k, shape_change: m.shape_change, look_change: m.look_change, at: l.picture, holes: h }
+			if shown.card!=h.card||!_is_holes_now(x, g)||!spend(w, long(len(s.holes)+len(s.pictures)+len(h.picture.levels))) { return -1 }
+			return _note_holes(s, x) ? _note_picture(s, h) : -1
+		}
+	}
+	return -1
+}
+
+fn _note_holes(s: Sides, x: HolesSource) -> bool {
+	for o in s.holes {
+		if o.model.id==x.model.id&&o.at==x.at { return o.shape_change==x.shape_change&&o.look_change==x.look_change&&o.holes.id==x.holes.id }
+	}
+	if len(s.holes)>=cast_rows.MOST_PICTURES { return false }
+	push(s.holes, x)
+	return true
+}
+
+fn _note_picture(s: Sides, h: SentHoles) -> int {
+	for i in 0..len(s.ids) { if s.ids[i]==h.id { return i } }
+	if len(s.ids)>=cast_rows.MOST_PICTURES { return -1 }
+	var bytes = s.bytes
+	for l in h.picture.levels { bytes += long(len(l.alpha)) }
+	if bytes>cast_rows.MOST_BYTES||s.relief&&(bytes+s.sent_bytes>_MOST_SENT||bytes+s.relief_bytes>cast_rows.MOST_BYTES) { return -1 }
+	push(s.pictures, h.picture)
+	push(s.ids, h.id)
+	s.bytes = bytes
+	return len(s.ids)-1
+}
+
+fn _is_plain(l: drawn_model.Look) -> bool {
+	return l.alpha==model_draft.Alpha.Opaque&&!l.clear&&!l.fringe&&!l.both_sides&&l.graph==none&&l.light==drawn_model.Light.Real&&l.team==model_draft.Team.None&&l.colour.w==1.0
+}
+
+fn _is_small(k: Kept, l: drawn_model.Look) -> bool {
+	if let p = _picture(k, l.picture) { return p.small_side!=0 }
+	return false
+}
+
+// Whether rays may look up the grains of this material.
+fn grains_of(s: Sides, g: gpu.Gpu, m: drawn_model.Model, k: Kept, l: drawn_model.Look, w: Work) -> bool {
+	if !s.fine||!heights.has_grains(l)||l.heights>=0||!_is_plain(l)||!_finite(l.uv_turn) { return false }
+	if let shown = look_rows.picture(m, l, look_rows.Slot.Normal) {
+		if let p = _picture(k, l.normals) {
+			if heights.by_graph(p)||p.small_side!=0||p.card==0||shown.card!=p.card||look_rows.picture(m, l, look_rows.Slot.Colour)!=none&&_is_small(k, l) { return false }
+			let x = GrainsSource { model: m, kept: k, shape_change: m.shape_change, look_change: m.look_change, vertices: m.vertices, indices: m.indices, at: l.normals, card: p.card, look: drawn_model.copied(l) }
+			if !_is_grains_now(x, g)||!spend(w, long(len(s.grains)+1)) { return false }
+			for o in s.grains {
+				if o.model.id!=m.id||o.at!=x.at { continue }
+				if !_is_grains_now(o, g)||o.card!=x.card { return false }
+				if look_match.same(m, o.look, m, l, false, (_m, x) => _heights_card(k, x)) { return true }
+			}
+			if len(s.grains)>=cast_rows.MOST_PICTURES { return false }
+			push(s.grains, x)
+			return true
+		}
+	}
+	return false
+}
+
+fn _heights_card(k: Kept, l: drawn_model.Look) -> int {
+	if let p = heights.pair(k.pictures, l) { return p.heights.card }
+	return 0
+}
+
+// The number of the relief in `reliefs`, or -1: rays cannot look it up.
+fn relief_of(s: Sides, g: gpu.Gpu, m: drawn_model.Model, k: Kept, l: drawn_model.Look, w: Work) -> int {
+	let b = l.block
+	if !s.relief||!s.fine||!heights.heights_wanted(l)||!_is_plain(l)||b.mode!=subsurface.Mode.None||l.scatter!=0.0||l.through!=0.0||!spend(w, long(len(s.reliefs)+1)) { return -1 }
+	if look_rows.picture(m, l, look_rows.Slot.Colour)!=none {
+		if let p = _picture(k, l.picture) { if p.small_side!=0||heights.by_graph(p) { return -1 } }
+	}
+	for i in 0..len(s.reliefs) {
+		let o = s.reliefs[i]
+		if o.model.id!=m.id { continue }
+		if !_is_relief_now(o, g) { return -1 }
+		if heights.still_kept(o.kept, g, k.pictures, l) { return i }
+	}
+	if len(s.reliefs)>=cast_rows.MOST_RELIEFS { return -1 }
+	if let p = _picture(k, heights.heights_of(l)) {
+		if let sent = p.sent {
+			let points = long(sent.width)*sent.height
+			let bytes = long(len(sent.bytes))
+			let here = points*16
+			if s.bytes+s.sent_bytes+bytes>_MOST_SENT||s.relief_bytes+here>gi_holes.RELIEF_BYTES||s.bytes+s.relief_bytes+here>cast_rows.MOST_BYTES||!spend(w, points) { return -1 }
+			if let kept = heights.keep(g, k.pictures, l) {
+				push(s.reliefs, ReliefSource { model: m, pictures: k.pictures, shape_change: m.shape_change, vertices: m.vertices, indices: m.indices, look: drawn_model.copied(l), kept })
+				s.relief_bytes += here
+				s.sent_bytes += bytes
+				return len(s.reliefs)-1
+			}
+		}
+	}
+	return -1
+}
+
+// The place of a vertex on the grains, in metres, or on the relief; none if it is nowhere.
+fn on_fine(l: drawn_model.Look, v: model_draft.DraftVertex, metres: bool) -> vec2? {
+	let p = _shown(l, v, metres ? vec2(l.fine.tile_u, l.fine.tile_v) : vec2(1.0))
+	return _finite(p.x)&&_finite(p.y) ? p : none
+}
+
+fn _plain_cover(a, b, c: vec2, at: int) -> cast_rows.CastCover {
+	return cast_rows.CastCover { seed: 0, cell: 0.0, small: 0.0, large: 0.0, tall: 0.0, aspect: 0.0, density: 0.0, shade: 0.0, layout: 0, ua: a, ub: b, uc: c,
+		alpha_a: 1.0, alpha_b: 1.0, alpha_c: 1.0, base: 1.0, cutoff: 0.5, kind: cast_rows.OPAQUE, source: -1, at }
+}
+
+fn mask_cover(l: drawn_model.Look, picture: int, a, b, c: vec2, at: int) -> cast_rows.CastCover {
+	var x = _plain_cover(a, b, c, at)
+	x.kind = cast_rows.PICTURE
+	x.source = picture
+	x.base = l.colour.w
+	x.cutoff = l.cutoff
+	return x
+}
+
+// The surface is seen as flat only where the normals of the corners are those of the triangle.
+fn _is_flat(x: grain_rays.GrainAxes, a, b, c: vec3) -> bool = x.good&&!(dot(a, x.normal)<0.999)&&!(dot(b, x.normal)<0.999)&&!(dot(c, x.normal)<0.999)
+
+fn _has_room(s: Sides) -> bool = s.with_grains+s.with_relief<cast_rows.MOST_SPECIAL
+
+// None: rays cannot look at grains on this triangle. `ups`: the normals of its corners.
+fn grains_cover(s: Sides, l: drawn_model.Look, places, ups: [vec3], a, b, c: vec2, at: int) -> cast_rows.CastCover? {
+	let f = l.fine
+	var x = _plain_cover(a, b, c, at)
+	x.kind = cast_rows.GRAINS
+	x.seed = f.seed
+	x.cell = f.cell
+	x.small = f.small
+	x.large = f.large
+	x.tall = f.relief<f.tall ? f.relief : f.tall
+	x.aspect = f.aspect
+	x.density = f.density
+	x.shade = f.shade
+	x.layout = f.layout
+	if !_has_room(s)||!grain_rays.good_triangle(cast_rows.ground(x), places[0], places[1], places[2], a, b, c) { return none }
+	if !_is_flat(grain_rays.axes(places[1]-places[0], places[2]-places[0], a, b, c), ups[0], ups[1], ups[2]) { return none }
+	s.with_grains++
+	return x
+}
+
+fn relief_cover(s: Sides, source: int, places, ups: [vec3], a, b, c: vec2, at: int) -> cast_rows.CastCover? {
+	if !_has_room(s)||source>=len(s.reliefs) { return none }
+	let r = s.reliefs[source].kept
+	if !_is_flat(relief_rays.picture_axes(r.fine, r.picture, r.grains, places[0], places[1], places[2], a, b, c), ups[0], ups[1], ups[2]) { return none }
+	var x = _plain_cover(a, b, c, at)
+	x.kind = cast_rows.RELIEF
+	x.source = source
+	s.with_relief++
+	return x
+}

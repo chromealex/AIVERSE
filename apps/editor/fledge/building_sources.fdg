@@ -1,0 +1,171 @@
+// The files behind buildings that Studio has made: the recipes in content/GeneratedBuildings, the textures and materials that went into one as they are
+// now, and what a texture was baked from. What follows from them is in building_upkeep.fdg.
+use asset_index as assets
+use building_upkeep as upkeep
+use fs
+use game_data as data
+use project_lists as lists
+use replays
+use safe_files as safe
+
+const _FOLDER = "GeneratedBuildings"
+const _MOST_FILES = 2000
+const _MOST_RECIPE = 262144
+const _MOST_TEXTURE = 16777216
+const _MOST_SET = 524288
+
+fn _is_recipe(name: str) -> bool = ends_with(name, ".json")&&contains(name, ".glb.recipe.json")
+
+// The file inside `root`, or none if there is a link on the way.
+fn _straight(root, path: str) -> str? {
+	var at = root
+	for part in split(path, "/") {
+		at = fs.join(at, part)
+		if part==""||part=="."||part==".."||fs.is_link(at) { return none }
+	}
+	return at
+}
+
+// {"settings", "bytes", "fingerprint"}, {"settings", "wrong"}, or null for no texture of the project.
+fn _now(root: str, x: assets.Index, guid: str) -> data.Node {
+	if let e = assets.texture(x, guid) {
+		let out = data.new_object()
+		data.put(out, "settings", e.settings)
+		let why = _measure(root, e.path, out)
+		if why!="" { data.put(out, "wrong", data.text_of(why)) }
+		return out
+	}
+	return data.nothing()
+}
+
+fn _measure(root, path: str, out: data.Node) -> str {
+	let file = _straight(root, path)??""
+	if file==""||!safe.is_plain(file) { return "Texture source unavailable or unsafe" }
+	if let i = fs.info(file) { if i.size>_MOST_TEXTURE { return "Texture exceeds supported input budget" } }
+	if let bytes = safe.read(file) {
+		data.put(out, "bytes", data.number_of(len(bytes)))
+		data.put(out, "fingerprint", data.text_of(upkeep.mark(bytes)))
+		return ""
+	}
+	return "Texture bytes could not be read"
+}
+
+// What has changed since the building was made, [{"guid", "reason"}]; empty: nothing.
+fn stale(project: str, recipe: data.Node, x: assets.Index) -> data.Node! {
+	let root = lists.content_folder(project)?
+	let asked = data.new_object()
+	data.put(asked, "recipe", recipe)
+	let facts = data.new_list()
+	for guid in upkeep.watched(asked)?.items { push(facts.items, _now(root, x, guid.text)) }
+	data.put(asked, "facts", facts)
+	let file = fs.join(project, "materials.json")
+	if recipe.kind==data.OBJECT&&data.has_name(recipe, "materialDependencies")&&safe.is_plain(file) {
+		data.put(asked, "library", data.member(assets.document(file)?, "materials"))
+	}
+	return upkeep.stale(asked)?
+}
+
+// {"stale": [{"recipe", "changes"}]} of all buildings of the project.
+fn all_stale(project: str, x: assets.Index) -> data.Node! {
+	let folder = fs.join(lists.content_folder(project)?, _FOLDER)
+	let items = data.new_list()
+	if fs.is_dir(folder) {
+		assets.rebuild(x, true)?
+		let names = fs.list(folder)?
+		if len(names)>_MOST_FILES { fail("Generated building scan budget exceeded") }
+		for name in names {
+			let file = fs.join(folder, name)
+			if !_is_recipe(name)||!safe.is_plain(file) { continue }
+			let changes = stale(project, assets.document(file)?, x)?
+			if len(changes.items)==0 { continue }
+			let row = data.new_object()
+			data.put(row, "recipe", data.text_of(_FOLDER+"/"+name))
+			data.put(row, "changes", changes)
+			push(items.items, row)
+		}
+	}
+	let out = data.new_object()
+	data.put(out, "stale", items)
+	return out
+}
+
+// What a texture was baked from, as the list beside it says; that is no proof that its bytes are still the same.
+fn provenance(project, guid: str, x: assets.Index) -> data.Node! {
+	if project==""||!replays.is_guid(guid) { fail("Invalid texture provenance request") }
+	assets.rebuild(x, true)?
+	if let e = assets.texture(x, guid) {
+		let out = data.new_object()
+		data.put(out, "guid", data.text_of(guid))
+		data.put(out, "path", data.text_of(e.path))
+		data.put(out, "manifestFound", _truth(false))
+		let asked = data.new_object()
+		data.put(asked, "path", data.text_of(e.path))
+		let set = upkeep.set_of(asked)?.text
+		if set=="" { return out }
+		let root = lists.content_folder(project)?
+		let file = _straight(root, set)??""
+		if file==""||(_straight(root, e.path)??"")==""||!safe.is_plain(file)||fs.info(file)?.size>_MOST_SET { return out }
+		data.put(asked, "set", assets.document(file)?)
+		let from = upkeep.origin(asked)?
+		if !data.has_name(from, "output") { return out }
+		data.put(out, "manifestFound", _truth(true))
+		data.put(out, "manifestPath", data.text_of(set))
+		for i in 0..len(from.names) { data.put(out, from.names[i], from.items[i]) }
+		return out
+	}
+	fail("Unknown texture asset")
+}
+
+fn _truth(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(on), names: [], items: [] }
+
+// The file of a recipe that the page names.
+fn recipe_file(project, path: str) -> str! {
+	let root = lists.content_folder(project)?
+	let asked = data.new_object()
+	data.put(asked, "path", data.text_of(path))
+	upkeep.recipe_path(asked)?
+	if let file = _straight(root, path) {
+		if !fs.exists(file) { fail("Building recipe source unavailable or symbolic link") }
+		if !safe.is_plain(file)||fs.info(file)?.size>_MOST_RECIPE { fail("Invalid generated recipe file") }
+		return file
+	}
+	fail("Building recipe source unavailable or symbolic link")
+}
+
+// The recipes that the page can choose from.
+fn recipes(project: str) -> [str]! {
+	let folder = fs.join(lists.content_folder(project)?, _FOLDER)
+	if fs.is_link(folder)||!fs.is_dir(folder) { return [] }
+	let names = fs.list(folder)?
+	if len(names)>_MOST_FILES { fail("Too many generated building assets") }
+	let out: [str] = []
+	for name in names {
+		let file = fs.join(folder, name)
+		if _is_recipe(name)&&safe.is_plain(file)&&fs.info(file)?.size<=_MOST_RECIPE { push(out, _FOLDER+"/"+name) }
+	}
+	return out
+}
+
+fn _name_of(count: [int]) -> str {
+	count[0] += 1
+	return join(map(range(0, 16), i => chr(count[0])), "")
+}
+
+test "a texture of a building has changed" {
+	let dir = fs.temp_dir()?
+	fs.make_dir(dir+"/content/"+_FOLDER)?
+	fs.write(dir+"/content/a.png", "123")?
+	let count = [0]
+	let x = assets.index(dir, assets.Host { random: () => _name_of(count), is_recoverable: p => false, publish: e => false })?
+	assets.rebuild(x, true)?
+	let a = assets.by_path(x, "a.png")?
+	let row = "{\"guid\":\""+a.guid+"\",\"settings\":"+data.write(a.settings)+",\"sourceBytes\":3,\"contentFingerprint\":\""+upkeep.mark("123")+"\"}"
+	fs.write(dir+"/content/"+_FOLDER+"/h.glb.recipe.json", "{\"textureDependencies\":["+row+"]}")?
+	assert join(recipes(dir)?, ",")=="GeneratedBuildings/h.glb.recipe.json"
+	assert data.write(all_stale(dir, x)?)=="{\"stale\":[]}"
+	fs.write(dir+"/content/a.png", "124")?
+	assert contains(data.write(all_stale(dir, x)?), "Texture source bytes changed")
+	assert contains(data.write(provenance(dir, a.guid, x)?), "\"manifestFound\":false")
+	assert (recipe_file(dir, "a.png")??"no")=="no"&&ends_with(recipe_file(dir, "GeneratedBuildings/h.glb.recipe.json")?, "h.glb.recipe.json")
+	fs.remove(dir)?
+}

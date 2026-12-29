@@ -1,0 +1,83 @@
+// What a host tells an animation by name: numbers, vectors, and the world around the model that feet and hands ask.
+use model_draft
+use touch
+
+const _MOST = 128 // names of each kind, and letters of a name
+const _FARTHEST: f32 = 1000000.0
+
+struct Wishes {
+	around: touch.TouchWorld?
+	numbers: {str: f32}
+	vectors: {str: vec3}
+}
+
+fn none_yet() -> Wishes {
+	let numbers: {str: f32} = {}
+	let vectors: {str: vec3} = {}
+	return Wishes { around: none, numbers: numbers, vectors: vectors }
+}
+
+fn copied(w: Wishes) -> Wishes {
+	let out = none_yet()
+	out.around = w.around
+	for name in keys(w.numbers) { out.numbers[name] = w.numbers[name] }
+	for name in keys(w.vectors) { out.vectors[name] = w.vectors[name] }
+	return out
+}
+
+fn _usable(x: f32) -> bool = abs(x)<=_FARTHEST
+
+fn _named(name: str) -> bool = name!=""&&len(name)<=_MOST
+
+// False: it cannot be one, nothing has changed.
+fn set(w: Wishes, name: str, x: f32) -> bool {
+	if !_named(name)||!_usable(x)||!has(w.numbers, name)&&len(w.numbers)>=_MOST { return false }
+	w.numbers[name] = x
+	return true
+}
+
+fn aim(w: Wishes, name: str, v: vec3) -> bool {
+	if !_named(name)||!_usable(v.x)||!_usable(v.y)||!_usable(v.z)||!has(w.vectors, name)&&len(w.vectors)>=_MOST { return false }
+	w.vectors[name] = v
+	return true
+}
+
+fn finite(x: f32) -> bool = x-x==0.0
+
+fn number(w: Wishes, name: str, other: f32) -> f32 = has(w.numbers, name) ? w.numbers[name] : other
+
+fn usual(w: Wishes, name: str, other: f32) -> f32 {
+	let x = number(w, name, other)
+	return finite(x) ? x : other
+}
+
+// A weight that a parameter may set.
+fn part(w: Wishes, name: str, other: f32) -> f32 {
+	let x: f32 = has(w.numbers, name) ? w.numbers[name] : 0.0/0.0
+	return finite(x) ? min(max(x, 0.0), 1.0) : other
+}
+
+fn aimed(w: Wishes, name: str) -> bool = has(w.vectors, name)&&touch.finite(w.vectors[name])
+
+fn vector(w: Wishes, name: str, other: vec3) -> vec3 = aimed(w, name) ? w.vectors[name] : other
+
+fn _no_hit() -> touch.TouchHit = touch.nothing()
+
+// A world where a model stands at `host`; nothing answers there until the host says so.
+fn world(host: mat4) -> touch.TouchWorld {
+	return touch.TouchWorld { host: host, back: model_draft.inverse(host), known: true, sees: false, feels: false, moves: false, ray: (a, b) => _no_hit(),
+		ball: (a, r) => _no_hit(), surface: id => touch.TouchFrame { at: mat4(1.0), found: false } }
+}
+
+fn world_around(w: Wishes) -> touch.TouchWorld {
+	if let a = w.around { return a }
+	let out = world(mat4(1.0))
+	out.known = false
+	return out
+}
+
+test "names and numbers that are of no use" {
+	let w = none_yet()
+	assert set(w, "speed", 2.0)&&!set(w, "", 1.0)&&!set(w, "speed", 0.0/0.0)&&!set(w, "far", 2000000.0)&&number(w, "speed", 0.0)==2.0
+	assert aim(w, "goal", vec3(1.0))&&!aim(w, "goal", vec3(0.0, 1.0/0.0, 0.0))&&vector(w, "goal", vec3(0.0)).x==1.0&&!aimed(w, "speed")
+}

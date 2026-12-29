@@ -2,17 +2,17 @@
 version = "1"
 
 [root]
-decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec", id = "decimate" }
-zstd = { spec = "git+https://github.com/chromealex/fledge dir:packages/zstd@ref:90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec", id = "zstd" }
-spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec", id = "spatial" }
-graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec", id = "graphs" }
+decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:daf7494932fd4fcf507c0c8a6584fdedb72497b1", id = "decimate" }
+zstd = { spec = "git+https://github.com/chromealex/fledge dir:packages/zstd@ref:daf7494932fd4fcf507c0c8a6584fdedb72497b1", id = "zstd" }
+spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:daf7494932fd4fcf507c0c8a6584fdedb72497b1", id = "spatial" }
+graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:daf7494932fd4fcf507c0c8a6584fdedb72497b1", id = "graphs" }
 
 [[package]]
 id = "decimate"
 name = "decimate"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/decimate"
-rev = "90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec"
+rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1"
 hash = "sha256-9ab576b69d0c3eea326b2722887912edb34ab03c90c3cc8acb0ff90d479cc847"
 
 [[package]]
@@ -20,7 +20,7 @@ id = "zstd"
 name = "zstd"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/zstd"
-rev = "90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec"
+rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1"
 hash = "sha256-a0657795f0d9a34287743d2c5ca25db57e543cedcd3fa412b7704acbee80a3df"
 
 [[package]]
@@ -28,7 +28,7 @@ id = "spatial"
 name = "spatial"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/spatial"
-rev = "90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec"
+rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1"
 hash = "sha256-b57a99c63162140638dd80c89d0c5f05b4019866e760a666f08064202fa4c3dd"
 
 [[package]]
@@ -36,5 +36,5 @@ id = "graphs"
 name = "graphs"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/graphs"
-rev = "90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec"
-hash = "sha256-1cbe1cbbf9e1e6ce8fb0bdd22395896829b254b715142465933cd59d5d022a69"
+rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1"
+hash = "sha256-6ea0f20112e5f9b9532d3feb16079b94019f91b68d0d01f088b41e859087833b"

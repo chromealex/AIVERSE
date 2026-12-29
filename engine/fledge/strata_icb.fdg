@@ -1,0 +1,174 @@
+// Draws of STRATA clusters that a card with Metal encodes itself (engine/render/StrataMetalIcbArguments.h, StrataMetalIcbProbe.h): to check that way, no
+// picture of the renderer comes from it. One in a frame, and it is drawn once.
+// GPU-TWIN: `encode` of engine/compute/shaders/strata_select.fdg. SIMD: exempt, it orders the work of the card.
+use drawn_model
+use gpu
+use gpu_draw
+use gpu_rays
+use strata_chooser
+use strata_costs
+use strata_cull
+use strata_source
+
+struct _Slot {
+	commands, status: int
+	fence, token: long
+}
+
+// What the draws of this frame are for.
+struct _Active {
+	frame, fence, token: long
+	status: int
+	rows: strata_source.SourceRows
+	draw: strata_source.CardDraw
+	watched: strata_chooser.Watch
+	row: [u32]
+	used, drawn, asked: bool
+}
+
+struct Icbs {
+	kernel: fn() -> ptr
+	made: int
+	last: long // frame
+	slots: [_Slot]
+	active: _Active?
+}
+
+fn icbs(kernel: fn() -> ptr) -> Icbs = Icbs { kernel, made: 0, last: 0, slots: _no_slots(), active: none }
+
+fn _no_slots() -> [_Slot] {
+	let out: [_Slot] = []
+	for _ in 0..3 { push(out, _Slot { commands: 0, status: 0, fence: 0, token: 0 }) }
+	return out
+}
+
+// The numbers of `encode`.
+struct EncodeArgs {
+	room, commands, staged_first, staged, first, count, base_vertex, token, primitive, material: u32
+}
+
+fn args_fine(a: EncodeArgs) -> bool {
+	return a.room>0&&a.room<=256&&a.commands>=2&&a.commands<=256&&a.commands>=a.room&&a.staged>0&&a.staged%3==0&&a.count>0&&a.count%3==0&&long(a.staged_first)+long(a.staged)<=4294967295&&
+		long(a.first)+long(a.count)<=4294967295&&a.base_vertex<=2147483647&&a.token!=0
+}
+
+// Writes the commands after a choice with a mask. The buffers belong to the caller, until the card is done.
+fn encode(g: gpu.Gpu, o: Icbs, c: strata_cull.Chosen, a: EncodeArgs, commands, status: int) -> bool {
+	if gpu.fact(g, gpu.BACKEND)!=gpu.METAL||!gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g)||gpu.fence(g)==0||!gpu.can_update_shared(g) { return false }
+	if c.ranges==0||c.counters==0||c.instances==0||c.most==0||c.draws!=0||!c.masked||c.with_history||c.instances!=1||c.frame!=gpu.frame(g)||!args_fine(a)||long(c.most)!=long(a.room) { return false }
+	if commands==status||commands==c.ranges||commands==c.counters||status==c.ranges||status==c.counters||c.ranges==c.counters { return false }
+	if !gpu.fits(g, c.ranges, long(a.room)*strata_cull.RANGE)||!gpu.fits(g, c.counters, strata_cull.COUNTERS)||!gpu.fits(g, commands, long(a.commands)*strata_cull.DRAW)||!gpu.fits(g, status, 4) { return false }
+	if o.made==0 {
+		let source = o.kernel
+		o.made = gpu.create_kernel(g, source(), gpu.PLAIN, "STRATA Metal ICB argument validation")
+	}
+	if o.made==0||!gpu.begin_compute(g, o.made) { return false }
+	let buffers = [c.ranges, c.counters, commands, status]
+	for i in 0..4 { gpu.compute_buffer(g, i, buffers[i]) }
+	gpu.compute_words(g, [a.room, a.commands, a.staged_first, a.staged, a.first, a.count, a.base_vertex, a.token, a.primitive, a.material])
+	let ok = gpu.dispatch(g, 1, 1)
+	gpu.end_compute(g)
+	return ok&&gpu.healthy(g)
+}
+
+fn _finished(g: gpu.Gpu, fence: long) -> bool = fence==0||gpu.done_fence(g)!=0&&gpu.done_fence(g)>=fence
+
+fn _buffers(g: gpu.Gpu, s: _Slot) -> bool {
+	if s.commands==0 { s.commands = gpu.create_buffer(g, gpu.STORAGE, 256*strata_cull.DRAW, 0, "STRATA Metal ICB probe commands") }
+	if s.status==0 { s.status = gpu.create_buffer(g, gpu.STORAGE, 4, 0, "STRATA Metal ICB probe status") }
+	return s.commands!=0&&s.status!=0
+}
+
+// Outside of passes. `row`: the instance as the renderer writes it (strata_costs.ROW). `p`: whose mask the choice was made with.
+fn prepare(g: gpu.Gpu, o: Icbs, p: strata_chooser.Group, r: strata_source.SourceRows, m: drawn_model.Model, w: strata_chooser.Watch, c: strata_cull.Chosen, row: [f32], rayed: bool) -> bool {
+	let frame = gpu.frame(g)
+	let fence = gpu.fence(g)
+	if frame==0||frame<=o.last||fence==0||gpu.fact(g, gpu.BACKEND)!=gpu.METAL||gpu.fact(g, gpu.EXECUTION)!=strata_cull.PHYSICAL||!gpu.healthy(g)||!gpu.can_update_shared(g)||!gpu.can(g, gpu.ICB) { return false }
+	if strata_chooser.instances(w)!=1||w.words[16]!=0||w.words[17]!=1||w.words[18]==0||w.words[19]!=0||!strata_source.holds(r, m)||!strata_chooser.holds_metal(p, r, w, c) { return false }
+	if let d = strata_source.icb_draw(g, r, m, w.view, w.matrix, rayed) {
+		let count = max(2, int(c.most))
+		if let rows = strata_costs.repeated(row, w.words[..16], count) {
+			let slot = o.slots[int(frame%3)]
+			if !_finished(g, slot.fence) { return false }
+			o.last = frame
+			o.active = none
+			slot.fence = fence // before anything is written: what fails half way is kept as long
+			slot.token = 0
+			if !_buffers(g, slot) { return false }
+			let a = EncodeArgs {
+				room: c.most, commands: count, staged_first: r.strip.first, staged: r.strip.count, first: d.first, count: d.count, base_vertex: d.base_vertex, token: w.words[18], primitive: d.part, material: d.material
+			}
+			if !encode(g, o, c, a, slot.commands, slot.status) { return false }
+			let slots: [u32] = []
+			for i in 0..count { push(slots, i) }
+			let token = gpu_rays.prepare_icb(g, gpu_rays.Icb { arguments: slot.commands, vertices: d.buffer, indices: d.buffer, slots, rows, kind: gpu_rays.SAME, materials: [] })
+			let fine = token!=0&&gpu.healthy(g)&&gpu.fence(g)==fence
+			gpu_rays.finish_icb(g)
+			if !fine { return false }
+			slot.token = token
+			o.active = _Active { frame, fence, token, status: slot.status, rows: r, draw: d, watched: strata_chooser.one(w, 0, w.view), row: map(row, x => gpu.bits(x)), used: false, drawn: false, asked: false }
+			return true
+		}
+	}
+	return false
+}
+
+// Whether the draws of this frame are for exactly this.
+fn matches(g: gpu.Gpu, o: Icbs, r: strata_source.SourceRows, m: drawn_model.Model, w: strata_chooser.Watch, row: [f32]) -> bool {
+	if let a = o.active {
+		if !gpu.healthy(g)||a.used||a.frame!=gpu.frame(g)||a.fence!=gpu.fence(g)||a.rows.id!=r.id||!strata_source.holds(r, m)||strata_chooser.instances(w)!=1||len(row)!=strata_costs.ROW { return false }
+		let d = a.draw
+		if d.model!=m.id||d.shape_change!=m.shape_change||d.look_change!=m.look_change||d.buffer!=m.vertices||d.buffer!=m.indices||long(d.base_vertex)!=long(m.base_vertex)||len(m.meshes)==0||len(m.meshes[0].parts)==0 { return false }
+		let q = m.meshes[0].parts[0]
+		return long(m.first_index)+long(q.first)==d.first&&long(q.count)==d.count&&strata_chooser.same_instances(a.watched, w)&&strata_chooser.same_view(a.watched, w)&&strata_costs.same_bits(a.row, map(row, x => gpu.bits(x)))
+	}
+	return false
+}
+
+// Within the pass, with the pipeline and the numbers of the caller. What was tried once is not tried again.
+fn draw(g: gpu.Gpu, o: Icbs, r: strata_source.SourceRows, m: drawn_model.Model, w: strata_chooser.Watch, row: [f32]) -> bool {
+	if !matches(g, o, r, m, w, row) { return false }
+	if let a = o.active {
+		a.used = true
+		gpu.switch_to(g, gpu.ICB_UNIFORMS, 1)
+		a.drawn = gpu_rays.run_icb(g, a.token)&&gpu.healthy(g)
+		gpu.switch_to(g, gpu.ICB_UNIFORMS, 0)
+		return a.drawn
+	}
+	return false
+}
+
+enum Outcome { Clusters, WholeMesh, Unknown }
+
+// After the pass: a ticket for `outcome`, 0 if there is nothing to ask. It says what was drawn and decides nothing.
+fn ask_outcome(g: gpu.Gpu, o: Icbs) -> long {
+	if let a = o.active {
+		if !gpu.healthy(g)||!a.drawn||a.asked||a.frame!=gpu.frame(g)||a.fence!=gpu.fence(g) { return 0 }
+		let t = gpu.read_buffer(g, a.status, 0, 4)
+		a.asked = t!=0
+		return t
+	}
+	return 0
+}
+
+// None: not there yet.
+fn outcome(g: gpu.Gpu, ticket: long) -> Outcome? {
+	if gpu.ready(g, ticket)<0 { return none }
+	let w = gpu.take_words(g, ticket)
+	if len(w)!=1||w[0]>1 { return Outcome.Unknown }
+	return w[0]==0 ? Outcome.Clusters : Outcome.WholeMesh
+}
+
+fn drop(g: gpu.Gpu, o: Icbs) -> bool {
+	if !all(o.slots, s => _finished(g, s.fence)) { return false }
+	if o.made!=0 { gpu.destroy_compute(g, o.made) }
+	for s in o.slots {
+		if s.commands!=0 { gpu.destroy_buffer(g, s.commands) }
+		if s.status!=0 { gpu.destroy_buffer(g, s.status) }
+	}
+	o.made = 0
+	o.slots = _no_slots()
+	o.active = none
+	o.last = 0
+	return true
+}

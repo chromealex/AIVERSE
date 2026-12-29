@@ -67,9 +67,11 @@ fn _shared() -> [str] = ["lastStanding", "gear", "crate", "vehicleTypes", "bots"
 
 fn _nothing(what, row: int, key, value: str) { return }
 
-fn book(text: str) -> rules.Book[num.Num]! {
-	if let d = doc.open(data.bytes_of(text)) { return rules.Book { doc: d, one: num.one(), hears: false, tell: _nothing, given: len(d.rows) } }
-	fail("broken document")
+fn book(text: str) -> rules.Book[num.Num]! = book_of(data.bytes_of(text))?
+
+fn book_of(text: [u8]) -> rules.Book[num.Num]! {
+	let d = doc.read(text)?
+	return rules.Book { doc: d, one: num.one(), hears: false, tell: _nothing, given: len(d.rows) }
 }
 
 // Several values, one behind the other, as match_map.fdg takes them.

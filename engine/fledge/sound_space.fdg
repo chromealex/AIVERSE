@@ -78,7 +78,7 @@ fn _index(g: SoundGrid, x, y, z: int) -> int {
 	return x+g.nx*(y+g.ny*z)
 }
 
-fn _cell_of(g: SoundGrid, p: SoundSpot) -> int {
+fn cell_of(g: SoundGrid, p: SoundSpot) -> int {
 	return _index(g, _column(p.x, g.x, g.cell, g.nx), _column(p.y, g.y, g.cell, g.ny), _column(p.z, g.z, g.cell, g.nz))
 }
 
@@ -86,7 +86,7 @@ fn _middle(g: SoundGrid, x, y, z: int) -> SoundSpot {
 	return SoundSpot { x: g.x+(f32(x)+0.5)*g.cell, y: g.y+(f32(y)+0.5)*g.cell, z: g.z+(f32(z)+0.5)*g.cell }
 }
 
-fn _centre(g: SoundGrid, c: int) -> SoundSpot {
+fn centre(g: SoundGrid, c: int) -> SoundSpot {
 	return _middle(g, c%g.nx, c/g.nx%g.ny, c/g.nx/g.ny)
 }
 
@@ -277,7 +277,7 @@ fn _cut(t, at, to, corner: f32, length: f32) -> f32 {
 
 // The room around the cell `root`: rays from there in all directions.
 fn room(g: SoundGrid, cells: [u8], root: int) -> SoundPlace {
-	let from = _centre(g, root)
+	let from = centre(g, root)
 	let far = g.cell*f32(g.nx+g.ny+g.nz)
 	var taken: f32 = 0.0
 	var path: f32 = 0.0
@@ -314,15 +314,21 @@ fn _entry(length: f32, cell: int) -> u64 {
 	return encoding.f32_bits(f64(length))<<32|u64(cell)
 }
 
-// Finishes up to `budget` cells. `open` is what the slice before gave, the root at first; the result is what is left to do, empty
-// at the end. `length` of the way from the ear is below 0 for cells not reached; `bend` is the last corner before a cell,
-// `first` the first one after the ear; `closed` marks finished cells.
-fn search(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: [u8], open: [u64], root: int, reach: f32, budget: int) -> [u64] {
-	let q = collections.heap_of(open)
-	let step: [f32] = [0.0, g.cell, g.cell*math.sqrt(f32(2.0)), g.cell*math.sqrt(f32(3.0))]
-	// A step to a neighbour needs air in the whole block between the two: sound does not slip through the seam of two walls.
+// What a search keeps from slice to slice: a slice that made it anew would leave memory in the hands of its caller each frame.
+struct SoundSearch {
+	left: collections.Heap[u64] // cells to finish, the shortest way first
+	step: [f32]
+	needs: [int] // a step to a neighbour needs air in the whole block between the two: sound does not slip through the seam of two walls
+	far: [int]   // how many of the three coordinates change
+	along: [int]
+	sx: [f32]
+	sy: [f32]
+	sz: [f32]
+}
+
+fn new_search(g: SoundGrid, open: [u64]) -> SoundSearch {
 	let needs = array(27, 0)
-	let far = array(27, 0) // how many of the three coordinates change
+	let far = array(27, 0)
 	let along = array(27, 0)
 	for k in 0..27 {
 		for j in 0..27 {
@@ -331,9 +337,37 @@ fn search(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: 
 		far[k] = abs(k%3-1)+abs(k/3%3-1)+abs(k/9-1)
 		along[k] = _index(g, k%3-1, k/3%3-1, k/9-1)
 	}
-	let sx = array(3, f32(0.0))
-	let sy = array(3, f32(0.0))
-	let sz = array(3, f32(0.0))
+	return SoundSearch {
+		left: collections.heap_of(open), step: [0.0, g.cell, g.cell*math.sqrt(f32(2.0)), g.cell*math.sqrt(f32(3.0))], needs, far, along, sx: array(3, 0.0), sy: array(3, 0.0),
+		sz: array(3, 0.0)
+	}
+}
+
+// A new search from the cell `root`, -1: there is nothing to find.
+fn again(w: SoundSearch, root: int) {
+	while collections.heap_len(w.left)>0 { collections.heap_pop(w.left) }
+	if root>=0 { collections.heap_push(w.left, u64(root)) } // a way of length 0
+}
+
+// Finishes up to `budget` cells. `open` is what the slice before gave, the root at first; the result is what is left to do, empty
+// at the end. `length`, `bend`, `first` and `closed`: see `advance`.
+fn search(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: [u8], open: [u64], root: int, reach: f32, budget: int) -> [u64] {
+	let w = new_search(g, open)
+	advance(w, g, cells, length, bend, first, closed, root, reach, budget)
+	return collections.heap_items(w.left)
+}
+
+// Finishes up to `budget` cells, true at the end. `length` of the way from the ear is below 0 for cells not reached; `bend` is the last corner
+// before a cell, `first` the first one after the ear; `closed` marks finished cells.
+fn advance(w: SoundSearch, g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: [u8], root: int, reach: f32, budget: int) -> bool {
+	let q = w.left
+	let step = w.step
+	let needs = w.needs
+	let far = w.far
+	let along = w.along
+	let sx = w.sx
+	let sy = w.sy
+	let sz = w.sz
 	var left = budget
 	while left>0 {
 		if collections.heap_len(q)==0 { break }
@@ -355,7 +389,7 @@ fn search(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: 
 			}
 		}
 		let corner = bend[i]
-		if corner!=i&&!_clear(g, cells, _centre(g, corner), _middle(g, cx, cy, cz)) {
+		if corner!=i&&!_clear(g, cells, centre(g, corner), _middle(g, cx, cy, cz)) {
 			var best = NEVER // the corner is not in sight: go through a finished neighbour
 			var via = -1
 			for n in 0..27 {
@@ -379,7 +413,7 @@ fn search(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: 
 		closed[i] = 1
 		let from = bend[i]
 		first[i] = from==root ? root : (bend[from]==root ? from : first[from])
-		let turn = _centre(g, from)
+		let turn = centre(g, from)
 		let before = length[from]
 		for n in 0..3 {
 			let p = _middle(g, cx+n-1, cy+n-1, cz+n-1)
@@ -398,10 +432,9 @@ fn search(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: 
 			collections.heap_push(q, _entry(l, j))
 		}
 	}
-	if collections.heap_len(q)==0 {
-		for i in 0..len(length) { length[i] = closed[i]!=0 ? length[i] : f32(-1.0) }
-	}
-	return collections.heap_items(q)
+	if collections.heap_len(q)>0 { return false }
+	for i in 0..len(length) { length[i] = closed[i]!=0 ? length[i] : f32(-1.0) }
+	return true
 }
 
 // Whether a step of `part` (0 back, 1 none, 2 on) is a part of the step `whole`.
@@ -448,8 +481,8 @@ fn path(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], root: int,
 	if around {
 		let last = bend[cell]
 		if last==root { return plain } // in sight
-		aim = _centre(g, first[cell]==root ? last : first[cell])
-		way = _apart(source, _centre(g, last))+length[last]-_apart(_centre(g, root), aim)+_apart(aim, ear)
+		aim = centre(g, first[cell]==root ? last : first[cell])
+		way = _apart(source, centre(g, last))+length[last]-_apart(centre(g, root), aim)+_apart(aim, ear)
 		way = max(way, straight)
 		let k = 40.0*(way-straight)/SPEED // 20 N = k f
 		a = _linear(min(f32(40.0), 10.0*math.log10(1.0+250.0*k)))

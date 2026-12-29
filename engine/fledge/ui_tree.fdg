@@ -1,0 +1,231 @@
+// The documents of the interface as RmlUi keeps them, through a door (AskDoor.h, engine/ui/fledge/Tree.cpp). An element is a number, 0 is none.
+use gpu
+
+extern fn _name(door: ptr, op: int, a, b: long) -> str = "nemi_gpu_name"
+extern fn _word(door: ptr, op: int, a: long, asked: str) -> str = "nemi_gpu_word"
+extern fn _tell(door: ptr, op: int, a, b: long, said: str) -> long = "nemi_gpu_tell"
+
+// What is asked.
+const _DOCUMENTS = 0
+const _DOCUMENT = 1
+const _FOCUS = 2
+const _HOVER = 3
+const _SCREEN = 4
+const _PARENT = 5
+const _CHILDREN = 6
+const _CHILD = 7
+const _OWNER = 8
+const _BY_ID = 9
+const _IS_TEXT = 10
+const _TAG = 11
+const _ID = 12
+const _CLASSES = 13
+const _SOURCE = 14
+const _WORDS = 15
+const _ATTRIBUTE = 16
+const _HAS = 17
+const _SHOWN = 18
+const _FLOWS = 19
+const _PLACES = 20
+const _FORM = 21
+const _OFF = 22
+const _VALUE = 23
+const _CHOSEN = 24
+const _FIND = 25
+const _SAY = 26
+const _INLINE = 27
+const _MOVE = 28
+const _PRESS = 29
+const _RELEASE = 30
+const _WHEEL = 31
+const _LEAVE = 32
+const _KEY = 33
+const _LETTER = 34
+const _TYPE = 35
+const _BLUR = 36
+const _SCROLL = 37
+const _DRAGS = 38
+const _WATCH = 39
+const _WATCHED = 40
+const _FRONT = 41
+const _CLASS = 42
+const _RESIZE = 43
+const _UPDATE = 44
+const _FILE = 45
+const _LOG = 46
+const _SCROLLED = 47
+
+fn documents(t: ptr) -> int = int(gpu.ask(t, _DOCUMENTS, 0, 0))
+
+fn document(t: ptr, i: int) -> long = gpu.ask(t, _DOCUMENT, long(i), 0)
+
+fn focus(t: ptr) -> long = gpu.ask(t, _FOCUS, 0, 0)
+
+fn hover(t: ptr) -> long = gpu.ask(t, _HOVER, 0, 0)
+
+fn parent(t: ptr, e: long) -> long = gpu.ask(t, _PARENT, e, 0)
+
+fn children(t: ptr, e: long) -> int = int(gpu.ask(t, _CHILDREN, e, 0))
+
+fn child(t: ptr, e: long, i: int) -> long = gpu.ask(t, _CHILD, e, long(i))
+
+// The document of an element.
+fn owner(t: ptr, e: long) -> long = gpu.ask(t, _OWNER, e, 0)
+
+fn by_id(t: ptr, document: long, id: str) -> long = document==0 ? long(0) : _tell(t, _BY_ID, document, 0, id)
+
+fn is_text(t: ptr, e: long) -> bool = gpu.ask(t, _IS_TEXT, e, 0)!=0
+
+// Whether it lies in a line with others.
+fn is_inline(t: ptr, e: long) -> bool = gpu.ask(t, _INLINE, e, 0)!=0
+
+fn tag(t: ptr, e: long) -> str = _name(t, _TAG, e, 0)
+
+fn id(t: ptr, e: long) -> str = _name(t, _ID, e, 0)
+
+fn classes(t: ptr, e: long) -> str = _name(t, _CLASSES, e, 0)
+
+// The file of a document.
+fn source(t: ptr, e: long) -> str = _name(t, _SOURCE, e, 0)
+
+// Of an element that is a text.
+fn words(t: ptr, e: long) -> str = _name(t, _WORDS, e, 0)
+
+fn attribute(t: ptr, e: long, name: str) -> str = _word(t, _ATTRIBUTE, e, name)
+
+fn has(t: ptr, e: long, name: str) -> bool = _tell(t, _HAS, e, 0, name)!=0
+
+// `with_all`: and everything it is in.
+fn is_shown(t: ptr, e: long, with_all: bool) -> bool = gpu.ask(t, _SHOWN, e, gpu.yes(with_all))!=0
+
+// What is done with more than fits: 0 shown, 1 cut, 2 a bar comes when it is needed, 3 a bar is always there. Across, then 4 times down.
+fn flows(t: ptr, e: long) -> int = int(gpu.ask(t, _FLOWS, e, 0))
+
+fn scrolls(flow: int) -> bool = flow>1
+
+const PLACES = 12
+const LEFT = 0 // of the border
+const TOP = 1
+const WIDE = 2
+const HIGH = 3
+const INNER_LEFT = 4 // of what is within the border
+const INNER_TOP = 5
+const INNER_WIDE = 6
+const INNER_HIGH = 7
+const CLIENT_WIDE = 8
+const CLIENT_HIGH = 9
+const SCROLL_WIDE = 10
+const SCROLL_HIGH = 11
+
+fn places(t: ptr, e: long, x: [f32]) { gpu.data_at(t, _PLACES, e, 0, gpu.inside_floats(x, 0), 4*PLACES) }
+
+fn screen(t: ptr, x: [f32]) { gpu.data_at(t, _SCREEN, 0, 0, gpu.inside_floats(x, 0), 8) }
+
+// 1 a field of a form, 2 a list to choose from.
+fn form(t: ptr, e: long) -> int = int(gpu.ask(t, _FORM, e, 0))
+
+fn is_off(t: ptr, e: long) -> bool = gpu.ask(t, _OFF, e, 0)!=0
+
+fn value(t: ptr, e: long) -> str = _name(t, _VALUE, e, 0)
+
+// A value that is a number, as short as printf writes it with "%g".
+fn amount(t: ptr, e: long) -> str = _name(t, _VALUE, e, 1)
+
+fn chosen(t: ptr, e: long) -> long = gpu.ask(t, _CHOSEN, e, 0)
+
+// What a selector finds below an element.
+fn find_all(t: ptr, e: long, selector: str) -> [long] {
+	let n = int(_tell(t, _FIND, e, -1, selector))
+	let out: [long] = array(n, 0)
+	for i in 0..n { out[i] = gpu.ask(t, _FIND, 0, long(i)) }
+	return out
+}
+
+// To whoever reads aloud.
+fn say(t: ptr, text: str, interrupts: bool) { _tell(t, _SAY, 0, gpu.yes(interrupts), text) }
+
+// ---- what a person does. The answers say whether nothing in the interface took it. `mods`: 1 control, 2 shift, 4 alt, 8 command.
+
+fn move(t: ptr, x, y, mods: int) -> bool = gpu.ask(t, _MOVE, long(x), long(y)*256+long(mods))!=0
+
+fn press(t: ptr, button, mods: int) -> bool = gpu.ask(t, _PRESS, long(button), long(mods))!=0
+
+fn release(t: ptr, button, mods: int) -> bool = gpu.ask(t, _RELEASE, long(button), long(mods))!=0
+
+fn wheel(t: ptr, x, y: f32, mods: int) -> bool = gpu.ask(t, _WHEEL, _two(x, y), long(mods))!=0
+
+// The pointer is nowhere.
+fn leave(t: ptr) { gpu.ask(t, _LEAVE, 0, 0) }
+
+// Keys have the numbers of RmlUi (Input.h).
+fn key(t: ptr, key, mods: int, down: bool) -> bool = gpu.ask(t, _KEY, long(key), long(mods)*2+gpu.yes(down))!=0
+
+fn letter(t: ptr, code: long) -> bool = gpu.ask(t, _LETTER, code, 0)!=0
+
+fn write(t: ptr, text: str) { _tell(t, _TYPE, 0, 0, text) }
+
+fn blur(t: ptr, e: long) { gpu.ask(t, _BLUR, e, 0) }
+
+fn _two(x, y: f32) -> long = gpu.bits(x)|gpu.bits(y)<<32
+
+fn scroll(t: ptr, e: long, x, y: f32) { gpu.ask(t, _SCROLL, e, _two(x, y)) }
+
+// How far it is scrolled: across and down.
+fn scrolled(t: ptr, e: long, x: [f32]) { gpu.data_at(t, _SCROLLED, e, 0, gpu.inside_floats(x, 0), 8) }
+
+// Whether it follows the pointer itself.
+fn drags(t: ptr, e: long) -> bool = gpu.ask(t, _DRAGS, e, 0)!=0
+
+// Keeps an element that may go away: `watched` gives it as long as it is there.
+fn watch(t: ptr, place: int, e: long) { gpu.ask(t, _WATCH, long(place), e) }
+
+fn watched(t: ptr, place: int) -> long = gpu.ask(t, _WATCHED, long(place), 0)
+
+fn to_front(t: ptr, document: long) { gpu.ask(t, _FRONT, document, 0) }
+
+fn set_class(t: ptr, e: long, name: str, on: bool) { _tell(t, _CLASS, e, gpu.yes(on), name) }
+
+fn resize(t: ptr, wide, high: int, density: f32) { gpu.ask(t, _RESIZE, long(wide)|long(high)<<32, gpu.bits(density)) }
+
+fn update(t: ptr) { gpu.ask(t, _UPDATE, 0, 0) }
+
+// "": it is not there.
+fn file(t: ptr, name: str) -> str = _word(t, _FILE, 0, name)
+
+fn log(t: ptr, text: str) { _tell(t, _LOG, 0, 0, text) }
+
+// ---- the window and the keyboard on the screen (engine/ui/UiLayer.cpp)
+
+const _TIME = 60
+const _SCALE = 61
+const _TYPING = 62
+const _IS_TYPING = 63
+const _KEYS = 64
+const _LABEL = 65
+const _LOOK = 66
+const _BOARD = 67
+
+// Seconds.
+fn time(t: ptr) -> f64 = f64(gpu.ask(t, _TIME, 0, 0))/1000000.0
+
+// Pixels for each point.
+fn scale(t: ptr) -> f32 = gpu.number(gpu.ask(t, _SCALE, 0, 0))
+
+// The keyboard of the system for the field at this place, in points.
+fn start_typing(t: ptr, x, y, wide, high: f32) { gpu.ask(t, _TYPING, _two(x, y), _two(wide, high)) }
+
+fn stop_typing(t: ptr) { gpu.ask(t, _TYPING, -1, -1) }
+
+fn is_typing(t: ptr) -> bool = gpu.ask(t, _IS_TYPING, 0, 0)!=0
+
+// The keys that the keyboard shows: `begin_keys`, each of them, `show_board`.
+fn begin_keys(t: ptr) { gpu.ask(t, _KEYS, 0, 0) }
+
+fn add_key(t: ptr, id: int, label, look: str) {
+	_tell(t, _LABEL, long(id), 0, label)
+	_tell(t, _LOOK, 0, 0, look)
+}
+
+fn end_keys(t: ptr) { gpu.ask(t, _KEYS, 1, 0) }
+
+fn show_board(t: ptr, is_visible, on_top: bool) { gpu.ask(t, _BOARD, gpu.yes(is_visible), gpu.yes(on_top)) }

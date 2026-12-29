@@ -117,15 +117,15 @@ fn twin(it: Item) -> Item {
 // A part of a model alone, with nothing said about it: to ask what programs it needs.
 fn plain_item(m: drawn_model.Model, look: drawn_model.Look) -> Item {
 	let o = vec3(0.0)
-	let nothing = drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: o, high: o, shapes: 0,
+	let nothing = drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: o, high: o, shapes: 0, first_shape: 0,
 		has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
 	return Item { model: m, part: nothing, look: look, looks: [], stream: none, chosen: none, chosen_shadow: none, n: ItemNumbers {
 		world: mat4(1.0), tint: vec4(1.0), motion: vec4(0.0), outline: vec4(0.0), grains: vec4(0.0), level_low: o, level_high: o, team: o, id: 0,
-		clip_id: 0, call: 0, part_index: 0, material: 0, node: 0, mesh: 0, part: 0, first: 0, count: 0, flags: 0, flash_colour: 0, flash: 0.0, burnt: 0.0,
+		clip_id: 0, call: 0, looks_key: 0, part_index: 0, material: 0, node: 0, mesh: 0, part: 0, first: 0, count: 0, flags: 0, flash_colour: 0, flash: 0.0, burnt: 0.0,
 		team_glow: 0.0, joints: -1, shapes: -1, fade: 1.0, level: -1.0, depth: 0.0, light: 0, page: -1, colour_role: WHOLE, shadow_role: WHOLE, side: 0,
 		card_first: 0, card_count: 0, card_mesh: 0, card_part: 0, card_pixels: 0.0, card_error: 0.0, card_fade: 0.0, card_shadow: 0.0, fades_out: false,
 		traced_grains: false, bends: false, rigid: false, casts: true, baked: false, in_view: true, in_shadow: true, sure_stream: false, sure_pose: false,
-		sure_wind: false } }
+		sure_wind: false, asks_hidden: false, sun_role: 0 } }
 }
 
 value struct ItemNumbers {
@@ -138,6 +138,7 @@ value struct ItemNumbers {
 	team: vec3
 	id, clip_id: u64
 	call: u64 // draws of one call have the same one
+	looks_key: u64 // with the material and the model: equal numbers are equal looks; 0: nobody knows
 	part_index: long // counted over all meshes
 	material, node, mesh, part: int // the part is -1 for batches
 	first, count: u32
@@ -161,6 +162,8 @@ value struct ItemNumbers {
 	rigid, casts, baked: bool
 	in_view, in_shadow: bool
 	sure_stream, sure_pose, sure_wind: bool
+	asks_hidden: bool // the processor looks whether it is hidden
+	sun_role: int // which of two shapes of the same thing it is: 1 throws the shadow, 2 is seen; 0: both
 }
 
 fn new_queue() -> Queue {
@@ -245,6 +248,7 @@ struct Asked {
 	casts: bool
 	solid: bool
 	call: u64
+	key: u64 // of the looks
 }
 
 struct _Fade {
@@ -267,7 +271,7 @@ fn stream_trouble(d: drawn_model.Draw, ready: bool) -> str {
 
 fn stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
 	if s.buffer==0||s.count==0||m.vertices==0||m.indices==0 { return false }
-	if m.pool||m.base_vertex!=0||m.first_index!=0||m.in_clusters { return false }
+	if m.page!=0||m.base_vertex!=0||m.first_index!=0||m.in_clusters { return false }
 	var end: long = 0
 	for mesh in m.meshes {
 		for p in mesh.parts {
@@ -409,8 +413,17 @@ fn ask(q: Queue, d: drawn_model.Draw, fixed: bool, kept: fn(vec3, vec3) -> bool)
 		in_shadow: in_shadow, fixed: fixed, picks: q.card_picks&&q.detail.on&&d.flags&drawn_model.STATIC!=0&&!m.alias,
 		from_card: d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0, rows: rows, baked: baked,
 		fade: _Fade { known: false, width: 0.0 }, report: _report(q.detail, d.id), casts: casts,
-		solid: d.tint.w>=0.99&&d.flags&drawn_model.CLEAR==0, call: q.calls }
+		solid: d.tint.w>=0.99&&d.flags&drawn_model.CLEAR==0, call: q.calls, key: _key(d) }
 }
+
+// A number for the list of looks that the draw has, 0 if nobody counts its changes.
+fn _key(d: drawn_model.Draw) -> u64 {
+	let m = d.model
+	if len(d.looks)<len(m.looks)||len(d.looks)==0 { return m.id==0 ? 0 : _mixed(_mixed(1, m.id), m.look_change) }
+	return d.owner==0 ? 0 : _mixed(_mixed(_mixed(2, m.id), d.owner), d.owner_change)
+}
+
+fn _mixed(h, x: u64) -> u64 { unchecked { return (h^x)*1099511628211 } }
 
 fn _report(t: Detail, id: u64) -> int {
 	if !t.report||id==0 { return -1 }
@@ -917,7 +930,7 @@ fn _item(q: Queue, a: Asked, s: Shown, p: _Piece, part: drawn_model.Part, in_sha
 	let item = Item { model: m, part: part, look: look, looks: colour_role==BATCH ? looks : [], stream: d.stream, chosen: chosen,
 		chosen_shadow: chosen_shadow, n: ItemNumbers {
 			world: world, tint: d.tint, motion: motion, outline: d.outline, grains: vec4(0.0), team: d.team, id: d.id,
-			clip_id: d.id==0&&d.change==0&&d.still==none ? d.clip_id : 0, call: a.call,
+			clip_id: d.id==0&&d.change==0&&d.still==none ? d.clip_id : 0, call: a.call, looks_key: a.key,
 			part_index: shadow_role==BATCH||colour_role==BATCH ? long(0) : p.first_part+i, material: material, node: s.n, mesh: p.index, part: i,
 			first: part.first, count: part.count, flags: flags, flash_colour: d.flash_colour, flash: d.flash, burnt: d.burnt,
 			team_glow: d.team_glow, joints: joints, shapes: shapes, fade: changes ? s.level.done : 1.0, level: level,
@@ -927,7 +940,7 @@ fn _item(q: Queue, a: Asked, s: Shown, p: _Piece, part: drawn_model.Part, in_sha
 			card_error: card ? length(base.high-base.low) : 0.0, card_fade: card ? _card_fade(q, a, s) : 0.0, card_shadow: card ? s.held_pixels : 0.0,
 			level_low: card ? base.low : vec3(0.0), level_high: card ? base.high : vec3(0.0), fades_out: changes&&!p.second, traced_grains: false,
 			bends: a.moves, rigid: s.rigid, casts: casts, baked: baked, in_view: in_view&&shadow_role!=BATCH,
-			in_shadow: s.in_shadow&&casts&&(p.only_shadow||!s.shadow_apart), sure_stream: sure_stream, sure_pose: sure_pose, sure_wind: sure_wind } }
+			in_shadow: s.in_shadow&&casts&&(p.only_shadow||!s.shadow_apart), sure_stream: sure_stream, sure_pose: sure_pose, sure_wind: sure_wind, asks_hidden: d.asks_hidden, sun_role: 0 } }
 	_grains(q, a, item)
 	push(q.items, item)
 }

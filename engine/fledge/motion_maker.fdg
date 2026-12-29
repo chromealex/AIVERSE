@@ -1,0 +1,509 @@
+// Who makes the motion for a sequence of motion_file.fdg (engine/animation/director: MotionProvider.h, StubMotionProvider.h, ExternalMotionProvider.h): makers
+// by their id, the one that is built in and goes from key to key with arms and legs that reach, and programs outside of the engine. Whoever made a clip,
+// `audit` measures how far it is from what was asked. A maker by a network is motion_net.fdg, the same poses on the GPU are motion_gpu.fdg.
+use figure_roles
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+use math
+use model_draft
+use motion_clip_file as clip_file
+use motion_director as director
+use motion_file as sheet
+use motion_path as ways
+use pose
+use skeleton
+
+// ---- what is asked and what comes
+
+struct Sequence {
+	file: sheet.File
+	wishes: jt.Tree // for the maker alone, an object
+}
+
+struct Opened {
+	sequence: Sequence
+	faults: [sheet.Fault] // of the form of the file; those of its values are found by `make`
+}
+
+struct Request {
+	sequence: Sequence
+	skeleton: skeleton.Skeleton
+	roles: {str: str} // the path or name of the bone for a role; empty: `suggest` is asked
+	suggest: (fn(skeleton.Skeleton) -> {str: str})?
+	clip: (fn(str) -> skeleton.SkeletonClip?)? // where clips come from; without it from the skeleton
+}
+
+struct Progress {
+	cancelled: fn() -> bool // asked before each frame
+	tell: fn(f32) // the part that is done
+}
+
+fn _nobody(_part: f32) {}
+
+fn quiet() -> Progress = Progress { cancelled: () => false, tell: _nobody }
+
+struct Report {
+	kind: int // director.OF_TRACK or OF_POSE
+	id: str
+	time, far: f32 // metres, or radians for a pose
+	met: bool
+}
+
+struct Result {
+	ok, cancelled: bool
+	error: str
+	clip: model_draft.Clip
+	called: [sheet.Called]
+	reports: [Report]
+	faults: [sheet.Fault]
+	worst: [f32] // of tracks, of poses, of the root
+}
+
+fn result() -> Result = Result { ok: false, cancelled: false, error: "", clip: model_draft.clip("", 0.0), called: [], reports: [], faults: [], worst: [0.0, 0.0, 0.0] }
+
+fn failed(error: str) -> Result {
+	let r = result()
+	r.error = error
+	return r
+}
+
+struct About {
+	id, name, version: str
+	can: [bool] // for each of clip_file.abilities()
+	remote: bool // works in another program
+}
+
+struct Maker {
+	about: About
+	make: fn(Request, Progress) -> Result
+}
+
+// ---- files
+
+fn no_wishes() -> jt.Tree = jt.object([], [])
+
+fn open(text: str) -> Opened! {
+	let all = jt.read(text)?
+	let r = sheet.read(doc.read(data.bytes_of(text))?)?
+	return Opened { sequence: Sequence { file: r.file, wishes: jt.has_name(all, "providerParams") ? jt.part(all, "providerParams") : no_wishes() }, faults: r.faults }
+}
+
+fn written(s: Sequence) -> str = sheet.write(s.file, s.wishes.kind==jt.OBJECT&&len(s.wishes.names)>0 ? jt.write(s.wishes) : "")
+
+fn frames(f: sheet.File) -> int = f.seconds>0.0&&f.rate>0.0 ? int(math.round(f64(f.seconds)*f64(f.rate)))+1 : 0
+
+// What is said at a time.
+fn said(f: sheet.File, t: f32) -> [sheet.Said] = filter(f.said, s => t>=s.start&&t<s.end)
+
+fn _three(v: [f32], at: int) -> vec3 = at+2<len(v) ? vec3(v[at], v[at+1], v[at+2]) : vec3(0.0)
+
+// The way of the root; one that cannot be gone stays at its first point.
+fn root_of(f: sheet.File) -> director.Root {
+	var rules = director.RootRules { seconds: f.seconds, more: 0.0, fixed: 0.0, look: vec3(0.0), facing: director.ALONG, on: false }
+	if len(f.root)==0 { return director.Root { r: rules, way: ways.Way { points: [], far: [], smooth: true, closed: false }, timing: [] } }
+	let r = f.root[0]
+	rules.more = r.more
+	rules.fixed = r.yaw
+	rules.look = _three(r.look, 0)
+	rules.facing = r.facing
+	rules.on = true
+	let points = map(range(0, len(r.points)/3), i => _three(r.points, 3*i))
+	return director.Root { r: rules, way: way(points, r.smooth, r.closed), timing: r.timing }
+}
+
+fn way(points: [vec3], smooth, closed: bool) -> ways.Way {
+	let w = ways.Way { points, far: [], smooth, closed }
+	if len(points)<2||len(points)>sheet.MOST_POINTS||any(points, p => !sheet.finite(p.x)||!sheet.finite(p.y)||!sheet.finite(p.z)) { return w }
+	let far: [f32] = array(ways.pieces(len(points), closed)*ways.STEPS+1, 0.0)
+	if ways.measure(points, smooth, closed, far) { w.far = far }
+	return w
+}
+
+// ---- makers by id
+
+struct Makers { by_id: {str: Maker} }
+
+fn makers() -> Makers = Makers { by_id: {} }
+
+// False: it has no id, or another one with this id was first.
+fn add(m: Makers, one: Maker) -> bool {
+	if one.about.id==""||has(m.by_id, one.about.id) { return false }
+	m.by_id[one.about.id] = one
+	return true
+}
+
+fn drop(m: Makers, id: str) -> bool {
+	if !has(m.by_id, id) { return false }
+	remove(m.by_id, id)
+	return true
+}
+
+fn _in_order(names: [str]) -> [str] {
+	sort(names)
+	return names
+}
+
+fn all_of(m: Makers) -> [About] = map(_in_order(keys(m.by_id)), id => m.by_id[id].about)
+
+// Checks the sequence and lets the maker that it names make the clip.
+fn make(m: Makers, q: Request, p: Progress) -> Result {
+	let f = q.sequence.file
+	let faults = sheet.check(f)
+	if len(faults)>0 {
+		let r = failed("sequence is invalid: "+faults[0].path+" "+faults[0].what)
+		r.faults = faults
+		return r
+	}
+	if !has(m.by_id, f.provider) { return failed("unknown motion provider '"+f.provider+"'") }
+	return m.by_id[f.provider].make(q, p)
+}
+
+// ---- the one that is built in
+
+struct Plan {
+	skeleton: skeleton.Skeleton
+	clips: [skeleton.SkeletonClip] // under all, as the sequence lists them
+	poses: [[director.PoseNode]]
+	asked: director.Asked // those that move a bone itself come first
+	ids: [str] // of its tracks
+	root: int // or -1
+	rooted: bool // the root follows a way
+	frames: [director.FrameNow]
+	plays: [f32]
+	goals: [director.GoalNow]
+}
+
+struct _Bones {
+	bones: figure_roles.Bones
+	roles, paths: [str]
+}
+
+fn _bones(q: Request) -> _Bones {
+	var roles = q.roles
+	if len(keys(roles))==0 { if let suggest = q.suggest { roles = suggest(q.skeleton) } }
+	let names = _in_order(keys(roles))
+	return _Bones { bones: figure_roles.Bones { names: q.skeleton.names, parents: q.skeleton.parents }, roles: names, paths: map(names, n => roles[n]) }
+}
+
+fn _bone(b: _Bones, name, role: str) -> int {
+	if name!="" { return figure_roles.meant(b.bones, b.roles, b.paths, name) }
+	let i = role=="" ? -1 : find(b.roles, role)
+	return i<0||b.paths[i]=="" ? -1 : figure_roles.meant(b.bones, b.roles, b.paths, b.paths[i])
+}
+
+fn clip_named(q: Request, name: str) -> skeleton.SkeletonClip? {
+	if let ask = q.clip { return ask(name) }
+	for c in q.skeleton.clips { if c.name==name { return c } }
+	return none
+}
+
+fn _fault(r: Result, path, what: str) {
+	push(r.faults, sheet.Fault { path, what })
+	if r.error=="" { r.error = path+": "+what }
+}
+
+fn _first_root(s: skeleton.Skeleton) -> int {
+	for i in 0..len(s.parents) { if s.parents[i]<0 { return i } }
+	return -1
+}
+
+fn _turn(v: [f32]) -> vec4 = len(v)==4 ? vec4(v[0], v[1], v[2], v[3]) : model_draft.no_turn()
+
+fn _which(p: model_draft.Path) -> int {
+	match p {
+		Place => return 1
+		Turn => return 2
+		Size => return 4
+		Bend => return 0
+	}
+}
+
+// What a key pose says: its clip at a time over the pose at rest, then its own bones.
+fn _said_pose(s: skeleton.Skeleton, there: sheet.PoseThere, clip: skeleton.SkeletonClip?, nodes: [int]) -> [director.PoseNode] {
+	let mask: [int] = array(len(s.names), 0)
+	let p = skeleton.at_rest(s)
+	if let c = clip {
+		pose.sample(p, c.tracks, c.numbers, there.clip_time, 1.0, [])
+		for t in c.tracks { if t.node>=0&&t.node<len(mask)&&t.keys>0 { mask[t.node] = mask[t.node]|_which(t.path) } }
+	}
+	for b in 0..len(there.bones) {
+		let node = nodes[b]
+		p.rows[node].turn = model_draft.unit_turn(_turn(there.bones[b].turn))
+		mask[node] = mask[node]|2
+		if len(there.bones[b].place)==3 {
+			p.rows[node].place = _three(there.bones[b].place, 0)
+			mask[node] = mask[node]|1
+		}
+	}
+	let out: [director.PoseNode] = []
+	for n in 0..len(mask) { if mask[n]!=0 { push(out, director.PoseNode { node: n, which: mask[n], row: p.rows[n] }) } }
+	return out
+}
+
+// How fast the feet of a clip go, as the clip or the wishes know it.
+fn _known(s: Sequence, name: str, clip: skeleton.SkeletonClip) -> f32 {
+	if clip.speed>0.0 { return clip.speed }
+	let told = jt.part(jt.part(s.wishes, "referenceSpeed"), name)
+	return told.kind==jt.NUMBER ? f32(jt.number_of(told)) : 0.0
+}
+
+// All that goes from frame to frame; none with the reasons in `r` if a name means nothing here.
+fn plan(q: Request, r: Result) -> Plan? {
+	let f = q.sequence.file
+	let s = q.skeleton
+	if len(s.names)==0||len(s.order)!=len(s.names) {
+		r.error = "skeleton has no nodes or no evaluation order"
+		return none
+	}
+	let many = frames(f)
+	if many<2 {
+		r.error = "sequence needs a positive duration and fps"
+		return none
+	}
+	let b = _bones(q)
+	let clips: [skeleton.SkeletonClip] = []
+	for i in 0..len(f.clips) {
+		if let c = clip_named(q, f.clips[i].clip) { push(clips, c) } else { _fault(r, "clips["+str(i)+"].clip", "clip '"+f.clips[i].clip+"' not found") }
+	}
+	let asked = director.Asked { tracks: [], keys: [], bones: [], poses: [], turns: [], root: -1, still: vec3(0.0), root_free: false }
+	for k in 0..len(f.poses) {
+		let there = f.poses[k]
+		let at = "keyPoses["+str(k)+"]"
+		if there.clip!=""&&!has_clip(q, there.clip) { _fault(r, at+".sourceClip", "clip '"+there.clip+"' not found") }
+		let first = len(asked.turns)
+		for i in 0..len(there.bones) {
+			let node = _bone(b, there.bones[i].bone, "")
+			if node<0 { _fault(r, at+".bones["+str(i)+"].bone", node==-2 ? "bone name is ambiguous, use the hierarchy path" : "bone '"+there.bones[i].bone+"' not found") }
+			push(asked.turns, director.BoneTurn { node, turn: _turn(there.bones[i].turn) })
+		}
+		push(asked.poses, director.PoseWish { first, count: len(there.bones), time: there.time })
+	}
+	let name = jt.text_of(q.sequence.wishes, "rootBone", "")
+	var root = _bone(b, name, name=="" ? "Root" : "")
+	if root<0 {
+		if name!="" { _fault(r, "providerParams.rootBone", "bone '"+name+"' not found") } else { root = _first_root(s) }
+	}
+	let reach = _reaches(s, f, b, root, r)
+	if r.error!="" { return none }
+	// The pelvis comes first, so that legs and arms reach from where it ends up.
+	let order = filter(range(0, len(reach)), i => reach[i].how==director.MOVES)
+	for i in 0..len(reach) { if reach[i].how!=director.MOVES { push(order, i) } }
+	for i in order {
+		let t = f.tracks[i]
+		push(asked.bones, reach[i])
+		push(asked.tracks, track(t, asked.keys))
+	}
+	asked.root = root
+	asked.root_free = len(f.root)>0&&root>=0&&s.parents[root]<0
+	if root>=0 { asked.still = s.bind.rows[root].place }
+	let out = Plan {
+		skeleton: s
+		clips
+		poses: map(range(0, len(f.poses)), k => _said_pose(s, f.poses[k], f.poses[k].clip=="" ? none : clip_named(q, f.poses[k].clip), map(range(0, len(f.poses[k].bones)), i => asked.turns[asked.poses[k].first+i].node)))
+		asked
+		ids: map(order, i => f.tracks[i].id)
+		root
+		rooted: len(f.root)>0
+		frames: array(many, director.FrameNow { mix: director.PoseMix { a: -1, b: -1, part: 0.0 }, root: director.RootSpot { place: vec3(0.0), yaw: 0.0, far: 0.0, way: vec3(0.0, 0.0, 1.0) } })
+		plays: array(many*len(clips)*2, 0.0)
+		goals: array(many*len(order), director.GoalNow { place: vec3(0.0), weight: 0.0, turn: model_draft.no_turn(), turned: 0 })
+	}
+	let under: [director.UnderClip] = []
+	for i in 0..len(clips) {
+		let u = f.clips[i]
+		push(under, director.UnderClip { start: u.start, offset: u.offset, speed: u.speed, weight: u.weight, lasts: clips[i].length, known: _known(q.sequence, u.clip, clips[i]), loop: u.loop ? 1 : 0 })
+	}
+	director.plan(root_of(f), f.rate, under, times(f), asked.tracks, asked.keys, out.frames, out.plays, out.goals)
+	return out
+}
+
+fn has_clip(q: Request, name: str) -> bool {
+	if let _ = clip_named(q, name) { return true }
+	return false
+}
+
+// Pairs of a time and how long it is held, of the key poses.
+fn times(f: sheet.File) -> [f32] {
+	let out: [f32] = []
+	for k in f.poses {
+		push(out, k.time)
+		push(out, k.hold)
+	}
+	return out
+}
+
+// Adds the keys of a track to a list.
+fn track(t: sheet.Track, to: [director.GoalKey]) -> director.GoalTrack {
+	let first = len(to)
+	for k in t.goals {
+		push(to, director.GoalKey { time: k.time, weight: k.weight, place: vec3(k.x, k.y, k.z), turn: _turn(k.turn), turned: len(k.turn)==4 ? 1 : 0, planted: k.planted ? 1 : 0 })
+	}
+	return director.GoalTrack { first, count: len(t.goals), fade: t.fade, by_root: t.by_root ? 1 : 0 }
+}
+
+fn _reaches(s: skeleton.Skeleton, f: sheet.File, b: _Bones, root: int, r: Result) -> [director.GoalBone] {
+	let out: [director.GoalBone] = []
+	for e in 0..len(f.tracks) {
+		let t = f.tracks[e]
+		let bone = _bone(b, t.bone, t.role)
+		if bone<0 {
+			_fault(r, "effectors["+str(e)+"]", bone==-2 ? "bone name is ambiguous" : "bone or role not found")
+			continue
+		}
+		let role = t.role=="" ? figure_roles.role_of(b.bones, b.roles, b.paths, bone) : t.role
+		let middle = s.parents[bone]
+		let top = middle>=0 ? s.parents[middle] : -1
+		let how = bone==root||role=="Hips"||role=="Root" ? director.MOVES : top>=0 ? director.REACHES : director.TURNS
+		push(out, director.GoalBone { bone, middle, top, how })
+	}
+	return out
+}
+
+// The pose of a frame; frames do not need each other. The places of all nodes come out in `limb`.
+fn frame(p: Plan, f: int, out: pose.Pose, limb: pose.Limb) {
+	skeleton.put(out, p.skeleton.bind, false)
+	let clips = len(p.clips)
+	for c in 0..clips {
+		let at = 2*(f*clips+c)
+		if p.plays[at+1]>0.0 { pose.sample(out, p.clips[c].tracks, p.clips[c].numbers, p.plays[at], p.plays[at+1], []) }
+	}
+	let now = p.frames[f]
+	let goals = len(p.asked.bones)
+	director.frame(limb, now, now.mix.a>=0 ? p.poses[now.mix.a] : [], now.mix.b>=0 ? p.poses[now.mix.b] : [], p.rooted ? p.root : -1, p.rooted&&p.root>=0 ? p.skeleton.bind.rows[p.root].place : vec3(0.0), p.asked.bones, p.goals[f*goals..(f+1)*goals])
+}
+
+fn limb(s: skeleton.Skeleton, p: pose.Pose) -> pose.Limb = pose.Limb { rows: p.rows, world: array(len(p.rows), mat4(1.0)), parents: s.parents, order: s.order }
+
+fn _measure(f: sheet.File, p: Plan, l: pose.Limb, at: int, room: [director.Miss], r: Result) {
+	let t = director.frame_time(at, f.seconds, f.rate)
+	for i in 0..director.misses(p.asked, l.rows, l.world, p.frames[at].root, at, t, f.rate, room) {
+		let m = room[i]
+		r.worst[m.kind] = max(r.worst[m.kind], m.far)
+		if m.kind==director.OF_ROOT { continue }
+		push(r.reports, Report { kind: m.kind, id: m.kind==director.OF_POSE ? f.poses[m.which].id : p.ids[m.which], time: m.time, far: m.far, met: m.met!=0 })
+	}
+}
+
+fn _room(p: Plan) -> [director.Miss] = array(len(p.asked.keys)+len(p.asked.poses)+1, director.Miss { kind: 0, which: 0, time: 0.0, far: 0.0, met: 0 })
+
+// Where the poses of all frames are kept for the clip: those of the first node, then those of the next.
+fn keep(rows: [pose.Row], at, many: int, to: [f32]) {
+	for n in 0..len(rows) {
+		let o = (n*many+at)*director.BONE
+		let row = rows[n]
+		for k in 0..3 {
+			to[o+k] = row.place[k]
+			to[o+7+k] = row.size[k]
+		}
+		for k in 0..4 { to[o+3+k] = row.turn[k] }
+	}
+}
+
+fn _build(q: Request, p: Progress) -> Result {
+	let r = result()
+	let f = q.sequence.file
+	if let ready = plan(q, r) {
+		let many = len(ready.frames)
+		let now = skeleton.at_rest(q.skeleton)
+		let l = limb(q.skeleton, now)
+		let room = _room(ready)
+		let poses: [f32] = array(len(now.rows)*many*director.BONE, 0.0)
+		for i in 0..many {
+			if p.cancelled() { return stopped(r) }
+			frame(ready, i, now, l)
+			_measure(f, ready, l, i, room, r)
+			keep(now.rows, i, many, poses)
+			p.tell(f32(i+1)/f32(many))
+		}
+		r.clip = director.clip_of(f.name, f.seconds, f.rate, q.skeleton.bind.rows, poses, many)
+		r.called = f.called
+		r.ok = true
+	}
+	return r
+}
+
+fn stopped(r: Result) -> Result {
+	r.cancelled = true
+	r.error = "cancelled"
+	return r
+}
+
+fn built_in() -> Maker {
+	return Maker { about: About { id: "director.stub", name: "Interpolation + IK (built-in)", version: "1", can: [false, true, true, true, true, true], remote: false }, make: _build }
+}
+
+// Measures the clip of any maker against what was asked, as the one that is built in measures its own: a target that was missed is never hidden.
+// Replaces the reports of `r`; false if the request means nothing here.
+fn audit(q: Request, r: Result) -> bool {
+	let scratch = result()
+	if let ready = plan(q, scratch) {
+		let f = q.sequence.file
+		r.reports = []
+		r.worst = [0.0, 0.0, 0.0]
+		let clip = skeleton.packed(r.clip)
+		let now = skeleton.at_rest(q.skeleton)
+		let l = limb(q.skeleton, now)
+		let room = _room(ready)
+		for i in 0..len(ready.frames) {
+			skeleton.put(now, q.skeleton.bind, false)
+			pose.sample(now, clip.tracks, clip.numbers, director.frame_time(i, f.seconds, f.rate), 1.0, [])
+			pose.place(l.rows, l.parents, l.order, l.world)
+			_measure(f, ready, l, i, room, r)
+		}
+		return true
+	}
+	r.faults = scratch.faults
+	return false
+}
+
+// ---- programs outside of the engine
+
+const PROTOCOL = "aiverse.motion/1"
+
+// What the program `id` is asked.
+fn question(q: Request, id: str) -> str {
+	let s = q.skeleton
+	let b = _bones(q)
+	let numbers: [f32] = array(len(s.names)*director.BONE, 0.0)
+	keep(s.bind.rows, 0, 1, numbers)
+	return clip_file.request(PROTOCOL, id, written(q.sequence), jt.write(q.sequence.wishes), clip_file.Bones { names: s.names, parents: s.parents, numbers, clips: map(s.clips, c => c.name) }, b.roles, b.paths)
+}
+
+fn _joined(c: clip_file.Clip, f: sheet.File) -> model_draft.Clip {
+	let out = model_draft.clip(f.name=="" ? "motion" : f.name, f.seconds)
+	out.rate = f.rate
+	for m in c.moves {
+		push(out.channels, model_draft.Channel { node: m.node, path: [model_draft.Path.Place, model_draft.Path.Turn, model_draft.Path.Size][m.path], join: m.step ? model_draft.Join.Steps : model_draft.Join.Lines, times: m.times, values: m.values })
+	}
+	return out
+}
+
+// A maker that asks a program. `run` starts it with the question and gives what it wrote, or why nothing came.
+fn program(m: clip_file.Maker, run: fn(clip_file.Maker, str, Progress) -> str!) -> Maker {
+	return Maker {
+		about: About { id: m.id, name: m.name, version: m.version, can: m.can, remote: true }
+		make: (q, p) => _ask(m, run, q, p)
+	}
+}
+
+fn _ask(m: clip_file.Maker, run: fn(clip_file.Maker, str, Progress) -> str!, q: Request, p: Progress) -> Result {
+	let who = "provider '"+m.id+"'"
+	if let text = run(m, question(q, m.id), p) {
+		if let d = doc.read(data.bytes_of(text)) {
+			let f = q.sequence.file
+			if let said = clip_file.reply(d, q.skeleton.names, f.seconds) {
+				let r = result()
+				r.clip = _joined(said.clip, f)
+				r.called = len(said.called)>0 ? said.called : f.called
+				r.ok = true
+				p.tell(1.0)
+				return r
+			} else e { return failed(who+": "+e) }
+		} else e { return failed(who+" replied with invalid JSON: "+e) }
+	} else e {
+		let r = failed(who+": "+(e=="" ? "failed" : e))
+		r.cancelled = p.cancelled()
+		return r
+	}
+}

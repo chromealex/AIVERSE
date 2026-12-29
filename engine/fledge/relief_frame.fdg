@@ -1,0 +1,388 @@
+// A frame of reliefs whose colours are taken from the frame before: which surfaces were drawn and whether they all are the same ones again, what is
+// remembered of a surface that rays drew, the lists that relief_history.fdg and relief_pixels.fdg read, and what the view still may spend on rays.
+// GPU-TWIN: exempt, up to 32 surfaces a frame. SIMD: exempt, the same
+use encoding
+use gpu
+use gpu_draw
+use hashes
+use relief_budget as budget
+use relief_history as history
+use relief_models as models
+use relief_pieces as pieces
+use relief_pixels as pixels
+
+// ---- all surfaces of a frame in a few numbers
+
+// The numbers of one surface.
+struct SurfaceMark {
+	value: u64
+	good: bool // no number was one that cannot be compared
+}
+
+fn new_mark() -> SurfaceMark = SurfaceMark { value: 0x6d6163726f74656d, good: true }
+
+fn mark(m: SurfaceMark, n: u64) { m.value = hashes.stir(m.value^hashes.stir(n)) }
+
+fn mark_float(m: SurfaceMark, x: f32) {
+	if x-x!=0.0 { m.good = false }
+	mark(m, x==0.0 ? u64(0) : u64(encoding.f32_bits(f64(x))))
+}
+
+// Of all surfaces with fine details, in any order. Equal ones may still be different scenes, but that is as good as impossible.
+value struct FrameMark {
+	sum, second: u64
+	count, deep: long // `deep`: how many moved the depth
+	rays: long // drawn by rays: what they show depends on the view
+	unsure: bool
+}
+
+fn no_surfaces() -> FrameMark = FrameMark { sum: 0, second: 0, count: 0, deep: 0, rays: 0, unsure: false }
+
+fn with_surface(f: FrameMark, m: SurfaceMark, deep, unsure, rays: bool) -> FrameMark {
+	return FrameMark { sum: unchecked(f.sum+hashes.stir(m.value)), second: unchecked(f.second+hashes.stir(m.value^0x9e3779b97f4a7c15)), count: f.count+1,
+		deep: f.deep+(deep ? 1 : 0), rays: f.rays+(rays ? 1 : 0), unsure: f.unsure||unsure||!m.good }
+}
+
+fn same_frame(a, b: FrameMark) -> bool = a.sum==b.sum&&a.second==b.second&&a.count==b.count&&a.deep==b.deep&&a.rays==b.rays&&a.unsure==b.unsure
+
+fn _has_any(f: FrameMark) -> bool = f.count!=0||f.unsure||f.rays!=0
+
+// The whole picture may take its colours from the frame before. With rays in one of them only the surfaces can, each for itself.
+fn may_reuse(before, now: FrameMark) -> bool {
+	if !_has_any(before)&&!_has_any(now) { return true }
+	return before.rays==0&&now.rays==0&&!before.unsure&&!now.unsure&&same_frame(before, now)
+}
+
+// The surfaces moved together as one stiff thing.
+value struct RigidFrame {
+	mark: FrameMark // without where it is
+	world: mat4
+	sure: bool // it has all surfaces of the frame
+}
+
+fn good_rigid(f: RigidFrame) -> bool {
+	let m = f.mark
+	return f.sure&&!m.unsure&&m.rays==0&&m.count>0&&m.count<=history.MOST_RECEIVERS&&m.count==m.deep&&history.rigid(f.world)
+}
+
+// From where a point is on the screen to where it was, if the thing is the same and moved.
+fn rigid_motion(before, now: RigidFrame, view_before: mat4) -> history.GoodMatrix {
+	if !good_rigid(before)||!good_rigid(now)||!same_frame(before.mark, now.mark)||history.same_matrix(before.world, now.world) { return history.GoodMatrix { m: mat4(1.0), good: false } }
+	return history.carried(view_before, before.world, now.world)
+}
+
+// ---- surfaces of a frame that are remembered
+
+struct RayChart {
+	id: u64
+	piece: pieces.ReliefPiece
+}
+
+// A surface and what it was drawn from. `chart` and `patch` say where rays of two frames can be compared.
+struct RaySurface {
+	facts: history.ReliefReceiver // but for `graph`, `chart`, `patch`, `program` and what follows from them
+	rays: models.ReliefRays?
+	chart: RayChart?
+	patch: models.RayPatch?
+}
+
+// The surfaces of now and before with their reliefs and pieces, each once.
+struct RayLists {
+	all: [history.ReliefReceiver]
+	split: int
+	rays: [models.ReliefRays] // of `graph` and `program`, which are the same here
+	finest: [f32]
+	scales: [pixels.ReliefScale]
+	charts: [RayChart]
+	pieces: [pieces.ReliefPiece]
+	patches: [models.RayPatch]
+}
+
+fn _of_rays(l: RayLists, r: models.ReliefRays?) -> int {
+	if let x = r {
+		for i in 0..len(l.rays) { if l.rays[i].id==x.id { return i+1 } }
+		push(l.rays, x)
+		push(l.finest, x.graph.finest)
+		push(l.scales, pixels.ReliefScale { finest: x.graph.finest, tile_u: x.graph.tile_u, tile_v: x.graph.tile_v })
+		return len(l.rays)
+	}
+	return 0
+}
+
+fn _of_chart(l: RayLists, c: RayChart?) -> int {
+	if let x = c {
+		for i in 0..len(l.charts) { if l.charts[i].id==x.id { return i+1 } }
+		push(l.charts, x)
+		push(l.pieces, x.piece)
+		return len(l.charts)
+	}
+	return 0
+}
+
+fn _of_patch(l: RayLists, p: models.RayPatch?) -> int {
+	if let x = p {
+		for i in 0..len(l.patches) { if l.patches[i].id==x.id { return i+1 } }
+		push(l.patches, x)
+		return len(l.patches)
+	}
+	return 0
+}
+
+fn _put(l: RayLists, s: RaySurface) {
+	var r = s.facts
+	r.graph = _of_rays(l, s.rays)
+	r.chart = _of_chart(l, s.chart)
+	r.patch = _of_patch(l, s.patch)
+	r.program = r.chart!=0||r.patch!=0 ? r.graph : 0
+	r.program_own = r.program!=0
+	r.patch_named = false
+	if let p = s.patch { r.patch_named = r.space==p.id }
+	push(l.all, r)
+}
+
+fn lists(now, before: [RaySurface]) -> RayLists {
+	let l = RayLists { all: [], split: len(now), rays: [], finest: [], scales: [], charts: [], pieces: [], patches: [] }
+	for s in now { _put(l, s) }
+	for s in before { _put(l, s) }
+	return l
+}
+
+fn _few(l: RayLists) -> bool {
+	let old = len(l.all)-l.split
+	return l.split>0&&old>0&&l.split<=history.MOST_RECEIVERS&&old<=history.MOST_RECEIVERS
+}
+
+// The rows of all surfaces for the shader. Nothing if one of the frames has none or too many.
+fn rows(l: RayLists, view: history.HistoryView, out: [f32]) -> history.RowsMade {
+	for i in 0..len(out) { out[i] = 0.0 }
+	return _few(l) ? history.rows(l.all, l.split, view, out) : history.RowsMade { all: 0, graphs: 0, points: 0 }
+}
+
+// Pixels of one surface that look again for their point in the frame before, with the numbers for the shader.
+struct RayPlan {
+	rays: models.ReliefRays? // none: no plan
+	patch: models.RayPatch?
+	numbers: [f32]
+	extra: [f32] // for a patch
+	sites, covers: int
+}
+
+fn no_plan() -> RayPlan = RayPlan { rays: none, patch: none, numbers: array(pixels.PLAN, f32(0.0)), extra: [], sites: 0, covers: 0 }
+
+fn has_plan(p: RayPlan) -> bool = p.rays!=none
+
+fn _planned(l: RayLists, p: RayPlan, found: pixels.PixelPlan) -> RayPlan {
+	if found.receiver<0 { return no_plan() }
+	let r = l.all[found.receiver]
+	p.rays = l.rays[r.program-1]
+	p.sites = found.sites
+	p.covers = found.covers
+	if r.patch!=0&&len(p.extra)>0 { p.patch = l.patches[r.patch-1] }
+	return p
+}
+
+// `skip`: the owner of a surface that has a plan already, or 0. `largest`: the one that covers the most pixels, else the first one.
+fn chart_plan(l: RayLists, table: [f32], width, height, skip: int, largest: bool) -> RayPlan {
+	let p = no_plan()
+	return _few(l) ? _planned(l, p, pixels.plan(l.all, l.split, table, width, height, l.pieces, l.finest, skip, largest, p.numbers)) : p
+}
+
+// Only patches count that a row of the table looks for, and of up to `most` triangles.
+fn triangle_plan(l: RayLists, table: [f32], width, height, most: int) -> RayPlan {
+	let p = no_plan()
+	if !_few(l) { return p }
+	let empty = pieces.ReliefPatch { mesh: 0, primitive: 0, first: 0, count: 0, from: 0, faces: 0 }
+	let patches = array(len(l.patches), empty)
+	let faces: [pieces.ReliefFace] = []
+	for i in 0..l.split {
+		let k = l.all[i].patch-1
+		if k<0||patches[k].faces!=0||!_is_asked(table, l.all[i].owner) { continue }
+		let one = l.patches[k]
+		if len(one.faces)>most { continue }
+		var own = one.patch
+		own.from = len(faces)
+		patches[k] = own
+		for f in one.faces { push(faces, f) }
+	}
+	p.extra = array(pixels.EXTRA, f32(0.0))
+	return _planned(l, p, pixels.patch_plan(l.all, l.split, table, width, height, patches, faces, l.scales, most, p.numbers, p.extra))
+}
+
+fn _is_asked(table: [f32], owner: u32) -> bool {
+	for row in 0..len(table)/history.ROW { if table[row*history.ROW]==f32(owner)&&table[row*history.ROW+3]<0.0 { return true } }
+	return false
+}
+
+// How many pixels ask and which ones this time. False, and the plan stays, if it is for a picture of another size.
+fn schedule(p: RayPlan, width, height, cap: int, round: u64, turning: bool) -> bool {
+	if !has_plan(p)||p.numbers[3]!=f32(width)||p.numbers[23]!=f32(height) { return false }
+	let s = budget.sites(u64(width), u64(height), u64(cap), round, turning)
+	if s.stride==0 { return false }
+	p.numbers[2] = f32(s.stride)
+	p.numbers[19] = f32(s.phase)
+	p.sites = s.sites
+	return true
+}
+
+fn _owner(p: RayPlan) -> f32 = has_plan(p) ? p.numbers[0] : f32(0.0)
+
+// The shader of the plan is not there: its row must not be used without it.
+fn give_up(p: RayPlan, table: [f32]) -> bool = has_plan(p)&&pixels.drop_row(table, p.numbers[0], p.numbers[1])
+
+fn keep_planned(table: [f32], a, b: RayPlan) -> int = pixels.keep_planned(table, _owner(a), a.numbers[1], _owner(b), b.numbers[1])
+
+// Takes the rows of clusters of STRATA away that no plan looks after.
+fn keep_clusters(table: [f32], now: [RaySurface], chosen: RayPlan) -> int {
+	let owners: [u32] = []
+	for i in 0..len(now) {
+		let who = now[i].facts.owner
+		if now[i].facts.paired&&who!=0&&all(now[0..i], s => s.facts.owner!=who) { push(owners, who) }
+	}
+	return pixels.keep_clusters(table, owners, _owner(chosen), chosen.numbers[1])
+}
+
+// ---- the picture that says which surface a pixel shows
+
+const _MOST_PIXELS: long = 2073600 // 1920x1080
+const _MOST_DRAWN: long = 33554432 // pixels of all surfaces
+const PIXEL_BYTES = 24 // with the colours, for each view that remembers
+
+fn may_mark(width, height, surfaces: int) -> bool {
+	if width<=0||height<=0||surfaces<=0||surfaces>history.MOST_RECEIVERS { return false }
+	let n = long(width)*height
+	return n<=_MOST_PIXELS&&n<=_MOST_DRAWN/surfaces
+}
+
+// `megabytes`: 0 for no limit.
+fn may_remember(width, height, megabytes: int) -> bool = may_mark(width, height, 1)&&(megabytes==0||long(width)*height*PIXEL_BYTES<=long(megabytes)*1048576)
+
+struct MarkTargets {
+	marks, own_depth, scene_depth: int // `own_depth` 0: drawn together with the colours into the depth of the scene
+	width, height: int
+	fence, frame: long // of the card when they were drawn
+	view: u64
+	together: bool
+}
+
+fn _is(g: gpu.Gpu, texture, width, height, format: int) -> bool {
+	if texture==0 { return false }
+	if let i = gpu_draw.texture_info(g, texture) { return i.width==width&&i.height==height&&i.format==format }
+	return false
+}
+
+// These pictures belong to what is drawn now.
+fn good_targets(g: gpu.Gpu, t: MarkTargets, depth, width, height: int) -> bool {
+	if t.fence==0||t.fence!=gpu.fence(g)||t.frame!=gpu.frame(g)||t.width!=width||t.height!=height||t.scene_depth!=depth||!may_mark(width, height, 1) { return false }
+	if t.marks==0||depth==0||t.marks==depth||t.together&&t.own_depth!=0||!t.together&&(t.own_depth==0||t.own_depth==depth||t.own_depth==t.marks) { return false }
+	if !_is(g, t.marks, width, height, t.together ? gpu_draw.RGBA16F : gpu_draw.RGBA32F) { return false }
+	return (t.together||_is(g, t.own_depth, width, height, gpu_draw.DEPTH))&&_is(g, depth, width, height, gpu_draw.DEPTH)
+}
+
+fn good_marks(g: gpu.Gpu, t: MarkTargets, now: [RaySurface], depth, width, height: int, view: u64) -> bool {
+	if t.view!=view||!may_mark(width, height, len(now))||!history.good_table(lists(now, []).all, 0, len(now), false)||!good_targets(g, t, depth, width, height) { return false }
+	for s in now { if s.rays!=none&&(t.together||s.facts.width!=width||s.facts.height!=height) { return false } }
+	return true
+}
+
+// ---- what a view may spend on rays
+
+struct RayPurse {
+	rays: u64
+	draws: int
+	limits: budget.RayLimits
+	spent: u64
+	tried: int // draws that were paid
+	refused, refused_again, refused_marks: int // draws, squares that repeat them, and whole pictures of marks that did not fit
+}
+
+// `now` may only be less than what was wished.
+fn purse(wished: u64, now: budget.RayLimits) -> RayPurse {
+	let most = budget.limits(wished)
+	var l = now
+	l.wished = most.wished
+	l.rays = min(l.rays, most.rays)
+	l.draws = l.rays!=0 ? min(l.draws, most.draws) : 0
+	return RayPurse { rays: l.rays, draws: l.draws, limits: l, spent: 0, tried: 0, refused: 0, refused_again: 0, refused_marks: 0 }
+}
+
+fn pay(p: RayPurse, width, height, indices, members: u64) -> bool {
+	let price = budget.cost(width, height, indices, members, p.rays, u64(p.draws))
+	if price==0 {
+		p.refused += 1
+		return false
+	}
+	p.rays -= price
+	p.draws -= int(members)
+	p.spent += price
+	p.tried += int(members)
+	return true
+}
+
+fn may_repeat(p: RayPurse, places, samples, indices, members: u64) -> bool {
+	let fits = budget.fits_twice(places, samples, indices, members, p.rays, u64(p.draws))
+	p.refused_again += fits ? 0 : 1
+	return fits
+}
+
+fn may_mark_rays(p: RayPurse, places, indices, members: u64) -> bool {
+	let fits = budget.fits_once(places, indices, members, p.rays, u64(p.draws))
+	p.refused_marks += fits ? 0 : 1
+	return fits
+}
+
+// ---- the whole picture with more pixels than it is shown with
+
+const _MOST_SIDE: long = 8192
+const MOST_SAMPLES: long = 16777216
+
+value struct MorePixels {
+	samples: long
+	shown_width, shown_height: int
+	width, height: int // that are drawn
+	each: int // along a side; 1: as it is shown, 0: the wish was wrong
+	limited: bool
+}
+
+// `wish`: 1, 2 or 4 pixels along each side, for the whole picture; fewer if there is no room for them.
+fn more_pixels(width, height, wish: int, room: long) -> MorePixels {
+	let wrong = MorePixels { samples: 0, shown_width: 0, shown_height: 0, width: 0, height: 0, each: 0, limited: false }
+	if width<=0||height<=0||wish!=1&&wish!=2&&wish!=4||room<0||room>MOST_SAMPLES { return wrong }
+	var each = wish
+	while each>1&&!(long(width)*each<=_MOST_SIDE&&long(height)*each<=_MOST_SIDE&&long(width)*each*(long(height)*each)<=room) { each /= 2 }
+	return MorePixels { samples: long(width)*each*(long(height)*each), shown_width: width, shown_height: height, width: width*each, height: height*each, each, limited: each<wish }
+}
+
+fn wish_of(text: str) -> int = text=="2" ? 2 : text=="4" ? 4 : 1
+
+fn _marked(owners: [int], rays: bool) -> FrameMark {
+	var f = no_surfaces()
+	for o in owners {
+		let m = new_mark()
+		mark(m, u64(o))
+		mark_float(m, 0.5)
+		f = with_surface(f, m, true, false, rays)
+	}
+	return f
+}
+
+test "the same surfaces in another order are the same frame, and rays are not" {
+	assert may_reuse(_marked([1, 2], false), _marked([2, 1], false))&&!may_reuse(_marked([1, 2], false), _marked([2, 3], false))
+	assert may_reuse(no_surfaces(), no_surfaces())&&!may_reuse(_marked([1], true), _marked([1], true))
+	var moved = mat4(1.0)
+	moved[3] = vec4(1.0, 0.0, 0.0, 1.0)
+	let a = RigidFrame { mark: _marked([1], false), world: mat4(1.0), sure: true }
+	let b = RigidFrame { mark: _marked([1], false), world: moved, sure: true }
+	assert rigid_motion(a, b, mat4(1.0)).good&&!rigid_motion(a, a, mat4(1.0)).good
+}
+
+test "rays are paid until nothing is left" {
+	let p = purse(1000000, budget.limits(1000000))
+	assert pay(p, 100, 100, 6, 1)&&p.spent>0&&p.rays==1000000-p.spent
+	assert !pay(p, 8000, 8000, 6, 1)&&p.refused==1&&p.tried==1
+}
+
+test "more pixels are fewer when there is no room" {
+	let all = more_pixels(1000, 500, 4, MOST_SAMPLES)
+	let some = more_pixels(1000, 500, 4, 2000000)
+	assert all.each==4&&all.width==4000&&some.each==2&&some.limited&&some.samples==2000000&&more_pixels(10, 10, 3, 100).each==0
+}

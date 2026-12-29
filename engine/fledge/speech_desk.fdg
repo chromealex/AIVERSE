@@ -3,6 +3,8 @@
 // a line (its sound) are the numbers of its tables.
 // GPU-TWIN: exempt, a few lines and characters.
 // SIMD: exempt, the same.
+extern fn _nowhere() -> ptr = "fdg_c_null"
+extern fn _is_nowhere(p: ptr) -> bool = "fdg_c_is_null"
 extern fn _tell(to: ptr, from: [int], n: long) = "memcpy"
 
 // What the host does: (what, x, y).
@@ -96,15 +98,22 @@ struct Desk {
 	out: ptr
 }
 
-fn open(ask: fn(DeskAsk, long, long) -> long, most: int, facts: ptr) -> fn(DeskOp, long, long) -> long {
-	let d = Desk {
+fn _desk(ask: fn(DeskAsk, long, long) -> long, most: int, facts: ptr) -> Desk {
+	return Desk {
 		ask, most, clock: 0, starts: 0, cache: [], pending: [], ready: [], waiting: [], playing: [], speakers: [], idle: [], users: [], held: 0,
 		facts: array(FACTS, 0), out: facts
 	}
-	return (op, x, y) => _call(d, op, x, y)
 }
 
-fn _call(d: Desk, op: DeskOp, x, y: long) -> long {
+fn open(ask: fn(DeskAsk, long, long) -> long, most: int, facts: ptr) -> fn(DeskOp, long, long) -> long {
+	let d = _desk(ask, most, facts)
+	return (op, x, y) => call(d, op, x, y)
+}
+
+// For a host in Fledge (speaker.fdg), which looks at `facts` itself.
+fn new_desk(ask: fn(DeskAsk, long, long) -> long, most: int) -> Desk = _desk(ask, most, _nowhere())
+
+fn call(d: Desk, op: DeskOp, x, y: long) -> long {
 	var r: long = 0
 	match op {
 		SAID => {
@@ -145,7 +154,7 @@ fn _call(d: Desk, op: DeskOp, x, y: long) -> long {
 fn _facts(d: Desk) {
 	d.facts[CACHED] = len(d.cache)
 	d.facts[RENDERING] = len(d.pending)
-	_tell(d.out, d.facts, 4*FACTS)
+	if !_is_nowhere(d.out) { _tell(d.out, d.facts, 4*FACTS) }
 }
 
 fn _asks(d: Desk, what: DeskAsk, x: long) -> long = d.ask(what, x, 0)

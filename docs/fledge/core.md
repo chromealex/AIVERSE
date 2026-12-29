@@ -224,6 +224,43 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/render/StrataPortableRender.cpp`: `strata_drawn.fdg`, `strata_views.fdg`, `strata_leaves.fdg`
 - `engine/render/StrataStreamingCoordinator.cpp`: `strata_memory.fdg`, `strata_disk.fdg`
 - `engine/render/StrataGeometry.h`: `strata_tree.fdg`
+- `engine/render/StrataView.h`: `strata_view.fdg`, `strata_tree.fdg`
+- `engine/render/StrataView.cpp`: `strata_view.fdg`, `strata_tree.fdg`
+- `engine/render/StrataDebugView.h`: `strata_view.fdg`
+- `engine/render/StrataDebugView.cpp`: `strata_view.fdg`
+- `engine/render/StrataGpuScene.h`: `strata_source.fdg`
+- `engine/render/StrataGpuScene.cpp`: `strata_source.fdg`
+- `engine/render/StrataRenderRouting.h`: `strata_source.fdg`
+- `engine/render/StrataRenderRouting.cpp`: `strata_source.fdg`
+- `engine/render/StrataRendererPreview.h`: `strata_source.fdg`
+- `engine/render/StrataRendererPreview.cpp`: `strata_source.fdg`
+- `engine/render/StrataVulkanIndirectContract.h`: `strata_source.fdg`
+- `engine/render/StrataVulkanIndirectContract.cpp`: `strata_source.fdg`
+- `engine/render/StrataGpuCulling.h`: `strata_chooser.fdg`, `strata_cull.fdg`, `strata_mask.fdg`, `strata_scene_tree.fdg`
+- `engine/render/StrataGpuCulling.cpp`: `strata_chooser.fdg`, `strata_cull.fdg`, `strata_mask.fdg`, `strata_scene_tree.fdg`
+- `engine/render/StrataSpatialSnapshot.h`: `strata_scene_tree.fdg`, `strata_source.fdg`
+- `engine/render/StrataSpatialSnapshotGpu.h`: `strata_scene_tree.fdg`
+- `engine/render/StrataSpatialPrefilter.h`: `strata_chooser.fdg`
+- `engine/render/StrataSpatialParity.h`: `strata_chooser.fdg`
+- `engine/render/StrataSpatialIndirectProbe.h`: `strata_chooser.fdg`
+- `engine/render/StrataSpatialBatchMask.h`: `strata_chooser.fdg`
+- `engine/render/StrataSpatialRouteTiming.h`: `strata_trials.fdg`
+- `engine/render/StrataSpatialAdaptive.h`: `strata_trials.fdg`
+- `engine/render/StrataSpatialBatchCalibration.h`: `strata_trials.fdg`
+- `engine/render/StrataMetalIcbArguments.h`: `strata_icb.fdg`
+- `engine/render/StrataMetalIcbProbe.h`: `strata_icb.fdg`
+- `engine/render/StrataGpuCasterFrontier.h`: `strata_casters.fdg`
+- `engine/render/Renderer3DRipples.cpp`: `mesh_draw.fdg`, `water_rings.fdg`, `water_programs.fdg`
+- `engine/render/Renderer3DTransparent.cpp`: `water_draws.fdg`
+- `engine/render/Renderer3DWater.h`: `water_rings.fdg`, `water_programs.fdg`, `water_draws.fdg`
+- `engine/render/NereidRippleAtlas.h`: `ripple_plan.fdg`, `water_rings.fdg`
+- `engine/render/NereidRippleGpuSelection.h`: `mesh_draw.fdg`, `water_rings.fdg`
+- `engine/render/NereidRippleGpuCull.h`: `water_rings.fdg`
+- `engine/render/NereidRippleFeedback.h`: `ripple_plan.fdg`, `water_rings.fdg`
+- `engine/render/NereidRippleScheduler.h`: `ripple_plan.fdg`
+- `engine/render/NereidFlowBinding.h`: `mesh_draw.fdg`
+- `engine/render/NereidRangeBatch.h`: `mesh_draw.fdg`, `water_looks.fdg`
+- `engine/render/NereidRangeBounds.h`: `water_looks.fdg`
 - `engine/render/GlobalGeometryPool.h`: `geometry_pool.fdg`
 - `engine/render/GlobalGeometryPool.cpp`: `geometry_pool.fdg`
 - `engine/render/GeometryPoolEligibility.h`: `geometry_pool.fdg`

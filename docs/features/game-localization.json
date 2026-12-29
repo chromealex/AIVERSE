@@ -59,7 +59,7 @@
     "engine/ui/UiLanguage.h",
     "engine/ui/UiLayer.cpp",
     "engine/ui/UiLayer.h",
-    "engine/ui/UiTextFit.cpp",
+    "engine/fledge/ui_fit.fdg",
     "skills/ui/nemi-localization/SKILL.md",
     "tests/i18n/i18n_text_tests.cpp",
     "tools/i18n/main.cpp"
@@ -101,7 +101,7 @@
         "engine/i18n/ProjectLocalization.cpp",
         "engine/i18n/TextDirection.cpp",
         "engine/ui/UiFont.cpp",
-        "engine/ui/UiTextFit.cpp",
+        "engine/fledge/ui_fit.fdg",
         "engine/ui/UiLanguage.h"
       ]
     },

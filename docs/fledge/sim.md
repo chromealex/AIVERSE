@@ -95,6 +95,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Which act or offer a machine chooses | `ai_choices.fdg` | the choices in `mechanics/AiSocialPolicy.h` |
 | MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
 | MIMIC as a whole: takes, clips for a rig, what finds a person in a picture, live cameras and videos, kernels | `capture_take.fdg`, `capture_rig.fdg`, `capture_eye.fdg`, `capture_net_eye.fdg`, `capture_live.fdg`, `capture_gpu.fdg` | nothing yet, `animation/capture/` waits for its callers |
+| Cloth as things with a state: sleep, many at once, copies of equal ones, the GPU, drawing, a soft block on the GPU | `cloth_state.fdg`, `cloth_batch.fdg`, `cloth_gpu.fdg`, `cloth_view.fdg`, `volume_press.fdg` | nothing yet, `cloth/` waits for its callers |
+| SHATTER around its systems: files of things that break, a trial for tools, solids of pieces for the eye, what goes over a network, news of PHYSIS, buildings of boxes, the GPU | `wreck.fdg`, `wreck_shards.fdg`, `wreck_view.fdg`, `wreck_links.fdg`, `wreck_gpu.fdg` | nothing yet, `destruction/` waits for its callers |
 | Guided motion: the way of the root, targets for hands and feet, poses on the way to others, how far a clip misses | `motion_path.fdg`, `motion_director.fdg` | the plan and the frames of `animation/director/` |
 | Files of guided motion, of clips for editing, of tools that make motion, and of motion from video | `motion_file.fdg`, `motion_clip_file.fdg`, `capture_file.fdg` | the readers and writers in `animation/director/`, `animation/capture/` |
 | Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
@@ -344,6 +346,13 @@ A frame of the weather for the eye 1.78 and 2.45, of the sky 1.62 and 1.54, of n
 
 A tone through a building of 1,000 members 251 and 149 microseconds; projecting a shadow 26 and 23 nanoseconds, being carried by it 58 and 44.
 
+## Box3D
+
+Box3D is a package of the Fledge repository, `packages/box3d` (pull request 149 there), not a module here. The same bits as `third_party/box3d` without joined multiply
+and add. `third_party/box3d` stays until its last caller has moved. What was compared: docs/agent-handoffs/fledge-box3d-package.md.
+Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledge): grid mesh 0.027 / 0.013 / 0.069, wave mesh 0.037 / 0.019 / 0.104, 120 bodies on a
+plate 0.304 / 0.176 / 0.417. One thread only.
+
 ## Ready, waits for its callers
 
 The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
@@ -352,6 +361,12 @@ particles in both number modes (six seeds in fixed point, two in float, 720 runs
 Networks: 17 of `tests/neural/fixtures` with four settings and random numbers give the same bits as `NeuralSession` on the processor, and the same calls and
 bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
 a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
+
+Hits, weapons, shots, a shooting range, impacts in order, bags and the motion of characters as systems on `ecs_world.fdg`: 1,800 random matches in each number
+mode (about 55,000 ticks), the same components, queues, saves, sums and calls after every tick, with damaged saves and settings that make no sense.
+
+Properties that bodies exchange, statuses of an actor, buildings that break, factions with treaties, and what an author writes about a body: 900 random runs in each
+number mode (about 60,000 steps), the same answers, states and saves after every step, with damaged saves and orders that make no sense.
 
 - `engine/neural/GpuNeural.h`: `neural_gpu.fdg`
 - `engine/neural/NeuralDataset.cpp`: `neural_examples.fdg`
@@ -368,6 +383,33 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/neural/NeuralSession.h`: `neural_session.fdg`
 - `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
 - `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
+- `engine/animation/AnimationPlayback.h`: `anim_play.fdg`
+- `engine/animation/AnimationActionEdges.h`: `anim_ways.fdg`
+- `engine/animation/AnimationBudgetPolicy.h`: `anim_world.fdg`
+- `engine/animation/AnimationJobScheduler.h`: `anim_world.fdg`
+- `engine/animation/AnimationMontage.h`: `anim_montage.fdg`
+- `engine/animation/AnimationWorkPolicy.h`: `anim_world.fdg`
+- `engine/animation/EcsAnimationSystems.h`: `anim_world.fdg`, `anim_stage_trial.fdg`
+- `engine/animation/FacialControlRig.h`: `anim_face.fdg`
+- `engine/animation/LocomotionPresentation.h`: `anim_ways.fdg`
+- `engine/animation/ModelPoseRetarget.h`: `anim_other.fdg`
+- `engine/animation/MotionWeave.h`: `anim_world.fdg`
+- `engine/animation/MotionWeaveScheduler.h`: `anim_world.fdg`
+- `engine/animation/MotionWeaveSourceBridge.h`: `anim_sources.fdg`
+- `engine/animation/MotionWeaveTelemetry.h`: `anim_sources.fdg`
+- `engine/animation/MotionWeaveWorkers.h`: `anim_world.fdg`
+- `engine/animation/PhysicalPoseBlend.h`: `anim_world.fdg`
+- `engine/animation/PoseInertialization.h`: `anim_world.fdg`
+- `engine/animation/TraversalPresentation.h`: `anim_ways.fdg`
+- `engine/animation/director/ClipBake.h`: `motion_maker.fdg`
+- `engine/animation/director/ExternalMotionProvider.h`: `motion_maker.fdg`
+- `engine/animation/director/GpuMotionEval.h`: `motion_gpu.fdg`
+- `engine/animation/director/MotionPath.h`: `motion_maker.fdg`
+- `engine/animation/director/MotionProvider.h`: `motion_maker.fdg`, `motion_trial.fdg`
+- `engine/animation/director/MotionSequence.h`: `motion_maker.fdg`
+- `engine/animation/director/NeuralLocomotionProvider.cpp`: `motion_net.fdg`
+- `engine/animation/director/NeuralLocomotionProvider.h`: `motion_net.fdg`
+- `engine/animation/director/StubMotionProvider.h`: `motion_maker.fdg`
 - `engine/animation/capture/CaptureSkeleton.h`: `capture_take.fdg`
 - `engine/animation/capture/LandmarkSets.h`: `capture_file.fdg`
 - `engine/animation/capture/LandmarkJson.h`: `capture_take.fdg`
@@ -385,6 +427,18 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/animation/capture/CaptureVideo.h`: `capture_live.fdg`
 - `engine/animation/capture/GpuCapture.h`: `capture_gpu.fdg`
 - `engine/animation/capture/GpuPoseImage.h`: `capture_gpu.fdg`
+- `engine/cloth/Cloth.h`: `cloth_state.fdg`, `cloth_batch.fdg`, `cloth_trial.fdg`
+- `engine/cloth/Cloth.cpp`: `cloth_state.fdg`, `cloth_batch.fdg`
+- `engine/cloth/ClothColoring.h`: `cloth_gpu.fdg`
+- `engine/cloth/ClothGpu.h`: `cloth_gpu.fdg`
+- `engine/cloth/ClothGpu.cpp`: `cloth_gpu.fdg`
+- `engine/cloth/ClothRender.h`: `cloth_view.fdg`
+- `engine/cloth/ClothRender.cpp`: `cloth_view.fdg`
+- `engine/cloth/TemporalLod.h`: `cloth_batch.fdg`
+- `engine/cloth/TemporalLod.cpp`: `cloth_batch.fdg`
+- `engine/cloth/Volume.h`: `volume_press.fdg`
+- `engine/cloth/Volume.cpp`: `volume_press.fdg`
+- `engine/cloth/Xpbd.h`: `cloth.fdg`
 - `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlood.h`: `liquid_gpu.fdg`
@@ -397,6 +451,31 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/mechanics/GpuUmbra.h`: `mechanic_gpu.fdg`
 - `engine/mechanics/GpuResonance.h`: `mechanic_gpu.fdg`
 - `engine/mechanics/GpuPolaris.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/EcsMechanicSystems.h`: `ecs_world.fdg`
+- `engine/mechanics/EcsDamageSystems.h`: `hit_points.fdg`
+- `engine/mechanics/EcsTimedMechanics.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsWeaponLaunchSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsProjectileSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsKinematicProjectileSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsHitscanSystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsSweepQuerySystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsHitscanResolutionSystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsReactiveTargets.h`: `shooting_range.fdg`
+- `engine/mechanics/EcsOrderedImpactSystems.h`: `impact_queue.fdg`
+- `engine/mechanics/EcsLocomotionSystems.h`: `motion_world.fdg`
+- `engine/mechanics/EcsTransmute.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteLease.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteBody.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteHost.h`: `transmute.fdg`
+- `engine/mechanics/TransmuteDocument.h`: `transmute_document.fdg`
+- `engine/mechanics/StatusEffects.h`: `actor_statuses.fdg`
+- `engine/mechanics/StructureDestruction.h`: `broken_buildings.fdg`
+- `engine/mechanics/Diplomacy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/AiTreatyPolicy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/AiSocialPolicy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/Locomotion.h`: `motion_world.fdg`
+- `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
+- `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`
 - `engine/physis/Physis.h`: `nature_world.fdg`
 - `engine/physis/PhysisIntegration.h`: `nature_world.fdg`
 - `engine/physis/PhysisClimate.h`: `nature_world.fdg`
@@ -428,6 +507,17 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/physis/PhysisAutoInstall.cpp`: `nature_map.fdg`
 - `engine/world/FractureEcs.h`: `fracture.fdg`
 - `engine/destruction/Destruction.h`: `shatter_world.fdg`
+- `engine/destruction/Asset.h`: `wreck.fdg`, `wreck_trial.fdg`
+- `engine/destruction/Preview.h`: `wreck.fdg`, `wreck_trial.fdg`
+- `engine/destruction/Shards.h`: `wreck_shards.fdg`
+- `engine/destruction/Net.h`: `wreck_view.fdg`
+- `engine/destruction/Adapters.h`: `wreck_links.fdg`
+- `engine/destruction/GpuDestructionDebris.h`: `wreck_gpu.fdg`
+- `engine/destruction/GpuDestructionLoad.h`: `wreck_gpu.fdg`
+- `engine/destruction/GpuDestructionSplit.h`: `wreck_gpu.fdg`
+- `engine/destruction/Debris.h`: `rubble.fdg`
+- `engine/destruction/Load.h`: `bearing.fdg`
+- `engine/destruction/Split.h`: `splinters.fdg`
 - `engine/physis/PhysisAreaSnowpack.h`: `snow_volume.fdg`
 - `engine/physis/PhysisPlanarSnowContacts.h`: `nature_prints.fdg`
 - `engine/physis/PhysisSnowContactFootprint.h`: `snow_prints.fdg`
@@ -438,10 +528,32 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/world/PhysisPlanetSnowBridge.h`: `game/planet_snow_world.fdg`
 - `engine/world/PhysisPlanetSnowContacts.h`: `game/planet_snow_world.fdg`
 - `engine/world/PhysisPlanetSnowIntegration.h`: `game/planet_snow_world.fdg`
+- `engine/world/PhysisNaturePresentation.h`: `nature_frame.fdg`
+- `engine/world/PhysisNatureGrass.h`: `nature_frame.fdg`
+- `engine/world/PhysisWeatherPresentation.h`: `nature_eye.fdg`
+- `engine/world/PhysisSkyBridge.h`: `nature_eye.fdg`
+- `engine/world/PhysisNatureFallHost.h`: `nature_falls.fdg`
+- `engine/world/PhysisTerraWeaveFallBridge.h`: `nature_falls.fdg`
+- `engine/world/PhysisNatureRuntime.h`: `nature_runtime.fdg`
+- `engine/world/PhysisNatureRuntimeConfig.h`: `nature_places.fdg`
+- `engine/world/PhysisNatureFxHost.h`: `nature_runtime.fdg`
+- `engine/world/PhysisNatureAudioHost.h`: `nature_runtime.fdg`
+- `engine/world/PhysisNatureCues.h`: `nature_cues.fdg`
+- `engine/world/PhysisTornadoCues.h`: `nature_cues.fdg`
+- `engine/world/NereidPhysisWindBridge.h`: `nature_runtime.fdg`
+- `engine/world/fledge/NatureView.cpp`: `nature_frame.fdg`
+- `engine/world/fledge/SeenWeather.cpp`: `nature_eye.fdg`
+- `engine/world/fledge/NatureFalls.cpp`: `nature_falls.fdg`
 
 PHYSIS above: one program held the old C++ simulation and the new world, gave both the same random options or maps, pieces, places and questions, and compared all
 saved bytes, moves, damage and answers after every tick: about 700 worlds in fixed point and in float, no difference. `nature_map.fdg` gives the fields of a map with
 `trackedFields` to whoever keeps the list of runtime fields (`PhysisRuntimeFields.h`), which has not moved. Times were not taken.
+
+What a client sees of nature and the plants that wind breaks, the same way: 308 random worlds in both number modes, some 7,000 ticks, with frames, weather for the
+eye, clouds, all calls to effects, voices, plants, water and sky, the ledger of falls, repairs, bodies that a lab program made up, and damaged saves. No difference.
+One was left out: a camera at a place that is not a number, where the C++ asked the C library what is undefined. Hosts give `nature_runtime.fdg` their effects,
+voices, scenery and sky as functions; the owner of the land gives `nature_falls.fdg` its plants. Still in C++: putting the built-in sounds into a bank
+(`addPhysisNatureSounds`), it goes with the bank, and `PhysisNereidNatureBridge.h`, which waits for the water contacts of NEREID.
 
 FRACTURE and SHATTER the same way: 230 random worlds (walls with children, bonds, hits, blasts, splits, bodies, poses from outside, answers to news, entities that
 vanish, parts of saves with broken bytes) in both number modes, some 9,000 ticks: the same saves and answers. `world_saves.fdg` has the parts of a save for all
@@ -454,6 +566,9 @@ are gone, broken saves), all bytes of the saves and all answers after every tick
 
 - `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets
   the parts of a `parallel for` write only what is their own, so the kernels of `neural.fdg` have to write into a list of the part first. Not measured yet.
+
+- `anim_world.fdg` plays the figures of a stage through `run: fn(int, fn(int))` of the host; without one (`in_turn`) on one thread, where `AnimationJobScheduler` used the pool of
+  the engine. A `parallel for` may not change what the figures keep. Not measured yet.
 
 The owner decided on 2026-12-29 to move the rest first and to tune afterwards, before 6.0.0. Now divided by before:
 
@@ -541,6 +656,10 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Files of motion and of motion from video: numbers that are not finite are written as 0; the C++ wrote `nan`, which no reader took. A file of points that is
   refused gives an empty track without a name of its kind. `readHandFrame` is gone, as nothing called it.
 - Pictures for networks and files of training examples of more than 2 GB are refused. The sizes in a PPM must be plain digits.
+- Trials of things that break (`wreck.fdg`): the `checksum` is that of what a save would hold, the C++ one was that of a whole `Simulation`, so the numbers differ. A
+  file that is not JSON says "not JSON" without the place. A building that finds no room leaves behind what was made of it until then, as in C++.
+- Cloth in Fledge: grids with the same traits are the same grid, so cloths of two of them can share a step too. The cloths that move are taken in their order (the C++
+  took them in the order of hashes, which had the address of the grid in them). A step makes new lists for places and speeds, so that many can be solved at once.
 - MIMIC in Fledge: the kinds of eyes are a list of the host and not a global one; a kind with a known name is always refused, also the same one again. A video or
   a camera gives pictures as RGBA. A film that fails gives only its error, not what was found before.
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.

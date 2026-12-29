@@ -301,7 +301,7 @@ nemibuild --project ~/NemiGames/dune2 --target macos
   （`@media (orientation: portrait)`）はエンジンのテーマにあり、PC では `--size 540x960` で確認できます。
 - ドキュメント内のテキストはキー `@menu.play` として書きます。翻訳はドキュメントの読み込み時に `engine/assets/lang`（とゲームの `lang/`）から
   取られ、メニューで言語を切り替えるとドキュメントが再読み込みされます。
-- 画面キーボード（`engine/ui/UiKeyboard.*`）：RmlUi で作られており、タッチデバイスで入力欄にフォーカスすると開きます（PC では
+- 画面キーボード（`engine/fledge/ui_keyboard.fdg`）：RmlUi で作られており、タッチデバイスで入力欄にフォーカスすると開きます（PC では
   `NEMI_OSK=1`）。配列（en、ru、記号。Shift、ダブルタップで Caps、言語切り替え）は `keyboard.json`、見た目は `keyboard.rml` /
   `keyboard.rcss` にあり、ゲームは自分の `ui/` でどれでも差し替えられます。カーソルが画面下部にあるとキーボードは上に出ます。
 - マルチプレイ（`lobby.rml`、`apps/client/Lobby.cpp`）：サーバーアドレスと名前、サーバーのキューによるクイック対戦、ルーム一覧（参加 / 観戦）、

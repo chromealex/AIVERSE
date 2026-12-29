@@ -1,0 +1,427 @@
+// The triangles of a model that light may not pass, as they are drawn: the same parts, materials and level of detail, bent and blown as the card
+// does it, never a simpler body instead (engine/render/LumaRigidModelCasterSource.h, LumaModelDrawCasterSource.h, LumaStrataCasterSource.h, the
+// answers of ModelCpuPosePrimitive.h).
+// GPU-TWIN: gi_movers.fdg for what only the card knows. SIMD: `vec3`, `vec4` in moved_vertices.fdg
+use cast_holes as holes
+use cast_rows
+use drawn_model
+use gi_tree
+use gpu
+use look_rows
+use model_draft
+use model_moves
+use model_queue
+use moved_vertices
+use relief_heights as heights
+use relief_rays
+
+const LEAVES = 1024 // a flag of a draw that only rays of the card ask for
+const _MOST: f32 = 50000000.0 // metres
+
+// What the picture of the scene allows, and where the proofs go.
+struct Ask {
+	g: gpu.Gpu
+	layers: long // which draws are seen
+	levels: bool // the card may draw simpler meshes from afar
+	limit: int // triangles in `out` after it
+	bends: bool // bent bodies too
+	blows: bool // the wind moves leaves as in moved_vertices.fdg
+	rigs: [holes.Rig]? // and those on twigs; none: these are refused
+	cuts: [holes.Cut]? // masks with hard edges are cut out
+	sides: holes.Sides? // holes, grains and relief are looked up by the rays; then nothing is cut
+	work: holes.Work?
+}
+
+fn new_ask(g: gpu.Gpu, limit: int) -> Ask {
+	return Ask { g, layers: 1, levels: false, limit, bends: true, blows: false, rigs: none, cuts: none, sides: none, work: none }
+}
+
+// A model as it is drawn once
+struct _Drawn {
+	m: drawn_model.Model
+	k: holes.Kept
+	world: mat4
+	places: [mat4]
+	looks: [drawn_model.Look]
+	nodes, materials: [u8]
+	node_looks: [int]
+	only: int
+	bends, alone: bool // alone: a model without a draw, that never moves
+	shapes: [[f32]]
+	level: int // or -1
+	wind: vec4?
+	fine: bool // relief may be looked up
+	tile: long
+	corners: fn(int, int) -> [int]? // of a mesh and its part
+}
+
+// ---- bodies that bend
+
+struct Bent { world: mat4, movers: moved_vertices.Movers }
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _still() -> moved_vertices.Movers {
+	return moved_vertices.Movers { wind: vec4(0.0), picture: [], masks: [], joints: [], moves: [], faces: [], shares: [], first: 0, count: 0, most: _MOST }
+}
+
+// How a part bends, none if that is not known in full. `uploaded`: the card has to have the shapes too.
+fn bend(m: drawn_model.Model, k: holes.Kept, n, part: int, p: drawn_model.Part, places: [mat4], shapes: [[f32]], world: mat4, uploaded: bool) -> Bent? {
+	if n>=len(m.nodes)||len(places)!=len(m.nodes)||len(shapes)>0&&len(shapes)!=len(m.nodes)||!moved_vertices.plain(world)||!moved_vertices.plain(places[n]) { return none }
+	if p.shapes<0||p.shapes>drawn_model.MOST_SHAPES { return none }
+	let node = m.nodes[n]
+	let x = _still()
+	x.first = int(p.first_vertex)
+	x.count = int(p.vertices)
+	var whole = world
+	if len(p.joints)>0 {
+		if node.skin<0||node.skin>=len(m.skins)||len(p.joints)>drawn_model.MOST_JOINTS { return none }
+		let s = m.skins[node.skin]
+		if len(s.nodes)!=len(s.back) { return none }
+		for j in p.joints {
+			if j<0||j>=len(s.nodes) { return none }
+			let id = s.nodes[j]
+			if id<0||id>=len(places)||!moved_vertices.plain(places[id])||!moved_vertices.plain(s.back[j]) { return none }
+			let turn = drawn_model.joint(m, s, j, places)
+			if !moved_vertices.plain(turn) { return none }
+			push(x.joints, turn)
+		}
+	} else {
+		whole = drawn_model.times(world, places[n])
+		if !moved_vertices.plain(whole) { return none }
+	}
+	let shares = len(shapes)>0 ? shapes[n] : node.bent
+	for i in 0..min(p.shapes, len(shares)) {
+		if !_finite(shares[i]) { return none }
+		if shares[i]==0.0 { continue }
+		push(x.faces, i)
+		push(x.shares, shares[i])
+	}
+	if len(x.faces)>0 {
+		if uploaded&&(m.shapes==0||m.shapes_wide<=0) { return none }
+		if node.mesh>=len(k.moves)||part>=len(k.moves[node.mesh]) { return none }
+		let moves = k.moves[node.mesh][part]
+		if x.count==0||long(len(moves))!=long(p.shapes)*6*x.count { return none }
+		x.moves = moves
+	}
+	return Bent { world: whole, movers: x }
+}
+
+// ---- parts
+
+fn _is_shown(mask: [u8], i: int) -> bool = len(mask)==0||i>=0&&i<len(mask)&&mask[i]!=0
+
+fn _kind(l: drawn_model.Look) -> moved_vertices.Moving {
+	if let x = l.graph {
+		if x.kind==drawn_model.GraphKind.Canopy { return moved_vertices.Moving.Canopy }
+		if x.kind==drawn_model.GraphKind.Spatial { return moved_vertices.Moving.Spatial }
+		if x.kind==drawn_model.GraphKind.Field { return moved_vertices.Moving.Field }
+		if x.kind==drawn_model.GraphKind.Wind { return moved_vertices.Moving.Parts }
+	}
+	return moved_vertices.Moving.Still
+}
+
+fn _is_rigid(d: _Drawn, node: drawn_model.Node, mesh: drawn_model.Mesh, p: drawn_model.Part) -> bool {
+	return node.skin<0&&!mesh.bends&&p.shapes==0&&len(p.joints)==0&&!p.has_page&&len(d.shapes)==0
+}
+
+// How rays see the surface of a part
+enum _Seen { Solid, Cut, Mask, Grains, Relief }
+
+struct _Surface {
+	seen: _Seen
+	source: int
+	cut: holes.Cut?
+}
+
+fn _solid() -> _Surface = _Surface { seen: _Seen.Solid, source: -1, cut: none }
+
+// None: light passes this surface in a way that rays do not know. `left`: triangles that there is room for.
+fn _surface(a: Ask, d: _Drawn, l: drawn_model.Look, tris, left: int, rigid: bool, cuts: [holes.Cut]) -> _Surface? {
+	var s = _solid()
+	if heights.has_grains(l)||relief_rays.relief_shown(l.fine) {
+		if a.sides==none||a.work==none||!rigid||l.graph!=none||d.tile!=holes.NO_TILE { return none }
+		if let sides = a.sides {
+			if let w = a.work {
+				if heights.heights_wanted(l) {
+					let source = d.fine ? holes.relief_of(sides, a.g, d.m, d.k, l, w) : -1
+					if source<0 { return none }
+					s = _Surface { seen: _Seen.Relief, source, cut: none }
+				} else {
+					if !holes.grains_of(sides, a.g, d.m, d.k, l, w) { return none }
+					s = _Surface { seen: _Seen.Grains, source: -1, cut: none }
+				}
+			}
+		}
+	}
+	if l.alpha!=model_draft.Alpha.Opaque&&l.alpha!=model_draft.Alpha.Mask||l.clear { return none }
+	let mask = l.alpha==model_draft.Alpha.Mask
+	if let sides = a.sides {
+		if let w = a.work {
+			if !holes.spend(w, long(tris))||tris>left { return none }
+			if !mask { return s }
+			let source = holes.holes_of(sides, a.g, d.m, d.k, l, w)
+			return source<0 ? none : _Surface { seen: _Seen.Mask, source, cut: none }
+		}
+		return none
+	}
+	if !mask { return tris>left ? none : s }
+	if let known = a.cuts {
+		if let w = a.work {
+			if !holes.spend(w, long(tris)) { return none }
+			if let c = holes.cut_of(a.g, d.m, d.k, l) { if holes.add_cut(cuts, c) { return _Surface { seen: _Seen.Cut, source: -1, cut: c } } }
+		}
+	}
+	return none
+}
+
+struct _Proofs { rigs: [holes.Rig], cuts: [holes.Cut] }
+
+// The mesh of a node, or -1 if there is something about it that is not known here.
+fn _mesh_of(d: _Drawn, node: drawn_model.Node) -> int {
+	let m = d.m
+	if node.mesh>=len(m.meshes) { return -1 }
+	let mesh = d.level>=0 ? model_queue.fixed_level(node.mesh, m.meshes[node.mesh].simpler, d.level).mesh : node.mesh
+	if mesh<0||mesh>=len(m.meshes) { return -1 }
+	let x = m.meshes[mesh]
+	return d.level>=0&&(node.skin>=0||x.bends)||x.bends&&!d.bends ? -1 : mesh
+}
+
+fn _is_sound(a: Ask, d: _Drawn, out: holes.Thrown) -> bool {
+	let m = d.m
+	if a.limit<0||a.limit>gi_tree.MOST||len(out.tris)>a.limit||len(m.rest)!=len(m.nodes)||len(d.k.vertices)==0||!d.bends&&len(m.skins)>0||d.alone&&d.k.clips>0||m.vertices==0||m.indices==0 { return false }
+	return len(d.places)==len(m.nodes)&&len(d.looks)>=len(m.looks)&&(len(d.nodes)==0||len(d.nodes)==len(m.nodes))&&(!d.bends||len(d.shapes)==0||len(d.shapes)==len(m.nodes))
+}
+
+fn _throw(a: Ask, d: _Drawn, out: holes.Thrown) -> bool {
+	if !_is_sound(a, d, out) { return false }
+	let m = d.m
+	let made = holes.nothing()
+	let proofs = _Proofs { rigs: [], cuts: [] }
+	for n in 0..len(m.nodes) {
+		let node = m.nodes[n]
+		if !_is_shown(d.nodes, n) { continue }
+		if d.alone&&node.loose||!d.bends&&node.skin>=0 { return false }
+		if node.mesh<0 { continue }
+		let mesh = _mesh_of(d, node)
+		if mesh<0 { return false }
+		for i in 0..len(m.meshes[mesh].parts) {
+			let p = m.meshes[mesh].parts[i]
+			if d.only>=0&&p.material!=d.only||!_is_shown(d.materials, p.material) { continue }
+			if p.material<0||p.material>=len(m.looks) { return false }
+			let at = n<len(d.node_looks)&&d.node_looks[n]>=0 ? d.node_looks[n] : p.material
+			if at>=len(d.looks) { return false }
+			if !d.looks[at].casts { continue }
+			if p.count%3!=0 { return false }
+			if p.count==0 { continue }
+			if !_part(a, d, n, mesh, i, d.looks[at], a.limit-len(out.tris), proofs, made) { return false }
+		}
+	}
+	return _keep(a, proofs)&&_put(out, made)
+}
+
+fn _put(out, made: holes.Thrown) -> bool {
+	holes.add(out, made)
+	return true
+}
+
+// The proofs of a draw that went in. If they do not all fit, none does.
+fn _keep(a: Ask, p: _Proofs) -> bool {
+	if let known = a.rigs {
+		let next = copy(known)
+		for r in p.rigs { if !holes.add_rig(next, r) { return false } }
+		if let all = a.cuts {
+			let more = copy(all)
+			for c in p.cuts { if !holes.add_cut(more, c) { return false } }
+			for i in len(all)..len(more) { push(all, more[i]) }
+		}
+		for i in len(known)..len(next) { push(known, next[i]) }
+		return true
+	}
+	if let all = a.cuts {
+		let more = copy(all)
+		for c in p.cuts { if !holes.add_cut(more, c) { return false } }
+		for i in len(all)..len(more) { push(all, more[i]) }
+	}
+	return true
+}
+
+fn _part(a: Ask, d: _Drawn, n, mesh, i: int, l: drawn_model.Look, limit: int, proofs: _Proofs, made: holes.Thrown) -> bool {
+	let m = d.m
+	let node = m.nodes[n]
+	let p = m.meshes[mesh].parts[i]
+	let count = int(p.count)
+	let rigid = _is_rigid(d, node, m.meshes[mesh], p)
+	let kind = _kind(l)
+	if l.graph!=none&&(d.wind==none||kind==moved_vertices.Moving.Still||!rigid) { return false }
+	if (d.level>=0||!d.bends)&&(p.shapes!=0||len(p.joints)>0) { return false }
+	if let s = _surface(a, d, l, count/3, limit-len(made.tris), rigid&&mesh==node.mesh, proofs.cuts) {
+		var x = _still()
+		if let w = d.wind { x.wind = w }
+		if kind==moved_vertices.Moving.Parts {
+			if let r = _rig(a, d, l, proofs) {
+				x.picture = r.words
+				x.masks = r.curves
+			} else {
+				return false
+			}
+		}
+		let corners = d.corners
+		if let sides = corners(mesh, i) {
+			if len(sides)!=count { return false }
+			let places = array(count, vec3(0.0))
+			var world = drawn_model.times(d.world, d.places[n])
+			var how = kind
+			if d.bends {
+				if let b = bend(m, d.k, n, i, p, d.places, d.shapes, d.world, true) {
+					if l.graph==none {
+						x = b.movers
+						world = b.world
+						how = moved_vertices.Moving.Posed
+					}
+				} else {
+					return false
+				}
+			}
+			if !moved_vertices.places(how, d.k.vertices, sides, world, x, places) { return false }
+			return _triangles(a, d, l, s, sides, places, world, limit, made)
+		}
+	}
+	return false
+}
+
+fn _rig(a: Ask, d: _Drawn, l: drawn_model.Look, proofs: _Proofs) -> holes.Rig? {
+	if let known = a.rigs {
+		if let r = holes.rig_of(a.g, d.m, d.k, l, known) { return holes.add_rig(proofs.rigs, r) ? r : none }
+	}
+	return none
+}
+
+fn _wide(v: vec3) -> vec4 = vec4(v.x, v.y, v.z, 0.0)
+
+fn _on_surface(l: drawn_model.Look, s: _Surface, v: model_draft.DraftVertex) -> vec2? {
+	return match s.seen {
+		_Seen.Solid => vec2(0.0)
+		_Seen.Cut => holes.on_mask(l, v)
+		_Seen.Mask => holes.on_mask(l, v)
+		_Seen.Grains => holes.on_fine(l, v, true)
+		_Seen.Relief => holes.on_fine(l, v, false)
+	}
+}
+
+fn _triangles(a: Ask, d: _Drawn, l: drawn_model.Look, s: _Surface, sides: [int], places: [vec3], world: mat4, limit: int, made: holes.Thrown) -> bool {
+	let fine = s.seen==_Seen.Grains||s.seen==_Seen.Relief
+	let turn = fine ? model_draft.for_normals(world) : mat4(1.0)
+	let ups = array(3, vec3(0.0))
+	let uv = array(3, vec2(0.0))
+	let corner = array(3, vec3(0.0))
+	for i in 0..len(sides)/3 {
+		for k in 0..3 {
+			corner[k] = places[i*3+k]
+			if s.seen==_Seen.Solid { continue }
+			let v = d.k.vertices[sides[i*3+k]]
+			if let p = _on_surface(l, s, v) { uv[k] = p } else { return false }
+			if fine {
+				let up = model_draft.direction(turn, vec3(v.nx, v.ny, v.nz))
+				if !_finite(up.x)||!_finite(up.y)||!_finite(up.z)||dot(up, up)<=0.000000000001 { return false }
+				ups[k] = model_draft.unit(up)
+			}
+		}
+		let t = gi_tree.GiTri { a: _wide(corner[0]), b: _wide(corner[1]), c: _wide(corner[2]), color: vec4(0.0) }
+		if let c = s.cut {
+			if let w = a.work { if !holes.cut(c, l, t, uv[0], uv[1], uv[2], d.tile, limit, w, made) { return false } }
+			continue
+		}
+		let at = len(made.tris)
+		push(made.tris, t)
+		push(made.tiles, d.tile)
+		if s.seen==_Seen.Mask { push(made.covers, holes.mask_cover(l, s.source, uv[0], uv[1], uv[2], at)) }
+		if fine {
+			if let all = a.sides {
+				let c = s.seen==_Seen.Grains ? holes.grains_cover(all, l, corner, ups, uv[0], uv[1], uv[2], at) : holes.relief_cover(all, s.source, corner, ups, uv[0], uv[1], uv[2], at)
+				if let x = c { push(made.covers, x) } else { return false }
+			}
+		}
+	}
+	return true
+}
+
+// ---- a draw, or a model alone
+
+fn _part_of(indices: [int], p: drawn_model.Part) -> [int]? {
+	let first = long(p.first)
+	let count = long(p.count)
+	return first>len(indices)||count>len(indices)-first ? none : indices[int(first)..int(first+count)]
+}
+
+// It throws no shadow at all, or is not drawn.
+fn is_nothing(d: drawn_model.Draw, layers: long) -> bool {
+	return d.model.vertices==0||len(d.model.nodes)==0||(d.layers&layers)==0||(d.flags&(drawn_model.NO_SHADOW|drawn_model.CLEAR))!=0
+}
+
+fn asks_clusters(d: drawn_model.Draw) -> bool {
+	if let p = d.promise { return d.model.in_clusters&&p.clusters }
+	return false
+}
+
+// Something about it changes its shape or its holes in a way that is not known here.
+fn _is_odd(a: Ask, d: drawn_model.Draw, k: holes.Kept) -> bool {
+	let m = d.model
+	let known = drawn_model.STATIC|drawn_model.UNLIT|drawn_model.NOT_SHADED|drawn_model.KEEPS_SHADOW|LEAVES
+	return (d.flags&~known)!=0||!_finite(d.tint.w)||d.tint.w<0.99||d.burnt!=0.0||d.still!=none||d.stream!=none||d.baked!=none||d.variant>=0||len(m.rules)>0||m.sight!=none||
+		d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0||asks_clusters(d)||len(d.places)>0&&len(d.places)!=len(m.nodes)||
+		a.bends&&len(d.shapes)>0&&len(d.shapes)!=len(m.nodes)||len(d.looks)>0&&len(d.looks)<len(m.looks)||len(k.vertices)==0||len(k.indices)==0
+}
+
+fn _may_sway(a: Ask, l: drawn_model.Look) -> bool {
+	let k = _kind(l)
+	return k!=moved_vertices.Moving.Still&&(k!=moved_vertices.Moving.Parts||a.rigs!=none)
+}
+
+// Another level may be drawn than the one that is known here
+fn _is_level_open(a: Ask, d: drawn_model.Draw) -> bool {
+	let m = d.model
+	if d.own_level { return !model_moves.own_level(d) }
+	if d.level>0 { return true }
+	if !a.levels { return false }
+	for n in 0..len(m.nodes) {
+		if !_is_shown(d.nodes, n) { continue }
+		let mesh = m.nodes[n].mesh
+		if mesh>=len(m.meshes)||mesh>=0&&len(m.meshes[mesh].simpler)>0 { return true }
+	}
+	return false
+}
+
+// Adds the triangles of a draw. True with nothing added: it throws no shadow. False: rays would not see what the card draws, `out` is as it was.
+fn add_draw(a: Ask, d: drawn_model.Draw, k: holes.Kept, out: holes.Thrown) -> bool {
+	if a.limit<0||a.limit>gi_tree.MOST||len(out.tris)>a.limit { return false }
+	if is_nothing(d, a.layers) { return true }
+	let m = d.model
+	if len(d.nodes)>0&&(len(d.nodes)!=len(m.nodes)||d.id!=0||d.still!=none||(d.flags&drawn_model.STATIC)!=0) { return true } // the renderer does not draw it
+	if _is_odd(a, d, k) { return false }
+	let looks = len(d.looks)>0 ? d.looks : m.looks
+	let wind = d.moves ? d.motion : vec4(0.0)
+	let blows = a.blows&&len(d.shapes)==0&&len(d.node_looks)==0&&moved_vertices.good_wind(wind)
+	if d.moves&&(!blows||!any(looks, l => _may_sway(a, l))) { return false }
+	if _is_level_open(a, d) { return false }
+	let relief = a.sides!=none&&(d.flags&drawn_model.UNLIT)==0&&!d.moves&&d.most_motion==0.0&&d.tint.w==1.0
+	return _throw(a, _Drawn {
+		m, k, world: d.world, places: len(d.places)>0 ? d.places : m.rest, looks, nodes: d.nodes, materials: d.materials, node_looks: len(d.looks)>0 ? d.node_looks : []
+		only: d.only_material, bends: a.bends, alone: false, shapes: a.bends ? d.shapes : [], level: d.own_level ? d.level : -1, wind: blows ? wind : none, fine: relief
+		tile: holes.NO_TILE, corners: (mesh, part) => _part_of(k.indices, m.meshes[mesh].parts[part])
+		}, out)
+}
+
+// All of a model that stands still.
+fn add_whole_model(a: Ask, m: drawn_model.Model, k: holes.Kept, world: mat4, tile: long, out: holes.Thrown) -> bool {
+	return len(k.indices)>0&&add_model(a, m, k, world, tile, all_corners(m, k), out)
+}
+
+// The same with chosen triangles. `tile`: of the plain ground, or NO_TILE. `corners`: of each mesh and part.
+fn add_model(a: Ask, m: drawn_model.Model, k: holes.Kept, world: mat4, tile: long, corners: fn(int, int) -> [int]?, out: holes.Thrown) -> bool {
+	return _throw(new_ask(a.g, a.limit), _Drawn { m, k, world, places: m.rest, looks: m.looks, nodes: [], materials: [], node_looks: [], only: -1, bends: false, alone: true, shapes: [], level: -1, wind: none, fine: false, tile, corners }, out)
+}
+
+fn all_corners(m: drawn_model.Model, k: holes.Kept) -> fn(int, int) -> [int]? {
+	return (mesh, part) => _part_of(k.indices, m.meshes[mesh].parts[part])
+}

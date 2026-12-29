@@ -1,0 +1,204 @@
+// The statuses that an actor has (engine/mechanics/StatusEffects.h): slowed, held, stunned, burning. How they add up and hurt is status_rules.fdg; here are
+// the actor itself, who is immune to what, and what a client shows.
+//
+// GPU-TWIN: exempt. A few statuses of one actor.
+use status_rules as rules
+
+struct StatusDef {
+	id: long
+	kind: int // rules.SLOW...
+	lasts, every, most: long // ticks; how many of it at once
+	speed, harm: long // thousandths of the usual speed; harm each `every` ticks
+	stacking, anchor: int // rules.EACH...; 0: shown on the ground, 1: above the head
+}
+
+value struct Status {
+	serial: u64
+	def, source: long
+	from, ends, next: u32
+}
+
+struct ActorStatuses {
+	active: [Status]
+	immune_kinds: int // a bit for each kind
+	immune: [long] // definitions, rising
+	next_serial: u64
+	last: long
+	begun: bool
+}
+
+const STARTED = 0
+const REFRESHED = 1
+const ENDED = 2
+
+// What a client shows.
+struct Shown {
+	what: int
+	serial: u64
+	def: long
+	kind, anchor: int
+	ends: long
+}
+
+struct Taken {
+	how: int // rules.APPLIED...
+	serial: u64
+	shown: [Shown] // one or none
+}
+
+struct StatusHarm {
+	serial: u64
+	def, source, amount: long
+}
+
+struct StatusTick {
+	speed: long // thousandths; 0 for one that is stunned or held
+	stunned, held: bool
+	harm: [StatusHarm]
+	shown: [Shown]
+}
+
+const MOST_DEFS = 4096
+
+fn new_def(id: long, kind: int) -> StatusDef = StatusDef { id, kind, lasts: 60, every: 10, most: 1, speed: 500, harm: 0, stacking: rules.REFRESH, anchor: 0 }
+fn statuses() -> ActorStatuses = ActorStatuses { active: [], immune_kinds: 0, immune: [], next_serial: 1, last: 0, begun: false }
+fn kind_bit(kind: int) -> int = 1<<kind
+
+fn _add(row: [long], d: StatusDef) {
+	for v in [d.id, long(d.kind), d.lasts, d.every, d.most, d.speed, d.harm, long(d.stacking), long(d.anchor)] { push(row, v) }
+}
+fn _row(d: StatusDef) -> [long] {
+	let row: [long] = []
+	_add(row, d)
+	return row
+}
+
+fn sound(d: StatusDef) -> bool = d.kind>=0&&d.stacking>=0&&d.anchor>=0&&rules.sound(_row(d), 0)
+
+// Definitions rise by id.
+fn sound_defs(defs: [StatusDef]) -> bool {
+	if len(defs)>MOST_DEFS { return false }
+	for i in 0..len(defs) { if !sound(defs[i])||i>0&&defs[i].id<=defs[i-1].id { return false } }
+	return true
+}
+
+fn _find(defs: [StatusDef], id: long) -> int {
+	var low = 0
+	var high = len(defs)
+	while low<high {
+		let middle = (low+high)/2
+		if defs[middle].id<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(defs)&&defs[low].id==id ? low : -1
+}
+
+fn is_immune(s: ActorStatuses, d: StatusDef) -> bool = s.immune_kinds&kind_bit(d.kind)!=0||contains(s.immune, d.id)
+
+fn set_immune(s: ActorStatuses, kinds: int, ids: [long]) -> bool {
+	if kinds<0||kinds>15 { return false }
+	let all = copy(ids)
+	sort(all)
+	for i in 0..len(all) { if all[i]<=(i>0 ? all[i-1] : 0) { return false } }
+	s.immune_kinds = kinds
+	s.immune = all
+	return true
+}
+
+fn _shown(what: int, x: Status, d: StatusDef) -> Shown = Shown { what, serial: x.serial, def: d.id, kind: d.kind, anchor: d.anchor, ends: long(x.ends) }
+
+fn _pack(list: [Status], room: int, words: [long], ticks: [u32]) {
+	for x in list {
+		for v in [long(x.serial), x.def, x.source, 0, 0] { push(words, v) }
+		for _ in 0..rules.T_FROM { push(ticks, 0) }
+		push(ticks, x.from)
+		push(ticks, x.ends)
+		push(ticks, x.next)
+		push(ticks, 0)
+	}
+	for _ in 0..room*rules.WORDS { push(words, 0) }
+	for _ in 0..room*rules.TICKS { push(ticks, 0) }
+}
+fn _at(words: [long], ticks: [u32], i: int) -> Status {
+	let w = rules.WORDS*i
+	let t = rules.TICKS*i
+	return Status { serial: u64(words[w]), def: words[w+rules.W_DEF], source: words[w+rules.W_SOURCE], from: ticks[t+rules.T_FROM], ends: ticks[t+rules.T_ENDS], next: ticks[t+rules.T_NEXT] }
+}
+
+// On the tick of the hit; the first harm comes `every` ticks later.
+fn apply(defs: [StatusDef], s: ActorStatuses, tick, def, source: long) -> Taken {
+	let i = _find(defs, def)
+	if i<0 { return Taken { how: rules.INVALID, serial: 0, shown: [] } }
+	let d = defs[i]
+	let held = len(s.active)
+	let words: [long] = []
+	let ticks: [u32] = []
+	_pack(s.active, 1, words, ticks)
+	let told = rules.apply(_row(d), words, ticks, held, is_immune(s, d), source, long(s.next_serial), s.begun ? s.last : 0, tick)
+	let how = int(told%8)
+	if how!=rules.APPLIED&&how!=rules.REFRESHED { return Taken { how, serial: 0, shown: [] } }
+	let at = int(told/8)
+	let x = _at(words, ticks, at)
+	if how==rules.APPLIED {
+		push(s.active, x)
+		s.next_serial += 1
+	} else { s.active[at] = x }
+	return Taken { how, serial: x.serial, shown: [_shown(how==rules.APPLIED ? STARTED : REFRESHED, x, d)] }
+}
+
+// All of them go: death, or a cure.
+fn clear(defs: [StatusDef], s: ActorStatuses) -> [Shown] {
+	let out: [Shown] = []
+	for x in s.active {
+		let i = _find(defs, x.def)
+		if i>=0 { push(out, _shown(ENDED, x, defs[i])) }
+	}
+	s.active = []
+	return out
+}
+
+// Once a tick: harm by the order in which they came, also of ticks that were left out, then what ends, then what holds. None if the tick is not later than
+// the last one or a definition makes no sense.
+fn step(defs: [StatusDef], s: ActorStatuses, tick: long) -> StatusTick? {
+	if len(defs)>MOST_DEFS||s.begun&&tick<=s.last { return none }
+	let book: [long] = []
+	for d in defs { _add(book, d) }
+	let words: [long] = []
+	let ticks: [u32] = []
+	_pack(s.active, 0, words, ticks)
+	let told = rules.step(book, words, ticks, tick)
+	if len(told)==0 { return none }
+	s.begun = true
+	s.last = tick
+	s.active = map(range(0, int(told[0])), i => _at(words, ticks, i))
+	let out = StatusTick { speed: told[1], stunned: told[2]&1!=0, held: told[2]&2!=0, harm: [], shown: [] }
+	let harms = 4+3*int(told[3])
+	var i = 4
+	while i<len(told) {
+		let d = defs[int(told[i])/rules.DEF]
+		let serial = u64(told[i+1])
+		if i<harms { push(out.harm, StatusHarm { serial, def: d.id, source: told[i+2], amount: d.harm }) } else {
+			push(out.shown, Shown { what: ENDED, serial, def: d.id, kind: d.kind, anchor: d.anchor, ends: told[i+2] })
+		}
+		i += 3
+	}
+	return out
+}
+
+// The same status for games on the common simulation: an entry of rules.json. `speed` and `every` are its numbers as text: the share of the speed, and
+// seconds between two harms.
+fn game_rules(d: StatusDef, speed, every: str) -> str = sound(d) ? rules.game_rules(_row(d), speed, every) : ""
+
+test "a fire burns, a blow stuns" {
+	let burn = new_def(1, rules.BURN)
+	burn.harm = 3
+	burn.lasts = 20
+	let stun = new_def(2, rules.STUN)
+	let defs = [burn, stun]
+	let s = statuses()
+	assert sound_defs(defs)&&apply(defs, s, 0, 1, 7).how==rules.APPLIED&&apply(defs, s, 5, 1, 8).how==rules.REFRESHED
+	assert len(s.active)==1&&s.active[0].ends==25&&set_immune(s, kind_bit(rules.STUN), [])&&apply(defs, s, 5, 2, 7).how==rules.IMMUNE
+	if let t = step(defs, s, 25) { assert len(t.harm)==3&&t.harm[0].source==8&&len(t.shown)==1&&!t.stunned&&len(s.active)==0 } else { assert false }
+	assert set_immune(s, 0, [])&&apply(defs, s, 25, 2, 7).serial==2
+	if let t = step(defs, s, 26) { assert t.stunned&&t.speed==0 } else { assert false }
+	assert len(clear(defs, s))==1&&len(s.active)==0
+}

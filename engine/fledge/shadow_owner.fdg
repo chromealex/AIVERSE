@@ -1,0 +1,414 @@
+// The owner of an atlas of shadow pages: what stands in it, which pages are drawn in this frame and when the card is done with them. The same for
+// the levels of the sun and for the maps of lamps (shadow_pages.fdg chooses, shadow_atlas.fdg draws; engine/render/VirtualShadowDepthAtlas.h).
+//
+// A page is read only after the frame that drew it is done, and only if nothing it shows has changed meanwhile. Nothing here waits for the card.
+//
+// SIMD and GPU-TWIN: exempt: it orders the work of the graphics card.
+use ao_ahead
+use ao_owners
+use gpu
+use gpu_draw
+use page_rows
+use shadow_atlas
+use shadow_pages
+use sun_shadow
+use virtual_pages
+use volume_pictures
+
+const MOST_PAGES = 4096
+const MOST_EXCLUDED = 256
+const PATIENCE = 240 // frames after its own until a time is given up
+
+// Whose map a layer shows. The sun has one name for all of its levels: its key is the version of the axes.
+value struct ShadowName {
+	key, lifetime, version: u64 // key 0: the layer shows nothing
+	owner, kind, side: int
+}
+
+struct ShadowFrame {
+	layers: [shadow_pages.ShadowLayer]
+	names: [ShadowName] // of each layer
+}
+
+struct ShadowNumbers {
+	room, resident, waiting: int
+	charged: long
+	asked, missing, planned, late, left_out, wrong, excluded: int
+	drawn, failed, published: int
+	table_bytes: long
+	evictions, fence: long
+	table_ready, readable: bool
+	timed: bool // the time of the frame `time_fence`, not of this one
+	time_fence: long
+	ms: f64
+}
+
+// What a shader reads, in this frame only.
+struct ShadowSheet {
+	depth, table: int
+	room, columns, rows: int
+	frame: ShadowFrame
+	fence: long
+	flips: bool
+	moving_depth, moving_table: int // the second atlas of the same pages, 0: there is none
+}
+
+struct ShadowOwner {
+	g: gpu.Gpu
+	account: volume_pictures.Account
+	clock: ao_owners.AoClock
+	own: [u32]
+	s: shadow_pages.Shadows
+	table: virtual_pages.Table
+	table_shown: long // the change of the pages that the table knows
+	frame: ShadowFrame
+	excluded: [shadow_pages.ShadowArea]
+	pending: [shadow_pages.ShadowJob] // `good`: it was drawn
+	fences: [long] // of each of them
+	best: [int]
+	room, columns, rows: int
+	charged: long
+	tag, tag_fence, last: long
+	begun, ready, wiped: bool
+	numbers: ShadowNumbers
+}
+
+fn nobody() -> ShadowName = ShadowName { key: 0, lifetime: 0, version: 0, owner: 0, kind: 0, side: 0 }
+
+fn same_name(a, b: ShadowName) -> bool = a.key==b.key&&a.lifetime==b.lifetime&&a.version==b.version&&a.owner==b.owner&&a.kind==b.kind&&a.side==b.side
+
+// The levels of the sun around windows of sun_shadow.windows.
+fn sun_frame(windows: [long], version: u64) -> ShadowFrame? {
+	if version==0 { return none }
+	let layers: [shadow_pages.ShadowLayer] = []
+	let edge = long(sun_shadow.FARTHEST_PAGE)
+	for l in 0..sun_shadow.LEVELS {
+		let x = windows[2*l]
+		let y = windows[2*l+1]
+		if x<-edge||y<-edge||x>edge-127||y>edge-127 { return none }
+		push(layers, shadow_pages.ShadowLayer { cell: sun_shadow.span(l), x: int(x), y: int(y), rank: l, live: true, kept: false })
+	}
+	return ShadowFrame { layers, names: array(sun_shadow.LEVELS, ShadowName { key: version, lifetime: 0, version: 0, owner: 0, kind: 0, side: 0 }) }
+}
+
+fn _good_name(n: ShadowName) -> bool {
+	return n.key!=0&&n.lifetime!=0&&n.version!=0&&n.owner>=0&&n.owner<=1&&(n.kind==1&&n.side==0||n.kind==2&&n.side>=0&&n.side<6)
+}
+
+fn _before(a, b: ShadowName) -> bool {
+	if a.owner!=b.owner { return a.owner<b.owner }
+	if a.key!=b.key { return a.key<b.key }
+	if a.lifetime!=b.lifetime { return a.lifetime<b.lifetime }
+	if a.version!=b.version { return a.version<b.version }
+	return a.kind!=b.kind ? a.kind<b.kind : a.side<b.side
+}
+
+// The maps of lamps, one for each layer. None if nothing is shown, or two maps are of the same side of a lamp.
+fn lamp_frame(names: [ShadowName]) -> ShadowFrame? {
+	var any = false
+	let layers: [shadow_pages.ShadowLayer] = []
+	for i in 0..len(names) {
+		let n = names[i]
+		var rank = 0
+		for j in 0..len(names) {
+			let first = names[j].key==0 ? n.key!=0||j<i : n.key!=0&&(_before(names[j], n)||j<i&&same_name(names[j], n))
+			if first { rank++ }
+		}
+		push(layers, shadow_pages.ShadowLayer { cell: 1.0/128.0, x: 0, y: 0, rank, live: n.key!=0, kept: false })
+		if n.key==0 { continue }
+		if !_good_name(n) { return none }
+		any = true
+		for j in 0..i {
+			let m = names[j]
+			if m.key==n.key&&m.owner==n.owner&&(m.side==n.side||m.lifetime!=n.lifetime||m.kind!=n.kind) { return none }
+		}
+	}
+	return any ? ShadowFrame { layers, names } : none
+}
+
+fn no_frame() -> ShadowFrame = ShadowFrame { layers: [], names: [] }
+
+fn _no_numbers() -> ShadowNumbers {
+	return ShadowNumbers {
+		room: 0, resident: 0, waiting: 0, charged: 0, asked: 0, missing: 0, planned: 0, late: 0, left_out: 0, wrong: 0, excluded: 0, drawn: 0, failed: 0,
+		published: 0, table_bytes: 0, evictions: 0, fence: 0, table_ready: false, readable: false, timed: false, time_fence: 0, ms: 0.0
+	}
+}
+
+fn _no_place() -> shadow_pages.ShadowPlace = shadow_pages.ShadowPlace { generation: 0, x: 0, y: 0, layer: 0, stale: false }
+
+fn fresh_pages(room, layers: int) -> shadow_pages.Shadows {
+	var places = room==0 ? 0 : 2
+	while places<2*room { places *= 2 }
+	let free = virtual_pages.PageSlot { key: virtual_pages.FREE, generation: 0, used: 0, ready: false, pinned: false }
+	let pages = virtual_pages.Pages { head: array(virtual_pages.HEAD, long(0)), slots: array(room, free), index: array(places, 0),
+		changes: array(virtual_pages.CHANGES, long(0)) }
+	pages.head[virtual_pages.TILES_X] = 128
+	pages.head[virtual_pages.TILES_Y] = 128
+	pages.head[virtual_pages.LEVELS] = 1
+	pages.head[virtual_pages.LAYERS] = long(layers)
+	return shadow_pages.Shadows { pages, places: array(room, _no_place()), layers: [] }
+}
+
+fn fresh_table(layers: int) -> virtual_pages.Table {
+	return virtual_pages.Table { cells: array(128*128*layers, 0), dirty: array(128*layers, true), width: 128, height: 128, selectors: 1 }
+}
+
+fn owner(g: gpu.Gpu, account: volume_pictures.Account, clock: ao_owners.AoClock) -> ShadowOwner {
+	return ShadowOwner {
+		g, account, clock, own: array(shadow_atlas.OWN, 0), s: fresh_pages(0, 0), table: fresh_table(0), table_shown: -1, frame: no_frame(), excluded: [], pending: [],
+		fences: [], best: [], room: 0, columns: 0, rows: 0, charged: 0, tag: 0, tag_fence: 0, last: 0, begun: false, ready: false, wiped: false,
+		numbers: _no_numbers()
+	}
+}
+
+// Makes an atlas of `room` pages for `layers` maps, outside a pass. If it fails it is not tried again until `close`. `texts` as in shadow_atlas.make.
+fn open(o: ShadowOwner, room, layers: int, texts: [str]) -> bool {
+	if o.begun||room<1||room>MOST_PAGES { return false }
+	let g = o.g
+	if !gpu.healthy(g)||!gpu.can(g, gpu.DEPTH_ATLAS)||!gpu.can(g, gpu.TARGET_PASSES)||!gpu.can_with(g, gpu.DIMENSION, gpu_draw.D2_ARRAY, 0) { return false }
+	let columns = shadow_atlas.columns(room)
+	let rows = (room+columns-1)/columns
+	let bytes = long(columns*rows)*65536+long(128*128*4*layers+shadow_atlas.WIPE_BYTES)
+	if !o.account.is_there()||!o.account.reserve(bytes) { return false }
+	o.begun = true
+	o.charged = bytes
+	o.room = room
+	o.columns = columns
+	o.rows = rows
+	o.s = fresh_pages(room, layers)
+	o.table = fresh_table(layers)
+	o.table_shown = -1
+	o.best = array(layers<<shadow_pages.CELL_BITS, 0)
+	if !shadow_atlas.make(g, o.own, columns*128, rows*128, 128, 128, layers, texts) { return false }
+	o.ready = true
+	_count(o)
+	return true
+}
+
+fn _count(o: ShadowOwner) {
+	let n = o.numbers
+	n.room = o.room
+	n.charged = o.charged
+	n.evictions = o.s.pages.head[virtual_pages.EVICTIONS]
+	n.resident = 0
+	n.waiting = 0
+	for s in o.s.pages.slots {
+		if s.key==virtual_pages.FREE { continue }
+		if s.ready { n.resident++ } else { n.waiting++ }
+	}
+}
+
+fn _listen(o: ShadowOwner) {
+	if o.tag==0 { return }
+	o.clock.poll()
+	let ms = o.clock.take(o.tag)
+	if ms!=ao_ahead.NOT_YET {
+		let n = o.numbers
+		n.timed = ms-ms==0.0&&ms>=0.0
+		n.time_fence = o.tag_fence
+		n.ms = n.timed ? ms : 0.0
+		o.tag = 0
+		o.tag_fence = 0
+	} else if gpu.done_fence(o.g)-o.tag_fence>PATIENCE { _no_time(o) }
+}
+
+fn _no_time(o: ShadowOwner) {
+	if o.tag!=0 { o.clock.cancel(o.tag) }
+	o.tag = 0
+	o.tag_fence = 0
+}
+
+fn good_area(a: shadow_pages.ShadowArea) -> bool {
+	return a.from>=0&&a.low_x-a.low_x==0.0&&a.low_y-a.low_y==0.0&&a.high_x-a.high_x==0.0&&a.high_y-a.high_y==0.0&&a.low_x<=a.high_x&&a.low_y<=a.high_y
+}
+
+fn all_good(areas: [shadow_pages.ShadowArea]) -> bool {
+	for a in areas { if !good_area(a) { return false } }
+	return true
+}
+
+fn _show(o: ShadowOwner, f: ShadowFrame) {
+	let layers: [shadow_pages.ShadowLayer] = []
+	for i in 0..len(f.layers) {
+		var l = f.layers[i]
+		l.kept = l.live&&i<len(o.frame.names)&&same_name(o.frame.names[i], f.names[i])
+		push(layers, l)
+	}
+	o.s.layers = layers
+	o.frame = f
+	shadow_pages.show(o.s)
+}
+
+// What the card has done since: it may be read now.
+fn _arrive(o: ShadowOwner) {
+	let done = gpu.done_fence(o.g)
+	let jobs: [shadow_pages.ShadowJob] = []
+	var keep = 0
+	for i in 0..len(o.pending) {
+		if o.fences[i]<=done {
+			push(jobs, o.pending[i])
+			continue
+		}
+		o.pending[keep] = o.pending[i]
+		o.fences[keep] = o.fences[i]
+		keep++
+	}
+	while len(o.pending)>keep {
+		pop(o.pending)
+		pop(o.fences)
+	}
+	o.numbers.published += shadow_pages.finish(o.s, jobs)
+}
+
+// Once a frame, outside a pass and before anything reads the atlas. `changes`: where something was or is that threw another shadow before; `all`: or
+// anywhere. `excluded`: where something is missing, so that no page there may be read. An area that is not good stands for everything. `draw` draws
+// all that throws a shadow into the page of a job, inside a pass, and is false if anything is missing. None: nothing can be read in this frame.
+fn update(o: ShadowOwner, f: ShadowFrame, wishes: [shadow_pages.ShadowWish], budget: int, changes: [shadow_pages.ShadowArea], all: bool, excluded: [shadow_pages.ShadowArea],
+	draw: fn(shadow_pages.ShadowJob) -> bool) -> ShadowSheet? {
+	let g = o.g
+	if !o.ready||!gpu.healthy(g)||len(f.layers)==0 { return none }
+	let fence = gpu.fence(g)
+	if fence==0||fence<=o.last { return none }
+	o.last = fence
+	let n = _no_numbers()
+	n.fence = fence
+	n.timed = o.numbers.timed
+	n.time_fence = o.numbers.time_fence
+	n.ms = o.numbers.ms
+	o.numbers = n
+	_listen(o)
+	_show(o, f)
+	if all||!all_good(changes) {
+		shadow_pages.forget_all(o.s)
+	} else { shadow_pages.forget(o.s, changes) }
+	// What is missing goes before what the card has done since: its pages must not come back.
+	if len(excluded)>MOST_EXCLUDED||!all_good(excluded) {
+		shadow_pages.forget_all(o.s)
+		o.excluded = []
+		_count(o)
+		return none
+	}
+	o.excluded = excluded
+	shadow_pages.forget(o.s, excluded)
+	_arrive(o)
+	let counts = array(shadow_pages.NUMBERS, 0)
+	let jobs = array(min(max(budget, 0), o.room), shadow_pages.ShadowJob { generation: 0, slot: -1, layer: -1, x: 0, y: 0, good: false })
+	let most = min(len(wishes), shadow_pages.MOST_WISHES)
+	let count = shadow_pages.plan(o.s, excluded, most<len(wishes) ? wishes[0..most] : wishes, o.best, jobs, counts)
+	n.asked = counts[shadow_pages.ASKED]
+	n.missing = counts[shadow_pages.MISSING]
+	n.planned = count
+	n.late = n.missing-count
+	n.left_out = len(wishes)-most
+	n.wrong = counts[shadow_pages.WRONG]
+	n.excluded = counts[shadow_pages.EXCLUDED]
+	if count>0 { _draw(o, jobs[0..count], fence, draw) }
+	// Also if nothing could be drawn: what lost its place has to go out of the table.
+	virtual_pages.rebuild(o.table, o.s.pages, o.table_shown)
+	o.table_shown = o.s.pages.head[virtual_pages.REVISION]
+	let sent = page_rows.send(g, o.table, int(o.own[shadow_atlas.TABLE]))
+	n.table_bytes = sent.bytes
+	_count(o)
+	n.table_ready = sent.whole&&gpu.healthy(g)
+	n.readable = n.table_ready&&o.wiped&&n.resident>0
+	if !n.readable { return none }
+	return ShadowSheet {
+		depth: int(o.own[shadow_atlas.DEPTH]), table: int(o.own[shadow_atlas.TABLE]), room: o.room, columns: o.columns, rows: o.rows, frame: f, fence,
+		flips: gpu.fact(g, gpu.TARGET_FLIPS)!=0, moving_depth: 0, moving_table: 0
+	}
+}
+
+fn _draw(o: ShadowOwner, jobs: [shadow_pages.ShadowJob], fence: long, draw: fn(shadow_pages.ShadowJob) -> bool) {
+	let count = len(jobs)
+	var timed = false
+	if o.tag==0 {
+		o.tag = o.clock.begin()
+		timed = o.tag!=0
+		if timed { o.tag_fence = fence }
+	}
+	let slots = array(count, 0)
+	for i in 0..count { slots[i] = jobs[i].slot }
+	let good = array(count, 0)
+	let begun = shadow_atlas.pages(o.g, o.own, slots, o.columns, !o.wiped, good, i => draw(jobs[i]))
+	if timed { o.clock.end() }
+	if !begun {
+		if timed { _no_time(o) }
+		shadow_pages.finish(o.s, jobs)
+		o.numbers.failed += count
+		return
+	}
+	// A page that failed may still be written to until the frame is done.
+	o.wiped = true
+	for i in 0..count {
+		var j = jobs[i]
+		j.good = good[i]!=0
+		push(o.pending, j)
+		push(o.fences, fence)
+		if j.good { o.numbers.drawn++ } else { o.numbers.failed++ }
+	}
+}
+
+// The slot of a page that can be read, or -1.
+fn slot_of(o: ShadowOwner, layer, x, y: int) -> int = shadow_pages.find(o.s.pages.slots, o.s.pages.index, o.s.places, o.s.layers, layer, x, y)
+
+// The card has to be done with everything.
+fn close(o: ShadowOwner) {
+	if !o.begun { return }
+	_no_time(o)
+	shadow_atlas.drop(o.g, o.own)
+	if o.charged!=0 { o.account.give_back(o.charged, 0) }
+	let fresh = owner(o.g, o.account, o.clock)
+	o.s = fresh.s
+	o.table = fresh.table
+	o.table_shown = -1
+	o.frame = fresh.frame
+	o.excluded = []
+	o.pending = []
+	o.fences = []
+	o.best = []
+	o.room = 0
+	o.columns = 0
+	o.rows = 0
+	o.charged = 0
+	o.last = 0
+	o.begun = false
+	o.ready = false
+	o.wiped = false
+	o.numbers = fresh.numbers
+}
+
+fn _same_frame(a, b: ShadowFrame) -> bool {
+	if len(a.layers)!=len(b.layers) { return false }
+	for i in 0..len(a.layers) {
+		if a.layers[i].x!=b.layers[i].x||a.layers[i].y!=b.layers[i].y||!same_name(a.names[i], b.names[i]) { return false }
+	}
+	return true
+}
+
+// Both atlases of a frame, that of what stands still and that of what moves: a shadow is whole only with both.
+fn pair(still, moving: ShadowSheet?) -> ShadowSheet? {
+	if let a = still {
+		if let b = moving {
+			if a.fence!=b.fence||a.flips!=b.flips||a.room!=b.room||a.columns!=b.columns||a.rows!=b.rows||a.depth==b.depth||a.table==b.table||!_same_frame(a.frame, b.frame) { return none }
+			return ShadowSheet {
+				depth: a.depth, table: a.table, room: a.room, columns: a.columns, rows: a.rows, frame: a.frame, fence: a.fence, flips: a.flips,
+				moving_depth: b.depth, moving_table: b.table
+			}
+		}
+	}
+	return none
+}
+
+test "a frame of lamps has each side of a lamp once" {
+	let a = ShadowName { key: 7, lifetime: 1, version: 3, owner: 0, kind: 2, side: 0 }
+	var b = a
+	b.side = 1
+	b.version = 2
+	if let f = lamp_frame([a, nobody(), b]) {
+		assert(f.layers[0].rank==2&&f.layers[1].rank==0&&f.layers[2].rank==1&&!f.layers[1].live)
+	} else { assert(false) }
+	assert(lamp_frame([a, a])==none&&lamp_frame([nobody()])==none)
+	b.lifetime = 2
+	assert(lamp_frame([a, b])==none)
+}

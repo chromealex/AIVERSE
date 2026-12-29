@@ -1,0 +1,309 @@
+// The model as animation sees it: its nodes with the pose without any clip, its clips ready to play, and its skins. Everything that plays poses
+// (anim_play, anim_rig, anim_search, anim_control, anim_graph.fdg) works on one of these; many figures share it.
+use drawn_model
+use gpu
+use gpu_draw
+use math
+use model_draft
+use model_rows
+use pose
+
+struct SkeletonClip {
+	name: str
+	length: f32
+	speed: f32 // of the way over the ground that was taken out of it, or 0
+	tracks: [pose.ClipTrack]
+	numbers: pose.ClipNumbers
+}
+
+struct Skeleton {
+	id: u64 // nothing else has it: the host counts them
+	names: [str]
+	parents, order: [int]
+	bind: pose.Pose
+	clips: [SkeletonClip]
+	skins: [model_draft.Skin]
+	skinned: int // the skin of the first node with a mesh that has one, or -1
+	bends: bool // whether a clip changes the use of shapes
+	shapes: [[str]] // the names of the shapes of the mesh of each node
+	shape_counts: [int] // how many the parts of that mesh have; -1: there is no such mesh
+}
+
+// Numbers of a key, and in what the first value of a track is counted.
+fn _width(c: model_draft.Channel, shapes: int) -> int = c.path==model_draft.Path.Turn ? 4 : c.path==model_draft.Path.Bend ? shapes : 3
+
+fn _shapes(c: model_draft.Channel) -> int {
+	if c.path!=model_draft.Path.Bend||len(c.times)==0 { return 0 }
+	return len(c.values)/len(c.times)/(c.join==model_draft.Join.Curves ? 3 : 1)
+}
+
+// The channels of a clip in lists that lie together. Times that are those of the channel before are not kept again: the moment is then looked for once.
+fn packed(clip: model_draft.Clip) -> SkeletonClip {
+	let n = pose.ClipNumbers { times: [], values: [], threes: [], fours: [] }
+	let tracks: [pose.ClipTrack] = []
+	var times = 0
+	for i in 0..len(clip.channels) {
+		let c = clip.channels[i]
+		if i==0||!_same(clip.channels[i-1].times, c.times) {
+			times = len(n.times)
+			for t in c.times { push(n.times, t) }
+		}
+		let width = _width(c, _shapes(c))
+		let each = c.join==model_draft.Join.Curves ? width*3 : width
+		let keys = each>0 ? min(len(c.times), len(c.values)/each) : 0 // keys without values do not count
+		push(tracks, pose.ClipTrack { node: c.node, path: c.path, join: c.join, width: width, keys: keys, times: times, values: _put(n, c) })
+	}
+	return SkeletonClip { name: clip.name, length: clip.length, speed: clip.speed, tracks: tracks, numbers: n }
+}
+
+fn _same(a, b: [f32]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn _put(n: pose.ClipNumbers, c: model_draft.Channel) -> int {
+	let v = c.values
+	match c.path {
+		Turn => {
+			let first = len(n.fours)
+			for i in 0..len(v)/4 { push(n.fours, vec4(v[i*4], v[i*4+1], v[i*4+2], v[i*4+3])) }
+			return first
+		}
+		Bend => {
+			let first = len(n.values)
+			for x in v { push(n.values, x) }
+			return first
+		}
+		_ => {
+			let first = len(n.threes)
+			for i in 0..len(v)/3 { push(n.threes, vec3(v[i*3], v[i*3+1], v[i*3+2])) }
+			return first
+		}
+	}
+}
+
+fn _row(n: model_draft.Node) -> pose.Row {
+	var row = pose.still()
+	row.place = n.at
+	row.turn = n.turn
+	row.size = n.size
+	return row
+}
+
+fn rows(nodes: [model_draft.Node]) -> [pose.Row] = map(nodes, n => _row(n))
+
+fn of(id: u64, nodes: [model_draft.Node], clips: [model_draft.Clip], skins: [model_draft.Skin]) -> Skeleton {
+	let parents = map(nodes, n => n.parent)
+	let bind = pose.Pose { rows: rows(nodes), numbers: array(len(nodes)*pose.ROW, f32(0.0)) }
+	var skinned = -1
+	for i in 0..len(nodes) {
+		let n = nodes[i]
+		for k in 0..min(len(n.bent), pose.BENDS) { bind.numbers[(i+1)*pose.ROW-pose.BENDS+k] = n.bent[k] }
+		if skinned<0&&n.skin>=0&&n.mesh>=0 { skinned = n.skin }
+	}
+	return Skeleton { id: id, names: map(nodes, n => n.name), parents: parents, order: model_rows.node_order(parents), bind: bind, clips: map(clips, c => packed(c)),
+		skins: skins, skinned: skinned, bends: any(clips, c => any(c.channels, h => h.path==model_draft.Path.Bend)), shapes: map(nodes, n => _no_names()),
+		shape_counts: array(len(nodes), 0) }
+}
+
+fn _no_names() -> [str] = []
+
+fn of_draft(id: u64, d: model_draft.Draft) -> Skeleton {
+	let s = of(id, d.nodes, d.clips, d.skins)
+	know_shapes(s, d.nodes, d.meshes)
+	return s
+}
+
+// Only faces and poses on another skeleton ask for the shapes.
+fn know_shapes(s: Skeleton, nodes: [model_draft.Node], meshes: [model_draft.Mesh]) {
+	for i in 0..len(nodes) {
+		let m = nodes[i].mesh
+		if m<0 { continue }
+		if m>=len(meshes) {
+			s.shape_counts[i] = -1
+			continue
+		}
+		s.shapes[i] = meshes[m].bend_names
+		for b in meshes[m].bends { s.shape_counts[i] = max(s.shape_counts[i], b.count) }
+	}
+}
+
+fn node(s: Skeleton, name: str) -> int {
+	for i in 0..len(s.names) {
+		if s.names[i]==name { return i }
+	}
+	return -1
+}
+
+fn clip(s: Skeleton, name: str) -> int = model_rows.find_clip(map(s.clips, c => c.name), name)
+
+fn length(s: Skeleton, clip: int) -> f32 = clip>=0&&clip<len(s.clips) ? s.clips[clip].length : 0.0
+
+fn pieces(path: str) -> [str] = filter(split(path, "/"), p => p!="")
+
+// A node by its path. First one whose nodes above it end with every name of the path; then one of a path that begins above the model.
+fn node_at(s: Skeleton, path: str) -> int = node_among(s.names, s.parents, path)
+
+fn node_among(names: [str], parents: [int], path: str) -> int {
+	let parts = pieces(path)
+	if len(parts)==0 { return -1 }
+	for beyond in [false, true] {
+		for i in 0..len(names) {
+			if names[i]==parts[len(parts)-1]&&_stands(names, parents, parts, i, beyond) { return i }
+		}
+	}
+	return -1
+}
+
+fn _stands(names: [str], parents: [int], parts: [str], node: int, beyond: bool) -> bool {
+	var up = parents[node]
+	var k = len(parts)-1
+	while k>0 {
+		if up<0 { return beyond }
+		if names[up]!=parts[k-1] { return false }
+		up = parents[up]
+		k--
+	}
+	return true
+}
+
+fn path_of(s: Skeleton, node: int) -> str {
+	var path = ""
+	var n = node
+	while n>=0 {
+		path = path=="" ? s.names[n] : s.names[n]+"/"+path
+		n = s.parents[n]
+	}
+	return path
+}
+
+// A node and all below it; all nodes if there is no such one.
+fn mask(s: Skeleton, root: int) -> [u8] {
+	let all = root<0||root>=len(s.parents)
+	let out: [u8] = array(len(s.parents), 0)
+	if all { for i in 0..len(out) { out[i] = 1 } }
+	if all { return out }
+	out[root] = 1
+	for n in s.order {
+		let up = s.parents[n]
+		if up>=0&&out[up]!=0 { out[n] = 1 }
+	}
+	return out
+}
+
+// Poses
+
+fn copied(p: pose.Pose) -> pose.Pose = pose.Pose { rows: copy(p.rows), numbers: copy(p.numbers) }
+
+fn empty() -> pose.Pose = pose.Pose { rows: [], numbers: [] }
+
+fn at_rest(s: Skeleton) -> pose.Pose = copied(s.bind)
+
+// One pose becomes as another one; `shapes`: with the use of shapes.
+fn put(to, from: pose.Pose, shapes: bool) {
+	pose.rest(to.rows, from.rows)
+	if !shapes { return }
+	for n in 0..len(from.rows) {
+		for k in (n+1)*pose.ROW-pose.BENDS..(n+1)*pose.ROW { to.numbers[k] = from.numbers[k] }
+	}
+}
+
+fn sample(s: Skeleton, clip: int, time: f32, p: pose.Pose, weight: f32, mask: [u8]) {
+	let c = s.clips[clip]
+	pose.sample(p, c.tracks, c.numbers, time, weight, mask)
+}
+
+fn add(s: Skeleton, clip: int, time: f32, p: pose.Pose, weight: f32) {
+	let c = s.clips[clip]
+	pose.add(p, c.tracks, c.numbers, time, weight)
+}
+
+fn places(s: Skeleton, p: pose.Pose) -> [mat4] {
+	let world = array(len(s.parents), mat4(1.0))
+	pose.place(p.rows, s.parents, s.order, world)
+	return world
+}
+
+fn finite(p: pose.Pose) -> bool {
+	if !pose.finite(p.numbers) { return false }
+	var sum: f32 = 0.0
+	for r in p.rows {
+		let a = r.place+r.size
+		sum += (a.x-a.x)+(a.y-a.y)+(a.z-a.z)+(r.turn.x-r.turn.x)+(r.turn.y-r.turn.y)+(r.turn.z-r.turn.z)+(r.turn.w-r.turn.w)
+	}
+	return sum==0.0
+}
+
+// Clips as a table for the graphics card: a row for each moment, 3 cells for each joint. The first row is the model without any clip.
+struct ClipTable {
+	skin, joints, rows: int
+	rate: f32
+	clips: [drawn_model.BakedClip]
+	cells: [vec4]
+}
+
+// None: there is no skin, or too much of it for a texture. `most` rows; long clips get fewer moments a second, 4 at least.
+fn table(s: Skeleton, wanted: f32, most: int) -> ClipTable? {
+	if s.skinned<0 { return none }
+	let skin = s.skins[s.skinned]
+	let joints = len(skin.nodes)
+	if joints==0||joints*3>2048 { return none }
+	var total: f32 = 0.0
+	for c in s.clips { total += c.length }
+	let fixed = 1+2*len(s.clips)
+	var rate = wanted
+	if total>0.0&&fixed+int(math.ceil(total*rate))>most { rate = max(4.0, f32(most-fixed)/total) }
+	var rows = 1
+	let clips: [drawn_model.BakedClip] = []
+	for c in s.clips {
+		let frames = max(1, int(math.ceil(c.length*rate))+1)
+		push(clips, drawn_model.BakedClip { first: rows, frames: frames })
+		rows += frames
+	}
+	if rows>most { return none }
+	let back = copy(skin.back)
+	while len(back)<joints { push(back, mat4(1.0)) }
+	let rig = pose.Rig { bind: s.bind.rows, parents: s.parents, order: s.order, joints: skin.nodes, back: back }
+	let wide = joints*3
+	let cells: [vec4] = array(wide, vec4(0.0))
+	pose.bake_still(rig, places(s, s.bind), cells)
+	for i in 0..len(clips) {
+		let c = s.clips[i]
+		let own: [vec4] = array(clips[i].frames*wide, vec4(0.0))
+		pose.bake(rig, c.tracks, c.numbers, rate, c.length, clips[i].frames, own)
+		for v in own { push(cells, v) }
+	}
+	return ClipTable { skin: s.skinned, joints: joints, rows: rows, rate: rate, clips: clips, cells: cells }
+}
+
+// The texture of a table, 0: the card has refused.
+fn upload(g: gpu.Gpu, t: ClipTable) -> int {
+	let numbers: [f32] = []
+	for v in t.cells {
+		for x in [v.x, v.y, v.z, v.w] { push(numbers, x) }
+	}
+	return gpu_draw.create_floats(g, gpu_draw.texture_desc(t.joints*3, t.rows, gpu_draw.RGBA32F, 0, "baked animation"), numbers)
+}
+
+// The joints of a skin that a part of a mesh uses.
+fn palette(s: Skeleton, skin: int, used: [int], world: [mat4]) -> [mat4] {
+	let k = s.skins[skin]
+	return map(used, j => _joint(k, j, world))
+}
+
+fn _joint(k: model_draft.Skin, j: int, world: [mat4]) -> mat4 {
+	if j<0||j>=len(k.nodes)||j>=len(k.back) { return mat4(1.0) }
+	let n = k.nodes[j]
+	let own = k.back[j]
+	return n>=0&&n<len(world) ? world[n]*own : own
+}
+
+test "nodes by path" {
+	let names = ["root", "arm", "hand", "leg", "hand"]
+	let parents = [-1, 0, 1, 0, 3]
+	assert node_among(names, parents, "arm/hand")==2&&node_among(names, parents, "leg/hand")==4
+	assert node_among(names, parents, "scene/root/leg")==3&&node_among(names, parents, "tail")==-1&&node_among(names, parents, "leg/arm")==-1
+}

@@ -13,7 +13,7 @@ engine/
   net/authority/ авторитетные сетевые сессии для FPS
   world/     пространственные структуры и загрузка мира по чанкам
   gfx/       RHI + бэкенды Metal и GL (ES3/WebGL2/GL3.3), рендер в текстуру
-  render/    3D-рендер: свет, тени (shadow map + PCF), туман, тонмаппинг; Dear ImGui через RHI;
+  render/    3D-рендер: свет, тени (shadow map + PCF), туман, тонмаппинг; окна и оверлеи (`FlatWindow`, `FlatDraw`) через RHI;
              модели glTF/OBJ, материалы PBR, скелетная и процедурная анимация
   platform/  окно/ввод/цикл: macos, ios, android, web, windows, linux
   assets/    общие ресурсы движка (шрифт Noto Sans с кириллицей, OFL)
@@ -334,7 +334,7 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/NemiGames
   на ПК проверяется флагом `--size 540x960`.
 - Тексты в документах пишутся ключами `@menu.play`: перевод берётся из `engine/assets/lang` (и `lang/`
   игры) при загрузке документа, смена языка в меню перезагружает документы.
-- Экранная клавиатура (`engine/ui/UiKeyboard.*`): своя, на RmlUi, открывается при фокусе в поле
+- Экранная клавиатура (`engine/fledge/ui_keyboard.fdg`): своя, на RmlUi, открывается при фокусе в поле
   ввода на сенсорных устройствах (на ПК — `NEMI_OSK=1`). Раскладки (en, ru, символы; Shift, Caps по
   двойному нажатию, смена языка) — в `keyboard.json`, вид — `keyboard.rml` / `keyboard.rcss`; игра
   заменяет любой из файлов в своей `ui/`. Если курсор внизу экрана, клавиатура встаёт сверху.

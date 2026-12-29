@@ -1,0 +1,170 @@
+// Areas, triggers and variables of a match at its start, and what the rules of machines keep: prices, belts, decks, cover, rounds.
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/map_zone
+use game/match_start as start
+use game/num
+use game/pairs
+use game/people_setup
+use game/pools
+use game/rule_book as book
+use game/rules_match
+use game/sides
+use game_rows as doc
+use rules_data
+use rules_doc
+use rules_triggers
+
+const _MOST_VARS = 128
+const _LONGEST_NAME = 128
+const _LARGEST = 1000000
+
+// Triggers of the rules, then those of the map; each area of the map is an entity.
+fn triggers_and_zones(s: start.Start) -> ! {
+	let g = s.g
+	let read: rules_data.TriggerSet[num.Num] = rules_data.TriggerSet { defs: [], area_names: [], areas: [] }
+	rules_triggers.load_triggers(s.r.b, s.read, start.rule(s, "triggers"), start.part(s, "areas"), start.part(s, "triggers"), read)?
+	let set = rules_match.trigger_set(s.r.b, read)
+	if len(set.areas)>0 {
+		let index = map_zone.MapZoneIndex { by_slot: [] }
+		g.map_zone_index = index
+		for i in 0..len(set.areas) {
+			let e = game.create(g)
+			pools.put(g.map_zone, e, map_zone.MapZone { slot: i, name: set.area_names[i], bounds: set.areas[i] })
+			push(index.by_slot, e)
+		}
+	}
+	g.core.triggers = set
+	g.triggers_config = game_core.TriggersConfig { set }
+	return
+}
+
+fn _in_name(c: int) -> bool {
+	return c>=int('a')&&c<=int('z')||c>=int('A')&&c<=int('Z')||c>=int('0')&&c<=int('9')||c==int('_')||c==int('.')||c==int('-')
+}
+
+fn _plain(name: str) -> bool {
+	for i in 0..len(name) {
+		if !_in_name(int(name[i])) { return false }
+	}
+	return true
+}
+
+// Variables that the map gives to triggers and scripts.
+fn vars(s: start.Start) -> ! {
+	let given = start.part(s, "initialVars")
+	if book.is_null(s.r, given) { return }
+	let all = rules_doc.members(s.r.b, given)
+	if !book.is_object(s.r, given)||len(all)>_MOST_VARS { fail($"initialVars: expected an object with at most {_MOST_VARS} entries") }
+	for m in all {
+		if m.name==""||len(m.name)>_LONGEST_NAME { fail($"initialVars: variable name must contain 1..{_LONGEST_NAME} characters") }
+		if !_plain(m.name) { fail("initialVars: invalid variable name '"+m.name+"'") }
+		let v = book.value(s.r, m.value)?
+		if !rules_doc.is_number(s.r.b, m.value)||num.of(num.floored(v))!=v||num.floored(v)<-_LARGEST||num.floored(v)>_LARGEST {
+			fail($"initialVars: '{m.name}' must be an integer in -{_LARGEST}..{_LARGEST}")
+		}
+	}
+	let state = game_state.trigger_state(s.g)
+	for m in all { state.vars[m.name] = book.value(s.r, m.value)? }
+	return
+}
+
+fn _way(name: str) -> int = match name {
+	"e" => 1
+	"east" => 1
+	">" => 1
+	"s" => 2
+	"south" => 2
+	"v" => 2
+	"w" => 3
+	"west" => 3
+	"<" => 3
+	"n" => 4
+	"north" => 4
+	"^" => 4
+	_ => 0
+}
+
+// Entities of the map may say which way a belt runs: {"type": "belt", "pos": [x, y], "dir": "e"}.
+fn _belts(s: start.Start) -> ! {
+	let state = pairs.the(s.g.state)
+	let grid = state.grid
+	let m = state.mech
+	m.belt_res = array(grid.w*grid.h, -1)
+	m.belt_amt = array(grid.w*grid.h, num.zero())
+	m.belt_prog = array(grid.w*grid.h, num.zero())
+	for e in rules_doc.items(s.r.b, start.part(s, "entities")) {
+		if !book.has_key(s.r, e, "dir") { continue }
+		let name = book.word(s.r, e, "dir", "")
+		let way = _way(name)
+		if way==0 { fail("map entity dir: expected e, s, w or n, got '"+name+"'") }
+		let pos = book.at(s.r, e, "pos")
+		let x = int(num.floored(start.number_at(s, pos, 0)?))
+		let y = int(num.floored(start.number_at(s, pos, 1)?))
+		if !map_grid.inside(grid, x, y) { continue }
+		let cell = map_grid.index(grid, x, y)
+		var found = false
+		for p in m.belt_plan {
+			if p.a!=cell { continue }
+			p.b = way
+			found = true
+		}
+		if !found { push(m.belt_plan, pairs.Pair { a: cell, b: way }) }
+	}
+	return
+}
+
+fn _decks(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	sides.assign(g, g.side_deck, () => game_state.new_side_deck())
+	for p in 1..sides.slots(g) {
+		let own = book.at(s.r, people_setup.player(s, p), "deck")
+		let to = sides.of(g, g.side_deck, p).abilities
+		if !book.is_list(s.r, own) {
+			for a in 0..len(rules_.player_abilities) { push(to, a) }
+			continue
+		}
+		for x in rules_doc.items(s.r.b, own) {
+			let id = book.text(s.r, x)
+			let a = game_data.find_player_ability(rules_, id)
+			if a<0 { fail($"map player {p} deck: unknown player ability '{id}'") }
+			push(to, a)
+		}
+	}
+	return
+}
+
+fn machines(s: start.Start) -> ! {
+	let g = s.g
+	let state = pairs.the(g.state)
+	let m = state.mech
+	let own = start.rules_of(s).mech
+	if own.market { m.prices = own.base_price[..] }
+	if own.conveyors { _belts(s)? }
+	if own.diplomacy {
+		let many = sides.slots(g)
+		sides.assign(g, g.side_ally_requests, () => game_state.SideAllyRequests { to: array(many, 0) })
+	}
+	if own.deck { _decks(s)? }
+	if len(own.cycles)>0 { m.cycle_phase = array(len(own.cycles), -1) }
+	if len(own.cover_levels)>0 {
+		// Map "cover": digits are how well a cell hides those who stand there.
+		m.cover = array(state.grid.w*state.grid.h, 0)
+		let rows = start.rows_of(s, book.at(s.r, start.part(s, "cover"), "rows"))
+		for y in 0..min(len(rows), state.grid.h) {
+			for x in 0..min(len(rows[y]), state.grid.w) {
+				let n = int(rows[y][x])-int('0')
+				if n>=1&&n<=9 { m.cover[y*state.grid.w+x] = n }
+			}
+		}
+	}
+	if own.rounds {
+		m.round_phase = 0
+		m.phase_end = num.floored(num.times(own.prepare_time, g.tick_rate))&4294967295
+	}
+	return
+}

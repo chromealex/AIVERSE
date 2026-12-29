@@ -1,0 +1,256 @@
+// A cloth as a thing with a state (engine/cloth/Cloth.h): its shape, what it hangs in, when it sleeps and how two cloths are known to be the same. Many
+// cloths at once are in cloth_batch.fdg, the GPU in cloth_gpu.fdg, drawing in cloth_view.fdg. Metres, kilograms, seconds; only for pictures.
+use cloth
+use encoding
+use hashes
+use math
+
+struct Grid {
+	traits: cloth.Traits
+	rest: [f32]
+	links: [cloth.Link]
+}
+
+fn usual() -> cloth.Traits = cloth.Traits { cells: 24, substeps: 2, rounds: 4, width: 3.0, height: 3.0, mass: 0.3, stretch: 1e-7, bend: 0.002, damping: 1.5, thickness: 0.02 }
+
+fn _finite(v: f32) -> bool = v-v==0.0
+fn finite(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+fn grid(t: cloth.Traits) -> Grid! {
+	if t.cells<2||t.cells>128||t.substeps<1||t.substeps>16||t.rounds<1||t.rounds>32 { fail("cloth resolution/solver range") }
+	if !_finite(t.width)||t.width<=0.0 { fail("cloth width") }
+	if !_finite(t.height)||t.height<=0.0 { fail("cloth height") }
+	if !_finite(t.mass)||t.mass<=0.0 { fail("cloth mass") }
+	if t.width>1000.0||t.height>1000.0||t.mass>10000.0||t.mass<f32(1e-4) { fail("cloth dimensions/mass range") }
+	for v in [t.stretch, t.bend, t.damping, t.thickness] {
+		if !_finite(v)||v<0.0 { fail("cloth material range") }
+	}
+	let rest = cloth.points(t)
+	return Grid { traits: t, rest, links: cloth.links(t, rest) }
+}
+
+// Grids of the same traits are the same grid.
+fn same_grid(a, b: Grid) -> bool {
+	let s = a.traits
+	let t = b.traits
+	return s.cells==t.cells&&s.substeps==t.substeps&&s.rounds==t.rounds&&s.width==t.width&&s.height==t.height&&s.mass==t.mass&&s.stretch==t.stretch&&s.bend==t.bend&&s.damping==t.damping&&
+		s.thickness==t.thickness
+}
+
+// What a cloth hangs in, seen from the cloth. `wind` is a push, not a flow. At most 32 capsules of cloth.CAPSULE numbers.
+struct Weather {
+	gravity, wind: vec3
+	floor: f32
+	capsules: [f32]
+}
+
+fn usual_weather() -> Weather = Weather { gravity: vec3(0.0, -9.81, 0.0), wind: vec3(0.0, 0.0, 3.0), floor: -3.2, capsules: [] }
+
+value struct ClothSleep {
+	on: bool
+	speed, way, quiet: f32 // slower than `speed`, less than `way` in a step, for `quiet` seconds
+}
+
+fn usual_sleep() -> ClothSleep = ClothSleep { on: true, speed: 0.01, way: 0.0005, quiet: 0.5 }
+
+// Who gave the numbers of proofs.
+struct Owner {
+	seen: bool
+}
+
+struct Cloth {
+	grid: Grid
+	origin: vec3
+	gust: f32 // times the wind
+	active: bool // else it freezes, and does not catch up later
+	sleep: ClothSleep
+	sleeping, waking, forced, known, was_active: bool // forced: wants to move at the next tick, however far it is
+	quiet, speed2, last_gust: f32 // on the GPU `quiet` is the time since it woke
+	revision: long // grows when it wakes: old news from the GPU does not count
+	last: Weather
+	away: bool // the GPU has the state
+	mark: u64 // of the state and of all that went into it
+	marked: bool
+	owner: Owner? // cloths with the same owner and proof are exact copies
+	proof: long
+	pin: vec3 // where the top edge is carried
+	place, speed, weights: [f32]
+}
+
+fn cloth_of(g: Grid, origin: vec3) -> Cloth! {
+	if !finite(origin) { fail("cloth grid/origin") }
+	let n = len(g.rest)/3
+	let weights: [f32] = array(n, f32(n)/g.traits.mass)
+	for i in 0..g.traits.cells+1 { weights[i] = 0.0 }
+	return Cloth {
+		grid: g, origin, gust: 1.0, active: true, sleep: usual_sleep(), sleeping: false, waking: true, forced: false, known: false, was_active: true, quiet: 0.0, speed2: 0.0,
+		last_gust: 1.0, revision: 1, last: usual_weather(), away: false, mark: 0, marked: false, owner: none, proof: 0, pin: vec3(0.0), place: g.rest[..], speed: array(3*n, 0.0), weights
+	}
+}
+
+// Something touched it. It moves at the next tick.
+fn wake(c: Cloth) {
+	c.sleeping = false
+	c.quiet = 0.0
+	c.waking = true
+	c.forced = true
+	c.revision++
+}
+
+fn reset(c: Cloth) {
+	wake(c)
+	c.away = false
+	c.owner = none
+	c.marked = false
+	for i in 0..len(c.place) {
+		c.place[i] = c.grid.rest[i]
+		c.speed[i] = 0.0
+	}
+	c.pin = vec3(0.0)
+}
+
+fn bits(v: f32) -> u64 = encoding.f32_bits(f64(v))
+fn same(a, b: f32) -> bool = bits(a)==bits(b)
+fn same3(a, b: vec3) -> bool = same(a.x, b.x)&&same(a.y, b.y)&&same(a.z, b.z)
+
+fn _same_all(a, b: [f32]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if (a[i]!=b[i]||a[i]==0.0)&&bits(a[i])!=bits(b[i]) { return false }
+	}
+	return true
+}
+
+fn same_weather(a, b: Weather) -> bool = same3(a.gravity, b.gravity)&&same3(a.wind, b.wind)&&same(a.floor, b.floor)&&_same_all(a.capsules, b.capsules)
+
+fn same_sleep(a, b: ClothSleep) -> bool = a.on==b.on&&a.speed==b.speed&&a.way==b.way&&a.quiet==b.quiet
+
+fn carry(c: Cloth, to: vec3) {
+	if finite(to)&&!same3(to, c.pin) {
+		c.pin = to
+		wake(c)
+	}
+}
+
+fn set_sleep(c: Cloth, s: ClothSleep) -> bool {
+	if !_finite(s.speed)||s.speed<0.0||!_finite(s.way)||s.way<0.0||!_finite(s.quiet)||s.quiet<=0.0 { return false }
+	if !same_sleep(s, c.sleep) {
+		c.sleep = s
+		wake(c)
+	}
+	return true
+}
+
+// Wakes the cloth when what it hangs in is not as at the last step.
+fn prepare(c: Cloth, w: Weather) {
+	if len(w.capsules)>cloth.CAPSULES*cloth.CAPSULE { return }
+	let begins = c.active&&!c.was_active
+	if !c.known||!same_weather(c.last, w)||c.last_gust!=c.gust||begins {
+		let force = c.forced||c.sleeping||begins
+		wake(c)
+		c.forced = force
+		c.last = Weather { gravity: w.gravity, wind: w.wind, floor: w.floor, capsules: w.capsules[..] }
+		c.last_gust = c.gust
+		c.known = true
+	}
+	c.was_active = c.active
+}
+
+// After a step in which the fastest point had a speed whose square is `speed2`.
+fn observe(c: Cloth, seconds, speed2: f32) {
+	c.speed2 = speed2
+	c.waking = false
+	c.forced = false
+	let s = c.sleep
+	if !s.on||!_finite(speed2)||speed2>s.speed*s.speed||speed2*seconds*seconds>s.way*s.way {
+		c.quiet = 0.0
+		return
+	}
+	c.quiet += seconds
+	c.sleeping = c.quiet>=s.quiet
+}
+
+fn mix(h: u64, v: f32) -> u64 = hashes.mix64(h, bits(v))
+fn mix3(h: u64, v: vec3) -> u64 = mix(mix(mix(h, v.x), v.y), v.z)
+
+fn mix_weather(h: u64, w: Weather) -> u64 {
+	var out = mix(mix3(mix3(h, w.gravity), w.wind), w.floor)
+	for v in w.capsules { out = mix(out, v) }
+	return hashes.mix64(out, u64(len(w.capsules)))
+}
+
+fn mark(c: Cloth) -> u64 {
+	if !c.marked {
+		var h = hashes.FNV64
+		for v in c.place { h = mix(h, v) }
+		for v in c.speed { h = mix(h, v) }
+		c.mark = hashes.stir(h)
+		c.marked = true
+	}
+	return c.mark
+}
+
+// The mark after a step with these inputs, without looking at what came out.
+fn record(c: Cloth, seconds: f32, w: Weather) {
+	c.owner = none
+	let h = mix(mix3(mix(hashes.mix64(hashes.FNV64, mark(c)), seconds), c.pin), c.gust)
+	c.mark = hashes.stir(mix_weather(h, w))
+}
+
+fn _same_owner(a, b: Owner?) -> bool {
+	if let x = a {
+		if let y = b {
+			x.seen = true
+			let found = y.seen
+			x.seen = false
+			return found
+		}
+	}
+	return false
+}
+
+// Whether the two are in the same state to the bit.
+fn same_state(a, b: Cloth) -> bool {
+	if !same_grid(a.grid, b.grid) { return false }
+	if a.proof==b.proof&&_same_owner(a.owner, b.owner) { return true }
+	return !a.away&&!b.away&&_same_all(a.place, b.place)&&_same_all(a.speed, b.speed)
+}
+
+struct Moved {
+	place, speed: [f32]
+	fastest: f32
+}
+
+// Whether a step changes anything. It has to be asked before `solve`.
+fn moves(c: Cloth, seconds: f32, w: Weather) -> bool {
+	if c.away { return false }
+	prepare(c, w)
+	let sound = _finite(c.gust)&&_finite(seconds)&&seconds>0.0&&seconds<=0.1&&finite(w.gravity)&&finite(w.wind)&&_finite(w.floor)
+	return sound&&c.active&&!c.sleeping&&len(w.capsules)<=cloth.CAPSULES*cloth.CAPSULE
+}
+
+// Only looks at the cloth, so many can be solved at the same time.
+fn solve(c: Cloth, seconds: f32, w: Weather) -> Moved {
+	let pull: vec3 = w.gravity+w.wind*c.gust
+	let air = cloth.Air { pull_x: pull.x, pull_y: pull.y, pull_z: pull.z, pin_x: c.pin.x, pin_y: c.pin.y, pin_z: c.pin.z, floor: w.floor }
+	let out = Moved { place: c.place[..], speed: c.speed[..], fastest: 0.0 }
+	let before = c.place[..]
+	let forces: [f32] = array(len(c.grid.links), 0.0)
+	out.fastest = cloth.step(c.grid.traits, air, w.capsules, c.grid.links, c.grid.rest, out.place, before, out.speed, forces, c.weights, seconds)
+	return out
+}
+
+fn take(c: Cloth, seconds: f32, w: Weather, m: Moved) {
+	record(c, seconds, w)
+	c.place = m.place
+	c.speed = m.speed
+	observe(c, seconds, m.fastest)
+}
+
+fn step(c: Cloth, seconds: f32, w: Weather) {
+	if moves(c, seconds, w) { take(c, seconds, w, solve(c, seconds, w)) }
+}
+
+// Of the most stretched link; 0 when the GPU has the state.
+fn stretch(c: Cloth) -> f32 = c.away ? 0.0 : cloth.stretch(c.grid.links, c.place)
+fn healthy(c: Cloth) -> bool = !c.away&&cloth.healthy(c.place)

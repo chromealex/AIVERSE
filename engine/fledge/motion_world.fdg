@@ -1,0 +1,152 @@
+// The motion of characters on a world of Fledge (engine/mechanics/EcsLocomotionSystems.h): from what a body wants and touches to its speed
+// (locomotion.fdg). Whoever moves the body says in the next tick what it stands on. A body may follow the wish of another (NEXUS).
+//
+// GPU-TWIN: exempt. A few numbers for each body a tick; the steps are in locomotion.fdg.
+use archive
+use ecs
+use ecs_world
+use locomotion
+use real
+
+// Numbers of the simulation as their bits.
+value struct MotionRules {
+	ground, air, quicker, slower, gravity, jump: long
+	coyote, buffer, jumps: u32
+}
+
+value struct Motion {
+	x, y, z: long // the speed
+	last, on_ground, jumped_at, jumps: u32
+	begun, has_ground, buffered: bool
+}
+
+value struct MotionWish {
+	x, z: long
+	grounded, jump, ceiling: bool
+}
+
+value struct Moved {
+	x, y, z: long
+	tick: u32
+	jumped, taken: bool // not taken: something made no sense, and the numbers are of an earlier tick
+}
+
+value struct Follow {
+	leader: ecs.Entity
+}
+
+struct Movers {
+	w: ecs_world.World
+	rules: ecs_world.Pool[MotionRules]
+	bodies: ecs_world.Pool[Motion]
+	wishes: ecs_world.Pool[MotionWish]
+	moved: ecs_world.Pool[Moved]
+	follows: ecs_world.Pool[Follow]
+}
+
+fn movers(w: ecs_world.World) -> Movers {
+	return Movers { w, rules: ecs_world.member(w), bodies: ecs_world.member(w), wishes: ecs_world.member(w), moved: ecs_world.member(w), follows: ecs_world.member(w) }
+}
+
+fn usual_rules[T: real.Real](zero: T) -> MotionRules {
+	let r: fn(long) -> long = n => real.bits(real.whole(zero, n))
+	return MotionRules { ground: r(6), air: r(6), quicker: r(30), slower: r(40), gravity: r(20), jump: r(7), coyote: 6, buffer: 6, jumps: 1 }
+}
+fn standing() -> Motion = Motion { x: 0, y: 0, z: 0, last: 0, on_ground: 0, jumped_at: 0, jumps: 0, begun: false, has_ground: false, buffered: false }
+
+fn _sound[T: real.Real](zero: T, bits: long) -> bool = real.in_range(real.held(zero, bits), real.whole(zero, -1), real.whole(zero, 1))
+
+// The wish of a body, or that of its leader if that one makes sense. The own jump and ground stay.
+fn wish_of[T: real.Real](m: Movers, zero: T, own: MotionWish, leader: ecs.Entity) -> MotionWish {
+	let r = ecs_world.row(m.wishes, leader)
+	if r<0 { return own }
+	let l = m.wishes.data[r]
+	if !_sound(zero, l.x)||!_sound(zero, l.z) { return own }
+	var out = own
+	out.x = l.x
+	out.z = l.z
+	return out
+}
+
+// One body for a tick: its state after it, and whether it jumps, or locomotion.UNSOUND and nothing changes.
+struct Stepped {
+	body: Motion
+	how: int
+}
+
+fn step[T: real.Real](c: MotionRules, b: Motion, wish: MotionWish, tick: long, dt: T) -> Stepped {
+	let n: [T] = map([c.ground, c.air, c.quicker, c.slower, c.gravity, c.jump], v => real.held(dt, v))
+	let s: [T] = map([b.x, b.y, b.z], v => real.held(dt, v))
+	let ticks: [u32] = [b.last, b.on_ground, b.jumped_at, b.jumps]
+	let marks: [u8] = [b.begun ? 1 : 0, b.has_ground ? 1 : 0, b.buffered ? 1 : 0]
+	let how = locomotion.move(n, [c.coyote, c.buffer, c.jumps], s, ticks, marks, real.held(dt, wish.x), real.held(dt, wish.z), wish.grounded, wish.jump, wish.ceiling, tick, dt, false)
+	if how==locomotion.UNSOUND { return Stepped { body: b, how } }
+	return Stepped {
+		body: Motion {
+			x: real.bits(s[0]), y: real.bits(s[1]), z: real.bits(s[2]), last: ticks[0], on_ground: ticks[1], jumped_at: ticks[2], jumps: ticks[3], begun: marks[0]!=0,
+			has_ground: marks[1]!=0, buffered: marks[2]!=0
+		},
+		how
+	}
+}
+
+// All bodies for a tick, after the wishes and the ground are known and before anything moves. A wish to go stays, one to jump is for this tick. Those who
+// follow each other see what the other wanted, in any order.
+fn advance[T: real.Real](m: Movers, tick: long, dt: T) {
+	for r in 0..len(m.bodies.owner) {
+		let e = m.bodies.owner[r]
+		let c = ecs_world.row(m.rules, e)
+		let i = ecs_world.row(m.wishes, e)
+		if c<0||i<0 { continue }
+		let f = ecs_world.row(m.follows, e)
+		let wish = f<0 ? m.wishes.data[i] : wish_of(m, dt, m.wishes.data[i], m.follows.data[f].leader)
+		let to = step(m.rules.data[c], m.bodies.data[r], wish, tick, dt)
+		ecs_world.changes(m.wishes, i)
+		m.wishes.data[i].jump = false
+		let taken = to.how!=locomotion.UNSOUND
+		let o = ecs_world.row(m.moved, e)
+		if o>=0 {
+			var out = m.moved.data[o]
+			out.taken = taken
+			out.tick = tick
+			if taken {
+				out.x = to.body.x
+				out.y = to.body.y
+				out.z = to.body.z
+				out.jumped = to.how==locomotion.LEAPS
+			}
+			ecs_world.changes(m.moved, o)
+			m.moved.data[o] = out
+		}
+		if taken {
+			ecs_world.changes(m.bodies, r)
+			m.bodies.data[r] = to.body
+		}
+	}
+}
+
+fn follow(a: archive.Archive, v: Follow) -> Follow {
+	if archive.wide(a, 1, 1)!=1 { a.ok = false }
+	let leader = archive.entity(a, v.leader)
+	if leader.index<0 { a.ok = false }
+	return a.ok ? Follow { leader } : v
+}
+
+test "a body follows the wish of its leader but jumps by itself" {
+	let m = movers(ecs_world.world())
+	let zero = real.Fix { raw: 0 }
+	let list = [ecs_world.create(m.w.entities), ecs_world.create(m.w.entities)]
+	for e in list {
+		ecs_world.put(m.rules, e, usual_rules(zero))
+		ecs_world.put(m.bodies, e, standing())
+		ecs_world.put(m.moved, e, Moved { x: 0, y: 0, z: 0, tick: 0, jumped: false, taken: false })
+	}
+	ecs_world.put(m.wishes, list[0], MotionWish { x: 65536, z: 0, grounded: true, jump: false, ceiling: false })
+	ecs_world.put(m.wishes, list[1], MotionWish { x: -65536, z: 0, grounded: true, jump: true, ceiling: false })
+	ecs_world.put(m.follows, list[1], Follow { leader: list[0] })
+	let dt = real.Fix { raw: 3277 }
+	advance(m, 1, dt)
+	assert m.moved.data[0].taken&&m.moved.data[0].x>0&&m.moved.data[1].x==m.moved.data[0].x&&m.moved.data[1].jumped&&!m.moved.data[0].jumped&&!m.wishes.data[1].jump
+	advance(m, 1, dt)
+	assert !m.moved.data[0].taken
+}

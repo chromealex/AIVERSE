@@ -1,0 +1,407 @@
+// Which pieces of a large world are here (engine/world/ChunkStreamer.cpp), and how they come while the game goes on (AsyncChunkStream.cpp): what somebody
+// is near or what is asked for by name, as long as there is room. A piece is made ready beside the game and is put into the world by who called `update`.
+// Nothing of this decides anything of a match.
+use game/pairs
+use time
+
+value struct Place { x, y, z: int }
+
+fn before(a, b: Place) -> bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z
+fn same(a, b: Place) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+// Wants the pieces up to `radius` around it, 4 at most.
+struct Watcher {
+	at: Place
+	radius: int
+}
+
+struct Room {
+	bytes: long
+	pieces: int
+	again: long // updates until a piece that failed is tried again
+}
+
+struct Entry {
+	at: Place
+	bytes: long // that all of it may take
+	again: long
+	failed, here: bool
+	ring: int // of this update: 0 asked for by name, else how far and one more; -1 nobody wants it
+	chosen: bool
+}
+
+struct Count {
+	wanted, resident: int
+	bytes: long
+	pending: int
+	blocked: int // no room for it, or nobody knows it
+	failed, loads, unloads: int
+}
+
+struct Shelf {
+	room: Room
+	all: [Entry] // by place
+	here: [Entry] // the same way
+	turn: long
+	now: Count
+}
+
+const MOST = 100000
+const _MOST_RADIUS = 4
+
+fn count() -> Count = Count { wanted: 0, resident: 0, bytes: 0, pending: 0, blocked: 0, failed: 0, loads: 0, unloads: 0 }
+fn is_full(c: Count) -> bool = c.pending==0&&c.blocked==0
+fn shelf(room: Room) -> Shelf = Shelf { room, all: [], here: [], turn: 0, now: count() }
+
+fn _spot(all: [Entry], at: Place) -> int = pairs.lower_by(all, at, (e, p) => before(e.at, p))
+
+fn find(s: Shelf, at: Place) -> Entry? {
+	let i = _spot(s.all, at)
+	return i<len(s.all)&&same(s.all[i].at, at) ? s.all[i] : none
+}
+
+fn add(s: Shelf, at: Place, bytes: long) -> bool {
+	if bytes<=0||len(s.all)>=MOST||find(s, at)!=none { return false }
+	insert(s.all, _spot(s.all, at), Entry { at, bytes, again: 0, failed: false, here: false, ring: -1, chosen: false })
+	return true
+}
+
+fn _gone(s: Shelf, e: Entry) {
+	if e.here { remove(s.here, _spot(s.here, e.at)) }
+	e.here = false
+}
+
+// The caller has already taken it out of the world.
+fn forget(s: Shelf, at: Place) -> bool {
+	if let e = find(s, at) {
+		_gone(s, e)
+		remove(s.all, _spot(s.all, at))
+		return true
+	}
+	return false
+}
+
+fn _wait(s: Shelf, e: Entry) {
+	e.failed = true
+	e.again = s.turn+max(1, s.room.again)
+}
+
+// A piece that was here turned out to be broken.
+fn failed(s: Shelf, at: Place) {
+	if let e = find(s, at) {
+		_gone(s, e)
+		_wait(s, e)
+	}
+}
+
+fn _want(e: Entry, ring: int, wanted: [Entry]) {
+	if e.ring<0 { push(wanted, e) }
+	if e.ring<0||ring<e.ring { e.ring = ring }
+}
+
+const _LEAST: long = -2147483648
+const _LAST: long = 2147483647
+
+fn _around(s: Shelf, w: Watcher, wanted: [Entry]) {
+	let r = min(max(w.radius, 0), _MOST_RADIUS)
+	for x in max(_LEAST, long(w.at.x)-r)..min(_LAST, long(w.at.x)+r)+1 {
+		for y in max(_LEAST, long(w.at.y)-r)..min(_LAST, long(w.at.y)+r)+1 {
+			let first = max(_LEAST, long(w.at.z)-r)
+			let end = min(_LAST, long(w.at.z)+r)
+			var i = _spot(s.all, Place { x: int(x), y: int(y), z: int(first) })
+			while i<len(s.all)&&long(s.all[i].at.x)==x&&long(s.all[i].at.y)==y&&long(s.all[i].at.z)<=end {
+				let far = max(abs(x-w.at.x), max(abs(y-w.at.y), abs(long(s.all[i].at.z)-w.at.z)))
+				_want(s.all[i], 1+int(far), wanted)
+				i += 1
+			}
+		}
+	}
+}
+
+// `budget`: how many loads may begin. `load` leaves nothing behind if it says no.
+fn update(s: Shelf, watchers: [Watcher], names: [Place], budget: int, load: fn(Entry) -> bool, unload: fn(Entry)) -> Count {
+	s.turn += 1
+	let now = count()
+	let wanted: [Entry] = []
+	for w in watchers { _around(s, w, wanted) }
+	let unknown: [Place] = []
+	for p in names { if let e = find(s, p) { _want(e, 0, wanted) } else { push(unknown, p) } }
+	sort_by(unknown, (a, b) => before(a, b))
+	pairs.drop_doubles_by(unknown, (a, b) => same(a, b))
+	now.blocked = len(unknown)
+	sort_by(wanted, (a, b) => a.ring!=b.ring ? a.ring<b.ring : before(a.at, b.at))
+	var chosen = 0
+	var bytes: long = 0
+	for e in wanted {
+		if chosen>=s.room.pieces||e.bytes>s.room.bytes-bytes {
+			now.blocked += 1
+			continue
+		}
+		e.chosen = true
+		chosen += 1
+		bytes += e.bytes
+	}
+	// What goes makes room first.
+	for e in filter(s.here, e => !e.chosen) {
+		unload(e)
+		_gone(s, e)
+		now.unloads += 1
+	}
+	var left = budget
+	for e in wanted {
+		if !e.chosen||e.here { continue }
+		if left>0&&s.turn>=e.again {
+			left -= 1
+			now.loads += 1
+			if load(e) {
+				e.here = true
+				e.failed = false
+				e.again = 0
+				insert(s.here, _spot(s.here, e.at), e)
+			} else { _wait(s, e) }
+		}
+		if e.failed { now.failed += 1 }
+	}
+	for e in wanted {
+		e.ring = -1
+		e.chosen = false
+	}
+	now.wanted = len(wanted)+len(unknown)
+	now.pending = chosen-len(s.here)
+	_weigh(s, now)
+	s.now = now
+	return now
+}
+
+fn _weigh(s: Shelf, now: Count) {
+	now.resident = len(s.here)
+	now.bytes = 0
+	for e in s.here { now.bytes += e.bytes }
+}
+
+// ---- made ready beside the game ----
+
+struct _Job[P] {
+	at: Place
+	bytes: long
+	work: fn() -> P!
+	stop: atomic
+	over: atomic
+	running: [task[P!]] // one, or none: then `update` does the work itself, one in each
+	got: [P]
+	wrong: str
+	taken: bool // its end was seen
+}
+
+struct Loads[P] {
+	shelf: Shelf
+	most_bytes: long // of what is being made
+	most_jobs: int // that wait
+	threads: bool
+	begin: fn(Place) -> fn() -> P! // what has to be done for a piece; the inner one may run on another thread
+	bytes: long
+	active: [_Job[P]] // by place, not yet in the world
+	waiting: [_Job[P]]
+	flying: [_Job[P]] // all whose end was not seen
+	out: [Place] // that are in the world, by place
+	thrown: int
+	wrong: str // of the last piece that failed; "" once one succeeds
+	closed: bool
+	now: Count
+}
+
+fn loads[P](room: Room, most_bytes: long, most_jobs: int, threads: bool, begin: fn(Place) -> fn() -> P!) -> Loads[P] {
+	return Loads {
+		shelf: shelf(room), most_bytes, most_jobs, threads, begin, bytes: 0, active: [], waiting: [], flying: [], out: [], thrown: 0, wrong: "", closed: false, now: count()
+	}
+}
+
+fn offer[P](l: Loads[P], at: Place, bytes: long) -> bool = bytes<=l.most_bytes&&add(l.shelf, at, bytes)
+
+fn _out_at[P](l: Loads[P], at: Place) -> int = pairs.lower_by(l.out, at, (a, b) => before(a, b))
+fn is_out[P](l: Loads[P], at: Place) -> bool {
+	let i = _out_at(l, at)
+	return i<len(l.out)&&same(l.out[i], at)
+}
+
+fn is_whole[P](l: Loads[P]) -> bool = is_full(l.now)&&len(l.out)==l.now.resident
+
+fn _active_at[P](l: Loads[P], at: Place) -> int = pairs.lower_by(l.active, at, (j, p) => before(j.at, p))
+
+fn _job_of[P](l: Loads[P], at: Place) -> _Job[P]? {
+	let i = _active_at(l, at)
+	return i<len(l.active)&&same(l.active[i].at, at) ? l.active[i] : none
+}
+
+// Its bytes count until its end is seen.
+fn _stop[P](l: Loads[P], at: Place) {
+	if let j = _job_of(l, at) {
+		atomic_set(j.stop, 1)
+		remove(l.active, _active_at(l, at))
+	}
+}
+
+fn _take_out[P](l: Loads[P], at: Place, unload: fn(Place)) {
+	_stop(l, at)
+	if is_out(l, at) {
+		remove(l.out, _out_at(l, at))
+		unload(at)
+	}
+}
+
+// A piece that nobody can ask for any more.
+fn withdraw[P](l: Loads[P], at: Place, unload: fn(Place)) -> bool {
+	if find(l.shelf, at)==none { return false }
+	_take_out(l, at, unload)
+	return forget(l.shelf, at)
+}
+
+const _FAILED = "chunk preparation failed"
+
+fn _do[P](work: fn() -> P!, stop, over: atomic) -> P! {
+	if atomic_get(stop)!=0 {
+		atomic_add(over, 1)
+		fail(_FAILED)
+	}
+	let r = work()
+	atomic_add(over, 1)
+	return r
+}
+
+fn _keep[P](j: _Job[P], r: P!) { if let p = r { push(j.got, p) } else e { j.wrong = e } }
+
+fn _seen[P](l: Loads[P]) {
+	let still: [_Job[P]] = []
+	for j in l.flying {
+		if atomic_get(j.over)==0 {
+			push(still, j)
+			continue
+		}
+		if len(j.running)>0 { _keep(j, wait(j.running[0])) }
+		j.running = []
+		l.bytes -= j.bytes
+		if atomic_get(j.stop)!=0 {
+			l.thrown += 1
+			j.got = []
+		} else if len(j.got)==0 {
+			l.wrong = j.wrong
+			failed(l.shelf, j.at)
+			remove(l.active, _active_at(l, j.at))
+		} else { j.taken = true }
+	}
+	l.flying = still
+}
+
+fn _start[P](l: Loads[P], e: Entry) -> bool {
+	if e.bytes>l.most_bytes-l.bytes { return false }
+	if (l.threads ? len(filter(l.flying, j => atomic_get(j.over)==0)) : len(l.waiting))>=l.most_jobs { return false }
+	let begin = l.begin
+	let j = _Job { at: e.at, bytes: e.bytes, work: begin(e.at), stop: atomic(0), over: atomic(0), running: [], got: [], wrong: "", taken: false }
+	if l.threads {
+		let work = j.work
+		let stop = j.stop
+		let over = j.over
+		let all: fn() -> P! = () => _do(work, stop, over)
+		push(j.running, spawn all())
+	} else { push(l.waiting, j) }
+	insert(l.active, _active_at(l, j.at), j)
+	push(l.flying, j)
+	l.bytes += j.bytes
+	return true
+}
+
+// `publish` puts a piece into the world, or leaves nothing of it there and says why. `requests` and `most` are how many pieces may be begun and published.
+fn renew[P](l: Loads[P], watchers: [Watcher], names: [Place], requests, most: int, most_bytes: long, publish: fn(Place, P) -> !, unload: fn(Place)) {
+	if l.closed { return }
+	_seen(l)
+	let now = update(l.shelf, watchers, names, requests, e => _start(l, e), e => _take_out(l, e.at, unload))
+	if len(l.waiting)>0 {
+		let j = l.waiting[0]
+		remove(l.waiting, 0)
+		_keep(j, _do(j.work, j.stop, j.over))
+	}
+	var left = most
+	var bytes = most_bytes
+	for j in l.active[..] {
+		if left<=0 { break }
+		if !j.taken||j.bytes>bytes { continue }
+		left -= 1
+		bytes -= j.bytes
+		if let _ = publish(j.at, j.got[0]) {
+			insert(l.out, _out_at(l, j.at), j.at)
+			l.wrong = ""
+		} else e {
+			failed(l.shelf, j.at)
+			l.wrong = e
+		}
+		remove(l.active, _active_at(l, j.at))
+	}
+	// A piece that could not be published is not here any more.
+	_weigh(l.shelf, now)
+	now.pending = now.wanted-now.blocked-now.resident
+	l.now = now
+}
+
+// Waits for what is still being made, and takes all out of the world.
+fn close_all[P](l: Loads[P], unload: fn(Place)) {
+	l.closed = true
+	for j in l.flying { atomic_set(j.stop, 1) }
+	for j in l.flying { if len(j.running)>0 { _keep(j, wait(j.running[0])) } }
+	for at in l.out { unload(at) }
+	l.out = []
+	l.active = []
+	l.waiting = []
+	l.flying = []
+	l.bytes = 0
+	l.now = count()
+}
+
+fn _test_place(x, z: int) -> Place = Place { x: x, y: 0, z: z }
+
+test "what is asked for by name comes before what is near, and what nobody wants makes room" {
+	let s = shelf(Room { bytes: 30, pieces: 3, again: 2 })
+	for x in 0..6 { assert add(s, _test_place(x, 0), 10) }
+	assert !add(s, _test_place(0, 0), 10)
+	let log: [int] = []
+	let load: fn(Entry) -> bool = e => _test_load(log, e.at.x)
+	let c = update(s, [Watcher { at: _test_place(1, 0), radius: 1 }], [_test_place(4, 0), _test_place(9, 9)], 2, load, e => push(log, -e.at.x))
+	assert log[0]==4&&log[1]==1&&len(log)==2
+	assert c.wanted==5&&c.blocked==2&&c.pending==1&&!is_full(c)
+	// 3 fails and is tried again two updates later.
+	let see: fn() -> Count = () => update(s, [], [_test_place(3, 0)], 2, load, e => push(log, -e.at.x))
+	assert see().failed==1&&len(s.here)==0
+	assert see().loads==0
+	assert see().loads==1
+	assert log[2]==-1&&log[3]==-4&&len(log)==6
+}
+
+fn _test_load(log: [int], x: int) -> bool {
+	push(log, x)
+	return x!=3
+}
+
+fn _test_make(at: Place) -> int! {
+	if at.x==2 { fail("two") }
+	return at.x*10
+}
+
+fn _test_put(log: [int], n: int) -> ! { push(log, n) }
+
+test "pieces are made on other threads and come into the world here" {
+	let begin: fn(Place) -> fn() -> int! = at => () => _test_make(at)
+	let l = loads(Room { bytes: 100, pieces: 9, again: 1000000 }, 100, 4, true, begin)
+	for x in 0..4 { assert offer(l, _test_place(x, 0), 10) }
+	assert !offer(l, _test_place(5, 0), 101)
+	let log: [int] = []
+	for _ in 0..5000 {
+		renew(l, [], map(range(0, 4), x => _test_place(x, 0)), 4, 1, 100, (at, n) => _test_put(log, n), at => push(log, -at.x))
+		if len(l.out)==3&&len(l.flying)==0 { break }
+		time.sleep(1)
+	}
+	sort(log)
+	assert len(log)==3&&log[0]==0&&log[1]==10&&log[2]==30
+	assert pairs.the(find(l.shelf, _test_place(2, 0))).failed&&l.bytes==0&&!is_whole(l)
+	assert withdraw(l, _test_place(1, 0), at => push(log, -at.x))&&log[3]==-1&&!is_out(l, _test_place(1, 0))
+	close_all(l, at => push(log, -at.x))
+	assert len(log)==6&&len(l.out)==0
+}

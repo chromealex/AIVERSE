@@ -99,7 +99,7 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   `game/race_files.fdg` read cars, surfaces, tracks and rules of races. `game/vehicle_host.fdg` has the steps of cars and races for any host: what a
   host knows of its world comes in as a `Binding`. `game/vehicle_systems.fdg` is the same tied to the grid, to be replaced by it. A parked car
   sleeps only at a speed of exactly nothing: the square of a small one is nothing too in fixed point.
-- Still C++: the part of `ActorVehicles.cpp` that moves cars between regions, zones of damage and tracks in `VehicleData.h`, places of coming
+- Still C++: zones of damage and tracks in `VehicleData.h`, places of coming
   returns in `VehicleRace.cpp`.
 
 ## Players of the computer that think
@@ -122,6 +122,37 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   checked before anything changes. `sound_world` is the check of a match that came back entity by entity. A direction of a shot of more than two is refused;
   the C++ took such ones when the square of the length overflowed.
 
+## Regions in a match of people
+
+- `game/actor_regions.fdg` (`rules.regionOwnership`): the book of who owns what after each tick (`region_book.fdg`, `region_owners.fdg`), reports of what moved,
+  orders to send a person or a car far away (`send`, `send_id`), regions that rest (`region_rest.fdg`), and the bytes of each part in the layout the C++ had.
+  A host calls `actor.ready` before the keys of a tick: only orders from before it are carried out in this tick.
+- Always the whole match is looked at: the map switches `regionDirtyOnlySolo`, `regionDirtyOnlyLoot`, `regionDirtyOnlyVehicles` and `strictRegionJournalAudit`
+  chose between ways to the same result or checked one of them, and need the journals of changes of the C++ World. They come with the tuning of speed.
+- Other than before: a car that was ordered away does not go to sleep before it leaves (the C++ stopped the match with an exception); a save with a sleeping
+  thing of an unknown kind is refused when it is read, not when the thing wakes.
+
+## A match in a world that comes in pieces
+
+- `cell_loads.fdg`: which pieces are here (what is asked for by name first, then rings around watchers, as long as there is room) and how they are made ready
+  on other threads and published in the thread of the game. For worlds, forests and horizons alike. Without threads one piece is made in each update.
+- `game/wall_loads.fdg`: walls and ground of pieces (`"world": {"async": true}` of a map): SHA-256 of each file, room, edges that have to fit, which pieces a
+  box touches. `first_wrong` looks through all files of a world, `identity` names the world of a save.
+- `game/actor_land.fdg`: what has to be there before a tick, and what is asked for ahead. A host gives the files with `reads`, then calls `actor.ready`
+  until it says yes; the match stands still that long. The rooms of bots are made again when pieces came or went.
+- Other than before: a match whose driver begins behind the border of a region starts and waits for its first tick (the C++ stopped with an exception);
+  up to `maxJobs` pieces are made at once, each on a thread of its own (the C++ had one thread).
+
+## What else a match of people gives to those around it
+
+- `actor_project.fdg` reads the files of a game: `game.json`, the rules with all that they include and extend, one map. `actor.begin` takes the two texts.
+- `actor.lasting_shot` writes and reads a shot for the file of a region, where every field is checked on its own (`ActorDurableProjectile.h`); in it the
+  origin of the shot stands at the end, in a save of the match before the speed.
+- `actor.least_version` is `minimumSaveVersion`, `actor.owns` is `ownsCommand`. `actor_regions.hand_over` gives a car with a type and all in it to another
+  region at once (`transferVehicleRegion`).
+- `touchSavePools` and `portableDerivedResourceTypes` have no counterpart: they counted the types of components in a world of the C++, and a match in Fledge
+  has fields with names instead.
+
 ## Ready, waits for its callers
 
 - `engine/actor/ActorMotor.cpp`: `game/actor_modes.fdg`
@@ -136,3 +167,25 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - `engine/actor/ActorLastStanding.cpp`: `game/actor_standing.fdg`
 - `engine/actor/ActorMap.h`: `game/actor.fdg`
 - `engine/mechanics/RaceSessionData.h`: `game/vehicle_files.fdg`
+- `engine/actor/ActorRegionOwnership.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorRegionAdmission.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorRegionResidency.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorStreaming.cpp`: `game/actor_land.fdg`
+- `engine/world/ChunkStreamer.cpp`: `cell_loads.fdg`
+- `engine/world/AsyncChunkStream.cpp`: `cell_loads.fdg`
+- `engine/world/CollisionStream.cpp`: `game/wall_loads.fdg`
+- `engine/world/WorldAssets.cpp`: `game/wall_loads.fdg`
+- `engine/mechanics/world/ChunkStreamer.h`: `cell_loads.fdg`
+- `engine/mechanics/world/AsyncChunkStream.h`: `cell_loads.fdg`
+- `engine/mechanics/world/CollisionStream.h`: `game/wall_loads.fdg`
+- `engine/actor/ActorModule.cpp`: `game/actor.fdg`
+- `engine/actor/ActorModule.h`: `game/actor.fdg`
+- `engine/actor/ActorComponents.h`: `game/actor_host.fdg`
+- `engine/actor/ActorSystems.cpp`: `game/actor.fdg`
+- `engine/actor/ActorSystems.h`: `game/actor.fdg`
+- `engine/actor/ActorPeople.cpp`: `game/actor_play.fdg`
+- `engine/actor/ActorVehicles.cpp`: `game/actor_vehicles.fdg`
+- `engine/actor/ActorConfig.cpp`: `game/actor_rules.fdg`
+- `engine/actor/ActorDurableProjectile.h`: `game/actor.fdg`
+- `engine/actor/Project.h`: `actor_project.fdg`
+- `engine/mechanics/world/VehicleRegionTransfer.h`: `game/actor_regions.fdg`

@@ -3,10 +3,12 @@
 // The driver steers, the others in the car may shoot. A car that is destroyed throws out and kills those inside.
 use game/actor_host as host
 use game/actor_people
+use game/actor_regions
 use game/actor_play
 use game/actor_rules
 use game/actor_standing
 use game/fnv_sum
+use game/match_objectives
 use game/num
 use game/pairs
 use game/pools
@@ -26,6 +28,7 @@ use archive
 use game_rows as doc
 use match_map
 use match_people as m
+use race as engine_race
 use road_grip
 use rules_doc as rules
 use vehicle as engine_vehicle
@@ -134,6 +137,25 @@ fn _carry(h: host.Host, d: vehicles.VehicleDrive, velocity: vec.V3, stands: bool
 		for s in t.seats.seats { if s.id==seat { actor_people.set_pos(p, k, at_car(d.controller, s.entry)+host.up(num.ratio(1, 2))) } }
 		actor_people.set_velocity(p, k, velocity)
 		if stands { actor_people.set_mark(p, k, m.GROUNDED, true) }
+		actor_regions.person_moved(h, k)
+	}
+}
+
+// Sent somewhere else with all in it: it looks where it looked, and stands.
+fn put_down(h: host.Host, row: int, to: vec.V3) {
+	let d = pairs.the(_drive(h, row))
+	let c = cars.clone_vehicle_state(d.controller)
+	cars.respawn_vehicle(_of(h, d).def, c, to, c.yaw)
+	if !sound_state(c) { pairs.stop("typed vehicle region commit failed: destination cannot be represented by vehicle state") }
+	d.controller = c
+	_move(h, row, d)
+	_carry(h, d, c.velocity, true)
+	let grid = h.g.vehicle_occupant
+	for i in 0..len(grid.owner) {
+		if grid.data[i].vehicle!=h.cars.owner[row] { continue }
+		grid.data[i] = vehicles.VehicleOccupant {
+			vehicle: h.cars.owner[row], type_: d.type_, position: c.position, yaw: c.yaw, speed: cars.vehicle_forward_speed(c), deck: d.deck
+		}
 	}
 }
 
@@ -285,6 +307,7 @@ fn _meet(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, hit: fn(vehicl
 		let j = cars.vehicle_resolve_pair(a, b, normal, h.rules.bounce, num.of(1), num.of(1))
 		actor_people.put(h.cars.n, row*m.CAR+m.C_AT, b.position)
 		actor_people.put(h.cars.n, row*m.CAR+m.C_VELOCITY, b.velocity)
+		actor_regions.car_moved(h, row)
 		out.hit = true
 		if num.zero()<j {
 			out.impact = num.most(out.impact, j)
@@ -296,6 +319,7 @@ fn _meet(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, hit: fn(vehicl
 
 fn _placed(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 	_move(h, _row(h, e), d)
+	actor_regions.car_moved(h, _row(h, e))
 	_carry(h, d, d.controller.velocity, true)
 }
 
@@ -431,6 +455,7 @@ fn _seats(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 			actor_people.set_vehicle(p, k, 0)
 			actor_people.set_pos(p, k, actor_people.three(places, 3*i))
 			actor_people.set_velocity(p, k, d.controller.velocity)
+			actor_regions.person_moved(h, k)
 			if wreck { actor_play.damage(h, 0, k, 1000, false) }
 		}
 	}
@@ -504,6 +529,7 @@ fn _back(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 	_move(h, row, d)
 	_still(h, row)
 	if host.car_health(h.cars, row)<=0 { h.cars.w[row*m.CAR4+m.C_HEALTH] = host.CAR_HEALTH }
+	actor_regions.car_moved(h, row)
 	_carry(h, d, vec.new_v3(), false)
 }
 
@@ -525,6 +551,44 @@ fn tick_race(h: host.Host, race: vehicle_race.VehicleRace) {
 fn race_view(h: host.Host, k: int) -> race_session.RaceView {
 	if let race = h.rides.race { return vehicle_race.view(h.g, race, k, h.g.tick) }
 	return race_session.new_race_view()
+}
+
+const FASTEST = 1000 // that a car can ever go
+
+// Where a car of the race may be put in the next tick: at the last gate it passed or its place at the start, and at the next gate if it can be there
+// by then. `far` is the longest way of a tick; 0: any way.
+fn may_come_back(h: host.Host, far: num.Num) -> [vec.V3] {
+	let out: [vec.V3] = []
+	let race = h.rides.race
+	let now = vehicle_race.state(h.g)
+	if race==none||now==none { return out }
+	let s = pairs.the(now)
+	if !s.started||len(s.racers)==0 { return out }
+	let c = race_course.clone_race_course(pairs.the(race).course)
+	c.grid = s.grid
+	let state = s.session.race
+	if !race_course.valid3(c)||!race_course.valid(state) { return out }
+	let rows = pairs.the(race_course.rows(state))
+	for i in 0..len(s.racers) {
+		let id = long(i)+1
+		if !has(state.route.racers, id)||state.route.racers[id].finished { continue }
+		let from = engine_race.again(rows.racers, id, len(c.checkpoints), len(c.grid))
+		push(out, from[0]<0 ? vec.new_v3() : race_course.respawn(c, id, from[0], from[1]).position)
+		let next = state.route.racers[id].next_gate
+		if next>=len(c.checkpoints) { continue }
+		let gate = c.checkpoints[int(next)]
+		if _may_pass(vehicles.drive_of(h.g, s.racers[i]), state, id, gate.gate, far) { push(out, gate.respawn) }
+	}
+	return out
+}
+
+fn _may_pass(d: vehicles.VehicleDrive?, state: race_course.RaceState, id: long, gate: match_objectives.RouteGate, far: num.Num) -> bool {
+	if far<num.zero()||far==num.zero()||d==none||!has(state.racers, id) { return true }
+	let c = pairs.the(d).controller
+	if !sound_state(c)||!state.racers[id].seen||!(state.racers[id].last==c.position) { return true } // was moved by somebody
+	let way = c.position-gate.center
+	let most = far+gate.radius
+	return !(most*most<vec.square(way))
 }
 
 // ---- bytes and the checksum ----

@@ -204,7 +204,7 @@ fn _rays(g: gpu.Gpu, say: [str]) {
 	let materials: [u32] = array(2*gpu_rays.MATERIAL_WORDS, 0)
 	for i in 0..len(materials) { materials[i] = i }
 	for kind in [gpu_rays.SAME, gpu_rays.VIRTUAL, gpu_rays.PBR] {
-		let token = gpu_rays.prepare_icb(g, gpu_rays.Icb { arguments: 93, vertices: 94, indices: 95, slots: [4, 9], instances: [1, 2, 3], kind, materials })
+		let token = gpu_rays.prepare_icb(g, gpu_rays.Icb { arguments: 93, vertices: 94, indices: 95, slots: [4, 9], rows: [1.0, 2.0, 3.0], kind, materials })
 		push(say, $"icb {token} {gpu_rays.run_icb(g, token)}")
 	}
 	gpu_rays.finish_icb(g)

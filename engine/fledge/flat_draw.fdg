@@ -4,6 +4,7 @@
 // Places are in points, `density` pixels to a point. Colours: red in the lowest byte, alpha in the highest.
 //
 // SIMD: exempt: a few hundred shapes in a frame. GPU-TWIN: exempt: it makes the triangles that the GPU draws.
+use game_data as data
 use gpu
 use gpu_draw as draw
 use math
@@ -366,6 +367,44 @@ fn circle(d: FlatDraw, x, y, radius: f32, colour: long, sides: int, thick: f32) 
 	_stroke(d, colour, thick, radius*math.cos(_PI/f32(d.points)))
 }
 
+// `thick` 0: filled.
+fn oval(d: FlatDraw, x, y, wide, high: f32, colour: long, sides: int, thick: f32) {
+	let n = sides<=0 ? sides_for(max(wide, high)*d.density) : min(max(sides, 3), _MOST_POINTS)
+	for i in 0..n {
+		let a = f32(i)*2.0*_PI/f32(n)
+		path_point(d, x+math.cos(a)*wide, y+math.sin(a)*high)
+	}
+	if thick<=0.0 { fill(d, colour) } else { _stroke(d, colour, thick, min(wide, high)*math.cos(_PI/f32(n))) }
+}
+
+// A line along a circle, from one angle to another one; its middle is at the radius.
+fn arc(d: FlatDraw, x, y, radius, from, end: f32, colour: long, sides: int, thick: f32) {
+	if colour>>24&255==0 { return }
+	let n = sides<=0 ? max(int(f32(sides_for(radius*d.density))*abs(end-from)/(2.0*_PI))+1, 2) : min(sides, _MOST_POINTS)
+	let w = _open_shape(d)
+	let first = d.corner_count
+	let half = 0.5/d.density
+	let full = gpu.number(colour)
+	let clear = gpu.number(colour&0xFFFFFF)
+	for i in 0..n+1 {
+		let a = from+(end-from)*f32(i)/f32(n)
+		let c = math.cos(a)
+		let k = math.sin(a)
+		let r = 0.5*thick
+		_corner(d, x+c*(radius+r+half), y+k*(radius+r+half), w.u, w.v, clear)
+		_corner(d, x+c*(radius+r-half), y+k*(radius+r-half), w.u, w.v, full)
+		_corner(d, x+c*(radius-r+half), y+k*(radius-r+half), w.u, w.v, full)
+		_corner(d, x+c*(radius-r-half), y+k*(radius-r-half), w.u, w.v, clear)
+	}
+	for i in 0..n {
+		let a = first+4*i
+		for k in 0..3 {
+			_triangle(d, a+k, a+k+4, a+k+5)
+			_triangle(d, a+k, a+k+5, a+k+1)
+		}
+	}
+}
+
 fn line(d: FlatDraw, x0, y0, x1, y1: f32, given: long, thick: f32) {
 	let pixel = 1.0/d.density
 	let colour = thick<pixel ? _faint(given, max(thick, 0.0)*d.density) : given
@@ -541,6 +580,26 @@ fn letters(d: FlatDraw, size, x, y, most: f32, colour: long, text: [u8]) {
 	}
 }
 
+// ---- for modules that draw with it
+
+// Room for the next shape.
+fn room(d: FlatDraw) { make_room(d, SHAPE_CORNERS, SHAPE_NUMBERS) }
+
+fn measure(d: FlatDraw, size: f32, text: str) -> TextSize {
+	let bytes = data.bytes_of(text)
+	prepare(d, size, gpu.inside(bytes, 0), len(bytes))
+	return text_size(d, size, 0.0, bytes)
+}
+
+fn write(d: FlatDraw, size, x, y: f32, colour: long, text: str) {
+	let bytes = data.bytes_of(text)
+	prepare(d, size, gpu.inside(bytes, 0), len(bytes))
+	make_room(d, 4*len(bytes), 6*len(bytes))
+	letters(d, size, x, y, 0.0, colour, bytes)
+}
+
+fn rgba(red, green, blue, alpha: int) -> long = long(red)|long(green)<<8|long(blue)<<16|long(alpha)<<24
+
 // ---- a panel: rows of text on a dark box that is as large as they need
 
 const BOX = 100.0 // points of the box before its size is known
@@ -668,7 +727,7 @@ fn paint(g: gpu.Gpu, d: FlatDraw) {
 
 // ---- one function for the host
 
-enum FlatDo { BEGIN, CLIP, UNCLIP, RECT, FRAME, DISC, CIRCLE, LINE, POLYGON, IMAGE, TRIANGLES, LETTERS, SIZE, OPEN_PANEL, ROW, CLOSE_PANEL, PAINT, IS_READY, CLOSE, WINDOW }
+enum FlatDo { BEGIN, CLIP, UNCLIP, RECT, FRAME, DISC, CIRCLE, LINE, POLYGON, IMAGE, TRIANGLES, LETTERS, SIZE, OPEN_PANEL, ROW, CLOSE_PANEL, PAINT, IS_READY, CLOSE, WINDOW, OVAL, ARC }
 
 // `count` numbers at `row`, `many` bytes at `bytes`.
 fn call(g: gpu.Gpu, d: FlatDraw, op: FlatDo, colour: long, a: int, row: ptr, count: int, bytes: ptr, many: int) -> long {
@@ -684,6 +743,8 @@ fn call(g: gpu.Gpu, d: FlatDraw, op: FlatDo, colour: long, a: int, row: ptr, cou
 		DISC => { disc(d, x[0], x[1], x[2], colour, a) }
 		CIRCLE => { circle(d, x[0], x[1], x[2], colour, a, x[3]) }
 		LINE => { line(d, x[0], x[1], x[2], x[3], colour, x[4]) }
+		OVAL => { oval(d, x[0], x[1], x[2], x[3], colour, a, x[4]) }
+		ARC => { arc(d, x[0], x[1], x[2], x[3], x[4], colour, a, x[5]) }
 		POLYGON => { polygon(d, x, count/2, colour) }
 		IMAGE => { image(d, a, x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], colour) }
 		TRIANGLES => { triangles(d, a, bytes, many, x[0], x[1]) }

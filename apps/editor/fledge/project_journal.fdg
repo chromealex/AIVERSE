@@ -1,0 +1,416 @@
+// Changes of several documents of a project that all happen or none does, also when the program or the computer stops in between: a folder keeps
+// every file before and after, and one name says how far it went. `pending.json`: the old bytes come back; `committed.json`: the new ones stay.
+// Files that hold neither the old nor the new bytes are never touched, and the folder stays then.
+//
+// Who writes to a project holds the lock of it (`Disk.lock`). Programs that do not ask for the lock are not kept out.
+//
+// GPU-TWIN: exempt — files.
+use digests
+use fs
+use game_data as data
+use project_history as history
+use safe_files as files
+
+const MOST_FILES = 4096
+const MOST_BYTES: long = 268435456
+const _MOST_PLAN: long = 16777216
+const CACHE = ".aiverse-cache"
+const _FOLDER = "project-document-journal"
+const _LOCK = "project-document.lock"
+const _PLAN = "pending.json"
+
+// What the standard library does not have yet: the lock of a file, for this program alone, and the permissions of a file.
+struct Disk {
+	lock: fn(str) -> !
+	unlock: fn(str)
+	set_mode: fn(str, int) -> !
+}
+
+struct Step {
+	path: str // in the project
+	at: str // the whole of it
+	before, after: str
+	mode: int
+	is_new: bool
+}
+
+struct Journal {
+	root, cache, folder: str
+	disk: Disk
+	steps: [Step] // read again from the disk before the first file changes
+	is_read: bool
+}
+
+fn digest(bytes: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(bytes)), false))
+
+fn _is_hex(s: str, from, count: int) -> bool {
+	if from<0||from+count>len(s) { return false }
+	for i in from..from+count { if !(s[i]>='0'&&s[i]<='9'||s[i]>='a'&&s[i]<='f') { return false } }
+	return true
+}
+
+fn _is_simple(s: str) -> bool {
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='_'||c=='-') { return false } }
+	return s!=""
+}
+
+// "folder/name.ending" with a simple name of at most `most` letters.
+fn _is_named(path, folder, ending: str, most: int) -> bool {
+	if !starts_with(path, folder)||!ends_with(path, ending)||len(path)<=len(folder)+len(ending) { return false }
+	let name = path[len(folder)..len(path)-len(ending)]
+	return len(name)<=most&&_is_simple(name)
+}
+
+// Graphs and models of computer players.
+fn is_mind(path: str) -> bool = _is_named(path, "ai/", ".json", 64)||_is_named(path, "ai-models/", ".json", 64)
+
+fn _is_new_allowed(path: str) -> bool {
+	let ext = fs.ext(path)
+	if !contains(path, "/")&&ext==".nemi" { return true } // moving a project to a newer form makes only its first file
+	if _is_named(path, "editor/inspectors/", ".lua", 251)||is_mind(path)||path==CACHE+"/asset-history.json" { return true }
+	if starts_with(path, "scripts/")&&ext==".lua" { return true }
+	return starts_with(path, "maps/")&&(ext==".json"||ext==".r16"||ext==".splat")
+}
+
+// The kept steps back of a map: "map-history-HASH.json" in a folder of the cache.
+fn _is_history(path: str) -> bool {
+	let name = fs.base(path)
+	return len(name)==81&&starts_with(name, "map-history-")&&ends_with(name, ".json")&&_is_hex(name, 12, 64)
+}
+
+fn _is_trash_note(path: str) -> bool {
+	let head = CACHE+"/studio-asset-trash/"
+	return starts_with(path, head)&&len(path)==len(head)+35&&ends_with(path, "/asset.meta")&&_is_hex(path, len(head), 24)
+}
+
+// Whether one of these may be the cache folder on the way to `path`; `way` is what comes before it.
+fn _is_cache_allowed(path, way: str, first_map: bool) -> bool {
+	if way==""&&(path==CACHE+"/project-history.json"||path==CACHE+"/asset-history.json"||_is_trash_note(path)) { return true }
+	let is_map = starts_with(path, "maps/")&&_is_history(path)&&fs.base(fs.dir(path))==CACHE
+	return (first_map||is_map)&&way+CACHE==fs.dir(path)
+}
+
+// The whole path of a document that may change, or why not.
+fn target(root, path: str, may_be_new: bool) -> str! {
+	if path==""||len(path)>2048||starts_with(path, "/")||contains(path, "\\")||contains(path, ":") { fail("Unsafe project document journal target") }
+	let first_map = path==CACHE+"/map-history-"+digest("map.json")+".json"
+	if may_be_new&&!first_map&&!_is_new_allowed(path) { fail("Unsupported new save output") }
+	var way = ""
+	for name in split(path, "/") {
+		let is_cache = name==CACHE&&!_is_cache_allowed(path, way, first_map)
+		if name==""||name=="."||name==".."||is_cache||name==".git"||starts_with(name, ".aiverse-save-")||contains(name, "\0") {
+			fail("Unsafe project document journal segment")
+		}
+		way += name
+		if fs.is_link(root+"/"+way) { fail("Symlink in project document journal target") }
+		way += "/"
+	}
+	let at = root+"/"+path
+	if may_be_new&&!files.is_taken(at) {
+		let parent = fs.dir(at)
+		if !files.is_folder(parent)||fs.real(parent)?!=parent { fail("Unsafe new save output parent") }
+		return at
+	}
+	if !files.is_plain(at)||fs.real(at)?!=at { fail("Invalid project document journal target: "+at) }
+	return at
+}
+
+fn _slot(j: Journal, i: int, side: str) -> str = j.folder+"/"+str(i)+"."+side
+
+fn _write(path, bytes: str) -> ! {
+	fs.write(path, bytes)?
+	fs.sync(path)?
+}
+
+// Moves a file or folder, over a file that is there, so that it stays there after a power cut.
+fn move(from, to: str) -> ! {
+	fs.rename(from, to)?
+	fs.sync(fs.dir(to))?
+	if fs.dir(from)!=fs.dir(to) { fs.sync(fs.dir(from))? }
+}
+
+// ---- one journal
+
+fn open(project: str, disk: Disk) -> Journal! {
+	let root = fs.real(project)?
+	let cache = root+"/"+CACHE
+	files.make_folder(cache)?
+	let lock = cache+"/"+_LOCK
+	if files.is_taken(lock)&&!files.is_plain(lock) { fail("Unsafe project journal lock") }
+	disk.lock(lock)?
+	return Journal { root, cache, folder: cache+"/"+_FOLDER, disk, steps: [], is_read: false }
+}
+
+fn close(j: Journal) { j.disk.unlock(j.cache+"/"+_LOCK) }
+
+fn _clean(j: Journal) {
+	if let _ = fs.remove(j.folder) {}
+	if let _ = fs.sync(j.cache) {}
+}
+
+fn _reserve(j: Journal, edits: [history.FileEdit], rows: data.Node) -> ! {
+	for i in 0..len(edits) {
+		let e = edits[i]
+		_write(_slot(j, i, "before"), e.before)?
+		let after = _slot(j, i, "after")
+		_write(after, e.after)?
+		if e.is_new { // for its owner alone; Windows makes something else of that
+			j.disk.set_mode(after, 384)?
+			data.put(rows.items[i], "permissions", data.number_of(fs.info(after)?.mode))
+		}
+	}
+	let plan = data.new_object()
+	data.put(plan, "version", data.number_of(2))
+	data.put(plan, "files", rows)
+	_write(j.folder+"/manifest.tmp", data.indented(plan, 2)+"\n")?
+	move(j.folder+"/manifest.tmp", j.folder+"/"+_PLAN)?
+	for x in [j.folder, j.cache, j.root] { fs.sync(x)? }
+}
+
+// Writes down what is going to change; no document changes yet. False: nothing would.
+fn begin(j: Journal, edits: [history.FileEdit]) -> bool! {
+	if files.is_taken(j.folder) { fail("Pending project document recovery; reopen the project") }
+	if len(edits)>MOST_FILES { fail("Too many project document dependencies") }
+	let seen: {str: bool} = {}
+	let rows = data.new_list()
+	var bytes: long = 0
+	var is_changed = false
+	for e in edits {
+		let at = target(j.root, e.path, e.is_new)?
+		if has(seen, at)||(e.is_new ? files.is_taken(at)||e.before!="" : files.read(at)?!=e.before) {
+			fail("Project document changed or duplicated: "+at)
+		}
+		seen[at] = true
+		bytes += long(len(e.before))+long(len(e.after))
+		if bytes>MOST_BYTES { fail("Project document journal size limit") }
+		is_changed = is_changed||e.is_new||e.before!=e.after
+		let row = data.new_object()
+		data.put(row, "path", data.text_of(e.path))
+		data.put(row, "beforeHash", data.text_of(digest(e.before)))
+		data.put(row, "afterHash", data.text_of(digest(e.after)))
+		data.put(row, "permissions", data.number_of(e.is_new ? 0 : fs.info(at)?.mode))
+		data.put(row, "createOnly", data.Node { kind: data.TRUTH, text: str(e.is_new), names: [], items: [] })
+		push(rows.items, row)
+	}
+	if !is_changed { return false }
+	fs.make_dir(j.folder)?
+	if let _ = _reserve(j, edits, rows) { return true } else why {
+		if !files.is_taken(j.folder+"/"+_PLAN) { if let _ = fs.remove(j.folder) {} }
+		fail(why)
+	}
+}
+
+fn _side(j: Journal, row: data.Node, i: int, side, key: str, left: long) -> str! {
+	let path = _slot(j, i, side)
+	if !files.is_plain(path)||fs.info(path)?.size>left { fail("Invalid project recovery snapshot") }
+	let bytes = files.read(path)?
+	if long(len(bytes))>left||digest(bytes)!=data.text_in(row, key, "") { fail("Project recovery snapshot hash mismatch") }
+	return bytes
+}
+
+fn _whole(x: data.Node, otherwise: int) -> int = x.kind==data.NUMBER&&is_int(x.text) ? int(x.text) : otherwise
+
+fn _load(j: Journal) -> [Step]! {
+	let file = j.folder+"/"+_PLAN
+	if !files.is_folder(j.folder)||!files.is_plain(file)||fs.info(file)?.size>_MOST_PLAN { fail("Invalid pending project document journal") }
+	let plan = data.parse(files.read(file)?)?
+	let version = _whole(data.member(plan, "version"), 0)
+	let rows = data.member(plan, "files")
+	if version!=1&&version!=2||rows.kind!=data.LIST||len(rows.items)==0||len(rows.items)>MOST_FILES { fail("Invalid project document journal manifest") }
+	let seen: {str: bool} = {}
+	let out: [Step] = []
+	var left = MOST_BYTES
+	for i in 0..len(rows.items) {
+		let row = rows.items[i]
+		if row.kind!=data.OBJECT||data.member(row, "path").kind!=data.TEXT { fail("Invalid project journal entry") }
+		let new = data.member(row, "createOnly")
+		if version==2&&new.kind!=data.TRUTH { fail("Invalid creation marker") }
+		let is_new = version==2&&new.text=="true"
+		let path = data.member(row, "path").text
+		let at = target(j.root, path, is_new)?
+		if has(seen, at) { fail("Duplicate project recovery target") }
+		seen[at] = true
+		let mode = _whole(data.member(row, "permissions"), -1)
+		if mode<0||mode>4095 { fail("Invalid project document permissions") }
+		let before = _side(j, row, i, "before", "beforeHash", left)?
+		left -= long(len(before))
+		let after = _side(j, row, i, "after", "afterHash", left)?
+		left -= long(len(after))
+		if is_new&&before!="" { fail("Invalid absent-file snapshot") }
+		push(out, Step { path, at, before, after, mode, is_new })
+	}
+	return out
+}
+
+fn _check(j: Journal, s: Step) -> ! {
+	if target(j.root, s.path, s.is_new)?!=s.at||files.is_taken(s.at)&&fs.info(s.at)?.mode!=s.mode {
+		fail("Project document path or permissions changed: "+s.at)
+	}
+}
+
+fn _is_before(j: Journal, s: Step) -> bool! {
+	_check(j, s)?
+	return s.is_new ? !files.is_taken(s.at) : files.read(s.at)?==s.before
+}
+
+fn _is_after(j: Journal, s: Step) -> bool! {
+	_check(j, s)?
+	return files.is_taken(s.at)&&files.read(s.at)?==s.after
+}
+
+fn _put(j: Journal, s: Step, bytes: str) -> ! {
+	_check(j, s)?
+	let staged = j.folder+"/publish.tmp"
+	if files.is_taken(staged) {
+		if !files.is_plain(staged) { fail("Unsafe project publication staging file") }
+		fs.remove(staged)?
+	}
+	fs.write(staged, bytes)?
+	j.disk.set_mode(staged, s.mode)?
+	fs.sync(staged)?
+	if !s.is_new {
+		move(staged, s.at)?
+		return
+	}
+	// A second name fails when somebody made the file in the meantime. Some disks have no second names.
+	if let _ = fs.link(staged, s.at) { fs.remove(staged)? } else why {
+		if files.is_taken(s.at) { fail(why) }
+		fs.rename(staged, s.at)?
+	}
+	fs.sync(fs.dir(s.at))?
+	fs.sync(j.folder)?
+}
+
+// The new bytes of one document.
+fn publish(j: Journal, i: int) -> ! {
+	if !j.is_read {
+		let steps = _load(j)?
+		for s in steps { if !_is_before(j, s)? { fail("Project document dependency changed before publication: "+s.at) } }
+		j.steps = steps
+		j.is_read = true
+	}
+	if i<0||i>=len(j.steps) { fail("Invalid project journal publication index") }
+	let s = j.steps[i]
+	if !_is_before(j, s)? { fail("Project document changed before publication: "+s.at) }
+	if s.is_new||s.before!=s.after { _put(j, s, s.after)? }
+}
+
+// From here on the new bytes stay.
+fn commit(j: Journal) -> ! {
+	for s in _load(j)? { if !_is_after(j, s)? { fail("Project document changed before commit: "+s.at) } }
+	move(j.folder+"/"+_PLAN, j.folder+"/committed.json")?
+	_clean(j)
+}
+
+// Ends what was left half done; true when old bytes came back.
+fn recover(j: Journal) -> bool! {
+	if !files.is_taken(j.folder) { return false }
+	if !files.is_folder(j.folder) { fail("Unsafe project document journal") }
+	let done = j.folder+"/committed.json"
+	let is_pending = files.is_taken(j.folder+"/"+_PLAN)
+	if is_pending&&files.is_taken(done) { fail("Ambiguous project document journal markers") }
+	if files.is_taken(done)&&!files.is_plain(done) { fail("Unsafe committed document marker") }
+	if !is_pending {
+		_clean(j)
+		return false
+	}
+	let steps = _load(j)?
+	let is_changed: [bool] = []
+	for s in steps { // all of them before the first one comes back
+		let before = _is_before(j, s)?
+		if !before&&!_is_after(j, s)? { fail("Project recovery conflict; retained journal: "+s.at) }
+		push(is_changed, !before)
+	}
+	var i = len(steps)-1
+	while i>=0 {
+		let s = steps[i]
+		if is_changed[i] {
+			if !_is_after(j, s)? { fail("Project recovery changed during rollback") }
+			if s.is_new {
+				fs.remove(s.at)?
+				fs.sync(fs.dir(s.at))?
+			} else { _put(j, s, s.before)? }
+		}
+		i--
+	}
+	for s in steps { if !_is_before(j, s)? { fail("Project recovery baseline changed") } }
+	move(j.folder+"/"+_PLAN, j.folder+"/rolledback.json")?
+	_clean(j)
+	return true
+}
+
+// ---- what callers need
+
+// Ends what another run left half done.
+fn recover_all(project: str, disk: Disk) -> bool! {
+	let cache = fs.real(project)?+"/"+CACHE
+	if !files.is_taken(cache) { return false }
+	if !files.is_folder(cache) { fail("Unsafe project cache directory") }
+	if !files.is_taken(cache+"/"+_FOLDER) { return false }
+	let j = open(project, disk)?
+	let back = recover(j)
+	close(j)
+	return back?
+}
+
+fn _applied(j: Journal, edits: [history.FileEdit]) -> ! {
+	if !begin(j, edits)? { return }
+	if let _ = _published(j, len(edits)) { return } else reason {
+		if let back = recover(j) {
+			if !back { fail(reason+"; project document recovery incomplete: Commit outcome uncertain; reopen project before further edits") }
+		} else e { fail(reason+"; project document recovery incomplete: "+e) }
+		fail(reason)
+	}
+}
+
+fn _published(j: Journal, count: int) -> ! {
+	for i in 0..count { publish(j, i)? }
+	commit(j)?
+}
+
+// All of these changes, or none.
+fn apply(project: str, edits: [history.FileEdit], disk: Disk) -> ! {
+	if len(edits)==0 { return }
+	let j = open(project, disk)?
+	let done = _applied(j, edits)
+	close(j)
+	done?
+}
+
+fn _done() -> ! {}
+
+fn _nothing() {}
+
+fn _no_disk() -> Disk = Disk { lock: p => _done(), unlock: p => _nothing(), set_mode: (p, m) => _done() }
+
+fn _change(path, before, after: str, is_new: bool) -> history.FileEdit = history.FileEdit { path, before, after, is_new }
+
+test "all of the changes or none" {
+	let dir = fs.real(fs.temp_dir()?)?
+	fs.make_dir(dir+"/maps")?
+	fs.write(dir+"/game.json", "old")?
+	let edits = [_change("game.json", "old", "new", false), _change("maps/a.json", "", "{}", true)]
+	apply(dir, edits, _no_disk())?
+	assert files.read(dir+"/game.json")?+files.read(dir+"/maps/a.json")?=="new{}"
+	assert !fs.exists(dir+"/.aiverse-cache/project-document-journal")
+	if let _ = apply(dir, edits, _no_disk()) { assert false } else e { assert starts_with(e, "Project document changed or duplicated") }
+	// The program ends after the first of two files.
+	let j = open(dir, _no_disk())?
+	assert begin(j, [_change("game.json", "new", "newer", false), _change("maps/b.json", "", "[]", true)])?
+	publish(j, 0)?
+	assert files.read(dir+"/game.json")?=="newer"
+	assert recover_all(dir, _no_disk())?
+	assert files.read(dir+"/game.json")?=="new"
+	assert !recover_all(dir, _no_disk())?
+	fs.remove(dir)?
+}
+
+test "documents that may change" {
+	let dir = fs.real(fs.temp_dir()?)?
+	for path in ["", "/game.json", "../game.json", ".git/config", "a\\b", ".aiverse-cache/other.json"] {
+		if let _ = target(dir, path, false) { assert false } else e { assert starts_with(e, "Unsafe project document journal ") }
+	}
+	assert target(dir, "own.nemi", true)?==dir+"/own.nemi"
+	if let _ = target(dir, "own.txt", true) { assert false } else e { assert e=="Unsupported new save output" }
+	fs.remove(dir)?
+}

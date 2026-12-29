@@ -92,7 +92,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide ratio(S2_Wide a
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide op_sub(S2_Wide a, S2_Wide b) {
-    return S2_Wide{a.low - b.low, a.high - b.high - select(uint(0), uint(1), a.low < b.low)};
+    return S2_Wide{a.low - b.low, (a.high - b.high) - select(uint(0), uint(1), a.low < b.low)};
 }
 
 )"),
@@ -125,7 +125,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide wide_quotient(S
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide op_add(S2_Wide a, S2_Wide b) {
     uint low = a.low + b.low;
-    return S2_Wide{low, a.high + b.high + select(uint(0), uint(1), low < a.low)};
+    return S2_Wide{low, (a.high + b.high) + select(uint(0), uint(1), low < a.low)};
 }
 
 )"),
@@ -164,7 +164,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide product_u32(uin
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide op_mul(S2_Wide a, S2_Wide b) {
     S2_Wide p = product_u32(a.low, b.low);
-    return S2_Wide{p.low, p.high + product_u32(a.low, b.high).low + product_u32(a.high, b.low).low};
+    return S2_Wide{p.low, (p.high + product_u32(a.low, b.high).low) + product_u32(a.high, b.low).low};
 }
 
 )"),

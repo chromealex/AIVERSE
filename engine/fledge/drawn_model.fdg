@@ -19,6 +19,7 @@ const CLEAR = 16
 const STATIC = 32
 const KEEPS_SHADOW = 64
 const REVEALS = 128
+const NO_SNOW = 2048
 
 enum Light { Real, Plain, Skin, Eye, Hair, Cloth } // render::ShadingModel
 
@@ -38,7 +39,7 @@ struct Code {
 struct Graph {
 	kind: GraphKind
 	quality: int // the least one that it is used with
-	moves: bool // the vertices
+	moves: bool // the places of the vertices, not only their normals
 	pictures: int
 	linear: int // bits: the pictures that have to be linear light
 	paged: bool // reads a picture that comes in pages
@@ -93,6 +94,7 @@ struct Look {
 	graph_pictures: [int]
 	graph_made: [u64]
 	grains: Grains?
+	graphed: bool // rays can meet the graph that its heights were made from
 }
 
 // The triangles of a part in groups for mesh shaders: a table of the card, or 0.
@@ -108,6 +110,7 @@ struct Part {
 	looks: [int] // the material of each variant, or -1
 	low, high: vec3
 	shapes: int
+	first_shape: int // cell of the texture with shapes
 	has_page: bool // its vertices have a place in a page of baked light
 	in_shadow_batch: bool
 	groups: Groups
@@ -178,12 +181,14 @@ struct Model {
 	alias: bool // borrows the pictures of another one
 	vertices, indices: int // buffers, or 0
 	shapes: int // texture of the card, or 0
-	pool: bool // lies in a buffer with others
+	page: u64 // of the buffer that it lies in with others, nothing else has its number; 0: none
 	base_vertex, first_index, index_bytes: u32
 	baked_skin: int
 	baked_rate: f32
 	baked: [BakedClip]
 	has_baked: bool
+	clips: int // the texture with their joints, or 0
+	shapes_wide: int // cells of the texture of shapes
 	shape_change, look_change: u64 // counted by who changes the nodes and meshes, or the materials
 }
 
@@ -261,6 +266,7 @@ struct Draw {
 	level: int // of detail, or -1
 	level_shown: f32 // for the picture of levels, or -1
 	own_level: bool // `level` counts in every pass
+	asks_hidden: bool // the processor looks whether it is hidden, not the card
 	stream: Stream?
 	still: Still?
 	promise: Promise?
@@ -279,7 +285,7 @@ fn no_groups() -> Groups = Groups { table: 0, first: 0, count: 0 }
 fn new_draw(m: Model, world: mat4) -> Draw {
 	return Draw { model: m, traced: none, id: 0, world: world, places: [], looks: [], node_looks: [], shapes: [], baked: none, tint: vec4(1.0),
 		team: vec3(1.0), team_glow: 0.0, flash: 0.0, flash_colour: 0, burnt: 0.0, outline: vec4(0.0), flags: 0, variant: -1, only_material: -1,
-		materials: [], nodes: [], moves: false, motion: vec4(0.0), most_motion: 0.0, level: -1, level_shown: -1.0, own_level: false, stream: none,
+		materials: [], nodes: [], moves: false, motion: vec4(0.0), most_motion: 0.0, level: -1, level_shown: -1.0, own_level: false, asks_hidden: false, stream: none,
 		still: none, promise: none, sure: Sure { stream: false, moves: false, wind: false, card: false }, chosen: none, chosen_parts: [],
 		chosen_shadows: [], layers: 1, clip_id: 0, change: 0, owner: 0, owner_change: 0 }
 }
@@ -300,9 +306,9 @@ fn is_seen(m: mat4, low, high: vec3) -> bool = !screen_box.outside(m, low, high,
 
 fn same4(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
 fn same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
-fn _same2(a, b: vec2) -> bool = a.x==b.x&&a.y==b.y
+fn same2(a, b: vec2) -> bool = a.x==b.x&&a.y==b.y
 
-fn _same_block(a, b: subsurface.Block) -> bool {
+fn same_block(a, b: subsurface.Block) -> bool {
 	return a.mode==b.mode&&a.preset==b.preset&&same3(a.colour, b.colour)&&same3(a.free, b.free)&&a.strength==b.strength&&
 		a.backlight==b.backlight&&a.falloff==b.falloff&&a.wrap==b.wrap&&a.thin==b.thin&&same3(a.tint, b.tint)&&a.thickness==b.thickness&&
 		a.picture==b.picture&&a.channel==b.channel&&a.forward==b.forward&&a.bends==b.bends&&a.lamps==b.lamps&&a.ambient==b.ambient&&a.occluded==b.occluded
@@ -318,10 +324,10 @@ fn _same_make(a, b: Look) -> bool {
 		a.glow_strength==b.glow_strength&&a.both_sides==b.both_sides&&a.own_shade==b.own_shade&&a.back_shade==b.back_shade&&
 		a.vertex_colours==b.vertex_colours&&a.casts==b.casts&&a.takes_shadow==b.takes_shadow&&a.team==b.team&&a.team_strength==b.team_strength&&
 		a.picture==b.picture&&a.metal_picture==b.metal_picture&&a.normals==b.normals&&a.occlusion_picture==b.occlusion_picture&&
-		a.glow_picture==b.glow_picture&&a.team_picture==b.team_picture&&_same2(a.uv_at, b.uv_at)&&_same2(a.uv_size, b.uv_size)&&
+		a.glow_picture==b.glow_picture&&a.team_picture==b.team_picture&&same2(a.uv_at, b.uv_at)&&same2(a.uv_size, b.uv_size)&&
 		a.uv_turn==b.uv_turn&&same4(a.fixed_light, b.fixed_light)&&a.through==b.through&&a.shadow_spread==b.shadow_spread&&
-		_same2(a.fixed_shade, b.fixed_shade)&&a.scatter==b.scatter&&same3(a.scatter_colour, b.scatter_colour)&&a.scatter_wide==b.scatter_wide&&
-		a.scatter_deep==b.scatter_deep&&_same2(a.human, b.human)&&same4(a.eye, b.eye)&&_same_block(a.block, b.block)
+		same2(a.fixed_shade, b.fixed_shade)&&a.scatter==b.scatter&&same3(a.scatter_colour, b.scatter_colour)&&a.scatter_wide==b.scatter_wide&&
+		a.scatter_deep==b.scatter_deep&&same2(a.human, b.human)&&same4(a.eye, b.eye)&&same_block(a.block, b.block)
 }
 
 fn code_id(g: Graph) -> u64 {
@@ -329,7 +335,7 @@ fn code_id(g: Graph) -> u64 {
 	return 0
 }
 
-fn _same_graph(a, b: Graph?) -> bool {
+fn same_graph(a, b: Graph?) -> bool {
 	if let x = a {
 		if let y = b { return x.kind==y.kind&&x.quality==y.quality&&x.moves==y.moves&&x.pictures==y.pictures&&x.linear==y.linear&&x.paged==y.paged&&x.scatters==y.scatters&&code_id(x)==code_id(y) }
 		return false
@@ -365,8 +371,20 @@ fn _every(a, b: [int]) -> bool {
 fn same(a, b: Look) -> bool {
 	return _same_make(a, b)&&same4(a.colour, b.colour)&&a.metal==b.metal&&a.rough==b.rough&&a.alpha==b.alpha&&a.cutoff==b.cutoff&&
 		a.pinned==b.pinned&&a.clear==b.clear&&a.fringe==b.fringe&&_same_fine(a.fine, b.fine)&&a.heights==b.heights&&_all(a.made, b.made)&&_all(a.graph_made, b.graph_made)&&
-		_every(a.graph_pictures, b.graph_pictures)&&_same_graph(a.graph, b.graph)&&
-		_same_grains(a.grains, b.grains)
+		_every(a.graph_pictures, b.graph_pictures)&&same_graph(a.graph, b.graph)&&
+		_same_grains(a.grains, b.grains)&&a.graphed==b.graphed
+}
+
+// Of a thing without pictures.
+fn plain_look() -> Look {
+	return Look { light: Light.Real, graph: none, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0,
+		occlusion: 1.0, glow: vec3(0.0), glow_strength: 1.0, alpha: model_draft.Alpha.Opaque, cutoff: 0.5, both_sides: false, own_shade: false,
+		back_shade: false, vertex_colours: true, casts: true, takes_shadow: true, clear: false, fringe: false, team: model_draft.Team.None,
+		team_strength: 1.0, picture: -1, metal_picture: -1, normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1,
+		uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, fixed_light: vec4(0.0), fixed_shade: vec2(1.0, 0.0), shadow_spread: 0.0, through: 0.0,
+		scatter: 0.0, scatter_colour: vec3(1.0), scatter_wide: 0.5, scatter_deep: 0.0, block: subsurface.plain(),
+		human: vec2(0.0), eye: vec4(0.0), fine: macro_profile.plain(), heights: -1, made: [], graph_pictures: [],
+		graph_made: [], grains: none, graphed: false }
 }
 
 // The same material that a change of `l` does not reach.
@@ -387,7 +405,7 @@ fn copied(l: Look) -> Look {
 		uv_at: l.uv_at, uv_size: l.uv_size, uv_turn: l.uv_turn, fixed_light: l.fixed_light, fixed_shade: l.fixed_shade,
 		shadow_spread: l.shadow_spread, through: l.through, scatter: l.scatter, scatter_colour: l.scatter_colour, scatter_wide: l.scatter_wide,
 		scatter_deep: l.scatter_deep, block: block, human: l.human, eye: l.eye, fine: l.fine, heights: l.heights, made: copy(l.made),
-		graph_pictures: copy(l.graph_pictures), graph_made: copy(l.graph_made), grains: grains }
+		graph_pictures: copy(l.graph_pictures), graph_made: copy(l.graph_made), grains: grains, graphed: l.graphed }
 }
 
 const MOST_BATCH_LOOKS = 64

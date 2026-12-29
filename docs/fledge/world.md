@@ -285,9 +285,29 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 C++ that calls these moves soon itself, so nothing in C++ calls them yet. The old C++ goes together with its callers.
 
-- `engine/fledge/archive.fdg`: the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
-  reads or writes a save in Fledge takes this module instead of a reader of their own.
+`engine/fledge/archive.fdg` is the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
+reads or writes a save in Fledge takes this module instead of a reader of their own.
 
+- `engine/game/Script.h`: `game/rule_scripts.fdg`
+- `engine/game/ScriptEngine.cpp`: `game/rule_scripts.fdg`
+- `engine/game/ScriptInternal.h`: `game/rule_scripts.fdg`
+- `engine/game/ScriptCommands.cpp`: `game/script_commands.fdg`, `game/rule_scripts.fdg`
+- `engine/game/ScriptCommandWire.h`: `game/rule_scripts.fdg`
+- `engine/game/ScriptTerritory.cpp`: `game/rule_api.fdg`
+- `engine/game/RaidApi.cpp`: `game/rule_heroes.fdg`
+- `engine/game/ProgressionApi.cpp`: `game/rule_heroes.fdg`
+- `engine/game/EncountersApi.cpp`: `game/rule_heroes.fdg`
+- `engine/game/CareerApi.cpp`: `game/rule_town.fdg`
+- `engine/game/PromptApi.cpp`: `game/prompts.fdg`
+- `engine/game/CommerceApi.cpp`: `game/rule_town.fdg`
+- `engine/game/ServicesApi.cpp`: `game/rule_town.fdg`
+- `engine/game/DrivingApi.cpp`: `game/driving.fdg`
+- `engine/game/GridFieldsApi.cpp`: `game/rule_fields.fdg`
+- `engine/game/ScriptGrid.cpp`: `game/rule_grid.fdg`
+- `engine/game/ScriptRoutes.cpp`: `game/routes.fdg`
+- `engine/game/ScriptApi.cpp`: `game/rule_api.fdg`
+- `engine/game/Campaign.h`: `game/carrying_over.fdg`
+- `engine/game/Campaign.cpp`: `game/carrying_over.fdg`
 - `engine/core/Archive.h`: `archive.fdg`, `game/archive.fdg`
 - `engine/game/Save.cpp`: `game/save.fdg`
 - `engine/game/Save.h`: `game/save.fdg`
@@ -313,6 +333,119 @@ C++ that calls these moves soon itself, so nothing in C++ calls them yet. The ol
 - `engine/sim/SharedStaticPersistence.h`: `game/shared_values.fdg`
 - `engine/sim/RecurringWork.h`: `game/recurring_work.fdg`
 - `engine/game/ColliderShape.h`: `game/collider_shape.fdg`
+- `engine/game/GameCore.cpp`: `game/game_core.fdg`
+- `engine/game/GameData.h`: `game/game_data.fdg`
+- `engine/game/Encounters.cpp`: `game/encounters.fdg`
+- `engine/game/Components.h`: `game/components.fdg`
+- `engine/game/Traffic.h`: `game/traffic.fdg`
+- `engine/game/Planets.cpp`: `game/planets.fdg`
+- `engine/game/DirectControl.cpp`: `game/direct_control.fdg`
+- `engine/game/Raid.cpp`: `game/raid.fdg`
+- `engine/game/Modes.cpp`: `game/modes.fdg`
+- `engine/game/Routes.cpp`: `game/routes.fdg`
+- `engine/game/Progression.cpp`: `game/progression.fdg`
+- `engine/game/AbilityData.h`: `game/ability_data.fdg`
+- `engine/game/lua/triggers.lua`: `game/triggers.fdg`
+- `engine/game/FlowField.cpp`: `game/flow_field.fdg`
+- `engine/game/Surface.cpp`: `game/surface.fdg`
+- `engine/game/Environment.cpp`: `game/environment.fdg`
+- `engine/game/Arsenal.cpp`: `game/arsenal.fdg`
+- `engine/game/FieldOps.cpp`: `game/field_ops.fdg`
+- `engine/game/Originals.cpp`: `game/originals.fdg`
+- `engine/game/Dungeon.cpp`: `game/dungeon.fdg`
+- `engine/game/Fidelity.cpp`: `game/fidelity.fdg`
+- `engine/game/MechData.h`: `game/mech_data.fdg`
+- `engine/game/Effects.cpp`: `game/effects.fdg`
+- `engine/game/DirectControl.h`: `game/direct_control.fdg`
+- `engine/game/Encounters.h`: `game/encounters.fdg`
+- `engine/game/Commerce.h`: `game/commerce.fdg`
+- `engine/sim/ProjectileProgram.h`: `game/projectile_program.fdg`
+- `engine/game/Triggers.h`: `game/triggers.fdg`
+- `engine/game/Settlers.cpp`: `game/settlers.fdg`
+- `engine/game/ServiceState.h`: `game/service_state.fdg`
+- `engine/game/MapGridSphere.cpp`: `game/map_grid_sphere.fdg`
+- `engine/game/ComputerPlayerHost.cpp`: `game/computer_player_host.fdg`
+- `engine/game/MapHpa.cpp`: `game/map_hpa.fdg`
+- `engine/game/Avoidance.cpp`: `game/avoidance.fdg`
+- `engine/game/ModesData.h`: `game/modes_data.fdg`
+- `engine/game/Mech.cpp`: `game/mech.fdg`
+- `engine/game/RaidData.h`: `game/raid_data.fdg`
+- `engine/game/Stats.h`: `game/stats.fdg`
+- `engine/game/Arsenal.h`: `game/arsenal.fdg`
+- `engine/game/GridFields.h`: `game/grid_fields.fdg`
+- `engine/game/StdRules.cpp`: `game/std_rules.fdg`
+- `engine/game/Raid.h`: `game/raid.fdg`
+- `engine/game/Progression.h`: `game/progression.fdg`
+- `engine/game/ProgressionData.cpp`: `game/progression_data.fdg`
+- `engine/game/Driving.h`: `game/driving.fdg`
+- `engine/game/ProgressionData.h`: `game/progression_data.fdg`
+- `engine/game/FieldOps.h`: `game/field_ops.fdg`
+- `engine/game/Mech.h`: `game/mech.fdg`
+- `engine/game/Combat.cpp`: `game/combat.fdg`
+- `engine/game/Tiles.h`: `game/tiles.fdg`
+- `engine/game/GameplayActions.cpp`: `game/gameplay_actions.fdg`
+- `engine/game/Damage.h`: `game/damage.fdg`
+- `engine/game/RoutesData.h`: `game/routes_data.fdg`
+- `engine/sim/ProjectileData.cpp`: `game/projectile_data.fdg`
+- `engine/game/Colliders.h`: `game/colliders.fdg`
+- `engine/game/HeatMap.cpp`: `game/heat_map.fdg`
+- `engine/game/Career.h`: `game/career.fdg`
+- `engine/game/Routes.h`: `game/routes.fdg`
+- `engine/game/Prompts.h`: `game/prompts.fdg`
+- `engine/game/TransmuteMap.cpp`: `game/transmute_map.fdg`
+- `engine/game/MechUnits.cpp`: `game/mech_units.fdg`
+- `engine/game/ServiceCustody.h`: `game/service_custody.fdg`
+- `engine/game/SkillObjects.cpp`: `game/skill_objects.fdg`
+- `engine/game/PlanetSeaGrid.h`: `game/planet_sea_grid.fdg`
+- `engine/sim/CommonComponents.h`: `game/common_components.fdg`
+- `engine/game/Sensors.h`: `game/sensors.fdg`
+- `engine/game/MechLogistics.cpp`: `game/mech_logistics.fdg`
+- `engine/game/RaidQueries.cpp`: `game/raid_queries.fdg`
+- `engine/game/PlanetSurfaceState.h`: `game/planet_surface_state.fdg`
+- `engine/game/FogMemory.cpp`: `game/fog_memory.fdg`
+- `engine/game/MapZone.h`: `game/map_zone.fdg`
+- `engine/game/MechSociety.cpp`: `game/mech_society.fdg`
+- `engine/game/ComputerPlayerTerrain.h`: `game/computer_player_terrain.fdg`
+- `engine/game/GateLock.h`: `game/gate_lock.fdg`
+- `engine/game/ProjectilePrograms.cpp`: `game/projectile_programs.fdg`
+- `engine/game/SharedMatch.h`: `game/shared_match.fdg`
+- `engine/gameplay/ConstructionGrid.h`: `game/construction_grid.fdg`
+- `engine/game/Units.cpp`: `game/units.fdg`
+- `engine/game/MechWorld.cpp`: `game/mech_world.fdg`
+- `engine/game/MechBattle.cpp`: `game/mech_battle.fdg`
+- `engine/game/MechSpace.cpp`: `game/mech_space.fdg`
+- `engine/sim/ProjectileData.h`: `game/projectile_data.fdg`
+- `engine/game/ProjectileWalls.h`: `game/projectile_walls.fdg`
+- `engine/game/StdRules.h`: `game/std_rules.fdg`
+- `engine/game/AIControllers.cpp`: `game/ai_controllers.fdg`
+- `engine/game/MechTurns.cpp`: `game/mech_turns.fdg`
+- `engine/game/Localize.h`: `game/localize.fdg`
+- `engine/game/DirectControlInput.cpp`: `game/direct_control_input.fdg`
+- `engine/game/ComputerPlayer.cpp`: `game/computer_player.fdg`
+- `engine/game/CampaignFight.h`: `game/campaign_fight.fdg`
+- `engine/game/TrafficRoads.h`: `game/traffic_roads.fdg`
+- `engine/game/ComputerPlayerSystem.h`: `game/computer_player_system.fdg`
+- `engine/game/ProjectileEvents.h`: `game/projectile_events.fdg`
+- `engine/game/MapRules.h`: `game/map_rules.fdg`
+- `engine/game/PlaytestHost.h`: `game/playtest.fdg`
+- `engine/game/PlaytestHost.cpp`: `game/playtest.fdg`
+- `engine/game/PlaytestIntent.cpp`: `game/playtest.fdg`
+- `engine/playtest/Playtest.h`: `game/playtest.fdg`
+- `engine/playtest/Playtest.cpp`: `game/playtest.fdg`
+- `engine/game/MechanicTrial.h`: `game/mechanic_trial.fdg`
+- `engine/game/MechanicTrial.cpp`: `game/mechanic_trial.fdg`
+- `engine/bots/voxelnav/VoxelNav.h`: `block_walks.fdg`
+- `engine/game/DeformationMotion.h`: `game/deformation_motion.fdg`
+- `engine/game/InitialVars.h`: `game/match_host.fdg`
+- `engine/game/UserScriptEvidence.h`: `game/match_host.fdg`
+- `engine/game/LocalComputerAdmission.h`: `game/match_host.fdg`
+- `engine/core/Staged.h`: `ecs_world.fdg`
+- `engine/core/Columns.h`: `ecs_world.fdg`
+
+The setup and the reading of rules of these files are in `match_setup.fdg` and in the readers beside it. `change_journal.fdg` is the change journal of
+World (`engine/core/ECS.h`): whoever writes a component says so by `note`. A host with physics calls `saved_parts.carried_dents` in its `begin`.
+
+Rules of a game are Fledge files now, see [rule-scripts.md](rule-scripts.md). `Script.cpp` (Lua itself) goes away with the last Lua file.
 
 `match_run.fdg` is the match itself. Whoever sets one up makes it by `match_run.new_run`, adds its systems by `add_core` and `add`, and ends by
 `finish_setup`. What it does not do yet:
@@ -322,4 +455,4 @@ C++ that calls these moves soon itself, so nothing in C++ calls them yet. The ol
 - the parts of a game that a save keeps by name are in `saved_parts.fdg`: services of the traffic, dents, poses, fights of a campaign, rests of
   waves, the sea of a planet. The setup calls those that the game uses. Still without one: the motion of dents (it lives with Box3D),
   the rest of NEREID, bodies of the grid, video, splats;
-- `ScenarioTimeline::writeAsync`: the host writes the bytes of `timeline.encode`.
+- The function `ScenarioTimeline::writeAsync`: the host writes the bytes of `timeline.encode`.
