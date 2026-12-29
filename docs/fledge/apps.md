@@ -583,3 +583,9 @@ process for each case to bound the lifetime of the match. The regular check.sh g
 Stage shared transport sources and the standard build identifier for
 the dedicated server and client bot. Check the two programs without
 starting a listener. Keep native targets until live loopback verification.
+
+### Headless movement memory
+
+Compare overlapping units against the generic separation path and repeat
+from a moment before reusing movement buffers. Measure Lua Lab seed 2
+through tick 5000 against the same fixed checksums after each change.

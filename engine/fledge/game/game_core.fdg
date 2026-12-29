@@ -5,6 +5,7 @@ use game/ai_controllers
 use game/arsenal
 use game/attack_timing
 use game/avoidance
+use game/mech_crowd
 use game/career
 use game/clones
 use game/combat
@@ -83,6 +84,7 @@ struct VisionScratch {
 }
 
 struct CoreScratch {
+	separation: mech_crowd.Workspace
 	avoidance_work: avoidance.Workspace
 	avoidance_cells: dense_cell_lists.DenseCellLists
 	avoidance_owners: [u8]
@@ -148,6 +150,7 @@ fn new_vision_scratch() -> VisionScratch {
 
 fn new_core_scratch() -> CoreScratch {
 	return CoreScratch {
+		separation: mech_crowd.workspace(),
 		avoidance_work: avoidance.workspace(),
 		avoidance_cells: dense_cell_lists.new_dense_cell_lists(),
 		avoidance_owners: [],

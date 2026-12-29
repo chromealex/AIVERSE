@@ -49,7 +49,7 @@ struct Wait {
 	e: pools.Entity
 }
 
-struct Push {
+value struct Push {
 	e: pools.Entity
 	d: vec.V3
 }
@@ -1426,8 +1426,11 @@ fn sys_movement(g: game.Game) {
 		// depends on mass and activity: fighting / holding / working units are anchored (barely pushed),
 		// moving units push idle ones aside. A small dead zone and a per-tick cap prevent jitter.
 		let pushes: [Push] = []
-		let weight: [num.Num] = []
-		let anchored: [u8] = []
+		let work = game_core.core_scratch(g).separation
+		let weight = work.weight
+		let anchored = work.anchored
+		pairs.clear(weight)
+		pairs.clear(anchored)
 		for i in 0..len(g.mobile.owner) {
 			if i>=len(g.mobile.owner) { break }
 			let e = g.mobile.owner[i]
