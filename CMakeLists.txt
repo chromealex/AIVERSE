@@ -1679,6 +1679,7 @@ add_library(nemi_models STATIC
     engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
+    engine/render/GpuMaterialState.cpp   # which materials may go in one call of the card
     engine/render/GlobalGeometryPool.cpp
     engine/render/GrassPatch.cpp engine/render/RockModel.cpp engine/render/TerrainLod.cpp engine/render/TreeModel.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
@@ -3471,7 +3472,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and nemimcp.
     add_library(nemi_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
     apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
-    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/StrategicOps.cpp
+    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(nemi_editor_core PUBLIC nemi_game nemi_pack) # Studio history uses shared SHA-256
     target_link_libraries(nemi_editor_core PUBLIC nemi_editor_fledge)
@@ -3500,8 +3501,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     target_link_libraries(nemi_editor_core PUBLIC nemi_audio)
     target_link_libraries(nemi_editor_core PRIVATE nemi_game_audio)            # audio_sound_paths
     target_link_libraries(nemi_editor_core PRIVATE nemi_neural)   # neural_* ops (SYNAPSE)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/SoftlockOps.cpp)       # map_softlock_check (docs/softlock-check.md)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/CheckOps.cpp)          # playtest_*, map_softlock_check, rules_prune
     target_link_libraries(nemi_editor_core PRIVATE NEMI::lib_puzzle_solvers)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/MapCollab.cpp apps/editor/core/MapCollabSession.cpp apps/editor/core/MapCollabPresence.cpp apps/editor/core/MapCollabFiles.cpp apps/editor/core/MapCollabJournal.cpp)   # map as a COLLAB document (docs/collab.md)
     target_link_libraries(nemi_editor_core PUBLIC nemi_collab)
@@ -5979,12 +5979,10 @@ if(NEMI_BUILD_HDR_TESTS AND NEMI_VULKAN AND NEMI_PLATFORM MATCHES "^(linux|andro
 endif()
 
 # Independently selectable CPU cable geometry; no renderer, physics or GPU link.
-add_library(nemi_cables STATIC EXCLUDE_FROM_ALL engine/cables/Cables.cpp)
+add_library(nemi_cables INTERFACE)   # engine/cables/fledge/Cables.cpp is in nemi_fledge
 add_library(NEMI::cables ALIAS nemi_cables)
-target_include_directories(nemi_cables PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-if(NOT MSVC)
-    target_compile_options(nemi_cables PRIVATE -Wall -Wextra)
-endif()
+target_include_directories(nemi_cables INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nemi_cables INTERFACE nemi_fledge)
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_cables_tests tests/cables/cables.cpp)
     target_link_libraries(nemi_cables_tests PRIVATE NEMI::cables)
@@ -5994,8 +5992,7 @@ endif()
 # Modeling library (docs/modeling.md): libraries layer above the engine, shared by the editor, MCP, the CLI and
 # CPU tests. Link it as NEMI::lib_modeling. Header: <nemilib/modeling/Modeling.h>.
 if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
-    add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/VolumeCsg.cpp
-        libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp
+    add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/Geometry.cpp
         libraries/modeling/Document.cpp libraries/modeling/Export.cpp
         libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp
         libraries/modeling/Parts.cpp libraries/modeling/Script.cpp
@@ -6012,7 +6009,7 @@ if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     target_sources(nemi_modeling PRIVATE libraries/modeling/Outline.cpp libraries/modeling/ImageMatch.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
     add_library(NEMI::lib_modeling ALIAS nemi_modeling)
-    target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack NEMI::cables PRIVATE NEMI::lib_noise nemi_lua nemi_fledge)
+    target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack PRIVATE nemi_lua nemi_fledge)
     target_include_directories(nemi_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include
         PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb_image_write)
 endif()
@@ -10315,7 +10312,7 @@ endif()
 # S4: paused runtime vital adapter, independent native fixture.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET nemi_game)
     add_executable(nemi_runtime_vitals_test tests/runtime_vitals_test.cpp)
-    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game)
+    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game nemi_editor_fledge)
     add_test(NAME runtime_vitals_test COMMAND nemi_runtime_vitals_test)
     set_tests_properties(runtime_vitals_test PROPERTIES LABELS "ECS;EDITOR")
 endif()

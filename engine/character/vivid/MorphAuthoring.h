@@ -1,5 +1,6 @@
 // VIVID editor-side sparse facial sculpt data. Never mutates the source mesh.
 #pragma once
+#include "EditHistory.h"
 #include "SparseMorph.h"
 #include "engine/data/Json.h"
 #include <algorithm>
@@ -40,8 +41,8 @@ public:
     std::size_t vertices() const noexcept {return vertices_;}
     std::size_t targets() const noexcept {return targets_.size();}
     const std::vector<MorphTargetInput>& shapes() const noexcept {return targets_;}
-    bool canUndo() const noexcept {return !undo_.empty();}
-    bool canRedo() const noexcept {return !redo_.empty();}
+    bool canUndo() const noexcept {return history_.canUndo();}
+    bool canRedo() const noexcept {return history_.canRedo();}
     // Edits sparse offsets by source model vertex ID. A zero triplet removes
     // an existing sparse entry. Failed edits are fully transactional.
     bool addTarget(const std::string& name) {
@@ -105,59 +106,12 @@ public:
         commit(std::move(next));
         return true;
     }
-    bool undo() {
-        if(undo_.empty())return false;
-        if(redo_.size()==kMaxHistory)redo_.erase(redo_.begin());
-        redo_.push_back(std::move(targets_));
-        targets_=std::move(undo_.back());
-        undo_.pop_back();
-        return true;
-    }
-    bool redo() {
-        if(redo_.empty())return false;
-        if(undo_.size()==kMaxHistory)undo_.erase(undo_.begin());
-        undo_.push_back(std::move(targets_));
-        targets_=std::move(redo_.back());
-        redo_.pop_back();
-        return true;
-    }
+    bool undo() {return history_.undo(targets_);}
+    bool redo() {return history_.redo(targets_);}
     SparseMorphLibrary compile() const {
         return SparseMorphLibrary::compile(vertices_,targets_);
     }
-    Json toJson(std::size_t originalVertexCount) const {
-        (void)compile();
-        if(originalVertexCount==0 || originalVertexCount>vertices_)
-            throw std::invalid_argument("VIVID morph export: invalid source vertex count");
-        for(const auto& t:targets_)for(const auto& delta:t.deltas)
-            if(delta.vertex>=originalVertexCount)
-                throw std::invalid_argument("VIVID morph export: generated LOD vertex cannot be authored");
-        Json root=Json::object();
-        root.set("version",Json::number(std::int64_t(1)));
-        root.set("vertices",Json::number(std::int64_t(originalVertexCount)));
-        Json targets=Json::array();
-        for(const auto& t:targets_) {
-            Json target=Json::object();
-            target.set("name",Json::string(t.name));
-            Json deltas=Json::array();
-            for(const auto& d:t.deltas) {
-                Json delta=Json::object();
-                delta.set("vertex",Json::number(std::int64_t(d.vertex)));
-                const auto write=[](const MorphVec3& value) {
-                    Json array=Json::array();
-                    for(float x:value)array.push(Json::number(double(x),7));
-                    return array;
-                };
-                delta.set("position",write(d.position));
-                delta.set("normal",write(d.normal));
-                delta.set("tangent",write(d.tangent));
-                deltas.push(std::move(delta));
-            }
-            target.set("deltas",std::move(deltas));
-            targets.push(std::move(target));
-        }
-        root.set("targets",std::move(targets));
-        return root;
-    }
+    Json toJson(std::size_t originalVertexCount) const; // in HumanEdits.cpp
 private:
     // The other shapes were checked when they were changed.
     bool fits(const std::vector<MorphTargetInput>& next,std::size_t changed) const {
@@ -169,14 +123,11 @@ private:
         return true;
     }
     void commit(std::vector<MorphTargetInput> next) {
-        if(undo_.size()==kMaxHistory)undo_.erase(undo_.begin());
-        undo_.push_back(std::move(targets_));
+        history_.push(std::move(targets_));
         targets_=std::move(next);
-        redo_.clear();
     }
-    static constexpr std::size_t kMaxHistory=32;
     std::size_t vertices_=0;
     std::vector<MorphTargetInput> targets_;
-    std::vector<std::vector<MorphTargetInput>> undo_,redo_;
+    EditHistory<std::vector<MorphTargetInput>> history_;
 };
 } // namespace nemi::vivid

@@ -10,10 +10,8 @@ HumanCreatorSession::HumanCreatorSession(HumanDNA dna):dna_(std::move(dna)) {
     dna_.validate();
 }
 void HumanCreatorSession::commit(HumanDNA next) {
-    if(undo_.size()>=kHistoryLimit)undo_.erase(undo_.begin());
-    undo_.push_back(std::move(dna_));
+    history_.push(std::move(dna_));
     dna_=std::move(next);
-    redo_.clear();
     ++revision_;dirty_=true;
 }
 bool HumanCreatorSession::edit(const std::function<void(HumanDNA&)>& operation,
@@ -38,20 +36,12 @@ bool HumanCreatorSession::preset(const std::string& id,std::string* error) {
     return edit([&](HumanDNA& dna){dna=HumanDNA::preset(id);},error);
 }
 bool HumanCreatorSession::undo() {
-    if(undo_.empty())return false;
-    if(redo_.size()>=kHistoryLimit)redo_.erase(redo_.begin());
-    redo_.push_back(std::move(dna_));
-    dna_=std::move(undo_.back());
-    undo_.pop_back();
+    if(!history_.undo(dna_))return false;
     ++revision_;dirty_=true;
     return true;
 }
 bool HumanCreatorSession::redo() {
-    if(redo_.empty())return false;
-    if(undo_.size()>=kHistoryLimit)undo_.erase(undo_.begin());
-    undo_.push_back(std::move(dna_));
-    dna_=std::move(redo_.back());
-    redo_.pop_back();
+    if(!history_.redo(dna_))return false;
     ++revision_;dirty_=true;
     return true;
 }

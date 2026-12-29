@@ -258,7 +258,8 @@ def make(name, compiler, folder, made_by=""):
             return in_units(name, source, wide, narrow, made_by, version, (folder / f"{name}.h").read_text(encoding="utf-8"))
         code = portable(wide, narrow, made_by)
     if name != "nemi_fdg":
-        code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
+        code = code.replace("tn_prog_files", f"{name}_files")  # a global name that all libraries would have
+        code = re.sub(r"\b(_?)fledge_(cb|objc)_", rf"\1{name}_\2_", code)  # and those of Objective-C, which stand in assembly too
     if name in WITH_C:
         code = with_c(code, *WITH_C[name], source)
     return {

@@ -1,110 +1,69 @@
-// Read-only authoring light projection into Nemi's generic Renderer3D LightSystem.
+// The lamps and the sun of a map for Renderer3D. What the words of the map mean is in studio_lamps.fdg.
 // The same adapter can be reused by Metal/Vulkan/GLES hosts; no ImGui or genre UI.
 #pragma once
 #include "apps/editor/core/MapDoc.h"
-#include "apps/studio-native/StudioLightPreviewMath.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "apps/studio-native/StudioTerrainGeometry.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/view/game/GameLights.h"
 #include "engine/render/VirtualShadowHostSettings.h"
 #include <algorithm>
-#include <cmath>
 #include <vector>
 
 namespace nemi::studio {
-inline float lightScalar(const Json& object, const char* key, float fallback) {
-    const Json& field=object[key];
-    if (!field.isNumber()) return fallback;
-    const double v=field.toDouble();
-    return std::isfinite(v) && v>=-1000000 && v<=1000000 ? float(v) : fallback;
+struct PreviewDayLighting { float sun=1,ambient=1,clouds=0,night=0; };
+inline float lampNumber(const Json& at) { return float(at.toDouble()); }
+inline render::float3 lampTriple(const Json& at) { return {lampNumber(at[0]),lampNumber(at[1]),lampNumber(at[2])}; }
+inline Json lampStep(const char* name,const char* block,const Json& value) {
+    Json asked=Json::object();
+    asked.set(block,value);
+    return fledge::editorStep("studio_lamps",name,asked)["result"];
 }
 inline PreviewDayLighting previewDocumentDay(const editor::MapDoc& doc) {
-    const Json& source=doc.data.extra;
-    const Json& block=source["lighting"];
-    return studioPreviewDayLighting(lightScalar(block,"time",.5f),
-        lightScalar(block,"nightLevel",.18f),lightScalar(block,"clouds",0),lightScalar(block,"storm",0));
+    const Json day=lampStep("day","lighting",doc.data.extra["lighting"]);
+    return {lampNumber(day["sun"]),lampNumber(day["ambient"]),lampNumber(day["clouds"]),lampNumber(day["night"])};
 }
 inline render::Lighting studioMapEnvironment(const editor::MapDoc& doc,const PreviewDayLighting& day) {
     render::Lighting environment;
-    if(doc.data.extra["lighting"].isObject()){
-        const auto& block = doc.data.extra["lighting"];
-        const auto& dir = block["sunDir"];
-        if (dir.isArray() && dir.size() >= 3 && dir[0].isNumber() && dir[1].isNumber() && dir[2].isNumber()) {
-            const auto base = render::normalize(render::float3{float(dir[0].fx().toDouble()),
-                std::max(.2f, float(dir[1].fx().toDouble())), float(dir[2].fx().toDouble())});
-            const float time = lightScalar(block, "time", .5f);
-            const float t = time - std::floor(time);
-            environment.sunDir = game::GameLights::sunDirection(base, t);
-        }
-        environment.sunIntensity=day.sun;
-        environment.skyColor={.5f*day.ambient,.58f*day.ambient,.7f*day.ambient};
-    }
+    const Json& block=doc.data.extra["lighting"];
+    if(!block.isObject())return environment;
+    if(block.has("sunDir"))
+        if(const Json sun=lampStep("sun","lighting",block);sun.has("noon"))
+            environment.sunDir=game::GameLights::sunDirection(lampTriple(sun["noon"]),lampNumber(sun["time"]));
+    environment.sunIntensity=day.sun;
+    environment.skyColor={.5f*day.ambient,.58f*day.ambient,.7f*day.ambient};
     return environment;
 }
 inline std::vector<render::PointLight> studioAuthoredLights(
     const editor::MapDoc& doc,float levelHeight=1.5f,size_t limit=render::LightSystem::kMaxLights,bool bakedActive=false) {
-    const Json& source=doc.data.extra;
-    const Json& list=source["lights"];
-    const auto day=previewDocumentDay(doc);
+    const Json& list=doc.data.extra["lights"];
     std::vector<render::PointLight> lights;
-    if (!list.isArray()) return lights;
-    const size_t count=std::min(list.size(),limit);
-    lights.reserve(count);
-    const auto world=game::GameLights::parseLightWorld(list,count);
-    world.eachExistingConst<game::GameLights::Light>([&](Entity, const auto& component) {
-        if((bakedActive && component.bake==2) || (component.nightOnly && day.night<=.5f))return;
-        const auto i=size_t(component.sourceIndex);
-        const Json& item=list[i];
-        // Keep full-precision authoring coordinates for large world-space maps.
-        const bool pair=item["pos"].size()>=2;
-        const float x=pair ? component.x : lightScalar(item,"x",0);
-        const float z=pair ? component.z : lightScalar(item,"z",0);
-        const float height=lightScalar(item,"height",1);
-        const float radius=lightScalar(item,"radius",4);
-        const float intensity=lightScalar(item,"intensity",1.5f);
-        if(radius<=0 || radius>100000 || intensity<0 || intensity>10000)return;
+    if(!list.isArray())return lights;
+    Json asked=Json::object();
+    asked.set("lights",list);
+    asked.set("most",Json::number(int64_t(std::min(list.size(),limit))));
+    asked.set("night",lampStep("day","lighting",doc.data.extra["lighting"])["night"]);
+    asked.set("baked",Json::fromBool(bakedActive));
+    const Json lamps=fledge::editorStep("studio_lamps","lamps",asked)["result"];
+    lights.reserve(lamps.size());
+    for(const Json& lamp:lamps.items()) {
+        const float x=lampNumber(lamp["x"]),z=lampNumber(lamp["z"]);
         render::PointLight light;
-        light.pos={x,height+(doc.data.worldSpace ? 0.f : terrainPreviewHeight(doc.data,x,z,levelHeight)),z};
-        light.radius=radius;
-        light.intensity=intensity;
-        light.color={1.f,.8f,.6f};
-        const Json& rgb=item["color"];
-        if(rgb.isArray() && rgb.size()>=3) {
-            const auto rgbComponent=[&](size_t component,float fallback) {
-                if(!rgb[component].isNumber())return fallback;
-                const double value=rgb[component].toDouble();
-                return std::isfinite(value) ? float(std::clamp(value,0.0,1.0)) : fallback;
-            };
-            light.color={rgbComponent(0,1),rgbComponent(1,.8f),rgbComponent(2,.6f)};
+        light.pos={x,lampNumber(lamp["height"])+(doc.data.worldSpace ? 0.f : terrainPreviewHeight(doc.data,x,z,levelHeight)),z};
+        light.radius=lampNumber(lamp["radius"]);
+        light.intensity=lampNumber(lamp["intensity"]);
+        light.color=lampTriple(lamp["color"]);
+        light.halo=lampNumber(lamp["halo"]);
+        light.key=uint32_t(lamp.getInt("key")); // stable until authoring order changes
+        light.shadowMode=render::parseShadowVisibilityMode(lamp.getStr("shadow"));
+        if(lamp.has("sourceRadius"))light.sourceRadius=lampNumber(lamp["sourceRadius"]); // LumaWeave area sources
+        if(lamp.has("halfLength")) {
+            light.dir=lampTriple(lamp["dir"]);
+            light.halfLength=lampNumber(lamp["halfLength"]);
         }
-        light.halo=std::clamp(lightScalar(item,"halo",0),0.f,10000.f);
-        light.key=uint32_t(i+1); // stable until authoring order changes
-        try{light.shadowMode=render::parseShadowVisibilityMode(item.getStr("shadowMode","auto"));}
-        catch(const std::invalid_argument&){light.shadowMode=render::ShadowVisibilityMode::RayTraced;}
-        const std::string type=item.getStr("type");
-        if(type=="sphere" || type=="tube") {   // LumaWeave area sources
-            light.sourceRadius=std::clamp(lightScalar(item,"sourceRadius",.25f),0.f,radius*.5f);
-            if(type=="tube") {
-                constexpr float rad=0.0174532925199432957f;
-                const float yaw=lightScalar(item,"yaw",0)*rad;
-                light.dir={std::cos(yaw),0,std::sin(yaw)};
-                light.halfLength=std::clamp(lightScalar(item,"length",2),.05f,2000.f)*.5f;
-            }
-        }
-        if(type=="spot") {
-            constexpr float rad=0.0174532925199432957f;
-            const float yaw=lightScalar(item,"yaw",0)*rad;
-            const float pitch=std::clamp(lightScalar(item,"pitch",35),0.f,89.f)*rad;
-            const render::float3 direction{
-                std::cos(yaw)*std::cos(pitch),
-                -std::sin(pitch),
-                std::sin(yaw)*std::cos(pitch)
-            };
-            light.makeSpot(direction,std::clamp(lightScalar(item,"angle",40),1.f,179.f),
-                           std::clamp(lightScalar(item,"softness",.6f),.02f,1.f));
-        }
+        if(lamp.has("angle"))light.makeSpot(lampTriple(lamp["dir"]),lampNumber(lamp["angle"]),lampNumber(lamp["softness"]));
         lights.push_back(light);
-    });
+    }
     return lights;
 }
 } // namespace nemi::studio

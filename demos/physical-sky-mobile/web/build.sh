@@ -15,7 +15,7 @@ sdk=$(dirname "$compiler")
 CC="$sdk/emcc" NEMI_FLEDGE_OPT=-Oz bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
 CC="$sdk/emcc" NEMI_FLEDGE_OPT=-Oz bash "$root/tools/fledge/object.sh" "$out/nemi_gl_fdg.o" gl
 "$compiler" "$@" "$src/sky.cpp" "$root/engine/render/PhysicalSky.cpp" "$root/engine/gfx/gl/fledge/OpenGLDevice.cpp" \
-  "$root/engine/gfx/fledge/GpuShares.cpp" "$out/nemi_fdg.o" "$out/nemi_gl_fdg.o" \
+  "$root/engine/gfx/fledge/GpuChoice.cpp" "$root/engine/gfx/fledge/GpuShares.cpp" "$out/nemi_fdg.o" "$out/nemi_gl_fdg.o" \
   -I"$root" -std=c++20 -Oz -DNDEBUG -ffile-prefix-map="$root"=. --no-entry \
   -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sMODULARIZE=1 -sEXPORT_ES6=1 \
   -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 -o "$out/engine.js"
