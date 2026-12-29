@@ -571,6 +571,8 @@
     "apps/editor/fledge/studio_tools.fdg",
     "apps/editor/fledge/studio_viewport.fdg",
     "apps/editor/fledge/agent_session.fdg",
+    "apps/editor/fledge/studio_lamps.fdg",
+    "apps/editor/fledge/studio_runtime.fdg",
     "apps/studio-native/StudioAssetUsage.h",
     "apps/studio-native/StudioBuildingTopology.h",
     "apps/studio-native/StudioMapBlocks.h",
