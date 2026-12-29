@@ -1,5 +1,6 @@
 // Textures in blocks of 4 x 4 pixels as graphics cards read them, unpacked to RGBA of 8 bits: ETC2 and EAC (Khronos Data
 // Format Specification), BC1 to BC5 and BC7 (D3D, BPTC). BC2 is only found in DDS and BLP files.
+use encoding
 
 enum Format { Plain, Etc2Rgb, Etc2Rgba, EacR11, Bc1, Bc3, Bc4, Bc7, Astc4, Astc6, Bc5, Bc6Unsigned, Bc6Signed, Bc2 } // render::BlockFormat, and BC2
 
@@ -40,16 +41,19 @@ let EAC_STEPS: [int] = [-3, -6, -9, -15, 2, 5, 8, 14, -3, -7, -10, -13, 2, 6, 9,
 	2, 4, 7, 10, -2, -6, -8, -10, 1, 5, 7, 9, -2, -5, -8, -10, 1, 4, 7, 9, -2, -4, -8, -10, 1, 3, 7, 9, -2, -5, -7, -10, 1, 4, 6,
 	9, -3, -4, -7, -10, 2, 3, 6, 9, -1, -2, -3, -10, 0, 1, 2, 9, -4, -6, -8, -9, 3, 5, 7, 8, -3, -5, -7, -9, 2, 4, 6, 8]
 
+let BLACK = 0xff000000
+
 // Memory that the blocks of a picture share.
 struct Work {
 	edge: [u8] // a block that is only in part in the picture
+	paint: [u32] // the colours of a block, red lowest: four, or four for each half
 	ends: [int] // BC7: [subset][end][rgba]
 	first: [int]
 	second: [int]
 }
 
 fn work() -> Work {
-	return Work { edge: array(64, 0), ends: array(24, 0), first: array(16, 0), second: array(16, 0) }
+	return Work { edge: array(64, 0), paint: array(8, 0), ends: array(24, 0), first: array(16, 0), second: array(16, 0) }
 }
 
 fn byte(v: int) -> int {
@@ -73,16 +77,12 @@ fn _signed3(v: int) -> int {
 }
 
 // 32 bits from byte `at` on, the first byte highest.
-fn _high_first(b: [u8], at: int) -> long {
-	return long(b[at])<<24|long(b[at+1]<<16|b[at+2]<<8|b[at+3])
+fn _high_first(b: [u8], at: int) -> int {
+	return int(long(encoding.get_be(b, at, 4)<<32)>>32)
 }
 
 fn low_first(b: [u8], at: int) -> long {
-	return long(b[at]|b[at+1]<<8|b[at+2]<<16)|long(b[at+3])<<24
-}
-
-fn _bits(v: long, from, mask: int) -> int {
-	return int(v>>from&long(mask))
+	return long(encoding.get_le(b, at, 4))
 }
 
 // Where the pixels of a block go: the first byte, and the bytes from one row to the next.
@@ -91,158 +91,137 @@ value struct Place {
 	row: int
 }
 
-// Four colours in 8 bits a channel: each number has one channel of all four, the first colour lowest.
-value struct Paint {
-	red: int
-	green: int
-	blue: int
-	alpha: int
+fn _rgba(r, g, b: int) -> long {
+	return long(r|g<<8|b<<16)|BLACK
 }
 
-fn _four(a, b, c, d: int) -> int {
-	return a|b<<8|c<<16|d<<24
+// Two pixels from byte `at` on.
+fn _put(out: [u8], at: int, one, two: long) {
+	encoding.put_le(out, at, u64(one|two<<32), 8)
 }
 
-// Pixels `from` to `to` of a row that begins at `at`. `picks` has 2 bits for each pixel, the first lowest.
-fn _paint(out: [u8], at, from, to: int, c: Paint, picks: int) {
-	unchecked {
-		for x in from..to {
-			let s = (picks>>(x*2)&3)*8
-			out[at+x*4] = c.red>>s
-			out[at+x*4+1] = c.green>>s
-			out[at+x*4+2] = c.blue>>s
-			out[at+x*4+3] = c.alpha>>s
-		}
+// Which of the colours the pixels of a row have: 2 bits for each, the first lowest.
+fn _paint(w: Work, out: [u8], at, picks: int) {
+	let c = w.paint
+	_put(out, at, c[picks&3], c[picks>>2&3])
+	_put(out, at+8, c[picks>>4&3], c[picks>>6&3])
+}
+
+// ETC has the picks in columns, the low and the high bits apart. `second` has a bit for each pixel, in the same order, that takes
+// the second four colours.
+fn _etc_paint(w: Work, out: [u8], t: Place, low, second: int) {
+	let c = w.paint
+	for y in 0..4 {
+		let at = t.first+y*t.row
+		let p = low>>y
+		let s = second>>y
+		_put(out, at, c[p&1|p>>15&2|s<<2&4], c[p>>4&1|p>>19&2|s>>2&4])
+		_put(out, at+8, c[p>>8&1|p>>23&2|s>>6&4], c[p>>12&1|p>>27&2|s>>10&4])
 	}
 }
 
-// Which of four colours the pixels of a row have. ETC has these bits in columns, the low and the high ones apart.
-fn _etc_picks(low: long, y: int) -> int {
-	let c = int(low>>y&0x1111)|int(low>>(16+y)&0x1111)<<1
-	return c&3|c>>2&12|c>>4&48|c>>6&192
-}
-
-fn _paint_all(out: [u8], t: Place, c: Paint, low: long) {
-	for y in 0..4 { _paint(out, t.first+y*t.row, 0, 4, c, _etc_picks(low, y)) }
-}
-
-// Black.
-fn _fill(out: [u8], t: Place) {
-	for y in 0..4 { _paint(out, t.first+y*t.row, 0, 4, Paint { red: 0, green: 0, blue: 0, alpha: 255 }, 0) }
-}
-
-// A colour with four steps, each the same in all channels.
-fn _steps(r, g, b, s0, s1, s2, s3: int) -> Paint {
-	return Paint {
-		red: _four(byte(r+s0), byte(r+s1), byte(r+s2), byte(r+s3))
-		green: _four(byte(g+s0), byte(g+s1), byte(g+s2), byte(g+s3))
-		blue: _four(byte(b+s0), byte(b+s1), byte(b+s2), byte(b+s3))
-		alpha: -1
+// One colour.
+fn _fill(out: [u8], t: Place, colour: long) {
+	for y in 0..4 {
+		_put(out, t.first+y*t.row, colour, colour)
+		_put(out, t.first+y*t.row+8, colour, colour)
 	}
 }
 
-fn _etc_steps(r, g, b, table: int) -> Paint {
+// A colour with a step, the same in all channels.
+fn _step(r, g, b, s: int) -> long {
+	return _rgba(byte(r+s), byte(g+s), byte(b+s))
+}
+
+fn _etc_steps(w: Work, half, r, g, b, table: int) {
 	let near = ETC_STEPS[table*2]
 	let far = ETC_STEPS[table*2+1]
-	return _steps(r, g, b, near, far, -near, -far)
+	w.paint[half] = _step(r, g, b, near)
+	w.paint[half+1] = _step(r, g, b, far)
+	w.paint[half+2] = _step(r, g, b, -near)
+	w.paint[half+3] = _step(r, g, b, -far)
 }
 
-fn _etc2(out: [u8], t: Place, b: [u8], at: int) {
+fn _etc2(w: Work, out: [u8], t: Place, b: [u8], at: int) {
 	let hi = _high_first(b, at)
 	let low = _high_first(b, at+4)
-	let one_table = _bits(hi, 5, 7)
-	let two_table = _bits(hi, 2, 7)
-	var one = Paint { red: 0, green: 0, blue: 0, alpha: 0 }
-	var two = one
-	if _bits(hi, 1, 1)==0 {
-		one = _etc_steps(_bits(hi, 28, 15)*17, _bits(hi, 20, 15)*17, _bits(hi, 12, 15)*17, one_table)
-		two = _etc_steps(_bits(hi, 24, 15)*17, _bits(hi, 16, 15)*17, _bits(hi, 8, 15)*17, two_table)
+	let one_table = hi>>5&7
+	let two_table = hi>>2&7
+	if (hi&2)==0 {
+		_etc_steps(w, 0, (hi>>28&15)*17, (hi>>20&15)*17, (hi>>12&15)*17, one_table)
+		_etc_steps(w, 4, (hi>>24&15)*17, (hi>>16&15)*17, (hi>>8&15)*17, two_table)
 	} else {
-		let r = _bits(hi, 27, 31)
-		let g = _bits(hi, 19, 31)
-		let bl = _bits(hi, 11, 31)
-		let r2 = r+_signed3(_bits(hi, 24, 7))
-		let g2 = g+_signed3(_bits(hi, 16, 7))
-		let b2 = bl+_signed3(_bits(hi, 8, 7))
+		let r = hi>>27&31
+		let g = hi>>19&31
+		let bl = hi>>11&31
+		let r2 = r+_signed3(hi>>24&7)
+		let g2 = g+_signed3(hi>>16&7)
+		let b2 = bl+_signed3(hi>>8&7)
 		if r2<0||r2>31 {
-			_etc2_t(out, t, hi, low)
+			_etc2_t(w, out, t, hi, low)
 			return
 		}
 		if g2<0||g2>31 {
-			_etc2_h(out, t, hi, low)
+			_etc2_h(w, out, t, hi, low)
 			return
 		}
 		if b2<0||b2>31 {
 			_etc2_planar(out, t, hi, low)
 			return
 		}
-		one = _etc_steps(_five(r), _five(g), _five(bl), one_table)
-		two = _etc_steps(_five(r2), _five(g2), _five(b2), two_table)
+		_etc_steps(w, 0, _five(r), _five(g), _five(bl), one_table)
+		_etc_steps(w, 4, _five(r2), _five(g2), _five(b2), two_table)
 	}
-	let stacked = _bits(hi, 0, 1)==1 // the halves are above each other
-	for y in 0..4 {
-		let at_row = t.first+y*t.row
-		let picks = _etc_picks(low, y)
-		if stacked {
-			_paint(out, at_row, 0, 4, y<2 ? one : two, picks)
-		} else {
-			_paint(out, at_row, 0, 2, one, picks)
-			_paint(out, at_row, 2, 4, two, picks)
-		}
-	}
+	_etc_paint(w, out, t, low, (hi&1)==1 ? 0xcccc : 0xff00) // the halves are above each other, or side by side
 }
 
-fn _etc2_t(out: [u8], t: Place, hi, low: long) {
-	let d = ETC_FAR[_bits(hi, 2, 3)<<1|_bits(hi, 0, 1)]
-	let c = _steps(_bits(hi, 12, 15)*17, _bits(hi, 8, 15)*17, _bits(hi, 4, 15)*17, 0, d, 0, -d)
-	_paint_all(out, t, Paint {
-		red: c.red&~255|(_bits(hi, 27, 3)<<2|_bits(hi, 24, 3))*17
-		green: c.green&~255|_bits(hi, 20, 15)*17
-		blue: c.blue&~255|_bits(hi, 16, 15)*17
-		alpha: -1
-		}, low)
+fn _etc2_t(w: Work, out: [u8], t: Place, hi, low: int) {
+	let d = ETC_FAR[(hi>>2&3)<<1|hi&1]
+	let r = (hi>>12&15)*17
+	let g = (hi>>8&15)*17
+	let b = (hi>>4&15)*17
+	let one = _rgba(((hi>>27&3)<<2|hi>>24&3)*17, (hi>>20&15)*17, (hi>>16&15)*17)
+	w.paint[0] = one
+	w.paint[1] = _step(r, g, b, d)
+	w.paint[2] = _step(r, g, b, 0)
+	w.paint[3] = _step(r, g, b, -d)
+	_etc_paint(w, out, t, low, 0)
 }
 
-fn _etc2_h(out: [u8], t: Place, hi, low: long) {
-	let r = _bits(hi, 27, 15)
-	let g = _bits(hi, 24, 7)<<1|_bits(hi, 20, 1)
-	let b = _bits(hi, 19, 1)<<3|_bits(hi, 15, 7)
-	let r2 = _bits(hi, 11, 15)
-	let g2 = _bits(hi, 7, 15)
-	let b2 = _bits(hi, 3, 15)
+fn _etc2_h(w: Work, out: [u8], t: Place, hi, low: int) {
+	let r = hi>>27&15
+	let g = (hi>>24&7)<<1|hi>>20&1
+	let b = (hi>>19&1)<<3|hi>>15&7
+	let r2 = hi>>11&15
+	let g2 = hi>>7&15
+	let b2 = hi>>3&15
 	let order = (r<<8|g<<4|b)>=(r2<<8|g2<<4|b2) ? 1 : 0
-	let d = ETC_FAR[_bits(hi, 2, 1)<<2|_bits(hi, 0, 1)<<1|order]
-	let one = _steps(r*17, g*17, b*17, d, -d, 0, 0)
-	let two = _steps(r2*17, g2*17, b2*17, 0, 0, d, -d)
-	_paint_all(out, t, Paint {
-		red: one.red&0xffff|two.red&~0xffff
-		green: one.green&0xffff|two.green&~0xffff
-		blue: one.blue&0xffff|two.blue&~0xffff
-		alpha: -1
-		}, low)
+	let d = ETC_FAR[(hi>>2&1)<<2|(hi&1)<<1|order]
+	w.paint[0] = _step(r*17, g*17, b*17, d)
+	w.paint[1] = _step(r*17, g*17, b*17, -d)
+	w.paint[2] = _step(r2*17, g2*17, b2*17, d)
+	w.paint[3] = _step(r2*17, g2*17, b2*17, -d)
+	_etc_paint(w, out, t, low, 0)
 }
 
 fn _plane(x, y, origin, across, down: int) -> int {
 	return byte((x*(across-origin)+y*(down-origin)+4*origin+2)>>2)
 }
 
-fn _etc2_planar(out: [u8], t: Place, hi, low: long) {
-	let r = _six(_bits(hi, 25, 63))
-	let g = _seven(_bits(hi, 24, 1)<<6|_bits(hi, 17, 63))
-	let b = _six(_bits(hi, 16, 1)<<5|_bits(hi, 11, 3)<<3|_bits(hi, 7, 7))
-	let rh = _six(_bits(hi, 2, 31)<<1|_bits(hi, 0, 1))
-	let gh = _seven(_bits(low, 25, 127))
-	let bh = _six(_bits(low, 19, 63))
-	let rv = _six(_bits(low, 13, 63))
-	let gv = _seven(_bits(low, 6, 127))
-	let bv = _six(_bits(low, 0, 63))
+fn _etc2_planar(out: [u8], t: Place, hi, low: int) {
+	let r = _six(hi>>25&63)
+	let g = _seven((hi>>24&1)<<6|hi>>17&63)
+	let b = _six((hi>>16&1)<<5|(hi>>11&3)<<3|hi>>7&7)
+	let rh = _six((hi>>2&31)<<1|hi&1)
+	let gh = _seven(low>>25&127)
+	let bh = _six(low>>19&63)
+	let rv = _six(low>>13&63)
+	let gv = _seven(low>>6&127)
+	let bv = _six(low&63)
 	for y in 0..4 {
 		let at = t.first+y*t.row
 		for x in 0..4 {
-			out[at+x*4] = _plane(x, y, r, rh, rv)
-			out[at+x*4+1] = _plane(x, y, g, gh, gv)
-			out[at+x*4+2] = _plane(x, y, b, bh, bv)
-			out[at+x*4+3] = 255
+			encoding.put_le(out, at+x*4, u64(_rgba(_plane(x, y, r, rh, rv), _plane(x, y, g, gh, gv), _plane(x, y, b, bh, bv))), 4)
 		}
 	}
 }
@@ -260,7 +239,7 @@ fn _channel(out: [u8], t: Place, channel: int, values: u64, picks: long) {
 
 // EAC has the picks in columns, the first pixel highest.
 fn _eac_picks(b: [u8], at: int) -> long {
-	let bits = long(b[at+2]<<8|b[at+3])<<32|_high_first(b, at+4)
+	let bits = long(b[at+2]<<8|b[at+3])<<32|long(_high_first(b, at+4))&long(0xffffffff)
 	var out = long(0)
 	for y in 0..4 {
 		for x in 0..4 { out = out|(bits>>(45-3*(x*4+y))&7)<<(3*(y*4+x)) }
@@ -287,26 +266,30 @@ fn _eac_red(out: [u8], t: Place, b: [u8], at: int) {
 		let v = min(max(base+(by>0 ? step*by*8 : step), 0), 2047)
 		values = values|u64((v*255+1023)/2047)<<(i*8)
 	}
-	_fill(out, t)
+	_fill(out, t, BLACK)
 	_channel(out, t, 0, values, _eac_picks(b, at))
 }
 
 // The colours of BC1, BC2 and BC3.
-fn _bc_colours(out: [u8], t: Place, b: [u8], at: int, always_four: bool) {
-	let c0 = b[at]|b[at+1]<<8
-	let c1 = b[at+2]|b[at+3]<<8
+fn _bc_colours(w: Work, out: [u8], t: Place, b: [u8], at: int, always_four: bool) {
+	let ends = long(encoding.get_le(b, at, 4))
+	let c0 = int(ends&0xffff)
+	let c1 = int(ends>>16)
+	let r0 = _five(c0>>11)
+	let g0 = _six(c0>>5&63)
+	let b0 = _five(c0&31)
+	let r1 = _five(c1>>11)
+	let g1 = _six(c1>>5&63)
+	let b1 = _five(c1&31)
 	let four = always_four||c0>c1
-	let c = Paint {
-		red: _between(_five(c0>>11), _five(c1>>11), four)
-		green: _between(_six(c0>>5&63), _six(c1>>5&63), four)
-		blue: _between(_five(c0&31), _five(c1&31), four)
-		alpha: four ? -1 : 0xffffff
-	}
-	for y in 0..4 { _paint(out, t.first+y*t.row, 0, 4, c, b[at+4+y]) }
-}
-
-fn _between(a, b: int, four: bool) -> int {
-	return four ? _four(a, b, (2*a+b)/3, (a+2*b)/3) : _four(a, b, (a+b)/2, 0)
+	let near_first = four ? _rgba((2*r0+r1)/3, (2*g0+g1)/3, (2*b0+b1)/3) : _rgba((r0+r1)/2, (g0+g1)/2, (b0+b1)/2)
+	let near_last = four ? _rgba((r0+2*r1)/3, (g0+2*g1)/3, (b0+2*b1)/3) : 0
+	w.paint[0] = _rgba(r0, g0, b0)
+	w.paint[1] = _rgba(r1, g1, b1)
+	w.paint[2] = near_first
+	w.paint[3] = near_last
+	let picks = int(long(encoding.get_le(b, at+4, 4)<<32)>>32)
+	for y in 0..4 { _paint(w, out, t.first+y*t.row, picks>>(y*8)) }
 }
 
 fn _bc4(out: [u8], t: Place, b: [u8], at, channel: int) {
@@ -408,7 +391,7 @@ fn _bc7(w: Work, out: [u8], t: Place, b: [u8], at: int) {
 	var mode = 0
 	while mode<8&&(b[at]>>mode&1)==0 { mode++ }
 	if mode==8 { // reserved
-		for y in 0..4 { _paint(out, t.first+y*t.row, 0, 4, Paint { red: 0, green: 0, blue: 0, alpha: 0 }, 0) }
+		_fill(out, t, 0)
 		return
 	}
 	let m = BC7_MODES[mode]
@@ -504,23 +487,23 @@ fn _bc7(w: Work, out: [u8], t: Place, b: [u8], at: int) {
 // Unpacks the block at byte `at` of `b`. Formats that are not `readable` do nothing.
 fn block(w: Work, f: Format, b: [u8], at: int, out: [u8], t: Place) {
 	match f {
-		Etc2Rgb => _etc2(out, t, b, at)
+		Etc2Rgb => _etc2(w, out, t, b, at)
 		Etc2Rgba => {
-			_etc2(out, t, b, at+8)
+			_etc2(w, out, t, b, at+8)
 			_eac_alpha(out, t, b, at)
 		}
 		EacR11 => _eac_red(out, t, b, at)
-		Bc1 => _bc_colours(out, t, b, at, false)
+		Bc1 => _bc_colours(w, out, t, b, at, false)
 		Bc2 => {
-			_bc_colours(out, t, b, at+8, true)
+			_bc_colours(w, out, t, b, at+8, true)
 			for i in 0..16 { out[_at(t, i&3, i>>2)+3] = (b[at+i/2]>>(i%2*4)&15)*17 }
 		}
 		Bc3 => {
-			_bc_colours(out, t, b, at+8, true)
+			_bc_colours(w, out, t, b, at+8, true)
 			_bc4(out, t, b, at, 3)
 		}
 		Bc4 => {
-			_fill(out, t)
+			_fill(out, t, BLACK)
 			_bc4(out, t, b, at, 0)
 		}
 		Bc5 => {

@@ -1,0 +1,266 @@
+// What a phone says about its camera, in the terms of the engine: where it stands, what it sees, the light of the room, its picture and
+// how far things are (engine/xr/ArNativeMapping.h).
+use ar
+use math
+use xr_pose as pose
+
+// Where a rigid 4x4 matrix, column by column, puts a thing.
+fn from_matrix(m: [f32]) -> pose.XrStand {
+	if len(m)!=16 { return pose.nowhere() }
+	let a = m[0]
+	let b = m[5]
+	let c = m[10]
+	var q = vec4(0.0, 0.0, 0.0, 1.0)
+	if a+b+c>0.0 {
+		let s = sqrt(a+b+c+1.0)*2.0
+		q = vec4((m[6]-m[9])/s, (m[8]-m[2])/s, (m[1]-m[4])/s, 0.25*s)
+	} else if a>b&&a>c {
+		let s = sqrt(1.0+a-b-c)*2.0
+		q = vec4(0.25*s, (m[4]+m[1])/s, (m[8]+m[2])/s, (m[6]-m[9])/s)
+	} else if b>c {
+		let s = sqrt(1.0+b-a-c)*2.0
+		q = vec4((m[4]+m[1])/s, 0.25*s, (m[9]+m[6])/s, (m[8]-m[2])/s)
+	} else {
+		let s = sqrt(1.0+c-a-b)*2.0
+		q = vec4((m[8]+m[2])/s, (m[9]+m[6])/s, 0.25*s, (m[1]-m[4])/s)
+	}
+	let n = sqrt(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w)
+	if n>0.0 { q = vec4(q.x/n, q.y/n, q.z/n, q.w/n) }
+	if q.w<0.0 { q = vec4(-q.x, -q.y, -q.z, -q.w) }
+	return pose.stand(vec3(m[12], m[13], m[14]), q)
+}
+
+fn to_matrix(p: pose.XrStand, m: [f32]) {
+	if len(m)!=16 { return }
+	let q = pose.turn(p)
+	let sides = [pose.turned(q, vec3(1.0, 0.0, 0.0)), pose.turned(q, vec3(0.0, 1.0, 0.0)), pose.turned(q, vec3(0.0, 0.0, 1.0)), pose.place(p)]
+	for i in 0..4 {
+		m[i*4] = sides[i].x
+		m[i*4+1] = sides[i].y
+		m[i*4+2] = sides[i].z
+		m[i*4+3] = i==3 ? 1.0 : 0.0
+	}
+}
+
+// The same direction, moved by a way in its own directions.
+fn _moved(p: pose.XrStand, by: vec3) -> pose.XrStand {
+	let o = pose.turned(pose.turn(p), by)
+	return pose.XrStand { x: p.x+o.x, y: p.y+o.y, z: p.z+o.z, qx: p.qx, qy: p.qy, qz: p.qz, qw: p.qw, valid: p.valid }
+}
+
+// A sheet that the phone gives about a point beside its middle: where its middle is, and its outline about that.
+fn sheet(p: pose.XrStand, middle: vec3, from, out: [f32]) -> pose.XrStand {
+	let n = min(len(from), len(out))/2
+	for i in 0..n {
+		out[i*2] = from[i*2]-middle.x
+		out[i*2+1] = from[i*2+1]-middle.z
+	}
+	ar.wind(out, 0, n)
+	return _moved(p, middle)
+}
+
+// Turns a camera about where it looks, by quarters against the clock, so that its top is that of the screen.
+fn upright(p: pose.XrStand, quarters: int) -> pose.XrStand {
+	let k = (quarters%4+4)%4
+	if k==0 { return p }
+	let a: f32 = f32(k)*1.5707964*0.5
+	let s: f32 = math.sinf(a)
+	let c: f32 = math.cosf(a)
+	let q = pose.both(pose.turn(p), vec4(0.0, 0.0, s, c))
+	return pose.XrStand { x: p.x, y: p.y, z: p.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, valid: p.valid }
+}
+
+// ArLightEstimate of the engine.
+value struct ArGlow {
+	power: f32 // 1: as bright as usual
+	red: f32
+	green: f32
+	blue: f32
+	x: f32 // to where the light goes
+	y: f32
+	z: f32
+	valid: bool
+}
+
+fn dark() -> ArGlow = ArGlow { power: 1.0, red: 1.0, green: 1.0, blue: 1.0, x: 0.0, y: -1.0, z: 0.0, valid: false }
+
+fn _glow(power, r, g, b: f32) -> ArGlow = ArGlow { power, red: r, green: g, blue: b, x: 0.0, y: -1.0, z: 0.0, valid: true }
+
+fn _linear(v: f32) -> f32 {
+	let x: f32 = math.powf(min(max(v, 0.0), 4.0), 2.2)
+	return x
+}
+
+// ARCore: the mean brightness of the picture, where 0.466 is a middle grey, and how much stronger each colour is.
+fn light_of_grey(grey, red, green, blue: f32) -> ArGlow {
+	let r = _linear(red)
+	let g = _linear(green)
+	let b = _linear(blue)
+	let m = max(max(r, g), b)
+	let power = max(0.0, grey/0.466)
+	return m>0.0 ? _glow(power, r/m, g/m, b/m) : _glow(power, r, g, b)
+}
+
+fn _shade(v: f64) -> f32 = f32(math.pow(min(max(v, 0.0), 255.0)/255.0, 2.2))
+
+// ARKit: lumens, 1000 as usual, and the colour of a body as hot as `kelvin`, near enough from 1000 to 40000.
+fn light_of_heat(lumens, kelvin: f32) -> ArGlow {
+	let t = min(max(f64(kelvin), 1000.0), 40000.0)/100.0
+	let red = t<=66.0 ? 255.0 : 329.698727446*math.pow(t-60.0, -0.1332047592)
+	let green = t<=66.0 ? 99.4708025861*math.log(t)-161.1195681661 : 288.1221695283*math.pow(t-60.0, -0.0755148492)
+	let blue = t>=66.0 ? 255.0 : t<=19.0 ? 0.0 : 138.5177312231*math.log(t-10.0)-305.0447927307
+	let r = _shade(red)
+	let g = _shade(green)
+	let b = _shade(blue)
+	let m = f64(max(max(r, g), b))
+	let power = max(0.0, lumens/1000.0)
+	return m>0.0 ? _glow(power, f32(f64(r)/m), f32(f64(g)/m), f32(f64(b)/m)) : _glow(power, r, g, b)
+}
+
+// Takes a point of the screen to one of a picture, both from 0 to 1: (a u + c v + tx, b u + d v + ty).
+value struct ArMap {
+	a: f32
+	b: f32
+	c: f32
+	d: f32
+	tx: f32
+	ty: f32
+}
+
+fn backwards(t: ArMap) -> ArMap {
+	let size = t.a*t.d-t.b*t.c
+	if abs(size)<1e-12 { return ArMap { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 } }
+	let a = t.d/size
+	let b = -t.b/size
+	let c = -t.c/size
+	let d = t.a/size
+	return ArMap { a, b, c, d, tx: -(a*t.tx+c*t.ty), ty: -(b*t.tx+d*t.ty) }
+}
+
+// How far a camera sees to each side one metre ahead, as ArFov of the engine.
+value struct ArSight {
+	left: f32
+	right: f32
+	down: f32
+	up: f32
+	valid: bool
+}
+
+fn sight(left, right, down, up: f32) -> ArSight {
+	return ArSight { left, right, down, up, valid: left<0.0&&right>0.0&&down<0.0&&up>0.0 }
+}
+
+fn no_sight() -> ArSight = ArSight { left: -1.0, right: 1.0, down: -1.0, up: 1.0, valid: false }
+
+// From a projection matrix as OpenGL has it, column by column.
+fn sight_of(m: [f32]) -> ArSight {
+	if len(m)!=16||!(m[0]>0.0)||!(m[5]>0.0) { return no_sight() }
+	return sight((m[8]-1.0)/m[0], (m[8]+1.0)/m[0], (m[9]-1.0)/m[5], (m[9]+1.0)/m[5])
+}
+
+// What the depth buffer of the game has at so many metres from the camera, 1 where nobody knows. `half`: the GPU counts from 0, not from -1.
+fn window_depth(metres, low, high: f32, half: bool) -> f32 {
+	if !(metres>0.0)||!(high>low)||!(low>0.0) { return 1.0 }
+	let a = half ? high/(low-high) : (high+low)/(low-high)
+	let b = half ? low*high/(low-high) : 2.0*high*low/(low-high)
+	let n = (a*(-metres)+b)/metres
+	return min(max(half ? n : n*0.5+0.5, 0.0), 1.0)
+}
+
+// The camera picture of a phone in rows without gaps: brightness, then Cb and Cr by turns for every 2x2 pixels. `gap` is from one value
+// of a colour to the next one.
+fn pack(wide, high: int, y: [u8], y_row: int, cb, cr: [u8], c_row, gap: int, luma, chroma: [u8]) {
+	_rows(y, y_row, wide, high, luma)
+	let half = wide/2
+	for r in 0..high/2 {
+		let from = r*c_row
+		let to = r*half*2
+		if gap==1 {
+			for i in 0..half {
+				chroma[i*2+to] = cb[i+from]
+				chroma[i*2+to+1] = cr[i+from]
+			}
+		} else if gap==2 {
+			for i in 0..half {
+				chroma[i*2+to] = cb[i*2+from]
+				chroma[i*2+to+1] = cr[i*2+from]
+			}
+		} else {
+			for i in 0..half {
+				chroma[i*2+to] = cb[i*gap+from]
+				chroma[i*2+to+1] = cr[i*gap+from]
+			}
+		}
+	}
+}
+
+fn _rows(from: [u8], row, wide, high: int, out: [u8]) {
+	if row==wide&&high>1 {
+		_rows(from, wide*high, wide*high, 1, out)
+		return
+	}
+	for r in 0..high {
+		let a = r*row
+		let b = r*wide
+		for i in 0..wide { out[i+b] = from[i+a] }
+	}
+}
+
+// Colours that lie by turns already.
+fn pack_pairs(wide, high: int, y: [u8], y_row: int, pairs: [u8], c_row: int, luma, chroma: [u8]) {
+	_rows(y, y_row, wide, high, luma)
+	_rows(pairs, c_row, wide/2*2, high/2, chroma)
+}
+
+// Distances in millimetres, `row` numbers from one row to the next, as metres.
+fn metres(from: [u16], wide, high, row: int, out: [f32]) {
+	if row==wide&&high>1 {
+		metres(from, wide*high, 1, wide*high, out)
+		return
+	}
+	for r in 0..high {
+		let a = r*row
+		let b = r*wide
+		for i in 0..wide { out[i+b] = f32(from[i+a])*0.001 }
+	}
+}
+
+// Takes away what the phone is less sure of than `least` and what is no distance: 0 is unknown.
+fn sure(far: [f32], trust: [u8], least: int) {
+	if len(trust)>0 {
+		for i in 0..min(len(far), len(trust)) {
+			if trust[i]<least { far[i] = 0.0 }
+		}
+	}
+	for i in 0..len(far) {
+		let v = far[i]
+		far[i] = v>=0.0&&v<=3.4028235e38 ? v : 0.0
+	}
+}
+
+// The pixel of a picture at a point of the screen, or -1 beside it.
+fn _pixel(t: ArMap, u, v: f32, wide, high: int) -> int {
+	let x = t.a*u+t.c*v+t.tx
+	let y = t.b*u+t.d*v+t.ty
+	if !(x>=0.0&&x<=1.0&&y>=0.0&&y<=1.0) { return -1 }
+	return min(high-1, int(y*f32(high)))*wide+min(wide-1, int(x*f32(wide)))
+}
+
+fn far_at(far: [f32], t: ArMap, wide, high: int, u, v: f32) -> f32 {
+	let i = _pixel(t, u, v, wide, high)
+	return i<0 ? 0.0 : far[i]
+}
+
+fn _part(v: f32) -> f32 = min(max(v, 0.0), 1.0)
+
+// The colour of a camera picture at a point of the screen, as the shader of the background makes it. Black beside it.
+fn colour_at(luma, chroma: [u8], t: ArMap, wide, high: int, u, v: f32) -> vec3 {
+	let i = _pixel(t, u, v, wide, high)
+	if i<0 { return vec3(0.0, 0.0, 0.0) }
+	// a picture of odd size has no colour for its last row and column: they take that of their neighbours
+	let c = (min(i/wide/2, high/2-1)*(wide/2)+min(i%wide/2, wide/2-1))*2
+	let y = f32(luma[i])/255.0
+	let cb = f32(chroma[c])/255.0-0.5
+	let cr = f32(chroma[c+1])/255.0-0.5
+	return vec3(_part(y+1.402*cr), _part(y-0.344136*cb-0.714136*cr), _part(y+1.772*cb))
+}
