@@ -3,6 +3,12 @@ use ai_choices
 use bearing
 use boss_brain
 use boss_schedule
+use capture_face
+use capture_feet
+use capture_lift
+use capture_picture
+use capture_pose
+use capture_track
 use climate
 use cloth
 use combat
@@ -24,6 +30,7 @@ use neural_plan
 use objectives
 use perks
 use pickups
+use pose
 use race
 use race_driver
 use rails
@@ -805,8 +812,8 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_combat_sound_shape) fn combat_sound_shape(shape: [real.Fix], kind: int) -> bool = combat.sound_shape(shape, 0, kind)
 @export(nemi_fdg_combat_sound_shape_float) fn combat_sound_shape_float(shape: [real.Float], kind: int) -> bool = combat.sound_shape(shape, 0, kind)
 
-@export(nemi_fdg_combat_place) fn combat_place(shape, pose, out: [real.Fix]) = combat.place(shape, pose, out)
-@export(nemi_fdg_combat_place_float) fn combat_place_float(shape, pose, out: [real.Float]) = combat.place(shape, pose, out)
+@export(nemi_fdg_combat_place) fn combat_place(shape, placed, out: [real.Fix]) = combat.place(shape, placed, out)
+@export(nemi_fdg_combat_place_float) fn combat_place_float(shape, placed, out: [real.Float]) = combat.place(shape, placed, out)
 
 @export(nemi_fdg_combat_overlap) fn combat_overlap(a: [real.Fix], a_kind: int, b: [real.Fix], b_kind: int) -> bool = combat.overlap(a, a_kind, b, b_kind)
 @export(nemi_fdg_combat_overlap_float) fn combat_overlap_float(a: [real.Float], a_kind: int, b: [real.Float], b_kind: int) -> bool = combat.overlap(a, a_kind, b, b_kind)
@@ -1187,4 +1194,129 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_choices_act) fn choices_act(knows: u64, words: [u64], numbers: [int], budget: long) -> int = ai_choices.act(knows, words, numbers, budget)
 @export(nemi_fdg_choices_agree) fn choices_agree(ids: [u64], least: [int], offers, who: [u64], worth: [int], budget: long, out: [long]) {
 	ai_choices.agree(ids, least, offers, who, worth, budget, out)
+}
+
+// Capture of motion from video: capture_*.fdg for engine/animation/capture.
+@export(nemi_fdg_capture_clean) fn capture_clean(n: [f32], marks: [u8], rules: capture_track.CleanRules, shaking, bones: [f32], counts: [int]) {
+	capture_track.clean(capture_track.track(n, marks), rules, shaking, bones, counts)
+}
+
+@export(nemi_fdg_capture_smooth) fn capture_smooth(n: [f32], marks: [u8], rules: capture_track.CleanRules) {
+	capture_track.smooth(capture_track.track(n, marks), rules)
+}
+
+@export(nemi_fdg_capture_follow) fn capture_follow(state: [f32], started: [u8], n: [f32], marks: [u8], seconds: f32, rules: capture_track.CleanRules) {
+	capture_track.follow_frame(state, started, capture_track.track(n, marks), seconds, rules)
+}
+
+@export(nemi_fdg_capture_bones) fn capture_bones(n: [f32], marks: [u8], least: f32, to: [f32]) {
+	capture_track.bones(capture_track.track(n, marks), least, to)
+}
+
+@export(nemi_fdg_capture_even) fn capture_even(n: [f32], marks: [u8], bones: [f32], least: f32) {
+	capture_track.even(capture_track.track(n, marks), bones, least)
+}
+
+@export(nemi_fdg_capture_usual_bones) fn capture_usual_bones(height: f32, to: [f32]) {
+	capture_lift.usual_bones(height, to)
+}
+
+@export(nemi_fdg_capture_scale) fn capture_scale(n: [f32], marks: [u8], bones: [f32], least, slack: f32) -> f32 = capture_lift.scale(capture_track.track(n, marks), 0, bones, least, slack)
+@export(nemi_fdg_capture_lift) fn capture_lift_all(n: [f32], marks: [u8], rules: capture_lift.LiftRules, known, told: [f32]) -> str = capture_lift.lift(capture_track.track(n, marks), rules, known, told)
+
+@export(nemi_fdg_capture_ground) fn capture_ground(n: [f32], marks: [u8], rules: capture_feet.FeetRules, to: [f32]) -> int = capture_feet.ground(capture_track.track(n, marks), rules, to)
+@export(nemi_fdg_capture_stands) fn capture_stands(n: [f32], marks: [u8], rules: capture_feet.FeetRules, by_hips: bool, left, right: [u8]) {
+	let t = capture_track.track(n, marks)
+	if by_hips { capture_feet.stands_by_hips(t, rules, left, right) } else {
+		capture_feet.stands(t, 0, rules, left)
+		capture_feet.stands(t, 1, rules, right)
+	}
+}
+
+@export(nemi_fdg_capture_slide) fn capture_slide(n: [f32], marks: [u8], left, right: [u8]) -> f32 = capture_feet.slide(capture_track.track(n, marks), left, right)
+@export(nemi_fdg_capture_reach) fn capture_reach(leg: [vec3], target: vec3) {
+	let to = capture_feet.reach(leg[0], leg[1], leg[2], target)
+	leg[1] = to.knee
+	leg[2] = to.ankle
+}
+
+@export(nemi_fdg_capture_holds) fn capture_holds(n: [f32], marks: [u8], left, right: [u8], ease: f32, to: [f32]) {
+	let t = capture_track.track(n, marks)
+	capture_feet.holds(t, 0, left, ease, 0, 8, to)
+	capture_feet.holds(t, 1, right, ease, 4, 8, to)
+}
+
+@export(nemi_fdg_capture_hold) fn capture_hold(n: [f32], marks: [u8], left, right: [u8], rules: capture_feet.FeetRules) {
+	capture_feet.hold(capture_track.track(n, marks), left, right, rules)
+}
+
+@export(nemi_fdg_capture_feet) fn capture_feet_all(n: [f32], marks: [u8], rules: capture_feet.FeetRules, wish: int, left, right: [u8], plane: [f32], counts: [int]) {
+	capture_feet.all(capture_track.track(n, marks), rules, wish, left, right, plane, counts)
+}
+
+@export(nemi_fdg_capture_roles) fn capture_roles(names: [str], parents: [int], wanted: [str], nodes: [int]) -> str = capture_pose.find_roles(names, parents, wanted, nodes)
+@export(nemi_fdg_capture_rest) fn capture_rest(rest: [pose.Row], parents, order, nodes: [int], world: [mat4], turns, body: [vec4], leg: [f32]) -> bool = capture_pose.rest(capture_pose.Skeleton { rest, parents, order, nodes, world, turns, body }, leg)
+@export(nemi_fdg_capture_solve) fn capture_solve(rest: [pose.Row], parents, order, nodes: [int], world: [mat4], turns, body: [vec4], n: [f32], marks: [u8], scale, least: f32, origin: vec3, way: int, to: [vec4]) {
+	capture_pose.solve(capture_pose.Skeleton { rest, parents, order, nodes, world, turns, body }, capture_track.track(n, marks), scale, least, origin, way, to)
+}
+
+@export(nemi_fdg_capture_leg) fn capture_leg(n: [f32], marks: [u8], least: f32) -> f32 = capture_pose.leg(capture_track.track(n, marks), least)
+@export(nemi_fdg_capture_find_fingers) fn capture_find_fingers(names: [str], firsts, children: [int], hand: int, to: [int]) {
+	capture_pose.find_fingers(names, firsts, children, hand, to)
+}
+
+@export(nemi_fdg_capture_fingers) fn capture_fingers(rows: [pose.Row], parents, order: [int], rest: [mat4], hands, chains, seen: [int], points: [f32]) {
+	capture_pose.fingers(rows, parents, order, rest, hands, chains, seen, points)
+}
+
+@export(nemi_fdg_capture_finger_rows) fn capture_finger_rows(parents: [int], rest: [mat4], hands, chains: [int], to: [vec4]) {
+	capture_pose.finger_rows(parents, rest, hands, chains, to)
+}
+
+@export(nemi_fdg_capture_usable) fn capture_usable(points: [f32], side: int, least: f32) -> bool = capture_pose.usable(points, side, least)
+
+@export(nemi_fdg_capture_face) fn capture_face_all(points: [f32], seen: [u8], to: [f32]) {
+	capture_face.from_points(points, seen, to)
+}
+
+@export(nemi_fdg_capture_face_measure) fn capture_face_measure(points, to: [f32]) {
+	capture_face.measure(points, 0, to, 0)
+}
+
+@export(nemi_fdg_capture_face_still) fn capture_face_still(measures, to: [f32]) {
+	capture_face.calibrate(measures, to)
+}
+
+@export(nemi_fdg_capture_face_channels) fn capture_face_channels(measures, still, to: [f32]) {
+	capture_face.channels(measures, 0, still, to, 0)
+}
+
+@export(nemi_fdg_capture_face_smooth) fn capture_face_smooth(frames: [f32], half: f32) {
+	capture_face.smooth(frames, half)
+}
+
+@export(nemi_fdg_capture_face_sample) fn capture_face_sample(frames: [f32], now: f32, to: [f32]) {
+	capture_face.sample(frames, now, to)
+}
+
+@export(nemi_fdg_capture_crop) fn capture_crop(pixels: [u32], wide, high, turn: int, part: [f32], net_wide, net_high: int, mean, spread: [f32], blue_first: bool, to: [f32]) {
+	let n = capture_picture.Net { wide: net_wide, high: net_high, mean, spread, blue_first }
+	capture_picture.crop(capture_picture.Picture { pixels, wide, high, turn }, capture_picture.Part { x: part[0], y: part[1], wide: part[2], high: part[3] }, n, to)
+}
+
+@export(nemi_fdg_capture_colour) fn capture_colour(pixels: [u32], wide, high, turn: int, x, y: f32, which: int) -> f32 = capture_picture.colour(capture_picture.Picture { pixels, wide, high, turn }, x, y, which)
+@export(nemi_fdg_capture_maps) fn capture_maps(maps: [f32], many, high, wide, net_wide, net_high: int, to: [f32]) {
+	capture_picture.from_maps(maps, many, high, wide, net_wide, net_high, to)
+}
+
+@export(nemi_fdg_capture_lines) fn capture_lines(columns, rows: [f32], many, wide, high: int, ratio: f32, to: [f32]) {
+	capture_picture.from_lines(columns, rows, many, wide, high, ratio, to)
+}
+
+@export(nemi_fdg_capture_fit) fn capture_fit(part: [f32], shape, more: f32) {
+	capture_picture.fit(part, shape, more)
+}
+
+@export(nemi_fdg_capture_around) fn capture_around(points, sure: [f32], least: f32, fewest: int, shape, more: f32, to: [f32]) {
+	capture_picture.around(points, sure, least, fewest, shape, more, to)
 }

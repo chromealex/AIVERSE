@@ -152,13 +152,13 @@ typedef struct Fix { int64_t raw; } Fix; /* fields: largest first, as Fledge kee
 FL_STATIC_ASSERT(sizeof(Fix) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Fix) == 8);
 FL_STATIC_ASSERT(offsetof(Fix, raw) == 0);
-typedef struct Stop__1469 { Fix x; Fix y; Fix z; int32_t part; } Stop__1469; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Stop__1469) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(Stop__1469) == 8);
-FL_STATIC_ASSERT(offsetof(Stop__1469, x) == 0);
-FL_STATIC_ASSERT(offsetof(Stop__1469, y) == 8);
-FL_STATIC_ASSERT(offsetof(Stop__1469, z) == 16);
-FL_STATIC_ASSERT(offsetof(Stop__1469, part) == 24);
+typedef struct Stop__1483 { Fix x; Fix y; Fix z; int32_t part; } Stop__1483; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Stop__1483) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Stop__1483) == 8);
+FL_STATIC_ASSERT(offsetof(Stop__1483, x) == 0);
+FL_STATIC_ASSERT(offsetof(Stop__1483, y) == 8);
+FL_STATIC_ASSERT(offsetof(Stop__1483, z) == 16);
+FL_STATIC_ASSERT(offsetof(Stop__1483, part) == 24);
 typedef struct Room { int32_t x0; int32_t z0; int32_t x1; int32_t z1; int32_t area; int32_t first; } Room; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Room) == 24);
 FL_STATIC_ASSERT(FL_ALIGNOF(Room) == 4);
@@ -168,101 +168,101 @@ FL_STATIC_ASSERT(offsetof(Room, x1) == 8);
 FL_STATIC_ASSERT(offsetof(Room, z1) == 12);
 FL_STATIC_ASSERT(offsetof(Room, area) == 16);
 FL_STATIC_ASSERT(offsetof(Room, first) == 20);
-typedef struct Door__1470 { Fix line; Fix low; Fix high; Fix y; int32_t owner; int32_t to; int32_t marks; int32_t push_low; int32_t push_high; } Door__1470; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Door__1470) == 56);
-FL_STATIC_ASSERT(FL_ALIGNOF(Door__1470) == 8);
-FL_STATIC_ASSERT(offsetof(Door__1470, line) == 0);
-FL_STATIC_ASSERT(offsetof(Door__1470, low) == 8);
-FL_STATIC_ASSERT(offsetof(Door__1470, high) == 16);
-FL_STATIC_ASSERT(offsetof(Door__1470, y) == 24);
-FL_STATIC_ASSERT(offsetof(Door__1470, owner) == 32);
-FL_STATIC_ASSERT(offsetof(Door__1470, to) == 36);
-FL_STATIC_ASSERT(offsetof(Door__1470, marks) == 40);
-FL_STATIC_ASSERT(offsetof(Door__1470, push_low) == 44);
-FL_STATIC_ASSERT(offsetof(Door__1470, push_high) == 48);
-typedef struct Hop__1471 { Fix x; Fix y; Fix z; Fix to_x; Fix to_y; Fix to_z; Fix cost; int32_t room; int32_t land; } Hop__1471; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Hop__1471) == 64);
-FL_STATIC_ASSERT(FL_ALIGNOF(Hop__1471) == 8);
-FL_STATIC_ASSERT(offsetof(Hop__1471, x) == 0);
-FL_STATIC_ASSERT(offsetof(Hop__1471, y) == 8);
-FL_STATIC_ASSERT(offsetof(Hop__1471, z) == 16);
-FL_STATIC_ASSERT(offsetof(Hop__1471, to_x) == 24);
-FL_STATIC_ASSERT(offsetof(Hop__1471, to_y) == 32);
-FL_STATIC_ASSERT(offsetof(Hop__1471, to_z) == 40);
-FL_STATIC_ASSERT(offsetof(Hop__1471, cost) == 48);
-FL_STATIC_ASSERT(offsetof(Hop__1471, room) == 56);
-FL_STATIC_ASSERT(offsetof(Hop__1471, land) == 60);
-typedef struct Flat__1473 { Fix x; Fix y; } Flat__1473; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Flat__1473) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(Flat__1473) == 8);
-FL_STATIC_ASSERT(offsetof(Flat__1473, x) == 0);
-FL_STATIC_ASSERT(offsetof(Flat__1473, y) == 8);
-typedef struct Mark__1472 { Fix cost; Flat__1473 at; int32_t from; int32_t by; } Mark__1472; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Mark__1472) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(Mark__1472) == 8);
-FL_STATIC_ASSERT(offsetof(Mark__1472, cost) == 0);
-FL_STATIC_ASSERT(offsetof(Mark__1472, at) == 8);
-FL_STATIC_ASSERT(offsetof(Mark__1472, from) == 24);
-FL_STATIC_ASSERT(offsetof(Mark__1472, by) == 28);
-typedef struct Answer__1474 { Fix cost; int32_t rooms; int32_t visits; } Answer__1474; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Answer__1474) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(Answer__1474) == 8);
-FL_STATIC_ASSERT(offsetof(Answer__1474, cost) == 0);
-FL_STATIC_ASSERT(offsetof(Answer__1474, rooms) == 8);
-FL_STATIC_ASSERT(offsetof(Answer__1474, visits) == 12);
+typedef struct Door__1484 { Fix line; Fix low; Fix high; Fix y; int32_t owner; int32_t to; int32_t marks; int32_t push_low; int32_t push_high; } Door__1484; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Door__1484) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(Door__1484) == 8);
+FL_STATIC_ASSERT(offsetof(Door__1484, line) == 0);
+FL_STATIC_ASSERT(offsetof(Door__1484, low) == 8);
+FL_STATIC_ASSERT(offsetof(Door__1484, high) == 16);
+FL_STATIC_ASSERT(offsetof(Door__1484, y) == 24);
+FL_STATIC_ASSERT(offsetof(Door__1484, owner) == 32);
+FL_STATIC_ASSERT(offsetof(Door__1484, to) == 36);
+FL_STATIC_ASSERT(offsetof(Door__1484, marks) == 40);
+FL_STATIC_ASSERT(offsetof(Door__1484, push_low) == 44);
+FL_STATIC_ASSERT(offsetof(Door__1484, push_high) == 48);
+typedef struct Hop__1485 { Fix x; Fix y; Fix z; Fix to_x; Fix to_y; Fix to_z; Fix cost; int32_t room; int32_t land; } Hop__1485; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Hop__1485) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(Hop__1485) == 8);
+FL_STATIC_ASSERT(offsetof(Hop__1485, x) == 0);
+FL_STATIC_ASSERT(offsetof(Hop__1485, y) == 8);
+FL_STATIC_ASSERT(offsetof(Hop__1485, z) == 16);
+FL_STATIC_ASSERT(offsetof(Hop__1485, to_x) == 24);
+FL_STATIC_ASSERT(offsetof(Hop__1485, to_y) == 32);
+FL_STATIC_ASSERT(offsetof(Hop__1485, to_z) == 40);
+FL_STATIC_ASSERT(offsetof(Hop__1485, cost) == 48);
+FL_STATIC_ASSERT(offsetof(Hop__1485, room) == 56);
+FL_STATIC_ASSERT(offsetof(Hop__1485, land) == 60);
+typedef struct Flat__1487 { Fix x; Fix y; } Flat__1487; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Flat__1487) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Flat__1487) == 8);
+FL_STATIC_ASSERT(offsetof(Flat__1487, x) == 0);
+FL_STATIC_ASSERT(offsetof(Flat__1487, y) == 8);
+typedef struct Mark__1486 { Fix cost; Flat__1487 at; int32_t from; int32_t by; } Mark__1486; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Mark__1486) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Mark__1486) == 8);
+FL_STATIC_ASSERT(offsetof(Mark__1486, cost) == 0);
+FL_STATIC_ASSERT(offsetof(Mark__1486, at) == 8);
+FL_STATIC_ASSERT(offsetof(Mark__1486, from) == 24);
+FL_STATIC_ASSERT(offsetof(Mark__1486, by) == 28);
+typedef struct Answer__1488 { Fix cost; int32_t rooms; int32_t visits; } Answer__1488; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Answer__1488) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Answer__1488) == 8);
+FL_STATIC_ASSERT(offsetof(Answer__1488, cost) == 0);
+FL_STATIC_ASSERT(offsetof(Answer__1488, rooms) == 8);
+FL_STATIC_ASSERT(offsetof(Answer__1488, visits) == 12);
 typedef struct Float { double v; } Float; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Float) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Float) == 8);
 FL_STATIC_ASSERT(offsetof(Float, v) == 0);
-typedef struct Stop__1475 { Float x; Float y; Float z; int32_t part; } Stop__1475; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Stop__1475) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(Stop__1475) == 8);
-FL_STATIC_ASSERT(offsetof(Stop__1475, x) == 0);
-FL_STATIC_ASSERT(offsetof(Stop__1475, y) == 8);
-FL_STATIC_ASSERT(offsetof(Stop__1475, z) == 16);
-FL_STATIC_ASSERT(offsetof(Stop__1475, part) == 24);
-typedef struct Door__1476 { Float line; Float low; Float high; Float y; int32_t owner; int32_t to; int32_t marks; int32_t push_low; int32_t push_high; } Door__1476; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Door__1476) == 56);
-FL_STATIC_ASSERT(FL_ALIGNOF(Door__1476) == 8);
-FL_STATIC_ASSERT(offsetof(Door__1476, line) == 0);
-FL_STATIC_ASSERT(offsetof(Door__1476, low) == 8);
-FL_STATIC_ASSERT(offsetof(Door__1476, high) == 16);
-FL_STATIC_ASSERT(offsetof(Door__1476, y) == 24);
-FL_STATIC_ASSERT(offsetof(Door__1476, owner) == 32);
-FL_STATIC_ASSERT(offsetof(Door__1476, to) == 36);
-FL_STATIC_ASSERT(offsetof(Door__1476, marks) == 40);
-FL_STATIC_ASSERT(offsetof(Door__1476, push_low) == 44);
-FL_STATIC_ASSERT(offsetof(Door__1476, push_high) == 48);
-typedef struct Hop__1477 { Float x; Float y; Float z; Float to_x; Float to_y; Float to_z; Float cost; int32_t room; int32_t land; } Hop__1477; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Hop__1477) == 64);
-FL_STATIC_ASSERT(FL_ALIGNOF(Hop__1477) == 8);
-FL_STATIC_ASSERT(offsetof(Hop__1477, x) == 0);
-FL_STATIC_ASSERT(offsetof(Hop__1477, y) == 8);
-FL_STATIC_ASSERT(offsetof(Hop__1477, z) == 16);
-FL_STATIC_ASSERT(offsetof(Hop__1477, to_x) == 24);
-FL_STATIC_ASSERT(offsetof(Hop__1477, to_y) == 32);
-FL_STATIC_ASSERT(offsetof(Hop__1477, to_z) == 40);
-FL_STATIC_ASSERT(offsetof(Hop__1477, cost) == 48);
-FL_STATIC_ASSERT(offsetof(Hop__1477, room) == 56);
-FL_STATIC_ASSERT(offsetof(Hop__1477, land) == 60);
-typedef struct Flat__1479 { Float x; Float y; } Flat__1479; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Flat__1479) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(Flat__1479) == 8);
-FL_STATIC_ASSERT(offsetof(Flat__1479, x) == 0);
-FL_STATIC_ASSERT(offsetof(Flat__1479, y) == 8);
-typedef struct Mark__1478 { Float cost; Flat__1479 at; int32_t from; int32_t by; } Mark__1478; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Mark__1478) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(Mark__1478) == 8);
-FL_STATIC_ASSERT(offsetof(Mark__1478, cost) == 0);
-FL_STATIC_ASSERT(offsetof(Mark__1478, at) == 8);
-FL_STATIC_ASSERT(offsetof(Mark__1478, from) == 24);
-FL_STATIC_ASSERT(offsetof(Mark__1478, by) == 28);
-typedef struct Answer__1480 { Float cost; int32_t rooms; int32_t visits; } Answer__1480; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Answer__1480) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(Answer__1480) == 8);
-FL_STATIC_ASSERT(offsetof(Answer__1480, cost) == 0);
-FL_STATIC_ASSERT(offsetof(Answer__1480, rooms) == 8);
-FL_STATIC_ASSERT(offsetof(Answer__1480, visits) == 12);
+typedef struct Stop__1489 { Float x; Float y; Float z; int32_t part; } Stop__1489; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Stop__1489) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Stop__1489) == 8);
+FL_STATIC_ASSERT(offsetof(Stop__1489, x) == 0);
+FL_STATIC_ASSERT(offsetof(Stop__1489, y) == 8);
+FL_STATIC_ASSERT(offsetof(Stop__1489, z) == 16);
+FL_STATIC_ASSERT(offsetof(Stop__1489, part) == 24);
+typedef struct Door__1490 { Float line; Float low; Float high; Float y; int32_t owner; int32_t to; int32_t marks; int32_t push_low; int32_t push_high; } Door__1490; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Door__1490) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(Door__1490) == 8);
+FL_STATIC_ASSERT(offsetof(Door__1490, line) == 0);
+FL_STATIC_ASSERT(offsetof(Door__1490, low) == 8);
+FL_STATIC_ASSERT(offsetof(Door__1490, high) == 16);
+FL_STATIC_ASSERT(offsetof(Door__1490, y) == 24);
+FL_STATIC_ASSERT(offsetof(Door__1490, owner) == 32);
+FL_STATIC_ASSERT(offsetof(Door__1490, to) == 36);
+FL_STATIC_ASSERT(offsetof(Door__1490, marks) == 40);
+FL_STATIC_ASSERT(offsetof(Door__1490, push_low) == 44);
+FL_STATIC_ASSERT(offsetof(Door__1490, push_high) == 48);
+typedef struct Hop__1491 { Float x; Float y; Float z; Float to_x; Float to_y; Float to_z; Float cost; int32_t room; int32_t land; } Hop__1491; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Hop__1491) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(Hop__1491) == 8);
+FL_STATIC_ASSERT(offsetof(Hop__1491, x) == 0);
+FL_STATIC_ASSERT(offsetof(Hop__1491, y) == 8);
+FL_STATIC_ASSERT(offsetof(Hop__1491, z) == 16);
+FL_STATIC_ASSERT(offsetof(Hop__1491, to_x) == 24);
+FL_STATIC_ASSERT(offsetof(Hop__1491, to_y) == 32);
+FL_STATIC_ASSERT(offsetof(Hop__1491, to_z) == 40);
+FL_STATIC_ASSERT(offsetof(Hop__1491, cost) == 48);
+FL_STATIC_ASSERT(offsetof(Hop__1491, room) == 56);
+FL_STATIC_ASSERT(offsetof(Hop__1491, land) == 60);
+typedef struct Flat__1493 { Float x; Float y; } Flat__1493; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Flat__1493) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Flat__1493) == 8);
+FL_STATIC_ASSERT(offsetof(Flat__1493, x) == 0);
+FL_STATIC_ASSERT(offsetof(Flat__1493, y) == 8);
+typedef struct Mark__1492 { Float cost; Flat__1493 at; int32_t from; int32_t by; } Mark__1492; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Mark__1492) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Mark__1492) == 8);
+FL_STATIC_ASSERT(offsetof(Mark__1492, cost) == 0);
+FL_STATIC_ASSERT(offsetof(Mark__1492, at) == 8);
+FL_STATIC_ASSERT(offsetof(Mark__1492, from) == 24);
+FL_STATIC_ASSERT(offsetof(Mark__1492, by) == 28);
+typedef struct Answer__1494 { Float cost; int32_t rooms; int32_t visits; } Answer__1494; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Answer__1494) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Answer__1494) == 8);
+FL_STATIC_ASSERT(offsetof(Answer__1494, cost) == 0);
+FL_STATIC_ASSERT(offsetof(Answer__1494, rooms) == 8);
+FL_STATIC_ASSERT(offsetof(Answer__1494, visits) == 12);
 typedef struct nav_rooms_Rect { int32_t x0; int32_t z0; int32_t x1; int32_t z1; int32_t span; } nav_rooms_Rect; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(nav_rooms_Rect) == 20);
 FL_STATIC_ASSERT(FL_ALIGNOF(nav_rooms_Rect) == 4);
@@ -271,38 +271,38 @@ FL_STATIC_ASSERT(offsetof(nav_rooms_Rect, z0) == 4);
 FL_STATIC_ASSERT(offsetof(nav_rooms_Rect, x1) == 8);
 FL_STATIC_ASSERT(offsetof(nav_rooms_Rect, z1) == 12);
 FL_STATIC_ASSERT(offsetof(nav_rooms_Rect, span) == 16);
-typedef struct Way__1481 { Fix y; int32_t room; int32_t owner; int32_t low; int32_t high; int32_t marks; int32_t push_low; int32_t push_high; } Way__1481; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Way__1481) == 40);
-FL_STATIC_ASSERT(FL_ALIGNOF(Way__1481) == 8);
-FL_STATIC_ASSERT(offsetof(Way__1481, y) == 0);
-FL_STATIC_ASSERT(offsetof(Way__1481, room) == 8);
-FL_STATIC_ASSERT(offsetof(Way__1481, owner) == 12);
-FL_STATIC_ASSERT(offsetof(Way__1481, low) == 16);
-FL_STATIC_ASSERT(offsetof(Way__1481, high) == 20);
-FL_STATIC_ASSERT(offsetof(Way__1481, marks) == 24);
-FL_STATIC_ASSERT(offsetof(Way__1481, push_low) == 28);
-FL_STATIC_ASSERT(offsetof(Way__1481, push_high) == 32);
-typedef struct Way__1482 { Float y; int32_t room; int32_t owner; int32_t low; int32_t high; int32_t marks; int32_t push_low; int32_t push_high; } Way__1482; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Way__1482) == 40);
-FL_STATIC_ASSERT(FL_ALIGNOF(Way__1482) == 8);
-FL_STATIC_ASSERT(offsetof(Way__1482, y) == 0);
-FL_STATIC_ASSERT(offsetof(Way__1482, room) == 8);
-FL_STATIC_ASSERT(offsetof(Way__1482, owner) == 12);
-FL_STATIC_ASSERT(offsetof(Way__1482, low) == 16);
-FL_STATIC_ASSERT(offsetof(Way__1482, high) == 20);
-FL_STATIC_ASSERT(offsetof(Way__1482, marks) == 24);
-FL_STATIC_ASSERT(offsetof(Way__1482, push_low) == 28);
-FL_STATIC_ASSERT(offsetof(Way__1482, push_high) == 32);
-typedef struct Gate__1483 { Flat__1473 left; Flat__1473 right; } Gate__1483; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Gate__1483) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(Gate__1483) == 8);
-FL_STATIC_ASSERT(offsetof(Gate__1483, left) == 0);
-FL_STATIC_ASSERT(offsetof(Gate__1483, right) == 16);
-typedef struct Gate__1484 { Flat__1479 left; Flat__1479 right; } Gate__1484; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Gate__1484) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(Gate__1484) == 8);
-FL_STATIC_ASSERT(offsetof(Gate__1484, left) == 0);
-FL_STATIC_ASSERT(offsetof(Gate__1484, right) == 16);
+typedef struct Way__1495 { Fix y; int32_t room; int32_t owner; int32_t low; int32_t high; int32_t marks; int32_t push_low; int32_t push_high; } Way__1495; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Way__1495) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(Way__1495) == 8);
+FL_STATIC_ASSERT(offsetof(Way__1495, y) == 0);
+FL_STATIC_ASSERT(offsetof(Way__1495, room) == 8);
+FL_STATIC_ASSERT(offsetof(Way__1495, owner) == 12);
+FL_STATIC_ASSERT(offsetof(Way__1495, low) == 16);
+FL_STATIC_ASSERT(offsetof(Way__1495, high) == 20);
+FL_STATIC_ASSERT(offsetof(Way__1495, marks) == 24);
+FL_STATIC_ASSERT(offsetof(Way__1495, push_low) == 28);
+FL_STATIC_ASSERT(offsetof(Way__1495, push_high) == 32);
+typedef struct Way__1496 { Float y; int32_t room; int32_t owner; int32_t low; int32_t high; int32_t marks; int32_t push_low; int32_t push_high; } Way__1496; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Way__1496) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(Way__1496) == 8);
+FL_STATIC_ASSERT(offsetof(Way__1496, y) == 0);
+FL_STATIC_ASSERT(offsetof(Way__1496, room) == 8);
+FL_STATIC_ASSERT(offsetof(Way__1496, owner) == 12);
+FL_STATIC_ASSERT(offsetof(Way__1496, low) == 16);
+FL_STATIC_ASSERT(offsetof(Way__1496, high) == 20);
+FL_STATIC_ASSERT(offsetof(Way__1496, marks) == 24);
+FL_STATIC_ASSERT(offsetof(Way__1496, push_low) == 28);
+FL_STATIC_ASSERT(offsetof(Way__1496, push_high) == 32);
+typedef struct Gate__1497 { Flat__1487 left; Flat__1487 right; } Gate__1497; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Gate__1497) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Gate__1497) == 8);
+FL_STATIC_ASSERT(offsetof(Gate__1497, left) == 0);
+FL_STATIC_ASSERT(offsetof(Gate__1497, right) == 16);
+typedef struct Gate__1498 { Flat__1493 left; Flat__1493 right; } Gate__1498; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Gate__1498) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Gate__1498) == 8);
+FL_STATIC_ASSERT(offsetof(Gate__1498, left) == 0);
+FL_STATIC_ASSERT(offsetof(Gate__1498, right) == 16);
 typedef struct Vertex { Vec3 at; Vec3 normal; float u; float v; } Vertex; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Vertex) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(Vertex) == 4);
@@ -2473,18 +2473,18 @@ FL_STATIC_ASSERT(offsetof(PanelEvent, gen) == 4);
 FL_STATIC_ASSERT(offsetof(PanelEvent, x) == 8);
 FL_STATIC_ASSERT(offsetof(PanelEvent, y) == 12);
 FL_STATIC_ASSERT(offsetof(PanelEvent, kind) == 16);
-typedef struct Three__1452 { Fix x; Fix y; Fix z; } Three__1452; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Three__1452) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(Three__1452) == 8);
-FL_STATIC_ASSERT(offsetof(Three__1452, x) == 0);
-FL_STATIC_ASSERT(offsetof(Three__1452, y) == 8);
-FL_STATIC_ASSERT(offsetof(Three__1452, z) == 16);
-typedef struct Three__1454 { Float x; Float y; Float z; } Three__1454; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Three__1454) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(Three__1454) == 8);
-FL_STATIC_ASSERT(offsetof(Three__1454, x) == 0);
-FL_STATIC_ASSERT(offsetof(Three__1454, y) == 8);
-FL_STATIC_ASSERT(offsetof(Three__1454, z) == 16);
+typedef struct Three__1466 { Fix x; Fix y; Fix z; } Three__1466; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Three__1466) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(Three__1466) == 8);
+FL_STATIC_ASSERT(offsetof(Three__1466, x) == 0);
+FL_STATIC_ASSERT(offsetof(Three__1466, y) == 8);
+FL_STATIC_ASSERT(offsetof(Three__1466, z) == 16);
+typedef struct Three__1468 { Float x; Float y; Float z; } Three__1468; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Three__1468) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(Three__1468) == 8);
+FL_STATIC_ASSERT(offsetof(Three__1468, x) == 0);
+FL_STATIC_ASSERT(offsetof(Three__1468, y) == 8);
+FL_STATIC_ASSERT(offsetof(Three__1468, z) == 16);
 typedef struct ArSheet { uint64_t id; uint64_t into; XrStand at; float wide; float deep; int32_t sort; int32_t seen; int32_t first; int32_t count; } ArSheet; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(ArSheet) == 72);
 FL_STATIC_ASSERT(FL_ALIGNOF(ArSheet) == 8);
@@ -4111,6 +4111,47 @@ FL_STATIC_ASSERT(offsetof(BlockFrame, least) == 8);
 FL_STATIC_ASSERT(offsetof(BlockFrame, speed) == 12);
 FL_STATIC_ASSERT(offsetof(BlockFrame, hits) == 16);
 FL_STATIC_ASSERT(offsetof(BlockFrame, pairs) == 20);
+typedef struct CleanRules { float least; int32_t gap; float factor; float floor; float window; float cutoff; float speed; float change; float metre; float rate; bool reject; bool fill; bool smooth; bool live; bool even; } CleanRules; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(CleanRules) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(CleanRules) == 4);
+FL_STATIC_ASSERT(offsetof(CleanRules, least) == 0);
+FL_STATIC_ASSERT(offsetof(CleanRules, gap) == 4);
+FL_STATIC_ASSERT(offsetof(CleanRules, factor) == 8);
+FL_STATIC_ASSERT(offsetof(CleanRules, floor) == 12);
+FL_STATIC_ASSERT(offsetof(CleanRules, window) == 16);
+FL_STATIC_ASSERT(offsetof(CleanRules, cutoff) == 20);
+FL_STATIC_ASSERT(offsetof(CleanRules, speed) == 24);
+FL_STATIC_ASSERT(offsetof(CleanRules, change) == 28);
+FL_STATIC_ASSERT(offsetof(CleanRules, metre) == 32);
+FL_STATIC_ASSERT(offsetof(CleanRules, rate) == 36);
+FL_STATIC_ASSERT(offsetof(CleanRules, reject) == 40);
+FL_STATIC_ASSERT(offsetof(CleanRules, fill) == 41);
+FL_STATIC_ASSERT(offsetof(CleanRules, smooth) == 42);
+FL_STATIC_ASSERT(offsetof(CleanRules, live) == 43);
+FL_STATIC_ASSERT(offsetof(CleanRules, even) == 44);
+typedef struct LiftRules { float least; float height; float angle; float focal; int32_t window; int32_t wide; int32_t high; bool depth; bool measure; } LiftRules; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LiftRules) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(LiftRules) == 4);
+FL_STATIC_ASSERT(offsetof(LiftRules, least) == 0);
+FL_STATIC_ASSERT(offsetof(LiftRules, height) == 4);
+FL_STATIC_ASSERT(offsetof(LiftRules, angle) == 8);
+FL_STATIC_ASSERT(offsetof(LiftRules, focal) == 12);
+FL_STATIC_ASSERT(offsetof(LiftRules, window) == 16);
+FL_STATIC_ASSERT(offsetof(LiftRules, wide) == 20);
+FL_STATIC_ASSERT(offsetof(LiftRules, high) == 24);
+FL_STATIC_ASSERT(offsetof(LiftRules, depth) == 28);
+FL_STATIC_ASSERT(offsetof(LiftRules, measure) == 29);
+typedef struct FeetRules { float low; float high; float slow; float fast; int32_t frames; float ankle; float ease; float least; } FeetRules; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FeetRules) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(FeetRules) == 4);
+FL_STATIC_ASSERT(offsetof(FeetRules, low) == 0);
+FL_STATIC_ASSERT(offsetof(FeetRules, high) == 4);
+FL_STATIC_ASSERT(offsetof(FeetRules, slow) == 8);
+FL_STATIC_ASSERT(offsetof(FeetRules, fast) == 12);
+FL_STATIC_ASSERT(offsetof(FeetRules, frames) == 16);
+FL_STATIC_ASSERT(offsetof(FeetRules, ankle) == 20);
+FL_STATIC_ASSERT(offsetof(FeetRules, ease) == 24);
+FL_STATIC_ASSERT(offsetof(FeetRules, least) == 28);
 typedef struct fx_table_Turn { vectors_Vec x; vectors_Vec y; vectors_Vec z; } fx_table_Turn; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(fx_table_Turn) == 36);
 FL_STATIC_ASSERT(FL_ALIGNOF(fx_table_Turn) == 4);
@@ -5613,70 +5654,70 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Rim) == FL_ALIGNOF(int64_t));
 typedef struct { Spot *ptr; int64_t len; } fl_arr_Spot;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Spot) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Stop__1469
-#define FL_TYPE_fl_arr_Stop__1469
-typedef struct { Stop__1469 *ptr; int64_t len; } fl_arr_Stop__1469;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Stop__1469) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Stop__1483
+#define FL_TYPE_fl_arr_Stop__1483
+typedef struct { Stop__1483 *ptr; int64_t len; } fl_arr_Stop__1483;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Stop__1483) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Room
 #define FL_TYPE_fl_arr_Room
 typedef struct { Room *ptr; int64_t len; } fl_arr_Room;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Room) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Door__1470
-#define FL_TYPE_fl_arr_Door__1470
-typedef struct { Door__1470 *ptr; int64_t len; } fl_arr_Door__1470;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Door__1470) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Door__1484
+#define FL_TYPE_fl_arr_Door__1484
+typedef struct { Door__1484 *ptr; int64_t len; } fl_arr_Door__1484;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Door__1484) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Fix
 #define FL_TYPE_fl_arr_Fix
 typedef struct { Fix *ptr; int64_t len; } fl_arr_Fix;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Fix) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Hop__1471
-#define FL_TYPE_fl_arr_Hop__1471
-typedef struct { Hop__1471 *ptr; int64_t len; } fl_arr_Hop__1471;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Hop__1471) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Hop__1485
+#define FL_TYPE_fl_arr_Hop__1485
+typedef struct { Hop__1485 *ptr; int64_t len; } fl_arr_Hop__1485;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Hop__1485) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Mark__1472
-#define FL_TYPE_fl_arr_Mark__1472
-typedef struct { Mark__1472 *ptr; int64_t len; } fl_arr_Mark__1472;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Mark__1472) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Mark__1486
+#define FL_TYPE_fl_arr_Mark__1486
+typedef struct { Mark__1486 *ptr; int64_t len; } fl_arr_Mark__1486;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Mark__1486) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Answer__1474
-#define FL_TYPE_fl_arr_Answer__1474
-typedef struct { Answer__1474 *ptr; int64_t len; } fl_arr_Answer__1474;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Answer__1474) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Answer__1488
+#define FL_TYPE_fl_arr_Answer__1488
+typedef struct { Answer__1488 *ptr; int64_t len; } fl_arr_Answer__1488;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Answer__1488) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Stop__1475
-#define FL_TYPE_fl_arr_Stop__1475
-typedef struct { Stop__1475 *ptr; int64_t len; } fl_arr_Stop__1475;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Stop__1475) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Stop__1489
+#define FL_TYPE_fl_arr_Stop__1489
+typedef struct { Stop__1489 *ptr; int64_t len; } fl_arr_Stop__1489;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Stop__1489) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Door__1476
-#define FL_TYPE_fl_arr_Door__1476
-typedef struct { Door__1476 *ptr; int64_t len; } fl_arr_Door__1476;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Door__1476) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Door__1490
+#define FL_TYPE_fl_arr_Door__1490
+typedef struct { Door__1490 *ptr; int64_t len; } fl_arr_Door__1490;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Door__1490) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Float
 #define FL_TYPE_fl_arr_Float
 typedef struct { Float *ptr; int64_t len; } fl_arr_Float;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Float) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Hop__1477
-#define FL_TYPE_fl_arr_Hop__1477
-typedef struct { Hop__1477 *ptr; int64_t len; } fl_arr_Hop__1477;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Hop__1477) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Hop__1491
+#define FL_TYPE_fl_arr_Hop__1491
+typedef struct { Hop__1491 *ptr; int64_t len; } fl_arr_Hop__1491;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Hop__1491) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Mark__1478
-#define FL_TYPE_fl_arr_Mark__1478
-typedef struct { Mark__1478 *ptr; int64_t len; } fl_arr_Mark__1478;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Mark__1478) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Mark__1492
+#define FL_TYPE_fl_arr_Mark__1492
+typedef struct { Mark__1492 *ptr; int64_t len; } fl_arr_Mark__1492;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Mark__1492) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Answer__1480
-#define FL_TYPE_fl_arr_Answer__1480
-typedef struct { Answer__1480 *ptr; int64_t len; } fl_arr_Answer__1480;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Answer__1480) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Answer__1494
+#define FL_TYPE_fl_arr_Answer__1494
+typedef struct { Answer__1494 *ptr; int64_t len; } fl_arr_Answer__1494;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Answer__1494) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_nav_rooms_Rect
 #define FL_TYPE_fl_arr_nav_rooms_Rect
@@ -5688,25 +5729,25 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_nav_rooms_Rect) == FL_ALIGNOF(int64_t));
 typedef struct { bool (*fn)(void *ctx, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t); void *ctx; } fl_fn_int_int_int_int_int_int__bool;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int_int_int_int__bool) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_arr_Way__1481
-#define FL_TYPE_fl_arr_Way__1481
-typedef struct { Way__1481 *ptr; int64_t len; } fl_arr_Way__1481;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Way__1481) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Way__1495
+#define FL_TYPE_fl_arr_Way__1495
+typedef struct { Way__1495 *ptr; int64_t len; } fl_arr_Way__1495;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Way__1495) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Way__1482
-#define FL_TYPE_fl_arr_Way__1482
-typedef struct { Way__1482 *ptr; int64_t len; } fl_arr_Way__1482;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Way__1482) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Way__1496
+#define FL_TYPE_fl_arr_Way__1496
+typedef struct { Way__1496 *ptr; int64_t len; } fl_arr_Way__1496;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Way__1496) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Gate__1483
-#define FL_TYPE_fl_arr_Gate__1483
-typedef struct { Gate__1483 *ptr; int64_t len; } fl_arr_Gate__1483;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Gate__1483) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Gate__1497
+#define FL_TYPE_fl_arr_Gate__1497
+typedef struct { Gate__1497 *ptr; int64_t len; } fl_arr_Gate__1497;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Gate__1497) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Gate__1484
-#define FL_TYPE_fl_arr_Gate__1484
-typedef struct { Gate__1484 *ptr; int64_t len; } fl_arr_Gate__1484;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Gate__1484) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Gate__1498
+#define FL_TYPE_fl_arr_Gate__1498
+typedef struct { Gate__1498 *ptr; int64_t len; } fl_arr_Gate__1498;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Gate__1498) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Vertex
 #define FL_TYPE_fl_arr_Vertex
@@ -7622,21 +7663,21 @@ int32_t nemi_fdg_solids_combine(fl_arr_Corner first, fl_arr_Corner second, int32
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Rim nemi_fdg_solids_cells(Spot low, Spot high, fl_arr_Spot sites);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Stop__1469 nemi_fdg_nav_find(fl_arr_Room rooms, fl_arr_Door__1470 doors, fl_arr_Fix spot, fl_arr_Fix prices, uint64_t areas, Stop__1469 from, Stop__1469 to, int32_t start, int32_t end, fl_arr_Hop__1471 hops, int64_t most, bool by_doors, fl_arr_Mark__1472 marks, fl_arr_int state, int32_t turn, fl_arr_int row, fl_arr_int ways, fl_arr_Answer__1474 answer);
+fl_arr_Stop__1483 nemi_fdg_nav_find(fl_arr_Room rooms, fl_arr_Door__1484 doors, fl_arr_Fix spot, fl_arr_Fix prices, uint64_t areas, Stop__1483 from, Stop__1483 to, int32_t start, int32_t end, fl_arr_Hop__1485 hops, int64_t most, bool by_doors, fl_arr_Mark__1486 marks, fl_arr_int state, int32_t turn, fl_arr_int row, fl_arr_int ways, fl_arr_Answer__1488 answer);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Stop__1475 nemi_fdg_nav_find_float(fl_arr_Room rooms, fl_arr_Door__1476 doors, fl_arr_Float spot, fl_arr_Float prices, uint64_t areas, Stop__1475 from, Stop__1475 to, int32_t start, int32_t end, fl_arr_Hop__1477 hops, int64_t most, bool by_doors, fl_arr_Mark__1478 marks, fl_arr_int state, int32_t turn, fl_arr_int row, fl_arr_int ways, fl_arr_Answer__1480 answer);
+fl_arr_Stop__1489 nemi_fdg_nav_find_float(fl_arr_Room rooms, fl_arr_Door__1490 doors, fl_arr_Float spot, fl_arr_Float prices, uint64_t areas, Stop__1489 from, Stop__1489 to, int32_t start, int32_t end, fl_arr_Hop__1491 hops, int64_t most, bool by_doors, fl_arr_Mark__1492 marks, fl_arr_int state, int32_t turn, fl_arr_int row, fl_arr_int ways, fl_arr_Answer__1494 answer);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_nav_rooms_Rect nemi_fdg_nav_rooms(int32_t w, int32_t d, fl_arr_int first, fl_arr_Fix y, fl_arr_int area, bool flat, fl_arr_int owner, fl_fn_int_int_int_int_int_int__bool link);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_nav_rooms_Rect nemi_fdg_nav_rooms_float(int32_t w, int32_t d, fl_arr_int first, fl_arr_Float y, fl_arr_int area, bool flat, fl_arr_int owner, fl_fn_int_int_int_int_int_int__bool link);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Way__1481 nemi_fdg_nav_ways(int32_t w, int32_t d, fl_arr_int first, fl_arr_Fix y, fl_arr_int owner, fl_fn_int_int_int_int_int_int__bool link, fl_arr_nav_rooms_Rect rooms, int32_t own);
+fl_arr_Way__1495 nemi_fdg_nav_ways(int32_t w, int32_t d, fl_arr_int first, fl_arr_Fix y, fl_arr_int owner, fl_fn_int_int_int_int_int_int__bool link, fl_arr_nav_rooms_Rect rooms, int32_t own);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Way__1482 nemi_fdg_nav_ways_float(int32_t w, int32_t d, fl_arr_int first, fl_arr_Float y, fl_arr_int owner, fl_fn_int_int_int_int_int_int__bool link, fl_arr_nav_rooms_Rect rooms, int32_t own);
+fl_arr_Way__1496 nemi_fdg_nav_ways_float(int32_t w, int32_t d, fl_arr_int first, fl_arr_Float y, fl_arr_int owner, fl_fn_int_int_int_int_int_int__bool link, fl_arr_nav_rooms_Rect rooms, int32_t own);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_int nemi_fdg_nav_bends(fl_arr_Gate__1483 gates);
+fl_arr_int nemi_fdg_nav_bends(fl_arr_Gate__1497 gates);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_int nemi_fdg_nav_bends_float(fl_arr_Gate__1484 gates);
+fl_arr_int nemi_fdg_nav_bends_float(fl_arr_Gate__1498 gates);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Corner nemi_fdg_solids_half(fl_arr_Corner corners, int32_t axis, float at, float side, float slack);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -8500,16 +8541,16 @@ int32_t nemi_fdg_xr_panels_leave(fl_arr_PanelHand hands, fl_arr_PanelEvent a1);
 void nemi_fdg_xr_panel_matrix(PanelFrame f, fl_arr_f32 m);
 void nemi_fdg_xr_beam_matrix(fl_arr_f32 from, fl_arr_f32 to, float thick, fl_arr_f32 m);
 void nemi_fdg_xr_step(fl_arr_Fix at, fl_arr_Fix move, fl_arr_Fix law, Fix seconds, bool turns);
-int32_t nemi_fdg_xr_jump(Three__1452 from, Three__1452 to, Fix turn, Fix most, Fix wait);
+int32_t nemi_fdg_xr_jump(Three__1466 from, Three__1466 to, Fix turn, Fix most, Fix wait);
 Fix nemi_fdg_xr_jump_turn(Fix yaw, Fix turn);
-bool nemi_fdg_xr_reaches(Three__1452 hand, Three__1452 rig, Three__1452 thing, Fix reach, Fix hold);
-Three__1452 nemi_fdg_xr_short(Three__1452 v, Fix most);
+bool nemi_fdg_xr_reaches(Three__1466 hand, Three__1466 rig, Three__1466 thing, Fix reach, Fix hold);
+Three__1466 nemi_fdg_xr_short(Three__1466 v, Fix most);
 void nemi_fdg_xr_upright(fl_arr_Fix q);
 void nemi_fdg_xr_step_float(fl_arr_Float at, fl_arr_Float move, fl_arr_Float law, Float seconds, bool turns);
-int32_t nemi_fdg_xr_jump_float(Three__1454 from, Three__1454 to, Float turn, Float most, Float wait);
+int32_t nemi_fdg_xr_jump_float(Three__1468 from, Three__1468 to, Float turn, Float most, Float wait);
 Float nemi_fdg_xr_jump_turn_float(Float yaw, Float turn);
-bool nemi_fdg_xr_reaches_float(Three__1454 hand, Three__1454 rig, Three__1454 thing, Float reach, Float hold);
-Three__1454 nemi_fdg_xr_short_float(Three__1454 v, Float most);
+bool nemi_fdg_xr_reaches_float(Three__1468 hand, Three__1468 rig, Three__1468 thing, Float reach, Float hold);
+Three__1468 nemi_fdg_xr_short_float(Three__1468 v, Float most);
 void nemi_fdg_xr_upright_float(fl_arr_Float q);
 void nemi_fdg_ar_wind(fl_arr_f32 points);
 float nemi_fdg_ar_area(fl_arr_f32 points);
@@ -8902,8 +8943,8 @@ void nemi_fdg_lattice_step(fl_arr_int size, Fix omega, fl_arr_u32 solid, fl_arr_
 void nemi_fdg_lattice_step_float(fl_arr_int size, Float omega, fl_arr_u32 solid, fl_arr_Float cells, fl_arr_Float smoke, fl_arr_Float next);
 void nemi_fdg_lattice_blow(fl_arr_int size, Fix omega, fl_arr_u32 solid, fl_arr_Fix cells, fl_arr_Fix smoke, fl_arr_Fix next);
 void nemi_fdg_lattice_blow_float(fl_arr_int size, Float omega, fl_arr_u32 solid, fl_arr_Float cells, fl_arr_Float smoke, fl_arr_Float next);
-void nemi_fdg_lattice_rest(Fix density, Three__1452 u, fl_arr_Fix a2);
-void nemi_fdg_lattice_rest_float(Float density, Three__1454 u, fl_arr_Float a2);
+void nemi_fdg_lattice_rest(Fix density, Three__1466 u, fl_arr_Fix a2);
+void nemi_fdg_lattice_rest_float(Float density, Three__1468 u, fl_arr_Float a2);
 bool nemi_fdg_liquid_possible(fl_arr_Fix setup, fl_arr_int counts);
 bool nemi_fdg_liquid_possible_float(fl_arr_Float setup, fl_arr_int counts);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -8914,20 +8955,20 @@ fl_arr_Float nemi_fdg_liquid_numbers_float(fl_arr_Float setup, fl_arr_int counts
 fl_arr_Fix nemi_fdg_liquid_zone(fl_arr_Fix setup, fl_arr_int counts);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Float nemi_fdg_liquid_zone_float(fl_arr_Float setup, fl_arr_int counts);
-Three__1452 nemi_fdg_liquid_placed(fl_arr_Fix setup, fl_arr_int counts, fl_arr_Fix numbers, Three__1452 world);
-Three__1454 nemi_fdg_liquid_placed_float(fl_arr_Float setup, fl_arr_int counts, fl_arr_Float numbers, Three__1454 world);
+Three__1466 nemi_fdg_liquid_placed(fl_arr_Fix setup, fl_arr_int counts, fl_arr_Fix numbers, Three__1466 world);
+Three__1468 nemi_fdg_liquid_placed_float(fl_arr_Float setup, fl_arr_int counts, fl_arr_Float numbers, Three__1468 world);
 void nemi_fdg_liquid_kept(fl_arr_Fix numbers, fl_arr_Fix places);
 void nemi_fdg_liquid_kept_float(fl_arr_Float numbers, fl_arr_Float places);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Fix nemi_fdg_liquid_fill(fl_arr_Fix setup, fl_arr_int counts, Three__1452 low, Three__1452 high, int32_t most);
+fl_arr_Fix nemi_fdg_liquid_fill(fl_arr_Fix setup, fl_arr_int counts, Three__1466 low, Three__1466 high, int32_t most);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Float nemi_fdg_liquid_fill_float(fl_arr_Float setup, fl_arr_int counts, Three__1454 low, Three__1454 high, int32_t most);
+fl_arr_Float nemi_fdg_liquid_fill_float(fl_arr_Float setup, fl_arr_int counts, Three__1468 low, Three__1468 high, int32_t most);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Fix nemi_fdg_liquid_emit(fl_arr_Fix setup, fl_arr_int counts, Three__1452 at, Three__1452 speed, Fix radius, fl_arr_Fix travel);
+fl_arr_Fix nemi_fdg_liquid_emit(fl_arr_Fix setup, fl_arr_int counts, Three__1466 at, Three__1466 speed, Fix radius, fl_arr_Fix travel);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Float nemi_fdg_liquid_emit_float(fl_arr_Float setup, fl_arr_int counts, Three__1454 at, Three__1454 speed, Float radius, fl_arr_Float travel);
-bool nemi_fdg_liquid_ground(fl_arr_int solid, fl_arr_Fix solid_at, fl_arr_Fix solid_values, Three__1452 k, fl_arr_Fix a4);
-bool nemi_fdg_liquid_ground_float(fl_arr_int solid, fl_arr_Float solid_at, fl_arr_Float solid_values, Three__1454 k, fl_arr_Float a4);
+fl_arr_Float nemi_fdg_liquid_emit_float(fl_arr_Float setup, fl_arr_int counts, Three__1468 at, Three__1468 speed, Float radius, fl_arr_Float travel);
+bool nemi_fdg_liquid_ground(fl_arr_int solid, fl_arr_Fix solid_at, fl_arr_Fix solid_values, Three__1466 k, fl_arr_Fix a4);
+bool nemi_fdg_liquid_ground_float(fl_arr_int solid, fl_arr_Float solid_at, fl_arr_Float solid_values, Three__1468 k, fl_arr_Float a4);
 void nemi_fdg_liquid_predict(fl_arr_Fix setup, fl_arr_int counts, fl_arr_Fix numbers, fl_arr_Fix place, fl_arr_Fix speed, fl_arr_u32 material, fl_arr_Fix warmth, fl_arr_Fix next, fl_arr_u32 rows, fl_arr_int solid, fl_arr_Fix solid_at, fl_arr_Fix solid_values, fl_arr_u32 shapes, fl_arr_Fix bodies, fl_arr_Fix push, fl_arr_u32 pushed, fl_arr_Fix pressure, fl_arr_Fix ratio, fl_arr_Fix pairs, fl_arr_Fix slopes, fl_arr_int points);
 void nemi_fdg_liquid_predict_float(fl_arr_Float setup, fl_arr_int counts, fl_arr_Float numbers, fl_arr_Float place, fl_arr_Float speed, fl_arr_u32 material, fl_arr_Float warmth, fl_arr_Float next, fl_arr_u32 rows, fl_arr_int solid, fl_arr_Float solid_at, fl_arr_Float solid_values, fl_arr_u32 shapes, fl_arr_Float bodies, fl_arr_Float push, fl_arr_u32 pushed, fl_arr_Float pressure, fl_arr_Float ratio, fl_arr_Float pairs, fl_arr_Float slopes, fl_arr_int points);
 void nemi_fdg_liquid_solve(fl_arr_Fix setup, fl_arr_int counts, fl_arr_Fix numbers, fl_arr_Fix place, fl_arr_Fix speed, fl_arr_u32 material, fl_arr_Fix warmth, fl_arr_Fix next, fl_arr_u32 rows, fl_arr_int solid, fl_arr_Fix solid_at, fl_arr_Fix solid_values, fl_arr_u32 shapes, fl_arr_Fix bodies, fl_arr_Fix push, fl_arr_u32 pushed, fl_arr_Fix pressure, fl_arr_Fix ratio, fl_arr_Fix pairs, fl_arr_Fix slopes, fl_arr_Fix body_push);
@@ -9022,8 +9063,8 @@ void nemi_fdg_wind_plain(fl_arr_Fix zones, fl_arr_u64 bits, fl_arr_Fix shelters,
 void nemi_fdg_wind_plain_float(fl_arr_Float zones, fl_arr_u64 bits, fl_arr_Float shelters, fl_arr_Float storms, fl_arr_int words, fl_arr_u64 times, fl_arr_Float base, fl_arr_Float places, fl_arr_Float a8);
 void nemi_fdg_wind_full(fl_arr_Fix zones, fl_arr_u64 bits, fl_arr_Fix shelters, fl_arr_Fix storms, fl_arr_int words, fl_arr_u64 times, fl_arr_Fix base, fl_arr_Fix places, fl_arr_Fix a8);
 void nemi_fdg_wind_full_float(fl_arr_Float zones, fl_arr_u64 bits, fl_arr_Float shelters, fl_arr_Float storms, fl_arr_int words, fl_arr_u64 times, fl_arr_Float base, fl_arr_Float places, fl_arr_Float a8);
-Fix nemi_fdg_wind_weight(Three__1452 gap, Fix radius);
-Float nemi_fdg_wind_weight_float(Three__1454 gap, Float radius);
+Fix nemi_fdg_wind_weight(Three__1466 gap, Fix radius);
+Float nemi_fdg_wind_weight_float(Three__1468 gap, Float radius);
 void nemi_fdg_storm_one(fl_arr_Fix storms, fl_arr_int words, fl_arr_Fix place, fl_arr_Fix a3);
 void nemi_fdg_storm_one_float(fl_arr_Float storms, fl_arr_int words, fl_arr_Float place, fl_arr_Float a3);
 void nemi_fdg_storm_all(fl_arr_Fix storms, fl_arr_int words, fl_arr_Fix place, fl_arr_Fix a3);
@@ -9113,27 +9154,27 @@ fl_arr_Float nemi_fdg_air_hides_float(Float rain, Float white, Float fog, Float 
 bool nemi_fdg_bank_sound(fl_arr_Fix bank, fl_arr_long words);
 bool nemi_fdg_bank_sound_float(fl_arr_Float bank, fl_arr_long words);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Fix nemi_fdg_bank_now(fl_arr_Fix bank, fl_arr_long words, uint64_t tick, Three__1452 at);
+fl_arr_Fix nemi_fdg_bank_now(fl_arr_Fix bank, fl_arr_long words, uint64_t tick, Three__1466 at);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Float nemi_fdg_bank_now_float(fl_arr_Float bank, fl_arr_long words, uint64_t tick, Three__1454 at);
-Three__1452 nemi_fdg_bank_way(fl_arr_Fix bank, fl_arr_long words);
-Three__1454 nemi_fdg_bank_way_float(fl_arr_Float bank, fl_arr_long words);
-Fix nemi_fdg_bank_inside(fl_arr_Fix bank, fl_arr_long words, Three__1452 at);
-Float nemi_fdg_bank_inside_float(fl_arr_Float bank, fl_arr_long words, Three__1454 at);
-Fix nemi_fdg_bank_wall(fl_arr_Fix bank, fl_arr_long words, uint64_t tick, Three__1452 at);
-Float nemi_fdg_bank_wall_float(fl_arr_Float bank, fl_arr_long words, uint64_t tick, Three__1454 at);
+fl_arr_Float nemi_fdg_bank_now_float(fl_arr_Float bank, fl_arr_long words, uint64_t tick, Three__1468 at);
+Three__1466 nemi_fdg_bank_way(fl_arr_Fix bank, fl_arr_long words);
+Three__1468 nemi_fdg_bank_way_float(fl_arr_Float bank, fl_arr_long words);
+Fix nemi_fdg_bank_inside(fl_arr_Fix bank, fl_arr_long words, Three__1466 at);
+Float nemi_fdg_bank_inside_float(fl_arr_Float bank, fl_arr_long words, Three__1468 at);
+Fix nemi_fdg_bank_wall(fl_arr_Fix bank, fl_arr_long words, uint64_t tick, Three__1466 at);
+Float nemi_fdg_bank_wall_float(fl_arr_Float bank, fl_arr_long words, uint64_t tick, Three__1468 at);
 void nemi_fdg_bank_rain(fl_arr_Fix push, fl_arr_Fix banks, fl_arr_long words, fl_arr_Fix places, uint64_t tick);
 void nemi_fdg_bank_rain_float(fl_arr_Float push, fl_arr_Float banks, fl_arr_long words, fl_arr_Float places, uint64_t tick);
 void nemi_fdg_bank_drift(fl_arr_Fix banks, fl_arr_long words, uint64_t tick);
 void nemi_fdg_bank_drift_float(fl_arr_Float banks, fl_arr_long words, uint64_t tick);
-void nemi_fdg_weather_sample(fl_arr_Fix a0, fl_arr_Fix air, int32_t kind, bool misty, fl_arr_Fix cell, Three__1452 blows, fl_arr_Fix banks, fl_arr_long words, uint64_t tick, Three__1452 at);
-void nemi_fdg_weather_sample_float(fl_arr_Float a0, fl_arr_Float air, int32_t kind, bool misty, fl_arr_Float cell, Three__1454 blows, fl_arr_Float banks, fl_arr_long words, uint64_t tick, Three__1454 at);
+void nemi_fdg_weather_sample(fl_arr_Fix a0, fl_arr_Fix air, int32_t kind, bool misty, fl_arr_Fix cell, Three__1466 blows, fl_arr_Fix banks, fl_arr_long words, uint64_t tick, Three__1466 at);
+void nemi_fdg_weather_sample_float(fl_arr_Float a0, fl_arr_Float air, int32_t kind, bool misty, fl_arr_Float cell, Three__1468 blows, fl_arr_Float banks, fl_arr_long words, uint64_t tick, Three__1468 at);
 int32_t nemi_fdg_lightning_strokes(fl_arr_Fix a0, fl_arr_u64 bits, fl_arr_Fix banks, fl_arr_long words, uint64_t seed, uint64_t tick, int64_t rate);
 int32_t nemi_fdg_lightning_strokes_float(fl_arr_Float a0, fl_arr_u64 bits, fl_arr_Float banks, fl_arr_long words, uint64_t seed, uint64_t tick, int64_t rate);
-bool nemi_fdg_lightning_thunder(fl_arr_Fix a0, fl_arr_long ticks, Three__1452 start, Three__1452 end, Three__1452 ear, Fix power, Fix sound, int64_t rate);
-bool nemi_fdg_lightning_thunder_float(fl_arr_Float a0, fl_arr_long ticks, Three__1454 start, Three__1454 end, Three__1454 ear, Float power, Float sound, int64_t rate);
-int32_t nemi_fdg_lightning_bolt(fl_arr_Fix a0, Three__1452 start, Three__1452 end, uint64_t seed);
-int32_t nemi_fdg_lightning_bolt_float(fl_arr_Float a0, Three__1454 start, Three__1454 end, uint64_t seed);
+bool nemi_fdg_lightning_thunder(fl_arr_Fix a0, fl_arr_long ticks, Three__1466 start, Three__1466 end, Three__1466 ear, Fix power, Fix sound, int64_t rate);
+bool nemi_fdg_lightning_thunder_float(fl_arr_Float a0, fl_arr_long ticks, Three__1468 start, Three__1468 end, Three__1468 ear, Float power, Float sound, int64_t rate);
+int32_t nemi_fdg_lightning_bolt(fl_arr_Fix a0, Three__1466 start, Three__1466 end, uint64_t seed);
+int32_t nemi_fdg_lightning_bolt_float(fl_arr_Float a0, Three__1468 start, Three__1468 end, uint64_t seed);
 bool nemi_fdg_vehicle_sound(int32_t kind, fl_arr_Fix numbers, fl_arr_int counts);
 bool nemi_fdg_vehicle_sound_float(int32_t kind, fl_arr_Float numbers, fl_arr_int counts);
 bool nemi_fdg_vehicle_sound_state(fl_arr_Fix state, fl_arr_long words);
@@ -9148,26 +9189,26 @@ int32_t nemi_fdg_vehicle_step_float(int32_t kind, fl_arr_Float numbers, fl_arr_i
 fl_arr_int nemi_fdg_traffic_net(int32_t wide, int32_t high, fl_arr_u8 road, Fix lane, int32_t parking, int32_t widest, fl_arr_int road_at, fl_arr_int junction_at);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_traffic_net_float(int32_t wide, int32_t high, fl_arr_u8 road, Float lane, int32_t parking, int32_t widest, fl_arr_int road_at, fl_arr_int junction_at);
-Flat__1473 nemi_fdg_traffic_heading(fl_arr_Fix line, fl_arr_Fix at, Fix along);
-Flat__1479 nemi_fdg_traffic_heading_float(fl_arr_Float line, fl_arr_Float at, Float along);
-Flat__1473 nemi_fdg_traffic_middle(fl_arr_Fix line, fl_arr_Fix at, Fix size, Fix along);
-Flat__1479 nemi_fdg_traffic_middle_float(fl_arr_Float line, fl_arr_Float at, Float size, Float along);
-Flat__1473 nemi_fdg_traffic_place(fl_arr_Fix line, fl_arr_Fix at, Fix size, Fix along, Fix across);
-Flat__1479 nemi_fdg_traffic_place_float(fl_arr_Float line, fl_arr_Float at, Float size, Float along, Float across);
-Flat__1473 nemi_fdg_traffic_nearest(fl_arr_Fix line, fl_arr_Fix at, Flat__1473 p);
-Flat__1479 nemi_fdg_traffic_nearest_float(fl_arr_Float line, fl_arr_Float at, Flat__1479 p);
+Flat__1487 nemi_fdg_traffic_heading(fl_arr_Fix line, fl_arr_Fix at, Fix along);
+Flat__1493 nemi_fdg_traffic_heading_float(fl_arr_Float line, fl_arr_Float at, Float along);
+Flat__1487 nemi_fdg_traffic_middle(fl_arr_Fix line, fl_arr_Fix at, Fix size, Fix along);
+Flat__1493 nemi_fdg_traffic_middle_float(fl_arr_Float line, fl_arr_Float at, Float size, Float along);
+Flat__1487 nemi_fdg_traffic_place(fl_arr_Fix line, fl_arr_Fix at, Fix size, Fix along, Fix across);
+Flat__1493 nemi_fdg_traffic_place_float(fl_arr_Float line, fl_arr_Float at, Float size, Float along, Float across);
+Flat__1487 nemi_fdg_traffic_nearest(fl_arr_Fix line, fl_arr_Fix at, Flat__1487 p);
+Flat__1493 nemi_fdg_traffic_nearest_float(fl_arr_Float line, fl_arr_Float at, Flat__1493 p);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Fix nemi_fdg_traffic_lane_line(fl_arr_Fix line, fl_arr_Fix at, Fix size, Fix across, Fix from, Fix to, int32_t way);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Float nemi_fdg_traffic_lane_line_float(fl_arr_Float line, fl_arr_Float at, Float size, Float across, Float from, Float to, int32_t way);
-bool nemi_fdg_traffic_drive(fl_arr_Fix a0, Fix steer, Fix throttle, Fix brake, Fix near, Fix yaw, Fix speed, Flat__1473 from, Flat__1473 to, Fix wanted);
-bool nemi_fdg_traffic_drive_float(fl_arr_Float a0, Float steer, Float throttle, Float brake, Float near, Float yaw, Float speed, Flat__1479 from, Flat__1479 to, Float wanted);
-Flat__1473 nemi_fdg_traffic_pursue(Flat__1473 p, fl_arr_Fix points, Fix ahead);
-Flat__1479 nemi_fdg_traffic_pursue_float(Flat__1479 p, fl_arr_Float points, Float ahead);
+bool nemi_fdg_traffic_drive(fl_arr_Fix a0, Fix steer, Fix throttle, Fix brake, Fix near, Fix yaw, Fix speed, Flat__1487 from, Flat__1487 to, Fix wanted);
+bool nemi_fdg_traffic_drive_float(fl_arr_Float a0, Float steer, Float throttle, Float brake, Float near, Float yaw, Float speed, Flat__1493 from, Flat__1493 to, Float wanted);
+Flat__1487 nemi_fdg_traffic_pursue(Flat__1487 p, fl_arr_Fix points, Fix ahead);
+Flat__1493 nemi_fdg_traffic_pursue_float(Flat__1493 p, fl_arr_Float points, Float ahead);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Fix nemi_fdg_traffic_bend(Flat__1473 a, Flat__1473 b, Flat__1473 c, int32_t steps);
+fl_arr_Fix nemi_fdg_traffic_bend(Flat__1487 a, Flat__1487 b, Flat__1487 c, int32_t steps);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Float nemi_fdg_traffic_bend_float(Flat__1479 a, Flat__1479 b, Flat__1479 c, int32_t steps);
+fl_arr_Float nemi_fdg_traffic_bend_float(Flat__1493 a, Flat__1493 b, Flat__1493 c, int32_t steps);
 void nemi_fdg_traffic_walk_field(int32_t wide, int32_t high, fl_arr_u8 walk, int32_t start, fl_arr_int steps, fl_arr_int before, int32_t most);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_traffic_walk_way(int32_t wide, int32_t high, fl_arr_u8 walk, int32_t start, int32_t goal, fl_arr_int seen, int32_t stamp, fl_arr_int steps, fl_arr_int before, int32_t most);
@@ -9218,8 +9259,8 @@ int64_t nemi_fdg_combat_shake(fl_arr_long c, fl_arr_u32 w, fl_arr_long poise, fl
 bool nemi_fdg_combat_parried(fl_arr_long c, fl_arr_u32 w, fl_arr_u32 t, fl_arr_u8 marks, int64_t tick);
 bool nemi_fdg_combat_sound_shape(fl_arr_Fix shape, int32_t kind);
 bool nemi_fdg_combat_sound_shape_float(fl_arr_Float shape, int32_t kind);
-void nemi_fdg_combat_place(fl_arr_Fix shape, fl_arr_Fix pose, fl_arr_Fix a2);
-void nemi_fdg_combat_place_float(fl_arr_Float shape, fl_arr_Float pose, fl_arr_Float a2);
+void nemi_fdg_combat_place(fl_arr_Fix shape, fl_arr_Fix placed, fl_arr_Fix a2);
+void nemi_fdg_combat_place_float(fl_arr_Float shape, fl_arr_Float placed, fl_arr_Float a2);
 bool nemi_fdg_combat_overlap(fl_arr_Fix a, int32_t a_kind, fl_arr_Fix b, int32_t b_kind);
 bool nemi_fdg_combat_overlap_float(fl_arr_Float a, int32_t a_kind, fl_arr_Float b, int32_t b_kind);
 bool nemi_fdg_combat_sound_strikes(fl_arr_long b, fl_arr_long blows, fl_arr_int starts, fl_arr_long ids, fl_arr_Fix numbers, fl_arr_u8 bytes, fl_arr_u32 spans);
@@ -9531,6 +9572,43 @@ fl_arr_long nemi_fdg_diplomacy_step(fl_arr_long pairs, fl_arr_long factions, fl_
 fl_arr_long nemi_fdg_diplomacy_advise(fl_arr_long pairs, fl_arr_long factions, fl_arr_long rules, int64_t truce, int64_t shared, int64_t war, fl_arr_long facts, int64_t own);
 int32_t nemi_fdg_choices_act(uint64_t knows, fl_arr_u64 words, fl_arr_int numbers, int64_t budget);
 void nemi_fdg_choices_agree(fl_arr_u64 ids, fl_arr_int least, fl_arr_u64 offers, fl_arr_u64 who, fl_arr_int worth, int64_t budget, fl_arr_long a6);
+void nemi_fdg_capture_clean(fl_arr_f32 n, fl_arr_u8 marks, CleanRules rules, fl_arr_f32 shaking, fl_arr_f32 bones, fl_arr_int counts);
+void nemi_fdg_capture_smooth(fl_arr_f32 n, fl_arr_u8 marks, CleanRules rules);
+void nemi_fdg_capture_follow(fl_arr_f32 state, fl_arr_u8 started, fl_arr_f32 n, fl_arr_u8 marks, float seconds, CleanRules rules);
+void nemi_fdg_capture_bones(fl_arr_f32 n, fl_arr_u8 marks, float least, fl_arr_f32 to);
+void nemi_fdg_capture_even(fl_arr_f32 n, fl_arr_u8 marks, fl_arr_f32 bones, float least);
+void nemi_fdg_capture_usual_bones(float height, fl_arr_f32 to);
+float nemi_fdg_capture_scale(fl_arr_f32 n, fl_arr_u8 marks, fl_arr_f32 bones, float least, float slack);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_capture_lift(fl_arr_f32 n, fl_arr_u8 marks, LiftRules rules, fl_arr_f32 known, fl_arr_f32 told);
+int32_t nemi_fdg_capture_ground(fl_arr_f32 n, fl_arr_u8 marks, FeetRules rules, fl_arr_f32 to);
+void nemi_fdg_capture_stands(fl_arr_f32 n, fl_arr_u8 marks, FeetRules rules, bool by_hips, fl_arr_u8 left, fl_arr_u8 right);
+float nemi_fdg_capture_slide(fl_arr_f32 n, fl_arr_u8 marks, fl_arr_u8 left, fl_arr_u8 right);
+void nemi_fdg_capture_reach(fl_arr_vec3 leg, vec3 target);
+void nemi_fdg_capture_holds(fl_arr_f32 n, fl_arr_u8 marks, fl_arr_u8 left, fl_arr_u8 right, float ease, fl_arr_f32 to);
+void nemi_fdg_capture_hold(fl_arr_f32 n, fl_arr_u8 marks, fl_arr_u8 left, fl_arr_u8 right, FeetRules rules);
+void nemi_fdg_capture_feet(fl_arr_f32 n, fl_arr_u8 marks, FeetRules rules, int32_t wish, fl_arr_u8 left, fl_arr_u8 right, fl_arr_f32 plane, fl_arr_int counts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_capture_roles(fl_arr_str names, fl_arr_int parents, fl_arr_str wanted, fl_arr_int nodes);
+bool nemi_fdg_capture_rest(fl_arr_Row rest, fl_arr_int parents, fl_arr_int order, fl_arr_int nodes, fl_arr_mat4 world, fl_arr_vec4 turns, fl_arr_vec4 body, fl_arr_f32 leg);
+void nemi_fdg_capture_solve(fl_arr_Row rest, fl_arr_int parents, fl_arr_int order, fl_arr_int nodes, fl_arr_mat4 world, fl_arr_vec4 turns, fl_arr_vec4 body, fl_arr_f32 n, fl_arr_u8 marks, float scale, float least, vec3 origin, int32_t way, fl_arr_vec4 to);
+float nemi_fdg_capture_leg(fl_arr_f32 n, fl_arr_u8 marks, float least);
+void nemi_fdg_capture_find_fingers(fl_arr_str names, fl_arr_int firsts, fl_arr_int children, int32_t hand, fl_arr_int to);
+void nemi_fdg_capture_fingers(fl_arr_Row rows, fl_arr_int parents, fl_arr_int order, fl_arr_mat4 rest, fl_arr_int hands, fl_arr_int chains, fl_arr_int seen, fl_arr_f32 points);
+void nemi_fdg_capture_finger_rows(fl_arr_int parents, fl_arr_mat4 rest, fl_arr_int hands, fl_arr_int chains, fl_arr_vec4 to);
+bool nemi_fdg_capture_usable(fl_arr_f32 points, int32_t side, float least);
+void nemi_fdg_capture_face(fl_arr_f32 points, fl_arr_u8 seen, fl_arr_f32 to);
+void nemi_fdg_capture_face_measure(fl_arr_f32 points, fl_arr_f32 to);
+void nemi_fdg_capture_face_still(fl_arr_f32 measures, fl_arr_f32 to);
+void nemi_fdg_capture_face_channels(fl_arr_f32 measures, fl_arr_f32 still, fl_arr_f32 to);
+void nemi_fdg_capture_face_smooth(fl_arr_f32 frames, float half);
+void nemi_fdg_capture_face_sample(fl_arr_f32 frames, float now, fl_arr_f32 to);
+void nemi_fdg_capture_crop(fl_arr_u32 pixels, int32_t wide, int32_t high, int32_t turn, fl_arr_f32 part, int32_t net_wide, int32_t net_high, fl_arr_f32 mean, fl_arr_f32 spread, bool blue_first, fl_arr_f32 to);
+float nemi_fdg_capture_colour(fl_arr_u32 pixels, int32_t wide, int32_t high, int32_t turn, float x, float y, int32_t which);
+void nemi_fdg_capture_maps(fl_arr_f32 maps, int32_t many, int32_t high, int32_t wide, int32_t net_wide, int32_t net_high, fl_arr_f32 to);
+void nemi_fdg_capture_lines(fl_arr_f32 columns, fl_arr_f32 rows, int32_t many, int32_t wide, int32_t high, float ratio, fl_arr_f32 to);
+void nemi_fdg_capture_fit(fl_arr_f32 part, float shape, float more);
+void nemi_fdg_capture_around(fl_arr_f32 points, fl_arr_f32 sure, float least, int32_t fewest, float shape, float more, fl_arr_f32 to);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
