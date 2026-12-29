@@ -1,0 +1,70 @@
+// A game hands a model to the renderer of scenes (Renderer3D::drawModel): the wind of the scene gets it first, then all who collect what is in the
+// scene whether a picture sees it or not, then the queue of the picture.
+use drawn_model
+use model_kept
+use model_moves
+use model_queue
+
+// Who else wants the draws. The draw is only lent: a taker copies what it needs.
+struct Takers {
+	shadow_pages: fn(drawn_model.Draw) // of the sun; before anything is refused
+	asks_sure: bool // they are collected now
+	copies: fn(drawn_model.Draw)
+	rays, occlusion: fn(drawn_model.Draw, bool) // whether it has a stream of vertices
+	baker: (fn(drawn_model.Draw, [mat4]))? // of light: what never moves, with each node in the world
+	last_picture: fn(drawn_model.Draw) // what was where, by the `id`
+	forget_last: fn(u64)
+	probe_wants: fn(vec3, vec3) -> bool // a box that nobody sees now
+}
+
+fn no_takers() -> Takers {
+	return Takers { shadow_pages: _ => _nothing(), asks_sure: false, copies: _ => _nothing(), rays: (_, _b) => _nothing(),
+		occlusion: (_, _b) => _nothing(), baker: none, last_picture: _ => _nothing(), forget_last: _ => _nothing(), probe_wants: (_, _b) => false }
+}
+
+fn _nothing() {}
+
+struct Scene {
+	queue: model_queue.Queue
+	kept: model_kept.Kept
+	air: model_moves.Air
+	now: model_moves.Now
+	takers: Takers
+}
+
+// `first`: the draw comes from the game; false for one that a part of the renderer hands on.
+fn draw(s: Scene, d: drawn_model.Draw, first: bool) {
+	if d.model.vertices==0||len(d.model.nodes)==0||d.layers&s.queue.mask==0 {
+		if first&&s.takers.asks_sure { s.takers.shadow_pages(d) }
+		return
+	}
+	model_moves.blow(s.air, d, (a, trusts) => _draw(s, a, trusts, first))
+}
+
+fn _draw(s: Scene, d: drawn_model.Draw, trusts, first: bool) {
+	let q = s.queue
+	let t = s.takers
+	if first&&t.asks_sure { t.shadow_pages(d) }
+	if !model_queue.is_wanted(q, d) { return }
+	t.copies(d)
+	var ready = true
+	if let v = d.stream { ready = model_moves.stream_ready(s.now, d.model, v) }
+	let trouble = model_queue.stream_trouble(d, ready)
+	if trouble!="" { // it must not appear without its movement
+		q.trouble = trouble
+		return
+	}
+	let streams = d.stream!=none
+	d.sure = drawn_model.Sure { stream: false, moves: false, wind: false, card: false }
+	if t.asks_sure { d.sure = model_moves.sure(s.now, d, trusts) }
+	t.rays(d, streams)
+	t.occlusion(d, streams)
+	if !streams { t.last_picture(d) } else if d.id!=0 { t.forget_last(d.id) }
+	if let bake = t.baker {
+		if d.flags&drawn_model.STATIC!=0&&d.only_material<0&&len(d.materials)==0 {
+			let m = d.model
+			bake(d, map(len(d.places)==len(m.nodes) ? d.places : m.rest, p => drawn_model.times(d.world, p)))
+		}
+	}
+	model_kept.queue(s.kept, q, d, model_moves.own_level(d), t.probe_wants)
+}

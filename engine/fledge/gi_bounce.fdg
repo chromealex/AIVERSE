@@ -66,13 +66,13 @@ fn good_lamp(l: GiLamp) -> bool {
 // 0: the lamps can be used and are in the order of their keys now; 1: a number is wrong; 2: a key comes twice.
 fn arrange(lamps: [GiLamp]) -> int {
 	for l in lamps { if !good_lamp(l) { return 1 } }
-	sort_by(lamps, (a, b) => _key_before(a.key, b.key))
+	sort_by(lamps, (a, b) => key_before(a.key, b.key))
 	for i in 1..len(lamps) { if lamps[i].key==lamps[i-1].key { return 2 } }
 	return 0
 }
 
 // The keys are numbers without a sign.
-fn _key_before(a, b: long) -> bool = (a<0)==(b<0) ? a<b : b<0
+fn key_before(a, b: long) -> bool = (a<0)==(b<0) ? a<b : b<0
 
 fn _same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
 
@@ -98,7 +98,7 @@ fn lamps_changed(slots: [gi_lattice.GiSlot], l: gi_lattice.GiLattice, before, no
 fn _differ(all, others: [GiLamp], out: [GiLamp]) {
 	var k = 0
 	for l in all {
-		while k<len(others)&&_key_before(others[k].key, l.key) { k += 1 }
+		while k<len(others)&&key_before(others[k].key, l.key) { k += 1 }
 		if k>=len(others)||others[k].key!=l.key||!_same(others[k], l) { push(out, l) }
 	}
 }

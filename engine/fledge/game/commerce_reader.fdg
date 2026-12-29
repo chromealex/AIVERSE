@@ -1,0 +1,109 @@
+// Reads the part "commerce" of a game's rules: the bank, businesses, offers of shops, the length of a day.
+use game/commerce
+use game/num
+use game/rule_book as book
+use game_rows as doc
+use rules_doc
+
+const _WHERE = "commerce"
+
+// `resources` are the names of the resources of the rules.
+fn read(r: book.Reader, j: doc.At, resources: [str]) -> commerce.CommerceRules! {
+	let out = commerce.new_commerce_rules()
+	if !book.is_object(r, j) { return out }
+	out.enabled = true
+	let money = book.word(r, j, "currency", "")
+	out.currency = book.index_of(resources, money)
+	if money==""||out.currency<0 { book.no("commerce.currency", "name a resource of the rules (got '"+money+"')")? }
+	out.day_minutes = book.positive(r, j, "dayMinutes", out.day_minutes, _WHERE)?
+	let ticks = num.cut(num.times(num.times(out.day_minutes, 60), r.rate)+num.ratio(1, 2))
+	if ticks<1||ticks>100000000 { book.no("commerce.dayMinutes", "out of range")? }
+	out.day_ticks = ticks
+	out.week_days = _between(r, j, "weekDays", 7, 1, 365, "commerce.weekDays", "1..365")?
+	out.range_ = book.not_negative(r, j, "range", out.range_, _WHERE)?
+	out.sell_share = _share(r, j, "sellShare", out.sell_share, _WHERE)?
+	_bank(r, out, book.at(r, j, "bank"))?
+	for m in _named(r, j, "businesses")? { book.place(out.businesses, _business(r, m)?, (a, b) => a.id<b.id) }
+	if len(out.businesses)>4096 { book.no("commerce.businesses", "too many")? }
+	out.manager_wage_week = book.not_negative(r, j, "managerWageWeek", out.manager_wage_week, _WHERE)?
+	out.unmanaged_share = _share(r, j, "unmanagedShare", out.unmanaged_share, _WHERE)?
+	if book.has_key(r, j, "accounts") {
+		let a = book.word(r, j, "accounts", "")
+		if a!="slots"&&a!="external" { book.no("commerce.accounts", "'slots' or 'external'")? }
+		out.external_accounts = a=="external"
+	}
+	out.absent_days = _between(r, j, "absentDays", 0, 0, 1000000, "commerce.absentDays", "out of range")?
+	if book.has_key(r, j, "storage") { out.storage = book.texts(r, j, "storage") }
+	for m in _named(r, j, "offers")? { book.place(out.offers, _offer(r, m)?, (a, b) => a.id<b.id) }
+	return out
+}
+
+fn _between(r: book.Reader, j: doc.At, key: str, other, low, high: long, where, what: str) -> int! {
+	let n = long(rules_doc.int_of(book.whole(r, j, key, other)?))
+	if n<low||n>high { book.no(where, what)? }
+	return int(n)
+}
+
+fn _share(r: book.Reader, j: doc.At, key: str, other: num.Num, where: str) -> num.Num! {
+	let v = book.not_negative(r, j, key, other, where)?
+	if v>num.of(1) { book.no(where+"."+key, "at most 1")? }
+	return v
+}
+
+// The members of an object that may be missing.
+fn _named(r: book.Reader, j: doc.At, key: str) -> [rules_doc.Member]! {
+	let list = book.at(r, j, key)
+	if !book.is_object(r, list)&&!book.is_null(r, list) { book.no("commerce."+key, "expected an object")? }
+	return rules_doc.members(r.b, list)
+}
+
+fn _bank(r: book.Reader, out: commerce.CommerceRules, b: doc.At) -> ! {
+	let w = "commerce.bank"
+	if !book.is_object(r, b) {
+		if !book.is_null(r, b) { book.no(w, "expected an object")? }
+		return
+	}
+	out.rate_week = book.not_negative(r, b, "rateWeek", out.rate_week, w)?
+	out.unsecured = book.not_negative(r, b, "unsecured", out.unsecured, w)?
+	out.collateral_share = _share(r, b, "collateralShare", out.collateral_share, w)?
+	out.term_weeks = rules_doc.int_of(book.whole(r, b, "termWeeks", 20)?)
+	out.grace_weeks = rules_doc.int_of(book.whole(r, b, "graceWeeks", 2)?)
+	if out.term_weeks<1||out.term_weeks>10000 { book.no(w+".termWeeks", "1..10000")? }
+	if out.grace_weeks<0||out.grace_weeks>200 { book.no(w+".graceWeeks", "0..200")? }
+}
+
+fn _business(r: book.Reader, m: rules_doc.Member) -> commerce.BusinessType! {
+	let w = "commerce.businesses."+m.name
+	let j = m.value
+	if !book.is_object(r, j) { book.no(w, "expected an object")? }
+	let setup = book.not_negative(r, j, "setup", num.zero(), w)?
+	let income = book.not_negative(r, j, "incomeDay", num.zero(), w)?
+	let cost = book.not_negative(r, j, "costDay", num.zero(), w)?
+	let staff = _between(r, j, "staff", 0, 0, 200, w+".staff", "0..200")?
+	let wage = book.not_negative(r, j, "wageWeek", num.zero(), w)?
+	let ticket = book.not_negative(r, j, "ticket", num.part(income, 20), w)?
+	return commerce.BusinessType { id: m.name, name: book.word(r, j, "name", m.name), kinds: book.texts(r, j, "kinds"), setup, income_day: income, cost_day: cost, staff, wage_week: wage, ticket }
+}
+
+fn _offer(r: book.Reader, m: rules_doc.Member) -> commerce.CommerceOffer! {
+	let w = "commerce.offers."+m.name
+	let j = m.value
+	if !book.is_object(r, j) { book.no(w, "expected an object")? }
+	let price = book.not_negative(r, j, "price", num.zero(), w)?
+	let weapon = book.word(r, j, "weapon", "")
+	let ammo = rules_doc.int_of(book.whole(r, j, "ammo", 0)?)
+	let vehicle = book.has_key(r, j, "vehicle") ? book.some_type(r, book.word(r, j, "vehicle", ""), w+".vehicle")? : -1
+	if (weapon=="")==(vehicle<0) { book.no(w, "give either \"weapon\" or \"vehicle\"")? }
+	if weapon!=""&&(ammo<0||ammo>100000) { book.no(w+".ammo", "out of range")? }
+	return commerce.CommerceOffer { id: m.name, name: book.word(r, j, "name", m.name), kinds: book.texts(r, j, "kinds"), price, weapon, ammo, vehicle }
+}
+
+fn _read(text: str) -> commerce.CommerceRules! = read(book.over(text, ["tank", "miner", "crate"])?, doc.At { row: 0 }, ["gold"])?
+
+test "a business and an offer" {
+	let r = _read("{\"currency\": \"gold\", \"dayMinutes\": 1, \"businesses\": {\"pub\": {\"incomeDay\": 100}}, \"offers\": {\"car\": {\"vehicle\": \"tank\", \"price\": 7}}}")?
+	assert r.currency==0&&r.day_ticks==1200&&r.businesses[0].ticket==num.of(5)&&r.offers[0].vehicle==0&&r.storage[0]=="flat"
+	assert book.why_not(_read("{\"currency\": \"zz\"}"))=="commerce.currency: name a resource of the rules (got 'zz')"
+	assert book.why_not(_read("{\"currency\": \"gold\", \"offers\": {\"x\": {}}}"))=="commerce.offers.x: give either \"weapon\" or \"vehicle\""
+	assert book.why_not(_read("{\"currency\": \"gold\", \"sellShare\": 2}"))=="commerce.sellShare: at most 1"
+}

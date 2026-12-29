@@ -1,0 +1,192 @@
+// The bytes of Protocol Buffers (proto3), for the modules that tools/protoc/nemi_protoc.py --fledge writes. A damaged message never stops a
+// reader: `ok` gets false, and all that follows is empty.
+// GPU-TWIN: exempt — bytes of a network. SIMD: exempt — the same.
+use encoding
+
+const VARINT = 0
+const I64 = 1
+const BYTES = 2
+const I32 = 5
+const MOST_DEPTH = 100
+
+// ---------------------------------------------------------------- writing: a value alone (it stands in a packed row), or behind its number
+
+fn varint(out: [u8], v: u64) {
+	var x = v
+	while x>=0x80 {
+		push(out, int(x&0x7f)|0x80)
+		x = x>>7
+	}
+	push(out, int(x))
+}
+
+fn _little(out: [u8], v: u64, n: int) { for i in 0..n { push(out, int((v>>(8*i))&0xff)) } }
+
+fn raw_int32(out: [u8], v: int) { varint(out, u64(long(v))) } // ten bytes below zero
+fn raw_int64(out: [u8], v: long) { varint(out, u64(v)) }
+fn raw_uint32(out: [u8], v: long) { varint(out, u64(v&0xffffffff)) }
+fn raw_uint64(out: [u8], v: u64) { varint(out, v) }
+fn raw_sint32(out: [u8], v: int) { raw_sint64(out, v) }
+fn raw_sint64(out: [u8], v: long) { varint(out, unchecked(u64(v)<<1)^u64(v>>63)) }
+fn raw_bool(out: [u8], v: bool) { push(out, v ? 1 : 0) }
+fn raw_fixed32(out: [u8], v: long) { _little(out, u64(v), 4) }
+fn raw_fixed64(out: [u8], v: u64) { _little(out, v, 8) }
+fn raw_sfixed32(out: [u8], v: int) { _little(out, u64(long(v)), 4) }
+fn raw_sfixed64(out: [u8], v: long) { _little(out, u64(v), 8) }
+fn raw_float(out: [u8], v: f32) { _little(out, encoding.f32_bits(f64(v)), 4) }
+fn raw_double(out: [u8], v: f64) { _little(out, encoding.f64_bits(v), 8) }
+
+fn tag(out: [u8], field, wire: int) { varint(out, u64(long(field)<<3|long(wire))) }
+
+fn put_bytes(out: [u8], field: int, v: [u8]) {
+	tag(out, field, BYTES)
+	varint(out, u64(len(v)))
+	for b in v { push(out, b) }
+}
+
+fn put_string(out: [u8], field: int, v: str) {
+	tag(out, field, BYTES)
+	varint(out, u64(len(v)))
+	for b in v { push(out, b) }
+}
+
+// Not left out: also a -0.0 is written.
+fn is_zero(v: f64) -> bool = encoding.f64_bits(v)==0
+
+// ---------------------------------------------------------------- reading
+
+struct Reader {
+	d: [u8]
+	at, end: int
+	ok: bool
+	depth: int
+	field, wire: int // of the value that comes next
+}
+
+fn reader(d: [u8]) -> Reader { return Reader { d, at: 0, end: len(d), ok: true, depth: 0, field: 0, wire: 0 } }
+
+fn fail(r: Reader) {
+	r.ok = false
+	r.at = r.end
+}
+
+fn _varint(r: Reader) -> u64 {
+	var v: u64 = 0
+	var shift = 0
+	while shift<70 {
+		if r.at>=r.end { break }
+		let b: int = r.d[r.at]
+		r.at++
+		if shift==63&&b>1 { break }
+		v = v|u64(b&0x7f)<<shift
+		if b<0x80 { return v }
+		shift += 7
+	}
+	fail(r)
+	return 0
+}
+
+// Goes to the next value: false at the end, and for damaged bytes.
+fn next(r: Reader) -> bool {
+	if !r.ok||r.at>=r.end { return false }
+	let key = _varint(r)
+	r.field = int((key>>3)&0x1fffffff)
+	r.wire = int(key&7)
+	if r.ok&&(key>0xffffffff||r.field==0||r.wire>5) { fail(r) }
+	return r.ok
+}
+
+fn _jump(r: Reader, n: u64) { if n>u64(r.end-r.at) { fail(r) } else { r.at += int(n) } }
+
+fn skip(r: Reader) {
+	match r.wire {
+		0 => { _varint(r) }
+		1 => _jump(r, 8)
+		2 => _jump(r, _varint(r))
+		5 => _jump(r, 4)
+		_ => fail(r) // groups
+	}
+}
+
+fn _number(r: Reader) -> u64 {
+	if r.wire==VARINT { return _varint(r) }
+	fail(r)
+	return 0
+}
+
+fn _fixed(r: Reader, wire, n: int) -> u64 {
+	if r.wire!=wire||r.end-r.at<n {
+		fail(r)
+		return 0
+	}
+	var v: u64 = 0
+	for i in 0..n { v = v|u64(r.d[r.at+i])<<(8*i) }
+	r.at += n
+	return v
+}
+
+fn _low(v: u64) -> int {
+	let x = long(v&0xffffffff)
+	return int(x>0x7fffffff ? x-0x100000000 : x)
+}
+
+fn int32(r: Reader) -> int { return _low(_number(r)) }
+fn int64(r: Reader) -> long { return long(_number(r)) }
+fn uint32(r: Reader) -> long { return long(_number(r)&0xffffffff) }
+fn uint64(r: Reader) -> u64 { return _number(r) }
+fn sint32(r: Reader) -> int {
+	let v = _number(r)&0xffffffff
+	return _low(v>>1^(v&1)*0xffffffff)
+}
+fn sint64(r: Reader) -> long {
+	let v = _number(r)
+	return long(v>>1)^-long(v&1)
+}
+fn bool_(r: Reader) -> bool { return _number(r)!=0 }
+fn fixed32(r: Reader) -> long { return long(_fixed(r, I32, 4)) }
+fn fixed64(r: Reader) -> u64 { return _fixed(r, I64, 8) }
+fn sfixed32(r: Reader) -> int { return _low(_fixed(r, I32, 4)) }
+fn sfixed64(r: Reader) -> long { return long(_fixed(r, I64, 8)) }
+fn float_(r: Reader) -> f32 { return f32(encoding.f32_from_bits(_fixed(r, I32, 4))) }
+fn double_(r: Reader) -> f64 { return encoding.f64_from_bits(_fixed(r, I64, 8)) }
+
+fn bytes(r: Reader) -> [u8] {
+	let n = r.wire==BYTES ? _varint(r) : u64(0)
+	if r.wire!=BYTES||n>u64(r.end-r.at) {
+		fail(r)
+		return []
+	}
+	let from = r.at
+	r.at += int(n)
+	return r.d[from..r.at]
+}
+
+fn string(r: Reader) -> str { return str(bytes(r)) }
+
+// A message inside. `close` goes back from it.
+fn open(r: Reader) -> Reader {
+	let n = r.wire==BYTES ? _varint(r) : u64(0)
+	let inner = Reader { d: r.d, at: r.at, end: r.at, ok: true, depth: r.depth+1, field: 0, wire: 0 }
+	if r.wire!=BYTES||n>u64(r.end-r.at)||inner.depth>MOST_DEPTH { fail(r) } else {
+		inner.end = r.at+int(n)
+		r.at = inner.end
+	}
+	return inner
+}
+
+fn close(r, inner: Reader) -> bool {
+	if !inner.ok { fail(r) }
+	return r.ok
+}
+
+// A repeated number, packed or not. `wire`: how one of them stands there.
+fn each(r: Reader, wire: int, take: fn(Reader)) {
+	if r.wire!=BYTES {
+		take(r)
+		return
+	}
+	let row = open(r)
+	row.wire = wire
+	while row.at<row.end { take(row) }
+	close(r, row)
+}

@@ -76,6 +76,26 @@ ch.poll();
   in `Status::trailers`; `grpc-message` is percent-decoded.
 - DNS resolution is blocking (`getaddrinfo`, IPv4 preferred, NAT64-safe); connect is non-blocking.
 
+## The client in Fledge
+
+New code uses this one; the C++ above goes when no native module needs it. `engine/fledge/grpc.fdg` has the same rules: one owner, everything is told inside
+of `grpc.step(channel)`.
+
+```
+let config = grpc.config(() => time.monotonic()/1000000)
+config.token = () => token
+let reach = lines.reach(lines.system_trust(), 10000)                  // sockets and TLS of the system
+let ch = grpc.open(config, t => grpc_web.carrier(t, "game/1.0", reach, false, chance), "https://api.example.com")
+let call = my_pb.service_get(ch, request, grpc.usual(), (status, reply) => ...)
+grpc.step(ch)                                                         // every frame
+```
+
+`grpc_h2.carrier` speaks HTTP/2, `grpc_web.carrier` gRPC-Web and the bridge, `web/calls.fdg` (`calls.carrier`) the same through a browser. `wire.pair`
+joins a client and a server in one program, for tests. `nemi_protoc.py --fledge [--grpc]` writes `NAME_pb.fdg` for each `.proto`: a struct, `pack_x` and
+`parse_x` for each message, an enum with values for `oneof`, constants for enums, and functions that call the services.
+
+Tests: `tools/fledge/module_tests.py grpc lines`; in Chromium `tests/web/network/build_calls.sh` and `run.mjs --calls`.
+
 ## Transports
 
 | `Protocol` | Wire | Used for |

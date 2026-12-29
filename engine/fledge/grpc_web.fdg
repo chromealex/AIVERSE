@@ -1,0 +1,295 @@
+// gRPC-Web over HTTP/1.1 for calls with one message and one answer, and the bridge "cs-grpc-bridge-v1" over WebSockets for the others: a block
+// of heads, then messages, and an empty block when nothing follows; the server says the same and ends with a block (docs/grpc.md).
+// GPU-TWIN: exempt — bytes of a network. SIMD: exempt — the same.
+use digests
+use grpc_answer
+use grpc_talk as talk
+use grpc_text
+use http_in
+use net_web
+use wire
+
+enum _Stage { REACHING, ASKED, OPEN }
+
+struct _Call {
+	hear: fn(talk.News)
+	question: talk.Question
+	bridge: bool
+	line: wire.Wire?
+	stage: _Stage
+	reader: http_in.HttpIn
+	key: str // of the question for the bridge
+	out: [u8] // the message of a single call
+	frames: [[u8]] // for the bridge
+	finished, headed, gone, closed: bool
+	part: [u8] // of a message of the WebSocket
+	parts: talk.Unpack
+}
+
+struct _Host {
+	target: talk.Target
+	agent: str
+	reach: wire.Reach
+	bridge: bool // also for single calls
+	masks: [u32]
+	calls: [_Call]
+	idle, leaving: [wire.Wire] // to be used again; to be closed when all went out
+	why: str
+	now: long
+}
+
+// `chance`: any number, other ones for each channel; the masks of WebSockets come from it.
+fn carrier(target: talk.Target, agent: str, reach: wire.Reach, bridge: bool, chance: long) -> talk.Carrier {
+	let c = _Host { target, agent, reach, bridge, masks: [chance&0xffffffff], calls: [], idle: [], leaving: [], why: "", now: 0 }
+	return talk.Carrier { open: (question, hear) => _open(c, question, hear), step: now => _step(c, now), why: () => c.why }
+}
+
+fn _open(c: _Host, question: talk.Question, hear: fn(talk.News)) -> talk.Talk {
+	let one = _Call {
+		hear, question, bridge: !question.single||c.bridge, line: none, stage: REACHING, reader: http_in.reader(true), key: "", out: [], frames: [],
+		finished: false, headed: false, gone: false, closed: false, part: [], parts: talk.unpack(),
+	}
+	push(c.calls, one)
+	return talk.Talk { say: m => _say(one, m), finish: () => _finish(one), drop: () => _cancel(c, one) }
+}
+
+fn _say(one: _Call, message: [u8]) {
+	if one.closed { return }
+	let bytes = talk.packed(message, 0)
+	if one.bridge { push(one.frames, bytes) } else { wire.add(one.out, bytes) }
+}
+
+fn _finish(one: _Call) {
+	if one.closed||one.finished { return }
+	one.finished = true
+	if one.bridge { push(one.frames, talk.packed([], talk.BLOCK)) }
+}
+
+fn _tell(one: _Call, news: talk.News) { if !one.gone { one.hear(news) } }
+
+fn _goodbye(c: _Host, line: wire.Wire) {
+	http_in.say_frame(line, http_in.CLOSE, [3, 0xe8], c.masks) // 1000: all is well
+	push(c.leaving, line)
+}
+
+fn _cancel(c: _Host, one: _Call) {
+	one.gone = true
+	if one.closed { return }
+	one.closed = true
+	if let line = one.line {
+		if one.bridge&&one.stage==OPEN&&line.state==OPEN { _goodbye(c, line) } else { line.shut() }
+	}
+	one.line = none
+}
+
+fn _close(c: _Host, one: _Call, status: talk.Status) {
+	if one.closed { return }
+	one.closed = true
+	if status.code!=talk.OK&&status.code!=talk.CANCELLED { c.why = status.why }
+	_tell(one, End(status))
+	if let line = one.line { line.shut() }
+	one.line = none
+}
+
+fn _lost(c: _Host, one: _Call, why: str) { _close(c, one, talk.status(talk.UNAVAILABLE, why)) }
+
+fn _usable(line: wire.Wire) -> bool = line.state==OPEN&&!line.ended
+
+fn _line(c: _Host, fresh: bool) -> wire.Wire {
+	while !fresh&&len(c.idle)>0 {
+		let line = pop(c.idle)
+		if _usable(line) { return line }
+	}
+	return c.reach.open(c.target.host, c.target.port, c.target.safe, ["http/1.1"], c.now)
+}
+
+fn _step(c: _Host, now: long) {
+	c.now = now
+	for i in 0..len(c.calls) {
+		let one = c.calls[i]
+		if one.closed||!one.bridge&&!one.finished { continue } // a single call goes as a whole
+		if one.line==none { one.line = _line(c, one.bridge) }
+		if let line = one.line {
+			line.step(now)
+			if line.state==FAILED { _lost(c, one, line.why) } else if line.state==OPEN { if one.bridge { _bridge(c, one, line) } else { _single(c, one, line) } }
+		}
+	}
+	c.calls = filter(c.calls, x => !x.closed)
+	for line in c.idle {
+		line.step(now)
+		if !_usable(line) { line.shut() }
+	}
+	c.idle = filter(c.idle, x => _usable(x))
+	for line in c.leaving {
+		line.step(now)
+		if line.state==OPEN&&line.left() { line.shut() }
+	}
+	c.leaving = filter(c.leaving, x => x.state==OPEN)
+}
+
+// ---------------------------------------------------------------- one question, one answer
+
+fn _single(c: _Host, one: _Call, line: wire.Wire) {
+	if one.stage==REACHING {
+		one.stage = ASKED
+		line.say(talk.bytes(grpc_answer.web_question(one.question.path, talk.authority(c.target), c.agent, one.question.heads, len(one.out))))
+		line.say(one.out)
+		line.step(c.now)
+	}
+	let r = one.reader
+	var news = http_in.hear(r, line, false)
+	if news==MORE&&line.ended { news = http_in.end(r) }
+	if news==MORE { return }
+	if news==WRONG {
+		_lost(c, one, $"HTTP: {r.why}")
+		return
+	}
+	let h = answer_heads(r.heads, r.status, r.reason, false)
+	if !h.on {
+		_close(c, one, h.status)
+		return
+	}
+	if http_in.stays(r)&&_usable(line) {
+		push(c.idle, line)
+		one.line = none
+	}
+	_tell(one, Heads(h.heads))
+	answer_of(one.parts, r.body, h.heads, news => _pass(c, one, news))
+}
+
+fn _pass(c: _Host, one: _Call, news: talk.News) {
+	match news {
+		End(status) => _close(c, one, status)
+		_ => _tell(one, news)
+	}
+}
+
+fn answer_heads(heads: [str], status: int, reason: str, browser: bool) -> talk.Heard {
+	let out = talk.no_answer()
+	let list = grpc_answer.web(heads, status, reason, browser, out)
+	return talk.heard(out, list, false)
+}
+
+// The body of an answer to a single call: messages, and its end, which can stand in the heads.
+fn answer_of(parts: talk.Unpack, body: [u8], heads: [str], tell: fn(talk.News)) {
+	let done = [false]
+	talk.feed(parts, body)
+	talk.each(parts, (kind, message) => _part(kind, message, done, tell))
+	if done[0] { return }
+	tell(End(len(parts.bytes)>0 ? talk.status(talk.INTERNAL, "truncated gRPC-Web body") : talk.heard_end(heads, "response without grpc-status", true)))
+}
+
+fn _part(kind: grpc_text.PieceKind, message: [u8], done: [bool], tell: fn(talk.News)) -> bool {
+	if kind==Message {
+		tell(Message(message))
+		return true
+	}
+	done[0] = true
+	tell(End(kind==Block ? talk.heard_end(talk.from_block(message), "trailers without grpc-status", false) : talk.wrong_piece(kind)))
+	return false
+}
+
+// ---------------------------------------------------------------- the bridge
+
+fn _bridge(c: _Host, one: _Call, line: wire.Wire) {
+	if one.stage==REACHING {
+		let raw: [u8] = []
+		for _ in 0..16 {
+			c.masks[0] = net_web.next_mask(c.masks[0])
+			push(raw, int(c.masks[0]>>24))
+		}
+		one.key = str(digests.base64(raw, false, true))
+		line.say(talk.bytes(grpc_answer.bridge_question(one.question.path, talk.authority(c.target), c.agent, one.key)))
+		one.stage = ASKED
+		line.step(c.now)
+	}
+	if one.stage==ASKED&&!_agreed(c, one, line) { return }
+	for f in one.frames { http_in.say_frame(line, http_in.BYTES, f, c.masks) }
+	one.frames = []
+	while !one.closed {
+		if let f = http_in.next_frame(line, false) { _frame(c, one, line, f) } else { break }
+	}
+	if one.closed { return }
+	line.step(c.now)
+	if line.ended { _lost(c, one, "connection closed before trailers") }
+}
+
+fn _agreed(c: _Host, one: _Call, line: wire.Wire) -> bool {
+	let r = one.reader
+	match http_in.hear(r, line, true) {
+		WRONG => {
+			_lost(c, one, $"WebSocket upgrade: {r.why}")
+			return false
+		}
+		MORE => {
+			if line.ended { _lost(c, one, "connection closed during the WebSocket upgrade") }
+			return false
+		}
+		_ => {}
+	}
+	let out = talk.no_answer()
+	let list = grpc_answer.bridge_agreed(r.heads, r.status, net_web.accept_key(one.key), out)
+	let h = talk.heard(out, list, false)
+	if !h.on {
+		_close(c, one, h.status)
+		return false
+	}
+	one.stage = OPEN
+	http_in.say_frame(line, http_in.BYTES, talk.packed(talk.block(one.question.heads), talk.BLOCK), c.masks)
+	return true
+}
+
+fn _frame(c: _Host, one: _Call, line: wire.Wire, f: http_in.FrameIn) {
+	if f.wrong {
+		_close(c, one, talk.status(talk.INTERNAL, "malformed WebSocket frame"))
+		return
+	}
+	match f.kind {
+		Ping => http_in.say_frame(line, http_in.PONG, f.body, c.masks)
+		Pong => {}
+		Close => {
+			http_in.say_frame(line, http_in.CLOSE, len(f.body)>2 ? f.body[..2] : f.body, c.masks)
+			line.step(c.now)
+			_lost(c, one, "stream closed by the server before trailers")
+		}
+		_ => {
+			wire.add(one.part, f.body)
+			if !f.last { return }
+			talk.feed(one.parts, one.part)
+			one.part = []
+			talk.each(one.parts, (kind, message) => _piece(c, one, kind, message))
+		}
+	}
+}
+
+fn _piece(c: _Host, one: _Call, kind: grpc_text.PieceKind, message: [u8]) -> bool {
+	if kind==Message {
+		_tell(one, Message(message))
+		return true
+	}
+	if kind!=Block {
+		_close(c, one, talk.wrong_piece(kind))
+		return false
+	}
+	let h = bridge_heads(message, one.headed)
+	if h.on {
+		one.headed = true
+		_tell(one, Heads(h.heads))
+		return true
+	}
+	// The end; the bridge also sends it as the first block.
+	if let line = one.line {
+		if line.state==OPEN {
+			_goodbye(c, line)
+			one.line = none
+		}
+	}
+	_close(c, one, h.status)
+	return false
+}
+
+fn bridge_heads(block: [u8], headed: bool) -> talk.Heard {
+	let out = talk.no_answer()
+	let list = grpc_answer.bridge(talk.from_block(block), headed, out)
+	return talk.heard(out, list, false)
+}

@@ -192,7 +192,7 @@ fn _custody(g: game.Game, c: traffic.TrafficCar) -> service_state.CustodyCar {
 	if !pools.has(g.custody_car, c.e) {
 		pools.place(g.custody_car, c.e, service_state.new_custody_car())
 	}
-	return service_state.clone_custody_car(pools.get(g.custody_car, c.e))
+	return pools.get(g.custody_car, c.e)
 }
 
 fn _phase_tr_responders(g: game.Game, c: traffic.TrafficCar, value_: int) {

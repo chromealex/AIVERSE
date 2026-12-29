@@ -122,6 +122,11 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Files of a map (`load`, `save` of `core/MapDoc.cpp`, the rest of `core/MapHistoryPersistence.cpp`) | `map_files.fdg`, `safe_files.fdg` | Moved but for the lock and `fs.sync`, waits for the switch |
+| An open project and its history (`core/ProjectHistory.h`, `ProjectHistoryPersistence.cpp`, `Project` of `core/Workspace.cpp`) | `open_project.fdg`, `project_history.fdg` | Moved, waits for the switch: no C++ calls it |
+| History of a map between two runs (`core/MapHistoryPersistence.cpp`) | `map_history.fdg` | Moved, waits for the switch: no C++ calls it |
+| Document of a map and its edits (`core/MapDoc.cpp` without checks and saving, `core/MapDocPlanet.cpp` without checks) | `map_doc.fdg`, `map_edits.fdg` | Moved, waits for the switch: no C++ calls it |
+| Orders in a running match from JSON, their names, units that a filter or the map means | `apps/editor/fledge/play_commands.fdg` | `apps/editor/fledge/PlayCommands.h`; `apps/editor/core/SimTools.cpp` |
 | Folder of Studio plugins: what is installed, files checked against manifests | `apps/editor/fledge/plugin_files.fdg` | a part of `StudioPlugin.cpp` |
 | Operations on graphs of textures and MACRO surfaces, their files, materials of baked pictures | `apps/editor/fledge/texture_graph_ops.fdg`, `texture_graph_files.fdg` | `MaterialOps.cpp` but its host |
 | Operations on materials; materials.json and the files of the materials, saved all or none | `apps/editor/fledge/material_ops.fdg`, `material_library.fdg` | a part of `MaterialOps.cpp`; the host is `MaterialLibrary.cpp` |
@@ -195,6 +200,17 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
   of a gas cell as the highest value, which the check then refused.
 - The mark of a World Process follows the numbers of a map with less than one pixel of difference; a group of areas with a member that may not be scaled shows no preview of a part of it.
 
+## Ready, waits for its callers
+
+The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
+The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` are still C++ only.
+
+- `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
+- `apps/editor/core/ProjectHistory.h`: `project_history.fdg`
+- `apps/editor/core/ProjectHistoryPersistence.cpp`: `project_history.fdg`
+
+`apps/editor/core/MapDoc.cpp` and `MapDocPlanet.cpp` are `map_doc.fdg` and `map_edits.fdg` but for the checks.
+
 ## Slower than the code before
 
 To be made faster before 6.0.0, measured on one core of an x86-64 server.
@@ -217,3 +233,34 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |
 | One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
 | One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |
+
+## Ready, waits for its callers
+
+The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
+
+- `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
+- `engine/scene/SceneRuntime.h`: `scene_owners.fdg`
+- `engine/scene/SceneLoadCoordinator.h`: `scene_loading.fdg`
+- `engine/scene/SceneResourcePipeline.h`: `scene_loading.fdg`
+- `engine/scene/SceneResourceBackend.h`: `scene_supplies.fdg`
+- `engine/scene/SceneStreamingCells.h`: `scene_stream.fdg`, `scene_cells.fdg`
+- `engine/scene/SimulationHost.h`: `scene_worlds.fdg`
+- `engine/scene/SceneCollisionBridge.h`: `scene_colliders.fdg`
+- `engine/scene/SceneCollisionNamespaces.h`: `scene_colliders.fdg`
+- `engine/scene/SceneCollisionPersistence.h`: `scene_colliders.fdg`
+- `engine/scene/PrefabStaticAuthoring.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticDomainRegistry.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticInspector.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticSceneBinding.h`: `scene_configs.fdg`
+- `engine/sim/PrefabStaticCatalog.h`: `scene_configs.fdg`
+- `apps/client/MarkupShortcutInput.h`: `markup_hands.fdg` (`Shortcuts`)
+- `apps/client/MarkupDrawingInput.h`: `markup_hands.fdg` (`Drawing`)
+- `apps/client/MarkupView.h`: `markup_window.fdg` (`near`, `draw_near`, `pull`)
+- `engine/toolkit/RuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/CachedRuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingCpuCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingInstances.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingSurfaceCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
+- `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`

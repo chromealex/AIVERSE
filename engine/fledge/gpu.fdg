@@ -190,6 +190,11 @@ fn update_shared(g: Gpu, buffer: int, data: [u8], n, at: long) -> bool {
 	return _bytes(g.door, UPDATE_SHARED, buffer, at, data, n)!=0
 }
 
+fn update_shared_words(g: Gpu, buffer: int, data: [u32], n, at: long) -> bool {
+	assert n<=long(len(data))
+	return _words(g.door, UPDATE_SHARED, buffer, at, data, 4*n)!=0
+}
+
 fn update_storage(g: Gpu, buffer: int, data: [u32], n, at: long) -> bool {
 	assert n<=long(len(data))
 	return _words(g.door, UPDATE_STORAGE, buffer, at, data, 4*n)!=0

@@ -6,6 +6,22 @@ fn _linked(_: ops.Ask) -> data.Node! { fail("Requires an authenticated HTML5 Stu
 
 fn _shown(_: ops.Ask) -> data.Node! { fail("Open HTML5 Studio and connect its agent link to use this tool") }
 
+const _COMMAND = @"{""properties"":{""command"":{""type"":""string""},""player"":{""type"":""integer""},"+
+	@"""units"":{""description"":""references: id numbers, names or a filter object""},""target"":{""description"":""one reference""},"+
+	@"""at"":{""type"":""array"",""items"":{""type"":""number""}},""x"":{""type"":""number""},""z"":{""type"":""number""},"+
+	@"""type"":{""type"":""string""},""tech"":{""type"":""string""},""ability"":{""type"":""string""},""room"":{""type"":""string""},"+
+	@"""stance"":{""type"":""string""},""phase"":{""type"":""string""},"+
+	@"""dir"":{""description"":""conveyors: e / s / w / n; topdown_ability: [x, z] stick direction""},"+
+	@"""distance"":{""type"":""number""},""escape"":{""type"":""boolean""},""player_ability"":{""type"":""string""},"+
+	@"""percent"":{""type"":""integer""},""param"":{""type"":""integer""},""rect"":{""type"":""array"",""items"":{""type"":""integer""}},"+
+	@"""extra"":{""type"":""integer""},""queue"":{""type"":""boolean""},""atPoint"":{""type"":""boolean""},"+
+	@"""id"":{""type"":""string"",""description"":""script: rules commands id""},"+
+	@"""args"":{""type"":""object"",""description"":""script: arguments by name""},"+
+	@"""move"":{""type"":""array"",""items"":{""type"":""number""},""description"":""topdown: stick vector [x, z]""},"+
+	@"""aim"":{""type"":""array"",""items"":{""type"":""number""},""description"":""topdown: aim direction [x, z]""},"+
+	@"""fire"":{""type"":""boolean""},""op"":{""type"":""string"",""description"":""progression: choose / reroll / close / open""},"+
+	@"""card"":{""type"":""integer"",""description"":""progression: 1-based card of the open offer""}},""required"":[""command""]}"
+
 fn table() -> [ops.Op] {
 	return [
 		ops.Op {
@@ -609,6 +625,23 @@ fn table() -> [ops.Op] {
 				@"""distance"":{""type"":""number""}},""required"":[""x"",""z""]}",
 			needs: "window",
 			run: _shown,
+		},
+		ops.Op {
+			name: "play_units",
+			about: "Live objects of the running play-test: id (for play_command), map name, type, owner, position, hp, orders, "+
+				"statuses. Filter by owner / type; at most 'limit' (default 200).",
+			schema: @"{""properties"":{""owner"":{""type"":""integer""},""type"":{""type"":""string""},""limit"":{""type"":""integer""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "play_command",
+			about: "Issue a player command in the running play-test, exactly like player input (the user sees it live). command: "+
+				"{commands}. {command help} Map entity names ('id' in the map) work as references. player defaults to the local "+
+				"human slot or 1.",
+			schema: _COMMAND,
+			needs: "link",
+			run: _linked,
 		},
 	]
 }

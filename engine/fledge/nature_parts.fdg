@@ -1,0 +1,909 @@
+// What a world with PHYSIS keeps (engine/physis): the components of its entities, what the whole world has, and their bytes in a save
+// (PhysisIntegration.h). A `long` in a component holds a number of the simulation (real.held).
+use archive
+use climate_chunks as chunks
+use climate_drift as drift
+use climate_grid as cells
+use ecs
+use ecs_world
+use nature_touch as touch
+use real
+use tornado
+use weather
+use world_saves as saves
+
+// ---- components that other files do not have ----
+
+value struct Zone { // the climate of a region
+	warm, damp, pressure, wind_x, wind_z, warm_swing, damp_swing: long
+	year, phase: u32 // ticks
+}
+
+value struct SnowLayer {
+	depth: long
+	falls, melts, packs, drifts: long // left over of a step (snow.REST)
+	taken, refused, melted: long
+	tick: u64
+}
+
+value struct Gust {
+	x, y, z, radius, speed_x, speed_y, speed_z, strength: long
+	seed, start: u64
+	lasts, period: u32
+}
+
+value struct Shelter {
+	x, y, z, radius, share: long
+}
+
+value struct Pull {
+	x, y, z, radius, even_x, even_y, even_z, strength: long
+	rank: int
+	kind: u8 // winds.EVEN and so on
+	alone, on: bool // `alone`: in the place of the common gravity
+}
+
+value struct Quake {
+	x, z: int
+	radius, strength: long
+	start: u64
+	lasts: u32
+}
+
+value struct Bank {
+	x, y, z, drift_x, drift_y, drift_z, radius, height, strength, base, strokes, lights: long
+	start: u64
+	lasts, gathers: u32
+	kind: u8 // weather.FOG and so on
+	on: bool
+}
+
+// The way of a tornado and what it does. Its points are in `ways`.
+value struct Track {
+	speed, heading, turn, low_x, low_y, low_z, high_x, high_y, high_z, around, inwards, upwards, strong, moved_x, moved_y, moved_z: long
+	harm, harm_far, puts_out, fans, tears, torn, mass, area: long
+	dice: u64
+	next, ramp, most, lasts: u32
+	mode: u8
+	loops: bool
+}
+
+// Its fire, water and soil.
+value struct Vortex {
+	vigor, deep, tires, recovers, spout, spout_tires, spray, heat, fiery, drawn, draws, cools, quenched, half_heat, ignites, flame, throws, thrown: long
+	ember_ignites, burns, scours, deepest, drops, most_soil, soil: long
+	dice: u64
+	surface, most, lasts: u32
+	kind: u8
+	known, is_spout, on_water, gone, burning: bool
+}
+
+// A thing that the wind may carry.
+value struct Light {
+	mass, area, drag, lifts, speed_x, speed_y, speed_z, ground: long
+	ticks: u32
+	flies, on: bool
+}
+
+value struct Stroke {
+	name: u32
+	kind: u8
+	tick: u64
+	from_x, from_y, from_z, to_x, to_y, to_z: long
+	seed: u64
+	flashes: u32
+	power: long
+	lit: bool
+}
+
+// ---- what the whole world has ----
+
+// Pieces or embers in the air: the lists of tornado.fdg, with the next name.
+struct Thrown[T] {
+	list: [T]
+	words: [u32]
+	next: [u32]
+}
+
+// Ground that tornadoes changed, as tornado.Ground.
+struct Scars[T] {
+	side: int
+	at: [int]
+	deep: [T]
+	changes: long
+}
+
+struct Nature[T] {
+	w: ecs_world.World
+	zero: T
+	// the grid
+	begun: bool
+	grid: cells.ClimateGrid
+	seed, tick: u64
+	warm, damp: T
+	list: [ecs.Entity] // row after row
+	cell: ecs_world.Pool[cells.ClimateCell]
+	air: ecs_world.Pool[cells.ClimateAir]
+	ground: ecs_world.Pool[cells.ClimateGround]
+	matter: ecs_world.Pool[cells.ClimateMatter]
+	hazard: ecs_world.Pool[cells.ClimateHazard]
+	zone: ecs_world.Pool[Zone]
+	front: ecs_world.Pool[drift.ClimateFront]
+	outside_snow: bool // the game writes snow and ice
+	// columns of snow
+	snowy: bool
+	snow_rules: [u32]
+	snow_tick: u64
+	layer: ecs_world.Pool[SnowLayer]
+	// fire, floods, quakes
+	wild: bool
+	wild_rules: [T]
+	wild_tick: u64
+	quake: ecs_world.Pool[Quake]
+	embers_lit: long // cells that embers set on fire
+	// wind and gravity
+	gust: ecs_world.Pool[Gust]
+	shelter: ecs_world.Pool[Shelter]
+	storm: ecs_world.Pool[drift.ClimateStorm]
+	pull: ecs_world.Pool[Pull]
+	has_common: bool
+	common: [T] // the gravity where nothing else acts, and the most there can be
+	// the kind of air, banks and lightning
+	airy: bool
+	sky: [T] // weather.NUMBERS
+	sky_kind: int
+	misty: bool
+	bank: ecs_world.Pool[Bank]
+	strokes: [Stroke]
+	next_stroke, keeps_strokes: long
+	// what is awake; `chunk` 0: all of it for ever
+	chunk, chunks_wide, chunks_deep: int
+	all_awake: bool
+	awake: [u8]
+	woke: long
+	anchor: ecs_world.Pool[chunks.ClimateAnchor]
+	// what it does to entities
+	probe: ecs_world.Pool[touch.NatureProbe]
+	contact: ecs_world.Pool[touch.NatureContact]
+	body: ecs_world.Pool[touch.NatureBody]
+	force: ecs_world.Pool[touch.NatureForce]
+	fibre: ecs_world.Pool[touch.NatureFibre]
+	strain: ecs_world.Pool[touch.NatureStrain]
+	news: ecs_world.Pool[touch.NatureNews]
+	// tornadoes
+	track: ecs_world.Pool[Track]
+	ways: ecs_world.Pool[[T]] // three numbers a point
+	vortex: ecs_world.Pool[Vortex]
+	light: ecs_world.Pool[Light]
+	pieces, embers: Thrown[T]
+	scars: Scars[T]
+}
+
+fn _thrown[T: real.Real](zero: T) -> Thrown[T] {
+	let list: [T] = []
+	let words: [u32] = []
+	return Thrown { list, words, next: [1] }
+}
+
+// Nothing yet; nature_world.begin makes the grid. Its entities live in `w`, together with those of the game.
+fn nature[T: real.Real](w: ecs_world.World, zero: T) -> Nature[T] {
+	let deep: [T] = []
+	let sky: [T] = []
+	return Nature {
+		w, zero, begun: false, grid: cells.ClimateGrid { x0: 0, z0: 0, wide: 0, deep: 0, side: 0 }, seed: 1, tick: 0, warm: zero, damp: zero, list: [],
+		cell: ecs_world.member(w), air: ecs_world.member(w), ground: ecs_world.member(w), matter: ecs_world.member(w), hazard: ecs_world.member(w),
+		zone: ecs_world.member(w), front: ecs_world.member(w), outside_snow: false,
+		snowy: false, snow_rules: [], snow_tick: 0, layer: ecs_world.member(w),
+		wild: false, wild_rules: [], wild_tick: 0, quake: ecs_world.member(w), embers_lit: 0,
+		gust: ecs_world.member(w), shelter: ecs_world.member(w), storm: ecs_world.member(w), pull: ecs_world.member(w),
+		has_common: false, common: [zero, real.ratio(zero, -981, 100), zero, real.whole(zero, 200)],
+		airy: false, sky, sky_kind: 0, misty: false, bank: ecs_world.member(w), strokes: [], next_stroke: 1, keeps_strokes: 1800,
+		chunk: 0, chunks_wide: 0, chunks_deep: 0, all_awake: true, awake: [], woke: 0, anchor: ecs_world.member(w),
+		probe: ecs_world.member(w), contact: ecs_world.member(w), body: ecs_world.member(w), force: ecs_world.member(w),
+		fibre: ecs_world.member(w), strain: ecs_world.member(w), news: ecs_world.member(w),
+		track: ecs_world.member(w), ways: ecs_world.member(w), vortex: ecs_world.member(w), light: ecs_world.member(w),
+		pieces: _thrown(zero), embers: _thrown(zero), scars: Scars { side: 1, at: [], deep, changes: 0 }
+	}
+}
+
+// As entities are sorted in C++: the generation counts first.
+fn before(a, b: ecs.Entity) -> bool = a.gen!=b.gen ? a.gen<b.gen : a.index<b.index
+
+// ---- saves ----
+
+// Which parts a world has. A save of a world without one of them does not fit a world with it.
+struct Kept {
+	winds, pulls, storms, forces, contacts, strains, news, tornadoes, weather, wild, snow, chunks: bool
+}
+
+
+fn parts[T: real.Real](n: Nature[T], k: Kept) -> [saves.Part] {
+	let z = n.zero
+	let w = n.w
+	let out: [saves.Part] = []
+	push(out, saves.Part { name: "physis.cell", version: 1, go: a => saves.pool(a, w, n.cell, cells.ClimateCell { x: 0, z: 0, height: 0 }, (e, c) => _cell(a, z, c)) })
+	push(out, saves.Part { name: "physis.atmosphere", version: 1, go: a => saves.pool(a, w, n.air, cells.ClimateAir { warm: 0, damp: 0, pressure: 0, wind_x: 0, wind_z: 0, rain: 0, snow: 0 }, (e, c) => _air(a, z, c)) })
+	push(out, saves.Part { name: "physis.surface", version: 1, go: a => saves.pool(a, w, n.ground, cells.ClimateGround { wet: 0, snow: 0, ice: 0 }, (e, c) => _ground(a, z, c)) })
+	push(out, saves.Part { name: "physis.climate_zone", version: 1, go: a => saves.pool(a, w, n.zone, no_zone(), (e, c) => _zone(a, z, c)) })
+	push(out, saves.Part { name: "physis.weather_front", version: 1, go: a => saves.pool(a, w, n.front, no_front(), (e, c) => _front(a, z, c)) })
+	push(out, saves.Part { name: "physis.material", version: 1, go: a => saves.pool(a, w, n.matter, no_matter(), (e, c) => _matter(a, z, c)) })
+	if k.winds {
+		push(out, saves.Part { name: "physis.wind_zone", version: 1, go: a => saves.pool(a, w, n.gust, no_gust(), (e, c) => gust(a, z, c)) })
+		push(out, saves.Part { name: "physis.wind_shelter", version: 1, go: a => saves.pool(a, w, n.shelter, Shelter { x: 0, y: 0, z: 0, radius: 0, share: 0 }, (e, c) => _shelter(a, z, c)) })
+	}
+	if k.pulls {
+		push(out, saves.Part { name: "physis.gravity_field", version: 1, go: a => saves.pool(a, w, n.pull, no_pull(), (e, c) => pull(a, z, c)) })
+		push(out, saves.Part { name: "physis.gravity_settings", version: 1, go: a => _common(a, n) })
+	}
+	if k.storms||k.tornadoes { push(out, saves.Part { name: "physis.storm_event", version: 1, go: a => saves.pool(a, w, n.storm, no_storm(), (e, c) => storm(a, z, c)) }) }
+	if k.tornadoes {
+		push(out, saves.Part { name: "physis.tornado_track", version: 1, go: a => saves.pool(a, w, n.track, no_track(), (e, c) => _track(a, n, e, c)) })
+		push(out, saves.Part { name: "physis.nature_carriable", version: 1, go: a => saves.pool(a, w, n.light, no_light(), (e, c) => _light(a, z, c)) })
+		push(out, saves.Part { name: "physis.tornado_debris", version: 1, go: a => _once(a, () => _pieces(a, z, n.pieces)) })
+		push(out, saves.Part { name: "physis.tornado_nature", version: 1, go: a => saves.pool(a, w, n.vortex, no_vortex(), (e, c) => _vortex(a, z, c)) })
+		push(out, saves.Part { name: "physis.tornado_embers", version: 1, go: a => _once(a, () => _embers(a, n)) })
+		push(out, saves.Part { name: "physis.ground_scour", version: 1, go: a => _once(a, () => _scars(a, z, n.scars)) })
+	}
+	if k.weather {
+		push(out, saves.Part { name: "physis.weather_air", version: 1, go: a => _sky(a, n) })
+		push(out, saves.Part { name: "physis.weather_bank", version: 1, go: a => saves.pool(a, w, n.bank, no_bank(), (e, c) => _bank(a, z, c)) })
+		push(out, saves.Part { name: "physis.lightning", version: 1, go: a => _once(a, () => _strokes(a, n)) })
+	}
+	if k.forces {
+		push(out, saves.Part { name: "physis.force_receiver", version: 1, go: a => saves.pool(a, w, n.body, no_body(), (e, c) => _body(a, z, c)) })
+		push(out, saves.Part { name: "physis.force_output", version: 1, go: a => saves.pool(a, w, n.force, no_force(), (e, c) => _force(a, z, c)) })
+	}
+	if k.contacts {
+		push(out, saves.Part { name: "physis.nature_probe", version: 1, go: a => saves.pool(a, w, n.probe, touch.NatureProbe { x: 0, y: 0, z: 0, on: true }, (e, c) => _probe(a, z, c)) })
+		push(out, saves.Part { name: "physis.nature_contact", version: 1, go: a => saves.pool(a, w, n.contact, touch.nothing(0), (e, c) => _contact(a, z, c)) })
+	}
+	if k.strains {
+		push(out, saves.Part { name: "physis.nature_stress_receiver", version: 1, go: a => saves.pool(a, w, n.fibre, no_fibre(), (e, c) => _fibre(a, z, c)) })
+		push(out, saves.Part { name: "physis.nature_stress_output", version: 1, go: a => saves.pool(a, w, n.strain, no_strain(), (e, c) => _strain(a, z, c)) })
+	}
+	if k.news { push(out, saves.Part { name: "physis.fracture_outbox", version: 1, go: a => saves.pool(a, w, n.news, no_news(), (e, c) => _news(a, z, c)) }) }
+	push(out, saves.Part { name: "physis.state", version: 1, go: a => _state(a, n) })
+	if k.wild {
+		push(out, saves.Part { name: "physis.hazard", version: 1, go: a => saves.pool(a, w, n.hazard, cells.ClimateHazard { fuel: 0, fire: 0, water: 0, quake: 0 }, (e, c) => _hazard(a, z, c)) })
+		push(out, saves.Part { name: "physis.quake_event", version: 1, go: a => saves.pool(a, w, n.quake, Quake { x: 0, z: 0, radius: 0, strength: 0, start: 0, lasts: 0 }, (e, c) => _quake(a, z, c)) })
+		push(out, saves.Part { name: "physis.disaster_state", version: 1, go: a => _wild(a, n) })
+	}
+	if k.snow {
+		push(out, saves.Part { name: "physis.snowpack_layer", version: 1, go: a => saves.pool(a, w, n.layer, no_layer(), (e, c) => _layer(a, z, c)) })
+		push(out, saves.Part { name: "physis.snowpack_state", version: 1, go: a => _snow(a, n) })
+	}
+	if k.chunks {
+		push(out, saves.Part { name: "physis.active_chunks", version: 1, go: a => _chunks(a, n) })
+		push(out, saves.Part { name: "physis.activity_anchor", version: 1, go: a => saves.pool(a, w, n.anchor, chunks.ClimateAnchor { x: 0, y: 0, z: 0, radius: 0 }, (e, c) => _anchor(a, z, c)) })
+	}
+	return out
+}
+
+// These always are there once their part is.
+fn _once(a: archive.Archive, go: fn()) {
+	if !saves.once(a, true, go) { a.ok = false }
+}
+
+// ---- blanks ----
+
+fn no_zone() -> Zone = Zone { warm: 0, damp: 0, pressure: 0, wind_x: 0, wind_z: 0, warm_swing: 0, damp_swing: 0, year: 24000, phase: 0 }
+fn no_front() -> drift.ClimateFront = drift.ClimateFront { x: 0, z: 0, speed_x: 0, speed_z: 0, radius: 0, warm: 0, damp: 0, pressure: 0, wind_x: 0, wind_z: 0, rain: 0 }
+fn no_matter() -> cells.ClimateMatter = cells.ClimateMatter { wetting: 0, drying: 0, snowing: 0, melting: 0, freezing: 0, thawing: 0, freezes: 0, lets_through: 0, grip: 0 }
+fn no_gust() -> Gust = Gust { x: 0, y: 0, z: 0, radius: 0, speed_x: 0, speed_y: 0, speed_z: 0, strength: 0, seed: 1, start: 0, lasts: 0, period: 8 }
+fn no_pull() -> Pull = Pull { x: 0, y: 0, z: 0, radius: 0, even_x: 0, even_y: 0, even_z: 0, strength: 0, rank: 0, kind: 0, alone: false, on: true }
+fn no_storm() -> drift.ClimateStorm {
+	return drift.ClimateStorm {
+		x: 0, y: 0, z: 0, drift_x: 0, drift_y: 0, drift_z: 0, eye: 0, rim: 0, height: 0, around: 0, inwards: 0, upwards: 0, rain: 0, pressure: 0,
+		start: 0, lasts: 0, kind: 0, clockwise: false, on: true
+	}
+}
+fn no_track() -> Track {
+	return Track {
+		speed: 0, heading: 0, turn: 0, low_x: 0, low_y: 0, low_z: 0, high_x: 0, high_y: 0, high_z: 0, around: 0, inwards: 0, upwards: 0, strong: 0,
+		moved_x: 0, moved_y: 0, moved_z: 0, harm: 0, harm_far: 0, puts_out: 0, fans: 0, tears: 0, torn: 0, mass: 0, area: 0,
+		dice: 1, next: 0, ramp: 0, most: 0, lasts: 400, mode: 0, loops: false
+	}
+}
+fn no_vortex() -> Vortex {
+	return Vortex {
+		vigor: 0, deep: 0, tires: 0, recovers: 0, spout: 0, spout_tires: 0, spray: 0, heat: 0, fiery: 0, drawn: 0, draws: 0, cools: 0, quenched: 0,
+		half_heat: 0, ignites: 0, flame: 0, throws: 0, thrown: 0, ember_ignites: 0, burns: 0, scours: 0, deepest: 0, drops: 0, most_soil: 0, soil: 0,
+		dice: 0x46495245, surface: 0, most: 48, lasts: 160, kind: 0, known: false, is_spout: false, on_water: false, gone: false, burning: true
+	}
+}
+fn no_light() -> Light = Light { mass: 0, area: 0, drag: 0, lifts: 0, speed_x: 0, speed_y: 0, speed_z: 0, ground: 0, ticks: 0, flies: false, on: true }
+fn no_bank() -> Bank {
+	return Bank {
+		x: 0, y: 0, z: 0, drift_x: 0, drift_y: 0, drift_z: 0, radius: 0, height: 0, strength: 0, base: 0, strokes: 0, lights: 0,
+		start: 0, lasts: 0, gathers: 60, kind: 0, on: true
+	}
+}
+fn no_body() -> touch.NatureBody = touch.NatureBody { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 0, drag: 0, area: 0, air: 0, pull: 0, on: true }
+fn no_force() -> touch.NatureForce {
+	return touch.NatureForce {
+		wind_x: 0, wind_y: 0, wind_z: 0, pull_x: 0, pull_y: 0, pull_z: 0, push_x: 0, push_y: 0, push_z: 0, weight_x: 0, weight_y: 0, weight_z: 0,
+		all_x: 0, all_y: 0, all_z: 0, tick: 0, valid: false
+	}
+}
+fn no_fibre() -> touch.NatureFibre = touch.NatureFibre { arm: 0, force: 0, bend: 0, tires: 0, heals: 0, burns: 0, shakes: 0, snaps: 0, on: true }
+fn no_strain() -> touch.NatureStrain = touch.NatureStrain { push_x: 0, push_y: 0, push_z: 0, load: 0, moment: 0, share: 0, damage: 0, tick: 0, broken: false, now: false, valid: false }
+fn no_news() -> touch.NatureNews = touch.NatureNews { key: 0, tick: 0, push_x: 0, push_y: 0, push_z: 0, moment: 0, damage: 0, state: 0 }
+fn no_stroke() -> Stroke = Stroke { name: 0, kind: 0, tick: 0, from_x: 0, from_y: 0, from_z: 0, to_x: 0, to_y: 0, to_z: 0, seed: 0, flashes: 0, power: 0, lit: false }
+fn no_layer() -> SnowLayer = SnowLayer { depth: 0, falls: 0, melts: 0, packs: 0, drifts: 0, taken: 0, refused: 0, melted: 0, tick: 0 }
+
+// ---- the bytes of each, in the order of PhysisIntegration.h ----
+
+fn _n[T: real.Real](a: archive.Archive, z: T, v: long) -> long = real.bits(archive.number(a, real.held(z, v)))
+fn _t[T: real.Real](a: archive.Archive, list: [T], i: int) { list[i] = archive.number(a, list[i]) }
+fn _u8(a: archive.Archive, v: int) -> int = int(archive.wide(a, v, 1))
+
+fn _cell[T: real.Real](a: archive.Archive, z: T, v: cells.ClimateCell) -> cells.ClimateCell {
+	var c = v
+	c.x = archive.signed(a, c.x, 4)
+	c.z = archive.signed(a, c.z, 4)
+	c.height = _n(a, z, c.height)
+	return c
+}
+
+fn _air[T: real.Real](a: archive.Archive, z: T, v: cells.ClimateAir) -> cells.ClimateAir {
+	var c = v
+	c.warm = _n(a, z, c.warm)
+	c.damp = _n(a, z, c.damp)
+	c.pressure = _n(a, z, c.pressure)
+	c.wind_x = _n(a, z, c.wind_x)
+	c.wind_z = _n(a, z, c.wind_z)
+	c.rain = _n(a, z, c.rain)
+	c.snow = _n(a, z, c.snow)
+	return c
+}
+
+fn _ground[T: real.Real](a: archive.Archive, z: T, v: cells.ClimateGround) -> cells.ClimateGround {
+	var c = v
+	c.wet = _n(a, z, c.wet)
+	c.snow = _n(a, z, c.snow)
+	c.ice = _n(a, z, c.ice)
+	return c
+}
+
+fn _hazard[T: real.Real](a: archive.Archive, z: T, v: cells.ClimateHazard) -> cells.ClimateHazard {
+	var c = v
+	c.fuel = _n(a, z, c.fuel)
+	c.fire = _n(a, z, c.fire)
+	c.water = _n(a, z, c.water)
+	c.quake = _n(a, z, c.quake)
+	return c
+}
+
+fn _matter[T: real.Real](a: archive.Archive, z: T, v: cells.ClimateMatter) -> cells.ClimateMatter {
+	var c = v
+	c.wetting = _n(a, z, c.wetting)
+	c.drying = _n(a, z, c.drying)
+	c.snowing = _n(a, z, c.snowing)
+	c.melting = _n(a, z, c.melting)
+	c.freezing = _n(a, z, c.freezing)
+	c.thawing = _n(a, z, c.thawing)
+	c.freezes = _n(a, z, c.freezes)
+	c.lets_through = _n(a, z, c.lets_through)
+	c.grip = _n(a, z, c.grip)
+	return c
+}
+
+fn _zone[T: real.Real](a: archive.Archive, z: T, v: Zone) -> Zone {
+	var c = v
+	c.warm = _n(a, z, c.warm)
+	c.damp = _n(a, z, c.damp)
+	c.pressure = _n(a, z, c.pressure)
+	c.wind_x = _n(a, z, c.wind_x)
+	c.wind_z = _n(a, z, c.wind_z)
+	c.warm_swing = _n(a, z, c.warm_swing)
+	c.damp_swing = _n(a, z, c.damp_swing)
+	c.year = archive.wide(a, c.year, 4)
+	c.phase = archive.wide(a, c.phase, 4)
+	return c
+}
+
+fn _front[T: real.Real](a: archive.Archive, z: T, v: drift.ClimateFront) -> drift.ClimateFront {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.z = _n(a, z, c.z)
+	c.speed_x = _n(a, z, c.speed_x)
+	c.speed_z = _n(a, z, c.speed_z)
+	c.radius = _n(a, z, c.radius)
+	c.warm = _n(a, z, c.warm)
+	c.damp = _n(a, z, c.damp)
+	c.pressure = _n(a, z, c.pressure)
+	c.wind_x = _n(a, z, c.wind_x)
+	c.wind_z = _n(a, z, c.wind_z)
+	c.rain = _n(a, z, c.rain)
+	return c
+}
+
+fn gust[T: real.Real](a: archive.Archive, z: T, v: Gust) -> Gust {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.radius = _n(a, z, c.radius)
+	c.speed_x = _n(a, z, c.speed_x)
+	c.speed_y = _n(a, z, c.speed_y)
+	c.speed_z = _n(a, z, c.speed_z)
+	c.strength = _n(a, z, c.strength)
+	c.seed = archive.unsigned(a, c.seed)
+	c.start = archive.unsigned(a, c.start)
+	c.lasts = archive.wide(a, c.lasts, 4)
+	c.period = archive.wide(a, c.period, 4)
+	return c
+}
+
+fn _shelter[T: real.Real](a: archive.Archive, z: T, v: Shelter) -> Shelter {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.radius = _n(a, z, c.radius)
+	c.share = _n(a, z, c.share)
+	return c
+}
+
+fn pull[T: real.Real](a: archive.Archive, z: T, v: Pull) -> Pull {
+	var c = v
+	c.kind = _u8(a, c.kind)
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.radius = _n(a, z, c.radius)
+	c.even_x = _n(a, z, c.even_x)
+	c.even_y = _n(a, z, c.even_y)
+	c.even_z = _n(a, z, c.even_z)
+	c.strength = _n(a, z, c.strength)
+	c.rank = archive.signed(a, c.rank, 4)
+	c.alone = archive.flag(a, c.alone)
+	c.on = archive.flag(a, c.on)
+	return c
+}
+
+fn storm[T: real.Real](a: archive.Archive, z: T, v: drift.ClimateStorm) -> drift.ClimateStorm {
+	var c = v
+	c.kind = _u8(a, c.kind)
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.drift_x = _n(a, z, c.drift_x)
+	c.drift_y = _n(a, z, c.drift_y)
+	c.drift_z = _n(a, z, c.drift_z)
+	c.eye = _n(a, z, c.eye)
+	c.rim = _n(a, z, c.rim)
+	c.height = _n(a, z, c.height)
+	c.around = _n(a, z, c.around)
+	c.inwards = _n(a, z, c.inwards)
+	c.upwards = _n(a, z, c.upwards)
+	c.rain = _n(a, z, c.rain)
+	c.pressure = _n(a, z, c.pressure)
+	c.start = archive.unsigned(a, c.start)
+	c.lasts = archive.wide(a, c.lasts, 4)
+	c.clockwise = archive.flag(a, c.clockwise)
+	c.on = archive.flag(a, c.on)
+	return c
+}
+
+fn _quake[T: real.Real](a: archive.Archive, z: T, v: Quake) -> Quake {
+	var c = v
+	c.x = archive.signed(a, c.x, 4)
+	c.z = archive.signed(a, c.z, 4)
+	c.radius = _n(a, z, c.radius)
+	c.strength = _n(a, z, c.strength)
+	c.start = archive.unsigned(a, c.start)
+	c.lasts = archive.wide(a, c.lasts, 4)
+	return c
+}
+
+fn _bank[T: real.Real](a: archive.Archive, z: T, v: Bank) -> Bank {
+	var c = v
+	c.kind = _u8(a, c.kind)
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.drift_x = _n(a, z, c.drift_x)
+	c.drift_y = _n(a, z, c.drift_y)
+	c.drift_z = _n(a, z, c.drift_z)
+	c.radius = _n(a, z, c.radius)
+	c.height = _n(a, z, c.height)
+	c.strength = _n(a, z, c.strength)
+	c.start = archive.unsigned(a, c.start)
+	c.lasts = archive.wide(a, c.lasts, 4)
+	c.gathers = archive.wide(a, c.gathers, 4)
+	c.base = _n(a, z, c.base)
+	c.strokes = _n(a, z, c.strokes)
+	c.lights = _n(a, z, c.lights)
+	c.on = archive.flag(a, c.on)
+	return c
+}
+
+fn _layer[T: real.Real](a: archive.Archive, z: T, v: SnowLayer) -> SnowLayer {
+	var c = v
+	c.depth = _n(a, z, c.depth)
+	c.falls = archive.wide(a, c.falls, 8)
+	c.melts = archive.wide(a, c.melts, 8)
+	c.packs = archive.wide(a, c.packs, 8)
+	c.drifts = archive.wide(a, c.drifts, 8)
+	c.taken = _n(a, z, c.taken)
+	c.refused = _n(a, z, c.refused)
+	c.melted = _n(a, z, c.melted)
+	c.tick = archive.unsigned(a, c.tick)
+	return c
+}
+
+fn _anchor[T: real.Real](a: archive.Archive, z: T, v: chunks.ClimateAnchor) -> chunks.ClimateAnchor {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.radius = _n(a, z, c.radius)
+	return c
+}
+
+fn _body[T: real.Real](a: archive.Archive, z: T, v: touch.NatureBody) -> touch.NatureBody {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.vx = _n(a, z, c.vx)
+	c.vy = _n(a, z, c.vy)
+	c.vz = _n(a, z, c.vz)
+	c.mass = _n(a, z, c.mass)
+	c.drag = _n(a, z, c.drag)
+	c.area = _n(a, z, c.area)
+	c.air = _n(a, z, c.air)
+	c.pull = _n(a, z, c.pull)
+	c.on = archive.flag(a, c.on)
+	return c
+}
+
+fn _force[T: real.Real](a: archive.Archive, z: T, v: touch.NatureForce) -> touch.NatureForce {
+	var c = v
+	c.wind_x = _n(a, z, c.wind_x)
+	c.wind_y = _n(a, z, c.wind_y)
+	c.wind_z = _n(a, z, c.wind_z)
+	c.pull_x = _n(a, z, c.pull_x)
+	c.pull_y = _n(a, z, c.pull_y)
+	c.pull_z = _n(a, z, c.pull_z)
+	c.push_x = _n(a, z, c.push_x)
+	c.push_y = _n(a, z, c.push_y)
+	c.push_z = _n(a, z, c.push_z)
+	c.weight_x = _n(a, z, c.weight_x)
+	c.weight_y = _n(a, z, c.weight_y)
+	c.weight_z = _n(a, z, c.weight_z)
+	c.all_x = _n(a, z, c.all_x)
+	c.all_y = _n(a, z, c.all_y)
+	c.all_z = _n(a, z, c.all_z)
+	c.tick = archive.unsigned(a, c.tick)
+	c.valid = archive.flag(a, c.valid)
+	return c
+}
+
+fn _probe[T: real.Real](a: archive.Archive, z: T, v: touch.NatureProbe) -> touch.NatureProbe {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.on = archive.flag(a, c.on)
+	return c
+}
+
+fn _contact[T: real.Real](a: archive.Archive, z: T, v: touch.NatureContact) -> touch.NatureContact {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.wind_x = _n(a, z, c.wind_x)
+	c.wind_y = _n(a, z, c.wind_y)
+	c.wind_z = _n(a, z, c.wind_z)
+	c.pull_x = _n(a, z, c.pull_x)
+	c.pull_y = _n(a, z, c.pull_y)
+	c.pull_z = _n(a, z, c.pull_z)
+	c.warm = _n(a, z, c.warm)
+	c.damp = _n(a, z, c.damp)
+	c.pressure = _n(a, z, c.pressure)
+	c.rain = _n(a, z, c.rain)
+	c.snow = _n(a, z, c.snow)
+	c.wet = _n(a, z, c.wet)
+	c.pack = _n(a, z, c.pack)
+	c.ice = _n(a, z, c.ice)
+	c.runoff = _n(a, z, c.runoff)
+	c.fire = _n(a, z, c.fire)
+	c.quake = _n(a, z, c.quake)
+	c.tick = archive.unsigned(a, c.tick)
+	c.step = archive.wide(a, c.step, 4)
+	c.has_air = archive.flag(a, c.has_air)
+	c.has_hazard = archive.flag(a, c.has_hazard)
+	c.valid = archive.flag(a, c.valid)
+	return c
+}
+
+fn _fibre[T: real.Real](a: archive.Archive, z: T, v: touch.NatureFibre) -> touch.NatureFibre {
+	var c = v
+	c.arm = _n(a, z, c.arm)
+	c.force = _n(a, z, c.force)
+	c.bend = _n(a, z, c.bend)
+	c.tires = _n(a, z, c.tires)
+	c.heals = _n(a, z, c.heals)
+	c.burns = _n(a, z, c.burns)
+	c.shakes = _n(a, z, c.shakes)
+	c.snaps = _n(a, z, c.snaps)
+	c.on = archive.flag(a, c.on)
+	return c
+}
+
+fn _strain[T: real.Real](a: archive.Archive, z: T, v: touch.NatureStrain) -> touch.NatureStrain {
+	var c = v
+	c.push_x = _n(a, z, c.push_x)
+	c.push_y = _n(a, z, c.push_y)
+	c.push_z = _n(a, z, c.push_z)
+	c.load = _n(a, z, c.load)
+	c.moment = _n(a, z, c.moment)
+	c.share = _n(a, z, c.share)
+	c.damage = _n(a, z, c.damage)
+	c.tick = archive.unsigned(a, c.tick)
+	c.broken = archive.flag(a, c.broken)
+	c.now = archive.flag(a, c.now)
+	c.valid = archive.flag(a, c.valid)
+	return c
+}
+
+fn _news[T: real.Real](a: archive.Archive, z: T, v: touch.NatureNews) -> touch.NatureNews {
+	var c = v
+	c.key = archive.unsigned(a, c.key)
+	c.tick = archive.unsigned(a, c.tick)
+	c.push_x = _n(a, z, c.push_x)
+	c.push_y = _n(a, z, c.push_y)
+	c.push_z = _n(a, z, c.push_z)
+	c.moment = _n(a, z, c.moment)
+	c.damage = _n(a, z, c.damage)
+	c.state = _u8(a, c.state)
+	return c
+}
+
+fn _track[T: real.Real](a: archive.Archive, n: Nature[T], e: ecs.Entity, v: Track) -> Track {
+	let z = n.zero
+	var c = v
+	c.mode = _u8(a, c.mode)
+	c.speed = _n(a, z, c.speed)
+	c.heading = _n(a, z, c.heading)
+	c.turn = _n(a, z, c.turn)
+	c.dice = archive.unsigned(a, c.dice)
+	c.low_x = _n(a, z, c.low_x)
+	c.low_y = _n(a, z, c.low_y)
+	c.low_z = _n(a, z, c.low_z)
+	c.high_x = _n(a, z, c.high_x)
+	c.high_y = _n(a, z, c.high_y)
+	c.high_z = _n(a, z, c.high_z)
+	let r = ecs_world.row(n.ways, e)
+	let way: [T] = a.writing&&r>=0 ? n.ways.data[r] : []
+	let points = archive.count(a, len(way)/3, 24)
+	if !a.writing {
+		for _ in 0..3*points {
+			if a.ok { push(way, z) }
+		}
+	}
+	for i in 0..len(way) { _t(a, way, i) }
+	if !a.writing&&a.ok { ecs_world.put(n.ways, e, way) }
+	c.next = archive.wide(a, c.next, 4)
+	c.loops = archive.flag(a, c.loops)
+	c.ramp = archive.wide(a, c.ramp, 4)
+	c.around = _n(a, z, c.around)
+	c.upwards = _n(a, z, c.upwards)
+	c.inwards = _n(a, z, c.inwards)
+	c.strong = _n(a, z, c.strong)
+	c.moved_x = _n(a, z, c.moved_x)
+	c.moved_y = _n(a, z, c.moved_y)
+	c.moved_z = _n(a, z, c.moved_z)
+	c.harm = _n(a, z, c.harm)
+	c.harm_far = _n(a, z, c.harm_far)
+	c.puts_out = _n(a, z, c.puts_out)
+	c.fans = _n(a, z, c.fans)
+	c.most = archive.wide(a, c.most, 4)
+	c.tears = _n(a, z, c.tears)
+	c.torn = _n(a, z, c.torn)
+	c.mass = _n(a, z, c.mass)
+	c.area = _n(a, z, c.area)
+	c.lasts = archive.wide(a, c.lasts, 4)
+	return c
+}
+
+fn _vortex[T: real.Real](a: archive.Archive, z: T, v: Vortex) -> Vortex {
+	var c = v
+	c.kind = _u8(a, c.kind)
+	c.known = archive.flag(a, c.known)
+	c.is_spout = archive.flag(a, c.is_spout)
+	c.on_water = archive.flag(a, c.on_water)
+	c.gone = archive.flag(a, c.gone)
+	c.vigor = _n(a, z, c.vigor)
+	c.deep = _n(a, z, c.deep)
+	c.tires = _n(a, z, c.tires)
+	c.recovers = _n(a, z, c.recovers)
+	c.spout = _n(a, z, c.spout)
+	c.spout_tires = _n(a, z, c.spout_tires)
+	c.spray = _n(a, z, c.spray)
+	c.surface = archive.wide(a, c.surface, 4)
+	c.burning = archive.flag(a, c.burning)
+	c.heat = _n(a, z, c.heat)
+	c.fiery = _n(a, z, c.fiery)
+	c.drawn = _n(a, z, c.drawn)
+	c.draws = _n(a, z, c.draws)
+	c.cools = _n(a, z, c.cools)
+	c.quenched = _n(a, z, c.quenched)
+	c.half_heat = _n(a, z, c.half_heat)
+	c.ignites = _n(a, z, c.ignites)
+	c.flame = _n(a, z, c.flame)
+	c.throws = _n(a, z, c.throws)
+	c.thrown = _n(a, z, c.thrown)
+	c.ember_ignites = _n(a, z, c.ember_ignites)
+	c.most = archive.wide(a, c.most, 4)
+	c.lasts = archive.wide(a, c.lasts, 4)
+	c.burns = _n(a, z, c.burns)
+	c.dice = archive.unsigned(a, c.dice)
+	c.scours = _n(a, z, c.scours)
+	c.deepest = _n(a, z, c.deepest)
+	c.drops = _n(a, z, c.drops)
+	c.most_soil = _n(a, z, c.most_soil)
+	c.soil = _n(a, z, c.soil)
+	return c
+}
+
+fn _light[T: real.Real](a: archive.Archive, z: T, v: Light) -> Light {
+	var c = v
+	c.mass = _n(a, z, c.mass)
+	c.area = _n(a, z, c.area)
+	c.drag = _n(a, z, c.drag)
+	c.lifts = _n(a, z, c.lifts)
+	c.speed_x = _n(a, z, c.speed_x)
+	c.speed_y = _n(a, z, c.speed_y)
+	c.speed_z = _n(a, z, c.speed_z)
+	c.ground = _n(a, z, c.ground)
+	c.ticks = archive.wide(a, c.ticks, 4)
+	c.flies = archive.flag(a, c.flies)
+	c.on = archive.flag(a, c.on)
+	return c
+}
+
+// `words` of a thing in the air at `w`: the entity it comes from.
+fn _owner(a: archive.Archive, words: [u32], w: int) {
+	words[w] = archive.wide(a, words[w], 4)
+	words[w+1] = archive.wide(a, words[w+1], 4)
+}
+
+// Room for `many` things of `wide` numbers and twice as many words.
+fn room[T: real.Real](t: Thrown[T], many, wide: int, zero: T) {
+	while len(t.list)>many*wide { pop(t.list) }
+	while len(t.list)<many*wide { push(t.list, zero) }
+	while len(t.words)>2*many*wide { pop(t.words) }
+	while len(t.words)<2*many*wide { push(t.words, 0) }
+}
+
+fn _pieces[T: real.Real](a: archive.Archive, z: T, t: Thrown[T]) {
+	let many = archive.count(a, len(t.list)/tornado.PIECE, 93)
+	room(t, a.ok ? many : 0, tornado.PIECE, z)
+	for i in 0..len(t.list)/tornado.PIECE {
+		let w = tornado.PIECE_WORDS*i
+		t.words[w+tornado.NAME] = archive.wide(a, t.words[w+tornado.NAME], 4)
+		_owner(a, t.words, w+tornado.OWNER)
+		for k in 0..8 { _t(a, t.list, tornado.PIECE*i+k) }
+		for k in [tornado.AGE, tornado.LASTS, tornado.RESTS] { t.words[w+k] = archive.wide(a, t.words[w+k], 4) }
+		t.words[w+tornado.FLIES] = archive.flag(a, t.words[w+tornado.FLIES]!=0) ? 1 : 0
+	}
+	t.next[0] = archive.wide(a, t.next[0], 4)
+}
+
+fn _embers[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	let t = n.embers
+	let many = archive.count(a, len(t.list)/tornado.EMBER, 68)
+	room(t, a.ok ? many : 0, tornado.EMBER, n.zero)
+	for i in 0..len(t.list)/tornado.EMBER {
+		let w = tornado.EMBER_WORDS*i
+		t.words[w+tornado.EMBER_NAME] = archive.wide(a, t.words[w+tornado.EMBER_NAME], 4)
+		_owner(a, t.words, w+tornado.EMBER_OWNER)
+		for k in 0..6 { _t(a, t.list, tornado.EMBER*i+k) }
+		for k in [tornado.EMBER_AGE, tornado.EMBER_LASTS] { t.words[w+k] = archive.wide(a, t.words[w+k], 4) }
+	}
+	t.next[0] = archive.wide(a, t.next[0], 4)
+	n.embers_lit = archive.wide(a, n.embers_lit, 4)
+}
+
+fn _scars[T: real.Real](a: archive.Archive, z: T, s: Scars[T]) {
+	s.side = archive.signed(a, s.side, 4)
+	let many = archive.count(a, len(s.deep)/2, 16)
+	if !a.writing {
+		s.at = array(a.ok ? 4*many : 0, 0)
+		s.deep = array(a.ok ? 2*many : 0, z)
+	}
+	for i in 0..len(s.deep)/2 {
+		s.at[4*i] = archive.signed(a, s.at[4*i], 4)
+		s.at[4*i+1] = archive.signed(a, s.at[4*i+1], 4)
+		_t(a, s.deep, 2*i+1)
+	}
+	s.changes = archive.wide(a, s.changes, 4)
+}
+
+fn _common[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	n.has_common = saves.once(a, n.has_common, () => _all(a, n.common, [0, 1, 2, 3]))
+}
+fn _all[T: real.Real](a: archive.Archive, list: [T], order: [int]) {
+	for i in order { _t(a, list, i) }
+}
+
+fn _sky[T: real.Real](a: archive.Archive, n: Nature[T]) { n.airy = saves.once(a, n.airy, () => _sky_now(a, n)) }
+fn _sky_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	if len(n.sky)==0 { n.sky = array(weather.NUMBERS, n.zero) }
+	n.sky_kind = _u8(a, n.sky_kind)
+	_all(a, n.sky, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+	n.misty = archive.flag(a, n.misty)
+	_all(a, n.sky, [weather.FALLS, weather.FLOATS])
+}
+
+fn _strokes[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	n.strokes = archive.many(a, n.strokes, 82, no_stroke, s => _stroke(a, n.zero, s))
+	n.next_stroke = archive.wide(a, n.next_stroke, 4)
+	n.keeps_strokes = archive.wide(a, n.keeps_strokes, 4)
+}
+
+fn _stroke[T: real.Real](a: archive.Archive, z: T, v: Stroke) -> Stroke {
+	var c = v
+	c.name = archive.wide(a, c.name, 4)
+	c.kind = _u8(a, c.kind)
+	c.tick = archive.unsigned(a, c.tick)
+	c.from_x = _n(a, z, c.from_x)
+	c.from_y = _n(a, z, c.from_y)
+	c.from_z = _n(a, z, c.from_z)
+	c.to_x = _n(a, z, c.to_x)
+	c.to_y = _n(a, z, c.to_y)
+	c.to_z = _n(a, z, c.to_z)
+	c.seed = archive.unsigned(a, c.seed)
+	c.flashes = archive.wide(a, c.flashes, 4)
+	c.power = _n(a, z, c.power)
+	c.lit = archive.flag(a, c.lit)
+	return c
+}
+
+fn _state[T: real.Real](a: archive.Archive, n: Nature[T]) { n.begun = saves.once(a, n.begun, () => _state_now(a, n)) }
+fn _state_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	var g = n.grid
+	g.x0 = archive.signed(a, g.x0, 4)
+	g.z0 = archive.signed(a, g.z0, 4)
+	g.wide = archive.signed(a, g.wide, 4)
+	g.deep = archive.signed(a, g.deep, 4)
+	g.side = archive.signed(a, g.side, 4)
+	n.grid = g
+	n.seed = archive.unsigned(a, n.seed)
+	n.warm = archive.number(a, n.warm)
+	n.damp = archive.number(a, n.damp)
+	n.tick = archive.unsigned(a, n.tick)
+	n.list = archive.many(a, n.list, 8, () => ecs.nobody(), e => archive.entity(a, e))
+}
+
+fn _wild[T: real.Real](a: archive.Archive, n: Nature[T]) { n.wild = saves.once(a, n.wild, () => _wild_now(a, n)) }
+fn _wild_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	if len(n.wild_rules)==0 { n.wild_rules = array(8, n.zero) }
+	_all(a, n.wild_rules, [0, 1, 2, 3, 4, 5, 6, 7])
+	n.wild_tick = archive.unsigned(a, n.wild_tick)
+}
+
+fn _snow[T: real.Real](a: archive.Archive, n: Nature[T]) { n.snowy = saves.once(a, n.snowy, () => _snow_now(a, n)) }
+fn _snow_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	if len(n.snow_rules)==0 { n.snow_rules = array(9, 0) }
+	for i in 0..9 { n.snow_rules[i] = archive.wide(a, n.snow_rules[i], 4) }
+	n.snow_tick = archive.unsigned(a, n.snow_tick)
+}
+
+fn _chunks[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	if !saves.once(a, n.chunk>0, () => _chunks_now(a, n)) { n.chunk = 0 }
+}
+fn _chunks_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
+	n.chunk = archive.signed(a, n.chunk, 4)
+	n.chunks_wide = archive.signed(a, n.chunks_wide, 4)
+	n.chunks_deep = archive.signed(a, n.chunks_deep, 4)
+	n.all_awake = archive.flag(a, n.all_awake)
+	n.woke = archive.wide(a, n.woke, 8)
+	let many = archive.count(a, len(n.awake), 1)
+	if !a.writing { n.awake = array(a.ok ? many : 0, 0) }
+	for i in 0..len(n.awake) { n.awake[i] = _u8(a, n.awake[i]) }
+}

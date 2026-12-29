@@ -1,0 +1,70 @@
+// Houses that stand on the map: box_house.fdg builds them, here they become solids, regions for those who think, and places for things.
+use box_house
+use game/actor_host as host
+use game/actor_rules
+use game/num
+use game/vec
+use game_data as data
+use game_rows as doc
+use recipe_file
+
+const FINE = 0
+const UNFIT = 1
+const OUTSIDE = 2
+const BROKEN = 3
+
+// The rules of a house without a word about it, in the order of box_house.rules.
+fn _usual() -> [num.Num] {
+	let tenths = [120, 100, 32, 0, 2, 16, 23, 12, 12, 9, 40, 14, 3, 0, 3, 18]
+	let n = map(tenths, x => num.ratio(x, 10))
+	n[3] = num.ratio(25, 100)
+	n[13] = num.ratio(25, 100)
+	return n
+}
+
+// Builds house i at `at` by the text of its rules (empty: the usual ones). `next` is the name of the next solid; places for things into `spots`.
+fn build(h: host.Host, i: int, text: str, at: vec.V3, turns, seed: long, next: [long], spots: [[vec.V3]]) -> int! {
+	let motor = h.rules.motor
+	let n = _usual()
+	let counts = [2, 1, 1]
+	let path = "actor.buildings["+str(i)+"].building"
+	if text!="" {
+		let given = map(n, x => num.float(x))
+		if let d = doc.open(data.bytes_of(text)) { recipe_file.house(d, !feature("float"), path, given, counts)? }
+		for k in 0..len(n) { n[k] = num.from_float(given[k]) }
+		if !box_house.valid(box_house.rules(n, counts), num.one()) {
+			fail(path+": does not fit (footprint 6..200 m, floors 1..10, the stairwell, doors and windows must fit the walls and the agent)")
+		}
+	}
+	n[14] = motor.radius
+	n[15] = motor.height
+	n[13] = num.least(n[13], motor.step)
+	// The slab goes into the ground, so that floor and ground meet without a step.
+	let row = box_house.told(n, counts, seed, [at.x, at.y-n[4], at.z], int(turns))
+	if len(row)==0 { return UNFIT }
+	let boxes = int(num.cut(row[0]))
+	let holes = int(num.cut(row[1]))
+	let places = int(num.cut(row[2]))
+	let flights = int(num.cut(row[3]))
+	var k = 11+6*boxes+9*holes
+	let wide = num.most(n[0], n[1])+num.of(4)
+	let four = num.of(4)
+	let house = host.House {
+		low: at-host.v3(four, num.of(1), four)
+		high: at+host.v3(wide, n[2]*num.of(counts[0])+num.of(2), wide)
+		door: host.v3(row[8], at.y, row[10])
+		stairs: _points(row, k+3*places, 2*flights)
+		halls: _points(row, k+3*places+6*flights, 2*flights)
+	}
+	push(h.houses, house)
+	spots[0] = _points(row, k, places)
+	for b in 0..boxes {
+		k = 11+6*b
+		for c in [0, 2, 3, 5] { if h.rules.limit<num.size(row[k+c]) { return OUTSIDE } }
+		if !host.put_box(h, next[0], host.v3(row[k], row[k+1], row[k+2]), host.v3(row[k+3], row[k+4], row[k+5])) { return BROKEN }
+		next[0] += 1
+	}
+	return FINE
+}
+
+fn _points(row: [num.Num], at, count: int) -> [vec.V3] = map(range(0, count), i => host.v3(row[at+3*i], row[at+3*i+1], row[at+3*i+2]))

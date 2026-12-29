@@ -1,0 +1,225 @@
+// Ground and new types of things that change while a game stands still (docs/livepatch.md). Both go through the rules or the state of the game,
+// so they are only for the device where the game itself runs.
+use ground_brush as brush
+use live_session as live
+use patch_payloads as payloads
+
+// ---- strokes of a brush: terrain
+
+// Heights in sixteenths and the weights of four materials for `fine` samples in each cell of w times h.
+struct Ground {
+	w, h, fine: int
+	heights: [i16]
+	weights: [u8] // none: nothing was painted yet
+}
+
+fn _across(g: Ground) -> int = g.w*g.fine+1
+
+fn _down(g: Ground) -> int = g.h*g.fine+1
+
+fn is_ground(g: Ground) -> bool = g.w>0&&g.h>0&&g.fine>0&&len(g.heights)==_across(g)*_down(g)&&(len(g.weights)==0||len(g.weights)==4*len(g.heights))
+
+fn _joined(a, b: brush.BrushRect) -> brush.BrushRect {
+	if b.x1<b.x0||b.z1<b.z0 { return a }
+	if a.x1<a.x0||a.z1<a.z0 { return b }
+	return brush.BrushRect { x0: min(a.x0, b.x0), z0: min(a.z0, b.z0), x1: max(a.x1, b.x1), z1: max(a.z1, b.z1) }
+}
+
+fn is_empty(r: brush.BrushRect) -> bool = r.x1<r.x0||r.z1<r.z0
+
+// Changes the ground by the strokes of `strokes` in patch_payloads.fdg and says which samples may differ.
+fn draw(g: Ground, strokes: [f64]) -> brush.BrushRect {
+	var out = brush.BrushRect { x0: 0, z0: 0, x1: -1, z1: -1 }
+	if !is_ground(g) { return out }
+	let w = _across(g)
+	let h = _down(g)
+	let none_: [f32] = []
+	var at = 0
+	while at<len(strokes) {
+		let paints = strokes[at]!=0.0
+		let what = int(strokes[at+1])
+		let radius = f32(strokes[at+3])
+		let strength = f32(strokes[at+4])
+		let hardness = f32(strokes[at+5])
+		let seed = long(strokes[at+7])
+		let bits = int(seed>0x7fffffff ? seed-0x100000000 : seed)
+		let name = ["crater", "mesa", "dunes", "rocks"][int(strokes[at+8])]
+		let last = at+10+2*int(strokes[at+9])
+		let form = !paints&&what==brush.STAMP ? brush.stamp(name, bits) : none_
+		let side = len(form)>0 ? brush.STAMP_SIZE : 0
+		if paints&&len(g.weights)==0 {
+			g.weights = array(4*len(g.heights), 0)
+			for i in 0..len(g.heights) { g.weights[4*i] = 255 }
+		}
+		for p in 0..(last-at-10)/2 {
+			let x = f32(strokes[at+10+2*p])
+			let z = f32(strokes[at+11+2*p])
+			if paints {
+				out = _joined(out, brush.paint(g.weights, w, h, g.fine, x, z, radius, int(strokes[at+2]), strength, hardness))
+			} else {
+				let d = brush.BrushDab { x, z, radius, strength, hardness, angle: f32(strokes[at+6]), what, seed: bits }
+				out = _joined(out, brush.dab(g.heights, w, h, g.fine, d, form, side, side))
+			}
+		}
+		at = last
+	}
+	return out
+}
+
+struct GroundHost {
+	still: fn() -> bool!
+	now: fn() -> Ground! // a copy; fails with why this map has none
+	put: fn(Ground) -> bool! // false: it is as it was
+}
+
+const GROUND = "terrain"
+
+// `said[0]` gets why the last change was refused.
+fn grounds(h: GroundHost, said: [str]) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.LOGIC&&target==GROUND, prepare: (o, payload) => _ground(h, said, o, payload)
+}
+
+fn _ground(h: GroundHost, said: [str], o: live.Offer, payload: [u8]) -> live.Change? {
+	if o.kind!=live.LOGIC||o.target!=GROUND { return none }
+	if let c = _drawn(h, str(payload)) { return c } else e {
+		said[0] = e
+		return none
+	}
+}
+
+fn _drawn(h: GroundHost, payload: str) -> live.Change! {
+	let strokes = payloads.strokes(payload)?
+	if !(h.still()??false) { fail("not at the paused barrier") }
+	let before = h.now()?
+	if !is_ground(before) { fail("this map has no editable terrain") }
+	let after = Ground { w: before.w, h: before.h, fine: before.fine, heights: copy(before.heights), weights: copy(before.weights) }
+	if is_empty(draw(after, strokes)) { fail("every stroke is outside the map") }
+	return live.change(live.steps(() => _put(h, after, live.UNCHANGED), () => _put(h, before, live.UNKNOWN)))
+}
+
+fn _put(h: GroundHost, g: Ground, if_not: int) -> int! {
+	if !h.still()? { return live.UNCHANGED }
+	return h.put(g)? ? live.DONE : if_not
+}
+
+// ---- new types: types. They stand behind the ones that the game has, so every number of a type keeps its meaning.
+
+struct NewThing {
+	kind: str
+	owner: int
+	x, z: f64
+}
+
+struct NewTypes {
+	ids, types: [str] // the types as JSON
+	things: [NewThing]
+}
+
+fn new_types(payload: str) -> NewTypes! {
+	let found: [str] = []
+	let n = payloads.new_types(payload, found)?
+	let many = int(n[0])
+	let out = NewTypes { ids: [], types: [], things: [] }
+	for i in 0..many {
+		push(out.ids, found[2*i])
+		push(out.types, found[2*i+1])
+	}
+	for i in 0..len(found)-2*many { push(out.things, NewThing { kind: found[2*many+i], owner: int(n[1+3*i]), x: n[2+3*i], z: n[3+3*i] }) }
+	return out
+}
+
+// The rules of a game with the new types.
+fn with_types(rules: str, t: NewTypes) -> str! = payloads.with_types(rules, t.ids, t.types, map(t.things, x => x.kind))
+
+const TYPES = "types"
+
+// The host opens the match again at the same tick with the new rules, and with the old ones to take them back.
+fn types(begin: fn(NewTypes) -> live.Change!, said: [str]) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.LOGIC&&target==TYPES, prepare: (o, payload) => _types(begin, said, o, payload)
+}
+
+fn _types(begin: fn(NewTypes) -> live.Change!, said: [str], o: live.Offer, payload: [u8]) -> live.Change? {
+	if o.kind!=live.LOGIC||o.target!=TYPES { return none }
+	if let c = _begun(begin, str(payload)) { return c } else e {
+		said[0] = e
+		return none
+	}
+}
+
+fn _begun(begin: fn(NewTypes) -> live.Change!, payload: str) -> live.Change! = begin(new_types(payload)?)
+
+// ---- settings of what is shown, that a program holds as one value T. `parse` refuses with none.
+
+struct Setting[T] {
+	value: T
+	revision: u64
+}
+
+const _LAST: u64 = 0xffffffffffffffff
+
+fn setting[T](s: Setting[T], name: str, parse: fn([u8]) -> T?) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.SETTINGS&&target==name&&live.is_target(name), prepare: (o, payload) => _set(s, name, parse, o, payload)
+}
+
+fn _set[T](s: Setting[T], name: str, parse: fn([u8]) -> T?, o: live.Offer, payload: [u8]) -> live.Change? {
+	if o.kind!=live.SETTINGS||o.target!=name||!live.is_target(name)||s.revision>_LAST-u64(2) { return none }
+	let next = parse(payload)?
+	let old = s.value
+	let at = s.revision
+	return live.change(live.steps(() => _replace(s, next, at), () => _replace(s, old, at+u64(1))))
+}
+
+// Somebody else's change in between stays.
+fn _replace[T](s: Setting[T], value: T, revision: u64) -> int! {
+	if s.revision!=revision { return live.UNCHANGED }
+	s.value = value
+	s.revision += 1
+	return live.DONE
+}
+
+fn _offer(kind: int, target: str) -> live.Offer = live.Offer { scope: live.Scope { build: "", project: "", session: "", epoch: 1 }, id: "", digest: "", revision: 0, tick: 0, kind, target }
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+struct _Map {
+	ground: Ground
+}
+
+fn _place(m: _Map, g: Ground) -> bool! {
+	m.ground = g
+	return true
+}
+
+fn _flat() -> Ground = Ground { w: 8, h: 8, fine: 2, heights: array(17*17, 0), weights: [] }
+
+test "a hill and paint, and back" {
+	let m = _Map { ground: _flat() }
+	let said = [""]
+	let own = grounds(GroundHost { still: () => true, now: () => m.ground, put: g => _place(m, g) }, said)
+	let text = "{\"strokes\":[{\"tool\":\"sculpt\",\"op\":\"raise\",\"points\":[[4,4]],\"radius\":2,\"strength\":2,\"seed\":4294967295},{\"tool\":\"paint\",\"layer\":2,\"points\":[[4,4]],\"radius\":1}]}"
+	if let c = own.prepare(_offer(live.LOGIC, "terrain"), _bytes(text)) {
+		assert m.ground.heights[8*17+8]==0&&c.publish()==live.DONE&&m.ground.heights[8*17+8]==32&&m.ground.weights[4*(8*17+8)+2]==255&&m.ground.weights[0]==255
+		assert c.rollback()==live.DONE&&m.ground.heights[8*17+8]==0&&len(m.ground.weights)==0
+	} else { assert false }
+	assert own.prepare(_offer(live.LOGIC, "terrain"), _bytes("{\"strokes\":[{\"tool\":\"sculpt\",\"points\":[[400,4]],\"radius\":2}]}"))==none&&contains(said[0], "outside")
+}
+
+test "new types" {
+	if let t = new_types("{\"add\":{\"mill\":{\"hp\":5}},\"spawn\":[{\"type\":\"mill\",\"owner\":1,\"x\":2,\"z\":3}]}") {
+		assert t.ids[0]=="mill"&&t.things[0].x==2.0&&t.things[0].owner==1
+		if let all = with_types("{\"types\":{\"tank\":{}}}", t) { assert contains(all, "mill") } else e { assert e=="" }
+	} else { assert false }
+}
+
+test "a setting" {
+	let s = Setting[int] { value: 3, revision: 0 }
+	let own = setting(s, "camera.zoom", b => int(b[0]))
+	assert own.supports(live.SETTINGS, "camera.zoom")
+	if let c = own.prepare(_offer(live.SETTINGS, "camera.zoom"), [9]) {
+		assert c.publish()==live.DONE&&s.value==9&&c.rollback()==live.DONE&&s.value==3&&s.revision==2
+	} else { assert false }
+}

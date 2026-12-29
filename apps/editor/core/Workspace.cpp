@@ -1072,8 +1072,6 @@ void Workspace::registerCoreOps() {
     // ---------------------------------------------------------------- editor-only (implemented by the GUI)
     // Play-test and preview tools served by the linked HTML5 Studio (the ImGui editor that served them
     // was removed in 5.0). Shared logic: SimTools (play_*, regions), Devices.h (device_*).
-    addLinked("play_units", kPlayUnitsDescription, kPlayUnitsSchema, requireStudioLink);
-    registerOp({"play_command", playCommandDescription(), schema(playCommandSchema().c_str()), requireStudioLink, false, true});
     registerOp({"device_list", "Device presets of the Game window simulator: id, name, group, size in points and pixels, scale, "
         "safe-area insets (portrait and landscape), cut-out, touch, GPU tier. Optional 'filter' matches name, id or group.",
         schema(R"({"properties": {"filter": {"type": "string"}}})"), [](const Json& p) { return deviceListJson(p.getStr("filter")); }});

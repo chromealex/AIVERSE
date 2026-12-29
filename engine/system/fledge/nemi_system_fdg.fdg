@@ -80,7 +80,7 @@ use window_x11
 }
 
 @export fn nemi_system_fdg_ssl_server(row: [long], certificate, key: str, protocols: [str], kept: [u8], told: fn(str)) -> bool {
-	return tls_openssl.server(row, certificate, key, protocols, kept, told)
+	return tls_openssl.server(row, certificate, key, protocols, native.at_bytes(kept), len(kept), told)
 }
 
 @export fn nemi_system_fdg_ssl_close(row: [long]) { tls_openssl.close(row) }

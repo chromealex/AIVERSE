@@ -92,3 +92,4 @@ examples/destruction/fledge/generated/* -merge
 engine/fledge/scripts/generated/* -merge
 engine/gfx/fledge/generated/* -merge
 engine/ui/fledge/generated/* -merge
+docs/fledge/*.md merge=union

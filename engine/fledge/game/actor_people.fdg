@@ -1,0 +1,256 @@
+// The people of a match: what each one has, in the columns that match_people.fdg works on. Person k (from 1) lies in row k-1 of every column, for the
+// whole match. A copy of all of them is a frame of the past.
+use archive
+use game/num
+use game/vec
+use match_people as m
+
+value struct Thing { kind, count: int }
+
+struct Blade { // the strikes of one person
+	names: [long] // the one that goes on, the one that waits
+	when: [long] // begun, asked, last tick
+	begun: bool
+	hit: [long]
+}
+
+struct Crowd {
+	count: int
+	at: [int]
+	id4: [int]
+	id1: [u8]
+	body: [num.Num]
+	body4: [int]
+	body1: [u8]
+	health: [int]
+	health1: [u8]
+	arms: [num.Num]
+	arms4: [int]
+	arms1: [u8]
+	money: [int]
+	keys: [num.Num]
+	keys4: [int]
+	keys1: [u8]
+	act: [num.Num]
+	act4: [int]
+	act1: [u8]
+	blade: [num.Num]
+	blade4: [int]
+	blade1: [u8]
+	bags: [[Thing]]
+	strikes: [Blade]
+}
+
+const BLADE = 5 // a row of a blade in numbers, in whole numbers and in bytes
+const BLADE4 = 10
+const BLADE1 = 40
+
+fn _numbers(n: int) -> [num.Num] = array(n, num.zero())
+fn _wholes(n: int) -> [int] = array(n, 0)
+fn _bytes(n: int) -> [u8] = array(n, 0)
+
+fn crowd(count: int) -> Crowd {
+	let at = _wholes(m.IN*count)
+	for i in 0..len(at) { at[i] = i/m.IN }
+	let c = Crowd {
+		count, at, id4: _wholes(m.ID4*count), id1: _bytes(m.ID1*count), body: _numbers(m.BODY*count), body4: _wholes(m.BODY4*count), body1: _bytes(m.BODY1*count),
+		health: _wholes(m.HEALTH4*count), health1: _bytes(m.HEALTH1*count), arms: _numbers(m.ARMS*count), arms4: _wholes(m.ARMS4*count), arms1: _bytes(m.ARMS1*count),
+		money: _wholes(count), keys: _numbers(m.KEYS*count), keys4: _wholes(m.KEYS4*count), keys1: _bytes(m.KEYS1*count), act: _numbers(m.ACT*count),
+		act4: _wholes(m.ACT4*count), act1: _bytes(m.ACT1*count), blade: _numbers(BLADE*count), blade4: _wholes(BLADE4*count), blade1: _bytes(BLADE1*count), bags: [], strikes: []
+	}
+	for _ in 0..count {
+		push(c.bags, [])
+		push(c.strikes, still())
+	}
+	return c
+}
+
+fn still() -> Blade = Blade { names: [0, 0], when: [0, 0, 0], begun: false, hit: [] }
+
+fn copied(c: Crowd) -> Crowd {
+	let bags: [[Thing]] = []
+	let strikes: [Blade] = []
+	for b in c.bags { push(bags, b[..]) }
+	for s in c.strikes { push(strikes, Blade { names: s.names[..], when: s.when[..], begun: s.begun, hit: s.hit[..] }) }
+	return Crowd {
+		count: c.count, at: c.at, id4: c.id4[..], id1: c.id1[..], body: c.body[..], body4: c.body4[..], body1: c.body1[..], health: c.health[..], health1: c.health1[..],
+		arms: c.arms[..], arms4: c.arms4[..], arms1: c.arms1[..], money: c.money[..], keys: c.keys[..], keys4: c.keys4[..], keys1: c.keys1[..],
+		act: c.act[..], act4: c.act4[..], act1: c.act1[..], blade: c.blade[..], blade4: c.blade4[..], blade1: c.blade1[..], bags, strikes
+	}
+}
+
+// ---- fields; k counts from 1 ----
+
+fn team(c: Crowd, k: int) -> int = c.id1[m.ID1*(k-1)+m.TEAM]
+fn life(c: Crowd, k: int) -> long = c.id4[m.ID4*(k-1)+m.LIFE]
+fn pos(c: Crowd, k: int) -> vec.V3 = three(c.body, m.BODY*(k-1))
+fn set_pos(c: Crowd, k: int, v: vec.V3) { put(c.body, m.BODY*(k-1), v) }
+fn velocity(c: Crowd, k: int) -> vec.V3 = three(c.body, m.BODY*(k-1)+m.VELOCITY)
+fn set_velocity(c: Crowd, k: int, v: vec.V3) { put(c.body, m.BODY*(k-1)+m.VELOCITY, v) }
+fn yaw(c: Crowd, k: int) -> num.Num = c.body[m.BODY*(k-1)+m.YAW]
+fn pitch(c: Crowd, k: int) -> num.Num = c.body[m.BODY*(k-1)+m.PITCH]
+fn mark(c: Crowd, k, what: int) -> bool = c.body1[m.BODY1*(k-1)+what]!=0
+fn set_mark(c: Crowd, k, what: int, on: bool) { c.body1[m.BODY1*(k-1)+what] = on ? 1 : 0 }
+fn vehicle(c: Crowd, k: int) -> int = c.body4[m.BODY4*(k-1)+m.VEHICLE]
+fn set_vehicle(c: Crowd, k, id: int) { c.body4[m.BODY4*(k-1)+m.VEHICLE] = id }
+fn health(c: Crowd, k: int) -> int = c.health[m.HEALTH4*(k-1)]
+fn set_health(c: Crowd, k, much: int) { c.health[m.HEALTH4*(k-1)] = much }
+fn hurt(c: Crowd, k, what: int) -> int = c.health[m.HEALTH4*(k-1)+what] // ARMOR, RESPAWN, BLEED, BLIND, HURT
+fn set_hurt(c: Crowd, k, what, v: int) { c.health[m.HEALTH4*(k-1)+what] = v }
+fn downed(c: Crowd, k: int) -> bool = c.health1[m.HEALTH1*(k-1)+m.DOWNED]!=0
+fn set_downed(c: Crowd, k: int, on: bool) { c.health1[m.HEALTH1*(k-1)+m.DOWNED] = on ? 1 : 0 }
+fn arm(c: Crowd, k, what: int) -> int = c.arms4[m.ARMS4*(k-1)+what]
+fn set_arm(c: Crowd, k, what, v: int) { c.arms4[m.ARMS4*(k-1)+what] = v }
+fn arm1(c: Crowd, k, what: int) -> int = c.arms1[m.ARMS1*(k-1)+what]
+fn set_arm1(c: Crowd, k, what, v: int) { c.arms1[m.ARMS1*(k-1)+what] = v }
+fn key(c: Crowd, k, what: int) -> int = c.keys4[m.KEYS4*(k-1)+what] // I_AHEAD, I_ASIDE, I_KEYS, I_VIEW, ...
+fn set_key(c: Crowd, k, what, v: int) { c.keys4[m.KEYS4*(k-1)+what] = v }
+fn key_yaw(c: Crowd, k: int) -> num.Num = c.keys[m.KEYS*(k-1)+m.I_YAW]
+fn key_pitch(c: Crowd, k: int) -> num.Num = c.keys[m.KEYS*(k-1)+m.I_PITCH]
+fn action(c: Crowd, k: int) -> int = c.keys1[m.KEYS1*(k-1)+m.I_ACTION]
+
+// Whole numbers without a sign lie in the columns with their bits.
+fn as_int(v: long) -> int = unchecked(int(v>=2147483648 ? v-4294967296 : v))
+fn as_long(v: int) -> long = v<0 ? long(v)+4294967296 : long(v)
+
+fn three(v: [num.Num], i: int) -> vec.V3 = vec.V3 { x: v[i], y: v[i+1], z: v[i+2] }
+
+fn put(v: [num.Num], i: int, p: vec.V3) {
+	v[i] = p.x
+	v[i+1] = p.y
+	v[i+2] = p.z
+}
+
+// What a person holds when none of the rules says otherwise.
+fn fresh(c: Crowd, k: int) {
+	let i = k-1
+	_clear(c.id4, m.ID4*i, m.ID4)
+	_clear(c.body4, m.BODY4*i, m.BODY4)
+	_clear(c.health, m.HEALTH4*i, m.HEALTH4)
+	_clear(c.arms4, m.ARMS4*i, m.ARMS4)
+	_clear(c.keys4, m.KEYS4*i, m.KEYS4)
+	_clear(c.act4, m.ACT4*i, m.ACT4)
+	_clear(c.blade4, BLADE4*i, BLADE4)
+	_clear1(c.id1, m.ID1*i, m.ID1)
+	_clear1(c.body1, m.BODY1*i, m.BODY1)
+	_clear1(c.health1, m.HEALTH1*i, m.HEALTH1)
+	_clear1(c.arms1, m.ARMS1*i, m.ARMS1)
+	_clear1(c.keys1, m.KEYS1*i, m.KEYS1)
+	_clear1(c.act1, m.ACT1*i, m.ACT1)
+	_clear1(c.blade1, BLADE1*i, BLADE1)
+	_none(c.body, m.BODY*i, m.BODY)
+	_none(c.arms, m.ARMS*i, m.ARMS)
+	_none(c.keys, m.KEYS*i, m.KEYS)
+	_none(c.act, m.ACT*i, m.ACT)
+	_none(c.blade, BLADE*i, BLADE)
+	c.money[i] = 0
+	c.bags[i] = []
+	c.strikes[i] = still()
+	c.id1[m.ID1*i] = k
+	c.id4[m.ID4*i+m.LIFE] = 1
+	c.health[m.HEALTH4*i] = 100
+	c.arms4[m.ARMS4*i+m.ROUNDS] = 30
+	c.arms4[m.ARMS4*i+m.RESERVE] = 120
+	c.arms1[m.ARMS1*i+m.OWNED] = 15
+}
+
+fn _clear(v: [int], at, n: int) { for i in at..at+n { v[i] = 0 } }
+fn _clear1(v: [u8], at, n: int) { for i in at..at+n { v[i] = 0 } }
+fn _none(v: [num.Num], at, n: int) { for i in at..at+n { v[i] = num.zero() } }
+
+// ---- bytes ----
+
+fn spot(a: archive.Archive, v: [num.Num], at: int) { for i in at..at+3 { v[i] = archive.number(a, v[i]) } }
+fn _four(a: archive.Archive, v: [int], at: int) { v[at] = archive.signed(a, v[at], 4) }
+fn _one(a: archive.Archive, v: [u8], at: int) { v[at] = int(archive.wide(a, v[at], 1)) }
+
+// A person as snapshots and checksums have them (io of CharacterSnapshot in engine/actor/ActorMotor.cpp).
+fn person(a: archive.Archive, c: Crowd, k: int) {
+	let i = k-1
+	let ids = m.ID4*i
+	let body = m.BODY*i
+	let body1 = m.BODY1*i
+	let hp = m.HEALTH4*i
+	let arms = m.ARMS4*i
+	let arms1 = m.ARMS1*i
+	let keys = m.KEYS4*i
+	_one(a, c.id1, m.ID1*i)
+	_one(a, c.id1, m.ID1*i+m.TEAM)
+	spot(a, c.body, body)
+	spot(a, c.body, body+m.VELOCITY)
+	c.body[body+m.YAW] = archive.number(a, c.body[body+m.YAW])
+	c.body[body+m.PITCH] = archive.number(a, c.body[body+m.PITCH])
+	_four(a, c.health, hp)
+	_four(a, c.arms4, arms+m.ROUNDS)
+	_four(a, c.arms4, arms+m.RESERVE)
+	_four(a, c.id4, ids+m.KILLS)
+	_four(a, c.arms4, arms+m.RELOAD)
+	_four(a, c.arms4, arms+m.NEXT)
+	_four(a, c.health, hp+m.RESPAWN)
+	_four(a, c.keys4, keys+m.I_LAST)
+	_four(a, c.keys4, keys+m.I_LAST_SEQUENCE)
+	_four(a, c.id4, ids+m.LIFE)
+	_one(a, c.arms1, arms1)
+	for j in 0..8 { _four(a, c.arms4, arms+m.KEPT_ROUNDS+j) }
+	_four(a, c.arms4, arms+m.SHOTS)
+	_four(a, c.arms4, arms+m.HITS)
+	_four(a, c.arms4, arms+m.SWITCH)
+	_one(a, c.arms1, arms1+m.HELD)
+	_one(a, c.body1, body1+m.GROUNDED)
+	_one(a, c.body1, body1+m.CROUCHED)
+	_input(a, c, k)
+	_four(a, c.health, hp+m.ARMOR)
+	_four(a, c.money, i)
+	_one(a, c.arms1, arms1+m.OWNED)
+	for j in 0..4 { _one(a, c.arms1, arms1+m.EXTRAS+j) }
+	c.arms[m.ARMS*i+m.RECOIL] = archive.number(a, c.arms[m.ARMS*i+m.RECOIL])
+	_one(a, c.arms1, arms1+m.AIMING)
+	_one(a, c.body1, body1+m.PRONE)
+	_one(a, c.health1, m.HEALTH1*i+m.DOWNED)
+	_one(a, c.body1, body1+m.CLIMBING)
+	_one(a, c.body1, body1+m.FROZEN)
+	_four(a, c.health, hp+m.BLEED)
+	_four(a, c.health, hp+m.BLIND)
+	_four(a, c.body4, m.BODY4*i+m.VEHICLE)
+	_four(a, c.health, hp+m.HURT)
+	_one(a, c.act1, m.ACT1*i)
+	_four(a, c.act4, m.ACT4*i+m.A_UNTIL)
+	_four(a, c.act4, m.ACT4*i+m.A_TARGET)
+	spot(a, c.act, m.ACT*i+m.A_FROM)
+	c.bags[i] = archive.many(a, c.bags[i], 8, () => Thing { kind: 0, count: 0 }, t => _thing(a, t))
+}
+
+fn _thing(a: archive.Archive, t: Thing) -> Thing {
+	let kind = archive.signed(a, t.kind, 4)
+	return Thing { kind, count: archive.signed(a, t.count, 4) }
+}
+
+fn _input(a: archive.Archive, c: Crowd, k: int) {
+	let at = m.KEYS*(k-1)
+	let at4 = m.KEYS4*(k-1)
+	_four(a, c.keys4, at4+m.I_AHEAD)
+	_four(a, c.keys4, at4+m.I_ASIDE)
+	c.keys[at+m.I_YAW] = archive.number(a, c.keys[at+m.I_YAW])
+	c.keys[at+m.I_PITCH] = archive.number(a, c.keys[at+m.I_PITCH])
+	_four(a, c.keys4, at4+m.I_KEYS)
+	_four(a, c.keys4, at4+m.I_VIEW)
+	_four(a, c.keys4, at4+m.I_SEQUENCE)
+	_one(a, c.keys1, m.KEYS1*(k-1)+m.I_ACTION)
+	_four(a, c.keys4, at4+m.I_ARGUMENT)
+}
+
+// What a match with blades has besides (ioMelee).
+fn blade(a: archive.Archive, c: Crowd, k: int) {
+	let i = k-1
+	let s = c.strikes[i]
+	for j in 0..2 { s.names[j] = archive.wide(a, s.names[j], 8) }
+	for j in 0..3 { s.when[j] = archive.wide(a, s.when[j], 4) }
+	s.begun = archive.flag(a, s.begun)
+	s.hit = archive.many(a, s.hit, 8, () => long(0), v => archive.wide(a, v, 8))
+	_four(a, c.blade4, BLADE4*i+m.B_PARRY)
+	_four(a, c.blade4, BLADE4*i+m.B_STAGGER)
+	_one(a, c.blade1, BLADE1*i+m.B_LOCK)
+	_one(a, c.blade1, BLADE1*i+m.B_GUARDS)
+	_one(a, c.blade1, BLADE1*i+m.B_TIP)
+	spot(a, c.blade, BLADE*i)
+}

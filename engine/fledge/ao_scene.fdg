@@ -1,0 +1,428 @@
+// What shadows in corners are asked for and what they are made from (engine/render/LumaWeaveHybridAo{Owner,SoftwareTrace,Temporal,MotionRaster,Composite,
+// PoseHistoryBounds,GpuBuild,GeometryRing}.h, HybridAoReactiveHistory.h): the picture that is wanted, the tree the rays go through, what stays of pictures
+// before, and how the light in the picture becomes darker. Whoever makes a scene says what is certain about it; here is decided whether that is enough.
+// CPU-ONLY: a few numbers for each view
+use ao_build as build
+use ao_capture as capture
+use ao_covers
+use ao_hardware as hard
+use ao_passes as passes
+use ao_policy as policy
+use ao_ranges
+use ao_regions as regions
+use gpu
+
+const _WORDS: long = 4294967295
+const _FAR: f32 = 1000000.0
+const _TEXELS: long = 16777216 // of pictures with holes
+
+fn _in(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn _found(b: build.AoBuffer) -> bool = b.handle!=0
+
+// ---- the picture that is wanted
+
+// HybridAoViewRequest: so many points, each with so many rays.
+value struct AoView {
+	width, height, samples: long
+	memory, work: long
+	radius, bias, epsilon, clear: f32 // `clear`: the depth where nothing is
+	error, tolerance: f32
+	materials, complete: bool // what is known: all materials, all of the geometry
+}
+
+fn no_view() -> AoView = AoView {
+	width: 0, height: 0, samples: 0, memory: 0, work: 0, radius: 1.0, bias: 0.01, epsilon: 0.001, clear: 1.0, error: 0.0, tolerance: 0.01, materials: false, complete: false
+}
+
+fn view_base(v: AoView) -> bool {
+	if v.width<=0||v.height<=0||v.width>_WORDS||v.height>_WORDS/v.width||v.samples<=0||v.samples>1024||v.width*v.height>_WORDS/(4*v.samples) { return false }
+	return v.materials&&v.radius>0.0&&v.radius<=_FAR&&v.bias>=0.0&&v.bias<v.radius&&v.epsilon>0.0&&v.epsilon<v.radius&&_in(v.clear, 0.0, 1.0)&&_in(v.error, 0.0, _FAR)&&
+		_in(v.tolerance, 0.0, _FAR)
+}
+
+// For the hardware.
+fn view_good(v: AoView) -> bool {
+	if !view_base(v) { return false }
+	let n = v.width*v.height
+	return n<=v.memory/(96+256*v.samples)&&n<=v.work/(1+12*v.samples)
+}
+
+// What one step through a tree costs at most.
+fn visit(copies, holes, through: bool) -> long = through ? 768 : (holes ? 512 : (copies ? 24 : 10))
+
+// For a tree in software, whose rays go `visits` steps at most.
+fn view_fits(v: AoView, visits: long, copies, holes, through: bool) -> bool {
+	if !view_base(v)||!v.complete||through&&!holes||visits<=0||visits>65536 { return false }
+	let n = v.width*v.height
+	return n<=v.memory/(96+64*v.samples)&&n<=v.work/(1+(3+visit(copies, holes, through)*visits)*v.samples)
+}
+
+// ---- the tree
+
+// HybridAoReactiveGpuNodes: the nodes in which the boxes of posed models are now.
+struct AoLeaves {
+	world, view: u64
+	fence: long
+	count: int
+	leaves: [u32]
+}
+
+fn no_leaves() -> AoLeaves = AoLeaves { world: 0, view: 0, fence: 0, count: 0, leaves: array(passes.POSED, 0) }
+
+// HybridAoSoftwareScene. Made once, then only read.
+struct AoSoft {
+	t: passes.AoTraceScene // `good` and `visit_work` are set by `ready`
+	view, revision: u64
+	sure: bool // nothing is missing, all sides are solid, and the numbers are right
+	holes, through: bool // pictures with holes and light that goes through were looked at too
+	leaves: AoLeaves
+	world, geometry: u64 // where the triangles came from, 0: nobody said
+}
+
+fn _no_trace() -> passes.AoTraceScene {
+	let b = build.no_buffer()
+	return passes.AoTraceScene {
+		nodes: b, triangles: b, copies: b, holes: b, texels: b, node_count: 0, triangle_count: 0, visits: 256, root: 0, copy_count: 0, texel_count: 0, source: 1, origin: vec3(0.0)
+		pad: 0.0, error: 0.0, edge_guard: 0.00001, side_guard: 0.000001, through: 0.02, good: false, fence: 0, visit_work: 0
+	}
+}
+
+fn no_soft() -> AoSoft = AoSoft { t: _no_trace(), view: 0, revision: 0, sure: false, holes: false, through: false, leaves: no_leaves(), world: 0, geometry: 0 }
+
+// How the tree was made.
+const SHARED = 1 // by somebody else
+const RING = 2 // on the processor
+const ALL_IN_ONE = 3 // on the card
+const PARTS = 4 // +1 with copies; +2 with holes; +4 with light that goes through
+
+fn has_copies(s: AoSoft) -> bool = s.t.source==5||s.t.source==7||s.t.source==9
+
+fn has_holes(s: AoSoft) -> bool = s.t.source>=6&&s.t.source<=9
+
+fn lets_through(s: AoSoft) -> bool = s.t.source==8||s.t.source==9
+
+fn soft_good(s: AoSoft) -> bool {
+	let t = s.t
+	let nodes = long(t.node_count)
+	let triangles = long(t.triangle_count)
+	if t.source<1||t.source>9||!s.sure||s.view==0||s.revision==0||!_found(t.nodes)||!_found(t.triangles)||t.nodes.handle==t.triangles.handle { return false }
+	if nodes==0||triangles==0||long(t.root)>=nodes||nodes>t.nodes.bytes/48||triangles>t.triangles.bytes/48||t.visits==0||t.visits>65536 { return false }
+	if lets_through(s)!=s.through||s.through&&!_in(t.through, 0.0, 1.0) { return false }
+	if has_copies(s) {
+		if t.fence==0||t.copy_count==0||t.copy_count>65536||!_found(t.copies)||long(t.copy_count)>t.copies.bytes/64 { return false }
+		if t.copies.handle==t.nodes.handle||t.copies.handle==t.triangles.handle { return false }
+	} else if t.copy_count!=0||_found(t.copies) { return false }
+	if has_holes(s) {
+		let texels = long(t.texel_count)
+		if t.fence==0||!s.holes||!_found(t.holes)||!_found(t.texels)||texels==0||texels>_TEXELS||triangles>build.MOST { return false }
+		if t.holes.bytes<triangles*64||t.texels.bytes<texels*4 { return false }
+		let all = [t.nodes, t.triangles, t.copies, t.holes, t.texels]
+		for i in 0..5 {
+			for j in 0..i {
+				if _found(all[i])&&all[i].handle==all[j].handle { return false }
+			}
+		}
+	} else if s.holes||t.texel_count!=0||_found(t.holes)||_found(t.texels) { return false }
+	for k in 0..3 {
+		if !_in(t.origin[k], -_FAR, _FAR) { return false }
+	}
+	let hundredth: f32 = 0.01
+	return _in(t.pad, 0.0, _FAR)&&_in(t.error, 0.0, _FAR)&&_in(t.edge_guard, 0.0, hundredth)&&t.side_guard>0.0&&t.side_guard<=hundredth
+}
+
+fn soft_of(s: AoSoft, view: u64, fence: long) -> bool = soft_good(s)&&s.view==view&&(s.t.fence==0||s.t.fence==fence)
+
+fn ready(s: AoSoft) -> passes.AoTraceScene {
+	var t = s.t
+	t.good = soft_good(s)
+	t.visit_work = visit(has_copies(s), has_holes(s), lets_through(s))
+	return t
+}
+
+fn soft_fits(s: AoSoft, v: AoView) -> bool = view_fits(v, long(s.t.visits), has_copies(s), has_holes(s), lets_through(s))
+
+// What the maker of a scene is sure of goes into the tree.
+fn certify(c: policy.AoCertificate, t: passes.AoTraceScene, origin: vec3, view: u64, fence: long) -> AoSoft {
+	var x = t
+	x.visits = c.visits
+	x.fence = fence
+	x.origin = origin
+	x.pad = c.padding
+	x.error = c.distance
+	x.edge_guard = c.inside
+	x.side_guard = c.parallel
+	return AoSoft { t: x, view, revision: 0, sure: c.snapshot&&c.two_sided&&c.complete&&c.numbers, holes: false, through: false, leaves: no_leaves(), world: 0, geometry: 0 }
+}
+
+// ---- what changed since the picture before
+
+// HybridAoReactiveHistory
+struct AoReact {
+	c: capture.AoChange
+	boxes: [ao_ranges.AoBox]
+}
+
+fn no_react() -> AoReact = AoReact { c: capture.no_moved(), boxes: [] }
+
+fn reacts(r: AoReact) -> bool = r.c.world!=0
+
+fn react_good(r: AoReact) -> bool = capture.moved_good(r.c, r.boxes)
+
+fn react_of(r: AoReact, world, revision, view: u64) -> bool = reacts(r)&&react_good(r)&&r.c.world==world&&r.c.revision==revision&&r.c.sequence==view
+
+fn leaves_of(l: AoLeaves, r: AoReact, fence: long, nodes: long) -> bool {
+	if !react_good(r)||!r.c.on_card||l.world!=r.c.world||l.view!=r.c.sequence||fence==0||l.fence!=fence||long(l.count)!=long(r.c.poses)||l.count>passes.POSED||nodes==0 { return false }
+	for i in 0..l.count {
+		if long(l.leaves[i])>=nodes { return false }
+	}
+	return true
+}
+
+// HybridAoTemporalSettings: one of `still`, `moves` and `reacts` says why values of the picture before may be used.
+value struct AoPastSet {
+	on, still, moves, reacts: bool
+	world, camera, epoch, revision, view: u64
+	memory, work: long
+	distance, normal, weight, sure: f32
+	most: u32 // pictures
+}
+
+fn no_past() -> AoPastSet = AoPastSet {
+	on: false, still: false, moves: false, reacts: false, world: 0, camera: 0, epoch: 0, revision: 0, view: 0, memory: 0, work: 0
+	distance: 0.15, normal: 0.9, weight: 0.85, sure: 0.5, most: 16
+}
+
+fn _one(a, b, c: bool) -> bool = (a ? 1 : 0)+(b ? 1 : 0)+(c ? 1 : 0)==1
+
+fn past_good(s: AoPastSet) -> bool {
+	return s.on&&_one(s.still, s.moves, s.reacts)&&s.world!=0&&s.camera!=0&&s.epoch!=0&&s.revision!=0&&s.view!=0&&s.memory>=240&&s.work>=10&&
+		s.distance>0.0&&s.distance<=_FAR&&_in(s.normal, 0.0, 1.0)&&s.weight>=0.0&&s.weight<1.0&&s.sure>0.0&&s.sure<=1.0&&s.most>=1&&s.most<=64
+}
+
+// HybridAoMotionInput: where every place was in the picture before.
+value struct AoGuides {
+	places: build.AoBuffer
+	world, camera, epoch, revision, view, before: u64
+	low_w, low_h, width, height: long
+	sure: bool
+}
+
+fn no_guides() -> AoGuides = AoGuides {
+	places: build.no_buffer(), world: 0, camera: 0, epoch: 0, revision: 0, view: 0, before: 0, low_w: 0, low_h: 0, width: 0, height: 0, sure: false
+}
+
+fn guides_of(m: AoGuides, s: AoPastSet, w, h, full_w, full_h: long) -> bool {
+	let n = w*h
+	return m.sure&&s.moves&&_found(m.places)&&n!=0&&n<=m.places.bytes/48&&m.world==s.world&&m.camera==s.camera&&m.epoch==s.epoch&&m.revision==s.revision&&m.view==s.view&&
+		m.view!=0&&m.before==m.view-1&&m.low_w==w&&m.low_h==h&&m.width==full_w&&m.height==full_h
+}
+
+// HybridAoRigidMotionSettings: the picture says which thing each place belongs to, a table where that thing was.
+value struct AoRigid {
+	on, bent: bool // `bent`: also things whose points moved on their own
+	rows, bent_rows: long
+	target, memory, work: long
+}
+
+fn no_rigid() -> AoRigid = AoRigid { on: false, bent: false, rows: 4096, bent_rows: 128, target: 0, memory: 0, work: 0 }
+
+// Bytes of a pixel of that picture.
+fn rigid_pixel(r: AoRigid) -> long = r.bent ? 16 : 8
+
+fn rigid_good(r: AoRigid) -> bool {
+	return r.on&&r.rows>0&&r.rows<=(r.bent ? 4095 : 1048575)&&r.target>=rigid_pixel(r)&&r.memory>=144&&r.work>0&&(!r.bent||r.bent_rows>0&&r.bent_rows<=256)
+}
+
+// ---- how the picture gets darker
+
+// HybridAoPbrSettings without the tree and what changed.
+value struct AoSet {
+	target, work: long
+	past: AoPastSet
+	guides: AoGuides
+	rigid: AoRigid
+	software, replay: bool // `software`: no rays of the hardware; `replay`: things may be drawn once more
+	draws, copies, triangles: long // so many at most
+	strength, plane, distance, normal: f32
+	auto_still, auto_reacts, auto_bent: bool // the maker of the scene says whether the picture before is of use
+	region: policy.AoRegion
+	room, scratch, build, check: long // the hardware is only tried: bytes of its scene and of its rays, work for both
+	ahead, measured: bool // it goes ahead of the software; only as long as that is quicker
+}
+
+fn no_region() -> policy.AoRegion = policy.AoRegion { on: false, has_height: false, low_y: 0.0, high_y: 0.0, low_x: 0.0, low_z: 0.0, high_x: 0.0, high_z: 0.0, halo: 0.0 }
+
+fn no_set() -> AoSet = AoSet {
+	target: 0, work: 0, past: no_past(), guides: no_guides(), rigid: no_rigid(), software: false, replay: true, draws: 4096, copies: 32768, triangles: 4000000
+	strength: 1.0, plane: 0.05, distance: 0.5, normal: 0.85, auto_still: false, auto_reacts: false, auto_bent: false, region: no_region()
+	room: 0, scratch: 0, build: 0, check: 0, ahead: false, measured: false
+}
+
+fn tries(s: AoSet) -> bool = s.room>0&&s.scratch>0&&s.build>0&&s.check>0
+
+fn tries_check(s: AoSet) -> bool = tries(s)&&!s.ahead
+
+fn tries_ahead(s: AoSet) -> bool = tries(s)&&s.ahead
+
+fn _surfaces(strength, plane, distance, normal: f32) -> bool {
+	return _in(strength, 0.0, 1.0)&&plane>0.0&&plane<=_FAR&&distance>=plane&&distance<=_FAR&&normal>=0.0&&normal<1.0
+}
+
+// Without `auto_still`, which needs a scene first.
+fn set_base(s: AoSet, soft: AoSoft, r: AoReact) -> bool {
+	let whole = s.past.on||s.region.on||s.rigid.on||s.guides.sure // needs more than one plain picture
+	if s.measured&&!tries_ahead(s) { return false }
+	if (s.ahead||s.room>0||s.scratch>0||s.build>0||s.check>0)&&(!tries(s)||!s.software||whole) { return false }
+	if !react_good(r)||s.auto_reacts&&!s.auto_still||s.auto_bent&&!s.auto_reacts||s.past.reacts!=reacts(r) { return false }
+	if reacts(r)&&(!s.software||!react_of(r, s.past.world, s.past.revision, s.past.view)) { return false }
+	if r.c.on_card&&(!has_copies(soft)||has_holes(soft)||!leaves_of(soft.leaves, r, soft.t.fence, long(soft.t.node_count))) { return false }
+	if !policy.region_good(s.region)||s.region.on&&(!s.software||s.past.on||s.rigid.on||s.guides.sure) { return false }
+	if s.auto_still&&(!s.software||!past_good(s.past)||!s.past.still||s.rigid.on||s.guides.sure) { return false }
+	if s.replay&&(s.draws<=0||s.draws>16384||s.copies<=0||s.copies>262144||s.triangles<=0) { return false }
+	if s.past.on&&!past_good(s.past)||s.rigid.on&&(!rigid_good(s.rigid)||!past_good(s.past)||!s.past.moves||s.guides.sure) { return false }
+	return s.target>=16&&s.work>=4&&_surfaces(s.strength, s.plane, s.distance, s.normal)
+}
+
+fn set_good(s: AoSet, soft: AoSoft, r: AoReact) -> bool = !s.auto_still&&(!s.software||soft_good(soft))&&set_base(s, soft, r)
+
+// HybridAoCompositeInput: the light without shadows and where the new picture goes.
+value struct AoPut {
+	light, out, compared: int // `compared`: sides as they were first drawn, 0 if things were not drawn twice
+	view: u64
+	work, width, height: long
+	strength, plane, distance, normal: f32
+	exact, darker: bool
+	region: policy.AoRegion
+}
+
+fn no_put() -> AoPut = AoPut {
+	light: 0, out: 0, compared: 0, view: 0, work: 0, width: 0, height: 0, strength: 1.0, plane: 0.05, distance: 0.5, normal: 0.85, exact: false, darker: false, region: no_region()
+}
+
+fn put_good(p: AoPut) -> bool {
+	if !policy.region_good(p.region)||!p.exact||p.view==0||p.light==0||p.out==0||p.light==p.out||p.width<=0||p.height<=0||p.width>16384||p.height>16384 { return false }
+	return p.width*p.height<=p.work/4&&_surfaces(p.strength, p.plane, p.distance, p.normal)
+}
+
+// ---- scenes as they are given
+
+// HybridAoAlphaAtlas. `id` is another one for each that was made.
+struct AoAtlas {
+	id: long
+	revision: long
+	sure, grows: bool // `grows`: the next one only adds to it
+	texels: [u32]
+}
+
+fn no_atlas() -> AoAtlas = AoAtlas { id: 0, revision: 0, sure: false, grows: false, texels: [] }
+
+fn atlas_good(a: AoAtlas) -> bool = a.revision!=0&&a.sure&&len(a.texels)>0&&long(len(a.texels))<=_TEXELS
+
+// HybridAoGpuGeometrySnapshot: triangles that are on the card already, all together or in parts with copies.
+struct AoGiven {
+	world: u64
+	fence: long
+	origin: vec3
+	c: policy.AoCertificate
+	sorts: bool
+	order: u64 // as long as it stays, so do the sides of all triangles
+	refits: u32
+	sources: [build.AoSource] // all together
+	parts: [regions.AoWish]
+	part_sources: [build.AoSource]
+	copies: [regions.AoCopy]
+	triangles, nodes, places: u32 // so much room for the parts
+	rules: build.AoWorthRules
+	atlas: AoAtlas // id 0: none
+	still: u64 // the revision, if nothing in it moves
+	region: policy.AoRegion
+	react: AoReact
+	poses: [u64] // copies whose boxes the card knows
+	solid: bool // the hardware may have it too
+}
+
+// In parts, even if there are none now.
+fn in_parts(v: AoGiven) -> bool = len(v.parts)>0||len(v.copies)>0||v.triangles!=0||v.nodes!=0||v.places!=0
+
+fn same_region(a, b: policy.AoRegion) -> bool {
+	return a.on==b.on&&a.has_height==b.has_height&&a.low_y==b.low_y&&a.high_y==b.high_y&&a.low_x==b.low_x&&a.low_z==b.low_z&&a.high_x==b.high_x&&a.high_z==b.high_z&&a.halo==b.halo
+}
+
+// SdfGpuBvhPacket: a tree that the processor made.
+struct AoPacket {
+	nodes, triangles: [u32]
+	known: bool // the origin is
+	x, y, z, error: f64
+}
+
+// HybridAoGeometrySnapshot
+struct AoTreeGiven {
+	packet: AoPacket
+	world: u64
+	c: policy.AoCertificate
+}
+
+fn _same_corner(x: f64) -> bool = abs(x)<=1000000.0&&f64(f32(x))==x
+
+fn packet_known(p: AoPacket) -> bool = p.known&&p.x-p.x==0.0&&p.y-p.y==0.0&&p.z-p.z==0.0&&p.error-p.error==0.0&&p.error>=0.0
+
+// The shader takes away an origin of f32: one that would be rounded is refused.
+fn packet_good(p: AoPacket, c: policy.AoCertificate) -> bool {
+	return p.known&&_same_corner(p.x)&&_same_corner(p.y)&&_same_corner(p.z)&&p.error>=0.0&&p.error<=f64(c.distance)&&p.error<=f64(c.padding)&&len(p.nodes)>0&&len(p.triangles)>0
+}
+
+// Whoever makes a scene must leave the number of its upload open.
+fn certified(c: policy.AoCertificate, view: u64) -> bool {
+	var x = c
+	x.upload = 1
+	return c.upload==0&&policy.certified(x)&&c.token==view
+}
+
+// ---- what the card can
+
+fn works(g: gpu.Gpu, blocks, textures: int) -> bool {
+	if !gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE) { return false }
+	let b = gpu.fact(g, gpu.BACKEND)
+	return b==gpu.METAL||b==gpu.VULKAN||b==gpu.GLES&&gpu.can_with(g, gpu.GLES_RESOURCES, blocks, textures)
+}
+
+fn can_trace(g: gpu.Gpu, copies, holes: bool) -> bool = works(g, 4+(copies ? 1 : 0)+(holes ? 2 : 0), 2)
+
+fn is_gles(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.BACKEND)==gpu.GLES
+
+test "a view has to fit into its memory and its work" {
+	var v = no_view()
+	v.width = 100
+	v.height = 50
+	v.samples = 2
+	v.materials = true
+	v.complete = true
+	v.memory = 5000*(96+128)
+	v.work = 5000*(1+(3+24*256)*2)
+	assert view_base(v)&&view_fits(v, 256, true, false, false)
+	assert !view_fits(v, 257, true, false, false)&&!view_fits(v, 256, true, true, false)
+	assert view_fits(v, 256, false, false, false)&&!view_good(v)
+	v.memory -= 1
+	assert !view_fits(v, 256, true, false, false)
+	v.bias = 1.0
+	assert !view_base(v)
+}
+
+test "settings go together" {
+	var s = no_set()
+	s.target = 16
+	s.work = 4
+	assert set_good(s, no_soft(), no_react())
+	s.software = true
+	assert set_base(s, no_soft(), no_react())&&!set_good(s, no_soft(), no_react())
+	s.ahead = true
+	assert !set_base(s, no_soft(), no_react())
+	s.room = 1
+	s.scratch = 1
+	s.build = 1
+	s.check = 1
+	assert set_base(s, no_soft(), no_react())&&tries_ahead(s)&&!tries_check(s)
+	s.past.on = true
+	assert !set_base(s, no_soft(), no_react())
+}

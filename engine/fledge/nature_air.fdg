@@ -1,0 +1,331 @@
+// The air of a world with PHYSIS at any place: wind, storms and gravity (engine/physis/PhysisWind.h, PhysisStorm.h, PhysisGravity.h), rain, fog
+// and dust (PhysisWeather.h), lightning (PhysisLightning.h), and all of it together (PhysisPresentation.h). The rules are in winds.fdg,
+// weather.fdg and lightning.fdg; here they get what the entities have.
+use climate_drift as drift
+use climate_grid as cells
+use ecs
+use ecs_world
+use lightning
+use nature_parts as parts
+use real
+use space
+use weather
+use winds
+use world_saves as saves
+
+// The components of the grid as climate_grid.fdg reads them.
+fn grid[T: real.Real](n: parts.Nature[T]) -> cells.Cells {
+	return cells.Cells {
+		grid: n.grid, list: n.list, alive: ecs.Living { gens: n.w.entities.gens, alive: n.w.entities.alive }, cell: saves.column(n.cell),
+		air: saves.column(n.air), ground: saves.column(n.ground), matter: saves.column(n.matter), hazard: saves.column(n.hazard)
+	}
+}
+
+fn cell_at[T: real.Real](n: parts.Nature[T], x, z: int) -> ecs.Entity = n.begun ? cells.at(grid(n), x, z) : ecs.nobody()
+fn cell_under[T: real.Real](n: parts.Nature[T], x, z: T) -> ecs.Entity = n.begun ? cells.under(grid(n), x, z) : ecs.nobody()
+
+// The height of the ground below places, `other` where the grid does not reach.
+fn heights[T: real.Real](n: parts.Nature[T], places: [T], other: T) -> [T] {
+	let c = grid(n)
+	let out: [T] = []
+	for i in 0..len(places)/3 {
+		let r = n.begun ? ecs.row(c.cell, cells.under(c, places[3*i], places[3*i+2])) : -1
+		push(out, r<0 ? other : real.held(n.zero, c.cell.data[r].height))
+	}
+	return out
+}
+
+fn _put[T: real.Real](n: parts.Nature[T], list: [T], bits: [long]) {
+	for b in bits { push(list, real.held(n.zero, b)) }
+}
+
+// ---- wind ----
+
+// All that blows in this tick; for any number of places.
+fn fields[T: real.Real](n: parts.Nature[T]) -> winds.Fields[T] {
+	let f = still(n)
+	if !n.begun { return f }
+	for g in n.gust.data { add_gust(n, f, g) }
+	for s in n.shelter.data { add_shelter(n, f, s) }
+	_add_storms(n, f)
+	return f
+}
+
+fn add_gust[T: real.Real](n: parts.Nature[T], f: winds.Fields[T], g: parts.Gust) {
+	if !drift.active(f.tick, g.start, g.lasts) { return }
+	_put(n, f.zones, [g.x, g.y, g.z, g.radius, g.speed_x, g.speed_y, g.speed_z, g.strength])
+	push(f.bits, g.seed)
+	push(f.bits, g.start)
+	push(f.bits, u64(g.period))
+}
+
+fn add_shelter[T: real.Real](n: parts.Nature[T], f: winds.Fields[T], s: parts.Shelter) { _put(n, f.shelters, [s.x, s.y, s.z, s.radius, s.share]) }
+
+fn blows(tick: u64, s: drift.ClimateStorm) -> bool = s.on&&drift.active(tick, s.start, s.lasts)
+
+// Nothing blows yet.
+fn still[T: real.Real](n: parts.Nature[T]) -> winds.Fields[T] {
+	let zones: [T] = []
+	let shelters: [T] = []
+	let storms: [T] = []
+	return winds.Fields { zones, bits: [], shelters, storms, words: [], seed: n.begun ? n.seed : 1, tick: n.begun ? n.tick : 0 }
+}
+
+fn _add_storms[T: real.Real](n: parts.Nature[T], f: winds.Fields[T]) {
+	for s in n.storm.data {
+		if !blows(f.tick, s) { continue }
+		_put(n, f.storms, [s.x, s.y, s.z, s.eye, s.rim, s.height, s.around, s.inwards, s.upwards, s.rain, s.pressure])
+		push(f.words, int(s.kind))
+		push(f.words, s.clockwise ? 1 : 0)
+	}
+}
+
+fn _still_place[T: real.Real](n: parts.Nature[T]) -> space.Three[T] = space.Three { x: n.zero, y: n.zero, z: n.zero }
+
+// The wind of the cell at a place.
+fn _base[T: real.Real](n: parts.Nature[T], c: cells.Cells, x, z: T) -> space.Three[T] {
+	let r = ecs.row(c.air, cells.under(c, x, z))
+	if r<0 { return _still_place(n) }
+	return space.Three { x: real.held(n.zero, c.air.data[r].wind_x), y: n.zero, z: real.held(n.zero, c.air.data[r].wind_z) }
+}
+
+// The whole wind at places, three numbers each.
+fn winds_at[T: real.Real](n: parts.Nature[T], f: winds.Fields[T], places: [T]) -> [T] {
+	let out = array(len(places), n.zero)
+	if !n.begun { return out }
+	let c = grid(n)
+	for i in 0..len(places)/3 {
+		let at = winds.point(places, 3*i)
+		winds.put(out, 3*i, winds.full(f, _base(n, c, at.x, at.z), at))
+	}
+	return out
+}
+
+fn wind_at[T: real.Real](n: parts.Nature[T], at: space.Three[T]) -> space.Three[T] = winds.point(winds_at(n, fields(n), [at.x, at.y, at.z]), 0)
+
+// The wind without storms.
+fn wind_without_storms[T: real.Real](n: parts.Nature[T], f: winds.Fields[T], at: space.Three[T]) -> space.Three[T] {
+	return n.begun ? winds.plain(f, _base(n, grid(n), at.x, at.z), at) : _still_place(n)
+}
+
+// ---- gravity ----
+
+struct Pulls[T] {
+	list: [T]
+	words: [int]
+	ids: [u64]
+}
+
+fn pulls[T: real.Real](n: parts.Nature[T]) -> Pulls[T] {
+	let list: [T] = []
+	let out = Pulls { list, words: [], ids: [] }
+	for r in 0..len(n.pull.data) { add_pull(n, out, n.pull.owner[r], n.pull.data[r]) }
+	return out
+}
+
+fn add_pull[T: real.Real](n: parts.Nature[T], out: Pulls[T], e: ecs.Entity, p: parts.Pull) {
+	if !p.on { return }
+	_put(n, out.list, [p.x, p.y, p.z, p.radius, p.even_x, p.even_y, p.even_z, p.strength])
+	push(out.words, int(p.kind))
+	push(out.words, p.rank)
+	push(out.words, p.alone ? 1 : 0)
+	push(out.ids, u64(long(e.gen)&0xffffffff)<<32|u64(long(e.index)&0xffffffff))
+}
+
+fn pull_at[T: real.Real](n: parts.Nature[T], p: Pulls[T], at: space.Three[T]) -> space.Three[T] {
+	return winds.gravity(p.list, p.words, p.ids, winds.point(n.common, 0), n.common[3], at)
+}
+
+fn pulls_at[T: real.Real](n: parts.Nature[T], p: Pulls[T], places: [T]) -> [T] {
+	let out = array(len(places), n.zero)
+	for i in 0..len(places)/3 { winds.put(out, 3*i, pull_at(n, p, winds.point(places, 3*i))) }
+	return out
+}
+
+// ---- what a place has ----
+
+struct Felt[T] {
+	at, wind, pull: space.Three[T]
+	storm: winds.Influence[T]
+	tick: u64
+	has_air, has_hazard: bool
+	air: cells.ClimateAir
+	ground: cells.ClimateGround
+	response: cells.Response[T]
+	pressure: long // of the cell also where it has no ground
+	hazard: cells.ClimateHazard
+}
+
+fn no_air() -> cells.ClimateAir = cells.ClimateAir { warm: 0, damp: 0, pressure: 0, wind_x: 0, wind_z: 0, rain: 0, snow: 0 }
+fn no_ground() -> cells.ClimateGround = cells.ClimateGround { wet: 0, snow: 0, ice: 0 }
+fn no_hazard[T: real.Real](zero: T) -> cells.ClimateHazard = cells.ClimateHazard { fuel: real.bits(real.whole(zero, 1)), fire: 0, water: 0, quake: 0 }
+
+// None before the grid is there. Outside of it there still are wind and gravity.
+fn felt[T: real.Real](n: parts.Nature[T], at: space.Three[T]) -> Felt[T]? {
+	if !n.begun { return none }
+	let f = fields(n)
+	return felt_of(n, at, wind_at(n, at), pull_at(n, pulls(n), at), winds.storms(f.storms, f.words, at))
+}
+
+fn felt_of[T: real.Real](n: parts.Nature[T], at, wind, pull: space.Three[T], storm: winds.Influence[T]) -> Felt[T] {
+	let c = grid(n)
+	let one = real.whole(n.zero, 1)
+	let out = Felt {
+		at, wind, pull, storm, tick: n.tick, has_air: false, has_hazard: false, air: no_air(), ground: no_ground(),
+		response: cells.Response { grip: one, runoff: n.zero, damping: n.zero }, pressure: 0, hazard: no_hazard(n.zero)
+	}
+	let e = cells.under(c, at.x, at.z)
+	if !ecs.has(c.cell, e) { return out }
+	let a = ecs.row(c.air, e)
+	let g = ecs.row(c.ground, e)
+	let h = ecs.row(c.hazard, e)
+	if a>=0 { out.pressure = c.air.data[a].pressure }
+	if a>=0&&g>=0 {
+		out.has_air = true
+		out.air = c.air.data[a]
+		out.ground = c.ground.data[g]
+		out.response = cells.response_of(c, e, out.air, out.ground, n.zero)
+	}
+	if h>=0 {
+		out.has_hazard = true
+		out.hazard = c.hazard.data[h]
+	}
+	return out
+}
+
+// ---- rain, fog and dust ----
+
+const MOST_BANKS = 64
+
+struct Banks[T] {
+	list: [T]
+	words: [long]
+}
+
+fn banks[T: real.Real](n: parts.Nature[T]) -> Banks[T] = _banks(n, n.bank.data)
+fn _banks[T: real.Real](n: parts.Nature[T], all: [parts.Bank]) -> Banks[T] {
+	let list: [T] = []
+	let out = Banks { list, words: [] }
+	for b in all {
+		_put(n, out.list, [b.x, b.y, b.z, b.drift_x, b.drift_y, b.drift_z, b.radius, b.height, b.strength, b.base, b.strokes, b.lights])
+		for w in [long(b.kind), unchecked(long(b.start)), long(b.lasts), long(b.gathers), b.on ? 1 : 0] { push(out.words, w) }
+	}
+	return out
+}
+
+fn add_bank[T: real.Real](n: parts.Nature[T], b: parts.Bank) -> ecs.Entity! {
+	let one = _banks(n, [b])
+	if !weather.sound_bank(weather.bank(one.list, one.words, 0)) { fail("invalid PHYSIS weather bank") }
+	if len(n.bank.data)>=MOST_BANKS { fail("PHYSIS weather banks: at most 64") }
+	let e = ecs_world.create(n.w.entities)
+	ecs_world.put(n.bank, e, b)
+	return e
+}
+
+// Banks go on by one tick.
+fn drift_banks[T: real.Real](n: parts.Nature[T], tick: u64) {
+	let b = banks(n)
+	weather.drift(b.list, b.words, tick, n.zero)
+	for r in 0..len(n.bank.data) {
+		ecs_world.changes(n.bank, r)
+		n.bank.data[r].x = real.bits(b.list[weather.BANK*r])
+		n.bank.data[r].y = real.bits(b.list[weather.BANK*r+1])
+		n.bank.data[r].z = real.bits(b.list[weather.BANK*r+2])
+	}
+}
+
+struct Weather[T] {
+	numbers: [T] // weather.SAMPLE
+	wind: space.Three[T]
+}
+
+// The weather at a place, none outside of the grid or without air.
+fn weather_at[T: real.Real](n: parts.Nature[T], at: space.Three[T]) -> Weather[T]? {
+	if !n.airy||!n.begun||n.sky_kind==weather.NONE { return none }
+	let c = grid(n)
+	let e = cells.under(c, at.x, at.z)
+	let a = ecs.row(c.air, e)
+	let g = ecs.row(c.ground, e)
+	if !ecs.has(c.cell, e)||a<0||g<0 { return none }
+	let air = c.air.data[a]
+	let ground = c.ground.data[g]
+	let cell: [T] = []
+	_put(n, cell, [air.warm, air.damp, air.pressure, air.wind_x, air.wind_z, air.rain, air.snow, ground.wet, ground.snow, ground.ice])
+	let wind = wind_at(n, at)
+	let b = banks(n)
+	let out = array(weather.SAMPLE, n.zero)
+	weather.sample(out, n.sky, n.sky_kind, n.misty, cell, wind, b.list, b.words, n.tick, at)
+	return Weather { numbers: out, wind }
+}
+
+// ---- lightning ----
+
+const MOST_STROKES = 256
+
+// Sets a cell on fire that still has something to burn.
+fn ignite[T: real.Real](n: parts.Nature[T], x, z: int, strong: T) -> bool {
+	if !n.wild { return false }
+	let r = ecs_world.row(n.hazard, cell_at(n, x, z))
+	if r<0||real.at_most(real.held(n.zero, n.hazard.data[r].fuel), n.zero) { return false }
+	ecs_world.changes(n.hazard, r)
+	n.hazard.data[r].fire = real.bits(real.within(real.most(real.held(n.zero, n.hazard.data[r].fire), strong), n.zero, real.whole(n.zero, 1)))
+	return true
+}
+
+// The strokes of this tick, after the climate went on. `rate`: ticks a second. How many are new.
+fn strike[T: real.Real](n: parts.Nature[T], rate: long) -> int {
+	if !n.begun||!n.airy||rate==0 { return 0 }
+	let fresh: [parts.Stroke] = []
+	if n.sky_kind!=weather.NONE {
+		let b = banks(n)
+		let most = len(b.words)/weather.WORDS
+		let numbers = array(most*lightning.STROKE, n.zero)
+		let bits: [u64] = array(most*lightning.BITS, 0)
+		for i in 0..lightning.strokes(numbers, bits, b.list, b.words, n.seed, n.tick, rate, n.zero) { push(fresh, _stroke(n, numbers, bits, i)) }
+	}
+	let tick = n.tick
+	let keeps = u64(n.keeps_strokes)
+	n.strokes = filter(n.strokes, s => !_old(s, tick, keeps))
+	for s in fresh { push(n.strokes, _named(n, s)) }
+	let over = len(n.strokes)-MOST_STROKES
+	if over>0 { n.strokes = n.strokes[over..len(n.strokes)] }
+	return len(fresh)
+}
+
+fn _old(s: parts.Stroke, tick, keeps: u64) -> bool = unchecked(tick-s.tick)>keeps
+
+fn _stroke[T: real.Real](n: parts.Nature[T], numbers: [T], bits: [u64], i: int) -> parts.Stroke {
+	let f = lightning.STROKE*i
+	let b = lightning.BITS*i
+	var to = winds.point(numbers, f+3)
+	if bits[b]==u64(lightning.GROUND) {
+		// of three places near the foot the highest is struck
+		for k in 0..3 {
+			let p = winds.point(numbers, f+3+3*k)
+			let y = heights(n, [p.x, p.y, p.z], p.y)[0]
+			if k==0||to.y<y { to = space.Three { x: p.x, y: y, z: p.z } }
+		}
+	}
+	return parts.Stroke {
+		name: 0, kind: int(bits[b]), tick: n.tick, from_x: real.bits(numbers[f]), from_y: real.bits(numbers[f+1]), from_z: real.bits(numbers[f+2]),
+		to_x: real.bits(to.x), to_y: real.bits(to.y), to_z: real.bits(to.z), seed: bits[b+2], flashes: long(bits[b+1]), power: real.bits(numbers[f+12]), lit: bits[b+3]!=0
+	}
+}
+
+fn _named[T: real.Real](n: parts.Nature[T], fresh: parts.Stroke) -> parts.Stroke {
+	var s = fresh
+	s.name = n.next_stroke
+	n.next_stroke = n.next_stroke==4294967295 ? 0 : n.next_stroke+1
+	if s.lit { s.lit = _catches(n, real.held(n.zero, s.to_x), real.held(n.zero, s.to_z)) }
+	return s
+}
+
+// A stroke sets dry ground on fire that has no snow.
+fn _catches[T: real.Real](n: parts.Nature[T], x, z: T) -> bool {
+	let e = cell_under(n, x, z)
+	let c = ecs_world.row(n.cell, e)
+	let g = ecs_world.row(n.ground, e)
+	if c<0||g<0 { return false }
+	if !(real.held(n.zero, n.ground.data[g].wet)<real.ratio(n.zero, 1, 4))||!real.at_most(real.held(n.zero, n.ground.data[g].snow), n.zero) { return false }
+	return ignite(n, n.cell.data[c].x, n.cell.data[c].z, real.ratio(n.zero, 1, 2))
+}

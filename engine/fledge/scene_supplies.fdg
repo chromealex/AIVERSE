@@ -1,0 +1,232 @@
+// What scenes need, from the moment somebody asks for it until nobody does (engine/scene/SceneResourceBackend.h): models, collision, water,
+// sound and so on. The stock knows only who wants what and how much there is room for; each kind of thing is made, put in place and taken
+// away by its owner.
+use scene_manifest as list
+
+const RENDER = 0
+const COLLISION = 1
+const TERRAIN = 2
+const WATER = 3
+const WEATHER = 4
+const EFFECTS = 5
+const SOUND = 6
+const WAYS = 7
+const OTHER = 8
+
+const UNKNOWN = 0
+const QUEUED = 1
+const PREPARING = 2
+const PREPARED = 3
+const PUBLISHED = 4
+const FAILED = 5
+const CANCELLED = 6
+
+// How far work is that goes on beside the game.
+struct Work[T] {
+	over: bool
+	it: [T] // one, or none if it went wrong
+	error: str
+}
+
+fn busy[T]() -> Work[T] = Work { over: false, it: [], error: "" }
+fn done[T](it: T) -> Work[T] = Work { over: true, it: [it], error: "" }
+fn broken[T](why: str) -> Work[T] = Work { over: true, it: [], error: why }
+
+struct Kind[T] {
+	prepare: fn(str) -> fn() -> Work[T] // begins it; what it gives is asked until it is over
+	publish: fn(str, T) -> ! // puts it in place, on the thread of the game
+	retire: fn(str) // takes away what was published
+}
+
+// Bytes at most: while it is made, when it is in place, and what goes to the graphics card to put it there.
+struct Size { staging, resident, publish: long }
+
+struct Entry[T] {
+	kind: Kind[T]
+	size: Size
+	phase: int
+	pins, leases: int // of scenes that are loading; of those that are there
+	staged: bool // its room for being made is taken
+	work: [fn() -> Work[T]]
+	it: [T]
+	error: str
+}
+
+struct _Known { kind: int, size: Size }
+
+struct Stock[T] {
+	staging, resident: long // most bytes
+	at_once: int // most that are made at once
+	most: int
+	kinds: {int: Kind[T]}
+	known: {str: _Known}
+	entries: {str: Entry[T]}
+	staged, placed: long // bytes that are taken
+}
+
+fn stock[T]() -> Stock[T] = Stock { staging: 67108864, resident: 268435456, at_once: 4, most: 8192, kinds: {}, known: {}, entries: {}, staged: 0, placed: 0 }
+
+fn add_kind[T](s: Stock[T], kind: int, how: Kind[T]) -> bool {
+	if has(s.kinds, kind) { return false }
+	s.kinds[kind] = how
+	return true
+}
+
+// Before the first scene needs it.
+fn define[T](s: Stock[T], key: str, kind: int, size: Size) -> bool {
+	if !list.is_key(key)||has(s.entries, key)||!has(s.kinds, kind)||has(s.known, key)||len(s.known)>=s.most { return false }
+	if size.staging>s.staging||size.resident>s.resident { return false }
+	s.known[key] = _Known { kind, size }
+	return true
+}
+
+// Somebody wants it: it is made if it is not there. Each `pin` needs an `unpin`.
+fn pin[T](s: Stock[T], key: str) -> ! {
+	if !has(s.known, key) { fail("missing scene resource catalog entry: "+key) }
+	if !has(s.entries, key) {
+		let k = s.known[key]
+		s.entries[key] = Entry { kind: s.kinds[k.kind], size: k.size, phase: QUEUED, pins: 0, leases: 0, staged: false, work: [], it: [], error: "" }
+	}
+	let e = s.entries[key]
+	if e.phase==CANCELLED { e.phase = PREPARING } // nobody wanted it, but it is still being made
+	if e.phase==FAILED { fail(e.error) }
+	e.pins++
+}
+
+fn unpin[T](s: Stock[T], key: str) {
+	if !has(s.entries, key)||s.entries[key].pins==0 { return }
+	s.entries[key].pins--
+	_let_go(s, key)
+}
+
+// The same for what is there already.
+fn lease[T](s: Stock[T], key: str) -> ! {
+	if phase(s, key)!=PUBLISHED { fail("scene resource not yet published: "+key) }
+	s.entries[key].leases++
+}
+
+fn unlease[T](s: Stock[T], key: str) {
+	if !has(s.entries, key)||s.entries[key].leases==0 { return }
+	s.entries[key].leases--
+	_let_go(s, key)
+}
+
+fn _unstage[T](s: Stock[T], e: Entry[T]) {
+	if e.staged { s.staged -= e.size.staging }
+	e.staged = false
+}
+
+fn _let_go[T](s: Stock[T], key: str) {
+	let e = s.entries[key]
+	if e.pins>0||e.leases>0 { return }
+	if e.phase==PREPARING {
+		e.phase = CANCELLED // goes when its work is over
+		return
+	}
+	if e.phase==PUBLISHED {
+		e.kind.retire(key)
+		s.placed -= e.size.resident
+	}
+	_unstage(s, e)
+	remove(s.entries, key)
+}
+
+fn _names[T](s: Stock[T]) -> [str] {
+	let out = keys(s.entries)
+	sort(out)
+	return out
+}
+
+// Takes what is made and begins at most so many others, in the order of their names.
+fn poll[T](s: Stock[T], begin: int) {
+	let all = _names(s)
+	var works = 0
+	for key in all {
+		let e = s.entries[key]
+		if len(e.work)==0 { continue }
+		let ask = e.work[0]
+		let got = ask()
+		if !got.over {
+			works++
+			continue
+		}
+		e.work = []
+		if e.phase==CANCELLED {
+			_unstage(s, e)
+			remove(s.entries, key)
+		} else if len(got.it)==0 {
+			_unstage(s, e)
+			e.error = got.error=="" ? "scene resource preparation returned null" : got.error
+			e.phase = FAILED
+		} else {
+			e.it = got.it
+			e.phase = PREPARED
+		}
+	}
+	var more = begin
+	for key in all {
+		if more==0||works>=s.at_once { break }
+		if phase(s, key)!=QUEUED { continue }
+		let e = s.entries[key]
+		if e.size.staging>s.staging-s.staged { continue }
+		e.work = [e.kind.prepare(key)]
+		e.phase = PREPARING
+		e.staged = true
+		s.staged += e.size.staging
+		works++
+		more--
+	}
+}
+
+// Puts what is made in place, at most so many and so many bytes. One that is larger waits for a call that has room for it. How many are there now.
+fn publish[T](s: Stock[T], most: int, bytes: long) -> int {
+	var left = most
+	var room = bytes
+	var there = 0
+	for key in _names(s) {
+		if left==0 { break }
+		if phase(s, key)!=PREPARED { continue }
+		let e = s.entries[key]
+		if e.size.publish>room||e.size.resident>s.resident-s.placed { continue }
+		left--
+		room -= e.size.publish
+		let r = e.kind.publish(key, e.it[0])
+		_unstage(s, e)
+		e.it = []
+		if let _ = r {
+			e.phase = PUBLISHED
+			s.placed += e.size.resident
+			there++
+		} else why {
+			e.error = why=="" ? "scene resource publication rejected" : why
+			e.phase = FAILED
+		}
+	}
+	return there
+}
+
+fn update[T](s: Stock[T], begin, most: int, bytes: long) {
+	poll(s, begin)
+	let _ = publish(s, most, bytes)
+}
+
+fn phase[T](s: Stock[T], key: str) -> int = has(s.entries, key) ? s.entries[key].phase : UNKNOWN
+
+fn all_there[T](s: Stock[T], needs: [str]) -> bool = all(needs, k => phase(s, k)==PUBLISHED)
+
+// Of the first one that went wrong, or "".
+fn fault[T](s: Stock[T], needs: [str]) -> str {
+	for key in needs { if phase(s, key)==FAILED { return key+": "+s.entries[key].error } }
+	return ""
+}
+
+// How many there are of a phase.
+fn count[T](s: Stock[T], phase_: int) -> int = len(filter(keys(s.entries), k => s.entries[k].phase==phase_))
+
+// After the scenes gave back what they had.
+fn close[T](s: Stock[T]) {
+	for key in _names(s) { if phase(s, key)==PUBLISHED { s.entries[key].kind.retire(key) } }
+	s.entries = {}
+	s.staged = 0
+	s.placed = 0
+}
