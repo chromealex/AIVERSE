@@ -9,7 +9,7 @@
     "apps/client/main.cpp",
     "apps/editor/core/Workspace.cpp",
     "tools/nemibuild/main.cpp",
-    "tools/nemibuild/WebShaderWarmup.h",
+    "apps/editor/fledge/BuildSettings.h",
     "platform/cmake/WebShaderWarmup.cmake",
     "CMakeLists.txt",
     "tests/build/web-shader-warmup/settings.cpp",
@@ -47,7 +47,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "nemibuild --shader-warmup; tools/nemibuild/WebShaderWarmup.h; CMake NEMI_WEB_SHADER_WARMUP.",
+      "note": "nemibuild --shader-warmup; apps/editor/fledge/BuildSettings.h; CMake NEMI_WEB_SHADER_WARMUP.",
       "evidence": [
         "docs/agent-handoffs/web-shader-warmup-option-initial.md"
       ]

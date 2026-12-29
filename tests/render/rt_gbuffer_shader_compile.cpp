@@ -56,21 +56,6 @@ void require(bool condition, const char* what) {
     std::printf("%s %s\n", condition ? "PASS" : "FAIL", what);
     if (!condition) ++failures;
 }
-
-// PRISMA fullscreen wrapper of Prisma.cpp buildProgram (ExtraU block, tex0..texN).
-std::string prismaFs(const std::string& helpers, const std::string& body, int textures) {
-    const char* fields[] = {"px", "p0", "p1", "p2", "p3", "vp0", "vp1", "vp2", "vp3", "ivp0", "ivp1", "ivp2", "ivp3", "cam"};
-    std::string fs = "layout(std140) uniform U0 {";
-    for (const char* f : fields) fs += std::string(" vec4 ") + f + ";";
-    fs += " };\n";
-    for (int t = 0; t < textures; ++t) fs += "uniform sampler2D tex" + std::to_string(t) + ";\n";
-    fs += "in vec2 v_screen;\nout vec4 o_color;\n"
-          "#define TUV(p) (px.z > 0.5 ? vec2((p).x, 1.0 - (p).y) : (p))\n"
-          "#define RETURN(c) { o_color = (c); return; }\n#define PF_FN\n";
-    for (int t = 0; t < textures; ++t) fs += "#define TEX" + std::to_string(t) + "(p) texture(tex" + std::to_string(t) + ", p)\n";
-    fs += helpers + "void main() {\n    vec2 s = v_screen;\n" + body + "}\n";
-    return fs;
-}
 } // namespace
 
 int main() {

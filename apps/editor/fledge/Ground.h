@@ -1,5 +1,6 @@
 #pragma once
 // The ground of a map as the editor shows it. Written in Fledge (ground.fdg).
+#include "engine/spatial/FloatVector.h"
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -17,6 +18,8 @@ struct GroundOfMap {
 };
 
 float groundCorner(const GroundOfMap& map, int x, int z);
+// For all corners of a mesh: every `step`-th line of the grid and the last one, row by row.
+std::vector<float> groundCorners(const GroundOfMap& map, int step);
 float groundHeight(const GroundOfMap& map, float x, float z);
 float drawnGroundHeight(const GroundOfMap& map, float x, float z); // of the mesh: at most 256 squares along a side
 
@@ -29,8 +32,8 @@ struct GroundArea {
     int32_t x0, z0, x1, z1;
 };
 struct BorderSegment {
-    float ax, ay, az, bx, by, bz;
-    float region; // its letter
+    render::float3 a, b;
+    int32_t letter; // of the region
 };
 struct RegionBorders {
     std::vector<BorderSegment> segments;

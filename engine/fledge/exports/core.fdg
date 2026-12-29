@@ -1,5 +1,6 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
+use amounts
 use blake
 use breaking
 use collections
@@ -11,6 +12,7 @@ use map_flow
 use map_steps
 use map_tables
 use map_ways
+use globs
 use msgpack
 use nav_ground
 use navigation/ground as floor_finder
@@ -264,7 +266,7 @@ fn _silent(issue: str) {}
 }
 
 @export(nemi_fdg_pack_matches) fn pack_matches(pattern, text: str) -> bool {
-	return pack_file.matches(pattern, text)
+	return globs.matches(pattern, text)
 }
 
 @export(nemi_fdg_pack_is_tight) fn pack_is_tight(path: str) -> bool {
@@ -346,7 +348,7 @@ fn _silent(issue: str) {}
 }
 
 @export(nemi_fdg_pack_bytes_text) fn pack_bytes_text(n: long) -> str {
-	return pack_file.bytes_text(n)
+	return amounts.bytes_text(n)
 }
 
 @export(nemi_fdg_pack_report) fn pack_report(paths: [str], entries: [pack_file.PackEntry], copies: [u8], packed: long, top: int) -> str {

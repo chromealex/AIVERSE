@@ -1,3 +1,4 @@
+#include "apps/editor/fledge/Names.h"
 #include "engine/view/MaterialLibraryFiles.h"
 #include <random>
 #include "MaterialOps.h"
@@ -276,15 +277,6 @@ Json readMaterialIndex(const fs::path& root){
     }
     return Json::parse(bytes);
 }
-std::string materialFileName(const std::string& name){
-    static constexpr char hex[]="0123456789abcdef";
-    std::string stem;
-    for(unsigned char c:name){
-        if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_')stem+=char(c);
-        else {stem+='%';stem+=hex[c>>4];stem+=hex[c&15];}
-    }
-    return "content/materials/"+stem+".material.json";
-}
 }
 
 Json materialFilePaths(const Workspace& ws){
@@ -338,7 +330,7 @@ static Json saveMaterialLibraryLocked(Workspace& ws,const graph_asset::Transacti
     try {
         for(const auto& [name,material]:lib.members()){
             const bool indexed=old[name].isString();
-            std::string path=indexed?old[name].str():materialFileName(name);
+            std::string path=indexed?old[name].str():fledge::materialFileName(name);
             if(auto move=relocated.find(path);move!=relocated.end())path=move->second;
             if(old[name].isObject()){
                 const std::string suffix=".material.json";

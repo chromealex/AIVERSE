@@ -5,6 +5,7 @@
 #include "StrataGeometry.h"
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -81,4 +82,8 @@ bool complete(const Asset& asset);
 // later. Only rigid, opaque triangles should enter this pipeline.
 bool build(const BuildInput& input, const BuildOptions& options,
            Asset& out, std::string* error = nullptr);
+// The same for `count` indices of a model from `first` on. `vertices` are its ModelVertex records as 15 floats each. `marks` is memory for the
+// parts of one model, empty before the first; the clusters have the indices of the model.
+bool buildPart(std::span<const float> vertices, std::span<const uint32_t> indices, uint32_t first, uint32_t count, uint32_t material,
+               std::vector<uint32_t>& marks, const BuildOptions& options, Asset& out, std::string* error);
 } // namespace nemi::render::strata

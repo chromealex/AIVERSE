@@ -46,7 +46,7 @@ inline constexpr uint32_t kGpuMotionMaxNodes = 1024;
 inline GpuMotionPack gpuPackMotionPlan(const StubPlan& plan) {
     GpuMotionPack pk;
     const render::Model& m = *plan.model;
-    const uint32_t n = uint32_t(m.nodes.size()), clips = uint32_t(plan.clips.size()), effectors = uint32_t(plan.effectors.size());
+    const uint32_t n = uint32_t(m.nodes.size()), clips = uint32_t(plan.clips.size()), effectors = uint32_t(plan.asked.bones.size());
     if (!n || n > kGpuMotionMaxNodes) { pk.error = "skeleton node count outside 1.." + std::to_string(kGpuMotionMaxNodes); return pk; }
     if (plan.frames.empty()) { pk.error = "plan has no frames"; return pk; }
     auto& meta = pk.meta;
@@ -97,17 +97,19 @@ inline GpuMotionPack gpuPackMotionPlan(const StubPlan& plan) {
     const uint32_t ovBase = uint32_t(meta.size());
     meta.insert(meta.end(), overrides.begin(), overrides.end());
     const uint32_t effBase = uint32_t(meta.size());
-    for (const auto& e : plan.effectors)
-        meta.push_back({uint32_t(e.bone), uint32_t(std::max(e.mid, 0)), uint32_t(std::max(e.top, 0)), uint32_t(e.mode)});
+    for (const auto& e : plan.asked.bones)
+        meta.push_back({uint32_t(e.bone), uint32_t(std::max(e.middle, 0)), uint32_t(std::max(e.top, 0)), uint32_t(e.how)});
     meta.push_back({});   // never empty
 
     const uint32_t stride = 2 + clips + 3 * effectors;
+    const float* play = plan.plays.data();
+    const StubTarget* target = plan.targets.data();
     for (const auto& fr : plan.frames) {
         pk.plan.push_back({float(fr.keyA), float(fr.keyB), fr.alpha, 0.f});
         pk.plan.push_back({fr.root.position.x, fr.root.position.y, fr.root.position.z, fr.root.yaw});
-        for (uint32_t c = 0; c < clips; ++c) pk.plan.push_back({fr.clipTime[c], fr.clipWeight[c], 0.f, 0.f});
-        for (uint32_t e = 0; e < effectors; ++e) {
-            const auto& t = fr.targets[e];
+        for (uint32_t c = 0; c < clips; ++c, play += 2) pk.plan.push_back({play[0], play[1], 0.f, 0.f});
+        for (uint32_t e = 0; e < effectors; ++e, ++target) {
+            const auto& t = *target;
             pk.plan.push_back({t.position.x, t.position.y, t.position.z, t.weight});
             pk.plan.push_back({t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w});
             pk.plan.push_back({t.rotate ? 1.f : 0.f, 0.f, 0.f, 0.f});

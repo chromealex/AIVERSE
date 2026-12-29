@@ -1,0 +1,14 @@
+// The depth of a scene in a square of numbers, for particles of the next frame that fall on it (engine/fx/SpectraDepthCollision.h).
+struct Square {
+	side: uvec4 // only the first
+}
+
+@compute(64)
+fn depth_copy(@builtin(global_invocation_id) id: uvec3, copy: [float], scene: texture2d, params: Square) {
+	let side = params.side.x
+	if id.x>=side*side { return }
+	let whole = size(scene)
+	let at = ivec2(int(id.x%side), int(id.x/side))
+	let from = (at*2+1)*whole/(int(side)*2)
+	copy[id.x] = load(scene, min(from, whole-ivec2(1))).x
+}

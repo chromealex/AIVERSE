@@ -553,7 +553,7 @@ struct Device {
 	compute_images: [int]
 	compute_sampled: [int]
 	compute_buffers: [int]
-	compute_reads: [bool]
+	compute_reads: [int]
 	compute_bytes: ptr // the uniforms
 	compute_size: long
 

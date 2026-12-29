@@ -1,4 +1,4 @@
-// Distances from the points of a brick to what is there (engine/render/LumaWeaveHybridSdf*): triangles, simple shapes, terrain and planets.
+// Distances from the points of a brick to what is there (the same without the graphics card: engine/fledge/distance_*.fdg): triangles, simple shapes, terrain and planets.
 // A brick has side*side*side points; point (1, 1, 1) is at `origin`. A pair of numbers is the least and the greatest distance it can be;
 // (-1, -1) or a pair the wrong way round is not known.
 use ao_scene as scene

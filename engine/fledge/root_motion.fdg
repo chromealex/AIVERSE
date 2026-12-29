@@ -1,0 +1,106 @@
+// What a clip does to the whole figure (engine/animation/AnimationPlayback.h): where its root goes, also over many rounds, and the marks that it
+// passes. Only for what is seen: the simulation decides itself where a figure is.
+use math
+use model_draft
+use vector
+
+value struct RootPlace {
+	place: vec3
+	turn: vec4
+}
+
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+fn then(a, b: RootPlace) -> RootPlace {
+	return RootPlace { place: a.place+vector.rotate(a.turn, b.place), turn: model_draft.unit_turn(vector.quat_mul(a.turn, b.turn)) }
+}
+
+fn undone(a: RootPlace) -> RootPlace {
+	let turn = model_draft.unit_turn(_back(a.turn))
+	return RootPlace { place: vector.rotate(turn, -a.place), turn }
+}
+
+fn times(a: RootPlace, count: long) -> RootPlace {
+	var out = RootPlace { place: vec3(0.0), turn: model_draft.no_turn() }
+	var base = a
+	var n = count
+	while n>0 {
+		if n&1!=0 { out = then(out, base) }
+		n >>= 1
+		if n>0 { base = then(base, base) }
+	}
+	return out
+}
+
+// From a time to another one of a clip that goes round: how many rounds each has behind it, and where the root is in its round.
+fn moved(first, last: RootPlace, before: long, from: RootPlace, rounds: long, to: RootPlace) -> RootPlace {
+	let round = then(last, undone(first))
+	return then(undone(then(times(round, before), from)), then(times(round, rounds), to))
+}
+
+// A root on its way to a target that is not the one of the clip: `progress` is the part of the clip, begin..end the part where it is led there.
+fn led(now, last, target: RootPlace, progress, begin, end: f32) -> RootPlace {
+	let x: f32 = min(max((progress-begin)/(end-begin), 0.0), 1.0)
+	let u = x*x*(3.0-2.0*x)
+	let missing = model_draft.unit_turn(vector.quat_mul(_back(last.turn), target.turn))
+	let turn = vector.quat_mul(now.turn, vector.slerp(model_draft.no_turn(), missing, u))
+	return RootPlace { place: now.place+(target.place-last.place)*u, turn: model_draft.unit_turn(turn) }
+}
+
+value struct PassedMark {
+	time: f64 // since the start of the first round
+	cycle: long
+	key: int
+}
+
+fn _usual(t: f64) -> bool = t>= -100000000.0&&t<=100000000.0
+
+// The marks in (from, to], first the earliest. Gives how many there are, also if `out` is too small, or -1: a time cannot be used or they are too many.
+fn passed(times: [f32], whole: f32, from, to: f64, loop: bool, most: int, out: [PassedMark]) -> int {
+	let round = f64(whole)
+	if !(round>0.0)||round-round!=0.0||!_usual(from)||!_usual(to) { return -1 }
+	if to<=from { return 0 }
+	var n = 0
+	for i in 0..len(times) {
+		let t = f64(times[i])
+		if !(t>=0.0&&t<=round)||(loop&&t>=round) { return -1 }
+		if !loop {
+			if t>from&&t<=to {
+				if n>=most { return -1 }
+				if n<len(out) { out[n] = PassedMark { time: t, cycle: 0, key: i } }
+				n += 1
+			}
+			continue
+		}
+		let first = max(0.0, floor((from-t)/round)+1.0)
+		let last = floor((to-t)/round)
+		if last<first { continue }
+		if last-first+1.0>f64(most-n) { return -1 }
+		for c in long(first)..long(last)+1 {
+			let at = f64(c)*round+t
+			if !(at>from&&at<=to) { continue }
+			if n<len(out) { out[n] = PassedMark { time: at, cycle: c, key: i } }
+			n += 1
+		}
+	}
+	if n>1&&n<=len(out) { _in_order(out, n) }
+	return n
+}
+
+fn _in_order(out: [PassedMark], n: int) {
+	if n>32 {
+		var list = out[0..n]
+		sort_by(list, (a, b) => a.time<b.time||a.time==b.time&&a.key<b.key)
+		for i in 0..n { out[i] = list[i] }
+		return
+	}
+	for i in 1..n {
+		let p = out[i]
+		var k = i
+		while k>0&&(out[k-1].time>p.time||out[k-1].time==p.time&&out[k-1].key>p.key) {
+			out[k] = out[k-1]
+			k -= 1
+		}
+		out[k] = p
+	}
+}

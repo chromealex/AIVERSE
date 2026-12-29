@@ -1,7 +1,8 @@
 // GPU-only previous-scene depth history. The source buffer and Device are
 // owned by the native renderer host; copy into the emitter before step().
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/depth_copy.h"
 #include "engine/gfx/Gfx.h"
 #include "engine/render/Math3D.h"
 #include <cmath>
@@ -50,21 +51,7 @@ public:
         next.eye=eye;next.fence=device.gpuSubmissionFence();
         next.zeroToOne=device.info().clipDepthZeroToOne;next.directControl=device.info().renderTargetFlipY;
         device_=&device;
-        if(!compute_.valid()){
-            static constexpr const char* shader=NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-kernel void cs_main(uint id [[thread_position_in_grid]],
-    device float* output [[buffer(0)]],depth2d<float,access::read> depth [[texture(0)]]) {
-    if(id>=4096u)return;
-    uint2 xy=uint2(id%64u,id/64u);
-    uint2 size=uint2(depth.get_width(),depth.get_height());
-    uint2 at=min((xy*2u+1u)*size/128u,size-1u);
-    output[id]=depth.read(at);
-}
-)MSL");
-            compute_=device.createCompute({shader,nullptr,"SpectraFX depth history"});
-        }
+        if(!compute_.valid())compute_=compute::createPipeline(device,compute::depth_copy::depthCopy(),"SpectraFX depth history");
         if(!buffer_.valid()){
             gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;
             desc.size=kDepthCollisionBytes;desc.label="SpectraFX depth history 64x64";
@@ -74,6 +61,8 @@ kernel void cs_main(uint id [[thread_position_in_grid]],
         if(!compute_.valid()||!next.valid()||!device.beginCompute(compute_))return false;
         device.setComputeBuffer(0,buffer_);
         device.setComputeTexture(0,depth);
+        const uint32_t side[4]{kDepthCollisionSide};
+        device.setComputeUniforms(side,sizeof side);
         const bool ok=device.dispatchChecked(4096);
         device.endCompute();
         if(ok)snapshot_=next;

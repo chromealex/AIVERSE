@@ -9,7 +9,7 @@
 // of the body that did it. A plant turns about its root, so grass keeps its length; above the height of the body a plant
 // is only carried along, so a hedgehog does not fell a tree.
 //
-// The bytes of the map are the contract between bend() here and kBody below: keep both the same
+// The bytes of the map are the contract between bend() here and shaders/ground_tread.fdg: keep both the same
 // (tests/ground_tread_test.cpp checks bend(), tests/ground_tread_glsl_test.cpp compiles the shader).
 //
 // GPU-TWIN: exempt — control path over the few cells under moving bodies; the per-vertex work is on the GPU already.
@@ -18,6 +18,7 @@
 #include "engine/gfx/Gfx.h"
 #include "engine/render/Math3D.h"
 #include "engine/render/graph/ShaderGraph.h"
+#include "engine/render/shaders/generated/ground_tread.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -123,7 +124,7 @@ public:
             }
     }
 
-    // How far a point of a plant moves, `high` above the root of the plant (world). The same words as kBody.
+    // How far a point of a plant moves, `high` above the root of the plant (world). The same as shaders/ground_tread.fdg.
     float3 bend(const float3& root, float high, float amount = 1) const {
         high = std::max(high, 0.f);
         const float u = root.x / cell_ - .5f - float(x_), v = root.z / cell_ - .5f - float(z_);
@@ -236,47 +237,6 @@ private:
     gfx::TextureHandle texture_;
 };
 
-namespace tread_detail {
-// sg_anim = {world height of the root, share of the lean, reach, up axis} (TreadModel::parameters): the last two say how to
-// read the way to the root of the plant out of the texture coordinates (GroundTreadModel.h).
-inline constexpr const char* kBody = R"(
-%VEC4% td_a=floor(SG_TEXEL0(0,%SIDE%)*255.0+0.5),td_b=floor(SG_TEXEL0(1,%SIDE%)*255.0+0.5),td_c=floor(SG_TEXEL0(2,%SIDE%)*255.0+0.5);
-%VEC2% td_low=%VEC2%(td_a.x+td_a.y*256.0+td_a.z*65536.0,td_b.x+td_b.y*256.0+td_b.z*65536.0)-8388608.0;
-float td_cell=max((td_c.x+td_c.y*256.0+td_c.z*65536.0)/65536.0,0.001);
-%VEC2% td_way=(fract(sg_uv0*8192.0)*2.0-1.0)*sg_anim.z;
-%VEC3% td_ca=sg_anim.w<0.5?sg_c1:sg_c0,td_cb=sg_anim.w>1.5?sg_c1:sg_c2;
-%VEC2% td_uv=(sg_world.xz+td_ca.xz*td_way.x+td_cb.xz*td_way.y)/td_cell-0.5-td_low;
-%VEC3% td_move=%VEC3%(0.0,0.0,0.0);
-if(td_uv.x>=0.0&&td_uv.y>=0.0&&td_uv.x<%SIDE%.0-1.0&&td_uv.y<%SIDE%.0-1.0){
-  int td_x=int(td_uv.x),td_y=int(td_uv.y);
-  %VEC2% td_f=td_uv-%VEC2%(float(td_x),float(td_y));
-  %VEC4% td_s=mix(mix(SG_TEXEL0(td_x,td_y),SG_TEXEL0(td_x+1,td_y),td_f.x),
-                 mix(SG_TEXEL0(td_x,td_y+1),SG_TEXEL0(td_x+1,td_y+1),td_f.x),td_f.y);
-  %VEC2% td_lean=(td_s.xy*255.0-128.0)/127.0;
-  float td_n=length(td_lean);
-  if(td_n>0.002){
-    float td_t=min(td_n,1.0)*%FLAT%*sg_anim.y;
-    float td_h=min(max(sg_world.y-sg_anim.x,0.0),td_s.z*%TALL%);
-    td_move=%VEC3%(td_lean.x/td_n*sin(td_t)*td_h,(cos(td_t)-1.0)*td_h,td_lean.y/td_n*sin(td_t)*td_h);
-  }
-}
-%VEC4% td_offset=%VEC4%(dot(td_move,sg_c0)/max(dot(sg_c0,sg_c0),1e-12),
-                       dot(td_move,sg_c1)/max(dot(sg_c1,sg_c1),1e-12),
-                       dot(td_move,sg_c2)/max(dot(sg_c2,sg_c2),1e-12),0.0);
-)";
-inline std::string specialize(bool metal) {
-    std::string s = kBody;
-    const auto rep = [&](const std::string& from, const std::string& to) {
-        for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += to.size()) s.replace(at, from.size(), to);
-    };
-    rep("%SIDE%", std::to_string(kTreadSide));
-    rep("%FLAT%", std::to_string(kTreadFlat));
-    rep("%TALL%", std::to_string(kTreadTallest));
-    for (int n = 2; n <= 4; ++n) rep("%VEC" + std::to_string(n) + "%", (metal ? "float" : "vec") + std::to_string(n));
-    return s;
-}
-} // namespace tread_detail
-
 // Shared program of every material that gives way; the picture of the material is unchanged. Works for rotated, scaled
 // and node-placed parts (axes of the object at right angles).
 inline const std::shared_ptr<const graph::Program>& treadGraph() {
@@ -287,9 +247,15 @@ inline const std::shared_ptr<const graph::Program>& treadGraph() {
         p->textures = {"aiverse:ground-tread"};
         p->outputs["color"] = "sg_input";
         p->outputs["vertexOffset"] = "td_offset";
-        p->vertexGlsl = tread_detail::specialize(false);
+        // sg_anim = {world height of the root, share of the lean, reach, up axis} (TreadModel::parameters): the last two say how to
+        // read the way to the root of the plant out of the texture coordinates (GroundTreadModel.h).
+        const std::string call = " td_offset=tread_offset(SG_PICTURE0," + std::to_string(kTreadSide) + "," + std::to_string(kTreadFlat) + "," +
+            std::to_string(kTreadTallest) + ",sg_world,sg_uv0,sg_c0,sg_c1,sg_c2,sg_anim);\n";
+        p->glslFunctions = ground_tread::kGlsl;
+        p->vertexGlsl = "vec4" + call;
 #if !defined(__EMSCRIPTEN__)
-        p->vertexMsl = tread_detail::specialize(true);
+        p->mslFunctions = ground_tread::kMetal;
+        p->vertexMsl = "float4" + call;
 #endif
         return std::shared_ptr<const graph::Program>(std::move(p));
     }();

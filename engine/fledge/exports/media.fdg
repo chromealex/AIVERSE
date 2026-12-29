@@ -2,19 +2,24 @@
 use ar
 use ar_camera as cam
 use ar_record
+use city
 use clip
 use contact_modes
 use contact_sound
 use desync
 use game_settings
+use grpc_link
+use grpc_text
 use haptics
 use haptics_file
 use host_rules
+use hpack
 use input_file
 use input_flow
 use input_presets
 use json
 use key_codes
+use match_queue
 use mixer
 use movie_file
 use music
@@ -49,6 +54,7 @@ use video_colour
 use video_play
 use voice_command
 use voice_net
+use voice_settings
 use voice_sound
 use webxr
 use xr_hands
@@ -392,6 +398,10 @@ use xr_tools
 
 @export(nemi_fdg_web_frame) fn web_frame(code: int, d: [u8], server: bool, masks: [u32]) -> [u8] {
 	return net_web.frame(code, d, server, masks)
+}
+
+@export(nemi_fdg_web_frame_into) fn web_frame_into(code: int, d: [u8], server: bool, masks: [u32], out: [u8]) -> int {
+	return net_web.frame_into(code, d, server, masks, out)
 }
 
 @export(nemi_fdg_web_host) fn web_host(address: str, port: [int]) -> str {
@@ -1838,4 +1848,273 @@ struct HapticsEffect {
 
 @export(nemi_fdg_clip_plan) fn clip_plan(pictures: [clip.ClipPicture], sounds: [clip.ClipSound], rate, fps: int, head: long, plain, heard: bool, shown, played: [clip.ClipEntry]) -> clip.ClipPlan {
 	return clip.plan(pictures, sounds, rate, fps, head, plain, heard, shown, played)
+}
+
+// gRPC (engine/grpc). The state of a connection and all lists are those of the host.
+@export(nemi_fdg_hpack_plain) fn hpack_plain(d: str, good: [bool]) -> str {
+	return hpack.plain(d, good)
+}
+
+@export(nemi_fdg_hpack_size) fn hpack_size(s: str) -> int {
+	return hpack.coded_size(s)
+}
+
+@export(nemi_fdg_hpack_code) fn hpack_code(s: str, out: [u8]) {
+	hpack.code(s, out, 0)
+}
+
+@export(nemi_fdg_hpack_read) fn hpack_read(t: [hpack.HeadTable], kept: [hpack.HeadKept], bytes: [u8], block: str, most: int) -> [str] {
+	return hpack.read(t, kept, bytes, block, most)
+}
+
+@export(nemi_fdg_hpack_write) fn hpack_write(list: [str], out: [u8]) -> int {
+	return hpack.write(list, out, 0)
+}
+
+@export(nemi_fdg_link_start) fn link_start(client: bool) -> grpc_link.LinkState {
+	return grpc_link.start(client)
+}
+
+@export(nemi_fdg_link_hello) fn link_hello(client: bool) -> [u8] {
+	return grpc_link.hello(client)
+}
+
+@export(nemi_fdg_link_hear) fn link_hear(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], d: [u8], from: int, out: [u8]) -> grpc_link.LinkStep {
+	return grpc_link.hear(link, streams, d, from, out)
+}
+
+@export(nemi_fdg_link_heads) fn link_heads(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], id: long, heads: [str], last: bool, out: [u8]) -> int {
+	return grpc_link.say_heads(link, streams, id, heads, last, out)
+}
+
+@export(nemi_fdg_link_say) fn link_say(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], id, size: long, last: bool) -> bool {
+	return grpc_link.say(link, streams, id, size, last)
+}
+
+@export(nemi_fdg_link_cuts) fn link_cuts(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], out: [grpc_link.LinkCut], starts: [u8]) -> int {
+	return grpc_link.cuts(link, streams, out, starts)
+}
+
+@export(nemi_fdg_link_waiting) fn link_waiting(link: grpc_link.LinkState, streams: [grpc_link.LinkStream], id: long) -> bool {
+	return grpc_link.waiting(link, streams, id)
+}
+
+@export(nemi_fdg_link_reset) fn link_reset(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], id, code: long, out: [u8]) {
+	grpc_link.reset(link, streams, id, code, out, 0)
+}
+
+@export(nemi_fdg_link_away) fn link_away(link: grpc_link.LinkState, code: long, why: str) -> [u8] {
+	return grpc_link.away(link, code, why)
+}
+
+@export(nemi_fdg_link_ping) fn link_ping() -> [u8] {
+	return grpc_link.ping()
+}
+
+@export(nemi_fdg_link_fault) fn link_fault(i: int) -> str {
+	return grpc_link.fault(i)
+}
+
+@export(nemi_fdg_link_fault_code) fn link_fault_code(i: int) -> int {
+	return grpc_link.fault_code(i)
+}
+
+@export(nemi_fdg_grpc_target) fn grpc_target(s: str, port: [int], safe: [bool]) -> [str] {
+	return grpc_text.target(s, port, safe)
+}
+
+@export(nemi_fdg_grpc_timeout) fn grpc_timeout(ms: u64) -> str {
+	return grpc_text.timeout(ms)
+}
+
+@export(nemi_fdg_grpc_from_http) fn grpc_from_http(status: int) -> int {
+	return grpc_text.from_http(status)
+}
+
+@export(nemi_fdg_grpc_status) fn grpc_status(s: str) -> int {
+	return grpc_text.status(s)
+}
+
+@export(nemi_fdg_grpc_escaped) fn grpc_escaped(s: str, out: [u8]) -> int {
+	return grpc_text.escape(s, out)
+}
+
+@export(nemi_fdg_grpc_unescaped) fn grpc_unescaped(s: [u8]) -> int {
+	return grpc_text.unescape(s)
+}
+
+@export(nemi_fdg_grpc_lines) fn grpc_lines(block: [u8], out: [grpc_text.HeadLine]) -> int {
+	return grpc_text.lines(block, 0, len(block), out, 0)
+}
+
+@export(nemi_fdg_grpc_own_header) fn grpc_own_header(name: str) -> str {
+	return grpc_text.own_header(name)
+}
+
+@export(nemi_fdg_grpc_again) fn grpc_again(tries: int, first, most, percent: long, asked: bool, said: str) -> long {
+	return grpc_text.again(tries, first, most, percent, asked, said)
+}
+
+@export(nemi_fdg_grpc_pieces) fn grpc_pieces(d: [u8], from: int, out: [grpc_text.Piece]) -> int {
+	return grpc_text.pieces(d, from, out)
+}
+
+@export(nemi_fdg_http_start) fn http_start(answer: bool) -> grpc_text.HttpRead {
+	return grpc_text.http_start(answer)
+}
+
+@export(nemi_fdg_http_head) fn http_head(h: [grpc_text.HttpRead], d: [u8], only: bool, take: [grpc_text.HttpTake], out: [grpc_text.HeadLine]) -> int {
+	return grpc_text.http_head(h, d, only, take, out)
+}
+
+@export(nemi_fdg_http_body) fn http_body(h: [grpc_text.HttpRead], d: [u8], from: int) -> grpc_text.HttpTake {
+	return grpc_text.http_body(h, d, from)
+}
+
+@export(nemi_fdg_http_fault) fn http_fault(i: int) -> str {
+	return grpc_text.http_fault(i)
+}
+
+@export(nemi_fdg_web_first_frame) fn web_first_frame(d: [u8], masked: bool, most: long) -> net_web.WebFrame {
+	return net_web.first_frame(d, masked, most)
+}
+
+// What the player set for voice chat (engine/voice/VoiceChat.h).
+@export(nemi_fdg_voice_settings_write) fn voice_settings_write(s: voice_settings.ChatSettings, device: str, volumes: [voice_settings.ChatVolume], muted: [long]) -> str {
+	return voice_settings.write(s, device, volumes, muted)
+}
+
+@export(nemi_fdg_voice_settings_read) fn voice_settings_read(text: str, out: [voice_settings.ChatSettings], volumes: [voice_settings.ChatVolume], muted: [long], count: [int]) -> str {
+	return voice_settings.read(text, out, volumes, muted, count)
+}
+
+@export(nemi_fdg_voice_level) fn voice_level(samples: [f32]) -> f32 {
+	return voice_settings.level(samples)
+}
+
+// The city on a server and each player's picture of it (engine/net/city).
+
+@export(nemi_fdg_city_look) fn city_look(things: [city.CityThing], book: [city.CityBook], tick, rest: int, out: [city.CityState]) {
+	city.look(things, book, tick, rest, out)
+}
+
+@export(nemi_fdg_city_forget) fn city_forget(book: [city.CityBook], tick, after: int) {
+	city.forget(book, tick, after)
+}
+
+@export(nemi_fdg_city_squares) fn city_squares(states: [city.CityState], order: [long]) {
+	city.squares(states, order)
+}
+
+@export(nemi_fdg_city_moved) fn city_moved(from, to: [city.CityTold]) {
+	city.moved(from, to)
+}
+
+@export(nemi_fdg_city_see) fn city_see(states: [city.CityState], order: [long], shots: [city.CityShot], told: [city.CityTold], eye: [city.CityEye], work: [int], kinds: [long], out: [u8], sizes: [int]) {
+	city.see(states, order, shots, told, eye, work, kinds, out, sizes)
+}
+
+@export(nemi_fdg_city_news) fn city_news(list: [city.CityNews], texts: [str], tick: int, out: [u8], sizes: [int]) -> int {
+	return city.news(list, texts, tick, out, sizes)
+}
+
+@export(nemi_fdg_city_read_news) fn city_read_news(b: [u8], jump, message, chat: int, out: [city.CityNews]) -> int {
+	return city.read_news(b, jump, message, chat, out)
+}
+
+@export(nemi_fdg_city_premises) fn city_premises(now, told: [city.CityPremise], out: [u8], sizes: [int]) -> int {
+	return city.premises(now, told, out, sizes)
+}
+
+@export(nemi_fdg_city_premises_of) fn city_premises_of(b: [u8]) -> int {
+	return city.premises_of(b)
+}
+
+@export(nemi_fdg_city_read_premises) fn city_read_premises(b: [u8], out: [city.CityPremise]) {
+	city.read_premises(b, out)
+}
+
+@export(nemi_fdg_city_read_snapshot) fn city_read_snapshot(b: [u8], newest: int, units: [city.CityUnit], shots: [city.CityFlying]) -> city.CityHead {
+	return city.read_snapshot(b, newest, units, shots)
+}
+
+@export(nemi_fdg_city_read_standing) fn city_read_standing(b: [u8], units: [city.CityUnit]) -> int {
+	return city.read_standing(b, units)
+}
+
+@export(nemi_fdg_city_read_gone) fn city_read_gone(b: [u8], ids: [int]) -> int {
+	return city.read_gone(b, ids)
+}
+
+@export(nemi_fdg_city_small_packet) fn city_small_packet(kind: int, v: [long], out: [u8]) -> int {
+	return city.small_packet(kind, v, out)
+}
+
+@export(nemi_fdg_city_read_small) fn city_read_small(b: [u8], v: [long]) -> bool {
+	return city.read_small(b, v)
+}
+
+@export(nemi_fdg_city_hello) fn city_hello(protocol, content: long, name: str, ticket: [u8], out: [u8]) -> int {
+	return city.hello(protocol, content, name, ticket, out)
+}
+
+@export(nemi_fdg_city_read_hello) fn city_read_hello(b: [u8], protocol, content: long) -> int {
+	return city.read_hello(b, protocol, content)
+}
+
+@export(nemi_fdg_city_guest_name) fn city_guest_name(name: str) -> bool {
+	return city.guest_name(name)
+}
+
+@export(nemi_fdg_city_ticket) fn city_ticket(key: [u8], player: str, until: long) -> [u8] {
+	return city.ticket(key, player, until)
+}
+
+@export(nemi_fdg_city_until) fn city_until(ticket: [u8]) -> long {
+	return city.until(ticket)
+}
+
+@export(nemi_fdg_city_hero) fn city_hero(h: [city.CityHero], sticks: [city.CityStick], time, late, part, seconds, gain, loss: f64, guess: bool, out: [f64]) {
+	city.hero(h, sticks, time, late, part, seconds, gain, loss, guess, out)
+}
+
+@export(nemi_fdg_city_hero_turns) fn city_hero_turns(h: [city.CityHero], part: f64) {
+	city.hero_turns(h, part)
+}
+
+@export(nemi_fdg_city_hero_told) fn city_hero_told(h: [city.CityHero], x, z, every: f64, other: bool) -> bool {
+	return city.hero_told(h, x, z, every, other)
+}
+
+@export(nemi_fdg_city_hex) fn city_hex(b: [u8]) -> str {
+	return city.hex(b)
+}
+
+@export(nemi_fdg_city_from_hex) fn city_from_hex(s: str) -> [u8] {
+	return city.from_hex(s)
+}
+
+// The server of matches (engine/net/server).
+@export(nemi_fdg_match_tick) fn match_tick(clock: match_queue.HostClock, now: long) -> long {
+	return match_queue.tick_at(clock, now)
+}
+
+@export(nemi_fdg_match_done) fn match_done(clock: match_queue.HostClock, now, lag, next, ready, last: long) -> long {
+	return match_queue.done_to(clock, now, lag, next, ready, last)
+}
+
+@export(nemi_fdg_match_fits) fn match_fits(seats: [u8], teams, size: int) -> bool {
+	return match_queue.fits(seats, teams, size)
+}
+
+@export(nemi_fdg_match_next) fn match_next(guests: [match_queue.QueueGuest], maps: [int], rules: match_queue.QueueRules, now: long, from: int, group, common, counts: [int]) -> int {
+	return match_queue.next_match(guests, maps, rules, now, from, group, common, counts)
+}
+
+@export(nemi_fdg_match_seats) fn match_seats(ratings: [int], teams_of: [u8], teams: int, order, out: [int]) {
+	match_queue.seats(ratings, teams_of, teams, order, out)
+}
+
+@export(nemi_fdg_match_rate) fn match_rate(rows: [match_queue.EloRow], seats: [match_queue.EloSeat], winner: int) {
+	match_queue.rate(rows, seats, winner)
 }

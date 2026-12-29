@@ -27,7 +27,6 @@
     "tools/strata/cook.cpp",
     "engine/render/StrataDiskPages.cpp",
     "engine/render/StrataDiskPages.h",
-    "engine/render/StrataIndexPages.cpp",
     "engine/render/StrataIndexResidency.cpp",
     "engine/render/StrataIndexResidency.h",
     "engine/render/StrataPortableRender.cpp",

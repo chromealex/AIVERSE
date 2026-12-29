@@ -2641,7 +2641,7 @@ NEMI_COMPUTE_GLSL(R"(float shadow_on_buf11_(int kind_5, Params params_3, vec3 p_
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 seen_buf12_(int kind_6, Params params_4, uvec2 id_4, vec4 behind, float depth) {
+NEMI_COMPUTE_GLSL((R"(vec4 seen_buf12_(int kind_6, Params params_4, uvec2 id_4, vec4 behind, float depth) {
     vec2 place_1 = vec2(0.0);
     float reach_2 = 0.0;
     vec4 back = vec4(0.0);
@@ -3017,7 +3017,7 @@ R"(                            float _e532 = far_1;
     return vec4(clamp(((_e672.xyz * _e674) + _e676), vec3(0.0), vec3(65504.0)), _e684);
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     Params params_20 = b_params;
@@ -3778,7 +3778,7 @@ NEMI_COMPUTE_GLSL(R"(float shadow_on_buf11_res(int kind_11, Params params_8, vec
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 seen_buf12_res(int kind_12, Params params_9, uvec2 id_5, vec4 behind_1, float depth_1) {
+NEMI_COMPUTE_GLSL((R"(vec4 seen_buf12_res(int kind_12, Params params_9, uvec2 id_5, vec4 behind_1, float depth_1) {
     vec2 place_3 = vec2(0.0);
     float reach_4 = 0.0;
     vec4 back_1 = vec4(0.0);
@@ -4154,7 +4154,7 @@ R"(                            float _e525 = far_3;
     return vec4(clamp(((_e672.xyz * _e674) + _e676), vec3(0.0), vec3(65504.0)), _e684);
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     Params params_20 = b_params;
@@ -4909,7 +4909,7 @@ NEMI_COMPUTE_GLSL(R"(float shadow_on_buf11_res_res(int kind_17, Params params_13
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 seen_buf12_res_res(int kind_18, Params params_14, uvec2 id_6, vec4 behind_2, float depth_2) {
+NEMI_COMPUTE_GLSL((R"(vec4 seen_buf12_res_res(int kind_18, Params params_14, uvec2 id_6, vec4 behind_2, float depth_2) {
     vec2 place_5 = vec2(0.0);
     float reach_6 = 0.0;
     vec4 back_2 = vec4(0.0);
@@ -5285,7 +5285,7 @@ R"(                            vec3 away_4 = (_e521.xyz - p_53);
     return vec4(clamp(((_e672.xyz * _e674) + _e676), vec3(0.0), vec3(65504.0)), _e684);
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     Params params_20 = b_params;
@@ -6046,7 +6046,7 @@ NEMI_COMPUTE_GLSL(R"(float shadow_on_buf11_res_res_res(int kind_23, Params param
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 seen_buf12_res_res_res(int kind_24, Params params_19, uvec2 id_7, vec4 behind_3, float depth_3) {
+NEMI_COMPUTE_GLSL((R"(vec4 seen_buf12_res_res_res(int kind_24, Params params_19, uvec2 id_7, vec4 behind_3, float depth_3) {
     vec2 place_7 = vec2(0.0);
     float reach_8 = 0.0;
     vec4 back_3 = vec4(0.0);
@@ -6422,7 +6422,7 @@ R"(                            vec3 away_4 = (_e521.xyz - p_53);
     return vec4(clamp(((_e672.xyz * _e674) + _e676), vec3(0.0), vec3(65504.0)), _e684);
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     Params params_20 = b_params;

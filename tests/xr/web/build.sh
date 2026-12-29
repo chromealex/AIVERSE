@@ -4,9 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 out="${1:?output directory}"
 mkdir -p "$out"
-# The part of the engine written in Fledge: the flags are those of platform/cmake/Fledge.cmake for WebAssembly.
-emcc -c -std=gnu11 -O1 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -D__wasi__ -mno-simd128 \
-  "$root/engine/fledge/generated/nemi_fdg.c" -o "$out/nemi_fdg.o"
+CC=emcc bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
 em++ -std=c++20 -O1 -Wall -Wextra -Werror -DNEMI_WEB_XR=1 -I "$root" -I "$root/libraries/include" \
   "$root/tests/xr/web/webxr_host_test.cpp" "$root/engine/xr/WebXrHost.cpp" \
   "$root/engine/core/Fixed.cpp" "$root/engine/data/Json.cpp" \

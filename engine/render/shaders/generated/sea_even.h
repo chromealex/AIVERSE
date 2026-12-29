@@ -1406,10 +1406,11 @@ vec3 kept(S1_Lens lens_21, Air air, vec3 light_2, vec4 position) {
     if ((air.sun.w < 3.5)) {
         return vec3(((((abs((position.z - 0.5)) > 0.0001) && (position.z > 0.0)) && (position.z < 1.0)) ? 1.0 : 0.0), 0.0, 0.0);
     }
-    vec3 _e49 = ray(lens_21, (position.xy / lens_21.size.xy));
-    float _e58 = along(lens_21, _e49);
-    float _e59 = far(lens_21, (1.0 - position.z), _e58);
-    return vec3((((lens_21.up.w + (dot(_e49, lens_21.up.xyz) * _e59)) > 0.12) ? 1.0 : 0.0));
+    vec2 _e49 = rows(lens_21, (position.xy / lens_21.size.xy));
+    vec3 _e50 = ray(lens_21, _e49);
+    float _e59 = along(lens_21, _e50);
+    float _e60 = far(lens_21, (1.0 - position.z), _e59);
+    return vec3((((lens_21.up.w + (dot(_e50, lens_21.up.xyz) * _e60)) > 0.12) ? 1.0 : 0.0));
 }
 
 float reach_buf0_res(float slope_2, float surf_var_1) {
@@ -1452,11 +1453,11 @@ float caustic_buf3_(highp sampler2DArray slopes, vec2 q_15, float dw, float foot
         int _e38 = pass_2;
         if ((_e38 < 3)) {
         } else {
-            break;
+)"
+R"(            break;
         }
         {
-)"
-R"(            vec2 _e40 = c;
+            vec2 _e40 = c;
             vec2 _e42 = sheet_uv_buf2_(_e40, 2);
             vec4 _e45 = textureLod(slopes, vec3(_e42, 2), lod_1.x);
             vec2 _e47 = c;
@@ -3004,7 +3005,7 @@ inline __attribute__((always_inline)) float3 kept(S1_Lens lens, Air air, float3 
     if (air.sun.w < 3.5f) {
         return float3(select(0.0f, 1.0f, ((abs(position.z - 0.5f) > 0.0001f) && (position.z > 0.0f)) && (position.z < 1.0f)), 0.0f, 0.0f);
     }
-    float3 d = ray(lens, position.xy / lens.size_.xy);
+    float3 d = ray(lens, rows(lens, position.xy / lens.size_.xy));
     return float3(select(0.0f, 1.0f, lens.up.w + dot(d, lens.up.xyz) * far(lens, 1.0f - position.z, along(lens, d)) > 0.12f));
 }
 
@@ -4934,10 +4935,11 @@ vec3 kept(S1_Lens lens_21, Air air, vec3 light_2, vec4 position) {
     if ((air.sun.w < 3.5)) {
         return vec3(((((abs((position.z - 0.5)) > 0.0001) && (position.z > 0.0)) && (position.z < 1.0)) ? 1.0 : 0.0), 0.0, 0.0);
     }
-    vec3 _e49 = ray(lens_21, (position.xy / lens_21.size.xy));
-    float _e58 = along(lens_21, _e49);
-    float _e59 = far(lens_21, (1.0 - position.z), _e58);
-    return vec3((((lens_21.up.w + (dot(_e49, lens_21.up.xyz) * _e59)) > 0.12) ? 1.0 : 0.0));
+    vec2 _e49 = rows(lens_21, (position.xy / lens_21.size.xy));
+    vec3 _e50 = ray(lens_21, _e49);
+    float _e59 = along(lens_21, _e50);
+    float _e60 = far(lens_21, (1.0 - position.z), _e59);
+    return vec3((((lens_21.up.w + (dot(_e50, lens_21.up.xyz) * _e60)) > 0.12) ? 1.0 : 0.0));
 }
 
 float reach_buf0_res(float slope_2, float surf_var_1) {
@@ -4974,10 +4976,10 @@ float caustic_buf3_(highp sampler2DArray slopes, vec2 q_15, float dw, float foot
     while(true) {
         if (!loop_init_5) {
             int _e58 = pass_2;
-            pass_2 = (_e58 + 1);
-        }
 )"
-R"(        loop_init_5 = false;
+R"(            pass_2 = (_e58 + 1);
+        }
+        loop_init_5 = false;
         int _e38 = pass_2;
         if ((_e38 < 3)) {
         } else {
@@ -6557,7 +6559,7 @@ inline __attribute__((always_inline)) float3 kept(S1_Lens lens, Air air, float3 
     if (air.sun.w < 3.5f) {
         return float3(select(0.0f, 1.0f, ((abs(position.z - 0.5f) > 0.0001f) && (position.z > 0.0f)) && (position.z < 1.0f)), 0.0f, 0.0f);
     }
-    float3 d = ray(lens, position.xy / lens.size_.xy);
+    float3 d = ray(lens, rows(lens, position.xy / lens.size_.xy));
     return float3(select(0.0f, 1.0f, lens.up.w + dot(d, lens.up.xyz) * far(lens, 1.0f - position.z, along(lens, d)) > 0.12f));
 }
 
@@ -9045,10 +9047,11 @@ vec3 kept(S1_Lens lens_21, Air air, vec3 light_2, vec4 position) {
     if ((air.sun.w < 3.5)) {
         return vec3(((((abs((position.z - 0.5)) > 0.0001) && (position.z > 0.0)) && (position.z < 1.0)) ? 1.0 : 0.0), 0.0, 0.0);
     }
-    vec3 _e49 = ray(lens_21, (position.xy / lens_21.size.xy));
-    float _e58 = along(lens_21, _e49);
-    float _e59 = far(lens_21, (1.0 - position.z), _e58);
-    return vec3((((lens_21.up.w + (dot(_e49, lens_21.up.xyz) * _e59)) > 0.12) ? 1.0 : 0.0));
+    vec2 _e49 = rows(lens_21, (position.xy / lens_21.size.xy));
+    vec3 _e50 = ray(lens_21, _e49);
+    float _e59 = along(lens_21, _e50);
+    float _e60 = far(lens_21, (1.0 - position.z), _e59);
+    return vec3((((lens_21.up.w + (dot(_e50, lens_21.up.xyz) * _e60)) > 0.12) ? 1.0 : 0.0));
 }
 
 void main() {
@@ -9373,7 +9376,7 @@ inline __attribute__((always_inline)) float3 kept(S1_Lens lens, Air air, float3 
     if (air.sun.w < 3.5f) {
         return float3(select(0.0f, 1.0f, ((abs(position.z - 0.5f) > 0.0001f) && (position.z > 0.0f)) && (position.z < 1.0f)), 0.0f, 0.0f);
     }
-    float3 d = ray(lens, position.xy / lens.size_.xy);
+    float3 d = ray(lens, rows(lens, position.xy / lens.size_.xy));
     return float3(select(0.0f, 1.0f, lens.up.w + dot(d, lens.up.xyz) * far(lens, 1.0f - position.z, along(lens, d)) > 0.12f));
 }
 

@@ -1,4 +1,4 @@
-// Shader code of the dynamic lights (see Lights.h), kept apart from Shaders.h / model_draw.fdg so
+// Shader code of the dynamic lights (see Lights.h), kept apart from model_draw.fdg so
 // each lit shader only needs the declarations macro and one line in main().
 //
 // Light block (slot U2 in the lit shader, U4 in the model shader):

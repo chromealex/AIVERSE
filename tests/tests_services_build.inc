@@ -1,7 +1,7 @@
 // ---------------- nemibuild plugin step for iOS (agent-sdk-plugins): Info.plist keys, SKAdNetworkItems, Podfile.
 // The Xcode project itself is only generated on a Mac; this checks what nemibuild writes for it.
 #include "tools/nemibuild/Plugins.h"
-#include "tools/nemibuild/BridgeNetwork.h"
+#include "apps/editor/fledge/BuildSettings.h"
 
 namespace {
 std::string readText(const std::filesystem::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
@@ -178,7 +178,7 @@ TEST(nemibuild_windows_build_is_parallel) {
 // in :app:mergeDebugResources). The network security config nemibuild writes must stay valid XML.
 TEST(nemibuild_bridge_network_xml_is_valid_for_android) {
     for (bool release : {false, true}) {
-        const std::string x = nemi::build::bridgeNetworkSecurityXml(release);
+        const std::string x = nemi::fledge::bridgeNetworkSecurityXml(release);
         size_t at = 0;
         while ((at = x.find("<!--", at)) != std::string::npos) {
             const size_t end = x.find("-->", at + 4);

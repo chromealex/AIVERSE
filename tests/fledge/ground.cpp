@@ -45,7 +45,7 @@ int main() {
         digest.add(heights.high);
         const auto borders = fledge::regionBorders(map, regions, {0, 0, w, h}, turn % 3 != 0, 'B');
         for (const auto& s : borders.segments)
-            for (const float v : {s.ax, s.ay, s.az, s.bx, s.by, s.bz, s.region}) digest.add(v);
+            for (const float v : {s.a.x, s.a.y, s.a.z, s.b.x, s.b.y, s.b.z, float(s.letter)}) digest.add(v);
         std::vector<float> top(size_t(2 * w + 1) * size_t(2 * h + 1), -std::numeric_limits<float>::infinity());
         std::vector<float> triangles(9 * 12);
         for (auto& v : triangles) v = between(-3, 20);

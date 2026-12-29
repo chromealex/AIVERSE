@@ -1239,7 +1239,7 @@ NEMI_COMPUTE_GLSL(R"(void align_buf2_(int role_1, vec3 now, vec3 was, vec3 now_s
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     int n = 0;
     vec4 hips = vec4(0.0);
@@ -1659,7 +1659,7 @@ R"(            } else {
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     vec4 values;

@@ -34,36 +34,23 @@ fn _steps() -> [int] {
 	]
 }
 
-// Four bits for a sample. The guess moves as it does in a decoder, so errors do not add up.
+// Four bits for a sample. The guess moves as it does in a decoder, so errors do not add up. Without branches: the sound decides
+// them, so a processor could not foresee them.
 fn _code(c: _Coder, sample: int) -> int {
-	var step = c.steps[c.index]
-	var far = sample-c.guess
-	var bits = 0
-	if far<0 {
-		bits = 8
-		far = -far
-	}
-	var move = step>>3
-	if far>=step {
-		bits |= 4
-		far -= step
-		move += step
-	}
-	step = step>>1
-	if far>=step {
-		bits |= 2
-		far -= step
-		move += step
-	}
-	step = step>>1
-	if far>=step {
-		bits |= 1
-		move += step
-	}
-	c.guess = math.clamp(bits>=8 ? c.guess-move : c.guess+move, -32768, 32767)
-	let size = bits&7
-	c.index = math.clamp(size<4 ? c.index-1 : c.index+size*2-6, 0, 88)
-	return bits
+	let step = c.steps[c.index]
+	let off = sample-c.guess
+	let down = off<0 ? 1 : 0
+	var far = abs(off)
+	let whole = far>=step ? 1 : 0
+	far -= whole*step
+	let half = far>=step>>1 ? 1 : 0
+	far -= half*(step>>1)
+	let quarter = far>=step>>2 ? 1 : 0
+	let move = (step>>3)+whole*step+half*(step>>1)+quarter*(step>>2)
+	let size = whole<<2|half<<1|quarter
+	c.guess = min(max(down==1 ? c.guess-move : c.guess+move, -32768), 32767)
+	c.index = min(max(whole==0 ? c.index-1 : c.index+size*2-6, 0), 88)
+	return down<<3|size
 }
 
 // After the end comes silence, or for a loop its start.
@@ -74,18 +61,22 @@ fn _sample(pcm: [i16], channels, frames, at, channel: int, loop: bool) -> int {
 
 // A block can start at any step. The one with the least error makes the start of a short sound clean.
 fn _best_index(pcm: [i16], channels, frames, first, count, channel: int, loop: bool, steps: [int], kept: int) -> int {
+	let start = _sample(pcm, channels, frames, first, channel, loop)
+	let samples = map(range(first+1, first+1+count), f => _sample(pcm, channels, frames, f, channel, loop))
 	var best = kept
 	var least: f64 = -1.0
 	for i in 0..24 {
 		let index = i==0 ? kept : i*4-1
 		if index>88 { break }
-		let c = _Coder { steps, guess: _sample(pcm, channels, frames, first, channel, loop), index }
+		let c = _Coder { steps, guess: start, index }
 		var error: f64 = 0.0
-		for f in first+1..first+1+count {
-			let x = _sample(pcm, channels, frames, f, channel, loop)
+		var done = 0
+		for x in samples {
 			_code(c, x)
 			let far = f64(x-c.guess)
 			error += far*far
+			done += 1
+			if done&31==0&&least>=0.0&&error>=least { break } // it only grows
 		}
 		if least<0.0||error<least {
 			least = error
@@ -173,25 +164,23 @@ fn halved(px: [u8], w, h: int) -> [u8] {
 	let out: [u8] = array(to_w*to_h*4, 0)
 	for y in 0..to_h {
 		for x in 0..to_w {
-			var r: f64 = 0.0
-			var g: f64 = 0.0
-			var b: f64 = 0.0
-			var a: f64 = 0.0
-			var sum = 0
+			var r = 0
+			var g = 0
+			var b = 0
+			var a = 0
 			for k in 0..4 {
 				let at = (math.min(h-1, y*2+k/2)*w+math.min(w-1, x*2+k%2))*4
-				let seen = f64(int(px[at+3])+1)/256.0
-				r += f64(int(px[at]))*seen
-				g += f64(int(px[at+1]))*seen
-				b += f64(int(px[at+2]))*seen
+				let seen = int(px[at+3])+1
+				r += int(px[at])*seen
+				g += int(px[at+1])*seen
+				b += int(px[at+2])*seen
 				a += seen
-				sum += int(px[at+3])
 			}
 			let to = (y*to_w+x)*4
-			out[to] = int(math.round(r/a))
-			out[to+1] = int(math.round(g/a))
-			out[to+2] = int(math.round(b/a))
-			out[to+3] = (sum+2)/4
+			out[to] = (2*r+a)/(2*a) // rounded, a half up
+			out[to+1] = (2*g+a)/(2*a)
+			out[to+2] = (2*b+a)/(2*a)
+			out[to+3] = (a-2)/4
 		}
 	}
 	return out
