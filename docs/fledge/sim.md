@@ -750,3 +750,10 @@ place (`step` in `liquid_flip.fdg`).
 
 A loop with several arrays has one long condition in the C, and GCC then takes the fast copy of the loop for a rare case and makes no
 SIMD of it. `tools/fledge/generate.py` marks these conditions as likely.
+
+## Project ECS rollback
+
+Cover components and resources installed by project modules outside the
+built-in world snapshot. Use the existing schema readers after restoring
+entities, both for ordinary moments and on the first write to a shared one.
+Check the checksum after rewind and after rejecting a damaged save.
