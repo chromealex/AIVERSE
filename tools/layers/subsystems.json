@@ -55,6 +55,8 @@
     "GpuActorRetirement.h",
     "GpuActorStream.cpp",
     "GpuActorStream.h",
+    "FaceCard.cpp",
+    "FaceCard.h",
     "GpuMorph.cpp",
     "GpuMorph.h",
     "GpuMorphAssetCache.cpp",
@@ -70,7 +72,6 @@
     "MorphBinding.h",
     "MotionWeaveBridge.cpp",
     "MotionWeaveBridge.h",
-    "VividComputePipeline.h",
     "VividRendererQuality.h"
    ],
    "authoring": [

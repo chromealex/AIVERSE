@@ -1,6 +1,7 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
 use decimate
 use face_mix
+use face_card
 use face_routes
 use face_shapes
 use flights
@@ -201,6 +202,28 @@ use vectors
 	return sculpt_ids.take(gpu.Gpu { door }, row, color, depth)
 }
 @export(nemi_fdg_sculpt_ids_close) fn sculpt_ids_close(door: ptr, row: [long]) -> bool = sculpt_ids.close(gpu.Gpu { door }, row)
+
+// The kernels that move faces on the graphics card (engine/character/vivid/FaceCard.h). `row` and `shared` are what an owner keeps.
+@export(nemi_fdg_face_card_text) fn face_card_text(f: face_card.FaceFault) -> str = face_card.fault_text(f)
+@export(nemi_fdg_face_card_share) fn face_card_share(door: ptr, row, from, counts: [long], morph, pack: long) -> face_card.FaceFault {
+	return face_card.share(gpu.Gpu { door }, row, from, counts, morph, pack)
+}
+@export(nemi_fdg_face_card_own) fn face_card_own(door: ptr, row: [long], vertices, shapes: long, moves, packs, alone: bool) -> face_card.FaceFault {
+	return face_card.own(gpu.Gpu { door }, row, vertices, shapes, moves, packs, alone)
+}
+@export(nemi_fdg_face_card_move) fn face_card_move(door: ptr, shared, row: [long], weights: [f32], normalized: bool) -> face_card.FaceFault {
+	return face_card.move(gpu.Gpu { door }, shared, row, weights, normalized)
+}
+@export(nemi_fdg_face_card_pack) fn face_card_pack(door: ptr, shared, row: [long], moved, count: long) -> face_card.FaceFault {
+	return face_card.pack(gpu.Gpu { door }, shared, row, moved, count)
+}
+@export(nemi_fdg_face_card_turn) fn face_card_turn(door: ptr, row: [long]) -> face_card.FaceFault = face_card.turn(gpu.Gpu { door }, row)
+@export(nemi_fdg_face_card_face) fn face_card_face(door: ptr, shared, row: [long], weights, last: [f32], normalized: bool) -> face_card.FaceFault {
+	return face_card.face(gpu.Gpu { door }, shared, row, weights, last, normalized)
+}
+@export(nemi_fdg_face_card_now) fn face_card_now(door: ptr, row: [long]) -> bool = face_card.is_now(gpu.Gpu { door }, row)
+@export(nemi_fdg_face_card_sure) fn face_card_sure(door: ptr, row: [long]) -> bool = face_card.is_sure(gpu.Gpu { door }, row)
+@export(nemi_fdg_face_card_drop) fn face_card_drop(door: ptr, row: [long]) { face_card.drop(gpu.Gpu { door }, row) }
 
 // Faces that the graphics card moves (engine/character/vivid/Gpu*.h, CpuActorStream.h).
 @export(nemi_fdg_morph_pack) fn morph_pack(points: [face_shapes.ShapePoint], out: [morph_bounds.MorphRow]) -> bool = morph_bounds.pack(points, out)
