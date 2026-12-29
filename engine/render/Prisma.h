@@ -863,6 +863,7 @@ private:
     std::shared_ptr<RtPathStats> rtPathStats_;
     bool rtFrameFresh_ = false;   // acceptRayTracing since the last resolve
     void releaseRtView(RtView& v);
+    gfx::TextureHandle bringTogether(const struct PrismaDrawing&, const PrismaEffect&, const struct PrismaPassView&, const PostFrame&, const struct PrismaTogetherAsk&);
     void readTracedPaths(gfx::Device&, gfx::TextureHandle distances, float shadowFactor, int samples);
     gfx::ShaderHandle shaders_[kProgCount];
     gfx::PipelineHandle pipes_[kProgCount];

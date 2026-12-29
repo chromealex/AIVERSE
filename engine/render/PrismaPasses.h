@@ -27,6 +27,16 @@ struct PrismaTracedTimes {
     bool hasView = false, hasFrame = false, full = false;
 };
 
+// Bytes of the numbers of the pass that brings frames together, and with 32 receivers.
+inline constexpr size_t kPrismaTogetherBytes = 208, kPrismaReceiverBytes = 2768;
+
+struct PrismaTogetherAsk {
+    const mat4& before;                                  // the camera of the frame before as the pass takes it
+    gfx::TextureHandle picture, depth, ownDepth, movement, covered;
+    int width = 0, height = 0;                           // of the result
+    bool previous = false, mapped = false, receivers = false;
+};
+
 // From a picture of distances, see post_traced.paths.
 void prismaTracedPaths(const std::vector<uint8_t>& points, size_t count, float& share, float& length);
 
