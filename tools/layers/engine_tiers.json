@@ -25,7 +25,7 @@
   {
    "name": "device",
    "dirs": [
-    "system", "gfx",
+    "gfx",
     "platform",
     "system",
     "services",
