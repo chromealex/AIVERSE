@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_evolve.fdg",
+    "tests/fledge/modules/process_evolve_test.fdg",
+    "docs/agent-handoffs/fledge-sim-process-evolve.md",
+    "docs/handoffs/world-processes-stage23-evolve-fledge-2026-12-30.md",
     "engine/fledge/game/gather_society.fdg",
     "engine/fledge/game/process_society.fdg",
     "tests/fledge/modules/process_society_test.fdg",

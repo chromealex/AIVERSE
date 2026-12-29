@@ -1,0 +1,238 @@
+// EvolveEcs.h, EvolveArea.h and EvolvePhysisBridge.h. GPU-TWIN and SIMD
+// exempt for archive IO and attachment to ECS. The solvers are shared.
+use archive as ar
+use climate_links as climate
+use data_fields
+use ecs
+use ecs_world as world
+use evolve
+use game/ai_policy_parts as parts
+use game/game
+use game/match_run as run
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use game_data as data
+use processes
+use real
+use region_places as places
+use world_saves as saves
+
+struct Area { x,z,half_x,half_z:long, on:bool }
+struct Link { region,weather:ecs.Entity, rates:[long], on:bool }
+struct Runtime {
+	regions:world.Pool[evolve.EvolveRegion]
+	pressures:world.Pool[evolve.EvolvePressure]
+	areas:world.Pool[Area]
+	links:world.Pool[Link]
+}
+
+fn _state(a:ar.Archive, x:long) -> long {
+	let v = ar.wide(a,x,8)
+	if !a.writing&&!processes.within(v,evolve.STATE) { a.ok = false }
+	return v
+}
+
+fn _region_io(a:ar.Archive, r:evolve.EvolveRegion) -> evolve.EvolveRegion {
+	let durability = _state(a,r.durability)
+	let fertility = _state(a,r.fertility)
+	let succession = _state(a,r.succession)
+	let pollution = _state(a,r.pollution)
+	let on = ar.flag(a,r.on)
+	return evolve.EvolveRegion { durability,fertility,succession,pollution,on,tick:ar.wide(a,r.tick,4) }
+}
+
+fn _rates(p:evolve.EvolvePressure) -> [long] =
+	[p.wear,p.recovery,p.enrichment,p.consumption,p.contamination,p.purification,p.growth,p.regression]
+
+fn _pressure(region:ecs.Entity, v:[long], on:bool) -> evolve.EvolvePressure = evolve.EvolvePressure {
+	region,wear:v[0],recovery:v[1],enrichment:v[2],consumption:v[3],
+	contamination:v[4],purification:v[5],growth:v[6],regression:v[7],on
+}
+
+fn _rates_io(a:ar.Archive, v:[long]) -> [long] {
+	if len(v)!=climate.RATES {
+		a.ok = false
+		return array(climate.RATES,long(0))
+	}
+	let out:[long] = []
+	for x in v { push(out,ar.wide(a,x,8)) }
+	if !a.writing&&!climate.sound(out) { a.ok = false }
+	return out
+}
+
+fn _pressure_io(a:ar.Archive, p:evolve.EvolvePressure) -> evolve.EvolvePressure {
+	let region = ar.entity(a,p.region)
+	let rates = _rates_io(a,_rates(p))
+	return _pressure(region,rates,ar.flag(a,p.on))
+}
+
+fn _link_io(a:ar.Archive, x:Link) -> Link {
+	let region = ar.entity(a,x.region)
+	let weather = ar.entity(a,x.weather)
+	let rates = _rates_io(a,x.rates)
+	return Link { region,weather,rates,on:ar.flag(a,x.on) }
+}
+
+fn _area_io(a:ar.Archive, v:Area) -> Area {
+	let x = ar.wide(a,v.x,8)
+	let z = ar.wide(a,v.z,8)
+	let half_x = ar.wide(a,v.half_x,8)
+	let half_z = ar.wide(a,v.half_z,8)
+	if !a.writing&&!places.sound(x,z,half_x,half_z) { a.ok = false }
+	return Area { x,z,half_x,half_z,on:ar.flag(a,v.on) }
+}
+
+fn _register(r:run.Run, s:Runtime) {
+	let empty = ecs.nobody()
+	let zero = array(8,long(0))
+	let region = evolve.EvolveRegion { durability:evolve.STATE,fertility:500000000,succession:0,pollution:0,on:true,tick:4294967295 }
+	parts.save_pool(r.g,r.parts,"evolve.area",s.areas,Area { x:0,z:0,half_x:1000,half_z:1000,on:true },_area_io)
+	parts.save_pool(r.g,r.parts,"evolve.climate_link",s.links,Link { region:empty,weather:empty,rates:zero,on:false },_link_io)
+	parts.save_pool(r.g,r.parts,"evolve.region",s.regions,region,_region_io)
+	parts.save_pool(r.g,r.parts,"evolve.pressure",s.pressures,_pressure(empty,zero,false),_pressure_io)
+}
+
+fn _q16(bits:long) -> long = num.steps(real.held(num.zero(),bits))
+
+// Links belong to the host. A malformed source must leave every pressure intact.
+fn apply_climate(s:Runtime, g:game.Game) -> bool {
+	if len(s.links.owner)>8192 { return false }
+	let rows:[int] = []
+	let next:[evolve.EvolvePressure] = []
+	for i in processes.in_order(s.links.owner) {
+		let e = s.links.owner[i]
+		if !world.alive(g.world.entities,e) { continue }
+		let link = s.links.data[i]
+		let row = world.row(s.pressures,e)
+		if row<0||len(link.rates)!=climate.RATES||!climate.sound(link.rates) { return false }
+		let p = s.pressures.data[row]
+		let rates = _rates(p)
+		if !climate.sound(rates) { return false }
+		push(rows,row)
+		if !link.on {
+			push(next,_pressure(p.region,rates,false))
+			continue
+		}
+		if !world.alive(g.world.entities,link.region)||!world.has(s.regions,link.region)||!world.alive(g.world.entities,link.weather) { return false }
+		if let n = g.nature {
+			let a = world.row(n.air,link.weather)
+			let b = world.row(n.ground,link.weather)
+			if a<0||b<0 { return false }
+			let air = n.air.data[a]
+			climate.press(link.rates,_q16(air.rain),_q16(n.ground.data[b].wet),_q16(air.warm),rates)
+			push(next,_pressure(link.region,rates,true))
+		} else { return false }
+	}
+	for i in 0..len(rows) {
+		world.changes(s.pressures,rows[i])
+		s.pressures.data[rows[i]] = next[i]
+	}
+	return true
+}
+
+fn advance(s:Runtime, tick:long) -> bool {
+	let p = s.regions
+	let next = ecs.Column { slot:p.slot, owner:p.owner, data:copy(p.data) }
+	let change = evolve.advance(next,saves.column(s.pressures),tick)
+	if change==processes.CHANGED {
+		for i in 0..len(p.data) {
+			world.changes(p,i)
+			p.data[i] = next.data[i]
+		}
+	}
+	return change!=processes.REFUSED
+}
+
+fn _cm(node:data.Node) -> long! {
+	if node.kind!=data.NUMBER { fail("EVOLVE requires numeric X/Z") }
+	let q = num.steps(data_fields.number(node,num.zero())?)
+	if !processes.near(q,65536000000) { fail("EVOLVE center outside bounds") }
+	let scaled = q*100
+	return scaled>=0 ? (scaled+32768)/65536 : (scaled-32768)/65536
+}
+
+fn _area(cfg,pos:data.Node) -> Area! {
+	let n = len(pos.items)
+	if pos.kind!=data.LIST||(n!=2&&n!=3) { fail("EVOLVE requires a map position") }
+	let dx = data_fields.whole_in(cfg,"offsetXcm",0)?
+	let dz = data_fields.whole_in(cfg,"offsetZcm",0)?
+	let half_x = doc.integer(cfg,"halfWidthCm")
+	let half_z = doc.integer(cfg,"halfDepthCm")
+	if !places.sound(dx,dz,half_x,half_z) { fail("Invalid EvolveArea offset") }
+	let x = _cm(pos.items[0])?+dx
+	let z = _cm(pos.items[n-1])?+dz
+	if !places.sound(x,z,half_x,half_z) { fail("EVOLVE area exceeds world limits") }
+	return Area { x,z,half_x,half_z,on:doc.flag(cfg,"enabled") }
+}
+
+fn _climate(s:Runtime, g:game.Game) { apply_climate(s,g) }
+fn _tick(s:Runtime, tick:long) { advance(s,tick) }
+
+fn attach(r:run.Run, items:[doc.Item], map_:data.Node, placed:[pools.Entity]) -> Runtime! {
+	if let state = r.g.state {
+		if state.grid.surf!=none { fail("EVOLVE requires the Surface owner on a planet") }
+	}
+	for id in ["evolve.area","evolve.climate_link","evolve.region","evolve.pressure"] {
+		if kept._find(r.parts,id)>=0 { fail("EVOLVE already installed") }
+	}
+	let w = r.g.world
+	let s = Runtime { regions:world.member(w),pressures:world.member(w),areas:world.member(w),links:world.member(w) }
+	for item in items {
+		if item.kind!="EvolveRegion" { continue }
+		let e = pools.in_world(item.entity)
+		if !world.alive(w.entities,e)||world.has(s.regions,e) { fail("Invalid EvolveRegion owner") }
+		let cfg = item.config
+		world.put(s.regions,e,evolve.EvolveRegion {
+			durability:doc.integer(cfg,"durability"),fertility:doc.integer(cfg,"fertility"),
+			succession:doc.integer(cfg,"succession"),pollution:doc.integer(cfg,"pollution"),
+			on:doc.flag(cfg,"enabled"),tick:4294967295
+		})
+	}
+	let positions:{u64:data.Node} = {}
+	if any(items,x=>x.kind=="EvolveArea") {
+		let entities = data.member(map_,"entities")
+		if len(entities.items)!=len(placed) { fail("EVOLVE map placement count mismatch") }
+		for i in 0..len(placed) { positions[pools.packed(placed[i])] = data.member(entities.items[i],"pos") }
+	}
+	for item in items {
+		if item.kind!="EvolveArea"&&item.kind!="EvolvePressure" { continue }
+		let e = pools.in_world(item.entity)
+		let cfg = item.config
+		if !world.alive(w.entities,e) { fail("Invalid EVOLVE owner") }
+		if item.kind=="EvolveArea" {
+			if !world.has(s.regions,e)||world.has(s.areas,e) { fail("Invalid EvolveArea owner") }
+			let pos = get(positions,pools.packed(item.entity),data.new_object())
+			world.put(s.areas,e,_area(cfg,pos)?)
+		} else {
+			let region = pools.in_world(get(item.links,"region",pools.nobody()))
+			let on = doc.flag(cfg,"enabled")
+			if world.has(s.pressures,e)||((on||region.index>=0)&&!world.has(s.regions,region)) { fail("Invalid EvolvePressure") }
+			let keys = ["wear","recovery","enrichment","consumption","contamination","purification","growth","regression"]
+			world.put(s.pressures,e,_pressure(region,map(keys,k=>doc.integer(cfg,k)),on))
+		}
+	}
+	_register(r,s)
+	run.add(r,"evolve.physis_climate",false,g=>_climate(s,g))
+	run.add(r,"evolve.succession",false,g=>_tick(s,g.tick))
+	return s
+}
+
+fn install(r:run.Run, items:[doc.Item], map_:data.Node, placed:[pools.Entity]) -> ! {
+	attach(r,items,map_,placed)?
+}
+
+// EvolveArea.h::extents. Derive bounds on demand from the live ECS.
+struct Extent { region:ecs.Entity, min_x,min_z,max_x,max_z:long }
+
+fn extents(s:Runtime, g:game.Game) -> [Extent] {
+	let result:[Extent] = []
+	for i in processes.in_order(s.areas.owner) {
+		let region = s.areas.owner[i]
+		let a = s.areas.data[i]
+		if !world.alive(g.world.entities,region)||!world.has(s.regions,region)||!a.on||!places.sound(a.x,a.z,a.half_x,a.half_z) { continue }
+		push(result,Extent { region,min_x:a.x-a.half_x,min_z:a.z-a.half_z,max_x:a.x+a.half_x,max_z:a.z+a.half_z })
+	}
+	return result
+}
