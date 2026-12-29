@@ -571,3 +571,9 @@ in either checkout line ending. Verify replay and reject modified sources.
 Compare the first second of the standard runner on each catalog RTS game
 and both local fixtures against the native seed-one run. Keep the final
 three-seed checksum gate separate.
+
+### End states in memory
+
+Pass the repository root, one game name and its seed to catalog_check.fdg
+to compare a single end state with the three-seed baseline. Use a separate
+process for each case to bound the lifetime of the match. The regular check.sh gate exercises the compiled binary.

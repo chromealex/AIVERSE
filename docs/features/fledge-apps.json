@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-catalog-endings.md",
     "docs/agent-handoffs/fledge-apps-catalog-default.md",
     "tests/fledge/rules/catalog_check.fdg",
     "tests/checksums/headless-tick20.txt",
