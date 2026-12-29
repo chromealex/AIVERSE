@@ -1,4 +1,5 @@
 #include "engine/render/ModelTextureCache.h"
+#include "engine/render/FlatDraw.h"
 #include "engine/render/MotionFrame.h"
 #include "engine/render/StrataFrameStats.h"
 #include "engine/render/RenderDeviceLifetime.h"
@@ -964,10 +965,10 @@ public:
     GameShoreView& shores() { return *shores_; }
     const GameShoreView& shores() const { return *shores_; }
     const GameGroundCover& groundCover() const { return *groundCover_; }
-    // ImGui: bars, counts. ox/oy: top-left of the view on screen; drawList: ImDrawList* (default: background list)
-    void drawOverlays(const render::Camera& cam, const GameScene& s, float viewW, float viewH, float ox = 0, float oy = 0, void* drawList = nullptr);
+    // Bars, counts. ox/oy: top-left of the view on screen
+    void drawOverlays(render::FlatDraw& over, const render::Camera& cam, const GameScene& s, float viewW, float viewH, float ox = 0, float oy = 0);
     // view.draw triangles of the view scripts (ViewCanvas.h), after drawOverlays
-    void drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox = 0, float oy = 0, void* drawList = nullptr);
+    void drawCanvas(render::FlatDraw& over, const std::vector<ViewDrawBatch>& batches, float ox = 0, float oy = 0);
     // view.draw_ground triangles of the view scripts (GameGroundCanvas.h): call between draw() and Renderer3D::render
     // Also draws the types' "groundShadow" images collected by the last draw() (layer -1).
     void drawGround(render::Renderer3D& r, const std::vector<ViewGroundBatch>& batches);
@@ -1039,7 +1040,7 @@ public:
     // Corner panel for STRATA benchmarks/screenshots: route (STRATA/LOD),
     // cooked or built, debug view mode, this frame's triangles, draw calls
     // and frame time. Drawn when NEMI_GEOMETRY_ONLY or NEMI_STRATA_DEBUG is set.
-    void drawStrataHud(float viewW, float viewH);
+    void drawStrataHud(render::FlatDraw& over, float viewW, float viewH);
     // NEMI_STRATA_DEBUG default presentation: picture-in-picture. The host
     // renders drawGeometryInset() into its own target and passes the texture.
     bool strataDebugInset() const { return strataDebugInset_; }
