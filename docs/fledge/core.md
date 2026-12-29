@@ -17,7 +17,9 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Ways between circles; following a way on a mesh, steering | packages `navigation/circles`, `mesh`, `crowd` of Fledge; on the GPU `engine/compute/shaders/circles.fdg` and `corridor.fdg`, tested in Fledge (`tests/fledge/kernels`) | `CircleNavigation.h`, `PathCorridor.h`, `Steering.h` and their GPU versions |
 | The services of a game: shops and money, quests, passes, daily rewards, friends, clans, chats, boards, items, tournaments, chests, research, wars, ratings, matchmaking and the rest of docs/meta-service.md; the check of their definitions; experiments with difficulty | `engine/fledge/meta_*.fdg`; `engine/meta/Service.{h,cpp}` holds the state for hosts in C++ | 40 files of `engine/meta`. Client.h, Backend.cpp and MsgPack.cpp are still C++ |
 | Texture atlases at runtime: the list of textures, `.rtex` pages, texels of a mesh, pictures taken out of a page | `engine/fledge/atlas_pages.fdg`; the packer is package `atlas` | the same in `engine/atlas/AtlasFormat.cpp` |
-| PULSE, the flight recorder: frames before and after a slow one, their names, parts and loading, whose work it was, history, lines of JSON. **Moved, waits for the switch**: no C functions, the clients and the Lua hosts call it when they are Fledge | `engine/fledge/flight.fdg` | will replace `engine/pulse/{Recorder,Observations,SourceScopes,Identity,PlatformTiming}.h` and the name check of `LuaScopes.h` |
+| PULSE, the flight recorder: frames before and after a slow one, their names, parts and loading, whose work it was, history, lines of JSON. No C functions; it waits for its callers, see below | `engine/fledge/flight.fdg` | will replace `engine/pulse/{Recorder,Observations,SourceScopes,Identity,PlatformTiming}.h` and the name check of `LuaScopes.h` |
+| A change of a running game that stands still: it is offered, looked at, kept or taken back; proposals of a person on the device; who may change things. No C functions; it waits for its callers, see below | `engine/fledge/live_session.fdg` | will replace `engine/livepatch/{LivePatchSession,LocalProposal,StudioObjectAuthority,PausedFrame}.h` |
+| What changes and both ways of it: materials, looks of types and things, shaders, textures with their work on a thread; models, sounds, texts of the interface; effects, effects of things, what the picture goes through; ground, new types, settings. The same | `engine/fledge/live_looks.fdg`, `live_files.fdg`, `live_effects.fdg`, `live_ground.fdg` | will replace the files of `engine/livepatch` that are named below |
 | Player mods: manifests, versions, trust, load order, conflicts, merge patches | `engine/fledge/mods.fdg`; `engine/mods/Mods.{h,cpp}` holds the result for the client | `engine/mods/Ed25519.{h,cpp}` and the rules of `Mods.cpp` |
 | MessagePack | `engine/fledge/msgpack.fdg` | `engine/meta/MsgPack.cpp` |
 | Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
@@ -240,3 +242,30 @@ To speed up when all has moved. Times are C++ / Fledge.
 - Editing together: a document crosses as text and is read again after each change of it.
 - Navigation mesh in a match: each question for a path writes the lists of rectangles and ways of the whole mesh anew (`_search` of `game/nav_mesh.fdg`); not measured.
 - STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).
+
+## Ready, waits for its callers
+
+- `engine/pulse/Recorder.h`: `flight.fdg`
+- `engine/pulse/Observations.h`: `flight.fdg`
+- `engine/pulse/SourceScopes.h`: `flight.fdg`
+- `engine/pulse/Identity.h`: `flight.fdg`
+- `engine/pulse/PlatformTiming.h`: `flight.fdg`
+- `engine/livepatch/LivePatchSession.h`: `live_session.fdg`
+- `engine/livepatch/LocalProposal.h`: `live_session.fdg`
+- `engine/livepatch/StudioObjectAuthority.h`: `live_session.fdg`
+- `engine/livepatch/PausedFrame.h`: `live_session.fdg`
+- `engine/livepatch/MaterialPatch.h`: `live_looks.fdg`
+- `engine/livepatch/LookPatch.h`: `live_looks.fdg`
+- `engine/livepatch/ShaderGraphPatch.h`: `live_looks.fdg`
+- `engine/livepatch/TextureGraphPatch.h`: `live_looks.fdg`
+- `engine/livepatch/ImportedTexturePatch.h`: `live_looks.fdg`
+- `engine/livepatch/TextureAuto.h`: `live_looks.fdg`
+- `engine/livepatch/AssetPatch.h`: `live_files.fdg`
+- `engine/livepatch/SoundGenPatch.h`: `live_files.fdg`
+- `engine/livepatch/UiPatch.h`: `live_files.fdg`
+- `engine/livepatch/EffectPatch.h`: `live_effects.fdg`
+- `engine/livepatch/EntityEffectsPatch.h`: `live_effects.fdg`
+- `engine/livepatch/PrismaPatch.h`: `live_effects.fdg`
+- `engine/livepatch/TerrainPatch.h`: `live_ground.fdg`
+- `engine/livepatch/TypesPatch.h`: `live_ground.fdg`
+- `engine/livepatch/LivePatchSettingsAdapter.h`: `live_ground.fdg`
