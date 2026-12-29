@@ -211,4 +211,15 @@ and the object could not be read again). A patch with position and turn of an ob
 `tests/fledge/editor_ops.cpp`, the tests of the scene adapter, rotation and oriented colliders, `tests/editor/scene_entity_mcp.py` and
 `tools/mcp/test_transmute_stdio.py` pass. Studio's session and its tests were only checked for syntax. Not run: Studio, a build of the whole.
 
-Next step: saves of worlds, caves, collaboration on a map; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
+## Stage 114: caves
+
+`cave_ops.fdg` has both operations of caves: the ray (cut to the cube of a chart; the ground of a chart is hit by `ray_triangle` of the package
+geometry) and the edits of brush, recipe, shafts and charts of a planet. `CaveOps.cpp` reads and checks documents with the engine. Of
+`TerraWeavePlanetCavernsDoc.h` only the reader and the frames are left, which Studio uses; `TerraWeaveCavernsOps.h` is gone.
+
+Checked: 6,500 random calls on flat maps and planets, with old and broken documents, old server against new, the whole map after every fifth: the same
+but for the order of refusals where a call has two mistakes. `tests/terraweave_caverns_editor_test.cpp` and `tests/fledge/editor_ops.cpp` pass.
+Studio's files, `StudioTerrainGeometryTests.cpp` (its charts are written as documents now) and the preview test were only checked for syntax.
+A dab is slower than before, see the table in `docs/fledge/apps.md`. Not run: Studio, a build of the whole.
+
+Next step: saves of worlds, collaboration on a map; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
