@@ -29,10 +29,11 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Hashes (BLAKE2b, SHA-512), hidden bytes (XChaCha20-Poly1305), signatures (Ed25519) | `engine/fledge/blake.fdg`, `sealing.fdg`, `signing.fdg`, `Secrets.h` | `third_party/monocypher`, SHA-512 and base64 of `engine/mods/Ed25519.cpp` |
 | Trees of boxes and points for kernels, the nearest points, when boxes that move touch | package `spatial` of Fledge (`kd`, `rtree`, `contacts`, `rays`, `motion`, `changes`, `neighbors`, `bvh`), `engine/fledge/space_rows.fdg`; on the GPU `near_points.fdg`, `loose_tree.fdg`, `swept_boxes.fdg` | `KdTree.h`, `RTree.h`, `SpatialTree.h`, `SweptBroadphase.h`, `GpuRTree.h`, `GpuLooseOctree.h`, `GpuKdTreeKnn.h`, `GpuBoxTree.h`, `GpuSweptContacts.h`, `RayPacket.h`, `MotionBvh.h`, `PairEvents.h`, `InterestManagement.h`, `IncrementalVisibility.h`, `NeighborList.h`, `ParallelQueryBatch.h`, `engine/fledge/SpaceIndex.h` |
 | Search for boxes of whole numbers: a list, a grid, levels of grids or a tree, chosen by the number and the size of the boxes; trees whose worst parts are built again | `engine/fledge/box_search.fdg` over the package `spatial` (`bvh`, `cells`, `curve`) | `Bvh.h`, `Spatial.h`, `AdaptiveSpatial.h`, `HierarchicalSpatial.h`, `SortedCellGrid.h`, `SpaceFillingCurve.h`, `BudgetedPointBvh.h` in `engine/spatial`; `BoxIndex.h` serves the C++ of water, land, EVOLVE and anatomy until they move |
+| Cells: which ones a box or a segment touches, for whole numbers and floats; what is in which cell; boxes, balls and rays against planes, sides of a view and boxes, points in polygons | `engine/fledge/grid_walks.fdg`, `cell_stores.fdg`, `plane_tests.fdg`, `screen_box.fdg`; rays through cells: `voxel_ways.fdg`; what eyes see from room to room: `geometry/rooms` | `GridSegment.h`, `ExactIntegerMetric.h`, `FixedGridRay.h`, `FloatCellRange.h`, `CenterCellClusters.h`, `SparseCellBuckets.h`, `SortedCellEntries.h`, `MedianSplitHierarchy.h`, `HomogeneousClip.h`, `HzbOcclusion.h`, `PortalVisibility.h` in `engine/spatial` |
 | Triangulations, the smallest ball around points, convex hulls, a mesh as cubes and as convex parts, boxes turned to fit | package `geometry` of Fledge (`delaunay`, `exact`, `ball`, `hull`, `parts`, `fit`, `rooms`); on the GPU `delaunay_fan.fdg`, `convex_hull.fdg`, `mesh_voxels.fdg` | `Delaunay2.h`, `GpuDelaunay2.h`, `ConvexHull3.h`, `GpuConvexHull.h`, `ConvexDecomposition.h`, `GpuMeshVoxelizer.h`, `BoundingSphere.h`, `Tetrahedralization.h`, `PotentiallyVisibleSet.h` in `engine/spatial`, `engine/fledge/Delaunay.h` |
 | Trees of boxes that the GPU builds itself; trees packed into few bytes | `engine/fledge/ploc_rows.fdg`, `packed_rows.fdg`; on the GPU `ploc_tree.fdg`, `packed_bvh.fdg`, tested in Fledge (`tests/fledge/kernels`) | `GpuPlocTypes.h`, `GpuPlocBuild.h`, `CompressedWideBvh.h` in `engine/spatial` |
 | Points on a sphere; the distance to many bodies; trees that get better after their boxes have moved | packages `spatial/kd`, `spatial/bvh`, `engine/fledge/space_rows.fdg`, `float_tree.fdg`; on the GPU `sphere_index.fdg`, `sdf_bvh.fdg`, `box_rotations.fdg`, tested in Fledge | `SphereIndex.h`, `SdfPrimitiveBvh.h`, `BvhRotations.h` and their GPU parts in `engine/spatial` |
-| The shadow of the sun in parts and who throws a shadow into them; what large things hide; what eyes see from room to room | `engine/fledge/sun_parts.fdg`, `occlusion.fdg`, `geometry/rooms` with `room_rows.fdg`; on the GPU `shadow_casters.fdg`, `occluders.fdg`, `depth_pyramid.fdg`, `portals.fdg`, tested in Fledge | `CascadedShadowCulling.h`, `ShadowCasterCulling.h`, `CpuOcclusionRaster.h`, the pyramid of `HzbOcclusion.h` and their GPU parts in `engine/spatial`; `PortalVisibility.h` stays until `engine/buildings` has moved |
+| The shadow of the sun in parts and who throws a shadow into them; what large things hide; what eyes see from room to room | `engine/fledge/sun_parts.fdg`, `occlusion.fdg`, `geometry/rooms` with `room_rows.fdg`; on the GPU `shadow_casters.fdg`, `occluders.fdg`, `depth_pyramid.fdg`, `portals.fdg`, tested in Fledge | `CascadedShadowCulling.h`, `ShadowCasterCulling.h`, `CpuOcclusionRaster.h`, the pyramid of `HzbOcclusion.h` and their GPU parts in `engine/spatial` |
 | Trees of voxels, values in bricks, and ways through such spaces on the GPU | packages `spatial/voxels`, `spatial/bricks`, `navigation`; `engine/fledge/brick_rows.fdg`, tested in Fledge | `SparseVoxelOctree.h`, `SparseBrickVolume.h`, `SparseNavVolume.h` and their GPU parts |
 | Which boxes a view sees, and what it keeps of that until the next frame | `engine/fledge/kept_seen.fdg`; on the GPU `kept_query.fdg`, tested in Fledge | `TemporalVisibilityTypes.h`, `GpuTemporalVisibility.h` in `engine/spatial` |
 | Which lights reach which part of the view | `engine/fledge/light_cells.fdg`; on the GPU `light_clusters.fdg` | `ClusteredLightGrid.h`, `GpuClusteredLights.h` in `engine/spatial` |
@@ -181,6 +182,46 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/core/Indirect.h`: nothing, it only keeps headers small
 - `engine/nav/NavMesh.h`: `game/nav_mesh.fdg` (sums of `game/nav_trials.fdg`)
 - `engine/nav/OffMeshLinks.h`: `game/off_mesh_links.fdg` (as before; saving a `LinkTraversal` goes with the archive of `engine/mechanics`)
+- `engine/spatial/BoxIndex.h`: `box_search.fdg`
+- `engine/spatial/IntegerCellRange.h`: `grid_walks.fdg`
+- `engine/spatial/OrderedCellMap.h`: `grid_walks.fdg`
+- `engine/spatial/BudgetedPointBuckets.h`: `cell_stores.fdg`
+- `engine/spatial/SpatialPredicates.h`: `plane_tests.fdg`
+- `engine/spatial/BoundedRanking.h`: `game/bounded_ranking.fdg`
+- `engine/spatial/DenseBuckets.h`: `game/dense_buckets.fdg`
+- `engine/spatial/DenseCellLists.h`: `game/dense_cell_lists.fdg`
+- `engine/spatial/Surface.h`: `game/surface.fdg`
+- `engine/spatial/GpuComputeKernel.h`: `box_gpu.fdg`
+- `engine/spatial/FloatVector.h`: `vec3` and `vec4` of the language
+- `engine/spatial/AffineWorldBounds.h`: `box_tests.fdg`
+- `engine/spatial/LegacyClipEnvelope.h`: `box_tests.fdg`
+- `engine/spatial/SpatialSimd.h`: `box_tests.fdg`
+- `engine/spatial/GpuQueryTypes.h`: `box_tests.fdg`
+- `engine/spatial/GpuQuery.h`: `box_gpu.fdg`
+- `engine/spatial/GpuGridQuery.h`: `box_gpu.fdg`
+- `engine/spatial/GpuGridTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuWideBvhTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuQuantizedBvhTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuMortonBvhTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuMortonMaintenanceTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuCandidateMaskTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuWideBvhQuery.h`: `box_gpu.fdg`
+- `engine/spatial/GpuCandidateMask.h`: `box_gpu.fdg`
+- `engine/spatial/GpuMortonBvhBuild.h`: `box_gpu.fdg`
+- `engine/spatial/GpuMortonMaintenance.h`: `box_gpu.fdg`
+- `engine/spatial/GpuRayQuery.h`: `box_gpu.fdg`
+- `engine/spatial/GpuCubeSphere.h`: `box_gpu.fdg`
+- `engine/spatial/GpuGeodesicSphere.h`: `box_gpu.fdg`, `geodesic.fdg`
+- `engine/spatial/GpuNeighborGrid.h`: `near_points.fdg`
+- `engine/spatial/GpuRadixSort.h`: `gpu_sort.fdg`
+- `engine/spatial/JumpFlood.h`: `jump_flood.fdg`
+- `engine/spatial/GpuJumpFlood.h`: `jump_flood.fdg`
+- `engine/spatial/SpatialPerformanceRouter.h`: `route_costs.fdg`
+- `engine/spatial/MortonMeasuredRoute.h`: `route_costs.fdg`
+- `engine/spatial/MortonBatchWorkload.h`: `route_costs.fdg`
+- `engine/spatial/MortonBatchTrialBudget.h`: `morton_routes.fdg`
+- `engine/spatial/MortonSnapshotDelta.h`: `morton_routes.fdg`
+- `engine/spatial/MortonSnapshotPolicy.h`: `morton_routes.fdg`
 
 ## Slower than the C++ was
 

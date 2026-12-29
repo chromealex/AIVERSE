@@ -53,7 +53,19 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The clocks of threads against the clock on the wall | `tools/clock_sanity.fdg`, starts with `run.py` | `tools/batching-thread-clock-sanity.cpp` |
 | Texts of a running game in the language of its player: which language, where a text is looked up, plural forms, tables | `engine/fledge/game_texts.fdg`, tests of tables `string_table_tests.fdg` | C++ of `engine/i18n/{Localization,GameLanguage,Translation,SourceStrings}.cpp`; `Localization` only holds the object |
 | `nemi_meta_service` and `nemi_meta_validate`: the services of a game for a host, the check of their definitions | `tools/programs/fledge/meta_programs.fdg` | `tools/meta/{service_main,validate}.cpp` |
+| The check of `asset-licenses.json` in `nemibuild` and in the tests | `tools/nemibuild/fledge/asset_licenses.fdg` | `checkLicenses` of `tools/nemibuild/main.cpp`, `tests/asset_license_audit.cpp` |
 | The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
+
+## Ready, waits for its callers
+
+- `engine/data/AssetLicenses.h`: `asset_licenses.fdg` of nemibuild; the editor calls it still
+- `engine/data/ProjectKeys.h`: `project_keys.fdg`
+- `engine/data/SectionReader.h`: `section_reader.fdg`; for soft ground and heat
+- `engine/meta/Backend.cpp`: `meta_client.fdg`
+- `engine/meta/Client.cpp`: `meta_client.fdg`
+- `engine/meta/Client.h`: `meta_client.fdg`
+- `engine/meta/Service.cpp`: `meta_service.fdg`, `Service`
+- `engine/assets/ui/lib/meta.lua`: `engine/ui/fledge/menus.fdg`; goes with the Lua of games
 
 ## View scripts
 

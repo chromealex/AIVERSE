@@ -752,6 +752,7 @@ spoiled files among them; no difference. A skeleton takes 0.66 of the time.
 Letters of the interface are all in `ui_font.fdg`: the client gives it files and asks for lines of triangles and pictures. 6,200 random plays with
 every font of the engine, languages from right to left, effects and late files; no difference, 0.97 of the time.
 
+- `engine/view/Frustum.h`: `plane_tests.fdg`
 - `engine/splash/SplashData.h`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
 - `engine/splash/SplashData.cpp`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
 - `engine/splash/SplashScreen.h`: `splash_screen.fdg`
