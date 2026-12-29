@@ -8086,6 +8086,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(StyledVertex) == 4);
 FL_STATIC_ASSERT(offsetof(StyledVertex, pos) == 0);
 FL_STATIC_ASSERT(offsetof(StyledVertex, nrm) == 12);
 FL_STATIC_ASSERT(offsetof(StyledVertex, uv) == 24);
+typedef struct BuildingLift { uint64_t revision; uint64_t moved_at; int64_t y; int64_t rest; int64_t was; int32_t feature; int32_t phase; int32_t floor; int32_t target; int32_t elapsed; int32_t passengers; bool moved; } BuildingLift; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BuildingLift) == 72);
+FL_STATIC_ASSERT(FL_ALIGNOF(BuildingLift) == 8);
+FL_STATIC_ASSERT(offsetof(BuildingLift, revision) == 0);
+FL_STATIC_ASSERT(offsetof(BuildingLift, moved_at) == 8);
+FL_STATIC_ASSERT(offsetof(BuildingLift, y) == 16);
+FL_STATIC_ASSERT(offsetof(BuildingLift, rest) == 24);
+FL_STATIC_ASSERT(offsetof(BuildingLift, was) == 32);
+FL_STATIC_ASSERT(offsetof(BuildingLift, feature) == 40);
+FL_STATIC_ASSERT(offsetof(BuildingLift, phase) == 44);
+FL_STATIC_ASSERT(offsetof(BuildingLift, floor) == 48);
+FL_STATIC_ASSERT(offsetof(BuildingLift, target) == 52);
+FL_STATIC_ASSERT(offsetof(BuildingLift, elapsed) == 56);
+FL_STATIC_ASSERT(offsetof(BuildingLift, passengers) == 60);
+FL_STATIC_ASSERT(offsetof(BuildingLift, moved) == 64);
 typedef struct fx_table_Turn { vectors_Vec x; vectors_Vec y; vectors_Vec z; } fx_table_Turn; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(fx_table_Turn) == 36);
 FL_STATIC_ASSERT(FL_ALIGNOF(fx_table_Turn) == 4);
@@ -13736,6 +13751,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_StyledVertex) == FL_ALIGNOF(int64_t));
 typedef struct { void (*fn)(void *ctx, void *, int32_t, int32_t); void *ctx; } fl_fn_ptr_int_int__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_int_int__void) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_arr_BuildingLift
+#define FL_TYPE_fl_arr_BuildingLift
+typedef struct { BuildingLift *ptr; int64_t len; } fl_arr_BuildingLift;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BuildingLift) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Emitter
 #define FL_TYPE_fl_arr_Emitter
 typedef struct { Emitter *ptr; int64_t len; } fl_arr_Emitter;
@@ -17694,6 +17714,19 @@ fl_str nemi_fdg_house_wrong(fl_arr_f64 n, fl_str names);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_f64 nemi_fdg_house_graph(fl_arr_f64 n, fl_str names);
 int32_t nemi_fdg_house_box(fl_arr_StyledVertex v, fl_arr_u32 i, int32_t base, float x0, float y0, float z0, float x1, float y1, float z1, int32_t skip);
+void nemi_fdg_house_surface(int32_t kind, fl_str material, int64_t seed, int32_t channel, int32_t size, fl_arr_u8 a5);
+void nemi_fdg_house_sign(fl_str text, int64_t seed, int32_t channel, int32_t width, int32_t height, fl_arr_u8 a5);
+bool nemi_fdg_lift_order(fl_arr_BuildingLift l, fl_arr_long floors, int32_t order, int32_t floor, int32_t count);
+bool nemi_fdg_lift_advance(fl_arr_BuildingLift l, fl_arr_long floors, int32_t ms, fl_arr_long events, fl_arr_int count);
+bool nemi_fdg_lift_fits(fl_arr_BuildingLift own, fl_arr_BuildingLift state, fl_arr_long floors);
+bool nemi_fdg_lift_take(fl_arr_BuildingLift l, fl_arr_BuildingLift state, fl_arr_long floors, bool live);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_lift_landings(fl_arr_int at, fl_arr_f32 y, fl_arr_str rooms, fl_arr_f32 room_y, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_lift_wrong(fl_arr_long floors, float x0, float z0, float x1, float z1, float thick);
+float nemi_fdg_lift_opening(int32_t phase, int32_t elapsed);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_building_route(fl_arr_str rooms, fl_arr_str ids, fl_arr_str from, fl_arr_str to, fl_arr_int kinds, fl_str start, fl_str goal, bool stairs, bool elevators, bool need_lift, fl_arr_int lifts, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);

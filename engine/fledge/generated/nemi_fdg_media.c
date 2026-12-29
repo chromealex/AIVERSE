@@ -5972,7 +5972,7 @@ static inline float f_loudness(tn_arr * v0);
 static tn_str * f_write_sound_choice(S_sound_choice_ChoiceMix v0, tn_arr * v1, tn_arr * v2);
 static void f_read_sound_choice(tn_str * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3);
 static tn_arr * f_names_sound_space(void);
-static tn_arr * f_surfaces(void);
+static tn_arr * f_surfaces_sound_space(void);
 static inline float f__far_sound_space(float v0, float v1, float v2, float v3, float v4, float v5);
 static inline float f__apart_sound_space(S_sound_space_SoundSpot v0, S_sound_space_SoundSpot v1);
 static inline int32_t f__column_sound_space(float v0, float v1, float v2, int32_t v3);
@@ -6049,7 +6049,7 @@ static inline float f__loudness_physics_sound(float v0);
 static inline float f_block_physics_sound(tn_arr * v0, float v1, float v2);
 static inline int32_t f__beside_speech_ipa(tn_arr * v0, int32_t v1, int32_t v2);
 static inline uint8_t f__has_stress(tn_arr * v0, int32_t v1);
-static tn_str * f__russian(tn_arr * v0, int32_t v1);
+static tn_str * f__russian_speech_ipa(tn_arr * v0, int32_t v1);
 static inline uint8_t f__is_soft_speech_ipa(S_speech_plan_SpeechPhone v0);
 static tn_str * f__english(tn_arr * v0, int32_t v1);
 static void f__add_speech_ipa(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_str * v3, int32_t v4);
@@ -8029,7 +8029,7 @@ tn_arr * t_1 = f_names_sound_space();
 return t_1;
 }
 static tn_arr * f_sound_surfaces(void) {
-tn_arr * t_1 = f_surfaces();
+tn_arr * t_1 = f_surfaces_sound_space();
 return t_1;
 }
 static inline uint8_t f_sound_space_paint(S_sound_space_SoundGrid v0, tn_arr * v1, S_sound_space_SoundSpot v2, S_sound_space_SoundSpot v3, float v4, int32_t v5) {
@@ -82964,7 +82964,7 @@ tn_arr * t_13 = tn_arr_new(12, 4, 59290681395);
 ((tn_str * *)t_13->p)[11] = ((tn_str *)&s_12);
 return t_13;
 }
-static tn_arr * f_surfaces(void) {
+static tn_arr * f_surfaces_sound_space(void) {
 tn_arr * v0;
 int32_t v1;
 tn_arr * t_1 = tn_arr_new(0, 4, 59290681400);
@@ -89378,7 +89378,7 @@ return 1;
 
 return 0;
 }
-static tn_str * f__russian(tn_arr * v0, int32_t v1) {
+static tn_str * f__russian_speech_ipa(tn_arr * v0, int32_t v1) {
 int32_t v2;
 uint8_t v3;
 uint8_t v4;
@@ -90141,7 +90141,7 @@ uint8_t t_42 = v11;
 switch (t_42) {
 case INT64_C(1):
 {
-tn_str * t_43 = f__russian(v0, v7);
+tn_str * t_43 = f__russian_speech_ipa(v0, v7);
 t_41 = t_43;
 break;
 }
@@ -113270,7 +113270,7 @@ f_be_As_n_3(t_3, v1);
 }
 static tn_arr * f_encode_s_n(S_haptics_file_File * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408205);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517069);
 v1 = t_1;
 f_be_s_n_4(v0, v1);
 return v1;
@@ -113295,7 +113295,7 @@ static tn_arr * f_bd_As_n(S_reflect_Reader * v0) {
 tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
-tn_arr * t_1 = tn_arr_new(0, sizeof(S_haptics_HapKey), 11039408218);
+tn_arr * t_1 = tn_arr_new(0, sizeof(S_haptics_HapKey), 11106517082);
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
 int32_t t_2 = f_get_len(v0);
@@ -113347,9 +113347,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11039408235);
+tn_arr * t_1 = tn_arr_new(0, 8, 11106517099);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11039408235);
+tn_arr * t_1 = tn_arr_new(0, 4, 11106517099);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113454,9 +113454,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11039408260);
+tn_arr * t_1 = tn_arr_new(0, 8, 11106517124);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11039408260);
+tn_arr * t_1 = tn_arr_new(0, 4, 11106517124);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113558,7 +113558,7 @@ f_be_s_n_2(t_2, v1);
 }
 static tn_arr * f_encode_s30(S_media_HapticsEffect * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408290);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517154);
 v1 = t_1;
 f_be_s30(v0, v1);
 return v1;
@@ -113764,7 +113764,7 @@ f_be_As_n_8(t_3, v1);
 }
 static tn_arr * f_encode_s_n_2(S_input_file_Asset * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408383);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517247);
 v1 = t_1;
 f_be_s_n_11(v0, v1);
 return v1;
@@ -113819,9 +113819,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11039408401);
+tn_arr * t_1 = tn_arr_new(0, 8, 11106517265);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11039408401);
+tn_arr * t_1 = tn_arr_new(0, 4, 11106517265);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113872,9 +113872,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11039408416);
+tn_arr * t_1 = tn_arr_new(0, 8, 11106517280);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11039408416);
+tn_arr * t_1 = tn_arr_new(0, 4, 11106517280);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113934,9 +113934,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11039408432);
+tn_arr * t_1 = tn_arr_new(0, 8, 11106517296);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11039408432);
+tn_arr * t_1 = tn_arr_new(0, 4, 11106517296);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114018,9 +114018,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11039408457);
+tn_arr * t_1 = tn_arr_new(0, 8, 11106517321);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11039408457);
+tn_arr * t_1 = tn_arr_new(0, 4, 11106517321);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114072,9 +114072,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11039408473);
+tn_arr * t_1 = tn_arr_new(0, 8, 11106517337);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11039408473);
+tn_arr * t_1 = tn_arr_new(0, 4, 11106517337);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114212,7 +114212,7 @@ f_put_bool(v1, t_7);
 }
 static tn_arr * f_encode_s_n_3(S_input_file_Profile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408521);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517385);
 v1 = t_1;
 f_be_s_n_13(v0, v1);
 return v1;
@@ -114242,9 +114242,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11039408534);
+tn_arr * t_1 = tn_arr_new(0, 8, 11106517398);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11039408534);
+tn_arr * t_1 = tn_arr_new(0, 4, 11106517398);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114389,7 +114389,7 @@ f_be_Astr(t_4, v1);
 }
 static tn_arr * f_encode_s_n_4(S_voice_command_VoiceFound * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408577);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517441);
 v1 = t_1;
 f_be_s_n_14(v0, v1);
 return v1;
@@ -114741,7 +114741,7 @@ f_put_bool(v1, t_11);
 }
 static tn_arr * f_encode_s_n_5(S_sound_bank_Bank * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408720);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517584);
 v1 = t_1;
 f_be_s_n_21(v0, v1);
 return v1;
@@ -114757,7 +114757,7 @@ f_be_s_n_20(t_2, v1);
 }
 static tn_arr * f_encode_s_n_6(S_sound_bank_MusicEntry * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408731);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517595);
 v1 = t_1;
 f_be_s_n_22(v0, v1);
 return v1;
@@ -114865,7 +114865,7 @@ f_be_As_n_14(t_5, v1);
 }
 static tn_arr * f_encode_s_n_7(S_speech_line_SpokenBank * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408778);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517642);
 v1 = t_1;
 f_be_s_n_25(v0, v1);
 return v1;
@@ -115009,7 +115009,7 @@ f_be_As_n_15(t_11, v1);
 }
 static tn_arr * f_encode_s_n_8(S_contact_file_ContactFile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408841);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517705);
 v1 = t_1;
 f_be_s_n_30(v0, v1);
 return v1;
@@ -115075,7 +115075,7 @@ f_be_Along(t_13, v1);
 }
 static tn_arr * f_encode_s_n_9(S_neural_lines_VoiceFile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11039408870);
+tn_arr * t_1 = tn_arr_new(0, 1, 11106517734);
 v1 = t_1;
 f_be_s_n_31(v0, v1);
 return v1;
