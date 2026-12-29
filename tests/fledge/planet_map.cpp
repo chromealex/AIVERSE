@@ -34,7 +34,7 @@ void globes() {
     NEMI_TEST_CHECK(cells[0] == -1 && cells[size_t(96 * kSide + 96)] == 2 && shades[size_t(96 * kSide + 96)] == 1);
     const auto shown = cells.size() - size_t(std::count(cells.begin(), cells.end(), -1));
     NEMI_TEST_CHECK(shown > 26000 && shown < 27000);   // the area of the globe
-    std::fill(cells.begin(), cells.end(), 0);
+    for (int32_t& c : cells) c = std::min(c, 0);
 
     const std::vector<float> height(24, 1.f);   // the corners of six cells
     const std::vector<uint8_t> flags(6, 1), unseen(6, 0);
