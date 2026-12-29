@@ -175,6 +175,14 @@ int main() {
           "! MARKUP settings changed or a build is running. Reload the Build window.");
     check(step("build_window", "request", R"({"method":"studio.buildStart","params":{"target":"android","config":"Debug","markup":true,"install":true}})", "{}"),
           R"({"flags":" --markup --install","config":"Debug","estimate":false})");
+    // Replays of effects (replay_presets.fdg): a file that moved gets its new name in the graph; one that is gone stops the plan.
+    check(step("replay_presets", "plan", R"({"preset":{"graphSignature":"[\"content/a\"]","dependencies":[{"path":"content/a","content":"1"}]},)"
+                                         R"("targets":[{"to":"content/b","state":"missing","detail":"x"}]})", "{}"),
+          R"({"changes":[{"from":"content/a","to":"content/b","state":"missing","detail":"x"}],"state":"conflict"})");
+    check(step("replay_presets", "targets", R"({"preset":{"dependencies":[{"path":"content/a","guid":"q"}]},"found":{"q":["content/b"]}})", "{}"),
+          R"([{"to":"content/b","state":"unchanged","detail":""}])");
+    check(step("replay_presets", "check", R"({"project":"/p","preset":{"format":"aiverse.spectrafx.replay","version":1,"projectPath":"/q"}})", "{}"),
+          "! Invalid replay preset format or project identity");
     // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
     check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
                                          R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");
