@@ -25,3 +25,7 @@ AArch32, a match against the bot for 3:50, no crash in logcat, 141 MB PSS withou
 NOT RUN: a phone whose Android is 32-bit only, an install from the AAB, frame rate in 32-bit mode, native Studio.
 
 5.2.1 also takes from main the iOS 27 launch fix (df5fb5d815) and the sea's question budget (44a109f84d); the owner agreed on 2026-12-28.
+
+Release checks on 0332c2fa52: package dry run 52378636482 passed on every platform. CI 52378641413 passed except Plugins (Android SDKs),
+FAILED twice: RuStore's Maven host does not serve the files of its SDK (red on main and every other branch since 2026-12-28 19:55 UTC).
+So the APK with all Android plugins and the plugin isolation check were NOT confirmed on 5.2.1; repeat them when the host answers.
