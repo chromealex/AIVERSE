@@ -2,7 +2,7 @@
 #include "engine/render/Animation.h"
 #include "Face.h"
 #include "HumanAppearance.h"
-#include "engine/fledge/Call.h"
+#include "engine/render/PoseCalls.h"
 #include <algorithm>
 #include <set>
 #include <map>
@@ -10,7 +10,7 @@
 #include <cmath>
 #include <cstdint>
 
-// What names and pictures tell and what is done to meshes: engine/fledge/metahuman.fdg, dressed_body.fdg, skin_repair.fdg, card_ways.fdg.
+// What names and pictures tell and what is done to meshes: engine/fledge/metahuman.fdg, dressed_body.fdg, skin_repair.fdg, card_ways.fdg, follow_rig.fdg.
 namespace nemi::vivid {
 using namespace fledge::detail;
 namespace {
@@ -233,14 +233,9 @@ int bindMetaHumanGrooms(render::Model& m) {
         const bool card=cardName(n.name)||(std::size_t(n.mesh)<m.meshes.size()&&cardName(m.meshes[std::size_t(n.mesh)].name));
         if(!card)continue;
         const render::mat4 local=inverseHead*m.bindWorld[i];
-        render::float3 sc{render::length(render::float3{local.at(0,0),local.at(1,0),local.at(2,0)}),
-                          render::length(render::float3{local.at(0,1),local.at(1,1),local.at(2,1)}),
-                          render::length(render::float3{local.at(0,2),local.at(1,2),local.at(2,2)})};
-        if(!(sc.x>1e-6f&&sc.y>1e-6f&&sc.z>1e-6f))continue;
-        render::mat4 rot=local;
-        for(int r=0;r<3;++r){rot.at(r,0)/=sc.x;rot.at(r,1)/=sc.y;rot.at(r,2)/=sc.z;}
-        rot.at(0,3)=rot.at(1,3)=rot.at(2,3)=0;
-        n.parent=head;n.t={local.at(0,3),local.at(1,3),local.at(2,3)};n.r=render::rotationOf(rot);n.s=sc;
+        float part[10];
+        if(!nemi_fdg_follow_apart(render::given(local),items(std::span(part))))continue;
+        n.parent=head;n.t={part[0],part[1],part[2]};n.r={part[3],part[4],part[5],part[6]};n.s={part[7],part[8],part[9]};
         ++attached;
     }
     if(attached)m.finalize();
@@ -367,12 +362,16 @@ int orientMetaHumanCardTangents(render::Model& m) {
     int cards=0;
     render::float3 headCentre{};
     {   // Head centre: the bound centre of the face meshes (bind pose), else the model's top.
-        render::float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f};bool any=false;
-        for(std::size_t i=0;i<m.nodes.size();++i){const auto& n=m.nodes[i];if(n.mesh<0||std::size_t(n.mesh)>=m.meshes.size())continue;
-            const auto& mesh=m.meshes[std::size_t(n.mesh)];if(faceMesh(mesh.name)!=2)continue;
-            for(const auto& p:mesh.primitives)for(std::uint32_t v=p.firstVertex;v<p.firstVertex+p.vertexCount&&v<m.vertices.size();++v){
-                const auto q=m.vertices[v].pos;lo={std::min(lo.x,q.x),std::min(lo.y,q.y),std::min(lo.z,q.z)};hi={std::max(hi.x,q.x),std::max(hi.y,q.y),std::max(hi.z,q.z)};any=true;}}
-        if(any)headCentre=(lo+hi)*.5f;else headCentre={0,m.boundsMax.y*.93f,0};
+        float box[6]={1e30f,1e30f,1e30f,-1e30f,-1e30f,-1e30f};
+        const SmallMemory memory;
+        for(const auto& n:m.nodes) {
+            if(n.mesh<0||std::size_t(n.mesh)>=m.meshes.size())continue;
+            const auto& mesh=m.meshes[std::size_t(n.mesh)];
+            if(faceMesh(mesh.name)!=2)continue;
+            for(const auto& p:mesh.primitives)
+                nemi_fdg_follow_widen(vertices(m),int(std::min<std::size_t>(p.firstVertex,kMost)),int(std::min<std::size_t>(p.vertexCount,kMost)),items(std::span(box)));
+        }
+        if(box[0]<=box[3])headCentre=render::float3{box[0]+box[3],box[1]+box[4],box[2]+box[5]}*.5f;else headCentre={0,m.boundsMax.y*.93f,0};
     }
     for(std::size_t i=0;i<m.nodes.size();++i) {
         const auto& n=m.nodes[i];
@@ -395,13 +394,6 @@ Json MetaHumanReport::face() const {
     auto j=Json::object();j.set("version",Json::number(int64_t(1)));
     auto meshes=Json::array();for(const auto& s:faceMeshes)meshes.push(Json::string(s));
     j.set("meshes",meshes);j.set("values",Json::object());j.set("landmarks",Json::array());return j;
-}
-
-namespace {
-render::quat conj(render::quat q){return {-q.x,-q.y,-q.z,q.w};}
-// Twist of q about unit axis a (swing-twist decomposition).
-render::quat twistOf(render::quat q,render::float3 a){const float d=q.x*a.x+q.y*a.y+q.z*a.z;return render::qnormalize(render::quat{a.x*d,a.y*d,a.z*d,q.w});}
-render::quat power(render::quat q,float t){return render::slerp(render::quat{},q,t);}
 }
 
 MetaHumanRig buildMetaHumanRig(const render::Model& m) {
@@ -442,7 +434,7 @@ MetaHumanRig buildMetaHumanRig(const render::Model& m) {
             for(const auto& p:mesh.primitives){if(p.material<0||size_t(p.material)>=m.materials.size())continue;
                 if(!named(m.materials[size_t(p.material)].name,materialPart))continue;
                 if(p.morphDeltas.size()<(t+1)*p.vertexCount*6u)return true; // deltas released: assume baked (do not double-drive)
-                for(size_t v=0;v<p.vertexCount;++v){const float* d=&p.morphDeltas[(t*p.vertexCount+v)*6];if(std::fabs(d[0])+std::fabs(d[1])+std::fabs(d[2])>1e-4f)return true;}}}
+                if(nemi_fdg_follow_moves(view(p.morphDeltas),int(t*p.vertexCount),int(p.vertexCount)))return true;}}
         return false;};
     auto slots=[&](const char* morph){std::vector<std::pair<int,int>> out;
         for(size_t i=0;i<m.nodes.size();++i){const auto& n=m.nodes[i];if(n.mesh<0)continue;const auto& names=m.meshes[size_t(n.mesh)].morphTargetNames;
@@ -461,25 +453,22 @@ MetaHumanRig buildMetaHumanRig(const render::Model& m) {
 
 void applyMetaHumanRig(const MetaHumanRig& r,const render::Model& m,render::Pose& pose) {
     if(r.empty()||pose.size()!=m.nodes.size())return;
-    for(const auto& d:r.drivers) {
-        const auto delta=conj(d.bindBase)*pose[size_t(d.base)].r;
-        const auto part=d.twist?power(twistOf(delta,{1,0,0}),d.factor):power(d.factor<0?conj(delta):delta,std::fabs(d.factor));
-        pose[size_t(d.node)].r=render::qnormalize(d.bindNode*part);
-    }
+    const auto four=[](render::quat q){return ::vec4{q.x,q.y,q.z,q.w};};
+    std::vector<Follower> list;
+    list.reserve(r.drivers.size());
+    for(const auto& d:r.drivers)list.push_back({four(d.bindNode),four(d.bindBase),d.node,d.base,d.factor,d.twist});
+    const ThreadMemory memory;
+    nemi_fdg_follow_joints(render::rows(pose),items(std::span(list)));
     if(r.jaw<0&&r.eyeL<0&&r.eyeR<0)return;
-    auto weight=[&](const std::vector<std::pair<int,int>>& s){float w=0;for(const auto& [n,k]:s)w=std::max(w,pose[size_t(n)].w[k]);return w;};
-    std::vector<render::mat4> world;render::worldMatrices(m,pose,world);
-    // Rotate a joint by a WORLD-space rotation around its own pivot.
-    auto turn=[&](int node,render::quat worldTurn){
-        const int parent=m.nodes[size_t(node)].parent;
-        const auto parentRot=parent>=0?render::rotationOf(world[size_t(parent)]):render::quat{};
-        const auto own=render::rotationOf(world[size_t(node)]);
-        pose[size_t(node)].r=render::qnormalize(conj(parentRot)*worldTurn*own);};
-    if(r.jaw>=0)turn(r.jaw,render::quat::axisAngle({1,0,0},.32f*weight(r.jawOpen)));
-    auto eye=[&](int node,float yaw,float pitch){if(node<0)return;
-        turn(node,render::quat::axisAngle({0,1,0},yaw)*render::quat::axisAngle({1,0,0},pitch));};
-    eye(r.eyeL,.4f*(weight(r.lookOutL)-weight(r.lookInL)),-.35f*(weight(r.lookUpL)-weight(r.lookDownL)));
-    eye(r.eyeR,.4f*(weight(r.lookInR)-weight(r.lookOutR)),-.35f*(weight(r.lookUpR)-weight(r.lookDownR)));
+    std::vector<int> slots,parents;
+    int what=0;
+    for(const auto* said:{&r.jawOpen,&r.lookUpL,&r.lookDownL,&r.lookInL,&r.lookOutL,&r.lookUpR,&r.lookDownR,&r.lookInR,&r.lookOutR}) {
+        for(const auto& [node,slot]:*said)slots.insert(slots.end(),{what,node,slot});
+        ++what;
+    }
+    for(const auto& node:m.nodes)parents.push_back(node.parent);
+    std::vector<render::mat4> world(pose.size());
+    nemi_fdg_follow_face(render::rows(pose),render::numbers(pose),items(std::span(parents)),render::whole(m.order),items(std::span(slots)),r.jaw,r.eyeL,r.eyeR,items(std::span(world)));
 }
 
 Json MetaHumanRig::toJson() const {
