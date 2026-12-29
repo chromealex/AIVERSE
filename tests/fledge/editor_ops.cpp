@@ -10,7 +10,7 @@ using namespace nemi;
 namespace {
 std::string step(const char* group, const char* name, const char* params, const char* around = "{\"dir\":\"/game\"}", const char* file = "") {
     try {
-        return fledge::editorOpStep(group, name, params, around, file);
+        return fledge::editorStep(group, name, Json::parse(params), Json::parse(around), file).dump(-1);
     } catch (const std::runtime_error& e) {
         return std::string("! ") + e.what();
     }
@@ -183,6 +183,50 @@ int main() {
           R"([{"to":"content/b","state":"unchanged","detail":""}])");
     check(step("replay_presets", "check", R"({"project":"/p","preset":{"format":"aiverse.spectrafx.replay","version":1,"projectPath":"/q"}})", "{}"),
           "! Invalid replay preset format or project identity");
+    // Edits from the inspector of a project (inspector_edits.fdg): only a control that the script shows, and all edits or none.
+    check(step("inspector_edits", "request", R"({"controls":[{"kind":"group","key":"a","children":[{"kind":"int","key":"n"}]}],"key":"a.n","context":{"value":2}})", "{}"),
+          R"({"ask":"change"})");
+    check(step("inspector_edits", "request", R"({"controls":[{"kind":"int","key":"n","readonly":true}],"key":"n","context":{"value":2}})", "{}"),
+          "! Inspector control unavailable");
+    check(step("inspector_edits", "request", R"({"controls":[{"kind":"number","key":"n"}],"key":"n","context":{"value":1e999}})", "{}"), "! Invalid inspector number");
+    check(step("inspector_edits", "edited", R"({"values":{"a":[1.50]},"edits":[{"path":"b","op":"append","value":7},{"path":"a[1]","op":"remove"}]})", "{}"),
+          R"({"a":[],"b":[7]})");
+    // Zones of a map (zone_edits.fdg): all of a change or nothing; a copy keeps what nobody knows.
+    check(step("zone_edits", "check", R"({"config":{"grid":{},"climate":{}}})", "{}"), "! PHYSIS origin outside supported extent");
+    check(step("zone_edits", "pivot", R"({"config":{"storms":[{"id":"a","center":[1,2,3]},{"id":"b","center":[3,2,0.5]}]},"ids":["a","b"],"mode":"mean"})", "{}"),
+          R"({"point":[2.0,2.0,1.75]})");
+    check(step("zone_edits", "move", R"({"config":{"storms":[{"id":"a","center":[1,2,3]}]},"ids":["a"],"to":[[1,2,3]]})", "{}"), "{}");
+    check(step("zone_edits", "move", R"({"config":{"storms":[{"id":"a","center":[1,2,3]}]},"ids":["b"],"to":[[1,2,3]]})", "{}"),
+          "! PHYSIS group contains an unknown field ID");
+    // Materials (material_rules.fdg): a problem of the engine keeps its place among the others; one that is used stays.
+    check(step("material_rules", "check", R"({"material":{"metallic":2,"neural":3,"alpha":"glass"},"found":{"neural":["n"]}})", "{}"),
+          R"(["metallic must be a number 0..1","n","alpha must be opaque, mask, blend, additive or additive-unweighted"])");
+    check(step("material_rules", "resolved", R"({"library":{"a":{"base":"b","color":[1,1,1]},"b":{"base":"a","color":[0,0,0],"alpha":"mask"}},"name":"a"})", "{}"),
+          R"({"material":{"base":"b","color":[1,1,1]},"resolved":{"color":[1,1,1],"alpha":"mask"},"chain":["a","b","a","b","a","b","a","b"]})");
+    check(step("material_rules", "leaving", R"({"library":{"a":{},"b":{"use":"a"}},"views":{"tank":{"materials":{"*":"a"}}},"name":"a"})", "{}"),
+          "! material 'a' is used by tank and others (force: true deletes it anyway)");
+    // Links of a model whose files moved (asset_repairs.fdg): only the ones that are named change, and only if they say what they said.
+    check(step("asset_repairs", "model", R"({"images":[{"uri":"a.png","n":1.50},{}],"links":[["/images/0/uri","a.png","b/a.png"]]})", "{}"),
+          R"({"images":[{"uri":"b/a.png","n":1.50},{}]})");
+    check(step("asset_repairs", "model", R"({"images":[{"uri":"c.png"}],"links":[["/images/0/uri","a.png","b/a.png"]]})", "{}"),
+          "! glTF URI changed during repair planning");
+    check(step("asset_repairs", "text_files", R"({"path":"content/m/a.mtl","slots":[["2/map_Kd","x/../y.png"],["3/map_Kd","/abs.png"]]})", "{}"),
+          R"({"2/map_Kd":"y.png"})");
+    // Requests for buildings (building_requests.fdg): what the recipe beside a building starts with, and materials that replace a style's.
+    const auto building = [](const char* name, const char* params) {
+        try {
+            return fledge::buildingStep(name, Json::parse(params)).dump(-1);
+        } catch (const std::exception& e) {
+            return std::string("! ") + e.what();
+        }
+    };
+    check(building("is_material", R"({"id":"hazardY"})") + building("is_style", R"({"id":"hazardY"})"), "truefalse");
+    check(building("building", R"({"style":"scifi","function":"depot","seed":1.5})"), "! Building seed must be an integer from 0 to 2147483647");
+    check(building("building", R"({"style":"scifi-space","setting":"scifi","function":"depot","seed":1,"width":9,"height":9,"depth":9})"),
+          "! Style does not belong to the selected setting");
+    check(building("bridge", R"({"seed":7,"detailMode":"strata"})"), R"({"style":"modern","seed":7,"detailMode":"strata"})");
+    check(building("paint", R"({"slots":["wall","hull"],"bindings":{"hull":"a","x":"a"},"library":{"a":{"metallic":0.25,"texture":"content/a.png"}}})"),
+          R"([{"slot":1,"set":{"metallic":0.25},"maps":[["texture","content/a.png"]],"error":"Material binding references a missing architecture style slot"}])");
     // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
     check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
                                          R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");

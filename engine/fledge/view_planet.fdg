@@ -92,11 +92,17 @@ fn cell_at(cells: int, d: vec3) -> int {
 fn height(g: Orb, d: vec3) -> f32 {
 	if len(g.heights)==0 { return 0.0 }
 	let s = spot(g.cells, d)
-	let a = s.a*f32(g.k)
-	let b = s.b*f32(g.k)
+	return height_on(g, s.face, s.a, s.b)
+}
+
+// At a place of a face, in cells.
+fn height_on(g: Orb, face: int, px, py: f32) -> f32 {
+	if len(g.heights)==0 { return 0.0 }
+	let a = px*f32(g.k)
+	let b = py*f32(g.k)
 	let x = min(int(a), side(g)-1)
 	let y = min(int(b), side(g)-1)
-	let n = at(g, s.face, x, y)
+	let n = at(g, face, x, y)
 	let m = n+side(g)+1
 	return grounds.between(g.heights[n], g.heights[n+1], g.heights[m], g.heights[m+1], a-f32(x), b-f32(y))
 }

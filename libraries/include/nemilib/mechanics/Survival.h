@@ -4,6 +4,10 @@
 // wetness; hunger/thirst/stamina interplay; condition) and weather modifiers. Integer math only: temperatures
 // in milli-degrees C (core in micro-degrees), meters 0..100000, rates per tick. The owner supplies environment,
 // clothing, exertion and food actually eaten (inventory stays with its owner); outputs are statuses and events.
+#include "engine/mechanics/fledge/Life.h"
+#include <array>
+#include <cstddef>
+#include <span>
 #include <algorithm>
 #include <cstdint>
 #include <map>
@@ -37,19 +41,13 @@ struct SurvivalWeatherEffects {
     int64_t activityMilli=1000;            // animal activity factor (0..1000)
 };
 inline bool valid(const SurvivalWeather& w){return w.temperatureMilli>= -kSurvivalTempLimit&&w.temperatureMilli<=kSurvivalTempLimit&&w.windMilli>=0&&w.windMilli<=200000&&w.precipitationMilli>=0&&w.precipitationMilli<=1000&&w.sunMilli>=0&&w.sunMilli<=1000;}
-inline bool valid(const SurvivalWeatherConfig& c){
-    return c.windChillMilli>=0&&c.windChillMilli<=10000&&c.wetPerTick>=0&&c.wetPerTick<=kSurvivalMeterMax&&c.ratedWindMilli>=1&&c.ratedWindMilli<=200000
-        &&c.growMinMilli<c.growBestMilli&&c.growBestMilli<c.growMaxMilli&&c.growMinMilli>= -kSurvivalTempLimit&&c.growMaxMilli<=kSurvivalTempLimit&&c.rainGrowthMilli>=0&&c.rainGrowthMilli<=1000&&c.stormWindMilli>=1;
-}
+// Fledge reads the configurations in place.
+static_assert(sizeof(SurvivalWeatherConfig)==8*sizeof(int64_t)&&offsetof(SurvivalWeatherConfig,stormWindMilli)==7*sizeof(int64_t));
+inline std::span<const int64_t> survivalWords(const SurvivalWeatherConfig& c){return {&c.windChillMilli,8};}
+inline bool valid(const SurvivalWeatherConfig& c){return fledge::soundLifeWeather(survivalWords(c));}
 inline SurvivalWeatherEffects survivalWeatherEffects(const SurvivalWeatherConfig& c,const SurvivalWeather& w){
-    SurvivalWeatherEffects e;e.ambientMilli=w.temperatureMilli;e.windChillMilli=w.windMilli*c.windChillMilli/1000;e.wetPerTick=w.precipitationMilli*c.wetPerTick/1000;
-    e.solarMilli=w.sunMilli*(1000-w.precipitationMilli/2)/1000;
-    e.windPowerMilli=std::min<int64_t>(1000,w.windMilli*1000/c.ratedWindMilli);
-    const auto t=w.temperatureMilli;int64_t g=0;
-    if(t>c.growMinMilli&&t<c.growMaxMilli)g=t<=c.growBestMilli?(t-c.growMinMilli)*1000/(c.growBestMilli-c.growMinMilli):(c.growMaxMilli-t)*1000/(c.growMaxMilli-c.growBestMilli);
-    e.growthMilli=g*(1000+w.precipitationMilli*c.rainGrowthMilli/1000)/1000;
-    e.activityMilli=w.windMilli>=c.stormWindMilli?300:1000-w.precipitationMilli/2;
-    return e;
+    const auto e=fledge::lifeWeather(survivalWords(c),w.temperatureMilli,w.windMilli,w.precipitationMilli,w.sunMilli);
+    return {e.ambient,e.chill,e.wet,e.sun,e.wind,e.growth,e.activity};
 }
 
 // ---- Body model.
@@ -67,17 +65,9 @@ struct SurvivalConfig {
     int64_t starveDamage=20,thirstDamage=30,coldDamage=30,heatDamage=30,conditionRegen=10;
     SurvivalWeatherConfig weather;
 };
-inline std::string survivalConfigError(const SurvivalConfig& c){
-    auto t=[](int64_t v){return v>= -kSurvivalTempLimit&&v<=kSurvivalTempLimit;};
-    auto m=[](int64_t v){return v>=0&&v<=kSurvivalMeterMax;};
-    if(!t(c.coreNormalMilli)||!t(c.comfortLowMilli)||!t(c.comfortHighMilli)||c.comfortLowMilli>=c.comfortHighMilli)return "survival: comfortLow < comfortHigh";
-    if(!(c.severeColdMilli<c.coldMilli&&c.coldMilli<c.coreNormalMilli&&c.coreNormalMilli<c.hotMilli&&c.hotMilli<c.severeHotMilli)||!t(c.severeColdMilli)||!t(c.severeHotMilli))return "survival: severeCold < cold < coreNormal < hot < severeHot";
-    for(auto v:{c.coolingMicro,c.heatingMicro,c.recoveryMicro,c.exertionHeatMicro,c.dryPerDegreeMicro})if(v<0||v>1000000)return "survival: micro rates 0..1000000";
-    for(auto v:{c.hungerPerTick,c.thirstPerTick,c.staminaDrain,c.staminaRegen,c.lowAt,c.dryPerTick,c.starveDamage,c.thirstDamage,c.coldDamage,c.heatDamage,c.conditionRegen})if(!m(v))return "survival: meter rates 0..100000";
-    for(auto v:{c.exertionHungerMilli,c.shiverHungerMilli,c.sweatThirstMilli,c.wetChillMilli})if(v<0||v>100000)return "survival: milli factors 0..100000";
-    if(!valid(c.weather))return "survival.weather: invalid";
-    return {};
-}
+static_assert(sizeof(SurvivalConfig)==35*sizeof(int64_t)&&offsetof(SurvivalConfig,weather)==27*sizeof(int64_t)&&offsetof(SurvivalConfig,lowAt)==18*sizeof(int64_t));
+inline std::span<const int64_t> survivalWords(const SurvivalConfig& c){return {&c.coreNormalMilli,35};}
+inline std::string survivalConfigError(const SurvivalConfig& c){return fledge::lifeFault(survivalWords(c));}
 inline bool valid(const SurvivalConfig& c){return survivalConfigError(c).empty();}
 enum SurvivalStatus:uint32_t {
     kSurvivalCold=1,kSurvivalFreezing=2,kSurvivalHot=4,kSurvivalOverheating=8,kSurvivalHungry=16,kSurvivalStarving=32,
@@ -103,105 +93,58 @@ enum class SurvivalEventKind:uint8_t {StatusOn,StatusOff,Died};   // value = sta
 struct SurvivalEvent {SurvivalEventKind kind=SurvivalEventKind::StatusOn;int64_t body=0;uint32_t value=0;};
 struct SurvivalReport {std::map<int64_t,int64_t> feltMilli;std::vector<SurvivalEvent> events;SurvivalWeatherEffects weather;};
 
-inline bool valid(const SurvivalBody& b){
-    auto m=[](int64_t v){return v>=0&&v<=kSurvivalMeterMax;};
-    return b.id>0&&b.coreMicro>=0&&b.coreMicro<=60000000&&m(b.wetness)&&m(b.hunger)&&m(b.thirst)&&m(b.stamina)&&m(b.condition)&&(b.status&~kSurvivalStatusMask)==0;
+namespace detail_survival {
+inline void put(fledge::LifeRow& to,const SurvivalBody& b){to.insert(to.end(),{b.id,b.coreMicro,b.wetness,b.hunger,b.thirst,b.stamina,b.condition,int64_t(b.status),int64_t(b.dead)});}
+inline void put(fledge::LifeRow& to,const SurvivalBodyInput& in){
+    to.insert(to.end(),{int64_t(in.sheltered),in.shelterMilli,in.shelterInsulationMilli,in.heatMilli,int64_t(in.submerged),in.clothing.insulationMilli,in.clothing.windproofMilli,in.clothing.waterproofMilli,
+        in.exertionMilli,int64_t(in.resting),in.eatHunger,in.eatThirst});
 }
-inline bool valid(const SurvivalState& s){
+inline bool rows(fledge::LifeRow& to,const SurvivalState& s){
     if(s.bodies.size()>kSurvivalMaxBodies||s.lastTick<0)return false;
-    for(const auto& [id,b]:s.bodies)if(id!=b.id||!valid(b))return false;
+    to.reserve(9*s.bodies.size());
+    for(const auto& [id,b]:s.bodies){if(id!=b.id)return false;put(to,b);}
     return true;
 }
-inline bool valid(const SurvivalBodyInput& in){
-    auto k=[](int64_t v){return v>=0&&v<=1000;};
-    return in.shelterMilli>= -kSurvivalTempLimit&&in.shelterMilli<=kSurvivalTempLimit&&k(in.shelterInsulationMilli)&&in.heatMilli>=0&&in.heatMilli<=kSurvivalTempLimit
-        &&k(in.clothing.insulationMilli)&&k(in.clothing.windproofMilli)&&k(in.clothing.waterproofMilli)&&k(in.exertionMilli)
-        &&in.eatHunger>=0&&in.eatHunger<=kSurvivalMeterMax&&in.eatThirst>=0&&in.eatThirst<=kSurvivalMeterMax;
 }
+inline bool valid(const SurvivalState& s){fledge::LifeRoom room;auto& rows=room.row();return detail_survival::rows(rows,s)&&fledge::soundLife(rows);}
 inline bool survivalAddBody(const SurvivalConfig& c,SurvivalState& s,int64_t id){
     if(id<=0||s.bodies.contains(id)||s.bodies.size()>=kSurvivalMaxBodies)return false;
     SurvivalBody b;b.id=id;b.coreMicro=c.coreNormalMilli*1000;s.bodies.emplace(id,b);return true;
 }
 // Felt temperature for one body: weather, wind and wetness on exposed skin, shelter, heat sources.
 inline int64_t survivalFelt(const SurvivalConfig& c,const SurvivalWeatherEffects& w,const SurvivalBody& b,const SurvivalBodyInput& in){
-    int64_t felt=w.ambientMilli;
-    if(in.sheltered)felt+=(in.shelterMilli-felt)*in.shelterInsulationMilli/1000;
-    else felt-=w.windChillMilli*(1000-in.clothing.windproofMilli)/1000;
-    felt-=b.wetness*c.wetChillMilli/kSurvivalMeterMax;
-    return std::clamp(felt+in.heatMilli,-kSurvivalTempLimit,kSurvivalTempLimit);
+    const std::array<int64_t,12> care{in.sheltered,in.shelterMilli,in.shelterInsulationMilli,in.heatMilli,in.submerged,in.clothing.insulationMilli,in.clothing.windproofMilli};
+    return fledge::lifeFelt(c.wetChillMilli,w.ambientMilli,w.windChillMilli,b.wetness,care);
 }
 // Colony/mood bridge: discomfort as a negative mood value (cold/hot/wet/hungry/thirsty/exhausted), 0 when fine.
-inline int64_t survivalMood(const SurvivalBody& b){
-    int64_t m=0;
-    if(b.status&kSurvivalFreezing)m-=25000;else if(b.status&kSurvivalCold)m-=10000;
-    if(b.status&kSurvivalOverheating)m-=25000;else if(b.status&kSurvivalHot)m-=10000;
-    if(b.status&kSurvivalSoaked)m-=6000;else if(b.status&kSurvivalWet)m-=2000;
-    if(b.status&kSurvivalExhausted)m-=5000;
-    return m;
-}
+inline int64_t survivalMood(const SurvivalBody& b){return fledge::lifeMood(b.status);}
+// The rules are in engine/fledge/life_body.fdg.
 inline std::optional<SurvivalReport> stepSurvival(const SurvivalConfig& c,SurvivalState& state,int64_t tick,const SurvivalInput& in){
-    if(tick<0||(state.initialized&&tick<=state.lastTick)||!valid(c)||!valid(state)||!valid(in.weather))return std::nullopt;
-    for(const auto& [id,b]:in.bodies)if(!state.bodies.contains(id)||!valid(b))return std::nullopt;
-    auto s=state;SurvivalReport r;r.weather=survivalWeatherEffects(c.weather,in.weather);const auto& w=r.weather;
-    const SurvivalBodyInput outdoors{};const auto normal=c.coreNormalMilli*1000;
-    for(auto& [id,b]:s.bodies){
-        if(b.dead)continue;
-        auto it=in.bodies.find(id);const auto& e=it==in.bodies.end()?outdoors:it->second;
-        // Wetness: water sets it, precipitation on exposed bodies adds, warmth dries.
-        const auto felt0=survivalFelt(c,w,b,e);
-        if(e.submerged)b.wetness=kSurvivalMeterMax;
-        else{
-            if(!e.sheltered)b.wetness+=w.wetPerTick*(1000-e.clothing.waterproofMilli)/1000;
-            b.wetness-=c.dryPerTick+std::max<int64_t>(0,felt0-c.comfortLowMilli)*c.dryPerDegreeMicro/1000000;
-            b.wetness=std::clamp<int64_t>(b.wetness,0,kSurvivalMeterMax);
-        }
-        const auto felt=survivalFelt(c,w,b,e);r.feltMilli[id]=felt;
-        // Core temperature: exposure outside the comfort band, insulation against cold (and a heat penalty).
-        const bool fed=b.hunger>0&&b.thirst>0;
-        if(felt<c.comfortLowMilli)b.coreMicro-=(c.comfortLowMilli-felt)*c.coolingMicro/1000*(1000-e.clothing.insulationMilli)/1000;
-        else if(felt>c.comfortHighMilli)b.coreMicro+=(felt-c.comfortHighMilli)*c.heatingMicro/1000*(1000+e.clothing.insulationMilli)/1000;
-        else{auto step=fed?c.recoveryMicro:c.recoveryMicro/2;b.coreMicro=b.coreMicro<normal?std::min(normal,b.coreMicro+step):std::max(normal,b.coreMicro-step);}
-        b.coreMicro+=e.exertionMilli*c.exertionHeatMicro/1000;
-        b.coreMicro=std::clamp<int64_t>(b.coreMicro,0,60000000);
-        // Meters: exertion and shivering burn food, heat makes thirsty; eating/drinking from the owner.
-        const bool shivering=b.coreMicro<normal-500000;
-        const auto hungerRate=c.hungerPerTick*(1000+e.exertionMilli*c.exertionHungerMilli/1000+(shivering?c.shiverHungerMilli:0))/1000;
-        const auto thirstRate=c.thirstPerTick*(1000+std::max<int64_t>(0,felt-c.comfortHighMilli)*c.sweatThirstMilli/1000)/1000;
-        b.hunger=std::clamp<int64_t>(b.hunger-hungerRate+e.eatHunger,0,kSurvivalMeterMax);
-        b.thirst=std::clamp<int64_t>(b.thirst-thirstRate+e.eatThirst,0,kSurvivalMeterMax);
-        int64_t regen=e.exertionMilli>0?0:(e.resting?2*c.staminaRegen:c.staminaRegen);
-        if(b.hunger<c.lowAt)regen/=2;
-        if(b.thirst<c.lowAt)regen/=2;
-        if(!fed)regen=0;
-        const auto cap=kSurvivalMeterMax*(500+b.hunger*500/kSurvivalMeterMax)/1000;
-        b.stamina=std::clamp<int64_t>(b.stamina-e.exertionMilli*c.staminaDrain/1000+regen,0,std::max<int64_t>(cap,0));
-        // Condition: damage from deprivation and severe exposure, slow regeneration otherwise.
-        int64_t damage=0;const auto core=b.coreMicro/1000;
-        if(b.hunger==0)damage+=c.starveDamage;
-        if(b.thirst==0)damage+=c.thirstDamage;
-        if(core<c.severeColdMilli)damage+=c.coldDamage;
-        if(core>c.severeHotMilli)damage+=c.heatDamage;
-        if(damage)b.condition=std::max<int64_t>(0,b.condition-damage);
-        else if(b.hunger>=c.lowAt&&b.thirst>=c.lowAt&&core>=c.coldMilli&&core<=c.hotMilli)b.condition=std::min(kSurvivalMeterMax,b.condition+c.conditionRegen);
-        uint32_t st=0;
-        if(core<c.coldMilli)st|=kSurvivalCold;
-        if(core<c.severeColdMilli)st|=kSurvivalFreezing;
-        if(core>c.hotMilli)st|=kSurvivalHot;
-        if(core>c.severeHotMilli)st|=kSurvivalOverheating;
-        if(b.hunger<c.lowAt)st|=kSurvivalHungry;
-        if(b.hunger==0)st|=kSurvivalStarving;
-        if(b.thirst<c.lowAt)st|=kSurvivalThirsty;
-        if(b.thirst==0)st|=kSurvivalDehydrated;
-        if(b.stamina<c.lowAt)st|=kSurvivalExhausted;
-        if(b.wetness>=kSurvivalMeterMax/4)st|=kSurvivalWet;
-        if(b.wetness>=kSurvivalMeterMax*3/4)st|=kSurvivalSoaked;
-        for(uint32_t bit=1;bit<=kSurvivalSoaked;bit<<=1){
-            if((st&bit)&&!(b.status&bit))r.events.push_back({SurvivalEventKind::StatusOn,id,bit});
-            if(!(st&bit)&&(b.status&bit))r.events.push_back({SurvivalEventKind::StatusOff,id,bit});
-        }
-        b.status=st;
-        if(b.condition==0){b.dead=true;r.events.push_back({SurvivalEventKind::Died,id,st});}
+    std::optional<SurvivalReport> out;
+    if(tick<0||(state.initialized&&tick<=state.lastTick))return out;
+    fledge::LifeRoom room;auto &bodies=room.row(),&cares=room.row(),&felts=room.row(),&events=room.row();
+    if(!detail_survival::rows(bodies,state))return out;
+    static constexpr std::array<int64_t,12> kOutdoors{0,15000,800};
+    cares.reserve(12*state.bodies.size());felts.resize(state.bodies.size()+7);
+    auto next=in.bodies.begin();
+    for(const auto& [id,b]:state.bodies){(void)b;
+        if(next!=in.bodies.end()&&next->first==id){detail_survival::put(cares,next->second);++next;}
+        else cares.insert(cares.end(),kOutdoors.begin(),kOutdoors.end());
     }
-    s.lastTick=tick;s.initialized=true;state=std::move(s);return r;
+    if(next!=in.bodies.end())return out; // care for a body that is not there
+    const std::array<int64_t,4> weather{in.weather.temperatureMilli,in.weather.windMilli,in.weather.precipitationMilli,in.weather.sunMilli};
+    if(!fledge::stepLife(survivalWords(c),bodies,cares,weather,felts,events))return out;
+    auto& r=out.emplace();const int64_t* w=felts.data()+state.bodies.size();r.weather={w[0],w[1],w[2],w[3],w[4],w[5],w[6]};
+    const int64_t* at=bodies.data();const int64_t* felt=felts.data();
+    for(auto& [id,b]:state.bodies){
+        if(!b.dead){
+            r.feltMilli.emplace_hint(r.feltMilli.end(),id,*felt);
+            b.coreMicro=at[1];b.wetness=at[2];b.hunger=at[3];b.thirst=at[4];b.stamina=at[5];b.condition=at[6];b.status=uint32_t(at[7]);b.dead=at[8]!=0;
+        }
+        at+=9;++felt;
+    }
+    r.events.reserve(events.size()/3);
+    for(std::size_t i=0;i<events.size();i+=3)r.events.push_back({SurvivalEventKind(events[i]),events[i+1],uint32_t(events[i+2])});
+    state.lastTick=tick;state.initialized=true;return out;
 }
 }

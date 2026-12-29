@@ -159,6 +159,8 @@ public:
     float coarseHeightAt(render::float3 dir) const;   // as the corners of the cells alone have it
     render::float3 surfacePoint(render::float3 dir) const;
     render::float3 normalAt(render::float3 dir) const;
+    // Its heights as drawn, for the marks on the ground.
+    fledge::OrbGround drawnGround() const;
     // Body-local ray (dir normalized) -> first hit with the terrain (or the ocean when `ocean`).
     bool raycast(render::float3 origin, render::float3 dir, render::float3& hit, float seaLevel = -1e9f) const;
 

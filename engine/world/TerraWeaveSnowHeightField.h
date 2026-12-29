@@ -9,6 +9,9 @@
 #include "TerraWeaveSnowTrackLattice.h"
 #include "../physis/PhysisPlanarSnowContacts.h"
 #include <algorithm>
+#include <map>
+#include <limits>
+#include <utility>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -23,9 +26,7 @@ struct SnowHeightField : SnowHeightLattice {
     bool sameGeometry(const SnowHeightField& b)const noexcept{
         return SnowHeightLattice::sameGeometry(b)&&tracks==b.tracks;
     }
-    int32_t offsetCm(int64_t xCm,int64_t zCm)const noexcept{
-        return tracks.offsetCm(SnowHeightLattice::offsetCm(xCm,zCm),xCm,zCm,cellMetres);
-    }
+    int32_t offsetCm(int64_t xCm,int64_t zCm)const noexcept;
 };
 // Capture at the completed PHYSIS barrier. Missing/dead cells have zero
 // snow; malformed live cells reject the ENTIRE capture. Dormant cells
@@ -67,7 +68,7 @@ inline std::shared_ptr<const SnowHeightField> freezeSnowHeightField(const World&
         const auto area=physis::planarSnowContactArea(*climate);
         if(!area)return {};
         out->tracks.subdivisions=n;
-        std::map<SnowTrackLattice::Key,uint64_t> means;
+        std::map<std::pair<int64_t,int64_t>,uint64_t> means;
         for(const auto& track:contact->tracks){
             const auto* c=world.tryGetConst<physis::Cell>(track.site.column);
             physis::SnowContactColumnInput input;
@@ -76,14 +77,14 @@ inline std::shared_ptr<const SnowHeightField> freezeSnowHeightField(const World&
             if(!bin)return {};
             const auto cm=uint16_t((uint64_t(track.indent.depthRaw)*100+kQ16One/2)/kQ16One);
             if(!cm)continue;
-            const SnowTrackLattice::Key fine{int64_t(c->x)*n+track.site.u,int64_t(c->z)*n+track.site.v};
-            if(!out->tracks.depressions.emplace(fine,cm).second)return {};
+            out->tracks.depressions.push_back({int64_t(c->x)*n+track.site.u,int64_t(c->z)*n+track.site.v,cm});
             means[{c->x,c->z}]+=uint64_t(cm)*bin;
         }
         for(const auto& [key,weighted]:means){
             const auto mean=uint16_t((weighted+area/2)/area);
-            if(mean)out->tracks.meanCorrections.emplace(key,mean);
+            if(mean)out->tracks.meanCorrections.push_back({key.first,key.second,mean});
         }
+        if(!orderSnowTracks(out->tracks.depressions))return {};
     }
     return out;
 }
@@ -94,7 +95,7 @@ inline std::shared_ptr<const SnowHeightField> freezeSnowHeightField(const World&
 // invalidation, represented by nullopt, NOT an empty dirty list.
 inline std::optional<std::vector<RectCm>> snowHeightDirty(const SnowHeightField& old,
                                                          const SnowHeightField& next){
-    auto dirty=snowLatticeDirty<RectCm>(old,next);
+    auto dirty=snowLatticeDirty(old,next);
     if(!dirty||!appendSnowTrackDirty(old.tracks,next.tracks,next.cellMetres,*dirty))return {};
     return dirty;
 }

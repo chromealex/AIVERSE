@@ -43,7 +43,7 @@ target_compile_features(nemi_vivid_asset PUBLIC cxx_std_20)
 # human_* operations use it; game runtime does not need it.
 add_library(nemi_vivid_human STATIC
     HumanPreview.cpp HumanCreatorSession.cpp HumanImport.cpp HumanWardrobe.cpp HumanLod.cpp MetaHumanAdapter.cpp MorphLod.cpp
-    SculptPick.cpp SkinWeights.cpp ScalpSkinning.cpp ActorMouth.cpp)
+    SculptPick.cpp SkinWeights.cpp RigEdits.cpp LodMapping.cpp ScalpSkinning.cpp ActorMouth.cpp)
 add_library(NEMI::vivid_human ALIAS nemi_vivid_human)
 add_library(NEMI::vivid_authoring ALIAS nemi_vivid_human)
 target_include_directories(nemi_vivid_human PUBLIC ${PROJECT_SOURCE_DIR})

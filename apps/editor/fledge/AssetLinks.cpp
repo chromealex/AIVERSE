@@ -1,5 +1,6 @@
 #include "AssetLinks.h"
 #include "Call.h"
+#include "engine/data/Json.h"
 
 namespace nemi::fledge {
 using namespace detail;
@@ -72,6 +73,28 @@ std::vector<BrokenLink> brokenLinks(std::span<const AssetLink> links, std::span<
     return out;
 }
 
+std::vector<LinkRepair> linkRepairs(std::span<const AssetLink> links, std::span<const LinkPlace> places, std::span<const FileMove> moves,
+                                    std::span<const std::string> retained) {
+    Links l(links);
+    Moves m(moves);
+    std::vector<fl_str> file, slot, kept;
+    for (const auto& place : places) {
+        file.push_back(given(place.file));
+        slot.push_back(given(place.slot));
+    }
+    for (const auto& path : retained) kept.push_back(given(path));
+    const EditorMemory memory;
+    fl_arr_str made{};
+    need(nemi_editor_fdg_links_repairs(items(std::span(l.kind)), items(std::span(l.document)), items(std::span(l.path)), items(std::span(l.name)),
+                                       items(std::span(file)), items(std::span(slot)), items(std::span(m.from)), items(std::span(m.to)),
+                                       items(std::span(m.folder)), items(std::span(kept)), &made));
+    const int64_t models = std::stoll(text(made.ptr[0]));
+    std::vector<LinkRepair> out;
+    for (int64_t i = 1; i + 3 < made.len; i += 4)
+        out.push_back({text(made.ptr[i]), text(made.ptr[i + 1]), text(made.ptr[i + 2]), text(made.ptr[i + 3]), i / 4 < models});
+    return out;
+}
+
 ModelLinks gltfLinks(std::string_view source, std::string_view json, std::string_view label) {
     const EditorMemory memory;
     fl_arr_str made{};
@@ -134,6 +157,71 @@ std::vector<ReachedLink> reachedLinks(std::span<const AssetLink> links, std::str
     std::vector<ReachedLink> out;
     for (int64_t i = 0; i + 2 < made.len; i += 3) out.push_back({made.ptr[i], made.ptr[i + 1], made.ptr[i + 2]});
     return out;
+}
+
+namespace {
+// A library and types as asset_repairs.fdg reads them.
+struct NamedIn {
+    JsonRows all;
+    NamedIn(const Json& materials, const Json& types) {
+        all.list(2);
+        all.add(materials);
+        const auto models = all.object();
+        for (const auto& [name, type] : types.members()) {
+            const Json& model = type["view"]["model"];
+            if (model.isNull()) continue;
+            all.member(models, name);
+            all.add(model);
+        }
+    }
+    fl_arr_u8 texts() { return bytes(all.texts); }
+    fl_arr_int spots() { return items(std::span(&all.rows.data()->kind, all.rows.size() * 4)); }
+};
+} // namespace
+
+std::vector<NamedFile> namedFiles(const Json& materials, const Json& types) {
+    NamedIn all(materials, types);
+    const EditorMemory memory;
+    const auto made = nemi_editor_fdg_links_materials(all.texts(), all.spots());
+    std::vector<NamedFile> out;
+    out.reserve(size_t(made.len / 4));
+    for (int64_t i = 0; i + 3 < made.len; i += 4)
+        out.push_back({text(made.ptr[i]), text(made.ptr[i + 1]), text(made.ptr[i + 2]), made.ptr[i + 3].len != 0});
+    return out;
+}
+
+size_t relinkMaterials(Json& materials, std::span<const FileMove> moves) {
+    NamedIn all(materials, Json::object());
+    Moves m(moves);
+    const EditorMemory memory;
+    const auto made = nemi_editor_fdg_links_relinked(all.texts(), all.spots(), items(std::span(m.from)), items(std::span(m.to)), items(std::span(m.folder)));
+    for (int64_t i = 0; i + 2 < made.len; i += 3) {
+        Json& material = *materials.find(text(made.ptr[i]));
+        const auto field = text(made.ptr[i + 1]);
+        Json path = Json::string(text(made.ptr[i + 2]));
+        if (field.empty()) material = std::move(path);
+        else if (field == "aiverseMacro.heightTexture") material.member("aiverseMacro").set("heightTexture", std::move(path));
+        else material.set(field, std::move(path));
+    }
+    return size_t(made.len / 3);
+}
+
+std::string linkPage(std::span<const AssetLink> links, std::span<const LinkOwner> owners, const LinkPage& page, std::string_view coverage) {
+    Links l(links);
+    std::vector<fl_str> owner, field, guid;
+    std::vector<int32_t> writable;
+    for (const auto& row : owners) {
+        owner.push_back(given(row.owner));
+        field.push_back(given(row.field));
+        guid.push_back(given(row.guid));
+        writable.push_back(row.writable);
+    }
+    const EditorMemory memory;
+    fl_str made{};
+    need(nemi_editor_fdg_links_page(items(std::span(l.document)), items(std::span(l.path)), items(std::span(l.name)), items(std::span(owner)),
+                                    items(std::span(field)), items(std::span(guid)), items(std::span(writable)), given(page.start), page.folder,
+                                    page.depth, given(page.direction), page.from, page.count, given(page.seen), given(coverage), &made));
+    return text(made);
 }
 
 } // namespace nemi::fledge
