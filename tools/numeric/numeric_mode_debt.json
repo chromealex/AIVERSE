@@ -167,7 +167,6 @@
   "engine/world/ChunkScene.cpp": 7,
   "engine/world/EvolvePlanetRootSupport.h": 5,
   "engine/world/NereidCascadeScene.h": 10,
-  "engine/world/NereidConfluenceManifest.h": 2,
   "engine/world/NereidFloodVisualScene.h": 2,
   "engine/world/NereidFlowMap.h": 2,
   "engine/world/NereidManifestHost.h": 2,
