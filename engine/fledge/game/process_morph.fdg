@@ -137,13 +137,10 @@ fn _link(p: Runtime, item: doc.Item, key: str) -> ecs.Entity! {
 }
 
 // process_map.prepare has checked ranges, counts and authored IDs.
-fn bind(r: run.Run, items: [doc.Item]) -> Runtime! {
+fn register(r: run.Run, items: [doc.Item]) -> Runtime! {
 	let ids = registry.component_ids(r.parts)
 	for id in ["morph.node","morph.spring","morph.force","morph.impact"] {
 		if contains(ids,id) { fail("MORPH already installed") }
-	}
-	if any(items,x=>x.kind=="MorphNode"&&data.has_name(x.config,"gravityImpulseMilli")) {
-		fail("MORPH gravity requires a native frame owner")
 	}
 	let w = r.g.world
 	let p = Runtime { nodes:world.member(w),springs:world.member(w),forces:world.member(w),impacts:world.member(w) }
@@ -180,6 +177,14 @@ fn bind(r: run.Run, items: [doc.Item]) -> Runtime! {
 	parts.save_pool(r.g,r.parts,"morph.spring",p.springs,morph.MorphSpring { a:nobody,b:nobody,dx:0,dy:0,dz:0,stiffness:400,on:true },_spring)
 	parts.save_pool(r.g,r.parts,"morph.force",p.forces,morph.MorphForce { node:nobody,x:0,y:0,z:0,on:true },_force)
 	parts.save_pool(r.g,r.parts,"morph.impact",p.impacts,morph.MorphImpact { x:0,y:0,z:0,tick:4294967295,waits:false },_impact)
+	return p
+}
+
+fn bind(r: run.Run, items: [doc.Item]) -> Runtime! {
+	if any(items,x=>x.kind=="MorphNode"&&data.has_name(x.config,"gravityImpulseMilli")) {
+		fail("MORPH gravity requires a native frame owner")
+	}
+	let p = register(r,items)?
 	run.add(r,"morph.constraints",false,g=>_tick(p,g.tick))
 	return p
 }
