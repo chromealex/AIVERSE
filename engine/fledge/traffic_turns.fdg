@@ -1,0 +1,141 @@
+// How a car turns in a junction (engine/game/Traffic.cpp). Places are in cells, angles in turns.
+use real
+use traffic
+
+// The axles of a car on wheels: how far the rear one is from its middle (behind is below 0) and from the front one, in cells. `lock` is how
+// far the front wheels turn, less at a speed as `eases` says, 0 if they do not. Without wheels `base` is 0.
+struct Axles[T] {
+	rear, base, lock, eases: T
+}
+
+// Of wheels, whose places along the car are in meters, on a map with cells of `cell` meters.
+fn axles[T: real.Real](along: [T], cell, lock, eases: T) -> Axles[T] {
+	let zero = real.whole(cell, 0)
+	let nothing = Axles { rear: zero, base: zero, lock: zero, eases: zero }
+	if !(zero<cell)||len(along)==0 { return nothing }
+	var front = along[0]
+	var rear = along[0]
+	for a in along {
+		front = real.most(front, a)
+		rear = real.least(rear, a)
+	}
+	if !(rear<front) { return nothing }
+	return Axles { rear: rear/cell, base: (front-rear)/cell, lock, eases }
+}
+
+fn lock_at[T: real.Real](a: Axles[T], speed: T) -> T {
+	return real.whole(speed, 0)<a.eases ? a.lock*a.eases/(a.eases+real.size(speed)) : a.lock
+}
+
+// The tightest bend that the rear axle can go at a speed: its radius in cells.
+fn radius[T: real.Real](a: Axles[T], speed: T) -> T {
+	let lock = lock_at(a, speed)
+	let s = real.sine(lock)
+	if !(real.ratio(speed, 1, 100)<s) { return real.whole(speed, 1000) }
+	return a.base*real.cosine(lock)/s
+}
+
+// How far to turn the wheels, of -1 to 1, to come with the rear axle to a place that is `to` away from it; none if it cannot steer.
+fn steer_to[T: real.Real](a: Axles[T], yaw, speed: T, to: real.Flat[T]) -> T? {
+	let zero = real.whole(speed, 0)
+	let one = real.whole(speed, 1)
+	let far = real.dot(to, to)
+	if !(zero<far) { return none }
+	let lock = lock_at(a, speed)
+	if !(zero<lock) { return none }
+	let off = traffic.wrap(real.bearing(to.x, to.y)-yaw)
+	let turn = real.bearing(real.times(a.base*real.sine(off), 2), real.root(far))
+	return real.within(turn/lock, real.minus(one), one)
+}
+
+fn _on_bend[T: real.Real](a, b, c: real.Flat[T], i: int) -> real.Flat[T] {
+	let t = real.ratio(a.x, long(i), 12)
+	let u = real.whole(a.x, 1)-t
+	return real.plus(real.plus(real.scaled(a, u*u), real.scaled(b, real.times(u*t, 2))), real.scaled(c, t*t))
+}
+
+// Is the bend from a to c, drawn to b, at every place as wide as `radius`?
+fn _wide_enough[T: real.Real](a, b, c: real.Flat[T], radius: T) -> bool {
+	let zero = real.whole(radius, 0)
+	if real.whole(radius, 1000)<radius { return false }
+	var p = _on_bend(a, b, c, 0)
+	var q = _on_bend(a, b, c, 1)
+	for i in 2..13 {
+		let r = _on_bend(a, b, c, i)
+		let d = real.less(q, p)
+		let e = real.less(r, q)
+		let f = real.less(r, p)
+		let k = real.size(real.across(d, f))
+		if zero<k {
+			let size = real.root(real.dot(d, d))*real.root(real.dot(e, e))*real.root(real.dot(f, f))
+			if size/real.times(k, 2)<radius { return false }
+		}
+		p = q
+		q = r
+	}
+	return true
+}
+
+// Where to draw the bend from a to c instead of to b so that a long car can follow it: out of the corner until it is wide enough, but no
+// further than the shorter side is long.
+fn widened[T: real.Real](a, b, c: real.Flat[T], radius: T) -> real.Flat[T] {
+	let zero = real.whole(radius, 0)
+	if !(zero<radius)||_wide_enough(a, b, c, radius) { return b }
+	let from = real.less(b, a)
+	let to = real.less(c, b)
+	let out = traffic.unit(real.less(traffic.unit(from), traffic.unit(to)))
+	if real.dot(out, out)==zero { return b }
+	let most = real.least(real.root(real.dot(from, from)), real.root(real.dot(to, to)))
+	let step = real.ratio(radius, 1, 8)
+	var far = step
+	while !(most<far) {
+		let p = real.plus(b, real.scaled(out, far))
+		if _wide_enough(a, p, c, radius) { return p }
+		far = far+step
+	}
+	return real.plus(b, real.scaled(out, most))
+}
+
+// The bend between two roads that go straight on as `from` before a and as `to` after c.
+fn between[T: real.Real](a, c, from, to: real.Flat[T], radius: T) -> [T] {
+	let zero = real.whole(radius, 0)
+	let half = real.ratio(radius, 1, 2)
+	let way = real.less(c, a)
+	var b = real.scaled(real.plus(a, c), half)
+	let k = real.across(from, to)
+	if real.ratio(radius, 1, 20)<real.size(k) {
+		let far = real.across(way, to)/k
+		if zero<far&&far<real.times(real.root(real.dot(way, way)), 2) { b = widened(a, real.plus(a, real.scaled(from, far)), c, radius) }
+	}
+	return traffic.bend(a, b, c, 6)
+}
+
+// The way round an island, from the side of the junction where a car comes in to the one where it leaves (0 -x, 1 +x, 2 -y, 3 +y), with
+// the island on its left, or on its right where people drive on the left.
+fn round[T: real.Real](low, high: real.Flat[T], enter, leave: int, left: bool) -> [T] {
+	// The corners in the order of driving, four bits for each side.
+	let first = (left ? 0x0231 : 0x0213)>>4*enter&15
+	let last = (left ? 0x3120 : 0x3102)>>4*leave&15
+	let many = (last-first&3)+1
+	let out = array(2*many, low.x)
+	for n in 0..many {
+		let corner = first+n&3
+		out[2*n] = (corner<2)!=left ? high.x : low.x
+		out[2*n+1] = corner==1||corner==2 ? low.y : high.y
+	}
+	return out
+}
+
+fn _f(x, y: f64) -> real.Flat[real.Float] = real.Flat { x: real.Float { v: x }, y: real.Float { v: y } }
+
+test "a long car swings out" {
+	let b = widened(_f(0.0, 0.0), _f(1.0, 0.0), _f(1.0, 1.0), real.Float { v: 2.0 })
+	assert b.x.v>1.0&&b.y.v<0.0
+	let same = widened(_f(0.0, 0.0), _f(1.0, 0.0), _f(1.0, 1.0), real.Float { v: 0.1 })
+	assert same.x.v==1.0&&same.y.v==0.0
+}
+
+test "round an island on the right side" {
+	let p = round(_f(0.0, 0.0), _f(1.0, 1.0), 0, 1, false)
+	assert len(p)==4&&p[0].v==0.0&&p[1].v==1.0&&p[2].v==1.0&&p[3].v==1.0
+}

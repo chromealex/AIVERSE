@@ -1,0 +1,414 @@
+// How the body of a character walks through the boxes and triangles of the world: it stands up where there is room, slides along
+// what it touches and steps up what is low. All numbers are in one list `n`, so that a step asks the world without copies.
+
+use real
+use space
+
+// The list: where the feet are, the velocity, where the body looks, what the project says about it, the length of a step in time and how
+// far the world goes. Then a question to the world (from, way, half of the box; or the box itself, lowest and highest corner) and its
+// answer (part of the way and normal).
+const AT = 0
+const VELOCITY = 3
+const YAW = 6
+const PITCH = 7
+const RADIUS = 8
+const HEIGHT = 9
+const CROUCH_HEIGHT = 10
+const SPEED = 11
+const SPRINT = 12
+const JUMP = 13
+const GRAVITY = 14
+const STEP = 15
+const DT = 16
+const LIMIT = 17
+const FROM = 18
+const WAY = 21
+const HALF = 24
+const PART = 27
+const NORMAL = 28
+const PLAIN = 31 // how long the list of a body without modes is
+
+// With modes (locomotion.fdg) also: the ground under the feet, where the rope is tied, how long it may be; and what the policy is told:
+// the wish, where the body looks, its speed, the wall at its side and the way to the tied end.
+const GROUND = 31
+const TIED = 34
+const ROPE = 37
+const WISH = 38
+const FACING = 40
+const GOES = 42
+const WALL = 43
+const TO_TIED = 46
+const WITH_MODES = 49
+
+// Of the body. The last ones only with modes: what the sweep said last time, whether the rope is out and may be thrown.
+const GROUNDED = 1
+const CROUCHED = 2
+const PRONE = 4
+const CLIMBING = 8
+const DOWNED = 16
+const CEILING = 32
+const ON_ROPE = 64
+const MAY_ROPE = 128
+// Said to the policy.
+const AT_WALL = 256
+const ROPE_THERE = 512
+const ROPE_THROWN = 1024
+const ROPE_LEFT = 2048
+// What the slides of this step touched.
+const ON_GROUND = 4096
+const AT_CEILING = 8192
+
+const KEY_JUMP = 2
+const KEY_CROUCH = 4
+const KEY_SPRINT = 16
+const KEY_AIM = 256
+const KEY_PRONE = 512
+const KEY_ROPE = 16384
+
+// The questions.
+const SWEEP = 0 // does the box hit something on its way
+const ROOM = 1 // does something touch the box
+const POLICY = 2 // the velocity by the rules of the modes; no if they refuse
+
+struct Body[T] {
+	n: [T]
+	ask: fn(int, int) -> bool
+	flags: int
+}
+
+fn _three[T](n: [T], at: int) -> space.Three[T] = space.Three { x: n[at], y: n[at+1], z: n[at+2] }
+
+fn _put[T](n: [T], at: int, v: space.Three[T]) {
+	n[at+2] = v.z
+	n[at+1] = v.y
+	n[at] = v.x
+}
+
+fn _zero[T: real.Real](b: Body[T]) -> T = real.whole(b.n[DT], 0)
+fn _skin[T: real.Real](b: Body[T]) -> T = real.ratio(b.n[DT], 1, 1000)
+fn _up[T: real.Real](y: T) -> space.Three[T] = space.Three { x: real.whole(y, 0), y, z: real.whole(y, 0) }
+fn _level[T: real.Real](x, z: T) -> space.Three[T] = space.Three { x, y: real.whole(x, 0), z }
+fn _long[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
+fn _is[T](b: Body[T], flag: int) -> bool = b.flags&flag!=0
+
+fn _set[T](b: Body[T], flag: int, yes: bool) {
+	b.flags = yes ? b.flags|flag : b.flags&~flag
+}
+
+fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = _long(v)
+	return l==real.whole(l, 0) ? v : space.over(v, l)
+}
+
+fn _hits[T: real.Real](b: Body[T], from, way: space.Three[T]) -> bool {
+	let n = b.n // the last number first, so that one look at the length is enough
+	n[WAY+2] = way.z
+	n[WAY+1] = way.y
+	n[WAY] = way.x
+	n[FROM+2] = from.z
+	n[FROM+1] = from.y
+	n[FROM] = from.x
+	return b.ask(SWEEP, 0)
+}
+
+fn _tall[T: real.Real](b: Body[T], low, crouched: bool) -> T =
+	low ? real.ratio(b.n[DT], 6, 10) : crouched ? b.n[CROUCH_HEIGHT] : b.n[HEIGHT]
+
+// Is there no room for a body of this height where the feet are?
+fn _tight[T: real.Real](b: Body[T], height: T) -> bool {
+	let n = b.n
+	let r = n[RADIUS]
+	_put(n, FROM, space.Three { x: n[AT]-r, y: n[AT+1]+_skin(b), z: n[AT+2]-r })
+	_put(n, WAY, space.Three { x: n[AT]+r, y: n[AT+1]+height, z: n[AT+2]+r })
+	return b.ask(ROOM, 0)
+}
+
+// Lies down, crouches and stands up where there is room; says how tall the body is then.
+fn _stance[T: real.Real](b: Body[T], keys: int) -> T {
+	let downed = _is(b, DOWNED)
+	var prone = keys&KEY_PRONE!=0||downed
+	if _is(b, PRONE)&&!prone&&_tight(b, _tall(b, downed, _is(b, CROUCHED))) { prone = true }
+	_set(b, PRONE, prone)
+	var crouch = keys&KEY_CROUCH!=0
+	if _is(b, CROUCHED)&&!crouch&&_tight(b, _tall(b, prone||downed, false)) { crouch = true }
+	_set(b, CROUCHED, crouch)
+	return _tall(b, prone||downed, crouch)
+}
+
+// Where the keys want to go, at most 1 long.
+fn _wish[T: real.Real](b: Body[T], sine, cosine: T, ahead, aside: int) -> space.Three[T] {
+	let yaw = b.n[YAW]
+	if aside==0 { // most of the time
+		let f = real.ratio(yaw, long(ahead), 1000)
+		return _short(_level(sine*f, cosine*f))
+	}
+	let side = yaw-real.ratio(yaw, 1, 4)
+	let f = real.ratio(yaw, long(ahead), 1000)
+	let r = real.ratio(yaw, long(aside), 1000)
+	return _short(_level(sine*f+real.sine(side)*r, cosine*f+real.cosine(side)*r))
+}
+
+fn _short[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = _long(v)
+	return real.whole(l, 1)<l ? space.over(v, l) : v
+}
+
+fn _speed[T: real.Real](b: Body[T], keys: int) -> T {
+	let n = b.n
+	let v = _is(b, PRONE|DOWNED) ? real.part(n[SPEED], 4) : _is(b, CROUCHED) ? real.part(n[SPEED], 2) : keys&KEY_SPRINT!=0 ? n[SPRINT] : n[SPEED]
+	return keys&KEY_AIM!=0 ? real.part(v, 2) : v
+}
+
+// Moves the middle of the body along `way` and along what it meets, at most four times.
+fn _slide[T: real.Real](b: Body[T], from, way: space.Three[T], normal_at: int) -> space.Three[T] {
+	let n = b.n
+	let zero = _zero(b)
+	let one = real.whole(zero, 1)
+	let skin = _skin(b)
+	var at = from
+	var left = way
+	for _ in 0..4 {
+		let square = space.dot(left, left)
+		if !(zero<square) { break }
+		if !_hits(b, at, left) { return space.plus(at, left) }
+		let l = real.root(square)
+		let part = real.most(zero, n[PART]-(real.steps(l)!=0 ? skin/l : zero))
+		at = space.plus(at, space.scaled(left, part))
+		left = space.scaled(left, one-part)
+		let normal = _three(n, NORMAL)
+		if zero<normal.y {
+			b.flags |= ON_GROUND
+			if normal_at>=0 { _put(n, normal_at, normal) }
+		}
+		if normal.y<zero { b.flags |= AT_CEILING }
+		let into = space.dot(left, normal)
+		if !(into<zero) { break } // it began inside of something
+		left = space.gap(left, space.scaled(normal, into))
+	}
+	return at
+}
+
+fn _flat_square[T: real.Real](a, b: space.Three[T]) -> T {
+	let x = a.x-b.x
+	let z = a.z-b.z
+	return x*x+z*z
+}
+
+// Up or down, then level, then up a step if something low is in the way; says where the middle is.
+fn _go[T: real.Real](b: Body[T], middle, v: space.Three[T], level: space.Three[T], normal_at: int) -> space.Three[T] {
+	let n = b.n
+	let skin = _skin(b)
+	let zero = _zero(b)
+	let fall = v.y*n[DT]
+	let base = _slide(b, middle, _up(fall), normal_at)
+	if !(base.y==middle.y+fall) { n[VELOCITY+1] = zero }
+	let end = _slide(b, base, level, normal_at)
+	let step = n[STEP]
+	if !_is(b, GROUNDED|ON_GROUND)||!(zero<step) { return end }
+	let missed = space.gap(space.gap(end, base), level)
+	if !(skin*skin<space.dot(missed, missed))||_hits(b, base, _up(step)) { return end }
+	let told = b.flags
+	let up = _slide(b, space.plus(base, _up(step)), level, -1)
+	b.flags = told
+	if !_hits(b, up, _up(zero-step-real.times(skin, 2)))||!(zero<n[NORMAL+1])||!(_flat_square(end, base)<_flat_square(up, base)) { return end }
+	b.flags |= ON_GROUND
+	if normal_at>=0 { _put(n, normal_at, _three(n, NORMAL)) }
+	return space.Three { x: up.x, y: up.y-((step+real.times(skin, 2))*n[PART]-skin), z: up.z }
+}
+
+fn _stand[T: real.Real](b: Body[T], middle: space.Three[T], half: T) {
+	let n = b.n
+	let most = n[LIMIT]
+	let least = real.minus(most)
+	_put(n, AT, space.Three { x: real.within(middle.x, least, most), y: real.within(middle.y-half, least, most), z: real.within(middle.z, least, most) })
+}
+
+fn _climb[T: real.Real](b: Body[T], middle: space.Three[T], half: T, ahead: int) {
+	let n = b.n
+	let way = _up(real.ratio(half, long(ahead), 1000)*n[SPEED]*n[DT])
+	let end = _slide(b, middle, way, -1)
+	_put(n, AT, space.Three { x: end.x, y: end.y-half, z: end.z })
+	_put(n, VELOCITY, _up(_zero(b)))
+}
+
+// The middle of the body; the half of its box goes into the question.
+fn _middle[T: real.Real](b: Body[T], half: T) -> space.Three[T] {
+	let n = b.n
+	_put(n, HALF, space.Three { x: n[RADIUS], y: half, z: n[RADIUS] })
+	return space.Three { x: n[AT], y: n[AT+1]+half, z: n[AT+2] }
+}
+
+// One step without modes: gives the flags of the body.
+fn walk[T: real.Real](n: [T], flags, ahead, aside, keys: int, ask: fn(int, int) -> bool) -> int {
+	let b = Body { n, ask, flags }
+	let half = real.part(_stance(b, keys), 2)
+	let middle = _middle(b, half)
+	if _is(b, CLIMBING) {
+		_climb(b, middle, half, ahead)
+		return b.flags
+	}
+	let wish = _wish(b, real.sine(n[YAW]), real.cosine(n[YAW]), ahead, aside)
+	let speed = _speed(b, keys)
+	if keys&KEY_JUMP!=0&&_is(b, GROUNDED)&&!_is(b, CROUCHED|PRONE) { n[VELOCITY+1] = n[JUMP] }
+	n[VELOCITY+1] = n[VELOCITY+1]-n[GRAVITY]*n[DT]
+	let end = _go(b, middle, _three(n, VELOCITY), space.scaled(space.scaled(wish, speed), n[DT]), -1)
+	_stand(b, end, half)
+	n[VELOCITY] = wish.x*speed
+	n[VELOCITY+2] = wish.z*speed
+	_set(b, GROUNDED, _is(b, ON_GROUND))
+	return b.flags
+}
+
+// The rope: thrown along the look, or the way to where it is tied.
+fn _rope[T: real.Real](b: Body[T], middle: space.Three[T], tall: T, keys, before: int) {
+	let n = b.n
+	let zero = _zero(b)
+	if _is(b, ON_ROPE) {
+		let to = space.gap(_three(n, TIED), middle)
+		let there = to.x==zero&&to.y==zero&&to.z==zero
+		_put(n, TO_TIED, there ? _up(real.from_steps(zero, 1)) : to)
+		b.flags |= ROPE_THERE
+		if keys&KEY_ROPE==0 { b.flags |= ROPE_LEFT }
+		return
+	}
+	if keys&KEY_ROPE==0||before&KEY_ROPE!=0||!_is(b, MAY_ROPE)||!(zero<n[ROPE]) { return }
+	let eye = space.Three { x: n[AT], y: n[AT+1]+tall*real.ratio(tall, 9, 10), z: n[AT+2] }
+	let flat = real.cosine(n[PITCH])
+	let look = space.Three { x: real.sine(n[YAW])*flat, y: real.sine(n[PITCH]), z: real.cosine(n[YAW])*flat }
+	let ray = space.scaled(look, n[ROPE])
+	let half = _three(n, HALF)
+	_put(n, HALF, _up(zero))
+	let hit = _hits(b, eye, ray)
+	_put(n, HALF, half)
+	if !hit { return }
+	let point = space.plus(eye, space.scaled(ray, n[PART]))
+	if point.x==middle.x&&point.y==middle.y&&point.z==middle.z { return }
+	_put(n, TIED, point)
+	_put(n, TO_TIED, space.gap(point, middle))
+	b.flags |= ROPE_THERE|ROPE_THROWN
+}
+
+// Is a wall at the side of the body, along `way`? If so, it is the last thing the world was asked about.
+fn _wall[T: real.Real](b: Body[T], middle, way: space.Three[T]) -> bool {
+	let n = b.n
+	if space.dot(way, way)<real.ratio(way.x, 1, 100)||!_hits(b, middle, space.scaled(_unit(way), real.part(n[RADIUS], 2))) { return false }
+	if !(real.size(n[NORMAL+1])<real.ratio(way.x, 1, 2)) { return false }
+	_put(n, WALL, _unit(_level(n[NORMAL], n[NORMAL+2])))
+	b.flags |= AT_WALL
+	return true
+}
+
+fn _walls[T: real.Real](b: Body[T], middle, wish: space.Three[T]) {
+	if _wall(b, middle, wish) { return }
+	let along = _level(b.n[VELOCITY], b.n[VELOCITY+2])
+	if !(real.ratio(along.x, 1, 100)<space.dot(along, along)) { return }
+	let u = _unit(along)
+	if _wall(b, middle, _level(u.z, real.minus(u.x))) { return }
+	_wall(b, middle, _level(real.minus(u.z), u.x))
+}
+
+// One step with modes: the same stance and sweep, and the velocity comes from the policy.
+fn walk_by[T: real.Real](n: [T], flags, ahead, aside, keys, before: int, ask: fn(int, int) -> bool) -> int {
+	let b = Body { n, ask, flags }
+	let tall = _stance(b, keys)
+	let half = real.part(tall, 2)
+	let middle = _middle(b, half)
+	if _is(b, CLIMBING) {
+		_climb(b, middle, half, ahead)
+		return b.flags
+	}
+	let zero = _zero(b)
+	let sine = real.sine(n[YAW])
+	let cosine = real.cosine(n[YAW])
+	let wish = _wish(b, sine, cosine, ahead, aside)
+	n[WISH] = wish.x
+	n[WISH+1] = wish.z
+	n[FACING] = sine
+	n[FACING+1] = cosine
+	n[GOES] = _speed(b, keys)
+	_rope(b, middle, tall, keys, before)
+	if !_is(b, GROUNDED) { _walls(b, middle, wish) }
+	if !b.ask(POLICY, b.flags) {
+		_put(n, VELOCITY, _up(zero))
+		return b.flags
+	}
+
+	let v = _three(n, VELOCITY)
+	let still = _up(real.whole(zero, 1))
+	_put(n, GROUND, still)
+	var end = _go(b, middle, v, space.scaled(_level(v.x, v.z), n[DT]), GROUND)
+	// The policy does not pull down who stands, so a short look below keeps the feet on the ground.
+	if !_is(b, ON_GROUND)&&!(zero<n[VELOCITY+1]) {
+		let probe = real.ratio(zero, 5, 100)
+		if _hits(b, end, _up(zero-probe))&&zero<n[NORMAL+1] {
+			end = space.Three { x: end.x, y: end.y-real.most(zero, probe*n[PART]-_skin(b)), z: end.z }
+			b.flags |= ON_GROUND
+			_put(n, GROUND, _three(n, NORMAL))
+		}
+	}
+	_stand(b, end, half)
+	_set(b, GROUNDED, _is(b, ON_GROUND))
+	if !_is(b, ON_GROUND) { _put(n, GROUND, still) }
+	_set(b, CEILING, _is(b, AT_CEILING)&&n[VELOCITY+1]==zero)
+	return b.flags
+}
+
+// A world with a floor at 0 and a wall at x = 1 for the tests: boxes only, moved along one axis at a time.
+fn _room(n: [real.Fix], kind: int) -> bool {
+	let zero = real.Fix { raw: 0 }
+	if kind==ROOM { return n[FROM+1]<zero||real.Fix { raw: 65536 }<n[WAY] }
+	let foot = n[FROM+1]-n[HALF+1]
+	if n[WAY+1]<zero&&foot+n[WAY+1]<zero {
+		n[PART] = (zero-foot)/n[WAY+1]
+		_put(n, NORMAL, _up(real.Fix { raw: 65536 }))
+		return true
+	}
+	let edge = real.Fix { raw: 65536 }-(n[FROM]+n[HALF])
+	if zero<n[WAY]&&edge<n[WAY] {
+		n[PART] = edge/n[WAY]
+		_put(n, NORMAL, _level(real.Fix { raw: -65536 }, zero))
+		return true
+	}
+	return false
+}
+
+fn _fix(num, den: long) -> real.Fix = real.ratio(real.Fix { raw: 0 }, num, den)
+
+fn _new_body() -> [real.Fix] {
+	var n: [real.Fix] = []
+	for _ in 0..WITH_MODES { push(n, real.Fix { raw: 0 }) }
+	let rules = [_fix(3, 10), _fix(18, 10), _fix(1, 1), _fix(5, 1), _fix(8, 1), _fix(6, 1), _fix(20, 1), _fix(3, 10), _fix(1, 60), _fix(100, 1)]
+	for i in 0..len(rules) { n[RADIUS+i] = rules[i] }
+	return n
+}
+
+test "falls on the ground and stays there" {
+	let n = _new_body()
+	n[AT+1] = _fix(1, 1)
+	var flags = 0
+	for _ in 0..60 { flags = walk(n, flags, 0, 0, 0, (kind, told) => _room(n, kind)) }
+	assert(flags&GROUNDED!=0)
+	assert(n[AT+1].raw>=0&&n[AT+1].raw<=70)
+	assert(n[VELOCITY+1].raw==0)
+}
+
+test "stops at a wall" {
+	let n = _new_body()
+	n[YAW] = _fix(1, 4)
+	for _ in 0..60 { walk(n, GROUNDED, 1000, 0, 0, (kind, told) => _room(n, kind)) }
+	assert(n[AT].raw<=_fix(7, 10).raw)
+	assert(n[AT].raw>=_fix(69, 100).raw)
+}
+
+test "crouches, and lies when downed" {
+	let n = _new_body()
+	assert(walk(n, GROUNDED, 0, 0, KEY_CROUCH, (kind, told) => _room(n, kind))&15==GROUNDED|CROUCHED)
+	assert(walk(n, GROUNDED|DOWNED, 0, 0, 0, (kind, told) => _room(n, kind))&31==GROUNDED|DOWNED|PRONE)
+}
+
+test "stays where it is if the policy refuses" {
+	let n = _new_body()
+	n[VELOCITY] = _fix(1, 1)
+	assert(walk_by(n, GROUNDED, 1000, 0, 0, 0, (kind, told) => kind!=POLICY&&_room(n, kind))==GROUNDED)
+	assert(n[VELOCITY].raw==0&&n[AT].raw==0)
+}

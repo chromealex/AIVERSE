@@ -3,11 +3,12 @@
 
     python3 tools/fledge/generate.py                   write the folders `generated` of all
     python3 tools/fledge/generate.py nemi_editor_fdg   only that of one library
+    python3 tools/fledge/generate.py --raise           the same with another compiler than the last time
     python3 tools/fledge/generate.py --check           fail if the files there are not what the sources give
 
 The C is committed, so that building the engine needs no Fledge compiler and works with the compiler of every
 platform. This script needs one: `fledge` on PATH, or FLEDGE=<path>. `VERSION` there names the commit
-of the compiler that made the files; another one may write other C, so --check asks for the same.
+of the compiler that made the files; another one may write other C, so the script asks for the same, unless --raise says that this is meant.
 """
 import argparse
 import difflib
@@ -37,6 +38,7 @@ LIBRARIES = {
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
     "nemi_anatomy_fdg": ROOT / "demos/anatomy-fps-spas/fledge",
     "nemi_demos_fdg": ROOT / "demos/shared/fledge",
+    "nemi_wreck_fdg": ROOT / "examples/destruction/fledge",
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
 # Direct3D and the codecs of Windows are only in programs for 64-bit Windows.
@@ -253,6 +255,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("library", nargs="*", metavar="library", help=f"{' or '.join(LIBRARIES)}; without a name all")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--raise", action="store_true", dest="other")
     options = parser.parse_args()
     for name in options.library:
         if name not in LIBRARIES:
@@ -260,14 +263,17 @@ def main():
     compiler = shutil.which(os.environ.get("FLEDGE") or "fledge")
     if not compiler:
         sys.exit("no Fledge compiler: put `fledge` on PATH or set FLEDGE (https://github.com/chromealex/fledge)")
+    this = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+    for library in options.library or LIBRARIES:
+        version = LIBRARIES[library] / "generated/VERSION"
+        if not options.other and version.is_file() and (last := version.read_text(encoding="utf-8").strip()) != this:
+            sys.exit(f"{version.relative_to(ROOT).as_posix()} says {last}, this compiler is {this}: build that one, or add --raise")
     for library in options.library or LIBRARIES:
         out = LIBRARIES[library] / "generated"
         with tempfile.TemporaryDirectory() as folder:
             files = make(library, compiler, Path(folder))
         old = {name: (out / name).read_text(encoding="utf-8") if (out / name).is_file() else "" for name in files}
         if options.check:
-            if old["VERSION"] != files["VERSION"]:
-                sys.exit(f"these files were made by {old['VERSION'].strip()}, this is {files['VERSION'].strip()}")
             stale = [name for name in files if old[name] != files[name]] + [f.name for f in out.iterdir() if f.name not in files]
             if stale:
                 sys.exit(f"not up to date: {', '.join(stale)}; run tools/fledge/generate.py")

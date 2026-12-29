@@ -2,6 +2,7 @@
 #include "engine/mechanics/fledge/Anatomy.h"
 #include "engine/data/Json.h"
 #include "engine/fledge/Call.h"
+#include <bit>
 #include <algorithm>
 #include <memory>
 
@@ -21,7 +22,8 @@ static_assert(sizeof(AnatomyFix) == sizeof(AnatomyRepairCommand) && offsetof(Ana
 
 Fix fix(Real x) { return {q16(x)}; }
 ::AnatomyVec vec(const Vec3& v) { return {fix(v.x), fix(v.y), fix(v.z)}; }
-Vec3 vec(const ::AnatomyVec& v) { return {fromQ16(v.x.raw), fromQ16(v.y.raw), fromQ16(v.z.raw)}; }
+Real real(Fix x) { return fromQ16(std::bit_cast<int64_t>(x)); }
+Vec3 vec(const ::AnatomyVec& v) { return {real(v.x), real(v.y), real(v.z)}; }
 int32_t few(uint32_t n) { return int32_t(std::min(n, 1u << 30)); }
 
 ::AnatomyWound wound(const AnatomyWoundRecord& w) {

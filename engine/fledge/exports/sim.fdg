@@ -14,6 +14,7 @@ use box_house
 use breaking_things
 use building_lift
 use building_route
+use capsule_walk
 use capture_face
 use capture_feet
 use capture_lift
@@ -34,8 +35,10 @@ use daybook
 use diplomacy
 use disasters
 use door_moves
+use duels
 use ecology
 use factory
+use feeds
 use figure_map
 use forecast
 use game_data
@@ -51,6 +54,7 @@ use house_rows
 use house_sign
 use house_surface
 use house_told
+use items as gear_items
 use json
 use life_body
 use lightning
@@ -69,6 +73,7 @@ use neural
 use neural_model
 use neural_onnx
 use neural_plan
+use oaths
 use objectives
 use offices
 use perks
@@ -112,6 +117,7 @@ use senses
 use settlement
 use settlement_bot
 use settlement_files
+use shots
 use showers
 use small_talk
 use snow
@@ -121,6 +127,9 @@ use soft_body
 use soft_ground
 use space
 use splinters
+use sports
+use sports_team
+use squads
 use status_rules
 use strategies
 use structures
@@ -151,6 +160,7 @@ use whole_curve
 use winds
 use work_items
 use work_shares
+use workflows
 use wounds
 
 // Heat in matter: heat.fdg for engine/world/heat/HeatField.cpp. The names of the materials, and their numbers.
@@ -2428,3 +2438,220 @@ fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
 	sizes[3] = 1
 	return out
 }
+
+// Ball games: sports.fdg, sports_team.fdg.
+@export(nemi_fdg_sports_attacks) fn sports_attacks(c, game: [long], team: long) -> int = sports.attacks(c, game, team)
+@export(nemi_fdg_sports_ticks_left) fn sports_ticks_left(c, game: [long]) -> long = sports.ticks_left(c, game)
+@export(nemi_fdg_sports_team_sound_memory) fn sports_team_sound_memory(held, memory: [long]) -> bool = sports_team.sound_memory(held, memory)
+@export(nemi_fdg_sports_sound_field) fn sports_sound_field(field: [real.Fix], boundary: int, spots: [real.Fix]) -> bool = sports.sound_field(field, boundary, spots)
+@export(nemi_fdg_sports_sound_field_float) fn sports_sound_field_float(field: [real.Float], boundary: int, spots: [real.Float]) -> bool = sports.sound_field(field, boundary, spots)
+@export(nemi_fdg_sports_sound_rules) fn sports_sound_rules(c: [long], r: [real.Fix]) -> bool = sports.sound_rules(c, r)
+@export(nemi_fdg_sports_sound_rules_float) fn sports_sound_rules_float(c: [long], r: [real.Float]) -> bool = sports.sound_rules(c, r)
+@export(nemi_fdg_sports_sound_match) fn sports_sound_match(game: [long], at: [real.Fix], stunned: [long], many: int) -> bool = sports.sound_match(game, at, stunned, many)
+@export(nemi_fdg_sports_sound_match_float) fn sports_sound_match_float(game: [long], at: [real.Float], stunned: [long], many: int) -> bool = sports.sound_match(game, at, stunned, many)
+@export(nemi_fdg_sports_rolled) fn sports_rolled(ball: [real.Fix], friction, dt: real.Fix, ticks: long) { sports.rolled(ball, friction, dt, ticks) }
+@export(nemi_fdg_sports_rolled_float) fn sports_rolled_float(ball: [real.Float], friction, dt: real.Float, ticks: long) { sports.rolled(ball, friction, dt, ticks) }
+@export(nemi_fdg_sports_meets) fn sports_meets(ball: [real.Fix], friction, pickup, x, y, speed, dt: real.Fix, horizon: long) -> long = sports.meets(ball, friction, pickup, real.Flat { x, y }, speed, dt, horizon)
+@export(nemi_fdg_sports_meets_float) fn sports_meets_float(ball: [real.Float], friction, pickup, x, y, speed, dt: real.Float, horizon: long) -> long = sports.meets(ball, friction, pickup, real.Flat { x, y }, speed, dt, horizon)
+@export(nemi_fdg_sports_step) fn sports_step(c: [long], r, field: [real.Fix], boundary: int, spots: [real.Fix], game: [long], at: [real.Fix], stunned: [long], many: [int], players: [long], bodies: [real.Fix], tick: long, dt: real.Fix, actions: [long], targets: [real.Fix], dice: [long], ok: [int]) -> [long] {
+	var events: [long] = []
+	ok[0] = sports.step(sports.Rules { c, r, field, boundary, spots }, sports.Match { s: game, at, stunned, many, players, bodies, events: events }, tick, dt, actions, targets, dice) ? 1 : 0
+	return events
+}
+@export(nemi_fdg_sports_step_float) fn sports_step_float(c: [long], r, field: [real.Float], boundary: int, spots: [real.Float], game: [long], at: [real.Float], stunned: [long], many: [int], players: [long], bodies: [real.Float], tick: long, dt: real.Float, actions: [long], targets: [real.Float], dice: [long], ok: [int]) -> [long] {
+	var events: [long] = []
+	ok[0] = sports.step(sports.Rules { c, r, field, boundary, spots }, sports.Match { s: game, at, stunned, many, players, bodies, events: events }, tick, dt, actions, targets, dice) ? 1 : 0
+	return events
+}
+@export(nemi_fdg_sports_team_sound) fn sports_team_sound(id: long, slots: [long], places: [real.Fix]) -> bool = sports_team.sound(id, slots, places)
+@export(nemi_fdg_sports_team_sound_float) fn sports_team_sound_float(id: long, slots: [long], places: [real.Float]) -> bool = sports_team.sound(id, slots, places)
+@export(nemi_fdg_sports_team_sound_settings) fn sports_team_sound_settings(c: [long], r: [real.Fix]) -> bool = sports_team.sound_settings(c, r)
+@export(nemi_fdg_sports_team_sound_settings_float) fn sports_team_sound_settings_float(c: [long], r: [real.Float]) -> bool = sports_team.sound_settings(c, r)
+@export(nemi_fdg_sports_team_target) fn sports_team_target(field, place: [real.Fix], way, phase: int, x, y: real.Fix, out: [real.Fix]) {
+	let at = sports_team.target(field, place, 0, way, phase, real.Flat { x, y })
+	out[1] = at.y
+	out[0] = at.x
+}
+@export(nemi_fdg_sports_team_target_float) fn sports_team_target_float(field, place: [real.Float], way, phase: int, x, y: real.Float, out: [real.Float]) {
+	let at = sports_team.target(field, place, 0, way, phase, real.Flat { x, y })
+	out[1] = at.y
+	out[0] = at.x
+}
+@export(nemi_fdg_sports_team_assigned) fn sports_team_assigned(field: [real.Fix], slots: [long], places: [real.Fix], way: int, mates: [long], at: [real.Fix], held: [long]) -> [int] = sports_team.assigned(field, slots, places, way, mates, at, held)
+@export(nemi_fdg_sports_team_assigned_float) fn sports_team_assigned_float(field: [real.Float], slots: [long], places: [real.Float], way: int, mates: [long], at: [real.Float], held: [long]) -> [int] = sports_team.assigned(field, slots, places, way, mates, at, held)
+@export(nemi_fdg_sports_team_plan) fn sports_team_plan(bot: [long], bot_r: [real.Fix], id: long, slots: [long], places: [real.Fix], mates, memory, held: [long], c: [long], r, field: [real.Fix], boundary: int, spots: [real.Fix], game: [long], at: [real.Fix], stunned: [long], many: [int], players: [long], bodies: [real.Fix], team, tick: long, dt: real.Fix, dice: [long], what: [long], goes: [real.Fix], ok: [int]) -> [long] {
+	var events: [long] = []
+	let t = sports_team.Team { c: bot, r: bot_r, id, slots, places, mates, s: memory }
+	let plan = sports_team.plan(t, held, sports.Rules { c, r, field, boundary, spots }, sports.Match { s: game, at, stunned, many, players, bodies, events: events }, team, tick, dt, dice)
+	ok[0] = plan.sound ? 1 : 0
+	for i in 0..len(plan.what) { what[i] = plan.what[i] }
+	for i in 0..len(plan.goes) { goes[i] = plan.goes[i] }
+	return plan.held
+}
+@export(nemi_fdg_sports_team_plan_float) fn sports_team_plan_float(bot: [long], bot_r: [real.Float], id: long, slots: [long], places: [real.Float], mates, memory, held: [long], c: [long], r, field: [real.Float], boundary: int, spots: [real.Float], game: [long], at: [real.Float], stunned: [long], many: [int], players: [long], bodies: [real.Float], team, tick: long, dt: real.Float, dice: [long], what: [long], goes: [real.Float], ok: [int]) -> [long] {
+	var events: [long] = []
+	let t = sports_team.Team { c: bot, r: bot_r, id, slots, places, mates, s: memory }
+	let plan = sports_team.plan(t, held, sports.Rules { c, r, field, boundary, spots }, sports.Match { s: game, at, stunned, many, players, bodies, events: events }, team, tick, dt, dice)
+	ok[0] = plan.sound ? 1 : 0
+	for i in 0..len(plan.what) { what[i] = plan.what[i] }
+	for i in 0..len(plan.goes) { goes[i] = plan.goes[i] }
+	return plan.held
+}
+
+// Items, promises, squads: items.fdg, oaths.fdg, squads.fdg.
+@export(nemi_fdg_items_sound) fn items_sound(affixes, bases, gems: [long], version: long) -> bool = gear_items.sound(affixes, bases, gems, version)
+@export(nemi_fdg_items_fine) fn items_fine(affixes, rolled: [long], of: [int], gems: [long]) -> bool = gear_items.sound_item(gear_items.Item { affixes, rolled, of, gems })
+@export(nemi_fdg_items_add) fn items_add(affixes, rolled: [long], of: [int], gems: [long], level, slots: long, prefix: bool, seed: u64) -> bool = gear_items.add(gear_items.Item { affixes, rolled, of, gems }, level, slots, prefix, seed)
+@export(nemi_fdg_items_roll) fn items_roll(affixes, rolled: [long], of: [int], gems: [long], level, slots: long, prefixes, suffixes: int, seed: u64) { gear_items.roll(gear_items.Item { affixes, rolled, of, gems }, level, slots, prefixes, suffixes, seed) }
+@export(nemi_fdg_items_reroll) fn items_reroll(affixes, rolled: [long], of: [int], gems: [long], seed: u64) { gear_items.reroll(gear_items.Item { affixes, rolled, of, gems }, seed) }
+@export(nemi_fdg_items_stats) fn items_stats(affixes, rolled: [long], of: [int], gems: [long], always, sums: [long]) -> int = gear_items.stats(gear_items.Item { affixes, rolled, of, gems }, always, sums)
+@export(nemi_fdg_items_migrate) fn items_migrate(affixes, rolled: [long], of: [int], gems: [long], renamed, gone, scaled: [long]) { gear_items.migrate(gear_items.Item { affixes, rolled, of, gems }, renamed, gone, scaled) }
+@export(nemi_fdg_items_sound_elements) fn items_sound_elements(elements, reactions: [long]) -> bool = gear_items.sound_elements(elements, reactions)
+@export(nemi_fdg_items_hit) fn items_hit(elements, reactions, auras: [long], tick: long, hits: [long], sizes: [int]) -> [long] = gear_items.hit(elements, reactions, auras, tick, hits, sizes)
+@export(nemi_fdg_oaths_sound) fn oaths_sound(made: [u32], many: int, last: long) -> bool = oaths.sound(made, many, last)
+@export(nemi_fdg_oaths_accept) fn oaths_accept(made: [u32], many: int, last: long, rule: [u32], tick: long, bearer, wears: [u32]) -> bool = oaths.accept(made, many, last, rule, tick, bearer, wears)
+@export(nemi_fdg_oaths_settle) fn oaths_settle(made: [u32], many: int, last, tick: long, events: [u32], cancel: long, ended: [u32]) -> int = oaths.settle(made, many, last, tick, events, cancel, ended)
+@export(nemi_fdg_oaths_gives) fn oaths_gives(made: [u32], many: int, last: long) -> long = oaths.gives(made, many, last)
+@export(nemi_fdg_squads_sound_weights) fn squads_sound_weights(weights: [long]) -> bool = squads.sound_weights(weights)
+@export(nemi_fdg_squads_sound_objective) fn squads_sound_objective(objective: [long], places: [real.Fix]) -> bool = squads.sound_objective(objective, 0, places)
+@export(nemi_fdg_squads_sound_objective_float) fn squads_sound_objective_float(objective: [long], places: [real.Float]) -> bool = squads.sound_objective(objective, 0, places)
+@export(nemi_fdg_squads_stance) fn squads_stance(kind: int, whose, team: long) -> int = squads.stance(kind, whose, team)
+@export(nemi_fdg_squads_score) fn squads_score(weights: [long], team: long, x, y, z: real.Fix, objective: [long], places: [real.Fix], current: long) -> long = squads.score(weights, team, space.Three { x, y, z }, objective, 0, places, current)
+@export(nemi_fdg_squads_score_float) fn squads_score_float(weights: [long], team: long, x, y, z: real.Float, objective: [long], places: [real.Float], current: long) -> long = squads.score(weights, team, space.Three { x, y, z }, objective, 0, places, current)
+@export(nemi_fdg_squads_choose) fn squads_choose(weights: [long], team: long, x, y, z: real.Fix, aims: [long], places: [real.Fix], current: long, told: [long]) -> int = squads.choose(weights, team, space.Three { x, y, z }, aims, places, current, told)
+@export(nemi_fdg_squads_choose_float) fn squads_choose_float(weights: [long], team: long, x, y, z: real.Float, aims: [long], places: [real.Float], current: long, told: [long]) -> int = squads.choose(weights, team, space.Three { x, y, z }, aims, places, current, told)
+@export(nemi_fdg_squads_sound_settings) fn squads_sound_settings(c: [long], r: [real.Fix]) -> bool = squads.sound_settings(c, r)
+@export(nemi_fdg_squads_sound_settings_float) fn squads_sound_settings_float(c: [long], r: [real.Float]) -> bool = squads.sound_settings(c, r)
+@export(nemi_fdg_squads_sound_memory) fn squads_sound_memory(memory, roles: [long], heading: [real.Fix]) -> bool = squads.sound_memory(memory, roles, heading)
+@export(nemi_fdg_squads_sound_memory_float) fn squads_sound_memory_float(memory, roles: [long], heading: [real.Float]) -> bool = squads.sound_memory(memory, roles, heading)
+@export(nemi_fdg_squads_counts) fn squads_counts(weights: [long], n: long, out: [int]) -> bool {
+	let many = squads.counts(weights, 0, n)
+	for i in 0..len(many) { out[i] = many[i] }
+	return len(many)>0
+}
+@export(nemi_fdg_squads_offsets) fn squads_offsets(shape, n: int, spacing: real.Fix, out: [real.Fix]) { squads.offsets(shape, n, spacing, out) }
+@export(nemi_fdg_squads_offsets_float) fn squads_offsets_float(shape, n: int, spacing: real.Float, out: [real.Float]) { squads.offsets(shape, n, spacing, out) }
+@export(nemi_fdg_squads_step) fn squads_step(c: [long], r: [real.Fix], memory: [long], heading: [real.Fix], roles, members: [long], places: [real.Fix], tick: long, x, y, z: real.Fix, stance: int, orders: [long], goals: [real.Fix], counts: [int]) -> [long] {
+	let plan = squads.step(squads.Squad { c, r, s: memory, heading, roles, members, places }, tick, space.Three { x, y, z }, stance)
+	counts[4] = plan.sound ? 1 : 0
+	for i in 0..len(plan.counts) { counts[i] = plan.counts[i] }
+	for i in 0..len(plan.orders) { orders[i] = plan.orders[i] }
+	for i in 0..len(plan.goals) { goals[i] = plan.goals[i] }
+	return plan.roles
+}
+@export(nemi_fdg_squads_step_float) fn squads_step_float(c: [long], r: [real.Float], memory: [long], heading: [real.Float], roles, members: [long], places: [real.Float], tick: long, x, y, z: real.Float, stance: int, orders: [long], goals: [real.Float], counts: [int]) -> [long] {
+	let plan = squads.step(squads.Squad { c, r, s: memory, heading, roles, members, places }, tick, space.Three { x, y, z }, stance)
+	counts[4] = plan.sound ? 1 : 0
+	for i in 0..len(plan.counts) { counts[i] = plan.counts[i] }
+	for i in 0..len(plan.orders) { orders[i] = plan.orders[i] }
+	for i in 0..len(plan.goals) { goals[i] = plan.goals[i] }
+	return plan.roles
+}
+
+// Weapons and the bots that use them: shots.fdg, feeds.fdg, duels.fdg.
+@export(nemi_fdg_shots_sound_material) fn shots_sound_material(id: long, n: [real.Fix]) -> bool = shots.sound_material(id, n, 0)
+@export(nemi_fdg_shots_sound_material_float) fn shots_sound_material_float(id: long, n: [real.Float]) -> bool = shots.sound_material(id, n, 0)
+@export(nemi_fdg_shots_sound_materials) fn shots_sound_materials(ids: [long], n: [real.Fix]) -> bool = shots.sound_materials(ids, n)
+@export(nemi_fdg_shots_sound_materials_float) fn shots_sound_materials_float(ids: [long], n: [real.Float]) -> bool = shots.sound_materials(ids, n)
+@export(nemi_fdg_shots_sound_shot) fn shots_sound_shot(c: [real.Fix], most: long) -> bool = shots.sound_shot(c, most)
+@export(nemi_fdg_shots_sound_shot_float) fn shots_sound_shot_float(c: [real.Float], most: long) -> bool = shots.sound_shot(c, most)
+@export(nemi_fdg_shots_through) fn shots_through(ids: [long], n, c: [real.Fix], most: long, of: [long], layers, shot, out: [real.Fix], told: [int]) -> int = shots.pierce(ids, n, c, most, of, layers, shot, out, told)
+@export(nemi_fdg_shots_through_float) fn shots_through_float(ids: [long], n, c: [real.Float], most: long, of: [long], layers, shot, out: [real.Float], told: [int]) -> int = shots.pierce(ids, n, c, most, of, layers, shot, out, told)
+@export(nemi_fdg_shots_sound_blast) fn shots_sound_blast(c: [real.Fix], most: long) -> bool = shots.sound_blast(c, most)
+@export(nemi_fdg_shots_sound_blast_float) fn shots_sound_blast_float(c: [real.Float], most: long) -> bool = shots.sound_blast(c, most)
+@export(nemi_fdg_shots_felt) fn shots_felt(c: [real.Fix], distance: real.Fix) -> real.Fix = shots.felt(c, distance)
+@export(nemi_fdg_shots_felt_float) fn shots_felt_float(c: [real.Float], distance: real.Float) -> real.Float = shots.felt(c, distance)
+@export(nemi_fdg_shots_blast) fn shots_blast(c: [real.Fix], most: long, x, y, z: real.Fix, words: [long], numbers: [real.Fix], exposed: fn(int) -> real.Fix, ids: [long], out: [real.Fix]) -> int = shots.blast(c, most, space.Three { x, y, z }, words, numbers, exposed, ids, out)
+@export(nemi_fdg_shots_blast_float) fn shots_blast_float(c: [real.Float], most: long, x, y, z: real.Float, words: [long], numbers: [real.Float], exposed: fn(int) -> real.Float, ids: [long], out: [real.Float]) -> int = shots.blast(c, most, space.Three { x, y, z }, words, numbers, exposed, ids, out)
+@export(nemi_fdg_shots_launch) fn shots_launch(x, y, z, gravity, u: real.Fix, out: [real.Fix]) { shots.launch(space.Three { x, y, z }, gravity, u, out, 0) }
+@export(nemi_fdg_shots_launch_float) fn shots_launch_float(x, y, z, gravity, u: real.Float, out: [real.Float]) { shots.launch(space.Three { x, y, z }, gravity, u, out, 0) }
+@export(nemi_fdg_shots_solve) fn shots_solve(x, y, z, speed, gravity: real.Fix, out: [real.Fix]) -> int = shots.solve(space.Three { x, y, z }, speed, gravity, out)
+@export(nemi_fdg_shots_solve_float) fn shots_solve_float(x, y, z, speed, gravity: real.Float, out: [real.Float]) -> int = shots.solve(space.Three { x, y, z }, speed, gravity, out)
+@export(nemi_fdg_shots_sound_aim) fn shots_sound_aim(tries: long, enough: real.Fix) -> bool = shots.sound_aim(tries, enough)
+@export(nemi_fdg_shots_sound_aim_float) fn shots_sound_aim_float(tries: long, enough: real.Float) -> bool = shots.sound_aim(tries, enough)
+@export(nemi_fdg_shots_lead) fn shots_lead(tries: long, enough: real.Fix, high: bool, places: [real.Fix], speed, gravity: real.Fix, out: [real.Fix]) -> int {
+	let from = space.Three { x: places[0], y: places[1], z: places[2] }
+	let target = space.Three { x: places[3], y: places[4], z: places[5] }
+	let moves = space.Three { x: places[6], y: places[7], z: places[8] }
+	return shots.lead(tries, enough, high, from, target, moves, speed, gravity, out)
+}
+@export(nemi_fdg_shots_lead_float) fn shots_lead_float(tries: long, enough: real.Float, high: bool, places: [real.Float], speed, gravity: real.Float, out: [real.Float]) -> int {
+	let from = space.Three { x: places[0], y: places[1], z: places[2] }
+	let target = space.Three { x: places[3], y: places[4], z: places[5] }
+	let moves = space.Three { x: places[6], y: places[7], z: places[8] }
+	return shots.lead(tries, enough, high, from, target, moves, speed, gravity, out)
+}
+@export(nemi_fdg_feeds_sound) fn feeds_sound(rules: [u32]) -> bool = feeds.sound_feed(rules)
+@export(nemi_fdg_feeds_sound_state) fn feeds_sound_state(state: [u32]) -> bool = feeds.sound_fed(state)
+@export(nemi_fdg_feeds_fits) fn feeds_fits(rules, state: [u32]) -> bool = feeds.fits(rules, state)
+@export(nemi_fdg_feeds_step) fn feeds_step(rules, state: [u32], tick: long, fire, reload, cancel: bool, draw: fn(long) -> long, told: [long]) -> bool = feeds.feed(rules, state, tick, fire, reload, cancel, draw, told)
+@export(nemi_fdg_feeds_sound_charge) fn feeds_sound_charge(c: [long], base: real.Fix, tiers: [u32], worth: [real.Fix]) -> bool = feeds.sound_charge(c, base, tiers, worth)
+@export(nemi_fdg_feeds_sound_charge_float) fn feeds_sound_charge_float(c: [long], base: real.Float, tiers: [u32], worth: [real.Float]) -> bool = feeds.sound_charge(c, base, tiers, worth)
+@export(nemi_fdg_feeds_sound_charged) fn feeds_sound_charged(state: [u32]) -> bool = feeds.sound_charged(state)
+@export(nemi_fdg_feeds_release) fn feeds_release(c: [long], base: real.Fix, tiers: [u32], worth: [real.Fix], held: long, told: [long], out: [real.Fix]) { feeds.release(c, base, tiers, worth, held, told, out) }
+@export(nemi_fdg_feeds_release_float) fn feeds_release_float(c: [long], base: real.Float, tiers: [u32], worth: [real.Float], held: long, told: [long], out: [real.Float]) { feeds.release(c, base, tiers, worth, held, told, out) }
+@export(nemi_fdg_feeds_charge) fn feeds_charge(c: [long], base: real.Fix, tiers: [u32], worth: [real.Fix], state: [u32], tick: long, held, cancel: bool, told: [long], out: [real.Fix]) -> int = feeds.charge(c, base, tiers, worth, state, tick, held, cancel, told, out)
+@export(nemi_fdg_feeds_charge_float) fn feeds_charge_float(c: [long], base: real.Float, tiers: [u32], worth: [real.Float], state: [u32], tick: long, held, cancel: bool, told: [long], out: [real.Float]) -> int = feeds.charge(c, base, tiers, worth, state, tick, held, cancel, told, out)
+@export(nemi_fdg_feeds_mounts) fn feeds_mounts(stats, slots, parts, changes: int, words: [long], numbers: [real.Fix], check: int) -> bool {
+	let m = feeds.mounts(stats, slots, parts, changes, words, numbers)
+	return check==0 ? feeds.sound_frame(m) : check==1 ? feeds.sound_parts(m) : feeds.sound(m)
+}
+@export(nemi_fdg_feeds_mounts_float) fn feeds_mounts_float(stats, slots, parts, changes: int, words: [long], numbers: [real.Float], check: int) -> bool {
+	let m = feeds.mounts(stats, slots, parts, changes, words, numbers)
+	return check==0 ? feeds.sound_frame(m) : check==1 ? feeds.sound_parts(m) : feeds.sound(m)
+}
+@export(nemi_fdg_feeds_sound_mounted) fn feeds_sound_mounted(mounted: [long]) -> bool = feeds.sound_mounted(mounted, 0)
+@export(nemi_fdg_feeds_stats) fn feeds_stats(stats, slots, parts, changes: int, words: [long], numbers: [real.Fix]) -> bool = feeds.stats(feeds.mounts(stats, slots, parts, changes, words, numbers))
+@export(nemi_fdg_feeds_stats_float) fn feeds_stats_float(stats, slots, parts, changes: int, words: [long], numbers: [real.Float]) -> bool = feeds.stats(feeds.mounts(stats, slots, parts, changes, words, numbers))
+@export(nemi_fdg_duels_sound_skill) fn duels_sound_skill(reacts, decides, misreads: long, beside: real.Fix) -> bool = duels.sound_skill(reacts, decides, misreads, beside)
+@export(nemi_fdg_duels_sound_skill_float) fn duels_sound_skill_float(reacts, decides, misreads: long, beside: real.Float) -> bool = duels.sound_skill(reacts, decides, misreads, beside)
+@export(nemi_fdg_duels_sound_blow) fn duels_sound_blow(words: [long], numbers: [real.Fix]) -> bool = duels.sound_blow(words, numbers, -duels.BLOW)
+@export(nemi_fdg_duels_sound_blow_float) fn duels_sound_blow_float(words: [long], numbers: [real.Float]) -> bool = duels.sound_blow(words, numbers, -duels.BLOW)
+@export(nemi_fdg_duels_sound_one) fn duels_sound_one(words: [long], numbers: [real.Fix]) -> bool = duels.sound_one(words, numbers, 0)
+@export(nemi_fdg_duels_sound_one_float) fn duels_sound_one_float(words: [long], numbers: [real.Float]) -> bool = duels.sound_one(words, numbers, 0)
+@export(nemi_fdg_duels_sound_seen) fn duels_sound_seen(words: [long], numbers: [real.Fix]) -> bool = duels.sound_seen(words, numbers)
+@export(nemi_fdg_duels_sound_seen_float) fn duels_sound_seen_float(words: [long], numbers: [real.Float]) -> bool = duels.sound_seen(words, numbers)
+@export(nemi_fdg_duels_target) fn duels_target(x, y, z: real.Fix, me, team: long, words: [long], numbers: [real.Fix], prefer: long) -> int = duels.target(space.Three { x, y, z }, me, team, words, numbers, prefer)
+@export(nemi_fdg_duels_target_float) fn duels_target_float(x, y, z: real.Float, me, team: long, words: [long], numbers: [real.Float], prefer: long) -> int = duels.target(space.Three { x, y, z }, me, team, words, numbers, prefer)
+@export(nemi_fdg_duels_sound_blade) fn duels_sound_blade(w: [long], r: [real.Fix]) -> bool = duels.sound_blade(w, r)
+@export(nemi_fdg_duels_sound_blade_float) fn duels_sound_blade_float(w: [long], r: [real.Float]) -> bool = duels.sound_blade(w, r)
+@export(nemi_fdg_duels_sound_memory) fn duels_sound_memory(memory: [long]) -> bool = duels.sound_memory(memory, 0)
+@export(nemi_fdg_duels_blade) fn duels_blade(w: [long], r: [real.Fix], blows: [long], known: bool, met, words: [long], numbers: [real.Fix], tick: long, dice: [long]) -> int = duels.blade(w, r, blows, known, met, words, numbers, tick, dice)
+@export(nemi_fdg_duels_blade_float) fn duels_blade_float(w: [long], r: [real.Float], blows: [long], known: bool, met, words: [long], numbers: [real.Float], tick: long, dice: [long]) -> int = duels.blade(w, r, blows, known, met, words, numbers, tick, dice)
+@export(nemi_fdg_duels_sound_gun) fn duels_sound_gun(w: [long], r: [real.Fix]) -> bool = duels.sound_gun(w, r)
+@export(nemi_fdg_duels_sound_gun_float) fn duels_sound_gun_float(w: [long], r: [real.Float]) -> bool = duels.sound_gun(w, r)
+@export(nemi_fdg_duels_sound_gun_memory) fn duels_sound_gun_memory(memory: [long], beside: [real.Fix]) -> bool = duels.sound_gun_memory(memory, 0, beside, 0)
+@export(nemi_fdg_duels_sound_gun_memory_float) fn duels_sound_gun_memory_float(memory: [long], beside: [real.Float]) -> bool = duels.sound_gun_memory(memory, 0, beside, 0)
+@export(nemi_fdg_duels_sound_shooter) fn duels_sound_shooter(id, team, health: long, r: [real.Fix]) -> bool = duels.sound_shooter(id, team, health, r, 0)
+@export(nemi_fdg_duels_sound_shooter_float) fn duels_sound_shooter_float(id, team, health: long, r: [real.Float]) -> bool = duels.sound_shooter(id, team, health, r, 0)
+@export(nemi_fdg_duels_sound_covers) fn duels_sound_covers(spots: [long], places: [real.Fix]) -> bool = duels.sound_covers(spots, places)
+@export(nemi_fdg_duels_sound_covers_float) fn duels_sound_covers_float(spots: [long], places: [real.Float]) -> bool = duels.sound_covers(spots, places)
+@export(nemi_fdg_duels_cover) fn duels_cover(costs: long, x, y, z: real.Fix, spots: [long], places: [real.Fix]) -> int = duels.cover(costs, space.Three { x, y, z }, spots, places)
+@export(nemi_fdg_duels_cover_float) fn duels_cover_float(costs: long, x, y, z: real.Float, spots: [long], places: [real.Float]) -> int = duels.cover(costs, space.Three { x, y, z }, spots, places)
+@export(nemi_fdg_duels_gun) fn duels_gun(w: [long], r: [real.Fix], rules, state: [u32], words: [long], numbers: [real.Fix], spots: [long], places: [real.Fix], tick: long, dice: [long]) -> int = duels.gun(w, r, rules, state, words, numbers, spots, places, tick, dice)
+@export(nemi_fdg_duels_gun_float) fn duels_gun_float(w: [long], r: [real.Float], rules, state: [u32], words: [long], numbers: [real.Float], spots: [long], places: [real.Float], tick: long, dice: [long]) -> int = duels.gun(w, r, rules, state, words, numbers, spots, places, tick, dice)
+
+// Jobs that wait for places: workflows.fdg.
+@export(nemi_fdg_workflows_work) fn workflows_work(horizon: long, pools, changes, jobs, steps, more, kept: [long], wrong: [int]) -> long = workflows.work(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, wrong)
+@export(nemi_fdg_workflows_duration) fn workflows_duration(step: [long], index: int, seed: u64, job: long) -> long = workflows.duration(step, -index, 0, seed, job)
+@export(nemi_fdg_workflows_run) fn workflows_run(horizon: long, pools, changes, jobs, steps, more, kept: [long], seed: u64, told, places, sums: [long]) -> int = workflows.once(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, seed, told, places, sums)
+@export(nemi_fdg_workflows_compare) fn workflows_compare(horizon: long, pools, changes, jobs, steps, more, kept: [long], horizon2: long, pools2, changes2, jobs2, steps2, more2, kept2: [long], repeats: long, seed: u64, runs, sums: [long]) -> int {
+	let a = workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }
+	let b = workflows.Sheet { horizon: horizon2, pools: pools2, changes: changes2, jobs: jobs2, steps: steps2, more: more2, kept: kept2 }
+	return workflows.compare(a, b, repeats, seed, runs, sums)
+}
+@export(nemi_fdg_workflows_before) fn workflows_before(a, b: [long], first: long) -> bool = workflows.before(a, b, first)
+@export(nemi_fdg_workflows_search) fn workflows_search(horizon: long, pools, changes, jobs, steps, more, kept: [long], choices, options, others, limits: [long], seed: u64, counts: [long], wrong: [int]) -> [long] = workflows.search(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, choices, options, others, limits, seed, counts, wrong)
+@export(nemi_fdg_workflows_demand) fn workflows_demand(ids, comes: [long], horizon: long, t: [long], seed: u64, peak: bool, out: [long]) -> bool = workflows.demand(ids, comes, horizon, t, seed, peak, out)
+@export(nemi_fdg_workflows_sound_trial) fn workflows_sound_trial(horizon: long, pools, changes, jobs, steps, more, kept: [long], limits, t: [long]) -> int = workflows.sound_trial(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, limits, t)
+@export(nemi_fdg_workflows_trial) fn workflows_trial(horizon: long, pools, changes, jobs, steps, more, kept: [long], limits, t: [long], seed: u64, out: [long]) -> int = workflows.trial(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, limits, t, seed, out)
+// A person as a capsule in the world of bodies: capsule_walk.fdg for engine/physics/Character.h.
+@export(nemi_fdg_walk_sound) fn walk_sound(p: [f32]) -> bool = capsule_walk.sound(p)
+@export(nemi_fdg_walk_step) fn walk_step(p, s, wish: [f32], keys: int, dt: f32, turn: [f32], turned, ground, pushes: bool, self: long, talk: [f32], ids: [long], touched: [capsule_walk.WalkTouch], planes: [capsule_walk.WalkPlane], list: [capsule_walk.WalkPush], count: [int], ask: fn(int) -> int) -> int {
+	let h = capsule_walk.host(p, talk, ids, touched, planes, ask, self, turn, false, ground)
+	return turned ? capsule_walk.step_turned(h, p, s, wish, keys, dt, list, count, pushes) : capsule_walk.step(h, p, s, wish, keys, dt, list, count, pushes)
+}
+@export(nemi_fdg_walk_sweep) fn walk_sweep(p, s, speed: [f32], dt: f32, turn: [f32], self: long, talk: [f32], ids: [long], touched: [capsule_walk.WalkTouch], planes: [capsule_walk.WalkPlane], list: [capsule_walk.WalkPush], count: [int], ask: fn(int) -> int) -> bool =
+	capsule_walk.sweep(capsule_walk.host(p, talk, ids, touched, planes, ask, self, turn, true, true), p, s, speed, dt, list, count)
+@export(nemi_fdg_walk_pack) fn walk_pack(x, z, yaw: f32, keys: int) -> long = capsule_walk.pack(x, z, yaw, keys)
+@export(nemi_fdg_walk_unpack) fn walk_unpack(all: long, out: [f32]) -> int = capsule_walk.unpack(all, out)

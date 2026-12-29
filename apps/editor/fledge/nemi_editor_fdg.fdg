@@ -5,6 +5,8 @@ use agent_settings as agents
 use agent_work
 use agent_runs as agent_journal
 use app_icons
+use icon_set
+use launch_look
 use launch_screens as launch
 use asset_links as links
 use asset_moves as moves
@@ -1172,72 +1174,77 @@ fn _split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [s
 
 // ---- app_icons.fdg
 
-// The looks and the pictures that game.json (JsonRows of C++) asks for, in the order of app_icons.fdg.
-@export(nemi_editor_fdg_app_icon_looks) fn app_icon_looks(texts: [u8], spots: [int]) -> [app_icons.IconLook]! {
-	return app_icons.settings(data.tree(texts, texts, _spots(spots), 0))?.looks
-}
-
-@export(nemi_editor_fdg_app_icon_images) fn app_icon_images(texts: [u8], spots: [int]) -> [str]! {
-	return app_icons.settings(data.tree(texts, texts, _spots(spots), 0))?.images
-}
-
 @export(nemi_editor_fdg_app_icon_drawn) fn app_icon_drawn(px: [u8], w, h, size: int, look: app_icons.IconLook) -> [u8] {
 	return app_icons.drawn(pictures.Picture { w: w, h: h, px: px }, size, look)
 }
 
-// The files with pictures for a platform, or with `inside` the pictures within its one file, and three numbers for each.
-@export(nemi_editor_fdg_app_icon_files) fn app_icon_files(platform, name: str, back, single, inside: bool) -> [str] {
-	return (inside ? app_icons.parts(platform) : app_icons.jobs(platform, name, back, single)).files
+// ---- icon_set.fdg, launch_look.fdg. `texts` and `spots`: game.json as rows, see _spots.
+
+// `usual` stands for the picture for all icons if the game names none.
+fn _icon_set(texts: [u8], spots: [int], usual: str) -> icon_set.Studio! {
+	let all = app_icons.settings(data.tree(texts, texts, _spots(spots), 0))?
+	if all.images[app_icons.MASTER]=="" { all.images[app_icons.MASTER] = usual }
+	return icon_set.open(all, [])
 }
 
-@export(nemi_editor_fdg_app_icon_rows) fn app_icon_rows(platform: str, back, single, inside: bool) -> [int] {
-	return (inside ? app_icons.parts(platform) : app_icons.jobs(platform, "", back, single)).rows
+@export(nemi_editor_fdg_icon_wanted) fn icon_wanted(texts: [u8], spots: [int], usual: str) -> [str]! {
+	return icon_set.wanted(_icon_set(texts, spots, usual)?)
 }
 
-// The texts among the files. `words` is what the function of app_icons.fdg takes.
-@export(nemi_editor_fdg_app_icon_text) fn app_icon_text(what: str, words: [str], c: pictures.Color, back, single: bool) -> str {
-	return match what {
-		"ios folder" => app_icons.ios_folder()
-		"ios catalogue" => app_icons.ios_catalogue()
-		"android colour" => app_icons.android_colour(c)
-		"android layers" => app_icons.android_layers(back, single)
-		"web manifest" => app_icons.web_manifest(words[0], words[1], words[2], words[3], words[4])
-		"web head" => app_icons.web_head(words[0], words[1])
-		"linux entry" => app_icons.linux_entry(words[0], words[1])
-		"see through" => app_icons.see_through(words[0], c, back)
-		_ => ""
+// The pictures that icon_wanted named: three numbers for each (width, height, where it begins in `px`), and why it could not be read.
+fn _icon_studio(texts: [u8], spots: [int], usual: str, sizes: [int], px: [u8], faults: [str]) -> icon_set.Studio! {
+	let s = _icon_set(texts, spots, usual)?
+	let names = icon_set.wanted(s)
+	for i in 0..len(names) {
+		if faults[i]!="" {
+			s.faults[names[i]] = faults[i]
+			continue
+		}
+		let from = sizes[3*i+2]
+		s.sources[names[i]] = pictures.Picture { w: sizes[3*i], h: sizes[3*i+1], px: px[from..from+4*sizes[3*i]*sizes[3*i+1]] }
 	}
+	return s
 }
 
-@export(nemi_editor_fdg_app_icon_uses) fn app_icon_uses(images: [str]) -> [str] = app_icons.uses(images)
+// The picture for all icons and what is wrong.
+@export(nemi_editor_fdg_icon_check) fn icon_check(texts: [u8], spots: [int], usual: str, sizes: [int], px: [u8], faults: [str]) -> [str]! {
+	let s = _icon_studio(texts, spots, usual, sizes, px, faults)?
+	icon_set.check(s)
+	let out = [s.icons.images[app_icons.MASTER]]
+	for x in s.warnings { push(out, x) }
+	return out
+}
 
-@export(nemi_editor_fdg_app_icon_issues) fn app_icon_issues(path, key: str, w, h: int) -> [str] = app_icons.issues(path, key, w, h)
+// What is wrong, "", and the label, width, height and pixels of each picture; without a platform those of the sheet with all.
+@export(nemi_editor_fdg_icon_preview) fn icon_preview(texts: [u8], spots: [int], usual: str, sizes: [int], px: [u8], faults: [str], platform: str) -> [str]! {
+	let s = _icon_studio(texts, spots, usual, sizes, px, faults)?
+	icon_set.check(s)
+	let p = icon_set.preview(s, platform)
+	let out = map(s.warnings, x => x)
+	push(out, "")
+	var from = 0
+	for i in 0..len(p.labels) {
+		let end = from+4*p.sizes[2*i]*p.sizes[2*i+1]
+		push(out, p.labels[i])
+		push(out, str(p.sizes[2*i]))
+		push(out, str(p.sizes[2*i+1]))
+		push(out, str(p.px[from..end]))
+		from = end
+	}
+	return out
+}
 
-@export(nemi_editor_fdg_app_icon_preview_texts) fn app_icon_preview_texts() -> [str] = app_icons.previews().texts
+// The picture of the launch screen and its colour; nothing without a screen.
+@export(nemi_editor_fdg_launch_look) fn launch_look_of(texts: [u8], spots: [int]) -> [str] {
+	let l = launch_look.launch_of(data.tree(texts, texts, _spots(spots), 0))
+	return l.is_on ? [l.image, app_icons.hex(l.back)] : []
+}
 
-@export(nemi_editor_fdg_app_icon_preview_rows) fn app_icon_preview_rows() -> [int] = app_icons.previews().rows
-
-@export(nemi_editor_fdg_app_icon_sheet) fn app_icon_sheet(texts: [str], sizes, places: [int]) -> [u8] {
-	return app_icons.sheet(texts, sizes, places)
+@export(nemi_editor_fdg_first_pictures) fn first_pictures(texts: [u8], spots: [int]) -> [str] {
+	return launch_look.first_pictures(data.tree(texts, texts, _spots(spots), 0))
 }
 
 // ---- launch_screens.fdg
-
-@export(nemi_editor_fdg_launch_sizes) fn launch_sizes(platform: str, scale: f32) -> [int] = launch.sizes(platform, scale)
-
-@export(nemi_editor_fdg_launch_text) fn launch_text(what: str, l: launch.Launch) -> str {
-	return match what {
-		"ios colour" => launch.ios_colour(l)
-		"ios images" => launch.ios_images()
-		"ios screen" => launch.ios_screen(l)
-		"android colour" => launch.android_colour(l)
-		"android window" => launch.android_window(l)
-		"android theme" => launch.android_theme()
-		"android 12 theme" => launch.android_12_theme(l)
-		"web head" => launch.web_head(l)
-		_ => ""
-	}
-}
 
 // `size` gets width and height of the strip and the distance from a frame to the next; the first is at the last two.
 @export(nemi_editor_fdg_launch_strip) fn launch_strip(times: [f32], w, h: int, size: [int]) -> [u8] {
