@@ -31,6 +31,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | What is chosen for a frame: the quality of a slow device, the lens of close views, squares of the screen for MACRO, lamps and their cells, rooms with mirrors | `quality_steps.fdg`, `lens_focus.fdg`, `screen_tiles.fdg`, `lamp_cells.fdg`, `mirror_rooms.fdg` | the code in `QualityGovernor.cpp`, `MacroFocus.h`, `MacroScreenTiles.h`, `MacroAdaptiveReplay.h`, `MacroReplayFairness.h`, `MacroScreenResolve.h`, `LumaWeaveLights.h`, `LumaWeaveClusters.h`, `ReflectionProbes.h` |
 | Movements of a camera: behind a character, on a boom, on rails, around a planet, shaking, by mouse, for two eyes | `camera_ground.fdg`, `camera_boom.fdg`, `camera_rail.fdg`, `camera_planet.fdg`, `camera_lens.fdg`, `camera_rig.fdg` | the code in `Camera*.h` of `engine/render` and in `Camera.h`, `ThirdPersonCamera.h` of `engine/gameplay` |
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
+| Who owns pages of shadows: the atlas and its table, the space of the sun, casters of a frame, pages of the sun and of lamps | `shadow_owner.fdg`, `sun_space.fdg`, `shadow_draws.fdg`, `sun_pages.fdg`, `lamp_pages.fdg`, `page_rows.fdg` | the headers under "Ready, waits for its callers" |
 | Pages of shadows on the graphics card: the atlas, its table, the passes that draw pages | `shadow_atlas.fdg` | the code in `VirtualShadowDepthAtlas.h` |
 | The draw that asks which pages the picture needs | `shadow_seek.fdg` | the code in `SunShadowReceiverFeedback.h`, `VirtualShadowLocalFeedback.h` |
 | Pages of the sun for scenes with their own shaders: regions, copies, the atlas of what stays | `shadow_tiles.fdg` | the code in `SunVirtualShadows.h` |
@@ -786,6 +787,15 @@ fail and when the one who draws a page gives up. What a page is, which are wante
 **Slower, for the work on speed before 6.0.0** (Clang, Linux container): 256 pages drawn in a frame 841 / 760 microseconds, a frame of `SunVirtualShadows` that
 draws 36 pages 26 / 23.
 
+### Owners of the pages
+
+`shadow_owner.fdg` is the atlas with its table and the frames of both kinds of light, `sun_space.fdg` the space of the sun and who may read whose pages,
+`shadow_draws.fdg` how the things in a page are drawn (whole, or by leaves of STRATA), `sun_pages.fdg` the casters of a frame and the pages of the sun,
+`lamp_pages.fdg` the places of lamps and their pages, `page_rows.fdg` the upload of changed rows of a table. Nobody calls them yet.
+
+Compared with the C++ of 71045111d8 on 1200 random games, with devices that refuse now and then: 4404229 calls of the device, 18496 frames, 215293 pages drawn,
+16400 runs by leaves of the sun and 42098 of lamps, 5808 that failed, all with the same calls, numbers and seats. Not measured: speed.
+
 ## Groups of triangles and boxes
 
 `mesh_clusters.fdg` divides a model with many triangles into groups and makes a coarser form of each; `Renderer3D` asks once per draw which of them to
@@ -1305,4 +1315,17 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/MacroVirtualPoints.cpp`: `macro_points.fdg`
 - `engine/render/MacroVirtualPoints.h`: `macro_points.fdg`
 - `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
+- `engine/render/VirtualShadowDepthAtlas.h`: `shadow_owner.fdg`
+- `engine/render/VirtualShadowPageCache.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowDepthAtlas.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowClipmap.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowProjection.h`: `sun_space.fdg`
+- `engine/render/SunShadowAudience.h`: `sun_space.fdg`
+- `engine/render/SunShadowCasterPages.h`: `sun_pages.fdg`
+- `engine/render/SunShadowStrataLeaves.h`: `shadow_draws.fdg`
+- `engine/render/VirtualShadowLocalPages.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalProjection.h`: `lamp_shadow.fdg`
+- `engine/render/VirtualShadowLocalRaster.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalCasterPages.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLightRegistry.h`: `lamp_pages.fdg`
 - `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`

@@ -21,6 +21,31 @@ fn _place(rows: [data.Node], id: str) -> int {
 	return -1
 }
 
+fn _is_name(s: str) -> bool {
+	for c in s { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return s!=""&&len(s)<=64
+}
+
+// A graph of a shader that a page of Studio may send: names, places on the sheet, and not too much of it. Its compiler judges the rest.
+fn is_shader_draft(graph: data.Node) -> bool {
+	let domain = data.text_in(graph, "domain", "")
+	let nodes = data.member(graph, "nodes")
+	if domain!="material"&&domain!="postfx"&&domain!="particle"||nodes.kind!=data.LIST||len(nodes.items)>128 { return false }
+	let ids: {str: bool} = {}
+	for node in nodes.items {
+		if !_is_name(_id(node))||!_is_name(data.text_in(node, "op", ""))||has(ids, _id(node)) { return false }
+		ids[_id(node)] = true
+		let at = data.member(node, "position")
+		if at.kind!=data.NOTHING {
+			if at.kind!=data.LIST||len(at.items)!=2 { return false }
+			for x in at.items { if x.kind!=data.NUMBER||!is_f64(x.text)||!(abs(f64(x.text))<=1000000.0) { return false } }
+		}
+		let inputs = data.member(node, "inputs")
+		if inputs.kind!=data.NOTHING&&(inputs.kind!=data.LIST||len(inputs.items)>16) { return false }
+	}
+	return len(data.indented(graph, -1))<=262144
+}
+
 fn _exists(graph: data.Node, list, id: str) -> bool = id!=""&&_place(_items(graph, list), id)>=0
 
 fn _entry(graph: data.Node, list, id: str) -> int! {
@@ -500,4 +525,9 @@ fn table() -> [ops.Op] {
 		_op("fields", a => _fields(ops.text_param(a, "family", ""), data.member(a.params, "node"))),
 		_op("new_graph", _ => new_graph()), _op("sort", a => changed(a.params, "sort", "", "", "")),
 	]
+}
+
+test "a draft of a shader" {
+	let good = "{\"domain\":\"material\",\"nodes\":[{\"id\":\"a\",\"op\":\"mix\",\"position\":[1,-2.5],\"inputs\":[]}]}"
+	assert is_shader_draft(data.parse(good)?)&&!is_shader_draft(data.parse(replace(good, "mix", "m x"))?)&&!is_shader_draft(data.parse(replace(good, "-2.5", "1000001"))?)
 }
