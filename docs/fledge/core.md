@@ -157,6 +157,11 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `libraries/include/nemilib/world/WorldProcessesPlanetForestPipeline.h` uses `game/process_forest.fdg` for ordered forest batches.
+- `libraries/include/nemilib/world/EvolvePlanetNaturalFalls.h` uses `game/process_forest_falls.fdg` and `game/process_consequences.fdg`.
+- `libraries/include/nemilib/world/PlanetForestPendingDelivery.h` uses `game/process_forest_falls.fdg` for outstanding receipts.
+- `libraries/include/nemilib/world/EvolvePlanetForestRetirement.h` uses `game/process_forest_falls.fdg` for spent bodies.
+
 - `engine/world/EvolvePlanetDeadwood.h` uses `game/process_deadwood.fdg` and `game/process_forest_placement.fdg`.
 - `libraries/include/nemilib/world/EvolvePlanetNutrients.h` uses `game/process_deadwood.fdg` and `dead_wood.fdg`.
 - `libraries/include/nemilib/world/EvolvePlanetForestEcology.h` uses `game/process_ecology.fdg` and `forest.fdg`.
@@ -577,3 +582,9 @@ Check live terrain, stale weather and body isolation on the planetary demo.
 Install shared roots, mapped weather, growth, decay and nutrients in order.
 Publish each due batch atomically. Check woody and grass plants through
 the ordinary project installer with replay and save continuation.
+
+### Forest fall receipts in ordinary matches
+
+Keep the durable capsule ledger in the same commit as the forest update.
+Verify a fallen tree, restore, single delivery and rejection of physics on
+a peer without the single-authority host.

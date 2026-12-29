@@ -1,3 +1,5 @@
+use game/process_consequences as bodies
+use game/process_roots as roots
 use game/pairs
 use game/pools
 use game/archive as ar
@@ -96,4 +98,37 @@ test "scheduled forest rejects counter overflow without publishing staged owners
 	p.status = trees.fresh()
 	assert str(run.write(m.run))==str(before)
 	assert trees.advance(m.g,s,p)&&pairs.the(p.status).completed==1
+}
+
+fn _capsules(physics:bool) -> run.Run! {
+	let w = _demo()?
+	let rules = data.parse(w.rules)?
+	let doc = data.parse("{\"growthInterval\":1,\"decayInterval\":1,\"nutrientInterval\":4,\"naturalFallPermille\":1000,"+
+		"\"species\":[{\"id\":1,\"matureTicks\":1,\"lifespanTicks\":2,\"naturalFallBody\":{\"radiusCm\":15,\"halfHeightCm\":100}}],"+
+		"\"plants\":[{\"entity\":\"local_slot\",\"species\":1,\"key\":1}]}")?
+	let cfg = data.member(data.member(rules,"nativeModules").items[0],"config")
+	data.put(cfg,"planetForest",doc)
+	if physics { data.put(cfg,"planetForestPhysics",data.parse("true")?) }
+	w.rules = data.write(rules)
+	return setup.begin(w)?.run
+}
+
+test "scheduled forest publishes a durable capsule once without a physics host" {
+	if let _ = _capsules(true) { assert false } else why { assert starts_with(why,"planetForestPhysics") }
+	let r = _capsules(false)?
+	assert run.step(r)
+	let before = run.moment(r)
+	for _ in 0..5 { assert run.step(r) }
+	assert _status(r).rejected==0&&_status(r).deaths==1
+	let log = bodies.io(_resource(r,bodies.ID),bodies.fresh())
+	assert len(log.bodies)==1&&log.bodies[0].shape==bodies.CAPSULE
+	let events = roots.io(_resource(r,roots.ID),roots.fresh())
+	assert len(events.events)==1&&len(roots.pending(events))==0
+	let expected = run.write(r)
+	run.go_back(r,before)
+	for _ in 0..5 { assert run.step(r) }
+	assert str(run.write(r))==str(expected)
+	let peer = _capsules(false)?
+	assert run.read(peer,expected)==""&&run.step(peer)
+	assert len(bodies.io(_resource(peer,bodies.ID),bodies.fresh()).bodies)==1
 }

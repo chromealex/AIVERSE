@@ -3,6 +3,7 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-forest-capsules.md",
     "engine/fledge/game/process_forest.fdg",
     "tests/fledge/modules/process_forest_test.fdg",
     "docs/agent-handoffs/fledge-core-forest-schedule.md",

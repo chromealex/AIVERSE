@@ -10,6 +10,7 @@ use game/persistent_ecs as kept
 use game/pools
 use game/process_banks as banks
 use game/process_climate as climate
+use game/process_consequences as bodies
 use game/process_deadwood as wood
 use game/process_ecology as ecology
 use game/process_evolve as regions
@@ -38,6 +39,7 @@ struct Runtime {
 	plants:placement.Runtime
 	growth:ecology.Runtime
 	dead:wood.Runtime
+	physical:bodies.Runtime?
 }
 
 fn fresh() -> Status = Status {attempt:processes.NEVER,success:processes.NEVER,completed:0,rejected:0,births:0,deaths:0,decayed:0,absorbed:0,advected:0}
@@ -93,7 +95,9 @@ fn _batch(g:game.Game,s:surface.Surface,p:Runtime,h:Status,decay,nutrient:bool) 
 		let result = wood.decay(v,c,cfg.decay,(id,pos)=>_decay(b,id,pos))?
 		decayed = _add(decayed,result.decayed)?
 	}
-	if !falls.step(c,next.state,v,cfg) { return none }
+	var staged:bodies.Resource? = none
+	if let owner = p.physical { staged = bodies.clone(owner.value?) }
+	if !falls.step_with(c,next.state,v,cfg,staged) { return none }
 	if nutrient {
 		let result = wood.nutrients(v,c,cfg.nutrient,(id,pos)=>_rain(b,id,pos),none)?
 		absorbed = _add(absorbed,result.absorbed)?
@@ -103,6 +107,7 @@ fn _batch(g:game.Game,s:surface.Surface,p:Runtime,h:Status,decay,nutrient:bool) 
 	let completed = _add(h.completed,1)?
 	let births = _add(h.births,u64(len(next.born)))?
 	let deaths = _add(h.deaths,u64(len(next.died)))?
+	if let owner = p.physical { owner.value = staged }
 	state.land = c.land
 	p.plants.roots.delivery = c.delivery
 	p.dead.value = v
@@ -141,8 +146,10 @@ fn _set(p:Runtime,x:Status?) { p.status = x }
 
 fn install(r:run.Run,doc,map_:data.Node,placed:[pools.Entity],areas:regions.Runtime?,edges:banks.Runtime?) -> Runtime! {
 	let cfg = policy.parse(doc,map_)?
-	if len(cfg.bodies)>0 { fail("planetForest capsule recipes require a consequence owner") }
 	let places = placement.prepare(r,map_,placed)?
+	for body in places.s.bodies {
+		if !has(cfg.scales,body.id) { cfg.scales[body.id] = num.ratio(6,100) }
+	}
 	let weather = climate.parse(places,doc)?
 	var existing:roots.Runtime? = none
 	if let e = edges { existing = e.roots_owner }
@@ -150,7 +157,9 @@ fn install(r:run.Run,doc,map_:data.Node,placed:[pools.Entity],areas:regions.Runt
 	if let e = edges { e.trees = plants.authority }
 	let growth = ecology.install(r)?
 	let dead = wood.install(r,places.s,cfg.baseline)?
-	let p = Runtime {status:fresh(),cfg,weather,areas,plants,growth,dead}
+	var physical:bodies.Runtime? = none
+	if len(cfg.bodies)>0 { physical = bodies.install(r)? }
+	let p = Runtime {status:fresh(),cfg,weather,areas,plants,growth,dead,physical}
 	kept.resource(r.parts,ID,1,()=>p.status,x=>_set(p,x),fresh,io)
 	run.add(r,ID,false,g=>_tick(g,p))
 	return p
