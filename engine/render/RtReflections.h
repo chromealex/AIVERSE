@@ -127,6 +127,7 @@ private:
 public:
     // Lights at hits of the last dispatch (LumaWeave), for the PRISMA report; 0 = none.
     uint32_t lumaLightCount() const { return uint32_t(state_[7]); }
+    std::span<int64_t> state() { return state_; }   // for post_traced.fdg
     bool lumaShaderAvailable() const;
 private:
     uint32_t capacity_ = 0;
