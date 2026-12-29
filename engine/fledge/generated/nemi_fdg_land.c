@@ -2947,16 +2947,37 @@ __attribute__((visibility("default"))) LandMade nemi_fdg_land_make(void *fl_a0, 
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_land_may(LandAsk fl_a0) {
-	tn_lib_ok();
-	uint8_t x = f_land_may(fl_in_LandAsk(fl_a0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_land_may(fl_in_LandAsk(fl_a0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) LandWear nemi_fdg_land_look(LandAsk fl_a0, bool fl_a1, bool fl_a2, bool fl_a3) {
-	tn_lib_ok();
-	S_land_passes_LandWear x = f_land_look(fl_in_LandAsk(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0));
-	return fl_out_LandWear(x);
+	{
+		tn_lib_ok(); // a short call
+		S_land_passes_LandWear x = f_land_look(fl_in_LandAsk(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0));
+		return fl_out_LandWear(x);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_land_free(fl_arr_LandRoom fl_a0, int64_t fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_land_free(&s0, (int64_t)(fl_a1));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -2975,6 +2996,25 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_land_free(fl_arr_LandRoo
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_land_good_mask(LandMask fl_a0, int32_t fl_a1, fl_arr_Ring fl_a2, fl_arr_int fl_a3, fl_arr_BlockDraw fl_a4) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a2.ptr, fl_a2.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len) && tn_lib_whole(fl_a4.ptr, fl_a4.len))) {
+		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_arr s4 = { (tn_len)fl_a4.len, (tn_len)fl_a4.len, (void *)fl_a4.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_land_good_mask(fl_in_LandMask(fl_a0), (int32_t)(fl_a1), &s2, &s3, &s4);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -2997,6 +3037,13 @@ __attribute__((visibility("default"))) bool nemi_fdg_land_good_mask(LandMask fl_
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_land_good_seams(fl_arr_SeamVertex fl_a0, fl_arr_int fl_a1) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_ok(); // a short call
+		uint8_t x = f_land_good_seams(&s0, &s1);
+		return ((x) != 0);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {

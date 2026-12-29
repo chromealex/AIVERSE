@@ -1202,9 +1202,11 @@ fl_str nemi_fdg_gas_gpu_step(void *door, fl_arr_u32 parts, fl_arr_long now, fl_a
 fl_str nemi_fdg_gas_gpu_clear(void *door, fl_arr_u32 parts, fl_arr_long now, fl_arr_u32 walls, fl_arr_f32 box, int32_t n, int32_t rounds, fl_arr_f32 sources, fl_arr_f32 once, float seconds);
 fl_str nemi_fdg_gas_gpu_give(void *door, fl_arr_u32 parts, fl_arr_long now, fl_arr_f32 box, int32_t n, int32_t states, int64_t slots, float smoke, float heat, float fuel);
 __attribute__((visibility("default"))) int64_t nemi_fdg_gas_gpu_bytes(int64_t fl_a0) {
-	tn_lib_ok();
-	int64_t x = f_gas_gpu_bytes((int64_t)(fl_a0));
-	return (int64_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int64_t x = f_gas_gpu_bytes((int64_t)(fl_a0));
+		return (int64_t)(x);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_gas_gpu_make(void *fl_a0, int64_t fl_a1, void *fl_a2, fl_arr_u32 fl_a3) {
 	tn_lib_frame fr;

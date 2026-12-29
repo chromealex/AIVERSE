@@ -7687,6 +7687,22 @@ __attribute__((visibility("default"))) void nemi_fdg_shore_wet(fl_arr_vec3 fl_a0
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) void nemi_fdg_shore_open(fl_arr_ShorePoint fl_a0, fl_arr_u8 fl_a1, int32_t fl_a2, int32_t fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_open_view_shores(&s0, &s1, (int32_t)(fl_a2), (int32_t)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7702,6 +7718,22 @@ __attribute__((visibility("default"))) void nemi_fdg_shore_open(fl_arr_ShorePoin
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) void nemi_fdg_shore_cliff_cells(fl_arr_ShorePoint fl_a0, ShoreLook fl_a1, int32_t fl_a2, int32_t fl_a3, float fl_a4, float fl_a5, int32_t fl_a6, int32_t fl_a7, float fl_a8, fl_arr_u8 fl_a9) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a9.ptr, fl_a9.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s9 = { (tn_len)fl_a9.len, (tn_len)fl_a9.len, (void *)fl_a9.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_cliff_cells(&s0, fl_in_ShoreLook(fl_a1), (int32_t)(fl_a2), (int32_t)(fl_a3), (float)(fl_a4), (float)(fl_a5), (int32_t)(fl_a6), (int32_t)(fl_a7), (float)(fl_a8), &s9);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7753,6 +7785,22 @@ __attribute__((visibility("default"))) fl_arr_ShoreSpan nemi_fdg_shore_auto(fl_a
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_fdg_shore_cliff(ShoreLook fl_a0, int32_t fl_a1, int32_t fl_a2, float fl_a3, float fl_a4, float fl_a5, bool fl_a6, bool fl_a7) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			float x = f_cliff(fl_in_ShoreLook(fl_a0), (int32_t)(fl_a1), (int32_t)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5), (uint8_t)((fl_a6) != 0), (uint8_t)((fl_a7) != 0));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (float)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		float none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7777,6 +7825,22 @@ __attribute__((visibility("default"))) float nemi_fdg_shore_cliff(ShoreLook fl_a
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_fdg_shore_beach(ShoreLook fl_a0, int32_t fl_a1, int32_t fl_a2, float fl_a3) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			float x = f_beach(fl_in_ShoreLook(fl_a0), (int32_t)(fl_a1), (int32_t)(fl_a2), (float)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (float)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		float none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7797,9 +7861,11 @@ __attribute__((visibility("default"))) float nemi_fdg_shore_beach(ShoreLook fl_a
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_fdg_shore_footprint(ShoreLook fl_a0, float fl_a1) {
-	tn_lib_ok();
-	float x = f_footprint_view_shores(fl_in_ShoreLook(fl_a0), (float)(fl_a1));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_footprint_view_shores(fl_in_ShoreLook(fl_a0), (float)(fl_a1));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_shore_material(fl_str fl_a0) {
 	tn_lib_frame fr;
