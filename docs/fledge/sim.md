@@ -96,6 +96,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Figures: overlays of clips with sections and marks, the controls of a face, the settings and the layout of the network that finds people | `montage.fdg`, `face_rig.fdg`, `capture_net.fdg` | the rules in `AnimationMontage.h`, `FacialControlRig.h`, `capture/NeuralPoseEstimator.h` |
 | Walking by a network: its note, what it is asked, examples, what it changes | `neural_walk.fdg` | the numbers of `director/NeuralLocomotionProvider.cpp` |
 | Meshes that move fast or change their shape and must not pass through each other within a tick | `mesh_sweep.fdg` | `SceneMeshSweep.inl`, `MeshSweep.inl`, `MeshImpact.inl` in `engine/physics` |
+| What the scene of rigid bodies lets in: bodies, meshes, pushes, first hits of rays, the pull of weather and magnets, boxes that are new or gone | `body_rules.fdg` | the rules in `physics/Scene.cpp`, `PhysisBox3D.h`, `PolarisBox3D.h`, `StaticBoxBindings.h` |
 | Scenes of rigid bodies: their JSON, the checks of bodies and joints, the last impulse that ends impacts of meshes | `body_scene_file.fdg` | the readers and checks in `physics/World.cpp`, `Scene.cpp`, `JointJson.h`, `MeshImpactLimit.h` |
 | Orbs of experience that fly to who collects them | `pickups.fdg` | the step in `mechanics/XpPickups.h` |
 | Summons with points, pity and rates | `summons.fdg` | the rules in `mechanics/Summons.h` |

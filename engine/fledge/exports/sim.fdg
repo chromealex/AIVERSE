@@ -9,6 +9,7 @@ use attention
 use bearing
 use bignum/huge
 use boats
+use body_rules
 use body_scene_file
 use boss_brain
 use boss_fight
@@ -1645,6 +1646,17 @@ fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], 
 @export(nemi_fdg_motor_wish_float) fn motor_wish_float(v: space.Three[real.Float], yaw: real.Float) -> space.Three[real.Float] = root_motor.wish(v, yaw)
 @export(nemi_fdg_motor_fair) fn motor_fair(moved, wished: space.Three[real.Fix]) -> bool = root_motor.fair(moved, wished)
 @export(nemi_fdg_motor_fair_float) fn motor_fair_float(moved, wished: space.Three[real.Float]) -> bool = root_motor.fair(moved, wished)
+
+// What the scene of rigid bodies lets in: body_rules.fdg for engine/physics.
+@export(nemi_fdg_body_straight) fn body_straight(q: [vec4]) -> bool = body_rules.straight(q)
+@export(nemi_fdg_body_possible) fn body_possible(b: body_rules.BodyAsked) -> bool = body_rules.possible(b)
+@export(nemi_fdg_body_mesh) fn body_mesh(points: [vec3], corners: [int], least: f32) -> bool = body_rules.mesh(points, corners, least)
+@export(nemi_fdg_body_pushed) fn body_pushed(p: body_rules.PushAsked, blow: [vec3]) -> bool = body_rules.pushed(p, blow)
+@export(nemi_fdg_body_firsts) fn body_firsts(hits: [body_rules.RayFound]) -> [int] = body_rules.firsts(hits)
+@export(nemi_fdg_body_weather) fn body_weather(wind, pull, own: space.Three[real.Fix], mass, falls: real.Fix) -> space.Three[real.Fix] = body_rules.weather(wind, pull, own, mass, falls)
+@export(nemi_fdg_body_weather_float) fn body_weather_float(wind, pull, own: space.Three[real.Float], mass, falls: real.Float) -> space.Three[real.Float] = body_rules.weather(wind, pull, own, mass, falls)
+@export(nemi_fdg_body_magnet_limit) fn body_magnet_limit(mass, faster: f64, others: long, own: f64) -> f64 = body_rules.magnet_limit(mass, faster, others, own)
+@export(nemi_fdg_body_reconcile) fn body_reconcile(wanted, held: [body_rules.BoxWish], order: [int], gone: [bool]) -> bool = body_rules.reconcile(wanted, held, order, gone)
 
 // Figures that move as others: figure_map.fdg, lipsync.fdg and traversal.fdg for engine/animation and libraries/include/nemilib/animation.
 @export(nemi_fdg_figure_map) fn figure_map_all(pairs: [figure_map.FigurePair], choice: figure_map.FigureChoice, source, target, from: [pose.Row], to: [pose.Row]) -> int {
