@@ -1,0 +1,125 @@
+// Hand weapons (engine/mechanics/Weapons.h): the kick of a shot, how far shots go apart, and a projectile that may bounce.
+//
+// GPU-TWIN: exempt. A few shots a tick, each asks the world once.
+use chances
+use real
+use space
+
+// `aim`: yaw and pitch away from where the hand points; `kick`: yaw and pitch of a shot, what comes back in a tick, the most. False: these make no sense.
+fn kicked[T: real.Real](aim, kick: [T], fired: bool) -> bool {
+	let zero = real.whole(kick[0], 0)
+	let back = kick[2]
+	let most = kick[3]
+	let low = real.minus(most)
+	if most<zero||real.ratio(zero, 1, 4)<most||back<zero||most<back { return false }
+	for i in 0..2 { if kick[i]<low||most<kick[i] { return false } }
+	for i in 0..2 {
+		let left = aim[i]-real.within(aim[i], real.minus(back), back)
+		aim[i] = real.within(left+(fired ? kick[i] : zero), low, most)
+	}
+	return true
+}
+
+// Two angles within `half`, in `out`.
+fn spread[T: real.Real](chance: [long], half: T, out: [T]) -> bool {
+	let zero = real.whole(half, 0)
+	if half<zero||real.ratio(zero, 1, 8)<half { return false }
+	let steps = real.steps(half)
+	for i in 0..2 { out[i] = steps==0 ? zero : real.from_steps(half, chances.below(chance, 2*steps+1)-steps) }
+	return true
+}
+
+value struct FlyingShot {
+	age, bounces: long
+	alive: bool
+}
+
+value struct ShotFlight {
+	shot: FlyingShot
+	taken, hit, bounced: bool // not taken: something makes no sense
+}
+
+const _FAR = 100000 // metres from the middle of the world
+const _FASTEST = 1000 // metres a second
+
+fn _within[T: real.Real](v: T, most: long) -> bool = !(v<real.whole(v, -most))&&!(real.whole(v, most)<v)
+
+fn _three[T: real.Real](n: [T], at: int) -> space.Three[T] = space.Three { x: n[at], y: n[at+1], z: n[at+2] }
+
+fn _keep[T: real.Real](n: [T], at: int, v: space.Three[T]) {
+	n[at] = v.x
+	n[at+1] = v.y
+	n[at+2] = v.z
+}
+
+// A tick. `n`: place and speed; `rules`: gravity, size, the part of the speed that a bounce leaves. `cast` looks along `ray` and gives back in it how
+// far it came, 0 to 1, and the direction out of what it hit.
+fn flown[T: real.Real](n, rules: [T], from: FlyingShot, life, most: long, dt: T, ray: [T], cast: fn() -> bool) -> ShotFlight {
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	var out = ShotFlight { shot: from, taken: false, hit: false, bounced: false }
+	if !from.alive||!(zero<dt)||one<dt||rules[0]<zero||real.whole(dt, 1000)<rules[0]||rules[1]<zero||real.whole(dt, 2)<rules[1]||rules[2]<zero||one<rules[2] { return out }
+	if life==0||life>100000||most>32||from.bounces>32||from.age>100000 { return out }
+	for i in 0..3 { if !_within(n[i], _FAR)||!_within(n[3+i], _FASTEST) { return out } }
+	out.taken = true
+	if from.age>=life {
+		out.shot.alive = false
+		return out
+	}
+	n[4] = real.most(n[4]-rules[0]*dt, real.whole(dt, -_FASTEST))
+	let speed = _three(n, 3)
+	let way = space.scaled(speed, dt)
+	_keep(ray, 0, way)
+	var at = _three(n, 0)
+	if cast() {
+		let side = _three(ray, 1)
+		at = space.plus(at, space.scaled(way, ray[0]))
+		_keep(ray, 1, side)
+		out.hit = true
+		out.bounced = from.bounces<most&&zero<space.dot(side, side)&&space.dot(speed, side)<zero
+		_keep(ray, 4, at)
+		if out.bounced {
+			out.shot.bounces = from.bounces+1
+			_keep(n, 3, space.scaled(space.gap(speed, space.scaled(side, real.times(space.dot(speed, side), 2))), rules[2]))
+			at = space.plus(at, space.scaled(side, real.ratio(dt, 1, 1000)))
+		} else {
+			out.shot.alive = false
+		}
+	} else {
+		at = space.plus(at, way)
+	}
+	_keep(n, 0, at)
+	for i in 0..3 {
+		if !_within(n[i], _FAR) {
+			n[i] = real.within(n[i], real.whole(dt, -_FAR), real.whole(dt, _FAR))
+			out.shot.alive = false
+		}
+	}
+	out.shot.age = from.age+1
+	if out.shot.age>=life { out.shot.alive = false }
+	return out
+}
+
+test "a kick goes back" {
+	let aim = [real.Fix { raw: 0 }, real.Fix { raw: 0 }]
+	let kick = [real.Fix { raw: 66 }, real.Fix { raw: 655 }, real.Fix { raw: 66 }, real.Fix { raw: 8192 }]
+	assert kicked(aim, kick, true)&&aim[1].raw==655
+	for _ in 0..10 { assert kicked(aim, kick, false) }
+	assert aim[1].raw==0
+}
+
+fn _floor(ray: [real.Fix]) -> bool {
+	ray[0] = real.Fix { raw: 32768 }
+	ray[1] = real.Fix { raw: 0 }
+	ray[2] = real.Fix { raw: 65536 }
+	ray[3] = ray[1]
+	return true
+}
+
+test "a ball falls and bounces" {
+	let f: fn(long) -> real.Fix = v => real.Fix { raw: v*65536 }
+	let n = [f(0), f(1), f(0), f(0), f(-10), f(0)]
+	let ray = array(7, f(0))
+	let flight = flown(n, [f(10), f(0), f(1)], FlyingShot { age: 0, bounces: 0, alive: true }, 100, 4, f(1), ray, () => _floor(ray))
+	assert flight.bounced&&flight.shot.alive&&flight.shot.age==1&&n[4].raw==20*65536
+}

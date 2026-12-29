@@ -5,6 +5,7 @@
 // Every command validates owner identity, real ECS actor and fresh nonce.
 // Spatial boarding is checked by BuildingLiftEcsBridge, while landing
 // approach/exit are confirmed by authoritative game movement callbacks.
+#include "engine/buildings/BuildingLiftCommandWire.h"
 #include "engine/buildings/BuildingLiftEcsBridge.h"
 #include <cstdint>
 #include <functional>
@@ -12,17 +13,6 @@
 #include <string>
 
 namespace nemi::building {
-enum class BuildingLiftCommandKind : uint8_t {
-    Call, Board, SelectFloor, Exit
-};
-struct BuildingLiftCommand {
-    uint64_t sceneId=0;
-    uint64_t actorId=0; // existing ECS Entity::packed()
-    uint64_t sequence=0; // strictly increasing per-actor request nonce
-    uint32_t liftFeature=0;
-    uint32_t floor=0;
-    BuildingLiftCommandKind kind=BuildingLiftCommandKind::Call;
-};
 struct BuildingLiftCommandResult {
     bool accepted=false;
     uint64_t sequence=0;

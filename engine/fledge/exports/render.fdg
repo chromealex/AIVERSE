@@ -2,7 +2,11 @@
 
 use air_sky
 use ao_covers
+use ao_build
+use ao_meshes
 use ao_ranges
+use ao_regions
+use ao_scratch
 use batch_choice
 use body_shapes
 use box_tests
@@ -4857,3 +4861,76 @@ fn _scene_chosen(c: strata_cull.Cull, m: strata_mask.Masks, o: strata_cull.Order
 @export(nemi_fdg_shadow_tiles_bind) fn shadow_tiles_bind(door: ptr, own: [u32], atlas_slot, table_slot, block_slot: int, block: [f32]) {
 	shadow_tiles.bind(gpu.Gpu { door }, own, atlas_slot, table_slot, block_slot, block)
 }
+
+// The trees that rays for shadows in corners run through, built by the graphics card: single steps (ao_build.fdg), room to sort in (ao_scratch.fdg), one
+// tree for all (ao_meshes.fdg), and trees of parts (ao_regions.fdg). `kernel` gives the pipeline of a kernel by its number in ao_build.fdg.
+@export(nemi_fdg_ao_source_good) fn ao_source_good(door: ptr, s: ao_build.AoSource, fence: long) -> bool = ao_build.source_good(gpu.Gpu { door }, s, fence)
+
+@export(nemi_fdg_ao_tree_of) fn ao_tree_of(triangles: long) -> ao_build.AoTree = ao_build.tree_of(triangles)
+
+@export(nemi_fdg_ao_sort_plan) fn ao_sort_plan(t: ao_build.AoTree) -> ao_build.AoSortPlan = ao_build.sort_plan(t)
+
+@export(nemi_fdg_ao_gather) fn ao_gather(door: ptr, kernel: int, s: ao_build.AoSource, origin: vec3, triangles: ao_build.AoBuffer, at, total: long) -> bool {
+	return ao_build.gather(gpu.Gpu { door }, kernel, s, origin, triangles, at, total)
+}
+
+@export(nemi_fdg_ao_gather_holes) fn ao_gather_holes(door: ptr, kernel: int, s: ao_build.AoSource, origin: vec3, triangles: ao_build.AoBuffer, at, total: long, about: ao_build.AoBuffer, about_at, room, texels: long) -> bool {
+	return ao_build.gather_holes(gpu.Gpu { door }, kernel, s, origin, triangles, at, total, about, about_at, room, texels)
+}
+
+@export(nemi_fdg_ao_worth_usable) fn ao_worth_usable(w: ao_build.AoWorth) -> bool = ao_build.usable(w)
+
+@export(nemi_fdg_ao_worth_rules) fn ao_worth_rules(r: ao_build.AoWorthRules) -> bool = ao_build.rules_good(r)
+
+@export(nemi_fdg_ao_wants_sorting) fn ao_wants_sorting(first, last: ao_build.AoWorth, r: ao_build.AoWorthRules, refits: long) -> bool = ao_build.wants_sorting(first, last, r, refits)
+
+@export(nemi_fdg_ao_worth_work) fn ao_worth_work(inner: long) -> long = ao_build.worth_work(inner)
+
+@export(nemi_fdg_ao_room_need) fn ao_room_need(triangles: long, sorts: bool) -> long = ao_scratch.need(triangles, sorts)
+
+@export(nemi_fdg_ao_room_can) fn ao_room_can(door: ptr, rooms: [ao_scratch.AoRoom], s: [ao_scratch.AoRoomState], n: long, sorts: bool, most: long, other: bool) -> bool {
+	return ao_scratch.can_make_room(gpu.Gpu { door }, rooms, s, n, sorts, most, other)
+}
+
+@export(nemi_fdg_ao_room_make) fn ao_room_make(door: ptr, rooms: [ao_scratch.AoRoom], s: [ao_scratch.AoRoomState], n: long, sorts: bool, most: long, other: bool) -> int {
+	return ao_scratch.make_room(gpu.Gpu { door }, rooms, s, n, sorts, most, other)
+}
+
+@export(nemi_fdg_ao_room_trim) fn ao_room_trim(door: ptr, rooms: [ao_scratch.AoRoom], s: [ao_scratch.AoRoomState], most, done: long) {
+	ao_scratch.trim_rooms(gpu.Gpu { door }, rooms, s, most, done)
+}
+
+@export(nemi_fdg_ao_room_drop) fn ao_room_drop(door: ptr, rooms: [ao_scratch.AoRoom], s: [ao_scratch.AoRoomState]) { ao_scratch.drop_rooms(gpu.Gpu { door }, rooms, s) }
+
+fn _ao_meshes(door: ptr, s: [ao_meshes.AoMeshState], m: [ao_meshes.AoMesh], kernel: fn(int) -> int) -> ao_meshes.Meshes = ao_meshes.Meshes { g: gpu.Gpu { door }, kernel, s, m }
+
+fn _ao_no_kernel() -> fn(int) -> int = which => 0
+
+@export(nemi_fdg_ao_mesh_publish) fn ao_mesh_publish(door: ptr, s: [ao_meshes.AoMeshState], m: [ao_meshes.AoMesh], kernel: fn(int) -> int, a: ao_meshes.AoMeshAsk, sources: [ao_build.AoSource]) -> int {
+	return ao_meshes.publish(_ao_meshes(door, s, m, kernel), a, sources)
+}
+
+@export(nemi_fdg_ao_mesh_trim) fn ao_mesh_trim(door: ptr, s: [ao_meshes.AoMeshState], m: [ao_meshes.AoMesh], most, done: long) { ao_meshes.trim(_ao_meshes(door, s, m, _ao_no_kernel()), most, done) }
+
+@export(nemi_fdg_ao_mesh_can_go) fn ao_mesh_can_go(door: ptr, s: [ao_meshes.AoMeshState], m: [ao_meshes.AoMesh], done: long) -> bool = ao_meshes.can_go(_ao_meshes(door, s, m, _ao_no_kernel()), done)
+
+@export(nemi_fdg_ao_mesh_drop) fn ao_mesh_drop(door: ptr, s: [ao_meshes.AoMeshState], m: [ao_meshes.AoMesh]) { ao_meshes.drop(_ao_meshes(door, s, m, _ao_no_kernel())) }
+
+// What AoRegional in C++ keeps, one array for each kind.
+fn _ao_regions(door: ptr, kernel: fn(int) -> int, s: [ao_regions.AoState], n: [ao_regions.AoCounts], parts: [ao_regions.AoPart], tops: [ao_regions.AoTop], free_triangles, free_nodes, free_places: [ao_ranges.AoRange], rooms: [ao_scratch.AoRoom], room_state: [ao_scratch.AoRoomState], probes: [ao_scratch.AoProbes], asked: [ao_scratch.AoProbe], signs: [ao_regions.AoSign], copies: [ao_regions.AoCopy]) -> ao_regions.Regions {
+	return ao_regions.Regions { g: gpu.Gpu { door }, kernel, s, n, parts, tops, free_triangles, free_nodes, free_places, rooms, room_state, probes, asked, signs, copies }
+}
+
+@export(nemi_fdg_ao_regions_publish) fn ao_regions_publish(door: ptr, s: [ao_regions.AoState], n: [ao_regions.AoCounts], parts: [ao_regions.AoPart], tops: [ao_regions.AoTop], free_triangles, free_nodes, free_places: [ao_ranges.AoRange], rooms: [ao_scratch.AoRoom], room_state: [ao_scratch.AoRoomState], probes: [ao_scratch.AoProbes], asked: [ao_scratch.AoProbe], signs: [ao_regions.AoSign], copies: [ao_regions.AoCopy], kernel: fn(int) -> int, a: ao_regions.AoScene, wishes: [ao_regions.AoWish], sources: [ao_build.AoSource], given: [ao_regions.AoCopy], texels, kept: [u32]) -> bool {
+	return ao_regions.publish(_ao_regions(door, kernel, s, n, parts, tops, free_triangles, free_nodes, free_places, rooms, room_state, probes, asked, signs, copies), a, wishes, sources, given, texels, kept)
+}
+
+// `what`: 0 may all go, 1 give back what is done until `most` bytes are left, 2 all goes, 3 count.
+@export(nemi_fdg_ao_regions_do) fn ao_regions_do(door: ptr, s: [ao_regions.AoState], n: [ao_regions.AoCounts], parts: [ao_regions.AoPart], tops: [ao_regions.AoTop], free_triangles, free_nodes, free_places: [ao_ranges.AoRange], rooms: [ao_scratch.AoRoom], room_state: [ao_scratch.AoRoomState], probes: [ao_scratch.AoProbes], asked: [ao_scratch.AoProbe], signs: [ao_regions.AoSign], copies: [ao_regions.AoCopy], what: int, most, done: long) -> bool {
+	let o = _ao_regions(door, _ao_no_kernel(), s, n, parts, tops, free_triangles, free_nodes, free_places, rooms, room_state, probes, asked, signs, copies)
+	if what==0 { return ao_regions.can_go(o, done) }
+	if what==1 { ao_regions.trim(o, most, done) } else if what==2 { ao_regions.drop(o) } else { ao_regions.count(o) }
+	return true
+}
+
+@export(nemi_fdg_ao_regions_boxes) fn ao_regions_boxes(s: [ao_regions.AoState], tops: [ao_regions.AoTop], copies: [ao_regions.AoCopy], ids: [u64], out: [u32]) -> bool = ao_regions.boxes(s[0], tops, copies, ids, out)

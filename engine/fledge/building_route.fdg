@@ -18,6 +18,34 @@ fn lift_of(id: str) -> int {
 	return i==9||i>=len(id) ? -1 : out
 }
 
+// By height, then z, then x.
+fn _lower(p: [f32], a, b: int) -> bool {
+	if p[a+1]!=p[b+1] { return p[a+1]<p[b+1] }
+	return p[a+2]!=p[b+2] ? p[a+2]<p[b+2] : p[a]<p[b]
+}
+
+// The way over the stairs `feature` between two heights: the middles of its steps and landings from below, or from above. `solids`: x, y,
+// z of both corners of each, `parts` the feature of those that are steps or landings and -1 for others.
+fn climb(solids: [f32], parts: [long], feature: long, low, high: f32, up: bool) -> [f32] {
+	let found: [int] = []
+	for i in 0..len(parts) { if parts[i]==feature&&!(solids[6*i+4]<low)&&!(solids[6*i+4]>high) { push(found, i) } }
+	let out: [f32] = []
+	for i in found {
+		push(out, (solids[6*i]+solids[6*i+3])*0.5)
+		push(out, solids[6*i+4])
+		push(out, (solids[6*i+2]+solids[6*i+5])*0.5)
+	}
+	let order: [int] = []
+	for i in 0..len(found) { push(order, 3*i) }
+	sort_by(order, (a, b) => _lower(out, a, b))
+	let way: [f32] = []
+	for k in 0..len(order) {
+		let at = order[up ? k : len(order)-1-k]
+		for n in 0..3 { push(way, out[at+n]) }
+	}
+	return way
+}
+
 // Connections of the way in order, each one plus 1, negative when it leads from its `to` to its `from`. `lifts` are the ones that work, asked
 // for only with `need_lift`. No connections: the two rooms are one.
 fn plan(rooms: [str], ids: [str], from, to: [str], kinds: [int], start, goal: str, stairs, elevators, need_lift: bool, lifts: [int]) -> [int]! {

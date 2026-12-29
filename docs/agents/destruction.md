@@ -32,7 +32,7 @@ cosmetic debris never enters the hash.
 | Algorithm | Stage | Twin | Check |
 |---|---|---|---|
 | Damage inbox drain, events, budgets (`Destruction.h`) | D1 | exempt: control/bookkeeping, O(requests) per tick | — |
-| Asset parse/instantiate (`Asset.h`), export (`libraries/modeling/Destruction.cpp`) | D2 | exempt: I/O and authoring, once per object/asset | — |
+| Asset parse/instantiate (`Asset.h`), export (`engine/fledge/model_break.fdg`) | D2 | exempt: I/O and authoring, once per object/asset | — |
 | Support graph cascade (`FractureEcs.h`, `GraphSupportCache`), unchanged | existing | supported set = `level != kNone` of the load-paths twin | bit for bit |
 | Area damage falloff (`Load.h` `areaDamageReference`) | D3 | `GpuDestructionLoad.h`, catalog `destruction.area_damage` | bit for bit in both modes (Q8 integer kernel) |
 | Load paths + island labelling (`Load.h` `loadPathsReference`; D9 shared load, gravity heights; D10 longest support chains) | D3, D9, D10 | `GpuDestructionLoad.h` (`Bfs`, `Parent`, `AccumulateShared`), catalog `destruction.load_paths` | bit for bit in both modes (integer BFS + atomic sums) |

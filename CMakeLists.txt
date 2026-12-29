@@ -1638,7 +1638,8 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/Effec
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
-target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
+                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
@@ -3587,7 +3588,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # MCP server for AI agents: drives the running editor live, or edits project files directly.
     add_executable(nemimcp tools/mcp/main.cpp)
-    target_link_libraries(nemimcp PRIVATE nemi_editor_core)
+    target_link_libraries(nemimcp PRIVATE nemi_editor_core nemi_build_fledge)
     target_compile_definitions(nemimcp PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
 
@@ -4325,7 +4326,7 @@ endif()
 # Material library and procedural textures (models agent): material_* / texture_* editor operations
 # (materials.json, rules view "materials" / "assign"); the Materials window previews them.
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/EditorEntityAdapter.cpp apps/editor/core/SceneEntityOps.cpp apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_models nemi_pack)
 endif()
 if(TARGET nemimcp)
@@ -5998,12 +5999,9 @@ endif()
 if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/Geometry.cpp
         libraries/modeling/Document.cpp libraries/modeling/Export.cpp
-        libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp
+        libraries/modeling/Clips.cpp libraries/modeling/SceneTools.cpp
         libraries/modeling/Script.cpp
-        libraries/modeling/Viewport.cpp libraries/modeling/Describe.cpp
-        libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
-        libraries/modeling/Edges.cpp
-        libraries/modeling/Joints.cpp
+        libraries/modeling/Viewport.cpp
         libraries/modeling/Sculpt.cpp)
     # 3D text and logos, model from a picture (docs/modeling.md); built-in fonts embedded at configure time.
     include(cmake/ModelingEmbedFonts.cmake)
