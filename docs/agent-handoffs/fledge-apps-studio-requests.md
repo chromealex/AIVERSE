@@ -33,5 +33,12 @@
 - `host_requests`: the old branches of `StudioHost.cpp` against the new ones with stand-ins for the panels, the operations and the renderer:
   requests of panels, cameras and captures 210,000, nature 100,000, finished drags 100,000: 0 differ. Wrong nature requests now throw
   `std::runtime_error` in place of `std::invalid_argument`, with the same text.
+- `flat_marks`, `planet_status`: the old drawing code of `StudioScene.cpp` against the new one over 60,000 random cameras (9.2 million
+  triangles, the same bits), the line under a planet for 60,000 random snapshots: 0 differ. 200 arrows of a picture 50 -> 8 us (the camera's
+  matrix was made anew for each place), the line 1.4 -> 3.6 us. Marks at places that are not finite are not drawn now.
+- `flat_hand`: the old `StudioPanelInput` against the new one, 375,000 samples and 293,000 events: 0 differ, a sample takes 4.7 -> 4.8 us;
+  `StudioPanelInputTests.cpp` linked by hand passes. `human_requests`: old branches against the new ones, 400,000 requests: 0 differ; wrong
+  requests throw `std::runtime_error` with the same text. `asset_records`: two programs with the old and the new `StudioAssetCatalog.cpp` do
+  the same 1,200 edits on a small project: the same answers, errors and files.
 
-Next: `StudioScene.cpp`, the rest of `StudioSession.cpp`.
+Next: the rest of `StudioScene.cpp`, the rest of `StudioSession.cpp`.

@@ -175,4 +175,27 @@ same but for what is meant: with two mistakes in one call another one may be nam
 map now, as every other change does. `tests/fledge/editor_ops.cpp` and `tests/terraweave_ops_test.cpp` pass.
 Not run: Studio with its tests, a build of the whole. `StudioScene.cpp` was not compiled here, only the two previews that it includes.
 
-Next step: saves of worlds, animation, numbers; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
+## Stage 111: graphs of animation, skeletons, montages
+
+`animation_ops.fdg` (16 operations). `AnimationOps.cpp` loads models, plays graphs, bakes root motion and makes ragdolls with the engine;
+`AnimationDocument.cpp` is gone, its two callers in C++ use `AnimationDocument.h` over `graph_drafts.fdg`. The checks that
+`tests/animation/graphs.cpp` made with the C++ of the editor are in `tests/fledge/editor_ops.cpp`; both files hold the same new contacts.
+`filesUnder` of `DataOps.cpp` refuses a folder outside the project.
+
+Checked: 11,600 random calls, old server against new, with all files: the same but for texts of errors (a missing graph is named without the
+folder of the machine; with two mistakes in one call another one may be named). `tests/fledge/editor_ops.cpp`, `tests/animation/graphs.cpp`
+(2,443 checks, linked with libraries of an earlier build) and the MCP tests of previews, motion capture, TERRAWEAVE and the registry pass.
+Not run: Studio with its tests, a build of the whole; `ai_graph_mcp_stdio` needs a program that is not built here.
+
+## Stage 112: plans of AI, mechanics, recordings of PULSE
+
+`ai_ops.fdg` (12 operations; `AiGraphOps.cpp` reads, checks, trains and publishes with the library of behavior), `mechanic_ops.fdg` (6;
+`MechanicOps.cpp`: tables of native mechanics, reader and trial of composed ones) and `pulse_ops.fdg` (8; the host runs the analyzer).
+A step can say "revision": the member of the result that gets the revision of the map after it.
+
+Checked: 6,900 random calls, old server against new, with files, map and history of AI documents: the same but for the order of refusals where a
+call has two mistakes. `tests/fledge/editor_ops.cpp`, `tests/ai_graph_mcp_test.py` (without the Workshop part, its program is not built here),
+`tests/pulse/pipeline.py` and the MCP tests of mechanics and the registry pass. `StudioAssetTransfers.cpp` and `tools/mcp/main.cpp` were only
+checked for syntax. Not run: Studio with its tests, a build of the whole.
+
+Next step: entities of a scene, saves of worlds, caves, collaboration on a map; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

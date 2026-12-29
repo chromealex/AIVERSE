@@ -98,3 +98,13 @@ function for MinGW) and `StructureDestruction.h`. `engine/system` stood twice in
 Sent as f72c32dda. The tree before the last two merges had 265 tests of parts in Fledge: 263 passed, `lamp_frame` did not link and
 `build_platforms` crashed; both pass after the merge of d59242049b, which changed them. The last merge (23 commits) was checked with compilers only
 before it was sent. The fifth run on GitHub is 52504715266.
+
+f72c32dda built here on Linux: 283 of 283 tests of parts passed. The fifth run found, repaired since:
+
+- MSVC: `SpineSkeleton.cpp` declared a function where a list was meant. Clang, web, Android: `SceneTree.cpp` had functions that nobody calls.
+- "Layer dependencies": the list of flags was old. New inversions: web requests of Android, Apple and the browser lie in `engine/system/http` now.
+- MinGW: only the test of reports did not compile (`%zu`). ARM: only a test of SpectraFX, which was mended on the shared branch in the meantime.
+- Steam: `plugins/steam/test/run.sh` links `nemi_fledge` too; it passes here against the false client. The separate tree of libraries has no `nemi_engine`.
+- The Android SDKs of the plugins passed.
+
+The generated C on the shared branch was older than its sources (maps from a seed did not compile). It was made again with 90dc4d3cc0.

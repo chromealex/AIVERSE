@@ -1,6 +1,6 @@
 #version 450
 layout(local_size_x=64) in;
-// Every construct the WebGPU preparation rewrites (tools/webgpu/glsl_webgpu_spv.cpp).
+// Every construct the WebGPU preparation rewrites (tools/webgpu/fledge/webgpu_glsl.fdg).
 layout(push_constant) uniform Params { uint count; float scale; } pc;
 layout(std430, binding = 0) writeonly buffer Out { vec4 values[]; } outBuf;
 layout(std430, binding = 1) readonly buffer In { vec4 values[]; } inBuf;

@@ -35,6 +35,12 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Processes of the world: ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY | `processes.fdg` and a file with the name of each | `world/WorldProcesses.h`, `world/*Ecs.h` (their old place in `nemilib/world` leads there) |
 | PHYSIS on the ECS: sleeping chunks, response of the ground, storms and fronts that drift, pictures of the fields, contacts and strain of nature, things that break | `climate_grid.fdg`, `climate_chunks.fdg`, `climate_drift.fdg`, `climate_picture.fdg`, `nature_touch.fdg` | `physis/PhysisEnvironment.h`, `PhysisStreaming.h`, `PhysisStorm.h`, `PhysisDiagnostics.h`, `PhysisNature*.h`, `PhysisFractureOutbox.h` |
 | What a map says about PHYSIS, edits of its fields | `climate_files.fdg`, `climate_edits.fdg` | `physis/PhysisProjectConfig.h`, `Physis*Assets.h`, `PhysisFieldChangePlan.h`, `PhysisFieldRuntime.h` |
+| What the eye gets of the weather: fronts, funnels, hurricanes, lightning, clouds, rain | `seen_weather.fdg` | `world/PhysisWeatherPresentation.h`, `PhysisSkyBridge.h` |
+| Plants that nature broke, where its pictures look, the wind for plants and water, rules of a map for them | `plant_falls.fdg`, `nature_places.fdg` | `world/PhysisNatureFallHost.h`, `PhysisNaturePresentation.h`, `PhysisNatureRuntimeConfig.h`, parts of `PhysisNatureRuntime.h` |
+| Plates that answer to shots, the item of a station | `plates.fdg` | `mechanics/EcsReactiveTargets.h` |
+| Magazines, shots of a tick, health that grows back | `weapon_clock.fdg` | the rules in `mechanics/EcsTimedMechanics.h`, `EcsWeaponLaunchSystems.h` |
+| Hits handed on (NEXUS), exact transfers (TRANSMUTE) | `trades.fdg` | the rules in `mechanics/EcsDamageSystems.h`, `EcsTransmute.h` |
+| Tones that break things and their way through a building; shadows that carry | `resonance.fdg`, `umbra.fdg` | `mechanics/Resonance.h`, `world/ResonanceLinks.h`, `mechanics/Umbra.h`, `UmbraSupport.h` |
 | Snow on planets | `planet_snow.fdg` | `world/PhysisPlanetSnow*.h` |
 | Statuses of an actor: slow, held, stunned, burning | `status_rules.fdg` | the rules in `mechanics/StatusEffects.h` |
 | When bosses come, what a boss does | `boss_schedule.fdg`, `boss_brain.fdg` | the steps in `mechanics/BossSchedule.h`, `BossEncounter.h` |
@@ -96,6 +102,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
 | SYNAPSE: pictures for image networks, files of training examples | `neural_picture.fdg`, `neural_examples.fdg` | `NeuralImage.cpp`, `NeuralDataset.cpp` |
+| Models from documents: parts, joints, meshes, materials, bakes, fur, clips, report; the inspector | `document_*.fdg`, `model_shape.fdg`, `model_build.fdg`, `model_paint.fdg`, `model_scene.fdg`, `model_inspect.fdg` | `Document.cpp`, `Parts.cpp`, `Generators.cpp`, `Joints.cpp`, `MeshOps.cpp`, `TextureBake.cpp`, `Inspector.cpp` of `libraries/modeling` |
 | Streets: the net of roads, curved roads, drivers, ways on foot | `traffic.fdg` | `mechanics/Traffic.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
@@ -250,6 +257,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Models: a picture as a model, views and likeness | 937 ms | 932 ms |
 | Models: 600 random volumes, cables, letters, logos and outlines | 1.8 s | 2.2 s: tune the volumes |
 | Models: all documents of `examples/modeling` | 8 to 14 s | 7.0 s |
+| Models: 4000 whole documents with their files, pictures and the inspector | 19.8 s | 13 to 17 s |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -275,6 +283,10 @@ Microseconds, C++ and Fledge, with 3,000 things of nature and a grid of 256 x 25
 6.3 and 2.0, sleeping chunks 3.8 and 2.1, active cells 324 and 311, a picture of a field 1652 and 744, one of the wind 7850 and 836, tiles of a picture 2356 and 1646, 4,096
 questions about the surroundings 154 and 135, storms 12.9 and 3.2. A planet with 2,400 cells of snow: beginning 1700 and 1200, a tick 1080 and 880. A plan for 2,000 fields 490
 and 510.
+
+A frame of the weather for the eye 1.78 and 2.45, of the sky 1.62 and 1.54, of nature with 64 x 64 cells 567 and 536, the wind for plants 7.91 and 7.93.
+
+A tone through a building of 1,000 members 251 and 149 microseconds; projecting a shadow 26 and 23 nanoseconds, being carried by it 58 and 44.
 
 ## Slow places left for the end of the move
 
@@ -302,10 +314,13 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Files of LIQUA, nanoseconds: reading a full pool 2517 and 4682, a lake 1096 and 2194, a flood 1769 and 3639, a small one 557 and 972; writing 10683 and 14785, 4687 and 7108,
   5602 and 10186, 2283 and 3932. Files of destruction, reading and writing: 15238 and 20199, 24207 and 27711, 3549 and 5825; settings 812 and 1826.
 - PHYSIS: reading a map 74 and 120 us, whether a field of an edit is sound 0.044 and 0.075 us, colours of 4,096 points 48 and 70 us.
+- PHYSIS: a frame of the weather for the eye 1.78 and 2.45 us, the rules of a map for its pictures 0.21 and 0.64 us.
+- Small steps of mechanics, nanoseconds: a plate 9 and 15, a hit on it 2 and 16, a tone 8 and 14, a weapon in a tick 23 and 46.
 - SHATTER: the beginning of many bodies at once (1.5 times), adding chunks one by one (1.25 times). Doors: 64 bodies at 8 doors (2.1 times).
 
 ## Differences
 
+- Baked textures: a ray that meets an edge of two triangles at the same distance may take the other triangle than the C++ took. One texel in 4000 random documents.
 - A rule file with several faults may be refused for another of them than before. With one fault the text is the same.
 - In a file of LIQUA a number with an exponent, one that is too large and a fault of a flood come back as the text of an error with its place (`liqua.volumes[0]: ...`);
   before, some of them came out as an exception.

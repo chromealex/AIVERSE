@@ -750,7 +750,7 @@ reports with PNG thumbnails (0–512 px); `node` + `bake` set or (with `bake:nul
 stores it as the next revision. Studio: Modeling → Workbench → **Texture baking** (node, detailed source, resolution,
 wear preset, maps, LOD levels; **Bake** previews, **Bake and save** stores). Example: `examples/modeling/texture-bake.json`
 (volume CSG crate with grooves, bolts and dents baked onto a chamfered box and its LOD). Library:
-`applyTextureBakes`, `textureBakeCatalog` in `Modeling.h`; kernels `TextureBake.h`.
+`textureBakeCatalog` in `Modeling.h`; kernels `TextureBake.h`.
 
 Limits: one UV set; overlapping UV charts keep the first triangle per texel; UVs outside 0..1 are skipped (counted as
 `uvOutsideTriangles`); non-uniform node scale bends the tangent frame slightly; at most 16 Mi texels per document and

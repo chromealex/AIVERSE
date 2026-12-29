@@ -26,7 +26,20 @@ Third part, the same day:
 - `Parts.cpp` and `Generators.cpp` are gone. The build itself (`Document.cpp`) asks for a plain document with `done("ready", ...)`.
 - `places.text` takes up to 9 places.
 
+Fourth part, the same day:
+
+- `model_build.fdg` builds a whole model from a plain document: nodes, meshes, skins, materials (`model_paint.fdg`: pictures, bakes, fur), clips, levels and the report. The
+  model goes to C++ through `ModelTaker` (`engine/render/fledge/ModelTaker.h`), which the readers of model files (`ModelFiles.cpp`) use too. Files, fonts and caches stay on the
+  side of C++ (`Building` in `Document.cpp`).
+- `model_scene.fdg` holds a finished model with its pose for questions about it, `model_inspect.fdg` is the inspector. In C++ a question is one call,
+  `SceneRows(model, pose).seen("name", {values})` (`SceneRows.h`).
+- `TextureBake.cpp`, `MeshOps.cpp` and `FurBuild.h` are gone, `Document.cpp` and `Inspector.cpp` only pass things on. `applyTextureBakes` is no longer a function of C++: only the
+  build called it.
+
 ## Checked
+
+- `builds` in `tests/fledge/model_shapes.cpp`: 4000 whole documents, good and spoiled (about 1150 models, 189 kinds of errors, 24000 answers with caches, GLB files, pictures and the
+  inspector), are the same bit by bit except one texel of one baked picture, see "Differences" in `docs/fledge/sim.md`.
 
 - `edits` in `tests/fledge/model_shapes.cpp`: 31000 answers for good and spoiled documents and 900 generated ones are the same bit by bit, errors included.
 
@@ -45,4 +58,4 @@ WebAssembly, MSVC, macOS, iOS, Android.
 
 ## Next
 
-Of `libraries/modeling`: the build of a model from a plain document, clips, inspector, collision, fracture, export, packs, scripts. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.
+Of `libraries/modeling`: measures, collision, fracture, picking, recipes, export, packs, scripts, sampling of clips. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.

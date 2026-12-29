@@ -1,0 +1,91 @@
+// A model that stands somewhere, for what looks at one: its nodes with their matrices, and the triangles that each of them shows.
+// GPU-TWIN: exempt: walks through one model for a request of an author.
+use game_data as data
+use mesh_change
+use model_draft
+use model_space
+use shapes
+use solids
+
+// Triangles of one material that a node shows.
+value struct ScenePiece {
+	node, first, count: int // of the corners
+	material: int
+	bones, many: int // its matrices in `bones`; none if nothing bends
+}
+
+struct Scene {
+	names: [str] // of the nodes
+	parents: [int]
+	meshes: [int] // or -1
+	at: [mat4]
+	pieces: [ScenePiece] // in the order of the nodes
+	corners: [int]
+	vertices: [model_draft.DraftVertex]
+	bones: [mat4]
+	materials: [str]
+	colours: [vec4]
+}
+
+// The matrices of the nodes to the model.
+fn places(nodes: [model_draft.Node]) -> [mat4] {
+	let out = array(len(nodes), model_draft.same())
+	let done = array(len(nodes), false)
+	for i in 0..len(nodes) { _place(nodes, out, done, i) }
+	return out
+}
+
+fn _place(nodes: [model_draft.Node], out: [mat4], done: [bool], i: int) {
+	if done[i] { return }
+	done[i] = true
+	let own = model_space.matrix(nodes[i].at, nodes[i].turn, nodes[i].size)
+	let p = nodes[i].parent
+	if p>=0 {
+		_place(nodes, out, done, p)
+		out[i] = out[p]*own
+	} else {
+		out[i] = own
+	}
+}
+
+// Without bones.
+fn of(d: model_draft.Draft, at: [mat4]) -> Scene {
+	let pieces: [ScenePiece] = []
+	for i in 0..len(d.nodes) {
+		if d.nodes[i].mesh<0 { continue }
+		for p in d.meshes[d.nodes[i].mesh].parts { push(pieces, ScenePiece { node: i, first: p.first_index, count: p.indices, material: p.material, bones: 0, many: 0 }) }
+	}
+	return Scene { names: map(d.nodes, n => n.name), parents: map(d.nodes, n => n.parent), meshes: map(d.nodes, n => n.mesh), at: at, pieces: pieces, corners: d.indices, vertices: d.vertices,
+		bones: [], materials: map(d.materials, m => m.name), colours: map(d.materials, m => m.colour) }
+}
+
+fn find(s: Scene, name: str) -> int {
+	for i in 0..len(s.names) {
+		if s.names[i]==name { return i }
+	}
+	return -1
+}
+
+// Where the vertex of a corner is.
+fn point(s: Scene, p: ScenePiece, corner: int) -> vec3 {
+	let v = s.vertices[s.corners[corner]]
+	let own = vec3(v.x, v.y, v.z)
+	if p.many==0 { return model_draft.point(s.at[p.node], own) }
+	var out = vec3(0.0)
+	for k in 0..4 {
+		let w = v.weights>>(8*k)&255
+		if w!=0 { out = out+model_draft.point(s.bones[p.bones+(v.joints>>(8*k)&255)], own)*(f32(w)/f32(255.0)) }
+	}
+	return out
+}
+
+// Vertices are two types with the same numbers in the same order.
+fn laid(v: shapes.Full) -> model_draft.DraftVertex {
+	return model_draft.DraftVertex { x: v.at.x, y: v.at.y, z: v.at.z, nx: v.normal.x, ny: v.normal.y, nz: v.normal.z, u: v.u, v: v.v, tx: v.tangent.x, ty: v.tangent.y, tz: v.tangent.z, tw: v.hand,
+		colour: v.color, joints: v.joints, weights: v.weights }
+}
+
+fn full(v: model_draft.DraftVertex) -> shapes.Full {
+	return shapes.Full { at: solids.Vec3 { x: v.x, y: v.y, z: v.z }, normal: solids.Vec3 { x: v.nx, y: v.ny, z: v.nz }, u: v.u, v: v.v, tangent: solids.Vec3 { x: v.tx, y: v.ty, z: v.tz }, hand: v.tw,
+		color: v.colour, joints: v.joints, weights: v.weights }
+}
