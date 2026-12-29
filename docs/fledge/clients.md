@@ -806,3 +806,14 @@ route replacement, persistence and rejection of expired handles.
 and a navigation revision through `assign_route`. All five focused
 tests passed in fixed and float modes, including the final cursor when
 no new goal remains and competition for a slot in reversed pool order.
+
+### World process coordinate frames
+
+Port the native Surface frame adapter using the existing GameCore
+surface, vector and numeric owners. Check plane and planet distances,
+the six cube faces, seam crossing and rejection of invalid body IDs.
+
+`game/process_frame.fdg` accepts a plane when the Surface is absent.
+On planets it rejects unused body bands before the clamping cell lookup
+and reuses the canonical east, up and south directions. Three tests
+passed in both numeric modes including a cross-face neighbor.
