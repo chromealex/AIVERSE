@@ -298,7 +298,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
 	if w.host==none {
 		let built_in = run.parts.all[..]
-		project_modules.attach(run, own, rules_)?
+		project_modules.attach(run, own, rules_, placed)?
 		if len(run.parts.all)>len(built_in) { match_run.keep_project_parts(run, built_in) }
 	}
 	match_run.finish_setup(run)

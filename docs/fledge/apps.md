@@ -501,3 +501,20 @@ before selecting the implementation. Keep explicit project bindings.
 Port the resource and arena rules of the eight RTS examples. Keep declaration order,
 command bindings, state digests, rollback and old saves. Compare each logged checkpoint against
 a native build containing the same factories and load saves in both directions.
+
+## Project director in headless
+
+Pass the authored map entities to the project installer. Preserve the empty
+NativeState projection and the persistent ECS payload. Compare the real
+director project against its native factory, including saves and replay.
+
+## Project-specific rule bindings
+
+Pass the project's compiled rule module via NEMI_FLEDGE_RULES when building
+with NEMI_FLEDGE_HEADLESS=ON. Match the ordered scripts and source bytes of
+NEMI_CONTENT_DIR. Check the Lua lab against the old runtime.
+
+### Waypoint planning
+
+Check three planner-controlled actors against the native waypoint installer.
+Reject optional AI channels until they have an implementation and a test.

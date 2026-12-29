@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_binding.py",
+    "docs/agent-handoffs/fledge-apps-headless-binding.md",
+    "tests/tools/fledge_headless_director.py",
+    "docs/agent-handoffs/fledge-apps-director.md",
     "apps/headless/fledge/Default.cmake",
     "tests/tools/fledge_headless_default.cmake",
     "docs/agent-handoffs/fledge-apps-headless-default.md",
