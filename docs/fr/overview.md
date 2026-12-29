@@ -315,7 +315,7 @@ Le menu, le HUD, la carte de commandes, la minicarte et la pause du client sont 
   `--size 540x960`.
 - Les textes des documents s’écrivent sous forme de clés `@menu.play` : la traduction vient de `engine/assets/lang` (et du
   `lang/` du jeu) au chargement du document ; changer de langue dans le menu recharge les documents.
-- Clavier à l’écran (`engine/ui/UiKeyboard.*`) : construit sur RmlUi, il s’ouvre quand un champ de saisie prend le focus sur
+- Clavier à l’écran (`engine/fledge/ui_keyboard.fdg`) : construit sur RmlUi, il s’ouvre quand un champ de saisie prend le focus sur
   les appareils tactiles (sur PC — `NEMI_OSK=1`). Les dispositions (en, ru, symboles ; Maj, Verr. Maj par double appui,
   changement de langue) sont dans `keyboard.json`, l’apparence dans `keyboard.rml` / `keyboard.rcss` ; un jeu remplace
   n’importe lequel de ces fichiers dans son `ui/`. Si le curseur est en bas de l’écran, le clavier passe en haut.

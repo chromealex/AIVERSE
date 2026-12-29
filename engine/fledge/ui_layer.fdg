@@ -1,0 +1,520 @@
+// What a person does to the interface over a game (engine/ui/UiLayer.h): pointer, keys, a finger that scrolls, fields and the keyboard on the screen.
+//
+// GPU-TWIN and SIMD: exempt: a few numbers for each event of one person.
+use game_data as data
+use game_rows as rows
+use gpu
+use input_flow as flow
+use ui_keyboard as board
+use ui_touch as touch
+use ui_tree as tree
+
+// Of the finger, by InputFlow (docs/enhanced-input.md): the context "UI.TouchScroll" with "UiScrollContact" and "UiScrollPan".
+struct _Swipe {
+	actions: [flow.InputAction]
+	contexts: [flow.InputContext]
+	bindings: [flow.InputBinding]
+	modifiers: [flow.InputModifier]
+	controls: [flow.InputControl]
+	runs, acts: [flow.InputRun]
+	states: [flow.InputState]
+	events: [flow.InputEvent]
+	x, y: f32
+}
+
+const _CONTACT = 0
+const _PAN = 1
+
+fn _binding(id: u64, action, control, modifiers: int) -> flow.InputBinding = flow.InputBinding { id, action, control, modifiers: 0, modifier_count: modifiers, triggers: 0, trigger_count: 0, consume: false }
+
+fn _action(kind: int) -> flow.InputAction = flow.InputAction { type: kind, modifiers: 0, modifier_count: 0, triggers: 0, trigger_count: 0 }
+
+fn _swipe() -> _Swipe {
+	let turned = flow.InputModifier { x: 1.0, y: 1.0, z: 1.0, threshold: 0.0, kind: flow._SWIZZLE, from_x: 1, from_y: 0, from_z: 2 }
+	let still = flow.InputControl { amount: 0.0, pressed: false, released: false, once: false }
+	return _Swipe {
+		actions: [_action(flow._BOOLEAN), _action(flow._AXIS_2D)]
+		contexts: [flow.InputContext { first: 0, count: 3, priority: 0, active: true }]
+		bindings: [_binding(1, _CONTACT, 0, 0), _binding(2, _PAN, 1, 0), _binding(3, _PAN, 2, 1)]
+		modifiers: [turned]
+		controls: [still, still, still]
+		runs: [flow._fresh(), flow._fresh(), flow._fresh()]
+		acts: [flow._fresh(), flow._fresh()]
+		states: array(2, flow.InputState { x: 0.0, y: 0.0, z: 0.0, active: false, triggered: false })
+		events: array(8, flow.InputEvent { x: 0.0, y: 0.0, z: 0.0, action: 0, phase: 0 })
+		x: 0.0
+		y: 0.0
+	}
+}
+
+fn _step(s: _Swipe, seconds: f32) { flow.frame(s.actions, s.contexts, s.bindings, s.modifiers, [], s.controls, s.runs, s.acts, s.states, s.events, seconds) }
+
+fn _down(s: _Swipe, x, y: f32) {
+	s.x = x
+	s.y = y
+	flow.set(s.controls, 0, 1.0)
+	_step(s, 0.0)
+}
+
+fn _follow(s: _Swipe, x, y: f32, kind: int, seconds: f32) {
+	if kind!=TOUCH_CANCEL {
+		flow.move(s.controls, 1, x-s.x)
+		flow.move(s.controls, 2, y-s.y)
+	}
+	s.x = x
+	s.y = y
+	if kind!=TOUCH_MOVE { flow.set(s.controls, 0, 0.0) }
+	_step(s, seconds)
+}
+
+struct Layer {
+	t: ptr
+	swipe: _Swipe
+	motion: [f64] // see ui_touch.fdg
+	finger: long // the first one on the interface, -1: none
+	caught: bool // it only stopped a list that was gliding: no tap
+	x, y: f32 // where the box that scrolls is; RmlUi rounds what it gets
+	heard, drawn: f64 // when a finger moved and when a frame was made last
+	is_rtl: bool
+	field: long // the one that is written in
+	keys: board.Keyboard
+	state: board.KeyboardState
+	shown: long // the sum of the keys shown
+	may, wants, is_open, on_top: bool // the keyboard on the screen
+	caret: f32
+}
+
+const _FROM = 0 // elements that are watched: under the finger, the box that it moves
+const _BOX = 1
+
+fn layer(t: ptr) -> Layer {
+	let keys = _layouts(t)
+	let l = Layer { t, swipe: _swipe(), motion: touch.fresh(), finger: -1, caught: false, x: 0.0, y: 0.0, heard: 0.0, drawn: -1.0, is_rtl: false, field: 0, keys, state: board.KeyboardState { since: -1.0, layout: board.first(keys), before: 0, shift: 0, caps: 0 }, shown: 0, may: false, wants: false, is_open: false, on_top: false, caret: 0.0 }
+	_show_keys(l)
+	return l
+}
+
+fn _layouts(t: ptr) -> board.Keyboard {
+	let text = data.bytes_of(tree.file(t, "engine/ui/keyboard.json"))
+	let found = rows.open(text)
+	if let d = found { return board.open(d) }
+	if len(text)>0 { tree.log(t, "keyboard.json: "+data.fault(text)) }
+	return board.open(rows.Doc { text, plain: [], rows: [data.TextSpot { kind: data.NOTHING, from: 0, to: 0, count: 0 }] })
+}
+
+// ---- the keyboard on the screen
+
+fn _sum(h: long, s: str) -> long {
+	var sum = unchecked((h^long(len(s)))*0x100000001B3)
+	for i in 0..len(s) { sum = unchecked((sum^long(s[i]))*0x100000001B3) }
+	return sum
+}
+
+fn _show_keys(l: Layer) {
+	let keys = board.keys(l.keys, l.state)
+	var sum: long = 1
+	for k in keys { sum = _sum(_sum(_sum(unchecked(sum*31+long(k.id)), k.label), k.look), k.gives) }
+	if sum==l.shown { return }
+	l.shown = sum
+	tree.begin_keys(l.t)
+	for k in keys { tree.add_key(l.t, k.id, k.label, k.look) }
+	tree.end_keys(l.t)
+}
+
+fn _tap(l: Layer, key: int) {
+	tree.key(l.t, key, 0, true)
+	tree.key(l.t, key, 0, false)
+}
+
+fn _press_key(l: Layer, id: int) {
+	var gives = ""
+	var is_there = false
+	for k in board.keys(l.keys, l.state) {
+		if k.id==id&&id>=0&&!is_there {
+			gives = k.gives
+			is_there = true
+		}
+	}
+	if !is_there { return }
+	match gives {
+		"{back}" => { _tap(l, 69) }
+		"{enter}" => { _tap(l, 72) }
+		"{left}" => { _tap(l, 90) }
+		"{right}" => { _tap(l, 92) }
+		"{space}" => { tree.write(l.t, " ") }
+		"{hide}" => {
+			let f = tree.focus(l.t)
+			if f!=0 { tree.blur(l.t, f) }
+			l.wants = false
+		}
+		_ => { if gives!=""&&gives[0]!='{' { tree.write(l.t, gives) } }
+	}
+	l.state = board.press(l.keys, l.state, gives, tree.time(l.t))
+	_show_keys(l)
+}
+
+// `all`: also numbers, addresses and searches, for which the system has a keyboard.
+fn _is_field(t: ptr, e: long, all: bool) -> bool {
+	if e==0 { return false }
+	let tag = tree.tag(t, e)
+	if tag=="textarea" { return true }
+	if tag!="input" { return false }
+	let kind = tree.attribute(t, e, "type")
+	return kind==""||kind=="text"||kind=="password"||all&&(kind=="search"||kind=="email"||kind=="number")
+}
+
+fn _move_board(l: Layer, document: long) {
+	let screen: [f32] = [0.0, 0.0]
+	tree.screen(l.t, screen)
+	// A field that is gone does not always say so.
+	if l.wants&&!_is_field(l.t, tree.focus(l.t), false) { l.wants = false }
+	let on_top = l.caret>screen[1]*0.55 // the caret stays in sight
+	let opens = l.wants!=l.is_open
+	if on_top==l.on_top&&!opens { return }
+	l.on_top = on_top
+	l.is_open = l.wants
+	if opens&&l.is_open {
+		l.state.shift = 0
+		l.state.caps = 0
+		_show_keys(l)
+	}
+	tree.show_board(l.t, l.is_open, on_top)
+	if opens&&l.is_open&&document!=0 { tree.to_front(l.t, document) }
+}
+
+// ---- scrolling with a finger
+
+fn _can_scroll(t: ptr, e: long, down: bool) -> bool {
+	let flows = tree.flows(t, e)
+	if !tree.scrolls(down ? flows/4 : flows%4) { return false }
+	let x: [f32] = array(tree.PLACES, 0.0)
+	tree.places(t, e, x)
+	return down ? x[tree.SCROLL_HIGH]>x[tree.CLIENT_HIGH]+0.5 : x[tree.SCROLL_WIDE]>x[tree.CLIENT_WIDE]+0.5
+}
+
+fn _box_around(t: ptr, e: long, down: bool) -> long {
+	var p = e
+	while p!=0&&!_can_scroll(t, p, down) { p = tree.parent(t, p) }
+	return p
+}
+
+// Bars, sliders, fields and whatever can be dragged follow the finger themselves.
+fn _owns_drag(t: ptr, e: long) -> bool {
+	var p = e
+	while p!=0 {
+		let tag = tree.tag(t, p)
+		if tag=="scrollbarvertical"||tag=="scrollbarhorizontal"||tag=="textarea"||tag=="select"||tree.drags(t, p) { return true }
+		if tag=="input"&&find(["button", "submit", "checkbox", "radio"], tree.attribute(t, p, "type"))<0 { return true }
+		p = tree.parent(t, p)
+	}
+	return false
+}
+
+fn _within(t: ptr, e, outer: long) -> bool {
+	var p = e
+	while p!=0&&p!=outer { p = tree.parent(t, p) }
+	return p!=0
+}
+
+fn _phase(l: Layer) -> int = int(l.motion[touch._PHASE])
+
+fn _rest(l: Layer) {
+	l.motion[touch._PHASE] = f64(touch.IDLE)
+	_stop(l)
+}
+
+fn _stop(l: Layer) {
+	if _phase(l)==touch.FLINGING { l.motion[touch._PHASE] = f64(touch.IDLE) }
+	l.motion[touch._SPEED] = 0.0
+	l.motion[touch._SPEED+1] = 0.0
+}
+
+// Moves the box by the way that the finger went, in points. False at its end.
+fn _scroll(l: Layer) -> bool {
+	let e = tree.watched(l.t, _BOX)
+	if e==0 { return false }
+	let s = tree.scale(l.t)
+	let p: [f32] = array(tree.PLACES, 0.0)
+	tree.places(l.t, e, p)
+	let x = min(max(l.x-f32(l.motion[touch._WAY])*s, 0.0), max(p[tree.SCROLL_WIDE]-p[tree.CLIENT_WIDE], 0.0))
+	let y = min(max(l.y-f32(l.motion[touch._WAY+1])*s, 0.0), max(p[tree.SCROLL_HIGH]-p[tree.CLIENT_HIGH], 0.0))
+	let moved = abs(x-l.x)>0.01||abs(y-l.y)>0.01
+	l.x = x
+	l.y = y
+	tree.scroll(l.t, e, x, y)
+	return moved
+}
+
+// After the finger left.
+fn _glide(l: Layer) {
+	let now = tree.time(l.t)
+	let dt = l.drawn<0.0 ? f32(0.0) : f32(min(0.1, now-l.drawn))
+	l.drawn = now
+	if _phase(l)!=touch.FLINGING { return }
+	if tree.watched(l.t, _BOX)==0 {
+		_stop(l)
+		return
+	}
+	touch.step(l.motion, dt)
+	if !_scroll(l)&&dt>0.0 { _stop(l) }
+}
+
+fn _touch_begins(l: Layer, id: long, x, y: f32, px, py: int) -> bool {
+	let t = l.t
+	if l.finger!=-1 { return false }
+	let now = tree.time(t)
+	tree.move(t, px, py, 0)
+	let under = tree.hover(t)
+	let box = tree.watched(t, _BOX)
+	if _phase(l)==touch.FLINGING&&box!=0&&_within(t, under, box) {
+		l.caught = touch.begin(l.motion, now)
+		if l.caught {
+			tree.leave(t)
+			l.finger = id
+			tree.watch(t, _FROM, under)
+			_down(l.swipe, x, y)
+			l.heard = now
+			return true
+		}
+	}
+	_rest(l)
+	l.caught = false
+	if tree.press(t, 0, 0) { // the game has it
+		tree.leave(t)
+		let f = tree.focus(t)
+		if _is_field(t, f, true) { tree.blur(t, f) } // a tap beside a field closes the keyboard
+		return false
+	}
+	l.finger = id
+	tree.watch(t, _FROM, under!=0&&!_owns_drag(t, under) ? under : long(0))
+	tree.watch(t, _BOX, 0)
+	touch.begin(l.motion, now)
+	_down(l.swipe, x, y)
+	l.heard = now
+	return true
+}
+
+// The finger went past the slop: the nearest box that scrolls its way follows it. False: there is none, the element under it keeps the finger.
+fn _take_box(l: Layer, was_pressed: bool) -> bool {
+	let t = l.t
+	let down = abs(f32(l.motion[touch._GONE+1]))>=abs(f32(l.motion[touch._GONE]))
+	let from = tree.watched(t, _FROM)
+	var box = _box_around(t, from, down)
+	if box==0 { box = _box_around(t, from, !down) }
+	if box==0 { return false }
+	tree.watch(t, _BOX, box)
+	let at: [f32] = [0.0, 0.0]
+	tree.scrolled(t, box, at)
+	l.x = at[0]
+	l.y = at[1]
+	if was_pressed { // no click
+		tree.leave(t)
+		tree.release(t, 0, 0)
+	}
+	_scroll(l)
+	return true
+}
+
+fn _touch_goes_on(l: Layer, kind: int, id: long, x, y: f32, px, py: int) -> bool {
+	let t = l.t
+	if l.finger==-1||id!=l.finger { return false }
+	let now = tree.time(t)
+	_follow(l.swipe, x, y, kind, f32(max(now-l.heard, 0.0)))
+	l.heard = now
+	let pan = l.swipe.states[_PAN]
+	let before = _phase(l)
+	var pressed = !l.caught&&before!=touch.PANNING
+	if before==touch.PENDING||before==touch.PANNING {
+		touch.move(l.motion, pan.x, pan.y, now)
+		if before==touch.PANNING { _scroll(l) } else if _phase(l)==touch.PANNING {
+			if _take_box(l, pressed) { pressed = false } else { _rest(l) }
+		}
+	}
+	if kind==TOUCH_MOVE {
+		if pressed { tree.move(t, px, py, 0) }
+		return true
+	}
+	l.finger = -1
+	if _phase(l)==touch.PANNING&&kind==TOUCH_END { touch.end(l.motion, now) } else if _phase(l)!=touch.FLINGING { _rest(l) }
+	if pressed {
+		tree.move(t, px, py, 0)
+		tree.release(t, 0, 0)
+	}
+	tree.leave(t) // nothing is under a finger that is gone
+	l.caught = false
+	return true
+}
+
+// ---- events. Their kinds and keys have the numbers of engine/platform/Platform.h.
+
+const MOUSE_DOWN = 0
+const MOUSE_UP = 1
+const MOUSE_MOVE = 2
+const MOUSE_WHEEL = 3
+const KEY_DOWN = 4
+const KEY_UP = 5
+const LETTER = 6
+const TOUCH_BEGIN = 7
+const TOUCH_MOVE = 8
+const TOUCH_END = 9
+const TOUCH_CANCEL = 10
+const FOCUS_LOST = 13
+const TYPING_ENDED = 15
+
+// From Escape to the right command key, then from the minus to the grave accent.
+let _middle = [81, 72, 70, 69, 99, 98, 1, 90, 92, 91, 93, 89, 88, 86, 87, 138, 139, 140, 141, 142, 143, 175, 176]
+let _signs = [41, 39, 45, 47, 38, 48, 40, 42, 43, 46, 44]
+
+fn key_of(key: int) -> int {
+	if key>=1&&key<27 { return 11+key }
+	if key>=27&&key<37 { return key-25 }
+	if key>=37&&key<60 { return _middle[key-37] }
+	if key>=60&&key<72 { return key+47 }
+	return key>=72&&key<83 ? _signs[key-72] : 0
+}
+
+// Shift 1, control 2, alt 4, command 8 of the window.
+fn _mods(m: int) -> int = m&12|m>>1&1|m<<1&2
+
+fn has_field(t: ptr) -> bool {
+	let f = tree.focus(t)
+	return f!=0&&find(["input", "textarea", "select"], tree.tag(t, f))>=0
+}
+
+struct Happened {
+	kind, mods: int
+	what: long // a button, a key, a letter or a finger
+	x, y: f32 // in points; of a wheel how far it turned
+}
+
+fn _hear(l: Layer, e: Happened) -> bool {
+	let t = l.t
+	let s = tree.scale(t)
+	let px = int(e.x*s)
+	let py = int(e.y*s)
+	let mods = _mods(e.mods)
+	match e.kind {
+		MOUSE_MOVE => { return !tree.move(t, px, py, mods) }
+		MOUSE_DOWN => {
+			tree.move(t, px, py, mods)
+			return !tree.press(t, int(e.what), mods)
+		}
+		MOUSE_UP => {
+			tree.move(t, px, py, mods)
+			return !tree.release(t, int(e.what), mods)
+		}
+		MOUSE_WHEEL => {
+			_stop(l)
+			return !tree.wheel(t, -e.x, -e.y, mods)
+		}
+		TOUCH_BEGIN => { return _touch_begins(l, e.what, e.x, e.y, px, py) }
+		TOUCH_MOVE => { return _touch_goes_on(l, e.kind, e.what, e.x, e.y, px, py) }
+		TOUCH_END => { return _touch_goes_on(l, e.kind, e.what, e.x, e.y, px, py) }
+		TOUCH_CANCEL => { return _touch_goes_on(l, e.kind, e.what, e.x, e.y, px, py) }
+		KEY_DOWN => { return e.what!=0&&(!tree.key(t, key_of(int(e.what)), mods, true)||has_field(t)) }
+		KEY_UP => { return e.what!=0&&(!tree.key(t, key_of(int(e.what)), mods, false)||has_field(t)) }
+		LETTER => { return e.what>=32&&e.what!=127&&!tree.letter(t, e.what)||has_field(t) }
+		FOCUS_LOST => {
+			flow.set(l.swipe.controls, 0, 0.0)
+			_step(l.swipe, 0.0)
+			_rest(l)
+			l.finger = -1
+			l.caught = false
+			tree.leave(t)
+		}
+		_ => {}
+	}
+	return false
+}
+
+// Opens and closes the keyboard of the system with the field that has the focus.
+fn _follow_field(l: Layer) {
+	let t = l.t
+	var f = tree.focus(t)
+	if !_is_field(t, f, true) { f = 0 }
+	if f!=0&&(f!=l.field||!tree.is_typing(t)) {
+		let s = tree.scale(t)
+		let p: [f32] = array(tree.PLACES, 0.0)
+		tree.places(t, f, p)
+		tree.start_typing(t, p[tree.LEFT]/s, p[tree.TOP]/s, p[tree.WIDE]/s, p[tree.HIGH]/s)
+	} else if f==0&&l.field!=0 { tree.stop_typing(t) }
+	l.field = f
+}
+
+// True if the game should not hear of it.
+fn hear(l: Layer, e: Happened) -> bool {
+	if e.kind==TYPING_ENDED {
+		// Out of the field, so that the next tap opens the keyboard again.
+		let f = tree.focus(l.t)
+		if f!=0&&f==l.field { tree.blur(l.t, f) }
+		l.field = 0
+		return false
+	}
+	let taken = _hear(l, e)
+	_follow_field(l) // here, because a browser opens its keyboard only while it handles a gesture
+	return taken
+}
+
+fn frame(l: Layer, wide, high: int, density: f32, keyboard: long) {
+	tree.resize(l.t, wide, high, density)
+	_move_board(l, keyboard)
+	_glide(l)
+	for i in 0..tree.documents(l.t) {
+		let d = tree.document(l.t, i)
+		if d!=0 { tree.set_class(l.t, d, "rtl", l.is_rtl) }
+	}
+	tree.update(l.t)
+	_follow_field(l) // a script or a document that closed may have changed it
+}
+
+// For C++: `said` has `many` bytes.
+enum LayerDo { EVENT, FRAME, KEYBOARD, LANGUAGE, PRESS_KEY, CARET, NO_CARET, RIGHT_TO_LEFT, IS_SCROLLING, IS_OPEN }
+
+fn call(l: Layer, op: LayerDo, a, b: long, x, y: f32, said: ptr, many: int) -> long {
+	var r: long = 0
+	for _ in 0..1 { r = _call(l, op, a, b, x, y, said, many) }
+	return r
+}
+
+fn _call(l: Layer, op: LayerDo, a, b: long, x, y: f32, said: ptr, many: int) -> long {
+	match op {
+		EVENT => { return gpu.yes(hear(l, Happened { kind: int(a&255), mods: int(a>>8), what: b, x, y })) }
+		FRAME => { frame(l, int(a&0xFFFFFFFF), int(a>>32), x, b) }
+		KEYBOARD => {
+			l.may = a!=0
+			if !l.may { l.wants = false }
+		}
+		LANGUAGE => {
+			let layout = board.of_language(l.keys, str(gpu.bytes_at(said, many)))
+			if layout>=0 {
+				l.state.layout = layout
+				_show_keys(l)
+			}
+		}
+		PRESS_KEY => { _press_key(l, int(a)) }
+		CARET => {
+			l.wants = l.may
+			l.caret = y
+		}
+		NO_CARET => { l.wants = false }
+		RIGHT_TO_LEFT => { l.is_rtl = a!=0 }
+		IS_SCROLLING => { return gpu.yes(_phase(l)>=touch.PANNING) }
+		IS_OPEN => { return gpu.yes(l.is_open) }
+	}
+	return 0
+}
+
+test "keys and marks of the window become those of RmlUi" {
+	assert key_of(1)==12&&key_of(27)==2&&key_of(37)==81&&key_of(59)==176&&key_of(60)==107&&key_of(82)==44&&key_of(0)==0&&key_of(83)==0
+	assert _mods(1)==2&&_mods(2)==1&&_mods(13)==14
+}
+
+test "the finger comes through InputFlow" {
+	let s = _swipe()
+	_down(s, 10.0, 20.0)
+	assert s.states[_CONTACT].active&&s.states[_PAN].x==0.0
+	_follow(s, 13.0, 15.0, TOUCH_MOVE, 0.01)
+	assert s.states[_PAN].x==3.0&&s.states[_PAN].y==-5.0
+	_follow(s, 13.0, 16.0, TOUCH_END, 0.01)
+	assert s.states[_PAN].x==0.0&&s.states[_PAN].y==1.0&&!s.states[_CONTACT].active
+}
