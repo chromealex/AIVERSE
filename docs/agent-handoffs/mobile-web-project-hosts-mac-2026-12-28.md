@@ -169,6 +169,23 @@ look, two fingers) work in all three games on cf56ba471e. Opponents look even on
 playing on the phone; their movement was not measured. No Metal errors on
 c804301f43, not checked on b6deb0c164. Linux on the source of b6deb0c164: actor, actor_transport, vehicle and region tests pass (7 of 7), the game links.
 
+All three games of b6deb0c164, about a minute each with touches, fps_arena and voxel_sandbox reached over Wi-Fi:
+
+| | racing | fps_arena | voxel_sandbox |
+|---|---|---|---|
+| fps, was 30 | 59.9 | 59.6 | 59.8 |
+| GPU busy | 69 % | 17 % | 29 % |
+| Quality steps | none | none | none |
+| Background and return | works | works | works |
+| Metal validation errors | none | none | none |
+
+fps_arena: bots kill the player quickly, so most of that minute is the lighter "You are dead" screen; a live fight is not measured. Metal tests on the
+Mac: 8 of 8.
+
+After a finished match the status panel of the shooter grew down to the Sprint button. On a touch screen the short notes (reloading, finished,
+downed, dead) now share a line. Seen in Chromium with a phone screen, dead and after the
+match: three lines, clear of Sprint. Not installed on the iPhone.
+
 ## Next step
 
-Frame rate and background in fps_arena and voxel_sandbox on the iPhone, Metal validation on the final build.
+Frame rate of a live fight in fps_arena on the iPhone; Mac quick on main.

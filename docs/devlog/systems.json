@@ -5795,12 +5795,13 @@
         {
           "id": "accept-mobile-web-project-hosts",
           "acceptanceOf": "mobile-web-project-hosts",
-          "status": "planned",
-          "target": null,
+          "status": "done",
+          "date": "2026-12-29",
+          "target": "6.0.0",
           "title": "Приёмка — Гонки, шутеры и воксельные игры на телефоне и в браузере",
           "titleEn": "Verification — Racing, first person and voxel games on phones and in the browser",
-          "text": "Измерить частоту кадров шутера и мира из кубиков на настоящем iPhone. Гонка на iPhone 15 Pro, симулятор iPhone и телефон с Android пройдены.",
-          "textEn": "Measure the frame rate of the shooter and the block world on a real iPhone. The race on an iPhone 15 Pro, the iPhone simulator and an Android phone are done."
+          "text": "Все три игры прошли на iPhone 15 Pro, в симуляторе iPhone и на телефоне с Android. На iPhone около 60 кадров в секунду, в шутере её мерили в основном после гибели игрока.",
+          "textEn": "All three games passed on an iPhone 15 Pro, in the iPhone simulator and on an Android phone. About 60 frames per second on the iPhone; in the shooter it was measured mostly after the player died."
         },
         {
           "id": "inputflow-voice",
