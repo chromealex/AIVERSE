@@ -11,11 +11,14 @@
     V(show, (int64_t id, bool visible), (id, visible)) \
     V(front, (int64_t id), (id)) \
     V(close, (int64_t id), (id)) \
+    X(const char *, part, (int64_t id), (id)) \
     V(value, (const char *key, const char *json), (key, json)) \
     V(profile, (const char *json, bool save), (json, save)) \
     X(const char *, changed, (void), ()) \
     V(params, (const char *name, const char *json, bool asked), (name, json, asked)) \
     X(bool, hook, (const char *name, const char *what), (name, what)) \
+    X(bool, call, (const char *name), (name)) \
+    V(choice, (const char *name, const char *which), (name, which)) \
     V(event, (const char *name, const char *json), (name, json)) \
     V(current, (const char *name), (name)) \
     V(answer, (const char *json), (json)) \
