@@ -407,7 +407,8 @@ if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
-    add_compile_options(-Wall -Wextra -fno-fast-math)
+    # Clang makes one operation of a*b+c on ARM, which rounds otherwise than on x86-64.
+    add_compile_options(-Wall -Wextra -fno-fast-math -ffp-contract=off)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>)
     if(WIN32)
         add_compile_options(-Wno-cast-function-type) # GetProcAddress casts are intended

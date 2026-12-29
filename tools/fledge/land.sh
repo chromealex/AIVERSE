@@ -44,6 +44,7 @@ python3 tools/fledge/generate.py | tail -1 | cut -c1-300
 if [ -n "$GENERATED" ]; then
 	git add -A -- "${made[@]}"
 	git diff --cached --quiet || git commit -qm "Generated files of the merged parts"
+	echo "build this one, others push too fast for the tip: $(git rev-parse HEAD)"
 else
 	git checkout -q -- "${made[@]}"
 	git clean -fq -- "${made[@]}"   # a file of a new area would stop the next merge
