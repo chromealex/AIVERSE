@@ -844,7 +844,7 @@ static void f__line_actor_screen(S_actor_screen__Pen * v0, float v1, float v2, f
 static inline S_actor_screen_ScreenMark f__words_actor_screen(int32_t v0, int32_t v1, int64_t v2, int64_t v3, float v4, float v5, float v6, float v7, float v8, float v9, float v10, int32_t v11, int32_t v12, int32_t v13);
 static void f__hand_actor_screen(S_actor_screen__Pen * v0, S_actor_screen_ScreenHand v1, float v2, float v3);
 static inline float f__on_actor_screen(double v0, double v1, float v2, float v3);
-static void f__zone(S_actor_screen__Pen * v0, S_actor_screen_ScreenZone v1, tn_arr * v2, tn_arr * v3, float v4, float v5, float v6);
+static void f__zone_actor_screen(S_actor_screen__Pen * v0, S_actor_screen_ScreenZone v1, tn_arr * v2, tn_arr * v3, float v4, float v5, float v6);
 static inline int32_t f_over_actor_screen(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5, float v6, float v7);
 static void f__row_actor_screen(S_actor_screen__Pen * v0, int32_t v1, int64_t v2, float v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7);
 static void f__say_actor_screen(S_actor_screen__Pen * v0, int32_t v1);
@@ -1842,7 +1842,7 @@ f__rect_actor_screen(v0, (0.0f), (0.0f), v2, v3, t_33, (0.0f));
 static inline float f__on_actor_screen(double v0, double v1, float v2, float v3) {
 return (v2 + (((float)(v0 / v1)) * v3));
 }
-static void f__zone(S_actor_screen__Pen * v0, S_actor_screen_ScreenZone v1, tn_arr * v2, tn_arr * v3, float v4, float v5, float v6) {
+static void f__zone_actor_screen(S_actor_screen__Pen * v0, S_actor_screen_ScreenZone v1, tn_arr * v2, tn_arr * v3, float v4, float v5, float v6) {
 float v7;
 float v8;
 float v9;
@@ -2220,7 +2220,7 @@ int64_t t_8 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v2->len, 0)) tn_panic(1, 89288343811, t_8, v2->len);
 S_actor_screen_ScreenZone t_9 = ((S_actor_screen_ScreenZone *)v2->p)[t_8];
 tn_ks = ks; tn_ksd = 0;
-f__zone(v8, t_9, v3, v4, v5, v6, v7);
+f__zone_actor_screen(v8, t_9, v3, v4, v5, v6, v7);
 }
 int32_t t_10 = v8->f1;
 return t_10;

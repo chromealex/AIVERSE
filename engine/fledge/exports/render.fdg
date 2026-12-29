@@ -2214,7 +2214,7 @@ value struct CrystalSpan {
 
 @export(nemi_fdg_mirror_wrong) fn mirror_wrong(r: mirror_rooms.MirrorRoom) -> str { return mirror_rooms.wrong(r) }
 
-// Cameras (engine/fledge/Cameras.cpp).
+// Cameras (engine/render/fledge/Cameras.cpp).
 @export(nemi_fdg_camera_within) fn camera_within(p: camera_ground.GroundPose, l: camera_ground.GroundLimits) -> camera_ground.GroundMove { return camera_ground.within(p, l) }
 
 @export(nemi_fdg_camera_nearer) fn camera_nearer(now, to: camera_ground.GroundPose, l: camera_ground.GroundLimits, dt, response: f32) -> camera_ground.GroundMove {

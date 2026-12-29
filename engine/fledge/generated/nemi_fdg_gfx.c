@@ -813,9 +813,9 @@ static inline uint8_t f__real_virtual_prefetch(int32_t v0, S_virtual_prefetch_Li
 static tn_arr * f_decode_virtual_prefetch(tn_arr * v0, S_virtual_prefetch_Limits v1, int32_t v2, int32_t v3, tn_arr * v4);
 static inline S_virtual_prefetch_Region f__region_virtual_prefetch(S_virtual_prefetch__Count * v0, S_virtual_prefetch_Limits v1);
 static inline uint8_t f__more_virtual_prefetch(S_virtual_prefetch__Count * v0, S_virtual_prefetch__Count * v1);
-static inline int64_t f_page_at(double v0, double v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7);
+static inline int64_t f_page_at_virtual_prefetch(double v0, double v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7);
 static inline int32_t f__split_virtual_prefetch(double v0, double v1, int32_t v2, tn_arr * v3);
-static inline uint8_t f_wrapped(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, tn_arr * v4);
+static inline uint8_t f_wrapped_virtual_prefetch(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, tn_arr * v4);
 static S_gpu_draw_TextureDesc * f_texture_desc(int32_t v0, int32_t v1, int32_t v2, int32_t v3, tn_str * v4);
 static inline int32_t f_create_texture(S_gpu_Gpu * v0, S_gpu_draw_TextureDesc * v1, tn_arr * v2);
 static void f_destroy_texture(S_gpu_Gpu * v0, int32_t v1);
@@ -893,7 +893,7 @@ static void f_finish_icb(S_gpu_Gpu * v0);
 static inline uint8_t f_run_icb(S_gpu_Gpu * v0, int64_t v1);
 static inline int64_t f_icb_bytes(S_gpu_Gpu * v0);
 static inline int64_t f__named_gpu_trace(void * v0, int32_t v1, int64_t v2, tn_arr * v3, void * v4, int64_t v5, tn_str * v6);
-static inline double f__ms(int64_t v0);
+static inline double f__ms_gpu_trace(int64_t v0);
 static inline uint8_t f_enable_timeline(S_gpu_Gpu * v0, uint8_t v1);
 static void f_set_label(S_gpu_Gpu * v0, tn_str * v1);
 static tn_arr * f_take_timeline(S_gpu_Gpu * v0);
@@ -1204,14 +1204,14 @@ tn_arr * t_1 = f_decode_virtual_prefetch(v0, v8, v5, v6, v7);
 return t_1;
 }
 static inline int64_t f_feedback_page_at(double v0, double v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7) {
-int64_t t_1 = f_page_at(v0, v1, v2, v3, v4, v5, v6, v7);
+int64_t t_1 = f_page_at_virtual_prefetch(v0, v1, v2, v3, v4, v5, v6, v7);
 return t_1;
 }
 static tn_arr * f_prefetch_wrapped(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3) {
 tn_arr * v4;
 tn_arr * t_1 = tn_arr_new(0, sizeof(S_virtual_prefetch_Region), 33319551109);
 v4 = t_1;
-uint8_t t_2 = f_wrapped(v0, v1, v2, v3, v4);
+uint8_t t_2 = f_wrapped_virtual_prefetch(v0, v1, v2, v3, v4);
 if (t_2) {
 return v4;
 }
@@ -10487,7 +10487,7 @@ break;
 }
 return t_9;
 }
-static inline int64_t f_page_at(double v0, double v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7) {
+static inline int64_t f_page_at_virtual_prefetch(double v0, double v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7) {
 int32_t v8;
 int32_t v9;
 uint8_t t_1 = f__finite_virtual_prefetch(v0);
@@ -10772,7 +10772,7 @@ break;
 }
 return t_57;
 }
-static inline uint8_t f_wrapped(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, tn_arr * v4) {
+static inline uint8_t f_wrapped_virtual_prefetch(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, tn_arr * v4) {
 tn_arr * v5;
 tn_arr * v6;
 S_virtual_prefetch_Region v7;
@@ -11949,7 +11949,7 @@ int64_t t_2 = f_ask_gpu(t_1, 108, INT64_C(0), INT64_C(0));
 return t_2;
 }
 static inline int64_t f__named_gpu_trace(void * v0, int32_t v1, int64_t v2, tn_arr * v3, void * v4, int64_t v5, tn_str * v6) { char b6[64]; char *s6 = tn_cstr_at(v6, b6, 6); return x_nemi_gpu_make(v0, v1, v2, v3->p, v4, v5, s6); }
-static inline double f__ms(int64_t v0) {
+static inline double f__ms_gpu_trace(int64_t v0) {
 return (((double)v0) * (1e-6));
 }
 static inline uint8_t f_enable_timeline(S_gpu_Gpu * v0, uint8_t v1) {
@@ -11992,7 +11992,7 @@ int64_t t_7 = ((int64_t *)v2->p)[t_6];
 int64_t t_8 = (int64_t)1;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v2->len, 0)) tn_panic(1, 32581353525, t_8, v2->len);
 int64_t t_9 = ((int64_t *)v2->p)[t_8];
-double t_10 = f__ms(t_9);
+double t_10 = f__ms_gpu_trace(t_9);
 int64_t t_11 = (int64_t)2;
 if (__builtin_expect((uint64_t)t_11 >= (uint64_t)v2->len, 0)) tn_panic(1, 32581353525, t_11, v2->len);
 int64_t t_12 = ((int64_t *)v2->p)[t_11];
@@ -12032,11 +12032,11 @@ tn_str * t_26 = tn_keep_str(t_25, &sv0);
 int64_t t_27 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_27 >= (uint64_t)v2->len, 0)) tn_panic(1, 32581353529, t_27, v2->len);
 int64_t t_28 = ((int64_t *)v2->p)[t_27];
-double t_29 = f__ms(t_28);
+double t_29 = f__ms_gpu_trace(t_28);
 int64_t t_30 = (int64_t)1;
 if (__builtin_expect((uint64_t)t_30 >= (uint64_t)v2->len, 0)) tn_panic(1, 32581353529, t_30, v2->len);
 int64_t t_31 = ((int64_t *)v2->p)[t_30];
-double t_32 = f__ms(t_31);
+double t_32 = f__ms_gpu_trace(t_31);
 S_gpu_trace_PassTime * t_33 = tn_alloc_in(&sv0, sizeof(S_gpu_trace_PassTime));
 t_33->f0 = t_26;
 t_33->f1 = t_29;
