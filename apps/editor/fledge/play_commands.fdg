@@ -1,0 +1,328 @@
+// Orders that agents and scenarios give in a running match: what they are called, how JSON becomes an order, and which objects of the match
+// a filter or a name of the map means. The numbers of the orders are those of CommandType, engine/game/Components.h.
+use game_data as data
+use math
+use ops
+
+// ---- names
+
+let _COMMANDS = ["move 1", "attack 2", "stop 3", "hold 4", "patrol 5", "gather 6", "build 7", "train 8", "cancel_train 9", "rally 10",
+	"smart 11", "send 12", "research 13", "place 14", "sell 15", "deploy 16", "ability 17", "reinforce 18", "claim 19", "auto_build 20",
+	"upgrade 21", "surrender 22", "dig 23", "paint_room 24", "pick_up 25", "drop 26", "slap 27", "possess 28", "direct 29",
+	"player_ability 30", "build_road 31", "connect_road 32", "stance 34", "retreat 35", "load 36", "unload 37", "transit 33", "guard 38",
+	"follow 39", "formation 40", "build_line 41", "merge 42", "split 43", "trade 44", "trade_route 45", "tribute 46", "diplomacy 47",
+	"buy_item 48", "use_item 49", "drop_item 50", "pick_item 51", "bounty 53", "rotate 54", "lock 55", "end_turn 56", "script 57",
+	"topdown 61696", "topdown_ability 61697", "progression 59", "repair 65", "reclaim 66", "self_destruct 67"]
+const _UNLOAD = 37
+const _TRADE = 44
+const _TRIBUTE = 46
+const _BOUNTY = 53
+const _ROTATE = 54
+const _SCRIPT = 57
+const _PROGRESSION = 59
+const _TOPDOWN = 61696
+const _TOPDOWN_ABILITY = 61697
+
+fn command_names() -> str = join(map(_COMMANDS, x => split(x, " ")[0]), ", ")
+
+fn command_number(name: str) -> int! {
+	for x in _COMMANDS {
+		let both = split(x, " ")
+		if both[0]==name { return int(both[1]) }
+	}
+	fail("unknown command '"+name+"' ("+command_names()+")")
+}
+
+// Names of the events from 1 on, in the order of GameEvent. The later ones, of raids and the like, have the names that scripts know.
+const EVENTS = "spawned died attack hit trainStarted trained buildPlaced built gathered captured playerDefeated notEnough researched levelUp "+
+	"ability miss readyToPlace sold regionClaimed wave lowPower upgraded message dug territory roomPainted recruited creatureLeft "+
+	"pickedUp dropped slapped possessed payday playerAbility produced delivered roadBuilt lanesChanged statusStart statusEnd "+
+	"areaStart areaTrigger areaEnd projectileLaunch impact chainJump castStart channelStart channelEnd alert garrisonChanged "+
+	"transitStart transitEnd triggerFired loaded unloaded cyclePhase traded diplomacy item merged objective dialog camera "+
+	"missionEnd learned crewKilled crewed infected submerged trapFired groupTeleport paved morale turn fortified"
+
+// What a unit is busy with, in the order of OrderType.
+const ORDERS = "move attackMove attack patrol gather return build repair enter cast dig claimCell need haul board unload follow rearm trade "+
+	"pickItem merge"
+
+const _STANCES = "aggressive defensive hold passive"
+
+const HELP = "units: object references (packed id numbers from play_units, names from map/scenario 'id', or a filter "+
+	"{type, owner, tags, kind, area [x,z,w,h], near [x,z] + radius}); target: one reference; point: 'at' [x, z] or x, z. "+
+	"param by name: 'type' (build/train/upgrade/place), 'tech' (research), 'ability' (ability id of the first unit's type), "+
+	"'player_ability' (id), 'room' (paint_room), 'percent' (send), 'stance' (aggressive/defensive/hold/passive); or a raw 'param'. "+
+	"load: units board the target transport; unload: units = transports, with a point they drive there first. Rect commands (dig, "+
+	"paint_room, build_road): 'rect' [w, h] at the point with 'extra' (dig: 1 unmark; build_road: 1 remove). 'queue': true appends "+
+	"to the current orders (Shift). script: a rules \"commands\" command: 'id' + 'args' {name: value} (int / enum name / "+
+	"bool / point [x, z] / unit reference), units = the selection. topdown (rules topDown heroes): 'move' [x, z] stick vector "+
+	"(length = magnitude, at most 1), 'aim' [x, z] aim direction, 'fire' true; sticky until the next topdown command. "+
+	"topdown_ability: 'ability' id of the hero's type, optional point (default: along the aim / facing) or target; "+
+	"'phase' tap (default) / press / release / cancel, 'dir' [x, z] the button's stick, 'distance' 0..1 of the range; "+
+	"'escape': true sends the escape destination ('at', or 'dir' + 'distance' of the budget). "+
+	"progression (rules progression level-up offers): 'op' choose / reroll / close / open, 'card' (1-based) of the open offer."
+
+fn _names(a: ops.Ask) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "commands", data.text_of(command_names()))
+	data.put(out, "events", ops.words(split(EVENTS, " ")))
+	data.put(out, "orders", ops.words(split(ORDERS, " ")))
+	data.put(out, "help", data.text_of(HELP))
+	return out
+}
+
+// ---- an order
+
+fn _amount(x: data.Node, otherwise: f64) -> f64 = x.kind==data.NUMBER ? f64(x.text) : otherwise
+
+fn _item(x: data.Node, i: int) -> data.Node = x.kind==data.LIST&&i<len(x.items) ? x.items[i] : data.nothing()
+
+// Units of the simulation: 65536 make 1.
+fn _fine(x: f64) -> long = long(math.round(x*65536.0))
+
+fn _pair(x: data.Node) -> [long] = [_fine(_amount(_item(x, 0), 0.0)), _fine(_amount(_item(x, 1), 0.0))]
+
+fn _pair_node(x: data.Node) -> data.Node {
+	let out = data.new_list()
+	for n in _pair(x) { push(out.items, ops.whole_node(n)) }
+	return out
+}
+
+fn _place_of(list: [str], name, what: str) -> long! {
+	for i in 0..len(list) { if list[i]==name { return long(i) } }
+	fail("unknown "+what+" '"+name+"'")
+}
+
+struct _Order {
+	kind: int
+	p, found: data.Node
+}
+
+fn _word(o: _Order, key: str) -> str = data.text_in(o.p, key, "")
+
+fn _whole(o: _Order, key: str, otherwise: long) -> long = ops.whole_of(data.member(o.p, key), otherwise)
+
+// Where the rules have what the parameter `key` names.
+fn _known(o: _Order, key, what: str) -> long! {
+	let at = ops.whole_of(data.member(o.found, key), -1)
+	if at<0 { fail("unknown "+what+" '"+_word(o, key)+"'") }
+	return at
+}
+
+fn _is_true(x: data.Node) -> bool = x.kind==data.TRUTH&&x.text=="true"
+
+fn _is_on(o: _Order, key: str) -> bool = _is_true(data.member(o.p, key))
+
+fn _progression(o: _Order) -> long! {
+	let op = 1+_place_of(["choose", "reroll", "close", "open"], data.text_in(o.p, "op", "choose"), "progression op (choose, reroll, close, open)")?
+	let card = _whole(o, "card", 1)-1
+	return op|(card&255)<<8|ops.whole_of(data.member(o.found, "revision"), 0)<<16
+}
+
+// The parameter of an order, from what has a name in the rules.
+fn _parameter(o: _Order) -> long! {
+	let has: fn(str) -> bool = key => data.has_name(o.p, key)
+	var param = _whole(o, "param", 0)
+	if has("percent") { param = _whole(o, "percent", 50) }
+	if has("stance") { param = _place_of(split(_STANCES, " "), _word(o, "stance"), "stance (aggressive, defensive, hold, passive)")? }
+	if o.kind==_UNLOAD&&(has("at")||has("x")) { param = 1 } // drive there first
+	if has("type") { param = _known(o, "type", "type")? }
+	if has("tech") { param = _known(o, "tech", "tech")? }
+	if has("player_ability") { param = _known(o, "player_ability", "player ability")? }
+	if o.kind==_PROGRESSION&&!has("param") { param = _progression(o)? }
+	if has("ability") { param = _known(o, "ability", "ability of the first unit's type")? }
+	return param
+}
+
+// The button of an ability of a hero who is steered by hand, or nothing: the host makes a parameter of it.
+fn _button(o: _Order, param: long) -> data.Node! {
+	if !data.has_name(o.p, "phase")&&!data.has_name(o.p, "dir")&&!data.has_name(o.p, "escape") { return data.nothing() }
+	let out = data.new_object()
+	data.put(out, "index", ops.whole_node(_is_on(o, "escape") ? 255 : param&255))
+	data.put(out, "phase", ops.whole_node(_place_of(["tap", "press", "release", "cancel"], data.text_in(o.p, "phase", "tap"), "phase (tap, press, release, cancel)")?))
+	if data.member(o.p, "dir").kind==data.LIST { data.put(out, "dir", _pair_node(data.member(o.p, "dir"))) }
+	data.put(out, "distance", ops.whole_node(long(math.clamp(_amount(data.member(o.p, "distance"), 0.0)*1000.0, 0.0, 1000.0))))
+	data.put(out, "point", ops.truth(data.has_name(o.p, "at")))
+	return out
+}
+
+fn _stick(o: _Order) -> data.Node {
+	let out = data.new_object()
+	for key in ["move", "aim"] { if data.member(o.p, key).kind==data.LIST { data.put(out, key, _pair_node(data.member(o.p, key))) } }
+	data.put(out, "fire", ops.truth(_is_on(o, "fire")))
+	return out
+}
+
+// One argument of an order that the scripts of the game brought: `d` is "name", "kind", "def", "values" of ScriptArgDef.
+fn _argument(o: _Order, d: data.Node, into: [long]) -> ! {
+	let name = data.text_in(d, "name", "")
+	let kind = data.text_in(d, "kind", "")
+	let usual = ops.whole_of(data.member(d, "def"), 0)
+	let v = data.member(data.member(o.p, "args"), name)
+	if kind=="point" {
+		if v.kind!=data.LIST { fail("args."+name+": [x, z] expected") }
+		for x in _pair(v) { push(into, x) }
+	} else if kind=="object" {
+		if !data.has_name(d, "object") { fail("args."+name+" matches no live object") }
+		push(into, ops.whole_of(data.member(d, "object"), 0))
+	} else if kind=="enum" {
+		push(into, v.kind==data.TEXT ? _place_of(map(data.member(d, "values").items, x => x.text), v.text, "args."+name+" value")? : usual)
+	} else if kind=="bool" {
+		push(into, v.kind==data.NOTHING ? usual : _is_true(v) ? 1 : 0)
+	} else {
+		push(into, ops.whole_of(v, usual))
+	}
+}
+
+// {"command", "player", ...} as an order. `found` has what the match knows of it: the place in the rules of each thing that the parameters
+// name, -1 for one that is not there, "ability" of the type of the first unit, "revision" of the open offer and "script" with its "at" and
+// "args". The answer: "kind", "param", "args", the flags "queue" and "at", "alone" for an order without units, "stick" or "button".
+fn order(p, found: data.Node) -> data.Node! {
+	let o = _Order { kind: command_number(data.text_in(p, "command", ""))?, p, found }
+	let out = data.new_object()
+	var param = _parameter(o)?
+	let is_rect = data.has_name(p, "rect")
+	let button = o.kind==_TOPDOWN_ABILITY ? _button(o, param)? : data.nothing()
+	if o.kind==_ROTATE&&data.has_name(p, "dir") { param = 1+_place_of(["e", "s", "w", "n"], _word(o, "dir"), "dir (e, s, w, n)")? }
+	if data.has_name(p, "resource") {
+		let resource = _known(o, "resource", "resource")?
+		let amount = _whole(o, "amount", 0)
+		if o.kind==_TRADE { param = resource|(_is_on(o, "sell") ? 256 : 0) }
+		if o.kind==_TRIBUTE { param = resource|_whole(o, "to", 0)<<8|amount<<16 }
+		if o.kind==_BOUNTY { param = resource|amount<<8 }
+	}
+	let args: [long] = []
+	if o.kind==_SCRIPT {
+		let script = data.member(found, "script")
+		param = ops.whole_of(data.member(script, "at"), -1)
+		if param<0 { fail("unknown script command '"+_word(o, "id")+"'") }
+		for d in data.member(script, "args").items { _argument(o, d, args)? }
+	}
+	if is_rect {
+		let r = data.member(p, "rect")
+		var extra = _whole(o, "extra", 0)
+		if data.has_name(p, "room") { extra = _word(o, "room")=="" ? -1 : _known(o, "room", "room")? }
+		param = (ops.whole_of(_item(r, 1), 1)&65535)<<40|(ops.whole_of(_item(r, 0), 1)&65535)<<24|(extra&16777215)
+	}
+	data.put(out, "kind", ops.whole_node(long(o.kind)))
+	data.put(out, "param", ops.whole_node(param))
+	let list = data.new_list()
+	for x in args { push(list.items, ops.whole_node(x)) }
+	data.put(out, "args", list)
+	data.put(out, "queue", ops.truth(_is_on(o, "queue")))
+	data.put(out, "at", ops.truth(_is_on(o, "atPoint")))
+	data.put(out, "alone", ops.truth(o.kind==_TOPDOWN||o.kind==_TOPDOWN_ABILITY&&(button.kind!=data.NOTHING||data.has_name(p, "ability"))))
+	if o.kind==_TOPDOWN&&!data.has_name(p, "param")&&!data.has_name(p, "ability")&&!is_rect { data.put(out, "stick", _stick(o)) }
+	if button.kind!=data.NOTHING&&!is_rect { data.put(out, "button", button) }
+	return out
+}
+
+// ---- objects of the match
+
+// The units of a match, a place in each list for one of them. `player`: 255 hostile to all, -1 without an owner.
+struct Units { kind, player: [int], x, z: [f64] }
+
+// What the rules say of each kind of unit.
+struct Kinds { names: [str], tags: [long], tag_names: [str], buildings: [int] }
+
+// Player 255 is -1 in the files.
+fn _player(x: data.Node) -> int = int(ops.whole_of(x, 0)&255)
+
+// Places of the units that a filter means: {"type", "owner", "tags", "kind", "area": [x, z, w, h], "near": [x, z], "radius"}.
+fn matching(f: data.Node, u: Units, k: Kinds) -> [int] {
+	let fits: [bool] = []
+	for i in 0..len(k.names) { push(fits, _kind_fits(f, k, i)) }
+	let has_owner = data.has_name(f, "owner")
+	let owner = _player(data.member(f, "owner"))
+	let area = data.member(f, "area")
+	let near = data.member(f, "near")
+	let a = map([0, 1, 2, 3], i => _amount(_item(area, i), 0.0))
+	let n = map([0, 1], i => _amount(_item(near, i), 0.0))
+	let radius = _amount(data.member(f, "radius"), 3.0)
+	let out: [int] = []
+	for i in 0..len(u.kind) {
+		if !fits[u.kind[i]]||has_owner&&u.player[i]!=owner { continue }
+		let x = u.x[i]
+		let z = u.z[i]
+		if area.kind==data.LIST&&(x<a[0]||z<a[1]||x>=a[0]+a[2]||z>=a[1]+a[3]) { continue }
+		if near.kind==data.LIST&&(x-n[0])*(x-n[0])+(z-n[1])*(z-n[1])>radius*radius { continue }
+		push(out, i)
+	}
+	return out
+}
+
+fn _kind_fits(f: data.Node, k: Kinds, i: int) -> bool {
+	if data.has_name(f, "type")&&data.text_in(f, "type", "")!=k.names[i] { return false }
+	for t in data.member(f, "tags").items {
+		var has = false
+		for j in 0..min(len(k.tag_names), 64) { if k.tag_names[j]==t.text&&t.kind==data.TEXT { has = (k.tags[i]>>j&1)==1 } }
+		if !has { return false }
+	}
+	return !data.has_name(f, "kind")||(data.text_in(f, "kind", "")=="structure")==(k.buildings[i]==1)
+}
+
+// For each object of a map (`o`) the unit that the match made of it, or -1: of its kind and player, the nearest one that is not taken.
+fn nearest(o, u: Units) -> [int] {
+	let taken: [bool] = []
+	for _ in u.kind { push(taken, false) }
+	let out: [int] = []
+	for i in 0..len(o.kind) {
+		var best = -1
+		var least = 1.0e18
+		for j in 0..len(u.kind) {
+			if u.kind[j]!=o.kind[i]||u.player[j]!=o.player[i]||taken[j] { continue }
+			let dx = u.x[j]-o.x[i]
+			let dz = u.z[j]-o.z[i]
+			let d = dx*dx+dz*dz
+			if d<least {
+				least = d
+				best = j
+			}
+		}
+		if best>=0 { taken[best] = true }
+		push(out, best)
+	}
+	return out
+}
+
+// The same where the units stand in the order in which they were made, which is that of the map. `is_flat`: not on a planet, so a unit is
+// at most 3 metres from its object.
+fn in_order(o, u: Units, is_flat: bool) -> [int] {
+	let out: [int] = []
+	var next = 0
+	for i in 0..len(o.kind) {
+		var at = -1
+		for j in next..len(u.kind) {
+			if u.kind[j]!=o.kind[i]||u.player[j]!=o.player[i] { continue }
+			if is_flat&&math.hypot(u.x[j]-o.x[i], u.z[j]-o.z[i])>3.0 { continue }
+			at = j
+			next = j+1
+			break
+		}
+		push(out, at)
+	}
+	return out
+}
+
+fn table() -> [ops.Op] = [
+	ops.Op { name: "names", about: "", schema: "", needs: "", run: a => ops.result(_names(a)) },
+	ops.Op { name: "kind", about: "", schema: "", needs: "", run: a => ops.result(ops.whole_node(long(command_number(ops.text_param(a, "command", ""))?))) },
+	ops.Op { name: "order", about: "", schema: "", needs: "", run: a => ops.result(order(data.member(a.params, "p"), data.member(a.params, "found"))?) },
+]
+
+test "an order from JSON" {
+	let p = data.parse(@"{""command"":""tribute"",""resource"":""gold"",""to"":2,""amount"":3,""queue"":true}")?
+	let made = order(p, data.parse(@"{""resource"":1}")?)?
+	assert(data.member(made, "param").text=="197121"&&data.member(made, "queue").text=="true"&&data.member(made, "alone").text=="false")
+}
+
+fn _said(list: [int]) -> str = join(map(list, x => str(x)), ", ")
+
+test "a filter and the units of a map" {
+	let u = Units { kind: [0, 1, 0], player: [1, 1, 255], x: [0.0, 5.0, 9.0], z: [0.0, 0.0, 0.0] }
+	let k = Kinds { names: ["man", "hut"], tags: [1, 2], tag_names: ["foot", "house"], buildings: [0, 1] }
+	assert(_said(matching(data.parse(@"{""tags"":[""foot""]}")?, u, k))=="0, 2")
+	assert(_said(matching(data.parse(@"{""kind"":""structure"",""owner"":1}")?, u, k))=="1")
+	assert(_said(matching(data.parse(@"{""near"":[8,0],""radius"":3}")?, u, k))=="1, 2")
+	let o = Units { kind: [0, 0], player: [255, 1], x: [8.0, 1.0], z: [0.0, 0.0] }
+	assert(_said(nearest(o, u))=="2, 0"&&_said(in_order(o, u, true))=="2, -1")
+}
