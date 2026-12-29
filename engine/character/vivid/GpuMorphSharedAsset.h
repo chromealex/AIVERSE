@@ -7,6 +7,7 @@
 #include "GpuMorph.h"
 #include "GpuMorphMeshStream.h"
 #include "engine/render/Model.h"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -36,6 +37,11 @@ public:
     bool positionEnvelope(render::float3& lo,render::float3& hi) const noexcept {
         if(!positionEnvelopeValid_)return false;
         lo=positionLo_;hi=positionHi_;return true;
+    }
+    bool positionEnvelope(float (&box)[6]) const noexcept {
+        const float all[6]={positionLo_.x,positionLo_.y,positionLo_.z,positionHi_.x,positionHi_.y,positionHi_.z};
+        std::copy(all,all+6,box);
+        return positionEnvelopeValid_;
     }
     // Asset-wide upper bound on nonzero-weight packed joint indices.
     std::uint32_t requiredPaletteSlots() const noexcept { return requiredPaletteSlots_; }

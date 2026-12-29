@@ -1,0 +1,212 @@
+// The light of the studio where people are made: eight rigs of a sun and three lamps, the same light for a person in a hall with its own lamps,
+// and the bent wall behind (engine/character/vivid/HumanStudioLighting.h).
+// GPU-TWIN: exempt (a few numbers when a setting is changed)
+extern fn cosf(x: f32) -> f32
+extern fn sinf(x: f32) -> f32
+
+// Places are for a person of height 1 with the feet at 0.
+value struct StudioLamp {
+	place: vec3
+	reach: f32
+	colour: vec3
+	power: f32
+}
+
+value struct StudioRig {
+	key, key_colour: vec3
+	power: f32
+	around, behind: vec3
+	a, b, c: StudioLamp
+}
+
+fn ids() -> [str] = ["neutral", "portrait", "warm", "cool", "dramatic", "rim", "gel", "catalog"]
+fn labels() -> [str] = ["01 · Нейтральная студия", "02 · Мягкий портрет", "03 · Тёплый вечер", "04 · Холодный дневной", "05 · Контрастный портрет", "06 · Контровой свет", "07 · Цветные фильтры", "08 · Светлый каталог"]
+
+fn rig(id: str) -> StudioRig? {
+	return match id {
+		"neutral" => StudioRig {
+			key: vec3(-0.45, 0.7, 1.0), key_colour: vec3(1.0, 0.96, 0.9), power: 0.85, around: vec3(0.20, 0.23, 0.28), behind: vec3(0.22, 0.24, 0.28),
+			a: StudioLamp { place: vec3(0.8, 0.8, 0.8), reach: 2.8, colour: vec3(0.8, 0.9, 1.0), power: 0.4 },
+			b: StudioLamp { place: vec3(-0.65, 1.15, -0.6), reach: 2.5, colour: vec3(1.0, 1.0, 1.0), power: 0.65 },
+			c: StudioLamp { place: vec3(0.0, 1.6, 0.1), reach: 2.5, colour: vec3(1.0, 0.95, 0.9), power: 0.3 }
+		}
+		"portrait" => StudioRig {
+			key: vec3(-0.35, 0.45, 1.0), key_colour: vec3(1.0, 0.88, 0.78), power: 0.7, around: vec3(0.24, 0.22, 0.23), behind: vec3(0.29, 0.24, 0.23),
+			a: StudioLamp { place: vec3(0.65, 0.85, 1.0), reach: 3.0, colour: vec3(0.82, 0.88, 1.0), power: 0.45 },
+			b: StudioLamp { place: vec3(-0.6, 1.15, -0.6), reach: 2.5, colour: vec3(1.0, 0.8, 0.66), power: 0.5 },
+			c: StudioLamp { place: vec3(0.0, 0.3, 1.0), reach: 2.5, colour: vec3(1.0, 0.92, 0.85), power: 0.2 }
+		}
+		"warm" => StudioRig {
+			key: vec3(-0.8, 0.4, 0.7), key_colour: vec3(1.0, 0.62, 0.32), power: 1.05, around: vec3(0.16, 0.13, 0.16), behind: vec3(0.22, 0.12, 0.075),
+			a: StudioLamp { place: vec3(0.8, 0.8, 0.8), reach: 3.0, colour: vec3(0.48, 0.65, 1.0), power: 0.3 },
+			b: StudioLamp { place: vec3(-0.6, 1.0, -0.7), reach: 2.5, colour: vec3(1.0, 0.46, 0.18), power: 0.8 },
+			c: StudioLamp { place: vec3(0.0, 1.5, 0.0), reach: 2.5, colour: vec3(1.0, 0.78, 0.5), power: 0.2 }
+		}
+		"cool" => StudioRig {
+			key: vec3(0.7, 0.8, 1.0), key_colour: vec3(0.7, 0.85, 1.0), power: 0.95, around: vec3(0.16, 0.22, 0.32), behind: vec3(0.13, 0.20, 0.30),
+			a: StudioLamp { place: vec3(-0.8, 0.8, 0.8), reach: 3.0, colour: vec3(0.65, 0.8, 1.0), power: 0.4 },
+			b: StudioLamp { place: vec3(0.6, 1.15, -0.6), reach: 2.5, colour: vec3(0.65, 0.9, 1.0), power: 0.7 },
+			c: StudioLamp { place: vec3(0.0, 1.6, 0.0), reach: 2.5, colour: vec3(1.0, 1.0, 1.0), power: 0.25 }
+		}
+		"dramatic" => StudioRig {
+			key: vec3(-0.9, 0.4, 0.45), key_colour: vec3(1.0, 0.85, 0.68), power: 1.1, around: vec3(0.055, 0.065, 0.085), behind: vec3(0.035, 0.04, 0.055),
+			a: StudioLamp { place: vec3(0.85, 0.8, 0.8), reach: 2.5, colour: vec3(0.55, 0.7, 1.0), power: 0.08 },
+			b: StudioLamp { place: vec3(0.7, 1.2, -0.6), reach: 2.5, colour: vec3(0.7, 0.82, 1.0), power: 0.75 },
+			c: StudioLamp { place: vec3(0.0, 1.6, 0.0), reach: 2.5, colour: vec3(1.0, 0.8, 0.6), power: 0.15 }
+		}
+		"rim" => StudioRig {
+			key: vec3(0.1, 0.45, 1.0), key_colour: vec3(0.8, 0.88, 1.0), power: 0.35, around: vec3(0.07, 0.09, 0.12), behind: vec3(0.055, 0.07, 0.09),
+			a: StudioLamp { place: vec3(-0.65, 1.05, -0.55), reach: 2.5, colour: vec3(0.55, 0.75, 1.0), power: 1.1 },
+			b: StudioLamp { place: vec3(0.65, 1.05, -0.55), reach: 2.5, colour: vec3(1.0, 0.68, 0.4), power: 1.1 },
+			c: StudioLamp { place: vec3(0.0, 0.85, 1.0), reach: 2.5, colour: vec3(1.0, 0.95, 0.9), power: 0.25 }
+		}
+		"gel" => StudioRig {
+			key: vec3(-0.7, 0.6, 0.7), key_colour: vec3(0.45, 0.8, 1.0), power: 0.8, around: vec3(0.10, 0.055, 0.14), behind: vec3(0.12, 0.045, 0.18),
+			a: StudioLamp { place: vec3(0.7, 0.85, 0.5), reach: 2.5, colour: vec3(1.0, 0.2, 0.5), power: 0.75 },
+			b: StudioLamp { place: vec3(-0.6, 1.15, -0.6), reach: 2.5, colour: vec3(0.2, 0.8, 1.0), power: 0.9 },
+			c: StudioLamp { place: vec3(0.6, 1.3, -0.5), reach: 2.5, colour: vec3(0.8, 0.3, 1.0), power: 0.7 }
+		}
+		"catalog" => StudioRig {
+			key: vec3(-0.2, 0.65, 1.0), key_colour: vec3(1.0, 0.98, 0.95), power: 0.8, around: vec3(0.34, 0.35, 0.38), behind: vec3(0.72, 0.73, 0.75),
+			a: StudioLamp { place: vec3(0.8, 0.9, 0.9), reach: 3.0, colour: vec3(1.0, 1.0, 1.0), power: 0.5 },
+			b: StudioLamp { place: vec3(-0.8, 0.9, 0.9), reach: 3.0, colour: vec3(1.0, 1.0, 1.0), power: 0.35 },
+			c: StudioLamp { place: vec3(0.0, 1.5, -0.6), reach: 3.0, colour: vec3(1.0, 1.0, 1.0), power: 0.6 }
+		}
+		_ => none
+	}
+}
+
+fn turned(v: vec3, angle: f32) -> vec3 {
+	let c = cosf(angle)
+	let s = sinf(angle)
+	return vec3(c*v.x+s*v.z, v.y, -s*v.x+c*v.z)
+}
+
+fn angle(degrees: f32) -> f32 = degrees*f32(0.01745329252)
+
+// The lamps of a rig for a person of this height, with the sun turned. `behind` is the light from the floor then.
+fn set_up(r: StudioRig, degrees, gain: f32, foot: vec3, height: f32) -> StudioRig {
+	let a = angle(degrees)
+	let lamps: fn(StudioLamp) -> StudioLamp = l => StudioLamp {
+		place: foot+turned(l.place, a)*height, reach: l.reach*height, colour: l.colour, power: l.power*gain
+	}
+	return StudioRig {
+		key: turned(r.key, a), key_colour: r.key_colour, power: r.power*gain, around: r.around*gain, behind: r.around*(f32(0.55)*gain), a: lamps(r.a),
+		b: lamps(r.b), c: lamps(r.c)
+	}
+}
+
+const NUMBERS = 37 // of a rig
+
+// A rig as numbers, in the order of its fields.
+fn numbers(r: StudioRig, out: [f32]) {
+	let all = [
+		r.key.x, r.key.y, r.key.z, r.key_colour.x, r.key_colour.y, r.key_colour.z, r.power, r.around.x, r.around.y, r.around.z, r.behind.x, r.behind.y,
+		r.behind.z
+	]
+	for l in [r.a, r.b, r.c] {
+		for x in [l.place.x, l.place.y, l.place.z, l.reach, l.colour.x, l.colour.y, l.colour.z, l.power] { push(all, x) }
+	}
+	for i in 0..NUMBERS { out[i] = all[i] }
+}
+
+// A lamp in the light of a scene, with a size of its own for soft shadows.
+value struct HallLamp {
+	place, colour: vec3
+	power, reach, size: f32
+}
+
+// Power of a lamp that gives the head as much light as `wanted`, where the light falls off by window^2/(1+d^2).
+fn _matched(place, head: vec3, reach, wanted: f32) -> f32 {
+	let d = place-head
+	let far = dot(d, d)
+	let w = 1.0-min(far/(reach*reach), f32(0.99))
+	return wanted*(1.0+far)/(w*w)
+}
+
+// The rig as lamps of a hall: the sun is a broad lamp `away` heights from the head. `yaw` in radians turns it all with the person.
+fn in_hall(r: StudioRig, degrees, gain: f32, foot: vec3, height, yaw, away: f32, out: [HallLamp]) {
+	let h = max(f32(0.01), height)
+	let a = angle(degrees)+yaw
+	let head = foot+vec3(0.0, f32(0.93)*h, 0.0)
+	let way = turned(r.key, a)
+	let key = head+way*(f32(1.0)/sqrt(dot(way, way)))*(away*h)
+	let reach = 2.5*away*h
+	out[0] = HallLamp { place: key, colour: r.key_colour, power: _matched(key, head, reach, r.power*gain), reach, size: 0.25*h }
+	let lamps = [r.a, r.b, r.c]
+	for i in 0..3 {
+		let l = lamps[i]
+		let place = foot+turned(l.place, a)*h
+		let far = l.reach*h
+		let d = place-head
+		let square = dot(d, d)
+		let most = far*far
+		let there: f32 = square<most ? (1.0-square/most)*(1.0-square/most) : 0.0 // what the lamp of the studio gives the head
+		out[i+1] = HallLamp { place, colour: l.colour, power: _matched(place, head, far, l.power*gain*there), reach: far, size: f32(0.12)*h }
+	}
+}
+
+const ROWS = 67 // of the wall, 2 vertices each
+
+// Floor, a quarter of a circle and wall, 10 wide: place and normal of each vertex, 6 numbers, and the triangles.
+fn wall(foot: vec3, height: f32, out: [f32], corners: [int]) {
+	for i in 0..ROWS {
+		var y: f32 = 0.0
+		var z: f32 = 4.0
+		var normal = vec3(0.0, 1.0, 0.0)
+		if i==1 { z = -1.0 }
+		if i>1 {
+			let a = f32(i-1)/64.0*f32(1.57079632679)
+			y = 1.0-cosf(a)
+			z = -1.0-sinf(a)
+			normal = vec3(0.0, cosf(a), sinf(a))
+		}
+		if i==ROWS-1 {
+			y = 4.0
+			z = -2.0
+			normal = vec3(0.0, 0.0, 1.0)
+		}
+		if i>0 {
+			let a = i*2-2
+			let square = [a, a+1, a+3, a, a+3, a+2]
+			for k in 0..6 { corners[(i-1)*6+k] = square[k] }
+		}
+		for side in 0..2 {
+			let x: f32 = side==0 ? -5.0 : 5.0
+			let p = foot+vec3(x, y, z)*height
+			let at = (i*2+side)*6
+			let all = [p.x, p.y, p.z, normal.x, normal.y, normal.z]
+			for k in 0..6 { out[at+k] = all[k] }
+		}
+	}
+}
+
+// What a picture of cards of hair is: 1 it covers all, 2 its red is its alpha (cards with attributes), 0 neither. Looks at 4096 dots or more.
+fn card_picture(rgba: [u8]) -> int {
+	let step = len(rgba)/4>4096 ? 61 : 1
+	var n = 0
+	var clear = 0
+	var red = 0
+	var i = 0
+	while i+3<len(rgba) {
+		n++
+		let alpha = int(rgba[i+3])
+		if alpha<200 { clear++ }
+		if abs(int(rgba[i])-alpha)<=2 { red++ }
+		i += 4*step
+	}
+	if clear*100<n { return 1 }
+	return red*100>=n*98 ? 2 : 0
+}
+
+test "each rig has its lamps" {
+	for id in ids() {
+		assert rig(id)!=none
+	}
+	assert rig("moon")==none
+	let lamps = array(4, HallLamp { place: vec3(0.0), colour: vec3(0.0), power: 0.0, reach: 0.0, size: 0.0 })
+	if let r = rig("rim") { in_hall(r, 0.0, 1.0, vec3(0.0), 1.8, 0.0, 1.6, lamps) }
+	assert lamps[0].power>0.0&&lamps[3].size>0.2
+	assert card_picture([255, 0, 0, 255, 9, 0, 0, 10])==2
+	assert card_picture([0, 0, 0, 255])==1
+}

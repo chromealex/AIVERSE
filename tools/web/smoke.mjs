@@ -60,7 +60,7 @@ async function visit(browser, args, width, height, context) {
     page.on('pageerror', e => { const t = 'page error: ' + (e.stack || e); lines.push(t); errors.push(t); });
     page.on('requestfailed', r => {
         const t = `request failed: ${r.url()} (${r.failure()?.errorText})`; lines.push(t);
-        // A page that falls back to WebGL2 aborts its WebGPU shader pack download on purpose (GfxWebGPU.cpp).
+        // A page that falls back to WebGL2 aborts its WebGPU shader pack download on purpose (engine/gfx/webgpu/fledge).
         if (!(/\/shaders\.wgslpack$/.test(new URL(r.url()).pathname) && r.failure()?.errorText === 'net::ERR_ABORTED')) errors.push(t);
     });
     await page.goto(args.url).catch(e => errors.push('navigation: ' + e.message));

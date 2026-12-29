@@ -1,0 +1,135 @@
+// Times of the GPU: of whole frames, and of parts of them. Only one interval can run. Desktop OpenGL has the queries; on GLES an
+// extension has them, and there the clock of the GPU may break off, which spoils every interval that is open.
+use gl
+use opengl/state as s
+
+const MOST = 64
+const COUNTER_BITS = 0x8864
+const GPU_DISJOINT = 0x8FBB
+
+struct Interval {
+	query: int
+	tag: long
+	scope: bool
+	valid: bool
+}
+
+struct Times {
+	on: bool
+	extension: bool
+	open: bool
+	scope: bool // the open one is a part of a frame
+	fault: bool
+	list: [Interval]
+	row: [long]
+}
+
+fn none() -> Times { return Times { on: false, extension: false, open: false, scope: false, fault: false, list: [], row: [0] } }
+
+fn _spoil(t: Times) {
+	for x in t.list { x.valid = false }
+}
+
+fn _good(d: s.Device, t: Times) -> bool {
+	if !t.extension { return true }
+	let e = gl.get_error()
+	if e==gl.NO_ERROR { return true }
+	if e==s.CONTEXT_LOST { s.fail_device(d) }
+	t.fault = true
+	_spoil(t)
+	return false
+}
+
+fn _steady(d: s.Device, t: Times) -> bool {
+	if !t.extension { return true }
+	let broken = s.query(d, GPU_DISJOINT)!=0
+	let ok = _good(d, t)
+	if !ok||broken { _spoil(t) }
+	return ok&&!broken
+}
+
+// `asked`: GLES, where the host wants it.
+fn open(d: s.Device, t: Times, asked: bool) {
+	if d.system==s.APPLE||d.system==s.WINDOWS {
+		t.on = d.desktop
+		return
+	}
+	if d.system!=s.GLES||!asked||!contains($" {d.has.extensions} ", " GL_EXT_disjoint_timer_query ") { return }
+	for name in ["glGenQueries", "glDeleteQueries", "glBeginQuery", "glEndQuery", "glGetQueryiv", "glGetQueryObjectuiv", "glGetQueryObjectui64v"] {
+		if !gl.load_as(name, name+"EXT") { return }
+	}
+	t.extension = true
+	s.drain(d)
+	gl.get_queryiv(gl.TIME_ELAPSED, COUNTER_BITS, d.out)
+	t.on = _good(d, t)&&d.out[0]>0
+}
+
+fn begin(d: s.Device, t: Times, tag: long, scope: bool) -> bool {
+	if !t.on||t.fault||t.open||!d.healthy||len(t.list)>=MOST||(scope||t.extension)&&!d.in_frame||t.extension&&d.pass.open { return false }
+	if t.extension {
+		s.drain(d)
+		if !d.healthy||!_steady(d, t) { return false }
+	}
+	let query = gl.create_query()
+	if !_good(d, t)||query==0 { return false }
+	gl.begin_query(gl.TIME_ELAPSED, query)
+	if !_good(d, t) {
+		gl.delete_query(query)
+		return false
+	}
+	push(t.list, Interval { query, tag, scope, valid: true })
+	t.open = true
+	t.scope = scope
+	return true
+}
+
+fn end(d: s.Device, t: Times) {
+	if !t.open { return }
+	gl.end_query(gl.TIME_ELAPSED)
+	t.open = false
+	t.scope = false
+	if t.extension {
+		_good(d, t)
+	} else {
+		gl.flush()
+	}
+}
+
+fn end_scope(d: s.Device, t: Times) {
+	if t.scope { end(d, t) }
+}
+
+// The next time that has arrived, of scopes or of frames. Row: tag, nanoseconds, valid. A spoiled interval comes too, so that nobody
+// waits for it. False: there is none now.
+fn take(d: s.Device, t: Times, scope: bool, row: ptr) -> bool {
+	if !t.on||t.extension&&t.open { return false }
+	if len(t.list)>0&&!t.fault { _steady(d, t) }
+	for i in 0..len(t.list) {
+		let x = t.list[i]
+		if x.scope!=scope||t.open&&i==len(t.list)-1 { continue }
+		t.row[0] = 0
+		if x.valid&&!t.fault {
+			gl.get_query_objectuiv(x.query, gl.QUERY_RESULT_AVAILABLE, d.out)
+			if _good(d, t)&&d.out[0]==0 { continue }
+			if x.valid&&!t.fault {
+				gl.get_query_objectui64v(x.query, gl.QUERY_RESULT, t.row)
+				_good(d, t)
+				_steady(d, t)
+			}
+		}
+		let valid = x.valid&&!t.fault&&(t.row[0]>0||!t.extension)
+		s.put(row, 0, x.tag)
+		s.put(row, 1, valid ? t.row[0] : 0)
+		s.put(row, 2, valid ? 1 : 0)
+		gl.delete_query(x.query)
+		remove(t.list, i)
+		_good(d, t)
+		return true
+	}
+	return false
+}
+
+fn close(d: s.Device, t: Times) {
+	end(d, t)
+	for x in t.list { gl.delete_query(x.query) }
+}

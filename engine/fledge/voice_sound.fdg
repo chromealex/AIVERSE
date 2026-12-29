@@ -171,6 +171,8 @@ fn _hop(bins: [Bin], q: Quiet, sound: [f32]) -> f32 {
 	}
 	fourier(re, im, true)
 	for i in 0..SIZE { sound[_SUM+i] += re[i]*sound[i] }
+	delete re
+	delete im
 	for i in 0..HOP {
 		sound[_OUT+i] = sound[_SUM+i]
 		sound[_SUM+i] = sound[_SUM+HOP+i]

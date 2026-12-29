@@ -38,21 +38,8 @@ struct alignas(16) SculptGpuSkinRows {
     float row2[4]{};
 };
 static_assert(sizeof(SculptGpuSkinRows)==48);
-inline std::vector<SculptGpuSkinRows> sculptGpuRendererSkinRows(
-        std::span<const render::mat4> matrices) {
-    std::vector<SculptGpuSkinRows> rows;
-    rows.reserve(matrices.size());
-    for(const auto& matrix:matrices) {
-        SculptGpuSkinRows value;
-        for(std::size_t c=0;c<4;++c) {
-            value.row0[c]=matrix.at(0,int(c));
-            value.row1[c]=matrix.at(1,int(c));
-            value.row2[c]=matrix.at(2,int(c));
-        }
-        rows.push_back(value);
-    }
-    return rows;
-}
+std::vector<SculptGpuSkinRows> sculptGpuRendererSkinRows(
+        std::span<const render::mat4> matrices);
 
 // Layout matches the 64-byte float4x4 following four uint32 in MSL.
 struct alignas(16) SculptGpuSourceParams {
@@ -84,7 +71,7 @@ struct SculptGpuVertexSource {
 // come from the exact 60B stream Renderer3D uses for the colour draw.
 // Whole-primitive source-ID validity and material semantics must be verified
 // by VIVID's existing source-map and renderer-provenance gates.
-inline bool prepareSculptGpuVertexSource(
+bool prepareSculptGpuVertexSource(
         const render::Model& model,
         std::size_t meshId,
         std::span<const render::mat4> nodeWorld,
@@ -93,229 +80,15 @@ inline bool prepareSculptGpuVertexSource(
         std::uint32_t overrideVertexCount,
         std::span<const std::uint32_t> authorIds,
         std::size_t authorSourceCount,
-        SculptGpuVertexSource& output) {
-    using namespace render;
-    if(!currentGpuVertexOverride.valid() ||
-       overrideVertexCount!=model.vertices.size() ||
-       model.vertices.empty() || model.vertices.size()>1000000u ||
-       !authorSourceCount || authorSourceCount>model.vertices.size() ||
-       meshId>=model.meshes.size() ||
-       nodeWorld.size()!=model.nodes.size() ||
-       (!authorIds.empty() && authorIds.size()!=model.vertices.size()))
-        return false;
-    for(float value:selectedWorld.m)
-        if(!std::isfinite(value))return false;
-    for(const auto& matrix:nodeWorld)
-        for(float value:matrix.m)if(!std::isfinite(value))return false;
-    const std::size_t notSet=std::numeric_limits<std::size_t>::max();
-    std::size_t owner=notSet;
-    for(std::size_t n=0;n<model.nodes.size();++n) {
-        if(model.nodes[n].mesh!=int(meshId))continue;
-        if(owner!=notSet)return false; // ambiguous GPU source mesh instance
-        owner=n;
-    }
-    if(owner==notSet)return false;
-    const auto skinIndex=model.nodes[owner].skin;
-    const Skin* skin=nullptr;
-    if(skinIndex>=0) {
-        if(std::size_t(skinIndex)>=model.skins.size())return false;
-        skin=&model.skins[std::size_t(skinIndex)];
-        if(skin->joints.empty() || skin->joints.size()!=skin->inverseBind.size() ||
-           skin->joints.size()>1024u)return false;
-    }
-    SculptGpuVertexSource candidate;
-    candidate.actualVertexOverride=currentGpuVertexOverride;
-    candidate.sourceVertexCount=overrideVertexCount;
-    candidate.params.vertices=overrideVertexCount;
-    candidate.params.skinned=skin?1u:0u;
-    candidate.params.rigidWorld=selectedWorld;
-    if(skin) {
-        candidate.jointMatrices.reserve(skin->joints.size());
-        for(std::size_t j=0;j<skin->joints.size();++j) {
-            const auto joint=skin->joints[j];
-            if(joint<0 || std::size_t(joint)>=nodeWorld.size())return false;
-            // Match Renderer3D::paletteMatrices: GPU shader first skins
-            // in model space using packed 3x4 rows, THEN I.model applies
-            // selectedWorld. Precomposing world here changed rounding.
-            const auto matrix=
-                nodeWorld[std::size_t(joint)]*skin->inverseBind[j];
-            for(float value:matrix.m)
-                if(!std::isfinite(value))return false;
-            candidate.jointMatrices.push_back(matrix);
-        }
-        candidate.params.jointMatrices=
-            std::uint32_t(candidate.jointMatrices.size());
-        candidate.influences.resize(model.vertices.size());
-    }
-    std::vector<std::size_t> firstPalette;
-    if(skin)firstPalette.assign(model.vertices.size(),notSet);
-    std::size_t count=0;
-    bool sawOpaque=false;
-    int selectedMaskMaterial=-1;
-    for(const auto& primitive:model.meshes[meshId].primitives) {
-        const auto first=std::size_t(primitive.firstIndex);
-        if(first>model.indices.size() ||
-           primitive.indexCount>model.indices.size()-first ||
-           primitive.indexCount%3u)return false;
-        count+=primitive.indexCount/3u;
-        if(count>1000000u)return false;
-        // Stage 7AU: a homogeneous standard sampled Mask material may
-        // read source GPU positions and original CPU UV/alpha together.
-        // Mixed opaque/masked, Blend and custom ShaderGraph paths fail closed.
-        const Material* material=nullptr;
-        if(!model.materials.empty()) {
-            if(primitive.material<0 ||
-               std::size_t(primitive.material)>=model.materials.size())
-                return false;
-            material=&model.materials[std::size_t(primitive.material)];
-        }
-        if(material && material->alpha==AlphaMode::Mask) {
-            if(sawOpaque || !sculptGpuMaskEligible(model,*material) ||
-               (selectedMaskMaterial>=0 &&
-                selectedMaskMaterial!=primitive.material))return false;
-            selectedMaskMaterial=primitive.material;
-        }else{
-            if(selectedMaskMaterial>=0 || (material &&
-               (material->alpha!=AlphaMode::Opaque ||
-                material->transparent ||
-                !std::isfinite(material->baseColor.w) ||
-                material->baseColor.w<0.999f ||
-                material->shaderGraph)))return false;
-            sawOpaque=true;
-        }
-        // Renderer3D uploads only kMaxPaletteJoints 3x4 matrices into
-        // its fixed 4 KB U3 block. Larger primitive palettes would be
-        // truncated by the colour shader but silently accepted by ID.
-        if(skin && (primitive.jointPalette.empty() ||
-                    primitive.jointPalette.size()>std::size_t(kMaxPaletteJoints)))
-            return false;
-        for(std::size_t i=first;i<first+primitive.indexCount;++i) {
-            const auto id=model.indices[i];
-            if(id>=model.vertices.size())return false;
-            if(!skin)continue;
-            if(firstPalette[id]==notSet) {
-                firstPalette[id]=std::size_t(&primitive-
-                    model.meshes[meshId].primitives.data());
-                const auto& vertex=model.vertices[id];
-                float weightSum=0.f;
-                auto& influence=candidate.influences[id];
-                for(int k=0;k<4;++k) {
-                    const auto weight=vertex.weights[k];
-                    if(!weight)continue;
-                    const std::size_t local=vertex.joints[k];
-                    if(local>=primitive.jointPalette.size())return false;
-                    const auto joint=primitive.jointPalette[local];
-                    if(std::size_t(joint)>=skin->joints.size())return false;
-                    influence.joints[k]=joint;
-                    // Same UNORM8 -> float4 conversion as model_draw.fdg
-                    // before the GPU's own dot(weight) normalization.
-                    influence.weights[k]=float(weight)/255.f;
-                    weightSum+=influence.weights[k];
-                }
-                if(!(weightSum>0.f) || !std::isfinite(weightSum))return false;
-            }else if(model.meshes[meshId].primitives[firstPalette[id]]
-                     .jointPalette!=primitive.jointPalette)return false;
-        }
-    }
-    if(!count)return false;
-    if(selectedMaskMaterial>=0) {
-        const auto& m=model.materials[std::size_t(selectedMaskMaterial)];
-        candidate.maskedSelection=true;
-        candidate.maskBaseTexture=render::resolvedMaterialTexture(model,m,&render::Material::baseTex);
-        if(!candidate.maskBaseTexture.valid())return false;
-        candidate.maskUniform.alpha[0]=m.baseColor.w;
-        candidate.maskUniform.alpha[1]=m.alphaCutoff;
-        candidate.maskUniform.uv0[0]=m.uvOffset.x;
-        candidate.maskUniform.uv0[1]=m.uvOffset.y;
-        candidate.maskUniform.uv0[2]=m.uvScale.x;
-        candidate.maskUniform.uv0[3]=m.uvScale.y;
-        candidate.maskUniform.uv1[0]=m.uvRotation;
-        candidate.maskInputs.resize(model.vertices.size());
-        for(std::size_t id=0;id<model.vertices.size();++id) {
-            const auto& v=model.vertices[id];
-            if(!std::isfinite(v.uv.x) || !std::isfinite(v.uv.y))
-                return false;
-            auto& uv=candidate.maskInputs[id].uvAlpha;
-            uv[0]=v.uv.x;
-            uv[1]=v.uv.y;
-            uv[2]=m.vertexColors?float((v.color>>24u)&255u)/255.f:1.f;
-        }
-    }
-    candidate.indices.reserve(count*3u);
-    std::uint32_t ordinal=0;
-    for(const auto& primitive:model.meshes[meshId].primitives) {
-        for(std::size_t i=primitive.firstIndex;
-            i<std::size_t(primitive.firstIndex)+primitive.indexCount;i+=3u) {
-            const std::array<std::uint32_t,3> ids{
-                model.indices[i],model.indices[i+1],model.indices[i+2]};
-            bool editable=true;
-            for(const auto id:ids)
-                if((authorIds.empty()?id:authorIds[id])>=authorSourceCount)
-                    editable=false;
-            const auto packed=editable?ordinal+1u:0u;
-            for(const auto id:ids)candidate.indices.push_back({id,packed});
-            ++ordinal;
-        }
-    }
-    candidate.params.count=std::uint32_t(candidate.indices.size());
-    output=std::move(candidate);
-    return true;
-}
+        SculptGpuVertexSource& output);
 
 // Stage 7AY: bounded pure-source validation for an independent sampled
 // Mask depth blocker. This proves only input shape/material finiteness;
 // the host still must verify the corresponding CURRENT Renderer3D
 // colour-pass ModelDraw/mesh/LOD/override before using its GPU buffer.
-inline bool sculptGpuMaskedOccluderInputsValid(
+bool sculptGpuMaskedOccluderInputsValid(
         const SculptGpuVertexSource& source,
-        gfx::BufferHandle selectedGpuSource) noexcept {
-    if(!selectedGpuSource.valid() || !source.maskedSelection ||
-       !source.actualVertexOverride.valid() ||
-       source.actualVertexOverride==selectedGpuSource ||
-       !source.maskBaseTexture.valid() || !source.sourceVertexCount ||
-       source.sourceVertexCount>1000000u ||
-       source.params.vertices!=source.sourceVertexCount ||
-       source.params.count!=source.indices.size() ||
-       !source.params.count || source.params.count%3u ||
-       source.params.count>3000000u ||
-       source.maskInputs.size()!=source.sourceVertexCount ||
-       source.params.jointMatrices!=source.jointMatrices.size() ||
-       source.params.skinned!=(source.jointMatrices.empty()?0u:1u) ||
-       (source.params.skinned &&
-        source.influences.size()!=source.sourceVertexCount) ||
-       (!source.params.skinned && !source.influences.empty()) ||
-       !std::isfinite(source.maskUniform.alpha[0]) ||
-       source.maskUniform.alpha[0]<0.f ||
-       source.maskUniform.alpha[0]>1.f ||
-       !std::isfinite(source.maskUniform.alpha[1]) ||
-       source.maskUniform.alpha[1]<0.f ||
-       source.maskUniform.alpha[1]>1.f)
-        return false;
-    for(float x:source.params.rigidWorld.m)
-        if(!std::isfinite(x))return false;
-    for(const auto& mat:source.jointMatrices)
-        for(float x:mat.m)if(!std::isfinite(x))return false;
-    for(const auto& input:source.maskInputs)
-        for(float x:input.uvAlpha)
-            if(!std::isfinite(x))return false;
-    for(const auto& idx:source.indices)
-        if(idx.vertex>=source.sourceVertexCount)return false;
-    for(const auto& influence:source.influences) {
-        for(float x:influence.weights)
-            if(!std::isfinite(x)||x<0.f||x>1.f)return false;
-        for(std::size_t i=0;i<4u;++i)
-            if(influence.weights[i]>0.f &&
-               influence.joints[i]>=source.params.jointMatrices)
-                return false;
-    }
-    for(float x:source.maskUniform.alpha)
-        if(!std::isfinite(x))return false;
-    for(float x:source.maskUniform.uv0)
-        if(!std::isfinite(x))return false;
-    for(float x:source.maskUniform.uv1)
-        if(!std::isfinite(x))return false;
-    return true;
-}
+        gfx::BufferHandle selectedGpuSource) noexcept;
 
 // The same cap is enforced by renderer collection and ID compute.
 inline constexpr std::size_t kSculptGpuMaxMaskOccluders=4u;

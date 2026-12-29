@@ -71,6 +71,8 @@ fn clear(p: Pages) {
 	p.head[OLDEST] = p.head[REVISION]
 }
 
+fn known(h: [long], key: long) -> bool { return key>=0&&valid(h, level_of(key), x_of(key), y_of(key), layer_of(key)) }
+
 fn _place(p: Pages, key: long) -> int { return _hashed(key, len(p.index)) }
 
 fn _hashed(key: long, places: int) -> int { return int((key^key>>29)*0x1E3779B97F4A7C15>>32&long(places-1)) }

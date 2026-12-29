@@ -1,0 +1,573 @@
+// The numbers that PRISMA gives to its shaders in a frame (engine/render/Prisma.cpp): what the camera does to the picture at the end, in one
+// pass; where the shafts of the sun come from; how water over the camera and on its lens comes and goes; how large the scene is drawn.
+use post_cost
+use post_effects as fx
+
+extern fn exp2f(x: f32) -> f32
+extern fn expf(x: f32) -> f32
+extern fn tanf(x: f32) -> f32
+extern fn acosf(x: f32) -> f32
+
+fn within(v, low, high: f32) -> f32 = v<low ? low : v>high ? high : v
+
+// As std::max and std::min, also for numbers that are not finite.
+fn more(a, b: f32) -> f32 = a<b ? b : a
+fn less(a, b: f32) -> f32 = b<a ? b : a
+
+fn finite(v: f32) -> bool = v-v==0.0
+
+fn put(to: [f32], row: int, a, b, c, d: f32) {
+	to[4*row] = a
+	to[4*row+1] = b
+	to[4*row+2] = c
+	to[4*row+3] = d
+}
+
+// ---- how large the scene is drawn
+
+// The scale follows the time that the GPU took. Only what the GPU has finished counts, by a number that grows with it: that of the frame, or
+// that of a measured part, which are two different counts.
+value struct PostScale {
+	last: u64
+	scale: f32
+	slow, fast, pause: int // measurements since the last step, and how many are still to be left out
+	part, ready: bool
+}
+
+value struct PostSample {
+	ms: f64
+	done: u64
+	target, least, most: f32
+	priority: int // 0..255: when memory is short, views of low priority give way first
+	tight, part: bool
+}
+
+fn step_of(scale: f32) -> f32 {
+	let v = f64(within(scale, 0.5, 1.0))*16.0
+	return f32(floor(v+0.5))/16.0
+}
+
+fn scale_from(scale: f32) -> PostScale = PostScale { last: 0, scale: step_of(scale), slow: 0, fast: 0, pause: 0, part: false, ready: true }
+
+// It has changed if the scale is another one.
+fn scale_next(before: PostScale, m: PostSample) -> PostScale {
+	var s = before.ready ? before : scale_from(m.most)
+	if s.part!=m.part {
+		s.last = 0
+		s.slow = 0
+		s.fast = 0
+		s.part = m.part
+	}
+	let high = step_of(m.most)
+	let low = less(high, step_of(m.least))
+	s.scale = within(s.scale, low, high)
+	if m.done==0||m.done<=s.last||!finite(m.target)||m.target<4.0||m.target>50.0 { return s }
+	let known = m.ms-m.ms==0.0&&m.ms>0.0&&m.ms<=250.0
+	if !known&&!m.tight { return s }
+	s.last = m.done
+	if s.pause>0 {
+		s.pause--
+		s.slow = 0
+		s.fast = 0
+		return s
+	}
+	// Down after 15 % too much, up only after 20 % to spare for much longer.
+	let late = known&&m.ms>f64(m.target)*1.15
+	if m.tight||late {
+		s.slow++
+		s.fast = 0
+	} else if known&&m.ms<f64(m.target)*0.8 {
+		s.fast++
+		s.slow = 0
+	} else {
+		s.slow = 0
+		s.fast = 0
+	}
+	let patience = m.tight&&!late ? (m.priority<85 ? 6 : m.priority<170 ? 12 : 30) : 12
+	var next = s.scale
+	if s.slow>=patience { next = more(low, s.scale-0.0625) }
+	if s.fast>=36 { next = less(high, s.scale+0.0625) }
+	if next==s.scale { return s }
+	s.scale = next
+	s.pause = 48
+	s.slow = 0
+	s.fast = 0
+	return s
+}
+
+// ---- water
+
+value struct LensWet {
+	wetness, age: f32
+	under: bool
+}
+
+fn lens_next(before: LensWet, under: bool, seconds, dry_seconds: f32) -> LensWet {
+	let dt = finite(seconds) ? within(seconds, 0.0, 0.25) : 0.0
+	let dry = finite(dry_seconds) ? within(dry_seconds, 0.1, 30.0) : 4.0
+	if under { return LensWet { wetness: 1.0, age: 0.0, under: true } }
+	var s = before
+	if s.under { s = LensWet { wetness: 1.0, age: 0.0, under: false } }
+	if s.wetness>0.0 {
+		s.age += dt
+		s.wetness = within(1.0-s.age/dry, 0.0, 1.0)
+	}
+	return s.wetness<=0.0 ? LensWet { wetness: 0.0, age: 0.0, under: false } : s
+}
+
+// The camera under water; what is wanted has the same fields, `surface` below 0 if the water knows no soft edge.
+value struct Underwater {
+	blend, red, green, blue, absorption, depth, distortion, scattering, crossing, surface, offset: f32
+	under: bool
+}
+
+fn _above() -> Underwater = Underwater { blend: 0.0, red: 0.0, green: 0.0, blue: 0.0, absorption: 0.0, depth: 0.0, distortion: 0.0, scattering: 0.0, crossing: 0.0, surface: 0.0, offset: 0.0, under: false }
+
+fn _fit(v, low, high: f32) -> f32 = finite(v) ? within(v, low, high) : low
+
+fn under_next(before, want: Underwater, seconds: f32) -> Underwater {
+	let dt = finite(seconds) ? within(seconds, 0.0, 0.25) : 0.0
+	let k: f32 = 1.0-expf(-dt*6.0)
+	var s = before
+	if want.under!=s.under&&dt>0.0 { s.crossing = 1.0 }
+	s.under = want.under
+	s.crossing *= expf(-dt*8.0)
+	let shown: f32 = want.surface>=0.0 ? _fit(want.surface, 0.0, 1.0) : want.under ? 1.0 : 0.0
+	s.blend += k*(shown-s.blend)
+	s.surface = shown
+	if want.under||shown>0.0 {
+		s.red += k*(_fit(want.red, 0.0, 1.0)-s.red)
+		s.green += k*(_fit(want.green, 0.0, 1.0)-s.green)
+		s.blue += k*(_fit(want.blue, 0.0, 1.0)-s.blue)
+		s.absorption += k*(_fit(want.absorption, 0.0, 4.0)-s.absorption)
+		s.depth += k*(_fit(want.depth, 0.0, 10000.0)-s.depth)
+		s.offset = _fit(want.offset, -10000.0, 10000.0)
+		s.distortion += k*(_fit(want.distortion, 0.0, 1.0)-s.distortion)
+		s.scattering += k*(_fit(want.scattering, 0.0, 1.0)-s.scattering)
+	}
+	return s.blend<0.0001&&s.crossing<0.0001&&!want.under ? _above() : s
+}
+
+// Which part of a line of sight is under water; both ends measured down from the surface.
+fn under_part(a, b: f32) -> f32 {
+	if !finite(a)||!finite(b) { return 0.0 }
+	if a>=0.0&&b>=0.0 { return 1.0 }
+	if a<=0.0&&b<=0.0 { return 0.0 }
+	return within(more(a, b)/(abs(a)+abs(b)), 0.0, 1.0)
+}
+
+value struct UnderBudget {
+	distortion, scattering, crossing: f32
+	samples: int
+}
+
+fn under_budget(level: int) -> UnderBudget {
+	return match level {
+		fx.LOW => UnderBudget { distortion: 0.2, scattering: 0.25, crossing: 0.3, samples: 1 }
+		fx.MEDIUM => UnderBudget { distortion: 0.6, scattering: 0.7, crossing: 0.7, samples: 2 }
+		fx.HIGH => UnderBudget { distortion: 1.0, scattering: 1.0, crossing: 1.0, samples: 3 }
+		_ => UnderBudget { distortion: 0.0, scattering: 0.0, crossing: 0.0, samples: 0 }
+	}
+}
+
+// ---- the camera
+
+// view[]: the matrix of view and projection by columns, its inverse, then the place of the camera.
+const INVERSE = 16
+const EYE = 32
+const VIEW = 35
+
+// Row by row what a matrix makes of a point.
+fn _row(m: [f32], from, row: int, x, y, z, w: f32) -> f32 = m[from+row]*x+m[from+row+4]*y+m[from+row+8]*z+m[from+row+12]*w
+
+fn _seen(m: [f32], from: int, p: vec3, w: f32) -> vec4 {
+	return vec4(_row(m, from, 0, p.x, p.y, p.z, w), _row(m, from, 1, p.x, p.y, p.z, w), _row(m, from, 2, p.x, p.y, p.z, w), _row(m, from, 3, p.x, p.y, p.z, w))
+}
+
+fn _size(v: vec3) -> f32 = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _unit(v: vec3) -> vec3 {
+	let l = _size(v)
+	return l>1e-8 ? v*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn _eye(view: [f32]) -> vec3 = vec3(view[EYE], view[EYE+1], view[EYE+2])
+
+// ---- shafts of the sun
+
+value struct SunPlace {
+	x, y: f32 // on the picture, 0..1 from the lower left
+	strength: f32 // 0: no shafts
+}
+
+// Shafts come from the sun, or, for cameras that look down and rarely see it, from just beyond the edge on its side.
+fn sun_place(view: [f32], sun: vec3, light: f32) -> SunPlace {
+	let d = _unit(sun)
+	let c = _seen(view, 0, d, 0.0)
+	var x: f32 = 0.0
+	var y: f32 = 0.0
+	var found = false
+	if c.w>1e-4&&more(abs(c.x/c.w), abs(c.y/c.w))<1.3 {
+		x = c.x/c.w
+		y = c.y/c.w
+		found = true
+	} else {
+		let m = _seen(view, INVERSE, vec3(0.0, 0.0, 0.5), 1.0)
+		if abs(m.w)>1e-6 {
+			let p = vec3(m.x/m.w, m.y/m.w, m.z/m.w)
+			let a = _seen(view, 0, p, 1.0)
+			let b = _seen(view, 0, p+d*more(1.0, _size(p-_eye(view))*0.25), 1.0)
+			if a.w>1e-4&&b.w>1e-4 {
+				let dx = b.x/b.w-a.x/a.w
+				let dy = b.y/b.w-a.y/a.w
+				let l = sqrt(dx*dx+dy*dy)
+				if l>1e-5 {
+					x = dx/l*1.35
+					y = dy/l*1.35
+					found = true
+				}
+			}
+		}
+	}
+	if !found { return SunPlace { x: 0.5, y: 0.5, strength: 0.0 } }
+	let strength = within(light, 0.0, 1.0)*within(d.y*4.0+0.2, 0.0, 1.0)*post_cost.shafts_fade(c.x, c.y, c.w)
+	return SunPlace { x: x*0.5+0.5, y: y*0.5+0.5, strength }
+}
+
+// ---- the last pass
+
+// What it does to the picture: bits, which also name the variant of its shader (shaders/prisma_composite.fdg).
+const DOES_PIXELS = 1
+const DOES_FRINGES = 2
+const DOES_SHARPEN = 4
+const DOES_TILT = 8
+const DOES_BLOOM = 16
+const DOES_SHAFTS = 32
+const DOES_GRADE = 64
+const DOES_TABLE = 128
+const DOES_LEVELS = 256
+const DOES_VIGNETTE = 512
+const DOES_GRAIN = 1024
+const DOES_FADE = 2048
+const DOES_BARS = 4096
+const DOES_UNDER = 16384
+const DOES_UNDER_DEPTH = 32768
+const DOES_LENS_WATER = 65536
+const DOES_WATERLINE = 131072
+const DOES_DISTORT = 262144
+const DOES_HAZE = 524288
+const DOES_SHOCK = 1048576
+const DOES_FLARE = 2097152
+const DOES_DIRT = 4194304
+const DOES_STREAKS = 8388608
+const DOES_HALATION = 16777216
+
+// Its numbers: rows of four.
+const PX = 0
+const GRADE0 = 1
+const GRADE1 = 2
+const LIFT = 3
+const GAMMA = 4
+const GAIN = 5
+const FILT = 6
+const VIG = 7
+const BLOOM = 8
+const SHAFTS = 9
+const TILT = 10
+const FADE = 11
+const TABLE = 12
+const BARS = 13
+const FRAME = 14
+const UNDER0 = 15
+const UNDER1 = 16
+const UNDER2 = 17
+const UNSEEN = 18 // the inverse of the camera, four rows
+const UNDER_EYE = 22
+const LENS_WATER = 23
+const WATERLINE = 26
+const DISTORT = 28
+const HAZE = 30
+const SHOCK = 31
+const SHOCK_STRENGTH = 35
+const FLARE = 36
+const STREAKS = 37
+const HALATION = 38
+const ROWS = 39
+
+// Which pictures of the frame are there.
+const HAS_TILT = 1
+const HAS_BLOOM = 2
+const HAS_SHAFTS = 4
+const HAS_FLARE = 8
+const HAS_STREAKS = 16
+const HAS_HALATION = 32
+const HAS_DIRT = 64
+
+value struct PostView {
+	seconds, seed: f32
+	jitter_x, jitter_y: f32 // to be taken back, if the frames were not brought together
+	bloom_share: f32
+	shaft_red, shaft_green, shaft_blue: f32
+	gain: f32 // of a fixed exposure
+	width, height: int // of the pass
+	scene_width, scene_height, out_width: int
+	level: int
+	has: int
+	table: int // the side of the colour table, 0 if there is none
+	flipped, hdr, tone, straight: bool // `straight`: the camera has no perspective
+	deep: bool // depth goes from 0 to 1, not from -1
+	depth: bool // the depth of the scene may be read
+}
+
+fn _tinted(to: [f32], row: int, v: [f32], tint: int, k, last: f32) { put(to, row, v[tint]*k, v[tint+1]*k, v[tint+2]*k, last) }
+
+fn _grade(to: [f32], v: [f32], at: int, hdr: bool) {
+	let exposure = exp2f(v[at])
+	let ex: f32 = hdr ? 1.0 : exposure
+	if hdr { to[4*FILT+2] = exposure }
+	let t = v[at+3]
+	let ti = v[at+4]
+	to[4*GRADE1] = ex*(1.0+0.25*t+0.1*ti)*v[at+14]
+	to[4*GRADE1+1] = ex*(1.0-0.2*ti)*v[at+15]
+	to[4*GRADE1+2] = ex*(1.0-0.25*t+0.1*ti)*v[at+16]
+	for i in 0..3 {
+		to[4*LIFT+i] = v[at+5+i]
+		to[4*GAMMA+i] = 1.0/more(v[at+8+i], 0.05)
+		to[4*GAIN+i] = v[at+11+i]
+	}
+	to[4*GRADE0+1] = v[at+1]
+	to[4*GRADE0+2] = v[at+2]
+}
+
+// Where a place of the picture looks.
+fn _way(view: [f32], x, y, near: f32) -> vec3 {
+	let a = _seen(view, INVERSE, vec3(x, y, near), 1.0)
+	let b = _seen(view, INVERSE, vec3(x, y, 1.0), 1.0)
+	if abs(a.w)<1e-8||abs(b.w)<1e-8 { return vec3(0.0) }
+	return _unit(vec3(b.x/b.w-a.x/a.w, b.y/b.w-a.y/a.w, b.z/b.w-a.z/a.w))
+}
+
+// The tangent of half of the angle between two ways.
+fn _half(a, b: vec3) -> f32 {
+	let c = within(a.x*b.x+a.y*b.y+a.z*b.z, -1.0, 1.0)
+	return c>0.05&&c<0.99999 ? tanf(acosf(c)) : 1.0
+}
+
+fn _distort(to: [f32], v: [f32], at: int, view: [f32], f: PostView) -> int {
+	if !(abs(v[at])>1e-4||v[at+1]>1e-4||abs(v[at+2]-1.0)>1e-4||v[at+3]>1e-4) { return 0 }
+	var x: f32 = 1.0
+	var y: f32 = 1.0
+	if !f.straight {
+		let near: f32 = f.deep ? 0.0 : -1.0
+		let c = _way(view, 0.0, 0.0, near)
+		x = _half(c, _way(view, 1.0, 0.0, near))
+		y = _half(c, _way(view, 0.0, 1.0, near))
+	}
+	var zoom = v[at+2]
+	if v[at+4]>0.5 { zoom = within(more(zoom, post_cost.lens_zoom(v[at])), 0.5, 2.0) }
+	put(to, DISTORT, v[at], v[at+1], zoom, f32(f.width)/f32(f.height))
+	put(to, DISTORT+1, x, y, v[at+3], 0.0)
+	return DOES_DISTORT
+}
+
+const WAVE = 6 // numbers of a shock wave: its middle, radius, thickness and strength
+
+// Rings of explosions, at most four that can be seen. How many.
+fn _shocks(to: [f32], waves: [f32], strength: f32, view: [f32], f: PostView) -> int {
+	let aspect = f32(f.width)/f32(f.height)
+	var n = 0
+	for w in 0..len(waves)/WAVE {
+		if n>=4 { break }
+		let at = w*WAVE
+		let middle = vec3(waves[at], waves[at+1], waves[at+2])
+		let c = _seen(view, 0, middle, 1.0)
+		if c.w<=1e-4 { continue }
+		let x = c.x/c.w*0.5+0.5
+		let y = c.y/c.w*0.5+0.5
+		// The ring where it is widest: beside the line of sight.
+		let ahead = middle-_eye(view)
+		let far = _size(ahead)
+		let d = far>1e-5 ? ahead*(1.0/far) : vec3(0.0, 0.0, -1.0)
+		var side = _cross(d, vec3(0.0, 1.0, 0.0))
+		if _size(side)<1e-3 { side = _cross(d, vec3(1.0, 0.0, 0.0)) }
+		let e = _seen(view, 0, middle+_unit(side)*waves[at+3], 1.0)
+		if e.w<=1e-4 { continue }
+		let ex = e.x/e.w*0.5+0.5-x
+		let ey = e.y/e.w*0.5+0.5-y
+		let r = sqrt(ex*ex*aspect*aspect+ey*ey)
+		if !(r>1e-4)||r>4.0 { continue }
+		put(to, SHOCK+n, x, y, r, r*more(waves[at+4], 0.01)/more(waves[at+3], 0.01))
+		to[4*SHOCK_STRENGTH+n] = within(waves[at+5], 0.0, 1.0)*strength*0.03
+		n++
+	}
+	return n
+}
+
+fn _unseen(to: [f32], view: [f32], deep: bool) {
+	for i in 0..16 { to[4*UNSEEN+i] = view[INVERSE+i] }
+	put(to, UNDER_EYE, view[EYE], view[EYE+1], view[EYE+2], deep ? 1.0 : 0.0)
+}
+
+fn _effect(to: [f32], kind: int, v: [f32], at: int, view, waves: [f32], f: PostView) -> int {
+	match kind {
+		fx.PIXELATE => {
+			to[4*GRADE1+3] = more(1.0, v[at])
+			return DOES_PIXELS
+		}
+		fx.CHROMATIC_ABERRATION => {
+			to[4*VIG+3] = v[at]
+			return DOES_FRINGES
+		}
+		fx.SHARPEN => {
+			to[4*BLOOM+3] = v[at]
+			return DOES_SHARPEN
+		}
+		fx.TILT_SHIFT => {
+			if (f.has&HAS_TILT)==0 { return 0 }
+			put(to, TILT, v[at], v[at+1], v[at+2], 0.0)
+			return DOES_TILT
+		}
+		fx.BLOOM => {
+			if (f.has&HAS_BLOOM)==0 { return 0 }
+			_tinted(to, BLOOM, v, at+4, v[at+2]/more(f.bloom_share, 1.0), to[4*BLOOM+3])
+			return DOES_BLOOM
+		}
+		fx.SUN_SHAFTS => {
+			if (f.has&HAS_SHAFTS)==0 { return 0 }
+			put(to, SHAFTS, f.shaft_red, f.shaft_green, f.shaft_blue, to[4*SHAFTS+3])
+			return DOES_SHAFTS
+		}
+		fx.COLOR_GRADE => {
+			_grade(to, v, at, f.hdr)
+			return DOES_GRADE
+		}
+		fx.LUT => {
+			if f.table==0 { return 0 }
+			to[4*TABLE] = f32(f.table)
+			to[4*TABLE+1] = v[at+1]
+			to[4*SHAFTS+3] = v[at]
+			return DOES_TABLE
+		}
+		fx.POSTERIZE => {
+			to[4*GRADE0+3] = more(2.0, v[at])
+			return DOES_LEVELS
+		}
+		fx.VIGNETTE => {
+			to[4*LIFT+3] = v[at]
+			to[4*GAMMA+3] = v[at+1]
+			for i in 0..3 { to[4*VIG+i] = v[at+2+i] }
+			return DOES_VIGNETTE
+		}
+		fx.GRAIN => {
+			to[4*GAIN+3] = v[at]
+			to[4*FILT+3] = more(1.0, v[at+1])
+			if v[at+2]<0.5 { to[4*PX+3] = 0.0 }
+			return DOES_GRAIN
+		}
+		fx.FADE => {
+			put(to, FADE, v[at], v[at+1], v[at+2], v[at+3])
+			return DOES_FADE
+		}
+		fx.LETTERBOX => {
+			put(to, BARS, v[at+1], v[at+2], v[at+3], v[at])
+			return DOES_BARS
+		}
+		fx.LENS_FLARE => {
+			if (f.has&HAS_FLARE)==0 { return 0 }
+			_tinted(to, FLARE, v, at+7, v[at], v[at+10])
+			return DOES_FLARE|((f.has&HAS_DIRT)!=0 ? DOES_DIRT : 0)
+		}
+		fx.ANAMORPHIC_STREAKS => {
+			if (f.has&HAS_STREAKS)==0 { return 0 }
+			_tinted(to, STREAKS, v, at+3, v[at], 0.0)
+			return DOES_STREAKS
+		}
+		fx.HALATION => {
+			if (f.has&HAS_HALATION)==0 { return 0 }
+			_tinted(to, HALATION, v, at+3, v[at], 0.0)
+			return DOES_HALATION
+		}
+		fx.LENS_DISTORTION => { return _distort(to, v, at, view, f) }
+		fx.HEAT_HAZE => {
+			var does = 0
+			if v[at]>1e-4 {
+				put(to, HAZE, v[at]*f32(f.width)/f32(max(1, f.out_width)), v[at+1], v[at+2], v[at+3])
+				does = DOES_HAZE
+			}
+			if v[at+4]>0.0&&_shocks(to, waves, v[at+4], view, f)>0 { does |= DOES_SHOCK }
+			return does
+		}
+		_ => { return 0 }
+	}
+}
+
+value struct Composed {
+	does: int
+	more: int // effects of the water, which are not in the list
+}
+
+// Fills the rows for the effects of a frame, each with its numbers at MOST times its place. All rows are 0 before.
+fn compose(to: [f32], kinds: [int], values, view, waves: [f32], water: Underwater, wet: LensWet, f: PostView) -> Composed {
+	put(to, FRAME, f.seconds, 0.0, f.jitter_x, f.jitter_y)
+	put(to, PX, 1.0/f32(f.width), 1.0/f32(f.height), f.flipped ? 1.0 : 0.0, f.seed)
+	put(to, GRADE0, 0.0, 1.0, 1.0, 8.0)
+	put(to, GRADE1, 1.0, 1.0, 1.0, 1.0)
+	put(to, GAMMA, 1.0, 1.0, 1.0, 0.5)
+	put(to, GAIN, 1.0, 1.0, 1.0, 0.0)
+	put(to, FILT, f.hdr ? 1.0 : 0.0, f.tone ? 1.0 : 0.0, 1.0, 1.0)
+	var does = 0
+	var lens = -1
+	var graph = false
+	for i in 0..len(kinds) {
+		does |= _effect(to, kinds[i], values, i*fx.MOST, view, waves, f)
+		if kinds[i]==fx.LENS_WATER { lens = i*fx.MOST }
+		if kinds[i]==fx.SHADER_GRAPH { graph = true }
+	}
+	to[4*FILT+2] *= f.gain
+	var more = 0
+	let under = water.blend>0.001&&f.level!=fx.OFF
+	let line = lens>=0&&under&&values[lens+11]>0.5
+	if under {
+		does |= DOES_UNDER
+		more++
+		let b = under_budget(f.level)
+		put(to, UNDER0, water.red, water.green, water.blue, line ? 1.0 : water.blend)
+		put(to, UNDER1, water.absorption, water.depth, water.distortion*b.distortion, water.scattering*b.scattering)
+		put(to, UNDER2, b.crossing, b.scattering, f32(b.samples), water.offset)
+		to[4*FRAME+1] = water.crossing*b.crossing
+	}
+	let zoom = f32(f.scene_width)/f32(max(1, f.width))
+	if line {
+		does |= DOES_WATERLINE
+		put(to, WATERLINE, water.offset, values[lens+13], values[lens+14], values[lens+15])
+		put(to, WATERLINE+1, values[lens+12]*zoom, values[lens+16], values[lens+10], f.deep ? 1.0 : 0.0)
+		_unseen(to, view, f.deep)
+	}
+	// A dry camera has its whole lens wet; at the surface the part above it.
+	if lens>=0&&(!wet.under||line)&&wet.wetness>0.0&&values[lens]>0.0 {
+		does |= DOES_LENS_WATER
+		more++
+		put(to, LENS_WATER, values[lens]*wet.wetness, values[lens+1]*zoom, values[lens+2], values[lens+3]*zoom)
+		put(to, LENS_WATER+1, values[lens+4]*zoom, wet.age, values[lens+6], f32(f.scene_height)*f32(f.width)/(f32(max(1, f.height))*f32(max(1, f.scene_width))))
+		put(to, LENS_WATER+2, values[lens+7], values[lens+10], values[lens+9], values[lens+8])
+	}
+	if under&&f.level>=fx.MEDIUM&&!graph&&f.depth {
+		does |= DOES_UNDER_DEPTH
+		_unseen(to, view, f.deep)
+	}
+	return Composed { does, more }
+}
+
+test "the numbers of an effect are where the last pass takes them" {
+	let of = [[fx.BLOOM, 2], [fx.BLOOM, 4], [fx.COLOR_GRADE, 3], [fx.COLOR_GRADE, 5], [fx.COLOR_GRADE, 8], [fx.COLOR_GRADE, 11], [fx.COLOR_GRADE, 14], [fx.LUT, 1], [fx.VIGNETTE, 2], [fx.GRAIN, 2], [fx.FADE, 3], [fx.LETTERBOX, 1], [fx.LENS_FLARE, 7], [fx.LENS_FLARE, 10], [fx.ANAMORPHIC_STREAKS, 3], [fx.HALATION, 3], [fx.LENS_DISTORTION, 4], [fx.HEAT_HAZE, 4], [fx.LENS_WATER, 6], [fx.LENS_WATER, 7], [fx.LENS_WATER, 8], [fx.LENS_WATER, 9], [fx.LENS_WATER, 10], [fx.LENS_WATER, 11], [fx.LENS_WATER, 12], [fx.LENS_WATER, 13], [fx.LENS_WATER, 14], [fx.LENS_WATER, 15], [fx.LENS_WATER, 16]]
+	let names = ["intensity", "tint", "temperature", "lift", "gamma", "gain", "filter", "flipY", "color", "animated", "amount", "color", "tint", "dirt", "tint", "tint", "autoScale", "shockwaveStrength", "film", "streaks", "sheet", "sheetTime", "glint", "waterline", "meniscus", "waveHeight", "waveLength", "waveSpeed", "lensDistance"]
+	for i in 0..len(of) { assert(fx.place(fx.effect(of[i][0]), names[i])==of[i][1]) }
+}
+
+test "the scale goes down when frames are late" {
+	var s = scale_from(1.0)
+	for i in 0..12 { s = scale_next(s, PostSample { ms: 30.0, done: u64(i+1), target: 16.0, least: 0.5, most: 1.0, priority: 128, tight: false, part: false }) }
+	assert(s.scale==0.9375&&s.pause==48)
+}

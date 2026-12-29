@@ -261,12 +261,15 @@ template<class Ask> int64_t DeviceDoor::read(Ask&& ask) {
     return tickets_;
 }
 
-int64_t DeviceDoor::took(int64_t ticket, const More& m) {
+// `part` 0: the first bytes, and the ticket is over; else those from part-1 on.
+int64_t DeviceDoor::took(int64_t ticket, int64_t part, const More& m) {
     const auto it = reads_.find(ticket);
     if (it == reads_.end()) return 0;
     const auto& bytes = it->second->bytes;
-    if (m.data && size_t(m.bytes) <= bytes.size() && m.bytes) std::memcpy(const_cast<void*>(m.data), bytes.data(), size_t(m.bytes));
-    reads_.erase(it);
+    const size_t from = part ? size_t(part - 1) : 0;
+    if (m.data && m.bytes && from <= bytes.size() && size_t(m.bytes) <= bytes.size() - from)
+        std::memcpy(const_cast<void*>(m.data), bytes.data() + from, size_t(m.bytes));
+    if (!part) reads_.erase(it);
     return 1;
 }
 
@@ -436,7 +439,7 @@ int64_t DeviceDoor::call(int op, int64_t a, int64_t b, const More& m) {
             if (m.data) give(m.data, x.width, x.height, x.format, x.frame);
             return x.here ? int64_t(x.bytes.size()) : -1;
         }
-        case READ_TAKE: return took(a, m);
+        case READ_TAKE: return took(a, b, m);
 
         case BEGIN_FRAME: return d.beginFrame(int(a), int(b)), 1;
         case BEGIN_OFFSCREEN: return d.beginOffscreenFrame();

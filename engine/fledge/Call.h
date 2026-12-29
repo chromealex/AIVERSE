@@ -62,6 +62,18 @@ struct SmallMemory {
 };
 using BriefMemory = SmallMemory;
 
+// While one lives the calls of this thread work in a memory that nemi_fdg_memory_new gave: what an object that Fledge made there
+// keeps stays between calls, and goes with nemi_fdg_memory_free (docs/fledge-in-engine.md, "Objects with state").
+struct InMemory {
+    explicit InMemory(void* memory) : before_(nemi_fdg_memory_use(static_cast<fl_memory*>(memory))) {}
+    ~InMemory() { nemi_fdg_memory_use(before_); }
+    InMemory(const InMemory&) = delete;
+    InMemory& operator=(const InMemory&) = delete;
+
+private:
+    fl_memory* before_;
+};
+
 // Fledge reads this memory in place; const goes only for functions that do not write to it.
 inline fl_arr_int view(std::span<const uint32_t> list) {
     return {reinterpret_cast<int32_t*>(const_cast<uint32_t*>(list.data())), int64_t(list.size())};

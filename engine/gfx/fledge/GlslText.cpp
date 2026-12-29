@@ -1,4 +1,5 @@
 #include "engine/gfx/ColorSpace.h"
+#include "engine/gfx/GlesComputeSource.h"
 #include "engine/gfx/vulkan/VkGlslText.h"
 #include "engine/fledge/Call.h"
 
@@ -25,3 +26,9 @@ uint64_t glslTextHash(const std::string& glsl) {
 }
 
 } // namespace nemi::gfx::vk
+
+std::string nemi::gfx::makeGlesComputeSource(std::string_view source, bool mixed, uint32_t buffers, uint32_t sampled, bool rgba16fOutput) {
+    using namespace nemi::fledge::detail;
+    const ThreadMemory memory;
+    return text(nemi_fdg_gles_compute(given(source), mixed, int(buffers), int(sampled), rgba16fOutput));
+}

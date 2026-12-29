@@ -1639,7 +1639,7 @@
     "engine/gfx/VirtualTextureSampling.h",
     "engine/gfx/vulkan/VkCompute.cpp",
     "engine/gfx/vulkan/VkDevice.h",
-    "engine/gfx/webgpu/GfxWebGPU.cpp",
+    "engine/gfx/webgpu/fledge/WebGPUDevice.cpp",
     "engine/render/LumaWeaveHybridTextureFootprint.h",
     "engine/render/MacroGpuScreen.cpp",
     "engine/render/MacroGpuScreen.h",

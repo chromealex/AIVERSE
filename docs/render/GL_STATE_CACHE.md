@@ -1,6 +1,6 @@
 # GL backend: redundant-state filter, native base vertex, unsynchronized uniforms
 
-`engine/gfx/gl/GfxGL.cpp` (Windows, Linux, Android, Web/WebGL2, macOS GL tools)
+`engine/gfx/gl/fledge` (Windows, Linux, Android, Web/WebGL2, macOS GL tools)
 issued the full pipeline state, texture bindings and vertex layout for every draw.
 Pooled geometry (one vertex buffer, many meshes at different `baseVertex`) made it
 re-point every vertex attribute per draw, and per-draw uniforms were written with
