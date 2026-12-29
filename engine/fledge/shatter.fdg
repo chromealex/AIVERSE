@@ -1,0 +1,600 @@
+// Things that break into pieces (engine/destruction/Destruction.h, SHATTER). A thing is made of chunks, tied by bonds; a chunk of the level below
+// sleeps until its parent breaks. Hits take health; a chunk without health breaks and wakes its children or splits by itself. What the weight
+// does to the bonds is in shatter_loads.fdg, how the pieces fall in shatter_fall.fdg.
+//
+// The components are the memory of the World, so they lie as C++ has them. The box of a chunk are six numbers of the simulation: they are
+// read through a second view of the same rows, `boxes`, WIDE numbers a row.
+use bearing
+use ecs
+use real
+use splinters
+
+const MOST_HEALTH: long = 1000000000
+const MOST_LEVELS = 8
+const MOST_CHUNKS = 16384
+const MOST_BONDS = 65536
+const MOST_STRENGTH: long = 1000000000
+const MOST_MASS = 1<<19
+const MOST_REQUESTS = 4096
+const MOST_AREAS = 64
+const FAR: long = 1<<30 // in 1/256 m
+
+@c value struct ShatterChunk {
+	owner, parent: ecs.Entity
+	level: u16
+	dormant, anchored: bool
+	health, most, armor: long
+	low_x, low_y, low_z, high_x, high_y, high_z: long
+	mass: u32
+}
+const WIDE = 13
+const BOX = 6 // where the box begins
+
+@c value struct ShatterMember {
+	anchored, broken, detached: bool
+}
+
+@c value struct ShatterBond {
+	first, second: ecs.Entity
+	strength, damage: long
+	enabled: bool
+}
+
+// `tick` and `delivery` 0 nothing, 1 to be told, 2 told: of a break and of a loss of support.
+@c value struct ShatterNote {
+	key: u64
+	tick: u32
+	delivery: u8
+}
+
+@c value struct ShatterHit {
+	key: u64
+	target: ecs.Entity
+	amount: long
+}
+
+// How a thing splits that has no children of its own.
+@c value struct ShatterPlan {
+	pieces, grid: u32
+	deepest: u16
+	least: long // a number of the simulation, given apart
+	per_face: long
+}
+
+@c value struct ShatterSplit {
+	key: u64
+	grid, pieces: u32
+	focus: ivec3
+	radius: int
+}
+
+// What happened to a chunk, in the order in which it is to be worked off: children stand behind their parent.
+enum ShatterFate {
+	HURT
+	SPLITS
+	OPENS
+	WAKES
+}
+
+// `x`, `y`, `z`, `radius`: the blast that broke it, a radius of 0 for none.
+value struct ShatterBlow {
+	x, y, z, radius: long
+	key: u64
+	who: ecs.Entity
+	row: int
+	fate: ShatterFate
+}
+
+struct Chunks[T] {
+	rows: ecs.Column[ShatterChunk]
+	boxes: [T]
+	members: ecs.Column[ShatterMember]
+}
+
+fn packed(e: ecs.Entity) -> long = long(e.gen)<<32|long(e.index)
+fn unpacked(p: long) -> ecs.Entity = ecs.Entity { index: int(p&0xffffffff), gen: int(p>>32) }
+
+fn lesser[T: real.Real](a, b: T) -> T = a<b ? a : b
+fn greater[T: real.Real](a, b: T) -> T = a<b ? b : a
+
+// FNV-1a over a word, an entity and a tick; never 0.
+fn _fed(hash, value: u64, bytes: int) -> u64 {
+	var x = hash
+	unchecked { for i in 0..bytes { x = (x^value>>8*i&255)*1099511628211 } }
+	return x
+}
+fn fed8(hash, value: u64) -> u64 = _fed(hash, value, 8)
+fn fed4(hash, value: u64) -> u64 = _fed(hash, value, 4)
+
+const START: u64 = 14695981039346656037
+const BREAKS: u64 = 0x5348415454455221 // "SHATTER!"
+const LOOSENS: u64 = 0x4652414354555245 // "FRACTURE"
+const FALLS: u64 = 0x5348415244454252 // "SHARDEBR"
+
+fn event_key(kind: u64, e: ecs.Entity, tick: long) -> u64 {
+	let k = fed4(fed8(fed8(START, kind), u64(packed(e))), u64(tick))
+	return k==0 ? 1 : k
+}
+
+// In 1/256 m; none outside of FAR.
+fn small[T: real.Real](v: T) -> int? {
+	let q = real.floored(v*real.whole(v, 256))
+	if q<-FAR||q>FAR { return none }
+	return int(q)
+}
+
+// The box at `at` of a list of numbers, into 6 numbers of `out` from `to` with a gap of `gap` after the first three.
+fn small_box[T: real.Real](boxes: [T], at: int, out: [int], to, gap: int) -> bool {
+	for a in 0..6 {
+		let q = small(boxes[at+a])
+		if q==none { return false }
+		out[to+a+(a<3 ? 0 : gap)] = q??0
+	}
+	return true
+}
+
+// The box of all that changed in this tick: `any` is 0 for nothing yet.
+fn grow[T: real.Real](any: [int], dirty, boxes: [T], at: int) {
+	if any[0]==0 {
+		any[0] = 1
+		for a in 0..6 { dirty[a] = boxes[at+a] }
+		return
+	}
+	for a in 0..3 {
+		dirty[a] = lesser(dirty[a], boxes[at+a])
+		dirty[a+3] = greater(dirty[a+3], boxes[at+a+3])
+	}
+}
+
+fn sound_box[T: real.Real](b: [T], at: int) -> bool {
+	for a in 0..3 {
+		if !(b[at+a]<b[at+a+3]||b[at+a]==b[at+a+3]) { return false }
+	}
+	return true
+}
+
+fn sound_bond(b: ShatterBond) -> bool =
+	b.enabled&&!ecs.same(b.first, b.second)&&b.strength>0&&b.strength<=MOST_STRENGTH&&b.damage>=0&&b.damage<b.strength
+
+// A chunk that is to be made: owner, parent, health, armor, box, mass and whether it stands are given. The rest of it is filled in; false if
+// it cannot be.
+fn make[T: real.Real](living: ecs.Living, chunks: ecs.Column[ShatterChunk], things: [int], made: [ShatterChunk], box: [T], most: long) -> bool {
+	let c = made[0]
+	if !ecs.lives(living, c.owner)||ecs.row_at(things, c.owner.index)<0 { return false }
+	if c.health<=0||c.health>MOST_HEALTH||c.armor<0||c.armor>MOST_HEALTH||!sound_box(box, BOX)||c.mass<1||c.mass>MOST_MASS { return false }
+	if long(len(chunks.owner))>=most||len(chunks.owner)>=MOST_CHUNKS { return false }
+	made[0].most = c.health
+	made[0].level = 0
+	made[0].dormant = c.parent.index>=0
+	if c.parent.index>=0 {
+		let p = ecs.row(chunks, c.parent)
+		if p<0||!ecs.same(chunks.data[p].owner, c.owner)||int(chunks.data[p].level)+1>=MOST_LEVELS { return false }
+		made[0].level = int(chunks.data[p].level)+1
+	}
+	return true
+}
+
+enum ShatterTie {
+	REFUSED
+	HOLDS
+	WAITS // until both are awake
+}
+
+fn tie(chunks: ecs.Column[ShatterChunk], a, b: ecs.Entity, strength: long, bonds: int) -> ShatterTie {
+	if ecs.same(a, b)||strength<=0||strength>MOST_STRENGTH||bonds>=MOST_BONDS { return ShatterTie.REFUSED }
+	let x = ecs.row(chunks, a)
+	let y = ecs.row(chunks, b)
+	if x<0||y<0||!ecs.same(chunks.data[x].owner, chunks.data[y].owner) { return ShatterTie.REFUSED }
+	return chunks.data[x].dormant||chunks.data[y].dormant ? ShatterTie.WAITS : ShatterTie.HOLDS
+}
+
+// A blast lies in the World as key, middle, radius, amount: 6 numbers, of which `blasts` sees those of the simulation.
+const BLAST = 6
+
+fn _blast[T: real.Real](words: [long], blasts: [T], q: int, out: [int]) -> bool {
+	for a in 0..4 {
+		let v = small(blasts[BLAST*q+1+a])
+		if v==none { return false }
+		out[a] = v??0
+	}
+	let amount = words[BLAST*q+5]
+	if out[3]<1||out[3]>32768||amount<1||amount>1<<30 { return false }
+	out[4] = int(amount)
+	return true
+}
+
+fn _key_is_new(key: u64, last: u64, hits: [ShatterHit], words: [long]) -> bool {
+	if key==0||key<=last { return false }
+	for h in hits {
+		if h.key==key { return false }
+	}
+	let own = long(key)
+	for q in 0..len(words)/BLAST {
+		if words[BLAST*q]==own { return false }
+	}
+	return true
+}
+
+fn takes_hit(chunks: ecs.Column[ShatterChunk], hit: ShatterHit, last: u64, hits: [ShatterHit], words: [long]) -> bool =
+	hit.amount>0&&hit.amount<=MOST_HEALTH&&ecs.has(chunks, hit.target)&&len(hits)<MOST_REQUESTS&&_key_is_new(hit.key, last, hits, words)
+
+fn takes_blast[T: real.Real](asked: [long], numbers: [T], last: u64, hits: [ShatterHit], words: [long]) -> bool =
+	len(words)/BLAST<MOST_AREAS&&_blast(asked, numbers, 0, array(8, 0))&&_key_is_new(u64(asked[0]), last, hits, words)
+
+// Awake, whole and with health.
+fn _stands[T](c: Chunks[T], r: int) -> bool {
+	if c.rows.data[r].dormant||c.rows.data[r].health<=0 { return false }
+	let m = ecs.row_at(c.members.slot, c.rows.owner[r].index)
+	return m>=0&&!c.members.data[m].broken
+}
+
+// The blasts in the order of their keys, 8 numbers each as bearing.fdg takes them.
+fn _in_order[T: real.Real](words: [long], blasts: [T]) -> [int] {
+	let many = len(words)/BLAST
+	let order: [int] = []
+	for q in 0..many {
+		var at = len(order)
+		push(order, q)
+		while at>0&&u64(words[BLAST*order[at-1]])>u64(words[BLAST*q]) {
+			order[at] = order[at-1]
+			at -= 1
+		}
+		order[at] = q
+	}
+	let out: [int] = []
+	for q in order {
+		let one = array(8, 0)
+		if _blast(words, blasts, q, one) {
+			for v in one { push(out, v) }
+		}
+	}
+	return out
+}
+
+fn last_key(last: u64, hits: [ShatterHit], words: [long]) -> u64 {
+	var k = last
+	for h in hits { k = max(k, h.key) }
+	for q in 0..len(words)/BLAST { k = max(k, u64(words[BLAST*q])) }
+	return k
+}
+
+// The first blast that reaches the box of a chunk. Direct hits have no place, so a chunk that they break splits evenly.
+fn _reached(box: [int], blasts: [int]) -> int {
+	for q in 0..len(blasts)/8 {
+		var square: long = 0
+		for a in 0..3 {
+			let at = blasts[8*q+a]
+			let gap = long(min(max(at, box[a]), box[4+a]))-long(at)
+			square += gap*gap
+		}
+		let radius = long(blasts[8*q+3])
+		if square<radius*radius { return q }
+	}
+	return -1
+}
+
+// All hits and blasts of a tick at once. Takes the health, marks what breaks and notes it, and says what is to follow.
+fn strike[T: real.Real](c: Chunks[T], notes: ecs.Column[ShatterNote], hits: [ShatterHit], words: [long], blasts: [T], tick: long) -> [ShatterBlow] {
+	let n = len(c.rows.owner)
+	let sums: [long] = array(n, 0)
+	let marked: [long] = []
+	for h in hits {
+		let r = ecs.row(c.rows, h.target)
+		if r<0||!_stands(c, r) { continue }
+		let take = min(sums[r]+max(h.amount-c.rows.data[r].armor, 0), MOST_HEALTH)
+		if sums[r]==0&&take>0 { push(marked, packed(h.target)) }
+		sums[r] = take
+	}
+	let order = _in_order(words, blasts)
+	if len(words)>0 {
+		let one = array(8, 0)
+		for r in 0..n {
+			if !_stands(c, r)||!small_box(c.boxes, WIDE*r+BOX, one, 0, 1) { continue }
+			one[3] = int(min(max(c.rows.data[r].armor, 0), 1<<30))
+			one[7] = 1
+			var sum: long = 0
+			for q in 0..len(order)/8 { sum = min(sum+bearing.hit(one, 0, order, 8*q), 0xffffffff) }
+			if sum==0 { continue }
+			if sums[r]==0 { push(marked, packed(c.rows.owner[r])) }
+			sums[r] = min(sums[r]+sum, MOST_HEALTH)
+		}
+	}
+	sort(marked)
+	let out: [ShatterBlow] = []
+	var broke = false
+	for p in marked {
+		let e = unpacked(p)
+		let r = c.rows.slot[e.index]
+		let left = max(c.rows.data[r].health-sums[r], 0)
+		c.rows.data[r].health = left
+		if left>0 {
+			push(out, _blow(e, r, ShatterFate.HURT))
+			continue
+		}
+		broke = true
+	}
+	if !broke { return out }
+	// which chunks sleep under which
+	let first = array(n, -1)
+	let next = array(n, -1)
+	for r in 0..n {
+		if !c.rows.data[r].dormant||c.rows.data[r].parent.index<0 { continue }
+		let up = ecs.row(c.rows, c.rows.data[r].parent)
+		if up<0 { continue }
+		next[r] = first[up]
+		first[up] = r
+	}
+	let box = array(8, 0)
+	for p in marked {
+		let e = unpacked(p)
+		let r = c.rows.slot[e.index]
+		if c.rows.data[r].health>0 { continue }
+		let m = ecs.row_at(c.members.slot, e.index)
+		c.members.data[m].broken = true
+		var blow = _blow(e, r, first[r]<0 ? ShatterFate.SPLITS : ShatterFate.OPENS)
+		blow.key = note(notes, e, event_key(BREAKS, e, tick), tick)
+		if first[r]<0 {
+			if len(order)>0&&small_box(c.boxes, WIDE*r+BOX, box, 0, 1) {
+				let q = _reached(box, order)
+				if q>=0 {
+					blow.x = order[8*q]
+					blow.y = order[8*q+1]
+					blow.z = order[8*q+2]
+					blow.radius = order[8*q+3]
+				}
+			}
+			push(out, blow)
+			continue
+		}
+		push(out, blow)
+		let children: [long] = []
+		var child = first[r]
+		while child>=0 {
+			push(children, packed(c.rows.owner[child]))
+			child = next[child]
+		}
+		sort(children)
+		for k in children {
+			let w = unpacked(k)
+			push(out, _blow(w, c.rows.slot[w.index], ShatterFate.WAKES))
+		}
+	}
+	return out
+}
+
+fn _blow(e: ecs.Entity, r: int, fate: ShatterFate) -> ShatterBlow = ShatterBlow { x: 0, y: 0, z: 0, radius: 0, key: 0, who: e, row: r, fate: fate }
+
+// Notes an event unless one still stands there. Gives the key that stands there now.
+fn note(notes: ecs.Column[ShatterNote], e: ecs.Entity, key: u64, tick: long) -> u64 {
+	let r = ecs.row_at(notes.slot, e.index)
+	if r<0 { return key }
+	if notes.data[r].delivery==0 { notes.data[r] = ShatterNote { key: key, tick: tick, delivery: 1 } }
+	return notes.data[r].key
+}
+
+// Bonds that waited for a chunk to wake and need not any more, by entity: their rows.
+fn ready(chunks: ecs.Column[ShatterChunk], bonds: ecs.Column[ShatterBond], waiting: [ecs.Entity]) -> [int] {
+	let list: [long] = []
+	for e in waiting {
+		let r = ecs.row_at(bonds.slot, e.index)
+		if r<0 { continue }
+		let x = ecs.row(chunks, bonds.data[r].first)
+		let y = ecs.row(chunks, bonds.data[r].second)
+		if x<0||y<0||chunks.data[x].dormant||chunks.data[y].dormant { continue }
+		push(list, packed(e))
+	}
+	sort(list)
+	let out: [int] = []
+	for p in list {
+		let r = bonds.slot[int(p&0xffffffff)]
+		bonds.data[r].enabled = true
+		push(out, r)
+	}
+	return out
+}
+
+// What broke, and behind it what came out of it: that is awake now, and all of it changed.
+fn open[T: real.Real](chunks: [ShatterChunk], boxes: [T], rows, any: [int], dirty: [T]) {
+	for k in 1..len(rows) { chunks[rows[k]].dormant = false }
+	for r in rows { grow(any, dirty, boxes, WIDE*r+BOX) }
+}
+
+// How a chunk splits: the grid with its corner and sides in 1/256 m, the points of the pieces.
+struct Cut {
+	low, sides: [long]
+	weights, sites, focus: [int] // and the radius of the focus
+}
+
+// `hit`: the point of the blast and its radius, 0 for none.
+fn _cut[T: real.Real](c: ShatterChunk, boxes: [T], at: int, plan: ShatterPlan, least: T, key: u64, hit: [long]) -> Cut? {
+	let grid = int(plan.grid)
+	if plan.pieces<2||plan.pieces>32||grid<2||grid>32||c.level>=plan.deepest||int(c.level)+1>=MOST_LEVELS { return none }
+	let q = array(6, 0)
+	if !small_box(boxes, at, q, 0, 0) { return none }
+	let low = map(range(0, 3), a => long(q[a]))
+	let sides = map(range(0, 3), a => long(q[a+3])-long(q[a]))
+	let widest = max(max(max(0, sides[0]), sides[1]), sides[2])
+	let smallest = small(least)
+	if smallest==none||widest<long(max(1, smallest??0))||widest>1<<24 { return none }
+	let weights = map(range(0, 3), a => int(max(1, sides[a]*256/widest)))
+	let focus = array(4, 0)
+	if hit[3]>0 {
+		let span = long(grid)*32
+		for a in 0..3 {
+			let u = (min(max(hit[a], low[a]), low[a]+sides[a])-low[a])*span/max(1, sides[a])
+			focus[a] = int(min(max(u, 0), span-1))
+		}
+		focus[3] = int(min(max(hit[3]*span/widest, 32), span/2))
+	}
+	let sites = splinters.sites(key, grid, int(plan.pieces), focus[3]!=0 ? focus[0..3] : [], focus[3])
+	if !splinters.sound(grid, weights, sites) { return none }
+	return Cut { low, sides, weights, sites, focus }
+}
+
+fn _touch[T: real.Real](a: [T], i: int, b: [T], j: int, near: T) -> bool {
+	for k in 0..3 {
+		if b[j+k+3]+near<a[i+k]||a[i+k+3]+near<b[j+k] { return false }
+	}
+	return true
+}
+
+fn _apart[T: real.Real](a: [T], i: int, b: [T], j: int) -> T {
+	let zero = real.whole(a[i], 0)
+	var sum = zero
+	for k in 0..3 {
+		let gap = greater(zero, greater(b[j+k]-a[i+k+3], a[i+k]-b[j+k+3]))
+		sum = k==0 ? gap : sum+gap
+	}
+	return sum
+}
+
+const MANY = 32 // pieces at most
+
+// Splits the chunk of `e` by its plan. `pieces` (with their boxes in `piece_boxes`) and `cells` get the new chunks, `record` how it was done;
+// cells[MANY] is how many there are, 0 if it cannot split. `links` gets their bonds, a new piece as an entity of generation -1 and its place in the list.
+fn split[T: real.Real](c: Chunks[T], bonds: ecs.Column[ShatterBond], e: ecs.Entity, plan: ShatterPlan, least: T, key: u64, hit: [long], most: long, pieces: [ShatterChunk], piece_boxes: [T], cells: [int], record: [ShatterSplit]) -> [ShatterBond] {
+	cells[MANY] = 0
+	let links: [ShatterBond] = []
+	let row = ecs.row(c.rows, e)
+	let parent = c.rows.data[row]
+	if let cut = _cut(parent, c.boxes, WIDE*row+BOX, plan, least, key, hit) {
+		_pieces(c, bonds, e, parent, cut, plan, key, most, pieces, piece_boxes, cells, record, links)
+	}
+	return links
+}
+
+fn _pieces[T: real.Real](c: Chunks[T], bonds: ecs.Column[ShatterBond], e: ecs.Entity, parent: ShatterChunk, cut: Cut, plan: ShatterPlan, key: u64, most: long, pieces: [ShatterChunk], boxes: [T], cells: [int], record: [ShatterSplit], links: [ShatterBond]) {
+	let grid = int(plan.grid)
+	let total = grid*grid*grid
+	let sites = len(cut.sites)/4
+	let parts = splinters.Split { labels: array(total, 0), cells: array(sites*splinters.CELL, 0), contacts: array(sites*sites, 0) }
+	splinters.split(grid, cut.weights, cut.sites, parts)
+	let number = array(sites, -1)
+	var many = 0
+	for s in 0..sites {
+		if parts.cells[splinters.CELL*s]==0 { continue }
+		number[s] = many
+		many += 1
+	}
+	let have = len(c.rows.owner)+many
+	if many<2||long(have)>most||have>MOST_CHUNKS||len(bonds.owner)+many*many>MOST_BONDS { return }
+	let like = c.boxes[0]
+	for s in 0..sites {
+		let n = number[s]
+		if n<0 { continue }
+		let at = splinters.CELL*s
+		let samples = long(parts.cells[at])
+		for a in 0..3 {
+			let from = long(parts.cells[at+1+a])
+			let to = long(parts.cells[at+4+a])+1
+			boxes[WIDE*n+BOX+a] = real.ratio(like, cut.low[a]+from*cut.sides[a]/long(grid), 256)
+			boxes[WIDE*n+BOX+a+3] = real.ratio(like, cut.low[a]+to*cut.sides[a]/long(grid), 256)
+		}
+		pieces[n].owner = parent.owner
+		pieces[n].parent = e
+		pieces[n].level = int(parent.level)+1
+		pieces[n].dormant = false
+		pieces[n].anchored = parent.anchored&&parts.cells[at+7]!=0
+		pieces[n].health = max(parent.most*samples/long(total), 1)
+		pieces[n].most = pieces[n].health
+		pieces[n].armor = parent.armor
+		pieces[n].mass = max(long(parent.mass)*samples/long(total), 1)
+		cells[n] = s
+	}
+	cells[MANY] = many
+	record[0] = ShatterSplit { key: key, grid: grid, pieces: sites, focus: ivec3 { x: cut.focus[0], y: cut.focus[1], z: cut.focus[2] }, radius: cut.focus[3] }
+	for a in 0..sites {
+		for b in a+1..sites {
+			let faces = long(parts.contacts[a*sites+b])
+			if faces==0||number[a]<0||number[b]<0 { continue }
+			push(links, _link(_piece(number[a]), _piece(number[b]), min(plan.per_face*faces, MOST_STRENGTH)))
+		}
+	}
+	// what held the chunk holds the pieces that touch it, or else the nearest one
+	let near = real.ratio(like, 1, 256)
+	for other in _held_by(c.rows, bonds, e) {
+		let at = WIDE*ecs.row(c.rows, other.who)+BOX
+		let strength = max(other.strength, 1)
+		var any = false
+		for n in 0..many {
+			if !_touch(boxes, WIDE*n+BOX, c.boxes, at, near) { continue }
+			push(links, _link(_piece(n), other.who, strength))
+			any = true
+		}
+		if any { continue }
+		var best = 0
+		for n in 1..many {
+			if _apart(boxes, WIDE*n+BOX, c.boxes, at)<_apart(boxes, WIDE*best+BOX, c.boxes, at) { best = n }
+		}
+		push(links, _link(_piece(best), other.who, strength))
+	}
+}
+
+fn _piece(n: int) -> ecs.Entity = ecs.Entity { index: n, gen: -1 }
+fn _link(a, b: ecs.Entity, strength: long) -> ShatterBond = ShatterBond { first: a, second: b, strength: strength, damage: 0, enabled: true }
+
+struct Holder {
+	who: ecs.Entity
+	strength: long
+}
+
+// The chunks that a bond still ties to `e`, by entity, and what is left of the bond.
+fn _held_by(chunks: ecs.Column[ShatterChunk], bonds: ecs.Column[ShatterBond], e: ecs.Entity) -> [Holder] {
+	let found: [Holder] = []
+	for i in 0..len(bonds.owner) {
+		let own = ecs.same(bonds.data[i].first, e)
+		if !own&&!ecs.same(bonds.data[i].second, e) { continue }
+		let b = bonds.data[i]
+		if !sound_bond(b) { continue }
+		let other = own ? b.second : b.first
+		if !ecs.has(chunks, other) { continue }
+		var at = len(found)
+		push(found, Holder { who: other, strength: b.strength-b.damage })
+		while at>0&&packed(found[at-1].who)>packed(other) {
+			found[at] = found[at-1]
+			at -= 1
+		}
+		found[at] = Holder { who: other, strength: b.strength-b.damage }
+	}
+	return found
+}
+
+// The bonds that tie one of `list` to anything, in the order of their rows.
+fn ties_of(bonds: ecs.Column[ShatterBond], list: [ecs.Entity]) -> [ecs.Entity] {
+	var most = -1
+	for e in list { most = max(most, e.index) }
+	let gens = array(most+1, -1)
+	for e in list {
+		if e.index>=0 { gens[e.index] = e.gen }
+	}
+	let out: [ecs.Entity] = []
+	for i in 0..len(bonds.owner) {
+		let a = bonds.data[i].first
+		let b = bonds.data[i].second
+		if a.index>=0&&a.index<=most&&gens[a.index]==a.gen||b.index>=0&&b.index<=most&&gens[b.index]==b.gen { push(out, bonds.owner[i]) }
+	}
+	return out
+}
+
+// A chunk that lost its support broke into `pieces`, which fall at once: it breaks and they are loose.
+fn let_go(members: ecs.Column[ShatterMember], breaks, falls: ecs.Column[ShatterNote], parent: ecs.Entity, pieces: [ecs.Entity], key: u64, tick: long) {
+	members.data[members.slot[parent.index]].broken = true
+	note(breaks, parent, key, tick)
+	for p in pieces {
+		members.data[members.slot[p.index]].detached = true
+		falls.data[falls.slot[p.index]] = ShatterNote { key: event_key(LOOSENS, p, tick), tick: tick, delivery: 1 }
+	}
+}
+
+// Adds the boxes of chunks that came loose in this tick to what changed.
+fn loosened[T: real.Real](c: Chunks[T], falls: ecs.Column[ShatterNote], tick: long, any: [int], dirty: [T]) -> bool {
+	var found = false
+	for i in 0..len(falls.owner) {
+		if falls.data[i].delivery!=1||long(falls.data[i].tick)!=tick { continue }
+		let r = ecs.row_at(c.rows.slot, falls.owner[i].index)
+		if r<0 { continue }
+		grow(any, dirty, c.boxes, WIDE*r+BOX)
+		found = true
+	}
+	return found
+}
