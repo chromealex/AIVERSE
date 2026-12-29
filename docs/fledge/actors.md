@@ -14,3 +14,5 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   instead of 4556.
 - `RegionColdStore.h`, `RegionLifecycleRuntime.h`, `RegionDirtyQueue.h` and `RegionMoveRequests.h` hold components of any type, resources of the World
   and their saves; they wait for the World itself (`engine/core/ECS.h`).
+- The rules of a match (`match_config.fdg`) give the same values, texts of errors and asked keys for 60,000 random documents
+  (`tests/fledge/match_config.cpp`). Slower: one reading of a full document takes 44 instead of 37.

@@ -69,7 +69,6 @@
 #include "ModelStaticEligibility.h"
 #include "CpuMdiAdaptivePolicy.h"
 #include "AutoCpuBatchPolicy.h"
-#include "StaticCrossModelBatchPolicy.h"
 #include "PersistentGpuSceneUpload.h"
 #include "GpuSceneCulling.h"
 #include "GpuSceneDrawCommands.h"
@@ -631,7 +630,7 @@ public:
         cpuBatches_.cpuMdiPages_.clear(); // reset page-specific costs on whole-scene reload
         cpuBatches_.cpuMdiAdaptive_ = {};
         cpuBatches_.autoCpuBatch_ = {};
-        cpuBatches_.staticCrossPreflight_.release(); // retire temporary scene identities/capacity
+        cpuBatches_.drawOrder_.release(); // retire temporary scene identities/capacity
         cpuBatches_.clearLayouts(); // release borrowed primitive/model references
         staticModels_.staticRenderPacketBytes_ = 0;
         staticModels_.staticMaterialOwnerBytes_ = 0;
@@ -1333,12 +1332,6 @@ public:
     const ModelRenderStats& modelStats() const { return modelStats_; }
     const AutoCpuBatchPolicy& autoCpuBatchStats() const { return cpuBatches_.autoCpuBatch_; }
     static constexpr auto kCpuMdiRollingWindow = CpuModelBatches::kCpuMdiRollingWindow;
-    static constexpr auto kCpuMdiSpikeMinSamples = CpuModelBatches::kCpuMdiSpikeMinSamples;
-    static constexpr auto kCpuMdiSpikeMinP95Ms = CpuModelBatches::kCpuMdiSpikeMinP95Ms;
-    static constexpr auto kCpuMdiSpikeMinExcessMs = CpuModelBatches::kCpuMdiSpikeMinExcessMs;
-    static constexpr auto kCpuMdiSpikeP95ToMeanRatio = CpuModelBatches::kCpuMdiSpikeP95ToMeanRatio;
-    static constexpr auto kCpuMdiSustainedMinMedianMs = CpuModelBatches::kCpuMdiSustainedMinMedianMs;
-    static constexpr auto kCpuMdiSustainedMinMeanShare = CpuModelBatches::kCpuMdiSustainedMinMeanShare;
     using CpuMdiRollingSummary = CpuModelBatches::CpuMdiRollingSummary;
     CpuMdiRollingSummary cpuMdiRollingSummary(size_t phase) const { return cpuBatches_.rollingSummary(phase); }
     // Read-only history reset for a new world/scene. Does not touch any

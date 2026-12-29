@@ -16,8 +16,6 @@
 namespace nemi::grpc::detail {
 namespace {
 
-constexpr const char *kBridgeProtocol = "cs-grpc-bridge-v1";
-
 struct WebCall {
     StreamSink *sink = nullptr;
     StreamRequest req;
@@ -146,14 +144,6 @@ class WebTransport final : public Transport {
         c.conn.reset();
     }
 
-    void appendCommonHeaders(std::string &h, const WebCall &c) {
-        h += "Host: " + target_.authority() + "\r\n";
-        h += "User-Agent: " + cfg_.userAgent + "\r\n";
-        for (const auto &[k, v] : c.req.headers)
-            if (k != "grpc-timeout" || !c.ws)
-                h += k + ": " + v + "\r\n";
-    }
-
     // ---- unary over HTTP/1.1 ----
     void pollUnary(WebCall &c) {
         if (!c.halfClose)
@@ -168,10 +158,7 @@ class WebTransport final : public Transport {
         if (st != ByteStream::State::Open)
             return;
         if (!c.sent) {
-            std::string h = "POST " + c.req.path + " HTTP/1.1\r\n";
-            appendCommonHeaders(h, c);
-            h += "Content-Type: application/grpc-web\r\nAccept: application/grpc-web\r\nX-Grpc-Web: 1\r\n";
-            h += "Content-Length: " + std::to_string(c.body.size()) + "\r\n\r\n";
+            std::string h = askWeb(target_, cfg_.userAgent, c.req, c.body.size());
             h += c.body;
             c.conn->write(h);
             c.sent = true;
@@ -187,27 +174,15 @@ class WebTransport final : public Transport {
         if (r != http1::Parser::Result::Complete && r != http1::Parser::Result::Head)
             return;
         auto &m = c.parser.message();
-        Metadata headers;
-        for (const auto &kv : m.headers)
-            if (kv.first != "content-length" && kv.first != "transfer-encoding" && kv.first != "connection")
-                headers.push_back(kv);
-        decodeBinaryValues(headers);
-        Status fromHeaders;
-        const bool trailersOnly = statusFromMetadata(headers, fromHeaders);
-        if (m.status != 200) {
-            finish(c, trailersOnly ? fromHeaders
-                                   : Status{statusFromHttp(m.status), "HTTP " + std::to_string(m.status) + " " + m.reason, {}});
-            return;
-        }
-        const std::string *ct = m.header("content-type");
-        if (!ct || ct->rfind("application/grpc", 0) != 0) {
-            finish(c, {StatusCode::Unknown, "unexpected content-type '" + (ct ? *ct : std::string()) + "'", {}});
+        Heard h = heardWeb(m.headers, m.status, &m.reason);
+        if (!h.goesOn) {
+            finish(c, std::move(h.status));
             return;
         }
         if (c.parser.keepAlive() && c.conn->open() && !c.conn->peerClosed())
             idle_.push_back(std::move(c.conn));
         if (c.sink)
-            c.sink->onHeaders(headers);
+            c.sink->onHeaders(h.heads);
         Deframer d;
         d.feed(m.body);
         std::string msg, err;
@@ -219,10 +194,7 @@ class WebTransport final : public Transport {
                 continue;
             }
             if (fr == Deframer::Result::Block) {
-                Metadata trailers = parseHeaderBlock(msg);
-                decodeBinaryValues(trailers);
-                Status s;
-                finish(c, statusFromMetadata(trailers, s) ? s : Status{StatusCode::Internal, "trailers without grpc-status", {}});
+                finish(c, heardEnd(parseHeaderBlock(msg), "trailers without grpc-status"));
                 return;
             }
             if (fr == Deframer::Result::Error) {
@@ -234,7 +206,7 @@ class WebTransport final : public Transport {
         if (d.buffered())
             finish(c, {StatusCode::Internal, "truncated gRPC-Web body", {}});
         else
-            finish(c, trailersOnly ? fromHeaders : Status{StatusCode::Internal, "response without grpc-status", {}});
+            finish(c, heardEnd(h.heads, "response without grpc-status", true));
     }
 
     // ---- streams over the WebSocket bridge ----
@@ -250,13 +222,7 @@ class WebTransport final : public Transport {
             return;
         if (c.stage == WebCall::WsStage::Connecting) {
             c.wsKey = ws::randomKey();
-            std::string h = "GET " + c.req.path + " HTTP/1.1\r\n";
-            h += "Host: " + target_.authority() + "\r\n";
-            h += "User-Agent: " + cfg_.userAgent + "\r\n";
-            h += "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n";
-            h += "Sec-WebSocket-Key: " + c.wsKey + "\r\n";
-            h += std::string("Sec-WebSocket-Protocol: ") + kBridgeProtocol + "\r\n\r\n";
-            c.conn->write(h);
+            c.conn->write(askBridge(target_, cfg_.userAgent, c.req.path, c.wsKey));
             c.stage = WebCall::WsStage::Upgrading;
             c.conn->poll(now_);
         }
@@ -272,14 +238,9 @@ class WebTransport final : public Transport {
                 return;
             }
             auto &m = c.parser.message();
-            const std::string *accept = m.header("sec-websocket-accept");
-            const std::string *proto = m.header("sec-websocket-protocol");
-            if (m.status != 101) {
-                finish(c, {statusFromHttp(m.status), "WebSocket upgrade refused: HTTP " + std::to_string(m.status), {}});
-                return;
-            }
-            if (!accept || *accept != ws::acceptFor(c.wsKey) || !proto || *proto != kBridgeProtocol) {
-                finish(c, {StatusCode::Unavailable, "server does not speak the cs-grpc-bridge-v1 WebSocket protocol", {}});
+            const Heard h = heardUpgrade(m.headers, m.status, ws::acceptFor(c.wsKey));
+            if (!h.goesOn) {
+                finish(c, h.status);
                 return;
             }
             c.stage = WebCall::WsStage::Open;
@@ -347,14 +308,11 @@ class WebTransport final : public Transport {
                     c.sink->onMessage(std::move(msg));
                 continue;
             }
-            Metadata md = parseHeaderBlock(msg);
-            decodeBinaryValues(md);
-            Status s;
-            const bool hasStatus = statusFromMetadata(md, s);
-            if (!c.headersSeen && !hasStatus) {
+            Heard h = heardBridge(parseHeaderBlock(msg), c.headersSeen);
+            if (h.goesOn) {
                 c.headersSeen = true;
                 if (c.sink)
-                    c.sink->onHeaders(md);
+                    c.sink->onHeaders(std::move(h.heads));
                 continue;
             }
             // Trailers (the bridge also sends trailers-only replies as the first block).
@@ -364,7 +322,7 @@ class WebTransport final : public Transport {
                 c.conn->write(out);
                 closing_.push_back(std::move(c.conn));
             }
-            finish(c, hasStatus ? s : Status{StatusCode::Internal, "trailers without grpc-status", {}});
+            finish(c, std::move(h.status));
             return false;
         }
     }

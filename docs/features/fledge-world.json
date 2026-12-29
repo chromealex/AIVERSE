@@ -484,6 +484,11 @@
     "engine/mechanics/world/VehicleRegionTransfer.h",
     "engine/mechanics/world/RegionEcsBridge.h",
     "engine/actor/ActorRegionResidency.cpp",
+    "docs/agent-handoffs/fledge-actors-rules.md",
+    "engine/actor/ActorConfig.cpp",
+    "engine/sim/fledge/FlightFields.h",
+    "engine/fledge/match_config.fdg",
+    "tests/fledge/match_config.cpp",
     "docs/agent-handoffs/fledge-actors-rig.md"
   ],
   "traits": {

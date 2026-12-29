@@ -33,6 +33,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
+| The passes of models: the maps of the shadow of the sun, how long the steps of a pass take, the order of drawing and which models of one page of memory go together, whether indirect commands pay off | `sun_fit.fdg`, `stage_times.fdg`, `draw_order.fdg`, `batch_choice.fdg` | the same code of `Renderer3DShadows.cpp`, `Renderer3DCpuBatches.cpp`, `Renderer3DModelPass.cpp`, `StaticCrossModelBatchPolicy.h`, `AutoCpuBatchPolicy.h`, `CpuMdiAdaptivePolicy.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -660,6 +661,16 @@ Compared with the C++ before (Clang and GCC): equal bit for bit. Digests: tests/
 | fourteen windows of measured pictures | 22.2 | **50.7** | 22.4 | **40.5** |
 
 Bold: slower, for the work on speed before 6.0.0. `GPU-TWIN: exempt`: they decide what the card does. `SIMD: exempt`: short lists.
+
+## The order of drawing models
+
+`Renderer3DModelPass.cpp` gives `draw_order.fdg` a row for each visible part, once for a pass; the groups that share a page of memory are found, the
+renderer may take some back (`batch_choice.fdg`), and the parts are put in order. The same order as before in 6000 random passes
+(`tests/fledge/draw_order.cpp`), but for what is seen through: parts at equal depth now keep the order of the scene, before they had none.
+
+A pass, us, Clang, before and now: 100 parts of 8 kinds 8.0 / 5.3, 1000 of 8 kinds 112 / 48, 10000 of 8 kinds 1490 / 530; with 400 kinds
+100 parts 7.6 / 11.9, 1000 parts 111 / 131, 10000 parts 1640 / 1820 (slower, to be made faster before 6.0.0). `GPU-TWIN: exempt`: a few thousand
+rows whose order the processor needs at once to give the commands.
 
 ## Groups of triangles and boxes
 

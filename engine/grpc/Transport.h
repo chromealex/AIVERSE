@@ -86,11 +86,29 @@ class Deframer {
 // "k: v\r\n" blocks (gRPC-Web trailers, bridge headers).
 Metadata parseHeaderBlock(std::string_view block);
 void writeHeaderBlock(const Metadata &md, std::string &out);
-// grpc-status / grpc-message from trailers (or headers in a trailers-only reply).
-// False when grpc-status is missing.
-bool statusFromMetadata(const Metadata &md, Status &out);
 // Values of "-bin" keys are base64 on the wire; these convert in place.
 void decodeBinaryValues(Metadata &md);
+// What the heads of an answer mean (engine/fledge/grpc_answer.fdg): the call goes on with `heads`, or it ends with `status`.
+struct Heard {
+    bool goesOn = false;
+    Metadata heads;
+    Status status;
+};
+// Heads of HTTP/2. later: after the first ones; last: nothing follows; rest: a message is not complete.
+Heard heardH2(const Metadata &heads, bool later, bool last, bool rest);
+// Heads of a gRPC-Web answer. reason: null in a browser, which does not tell it.
+Heard heardWeb(const Metadata &heads, int status, const std::string *reason);
+// The last heads of a call; `missing` is the message without a grpc-status. plain: the "-bin" values are decoded already.
+Status heardEnd(const Metadata &heads, std::string_view missing, bool plain = false);
+// A block of heads from the WebSocket bridge. seen: the first ones came already.
+Heard heardBridge(const Metadata &heads, bool seen);
+// The answer to the upgrade for the bridge; accept: what belongs to our key.
+Heard heardUpgrade(const Metadata &heads, int status, const std::string &accept);
+Status heardReset(uint32_t code);
+// The heads of a question over HTTP/2, gRPC-Web and for the bridge.
+Metadata askH2(const Target &t, const std::string &agent, const StreamRequest &req);
+std::string askWeb(const Target &t, const std::string &agent, const StreamRequest &req, size_t size);
+std::string askBridge(const Target &t, const std::string &agent, const std::string &path, const std::string &key);
 std::string wireValue(const std::string &key, const std::string &value);
 // The name of a header of the caller in small letters, or "" for one that gRPC writes itself.
 std::string ownHeader(std::string_view key);

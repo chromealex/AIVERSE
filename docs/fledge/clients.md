@@ -303,3 +303,13 @@ which parts hold on to each other and what a joint bears, `car.fdg`, `gate.fdg`,
 
 Still C++: solids cut by planes and load paths come from the engine (`engine/destruction`), the run itself, `--export`, and the check of a
 frame without some parts (`NEMI_SHATTER_ANALYZE`).
+
+## Maps from a seed
+
+`engine/fledge/{map_request,map_build,city_build,planet_build,map_maker}.fdg` read a request and write the document of the map; `engine/game/gen/MapGen.cpp`
+answers their questions about a grid (is this cell free, how long is the way) and starts the match that shows how far apart players on a planet are.
+
+- 20 000 random requests (flat maps, cities, planets, blocks `generate`, wrong settings) against the C++ before: the same documents and the same
+  refusals, byte for byte. 12 000 sets of "before a match" as well.
+- 5000 requests take 18.8 to 20.2 s, in C++ 20.0 to 21.5 s.
+- `fledge_map_requests` checks a digest of 72 requests that the C++ gave.

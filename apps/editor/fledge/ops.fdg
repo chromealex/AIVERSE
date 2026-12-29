@@ -13,8 +13,9 @@
 //   publish      [path, text] of texts of the project, then the file "remove" if there is one is deleted, then `result`; see `publish`;
 //                "still" is the "revision" that the first file has to have then, 0 for none
 //   read         `result` with the text of a file of the project as "text"
-//   map          a part of the open map, then `result`
-//   things       {"remove": [places, the last one first], "add": [{"type", "owner", "x", "z", and more}]} of the open map, then `result`
+//   map          a part of the open map, or a list of parts with a list of values, then `result`; "players" is a part too
+//   things       {"remove": [places, the last one first], "set": [[place, {"type", "owner", "x", "z", "id", "garrison", "amount", and more,
+//                null to take that away}]], "add": [the same without a place]} of the open map, then `result`; with `map` one step to undo
 //   file         `result` with the text of a file of the engine as "text"
 //   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
 //                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
@@ -208,6 +209,15 @@ fn map_part(key: str, value: data.Node, cells: [int], note: str, answer: data.No
 	let rect = data.new_list()
 	for x in cells { push(rect.items, data.number_of(x)) }
 	data.put(out, "cells", rect)
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
+}
+
+// The same for several parts of the map in one step to undo; `values` is a list.
+fn map_parts(keys: [str], values: data.Node, note: str, answer: data.Node) -> data.Node {
+	let out = _step("map", words(keys))
+	data.put(out, "value", values)
 	data.put(out, "note", data.text_of(note))
 	data.put(out, "result", answer)
 	return out
