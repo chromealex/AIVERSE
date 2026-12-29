@@ -1,0 +1,675 @@
+// Flat maps from a seed as documents: settings become a MapPlan, the ground is of map_shape.fdg, ways between bases of map_join.fdg, things of
+// map_fill.fdg, and what came of it is written. The engine's own search for ways then says how far the players are from each other.
+use game_data as data
+use game_rows as doc
+use map_fill
+use map_ground
+use map_join
+use map_noise
+use map_request as q
+use map_shape
+use real
+use rules_doc
+
+const ONE: long = 65536
+const NEVER: long = 9223372036854775807
+
+// What the host is asked, with up to four numbers. It keeps the map as a grid of cells.
+const GRID = 0 // wide, high: a new one
+const CELL = 1 // number, letter, level
+const CORNER = 2 // number, height in 1/16 of a step of the world
+const READY = 3 // all cells and corners are there
+const BLOCK = 4 // x, y, wide, high: a building
+const WAY = 5 // from cell x, y to cell x, y: its length, or -1
+
+fn part(a, b: long) -> long = a*ONE/b
+
+// ---- symmetry ----
+
+fn _symmetries() -> [str] = ["none", "point", "mirror", "mirror-y", "mirror4", "rot4", "rotational"]
+
+fn symmetry_name(kind: int) -> str = _symmetries()[kind]
+
+fn symmetry(name: str, players, wide, high: int) -> int! {
+	let n = max(1, players)
+	var k = name=="" ? "auto" : name
+	if k=="auto" { k = n==1 ? "none" : (n==2 ? "point" : (n==4 ? (wide==high ? "rot4" : "mirror4") : "rotational")) }
+	if k=="none" { return map_ground.NONE }
+	let kind = k=="mirror-x" ? map_ground.MIRROR_X : q.place_in(_symmetries(), k)
+	if kind<0 { fail("generate: unknown symmetry '"+name+"' (auto, none, point, mirror, mirror-y, mirror4, rot4, rotational)") }
+	if kind==map_ground.TURN_N {
+		if n<2||n>8 { fail("generate: rotational symmetry needs 2..8 players") }
+		return kind
+	}
+	if kind==map_ground.TURN_4&&wide!=high { fail("generate: symmetry 'rot4' needs a square map") }
+	let need = kind==map_ground.MIRROR_4||kind==map_ground.TURN_4 ? 4 : 2
+	if n!=need { fail("generate: symmetry '"+k+"' needs "+str(need)+" players (got "+str(n)+")") }
+	return kind
+}
+
+// ---- what a type is to a maker of maps ----
+
+fn sort_of[T: real.Real](r: q.Rules[T], i: int) -> int {
+	let t = r.things[i]
+	if t.building&&t.resource>=0 { return t.wide==1&&t.high==1&&t.amount>0&&t.amount<=600*ONE ? map_fill.TREE : map_fill.MINE }
+	if t.below { return map_fill.SPOT }
+	if t.field>=0 { return map_fill.SPAWNER }
+	let own = rules_doc.at(r.b, rules_doc.at(r.b, r.rules, "types"), r.names[i])
+	if !t.building&&rules_doc.is_object(r.b, rules_doc.at(r.b, own, "neutral")) { return t.wanders ? map_fill.WANDERER : map_fill.CREEP }
+	return t.building&&t.neutral ? map_fill.NEUTRAL : map_fill.OTHER
+}
+
+// ---- one map ----
+
+struct _Flat[T] {
+	m: q.Making[T]
+	p: map_shape.MapPlan
+	s: map_shape.MapShape
+	fold: map_ground.MapFold
+	land: map_join.MapLand
+	starts: [map_ground.MapPlace]
+	connect: str
+	ways: [int] // cells that stay free
+	blocks: [map_fill.FillBlock]
+	things, fields, roads: data.Node
+	info: data.Node
+}
+
+fn _shapes() -> [str] = ["classic", "continents", "islands", "island", "canyons", "highlands", "caves", "lanes"]
+
+fn make[T: real.Real](m: q.Making[T], shape: str) -> data.Node! {
+	let b = m.b
+	let facts = m.r.facts
+	let own = rules_doc.at(b, m.map, "size")
+	let given = q.setting(m, "size")
+	var size = q.size_of(b, rules_doc.is_list(b, given) ? given : own, 64, 64)?
+	let block = rules_doc.at(b, m.map, "generate")
+	if rules_doc.is_null(b, rules_doc.at(b, m.asked, "size"))&&rules_doc.is_list(b, own)&&!q.says(m, "keepPresetSize", false)&&!rules_doc.is_object(b, rules_doc.at(b, block, "templateData")) {
+		size = q.size_of(b, own, size[0], size[1])?
+	}
+	let wide = size[0]
+	let high = size[1]
+	if wide<16||high<16||wide>1024||high>1024 { fail("generate: size must be 16..1024 cells per side") }
+	let kind = symmetry(m.symmetry=="auto"&&m.players==4&&wide!=high ? "mirror4" : m.symmetry, m.players, wide, high)?
+	let connect = q.word(m, "connect", "ground")
+	if !contains(["ground", "shallows", "none"], connect) { fail("generate.params.connect: ground, shallows or none") }
+	let known = q.place_in(_shapes(), shape)
+	let p = _plan(m, known<0 ? len(_shapes()) : known, kind, wide, high)?
+	let s = map_shape.make(p, _given_starts(m)?)
+	if s.crowded { q.warn(m, "map too small for the base radius") }
+	let starts: [map_ground.MapPlace] = []
+	for i in 0..len(s.starts)/2 { push(starts, map_ground.MapPlace { x: s.starts[i*2], y: s.starts[i*2+1] }) }
+	let fold = map_ground.MapFold { kind, n: max(1, m.players), wide, high, exact: facts.exact }
+	let foot = map_join.MapFooting { smooth: facts.smooth, steepest: facts.walk_units, digs: p.plain!=0 }
+	let f = _Flat {
+		m, p, s, fold, land: map_join.land(fold, foot, m.r.letters, s.cells, s.levels, s.heights), starts, connect, ways: [], blocks: [], things: data.new_list(),
+		fields: data.new_list(), roads: data.new_list(), info: data.new_object()
+	}
+	_join(f)
+	_place(f)?
+	let regions = _regions(f)?
+	_compare(f)?
+	return _written(f, regions)?
+}
+
+fn _plan[T: real.Real](m: q.Making[T], kind, symmetric, wide, high: int) -> map_shape.MapPlan! {
+	let facts = m.r.facts
+	let caves = kind==map_shape.CAVES
+	let half = part(1, 2)
+	return map_shape.MapPlan {
+		seed: m.seed, kind, wide, high, players: m.players, symmetry: symmetric, smooth: facts.smooth, exact: facts.exact, noise: m.noise,
+		base: min(max(q.count(m, "baseRadius", max(4, min(wide, high)/10))?, 2), 16),
+		spread: int(q.share(m, "startSpread", part(85, 100), part(2, 10), ONE)?), jitter: int(q.part(m, "startJitter", part(3, 1))?),
+		octaves: q.few(m, "octaves", 5, 1, 8)?, gain: int(q.share(m, "roughness", half, part(1, 10), part(9, 10))?),
+		ridged: int(q.share(m, "ridged", kind==map_shape.HIGHLANDS ? part(7, 10) : (kind==map_shape.CANYONS ? ONE : 0), 0, ONE)?),
+		warp: int(q.share(m, "warp", half, 0, 4*ONE)?), scale: max(q.part(m, "scale", part(kind==map_shape.ISLANDS ? 14 : 24, 1))?, part(2, 1)),
+		islands: q.few(m, "islands", 3, 0, 12)?, island_size: int(max(q.part(m, "islandSize", part(min(wide, high), 6))?, part(4, 1))),
+		relief: int(q.share(m, "relief", part(facts.smooth ? 6 : 8, 1), half, part(60, 1))?>>4),
+		water: int(q.share(m, "water", part(kind==map_shape.ISLANDS ? 62 : (kind==map_shape.CONTINENTS ? 38 : 10), 100), 0, part(9, 10))?),
+		thermal: q.few(m, "thermal", 6, 0, 50)?, talus: int(q.part(m, "talus", half)?>>4), erosion: q.few(m, "erosion", 3, 0, 20)?,
+		erosion_rate: int(q.part(m, "erosionRate", half)?),
+		rivers: int(q.part(m, "rivers", kind==map_shape.CLASSIC||kind==map_shape.CONTINENTS ? half : 0)?), lakes: int(q.part(m, "lakes", half)?>>4),
+		temperature: int(q.part(m, "temperature", half)?), moisture: int(q.part(m, "moisture", half)?), latitude: int(q.part(m, "latitude", 0)?),
+		peaks: int(q.part(m, "peaks", part(kind==map_shape.HIGHLANDS ? 88 : 96, 100))?), shallows: int(q.part(m, "shallows", 0)?>>4),
+		levels: q.few(m, "levels", 1, 0, 9)?, plateau: int(q.share(m, "plateau", part(45, 100), part(5, 100), part(95, 100))?),
+		border: q.says(m, "border", false), rock_bases: any(m.r.things, t => t.building&&t.rock),
+		plain: caves ? (facts.plain!=0 ? facts.plain : facts.gold) : 0, gold: caves ? facts.gold : 0, gem: caves ? facts.gem : 0,
+		gold_share: int(q.part(m, "gold", part(14, 100))?), gem_share: int(q.part(m, "gems", part(2, 100))?),
+		bedrock: int(q.part(m, "bedrock", part(10, 100))?), caverns: int(q.part(m, "caverns", part(8, 100))?), open: q.says(m, "open", false),
+		centre: q.says(m, "centre", true), lanes: q.few(m, "lanes", 3, 1, 5)?, lane_width: q.few(m, "laneWidth", 3, 1, 9)?,
+		bend: int(q.part(m, "bend", part(32, 100))?), obstacles: int(q.part(m, "obstacles", part(14, 100))?)
+	}
+}
+
+fn _given_starts[T: real.Real](m: q.Making[T]) -> [long]! {
+	let b = m.b
+	let given = q.setting(m, "starts")
+	let out: [long] = []
+	if !rules_doc.is_list(b, given)||rules_doc.size(b, given)<m.players { return out }
+	for i in 0..m.players { for axis in 0..2 { push(out, q.steps(b, rules_doc.item(b, rules_doc.item(b, given, i), axis), 0)?) } }
+	return out
+}
+
+fn _cell[T](f: _Flat[T], p: map_ground.MapPlace) -> int = int(p.y>>16)*f.fold.wide+int(p.x>>16)
+
+fn _join[T: real.Real](f: _Flat[T]) {
+	let facts = f.m.r.facts
+	if f.connect!="none"&&len(f.starts)>1 {
+		let steepest = facts.smooth ? int((long(rules_doc.int_of(facts.walk))*map_shape.STEP>>16)*7/10) : 0 // less than a body can climb
+		let r = map_join.MapRepair { fords: f.connect=="shallows"||f.p.kind==map_shape.ISLANDS, rock_bases: f.p.rock_bases, climb: max(1, steepest*10/28), sea: f.s.sea }
+		let made = map_join.join(f.land, map(f.starts, p => _cell(f, p)), r)
+		if made[0]<0 {
+			q.warn(f.m, "start areas could not be fully connected (check terrain params)")
+		} else {
+			data.put(f.info, "repairs", q.whole(made[0]))
+		}
+		for i in 1..len(made) { push(f.ways, made[i]) }
+	}
+	if !facts.smooth||f.p.kind==map_shape.CAVES||f.p.kind==map_shape.LANES { return }
+	// Roads moved the ground: water is where it is low now.
+	let g = map_ground.MapGround { wide: f.fold.wide+1, high: f.fold.high+1, h: f.s.heights }
+	for i in 0..len(f.s.cells) {
+		if f.s.cells[i]==map_shape.WATER&&map_ground.cell_height(g, i%f.fold.wide, i/f.fold.wide)>=f.s.sea { f.s.cells[i] = map_shape.OPEN }
+	}
+}
+
+// ---- what to place ----
+
+struct Item {
+	kind, count: int
+	x, y: long
+	more: data.Node // garrison
+}
+
+struct _Sort {
+	kind, sort, owner, near, far, middle: int
+	places: [map_ground.MapPlace] // near a start, from it
+	more: data.Node // garrison, amount
+}
+
+fn _new_sort(kind, sort: int) -> _Sort = _Sort { kind, sort, owner: 0, near: 0, far: 0, middle: 0, places: [], more: data.new_object() }
+
+fn keep[T: real.Real](b: rules_doc.Book[T], from: doc.At, to: data.Node, key: str, again: bool) {
+	if rules_doc.has(b, from, key)&&(again||!data.has_name(to, key)) { data.put(to, key, q.as_is(b, rules_doc.at(b, from, key))) }
+}
+
+// Where the players of the template start: as it says, else at their first thing.
+fn _anchors[T: real.Real](m: q.Making[T], players: int) -> [map_ground.MapPlace?]! {
+	let b = m.b
+	let out: [map_ground.MapPlace?] = array(players, none)
+	let all = rules_doc.at(b, m.template, "players")
+	for i in 0..players {
+		let s = rules_doc.at(b, rules_doc.item(b, all, i), "start")
+		if rules_doc.is_list(b, s) { out[i] = map_ground.MapPlace { x: q.steps(b, rules_doc.item(b, s, 0), 0)?, y: q.steps(b, rules_doc.item(b, s, 1), 0)? } }
+	}
+	for e in rules_doc.items(b, rules_doc.at(b, m.template, "entities")) {
+		let owner = q.number_of(b, e, "owner", 0)?
+		if owner<1||owner>players { continue }
+		if let a = out[owner-1] { if a.x>=0 { continue } }
+		out[owner-1] = q.place(b, rules_doc.at(b, e, "pos"))?
+	}
+	for i in 0..players { if let a = out[i] { if a.x<0 { out[i] = none } } }
+	return out
+}
+
+value struct _Nearest {
+	far: long
+	player: int
+}
+
+fn _nearest(anchors: [map_ground.MapPlace?], p: map_ground.MapPlace) -> _Nearest {
+	var best: long = NEVER
+	var at = 0
+	for i in 0..len(anchors) {
+		if let a = anchors[i] {
+			let d = map_noise.far(p.x-a.x, p.y-a.y)
+			if d<best {
+				best = d
+				at = i
+			}
+		}
+	}
+	return _Nearest { far: best, player: at }
+}
+
+// The start of each player: as asked, as the first player of the template has it, or by the rules.
+fn _kit[T: real.Real](f: _Flat[T], anchor: map_ground.MapPlace?) -> [Item]! {
+	let m = f.m
+	let b = m.b
+	let out: [Item] = []
+	let asked = q.setting(m, "kit")
+	if rules_doc.is_list(b, asked) {
+		for k in rules_doc.items(b, asked) {
+			let name = rules_doc.text(b, k, "type", "")
+			let kind = q.type_of(m.r, name)
+			if kind<0 {
+				q.warn(m, "kit: unknown type '"+name+"'")
+				continue
+			}
+			let at = rules_doc.at(b, k, "offset")
+			let more = data.new_object()
+			keep(b, k, more, "garrison", true)
+			push(out, Item {
+				kind, count: q.number_of(b, k, "count", 1)?, x: q.steps(b, rules_doc.item(b, at, 0), 0)?, y: q.steps(b, rules_doc.item(b, at, 1), 0)?, more
+			})
+		}
+	} else if let a = anchor {
+		for e in rules_doc.items(b, rules_doc.at(b, m.template, "entities")) {
+			if q.number_of(b, e, "owner", 0)?!=1 { continue }
+			let kind = q.type_of(m.r, rules_doc.text(b, e, "type", ""))
+			if kind<0 { continue }
+			let at = q.place(b, rules_doc.at(b, e, "pos"))?
+			let more = data.new_object()
+			keep(b, e, more, "garrison", true)
+			push(out, Item { kind, count: 1, x: at.x-a.x, y: at.y-a.y, more })
+		}
+	}
+	if len(out)==0&&!m.r.facts.kits {
+		own_kit(m, out, true)
+		if len(out)==0 { q.warn(m, "no start kit: give params.kit or a template map with player 1's objects") }
+	}
+	return out
+}
+
+fn _give(out: [Item], kind, count: int, at: long) { push(out, Item { kind, count, x: at, y: at, more: data.new_object() }) }
+
+// A building that makes workers and some of them, else the thing that must not be lost, else, with `yards`, the largest garrison.
+fn own_kit[T: real.Real](m: q.Making[T], out: [Item], yards: bool) {
+	let things = m.r.things
+	var hall = -1
+	var key = -1
+	var yard = -1
+	for i in 0..len(things) {
+		let t = things[i]
+		if t.key&&key<0 { key = i }
+		if t.building&&t.garrison>0&&(yard<0||t.garrison>things[yard].garrison) { yard = i }
+		if t.building&&hall<0&&t.resource<0&&t.worker>=0 { hall = i }
+	}
+	if hall>=0 {
+		_give(out, hall, 1, 0)
+		_give(out, things[hall].worker, 4, 3*ONE)
+	} else if key>=0 {
+		_give(out, key, 1, 0)
+	} else if yard>=0&&yards {
+		_give(out, yard, 1, 0)
+		data.put(out[0].more, "garrison", q.whole(15))
+	}
+}
+
+// Things of nobody and of enemies of all, by type: as many as the template has near bases, away from them and in the middle.
+fn _counted[T: real.Real](f: _Flat[T], anchors: [map_ground.MapPlace?], near: long, sorts: [_Sort?]) -> ! {
+	let m = f.m
+	let b = m.b
+	let players = len(anchors)
+	let size = q.place(b, rules_doc.at(b, m.template, "size"))?
+	let middle = map_ground.MapPlace { x: size.x/2, y: size.y/2 }
+	for e in rules_doc.items(b, rules_doc.at(b, m.template, "entities")) {
+		let owner = q.number_of(b, e, "owner", 0)?
+		let kind = q.type_of(m.r, rules_doc.text(b, e, "type", ""))
+		if owner>0||kind<0 { continue }
+		let p = q.place(b, rules_doc.at(b, e, "pos"))?
+		let s = sorts[kind]??_new_sort(kind, sort_of(m.r, kind))
+		sorts[kind] = s
+		s.owner = owner<0 ? -1 : 0
+		keep(b, e, s.more, "garrison", false)
+		keep(b, e, s.more, "amount", false)
+		let to = _nearest(anchors, p)
+		if map_noise.far(p.x-middle.x, p.y-middle.y)<3*ONE {
+			s.middle += 1
+		} else if to.far<=near {
+			s.near += 1
+			if to.player==0 { if let a = anchors[0] { push(s.places, map_ground.MapPlace { x: p.x-a.x, y: p.y-a.y }) } }
+		} else {
+			s.far += 1
+		}
+	}
+	for x in sorts {
+		if let s = x {
+			s.near = (s.near+players-1)/players
+			s.far = (s.far+players/2)/players
+			s.middle = min(s.middle, 1)
+		}
+	}
+}
+
+fn _by_rules[T: real.Real](f: _Flat[T], sorts: [_Sort?]) {
+	let r = f.m.r
+	for i in 0..len(r.things) {
+		let t = r.things[i]
+		let s = _new_sort(i, sort_of(r, i))
+		if s.sort==map_fill.OTHER { continue }
+		let small = t.wide==1
+		if s.sort==map_fill.MINE {
+			s.near = small ? 6 : 1
+			s.far = small ? 4 : 1
+		} else if s.sort==map_fill.TREE {
+			s.near = 24
+			s.far = max(8, f.fold.wide*f.fold.high/40/max(1, f.m.players))
+		} else if s.sort==map_fill.SPOT {
+			s.near = 3
+			s.far = 2
+		} else if s.sort==map_fill.SPAWNER {
+			s.near = 1
+			s.far = 1
+		} else if s.sort==map_fill.CREEP {
+			s.owner = -1
+			s.far = 2
+		} else if s.sort==map_fill.WANDERER {
+			s.owner = -1
+			s.middle = 1
+		} else {
+			s.far = 2
+			if t.garrison>0 { data.put(s.more, "garrison", q.whole(8)) }
+		}
+		sorts[i] = s
+	}
+}
+
+fn _asked_sorts[T: real.Real](m: q.Making[T], sorts: [_Sort?]) -> ! {
+	let b = m.b
+	for o in rules_doc.items(b, q.setting(m, "objects")) {
+		let name = rules_doc.text(b, o, "type", "")
+		let kind = q.type_of(m.r, name)
+		if kind<0 {
+			q.warn(m, "objects: unknown type '"+name+"'")
+			continue
+		}
+		let s = sorts[kind]??_new_sort(kind, sort_of(m.r, kind))
+		sorts[kind] = s
+		s.near = q.number_of(b, o, "near", s.near)?
+		s.far = q.number_of(b, o, "far", s.far)?
+		s.middle = q.number_of(b, o, "centre", s.middle)?
+		s.owner = q.number_of(b, o, "owner", s.owner)?
+		keep(b, o, s.more, "garrison", true)
+		keep(b, o, s.more, "amount", true)
+		if rules_doc.has(b, o, "near") { s.places = [] }
+	}
+}
+
+// Fields of resources: around what makes them, and those of the template. Near ones keep their place beside the base.
+fn _fields[T: real.Real](
+	f: _Flat[T], anchors: [map_ground.MapPlace?], near: long, bare: bool, places: [map_fill.FillPlace], spawns: [int]
+) -> [map_fill.FillField]! {
+	let m = f.m
+	let b = m.b
+	let players = len(anchors)
+	let out: [map_fill.FillField] = []
+	for r in 0..len(m.r.resources) {
+		if !m.r.fields[r] { continue }
+		let radius = q.few(m, "fieldRadius", 4, 1, 12)?
+		for i in 0..len(m.r.things) {
+			if m.r.things[i].field!=r { continue }
+			push(spawns, r)
+			push(spawns, i)
+		}
+		let first = len(places)
+		var far = 0
+		var far_radius = radius
+		var known = false
+		for x in rules_doc.items(b, rules_doc.at(b, m.template, "fields")) {
+			let at = rules_doc.at(b, x, "center")
+			if rules_doc.text(b, x, "resource", "")!=m.r.resources[r]||!rules_doc.is_list(b, at) { continue }
+			known = true
+			let p = map_ground.MapPlace { x: q.steps(b, rules_doc.item(b, at, 0), 0)?, y: q.steps(b, rules_doc.item(b, at, 1), 0)? }
+			let own = q.number_of(b, x, "radius", 3)?
+			let to = _nearest(anchors, p)
+			if to.far<=near+4*ONE {
+				if to.player==0 { if let a = anchors[0] { push(places, map_fill.FillPlace { x: p.x-a.x, y: p.y-a.y, radius: own }) } }
+			} else {
+				far += 1
+				far_radius = own
+			}
+		}
+		let free = !known&&bare
+		far = max(0, q.count(m, "fieldsFar", ((free ? 2 : far)+players/2)/players)?)
+		push(out, map_fill.FillField { resource: r, places: first, placed: len(places)-first, radius, near: free ? 1 : 0, far, far_radius })
+	}
+	return out
+}
+
+fn _place[T: real.Real](f: _Flat[T]) -> ! {
+	let m = f.m
+	let b = m.b
+	let r = m.r
+	let types = map(r.things, t => map_fill.FillType { building: t.building, wide: t.wide, high: t.high, yard: t.yard })
+	let entities = rules_doc.at(b, m.template, "entities")
+	let bare = len(rules_doc.items(b, entities))==0
+	let players = max(1, rules_doc.size(b, rules_doc.at(b, m.template, "players")))
+	let anchors = _anchors(m, players)?
+	let kit = _kit(f, anchors[0])?
+	let size = rules_doc.at(b, m.template, "size")
+	let sized = rules_doc.is_list(b, size)
+	var turn: long = 0
+	if let a = anchors[0] {
+		if sized&&!rules_doc.is_list(b, q.setting(m, "kit")) {
+			let x = q.steps(b, rules_doc.item(b, size, 0), 0)?/2-a.x
+			let y = q.steps(b, rules_doc.item(b, size, 1), 0)?/2-a.y
+			turn = map_fill.frame(f.fold, f.starts[0], x, y, q.says(m, "snapKit", true))
+		}
+	}
+	let near = long(max(10, q.count(m, "nearRadius", 14)?))<<16
+	let sorts: [_Sort?] = array(len(types), none)
+	if bare { _by_rules(f, sorts) } else { _counted(f, anchors, near, sorts)? }
+	_asked_sorts(m, sorts)?
+	let trees = q.share(m, "trees", ONE, 0, 8*ONE)?
+	let riches = q.share(m, "resources", ONE, 0, 8*ONE)?
+	var area = ONE // things away from bases are counted for each player of the template: more of them for more ground
+	if sized {
+		let wide = rules_doc.as_whole(b, rules_doc.item(b, size, 0), 64)?
+		let high = rules_doc.as_whole(b, rules_doc.item(b, size, 1), 64)?
+		area = min(max(long(f.fold.wide)*f.fold.high/max(1, m.players)*ONE/(max(1, wide*high)/players), ONE/8), 4*ONE)
+	}
+	let all: [_Sort] = []
+	for x in sorts { if let s = x { push(all, s) } }
+	let places: [map_fill.FillPlace] = []
+	let given: [map_fill.FillSort] = []
+	for s in all {
+		push(given, map_fill.FillSort {
+			kind: s.kind, sort: s.sort, owner: s.owner, near: s.near, far: s.far, middle: s.middle, places: len(places), placed: len(s.places)
+		})
+		for p in s.places { push(places, map_fill.FillPlace { x: p.x, y: p.y, radius: 0 }) }
+	}
+	let spawns: [int] = []
+	let fields = _fields(f, anchors, near, bare&&rules_doc.is_null(b, q.setting(m, "kit")), places, spawns)?
+	let p = map_fill.FillPlan {
+		seed: m.seed, base: f.p.base, near, turn, trees, riches, area, steepest: r.facts.build_units, anywhere: f.connect=="none"
+	}
+	let items = map(kit, i => map_fill.FillItem { kind: i.kind, count: i.count, x: i.x, y: i.y })
+	map_join.renew(f.land)
+	let events = map_fill.fill(f.land, p, types, f.starts, f.ways, f.s.biomes, items, given, places, fields, spawns)
+	let free = p.anywhere||len(f.starts)<2||map_fill.clear_ways(f.land, types, f.starts, events)
+	_put_things(f, events, kit, all)
+	if !free { q.warn(m, "objects could not be cleared from the route between starts") }
+}
+
+// What came of it: things, fields and warnings, and roads between buildings with a garrison.
+fn _put_things[T: real.Real](f: _Flat[T], events: [map_fill.FillEvent], kit: [Item], sorts: [_Sort]) {
+	let m = f.m
+	let r = m.r
+	let roads = rules_doc.is_list(m.b, rules_doc.at(m.b, m.template, "roads"))||q.says(m, "roads", false)
+	let yards: [map_ground.MapPlace] = []
+	let counts = data.new_object()
+	for e in events {
+		if e.what==map_fill.PUT {
+			let node = roads&&r.things[e.kind].garrison>0
+			if node { push(yards, map_ground.MapPlace { x: e.x, y: e.y }) }
+			if e.gone { continue }
+			let t = data.new_object()
+			data.put(t, "type", data.text_of(r.names[e.kind]))
+			data.put(t, "owner", q.whole(e.owner))
+			data.put(t, "pos", q.pair(e.x, e.y))
+			let more = e.from<0 ? kit[-1-e.from].more : sorts[e.from].more
+			for i in 0..len(more.names) { data.put(t, more.names[i], more.items[i]) }
+			if node { data.put(t, "id", data.text_of("g"+str(len(yards)-1))) }
+			push(f.things.items, t)
+			if r.things[e.kind].building { push(f.blocks, map_fill.FillBlock { x: e.cx, y: e.cy, wide: r.things[e.kind].wide, high: r.things[e.kind].high }) }
+		} else if e.what==map_fill.NO_ROOM {
+			q.warn(m, "kit: no room for '"+r.names[e.kind]+"'")
+		} else if e.what==map_fill.FEW {
+			q.warn(m, $"only {e.from} of {e.cx} '"+r.names[e.kind]+"' near each base")
+		} else if e.what==map_fill.COUNT {
+			data.put(counts, r.names[e.kind], q.whole(e.from))
+		} else if e.what==map_fill.FIELD {
+			let x = data.new_object()
+			data.put(x, "resource", data.text_of(r.resources[e.kind]))
+			data.put(x, "center", q.numbers_node([int(e.x), int(e.y)]))
+			data.put(x, "radius", q.whole(e.from))
+			push(f.fields.items, x)
+		}
+	}
+	data.put(f.info, "objects", counts)
+	let pairs = map_fill.neighbours(yards)
+	for i in 0..len(pairs)/2 { push(f.roads.items, q.texts_node(["g"+str(pairs[i*2]), "g"+str(pairs[i*2+1])])) }
+}
+
+// ---- lands ----
+
+fn _regions[T: real.Real](f: _Flat[T]) -> data.Node! {
+	let m = f.m
+	if !rules_doc.is_object(m.b, rules_doc.at(m.b, m.template, "regions"))&&!q.says(m, "regions", false)||len(f.starts)==0 { return data.nothing() }
+	let of = map_fill.lands(f.fold, f.s.cells, m.seed, f.starts, q.few(m, "regionsPerPlayer", 3, 1, 8)?)
+	let count = of[len(of)-1]
+	let cells = map(range(0, len(f.s.cells)), i => of[i]<0 ? map_shape.OPEN : _land_letter(of[i]))
+	let names = data.new_object()
+	let homes = len(f.starts)
+	for i in 0..count {
+		let name = i<homes ? $"Home {i+1}" : (i+1==count ? "Centre" : $"Land {i+1-homes}")
+		data.put(names, from_letter(_land_letter(i)), data.text_of(name))
+	}
+	let out = data.new_object()
+	data.put(out, "rows", _rows(f, cells))
+	data.put(out, "names", names)
+	return out
+}
+
+fn _land_letter(i: int) -> int = i<26 ? 'A'+i : 'a'+(i-26)
+
+fn from_letter(c: int) -> str {
+	let one: [u8] = [c]
+	return str(one)
+}
+
+fn _rows[T](f: _Flat[T], cells: [int]) -> data.Node {
+	let bytes: [u8] = array(len(cells), 0)
+	for i in 0..len(cells) { bytes[i] = cells[i] }
+	return q.letters_node(bytes, f.fold.wide)
+}
+
+// ---- how fair it is ----
+
+fn _corners[T](f: _Flat[T]) -> [int] = map(f.s.heights, h => min(max(h/(map_shape.STEP/16), -32000), 32000))
+
+fn _tell_grid[T: real.Real](f: _Flat[T]) {
+	let ask = f.m.r.ask
+	let facts = f.m.r.facts
+	ask(GRID, f.fold.wide, f.fold.high, 0, 0)
+	for i in 0..len(f.s.cells) { ask(CELL, i, int(f.s.cells[i]), facts.levels ? int(f.s.levels[i]) : 0, 0) }
+	if facts.smooth {
+		let h = _corners(f)
+		for i in 0..len(h) { ask(CORNER, i, h[i], 0, 0) }
+	}
+	ask(READY, 0, 0, 0, 0)
+	for r in f.blocks { ask(BLOCK, r.x, r.y, r.wide, r.high) }
+}
+
+fn _compare[T: real.Real](f: _Flat[T]) -> ! {
+	let m = f.m
+	let n = len(f.starts)
+	data.put(f.info, "starts", data.Node { kind: data.LIST, text: "", names: [], items: map(f.starts, p => q.pair(p.x, p.y)) })
+	if f.connect=="none"||n<2 { return }
+	let dug = f.p.plain!=0 ? map_fill.dug_ways(f.land, f.starts, f.blocks) : [] // workers dig their way
+	if f.p.plain==0 { _tell_grid(f) }
+	var least: long = NEVER
+	var most: long = 0
+	var all = true
+	var pair = 0
+	let paths = data.new_list()
+	for a in 0..n {
+		for b in a+1..n {
+			let p = f.starts[a]
+			let s = f.starts[b]
+			let far = f.p.plain!=0 ? (dug[pair] ? map_noise.far(p.x-s.x, p.y-s.y) : -1) : m.r.ask(WAY, p.x>>16, p.y>>16, s.x>>16, s.y>>16)
+			pair++
+			push(paths.items, q.raw($"[{a+1},{b+1},"+(far<0 ? "\"none\"" : q.decimal(far))+"]"))
+			if far<0 {
+				all = false
+			} else {
+				least = min(least, far)
+				most = max(most, far)
+			}
+		}
+	}
+	data.put(f.info, "paths", paths)
+	data.put(f.info, "connected", q.truth(all))
+	if !all { q.warn(m, "some start areas are not connected by ground") }
+	if least==NEVER||least<=0 { return }
+	let spread = (most-least)*1000/least
+	data.put(f.info, "pathSpread", q.whole(spread))
+	if f.fold.kind==map_ground.NONE&&spread>q.count(m, "maxPathSpread", 150)? { q.warn(m, $"path distances between starts differ by {spread/10}%") }
+}
+
+// ---- the document ----
+
+// Names of materials for each thing that grows or lies on a cell, the best first.
+fn _materials_of() -> [str] = [
+	"lakebed earth sand dirt", "sand beach path earth", "grass snow earth", "forest moss grass earth snow", "sand desert dune path earth",
+	"dirt earth steppe path grass", "rock stone cliff", "snow ice rock", "mud swamp earth dirt"
+]
+
+fn _materials[T](f: _Flat[T]) -> data.Node? {
+	if len(f.m.layers)==0 { return none }
+	let of = map(_materials_of(), names => q.layer_of(f.m.layers, split(names, " "), 1000000))
+	let cells = map(f.s.biomes, k => of[k]>=0&&of[k]<4 ? '0'+of[k] : '.')
+	return any(cells, c => c!='.') ? _rows(f, cells) : none
+}
+
+// Small waves on the ground of a level, only to be seen.
+fn _waves[T: real.Real](f: _Flat[T]) -> data.Node? {
+	if !q.says(f.m, "fineHeights", false) { return none }
+	let g = map_ground.MapGround { wide: f.fold.wide+1, high: f.fold.high+1, h: f.s.heights }
+	let step = long(f.s.level_step>0 ? f.s.level_step : map_shape.STEP)
+	let out = array(len(f.s.cells), 0)
+	for i in 0..len(out) {
+		if f.s.cells[i]==map_shape.WATER { continue }
+		out[i] = int(min(max((long(map_ground.cell_height(g, i%f.fold.wide, i/f.fold.wide))-f.s.sea)%step*4/step, -4), 4))
+	}
+	return any(out, v => v!=0) ? q.numbers_node(out) : none
+}
+
+fn _written_names() -> [str] = [
+	"generate", "terrain", "fields", "entities", "regions", "roads", "terrainMaterial", "size", "players", "name", "tiles", "territory", "generated"
+]
+
+fn _written[T: real.Real](f: _Flat[T], regions: data.Node) -> data.Node! {
+	let m = f.m
+	let facts = m.r.facts
+	let out = data.new_object()
+	data.put(out, "name", data.text_of(rules_doc.text(m.b, m.map, "name", "Generated")))
+	q.keep_others(m, out, _written_names())
+	data.put(out, "size", q.numbers_node([f.fold.wide, f.fold.high]))
+	data.put(out, "players", q.players_node(m, i => q.pair(f.starts[i].x, f.starts[i].y)))
+	let terrain = data.new_object()
+	data.put(terrain, "rows", q.letters_node(f.s.cells, f.fold.wide))
+	if facts.levels {
+		if any(f.s.levels, v => v!=0) { data.put(terrain, "levels", _rows(f, map(f.s.levels, v => '0'+int(v)))) }
+		if let h = _waves(f) { data.put(terrain, "heights", h) }
+	}
+	if facts.smooth||q.says(m, "visualCorners", false) { data.put(terrain, "corners", q.numbers_node(_corners(f))) }
+	data.put(out, "terrain", terrain)
+	if len(f.fields.items)>0 { data.put(out, "fields", f.fields) }
+	if regions.kind!=data.NOTHING { data.put(out, "regions", regions) }
+	data.put(out, "entities", f.things)
+	if len(f.roads.items)>0 { data.put(out, "roads", f.roads) }
+	if let rows = _materials(f) { data.put(out, "terrainMaterial", rows) }
+	let g = q.report(m)
+	data.put(g, "symmetry", data.text_of(symmetry_name(f.fold.kind)))
+	for i in 0..len(f.info.names) { data.put(g, f.info.names[i], f.info.items[i]) }
+	if len(m.warnings)>0 { data.put(g, "warnings", q.texts_node(m.warnings)) }
+	data.put(out, "generated", g)
+	return out
+}
+
+test "kinds of symmetry" {
+	assert symmetry("auto", 4, 40, 40)??-1==map_ground.TURN_4&&symmetry("", 4, 48, 32)??-1==map_ground.MIRROR_4&&symmetry("mirror-x", 2, 9, 9)??-1==map_ground.MIRROR_X
+	assert symmetry("auto", 1, 9, 9)??-1==0&&symmetry("auto", 3, 9, 9)??-1==map_ground.TURN_N&&symmetry("mirror", 3, 9, 9)??-1==-1
+}

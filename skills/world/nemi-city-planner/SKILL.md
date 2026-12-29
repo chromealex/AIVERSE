@@ -10,7 +10,7 @@ Use when a project needs a whole city laid out procedurally. The generator write
 `skills/world/nemi-roads`; spline water `skills/world/nemi-water`; city systems on top (commerce, careers,
 arsenal) `skills/gameplay/nemi-city-economy`; traffic and heroes `skills/gameplay/nemi-special-modes`.
 
-Authority: `docs/city-planner.md`. Code: `engine/game/gen/GenCity.cpp`.
+Authority: `docs/city-planner.md`. Code: `engine/fledge/city_build.fdg, city_plan.fdg, city_fill.fdg`.
 
 1. The planner takes building, tree, prop and car types from the game's own rules (see the doc's "What it takes
    from the rules"); add types first, then generate.
