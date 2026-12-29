@@ -34,6 +34,10 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Boxes in a picture: outside of it, how many pixels an error is, behind other things | `screen_box.fdg` | the code in `engine/render/Geometry.cpp` |
 | Groups of triangles of a model, each with a coarser form, and which of them to draw | `mesh_clusters.fdg` | the code in `engine/render/Geometry.cpp` and `Renderer3D::drawGeometryBatch` |
 | Stones that a picture of ground shows, and where they stand | `picture_stones.fdg` | the code in `engine/render/PictureStones.cpp` |
+| Places in the picture of baked light, two triangles to a square, and its file | `lightmap_uv.fdg` | the code in `engine/render/LightmapUv.cpp` |
+| Parts of a model put together, coarser forms made while a game runs, and clips cut into pieces | `mesh_merge.fdg`, `pose_cut.fdg` | the code in `engine/render/ModelMerge.cpp`, `AutoLodRuntime.cpp`, `ModelClips.cpp` |
+| Walks: files of captured motion (BVH), a walk that repeats out of one, a walk by rule, what a walk is worth, feet that stay where they stand | `motion_capture.fdg`, `walk_loop.fdg`, `walk_maker.fdg`, `walk_measure.fdg` | the code in `engine/render/BvhWalkCycle.h`, `BvhWalkRetarget.h`, `WalkCycleGenerator.h`, `WalkLoopQuality.h` |
+| Parts of models that sway in the wind: curves, tables for the graphics card, which vertex hangs on what, their files | `wind_rig.fdg`, `wind_settings.fdg` | the code in `engine/render/WindRig.h`, `WindRigModel.h` |
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
 
@@ -188,6 +192,23 @@ struct: this made the pose code 1.3 to 2 times as fast.
 
 `GPU-TWIN`: the baked table and the skinning in the shaders are what the graphics card does of this; the pose itself is presentation of single models.
 `SIMD`: a turn, a place and a matrix are vectors of 4 that the compiler puts into one register.
+
+## Parts put together, walks, wind
+
+Milliseconds before and now: parts of a model put together 1.85 / 0.92, materials in one draw 8.9 / 1.6, coarser forms 2.49 / 2.43, a piece of a clip
+0.048 / 0.013; places for baked light: the key 15.3 / 15.2, writing 19.3 / 18.6, copying and reading 40.5 / 28.6. A file of baked light whose counts are
+spoiled is refused; the C++ read outside of its memory.
+
+`engine/render/Walks.cpp` calls the four modules of walks. Microseconds before and now: a file of 600 frames 6230 / 1430, the walk out of it 20400 / 4440,
+the whole motion on another body 3020 / 1380, a walk by rule 255 / 164, what a walk is worth 872 / 497, feet held 6.1 / 3.0. The weight of one foot is
+0.03 instead of 0.01, a call into the library. A BVH that ends inside of a joint names this joint; the C++ named another word.
+
+`engine/render/WindRig.cpp` calls the modules of the wind. Microseconds before and now, 400 parts: making them 11.8 / 11.4, their table 15.0 / 8.2, reading it back
+4.4 / 4.9, one point 0.37 / 0.27, lines for Studio 1208 / 748; 29000 vertices: the nearest part 42200 / 39500, binding 1400 / 1330, parts out of the nodes 360 / 405;
+the file of a model 5.4 / 3.2. With Clang: parts out of the nodes 373 / 312, binding 1046 / 1182. A curve or a colour asked for alone costs
+a call, 0.02 to 0.03. Different from the C++ before: the JSON of the standard, so no comma before a bracket and no 05.
+
+`GPU-TWIN`: `engine/render/WindRigShader.h` moves the vertices as `wind_rig.offset` does; the rest is work at load time or of a few characters near the camera.
 
 ## Scans made of soft points
 

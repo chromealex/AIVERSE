@@ -7,6 +7,7 @@ use encoding
 use graph
 use graph_settings
 use json
+use lightmap_uv
 use macro_look
 use macro_plan
 use macro_points
@@ -15,9 +16,12 @@ use macro_relief
 use macro_screen
 use macro_surface
 use mesh_clusters
+use mesh_merge
 use model_draft
 use model_files
+use motion_capture
 use pose
+use pose_cut
 use pose_play as plays
 use pose_rules as rules
 use pose_search as motion
@@ -48,6 +52,11 @@ use reach_body as limbs
 use rig_settings
 use surface_walk
 use touch
+use walk_loop
+use walk_maker
+use walk_measure
+use wind_rig
+use wind_settings
 
 // Textures in blocks (engine/fledge/TextureFiles.h): one block to 16 pixels, or a whole picture. `solid` makes all pixels opaque.
 @export(nemi_fdg_texture_block) fn texture_block(format: blocks.Format, data, out: [u8]) -> bool {
@@ -1287,6 +1296,49 @@ fn _splat_show(n, room: [f32], first: fn()) {
 	return mesh_clusters.choose(rows, numbers, ask, depth, runs)
 }
 
+// Lists of vertices and indices of parts that are put together (engine/render/ModelMerge.cpp, AutoLodRuntime.cpp).
+@export(nemi_fdg_merge_range) fn merge_range(indices: [int], first, count: int) -> mesh_merge.VertexRange { return mesh_merge.range_of(indices, first, count) }
+
+@export(nemi_fdg_merge_indices) fn merge_indices(indices: [int], first, count, shift: int, turned: bool, out: [int], at: int) {
+	mesh_merge.put_indices(indices, first, count, shift, turned, out, at)
+}
+
+@export(nemi_fdg_merge_vertices) fn merge_vertices(words: [u32], numbers: [f32], first, count: int, world, back: mat4, turned: bool, out: [u32], out_numbers: [f32], at: int) {
+	mesh_merge.put_vertices(words, numbers, first, count, world, back, turned, out, out_numbers, at)
+}
+
+@export(nemi_fdg_merge_materials) fn merge_materials(words: [u32], indices, parts: [int]) -> [int] { return mesh_merge.with_materials(words, indices, parts) }
+
+@export(nemi_fdg_merge_looks) fn merge_looks(words: [u32], numbers, out: [f32]) { mesh_merge.looks(words, numbers, out) }
+
+@export(nemi_fdg_merge_moves) fn merge_moves(moves: [f32], first, count: int, out: [f32]) { mesh_merge.add_moves(moves, first, count, out) }
+
+// Clips that a model gets from its .clips.json (engine/render/ModelClips.cpp).
+@export(nemi_fdg_clip_cut) fn clip_cut(clip: [pose.ClipTrack], numbers: [f32], threes: [vec3], fours: [vec4], start, end: f32) -> [f32] {
+	return pose_cut.cut(clip, pose.ClipNumbers { times: numbers, values: numbers, threes: threes, fours: fours }, start, end)
+}
+
+@export(nemi_fdg_clip_stay) fn clip_stay(places: [f32], up: vec3, wide, high: bool) -> f32 { return pose_cut.stay(places, up, wide, high) }
+
+@export(nemi_fdg_clip_face_ahead) fn clip_face_ahead(turns: [f32], up: vec3) { pose_cut.face_ahead(turns, up) }
+
+// The second places of a model in pictures (engine/render/LightmapUv.h).
+@export(nemi_fdg_lightmap_find) fn lightmap_find(parts, indices: [int], vertices: int) { lightmap_uv.find_vertices(parts, indices, vertices) }
+
+@export(nemi_fdg_lightmap_hash) fn lightmap_hash(parts: [int], vertices: [u32], indices: [int]) -> long { return lightmap_uv.shape_hash(parts, vertices, indices) }
+
+@export(nemi_fdg_lightmap_trouble) fn lightmap_trouble(file: [u32], parts: [int], meshes: int, hash: long) -> str {
+	return lightmap_uv.trouble(file, parts, meshes, hash)
+}
+
+@export(nemi_fdg_lightmap_sizes) fn lightmap_sizes(file: [u32], parts: [int], meshes: int) -> lightmap_uv.Sizes {
+	return lightmap_uv.sizes(file, parts, meshes)
+}
+
+@export(nemi_fdg_lightmap_rebuild) fn lightmap_rebuild(file: [u32], parts: [int], meshes: int, vertices: [u32], indices: [int], out: [u32], order: [int]) {
+	lightmap_uv.rebuild(file, parts, meshes, vertices, indices, out, order)
+}
+
 // Files of STRATA models that are ready to use (engine/render/StrataCooked.h).
 @export(nemi_fdg_cook_key) fn cook_key(options, layout, looks: [long], indices, vertices: [u32]) -> strata_cook.StrataKey {
 	return strata_cook.key(options, layout, looks, indices, vertices)
@@ -1412,4 +1464,136 @@ fn _splat_show(n, room: [f32], first: fn()) {
 
 @export(nemi_fdg_stones_place) fn stones_place(stones: [f32], patch: picture_stones.GroundPatch, out: [picture_stones.PlacedStone]) -> int {
 	return picture_stones.place_stones(stones, patch, out)
+}
+
+// Walks (engine/render/BvhWalkRetarget.h, BvhWalkCycle.h, WalkCycleGenerator.h, WalkLoopQuality.h).
+
+@export(nemi_fdg_capture_read) fn capture_read(text: str, joint: fn(str, int, vec3, int, int), channel: fn(str)) -> motion_capture.CaptureHead! {
+	return motion_capture.read(text, motion_capture.CaptureHost { joint: joint, channel: channel })?
+}
+
+@export(nemi_fdg_capture_frames) fn capture_frames(text: str, at: int, to: [f32]) -> bool {
+	return motion_capture.frames(text, at, to)
+}
+
+@export(nemi_fdg_capture_kind) fn capture_kind(name: str) -> motion_capture.CaptureChannel {
+	return motion_capture.kind_of(name)
+}
+
+// `up` and the rest are the capture. `found` has one item, `nodes` one for each node of the model.
+@export(nemi_fdg_walk_loop) fn walk_repeats(bind: [pose.Row], parents, order: [int], low, high: vec3, root, pelvis: int, bones: [walk_loop.StrideBone],
+	legs: [walk_loop.StrideLeg], level: [int], wish: walk_loop.StrideWish, up: [int], places: [vec3], channels: [motion_capture.CaptureChannel], first, count: [int],
+	numbers: [f32], width: int, step: f32, found: [walk_loop.StrideFound], nodes: [int]) -> [f32]! {
+	let s = walk_loop.Stride { bind: bind, parents: parents, order: order, low: low, high: high, root: root, pelvis: pelvis, bones: bones, legs: legs, level: level, wish: wish }
+	return walk_loop.made(s, motion_capture.Capture { parents: up, places: places, channels: channels, first: first, count: count, numbers: numbers, width: width, step: step }, found, nodes)?
+}
+
+// `ends`: hips, thigh, knee and ankle of the left leg in the capture; then the root, these four and the other ankle in the model.
+@export(nemi_fdg_walk_borrow) fn walk_borrow(bind: [pose.Row], parents, order, ends, from, to: [int], up: [int], places: [vec3], channels: [motion_capture.CaptureChannel], first, count: [int],
+	numbers: [f32], width: int, step: f32) -> [f32]! {
+	let b = walk_maker.Borrowed { hips: ends[0], thigh: ends[1], knee: ends[2], ankle: ends[3], root: ends[4], hips_to: ends[5], thigh_to: ends[6], knee_to: ends[7],
+		ankle_to: ends[8], other_ankle_to: ends[9], from: from, to: to }
+	return walk_maker.borrowed(walk_maker.Figure { bind: bind, parents: parents, order: order },
+		motion_capture.Capture { parents: up, places: places, channels: channels, first: first, count: count, numbers: numbers, width: width, step: step }, b)?
+}
+
+// `nodes` has room for walk_maker.TURNS.
+@export(nemi_fdg_walk_make) fn walk_make(bind: [pose.Row], parents, order: [int], bones: walk_maker.WalkBones, how: walk_maker.WalkMaking, nodes: [int]) -> [f32]! {
+	return walk_maker.made(walk_maker.Figure { bind: bind, parents: parents, order: order }, bones, how, nodes)?
+}
+
+@export(nemi_fdg_walk_arm_rest) fn walk_arm_rest(bind: [pose.Row], parents, order: [int], shoulder, elbow: int) -> walk_maker.ArmRest {
+	return walk_maker.arm_rest(walk_maker.Figure { bind: bind, parents: parents, order: order }, shoulder, elbow)
+}
+
+// `feet` has two items.
+@export(nemi_fdg_walk_measure) fn walk_measured(bind: [pose.Row], parents, order: [int], low, high: vec3, clip: [pose.ClipTrack], numbers: [f32],
+	threes: [vec3], fours: [vec4], length: f32, legs: [walk_loop.StrideLeg], left, right: [f32], step: f32, check: walk_measure.StrideCheck,
+	feet: [walk_measure.StrideFoot]) -> walk_measure.StrideQuality {
+	return walk_measure.measured(walk_measure.Measured { bind: bind, parents: parents, order: order, low: low, high: high, clip: clip,
+		numbers: pose.ClipNumbers { times: numbers, values: numbers, threes: threes, fours: fours }, length: length, legs: legs, left: left, right: right,
+		step: step, check: check }, feet)
+}
+
+@export(nemi_fdg_walk_sure_at) fn walk_sure_at(stands: [f32], step, length, time: f32) -> f32 {
+	return walk_loop.sure_at(stands, step, length, time)
+}
+
+// `to_world` has one item; `holds` and `sure` have one for each leg.
+@export(nemi_fdg_walk_keep_feet) fn walk_keep_feet(rows: [pose.Row], world: [mat4], parents, order: [int], legs: [walk_loop.StrideLeg], to_world: [mat4],
+	sure: [f32], how: walk_loop.FootRules, holds: [walk_loop.FootHold]) -> f32 {
+	return walk_loop.keep_feet(pose.Limb { rows: rows, world: world, parents: parents, order: order }, legs, to_world[0], sure, how, holds)
+}
+
+// Parts of models that sway in the wind (engine/render/WindRig.h, WindRigModel.h). Pictures are RGBA pixels, curves are bytes.
+
+@export(nemi_fdg_sway_bake) fn sway_bake(points: [vec2], out: [u8]) -> bool {
+	return wind_rig.bake(points, out)
+}
+
+@export(nemi_fdg_sway_along) fn sway_along(curve: [u8], t: f32) -> f32 {
+	return wind_rig.along(curve, 0, t)
+}
+
+@export(nemi_fdg_sway_build) fn sway_build(wishes: [wind_rig.SwayWish], levels: [wind_rig.SwayLevel], seed: u64, out: [wind_rig.SwayPart]) -> int! {
+	return wind_rig.build(wishes, levels, seed, out)?
+}
+
+@export(nemi_fdg_sway_pack) fn sway_pack(parts: [wind_rig.SwayPart], exponent: int, out: [u32]) {
+	wind_rig.pack(parts, exponent, out)
+}
+
+@export(nemi_fdg_sway_count) fn sway_count(picture: [u32]) -> int {
+	return wind_rig.count(picture)
+}
+
+@export(nemi_fdg_sway_unpack) fn sway_unpack(picture: [u32], out: [wind_rig.SwayPart]) {
+	wind_rig.unpack(picture, out)
+}
+
+@export(nemi_fdg_sway_offset) fn sway_offset(picture: [u32], masks: [u8], place, normal: vec3, colour: int, wind: wind_rig.SwayWind) -> vec3 {
+	return wind_rig.offset(picture, masks, place, normal, colour, wind)
+}
+
+@export(nemi_fdg_sway_key) fn sway_key(picture: [u8]) -> u64 {
+	return wind_rig.key(picture)
+}
+
+@export(nemi_fdg_sway_nearest) fn sway_nearest(vertices: [model_draft.DraftVertex], which: [u8], parts: [wind_rig.SwayPart], out: [u16]) {
+	wind_rig.nearest(vertices, which, parts, out)
+}
+
+@export(nemi_fdg_sway_bind) fn sway_bind(vertices: [model_draft.DraftVertex], nodes: [u16], flutter: [f32], parts: [wind_rig.SwayPart], masks: [u8]) -> int {
+	return wind_rig.bind(vertices, nodes, flutter, parts, masks)
+}
+
+@export(nemi_fdg_sway_colour) fn sway_colour(node: int, flutter, sway: f32) -> int {
+	return wind_rig.colour(node, flutter, sway)
+}
+
+// `world` has one item.
+@export(nemi_fdg_sway_take) fn sway_take(vertices: [model_draft.DraftVertex], ranges: [int], world: [mat4], done: [u8], part: int, nodes: [u16]) -> vec3 {
+	return wind_rig.take(vertices, ranges, world[0], done, part, nodes)
+}
+
+// `world` has one item, `out` has `pieces` for each part that shows.
+@export(nemi_fdg_sway_lines) fn sway_lines(picture: [u32], masks: [u8], parts: [wind_rig.SwayPart], world: [mat4], wind: wind_rig.SwayWind, pieces: int, out: [wind_rig.SwayLine]) {
+	wind_rig.lines(picture, masks, parts, world[0], wind, pieces, out)
+}
+
+@export(nemi_fdg_sway_masks) fn sway_masks(text: str, samples: [u8], take: fn(str) -> bool) -> ! {
+	wind_settings.masks(text, samples, take)?
+}
+
+@export(nemi_fdg_sway_profile) fn sway_profile(text: str, level: fn(str, f32, f32)) -> f32! {
+	return wind_settings.profile(text, level)?
+}
+
+@export(nemi_fdg_sway_profiles) fn sway_profiles(text: str, level: fn(str, f32, f32), each: fn(str, f32)) -> ! {
+	wind_settings.profiles(text, level, each)?
+}
+
+@export(nemi_fdg_sway_model) fn sway_model(text: str, level: fn(str, f32, f32), profile, mask: fn(str) -> bool, rule: fn(str, str, wind_settings.SwayRule),
+	flutters, dresses: fn(str), part: fn(str, str, wind_rig.SwayWish)) -> wind_settings.SwaySpec! {
+	return wind_settings.model(text, wind_settings.SwayHost { level: level, profile: profile, mask: mask, rule: rule, flutters: flutters, dresses: dresses, part: part })?
 }

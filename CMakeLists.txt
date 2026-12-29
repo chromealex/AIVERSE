@@ -1815,7 +1815,7 @@ endif()
 # Programmable presentation animation graphs reuse the existing model sampler and IK.
 target_sources(nemi_models PRIVATE engine/render/SurfaceLocomotion.cpp engine/render/AnimationContacts.cpp engine/render/FullBodyIK.cpp engine/render/AnimationGraph.cpp engine/render/AnimationRig.cpp engine/render/AnimationMotion.cpp)
 # Unity animation import (agent-unity-anim): clip sidecars and the Mecanim-style controller node.
-target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp)
+target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp engine/render/Walks.cpp engine/render/WindRig.cpp)
 if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     add_executable(nemi_clipinfo tools/unity_anim/clipinfo.cpp)
     target_link_libraries(nemi_clipinfo PRIVATE nemi_models)
@@ -5169,7 +5169,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     add_executable(nemi_geometry_clipmap_gpu_test tests/geometry_clipmap_gpu_test.cpp)
     target_include_directories(nemi_geometry_clipmap_gpu_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_geometry_clipmap_gpu_test PRIVATE Threads::Threads nemi_macro)
+    target_link_libraries(nemi_geometry_clipmap_gpu_test PRIVATE Threads::Threads nemi_macro nemi_models)
     add_test(NAME geometry_clipmap_gpu_contract COMMAND nemi_geometry_clipmap_gpu_test)
     set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 

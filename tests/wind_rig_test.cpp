@@ -314,7 +314,7 @@ void decodeAndParams() {
         const auto& a = rig.nodes[i]; const auto& b = back.nodes[i];
         CHECK(length(a.pivot - b.pivot) <= rig.unitMetres());
         CHECK(std::abs(a.length - b.length) <= rig.unitMetres());
-        CHECK(dot(a.axis, b.axis) > 0.999f);
+        CHECK(a.axis.x * b.axis.x + a.axis.y * b.axis.y + a.axis.z * b.axis.z > 0.999f);
         CHECK(a.parent == b.parent && a.mask == b.mask && a.depth == b.depth);
         CHECK(std::abs(a.flex - b.flex) < 0.01f && std::abs(a.stiffness - b.stiffness) < 0.005f);
     }
