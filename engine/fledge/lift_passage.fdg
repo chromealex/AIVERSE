@@ -54,7 +54,7 @@ fn _moved[T: real.Real](from, to: [T], at: int) -> bool {
 fn moved[T: real.Real](from, to: [T]) -> bool = _good(from)&&_good(to)&&_moved(from, to, 0)
 
 // Does a body get straight through the gap, from one side of it to the other, without going into one of the boxes of the lift?
-fn through[T: real.Real](from, to, space: [T], along: int, list: [T]) -> bool {
+fn slips_through[T: real.Real](from, to, space: [T], along: int, list: [T]) -> bool {
 	let none = real.whole(from[0], 0)
 	let k = 2-along
 	if !_agree(to[1]-from[1], none)||!_agree(to[along]-from[along], none) { return false }
