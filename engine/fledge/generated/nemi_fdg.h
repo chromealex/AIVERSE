@@ -11778,6 +11778,248 @@ FL_STATIC_ASSERT(offsetof(FaceRule, gain) == 0);
 FL_STATIC_ASSERT(offsetof(FaceRule, bias) == 4);
 FL_STATIC_ASSERT(offsetof(FaceRule, half) == 8);
 FL_STATIC_ASSERT(offsetof(FaceRule, adds) == 12);
+typedef struct ImprintCell { int64_t footprint; int64_t scent; int64_t residue; int64_t footprint_fade; int64_t scent_fade; int64_t residue_fade; bool on; uint32_t tick; } ImprintCell; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ImprintCell) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(ImprintCell) == 8);
+FL_STATIC_ASSERT(offsetof(ImprintCell, footprint) == 0);
+FL_STATIC_ASSERT(offsetof(ImprintCell, scent) == 8);
+FL_STATIC_ASSERT(offsetof(ImprintCell, residue) == 16);
+FL_STATIC_ASSERT(offsetof(ImprintCell, footprint_fade) == 24);
+FL_STATIC_ASSERT(offsetof(ImprintCell, scent_fade) == 32);
+FL_STATIC_ASSERT(offsetof(ImprintCell, residue_fade) == 40);
+FL_STATIC_ASSERT(offsetof(ImprintCell, on) == 48);
+FL_STATIC_ASSERT(offsetof(ImprintCell, tick) == 52);
+typedef struct ImprintLink { Entity a; Entity b; int64_t transfer; bool on; } ImprintLink; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ImprintLink) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(ImprintLink) == 8);
+FL_STATIC_ASSERT(offsetof(ImprintLink, a) == 0);
+FL_STATIC_ASSERT(offsetof(ImprintLink, b) == 8);
+FL_STATIC_ASSERT(offsetof(ImprintLink, transfer) == 16);
+FL_STATIC_ASSERT(offsetof(ImprintLink, on) == 24);
+typedef struct ImprintDeposit { Entity cell; int64_t footprint; int64_t scent; int64_t residue; bool on; } ImprintDeposit; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ImprintDeposit) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(ImprintDeposit) == 8);
+FL_STATIC_ASSERT(offsetof(ImprintDeposit, cell) == 0);
+FL_STATIC_ASSERT(offsetof(ImprintDeposit, footprint) == 8);
+FL_STATIC_ASSERT(offsetof(ImprintDeposit, scent) == 16);
+FL_STATIC_ASSERT(offsetof(ImprintDeposit, residue) == 24);
+FL_STATIC_ASSERT(offsetof(ImprintDeposit, on) == 32);
+typedef struct EvolveRegion { int64_t durability; int64_t fertility; int64_t succession; int64_t pollution; bool on; uint32_t tick; } EvolveRegion; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(EvolveRegion) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(EvolveRegion) == 8);
+FL_STATIC_ASSERT(offsetof(EvolveRegion, durability) == 0);
+FL_STATIC_ASSERT(offsetof(EvolveRegion, fertility) == 8);
+FL_STATIC_ASSERT(offsetof(EvolveRegion, succession) == 16);
+FL_STATIC_ASSERT(offsetof(EvolveRegion, pollution) == 24);
+FL_STATIC_ASSERT(offsetof(EvolveRegion, on) == 32);
+FL_STATIC_ASSERT(offsetof(EvolveRegion, tick) == 36);
+typedef struct EvolvePressure { Entity region; int64_t wear; int64_t recovery; int64_t enrichment; int64_t consumption; int64_t contamination; int64_t purification; int64_t growth; int64_t regression; bool on; } EvolvePressure; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(EvolvePressure) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(EvolvePressure) == 8);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, region) == 0);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, wear) == 8);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, recovery) == 16);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, enrichment) == 24);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, consumption) == 32);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, contamination) == 40);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, purification) == 48);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, growth) == 56);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, regression) == 64);
+FL_STATIC_ASSERT(offsetof(EvolvePressure, on) == 72);
+typedef struct SocietyPerson { uint64_t knowledge; uint16_t credibility; uint32_t acceptance; bool on; uint32_t tick; } SocietyPerson; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(SocietyPerson) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(SocietyPerson) == 8);
+FL_STATIC_ASSERT(offsetof(SocietyPerson, knowledge) == 0);
+FL_STATIC_ASSERT(offsetof(SocietyPerson, credibility) == 8);
+FL_STATIC_ASSERT(offsetof(SocietyPerson, acceptance) == 12);
+FL_STATIC_ASSERT(offsetof(SocietyPerson, on) == 16);
+FL_STATIC_ASSERT(offsetof(SocietyPerson, tick) == 20);
+typedef struct SocietyContact { Entity source; Entity target; uint16_t trust; bool on; } SocietyContact; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(SocietyContact) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(SocietyContact) == 4);
+FL_STATIC_ASSERT(offsetof(SocietyContact, source) == 0);
+FL_STATIC_ASSERT(offsetof(SocietyContact, target) == 8);
+FL_STATIC_ASSERT(offsetof(SocietyContact, trust) == 16);
+FL_STATIC_ASSERT(offsetof(SocietyContact, on) == 18);
+typedef struct SocietyMessage { Entity source; uint64_t topics; bool on; } SocietyMessage; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(SocietyMessage) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(SocietyMessage) == 8);
+FL_STATIC_ASSERT(offsetof(SocietyMessage, source) == 0);
+FL_STATIC_ASSERT(offsetof(SocietyMessage, topics) == 8);
+FL_STATIC_ASSERT(offsetof(SocietyMessage, on) == 16);
+typedef struct SocietyScope { uint64_t shares; uint64_t takes; } SocietyScope; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(SocietyScope) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(SocietyScope) == 8);
+FL_STATIC_ASSERT(offsetof(SocietyScope, shares) == 0);
+FL_STATIC_ASSERT(offsetof(SocietyScope, takes) == 8);
+typedef struct CrowdAgent { int64_t x; int64_t z; int64_t goal_x; int64_t goal_z; int64_t radius; int64_t speed; Entity allocated; bool on; uint32_t tick; } CrowdAgent; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(CrowdAgent) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(CrowdAgent) == 8);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, x) == 0);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, z) == 8);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, goal_x) == 16);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, goal_z) == 24);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, radius) == 32);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, speed) == 40);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, allocated) == 48);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, on) == 56);
+FL_STATIC_ASSERT(offsetof(CrowdAgent, tick) == 60);
+typedef struct CrowdSlot { int64_t x; int64_t z; bool on; } CrowdSlot; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(CrowdSlot) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(CrowdSlot) == 8);
+FL_STATIC_ASSERT(offsetof(CrowdSlot, x) == 0);
+FL_STATIC_ASSERT(offsetof(CrowdSlot, z) == 8);
+FL_STATIC_ASSERT(offsetof(CrowdSlot, on) == 16);
+typedef struct CrowdWish { Entity agent; Entity first; Entity second; Entity third; Entity fourth; bool on; } CrowdWish; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(CrowdWish) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(CrowdWish) == 4);
+FL_STATIC_ASSERT(offsetof(CrowdWish, agent) == 0);
+FL_STATIC_ASSERT(offsetof(CrowdWish, first) == 8);
+FL_STATIC_ASSERT(offsetof(CrowdWish, second) == 16);
+FL_STATIC_ASSERT(offsetof(CrowdWish, third) == 24);
+FL_STATIC_ASSERT(offsetof(CrowdWish, fourth) == 32);
+FL_STATIC_ASSERT(offsetof(CrowdWish, on) == 40);
+typedef struct MorphNode { int64_t x; int64_t y; int64_t z; int64_t vx; int64_t vy; int64_t vz; int64_t rest_x; int64_t rest_y; int64_t rest_z; int64_t drag; bool anchored; bool on; uint32_t tick; } MorphNode; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(MorphNode) == 88);
+FL_STATIC_ASSERT(FL_ALIGNOF(MorphNode) == 8);
+FL_STATIC_ASSERT(offsetof(MorphNode, x) == 0);
+FL_STATIC_ASSERT(offsetof(MorphNode, y) == 8);
+FL_STATIC_ASSERT(offsetof(MorphNode, z) == 16);
+FL_STATIC_ASSERT(offsetof(MorphNode, vx) == 24);
+FL_STATIC_ASSERT(offsetof(MorphNode, vy) == 32);
+FL_STATIC_ASSERT(offsetof(MorphNode, vz) == 40);
+FL_STATIC_ASSERT(offsetof(MorphNode, rest_x) == 48);
+FL_STATIC_ASSERT(offsetof(MorphNode, rest_y) == 56);
+FL_STATIC_ASSERT(offsetof(MorphNode, rest_z) == 64);
+FL_STATIC_ASSERT(offsetof(MorphNode, drag) == 72);
+FL_STATIC_ASSERT(offsetof(MorphNode, anchored) == 80);
+FL_STATIC_ASSERT(offsetof(MorphNode, on) == 81);
+FL_STATIC_ASSERT(offsetof(MorphNode, tick) == 84);
+typedef struct MorphSpring { Entity a; Entity b; int64_t dx; int64_t dy; int64_t dz; int64_t stiffness; bool on; } MorphSpring; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(MorphSpring) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(MorphSpring) == 8);
+FL_STATIC_ASSERT(offsetof(MorphSpring, a) == 0);
+FL_STATIC_ASSERT(offsetof(MorphSpring, b) == 8);
+FL_STATIC_ASSERT(offsetof(MorphSpring, dx) == 16);
+FL_STATIC_ASSERT(offsetof(MorphSpring, dy) == 24);
+FL_STATIC_ASSERT(offsetof(MorphSpring, dz) == 32);
+FL_STATIC_ASSERT(offsetof(MorphSpring, stiffness) == 40);
+FL_STATIC_ASSERT(offsetof(MorphSpring, on) == 48);
+typedef struct MorphForce { Entity node; int64_t x; int64_t y; int64_t z; bool on; } MorphForce; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(MorphForce) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(MorphForce) == 8);
+FL_STATIC_ASSERT(offsetof(MorphForce, node) == 0);
+FL_STATIC_ASSERT(offsetof(MorphForce, x) == 8);
+FL_STATIC_ASSERT(offsetof(MorphForce, y) == 16);
+FL_STATIC_ASSERT(offsetof(MorphForce, z) == 24);
+FL_STATIC_ASSERT(offsetof(MorphForce, on) == 32);
+typedef struct MorphImpact { int64_t x; int64_t y; int64_t z; uint32_t tick; bool waits; } MorphImpact; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(MorphImpact) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(MorphImpact) == 8);
+FL_STATIC_ASSERT(offsetof(MorphImpact, x) == 0);
+FL_STATIC_ASSERT(offsetof(MorphImpact, y) == 8);
+FL_STATIC_ASSERT(offsetof(MorphImpact, z) == 16);
+FL_STATIC_ASSERT(offsetof(MorphImpact, tick) == 24);
+FL_STATIC_ASSERT(offsetof(MorphImpact, waits) == 28);
+typedef struct GasCell { int64_t smoke; int64_t toxin; int64_t oxygen; uint32_t tick; bool on; } GasCell; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(GasCell) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(GasCell) == 8);
+FL_STATIC_ASSERT(offsetof(GasCell, smoke) == 0);
+FL_STATIC_ASSERT(offsetof(GasCell, toxin) == 8);
+FL_STATIC_ASSERT(offsetof(GasCell, oxygen) == 16);
+FL_STATIC_ASSERT(offsetof(GasCell, tick) == 24);
+FL_STATIC_ASSERT(offsetof(GasCell, on) == 28);
+typedef struct GasDuct { Entity source; Entity target; int64_t most; bool one_way; bool on; } GasDuct; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(GasDuct) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(GasDuct) == 8);
+FL_STATIC_ASSERT(offsetof(GasDuct, source) == 0);
+FL_STATIC_ASSERT(offsetof(GasDuct, target) == 8);
+FL_STATIC_ASSERT(offsetof(GasDuct, most) == 16);
+FL_STATIC_ASSERT(offsetof(GasDuct, one_way) == 24);
+FL_STATIC_ASSERT(offsetof(GasDuct, on) == 25);
+typedef struct GasFlux { Entity cell; int64_t smoke; int64_t toxin; int64_t oxygen; bool on; } GasFlux; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(GasFlux) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(GasFlux) == 8);
+FL_STATIC_ASSERT(offsetof(GasFlux, cell) == 0);
+FL_STATIC_ASSERT(offsetof(GasFlux, smoke) == 8);
+FL_STATIC_ASSERT(offsetof(GasFlux, toxin) == 16);
+FL_STATIC_ASSERT(offsetof(GasFlux, oxygen) == 24);
+FL_STATIC_ASSERT(offsetof(GasFlux, on) == 32);
+typedef struct CircuitNode { int64_t supply; int64_t demand; bool drive; bool powered; bool signal; bool on; uint32_t tick; } CircuitNode; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(CircuitNode) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(CircuitNode) == 8);
+FL_STATIC_ASSERT(offsetof(CircuitNode, supply) == 0);
+FL_STATIC_ASSERT(offsetof(CircuitNode, demand) == 8);
+FL_STATIC_ASSERT(offsetof(CircuitNode, drive) == 16);
+FL_STATIC_ASSERT(offsetof(CircuitNode, powered) == 17);
+FL_STATIC_ASSERT(offsetof(CircuitNode, signal) == 18);
+FL_STATIC_ASSERT(offsetof(CircuitNode, on) == 19);
+FL_STATIC_ASSERT(offsetof(CircuitNode, tick) == 20);
+typedef struct CircuitWire { Entity source; Entity target; bool both_ways; bool on; } CircuitWire; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(CircuitWire) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(CircuitWire) == 4);
+FL_STATIC_ASSERT(offsetof(CircuitWire, source) == 0);
+FL_STATIC_ASSERT(offsetof(CircuitWire, target) == 8);
+FL_STATIC_ASSERT(offsetof(CircuitWire, both_ways) == 16);
+FL_STATIC_ASSERT(offsetof(CircuitWire, on) == 17);
+typedef struct CircuitGate { Entity a; Entity b; Entity output; uint8_t op; bool on; } CircuitGate; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(CircuitGate) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(CircuitGate) == 4);
+FL_STATIC_ASSERT(offsetof(CircuitGate, a) == 0);
+FL_STATIC_ASSERT(offsetof(CircuitGate, b) == 8);
+FL_STATIC_ASSERT(offsetof(CircuitGate, output) == 16);
+FL_STATIC_ASSERT(offsetof(CircuitGate, op) == 24);
+FL_STATIC_ASSERT(offsetof(CircuitGate, on) == 25);
+typedef struct EchoZone { bool on; } EchoZone; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(EchoZone) == 1);
+FL_STATIC_ASSERT(FL_ALIGNOF(EchoZone) == 1);
+FL_STATIC_ASSERT(offsetof(EchoZone, on) == 0);
+typedef struct EchoPortal { Entity source; Entity target; int64_t loss; bool both_ways; bool on; } EchoPortal; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(EchoPortal) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(EchoPortal) == 8);
+FL_STATIC_ASSERT(offsetof(EchoPortal, source) == 0);
+FL_STATIC_ASSERT(offsetof(EchoPortal, target) == 8);
+FL_STATIC_ASSERT(offsetof(EchoPortal, loss) == 16);
+FL_STATIC_ASSERT(offsetof(EchoPortal, both_ways) == 24);
+FL_STATIC_ASSERT(offsetof(EchoPortal, on) == 25);
+typedef struct EchoEmitter { Entity zone; int64_t loudness; bool on; } EchoEmitter; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(EchoEmitter) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(EchoEmitter) == 8);
+FL_STATIC_ASSERT(offsetof(EchoEmitter, zone) == 0);
+FL_STATIC_ASSERT(offsetof(EchoEmitter, loudness) == 8);
+FL_STATIC_ASSERT(offsetof(EchoEmitter, on) == 16);
+typedef struct EchoReceiver { Entity zone; int64_t threshold; bool on; } EchoReceiver; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(EchoReceiver) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(EchoReceiver) == 8);
+FL_STATIC_ASSERT(offsetof(EchoReceiver, zone) == 0);
+FL_STATIC_ASSERT(offsetof(EchoReceiver, threshold) == 8);
+FL_STATIC_ASSERT(offsetof(EchoReceiver, on) == 16);
+typedef struct EchoHearing { Entity source; int64_t loudness; uint32_t tick; bool audible; bool valid; } EchoHearing; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(EchoHearing) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(EchoHearing) == 8);
+FL_STATIC_ASSERT(offsetof(EchoHearing, source) == 0);
+FL_STATIC_ASSERT(offsetof(EchoHearing, loudness) == 8);
+FL_STATIC_ASSERT(offsetof(EchoHearing, tick) == 16);
+FL_STATIC_ASSERT(offsetof(EchoHearing, audible) == 20);
+FL_STATIC_ASSERT(offsetof(EchoHearing, valid) == 21);
+typedef struct GranularField { int64_t capacity; int32_t first; int32_t width; int32_t height; uint32_t tick; bool on; bool whole; } GranularField; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(GranularField) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(GranularField) == 8);
+FL_STATIC_ASSERT(offsetof(GranularField, capacity) == 0);
+FL_STATIC_ASSERT(offsetof(GranularField, first) == 8);
+FL_STATIC_ASSERT(offsetof(GranularField, width) == 12);
+FL_STATIC_ASSERT(offsetof(GranularField, height) == 16);
+FL_STATIC_ASSERT(offsetof(GranularField, tick) == 20);
+FL_STATIC_ASSERT(offsetof(GranularField, on) == 24);
+FL_STATIC_ASSERT(offsetof(GranularField, whole) == 25);
+typedef struct GranularSource { Entity field; uint16_t x; uint16_t y; int64_t delta; bool on; } GranularSource; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(GranularSource) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(GranularSource) == 8);
+FL_STATIC_ASSERT(offsetof(GranularSource, field) == 0);
+FL_STATIC_ASSERT(offsetof(GranularSource, x) == 8);
+FL_STATIC_ASSERT(offsetof(GranularSource, y) == 10);
+FL_STATIC_ASSERT(offsetof(GranularSource, delta) == 16);
+FL_STATIC_ASSERT(offsetof(GranularSource, on) == 24);
 typedef struct fx_table_Turn { vectors_Vec x; vectors_Vec y; vectors_Vec z; } fx_table_Turn; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(fx_table_Turn) == 36);
 FL_STATIC_ASSERT(FL_ALIGNOF(fx_table_Turn) == 4);
@@ -20225,6 +20467,151 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MontageMark) == FL_ALIGNOF(int64_t));
 typedef struct { FaceRule *ptr; int64_t len; } fl_arr_FaceRule;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FaceRule) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_ImprintCell
+#define FL_TYPE_fl_arr_ImprintCell
+typedef struct { ImprintCell *ptr; int64_t len; } fl_arr_ImprintCell;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ImprintCell) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ImprintLink
+#define FL_TYPE_fl_arr_ImprintLink
+typedef struct { ImprintLink *ptr; int64_t len; } fl_arr_ImprintLink;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ImprintLink) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ImprintDeposit
+#define FL_TYPE_fl_arr_ImprintDeposit
+typedef struct { ImprintDeposit *ptr; int64_t len; } fl_arr_ImprintDeposit;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ImprintDeposit) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EvolveRegion
+#define FL_TYPE_fl_arr_EvolveRegion
+typedef struct { EvolveRegion *ptr; int64_t len; } fl_arr_EvolveRegion;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EvolveRegion) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EvolvePressure
+#define FL_TYPE_fl_arr_EvolvePressure
+typedef struct { EvolvePressure *ptr; int64_t len; } fl_arr_EvolvePressure;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EvolvePressure) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SocietyPerson
+#define FL_TYPE_fl_arr_SocietyPerson
+typedef struct { SocietyPerson *ptr; int64_t len; } fl_arr_SocietyPerson;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SocietyPerson) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SocietyContact
+#define FL_TYPE_fl_arr_SocietyContact
+typedef struct { SocietyContact *ptr; int64_t len; } fl_arr_SocietyContact;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SocietyContact) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SocietyMessage
+#define FL_TYPE_fl_arr_SocietyMessage
+typedef struct { SocietyMessage *ptr; int64_t len; } fl_arr_SocietyMessage;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SocietyMessage) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SocietyScope
+#define FL_TYPE_fl_arr_SocietyScope
+typedef struct { SocietyScope *ptr; int64_t len; } fl_arr_SocietyScope;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SocietyScope) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_CrowdAgent
+#define FL_TYPE_fl_arr_CrowdAgent
+typedef struct { CrowdAgent *ptr; int64_t len; } fl_arr_CrowdAgent;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CrowdAgent) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_CrowdSlot
+#define FL_TYPE_fl_arr_CrowdSlot
+typedef struct { CrowdSlot *ptr; int64_t len; } fl_arr_CrowdSlot;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CrowdSlot) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_CrowdWish
+#define FL_TYPE_fl_arr_CrowdWish
+typedef struct { CrowdWish *ptr; int64_t len; } fl_arr_CrowdWish;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CrowdWish) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MorphNode
+#define FL_TYPE_fl_arr_MorphNode
+typedef struct { MorphNode *ptr; int64_t len; } fl_arr_MorphNode;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MorphNode) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MorphSpring
+#define FL_TYPE_fl_arr_MorphSpring
+typedef struct { MorphSpring *ptr; int64_t len; } fl_arr_MorphSpring;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MorphSpring) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MorphForce
+#define FL_TYPE_fl_arr_MorphForce
+typedef struct { MorphForce *ptr; int64_t len; } fl_arr_MorphForce;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MorphForce) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MorphImpact
+#define FL_TYPE_fl_arr_MorphImpact
+typedef struct { MorphImpact *ptr; int64_t len; } fl_arr_MorphImpact;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MorphImpact) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GasCell
+#define FL_TYPE_fl_arr_GasCell
+typedef struct { GasCell *ptr; int64_t len; } fl_arr_GasCell;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GasCell) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GasDuct
+#define FL_TYPE_fl_arr_GasDuct
+typedef struct { GasDuct *ptr; int64_t len; } fl_arr_GasDuct;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GasDuct) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GasFlux
+#define FL_TYPE_fl_arr_GasFlux
+typedef struct { GasFlux *ptr; int64_t len; } fl_arr_GasFlux;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GasFlux) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_CircuitNode
+#define FL_TYPE_fl_arr_CircuitNode
+typedef struct { CircuitNode *ptr; int64_t len; } fl_arr_CircuitNode;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CircuitNode) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_CircuitWire
+#define FL_TYPE_fl_arr_CircuitWire
+typedef struct { CircuitWire *ptr; int64_t len; } fl_arr_CircuitWire;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CircuitWire) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_CircuitGate
+#define FL_TYPE_fl_arr_CircuitGate
+typedef struct { CircuitGate *ptr; int64_t len; } fl_arr_CircuitGate;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CircuitGate) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EchoZone
+#define FL_TYPE_fl_arr_EchoZone
+typedef struct { EchoZone *ptr; int64_t len; } fl_arr_EchoZone;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EchoZone) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EchoPortal
+#define FL_TYPE_fl_arr_EchoPortal
+typedef struct { EchoPortal *ptr; int64_t len; } fl_arr_EchoPortal;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EchoPortal) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EchoEmitter
+#define FL_TYPE_fl_arr_EchoEmitter
+typedef struct { EchoEmitter *ptr; int64_t len; } fl_arr_EchoEmitter;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EchoEmitter) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EchoReceiver
+#define FL_TYPE_fl_arr_EchoReceiver
+typedef struct { EchoReceiver *ptr; int64_t len; } fl_arr_EchoReceiver;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EchoReceiver) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EchoHearing
+#define FL_TYPE_fl_arr_EchoHearing
+typedef struct { EchoHearing *ptr; int64_t len; } fl_arr_EchoHearing;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EchoHearing) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GranularField
+#define FL_TYPE_fl_arr_GranularField
+typedef struct { GranularField *ptr; int64_t len; } fl_arr_GranularField;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GranularField) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GranularSource
+#define FL_TYPE_fl_arr_GranularSource
+typedef struct { GranularSource *ptr; int64_t len; } fl_arr_GranularSource;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GranularSource) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Emitter
 #define FL_TYPE_fl_arr_Emitter
 typedef struct { Emitter *ptr; int64_t len; } fl_arr_Emitter;
@@ -26430,6 +26817,35 @@ void nemi_fdg_mesh_meet(fl_arr_vec3 first, fl_arr_vec3 last, float skin, fl_arr_
 void nemi_fdg_mesh_bounce(fl_arr_vec3 rows, float mass, float ia, float ib, float bounces, float friction, fl_arr_f32 a6);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_rule_rows_read(fl_arr_u8 texts, fl_arr_TextSpot spots, bool exact, int32_t what, fl_str path, fl_arr_long known, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+void nemi_fdg_support_follow(fl_arr_long edges, fl_arr_int labels, fl_arr_int count, fl_arr_long now, fl_arr_int work);
+void nemi_fdg_support_held(fl_arr_int labels, fl_arr_u8 roots, fl_arr_u8 a2);
+void nemi_fdg_support_power(fl_arr_long gives, fl_arr_long takes, fl_arr_u8 works, fl_arr_int first, fl_arr_int to, fl_arr_u8 powered, fl_arr_long last_gives, fl_arr_long last_takes, fl_arr_u8 last_works, fl_arr_int last_first, fl_arr_int last_to, fl_arr_u8 last_powered, fl_arr_int labels, fl_arr_int last_labels, fl_arr_int work);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_support_loose(fl_arr_int member_slot, fl_arr_Entity member_owner, fl_arr_ShatterMember members, fl_arr_Entity bond_owner, fl_arr_ShatterBond bonds, fl_arr_long ids, fl_arr_long edges, fl_arr_int labels, fl_arr_int count, fl_arr_int work);
+void nemi_fdg_support_loosen(fl_arr_Entity member_owner, fl_arr_ShatterMember members, fl_arr_int fall_slot, fl_arr_ShatterNote falls, fl_arr_int rows, int64_t tick);
+uint64_t nemi_fdg_support_key(Entity e, int64_t tick);
+bool nemi_fdg_process_spread(fl_arr_long mass, int32_t places, fl_arr_int from, fl_arr_int to, fl_arr_long cap, fl_arr_long lean, fl_arr_int work);
+int32_t nemi_fdg_process_relax(int64_t pos, int64_t rest, int64_t stiffness, int64_t *out); /* 0 and *out: a value; 1: none; 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_process_loudness(int32_t places, int32_t source, int64_t power, fl_arr_int from, fl_arr_int to, fl_arr_long loss, fl_arr_long *out); /* 0 and *out: a value; 1: none; 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_process_given(fl_arr_int first, fl_arr_int wish, int32_t places);
+bool nemi_fdg_process_reach(fl_arr_u8 live, fl_arr_int from, fl_arr_int to);
+bool nemi_fdg_process_fall(fl_arr_long cells, int32_t width, int32_t height, int64_t capacity);
+int32_t nemi_fdg_process_aged(int64_t durability, int64_t loss, int64_t ticks, int64_t *out); /* 0 and *out: a value; 1: none; 101: a runtime error */
+int32_t nemi_fdg_imprint_advance(fl_arr_int slot, fl_arr_Entity owner, fl_arr_ImprintCell cells, fl_arr_Entity link_owner, fl_arr_ImprintLink links, fl_arr_Entity deposit_owner, fl_arr_ImprintDeposit deposits, int64_t tick);
+int32_t nemi_fdg_evolve_advance(fl_arr_int slot, fl_arr_Entity owner, fl_arr_EvolveRegion regions, fl_arr_Entity pressure_owner, fl_arr_EvolvePressure pressures, int64_t tick);
+int32_t nemi_fdg_society_advance(fl_arr_int slot, fl_arr_Entity owner, fl_arr_SocietyPerson people, fl_arr_Entity contact_owner, fl_arr_SocietyContact contacts, fl_arr_Entity message_owner, fl_arr_SocietyMessage messages, fl_arr_int scope_slot, fl_arr_Entity scope_owner, fl_arr_SocietyScope scopes, int64_t tick);
+int32_t nemi_fdg_crowd_advance(fl_arr_int slot, fl_arr_Entity owner, fl_arr_CrowdAgent agents, fl_arr_int place_slot, fl_arr_Entity place_owner, fl_arr_CrowdSlot places, fl_arr_Entity wish_owner, fl_arr_CrowdWish wishes, int64_t tick);
+int32_t nemi_fdg_morph_ready(fl_arr_MorphNode nodes, int32_t springs, int32_t forces, int32_t impacts, int64_t tick);
+bool nemi_fdg_morph_advance(fl_arr_int slot, fl_arr_Entity owner, fl_arr_MorphNode nodes, fl_arr_Entity spring_owner, fl_arr_MorphSpring springs, fl_arr_Entity force_owner, fl_arr_MorphForce forces, fl_arr_Entity impact_owner, fl_arr_MorphImpact impacts, fl_arr_long loads, int64_t tick);
+int32_t nemi_fdg_aether_ready(fl_arr_int slot, fl_arr_Entity owner, fl_arr_GasCell cells, fl_arr_Entity duct_owner, fl_arr_GasDuct ducts, int32_t fluxes, fl_arr_int from, fl_arr_int to, fl_arr_long cap, fl_arr_int many, int64_t tick);
+bool nemi_fdg_aether_advance(fl_arr_int slot, fl_arr_Entity owner, fl_arr_GasCell cells, fl_arr_Entity flux_owner, fl_arr_GasFlux fluxes, fl_arr_int from, fl_arr_int to, fl_arr_long cap, fl_arr_long lean, int64_t tick);
+int32_t nemi_fdg_circuit_advance(fl_arr_int slot, fl_arr_Entity owner, fl_arr_CircuitNode nodes, fl_arr_CircuitWire wires, fl_arr_Entity wire_owner, fl_arr_CircuitGate gates, fl_arr_Entity gate_owner, fl_arr_long ids, fl_arr_long edges, fl_arr_int labels, fl_arr_int count, fl_arr_long gives, fl_arr_long takes, fl_arr_u8 works, fl_arr_int first, fl_arr_int to, fl_arr_u8 powered, fl_arr_long last_gives, fl_arr_long last_takes, fl_arr_u8 last_works, fl_arr_int last_first, fl_arr_int last_to, fl_arr_u8 last_powered, fl_arr_int last_labels, fl_arr_int known, int64_t tick, fl_arr_int work, fl_arr_int counts);
+bool nemi_fdg_echo_propagate(fl_arr_int zone_slot, fl_arr_Entity zone_owner, fl_arr_EchoZone zones, fl_arr_Entity portal_owner, fl_arr_EchoPortal doors, fl_arr_Entity emitter_owner, fl_arr_EchoEmitter emitters, fl_arr_int receiver_slot, fl_arr_Entity receiver_owner, fl_arr_EchoReceiver receivers, fl_arr_Entity owner, fl_arr_EchoHearing hearings, int64_t tick);
+bool nemi_fdg_granular_sound(fl_arr_GranularField field, fl_arr_long mass, fl_arr_u8 solid);
+int32_t nemi_fdg_granular_ready(fl_arr_int slot, fl_arr_Entity owner, fl_arr_GranularField fields, fl_arr_Entity source_owner, fl_arr_GranularSource sources, fl_arr_long mass, fl_arr_u8 solid, int64_t tick);
+void nemi_fdg_granular_settle(fl_arr_GranularField fields, int32_t index, fl_arr_long mass, fl_arr_u8 solid, int32_t way, int64_t tick, fl_arr_long work);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
