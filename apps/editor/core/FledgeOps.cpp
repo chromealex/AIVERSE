@@ -9,6 +9,7 @@
 #include "DocumentLightIdentity.h"
 #include "FieldOps.h"
 #include "FxOps.h"
+#include "CaveOps.h"
 #include "CheckOps.h"
 #include "GameDocuments.h"
 #include "GenOps.h"
@@ -51,6 +52,7 @@
 #include "TileOps.h"
 #include "UiOps.h"
 #include "WaterOps.h"
+#include "WorldPersistenceOps.h"
 #include "XrOps.h"
 #include "apps/editor/fledge/EditorOps.h"
 
@@ -180,6 +182,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = proxyAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = languageAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = modelAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = modelPartAnswer(ws, what, with)) return *std::move(answer);
 #ifdef NEMI_MOTION_DIRECTOR
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);
 #endif
@@ -195,6 +198,8 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = mapAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = terraWeaveAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = caveAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = worldSaveAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);

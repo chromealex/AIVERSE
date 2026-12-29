@@ -12,6 +12,7 @@
 #include "engine/render/TerraWeaveImpostorAtlas.h"
 #include "engine/render/TerraWeaveVertexWind.h"
 #include "engine/render/TerraWeaveArborWind.h"
+#include "engine/render/TerraWeaveForestDraw.h"
 #include "engine/render/SunShadowWindPose.h"
 #include "engine/render/SunShadowImpostorSource.h"
 #include "engine/world/TerraWeaveWindField.h"
@@ -20,6 +21,7 @@
 #include "engine/world/TerraWeavePhenology.h"
 #include "engine/world/TerraWeaveWind.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -32,83 +34,6 @@
 #include <vector>
 
 namespace nemi::terraweave {
-
-// Render-origin rebasing in the same centimetre coordinate space as scatter.
-// Renderer3D's camera and this origin must be in the same coordinate frame.
-struct ForestRenderOriginCm {
-    int64_t x = 0, y = 0, z = 0;
-};
-struct ForestCameraCm {
-    int64_t x = 0, z = 0;
-};
-
-// Borrowed presentation-only snapshot. The forest owner supplies the complete
-// authored occupied chunks independently of camera selection, and a current
-// authoritative residency publication. Chunk IDs are scoped to this owner.
-// Bounds are conservative render-world metres at origin, including every
-// possible representation, wind, lean and placement in an unavailable chunk.
-using ForestSunVsmPlacementKey = std::pair<uint32_t,uint64_t>;
-struct ForestSunVsmChunkOccupancy {
-    uint64_t chunkId=0;
-    render::SunVsmWorldBounds bounds{};
-    std::vector<ForestSunVsmPlacementKey> placements;
-};
-struct ForestSunVsmCoverage {
-    uint64_t publication=0;
-    ForestRenderOriginCm origin{};
-    std::vector<ForestSunVsmChunkOccupancy> occupied;
-    std::vector<uint64_t> residentChunks;
-};
-inline constexpr size_t kForestSunVsmMaxChunks=256;
-inline constexpr size_t kForestSunVsmMaxOccupancy=65536;
-
-// Validate exact membership, never infer residency from a camera-thinned
-// batch list. All resident trees must be submitted exactly once. Unavailable
-// chunks are excluded as whole conservative envelopes, not fake casters.
-// The caller must obtain currentPublication from the actual owner and advance
-// it on occupancy/residency/bounds changes, not from the borrowed snapshot.
-inline std::optional<std::vector<render::SunVsmWorldBounds>>
-forestSunVsmOmittedBounds(const ForestSunVsmCoverage& coverage,
-        uint64_t currentPublication,ForestRenderOriginCm origin,
-        const std::vector<FloraBatch>& batches) {
-    if(!currentPublication||coverage.publication!=currentPublication||
-       coverage.origin.x!=origin.x||coverage.origin.y!=origin.y||coverage.origin.z!=origin.z||
-       coverage.occupied.size()>kForestSunVsmMaxChunks||
-       coverage.residentChunks.size()>coverage.occupied.size()||batches.size()>512)
-        return std::nullopt;
-    std::set<uint64_t> resident;
-    for(auto id:coverage.residentChunks)
-        if(!id||!resident.insert(id).second)return std::nullopt;
-    std::set<uint64_t> chunks;
-    std::set<ForestSunVsmPlacementKey> authored,expected;
-    std::vector<render::SunVsmWorldBounds> omitted;
-    for(const auto& chunk:coverage.occupied){
-        if(!chunk.chunkId||!chunks.insert(chunk.chunkId).second||
-           chunk.placements.empty()||!chunk.bounds.valid()||
-           chunk.placements.size()>kForestSunVsmMaxOccupancy-authored.size())
-            return std::nullopt;
-        const bool available=resident.contains(chunk.chunkId);
-        for(const auto& key:chunk.placements){
-            if(!key.first||!key.second||!authored.insert(key).second)return std::nullopt;
-            if(available){
-                if(expected.size()>=512)return std::nullopt;
-                expected.insert(key);
-            }
-        }
-        if(!available)omitted.push_back(chunk.bounds);
-    }
-    for(auto id:resident)if(!chunks.contains(id))return std::nullopt;
-    size_t submitted=0;
-    for(const auto& batch:batches){
-        if(!batch.speciesId||batch.instances.size()>512-submitted)return std::nullopt;
-        submitted+=batch.instances.size();
-        for(const auto& v:batch.instances)
-            if(v.speciesId!=batch.speciesId||expected.erase({v.speciesId,v.key})!=1)
-                return std::nullopt;
-    }
-    if(!expected.empty())return std::nullopt;
-    return omitted;
-}
 
 enum class ArborTreeGeometry : uint8_t { Auto, PerBranch, Merged };
 
@@ -250,6 +175,10 @@ public:
         models_.emplace(profile.speciesId, std::move(model));
         billboardMaterials_.emplace(profile.speciesId, std::move(impostor.viewMaterials));
         billboards_.emplace(profile.speciesId, std::move(impostor.model));
+        std::vector<std::pair<int32_t,int32_t>> order;
+        if(!merged)for(int n:models_.at(profile.speciesId)->order)
+            order.emplace_back(n,models_.at(profile.speciesId)->nodes[size_t(n)].parent);
+        branchOrder_.emplace(profile.speciesId,std::move(order));
         branchPivots_.emplace(profile.speciesId,std::move(pivots));
         evergreen_[profile.speciesId]=treeIsEvergreen(profile);
         prototypeSeeds_[profile.speciesId]=meshSeed;
@@ -322,12 +251,8 @@ public:
     }
     static uint32_t exposedRootTier(const RootState& state,
                                     RootProfile profile) {
-        if(!state.hasVisibleRoots || state.exposedCm==0 ||
-           profile.habit==PlantHabit::Grass)return 0;
-        const uint64_t numerator=uint64_t(state.exposedCm)*3u+
-            profile.depthCm-1u;
-        return uint32_t(std::clamp<uint64_t>(
-            numerator/std::max(1u,profile.depthCm),1u,3u));
+        return profile.habit==PlantHabit::Grass ? 0u :
+            shownRootTier(state.hasVisibleRoots,state.exposedCm,profile.depthCm);
     }
     void setRootStates(const std::vector<RootState>& states) {
         std::map<std::pair<uint32_t,uint64_t>,RootState> next;
@@ -481,75 +406,45 @@ public:
             throw std::out_of_range("TerraWeave forest camera extent");
         const ForestCameraCm macroCamera=camera.value_or(
             ForestCameraCm{origin.x,origin.z});
-        const ForestWindState macroWind=sampleForestWindField(
-            windField_.get(),macroCamera.x,macroCamera.z,wind_);
+        ForestDrawView view;
+        view.origin=origin;view.camera=camera;view.wind=wind_;view.field=windField_.get();
+        view.atEye=sampleForestWindField(windField_.get(),macroCamera.x,macroCamera.z,wind_);
+        view.fromCm=viewTransitionStartCm_;view.endCm=viewTransitionEndCm_;
+        view.tick=presentationTick_;view.parts=hierarchicalWind_;view.crowns=gpuCrownWindActive();
+        view.bends=hierarchicalWindScale_;
         for (const FloraBatch& batch : batches) {
-            const render::Model* leafy = batch.lod == TreeLOD::Impostor
+            const bool card=batch.lod==TreeLOD::Impostor;
+            const render::Model* leafy = card
                 ? billboardPrototype(batch.speciesId)
                 : prototype(batch.speciesId);
             if (!leafy) throw std::invalid_argument("TerraWeave unregistered forest species");
-            const auto wood = batch.lod == TreeLOD::Impostor ? bareModels_.end() : bareModels_.find(batch.speciesId);
-            for (const FoliageInstance& instance : batch.instances) {
-                if (instance.speciesId != batch.speciesId ||
-                    instance.scalePermille == 0 || instance.scalePermille > 10000 ||
-                    instance.yawMilliDegrees >= 360000)
-                    throw std::invalid_argument("TerraWeave invalid forest instance");
-                if (!inside(instance.xCm) || !inside(instance.zCm) ||
-                    !inside(instance.heightCm))
-                    throw std::out_of_range("TerraWeave forest instance extent");
-
-                // Subtract in int64 BEFORE converting to float: a floating
-                // origin prevents visible jitter in large streamed worlds.
-                const render::float3 relative{
-                    float(instance.xCm - origin.x) * 0.01f,
-                    float(int64_t(instance.heightCm) - origin.y) * 0.01f,
-                    float(instance.zCm - origin.z) * 0.01f
-                };
-                const float yaw = batch.lod == TreeLOD::Impostor
-                    ? std::atan2(float((camera ? camera->x : origin.x) - instance.xCm),
-                                 float((camera ? camera->z : origin.z) - instance.zCm))
-                    : float(instance.yawMilliDegrees) * 0.000017453292519943295f;
-                const float scale = float(instance.scalePermille) * 0.001f;
-                ForestWindState windAtTree=wind_;
-                if(windField_){
-                    windAtTree=sampleForestWindField(
-                        windField_.get(),instance.xCm,instance.zCm,wind_);
-                    const int64_t distance=std::max(
-                        std::abs(instance.xCm-macroCamera.x),
-                        std::abs(instance.zCm-macroCamera.z));
-                    const int64_t start=std::max<int64_t>(
-                        0,viewTransitionStartCm_);
-                    const int64_t end=std::max<int64_t>(
-                        start+1,viewTransitionEndCm_);
-                    const uint32_t blend=distance<=start ? 0u :
-                        distance>=end ? 1000u :
-                        static_cast<uint32_t>(
-                            (distance-start)*1000/(end-start));
-                    windAtTree=blendForestWind(windAtTree,macroWind,blend);
-                }
-                const bool localWindActive=windAtTree.maxLeanMilliDegrees>0 &&
-                    (windAtTree.xCmPerSec!=0 || windAtTree.zCmPerSec!=0);
-                const uint32_t canopyCover=canopyCoverPermille(
-                    phenology_,evergreen_.at(batch.speciesId));
-                // Both the branch model and the impostor use bark material 0
-                // and foliage material 1. Bare deciduous trees submit ONLY
-                // bark, eliminating invisible leaf draws in winter. Grown trees
-                // have a model of wood with the fine branches that leaves hide.
-                const bool bare=canopyCover==0u || instance.foliagePermille==0u;
-                const bool woodOnly=bare && wood!=bareModels_.end();
+            const auto wood = card ? bareModels_.end() : bareModels_.find(batch.speciesId);
+            const bool seasonal=phenology_!=CanopyPhenology{} || gpuCrownWindActive();
+            const bool rigWind=hierarchicalWind_ && !card;
+            // Ray tracing: grass-habit flora is RtSourceClass::Foliage (traced only with
+            // Renderer3D::setRayTracingFoliage); trees and shrubs stay General.
+            const auto habit = rootProfiles_.find(batch.speciesId);
+            const bool grass=habit != rootProfiles_.end() && habit->second.habit == PlantHabit::Grass;
+            // Both the branch model and the impostor use bark material 0
+            // and foliage material 1. Bare deciduous trees submit ONLY
+            // bark, eliminating invisible leaf draws in winter. Grown trees
+            // have a model of wood with the fine branches that leaves hide.
+            const bool leaves=canopyCoverPermille(phenology_,evergreen_.at(batch.speciesId))>0;
+            ForestDrawList planned;
+            planForestDraws(batch,view,leaves,planned);
+            for (size_t i=0;i<planned.draws.size();++i) {
+                const FoliageInstance& instance=batch.instances[i];
+                const ForestDrawNumbers& now=planned.draws[i];
+                const bool woodOnly=now.bare && wood!=bareModels_.end();
                 const render::Model* model=woodOnly ? wood->second.get() : leafy;
                 render::ModelDraw draw;
                 draw.model = model;
-                if(bare && !woodOnly)
+                draw.world = now.world;
+                if(now.bare && !woodOnly)
                     draw.primitiveMaterialFilter=0;
-                const float brightness=0.65f+
-                    0.35f*float(std::min(instance.foliagePermille,1000u))*0.001f;
-                draw.tint={brightness,brightness,brightness,1.0f};
-                if (batch.lod == TreeLOD::Impostor) {
-                    const auto& variants =
-                        (phenology_==CanopyPhenology{} && !gpuCrownWindActive()) ?
-                        billboardMaterials_.at(batch.speciesId) :
-                        seasonalBillboardMaterials_.at(batch.speciesId);
+                draw.tint={now.brightness,now.brightness,now.brightness,1.0f};
+                if (card) {
+                    const auto& variants = (seasonal ? seasonalBillboardMaterials_ : billboardMaterials_).at(batch.speciesId);
                     const uint32_t azimuth = camera
                         ? selectArborImpostorAzimuth(
                             instance.yawMilliDegrees, instance.xCm, instance.zCm,
@@ -560,147 +455,65 @@ public:
                     // A crown darkens itself in the shadow map, a flat card cannot. Mean of oak, linden, birch and
                     // pine against their last mesh level (docs/terrain/terra-plants.md).
                     if(shadows && variants[azimuth].front().normalTex>=0) {
-                        constexpr float kCardSelfShadow=0.84f;
-                        draw.tint={brightness*kCardSelfShadow,brightness*kCardSelfShadow,brightness*kCardSelfShadow,1.0f};
+                        const float dark=now.brightness*0.84f;
+                        draw.tint={dark,dark,dark,1.0f};
                     }
-                } else if(!woodOnly && (phenology_!=CanopyPhenology{} ||
-                          gpuCrownWindActive())) {
+                } else if(!woodOnly && seasonal) {
                     draw.materials=&seasonalNearMaterials_.at(batch.speciesId);
                 }
-                draw.world = render::mat4::translate(relative);
-                const bool rigWind=hierarchicalWind_ && batch.lod!=TreeLOD::Impostor;
-                if(localWindActive && !rigWind) {
-                    const auto lean=forestTreeLean(
-                        windAtTree,presentationTick_,
-                        instance.key ^ (uint64_t(instance.speciesId)<<32));
-                    constexpr float millidegToRadians=0.000017453292519943295f;
-                    // Apply lean in WORLD coordinates, before the tree's
-                    // local yaw. Rotating around the trunk root avoids
-                    // sliding the root point across terrain during sway.
-                    draw.world = draw.world *
-                        render::mat4::rotateZ(
-                            -float(lean.towardX)*millidegToRadians) *
-                        render::mat4::rotateX(
-                             float(lean.towardZ)*millidegToRadians);
-                }
-                draw.world = draw.world * render::mat4::rotateY(yaw) *
-                             render::mat4::scale({scale, scale, scale});
                 // Nearby BranchLOD has independent rigid nodes for trunk
-                // and branches. Bend each child around its own stable
-                // branch pivot while preserving parent hierarchy. More
-                // distant impostors remain on the cheap whole-tree sway.
-                if(batch.lod!=TreeLOD::Impostor && !rigWind &&
-                   windAtTree.branchFlexPermille>0 &&
-                   localWindActive) {
-                    const auto& pivots=branchPivots_.at(batch.speciesId);
+                // and branches. More distant impostors remain on the cheap
+                // whole-tree sway.
+                if(!card && !rigWind && now.wind.branchFlexPermille>0 && now.blows) {
                     const size_t bytes=model->nodes.size()*
                         sizeof(render::mat4);
                     if(model->nodes.size()>1 &&
                        bytes<=branchPoseBudgetBytes_ &&
                        branchPoseBytes<=branchPoseBudgetBytes_-bytes) {
-                        branchPoseArena_.emplace_back();
-                        buildBranchWindPose(*model,pivots,instance,
-                                            windAtTree,batch.lod,
-                                            branchPoseArena_.back());
-                        draw.nodeWorld=&branchPoseArena_.back();
+                        auto& pose=branchPoseArena_.emplace_back(model->nodes.size());
+                        poseForestBranches(branchOrder_.at(batch.speciesId),branchPivots_.at(batch.speciesId),
+                                           instance,now.wind,presentationTick_,batch.lod,pose);
+                        draw.nodeWorld=&pose;
                         branchPoseBytes+=bytes;
                     }
                 }
-                // Namespaced stable per-tree identity; never derive it from
-                // the transient index in the GPU instance buffer.
-                draw.persistentId = detail::mix64(
-                    instance.key ^ (uint64_t(instance.speciesId) << 32) ^
-                    0x54eaa75eedc0de11ULL);
-                if (draw.persistentId == 0) draw.persistentId = 1;
+                // Stable per-tree identity, never the transient index in the
+                // GPU instance buffer.
+                draw.persistentId = now.id;
                 draw.flags = render::kDrawStatic;
-                // Ray tracing: grass-habit flora is RtSourceClass::Foliage (traced only with
-                // Renderer3D::setRayTracingFoliage); trees and shrubs stay General.
-                if (const auto habit = rootProfiles_.find(batch.speciesId);
-                    habit != rootProfiles_.end() && habit->second.habit == PlantHabit::Grass)
-                    draw.flags |= render::kDrawRtFoliage;
+                if(grass) draw.flags |= render::kDrawRtFoliage;
                 // Merged trees: Terra's FloraView distance tier picks the
                 // whole-tree mesh (High=Full, Medium=Reduced, Low=Minimal).
                 // The renderer's projected-size metric is too conservative
                 // for a whole 20 m tree and would keep it at Full.
-                if(batch.lod!=TreeLOD::Impostor && (hostRigidLod_ || (model->nodes.size()==1 &&
+                if(!card && (hostRigidLod_ || (model->nodes.size()==1 &&
                    !model->meshes.empty() && model->meshes[0].lods.size()==2))){
                     draw.lodLevel=batch.lod==TreeLOD::High?0:batch.lod==TreeLOD::Medium?1:2;
                     draw.hostSelectedRigidLod=hostRigidLod_;
                 }
-                if(rigWind) {
-                    // Rig materials always carry a vertex-offset graph. A zero
-                    // bound means "unbounded" to Renderer3D (no culling, no
-                    // LOD), so calm trees declare a tiny bound; scene wind
-                    // (Renderer3D::applyWindRig) widens it when it applies.
-                    draw.maxVertexOffsetMetres=0.01f;
-                    // One GPU pass bends trunk, branches, twigs and leaves.
-                    if(localWindActive) {
-                        render::wind::SceneWind sw;
-                        sw.x=float(windAtTree.xCmPerSec)*0.01f;
-                        sw.z=float(windAtTree.zCmPerSec)*0.01f;
-                        sw.gust=float(windAtTree.gustPermille)*0.001f;
-                        sw.metresPerMps=hierarchicalWindScale_*
-                            (float(windAtTree.maxLeanMilliDegrees)/1500.0f)*
-                            (0.25f+0.75f*float(windAtTree.branchFlexPermille)*0.001f)*
-                            (batch.lod==TreeLOD::High?1.0f:batch.lod==TreeLOD::Medium?0.8f:0.55f);
-                        auto params=render::wind::windRigParamsForDraw(sw,draw.world);
-                        constexpr double tau=6.283185307179586;
-                        const uint64_t cycle=std::max<uint32_t>(1,windAtTree.cycleTicks);
-                        const double stagger=double(detail::mix64(instance.key)%1000u)*0.001*tau;
-                        params.phase=float(std::fmod(tau*double(presentationTick_%(cycle*64u))/double(cycle)+stagger,tau*64.0));
-                        draw.vertexParameters=render::wind::windRigVertexParameters(params);
-                        draw.useVertexParameters=true;
-                        draw.maxVertexOffsetMetres=std::min(10.0f,
-                            render::wind::windRigMaxOffsetMetres(params)*scale);
-                    }
-                } else if(gpuCrownWindActive()) {
-                    // Bound is also required for leafless bark-only draws:
-                    // graph materials remain attached to the model even when
-                    // primitiveMaterialFilter suppresses the leaf primitive.
-                    draw.maxVertexOffsetMetres=kCanopyGpuWindMaxOffsetMetres;
-                }
-                if(!rigWind && gpuCrownWindActive() && localWindActive &&
-                   canopyCover>0u) {
-                    const float tier=batch.lod==TreeLOD::High ? 1.0f :
-                                     batch.lod==TreeLOD::Medium ? 0.75f :
-                                     batch.lod==TreeLOD::Low ? 0.5f : 0.35f;
-                    draw.vertexParameters=canopyWindVertexParameters(
-                        windAtTree,presentationTick_,yaw,tier);
-                    draw.useVertexParameters=true;
-                }
+                draw.maxVertexOffsetMetres=now.maxVertexOffsetMetres;
+                draw.useVertexParameters=now.useVertexParameters;
+                draw.vertexParameters=now.vertexParameters;
                 emit(draw);
                 // A tree whose ground was eroded remains at its planting
                 // height. Only a precomputed exposed-root tier adds one
                 // separate, shared bark model draw; no root mesh is
                 // generated or submitted for normal flat-ground plants.
-                if(batch.lod!=TreeLOD::Impostor) {
-                    const auto id=std::make_pair(instance.speciesId,
-                                                 instance.key);
-                    if(const auto root=rootStates_.find(id);
-                       root!=rootStates_.end()) {
-                        const uint32_t tier=exposedRootTier(
-                            root->second,rootProfile(instance.speciesId));
-                        if(tier) {
-                            const auto proto=rootModels_.find(
-                                {instance.speciesId,tier});
-                            if(proto!=rootModels_.end() &&
-                               proto->second->vb.valid() &&
-                               proto->second->ib.valid()) {
-                                render::ModelDraw exposed;
-                                exposed.model=proto->second.get();
-                                exposed.world=render::mat4::translate(relative)*
-                                    render::mat4::rotateY(yaw)*
-                                    render::mat4::scale({scale,scale,scale});
-                                exposed.flags=render::kDrawStatic;
-                                exposed.persistentId=detail::mix64(
-                                    draw.persistentId^0xe91aa6f5bba64271ULL);
-                                if(!exposed.persistentId)exposed.persistentId=1;
-                                emit(exposed);
-                            }
-                        }
-                    }
-                }
+                if(card || rootStates_.empty()) continue;
+                const auto root=rootStates_.find(std::make_pair(instance.speciesId,instance.key));
+                if(root==rootStates_.end()) continue;
+                const uint32_t tier=exposedRootTier(root->second,rootProfile(instance.speciesId));
+                const auto proto=rootModels_.find({instance.speciesId,tier});
+                if(!tier || proto==rootModels_.end() ||
+                   !proto->second->vb.valid() || !proto->second->ib.valid()) continue;
+                render::ModelDraw exposed;
+                exposed.model=proto->second.get();
+                exposed.world=forestTreeUpright(instance,origin);
+                exposed.flags=render::kDrawStatic;
+                exposed.persistentId=now.rootId;
+                emit(exposed);
             }
+            planned.check();
         }
     }
 
@@ -718,50 +531,20 @@ public:
         if(!mesh||!card||rig==sunVsmWindSources_.end()||imp==sunVsmImpostorSources_.end()||
            !rig->second.current(device,*mesh)||!imp->second.current(device,*card)||
            rig->second.levels!=3)return {};
-        double radius=0;
-        auto include=[&](const render::SunVsmWorldBounds& box){
-            const auto absMax=[](float x,float y){return std::max(std::abs(double(x)),std::abs(double(y)));};
-            radius=std::max(radius,std::hypot(absMax(box.lo.x,box.hi.x),
-                absMax(box.lo.y,box.hi.y),absMax(box.lo.z,box.hi.z)));
-        };
-        for(int level=0;level<3;++level){
-            render::SunVsmWorldBounds box;
+        std::array<render::SunVsmWorldBounds,4> boxes;
+        for(int level=0;level<3;++level)
             if(!rig->second.bounds(level,rig->second.meshes[size_t(level)],
-                    {maxLocalWind,maxLocalWind,0,1},box))return {};
-            include(box);
-        }
-        render::SunVsmWorldBounds box;
+                    {maxLocalWind,maxLocalWind,0,1},boxes[size_t(level)]))return {};
         // .35 is the full canopy amplitude before impostor attenuation.
-        if(!render::sunVsmCanopyBounds(imp->second.local,{.35f,.35f,0,1},box))return {};
-        include(box);
-        radius=radius*1.001+.01;
-        if(!std::isfinite(radius)||radius>=render::kSunVsmFiniteWorldLimit)return {};
-        return std::nextafter(float(radius),std::numeric_limits<float>::infinity());
+        if(!render::sunVsmCanopyBounds(imp->second.local,{.35f,.35f,0,1},boxes[3]))return {};
+        return forestSpeciesRadius(boxes);
     }
 
     // Global world-space bound before inverse uniform scale. Existing
     // bilerp, border feather and macro blend are convex, apart from integer
     // truncation: at most four truncations per component (six cm/s in norm).
     std::optional<double> sunVsmFiniteWorldWind(const render::wind::SceneWind& scene) const {
-        if(!std::isfinite(scene.x)||!std::isfinite(scene.z)||
-           !std::isfinite(scene.seconds)||!std::isfinite(scene.gust)||
-           !std::isfinite(scene.metresPerMps)||std::abs(scene.x)>1000||
-           std::abs(scene.z)>1000||std::abs(scene.metresPerMps)>1)return {};
-        double magnitude=std::hypot(double(scene.x),double(scene.z))*std::abs(double(scene.metresPerMps));
-        if(wind_.maxLeanMilliDegrees>0){
-            double speed=std::hypot(double(wind_.xCmPerSec),double(wind_.zCmPerSec));
-            if(windField_){
-                // Field is validated and immutable at setWindField().
-                for(const auto& v:windField_->samples)
-                    speed=std::max(speed,std::hypot(double(v.xCmPerSec),double(v.zCmPerSec)));
-                if(speed>0)speed+=6.;
-            }
-            const double local=speed*.01*
-                double(hierarchicalWindScale_)*(double(wind_.maxLeanMilliDegrees)/1500.)*
-                (.25+.75*double(wind_.branchFlexPermille)*.001);
-            magnitude=std::max(magnitude,local);
-        }
-        return magnitude*1.002; // float conversion and inverse-scale slack
+        return forestWorldWind(scene,wind_,windField_.get(),hierarchicalWindScale_);
     }
 
     // Explicit finite authored placement owner. The caller guarantees that
@@ -961,17 +744,7 @@ public:
 private:
     static ForestCameraCm drawCameraCm(const render::Renderer3D& renderer,ForestRenderOriginCm origin){
         const auto camera = renderer.cameraPos();
-        const double relativeXcm = double(camera.x) * 100.0;
-        const double relativeZcm = double(camera.z) * 100.0;
-        if (!std::isfinite(relativeXcm) || !std::isfinite(relativeZcm) ||
-            std::fabs(relativeXcm) > double(kWorldLimitCm) * 2.0 ||
-            std::fabs(relativeZcm) > double(kWorldLimitCm) * 2.0)
-            throw std::out_of_range("TerraWeave forest camera extent");
-        if(origin.x < -kWorldLimitCm||origin.x>kWorldLimitCm||
-           origin.z < -kWorldLimitCm||origin.z>kWorldLimitCm)
-            throw std::out_of_range("TerraWeave forest origin");
-        return {origin.x + static_cast<int64_t>(std::llround(relativeXcm)),
-                origin.z + static_cast<int64_t>(std::llround(relativeZcm))};
+        return forestCameraCm({camera.x,camera.y,camera.z},origin);
     }
 
     RootProfile rootProfile(uint32_t speciesId)const {
@@ -985,62 +758,12 @@ private:
                ((wind_.xCmPerSec!=0 || wind_.zCmPerSec!=0) ||
                 fieldHasWind_);
     }
-    // All Arbor branch geometry is authored in model-space centimetres
-    // converted to metres, not re-centered around a local branch origin.
-    // Therefore compose cumulative model-space transforms around each
-    // branch's presentation start pivot; children inherit their parent's pose.
-    void buildBranchWindPose(
-            const render::Model& model,
-            const std::vector<render::float3>& pivots,
-            const FoliageInstance& instance,const ForestWindState& wind,
-            TreeLOD lod,std::vector<render::mat4>& pose) const {
-        pose.resize(model.nodes.size());
-        constexpr float milliRadians=0.000017453292519943295f;
-        // Soften articulated sway as distance tiers approach impostor LOD;
-        // the far static HLOD then receives only low-cost root motion.
-        const float lodScale=lod==TreeLOD::High ? 1.0f :
-                             lod==TreeLOD::Medium ? 0.65f : 0.25f;
-        const float flex=float(wind.branchFlexPermille)*0.001f*lodScale;
-        const uint64_t treeKey=instance.key ^
-            (uint64_t(instance.speciesId)<<32);
-        for(int nodeIndex:model.order){
-            const size_t n=static_cast<size_t>(nodeIndex);
-            const int parent=model.nodes[n].parent;
-            const render::mat4 parentPose=parent>=0 ?
-                pose[size_t(parent)] : render::mat4::identity();
-            if(n==0 || n>=pivots.size()) {
-                pose[n]=parentPose; // keep trunk stable under root sway
-                continue;
-            }
-            const uint64_t phaseKey=detail::mix64(treeKey ^
-                detail::mix64(uint64_t(n)+0x4252414e43485744ULL));
-            const auto lean=forestTreeLean(
-                wind,presentationTick_,phaseKey);
-            const auto pivot=pivots[n];
-            const render::float3 neg{-pivot.x,-pivot.y,-pivot.z};
-            const render::mat4 bend=
-                render::mat4::translate(pivot) *
-                render::mat4::rotateZ(
-                    -float(lean.towardX)*milliRadians*flex) *
-                render::mat4::rotateX(
-                     float(lean.towardZ)*milliRadians*flex) *
-                render::mat4::translate(neg);
-            pose[n]=parentPose*bend;
-        }
-    }
     void rebuildPhenologyMaterials() {
         seasonalNearMaterials_.clear();
         seasonalBillboardMaterials_.clear();
         if(phenology_==CanopyPhenology{} && !gpuCrownWindActive())return;
         const auto tint=[this](render::Material& m,uint32_t coverage) {
-            m.baseColor.x=std::clamp(m.baseColor.x*
-                (float(phenology_.tintRPermille)*0.001f),0.0f,1.0f);
-            m.baseColor.y=std::clamp(m.baseColor.y*
-                (float(phenology_.tintGPermille)*0.001f),0.0f,1.0f);
-            m.baseColor.z=std::clamp(m.baseColor.z*
-                (float(phenology_.tintBPermille)*0.001f),0.0f,1.0f);
-            if(coverage<1000u){
-                m.baseColor.w*=float(coverage)*0.001f;
+            if(tintCanopy(m.baseColor,phenology_,coverage)){
                 m.alpha=render::AlphaMode::Blend;
                 m.transparent=true;
                 m.castShadow=false; // do not cast fully opaque summer leaf shadows
@@ -1089,6 +812,7 @@ private:
     // pointers, valid until the next forEachDraw call on this adapter.
     mutable std::deque<std::vector<render::mat4>> branchPoseArena_;
     std::map<uint32_t,std::vector<render::float3>> branchPivots_;
+    std::map<uint32_t,std::vector<std::pair<int32_t,int32_t>>> branchOrder_; // a branch and what it grows on
     std::map<uint32_t,bool> evergreen_;
     std::map<uint32_t,uint64_t> prototypeSeeds_;
     PrototypeDecorator decorator_;

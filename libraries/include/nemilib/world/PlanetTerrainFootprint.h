@@ -1,10 +1,12 @@
 // Read-only seam-aware mutation footprint for the canonical terrain owner.
 // Never writes Surface, never estimates physical volume, no new terrain state.
 #pragma once
+#include "engine/fledge/PlanetTiles.h"
 #include "engine/spatial/Surface.h"
-#include <algorithm>
 #include <array>
 #include <optional>
+#include <span>
+#include <string>
 #include <vector>
 
 namespace nemi::lib::worldprocess {
@@ -45,32 +47,13 @@ inline std::optional<PlanetTerrainFootprint> planetTerrainFootprint(
     if(!surface.cellFace(cell,b,f,x,y)||b!=body||!cube.validCell(f,x,y))return {};
     PlanetTerrainFootprint out;
     out.body=body;out.bodyId=def.id;out.surfaceCell=cell;out.faceSize=n;
-    size_t index=0;
-    for(int dy=0;dy<=1;++dy)for(int dx=0;dx<=1;++dx){
-        auto& corner=out.corners[index++];
-        corner.aliasCount=cube.cornerDuplicates(f,x+dx,y+dy,corner.aliases.data());
-        if(corner.aliasCount<1||corner.aliasCount>3)return {};
-        corner.canonical=corner.aliases[0];
-        if(corner.canonical<0||size_t(corner.canonical)>=count)return {};
-        corner.beforeHeight16=surface.corners[def.cornerBase+size_t(corner.canonical)];
-        for(int i=0;i<corner.aliasCount;++i){
-            const int alias=corner.aliases[size_t(i)];
-            if(alias<0||size_t(alias)>=count||
-               surface.corners[def.cornerBase+size_t(alias)]!=corner.beforeHeight16)return {};
-            const int face=int(size_t(alias)/perFace);
-            const size_t offset=size_t(alias)%perFace;
-            const int cx=int(offset%stride),cy=int(offset/stride);
-            for(int oy=-1;oy<=0;++oy)for(int ox=-1;ox<=0;++ox){
-                if(!cube.validCell(face,cx+ox,cy+oy))continue;
-                out.affectedCells.push_back(surface.gridCell(body,face,cx+ox,cy+oy));
-            }
-        }
+    const auto told=fledge::touchedByCell(std::span(surface.corners).subspan(def.cornerBase,count),{int64_t(def.rowBase)*surface.W,surface.W,n},f,x,y);
+    if(told.empty())return {};
+    const auto* row=told.data();
+    for(auto& corner:out.corners){
+        corner={int(row[0]),{int(row[1]),int(row[2]),int(row[3])},int(row[4]),int16_t(row[5])};row+=6;
     }
-    std::sort(out.corners.begin(),out.corners.end(),[](const auto& a,const auto& b){
-        return a.canonical<b.canonical;
-    });
-    std::sort(out.affectedCells.begin(),out.affectedCells.end());
-    out.affectedCells.erase(std::unique(out.affectedCells.begin(),out.affectedCells.end()),out.affectedCells.end());
+    out.affectedCells.assign(row,told.data()+told.size());
     return out;
 }
 } // namespace nemi::lib::worldprocess

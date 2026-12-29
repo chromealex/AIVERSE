@@ -1,5 +1,5 @@
 #include "Prisma.h"
-#include "PrismaFrame.h"
+#include "PrismaPasses.h"
 #include "LocalFogData.h"
 #include "PrismaCompositor.h"
 #include <array>
@@ -69,7 +69,6 @@ enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kT
            kSsrHitOut = 71, kRtOut = 72, kMacroRasterColor = 73, kMacroReceiverMetadata = 74, kLiveAlternateScene = 75 };   // 2026-11-29 ray-traced reflections
 
 struct SimpleU { float px[4]; float p0[4]; float sun[4]; };
-struct MacroFocusU {float px[4],depthInfo[4],lens[4],focus[4],source[4],plane[4];};
 // Preserve the existing motion UBO prefix and add only temporal subpixel
 // jitter in the canonical fragment shader's last vec4.
 struct TemporalUniforms { float rows[13][4]; }; // post_passes.together
@@ -1616,15 +1615,6 @@ bool Prisma::spatialUpscaleActive() const {
            int(quality_) >= int(e->minQuality) && e->get("renderScale") < 0.999f;
 }
 
-Prisma::Target Prisma::ldrTarget(Size s, int role, int w, int h) {
-    // Post-composite chain (SMAA, FSR) is display-referred RGBA8 even in HDR frames.
-    const bool hdr = hdrFrame_;
-    hdrFrame_ = false;
-    Target t = target(s, role, w, h);
-    hdrFrame_ = hdr;
-    return t;
-}
-
 gfx::TextureHandle Prisma::imageTexture(const std::string& path) {
     if (path.empty()) return {};
     if (auto it = images_.find(path); it != images_.end()) return it->second;
@@ -2052,6 +2042,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         return nullptr;
     };
     const float seed = fixedSamplingSeed_?0.f:float(store_.uses() % 61) * 0.173f;
+    const PrismaDrawing passes{&dev, store_, set, pipes_, triangle_, hdrFrame_, stats_.passes};
 
     // Atmosphere contributes to the HDR scene before exposure, motion and temporal resolve.
     dev.setGpuPassLabel("post.sky");
@@ -2119,18 +2110,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         if (const PrismaEffect* ao = find(PrismaType::AmbientOcclusion);
             ao && ao->get("intensity") > 0 && depthTex.valid() && scene.tex.valid() &&
             program(kAo).valid() && program(kAoApply).valid()) {
-            const AoPlan plan = aoPlan(quality_);
-            const int aw = std::max(1, w / plan.div), ah = std::max(1, h / plan.div);
-            const Target buffer = target(set, kAoBuffer, aw, ah);
-            const Target applied = target(set, kAoOut, w, h);
-            if (buffer.tex.valid() && applied.tex.valid()) {
-                PrismaSpaceRows rows[2];
-                prismaCornerRows(rows, *ao, passView);
-                draw(set, buffer, pipes_[kAo], rows[0], sizeof rows[0], {{0, depthTex}});
-                const int before = stats_.passes;
-                draw(set, applied, pipes_[kAoApply], rows[1], sizeof rows[1], {{0, scene.tex}, {1, buffer.tex}, {2, depthTex}});
-                if (stats_.passes > before) { scene = applied; aoEncoded = true; }
-            }
+            if (const auto applied = passes.corners(*ao, passView, scene.tex, depthTex); applied.valid()) scene.tex = applied, aoEncoded = true;
         }
         // SSR uniforms (shared by the SSR composite and the RT hybrid SSR hit pass).
         // Rays start differently in each frame only when the canonical temporal resolve averages it
@@ -2247,17 +2227,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 const PrismaEffect* authoredSsr = find(PrismaType::ScreenSpaceReflections);
                 const bool ssrFallback = !hybrid && authoredSsr && authoredSsr->get("intensity") > 0;
                 if (hybrid || ssrFallback) {
-                    const Target hit = program(kSsrHit).valid() ? target(set, kSsrHitOut, w, h) : Target{};
-                    if (!hit.tex.valid()) hybrid = false;   // SSR anchors missing: full mode (reported below)
-                    else {
-                        const PrismaEffect ssrDefaults = defaultPrismaEffect(PrismaType::ScreenSpaceReflections);
-                        // The hit image is not scaled: the composite applies the RT weight.
-                        PrismaSpaceRows x;
-                        prismaMirrorRows(x, authoredSsr ? *authoredSsr : ssrDefaults, passView, ssrTurn, true, true);
-                        const int before = stats_.passes;
-                        draw(set, hit, pipes_[kSsrHit], x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
-                        if (stats_.passes > before) ssrHit = hit.tex; else hybrid = false;
-                    }
+                    // The hit image is not scaled: the composite applies the RT weight.
+                    const PrismaEffect ssrDefaults = defaultPrismaEffect(PrismaType::ScreenSpaceReflections);
+                    if (program(kSsrHit).valid())
+                        ssrHit = passes.mirror(authoredSsr ? *authoredSsr : ssrDefaults, passView, scene.tex, depthTex, surfaceGBuffer_, ssrTurn, true, true);
+                    if (!ssrHit.valid()) hybrid = false;   // SSR anchors missing: full mode (reported below)
                 }
                 RtView& v = rtViews_[viewId_];
                 if (!v.reflection.valid() || v.width != plan.width || v.height != plan.height) {
@@ -2499,25 +2473,17 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         rtFrameFresh_ = false;
         if (const PrismaEffect* r = find(PrismaType::ScreenSpaceReflections);
             !stats_.rtReflections && r && r->get("intensity") > 0 && depthTex.valid() && scene.tex.valid() && program(kSsr).valid()) {
-            const Target reflected = target(set, kSsrOut, w, h);
             // Surface G-buffer (opt-in, surfaceGBuffer = 1): same-size texture of THIS frame only.
             const bool useGbuffer = r->get("surfaceGBuffer") > 0.5f && surfaceGBuffer_.valid() &&
                                     surfaceGBufferW_ == w && surfaceGBufferH_ == h && program(kSsrGbuffer).valid();
             stats_.ssrSurfaceGBuffer = useGbuffer;
-            if (reflected.tex.valid()) {
-                // Not on models: the forward model SSR already reflected the model pixels (PostFrame); the
-                // G-buffer variant then leaves every model pixel to it (no double reflection, no mirror
-                // on skin / cloth) and reflects only what the forward pass cannot (non-model surfaces).
-                stats_.ssrSkipsModelPixels = useGbuffer && f.forwardModelReflections;
-                PrismaSpaceRows x;
-                prismaMirrorRows(x, *r, passView, ssrTurn, false, !stats_.ssrSkipsModelPixels);
-                const int before = stats_.passes;
-                if (useGbuffer)
-                    draw(set, reflected, pipes_[kSsrGbuffer], x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
-                else
-                    draw(set, reflected, pipes_[kSsr], x, sizeof x, {{0, scene.tex}, {1, depthTex}});
-                if (stats_.passes > before) { scene = reflected; ssrEncoded = true; }
-            }
+            // Not on models: the forward model SSR already reflected the model pixels (PostFrame); the
+            // G-buffer variant then leaves every model pixel to it (no double reflection, no mirror
+            // on skin / cloth) and reflects only what the forward pass cannot (non-model surfaces).
+            stats_.ssrSkipsModelPixels = useGbuffer && f.forwardModelReflections;
+            if (const auto reflected = passes.mirror(*r, passView, scene.tex, depthTex, useGbuffer ? surfaceGBuffer_ : gfx::TextureHandle{}, ssrTurn, false,
+                                                     !stats_.ssrSkipsModelPixels); reflected.valid())
+                scene.tex = reflected, ssrEncoded = true;
         }
     }
 
@@ -2588,100 +2554,23 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         override != viewExposureMeterRegions_.end())
         meterRegion = override->second;
     const bool regionRequested = autoRequested && meterRegion.enabled;
-    bool exposureFrozenThisFrame = false;
-    bool exposureRegionMeteredThisFrame = false;
-    if (freezeRequested) {
-        // Reuse the last successful 1x1 exposure without encoding any
-        // luminance pyramid or writing to a history currently sampled.
-        // First render/camera cut resets valid and seeds exactly once below.
-        if (auto it = exposureViews_.find(viewId_);
-            it != exposureViews_.end() && it->second.valid &&
-            it->second.history[it->second.current].valid()) {
-            automaticExposure = it->second.history[it->second.current];
-            it->second.time = std::chrono::duration<double>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            exposureFrozenThisFrame = true;
-        }
-    }
     const bool histogramRequested = autoRequested && autoEffect->get("histogram") > 0.5f;
-    bool histogramEncoded = false;
-    // meterInterval N > 1: measure every Nth frame and keep the last adapted exposure between
-    // meters. The adaptation time step spans the skipped frames, so speed in seconds is unchanged.
-    if (!automaticExposure.valid() && autoRequested) {
-        const int interval = std::clamp(int(autoEffect->get("meterInterval") + 0.5f), 1, 8);
-        if (auto it = exposureViews_.find(viewId_); interval > 1 && it != exposureViews_.end() &&
-            it->second.valid && it->second.history[it->second.current].valid() &&
-            ++it->second.skipped < interval)
-            automaticExposure = it->second.history[it->second.current];
-    }
-    if (!automaticExposure.valid() && autoRequested &&
-        program(kExposureLog).valid() &&
-        program(kExposureReduce).valid() && program(kExposureAdapt).valid()) {
-        // engine/fledge/post_chain.fdg: down to one point, then the histogram from the first level that fits 64 x 64.
-        meterRegion.enabled = regionRequested;
-        PrismaMeterSteps meter;
-        prismaMeterSteps(meter, *autoEffect, w, h, flip > 0.5f, meterRegion, histogramRequested);
-        gfx::TextureHandle source = scene.tex;
-        bool valid = source.valid() && meter.count > 0;
-        // Avoid allocating or writing exposure history after a failed
-        // mip reduction: a partially encoded pyramid must not be sampled.
-        for (int i = 0; valid && i < meter.count; ++i) {
-            const auto& step = meter.steps[i];
-            valid = target(set, step.to, step.width, step.height).tex.valid() && store_.depth(set, step.width, step.height).valid();
-            if (valid) source = runSteps(set, scene, std::span(&step, 1), meter.numbers + i, step.to, false);
-        }
-        if (!valid) {
-            resetAutoExposure(viewId_);
-        } else {
-        if (meter.bins >= 0 && program(kHistogram).valid() && program(kHistogramResolve).valid()) {
-            const auto &bins = meter.steps[meter.count], &mean = meter.steps[meter.count + 1];
-            if (target(set, bins.to, bins.width, bins.height).tex.valid() && target(set, mean.to, mean.width, mean.height).tex.valid()) {
-                source = runSteps(set, scene, std::span(&bins, 2), meter.numbers + meter.count, mean.to, false);
-                histogramEncoded = true;
-            }
-        }
-        auto& exposureView = exposureViews_[viewId_];
-        // History belongs to the stable view ID, not to the shared 1x1
-        // Sized cache: same-resolution Scene/Game views never ping-pong
-        // against each other's exposure or time delta.
-        for (auto& handle : exposureView.history) {
-            if (handle.valid()) continue;
-            gfx::TextureDesc desc;
-            desc.width = desc.height = 1;
-            desc.format = gfx::PixelFormat::RGBA16F;
-            desc.renderTarget = true;
-            desc.filter = gfx::Filter::Nearest;
-            desc.label = "prisma exposure camera history";
-            handle = dev.createTexture(desc);
-        }
-        const int nextIndex = 1 - exposureView.current;
-        const gfx::TextureHandle nextExposure = exposureView.history[nextIndex];
-        const gfx::TextureHandle prevExposure = exposureView.history[exposureView.current];
-        if (valid && nextExposure.valid() && prevExposure.valid() &&
-            store_.depth(set, 1, 1).valid()) {
-            const double timeNow =
-                std::chrono::duration<double>(std::chrono::steady_clock::now()
-                    .time_since_epoch()).count();
-            const float dt = exposureView.valid && exposureView.time > 0
-                ? std::clamp(float(timeNow - exposureView.time), 0.0f, 0.1f)
-                : 0.0f;
-            // Partial dark adaptation; darkAdaptation 0 = the old full adaptation.
-            float adapt[3][4];
-            prismaAdaptRows(adapt, *autoEffect, flip > 0.5f, dt, exposureView.valid);
-            const Target exposureOutput{nextExposure, 1, 1, gfx::PixelFormat::RGBA16F};
-            draw(set, exposureOutput, pipes_[kExposureAdapt], adapt, sizeof adapt,
-                 {{0, source}, {1, exposureView.valid ? prevExposure : black_}});
-            exposureView.current = nextIndex;
-            exposureView.valid = true;
-            exposureView.time = timeNow;
-            exposureView.skipped = 0;
-            automaticExposure = nextExposure;
-            exposureRegionMeteredThisFrame = regionRequested;
-        } else {
-            exposureView.valid = false;
-        }
-        } // complete metering pyramid only
-    } else if (!automaticExposure.valid()&&!preserveManualHistory&&
+    bool exposureFrozenThisFrame = false, exposureRegionMeteredThisFrame = false, histogramEncoded = false;
+    if (autoRequested) {
+        // The last factor stays while it is frozen and between two measurements; else the picture goes down to one point.
+        // It belongs to the stable view ID, so that views of one size never take turns with each other's.
+        PrismaDrawing::EyeAsk ask;
+        ask.time = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        ask.interval = std::clamp(int(autoEffect->get("meterInterval") + 0.5f), 1, 8);
+        ask.freeze = freezeRequested, ask.histogram = histogramRequested, ask.flipped = flip > 0.5f, ask.black = black_, ask.region = meterRegion;
+        const auto view = exposureViews_.find(viewId_);
+        PrismaEye eye = view != exposureViews_.end() ? view->second : PrismaEye{};
+        const auto seen = passes.look(eye, *autoEffect, ask, scene, this, [](void* self, int32_t id) { return static_cast<Prisma*>(self)->program(Prog(id)).valid(); });
+        if (seen.kept || view != exposureViews_.end()) exposureViews_[viewId_] = eye;
+        if (seen.lost) resetAutoExposure(viewId_);
+        automaticExposure = seen.factor;
+        exposureFrozenThisFrame = seen.frozen, histogramEncoded = seen.histogram, exposureRegionMeteredThisFrame = seen.measured && regionRequested;
+    } else if (!preserveManualHistory&&
                !(!hdrFrame_&&liveTuning_.hdrExposureHold(viewId_))) {
         // No authored/usable meter this frame: preserve allocated storage,
         // but invalidate previous luminance for the next cold frame.
@@ -2749,63 +2638,23 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 f.macroRigidMotion,motionView.previousViewProj,previousReceiverProjection);
         }
     }
-    Target velocity;
+    gfx::TextureHandle velocity;
     if (previousValid && (motionRequested || temporalRequested || dlssWanted) &&
         scene.tex.valid() && sceneDepth.valid() && scratchDepth.valid() &&
         program(kMotionVectors).valid()) {
-        velocity=target(set,kMotionVelocity,w,h);
-        if (velocity.tex.valid()) {
-            float vectors[11][4];
-            prismaMovementRows(vectors, passView, previousReceiverProjection, validVelocity && !mappedMacroMotion);
-            gfx::PassDesc pass{};
-            pass.colorTarget=velocity.tex;
-            pass.depthTarget=scratchDepth; // cannot bind sampled scene depth as attachment
-            pass.clearColor[0]=pass.clearColor[1]=pass.clearColor[2]=0;
-            pass.clearColor[3]=1;
-            dev.beginPass(pass);
-            dev.setViewport({0,0,w,h});
-            dev.setPipeline(pipes_[kMotionVectors]);
-            dev.setVertexBuffer(triangle_);
-            dev.setUniforms(0,vectors,sizeof vectors);
-            dev.setTexture(0,scene.tex);
-            dev.setTexture(1,sceneDepth);
-            dev.setTexture(2,validVelocity?motionView.objectVelocity.texture:black_);
-            dev.draw(3);
-            dev.endPass();
-            ++stats_.passes;
-        }
+        velocity=passes.movement(passView,previousReceiverProjection,scene.tex,sceneDepth,validVelocity?motionView.objectVelocity.texture:black_,validVelocity&&!mappedMacroMotion);
     }
 
     // Motion blur runs in internal render resolution before the temporal
     // upscale; both effects still share exactly one velocity pass.
-    if (motionRequested && previousValid && velocity.tex.valid() &&
+    if (motionRequested && previousValid && velocity.valid() &&
         sceneDepth.valid() && scratchDepth.valid() &&
         program(kMotionBlur).valid()) {
-        const Target blurred=target(set,kMotionColor,w,h);
-        if (blurred.tex.valid()) {
-            // No reactive texture? Keep the historical shutter filter.
-            // When supplied, optionally suppress neighboring samples
-            // belonging to a different transparency coverage layer.
-            float blur[5][4];
-            prismaShutterRows(blur, *motionEffect, passView, validReactive);
-            gfx::PassDesc pass{};
-            pass.colorTarget=blurred.tex;
-            pass.depthTarget=scratchDepth;
-            pass.clearColor[0]=pass.clearColor[1]=pass.clearColor[2]=0;
-            pass.clearColor[3]=1;
-            dev.beginPass(pass);
-            dev.setViewport({0,0,w,h});
-            dev.setPipeline(pipes_[kMotionBlur]);
-            dev.setVertexBuffer(triangle_);
-            dev.setUniforms(0,blur,sizeof blur);
-            dev.setTexture(0,src.tex);
-            dev.setTexture(1,velocity.tex);
-            dev.setTexture(2,sceneDepth);
-            dev.setTexture(3,validReactive?motionView.reactiveMask.texture:black_);
-            dev.draw(3);
-            dev.endPass();
-            ++stats_.passes;
-            src=blurred;
+        // No reactive texture? Keep the historical shutter filter. When supplied, optionally suppress neighboring samples
+        // belonging to a different transparency coverage layer.
+        if (const auto blurred=passes.shutter(*motionEffect,passView,src.tex,velocity,sceneDepth,validReactive?motionView.reactiveMask.texture:black_,validReactive);
+            blurred.valid()) {
+            src.tex=blurred;
             motionBlurEncoded = true;
             effectReport.motionBlurReactiveEdgesEnabled = validReactive &&
                 motionEffect->get("reactiveTapRejection") > 0.001f;
@@ -2825,35 +2674,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             (!lensOverride || lensDof->second.enabled) &&
             dof->get("intensity") > 0.0f && dofMaxBlur > 0.0f &&
             program(kDepthOfField).valid()) {
-            const Target destination = target(set, kDof, w, h);
-            const auto sceneDepth = store_.depth(set, w, h);
-            const auto scratchDepth = store_.depth(set, w, h, true);
-            if (sceneDepth.valid() && scratchDepth.valid() &&
-                destination.tex.valid() && src.tex.valid()) {
-                // Orthographic bounds may be signed (e.g. -200..1000);
-                // perspective near must be positive to linearize safely.
-                float dofU[4][4];
-                const PrismaFocused focused = prismaFocusRows(dofU, *dof, passView, lensOverride ? &lensDof->second : nullptr);
-                dofMetricRequested = focused.metricAsked;
-                gfx::PassDesc pass;
-                pass.colorTarget = destination.tex;
-                pass.depthTarget = scratchDepth;
-                pass.clearColor[0] = pass.clearColor[1] = pass.clearColor[2] = 0;
-                pass.clearColor[3] = 1;
-                dev.beginPass(pass);
-                dev.setViewport({0, 0, w, h});
-                dev.setPipeline(pipes_[kDepthOfField]);
-                dev.setVertexBuffer(triangle_);
-                dev.setUniforms(0, dofU, sizeof dofU);
-                dev.setTexture(0, src.tex);
-                dev.setTexture(1, sceneDepth);
-                dev.draw(3);
-                dev.endPass();
-                ++stats_.passes;
-                src = destination;
+            PrismaFocused metres;
+            if (const auto sharp = passes.focus(*dof, passView, lensOverride ? &lensDof->second : nullptr, src.tex, store_.depth(set, w, h), metres); sharp.valid()) {
+                src.tex = sharp;
                 depthOfFieldEncoded = true;
-                dofMetricEncoded = focused.metricUsed;
+                dofMetricEncoded = metres.metricUsed;
             }
+            dofMetricRequested = metres.metricAsked;
         }
     }
 
@@ -3062,7 +2889,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     planarPlan={};secondPlan={};trianglePlan={};
                 }
             }
-            const bool canUseHistory=history.valid&&previousValid&&velocity.tex.valid();
+            const bool canUseHistory=history.valid&&previousValid&&velocity.valid();
             const bool canonicalCompatible=mappedMacroMotion||
                 macro::permitTemporalHistory(history.macroStamp,f.macroTemporal);
             bool useHistory=false;
@@ -3116,7 +2943,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 }else dev.setUniforms(0,&uniforms,sizeof uniforms);
                 dev.setTexture(0,src.tex);
                 dev.setTexture(1,useHistory?previousHistory:black_);
-                dev.setTexture(2,velocity.tex.valid()?velocity.tex:black_);
+                dev.setTexture(2,velocity.valid()?velocity:black_);
                 dev.setTexture(3,sceneDepth);
                 dev.setTexture(4,validReactive?motionView.reactiveMask.texture:black_);
                 if(local){
@@ -3221,148 +3048,48 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         focusSettings.enabled=prismaOptIn("NEMI_PRISMA_MACRO_FOCUS");
         if(const auto it=viewMacroFocus_.find(viewId_);it!=viewMacroFocus_.end())
             focusSettings=it->second;
-        const auto plan=macro::planMacroFocus(f.macroFocus,focusSettings,f.depthNear,f.depthFar);
-        if(plan.valid&&hdrFrame_&&dev.gpuHealthy()&&dev.supportsRenderTargetPasses()&&
+        if(f.macroFocus.valid&&hdrFrame_&&dev.gpuHealthy()&&dev.supportsRenderTargetPasses()&&
            w==outW&&h==outH&&!rasterSceneReady&&!dlssWanted&&
            !motionBlurEncoded&&!depthOfFieldEncoded&&!find(PrismaType::DepthOfField)&&
            !find(PrismaType::TiltShift)&&viewDepthOfField_.count(viewId_)==0&&
            f.resolvedJitter.x==0.f&&f.resolvedJitter.y==0.f&&
-           src.tex.valid()&&src.w==w&&src.h==h&&sceneDepth.valid()&&black_.valid()&&program(kMacroFocus).valid()){
-            // Borrow the existing size-owned DoF colour target and scratch
-            // depth; the actual sampled scene depth is never attached.
-            const Target destination=target(set,kDof,w,h);
-            const auto scratch=store_.depth(set,w,h,true);
-            gfx::TextureInfo depthInfo{};
-            if(destination.tex.valid()&&destination.tex!=src.tex&&
-               scratch.valid()&&scratch!=sceneDepth&&
-               dev.textureInfo(sceneDepth,depthInfo)&&depthInfo.width==w&&depthInfo.height==h&&
-               depthInfo.format==gfx::PixelFormat::Depth){
-                auto bokeh=macro::planMacroBokeh(focusSettings,w,h,quality_==PrismaQuality::High);
-                const uint8_t bokehCeiling=bokeh.tapLimit;
-                const bool adaptBokeh=macro::macroBokehTimingAdaptive(focusSettings,bokeh);
-                macro::MacroBokehGovernor bokehGovernor{};
-                bool bokehTimingUsed=false;
-                double bokehGpuMs=0.;
-                if(adaptBokeh){
-                    const auto timing=scopedGpuTimings_.find(viewId_);
-                    const bool hasTiming=timing!=scopedGpuTimings_.end();
-                    const uint64_t seq=hasTiming?timing->second.sampleSequence:0;
-                    const auto prior=macroBokehViews_.find(viewId_);
-                    if(previousBokehValid&&previousValid&&prior!=macroBokehViews_.end()&&
-                       prior->second.governor.ceiling==bokehCeiling&&
-                       prior->second.governor.targetGpuMs==focusSettings.bokehTargetGpuMs){
-                        bokehGovernor=prior->second.governor;
-                        const bool fresh=hasTiming&&macro::macroBokehTimingFresh(seq,
-                            timing->second.gpuFenceAtRead,dev.gpuCompletedFence());
-                        const double ms=hasTiming?timing->second.lastGpuMs:0.;
-                        bokehTimingUsed=bokehGovernor.observe(seq,ms,fresh);
-                        if(bokehTimingUsed)bokehGpuMs=ms;
-                    }else{
-                        // Baseline the current sequence: timings from before
-                        // this lens policy/cut/extent may not steer it.
-                        bokehGovernor.reset(bokehCeiling,focusSettings.bokehTargetGpuMs,seq);
-                    }
-                    bokeh.tapLimit=bokehGovernor.cap;
+           src.tex.valid()&&src.w==w&&src.h==h&&sceneDepth.valid()&&black_.valid()){
+            PrismaDrawing::LensAsk ask;
+            ask.time=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if(const auto timing=scopedGpuTimings_.find(viewId_);timing!=scopedGpuTimings_.end())ask.measured=&timing->second;
+            // Temporal resolves colour onto the unjittered grid, but the depth remains in current native sample positions.
+            if(temporalResolved)ask.turn=fallbackJitter;
+            ask.picture=src.tex;ask.black=black_;ask.before=previousValid;ask.governed=previousBokehValid;
+            const auto view=macroFocusViews_.find(viewId_);
+            PrismaLensEye eye=view!=macroFocusViews_.end()?view->second:PrismaLensEye{};
+            eye.valid=previousMacroFocusValid;
+            const auto prior=macroBokehViews_.find(viewId_);
+            macro::MacroBokehGovernor governor=prior!=macroBokehViews_.end()?prior->second.governor:macro::MacroBokehGovernor{};
+            const auto drawn=passes.lens(f.macroFocus,focusSettings,passView,ask,eye,governor,this,[](void* self,int32_t id){return static_cast<Prisma*>(self)->program(Prog(id)).valid();});
+            if(drawn.kept)macroFocusViews_[viewId_]=eye;
+            if(drawn.picture.valid()){
+                src={drawn.picture,w,h,gfx::PixelFormat::RGBA16F};++stats_.effects;
+                stats_.macroFocusEncoded=true;stats_.macroFocusAutoDepth=drawn.plan.autofocus;
+                if(drawn.metered){
+                    stats_.macroFocusSpotPixels=drawn.spot;
+                    stats_.macroFocusMeterEncoded=true;stats_.macroFocusHistoryUsed=drawn.followed;
                 }
-                MacroFocusU u{};
-                put(u.px,1.f/float(w),1.f/float(h),flip,float(uint8_t(focusSettings.bokehMode)));
-                put(u.depthInfo,f.depthNear,f.depthFar,f.orthographic?1.f:0.f,float(bokeh.tapLimit));
-                put(u.lens,plan.focusDistance,plan.projectionY,plan.minSharpRange,plan.sharpFraction);
-                put(u.plane,focusSettings.focalPlaneSlope,focusSettings.fadeEndHalfHeightMetres,focusSettings.gradualFarDefocus?1.f:0.f,0);
-                put(u.focus,plan.radiusCapPixels,plan.fullBlurHalfHeight,plan.autofocus?1.f:0.f,bokeh.compactSmallRadius?1.f:0.f);
-                // Temporal resolves colour onto the unjittered grid, but
-                // original D32 remains in current native sample positions.
-                const float2 depthJitter=temporalResolved?fallbackJitter:float2{};
-                const float spotPixels=macro::macroFocusSpotRadius(focusSettings,w,h);
-                put(u.source,depthJitter.x,depthJitter.y,0,spotPixels);
-                gfx::TextureHandle meteredFocus;
-                MacroFocusView* meterView=nullptr;
-                int meterIndex=0;bool meterUsedHistory=false;
-                double meterTime=0;
-                // Checked 1x1 GPU pass. Unsupported meter keeps the
-                // original stateless centre-D32/fixed-focus shader.
-                if(plan.autofocus&&focusSettings.responseSeconds>0.f&&
-                   dev.supports(gfx::PixelFormat::RGBA32F)&&program(kMacroFocusMeter).valid()){
-                    auto& mv=macroFocusViews_[viewId_];
-                    for(auto& handle:mv.history)if(!handle.valid()){
-                        gfx::TextureDesc td;td.width=td.height=1;
-                        td.format=gfx::PixelFormat::RGBA32F;td.renderTarget=true;
-                        td.filter=gfx::Filter::Nearest;td.label="MACRO per-view autofocus history";
-                        handle=dev.createTexture(td);
-                    }
-                    const auto meterDepth=store_.depth(set,1,1,true);
-                    meterIndex=1-mv.current;
-                    meterTime=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-                    const double elapsed=meterTime-mv.time;
-                    meterUsedHistory=previousMacroFocusValid&&previousValid&&
-                        mv.orthographic==f.orthographic&&mv.depthNear==f.depthNear&&mv.depthFar==f.depthFar&&
-                        mv.spotPixels==spotPixels&&
-                        macro::macroFocusHistoryContinuous(elapsed);
-                    if(mv.history[0].valid()&&mv.history[1].valid()&&meterDepth.valid()&&meterDepth!=sceneDepth){
-                        MacroFocusU mu=u;
-                        mu.source[2]=meterUsedHistory?1.f:0.f;
-                        mu.focus[3]=macro::macroFocusResponseAlpha(elapsed,focusSettings.responseSeconds);
-                        gfx::RenderTargetPassDesc mp;
-                        mp.colorCount=1;mp.colors[0].texture=mv.history[meterIndex];
-                        mp.colors[0].clearColor[3]=0.f;mp.depth.texture=meterDepth;
-                        if(dev.beginRenderTargets(mp)){
-                            bool encoded=false;
-                            if(dev.setPipelineChecked(pipes_[kMacroFocusMeter])){
-                                dev.setViewport({0,0,1,1});dev.setVertexBuffer(triangle_);
-                                dev.setUniforms(0,&mu,sizeof mu);
-                                dev.setTexture(0,black_);dev.setTexture(1,sceneDepth);
-                                dev.setTexture(2,meterUsedHistory?mv.history[mv.current]:black_);
-                                dev.draw(3);encoded=dev.gpuHealthy();
-                            }
-                            dev.endPass();
-                            if(encoded&&dev.gpuHealthy()){
-                                meteredFocus=mv.history[meterIndex];meterView=&mv;
-                                ++stats_.passes;
-                            }
-                        }
-                    }
-                }
-                u.source[2]=meteredFocus.valid()?1.f:0.f;
-                gfx::RenderTargetPassDesc pass;
-                pass.colorCount=1;pass.colors[0].texture=destination.tex;
-                pass.colors[0].clearColor[3]=1.f;pass.depth.texture=scratch;
-                if(dev.beginRenderTargets(pass)){
-                    bool encoded=false;
-                    if(dev.setPipelineChecked(pipes_[kMacroFocus])){
-                        dev.setViewport({0,0,w,h});dev.setVertexBuffer(triangle_);
-                        dev.setUniforms(0,&u,sizeof u);
-                        dev.setTexture(0,src.tex);dev.setTexture(1,sceneDepth);
-                        dev.setTexture(2,meteredFocus.valid()?meteredFocus:black_);
-                        dev.draw(3);encoded=dev.gpuHealthy();
-                    }
-                    dev.endPass();
-                    if(encoded&&dev.gpuHealthy()){
-                        src=destination;++stats_.passes;++stats_.effects;
-                        stats_.macroFocusEncoded=true;stats_.macroFocusAutoDepth=plan.autofocus;
-                        if(meterView){
-                            meterView->current=meterIndex;meterView->valid=true;meterView->time=meterTime;
-                            meterView->orthographic=f.orthographic;meterView->depthNear=f.depthNear;meterView->depthFar=f.depthFar;
-                            meterView->spotPixels=spotPixels;stats_.macroFocusSpotPixels=spotPixels;
-                            stats_.macroFocusMeterEncoded=true;stats_.macroFocusHistoryUsed=meterUsedHistory;
-                        }
-                        stats_.macroFocusTier=plan.tier;
-                        stats_.macroFocusBokehMode=uint8_t(focusSettings.bokehMode);
-                        stats_.macroFocusBokehTapLimit=bokeh.tapLimit;
-                        stats_.macroFocusBokehBudget=uint8_t(focusSettings.bokehBudget);
-                        stats_.macroFocusBokehCompact=bokeh.compactSmallRadius;
-                        stats_.macroFocusBokehCeiling=bokehCeiling;
-                        stats_.macroFocusBokehTimingAdaptive=adaptBokeh;
-                        stats_.macroFocusBokehTimingUsed=bokehTimingUsed;
-                        stats_.macroFocusBokehTimingLimited=bokeh.tapLimit<bokehCeiling;
-                        stats_.macroFocusBokehGpuMs=bokehGpuMs;
-                        if(adaptBokeh)macroBokehViews_[viewId_]={bokehGovernor,true};
-                        else macroBokehViews_.erase(viewId_);
-                        stats_.macroFocusRadiusCapPixels=plan.radiusCapPixels;
-                        stats_.macroFocusReferenceRadiusPixels=plan.referenceRadiusPixels;
-                        stats_.macroFocusReferenceDistanceMetres=plan.focusDistance;
-                        stats_.macroFocusReferenceSharpRangeMetres=plan.referenceSharpRange;
-                    }
-                }
+                stats_.macroFocusTier=drawn.plan.tier;
+                stats_.macroFocusBokehMode=uint8_t(focusSettings.bokehMode);
+                stats_.macroFocusBokehTapLimit=uint8_t(drawn.taps);
+                stats_.macroFocusBokehBudget=uint8_t(focusSettings.bokehBudget);
+                stats_.macroFocusBokehCompact=drawn.compact;
+                stats_.macroFocusBokehCeiling=uint8_t(drawn.ceiling);
+                stats_.macroFocusBokehTimingAdaptive=drawn.adapts;
+                stats_.macroFocusBokehTimingUsed=drawn.timed;
+                stats_.macroFocusBokehTimingLimited=drawn.taps<drawn.ceiling;
+                stats_.macroFocusBokehGpuMs=drawn.ms;
+                if(drawn.adapts)macroBokehViews_[viewId_]={governor,true};
+                else macroBokehViews_.erase(viewId_);
+                stats_.macroFocusRadiusCapPixels=drawn.plan.radiusCapPixels;
+                stats_.macroFocusReferenceRadiusPixels=drawn.plan.referenceRadiusPixels;
+                stats_.macroFocusReferenceDistanceMetres=drawn.plan.focusDistance;
+                stats_.macroFocusReferenceSharpRangeMetres=drawn.plan.referenceSharpRange;
             }
         }
     }
@@ -3429,13 +3156,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             in.viewId = viewId_;
             in.color = src.tex;
             in.depth = sceneDepth;
-            in.velocity = velocity.tex;
+            in.velocity = velocity;
             in.output = view.output;
             in.renderWidth = w; in.renderHeight = h;
             in.outputWidth = outW; in.outputHeight = outH;
             in.jitterPixelsX = view.jitterActive ? view.jitterPixelsX : 0.0f;
             in.jitterPixelsY = view.jitterActive ? view.jitterPixelsY : 0.0f;
-            in.reset = !view.valid || !previousValid || !velocity.tex.valid();
+            in.reset = !view.valid || !previousValid || !velocity.valid();
             in.depthZeroToOne = dev.info().clipDepthZeroToOne;
             in.sharpness = e ? e->get("sharpness") : 0.0f;
             in.frameSeconds = view.lastTime > 0 ? float(std::clamp(nowSeconds - view.lastTime, 0.0, 1.0)) : 0.0f;
@@ -3643,124 +3370,35 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // would sample unwritten pixels.
     const bool smaaAfter = pipe.valid() && smaaWanted;
     const PrismaEffect* finalAa = !smaaAfter && hdrFrame_ && !temporalResolved ? find(PrismaType::Fxaa) : nullptr;
-    bool aaAfter = pipe.valid() && finalAa && program(kFxaa).valid();
-    bool fsrAfter = pipe.valid() && fsrUp;
-    bool smaaEncoded = false, fsrEncoded = false;
-    int postStages = (smaaAfter ? 1 : 0) + (aaAfter ? 1 : 0) + (fsrAfter ? 1 : 0);
-    int pingPong = 0;
-    const auto nextLdr = [&](int tw, int th) {
-        const Target t = ldrTarget(set, pingPong ? kPostLdr1 : kPostLdr0, tw, th);
-        pingPong ^= 1;
-        return t;
-    };
-    Target cur{};
-    gfx::PassDesc compositeOut = out;
-    if (postStages > 0) {
-        cur = nextLdr(compW, compH);
-        const auto postDepth = store_.depth(set, compW, compH, true);
-        if (cur.tex.valid() && postDepth.valid()) {
-            compositeOut.colorTarget = cur.tex;
-            compositeOut.depthTarget = postDepth;
-        } else {
-            // Present directly (bilinear scale, no post AA) rather than sample garbage.
-            postStages = 0;
-            aaAfter = fsrAfter = false;
-        }
-    }
-    const bool smaaRun = smaaAfter && postStages > 0;
-    dev.beginPass(compositeOut);
-    dev.setViewport({0, 0, postStages > 0 ? compW : outW, postStages > 0 ? compH : outH});
+    const bool aaAfter = pipe.valid() && finalAa && program(kFxaa).valid();
+    const bool fsrAfter = pipe.valid() && fsrUp;
+    std::vector<int32_t> shown;
+    const auto place = [&](int slot, gfx::TextureHandle t) { shown.insert(shown.end(), {slot, int32_t(t.id)}); };
     if (pipe.valid()) {
-        dev.setPipeline(pipe);
-        dev.setVertexBuffer(triangle_);
-        dev.setUniforms(0, u.rows, sizeof u.rows);
-        dev.setTexture(0, src.tex);
-        dev.setTexture(1, bloomTex.valid() ? bloomTex : black_);
-        dev.setTexture(2, tiltTex.valid() ? tiltTex : black_);
-        dev.setTexture(3, shaftTex.valid() ? shaftTex : black_);
+        place(0, src.tex);
+        place(1, bloomTex.valid() ? bloomTex : black_);
+        place(2, tiltTex.valid() ? tiltTex : black_);
+        place(3, shaftTex.valid() ? shaftTex : black_);
         const Lut* l = (mask & kPfLut) ? lut(find(PrismaType::Lut)->text) : nullptr;
-        dev.setTexture(4, l ? l->tex : black_);
-        if (mask & kPfUnderwaterDepth) dev.setTexture(14, depthTex);
+        place(4, l ? l->tex : black_);
+        if (mask & kPfUnderwaterDepth) place(14, depthTex);
         if (graphCompositePrepared)
             for (size_t i = 0; i < PrismaCompositeTextureLayout::kMaxGraphTextures; ++i)
-                dev.setTexture(int(i) + 5, i < graphImages.size() ? graphImages[i] : black_);
-        if (mask & kPfAutoExposure)
-            dev.setTexture(compositeLayout.exposureSlot, automaticExposure);
-        if (mask & kPfFlare) dev.setTexture(10, flareTex);
-        if (mask & kPfDirtTex) dev.setTexture(11, imageTexture(find(PrismaType::LensFlare)->text));
-        if (mask & kPfStreaks) dev.setTexture(12, streakTex);
-        if (mask & kPfHalation) dev.setTexture(13, haloTex);
-        dev.draw(3);
+                place(int(i) + 5, i < graphImages.size() ? graphImages[i] : black_);
+        if (mask & kPfAutoExposure) place(compositeLayout.exposureSlot, automaticExposure);
+        if (mask & kPfFlare) place(10, flareTex);
+        if (mask & kPfDirtTex) place(11, imageTexture(find(PrismaType::LensFlare)->text));
+        if (mask & kPfStreaks) place(12, streakTex);
+        if (mask & kPfHalation) place(13, haloTex);
     }
-    ++stats_.passes;
-    if (postStages > 0) dev.endPass();
     // The last stage draws into the caller's pass and leaves it open for UI.
-    const auto finalDraw = [&](gfx::PipelineHandle p, const void* uniforms, size_t size,
-                               std::initializer_list<std::pair<int, gfx::TextureHandle>> tex) {
-        dev.beginPass(out);
-        dev.setViewport({0, 0, outW, outH});
-        if (p.valid()) {
-            dev.setPipeline(p);
-            dev.setVertexBuffer(triangle_);
-            dev.setUniforms(0, uniforms, size);
-            for (auto& [slot, t] : tex) dev.setTexture(slot, t);
-            dev.draw(3);
-        }
-        ++stats_.passes;
-    };
-    PrismaSpaceRows post = {};
-    const auto postRows = [&](PrismaScreenPass pass, const PrismaEffect* e, int width, int height) -> const void* {
-        prismaScreenRows(post, pass, {e, width, height, compW, compH, 1, quality_, flip > 0.5f});
-        return post;
-    };
-    if (smaaRun) {
-        --postStages;
-        const Target edges = ldrTarget(set, kSmaaEdges, compW, compH);
-        const Target weights = ldrTarget(set, kSmaaWeights, compW, compH);
-        if (edges.tex.valid() && weights.tex.valid()) {
-            draw(set, edges, pipes_[kSmaaEdge], postRows(PrismaScreenPass::SmaaEdges, smaaEffect, compW, compH), sizeof post, {{0, cur.tex}});
-            draw(set, weights, pipes_[kSmaaWeight], postRows(PrismaScreenPass::SmaaWeights, smaaEffect, compW, compH), sizeof post,
-                 {{0, edges.tex}, {1, smaaArea_}, {2, smaaSearch_}});
-            const void* b = postRows(PrismaScreenPass::SmaaBlend, nullptr, compW, compH);
-            if (postStages == 0) {
-                finalDraw(pipes_[kSmaaBlend], b, sizeof post, {{0, cur.tex}, {1, weights.tex}});
-            } else {
-                const Target next = nextLdr(compW, compH);
-                draw(set, next, pipes_[kSmaaBlend], b, sizeof post, {{0, cur.tex}, {1, weights.tex}});
-                if (next.tex.valid()) cur = next;
-            }
-            smaaEncoded = true;
-        } else if (postStages == 0) {
-            // Lost the SMAA targets: still present the composite.
-            finalDraw(pipes_[kDown], postRows(PrismaScreenPass::Copy, nullptr, compW, compH), sizeof(SimpleU), {{0, cur.tex}});
-        }
-    }
-    if (aaAfter) {
-        --postStages;
-        const void* au = postRows(PrismaScreenPass::Fxaa, finalAa, compW, compH);
-        if (postStages == 0) {
-            finalDraw(pipes_[kFxaa], au, sizeof(SimpleU), {{0, cur.tex}});
-        } else {
-            const Target next = nextLdr(compW, compH);
-            draw(set, next, pipes_[kFxaa], au, sizeof(SimpleU), {{0, cur.tex}});
-            if (next.tex.valid()) cur = next;
-        }
-        fxaaEncoded = true;
-    }
-    if (fsrAfter) {
-        --postStages;
-        const Target upscaled = ldrTarget(set, kFsrOut, outW, outH);
-        const PrismaEffect* fsr = find(PrismaType::Fsr);
-        const void* easu = postRows(PrismaScreenPass::FsrLarger, fsr, outW, outH);
-        if (upscaled.tex.valid()) {
-            draw(set, upscaled, pipes_[kFsrEasu], easu, sizeof post, {{0, cur.tex}});
-            finalDraw(pipes_[kFsrRcas], postRows(PrismaScreenPass::FsrCrisp, fsr, outW, outH), sizeof post, {{0, upscaled.tex}});
-            fsrEncoded = true;
-        } else {
-            finalDraw(pipes_[kFsrEasu], easu, sizeof post, {{0, cur.tex}});
-            fsrEncoded = true;
-        }
-    }
+    PrismaDrawing::Ending ending;
+    ending.width = compW, ending.height = compH, ending.outWidth = outW, ending.outHeight = outH, ending.quality = quality_, ending.flipped = flip > 0.5f;
+    ending.smaa = smaaAfter ? smaaEffect : nullptr, ending.fxaa = aaAfter ? finalAa : nullptr, ending.larger = fsrAfter, ending.fsr = find(PrismaType::Fsr);
+    ending.area = smaaArea_, ending.search = smaaSearch_;
+    const auto ended = passes.finish(out, ending, pipe, {&u.rows[0][0], sizeof u.rows / sizeof(float)}, shown);
+    const bool smaaEncoded = ended.smaa, fsrEncoded = ended.larger;
+    if (ended.fxaa) fxaaEncoded = true;
 
     // Final GPU-free status snapshot. This records the ACTUAL last encoded
     // resolve for this stable view, not a hypothetical prepared shader or a
@@ -3768,261 +3406,20 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const bool compositeEncoded = pipe.valid();
     effectReport.compositeEncoded=compositeEncoded;
     effectReport.toneMappingEncoded=hdrFrame_&&compositeEncoded&&liveToneMapping;
-    const auto optIn = [](const char* key) { return prismaOptIn(key); };
-    for (const auto& authored : settings_.effects) {
-        EffectExecution state{};
-        state.type = authored.type;
-        state.authored = true;
-        if (!enabled_ || !settings_.enabled || !dev.gpuHealthy()) {
-            state.reason = "Prisma or GPU disabled";
-        } else if (!authored.enabled) {
-            state.reason = "effect disabled in camera profile";
-        } else if (int(quality_) < int(authored.minQuality)) {
-            state.reason = "below effect minimum quality tier";
-        } else {
-            state.requested = true;
-            const auto compositeBit = [&](uint32_t bit) {
-                state.pipelinePrepared = compositeEncoded;
-                state.encoded = compositeEncoded && (mask & bit) != 0;
-                if (!state.encoded)
-                    state.reason = "effect omitted from final composite or fallback variant";
-            };
-            const auto requireHdrFlag = [&](const char* key) {
-                if (!hdrFrame_) {
-                    state.requested = false;
-                    state.reason = "requires linear HDR output";
-                } else if (!optIn(key)) {
-                    state.requested = false;
-                    state.reason = std::string("opt-in disabled: ") + key;
-                }
-                return state.requested;
-            };
-            switch (authored.type) {
-            case PrismaType::Fxaa:
-                state.pipelinePrepared = pipes_[kFxaa].valid();
-                state.encoded = fxaaEncoded;
-                if (hdrFrame_ && temporalResolved)
-                    state.reason = "suppressed by canonical Temporal Resolve";
-                else if (!state.encoded)
-                    state.reason = state.pipelinePrepared ?
-                        "FXAA render target or composite unavailable" : "FXAA pipeline unavailable";
-                break;
-            case PrismaType::Bloom:
-                state.pipelinePrepared = pipes_[kPrefilter].valid() &&
-                    pipes_[kDown].valid() && pipes_[kUp].valid();
-                compositeBit(kPfBloom);
-                state.pipelinePrepared = pipes_[kPrefilter].valid() &&
-                    pipes_[kDown].valid() && pipes_[kUp].valid();
-                if (!state.encoded) state.reason = !state.pipelinePrepared ?
-                    "Bloom GPU pipelines unavailable" : "Bloom target/chain not composited";
-                break;
-            case PrismaType::TiltShift:
-                state.pipelinePrepared = pipes_[kDown].valid() && pipes_[kBlur].valid();
-                compositeBit(kPfTilt);
-                state.pipelinePrepared = pipes_[kDown].valid() && pipes_[kBlur].valid();
-                if (!state.encoded) state.reason = !state.pipelinePrepared ?
-                    "tilt/blur GPU pipelines unavailable" : "tilt target not composited";
-                break;
-            case PrismaType::SunShafts:
-                state.pipelinePrepared = pipes_[kShaftsPre].valid() &&
-                    pipes_[kShafts].valid();
-                compositeBit(kPfShafts);
-                state.pipelinePrepared = pipes_[kShaftsPre].valid() &&
-                    pipes_[kShafts].valid();
-                if (!state.encoded) state.reason = !shaftTex.valid() ?
-                    "sun unavailable or shaft target not produced" : "shaft composite failed";
-                break;
-            case PrismaType::Lut:
-                compositeBit(kPfLut);
-                if (!state.encoded) state.reason = "LUT missing/invalid or composite unavailable";
-                break;
-            case PrismaType::AutoExposure:
-                if (manualSelected) {
-                    // Manual EV is a pre-tonemap scalar in the final HDR
-                    // composite. It does not require any AE pipelines or
-                    // 1x1 exposure texture and cannot run alongside AE.
-                    state.pipelinePrepared = pipe.valid();
-                    state.encoded = effectReport.manualExposureEncoded;
-                    if (!state.encoded)
-                        state.reason = "manual EV final HDR composite unavailable";
-                } else if (requireHdrFlag("NEMI_PRISMA_AUTO_EXPOSURE")) {
-                    state.pipelinePrepared = pipes_[kExposureLog].valid() &&
-                        pipes_[kExposureReduce].valid() && pipes_[kExposureAdapt].valid();
-                    state.encoded = compositeEncoded && (mask & kPfAutoExposure) != 0;
-                    if (state.encoded && histogramRequested && !histogramEncoded && !exposureFrozenThisFrame) {
-                        state.degraded = true;
-                        state.reason = "histogram metering unavailable; log-average meter used";
-                    }
-                    if (!state.encoded) state.reason = !compositeLayout.valid ?
-                        "shader graph exceeds four texture bindings" :
-                        (!state.pipelinePrepared ? "exposure pipelines unavailable" :
-                         "exposure history/target or composite fallback unavailable");
-                }
-                break;
-            case PrismaType::DepthOfField:
-                // The legacy DoF pass is allowed in SDR as well when a
-                // project explicitly lowers minQuality. Report the actual
-                // runtime gate, not the stricter HDR rule of Temporal AA.
-                if (!optIn("NEMI_PRISMA_DOF")) {
-                    state.requested = false;
-                    state.reason = "disabled by NEMI_PRISMA_DOF=0";
-                } else {
-                    if (authored.get("intensity") <= 0 ||
-                        authored.get("maxBlur") <= 0) {
-                        state.requested = false;
-                        state.reason = "zero defocus intensity/maxBlur";
-                    } else {
-                        state.pipelinePrepared = pipes_[kDepthOfField].valid();
-                        state.encoded = depthOfFieldEncoded;
-                        if (!state.encoded) state.reason = state.pipelinePrepared ?
-                            "DoF depth/target unavailable" : "DoF pipeline unavailable";
-                        else if (dofMetricRequested && !dofMetricEncoded) {
-                            // The authored metric mode ran in legacy device
-                            // depth because camera near/far was not usable.
-                            state.degraded = true;
-                            state.reason = "metric focus rejected: invalid camera near/far; legacy depth used";
-                        }
-                    }
-                }
-                break;
-            case PrismaType::MotionBlur:
-                if (requireHdrFlag("NEMI_PRISMA_MOTION_BLUR")) {
-                    if (authored.get("intensity") <= 0 ||
-                        authored.get("maxPixels") <= 0) {
-                        state.requested = false;
-                        state.reason = "zero shutter intensity/maxPixels";
-                    } else {
-                        state.pipelinePrepared = pipes_[kMotionVectors].valid() &&
-                            pipes_[kMotionBlur].valid();
-                        state.encoded = motionBlurEncoded;
-                        if (!state.encoded) state.reason = !previousValid ?
-                            "no previous valid camera frame (cut/resize/first frame)" :
-                            (!state.pipelinePrepared ? "motion pipelines unavailable" :
-                             "velocity/depth/target unavailable");
-                    }
-                }
-                break;
-            case PrismaType::TemporalResolve:
-                if (requireHdrFlag("NEMI_PRISMA_TEMPORAL")) {
-                    if (quality_ != PrismaQuality::High) {
-                        state.requested = false;
-                        state.reason = "requires High tier";
-                    } else if (authored.get("historyWeight") <= 0) {
-                        state.requested = false;
-                        state.reason = "zero temporal history weight";
-                    } else {
-                        state.pipelinePrepared = pipes_[kTemporalResolve].valid();
-                        state.encoded = temporalResolved;
-                        if (!state.encoded) state.reason = rejectedHistory ?
-                            "camera temporal history denied or preflight rejected" :
-                            (!state.pipelinePrepared ? "temporal pipeline unavailable" :
-                             "temporal history/scene/depth/target unavailable");
-                    }
-                }
-                break;
-            case PrismaType::ShaderGraph:
-                state.pipelinePrepared = graphCompositePrepared;
-                state.encoded = graphCompositePrepared && compositeEncoded;
-                if (!state.encoded)
-                    state.reason = !graphInputsReady ?
-                        "Shader Graph source texture missing or failed to upload; fixed effects used" :
-                        "Shader Graph compile/composite failed; fixed effects fallback attempted";
-                break;
-            case PrismaType::AmbientOcclusion:
-                state.pipelinePrepared = pipes_[kAo].valid() && pipes_[kAoApply].valid();
-                state.encoded = aoEncoded;
-                if (!state.encoded) state.reason = authored.get("intensity") <= 0 ? "zero intensity" :
-                    (!state.pipelinePrepared ? "AO pipelines unavailable" : "AO depth/target unavailable");
-                break;
-            case PrismaType::ScreenSpaceReflections:
-                state.pipelinePrepared = pipes_[kSsr].valid();
-                state.encoded = ssrEncoded;
-                if (!state.encoded) state.reason = authored.get("intensity") <= 0 ? "zero intensity" :
-                    stats_.rtReflections ? (stats_.rtHybrid ? "rayTracedReflections hybrid: SSR feeds the ray-traced composite"
-                                            : stats_.rtSsrFallback ? "rayTracedReflections full: SSR only where every ray missed"
-                                                                   : "rayTracedReflections full mode owns the reflections") :
-                    (!state.pipelinePrepared ? "SSR pipeline unavailable" : "SSR depth/target unavailable");
-                break;
-            case PrismaType::RayTracedReflections:
-                state.pipelinePrepared = rtPass_ && rtPass_->ready() && pipes_[kRtComposite].valid();
-                state.encoded = stats_.rtReflections;
-                if (!state.encoded) state.reason = authored.get("intensity") <= 0 ? "zero intensity" :
-                    (stats_.rtReason.empty() ? std::string("ray-traced reflections did not run") : stats_.rtReason);
-                else if (!stats_.rtReason.empty()) { state.degraded = true; state.reason = stats_.rtReason; }
-                break;
-            case PrismaType::LensFlare:
-                compositeBit(kPfFlare);
-                state.pipelinePrepared = pipes_[kFlareGhost].valid() && pipes_[kPrefilter].valid();
-                if (state.encoded && !authored.text.empty() && !(mask & kPfDirtTex)) {
-                    state.degraded = true;
-                    state.reason = "dirt texture missing; procedural dirt used";
-                } else if (!state.encoded) state.reason = authored.get("intensity") <= 0 ? "zero intensity" :
-                    (!flareTex.valid() ? "flare targets/pipelines unavailable" : "flare composite failed");
-                break;
-            case PrismaType::Smaa:
-                state.pipelinePrepared = smaaWanted;
-                state.encoded = smaaEncoded;
-                if (!state.encoded) state.reason = smaaFailed_ ? "SMAA lookup textures unavailable" :
-                    (!state.pipelinePrepared ? "SMAA pipelines unavailable" : "SMAA targets or composite unavailable");
-                break;
-            case PrismaType::LensDistortion:
-                compositeBit(kPfDistort);
-                if (!state.encoded && std::fabs(authored.get("distortion")) <= 1e-4f && authored.get("panini") <= 1e-4f &&
-                    std::fabs(authored.get("scale") - 1.0f) <= 1e-4f && authored.get("chromatic") <= 1e-4f) {
-                    state.requested = false;
-                    state.reason = "all parameters neutral";
-                }
-                break;
-            case PrismaType::AnamorphicStreaks:
-                compositeBit(kPfStreaks);
-                if (!state.encoded && !streakTex.valid()) state.reason = "streak targets/pipelines unavailable or zero intensity";
-                break;
-            case PrismaType::Halation:
-                compositeBit(kPfHalation);
-                if (!state.encoded && !haloTex.valid()) state.reason = "halation targets/pipelines unavailable or zero intensity";
-                break;
-            case PrismaType::HeatHaze:
-                state.pipelinePrepared = compositeEncoded;
-                state.encoded = compositeEncoded && (mask & (kPfHaze | kPfShock)) != 0;
-                if (!state.encoded) state.reason = "zero amplitude and no shockwaves this frame";
-                break;
-            case PrismaType::Fsr:
-                state.pipelinePrepared = pipes_[kFsrEasu].valid() && pipes_[kFsrRcas].valid();
-                state.encoded = fsrEncoded;
-                if (!state.encoded) {
-                    if (temporalResolved || dlssResolved) state.reason = "temporal / external upscaler owns the output";
-                    else if (authored.get("renderScale") >= 0.999f) { state.requested = false; state.reason = "renderScale 1: nothing to upscale"; }
-                    else if (outW <= w && outH <= h) state.reason = "host renders at output size (call renderSizeForOutput before beginScene)";
-                    else state.reason = state.pipelinePrepared ? "FSR targets unavailable" : "FSR pipelines unavailable";
-                }
-                break;
-            case PrismaType::Dlss:
-                state.pipelinePrepared = externalUpscaler_ != nullptr;
-                state.encoded = dlssResolved;
-                if (!state.encoded) {
-                    if (temporalRequested) state.reason = "canonical Temporal Resolve owns the output";
-                    else state.reason = dlssReason.empty() ? std::string("external upscaler did not run") : dlssReason;
-                    if (!externalUpscaler_) state.requested = false;
-                }
-                break;
-            case PrismaType::Pixelate: compositeBit(kPfPixelate); break;
-            case PrismaType::ChromaticAberration: compositeBit(kPfCa); break;
-            case PrismaType::Sharpen: compositeBit(kPfSharpen); break;
-            case PrismaType::ColorGrade: compositeBit(kPfGrade); break;
-            case PrismaType::Posterize: compositeBit(kPfPosterize); break;
-            case PrismaType::Vignette: compositeBit(kPfVignette); break;
-            case PrismaType::Grain: compositeBit(kPfGrain); break;
-            case PrismaType::LensWater: compositeBit(kPfLensWater); break;
-            case PrismaType::Fade: compositeBit(kPfFade); break;
-            case PrismaType::Letterbox: compositeBit(kPfLetterbox); break;
-            default:
-                state.requested = false;
-                state.reason = "effect has no runtime execution mapping";
-                break;
-            }
-        }
-        effectReport.effects.push_back(std::move(state));
-    }
+    PrismaRan ran;
+    ran.does = mask, ran.quality = quality_, ran.alive = enabled_ && settings_.enabled && dev.gpuHealthy(), ran.shown = compositeEncoded, ran.hdr = hdrFrame_;
+    ran.exposureOn = prismaOptIn("NEMI_PRISMA_AUTO_EXPOSURE"), ran.focusOn = prismaOptIn("NEMI_PRISMA_DOF");
+    ran.shutterOn = prismaOptIn("NEMI_PRISMA_MOTION_BLUR"), ran.togetherOn = prismaOptIn("NEMI_PRISMA_TEMPORAL");
+    ran.larger = outW > w || outH > h, ran.corners = aoEncoded, ran.mirror = ssrEncoded, ran.focus = depthOfFieldEncoded, ran.shutter = motionBlurEncoded;
+    ran.together = temporalResolved, ran.fxaa = fxaaEncoded, ran.smaa = smaaEncoded, ran.fsr = fsrEncoded, ran.foreign = dlssResolved;
+    ran.metresAsked = dofMetricRequested, ran.metres = dofMetricEncoded, ran.before = previousValid, ran.refused = rejectedHistory;
+    ran.wantsTogether = temporalRequested, ran.manual = manualSelected, ran.manualShown = effectReport.manualExposureEncoded;
+    ran.exposure = (mask & kPfAutoExposure) != 0, ran.exposurePlace = compositeLayout.valid, ran.histogramAsked = histogramRequested;
+    ran.histogram = histogramEncoded, ran.frozen = exposureFrozenThisFrame, ran.graph = graphCompositePrepared, ran.graphPictures = graphInputsReady;
+    ran.shafts = shaftTex.valid(), ran.flare = flareTex.valid(), ran.streaks = streakTex.valid(), ran.halo = haloTex.valid();
+    ran.smaaReady = smaaWanted, ran.smaaFailed = smaaFailed_, ran.traced = stats_.rtReflections, ran.tracedReady = rtPass_ && rtPass_->ready();
+    ran.hybrid = stats_.rtHybrid, ran.mirrorBehind = stats_.rtSsrFallback, ran.hasForeign = externalUpscaler_ != nullptr;
+    for (const auto& authored : settings_.effects) effectReport.effects.push_back(prismaTold(ran, pipes_, authored, stats_.rtReason, dlssReason));
     const bool exposureEncoded=std::any_of(effectReport.effects.begin(),effectReport.effects.end(),[](const auto& state){
         return state.type==PrismaType::AutoExposure&&state.requested&&state.encoded&&!state.degraded;
     });

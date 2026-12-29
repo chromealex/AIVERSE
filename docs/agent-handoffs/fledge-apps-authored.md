@@ -211,4 +211,35 @@ and the object could not be read again). A patch with position and turn of an ob
 `tests/fledge/editor_ops.cpp`, the tests of the scene adapter, rotation and oriented colliders, `tests/editor/scene_entity_mcp.py` and
 `tools/mcp/test_transmute_stdio.py` pass. Studio's session and its tests were only checked for syntax. Not run: Studio, a build of the whole.
 
-Next step: saves of worlds, caves, collaboration on a map; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
+## Stage 114: caves
+
+`cave_ops.fdg` has both operations of caves: the ray (cut to the cube of a chart; the ground of a chart is hit by `ray_triangle` of the package
+geometry) and the edits of brush, recipe, shafts and charts of a planet. `CaveOps.cpp` reads and checks documents with the engine. Of
+`TerraWeavePlanetCavernsDoc.h` only the reader and the frames are left, which Studio uses; `TerraWeaveCavernsOps.h` is gone.
+
+Checked: 6,500 random calls on flat maps and planets, with old and broken documents, old server against new, the whole map after every fifth: the same
+but for the order of refusals where a call has two mistakes. `tests/terraweave_caverns_editor_test.cpp` and `tests/fledge/editor_ops.cpp` pass.
+Studio's files, `StudioTerrainGeometryTests.cpp` (its charts are written as documents now) and the preview test were only checked for syntax.
+A dab is slower than before, see the table in `docs/fledge/apps.md`. Not run: Studio, a build of the whole.
+
+## Stage 115: saves of worlds
+
+`world_save_ops.fdg` has the 23 operations on saves, their jobs, the pair of servers and the two settings of the simulation. It checks every number and
+name and makes a plan of them; `WorldPersistenceOps.cpp` opens the save with the library of worlds and does the plan, now or in a job. The jobs and the
+servers belong to the `Workspace` (`worldOperators`).
+
+Checked: 6,100 random calls, old server against new, with real saves, forks, checkpoints and jobs, and the files after them: the same but for the order
+of refusals. `tests/world/world_persistence_mcp_test.py` passes, with the pair of servers too (a server built before this stage).
+`tests/fledge/editor_ops.cpp` passes. `WorldOperatorJobs.h` (threads) and `AuthorityPools.h` (programs) are still C++. Not run: Studio, a build of the whole.
+
+## Stage 116: models from pictures, generators and packs
+
+`model_part_ops.fdg` has 11 operations: views and references of a picture, outlines, generators with their variants, packs for the catalog. It checks
+the parameters, chooses between creating and replacing a source, writes the definition of a pack and builds the call that publishes one.
+`ModelPartOps.cpp` (one file instead of three) reads pictures and packs and calls the library of models.
+
+Checked: 3,560 random calls, old server against new, and the files after them: the same, but an error of another operation has "modeling: " once
+instead of twice. `modeling_asset_pack` (139 checks), `modeling_image_text_mcp` and `tests/fledge/editor_ops.cpp` pass. Not run: Studio, a build of
+the whole.
+
+Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

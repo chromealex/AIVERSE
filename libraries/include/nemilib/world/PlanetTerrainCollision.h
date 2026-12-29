@@ -7,6 +7,7 @@
 #include "engine/physics/PhysisBox3D.h"
 #include <algorithm>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace nemi::lib::worldprocess {
@@ -34,7 +35,7 @@ public:
             (surface!=surface_&&surface->corners!=surface_->corners)))return false;
         const auto requested=planPlanetTerrainTiles(*surface,body,config);
         if(!requested)return false;
-        const auto& cube=surface->cubeOf(body);
+        const auto heights=std::span<const int16_t>(surface->corners).subspan(def.cornerBase,6*per);
         std::vector<Entry> next;next.reserve(requested->size());
         std::vector<physics::BodyDesc> descriptions;descriptions.reserve(requested->size());
         std::vector<size_t> changed;changed.reserve(requested->size());
@@ -44,19 +45,9 @@ public:
             const auto [f,x,y]=key;
             Entry e;e.face=f;e.x=x;e.y=y;
             const int w=std::min(tile,n-x),h=std::min(tile,n-y);
-            e.heights.reserve(size_t(w+1)*size_t(h+1));
-            for(int j=0;j<=h;++j)for(int i=0;i<=w;++i){
-                const int cx=x+i,cy=y+j;
-                const auto height=surface->corner(body,f,cx,cy);
-                const auto radius=def.radius+Real::fromRatio(height,16);
-                if(radius<=Real{}||radius>Real::fromInt(1500))return false;
-                if(cx==0||cx==n||cy==0||cy==n){
-                    int ids[3];const int count=cube.cornerDuplicates(f,cx,cy,ids);
-                    for(int k=0;k<count;++k)
-                        if(surface->corners[def.cornerBase+size_t(ids[k])]!=height)return false;
-                }
-                e.heights.push_back(height);
-            }
+            e.heights.resize(size_t(w+1)*size_t(h+1));
+            const fledge::PlanetPiece piece{f,x,y,w,h};
+            if(!fledge::pieceHeights(heights,n,piece,def.radius,std::span(e.heights)))return false;
             if(fine)for(int j=0;j<h;++j)for(int i=0;i<w;++i){
                 const terraweave::PlanetTrackKey cell{f,x+i,y+j};
                 if(const auto* mesh=fine->cell(body,cell))e.fineCells.emplace(cell,*mesh);
@@ -70,61 +61,27 @@ public:
                 e.handle=old->handle;retained.insert(e.handle);
             }else{
                 physics::BodyDesc d;d.motion=physics::Motion::Static;d.shape=physics::ShapeKind::Mesh;
-                if(e.fineCells.empty()){
-                    // Original coarse path and indices stay byte-compatible.
-                    d.vertices.reserve(e.heights.size());d.indices.reserve(size_t(w)*h*6);
-                    for(int j=0;j<=h;++j)for(int i=0;i<=w;++i){
-                        const auto radius=def.radius+Real::fromRatio(surface->corner(body,f,x+i,y+j),16);
-                        d.vertices.push_back(physics::physisB3(cube.cornerDir(f,x+i,y+j)*radius));
-                    }
-                    for(int j=0;j<h;++j)for(int i=0;i<w;++i){
-                        const int32_t a=j*(w+1)+i,b=a+1,c=a+w+1,q=c+1;
-                        d.indices.insert(d.indices.end(),{a,c,q,a,q,b});
-                    }
-                }else{
-                    // Match Scene's existing mesh admission limits, and
-                    // weld exact body-local points within this tile. The
-                    // tile's original coarse triangles are REPLACED, not
+                fledge::PieceMesh mesh;
+                if(e.fineCells.empty())mesh=fledge::pieceMesh(std::span<const int16_t>(e.heights),n,piece,def.radius,nullptr);
+                else{
+                    // The tile's original coarse triangles are REPLACED, not
                     // layered beneath the detailed contact geometry.
-                    constexpr size_t maxVertices=65536,maxTriangles=131072;
-                    std::map<terraweave::PlanetSnowPoint,int32_t> welded;
-                    auto vertex=[&](const terraweave::PlanetSnowPoint& point)->int32_t{
-                        if(const auto it=welded.find(point);it!=welded.end())return it->second;
-                        if(d.vertices.size()>=maxVertices)return -1;
-                        const auto id=int32_t(d.vertices.size());
-                        d.vertices.push_back(physics::physisB3(terraweave::planetSnowVec3(point)));
-                        welded.emplace(point,id);return id;
-                    };
-                    auto triangle=[&](int32_t a,int32_t b,int32_t c){
-                        if(a<0||b<0||c<0||a==b||b==c||a==c||d.indices.size()/3>=maxTriangles)return false;
-                        const auto& A=d.vertices[size_t(a)];const auto& B=d.vertices[size_t(b)];const auto& C=d.vertices[size_t(c)];
-                        const double ux=double(B.x)-A.x,uy=double(B.y)-A.y,uz=double(B.z)-A.z;
-                        const double vx=double(C.x)-A.x,vy=double(C.y)-A.y,vz=double(C.z)-A.z;
-                        if((uy*vz-uz*vy)*A.x+(uz*vx-ux*vz)*A.y+(ux*vy-uy*vx)*A.z<=0)return false;
-                        d.indices.insert(d.indices.end(),{a,b,c});return true;
-                    };
-                    auto coarse=[&](int i,int j){
-                        const auto r=def.radius+Real::fromRatio(surface->corner(body,f,i,j),16);
-                        return vertex(terraweave::planetSnowPoint(cube.cornerDir(f,i,j)*r));
-                    };
+                    std::vector<int32_t> firsts;std::vector<int64_t> places;std::vector<uint32_t> inside;
                     for(int j=0;j<h;++j)for(int i=0;i<w;++i){
-                        const auto it=e.fineCells.find({f,x+i,y+j});
-                        if(it==e.fineCells.end()){
-                            const auto a=coarse(x+i,y+j),b=coarse(x+i+1,y+j),
-                                       c=coarse(x+i,y+j+1),q=coarse(x+i+1,y+j+1);
-                            if(!triangle(a,c,q)||!triangle(a,q,b))return false;
-                        }else{
-                            const auto& mesh=*it->second;
-                            if(mesh.indices.size()/3>maxTriangles-d.indices.size()/3)return false;
-                            std::vector<int32_t> remap;remap.reserve(mesh.vertices.size());
-                            for(const auto& v:mesh.vertices){
-                                const auto id=vertex(v.position);if(id<0)return false;remap.push_back(id);
-                            }
-                            for(size_t k=0;k<mesh.indices.size();k+=3)
-                                if(!triangle(remap[mesh.indices[k]],remap[mesh.indices[k+1]],remap[mesh.indices[k+2]]))return false;
+                        firsts.push_back(int32_t(places.size()/3));firsts.push_back(int32_t(inside.size()));
+                        if(const auto it=e.fineCells.find({f,x+i,y+j});it!=e.fineCells.end()){
+                            for(const auto& v:it->second->vertices)places.insert(places.end(),v.position.begin(),v.position.end());
+                            inside.insert(inside.end(),it->second->indices.begin(),it->second->indices.end());
                         }
                     }
+                    firsts.push_back(int32_t(places.size()/3));firsts.push_back(int32_t(inside.size()));
+                    const fledge::PieceDetails details{firsts,places,inside};
+                    mesh=fledge::pieceMesh(std::span<const int16_t>(e.heights),n,piece,def.radius,&details);
+                    if(mesh.spots.empty())return false;
                 }
+                d.vertices.resize(mesh.spots.size()/3);
+                for(size_t k=0;k<d.vertices.size();++k)d.vertices[k]={mesh.spots[3*k],mesh.spots[3*k+1],mesh.spots[3*k+2]};
+                d.indices=std::move(mesh.corners);
                 changed.push_back(index);descriptions.push_back(std::move(d));
             }
             next.push_back(std::move(e));

@@ -1,4 +1,5 @@
 #include "engine/render/NereidWaterGovernor.h"
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <stdexcept>

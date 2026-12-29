@@ -15,6 +15,15 @@
 
 using namespace nemi::render::hybrid;
 namespace {
+// The numbers a trace gives to its kernel, as engine/fledge/ao_passes.fdg writes them.
+struct alignas(16) HybridAoSoftwareTraceParams {
+ uint32_t counts[4]; // rays, triangles, nodes, max visits
+ float originPadding[4]; // BVH local origin xyz; conservative AABB padding
+ float settings[4]; // absolute distance error, max interval width, barycentric guard, parallel guard
+ uint32_t traversal[4]; // absolute root node, instance capacity, atlas texels, history source
+ float transmissionSettings[4]; // visibility/throughput interval tolerance, reserved
+};
+static_assert(sizeof(HybridAoSoftwareTraceParams)==80);
 using namespace nemi;
 using Key=std::pair<uint32_t,uint32_t>;
 // CPU emulation of the shader's independent rank writes; detects collisions,

@@ -1,7 +1,6 @@
 // Models for the operations of apps/editor/fledge/modeling_ops.fdg: files, and what libraries/modeling makes of a document.
 #include "ModelingOps.h"
 #include "FledgeOps.h"
-#include "ModelingPackOps.h"
 #include "BrandingOps.h"
 #include "PrismaOps.h"
 #include "StudioPlugin.h"
@@ -458,8 +457,7 @@ std::optional<Json> modelAnswer(const Workspace& ws, const std::string& what, co
 void registerModelingOps(Workspace& ws) {
     registerPhotoFoliageOps(ws);
     registerStudioPlugins(ws);
-    registerModelingGeneratorOps(ws);
-    registerModelingPackOps(ws);   // asset packs for the package catalog
+    registerFledgeOps(ws, "modelparts");   // pictures, generators and packs for the catalog of packages
     registerFledgeOps(ws, "modeling");
 }
 } // namespace nemi::editor

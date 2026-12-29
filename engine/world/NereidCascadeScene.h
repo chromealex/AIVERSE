@@ -64,170 +64,21 @@ inline bool sameNereidCascadeSource(const NereidCascadeSource& a,
 // Build transition geometry ONLY on a presentation-owned copy. When a
 // linked water body exists, extend the top or foot ribbon into its horizontal
 // surface at the body's current elevation. No changes to ECS source points.
-inline lib::nereid::WaterCascadeComponent connectedNereidCascade(
+// In Fledge: engine/fledge/water_scene.fdg, engine/world/fledge/WaterScene.cpp.
+lib::nereid::WaterCascadeComponent connectedNereidCascade(
         const NereidCascadeSource& source,
         std::optional<Real> inletLevel,
-        std::optional<Real> outletLevel) {
-    auto result=source.cascade;
-    if(result.points.size()<2 || result.points.size()>126 ||
-       !std::isfinite(source.joinLength) ||
-       source.joinLength<=0 || source.joinLength>50.f)
-        return result;
-    const auto dir=[&](size_t i,size_t j) {
-        const auto& a=result.points[i].position;
-        const auto& b=result.points[j].position;
-        Vec2 d{b.x-a.x,b.z-a.z};
-        const Real len=d.length();
-        if(len>Real{})return d/len;
-        // Purely vertical drop: pick the forward direction perpendicular
-        // to the cascade's authored horizontal ribbon-width axis.
-        d={-result.widthAxis.y,result.widthAxis.x};
-        const Real fallback=d.length();
-        return fallback>Real{} ? d/fallback : Vec2{1_fx,0_fx};
-    };
-    const Real extension=fromQ16(
-        int64_t(std::llround(double(source.joinLength)*kQ16One)));
-    // Compute directions before changing the source-point indices.
-    const Vec2 firstDir=dir(0,1);
-    const Vec2 lastDir=dir(result.points.size()-2,result.points.size()-1);
-    if(source.inletWaterId && inletLevel &&
-       *inletLevel>=result.points.front().position.y) {
-        auto first=result.points.front();
-        first.position.x-=firstDir.x*extension;
-        first.position.z-=firstDir.y*extension;
-        first.position.y=*inletLevel;
-        result.points.insert(result.points.begin(),first);
-    }
-    if(source.outletWaterId && outletLevel &&
-       *outletLevel<=result.points.back().position.y) {
-        auto last=result.points.back();
-        last.position.x+=lastDir.x*extension;
-        last.position.z+=lastDir.y*extension;
-        last.position.y=*outletLevel;
-        result.points.push_back(last);
-    }
-    return result;
-}
-
+        std::optional<Real> outletLevel);
 // Presentation-only shoreline-aware extension policy. The outer join
 // end must lie within the linked water footprint, and both edges are
 // clipped inward to stay inside the water. Rivers also interpolate their
 // authored bank half-width along the closest spline segment.
-inline double nereidLinkedRiverHalfWidth(const NereidSceneSurface& water,
-                                         Vec3 sample,double fallback) {
-    if(!water.useGeometry || !water.geometry.enabled ||
-       water.geometry.kind!=lib::nereid::WaterGeometryKind::RiverSpline ||
-       !lib::nereid::validWaterGeometry(water.geometry))return fallback;
-    const auto& points=water.geometry.points;
-    double best=std::numeric_limits<double>::infinity();
-    double halfWidth=fallback;
-    const double x=sample.x.toDouble(),z=sample.z.toDouble();
-    for(size_t i=1;i<points.size();++i) {
-        const double ax=points[i-1].x.toDouble(),az=points[i-1].z.toDouble();
-        const double dx=points[i].x.toDouble()-ax;
-        const double dz=points[i].z.toDouble()-az;
-        const double lenSq=dx*dx+dz*dz;
-        if(lenSq<=1e-12)continue;
-        const double t=std::clamp(((x-ax)*dx+(z-az)*dz)/lenSq,0.0,1.0);
-        const double ddx=x-(ax+dx*t),ddz=z-(az+dz*t);
-        const double dist=ddx*ddx+ddz*ddz;
-        if(dist<best) {
-            best=dist;
-            halfWidth=points[i-1].halfWidth.toDouble()*(1.0-t)+
-                      points[i].halfWidth.toDouble()*t;
-        }
-    }
-    return halfWidth;
-}
-inline lib::nereid::WaterCascadeComponent connectedNereidCascade(
+lib::nereid::WaterCascadeComponent connectedNereidCascade(
         const NereidCascadeSource& source,
         const NereidSceneSurface* inlet,
-        const NereidSceneSurface* outlet) {
-    auto result=source.cascade;
-    if(result.points.size()<2 || result.points.size()>126 ||
-       !std::isfinite(source.joinLength) ||
-       source.joinLength<0.1f || source.joinLength>50.f)
-        return result;
-    const auto direction=[&](size_t a,size_t b) {
-        const Vec3 from=result.points[a].position;
-        const Vec3 to=result.points[b].position;
-        Vec2 d{to.x-from.x,to.z-from.z};
-        if(d.length()<=Real{})d={
-            -result.widthAxis.y,result.widthAxis.x};
-        const Real len=d.length();
-        return len>Real{}?d/len:Vec2{1_fx,0_fx};
-    };
-    const Vec2 startDir=direction(0,1);
-    const Vec2 endDir=direction(result.points.size()-2,result.points.size()-1);
-    const Vec2 widthAxis=result.widthAxis/result.widthAxis.length();
-    const Real extension=fromQ16(int64_t(std::llround(
-        double(source.joinLength)*kQ16One)));
-    const auto fitJoin=[&](const NereidSceneSurface& water,
-                           lib::nereid::WaterCascadePoint p) -> std::optional<
-                           lib::nereid::WaterCascadePoint> {
-        const auto* geometry=water.useGeometry?&water.geometry:nullptr;
-        p.position.y=water.body.surfaceY;
-        const auto covers=[&](Vec3 position) {
-            return lib::nereid::coversWaterBody(water.body,geometry,position);
-        };
-        if(source.requireFootprint && !covers(p.position))
-            return std::nullopt;
-        const double authored=p.halfWidth.toDouble();
-        const double desired=nereidLinkedRiverHalfWidth(water,p.position,authored);
-        const double blended=authored+(desired-authored)*
-                             double(source.joinWidthBlend);
-        const double width=std::clamp(blended,0.10,1000.0);
-        auto asFixed=[](double v) {
-            return fromQ16(int64_t(std::llround(v*kQ16One)));
-        };
-        if(!source.requireFootprint) {
-            p.halfWidth=asFixed(width);
-            return p;
-        }
-        const auto fits=[&](Real half) {
-            const Vec3 left{
-                p.position.x-widthAxis.x*half,
-                p.position.y,
-                p.position.z-widthAxis.y*half};
-            const Vec3 right{
-                p.position.x+widthAxis.x*half,
-                p.position.y,
-                p.position.z+widthAxis.y*half};
-            return covers(left)&&covers(right);
-        };
-        Real upper=asFixed(width),lower=Real{};
-        if(!fits(upper)) {
-            // Fixed-point binary search; connected strip cannot protrude
-            // outside the bank at the exterior join cross-section.
-            for(int i=0;i<18;++i) {
-                const Real mid=fromQ16(q16(lower)+
-                    (q16(upper)-q16(lower))/2);
-                if(fits(mid))lower=mid;else upper=mid;
-            }
-            upper=lower;
-        }
-        if(upper<Real::fromRatio(1,10))return std::nullopt;
-        p.halfWidth=upper;
-        return p;
-    };
-    if(source.inletWaterId && inlet && inlet->body.enabled &&
-       inlet->body.surfaceY>=result.points.front().position.y) {
-        auto candidate=result.points.front();
-        candidate.position.x-=startDir.x*extension;
-        candidate.position.z-=startDir.y*extension;
-        if(const auto matched=fitJoin(*inlet,candidate))
-            result.points.insert(result.points.begin(),*matched);
-    }
-    if(source.outletWaterId && outlet && outlet->body.enabled &&
-       outlet->body.surfaceY<=result.points.back().position.y) {
-        auto candidate=result.points.back();
-        candidate.position.x+=endDir.x*extension;
-        candidate.position.z+=endDir.y*extension;
-        if(const auto matched=fitJoin(*outlet,candidate))
-            result.points.push_back(*matched);
-    }
-    return result;
-}
+        const NereidSceneSurface* outlet);
+// Foam on the added piece at the top or at the foot, `steps` parts long.
+void whitenNereidSeam(lib::nereid::WaterCascadeMesh& mesh,int steps,bool foot);
 
 inline render::Mesh uploadNereidCascade(gfx::Device& device,
         const lib::nereid::WaterCascadeMesh& cpu,
@@ -430,35 +281,8 @@ public:
                 joined.points.front().position!=slot.source.cascade.points.front().position;
             const bool outletStitched=joined.points.size()>slot.source.cascade.points.size() &&
                 joined.points.back().position!=slot.source.cascade.points.back().position;
-            const size_t steps=opts.stepsPerSegment;
-            const size_t count=cpu.vertices.size();
-            if(inletStitched && count>=steps*8) {
-                for(size_t i=0;i<steps;++i) {
-                    const float t=float(i)/float(steps);
-                    const float u=float(i+1)/float(steps);
-                    const size_t base=i*8;
-                    for(size_t k:{size_t(0),size_t(1),size_t(4),size_t(5)})
-                        cpu.vertices[base+k].foam=std::max(
-                            cpu.vertices[base+k].foam,(1.f-t)*0.9f);
-                    for(size_t k:{size_t(2),size_t(3),size_t(6),size_t(7)})
-                        cpu.vertices[base+k].foam=std::max(
-                            cpu.vertices[base+k].foam,(1.f-u)*0.9f);
-                }
-            }
-            if(outletStitched && count>=steps*8) {
-                const size_t first=count-steps*8;
-                for(size_t i=0;i<steps;++i) {
-                    const float t=float(i)/float(steps);
-                    const float u=float(i+1)/float(steps);
-                    const size_t base=first+i*8;
-                    for(size_t k:{size_t(0),size_t(1),size_t(4),size_t(5)})
-                        cpu.vertices[base+k].foam=std::max(
-                            cpu.vertices[base+k].foam,t*0.9f);
-                    for(size_t k:{size_t(2),size_t(3),size_t(6),size_t(7)})
-                        cpu.vertices[base+k].foam=std::max(
-                            cpu.vertices[base+k].foam,u*0.9f);
-                }
-            }
+            if(inletStitched)whitenNereidSeam(cpu,opts.stepsPerSegment,false);
+            if(outletStitched)whitenNereidSeam(cpu,opts.stepsPerSegment,true);
             auto replacement=uploadNereidCascade(device,cpu,slot.source.style);
             if(!replacement.vb.valid() || !replacement.ib.valid() ||
                replacement.indexCount==0) {

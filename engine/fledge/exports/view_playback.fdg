@@ -1,0 +1,8 @@
+// The C function of what plays effects of the GPU (fx_playback.fdg), to be made and called in a memory of its own. `host` is the C++ object (AskDoor.h),
+// `at` what an operation wants. FACTS gives the address of its numbers for C.
+use fx_playback
+
+@export(nemi_fdg_fx_playback) fn fx_playback_of(host, move_kernel, sort_kernel, pack_kernel: ptr) -> fn(fx_playback.PlaybackDo, ptr, long, long, ptr) -> long {
+	let s = fx_playback.playback(host, move_kernel, sort_kernel, pack_kernel)
+	return (what, by, a, b, at) => fx_playback.operate(s, what, by, a, b, at)
+}

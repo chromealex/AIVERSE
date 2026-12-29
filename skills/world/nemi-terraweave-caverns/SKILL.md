@@ -235,7 +235,7 @@ Read `engine/world/TerraWeaveCavernsVolumeSnapshot.h`, `engine/world/TerraWeaveC
 
 ## Stage 19 — native Terrain editor SDF brush, MapDoc save and Undo/Redo (2026-11-23)
 
-Read `engine/world/TerraWeaveCavernsArchive.h`, `apps/editor/core/TerraWeaveCavernsOps.h`, apps/editor/windows/TerrainWindow.cpp, `tests/terraweave_caverns_editor_test.cpp` and `docs/agent-handoffs/caverns-stage19-2026-11-23.md`.
+Read `engine/world/TerraWeaveCavernsArchive.h`, `apps/editor/fledge/cave_ops.fdg`, apps/editor/windows/TerrainWindow.cpp, `tests/terraweave_caverns_editor_test.cpp` and `docs/agent-handoffs/caverns-stage19-2026-11-23.md`.
 
 - Map persistence contract: `MapDoc::extra["terraweaveCaverns"]` (serialized through the normal MapDoc route), schema `version=1`, `generatorVersion`, `sourceRevision`, full cave `settings`, `entrances`, and ordered `stamps`. Use `caveSnapshotToJson(snapshot)` and `caveSnapshotFromJson(json)`; both canonicalize/validate the SDF authoring data. Persist deterministic input data, never rendered mesh or GPU buffers. This is a map-format addition; runtime loader still needs an explicit bridge.
 - `registerTerraWeaveCavernsOps(ws)` is invoked by existing `registerTerraWeaveOps(ws)`. Shared native-editor/MCP/HTML5 operation: `Workspace::call("terraweave_caverns_paint", args)`. `mode=carve|fill` requires integer `xCm,yCm,zCm` and optional `radiusCm` (default 400); `mode=erase` requires stable `stampId`; `mode=get` returns `snapshot`. Responses include `stampCount,revision` and the created/removed `stampId` where applicable.
