@@ -17,7 +17,7 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Old and new C++ side by side on random and spoiled input: 685,000 lines equal, 109,000 more after the changes for speed. `tests/fledge/items.cpp` has the
   digests of the C++, the same with gcc and clang.
 - Times: `docs/fledge/sim.md`. Slower by 10 to 150 ns: calls that only fill rows from maps of C++. That ends when the items themselves are in Fledge.
-@TESTS@
+- On Linux with gcc in the engine: `fledge_items`, `library_policy_mechanics`, `library_oath`, `library_oath_inventory`, `fledge_face_shapes` passed.
 ## Not run
 
 Metal, WebAssembly, MSVC, macOS, iOS, Android and the whole suite.

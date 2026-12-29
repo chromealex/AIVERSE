@@ -14,7 +14,7 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
   digests of the C++, the same with gcc and clang.
 - Times: `docs/fledge/sim.md`; 3 to 4 times as fast, because a plan is checked once and not for each run, and heaps of numbers replace sets.
   Slower: the demand of a small plan, 1.7 against 0.8 us.
-@TESTS@
+- On Linux with gcc in the engine: `fledge_workflows`, `library_process_simulation`, `library_process_optimizer`, `library_process_validation` passed.
 ## Not run
 
 Metal, WebAssembly, MSVC, macOS, iOS, Android and the whole suite.
