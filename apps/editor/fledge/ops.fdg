@@ -202,6 +202,7 @@ fn with_text(path: str, answer: data.Node) -> data.Node {
 	return out
 }
 
+// `step["stroke"]` of these: it goes on with the last step to undo.
 // Puts `value` under `key` of the open map as one step to undo; `cells` are [x0, y0, x1, y1] of what changed.
 fn map_part(key: str, value: data.Node, cells: [int], note: str, answer: data.Node) -> data.Node {
 	let out = _step("map", data.text_of(key))
