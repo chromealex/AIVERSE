@@ -4,6 +4,7 @@ use agent_settings as agents
 use agent_work
 use asset_links as links
 use atlas
+use atlas_rules
 use audio_bank as sounds
 use geometry/outline as outlines
 use build_files as game_parts
@@ -15,6 +16,7 @@ use cell_rows
 use cells as layers
 use game_data as data
 use game_files
+use game_rows
 use globs
 use ground
 use handles
@@ -103,6 +105,61 @@ use wizard_tutorial
 	insert(out, 0, m.y0)
 	return out
 }
+
+// The rules of atlases (atlas_rules.fdg). Documents come as rows, see _spots; `spots` of "atlas" of a game.
+@export(nemi_editor_fdg_atlas_config) fn atlas_config(texts: [u8], spots: [int], profile: str) -> [int]! {
+	let c = atlas_rules.config(_doc(texts, spots), profile)?
+	return [c.most_page, c.padding, c.extrude, c.most_texture, c.mip_levels, int(c.enabled), int(c.pow2), int(c.trim), int(c.png)]
+}
+
+// `spots`: a list of the "groups" and "files". Gives the group, the kind, the key of its pages when it is solid and when it is not of
+// each path, and puts 12 numbers of each into `numbers`.
+@export(nemi_editor_fdg_atlas_props) fn atlas_props(texts: [u8], spots: [int], paths: [str], grids: [u8], trim: bool, numbers: [int]) -> [str] {
+	let all = atlas_rules.rules(_doc(texts, spots))
+	let out: [str] = []
+	for i in 0..len(paths) {
+		let p = atlas_rules.props_of(all, paths[i], trim, grids[i]!=0)
+		push(out, p.group)
+		push(out, p.kind)
+		push(out, atlas_rules.group_key(p, true))
+		push(out, atlas_rules.group_key(p, false))
+		let yes = [p.no_atlas, p.repeat, p.rotate, p.mips, p.trim, p.split_alpha, p.mesh, p.tight, p.frames]
+		for k in 0..9 { numbers[12*i+k] = int(yes[k]) }
+		numbers[12*i+9] = p.padding
+		numbers[12*i+10] = p.extrude
+		numbers[12*i+11] = p.corners
+	}
+	return out
+}
+
+// Paths of the sheets in a document: width and height of a frame, then the path.
+@export(nemi_editor_fdg_atlas_sheets) fn atlas_sheets(texts: [u8], spots: [int]) -> [str] {
+	return _sheets(_doc(texts, spots))
+}
+
+// The same for the text of a file; nothing when it cannot be read.
+@export(nemi_editor_fdg_atlas_sheets_of) fn atlas_sheets_of(text: [u8]) -> [str] {
+	if let d = game_rows.open(text) { return _sheets(d) }
+	return []
+}
+
+// "8 16 sprites/a.png"
+fn _sheets(d: game_rows.Doc) -> [str] = map(atlas_rules.sheets(d), s => $"{s.wide} {s.tall} {s.path}")
+
+@export(nemi_editor_fdg_atlas_seen) fn atlas_seen(px: [u32], w, h: int, trim: bool, out: [int]) {
+	let seen = atlas_rules.seen(px, w, h, trim)
+	for i in 0..5 { out[i] = seen[i] }
+}
+
+@export(nemi_editor_fdg_atlas_draw) fn atlas_draw(page: [u32], wide: int, px: [u32], w, h, x, y: int, turned: bool, more: int) {
+	atlas_rules.draw(page, wide, px, w, h, x, y, turned, more)
+}
+
+@export(nemi_editor_fdg_atlas_draw_shape) fn atlas_draw_shape(page: [u32], wide: int, px: [u32], w, h, x, y: int, turned: bool, shape: [int]) {
+	atlas_rules.draw_shape(page, wide, px, w, h, x, y, turned, shape)
+}
+
+@export(nemi_editor_fdg_atlas_page_name) fn atlas_page_name(group: str) -> str = atlas_rules.page_name(group)
 
 @export(nemi_editor_fdg_atlas_outline) fn atlas_outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
 	return outlines.around(alpha, w, h, corners, saving, units)
@@ -338,11 +395,11 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 }
 
 @export(nemi_editor_fdg_cells_disc) fn cells_disc(w, h: int, at: [u8], x, y, radius, item: int) {
-	layers.disc(_layer(w, h, at), x, y, radius, item)
+	layers.disc(at, w, h, x, y, radius, item)
 }
 
 @export(nemi_editor_fdg_cells_rect) fn cells_rect(w, h: int, at: [u8], x0, y0, x1, y1, item: int) {
-	layers.rect(_layer(w, h, at), x0, y0, x1, y1, item)
+	layers.rect(at, w, h, x0, y0, x1, y1, item)
 }
 
 @export(nemi_editor_fdg_cells_raise) fn cells_raise(w, h: int, at: [i16], x, y, radius, by: int) {
@@ -350,7 +407,7 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 }
 
 @export(nemi_editor_fdg_cells_ramps) fn cells_ramps(w, h: int, at: [u8], levels: [i8], out: [u8]) {
-	layers.ramps(_layer(w, h, at), levels, out)
+	layers.ramps(at, w, h, levels, out)
 }
 
 @export(nemi_editor_fdg_cells_mirror_8) fn cells_mirror_8(at: [u8], w, h, first: int, turned: bool) {
@@ -374,7 +431,7 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 }
 
 @export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels, fields: [i8], amounts: [u8], step: int, things: [int], names: [u8]) -> [u8] {
-	return layers.letters(_layer(w, h, at), levels, fields, amounts, step, things, names)
+	return layers.letters(at, w, h, levels, fields, amounts, step, things, names)
 }
 
 @export(nemi_editor_fdg_rows_read) fn rows_read(letters: [u8], ends: [int], w, h: int, at: [u8], kind: int) {
@@ -599,9 +656,18 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 	pictures.green_down(pictures.Picture { w: w, h: h, px: px })
 }
 
-// One part of the work of the game wizard (Wizard.h). Both texts are documents.
-@export(nemi_editor_fdg_wizard) fn wizard(part, game: str) -> str! {
-	let g = wizard_kit.open(game)?
+// The rows of JsonRows, four numbers each: the engine has the type itself.
+fn _spots(from: [int]) -> [data.TextSpot] {
+	let out = array(len(from)/4, data.TextSpot { kind: 0, from: 0, to: 0, count: 0 })
+	for i in 0..len(out) { out[i] = data.TextSpot { kind: from[4*i], from: from[4*i+1], to: from[4*i+2], count: from[4*i+3] } }
+	return out
+}
+
+fn _doc(texts: [u8], spots: [int]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: _spots(spots) }
+
+// One part of the work of the game wizard (Wizard.h). The game is given as JsonRows of C++, the answer is a document.
+@export(nemi_editor_fdg_wizard) fn wizard(part: str, texts: [u8], spots: [int]) -> str! {
+	let g = wizard_kit.open(data.tree(texts, texts, _spots(spots), 0))
 	match part {
 		"pick" => wizard_plan.pick(g)?
 		"plan" => wizard_plan.plan(g)
@@ -723,7 +789,7 @@ fn _put(change: agents.Change, place: [int]) -> str {
 
 // ---- names and versions, see Names.h
 
-@export(nemi_editor_fdg_name_fits) fn name_fits(kind: int, s: str) -> bool {
+@export(nemi_editor_fdg_name_fits) fn name_fits(kind: int, s: [u8]) -> bool {
 	return naming.is_name(kind, s)
 }
 
@@ -731,8 +797,8 @@ fn _put(change: agents.Change, place: [int]) -> str {
 	return naming.version_fits(version, range)
 }
 
-@export(nemi_editor_fdg_name_title) fn name_title(id: str) -> str {
-	return naming.title_of(id)
+@export(nemi_editor_fdg_name_title) fn name_title(id, out: [u8]) -> int {
+	return naming.title_of(id, out)
 }
 
 @export(nemi_editor_fdg_name_meant) fn name_meant(list: [str], key: str) -> str {
@@ -743,8 +809,8 @@ fn _put(change: agents.Change, place: [int]) -> str {
 	return naming.missing(text, words)
 }
 
-@export(nemi_editor_fdg_name_material) fn name_material(name: str) -> str {
-	return naming.material_file(name)
+@export(nemi_editor_fdg_name_material) fn name_material(name, out: [u8]) -> int {
+	return naming.material_file(name, out)
 }
 
 // ---- the sounds of a game in a build, see AudioBank.h

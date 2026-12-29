@@ -3,6 +3,7 @@
 // never goes through float and is bit-identical on every platform.
 #pragma once
 #include <string>
+#include <string_view>
 #include <vector>
 #include <utility>
 #include <stdexcept>
@@ -94,6 +95,7 @@ private:
     void noteIterated() const;
     void noteDefault(const std::string& key, std::string def) const;
     friend struct JsonText;
+    friend struct JsonRows;
     Type type_ = Type::Null;
     bool bool_ = false;
     std::string text_; // string value or number literal
@@ -102,5 +104,23 @@ private:
 };
 
 struct JsonError : std::runtime_error { using std::runtime_error::runtime_error; };
+
+// Documents for Fledge without a text in between (game_rows.fdg): the values one after another and their texts.
+struct JsonRows {
+    struct Spot {
+        int32_t kind, from, to, count; // of its text; `count`: how many items it has
+    };
+    std::vector<Spot> rows;
+    std::string texts;
+
+    void add(const Json& value);
+    void add(std::string_view text);
+    void list(size_t count); // the next `count` values belong to a list
+    size_t object();         // its members follow, one `member` and one value each; gives its place for `member`
+    void member(size_t object, std::string_view name);
+
+private:
+    void put(int32_t kind, std::string_view text);
+};
 
 } // namespace nemi
