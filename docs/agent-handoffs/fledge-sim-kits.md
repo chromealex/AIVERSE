@@ -20,7 +20,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Times are in `docs/fledge/sim.md`. Slower than before: reading a library file (15 us instead of 6.7), faults of a library, the game of a
   view, the value of a game (0.25 us instead of 0.09), begin and check of rhythm: mostly the way into Fledge.
 
-RESULTS
+CTest on Linux with gcc: `fledge_rule_kits`, `fledge_card_game`, `fledge_puzzles`, `library_cards_turns`, `library_cards_turns_example`,
+`library_puzzles`, `strategy_libraries` and `nemi_library_tests` pass; `nemi_headless` builds.
 
 ## Not run
 
