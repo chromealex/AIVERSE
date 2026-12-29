@@ -1,0 +1,464 @@
+// Weapons and what they shoot on a world of Fledge (engine/mechanics/EcsWeaponLaunchSystems.h, EcsTimedMechanics.h, EcsProjectileSystems.h,
+// EcsKinematicProjectileSystems.h). Each function is a system: magazines, a gate for who changes one, shots that are asked for, shots that come into the
+// world, their flight, shots without physics, energy, and lifetimes. Call ecs_world.flush after those that end something.
+//
+// GPU-TWIN: exempt. A few weapons and shots a tick, each asks the world once.
+use ecs
+use ecs_world
+use hit_points
+use homing_shots
+use real
+use shots
+use small_arms
+use space
+use weapon_clock
+use world_solids
+
+// Numbers of the simulation are kept as their bits in all that follows.
+value struct Weapon {
+	loaded: int
+	next: u32 // the tick from which it may fire again
+	cooling: long // seconds until the next shot, of one with a period
+}
+
+value struct WeaponRules {
+	speed, gravity, radius, period: long // period: seconds between shots, 0: `gap` ticks
+	life, gap: u32
+	harm: int
+}
+
+value struct Spare {
+	left, holds: int
+	takes, done: u32 // ticks; the tick at which it is changed, 0: nobody changes it
+}
+
+value struct FireWish {
+	from_x, from_y, from_z, to_x, to_y, to_z: long
+	asked: bool
+}
+
+value struct ReloadWish {
+	asked: bool
+}
+
+value struct Flight {
+	gravity, radius, keeps: long // keeps: the part of the speed that a bounce leaves
+	life, most: u32 // ticks, bounces
+	x, y, z, speed_x, speed_y, speed_z: long
+	age, bounces: u32
+	alive: bool
+	owner: ecs.Entity
+	shot: u32
+}
+
+value struct Energy {
+	now, most, by_second: long
+	on: bool
+}
+
+value struct Expiry {
+	at: u32 // tick, 0: never
+}
+
+// A shot without physics.
+value struct Homing {
+	from_x, from_y, from_z, x, y, z, to_x, to_y, to_z: long
+	owner, target: ecs.Entity
+	shot, age, lasts: u32
+	step: long // of one that follows, in a tick
+	follows, alive, there: bool
+}
+
+struct Launch {
+	flight: Flight
+	harm: int
+}
+
+struct Arms[T] {
+	zero: T
+	w: ecs_world.World
+	harms: hit_points.Harms
+	weapons: ecs_world.Pool[Weapon]
+	rules: ecs_world.Pool[WeaponRules]
+	spares: ecs_world.Pool[Spare]
+	fires: ecs_world.Pool[FireWish]
+	reloads: ecs_world.Pool[ReloadWish]
+	flights: ecs_world.Pool[Flight]
+	energies: ecs_world.Pool[Energy]
+	expiries: ecs_world.Pool[Expiry]
+	homing: ecs_world.Pool[Homing]
+	next_shot: long
+	launched: [Launch]
+}
+
+fn arms[T: real.Real](h: hit_points.Harms, zero: T) -> Arms[T] {
+	let w = h.w
+	return Arms {
+		zero, w, harms: h, weapons: ecs_world.member(w), rules: ecs_world.member(w), spares: ecs_world.member(w), fires: ecs_world.member(w), reloads: ecs_world.member(w),
+		flights: ecs_world.member(w), energies: ecs_world.member(w), expiries: ecs_world.member(w), homing: ecs_world.member(w), next_shot: 1, launched: []
+	}
+}
+
+fn usual_weapon() -> Weapon = Weapon { loaded: 30, next: 0, cooling: 0 }
+fn usual_rules[T: real.Real](zero: T) -> WeaponRules {
+	return WeaponRules { speed: real.bits(real.whole(zero, 20)), gravity: 0, radius: real.bits(real.ratio(zero, 1, 20)), period: 0, life: 60, gap: 6, harm: 25 }
+}
+fn usual_spare() -> Spare = Spare { left: 0, holds: 30, takes: 60, done: 0 }
+fn usual_flight[T: real.Real](zero: T) -> Flight {
+	return Flight {
+		gravity: real.bits(real.whole(zero, 20)), radius: real.bits(real.ratio(zero, 1, 20)), keeps: real.bits(real.ratio(zero, 3, 4)), life: 600, most: 0,
+		x: 0, y: 0, z: 0, speed_x: 0, speed_y: 0, speed_z: 0, age: 0, bounces: 0, alive: true, owner: ecs.nobody(), shot: 0
+	}
+}
+
+fn held[T: real.Real](zero: T, x, y, z: long) -> space.Three[T] = space.Three { x: real.held(zero, x), y: real.held(zero, y), z: real.held(zero, z) }
+
+// ---- magazines ----
+
+fn _spare_after(w: Weapon, s: Spare, tick: long, asked: bool) -> weapon_clock.Magazine {
+	return weapon_clock.reloaded(weapon_clock.Magazine { loaded: w.loaded, spare: s.left, done: long(s.done) }, s.holds, long(s.takes), tick, asked)
+}
+
+// One weapon for a tick, by the rows of its two components.
+fn reload_one[T](g: Arms[T], weapon, spare: int, tick: long, asked: bool) {
+	let m = _spare_after(g.weapons.data[weapon], g.spares.data[spare], tick, asked)
+	ecs_world.changes(g.weapons, weapon)
+	g.weapons.data[weapon].loaded = m.loaded
+	ecs_world.changes(g.spares, spare)
+	g.spares.data[spare].left = m.spare
+	g.spares.data[spare].done = m.done
+}
+
+// Before shots. A wish is for one tick, also where there is nothing to load.
+fn reload[T](g: Arms[T], tick: long) {
+	for r in 0..len(g.weapons.owner) {
+		let e = g.weapons.owner[r]
+		let spare = ecs_world.row(g.spares, e)
+		if spare<0 { continue }
+		let wish = ecs_world.row(g.reloads, e)
+		let asked = wish>=0&&g.reloads.data[wish].asked
+		if asked {
+			ecs_world.changes(g.reloads, wish)
+			g.reloads.data[wish].asked = false
+		}
+		reload_one(g, r, spare, tick, asked)
+	}
+}
+
+// Between `reload` and `launch`: who changes the magazine does not shoot, and the wish is gone.
+fn gate[T](g: Arms[T], tick: long) {
+	for r in 0..len(g.fires.owner) {
+		let spare = ecs_world.row(g.spares, g.fires.owner[r])
+		if spare<0||g.spares.data[spare].done==0||tick>=long(g.spares.data[spare].done) { continue }
+		ecs_world.changes(g.fires, r)
+		g.fires.data[r].asked = false
+	}
+}
+
+// ---- shots ----
+
+fn _to[T: real.Real](zero: T, bits, most: long) -> bool = real.in_range(real.held(zero, bits), zero, real.whole(zero, most))
+
+fn sound_weapon[T: real.Real](zero: T, p: WeaponRules) -> bool {
+	return zero<real.held(zero, p.speed)&&_to(zero, p.speed, 1000)&&_to(zero, p.gravity, 1000)&&_to(zero, p.radius, 2)&&p.life>0&&p.life<=100000&&
+		p.gap>0&&p.gap<=100000&&_to(zero, p.period, 100000)&&p.harm>0&&p.harm<=1000000
+}
+
+// A wish to shoot is for one tick. The shots wait in `launched`: nothing comes into the world while the pools are walked.
+fn launch[T: real.Real](g: Arms[T], tick: long, dt: T) {
+	let zero = g.zero
+	let clock = [zero, zero]
+	for r in 0..len(g.weapons.owner) {
+		let e = g.weapons.owner[r]
+		let wish = ecs_world.row(g.fires, e)
+		let wanted = wish>=0&&g.fires.data[wish].asked
+		if wanted {
+			ecs_world.changes(g.fires, wish)
+			g.fires.data[wish].asked = false
+		}
+		let k = ecs_world.row(g.rules, e)
+		if k<0||!sound_weapon(zero, g.rules.data[k]) { continue }
+		let p = g.rules.data[k]
+		var way = space.Three { x: zero, y: zero, z: zero }
+		if wanted {
+			let f = g.fires.data[wish]
+			way = held(zero, f.to_x, f.to_y, f.to_z)
+		}
+		let asked = wanted&&zero<space.dot(way, way)
+		let ids: long = g.next_shot==0 ? 0 : 4294967295-g.next_shot
+		clock[0] = real.held(zero, g.weapons.data[r].cooling)
+		clock[1] = real.held(zero, p.period)
+		let salvo = weapon_clock.fired(clock, g.weapons.data[r].loaded, long(g.weapons.data[r].next), long(p.gap), tick, ids, dt, asked)
+		ecs_world.changes(g.weapons, r)
+		g.weapons.data[r].cooling = real.bits(clock[0])
+		g.weapons.data[r].next = salvo.next
+		g.weapons.data[r].loaded -= salvo.shots
+		if salvo.shots==0 { continue }
+		let f = g.fires.data[wish]
+		let speed = space.scaled(shots.unit(way), real.held(zero, p.speed))
+		for _ in 0..salvo.shots {
+			var x = usual_flight(zero)
+			x.owner = e
+			x.shot = g.next_shot
+			g.next_shot += 1
+			x.gravity = p.gravity
+			x.radius = p.radius
+			x.life = p.life
+			x.x = f.from_x
+			x.y = f.from_y
+			x.z = f.from_z
+			x.speed_x = real.bits(speed.x)
+			x.speed_y = real.bits(speed.y)
+			x.speed_z = real.bits(speed.z)
+			push(g.launched, Launch { flight: x, harm: p.harm })
+		}
+	}
+}
+
+// After `launch`, before the flight.
+fn bring[T](g: Arms[T]) {
+	let batch = g.launched
+	g.launched = []
+	for x in batch {
+		let e = ecs_world.create(g.w.entities)
+		ecs_world.put(g.flights, e, x.flight)
+		ecs_world.put(g.harms.direct, e, hit_points.ShotHarm { direct: x.harm })
+	}
+}
+
+// ---- flight ----
+
+struct Flown[T] {
+	flight: Flight
+	taken, hit, bounced: bool // not taken: something makes no sense, and nothing happens
+	collider: long
+	at, normal: space.Three[T]
+}
+
+struct Impact[T] {
+	shot, owner: ecs.Entity
+	number, collider: long
+	at, normal: space.Three[T]
+	bounced: bool
+}
+
+fn _cast[T: real.Real](s: world_solids.Solids[T], from, half: space.Three[T], ray: [T], who: [long]) -> bool {
+	if let hit = world_solids.cast(s, from, space.Three { x: ray[0], y: ray[1], z: ray[2] }, half) {
+		who[0] = hit.id
+		ray[0] = hit.part
+		ray[1] = hit.normal.x
+		ray[2] = hit.normal.y
+		ray[3] = hit.normal.z
+		return true
+	}
+	return false
+}
+
+// A bullet, a shell or a thrown thing for a tick.
+fn flown[T: real.Real](s: world_solids.Solids[T], f: Flight, dt: T) -> Flown[T] {
+	let zero = real.whole(dt, 0)
+	let from = held(zero, f.x, f.y, f.z)
+	let speed = held(zero, f.speed_x, f.speed_y, f.speed_z)
+	let n = [from.x, from.y, from.z, speed.x, speed.y, speed.z]
+	let ray = array(7, zero)
+	let who: [long] = [0]
+	let size = real.held(zero, f.radius)
+	let half = space.Three { x: size, y: size, z: size }
+	let shot = small_arms.FlyingShot { age: long(f.age), bounces: long(f.bounces), alive: f.alive }
+	let told = small_arms.flown(n, [real.held(zero, f.gravity), size, real.held(zero, f.keeps)], shot, long(f.life), long(f.most), dt, ray, () => _cast(s, from, half, ray, who))
+	var x = f
+	if told.taken {
+		x.x = real.bits(n[0])
+		x.y = real.bits(n[1])
+		x.z = real.bits(n[2])
+		x.speed_x = real.bits(n[3])
+		x.speed_y = real.bits(n[4])
+		x.speed_z = real.bits(n[5])
+		x.age = told.shot.age
+		x.bounces = told.shot.bounces
+		x.alive = told.shot.alive
+	}
+	return Flown {
+		flight: x, taken: told.taken, hit: told.hit, bounced: told.bounced, collider: who[0], at: space.Three { x: ray[4], y: ray[5], z: ray[6] },
+		normal: space.Three { x: ray[1], y: ray[2], z: ray[3] }
+	}
+}
+
+// All shots for a tick by `how`, a rule of the game or `flown`. Then `told` hears what they hit, in the order of the shots, and those that are over go.
+fn fly_by[T: real.Real](g: Arms[T], how: fn(Flight) -> Flown[T], told: fn(Impact[T])) {
+	let hits: [Impact[T]] = []
+	let over: [ecs.Entity] = []
+	for r in 0..len(g.flights.owner) {
+		let e = g.flights.owner[r]
+		if !g.flights.data[r].alive {
+			push(over, e)
+			continue
+		}
+		let f = how(g.flights.data[r])
+		if !f.taken { continue }
+		ecs_world.changes(g.flights, r)
+		g.flights.data[r] = f.flight
+		if f.hit { push(hits, Impact { shot: e, owner: f.flight.owner, number: long(f.flight.shot), collider: f.collider, at: f.at, normal: f.normal, bounced: f.bounced }) }
+		if !f.flight.alive { push(over, e) }
+	}
+	for x in hits { told(x) }
+	for e in over { ecs_world.destroy_later(g.w, e) }
+}
+
+fn fly[T: real.Real](g: Arms[T], s: world_solids.Solids[T], dt: T, told: fn(Impact[T])) { fly_by(g, f => flown(s, f, dt), told) }
+
+// Give this to `fly`: whom it hit takes the harm of the shot.
+fn harm[T](g: Arms[T], x: Impact[T]) { hit_points.struck(g.harms, x.shot, x.owner, x.number, x.collider) }
+
+struct Bounce[T] {
+	gravity, divisor, inset: T // by what the speed is divided; how much of the way it stays short of what it touched
+	half: space.Three[T]
+}
+
+fn usual_bounce[T: real.Real](zero: T) -> Bounce[T] {
+	let tenth = real.ratio(zero, 1, 10)
+	return Bounce { gravity: real.whole(zero, 10), divisor: real.whole(zero, 2), inset: real.ratio(zero, 1, 100), half: space.Three { x: tenth, y: tenth, z: tenth } }
+}
+
+// A grenade or another thing that rolls and has a fuse of its own. `n`: place and speed.
+fn roll[T: real.Real](s: world_solids.Solids[T], n: [T], dt: T, c: Bounce[T]) {
+	n[4] = n[4]-c.gravity*dt
+	let from = space.Three { x: n[0], y: n[1], z: n[2] }
+	var way = space.Three { x: n[3]*dt, y: n[4]*dt, z: n[5]*dt }
+	if let hit = world_solids.cast(s, from, way, c.half) {
+		let out = array(4, c.gravity)
+		homing_shots.bounce([n[3], n[4], n[5], hit.normal.x, hit.normal.y, hit.normal.z, c.divisor, c.inset], hit.part, out)
+		for i in 0..3 { n[3+i] = out[i] }
+		way = space.scaled(way, out[3])
+	}
+	let to = space.plus(from, way)
+	n[0] = to.x
+	n[1] = to.y
+	n[2] = to.z
+}
+
+// ---- shots without physics ----
+
+struct Arrival[T] {
+	shot, owner, target: ecs.Entity
+	number: long
+	at: space.Three[T]
+}
+
+// One shot for a tick; what homing_shots says of it, and the shot after it.
+fn _stepped[T: real.Real](zero: T, x: Homing, how: [int]) -> Homing {
+	let n = homing_shots.Aimed {
+		from: held(zero, x.from_x, x.from_y, x.from_z), at: held(zero, x.x, x.y, x.z), aim: held(zero, x.to_x, x.to_y, x.to_z), far: real.held(zero, x.step),
+		age: long(x.age), lasts: long(x.lasts), follows: x.follows, lives: x.alive, there: x.there
+	}
+	how[0] = homing_shots.aimed(n)
+	var y = x
+	y.x = real.bits(n.at.x)
+	y.y = real.bits(n.at.y)
+	y.z = real.bits(n.at.z)
+	y.age = n.age
+	y.alive = n.lives
+	y.there = n.there
+	return y
+}
+
+// `aim` tells where the target of one that follows is now, by its row and the shot; `keep_aim` leaves it. `told` hears who arrived, by entity. A shot that
+// makes no sense stays as it is.
+fn home[T: real.Real](g: Arms[T], aim: fn(Homing) -> space.Three[T], told: fn(Arrival[T])) {
+	let over: [ecs.Entity] = []
+	let landed: [int] = []
+	let how = [0]
+	for r in 0..len(g.homing.owner) {
+		if !g.homing.data[r].alive {
+			push(over, g.homing.owner[r])
+			continue
+		}
+		var x = g.homing.data[r]
+		if x.follows {
+			let to = aim(x)
+			x.to_x = real.bits(to.x)
+			x.to_y = real.bits(to.y)
+			x.to_z = real.bits(to.z)
+		}
+		let y = _stepped(g.zero, x, how)
+		ecs_world.changes(g.homing, r)
+		g.homing.data[r] = y
+		if how[0]<=homing_shots.FLIES { continue }
+		push(over, g.homing.owner[r])
+		if how[0]==homing_shots.LANDED { push(landed, r) }
+	}
+	homing_shots.in_order(g.homing.owner, landed, len(landed))
+	let arrivals: [Arrival[T]] = []
+	for r in landed {
+		let x = g.homing.data[r]
+		push(arrivals, Arrival { shot: g.homing.owner[r], owner: x.owner, target: x.target, number: long(x.shot), at: held(g.zero, x.x, x.y, x.z) })
+	}
+	for a in arrivals { told(a) }
+	for e in over { ecs_world.destroy_later(g.w, e) }
+}
+fn keep_aim[T: real.Real](zero: T, x: Homing) -> space.Three[T] = held(zero, x.to_x, x.to_y, x.to_z)
+
+// ---- energy and lifetimes ----
+
+fn energise[T: real.Real](g: Arms[T], dt: T) {
+	let zero = g.zero
+	for r in 0..len(g.energies.owner) {
+		let x = g.energies.data[r]
+		let most = real.held(zero, x.most)
+		let more = real.held(zero, x.by_second)
+		if !x.on||real.at_most(most, zero)||real.at_most(more, zero)||real.whole(zero, 1000000)<more { continue }
+		ecs_world.changes(g.energies, r)
+		g.energies.data[r].now = real.bits(real.least(most, real.most(zero, real.held(zero, x.now))+more*dt))
+	}
+}
+
+fn expire[T](g: Arms[T], tick: long) {
+	for r in 0..len(g.expiries.owner) {
+		let at = long(g.expiries.data[r].at)
+		if at!=0&&tick>=at { ecs_world.destroy_later(g.w, g.expiries.owner[r]) }
+	}
+}
+
+fn _one(n: long) -> long = n*65536
+
+test "a wish becomes a shot that hits" {
+	let zero = real.Fix { raw: 0 }
+	let h = hit_points.harms(ecs_world.world())
+	let g = arms(h, zero)
+	let who = ecs_world.create(g.w.entities)
+	let target = ecs_world.create(g.w.entities)
+	ecs_world.put(h.points, target, hit_points.HitPoints { now: 100, most: 100 })
+	h.owners[5] = target
+	ecs_world.put(g.weapons, who, usual_weapon())
+	ecs_world.put(g.rules, who, usual_rules(zero))
+	ecs_world.put(g.fires, who, FireWish { from_x: 0, from_y: 0, from_z: 0, to_x: _one(3), to_y: 0, to_z: 0, asked: true })
+	let s = world_solids.solids(32, zero)
+	let f: fn(long) -> real.Fix = v => real.Fix { raw: v*65536 }
+	assert world_solids.put(s, 5, world_solids.Sides { low: space.Three { x: f(4), y: f(-1), z: f(-1) }, high: space.Three { x: f(5), y: f(1), z: f(1) } }, 1)
+	let dt = real.Fix { raw: 6554 }
+	launch(g, 10, dt)
+	launch(g, 10, dt)
+	assert len(g.launched)==1&&g.weapons.data[0].loaded==29&&g.weapons.data[0].next==16&&g.next_shot==2
+	bring(g)
+	for t in 0..3 {
+		fly(g, s, dt, x => harm(g, x))
+		ecs_world.flush(g.w)
+	}
+	assert len(g.flights.owner)==0&&len(h.waiting)==1&&h.waiting[0].amount==25&&h.waiting[0].source.index==who.index
+}
+
+test "one that follows arrives" {
+	let zero = real.Fix { raw: 0 }
+	let g = arms(hit_points.harms(ecs_world.world()), zero)
+	let e = ecs_world.create(g.w.entities)
+	ecs_world.put(g.homing, e, Homing {
+		from_x: 0, from_y: 0, from_z: 0, x: 0, y: 0, z: 0, to_x: _one(5), to_y: 0, to_z: 0, owner: e, target: e, shot: 3, age: 0, lasts: 9, step: _one(2), follows: true,
+		alive: true, there: false
+	})
+	let seen: [long] = []
+	for _ in 0..4 {
+		home(g, x => keep_aim(zero, x), a => push(seen, a.at.x.raw))
+		ecs_world.flush(g.w)
+	}
+	assert len(seen)==1&&seen[0]==_one(5)&&len(g.homing.owner)==0
+}

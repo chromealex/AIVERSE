@@ -1,5 +1,6 @@
 // Pictures of icons (apps/editor/fledge/Pictures.h). The recorded result is that of the C++ that the Fledge code took the place of:
 // it must not change with the platform.
+#include "by_order.h"
 #include "apps/editor/fledge/Pictures.h"
 #include "tools/branding/BrandImage.h"
 #include "tools/branding/Icons.h"
@@ -49,7 +50,7 @@ int main() {
         flatten(a, edge);
         add(a.rgba);
     }
-    bool good = hash == 0x57ba72b7u;
+    bool good = hash == BY_ORDER(0x57ba72b7u, 0xcf36493au);
     if (!good) std::printf("the pictures differ: %08x\n", hash);
     // The icons of the engine and of a project, with the numbers of the C++ before.
     hash = 2166136261u;

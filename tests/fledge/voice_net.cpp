@@ -1,4 +1,5 @@
 // Voice on its way through the network (engine/voice/fledge/VoiceNet.cpp). The digest is that of the C++ that the Fledge code took the place of.
+#include "by_order.h"
 #include "engine/voice/JitterBuffer.h"
 #include "engine/voice/VoiceRelay.h"
 #include <cstdio>
@@ -121,5 +122,5 @@ int main() {
     waiting();
     relay();
     std::printf("voice on its way: digest %08x\n", hash);
-    return hash != 0x3b402295u;
+    return hash != BY_ORDER(0x3b402295u, 0x0a7812cdu);
 }

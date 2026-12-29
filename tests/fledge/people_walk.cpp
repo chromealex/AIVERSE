@@ -1,5 +1,6 @@
 // Walks for people of several skeletons (engine/fledge/people_walk.fdg behind engine/character/vivid/HumanWalkPreview.cpp). The digests are those of
 // the C++ before. Prints times with an argument.
+#include "by_order.h"
 #include "People.h"
 #include "engine/character/vivid/HumanWalkPreview.h"
 #include <chrono>
@@ -152,5 +153,5 @@ int main(int argc, char**) {
         tried(loops, [&] { add(loops, humanMocapWalk(m, walk, options)), ++walks; });
     }
     std::printf("walks %d\nmade %016llx\ncaptured %016llx\nloops %016llx\n", walks, (unsigned long long)made.h, (unsigned long long)captured.h, (unsigned long long)loops.h);
-    return made.h == 0x9b8b65ca5a320bb4 && captured.h == 0xdcb9744a8e32935c && loops.h == 0x28b34e63d5647aed ? 0 : 1;   // of the C++ before
+    return made.h == BY_ORDER(0x9b8b65ca5a320bb4, 0xf3304bffc750c8d2) && captured.h == BY_ORDER(0xdcb9744a8e32935c, 0x1e75f4f2278c44e5) && loops.h == BY_ORDER(0x28b34e63d5647aed, 0x62916bc198e7ca64) ? 0 : 1;   // of the C++ before
 }

@@ -1,0 +1,223 @@
+// The server of matches (engine/net/server/Server.h) with all that it keeps: who is connected, rooms, queues, matches and hosted matches. The host
+// holds the function that `open` gives and calls it with an operation; connections and files are its own (match_fdg, ServerAsk).
+//   match_lobby.fdg   messages, who comes and goes, rooms        match_guests.fdg  queues and reserved seats
+//   match_play.fdg    the relay of input                         match_hosted.fdg  matches with tickets
+//   match_end.fdg     results, ratings
+// GPU-TWIN: exempt — messages of a few players for each match.
+// SIMD: exempt — the same.
+use match_bytes as bytes
+use match_end
+use match_guests
+use match_hosted
+use match_house as house
+use match_lobby
+use match_play
+use match_queue
+
+// Two numbers and a pointer; a letter is the size of its bytes, and the pointer to them.
+enum ServerOp {
+	ADD // a connection: a letter, empty or the ticket (match, player, key); gives its number, 0: too many are here
+	UPDATE // the time in ms
+	STATS // 0, 0, a place for 8 numbers
+	RATING // key, bytes of the queue's name, the name
+	RESERVE // a letter; gives 1, or 0 and a letter with the reason
+	RESERVED // how many wait
+	ALLOCATE // the same
+	CHECKPOINT // match: gives a letter if it can go on elsewhere
+	RELEASE // match
+	EXPIRE // match
+	ADMITS // a letter: match, slot, sum of the version, player
+	HOSTED // gives a letter
+	BUSY // does the arbiter work?
+	SAVE // the ratings
+}
+
+const MOST_MESSAGES = 512 // of one connection in one update
+const HELLO_MS: long = 10000 // to say who one is
+const QUEUES_MS: long = 250
+
+fn _get_queue(m: bytes.Mail) -> house.Queue {
+	return house.Queue {
+		id: bytes.get_text(m, 1<<30), title: bytes.get_text(m, 1<<30), teams: bytes.get_byte(m), size: bytes.get_byte(m), rules: house.get_rules(m),
+		bots_after: bytes.get_word(m), range: bytes.get_word(m), widen: bytes.get_word(m)
+	}
+}
+
+// `asked` is a letter with the settings, in the order in which they are read here.
+fn open(asked: [u8], ask: fn(house.ServerAsk, long, long, ptr) -> long) -> fn(ServerOp, long, long, ptr) -> long {
+	let m = bytes.mail()
+	bytes.add(m.b, asked, 0, len(asked))
+	let name = bytes.get_text(m, 1<<30)
+	let flags = bytes.get_word(m)
+	let kind = int(bytes.get_word(m))
+	let most = bytes.get_word(m)
+	let grace = bytes.get_word(m)*1000
+	let surrender = int(bytes.get_word(m))
+	let file = str(bytes.get_text(m, 1<<30))
+	let queues: [house.Queue] = []
+	for _ in 0..bytes.get_word(m) { push(queues, _get_queue(m)) }
+	let h = house.House {
+		ask, name, logs: (flags&1)!=0, lockstep: (flags&2)!=0, hosted_only: (flags&4)!=0, voices: (flags&8)!=0, arbiter: (flags&16)!=0, machines: (flags&32)!=0,
+		machine_kind: kind, most, grace, surrender, ratings_file: file, replays: (flags&64)!=0, queues, people: [], rooms: [], reserved: [], verdicts: [], rated: {},
+		rates: [], next_person: 1, next_room: 1, next_verdict: 1, now: 0, last_match: 0, last_status: 0,
+		counts: house.ServerCounts { started: 0, finished: 0, desyncs: 0, verdicts: 0 }, mail: m, out: bytes.bag(), line: bytes.bag(), batch: bytes.bag(), batch_at: [],
+		order: [], until: [], numbers: [], spare: [], ids: [], turn: []
+	}
+	match_end.load_ratings(h)
+	return (op, x, y, p) => _call(h, op, x, y, p)
+}
+
+// No operation leaves something behind that nobody keeps: that would stay until the end of the server.
+fn _call(h: house.House, op: ServerOp, x, y: long, p: ptr) -> long {
+	match op {
+		ServerOp.ADD => {
+			_letter(h, x, p)
+			return _add(h, x>0)
+		}
+		ServerOp.UPDATE => _update(h, x)
+		ServerOp.STATS => _stats(h, p)
+		ServerOp.RATING => {
+			_letter(h, y, p)
+			return _rating(h, u64(x))
+		}
+		ServerOp.RESERVE => {
+			_letter(h, x, p)
+			return match_guests.reserve(h) ? 1 : 0
+		}
+		ServerOp.RESERVED => { return len(h.reserved) }
+		ServerOp.ALLOCATE => {
+			_letter(h, x, p)
+			return match_hosted.allocate(h) ? 1 : 0
+		}
+		ServerOp.CHECKPOINT => match_hosted.checkpoint(h, u64(x))
+		ServerOp.RELEASE => { return match_hosted.release(h, u64(x)) ? 1 : 0 }
+		ServerOp.EXPIRE => match_hosted.expire(h, u64(x))
+		ServerOp.ADMITS => {
+			_letter(h, x, p)
+			return _admits(h) ? 1 : 0
+		}
+		ServerOp.HOSTED => match_hosted.list(h)
+		ServerOp.BUSY => { return len(h.verdicts)>0 ? 1 : 0 }
+		ServerOp.SAVE => { return match_end.save_ratings(h) }
+	}
+	return 0
+}
+
+fn _letter(h: house.House, size: long, p: ptr) {
+	let m = h.mail
+	m.b.n = 0
+	m.at = 0
+	m.good = true
+	bytes.take(m.b, p, int(size))
+}
+
+fn _rating(h: house.House, key: u64) -> int {
+	let queue = bytes.slice(h.mail.b.d, 0, h.mail.b.n)
+	let r = match_end.known_rating(h, queue, key)
+	delete queue
+	return r
+}
+
+fn _admits(h: house.House) -> bool {
+	let m = h.mail
+	let id = bytes.get_wide(m)
+	let slot = bytes.get_byte(m)
+	let compat = bytes.get_wide(m)
+	let player = bytes.get_text(m, 1<<30)
+	let r = match_hosted.admits(h, id, slot, compat, player)
+	delete player
+	return r
+}
+
+fn _add(h: house.House, ticket: bool) -> long {
+	if len(h.people)>=h.most { return 0 }
+	let p = house.Person {
+		id: h.next_person, on: true, hello: false, name: [], game: [], key: 0, token: 0, room: 0, came: h.now, gone: 0, queue: -1, queued: 0, charts: [],
+		trusted: ticket, player: [], hosted: 0, ended: 0
+	}
+	if ticket {
+		p.hosted = bytes.get_wide(h.mail)
+		delete p.player
+		p.player = bytes.get_text(h.mail, 1<<30)
+		p.key = bytes.get_wide(h.mail)
+	}
+	h.next_person++
+	push(h.people, p)
+	return p.id
+}
+
+fn _stats(h: house.House, to: ptr) {
+	var queued = 0
+	var matches = 0
+	for p in h.people { if p.queue>=0 { queued++ } }
+	for r in h.rooms { if r.phase==house.IN_MATCH { matches++ } }
+	let o = h.out
+	o.n = 0
+	let c = h.counts
+	bytes.wide(o, u64(len(h.people)))
+	bytes.wide(o, u64(len(h.rooms)))
+	bytes.wide(o, u64(matches))
+	bytes.wide(o, u64(queued))
+	bytes.wide(o, u64(c.started))
+	bytes.wide(o, u64(c.finished))
+	bytes.wide(o, u64(c.desyncs))
+	bytes.wide(o, u64(c.verdicts))
+	bytes.copy_out(o, to)
+}
+
+// ---- one step
+
+fn _update(h: house.House, now: long) {
+	h.now = now
+	house.clear(h.turn)
+	for p in h.people { push(h.turn, p.id) }
+	for i in 0..len(h.turn) { if let p = house.person(h, h.turn[i]) { if p.on { _listen(h, p, i==0) } } }
+	for i in 0..len(h.turn) {     // who did not come back in time is gone for good
+		if let p = house.person(h, h.turn[i]) {
+			if p.on||now-p.gone<=h.grace { continue }
+			if let r = house.room(h, p.room) { if let m = r.match_ { match_play.dropped(h, r, m, p.id, true) } }
+			if let q = house.person(h, h.turn[i]) { match_lobby.drop(h, q) }
+		}
+	}
+	if now-h.last_match>=QUEUES_MS {
+		h.last_match = now
+		match_guests.update(h)
+	}
+	match_hosted.update(h)
+	match_end.hear_arbiter(h)
+	house.clear(h.turn)
+	for r in h.rooms { if r.phase==house.IN_MATCH { push(h.turn, r.id) } }
+	for i in 0..len(h.turn) { if let r = house.room(h, h.turn[i]) { if let m = r.match_ { match_play.update(h, r, m) } } }
+	match_lobby.sweep(h)
+	for p in h.people { if p.on { let _sent = h.ask(house.ServerAsk.PUMP, p.id, 0, bytes.give(h.out)) } }
+}
+
+fn _listen(h: house.House, first: house.Person, voices: bool) {
+	let id = first.id
+	let _pumped = h.ask(house.ServerAsk.PUMP, id, 0, bytes.give(h.out))
+	let m = h.mail
+	for _ in 0..MOST_MESSAGES {
+		bytes.room(m.b, 256-m.b.n)
+		let size = h.ask(house.ServerAsk.HEAR, id, len(m.b.d), bytes.give(m.b))
+		if size<0 { break }
+		if size>len(m.b.d) { house.answer(h, size) }
+		else {
+			m.b.n = int(size)
+			m.at = 0
+			m.good = true
+		}
+		if let p = house.person(h, id) { match_lobby.hear(h, p) }
+		if let p = house.person(h, id) { if !p.on { return } } else { return }     // his connection may be that of an old friend now
+	}
+	if let p = house.person(h, id) {
+		if h.voices {
+			if voices { match_lobby.tell_voices(h) }
+			let _heard = h.ask(house.ServerAsk.VOICE_HEAR, id, 0, bytes.give(h.out))
+		}
+		if h.ask(house.ServerAsk.CLOSED, id, 0, bytes.give(h.out))!=0 { match_lobby.lost(h, p) }
+		else if !p.hello&&h.now-p.came>HELLO_MS {
+			house.hang_up(h, p)
+			match_lobby.lost(h, p)
+		}
+	}
+}

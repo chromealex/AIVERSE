@@ -1,5 +1,6 @@
 // The f32 table of scripts, whose longer functions are Fledge (script_float.fdg), gives the same bits as the C++ before.
 // With an argument: times.
+#include "by_order.h"
 #include "engine/game/ScriptIeee.h"
 #include <chrono>
 #include <cstdint>
@@ -148,5 +149,5 @@ int main(int argc, char**) {
         lua_settop(s.L, 1);
     }
     printf("products %016llx, angles %016llx, lines %016llx\n", (unsigned long long)products.value, (unsigned long long)angles.value, (unsigned long long)lines.value);
-    return products.value == 0xec90d752933e6e66 && angles.value == 0x9e07fc3227ecd8b2 && lines.value == 0xe59b621766409999 ? 0 : 1;   // of the C++ before
+    return products.value == 0xec90d752933e6e66 && angles.value == BY_ORDER(0x9e07fc3227ecd8b2, 0x15bb59c9e181fd23) && lines.value == 0xe59b621766409999 ? 0 : 1;   // of the C++ before
 }

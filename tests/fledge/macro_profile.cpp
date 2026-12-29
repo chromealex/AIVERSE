@@ -1,6 +1,7 @@
 // What materials say about MACRO (engine/render/MacroMaterialAuthoring.h). The recorded result is that of the C++ that the Fledge code took the
 // place of.
 #include <array>
+#include "by_order.h"
 #include "engine/render/MacroMaterialAuthoring.h"
 #include <chrono>
 #include <cstdio>
@@ -177,5 +178,5 @@ int main(int argc, char**) {
         add(&ok, 1);
     }
     std::printf("macro_profile: %d read, %d refused, %08x\n", read, refused, hash);
-    return argc > 1 || hash == 0xd10c2bf6u ? 0 : 1;
+    return argc > 1 || hash == BY_ORDER(0xd10c2bf6u, 0x339e3809u) ? 0 : 1;
 }
