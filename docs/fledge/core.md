@@ -8,6 +8,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Lamps, trees, signs, shelters and other simple shapes along roads | `engine/fledge/road_shapes.fdg` | C++ of `engine/roads/RoadKit.cpp` |
 | Shape of a road network: sampled lines, branches from lanes, junctions, side gaps, bridges and tunnels, bays, wear, checks, covered cells | `engine/fledge/road_net.fdg`, `road_rows.fdg` | `buildRoadGeometry` and `rasterizeRoads` of `engine/roads/RoadNet.cpp` |
 | Meshes of roads: carriageways, curbs, verges, bays, barriers, bridges, tunnels, junctions, paint, wear, puddles, props, heights for wheels, merging of small networks | `engine/fledge/road_model.fdg` with `road_mesh`, `road_strips`, `road_marks`, `road_wear`, `road_boxes` | `Mesher` and the helpers of `engine/roads/RoadView.cpp` |
+| Documents of roads: the kinds that come with the engine, those of a game, the network of a map, both ways | `engine/fledge/road_types.fdg`, `road_data.fdg`, `data_fields.fdg` | parsers and writers of `engine/roads/RoadTypes.cpp` and `RoadNetworkData.cpp` |
 | Ways on grids: cheapest, by jump points, with free turns, over regions, fields of costs, straightening, searches that stay while the grid changes, agents that never meet | package `navigation` of Fledge, `engine/fledge/grid_ways.fdg`, `GridWays.h` | `BidirectionalSearch.h`, `GridJumpPoint.h`, `GridAnyAngle.h`, `IncrementalPath.h`, `MultiAgentPaths.h` and the searches of `GridPathfinding.h` in `engine/nav` |
 | Navigation mesh from triangles | package `navigation` of Fledge, `engine/fledge/nav_ground.fdg`, `NavGround.h`; on the GPU `engine/compute/shaders/nav_layers.fdg` | `NavMeshGeneration.h`, `GpuNavGeneration.h`, `nav_field.fdg`; `PathScheduler.h`, now `navigation/queue`, comes back when the pins of the packages go up |
 | Ways between circles; following a way on a mesh, steering | packages `navigation/circles`, `mesh`, `crowd` of Fledge; on the GPU `engine/compute/shaders/circles.fdg` and `corridor.fdg`, tested in Fledge (`tests/fledge/kernels`) | `CircleNavigation.h`, `PathCorridor.h`, `Steering.h` and their GPU versions |
@@ -39,6 +40,9 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 - Exported types have their names without a module in `generated/nemi_fdg.h` until two modules have the same one: a new type can rename an old
   one (`Box` became `outline_Box`). Compile all of `nemi_fledge` after `generate.py`.
 
+- A document that C++ has parsed goes to Fledge as `JsonRows` (engine/data/Json.h), not as text: half the time of writing and parsing it again.
+  A loader reads it with `game_rows.fields` and `data_fields`. C++ asks its `Json` for the keys, because `rules_lint` listens there.
+
 ## Measurements
 
 Linux x64, one core, old C++ / Fledge in milliseconds: the atlas of marks 107 / 82, the strips over edges 291 / 202, a tile 11 / 9, a
@@ -47,3 +51,6 @@ carriageway 45 / 28.
 Player mods and atlases (gcc and clang C++ -O2 / Fledge): 30 mods with 3000 files checked 459 / 453, rules with patches of 30 mods 2.1 / 0.40,
 one replaced file 0.0028 / 0.0035; a 2048 x 2048 `.rtex` page read 3.3 to 4.0 / 3.7 and written 8.1 / 3.7, a picture of 2000 x 2000 taken out
 10 / 2.3, turned 50 / 41, a list of 3000 textures read 3.9 / 4.1 and written 21 / 4.5.
+
+Documents of roads (clang C++ -O2 / Fledge): 20 edges read 0.0157 / 0.0196 and written 0.090 / 0.064, 3000 edges read 13.0 / 6.1 and written
+22.8 / 20.0, the kinds of roads 0.171 / 0.114. The small network is slower by the cost of one call of about a microsecond.

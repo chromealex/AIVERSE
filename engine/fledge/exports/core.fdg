@@ -14,6 +14,8 @@ use map_steps
 use map_tables
 use map_ways
 use meta_host
+use game_data
+use game_rows
 use globs
 use mods
 use msgpack
@@ -24,10 +26,12 @@ use ray_tree
 use real
 use road_edit
 use road_model
+use road_data
 use road_net
 use road_paint
 use road_rows
 use road_shapes
+use road_types
 use sealing
 use signing
 use space_rows
@@ -108,6 +112,43 @@ fn _silent(issue: str) {}
 
 @export(nemi_fdg_road_model_float) fn road_model_of_float(net: [real.Float], kinds: [str], looks: [f32], names: [str], cell: f32, ground: fn(f32, f32) -> f32, has_ground: bool, bridge: fn(int, f32, f32, f32) -> int, number: fn(int) -> f32, signals, single: bool, group: int, issue: fn(str), tell: fn(real.Float)) -> [f32] {
 	return road_model.make(net, kinds, looks, names, cell, ground, has_ground, bridge, number, signals, single, group, issue, tell)
+}
+
+// Kinds of roads from rules "roadTypes": road_types.row says how the row and the texts look.
+@export(nemi_fdg_road_types) fn road_types_of(rules: str, tell: fn(str)) -> [real.Fix]! {
+	let zero = real.Fix { raw: 0 }
+	return road_types.row(road_types.load(rules, zero)?, zero, tell)
+}
+
+// The kinds for the list of the editor, widths in cells.
+@export(nemi_fdg_road_types_said) fn road_types_said(rules: str) -> str! {
+	return road_types.describe(road_types.load(rules, real.Fix { raw: 0 })?)
+}
+
+// The network of roads of a map: road_data.read and road_data.write.
+@export(nemi_fdg_road_read) fn road_read(texts: [u8], spots: [game_data.TextSpot], names: [str], lanes: [int], tell: fn(str)) -> [real.Fix]! {
+	return road_data.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, names, lanes, real.Fix { raw: 0 }, tell)
+}
+
+@export(nemi_fdg_road_write) fn road_write(row: [real.Fix], texts: [str]) -> str! {
+	return road_data.write(row, texts)
+}
+
+@export(nemi_fdg_road_types_float) fn road_types_of_float(rules: str, tell: fn(str)) -> [real.Float]! {
+	let zero = real.Float { v: 0.0 }
+	return road_types.row(road_types.load(rules, zero)?, zero, tell)
+}
+
+@export(nemi_fdg_road_types_said_float) fn road_types_said_float(rules: str) -> str! {
+	return road_types.describe(road_types.load(rules, real.Float { v: 0.0 })?)
+}
+
+@export(nemi_fdg_road_read_float) fn road_read_float(texts: [u8], spots: [game_data.TextSpot], names: [str], lanes: [int], tell: fn(str)) -> [real.Float]! {
+	return road_data.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, names, lanes, real.Float { v: 0.0 }, tell)
+}
+
+@export(nemi_fdg_road_write_float) fn road_write_float(row: [real.Float], texts: [str]) -> str! {
+	return road_data.write(row, texts)
 }
 
 // The cells of a map that a network covers on flat ground: road_rows.cover.

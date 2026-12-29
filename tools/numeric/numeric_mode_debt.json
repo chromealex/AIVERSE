@@ -150,7 +150,6 @@
   "engine/render/TerraWeaveCavernsPlanetPayload.h": 3,
   "engine/render/TerraWeaveClipmapTileCertificate.h": 11,
   "engine/roads/RoadNet.cpp": 1,
-  "engine/roads/RoadNetworkData.cpp": 2,
   "engine/sim/ProjectileData.cpp": 4,
   "engine/sim/ProjectileProgram.h": 5,
   "engine/spatial/CubeSphere.cpp": 9,
