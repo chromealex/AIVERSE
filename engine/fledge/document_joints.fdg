@@ -1,0 +1,406 @@
+// Moving parts of model documents (docs/modeling.md, "Moving parts and joints"): doors, drawers, balls. A joint is data of a node; its value goes
+// into the place and turn of the node, and its keys in clips become plain ones, so nothing behind it has to know joints.
+// GPU-TWIN: exempt: a few joints of at most 512 nodes, once for an edit. What a sweep does for each point is joint_reach.fdg.
+use answer
+use document_parts
+use game_data as data
+use math
+use model_draft
+use model_space
+
+struct Joint {
+	node, parent, type: str // hinge, slider, ball, fixed
+	index: int // of the node
+	axis, pivot: vec3 // in the space of the parent; the axis has length 1
+	limited: bool
+	low, high: f32 // degrees or metres
+	cone: f32 // how far a ball turns away, degrees
+	value: vec3 // x: degrees of a hinge, metres of a slider; a ball: degrees around X, Y and Z
+	physics: data.Node
+}
+
+fn catalog() -> data.Node = answer.said("{'types':['hinge','slider','ball','fixed'],'keys':['type','axis','pivot','limits','cone','value','physics'],'physics':['motor','spring','collide','density']," +
+	"'units':{'hinge':'degrees','slider':'metres','ball':'Euler degrees X then Y then Z'},'clipPath':'joint'}")
+
+fn num(v: f32) -> data.Node = answer.num(f64(v), 7)
+fn vec(v: vec3) -> data.Node = answer.vector(v, 7)
+fn _quat(q: vec4) -> data.Node = answer.turn(q, 7)
+
+fn is_scalar(type: str) -> bool = type=="hinge"||type=="slider"
+
+fn _turn(j: Joint, v: vec3) -> vec4 {
+	if j.type=="hinge" { return model_space.around(j.axis, v.x*(model_space.PI/180.0)) }
+	return j.type=="ball" ? model_space.degrees(v) : model_draft.no_turn()
+}
+
+fn _swing(j: Joint, v: vec3) -> f32 {
+	let c: f32 = min(max(dot(model_draft.turned(_turn(j, v), j.axis), j.axis), -1.0), 1.0)
+	return math.acosf(c)/(model_space.PI/180.0)
+}
+
+// What moves the part in the space of its parent.
+fn matrix(j: Joint, v: vec3) -> mat4 {
+	if j.type=="slider" { return model_draft.moved(j.axis*v.x) }
+	if j.type=="fixed" { return model_draft.same() }
+	return model_draft.moved(j.pivot)*model_draft.placed(vec3(0.0), _turn(j, v))*model_draft.moved(j.pivot*-1.0)
+}
+
+struct _Pose {
+	at: vec3
+	turn: vec4
+}
+
+fn _posed(j: Joint, v, at: vec3, turn: vec4) -> _Pose {
+	if j.type=="slider" { return _Pose { at: at+j.axis*v.x, turn: turn } }
+	let q = _turn(j, v)
+	return _Pose { at: j.pivot+model_draft.turned(q, at-j.pivot), turn: model_draft.unit_turn(model_draft.turned_by(q, turn)) }
+}
+
+fn _value(type: str, v: data.Node, what: str) -> vec3! {
+	if type=="ball" {
+		if v.kind==data.NOTHING { return vec3(0.0) }
+		if v.kind!=data.LIST||len(v.items)!=3 { fail(what+": ball value is [x,y,z] degrees") }
+		return answer.vector_of(v, vec3(0.0), what)
+	}
+	if v.kind==data.LIST { fail(what+": "+type+" value is one number") }
+	let x: f32 = answer.small_of(v, 0.0, what)?
+	return vec3(x, 0.0, 0.0)
+}
+
+fn _check(j: Joint, v: vec3, what: str) -> ! {
+	if j.limited&&is_scalar(j.type)&&!(v.x>=j.low-1e-4&&v.x<=j.high+1e-4) { fail(what+": joint value outside its limits") }
+	if j.type=="ball"&&!(_swing(j, v)<=j.cone+1e-3) { fail(what+": ball value outside its cone") }
+}
+
+fn _joint(n: data.Node, index: int) -> Joint! {
+	let j = data.member(n, "joint")
+	let node = data.text_in(n, "id", "")
+	let what = "joint '"+node+"'"
+	if j.kind!=data.OBJECT { fail(what+" must be an object") }
+	let type = data.text_in(j, "type", "hinge")
+	if !contains(["hinge", "slider", "ball", "fixed"], type) { fail(what+": type is hinge, slider, ball or fixed") }
+	let axis: vec3 = answer.vector_as(j, "axis", vec3(0.0, 1.0, 0.0), what+" axis")?
+	if !(model_space.size_of(axis)>1e-6) { fail(what+": axis is zero") }
+	let own: vec3 = answer.vector_as(n, "translation", vec3(0.0), what)?
+	let s = Joint { node: node, parent: data.text_in(n, "parent", ""), type: type, index: index, axis: model_draft.unit(axis), pivot: answer.vector_as(j, "pivot", own, what+" pivot")?,
+		limited: false, low: 0.0, high: 0.0, cone: 180.0, value: vec3(0.0), physics: data.member(j, "physics") }
+	let limits = data.member(j, "limits")
+	if limits.kind!=data.NOTHING {
+		if !is_scalar(type) { fail(what+": limits are for hinges and sliders (a ball joint has cone)") }
+		if limits.kind!=data.LIST||len(limits.items)!=2 { fail(what+": limits are [min, max]") }
+		s.limited = true
+		s.low = answer.small_of(limits.items[0], 0.0, what+" limits")?
+		s.high = answer.small_of(limits.items[1], 0.0, what+" limits")?
+		if !(s.low<s.high) { fail(what+": limits need min < max") }
+		if type=="hinge"&&!(s.low>=-360.0&&s.high<=360.0) { fail(what+": hinge limits are within -360..360 degrees") }
+	}
+	if data.member(j, "cone").kind!=data.NOTHING {
+		if type!="ball" { fail(what+": cone is for ball joints") }
+		s.cone = answer.small_as(j, "cone", 180.0, what+" cone")?
+		if !(s.cone>=0.0&&s.cone<=180.0) { fail(what+": cone is 0..180 degrees") }
+	}
+	s.value = _value(type, data.member(j, "value"), what+" value")?
+	if type=="fixed" { s.value = vec3(0.0) }
+	_check(s, s.value, what)?
+	if s.physics.kind!=data.NOTHING&&s.physics.kind!=data.OBJECT { fail(what+": physics must be an object") }
+	return s
+}
+
+// The joints of a plain document (document_edit.plain).
+fn joints_of(doc: data.Node) -> [Joint]! {
+	let out: [Joint] = []
+	let nodes = answer.items_in(doc, "nodes")
+	for i in 0..len(nodes) {
+		if data.member(nodes[i], "joint").kind!=data.NOTHING { push(out, _joint(nodes[i], i)?) }
+	}
+	return out
+}
+
+fn find(all: [Joint], node: str) -> Joint? {
+	var out: Joint? = none
+	for j in all {
+		if j.node==node { out = j }
+	}
+	return out
+}
+
+fn _is_driven(doc: data.Node) -> bool {
+	for c in answer.items_in(doc, "clips") {
+		for t in answer.items_in(c, "channels") {
+			if data.text_in(t, "path", "")=="joint" { return true }
+		}
+	}
+	return false
+}
+
+// A plain document whose joints have their values: plain places, turns and keys.
+fn applied(doc: data.Node) -> data.Node! {
+	let all = joints_of(doc)?
+	let driven = _is_driven(doc)
+	if len(all)==0&&!driven { return doc }
+	let nodes = copy(answer.items_in(doc, "nodes"))
+	for s in all {
+		let n = nodes[s.index]
+		let p = _posed(s, s.value, answer.vector_as(n, "translation", vec3(0.0), s.node)?, model_space.turn_in(data.member(n, "rotation"))?)
+		nodes[s.index] = answer.with(answer.with(n, "translation", vec(p.at)), "rotation", _quat(p.turn))
+	}
+	let out = answer.with(doc, "nodes", answer.list(nodes))
+	if driven {
+		let clips: [data.Node] = []
+		for c in answer.items_in(doc, "clips") { push(clips, _clip(c, all, answer.items_in(doc, "nodes"))?) }
+		data.put(out, "clips", answer.list(clips))
+	}
+	return out
+}
+
+fn _clip(clip: data.Node, all: [Joint], nodes: [data.Node]) -> data.Node! {
+	let id = data.text_in(clip, "id", "")
+	let jointed: [str] = []
+	let plain: [str] = []
+	let out: [data.Node] = []
+	for t in answer.items_in(clip, "channels") {
+		let node = data.text_in(t, "node", "")
+		if data.text_in(t, "path", "")!="joint" {
+			if contains(["rotation", "translation"], data.text_in(t, "path", "rotation")) { push(plain, node) }
+			push(out, t)
+			continue
+		}
+		let what = "clip '"+id+"' joint channel '"+node+"'"
+		if let s = find(all, node) {
+			if s.type=="fixed" { fail(what+": a fixed joint does not move") }
+			if contains(jointed, node) { fail(what+": duplicate joint channel") }
+			push(jointed, node)
+			for made in _keys(t, s, nodes[s.index], what)? { push(out, made) }
+		} else { fail(what+": node has no joint") }
+	}
+	for n in jointed {
+		if contains(plain, n) { fail("clip '"+id+"': node '"+n+"' is animated both by its joint and by rotation/translation") }
+	}
+	return answer.with(clip, "channels", answer.list(out))
+}
+
+struct _Track {
+	times, places, turns: [data.Node]
+}
+
+// Between two keys of a hinge or a ball come others, at most 5 degrees apart, so that straight lines between them keep the pivot in its place.
+fn _keys(t: data.Node, s: Joint, node: data.Node, what: str) -> [data.Node]! {
+	let join = data.text_in(t, "interpolation", "linear")
+	if join!="linear"&&join!="step" { fail(what+": interpolation is linear or step") }
+	let times = data.member(t, "times")
+	let values = data.member(t, "values")
+	if times.kind!=data.LIST||len(times.items)==0||values.kind!=data.LIST||len(values.items)!=len(times.items) { fail(what+": times and values must have the same count") }
+	let ts: [f32] = []
+	let vs: [vec3] = []
+	for k in 0..len(times.items) {
+		let at: f32 = answer.small_of(times.items[k], 0.0, what+" time")?
+		if !(at>=0.0&&(k==0||at>ts[k-1])) { fail(what+": key times must strictly increase") }
+		push(ts, at)
+		let v: vec3 = _value(s.type, values.items[k], what)?
+		_check(s, v, what)?
+		push(vs, v)
+	}
+	let at: vec3 = answer.vector_as(node, "translation", vec3(0.0), s.node)?
+	let turn = model_space.turn_in(data.member(node, "rotation"))?
+	let out = _Track { times: [], places: [], turns: [] }
+	for k in 0..len(ts) {
+		if k>0&&join=="linear"&&s.type!="slider" {
+			let d = vs[k]-vs[k-1]
+			let span = max(max(abs(d.x), abs(d.y)), abs(d.z))
+			let parts = min(720, int(math.ceilf(span/5.0)))
+			for q in 1..parts {
+				let f: f32 = f32(q)/f32(parts)
+				_key(out, ts[k-1]+(ts[k]-ts[k-1])*f, _posed(s, vs[k-1]+d*f, at, turn))
+			}
+		}
+		_key(out, ts[k], _posed(s, vs[k], at, turn))
+	}
+	let made = [_channel(s.node, "translation", join, out.times, out.places)]
+	if s.type!="slider" { push(made, _channel(s.node, "rotation", join, out.times, out.turns)) }
+	return made
+}
+
+fn _key(to: _Track, time: f32, p: _Pose) {
+	push(to.times, num(time))
+	push(to.places, vec(p.at))
+	push(to.turns, _quat(p.turn))
+}
+
+fn _channel(node, path, join: str, times, values: [data.Node]) -> data.Node {
+	return answer.object(["node", "path", "interpolation", "times", "values"], [data.text_of(node), data.text_of(path), data.text_of(join), answer.list(times), answer.list(values)])
+}
+
+// ---- For tools ----
+
+// The matrices of all nodes to the model.
+fn worlds(doc: data.Node) -> [mat4]! {
+	let nodes = answer.items_in(doc, "nodes")
+	let index: {str: int} = {}
+	for i in 0..len(nodes) { index[data.text_in(nodes[i], "id", "")] = i }
+	let out = array(len(nodes), model_draft.same())
+	let state = array(len(nodes), 0)
+	for i in 0..len(nodes) { _world(nodes, index, out, state, i)? }
+	return out
+}
+
+fn _world(nodes: [data.Node], index: {str: int}, out: [mat4], state: [int], i: int) -> ! {
+	if state[i]==2 { return }
+	if state[i]==1 { fail("node hierarchy cycle") }
+	state[i] = 1
+	let n = nodes[i]
+	let own = model_space.matrix(answer.vector_as(n, "translation", vec3(0.0), "translation")?, model_space.turn_in(data.member(n, "rotation"))?, answer.vector_as(n, "scale", vec3(1.0), "scale")?)
+	let parent = data.text_in(n, "parent", "")
+	if parent!=""&&has(index, parent) {
+		_world(nodes, index, out, state, index[parent])?
+		out[i] = out[index[parent]]*own
+	} else {
+		out[i] = own
+	}
+	state[i] = 2
+}
+
+fn _world_of(doc: data.Node, i: int) -> mat4! {
+	if i<0 { return model_draft.same() }
+	let all = worlds(doc)?
+	return all[i]
+}
+
+// A node and all that hangs on it.
+fn moved_with(doc: data.Node, root: str) -> [str] {
+	let out = [root]
+	let inside = {root: true}
+	var more = true
+	while more {
+		more = false
+		for n in answer.items_in(doc, "nodes") {
+			let id = data.text_in(n, "id", "")
+			if !has(inside, id)&&has(inside, data.text_in(n, "parent", "")) {
+				inside[id] = true
+				push(out, id)
+				more = true
+			}
+		}
+	}
+	return out
+}
+
+fn index_of(doc: data.Node, id: str) -> int = answer.place_of(answer.items_in(doc, "nodes"), id)
+
+// `plain` is what document_edit.plain gives for `doc`.
+fn listed(doc, plain: data.Node) -> data.Node! {
+	let posed = applied(plain)?
+	let world = worlds(posed)?
+	let out: [data.Node] = []
+	for s in joints_of(plain)? {
+		let e = answer.object(["node", "parent", "type", "axis", "pivot"], [data.text_of(s.node), data.text_of(s.parent), data.text_of(s.type), vec(s.axis), vec(s.pivot)])
+		let p = s.parent=="" ? -1 : index_of(posed, s.parent)
+		let above = p>=0 ? world[p] : model_draft.same()
+		data.put(e, "worldPivot", vec(s.type=="slider" ? model_draft.point(world[s.index], vec3(0.0)) : model_draft.point(above, s.pivot)))
+		data.put(e, "worldAxis", vec(model_draft.unit(model_space.along(above, s.axis))))
+		if s.limited { data.put(e, "limits", answer.list([num(s.low), num(s.high)])) }
+		if s.type=="ball" { data.put(e, "cone", num(s.cone)) }
+		data.put(e, "value", s.type=="ball" ? vec(s.value) : num(s.value.x))
+		data.put(e, "unit", data.text_of(s.type=="slider" ? "m" : "deg"))
+		// the value may be that of a parameter
+		let raw = index_of(doc, s.node)
+		if raw>=0 {
+			let v = data.member(data.member(answer.items_in(doc, "nodes")[raw], "joint"), "value")
+			if v.kind==data.OBJECT&&data.has_name(v, "param") { data.put(e, "parameter", data.member(v, "param")) }
+		} else {
+			data.put(e, "instance", answer.flag(true))
+		}
+		data.put(e, "moving", answer.words(moved_with(posed, s.node)))
+		if s.physics.kind!=data.NOTHING { data.put(e, "physics", s.physics) }
+		push(out, e)
+	}
+	return answer.object(["joints"], [answer.list(out)])
+}
+
+fn _put_node(doc: data.Node, i: int, node: data.Node) -> data.Node {
+	let nodes = copy(answer.items_in(doc, "nodes"))
+	nodes[i] = node
+	return answer.with(doc, "nodes", answer.list(nodes))
+}
+
+// The document with other values, {node: value}.
+fn with_values(doc, plain, values: data.Node, clamped: bool) -> data.Node! {
+	let all = joints_of(plain)?
+	var out = doc
+	for i in 0..len(values.names) {
+		let node = values.names[i]
+		if let s = find(all, node) { out = _with_value(out, s, values.items[i], clamped)? } else { fail("node '"+node+"' has no joint") }
+	}
+	return out
+}
+
+fn _with_value(doc: data.Node, s: Joint, value: data.Node, clamped: bool) -> data.Node! {
+	if s.type=="fixed" { fail("joint '"+s.node+"' is fixed") }
+	let raw = index_of(doc, s.node)
+	if raw<0 { fail("joint '"+s.node+"' comes from a part instance; set the part parameter instead") }
+	var v: vec3 = _value(s.type, value, "joint '"+s.node+"' value")?
+	if clamped {
+		if s.limited { v.x = min(max(v.x, s.low), s.high) }
+		if s.type=="ball"&&_swing(s, v)>s.cone {
+			// all three angles smaller until it fits
+			var low: f32 = 0.0
+			var high: f32 = 1.0
+			for _ in 0..40 {
+				let m: f32 = (low+high)*0.5
+				if _swing(s, v*m)<=s.cone { low = m } else { high = m }
+			}
+			v = v*low
+		}
+	}
+	_check(s, v, "joint '"+s.node+"'")?
+	let node = answer.items_in(doc, "nodes")[raw]
+	let joint = data.member(node, "joint")
+	let now = data.member(joint, "value")
+	if now.kind==data.OBJECT&&data.has_name(now, "param")&&s.type!="ball" {
+		let scale: f32 = answer.small_as(now, "scale", 1.0, "parameter scale")?
+		let offset: f32 = answer.small_as(now, "offset", 0.0, "parameter offset")?
+		if !(abs(scale)>1e-9) { fail("joint '"+s.node+"': parameter scale is zero") }
+		return answer.with(doc, "parameters", answer.with(data.member(doc, "parameters"), data.text_in(now, "param", ""), num((v.x-offset)/scale)))
+	}
+	return _put_node(doc, raw, answer.with(node, "joint", answer.with(joint, "value", s.type=="ball" ? vec(v) : num(v.x))))
+}
+
+// The document with a joint on a node, or, `spec` nothing, without it. "pivotWorld" and "axisWorld" are in the space of the model.
+fn with_joint(doc, plain: data.Node, node: str, spec: data.Node) -> data.Node! {
+	let raw = index_of(doc, node)
+	if raw<0 { fail("unknown node '"+node+"'") }
+	let n = answer.items_in(doc, "nodes")[raw]
+	if spec.kind==data.NOTHING { return _put_node(doc, raw, data.without(n, "joint")) }
+	if spec.kind!=data.OBJECT { fail("joint must be an object") }
+	let joint = answer.copied(spec)
+	let has_pivot = data.has_name(joint, "pivotWorld")
+	let has_axis = data.has_name(joint, "axisWorld")
+	if has_pivot||has_axis {
+		let posed = applied(plain)?
+		let parent = data.text_in(n, "parent", "")
+		let p = parent=="" ? -1 : index_of(posed, parent)
+		let back = model_draft.inverse(_world_of(posed, p)?)
+		if has_pivot { data.put(joint, "pivot", vec(model_draft.point(back, answer.vector_as(joint, "pivotWorld", vec3(0.0), "pivotWorld")?))) }
+		if has_axis { data.put(joint, "axis", vec(model_draft.unit(model_space.along(back, answer.vector_as(joint, "axisWorld", vec3(0.0, 1.0, 0.0), "axisWorld")?)))) }
+	}
+	return _put_node(doc, raw, answer.with(n, "joint", data.without(data.without(joint, "pivotWorld"), "axisWorld")))
+}
+
+// A clip of a list of keys for each node.
+fn clip_of(ask: data.Node) -> data.Node! {
+	let id = data.text_in(ask, "clip", "")
+	if id=="" { fail("clip id required") }
+	let all = data.member(ask, "keys")
+	if all.kind!=data.OBJECT||len(all.names)==0 { fail("keys must be {node: [[time, value], ...]}") }
+	let join = data.text_in(ask, "interpolation", "linear")
+	let out: [data.Node] = []
+	for i in 0..len(all.names) {
+		let keys = all.items[i]
+		let node = all.names[i]
+		if keys.kind!=data.LIST||len(keys.items)==0||len(keys.items)>10000 { fail("joint '"+node+"': 1..10000 keys") }
+		for k in keys.items {
+			if k.kind!=data.LIST||len(k.items)!=2 { fail("joint '"+node+"': a key is [time, value]") }
+		}
+		push(out, _channel(node, "joint", join, map(keys.items, k => k.items[0]), map(keys.items, k => k.items[1])))
+	}
+	return answer.object(["id", "channels"], [data.text_of(id), answer.list(out)])
+}
