@@ -34032,18 +34032,8 @@ extern float x_cosf(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "cosf") __attrib
 #define x_fdg_time_sleep fdg_time_sleep
 #define x_fdg_time_make fdg_time_make
 #define x_fdg_time_duration fdg_time_duration
-extern int64_t x_nemi_gpu_ask(void *, int32_t, int64_t, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_ask");
-extern int64_t x_nemi_gpu_row(void *, int32_t, int64_t, int64_t, void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_row");
-extern int64_t x_nemi_gpu_data(void *, int32_t, int64_t, int64_t, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_data");
-extern int64_t x_nemi_gpu_uniforms(void *, int32_t, int32_t, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_uniforms");
-extern int64_t x_nemi_gpu_make(void *, int32_t, int64_t, void *, void *, int64_t, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_make");
-extern int64_t x_nemi_gpu_shader(void *, int32_t, void *, const char *, const char *, const char *, const char *, const char *, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_shader");
-extern const char * x_nemi_gpu_text(void *, int32_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_text");
-extern int64_t x_nemi_gpu_bits(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_bits");
-extern float x_nemi_gpu_float(int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_float");
-extern int64_t x_nemi_gpu_address(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_address");
-extern void * x_nemi_gpu_none(void) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_none");
-extern void * x_nemi_gpu_pointer(int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_pointer");
+#define NEMI_FLEDGE_PART
+#include "../../../fledge/gpu.c"
 #define x_fdg_math_sin2 fdg_math_sin2
 #define x_fdg_math_cos2 fdg_math_cos2
 #define x_fdg_math_sin2f fdg_math_sin2f
@@ -69236,18 +69226,8 @@ extern float x_cosf(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "cosf") __attrib
 #define x_fdg_time_sleep fdg_time_sleep
 #define x_fdg_time_make fdg_time_make
 #define x_fdg_time_duration fdg_time_duration
-extern int64_t x_nemi_gpu_ask(void *, int32_t, int64_t, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_ask");
-extern int64_t x_nemi_gpu_row(void *, int32_t, int64_t, int64_t, void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_row");
-extern int64_t x_nemi_gpu_data(void *, int32_t, int64_t, int64_t, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_data");
-extern int64_t x_nemi_gpu_uniforms(void *, int32_t, int32_t, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_uniforms");
-extern int64_t x_nemi_gpu_make(void *, int32_t, int64_t, void *, void *, int64_t, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_make");
-extern int64_t x_nemi_gpu_shader(void *, int32_t, void *, const char *, const char *, const char *, const char *, const char *, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_shader");
-extern const char * x_nemi_gpu_text(void *, int32_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_text");
-extern int64_t x_nemi_gpu_bits(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_bits");
-extern float x_nemi_gpu_float(int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_float");
-extern int64_t x_nemi_gpu_address(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_address");
-extern void * x_nemi_gpu_none(void) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_none");
-extern void * x_nemi_gpu_pointer(int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_pointer");
+#define NEMI_FLEDGE_PART
+#include "../../../fledge/gpu.c"
 #define x_fdg_math_sin2 fdg_math_sin2
 #define x_fdg_math_cos2 fdg_math_cos2
 #define x_fdg_math_sin2f fdg_math_sin2f
@@ -84262,11 +84242,11 @@ int32_t v26;
 for (int64_t i172761 = lo; i172761 < hi; i172761++) {
 v26 = a172761 + i172761;
 int64_t t0 = (int64_t)v26;
-if (__builtin_expect((uint64_t)t0 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537475, t0, v1->len);
+if (__builtin_expect((uint64_t)t0 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537476, t0, v1->len);
 int64_t t1 = ((S_230_Pipe *)v1->p)[t0].f2;
-int32_t t2; if (__builtin_expect(__builtin_mul_overflow(2, v26, &t2), 0)) tn_panic(217, 3875537475, 0, 0);
+int32_t t2; if (__builtin_expect(__builtin_mul_overflow(2, v26, &t2), 0)) tn_panic(217, 3875537476, 0, 0);
 int64_t t3 = (int64_t)t2;
-if (__builtin_expect((uint64_t)t3 >= (uint64_t)v7->len, 0)) tn_panic(1, 3875537475, t3, v7->len);
+if (__builtin_expect((uint64_t)t3 >= (uint64_t)v7->len, 0)) tn_panic(1, 3875537476, t3, v7->len);
 S_230__Arc * t4 = ((S_230__Arc * *)v7->p)[t3];
 int64_t t5 = t4->f2;
 o172761[i172761] = (t1 - t5);
@@ -87205,11 +87185,11 @@ int32_t v26;
 for (int64_t i172768 = lo; i172768 < hi; i172768++) {
 v26 = a172768 + i172768;
 int64_t t0 = (int64_t)v26;
-if (__builtin_expect((uint64_t)t0 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537475, t0, v1->len);
+if (__builtin_expect((uint64_t)t0 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537476, t0, v1->len);
 int64_t t1 = ((S_230_Pipe *)v1->p)[t0].f2;
-int32_t t2; if (__builtin_expect(__builtin_mul_overflow(2, v26, &t2), 0)) tn_panic(217, 3875537475, 0, 0);
+int32_t t2; if (__builtin_expect(__builtin_mul_overflow(2, v26, &t2), 0)) tn_panic(217, 3875537476, 0, 0);
 int64_t t3 = (int64_t)t2;
-if (__builtin_expect((uint64_t)t3 >= (uint64_t)v7->len, 0)) tn_panic(1, 3875537475, t3, v7->len);
+if (__builtin_expect((uint64_t)t3 >= (uint64_t)v7->len, 0)) tn_panic(1, 3875537476, t3, v7->len);
 S_230__Arc * t4 = ((S_230__Arc * *)v7->p)[t3];
 int64_t t5 = t4->f2;
 o172768[i172768] = (t1 - t5);
@@ -691425,11 +691405,11 @@ int32_t t9 = v1.f1;
 return (t8 < t9);
 }
 static tn_enum * f_max_flow(int32_t v0, tn_arr * v1, int32_t v2, int32_t v3) {
-tn_enum * t0 = f_flow(v0, v1, v2, v3, 0, INT64_C(1000000000), 100000);
+tn_enum * t0 = f_flow(v0, v1, v2, v3, 0, INT64_C(1000000000000000), 100000);
 return t0;
 }
 static tn_enum * f_min_cost_flow(int32_t v0, tn_arr * v1, int32_t v2, int32_t v3) {
-tn_enum * t0 = f_flow(v0, v1, v2, v3, 1, INT64_C(1000000000), 100000);
+tn_enum * t0 = f_flow(v0, v1, v2, v3, 1, INT64_C(1000000000000000), 100000);
 return t0;
 }
 #if !NEMI_NUMERIC_FLOAT
@@ -691479,7 +691459,7 @@ return ((tn_enum *)&tags[1]);
 }
 uint8_t t7 = (v5 < INT64_C(0));
 if (!t7) {
-t7 = (v5 > INT64_C(1000000000));
+t7 = (v5 > INT64_C(1000000000000000));
 }
 uint8_t t8 = t7;
 if (!t8) {
@@ -691489,16 +691469,16 @@ if (t8) {
 return ((tn_enum *)&tags[1]);
 }
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t9 = tn_arr_new(0, 8, 3875537420);
+tn_arr * t9 = tn_arr_new(0, 8, 3875537421);
 #else
-tn_arr * t9 = tn_arr_new(0, 4, 3875537420);
+tn_arr * t9 = tn_arr_new(0, 4, 3875537421);
 #endif
 v7 = t9;
-int64_t a172681 = 0, n172681 = tn_range_len(a172681, v0, 3875537421);
+int64_t a172681 = 0, n172681 = tn_range_len(a172681, v0, 3875537422);
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t10 = tn_arr_new(n172681, 8, 3875537421);
+tn_arr *t10 = tn_arr_new(n172681, 8, 3875537422);
 #else
-tn_arr *t10 = tn_arr_new(n172681, 4, 3875537421);
+tn_arr *t10 = tn_arr_new(n172681, 4, 3875537422);
 #endif
 tn_arr * *o172681 = t10->p;
 struct c172681 c172681 = { a172681, o172681 };
@@ -691555,21 +691535,21 @@ int32_t t28 = v7->len;
 v12 = t28;
 int32_t t29 = v10.f0;
 int64_t t30 = (int64_t)t29;
-if (__builtin_expect((uint64_t)t30 >= (uint64_t)v9->len, 0)) tn_panic(1, 3875537428, t30, v9->len);
+if (__builtin_expect((uint64_t)t30 >= (uint64_t)v9->len, 0)) tn_panic(1, 3875537429, t30, v9->len);
 tn_arr * t31 = ((tn_arr * *)v9->p)[t30];
-tn_del_alive(t31, 0, 3875537428);
+tn_del_alive(t31, 0, 3875537429);
 if (__builtin_expect(t31->len == t31->cap, 0)) tn_grow(t31, 4);
 ((int32_t *)t31->p)[t31->len++] = v12;
 int32_t t32 = v10.f1;
 int64_t t33 = (int64_t)t32;
-if (__builtin_expect((uint64_t)t33 >= (uint64_t)v9->len, 0)) tn_panic(1, 3875537429, t33, v9->len);
+if (__builtin_expect((uint64_t)t33 >= (uint64_t)v9->len, 0)) tn_panic(1, 3875537430, t33, v9->len);
 tn_arr * t34 = ((tn_arr * *)v9->p)[t33];
-int32_t t35; if (__builtin_expect(__builtin_add_overflow(v12, 1, &t35), 0)) tn_panic(217, 3875537429, 0, 0);
-tn_del_alive(t34, 0, 3875537429);
+int32_t t35; if (__builtin_expect(__builtin_add_overflow(v12, 1, &t35), 0)) tn_panic(217, 3875537430, 0, 0);
+tn_del_alive(t34, 0, 3875537430);
 if (__builtin_expect(t34->len == t34->cap, 0)) tn_grow(t34, 4);
 ((int32_t *)t34->p)[t34->len++] = t35;
 int32_t t36 = v10.f1;
-int32_t t37; if (__builtin_expect(__builtin_add_overflow(v12, 1, &t37), 0)) tn_panic(217, 3875537430, 0, 0);
+int32_t t37; if (__builtin_expect(__builtin_add_overflow(v12, 1, &t37), 0)) tn_panic(217, 3875537431, 0, 0);
 int64_t t38 = v10.f2;
 S_230__Arc * t39 = tn_alloc(sizeof(S_230__Arc));
 t39->f0 = t36;
@@ -691610,14 +691590,14 @@ if ((v15 == v6)) {
 v16 = 1;
 break;
 }
-int32_t t42; if (__builtin_expect(__builtin_add_overflow(v15, 1, &t42), 0)) tn_panic(217, 3875537442, 0, 0);
+int32_t t42; if (__builtin_expect(__builtin_add_overflow(v15, 1, &t42), 0)) tn_panic(217, 3875537443, 0, 0);
 v15 = t42;
-tn_arr * t43 = tn_arr_fill(v0, &(int64_t){ INT64_C(9223372036854775807) }, 8, 3875537443);
+tn_arr * t43 = tn_arr_fill(v0, &(int64_t){ INT64_C(9223372036854775807) }, 8, 3875537444);
 v17 = t43;
-tn_arr * t44 = tn_arr_fill(v0, &(int32_t){ (-1) }, 4, 3875537444);
+tn_arr * t44 = tn_arr_fill(v0, &(int32_t){ (-1) }, 4, 3875537445);
 v18 = t44;
 int64_t t45 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t45 >= (uint64_t)v17->len, 0)) tn_panic(1, 3875537445, t45, v17->len);
+if (__builtin_expect((uint64_t)t45 >= (uint64_t)v17->len, 0)) tn_panic(1, 3875537446, t45, v17->len);
 ((int64_t *)v17->p)[t45] = INT64_C(0);
 if (v4) {
 uint8_t t46 = f__cheap(v9, v7, v17, v18);
@@ -691630,7 +691610,7 @@ return t47;
 f__short(v9, v7, v17, v18, v2, v3);
 }
 int64_t t48 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t48 >= (uint64_t)v18->len, 0)) tn_panic(1, 3875537449, t48, v18->len);
+if (__builtin_expect((uint64_t)t48 >= (uint64_t)v18->len, 0)) tn_panic(1, 3875537450, t48, v18->len);
 int32_t t49 = ((int32_t *)v18->p)[t48];
 if ((t49 < 0)) {
 break;
@@ -691641,12 +691621,12 @@ v21 = v3;
 int64_t l172727 = v18->len; void *d172727 = (void *)v18->p;
 for (;;) { 
 if (!(v21 != v2)) break;
-int32_t t50; if (__builtin_expect(__builtin_add_overflow(v20, 1, &t50), 0)) tn_panic(217, 3875537454, 0, 0);
+int32_t t50; if (__builtin_expect(__builtin_add_overflow(v20, 1, &t50), 0)) tn_panic(217, 3875537455, 0, 0);
 v20 = t50;
 uint8_t t51 = (v20 >= v0);
 if (!t51) {
 int64_t t52 = (int64_t)v21;
-if (__builtin_expect((uint64_t)t52 >= (uint64_t)l172727, 0)) tn_panic(1, 3875537455, t52, l172727);
+if (__builtin_expect((uint64_t)t52 >= (uint64_t)l172727, 0)) tn_panic(1, 3875537456, t52, l172727);
 int32_t t53 = ((int32_t *)d172727)[t52];
 t51 = (t53 < 0);
 }
@@ -691656,10 +691636,10 @@ tn_del_out(dr172717);
 return t54;
 }
 int64_t t55 = (int64_t)v21;
-if (__builtin_expect((uint64_t)t55 >= (uint64_t)l172727, 0)) tn_panic(1, 3875537456, t55, l172727);
+if (__builtin_expect((uint64_t)t55 >= (uint64_t)l172727, 0)) tn_panic(1, 3875537457, t55, l172727);
 int32_t t56 = ((int32_t *)d172727)[t55];
 int64_t t57 = (int64_t)t56;
-if (__builtin_expect((uint64_t)t57 >= (uint64_t)l172715, 0)) tn_panic(1, 3875537456, t57, l172715);
+if (__builtin_expect((uint64_t)t57 >= (uint64_t)l172715, 0)) tn_panic(1, 3875537457, t57, l172715);
 S_230__Arc * t58 = ((S_230__Arc * *)d172715)[t57];
 v22 = t58;
 int64_t t59 = v22->f2;
@@ -691667,7 +691647,7 @@ int64_t t60 = t59 < v19 ? t59 : v19;
 v19 = t60;
 int32_t t61 = v22->f1;
 int64_t t62 = (int64_t)t61;
-if (__builtin_expect((uint64_t)t62 >= (uint64_t)l172715, 0)) tn_panic(1, 3875537458, t62, l172715);
+if (__builtin_expect((uint64_t)t62 >= (uint64_t)l172715, 0)) tn_panic(1, 3875537459, t62, l172715);
 S_230__Arc * t63 = ((S_230__Arc * *)d172715)[t62];
 int32_t t64 = t63->f0;
 v21 = t64;
@@ -691676,7 +691656,7 @@ v21 = t64;
 
 if (v4) {
 int64_t t65 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t65 >= (uint64_t)v17->len, 0)) tn_panic(1, 3875537461, t65, v17->len);
+if (__builtin_expect((uint64_t)t65 >= (uint64_t)v17->len, 0)) tn_panic(1, 3875537462, t65, v17->len);
 int64_t t66 = ((int64_t *)v17->p)[t65];
 v23 = (((tn_i128)((tn_i128)v14)) + (((tn_i128)((tn_i128)v19)) * ((tn_i128)((tn_i128)t66))));
 uint8_t t67 = (v23 > ((tn_i128)((tn_i128)((tn_u128)UINT64_C(0) << 64 | UINT64_C(9223372036854775807)))));
@@ -691689,7 +691669,7 @@ tn_enum * t69 = ((tn_enum *)&tags[1]);
 tn_del_out(dr172717);
 return t69;
 }
-if (__builtin_expect((tn_u128)(int64_t)v23 != (tn_u128)v23, 0)) tn_no_fit(v23, v23 < 0, 6, 3875537463);
+if (__builtin_expect((tn_u128)(int64_t)v23 != (tn_u128)v23, 0)) tn_no_fit(v23, v23 < 0, 6, 3875537464);
 v14 = ((int64_t)v23);
 }
 v21 = v3;
@@ -691697,15 +691677,15 @@ int64_t l172749 = v18->len; void *d172749 = (void *)v18->p;
 for (;;) { 
 if (!(v21 != v2)) break;
 int64_t t70 = (int64_t)v21;
-if (__builtin_expect((uint64_t)t70 >= (uint64_t)l172749, 0)) tn_panic(1, 3875537467, t70, l172749);
+if (__builtin_expect((uint64_t)t70 >= (uint64_t)l172749, 0)) tn_panic(1, 3875537468, t70, l172749);
 int32_t t71 = ((int32_t *)d172749)[t70];
 int64_t t72 = (int64_t)t71;
-if (__builtin_expect((uint64_t)t72 >= (uint64_t)l172715, 0)) tn_panic(1, 3875537467, t72, l172715);
+if (__builtin_expect((uint64_t)t72 >= (uint64_t)l172715, 0)) tn_panic(1, 3875537468, t72, l172715);
 S_230__Arc * t73 = ((S_230__Arc * *)d172715)[t72];
 v24 = t73;
 int32_t t74 = v24->f1;
 int64_t t75 = (int64_t)t74;
-if (__builtin_expect((uint64_t)t75 >= (uint64_t)l172715, 0)) tn_panic(1, 3875537468, t75, l172715);
+if (__builtin_expect((uint64_t)t75 >= (uint64_t)l172715, 0)) tn_panic(1, 3875537469, t75, l172715);
 S_230__Arc * t76 = ((S_230__Arc * *)d172715)[t75];
 v25 = t76;
 int64_t t77 = v24->f2;
@@ -691722,8 +691702,8 @@ v13 = (v13 + v19);
 tn_release(m172716); tn_del_round(dr172717);
  tn_del_out(dr172717);
 int32_t t80 = v1->len;
-int64_t a172761 = 0, n172761 = tn_range_len(a172761, t80, 3875537475);
-tn_arr *t81 = tn_arr_new(n172761, 8, 3875537475);
+int64_t a172761 = 0, n172761 = tn_range_len(a172761, t80, 3875537476);
+tn_arr *t81 = tn_arr_new(n172761, 8, 3875537476);
 int64_t *o172761 = t81->p;
 struct c172761 c172761 = { a172761, o172761, v1, v7 };
 if (tn_par(w172761, &c172761, sizeof c172761, n172761, 14, 0)) {
@@ -691731,11 +691711,11 @@ if (tn_par(w172761, &c172761, sizeof c172761, n172761, 14, 0)) {
 for (int64_t i172761 = 0; i172761 < n172761; i172761++) {
 v26 = a172761 + i172761;
 int64_t t82 = (int64_t)v26;
-if (__builtin_expect((uint64_t)t82 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537475, t82, v1->len);
+if (__builtin_expect((uint64_t)t82 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537476, t82, v1->len);
 int64_t t83 = ((S_230_Pipe *)v1->p)[t82].f2;
-int32_t t84; if (__builtin_expect(__builtin_mul_overflow(2, v26, &t84), 0)) tn_panic(217, 3875537475, 0, 0);
+int32_t t84; if (__builtin_expect(__builtin_mul_overflow(2, v26, &t84), 0)) tn_panic(217, 3875537476, 0, 0);
 int64_t t85 = (int64_t)t84;
-if (__builtin_expect((uint64_t)t85 >= (uint64_t)v7->len, 0)) tn_panic(1, 3875537475, t85, v7->len);
+if (__builtin_expect((uint64_t)t85 >= (uint64_t)v7->len, 0)) tn_panic(1, 3875537476, t85, v7->len);
 S_230__Arc * t86 = ((S_230__Arc * *)v7->p)[t85];
 int64_t t87 = t86->f2;
 o172761[i172761] = (t83 - t87);
@@ -691759,26 +691739,26 @@ int32_t v8;
 S_230__Arc * v9;
 char *mark = tn_mark();
 int64_t dr172777 = tn_del_in();
-tn_arr * t0 = tn_del_arr_new(0, 1, 4, 1578, 3875537480);
+tn_arr * t0 = tn_del_arr_new(0, 1, 4, 1578, 3875537481);
 ((int32_t *)t0->p)[0] = v4;
 v6 = t0;
 tn_arr * t1 = v6;
 for (int64_t it172779 = 0; it172779 < t1->len; it172779++) { 
 v7 = ((int32_t *)t1->p)[it172779];
 int64_t t2 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t2 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537482, t2, v2->len);
+if (__builtin_expect((uint64_t)t2 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537483, t2, v2->len);
 int64_t t3 = ((int64_t *)v2->p)[t2];
 if ((t3 != INT64_C(9223372036854775807))) {
 { tn_release(mark); tn_del_out(dr172777); return; }
 }
 int64_t t4 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t4 >= (uint64_t)v0->len, 0)) tn_panic(1, 3875537483, t4, v0->len);
+if (__builtin_expect((uint64_t)t4 >= (uint64_t)v0->len, 0)) tn_panic(1, 3875537484, t4, v0->len);
 tn_arr * t5 = ((tn_arr * *)v0->p)[t4];
 tn_arr * t6 = t5;
 for (int64_t it172785 = 0; it172785 < t6->len; it172785++) { 
 v8 = ((int32_t *)t6->p)[it172785];
 int64_t t7 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t7 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537484, t7, v1->len);
+if (__builtin_expect((uint64_t)t7 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537485, t7, v1->len);
 S_230__Arc * t8 = ((S_230__Arc * *)v1->p)[t7];
 v9 = t8;
 int64_t t9 = v9->f2;
@@ -691786,7 +691766,7 @@ uint8_t t10 = (t9 > INT64_C(0));
 if (t10) {
 int32_t t11 = v9->f0;
 int64_t t12 = (int64_t)t11;
-if (__builtin_expect((uint64_t)t12 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537485, t12, v2->len);
+if (__builtin_expect((uint64_t)t12 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537486, t12, v2->len);
 int64_t t13 = ((int64_t *)v2->p)[t12];
 t10 = (t13 == INT64_C(9223372036854775807));
 }
@@ -691794,16 +691774,16 @@ if (t10) {
 int32_t t14 = v9->f0;
 int64_t t15 = (int64_t)t14;
 int64_t t16 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t16 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537486, t16, v2->len);
+if (__builtin_expect((uint64_t)t16 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537487, t16, v2->len);
 int64_t t17 = ((int64_t *)v2->p)[t16];
-if (__builtin_expect((uint64_t)t15 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537486, t15, v2->len);
+if (__builtin_expect((uint64_t)t15 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537487, t15, v2->len);
 ((int64_t *)v2->p)[t15] = (t17 + INT64_C(1));
 int32_t t18 = v9->f0;
 int64_t t19 = (int64_t)t18;
-if (__builtin_expect((uint64_t)t19 >= (uint64_t)v3->len, 0)) tn_panic(1, 3875537487, t19, v3->len);
+if (__builtin_expect((uint64_t)t19 >= (uint64_t)v3->len, 0)) tn_panic(1, 3875537488, t19, v3->len);
 ((int32_t *)v3->p)[t19] = v8;
 int32_t t20 = v9->f0;
-tn_del_alive(v6, 0, 3875537488);
+tn_del_alive(v6, 0, 3875537489);
 if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 4);
 ((int32_t *)v6->p)[v6->len++] = t20;
 }
@@ -691835,32 +691815,32 @@ int32_t t3 = t2;
 {
 for (v6 = 0; v6 < t3; v6++) { 
 int64_t t4 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t4 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537499, t4, l172803);
+if (__builtin_expect((uint64_t)t4 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537500, t4, l172803);
 int64_t t5 = ((int64_t *)d172803)[t4];
 if ((t5 == INT64_C(9223372036854775807))) {
 continue;
 }
 int64_t t6 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t6 >= (uint64_t)l172804, 0)) tn_panic(1, 3875537500, t6, l172804);
+if (__builtin_expect((uint64_t)t6 >= (uint64_t)l172804, 0)) tn_panic(1, 3875537501, t6, l172804);
 tn_arr * t7 = ((tn_arr * *)d172804)[t6];
 tn_arr * t8 = t7;
 int32_t t9 = t8->len;
 for (int64_t it172815 = 0; it172815 < t9; it172815++) { 
 v7 = ((int32_t *)t8->p)[it172815];
 int64_t t10 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t10 >= (uint64_t)l172805, 0)) tn_panic(1, 3875537501, t10, l172805);
+if (__builtin_expect((uint64_t)t10 >= (uint64_t)l172805, 0)) tn_panic(1, 3875537502, t10, l172805);
 S_230__Arc * t11 = ((S_230__Arc * *)d172805)[t10];
 v8 = t11;
 int64_t t12 = v8->f2;
 uint8_t t13 = (t12 > INT64_C(0));
 if (t13) {
 int64_t t14 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t14 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537502, t14, l172803);
+if (__builtin_expect((uint64_t)t14 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537503, t14, l172803);
 int64_t t15 = ((int64_t *)d172803)[t14];
 int64_t t16 = v8->f3;
 int32_t t17 = v8->f0;
 int64_t t18 = (int64_t)t17;
-if (__builtin_expect((uint64_t)t18 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537502, t18, l172803);
+if (__builtin_expect((uint64_t)t18 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537503, t18, l172803);
 int64_t t19 = ((int64_t *)d172803)[t18];
 t13 = ((t15 + t16) < t19);
 }
@@ -691868,14 +691848,14 @@ if (t13) {
 int32_t t20 = v8->f0;
 int64_t t21 = (int64_t)t20;
 int64_t t22 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t22 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537503, t22, l172803);
+if (__builtin_expect((uint64_t)t22 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537504, t22, l172803);
 int64_t t23 = ((int64_t *)d172803)[t22];
 int64_t t24 = v8->f3;
-if (__builtin_expect((uint64_t)t21 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537503, t21, l172803);
+if (__builtin_expect((uint64_t)t21 >= (uint64_t)l172803, 0)) tn_panic(1, 3875537504, t21, l172803);
 ((int64_t *)d172803)[t21] = (t23 + t24);
 int32_t t25 = v8->f0;
 int64_t t26 = (int64_t)t25;
-if (__builtin_expect((uint64_t)t26 >= (uint64_t)l172806, 0)) tn_panic(1, 3875537504, t26, l172806);
+if (__builtin_expect((uint64_t)t26 >= (uint64_t)l172806, 0)) tn_panic(1, 3875537505, t26, l172806);
 ((int32_t *)d172806)[t26] = v7;
 v5 = 1;
 }
@@ -691907,9 +691887,9 @@ tn_arr *x172836 = v1;
 int64_t n172836 = x172836->len;
 int32_t *p172836 = x172836->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t1 = tn_arr_new(n172836, 8, 3875537517);
+tn_arr *t1 = tn_arr_new(n172836, 8, 3875537518);
 #else
-tn_arr *t1 = tn_arr_new(n172836, 4, 3875537517);
+tn_arr *t1 = tn_arr_new(n172836, 4, 3875537518);
 #endif
 tn_str * *o172836 = t1->p;
 struct c172836 c172836 = { p172836, o172836 };
@@ -691947,9 +691927,9 @@ tn_arr *x172843 = v1;
 int64_t n172843 = x172843->len;
 int64_t *p172843 = x172843->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t1 = tn_arr_new(n172843, 8, 3875537522);
+tn_arr *t1 = tn_arr_new(n172843, 8, 3875537523);
 #else
-tn_arr *t1 = tn_arr_new(n172843, 4, 3875537522);
+tn_arr *t1 = tn_arr_new(n172843, 4, 3875537523);
 #endif
 tn_str * *o172843 = t1->p;
 struct c172843 c172843 = { p172843, o172843 };
@@ -692022,7 +692002,7 @@ return ((tn_enum *)&tags[1]);
 }
 uint8_t t7 = (v5 < INT64_C(0));
 if (!t7) {
-t7 = (v5 > INT64_C(1000000000));
+t7 = (v5 > INT64_C(1000000000000000));
 }
 uint8_t t8 = t7;
 if (!t8) {
@@ -692032,16 +692012,16 @@ if (t8) {
 return ((tn_enum *)&tags[1]);
 }
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t9 = tn_arr_new(0, 8, 3875537420);
+tn_arr * t9 = tn_arr_new(0, 8, 3875537421);
 #else
-tn_arr * t9 = tn_arr_new(0, 4, 3875537420);
+tn_arr * t9 = tn_arr_new(0, 4, 3875537421);
 #endif
 v7 = t9;
-int64_t a172688 = 0, n172688 = tn_range_len(a172688, v0, 3875537421);
+int64_t a172688 = 0, n172688 = tn_range_len(a172688, v0, 3875537422);
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t10 = tn_arr_new(n172688, 8, 3875537421);
+tn_arr *t10 = tn_arr_new(n172688, 8, 3875537422);
 #else
-tn_arr *t10 = tn_arr_new(n172688, 4, 3875537421);
+tn_arr *t10 = tn_arr_new(n172688, 4, 3875537422);
 #endif
 tn_arr * *o172688 = t10->p;
 struct c172688 c172688 = { a172688, o172688 };
@@ -692098,21 +692078,21 @@ int32_t t28 = v7->len;
 v12 = t28;
 int32_t t29 = v10.f0;
 int64_t t30 = (int64_t)t29;
-if (__builtin_expect((uint64_t)t30 >= (uint64_t)v9->len, 0)) tn_panic(1, 3875537428, t30, v9->len);
+if (__builtin_expect((uint64_t)t30 >= (uint64_t)v9->len, 0)) tn_panic(1, 3875537429, t30, v9->len);
 tn_arr * t31 = ((tn_arr * *)v9->p)[t30];
-tn_del_alive(t31, 0, 3875537428);
+tn_del_alive(t31, 0, 3875537429);
 if (__builtin_expect(t31->len == t31->cap, 0)) tn_grow(t31, 4);
 ((int32_t *)t31->p)[t31->len++] = v12;
 int32_t t32 = v10.f1;
 int64_t t33 = (int64_t)t32;
-if (__builtin_expect((uint64_t)t33 >= (uint64_t)v9->len, 0)) tn_panic(1, 3875537429, t33, v9->len);
+if (__builtin_expect((uint64_t)t33 >= (uint64_t)v9->len, 0)) tn_panic(1, 3875537430, t33, v9->len);
 tn_arr * t34 = ((tn_arr * *)v9->p)[t33];
-int32_t t35; if (__builtin_expect(__builtin_add_overflow(v12, 1, &t35), 0)) tn_panic(217, 3875537429, 0, 0);
-tn_del_alive(t34, 0, 3875537429);
+int32_t t35; if (__builtin_expect(__builtin_add_overflow(v12, 1, &t35), 0)) tn_panic(217, 3875537430, 0, 0);
+tn_del_alive(t34, 0, 3875537430);
 if (__builtin_expect(t34->len == t34->cap, 0)) tn_grow(t34, 4);
 ((int32_t *)t34->p)[t34->len++] = t35;
 int32_t t36 = v10.f1;
-int32_t t37; if (__builtin_expect(__builtin_add_overflow(v12, 1, &t37), 0)) tn_panic(217, 3875537430, 0, 0);
+int32_t t37; if (__builtin_expect(__builtin_add_overflow(v12, 1, &t37), 0)) tn_panic(217, 3875537431, 0, 0);
 int64_t t38 = v10.f2;
 S_230__Arc * t39 = tn_alloc(sizeof(S_230__Arc));
 t39->f0 = t36;
@@ -692153,14 +692133,14 @@ if ((v15 == v6)) {
 v16 = 1;
 break;
 }
-int32_t t42; if (__builtin_expect(__builtin_add_overflow(v15, 1, &t42), 0)) tn_panic(217, 3875537442, 0, 0);
+int32_t t42; if (__builtin_expect(__builtin_add_overflow(v15, 1, &t42), 0)) tn_panic(217, 3875537443, 0, 0);
 v15 = t42;
-tn_arr * t43 = tn_arr_fill(v0, &(int64_t){ INT64_C(9223372036854775807) }, 8, 3875537443);
+tn_arr * t43 = tn_arr_fill(v0, &(int64_t){ INT64_C(9223372036854775807) }, 8, 3875537444);
 v17 = t43;
-tn_arr * t44 = tn_arr_fill(v0, &(int32_t){ (-1) }, 4, 3875537444);
+tn_arr * t44 = tn_arr_fill(v0, &(int32_t){ (-1) }, 4, 3875537445);
 v18 = t44;
 int64_t t45 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t45 >= (uint64_t)v17->len, 0)) tn_panic(1, 3875537445, t45, v17->len);
+if (__builtin_expect((uint64_t)t45 >= (uint64_t)v17->len, 0)) tn_panic(1, 3875537446, t45, v17->len);
 ((int64_t *)v17->p)[t45] = INT64_C(0);
 if (v4) {
 uint8_t t46 = f__cheap(v9, v7, v17, v18);
@@ -692173,7 +692153,7 @@ return t47;
 f__short(v9, v7, v17, v18, v2, v3);
 }
 int64_t t48 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t48 >= (uint64_t)v18->len, 0)) tn_panic(1, 3875537449, t48, v18->len);
+if (__builtin_expect((uint64_t)t48 >= (uint64_t)v18->len, 0)) tn_panic(1, 3875537450, t48, v18->len);
 int32_t t49 = ((int32_t *)v18->p)[t48];
 if ((t49 < 0)) {
 break;
@@ -692184,12 +692164,12 @@ v21 = v3;
 int64_t l172734 = v18->len; void *d172734 = (void *)v18->p;
 for (;;) { 
 if (!(v21 != v2)) break;
-int32_t t50; if (__builtin_expect(__builtin_add_overflow(v20, 1, &t50), 0)) tn_panic(217, 3875537454, 0, 0);
+int32_t t50; if (__builtin_expect(__builtin_add_overflow(v20, 1, &t50), 0)) tn_panic(217, 3875537455, 0, 0);
 v20 = t50;
 uint8_t t51 = (v20 >= v0);
 if (!t51) {
 int64_t t52 = (int64_t)v21;
-if (__builtin_expect((uint64_t)t52 >= (uint64_t)l172734, 0)) tn_panic(1, 3875537455, t52, l172734);
+if (__builtin_expect((uint64_t)t52 >= (uint64_t)l172734, 0)) tn_panic(1, 3875537456, t52, l172734);
 int32_t t53 = ((int32_t *)d172734)[t52];
 t51 = (t53 < 0);
 }
@@ -692199,10 +692179,10 @@ tn_del_out(dr172724);
 return t54;
 }
 int64_t t55 = (int64_t)v21;
-if (__builtin_expect((uint64_t)t55 >= (uint64_t)l172734, 0)) tn_panic(1, 3875537456, t55, l172734);
+if (__builtin_expect((uint64_t)t55 >= (uint64_t)l172734, 0)) tn_panic(1, 3875537457, t55, l172734);
 int32_t t56 = ((int32_t *)d172734)[t55];
 int64_t t57 = (int64_t)t56;
-if (__builtin_expect((uint64_t)t57 >= (uint64_t)l172722, 0)) tn_panic(1, 3875537456, t57, l172722);
+if (__builtin_expect((uint64_t)t57 >= (uint64_t)l172722, 0)) tn_panic(1, 3875537457, t57, l172722);
 S_230__Arc * t58 = ((S_230__Arc * *)d172722)[t57];
 v22 = t58;
 int64_t t59 = v22->f2;
@@ -692210,7 +692190,7 @@ int64_t t60 = t59 < v19 ? t59 : v19;
 v19 = t60;
 int32_t t61 = v22->f1;
 int64_t t62 = (int64_t)t61;
-if (__builtin_expect((uint64_t)t62 >= (uint64_t)l172722, 0)) tn_panic(1, 3875537458, t62, l172722);
+if (__builtin_expect((uint64_t)t62 >= (uint64_t)l172722, 0)) tn_panic(1, 3875537459, t62, l172722);
 S_230__Arc * t63 = ((S_230__Arc * *)d172722)[t62];
 int32_t t64 = t63->f0;
 v21 = t64;
@@ -692219,7 +692199,7 @@ v21 = t64;
 
 if (v4) {
 int64_t t65 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t65 >= (uint64_t)v17->len, 0)) tn_panic(1, 3875537461, t65, v17->len);
+if (__builtin_expect((uint64_t)t65 >= (uint64_t)v17->len, 0)) tn_panic(1, 3875537462, t65, v17->len);
 int64_t t66 = ((int64_t *)v17->p)[t65];
 v23 = (((tn_i128)((tn_i128)v14)) + (((tn_i128)((tn_i128)v19)) * ((tn_i128)((tn_i128)t66))));
 uint8_t t67 = (v23 > ((tn_i128)((tn_i128)((tn_u128)UINT64_C(0) << 64 | UINT64_C(9223372036854775807)))));
@@ -692232,7 +692212,7 @@ tn_enum * t69 = ((tn_enum *)&tags[1]);
 tn_del_out(dr172724);
 return t69;
 }
-if (__builtin_expect((tn_u128)(int64_t)v23 != (tn_u128)v23, 0)) tn_no_fit(v23, v23 < 0, 6, 3875537463);
+if (__builtin_expect((tn_u128)(int64_t)v23 != (tn_u128)v23, 0)) tn_no_fit(v23, v23 < 0, 6, 3875537464);
 v14 = ((int64_t)v23);
 }
 v21 = v3;
@@ -692240,15 +692220,15 @@ int64_t l172756 = v18->len; void *d172756 = (void *)v18->p;
 for (;;) { 
 if (!(v21 != v2)) break;
 int64_t t70 = (int64_t)v21;
-if (__builtin_expect((uint64_t)t70 >= (uint64_t)l172756, 0)) tn_panic(1, 3875537467, t70, l172756);
+if (__builtin_expect((uint64_t)t70 >= (uint64_t)l172756, 0)) tn_panic(1, 3875537468, t70, l172756);
 int32_t t71 = ((int32_t *)d172756)[t70];
 int64_t t72 = (int64_t)t71;
-if (__builtin_expect((uint64_t)t72 >= (uint64_t)l172722, 0)) tn_panic(1, 3875537467, t72, l172722);
+if (__builtin_expect((uint64_t)t72 >= (uint64_t)l172722, 0)) tn_panic(1, 3875537468, t72, l172722);
 S_230__Arc * t73 = ((S_230__Arc * *)d172722)[t72];
 v24 = t73;
 int32_t t74 = v24->f1;
 int64_t t75 = (int64_t)t74;
-if (__builtin_expect((uint64_t)t75 >= (uint64_t)l172722, 0)) tn_panic(1, 3875537468, t75, l172722);
+if (__builtin_expect((uint64_t)t75 >= (uint64_t)l172722, 0)) tn_panic(1, 3875537469, t75, l172722);
 S_230__Arc * t76 = ((S_230__Arc * *)d172722)[t75];
 v25 = t76;
 int64_t t77 = v24->f2;
@@ -692265,8 +692245,8 @@ v13 = (v13 + v19);
 tn_release(m172723); tn_del_round(dr172724);
  tn_del_out(dr172724);
 int32_t t80 = v1->len;
-int64_t a172768 = 0, n172768 = tn_range_len(a172768, t80, 3875537475);
-tn_arr *t81 = tn_arr_new(n172768, 8, 3875537475);
+int64_t a172768 = 0, n172768 = tn_range_len(a172768, t80, 3875537476);
+tn_arr *t81 = tn_arr_new(n172768, 8, 3875537476);
 int64_t *o172768 = t81->p;
 struct c172768 c172768 = { a172768, o172768, v1, v7 };
 if (tn_par(w172768, &c172768, sizeof c172768, n172768, 14, 0)) {
@@ -692274,11 +692254,11 @@ if (tn_par(w172768, &c172768, sizeof c172768, n172768, 14, 0)) {
 for (int64_t i172768 = 0; i172768 < n172768; i172768++) {
 v26 = a172768 + i172768;
 int64_t t82 = (int64_t)v26;
-if (__builtin_expect((uint64_t)t82 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537475, t82, v1->len);
+if (__builtin_expect((uint64_t)t82 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537476, t82, v1->len);
 int64_t t83 = ((S_230_Pipe *)v1->p)[t82].f2;
-int32_t t84; if (__builtin_expect(__builtin_mul_overflow(2, v26, &t84), 0)) tn_panic(217, 3875537475, 0, 0);
+int32_t t84; if (__builtin_expect(__builtin_mul_overflow(2, v26, &t84), 0)) tn_panic(217, 3875537476, 0, 0);
 int64_t t85 = (int64_t)t84;
-if (__builtin_expect((uint64_t)t85 >= (uint64_t)v7->len, 0)) tn_panic(1, 3875537475, t85, v7->len);
+if (__builtin_expect((uint64_t)t85 >= (uint64_t)v7->len, 0)) tn_panic(1, 3875537476, t85, v7->len);
 S_230__Arc * t86 = ((S_230__Arc * *)v7->p)[t85];
 int64_t t87 = t86->f2;
 o172768[i172768] = (t83 - t87);
@@ -692302,26 +692282,26 @@ int32_t v8;
 S_230__Arc * v9;
 char *mark = tn_mark();
 int64_t dr172784 = tn_del_in();
-tn_arr * t0 = tn_del_arr_new(0, 1, 4, 1578, 3875537480);
+tn_arr * t0 = tn_del_arr_new(0, 1, 4, 1578, 3875537481);
 ((int32_t *)t0->p)[0] = v4;
 v6 = t0;
 tn_arr * t1 = v6;
 for (int64_t it172786 = 0; it172786 < t1->len; it172786++) { 
 v7 = ((int32_t *)t1->p)[it172786];
 int64_t t2 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t2 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537482, t2, v2->len);
+if (__builtin_expect((uint64_t)t2 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537483, t2, v2->len);
 int64_t t3 = ((int64_t *)v2->p)[t2];
 if ((t3 != INT64_C(9223372036854775807))) {
 { tn_release(mark); tn_del_out(dr172784); return; }
 }
 int64_t t4 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t4 >= (uint64_t)v0->len, 0)) tn_panic(1, 3875537483, t4, v0->len);
+if (__builtin_expect((uint64_t)t4 >= (uint64_t)v0->len, 0)) tn_panic(1, 3875537484, t4, v0->len);
 tn_arr * t5 = ((tn_arr * *)v0->p)[t4];
 tn_arr * t6 = t5;
 for (int64_t it172792 = 0; it172792 < t6->len; it172792++) { 
 v8 = ((int32_t *)t6->p)[it172792];
 int64_t t7 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t7 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537484, t7, v1->len);
+if (__builtin_expect((uint64_t)t7 >= (uint64_t)v1->len, 0)) tn_panic(1, 3875537485, t7, v1->len);
 S_230__Arc * t8 = ((S_230__Arc * *)v1->p)[t7];
 v9 = t8;
 int64_t t9 = v9->f2;
@@ -692329,7 +692309,7 @@ uint8_t t10 = (t9 > INT64_C(0));
 if (t10) {
 int32_t t11 = v9->f0;
 int64_t t12 = (int64_t)t11;
-if (__builtin_expect((uint64_t)t12 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537485, t12, v2->len);
+if (__builtin_expect((uint64_t)t12 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537486, t12, v2->len);
 int64_t t13 = ((int64_t *)v2->p)[t12];
 t10 = (t13 == INT64_C(9223372036854775807));
 }
@@ -692337,16 +692317,16 @@ if (t10) {
 int32_t t14 = v9->f0;
 int64_t t15 = (int64_t)t14;
 int64_t t16 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t16 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537486, t16, v2->len);
+if (__builtin_expect((uint64_t)t16 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537487, t16, v2->len);
 int64_t t17 = ((int64_t *)v2->p)[t16];
-if (__builtin_expect((uint64_t)t15 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537486, t15, v2->len);
+if (__builtin_expect((uint64_t)t15 >= (uint64_t)v2->len, 0)) tn_panic(1, 3875537487, t15, v2->len);
 ((int64_t *)v2->p)[t15] = (t17 + INT64_C(1));
 int32_t t18 = v9->f0;
 int64_t t19 = (int64_t)t18;
-if (__builtin_expect((uint64_t)t19 >= (uint64_t)v3->len, 0)) tn_panic(1, 3875537487, t19, v3->len);
+if (__builtin_expect((uint64_t)t19 >= (uint64_t)v3->len, 0)) tn_panic(1, 3875537488, t19, v3->len);
 ((int32_t *)v3->p)[t19] = v8;
 int32_t t20 = v9->f0;
-tn_del_alive(v6, 0, 3875537488);
+tn_del_alive(v6, 0, 3875537489);
 if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 4);
 ((int32_t *)v6->p)[v6->len++] = t20;
 }
@@ -692378,32 +692358,32 @@ int32_t t3 = t2;
 {
 for (v6 = 0; v6 < t3; v6++) { 
 int64_t t4 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t4 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537499, t4, l172810);
+if (__builtin_expect((uint64_t)t4 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537500, t4, l172810);
 int64_t t5 = ((int64_t *)d172810)[t4];
 if ((t5 == INT64_C(9223372036854775807))) {
 continue;
 }
 int64_t t6 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t6 >= (uint64_t)l172811, 0)) tn_panic(1, 3875537500, t6, l172811);
+if (__builtin_expect((uint64_t)t6 >= (uint64_t)l172811, 0)) tn_panic(1, 3875537501, t6, l172811);
 tn_arr * t7 = ((tn_arr * *)d172811)[t6];
 tn_arr * t8 = t7;
 int32_t t9 = t8->len;
 for (int64_t it172822 = 0; it172822 < t9; it172822++) { 
 v7 = ((int32_t *)t8->p)[it172822];
 int64_t t10 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t10 >= (uint64_t)l172812, 0)) tn_panic(1, 3875537501, t10, l172812);
+if (__builtin_expect((uint64_t)t10 >= (uint64_t)l172812, 0)) tn_panic(1, 3875537502, t10, l172812);
 S_230__Arc * t11 = ((S_230__Arc * *)d172812)[t10];
 v8 = t11;
 int64_t t12 = v8->f2;
 uint8_t t13 = (t12 > INT64_C(0));
 if (t13) {
 int64_t t14 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t14 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537502, t14, l172810);
+if (__builtin_expect((uint64_t)t14 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537503, t14, l172810);
 int64_t t15 = ((int64_t *)d172810)[t14];
 int64_t t16 = v8->f3;
 int32_t t17 = v8->f0;
 int64_t t18 = (int64_t)t17;
-if (__builtin_expect((uint64_t)t18 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537502, t18, l172810);
+if (__builtin_expect((uint64_t)t18 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537503, t18, l172810);
 int64_t t19 = ((int64_t *)d172810)[t18];
 t13 = ((t15 + t16) < t19);
 }
@@ -692411,14 +692391,14 @@ if (t13) {
 int32_t t20 = v8->f0;
 int64_t t21 = (int64_t)t20;
 int64_t t22 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t22 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537503, t22, l172810);
+if (__builtin_expect((uint64_t)t22 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537504, t22, l172810);
 int64_t t23 = ((int64_t *)d172810)[t22];
 int64_t t24 = v8->f3;
-if (__builtin_expect((uint64_t)t21 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537503, t21, l172810);
+if (__builtin_expect((uint64_t)t21 >= (uint64_t)l172810, 0)) tn_panic(1, 3875537504, t21, l172810);
 ((int64_t *)d172810)[t21] = (t23 + t24);
 int32_t t25 = v8->f0;
 int64_t t26 = (int64_t)t25;
-if (__builtin_expect((uint64_t)t26 >= (uint64_t)l172813, 0)) tn_panic(1, 3875537504, t26, l172813);
+if (__builtin_expect((uint64_t)t26 >= (uint64_t)l172813, 0)) tn_panic(1, 3875537505, t26, l172813);
 ((int32_t *)d172813)[t26] = v7;
 v5 = 1;
 }
@@ -692450,9 +692430,9 @@ tn_arr *x172843 = v1;
 int64_t n172843 = x172843->len;
 int32_t *p172843 = x172843->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t1 = tn_arr_new(n172843, 8, 3875537517);
+tn_arr *t1 = tn_arr_new(n172843, 8, 3875537518);
 #else
-tn_arr *t1 = tn_arr_new(n172843, 4, 3875537517);
+tn_arr *t1 = tn_arr_new(n172843, 4, 3875537518);
 #endif
 tn_str * *o172843 = t1->p;
 struct c172843 c172843 = { p172843, o172843 };
@@ -692490,9 +692470,9 @@ tn_arr *x172850 = v1;
 int64_t n172850 = x172850->len;
 int64_t *p172850 = x172850->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t1 = tn_arr_new(n172850, 8, 3875537522);
+tn_arr *t1 = tn_arr_new(n172850, 8, 3875537523);
 #else
-tn_arr *t1 = tn_arr_new(n172850, 4, 3875537522);
+tn_arr *t1 = tn_arr_new(n172850, 4, 3875537523);
 #endif
 tn_str * *o172850 = t1->p;
 struct c172850 c172850 = { p172850, o172850 };
@@ -802103,8 +802083,8 @@ tn_arr * t1 = tn_arr_fill(342, (S_292_ComputeStats[]){ t0 }, sizeof(S_292_Comput
 return t1;
 }
 static S_293_Profiler * f_new_profiler(void) {
-void * t0 = ((void *)(intptr_t)tn_conc((int64_t)(21), (int64_t)(2), (int64_t)(143327), 0, 0));
-void * t1 = ((void *)(intptr_t)tn_conc((int64_t)(21), (int64_t)((342 * 7)), (int64_t)(143327), 0, 0));
+void * t0 = ((void *)(intptr_t)tn_conc((int64_t)(21), (int64_t)(2), (int64_t)(143332), 0, 0));
+void * t1 = ((void *)(intptr_t)tn_conc((int64_t)(21), (int64_t)((342 * 7)), (int64_t)(143332), 0, 0));
 tn_arr * t2 = f__nothing_compute_profile();
 tn_arr * t3 = f__nothing_compute_profile();
 tn_arr * t4 = f__nothing_compute_profile();
@@ -802136,12 +802116,12 @@ return t8;
 }
 static inline uint8_t f_capturing(S_293_Profiler * v0) {
 void * t0 = v0->f0;
-int64_t t1 = tn_conc((int64_t)(23), (int64_t)(intptr_t)(t0), (int64_t)(((((int64_t)0) & INT64_C(4294967295)) | INT64_C(615606252470272))), 0, 0);
+int64_t t1 = tn_conc((int64_t)(23), (int64_t)(intptr_t)(t0), (int64_t)(((((int64_t)0) & INT64_C(4294967295)) | INT64_C(615627727306752))), 0, 0);
 return (t1 != INT64_C(0));
 }
 static inline uint8_t f_watching(S_293_Profiler * v0) {
 void * t0 = v0->f0;
-int64_t t1 = tn_conc((int64_t)(23), (int64_t)(intptr_t)(t0), (int64_t)(((((int64_t)1) & INT64_C(4294967295)) | INT64_C(615610547437568))), 0, 0);
+int64_t t1 = tn_conc((int64_t)(23), (int64_t)(intptr_t)(t0), (int64_t)(((((int64_t)1) & INT64_C(4294967295)) | INT64_C(615632022274048))), 0, 0);
 return (t1 != INT64_C(0));
 }
 static inline uint8_t f_active_compute_profile(S_293_Profiler * v0) {
@@ -802164,7 +802144,7 @@ int32_t t2 = ((int32_t)t1);
 {
 for (v1 = 0; v1 < t2; v1++) { 
 void * t3 = v0->f1;
-tn_conc((int64_t)(24), (int64_t)(intptr_t)(t3), (int64_t)(((((int64_t)v1) & INT64_C(4294967295)) | INT64_C(615627727306752))), (int64_t)(INT64_C(0)), 0);
+tn_conc((int64_t)(24), (int64_t)(intptr_t)(t3), (int64_t)(((((int64_t)v1) & INT64_C(4294967295)) | INT64_C(615649202143232))), (int64_t)(INT64_C(0)), 0);
 }
 
 }
@@ -802199,7 +802179,7 @@ int32_t t2 = ((int32_t)t1);
 {
 for (v1 = 0; v1 < t2; v1++) { 
 void * t3 = v0->f1;
-tn_conc((int64_t)(24), (int64_t)(intptr_t)(t3), (int64_t)(((((int64_t)v1) & INT64_C(4294967295)) | INT64_C(615627727306752))), (int64_t)(INT64_C(0)), 0);
+tn_conc((int64_t)(24), (int64_t)(intptr_t)(t3), (int64_t)(((((int64_t)v1) & INT64_C(4294967295)) | INT64_C(615649202143232))), (int64_t)(INT64_C(0)), 0);
 }
 
 }
@@ -802249,7 +802229,7 @@ t3 = INT64_C(0);
 break;
 }
 }
-tn_conc((int64_t)(24), (int64_t)(intptr_t)(t2), (int64_t)(((((int64_t)1) & INT64_C(4294967295)) | INT64_C(615666382012416))), (int64_t)(t3), 0);
+tn_conc((int64_t)(24), (int64_t)(intptr_t)(t2), (int64_t)(((((int64_t)1) & INT64_C(4294967295)) | INT64_C(615687856848896))), (int64_t)(t3), 0);
 }
 static inline uint8_t f_start_compute_profile(S_293_Profiler * v0, int32_t v1) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
@@ -802278,12 +802258,12 @@ v0->f2 = v1;
 int64_t t3 = v0->f3;
 v0->f4 = t3;
 void * t4 = v0->f0;
-tn_conc((int64_t)(24), (int64_t)(intptr_t)(t4), (int64_t)(((((int64_t)0) & INT64_C(4294967295)) | INT64_C(615713626652672))), (int64_t)(INT64_C(1)), 0);
+tn_conc((int64_t)(24), (int64_t)(intptr_t)(t4), (int64_t)(((((int64_t)0) & INT64_C(4294967295)) | INT64_C(615735101489152))), (int64_t)(INT64_C(1)), 0);
 return 1;
 }
 static inline void f_stop_compute_profile(S_293_Profiler * v0) {
 void * t0 = v0->f0;
-tn_conc((int64_t)(24), (int64_t)(intptr_t)(t0), (int64_t)(((((int64_t)0) & INT64_C(4294967295)) | INT64_C(615735101489152))), (int64_t)(INT64_C(0)), 0);
+tn_conc((int64_t)(24), (int64_t)(intptr_t)(t0), (int64_t)(((((int64_t)0) & INT64_C(4294967295)) | INT64_C(615756576325632))), (int64_t)(INT64_C(0)), 0);
 }
 static void f__count_compute_profile(S_293_Profiler * v0, int32_t v1, int32_t v2, int64_t v3) {
 uint8_t t0 = f_known_compute_twins(v1);
@@ -802291,7 +802271,7 @@ if (t0) {
 void * t1 = v0->f1;
 int32_t t2; if (__builtin_expect(__builtin_mul_overflow(v1, 7, &t2), 0)) tn_panic(217, 4932501604, 0, 0);
 int32_t t3; if (__builtin_expect(__builtin_add_overflow(t2, v2, &t3), 0)) tn_panic(217, 4932501604, 0, 0);
-int64_t t4 = tn_conc((int64_t)(22), (int64_t)(intptr_t)(t1), (int64_t)(((((int64_t)t3) & INT64_C(4294967295)) | INT64_C(615756576325632))), (int64_t)(v3), 0);
+int64_t t4 = tn_conc((int64_t)(22), (int64_t)(intptr_t)(t1), (int64_t)(((((int64_t)t3) & INT64_C(4294967295)) | INT64_C(615778051162112))), (int64_t)(v3), 0);
 }
 }
 static void f_add_call(S_293_Profiler * v0, int32_t v1, int32_t v2, int64_t v3) {
@@ -802801,11 +802781,11 @@ return v1;
 static inline int64_t f__taken_compute_profile(S_293_Profiler * v0, int32_t v1) {
 int64_t v2;
 void * t0 = v0->f1;
-int64_t t1 = tn_conc((int64_t)(23), (int64_t)(intptr_t)(t0), (int64_t)(((((int64_t)v1) & INT64_C(4294967295)) | INT64_C(616271972401152))), 0, 0);
+int64_t t1 = tn_conc((int64_t)(23), (int64_t)(intptr_t)(t0), (int64_t)(((((int64_t)v1) & INT64_C(4294967295)) | INT64_C(616293447237632))), 0, 0);
 v2 = t1;
 if ((v2 != INT64_C(0))) {
 void * t2 = v0->f1;
-int64_t t3 = tn_conc((int64_t)(22), (int64_t)(intptr_t)(t2), (int64_t)(((((int64_t)v1) & INT64_C(4294967295)) | INT64_C(616276267368448))), (int64_t)((- v2)), 0);
+int64_t t3 = tn_conc((int64_t)(22), (int64_t)(intptr_t)(t2), (int64_t)(((((int64_t)v1) & INT64_C(4294967295)) | INT64_C(616297742204928))), (int64_t)((- v2)), 0);
 }
 return v2;
 }
@@ -1144698,8 +1144678,8 @@ void * t3 = *(void * *)((char *)v0 + 8);
 int32_t t4; if (__builtin_expect(__builtin_mul_overflow(v5, 7, &t4), 0)) tn_panic(217, 4932501790, 0, 0);
 int32_t t5; if (__builtin_expect(__builtin_add_overflow(t4, 4, &t5), 0)) tn_panic(217, 4932501790, 0, 0);
 void * t6 = *(void * *)((char *)v0 + 16);
-int64_t t7 = tn_conc((int64_t)(23), (int64_t)(intptr_t)(t6), (int64_t)(((((int64_t)0) & INT64_C(4294967295)) | INT64_C(616555440242688))), 0, 0);
-int64_t t8 = tn_conc((int64_t)(22), (int64_t)(intptr_t)(t3), (int64_t)(((((int64_t)t5) & INT64_C(4294967295)) | INT64_C(616555440242688))), (int64_t)(t7), 0);
+int64_t t7 = tn_conc((int64_t)(23), (int64_t)(intptr_t)(t6), (int64_t)(((((int64_t)0) & INT64_C(4294967295)) | INT64_C(616576915079168))), 0, 0);
+int64_t t8 = tn_conc((int64_t)(22), (int64_t)(intptr_t)(t3), (int64_t)(((((int64_t)t5) & INT64_C(4294967295)) | INT64_C(616576915079168))), (int64_t)(t7), 0);
 }
 
 }
@@ -1225100,7 +1225080,7 @@ if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 8);
 
 return v6;
 }
-const char nemi_game_fdg_files[] = {48,32,34,110,101,109,105,95,103,97,109,101,95,102,100,103,46,102,100,103,34,10,49,54,52,32,34,60,115,116,100,62,47,99,46,102,100,103,34,10,50,48,51,32,34,103,97,109,101,47,99,97,108,108,115,46,102,100,103,34,10,52,49,51,32,34,103,97,109,101,47,99,111,109,98,97,116,46,102,100,103,34,10,50,49,54,57,32,34,103,97,109,101,47,99,111,109,109,97,110,100,46,102,100,103,34,10,50,50,52,51,32,34,103,97,109,101,47,99,111,109,109,101,114,99,101,46,102,100,103,34,10,51,51,51,55,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,104,111,115,116,46,102,100,103,34,10,51,53,55,52,32,34,103,97,109,101,47,99,114,111,115,115,105,110,103,46,102,100,103,34,10,50,54,56,51,53,32,34,103,97,109,101,47,100,117,110,103,101,111,110,46,102,100,103,34,10,50,56,57,48,49,32,34,103,97,109,101,47,101,99,111,110,111,109,121,46,102,100,103,34,10,50,57,56,49,54,32,34,103,97,109,101,47,101,102,102,101,99,116,115,46,102,100,103,34,10,51,49,50,51,52,32,34,103,97,109,101,47,101,110,99,111,117,110,116,101,114,115,46,102,100,103,34,10,51,50,55,53,52,32,34,103,97,109,101,47,101,110,118,105,114,111,110,109,101,110,116,46,102,100,103,34,10,51,51,56,49,50,32,34,103,97,109,101,47,102,105,100,101,108,105,116,121,46,102,100,103,34,10,51,52,52,50,53,32,34,103,97,109,101,47,102,105,101,108,100,95,111,112,115,46,102,100,103,34,10,51,53,51,53,51,32,34,103,97,109,101,47,103,97,109,101,46,102,100,103,34,10,51,54,48,52,49,32,34,103,97,109,101,47,103,97,109,101,95,99,111,114,101,46,102,100,103,34,10,51,57,51,53,56,32,34,103,97,109,101,47,103,114,105,100,95,102,105,101,108,100,115,46,102,100,103,34,10,52,48,49,57,56,32,34,103,97,109,101,47,104,101,97,116,95,109,97,112,46,102,100,103,34,10,52,48,51,49,55,32,34,103,97,109,101,47,108,97,110,101,115,46,102,100,103,34,10,52,48,54,49,56,32,34,103,97,109,101,47,109,101,99,104,46,102,100,103,34,10,52,49,57,48,54,32,34,103,97,109,101,47,109,111,100,101,115,46,102,100,103,34,10,52,50,57,52,48,32,34,103,97,109,101,47,110,117,109,46,102,100,103,34,10,52,51,48,57,49,32,34,103,97,109,101,47,111,114,105,103,105,110,97,108,115,46,102,100,103,34,10,52,52,49,49,54,32,34,103,97,109,101,47,112,108,97,110,101,116,115,46,102,100,103,34,10,52,52,55,50,57,32,34,103,97,109,101,47,112,111,111,108,115,46,102,100,103,34,10,52,52,57,48,55,32,34,103,97,109,101,47,112,114,111,103,114,101,115,115,105,111,110,46,102,100,103,34,10,52,54,50,48,54,32,34,103,97,109,101,47,114,97,105,100,46,102,100,103,34,10,52,55,55,53,49,32,34,103,97,109,101,47,115,99,114,105,112,116,46,102,100,103,34,10,52,55,56,55,50,32,34,103,97,109,101,47,115,101,116,116,108,101,114,115,46,102,100,103,34,10,52,56,55,52,48,32,34,103,97,109,101,47,116,114,97,102,102,105,99,46,102,100,103,34,10,53,51,50,51,54,32,34,103,97,109,101,47,117,110,105,116,115,46,102,100,103,34,10,53,52,57,56,53,32,34,103,97,109,101,47,118,101,99,46,102,100,103,34,10,53,53,48,51,50,32,34,103,97,109,101,47,118,105,115,105,111,110,46,102,100,103,34,10,53,53,57,51,50,32,34,103,97,109,101,47,119,111,114,108,100,46,102,100,103,34,10,53,54,49,57,57,32,34,60,115,116,100,62,47,99,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,53,54,50,48,52,32,34,103,97,109,101,47,99,111,109,112,111,110,101,110,116,115,46,102,100,103,34,10,53,55,55,49,57,32,34,103,97,109,101,47,100,105,114,101,99,116,95,99,111,110,116,114,111,108,46,102,100,103,34,10,53,57,56,51,52,32,34,103,97,109,101,47,103,97,109,101,95,100,97,116,97,46,102,100,103,34,10,54,48,56,53,52,32,34,103,97,109,101,47,103,97,109,101,95,115,116,97,116,101,46,102,100,103,34,10,54,50,49,57,54,32,34,103,97,109,101,47,103,97,109,101,112,108,97,121,95,97,99,116,105,111,110,115,46,102,100,103,34,10,54,50,51,55,49,32,34,103,97,109,101,47,112,97,105,114,115,46,102,100,103,34,10,54,50,54,56,53,32,34,103,97,109,101,47,115,107,105,108,108,115,46,102,100,103,34,10,54,51,55,49,54,32,34,103,97,109,101,47,115,116,100,95,114,117,108,101,115,46,102,100,103,34,10,54,52,48,53,55,32,34,103,97,109,101,47,97,98,105,108,105,116,121,95,100,97,116,97,46,102,100,103,34,10,54,52,56,53,55,32,34,103,97,109,101,47,97,114,115,101,110,97,108,46,102,100,103,34,10,54,53,54,51,55,32,34,103,97,109,101,47,97,116,116,97,99,107,95,116,105,109,105,110,103,46,102,100,103,34,10,54,53,55,52,57,32,34,103,97,109,101,47,99,104,97,110,99,101,46,102,100,103,34,10,54,53,56,48,55,32,34,103,97,109,101,47,99,108,111,110,101,115,46,102,100,103,34,10,54,54,51,49,57,32,34,103,97,109,101,47,99,111,109,109,111,110,95,99,111,109,112,111,110,101,110,116,115,46,102,100,103,34,10,54,54,51,52,54,32,34,103,97,109,101,47,100,97,109,97,103,101,46,102,100,103,34,10,54,54,52,55,50,32,34,103,97,109,101,47,100,101,102,111,114,109,97,116,105,111,110,95,99,111,108,108,105,115,105,111,110,46,102,100,103,34,10,54,54,54,52,50,32,34,103,97,109,101,47,101,99,115,95,107,105,110,101,109,97,116,105,99,95,112,114,111,106,101,99,116,105,108,101,95,115,121,115,116,101,109,115,46,102,100,103,34,10,54,54,54,53,50,32,34,103,97,109,101,47,101,99,115,95,111,114,100,101,114,101,100,95,105,109,112,97,99,116,95,115,121,115,116,101,109,115,46,102,100,103,34,10,54,54,54,56,52,32,34,103,97,109,101,47,101,118,101,110,116,115,46,102,100,103,34,10,54,54,54,57,48,32,34,103,97,109,101,47,104,101,108,112,101,114,115,46,102,100,103,34,10,54,54,55,51,50,32,34,103,97,109,101,47,109,97,112,95,103,114,105,100,46,102,100,103,34,10,54,56,53,49,50,32,34,103,97,109,101,47,109,101,99,104,95,116,97,99,116,105,99,115,46,102,100,103,34,10,54,56,55,54,55,32,34,103,97,109,101,47,109,101,99,104,95,117,110,105,116,115,46,102,100,103,34,10,54,57,49,51,49,32,34,103,97,109,101,47,109,117,108,116,105,95,116,97,114,103,101,116,95,115,101,108,101,99,116,105,111,110,46,102,100,103,34,10,54,57,49,55,55,32,34,103,97,109,101,47,111,117,116,115,105,100,101,46,102,100,103,34,10,55,48,52,52,56,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,101,118,101,110,116,115,46,102,100,103,34,10,55,48,52,54,53,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,112,114,111,103,114,97,109,115,46,102,100,103,34,10,55,49,50,48,55,32,34,103,97,109,101,47,115,101,110,115,111,114,115,46,102,100,103,34,10,55,49,52,48,53,32,34,103,97,109,101,47,115,104,97,114,101,100,95,109,97,116,99,104,46,102,100,103,34,10,55,49,55,54,50,32,34,103,97,109,101,47,115,105,100,101,115,46,102,100,103,34,10,55,49,56,49,48,32,34,103,97,109,101,47,115,105,109,117,108,97,116,105,111,110,46,102,100,103,34,10,55,49,57,53,51,32,34,103,97,109,101,47,115,107,105,108,108,95,111,98,106,101,99,116,115,46,102,100,103,34,10,55,51,48,48,57,32,34,103,97,109,101,47,115,117,114,102,97,99,101,46,102,100,103,34,10,55,51,52,54,51,32,34,103,97,109,101,47,119,101,97,112,111,110,95,99,97,100,101,110,99,101,46,102,100,103,34,10,55,51,52,57,49,32,34,103,97,109,101,47,97,114,99,104,105,118,101,46,102,100,103,34,10,55,51,54,49,51,32,34,103,97,109,101,47,100,105,103,101,115,116,46,102,100,103,34,10,55,51,55,51,53,32,34,103,97,109,101,47,116,104,114,111,117,103,104,46,102,100,103,34,10,55,53,49,50,51,32,34,103,97,109,101,47,97,105,95,99,111,110,116,114,111,108,108,101,114,115,46,102,100,103,34,10,55,53,49,55,52,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,46,102,100,103,34,10,55,56,52,50,49,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,115,121,115,116,101,109,46,102,100,103,34,10,55,56,52,52,48,32,34,103,97,109,101,47,108,111,99,97,108,95,105,110,112,117,116,95,104,105,115,116,111,114,121,46,102,100,103,34,10,55,56,52,52,57,32,34,101,99,115,95,119,111,114,108,100,46,102,100,103,34,10,55,56,55,55,48,32,34,103,97,109,101,47,98,97,116,116,108,101,95,100,101,99,107,46,102,100,103,34,10,55,56,57,50,53,32,34,103,97,109,101,47,98,111,115,115,95,101,110,99,111,117,110,116,101,114,46,102,100,103,34,10,55,57,50,57,56,32,34,103,97,109,101,47,98,111,115,115,95,115,99,104,101,100,117,108,101,46,102,100,103,34,10,55,57,53,55,57,32,34,103,97,109,101,47,99,97,109,112,97,105,103,110,95,102,105,103,104,116,46,102,100,103,34,10,55,57,54,49,53,32,34,103,97,109,101,47,99,97,114,101,101,114,46,102,100,103,34,10,55,57,56,52,52,32,34,103,97,109,101,47,99,111,108,108,105,100,101,114,115,46,102,100,103,34,10,55,57,57,51,53,32,34,103,97,109,101,47,99,111,109,112,111,115,105,116,101,95,112,108,97,110,110,101,114,46,102,100,103,34,10,56,48,52,55,57,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,116,101,114,114,97,105,110,46,102,100,103,34,10,56,48,53,53,49,32,34,103,97,109,101,47,99,117,98,101,95,115,112,104,101,114,101,46,102,100,103,34,10,56,48,54,49,48,32,34,103,97,109,101,47,99,117,114,118,101,115,46,102,100,103,34,10,56,48,54,49,53,32,34,103,97,109,101,47,100,114,105,118,105,110,103,46,102,100,103,34,10,56,49,55,52,49,32,34,103,97,109,101,47,101,99,115,95,116,114,97,110,115,109,117,116,101,46,102,100,103,34,10,56,49,55,55,51,32,34,60,115,116,100,62,47,101,110,99,111,100,105,110,103,46,102,100,103,34,10,56,49,57,54,51,32,34,103,97,109,101,47,101,110,99,111,117,110,116,101,114,95,112,97,99,105,110,103,46,102,100,103,34,10,56,50,48,49,50,32,34,103,97,109,101,47,103,114,105,100,95,102,105,101,108,100,95,100,97,116,97,46,102,100,103,34,10,56,50,49,52,54,32,34,103,97,109,101,47,104,101,97,116,95,101,99,115,46,102,100,103,34,10,56,50,49,55,54,32,34,103,97,109,101,47,104,101,97,116,95,102,105,101,108,100,46,102,100,103,34,10,56,50,50,52,53,32,34,103,97,109,101,47,104,101,114,111,95,105,110,112,117,116,46,102,100,103,34,10,56,50,51,57,49,32,34,103,97,109,101,47,104,111,115,116,95,115,121,115,116,101,109,115,46,102,100,103,34,10,56,50,52,51,49,32,34,103,97,109,101,47,106,115,111,110,95,118,97,108,117,101,115,46,102,100,103,34,10,56,50,52,52,48,32,34,103,97,109,101,47,109,97,112,95,119,97,121,115,46,102,100,103,34,10,56,50,54,49,51,32,34,103,97,109,101,47,109,97,112,95,122,111,110,101,46,102,100,103,34,10,56,50,54,56,51,32,34,103,97,109,101,47,109,97,116,99,104,95,111,98,106,101,99,116,105,118,101,115,46,102,100,103,34,10,56,50,56,48,49,32,34,103,97,109,101,47,109,101,99,104,95,100,97,116,97,46,102,100,103,34,10,56,51,48,55,49,32,34,103,97,109,101,47,109,111,98,95,98,101,104,97,118,105,111,117,114,46,102,100,103,34,10,56,51,50,56,57,32,34,103,97,109,101,47,109,111,100,101,115,95,100,97,116,97,46,102,100,103,34,10,56,51,53,57,53,32,34,103,97,109,101,47,110,97,118,95,109,101,115,104,46,102,100,103,34,10,56,52,50,50,51,32,34,103,97,109,101,47,110,97,118,95,112,97,116,104,46,102,100,103,34,10,56,52,50,55,57,32,34,103,97,109,101,47,110,101,114,101,105,100,95,115,112,104,101,114,101,95,119,97,116,101,114,46,102,100,103,34,10,56,52,51,50,51,32,34,103,97,109,101,47,110,101,114,101,105,100,95,119,97,116,101,114,46,102,100,103,34,10,56,52,51,52,51,32,34,103,97,109,101,47,111,98,106,101,99,116,95,100,101,102,111,114,109,97,116,105,111,110,46,102,100,103,34,10,56,52,51,55,51,32,34,103,97,109,101,47,112,97,116,104,95,114,101,113,117,101,115,116,95,113,117,101,117,101,46,102,100,103,34,10,56,52,54,54,57,32,34,103,97,109,101,47,112,101,114,107,115,46,102,100,103,34,10,56,53,51,57,55,32,34,103,97,109,101,47,112,108,97,110,101,116,95,115,101,97,95,118,111,108,117,109,101,46,102,100,103,34,10,56,53,54,51,55,32,34,103,97,109,101,47,112,114,111,103,114,101,115,115,105,111,110,95,100,97,116,97,46,102,100,103,34,10,56,53,56,51,51,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,100,97,116,97,46,102,100,103,34,10,56,53,57,53,54,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,112,114,111,103,114,97,109,46,102,100,103,34,10,56,54,50,54,54,32,34,103,97,109,101,47,112,114,111,109,112,116,115,46,102,100,103,34,10,56,54,53,48,50,32,34,103,97,109,101,47,114,97,99,101,95,98,111,116,46,102,100,103,34,10,56,54,54,54,52,32,34,103,97,109,101,47,114,97,99,101,95,99,111,117,114,115,101,46,102,100,103,34,10,56,55,48,55,50,32,34,103,97,109,101,47,114,97,99,101,95,115,101,115,115,105,111,110,46,102,100,103,34,10,56,55,52,57,54,32,34,103,97,109,101,47,114,97,105,100,95,100,97,116,97,46,102,100,103,34,10,56,55,55,51,57,32,34,103,97,109,101,47,114,111,117,116,101,115,46,102,100,103,34,10,56,56,52,54,49,32,34,103,97,109,101,47,114,111,117,116,101,115,95,100,97,116,97,46,102,100,103,34,10,56,56,53,55,57,32,34,103,97,109,101,47,115,101,110,115,101,115,46,102,100,103,34,10,56,57,57,51,54,32,34,103,97,109,101,47,115,101,114,118,105,99,101,95,115,116,97,116,101,46,102,100,103,34,10,57,48,49,57,56,32,34,103,97,109,101,47,115,116,97,116,115,46,102,100,103,34,10,57,48,52,51,52,32,34,103,97,109,101,47,115,117,109,109,111,110,115,46,102,100,103,34,10,57,48,56,51,53,32,34,103,97,109,101,47,116,101,108,101,103,114,97,112,104,115,46,102,100,103,34,10,57,49,50,56,52,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,119,97,121,115,46,102,100,103,34,10,57,49,51,55,50,32,34,103,97,109,101,47,116,114,105,103,103,101,114,115,46,102,100,103,34,10,57,50,49,48,57,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,99,111,110,116,114,111,108,108,101,114,115,46,102,100,103,34,10,57,51,48,49,50,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,114,97,99,101,46,102,100,103,34,10,57,51,48,57,57,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,115,101,97,116,115,46,102,100,103,34,10,57,51,50,48,57,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,115,117,114,102,97,99,101,115,46,102,100,103,34,10,57,51,51,49,49,32,34,103,97,109,101,47,118,101,104,105,99,108,101,115,46,102,100,103,34,10,57,51,54,49,49,32,34,103,97,109,101,47,119,111,117,110,100,115,95,100,105,115,101,97,115,101,46,102,100,103,34,10,57,51,57,53,54,32,34,103,97,109,101,47,120,112,95,112,105,99,107,117,112,115,46,102,100,103,34,10,57,52,50,53,49,32,34,103,97,109,101,47,102,105,120,101,100,46,102,100,103,34,10,57,52,50,53,54,32,34,103,97,109,101,47,109,97,112,95,103,114,105,100,95,115,112,104,101,114,101,46,102,100,103,34,10,57,52,53,48,49,32,34,103,97,109,101,47,109,101,99,104,95,101,99,111,110,111,109,121,46,102,100,103,34,10,57,52,57,53,56,32,34,103,97,109,101,47,102,105,120,101,100,95,114,101,103,101,110,101,114,97,116,105,111,110,46,102,100,103,34,10,57,52,57,54,55,32,34,103,97,109,101,47,104,121,112,110,111,115,105,115,46,102,100,103,34,10,57,53,49,50,48,32,34,103,97,109,101,47,109,101,99,104,95,115,111,99,105,101,116,121,46,102,100,103,34,10,57,53,53,50,48,32,34,103,97,109,101,47,99,111,109,98,97,116,95,97,99,116,105,111,110,115,46,102,100,103,34,10,57,53,53,50,53,32,34,103,97,109,101,47,101,110,99,111,117,110,116,101,114,95,99,97,115,116,95,97,114,99,104,105,118,101,46,102,100,103,34,10,57,53,53,55,48,32,34,103,97,109,101,47,99,117,114,118,101,95,107,101,114,110,101,108,115,46,102,100,103,34,10,57,53,53,56,48,32,34,103,114,111,117,110,100,95,119,111,114,108,100,46,102,100,103,34,10,57,54,48,54,48,32,34,104,101,97,116,95,119,111,114,108,100,46,102,100,103,34,10,57,54,52,52,53,32,34,110,97,116,117,114,101,95,112,97,114,116,115,46,102,100,103,34,10,57,55,51,53,53,32,34,99,111,109,112,117,116,101,95,99,104,111,105,99,101,46,102,100,103,34,10,57,55,54,55,54,32,34,103,97,109,101,47,97,118,111,105,100,97,110,99,101,46,102,100,103,34,10,57,56,57,48,56,32,34,103,97,109,101,47,100,101,102,111,114,109,97,116,105,111,110,95,109,111,116,105,111,110,46,102,100,103,34,10,57,56,57,57,54,32,34,103,97,109,101,47,102,111,103,95,115,105,103,104,116,46,102,100,103,34,10,57,57,48,53,48,32,34,103,97,109,101,47,103,102,120,46,102,100,103,34,10,57,57,48,55,52,32,34,103,97,109,101,47,103,114,97,112,104,115,46,102,100,103,34,10,57,57,48,56,49,32,34,103,97,109,101,47,109,97,112,95,99,101,108,108,115,46,102,100,103,34,10,57,57,49,49,57,32,34,103,97,109,101,47,109,97,112,95,102,105,101,108,100,115,46,102,100,103,34,10,57,57,50,50,50,32,34,103,97,109,101,47,109,97,116,99,104,95,114,117,108,101,115,46,102,100,103,34,10,57,57,50,57,51,32,34,103,97,109,101,47,110,97,116,105,118,101,46,102,100,103,34,10,57,57,51,48,51,32,34,103,97,109,101,47,111,114,99,97,95,103,112,117,95,98,97,116,99,104,46,102,100,103,34,10,57,57,52,57,49,32,34,103,97,109,101,47,112,108,97,110,101,116,95,115,105,103,104,116,46,102,100,103,34,10,57,57,53,49,51,32,34,103,97,109,101,47,115,121,115,116,101,109,95,114,101,103,105,115,116,114,97,116,105,111,110,46,102,100,103,34,10,57,57,53,50,54,32,34,103,97,109,101,47,119,111,114,107,101,114,95,112,111,111,108,46,102,100,103,34,10,57,57,53,51,55,32,34,99,111,109,112,117,116,101,95,116,119,105,110,115,46,102,100,103,34,10,57,57,57,52,52,32,34,103,97,109,101,47,99,111,110,115,116,114,117,99,116,105,111,110,95,103,114,105,100,46,102,100,103,34,10,49,48,48,48,56,55,32,34,103,97,109,101,47,102,111,103,95,109,101,109,111,114,121,46,102,100,103,34,10,49,48,48,50,49,57,32,34,103,97,109,101,47,109,97,116,99,104,95,99,104,97,116,46,102,100,103,34,10,49,48,48,50,55,54,32,34,103,97,109,101,47,109,101,99,104,95,98,97,116,116,108,101,46,102,100,103,34,10,49,48,48,54,51,52,32,34,103,97,109,101,47,109,101,99,104,95,115,112,97,99,101,46,102,100,103,34,10,49,48,48,55,50,53,32,34,103,97,109,101,47,109,101,99,104,95,119,111,114,108,100,46,102,100,103,34,10,49,48,49,50,54,55,32,34,103,97,109,101,47,110,101,114,101,105,100,95,115,112,104,101,114,101,95,105,110,116,101,114,97,99,116,105,111,110,115,46,102,100,103,34,10,49,48,49,50,56,54,32,34,103,97,109,101,47,112,108,97,110,101,116,95,115,101,97,95,103,114,105,100,46,102,100,103,34,10,49,48,49,51,54,51,32,34,103,97,109,101,47,114,97,105,100,95,113,117,101,114,105,101,115,46,102,100,103,34,10,49,48,49,52,52,49,32,34,103,97,109,101,47,115,97,118,101,46,102,100,103,34,10,49,48,54,48,49,55,32,34,103,97,109,101,47,116,114,105,103,103,101,114,95,97,114,99,104,105,118,101,46,102,100,103,34,10,49,48,54,49,48,53,32,34,103,97,109,101,47,112,104,121,115,105,115,95,101,110,118,105,114,111,110,109,101,110,116,46,102,100,103,34,10,49,48,54,49,51,56,32,34,60,115,116,100,62,47,109,97,116,104,46,102,100,103,34,10,49,48,54,49,57,55,32,34,103,97,109,101,47,104,97,115,104,95,112,114,105,109,105,116,105,118,101,115,46,102,100,103,34,10,49,48,54,50,49,48,32,34,108,97,110,101,115,46,102,100,103,34,10,49,48,54,51,53,56,32,34,103,97,109,101,47,109,101,99,104,95,103,114,111,117,112,115,46,102,100,103,34,10,49,48,54,54,55,48,32,34,103,97,109,101,47,109,101,99,104,95,108,111,103,105,115,116,105,99,115,46,102,100,103,34,10,49,48,55,48,49,57,32,34,103,97,109,101,47,109,101,99,104,95,116,117,114,110,115,46,102,100,103,34,10,49,48,55,49,56,51,32,34,109,97,112,95,115,116,101,112,115,46,102,100,103,34,10,49,48,55,53,48,56,32,34,109,97,112,95,119,97,121,115,46,102,100,103,34,10,49,48,56,48,51,53,32,34,112,108,97,110,101,116,95,115,105,103,104,116,46,102,100,103,34,10,49,48,56,50,55,50,32,34,114,101,97,108,46,102,100,103,34,10,49,48,56,54,57,50,32,34,109,97,116,99,104,95,114,117,108,101,115,46,102,100,103,34,10,49,48,56,57,49,54,32,34,103,97,109,101,47,105,110,116,101,114,110,97,108,46,102,100,103,34,10,49,48,56,57,50,55,32,34,103,97,109,101,47,110,117,109,101,114,105,99,95,109,111,100,101,46,102,100,103,34,10,49,48,56,57,52,52,32,34,103,97,109,101,47,112,108,97,110,101,116,95,115,117,114,102,97,99,101,95,115,116,97,116,101,46,102,100,103,34,10,49,48,57,48,50,53,32,34,101,99,115,46,102,100,103,34,10,49,48,57,48,54,57,32,34,103,97,109,101,47,112,101,114,107,115,95,112,101,114,115,105,115,116,101,110,99,101,46,102,100,103,34,10,49,48,57,50,49,50,32,34,103,97,109,101,47,114,117,108,101,95,115,99,114,105,112,116,115,46,102,100,103,34,10,49,49,48,49,51,57,32,34,103,97,109,101,47,115,101,114,118,105,99,101,95,99,117,115,116,111,100,121,46,102,100,103,34,10,49,49,48,51,49,57,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,99,105,116,121,46,102,100,103,34,10,49,49,49,57,54,50,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,99,111,109,109,117,116,101,46,102,100,103,34,10,49,49,50,57,49,57,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,103,97,110,103,115,46,102,100,103,34,10,49,49,51,51,49,50,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,112,111,112,117,108,97,116,105,111,110,46,102,100,103,34,10,49,49,51,55,49,50,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,112,114,105,111,114,105,116,121,46,102,100,103,34,10,49,49,51,55,53,50,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,114,111,117,116,101,115,46,102,100,103,34,10,49,49,51,56,54,52,32,34,103,97,109,101,47,102,108,111,119,95,102,105,101,108,100,46,102,100,103,34,10,49,49,52,50,53,51,32,34,103,97,109,101,47,109,101,99,104,95,99,114,111,119,100,46,102,100,103,34,10,49,49,52,51,56,49,32,34,103,97,109,101,47,116,101,120,116,115,46,102,100,103,34,10,49,49,52,52,51,53,32,34,103,97,109,101,47,100,105,114,101,99,116,95,99,111,110,116,114,111,108,95,105,110,112,117,116,46,102,100,103,34,10,49,49,52,52,54,48,32,34,103,97,109,101,47,109,101,108,101,101,46,102,100,103,34,10,49,49,52,52,55,56,32,34,60,115,116,100,62,47,114,97,110,100,111,109,46,102,100,103,34,10,49,49,52,54,54,52,32,34,103,97,109,101,47,103,114,105,100,95,108,105,110,107,115,46,102,100,103,34,10,49,49,52,57,48,55,32,34,103,97,109,101,47,100,101,110,115,101,95,98,117,99,107,101,116,115,46,102,100,103,34,10,49,49,53,49,51,55,32,34,103,97,109,101,47,100,105,97,103,110,111,115,116,105,99,115,46,102,100,103,34,10,49,49,53,50,48,56,32,34,103,97,109,101,47,103,114,105,100,95,108,105,110,101,95,111,102,95,115,105,103,104,116,46,102,100,103,34,10,49,49,53,50,56,48,32,34,103,97,109,101,47,109,97,112,95,104,112,97,46,102,100,103,34,10,49,49,53,52,57,51,32,34,103,97,109,101,47,115,101,97,114,99,104,95,102,114,111,110,116,105,101,114,46,102,100,103,34,10,49,49,53,54,50,56,32,34,103,97,109,101,47,98,111,117,110,100,101,100,95,114,97,110,107,105,110,103,46,102,100,103,34,10,49,49,53,54,55,55,32,34,98,111,115,115,95,98,114,97,105,110,46,102,100,103,34,10,49,49,53,57,51,56,32,34,60,115,116,100,62,47,99,111,108,108,101,99,116,105,111,110,115,46,102,100,103,34,10,49,49,54,55,52,53,32,34,99,111,109,98,97,116,46,102,100,103,34,10,49,49,55,51,57,51,32,34,99,114,111,119,100,95,114,117,108,101,115,46,102,100,103,34,10,49,49,55,54,54,57,32,34,99,117,98,101,95,115,112,104,101,114,101,46,102,100,103,34,10,49,49,55,57,53,57,32,34,102,111,103,95,115,105,103,104,116,46,102,100,103,34,10,49,49,56,49,53,53,32,34,103,97,109,101,47,99,97,108,108,46,102,100,103,34,10,49,49,56,49,54,57,32,34,103,97,109,101,47,99,114,111,119,100,46,102,100,103,34,10,49,49,56,50,48,53,32,34,103,97,109,101,47,104,97,114,109,46,102,100,103,34,10,49,49,56,50,49,49,32,34,103,97,109,101,47,105,110,95,112,108,97,99,101,46,102,100,103,34,10,49,49,56,50,51,56,32,34,103,97,109,101,47,108,111,99,97,108,105,122,97,116,105,111,110,46,102,100,103,34,10,49,49,56,50,55,51,32,34,103,97,109,101,47,111,98,106,101,99,116,105,118,101,115,46,102,100,103,34,10,49,49,56,50,57,54,32,34,103,97,109,101,47,112,97,99,107,101,116,46,102,100,103,34,10,49,49,56,51,49,54,32,34,103,97,109,101,47,112,101,114,115,105,115,116,101,110,99,101,46,102,100,103,34,10,49,49,56,53,49,53,32,34,103,97,109,101,47,114,97,99,101,95,100,114,105,118,101,114,46,102,100,103,34,10,49,49,56,53,51,56,32,34,103,97,109,101,47,114,111,97,100,95,110,101,116,46,102,100,103,34,10,49,49,56,55,54,50,32,34,103,97,109,101,47,114,111,97,100,95,114,111,119,115,46,102,100,103,34,10,49,49,56,55,56,49,32,34,103,97,109,101,47,116,101,108,101,103,114,97,112,104,46,102,100,103,34,10,49,49,56,56,49,55,32,34,60,112,97,99,107,97,103,101,62,47,103,114,97,112,104,115,46,102,100,103,34,10,49,49,57,53,50,56,32,34,106,115,111,110,95,116,114,101,101,46,102,100,103,34,10,49,49,57,56,48,57,32,34,109,97,112,95,99,101,108,108,115,46,102,100,103,34,10,49,49,57,57,53,52,32,34,109,97,112,95,102,105,101,108,100,115,46,102,100,103,34,10,49,50,48,53,56,48,32,34,109,97,112,95,102,108,111,119,46,102,100,103,34,10,49,50,48,55,55,55,32,34,111,98,106,101,99,116,105,118,101,115,46,102,100,103,34,10,49,50,49,55,48,54,32,34,112,101,114,107,115,46,102,100,103,34,10,49,50,50,53,49,50,32,34,114,105,118,97,108,95,103,114,111,117,110,100,46,102,100,103,34,10,49,50,50,56,49,54,32,34,114,111,97,100,95,103,114,105,112,46,102,100,103,34,10,49,50,50,56,56,48,32,34,114,111,117,116,101,115,95,100,97,116,97,46,102,100,103,34,10,49,50,51,51,52,54,32,34,114,117,108,101,115,95,100,97,116,97,46,102,100,103,34,10,49,50,55,54,48,55,32,34,115,112,97,99,101,46,102,100,103,34,10,49,50,55,54,50,50,32,34,115,117,109,109,111,110,115,46,102,100,103,34,10,49,50,56,48,49,54,32,34,116,101,108,101,103,114,97,112,104,46,102,100,103,34,10,49,50,56,51,54,56,32,34,116,114,97,102,102,105,99,46,102,100,103,34,10,49,50,56,55,55,48,32,34,116,114,97,102,102,105,99,95,109,97,112,46,102,100,103,34,10,49,50,56,57,52,55,32,34,116,114,97,102,102,105,99,95,114,111,117,116,101,115,46,102,100,103,34,10,49,50,57,50,54,54,32,34,116,114,97,102,102,105,99,95,115,116,111,112,115,46,102,100,103,34,10,49,50,57,52,55,48,32,34,116,114,97,102,102,105,99,95,116,117,114,110,115,46,102,100,103,34,10,49,50,57,54,49,50,32,34,116,114,97,102,102,105,99,95,119,97,108,107,115,46,102,100,103,34,10,49,50,57,56,54,52,32,34,118,101,104,105,99,108,101,46,102,100,103,34,10,49,51,48,55,56,51,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,119,97,108,108,115,46,102,100,103,34,10,49,51,48,56,52,51,32,34,103,97,109,101,47,101,110,99,111,117,110,116,101,114,95,112,101,114,115,105,115,116,101,110,99,101,46,102,100,103,34,10,49,51,48,57,50,56,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,112,101,114,115,105,115,116,101,110,99,101,46,102,100,103,34,10,49,51,49,48,48,50,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,102,105,100,101,108,105,116,121,46,102,100,103,34,10,49,51,49,49,49,54,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,111,114,105,103,105,110,97,108,115,46,102,100,103,34,10,49,51,49,51,49,51,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,116,97,99,116,105,99,115,46,102,100,103,34,10,49,51,51,48,53,55,32,34,103,97,109,101,47,109,101,99,104,95,97,105,46,102,100,103,34,10,49,51,51,53,51,48,32,34,103,97,109,101,47,114,97,105,100,95,98,111,116,46,102,100,103,34,10,49,51,51,56,48,57,32,34,98,111,115,115,95,115,99,104,101,100,117,108,101,46,102,100,103,34,10,49,51,52,48,57,56,32,34,103,97,109,101,47,103,114,97,112,104,95,115,101,97,114,99,104,46,102,100,103,34,10,49,51,52,50,51,51,32,34,103,97,109,101,47,115,119,101,112,116,95,115,104,97,112,101,115,46,102,100,103,34,10,49,51,52,52,48,53,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,100,114,105,118,101,46,102,100,103,34,10,49,51,52,52,53,54,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,114,117,108,101,115,46,102,100,103,34,10,49,51,52,52,54,52,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,115,121,115,116,101,109,115,46,102,100,103,34,10,49,51,52,54,55,55,32,34,60,115,116,100,62,47,101,110,99,111,100,105,110,103,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,51,52,55,51,50,32,34,109,111,98,115,46,102,100,103,34,10,49,51,53,48,56,50,32,34,110,97,118,95,112,97,116,104,46,102,100,103,34,10,49,51,53,53,56,49,32,34,110,97,118,95,114,111,111,109,115,46,102,100,103,34,10,49,51,53,55,55,54,32,34,60,115,116,100,62,47,116,105,109,101,46,102,100,103,34,10,49,51,53,56,51,56,32,34,114,97,99,101,95,100,114,105,118,101,114,46,102,100,103,34,10,49,51,54,48,57,51,32,34,114,97,99,101,46,102,100,103,34,10,49,51,54,51,49,56,32,34,115,101,110,115,101,115,46,102,100,103,34,10,49,51,55,53,51,55,32,34,103,97,109,101,47,99,97,109,112,97,105,103,110,46,102,100,103,34,10,49,51,55,54,48,55,32,34,103,97,109,101,47,112,111,108,105,99,121,95,99,111,109,109,111,110,46,102,100,103,34,10,49,51,55,54,49,50,32,34,119,111,117,110,100,115,46,102,100,103,34,10,49,51,56,48,50,53,32,34,112,105,99,107,117,112,115,46,102,100,103,34,10,49,51,56,50,56,55,32,34,97,114,99,104,105,118,101,46,102,100,103,34,10,49,51,56,52,52,49,32,34,103,97,109,101,95,100,97,116,97,46,102,100,103,34,10,49,51,57,52,51,51,32,34,103,97,109,101,95,114,111,119,115,46,102,100,103,34,10,49,51,57,54,52,53,32,34,114,117,108,101,115,95,100,111,99,46,102,100,103,34,10,49,51,57,57,57,51,32,34,115,101,99,116,105,111,110,95,114,101,97,100,101,114,46,102,100,103,34,10,49,52,48,48,54,57,32,34,115,111,102,116,95,98,111,100,121,46,102,100,103,34,10,49,52,48,52,49,54,32,34,115,111,102,116,95,103,114,111,117,110,100,46,102,100,103,34,10,49,52,48,56,54,50,32,34,119,111,114,108,100,95,115,97,118,101,115,46,102,100,103,34,10,49,52,48,57,49,53,32,34,104,101,97,116,46,102,100,103,34,10,49,52,49,52,56,54,32,34,99,108,105,109,97,116,101,95,99,104,117,110,107,115,46,102,100,103,34,10,49,52,49,53,51,51,32,34,99,108,105,109,97,116,101,95,100,114,105,102,116,46,102,100,103,34,10,49,52,49,53,55,48,32,34,99,108,105,109,97,116,101,95,103,114,105,100,46,102,100,103,34,10,49,52,49,54,53,54,32,34,110,97,116,117,114,101,95,116,111,117,99,104,46,102,100,103,34,10,49,52,49,56,56,53,32,34,116,111,114,110,97,100,111,46,102,100,103,34,10,49,52,50,54,48,54,32,34,119,101,97,116,104,101,114,46,102,100,103,34,10,49,52,51,48,49,57,32,34,99,111,109,112,117,116,101,95,112,111,108,105,99,121,46,102,100,103,34,10,49,52,51,50,54,55,32,34,99,111,109,112,117,116,101,95,112,114,111,102,105,108,101,46,102,100,103,34,10,49,52,51,53,57,51,32,34,103,112,117,46,102,100,103,34,10,49,52,52,50,52,50,32,34,103,97,109,101,47,100,101,110,115,101,95,99,101,108,108,95,108,105,115,116,115,46,102,100,103,34,10,49,52,52,51,51,55,32,34,103,97,109,101,47,112,101,100,101,115,116,114,105,97,110,95,118,101,104,105,99,108,101,115,46,102,100,103,34,10,49,52,52,51,53,48,32,34,98,111,100,121,95,115,99,101,110,101,95,102,105,108,101,46,102,100,103,34,10,49,52,52,56,54,53,32,34,98,111,120,95,103,112,117,46,102,100,103,34,10,49,52,53,48,53,49,32,34,98,111,120,95,116,101,115,116,115,46,102,100,103,34,10,49,52,53,51,48,53,32,34,103,97,109,101,47,110,101,114,101,105,100,95,98,117,111,121,97,110,99,121,95,115,121,115,116,101,109,115,46,102,100,103,34,10,49,52,53,51,50,51,32,34,103,97,109,101,47,110,101,114,101,105,100,95,105,110,116,101,114,97,99,116,105,111,110,115,46,102,100,103,34,10,49,52,53,51,52,55,32,34,60,115,116,100,62,47,109,97,116,104,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,53,51,53,53,32,34,103,97,109,101,47,103,97,116,101,95,108,111,99,107,46,102,100,103,34,10,49,52,53,51,57,56,32,34,103,97,109,101,47,115,99,114,105,112,116,95,99,111,109,109,97,110,100,115,46,102,100,103,34,10,49,52,53,53,56,55,32,34,103,97,109,101,47,116,97,98,108,101,115,46,102,100,103,34,10,49,52,53,56,52,57,32,34,103,97,109,101,47,114,101,99,117,114,114,105,110,103,95,119,111,114,107,46,102,100,103,34,10,49,52,53,56,57,54,32,34,60,115,116,100,62,47,114,97,110,100,111,109,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,53,57,50,55,32,34,99,104,97,110,99,101,115,46,102,100,103,34,10,49,52,54,48,48,49,32,34,60,115,116,100,62,47,99,111,108,108,101,99,116,105,111,110,115,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,54,52,48,48,32,34,60,115,116,100,62,47,106,115,111,110,46,102,100,103,34,10,49,52,55,48,56,55,32,34,119,104,111,108,101,95,99,117,114,118,101,46,102,100,103,34,10,49,52,55,49,48,55,32,34,106,115,111,110,95,111,117,116,46,102,100,103,34,10,49,52,55,51,54,53,32,34,112,97,99,107,101,116,46,102,100,103,34,10,49,52,55,52,53,50,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,115,116,101,112,46,102,100,103,34,10,49,52,55,53,48,52,32,34,60,115,116,100,62,47,116,105,109,101,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,55,53,50,50,32,34,60,112,97,99,107,97,103,101,62,47,115,112,97,116,105,97,108,46,102,100,103,34,10,49,52,55,54,54,56,32,34,60,112,97,99,107,97,103,101,62,47,98,118,104,46,102,100,103,34,10,49,52,56,51,48,48,32,34,99,108,105,109,97,116,101,46,102,100,103,34,10,49,52,56,52,52,53,32,34,119,105,110,100,115,46,102,100,103,34,10,49,52,56,55,53,55,32,34,103,112,117,95,116,105,109,101,115,46,102,100,103,34,10,49,52,57,48,51,55,32,34,100,97,116,97,95,102,105,101,108,100,115,46,102,100,103,34,10,49,52,57,49,50,52,32,34,98,111,120,95,116,114,101,101,115,46,102,100,103,34,10,49,52,57,56,53,56,32,34,103,112,117,95,115,111,114,116,46,102,100,103,34,10,49,52,57,57,52,54,32,34,103,97,109,101,47,114,117,108,101,95,98,111,111,107,46,102,100,103,34,10,49,53,48,48,56,51,32,34,60,115,116,100,62,47,106,115,111,110,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,53,48,49,56,52,32,34,106,115,111,110,95,112,97,114,116,46,102,100,103,34,10,49,53,48,50,53,54,32,34,60,112,97,99,107,97,103,101,62,47,99,117,114,118,101,46,102,100,103,34,10,49,53,48,51,55,56,32,34,106,115,111,110,95,118,97,108,117,101,115,46,102,100,103,34,10,0};
+const char nemi_game_fdg_files[] = {48,32,34,110,101,109,105,95,103,97,109,101,95,102,100,103,46,102,100,103,34,10,49,54,52,32,34,60,115,116,100,62,47,99,46,102,100,103,34,10,50,48,51,32,34,103,97,109,101,47,99,97,108,108,115,46,102,100,103,34,10,52,49,51,32,34,103,97,109,101,47,99,111,109,98,97,116,46,102,100,103,34,10,50,49,54,57,32,34,103,97,109,101,47,99,111,109,109,97,110,100,46,102,100,103,34,10,50,50,52,51,32,34,103,97,109,101,47,99,111,109,109,101,114,99,101,46,102,100,103,34,10,51,51,51,55,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,104,111,115,116,46,102,100,103,34,10,51,53,55,52,32,34,103,97,109,101,47,99,114,111,115,115,105,110,103,46,102,100,103,34,10,50,54,56,51,53,32,34,103,97,109,101,47,100,117,110,103,101,111,110,46,102,100,103,34,10,50,56,57,48,49,32,34,103,97,109,101,47,101,99,111,110,111,109,121,46,102,100,103,34,10,50,57,56,49,54,32,34,103,97,109,101,47,101,102,102,101,99,116,115,46,102,100,103,34,10,51,49,50,51,52,32,34,103,97,109,101,47,101,110,99,111,117,110,116,101,114,115,46,102,100,103,34,10,51,50,55,53,52,32,34,103,97,109,101,47,101,110,118,105,114,111,110,109,101,110,116,46,102,100,103,34,10,51,51,56,49,50,32,34,103,97,109,101,47,102,105,100,101,108,105,116,121,46,102,100,103,34,10,51,52,52,50,53,32,34,103,97,109,101,47,102,105,101,108,100,95,111,112,115,46,102,100,103,34,10,51,53,51,53,51,32,34,103,97,109,101,47,103,97,109,101,46,102,100,103,34,10,51,54,48,52,49,32,34,103,97,109,101,47,103,97,109,101,95,99,111,114,101,46,102,100,103,34,10,51,57,51,53,56,32,34,103,97,109,101,47,103,114,105,100,95,102,105,101,108,100,115,46,102,100,103,34,10,52,48,49,57,56,32,34,103,97,109,101,47,104,101,97,116,95,109,97,112,46,102,100,103,34,10,52,48,51,49,55,32,34,103,97,109,101,47,108,97,110,101,115,46,102,100,103,34,10,52,48,54,49,56,32,34,103,97,109,101,47,109,101,99,104,46,102,100,103,34,10,52,49,57,48,54,32,34,103,97,109,101,47,109,111,100,101,115,46,102,100,103,34,10,52,50,57,52,48,32,34,103,97,109,101,47,110,117,109,46,102,100,103,34,10,52,51,48,57,49,32,34,103,97,109,101,47,111,114,105,103,105,110,97,108,115,46,102,100,103,34,10,52,52,49,49,54,32,34,103,97,109,101,47,112,108,97,110,101,116,115,46,102,100,103,34,10,52,52,55,50,57,32,34,103,97,109,101,47,112,111,111,108,115,46,102,100,103,34,10,52,52,57,48,55,32,34,103,97,109,101,47,112,114,111,103,114,101,115,115,105,111,110,46,102,100,103,34,10,52,54,50,48,54,32,34,103,97,109,101,47,114,97,105,100,46,102,100,103,34,10,52,55,55,53,49,32,34,103,97,109,101,47,115,99,114,105,112,116,46,102,100,103,34,10,52,55,56,55,50,32,34,103,97,109,101,47,115,101,116,116,108,101,114,115,46,102,100,103,34,10,52,56,55,52,48,32,34,103,97,109,101,47,116,114,97,102,102,105,99,46,102,100,103,34,10,53,51,50,51,54,32,34,103,97,109,101,47,117,110,105,116,115,46,102,100,103,34,10,53,52,57,56,53,32,34,103,97,109,101,47,118,101,99,46,102,100,103,34,10,53,53,48,51,50,32,34,103,97,109,101,47,118,105,115,105,111,110,46,102,100,103,34,10,53,53,57,51,50,32,34,103,97,109,101,47,119,111,114,108,100,46,102,100,103,34,10,53,54,49,57,57,32,34,60,115,116,100,62,47,99,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,53,54,50,48,52,32,34,103,97,109,101,47,99,111,109,112,111,110,101,110,116,115,46,102,100,103,34,10,53,55,55,49,57,32,34,103,97,109,101,47,100,105,114,101,99,116,95,99,111,110,116,114,111,108,46,102,100,103,34,10,53,57,56,51,52,32,34,103,97,109,101,47,103,97,109,101,95,100,97,116,97,46,102,100,103,34,10,54,48,56,53,52,32,34,103,97,109,101,47,103,97,109,101,95,115,116,97,116,101,46,102,100,103,34,10,54,50,49,57,54,32,34,103,97,109,101,47,103,97,109,101,112,108,97,121,95,97,99,116,105,111,110,115,46,102,100,103,34,10,54,50,51,55,49,32,34,103,97,109,101,47,112,97,105,114,115,46,102,100,103,34,10,54,50,54,56,53,32,34,103,97,109,101,47,115,107,105,108,108,115,46,102,100,103,34,10,54,51,55,49,54,32,34,103,97,109,101,47,115,116,100,95,114,117,108,101,115,46,102,100,103,34,10,54,52,48,53,55,32,34,103,97,109,101,47,97,98,105,108,105,116,121,95,100,97,116,97,46,102,100,103,34,10,54,52,56,53,55,32,34,103,97,109,101,47,97,114,115,101,110,97,108,46,102,100,103,34,10,54,53,54,51,55,32,34,103,97,109,101,47,97,116,116,97,99,107,95,116,105,109,105,110,103,46,102,100,103,34,10,54,53,55,52,57,32,34,103,97,109,101,47,99,104,97,110,99,101,46,102,100,103,34,10,54,53,56,48,55,32,34,103,97,109,101,47,99,108,111,110,101,115,46,102,100,103,34,10,54,54,51,49,57,32,34,103,97,109,101,47,99,111,109,109,111,110,95,99,111,109,112,111,110,101,110,116,115,46,102,100,103,34,10,54,54,51,52,54,32,34,103,97,109,101,47,100,97,109,97,103,101,46,102,100,103,34,10,54,54,52,55,50,32,34,103,97,109,101,47,100,101,102,111,114,109,97,116,105,111,110,95,99,111,108,108,105,115,105,111,110,46,102,100,103,34,10,54,54,54,52,50,32,34,103,97,109,101,47,101,99,115,95,107,105,110,101,109,97,116,105,99,95,112,114,111,106,101,99,116,105,108,101,95,115,121,115,116,101,109,115,46,102,100,103,34,10,54,54,54,53,50,32,34,103,97,109,101,47,101,99,115,95,111,114,100,101,114,101,100,95,105,109,112,97,99,116,95,115,121,115,116,101,109,115,46,102,100,103,34,10,54,54,54,56,52,32,34,103,97,109,101,47,101,118,101,110,116,115,46,102,100,103,34,10,54,54,54,57,48,32,34,103,97,109,101,47,104,101,108,112,101,114,115,46,102,100,103,34,10,54,54,55,51,50,32,34,103,97,109,101,47,109,97,112,95,103,114,105,100,46,102,100,103,34,10,54,56,53,49,50,32,34,103,97,109,101,47,109,101,99,104,95,116,97,99,116,105,99,115,46,102,100,103,34,10,54,56,55,54,55,32,34,103,97,109,101,47,109,101,99,104,95,117,110,105,116,115,46,102,100,103,34,10,54,57,49,51,49,32,34,103,97,109,101,47,109,117,108,116,105,95,116,97,114,103,101,116,95,115,101,108,101,99,116,105,111,110,46,102,100,103,34,10,54,57,49,55,55,32,34,103,97,109,101,47,111,117,116,115,105,100,101,46,102,100,103,34,10,55,48,52,52,56,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,101,118,101,110,116,115,46,102,100,103,34,10,55,48,52,54,53,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,112,114,111,103,114,97,109,115,46,102,100,103,34,10,55,49,50,48,55,32,34,103,97,109,101,47,115,101,110,115,111,114,115,46,102,100,103,34,10,55,49,52,48,53,32,34,103,97,109,101,47,115,104,97,114,101,100,95,109,97,116,99,104,46,102,100,103,34,10,55,49,55,54,50,32,34,103,97,109,101,47,115,105,100,101,115,46,102,100,103,34,10,55,49,56,49,48,32,34,103,97,109,101,47,115,105,109,117,108,97,116,105,111,110,46,102,100,103,34,10,55,49,57,53,51,32,34,103,97,109,101,47,115,107,105,108,108,95,111,98,106,101,99,116,115,46,102,100,103,34,10,55,51,48,48,57,32,34,103,97,109,101,47,115,117,114,102,97,99,101,46,102,100,103,34,10,55,51,52,54,51,32,34,103,97,109,101,47,119,101,97,112,111,110,95,99,97,100,101,110,99,101,46,102,100,103,34,10,55,51,52,57,49,32,34,103,97,109,101,47,97,114,99,104,105,118,101,46,102,100,103,34,10,55,51,54,49,51,32,34,103,97,109,101,47,100,105,103,101,115,116,46,102,100,103,34,10,55,51,55,51,53,32,34,103,97,109,101,47,116,104,114,111,117,103,104,46,102,100,103,34,10,55,53,49,50,51,32,34,103,97,109,101,47,97,105,95,99,111,110,116,114,111,108,108,101,114,115,46,102,100,103,34,10,55,53,49,55,52,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,46,102,100,103,34,10,55,56,52,50,49,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,115,121,115,116,101,109,46,102,100,103,34,10,55,56,52,52,48,32,34,103,97,109,101,47,108,111,99,97,108,95,105,110,112,117,116,95,104,105,115,116,111,114,121,46,102,100,103,34,10,55,56,52,52,57,32,34,101,99,115,95,119,111,114,108,100,46,102,100,103,34,10,55,56,55,55,48,32,34,103,97,109,101,47,98,97,116,116,108,101,95,100,101,99,107,46,102,100,103,34,10,55,56,57,50,53,32,34,103,97,109,101,47,98,111,115,115,95,101,110,99,111,117,110,116,101,114,46,102,100,103,34,10,55,57,50,57,56,32,34,103,97,109,101,47,98,111,115,115,95,115,99,104,101,100,117,108,101,46,102,100,103,34,10,55,57,53,55,57,32,34,103,97,109,101,47,99,97,109,112,97,105,103,110,95,102,105,103,104,116,46,102,100,103,34,10,55,57,54,49,53,32,34,103,97,109,101,47,99,97,114,101,101,114,46,102,100,103,34,10,55,57,56,52,52,32,34,103,97,109,101,47,99,111,108,108,105,100,101,114,115,46,102,100,103,34,10,55,57,57,51,53,32,34,103,97,109,101,47,99,111,109,112,111,115,105,116,101,95,112,108,97,110,110,101,114,46,102,100,103,34,10,56,48,52,55,57,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,116,101,114,114,97,105,110,46,102,100,103,34,10,56,48,53,53,49,32,34,103,97,109,101,47,99,117,98,101,95,115,112,104,101,114,101,46,102,100,103,34,10,56,48,54,49,48,32,34,103,97,109,101,47,99,117,114,118,101,115,46,102,100,103,34,10,56,48,54,49,53,32,34,103,97,109,101,47,100,114,105,118,105,110,103,46,102,100,103,34,10,56,49,55,52,49,32,34,103,97,109,101,47,101,99,115,95,116,114,97,110,115,109,117,116,101,46,102,100,103,34,10,56,49,55,55,51,32,34,60,115,116,100,62,47,101,110,99,111,100,105,110,103,46,102,100,103,34,10,56,49,57,54,51,32,34,103,97,109,101,47,101,110,99,111,117,110,116,101,114,95,112,97,99,105,110,103,46,102,100,103,34,10,56,50,48,49,50,32,34,103,97,109,101,47,103,114,105,100,95,102,105,101,108,100,95,100,97,116,97,46,102,100,103,34,10,56,50,49,52,54,32,34,103,97,109,101,47,104,101,97,116,95,101,99,115,46,102,100,103,34,10,56,50,49,55,54,32,34,103,97,109,101,47,104,101,97,116,95,102,105,101,108,100,46,102,100,103,34,10,56,50,50,52,53,32,34,103,97,109,101,47,104,101,114,111,95,105,110,112,117,116,46,102,100,103,34,10,56,50,51,57,49,32,34,103,97,109,101,47,104,111,115,116,95,115,121,115,116,101,109,115,46,102,100,103,34,10,56,50,52,51,49,32,34,103,97,109,101,47,106,115,111,110,95,118,97,108,117,101,115,46,102,100,103,34,10,56,50,52,52,48,32,34,103,97,109,101,47,109,97,112,95,119,97,121,115,46,102,100,103,34,10,56,50,54,49,51,32,34,103,97,109,101,47,109,97,112,95,122,111,110,101,46,102,100,103,34,10,56,50,54,56,51,32,34,103,97,109,101,47,109,97,116,99,104,95,111,98,106,101,99,116,105,118,101,115,46,102,100,103,34,10,56,50,56,48,49,32,34,103,97,109,101,47,109,101,99,104,95,100,97,116,97,46,102,100,103,34,10,56,51,48,55,49,32,34,103,97,109,101,47,109,111,98,95,98,101,104,97,118,105,111,117,114,46,102,100,103,34,10,56,51,50,56,57,32,34,103,97,109,101,47,109,111,100,101,115,95,100,97,116,97,46,102,100,103,34,10,56,51,53,57,53,32,34,103,97,109,101,47,110,97,118,95,109,101,115,104,46,102,100,103,34,10,56,52,50,50,51,32,34,103,97,109,101,47,110,97,118,95,112,97,116,104,46,102,100,103,34,10,56,52,50,55,57,32,34,103,97,109,101,47,110,101,114,101,105,100,95,115,112,104,101,114,101,95,119,97,116,101,114,46,102,100,103,34,10,56,52,51,50,51,32,34,103,97,109,101,47,110,101,114,101,105,100,95,119,97,116,101,114,46,102,100,103,34,10,56,52,51,52,51,32,34,103,97,109,101,47,111,98,106,101,99,116,95,100,101,102,111,114,109,97,116,105,111,110,46,102,100,103,34,10,56,52,51,55,51,32,34,103,97,109,101,47,112,97,116,104,95,114,101,113,117,101,115,116,95,113,117,101,117,101,46,102,100,103,34,10,56,52,54,54,57,32,34,103,97,109,101,47,112,101,114,107,115,46,102,100,103,34,10,56,53,51,57,55,32,34,103,97,109,101,47,112,108,97,110,101,116,95,115,101,97,95,118,111,108,117,109,101,46,102,100,103,34,10,56,53,54,51,55,32,34,103,97,109,101,47,112,114,111,103,114,101,115,115,105,111,110,95,100,97,116,97,46,102,100,103,34,10,56,53,56,51,51,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,100,97,116,97,46,102,100,103,34,10,56,53,57,53,54,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,112,114,111,103,114,97,109,46,102,100,103,34,10,56,54,50,54,54,32,34,103,97,109,101,47,112,114,111,109,112,116,115,46,102,100,103,34,10,56,54,53,48,50,32,34,103,97,109,101,47,114,97,99,101,95,98,111,116,46,102,100,103,34,10,56,54,54,54,52,32,34,103,97,109,101,47,114,97,99,101,95,99,111,117,114,115,101,46,102,100,103,34,10,56,55,48,55,50,32,34,103,97,109,101,47,114,97,99,101,95,115,101,115,115,105,111,110,46,102,100,103,34,10,56,55,52,57,54,32,34,103,97,109,101,47,114,97,105,100,95,100,97,116,97,46,102,100,103,34,10,56,55,55,51,57,32,34,103,97,109,101,47,114,111,117,116,101,115,46,102,100,103,34,10,56,56,52,54,49,32,34,103,97,109,101,47,114,111,117,116,101,115,95,100,97,116,97,46,102,100,103,34,10,56,56,53,55,57,32,34,103,97,109,101,47,115,101,110,115,101,115,46,102,100,103,34,10,56,57,57,51,54,32,34,103,97,109,101,47,115,101,114,118,105,99,101,95,115,116,97,116,101,46,102,100,103,34,10,57,48,49,57,56,32,34,103,97,109,101,47,115,116,97,116,115,46,102,100,103,34,10,57,48,52,51,52,32,34,103,97,109,101,47,115,117,109,109,111,110,115,46,102,100,103,34,10,57,48,56,51,53,32,34,103,97,109,101,47,116,101,108,101,103,114,97,112,104,115,46,102,100,103,34,10,57,49,50,56,52,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,119,97,121,115,46,102,100,103,34,10,57,49,51,55,50,32,34,103,97,109,101,47,116,114,105,103,103,101,114,115,46,102,100,103,34,10,57,50,49,48,57,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,99,111,110,116,114,111,108,108,101,114,115,46,102,100,103,34,10,57,51,48,49,50,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,114,97,99,101,46,102,100,103,34,10,57,51,48,57,57,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,115,101,97,116,115,46,102,100,103,34,10,57,51,50,48,57,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,115,117,114,102,97,99,101,115,46,102,100,103,34,10,57,51,51,49,49,32,34,103,97,109,101,47,118,101,104,105,99,108,101,115,46,102,100,103,34,10,57,51,54,49,49,32,34,103,97,109,101,47,119,111,117,110,100,115,95,100,105,115,101,97,115,101,46,102,100,103,34,10,57,51,57,53,54,32,34,103,97,109,101,47,120,112,95,112,105,99,107,117,112,115,46,102,100,103,34,10,57,52,50,53,49,32,34,103,97,109,101,47,102,105,120,101,100,46,102,100,103,34,10,57,52,50,53,54,32,34,103,97,109,101,47,109,97,112,95,103,114,105,100,95,115,112,104,101,114,101,46,102,100,103,34,10,57,52,53,48,49,32,34,103,97,109,101,47,109,101,99,104,95,101,99,111,110,111,109,121,46,102,100,103,34,10,57,52,57,53,56,32,34,103,97,109,101,47,102,105,120,101,100,95,114,101,103,101,110,101,114,97,116,105,111,110,46,102,100,103,34,10,57,52,57,54,55,32,34,103,97,109,101,47,104,121,112,110,111,115,105,115,46,102,100,103,34,10,57,53,49,50,48,32,34,103,97,109,101,47,109,101,99,104,95,115,111,99,105,101,116,121,46,102,100,103,34,10,57,53,53,50,48,32,34,103,97,109,101,47,99,111,109,98,97,116,95,97,99,116,105,111,110,115,46,102,100,103,34,10,57,53,53,50,53,32,34,103,97,109,101,47,101,110,99,111,117,110,116,101,114,95,99,97,115,116,95,97,114,99,104,105,118,101,46,102,100,103,34,10,57,53,53,55,48,32,34,103,97,109,101,47,99,117,114,118,101,95,107,101,114,110,101,108,115,46,102,100,103,34,10,57,53,53,56,48,32,34,103,114,111,117,110,100,95,119,111,114,108,100,46,102,100,103,34,10,57,54,48,54,48,32,34,104,101,97,116,95,119,111,114,108,100,46,102,100,103,34,10,57,54,52,52,53,32,34,110,97,116,117,114,101,95,112,97,114,116,115,46,102,100,103,34,10,57,55,51,53,53,32,34,99,111,109,112,117,116,101,95,99,104,111,105,99,101,46,102,100,103,34,10,57,55,54,55,54,32,34,103,97,109,101,47,97,118,111,105,100,97,110,99,101,46,102,100,103,34,10,57,56,57,48,56,32,34,103,97,109,101,47,100,101,102,111,114,109,97,116,105,111,110,95,109,111,116,105,111,110,46,102,100,103,34,10,57,56,57,57,54,32,34,103,97,109,101,47,102,111,103,95,115,105,103,104,116,46,102,100,103,34,10,57,57,48,53,48,32,34,103,97,109,101,47,103,102,120,46,102,100,103,34,10,57,57,48,55,52,32,34,103,97,109,101,47,103,114,97,112,104,115,46,102,100,103,34,10,57,57,48,56,49,32,34,103,97,109,101,47,109,97,112,95,99,101,108,108,115,46,102,100,103,34,10,57,57,49,49,57,32,34,103,97,109,101,47,109,97,112,95,102,105,101,108,100,115,46,102,100,103,34,10,57,57,50,50,50,32,34,103,97,109,101,47,109,97,116,99,104,95,114,117,108,101,115,46,102,100,103,34,10,57,57,50,57,51,32,34,103,97,109,101,47,110,97,116,105,118,101,46,102,100,103,34,10,57,57,51,48,51,32,34,103,97,109,101,47,111,114,99,97,95,103,112,117,95,98,97,116,99,104,46,102,100,103,34,10,57,57,52,57,49,32,34,103,97,109,101,47,112,108,97,110,101,116,95,115,105,103,104,116,46,102,100,103,34,10,57,57,53,49,51,32,34,103,97,109,101,47,115,121,115,116,101,109,95,114,101,103,105,115,116,114,97,116,105,111,110,46,102,100,103,34,10,57,57,53,50,54,32,34,103,97,109,101,47,119,111,114,107,101,114,95,112,111,111,108,46,102,100,103,34,10,57,57,53,51,55,32,34,99,111,109,112,117,116,101,95,116,119,105,110,115,46,102,100,103,34,10,57,57,57,52,52,32,34,103,97,109,101,47,99,111,110,115,116,114,117,99,116,105,111,110,95,103,114,105,100,46,102,100,103,34,10,49,48,48,48,56,55,32,34,103,97,109,101,47,102,111,103,95,109,101,109,111,114,121,46,102,100,103,34,10,49,48,48,50,49,57,32,34,103,97,109,101,47,109,97,116,99,104,95,99,104,97,116,46,102,100,103,34,10,49,48,48,50,55,54,32,34,103,97,109,101,47,109,101,99,104,95,98,97,116,116,108,101,46,102,100,103,34,10,49,48,48,54,51,52,32,34,103,97,109,101,47,109,101,99,104,95,115,112,97,99,101,46,102,100,103,34,10,49,48,48,55,50,53,32,34,103,97,109,101,47,109,101,99,104,95,119,111,114,108,100,46,102,100,103,34,10,49,48,49,50,54,55,32,34,103,97,109,101,47,110,101,114,101,105,100,95,115,112,104,101,114,101,95,105,110,116,101,114,97,99,116,105,111,110,115,46,102,100,103,34,10,49,48,49,50,56,54,32,34,103,97,109,101,47,112,108,97,110,101,116,95,115,101,97,95,103,114,105,100,46,102,100,103,34,10,49,48,49,51,54,51,32,34,103,97,109,101,47,114,97,105,100,95,113,117,101,114,105,101,115,46,102,100,103,34,10,49,48,49,52,52,49,32,34,103,97,109,101,47,115,97,118,101,46,102,100,103,34,10,49,48,54,48,49,55,32,34,103,97,109,101,47,116,114,105,103,103,101,114,95,97,114,99,104,105,118,101,46,102,100,103,34,10,49,48,54,49,48,53,32,34,103,97,109,101,47,112,104,121,115,105,115,95,101,110,118,105,114,111,110,109,101,110,116,46,102,100,103,34,10,49,48,54,49,51,56,32,34,60,115,116,100,62,47,109,97,116,104,46,102,100,103,34,10,49,48,54,49,57,55,32,34,103,97,109,101,47,104,97,115,104,95,112,114,105,109,105,116,105,118,101,115,46,102,100,103,34,10,49,48,54,50,49,48,32,34,108,97,110,101,115,46,102,100,103,34,10,49,48,54,51,53,56,32,34,103,97,109,101,47,109,101,99,104,95,103,114,111,117,112,115,46,102,100,103,34,10,49,48,54,54,55,48,32,34,103,97,109,101,47,109,101,99,104,95,108,111,103,105,115,116,105,99,115,46,102,100,103,34,10,49,48,55,48,49,57,32,34,103,97,109,101,47,109,101,99,104,95,116,117,114,110,115,46,102,100,103,34,10,49,48,55,49,56,51,32,34,109,97,112,95,115,116,101,112,115,46,102,100,103,34,10,49,48,55,53,48,56,32,34,109,97,112,95,119,97,121,115,46,102,100,103,34,10,49,48,56,48,51,53,32,34,112,108,97,110,101,116,95,115,105,103,104,116,46,102,100,103,34,10,49,48,56,50,55,50,32,34,114,101,97,108,46,102,100,103,34,10,49,48,56,54,57,50,32,34,109,97,116,99,104,95,114,117,108,101,115,46,102,100,103,34,10,49,48,56,57,49,54,32,34,103,97,109,101,47,105,110,116,101,114,110,97,108,46,102,100,103,34,10,49,48,56,57,50,55,32,34,103,97,109,101,47,110,117,109,101,114,105,99,95,109,111,100,101,46,102,100,103,34,10,49,48,56,57,52,52,32,34,103,97,109,101,47,112,108,97,110,101,116,95,115,117,114,102,97,99,101,95,115,116,97,116,101,46,102,100,103,34,10,49,48,57,48,50,53,32,34,101,99,115,46,102,100,103,34,10,49,48,57,48,54,57,32,34,103,97,109,101,47,112,101,114,107,115,95,112,101,114,115,105,115,116,101,110,99,101,46,102,100,103,34,10,49,48,57,50,49,50,32,34,103,97,109,101,47,114,117,108,101,95,115,99,114,105,112,116,115,46,102,100,103,34,10,49,49,48,49,51,57,32,34,103,97,109,101,47,115,101,114,118,105,99,101,95,99,117,115,116,111,100,121,46,102,100,103,34,10,49,49,48,51,49,57,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,99,105,116,121,46,102,100,103,34,10,49,49,49,57,54,50,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,99,111,109,109,117,116,101,46,102,100,103,34,10,49,49,50,57,49,57,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,103,97,110,103,115,46,102,100,103,34,10,49,49,51,51,49,50,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,112,111,112,117,108,97,116,105,111,110,46,102,100,103,34,10,49,49,51,55,49,50,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,112,114,105,111,114,105,116,121,46,102,100,103,34,10,49,49,51,55,53,50,32,34,103,97,109,101,47,116,114,97,102,102,105,99,95,114,111,117,116,101,115,46,102,100,103,34,10,49,49,51,56,54,52,32,34,103,97,109,101,47,102,108,111,119,95,102,105,101,108,100,46,102,100,103,34,10,49,49,52,50,53,51,32,34,103,97,109,101,47,109,101,99,104,95,99,114,111,119,100,46,102,100,103,34,10,49,49,52,51,56,49,32,34,103,97,109,101,47,116,101,120,116,115,46,102,100,103,34,10,49,49,52,52,51,53,32,34,103,97,109,101,47,100,105,114,101,99,116,95,99,111,110,116,114,111,108,95,105,110,112,117,116,46,102,100,103,34,10,49,49,52,52,54,48,32,34,103,97,109,101,47,109,101,108,101,101,46,102,100,103,34,10,49,49,52,52,55,56,32,34,60,115,116,100,62,47,114,97,110,100,111,109,46,102,100,103,34,10,49,49,52,54,54,52,32,34,103,97,109,101,47,103,114,105,100,95,108,105,110,107,115,46,102,100,103,34,10,49,49,52,57,48,55,32,34,103,97,109,101,47,100,101,110,115,101,95,98,117,99,107,101,116,115,46,102,100,103,34,10,49,49,53,49,51,55,32,34,103,97,109,101,47,100,105,97,103,110,111,115,116,105,99,115,46,102,100,103,34,10,49,49,53,50,48,56,32,34,103,97,109,101,47,103,114,105,100,95,108,105,110,101,95,111,102,95,115,105,103,104,116,46,102,100,103,34,10,49,49,53,50,56,48,32,34,103,97,109,101,47,109,97,112,95,104,112,97,46,102,100,103,34,10,49,49,53,52,57,51,32,34,103,97,109,101,47,115,101,97,114,99,104,95,102,114,111,110,116,105,101,114,46,102,100,103,34,10,49,49,53,54,50,56,32,34,103,97,109,101,47,98,111,117,110,100,101,100,95,114,97,110,107,105,110,103,46,102,100,103,34,10,49,49,53,54,55,55,32,34,98,111,115,115,95,98,114,97,105,110,46,102,100,103,34,10,49,49,53,57,51,56,32,34,60,115,116,100,62,47,99,111,108,108,101,99,116,105,111,110,115,46,102,100,103,34,10,49,49,54,55,52,53,32,34,99,111,109,98,97,116,46,102,100,103,34,10,49,49,55,51,57,51,32,34,99,114,111,119,100,95,114,117,108,101,115,46,102,100,103,34,10,49,49,55,54,54,57,32,34,99,117,98,101,95,115,112,104,101,114,101,46,102,100,103,34,10,49,49,55,57,53,57,32,34,102,111,103,95,115,105,103,104,116,46,102,100,103,34,10,49,49,56,49,53,53,32,34,103,97,109,101,47,99,97,108,108,46,102,100,103,34,10,49,49,56,49,54,57,32,34,103,97,109,101,47,99,114,111,119,100,46,102,100,103,34,10,49,49,56,50,48,53,32,34,103,97,109,101,47,104,97,114,109,46,102,100,103,34,10,49,49,56,50,49,49,32,34,103,97,109,101,47,105,110,95,112,108,97,99,101,46,102,100,103,34,10,49,49,56,50,51,56,32,34,103,97,109,101,47,108,111,99,97,108,105,122,97,116,105,111,110,46,102,100,103,34,10,49,49,56,50,55,51,32,34,103,97,109,101,47,111,98,106,101,99,116,105,118,101,115,46,102,100,103,34,10,49,49,56,50,57,54,32,34,103,97,109,101,47,112,97,99,107,101,116,46,102,100,103,34,10,49,49,56,51,49,54,32,34,103,97,109,101,47,112,101,114,115,105,115,116,101,110,99,101,46,102,100,103,34,10,49,49,56,53,49,53,32,34,103,97,109,101,47,114,97,99,101,95,100,114,105,118,101,114,46,102,100,103,34,10,49,49,56,53,51,56,32,34,103,97,109,101,47,114,111,97,100,95,110,101,116,46,102,100,103,34,10,49,49,56,55,54,50,32,34,103,97,109,101,47,114,111,97,100,95,114,111,119,115,46,102,100,103,34,10,49,49,56,55,56,49,32,34,103,97,109,101,47,116,101,108,101,103,114,97,112,104,46,102,100,103,34,10,49,49,56,56,49,55,32,34,60,112,97,99,107,97,103,101,62,47,103,114,97,112,104,115,46,102,100,103,34,10,49,49,57,53,51,51,32,34,106,115,111,110,95,116,114,101,101,46,102,100,103,34,10,49,49,57,56,49,52,32,34,109,97,112,95,99,101,108,108,115,46,102,100,103,34,10,49,49,57,57,53,57,32,34,109,97,112,95,102,105,101,108,100,115,46,102,100,103,34,10,49,50,48,53,56,53,32,34,109,97,112,95,102,108,111,119,46,102,100,103,34,10,49,50,48,55,56,50,32,34,111,98,106,101,99,116,105,118,101,115,46,102,100,103,34,10,49,50,49,55,49,49,32,34,112,101,114,107,115,46,102,100,103,34,10,49,50,50,53,49,55,32,34,114,105,118,97,108,95,103,114,111,117,110,100,46,102,100,103,34,10,49,50,50,56,50,49,32,34,114,111,97,100,95,103,114,105,112,46,102,100,103,34,10,49,50,50,56,56,53,32,34,114,111,117,116,101,115,95,100,97,116,97,46,102,100,103,34,10,49,50,51,51,53,49,32,34,114,117,108,101,115,95,100,97,116,97,46,102,100,103,34,10,49,50,55,54,49,50,32,34,115,112,97,99,101,46,102,100,103,34,10,49,50,55,54,50,55,32,34,115,117,109,109,111,110,115,46,102,100,103,34,10,49,50,56,48,50,49,32,34,116,101,108,101,103,114,97,112,104,46,102,100,103,34,10,49,50,56,51,55,51,32,34,116,114,97,102,102,105,99,46,102,100,103,34,10,49,50,56,55,55,53,32,34,116,114,97,102,102,105,99,95,109,97,112,46,102,100,103,34,10,49,50,56,57,53,50,32,34,116,114,97,102,102,105,99,95,114,111,117,116,101,115,46,102,100,103,34,10,49,50,57,50,55,49,32,34,116,114,97,102,102,105,99,95,115,116,111,112,115,46,102,100,103,34,10,49,50,57,52,55,53,32,34,116,114,97,102,102,105,99,95,116,117,114,110,115,46,102,100,103,34,10,49,50,57,54,49,55,32,34,116,114,97,102,102,105,99,95,119,97,108,107,115,46,102,100,103,34,10,49,50,57,56,54,57,32,34,118,101,104,105,99,108,101,46,102,100,103,34,10,49,51,48,55,56,56,32,34,103,97,109,101,47,112,114,111,106,101,99,116,105,108,101,95,119,97,108,108,115,46,102,100,103,34,10,49,51,48,56,52,56,32,34,103,97,109,101,47,101,110,99,111,117,110,116,101,114,95,112,101,114,115,105,115,116,101,110,99,101,46,102,100,103,34,10,49,51,48,57,51,51,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,112,101,114,115,105,115,116,101,110,99,101,46,102,100,103,34,10,49,51,49,48,48,55,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,102,105,100,101,108,105,116,121,46,102,100,103,34,10,49,51,49,49,50,49,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,111,114,105,103,105,110,97,108,115,46,102,100,103,34,10,49,51,49,51,49,56,32,34,103,97,109,101,47,99,111,109,112,117,116,101,114,95,112,108,97,121,101,114,95,116,97,99,116,105,99,115,46,102,100,103,34,10,49,51,51,48,54,50,32,34,103,97,109,101,47,109,101,99,104,95,97,105,46,102,100,103,34,10,49,51,51,53,51,53,32,34,103,97,109,101,47,114,97,105,100,95,98,111,116,46,102,100,103,34,10,49,51,51,56,49,52,32,34,98,111,115,115,95,115,99,104,101,100,117,108,101,46,102,100,103,34,10,49,51,52,49,48,51,32,34,103,97,109,101,47,103,114,97,112,104,95,115,101,97,114,99,104,46,102,100,103,34,10,49,51,52,50,51,56,32,34,103,97,109,101,47,115,119,101,112,116,95,115,104,97,112,101,115,46,102,100,103,34,10,49,51,52,52,49,48,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,100,114,105,118,101,46,102,100,103,34,10,49,51,52,52,54,49,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,114,117,108,101,115,46,102,100,103,34,10,49,51,52,52,54,57,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,115,121,115,116,101,109,115,46,102,100,103,34,10,49,51,52,54,56,50,32,34,60,115,116,100,62,47,101,110,99,111,100,105,110,103,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,51,52,55,51,55,32,34,109,111,98,115,46,102,100,103,34,10,49,51,53,48,56,55,32,34,110,97,118,95,112,97,116,104,46,102,100,103,34,10,49,51,53,53,56,54,32,34,110,97,118,95,114,111,111,109,115,46,102,100,103,34,10,49,51,53,55,56,49,32,34,60,115,116,100,62,47,116,105,109,101,46,102,100,103,34,10,49,51,53,56,52,51,32,34,114,97,99,101,95,100,114,105,118,101,114,46,102,100,103,34,10,49,51,54,48,57,56,32,34,114,97,99,101,46,102,100,103,34,10,49,51,54,51,50,51,32,34,115,101,110,115,101,115,46,102,100,103,34,10,49,51,55,53,52,50,32,34,103,97,109,101,47,99,97,109,112,97,105,103,110,46,102,100,103,34,10,49,51,55,54,49,50,32,34,103,97,109,101,47,112,111,108,105,99,121,95,99,111,109,109,111,110,46,102,100,103,34,10,49,51,55,54,49,55,32,34,119,111,117,110,100,115,46,102,100,103,34,10,49,51,56,48,51,48,32,34,112,105,99,107,117,112,115,46,102,100,103,34,10,49,51,56,50,57,50,32,34,97,114,99,104,105,118,101,46,102,100,103,34,10,49,51,56,52,52,54,32,34,103,97,109,101,95,100,97,116,97,46,102,100,103,34,10,49,51,57,52,51,56,32,34,103,97,109,101,95,114,111,119,115,46,102,100,103,34,10,49,51,57,54,53,48,32,34,114,117,108,101,115,95,100,111,99,46,102,100,103,34,10,49,51,57,57,57,56,32,34,115,101,99,116,105,111,110,95,114,101,97,100,101,114,46,102,100,103,34,10,49,52,48,48,55,52,32,34,115,111,102,116,95,98,111,100,121,46,102,100,103,34,10,49,52,48,52,50,49,32,34,115,111,102,116,95,103,114,111,117,110,100,46,102,100,103,34,10,49,52,48,56,54,55,32,34,119,111,114,108,100,95,115,97,118,101,115,46,102,100,103,34,10,49,52,48,57,50,48,32,34,104,101,97,116,46,102,100,103,34,10,49,52,49,52,57,49,32,34,99,108,105,109,97,116,101,95,99,104,117,110,107,115,46,102,100,103,34,10,49,52,49,53,51,56,32,34,99,108,105,109,97,116,101,95,100,114,105,102,116,46,102,100,103,34,10,49,52,49,53,55,53,32,34,99,108,105,109,97,116,101,95,103,114,105,100,46,102,100,103,34,10,49,52,49,54,54,49,32,34,110,97,116,117,114,101,95,116,111,117,99,104,46,102,100,103,34,10,49,52,49,56,57,48,32,34,116,111,114,110,97,100,111,46,102,100,103,34,10,49,52,50,54,49,49,32,34,119,101,97,116,104,101,114,46,102,100,103,34,10,49,52,51,48,50,52,32,34,99,111,109,112,117,116,101,95,112,111,108,105,99,121,46,102,100,103,34,10,49,52,51,50,55,50,32,34,99,111,109,112,117,116,101,95,112,114,111,102,105,108,101,46,102,100,103,34,10,49,52,51,53,57,56,32,34,103,112,117,46,102,100,103,34,10,49,52,52,50,52,55,32,34,103,97,109,101,47,100,101,110,115,101,95,99,101,108,108,95,108,105,115,116,115,46,102,100,103,34,10,49,52,52,51,52,50,32,34,103,97,109,101,47,112,101,100,101,115,116,114,105,97,110,95,118,101,104,105,99,108,101,115,46,102,100,103,34,10,49,52,52,51,53,53,32,34,98,111,100,121,95,115,99,101,110,101,95,102,105,108,101,46,102,100,103,34,10,49,52,52,56,55,48,32,34,98,111,120,95,103,112,117,46,102,100,103,34,10,49,52,53,48,53,54,32,34,98,111,120,95,116,101,115,116,115,46,102,100,103,34,10,49,52,53,51,49,48,32,34,103,97,109,101,47,110,101,114,101,105,100,95,98,117,111,121,97,110,99,121,95,115,121,115,116,101,109,115,46,102,100,103,34,10,49,52,53,51,50,56,32,34,103,97,109,101,47,110,101,114,101,105,100,95,105,110,116,101,114,97,99,116,105,111,110,115,46,102,100,103,34,10,49,52,53,51,53,50,32,34,60,115,116,100,62,47,109,97,116,104,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,53,51,54,48,32,34,103,97,109,101,47,103,97,116,101,95,108,111,99,107,46,102,100,103,34,10,49,52,53,52,48,51,32,34,103,97,109,101,47,115,99,114,105,112,116,95,99,111,109,109,97,110,100,115,46,102,100,103,34,10,49,52,53,53,57,50,32,34,103,97,109,101,47,116,97,98,108,101,115,46,102,100,103,34,10,49,52,53,56,53,52,32,34,103,97,109,101,47,114,101,99,117,114,114,105,110,103,95,119,111,114,107,46,102,100,103,34,10,49,52,53,57,48,49,32,34,60,115,116,100,62,47,114,97,110,100,111,109,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,53,57,51,50,32,34,99,104,97,110,99,101,115,46,102,100,103,34,10,49,52,54,48,48,54,32,34,60,115,116,100,62,47,99,111,108,108,101,99,116,105,111,110,115,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,54,52,48,53,32,34,60,115,116,100,62,47,106,115,111,110,46,102,100,103,34,10,49,52,55,48,57,50,32,34,119,104,111,108,101,95,99,117,114,118,101,46,102,100,103,34,10,49,52,55,49,49,50,32,34,106,115,111,110,95,111,117,116,46,102,100,103,34,10,49,52,55,51,55,48,32,34,112,97,99,107,101,116,46,102,100,103,34,10,49,52,55,52,53,55,32,34,103,97,109,101,47,118,101,104,105,99,108,101,95,115,116,101,112,46,102,100,103,34,10,49,52,55,53,48,57,32,34,60,115,116,100,62,47,116,105,109,101,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,55,53,50,55,32,34,60,112,97,99,107,97,103,101,62,47,115,112,97,116,105,97,108,46,102,100,103,34,10,49,52,55,54,55,51,32,34,60,112,97,99,107,97,103,101,62,47,98,118,104,46,102,100,103,34,10,49,52,56,51,48,53,32,34,99,108,105,109,97,116,101,46,102,100,103,34,10,49,52,56,52,53,48,32,34,119,105,110,100,115,46,102,100,103,34,10,49,52,56,55,54,50,32,34,103,112,117,95,116,105,109,101,115,46,102,100,103,34,10,49,52,57,48,52,50,32,34,100,97,116,97,95,102,105,101,108,100,115,46,102,100,103,34,10,49,52,57,49,50,57,32,34,98,111,120,95,116,114,101,101,115,46,102,100,103,34,10,49,52,57,56,54,51,32,34,103,112,117,95,115,111,114,116,46,102,100,103,34,10,49,52,57,57,53,49,32,34,103,97,109,101,47,114,117,108,101,95,98,111,111,107,46,102,100,103,34,10,49,53,48,48,56,56,32,34,60,115,116,100,62,47,106,115,111,110,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,53,48,49,56,57,32,34,106,115,111,110,95,112,97,114,116,46,102,100,103,34,10,49,53,48,50,54,49,32,34,60,112,97,99,107,97,103,101,62,47,99,117,114,118,101,46,102,100,103,34,10,49,53,48,51,56,51,32,34,106,115,111,110,95,118,97,108,117,101,115,46,102,100,103,34,10,0};
 
 // ---- exported functions (src/export.rs) ----
 /* nemi_game_fdg.h: the C interface of the Fledge library nemi_game_fdg, made by `fledge build --release --lib`. Do not edit.

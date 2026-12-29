@@ -106,10 +106,10 @@ makeIndexedEvolveForestClimateSampler(const World& world,
     if(zones.size()>evolve::kMaxRegions)
         throw std::length_error("EVOLVE forest region projection budget");
     return [&world,index=evolve::SpatialIndex(std::move(zones)),
-            baseline=std::move(baseline),scratch=std::vector<size_t>{}]
+            baseline=std::move(baseline)]
            (const terraweave::AnchoredPlant& plant) mutable {
         auto climate=baseline?baseline(plant):terraweave::ForestEcologyClimate{};
-        index.query(plant.anchor.xCm,plant.anchor.zCm,scratch,
+        index.query(plant.anchor.xCm,plant.anchor.zCm,
             [&](const evolve::Extent& zone){
                 if(!world.alive(zone.region))return;
                 const auto* region=world.tryGetConst<evolve::Region>(zone.region);
@@ -129,12 +129,12 @@ inline terraweave::ForestEcologyEcsOutcome advanceEvolveForestEcologyEcs(
     return terraweave::advanceForestEcologyEcs(
         ecs,cfg,tick,species,settings,
         [&ecs,zones=std::optional<evolve::SpatialIndex>{},
-         baseline=std::move(baseline),scratch=std::vector<size_t>{}](
+         baseline=std::move(baseline)](
             const terraweave::AnchoredPlant& plant,
             terraweave::ForestEcologyClimate climate) mutable {
             if(!zones)zones.emplace(ecs);
             if(baseline)climate=baseline(plant,climate);
-            zones->query(plant.anchor.xCm,plant.anchor.zCm,scratch,[&](const evolve::Extent& zone){
+            zones->query(plant.anchor.xCm,plant.anchor.zCm,[&](const evolve::Extent& zone){
                 const auto* region=ecs.tryGetConst<evolve::Region>(zone.region);
                 if(region)climate=projectEvolutionClimate(*region,climate);
             });
