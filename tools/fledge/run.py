@@ -34,6 +34,7 @@ def main():
         folder = Path(folder)
         for path in [*HOSTS.glob("*.fdg"), *HOSTS.glob("fledge.*")]:
             shutil.copy(path, folder)
+        shutil.copytree(HOSTS / "game", folder / "game")
         for path in program.parent.glob("*.fdg"):
             if (folder / path.name).exists():
                 sys.exit(f"{path.name} is the name of a module of the engine")

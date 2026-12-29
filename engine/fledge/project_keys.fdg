@@ -1,0 +1,51 @@
+// Names that keys of a project had before 5.0. Readers take both, a document with both is wrong; what writes always writes the present ones.
+use game_data as data
+use rules_doc
+use game_rows as doc
+use real
+
+const DIRECT_CONTROL = "directControl"
+const OLD_CONTROL = "topDown"
+const LAST_STANDING = "lastStanding"
+const OLD_STANDING = "royale"
+const OLD_MODE = "battleRoyale"
+
+// Which of two names a document has.
+fn _one_of(now, before: str, has_now, has_before: bool) -> str! {
+	if has_now&&has_before { fail(before+" and "+now+": keep one of them") }
+	return has_before ? before : now
+}
+
+fn read_key[T: real.Real](b: rules_doc.Book[T], j: doc.At, now, before: str) -> str! {
+	let old = rules_doc.has(b, j, before)
+	return _one_of(now, before, old&&rules_doc.has(b, j, now), old)
+}
+
+fn control[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> doc.At! {
+	return rules_doc.at(b, j, read_key(b, j, DIRECT_CONTROL, OLD_CONTROL)?)
+}
+
+fn standing[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> doc.At! {
+	return rules_doc.at(b, j, read_key(b, j, LAST_STANDING, OLD_STANDING)?)
+}
+
+// Gives a key its present name, at the end of the object.
+fn upgrade(at: data.Node, now, before: str) -> data.Node! {
+	if _one_of(now, before, data.has_name(at, now), data.has_name(at, before))?==now { return at }
+	let out = data.without(at, before)
+	data.put(out, now, data.member(at, before))
+	return out
+}
+
+fn mode(name: str) -> str = name==OLD_MODE ? LAST_STANDING : name
+
+test "old and new names" {
+	let b = rules_doc._book("{\"topDown\": {\"heroes\": [\"pilot\"]}}", [])
+	assert rules_doc.has(b, control(b, doc.At { row: 0 })?, "heroes")
+	assert rules_doc.is_null(b, standing(b, doc.At { row: 0 })?)
+	let both = rules_doc._book("{\"topDown\": null, \"directControl\": {}}", [])
+	if let x = control(both, doc.At { row: 0 }) { assert x.row<-1 } else why { assert why=="topDown and directControl: keep one of them" }
+	assert mode("battleRoyale")=="lastStanding"&&mode("bomb")=="bomb"
+	let n = upgrade(data.parse("{\"royale\": 1, \"a\": 2}")?, LAST_STANDING, OLD_STANDING)?
+	assert data.write(n)=="{\"a\":2,\"lastStanding\":1}"
+}

@@ -1,0 +1,209 @@
+// Files and descriptions that change a game while it stands still: models, sounds, music and texts of the interface (docs/livepatch.md).
+// Nothing is written to disk: the host puts what came over what the game has read, and puts back what was there.
+use digests
+use json_tree as tree
+use live_session as live
+use patch_payloads as payloads
+
+// ---- a model of a type: model:TYPE or model:TYPE:INDEX
+
+struct ModelHost {
+	source: fn(str, int) -> str? // the path that the type names; none for an unknown type or one that is busy
+	check: fn(str, [u8]) -> bool! // reads the file as that path and changes nothing
+	now: fn(str) -> [u8]? // what lies over the file, none if nothing
+	put: fn(str, [u8]?) -> bool! // none takes it away
+	reload: fn(str) -> int! // how many models were read again
+}
+
+fn _ending(path: str) -> str {
+	let name = path[_after_last(path, '/')..len(path)]
+	let dot = _after_last(name, '.')
+	return dot==0 ? "" : name[dot..len(name)]
+}
+
+fn _after_last(s: str, c: int) -> int {
+	for i in 0..len(s) { if s[len(s)-1-i]==c { return len(s)-i } }
+	return 0
+}
+
+fn models(h: ModelHost) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.MODEL&&payloads.model_place(target).kind!="", prepare: (o, payload) => _model(h, o, payload)
+}
+
+fn _model(h: ModelHost, o: live.Offer, payload: [u8]) -> live.Change? {
+	let place = payloads.model_place(o.target)
+	let found: [str] = []
+	let at = payloads.model(payload, found)
+	if place.kind==""||len(at)==0 { return none }
+	let path = h.source(place.kind, place.index)?
+	let ending = _ending(path)
+	// A glTF file may give way to one that holds all of its parts.
+	if ending!=found[0]&&!(ending=="gltf"&&found[0]=="glb") { return none }
+	let file = payload[at[0]..at[0]+at[1]]
+	if !(h.check(path, file)??false) { return none }
+	let before = _Before[[u8]] { value: none }
+	return live.change(live.steps(() => _put_model(h, path, file, before), () => _model_back(h, path, file, before)))
+}
+
+struct _Before[T] {
+	value: T?
+}
+
+fn _put_model(h: ModelHost, path: str, file: [u8], before: _Before[[u8]]) -> int! {
+	before.value = h.now(path)
+	if !h.put(path, file)? { return live.UNCHANGED }
+	if h.reload(path)?>0 { return live.DONE }
+	return h.put(path, before.value)? ? live.UNCHANGED : live.UNKNOWN
+}
+
+fn _model_back(h: ModelHost, path: str, file: [u8], before: _Before[[u8]]) -> int! {
+	if let now = h.now(path) { if !digests.equal(now, file) { return live.UNCHANGED } } else { return live.UNCHANGED }
+	if !h.put(path, before.value)? { return live.UNCHANGED }
+	return h.reload(path)?>0 ? live.DONE : live.UNKNOWN
+}
+
+// ---- what a sound or a piece of music plays. T is what the host plays, U a set of it.
+
+struct PlayHost[T] {
+	has: fn(str) -> bool!
+	now: fn(str) -> T? // none if it plays nothing
+	put: fn(str, T) -> bool!
+	same: fn(T, T) -> bool // the very same, not one that sounds like it
+	play: fn(str) // once, to hear the change
+}
+
+fn _played[T](h: PlayHost[T], name: str, next: T, aloud: bool) -> live.Change {
+	let before = _Before[T] { value: none }
+	return live.change(live.steps(() => _put_sound(h, name, next, aloud, before), () => _sound_back(h, name, next, before)))
+}
+
+fn _put_sound[T](h: PlayHost[T], name: str, next: T, aloud: bool, before: _Before[T]) -> int! {
+	if !h.has(name)? { return live.UNCHANGED }
+	before.value = h.now(name)
+	if before.value==none||!h.put(name, next)? { return live.UNCHANGED }
+	if aloud { h.play(name) }
+	return live.DONE
+}
+
+// Whoever read the sounds again meanwhile keeps them.
+fn _sound_back[T](h: PlayHost[T], name: str, next: T, before: _Before[T]) -> int! {
+	if let now = h.now(name) { if !h.same(now, next) { return live.UNCHANGED } } else { return live.UNCHANGED }
+	if let old = before.value { return h.put(name, old)? ? live.DONE : live.UNKNOWN }
+	return live.UNKNOWN
+}
+
+// sound:NAME with files of sound.
+fn sounds[T](h: PlayHost[T], decode: fn([[u8]]) -> T!) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.SOUND&&payloads.after(target, "sound:", 128)!="", prepare: (o, payload) => _sound(h, decode, o, payload)
+}
+
+fn _sound[T](h: PlayHost[T], decode: fn([[u8]]) -> T!, o: live.Offer, payload: [u8]) -> live.Change? {
+	let name = payloads.after(o.target, "sound:", 128)
+	let at = payloads.sounds(payload)
+	if name==""||len(at)==0||!(h.has(name)??false) { return none }
+	let files = map(range(0, len(at)/2), i => payload[at[2*i]..at[2*i]+at[2*i+1]])
+	if let next = decode(files) { return _played(h, name, next, false) } else { return none }
+}
+
+// sound-gen:NAME and music-gen:NAME with a description. `make_sound` gets the object with "generate" or "synth", `make_music` the value that the
+// list of sounds of a game may hold for music.
+struct MadeHost[S, M] {
+	sounds: PlayHost[S]
+	music: PlayHost[M]
+	make_sound: fn(str, tree.Tree) -> S!
+	make_music: fn(str, tree.Tree) -> M!
+}
+
+fn _is_made(target: str) -> bool = payloads.after(target, "sound-gen:", 128)!=""||payloads.after(target, "music-gen:", 128)!=""
+
+fn made_sounds[S, M](h: MadeHost[S, M]) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.SOUND&&_is_made(target), prepare: (o, payload) => _made(h, o, payload)
+}
+
+fn _made[S, M](h: MadeHost[S, M], o: live.Offer, payload: [u8]) -> live.Change? {
+	let sound = payloads.after(o.target, "sound-gen:", 128)
+	let music = payloads.after(o.target, "music-gen:", 128)
+	let text = payloads.made_sound(payload)
+	if text==""||!_is_made(o.target) { return none }
+	let t = tree.read(text)??tree.nothing()
+	if sound!="" {
+		if tree.has_name(t, "music")||!(h.sounds.has(sound)??false) { return none }
+		if let next = h.make_sound(sound, t) { return _played(h.sounds, sound, next, tree.part(t, "preview").text=="true") } else { return none }
+	}
+	if tree.has_name(t, "synth")||!(h.music.has(music)??false) { return none }
+	let wanted = tree.has_name(t, "music") ? tree.part(t, "music") : tree.object(["generate"], [tree.part(t, "generate")])
+	if let next = h.make_music(music, wanted) { return _played(h.music, music, next, false) } else { return none }
+}
+
+// ---- a text of the interface: ui:FOLDER:FILE
+
+struct UiHost {
+	still: fn() -> bool!
+	has: fn(str) -> bool! // the interface can read the file now
+	now: fn(str) -> str? // what lies over the file
+	put: fn(str, str?) -> ! // none takes it away
+	reload: fn() -> bool! // false: a document that is open cannot be read
+}
+
+fn texts(h: UiHost) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.UI&&payloads.ui_path(target)!="", prepare: (o, payload) => _text(h, o, payload)
+}
+
+fn _text(h: UiHost, o: live.Offer, payload: [u8]) -> live.Change? {
+	let path = payloads.ui_path(o.target)
+	if o.kind!=live.UI||path==""||!payloads.is_ui_text(payload)||!(h.still()??false)||!(h.has(path)??false) { return none }
+	let old = h.now(path)
+	let next = str(payload)
+	return live.change(live.steps(() => _put_text(h, path, old, next), () => _text_back(h, path, old)))
+}
+
+fn _put_text(h: UiHost, path: str, old: str?, next: str) -> int! {
+	if !h.still()? { return live.UNCHANGED }
+	h.put(path, next)?
+	if h.reload()? { return live.DONE }
+	h.put(path, old)?
+	return h.reload()? ? live.UNCHANGED : live.UNKNOWN
+}
+
+fn _text_back(h: UiHost, path: str, old: str?) -> int! {
+	h.put(path, old)?
+	return h.reload()? ? live.DONE : live.UNKNOWN
+}
+
+fn _offer(kind: int, target: str) -> live.Offer = live.Offer { scope: live.Scope { build: "", project: "", session: "", epoch: 1 }, id: "", digest: "", revision: 0, tick: 0, kind, target }
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+struct _Shelf {
+	files: {str: str}
+	reads: int
+	good: bool
+}
+
+fn _place(s: _Shelf, path: str, text: str?) -> ! {
+	if let t = text { s.files[path] = t } else { remove(s.files, path) }
+}
+
+fn _seen(s: _Shelf, path: str) -> str? = has(s.files, path) ? s.files[path] : none
+
+fn _read_again(s: _Shelf) -> bool! {
+	s.reads += 1
+	return s.good||len(s.files)==0
+}
+
+test "a text of the interface" {
+	let s = _Shelf { files: {}, reads: 0, good: true }
+	let own = texts(UiHost { still: () => true, has: p => p=="ui/hud.rml", now: p => _seen(s, p), put: (p, t) => _place(s, p, t), reload: () => _read_again(s) })
+	assert own.supports(live.UI, "ui:hud.rml")&&own.prepare(_offer(live.UI, "ui:map.rml"), _bytes("<p/>"))==none
+	if let c = own.prepare(_offer(live.UI, "ui:hud.rml"), _bytes("<p/>")) {
+		assert c.poll()==live.READY&&c.publish()==live.DONE&&s.files["ui/hud.rml"]=="<p/>"&&c.rollback()==live.DONE&&len(s.files)==0
+		s.good = false
+		assert c.publish()==live.UNCHANGED&&len(s.files)==0&&s.reads==4
+	} else { assert false }
+}
+
+test "endings" { assert _ending("a/b.glb")=="glb"&&_ending("a.b/c")==""&&_ending("c")==""&&_ending("x.y.obj")=="obj" }

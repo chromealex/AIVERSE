@@ -1,7 +1,6 @@
 #pragma once
 // Stage 20P4a: bounded immutable face-page BVH. Geometry uses the dual
 // chart basis and outward-expanded metric halfplanes, not raw UV bounds.
-#include "engine/spatial/MedianSplitHierarchy.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

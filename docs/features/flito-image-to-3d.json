@@ -6,7 +6,7 @@
     "tools/models/flito_import.py",
     "docs/agents/feature-policy.json",
     "docs/asset-licenses.md",
-    "tests/asset_license_audit.cpp",
+    "tools/nemibuild/fledge/asset_licenses.fdg",
     "tests/asset_license_import.py",
     "skills/visuals/nemi-modeling/SKILL.md",
     "CMakeLists.txt",

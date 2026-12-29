@@ -4482,9 +4482,7 @@ endif()
 # Project-local C++ module build selection (no graphics or game execution).
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
     if(NOT CMAKE_CROSSCOMPILING)
-        add_executable(nemi_asset_license_audit tests/asset_license_audit.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
-        target_link_libraries(nemi_asset_license_audit PRIVATE nemi_fledge)
-        target_include_directories(nemi_asset_license_audit PRIVATE ${PROJECT_SOURCE_DIR})
+        nemi_fledge_program(nemi_asset_license_audit asset_license_audit)
         set(_asset_import_tools "")
         if(TARGET splatconv)
             list(APPEND _asset_import_tools $<TARGET_FILE:splatconv>)
@@ -9496,13 +9494,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(spatium_world_cast PROPERTIES LABELS "SPATIUM" TIMEOUT 120)
     endif()
     foreach(_spatium_fixture IN ITEMS
-        budgeted_buckets candidate_mask caverns clip dense_buckets grid migration morton_bvh
+        budgeted_buckets candidate_mask caverns dense_buckets grid migration morton_bvh
         morton_maintenance performance_router quantized_bvh terrain_selection terraweave wide_bvh
         morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
-        presentation_work_budget ddgi_cell_range exact_metric segment_cells portals
-        lights_jfa44)
+        presentation_work_budget lights_jfa44)
         add_executable(nemi_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(nemi_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
@@ -9542,11 +9539,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_spatium_migrations_render_tests PRIVATE nemi_models nemi_materials)   # boxes of MACRO
     add_test(NAME spatium_migrations_render COMMAND nemi_spatium_migrations_render_tests)
     set_tests_properties(spatium_migrations_render PROPERTIES LABELS "SPATIUM")
-    add_executable(nemi_spatium_migrations_voxel_tests tests/libraries/spatium_migrations_voxel.cpp engine/core/Fixed.cpp)
-    target_include_directories(nemi_spatium_migrations_voxel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_spatium_migrations_voxel_tests PRIVATE cxx_std_20)
-    add_test(NAME spatium_migrations_voxel COMMAND nemi_spatium_migrations_voxel_tests)
-    set_tests_properties(spatium_migrations_voxel PROPERTIES LABELS "SPATIUM")
     # NAV (engine/nav): path search, navigation meshes, incremental planners, ORCA.
     add_executable(nemi_nav_path_migration_tests tests/libraries/nav_path_migration.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_nav_path_migration_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
