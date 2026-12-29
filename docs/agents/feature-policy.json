@@ -170,8 +170,7 @@
         "engine/render/SunShadowProjection.h",
         "engine/render/SunShadowReceiverFeedback.h",
         "engine/render/SunShadowCasterPages.h",
-        "engine/render/SunShadowSampling.h",
-        "engine/render/SunShadowSamplingShaders.h"
+        "engine/render/SunShadowSampling.h"
       ]
     },
     "msvc-interest-iterator": {

@@ -95,72 +95,40 @@ struct SequenceDiagnostic { std::string path, message; };
 
 struct RootSample { float3 position{}; float yaw = 0; float distance = 0; float3 tangent{0, 0, 1}; };
 
-// Distance along the root path at time t. Timing keys are piecewise linear; outside them the distance holds.
-inline float rootDistanceAt(const RootTrack& root, float duration, float t) {
-    const float len = root.path.length();
-    if (root.timing.empty()) return duration > 0 ? len * std::clamp(t / duration, 0.f, 1.f) : 0.f;
-    const auto& k = root.timing;
-    if (t <= k.front().time) return std::clamp(k.front().distance, 0.f, len);
-    if (t >= k.back().time) return std::clamp(k.back().distance, 0.f, len);
-    size_t i = 1;
-    while (i < k.size() && k[i].time < t) ++i;
-    const float span = k[i].time - k[i - 1].time;
-    const float a = span > 0 ? (t - k[i - 1].time) / span : 1.f;
-    return std::clamp(k[i - 1].distance + (k[i].distance - k[i - 1].distance) * a, 0.f, len);
+inline fledge::MotionRoot rootOf(const RootTrack& root, float duration) {
+    static_assert(sizeof(TimingKey) == 2 * sizeof(float) && int(FacingMode::Fixed) == 1 && int(FacingMode::LookAt) == 2);
+    return {root.path.way(), {root.timing.empty() ? nullptr : &root.timing[0].time, root.timing.size() * 2},
+            {duration, root.yawOffset, root.fixedYaw, root.lookAt, int32_t(root.facing), root.enabled}};
 }
 
-// Yaw convention: 0 faces +Z, positive turns toward +X (atan2(x, z)), matching the engine's character forward.
-inline float yawOf(float3 d) { return std::atan2(d.x, d.z); }
+// Distance along the root path at time t. Timing keys are piecewise linear; outside them the distance holds.
+inline float rootDistanceAt(const RootTrack& root, float duration, float t) { return fledge::motionFar(rootOf(root, duration), t); }
 
+// Yaw convention: 0 faces +Z, positive turns toward +X (atan2(x, z)), matching the engine's character forward.
 inline RootSample sampleRoot(const MotionSequence& s, float t) {
+    static_assert(sizeof(RootSample) == 8 * sizeof(float));
     RootSample r;
-    if (!s.root.enabled || !s.root.path.built()) return r;
-    r.distance = rootDistanceAt(s.root, s.duration, t);
-    r.position = s.root.path.positionAtDistance(r.distance);
-    r.tangent = s.root.path.tangentAtDistance(r.distance);
-    switch (s.root.facing) {
-    case FacingMode::Path: r.yaw = yawOf(r.tangent); break;
-    case FacingMode::Fixed: r.yaw = s.root.fixedYaw; break;
-    case FacingMode::LookAt: {
-        const float3 d = s.root.lookAt - r.position;
-        r.yaw = (d.x * d.x + d.z * d.z) > 1e-10f ? yawOf(d) : yawOf(r.tangent);
-        break;
-    }
-    }
-    r.yaw += s.root.yawOffset;
+    fledge::motionRoot(rootOf(s.root, s.duration), t, std::span<float, 8>(&r.position.x, 8));
     return r;
 }
 
 struct EffectorSample { bool active = false; float3 position{}; std::optional<quat> rotation; float weight = 0; bool contact = false; };
 
+// Adds the keys of a track to a list.
+inline fledge::MotionGoalTrack addKeys(const EffectorTrack& e, std::vector<fledge::MotionGoalKey>& to) {
+    const auto first = int32_t(to.size());
+    to.reserve(to.size() + e.keys.size());
+    for (const auto& k : e.keys) to.push_back({k.time, k.weight, k.position, k.rotation.value_or(quat{}), k.rotation.has_value(), k.contact});
+    return {first, int32_t(e.keys.size()), e.fade, e.space == EffectorSpace::Root};
+}
+
 inline EffectorSample sampleEffector(const EffectorTrack& e, float t) {
-    EffectorSample out;
-    if (e.keys.empty()) return out;
-    const auto& k = e.keys;
-    auto take = [&](const EffectorKey& key, float w) {
-        out.active = w > 0; out.position = key.position; out.rotation = key.rotation;
-        out.weight = key.weight * w; out.contact = key.contact;
-    };
-    if (t <= k.front().time) {
-        const float w = e.fade > 0 ? std::clamp(1.f - (k.front().time - t) / e.fade, 0.f, 1.f) : (t == k.front().time ? 1.f : 0.f);
-        take(k.front(), w); return out;
-    }
-    if (t >= k.back().time) {
-        const float w = e.fade > 0 ? std::clamp(1.f - (t - k.back().time) / e.fade, 0.f, 1.f) : (t == k.back().time ? 1.f : 0.f);
-        take(k.back(), w); return out;
-    }
-    size_t i = 1;
-    while (i < k.size() && k[i].time < t) ++i;
-    const EffectorKey &a = k[i - 1], &b = k[i];
-    if (a.contact) { take(a, 1.f); out.weight = a.weight; return out; }   // planted: hold until the next key
-    const float span = b.time - a.time;
-    const float u = span > 0 ? (t - a.time) / span : 1.f;
-    out.active = true;
-    out.position = render::lerp(a.position, b.position, u);
-    out.weight = a.weight + (b.weight - a.weight) * u;
-    if (a.rotation && b.rotation) out.rotation = render::slerp(*a.rotation, *b.rotation, u);
-    else out.rotation = u < 0.5f ? a.rotation : b.rotation;
-    out.contact = false;
+    thread_local std::vector<fledge::MotionGoalKey> keys; // keeps its memory
+    keys.clear();
+    const auto track = addKeys(e, keys);
+    const fledge::MotionGoalKey g = fledge::motionGoal(track, keys, t);
+    EffectorSample out{g.time > 0, g.place, {}, g.weight, g.planted != 0};
+    if (g.turned) out.rotation = g.turn;
     return out;
 }
 
@@ -168,21 +136,18 @@ inline EffectorSample sampleEffector(const EffectorTrack& e, float t) {
 // key or inside a hold.
 struct KeyPoseBlend { const KeyPose* a = nullptr; const KeyPose* b = nullptr; float alpha = 0; };
 
-inline float smoothstep01(float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
+// Good until the next call of the thread.
+inline const std::vector<float>& keyPoseTimes(const MotionSequence& s) {
+    thread_local std::vector<float> out;
+    out.clear();
+    for (const auto& k : s.keyPoses) { out.push_back(k.time); out.push_back(k.hold); }
+    return out;
+}
 
 inline KeyPoseBlend keyPoseBlendAt(const MotionSequence& s, float t) {
-    KeyPoseBlend r;
-    const auto& k = s.keyPoses;
-    if (k.empty()) return r;
-    if (t <= k.front().time) { r.a = r.b = &k.front(); return r; }
-    size_t i = 0;
-    while (i + 1 < k.size() && k[i + 1].time <= t) ++i;
-    r.a = &k[i];
-    if (i + 1 == k.size() || t <= k[i].time + k[i].hold) { r.b = r.a; return r; }
-    r.b = &k[i + 1];
-    const float start = k[i].time + k[i].hold, span = k[i + 1].time - start;
-    r.alpha = span > 0 ? smoothstep01((t - start) / span) : 1.f;
-    return r;
+    const auto m = fledge::motionPoses(keyPoseTimes(s), t);
+    if (m.a < 0) return {};
+    return {&s.keyPoses[size_t(m.a)], &s.keyPoses[size_t(m.b)], m.part};
 }
 
 inline std::vector<const PromptSegment*> promptsAt(const MotionSequence& s, float t) {

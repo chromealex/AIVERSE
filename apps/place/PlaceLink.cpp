@@ -1,5 +1,4 @@
 #include "apps/place/PlaceLink.h"
-#include <algorithm>
 #include <stdexcept>
 #include "engine/net/SecureUdp.h"
 
@@ -43,7 +42,9 @@ const char* linkStatusKey(LinkStatus s) {
     return "place.link.connecting";
 }
 
-PlaceLink::PlaceLink(LinkConfig config) : config_(std::move(config)), rng_(config_.seed * 6364136223846793005ull + 1442695040888963407ull) {}
+PlaceLink::PlaceLink(LinkConfig config)
+    : config_(std::move(config)), trip_(fledge::place::tripStart(config_.seed)),
+      patience_{config_.unstableMs, config_.staleMs, config_.attemptTimeoutMs, config_.backoffMs, config_.backoffMaxMs, config_.resumeReconnectMs} {}
 PlaceLink::~PlaceLink() = default;
 
 void PlaceLink::hook() {
@@ -61,20 +62,17 @@ void PlaceLink::hook() {
 }
 
 void PlaceLink::dialNow(uint64_t now) {
-    ++attempts_;
-    attemptAt_ = now;
-    lastSnapshots_ = 0;
-    lastSnapshotAt_ = now;
+    fledge::place::tripDial(trip_, now);
     replaced_ = resumed_ = false;
     auto conn = config_.dial ? config_.dial() : nullptr;
-    if (!conn) { lost(now, status_); return; }
+    if (!conn) { lost(now, status()); return; }
     conn_ = conn.get();
     if (config_.gate) gate_ = std::make_unique<GateClient>(std::move(conn), config_.ticket, config_.guest);
     else { client_ = std::make_unique<PlaceClient>(std::move(conn), config_.client); hook(); }
 }
 
 void PlaceLink::lost(uint64_t now, LinkStatus next) {
-    if (client_ && wasPlaying_) {   // keep the last world for drawing; the connection goes now
+    if (client_ && trip_.was) {   // keep the last world for drawing; the connection goes now
         if (conn_) conn_->close();
         client_->forgetPrivateState();
         stale_ = std::move(client_);
@@ -82,26 +80,19 @@ void PlaceLink::lost(uint64_t now, LinkStatus next) {
     client_.reset();   // closes the connection
     gate_.reset();
     conn_ = nullptr;
-    wasPlaying_ = false;
-    status_ = next;
-    if (next == LinkStatus::Rejected || next == LinkStatus::Replaced) return;
-    backoff_ = backoff_ ? std::min(backoff_ * 2, config_.backoffMaxMs) : config_.backoffMs;
-    rng_ = rng_ * 6364136223846793005ull + 1442695040888963407ull;
-    double jitter = 0.75 + 0.5 * double(rng_ >> 40) / double(1ull << 24);   // spread a crowd of reconnects
-    retryAt_ = now + uint64_t(double(backoff_) * jitter);
+    fledge::place::tripLost(trip_, patience_, now, int(next));
 }
 
 void PlaceLink::drop(uint64_t now) {
-    if (status_ == LinkStatus::Rejected || status_ == LinkStatus::Replaced) return;
-    backoff_ = 0;
-    lost(now, everPlayed_ ? LinkStatus::Reconnecting : LinkStatus::Connecting);
+    if (over()) return;
+    trip_.backoff = 0;
+    lost(now, waiting());
 }
 
 void PlaceLink::pump(uint64_t now) {
-    if (status_ == LinkStatus::Rejected || status_ == LinkStatus::Replaced || suspendedAt_) return;
-    const LinkStatus again = everPlayed_ ? LinkStatus::Reconnecting : LinkStatus::Connecting;
+    if (over() || trip_.suspendedAt) return;
     if (!gate_ && !client_) {
-        if (now < retryAt_) return;
+        if (now < trip_.retryAt) return;
         dialNow(now);
     }
     if (gate_) {
@@ -112,73 +103,42 @@ void PlaceLink::pump(uint64_t now) {
             hook();
         } else if (st == GateClient::State::Rejected) {
             reject_ = gate_->reason();
-            lost(now, gateRejectFinal(reject_) ? LinkStatus::Rejected : again);
+            lost(now, gateRejectFinal(reject_) ? LinkStatus::Rejected : waiting());
             return;
-        } else if (now - attemptAt_ > config_.attemptTimeoutMs) {
-            lost(now, again);
+        } else if (now - trip_.attemptAt > config_.attemptTimeoutMs) {
+            lost(now, waiting());
             return;
         }
     }
     if (!client_) return;
     if (replaced_) { lost(now, LinkStatus::Replaced); return; }
-    uint64_t snaps = client_->replica().stats().snapshots;
-    if (snaps != lastSnapshots_) { lastSnapshots_ = snaps; lastSnapshotAt_ = now; }
-    if (client_->ready() && !wasPlaying_) {
-        wasPlaying_ = true;
-        if (everPlayed_) ++reconnects_;
-        everPlayed_ = true;
-        backoff_ = 0;
-        stale_.reset();
-        lastSnapshotAt_ = now;
-    }
-    const bool closed = !client_->connected() && (wasPlaying_ || client_->replica().slot());   // closed, rejected or kicked
-    if (closed || (wasPlaying_ && now - lastSnapshotAt_ > config_.staleMs) || (!wasPlaying_ && now - attemptAt_ > config_.attemptTimeoutMs)) {
-        lost(now, everPlayed_ ? LinkStatus::Reconnecting : LinkStatus::Connecting);
-        return;
-    }
-    if (wasPlaying_) status_ = now - lastSnapshotAt_ > config_.unstableMs ? LinkStatus::Unstable : LinkStatus::Playing;
-    else status_ = again;
-    if (wasPlaying_ && now - lastPingSample_ >= 1000) {
-        lastPingSample_ = now;
-        pings_[pingIndex_++ % 5] = client_->stats().rttMs;
+    switch (fledge::place::tripLook(trip_, patience_, {client_->replica().stats().snapshots, client_->stats().rttMs, client_->ready(),
+                                                       client_->connected(), client_->replica().slot() != 0}, now)) {
+    case fledge::place::Look::Began: stale_.reset(); break;
+    case fledge::place::Look::Lost: lost(now, waiting()); break;
+    case fledge::place::Look::GoOn: break;
     }
 }
 
 void PlaceLink::poll(uint64_t now) {
     pump(now);
-    if (client_ && !suspendedAt_) client_->poll(now);
+    if (client_ && !trip_.suspendedAt) client_->poll(now);
 }
 
 void PlaceLink::update(uint64_t now, const Input& input) {
     pump(now);
-    if (client_ && !suspendedAt_) client_->update(now, input);
+    if (client_ && !trip_.suspendedAt) client_->update(now, input);
     if (config_.afterUpdate) config_.afterUpdate(*this,now);
 }
 
-void PlaceLink::suspend(uint64_t now) {
-    if (suspendedAt_ || status_ == LinkStatus::Rejected || status_ == LinkStatus::Replaced) return;
-    suspendedAt_ = now ? now : 1;
-    status_ = LinkStatus::Suspended;
-}
+void PlaceLink::suspend(uint64_t now) { fledge::place::tripSuspend(trip_, now); }
 
 void PlaceLink::resume(uint64_t now) {
-    if (!suspendedAt_) return;
-    const uint64_t away = now - std::min(now, suspendedAt_);
-    suspendedAt_ = 0;
-    status_ = everPlayed_ ? LinkStatus::Reconnecting : LinkStatus::Connecting;
-    if (away > config_.resumeReconnectMs) {
-        // The OS has probably killed the socket or the NAT mapping: do not wait for the stale timeout.
-        backoff_ = 0;
-        lost(now, status_);
-        retryAt_ = now;
-    } else {
-        lastSnapshotAt_ = now;   // the silence while away is not the link's fault
-    }
+    if (!fledge::place::tripResume(trip_, patience_, now)) return;
+    // The OS has probably killed the socket or the NAT mapping: do not wait for the stale timeout.
+    lost(now, status());
+    trip_.retryAt = now;
 }
 
-uint32_t PlaceLink::bestPingMs() const {
-    uint32_t best = 0;
-    for (uint32_t p : pings_) if (p && (!best || p < best)) best = p;
-    return best;
-}
+uint32_t PlaceLink::bestPingMs() const { return fledge::place::tripPing(trip_); }
 }

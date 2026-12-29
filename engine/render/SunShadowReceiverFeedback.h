@@ -2,9 +2,12 @@
 // existing virtual texture feedback pass/decoder. Diagnostic admission only:
 // no VSM shading or caster completeness is inferred from visible receivers.
 #pragma once
-#include "SunShadowFeedbackShaders.h"
+#include "SunShadowProjection.h"
+#include "shaders/generated/page_views.h"
 #include "engine/gfx/VirtualTextureFeedbackPass.h"
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -12,6 +15,79 @@
 #include <vector>
 
 namespace nemi::render {
+struct alignas(16) SunVsmFeedbackUniforms {
+    mat4 inverseViewProj;
+    float4 eye,right,up,towardsSun,depthRange,source;
+    std::array<float4,kSunVsmLevels> windows{};
+    float4 grid{}; // actual feedback extent, sub-cell offsets in feedback pixels
+};
+static_assert(sizeof(SunVsmFeedbackUniforms)==(4+7+kSunVsmLevels)*16);
+
+// A scene of the host's own: points are metres from the eye in axes that
+// turn with it, the shadow lattice stands in the world. world = origin + axes*p.
+struct SunVsmReceiverSpace {
+    float3 x{1,0,0},y{0,1,0},z{0,0,1}; // the scene's axes in the world, unit length
+    float3 origin{};                    // the eye in the world, metres
+    float pixel=0;                      // metres that one pixel covers one metre away
+    bool valid()const{
+        return sunVsmFinitePoint(x)&&sunVsmFinitePoint(y)&&sunVsmFinitePoint(z)&&sunVsmFinitePoint(origin)&&
+            std::isfinite(pixel)&&pixel>0;
+    }
+};
+// The shader that asks for pages. A scene that squeezes its depth has its own: as page_views.fdg's `own`, with its way
+// from the point of the inverse matrix to the true one (`squeezed` in page_probe.fdg).
+struct SunVsmReceiverProgram {
+    const char* vertex=page_views::own::kVertex;
+    const char* fragment=page_views::own::kFragment;
+    const char* metal=page_views::own::kMetal;
+};
+
+// Rotate four deterministic sub-cell samples only on decimated axes.
+// An undecimated axis always addresses the exact original pixel centre.
+inline float2 sunVsmFeedbackPhase(int width,int height,int w,int h,unsigned phase){
+    return {w<width?((phase&1u)?.25f:-.25f):0.f,
+            h<height?((phase&2u)?.25f:-.25f):0.f};
+}
+inline bool sunVsmMakeFeedbackUniforms(const SunVsmProjection& p,const SunVsmFrame& f,
+        const mat4& viewProj,float3 eye,int width,int height,bool zeroToOne,SunVsmFeedbackUniforms& out,
+        int feedbackWidth=0,int feedbackHeight=0,unsigned phase=0,bool flipY=false) {
+    if(!p.valid()||!f.valid()||f.spaceRevision!=p.spaceRevision||width<1||height<1||
+       !sunVsmFinitePoint(eye))return false;
+    const int w=feedbackWidth?feedbackWidth:width,h=feedbackHeight?feedbackHeight:height;
+    if(w<1||h<1||w>width||h>height)return false;
+    for(float a:viewProj.m)if(!std::isfinite(a))return false;
+    const auto inv=viewProj.inverse(),identity=viewProj*inv;
+    for(int col=0;col<4;++col)for(int row=0;row<4;++row){
+        const float v=identity.at(row,col);
+        if(!std::isfinite(v)||std::abs(v-(row==col?1.f:0.f))>.02f)return false;
+    }
+    out={};out.inverseViewProj=inv;
+    out.eye={eye.x,eye.y,eye.z,0};
+    out.right={p.right.x,p.right.y,p.right.z,0};
+    out.up={p.up.x,p.up.y,p.up.z,0};
+    out.towardsSun={p.towardsSun.x,p.towardsSun.y,p.towardsSun.z,0};
+    out.depthRange={p.minLightZ,p.maxLightZ,0,0};
+    out.source={float(width),float(height),zeroToOne?1.f:0.f,flipY?1.f:0.f};
+    const auto offset=sunVsmFeedbackPhase(width,height,w,h,phase);
+    out.grid={float(w),float(h),offset.x,offset.y};
+    for(int l=0;l<kSunVsmLevels;++l){
+        const auto& w=f.windows[size_t(l)];
+        out.windows[size_t(l)]={float(w.minX),float(w.minY),float(sunVsmPageSpan(l)),float(sunVsmTexel(l))};
+    }
+    return true;
+}
+// The light's axes in the scene's own: xyz per metre of the scene, w the eye's place on them.
+// The lattice is the world's, so a page keeps its address however the eye moves and turns.
+inline bool sunVsmPackReceiverSpace(const SunVsmReceiverSpace& s,float unit,SunVsmFeedbackUniforms& out){
+    if(!s.valid()||!std::isfinite(unit)||unit<=0)return false;
+    const auto turn=[&](float4& a){
+        const float3 w{a.x,a.y,a.z};
+        a={dot(w,s.x),dot(w,s.y),dot(w,s.z),dot(w,s.origin)};
+    };
+    turn(out.right);turn(out.up);turn(out.towardsSun);
+    out.eye={unit,s.pixel,0,0};
+    return true;
+}
 struct SunVsmReceiverFeedbackStats {
     uint64_t capturedFence=0,consumedFence=0,preparedFence=0;
     size_t receiverRequests=0,expandedRequests=0,staleRequests=0;
@@ -223,14 +299,14 @@ public:
     static constexpr int maxWidth=960,maxHeight=540;
     static constexpr size_t targetBytes=size_t(maxWidth)*maxHeight*8;
     static constexpr size_t readbackBytes=size_t(maxWidth)*maxHeight*4;
-    // A host with its own shaders (SunVirtualShadows) passes the point of a
-    // depth sample as shader source and may ask for a smaller target.
-    bool initialize(gfx::Device& d,int width=maxWidth,int height=maxHeight,const SunVsmReceiverPoint* point=nullptr) {
+    // A host with its own shaders (SunVirtualShadows) passes the program that
+    // asks for pages and may want a smaller target.
+    bool initialize(gfx::Device& d,int width=maxWidth,int height=maxHeight,const SunVsmReceiverProgram* own=nullptr) {
         if(attempted_)return ready_;
         attempted_=true;
         if(!d.supportsPersistentDepthAtlas()||!d.gpuHealthy()||
            width<1||height<1||width>maxWidth||height>maxHeight)return false;
-        width_=width;height_=height;own_=point!=nullptr;
+        width_=width;height_=height;own_=own!=nullptr;
         if(own_)maxAge_=kSunVsmOwnFeedbackAgeFences;
         auto budget=d.acquireGpuAllocationBudget();
         const size_t bytes=ownTargetBytes()+6*sizeof(float)+3*sizeof(uint16_t);
@@ -243,9 +319,10 @@ public:
         prefetch.tilesX=prefetch.tilesY=kSunVsmPagesPerLevel;
         prefetch.mipLevels=1;prefetch.virtualLayers=kSunVsmLevels;
         if(!pass_.initialize(d,width_,height_,cfg,prefetch,8,true))return false;
-        const auto glsl=sun_vsm_feedback_shader::glsl(point),msl=sun_vsm_feedback_shader::metal(point);
-        gfx::ShaderDesc s;s.glslVertex=sun_vsm_feedback_shader::vs;
-        s.glslFragment=glsl.c_str();s.msl=msl.c_str();s.textureSlots=1;s.uniformSlots=1;
+        const SunVsmReceiverProgram program=own?*own:
+            SunVsmReceiverProgram{page_views::sun::kVertex,page_views::sun::kFragment,page_views::sun::kMetal};
+        gfx::ShaderDesc s;s.glslVertex=program.vertex;
+        s.glslFragment=program.fragment;s.msl=program.metal;s.textureSlots=1;s.uniformSlots=1;
         s.requireLinkedProgram=true;s.label="sun VSM receiver feedback";
         shader_=d.createShader(s);
         if(!shader_.valid())return false;
@@ -321,15 +398,15 @@ public:
     bool capture(gfx::TextureHandle depth,const mat4& viewProj,float3 eye) {
         return !own_&&encode(depth,[&](const gfx::TextureInfo& info,int w,int h,unsigned phase,SunVsmFeedbackUniforms& out){
             return sunVsmMakeFeedbackUniforms(tracker_.projection(),frame_,viewProj,eye,info.width,info.height,
-                                              gpu_->info().clipDepthZeroToOne,out,w,h,phase);
+                                              gpu_->info().clipDepthZeroToOne,out,w,h,phase,gpu_->info().renderTargetFlipY);
         });
     }
-    // For initialize() with a receiver point: the axes and origin of that
+    // For initialize() with a program of the host: the axes and origin of that
     // point in the world of prepare(), and metres per pixel at one metre.
     bool capture(gfx::TextureHandle depth,const mat4& viewProj,const SunVsmReceiverSpace& space,float unit) {
         return own_&&encode(depth,[&](const gfx::TextureInfo& info,int w,int h,unsigned phase,SunVsmFeedbackUniforms& out){
             return sunVsmMakeFeedbackUniforms(tracker_.projection(),frame_,viewProj,{},info.width,info.height,
-                                              gpu_->info().clipDepthZeroToOne,out,w,h,phase)&&
+                                              gpu_->info().clipDepthZeroToOne,out,w,h,phase,gpu_->info().renderTargetFlipY)&&
                 sunVsmPackReceiverSpace(space,unit,out);
         });
     }

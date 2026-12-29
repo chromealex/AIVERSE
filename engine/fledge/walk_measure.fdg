@@ -1,0 +1,287 @@
+// How well a walk repeats, and how much its feet slide or sink into the ground (engine/render/WalkLoopQuality.h).
+// GPU-TWIN: exempt (a check of a finished clip, by tools and tests)
+use model_draft
+use pose
+use walk_loop
+
+value struct StrideCheck {
+	contact, floor, stands: f32
+	left_toe, right_toe: int
+	left_toe_at, right_toe_at: vec3
+}
+
+value struct StrideFoot {
+	plants: int
+	part, mean_speed, top_speed, drift: f32
+	slides, heel_slides, toe_slides: f32
+	sinks, heel_sinks, toe_sinks: f32
+	clear, slide_speed: f32
+}
+
+value struct StrideQuality {
+	keys: int
+	step: f32
+	stride: vec3
+	gap, jump: f32
+	jump_node: int
+	ratio: f32
+	ratio_node: int
+	turn_jump, turn_ratio: f32
+	turn_node: int
+}
+
+struct Measured {
+	bind: [pose.Row]
+	parents, order: [int]
+	low, high: vec3
+	clip: [pose.ClipTrack]
+	numbers: pose.ClipNumbers
+	length: f32
+	legs: [walk_loop.StrideLeg]
+	left, right: [f32] // how surely each foot stands at each key
+	step: f32
+	check: StrideCheck
+}
+
+fn _percentile(list: [f32], part: f32) -> f32 {
+	if len(list)==0 { return 0.0 }
+	sort(list)
+	let at = walk_loop.limited(part, 0.0, 1.0)*f32(len(list)-1)
+	let i = int(at)
+	return i+1<len(list) ? list[i]+(list[i+1]-list[i])*(at-f32(i)) : list[i]
+}
+
+// Axis and angle of a turn, the shorter way.
+fn _spin(turn: vec4) -> vec3 {
+	let q: vec4 = turn.w<0.0 ? -turn : turn
+	let s = sqrt(q.x*q.x+q.y*q.y+q.z*q.z)
+	return s<0.00000001 ? q.xyz*2.0 : q.xyz*(2.0*atan2(s, q.w)/s)
+}
+
+value struct _Point {
+	node: int
+	at: vec3
+	ground: f32
+}
+
+struct _Walk {
+	m: Measured
+	nodes, keys: int // the key `keys` is the first one of the next round
+	step: f32
+	world: [mat4]
+	leg: f32
+	stride: vec3
+}
+
+fn _place(w: _Walk, key, node: int) -> vec3 {
+	return w.world[key*w.nodes+node][3].xyz
+}
+
+fn _valid(w: _Walk, node: int) -> bool {
+	return node>=0&&node<w.nodes
+}
+
+fn measured(m: Measured, feet: [StrideFoot]) -> StrideQuality {
+	let count = len(m.bind)
+	let none = vec3(0.0)
+	let out = _Found { q: StrideQuality { keys: 0, step: 0.0, stride: none, gap: 0.0, jump: 0.0, jump_node: -1, ratio: 0.0, ratio_node: -1, turn_jump: 0.0, turn_ratio: 0.0, turn_node: -1 } }
+	if !(m.length>0.0)||!(m.step>0.0) { return out.q }
+	let keys = max(2, walk_loop.whole(m.length/m.step))
+	let step = m.length/f32(keys)
+	let w = _Walk { m: m, nodes: count, keys: keys, step: step, world: array((keys+1)*count, mat4(1.0)), leg: 0.0, stride: none }
+	let turns = array((keys+1)*count, vec4(0.0))
+	let rows = walk_loop.map_rows(m.bind)
+	let world = array(count, mat4(1.0))
+	for k in 0..keys+1 {
+		pose.rest(rows, m.bind)
+		pose.sample(pose.Pose { rows: rows, numbers: [] }, m.clip, m.numbers, k==keys ? m.length : f32(k)*step, 1.0, [])
+		pose.place(rows, m.parents, m.order, world)
+		for n in 0..count {
+			w.world[k*count+n] = world[n]
+			turns[k*count+n] = rows[n].turn
+		}
+	}
+	// The way of the root: that of the nodes at the top.
+	let moves = array(count, false)
+	let turned = array(count, false)
+	var far: f32 = -1.0
+	for c in m.clip {
+		if !_valid(w, c.node) { continue }
+		moves[c.node] = true
+		if c.path==model_draft.Path.Turn { turned[c.node] = true }
+		if c.path!=model_draft.Path.Place { continue }
+		let up = m.parents[c.node]
+		if up>=0&&m.parents[up]>=0 { continue }
+		let d = walk_loop.flat(_place(w, keys, c.node)-_place(w, 0, c.node))
+		if walk_loop.size_of(d)>far {
+			far = walk_loop.size_of(d)
+			w.stride = d
+		}
+	}
+	for n in m.order {
+		if m.parents[n]>=0&&moves[m.parents[n]] { moves[n] = true }
+	}
+	for l in m.legs {
+		if !_valid(w, l.hip)||!_valid(w, l.knee)||!_valid(w, l.ankle) { continue }
+		let knee = _place(w, 0, l.knee)
+		w.leg = max(w.leg, walk_loop.size_of(_place(w, 0, l.hip)-knee)+walk_loop.size_of(knee-_place(w, 0, l.ankle)))
+	}
+	let slowest = 0.001*max(w.leg, 0.001)/step // the ratio says nothing about nodes that hardly move
+	for n in 0..count {
+		if moves[n] { _seam(w, out, turns, n, turned[n], slowest) }
+	}
+	out.q.keys = keys
+	out.q.step = step
+	out.q.stride = w.stride
+	_feet(w, feet)
+	return out.q
+}
+
+struct _Found {
+	q: StrideQuality
+}
+
+// How much the motion of a node changes where the end meets the start, and how much that is for this node.
+fn _seam(w: _Walk, out: _Found, turns: [vec4], n: int, turned: bool, slowest: f32) {
+	let keys = w.keys
+	out.q.gap = max(out.q.gap, walk_loop.size_of(_place(w, keys, n)-(_place(w, 0, n)+w.stride)))
+	let speeds = array(keys+1, vec3(0.0))
+	for k in 0..keys { speeds[k] = (_place(w, k+1, n)-_place(w, k, n))*(1.0/w.step) }
+	speeds[keys] = (_place(w, 1, n)+w.stride-_place(w, keys, n))*(1.0/w.step)
+	let jump = walk_loop.size_of(speeds[keys]-speeds[keys-1])
+	let ratio = jump/max(_usual(speeds), slowest)
+	if jump>out.q.jump {
+		out.q.jump = jump
+		out.q.jump_node = n
+	}
+	if ratio>out.q.ratio {
+		out.q.ratio = ratio
+		out.q.ratio_node = n
+	}
+	if !turned { return }
+	for k in 0..keys+1 {
+		let next: int = k<keys ? k+1 : 1
+		speeds[k] = _spin(walk_loop.unit(walk_loop.times(walk_loop.back(turns[k*w.nodes+n]), turns[next*w.nodes+n])))*(1.0/w.step)
+	}
+	let turn = walk_loop.size_of(speeds[keys]-speeds[keys-1])
+	out.q.turn_jump = max(out.q.turn_jump, turn)
+	let turn_ratio = turn/max(_usual(speeds), 0.001/w.step)
+	if turn_ratio>out.q.turn_ratio {
+		out.q.turn_ratio = turn_ratio
+		out.q.turn_node = n
+	}
+}
+
+// What 99 of 100 changes inside of the round do not exceed.
+fn _usual(speeds: [vec3]) -> f32 {
+	let changes: [f32] = []
+	for k in 1..len(speeds)-1 { push(changes, walk_loop.size_of(speeds[k]-speeds[k-1])) }
+	return _percentile(changes, 0.99)
+}
+
+// A point of a foot. Its ground is where it is while the whole foot stands, or else the lowest place it gets to.
+fn _point(w: _Walk, stands: [f32], node: int, at: vec3) -> _Point {
+	let flat: [f32] = []
+	var low: f32 = 1e30
+	for k in 0..w.keys {
+		let y = pose.point(w.world[k*w.nodes+node], at).y
+		low = min(low, y)
+		if len(stands)>k&&stands[k]>=0.99 { push(flat, y) }
+	}
+	return _Point { node: node, at: at, ground: len(flat)>=3 ? _percentile(flat, 0.5) : low }
+}
+
+fn _feet(w: _Walk, feet: [StrideFoot]) {
+	let m = w.m
+	let rest = array(w.nodes, mat4(1.0))
+	pose.place(m.bind, m.parents, m.order, rest)
+	let ahead: vec3 = walk_loop.size_of(w.stride)>0.000001 ? pose.direction(w.stride) : vec3(0.0, 0.0, 1.0)
+	let leg = max(w.leg, 0.001)
+	var floor = m.check.floor
+	if floor>1e29 {
+		floor = 1e30
+		for l in m.legs {
+			if _valid(w, l.ankle) { floor = min(floor, rest[l.ankle][3].y) }
+		}
+		if floor>1e29 { floor = 0.0 }
+		if m.high.y>m.low.y&&m.low.y<floor { floor = m.low.y } // the sole is below the ankle
+	}
+	let near: f32 = m.check.contact>=0.0 ? m.check.contact : 0.005*leg
+	for side in 0..2 {
+		let l = m.legs[side]
+		if !_valid(w, l.ankle) { continue }
+		let stands = side==0 ? m.left : m.right
+		let back = model_draft.inverse(rest[l.ankle])
+		let ankle = rest[l.ankle][3].xyz
+		var heel = ankle-ahead*(0.05*leg)
+		heel.y = floor
+		var toe = ankle+ahead*(0.25*leg)
+		toe.y = floor
+		var toe_node = side==0 ? m.check.left_toe : m.check.right_toe
+		var toe_at = side==0 ? m.check.left_toe_at : m.check.right_toe_at
+		if !_valid(w, toe_node) {
+			toe_at = vec3(0.0)
+			toe_node = l.ball
+		}
+		if !_valid(w, toe_node) {
+			toe_at = pose.point(back, toe)
+			toe_node = l.ankle
+		}
+		feet[side] = _foot(w, stands, l.ankle, [_point(w, stands, l.ankle, pose.point(back, heel)), _point(w, stands, toe_node, toe_at)], near)
+	}
+}
+
+fn _foot(w: _Walk, stands: [f32], ankle: int, points: [_Point], near: f32) -> StrideFoot {
+	let keys = w.keys
+	let known = len(stands)>keys
+	var plants = 0
+	var on_ground = 0
+	var sum: f32 = 0.0
+	var top: f32 = 0.0
+	var drift: f32 = 0.0
+	var speed: f32 = 0.0
+	var clear: f32 = 1e30
+	var both: f32 = 0.0
+	let slides: [f32] = [0.0, 0.0]
+	let sinks: [f32] = [0.0, 0.0]
+	var on = false
+	var start = vec3(0.0)
+	// Two rounds, so that no time on the ground is cut in two; what counts is one round from the middle on.
+	for u in 0..2*keys {
+		let k = u%keys
+		let by = w.stride*f32(u/keys)
+		let counts = u>=keys/2&&u<keys/2+keys
+		if known {
+			let now = stands[k]>=w.m.check.stands
+			let a = _place(w, k, ankle)+by
+			if now&&!on {
+				start = a
+				if counts { plants++ }
+			}
+			on = now
+			if now&&counts {
+				let v = walk_loop.size_of(walk_loop.flat(_place(w, k+1, ankle)+by-a))/w.step
+				on_ground++
+				sum += v
+				top = max(top, v)
+				drift = max(drift, walk_loop.size_of(walk_loop.flat(a-start)))
+			}
+		}
+		if !counts { continue }
+		for i in 0..2 {
+			let p = points[i]
+			let a = pose.point(w.world[k*w.nodes+p.node], p.at)+by
+			let b = pose.point(w.world[(k+1)*w.nodes+p.node], p.at)+by
+			sinks[i] = max(sinks[i], p.ground-a.y)
+			if known&&stands[k]<w.m.check.stands { clear = min(clear, a.y-p.ground) }
+			if max(a.y, b.y)-p.ground>near { continue }
+			let d = walk_loop.size_of(walk_loop.flat(b-a))
+			both += d
+			slides[i] += d
+			speed = max(speed, d/w.step)
+		}
+	}
+	return StrideFoot { plants: plants, part: f32(on_ground)/f32(keys), mean_speed: on_ground>0 ? sum/f32(on_ground) : 0.0, top_speed: top, drift: drift, slides: both,
+		heel_slides: slides[0], toe_slides: slides[1], sinks: max(sinks[0], sinks[1]), heel_sinks: sinks[0], toe_sinks: sinks[1],
+		clear: clear>1e29 ? 0.0 : clear, slide_speed: speed }
+}

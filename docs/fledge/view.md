@@ -14,6 +14,8 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Graphs of effects: modules, links, programs, the way of particles | `effect_graph.fdg` | `VfxGraph.h`, `SpectraGraphV2.h`, `SpectraRuntimeCodegen.h` |
 | Graphs of effects: inputs from the game and their sources | `graph_inputs.fdg` | the readers in `SpectraInstanceParameters.h`, `SpectraDataInterfaces.h` |
 | Graphs of effects: nodes and steps of the editor | `graph_nodes.fdg`, `graph_edit.fdg`, `graph_volume.fdg` | `SpectraAuthoring.h`, `SpectraModuleSchema.h`, the presets in `SpectraVolumeGraph.h` |
+| Files of gas and of fields of fire, graphs with volumes | `records.fdg`, `volume_records.fdg`, `effect_branches.fdg`, `field_presets.fdg` | `SpectraFunctionalAsset.h`, `SpectraFunctionalGraph.h`, `SpectraFunctionalPresets.h`, most of `SpectraVolumeAsset.h`, `SpectraVolumeGraph.h`, `SpectraVolumetricParticleGraph.h` |
+| Gas in a box of cells on the processor | `gas_box.fdg`, noise of `engine/compute/shaders/flames.fdg` | `GasGrid` in `SpectraVolumeGrid.h` |
 | Particles: built-in forms and pictures | `fx_shapes.fdg` | `FxMeshes.cpp`, the pictures in `FxNoise.h` |
 | Particles: effects as rows of numbers | `fx_table.fdg` | the curves and tables that `ParticleSystem.cpp` prepared |
 | Particles: births, forms, bursts, rates | `fx_spawn.fdg` | `FxEmit.cpp` |
@@ -143,6 +145,31 @@ about 0.1 us for each: the call itself.
 
 A trail is one record that is sorted, not one for each of its pieces, and what an emitter says about looks is kept in locals until the
 emitter changes: reading rows of an array for each particle costs more than the arithmetic.
+
+### Volumes
+
+One table of `volume_records.fdg` says for each field its range, its usual value and its place in the C++ struct; reading, writing and checking go by it.
+That is why the structs have only fields of 4 bytes now. 128000 random documents of gas, fields and graphs, most with something wrong, were taken or
+refused as by the C++ and gave the same numbers. A number like `1e30` in the version of a graph is an error now, before it threw. Errors name the place
+in the document. The presets are calculated with 64 bits, so some numbers differ in the last place (4.67, not 4.6699996).
+
+The gas of 300 random boxes after 12 ticks differs from the C++ by at most 0.00003, 9000 rays by at most 0.0000002. `gas_box.fdg` shares its noise with
+the shaders: `engine/fledge/flames.fdg` is a link to the module of the shader, which works for modules without entry points.
+
+| What | Before | Now, GCC | Now to before with Clang |
+| --- | --- | --- | --- |
+| a tick, 32 cells wide | 4.22 ms | 4.17 ms | 0.58 |
+| a tick, 64 cells wide | 33.0 ms | 32.4 ms | 0.58 |
+| a ray, 64 cells wide | 25.5 us | 6.5 us | 0.33 |
+| graph with fire, smoke and particles | 221 us | 224 us | |
+| graph with a trail of smoke | 22.1 us | 20.9 us | |
+| reading a field of fire | 268 us | 92 us | |
+| writing a field of fire | 245 us | 268 us | |
+| reading a file of gas | 4.8 us | 10.3 us | |
+| `valid()` of the box, the look, a source | 28, 13, 10 ns | 77, 58, 55 ns | |
+
+Still slower: a file of gas alone, as the JSON of C++ is written and read once more on the way and the table is made for each file; and `valid()`,
+which is the price of a call. [Fledge PR 89](https://github.com/chromealex/fledge/pull/89) lowers it to a third.
 
 ### 2D skeletons
 

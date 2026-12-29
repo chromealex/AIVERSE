@@ -154,11 +154,21 @@ fn _record(b: s.Buffer, v: s.Version, at, size: long, old_tail: bool) {
 		_clear_log(b)
 		return
 	}
-	// writes that all versions which can use the log have
+	// writes that all versions which can use the log have, and the last one that another version has
 	var oldest = b.writes
+	var newest: long = -1
 	for i in 0..b.count {
 		let has = b.versions[i].synced
-		if has!=s.UNSYNCED&&has>=b.log_from { oldest = min(oldest, has) }
+		if has!=s.UNSYNCED&&has>=b.log_from {
+			oldest = min(oldest, has)
+			if i!=b.current { newest = max(newest, has) }
+		}
+	}
+	let last = len(b.log_at)-1
+	if last>=0&&b.log_write[last]>newest&&at==b.log_at[last]+b.log_size[last] { // goes on where the last one ended
+		b.log_size[last] += size
+		b.log_write[last] = b.writes
+		return
 	}
 	var kept = 0
 	for i in 0..len(b.log_at) {
@@ -255,6 +265,22 @@ fn update(d: s.Device, id: int, data: ptr, size, at: long) -> bool {
 	if !s.has_buffer(d, id)||vk.is_null(data)||size<=0||at<0||at>0x7FFFFFFFFFFFFFFF-size { return false }
 	let b = d.buffers[id-1]
 	if at+size>b.size { return _grow(d, b, data, size, at) }
+	if b.host&&b.count==1 { // one version, not read by the GPU, with all writes: the same as below without the log
+		let only = b.versions[0]
+		if only.used<d.serial&&only.used<=d.completed&&only.synced==b.writes&&!(at==0&&b.discard&&size<b.size) {
+			vk.copy_mem(c.offset(b.shadow, at), data, size)
+			vk.copy_mem(c.offset(only.mem.mapped, at), data, size)
+			b.writes++
+			only.synced = b.writes
+			b.log_from = b.writes
+			b.shadowed += size
+			b.mapped += size
+			b.updates++
+			b.requested += size
+			b.reused++
+			return true
+		}
+	}
 	if !b.host {
 		let reads = vk.ACCESS_VERTEX_ATTRIBUTE_READ_BIT|vk.ACCESS_INDEX_READ_BIT
 		return _to_gpu(d, b.versions[0].buffer, data, at, size, vk.PIPELINE_STAGE_VERTEX_INPUT_BIT, reads)
@@ -275,6 +301,15 @@ fn update(d: s.Device, id: int, data: ptr, size, at: long) -> bool {
 	b.requested += size
 	if b.count>count { b.allocations++ } else { b.reused++ }
 	return true
+}
+
+// One write made of some that followed each other.
+fn update_joined(d: s.Device, id: int, data: ptr, size, at, joined: long) {
+	if update(d, id, data, size, at)&&joined>0 {
+		let b = d.buffers[id-1]
+		b.updates += joined
+		if b.host { b.reused += joined }
+	}
 }
 
 // The current version, now used by this frame. Null for a wrong id.

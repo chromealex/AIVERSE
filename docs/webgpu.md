@@ -391,7 +391,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   2DArray views on D2Array bindings), `drawIndexedChecked` (WebGPU's base vertex is the canonical ABI),
   `supportsPersistentDepthAtlas`. Without `drawIndexedChecked` the receiver-feedback pass and the caster pages
   silently refused every draw.
-- **Shaders.** Web builds carry no MSL; the VSM source injectors (`SunShadowSamplingShaders.h`) now skip their
+- **Shaders.** Web builds carry no MSL; the injectors of page shadows (since replaced by `sun_pages.fdg`) now skip their
   Metal edits on an empty MSL source instead of refusing the variant (`onceMsl`). Native builds are unchanged.
   Pack: 30 graphics programs (+5: receiver feedback, page clear, caster depth, VSM model receiver).
 - **Checked** (headless Chromium, SwiftShader, `webgpu-gi.html?gi=off&prisma=1&vsm=1&webgpuslots=32`, play mode):

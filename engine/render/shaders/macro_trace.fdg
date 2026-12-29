@@ -1,0 +1,198 @@
+// A ray through the relief that a person made as a graph (engine/render/MacroSurfaceRayProgram.h). The engine writes the lines of the graph
+// into the first three functions: tools/fledge/shaders.py leaves only their places. graph: 0, or 1 the second of two.
+
+use macro_morph
+
+// The height from 0 to 1 at a place of the picture and how much it may differ within the radius. Pixels of the size footprint hide what is finer.
+fn relief(rl_uv, rl_radius: vec2, rl_footprint: float, rl_graph: int) -> vec2 {
+	return relief_morph(rl_uv, rl_radius, rl_footprint, rl_graph, rl_graph, rl_graph, rl_footprint, rl_footprint, rl_footprint, u32(rl_graph), rl_graph>0, rl_footprint)+
+		relief_morph(rl_radius, rl_uv, rl_footprint, 1, rl_graph, rl_graph, rl_footprint, rl_footprint, rl_footprint, u32(rl_graph), rl_graph>1, rl_footprint)
+}
+
+// The greatest height in metres, the finest feature, the coarsest one that a pattern has, 1 where the relief stays however far it is.
+fn relief_limits(rl_limits_of: int) -> vec4 { return vec4(float(rl_limits_of)) }
+
+// Metres that the picture covers, and how often the patterns repeat in it.
+fn relief_size(rl_size_of: int) -> vec4 { return vec4(float(rl_size_of+1)) }
+
+// A pattern of macro_morph.fdg, and how much it may differ within the radius.
+fn relief_morph(uv, radius: vec2, footprint: float, kind, period_u, period_v: int, width, jitter, density: float, seed: u32, along_u: bool, feature: float) -> vec2 {
+	var fade = 1.0
+	if footprint>0.0 { fade = smoothstep(1.0, 3.0, feature/footprint) }
+	let v = macro_morph.morph_field(uv, kind, period_u, period_v, width, jitter, density, seed, along_u, fade)
+	let dx = abs(radius.x)*float(period_u)
+	let dy = abs(radius.y)*float(period_v)
+	let d = sqrt(dx*dx+dy*dy)
+	let r = 0.6*width
+	var e = 5.0*d/width+20.0*d
+	if kind==0 {
+		let squared = min(1.0, 2.0*d/r)
+		e = sqrt(squared)
+		if v>0.0 { e = min(e, squared*fade/v) }
+	} else if kind==5 {
+		e = 2.0*d/r
+	} else if kind==6 {
+		e = 1.414214*d/r
+	} else if kind==2||kind==4 {
+		e = 3.0*d/width
+	}
+	return vec2(v, min(1.0, e)*fade)
+}
+
+fn finite(x: float) -> bool { return abs(x)<=3.402823466e38 }
+fn finite2(v: vec2) -> bool { return finite(v.x)&&finite(v.y) }
+fn finite3(v: vec3) -> bool { return finite(v.x)&&finite(v.y)&&finite(v.z) }
+
+struct Hit {
+	hit: vec4 // distance; 0 wrong question, 1 it misses, 2 it hits, 3 not sure, 4 it touches; steps; error
+	normal: vec4 // and how well the distance is known
+}
+
+fn missed(status: float, steps: int) -> Hit { return Hit { hit: vec4(0.0, status, float(steps), 0.0), normal: vec4(0.0, 0.0, 1.0, 0.0) } }
+
+fn height(uv: vec2, fp: float, graph: int) -> float { return (2.0*relief(uv, vec2(0.0), fp, graph).x-1.0)*relief_limits(graph).x }
+
+fn above(base, velocity: vec2, t, z, fp: float, graph: int) -> float { return height(base+velocity*t, fp, graph)-t*z }
+
+fn contact(base, velocity: vec2, z, fp, max_ray, t, status: float, steps: int, span: float, graph: int) -> Hit {
+	if !(t>0.0&&t<max_ray) { return missed(3.0, steps) }
+	let finest = relief_limits(graph).y
+	let uv = base+velocity*t
+	let step = max(finest*0.01, min(fp*0.25, finest*0.25))
+	let d = vec2(step)/relief_size(graph).xy
+	let hx = (height(uv+vec2(d.x, 0.0), fp, graph)-height(uv-vec2(d.x, 0.0), fp, graph))/(2.0*step)
+	let hy = (height(uv+vec2(0.0, d.y), fp, graph)-height(uv-vec2(0.0, d.y), fp, graph))/(2.0*step)
+	let n = normalize(vec3(-hx, -hy, 1.0))
+	if !finite3(n) { return missed(3.0, steps) }
+	return Hit { hit: vec4(t, status, float(steps), abs(above(base, velocity, t, z, fp, graph))), normal: vec4(n, span) }
+}
+
+// The size of a pixel, not smaller than what a float can tell apart at this place.
+fn footprint_of(q, d: vec4, far: float, graph: int) -> float {
+	let size = relief_size(graph)
+	return max(q.z, max(abs(q.x)*size.x+abs(d.x)*far, abs(q.y)*size.y+abs(d.y)*far)*0.0000002384185791015625)
+}
+
+// q: place in the picture, size of a pixel in metres, how far to go. d: direction from the surface to the eye, along the picture and up; w 0.
+// It halves the way until a part surely has no relief on it, or is short enough.
+fn trace(q, d: vec4, graph: int) -> Hit {
+	let limits = relief_limits(graph)
+	let size = relief_size(graph)
+	let norm = dot(d.xyz, d.xyz)
+	if !finite2(q.xy)||!finite2(q.zw)||q.z<0.0||q.w<=0.0||!finite(norm)||abs(norm-1.0)>0.001||d.w!=0.0 { return missed(0.0, 0) }
+	if abs(q.x)*size.z>=65536.0||abs(q.y)*size.w>=65536.0 { return missed(0.0, 0) }
+	if d.z<0.6 { return missed(1.0, 0) }
+	let bound = limits.x
+	let near = max(1e-12, bound*0.0005)
+	let far = min(bound/d.z, q.w)
+	if !(far>near) { return missed(1.0, 0) }
+	let velocity = d.xy/size.xy
+	if abs(velocity.x)*far*size.z>=4096.0||abs(velocity.y)*far*size.w>=4096.0 { return missed(3.0, 0) }
+	let base = vec2(macro_morph.morph_fract(q.x), macro_morph.morph_fract(q.y))
+	let fp = footprint_of(q, d, far, graph)
+	var stack = array(24, vec2(0.0))
+	stack[0] = vec2(near, far)
+	var top = 1
+	var steps = 0
+	while top!=0&&steps<128 {
+		top -= 1
+		steps += 1
+		let part = stack[top]
+		let span = part.y-part.x
+		let mid = part.x+0.5*span
+		let f = relief(base+velocity*mid, abs(velocity)*span*0.5, fp, graph)
+		let upper = (2.0*min(1.0, f.x+f.y)-1.0)*bound
+		let lower = (2.0*max(0.0, f.x-f.y)-1.0)*bound
+		let rounding = bound*0.00001
+		if upper+rounding<part.x*d.z||lower-rounding>part.y*d.z { continue }
+		if span<=near {
+			let a = above(base, velocity, part.x, d.z, fp, graph)
+			let b = above(base, velocity, part.y, d.z, fp, graph)
+			if (a>=0.0&&b<=0.0)||(a<=0.0&&b>=0.0) {
+				var t = part.y
+				if a!=b { t = part.x+span*clamp(a/(a-b), 0.0, 1.0) }
+				return contact(base, velocity, d.z, fp, q.w, t, 2.0, steps, span, graph)
+			}
+			let m = above(base, velocity, mid, d.z, fp, graph)
+			var best = part.y
+			var e = abs(b)
+			if abs(m)<e {
+				best = mid
+				e = abs(m)
+			}
+			if abs(a)<e {
+				best = part.x
+				e = abs(a)
+			}
+			if e<=near*d.z { return contact(base, velocity, d.z, fp, q.w, best, 4.0, steps, span, graph) }
+			return missed(3.0, steps)
+		}
+		if top+2>24||mid==part.x||mid==part.y { return missed(3.0, steps) }
+		stack[top] = vec2(part.x, mid)
+		stack[top+1] = vec2(mid, part.y)
+		top += 2
+	}
+	return missed(select(1.0, 3.0, top!=0), steps)
+}
+
+// How much of the relief shows at this size of a pixel and this angle. The numbers are surfaceRayBlend* of MacroSurfaceRayProgram.h.
+fn shows(fp, cosine: float, graph: int) -> float {
+	if !(fp>=0.0&&fp<=3.402823466e38) { return 0.0 }
+	let limits = relief_limits(graph)
+	var part = 1.0
+	if limits.w<0.5 {
+		if limits.z<=0.0 { return 0.0 }
+		if fp>0.0 { part = smoothstep(1.0, 3.0, limits.z/fp) }
+	}
+	return smoothstep(0.6, 0.8, cosine)*part
+}
+
+// Two rays, from now and from the frame before: do they meet the same place of the relief?
+struct Pair {
+	now: Hit
+	before: Hit
+	same: vec4 // 5 they do, less: the step that failed; distance, how well it is known, how far it may be
+}
+
+fn good_ray(q, d: vec4, graph: int) -> bool {
+	let size = relief_size(graph)
+	let norm = dot(d.xyz, d.xyz)
+	return finite2(q.xy)&&finite2(q.zw)&&q.z>=0.0&&q.w>0.0&&finite(norm)&&abs(norm-1.0)<=0.001&&d.w==0.0&&abs(q.x)*size.z<65536.0&&abs(q.y)*size.w<65536.0
+}
+
+fn fine_enough(q, d: vec4, graph: int) -> bool {
+	if d.z<0.8 { return false }
+	let limits = relief_limits(graph)
+	let fp = footprint_of(q, d, min(limits.x/d.z, q.w), graph)
+	return finite(fp)&&limits.y>0.0&&fp<=limits.y&&shows(fp, d.z, graph)==1.0
+}
+
+fn sure(r: Hit, graph: int) -> bool {
+	let bound = relief_limits(graph).x
+	return r.hit.y==2.0&&finite(r.hit.x)&&r.hit.x>0.0&&r.hit.z>=1.0&&r.hit.z<=128.0&&r.hit.w>=0.0&&r.hit.w<=bound*0.001&&
+		r.normal.w>0.0&&r.normal.w<=max(1e-12, bound*0.0005)&&finite3(r.normal.xyz)
+}
+
+fn trace_both(a, da, b, db: vec4, graph: int) -> Pair {
+	var r = Pair { now: missed(0.0, 0), before: missed(0.0, 0), same: vec4(0.0) }
+	if !good_ray(a, da, graph)||!good_ray(b, db, graph) { return r }
+	r.same = vec4(1.0, 0.0, 0.0, 0.0)
+	if !fine_enough(a, da, graph)||!fine_enough(b, db, graph) { return r }
+	r.now = trace(a, da, graph)
+	r.same = vec4(2.0, 0.0, 0.0, 0.0)
+	if !sure(r.now, graph) { return r }
+	r.before = trace(b, db, graph)
+	r.same = vec4(3.0, 0.0, 0.0, 0.0)
+	if !sure(r.before, graph) { return r }
+	let ta = r.now.hit.x
+	let tb = r.before.hit.x
+	let m = relief_size(graph).xy
+	let delta = vec3((b.x-a.x)*m.x+db.x*tb-da.x*ta, (b.y-a.y)*m.y+db.y*tb-da.y*ta, db.z*tb-da.z*ta)
+	let largest = max((abs(a.x)+abs(b.x))*m.x, (abs(a.y)+abs(b.y))*m.y)
+	let reserve = r.now.normal.w+r.before.normal.w+0.000002*(largest+ta+tb)
+	let apart = length(delta)
+	let limit = min(0.00005, relief_limits(graph).y/64.0)
+	let agree = finite(apart)&&finite(reserve)&&limit>0.0&&apart+reserve<=limit&&dot(r.now.normal.xyz, r.before.normal.xyz)>=0.99
+	r.same = vec4(select(4.0, 5.0, agree), apart, reserve, limit)
+	return r
+}

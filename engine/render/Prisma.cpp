@@ -16,11 +16,9 @@
 #include <cstring>
 #include <limits>
 #include <set>
-#include "PrismaMacroReceiverShaders.h"
-#include "PrismaMacroPlanarResolveShaders.h"
-#include "PrismaMacroTriangleResolveShaders.h"
-#include "PrismaMacroTriangleLargeResolveShaders.h"
-#include "PrismaMacroTriangleVirtualResolveShaders.h"
+#include "MacroHistoryProgram.h"
+#include "MacroSurfaceRayTriangleLargeResolve.h"
+#include "MacroSurfaceRayVirtualPage.h"
 #include "shaders/generated/prisma_bloom.h"
 #include "shaders/generated/prisma_composite.h"
 #include "shaders/generated/prisma_edges.h"
@@ -147,10 +145,6 @@ struct VirtualTriangleReceiverTemporalUniforms {
     float4 page{};
 };
 static_assert(sizeof(VirtualTriangleReceiverTemporalUniforms)==3216u);
-const char* kTemporalFields[] = {
-    "px", "p0", "sun", "inv0", "inv1", "inv2", "inv3",
-    "prev0", "prev1", "prev2", "prev3", "jitter", "inputPx"
-};
 struct CompositeU {
     float px[4], grade0[4], grade1[4], lift[4], gamma[4], gain[4], filt[4], vig[4], bloom[4], shafts[4], tilt[4], fade[4], lut[4], lbox[4], graphFrame[4], underwater0[4], underwater1[4], underwater2[4], inverseViewProj0[4], inverseViewProj1[4], inverseViewProj2[4], inverseViewProj3[4], underwaterCamera[4], lensWater0[4], lensWater1[4], lensWater2[4], waterline0[4], waterline1[4];
     // 2026-11-22: lensDistortion, heatHaze + shockwaves, lensFlare (+ dirt), anamorphicStreaks, halation.
@@ -163,72 +157,6 @@ struct ExtraU {
     float ivp0[4], ivp1[4], ivp2[4], ivp3[4];
     float cam[4];
 };
-
-struct Built { std::string vs, fs, msl; };
-
-#if defined(__EMSCRIPTEN__)
-constexpr bool kBuildPrismaMsl = false;
-#else
-constexpr bool kBuildPrismaMsl = true;
-#endif
-
-// Wraps a common-subset body (PrismaMacroReceiverShaders.h) into GLSL ES 3.00 and MSL.
-Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMask, const std::string& defines,
-                   const char* helpers, const char* body, uint32_t depthMask = 0,
-                   const char* mslHelpers = nullptr) {
-    Built b;
-    b.vs = "layout(location = 0) in vec2 a_pos;\nout vec2 v_screen;\n"
-           "void main() { v_screen = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
-    std::string block = "layout(std140) uniform U0 {";
-    std::string mstruct, mlocals;
-    if constexpr (kBuildPrismaMsl) mstruct = "struct U0 {";
-    for (size_t i = 0; i < fieldCount; ++i) {
-        block += std::string(" vec4 ") + fields[i] + ";";
-        if constexpr (kBuildPrismaMsl) {
-            mstruct += std::string(" float4 ") + fields[i] + ";";
-            mlocals += std::string("    const float4 ") + fields[i] + " = u." + fields[i] + ";\n";
-        }
-    }
-    block += " };\n";
-    if constexpr (kBuildPrismaMsl) mstruct += " };\n";
-    const std::string common = "#define TUV(p) (px.z > 0.5 ? vec2((p).x, 1.0 - (p).y) : (p))\n"
-                               "#define TDIR(d) (px.z > 0.5 ? vec2((d).x, -(d).y) : (d))\n";
-    std::string gTex, mArgs, gMacros, mMacros;
-    // Slot 9 is reserved for Auto Exposure when the postfx graph uses
-    // all four authored texture slots (5,6,7,8). Slots 10..13: lens flare,
-    // lens dirt, anamorphic streaks, halation (GLES/Metal guarantee 16).
-    for (int t = 0; t < 14; ++t) {
-        if (!(texMask & (1u << t))) continue;
-        const std::string n = std::to_string(t);
-        gTex += "uniform sampler2D tex" + n + ";\n";
-        gMacros += "#define TEX" + n + "(p) texture(tex" + n + ", p)\n";
-        const bool isDepth = (depthMask & (1u << t)) != 0;
-        // Native receiver colour and packed provenance share exact integer slots.
-        if((t==0||t==1||t==5||t==6)&&!isDepth){
-            gMacros += "#define FETCH"+n+"(p) texelFetch(tex"+n+", ivec2(p), 0)\n";
-            if constexpr (kBuildPrismaMsl)
-                mMacros += "#define FETCH"+n+"(p) tex"+n+".read(uint2(p), 0)\n";
-        }
-        if constexpr (kBuildPrismaMsl) {
-            mArgs += std::string(", ") + (isDepth ? "depth2d<float>" : "texture2d<float>") +
-                     " tex" + n + " [[texture(" + n + ")]], sampler tex" + n + "_s [[sampler(" + n + ")]]";
-            mMacros += "#define TEX" + n + "(p) " + (isDepth ? "vec4(" : "") +
-                       "tex" + n + ".sample(tex" + n + "_s, p)" + (isDepth ? ")" : "") + "\n";
-        }
-    }
-    b.fs = defines + block + gTex + "in vec2 v_screen;\nout vec4 o_color;\n" + common + gMacros +
-           "#define RETURN(c) { o_color = (c); return; }\n#define PF_FN\n" + (helpers ? helpers : "") +
-           "void main() {\n    vec2 s = v_screen;\n" + body + "}\n";
-    if constexpr (kBuildPrismaMsl)
-        b.msl = "#include <metal_stdlib>\nusing namespace metal;\n" + defines +
-            "#define vec2 float2\n#define vec3 float3\n#define vec4 float4\n" + mstruct +
-            "struct VIn { float2 pos [[attribute(0)]]; };\nstruct VOut { float4 pos [[position]]; float2 screen; };\n"
-            "vertex VOut vs_main(VIn in [[stage_in]]) { VOut o; o.pos = float4(in.pos, 0.0, 1.0); o.screen = in.pos * 0.5 + 0.5; return o; }\n" +
-            common + mMacros + "#define RETURN(c) return (c)\n#define PF_FN static\n" + (mslHelpers ? mslHelpers : (helpers ? helpers : "")) +
-            "fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]]" + mArgs + ") {\n" + mlocals +
-            "    vec2 s = in.screen;\n" + body + "}\n";
-    return b;
-}
 
 void put(float* d, float a, float b, float c, float e) { d[0] = a; d[1] = b; d[2] = c; d[3] = e; }
 
@@ -1883,46 +1811,10 @@ gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayPr
     // Memoize failures as well: no unbounded per-frame compilation retry.
     auto& result=macroPlanarReceiverPrograms_[key];
     try{
-        std::vector<std::string> names;
-        for(const auto* name:kTemporalFields)names.emplace_back(name);
-        prisma::appendMacroReceiverFields(names,largeTriangle?uint32_t(macro::maxSurfaceRayTriangleLargeMappingRows):
-            macro::maxTemporalReceiverSources);
-        macro::appendSurfaceRayPlanarResolveFields(names);
-        if(second)macro::appendSurfaceRayPlanarResolveFields(names,true);
-        if(virtualTriangle)names.emplace_back("triVirtualInfo");
-        else if(largeTriangle)macro::appendSurfaceRayTriangleLargeFields(names);
-        else if(triangle)macro::appendSurfaceRayTriangleResolveFields(names);
-        std::vector<const char*> fields;fields.reserve(names.size());
-        for(const auto& name:names)fields.push_back(name.c_str());
-        const auto body=virtualTriangle?prisma::macroTriangleVirtualReceiverResolveBody():
-            largeTriangle?prisma::macroTriangleLargeReceiverResolveBody():
-            triangle?prisma::macroTriangleReceiverResolveBody():prisma::macroPlanarReceiverResolveBody(second!=nullptr);
-        if(body.empty())return {};
-        const auto graph=macro::surfaceRayPairShaderFunctions(p);
-        const auto common=std::string(prisma::kTemporalResolveHelpers)+prisma::kMacroReceiverHelpers;
-        auto glsl=common+texture_graph::gpu::materializedGlsl(graph)+prisma::kMacroPlanarResolveHelpers;
-        // Both independent roots and the four history taps share one compiled
-        // tracer. Inlining the specialized graph at every site can spend
-        // minutes in the Metal compiler before displaying the first frame.
-        auto msl=std::string("\n#pragma clang fp reassociate(off) contract(off)\n"
-            "#define NEMI_PAIRED_RAY_FRAGMENT 1\n"
-            "#define sqrt(x) metal::precise::sqrt(x)\n")+
-            common+texture_graph::gpu::metalSource(graph)+prisma::kMacroPlanarResolveHelpers;
-        if(second){
-            const auto next=prisma::macroPlanarSecondGraph(*second);
-            if(next.empty())return {};
-            const auto helpers=prisma::macroPlanarSecondSymbols(prisma::kMacroPlanarResolveHelpers);
-            glsl+=texture_graph::gpu::materializedGlsl(next)+helpers;
-            msl+=next+helpers;
-        }
-        if(triangle){glsl+=prisma::kMacroTriangleResolveHelpers;msl+=prisma::kMacroTriangleResolveHelpers;}
-        if(largeTriangle){glsl+=prisma::kMacroTriangleLargeResolveHelpers;msl+=prisma::kMacroTriangleLargeResolveHelpers;}
-        if(virtualTriangle){glsl+=prisma::kMacroTriangleVirtualResolveHelpers;msl+=prisma::kMacroTriangleVirtualResolveHelpers;}
-        const Built b=buildProgram(fields.data(),fields.size(),virtualTriangle?255u:127u,"",
-            glsl.c_str(),body.c_str(),1u<<3,msl.c_str());
-        if(b.vs.size()+b.fs.size()+b.msl.size()>macro::maxSurfaceRayPlanarResolveSourceBytes)return {};
+        const auto texts=macro_history::texts({bytesNeeded,&p,second,virtualTriangle?128:largeTriangle?16:triangle?2:0});
+        if(texts.fragment.size()+texts.metal.size()>macro::maxSurfaceRayPlanarResolveSourceBytes)return {};
         gfx::ShaderDesc sd;
-        sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
+        sd.glslVertex=texts.vertex.c_str();sd.glslFragment=texts.fragment.c_str();sd.msl=texts.metal.c_str();
         sd.textureSlots=virtualTriangle?8:7;sd.uniformSlots=1;sd.linearTarget=true;
         sd.label=virtualTriangle?"PRISMA paired virtual triangle graph history":largeTriangle?"PRISMA paired large triangle graph history":
             triangle?"PRISMA paired triangle graph history":"PRISMA paired planar graph history";
@@ -1942,21 +1834,9 @@ gfx::PipelineHandle Prisma::program(Prog p) {
     if (pipes_[p].valid() || failed_[p]) return pipes_[p];
     if(p==kMacroReceiverResolve||p==kMacroReceiverStore){
         const bool resolve=p==kMacroReceiverResolve;
-        std::vector<std::string> names;
-        for(const auto* name:kTemporalFields)names.emplace_back(name);
-        if(resolve)prisma::appendMacroReceiverFields(names);
-        std::vector<const char*> fields;fields.reserve(names.size());
-        for(const auto& name:names)fields.push_back(name.c_str());
-        const auto body=resolve?prisma::macroReceiverResolveBody():prisma::macroReceiverStoreBody();
-        if(body.empty()){failed_[p]=true;return {};}
-        const std::string helpers=std::string(resolve?prisma::kTemporalResolveHelpers:"")+
-            prisma::kMacroReceiverHelpers;
-        // Slots 3/5: actual depth and current raw owner metadata; slot 6
-        // previous validated owner/depth. Store samples only slots 3/5.
-        Built b=buildProgram(fields.data(),fields.size(),resolve?127u:40u,"",
-            helpers.c_str(),body.c_str(),1u<<3);
+        const auto texts=resolve?macro_history::texts({sizeof(ReceiverTemporalUniforms)}):macro_history::storing(sizeof(TemporalUniforms));
         gfx::ShaderDesc sd;
-        sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
+        sd.glslVertex=texts.vertex.c_str();sd.glslFragment=texts.fragment.c_str();sd.msl=texts.metal.c_str();
         sd.textureSlots=resolve?7:6;sd.uniformSlots=1;sd.linearTarget=true;
         sd.label=resolve?"PRISMA receiver-aware temporal resolve":"PRISMA verified receiver history store";
         shaders_[p]=dev_->createShader(sd);

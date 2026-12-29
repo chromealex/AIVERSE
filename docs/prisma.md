@@ -4255,7 +4255,7 @@ encoded and change the frame in its direction), `prisma_style_presets_fresh`.
 
 Both SSR paths share one algorithm: the PRISMA `screenSpaceReflections` pass
 (`shaders/prisma_rays.fdg` `reflections`) and the renderer's forward SSR of the trace tier
-(`Shaders.h` `NEMI_GLSL_SSR_AT` / `NEMI_MSL_SSR`: `ssrWater` for water, `ssrTrace`
+(`screen_rays.fdg`: `ssrWater` for water, `ssrTrace`
 with the material roughness for glossy PBR models, `NEMI_MODEL_SSR`).
 
 - The ray is clipped in front of the camera and to the viewport, then marched in equal
@@ -4387,7 +4387,7 @@ light nothing diffusely. Changes (shared engine, GLSL + MSL kept in step):
 - `screenSpaceReflections.surfaceGBuffer` defaults to 1 (explicit 0 keeps the depth-normal path).
 - `PostFrame::forwardModelReflections`: when Renderer3D's forward model SSR traced the opaque models, the
   G-buffer SSR leaves model pixels to it (`p3.w = 0`, `PrismaStats::ssrSkipsModelPixels`).
-- SSR lobe wider than the tap footprint: forward `ssrTrace` (Shaders.h) and `kSsr` fade the hit by
+- SSR lobe wider than the tap footprint: forward `ssrTrace` (`screen_rays.fdg`) and `kSsr` fade the hit by
   (0.03 / lobe radius)^2, handing rough reflections to the prefiltered probe / environment.
 - `autoExposure.darkAdaptation` / `darkEV` (kExposureAdapt): above darkEV only (1 - darkAdaptation) of
   each further stop is applied; 0 = the old full adaptation.

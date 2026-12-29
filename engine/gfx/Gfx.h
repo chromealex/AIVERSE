@@ -1208,7 +1208,9 @@ public:
     // A vertex override must have both vertex-input and storage usage.
     virtual bool computeVertexStreamReadable(BufferHandle) const {return false;}
     virtual bool computeIndexStreamReadable(BufferHandle) const {return false;}
-    virtual bool bindComputeGeometryRead(int,BufferHandle) {return false;}
+    // `current`: a buffer that changes may be bound too; the kernel reads the
+    // version that a draw at this point of the frame would read.
+    virtual bool bindComputeGeometryRead(int,BufferHandle,bool current=false) {(void)current;return false;}
     virtual void setComputeTexture(int,TextureHandle) {}
     // Explicit writable binding: false unless a compute encoder is active
     // and the texture was created with TextureDesc::storage=true.

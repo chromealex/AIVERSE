@@ -54,7 +54,7 @@ public:
     bool computeIndexStreamReadable(gfx::BufferHandle h)const override{
         return computeGeometryReadable(h)&&(bufferTypes.at(h.id)==gfx::BufferType::Index||bufferTypes.at(h.id)==gfx::BufferType::Storage);
     }
-    bool bindComputeGeometryRead(int slot,gfx::BufferHandle h)override{
+    bool bindComputeGeometryRead(int slot,gfx::BufferHandle h,bool)override{
         if(!computeGeometryReadable(h))return false;setComputeBuffer(slot,h);return true;
     }
     bool copyStorageBufferChecked(gfx::BufferHandle src,gfx::BufferHandle dst,size_t bytes,size_t so,size_t to)override{

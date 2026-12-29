@@ -29,14 +29,14 @@ struct Curve {
 // Masks are authored in common effect-local coordinates. Multiple masks intersect
 // by multiplication. Invert for subtraction; outside a mask's active time it is identity.
 inline constexpr size_t kMaxMasks=16;
-enum class MaskShape : uint8_t { Ellipsoid, Box };
+enum class MaskShape : uint32_t { Ellipsoid, Box };
 struct Mask {
     MaskShape shape=MaskShape::Ellipsoid;
     float3 center{}, radius{1,1,1}, drift{};
     float start=0, duration=120, period=120;
     Curve strength{1,1,1,.5f};
     float feather=.2f; // fraction of normalized radius
-    bool invert=false;
+    uint32_t invert=0;
     bool valid() const {
         return (shape==MaskShape::Ellipsoid||shape==MaskShape::Box)&&
             volume::bounded(center,1e4f)&&volume::bounded(drift,100)&&
@@ -67,7 +67,7 @@ struct Mask {
 };
 
 // Generic analytic support shapes, not an effect-specific renderer.
-enum class PartShape : uint8_t { Ellipsoid, TaperedColumn, Sheet, Plume, BranchSheet, IsoFront };
+enum class PartShape : uint32_t { Ellipsoid, TaperedColumn, Sheet, Plume, BranchSheet, IsoFront };
 // Approximate scene-linear warm thermal palette (not a calibrated Planck spectrum).
 inline float3 thermalTint(float kelvin){
     const auto mix=[](float3 a,float3 b,float t){return a+(b-a)*t;};
@@ -114,17 +114,18 @@ struct Part {
         return a<duration;
     }
 };
+// Read and written in place by engine/fledge/volume_records.fdg, so these structs hold only words of 4 bytes, in its order.
 struct Definition {
     float3 origin{}, drift{};
     float scale=1, timeScale=1, timeOffset=0;
     Curve strength{};
     float envelopeDuration=1;
     Transport transport{};
-    std::array<Part,kMaxParts> parts{};
-    size_t count=0;
-    std::array<Mask,kMaxMasks> masks{};
-    size_t maskCount=0;
     uint32_t globalMaskBits=0;
+    uint32_t count=0;
+    std::array<Part,kMaxParts> parts{};
+    uint32_t maskCount=0;
+    std::array<Mask,kMaxMasks> masks{};
     bool valid() const {
         if(!volume::bounded(origin,1e6f)||!volume::bounded(drift,100)||
            !volume::between(scale,.01f,100)||!volume::between(timeScale,.001f,16)||
