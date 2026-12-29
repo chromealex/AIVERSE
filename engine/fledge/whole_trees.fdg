@@ -1,0 +1,558 @@
+// Models of trees with all their levels of detail (engine/render/TreeModel.cpp): by the recipe of a profile, one node for each branch, one mesh of all
+// branches, grown towards the light with pictures of real shoots, bare, and as a row of ages.
+// GPU-TWIN: exempt, once for each kind of tree when a place is loaded
+use drawn_model
+use math
+use model_draft
+use plant_macro
+use scene_groups
+use sprig
+use sprig_picture
+use subsurface
+use tree_curves
+use tree_foliage
+use tree_life
+use tree_mesh
+use tree_model
+use tree_species
+use trees
+use vectors
+use whole_model
+
+// What a kind of tree is (terraweave::TreeProfile).
+struct Profile {
+	kind: long // number of the species
+	recipe: trees.Recipe // the heights and the trunk are also for one that grows
+	grown: int // 1 + its place in tree_species.all(), or 0: it is made by the recipe
+	crown: int // cm of a grown one, 0: as its species has it
+}
+
+struct Standing {
+	tree: tree_mesh.Tree
+	tall, crown: int // cm
+}
+
+const _THICK = 220 // branches at most, where it is seen from near
+
+fn species(p: Profile) -> tree_species.Species! {
+	let all = tree_species.all()
+	if p.grown<1||p.grown>len(all) { fail("TerraWeave grown form") }
+	return all[p.grown-1]
+}
+
+fn form(p: Profile, seed: u64) -> trees.Form! {
+	let row = trees.sized(species(p)?.form, p.recipe.low, p.recipe.high, p.recipe.trunk, long(p.crown), p.kind, seed)
+	if len(row)==0 { fail("TerraWeave grown tree size") }
+	return trees.form_of(row)
+}
+
+fn _of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, tall, crown: int) -> Standing {
+	return Standing { tree: tree_mesh.Tree { branches, leaves, seed, height: f32(tall) }, tall, crown }
+}
+
+// The branches of a tree as `detail` (trees.NEAR and so on) needs them.
+fn stand(p: Profile, seed: u64, detail: int) -> Standing! {
+	if p.grown>0 {
+		let f = form(p, seed)?
+		if detail==trees.PICTURE { return _of([], [], seed, int(f.height_cm), int(f.crown_cm)) }
+		if !trees.sound(f) { fail("TerraWeave Arbor growth form") }
+		return _thick(trees.grow(f, seed), f, seed, detail==trees.NEAR ? _THICK : detail==trees.MIDDLE ? 80 : 24, [])
+	}
+	let size = trees.recipe_size(p.recipe, p.kind, seed, detail)
+	if size.height==0 { fail("TerraWeave Arbor profile") }
+	let branches = array(size.branches, trees.Bough { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, from: 0, to: 0, parent: -1 })
+	let leaves = array(size.leaves, trees.Tuft { x: 0, y: 0, z: 0, radius: 0, bits: 0, branch: -1 })
+	if size.branches>0 { trees.recipe(p.recipe, p.kind, seed, detail, branches, leaves) }
+	return _of(branches, leaves, seed, size.height, size.crown)
+}
+
+// `owner` gets for each chain of the wood the branch that it belongs to.
+fn _thick(w: trees.Wood, f: trees.Form, seed: u64, most: int, owner: [int]) -> Standing {
+	let chains = trees.chains(w)
+	let room = min(most, chains)+1
+	let branches = array(room, trees.Bough { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, from: 0, to: 0, parent: -1 })
+	let leaves = array(room, trees.Tuft { x: 0, y: 0, z: 0, radius: 0, bits: 0, branch: -1 })
+	while len(owner)<chains { push(owner, 0) }
+	let count = trees.thick(w, seed, min(most, chains), owner, branches, leaves)
+	return _of(branches[0..count], leaves[0..count], seed, int(f.height_cm), int(f.crown_cm))
+}
+
+// The mesh of a tree with what `look.dead` leaves of it, or of its branch `only`.
+fn meshed(t: tree_mesh.Tree, look: tree_curves.Look, only: int, outer: bool) -> tree_foliage.Mesh! {
+	if !tree_mesh.sound(look)||only<-1||only>=len(t.branches) { fail("TerraWeave Arbor mesh settings or branch") }
+	var left = t
+	if look.dead!=0&&len(t.branches)>0 {
+		let branches = copy(t.branches)
+		let leaves = copy(t.leaves)
+		let count = trees.age(branches, leaves, t.seed, look.dead)
+		if count<0 { fail("TerraWeave Arbor requires preceding parents") }
+		left = tree_mesh.Tree { branches, leaves: leaves[0..count], seed: t.seed, height: t.height }
+	}
+	if let m = tree_mesh.mesh(left, look, only, outer, tree_mesh.whole(), false) { return m }
+	fail("TerraWeave Arbor requires preceding parents")
+}
+
+// One branch alone; `level` is 0 to 2, from the finest.
+fn branch(t: tree_mesh.Tree, i, level: int, look: tree_curves.Look) -> tree_foliage.Mesh! {
+	let own = tree_model.branch_cut(look, i==0, level)
+	if own.curved { return meshed(t, own, i, level>0) }
+	var b = t.branches[i]
+	b.parent = -1 // only for the mesh; the node keeps the real one
+	let leaves: [trees.Tuft] = []
+	for l in t.leaves {
+		if l.branch!=i { continue }
+		var one = l
+		one.branch = 0
+		push(leaves, one)
+	}
+	// The outermost tuft stays, so that a branch does not change as a whole.
+	let few = level>0&&len(leaves)>1 ? [leaves[len(leaves)-1]] : leaves
+	return meshed(tree_mesh.Tree { branches: [b], leaves: few, seed: t.seed, height: t.height }, own, -1, false)
+}
+
+// A model, and for each of its vertices the branch that it is of, -1 if that is not known.
+struct Made {
+	w: whole_model.Whole
+	owners: [int]
+}
+
+fn _empty(id: u64, path: str) -> Made {
+	let w = whole_model.whole(id, path)
+	w.drawn.own_shadow_detail = true // the levels are made here, the camera and the shadows choose them on their own
+	w.wishes.simpler = false
+	return Made { w, owners: [] }
+}
+
+fn _add(m: Made, d: tree_model.Drawn, name: str, known: bool) -> int! {
+	if !d.sound { fail("TerraWeave Arbor mesh: order of materials or an index") }
+	let w = m.w
+	let base = len(w.vertices)
+	let first = len(w.indices)
+	for p in d.points { push(w.vertices, p) }
+	for i in 0..len(d.points) { push(m.owners, known ? d.owners[i] : -1) }
+	for i in d.corners { push(w.indices, base+i) }
+	let parts: [drawn_model.Part] = []
+	if d.wood_corners>0 { push(parts, whole_model.part(first, d.wood_corners, base, d.wood_points, 0)) }
+	if len(d.corners)>d.wood_corners {
+		push(parts, whole_model.part(first+d.wood_corners, len(d.corners)-d.wood_corners, base+d.wood_points, len(d.points)-d.wood_points, 1))
+	}
+	return whole_model.add_mesh(w, name, parts)
+}
+
+fn _close(w: whole_model.Whole, name: str) -> ! {
+	if name!="" { let _ = whole_model.add_node(w, name, -1, 0) }
+	model_draft.tangents(w.vertices, w.indices, 0, len(w.indices))
+	return whole_model.finish(w)
+}
+
+fn _far(w: whole_model.Whole, mesh, first: int, pixels: [f32]) {
+	for i in 0..len(pixels) { push(w.drawn.meshes[mesh].simpler, model_draft.Simpler { mesh: first+i, pixels: pixels[i], bends: [] }) }
+}
+
+// Until a project gives a picture of leaves with alpha, the crossed cards are plain green.
+fn _plain_looks(w: whole_model.Whole, curved: bool, name: str, own_colours: bool) {
+	let bark = drawn_model.plain_look()
+	bark.colour = vec4(0.31, 0.18, 0.11, 1.0)
+	bark.rough = 0.9
+	let leaves = drawn_model.plain_look()
+	leaves.colour = vec4(0.21, 0.43, 0.16, 1.0)
+	leaves.rough = 0.85
+	leaves.both_sides = true
+	if curved { _let_through(leaves) }
+	leaves.vertex_colours = own_colours // else the alpha of the points is how they move in the wind
+	let _bark = whole_model.add_look(w, name+" Bark", bark)
+	let _ = whole_model.add_look(w, name+" Foliage", leaves)
+}
+
+fn _let_through(l: drawn_model.Look) { if let b = subsurface.preset("foliage") { l.block = b } }
+
+fn _sound(look: tree_curves.Look, middle, far: f32, what: str) -> ! {
+	if !model_draft.finite(middle)||!model_draft.finite(far)||middle<=far||far<=0.0||look.sides<3||look.sides>16||look.planes<1||look.planes>2 { fail(what) }
+}
+
+// By its profile, each level a tree of its own with fewer branches.
+fn by_recipe(id: u64, p: Profile, seed: u64, look: tree_curves.Look) -> Made! {
+	let m = _empty(id, $"terraweave/arbor/{p.kind}/{seed}")
+	_plain_looks(m.w, look.curved, "TerraWeave", true)
+	let natural = look.needles||look.broad
+	for level in 0..3 {
+		let t = stand(p, seed, natural ? trees.NEAR : level)?
+		let mesh = meshed(t.tree, tree_model.cut(look, level), -1, false)?
+		let _ = _add(m, tree_model.ordered(mesh.points, mesh.corners, 0.01, -1), $"Arbor LOD{level}", natural||level==0)?
+	}
+	_far(m.w, 0, 1, [tree_model.far_pixels(look, 1), tree_model.far_pixels(look, 2)])
+	_close(m.w, "TerraWeave Arbor")?
+	return m
+}
+
+// A node with three levels for each branch, so that the near side of a large tree is finer than its far one.
+fn by_branches(id: u64, p: Profile, seed: u64, look: tree_curves.Look, middle, far: f32) -> Made! {
+	_sound(look, middle, far, "TerraWeave BranchLOD settings")?
+	let t = stand(p, seed, trees.NEAR)?
+	let m = _empty(id, $"terraweave/arbor-branches/{p.kind}/{seed}")
+	_plain_looks(m.w, look.curved, "TerraWeave Branch", false)
+	for b in 0..len(t.tree.branches) {
+		let first = len(m.w.drawn.meshes)
+		for level in 0..3 {
+			let before = len(m.owners)
+			let mesh = branch(t.tree, b, level, look)?
+			let _ = _add(m, tree_model.ordered(mesh.points, mesh.corners, 0.01, max(1, t.tall)), $"Arbor branch {b} LOD{level}", true)?
+			for i in before..len(m.owners) { m.owners[i] = b }
+		}
+		_far(m.w, first, first+1, [middle, far])
+		let _ = whole_model.add_node(m.w, b==0 ? "Arbor trunk" : $"Arbor branch {b}", t.tree.branches[b].parent, first)
+	}
+	_close(m.w, "")?
+	return m
+}
+
+// All branches in one mesh for each level.
+fn as_one(id: u64, p: Profile, seed: u64, look: tree_curves.Look, middle, far: f32) -> Made! {
+	_sound(look, middle, far, "TerraWeave tree LOD settings")?
+	let t = stand(p, seed, trees.NEAR)?
+	let m = _empty(id, $"terraweave/arbor-tree/{p.kind}/{seed}")
+	_plain_looks(m.w, look.curved, "TerraWeave Branch", false)
+	for level in 0..3 {
+		let points: [tree_foliage.Skin] = []
+		let corners: [int] = []
+		for b in 0..len(t.tree.branches) {
+			let mesh = branch(t.tree, b, level, look)?
+			let base = len(points)
+			for s in mesh.points {
+				var one = s
+				one.owner = b
+				push(points, one)
+			}
+			for i in mesh.corners { push(corners, base+i) }
+		}
+		let _ = _add(m, tree_model.merged(points, corners, max(1, t.tall)), $"Arbor tree LOD{level}", true)?
+	}
+	_far(m.w, 0, 1, [middle, far])
+	_close(m.w, "Arbor tree")?
+	return m
+}
+
+// Trees that grow
+
+struct Fine {
+	sprig: int // pixels of a sprig in the picture of colours, the others have half
+	middle, far: f32 // pixels of the whole tree on the screen
+	finest: int // trees.MIDDLE leaves out the closest detail: less to grow, load and draw
+	small_bark: bool
+}
+
+fn fine() -> Fine = Fine { sprig: 384, middle: 420.0, far: 130.0, finest: trees.NEAR, small_bark: false }
+
+struct LeafPictures {
+	images: [whole_model.Image] // colour, relief, surface
+	size: f32 // cm of the largest sprig
+}
+
+// Pictures that several trees share; who loads a place keeps one.
+struct Paints {
+	leaves: {str: LeafPictures}
+	bark: {str: [whole_model.Image]}
+}
+
+fn paints() -> Paints = Paints { leaves: {}, bark: {} }
+
+fn _atlas(size: int) -> sprig_picture.Atlas {
+	let bytes = size*size*4
+	return sprig_picture.Atlas { size, colour: array(bytes, 0), normal: array(bytes, 0), surface: array(bytes, 0) }
+}
+
+fn _still(name: str, wide, tall: int, pixels: [u8], repeats: bool) -> whole_model.Image {
+	let i = whole_model.image(name, wide, tall, pixels)
+	i.repeats = repeats
+	return i
+}
+
+fn _halved(from: whole_model.Image, name: str, repeats: bool) -> whole_model.Image {
+	let wide = from.wide/2
+	let tall = from.tall/2
+	let out: [u8] = array(wide*tall*4, 0)
+	tree_model.halved(from.pixels, from.wide, from.tall, out)
+	return _still(name, wide, tall, out, repeats)
+}
+
+// Four shoots in a row, and the row once for each step of light.
+fn _leaf_pictures(all: Paints, s: tree_species.Species, cell: int) -> LeafPictures {
+	let key = $"{s.leaf}/{s.sides}/{s.bough}/{cell}"
+	if has(all.leaves, key) { return all.leaves[key] }
+	let wide = cell*tree_model.SPRIGS
+	let atlas = _atlas(wide)
+	let sprigs = map(range(0, tree_model.SPRIGS), k => sprig.card(s.leaf, u64(98+k), s.sides, f32(s.bough)*0.001))
+	var size: f32 = 0.0
+	for one in sprigs { size = max(size, one.size) }
+	for k in 0..tree_model.SPRIGS { sprig_picture.paint(atlas, sprigs[k], k*cell, 0, cell, cell, size, 2) }
+	sprig_picture.bleed(atlas)
+	let tall = cell*tree_model.LIGHTS
+	let row = wide*cell*4
+	let colour: [u8] = array(row*tree_model.LIGHTS, 0)
+	let relief: [u8] = array(row*tree_model.LIGHTS, 0)
+	let surface: [u8] = array(row*tree_model.LIGHTS, 0)
+	tree_model.sunlit(atlas.colour, cell, wide, colour)
+	tree_model.shaded(atlas.surface, cell, wide, surface)
+	for i in 0..len(relief) { relief[i] = atlas.normal[i%row] }
+	let out = LeafPictures {
+		images: [_still("TerraWeave sprigs", wide, tall, colour, false), _halved(_still("", wide, tall, relief, false), "TerraWeave sprigs relief", false),
+			_halved(_still("", wide, tall, surface, false), "TerraWeave sprigs surface", false)],
+		size
+	}
+	out.images[0].keeps_cover = true
+	all.leaves[key] = out
+	return out
+}
+
+const _BARK_PIXELS = 512
+
+// A tile of 60 cm: colour, relief, and occlusion with roughness.
+fn _bark_pictures(all: Paints, bark: str) -> [whole_model.Image] {
+	let kind = bark=="palm_bark"||bark=="birch_bark" ? bark : "oak_bark"
+	if has(all.bark, kind) { return all.bark[kind] }
+	let tile = _atlas(_BARK_PIXELS)
+	var wood = vectors.vec(0.135, 0.106, 0.078)
+	if kind=="palm_bark" {
+		plant_macro.paint_palm(tile, 60.0, 8, 11)
+		wood = vectors.vec(0.20, 0.178, 0.148) // the grey stem of a coconut palm
+	} else if kind=="birch_bark" {
+		plant_macro.paint_bark(tile, 0.1, 11)
+		wood = vectors.vec(0.30, 0.27, 0.21)
+	} else { plant_macro.paint_bark(tile, 0.8, 11) }
+	let colour: [u8] = array(len(tile.colour), 0)
+	let surface: [u8] = array(len(tile.colour), 0)
+	plant_macro.colour_bark(tile.colour, wood, colour, surface)
+	let out = [_still("TerraWeave bark", _BARK_PIXELS, _BARK_PIXELS, colour, true), _still("TerraWeave bark relief", _BARK_PIXELS, _BARK_PIXELS, tile.normal, true),
+		_still("TerraWeave bark surface", _BARK_PIXELS, _BARK_PIXELS, surface, true)]
+	all.bark[kind] = out
+	return out
+}
+
+// A model may change what it says of a picture, but not the pixels.
+fn _shared(i: whole_model.Image) -> whole_model.Image {
+	let out = _still(i.name, i.wide, i.tall, i.pixels, i.repeats)
+	out.keeps_cover = i.keeps_cover
+	return out
+}
+
+fn _bark_look(w: whole_model.Whole, all: Paints, s: tree_species.Species, small: bool) -> drawn_model.Look {
+	let first = len(w.images)
+	for i in _bark_pictures(all, s.bark) { let _ = whole_model.add_image(w, small ? _halved(i, i.name, true) : _shared(i)) }
+	let l = drawn_model.plain_look()
+	l.rough = 1.0
+	l.vertex_colours = false
+	l.colour = vec4(s.red, s.green, s.blue, 1.0)
+	l.picture = first
+	l.normals = first+1
+	l.metal_picture = first+2
+	l.occlusion_picture = first+2
+	l.uv_size = vec2(2.0) // the wood repeats every 120 cm
+	return l
+}
+
+fn _finish_grown(m: Made, f: Fine) -> ! {
+	let w = m.w
+	_far(w, 0, 1, len(w.drawn.meshes)==3 ? [f.middle, f.far] : [f.far])
+	let _ = whole_model.add_node(w, "Grown tree", -1, 0)
+	model_draft.tangents(w.vertices, w.indices, 0, len(w.indices))
+	for i in 0..len(w.vertices) { w.vertices[i].tw = 0.0-w.vertices[i].tw } // it follows the rows of a picture down, the relief of leaves and bark is +y up
+	return whole_model.finish(w)
+}
+
+struct _Growing {
+	kind: tree_species.Species
+	form: trees.Form
+	wood: trees.Wood
+	owner: [int]
+}
+
+fn _growing(p: Profile, seed: u64) -> _Growing! {
+	let kind = species(p)?
+	let f = form(p, seed)?
+	if !trees.sound(f) { fail("TerraWeave Arbor growth form") }
+	let wood = trees.grow(f, seed)
+	let owner: [int] = []
+	let _ = _thick(wood, f, seed, _THICK, owner)
+	return _Growing { kind, form: f, wood, owner }
+}
+
+fn grown(id: u64, all: Paints, p: Profile, seed: u64, f: Fine) -> Made! {
+	if f.sprig<64||f.sprig>1024||f.sprig%8!=0||!(f.middle>f.far)||!(f.far>0.0)||f.finest>trees.MIDDLE { fail("TerraWeave grown tree model settings") }
+	let g = _growing(p, seed)?
+	let sprigs = tree_foliage.sprigs(g.wood, g.form, seed, g.owner, tree_model.SPRIGS)
+	let m = _empty(id, $"terraweave/grown-tree/{g.kind.name}/{p.kind}/{seed}")
+	let pictures = _leaf_pictures(all, g.kind, f.sprig)
+	for i in pictures.images { let _ = whole_model.add_image(m.w, _shared(i)) }
+	let bark = _bark_look(m.w, all, g.kind, f.small_bark)
+	let leaves = drawn_model.plain_look()
+	leaves.rough = 1.0
+	leaves.vertex_colours = false
+	leaves.alpha = model_draft.Alpha.Mask
+	leaves.cutoff = 0.4
+	leaves.picture = 0
+	leaves.normals = 1
+	leaves.metal_picture = 2
+	leaves.occlusion_picture = 2
+	_let_through(leaves)
+	let _bark = whole_model.add_look(m.w, "TerraWeave Branch Bark", bark)
+	let _ = whole_model.add_look(m.w, "TerraWeave Branch Foliage", leaves)
+	let palm = g.form.crown==trees.PALM
+	for level in f.finest..3 {
+		var d = tree_foliage.detail(level, pictures.size*f32(g.kind.sprig)*0.001, len(sprigs))
+		if g.kind.sides>0&&level==trees.NEAR { d.sprigs = 7600 }
+		d.cells = tree_model.SPRIGS
+		let mesh = tree_foliage.dressed(g.wood, g.form, seed, g.owner, sprigs, d)
+		// After the thinning, when a card has the light of its group.
+		tree_model.light_rows(mesh.points, (d.bends+1)*(palm ? d.columns : 2), palm ? len(sprigs) : -1)
+		let _ = _add(m, tree_model.used(mesh.points, mesh.corners), $"Grown tree LOD{level}", true)?
+	}
+	_finish_grown(m, f)?
+	return m
+}
+
+// Without leaves, for the winter and for dead ones.
+fn bare(id: u64, all: Paints, p: Profile, seed: u64, f: Fine) -> Made! {
+	let g = _growing(p, seed)?
+	let m = _empty(id, $"terraweave/bare-tree/{g.kind.name}/{p.kind}/{seed}")
+	let _ = whole_model.add_look(m.w, "TerraWeave Branch Bark", _bark_look(m.w, all, g.kind, false))
+	for level in 0..3 {
+		let mesh = tree_foliage.Mesh { points: [], corners: [] }
+		tree_foliage.wood(mesh, g.wood, g.form, seed, g.owner, tree_foliage.bare(level, f32(g.form.trunk_cm)))
+		let _ = _add(m, tree_model.used(mesh.points, mesh.corners), $"Grown tree LOD{level}", true)?
+	}
+	_finish_grown(m, f)?
+	return m
+}
+
+// A tree that ages
+
+struct Life {
+	kind: long
+	tree: tree_mesh.Tree
+	plan: tree_life.Plan
+}
+
+struct Age {
+	state: tree_life.State
+	size: int // of the whole tree in 1/1000
+}
+
+fn life(p: Profile, seed: u64) -> Life! {
+	let t = stand(p, seed, trees.NEAR)?
+	if let plan = tree_life.plan(t.tree.branches, t.tree.leaves, seed) { return Life { kind: p.kind, tree: t.tree, plan } }
+	fail("TerraWeave Arbor life needs a trunk and preceding parents")
+}
+
+fn at_age(id: u64, l: Life, look: tree_curves.Look, a: Age) -> Made! {
+	for x in [a.state.grown, a.state.cover, a.state.aging, a.state.dead] { if x<0||x>1000 { fail("TerraWeave Arbor life state") } }
+	if a.size<0||a.size>2000 { fail("TerraWeave Arbor life state") }
+	let view = tree_life.room(len(l.tree.branches), len(l.tree.leaves))
+	tree_life.view(l.tree.branches, l.tree.leaves, l.plan, a.state, view)
+	let m = _empty(id, $"terraweave/arbor-life/{l.kind}/{l.tree.seed}")
+	m.w.wishes.shared = false // its vertices change
+	_plain_looks(m.w, look.curved, "TerraWeave", true)
+	let scale = f32(0.01)*f32(a.size)*f32(0.001)
+	for level in 0..3 {
+		var own = tree_model.cut(look, level)
+		own.cover = 1000
+		if !tree_mesh.sound_age(view, own, len(l.tree.branches), len(l.tree.leaves)) { fail("TerraWeave Arbor growth view") }
+		if !tree_mesh.sound(own) { fail("TerraWeave Arbor mesh settings or branch") }
+		if let mesh = tree_mesh.mesh(l.tree, own, -1, false, view, true) {
+			let _ = _add(m, tree_model.ordered(mesh.points, mesh.corners, scale, -1), $"Arbor LOD{level}", true)?
+		} else { fail("TerraWeave Arbor requires preceding parents") }
+	}
+	_far(m.w, 0, 1, [tree_model.far_pixels(look, 1), tree_model.far_pixels(look, 2)])
+	_close(m.w, "TerraWeave Arbor")?
+	if !tree_model.mend(m.w.vertices) { fail("TerraWeave Arbor life: nonfinite vertex") }
+	return m
+}
+
+// The vertices of a tree at some ages, all with the same triangles.
+struct Ages {
+	w: whole_model.Whole // its boxes hold the tree at every age
+	at: [f32] // in the units of the caller, rising
+	points: [[tree_model.LifePoint]]
+}
+
+fn ages(id: u64, l: Life, look: tree_curves.Look, at: [f32], states: [Age]) -> Ages! {
+	if len(at)<2||len(at)!=len(states) { fail("TerraWeave Arbor life keys") }
+	for i in 1..len(at) { if !(at[i]>at[i-1]) { fail("TerraWeave Arbor life key ages") } }
+	let first = at_age(id, l, look, states[0])?
+	let out = Ages { w: first.w, at: copy(at), points: [] }
+	var largest = 0
+	var size = -1
+	for k in 0..len(at) {
+		let m = k==0 ? first : at_age(id, l, look, states[k])?
+		if k>0&&!_same_corners(first.w, m.w) { fail("TerraWeave Arbor life: key topology differs") }
+		let key = array(len(m.w.vertices), tree_model.LifePoint { x: 0.0, y: 0.0, z: 0.0, normal: 0, along: 0, u: 0.0, v: 0.0, colour: 0 })
+		tree_model.pack(m.w.vertices, key)
+		push(out.points, key)
+		let own = states[k].state.dead>0 ? 0 : states[k].size
+		if own>size {
+			size = own
+			largest = k
+		}
+	}
+	let w = out.w
+	blend(out, at[largest], w.vertices)
+	whole_model.finish(w)?
+	for mesh in w.drawn.meshes {
+		for p in mesh.parts {
+			let b = [p.low.x, p.low.y, p.low.z, p.high.x, p.high.y, p.high.z]
+			for key in out.points { tree_model.reach(key, w.indices, int(p.first), int(p.count), b) }
+			p.low = vec3(b[0], b[1], b[2])
+			p.high = vec3(b[3], b[4], b[5])
+			mesh.low = scene_groups._smaller(mesh.low, p.low)
+			mesh.high = scene_groups._larger(mesh.high, p.high)
+			w.drawn.low = scene_groups._smaller(w.drawn.low, p.low)
+			w.drawn.high = scene_groups._larger(w.drawn.high, p.high)
+		}
+	}
+	return out
+}
+
+fn _same_corners(a, b: whole_model.Whole) -> bool {
+	if len(a.vertices)!=len(b.vertices)||len(a.indices)!=len(b.indices) { return false }
+	for i in 0..len(a.indices) { if a.indices[i]!=b.indices[i] { return false } }
+	return true
+}
+
+// The tree at an age between those that were made, in `out`, which has room for it.
+fn blend(a: Ages, age: f32, out: [model_draft.DraftVertex]) {
+	let s = tree_model.step(a.at, age)
+	tree_model.blend(a.points[s.first], a.points[min(s.first+1, len(a.points)-1)], s.share, out)
+}
+
+fn _oak() -> Profile {
+	return Profile {
+		kind: 7, grown: 0, crown: 0, recipe: trees.Recipe {
+			low: 800, high: 1500, trunk: 24, crown_start: 280, limbs: 6, limb_length: 380, limb_rise: 220, leaf: 95, shape: trees.BROADLEAF, whorl: 0,
+			round_conifer: false, twigs: 0, droop: 0, round_crown: false, fine_twigs: 0, habit: 0, roundness: 1000, tip_droop: 0
+		}
+	}
+}
+
+fn _look() -> tree_curves.Look {
+	return tree_curves.Look { sides: 6, planes: 2, rings: 6, curve_rings: 4, sprays: 7, cover: 1000, bent: 0, dead: 0, droop: 0.18, two_sided: true, needles: false,
+		compact: false, broad: false, flare: true, leader: true, roots: false, curved: false }
+}
+
+test "a tree by its recipe has three levels" {
+	let m = by_recipe(1, _oak(), 5, _look())?
+	assert len(m.w.drawn.meshes)==3&&len(m.w.drawn.meshes[0].simpler)==2
+	assert m.w.drawn.path=="terraweave/arbor/7/5"
+	assert len(m.owners)==len(m.w.vertices)&&m.owners[0]==0&&m.owners[len(m.owners)-1]==-1
+	assert m.w.drawn.high.y>5.0&&m.w.drawn.high.y<20.0
+}
+
+test "each branch is a node" {
+	let m = by_branches(1, _oak(), 5, _look(), 96.0, 30.0)?
+	let t = stand(_oak(), 5, trees.NEAR)?
+	assert len(m.w.joints)==len(t.tree.branches)&&len(m.w.drawn.meshes)==3*len(m.w.joints)
+	assert m.w.joints[1].parent==0&&m.w.joints[1].name=="Arbor branch 1"
+	let one = as_one(1, _oak(), 5, _look(), 260.0, 110.0)?
+	assert len(one.w.joints)==1&&len(one.w.drawn.meshes)==3
+	var why = ""
+	if let _ = as_one(1, _oak(), 5, _look(), 100.0, 110.0) {} else e { why = e }
+	assert why=="TerraWeave tree LOD settings"
+}
