@@ -23,7 +23,7 @@ int main() {
     bounds[3].lo[0]+=0.125f;
     check(proposeMortonDelta(old,1,1,1,ids,bounds,p));
     check(p.dirtyOrdinals==std::vector<uint32_t>{3});
-    check(sameMortonBounds(old.domain,p.next.domain));
+    check(old.domain.lo==p.next.domain.lo&&old.domain.hi==p.next.domain.hi);
     check(chooseMortonSnapshotRoute(true,old.stamp,p.update)==MortonSnapshotRoute::DirtyRefit);
     old=p.next;
     for (size_t i=0;i<3;++i) bounds[i].hi[1]+=0.125f;

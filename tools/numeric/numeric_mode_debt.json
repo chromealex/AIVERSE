@@ -49,7 +49,6 @@
   "apps/studio-native/StudioWorldProcessDiagnostics.h": 3,
   "demos/order-upgrade/native/CourtyardRules.cpp": 2,
   "engine/actor/ActorBots.cpp": 2,
-  "engine/actor/ActorModule.cpp": 2,
   "engine/actor/ActorMotor.cpp": 7,
   "engine/bots/Combatant.h": 1,
   "engine/bots/Config.h": 2,
