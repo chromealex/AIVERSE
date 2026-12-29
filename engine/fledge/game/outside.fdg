@@ -922,7 +922,6 @@ fn _cube(s: cube_sphere.CubeSphere) -> engine_sphere.CubeSphere[num.Num] = engin
 fn cube_sphere_edges(n: int) -> [num.Num] = engine_sphere.sphere(n, num.zero()).edges
 fn _three(v: vec.V3) -> engine_space.Three[num.Num] = engine_space.Three { x: v.x, y: v.y, z: v.z }
 fn _of_three(v: engine_space.Three[num.Num]) -> vec.V3 = vec.V3 { x: v.x, y: v.y, z: v.z }
-fn cube_sphere_edges(side: int) -> [num.Num] = engine_sphere.sphere(side, num.zero()).edges
 fn cube_sphere_dir_from_face(s: cube_sphere.CubeSphere, face: int, a, b: num.Num) -> vec.V3 = _of_three(engine_sphere.towards(_cube(s), face, a, b))
 fn cube_sphere_cell_center_dir(s: cube_sphere.CubeSphere, id: int) -> vec.V3 = _of_three(engine_sphere.cell_way(_cube(s), id))
 fn cube_sphere_cell_from_dir(s: cube_sphere.CubeSphere, dir: vec.V3) -> int = engine_sphere.cell_at(_cube(s), _three(dir))
