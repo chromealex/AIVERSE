@@ -14,6 +14,7 @@ use box_house
 use breaking_things
 use building_lift
 use building_route
+use capsule_walk
 use capture_face
 use capture_feet
 use capture_file
@@ -104,6 +105,7 @@ use puzzle_rules
 use puzzle_tiles
 use puzzles
 use quests
+use quick_events
 use race
 use race_driver
 use rails
@@ -118,6 +120,9 @@ use root_motion
 use ropes
 use rubble
 use rumours
+use scene_file
+use scene_rules
+use scene_runs
 use senses
 use settlement
 use settlement_bot
@@ -150,6 +155,7 @@ use teams as mind_teams
 use telegraph
 use temper
 use tension
+use time_domains
 use tornado
 use traffic
 use transit
@@ -2699,3 +2705,40 @@ fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
 @export(nemi_fdg_workflows_demand) fn workflows_demand(ids, comes: [long], horizon: long, t: [long], seed: u64, peak: bool, out: [long]) -> bool = workflows.demand(ids, comes, horizon, t, seed, peak, out)
 @export(nemi_fdg_workflows_sound_trial) fn workflows_sound_trial(horizon: long, pools, changes, jobs, steps, more, kept: [long], limits, t: [long]) -> int = workflows.sound_trial(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, limits, t)
 @export(nemi_fdg_workflows_trial) fn workflows_trial(horizon: long, pools, changes, jobs, steps, more, kept: [long], limits, t: [long], seed: u64, out: [long]) -> int = workflows.trial(workflows.Sheet { horizon, pools, changes, jobs, steps, more, kept }, limits, t, seed, out)
+// A person as a capsule in the world of bodies: capsule_walk.fdg for engine/physics/Character.h.
+@export(nemi_fdg_walk_sound) fn walk_sound(p: [f32]) -> bool = capsule_walk.sound(p)
+@export(nemi_fdg_walk_step) fn walk_step(p, s, wish: [f32], keys: int, dt: f32, turn: [f32], turned, ground, pushes: bool, self: long, talk: [f32], ids: [long], touched: [capsule_walk.WalkTouch], planes: [capsule_walk.WalkPlane], list: [capsule_walk.WalkPush], count: [int], ask: fn(int) -> int) -> int {
+	let h = capsule_walk.host(p, talk, ids, touched, planes, ask, self, turn, false, ground)
+	return turned ? capsule_walk.step_turned(h, p, s, wish, keys, dt, list, count, pushes) : capsule_walk.step(h, p, s, wish, keys, dt, list, count, pushes)
+}
+@export(nemi_fdg_walk_sweep) fn walk_sweep(p, s, speed: [f32], dt: f32, turn: [f32], self: long, talk: [f32], ids: [long], touched: [capsule_walk.WalkTouch], planes: [capsule_walk.WalkPlane], list: [capsule_walk.WalkPush], count: [int], ask: fn(int) -> int) -> bool =
+	capsule_walk.sweep(capsule_walk.host(p, talk, ids, touched, planes, ask, self, turn, true, true), p, s, speed, dt, list, count)
+@export(nemi_fdg_walk_pack) fn walk_pack(x, z, yaw: f32, keys: int) -> long = capsule_walk.pack(x, z, yaw, keys)
+@export(nemi_fdg_walk_unpack) fn walk_unpack(all: long, out: [f32]) -> int = capsule_walk.unpack(all, out)
+
+// Cutscenes: clocks of the world and of others (time_domains.fdg), quick keys (quick_events.fdg), scenes (scene_rules.fdg, scene_runs.fdg) and their files (scene_file.fdg).
+@export(nemi_fdg_cutscene_clocks_fault) fn cutscene_clocks_fault(clocks: [long]) -> str = time_domains.fault(clocks)
+@export(nemi_fdg_cutscene_pace) fn cutscene_pace(much, of: long) -> long = time_domains.pace(much, of)
+@export(nemi_fdg_cutscene_ask_sound) fn cutscene_ask_sound(clocks, ask: [long]) -> bool = time_domains.sound_ask(clocks, ask, 0)
+@export(nemi_fdg_cutscene_clocks_sound) fn cutscene_clocks_sound(clocks, active: [long], next, last: long, begun: bool) -> bool = time_domains.sound_state(clocks, active, len(active)/time_domains.ACTIVE, next, last, begun)
+@export(nemi_fdg_cutscene_clocks_fit) fn cutscene_clocks_fit(domains, clocks, active: [long], next, last: long, begun: bool) -> bool = time_domains.fits(domains, clocks, active, len(active)/time_domains.ACTIVE, next, last, begun)
+@export(nemi_fdg_cutscene_clocks_step) fn cutscene_clocks_step(domains, clocks, active: [long], count: int, next, last: long, begun: bool, tick: long, add, cancel, tags, events, out, told: [long]) -> bool = time_domains.step(domains, clocks, active, count, next, last, begun, tick, add, cancel, tags, events, out, told)
+@export(nemi_fdg_cutscene_options_sound) fn cutscene_options_sound(options: [long]) -> bool = quick_events.sound_options(options, 0)
+@export(nemi_fdg_cutscene_keys_fault) fn cutscene_keys_fault(keys, steps: [long]) -> str = quick_events.fault(keys, 0, steps)
+@export(nemi_fdg_cutscene_keys_window) fn cutscene_keys_window(open, close, wide: long) -> long = quick_events.first(open, close, wide)|quick_events.last(open, close, wide)<<32
+@export(nemi_fdg_cutscene_keys_start) fn cutscene_keys_start(keys, steps, options: [long], tick: long, to: [long]) = quick_events.start(keys, 0, steps, options, 0, tick, to, 0)
+@export(nemi_fdg_cutscene_keys_judge) fn cutscene_keys_judge(keys, steps, state, inputs: [long], tick: long) -> int = quick_events.judge(keys, 0, steps, state, 0, inputs, tick)
+@export(nemi_fdg_cutscene_keys_sound) fn cutscene_keys_sound(state: [long]) -> bool = quick_events.sound(state, 0)
+@export(nemi_fdg_cutscene_fault) fn cutscene_fault(head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Fix], actors: [long], clocks, presets: [long]) -> str = scene_rules.fault(scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, clocks, presets)
+@export(nemi_fdg_cutscene_fault_float) fn cutscene_fault_float(head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Float], actors: [long], clocks, presets: [long]) -> str = scene_rules.fault(scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, clocks, presets)
+@export(nemi_fdg_cutscene_rules_fault) fn cutscene_rules_fault(clocks, presets: [long], scenes: long) -> str = scene_rules.clock_fault(clocks, presets, scenes)
+@export(nemi_fdg_cutscene_stops) fn cutscene_stops(syncs, keys: [long]) -> [long] = scene_rules.stops(syncs, keys)
+@export(nemi_fdg_cutscene_person_sound) fn cutscene_person_sound(person: [long]) -> bool = scene_runs.sound_person(person, 0)
+@export(nemi_fdg_cutscene_record_sound) fn cutscene_record_sound(over: long, markers: [long]) -> bool = over>=-1&&scene_runs.sound_markers(markers, 0, len(markers))
+@export(nemi_fdg_cutscene_ties_sound) fn cutscene_ties_sound(ties: [long]) -> bool = scene_runs.sound_ties(ties, 0, len(ties)/scene_runs.TIE)
+@export(nemi_fdg_cutscene_state_sound) fn cutscene_state_sound(state, done, records, markers, people, results, queue, ties: [long]) -> bool = scene_runs.sound(state, scene_runs.Lists { done, records, markers, people, results, queue, ties })
+@export(nemi_fdg_cutscene_state_fits) fn cutscene_state_fits(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Fix], actors: [long]) -> bool = scene_runs.sound(state, scene_runs.Lists { done, records, markers, people, results, queue, ties })&&scene_runs.fits(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, scene_rules.stops(syncs, keys))
+@export(nemi_fdg_cutscene_state_fits_float) fn cutscene_state_fits_float(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Float], actors: [long]) -> bool = scene_runs.sound(state, scene_runs.Lists { done, records, markers, people, results, queue, ties })&&scene_runs.fits(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, scene_rules.stops(syncs, keys))
+@export(nemi_fdg_cutscene_step) fn cutscene_step(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Fix], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Fix], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
+@export(nemi_fdg_cutscene_step_float) fn cutscene_step_float(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Float], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Float], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
+@export(nemi_fdg_cutscene_read) fn cutscene_read(texts: [u8], spots: [game_data.TextSpot]) -> [long]! = scene_file.read(_sheet(texts, spots))

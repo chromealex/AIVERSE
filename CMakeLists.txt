@@ -486,7 +486,6 @@ endif()
 add_library(nemi_engine STATIC
     engine/render/GeometryClipmap.cpp
     engine/render/GeometryClipmapCoverage.cpp
-    engine/render/LumaWeaveLights.cpp
     engine/render/ReflectionProbes.cpp
     engine/world/heat/HeatField.cpp
     engine/world/heat/HeatEcs.cpp
@@ -5785,8 +5784,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_prestige_layers_tests tests/libraries/prestige_tests.cpp)
     target_link_libraries(nemi_prestige_layers_tests PRIVATE nemi_engine NEMI::lib_prestige_layers)
     add_test(NAME prestige_layers COMMAND nemi_prestige_layers_tests)
+    include(demos/anatomy-fps-spas/Presets.cmake)
     add_executable(nemi_anatomy_damage_tests tests/libraries/anatomy_tests.cpp)
-    target_link_libraries(nemi_anatomy_damage_tests PRIVATE nemi_engine NEMI::lib_anatomy_damage)
+    target_link_libraries(nemi_anatomy_damage_tests PRIVATE nemi_engine NEMI::lib_anatomy_damage nemi_anatomy_presets)
     add_test(NAME library_anatomy_damage COMMAND nemi_anatomy_damage_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/mechanics/anatomy")
     # Isolate the Release wall-clock benchmark from other CTest workers.
     set_tests_properties(library_anatomy_damage PROPERTIES RUN_SERIAL TRUE)
@@ -6399,9 +6399,11 @@ endif()
 option(NEMI_BUILD_ANATOMY_FPS_DEMO "Build the interactive 3D SPAS-12 anatomy dismemberment FPS demo" OFF)
 if(NEMI_BUILD_ANATOMY_FPS_DEMO AND NEMI_DESKTOP)
     include(demos/anatomy-fps-spas/fledge/Library.cmake)
+    include(demos/anatomy-fps-spas/Presets.cmake)
     add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp demos/anatomy-fps-spas/Drawn.cpp)
     target_link_libraries(nemi_demo_anatomy_fps_spas PRIVATE
         nemi_anatomy_fledge
+        nemi_anatomy_presets
         nemi_runtime
         nemi_audio
         NEMI::vivid_human

@@ -17,6 +17,7 @@
 #include <thread>
 #include "apps/place/PlaceLink.h"
 #include "apps/place/PlaceSim.h"
+#include "engine/fledge/PlaceReport.h"
 #include "engine/net/Udp.h"
 #include "engine/net/WebSocket.h"
 
@@ -137,13 +138,8 @@ int serve(const Args& a) {
         if (!secure->open(port)) throw std::runtime_error("cannot bind UDP port " + std::to_string(port));
     }
     if (wsPort && !ws.open(uint16_t(wsPort))) throw std::runtime_error("cannot bind WebSocket port " + std::to_string(wsPort));
-    std::printf("place server: %s UDP %u%s%s, %d Hz, %zu bodies, reconnect window %.0f s\n", insecure ? "plain" : "encrypted", unsigned(port),
-                wsPort ? ", WebSocket " : "", wsPort ? std::to_string(wsPort).c_str() : "", server.scene().tickRate(), server.bodies().size(),
-                a.num("--reconnect-seconds", 30));
-    if (!key) std::printf("WARNING: no --key: anybody can join as a guest (dev mode only)\n");
-    else std::printf("admission: tickets required (nemi_place ticket --key-file ... --player ID)\n");
-    if (insecure) std::printf("WARNING: --insecure: plain UDP, nothing is encrypted or authenticated by the transport\n");
-    if (wsPort) std::printf("note: WebSocket is plain ws://; on the Internet put a TLS proxy in front (wss://, docs/replica.md § Place hosting)\n");
+    std::printf("%s", nemi::fledge::place_report::opening({int32_t(port), wsPort, server.scene().tickRate(), int32_t(server.bodies().size()),
+        int32_t(std::lround(a.num("--reconnect-seconds", 30)))}, key.has_value(), insecure).c_str());
     std::fflush(stdout);
     const double step = 1000.0 / server.scene().tickRate();
     uint64_t start = net::nowMs(), previous = start, lastReport = start;
@@ -171,16 +167,10 @@ int serve(const Args& a) {
             const auto& gs = gate.stats();
             uint64_t bytes = rs.snapshotBytes + rs.reliableBytes;
             size_t players = server.players();
-            std::printf("players %zu (away %zu), bodies %zu, tick avg %.3f ms worst %.3f ms, %.0f B/s per client, spawned %llu refused %llu | "
-                        "joined %llu resumed %llu replaced %llu expired %llu | gate admitted %llu bad ticket %llu rate-limited %llu",
-                        players, server.away(), server.bodies().size(), s.tickMsAvg(), s.tickMsWorst,
-                        players ? double(bytes - lastBytes) / 5.0 / double(players) : 0.0, (unsigned long long)s.spawned,
-                        (unsigned long long)s.spawnDenied, (unsigned long long)s.joined, (unsigned long long)s.resumed, (unsigned long long)s.replaced,
-                        (unsigned long long)s.expired, (unsigned long long)gs.admitted, (unsigned long long)(gs.badTicket + gs.needTicket),
-                        (unsigned long long)gs.rateLimited);
-            if (secure) std::printf(" | secure handshakes %llu rejected tickets %llu", (unsigned long long)secure->stats().handshakes,
-                                    (unsigned long long)secure->stats().rejectedTickets);
-            std::printf("\n");
+            std::printf("%s\n", nemi::fledge::place_report::state({int64_t(players), int64_t(server.away()), int64_t(server.bodies().size()), int64_t(bytes - lastBytes),
+                int64_t(s.spawned), int64_t(s.spawnDenied), int64_t(s.joined), int64_t(s.resumed), int64_t(s.replaced), int64_t(s.expired), int64_t(gs.admitted),
+                int64_t(gs.badTicket + gs.needTicket), int64_t(gs.rateLimited), secure ? int64_t(secure->stats().handshakes) : -1,
+                secure ? int64_t(secure->stats().rejectedTickets) : 0}, {s.tickMsAvg(), s.tickMsWorst, 5.0}).c_str());
             std::fflush(stdout);
             server.resetTickTiming();
             lastBytes = bytes;
@@ -251,11 +241,8 @@ int bots(const Args& a) {
             rtt += s.rttMs; best += e.link->bestPingMs(); snaps += s.snapshotsPerSecond; in += s.bytesInPerSecond;
             corr += s.corrections; rec += s.reconciles; mean += s.sumCorrection; worst = std::max(worst, s.maxCorrection);
         }
-        double n = std::max(1, ready);
-        std::printf("%s: %d/%zu playing, ping %.0f ms (best %.0f), %.1f snapshots/s, %.0f B/s in per client, %llu corrections > 1 cm of %llu, mean %.4f m, "
-                    "max %.3f m | dials %llu, reconnects %llu, resumed characters %d\n",
-                    what, ready, list.size(), rtt / n, best / n, snaps / n, in / n, (unsigned long long)corr, (unsigned long long)rec,
-                    rec ? mean / double(rec) : 0.0, worst, (unsigned long long)attempts, (unsigned long long)reconnects, resumed);
+        std::printf("%s\n", nemi::fledge::place_report::bots(what, {ready, int64_t(list.size()), int64_t(corr), int64_t(rec), int64_t(attempts), int64_t(reconnects), resumed},
+            {rtt, best, snaps, in, mean, worst}).c_str());
         for (auto& e : list)
             if (e.link->status() == LinkStatus::Rejected) std::printf("  rejected: %s\n", gateRejectText(e.link->rejectReason()));
         std::fflush(stdout);
