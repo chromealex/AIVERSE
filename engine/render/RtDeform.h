@@ -15,15 +15,14 @@
 // and weights are copied, so hit shading (normals / UV / tangents) matches the traced pose.
 //
 // Backends: the source is a read-only storage buffer; on Vulkan any vertex buffer on the GPU can be one.
-// The kernels are in engine/compute/shaders/rt_deform.fdg.
+// The buffers and the jobs are kept by engine/fledge/ray_pose.fdg, the kernels are in engine/compute/shaders/rt_deform.fdg.
 // No game / module checks.
 #pragma once
 #include "../gfx/Gfx.h"
-#include "PrismaGpuRetirement.h"
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <span>
-#include <unordered_map>
 #include <vector>
 
 namespace nemi::render {
@@ -71,7 +70,7 @@ inline constexpr uint32_t kRtDeformVisibilityMaxVertices=262144;
 
 class RtDeform {
 public:
-    explicit RtDeform(RtDeformPurpose purpose=RtDeformPurpose::HardwareRt):purpose_(purpose){}
+    explicit RtDeform(RtDeformPurpose purpose=RtDeformPurpose::HardwareRt);
     RtDeform(const RtDeform&)=delete;
     RtDeform& operator=(const RtDeform&)=delete;
     ~RtDeform();
@@ -112,35 +111,17 @@ public:
     uint64_t frame() const { return frame_; }
 
 private:
-    struct Pose {
-        gfx::BufferHandle buffer;
-        uint32_t vertices = 0;
-        size_t charged = 0;
-        uint64_t lastUsed = 0;
-    };
-    bool ensurePipeline(gfx::Device& dev, bool storageSource=false);
-    bool uploadParams(gfx::Device& dev, bool checkedUpload=false);
-    bool encodeJob(gfx::Device& dev,const RtDeformJob& job,gfx::BufferHandle pose,
-                   gfx::BufferHandle status={},uint32_t paletteCount=0);
+    struct State;   // of engine/fledge/ray_pose.fdg
+    int64_t run(int what, const gfx::Device* dev, const RtDeformJob* job = nullptr, int64_t a = 0, int64_t b = 0,
+                std::span<const float> params = {}, uint32_t joints = 0, gfx::BufferHandle status = {}, gfx::BufferHandle excluded = {}) const;
     RtDeformPurpose purpose_=RtDeformPurpose::HardwareRt;
     gfx::Device* visibilityDevice_=nullptr; // borrowed; explicit idle release
-    uint64_t visibilityFence_=0;
-    static constexpr uint64_t kVisibilityScratchKey=1;
-    void retire(gfx::Device& dev, Pose& p);
     std::vector<RtDeformJob> jobs_;
     std::vector<float> params_;
-    bool paramsUploaded_ = false, paramsUploadChecked_ = false;
-    std::unordered_map<uint64_t, Pose> poses_;
-    PrismaGpuRetirementQueue<gfx::BufferHandle> retired_;
-    gfx::ComputeHandle compute_;
-    gfx::BufferHandle paramsBuffer_;
-    size_t paramsCapacity_ = 0;
-    gfx::TextureHandle dummy_;
-    std::shared_ptr<gfx::GpuAllocationBudget> budget_;
-    bool pipelineFailed_ = false;
+    std::unique_ptr<State> state_;
     uint64_t frame_ = 0;
-    RtDeformStats stats_;
-    std::string error_;
+    mutable RtDeformStats stats_;
+    mutable std::string error_;
 };
 
 } // namespace nemi::render

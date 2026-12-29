@@ -10,6 +10,7 @@
 #include "MacroSurfaceRaySources.h"
 #include "MacroTileReplay.h"
 #include "ModelVirtualTextureSampling.h"
+#include "StaticCrossModelBatchPolicy.h"
 #include "ModelSamplingPolicy.h"
 #include "GpuIcbPolicy.h"
 #include "engine/gfx/GpuIcbReceiverOwners.h"

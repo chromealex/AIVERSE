@@ -1,0 +1,576 @@
+// Vertices of models that bend, as a buffer of the graphics card for what cannot run a vertex shader: rays, and boxes for checked shadows
+// (engine/render/RtDeform.h). One buffer for each thing drawn, written by a kernel (engine/compute/shaders/rt_deform.fdg).
+//
+// A checked owner has a single buffer instead that only grows, takes only jobs whose every number was looked at, and says nothing when it refuses.
+use gpu
+use gpu_draw as draw
+
+enum PoseDo { FRAME, POSE, KNOWN, RUN, CHECKED, USES, READY, COLLECT, RELEASE }
+
+// A job as C hands it over.
+const KEY = 0
+const SOURCE = 1 // buffer of the vertices
+const SOURCE_AT = 2 // bytes
+const ROOM = 3 // vertices of the buffer that is written
+const FIRST = 4 // vertex
+const COUNT = 5
+const MODE = 6
+const ROWS = 7 // where the joints are, in fours of numbers
+const MORPHS = 8 // and the weights
+const BAKED = 9 // picture
+const ROW_A = 10 // as bits of a float, like the next two
+const ROW_B = 11
+const MIX = 12
+const MORPH = 13 // picture
+const ACTIVE = 14
+const TEXEL = 15
+const MORPH_FIRST = 16
+const MORPH_COUNT = 17
+const TARGETS = 18
+const MORPH_WIDTH = 19
+const READABLE = 20 // a kernel can take the source without rays
+const NUMBERS = 21 // address
+const NUMBER_COUNT = 22
+const CHANGED = 23 // since the last job
+const JOINTS = 24 // the rest is for checked jobs
+const STATUS = 25 // buffer
+const NOT_INTO = 26 // buffer that something else writes
+const MODEL_VERTICES = 27
+const MODEL_INDICES = 28
+const HAS_MODEL = 29
+const JOB = 30
+
+// Mode
+const SKIN: long = 1
+const BAKES: long = 2
+const MORPHED: long = 4
+
+const MOST_CHECKED: long = 262144 // vertices
+const MOST_JOINTS: long = 80
+const MOST_TARGETS: long = 64
+const MOST_NUMBERS = 1088 // of a checked job
+const _VERTEX: long = 60 // bytes
+const _ONLY: u64 = 1 // the key of the buffer of a checked owner
+
+// Facts for C
+const DISPATCHES = 0
+const FAILED = 1
+const BUFFERS = 2
+const BYTES = 3
+const TOTAL = 4
+const WRONG = 5 // in this call; see error_text
+const FENCE = 6 // of the last checked work
+const BOUND = 7 // a checked owner has things of the device
+const FACTS = 8
+
+const _BUDGET_POSE = 1
+const _POSE = 2
+const _KERNEL = 3
+const _NUMBERS_LOST = 4
+const _INVALID = 5
+const _RANGE = 6
+const _SMALL = 7
+const _NO_POSE = 8
+const _ALIAS = 9
+const _UPLOAD = 10
+const _REFUSED = 11
+const _SOURCE_REFUSED = 12
+const _DISPATCH = 13
+
+// Those that end with a colon and a space go on with the error of the device.
+fn error_text(code: int) -> str {
+	return match code {
+		_BUDGET_POSE => "pose buffer refused by the GPU allocation budget"
+		_POSE => "pose buffer: "
+		_KERNEL => "deform kernel: "
+		_NUMBERS_LOST => "deform params: "
+		_INVALID => "deform job invalid"
+		_RANGE => "deform source range invalid"
+		_SMALL => "deform source buffer too small"
+		_NO_POSE => "deform job: no pose buffer"
+		_ALIAS => "deform output aliases source"
+		_UPLOAD => "deform params upload failed"
+		_REFUSED => "deform: beginCompute refused"
+		_SOURCE_REFUSED => "deform: readonly source binding refused"
+		_DISPATCH => "deform dispatch: "
+		_ => ""
+	}
+}
+
+// What is asked of the ledger of memory that all share, in the order of `Ledger` in the C++.
+const _RESERVE = 0 // 0 = refused, 2 = there is no ledger
+const _RETIRE = 1
+const _COLLECT = 2
+
+value struct _Pose {
+	key: u64
+	buffer: int
+	vertices, bytes, used: long
+}
+
+struct _State {
+	ledger: ptr
+	checked: bool
+	n: [long]
+	poses: [_Pose]
+	place: {u64: int}
+	leaving: [long] // buffer and fence, in the order they came
+	job: [long]
+	u: [u32]
+	numbers: [f32] // of a checked job
+	kernel, plain, buffer: int
+	bytes, frame: long // of the buffer of numbers; the picture
+	failed, sent, sent_checked: bool
+}
+
+extern fn _move(to, from: ptr, bytes: long) = "memcpy"
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _at(p: ptr, bytes: long) -> ptr = "fdg_c_offset"
+
+fn _wrong(s: _State, code: int) -> long {
+	s.n[WRONG] = code
+	s.n[FAILED] += 1
+	return 0
+}
+
+// ---- buffers
+
+fn _drop(g: gpu.Gpu, s: _State, buffer: int, fence: long) {
+	if buffer==0 { return }
+	push(s.leaving, long(buffer))
+	push(s.leaving, fence)
+}
+
+fn _retire(g: gpu.Gpu, s: _State, i: int) {
+	var p = s.poses[i]
+	let fence = gpu.fence(g)
+	_drop(g, s, p.buffer, fence!=0 ? fence : gpu.done_fence(g)+1)
+	if p.bytes!=0 { gpu.ask(s.ledger, _RETIRE, p.bytes, fence!=0 ? fence : -1) } // -1: nobody knows when
+	s.n[BYTES] -= min(s.n[BYTES], p.bytes)
+	p.buffer = 0
+	p.vertices = 0
+	p.bytes = 0
+	s.poses[i] = p
+}
+
+fn _collect(g: gpu.Gpu, s: _State, all: bool) {
+	let done = all ? 0 : gpu.done_fence(g)
+	var kept = 0
+	for i in 0..len(s.leaving)/2 {
+		if all||s.leaving[i*2+1]<=done {
+			gpu.destroy_buffer(g, int(s.leaving[i*2]))
+			continue
+		}
+		s.leaving[kept*2] = s.leaving[i*2]
+		s.leaving[kept*2+1] = s.leaving[i*2+1]
+		kept += 1
+	}
+	while len(s.leaving)>kept*2 { pop(s.leaving) }
+}
+
+// The buffer of a thing, made or made again when the count of its vertices is another one.
+fn _pose(g: gpu.Gpu, s: _State, key: u64, vertices: long) -> int {
+	if vertices<=0||s.checked&&(key!=_ONLY||vertices>MOST_CHECKED) { return 0 }
+	var i = get(s.place, key, -1)
+	if i<0 {
+		i = len(s.poses)
+		push(s.poses, _Pose { key, buffer: 0, vertices: 0, bytes: 0, used: 0 })
+		s.place[key] = i
+	}
+	if s.poses[i].buffer!=0&&s.poses[i].vertices!=vertices { _retire(g, s, i) }
+	var p = s.poses[i]
+	p.used = s.frame
+	s.poses[i] = p
+	if p.buffer!=0 { return p.buffer }
+	let bytes = vertices*_VERTEX
+	let room = gpu.ask(s.ledger, _RESERVE, bytes, 0)
+	if room==0 {
+		s.n[WRONG] = _BUDGET_POSE
+		return 0
+	}
+	p.buffer = gpu.create_buffer(g, gpu.STORAGE, bytes, 0, "RtDeform pose")
+	if p.buffer==0 {
+		gpu.ask(s.ledger, _RETIRE, bytes, gpu.fence(g))
+		s.n[WRONG] = _POSE
+		return 0
+	}
+	p.vertices = vertices
+	p.bytes = room==1 ? bytes : 0
+	s.poses[i] = p
+	s.n[BYTES] += p.bytes
+	s.n[BUFFERS] = len(s.poses)
+	return p.buffer
+}
+
+fn _known(s: _State, key: u64, vertices: long) -> int {
+	if s.checked { return 0 }
+	let i = get(s.place, key, -1)
+	if i<0||s.poses[i].vertices!=vertices { return 0 }
+	var p = s.poses[i]
+	p.used = s.frame
+	s.poses[i] = p
+	return p.buffer
+}
+
+// Those that nothing has asked for in so many frames go.
+fn _forget_old(g: gpu.Gpu, s: _State, frames: long) {
+	var i = 0
+	while i<len(s.poses) {
+		if s.poses[i].used+frames>=s.frame {
+			i += 1
+			continue
+		}
+		_retire(g, s, i)
+		remove(s.place, s.poses[i].key)
+		let last = pop(s.poses)
+		if i<len(s.poses) {
+			s.poses[i] = last
+			s.place[last.key] = i
+		}
+	}
+	s.n[BUFFERS] = len(s.poses)
+}
+
+// ---- the kernel
+
+fn _is_metal(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.BACKEND)==gpu.METAL
+
+fn supported(g: gpu.Gpu, checked, readable: bool) -> bool {
+	if !gpu.can(g, gpu.COMPUTE) { return false }
+	let kind = gpu.fact(g, gpu.BACKEND)
+	if kind==gpu.METAL { return true }
+	if kind==gpu.VULKAN { return gpu.can(g, gpu.GEOMETRY_READ)&&(checked||readable||gpu.can(g, gpu.RAYS)) }
+	return kind==gpu.GLES&&!checked&&readable&&gpu.can_with(g, gpu.GLES_RESOURCES, 3, 2)
+}
+
+fn _ready(g: gpu.Gpu, s: _State, kernel: ptr, readable: bool) -> bool {
+	if s.failed||!supported(g, s.checked, readable) { return false }
+	if s.kernel==0 {
+		s.kernel = gpu.create_kernel(g, kernel, gpu.PICTURES, "RtDeform")
+		if s.kernel==0 {
+			s.failed = true
+			s.n[WRONG] = _KERNEL
+			return false
+		}
+	}
+	if s.plain==0 {
+		s.plain = draw.create_texture(g, draw.texture_desc(1, 1, draw.RGBA8, 0, "RtDeform dummy"), [255, 255, 255, 255])
+		if s.plain==0&&s.checked {
+			gpu.destroy_compute(g, s.kernel)
+			s.kernel = 0
+		}
+	}
+	return s.plain!=0
+}
+
+fn _send_numbers(g: gpu.Gpu, s: _State, checked: bool) -> bool {
+	let j = s.job
+	if j[CHANGED]!=0 {
+		s.sent = false
+		s.sent_checked = false
+	}
+	if s.sent&&(!checked||s.sent_checked) { return s.buffer!=0 }
+	let empty = j[NUMBER_COUNT]==0
+	let zero: [f32] = array(4, 0.0)
+	let from = empty ? _floats_at(zero, 0) : gpu.pointer(j[NUMBERS])
+	let bytes = empty ? 16 : 4*j[NUMBER_COUNT]
+	if s.buffer==0||bytes>s.bytes {
+		_drop(g, s, s.buffer, gpu.fence(g))
+		s.bytes = 4096
+		while s.bytes<bytes { s.bytes *= 2 }
+		s.buffer = gpu.create_buffer(g, gpu.STORAGE, s.bytes, gpu.DYNAMIC|gpu.SNAPSHOTS, "RtDeform params")
+		if s.buffer==0 {
+			s.bytes = 0
+			s.n[WRONG] = _NUMBERS_LOST
+			return false
+		}
+	}
+	let sent = gpu.data_at(g.door, checked ? gpu.UPDATE_STORAGE : gpu.UPDATE_BUFFER, s.buffer, 0, from, bytes)
+	if checked&&sent==0 { return false }
+	s.sent = true
+	s.sent_checked = checked
+	return true
+}
+
+fn _low(x: long) -> long = x&0xFFFFFFFF
+
+// `Params` of the kernel: five rows of four.
+fn _encode(g: gpu.Gpu, s: _State, pose: int) -> long {
+	let j = s.job
+	let u = s.u
+	u[0] = _low(j[SOURCE_AT]/4)
+	u[2] = _low(j[FIRST])
+	u[3] = _low(j[COUNT])
+	u[4] = _low(j[MODE])
+	u[5] = _low(j[ROWS])
+	u[6] = _low(j[ACTIVE])
+	u[7] = _low(j[TEXEL])
+	u[8] = _low(j[MORPH_FIRST])
+	u[9] = _low(j[MORPH_COUNT])
+	u[10] = _low(j[TARGETS])
+	u[11] = _low(j[MORPH_WIDTH])
+	u[12] = _low(j[ROW_A])
+	u[13] = _low(j[ROW_B])
+	u[14] = _low(j[MIX])
+	u[16] = _low(j[MORPHS])
+	u[17] = _low(j[JOINTS])
+	if !gpu.begin_compute(g, s.kernel) { return _wrong(s, _REFUSED) }
+	gpu.compute_buffer(g, 0, pose)
+	gpu.compute_buffer(g, 1, s.buffer)
+	if gpu.fact(g, gpu.BACKEND)!=gpu.VULKAN {
+		gpu.compute_buffer(g, 2, int(j[SOURCE]))
+	} else if !gpu.compute_geometry(g, 2, int(j[SOURCE]), j[STATUS]==0) {
+		gpu.end_compute(g)
+		return _wrong(s, _SOURCE_REFUSED)
+	}
+	if j[STATUS]!=0 { gpu.compute_buffer(g, 3, int(j[STATUS])) }
+	gpu.compute_texture(g, 0, j[BAKED]!=0 ? int(j[BAKED]) : s.plain)
+	gpu.compute_texture(g, 1, j[MORPH]!=0 ? int(j[MORPH]) : s.plain)
+	gpu.compute_words(g, u)
+	let ok = gpu.dispatch(g, j[COUNT], 1)
+	gpu.end_compute(g)
+	if !ok { return _wrong(s, _DISPATCH) }
+	s.n[DISPATCHES] += 1
+	s.n[TOTAL] += 1
+	return 1
+}
+
+fn _run(g: gpu.Gpu, s: _State, kernel: ptr, checked: bool) -> long {
+	let j = s.job
+	if s.checked||j[SOURCE]==0||j[COUNT]==0 { return _wrong(s, _INVALID) }
+	if !_ready(g, s, kernel, !_is_metal(g)&&j[READABLE]!=0) {
+		s.n[FAILED] += 1
+		return 0
+	}
+	let end = j[FIRST]+j[COUNT]
+	let most: long = 0xFFFFFFFF
+	// Words count up to 32 bits in the kernel.
+	if end>j[ROOM]||end>most/15||j[SOURCE_AT]%4!=0||j[SOURCE_AT]/4>most||end*15>most-j[SOURCE_AT]/4 { return _wrong(s, _RANGE) }
+	var fits = false
+	if let i = gpu.buffer_info(g, int(j[SOURCE])) {
+		fits = (gpu.fact(g, gpu.BACKEND)!=gpu.GLES||i.storage)&&j[SOURCE_AT]<=i.bytes&&end*_VERTEX<=i.bytes-j[SOURCE_AT]
+	}
+	if !fits { return _wrong(s, _SMALL) }
+	let i = get(s.place, _key(j), -1)
+	if i<0||s.poses[i].buffer==0||end>s.poses[i].vertices { return _wrong(s, _NO_POSE) }
+	var p = s.poses[i]
+	p.used = s.frame
+	s.poses[i] = p
+	if checked&&p.buffer==j[SOURCE] { return _wrong(s, _ALIAS) }
+	if !_send_numbers(g, s, checked) { return _wrong(s, _UPLOAD) }
+	return _encode(g, s, p.buffer)
+}
+
+fn _key(j: [long]) -> u64 = unchecked(u64(j[KEY]))
+
+// ---- jobs whose every number is looked at
+
+fn _has(g: gpu.Gpu, buffer, bytes: long) -> bool {
+	if buffer==0||bytes<=0 { return false }
+	if let i = gpu.buffer_info(g, int(buffer)) { return bytes<=i.bytes }
+	return false
+}
+
+fn _table(g: gpu.Gpu, texture: long) -> draw.TextureInfo? {
+	if texture==0 { return none }
+	if let i = draw.texture_info(g, int(texture)) {
+		if i.format==draw.RGBA32F&&i.width>0&&i.height>0 { return i }
+	}
+	return none
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// The number of a row of a table: whole and inside.
+fn _is_place(x: f32, count: int) -> bool = _finite(x)&&x>=0.0&&f64(x)<f64(count)&&floor(x)==x&&x<=8388607.0
+
+fn is_good(g: gpu.Gpu, j: [long], numbers: [f32]) -> bool {
+	let mode = j[MODE]
+	let count = j[NUMBER_COUNT]
+	if j[HAS_MODEL]==0||mode&~7!=0||mode&3==3||j[ROOM]==0||j[ROOM]>MOST_CHECKED||j[COUNT]==0||j[FIRST]>j[ROOM]||j[COUNT]>j[ROOM]-j[FIRST] { return false }
+	if j[SOURCE_AT]%4!=0||j[SOURCE_AT]/4>0xFFFFFFFF-j[ROOM]*15 { return false }
+	if gpu.fact(g, gpu.BACKEND)==gpu.VULKAN&&!gpu.readable(g, int(j[SOURCE]), gpu.GEOMETRY) { return false }
+	if !_has(g, j[SOURCE], j[SOURCE_AT]+j[ROOM]*_VERTEX)||count%4!=0||count>MOST_NUMBERS { return false }
+	for i in 0..int(count) {
+		if !_finite(numbers[i]) { return false }
+	}
+	let rows = count/4
+	if mode&(SKIN|BAKES)==0 {
+		if j[JOINTS]!=0 { return false }
+	} else {
+		if j[JOINTS]==0||j[JOINTS]>MOST_JOINTS { return false }
+		if mode&SKIN!=0&&j[ROWS]+j[JOINTS]*3>rows { return false }
+		if mode&BAKES!=0&&!_is_good_bake(g, j, numbers, rows) { return false }
+	}
+	return mode&MORPHED!=0 ? _are_good_morphs(g, j, numbers, rows) : j[ACTIVE]==0
+}
+
+fn _is_good_bake(g: gpu.Gpu, j: [long], numbers: [f32], rows: long) -> bool {
+	if j[ROWS]+(j[JOINTS]+3)/4>rows { return false }
+	if let i = _table(g, j[BAKED]) {
+		let mix = gpu.number(j[MIX])
+		if i.width%3!=0||!(mix>=0.0&&mix<=1.0)||!_is_place(gpu.number(j[ROW_A]), i.height)||!_is_place(gpu.number(j[ROW_B]), i.height) { return false }
+		for k in 0..int(j[JOINTS]) {
+			if !_is_place(numbers[int(j[ROWS])*4+k], i.width/3) { return false }
+		}
+		return true
+	}
+	return false
+}
+
+fn _are_good_morphs(g: gpu.Gpu, j: [long], numbers: [f32], rows: long) -> bool {
+	if j[ACTIVE]==0||j[ACTIVE]>64||j[TARGETS]==0||j[TARGETS]>MOST_TARGETS||j[MORPH_FIRST]!=j[FIRST]||j[MORPH_COUNT]!=j[COUNT]||j[MORPHS]+32>rows { return false }
+	if let i = _table(g, j[MORPH]) {
+		let end = j[TEXEL]+j[TARGETS]*j[COUNT]*2
+		if j[MORPH_WIDTH]!=i.width||end>long(i.width)*i.height||end>2147483647 { return false }
+		var seen: u64 = 0
+		let first = int(j[MORPHS])*4
+		for k in 0..int(j[ACTIVE]) {
+			let target = numbers[first+64+k]
+			if numbers[first+k]==0.0||!_is_place(target, int(j[TARGETS])) { return false }
+			let bit = u64(1)<<int(target)
+			if seen&bit!=0 { return false }
+			seen |= bit
+		}
+		return true
+	}
+	return false
+}
+
+fn _is_taken(j: [long], buffer: long) -> bool {
+	return buffer!=0&&(buffer==j[SOURCE]||buffer==j[STATUS]||buffer==j[NOT_INTO]||buffer==j[MODEL_VERTICES]||buffer==j[MODEL_INDICES])
+}
+
+// The buffer with the pose, good until the next job, or 0. What the kernel finds wrong it adds to the status.
+fn _run_checked(g: gpu.Gpu, s: _State, kernel: ptr) -> long {
+	let j = s.job
+	if !s.checked||!supported(g, true, false)||!gpu.healthy(g)||!gpu.can_update_shared(g)||gpu.frame(g)==0||gpu.fence(g)==0 { return 0 }
+	let count = j[NUMBER_COUNT]
+	if count>0&&count<=MOST_NUMBERS { _move(_floats_at(s.numbers, 0), gpu.pointer(j[NUMBERS]), 4*count) }
+	if !is_good(g, j, s.numbers)||!_has(g, j[STATUS], 4) { return 0 }
+	for i in [SOURCE, MODEL_VERTICES, MODEL_INDICES] {
+		if j[i]==j[STATUS]||j[NOT_INTO]!=0&&j[NOT_INTO]==j[i] { return 0 }
+	}
+	if j[NOT_INTO]!=0&&j[NOT_INTO]==j[STATUS] { return 0 }
+	let old = get(s.place, _ONLY, -1)
+	if _is_taken(j, s.buffer)||old>=0&&_is_taken(j, s.poses[old].buffer) { return 0 }
+	// From here on the card has work of this owner, even if the job is refused.
+	s.n[BOUND] = 1
+	s.n[FENCE] = max(s.n[FENCE], gpu.fence(g))
+	_collect(g, s, false)
+	if !_ready(g, s, kernel, false) { return 0 }
+	var room = old<0 ? 1 : max(1, s.poses[old].vertices)
+	while room<j[ROOM] { room *= 2 }
+	let pose = _pose(g, s, _ONLY, room)
+	if pose==0||_is_taken(j, pose)||pose==s.buffer { return 0 }
+	if s.buffer==0 {
+		s.buffer = gpu.create_buffer(g, gpu.STORAGE, 4*MOST_NUMBERS, 0, "RtDeform checked visibility parameters")
+		if s.buffer==0 { return 0 }
+		s.bytes = 4*MOST_NUMBERS
+	}
+	if _is_taken(j, s.buffer)||pose==s.buffer { return 0 }
+	if count==0 {
+		for i in 0..4 { s.numbers[i] = 0.0 }
+	}
+	if gpu.data_at(g.door, gpu.UPDATE_STORAGE, s.buffer, 0, _floats_at(s.numbers, 0), count==0 ? 16 : 4*count)==0 { return 0 }
+	return _encode(g, s, pose)!=0&&gpu.healthy(g) ? pose : 0
+}
+
+fn _uses(s: _State, buffer: long) -> bool {
+	if buffer==0||!s.checked { return false }
+	if buffer==s.buffer { return true }
+	for p in s.poses {
+		if p.buffer==buffer { return true }
+	}
+	for i in 0..len(s.leaving)/2 {
+		if s.leaving[i*2]==buffer { return true }
+	}
+	return false
+}
+
+fn _is_done(g: gpu.Gpu, s: _State) -> bool = !s.checked||s.n[FENCE]==0||gpu.done_fence(g)>=s.n[FENCE]
+
+fn _release(g: gpu.Gpu, s: _State) {
+	if !_is_done(g, s) { return }
+	for i in 0..len(s.poses) {
+		if s.checked {
+			// The card is done with it: no fence to wait for.
+			if s.poses[i].buffer!=0 { gpu.destroy_buffer(g, s.poses[i].buffer) }
+			if s.poses[i].bytes!=0 { gpu.ask(s.ledger, _RETIRE, s.poses[i].bytes, 0) }
+		} else {
+			_retire(g, s, i)
+		}
+	}
+	if s.checked { gpu.ask(s.ledger, _COLLECT, 0, 0) }
+	while len(s.poses)>0 { remove(s.place, pop(s.poses).key) }
+	if s.buffer!=0 { gpu.destroy_buffer(g, s.buffer) }
+	// The device itself waits until nothing reads them.
+	_collect(g, s, true)
+	if s.kernel!=0 { gpu.destroy_compute(g, s.kernel) }
+	if s.plain!=0 { draw.destroy_texture(g, s.plain) }
+	s.buffer = 0
+	s.bytes = 0
+	s.kernel = 0
+	s.plain = 0
+	s.failed = false
+	s.sent = false
+	s.sent_checked = false
+	for i in 0..FACTS { s.n[i] = 0 }
+}
+
+fn _do(s: _State, what: PoseDo, door, job, kernel: ptr, a, b: long) -> long {
+	let g = gpu.Gpu { door }
+	var out: long = 0
+	match what {
+		FRAME => {
+			s.frame += 1
+			s.sent = false
+			s.sent_checked = false
+			s.n[DISPATCHES] = 0
+			s.n[FAILED] = 0
+		}
+		POSE => { out = _pose(g, s, unchecked(u64(a)), b) }
+		KNOWN => { out = _known(s, unchecked(u64(a)), b) }
+		RUN => {
+			_move(_longs_at(s.job, 0), job, 8*long(JOB))
+			out = _run(g, s, kernel, a!=0)
+		}
+		CHECKED => {
+			_move(_longs_at(s.job, 0), job, 8*long(JOB))
+			out = _run_checked(g, s, kernel)
+		}
+		USES => { out = gpu.yes(_uses(s, a)) }
+		READY => { out = gpu.yes(_is_done(g, s)) }
+		COLLECT => {
+			_collect(g, s, false)
+			if s.checked { gpu.ask(s.ledger, _COLLECT, 0, 0) } else { _forget_old(g, s, a) }
+		}
+		RELEASE => { _release(g, s) }
+	}
+	return out
+}
+
+fn _call(s: _State, facts: ptr, what: PoseDo, door, job, kernel: ptr, a, b: long) -> long {
+	var out: long = 0
+	s.n[WRONG] = 0
+	for _ in 0..1 { out = _do(s, what, door, job, kernel, a, b) }
+	_move(facts, _longs_at(s.n, 0), 8*long(FACTS))
+	return out
+}
+
+fn open(ledger, facts: ptr, checked: bool) -> fn(PoseDo, ptr, ptr, ptr, long, long) -> long {
+	let s = _State {
+		ledger, checked, n: array(FACTS, long(0)), poses: [], place: {}, leaving: [], job: array(JOB, long(0)), u: array(20, 0), numbers: array(MOST_NUMBERS, 0.0),
+		kernel: 0, plain: 0, buffer: 0, bytes: 0, frame: 0, failed: false, sent: false, sent_checked: false,
+	}
+	return (what, door, job, kernel, a, b) => _call(s, facts, what, door, job, kernel, a, b)
+}
+
+test "numbers of a table" {
+	assert _is_place(3.0, 4)
+	assert !_is_place(4.0, 4)
+	assert !_is_place(2.5, 4)
+	assert !_is_place(-1.0, 4)
+	assert error_text(_SMALL)=="deform source buffer too small"
+}

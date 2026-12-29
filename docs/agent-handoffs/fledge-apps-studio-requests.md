@@ -23,5 +23,7 @@
   connection: policies 38,697, steps and batches 60,000, calls 60,000, pictures 60,000, results of calls 60,000, starts 4,000. Differences: a
   page number with an exponent (118) gets "Invalid history page"; of two mistakes in `studio_asset_dependencies` the number is named first.
   `StudioOwnerHistoryTests` passed. 2,000 changes of an agent (the most) are looked up in 2.5 ms.
+- `studio_lamps`: 40,000 random maps with 49,646 lamps, old against new, 0 differ (numbers within 8e-6). `studio_runtime`: 200,000 searches and
+  values, 0 differ. `StudioAuthoredLightsTests`, `StudioLightPreviewMathTests` and `runtime_vitals_test` passed by hand-made links.
 
 Next: `StudioScene.cpp`, the rest of `StudioSession.cpp`.
