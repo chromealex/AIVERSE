@@ -384,9 +384,11 @@ fn place(rows: [Row], parents, order: [int], world: [mat4]) {
 
 // The turn in a matrix, without its sizes.
 fn turn_of(m: mat4) -> vec4 {
-	let a = direction(vec3(m[0].x, m[0].y, m[0].z))
-	let b = direction(vec3(m[1].x, m[1].y, m[1].z))
-	let c = direction(vec3(m[2].x, m[2].y, m[2].z))
+	return turn_of_axes(direction(vec3(m[0].x, m[0].y, m[0].z)), direction(vec3(m[1].x, m[1].y, m[1].z)), direction(vec3(m[2].x, m[2].y, m[2].z)))
+}
+
+// The turn that makes these three of the axes.
+fn turn_of_axes(a, b, c: vec3) -> vec4 {
 	let sum = a.x+b.y+c.z
 	if sum>0.0 {
 		let k = sqrt(sum+1.0)*2.0
