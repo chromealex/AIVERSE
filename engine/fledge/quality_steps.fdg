@@ -333,9 +333,15 @@ fn ray_settings(s: RayState, level: int) -> RayQuality {
 	return o
 }
 
+fn ray_start(asked: RayQuality, tier: int) -> RayState {
+	var s = RayState { asked: asked, now: asked, smooth: 0.0, level: 0, slow: 0, quick: 0, since_change: 0, penalty: 1, changes: 0, last_up: -1, tier: tier, started: false, locked: false }
+	s.now = ray_settings(s, 0)
+	return s
+}
+
 fn ray_off(s: RayState, level: int) -> bool = level>=RAY_LEVELS-1||s.tier==0
 
-fn _alike(a, b: RayQuality) -> bool = a.scale==b.scale&&a.bounces==b.bounces&&a.passes==b.passes&&a.samples==b.samples&&a.rough==b.rough&&a.full==b.full&&a.shadows==b.shadows
+fn alike(a, b: RayQuality) -> bool = a.scale==b.scale&&a.bounces==b.bounces&&a.passes==b.passes&&a.samples==b.samples&&a.rough==b.rough&&a.full==b.full&&a.shadows==b.shadows
 
 fn _ray_level(s: RayState, to: int) -> RayState {
 	let l = min(max(to, 0), RAY_LEVELS-1)
@@ -367,12 +373,12 @@ fn ray_frame(before: RayState, ms, budget: f64) -> RayState {
 		// A step up that has to be taken back makes the next one wait longer.
 		if s.last_up==s.level { s.penalty = min(s.penalty*2, RAY_PENALTY) }
 		var next = s.level+1
-		while next<RAY_LEVELS-1&&_alike(ray_settings(s, next), ray_settings(s, s.level)) { next += 1 }
+		while next<RAY_LEVELS-1&&alike(ray_settings(s, next), ray_settings(s, s.level)) { next += 1 }
 		return _ray_level(s, next)
 	}
 	if s.quick>=RAY_SHORT*s.penalty&&s.level>0 {
 		var next = s.level-1
-		while next>0&&_alike(ray_settings(s, next), ray_settings(s, s.level))&&!ray_off(s, s.level) { next -= 1 }
+		while next>0&&alike(ray_settings(s, next), ray_settings(s, s.level))&&!ray_off(s, s.level) { next -= 1 }
 		s = _ray_level(s, next)
 		s.last_up = s.level
 	}
@@ -403,5 +409,5 @@ test "reflections go down under load and come back" {
 	for _ in 0..400 { s = ray_frame(s, 9.0, 4.0) }
 	assert(s.level==7&&ray_off(s, s.level)&&s.changes==7)
 	for _ in 0..4000 { s = ray_frame(s, 1.0, 4.0) }
-	assert(s.level==0&&_alike(s.now, q))
+	assert(s.level==0&&alike(s.now, q))
 }
