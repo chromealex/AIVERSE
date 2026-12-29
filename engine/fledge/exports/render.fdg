@@ -4678,7 +4678,7 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 
 @export(nemi_fdg_same_numbers) fn same_numbers(a, b: [f32]) -> bool { return sun_sources.same_numbers(a, b) }
 
-@export(nemi_fdg_way_to_rays) fn way_to_rays(custom, posed, baked, kept, own, gpu: bool) -> int { return sun_sources.way_to_rays(custom, posed, baked, kept, own, gpu) }
+@export(nemi_fdg_way_to_rays) fn way_to_rays(custom, posed, baked, kept, own, card: bool) -> int { return sun_sources.way_to_rays(custom, posed, baked, kept, own, card) }
 
 @export(nemi_fdg_selected_owner) fn selected_owner(kind: int, slot: long) -> long { return selected_draws.owner_of(kind, slot) }
 

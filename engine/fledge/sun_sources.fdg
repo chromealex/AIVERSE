@@ -176,9 +176,9 @@ fn same_numbers(a, b: [f32]) -> bool {
 // ---- how a drawn thing gets into the rays
 
 // 0 not at all, 1 by its triangles that the CPU keeps, 2 by vertices that somebody made for it, 3 by the pose on the graphics card, 4 refused.
-fn way_to_rays(custom, posed, baked, kept, own, gpu: bool) -> int {
-	let on_card = gpu&&own ? 3 : 4
-	if custom { return !gpu||!own||baked ? 4 : (posed ? 3 : 2) }
+fn way_to_rays(custom, posed, baked, kept, own, card: bool) -> int {
+	let on_card = card&&own ? 3 : 4
+	if custom { return !card||!own||baked ? 4 : (posed ? 3 : 2) }
 	if baked||(posed&&on_card==3) { return on_card }
 	return kept ? 1 : on_card
 }
