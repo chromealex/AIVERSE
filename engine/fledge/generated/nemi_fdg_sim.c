@@ -8877,7 +8877,7 @@ extern float x_cosf(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "cosf") __attrib
 #define x_fdg_json_closing fdg_json_closing
 #define x_fdg_json_unescape fdg_json_unescape
 #define x_fdg_json_number fdg_json_number
-extern void * x_memmove(void *, void *, uint64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memmove");
+extern void * x_memmove(void *, void *, size_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memmove");
 static S_bignum_Big * f_of_bignum(uint64_t v0);
 static S_bignum_Big * f__trimmed_bignum(tn_arr * v0);
 static inline uint8_t f_zero_bignum(S_bignum_Big * v0);

@@ -13138,7 +13138,7 @@ extern void x_glslang_glsl_mapper_delete(void *) __asm__(TN_S1(__USER_LABEL_PREF
 extern void * x_glslang_glsl_resolver_create(void *, int32_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "glslang_glsl_resolver_create");
 extern void x_glslang_glsl_resolver_delete(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "glslang_glsl_resolver_delete");
 extern const char * x_getenv(const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "getenv");
-extern void * x_memcpy(void *, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
+extern void * x_memcpy(void *, void *, size_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
 extern void * x_fopen(const char *, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "fopen");
 extern int64_t x_fread(void *, int64_t, int64_t, void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "fread");
 extern int64_t x_fwrite(void *, int64_t, int64_t, void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "fwrite");
@@ -13435,7 +13435,7 @@ extern void x_free(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "free");
 #define x_fdg_vk_GetAccelerationStructureBuildSizesKHR fdg_vk_GetAccelerationStructureBuildSizesKHR
 #define x_fdg_vk_CmdPushDescriptorSetKHR fdg_vk_CmdPushDescriptorSetKHR
 #define x_fdg_vk_CmdPushDescriptorSetWithTemplateKHR fdg_vk_CmdPushDescriptorSetWithTemplateKHR
-extern int32_t x_memcmp(void *, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcmp");
+extern int32_t x_memcmp(void *, void *, size_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcmp");
 #define x_fdg_c_copy fdg_c_copy
 #define x_fdg_vk_off fdg_vk_off
 #define x_fdg_vk_put8 fdg_vk_put8
