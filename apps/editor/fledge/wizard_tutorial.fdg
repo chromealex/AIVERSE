@@ -4,7 +4,7 @@
 //   garrison  buildings that hold troops (Mushroom Wars, State.io): send to a neutral one, take more, take the enemy's
 //   autobuild a button that builds, and waves that go by themselves
 //   generic   anything else: move the army, attack
-// The soft one is hints in ordinary matches (scripts/view/wizard/hints.lua).
+// The soft one is hints in ordinary matches (scripts/view/wizard/hints.fdg).
 
 use game_data as data
 use wizard_kit as kit
@@ -386,7 +386,7 @@ fn _files(l: _Lesson, shape: str) -> ! {
 	data.put(g.files, "scripts/wizard/tutorial_steps.lua", data.text_of($"{head}\nreturn {kit.lua(config)}\n"))
 	data.put(g.maps, "maps/wiz_tutorial.json", kit.doc("{'generate':null,'name':'$0','scripts':'$1','viewScripts':'$2'}", [
 		data.text_of(kit.ours(g, "Обучение", "Tutorial")), kit.longer(g.map, "scripts", "scripts/wizard/tutorial.lua"),
-		kit.longer(g.map, "viewScripts", "scripts/view/wizard/tutorial_view.lua")
+		kit.longer(g.map, "viewScripts", "scripts/view/wizard/tutorial_view.fdg")
 		])?)
 	let old = data.member(g.rules, "commands") // the hidden commands of the panel
 	let commands = old.kind==data.OBJECT ? old : data.new_object()
@@ -497,8 +497,7 @@ fn hints(g: kit.Game) -> ! {
 	_hint(g, all, "{'id':'under_attack','when':'event','event':'alert','owner':'me'}", "Нас атакуют! Мини-карта показывает, где.",
 		"We are under attack! The minimap shows where.")?
 	let config = kit.doc("{'duration':7,'hints':'$0'}", [all])?
-	let head = "-- Soft tutorial hints (game wizard: written from this game's rules; edit freely). Runtime: scripts/view/wizard/hints.lua"
-	data.put(g.files, "scripts/wizard/hints_config.lua", data.text_of($"{head}\nreturn {kit.lua(config)}\n"))
-	kit.set_rule(g, "viewScripts", kit.longer(g.rules, "viewScripts", "scripts/view/wizard/hints.lua"))
+	data.put(g.files, "scripts/wizard/hints.json", config) // scripts/view/wizard/hints.fdg says what may stand there
+	kit.set_rule(g, "viewScripts", kit.longer(g.rules, "viewScripts", "scripts/view/wizard/hints.fdg"))
 	kit.did(g, $"подсказки: {len(all.items)}")
 }

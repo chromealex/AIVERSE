@@ -53,6 +53,11 @@ fn truth(v: json.Value) -> bool {
 	}
 }
 
+// Said to be false: a value that is not there is not
+fn off(v: json.Value) -> bool = !missing(v)&&!truth(v)
+
+fn or(v: json.Value, other: json.Value) -> json.Value = missing(v) ? other : v
+
 fn counts(v: json.Value) -> bool {
 	return match v {
 		json.Num(_) => true
