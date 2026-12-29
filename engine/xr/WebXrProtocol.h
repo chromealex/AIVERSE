@@ -1,12 +1,12 @@
 // Nemi XR · WebXR frame protocol (roadmap xr-ar, stage X9a).
 //
-// The web host (engine/platform/web/webxr.js) packs every XRFrame into one Float32Array: head pose, up to two
+// The web host (engine/platform/web/fledge/web/xr.fdg) packs every XRFrame into one Float32Array: head pose, up to two
 // input sources (xr-standard gamepad, grip/aim poses, select state, 25 WebXR hand joints) and, in immersive-ar
 // sessions, detected planes and the light estimate. decodeWebXrFrame() turns that buffer into the engine's own
 // XrFrame (for XrInput, so InputFlow bindings are the same as on OpenXR) and ArFrame (for ArSession through
-// ArBackend). JS only captures and forwards; there is no action logic on the web side.
+// ArBackend). The page only captures and forwards; there is no action logic on the web side.
 //
-// Layout (all float32; version 1). Offsets are in kWebXr* constants and mirrored in webxr.js:
+// Layout (all float32; version 1). Offsets are in kWebXr* constants and mirrored in xr.fdg:
 //   header  [magic, version, time s, mode (1 vr, 2 ar), headValid, head pose ×7, sourceCount]
 //   source  [handedness (0 none, 1 left, 2 right), rayMode (0 gaze, 1 tracked-pointer, 2 screen, 3 transient),
 //            flags (1 grip, 2 aim, 4 gamepad, 8 hand, 16 selecting, 32 squeezing), grip ×7, aim ×7,

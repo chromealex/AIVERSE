@@ -78,6 +78,7 @@ static void compare(const GpuWidePacket& packet,std::span<const GpuBounds> rows)
         }
     }
 }
+static bool before(const MortonKey& a,const MortonKey& b){return a.key<b.key||(a.key==b.key&&a.index<b.index);}
 // CPU reference of the shader's relative-index merge, with explicit
 // nonzero storage bases and guard elements. This is not GPU execution.
 static void offsetMergeParity(){
@@ -87,7 +88,7 @@ static void offsetMergeParity(){
         std::vector<MortonKey> input(inBase+n+5,guard),output(outBase+n+7,guard);
         for(uint32_t i=0;i<n;++i)input[inBase+i]={i%5==0?UINT32_MAX:(i*17u)%11u,i};
         std::vector<MortonKey> expected(input.begin()+inBase,input.begin()+inBase+n);
-        std::sort(expected.begin(),expected.end(),mortonLess);
+        std::sort(expected.begin(),expected.end(),before);
         for(uint32_t width=1;width<n;width*=2){
             auto in=std::span<const MortonKey>(input).subspan(inBase,n);
             auto out=std::span<MortonKey>(output).subspan(outBase,n);
@@ -119,7 +120,7 @@ int main(){
         auto keys=sortMortonCpu(rows,domain);
         auto reference=keys;
         for(uint32_t i=0;i<n;++i)reference[i]=mortonKey(rows[i],domain,i);
-        std::sort(reference.begin(),reference.end(),mortonLess);
+        std::sort(reference.begin(),reference.end(),before);
         for(uint32_t i=0;i<n;++i)check(keys[i].key==reference[i].key&&keys[i].index==reference[i].index);
         const auto packet=buildMortonBvhCpu(rows,keys);
         compare(packet,rows);
@@ -135,10 +136,11 @@ int main(){
         }
         ++cases;queries+=34;
     }
-    for(uint32_t x=0;x<1024;++x){
+    for(uint32_t x=0;x<1024;++x){   // every third bit of a key is the place on one axis
+        const float at=float(x);
         uint32_t expected=0;
         for(uint32_t bit=0;bit<10;++bit)expected|=((x>>bit)&1u)<<(3u*bit);
-        check(spreadMortonBits(x)==expected);
+        check(mortonKey({{at,0,0,0},{at,0,0,0}},{{0,0,0,0},{1023,1,1,0}},7).key==expected);
     }
     auto plan=planMortonBvh(1000000);
     check(plan.valid&&plan.mergeRounds==20&&plan.buildWork>plan.refitWork);

@@ -1,0 +1,526 @@
+// Animations of a game for agents and Studio: the graphs of animations/NAME.json with their drafts, and the avatars, montages, root motion and
+// ragdolls of animations/KIND/NAME.json. The host reads models and compiles against them, see apps/editor/core/AnimationOps.cpp.
+use digests
+use game_data as data
+use graph_drafts as drafts
+use ops
+
+const _MOST_GRAPH = 262144 // bytes
+const _MOST_ASSET = 1048576
+const _DEEPEST = 64
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "animation."+what, with)
+
+fn _param(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+fn _name(a: ops.Ask, what: str) -> str! {
+	let name = ops.text_param(a, "name", "")
+	if !_plain(name) { fail(what) }
+	return name
+}
+
+fn _plain(name: str) -> bool {
+	for c in name { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return name!=""&&len(name)<=64
+}
+
+fn _revision(at: data.Node) -> str = str(digests.hex(digests.sha256(data.bytes_of(data.write(at))), false))
+
+fn _same(a, b: data.Node) -> bool = data.write(a)==data.write(b)
+
+// The assets right in that folder, of what the host found under it.
+fn _names(files: data.Node, folder: str) -> data.Node {
+	let names: [str] = []
+	for x in files.items {
+		if starts_with(x.text, folder)&&ends_with(x.text, ".json")&&!contains(x.text[len(folder)..], "/") {
+			push(names, x.text[len(folder)..len(x.text)-5])
+		}
+	}
+	sort(names)
+	return ops.words(names)
+}
+
+fn _deep(at: data.Node, left: int) -> bool {
+	if at.kind!=data.LIST&&at.kind!=data.OBJECT { return false }
+	if left==0 { return true }
+	for x in at.items { if _deep(x, left-1) { return true } }
+	return false
+}
+
+// ---- graphs
+
+fn _graph_path(a: ops.Ask) -> str! {
+	ops.project(a, "open a project first")?
+	return "animations/"+_name(a, "asset name: use letters, digits, _ or -")?+".json"
+}
+
+// The graph of a file that the host has read.
+fn _read(file: data.Node, path: str) -> data.Node! {
+	if data.member(file, "exists").text!="true" { fail("there is no "+path) }
+	if long(data.member(file, "size").text)>long(_MOST_GRAPH) { fail("asset exceeds 256 KiB") }
+	let graph = data.member(file, "json")
+	if graph.kind!=data.OBJECT { fail("animation asset must be object") }
+	if _deep(graph, _DEEPEST) { fail("animation asset nesting exceeds 64") }
+	return graph
+}
+
+fn _shown(graph: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "graph", graph)
+	return out
+}
+
+fn _with_revision(graph: data.Node) -> data.Node {
+	let out = _shown(graph)
+	data.put(out, "revision", data.text_of(_revision(graph)))
+	return out
+}
+
+fn _graph_list(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open a project first")?
+	if let files = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "graphs", _names(files, "animations/"))
+		data.put(out, "rigItemPresets", drafts.presets()?)
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "files", data.text_of("animations"))
+}
+
+fn _graph_get(a: ops.Ask) -> data.Node! {
+	let path = _graph_path(a)?
+	if let file = ops.answer(a) { return ops.result(_with_revision(_read(file, path)?)) }
+	return ops.hand_over("ask", "json", data.text_of(path))
+}
+
+fn _graph_validate(a: ops.Ask) -> data.Node! {
+	let graph = _param(a, "graph")
+	return len(ops.answers(a))>0 ? ops.result(_shown(graph)) : _ask("compile", graph)
+}
+
+fn _graph_set(a: ops.Ask) -> data.Node! {
+	let graph = drafts.changed(_param(a, "graph"), "sort", "", "", "")?
+	for child in data.member(graph, "graphs").items { drafts.changed(child, "sort", "", "", "")? }
+	let path = _graph_path(a)?
+	let known = ops.has_param(a, "expectedRevision")
+	let expected = ops.has_param(a, "expected")
+	if let file = ops.answer(a) {
+		if data.member(file, "exists").text=="true" {
+			let now = _read(file, path)?
+			let same = known ? ops.text_param(a, "expectedRevision", "")==_revision(now) : expected&&_same(now, _param(a, "expected"))
+			if !same { fail("asset changed; reload before saving") }
+		} else if known||expected {
+			fail("asset removed; reload before saving")
+		}
+		let text = data.indented(graph, 2)+"\n"
+		if len(text)>_MOST_GRAPH { fail("asset exceeds 256 KiB") }
+		return ops.publish([path], [text], ".animation-saving", _with_revision(graph))
+	}
+	return ops.hand_over("ask", "json", data.text_of(path))
+}
+
+// Puts a saved graph into a type of the game, for the model that this type has.
+fn _graph_apply(a: ops.Ask) -> data.Node! {
+	let path = _graph_path(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "json", data.text_of(path)) }
+	let graph = _read(got[0], path)?
+	if ops.has_param(a, "expectedRevision")&&ops.text_param(a, "expectedRevision", "")!=_revision(graph) {
+		fail("Animation graph changed; reload before applying")
+	}
+	let target = ops.text_param(a, "target", "")
+	let types = data.member(a.around, "rules.types")
+	if !data.has_name(types, target) { fail("Unknown target type") }
+	if len(got)==1 {
+		let with = data.new_object()
+		data.put(with, "path", data.text_of("types"))
+		data.put(with, "resolved", ops.truth(true))
+		let call = data.new_list()
+		push(call.items, data.text_of("rules_get"))
+		push(call.items, with)
+		return ops.hand_over("ask", "operation", call)
+	}
+	if data.has_name(got[1], "error") { return ops.result(got[1]) }
+	let model = data.text_in(data.member(data.member(data.member(got[1], "value"), target), "view"), "model", "")
+	if model=="" { fail("Target needs a single model") }
+	if ops.has_param(a, "expectedModel")&&ops.text_param(a, "expectedModel", "")!=model { fail("Target model changed; select the type again") }
+	data.put(graph, "model", data.text_of(model))
+	if len(got)==2 { return _ask("compile", graph) }
+	let own = data.member(data.member(types, target), "view")
+	let view = own.kind==data.OBJECT ? own : data.new_object()
+	data.put(view, "animationGraph", graph)
+	data.put(view, "programmableAnimation", ops.truth(true))
+	let edit = data.new_object()
+	data.put(edit, "path", data.text_of("types."+target+".view"))
+	data.put(edit, "value", view)
+	return ops.hand_over("call", "rules_set", edit)
+}
+
+// ---- drafts of graphs
+
+fn _known(kind: str, all: str) -> bool = kind!=""&&contains(split(all, " "), kind)
+
+fn _node_of(graph: data.Node, id: str) -> data.Node {
+	for node in data.member(graph, "nodes").items { if data.text_in(node, "id", "")==id { return node } }
+	return data.nothing()
+}
+
+fn _part(at: data.Node, name: str) -> data.Node {
+	if data.member(at, name).kind!=data.OBJECT { data.put(at, name, data.new_object()) }
+	return data.member(at, name)
+}
+
+fn _add_child(draft: data.Node, name: str) -> ! {
+	let children = data.member(draft, "graphs")
+	if name==""||data.has_name(children, name) { fail("Enter a unique subgraph name") }
+	if len(children.items)>=64 { fail("At most 64 subgraphs are supported") }
+	data.put(_part(draft, "graphs"), name, drafts.new_graph()?)
+}
+
+// Whether `name` shows the graph `scope`, by itself or through others.
+fn _leads_to(children: data.Node, name, scope: str) -> bool {
+	let seen: {str: bool} = {}
+	var next = [name]
+	while len(next)>0 {
+		let child = pop(next)
+		if child==scope { return true }
+		if has(seen, child) { continue }
+		seen[child] = true
+		for node in data.member(data.member(children, child), "nodes").items {
+			let to = data.text_in(node, "graph", "")
+			if data.text_in(node, "kind", "")=="subgraph"&&data.has_name(children, to) { push(next, to) }
+		}
+	}
+	return false
+}
+
+fn _set_child(draft, graph: data.Node, scope, id, name: str) -> ! {
+	let children = data.member(draft, "graphs")
+	if !data.has_name(children, name) { fail("Unknown subgraph") }
+	if _leads_to(children, name, scope) { fail("Recursive subgraph reference") }
+	let node = _node_of(graph, id)
+	if data.text_in(node, "kind", "")!="subgraph" { fail("Select a subgraph node") }
+	data.put(node, "graph", data.text_of(name))
+	let old = data.member(node, "bindings")
+	let kept = data.new_object()
+	for i in 0..len(old.names) {
+		if data.has_name(data.member(data.member(children, name), "parameters"), old.names[i]) { data.put(kept, old.names[i], old.items[i]) }
+	}
+	data.put(node, "bindings", kept)
+}
+
+fn _units_of(graph: data.Node, id: str) -> data.Node! {
+	let node = _node_of(graph, id)
+	if data.text_in(node, "kind", "")!="rig" { fail("Select a rig node") }
+	let units = data.member(node, "units")
+	if units.kind!=data.LIST { fail("Rig has invalid units") }
+	return units
+}
+
+fn _add_contacts(units: data.Node, index: long) -> ! {
+	if index<0||index>=long(len(units.items)) { fail("Select a rig unit") }
+	let unit = units.items[int(index)]
+	if data.text_in(unit, "op", "")!="fullBodyIK"||data.has_name(unit, "contacts") {
+		fail("Contacts require a full body IK unit without contacts")
+	}
+	let root = data.text_in(unit, "bone", "")
+	let ends = data.member(unit, "effectors")
+	let foot = ends.kind==data.LIST&&len(ends.items)>0 ? data.text_in(ends.items[0], "bone", root) : root
+	data.put(unit, "contacts", drafts.new_contacts(root, foot)?)
+}
+
+fn _add_unit(graph, units: data.Node, kind: str) -> ! {
+	if !_known(kind, "transform copy aim twoBoneIK limit fullBodyIK surfaceLocomotion")||len(units.items)>=64 {
+		fail("Invalid rig operation or rig is full")
+	}
+	push(units.items, drafts.new_unit(kind)?)
+	if kind=="surfaceLocomotion"&&!data.has_name(data.member(graph, "parameters"), "velocity") {
+		data.put(_part(graph, "parameters"), "velocity", data.parse("[0,0,0]")?)
+	}
+}
+
+fn _number(at: data.Node) -> f64 = at.kind==data.NUMBER ? f64(at.text) : 0.0
+
+fn _add_node(graph: data.Node, kind, id: str) -> ! {
+	if !_known(kind, "bind clip blend additive rig stack twoBoneIK subgraph motionMatching native")||id=="" { fail("Invalid animation node") }
+	let nodes = data.member(graph, "nodes")
+	let first = len(nodes.items)>0 ? data.text_in(nodes.items[0], "id", "") : ""
+	var row = 0 // below all others of this column
+	for one in nodes.items {
+		let at = data.member(one, "position")
+		if at.kind!=data.LIST||len(at.items)<2 { continue }
+		let far = _number(at.items[0])-250.0
+		if max(far, -far)<160.0 { row = max(row, int(min(max(_number(at.items[1]), 0.0), 100000.0))+78) }
+	}
+	let node = drafts.new_node(kind, id, data.text_in(graph, "output", first))?
+	data.put(node, "position", data.parse($"[250,{row}]")?)
+	push(nodes.items, node)
+	drafts.changed(graph, "sort", "", "", "")?
+}
+
+fn _graph_edit(a: ops.Ask) -> data.Node! {
+	let action = ops.text_param(a, "action", "")
+	if action=="new" { return ops.result(_shown(drafts.new_graph()?)) }
+	let draft = _param(a, "graph")
+	if draft.kind!=data.OBJECT||len(data.indented(draft, 2))>_MOST_GRAPH { fail("Invalid animation draft") }
+	let scope = ops.text_param(a, "scope", "")
+	let graph = scope=="" ? draft : data.member(data.member(draft, "graphs"), scope)
+	if data.member(graph, "nodes").kind!=data.LIST { fail("Unknown animation graph scope") }
+	let id = ops.text_param(a, "id", "")
+	let name = ops.text_param(a, "name", "")
+	match action {
+		"addSubgraph" => _add_child(draft, name)?
+		"setSubgraph" => _set_child(draft, graph, scope, id, name)?
+		"connect" => drafts.changed(graph, action, ops.text_param(a, "source", ""), id, ops.text_param(a, "port", ""))?
+		"renameState"|"remove"|"rename" => drafts.changed(graph, action, id, name, "")?
+		"removeState" => {
+			let after = drafts.changed(graph, action, id, "", "")? // without its last state it is another object
+			if scope=="" { return ops.result(_shown(after)) }
+			data.put(data.member(draft, "graphs"), scope, after)
+		}
+		"addContacts" => _add_contacts(_units_of(graph, id)?, ops.whole_param(a, "index", -1))?
+		"addUnit" => _add_unit(graph, _units_of(graph, id)?, ops.text_param(a, "kind", ""))?
+		"add" => _add_node(graph, ops.text_param(a, "kind", ""), id)?
+		_ => fail("Unknown animation graph edit")
+	}
+	return ops.result(_shown(draft))
+}
+
+// ---- avatars, montages, root motion, ragdolls
+
+fn _folder(a: ops.Ask) -> str! {
+	ops.project(a, "open a project first")?
+	let kind = ops.text_param(a, "kind", "")
+	if !_known(kind, "avatar ragdoll root_motion montage") { fail("invalid animation asset kind/name") }
+	return "animations/"+kind
+}
+
+fn _asset_path(a: ops.Ask) -> str! = _folder(a)?+"/"+_name(a, "invalid animation asset kind/name")?+".json"
+
+fn _asset_list(a: ops.Ask) -> data.Node! {
+	let folder = _folder(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "files", data.text_of(folder)) }
+	if folder=="animations/avatar"&&len(got)==1 { return _ask("roles", data.nothing()) }
+	let names = _names(got[0], folder+"/")
+	names.items = filter(names.items, x => _plain(x.text))
+	let out = data.new_object()
+	data.put(out, "names", names)
+	data.put(out, "roles", len(got)>1 ? got[1] : data.new_list())
+	return ops.result(out)
+}
+
+fn _asset_get(a: ops.Ask) -> data.Node! {
+	let path = _asset_path(a)?
+	if let file = ops.answer(a) {
+		if data.member(file, "exists").text!="true"||long(data.member(file, "size").text)>long(_MOST_ASSET) {
+			fail("asset missing or exceeds size limit")
+		}
+		let document = data.member(file, "json")
+		let out = data.new_object()
+		data.put(out, "revision", data.text_of(_revision(document)))
+		data.put(out, "document", document)
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "json", data.text_of(path))
+}
+
+fn _is_list(at: data.Node, name: str, most: int) -> bool {
+	let list = data.member(at, name)
+	return list.kind==data.LIST&&len(list.items)<=most
+}
+
+// Judged by the engine, but for a ragdoll, which has no model to fit.
+fn _judge(kind: str, document: data.Node) -> data.Node! {
+	if kind=="ragdoll" {
+		if !_is_list(document, "bodies", 4096)||!_is_list(document, "joints", 4096) { fail("invalid ragdoll body/joint document") }
+	}
+	return _ask(kind, document)
+}
+
+fn _asset_save(a: ops.Ask) -> data.Node! {
+	let path = _asset_path(a)?
+	let document = _param(a, "document")
+	let got = ops.answers(a)
+	if len(got)==0 { return _judge(ops.text_param(a, "kind", ""), document) }
+	if len(got)==1 { return ops.hand_over("ask", "json", data.text_of(path)) }
+	let known = ops.has_param(a, "expectedRevision")
+	let expected = ops.has_param(a, "expected")
+	if data.member(got[1], "exists").text=="true" {
+		if !expected&&!known { fail("asset already exists; reload first") }
+		if long(data.member(got[1], "size").text)>long(_MOST_ASSET) { fail("existing asset too large") }
+		let now = data.member(got[1], "json")
+		let same = !expected||_same(now, _param(a, "expected"))
+		if !same||(known&&_revision(now)!=ops.text_param(a, "expectedRevision", "")) { fail("asset changed concurrently; reload") }
+	} else if known {
+		fail("asset was removed; reload")
+	}
+	let text = data.indented(document, 2)+"\n"
+	if len(text)>_MOST_ASSET { fail("asset exceeds 1 MiB") }
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "revision", data.text_of(_revision(document)))
+	data.put(out, "document", document)
+	return ops.publish([path], [text], ".animation-saving", out)
+}
+
+// What the host makes of the parameters is the answer.
+fn _pass(a: ops.Ask, what: str) -> data.Node {
+	if let made = ops.answer(a) { return ops.result(made) }
+	return _ask(what, a.params)
+}
+
+// The document itself, once the host has found it good.
+fn _checked(a: ops.Ask, kind: str) -> data.Node {
+	if let found = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "document", _param(a, "document"))
+		return ops.result(kind=="avatar" ? ops.with_all(out, found) : out)
+	}
+	return _ask(kind, _param(a, "document"))
+}
+
+fn _root_motion(a: ops.Ask) -> data.Node! {
+	let id = ops.whole_param(a, "id", 1)
+	let rate = ops.whole_param(a, "rate", 60)
+	if id<1||id>4294967295||rate<10||rate>240 { fail("Invalid root motion track ID or tick rate") }
+	data.put(a.params, "id", ops.whole_node(id))
+	data.put(a.params, "rate", ops.whole_node(rate))
+	return _pass(a, "bake")
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "animation_graph_preview",
+			about: "Open a native pose graph preview, advance its clock, change inputs or release it.",
+			schema: @"{""properties"":{""action"":{""type"":""string"",""enum"":[""open"",""frame"",""close""]},"+
+				@"""panel"":{""type"":""string"",""enum"":[""graph"",""rig""]},""graph"":{""type"":""object""},"+
+				@"""scope"":{""type"":""string""},""bindPose"":{""type"":""boolean""},""token"":{""type"":""integer""},"+
+				@"""dt"":{""type"":""number""},""ground"":{""type"":""number""},""yaw"":{""type"":""number""},"+
+				@"""inputs"":{""type"":""object""}},""required"":[""action"",""panel""]}",
+			needs: "",
+			run: a => _pass(a, "preview"),
+		},
+		ops.Op {
+			name: "animation_graph_edit",
+			about: "Edit a graph draft using the native animation document operations without saving it.",
+			schema: @"{""properties"":{""action"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""scope"":{""type"":""string""},""id"":{""type"":""string""},""kind"":{""type"":""string""},"+
+				@"""source"":{""type"":""string""},""index"":{""type"":""integer""},""port"":{""type"":""string""},"+
+				@"""name"":{""type"":""string""}},""required"":[""action""]}",
+			needs: "",
+			run: _graph_edit,
+		},
+		ops.Op {
+			name: "animation_graph_list",
+			about: "List animation/rig assets in animations/.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _graph_list,
+		},
+		ops.Op {
+			name: "animation_graph_get",
+			about: "Read an animation/rig asset without executing custom callbacks.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""expected"":{""type"":""object""},""expectedRevision"":{""type"":""string""},""target"":{""type"":""string""},"+
+				@"""expectedModel"":{""type"":""string""}}}",
+			needs: "",
+			run: _graph_get,
+		},
+		ops.Op {
+			name: "animation_graph_validate",
+			about: "Compile graph and rig against the selected model. Custom host callbacks require their host registry.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""expected"":{""type"":""object""},""expectedRevision"":{""type"":""string""},""target"":{""type"":""string""},"+
+				@"""expectedModel"":{""type"":""string""}}}",
+			needs: "",
+			run: _graph_validate,
+		},
+		ops.Op {
+			name: "animation_graph_set",
+			about: "Save an authoring draft; validates topology, not model-specific execution. expected prevents overwriting "+
+				"concurrent edits.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""expected"":{""type"":""object""},""expectedRevision"":{""type"":""string""},""target"":{""type"":""string""},"+
+				@"""expectedModel"":{""type"":""string""}}}",
+			needs: "",
+			run: _graph_set,
+		},
+		ops.Op {
+			name: "animation_graph_apply",
+			about: "Validate the saved animation graph against the target model and apply it through rules_set.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""expected"":{""type"":""object""},""expectedRevision"":{""type"":""string""},""target"":{""type"":""string""},"+
+				@"""expectedModel"":{""type"":""string""}}}",
+			needs: "rules.types",
+			run: _graph_apply,
+		},
+		ops.Op {
+			name: "animation_asset_list",
+			about: "List authored animation assets of a kind; avatar results include the semantic bone roles.",
+			schema: @"{""properties"":{""kind"":{""type"":""string""}},""required"":[""kind""]}",
+			needs: "",
+			run: _asset_list,
+		},
+		ops.Op {
+			name: "animation_avatar_suggest",
+			about: "Detect conservative semantic humanoid bone paths from a model.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: a => _pass(a, "suggest"),
+		},
+		ops.Op {
+			name: "animation_avatar_validate",
+			about: "Validate explicit humanoid bone roles against a model.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: a => _checked(a, "avatar"),
+		},
+		ops.Op {
+			name: "animation_ragdoll_generate",
+			about: "Build a ragdoll physics scene and bind mappings from a Humanoid Avatar.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: a => _pass(a, "limbs"),
+		},
+		ops.Op {
+			name: "animation_model_info",
+			about: "Inspect clips and bone paths on a project-relative animation model.",
+			schema: @"{""properties"":{""model"":{""type"":""string""}},""required"":[""model""]}",
+			needs: "",
+			run: a => _pass(a, "model"),
+		},
+		ops.Op {
+			name: "animation_root_motion_generate",
+			about: "Offline-bake root motion from authored clips to deterministic fixed frames.",
+			schema: @"{""properties"":{""model"":{""type"":""string""},""clip"":{""type"":""string""},""root"":{""type"":""string""},"+
+				@"""id"":{""type"":""integer"",""minimum"":1,""maximum"":4294967295},""rate"":{""type"":""integer"","+
+				@"""minimum"":10,""maximum"":240},""loop"":{""type"":""boolean""}},""required"":[""model"",""clip"",""root""]}",
+			needs: "",
+			run: _root_motion,
+		},
+		ops.Op {
+			name: "animation_montage_validate",
+			about: "Validate authored animation Montage against its model and clips.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: a => _checked(a, "montage"),
+		},
+		ops.Op {
+			name: "animation_asset_get",
+			about: "Read versioned avatar/montage/root track/ragdoll animation asset.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _asset_get,
+		},
+		ops.Op {
+			name: "animation_asset_save",
+			about: "Save validated asset with optimistic concurrency. No overwrite without expected.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _asset_save,
+		},
+	]
+}

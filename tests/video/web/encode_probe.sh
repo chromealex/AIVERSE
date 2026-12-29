@@ -19,7 +19,9 @@ rm -f web.mp4 web.mov ref.rgba
 v="$root/engine/video"
 # The engine's Fledge code.
 CC=emcc NEMI_FLEDGE_OPT=-O1 bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
-fledge=("$root/engine/video/fledge/VideoCodecConfig.cpp" "$root/engine/video/fledge/MovieFile.cpp" "$out/nemi_fdg.o")
+CC=emcc bash "$root/tools/fledge/object.sh" "$out/nemi_web_fdg.o" web
+web="$root/engine/platform/web/fledge"
+fledge=("$web/Web.cpp" "$out/nemi_web_fdg.o" --js-library "$web/generated/nemi_web_fdg.js" "$v/VideoColor.cpp" "$root/engine/video/fledge/VideoCodecConfig.cpp" "$root/engine/video/fledge/MovieFile.cpp" "$out/nemi_fdg.o")
 em++ -std=c++20 -O1 -I"$root" -DNEMI_VIDEO_WEB=1 "$root/tests/video/web/encode_probe.cpp" "$v/web/VideoCodecWeb.cpp" "$v/web/VideoEncoderWeb.cpp" \
     "$v/VideoCodec.cpp" "$v/VideoPlanes.cpp" "${fledge[@]}" "$v/Mp4.cpp" "$v/ClipRecorder.cpp" -sALLOW_MEMORY_GROWTH -sEXPORTED_RUNTIME_METHODS=FS \
     -sFORCE_FILESYSTEM ${REEL_PROBE_FLAGS:-} -o index.html

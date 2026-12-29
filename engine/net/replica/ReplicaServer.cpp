@@ -13,8 +13,8 @@ using namespace nemi::fledge::detail;
 namespace {
 constexpr int kMaxMessagesPerPoll = 512;
 constexpr int kMostValues = 1024;                                                     // MOST_VALUES in replica_host.fdg
-constexpr int kThere = 1, kWelcomed = 2, kClosing = 4, kHasInput = 8, kLate = 16;     // how a client is, see there
-constexpr int kJoined = 1, kCalled = 2, kLimited = 3;                                 // HostNews
+[[maybe_unused]] constexpr int kThere = 1, kWelcomed = 2, kClosing = 4, kHasInput = 8, kLate = 16;     // how a client is, see there
+[[maybe_unused]] constexpr int kJoined = 1, kCalled = 2, kLimited = 3;                                 // HostNews
 constexpr size_t kPayload = 7;
 const Value kEmpty{};
 } // namespace

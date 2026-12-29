@@ -1,0 +1,519 @@
+// The landscapes of TERRAWEAVE in the open map: the recipe of its hills, digging, meadows, forests, terrain painted anywhere in the world,
+// and the rings of the far ground. The host has the generators and the heights, see apps/editor/core/TerraWeaveOps.cpp.
+use game_data as data
+use ops
+
+const _MOST_LONG: long = 9223372036854775807
+const _WORLD: long = 1000000000 // terraweave::kWorldLimitCm
+const _MOST_CHUNKS = 65536
+const _MOST_HEIGHTS = 1000000
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "terraweave."+what, with)
+
+fn _around(a: ops.Ask, key: str) -> data.Node = data.member(a.around, key)
+
+fn _kind(a: ops.Ask) -> str = _around(a, "map.kind").text
+
+fn _put_whole(to: data.Node, key: str, n: long) { data.put(to, key, ops.whole_node(n)) }
+
+fn _whole_in(at: data.Node, key: str, otherwise: long) -> long = ops.whole_of(data.member(at, key), otherwise)
+
+fn _bounded(at: data.Node, key: str, otherwise, least, most: long, what: str) -> long! {
+	let v = _whole_in(at, key, otherwise)
+	if v<least||v>most { fail(what) }
+	return v
+}
+
+// ---- hills
+
+fn _recipe(from: data.Node) -> data.Node! {
+	let out = data.new_object()
+	_put_whole(out, "version", 1)
+	let seed = _whole_in(from, "seed", 1)
+	if seed<0 { fail("TerraWeave seed must be non-negative") }
+	_put_whole(out, "seed", seed)
+	_put_whole(out, "baseHeightCm", _part(from, "baseHeightCm", 0, -200000, 200000)?)
+	_put_whole(out, "reliefCm", _part(from, "reliefCm", 6000, 0, 200000)?)
+	_put_whole(out, "basePeriodCm", _part(from, "basePeriodCm", 6400, 100, 1000000)?)
+	_put_whole(out, "octaves", _part(from, "octaves", 5, 1, 12)?)
+	_put_whole(out, "originXcm", _whole_in(from, "originXcm", 0))
+	_put_whole(out, "originZcm", _whole_in(from, "originZcm", 0))
+	_put_whole(out, "cellSizeCm", _part(from, "cellSizeCm", 100, 1, 10000)?)
+	return out
+}
+
+fn _part(at: data.Node, key: str, otherwise, least, most: long) -> long! {
+	return _bounded(at, key, otherwise, least, most, "TerraWeave "+key+" out of range")
+}
+
+const _SAMPLES = 9 // along each side of a preview
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open a game first")?
+	if _kind(a)=="scene" { fail("TerraWeave MapDoc heightfield adapter is for flat grid maps only (world-space maps: G2)") }
+	if _kind(a)=="planet" { fail("TerraWeave flat map adapter does not support planet maps") }
+	if let heights = ops.answer(a) {
+		let rows = data.new_list()
+		var low: long = 0
+		var high: long = 0
+		for i in 0..len(heights.items) {
+			if i%_SAMPLES==0 { push(rows.items, data.new_list()) }
+			let one = heights.items[i]
+			push(rows.items[i/_SAMPLES].items, one)
+			let v = long(one.text)
+			low = i==0 ? v : min(low, v)
+			high = i==0 ? v : max(high, v)
+		}
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "samplesCm", rows)
+		_put_whole(out, "minCm", low)
+		_put_whole(out, "maxCm", high)
+		data.put(out, "summary", data.text_of($"TerraWeave: sample 9x9, height {low}..{high} cm (no changes applied)"))
+		return ops.result(out)
+	}
+	let recipe = _recipe(a.params)?
+	let size = _around(a, "map.size").items
+	let cell = _whole_in(recipe, "cellSizeCm", 100)
+	let wide = long(size[0].text)*cell
+	let deep = long(size[1].text)*cell
+	let x0 = _whole_in(recipe, "originXcm", 0)
+	let z0 = _whole_in(recipe, "originZcm", 0)
+	if wide>_WORLD||deep>_WORLD||x0<-_WORLD||z0<-_WORLD||x0>_WORLD-wide||z0>_WORLD-deep { fail("TerraWeave preview world extent") }
+	let places = data.new_list()
+	for iz in 0.._SAMPLES {
+		for ix in 0.._SAMPLES {
+			push(places.items, ops.whole_node(x0+wide*long(ix)/long(_SAMPLES-1)))
+			push(places.items, ops.whole_node(z0+deep*long(iz)/long(_SAMPLES-1)))
+		}
+	}
+	let with = data.new_object()
+	data.put(with, "recipe", recipe)
+	data.put(with, "places", places)
+	return _ask("heights", with)
+}
+
+// The recipe that made the hills below what somebody has built: only one with its size and fingerprint can be taken away again.
+fn _saved_recipe(a: ops.Ask, size: [data.Node]) -> data.Node! {
+	let old = _around(a, "map.terraweave")
+	let mark = data.member(old, "baseFingerprint")
+	let same = _whole_in(old, "widthCells", -1)==long(size[0].text)&&_whole_in(old, "heightCells", -1)==long(size[1].text)
+	if old.kind!=data.OBJECT||_whole_in(old, "version", 0)!=1||!same||mark.kind!=data.TEXT||len(mark.text)!=16 {
+		fail("TerraWeave rebase needs a matching provenance recipe; use overwrite=true to reset")
+	}
+	for key in ["seed", "baseHeightCm", "reliefCm", "basePeriodCm", "octaves", "originXcm", "originZcm", "cellSizeCm"] {
+		if data.member(old, key).kind!=data.NUMBER { fail("TerraWeave recipe missing field "+key) }
+	}
+	let out = _recipe(old)?
+	data.put(out, "baseFingerprint", mark)
+	return out
+}
+
+fn _generate(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open a game first")?
+	if _kind(a)=="scene" { fail("TerraWeave MapDoc heightfield adapter is for flat grid maps only (world-space maps: G2)") }
+	let size = _around(a, "map.size").items
+	let keep = ops.flag_param(a, "preserveEdits")
+	if let made = ops.answer(a) {
+		let out = data.new_object()
+		if keep { ops.with_all(out, data.member(made, "moved")) }
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "corners", data.member(made, "corners"))
+		data.put(out, "revision", data.member(made, "revision"))
+		let how = keep ? "rebased" : "generated"
+		data.put(out, "summary", data.text_of($"TerraWeave: {how} {size[0].text}x{size[1].text} terrain; undo available"))
+		let step = ops.noted(ops.result(out), keep ? "TerraWeave preserve authored edits" : "TerraWeave generated heightfield")
+		data.put(step, "kind", data.text_of("map"))
+		return step
+	}
+	let recipe = _recipe(a.params)?
+	let over = ops.flag_param(a, "overwrite")
+	if over&&keep { fail("TerraWeave overwrite and preserveEdits are mutually exclusive") }
+	data.put(recipe, "widthCells", size[0])
+	data.put(recipe, "heightCells", size[1])
+	let with = data.new_object()
+	data.put(with, "recipe", recipe)
+	data.put(with, "overwrite", ops.truth(over))
+	if keep { data.put(with, "before", _saved_recipe(a, size)?) }
+	return _ask("generate", with)
+}
+
+fn _excavate(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open game first")?
+	if _kind(a)!="flat" { fail("TerraWeave Earthworks flat MapDoc adapter requires a flat grid map (world-space maps: G2)") }
+	let mode = ops.text_param(a, "mode", "dig")
+	if let made = ops.answer(a) {
+		let out = data.new_object()
+		let count = data.member(made, "changed")
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "changedCorners", count)
+		if count.text=="0" {
+			data.put(out, "summary", data.text_of("TerraWeave: no corner height change"))
+			return ops.result(out)
+		}
+		data.put(out, "volumeCm3", data.member(made, "volume"))
+		data.put(out, "revision", data.member(made, "revision"))
+		data.put(out, "summary", data.text_of($"TerraWeave: {mode} modified {count.text} corners; undo available"))
+		let step = ops.noted(ops.result(out), mode=="dig" ? "TerraWeave excavation" : "TerraWeave fill")
+		data.put(step, "kind", data.text_of("map"))
+		return step
+	}
+	let recipe = _around(a, "map.terraweave")
+	let with = data.new_object()
+	let cell = ops.whole_param(a, "cellSizeCm", _whole_in(recipe, "cellSizeCm", 100))
+	let x0 = ops.whole_param(a, "originXcm", _whole_in(recipe, "originXcm", 0))
+	let z0 = ops.whole_param(a, "originZcm", _whole_in(recipe, "originZcm", 0))
+	if cell<10||cell>10000||x0%cell!=0||z0%cell!=0 { fail("TerraWeave Earthworks origin must align with cell spacing") }
+	_put_whole(with, "cell", cell)
+	_put_whole(with, "x0", x0)
+	_put_whole(with, "z0", z0)
+	_put_whole(with, "x", ops.whole_param(a, "xCm", 0))
+	_put_whole(with, "z", ops.whole_param(a, "zCm", 0))
+	_put_whole(with, "radius", _bounded(a.params, "radiusCm", 200, 1, 50000, "TerraWeave Earthworks radius/depth")?)
+	_put_whole(with, "depth", _bounded(a.params, "depthCm", 100, 1, 20000, "TerraWeave Earthworks radius/depth")?)
+	if mode!="dig"&&mode!="fill" { fail("TerraWeave Earthworks mode") }
+	data.put(with, "dig", ops.truth(mode=="dig"))
+	return _ask("dig", with)
+}
+
+// ---- plants
+
+fn _meadow_get(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open a game first")?
+	let out = data.new_object()
+	data.put(out, "meadow", data.member(_around(a, "map.grass"), "meadow"))
+	return ops.result(out)
+}
+
+fn _meadow_set(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open a game first")?
+	let custom = ops.has_param(a, "config")
+	if ops.has_param(a, "preset")==custom { fail("Choose one preset or provide a custom config") }
+	let value = data.member(a.params, custom ? "config" : "preset")
+	if value.kind!=(custom ? data.OBJECT : data.TEXT) { fail("Invalid meadow setting") }
+	if len(ops.answers(a))==0 { return _ask("meadow", value) }
+	let grass = _around(a, "map.grass")
+	if grass.kind!=data.NOTHING&&grass.kind!=data.OBJECT { fail("Map grass must be an object") }
+	let out = data.new_object()
+	data.put(out, "meadow", value)
+	if data.write(data.member(grass, "meadow"))==data.write(value) { return ops.result(out) }
+	let next = grass.kind==data.OBJECT ? grass : data.new_object()
+	data.put(next, "meadow", value)
+	return ops.map_part("grass", next, [], "TerraWeave meadow", out)
+}
+
+fn _forest(from: data.Node) -> data.Node! {
+	let on = data.member(from, "enabled")
+	let out = data.new_object()
+	_put_whole(out, "version", 1)
+	data.put(out, "enabled", ops.truth(on.kind!=data.TRUTH||on.text=="true"))
+	_put_whole(out, "spacingCm", _part(from, "spacingCm", 1100, 300, 5000)?)
+	_put_whole(out, "densityPermille", _part(from, "densityPermille", 780, 0, 1000)?)
+	_put_whole(out, "maxSlopePermille", _part(from, "maxSlopePermille", 1250, 0, 5000)?)
+	let shift = _whole_in(from, "seedOffset", 0)
+	if shift<0 { fail("TerraWeave forest seedOffset must be non-negative") }
+	_put_whole(out, "seedOffset", shift)
+	return out
+}
+
+fn _forest_get(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open a game first")?
+	let saved = _around(a, "map.terraweaveForest")
+	let hills = _around(a, "map.terraweave")
+	let out = _forest(saved)?
+	data.put(out, "saved", ops.truth(saved.kind==data.OBJECT))
+	if hills.kind==data.OBJECT { data.put(out, "terrain", hills) }
+	data.put(out, "ok", ops.truth(true))
+	return ops.result(out)
+}
+
+fn _forest_set(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open a game first")?
+	if _kind(a)!="flat" { fail("TerraWeave forest recipe is for flat heightfield maps") }
+	let merged = _forest(_around(a, "map.terraweaveForest"))? // what is not given stays
+	for key in ["enabled", "spacingCm", "densityPermille", "maxSlopePermille", "seedOffset"] {
+		if ops.has_param(a, key) { data.put(merged, key, data.member(a.params, key)) }
+	}
+	let recipe = _forest(merged)?
+	let out = ops.with_all(data.new_object(), recipe)
+	data.put(out, "ok", ops.truth(true))
+	let on = data.member(recipe, "enabled").text=="true" ? "on" : "off"
+	let how = $"spacing {data.member(recipe, "spacingCm").text} cm, density {data.member(recipe, "densityPermille").text} permille"
+	data.put(out, "summary", data.text_of("TerraWeave forest: "+on+", "+how))
+	return ops.map_part("terraweaveForest", recipe, [], "TerraWeave forest recipe", out)
+}
+
+// ---- terrain at any place of the world
+
+fn _sparse_part(at: data.Node, key: str, otherwise, least, most: long) -> long! {
+	return _bounded(at, key, otherwise, least, most, "TerraWeave sparse "+key)
+}
+
+// What is saved, checked, as rows of numbers: "chunks" [x, z, x, z ...] and "heights" [x, z, h, ...]. `first` has the sizes for a new one.
+fn _sparse(saved, first: data.Node) -> data.Node! {
+	let old = saved.kind==data.OBJECT
+	if !old&&saved.kind!=data.NOTHING { fail("TerraWeave sparse document malformed") }
+	if old&&_whole_in(saved, "version", -1)!=1 { fail("TerraWeave sparse document version") }
+	let source = old ? saved : first
+	let out = data.new_object()
+	_put_whole(out, "chunkMetres", _sparse_part(source, "chunkMetres", 256, 16, 4096)?)
+	_put_whole(out, "spacingCm", _sparse_part(source, "spacingCm", 100, 10, 10000)?)
+	_put_whole(out, "baseHeightCm", _sparse_part(source, "baseHeightCm", 0, -1000000, 1000000)?)
+	let revision = old ? _whole_in(saved, "revision", 0) : 0
+	if revision<0 { fail("TerraWeave sparse negative revision") }
+	_put_whole(out, "revision", revision)
+	let chunks = data.new_list()
+	let heights = data.new_list()
+	data.put(out, "chunks", chunks)
+	data.put(out, "heights", heights)
+	if !old { return out }
+	let tiles = data.member(saved, "chunks")
+	let points = data.member(saved, "heights")
+	let small = len(tiles.items)<=_MOST_CHUNKS&&len(points.items)<=_MOST_HEIGHTS
+	if tiles.kind!=data.LIST||points.kind!=data.LIST||!small { fail("TerraWeave sparse arrays invalid") }
+	for tile in tiles.items {
+		if tile.kind!=data.OBJECT { fail("TerraWeave sparse tile") }
+		for key in ["x", "z"] {
+			push(chunks.items, ops.whole_node(_bounded(tile, key, _MOST_LONG, -2147483648, 2147483647, "TerraWeave sparse tile extent")?))
+		}
+	}
+	for point in points.items {
+		if point.kind!=data.OBJECT { fail("TerraWeave sparse soil override") }
+		push(heights.items, ops.whole_node(_whole_in(point, "x", _MOST_LONG)))
+		push(heights.items, ops.whole_node(_whole_in(point, "z", _MOST_LONG)))
+		push(heights.items, ops.whole_node(_bounded(point, "h", _MOST_LONG, -2147483648, 2147483647, "TerraWeave sparse height overflow")?))
+	}
+	return out
+}
+
+fn _objects(rows: [data.Node], names: [str]) -> data.Node {
+	let out = data.new_list()
+	for i in 0..len(rows)/len(names) {
+		let one = data.new_object()
+		for k in 0..len(names) { data.put(one, names[k], rows[i*len(names)+k]) }
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _paint(a: ops.Ask) -> data.Node! {
+	ops.project(a, "TerraWeave sparse paint needs an open project")?
+	if _kind(a)=="planet" { fail("Use planet sculpt for spherical terrain") }
+	if data.member(a.params, "xCm").kind!=data.NUMBER||data.member(a.params, "zCm").kind!=data.NUMBER {
+		fail("TerraWeave sparse requires world centimetres")
+	}
+	let saved = _around(a, "map.terraweaveSparse")
+	if let made = ops.answer(a) {
+		let revision = data.member(made, "revision")
+		let count = len(data.member(made, "chunks").items)/2
+		let next = data.new_object()
+		_put_whole(next, "version", 1)
+		for key in ["chunkMetres", "spacingCm", "baseHeightCm", "revision"] { data.put(next, key, data.member(made, key)) }
+		data.put(next, "chunks", _objects(data.member(made, "chunks").items, ["x", "z"]))
+		data.put(next, "heights", _objects(data.member(made, "heights").items, ["x", "z", "h"]))
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "chunkCount", data.number_of(count))
+		data.put(out, "createdChunks", data.number_of(count-len(data.member(saved, "chunks").items)))
+		data.put(out, "earthRevision", revision)
+		data.put(out, "summary", data.text_of($"TerraWeave sparse: chunks {count}, soil revision {revision.text}"))
+		if data.write(next)==data.write(saved) { return ops.result(out) }
+		// Studio takes one step to undo for a whole stroke of the mouse.
+		let step = ops.map_part("terraweaveSparse", next, [], "TerraWeave: разреженный чанк/рельеф обновлён", out)
+		if ops.flag_param(a, "withinStroke") { data.put(step, "stroke", ops.truth(true)) }
+		return step
+	}
+	let with = _sparse(saved, a.params)?
+	let mode = ops.text_param(a, "mode", "create")
+	_put_whole(with, "x", ops.whole_param(a, "xCm", 0))
+	_put_whole(with, "z", ops.whole_param(a, "zCm", 0))
+	data.put(with, "mode", data.text_of(mode))
+	if mode=="raise"||mode=="lower" {
+		_put_whole(with, "radius", _sparse_part(a.params, "radiusCm", 300, 1, 50000)?)
+		_put_whole(with, "depth", _sparse_part(a.params, "depthCm", 50, 1, 20000)?)
+	} else if mode!="create" {
+		fail("TerraWeave sparse mode must be create/raise/lower")
+	}
+	return _ask("paint", with)
+}
+
+// ---- rings of the far ground
+
+const _RINGS = "terraweaveGeometryClipmap" // world::geometryClipmapKey
+
+fn _rings_key(a: ops.Ask) -> str = _kind(a)=="scene" ? "world" : "streamedWorld"
+
+fn _rings_shown(a: ops.Ask, manifest, found: data.Node) -> data.Node {
+	let out = data.new_object()
+	let streams = data.member(manifest, "async")
+	data.put(out, "map", _around(a, "map.path"))
+	data.put(out, "manifestKey", data.text_of(_rings_key(a)))
+	data.put(out, "asyncWorld", ops.truth(streams.kind==data.TRUTH&&streams.text=="true"))
+	return ops.with_all(out, found)
+}
+
+fn _rings_saved(a: ops.Ask) -> data.Node = _around(a, _kind(a)=="scene" ? "map.extra.world" : "map.streamedWorld")
+
+fn _rings_get(a: ops.Ask) -> data.Node! {
+	let saved = _rings_saved(a)
+	if let found = ops.answer(a) { return ops.result(_rings_shown(a, saved, found)) }
+	return _ask("rings", saved)
+}
+
+fn _rings_set(a: ops.Ask) -> data.Node! {
+	let path = _around(a, "map.path").text
+	if path==""||(ops.has_param(a, "expectedMap")&&ops.text_param(a, "expectedMap", "")!=path) { fail("Clipmap edit requires the selected map") }
+	let saved = _rings_saved(a)
+	if saved.kind!=data.NOTHING&&saved.kind!=data.OBJECT { fail("Invalid WorldScene manifest") }
+	let block = data.member(saved, _RINGS)
+	let next = data.new_object()
+	if data.has_name(saved, _RINGS) {
+		if block.kind==data.OBJECT { ops.with_all(next, block) }
+	} else {
+		data.put(next, "mode", data.text_of("disabled"))
+	}
+	var edits = false
+	for i in 0..len(a.params.names) {
+		let key = a.params.names[i]
+		if key=="expectedMap"||key=="clear" { continue }
+		if key!="mode"&&key!="quarterCells"&&key!="levels"&&key!="baseSpacingCm" { fail("Unknown clipmap field: "+key) }
+		edits = true
+		data.put(next, key, a.params.items[i])
+	}
+	if ops.has_param(a, "clear")&&data.member(a.params, "clear").kind!=data.TRUTH { fail("clear must be boolean") }
+	let clear = ops.flag_param(a, "clear")
+	if clear&&edits { fail("Clear and patch must be separate edits") }
+	var manifest = saved
+	if edits {
+		manifest = ops.with_all(data.new_object(), saved)
+		data.put(manifest, _RINGS, next)
+	} else if clear&&data.has_name(saved, _RINGS) {
+		manifest = data.without(saved, _RINGS)
+	}
+	if let found = ops.answer(a) {
+		let out = _rings_shown(a, manifest, found)
+		if data.write(manifest)==data.write(saved) { return ops.result(out) }
+		return ops.map_part(_rings_key(a), manifest, [], "Terrain clipmap settings changed", out)
+	}
+	return _ask("rings", manifest)
+}
+
+// ---- for the windows of Studio that draw these
+
+fn parts() -> [ops.Op] {
+	return [
+		ops.Op { name: "recipe", about: "", schema: "", needs: "", run: a => ops.result(_recipe(a.params)?) },
+		ops.Op { name: "forest", about: "", schema: "", needs: "", run: a => ops.result(_forest(a.params)?) },
+		ops.Op { name: "sparse", about: "", schema: "", needs: "", run: a => ops.result(_sparse(a.params, data.nothing())?) },
+	]
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "terraweave_excavate",
+			about: "Dig or fill a radius in the current flat grid heightfield. Center xCm/zCm, radiusCm and depthCm use world "+
+				"centimetres. Never creates caves/undercuts; preserves authored detail material and fine surface by rebasing the "+
+				"detail onto changed corners. Undoable.",
+			schema: @"{""properties"":{""xCm"":{""type"":""integer""},""zCm"":{""type"":""integer""},"+
+				@"""radiusCm"":{""type"":""integer"",""minimum"":1,""maximum"":50000},""depthCm"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":20000},""mode"":{""type"":""string"",""enum"":[""dig"",""fill""]},"+
+				@"""cellSizeCm"":{""type"":""integer"",""minimum"":10,""maximum"":10000},""originXcm"":{""type"":""integer""},"+
+				@"""originZcm"":{""type"":""integer""}},""required"":[""xCm"",""zCm"",""radiusCm"",""depthCm""]}",
+			needs: "map.kind map.terraweave",
+			run: _excavate,
+		},
+		ops.Op {
+			name: "terraweave_sparse_paint",
+			about: "Paint or create TerraWeave terrain at any signed world-centimetre coordinate. Missing chunks touched by the "+
+				"brush appear automatically; neighbors use the same global Earthworks heights. Flat chunk renders as one quad at "+
+				"every camera distance. State saved in map.terraweaveSparse; undoable.",
+			schema: @"{""properties"":{""xCm"":{""type"":""integer""},""zCm"":{""type"":""integer""},"+
+				@"""radiusCm"":{""type"":""integer"",""minimum"":1,""maximum"":50000},""depthCm"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":20000},""mode"":{""type"":""string"",""enum"":[""create"",""raise"",""lower""]},"+
+				@"""chunkMetres"":{""type"":""integer"",""minimum"":16,""maximum"":4096},""spacingCm"":{""type"":""integer"","+
+				@"""minimum"":10,""maximum"":10000},""baseHeightCm"":{""type"":""integer""},"+
+				@"""withinStroke"":{""type"":""boolean""}},""required"":[""xCm"",""zCm""]}",
+			needs: "map.kind map.terraweaveSparse",
+			run: _paint,
+		},
+		ops.Op {
+			name: "terraweave_clipmap_get",
+			about: "Inspect the current map's WorldScene clipmap declaration and topology.",
+			schema: @"{""properties"":{}}",
+			needs: "map.kind map.path map.extra.world map.streamedWorld",
+			run: _rings_get,
+		},
+		ops.Op {
+			name: "terraweave_clipmap_set",
+			about: "Patch the current map's WorldScene clipmap settings or clear its declaration. Undoable; save with map_save.",
+			schema: @"{""properties"":{""expectedMap"":{""type"":""string""},""mode"":{""type"":""string"",""enum"":[""disabled"","+
+				@"""auto"",""preferClipmap""]},""quarterCells"":{""type"":""integer"",""enum"":[4,8,16,32,64]},"+
+				@"""levels"":{""type"":""integer"",""minimum"":1,""maximum"":16},""baseSpacingCm"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":1000000},""clear"":{""type"":""boolean""}},""additionalProperties"":false}",
+			needs: "map.kind map.path map.extra.world map.streamedWorld",
+			run: _rings_set,
+		},
+		ops.Op {
+			name: "terraweave_preview",
+			about: "Preview 9x9 deterministic TerraWeave heights in cm, no map mutations. Use terraweave_generate to bake the full "+
+				"heightfield; flat grid map only.",
+			schema: @"{""properties"":{""seed"":{""type"":""integer"",""minimum"":0},""baseHeightCm"":{""type"":""integer""},"+
+				@"""reliefCm"":{""type"":""integer"",""minimum"":0},""basePeriodCm"":{""type"":""integer"",""minimum"":100},"+
+				@"""octaves"":{""type"":""integer"",""minimum"":1,""maximum"":12},""originXcm"":{""type"":""integer""},"+
+				@"""originZcm"":{""type"":""integer""},""cellSizeCm"":{""type"":""integer"",""minimum"":1},"+
+				@"""overwrite"":{""type"":""boolean""},""preserveEdits"":{""type"":""boolean""}}}",
+			needs: "map.kind map.size",
+			run: _preview,
+		},
+		ops.Op {
+			name: "terraweave_generate",
+			about: "Generate full deterministic TerraWeave heightfield in the current grid map. By default refuses to overwrite "+
+				"existing sculpt/detail. Set overwrite=true to explicitly replace authored terrain, or preserveEdits=true to "+
+				"move the existing authored height and detail residuals onto a new generator base (requires a matching saved "+
+				"TerraWeave recipe fingerprint). Both choices are mutually exclusive. Creates one undo step.",
+			schema: @"{""properties"":{""seed"":{""type"":""integer"",""minimum"":0},""baseHeightCm"":{""type"":""integer""},"+
+				@"""reliefCm"":{""type"":""integer"",""minimum"":0},""basePeriodCm"":{""type"":""integer"",""minimum"":100},"+
+				@"""octaves"":{""type"":""integer"",""minimum"":1,""maximum"":12},""originXcm"":{""type"":""integer""},"+
+				@"""originZcm"":{""type"":""integer""},""cellSizeCm"":{""type"":""integer"",""minimum"":1},"+
+				@"""overwrite"":{""type"":""boolean""},""preserveEdits"":{""type"":""boolean""}}}",
+			needs: "map.kind map.size map.terraweave",
+			run: _generate,
+		},
+		ops.Op {
+			name: "terraweave_meadow_get",
+			about: "Read the authored grass meadow; null uses the legacy generator.",
+			schema: @"{""properties"":{}}",
+			needs: "map.grass",
+			run: _meadow_get,
+		},
+		ops.Op {
+			name: "terraweave_meadow_set",
+			about: "Set the map meadow preset or custom species configuration. Undoable.",
+			schema: @"{""properties"":{""preset"":{""type"":""string"",""enum"":[""legacy"",""meadow"",""lushMeadow"",""dryMeadow"","+
+				@"""pasture"",""lawn"",""steppe"",""wetland""]},""config"":{""type"":""object""}}}",
+			needs: "map.grass",
+			run: _meadow_set,
+		},
+		ops.Op {
+			name: "terraweave_forest_get",
+			about: "Read the map's TerraWeave forest recipe (extra.terraweaveForest, defaults when absent) and the saved terrain "+
+				"recipe (extra.terraweave). Read-only.",
+			schema: @"{""properties"":{}}",
+			needs: "map.terraweaveForest map.terraweave",
+			run: _forest_get,
+		},
+		ops.Op {
+			name: "terraweave_forest_set",
+			about: "Save the TerraWeave forest recipe into the map (extra.terraweaveForest): enabled, spacingCm 300..5000, "+
+				"densityPermille 0..1000, maxSlopePermille 0..5000, seedOffset >= 0. Drives the deterministic TerraWeave Arbor "+
+				"forest overlay (no entity per tree). One undo step.",
+			schema: @"{""properties"":{""enabled"":{""type"":""boolean""},""spacingCm"":{""type"":""integer"",""minimum"":300,"+
+				@"""maximum"":5000},""densityPermille"":{""type"":""integer"",""minimum"":0,""maximum"":1000},"+
+				@"""maxSlopePermille"":{""type"":""integer"",""minimum"":0,""maximum"":5000},""seedOffset"":{""type"":""integer"","+
+				@"""minimum"":0}}}",
+			needs: "map.kind map.terraweaveForest",
+			run: _forest_set,
+		},
+	]
+}

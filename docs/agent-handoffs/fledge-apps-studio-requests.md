@@ -27,5 +27,20 @@
   values, 0 differ. `StudioAuthoredLightsTests`, `StudioLightPreviewMathTests` and `runtime_vitals_test` passed by hand-made links.
 - `studio_nature`, `scan_cards`, `studio_objects`: old functions against new ones, wind 200,000, nature 200,000, scans 400,000, rows of objects
   200,000: 0 differ. Links 183,152: 11 differ, all for a component or field that stands twice in the same JSON object.
+- `studio_brush`, `studio_regions`, `studio_rules`, `studio_play`: the branches of the old `StudioSession.cpp` against the new ones in a stand-in
+  session, answers, errors and the whole map compared: brush 108,000, regions 180,000, rules 210,000, play changes 96,000: 0 differ. The old
+  readers of the actor config and `ws_.call` were stand-ins. NOT RUN: CTest, whole build, MSVC, macOS, web.
+- `host_requests`: the old branches of `StudioHost.cpp` against the new ones with stand-ins for the panels, the operations and the renderer:
+  requests of panels, cameras and captures 210,000, nature 100,000, finished drags 100,000: 0 differ. Wrong nature requests now throw
+  `std::runtime_error` in place of `std::invalid_argument`, with the same text.
+- `flat_marks`, `planet_status`: the old drawing code of `StudioScene.cpp` against the new one over 60,000 random cameras (9.2 million
+  triangles, the same bits), the line under a planet for 60,000 random snapshots: 0 differ. 200 arrows of a picture 50 -> 8 us (the camera's
+  matrix was made anew for each place), the line 1.4 -> 3.6 us. Marks at places that are not finite are not drawn now.
+- `flat_hand`: the old `StudioPanelInput` against the new one, 375,000 samples and 293,000 events: 0 differ, a sample takes 4.7 -> 4.8 us;
+  `StudioPanelInputTests.cpp` linked by hand passes. `human_requests`: old branches against the new ones, 400,000 requests: 0 differ; wrong
+  requests throw `std::runtime_error` with the same text. `asset_records`: two programs with the old and the new `StudioAssetCatalog.cpp` do
+  the same 1,200 edits on a small project: the same answers, errors and files.
+- `live_forest`: the whole old drawing of the forest against the new one with a stand-in renderer, 2,000 pictures of random forests with up to
+  1,500 plants, 17.5 million numbers that go to the renderer: 0 differ; a picture 1.08 -> 0.57 ms.
 
-Next: `StudioScene.cpp`, the rest of `StudioSession.cpp`.
+Next: the rest of `StudioScene.cpp`, the rest of `StudioSession.cpp`.

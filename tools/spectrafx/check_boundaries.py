@@ -6,12 +6,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = sorted((ROOT / "engine" / "fx").glob("SpectraFx*.h"))
-FILES += [ROOT / "engine" / "fx" / "ParticleSystem.h",
-          ROOT / "engine" / "fx" / "ParticleSystem.cpp"]
-FILES += [ROOT / "engine" / "fx" / (name + suffix)
-          for name in ("SpectraBatchWorld", "SpectraGpuPoolWorld",
-                       "SpectraGpuParticles", "SpectraGraphRuntime")
-          for suffix in (".h", ".cpp")]
+FILES += [ROOT / "engine" / "fx" / "ParticleSystem.h"]
+FILES += [path for name in ("SpectraBatchWorld", "SpectraGpuPoolWorld", "SpectraGpuParticles", "SpectraGraphRuntime")
+          for suffix in (".h", ".cpp") if (path := ROOT / "engine" / "fx" / (name + suffix)).exists()]
+FILES += sorted((ROOT / "engine" / "fx" / "fledge").glob("*.cpp"))
 REQUIRED = ROOT / "engine" / "fx" / "SpectraFxView.h"
 errors = []
 if REQUIRED not in FILES:

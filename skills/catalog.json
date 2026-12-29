@@ -2030,7 +2030,9 @@
       "runtime": "header",
       "target": "NEMI::lib_camera",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/gameplay/Camera.h",
       "keywords": [
@@ -2840,7 +2842,9 @@
       "runtime": "header",
       "target": "NEMI::lib_configuration",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/gameplay/Configuration.h",
       "keywords": [],
@@ -2858,7 +2862,9 @@
       "dependencies": [
         "nemi-diagnostics"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "libraries/include/nemilib/gameplay/Construction.h",
       "keywords": [],
@@ -3164,7 +3170,9 @@
       "runtime": "header",
       "target": "NEMI::lib_diagnostics",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/gameplay/Diagnostics.h",
       "keywords": [],
@@ -4604,7 +4612,9 @@
       "dependencies": [
         "nemi-diagnostics"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/gameplay/Inventory.h",
       "keywords": [],
@@ -10601,7 +10611,9 @@
       "dependencies": [
         "nemi-graphs"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/strategy/ZoneGraph.h",
       "keywords": [],

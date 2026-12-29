@@ -3,6 +3,7 @@
 #include "engine/fledge/Call.h"
 #include <nemilib/modeling/Modeling.h>
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstring>
 #include <exception>
@@ -88,6 +89,11 @@ inline Json done(std::string_view what, std::initializer_list<Value> values = {}
     return Json::parse(fledge::detail::text(out));
 }
 inline Json word(std::string_view text) { return Json::string(std::string(text)); }
+// With all of its digits.
+inline Json same(float number) {
+    char text[32];
+    return Json::numberText(std::string(text, std::to_chars(text, text + sizeof text, number).ptr));
+}
 
 // `call(triangle, known, &vertices)` gives a mesh; false if it does not know what is asked.
 template <class Call> bool take(Mesh& to, Call&& call, const Shelf* shelf = nullptr) {

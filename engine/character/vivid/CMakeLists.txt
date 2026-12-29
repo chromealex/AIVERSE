@@ -8,7 +8,7 @@ target_compile_features(nemi_vivid PUBLIC cxx_std_20)
 
 # Opt-in sparse morph GPU execution through the cross-platform gfx::Device RHI.
 # No direct Metal or Vulkan implementation is linked from this library.
-add_library(nemi_vivid_gpu STATIC GpuMorph.cpp)
+add_library(nemi_vivid_gpu STATIC GpuMorph.cpp FaceCard.cpp)
 add_library(NEMI::vivid_gpu ALIAS nemi_vivid_gpu)
 target_link_libraries(nemi_vivid_gpu PUBLIC nemi_vivid nemi_engine PRIVATE nemi_fledge)
 target_compile_features(nemi_vivid_gpu PUBLIC cxx_std_20)
@@ -44,7 +44,7 @@ target_compile_features(nemi_vivid_asset PUBLIC cxx_std_20)
 add_library(nemi_vivid_human STATIC
     HumanPreview.cpp HumanCreatorSession.cpp HumanEdits.cpp HumanShow.cpp HumanImport.cpp HumanWardrobe.cpp HumanLod.cpp MetaHumanAdapter.cpp MorphLod.cpp
     SculptPick.cpp SkinWeights.cpp RigEdits.cpp LodMapping.cpp ScalpSkinning.cpp ActorMouth.cpp
-    HumanWalkPreview.cpp HumanStudioLighting.cpp HumanStudioRenderer.cpp SculptDraw.cpp
+    HumanWalkPreview.cpp HumanStudioLighting.cpp HumanStudioRenderer.cpp SculptDraw.cpp SculptIds.cpp
     SculptSent.cpp SculptSentRenderer.cpp HumanIdleFace.cpp)
 add_library(NEMI::vivid_human ALIAS nemi_vivid_human)
 add_library(NEMI::vivid_authoring ALIAS nemi_vivid_human)

@@ -1,0 +1,107 @@
+// Questions to recordings of PULSE. Only who runs the server names the files, in the environment; a call gives whole numbers, never a path or
+// a command. The host runs the analyzer of the engine and gives its report.
+use game_data as data
+use ops
+
+fn _whole(a: ops.Ask, key: str, otherwise, low, most: str) -> str! {
+	if !ops.has_param(a, key) { return otherwise }
+	let x = data.member(a.params, key)
+	let digits = x.kind==data.NUMBER&&all(data.bytes_of(x.text), c => c>='0'&&c<='9')
+	if !digits||_less(x.text, low)||_less(most, x.text) { fail("Invalid PULSE integer") }
+	return x.text
+}
+
+fn _less(a, b: str) -> bool = len(a)!=len(b) ? len(a)<len(b) : a<b
+
+// `keys` are the names in the environment that have to be set.
+fn _query(a: ops.Ask, view: str, keys: [str]) -> data.Node! {
+	let alone = contains(split("experiment survey reproduction", " "), view)
+	let frame = view=="frame"
+	for x in a.params.names {
+		if alone||!contains(split(frame ? "fps cellSize limit frame" : "fps cellSize limit", " "), x) { fail("Unknown PULSE parameter") }
+	}
+	if frame&&!ops.has_param(a, "frame") { fail("Missing PULSE frame id") }
+	if let report = ops.answer(a) {
+		let good = data.member(report, "schema").text=="1"&&data.text_in(report, "view", "")==view
+		if !good||data.member(report, "summary").kind!=data.OBJECT { fail("Invalid PULSE report") }
+		return ops.result(report)
+	}
+	let args = [view, _whole(a, "fps", "60", "1", "1000")?, _whole(a, "cellSize", "16", "1", "100000")?, _whole(a, "limit", "5", "1", "20")?]
+	if frame { push(args, _whole(a, "frame", "0", "0", "18446744073709551615")?) }
+	let with = data.new_object()
+	data.put(with, "needs", ops.words(keys))
+	data.put(with, "args", ops.words(args))
+	return ops.hand_over("ask", "pulse", with)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "pulse_summary",
+			about: "Summarize the selected local PULSE capture, coverage and worst frame. Defaults: 60 fps, cellSize 16, limit 5.",
+			schema: @"{""properties"":{""fps"":{""type"":""integer"",""minimum"":1,""maximum"":1000},"+
+				@"""cellSize"":{""type"":""integer"",""minimum"":1,""maximum"":100000},""limit"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":20}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _query(a, "summary", ["NEMI_PULSE_CAPTURE"]),
+		},
+		ops.Op {
+			name: "pulse_hotspots",
+			about: "Rank captured camera cells and 45 degree yaw sectors by excess frame time.",
+			schema: @"{""properties"":{""fps"":{""type"":""integer"",""minimum"":1,""maximum"":1000},"+
+				@"""cellSize"":{""type"":""integer"",""minimum"":1,""maximum"":100000},""limit"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":20}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _query(a, "hotspots", ["NEMI_PULSE_CAPTURE"]),
+		},
+		ops.Op {
+			name: "pulse_situations",
+			about: "Rank event associations and observed combinations. Correlation alone does not establish a cause.",
+			schema: @"{""properties"":{""fps"":{""type"":""integer"",""minimum"":1,""maximum"":1000},"+
+				@"""cellSize"":{""type"":""integer"",""minimum"":1,""maximum"":100000},""limit"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":20}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _query(a, "situations", ["NEMI_PULSE_CAPTURE"]),
+		},
+		ops.Op {
+			name: "pulse_frame",
+			about: "Inspect a measured PULSE frame by id, with CPU scopes and available tagged GPU results.",
+			schema: @"{""properties"":{""fps"":{""type"":""integer"",""minimum"":1,""maximum"":1000},"+
+				@"""cellSize"":{""type"":""integer"",""minimum"":1,""maximum"":100000},""limit"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":20},""frame"":{""type"":""integer"",""minimum"":0}},""additionalProperties"":false,"+
+				@"""required"":[""frame""]}",
+			needs: "",
+			run: a => _query(a, "frame", ["NEMI_PULSE_CAPTURE"]),
+		},
+		ops.Op {
+			name: "pulse_reproduction_report",
+			about: "Check four observed PULSE runs for a reproduced stall or a change between builds. Read-only snapshot.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: a => _query(a, "reproduction", ["NEMI_PULSE_REPRODUCTION"]),
+		},
+		ops.Op {
+			name: "pulse_survey_report",
+			about: "Read the local operator-selected flight survey by row. Reports no local paths and never launches a game.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: a => _query(a, "survey", ["NEMI_PULSE_SURVEY"]),
+		},
+		ops.Op {
+			name: "pulse_experiment_report",
+			about: "Read the operator-selected PULSE ABBA report, paired deltas and repeat variation. Never launches a game.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: a => _query(a, "experiment", ["NEMI_PULSE_EXPERIMENT"]),
+		},
+		ops.Op {
+			name: "pulse_compare",
+			about: "Compare the selected local PULSE capture with the server-selected baseline, including observed mix drift.",
+			schema: @"{""properties"":{""fps"":{""type"":""integer"",""minimum"":1,""maximum"":1000},"+
+				@"""cellSize"":{""type"":""integer"",""minimum"":1,""maximum"":100000},""limit"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":20}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _query(a, "compare", ["NEMI_PULSE_CAPTURE", "NEMI_PULSE_BASELINE"]),
+		},
+	]
+}

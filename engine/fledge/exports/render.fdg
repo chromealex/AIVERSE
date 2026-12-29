@@ -55,6 +55,7 @@ use heat
 use json
 use json_tree
 use lamp_cells
+use lamp_draw
 use lamp_choice
 use lamp_frame
 use lamp_grid
@@ -86,6 +87,7 @@ use mixed_plan
 use model_cards
 use model_draft
 use model_files
+use model_given
 use model_rows
 use motion_capture
 use moved_vertices
@@ -138,7 +140,10 @@ use sea_waves
 use seen_frame
 use shadow_casters
 use shadow_leaves
+use shadow_atlas
 use shadow_pages
+use shadow_seek
+use shadow_tiles
 use shadow_wishes
 use skin_covers
 use sky_bands
@@ -282,201 +287,6 @@ fn _kind(colour, normal: bool) -> texture_pack.Kind {
 // Files of models (engine/fledge/ModelFiles.cpp). A reader asks the engine for pictures and files next to the model and gives the
 // vertices; before that the engine gets the rest through calls: a mesh and then its parts, a clip and then its channels, a channel
 // and then its numbers.
-value struct DraftNode {
-	parent, mesh, skin, light: int
-	x, y, z: f32
-	qx, qy, qz, qw: f32
-	sx, sy, sz: f32
-}
-
-value struct DraftMaterial {
-	red, green, blue, alpha: f32
-	metal, rough, cutoff: f32
-	glow_red, glow_green, glow_blue, glow_strength: f32
-	u, v, u_size, v_size, uv_turn: f32
-	bumps, occlusion, shadow_spread, through: f32
-	cornea_x, cornea_y, cornea_z, cornea_w, bends_light, tears: f32 // of an eye
-	mix_part, mix_cell: f32
-	mix_material: int // or -1
-	mix_seed: int
-	picture, normals, glow_picture, metal_picture, occlusion_picture, team_picture: int
-	blend: int // render::AlphaMode
-	team: int // render::TeamMode
-	both_sides, unlit, eye, shadow, vertex_colours, mix_by_alpha: bool
-}
-
-value struct DraftTexture {
-	source: int
-	inside, near, repeats, last: bool
-}
-
-value struct DraftChannel {
-	node, path, times, values: int // the path as render::AnimChannel::Path; how many numbers follow
-	join: int // render::AnimChannel::Interp
-}
-
-// A joint of a skin: its node, and four columns from the model to its space.
-value struct DraftJoint {
-	node: int
-	ax, ay, az, aw: f32
-	bx, by, bz, bw: f32
-	cx, cy, cz, cw: f32
-	dx, dy, dz, dw: f32
-}
-
-// The next corners of triangles, 16 of them or fewer at the end: a call for each would take longer than to read them.
-value struct DraftCorners {
-	count: int
-	a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: int
-}
-
-// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part, a node, a material or a clip come after it.
-enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves, Scatter, Times }
-
-// The engine keeps what it gets.
-struct _Taker {
-	corners: fn(DraftCorners)
-	mesh: fn(str)
-	part: fn(model_draft.DraftPart)
-	slot: fn(int) // the next joint of the last part
-	node: fn(DraftNode, str)
-	material: fn(DraftMaterial, str)
-	skin: fn(str)
-	joint: fn(DraftJoint)
-	clip: fn(f32, str)
-	channel: fn(DraftChannel)
-	number: fn(f32)
-	more: fn(More, str)
-}
-
-fn _blend(a: model_draft.Alpha) -> int {
-	return match a {
-		Opaque => 0
-		Mask => 1
-		Blend => 2
-		Add => 3
-		AddPlain => 4
-	}
-}
-
-fn _team(t: model_draft.Team) -> int {
-	return match t {
-		None => 0
-		Tint => 1
-		Mask => 2
-		BaseAlpha => 3
-		VertexAlpha => 4
-	}
-}
-
-fn _material(m: model_draft.Material) -> DraftMaterial {
-	let eye = m.eye??model_draft.Eye { cornea: vec4(0.0), bends_light: 0.0, tears: 0.0 }
-	let mix = m.mix??model_draft.Mix { material: -1, seed: 0, part: 0.0, cell: 0.0, by_alpha: false }
-	let seed = mix.seed
-	return DraftMaterial { red: m.colour.x, green: m.colour.y, blue: m.colour.z, alpha: m.colour.w, metal: m.metal, rough: m.rough, cutoff: m.cutoff,
-		glow_red: m.glow.x, glow_green: m.glow.y, glow_blue: m.glow.z, glow_strength: m.glow_strength, u: m.uv_at.x, v: m.uv_at.y, u_size: m.uv_size.x, v_size: m.uv_size.y,
-		uv_turn: m.uv_turn, bumps: m.bumps, occlusion: m.occlusion, shadow_spread: m.shadow_spread, through: m.through, cornea_x: eye.cornea.x, cornea_y: eye.cornea.y,
-		cornea_z: eye.cornea.z, cornea_w: eye.cornea.w, bends_light: eye.bends_light, tears: eye.tears, mix_part: mix.part, mix_cell: mix.cell, mix_material: mix.material,
-		mix_seed: unchecked(int(seed)), picture: m.picture, normals: m.normals, glow_picture: m.glow_picture, metal_picture: m.metal_picture,
-		occlusion_picture: m.occlusion_picture, team_picture: m.team_picture, blend: _blend(m.alpha), team: _team(m.team), both_sides: m.both_sides, unlit: m.unlit,
-		eye: m.eye!=none, shadow: m.shadow, vertex_colours: m.vertex_colours, mix_by_alpha: mix.by_alpha }
-}
-
-fn _corners(all: [int], to: fn(DraftCorners)) {
-	let whole = len(all)/16*16
-	var i = 0
-	while i<whole {
-		to(DraftCorners { count: 16, a: all[i], b: all[i+1], c: all[i+2], d: all[i+3], e: all[i+4], f: all[i+5], g: all[i+6], h: all[i+7], i: all[i+8], j: all[i+9], k: all[i+10], l: all[i+11], m: all[i+12], n: all[i+13], o: all[i+14], p: all[i+15] })
-		i += 16
-	}
-	if i<len(all) {
-		let rest = array(16, 0)
-		for k in 0..len(all)-i { rest[k] = all[i+k] }
-		to(DraftCorners { count: len(all)-i, a: rest[0], b: rest[1], c: rest[2], d: rest[3], e: rest[4], f: rest[5], g: rest[6], h: rest[7], i: rest[8], j: rest[9], k: rest[10], l: rest[11], m: rest[12], n: rest[13], o: rest[14], p: rest[15] })
-	}
-}
-
-fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
-	_corners(d.indices, to.corners)
-	for m in d.meshes {
-		to.mesh(m.name)
-		for i in 0..len(m.parts) {
-			to.part(m.parts[i])
-			if i<len(m.joints) { for j in m.joints[i] { to.slot(j) } }
-			if i<len(m.looks)&&len(m.looks[i])>0 { to.more(More.Looks, _bytes(m.looks[i])) }
-			if i<len(m.bends)&&m.bends[i].count>0 { to.more(More.Moves, _bytes([m.bends[i].count])+_floats(m.bends[i].moves)) }
-		}
-		if len(m.bent)>0 { to.more(More.MeshBends, _floats(m.bent)) }
-		for name in m.bend_names { to.more(More.BendName, name) }
-		for s in m.simpler { to.more(More.Simpler, _bytes([s.mesh, _bits(s.pixels)])+_bytes(s.bends)) }
-	}
-	for n in d.nodes {
-		to.node(DraftNode { parent: n.parent, mesh: n.mesh, skin: n.skin, x: n.at.x, y: n.at.y, z: n.at.z, qx: n.turn.x, qy: n.turn.y, qz: n.turn.z, qw: n.turn.w,
-			sx: n.size.x, sy: n.size.y, sz: n.size.z, light: n.light }, n.name)
-		if len(n.bent)>0 { to.more(More.NodeBends, _floats(n.bent)) }
-	}
-	for v in d.variants { to.more(More.Variant, v) }
-	for l in d.lights {
-		to.more(More.LightName, l.name)
-		let kind = l.kind==model_draft.Shine.Sun ? 0 : l.kind==model_draft.Shine.Point ? 1 : 2
-		to.more(More.Light, _bytes([kind])+_floats([l.colour.x, l.colour.y, l.colour.z, l.strength, l.reach, l.inner, l.outer]))
-	}
-	for m in d.materials {
-		to.material(_material(m), m.name)
-		if let b = m.scatter { to.more(More.Scatter, _floats(_numbers(b))+_bytes(_marks(b))+b.preset) }
-	}
-	for k in d.skins {
-		to.skin(k.name)
-		for i in 0..len(k.nodes) {
-			let m = k.back[i]
-			to.joint(DraftJoint { node: k.nodes[i], ax: m[0].x, ay: m[0].y, az: m[0].z, aw: m[0].w, bx: m[1].x, by: m[1].y, bz: m[1].z, bw: m[1].w,
-				cx: m[2].x, cy: m[2].y, cz: m[2].z, cw: m[2].w, dx: m[3].x, dy: m[3].y, dz: m[3].z, dw: m[3].w })
-		}
-	}
-	for c in d.clips {
-		to.clip(c.length, c.name)
-		if c.rate>0.0||c.begin!=0.0 { to.more(More.Times, _floats([c.begin, c.rate])) }
-		for h in c.channels {
-			let path = h.path==model_draft.Path.Place ? 0 : h.path==model_draft.Path.Turn ? 1 : h.path==model_draft.Path.Size ? 2 : 3
-			to.channel(DraftChannel { node: h.node, path: path, times: len(h.times), values: len(h.values), join: h.join==model_draft.Join.Steps ? 0 : h.join==model_draft.Join.Lines ? 1 : 2 })
-			for t in h.times { to.number(t) }
-			for v in h.values { to.number(v) }
-		}
-	}
-	return d.vertices
-}
-
-// The clusters of a part are a list of their own.
-fn _give_sight(s: model_draft.Sight, to: fn(More, str)) {
-	to(More.Planes, _floats(s.planes))
-	to(More.Branches, _bytes(s.branches))
-	to(More.Leaves, _bytes(s.leaves))
-	for c in s.clusters { to(More.Clusters, _bytes(c)) }
-	to(More.Rows, s.rows)
-	let size = s.row_bytes
-	to(More.RowBytes, _bytes([unchecked(int(size))]))
-	to(More.Baked, _bytes(s.light))
-}
-
-fn _floats(all: [f32]) -> str {
-	let out: [u8] = array(len(all)*4, 0)
-	for i in 0..len(all) {
-		let v = _bits(all[i])
-		for k in 0..4 { out[i*4+k] = v>>(k*8)&255 }
-	}
-	return str(out)
-}
-
-fn _bits(v: f32) -> int {
-	return unchecked(int(encoding.f32_bits(f64(v))))
-}
-
-fn _bytes(all: [int]) -> str {
-	let out: [u8] = array(len(all)*4, 0)
-	for i in 0..len(all) { for k in 0..4 { out[i*4+k] = all[i]>>(k*8)&255 } }
-	return str(out)
-}
-
 @export(nemi_fdg_model_vertices) fn model_vertices(format: model_files.ModelFormat, file: [u8]) -> int {
 	return model_files.vertices(format, file)
 }
@@ -484,15 +294,15 @@ fn _bytes(all: [int]) -> str {
 // `room` has the vertices that `nemi_fdg_model_vertices` said, and gets them; without it they are the result.
 @export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file: [u8], path: str, room: [model_draft.DraftVertex], warn: fn(str), picture: fn(str, bool) -> int, exact: fn(str, str) -> int,
 	has: fn(str) -> bool, text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, embedded: fn(int, str, str), texture: fn(DraftTexture, str, str, str) -> int, alias: fn(str, int),
-	dress: fn(int, DraftMaterial, str, str, str) -> int, corners: fn(DraftCorners), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
-	material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint), clip: fn(f32, str), channel: fn(DraftChannel),
-	number: fn(f32), more: fn(More, str)) -> [model_draft.DraftVertex]! {
+	draw: fn(str, int, bool, str) -> int, embedded: fn(int, str, str), texture: fn(model_given.DraftTexture, str, str, str) -> int, alias: fn(str, int),
+	dress: fn(int, model_given.DraftMaterial, str, str, str) -> int, corners: fn(model_given.DraftCorners), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(model_given.DraftNode, str),
+	material: fn(model_given.DraftMaterial, str), skin: fn(str), joint: fn(model_given.DraftJoint), clip: fn(f32, str), channel: fn(model_given.DraftChannel),
+	number: fn(f32), more: fn(model_given.More, str)) -> [model_draft.DraftVertex]! {
 	let d = model_files.read(format, file, model_draft.Host { path, room, warn, picture, exact, has, text, decode, width, pixels, paint, draw, embedded, alias,
-		texture: t => texture(DraftTexture { source: t.source, inside: t.inside, near: t.near, repeats: t.repeats, last: t.last }, t.path, t.name, t.suffix),
-		dress: (i, m, document, pictures) => dress(i, _material(m), m.name, document, _bytes(pictures)) })?
-	if let s = d.sight { _give_sight(s, more) }
-	let vertices = _give(d, _Taker { corners, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
+		texture: t => texture(model_given.DraftTexture { source: t.source, inside: t.inside, near: t.near, repeats: t.repeats, last: t.last }, t.path, t.name, t.suffix),
+		dress: (i, m, document, pictures) => dress(i, model_given.material(m), m.name, document, model_given.bytes(pictures)) })?
+	if let s = d.sight { model_given.sight(s, more) }
+	let vertices = model_given.give(d, model_given.Taker { corners, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
 	return len(room)>0 ? [] : vertices
 }
 
@@ -614,18 +424,9 @@ fn _three(from: [f32], i: int) -> vec3 {
 	return vec3(x, y, z)
 }
 
-fn _numbers(b: subsurface.Block) -> [f32] {
-	return [b.colour.x, b.colour.y, b.colour.z, b.free.x, b.free.y, b.free.z, b.strength, b.backlight, b.falloff, b.wrap, b.thin, b.tint.x, b.tint.y, b.tint.z,
-		b.thickness, b.forward, b.bends]
-}
-
-fn _marks(b: subsurface.Block) -> [int] {
-	return [subsurface.number_of(b.mode), b.channel, b.picture, b.lamps ? 1 : 0, b.ambient ? 1 : 0, b.occluded ? 1 : 0]
-}
-
 fn _put_block(b: subsurface.Block, numbers: [f32], marks: [int]) {
-	let n = _numbers(b)
-	let k = _marks(b)
+	let n = model_given.numbers(b)
+	let k = model_given.marks(b)
 	for i in 0..len(n) { numbers[i] = n[i] }
 	for i in 0..len(k) { marks[i] = k[i] }
 }
@@ -4776,3 +4577,83 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 }
 
 @export(nemi_fdg_ground_seam_good) fn ground_seam_good(x_high, z_high, x_low, z_low, height: f32) -> bool { return ground_triangle.seam_good(x_high, z_high, x_low, z_low, height) }
+
+// ---- lamps on the graphics card
+
+@export(nemi_fdg_lamps_make) fn lamps_make(door: ptr, own: [u32], texts: [str]) -> bool = lamp_draw.make(gpu.Gpu { door }, own, texts)
+
+@export(nemi_fdg_lamps_whole) fn lamps_whole(own: [u32], map: bool) -> bool = lamp_draw.whole(own, map)
+
+@export(nemi_fdg_lamps_drop) fn lamps_drop(door: ptr, own: [u32]) { lamp_draw.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_lamps_take) fn lamps_take(own: [u32], at: int) -> lamp_draw.LampOld = lamp_draw.take(own, at)
+
+@export(nemi_fdg_lamps_replace) fn lamps_replace(door: ptr, own: [u32], at, w, h: int, bright: bool, label, depth_label: str) -> lamp_draw.LampOld {
+	return lamp_draw.replace(gpu.Gpu { door }, own, at, w, h, bright, label, depth_label)
+}
+
+@export(nemi_fdg_lamps_cone) fn lamps_cone(door: ptr, own: [u32], size: int) -> lamp_draw.LampOld = lamp_draw.cone(gpu.Gpu { door }, own, size)
+
+@export(nemi_fdg_lamps_swap_mirrors) fn lamps_swap_mirrors(own: [u32]) { lamp_draw.swap_mirrors(own) }
+
+@export(nemi_fdg_lamps_begin_mirror) fn lamps_begin_mirror(door: ptr, own: [u32], w, h: int, clear: vec3) { lamp_draw.begin_mirror(gpu.Gpu { door }, own, w, h, clear) }
+
+@export(nemi_fdg_lamps_grid) fn lamps_grid(door: ptr, own: [u32], at: ptr, rows: int) -> lamp_draw.LampOld = lamp_draw.grid(gpu.Gpu { door }, own, at, rows)
+
+@export(nemi_fdg_lamps_change) fn lamps_change(door: ptr, own, changed: [u32], at: ptr, rows: int) -> int = lamp_draw.change(gpu.Gpu { door }, own, changed, at, rows)
+
+@export(nemi_fdg_lamps_pages) fn lamps_pages(door: ptr, own: [u32], texts: [str]) -> bool = lamp_draw.pages(gpu.Gpu { door }, own, texts)
+
+@export(nemi_fdg_lamps_map) fn lamps_map(door: ptr, own: [u32], m: lamp_draw.GroundSheet, corners: ptr, squares: int, drawn: [int], entries: [f32]) -> int {
+	return lamp_draw.map(gpu.Gpu { door }, own, m, corners, squares, drawn, entries)
+}
+
+@export(nemi_fdg_lamps_dark_spots) fn lamps_dark_spots(door: ptr, own: [u32], spots: [lamp_frame.DarkSpot], view: [f32], out: [lamp_frame.GlowCorner], at: ptr) {
+	lamp_draw.dark_spots(gpu.Gpu { door }, own, spots, view, out, at)
+}
+
+@export(nemi_fdg_lamps_glows) fn lamps_glows(door: ptr, own: [u32], lamps, more: [lamp_frame.PointLamp], right, up: vec3, view: [f32], out: [lamp_frame.GlowCorner], at: ptr) -> lamp_draw.LampGlows {
+	return lamp_draw.glows(gpu.Gpu { door }, own, lamps, more, right, up, view, out, at)
+}
+
+@export(nemi_fdg_lamps_bind) fn lamps_bind(door: ptr, own: [u32], block: [f32], block_slot, light, light_slot, mirror_slot: int, mirrored: bool) {
+	lamp_draw.bind(gpu.Gpu { door }, own, block, block_slot, light, light_slot, mirror_slot, mirrored)
+}
+
+// ---- pages of shadows on the graphics card
+
+@export(nemi_fdg_shadow_atlas_columns) fn shadow_atlas_columns(pages: int) -> int = shadow_atlas.columns(pages)
+
+@export(nemi_fdg_shadow_atlas_make) fn shadow_atlas_make(door: ptr, own: [u32], width, height, wide, high, layers: int, texts: [str]) -> bool {
+	return shadow_atlas.make(gpu.Gpu { door }, own, width, height, wide, high, layers, texts)
+}
+
+@export(nemi_fdg_shadow_atlas_drop) fn shadow_atlas_drop(door: ptr, own: [u32]) { shadow_atlas.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_shadow_atlas_pages) fn shadow_atlas_pages(door: ptr, own: [u32], slots: [int], in_row: int, first: bool, good: [int], page: fn(int) -> bool) -> bool {
+	return shadow_atlas.pages(gpu.Gpu { door }, own, slots, in_row, first, good, page)
+}
+
+@export(nemi_fdg_shadow_seek_make) fn shadow_seek_make(door: ptr, own: [u32], texts: [str], label: str) -> bool = shadow_seek.make(gpu.Gpu { door }, own, texts, label)
+
+@export(nemi_fdg_shadow_seek_drop) fn shadow_seek_drop(door: ptr, own: [u32]) { shadow_seek.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_shadow_seek) fn shadow_seek_for(door: ptr, own: [u32], depth, w, h: int, block: [f32]) -> bool = shadow_seek.seek(gpu.Gpu { door }, own, depth, w, h, block)
+
+@export(nemi_fdg_shadow_tiles_make) fn shadow_tiles_make(door: ptr, own: [u32], s: shadow_tiles.TileSheet, pages: int, moving: bool, wide, high, layers: int, texts: [str]) -> bool {
+	return shadow_tiles.make(gpu.Gpu { door }, own, s, pages, moving, wide, high, layers, texts)
+}
+
+@export(nemi_fdg_shadow_tiles_whole) fn shadow_tiles_whole(own: [u32]) -> bool = shadow_tiles.whole(own)
+
+@export(nemi_fdg_shadow_tiles_drop) fn shadow_tiles_drop(door: ptr, own: [u32]) { shadow_tiles.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_shadow_tiles_regions) fn shadow_tiles_regions(door: ptr, own: [u32], rects: [int], region: fn(int)) -> bool = shadow_tiles.regions(gpu.Gpu { door }, own, rects, region)
+
+@export(nemi_fdg_shadow_tiles_write) fn shadow_tiles_write(door: ptr, own: [u32], s: shadow_tiles.TileSheet, cells: [int], still, merge, first: bool) -> int {
+	return shadow_tiles.tiles(gpu.Gpu { door }, own, s, cells, still ? shadow_tiles.STILL : shadow_tiles.ATLAS, merge, first)
+}
+
+@export(nemi_fdg_shadow_tiles_bind) fn shadow_tiles_bind(door: ptr, own: [u32], atlas_slot, table_slot, block_slot: int, block: [f32]) {
+	shadow_tiles.bind(gpu.Gpu { door }, own, atlas_slot, table_slot, block_slot, block)
+}

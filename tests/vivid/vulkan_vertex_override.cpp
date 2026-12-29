@@ -1,7 +1,6 @@
 // Actual Vulkan VIVID morph -> packed storage VB -> Renderer3D and mixed BVH.
 // Native acceptance must run on a driver; compile-only is not raster evidence.
 #include "engine/character/vivid/GpuActorStream.h"
-#include "engine/character/vivid/VividComputePipeline.h"
 #include "engine/compute/shaders/generated/vivid.h"
 #include "engine/render/RtDeformCasterSource.h"
 #include "engine/render/LumaMixedCasterRoster.h"

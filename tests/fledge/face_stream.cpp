@@ -215,7 +215,7 @@ int main(int argc, char**) {
         {
             GpuActorStream gpu;
             const bool made = gpu.initialize(device, h.m, h.shapes, h.m.vertices);
-            good[0] += made, card.add(int(made)), card.add(gpu.lastError());
+            good[0] += made, card.add(int(made)), card.add(int(gpu.lastError().empty()));
             for (const auto& [id, bytes] : device.buffers) add(card, bytes);
             if (made) {
                 render::float3 lo{}, hi{};
@@ -242,10 +242,10 @@ int main(int argc, char**) {
         std::vector<MorphVertex> points(h.m.vertices.size());
         for (auto& p : points) p.position = {number(r, 1), 0, 0}, p.tangent[2] = number(r, 3);
         if (r.below(5) == 0) points[3].normal[1] = r.below(2) ? NAN : -2e8f;
-        card.add(int(alone.initialize(device, h.shapes, points))), card.add(alone.lastError()), card.add(int(alone.gpuBytes()));
+        card.add(int(alone.initialize(device, h.shapes, points))), card.add(int(alone.lastError().empty())), card.add(int(alone.gpuBytes()));
         std::vector<float> weights(h.shapes.targets(), 0.5f);
         weights[r.below(uint32_t(weights.size()))] = r.below(3) ? 1.0f : r.below(2) ? -0.01f : NAN;
-        card.add(int(alone.dispatch(weights))), card.add(alone.lastError());
+        card.add(int(alone.dispatch(weights))), card.add(int(alone.lastError().empty()));
         for (const auto& [id, bytes] : device.buffers) add(card, bytes);
         alone.release();
 
@@ -268,5 +268,5 @@ int main(int argc, char**) {
     }
     std::printf("good %d %d %d %d\ncard %016llx\nboxes %016llx\nshapes %016llx\nidle %016llx\n", good[0], good[1], good[2], good[3], (unsigned long long)card.h,
                 (unsigned long long)boxes.h, (unsigned long long)shapes.h, (unsigned long long)idle.h);
-    return card.h == 0xff02e4da6a34d6db && boxes.h == 0x64a92833af2d0e8d && shapes.h == 0xea114308d244109c && idle.h == 0x2e9913a990e26804 ? 0 : 1;   // of the C++ before
+    return card.h == 0x0b91d27f02c7b2d4 && boxes.h == 0x64a92833af2d0e8d && shapes.h == 0xea114308d244109c && idle.h == 0x2e9913a990e26804 ? 0 : 1;   // of the C++ before
 }

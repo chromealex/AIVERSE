@@ -8,7 +8,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Words to effects and music, in English and Russian | `engine/fledge/sound_words.fdg`, `music.fdg` | C++ of `gen/SoundDescribe.cpp`, `gen/DescribeWords.cpp`, `gen/MusicCompose.cpp` |
 | Microphone: rumble, noise, is somebody speaking, even loudness | `engine/fledge/voice_sound.fdg` | C++ of `engine/voice/VoiceDsp.cpp` |
 | Voice through the network: packets, the buffer against uneven arrival, the microphone, who hears whom, the chat of a player, the relay server | `engine/fledge/voice_net.fdg`, `voice_ends.fdg`, `voice_chat.fdg`, `voice_relay.fdg`, `voice_rooms.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceTransmitter.cpp`, `VoiceRelay.cpp`, `VoiceChat.cpp`, `VoiceRelayServer.cpp`, but for Opus and links |
-| The page of a game in a browser: keys, pointer, fingers, screen, saved files, clipboard, plugins, pads, vibration, voice, HTTP requests, sockets and gRPC | `engine/platform/web/fledge` (`nemi_web_fdg`) | JavaScript in `engine/platform/web/PlatformWeb.cpp`, `HttpWeb.cpp`, `WebSocket.cpp`, `WebTransport.cpp`, `GamepadWeb.cpp`, `HapticsWeb.cpp`, `SystemSpeechWeb.cpp`; the main loop and the loss of WebGL stay there |
+| The page of a game in a browser: keys, pointer, fingers, screen, saved files, clipboard, plugins, pads, vibration, voice, HTTP requests, sockets, gRPC, codecs, cameras, headsets and AR | `engine/platform/web/fledge` (`nemi_web_fdg`) | JavaScript in `engine/platform/web/PlatformWeb.cpp`, `HttpWeb.cpp`, `WebSocket.cpp`, `WebTransport.cpp`, `GamepadWeb.cpp`, `HapticsWeb.cpp`, `SystemSpeechWeb.cpp`, `engine/video/web`, `engine/xr/WebXrHost.cpp`, and `webxr.js`; the main loop and the loss of WebGL stay there |
 | The online service of a game: requests for accounts, saves, boards, queues and parties, what an answer means, how far the servers are | `engine/fledge/online.fdg` | C++ of `engine/net/online/Online.cpp`, but for the way out, callbacks and threads |
 | A video that plays: when a picture is decoded, which one is shown, loops and jumps | `engine/fledge/video_player.fdg` | C++ of `engine/video/VideoPlayer.cpp`, but for the file, the decoder and its thread |
 | A match in step with the server: which ticks are confirmed, running ahead, going back, catching up, checksums, the result | `engine/fledge/net_rollback.fdg`, `net_pace.fdg` | C++ of `engine/net/Rollback.cpp`, but for the simulation, its saved states, commands and callbacks |
@@ -254,7 +254,7 @@ class as addresses, without a copy between.
   plugins and the permissions for the camera and the microphone. An older activity without a method answers "no", as before.
 - `android_input.fdg` makes events from the queue of Android: keys, a mouse, fingers and four gamepads. `android_start.fdg` reads the wishes that
   `adb` left, picks the fast cores and writes the log.
-- `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `HttpAndroid.cpp` keeps the threads and the file that a download writes. The
+- `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `engine/system/http/HttpAndroid.cpp` keeps the threads and the file that a download writes. The
   test makes the same requests as the one of Apple to a server of its own (`tests/fledge/web_server.h`): old and new gave the same text, and a request
   takes 0.55 ms with both.
 - `android_screen.fdg` has the size of the picture and OpenGL ES in the window, `android_files.fdg` the files of the APK, the prints of the engine and
@@ -333,11 +333,12 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - What the page throws comes back as a value from `web/attempt.js`. Bytes go straight into the memory that the C++ gives (`room`).
 - `web::breathe()` frees what handlers left. 40,000 messages of a socket and 4000 requests leave the memory where it was.
 - `engine/fledge/WebRandom.h` gives `arc4random` to the C of Fledge: Emscripten has none, and the engine did not compile for the web without it.
-- Tests in Chromium: `tests/web/network` (35 cases) and `tests/web/page` (321 lines), each with `build.sh`, `run.mjs` and the results of the old code.
+- Tests in Chromium: `tests/web/network` (35 cases), `tests/web/page` (321 lines), `tests/web/video` (748) and `tests/web/xr` (310), each with `build.sh`, `run.mjs` and the results of the old code.
 - Other than before: after WebGPU gives way to WebGL2 a key is reported once, not twice. An event of a plugin with `null` as data gives `{}`. An answer
   that a plugin refuses may come two steps of the promise queue earlier.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the browser.
-- Not tried: Safari, Firefox, phones, side modules.
+- The probes in `tests/video/web` ran too: Chromium plays and records real H.264 and shows its test camera.
+- Not tried: a real headset, HEVC, AAC, Safari, Firefox, phones, side modules.
 
 ## To speed up before 6.0.0
 

@@ -103,6 +103,23 @@ snapshot 23 / 20, 1 % changed and a snapshot 17 / 18. Going back to a snapshot c
 textures give the ground). C++ / Fledge, gcc, a map of 40,000 painted cells: the picture of 256x256 cells 4.05 / 3.37 ms, 16 far levels 101 / 32 ms, the
 table of places 175 / 103 us, one word 135 / 145 ns, one place 29 / 27 ns.
 
+### Boxes on the graphics device
+
+`box_tests.fdg` (boxes against a box or a cone of sight), `box_trees.fdg` (grids, trees of 4 and 8, small nodes, trees in the order of a curve, mending them),
+`box_gpu.fdg` (the same searches on a device), `jump_flood.fdg`, `near_points.fdg` (neighbours within a radius, on both), `geodesic.fdg` (cells under a
+direction). `engine/spatial/Gpu*.h` keep only the layouts and thin classes; `engine/spatial/fledge/BoxTrees.cpp` and `BoxGpu.cpp` cross over.
+A recording device got the same calls from the old and the new code in 3,400 random runs with refused calls, missing and short buffers; 13,440
+random questions on the CPU gave the same bits. One difference on purpose: the search on a geodesic sphere refuses a missing list of neighbours, which
+the C++ handed to the device.
+
+C++ / Fledge, gcc -O2 / -O1, ms, 65,536 boxes: a grid 29 / 35, a tree 28 / 40, sorting along the curve 34 / 5.7, 64 seeds flooding 128 x 128 cells 2.8 / 6.3, neighbours
+of 20,000 points 101 / 81, the 16 nearest 113 / 69, 1000 searches handed to a device 1.3 / 1.5.
+
+`morton_routes.fdg` says what a tree that stays on the device needs after a change (nothing, some leaves, all boxes, a new tree) and when a trial may start,
+`route_costs.fdg` keeps what the ways cost and prefers one only after measurements; `engine/spatial/fledge/Routes.cpp` crosses over. 300,000 random
+steps, trials, measurements and choices gave the same bits as the C++. C++ / Fledge, gcc -O2 / -O1, us: a step of 16 boxes 1.1 / 1.1, 512 38 / 17, 4096
+378 / 142; a choice without a step 0.000 / 0.009 (it was inline).
+
 ### Open sea
 
 Vegetation, C++ / Fledge, gcc -O2, ms: 4,000 patches of grass 274 / 265; 400 rocks 870-920 / 294-363; 300 squares of ground 60 / 57-65; 200,000 trunks
@@ -122,4 +139,6 @@ To speed up when all has moved. Times are C++ / Fledge.
   long at the same size, only when packs are built.
 - Pictures of letters: 2.5 / 3.4 us at 12 pixels, 26 / 30.9 us at 200, once for each letter.
 - Painting 64 cells of a map with 40,000 painted cells 26 / 67 us: the sorted lists of cells and words are written again at each edit, the C++ had a tree.
+- Boxes, 65,536 at once: which are seen 0.16 / 1.8 ms (the C++ had AVX2 by hand), asked one by one 0.8 / 3.8 ms, a tree in the order of the curve 1.1 / 11.4 ms, 94 boxes of it
+  mended 0.02 / 0.17 ms, small nodes made 1.9 / 4.4 ms and asked 0.75 / 1.6 ms.
 - Editing together: a document crosses as text and is read again after each change of it.

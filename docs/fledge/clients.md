@@ -38,6 +38,9 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | How a map becomes the model of that check: triggers, the block "softlock", gates, places | `engine/fledge/softlock_map.fdg` | The same in `engine/game/SoftlockMap.cpp`, which now answers about the grid of the match |
 | What the engine adds to the rules "progression": perks of bullets, variants of weapons, orbs, summons | `engine/fledge/progression_rules.fdg` | The same in `engine/game/ProgressionData.cpp` |
 | Campaigns of provinces and armies: reading, saving, orders, battles without a match, maps of battles, the machine as a player | `engine/fledge/campaign.fdg` | The same in `engine/game/Strategic.cpp`, which keeps the World and plays battles as matches |
+| The program `nemi_glsl_webgpu_spv`: GLSL to SPIR-V that Tint can write as WGSL | `tools/webgpu/fledge/*.fdg`, a library of its own | `tools/webgpu/glsl_webgpu_spv.cpp`, now only the start of the program |
+| Projects of older engines, `nemibuild --migrate`: which files are looked at, the include graph of the rules, reading, writing, the reports | `apps/editor/fledge/{project_migrate,project_steps,old_names}.fdg`, called by `tools/migrate/ProjectMigrate.cpp` | The same in `ProjectMigrate.cpp` |
+| The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
 
 ## View scripts
 
@@ -340,3 +343,32 @@ of the cells, and where a position on a body is. `engine/game/Planets.cpp` puts 
 - 50,000 random maps, a third of them sound and the rest wrong in 20 ways: grid, bodies, places of units and texts of errors are the same, bit for bit.
 - Slower than before, for the end of the port: a match set up from such a map takes 0.61 against 0.48 ms.
 - Still C++ here: the sea, the bounds of a planet and the systems of a match.
+
+## The command assetpipe
+
+`tools/nemibuild/fledge/asset_command.fdg` (library `nemi_build_fdg`): the line, the order of steps, unpackers and all texts, for people and as JSON.
+`tools/assetpipe/main.cpp` answers what it asks of packs and atlases.
+
+- 9,300 random commands of all kinds against the program before, among them wrong lines, broken packs and split ones without a part: the same
+  output, codes to end with and files, byte for byte. As fast as before, 8.5 ms a command.
+- Not compared on Windows.
+
+## Shaders for WebGPU
+
+`nemi_glsl_webgpu_spv` is a program in Fledge that calls glslang through its C interface. `GlslangHost.h` is for Windows with MSVC, where the Fledge
+code is a DLL.
+
+- 1,100 random programs against the one before, among them 137 shaders of the engine, changed texts and wrong lines: the same SPIR-V, messages and codes
+  to end with.
+- Not run on Windows and macOS.
+
+## Projects of older engines
+
+- 30,600 random projects against the code before, 4,100 of them written to disk: the same reports, files and texts. The one difference: several links
+  that are refused stand in the order of their names, not in that of the disk.
+- As fast as before: 600 projects take 1.05 against 1.02 s.
+
+## The house and the bench of the demos
+
+- The house: 112,500 steps with walks, doors, coverings and rays, the same places, beats, gains and distances, bit for bit.
+- The bench: 22,500 steps and 450,000 rays, the same cells, energies and counts. A step takes 0.85 ms as before.

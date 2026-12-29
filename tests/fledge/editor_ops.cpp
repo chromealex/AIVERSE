@@ -1,6 +1,7 @@
 // Operations of the editor in Fledge (apps/editor/fledge/EditorOps.h): what they are called, what they ask for, and what they refuse. The
 // steps were compared with the C++ operations from before over 43000 random calls.
 #include "apps/editor/fledge/EditorOps.h"
+#include "engine/mechanics/MechanicDocument.h"
 #include "apps/editor/fledge/HeardKeys.h"
 #include "apps/editor/fledge/WorldTree.h"
 #include "tests/TestCheck.h"
@@ -26,11 +27,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "time", "ui", "voice", "water", "xr"})
+    for (const char* group : {"ai", "animation", "balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 454);
+    NEMI_TEST_CHECK(names.size() == 506);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -95,6 +96,74 @@ int main() {
     check(step("proxies", "geometry_proxy_lod", R"({"type":"t.x","source":"a.glb","model":"b.glb","distance":40})",
                R"({"dir":"/game","got":[{"model":"a.glb","lod":[{"model":"c.glb","distance":20}]},true]})"),
           R"({"call":["rules_merge",{"path":"","value":{"types":{"t.x":{"view":{"lod":[{"model":"c.glb","distance":20},{"model":"b.glb","distance":40}]}}}}}]})");
+    // Animations (animation_ops.fdg).
+    check(step("animation", "animation_graph_edit", R"({"action":"add","kind":"clip","id":"run","graph":{"nodes":[{"id":"bind","kind":"bind","position":[250,50]}],"output":"bind"}})"),
+          R"({"result":{"ok":true,"graph":{"nodes":[{"id":"bind","kind":"bind","position":[250,50]},{"id":"run","kind":"clip","position":[250,128],"clip":"","loop":true,"speed":1}],"output":"bind"}}})");
+    check(step("animation", "animation_graph_edit", R"({"action":"setSubgraph","scope":"a","id":"s","name":"b","graph":{"nodes":[],"graphs":{"a":{"nodes":[{"id":"s","kind":"subgraph"}]},"b":{"nodes":[{"id":"t","kind":"subgraph","graph":"a"}]}}}})"),
+          "! Recursive subgraph reference");
+    check(step("animation", "animation_asset_save", R"({"kind":"ragdoll","name":"a","document":{"bodies":[],"joints":[]}})", R"({"dir":"/game","got":[true,{"exists":true,"size":4,"json":{}}]})"),
+          "! asset already exists; reload first");
+    {
+        // The graph that nemi_animation_tests used to build with the C++ of the editor.
+        const auto edit = [](Json params, Json graph) {
+            params.set("graph", std::move(graph));
+            return Json::parse(step("animation", "animation_graph_edit", params.dump(0).c_str()))["result"]["graph"];
+        };
+        const auto make = [](const char* text) { return Json::parse(text); };
+        const auto refused = [](Json params, const Json& graph) {
+            params.set("graph", graph);
+            return step("animation", "animation_graph_edit", params.dump(0).c_str()).starts_with("! ");
+        };
+        Json g = edit(make(R"({"action":"new"})"), Json::object());
+        g = edit(make(R"({"action":"add","kind":"blend","id":"mix"})"), g);
+        g = edit(make(R"({"action":"add","kind":"clip","id":"clip"})"), g);
+        g = edit(make(R"({"action":"connect","source":"clip","id":"mix","port":"b"})"), g);
+        NEMI_TEST_CHECK(g["nodes"][1].getStr("id") == "clip" && g["nodes"][2].getStr("b") == "clip"); // sorted for the game
+        NEMI_TEST_CHECK(refused(make(R"({"action":"connect","source":"mix","id":"mix","port":"a"})"), g));
+        g = edit(make(R"({"action":"rename","id":"clip","name":"walk"})"), g);
+        NEMI_TEST_CHECK(g["nodes"][2].getStr("b") == "walk");
+        NEMI_TEST_CHECK(refused(make(R"({"action":"remove","id":"walk"})"), g)); // connected
+        g = edit(make(R"({"action":"connect","source":"bind","id":"mix","port":"b"})"), g);
+        g = edit(make(R"({"action":"remove","id":"walk"})"), g);
+        NEMI_TEST_CHECK(g["nodes"].size() == 2);
+        g = edit(make(R"({"action":"add","kind":"rig","id":"rig"})"), g);
+        g = edit(make(R"({"action":"addUnit","kind":"fullBodyIK","id":"rig"})"), g);
+        g = edit(make(R"({"action":"addContacts","id":"rig","index":0})"), g);
+        for (size_t i = 0; i < g["nodes"].size(); ++i) {
+            if (g["nodes"][i].getStr("id") != "rig") continue;
+            const Json& unit = g["nodes"][i]["units"][0];
+            NEMI_TEST_CHECK(unit["effectors"].size() == 1);
+            // The same text is solved in tests/animation/contacts.inc.
+            check(unit["contacts"].dump(-1), R"({"world":true,"up":[0,1,0],"maxSlope":45,"rootAdjust":0.5,"collisionWeight":30,"maxCorrection":0.05,"feet":[{"bone":"","offset":[0,0,0],"up":[0,1,0],"radius":0.08,"probeUp":0.3,"probeDown":0.6,"releaseDistance":0.5,"weight":20,"align":0.5}],"capsules":[{"bone":"","offset":[0,0,0],"radius":0.1,"samples":4}],"obstacles":[],"balance":{"strength":0.5,"margin":0.02,"masses":[{"bone":"","mass":1,"offset":[0,0,0]}]}})");
+        }
+    }
+    // Plans of AI, mechanics and recordings (ai_ops.fdg, mechanic_ops.fdg, pulse_ops.fdg).
+    check(step("ai", "ai_graph_set", R"({"name":"a","graph":{},"expected":null,"expectedProjectLifetime":"3"})", R"({"dir":"/game","lifetime":"3","got":[{"ok":true,"graph":{"schema":1}}]})"),
+          R"({"ask":["ai.publish",{"name":"a","model":false,"document":{"schema":1},"expected":null}]})");
+    check(step("ai", "ai_graph_set", R"({"name":"a","graph":{},"expected":null,"expectedProjectLifetime":"2"})", R"({"dir":"/game","lifetime":"3"})"), "! AI project changed; reload graph list");
+    check(step("ai", "ai_model_list", "{}", R"({"dir":"/game","lifetime":"3","got":[["b","x y","a"]]})"), R"({"result":{"ok":true,"models":["a","b"],"projectLifetime":"3"}})");
+    check(step("mechanics", "mechanic_set", R"({"entityId":"entity:1","componentId":"Fold","map":"m.json","revision":"4","remove":true})",
+               R"({"dir":"/game","map.path":"/game/m.json","map.file":"m.json","map.revision":"4","got":[{"known":true,"at":1,"components":{"a":{},"Fold":{}},"collider":false},{"open":1},{"open":0}]})"),
+          R"({"result":{"entityId":"entity:1","componentId":"Fold","map":"m.json","revision":"4","present":false,"config":{"open":0}},"revision":"revision","things":{"set":[[1,{"components":{"a":{}}}]]}})");
+    check(step("mechanics", "mechanic_apply", R"({"undo":[{}]})", R"({"dir":"/game","rules.types":{"a":1},"rules.statuses":{"s":1},"got":[{"count":2,"types":{"a":1}}]})"),
+          R"({"ask":["operation",["rules_delete",{"path":"statuses"},"mechanic"]]})");
+    check(step("pulse", "pulse_frame", R"({"frame":7,"fps":30})"), R"({"ask":["pulse",{"needs":["NEMI_PULSE_CAPTURE"],"args":["frame","30","16","5","7"]}]})");
+    check(step("pulse", "pulse_frame", R"({"frame":18446744073709551616})"), "! Invalid PULSE integer");
+    // Every native mechanic of the engine can be named (the schema is a text of mechanic_ops.fdg).
+    for (const auto& op : fledge::editorOps("mechanics"))
+        if (op.name == "mechanic_get")
+            for (auto group : lib::mechanics::authoring::groups)
+                for (const auto& spec : group) NEMI_TEST_CHECK(op.schema.find('"' + std::string(spec.id) + '"') != std::string::npos);
+    // Landscapes of TERRAWEAVE (terraweave_ops.fdg).
+    check(step("terraweave", "terraweave_excavate", R"({"xCm":100,"zCm":200,"radiusCm":300,"depthCm":50,"mode":"fill"})",
+               R"({"dir":"/game","map.kind":"flat","map.terraweave":{"cellSizeCm":200,"originXcm":-400}})"),
+          R"({"ask":["terraweave.dig",{"cell":200,"x0":-400,"z0":0,"x":100,"z":200,"radius":300,"depth":50,"dig":false}]})");
+    check(step("terraweave", "terraweave_forest_set", R"({"spacingCm":900})", R"({"dir":"/game","map.kind":"flat","map.terraweaveForest":{"enabled":false}})"),
+          R"({"map":"terraweaveForest","value":{"version":1,"enabled":false,"spacingCm":900,"densityPermille":780,"maxSlopePermille":1250,"seedOffset":0},)"
+          R"("cells":[],"note":"TerraWeave forest recipe","result":{"version":1,"enabled":false,"spacingCm":900,"densityPermille":780,)"
+          R"("maxSlopePermille":1250,"seedOffset":0,"ok":true,"summary":"TerraWeave forest: off, spacing 900 cm, density 780 permille"}})");
+    check(step("terraweave", "terraweave_sparse_paint", R"({"xCm":0,"zCm":0,"mode":"dig"})", R"({"dir":"/game"})"),
+          "! TerraWeave sparse mode must be create/raise/lower");
     check(step("links", "view_pick", "{}"), "! Open HTML5 Studio and connect its agent link to use this tool");
 
     // A secret is marked, so that the host does not put it into a command line.
@@ -390,7 +459,7 @@ int main() {
     check(step("graph_drafts", "edits", (std::string(R"({"family":"shader","edits":[{"action":"connect","from":"a","to":"b","index":0},{"action":"deleteNode","node":"a"}],)") + graph + "}").c_str()),
           R"({"nodes":[{"id":"b","op":"sampleTexture","texture":"x.png","inputs":["a"]}],"outputs":{}})");
     check(step("graph_drafts", "edits", (std::string(R"({"family":"shader","edits":[{"action":"connect","from":"c","to":"b","index":0}],)") + graph + "}").c_str()), "! source node missing");
-    check(step("graph_drafts", "animation", R"({"action":"sort","graph":{"nodes":[{"id":"b","kind":"rig","input":"a"},{"id":"a","kind":"rig","input":"b"}]}})"), "! animation document: cycle");
+    check(step("graph_drafts", "sort", R"({"nodes":[{"id":"b","kind":"rig","input":"a"},{"id":"a","kind":"rig","input":"b"}]})"), "! animation document: cycle");
     check(step("graph_links", "links", R"({"family":"texture","graph":{"nodes":[{"id":"b","inputs":["a"]}]}})"), R"([{"from":"a","to":"b","kind":"texture-input"}])");
     check(step("graph_links", "references", (std::string(R"({"family":"shader",)") + graph + "}").c_str()),
           R"({"references":[{"owner":"b","kind":"texture","reference":"x.png","status":""}],"issues":[]})");

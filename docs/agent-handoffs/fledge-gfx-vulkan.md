@@ -31,3 +31,12 @@ texture streaming and virtual textures, OpenGL ES, WebGPU, Metal, Direct3D, the 
 Later: the library reads the environment with `getenv` itself (`env` of `state.fdg`). `process` of std brought the start of programs, whose
 `posix_spawn` Android has only from API 28, while the engine supports 26. The C and `VulkanDevice.cpp` compile with NDK r27c for
 arm64, API 26. Not run on a phone.
+
+## Rays on lavapipe, 2026-12-29
+
+- `rt_renderer_vulkan` crashed in the cloud with the lavapipe of `/opt/lavapipe`, which is built for the browser there. `vkEndCommandBuffer` fails
+  on the build of an acceleration structure, and the frame was submitted all the same. The C++ backend before the port (706ff26d5b^) crashes in the
+  same place with it, in a small program with the same scene of rays.
+- With lavapipe of the system (`/usr/share/vulkan/icd.d`, Mesa 25.2.8) the test passes with 25 checks, and the small program passes too, with
+  the code before and with this one, without a message of the validation layer. Use that driver for tests of rays.
+- A frame that the driver could not record is not submitted any more: the device is lost, `[vulkan] the driver could not record the frame` says why.

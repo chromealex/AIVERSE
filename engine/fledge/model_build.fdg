@@ -1,0 +1,497 @@
+// A model of a model document (docs/modeling.md): materials, nodes and their meshes with simpler levels, skins with their weights, clips,
+// fur and baked textures.
+// GPU-TWIN: exempt: built once for an edit.
+use answer
+use document_edit
+use game_data as data
+use json
+use math
+use mesh_change
+use model_draft
+use model_inspect
+use model_paint
+use model_scene
+use model_shape
+use model_space
+use outline_shape
+use shapes
+use subsurface
+
+const _MOST_POINTS = 500000
+const _MOST_CORNERS = 1500000
+const _MOST_NODES = 512
+const _MOST_BONES = 80
+const _MOST_KEYS = 100000
+const _MOST_CHANNELS = 2048
+
+// Meshes of earlier builds, by the text of their "geometry". `find` gives the number of points or -1, and `corners` that of the corners.
+struct Kept {
+	find: fn(str) -> int
+	corners: fn() -> int
+	point: fn(int) -> shapes.Full
+	corner: fn(int) -> int
+	keep: fn(str)
+	add_point: fn(shapes.Full)
+	add_corner: fn(int)
+}
+
+struct Site {
+	shelf: outline_shape.Shelf
+	kept: Kept
+	draw: fn(str, int, bool, str) -> int // model_draft.Host
+}
+
+struct Built {
+	draft: model_draft.Draft
+	report: data.Node
+	graph: data.Node // of the clips, for the engine
+}
+
+struct _Work {
+	doc: data.Node
+	nodes: [data.Node]
+	d: model_draft.Draft
+	numbers: {str: int} // of the nodes
+	materials: {str: int}
+	bodies: {str: mesh_change.Body}
+	hair: model_paint.Hair
+	furs: [data.Node]
+	made: int // points
+	site: Site
+}
+
+fn build(input: data.Node, site: Site) -> Built! {
+	if input.kind!=data.OBJECT||answer.whole(input, "version", 0)!=1 { fail("unsupported document version") }
+	if len(data.write(input))>16777216 { fail("document exceeds 16 MiB") }
+	let doc = document_edit.ready(input)?
+	let nodes = data.member(doc, "nodes")
+	if nodes.kind!=data.LIST||len(nodes.items)>_MOST_NODES { fail("nodes must be array of at most 512 entries") }
+	let w = _Work { doc: doc, nodes: nodes.items, d: model_draft.draft(), numbers: {}, materials: {}, bodies: {}, hair: model_paint.hair(), furs: [], made: 0, site: site }
+	_materials(w)?
+	_nodes(w)?
+	for i in 0..len(w.nodes) {
+		if site.shelf.stopped() { fail("build cancelled") }
+		_mesh(w, i)?
+	}
+	let at = model_scene.places(w.d.nodes)
+	if data.has_name(doc, "inspector") { model_inspect.inspect(model_scene.of(w.d, at), data.member(doc, "inspector"), 0.0)? }
+	for m in at {
+		for c in 0..4 {
+			let v = m[c]
+			if !(_size(v.x)<=1e9&&_size(v.y)<=1e9&&_size(v.z)<=1e9&&_size(v.w)<=1e9) { fail("hierarchy transform exceeds numeric limits") }
+		}
+	}
+	_skins(w, at)?
+	_clips(w)?
+	for m in w.d.meshes {
+		for p in m.parts { _tangents(w.d, p) }
+	}
+	let warnings: [data.Node] = []
+	var flat = 0
+	var area = 0.0
+	let all = w.d.vertices
+	let corners = w.d.indices
+	for t in 0..len(corners)/3 {
+		let a = model_draft.place(all[corners[3*t]])
+		let one: f32 = model_space.size_of(cross(model_draft.place(all[corners[3*t+1]])-a, model_draft.place(all[corners[3*t+2]])-a))*0.5
+		if one<1e-9 { flat++ }
+		area += f64(one)
+	}
+	if flat>0 { push(warnings, data.text_of(str(flat)+" degenerate triangles")) }
+	let bakes = model_paint.bake(model_paint.Easel { draw: site.draw, stopped: site.shelf.stopped }, w.d, w.nodes, w.bodies, at)?
+	// the engine puts the size there, which it measures in any case
+	let report = answer.object(["bounds", "degenerateTriangles", "localSurfaceArea", "estimatedDraws", "vertices", "triangles", "nodes", "clips"], [data.nothing(), data.number_of(flat), answer.num(area, 6),
+		data.number_of(len(w.d.meshes)), data.number_of(len(all)), data.number_of(len(corners)/3), data.number_of(len(w.d.nodes)), data.number_of(len(w.d.clips))])
+	if len(bakes)>0 { data.put(report, "textureBakes", answer.list(bakes)) }
+	if len(w.furs)>0 { data.put(report, "fur", answer.list(w.furs)) }
+	data.put(report, "warnings", answer.list(warnings))
+	data.put(report, "ok", answer.flag(true))
+	return Built { draft: w.d, report: report, graph: data.member(doc, "graph") }
+}
+
+fn _size(x: f32) -> f32 = abs(x)
+
+// ---- Materials ----
+
+fn _materials(w: _Work) -> ! {
+	for j in answer.items_in(w.doc, "materials") {
+		let key = data.text_in(j, "id", "")
+		document_edit.check_name(key)?
+		if has(w.materials, key) { fail("duplicate material '"+key+"'") }
+		w.materials[key] = len(w.d.materials)
+		push(w.d.materials, _material(j, key)?)
+	}
+	if len(w.d.materials)==0 {
+		w.materials["default"] = 0
+		push(w.d.materials, model_draft.material("default"))
+	}
+}
+
+fn _material(j: data.Node, key: str) -> model_draft.Material! {
+	let m = model_draft.material(key)
+	let c = data.member(j, "color")
+	if c.kind!=data.NOTHING {
+		if c.kind!=data.LIST||len(c.items)!=3&&len(c.items)!=4 { fail("material color must have 3 or 4 values") }
+		let r: f32 = answer.small_of(c.items[0], 1.0, key)?
+		let g: f32 = answer.small_of(c.items[1], 1.0, key)?
+		let b: f32 = answer.small_of(c.items[2], 1.0, key)?
+		let a: f32 = answer.small_of(answer.item(c, 3), 1.0, key)?
+		if !(r>=0.0&&g>=0.0&&b>=0.0&&a>=0.0&&a<=1.0) { fail("invalid material color") }
+		m.colour = vec4(r, g, b, a)
+	}
+	m.metal = answer.small_as(j, "metallic", 0.0, key)?
+	m.rough = answer.small_as(j, "roughness", 0.7, key)?
+	if !(m.metal>=0.0&&m.metal<=1.0&&m.rough>=0.0&&m.rough<=1.0) { fail("material factors must be 0..1") }
+	m.through = answer.small_as(j, "thinTransmission", 0.0, key)?
+	if !(m.through>=0.0&&m.through<=1.0) { fail("thinTransmission must be 0..1") }
+	if data.has_name(j, "subsurface") {
+		let b = subsurface.plain()
+		let r = subsurface.apply(b, json.parse(data.write(data.member(j, "subsurface")))?)
+		if len(r.warnings)>0 { fail("material '"+key+"': subsurface: "+r.warnings[0]) }
+		if r.picture!=none { fail("material '"+key+"': subsurface: thicknessMap needs a texture loader here") }
+		m.scatter = b
+	}
+	m.both_sides = answer.truth(j, "doubleSided", false)
+	m.glow = answer.vector_as(j, "emissive", vec3(0.0), key)?
+	m.alpha = m.colour.w<1.0 ? model_draft.Alpha.Blend : model_draft.Alpha.Opaque
+	return m
+}
+
+// ---- Nodes ----
+
+fn _nodes(w: _Work) -> ! {
+	for j in w.nodes {
+		let key = data.text_in(j, "id", "")
+		document_edit.check_name(key)?
+		if has(w.numbers, key) { fail("duplicate node '"+key+"'") }
+		w.numbers[key] = len(w.d.nodes)
+		let n = model_draft.node(key, -1, -1)
+		n.at = answer.vector_as(j, "translation", vec3(0.0), key)?
+		n.turn = model_space.turn_in(data.member(j, "rotation"))?
+		n.size = answer.vector_as(j, "scale", vec3(1.0), key)?
+		if !(n.size.x>1e-6&&n.size.y>1e-6&&n.size.z>1e-6) { fail(key+": scales must be positive; use mirror modifier") }
+		push(w.d.nodes, n)
+	}
+	for i in 0..len(w.nodes) {
+		let own = _parent(w, i)?
+		w.d.nodes[i].parent = own
+		var at = own
+		var steps = 0
+		while at>=0 {
+			steps++
+			if steps>len(w.nodes) { fail("node hierarchy cycle") }
+			at = _parent(w, at)?
+		}
+	}
+}
+
+fn _parent(w: _Work, i: int) -> int! {
+	let p = data.text_in(w.nodes[i], "parent", "")
+	if p=="" { return -1 }
+	if !has(w.numbers, p) { fail("missing parent '"+p+"'") }
+	return w.numbers[p]
+}
+
+// ---- Meshes ----
+
+fn _body(w: _Work, g: data.Node) -> mesh_change.Body! {
+	let kind = data.text_in(g, "kind", "")
+	if kind=="boolean" { return _combined(w, g) }
+	if kind=="ref" {
+		let from = data.text_in(g, "node", "")
+		if !has(w.bodies, from) { fail("ref node must precede the reference") }
+		return _changed(w, _copied(w.bodies[from]), g)
+	}
+	let key = data.write(g)
+	if len(key)>=65536 { return model_shape.made(g, w.site.shelf) }
+	let kept = w.site.kept
+	let n = kept.find(key)
+	if n>=0 { return mesh_change.Body { points: map(range(0, n), i => kept.point(i)), corners: map(range(0, kept.corners()), i => kept.corner(i)) } }
+	let b = model_shape.made(g, w.site.shelf)?
+	kept.keep(key)
+	for p in b.points { kept.add_point(p) }
+	for c in b.corners { kept.add_corner(c) }
+	return b
+}
+
+// Bodies out of others, one after the other with the same operation.
+fn _combined(w: _Work, g: data.Node) -> mesh_change.Body! {
+	var names = [data.text_in(g, "a", ""), data.text_in(g, "b", "")]
+	let list = data.member(g, "operands")
+	if list.kind==data.LIST {
+		if len(list.items)<2||len(list.items)>32 { fail("boolean operands list needs 2..32 node ids") }
+		names = map(list.items, x => x.kind==data.TEXT ? x.text : "")
+	}
+	for name in names {
+		if !has(w.bodies, name) { fail("boolean operands must precede result") }
+	}
+	var b = w.bodies[names[0]]
+	for k in 1..len(names) {
+		if w.site.shelf.stopped() { fail("build cancelled") }
+		b = mesh_change.combine(b, w.bodies[names[k]], data.text_in(g, "operation", "union"))?
+	}
+	return _changed(w, b, g)
+}
+
+fn _copied(b: mesh_change.Body) -> mesh_change.Body = mesh_change.Body { points: copy(b.points), corners: copy(b.corners) }
+
+fn _changed(w: _Work, b: mesh_change.Body, g: data.Node) -> mesh_change.Body! {
+	for op in answer.items_in(g, "modifiers") { model_shape.change(b, op, () => false)? }
+	return b
+}
+
+fn _room(w: _Work, b: mesh_change.Body, more: str) -> ! {
+	if len(w.d.vertices)+len(b.points)>_MOST_POINTS||len(w.d.indices)+len(b.corners)>_MOST_CORNERS { fail("model geometry budget exceeded"+more) }
+}
+
+fn _add(d: model_draft.Draft, b: mesh_change.Body, name: str, material: int) {
+	let first = len(d.vertices)
+	let from = len(d.indices)
+	for p in b.points { push(d.vertices, model_scene.laid(p)) }
+	for c in b.corners { push(d.indices, first+c) }
+	let m = model_draft.mesh(name)
+	push(m.parts, model_draft.part_from(d, from, first, material))
+	push(d.meshes, m)
+}
+
+fn _mesh(w: _Work, i: int) -> ! {
+	let j = w.nodes[i]
+	let d = w.d
+	let furry = data.has_name(j, "fur")
+	let hidden = answer.truth(j, "construction", false)
+	if furry&&(!data.has_name(j, "geometry")||hidden||data.has_name(j, "skin")||data.has_name(j, "bake")) { fail("fur requires visible rigid geometry without a separate bake") }
+	if !data.has_name(j, "geometry") { return }
+	let g = data.member(j, "geometry")
+	let name = d.nodes[i].name
+	let b = _body(w, g)?
+	w.made += len(b.points)
+	if w.made>1000000 { fail("construction geometry budget exceeded") }
+	w.bodies[name] = furry ? _copied(b) : b
+	if hidden { return }
+	_room(w, b, "")?
+	let look = data.text_in(j, "material", d.materials[0].name)
+	if !has(w.materials, look) { fail("unknown material '"+look+"'") }
+	var material = w.materials[look]
+	if data.has_name(g, "colors")&&!furry {
+		let painted = model_draft.twin(d.materials[material])
+		painted.vertex_colours = true
+		painted.name += ".painted."+name
+		material = len(d.materials)
+		push(d.materials, painted)
+	}
+	let points = len(b.points)
+	let corners = len(b.corners)
+	var tufts = 0
+	if furry {
+		let fur = data.member(j, "fur")
+		material = model_paint.dressed(model_paint.Easel { draw: w.site.draw, stopped: w.site.shelf.stopped }, d, material, fur, w.hair)?
+		tufts = model_paint.tufts(b, fur)?
+		_room(w, b, " by fur")?
+		push(w.furs, answer.object(["node", "tufts", "extraTriangles", "baseTex"], [data.member(j, "id"), data.number_of(tufts), data.number_of((len(b.corners)-corners)/3), data.number_of(d.materials[material].picture)]))
+	}
+	d.nodes[i].mesh = len(d.meshes)
+	_add(d, b, name, material)
+	let own = d.meshes[len(d.meshes)-1]
+	let whole = answer.truth(j, "lod", true)
+	if tufts>0&&whole { _fur_levels(d, own, tufts, (len(b.points)-points)/tufts, corners) } else if data.member(w.doc, "lod").kind==data.OBJECT&&whole&&!data.has_name(j, "skin") { _levels(w, own, b, material)? }
+}
+
+// "lod" of the document: fewer triangles for small pictures of the node.
+fn _levels(w: _Work, own: model_draft.Mesh, b: mesh_change.Body, material: int) -> ! {
+	let levels = data.member(data.member(w.doc, "lod"), "levels")
+	if levels.kind!=data.LIST||len(levels.items)<1||len(levels.items)>4 { fail("lod levels must list 1..4 levels") }
+	var before: f32 = 1e9
+	for k in 0..len(levels.items) {
+		let l = levels.items[k]
+		let pixels: f32 = answer.small_as(l, "maxPixels", 400.0/f32(1<<k), "lod maxPixels")?
+		if !(pixels>0.0&&pixels<before) { fail("lod maxPixels must be positive and decrease level by level") }
+		before = pixels
+		let coarse = _copied(b)
+		let op = answer.object(["kind", "ratio", "error"], [data.text_of("decimate"), data.has_name(l, "ratio") ? data.member(l, "ratio") : answer.num(1.0/f64(2<<k), 6),
+			data.has_name(l, "error") ? data.member(l, "error") : answer.num(0.02*f64(k+1), 6)])
+		model_shape.change(coarse, op, () => false)?
+		_room(w, coarse, " by LOD levels")?
+		push(own.simpler, model_draft.Simpler { mesh: len(w.d.meshes), pixels: pixels, bends: [] })
+		_add(w.d, coarse, own.name+"_lod"+str(k+1), material)
+	}
+}
+
+// Fewer tufts are the first ones of more, so both levels use the beginning of the mesh.
+fn _fur_levels(d: model_draft.Draft, own: model_draft.Mesh, tufts, each, corners: int) {
+	let p = own.parts[0]
+	for level in 0..2 {
+		if level==0&&tufts<4 { continue }
+		let left = level==0 ? tufts/4 : 0
+		let m = model_draft.mesh(own.name+(left>0 ? "_fur_mid" : "_fur_base"))
+		push(m.parts, model_draft.DraftPart { first_index: p.first_index, indices: corners+left*9, first_vertex: p.first_vertex, vertices: p.vertices-(tufts-left)*each, material: p.material, baked: false })
+		push(own.simpler, model_draft.Simpler { mesh: len(d.meshes), pixels: left>0 ? 320.0 : 112.0, bends: [] })
+		push(d.meshes, m)
+	}
+}
+
+fn _tangents(d: model_draft.Draft, p: model_draft.DraftPart) {
+	let own = d.vertices[p.first_vertex..p.first_vertex+p.vertices]
+	model_draft.tangents(own, map(range(p.first_index, p.first_index+p.indices), i => d.indices[i]-p.first_vertex), 0, p.indices)
+	for i in 0..len(own) { d.vertices[p.first_vertex+i] = own[i] }
+}
+
+// ---- Skins ----
+
+fn _skins(w: _Work, at: [mat4]) -> ! {
+	let d = w.d
+	let skins: {str: int} = {}
+	for j in answer.items_in(w.doc, "skins") {
+		let key = data.text_in(j, "id", "")
+		document_edit.check_name(key)?
+		if has(skins, key) { fail("duplicate skin") }
+		let joints = data.member(j, "joints")
+		if joints.kind!=data.LIST||len(joints.items)==0||len(joints.items)>_MOST_BONES { fail("skin requires 1..80 joints") }
+		let skin = model_draft.Skin { name: key, nodes: [], back: [] }
+		for v in joints.items {
+			let name = v.kind==data.TEXT ? v.text : ""
+			if !has(w.numbers, name) { fail("unknown skin joint") }
+			let n = w.numbers[name]
+			if contains(skin.nodes, n) { fail("duplicate skin joint") }
+			push(skin.nodes, n)
+			push(skin.back, model_draft.inverse(at[n]))
+		}
+		skins[key] = len(d.skins)
+		push(d.skins, skin)
+	}
+	for i in 0..len(w.nodes) {
+		let key = data.text_in(w.nodes[i], "skin", "")
+		if key=="" { continue }
+		if !has(skins, key)||d.nodes[i].mesh<0 { fail("skin requires known skin and visible mesh") }
+		d.nodes[i].skin = skins[key]
+		_bind(w, i, d.skins[skins[key]], at[i])?
+	}
+}
+
+// The vertices of a skin are in the space of the model, as the matrices of its joints are.
+fn _bind(w: _Work, i: int, skin: model_draft.Skin, at: mat4) -> ! {
+	let d = w.d
+	let mesh = d.meshes[d.nodes[i].mesh]
+	let p = mesh.parts[0]
+	push(mesh.joints, range(0, len(skin.nodes)))
+	let weights = data.member(w.nodes[i], "weights")
+	if weights.kind!=data.NOTHING&&(weights.kind!=data.LIST||len(weights.items)!=p.vertices) { fail("weights must match generated vertex count") }
+	let bone = data.text_in(w.nodes[i], "bindJoint", "")
+	var whole = 0
+	if bone!="" {
+		if !has(w.numbers, bone) { fail("unknown bind joint") }
+		whole = _index(skin.nodes, w.numbers[bone])
+		if whole<0 { fail("bind joint absent from skin") }
+	}
+	let back = model_draft.inverse(at)
+	for k in 0..p.vertices {
+		let v = p.first_vertex+k
+		if weights.kind==data.NOTHING {
+			d.vertices[v].joints = whole
+			d.vertices[v].weights = 255
+		} else {
+			let four = _weights(weights.items[k], len(skin.nodes))?
+			d.vertices[v].joints = model_draft.four(four[0])
+			d.vertices[v].weights = model_draft.four(four[1])
+		}
+		model_draft.set_place(d.vertices, v, model_draft.point(at, model_draft.place(d.vertices[v])))
+		let n = model_draft.normal(d.vertices[v])
+		model_draft.set_normal(d.vertices, v, model_draft.unit(vec3(dot(back[0].xyz, n), dot(back[1].xyz, n), dot(back[2].xyz, n))))
+	}
+}
+
+fn _index(all: [int], x: int) -> int {
+	for i in 0..len(all) {
+		if all[i]==x { return i }
+	}
+	return -1
+}
+
+// Joints and weights of 8 bits that together are 255.
+fn _weights(row: data.Node, bones: int) -> [ivec4]! {
+	if row.kind!=data.LIST||len(row.items)<1||len(row.items)>4 { fail("vertex needs 1..4 influences") }
+	let joints: [int] = []
+	let parts: [f32] = []
+	var sum: f32 = 0.0
+	for pair in row.items {
+		if pair.kind!=data.LIST||len(pair.items)!=2 { fail("weight must be [jointIndex,weight]") }
+		let joint = answer.whole_item(pair, 0, -1)
+		if joint<0||joint>=bones||contains(joints, joint) { fail("invalid weight joint") }
+		push(joints, joint)
+		let f: f32 = answer.small_of(pair.items[1], 0.0, "weight")?
+		if !(f>=0.0) { fail("negative weight") }
+		push(parts, f)
+		sum += f
+	}
+	if !(sum>0.0) { fail("zero weight sum") }
+	var left = 255
+	var j = ivec4(0)
+	var out = ivec4(0)
+	for z in 0..len(parts) {
+		let q = z+1==len(parts) ? left : min(left, int(math.roundf(parts[z]/sum*255.0)))
+		j[z] = joints[z]
+		out[z] = q
+		left -= q
+	}
+	return [j, out]
+}
+
+// ---- Clips ----
+
+fn _clips(w: _Work) -> ! {
+	var keys = 0
+	let names: {str: bool} = {}
+	for j in answer.items_in(w.doc, "clips") {
+		let name = data.text_in(j, "id", "")
+		document_edit.check_name(name)?
+		if has(names, name) { fail("duplicate clip") }
+		names[name] = true
+		let channels = data.member(j, "channels")
+		if channels.kind!=data.LIST||len(channels.items)>_MOST_CHANNELS { fail("invalid channels") }
+		let clip = model_draft.clip(name, 0.0)
+		let known: {int: bool} = {}
+		for t in channels.items {
+			let c = _channel(w, t, known, keys)?
+			keys += len(c.times)
+			clip.length = max(clip.length, c.times[len(c.times)-1])
+			push(clip.channels, c)
+		}
+		push(w.d.clips, clip)
+	}
+}
+
+fn _channel(w: _Work, t: data.Node, known: {int: bool}, keys: int) -> model_draft.Channel! {
+	let node = data.text_in(t, "node", "")
+	if !has(w.numbers, node) { fail("unknown animation node") }
+	let path = data.text_in(t, "path", "rotation")
+	if !contains(["rotation", "translation", "scale"], path) { fail("unsupported channel path") }
+	let what = path=="rotation" ? model_draft.Path.Turn : path=="translation" ? model_draft.Path.Place : model_draft.Path.Size
+	let key = 3*w.numbers[node]+(path=="rotation" ? 0 : path=="translation" ? 1 : 2)
+	if has(known, key) { fail("duplicate animation channel") }
+	known[key] = true
+	let join = data.text_in(t, "interpolation", "linear")
+	if !contains(["linear", "step", "cubic"], join) { fail("invalid interpolation") }
+	let out = model_draft.Channel { node: w.numbers[node], path: what, join: join=="step" ? model_draft.Join.Steps : join=="cubic" ? model_draft.Join.Curves : model_draft.Join.Lines, times: [], values: [] }
+	let times = data.member(t, "times")
+	let values = data.member(t, "values")
+	if times.kind!=data.LIST||len(times.items)==0||keys+len(times.items)>_MOST_KEYS { fail("key budget exceeded or missing keys") }
+	if values.kind!=data.LIST||len(values.items)!=len(times.items)*(join=="cubic" ? 3 : 1) { fail("key values count mismatch") }
+	var before: f32 = -1.0
+	for x in times.items {
+		let f: f32 = answer.small_of(x, 0.0, "key time")?
+		if !(f>=0.0&&f>before) { fail("key times must strictly increase") }
+		push(out.times, f)
+		before = f
+	}
+	let wide = path=="rotation" ? 4 : 3
+	for k in 0..len(values.items) {
+		let v = values.items[k]
+		if v.kind!=data.LIST||len(v.items)!=wide { fail("key value component mismatch") }
+		if wide==4&&(join!="cubic"||k%3==1) {
+			let q = model_space.turn_in(v)?
+			for x in [q.x, q.y, q.z, q.w] { push(out.values, x) }
+		} else {
+			for x in v.items { push(out.values, answer.small_of(x, 0.0, "key value")?) }
+		}
+	}
+	return out
+}

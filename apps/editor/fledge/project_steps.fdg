@@ -388,6 +388,36 @@ fn report(from_format, format: int, api: str, state: int, changes, notes, errors
 	return join(out, "")
 }
 
+// The same for programs, as JSON
+fn report_json(from_format, format: int, api: str, state: int, changes, notes, errors: [str]) -> str {
+	let doc = data.new_object()
+	data.put(doc, "fromFormat", data.number_of(from_format))
+	data.put(doc, "toFormat", data.number_of(format))
+	data.put(doc, "apiVersion", data.text_of(api))
+	data.put(doc, "dryRun", _truth(state==0))
+	data.put(doc, "applied", _truth(state==1))
+	let list = data.new_list()
+	for i in 0..len(changes)/3 {
+		let one = data.new_object()
+		data.put(one, "step", data.text_of(changes[3*i]))
+		data.put(one, "file", data.text_of(changes[3*i+1]))
+		data.put(one, "what", data.text_of(changes[3*i+2]))
+		push(list.items, one)
+	}
+	data.put(doc, "changes", list)
+	data.put(doc, "notices", _texts(notes))
+	data.put(doc, "errors", _texts(errors))
+	return data.write(doc)
+}
+
+fn _truth(x: bool) -> data.Node { return data.Node { kind: data.TRUTH, text: str(x), names: [], items: [] } }
+
+fn _texts(all: [str]) -> data.Node {
+	let list = data.new_list()
+	for x in all { push(list.items, data.text_of(x)) }
+	return list
+}
+
 test "a project file keeps its comments" {
 	assert project("a.nemi", "// mine\n{\"format\": 1, \"x\": 0.50}", 5, "5.0.0")?=="// mine\n{\"engine\": \"5.0.0\", \"format\": 5, \"x\": 0.50}"
 	assert project("a.nemi", "{}", 5, "5.0.0")?=="{\"engine\": \"5.0.0\", \"format\": 5}"

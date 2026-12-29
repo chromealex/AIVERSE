@@ -1,0 +1,183 @@
+// The pages of the sun of a scene with its own shaders on the graphics card (engine/render/SunVirtualShadows.h): pages that stand side by side are
+// drawn as one region into a target of their own and copied to their places in the atlas. Casters that stay have an atlas for themselves if others
+// move: those are drawn each frame, and what is read is the nearer of the two.
+use gpu
+use gpu_draw as draw
+
+// Places in `own`.
+const ATLAS = 0
+const STILL = 1 // the atlas of casters that stay, 0 if nothing moves
+const SCRATCH = 2 // where regions are drawn
+const TABLE = 3
+const COPY = 4 // shader and pipeline of the copy
+const COPY_PIPE = 5
+const MERGE = 6 // and of the nearer of two
+const MERGE_PIPE = 7
+const CORNERS = 8 // one buffer for each of the two
+const MERGE_CORNERS = 9
+const INDICES = 10
+const OWN = 11
+
+const _PAGE = 128 // texels of a side
+const _CORNER = 24 // bytes
+
+// As VirtualShadowAtlasLayout in C++.
+value struct TileSheet {
+	columns: int
+	width: int
+	height: int
+	side: int // of the target for regions
+	flips: bool // targets grow downwards
+}
+
+fn _depth(g: gpu.Gpu, w, h: int, label: str) -> int {
+	let d = draw.texture_desc(w, h, draw.DEPTH, draw.TARGET, label)
+	d.levels = 1
+	return draw.create_texture(g, d, [])
+}
+
+fn _pass(g: gpu.Gpu, own: [u32], at: int, texts: [str], from, textures: int) -> bool {
+	let label = "virtual sun shadow tiles"
+	let s = draw.shader_desc(texts[from], texts[from+1], texts[from+2], label, textures, 0)
+	s.linked = true
+	own[at] = draw.create_shader(g, s)
+	if own[at]==0 { return false }
+	let corner = [draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }, draw.Attribute { location: 1, format: draw.FLOAT4, at: 8 }]
+	let p = draw.pipeline_desc(int(own[at]), corner, _CORNER, label)
+	p.indices = draw.UINT16
+	p.depth_only = true
+	p.color_write = false
+	p.depth_always = true
+	p.cull = draw.CULL_NONE
+	own[at+1] = draw.create_pipeline(g, p)
+	return own[at+1]!=0
+}
+
+// `texts`: vertex, fragment and Metal of the copy and of the other. False if something fails that others need; `whole` tells about the rest.
+fn make(g: gpu.Gpu, own: [u32], s: TileSheet, pages: int, moving: bool, wide, high, layers: int, texts: [str]) -> bool {
+	own[ATLAS] = _depth(g, s.width, s.height, "virtual sun shadows")
+	if moving { own[STILL] = _depth(g, s.width, s.height, "virtual sun shadows, still casters") }
+	own[SCRATCH] = _depth(g, s.side, s.side, "virtual sun shadows, region")
+	let t = draw.texture_desc(wide, high, draw.RGBA8, 0, "")
+	t.dimension = draw.D2_ARRAY
+	t.layers = layers
+	t.levels = 1
+	own[TABLE] = draw.create_texture(g, t, [])
+	if own[ATLAS]==0||moving&&own[STILL]==0||own[SCRATCH]==0||own[TABLE]==0 { return false }
+	if !_pass(g, own, COPY, texts, 0, 1)||moving&&!_pass(g, own, MERGE, texts, 3, 2) { return false }
+	for i in [CORNERS, MERGE_CORNERS] {
+		own[i] = gpu.create_buffer(g, gpu.VERTEX, long(pages)*4*_CORNER, gpu.DYNAMIC|gpu.DISCARD, "virtual sun shadow tiles")
+	}
+	let indices: [u8] = array(pages*12, 0)
+	for q in 0..pages {
+		for k in 0..6 {
+			let corner = q*4+(k<3 ? k : (k==3 ? 0 : k-2))
+			indices[q*12+k*2] = corner&255
+			indices[q*12+k*2+1] = corner>>8
+		}
+	}
+	own[INDICES] = gpu.create_bytes(g, gpu.INDEX, indices, 0, "virtual sun shadow tile order")
+	return true
+}
+
+fn whole(own: [u32]) -> bool = own[CORNERS]!=0&&own[MERGE_CORNERS]!=0&&own[INDICES]!=0
+
+fn drop(g: gpu.Gpu, own: [u32]) {
+	for i in [COPY, MERGE] {
+		if own[i+1]!=0 { draw.destroy_pipeline(g, int(own[i+1])) }
+		if own[i]!=0 { draw.destroy_shader(g, int(own[i])) }
+	}
+	for i in [CORNERS, MERGE_CORNERS, INDICES] {
+		if own[i]!=0 { gpu.destroy_buffer(g, int(own[i])) }
+	}
+	for i in [ATLAS, STILL, SCRATCH, TABLE] {
+		if own[i]!=0 { draw.destroy_texture(g, int(own[i])) }
+	}
+	for i in 0..OWN { own[i] = 0 }
+}
+
+// `rects`: x, y, width and height of each region. `region` draws what casts shadows into that region.
+fn regions(g: gpu.Gpu, own: [u32], rects: [int], region: fn(int)) -> bool {
+	if !draw.begin_targets(g, [], draw.attachment(int(own[SCRATCH]), 0, 0), 1.0, true) { return false }
+	for i in 0..len(rects)/4 {
+		let at = i*4
+		draw.viewport(g, rects[at], rects[at+1], rects[at+2], rects[at+3])
+		draw.scissor(g, rects[at], rects[at+1], rects[at+2], rects[at+3])
+		region(i)
+	}
+	draw.scissor(g, 0, 0, 0, 0)
+	draw.end_pass(g)
+	return true
+}
+
+// Rows of a texture run up on GL and down on the others; a page is stored with its own bottom at the lower edge on the screen in both.
+fn _corners(s: TileSheet, cells: [int], merge: bool) -> [f32] {
+	let out: [f32] = []
+	let w = f32(s.width)
+	let h = f32(s.height)
+	let t = f32(_PAGE)
+	for i in 0..len(cells)/3 {
+		let slot = cells[i*3]
+		let cx = cells[i*3+1]
+		let cy = cells[i*3+2]
+		if cx<0&&!merge { continue }
+		let left = f32(slot%s.columns*_PAGE)
+		let top = slot/s.columns*_PAGE
+		let low: f32 = s.flips ? f32(top+_PAGE) : h-f32(top+_PAGE)
+		let high: f32 = s.flips ? f32(top) : low+t
+		let from = f32(cx*_PAGE)
+		let from_low: f32 = s.flips ? f32(s.side-cy*_PAGE) : f32(cy*_PAGE)
+		let from_high: f32 = s.flips ? from_low-t : from_low+t
+		for k in 0..4 {
+			let right = k==1||k==2
+			let x: f32 = right ? left+t : left
+			let y: f32 = k>=2 ? high : low
+			let a: f32 = cx<0 ? f32(-1.0) : right ? from+t : from
+			let b: f32 = cx<0 ? f32(-1.0) : k>=2 ? from_high : from_low
+			push(out, x/w*2.0-1.0)
+			let up: f32 = s.flips ? 1.0-y/h*2.0 : y/h*2.0-1.0
+			push(out, up)
+			push(out, x)
+			push(out, y)
+			push(out, a)
+			push(out, b)
+		}
+	}
+	return out
+}
+
+const NOTHING = 0 // there was nothing to write
+const DONE = 1
+const NO_PASS = 2
+const BROKEN = 3 // in the pass
+
+// Writes pages to their places. `cells`: the slot of each and its page in the target for regions, -1 if it has none, which a merge takes as nothing
+// in front. `first` wipes the atlas: nothing was written to it yet.
+fn tiles(g: gpu.Gpu, own: [u32], s: TileSheet, cells: [int], into: int, merge, first: bool) -> int {
+	let all = _corners(s, cells, merge)
+	if len(all)==0 { return NOTHING }
+	let corners = int(own[merge ? MERGE_CORNERS : CORNERS])
+	gpu.update_floats(g, corners, all, len(all), 0)
+	let depth = draw.attachment(int(own[into]), 0, 0)
+	depth.clear = first
+	if !draw.begin_targets(g, [], depth, 1.0, true) { return NO_PASS }
+	draw.viewport(g, 0, 0, s.width, s.height)
+	draw.scissor(g, 0, 0, s.width, s.height)
+	var done = draw.set_pipeline_checked(g, int(own[merge ? MERGE_PIPE : COPY_PIPE]))
+	if done {
+		draw.set_vertices(g, corners, 0)
+		draw.set_indices(g, int(own[INDICES]), 0)
+		draw.set_texture(g, 0, int(own[merge ? STILL : SCRATCH]))
+		if merge { draw.set_texture(g, 1, int(own[SCRATCH])) }
+		done = draw.draw_checked(g, len(all)/4, 0, 0, 1, true)
+	}
+	draw.scissor(g, 0, 0, 0, 0)
+	draw.end_pass(g)
+	return done ? DONE : BROKEN
+}
+
+fn bind(g: gpu.Gpu, own: [u32], atlas_slot, table_slot, block_slot: int, block: [f32]) {
+	draw.set_texture(g, atlas_slot, int(own[ATLAS]))
+	draw.set_texture(g, table_slot, int(own[TABLE]))
+	draw.set_floats(g, block_slot, block)
+}
