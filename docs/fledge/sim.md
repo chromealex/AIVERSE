@@ -623,6 +623,9 @@ existing final checksum. The inference code and floating-point flags are unchang
 
 ## Headless path and crowd measurements
 
+The [headless actor runner](../agent-handoffs/fledge-sim-headless-actor-map.md) resolves explicit `--map`
+paths with the native filesystem join rules. Manifest files and collision assets still use the project reader.
+
 `game/headless_bench.fdg` uses the match's grid, navigation mesh, flow fields and simulation clock to run
 `--bench-paths`, `--bench-nav` and `--bench-group` from `apps/headless/main.cpp`. Wall-clock measurements are diagnostics.
 See [comparison with the native executable](../agent-handoffs/fledge-sim-headless-bench.md).

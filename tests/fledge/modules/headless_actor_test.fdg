@@ -56,3 +56,41 @@ test "the actor save starts at tick one and a rejected archive leaves the runnin
 	assert run.read(m.r, bytes)=="state checksum mismatch after loading (different rules or map?)"
 	assert m.r.g.tick==2&&run.checksum(m.r)==before
 }
+
+test "actor map override accepts absolute and project-relative names before a zero-tick stop" {
+	let files = _files()
+	let chosen = files["p/map.json"]
+	files["p/maps/one.json"] = chosen
+	files["/fixture-one.json"] = chosen
+	let relative = _play(files,["--map","maps/one.json","--max-seconds","0"])?
+	let absolute = _play(files,["--map","/fixture-one.json","--max-seconds","0","--save","unused"])?
+	assert starts_with(absolute,"Result: winner=0 ticks=0 sim=")&&!has(files,"unused")
+	assert ends_with(absolute,split(relative," ms\nChecksum: ")[1])
+	if let _ = _play(files,["--map","/missing.json","--generate","x"]) { assert false } else why { assert why=="missing" }
+	if let _ = _play(files,["--map","/fixture-one.json","--generate","x"]) { assert false } else why {
+		assert why=="FPS runner: recording and RTS map generation are not supported"
+	}
+}
+
+test "actor map override retains Windows volume and UNC roots" {
+	let drive = "Q:"
+	let other = "R:"
+	let share = "//fixture"
+	assert fps._windows_map(drive+"/p","/map.json")==drive+"/map.json"
+	assert fps._windows_map(drive+"/p",other+"/map.json")==other+"/map.json"
+	assert fps._windows_map(drive+"/p",drive+"map.json")==drive+"/p/map.json"
+	assert fps._windows_map(drive+"/p",share+"/map.json")==share+"/map.json"
+	assert fps._windows_map(share+"/p","/map.json")==share+"/map.json"
+}
+
+test "actor map override keeps actor dispatch separate from replay, report and desync tools" {
+	for flag in ["--quiet","--lua-twin-parity","--cow-snapshots","--dump","--profile"] {
+		assert options.mode(options.parse([flag],"p")?,true)=="actor"
+	}
+	for pair in [["--bench-paths","1"],["--bench-nav","1"],["--bench-group","1"],["--playtest","x"],["--softlock","x"]] {
+		assert options.mode(options.parse(pair,"p")?,true)=="actor"
+	}
+	assert options.mode(options.parse(["--replay","x"],"p")?,true)=="replay"
+	assert options.mode(options.parse(["--playtest-report","x"],"p")?,true)=="playtest-report"
+	assert options.mode(options.parse(["--desync-diff","x","y"],"p")?,true)=="desync-diff"
+}

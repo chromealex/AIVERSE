@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_actor.fdg",
+    "tests/fledge/modules/headless_actor_test.fdg",
+    "docs/agent-handoffs/fledge-sim-headless-actor-map.md",
     "docs/agent-handoffs/fledge-sim-process-forest-delivery.md",
     "engine/fledge/game/process_forest_falls.fdg",
     "tests/fledge/modules/process_forest_falls_test.fdg",
