@@ -11,12 +11,6 @@ using namespace render;
 namespace {
 constexpr float kTwoPi = 6.28318531f;
 float3 toF(const Vec3& v) { return {float(v.x.toDouble()), float(v.y.toDouble()), float(v.z.toDouble())}; }
-float num(const Json& j, float def) { return j.isNumber() ? float(j.toDouble(def)) : def; }
-float3 color255(const Json& j, float3 def) {
-    if (!j.isArray() || j.size() < 3) return def;
-    float3 c{float(j[0].toDouble()), float(j[1].toDouble()), float(j[2].toDouble())};
-    return c.x > 1.0f || c.y > 1.0f || c.z > 1.0f ? c * (1.0f / 255.0f) : c;
-}
 } // namespace
 
 int PlanetWorld::find(const std::string& id) const {
@@ -44,105 +38,6 @@ float3 PlanetWorld::center(int body, double seconds) const {
 int PlanetWorld::starOf(int) const {
     for (size_t i = 0; i < bodies.size(); ++i) if (bodies[i].star()) return int(i);
     return -1;
-}
-
-PlanetWorld loadPlanetWorld(const Json& map, std::vector<std::string>* warnings) {
-    PlanetWorld w;
-    const Json& wj = map["world"];
-    if (!wj.isObject() || !wj["bodies"].isArray()) return w;
-    auto warn = [&](const std::string& m) { if (warnings) warnings->push_back("world: " + m); };
-    w.forestManifest = wj["terraweaveForest"];
-    std::vector<std::string> parents;
-    for (const Json& bj : wj["bodies"].items()) {
-        PlanetBody b;
-        b.id = bj.getStr("id", "body" + std::to_string(w.bodies.size()));
-        const std::string kind = bj.getStr("kind", "planet");
-        b.kind = kind == "star" ? PlanetBody::Kind::Star : kind == "moon" ? PlanetBody::Kind::Moon : kind == "plane" ? PlanetBody::Kind::Plane : PlanetBody::Kind::Planet;
-        b.radius = std::max(1.0f, num(bj["radius"], 32));
-        b.faceSize = b.star() ? 0 : int(std::clamp<int64_t>(bj["faceSize"].integer(0), 0, 1024));
-        if (bj.has("seaLevel")) b.seaLevel = num(bj["seaLevel"], 0);
-        b.orbitAltitude = num(bj["orbitAltitude"], b.radius * 0.15f);
-        const Json& o = bj["orbit"];
-        parents.push_back(o.isObject() ? o.getStr("around") : "");
-        if (o.isObject()) { b.orbitRadius = num(o["radius"], 0); b.period = num(o["period"], 0); b.phase = num(o["phase"], 0); }
-        if (bj["pos"].isArray() && bj["pos"].size() >= 3) b.pos = {num(bj["pos"][0], 0), num(bj["pos"][1], 0), num(bj["pos"][2], 0)};
-        const Json& vis = bj["visual"];
-        b.color = color255(vis["color"], b.star() ? float3{1.0f, 0.86f, 0.63f} : float3{0.7f, 0.7f, 0.7f});
-        if (const Json& a = vis["atmosphere"]; a.isObject() || (a.type() == Json::Type::Bool && a.boolean())) {
-            b.atmosphere = true;
-            b.atmoColor = color255(a["color"], b.atmoColor);
-            b.atmoHeight = std::clamp(num(a["height"], b.atmoHeight), 0.005f, 0.5f);
-        } else if (!vis.has("atmosphere") && b.kind == PlanetBody::Kind::Planet) b.atmosphere = true;
-        // TerraWeave flora (GamePlanetFlora): planets get trees and rocks unless "flora": false
-        b.floraDensity = b.kind == PlanetBody::Kind::Planet ? 0.22f : 0.0f;
-        if (const Json& fl = vis["flora"]; fl.type() == Json::Type::Bool) b.floraDensity = fl.boolean() ? 0.22f : 0.0f;
-        else if (fl.isObject()) {
-            b.floraDensity = std::clamp(num(fl["density"], 0.22f), 0.0f, 1.0f);
-            b.floraScale = std::clamp(num(fl["scale"], b.floraScale), 0.001f, 10.0f);
-        }
-        if (b.surface()) {
-            const int N = b.faceSize, S = (N + 1) * (N + 1);
-            const Json& t = bj["terrain"];
-            b.corners.assign(size_t(6 * S), 0);
-            const Json& cj = t["corners"];
-            if (cj.isArray() && cj.size() > 0) {
-                if (cj.size() != b.corners.size()) warn("body '" + b.id + "': terrain.corners has " + std::to_string(cj.size()) + " values, expected " + std::to_string(b.corners.size()));
-                for (size_t i = 0; i < cj.size() && i < b.corners.size(); ++i) b.corners[i] = int16_t(cj[i].integer());
-            }
-            // detail surface keys (docs/terrain.md "Detail surface", planets)
-            const std::string st = t.getStr("style");
-            b.style = st == "smooth" ? 1 : st == "classic" ? 0 : -1;
-            if (const Json& dl = t["detailLook"]; dl.isObject()) {
-                b.detailScale = int(std::clamp<int64_t>(dl["scale"].integer(0), 0, 16));
-                b.roughness = num(dl["roughness"], -1);
-                b.craters = num(dl["craters"], -1);
-            }
-            if (const Json& dj = t["detail"]; dj.isObject()) {
-                b.detailK = int(std::clamp<int64_t>(dj["scale"].integer(4), 1, 16));
-                if (dj["blob"].isString()) {
-                    std::string err;
-                    if (!decodePlanetDetail(dj["blob"].str(), N, b.detailK, b.detail, &err)) warn("body '" + b.id + "': " + err);
-                }
-            }
-            b.flags.assign(size_t(6 * N * N), kCellGround);
-            const Json& faces = t["faces"];
-            for (size_t f = 0; f < faces.size() && f < 6; ++f) {
-                const Json& rows = faces[f]["rows"];
-                for (size_t y = 0; y < rows.size() && int(y) < N; ++y) {
-                    const std::string r = rows[y].str();
-                    for (size_t x = 0; x < r.size() && int(x) < N; ++x) b.flags[(f * size_t(N) + y) * size_t(N) + x] = cellFlagsFromChar(r[x]);
-                }
-            }
-        }
-        w.bodies.push_back(std::move(b));
-    }
-    for (size_t i = 0; i < w.bodies.size(); ++i) {
-        if (parents[i].empty()) continue;
-        int p = w.find(parents[i]);
-        if (p < 0 || p == int(i)) warn("body '" + w.bodies[i].id + "': unknown orbit.around '" + parents[i] + "'");
-        else w.bodies[i].parent = p;
-    }
-    w.start = std::max(0, w.find(wj.getStr("start")));
-    if (wj.getStr("start").empty()) for (size_t i = 0; i < w.bodies.size(); ++i) if (w.bodies[i].surface()) { w.start = int(i); break; }
-    return w;
-}
-
-bool decodePlanetDetail(const std::string& bytes, int N, int k, std::vector<int16_t>& out, std::string* err) {
-    const size_t M = size_t(N) * size_t(k), n = 6 * (M + 1) * (M + 1);
-    if (bytes.size() != n * 2) {
-        if (err) *err = "terrain.detail: expected " + std::to_string(n * 2) + " bytes (6 * (faceSize*scale+1)^2 int16), got " + std::to_string(bytes.size());
-        out.clear();
-        return false;
-    }
-    out.resize(n);
-    for (size_t i = 0; i < n; ++i) out[i] = int16_t(uint16_t(uint8_t(bytes[2 * i])) | uint16_t(uint8_t(bytes[2 * i + 1])) << 8);
-    return true;
-}
-
-std::string encodePlanetDetail(const std::vector<int16_t>& v) {
-    std::string out(v.size() * 2, '\0');
-    for (size_t i = 0; i < v.size(); ++i) { out[2 * i] = char(uint16_t(v[i]) & 0xff); out[2 * i + 1] = char(uint16_t(v[i]) >> 8); }
-    return out;
 }
 
 void loadPlanetDetailFiles(PlanetWorld& w, const Json& map, const ContentReader& read, std::vector<std::string>* warnings) {

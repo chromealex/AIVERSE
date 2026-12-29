@@ -6,7 +6,7 @@
     "engine/view/game/GameGroundCoverConfig.h",
     "engine/view/game/GameGroundCover.h",
     "engine/view/game/GameGroundCover.cpp",
-    "engine/view/game/GameTerrainLook.cpp",
+    "engine/view/fledge/TerrainLook.cpp",
     "engine/view/game/GameTerrainRender.h",
     "engine/view/game/GameView.h",
     "engine/view/game/GameView.cpp",

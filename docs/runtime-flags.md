@@ -61,7 +61,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_CLIP_REPLAY` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Keep the requested number of seconds of replay video for clip export. |
 | `NEMI_CLIP_SECONDS` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Recording duration in seconds before stopping or exporting a replay clip. |
 | `NEMI_CLIP_WAIT_MATCH` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Start recording after loading the match. |
-| `NEMI_CLOUDS` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
+| `NEMI_CLOUDS` | engine/view | `engine/view/fledge/SceneLights.cpp` |  |
 | `NEMI_COMPUTE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_CONTENT` | engine/platform | `apps/client/main.cpp`, `apps/editor/core/UiOps.cpp`, `engine/platform/linux/PlatformLinux.cpp` (+2) |  |
 | `NEMI_CONTENT_SOURCES` | engine/platform | `engine/platform/PlatformCommon.cpp` |  |
@@ -236,7 +236,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_NEREID_RIPPLE_GPU_CULL` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
 | `NEMI_NEREID_RIPPLE_GPU_SELECTION` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
 | `NEMI_NEREID_WAVE_LOD` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
-| `NEMI_NIGHT` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
+| `NEMI_NIGHT` | engine/view | `engine/view/fledge/SceneLights.cpp` |  |
 | `NEMI_NO_FOCUS` | engine/platform | `engine/platform/WindowPresence.h` | agent / test runs: window shown but never takes keyboard focus (WindowPresence.h) |
 | `NEMI_OSK` | engine/ui | `engine/ui/UiLayer.cpp` |  |
 | `NEMI_OVERLAYS` | engine/view | `engine/view/game/GameOverlays.cpp` |  |
@@ -321,7 +321,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_SPRITE_STATS` | engine/view | `engine/view/game/GameSprites.cpp` |  |
 | `NEMI_STALL_MS` | apps/renderbench | `apps/renderbench/FrameStalls.h` |  |
 | `NEMI_STATIC_CROSS_MODEL_BATCHES` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_STORM` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
+| `NEMI_STORM` | engine/view | `engine/view/fledge/SceneLights.cpp` |  |
 | `NEMI_STRATA` | engine/render | `engine/render/GeometryScene.cpp` |  |
 | `NEMI_STRATA_COOK_REFRESH` | apps/renderbench | `apps/renderbench/Bench.h`, `apps/renderbench/BenchStreaming.h` |  |
 | `NEMI_STRATA_DEBUG` | engine/view | `apps/client/GameClient.cpp`, `engine/view/game/GameView.cpp` |  |
@@ -352,7 +352,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_TERRAIN` | engine/view | `engine/view/game/GamePlanetRender.cpp`, `engine/view/game/GameTerrainRender.cpp` |  |
 | `NEMI_TERRAIN_STATS` | engine/view | `engine/view/game/GamePlanetRender.cpp`, `engine/view/game/GameTerrainDetailMesh.cpp`, `engine/view/game/GameTerrainRender.cpp` |  |
 | `NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_TIME_OF_DAY` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
+| `NEMI_TIME_OF_DAY` | engine/view | `engine/view/fledge/SceneLights.cpp` |  |
 | `NEMI_TOUCH_CONTROLS` | apps/client | `apps/client/ClientDirectControl.cpp`, `engine/ui/TouchControls.h` | testing: desktop screenshots |
 | `NEMI_TOUCH_EMULATE` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
 | `NEMI_TRACE` | engine/render | `engine/render/Renderer3DTrace.cpp` |  |

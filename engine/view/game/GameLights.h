@@ -71,27 +71,29 @@ public:
     void configure(const Json& gameLighting, const Json& mapLighting);
     // ... plus the map's decorative "lights" array.
     void configure(const Json& gameLighting, const Json& mapLighting, const Json& mapLights);
-    void setNight(float n) { forcedNight_ = n; }          // < 0: follow the cycle
+    void setNight(float n) { rulesOfSky_.forcedNight = n; }          // < 0: follow the cycle
     // Editor preview: overrides time of day / clouds / storm until switched off.
-    void setPreview(bool on, float timeOfDay, float clouds, float storm) { preview_ = on; previewTime_ = timeOfDay; previewClouds_ = clouds; previewStorm_ = storm; }
+    void setPreview(bool on, float timeOfDay, float clouds, float storm) { preview_ = {on, timeOfDay, clouds, storm}; }
+    // The rows below are those of engine/fledge/scene_lights.fdg, field by field.
     // A constant light (an entry of a type's "light", or a map light): point or spot.
     struct Glow {
+        enum class Pattern : int32_t { Steady, Pulse, Strobe, Beacon };
         render::float3 color{1, 0.62f, 0.32f};
         float radius = 4, intensity = 1.5f, height = 1, flicker = 0, halo = -1;
-        bool whileBuilding = false, spot = false;
+        int32_t whileBuilding = 0, spot = 0;
         float angle = 40, softness = 0.6f, pitch = 35, yaw = 0, sweep = 0, sweepSpeed = 25;
         float beam = 0.45f;            // spot: visible light shaft strength (0 = none)
         float forward = 0, side = 0;   // offset in the object's frame
-        enum class Pattern : uint8_t { Steady, Pulse, Strobe, Beacon } pattern = Pattern::Steady;
+        Pattern pattern = Pattern::Steady;
         float rate = 1;                // pattern frequency (Hz)
-        bool electric = false, nightOnly = false;
+        int32_t electric = 0, nightOnly = 0;
     };
     // Brightness factor 0..1 of a light from its pattern, power, damage and the time of day
     // (night = max(night, dusk)); deterministic in (t, phase).
     static float glowLevel(const Glow& g, float t, float phase, float hp, bool powered, float night);
     // "bake": "mixed" (realtime light, its bounce goes into the baked lightmap) | "baked" (only in the lightmap and
     // the light probes: its realtime light and halo are off while a bake is loaded). agent-lightbake
-    struct Light : Glow { float x = 0, z = 0; uint8_t bake = 0; size_t sourceIndex = 0; };
+    struct Light : Glow { float x = 0, z = 0; int32_t bake = 0, sourceIndex = 0; };
     using MapLight = Light;
     static Glow parseGlow(const Json& j);
     // The renderer light of a Glow standing on `ground`, facing `yaw` (radians, 0 = +X) at time t
@@ -101,15 +103,17 @@ public:
     static World parseLightWorld(const Json& lights, size_t limit = SIZE_MAX);
     const World* lightWorld() const { return mapLights_.get(); }
     std::vector<MapLight> mapLights() const; // compatibility export, never stored beside ECS
-    float night() const { return night_; }
-    float lightning() const { return lightning_; }   // current lightning flash 0..1
-    float timeOfDay() const { return timeOfDay_; }
+    float night() const { return now_.night; }
+    float lightning() const { return now_.lightning; }   // current lightning flash 0..1
+    float timeOfDay() const { return now_.time; }
     // Adds this frame's lights to r.lights (call between beginScene and render).
     void draw(render::Renderer3D& r, const GameScene& s, double time, const std::vector<uint8_t>* vision, const MapGrid& grid, const GameView& view);
 
-    struct Flash { bool on = false; render::float3 color; float radius = 0, intensity = 0, time = 0, halo = -1; };
+    struct Flash { int32_t on = 0; render::float3 color; float radius = 0, intensity = 0, time = 0, halo = -1; };
     struct TypeLights {
         std::vector<Glow> glows;         // constant lights ("light": object or array)
+        int32_t firstGlow = 0;           // where they begin in the list of all types
+        float scale = 1;                 // "scale" of the type's view
         float contact = -1;          // < 0 automatic
         bool contactBox = false;
         Flash attack, projectile, hit, death;
@@ -121,45 +125,74 @@ public:
     void updateSky(render::Lighting& l, double seconds, float cycle = -1);   // cycle >= 0: the sim's day phase
     // Lightning brightness 0..1 at a game time for a storm strength (pure function of its inputs).
     static float lightningAt(double seconds, float storm);
+    // Towards the sun at a time of the day (0..1) that shines from `noon` at noon.
+    static render::float3 sunDirection(render::float3 noon, float time);
     const std::string& preset() const { return preset_; }
     struct Palette { render::float3 sun{1, 1, 1}, sky, ground, fog; float sunK = -1; };   // sunK < 0: unset
 
 private:
+    // What the blocks "lighting" of the game and the map say; the words are above.
+    struct SkyRules {
+        Palette day, night;
+        int32_t cycle = 0;              // a lighting block or a test override is present
+        int32_t waterReflections = 1, combatFlashes = 1, tonemap = 1, srgbModels = 0;
+        float time = 0.5f, dayLength = 0, nightLevel = 1, forcedNight = -1;
+        float clouds = 0, cloudStrength = 0.45f, cloudScale = 1, windX = 1.2f, windZ = 0.5f, storm = 0;
+        int32_t sunDirSet = 0;          // "sunDir": [x, y, z] towards the sun at noon (map > game)
+        render::float3 sunDir;
+        float shadowSoftness = -1;      // "shadowSoftness": sun shadow penumbra radius (world), < 0 = renderer default
+        float fogDensity = -1;          // "fogDensity": distance fog, < 0 = renderer default
+        // "skyDome": gradient sky behind the scene (render::Lighting::skyDome): true or {zenith, height, glow, glowStrength,
+        // disc}; map > game per field. The zenith and glow follow day, dusk and night.
+        int32_t dome = 0;
+        render::float3 zenith{0.39f, 0.568f, 0.67f}, glow{1.0f, 0.702f, 0.318f};
+        float zenithHeight = 0.73f, glowStrength = 1;
+        int32_t disc = 1;
+        // "snowFog": [r, g, b] the air (fog, and with it the sky dome horizon) takes in winter, weighted by
+        // "snowFogAmount" (0.6) x render::Lighting::snowCoat (terrain.cover "models"); unset = the air keeps its palette.
+        int32_t snowFogSet = 0;
+        render::float3 snowFog{0.68f, 0.79f, 0.91f};
+        float snowFogAmount = 0.6f;
+    };
+    // The part of render::Lighting that a day changes.
+    struct SkyLight {
+        render::float3 sunDir;
+        float sunIntensity;
+        render::float3 sun, sky, ground, fog;
+        float fogDensity, shadowSoftness;
+        render::float3 zenith;
+        float zenithHeight;
+        render::float3 glow;
+        float glowStrength, snowCoat;
+        int32_t tonemap, srgbModels, dome, disc;
+    };
+    struct SkyNow { float night = 0, dusk = 0, time = 0.5f, lightning = 0; int32_t haveBase = 0, touched = 0; };
+    struct SkyPreview { int32_t on = 0; float time = 0.5f, clouds = 0, storm = 0; };
+    // What the time of the day does to the rest of a picture.
+    struct SkyMood { render::float3 tint; float nightGlow, cover, cloudStrength, cloudScale, driftX, driftZ, lamps, halos; };
+    // Where a lamp stands in this picture; `step` more than `phase` for its pattern.
+    struct LampPlace { render::float3 ground; float yaw, scale, phase, step, health; int32_t glow, powered; uint32_t key; int32_t dark; };
+
+    static SkyLight skyLightOf(const render::Lighting& l);
+    SkyMood mood(double seconds, double time, float cycle) const;
+    static void addLamps(render::LightSystem& to, const std::vector<Glow>& glows, const std::vector<LampPlace>& places, float time, float night, const SkyMood& mood, bool ofMap);
     void consumeEvents(const GameScene& s, double time, const std::vector<uint8_t>* vision, const MapGrid& grid, const GameView& view);
     void addContactShadows(render::Renderer3D& r, const GameScene& s, const MapGrid& grid, const GameView& view);
 
     const Rules* rules_ = nullptr;
     std::vector<TypeLights> types_;
+    std::vector<Glow> typeGlows_;        // of all types, one after another
     GameFlashLights active_;
     uint32_t lastTick_ = UINT32_MAX;
-    // day/night
-    bool cycle_ = false;                 // a lighting block or a test override is present
-    float startTime_ = 0.5f, dayLength_ = 0, nightLevel_ = 1, forcedNight_ = -1;
-    float clouds_ = 0, cloudStrength_ = 0.45f, cloudScale_ = 1, windX_ = 1.2f, windZ_ = 0.5f, storm_ = 0;
-    bool sunDirSet_ = false;            // "sunDir": [x, y, z] towards the sun at noon (map > game)
-    render::float3 sunDir_;
-    float shadowSoftness_ = -1;         // "shadowSoftness": sun shadow penumbra radius (world), < 0 = renderer default
-    float fogDensity_ = -1;             // "fogDensity": distance fog, < 0 = renderer default
-    bool tonemap_ = true;               // "tonemap": false = lit shaders clamp (flat art), map > game
-    bool srgbModels_ = false;           // "modelOutput": "srgb" = models encode with the sRGB curve, map > game
-    // "skyDome": gradient sky behind the scene (render::Lighting::skyDome): true or {zenith, height, glow, glowStrength,
-    // disc}; map > game per field. The zenith and glow follow day, dusk and night.
-    struct SkyDome { bool on = false; render::float3 zenith{0.39f, 0.568f, 0.67f}; float height = 0.73f;
-                     render::float3 glow{1.0f, 0.702f, 0.318f}; float glowK = 1.0f; bool disc = true; };
-    SkyDome skyDome_;
-    // "snowFog": [r, g, b] the air (fog, and with it the sky dome horizon) takes in winter, weighted by
-    // "snowFogAmount" (0.6) x render::Lighting::snowCoat (terrain.cover "models"); unset = the air keeps its palette.
-    bool snowFogSet_ = false; render::float3 snowFog_{0.68f, 0.79f, 0.91f}; float snowFogAmount_ = 0.6f;
-    float lightning_ = 0;
+    SkyRules rulesOfSky_;
+    SkyNow now_;
+    SkyPreview preview_;
+    SkyLight base_{};                    // the light before the first change
     std::string preset_;
-    bool waterRefl_ = true, combatFlashes_ = true;
-    Palette day_, night_p_;
-    bool preview_ = false;
-    float previewTime_ = 0.5f, previewClouds_ = 0, previewStorm_ = 0;
     std::shared_ptr<const World> mapLights_;
-    float night_ = 0, dusk_ = 0, timeOfDay_ = 0.5f;
-    bool haveBase_ = false, touched_ = false;
-    render::Lighting base_;
+    // of one picture, kept for their memory
+    std::vector<LampPlace> places_;
+    std::vector<Glow> mapGlows_;
 
     // GameView::lights() exposes a stable object. Exchange its state in
     // place so a failed prepared frame neither reallocates nor rebinds it.
@@ -171,46 +204,15 @@ private:
         };
         exchange(a.rules_, b.rules_);
         exchange(a.types_, b.types_);
+        exchange(a.typeGlows_, b.typeGlows_);
         exchange(a.active_, b.active_);
         exchange(a.lastTick_, b.lastTick_);
-        exchange(a.cycle_, b.cycle_);
-        exchange(a.startTime_, b.startTime_);
-        exchange(a.dayLength_, b.dayLength_);
-        exchange(a.nightLevel_, b.nightLevel_);
-        exchange(a.forcedNight_, b.forcedNight_);
-        exchange(a.clouds_, b.clouds_);
-        exchange(a.cloudStrength_, b.cloudStrength_);
-        exchange(a.cloudScale_, b.cloudScale_);
-        exchange(a.windX_, b.windX_);
-        exchange(a.windZ_, b.windZ_);
-        exchange(a.storm_, b.storm_);
-        exchange(a.sunDirSet_, b.sunDirSet_);
-        exchange(a.sunDir_, b.sunDir_);
-        exchange(a.shadowSoftness_, b.shadowSoftness_);
-        exchange(a.fogDensity_, b.fogDensity_);
-        exchange(a.tonemap_, b.tonemap_);
-        exchange(a.srgbModels_, b.srgbModels_);
-        exchange(a.skyDome_, b.skyDome_);
-        exchange(a.snowFogSet_, b.snowFogSet_);
-        exchange(a.snowFog_, b.snowFog_);
-        exchange(a.snowFogAmount_, b.snowFogAmount_);
-        exchange(a.lightning_, b.lightning_);
-        exchange(a.preset_, b.preset_);
-        exchange(a.waterRefl_, b.waterRefl_);
-        exchange(a.combatFlashes_, b.combatFlashes_);
-        exchange(a.day_, b.day_);
-        exchange(a.night_p_, b.night_p_);
+        exchange(a.rulesOfSky_, b.rulesOfSky_);
+        exchange(a.now_, b.now_);
         exchange(a.preview_, b.preview_);
-        exchange(a.previewTime_, b.previewTime_);
-        exchange(a.previewClouds_, b.previewClouds_);
-        exchange(a.previewStorm_, b.previewStorm_);
-        exchange(a.mapLights_, b.mapLights_);
-        exchange(a.night_, b.night_);
-        exchange(a.dusk_, b.dusk_);
-        exchange(a.timeOfDay_, b.timeOfDay_);
-        exchange(a.haveBase_, b.haveBase_);
-        exchange(a.touched_, b.touched_);
         exchange(a.base_, b.base_);
+        exchange(a.preset_, b.preset_);
+        exchange(a.mapLights_, b.mapLights_);
     }
 };
 
