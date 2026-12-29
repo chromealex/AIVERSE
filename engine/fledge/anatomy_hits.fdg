@@ -57,7 +57,7 @@ fn _center(s: combat.Shape[real.Fix]) -> anatomy.AnatomyVec =
 value struct _Span { low, high: long }
 
 fn _slab(s: _Span, from, way, half: real.Fix) -> _Span {
-	if way.raw==0 { return from.raw< -half.raw||from.raw>half.raw ? _Span { low: 1, high: 0 } : s }
+	if way.raw==0 { return from.raw<-half.raw||from.raw>half.raw ? _Span { low: 1, high: 0 } : s }
 	let a = ((real.minus(half)-from)/way).raw
 	let b = ((half-from)/way).raw
 	return _Span { low: max(s.low, min(a, b)), high: min(s.high, max(a, b)) }

@@ -1146,7 +1146,7 @@ fn wounds_of(zones, severed, broken, cues: [long]) -> [long] {
 	for zone in severed { if !contains(seen, zone) {
 		push(seen, zone)
 		_add_wound(out, zones, zone, 1, ALL)
-	} }
+		} }
 	for zone in broken { if !contains(seen, zone) { _add_wound(out, zones, zone, 2, 750) } }
 	let cut: [long] = []
 	for i in 0..len(cues)/3 {

@@ -166,7 +166,7 @@ fn _apart[T: real.Real](a, b: Shape[T], x, z: T) -> bool {
 
 fn _boxes[T: real.Real](a, b: Shape[T]) -> bool =
 	!(a.hy+b.hy<real.size(b.ay-a.ay))&&!_apart(a, b, a.cosine, real.minus(a.sine))&&!_apart(a, b, a.sine, a.cosine)&&
-		!_apart(a, b, b.cosine, real.minus(b.sine))&&!_apart(a, b, b.sine, b.cosine)
+	!_apart(a, b, b.cosine, real.minus(b.sine))&&!_apart(a, b, b.sine, b.cosine)
 
 // Touching counts.
 fn _touch[T: real.Real](x, y: Shape[T]) -> bool {
@@ -616,7 +616,7 @@ const BROKEN = 2
 
 // One tick: `target` who is held or 0. Gives CHANGED and BROKEN together, or UNSOUND.
 fn hold[T: real.Real](c: [T], weights: [long], target: [long], last: [u32], begun: [u8], tick: long, eye: [T], k: Crowd[T], toggle: bool, way: int) -> int {
-	if !sound_lock(c, weights)||!sound_pose(eye, 0)||!sound_crowd(k)||begun[0]!=0&&tick<=last[0]||target[0]<0||way< -1||way>1 { return UNSOUND }
+	if !sound_lock(c, weights)||!sound_pose(eye, 0)||!sound_crowd(k)||begun[0]!=0&&tick<=last[0]||target[0]<0||way<-1||way>1 { return UNSOUND }
 	let before = target[0]
 	var now = before
 	var held = -1
