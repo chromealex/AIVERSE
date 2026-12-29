@@ -75,7 +75,7 @@ int32_t nemi_apple_main(int32_t argc, void *argv, void *of) { // UIApplicationMa
 // Calls a block that a framework gave, with a number or an object.
 void nemi_apple_answer(void *block, int64_t value) { ((void (**)(void *, int64_t))block)[2](block, value); }
 
-// The side of the engine for web requests (engine/pack/http/HttpApple.cpp). `call` is the request that http_send got.
+// The side of the engine for web requests (engine/system/http/HttpApple.cpp). `call` is the request that http_send got.
 struct NemiAppleHttp {
     _Bool (*redirects)(int64_t call);                                       // whether it may follow the server elsewhere
     _Bool (*accepts)(int64_t call, int32_t status, int64_t size);           // the answer begins; size -1: not known

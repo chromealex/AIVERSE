@@ -56,7 +56,8 @@ struct Reading {
         return {reinterpret_cast<const char*>(at) - size, size};
     }
     std::vector<std::string> texts() {
-        std::vector<std::string> out(size_t(one<int32_t>()));
+        const auto count = size_t(one<int32_t>());
+        std::vector<std::string> out(count);
         for (std::string& t : out) t = text();
         return out;
     }

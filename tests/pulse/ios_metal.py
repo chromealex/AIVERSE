@@ -73,7 +73,7 @@ def build(out, physical):
         run(*apple, "clang", *flags, *fledge, "-c", src.relative_to(ROOT).as_posix(), "-o", str(obj), timeout=600)
         objects.append(str(obj))
     sources = ["tests/pulse/ios_metal.mm", "engine/gfx/metal/fledge/MetalDevice.mm",
-               "engine/pack/http/HttpApple.cpp", "engine/core/Fixed.cpp", "engine/data/Json.cpp",
+               "engine/system/http/HttpApple.cpp", "engine/core/Fixed.cpp", "engine/data/Json.cpp",
                "engine/fledge/Zstd.cpp", "engine/fledge/Secrets.cpp",
                "engine/gfx/fledge/GpuShares.cpp"]
     sources += [f"engine/platform/{name}.cpp" for name in ("HostRules", "PlatformCommon", "Plugins", "PluginJson")]

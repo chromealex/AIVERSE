@@ -23,13 +23,13 @@ template <class T> Numbers numbers(std::span<T> rows) {
     return {reinterpret_cast<Number*>(const_cast<std::remove_const_t<T>*>(rows.data())), int64_t(rows.size_bytes() / sizeof(Number))};
 }
 // For either number of the simulation.
-inline void place(fl_arr_Fix from, fl_arr_Fix to) { nemi_fdg_tree_place(from, to); }
-inline void place(fl_arr_Float from, fl_arr_Float to) { nemi_fdg_tree_place_float(from, to); }
-inline void place(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int slot, fl_arr_Fix local,
+[[maybe_unused]] void place(fl_arr_Fix from, fl_arr_Fix to) { nemi_fdg_tree_place(from, to); }
+[[maybe_unused]] void place(fl_arr_Float from, fl_arr_Float to) { nemi_fdg_tree_place_float(from, to); }
+[[maybe_unused]] void place(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int slot, fl_arr_Fix local,
            fl_arr_int at, fl_arr_Fix places, fl_arr_int rows) {
     nemi_fdg_tree_update(nodes, queue, state, gens, alive, slot, local, at, places, rows);
 }
-inline void place(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int slot, fl_arr_Float local,
+[[maybe_unused]] void place(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int slot, fl_arr_Float local,
            fl_arr_int at, fl_arr_Float places, fl_arr_int rows) {
     nemi_fdg_tree_update_float(nodes, queue, state, gens, alive, slot, local, at, places, rows);
 }
