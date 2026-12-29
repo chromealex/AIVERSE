@@ -5,7 +5,6 @@
 #include "engine/fx/SpectraFX.h"
 #include "EcsVfxPresentation.h"
 #include "SpectraCueEcsAdapter.h"
-#include "SpectraGpuCueEcsAdapter.h"
 #include "SpectraGpuAttachmentEcsAdapter.h"
 #include "SpectraEcsRenderPose.h"
 #include "SpectraGpuRecoveryHost.h"

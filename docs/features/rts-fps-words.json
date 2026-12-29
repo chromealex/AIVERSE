@@ -35,7 +35,6 @@
     "engine/fx/GameFx.h",
     "engine/fx/ParticleSystem.h",
     "engine/fx/SpectraBatchWorld.h",
-    "engine/fx/SpectraFxCueBridge.h",
     "engine/fx/SpectraFxEntityEffects.h",
     "engine/fx/SpectraFxHybridPlayback.h",
     "engine/fx/SpectraFxSceneHost.h",
