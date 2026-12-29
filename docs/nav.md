@@ -20,9 +20,9 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | navigation mesh + funnel (in `engine/fledge/nav_rooms.fdg` and `nav_path.fdg`) | `NavMesh.h` | `GpuNavFunnel.h` |
 | navigation-mesh generation from triangles (in the Fledge package `navigation`) | `NavGround.h`, `engine/fledge/NavGround.h` | none |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
-| corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | none |
+| corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | `engine/compute/shaders/corridor.fdg` |
 | ways over the cells of a map, long ways over tiles, flow fields (the map grid's own searches) | `engine/fledge/MapWays.h` (`map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`) | `GpuCellSearch.h` over the tables of `map_tables.fdg` |
-| circles (paths among circular obstacles) | Fledge package `navigation/circles` | none |
+| circles (paths among circular obstacles) | Fledge package `navigation/circles` | `engine/compute/shaders/circles.fdg` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `engine/fledge/Crowd.h` | `GpuNavGroups.h` |
 | ways of agents that never meet: in turn, or the cheapest together (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` (`gridTogether`) | `GpuNavGroups.h` (meetings of pairs) |
@@ -82,20 +82,23 @@ steepest floor; `GroundBox` blocks an area or gives it another number. Settings 
 closed box is hollow, as in Recast: its inside has floors that nothing leads to.
 
 One call builds the whole mesh. The package can also change it in place (triangles and boxes come and go), and code in Fledge
-uses that directly. There is no GPU twin: the engine's own generator with its twin is gone since the package took its
-place, and it ran at import and in tests only. Verify: `nemi_nav_generation_tests`.
+uses that directly. Verify: `nemi_nav_generation_tests`.
+
+On the GPU, `engine/compute/shaders/nav_layers.fdg` finds the same solids, floors and steps and cuts the edges away the same way. It also has
+regions and their outlines, simplified, which the package does not need. `tests/fledge/kernels/nav_layers.fdg` compares it with the package.
 
 ## Corridor following, steering, smoothing
 
 The Fledge packages do this: `navigation/corridor` holds the rectangles between an agent and its goal (`corners`, `move`
 with sliding along walls, `look_ahead`, `at_link`, `take_link`, `smooth`) on a mesh of `navigation/mesh`, and
-`navigation/crowd` has the steering (`towards`, `follow`, `spread`, `moved`). The engine has no copy and no GPU kernels of
-them any more: nothing in it followed a way like that.
+`navigation/crowd` has the steering (`towards`, `follow`, `spread`, `moved`). On the GPU `engine/compute/shaders/corridor.fdg`
+does rays, moves, cut corners and steering for many agents (`tests/fledge/kernels/corridor.fdg`).
 
 ## Circles: paths among circular obstacles
 
 The Fledge package does this: `navigation/circles` finds the shortest way between round obstacles at any angle, with arcs, doors and
-jumps, and gives it as points for `navigation/crowd`. The engine has no copy and no GPU kernels of it any more: nothing in it used them.
+jumps, and gives it as points for `navigation/crowd`. On the GPU `engine/compute/shaders/circles.fdg`
+fills the lines, crossings and arcs of the same graph (`tests/fledge/kernels/circles.fdg`).
 
 ## Composite planner: different algorithms for different parts of a map
 

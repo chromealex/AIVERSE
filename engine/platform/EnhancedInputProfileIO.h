@@ -24,7 +24,7 @@ inline bool loadProfileFile(const std::filesystem::path& file,Profile& out,std::
     if(stream.bad()){if(error)*error="could not read input profile";return false;}
     try {
         Profile parsed;
-        if(!readProfile(Json::parse(text),parsed,error))return false;
+        if(!readProfileText(text,parsed,error))return false;
         out=std::move(parsed);
         return true;
     } catch(const std::exception& e) {

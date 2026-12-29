@@ -16,6 +16,7 @@
 #pragma once
 #include "engine/platform/HapticsData.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -74,21 +75,20 @@ public:
     void update(float dt);
     std::vector<DeviceInfo> devices() const;
     bool gamepadConnected() const;
-    double clock() const { return clock_; }
+    double clock() const { return state_[0].clock; }
     const Stats& stats() const { return stats_; }
     size_t voices() const { return mixer_.voices(); }
 
+    struct State { double clock; float low, high, since, slice, strength; bool enabled, gamepad, phone; };   // HapState of haptics.fdg
+
 private:
-    bool allowed(Target t, bool padConnected) const;
+    int ways(Target t, bool padConnected) const;
     void sendPhone(const Pattern& p);
     void fire(const Triggered& t);
     RuleSet rules_ = [] { RuleSet r; r.configure(defaultConfig()); return r; }();
     Settings settings_;
     Mixer mixer_;
-    double clock_ = 0;
-    Motors sent_;
-    float sinceSent_ = 0;
-    float phoneSlice_ = 0;
+    std::array<State, 1> state_{{{0, 0, 0, 0, 0, 1, true, true, true}}};
     Stats stats_;
 };
 

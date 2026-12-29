@@ -33,6 +33,7 @@ value struct Particle {
 	gravity, noise_size: f32 // times
 }
 const _NUMBERS = 51 // of a particle
+const ATTRIBUTES = 16 // among them; the numbers of its play follow
 
 value struct Words {
 	uid, owner, effect, emitter, batch: int // owner: handle of the play
@@ -281,6 +282,9 @@ fn put_colour(a: [f32], at: int, c: Colour) {
 	a[at+2] = c.b
 	a[at+3] = c.a
 }
+
+// Where a number of a particle stands among `numbers`.
+fn number(i, which: int) -> int = i*_NUMBERS+which
 
 // The colour that a particle has now.
 fn colour(w: World, i, e: int) -> Colour {

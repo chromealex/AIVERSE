@@ -24,6 +24,9 @@ static_assert(sizeof(ParticlePlay) == sizeof(::Play) && offsetof(ParticlePlay, t
 static_assert(sizeof(ParticlePlayCounts) == 64 * 4 && sizeof(ParticlePlayWords) == sizeof(::PlayState) && offsetof(ParticlePlayWords, emitting) == offsetof(::PlayState, emitting));
 static_assert(sizeof(ParticleTrail) == 39 * 4 && sizeof(TrailWithoutParticle) == 6 * 4 && sizeof(TrailWithoutParticleWords) == 3 * 4);
 static_assert(sizeof(ParticleStart) == 12 * 4 && sizeof(ParticleStartWords) == 4 * 4);
+static_assert(sizeof(ParticleMeshes::Corner) == sizeof(::Shaped) && offsetof(ParticleMeshes::Corner, uv) == offsetof(::Shaped, u));
+static_assert(sizeof(ParticleCorner) == sizeof(::Drawn) && offsetof(ParticleCorner, graphData) == offsetof(::Drawn, inputs));
+static_assert(sizeof(ParticleView) == 34 * 4 && sizeof(ParticleLive) == 5 * 4 && sizeof(ParticleNow) == 5 * 4);
 static_assert(offsetof(Particle, birthNumber) == (kProgramFields - 1) * 4);
 
 template <class T> fl_arr_f32 numbers(const T* rows, size_t count) {
@@ -38,7 +41,9 @@ template <> struct RowsOf<::Particle> { using type = fl_arr_Particle; };
 template <> struct RowsOf<Key> { using type = fl_arr_Key; };
 template <> struct RowsOf<Words> { using type = fl_arr_Words; };
 template <> struct RowsOf<PlayState> { using type = fl_arr_PlayState; };
+template <> struct RowsOf<Drawn> { using type = fl_arr_Drawn; };
 template <> struct RowsOf<Play> { using type = fl_arr_Play; };
+template <> struct RowsOf<Shaped> { using type = fl_arr_Shaped; };
 template <class Row> typename RowsOf<Row>::type rows(const void* first, size_t count) {
     return {static_cast<Row*>(const_cast<void*>(first)), int64_t(count)};
 }
@@ -52,6 +57,12 @@ template <class T, class D> void grow(std::unique_ptr<T[], D>& rows, size_t used
 }
 
 } // namespace
+
+float3 upright(float3 up, float3 v) {
+    const detail::SmallMemory memory;
+    const auto r = nemi_fdg_fx_upright({up.x, up.y, up.z}, {v.x, v.y, v.z});
+    return {r.x, r.y, r.z};
+}
 
 std::string particleProgramFault(const std::string& json) {
     const detail::ThreadMemory memory;
@@ -94,11 +105,21 @@ ParticleMesh particleMesh(const std::vector<float3>& places, const std::vector<f
 void Particles::define(int effect, const fx::EffectDef& def, const std::vector<ParticleForm>& forms) {
     std::vector<float> places, normals, areas, radii;
     std::vector<uint32_t> corners;
-    std::vector<int32_t> sizes, batches;
+    std::vector<int32_t> sizes, batches, inputs, meshes, counts;
+    std::vector<float> pictures, frames;
     std::vector<std::string> programs;
     for (const auto& form : forms) {
         programs.push_back(form.program);
-        batches.push_back(form.batch);
+        const ParticleLook& look = form.look;
+        batches.push_back(look.picture.batch);
+        const auto picture = [&](const ParticlePicture& p) { pictures.insert(pictures.end(), {p.u0, p.v0, p.u1, p.v1, float(p.batch)}); };
+        picture(look.picture);
+        picture(look.trail);
+        for (const auto& sprite : look.sprites) picture(sprite);
+        counts.insert(counts.end(), {int32_t(look.sprites.size()) + 2, int32_t(look.meshes.size())});
+        frames.insert(frames.end(), look.frame.begin(), look.frame.end());
+        inputs.insert(inputs.end(), look.inputs.begin(), look.inputs.end());
+        meshes.insert(meshes.end(), look.meshes.begin(), look.meshes.end());
         radii.push_back(form.meshRadius);
         sizes.push_back(form.places ? int32_t(form.places->size()) : 0);
         sizes.push_back(form.places ? int32_t(form.corners->size()) : 0);
@@ -115,7 +136,7 @@ void Particles::define(int effect, const fx::EffectDef& def, const std::vector<P
     if (size_t(effect) >= effects_.size()) effects_.resize(size_t(effect) + 1);
     std::vector<Emitter> rows(forms.size());
     const auto table = nemi_fdg_fx_table({rows.data(), int64_t(rows.size())}, int32_t(table_.size()), {bytes.data(), int64_t(bytes.size())}, texts,
-                                         whole(batches.data(), batches.size()), detail::view(radii), whole(sizes.data(), sizes.size()), detail::view(places),
+                                         whole(batches.data(), batches.size()), detail::view(radii), detail::view(pictures), detail::view(frames), whole(inputs.data(), inputs.size()), whole(meshes.data(), meshes.size()), whole(counts.data(), counts.size()), whole(sizes.data(), sizes.size()), detail::view(places),
                                          detail::view(normals), detail::view(areas), detail::view(corners));
     effects_[size_t(effect)] = {int32_t(table_.size()), int32_t(emitters_.size() / sizeof(Emitter)), int32_t(rows.size()), int32_t(table.len)};
     table_.insert(table_.end(), table.ptr, table.ptr + table.len);
@@ -227,10 +248,10 @@ bool Particles::answer(int question) {
     }
 }
 
-void Particles::run(int task, int id, float a, float b, float c) {
+// Calls `call` with the questions that Fledge may ask, and takes the clock and the wind to it.
+template <class F> void Particles::asking(F&& call) {
     s_.curved = (up ? 1 : 0) | (altitude ? 2 : 0) | (ground ? 4 : 0) | (scene ? 8 : 0);
     std::array<float, 4> r{clock, wind.x, wind.y, wind.z};
-    const auto room = size_t(room_), trails = size_t(s_.trailRoom);
     // An exception must not cross Fledge: the first one waits until the call is over, and the questions after it get no answer.
     struct Asking { Particles* self; std::exception_ptr fault; } asking{this, {}};
     const fl_fn_int__bool ask{[](void* to, int32_t question) {
@@ -239,17 +260,84 @@ void Particles::run(int task, int id, float a, float b, float c) {
         try { return from.self->answer(question); }
         catch (...) { from.fault = std::current_exception(); return false; }
     }, &asking};
-    {
+    call(detail::view(r), ask);
+    clock = r[0];
+    if (asking.fault) std::rethrow_exception(asking.fault);
+}
+
+void Particles::run(int task, int id, float a, float b, float c) {
+    const auto room = size_t(room_), trails = size_t(s_.trailRoom);
+    asking([&](fl_arr_f32 r, fl_fn_int__bool ask) {
         const detail::SmallMemory memory;
         nemi_fdg_fx_particles(detail::view(table_), rows<Key>(table_.data(), table_.size() / 2), whole(places_.data(), places_.size()), rows<Emitter>(emitters_.data(), emitters_.size() / sizeof(Emitter)),
                               rows<::Particle>(p_.get(), room), numbers(p_.get(), room), rows<Words>(q_.get(), room), rows<Play>(plays_.data(), plays_.size()),
                               numbers(playCounts_.data(), playCounts_.size()), rows<PlayState>(playWords_.data(), playWords_.size()), whole(freePlays_.data(), freePlays_.size()),
                               numbers(trails_.get(), trails), whole(freeTrails_.get(), trails), numbers(orphans_.get(), trails), whole(orphanWords_.get(), trails),
-                              numbers(starts_.data(), starts_.size()), whole(startWords_.data(), startWords_.size()), whole(&s_, 1), detail::view(r),
+                              numbers(starts_.data(), starts_.size()), whole(startWords_.data(), startWords_.size()), whole(&s_, 1), r,
                               detail::view(asked_), detail::view(stack_), ask, task, id, a, b, c);
+    });
+}
+
+void ParticleMeshes::add(const std::vector<float3>& places, const std::vector<float3>& normals, const std::vector<render::float2>& picture,
+                         const std::vector<uint32_t>& triangles, float radius) {
+    const auto first = int32_t(points.size());
+    for (size_t i = 0; i < places.size(); ++i)
+        points.push_back({places[i], normals[i], picture[i]});
+    parts.insert(parts.end(), {int32_t(corners.size()), int32_t(triangles.size())});
+    for (const uint32_t c : triangles) corners.push_back(first + int32_t(c));
+    radii.push_back(radius);
+}
+
+void Particles::draw(const ParticleView& view, bool farFirst, const std::vector<ParticleLive>& live, const ParticleMeshes& meshes, ParticleDrawing& out) {
+    const auto room = size_t(room_), trails = size_t(s_.trailRoom);
+    out.runs.clear();
+    out.used = 0;
+    asking([&](fl_arr_f32 r, fl_fn_int__bool ask) {
+        std::array<float, 5> stats{};
+        for (int turn = 0; turn < 2; ++turn) {   // the second one if there was not enough room
+            const detail::ThreadMemory memory;
+            const auto runs = nemi_fdg_fx_draw(detail::view(table_), rows<Key>(table_.data(), table_.size() / 2), whole(places_.data(), places_.size()),
+                rows<Emitter>(emitters_.data(), emitters_.size() / sizeof(Emitter)), rows<::Particle>(p_.get(), room), numbers(p_.get(), room), rows<Words>(q_.get(), room),
+                rows<Play>(plays_.data(), plays_.size()), rows<PlayState>(playWords_.data(), playWords_.size()), numbers(trails_.get(), trails),
+                numbers(orphans_.get(), trails), whole(orphanWords_.get(), trails), whole(&s_, 1), r, detail::view(asked_), ask, numbers(&view, 1), farFirst,
+                numbers(live.data(), live.size()), rows<Shaped>(meshes.points.data(), meshes.points.size()), whole(meshes.corners.data(), meshes.corners.size()), whole(meshes.parts.data(), meshes.parts.size()), detail::view(meshes.radii),
+                rows<Drawn>(out.corners.data(), out.corners.size()), detail::view(stats));
+            if (size_t(stats[4]) > out.corners.size()) {
+                out.corners.resize(size_t(stats[4]) + size_t(stats[4]) / 2);
+                continue;
+            }
+            for (int64_t i = 0; i < runs.len; ++i) {
+                out.runs.push_back({runs.ptr[i].batch, runs.ptr[i].first, runs.ptr[i].count, runs.ptr[i].mesh});
+                out.used = size_t(runs.ptr[i].first + runs.ptr[i].count);
+            }
+            break;
+        }
+        out.records = int(stats[0]);
+        out.trailParts = int(stats[1]);
+        out.meshCorners = int(stats[2]);
+        out.filled = stats[3];
+    });
+}
+
+std::vector<ParticleLight> Particles::lights(int most) const {
+    const detail::ThreadMemory memory;
+    const auto found = nemi_fdg_fx_lights(detail::view(table_), rows<Key>(table_.data(), table_.size() / 2), whole(places_.data(), places_.size()),
+        rows<Emitter>(emitters_.data(), emitters_.size() / sizeof(Emitter)), rows<::Particle>(p_.get(), size_t(room_)), rows<Words>(q_.get(), size_t(room_)), whole(&s_, 1), most);
+    std::vector<ParticleLight> out;
+    for (int64_t i = 0; i < found.len; ++i) {
+        const Light& l = found.ptr[i];
+        out.push_back({{l.place.x, l.place.y, l.place.z}, {l.colour.x, l.colour.y, l.colour.z}, l.radius, l.strength, uint32_t(l.uid)});
     }
-    clock = r[0];
-    if (asking.fault) std::rethrow_exception(asking.fault);
+    return out;
+}
+
+std::vector<ParticleNow> Particles::looks() const {
+    std::vector<ParticleNow> out(size_t(s_.particles));
+    const detail::ThreadMemory memory;
+    nemi_fdg_fx_looks(detail::view(table_), rows<Key>(table_.data(), table_.size() / 2), whole(places_.data(), places_.size()),
+        rows<Emitter>(emitters_.data(), emitters_.size() / sizeof(Emitter)), rows<::Particle>(p_.get(), size_t(room_)), rows<Words>(q_.get(), size_t(room_)), whole(&s_, 1),
+        numbers(out.data(), out.size()));
+    return out;
 }
 
 void Particles::update(float dt, float share) { run(0, 0, dt, share); }
