@@ -156,7 +156,7 @@ while skydiving. SimEvents: 5 = kill feed (`player` = actor, `value` = victim | 
 (`value` = phase | kind << 8, `pos` = target centre), 7 = supply drop (`value` = id | kind << 16, `pos` = point),
 8 = shell impact (`value` = damage). FPS save version 8 stores the run (versions 3, 6 and 7 still load for games
 without `lastStanding` / `actor.gear`); snapshot protocol 5 (older peers are rejected). Test: `lastStanding` in `tests/actor/last_standing.inc`.
-The client (`apps/actor/LastStandingHud.h`) draws the zone wall near the viewer, landed crates, a minimap (current and next
+The client (`apps/actor/ScreenView.h` over `engine/fledge/actor_screen.fdg`) draws the zone wall near the viewer, landed crates, a minimap (current and next
 circle, bombardment, crates, carrier, own position and facing), the phase timer with players / teams / kills, jump /
 parachute hints, an outside-the-zone warning, the kill feed (`LastStandingView::feed`, the last six lines) and the result
 banner; strings are `actor.royale.*` in engine/assets/lang. Checked on a screenshot during the flight (Linux, Mesa

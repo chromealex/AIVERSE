@@ -4,7 +4,7 @@
 #include "engine/actor/Project.h"
 #include "engine/render/CameraBehavior.h"
 #include "engine/render/CameraShoulder.h"
-#include "LastStandingHud.h"
+#include "ScreenView.h"
 #include "HostedActorClient.h"
 #include "engine/ui/RaceHud.h"
 #include "engine/ui/TouchControls.h"
@@ -216,10 +216,9 @@ struct App {
     ein::RebindPolicy rebindPolicy=ein::RebindPolicy::Swap;
     actor::Input input;
     bool fireHeld=false,fireQueued=false,jumpQueued=false,aimHeld=false,prone=false;uint32_t buySelection=0;
-    audio::AudioEngine audio;double stepSound=0,viewTime=0;uint32_t lastReload=0;
+    audio::AudioEngine audio;double viewTime=0;
     std::map<uint8_t,std::pair<uint32_t,uint32_t>> heardShots;
-    uint32_t shownShots=0,shownHits=0,shownLife=0;
-    double flash=0,hitFlash=0;
+    nemi::fledge::screen::Feel feeling;   // of the own character: shots, hits, steps, reloading
     double accumulated=0;bool listen=false;
     render::CameraLook look;render::CameraChaseSettings chase;
     render::CameraShoulder shoulder;
@@ -298,36 +297,13 @@ struct App {
     void updateTouchControls(float dt) {
         if(!touch.active())return;
         const auto& me=client->predicted();const auto& snap=client->snapshot();
-        const auto label=[&](const char* key){return lang.tr(std::string("touch.")+key);};
-        std::vector<ui::TouchControlButton> b;
-        if(me.vehicle) {
-            b.push_back({.action="",.label=label("throttle"),.x=-62,.y=-150,.radius=42,.throttle=1});
-            b.push_back({.action="",.label=label("brake"),.x=-150,.y=-72,.radius=38,.throttle=-1});
-            b.push_back({.action="Jump",.label=label("handbrake"),.x=-238,.y=-52,.radius=30});
-            if(!snap.race.enabled)b.push_back({.action="Interact",.label=label("interact"),.x=-160,.y=-190,.radius=26});
-        } else if(!snap.race.enabled) {
-            b.push_back({.action="Fire",.label=label("fire"),.x=-150,.y=-95,.radius=42,.look=true});
-            b.push_back({.action="Jump",.label=label("jump"),.x=-52,.y=-58,.radius=30});
-            b.push_back({.action="Crouch",.label=label("crouch"),.x=-50,.y=-126,.toggle=true});
-            b.push_back({.action="Aim",.label=label("aim"),.x=-112,.y=-178,.radius=28,.toggle=true});
-            b.push_back({.action="Reload",.label=label("reload"),.x=-226,.y=-46});
-            b.push_back({.action="Sprint",.label=label("sprint"),.anchorX=0,.x=52,.y=-214,.toggle=true});
-            const size_t weapons=std::min<size_t>(config.weapons.size(),4);
-            static const char* const slots[]={"Weapon1","Weapon2","Weapon3","Weapon4"};
-            if(weapons>1)for(size_t i=0;i<weapons;++i)
-                b.push_back({.action=slots[i],.label=std::to_string(i+1),.anchorX=0.5f,.anchorY=0,.x=(float(i)-float(weapons-1)/2)*52,.y=34,.radius=22});
-            float cell=0;   // the rest in two rows at the top right, beside the minimap when there is one (LastStandingHud.h)
-            const float corner=config.lastStanding?-(std::min(220.f,platform::windowHeight()*0.3f)+16)/touch.scale():0.f;
-            const auto extra=[&](const char* action,const char* key,bool toggle=false){
-                b.push_back({.action=action,.label=label(key),.anchorY=0,.x=corner-34-52*std::floor(cell/2),.y=std::fmod(cell,2.f)==0?34.f:86.f,.radius=23,.toggle=toggle});
-                ++cell;};
-            if(config.systems.enabled) {
-                extra("Interact","interact");extra("Heal","heal");extra("Frag","frag");extra("Smoke","smoke");
-                extra("Flash","flash");extra("Vault","vault");
-                if(config.mode=="bomb"){extra("Buy","buy");extra("Plant","plant");}
-            }
-            if(config.melee.enabled){extra("Melee","melee");extra("Block","block");extra("LockOn","lockOn");}
-            if(config.locomotion){extra("Dash","dash");extra("Grapple","grapple");}
+        namespace screen=nemi::fledge::screen;
+        std::vector<ui::TouchControlButton> b;b.reserve(24);
+        for(const auto& at:screen::touch({int(config.weapons.size()),config.lastStanding?(std::min(220.f,platform::windowHeight()*0.3f)+16)/touch.scale():0.f,
+                me.vehicle!=0,snap.race.enabled,config.systems.enabled,config.mode=="bomb",config.melee.enabled,config.locomotion.has_value()})) {
+            const auto& name=screen::buttons()[size_t(at.name)];
+            b.push_back({.action=name.action,.label=name.key.empty()?name.digit:lang.tr(name.key),.anchorX=at.anchorX,.anchorY=at.anchorY,.x=at.x,.y=at.y,
+                .radius=at.radius,.toggle=at.toggle,.look=at.look,.throttle=at.throttle});
         }
         touch.setButtons(std::move(b),me.vehicle!=0,inputAdapter);
         touch.apply(actions,inputAdapter,dt);
@@ -1097,10 +1073,10 @@ struct App {
         auto actor=client->predicted();viewTime+=dt;
         presentHaptics(std::clamp(dt,0.0,0.25),actor);
         updateCharacterAnimations(dt,actor);
-        if(actor.reloadUntil&&!lastReload)audio.play("reload");
-        lastReload=actor.reloadUntil;
-        stepSound+=dt;
-        if(actor.grounded&&actor.health>0&&!actor.prone&&!actor.vehicle&&actor.velocity.xz().lengthSq()>1_fx&&stepSound>0.38){audio.play("step");stepSound=0;}
+        const auto felt=nemi::fledge::screen::feel(feeling,actor.shots,actor.hits,actor.life,actor.reloadUntil,
+            actor.grounded&&actor.health>0&&!actor.prone&&!actor.vehicle&&actor.velocity.xz().lengthSq()>1_fx,dt);
+        if(felt.reload)audio.play("reload");
+        if(felt.step)audio.play("step");
         for(const auto& remote:client->snapshot().characters){
             auto it=heardShots.find(remote.slot);
             if(it!=heardShots.end()&&it->second.first==remote.life&&remote.shots>it->second.second){
@@ -1111,16 +1087,9 @@ struct App {
             }
             heardShots[remote.slot]={remote.life,remote.shots};
         }
-        flash=std::max(0.0,flash-dt);hitFlash=std::max(0.0,hitFlash-dt);
         // Local predicted shot presentation only; never publish another
         // network or authoritative event. Four FX requests per frame max.
-        const uint32_t fxLocalShots=shownLife==actor.life &&
-            actor.shots>shownShots?std::min(uint32_t(actor.shots-shownShots),4u):0u;
-        if(shownLife==actor.life) {
-            if(actor.shots>shownShots)flash=0.09;
-            if(actor.hits>shownHits)hitFlash=0.18;
-        }
-        shownLife=actor.life;shownShots=actor.shots;shownHits=actor.hits;
+        const uint32_t fxLocalShots=felt.shots;
         const auto& weapon=config.weapons[std::min(size_t(actor.weaponIndex),config.weapons.size()-1)];
         snapshotAge+=dt;
 
@@ -1373,26 +1342,26 @@ struct App {
         const bool emptyStatus=touch.active()&&client->ready()&&client->connected()&&client->snapshot().race.enabled&&!client->snapshot().winner;   // buttons instead of the key list
         ImGui::SetNextWindowPos({16+safe.left,16+safe.top});ImGui::SetNextWindowBgAlpha(0.65f);
         ImGui::Begin("##fps",nullptr,(emptyStatus?ImGuiWindowFlags_NoBackground:0)|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
-        auto text=lang.tr("actor.status",i18n::Args().num("health",actor.health).num("ammo",actor.ammo).num("reserve",actor.reserve).num("tick",client->snapshot().tick));
-        if(touch.active()){   // room for the weapon buttons: the widest line ends before the first one
-            ImGui::SetWindowFontScale(1);   // it persists between frames; measure unscaled
-            const float room=touch.topRowLeft()-8-(16+safe.left)-2*ImGui::GetStyle().WindowPadding.x;
-            ImGui::SetWindowFontScale(std::clamp(room/std::max(1.f,ImGui::CalcTextSize(text.c_str()).x),0.45f,0.7f));
+        {
+            const auto& snap=client->snapshot();
+            nemi::fledge::screen::Panel p;
+            p.health=actor.health;p.ammo=int(actor.ammo);p.reserve=int(actor.reserve);p.tick=int(snap.tick);p.weapon=int(actor.weaponIndex);p.weapons=int(config.weapons.size());
+            p.armor=int(actor.armor);p.money=int(actor.money);p.round=int(snap.round);p.scoreA=int(snap.match.scoreA);p.scoreB=int(snap.match.scoreB);
+            const auto seconds=[&](uint32_t until,int up){return (std::max(0,int(until)-int(snap.tick))+up)/int(config.tickRate);};
+            if(actor.activeAction!=actor::Action::None)p.action=seconds(actor.actionUntil,int(config.tickRate)-1);
+            if(snap.match.planted)p.bomb=seconds(snap.match.bombExplodes,0);
+            p.race=snap.race.enabled;p.touch=touch.active();p.ready=client->ready();p.connected=client->connected();p.won=snap.winner!=0;
+            p.loading=(streamedScene&&!streamedScene->status().complete())||(server&&server->module().streamingStatus()&&!server->module().streamingStatus()->complete());
+            p.reloading=actor.reloadUntil!=0;p.systems=config.systems.enabled;p.downed=actor.downed;p.bag=held("ShowInventory");p.bombs=config.mode=="bomb";
+            std::vector<int32_t> bag;
+            if(p.bag)for(const auto& item:actor.bag){bag.push_back(int(item.type));bag.push_back(int(item.count));}
+            actor::view::drawPanel(lang,nemi::fledge::screen::panel(p,bag),[&](int i){return lang.tr(config.weapons[size_t(i)].nameKey);},[&](const std::string& text){
+                // room for the weapon buttons: the widest line ends before the first one
+                ImGui::SetWindowFontScale(1);   // it persists between frames; measure unscaled
+                const float room=touch.topRowLeft()-8-(16+safe.left)-2*ImGui::GetStyle().WindowPadding.x;
+                ImGui::SetWindowFontScale(std::clamp(room/std::max(1.f,ImGui::CalcTextSize(text.c_str()).x),0.45f,0.7f));
+            });
         }
-        if(!client->snapshot().race.enabled)ImGui::TextUnformatted(text.c_str());   // a race shows its own HUD (engine/ui/RaceHud.h), no weapons
-        if((streamedScene&&!streamedScene->status().complete())||(server&&server->module().streamingStatus()&&!server->module().streamingStatus()->complete()))ImGui::TextUnformatted(lang.tr("actor.worldLoading").c_str());
-        if(!client->snapshot().race.enabled){
-        ImGui::TextUnformatted(lang.tr(weapon.nameKey).c_str());
-        if(actor.reloadUntil)ImGui::TextUnformatted(lang.tr("actor.reloading").c_str());
-        else if(actor.ammo==0)ImGui::TextUnformatted(lang.tr("actor.empty").c_str());
-        if(!touch.active())for(size_t i=0;i<config.weapons.size();++i) {   // on a touch screen: buttons
-            auto label=lang.tr("actor.weaponSlot",i18n::Args().num("slot",int(i+1)).str("weapon",lang.tr(config.weapons[i].nameKey)));
-            ImGui::TextColored(i==actor.weaponIndex?ImVec4(1,0.8f,0.3f,1):ImVec4(0.6f,0.65f,0.7f,1),"%s",label.c_str());
-        }
-        }   // !client->snapshot().race.enabled
-        if(!client->ready()||!touch.active()){ImGui::PushTextWrapPos(580);ImGui::TextUnformatted(lang.tr(!client->ready()?"actor.connecting":client->snapshot().race.enabled?"race.controls":"actor.controls").c_str());ImGui::PopTextWrapPos();}
-        if(!client->connected())ImGui::TextUnformatted(lang.tr("actor.disconnected").c_str());
-        if(client->snapshot().winner)ImGui::TextUnformatted(lang.tr("actor.finished").c_str());
         if(characterModel && characterAnimationStatsEnabled) {
             ImGui::Text("MotionWeave: %s (%zu visible)",
                 characterBakedCrowd?"GPU baked":"CPU graph",
@@ -1406,41 +1375,19 @@ struct App {
                     lastAnimationStats.estimatedSafeCost);
             }
         }
-        if(config.systems.enabled&&!client->snapshot().race.enabled){
-            auto stats=lang.tr("actor.systems.status",i18n::Args().num("armor",actor.armor).num("money",actor.money));ImGui::TextUnformatted(stats.c_str());
-            if(actor.downed)ImGui::TextUnformatted(lang.tr("actor.downed").c_str());
-            if(actor.health<=0)ImGui::TextUnformatted(lang.tr("actor.dead").c_str());
-            if(actor.activeAction!=actor::Action::None){auto remaining=std::max(0,int(actor.actionUntil)-int(client->snapshot().tick));ImGui::TextUnformatted(lang.tr("actor.action",i18n::Args().num("seconds",(remaining+int(config.tickRate)-1)/int(config.tickRate))).c_str());}
-            if(!touch.active()){ImGui::PushTextWrapPos(580);ImGui::TextUnformatted(lang.tr("actor.systems.controls").c_str());ImGui::PopTextWrapPos();}
-            if(held("ShowInventory"))for(auto item:actor.bag)ImGui::TextUnformatted(lang.tr("actor.item",i18n::Args().str("name",lang.tr("actor.item."+std::to_string(item.type))).num("count",item.count)).c_str());
-            if(config.mode=="bomb")ImGui::TextUnformatted(lang.tr("actor.round",i18n::Args().num("round",client->snapshot().round).num("a",client->snapshot().match.scoreA).num("b",client->snapshot().match.scoreB).num("bomb",client->snapshot().match.planted?std::max(0,int(client->snapshot().match.bombExplodes)-int(client->snapshot().tick))/int(config.tickRate):0)).c_str());
-        }
         ImGui::End();
         drawInputSettings();
         if(grid.active())grid.drawOverlays(cam,float(platform::windowWidth()),float(platform::windowHeight()));
-        auto* draw=ImGui::GetForegroundDrawList();float x=platform::windowWidth()/2,y=platform::windowHeight()/2;
-        if(!ride){   // no crosshair and no weapon while racing at the wheel
-        draw->AddLine({x-5,y},{x+5,y},IM_COL32_WHITE,1.5f);draw->AddLine({x,y-5},{x,y+5},IM_COL32_WHITE,1.5f);
-        if(hitFlash>0) {
-            for(float sign:{-1.f,1.f}){draw->AddLine({x+sign*8,y+8},{x+sign*14,y+14},IM_COL32(255,100,60,255),2);draw->AddLine({x+sign*8,y-8},{x+sign*14,y-14},IM_COL32(255,100,60,255),2);}
+        {   // no crosshair and no weapon while racing at the wheel
+            nemi::fledge::screen::Hand hand;const auto tick=client->snapshot().tick;
+            hand.time=viewTime;hand.flash=float(feeling.flash);hand.hit=feeling.hit>0;hand.riding=ride!=nullptr;hand.aim=aimHeld;
+            const bool far=weapon.range>=700_fx;hand.barrel=weapon.pellets>1?35.f:far?13.f:22.f;hand.scope=far||(actor.attachments[actor.weaponIndex]&1);
+            hand.moving=actor.velocity.xz().lengthSq()>1_fx;hand.reloading=actor.reloadUntil!=0;
+            for(const auto& cloud:client->snapshot().projectiles)
+                hand.smoke|=cloud.kind==4&&(actor.pos-cloud.pos).lengthSq()<config.systems.smokeRadius*config.systems.smokeRadius;
+            if(actor.blindUntil>tick)hand.blind=std::min(1.f,float(actor.blindUntil-tick)/float(std::max(1u,config.systems.flashTicks)));
+            actor::view::drawScreen(lang,hand,client->snapshot().lastStanding,actor,config);
         }
-        // Procedural placeholder viewmodel: distinct silhouettes, no external art dependency.
-        float w=float(platform::windowWidth()),h=float(platform::windowHeight());
-        float gx=w*(aimHeld?0.5f:0.65f),gy=h*(aimHeld?0.65f:0.79f)+float(flash)*110;
-        if(actor.velocity.xz().lengthSq()>1_fx)gy+=std::sin(float(viewTime)*10)*3;
-        if(actor.reloadUntil)gy+=45+std::sin(float(viewTime)*8)*20;
-        float barrel=weapon.pellets>1?35.f:(weapon.range>=700_fx?13.f:22.f);
-        draw->AddQuadFilled({gx-38,h},{gx+70,h},{gx+35,gy+45},{gx-25,gy+45},IM_COL32(44,51,59,255));
-        draw->AddRectFilled({gx-barrel,gy},{gx+barrel,gy+105},IM_COL32(80,91,103,255),4);
-        draw->AddRectFilled({gx-5,gy-5},{gx+5,gy+10},IM_COL32(160,175,185,255),2);
-        if(flash>0){draw->AddTriangleFilled({gx-35,gy-10},{gx+30,gy-5},{gx,gy-70},IM_COL32(255,210,70,230));draw->AddLine({gx,gy-30},{x,y},IM_COL32(255,225,140,150),1.5f);}
-        if(aimHeld&&(weapon.range>=700_fx||(actor.attachments[actor.weaponIndex]&1))){
-            float radius=h*0.38f;draw->AddRectFilled({0,0},{x-radius,h},IM_COL32_BLACK);draw->AddRectFilled({x+radius,0},{w,h},IM_COL32_BLACK);draw->AddRectFilled({x-radius,0},{x+radius,y-radius},IM_COL32_BLACK);draw->AddRectFilled({x-radius,y+radius},{x+radius,h},IM_COL32_BLACK);draw->AddCircle({x,y},radius,IM_COL32_BLACK,64,12);draw->AddLine({x-radius,y},{x+radius,y},IM_COL32_BLACK);draw->AddLine({x,y-radius},{x,y+radius},IM_COL32_BLACK);
-        }
-        for(const auto& cloud:client->snapshot().projectiles)if(cloud.kind==4&&(actor.pos-cloud.pos).lengthSq()<config.systems.smokeRadius*config.systems.smokeRadius)draw->AddRectFilled({0,0},{w,h},IM_COL32(165,170,175,250));
-        if(actor.blindUntil>client->snapshot().tick){auto remain=actor.blindUntil-client->snapshot().tick;auto alpha=int(std::min(1.0,double(remain)/std::max(1u,config.systems.flashTicks))*255);draw->AddRectFilled({0,0},{w,h},IM_COL32(255,255,255,alpha));}
-        }   // !ride
-        actor::view::drawLastStandingHud(lang,client->snapshot(),actor,config);
         ui::drawRaceHud(lang,client->snapshot().race,client->snapshot().tick,config.tickRate,safe,touch.active()?touch.stickTop()-6:0.f);
         if(!settingsOpen)touch.draw();
         gui.render();device.endPass();device.endFrame();
