@@ -6,7 +6,7 @@
 магазин, награда дня, профиль, настройки, результат), покупки и рекламу по запросу, языки, брендинг и проверку ботами.
 Всё, что он пишет, — обычные данные игры, которые потом можно править.
 
-Код: `apps/editor/core/GameWizard*.cpp` (без UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Код: `apps/editor/fledge/wizard_*.fdg` (без UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (страница хаба). Набор для игры, который копируется в каждую игру: `tools/wizard/kit/` (Lua + RmlUi, см. его README).
 
 ## Ответы (`WizardSpec`, всё необязательно)

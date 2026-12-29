@@ -49,6 +49,7 @@ LIBRARIES = {
     "nemi_demos_fdg": ROOT / "demos/shared/fledge",
     "nemi_wreck_fdg": ROOT / "examples/destruction/fledge",
     "nemi_shader_tool_fdg": ROOT / "tools/webgpu/fledge",
+    "nemi_tools_fdg": ROOT / "tools/programs/fledge",
 }
 # A library that uses the modules of another one lies in the folder of that one; its C goes to the folder of its C++ side.
 OWNERS = {**LIBRARIES, "nemi_game_fdg": ROOT / "engine/game/fledge"}
@@ -56,7 +57,8 @@ OWNERS = {**LIBRARIES, "nemi_game_fdg": ROOT / "engine/game/fledge"}
 BY_NUMBERS = {"nemi_game_fdg": ("float", "NEMI_NUMERIC_FLOAT")}
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
 # Direct3D and the codecs of Windows are only in programs for 64-bit Windows, Metal on 64-bit Apple devices.
-ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg", "nemi_metal_fdg", "nemi_apple_fdg", "nemi_shader_tool_fdg"}
+ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg", "nemi_metal_fdg", "nemi_apple_fdg", "nemi_shader_tool_fdg",
+                "nemi_tools_fdg"}
 # The compiler takes the frameworks of Apple only for a target of Apple; the C is the same for a Mac and a phone.
 FOR_APPLE = {"nemi_metal_fdg", "nemi_apple_fdg"}
 # A page in a browser alone has it, with functions in JavaScript.

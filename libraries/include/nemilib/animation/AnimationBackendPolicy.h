@@ -1,17 +1,13 @@
-// MotionWeave runtime backend selection. Does not touch the game simulation.
+// MotionWeave runtime backend selection (engine/fledge/clip_rules.fdg). Does not touch the game simulation.
 #pragma once
-#include <algorithm>
+#include "engine/animation/fledge/ClipRules.h"
 #include <cstddef>
-#include <stdexcept>
 #include <string_view>
 namespace nemi::lib::animation {
 enum class AnimationBackend { CpuGraph, GpuBaked };
 enum class AnimationBackendPreference { Auto, CpuGraph, GpuBaked };
 inline AnimationBackendPreference parseAnimationBackend(std::string_view value) {
-    if(value=="auto")return AnimationBackendPreference::Auto;
-    if(value=="cpu" || value=="graph")return AnimationBackendPreference::CpuGraph;
-    if(value=="gpu" || value=="baked")return AnimationBackendPreference::GpuBaked;
-    throw std::invalid_argument("MotionWeave: animationMode must be auto, cpu or gpu");
+    return AnimationBackendPreference(fledge::animationPreference(value));
 }
 struct AnimationBackendOptions {
     size_t visibleActors=0;
@@ -22,18 +18,7 @@ struct AnimationBackendOptions {
 };
 inline AnimationBackend selectAnimationBackend(AnimationBackendPreference pref,
         AnimationBackend old,AnimationBackendOptions options={}) {
-    if(!options.gpuAvailable || options.requiresCustomGraph ||
-       pref==AnimationBackendPreference::CpuGraph)
-        return AnimationBackend::CpuGraph;
-    if(pref==AnimationBackendPreference::GpuBaked)
-        return AnimationBackend::GpuBaked;
-    // Hysteresis avoids changing execution backend on transient joins/leaves.
-    const size_t enter=std::max<size_t>(1,options.gpuEnterActors);
-    const size_t leave=std::min(options.gpuExitActors,enter-1);
-    if(old==AnimationBackend::GpuBaked)
-        return options.visibleActors>leave?
-            AnimationBackend::GpuBaked:AnimationBackend::CpuGraph;
-    return options.visibleActors>=enter?
-        AnimationBackend::GpuBaked:AnimationBackend::CpuGraph;
+    return fledge::animatesOnCard(int(pref),old==AnimationBackend::GpuBaked,options.visibleActors,options.gpuEnterActors,
+        options.gpuExitActors,options.gpuAvailable && !options.requiresCustomGraph)?AnimationBackend::GpuBaked:AnimationBackend::CpuGraph;
 }
 } // namespace nemi::lib::animation

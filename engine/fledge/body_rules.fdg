@@ -1,0 +1,182 @@
+// What the scene of rigid bodies lets in (engine/physics): bodies and meshes that Box3D can hold, pushes, the pull of the weather, magnets, which body a ray
+// met first, and which boxes of a level that never move are new or gone.
+// GPU-TWIN: exempt: once for a body that is made, a ray or a push; the scene itself is on the processor.
+use math
+use real
+use space
+
+const FARTHEST: f32 = 100000.0
+const FASTEST: f32 = 1000.0
+const _HARDEST: f32 = 10000000.0
+const _MOST_POINTS = 65536
+const _MOST_CORNERS = 393216
+
+const STILL = 0
+const FREE = 1
+const LED = 2
+
+const BOX = 0
+const BALL = 1
+const CAPSULE = 2
+const MESH = 3
+
+fn _in(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn within(v: vec3, most: f32) -> bool = abs(v.x)<=most&&abs(v.y)<=most&&abs(v.z)<=most
+
+// The turn with the length 1; false for one without a length.
+fn straight(q: [vec4]) -> bool {
+	let t = q[0]
+	let l: f32 = sqrt(t.x*t.x+t.y*t.y+t.z*t.z+t.w*t.w)
+	if l-l!=0.0||l<0.000001 { return false }
+	q[0] = vec4(t.x/l, t.y/l, t.z/l, t.w/l)
+	return true
+}
+
+value struct BodyAsked {
+	size, place, speed, spin: vec3
+	radius, half: f32
+	density, friction, bounce: f32
+	slows, turns_slower, falls: f32 // damping and the part of gravity
+	mass, inertia: f32 // of a mesh that moves
+	motion, shape, limit, policy: int
+	bullet, sensor: bool
+}
+
+// Whether a scene takes this body. The points of a mesh are for `mesh`.
+fn possible(b: BodyAsked) -> bool {
+	if !within(b.place, FARTHEST)||!within(b.speed, FASTEST)||!within(b.spin, FASTEST) { return false }
+	if !_in(b.density, 0.0001, 1000000.0)||!_in(b.friction, 0.0, 10.0)||!_in(b.bounce, 0.0, 1.0) { return false }
+	if !_in(b.slows, 0.0, 1000.0)||!_in(b.turns_slower, 0.0, 1000.0)||!_in(b.falls, -100.0, 100.0) { return false }
+	if b.shape==BOX { return _in(b.size.x, 0.01, 20000.0)&&_in(b.size.y, 0.01, 20000.0)&&_in(b.size.z, 0.01, 20000.0) }
+	if b.shape==BALL { return _in(b.radius, 0.005, 1000.0) }
+	if b.shape==CAPSULE { return _in(b.radius, 0.005, 1000.0)&&_in(b.half, 0.005, 1000.0) }
+	if b.shape!=MESH||b.policy<1||b.policy>3||b.limit<1||b.limit>256||b.sensor { return false }
+	if b.motion==FREE { return _in(b.mass, 0.001, 1000000.0)&&_in(b.inertia, 0.001, 1000000.0)&&!b.bullet }
+	return b.motion==STILL
+}
+
+// Whether these are triangles of points in the world, none smaller than `least`.
+fn mesh(points: [vec3], corners: [int], least: f32) -> bool {
+	if len(points)<3||len(points)>_MOST_POINTS||len(corners)<3||len(corners)%3!=0||len(corners)>_MOST_CORNERS { return false }
+	for p in points {
+		if !within(p, FARTHEST) { return false }
+	}
+	for c in corners {
+		if c<0||c>=len(points) { return false }
+	}
+	if least<=0.0 { return true }
+	for i in 0..len(corners)/3 {
+		let a: vec3 = points[corners[3*i]]
+		let u: vec3 = points[corners[3*i+1]]-a
+		let v: vec3 = points[corners[3*i+2]]-a
+		let n = vec3(u.y*v.z-u.z*v.y, u.z*v.x-u.x*v.z, u.x*v.y-u.y*v.x)
+		let size: f32 = sqrt(n.x*n.x+n.y*n.y+n.z*n.z)
+		if 0.5*size<least { return false }
+	}
+	return true
+}
+
+value struct PushAsked {
+	point, way, moves: vec3 // `moves`: how fast the body goes at this point
+	speed, most, mass: f32
+}
+
+// The blow that brings a body to the speed of who pushes it, no more than `most`. False if there is none.
+fn pushed(p: PushAsked, blow: [vec3]) -> bool {
+	if !within(p.point, FARTHEST)||!within(p.way, 2.0)||!_in(p.speed, 0.0, FASTEST)||!_in(p.most, 0.0, _HARDEST) { return false }
+	let size: f32 = sqrt(p.way.x*p.way.x+p.way.y*p.way.y+p.way.z*p.way.z)
+	if size<0.001 { return false }
+	let by: f32 = 1.0/size
+	let way = vec3(p.way.x*by, p.way.y*by, p.way.z*by)
+	let missing: f32 = p.speed-(p.moves.x*way.x+p.moves.y*way.y+p.moves.z*way.z)
+	if missing<=0.0 { return false }
+	let hard: f32 = min(missing*p.mass, p.most)
+	blow[0] = vec3(way.x*hard, way.y*hard, way.z*hard)
+	return true
+}
+
+value struct RayFound {
+	part: f32 // of the way
+	body: u32
+}
+
+// The first hit of each body, the nearest body first.
+fn firsts(hits: [RayFound]) -> [int] {
+	let order = range(0, len(hits))
+	sort_by(order, (a, b) => hits[a].part<hits[b].part||hits[a].part==hits[b].part&&(long(hits[a].body)<long(hits[b].body)||hits[a].body==hits[b].body&&a<b))
+	let seen: {long: bool} = {}
+	let out: [int] = []
+	for i in order {
+		let body = long(hits[i].body)
+		if has(seen, body) { continue }
+		seen[body] = true
+		push(out, i)
+	}
+	return out
+}
+
+fn _held[T: real.Real](v, most: T) -> T {
+	let low = real.minus(most)
+	let up = v<low ? low : v
+	return up<most ? up : most
+}
+
+fn _between[T: real.Real](v, low, high: T) -> T {
+	let up = v<low ? low : v
+	return up<high ? up : high
+}
+
+// The force of the weather on a body in a scene that has a gravity of its own already: the wind, and what the pull at this place differs.
+fn weather[T: real.Real](wind, pull, own: space.Three[T], mass, falls: T) -> space.Three[T] {
+	let m = _between(mass, real.whole(mass, 0), real.whole(mass, 100000))
+	let f = _held(falls, real.whole(mass, 100))
+	let more = space.scaled(space.scaled(space.gap(pull, own), m), f)
+	let all = space.plus(wind, more)
+	let most = real.whole(mass, 10000000)
+	return space.Three { x: _held(all.x, most), y: _held(all.y, most), z: _held(all.z, most) }
+}
+
+// How hard a magnet may pull a body so that it never goes faster up than `faster`, with `others` magnets around it. Below 0: the mass is of no use, 0: not at all.
+fn magnet_limit(mass, faster: f64, others: long, own: f64) -> f64 {
+	if mass-mass!=0.0||mass<=0.0 { return -1.0 }
+	let most = mass*faster/f64(others)
+	if most<0.001 { return 0.0 }
+	return most<own ? most : own
+}
+
+value struct BoxWish {
+	key: long // of its entity
+	asset, revision: long
+	x, y, z: f64
+	owner: long
+}
+
+fn _same(a, b: BoxWish) -> bool = a.key==b.key&&a.asset==b.asset&&a.revision==b.revision&&a.x==b.x&&a.y==b.y&&a.z==b.z&&a.owner==b.owner
+
+fn _below(a, b: long) -> bool = (a<b)!=((a<0)!=(b<0)) // without a sign
+
+// The boxes that a level wants now, in the order of their keys, and which of those that it has are gone or others. Both have each key once, `held` in the same
+// order. False if two wishes have one key or one owner.
+fn reconcile(wanted, held: [BoxWish], order: [int], gone: [bool]) -> bool {
+	let list = range(0, len(wanted))
+	sort_by(list, (a, b) => _below(wanted[a].key, wanted[b].key))
+	let owners: {long: bool} = {}
+	for i in 0..len(list) {
+		let w = wanted[list[i]]
+		if i>0&&wanted[list[i-1]].key==w.key||w.owner!=0&&has(owners, w.owner) { return false }
+		if w.owner!=0 { owners[w.owner] = true }
+		order[i] = list[i]
+	}
+	var k = 0
+	for i in 0..len(held) {
+		while k<len(list)&&_below(wanted[list[k]].key, held[i].key) { k++ }
+		gone[i] = k>=len(list)||!_same(wanted[list[k]], held[i])
+	}
+	return true
+}
+
+test "first of each body" {
+	let f = firsts([RayFound { part: 0.5, body: 3 }, RayFound { part: 0.25, body: 7 }, RayFound { part: 0.75, body: 7 }])
+	assert len(f)==2&&f[0]==1&&f[1]==0
+}

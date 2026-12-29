@@ -587,48 +587,9 @@ fn _lattice(side: int, head: [f32]) -> lattices.Lattice = lattices.Lattice { sid
 
 @export(nemi_fdg_fog_sign) fn fog_sign(bits: [int]) -> u64 = fog_field.sign(bits)
 
-// Graphs of cues and files of emitters (cue_graph.fdg, emitter_files.fdg); a document comes as rows (JsonRows of engine/data/Json.h) or,
+// Files of emitters (emitter_files.fdg); a document comes as rows (JsonRows of engine/data/Json.h) or,
 // in the functions `_text`, as it stands in its file: they give nothing for a text that is no document.
 fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
-
-// What is wrong as a number, 0 for nothing; `cue_graph_faults` says it in words.
-@export(nemi_fdg_cue_graph_fault) fn cue_graph_fault(nodes: [cue_graph.CueNode]) -> int = cue_graph.fault(nodes, len(nodes))
-
-@export(nemi_fdg_cue_graph_faults) fn cue_graph_faults(which: int) -> str = cue_graph.faults()[which]
-
-@export(nemi_fdg_cue_graph_run) fn cue_graph_run(nodes: [cue_graph.CueNode], is_keyed: bool, values: [f32], at: [cue_graph.CuePart]) -> int = cue_graph.run(nodes, is_keyed, values, at)
-
-@export(nemi_fdg_cue_graph_edit) fn cue_graph_edit(nodes: [cue_graph.CueNode], n, what, place, source: int, node: [cue_graph.CueNode]) -> int {
-	return cue_graph.edit(nodes, n, what, place, node[0], source)
-}
-
-@export(nemi_fdg_cue_graph_read) fn cue_graph_read(texts: [u8], spots: [game_data.TextSpot], nodes: [cue_graph.CueNode], values: [f32], counts: [int]) -> [str] {
-	return cue_graph.read(_rows_of(texts, spots), nodes, values, counts)
-}
-
-@export(nemi_fdg_cue_graph_read_text) fn cue_graph_read_text(text: [u8], nodes: [cue_graph.CueNode], values: [f32], counts: [int]) -> [str] {
-	if let d = game_rows.open(text) { return cue_graph.read(d, nodes, values, counts) }
-	return []
-}
-
-@export(nemi_fdg_cue_graph_write) fn cue_graph_write(name: str, nodes: [cue_graph.CueNode], labels: [str], values: [f32], names: [str], counts: [int]) -> str {
-	return cue_graph.write(name, nodes, labels, values, names, counts)
-}
-
-@export(nemi_fdg_cue_rank) fn cue_rank(keys: [long], actions: [u8], scores: [f64], most: int, out: [int]) -> int = cue_graph.rank(keys, actions, scores, most, out)
-
-@export(nemi_fdg_emitter_stages_fault) fn emitter_stages_fault(stages: [emitter_files.EmitterStage]) -> int = emitter_files.stages_fault(stages, len(stages))
-
-@export(nemi_fdg_emitter_stages_faults) fn emitter_stages_faults(which: int) -> str = emitter_files.stage_faults()[which]
-
-@export(nemi_fdg_emitter_stages_read) fn emitter_stages_read(texts: [u8], spots: [game_data.TextSpot], out: [emitter_files.EmitterStage]) -> [str] = emitter_files.read_stages(_rows_of(texts, spots), out)
-
-@export(nemi_fdg_emitter_stages_read_text) fn emitter_stages_read_text(text: [u8], out: [emitter_files.EmitterStage]) -> [str] {
-	if let d = game_rows.open(text) { return emitter_files.read_stages(d, out) }
-	return []
-}
-
-@export(nemi_fdg_emitter_stages_write) fn emitter_stages_write(stages: [emitter_files.EmitterStage], effects: [str]) -> str = emitter_files.write_stages(stages, effects)
 
 @export(nemi_fdg_emitter_gpu_read) fn emitter_gpu_read(texts: [u8], spots: [game_data.TextSpot], to: [emitter_files.GpuEmitter]) -> [str] = emitter_files.read_gpu(_rows_of(texts, spots), to)
 

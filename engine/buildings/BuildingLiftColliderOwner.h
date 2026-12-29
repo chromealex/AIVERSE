@@ -4,6 +4,7 @@
 // only moves dynamic cabin bounds in the *existing* SpatialWorld and marks
 // the *existing* nav::Mesh dirty. The host must call this on the world owner
 // phase, then refresh navmesh via its normal Source before making queries.
+#include "engine/buildings/BuildingDoorRules.h"
 #include "engine/buildings/BuildingNavMeshBridge.h"
 #include "engine/mechanics/world/SpatialWorld.h"
 #include <algorithm>
@@ -61,15 +62,11 @@ public:
         const auto next=buildingLiftPlatformWorldBounds(pose,
             entry.width,entry.depth,entry.origin,entry.yaw);
         const auto previous=entry.bounds;
-        const auto owned=spatial.colliders().find(entry.id);
-        if(owned==spatial.colliders().end()||!sameBounds(owned->second.bounds,previous))
-            return false;
-        spatial.remove(entry.id);
-        if(!spatial.add({entry.id,next})){
-            // Preserve collision ownership on failure and keep the
-            // navmesh revision from being declared valid prematurely.
-            (void)spatial.add({entry.id,previous});
-            if(navmesh)markBuildingNavCollisionChanged(*navmesh,previous);
+        const auto answers=rules::inWorld(spatial,[&](int32_t){return entry.id;},
+            [&](int32_t,int32_t after){return after?next:previous;},[](int32_t,int32_t,int32_t){return int64_t(0);});
+        if(const auto moved=rules::swapLeaves(1,true,true,rules::asker(answers));moved!=rules::Moved::Done){
+            // Keep the navmesh revision from being declared valid prematurely.
+            if(moved!=rules::Moved::Lost&&navmesh)markBuildingNavCollisionChanged(*navmesh,previous);
             return false;
         }
         entry.bounds=next;entry.revision=motion.revision;
@@ -99,10 +96,6 @@ public:
     size_t size()const{return registered_.size();}
 
 private:
-    static bool sameBounds(const world::Bounds& a,const world::Bounds& b){
-        return a.min.x==b.min.x&&a.min.y==b.min.y&&a.min.z==b.min.z&&
-               a.max.x==b.max.x&&a.max.y==b.max.y&&a.max.z==b.max.z;
-    }
     struct State {
         uint32_t id=0;world::Bounds bounds{};
         float width=0,depth=0;Vec3 origin{};uint32_t yaw=0;

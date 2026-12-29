@@ -1,12 +1,13 @@
 // Presentation locomotion helpers for any rigged character (no game-specific, no gameplay authority):
 //  * RootMotionRoute: a looping script of graph states ("walk 2 s", "stop", "idle", "turn")
 //    whose host transform advances by the ROOT MOTION of the matching clip (extractClipRootDelta),
-//    while the AnimationGraph plays the in-place variants and crossfades between them.
+//    while the AnimationGraph plays the in-place variants and crossfades between them (engine/fledge/clip_rules.fdg).
 //  * adaptLegsToGround (engine/fledge/figure_map.fdg): ground-adaptive two-bone foot IK (steps, kerbs) with pelvis drop.
 // The host owns the AnimationGraphInstance, the Pose and the transform; nothing here writes
 // simulation state. Root deltas are visual unless the host forwards them to its own motor.
 #pragma once
 #include "engine/animation/AnimationPlayback.h"
+#include "engine/animation/fledge/ClipRules.h"
 #include "engine/animation/fledge/Figures.h"
 #include <algorithm>
 #include <cmath>
@@ -42,50 +43,36 @@ public:
             if (s.parameter.empty() || !std::isfinite(s.duration) || s.duration <= 0)
                 throw std::invalid_argument("root motion route: invalid step");
             if (s.clip >= int(model.clips.size())) throw std::invalid_argument("root motion route: invalid clip");
+            rules_.push_back({s.duration, s.clip < 0 ? -1.f : model.clips[size_t(s.clip)].duration, s.loop});
         }
     }
-    size_t step() const { return step_; }
-    float stepTime() const { return time_; }
+    size_t step() const { return size_t(now_.step); }
+    float stepTime() const { return now_.time; }
     const std::vector<RootMotionRouteStep>& steps() const { return steps_; }
     // 1 for the active step's parameter, 0 for every other one.
     template <class Parameters> void writeParameters(Parameters& p) const {
         for (size_t i = 0; i < steps_.size(); ++i) p.set(steps_[i].parameter, 0.f);
-        p.set(steps_[step_].parameter, 1.f);
+        p.set(steps_[step()].parameter, 1.f);
     }
     // Advances by dt (any size: crosses as many steps as needed) and moves the host.
     void advance(float dt, RootMotionHost& host) {
-        if (!model_ || !std::isfinite(dt) || dt < 0) return;
-        while (dt > 0) {
-            const auto& s = steps_[step_];
-            const float slice = std::min(dt, s.duration - time_);
-            apply(s, time_, time_ + slice, host);
-            time_ += slice; dt -= slice;
-            if (time_ >= s.duration - 1e-6f) { time_ = 0; step_ = (step_ + 1) % steps_.size(); ++completedSteps_; }
+        if (!model_) return;
+        for (const auto& p : fledge::goRoute(rules_, now_, dt)) {
+            const auto& s = steps_[size_t(p.step)];
+            const auto delta = extractClipRootDelta(*model_, model_->clips[size_t(s.clip)], root_, p.from, p.to, s.loop);
+            if (!delta) continue;
+            const auto to = fledge::walked({host.position, host.yaw}, {delta->position, delta->rotation});
+            host = {to.place, to.yaw};
         }
     }
-    uint64_t completedSteps() const { return completedSteps_; }
+    uint64_t completedSteps() const { return uint64_t(now_.done); }
 
 private:
-    void apply(const RootMotionRouteStep& s, float from, float to, RootMotionHost& host) const {
-        if (s.clip < 0 || to <= from) return;
-        const auto& clip = model_->clips[size_t(s.clip)];
-        double a = from, b = to;
-        if (!s.loop) { a = std::min<double>(a, clip.duration); b = std::min<double>(b, clip.duration); }
-        if (b <= a) return;
-        const auto delta = extractClipRootDelta(*model_, clip, root_, a, b, s.loop);
-        if (!delta) return;
-        const render::quat hostRotation = render::quat::axisAngle({0, 1, 0}, host.yaw);
-        host.position = host.position + hostRotation.rotate(delta->position);
-        // Yaw of the delta rotation (the clips turn about +Y only).
-        const render::float3 f = delta->rotation.rotate({0, 0, 1});
-        host.yaw += std::atan2(f.x, f.z);
-    }
     const render::Model* model_ = nullptr;
     int root_ = -1;
     std::vector<RootMotionRouteStep> steps_;
-    size_t step_ = 0;
-    float time_ = 0;
-    uint64_t completedSteps_ = 0;
+    std::vector<fledge::RouteStep> rules_;
+    fledge::RouteNow now_;
 };
 
 using LegChain = fledge::FigureLeg; // hip, knee, foot

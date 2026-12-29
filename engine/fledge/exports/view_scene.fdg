@@ -1,0 +1,18 @@
+// C functions of a scene of effects: its inbox (fx_inbox.fdg, engine/fx/SpectraFxCueInbox.h), to be made and called in a memory of its own, and
+// its surroundings (fx_surroundings.fdg, engine/fx/fledge/Surroundings.cpp).
+use fx_inbox
+use fx_surroundings as around
+use vectors
+
+@export(nemi_fdg_fx_inbox) fn fx_inbox_of(most: int) -> fn(fx_inbox.InboxDo, long, long, ptr, ptr) -> long {
+	let s = fx_inbox.inbox_of_c(most)
+	return (what, a, b, at, more) => fx_inbox.operate_inbox(s, what, a, b, at, more)
+}
+
+@export(nemi_fdg_fx_first_hit) fn fx_first_hit(count: int, w: around.Way, ask: fn(int) -> around.Hit) -> around.Struck = around.first_hit(count, w, ask)
+@export(nemi_fdg_fx_is_reach) fn fx_is_reach(near: f32) -> bool = around.is_reach(near)
+@export(nemi_fdg_fx_hit_distances) fn fx_hit_distances(w: around.Way, near: f32, at: fn(vectors.Vec) -> f32) -> around.Hit = around.hit_distances(w, near, at)
+@export(nemi_fdg_fx_is_step) fn fx_is_step(metres: f32) -> bool = around.is_step(metres)
+@export(nemi_fdg_fx_hit_ground) fn fx_hit_ground(w: around.Way, metres: f32, at: fn(vectors.Vec) -> around.Ground) -> around.Hit = around.hit_ground(w, metres, at)
+@export(nemi_fdg_fx_is_field) fn fx_is_field(id: long, weight: f32) -> bool = around.is_field(id, weight)
+@export(nemi_fdg_fx_push_at) fn fx_push_at(place: vectors.Vec, weights: [f32], ask: fn(int) -> around.Pushed) -> around.Push = around.push_at(place, weights, ask)

@@ -1,0 +1,13 @@
+// The small programs of tools/ that a build makes, because an engine package or a test has them: each is called as <name>, and run.c is the
+// C around all of them. Programs only for people who make files of the engine run with tools/fledge/run.py instead.
+use lod_simplify
+use splatconv
+
+// Runs the program `name`; `say` gets its answers, `warn` its errors. The number is its exit code.
+@export(nemi_tool) fn tool(name: str, args: [str], say, warn: fn(str)) -> int {
+	return match name {
+		"lod_simplify" => lod_simplify.run(args, warn)
+		"splatconv" => splatconv.run(args, say, warn)
+		_ => 2
+	}
+}

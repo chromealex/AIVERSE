@@ -1,0 +1,321 @@
+// Pictures of models on their way to the graphics card (engine/render/Model.cpp): in which form one goes, its smaller copies, and the texture.
+// GPU-TWIN: exempt, once for each picture when it is loaded.
+use gpu
+use gpu_draw as draw
+use math
+use texture_blocks as blocks
+use video_colour
+
+const MOST_SIDE = 4096
+const MOST_COVERED = 4194304 // pixels of a picture whose holes keep their size
+
+enum PictureWay {
+	Nothing
+	Radiance // measured light, half floats
+	Reduced // small, for one that a virtual texture shows
+	Blocks // as they are in the file
+	Unpacked // blocks that the card does not read, with their own smaller copies
+	Pixels
+	Covered // the same with smaller copies in which holes keep their size
+}
+
+value struct PictureFacts {
+	bytes: long // of its pixels
+	radiance: long // half floats of measured light, 0 for none
+	width, height: int
+	most: int // the longest side of a reduced one, 0 for whole
+	levels: int // of its blocks, 0 for none
+	vulkan: int // VkFormat of the file
+	threshold: int // alpha from which a pixel is there, 0 if that does not matter
+	format: blocks.Format
+	linear: bool // measured light
+	nearest, repeat: bool
+	keep_alpha: bool // a reduced one keeps its alpha whole, in a texture of its own
+	keep_covered: bool
+	normals: bool // BC5 as the x and y of a map of normals
+}
+
+// The format of the card for blocks, RGBA8 for those that no shader reads as they are: BC5 has no z, and BC1 without alpha would show holes.
+fn block_format(f: blocks.Format, vulkan: int, normals: bool) -> int {
+	return match f {
+		Etc2Rgb => draw.ETC2_RGB8
+		Etc2Rgba => draw.ETC2_RGBA8
+		Bc1 => vulkan==131||vulkan==132 ? draw.RGBA8 : draw.BC1
+		Bc3 => draw.BC3
+		Bc4 => draw.BC4
+		Bc6Unsigned => draw.BC6H_UFLOAT
+		Bc6Signed => draw.BC6H_SFLOAT
+		EacR11 => draw.EAC_R11
+		Bc7 => draw.BC7
+		Astc4 => draw.ASTC_4X4
+		Astc6 => draw.ASTC_6X6
+		Bc5 => normals ? draw.BC5 : draw.RGBA8
+		_ => draw.RGBA8
+	}
+}
+
+fn _reads(g: gpu.Gpu, format: int) -> bool = gpu.can_with(g, gpu.FORMAT, format, 0)
+
+fn _exact(f: PictureFacts) -> bool = f.width>0&&f.height>0&&f.width<=1048576&&f.height<=1048576&&f.bytes==long(f.width)*long(f.height)*4
+
+// The first way for this picture after `last`, which the card has refused.
+fn way(g: gpu.Gpu, f: PictureFacts, last: PictureWay) -> PictureWay {
+	let first = last==PictureWay.Nothing
+	if f.linear&&f.levels<0 {
+		let good = first&&f.width>0&&f.height>0&&f.radiance==long(f.width)*long(f.height)*4&&_reads(g, draw.RGBA16F)&&f.most<=0
+		return good ? PictureWay.Radiance : PictureWay.Nothing
+	}
+	if f.most>0 { return first&&!f.linear&&_exact(f)&&(!f.keep_alpha||_reads(g, draw.R8)) ? PictureWay.Reduced : PictureWay.Nothing }
+	if first&&f.levels>0 {
+		let format = block_format(f.format, f.vulkan, f.normals)
+		if format!=draw.RGBA8&&_reads(g, format) { return PictureWay.Blocks }
+	}
+	if f.linear { return PictureWay.Nothing }
+	if (first||last==PictureWay.Blocks)&&f.levels>1&&!f.nearest { return PictureWay.Unpacked }
+	if f.bytes==0||last==PictureWay.Pixels { return PictureWay.Nothing }
+	if last!=PictureWay.Covered&&f.threshold>0&&f.keep_covered&&!f.nearest&&f.levels<0&&covered(f) { return PictureWay.Covered }
+	return PictureWay.Pixels
+}
+
+// Whether `cover` can make the smaller copies.
+fn covered(f: PictureFacts) -> bool {
+	return f.width>0&&f.height>0&&f.width<=MOST_SIDE&&f.height<=MOST_SIDE&&f.threshold>0&&long(f.width)*f.height<=MOST_COVERED&&f.bytes==long(f.width)*f.height*4
+}
+
+// Bytes of all smaller copies down to one pixel, each half as wide and high as the one before.
+fn below(width, height, pixel: int) -> long {
+	var w = width
+	var h = height
+	var bytes: long = 0
+	while w>1||h>1 {
+		w = max(1, w/2)
+		h = max(1, h/2)
+		bytes += long(w)*h*pixel
+	}
+	return bytes
+}
+
+fn _byte(x: f32) -> int = min(max(int(math.floor(x)), 0), 255)
+
+fn _encoded(x: f32) -> int {
+	let v = min(max(x, 0.0), 1.0)
+	let e = v<=0.0031308 ? v*12.92 : 1.055*math.pow(v, f32(1.0)/f32(2.4))-0.055
+	return _byte(e*255.0+0.5)
+}
+
+// Makes alpha larger or smaller, so that as large a part of the picture as `target` has at least `threshold`.
+fn _keep_cover(px: [u8], from, count, threshold: int, target: f64) {
+	let many = array(256, 0)
+	unchecked { // inside of the level
+		for i in 0..count { many[int(px[from+i*4+3])] += 1 }
+	}
+	let wish = target*f64(count)
+	var now = 0
+	for a in threshold..256 { now += many[a] }
+	var best = abs(f64(now)-wish)
+	var scale: f32 = 1.0
+	if wish<best { // none at all
+		best = wish
+		scale = 0.0
+	}
+	var seen = 0
+	for k in 0..255 {
+		let a = 255-k
+		seen += many[a]
+		if many[a]==0 { continue }
+		let s = (f32(threshold)-0.499)/f32(a)
+		let error = abs(f64(seen)-wish)
+		if error<best||error==best&&abs(s-1.0)<abs(scale-1.0) {
+			best = error
+			scale = s
+		}
+	}
+	if scale==1.0 { return }
+	let turned = array(256, 0)
+	for a in 0..256 { turned[a] = _byte(f32(a)*scale+0.5) }
+	unchecked { // as above
+		for i in 0..count { px[from+i*4+3] = turned[int(px[from+i*4+3])] }
+	}
+}
+
+// The smaller copies of a picture in which many pixels are not there at all: colours are mixed by how much is there, as light, and what is
+// there stays as large a part of each copy. One after another in `out`, which has `below` bytes.
+fn cover(rgba: [u8], width, height, threshold: int, out: [u8]) {
+	var w = width
+	var h = height
+	assert(len(rgba)==w*h*4&&long(len(out))==below(w, h, 4))
+	let light: [f32] = array(256, 0.0)
+	for i in 0..256 {
+		let x = f32(i)/255.0
+		light[i] = x<=0.04045 ? x/12.92 : math.pow((x+0.055)/1.055, f32(2.4))
+	}
+	var there = 0
+	for i in 0..w*h { there += int(rgba[i*4+3])>=threshold ? 1 : 0 }
+	let target = f64(there)/f64(w*h)
+	// The copies before their alpha is changed: what the next one is made of.
+	var from = rgba
+	var to: [u8] = array(max(1, w/2)*max(1, h/2)*4, 0)
+	var spare: [u8] = array(len(to), 0)
+	var at = 0
+	while w>1||h>1 {
+		let nw = max(1, w/2)
+		let nh = max(1, h/2)
+		_smaller(from, w, h, light, to, nw, nh)
+		_bleed(to, nw, nh, light)
+		let n = nw*nh*4
+		unchecked { // both have n bytes from there
+			for i in 0..n { out[at+i] = to[i] }
+		}
+		_keep_cover(out, at, nw*nh, threshold, target)
+		at += n
+		let made = to
+		to = spare
+		spare = made
+		from = made
+		w = nw
+		h = nh
+	}
+}
+
+fn _smaller(from: [u8], w, h: int, light: [f32], to: [u8], nw, nh: int) {
+	assert(len(from)>=w*h*4&&len(to)>=nw*nh*4&&len(light)==256)
+	for y in 0..nh {
+		let top = y*h/nh // an odd last row counts too
+		let end = (y+1)*h/nh
+		for x in 0..nw {
+			let left = x*w/nw
+			let right = (x+1)*w/nw
+			var alpha: f32 = 0.0
+			var r: f32 = 0.0
+			var g: f32 = 0.0
+			var b: f32 = 0.0
+			unchecked { // inside of both pictures
+				for j in top..end {
+					for i in left..right {
+						let p = (j*w+i)*4
+						let a = f32(from[p+3])
+						alpha += a
+						r += light[int(from[p])]*a
+						g += light[int(from[p+1])]*a
+						b += light[int(from[p+2])]*a
+					}
+				}
+				let p = (y*nw+x)*4
+				let some = alpha>0.0
+				to[p] = some ? _encoded(r/alpha) : 0
+				to[p+1] = some ? _encoded(g/alpha) : 0
+				to[p+2] = some ? _encoded(b/alpha) : 0
+				to[p+3] = _byte(alpha/f32((right-left)*(end-top))+0.5)
+			}
+		}
+	}
+}
+
+// Pixels that are not there get the colour of those around them, so that the card does not mix the rim with black.
+fn _bleed(px: [u8], w, h: int, light: [f32]) {
+	for y in 0..h {
+		for x in 0..w {
+			let p = (y*w+x)*4
+			if int(px[p+3])!=0 { continue }
+			var sum: f32 = 0.0
+			var r: f32 = 0.0
+			var g: f32 = 0.0
+			var b: f32 = 0.0
+			unchecked { // inside of the picture
+				for j in max(0, y-1)..min(h, y+2) {
+					for i in max(0, x-1)..min(w, x+2) {
+						let q = (j*w+i)*4
+						let a = f32(px[q+3])
+						sum += a
+						r += light[int(px[q])]*a
+						g += light[int(px[q+1])]*a
+						b += light[int(px[q+2])]*a
+					}
+				}
+			}
+			if sum>0.0 {
+				px[p] = _encoded(r/sum)
+				px[p+1] = _encoded(g/sum)
+				px[p+2] = _encoded(b/sum)
+			}
+		}
+	}
+}
+
+fn _flags(f: PictureFacts) -> int = (f.nearest ? 0 : draw.LINEAR)|(f.repeat ? draw.REPEAT : 0)
+
+fn _desc(f: PictureFacts, format, flags: int, label: str) -> draw.TextureDesc = draw.texture_desc(f.width, f.height, format, _flags(f)|flags, label)
+
+// The whole picture; smaller copies are made by the card. `format`: RGBA8, R8 or RGBA16F.
+fn send(g: gpu.Gpu, f: PictureFacts, format: int, px: [u8], label: str) -> int {
+	return draw.create_texture(g, _desc(f, format, format!=draw.RGBA16F&&!f.nearest ? draw.MIPMAPS : 0, label), px)
+}
+
+// With smaller copies that are there already. 0 if one of them does not go: then there is no texture at all.
+fn send_copies(g: gpu.Gpu, f: PictureFacts, format: int, px, copies: [u8], label: str) -> int {
+	let pixel = format==draw.R8 ? 1 : 4
+	assert(long(len(copies))==below(f.width, f.height, pixel))
+	let d = _desc(f, format, 0, label)
+	var w = f.width
+	var h = f.height
+	d.levels = 1
+	while w>1||h>1 {
+		w = max(1, w/2)
+		h = max(1, h/2)
+		d.levels += 1
+	}
+	let t = draw.create_texture(g, d, px)
+	if t==0 { return 0 }
+	var at: long = 0
+	w = f.width
+	h = f.height
+	for level in 1..d.levels {
+		w = max(1, w/2)
+		h = max(1, h/2)
+		let bytes = long(w)*h*pixel
+		let r = draw.Region { level, layer: 0, x: 0, y: 0, z: 0, w, h, depth: 1, pitch: w*pixel, slice: 0, quick: false }
+		if !draw.update_region_at(g, t, r, gpu.inside(copies, at), bytes) {
+			draw.destroy_texture(g, t)
+			return 0
+		}
+		at += bytes
+	}
+	return t
+}
+
+// Levels that lie at addresses of their own.
+fn send_levels(g: gpu.Gpu, f: PictureFacts, format: int, at, bytes: [long], label: str) -> int {
+	return draw.create_texture_apart(g, _desc(f, format, 0, label), at, bytes)
+}
+
+// Halved until no side is longer than `most`.
+fn send_reduced(g: gpu.Gpu, f: PictureFacts, rgba: [int], label: str) -> int {
+	var px = rgba
+	var w = f.width
+	var h = f.height
+	while max(w, h)>f.most {
+		let nw = (w+1)/2
+		let nh = (h+1)/2
+		let small: [int] = array(nw*nh, 0)
+		video_colour.halve(px, w, h, small)
+		px = small
+		w = nw
+		h = nh
+	}
+	let d = draw.texture_desc(w, h, draw.RGBA8, _flags(f)|(f.nearest ? 0 : draw.MIPMAPS), label)
+	return draw.create_texture_at(g, d, gpu.inside_ints(px, 0), long(len(px))*4)
+}
+
+test "holes keep their size" {
+	let px: [u8] = array(8*8*4, 0)
+	for i in 0..64 {
+		if i%4==0 {
+			px[i*4] = 200
+			px[i*4+3] = 255
+		}
+	}
+	let out: [u8] = array(int(below(8, 8, 4)), 0)
+	cover(px, 8, 8, 128, out)
+	assert len(out)==(16+4+1)*4
+	for i in 0..16 { assert int(out[i*4])==200||int(out[i*4])==0 }
+}

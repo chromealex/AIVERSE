@@ -122,6 +122,17 @@ if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
     target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
     nemi_fledge_add_c(nemi_build_fledge nemi_build_fdg ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/generated/nemi_build_fdg.c)
+
+    # The small programs of tools/ (tools/programs/fledge/nemi_tools_fdg.fdg); `tool` is the name there.
+    add_library(nemi_tools_fledge STATIC EXCLUDE_FROM_ALL ${NEMI_FLEDGE_ROOT}/tools/programs/fledge/run.c)
+    target_include_directories(nemi_tools_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_link_libraries(nemi_tools_fledge PUBLIC Threads::Threads)
+    nemi_fledge_add_c(nemi_tools_fledge nemi_tools_fdg ${NEMI_FLEDGE_ROOT}/tools/programs/fledge/generated/nemi_tools_fdg.c)
+    function(nemi_fledge_program target tool)
+        add_executable(${target} ${NEMI_FLEDGE_ROOT}/tools/programs/fledge/main.c)
+        target_compile_definitions(${target} PRIVATE NEMI_TOOL="${tool}")
+        target_link_libraries(${target} PRIVATE nemi_tools_fledge)
+    endfunction()
 endif()
 
 # Graphics backends (engine/gfx/fledge): only for programs with that backend, which add its C++ side themselves. The Vulkan of

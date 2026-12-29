@@ -1,0 +1,107 @@
+// IMPRINT: what those who move leave behind in the cells of the world, on the plane and on planets
+// (nemilib/world/ImprintTrails.h, ImprintSurfaceTrails.h).
+use ecs
+use imprint
+use processes
+
+const FAR: long = 1000000
+
+@c value struct TraceTracker {
+	source, cell: ecs.Entity
+	last_x, last_z, x, z: long // centimetres
+	least: long // how far one goes before the next trace
+	footprint, scent, residue: long
+	moved, stamped: u32
+	begun, on: bool
+}
+
+fn sound(t: TraceTracker) -> bool =
+	processes.near(t.last_x, FAR)&&processes.near(t.last_z, FAR)&&processes.near(t.x, FAR)&&processes.near(t.z, FAR)&&processes.within(t.least, FAR)&&
+	processes.within(t.footprint, imprint.RATE)&&processes.within(t.scent, imprint.RATE)&&processes.within(t.residue, imprint.RATE)
+
+fn _idle(t: TraceTracker, tick: long) -> bool = !t.on||long(t.stamped)==tick||long(t.moved)!=tick
+fn _takes(cells: ecs.Column[imprint.ImprintCell], row: int) -> bool = row>=0&&cells.data[row].on&&imprint.sound(cells.data[row])
+
+// Whether a step may go; it changes nothing.
+fn ready(trackers: [TraceTracker], cells: ecs.Column[imprint.ImprintCell], living: ecs.Living, tick: long) -> int {
+	for t in trackers {
+		if !sound(t) { return processes.REFUSED }
+		if !_idle(t, tick)&&!(ecs.lives(living, t.source)&&_takes(cells, ecs.row(cells, t.cell))) { return processes.REFUSED }
+	}
+	return len(trackers)==0 ? processes.NOTHING : processes.CHANGED
+}
+
+// After ready(). The rows of the cells that changed come into `touched`, some of them more than once.
+fn stamp(trackers: [TraceTracker], cells: ecs.Column[imprint.ImprintCell], tick: long, touched: [int]) -> int {
+	var many = 0
+	for i in 0..len(trackers) {
+		let t = trackers[i]
+		if _idle(t, tick) { continue }
+		let dx = t.x-t.last_x
+		let dz = t.z-t.last_z
+		if t.begun&&dx*dx+dz*dz<t.least*t.least { continue }
+		if t.begun {
+			touched[many] = ecs.row(cells, t.cell)
+			_leave(cells.data, touched[many], t)
+			many += 1
+		}
+		trackers[i].last_x = t.x
+		trackers[i].last_z = t.z
+		trackers[i].begun = true
+		trackers[i].stamped = u32(tick)
+	}
+	return many
+}
+
+fn _leave(cells: [imprint.ImprintCell], row: int, t: TraceTracker) {
+	cells[row].footprint = min(imprint.LEVEL, cells[row].footprint+t.footprint)
+	cells[row].scent = min(imprint.LEVEL, cells[row].scent+t.scent)
+	cells[row].residue = min(imprint.LEVEL, cells[row].residue+t.residue)
+}
+
+// ---- On planets. A spot is a cell of the ground, -1 for none. `spot` is where the source of a tracker stands,
+// `lies` where each cell lies, `seen` the last tick of a tracker.
+const SKIP = 0
+const LOST = 1 // no ground or no cell there: the next trace begins anew
+const TAKES = 2 // what it does then depends on how far it went
+
+// What each tracker does, and the row of its cell. False, and nothing changes, if a tracker or a cell is not sound.
+fn follow(trackers: [TraceTracker], seen: [long], spot: [int], cells: ecs.Column[imprint.ImprintCell], lies: [int], tick: long, does, takes: [int]) -> bool {
+	let first: {int: int} = {}
+	for r in 0..len(lies) {
+		if !cells.data[r].on { continue }
+		if !imprint.sound(cells.data[r]) { return false }
+		if lies[r]<0 { continue }
+		let was = get(first, lies[r], -1)
+		if was<0||processes._packed(cells.owner[r])<processes._packed(cells.owner[was]) { first[lies[r]] = r }
+	}
+	for i in 0..len(trackers) {
+		does[i] = SKIP
+		takes[i] = -1
+		if !sound(trackers[i]) { return false }
+		if seen[i]==tick { continue }
+		if seen[i]!=processes.NEVER&&seen[i]>tick { return false }
+		does[i] = LOST
+		if spot[i]<0 { continue }
+		takes[i] = get(first, spot[i], -1)
+		let own = ecs.row(cells, trackers[i].cell)
+		if own>=0&&lies[own]==spot[i]&&cells.data[own].on { takes[i] = own }
+		if takes[i]>=0 { does[i] = TAKES }
+	}
+	return true
+}
+
+// Traces of trackers that went far enough: `who[k]` leaves its own in cell `row[k]`.
+fn leave(cells: [imprint.ImprintCell], trackers: [TraceTracker], who, row: [int]) {
+	for k in 0..len(who) { _leave(cells, row[k], trackers[who[k]]) }
+}
+
+test "a trace comes when one has gone far enough" {
+	let me = ecs.Entity { index: 0, gen: 0 }
+	let trackers = [TraceTracker { source: me, cell: me, last_x: 0, last_z: 0, x: 30, z: 0, least: 25, footprint: 7, scent: 0, residue: 0, moved: 4, stamped: 3, begun: true, on: true }]
+	let cells = ecs.Column { slot: [0], owner: [me], data: [imprint.ImprintCell { footprint: 1, scent: 0, residue: 0, footprint_fade: 0, scent_fade: 0, residue_fade: 0, on: true, tick: 0 }] }
+	let living = ecs.Living { gens: [0], alive: [1] }
+	assert ready(trackers, cells, living, 4)==processes.CHANGED
+	assert stamp(trackers, cells, 4, [0])==1&&cells.data[0].footprint==8
+	assert stamp(trackers, cells, 4, [0])==0
+}

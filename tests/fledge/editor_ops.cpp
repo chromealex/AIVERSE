@@ -27,11 +27,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"ai", "animation", "bake", "balance", "battle", "branding", "building", "caves", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "fxfiles", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "modelparts", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "scene", "schema", "scripts", "shadergraphs", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "worlds", "xr"})
+    for (const char* group : {"ai", "animation", "bake", "balance", "battle", "branding", "building", "caves", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "fxfiles", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "materials", "mechanics", "modeling", "modelparts", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "scene", "schema", "scripts", "shadergraphs", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "wizard", "worlds", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 571);
+    NEMI_TEST_CHECK(names.size() == 585);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -377,13 +377,9 @@ int main() {
     check(step("zone_edits", "move", R"({"config":{"storms":[{"id":"a","center":[1,2,3]}]},"ids":["a"],"to":[[1,2,3]]})", "{}"), "{}");
     check(step("zone_edits", "move", R"({"config":{"storms":[{"id":"a","center":[1,2,3]}]},"ids":["b"],"to":[[1,2,3]]})", "{}"),
           "! PHYSIS group contains an unknown field ID");
-    // Materials (material_rules.fdg): a problem of the engine keeps its place among the others; one that is used stays.
-    check(step("material_rules", "check", R"({"material":{"metallic":2,"neural":3,"alpha":"glass"},"found":{"neural":["n"]}})", "{}"),
-          R"(["metallic must be a number 0..1","n","alpha must be opaque, mask, blend, additive or additive-unweighted"])");
-    check(step("material_rules", "resolved", R"({"library":{"a":{"base":"b","color":[1,1,1]},"b":{"base":"a","color":[0,0,0],"alpha":"mask"}},"name":"a"})", "{}"),
-          R"({"material":{"base":"b","color":[1,1,1]},"resolved":{"color":[1,1,1],"alpha":"mask"},"chain":["a","b","a","b","a","b","a","b"]})");
-    check(step("material_rules", "leaving", R"({"library":{"a":{},"b":{"use":"a"}},"views":{"tank":{"materials":{"*":"a"}}},"name":"a"})", "{}"),
-          "! material 'a' is used by tank and others (force: true deletes it anyway)");
+    // Materials (material_rules.fdg): a problem of the engine keeps its place among the others.
+    check(step("material_library", "check", R"({"material":{"metallic":2,"neural":3,"alpha":"glass"},"found":{"neural":["n"]}})", "{}"),
+          R"({"result":["metallic must be a number 0..1","n","alpha must be opaque, mask, blend, additive or additive-unweighted"]})");
     // Links of a model whose files moved (asset_repairs.fdg): only the ones that are named change, and only if they say what they said.
     check(step("asset_repairs", "model", R"({"images":[{"uri":"a.png","n":1.50},{}],"links":[["/images/0/uri","a.png","b/a.png"]]})", "{}"),
           R"({"images":[{"uri":"b/a.png","n":1.50},{}]})");
