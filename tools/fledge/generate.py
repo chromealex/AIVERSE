@@ -29,7 +29,7 @@ LIBRARIES = {
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
     "nemi_cpu_fdg": ROOT / "engine/gfx/cpu/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
-    "nemi_net_fdg": ROOT / "engine/net/fledge",
+    "nemi_system_fdg": ROOT / "engine/system/fledge",
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
     "nemi_anatomy_fdg": ROOT / "demos/anatomy-fps-spas/fledge",

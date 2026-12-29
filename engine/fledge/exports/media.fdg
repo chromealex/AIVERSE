@@ -1726,10 +1726,6 @@ struct HapticsEffect {
 	return host_rules.offload(addresses, drivers, vendors, memory, boot)
 }
 
-@export(nemi_fdg_host_memory) fn host_memory(info, name: str) -> f64 {
-	return host_rules.memory(info, name)
-}
-
 @export(nemi_fdg_host_heat) fn host_heat(status: int, android: bool) -> int {
 	return host_rules.heat(status, android)
 }

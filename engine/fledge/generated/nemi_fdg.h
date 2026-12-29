@@ -15669,7 +15669,6 @@ bool nemi_fdg_gpu_card(fl_str name);
 int32_t nemi_fdg_gpu_kind(fl_str address, int32_t vendor, int64_t memory);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_gpu_offload(fl_arr_str addresses, fl_arr_str drivers, fl_arr_int vendors, fl_arr_long memory, fl_arr_bool boot);
-double nemi_fdg_host_memory(fl_str info, fl_str name);
 int32_t nemi_fdg_host_heat(int32_t status, bool android);
 void nemi_fdg_sim_headset(fl_arr_SimHeadset state, SimKeys keys, SimRules rules, fl_arr_XrStand stands, fl_arr_f32 pads, fl_arr_XrKnot joints);
 void nemi_fdg_sim_hand(XrStand palm, bool right, float pinch, float grab, float point, fl_arr_XrKnot joints);

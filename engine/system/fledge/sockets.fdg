@@ -1,4 +1,4 @@
-// UDP and TCP sockets that never wait. NetHost.c calls the system: names, numbers and sizes differ between Winsock and the others there;
+// UDP and TCP sockets that never wait. SocketHost.c calls the system: names, numbers and sizes differ between Winsock and the others there;
 // what to do with a socket, and the addresses, are here.
 // GPU-TWIN: exempt - calls of the operating system, a few bytes each.
 use c
@@ -11,7 +11,7 @@ const PORT = 2 // offsets, the same everywhere; the numbers there have the high 
 const V4_HOST = 4
 const V6_HOST = 8
 
-// What nemi_net_host_set changes, in its order
+// What nemi_system_set changes, in its order
 const BOTH = 0 // an IPv6 socket takes IPv4 too
 const BUFFERS = 1 // bytes for both directions
 const BROADCAST = 2
@@ -21,29 +21,29 @@ const NO_WAIT = 5
 
 const BUFFER = 1<<20
 const BACKLOG = 64
-const AGAIN = -1 // what nemi_net_host_send and recv give instead of a count
+const AGAIN = -1 // what nemi_system_send and recv give instead of a count
 const MOST_SUBNETS = 1024
 
-extern fn _v6_family() -> int = "nemi_net_host_v6"
-extern fn _has_length() -> bool = "nemi_net_host_has_length" // sockaddr begins with its length, and the family has one byte
-extern fn _socket(family: int, stream: bool) -> long = "nemi_net_host_socket"
-extern fn _set(socket: long, option, value: int) -> bool = "nemi_net_host_set"
-extern fn _bind(socket: long, address: [u8], size: int) -> bool = "nemi_net_host_bind"
-extern fn _listen(socket: long, backlog: int) -> bool = "nemi_net_host_listen"
-extern fn _connect(socket: long, address: [u8], size: int) -> bool = "nemi_net_host_connect" // also when it only began
-extern fn _connected(socket: long) -> int = "nemi_net_host_connected"
-extern fn _accept(socket: long, address: [u8]) -> long = "nemi_net_host_accept"
-extern fn _send_to(socket: long, data: ptr, size: int, address: [u8], length: int) -> int = "nemi_net_host_send_to"
-extern fn _recv_from(socket: long, data: ptr, size: int, address: [u8]) -> int = "nemi_net_host_recv_from"
-extern fn _send(socket: long, data: ptr, size: int) -> int = "nemi_net_host_send"
-extern fn _recv(socket: long, data: ptr, size: int) -> int = "nemi_net_host_recv"
-extern fn _name(socket: long, address: [u8]) -> bool = "nemi_net_host_name"
-extern fn close(socket: long) = "nemi_net_host_close"
-extern fn _print(family: int, address: [u8], at: int, out: [u8], size: int) -> int = "nemi_net_host_print"
-extern fn _look_up(host, service: str, configured: bool) -> ptr = "nemi_net_host_look_up"
-extern fn _found(list: ptr, i: int, address: [u8]) -> int = "nemi_net_host_found" // bytes of the address, 0 after the last one
-extern fn _forget(list: ptr) = "nemi_net_host_forget"
-extern fn _subnets(socket: long, rows: [u8], most: int) -> int = "nemi_net_host_subnets" // 4 bytes of an address and 4 of its mask each
+extern fn _v6_family() -> int = "nemi_system_v6"
+extern fn _has_length() -> bool = "nemi_system_has_length" // sockaddr begins with its length, and the family has one byte
+extern fn _socket(family: int, stream: bool) -> long = "nemi_system_socket"
+extern fn _set(socket: long, option, value: int) -> bool = "nemi_system_set"
+extern fn _bind(socket: long, address: [u8], size: int) -> bool = "nemi_system_bind"
+extern fn _listen(socket: long, backlog: int) -> bool = "nemi_system_listen"
+extern fn _connect(socket: long, address: [u8], size: int) -> bool = "nemi_system_connect" // also when it only began
+extern fn _connected(socket: long) -> int = "nemi_system_connected"
+extern fn _accept(socket: long, address: [u8]) -> long = "nemi_system_accept"
+extern fn _send_to(socket: long, data: ptr, size: int, address: [u8], length: int) -> int = "nemi_system_send_to"
+extern fn _recv_from(socket: long, data: ptr, size: int, address: [u8]) -> int = "nemi_system_recv_from"
+extern fn _send(socket: long, data: ptr, size: int) -> int = "nemi_system_send"
+extern fn _recv(socket: long, data: ptr, size: int) -> int = "nemi_system_recv"
+extern fn _name(socket: long, address: [u8]) -> bool = "nemi_system_name"
+extern fn close(socket: long) = "nemi_system_close"
+extern fn _print(family: int, address: [u8], at: int, out: [u8], size: int) -> int = "nemi_system_print"
+extern fn _look_up(host, service: str, configured: bool) -> ptr = "nemi_system_look_up"
+extern fn _found(list: ptr, i: int, address: [u8]) -> int = "nemi_system_found" // bytes of the address, 0 after the last one
+extern fn _forget(list: ptr) = "nemi_system_forget"
+extern fn _subnets(socket: long, rows: [u8], most: int) -> int = "nemi_system_subnets" // 4 bytes of an address and 4 of its mask each
 
 // ---------------------------------------------------------------- addresses
 fn family(a: [u8]) -> int { return _has_length() ? int(a[1]) : int(a[0])|int(a[1])<<8 }

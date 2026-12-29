@@ -38,7 +38,8 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | A world on several servers: owners of regions, which region moves, who must hear of an entity, what is near a point, packets | `engine/fledge/world_regions.fdg` | C++ of `engine/net/shard/WorldShard.cpp`, but for entities, the journal and the order of ticks |
 | A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
 | The room that a phone sees: planes, what a ray meets, things kept in place; the camera, its picture, the light and the distances; films of all that; frames of WebXR; what OpenXR is asked for; the player in Studio | `engine/fledge/ar.fdg`, `ar_camera.fdg`, `ar_record.fdg`, `webxr.fdg`, `xr_runtime.fdg`, `xr_tools.fdg`, `places.fdg` | C++ of `engine/xr/ArSession.h`, `ArNativeMapping.h`, `ArProbe.h`, `WebXrProtocol.h`, `XrTools.h`, `XrHaptics.h`, `OpenXrBindings.h`, but for entities and the calls of ARKit, ARCore, WebXR and OpenXR |
-| Sockets and their addresses: UDP for both families, packets to everyone near, TCP that never waits. TLS of OpenSSL and of Windows | `engine/net/fledge/sockets.fdg`, `tls_openssl.fdg`, `tls_schannel.fdg`, `native.fdg` | C++ of `engine/net/Socket.cpp`, `engine/grpc/TlsOpenSsl.cpp`, `TlsWindows.cpp`, but for the classes that others hold |
+| Sockets and their addresses: UDP for both families, packets to everyone near, TCP that never waits. TLS of OpenSSL and of Windows | `engine/system/fledge/sockets.fdg`, `tls_openssl.fdg`, `tls_schannel.fdg`, `native.fdg` | C++ of `engine/net/Socket.cpp`, `engine/grpc/TlsOpenSsl.cpp`, `TlsWindows.cpp`, but for the classes that others hold |
+| The system on a desktop: windows, pointer and keys of Linux (X11, EGL) and Windows, the clipboard, cameras of Linux, pads and their motors, the voice of Linux, memory and version of the system | `engine/system/fledge/window_x11.fdg`, `window_win32.fdg`, `desktop.fdg`, `camera_v4l2.fdg`, `pads.fdg`, `speech_linux.fdg`, `vitals.fdg` | C++ of `engine/platform/linux`, `windows`, `gamepad`, `haptics`, `speech`, `DeviceVitals.cpp` and `engine/video/linux`, but for the device of the GPU, the calls of the program and the threads |
 | The platforms: JSON of plugins, names and codes of keys on every system, settings of the window and the graphics, typed text, places of content, laptops with two GPUs, held keys and fingers, the headset that keyboard and mouse drive | `engine/fledge/plugin_text.fdg`, `key_codes.fdg`, `game_settings.fdg`, `host_rules.fdg`, `sim_headset.fdg` | C++ of `engine/platform/PluginJson.cpp`, `KeyNames.h`, `LinuxKey.h`, `WindowSettings.h`, `GraphicsSettings.h`, `GpuSettings.h`, `WindowPresence.h`, `InputWatchdog.h`, `GpuOffload.h`, `XrSimulator.h` and the same rules inside `Platform*.cpp`, `.mm` |
 
 ## Measurements and differences
@@ -184,9 +185,9 @@ parts of music with two million values takes 4.7 ms instead of 5.3.
 
 ### Sockets and TLS
 
-`engine/net/fledge` is a library of its own (`nemi_net_fdg`): only programs that go to the network link it, and a page in a browser never does.
+`engine/system/fledge` is a library of its own (`nemi_system_fdg`, target `nemi_system`): a page in a browser never links it.
 
-- Thin layer, in C: `NetHost.c` calls the sockets of the system, whose names, numbers and types differ between Winsock and the others, so that
+- Thin layer, in C: `SocketHost.c` calls the sockets of the system, whose names, numbers and types differ between Winsock and the others, so that
   only the system's headers know them. `NativeCall.c` looks for a library and a function while the program runs and calls it with numbers.
   With that, OpenSSL and SChannel need no headers and no import libraries. `tests/fledge/tls_layout.cpp` holds the numbers and layouts of
   Windows that the Fledge code has by heart against the headers of Windows.
@@ -195,4 +196,21 @@ parts of music with two million values takes 4.7 ms instead of 5.3.
 - Times, new and old: a packet sent and received 0.87 and 0.82 µs, a look for a packet when none waits 126 and 107 ns, a TLS handshake of both sides
   13.2 and 13.3 ms, 4 MB 10.4 and 10.5 ms, 100 bytes there 1.6 and 1.4 µs. With the version of Fledge that has pull request 89 the packet takes 0.84 µs,
   the look 113 ns and the 100 bytes 1.5 µs. 8 MB through SChannel take 38 ms (120): the C++ copied what was left after each record.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Windows, cameras, pads
+
+They are in the same library and call the system through `native.fdg`, so that no header and no import library of X11, EGL, Xcursor, XInput or
+Video4Linux is needed for them. A program without a screen starts and says so.
+
+- `engine/platform/DesktopWindow.h` has the frames, the pictures for tests and the events of both desktops, which were written twice before. When the
+  user closes the window on Linux, the program ends without one more frame, as on Windows. A failed picture is now reported on Windows too.
+- What the program finds: cameras are listed by number, not by text (video10 after video2).
+- Stays C++: the device of the GPU, `wglCreateContext` of `engine/gfx`, threads, and the classes. Memory and heat of Apple systems too, until they
+  can be tried on a Mac.
+- The same as the C++, side by side: 91 cases of a played camera; pads and motors with faults of the device; 48 cases of a window on Linux without
+  a window manager and 6 with one, driven by XTEST, with the pointer as the X server shows it; 17 of a window under Wine; XInput with a played DLL.
+  `tests/fledge/linux_devices.cpp` and `window.cpp` keep the most of that, `linux_layout.cpp` and `window_layout.cpp` hold the numbers and layouts.
+- Times, new and old: a look for events of X11 0.43 and 0.40 µs, an event 50 and 45 ns, a look for pads 25 and 25 ns, memory of the system 4.6 and 5.7 µs.
+  Under Wine with MinGW, whose variables of a thread are slow, a look at three pads takes 1.4 µs instead of 0.1.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
