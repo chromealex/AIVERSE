@@ -1,0 +1,129 @@
+// GranularEcs.h, Processes.cpp. Stage changes to all fields together.
+// GPU-TWIN and SIMD exempt for map and archive adapters. Settlement stays in granular.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/match_run as run
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use game_data as data
+use granular as sand
+use processes
+use world_saves as saves
+
+struct Field {
+	width,height: int
+	capacity: long
+	mass: [long]
+	solid: [u8]
+	on: bool
+	tick: long
+}
+
+struct Runtime {
+	fields: world.Pool[Field]
+	sources: world.Pool[sand.GranularSource]
+}
+
+fn _row(f: Field,first: int) -> sand.GranularField = sand.GranularField {
+	capacity:f.capacity,first,width:f.width,height:f.height,tick:f.tick,on:f.on,
+	whole:len(f.mass)==f.width*f.height&&len(f.solid)==len(f.mass)
+}
+
+fn _field(a: ar.Archive,f: Field) -> Field {
+	let width = int(ar.wide(a,f.width,2))
+	let height = int(ar.wide(a,f.height,2))
+	let capacity = ar.wide(a,f.capacity,8)
+	if width<1||width>sand.MOST_SIDE||height<1||height>sand.MOST_SIDE { a.ok = false; return f }
+	let n = width*height
+	if ar.count(a,len(f.mass),8)!=n { a.ok = false; return f }
+	let mass = a.writing ? f.mass : array(n,long(0))
+	for i in 0..n {
+		let value = ar.wide(a,mass[i],8)
+		if !a.writing { mass[i] = value }
+	}
+	if ar.count(a,len(f.solid),1)!=n { a.ok = false; return f }
+	let solid: [u8] = a.writing ? f.solid : array(n,0)
+	for i in 0..n {
+		let value = ar.wide(a,solid[i],1)
+		if !a.writing { solid[i] = int(value) }
+	}
+	let on = ar.flag(a,f.on)
+	let tick = ar.wide(a,f.tick,4)
+	let out = Field {width,height,capacity,mass,solid,on,tick}
+	if !a.writing&&!sand.sound(_row(out,0),sand.Grains {mass,solid}) { a.ok = false }
+	return out
+}
+
+fn _source(a: ar.Archive,s: sand.GranularSource) -> sand.GranularSource {
+	let field = ar.entity(a,s.field)
+	let x = ar.wide(a,s.x,2)
+	let y = ar.wide(a,s.y,2)
+	let delta = ar.wide(a,s.delta,8)
+	if !a.writing&&!processes.near(delta,sand.RATE) { a.ok = false }
+	return sand.GranularSource {field,x,y,delta,on:ar.flag(a,s.on)}
+}
+
+fn advance(p: Runtime,tick: long) -> bool {
+	let fields = p.fields
+	if len(fields.owner)>16 { return false }
+	let grains = sand.Grains {mass:[],solid:[]}
+	let rows: [sand.GranularField] = []
+	for f in fields.data {
+		push(rows,_row(f,len(grains.mass)))
+		for v in f.mass { push(grains.mass,v) }
+		for v in f.solid { push(grains.solid,v) }
+	}
+	let turn = sand.ready(ecs.Column {slot:fields.slot,owner:fields.owner,data:rows},saves.column(p.sources),grains,tick)
+	if turn!=processes.CHANGED { return turn!=processes.REFUSED }
+	for i in 0..len(rows) {
+		let row = rows[i]
+		sand.settle(row,grains,sand.DOWN,tick,array(6,long(0)))
+		// Replace the entire value. Earlier snapshots retain the old arrays.
+		world.changes(fields,i)
+		fields.data[i] = Field {width:row.width,height:row.height,capacity:row.capacity,
+			mass:grains.mass[row.first..row.first+row.width*row.height],solid:fields.data[i].solid,on:row.on,tick}
+	}
+	return true
+}
+
+fn _new(c: data.Node) -> Field {
+	let f = Field {width:1,height:1,capacity:doc.integer(c,"capacity"),mass:[],solid:[],on:doc.flag(c,"enabled"),tick:4294967295}
+	if data.has_name(c,"width") {
+		f.width = int(doc.integer(c,"width"))
+		f.height = int(doc.integer(c,"height"))
+		for v in data.member(c,"mass").items { push(f.mass,long(v.text)) }
+		for v in data.member(c,"solid").items { push(f.solid,int(v.text)) }
+	} else {
+		push(f.mass,doc.integer(c,"initialMass"))
+		push(f.solid,0)
+	}
+	return f
+}
+
+fn _tick(p: Runtime,tick: long) { advance(p,tick) }
+
+fn install(r: run.Run,items: [doc.Item]) -> ! {
+	if pairs.the(r.g.state).grid.surf!=none { fail("GRANULAR requires surface gravity on a planet") }
+	for id in ["granular.field","granular.source"] {
+		if contains(kept.component_ids(r.parts),id) { fail("GRANULAR already installed") }
+	}
+	let p = Runtime {fields:world.member(r.g.world),sources:world.member(r.g.world)}
+	for item in items {
+		if item.kind=="GranularField" { world.put(p.fields,pools.in_world(item.entity),_new(item.config)) }
+	}
+	for item in items {
+		if item.kind!="GranularSource" { continue }
+		let c = item.config
+		let field = pools.in_world(get(item.links,"field",pools.nobody()))
+		world.put(p.sources,pools.in_world(item.entity),sand.GranularSource {
+			field,x:doc.integer(c,"x"),y:doc.integer(c,"y"),delta:doc.integer(c,"delta"),on:doc.flag(c,"enabled")
+		})
+	}
+	parts.save_pool(r.g,r.parts,"granular.field",p.fields,Field {width:1,height:1,capacity:1000,mass:[0],solid:[0],on:true,tick:4294967295},_field)
+	parts.save_pool(r.g,r.parts,"granular.source",p.sources,sand.GranularSource {field:ecs.nobody(),x:0,y:0,delta:0,on:true},_source)
+	run.add(r,"granular.settle",false,g=>_tick(p,g.tick))
+}

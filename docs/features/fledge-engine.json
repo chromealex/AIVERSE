@@ -3,6 +3,10 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_granular.fdg",
+    "tests/fledge/modules/process_granular_test.fdg",
+    "docs/handoffs/world-processes-stage13-granular-fledge-2026-12-30.md",
+    "docs/agent-handoffs/fledge-core-process-granular.md",
     "engine/fledge/game/process_module.fdg",
     "tests/fledge/modules/process_module_test.fdg",
     "docs/agent-handoffs/fledge-core-process-module.md",

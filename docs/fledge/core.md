@@ -486,3 +486,7 @@ Validate authored components, ECS references and suite flags before registration
 ### World Processes in standalone matches
 
 Install ECHO, FRACTURE and AETHER from resolved map placements. Compare the native combined fixture and opt-out saves.
+
+### GRANULAR fields
+
+Reuse granular.ready and settle in flat matches. Verify atomic source changes, mass, obstacles, saved grids and rollback.

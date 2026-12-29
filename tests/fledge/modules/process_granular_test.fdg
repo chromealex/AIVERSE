@@ -1,0 +1,83 @@
+use archive as ar
+use ecs
+use ecs_world as world
+use game/archive as save
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/process_granular as soil
+use granular as sand
+
+fn _match() -> run.Run! {
+	let rows = join(array(12,"\"............\""),",")
+	let pit = "{\"GranularField\":{\"width\":2,\"height\":3,\"capacity\":10,\"mass\":[7,0,0,0,0,0],\"solid\":[0,0,1,0,0,0],\"enabled\":true}}"
+	let feed = "{\"GranularSource\":{\"field\":\"pit\",\"x\":0,\"y\":0,\"delta\":2,\"enabled\":true}}"
+	let p = setup.begin(setup.Wish {
+		rules:"{\"nativeModules\":[{\"id\":\"world_processes\"}],\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1,\"components\":"+feed+"},{\"id\":\"pit\",\"type\":\"hall\",\"pos\":[8,8],\"owner\":2,\"components\":"+pit+"}]}"
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return p.run
+}
+
+fn _grid(r: run.Run) -> soil.Field {
+	let out = save.writer()
+	let write = r.project_parts.all[kept._find(r.project_parts,"granular.field")].write
+	write(out)
+	let a = ar.reader(out.data)
+	assert out.ok&&ar.count(a,0,8)==1
+	ar.entity(a,ecs.nobody())
+	let grid = soil._field(a,soil.Field {width:1,height:1,capacity:1,mass:[],solid:[],tick:0,on:true})
+	assert a.ok&&ar.left(a)==0
+	return grid
+}
+
+test "granular grids take one row per tick and replay after restore" {
+	let r = _match()?
+	assert len(r.project_parts.all)==2
+	assert run.step(r)
+	let first = _grid(r)
+	assert first.mass[3]==9&&first.mass[2]==0&&first.mass[5]==0&&first.tick==0
+	let saved = run.write(r)
+	let moment = run.new_moment()
+	run.take_moment(r,moment)
+	assert run.step(r)
+	let next = _grid(r)
+	assert next.mass[3]==2&&next.mass[5]==9&&next.solid[2]==1&&next.tick==1
+	let expected = run.checksum(r)
+	run.go_back(r,moment)
+	assert _grid(r).mass[3]==9&&run.step(r)&&run.checksum(r)==expected
+	let copy_ = _match()?
+	assert run.read(copy_,saved)==""&&run.step(copy_)&&run.checksum(copy_)==expected
+}
+
+test "granular source overflow rejects changes to all fields" {
+	let p = soil.Runtime {fields:world.pool(),sources:world.pool()}
+	let w = world.entities()
+	for i in 0..2 {
+		let e = world.create(w)
+		let f = soil.Field {width:1,height:1,capacity:10,mass:[long(8+i)],solid:[0],tick:4294967295,on:true}
+		world.put(p.fields,e,f)
+		world.put(p.sources,world.create(w),sand.GranularSource {field:e,x:0,y:0,delta:2,on:true})
+	}
+	assert !soil.advance(p,0)
+	assert p.fields.data[0].mass[0]==8&&p.fields.data[0].tick==4294967295
+	var last = p.sources.data[1]
+	last.delta = -3
+	p.sources.data[1] = last
+	assert soil.advance(p,0)&&soil.advance(p,0)
+	assert p.fields.data[0].mass[0]==10&&p.fields.data[1].mass[0]==6
+}
+
+test "granular archive rejects blocked mass and oversized grids" {
+	let f = soil.Field {width:1,height:1,capacity:10,mass:[1],solid:[1],tick:0,on:true}
+	let out = ar.writer()
+	soil._field(out,f)
+	let a = ar.reader(out.data)
+	soil._field(a,f)
+	assert !a.ok
+	out.data[0] = 129
+	let bad = ar.reader(out.data)
+	soil._field(bad,f)
+	assert !bad.ok
+}
