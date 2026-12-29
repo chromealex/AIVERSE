@@ -113270,7 +113270,7 @@ f_be_As_n_3(t_3, v1);
 }
 static tn_arr * f_encode_s_n(S_haptics_file_File * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294285);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140071501);
 v1 = t_1;
 f_be_s_n_4(v0, v1);
 return v1;
@@ -113295,7 +113295,7 @@ static tn_arr * f_bd_As_n(S_reflect_Reader * v0) {
 tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
-tn_arr * t_1 = tn_arr_new(0, sizeof(S_haptics_HapKey), 11123294298);
+tn_arr * t_1 = tn_arr_new(0, sizeof(S_haptics_HapKey), 11140071514);
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
 int32_t t_2 = f_get_len(v0);
@@ -113347,9 +113347,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11123294315);
+tn_arr * t_1 = tn_arr_new(0, 8, 11140071531);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11123294315);
+tn_arr * t_1 = tn_arr_new(0, 4, 11140071531);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113454,9 +113454,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11123294340);
+tn_arr * t_1 = tn_arr_new(0, 8, 11140071556);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11123294340);
+tn_arr * t_1 = tn_arr_new(0, 4, 11140071556);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113558,7 +113558,7 @@ f_be_s_n_2(t_2, v1);
 }
 static tn_arr * f_encode_s30(S_media_HapticsEffect * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294370);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140071586);
 v1 = t_1;
 f_be_s30(v0, v1);
 return v1;
@@ -113764,7 +113764,7 @@ f_be_As_n_8(t_3, v1);
 }
 static tn_arr * f_encode_s_n_2(S_input_file_Asset * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294463);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140071679);
 v1 = t_1;
 f_be_s_n_11(v0, v1);
 return v1;
@@ -113819,9 +113819,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11123294481);
+tn_arr * t_1 = tn_arr_new(0, 8, 11140071697);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11123294481);
+tn_arr * t_1 = tn_arr_new(0, 4, 11140071697);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113872,9 +113872,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11123294496);
+tn_arr * t_1 = tn_arr_new(0, 8, 11140071712);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11123294496);
+tn_arr * t_1 = tn_arr_new(0, 4, 11140071712);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113934,9 +113934,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11123294512);
+tn_arr * t_1 = tn_arr_new(0, 8, 11140071728);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11123294512);
+tn_arr * t_1 = tn_arr_new(0, 4, 11140071728);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114018,9 +114018,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11123294537);
+tn_arr * t_1 = tn_arr_new(0, 8, 11140071753);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11123294537);
+tn_arr * t_1 = tn_arr_new(0, 4, 11140071753);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114072,9 +114072,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11123294553);
+tn_arr * t_1 = tn_arr_new(0, 8, 11140071769);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11123294553);
+tn_arr * t_1 = tn_arr_new(0, 4, 11140071769);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114212,7 +114212,7 @@ f_put_bool(v1, t_7);
 }
 static tn_arr * f_encode_s_n_3(S_input_file_Profile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294601);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140071817);
 v1 = t_1;
 f_be_s_n_13(v0, v1);
 return v1;
@@ -114242,9 +114242,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 11123294614);
+tn_arr * t_1 = tn_arr_new(0, 8, 11140071830);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 11123294614);
+tn_arr * t_1 = tn_arr_new(0, 4, 11140071830);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114389,7 +114389,7 @@ f_be_Astr(t_4, v1);
 }
 static tn_arr * f_encode_s_n_4(S_voice_command_VoiceFound * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294657);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140071873);
 v1 = t_1;
 f_be_s_n_14(v0, v1);
 return v1;
@@ -114741,7 +114741,7 @@ f_put_bool(v1, t_11);
 }
 static tn_arr * f_encode_s_n_5(S_sound_bank_Bank * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294800);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140072016);
 v1 = t_1;
 f_be_s_n_21(v0, v1);
 return v1;
@@ -114757,7 +114757,7 @@ f_be_s_n_20(t_2, v1);
 }
 static tn_arr * f_encode_s_n_6(S_sound_bank_MusicEntry * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294811);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140072027);
 v1 = t_1;
 f_be_s_n_22(v0, v1);
 return v1;
@@ -114865,7 +114865,7 @@ f_be_As_n_14(t_5, v1);
 }
 static tn_arr * f_encode_s_n_7(S_speech_line_SpokenBank * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294858);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140072074);
 v1 = t_1;
 f_be_s_n_25(v0, v1);
 return v1;
@@ -115009,7 +115009,7 @@ f_be_As_n_15(t_11, v1);
 }
 static tn_arr * f_encode_s_n_8(S_contact_file_ContactFile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294921);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140072137);
 v1 = t_1;
 f_be_s_n_30(v0, v1);
 return v1;
@@ -115075,7 +115075,7 @@ f_be_Along(t_13, v1);
 }
 static tn_arr * f_encode_s_n_9(S_neural_lines_VoiceFile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 11123294950);
+tn_arr * t_1 = tn_arr_new(0, 1, 11140072166);
 v1 = t_1;
 f_be_s_n_31(v0, v1);
 return v1;

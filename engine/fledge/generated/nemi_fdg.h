@@ -18518,6 +18518,10 @@ fl_arr_Float nemi_fdg_walk_heights_float(fl_arr_Float g, fl_arr_Float boxes, fl_
 fl_arr_u8 nemi_fdg_walk_passes(fl_arr_Fix g, fl_arr_Fix boxes, fl_arr_int kinds, int32_t turn, int32_t columns, fl_arr_Fix heights, fl_arr_int ends, fl_arr_int starts);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_walk_passes_float(fl_arr_Float g, fl_arr_Float boxes, fl_arr_int kinds, int32_t turn, int32_t columns, fl_arr_Float heights, fl_arr_int ends, fl_arr_int starts);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_water_file(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_int roots, int32_t what, fl_arr_f64 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_water_file_float(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_int roots, int32_t what, fl_arr_f64 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);
