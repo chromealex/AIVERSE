@@ -1,45 +1,23 @@
 #include "BuildTools.h"
-#include "engine/fledge/Call.h"
-#include <filesystem>
-
-// In a namespace of its own: other libraries can have a struct with the same name.
-namespace nemi_build_c {
-#include "generated/nemi_build_fdg.h"
-}
-using namespace nemi_build_c;
+#include "Given.h"
 
 namespace nemi::fledge {
 using namespace detail;
 
-namespace {
-struct BuildMemory {
-    ~BuildMemory() { nemi_build_fdg_thread_end(); }
-};
-struct Given {
-    GivenTexts names, values, system;
-    fl_str mark;
-    int flags;
-    Given(const ToolMachine& m) : system(m.systemDirs), flags((m.inherit ? 1 : 0) | (m.probe ? 2 : 0)) {
-        for (const auto& [name, value] : m.vars) names.list.push_back(given(name)), values.list.push_back(given(value));
-        mark = given(std::filesystem::path::preferred_separator == '/' ? "/" : "\\");
-    }
-};
-} // namespace
-
 std::string ownToolFolder(const ToolMachine& m) {
-    Given g(m);
+    GivenMachine g(m);
     const BuildMemory memory;
     return text(nemi_build_fdg_tools_folder(given(m.host), given(m.home), g.names, g.values, g.flags, g.system, g.mark));
 }
 
 std::string findTool(const ToolMachine& m, const std::string& name) {
-    Given g(m);
+    GivenMachine g(m);
     const BuildMemory memory;
     return text(nemi_build_fdg_tools_program(given(m.host), given(m.home), g.names, g.values, g.flags, g.system, g.mark, given(name)));
 }
 
 std::string installTools(const ToolMachine& m, const std::string& what, const std::string& java, bool arm, const ToolWork& work) {
-    Given g(m);
+    GivenMachine g(m);
     void* own = const_cast<ToolWork*>(&work);
     const fl_fn_str__void say{[](void* w, fl_str s) { static_cast<const ToolWork*>(w)->say(text(s)); }, own};
     const fl_fn_str__int run{[](void* w, fl_str s) -> int32_t { return static_cast<const ToolWork*>(w)->run(text(s)); }, own};
@@ -51,7 +29,7 @@ std::string installTools(const ToolMachine& m, const std::string& what, const st
 }
 
 ToolStatus checkTools(const ToolMachine& m, const std::string& target, const std::string& java) {
-    Given g(m);
+    GivenMachine g(m);
     const BuildMemory memory;
     auto all = texts(nemi_build_fdg_tools_check(given(m.host), given(m.home), g.names, g.values, g.flags, g.system, g.mark, given(java), given(target)));
     size_t at = 0;

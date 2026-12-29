@@ -95,7 +95,9 @@ if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
 
     # The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
-    add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/BuildTools.cpp)
+    set(_build_parts ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
+    add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${_build_parts}/BuildTools.cpp ${_build_parts}/BuildModules.cpp
+        ${_build_parts}/Platforms.cpp)
     target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
     target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
     target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)

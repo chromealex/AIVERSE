@@ -43,6 +43,12 @@ fn _scripts(d: rows.Doc, at: rows.At) -> bool {
 	return false
 }
 
+// Whether a document names scripts of the game; one that cannot be read does.
+fn names_scripts(text: [u8]) -> bool {
+	if let d = rows.open(text) { return _scripts(d, rows.At { row: 0 }) }
+	return true
+}
+
 fn _of_rules(d: rows.Doc, at: rows.At) -> int {
 	if rows.kind_of(d, at)!=data.OBJECT { return UNKNOWN }
 	let r = rows.object_of(d, at)
