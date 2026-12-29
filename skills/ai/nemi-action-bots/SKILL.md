@@ -9,6 +9,8 @@ Use when a project needs bot opponents for melee or ranged mechanics, squad/team
 Whole-side economy/army decisions are `nemi-bots-commander`; the command-driven single-agent bot is
 `nemi-bots-combatant`; all three may run in the same project. These policies are genre-independent and compose `combat-actions` and `weapon-policies`.
 
+Rules in Fledge: `engine/fledge/duels.fdg` (both bots, whom they see, cover) and `squads.fdg` (roles, formations, objectives); the headers are their C++ side.
+
 1. Read `docs/mechanics-packages.md` (action-bots section) and the catalog entry; inspect
    `libraries/include/nemilib/bots/{MeleeBot,RangedBot,SquadRoles,ObjectivePolicy}.h` for exact behavior.
 2. Responsibility: decisions only. `stepMeleeBot` returns `MeleeInput` (move wish, face yaw, attack request,

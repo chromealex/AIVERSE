@@ -1415,9 +1415,9 @@ static tn_arr * f_lost_real_Float_(S_match_rules_MatchRules v0, tn_arr * v1, tn_
 static inline int32_t f_won_real_Fix_(S_match_rules_MatchRules v0, tn_arr * v1, tn_arr * v2, int64_t v3, S_real_Fix v4, int64_t v5);
 static inline int32_t f_won_real_Float_(S_match_rules_MatchRules v0, tn_arr * v1, tn_arr * v2, int64_t v3, S_real_Float v4, int64_t v5);
 static tn_arr * f_waves_real_Fix_(tn_arr * v0, tn_arr * v1, tn_arr * v2, int64_t v3, S_real_Fix v4);
-static inline S_real_Fix f_offset_real_Fix_(S_real_Fix v0, S_real_Fix v1);
+static inline S_real_Fix f_offset_real_Fix__match_rules(S_real_Fix v0, S_real_Fix v1);
 static tn_arr * f_waves_real_Float_(tn_arr * v0, tn_arr * v1, tn_arr * v2, int64_t v3, S_real_Float v4);
-static inline S_real_Float f_offset_real_Float_(S_real_Float v0, S_real_Float v1);
+static inline S_real_Float f_offset_real_Float__match_rules(S_real_Float v0, S_real_Float v1);
 static inline S_real_Fix f_grown_real_Fix_(S_real_Fix v0, S_real_Fix v1, int64_t v2);
 static inline S_real_Float f_grown_real_Float_(S_real_Float v0, S_real_Float v1, int64_t v2);
 static inline S_real_Fix f_returned_real_Fix_(S_real_Fix v0, S_real_Fix v1, S_real_Fix v2);
@@ -2105,7 +2105,7 @@ tn_arr * t_1 = f_waves_real_Fix_(v0, v1, v2, v3, ((S_real_Fix){ .f0 = INT64_C(65
 return t_1;
 }
 static inline S_real_Fix f_match_offset(S_real_Fix v0, S_real_Fix v1) {
-S_real_Fix t_1 = f_offset_real_Fix_(v0, v1);
+S_real_Fix t_1 = f_offset_real_Fix__match_rules(v0, v1);
 return t_1;
 }
 static tn_arr * f_match_waves_float(tn_arr * v0, tn_arr * v1, tn_arr * v2, int64_t v3) {
@@ -2113,7 +2113,7 @@ tn_arr * t_1 = f_waves_real_Float_(v0, v1, v2, v3, ((S_real_Float){ .f0 = (1.0) 
 return t_1;
 }
 static inline S_real_Float f_match_offset_float(S_real_Float v0, S_real_Float v1) {
-S_real_Float t_1 = f_offset_real_Float_(v0, v1);
+S_real_Float t_1 = f_offset_real_Float__match_rules(v0, v1);
 return t_1;
 }
 static inline int32_t f_match_pick(tn_arr * v0, tn_arr * v1, int32_t v2, int32_t v3, void * v4) {
@@ -29055,7 +29055,7 @@ if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow(v5, sizeof(S_match_rules_Wa
 
 return v5;
 }
-static inline S_real_Fix f_offset_real_Fix_(S_real_Fix v0, S_real_Fix v1) {
+static inline S_real_Fix f_offset_real_Fix__match_rules(S_real_Fix v0, S_real_Fix v1) {
 S_real_Fix t_1 = f_times_real(v0, INT64_C(2));
 S_real_Fix t_2 = f_whole_real(v0, INT64_C(1));
 S_real_Fix t_3 = f___real_n(t_1, t_2);
@@ -29164,7 +29164,7 @@ if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow(v5, sizeof(S_match_rules_Wa
 
 return v5;
 }
-static inline S_real_Float f_offset_real_Float_(S_real_Float v0, S_real_Float v1) {
+static inline S_real_Float f_offset_real_Float__match_rules(S_real_Float v0, S_real_Float v1) {
 S_real_Float t_1 = f_times_real_n(v0, INT64_C(2));
 S_real_Float t_2 = f_whole_real_n(v0, INT64_C(1));
 S_real_Float t_3 = f___real_n_6(t_1, t_2);

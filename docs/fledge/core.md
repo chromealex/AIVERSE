@@ -42,6 +42,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Meshes that break or are cut: pieces around a blow, panes of glass, planes, new sides, joints, mass, neighbours | package `geometry` of Fledge, `engine/fledge/breaking.fdg`, `Breaking.h` | `engine/geometry/fracture`; the glue to turned boxes, convex hulls and convex parts comes back when those move into the package `geometry` |
 | Triangles for rays | `engine/fledge/ray_tree.fdg`, `RayTree.h` | `engine/spatial/TriangleBvh.h`, `engine/bake/Bvh.h` |
 | Units that keep clear of each other (ORCA), flocks, formations | `engine/fledge/crowd_rules.fdg`, `Crowd.h` | `Orca.h`, `Flocking.h`, `Formations.h` in `engine/nav` |
+| The hierarchy of a scene: what hangs on what, and where everything stands because of it | `engine/fledge/scene_tree.fdg`, `ecs.fdg`, `engine/sim/fledge/SceneTree.cpp` | the algorithms of `engine/sim/SceneHierarchy.h` |
 | Angles of the simulation: sine, cosine, tangent, bearing, arc sine and cosine in turns | `engine/fledge/real.fdg` | nothing yet: `engine/core/FixedMath.cpp` stays until no C++ calls it |
 
 ## For code of all areas
@@ -70,3 +71,11 @@ one replaced file 0.0028 / 0.0035; a 2048 x 2048 `.rtex` page read 3.3 to 4.0 / 
 
 Documents of roads (clang C++ -O2 / Fledge): 20 edges read 0.0157 / 0.0196 and written 0.090 / 0.064, 3000 edges read 13.0 / 6.1 and written
 22.8 / 20.0, the kinds of roads 0.171 / 0.114. The small network is slower by the cost of one call of about a microsecond.
+
+Hierarchy of a scene, 100,000 entities in groups of ten (gcc C++ -O3 / Fledge): built 98 / 58, everything placed 23.6 / 24.2, 1000 moved 2.5 / 0.8,
+nothing moved 0.0001 both. The numbers are the same to the bit in both number modes.
+
+A pool of the World is one array now even while snapshots share its pages (`engine/core/ECS.h`). With snapshots, before / now in microseconds:
+a loop over two components of 10,000 entities 125 / 92, 10,000 single accesses 55 / 40, loop and snapshot 133 / 132, 100 new and removed entities and a
+snapshot 23 / 20, 1 % changed and a snapshot 17 / 18. Going back to a snapshot copies what differs at once (2 / 9) instead of at the next access. A world of
+100,000 entities that all change between two snapshots takes 2.0 ms instead of 1.5, because its data no longer fits the cache when the snapshot reads it.
