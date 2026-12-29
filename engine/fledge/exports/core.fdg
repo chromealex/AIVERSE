@@ -1,6 +1,7 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
 use amounts
+use atlas_pages
 use blake
 use breaking
 use collections
@@ -647,3 +648,19 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 @export(nemi_fdg_mods_started) fn mods_started(id, title, author, game, version: str) -> str! = mods.started(id, title, author, game, version)
 
 @export(nemi_fdg_mods_list_files) fn mods_list_files(dir: str) -> str! = mods.list_files(dir)
+
+// Texture atlases (engine/atlas/AtlasFormat.h): atlas_pages.fdg.
+@export(nemi_fdg_atlas_rows) fn atlas_rows(mesh: [f32], w, h: int) -> [int] = atlas_pages.rows_of(mesh, w, h)
+
+@export(nemi_fdg_atlas_read) fn atlas_read(source: str, tell: fn(str)) -> [int]! = atlas_pages.read(source, tell)
+
+@export(nemi_fdg_atlas_written) fn atlas_written(names: [str], numbers: [int]) -> str = atlas_pages.written(names, numbers)
+
+@export(nemi_fdg_atlas_encode) fn atlas_encode(texels: [u32], w, h, flags: int, out: [u32]) { atlas_pages.encode(texels, w, h, flags, out) }
+
+@export(nemi_fdg_atlas_is_page) fn atlas_is_page(head: [u32], bytes: long) -> bool = atlas_pages.is_page(head, bytes)
+
+@export(nemi_fdg_atlas_decode) fn atlas_decode(w, h: int, out: [u8]) { atlas_pages.decode(w, h, out) }
+
+@export(nemi_fdg_atlas_extract) fn atlas_extract(page: [u32], page_w, page_h: int, texture: [int], mesh: [f32], out: [u32], out_w, out_h, dx, dy: int) -> bool =
+	atlas_pages.extract(page, page_w, page_h, texture, mesh, out, out_w, out_h, dx, dy)

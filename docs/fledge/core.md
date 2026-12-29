@@ -12,6 +12,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Navigation mesh from triangles | package `navigation` of Fledge, `engine/fledge/nav_ground.fdg`, `NavGround.h`; on the GPU `engine/compute/shaders/nav_layers.fdg` | `NavMeshGeneration.h`, `GpuNavGeneration.h`, `nav_field.fdg`; `PathScheduler.h`, now `navigation/queue`, comes back when the pins of the packages go up |
 | Ways between circles; following a way on a mesh, steering | packages `navigation/circles`, `mesh`, `crowd` of Fledge; on the GPU `engine/compute/shaders/circles.fdg` and `corridor.fdg`, tested in Fledge (`tests/fledge/kernels`) | `CircleNavigation.h`, `PathCorridor.h`, `Steering.h` and their GPU versions |
 | The services of a game: shops and money, quests, passes, daily rewards, friends, clans, chats, boards, items, tournaments, chests, research, wars, ratings, matchmaking and the rest of docs/meta-service.md; the check of their definitions; experiments with difficulty | `engine/fledge/meta_*.fdg`; `engine/meta/Service.{h,cpp}` holds the state for hosts in C++ | 40 files of `engine/meta`. Client.h, Backend.cpp and MsgPack.cpp are still C++ |
+| Texture atlases at runtime: the list of textures, `.rtex` pages, texels of a mesh, pictures taken out of a page | `engine/fledge/atlas_pages.fdg`; the packer is package `atlas` | the same in `engine/atlas/AtlasFormat.cpp` |
 | Player mods: manifests, versions, trust, load order, conflicts, merge patches | `engine/fledge/mods.fdg`; `engine/mods/Mods.{h,cpp}` holds the result for the client | `engine/mods/Ed25519.{h,cpp}` and the rules of `Mods.cpp` |
 | MessagePack | `engine/fledge/msgpack.fdg` | `engine/meta/MsgPack.cpp` |
 | Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
@@ -42,3 +43,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 
 Linux x64, one core, old C++ / Fledge in milliseconds: the atlas of marks 107 / 82, the strips over edges 291 / 202, a tile 11 / 9, a
 carriageway 45 / 28.
+
+Player mods and atlases (gcc and clang C++ -O2 / Fledge): 30 mods with 3000 files checked 459 / 453, rules with patches of 30 mods 2.1 / 0.40,
+one replaced file 0.0028 / 0.0035; a 2048 x 2048 `.rtex` page read 3.3 to 4.0 / 3.7 and written 8.1 / 3.7, a picture of 2000 x 2000 taken out
+10 / 2.3, turned 50 / 41, a list of 3000 textures read 3.9 / 4.1 and written 21 / 4.5.

@@ -176,9 +176,9 @@ fn _module(path: str) -> str = path[6..max(6, len(path)-9)]
 fn _digest(bytes: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(bytes)), false))
 
 fn _file(path: str) -> str! {
-	let size = fs.info(path)?.size
-	if size>LARGEST { fail(path+" is too large") }
-	return fs.read(path, 0, size)?
+	let bytes = fs.read(path, 0, LARGEST+1)?
+	if len(bytes)>LARGEST { fail(path+" is too large") }
+	return bytes
 }
 
 fn _texts(list: data.Node) -> [str] = map(filter(list.items, x => list.kind==data.LIST&&x.kind==data.TEXT), x => x.text)

@@ -4123,7 +4123,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(nemi_atlas STATIC engine/atlas/AtlasFormat.cpp engine/atlas/ImageDecode.cpp engine/atlas/TextureLibrary.cpp)
 target_include_directories(nemi_atlas PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_atlas PUBLIC nemi_engine)
+target_link_libraries(nemi_atlas PUBLIC nemi_engine PRIVATE nemi_fledge)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_link_libraries(${t} PRIVATE nemi_atlas)
