@@ -75,7 +75,19 @@ struct Profile {
 	phone: bool
 }
 
-const _KINDS = "scale negate deadzone swizzle normalize"
+// The words of the files: kinds of modifiers, kinds of triggers, types of values and devices, each group in the order of its codes.
+let _words = ["scale", "negate", "deadzone", "swizzle", "normalize", "down", "pressed", "released", "hold", "tap", "chord", "doubleTap", "holdAndRelease", "pulse", "notChord", "bool", "axis1D", "axis2D", "axis3D", "keyboard", "mouseButton", "mouseAxis", "mouseWheel", "gamepadButton", "gamepadAxis", "touch", "voice", "xrButton", "xrAxis"]
+
+// Where each group begins; the last number is the end.
+const _KINDS = 0
+
+const _TRIGGERS = 5
+
+const _TYPES = 15
+
+const _DEVICES = 19
+
+const _END = 29
 
 const _SCALE = 0
 
@@ -85,8 +97,6 @@ const DEAD_ZONE = 2
 
 const SWIZZLE = 3
 
-const _TRIGGERS = "down pressed released hold tap chord doubleTap holdAndRelease pulse notChord"
-
 const PRESSED = 1
 
 const CHORD = 5
@@ -94,10 +104,6 @@ const CHORD = 5
 const _PULSE = 8
 
 const _NOT_CHORD = 9
-
-const _TYPES = "bool axis1D axis2D axis3D"
-
-const _DEVICES = "keyboard mouseButton mouseAxis mouseWheel gamepadButton gamepadAxis touch voice xrButton xrAxis"
 
 const _TOUCH = 6
 
@@ -115,17 +121,13 @@ let _unknown = ["unknown key", "unknown mouse button", "axis must be x or y", "a
 // The highest index of each device.
 let _last_index = [0, 0, 0, 0, 3, 3, 31, 3, 1, 1]
 
-fn _find(words, name: str) -> int {
-	if len(name)==0||contains(name, " ") { return -1 }
-	let list = split(words, " ")
-	for i in 0..len(list) { if list[i]==name { return i } }
+// Which word of the group between two places it is, -1: none of them.
+fn _find(from, to: int, name: str) -> int {
+	for i in from..to { if _words[i]==name { return i-from } }
 	return -1
 }
 
-fn _word(words: str, i: int) -> str {
-	let list = split(words, " ")
-	return i>=0&&i<len(list) ? list[i] : ""
-}
+fn _word(from, to, i: int) -> str = i>=0&&i<to-from ? _words[from+i] : ""
 
 fn _known(device: int) -> bool = device>=0&&device<len(_first)-1
 
@@ -180,7 +182,7 @@ fn _number_or(p: part.Part, key: str, other, low, high: f32) -> f32 = js.has_key
 fn _control(p: part.Part) -> Control {
 	let out = Control { device: 0, code: 0, index: 0 }
 	if !part.only(p, " device code deviceIndex ", "expected object") { return out }
-	out.device = _find(_DEVICES, js.text(p.v["device"], ""))
+	out.device = _find(_DEVICES, _END, js.text(p.v["device"], ""))
 	if out.device<0 {
 		part.fault(p, ".device", "unknown input device")
 		return out
@@ -220,7 +222,7 @@ fn _modifiers(p: part.Part) -> [Modifier] {
 	for i in 0.._short_list(p) {
 		let q = part.item(p, i)
 		if !part.only(q, " type x y z threshold order ", "expected object") { return out }
-		let m = modifier(_find(_KINDS, js.text(q.v["type"], "")), 0.1)
+		let m = modifier(_find(_KINDS, _TRIGGERS, js.text(q.v["type"], "")), 0.1)
 		if m.kind==_SCALE {
 			m.x = _number_or(q, "x", 1.0, -10000.0, 10000.0)
 			m.y = _number_or(q, "y", 1.0, -10000.0, 10000.0)
@@ -250,7 +252,7 @@ fn _triggers(p: part.Part) -> [Trigger] {
 	for i in 0.._short_list(p) {
 		let q = part.item(p, i)
 		if !part.only(q, " type seconds action ", "expected object") { return out }
-		let t = Trigger { kind: _find(_TRIGGERS, js.text(q.v["type"], "")), seconds: 0.0, action: "" }
+		let t = Trigger { kind: _find(_TRIGGERS, _TYPES, js.text(q.v["type"], "")), seconds: 0.0, action: "" }
 		if _is_chord(t.kind) {
 			t.action = _text(part.field(q, "action"))
 		} else if t.kind>2 {
@@ -276,7 +278,7 @@ fn _action(p: part.Part, names: {str: int}) -> Action {
 		part.fault(p, ".name", "duplicate action")
 		return a
 	}
-	a.type = _find(_TYPES, js.text(p.v["type"], ""))
+	a.type = _find(_TYPES, _DEVICES, js.text(p.v["type"], ""))
 	if a.type<0 {
 		part.fault(p, ".type", "unknown value type")
 		return a
@@ -378,8 +380,13 @@ fn _edges(triggers: [Trigger], own: str, names: {str: int}, from, to: [int]) -> 
 fn _empty(fault: [str]) -> Asset = Asset { fault: len(fault)>0 ? fault[0] : "", actions: [], contexts: [] }
 
 fn read(v: json.Value) -> Asset {
+	let a = _read(v, false)
+	return len(a.fault)>0 ? _read(v, true) : a
+}
+
+fn _read(v: json.Value, exact: bool) -> Asset {
 	let fault: [str] = []
-	let p = part.Part { v, place: "input", fault }
+	let p = part.Part { v, place: "input", fault, exact }
 	if !_version(p, " version actions contexts ") { return _empty(fault) }
 	let first = part.field(p, "actions")
 	let second = part.field(p, "contexts")
@@ -406,97 +413,150 @@ fn read(v: json.Value) -> Asset {
 	return out
 }
 
-fn _object(parts: [str]) -> str = "{"+join(parts, ",")+"}"
-
-fn _put(out: [str], key, value: str) { push(out, "\""+key+"\":"+value) }
-
 fn write_control(c: Control) -> str {
 	let out: [str] = []
-	_put(out, "device", json.quote(_word(_DEVICES, c.device)))
-	let name = _known(c.device)&&c.code>=0&&c.code<_first[c.device+1]-_first[c.device] ? _names[_first[c.device]+c.code] : ""
-	_put(out, "code", len(name)>0 ? json.quote(name) : str(c.code))
-	if c.index!=0 { _put(out, "deviceIndex", str(c.index)) }
-	return _object(out)
+	_write_control(out, c)
+	return join(out, "")
 }
 
-fn _write_modifier(m: Modifier) -> str {
-	let out: [str] = []
-	_put(out, "type", json.quote(_word(_KINDS, m.kind)))
-	if m.kind==_SCALE {
-		_put(out, "x", part.short(m.x, 3))
-		_put(out, "y", part.short(m.y, 3))
-		_put(out, "z", part.short(m.z, 3))
+// The text is written as one row of pieces that are joined once at the end.
+fn _write_control(out: [str], c: Control) {
+	push(out, "{\"device\":\"")
+	push(out, device_name(c.device))
+	push(out, "\",\"code\":")
+	if _known(c.device)&&c.code>=0&&c.code<_first[c.device+1]-_first[c.device] {
+		push(out, "\"")
+		push(out, _names[_first[c.device]+c.code])
+		push(out, "\"")
+	} else { push(out, str(c.code)) }
+	if c.index!=0 {
+		push(out, ",\"deviceIndex\":")
+		push(out, str(c.index))
 	}
-	if m.kind==DEAD_ZONE { _put(out, "threshold", part.short(m.threshold, 3)) }
-	if m.kind==SWIZZLE { _put(out, "order", "["+str(m.from_x)+","+str(m.from_y)+","+str(m.from_z)+"]") }
-	return _object(out)
+	push(out, "}")
 }
 
-fn _write_trigger(t: Trigger) -> str {
-	let out: [str] = []
-	_put(out, "type", json.quote(_word(_TRIGGERS, t.kind)))
-	if _is_chord(t.kind) { _put(out, "action", json.quote(t.action)) } else if t.kind>2 { _put(out, "seconds", part.short(t.seconds, 3)) }
-	return _object(out)
+fn _write_modifier(out: [str], m: Modifier) {
+	push(out, "{\"type\":\"")
+	push(out, _word(_KINDS, _TRIGGERS, m.kind))
+	push(out, "\"")
+	if m.kind==_SCALE {
+		push(out, ",\"x\":")
+		push(out, part.short(m.x, 3))
+		push(out, ",\"y\":")
+		push(out, part.short(m.y, 3))
+		push(out, ",\"z\":")
+		push(out, part.short(m.z, 3))
+	} else if m.kind==DEAD_ZONE {
+		push(out, ",\"threshold\":")
+		push(out, part.short(m.threshold, 3))
+	} else if m.kind==SWIZZLE { push(out, ",\"order\":["+str(m.from_x)+","+str(m.from_y)+","+str(m.from_z)+"]") }
+	push(out, "}")
 }
 
-fn _row(parts: [str]) -> str = "["+join(parts, ",")+"]"
-
-fn _tail(out: [str], modifiers: [Modifier], triggers: [Trigger]) {
-	if len(modifiers)>0 { _put(out, "modifiers", _row(map(modifiers, m => _write_modifier(m)))) }
-	if len(triggers)>0 { _put(out, "triggers", _row(map(triggers, t => _write_trigger(t)))) }
+fn _write_trigger(out: [str], t: Trigger) {
+	push(out, "{\"type\":\"")
+	push(out, _word(_TRIGGERS, _TYPES, t.kind))
+	push(out, "\"")
+	if _is_chord(t.kind) {
+		push(out, ",\"action\":")
+		push(out, json.quote(t.action))
+	} else if t.kind>2 {
+		push(out, ",\"seconds\":")
+		push(out, part.short(t.seconds, 3))
+	}
+	push(out, "}")
 }
 
-fn _write_binding(b: Binding) -> str {
-	let out: [str] = []
-	if b.id!=0 { _put(out, "id", str(b.id)) }
-	_put(out, "action", json.quote(b.action))
-	_put(out, "control", write_control(b.control))
-	_tail(out, b.modifiers, b.triggers)
-	_put(out, "consume", str(b.consume))
-	return _object(out)
+fn _write_rows(out: [str], modifiers: [Modifier], triggers: [Trigger]) {
+	if len(modifiers)>0 {
+		push(out, ",\"modifiers\":[")
+		for i in 0..len(modifiers) {
+			if i>0 { push(out, ",") }
+			_write_modifier(out, modifiers[i])
+		}
+		push(out, "]")
+	}
+	if len(triggers)>0 {
+		push(out, ",\"triggers\":[")
+		for i in 0..len(triggers) {
+			if i>0 { push(out, ",") }
+			_write_trigger(out, triggers[i])
+		}
+		push(out, "]")
+	}
+}
+
+fn _write_binding(out: [str], b: Binding) {
+	push(out, "{")
+	if b.id!=0 {
+		push(out, "\"id\":")
+		push(out, str(b.id))
+		push(out, ",")
+	}
+	push(out, "\"action\":")
+	push(out, json.quote(b.action))
+	push(out, ",\"control\":")
+	_write_control(out, b.control)
+	_write_rows(out, b.modifiers, b.triggers)
+	push(out, b.consume ? ",\"consume\":true}" : ",\"consume\":false}")
 }
 
 fn write(a: Asset) -> str {
-	let actions: [str] = []
-	for x in a.actions {
-		let out: [str] = []
-		_put(out, "name", json.quote(x.name))
-		_put(out, "type", json.quote(_word(_TYPES, x.type)))
-		_tail(out, x.modifiers, x.triggers)
-		push(actions, _object(out))
+	let out = ["{\"version\":1,\"actions\":["]
+	for i in 0..len(a.actions) {
+		let x = a.actions[i]
+		push(out, i>0 ? ",{\"name\":" : "{\"name\":")
+		push(out, json.quote(x.name))
+		push(out, ",\"type\":\"")
+		push(out, _word(_TYPES, _DEVICES, x.type))
+		push(out, "\"")
+		_write_rows(out, x.modifiers, x.triggers)
+		push(out, "}")
 	}
-	let contexts: [str] = []
-	for c in a.contexts {
-		let out: [str] = []
-		_put(out, "name", json.quote(c.name))
-		_put(out, "priority", str(c.priority))
-		_put(out, "active", str(c.active))
-		_put(out, "mappings", _row(map(c.bindings, b => _write_binding(b))))
-		push(contexts, _object(out))
+	push(out, "],\"contexts\":[")
+	for i in 0..len(a.contexts) {
+		let c = a.contexts[i]
+		push(out, i>0 ? ",{\"name\":" : "{\"name\":")
+		push(out, json.quote(c.name))
+		push(out, ",\"priority\":")
+		push(out, str(c.priority))
+		push(out, c.active ? ",\"active\":true,\"mappings\":[" : ",\"active\":false,\"mappings\":[")
+		for k in 0..len(c.bindings) {
+			if k>0 { push(out, ",") }
+			_write_binding(out, c.bindings[k])
+		}
+		push(out, "]}")
 	}
-	return "{\"version\":1,\"actions\":"+_row(actions)+",\"contexts\":"+_row(contexts)+"}"
+	push(out, "]}")
+	return join(out, "")
 }
 
 // ---------------------------------------------------------------- what a player changed
 
-fn device_of(name: str) -> int = _find(_DEVICES, name)
+fn device_of(name: str) -> int = _find(_DEVICES, _END, name)
 
-fn type_of(name: str) -> int = _find(_TYPES, name)
+fn type_of(name: str) -> int = _find(_TYPES, _DEVICES, name)
 
 fn modifier(kind: int, threshold: f32) -> Modifier {
 	let swap = kind==SWIZZLE ? 1 : 0
 	return Modifier { kind, x: 1.0, y: 1.0, z: 1.0, threshold, from_x: swap, from_y: 1-swap, from_z: 2 }
 }
 
-fn device_name(device: int) -> str = _word(_DEVICES, device)
+fn device_name(device: int) -> str = _word(_DEVICES, _END, device)
 
 fn control_names(device: int) -> str = _known(device) ? join(_names[_first[device].._first[device+1]], " ") : ""
 
 fn no_profile(fault: str) -> Profile = Profile { fault, rebindings: [], has_wish: false, enabled: true, strength: 1.0, gamepad: true, phone: true }
 
 fn read_profile(v: json.Value) -> Profile {
+	let p = _read_profile(v, false)
+	return len(p.fault)>0 ? _read_profile(v, true) : p
+}
+
+fn _read_profile(v: json.Value, exact: bool) -> Profile {
 	let fault: [str] = []
-	let p = part.Part { v, place: "inputProfile", fault }
+	let p = part.Part { v, place: "inputProfile", fault, exact }
 	let list = _rebound(p)
 	let out = Profile { fault: "", rebindings: list, has_wish: false, enabled: true, strength: 1.0, gamepad: true, phone: true }
 	if len(fault)==0&&js.has_key(v, "haptics") {
@@ -542,7 +602,22 @@ fn _rebound(p: part.Part) -> [Rebound] {
 }
 
 fn write_profile(p: Profile) -> str {
-	let list = map(p.rebindings, r => "{\"context\":"+json.quote(r.context)+",\"id\":"+str(r.id)+",\"control\":"+write_control(r.control)+"}")
-	let wish = haptics_file.write_wish(haptics_file.HapWish { strength: p.strength, enabled: p.enabled, gamepad: p.gamepad, phone: p.phone })
-	return "{\"version\":1,\"rebindings\":"+_row(list)+(p.has_wish ? ",\"haptics\":"+wish : "")+"}"
+	let out = ["{\"version\":1,\"rebindings\":["]
+	for i in 0..len(p.rebindings) {
+		let r = p.rebindings[i]
+		push(out, i>0 ? ",{\"context\":" : "{\"context\":")
+		push(out, json.quote(r.context))
+		push(out, ",\"id\":")
+		push(out, str(r.id))
+		push(out, ",\"control\":")
+		_write_control(out, r.control)
+		push(out, "}")
+	}
+	push(out, "]")
+	if p.has_wish {
+		push(out, ",\"haptics\":")
+		push(out, haptics_file.write_wish(haptics_file.HapWish { strength: p.strength, enabled: p.enabled, gamepad: p.gamepad, phone: p.phone }))
+	}
+	push(out, "}")
+	return join(out, "")
 }

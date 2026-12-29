@@ -1,0 +1,225 @@
+// The community of the example as a spectator sees it: labels over the workers, links of trust and the panel.
+// It only shows what the native module gives. No commands and no outcomes of its own.
+use math
+use native
+use ui
+use view
+
+const WORKERS = 3
+const EVENTS = 6
+
+struct State {
+	opened: bool
+	links: bool
+}
+
+value struct Point {
+	x: f64
+	y: f64
+	seen: bool
+}
+
+fn planner(id: long) -> str {
+	return match id { 1 => "GOAP", 2 => "HTN", 3 => "BT", 4 => "GOAP + Creativity", _ => "AI" }
+}
+
+fn journal(kind: long) -> str {
+	return match kind {
+		0 => "Quest started", 1 => "Stage reached", 2 => "Objective progress", 3 => "Objective done", 4 => "Quest completed",
+		5 => "Quest failed", 6 => "Quest abandoned", 7 => "Quest migrated", 8 => "Resource delivered",
+		9 => "Dialogue choice committed", _ => "Event"
+	}
+}
+
+fn status(quest: long) -> str {
+	return match quest { 0 => "Active", 1 => "Completed", 2 => "Failed", 3 => "Abandoned", _ => "Unknown" }
+}
+
+fn whole(value: int, key: str) -> long = native.whole(native.field(value, key))
+
+fn text_or(value: int, other: str) -> str = value==0 ? other : native.text(value)
+
+fn point(worker: int) -> Point {
+	if let at = view.position(whole(worker, "entity")) {
+		if let spot = view.to_screen(at.x, at.z, at.y+1.65) { return Point { x: spot.x, y: spot.y, seen: true } }
+	}
+	return Point { x: 0.0, y: 0.0, seen: false }
+}
+
+fn mood(worker: int) -> str {
+	let affect = native.field(worker, "affect")
+	if affect==0 { return "Affect unavailable" }
+	let names = ["Fear", "Anger", "Joy", "Sadness"]
+	var best = 0
+	var level = long(0)
+	for i in 0..4 {
+		let now = native.whole(native.item(affect, i))
+		if now>level {
+			best = i
+			level = now
+		}
+	}
+	if level==0 { return "Affect: neutral" }
+	return $"{names[best]} {level/10}%"
+}
+
+// x with one decimal; halves go to the even one
+fn one(x: f64) -> str {
+	let tenths = math.abs(x)*10.0
+	var n = long(math.floor(tenths))
+	let rest = tenths-f64(n)
+	if rest>0.5||(rest==0.5&&n%2==1) { n += 1 }
+	let sign = x<0.0 ? "-" : ""
+	return $"{sign}{n/10}.{n%10}"
+}
+
+fn triangle(points: [f64], colors: [u32], color: long, x1, y1, x2, y2, x3, y3: f64) {
+	push(points, x1)
+	push(points, y1)
+	push(points, x2)
+	push(points, y2)
+	push(points, x3)
+	push(points, y3)
+	for _ in 0..3 { push(colors, color) }
+}
+
+// An arrow for each contact. The two directions of a pair lie beside each other.
+fn draw_links(shown: int, workers: [Point]) {
+	let points: [f64] = []
+	let colors: [u32] = []
+	let contacts = native.field(shown, "contacts")
+	for i in 0..native.count(contacts) {
+		let edge = native.item(contacts, i)
+		let from = whole(edge, "from")-1
+		let to = whole(edge, "to")-1
+		if from<0||from>=WORKERS||to<0||to>=WORKERS { continue }
+		let a = workers[int(from)]
+		let b = workers[int(to)]
+		if !a.seen||!b.seen { continue }
+		let dx = b.x-a.x
+		let dy = b.y-a.y
+		let length = math.sqrt(dx*dx+dy*dy)
+		if length<=54.0 { continue }
+		let ux = dx/length
+		let uy = dy/length
+		let nx = -uy
+		let ny = ux
+		let ax = a.x+ux*24.0+nx*4.0
+		let ay = a.y+uy*24.0+ny*4.0
+		let bx = b.x-ux*24.0+nx*4.0
+		let by = b.y-uy*24.0+ny*4.0
+		let trust = math.clamp(native.number(native.field(edge, "trust")), 0.0, 1000.0)
+		let color = 0x70c6e800+long(math.floor(40.0+trust*150.0/1000.0))
+		triangle(points, colors, color, ax+nx, ay+ny, bx+nx, by+ny, bx-nx, by-ny)
+		triangle(points, colors, color, ax+nx, ay+ny, bx-nx, by-ny, ax-nx, ay-ny)
+		triangle(points, colors, color, bx, by, bx-ux*9.0+nx*5.0, by-uy*9.0+ny*5.0, bx-ux*9.0-nx*5.0, by-uy*9.0-ny*5.0)
+	}
+	if len(colors)>0 { view.draw(points, colors, 10) }
+}
+
+fn style(at: Point) -> str {
+	if !at.seen { return "" }
+	return $"left: {one(at.x-86.0)}dp; top: {one(at.y-48.0)}dp;"
+}
+
+fn show_worker(i: int, worker: int, at: Point, target: str) {
+	let label = planner(whole(worker, "definition"))+" / "+text_or(native.field(worker, "role"), "Member")
+	var action = text_or(native.field(worker, "action"), "Unknown")
+	let node = whole(worker, "node")
+	if node>0 { action += $" N{node}" }
+	let genome = native.field(worker, "genome")
+	if genome!=0 { action += $" | G{native.whole(genome)}" }
+	let delivered = $"{whole(worker, "delivered")}{target}"
+	let speech = native.text(native.field(worker, "speech"))
+	let npc = $"cw_npc{i}_"
+	ui.flag(npc+"visible", at.seen)
+	ui.text(npc+"style", style(at))
+	ui.text(npc+"text", $"{label} | {action} | {delivered}")
+	ui.text(npc+"mood", mood(worker))
+	ui.text(npc+"speech", speech)
+	ui.flag(npc+"speaking", speech!="")
+	ui.text($"cw_worker{i}", $"{label} | {action} | delivered {delivered}")
+}
+
+fn show_story(shown: int) {
+	let quest = native.field(shown, "quest")
+	var progress = "Not started"
+	if quest!=0 { progress = $"{status(whole(quest, "status"))} | {whole(quest, "count")} / {whole(quest, "target")}" }
+	ui.text("cw_quest", progress)
+	let review = native.number(native.field(shown, "sceneActive"))!=0.0
+	let reviewed = whole(shown, "scenesStarted")>0
+	ui.text("cw_scene", review ? "Review in progress" : reviewed ? "Review ended" : "Not started")
+	let events = native.field(shown, "journal")
+	for i in 1..EVENTS+1 {
+		let row = native.item(events, native.count(events)-i)
+		var text = ""
+		if row!=0 {
+			let kind = whole(row, "kind")
+			text = $"T{whole(row, "tick")}  {journal(kind)}"
+			if kind==2||kind==3 { text += $" {whole(row, "value")}" }
+		}
+		ui.text($"cw_event{i}", text)
+	}
+}
+
+fn show_genomes(shown: int) {
+	let generation = native.field(shown, "generation")
+	ui.text("cw_generation", generation==0 ? "Unavailable" : $"{native.whole(generation)}")
+	for i in 0..3 {
+		let g = native.item(native.field(shown, "genomes"), i)
+		var text = "Unavailable"
+		if g!=0 {
+			text = $"G{whole(g, "id")} : {whole(g, "samples")}/{whole(g, "target")}"
+			let fitness = native.field(g, "fitness")
+			if fitness!=0 { text += $" | mean {native.whole(fitness)}" }
+		}
+		ui.text($"cw_genome{i+1}", text)
+	}
+}
+
+fn show_label(s: State) {
+	ui.text("cw_links_label", s.links ? "Hide social links" : "Show social links")
+}
+
+fn frame(s: State) {
+	let shown = native.snapshot("ai_gather_lab")
+	let workers = native.field(shown, "workers")
+	if native.count(workers)!=WORKERS {
+		if s.opened { ui.close("community") }
+		s.opened = false
+		return
+	}
+	let target = native.field(shown, "deliveryTarget")
+	let each = native.whole(target)
+	let points: [Point] = []
+	for i in 0..WORKERS {
+		let worker = native.item(workers, i)
+		push(points, point(worker))
+		show_worker(i+1, worker, points[i], target==0 ? "" : $"/{each}")
+	}
+	let all = target==0 ? "" : $" / {each*WORKERS}"
+	if s.links { draw_links(shown, points) }
+	ui.text("cw_delivered", $"{whole(shown, "delivered")}{all}")
+	ui.text("cw_tick", $"{whole(shown, "tick")}")
+	show_story(shown)
+	show_genomes(shown)
+	show_label(s)
+	if !s.opened { ui.open("community") }
+	s.opened = true
+}
+
+fn start() -> State {
+	view.listen("frame")
+	view.listen("ui.cw_toggle_links")
+	return State { opened: false, links: true }
+}
+
+fn on_event(s: State, event: str) -> bool {
+	if event=="frame" {
+		frame(s)
+		return false
+	}
+	s.links = !s.links
+	show_label(s)
+	return false
+}

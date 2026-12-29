@@ -25,6 +25,7 @@
 //   SSR hit, environment atlas; storage buffers 0/1 (bindings 12/13): RtMaterialGpu[], RtInstanceGpu[];
 //   uniform block binding 16 (RtReflectionUniforms); TLAS binding 17; set 1: bindless texture table.
 #pragma once
+#include <cstdint>
 #include "RtTraversalShaders.h"
 #include "RtGeometryShaders.h"
 

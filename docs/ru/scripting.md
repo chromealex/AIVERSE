@@ -542,7 +542,6 @@ end)
 <div class="root" data-model="script">
   <div class="panel">{{params.title}}: {{trained}}
     <button data-event-click="send('rally_cry')">Rally cry</button>          <!-- rules "commands" -->
-    <button data-event-click="send('muster', {where = {x = 10, z = 12}})">Muster</button>
     <button data-event-click="event('hide')">Hide</button>
   </div>
 </div>
@@ -556,9 +555,10 @@ end)
 | `ui.on("back", fn(args))` | Esc / Android Back (Back приходит как Escape) во время матча (`playing` или `paused`). При наличии такого обработчика клиент пропускает собственную паузу / возобновление / отмену инструмента и оставляет клавишу скрипту: `args = {screen = "playing" \| "paused", platform = "android" \| "ios" \| "web" \| "macos" \| "windows" \| "linux"}`; верните `true`, чтобы также отменить текущее взаимодействие указателем (нажатие `map-drag`, перетаскивание навыка, режим инструмента). Пауза / возобновление из скрипта — через `view.ui_call('game.pause')` / `view.ui_call('game.resume')` (клиент, а также окно Game редактора, играющее как клиент, пока оно в фокусе) |
 | `view.state()` | `state` скриптов симуляции на этот тик (копия; запись в неё ничего не меняет) |
 
-`send('id', {...})` в документе отправляет скриптовую команду от имени локального игрока (текущее выделение
-добавляется как `units`, если не задано). Часть движка — `engine/ui/lib/scriptui.lua` (модель, документы)
-и `apps/client/ClientScriptUi.cpp` (мост); общие правила документов UI (стили, `@keys`,
+`send('id')` в документе отправляет скриптовую команду от имени локального игрока: текущее выделение идёт как `units`,
+остальные аргументы берут значения по умолчанию (таблицу в документе записать нельзя: команду с точкой отправляют через
+`event` и `view.send`). Часть движка — `engine/fledge/scripts/documents.fdg` (какие документы видны),
+`engine/ui/MatchDocuments.cpp` (модель) и `apps/client/ClientScriptUi.cpp` (мост); общие правила документов UI (стили, `@keys`,
 песочница) — в docs/ui-scripting.md. Пример: `templates/scripted` (`ui/hud/war.rml`).
 
 Координаты эффектов — мировые; необязательный `y` — абсолютная высота (по умолчанию 0.5,

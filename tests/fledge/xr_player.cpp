@@ -20,7 +20,7 @@ uint32_t R(uint32_t n) {
     return uint32_t(seed >> 33) % n;
 }
 float F(float size) { return (float(R(20001)) - 10000.0f) * 0.0001f * size; }
-Real N(int size) { return Real::fromRatio(int64_t(R(uint32_t(2 * size * 1024 + 1))) - size * 1024, 1024); }
+Real N(int size) { return Real::fromRatio(int64_t(R(uint32_t(size) * 2048u + 1u)) - size * 1024, 1024); }
 Vec3 V(int size) {
     Vec3 v;
     v.x = N(size);

@@ -15,6 +15,7 @@
 // player may stand, and the engine does not pick one.
 //
 // GPU-TWIN: exempt — one arc of at most a few hundred ray segments per local player per frame; control code.
+// The numbers are in Fledge: engine/fledge/xr_sim.fdg for the tick, xr_rig.fdg for the arc.
 #pragma once
 
 #include "engine/xr/XrRig.h"
@@ -56,43 +57,14 @@ struct XrTeleportResult {
 // Server-side target check: return false to refuse the landing point (e.g. not on the navigation mesh).
 using XrTeleportValidator = std::function<bool(Entity rig, const Vec3& target)>;
 
-// Count cooldowns down and apply this tick's jumps. Returns one result per command, in order.
-inline std::vector<XrTeleportResult> applyXrTeleportCommands(World& world, std::span<const XrTeleportCommand> commands,
-                                                             Real tickSeconds, const XrTeleportValidator& validate = {}) {
-    world.each<XrTeleporter>([&](Entity, XrTeleporter& t) {
-        t.cooldownLeft = fxMax(Real{}, t.cooldownLeft - tickSeconds);
-    });
-    std::vector<XrTeleportResult> results;
-    results.reserve(commands.size());
-    const Real kLimit = Real::fromInt(1000000);
-    for (const auto& c : commands) {
-        XrTeleportResult r{c.rig};
-        if (!world.alive(c.rig) || !world.has<XrRig>(c.rig) || !world.has<Transform>(c.rig) || !world.has<XrTeleporter>(c.rig)) {
-            r.reject = XrTeleportReject::NoRig;
-        } else {
-            XrTeleporter& tp = world.get<XrTeleporter>(c.rig);
-            Transform& t = world.get<Transform>(c.rig);
-            const auto finite = [&](Real v) { return v > -kLimit && v < kLimit; };
-            if (!finite(c.target.x) || !finite(c.target.y) || !finite(c.target.z) || !finite(c.turn)) {
-                r.reject = XrTeleportReject::NotFinite;
-            } else if (tp.cooldownLeft > Real{}) {
-                r.reject = XrTeleportReject::Cooldown;
-            } else if ((c.target - t.pos).length() > tp.maxDistance) {
-                r.reject = XrTeleportReject::TooFar;
-            } else if (validate && !validate(c.rig, c.target)) {
-                r.reject = XrTeleportReject::Refused;
-            } else {
-                t.pos = c.target;
-                t.prevPos = c.target;  // a jump, not motion: no interpolation streak
-                const Real half = Real::fromRatio(1, 2);
-                t.yaw = detail::wrapTurns(t.yaw + fxClamp(c.turn, -half, half));
-                tp.cooldownLeft = tp.cooldownSeconds;
-            }
-        }
-        results.push_back(r);
-    }
-    return results;
+namespace detail {
+/// A turn brought into the half circle to each side of forward.
+Real wrapTurns(Real turns);
 }
+
+// Count cooldowns down and apply this tick's jumps. Returns one result per command, in order.
+std::vector<XrTeleportResult> applyXrTeleportCommands(World& world, std::span<const XrTeleportCommand> commands,
+                                                      Real tickSeconds, const XrTeleportValidator& validate = {});
 
 // ---- Arc ------------------------------------------------------------------------------------------------
 struct XrArcHit {
@@ -125,41 +97,8 @@ struct XrTeleportArc {
 };
 
 // Cast a ballistic arc from an aim pose (forward = −Z of the orientation).
-inline XrTeleportArc computeTeleportArc(const lib::gameplay::enhanced::XrPose& aim, const XrArcRay& ray,
-                                        const XrArcNav& nav = {}, const XrTeleportArcOptions& o = {}) {
-    XrTeleportArc arc;
-    if (!aim.valid || !ray) return arc;
-    const XrVec3 dir = lib::gameplay::enhanced::xrRotate(aim.orientation, {0, 0, -1});
-    XrVec3 p = aim.position;
-    XrVec3 v{dir.x * o.launchSpeed, dir.y * o.launchSpeed, dir.z * o.launchSpeed};
-    arc.points.push_back(p);
-    const int segments = std::clamp(o.maxSegments, 1, 1000);
-    const float dt = std::clamp(o.timeStep, 0.001f, 0.25f);
-    for (int i = 0; i < segments; ++i) {
-        const XrVec3 next{p.x + v.x * dt, p.y + v.y * dt - 0.5f * o.gravity * dt * dt, p.z + v.z * dt};
-        v.y -= o.gravity * dt;
-        if (auto hit = ray(p, next)) {
-            arc.points.push_back(hit->point);
-            arc.hitPoint = hit->point;
-            const float nl = std::sqrt(hit->normal.x * hit->normal.x + hit->normal.y * hit->normal.y + hit->normal.z * hit->normal.z);
-            arc.hitNormal = nl > 1e-6f ? XrVec3{hit->normal.x / nl, hit->normal.y / nl, hit->normal.z / nl} : XrVec3{0, 1, 0};
-            const float dx = hit->point.x - aim.position.x, dz = hit->point.z - aim.position.z;
-            const float cosMax = std::cos(std::clamp(o.maxSlopeDegrees, 0.0f, 90.0f) * 0.017453292519943295f);
-            if (!hit->walkable) arc.status = XrArcStatus::Invalid;
-            else if (arc.hitNormal.y < cosMax) arc.status = XrArcStatus::TooSteep;
-            else if (std::sqrt(dx * dx + dz * dz) > o.maxDistance) arc.status = XrArcStatus::TooFar;
-            else if (nav) {
-                if (auto snapped = nav(hit->point)) { arc.target = *snapped; arc.status = XrArcStatus::Valid; }
-                else arc.status = XrArcStatus::OffNav;
-            } else { arc.target = hit->point; arc.status = XrArcStatus::Valid; }
-            return arc;
-        }
-        p = next;
-        arc.points.push_back(p);
-        if (p.y - aim.position.y < o.minDropBelowOrigin) break;
-    }
-    return arc;
-}
+XrTeleportArc computeTeleportArc(const lib::gameplay::enhanced::XrPose& aim, const XrArcRay& ray,
+                                 const XrArcNav& nav = {}, const XrTeleportArcOptions& o = {});
 
 // Adapter for the engine's physics::Scene (or anything with raycast(origin, translation, filter) returning
 // {body, point, normal, fraction}); the filter type is the scene's own.
@@ -192,44 +131,10 @@ public:
     // screen is fully faded out.
     std::optional<XrTeleportCommand> update(const lib::gameplay::enhanced::InputFlow& input,
                                             const lib::gameplay::enhanced::XrPose& aimWorld, XrVec3 headOffsetWorld,
-                                            float dt, const XrArcRay& ray, const XrArcNav& nav = {}) {
-        if (!(dt > 0) || !std::isfinite(dt)) dt = 0;
-        const auto* s = input.state(options_.aimAction);
-        const bool held = s && s->active;
-        std::optional<XrTeleportCommand> out;
-        switch (phase_) {
-        case XrTeleportPhase::Idle:
-            arc_ = {};
-            if (held) { phase_ = XrTeleportPhase::Aiming; arc_ = computeTeleportArc(aimWorld, ray, nav, options_.arc); }
-            break;
-        case XrTeleportPhase::Aiming:
-            if (held) { arc_ = computeTeleportArc(aimWorld, ray, nav, options_.arc); break; }
-            if (arc_.valid()) {
-                pending_.rig = rig_;
-                pending_.target = {xrReal(arc_.target.x - headOffsetWorld.x), xrReal(arc_.target.y), xrReal(arc_.target.z - headOffsetWorld.z)};
-                phase_ = XrTeleportPhase::FadingOut;
-                if (options_.fadeOutSeconds <= 0) { fade_ = 1; out = pending_; phase_ = XrTeleportPhase::FadingIn; }
-            } else phase_ = XrTeleportPhase::Idle;
-            arc_.points.clear();
-            break;
-        case XrTeleportPhase::FadingOut:
-            fade_ = std::min(1.0f, fade_ + dt / options_.fadeOutSeconds);
-            if (fade_ >= 1) { out = pending_; phase_ = XrTeleportPhase::FadingIn; }
-            break;
-        case XrTeleportPhase::FadingIn:
-            fade_ = options_.fadeInSeconds > 0 ? std::max(0.0f, fade_ - dt / options_.fadeInSeconds) : 0.0f;
-            if (fade_ <= 0) phase_ = XrTeleportPhase::Idle;
-            break;
-        }
-        return out;
-    }
+                                            float dt, const XrArcRay& ray, const XrArcNav& nav = {});
 
     // Focus or tracking lost: drop the aim, finish any fade without jumping.
-    void cancel() {
-        if (phase_ == XrTeleportPhase::Aiming || phase_ == XrTeleportPhase::Idle) { phase_ = XrTeleportPhase::Idle; fade_ = 0; }
-        else if (phase_ == XrTeleportPhase::FadingOut) phase_ = XrTeleportPhase::FadingIn;
-        arc_ = {};
-    }
+    void cancel();
 
     XrTeleportPhase phase() const { return phase_; }
     const XrTeleportArc& arc() const { return arc_; }  // draw while phase() == Aiming; colour by arc().valid()

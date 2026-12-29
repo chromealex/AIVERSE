@@ -150,7 +150,7 @@ bool installAsset(ei::InputFlow& input, const Asset& asset, std::string* error) 
     return true;
 }
 
-Json writeAsset(const Asset& asset) {
+std::string writeAssetText(const Asset& asset) {
     Writing w;
     w.word("");
     w.number(uint32_t(asset.actions.size()));
@@ -174,8 +174,10 @@ Json writeAsset(const Asset& asset) {
         }
     }
     const SmallMemory memory;
-    return Json::parse(text(nemi_fdg_input_write(items(std::span(w.bytes)))));
+    return text(nemi_fdg_input_write(items(std::span(w.bytes))));
 }
+
+Json writeAsset(const Asset& asset) { return Json::parse(writeAssetText(asset)); }
 
 bool readProfileText(const std::string& json, Profile& out, std::string* error) {
     const SmallMemory memory;
@@ -249,8 +251,18 @@ static ecfg::Asset preset(int kind) {
     return ecfg::asset(r);
 }
 
-ecfg::Asset characterReference() { return preset(0); }
-ecfg::Asset unitsReference() { return preset(1); }
-ecfg::Asset xrReference() { return preset(2); }
+// Each is made once.
+ecfg::Asset characterReference() {
+    static const ecfg::Asset made = preset(0);
+    return made;
+}
+ecfg::Asset unitsReference() {
+    static const ecfg::Asset made = preset(1);
+    return made;
+}
+ecfg::Asset xrReference() {
+    static const ecfg::Asset made = preset(2);
+    return made;
+}
 
 } // namespace nemi::platform::enhanced_presets

@@ -14660,6 +14660,7 @@ static float f_roundf(float v0);
 static float f_hypotf(float v0, float v1);
 static uint8_t f_is_nan(double v0);
 static tn_str * f_decimal(double v0, int32_t v1);
+static tn_str * f_short_amounts(double v0, int32_t v1);
 static tn_str * f_ratio(int64_t v0, int64_t v1, int32_t v2);
 static tn_str * f_bytes_text(int64_t v0);
 static tn_str * f_base64_encoding(tn_str * v0);
@@ -14777,7 +14778,7 @@ static void f_shader_assign_vec3(S_vec3 v0, S_vec3 v1);
 static void f_shader_assign_vec2(S_vec2 v0, S_vec2 v1);
 static inline S_vec4 f_shader_add_vec4_vec4(S_vec4 v0, S_vec4 v1);
 static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
-static uint8_t f____1306(S_40_Point v0, S_40_Point v1);
+static uint8_t f____1307(S_40_Point v0, S_40_Point v1);
 static void f_mirror_u8_(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4);
 static void f_mirror_i16_(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4);
 static void f_mirror_int_(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4);
@@ -14790,11 +14791,11 @@ static int64_t f_clamp_long_(int64_t v0, int64_t v1, int64_t v2);
 static void f_quoted_lambda(void * v0, S_14__Out * v1);
 static void f_write_lambda(void * v0, S_14__Out * v1);
 static int32_t f_names_lambda_names(void * v0, tn_arr * v1, tn_arr * v2);
-static int32_t f_names_lambda_names_1319(void * v0, tn_arr * v1, tn_arr * v2);
 static int32_t f_names_lambda_names_1320(void * v0, tn_arr * v1, tn_arr * v2);
-static tn_str * f__said_direct_1321(tn_str * v0, void * v1);
+static int32_t f_names_lambda_names_1321(void * v0, tn_arr * v1, tn_arr * v2);
 static tn_str * f__said_direct_1322(tn_str * v0, void * v1);
 static tn_str * f__said_direct_1323(tn_str * v0, void * v1);
+static tn_str * f__said_direct_1324(tn_str * v0, void * v1);
 struct c813 { tn_str * * p813; tn_str * *o813; };
 static void w813(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
 struct c813 *c = c_;
@@ -89962,7 +89963,7 @@ int32_t t26581 = v4->len;
 int64_t t26582 = ((int64_t)t26581 - (int64_t)1);
 if (__builtin_expect((uint64_t)t26582 >= (uint64_t)v4->len, 0)) tn_panic(1, 687865921, t26582, v4->len);
 S_40_Point t26583 = ((S_40_Point *)v4->p)[t26582];
-uint8_t t26584 = f____1306(t26583, v5);
+uint8_t t26584 = f____1307(t26583, v5);
 t26580 = t26584;
 }
 if (t26580) {
@@ -91483,6 +91484,52 @@ tn_str * t27074 = tn_str_int_at(b27073, v8);
 tn_str * t27075 = tn_concat_n((tn_str *[]){ v10, t27061, ((tn_str *)&s27062), t27063, t27068, t27074 }, 6);
 return t27075;
 }
+static tn_str * f_short_amounts(double v0, int32_t v1) {
+tn_str * v2;
+int32_t v3;
+tn_str * v4;
+tn_str * t27076 = f_decimal(v0, v1);
+v2 = t27076;
+int32_t t27077 = v2->len;
+v3 = t27077;
+for (;;) { 
+int32_t t27078; if (__builtin_expect(__builtin_sub_overflow(v3, 1, &t27078), 0)) tn_panic(217, 721420319, 0, 0);
+int64_t t27079 = (int64_t)t27078;
+if (__builtin_expect((uint64_t)t27079 >= (uint64_t)v2->len, 0)) tn_panic(1, 721420319, t27079, v2->len);
+int32_t t27080 = (uint8_t)v2->d[t27079];
+if (!(t27080 == 48)) break;
+int32_t t27082; if (__builtin_expect(__builtin_sub_overflow(v3, 1, &t27082), 0)) tn_panic(217, 721420319, 0, 0);
+v3 = t27082;
+}
+
+
+int32_t t27083; if (__builtin_expect(__builtin_sub_overflow(v3, 1, &t27083), 0)) tn_panic(217, 721420320, 0, 0);
+int64_t t27084 = (int64_t)t27083;
+if (__builtin_expect((uint64_t)t27084 >= (uint64_t)v2->len, 0)) tn_panic(1, 721420320, t27084, v2->len);
+int32_t t27085 = (uint8_t)v2->d[t27084];
+if ((t27085 == 46)) {
+int32_t t27086; if (__builtin_expect(__builtin_sub_overflow(v3, 1, &t27086), 0)) tn_panic(217, 721420320, 0, 0);
+v3 = t27086;
+}
+tn_str * t27087 = tn_slice(v2, 0, (int64_t)v3, 721420321);
+v4 = t27087;
+tn_str * t27088;
+static const struct { int32_t len; char d[3]; } s27089 = { 2, { 45,48,0 } };
+uint8_t t27090 = ((uint8_t)tn_streq(v4, ((tn_str *)&s27089)));
+switch (t27090) {
+case INT64_C(1):
+{
+static const struct { int32_t len; char d[2]; } s27091 = { 1, { 48,0 } };
+t27088 = ((tn_str *)&s27091);
+break;
+}
+default: {
+t27088 = v4;
+break;
+}
+}
+return t27088;
+}
 static tn_str * f_ratio(int64_t v0, int64_t v1, int32_t v2) {
 int64_t v3;
 int64_t v4;
@@ -91491,365 +91538,365 @@ int64_t v6;
 int64_t v7;
 int64_t v8;
 int64_t v9;
-int64_t t27076;
-uint8_t t27077 = (v2 == 1);
-switch (t27077) {
+int64_t t27092;
+uint8_t t27093 = (v2 == 1);
+switch (t27093) {
 case INT64_C(1):
 {
-t27076 = INT64_C(10);
+t27092 = INT64_C(10);
 break;
 }
 default: {
-t27076 = INT64_C(100);
+t27092 = INT64_C(100);
 break;
 }
 }
-v3 = t27076;
-if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 721420318, 0, 0);
-if (__builtin_expect(v1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 721420318, 0, 0);
+v3 = t27092;
+if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 721420328, 0, 0);
+if (__builtin_expect(v1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 721420328, 0, 0);
 v4 = (v0 / v1);
-if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 721420319, 0, 0);
-if (__builtin_expect(v1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 721420319, 0, 0);
+if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 721420329, 0, 0);
+if (__builtin_expect(v1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 721420329, 0, 0);
 v5 = ((v0 % v1) * v3);
-if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 721420320, 0, 0);
-if (__builtin_expect(v1 == -1 && v5 == INT64_MIN, 0)) tn_panic(3, 721420320, 0, 0);
+if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 721420330, 0, 0);
+if (__builtin_expect(v1 == -1 && v5 == INT64_MIN, 0)) tn_panic(3, 721420330, 0, 0);
 v6 = (v5 / v1);
-if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 721420321, 0, 0);
-if (__builtin_expect(v1 == -1 && v5 == INT64_MIN, 0)) tn_panic(3, 721420321, 0, 0);
+if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 721420331, 0, 0);
+if (__builtin_expect(v1 == -1 && v5 == INT64_MIN, 0)) tn_panic(3, 721420331, 0, 0);
 v7 = ((v5 % v1) * INT64_C(2));
-uint8_t t27078 = (v7 > v1);
-if (!t27078) {
-uint8_t t27079 = (v7 == v1);
-if (t27079) {
-int64_t t27080 = INT64_C(2);
-t27079 = ((v6 % t27080) != INT64_C(0));
+uint8_t t27094 = (v7 > v1);
+if (!t27094) {
+uint8_t t27095 = (v7 == v1);
+if (t27095) {
+int64_t t27096 = INT64_C(2);
+t27095 = ((v6 % t27096) != INT64_C(0));
 }
-t27078 = t27079;
+t27094 = t27095;
 }
-if (t27078) {
+if (t27094) {
 v6 = (v6 + INT64_C(1));
 }
-if (__builtin_expect(v3 == 0, 0)) tn_panic(2, 721420323, 0, 0);
-if (__builtin_expect(v3 == -1 && v6 == INT64_MIN, 0)) tn_panic(3, 721420323, 0, 0);
+if (__builtin_expect(v3 == 0, 0)) tn_panic(2, 721420333, 0, 0);
+if (__builtin_expect(v3 == -1 && v6 == INT64_MIN, 0)) tn_panic(3, 721420333, 0, 0);
 v8 = (v4 + (v6 / v3));
-if (__builtin_expect(v3 == 0, 0)) tn_panic(2, 721420324, 0, 0);
-if (__builtin_expect(v3 == -1 && v6 == INT64_MIN, 0)) tn_panic(3, 721420324, 0, 0);
+if (__builtin_expect(v3 == 0, 0)) tn_panic(2, 721420334, 0, 0);
+if (__builtin_expect(v3 == -1 && v6 == INT64_MIN, 0)) tn_panic(3, 721420334, 0, 0);
 v9 = (v6 % v3);
-_Alignas(8) char b27081[72];
-tn_str * t27082 = tn_str_int_at(b27081, v8);
-static const struct { int32_t len; char d[2]; } s27083 = { 1, { 46,0 } };
-tn_str * t27084;
-uint8_t t27085 = (v2 == 2);
-if (t27085) {
-t27085 = (v9 < INT64_C(10));
+_Alignas(8) char b27097[72];
+tn_str * t27098 = tn_str_int_at(b27097, v8);
+static const struct { int32_t len; char d[2]; } s27099 = { 1, { 46,0 } };
+tn_str * t27100;
+uint8_t t27101 = (v2 == 2);
+if (t27101) {
+t27101 = (v9 < INT64_C(10));
 }
-uint8_t t27086 = t27085;
-switch (t27086) {
+uint8_t t27102 = t27101;
+switch (t27102) {
 case INT64_C(1):
 {
-static const struct { int32_t len; char d[2]; } s27087 = { 1, { 48,0 } };
-t27084 = ((tn_str *)&s27087);
+static const struct { int32_t len; char d[2]; } s27103 = { 1, { 48,0 } };
+t27100 = ((tn_str *)&s27103);
 break;
 }
 default: {
-static const struct { int32_t len; char d[1]; } s27088 = { 0, { 0 } };
-t27084 = ((tn_str *)&s27088);
+static const struct { int32_t len; char d[1]; } s27104 = { 0, { 0 } };
+t27100 = ((tn_str *)&s27104);
 break;
 }
 }
-_Alignas(8) char b27089[72];
-tn_str * t27090 = tn_str_int_at(b27089, v9);
-tn_str * t27091 = tn_concat_n((tn_str *[]){ t27082, ((tn_str *)&s27083), t27084, t27090 }, 4);
-return t27091;
+_Alignas(8) char b27105[72];
+tn_str * t27106 = tn_str_int_at(b27105, v9);
+tn_str * t27107 = tn_concat_n((tn_str *[]){ t27098, ((tn_str *)&s27099), t27100, t27106 }, 4);
+return t27107;
 }
 static tn_str * f_bytes_text(int64_t v0) {
 if ((v0 >= ((int64_t)((uint64_t)INT64_C(1) << (30 & 63))))) {
-tn_str * t27092 = f_ratio(v0, ((int64_t)((uint64_t)INT64_C(1) << (30 & 63))), 2);
-static const struct { int32_t len; char d[4]; } s27093 = { 3, { 32,71,66,0 } };
-tn_str * t27094 = tn_concat(t27092, ((tn_str *)&s27093));
-return t27094;
-}
-if ((v0 >= ((int64_t)((uint64_t)INT64_C(1) << (20 & 63))))) {
-tn_str * t27095 = f_ratio(v0, ((int64_t)((uint64_t)INT64_C(1) << (20 & 63))), 1);
-static const struct { int32_t len; char d[4]; } s27096 = { 3, { 32,77,66,0 } };
-tn_str * t27097 = tn_concat(t27095, ((tn_str *)&s27096));
-return t27097;
-}
-if ((v0 >= INT64_C(1024))) {
-tn_str * t27098 = f_ratio(v0, INT64_C(1024), 1);
-static const struct { int32_t len; char d[4]; } s27099 = { 3, { 32,75,66,0 } };
-tn_str * t27100 = tn_concat(t27098, ((tn_str *)&s27099));
-return t27100;
-}
-_Alignas(8) char b27101[72];
-tn_str * t27102 = tn_str_int_at(b27101, v0);
-static const struct { int32_t len; char d[3]; } s27103 = { 2, { 32,66,0 } };
-tn_str * t27104 = tn_concat(t27102, ((tn_str *)&s27103));
-return t27104;
-}
-static tn_str * f_base64_encoding(tn_str * v0) {
-int32_t t27105 = v0->len;
-tn_str * t27106 = f_base64_core(v0, ((int64_t)t27105), 0);
-return t27106;
-}
-static tn_str * f_base64_url(tn_str * v0) {
-int32_t t27107 = v0->len;
-tn_str * t27108 = f_base64_core(v0, ((int64_t)t27107), 1);
-return t27108;
-}
-static tn_str * f_hex_encoding(tn_str * v0) {
-int32_t t27109 = v0->len;
-tn_str * t27110 = f_hex_core(v0, ((int64_t)t27109));
+tn_str * t27108 = f_ratio(v0, ((int64_t)((uint64_t)INT64_C(1) << (30 & 63))), 2);
+static const struct { int32_t len; char d[4]; } s27109 = { 3, { 32,71,66,0 } };
+tn_str * t27110 = tn_concat(t27108, ((tn_str *)&s27109));
 return t27110;
 }
-static uint8_t f_is_utf8_encoding(tn_str * v0) {
-int32_t t27111 = v0->len;
-uint8_t t27112 = f_is_utf8_core(v0, ((int64_t)t27111));
-return t27112;
+if ((v0 >= ((int64_t)((uint64_t)INT64_C(1) << (20 & 63))))) {
+tn_str * t27111 = f_ratio(v0, ((int64_t)((uint64_t)INT64_C(1) << (20 & 63))), 1);
+static const struct { int32_t len; char d[4]; } s27112 = { 3, { 32,77,66,0 } };
+tn_str * t27113 = tn_concat(t27111, ((tn_str *)&s27112));
+return t27113;
 }
-static tn_enum * f_from_base64_encoding(tn_str * v0) {
-int32_t t27113 = v0->len;
-tn_str * t27114 = f_from_base64_core(v0, ((int64_t)t27113), 0);
-static const struct { int32_t len; char d[7]; } s27115 = { 6, { 98,97,115,101,54,52,0 } };
-tn_enum * t27116 = f_decoded(t27114, v0, ((tn_str *)&s27115));
+if ((v0 >= INT64_C(1024))) {
+tn_str * t27114 = f_ratio(v0, INT64_C(1024), 1);
+static const struct { int32_t len; char d[4]; } s27115 = { 3, { 32,75,66,0 } };
+tn_str * t27116 = tn_concat(t27114, ((tn_str *)&s27115));
 return t27116;
 }
-static tn_enum * f_from_base64_url(tn_str * v0) {
-int32_t t27117 = v0->len;
-tn_str * t27118 = f_from_base64_core(v0, ((int64_t)t27117), 1);
-static const struct { int32_t len; char d[11]; } s27119 = { 10, { 85,82,76,32,98,97,115,101,54,52,0 } };
-tn_enum * t27120 = f_decoded(t27118, v0, ((tn_str *)&s27119));
+_Alignas(8) char b27117[72];
+tn_str * t27118 = tn_str_int_at(b27117, v0);
+static const struct { int32_t len; char d[3]; } s27119 = { 2, { 32,66,0 } };
+tn_str * t27120 = tn_concat(t27118, ((tn_str *)&s27119));
 return t27120;
+}
+static tn_str * f_base64_encoding(tn_str * v0) {
+int32_t t27121 = v0->len;
+tn_str * t27122 = f_base64_core(v0, ((int64_t)t27121), 0);
+return t27122;
+}
+static tn_str * f_base64_url(tn_str * v0) {
+int32_t t27123 = v0->len;
+tn_str * t27124 = f_base64_core(v0, ((int64_t)t27123), 1);
+return t27124;
+}
+static tn_str * f_hex_encoding(tn_str * v0) {
+int32_t t27125 = v0->len;
+tn_str * t27126 = f_hex_core(v0, ((int64_t)t27125));
+return t27126;
+}
+static uint8_t f_is_utf8_encoding(tn_str * v0) {
+int32_t t27127 = v0->len;
+uint8_t t27128 = f_is_utf8_core(v0, ((int64_t)t27127));
+return t27128;
+}
+static tn_enum * f_from_base64_encoding(tn_str * v0) {
+int32_t t27129 = v0->len;
+tn_str * t27130 = f_from_base64_core(v0, ((int64_t)t27129), 0);
+static const struct { int32_t len; char d[7]; } s27131 = { 6, { 98,97,115,101,54,52,0 } };
+tn_enum * t27132 = f_decoded(t27130, v0, ((tn_str *)&s27131));
+return t27132;
+}
+static tn_enum * f_from_base64_url(tn_str * v0) {
+int32_t t27133 = v0->len;
+tn_str * t27134 = f_from_base64_core(v0, ((int64_t)t27133), 1);
+static const struct { int32_t len; char d[11]; } s27135 = { 10, { 85,82,76,32,98,97,115,101,54,52,0 } };
+tn_enum * t27136 = f_decoded(t27134, v0, ((tn_str *)&s27135));
+return t27136;
 }
 static tn_enum * f_from_hex_encoding(tn_str * v0) {
 tn_str * v1;
-int32_t t27121 = v0->len;
-tn_str * t27122 = f_from_hex_core(v0, ((int64_t)t27121));
-v1 = t27122;
-int64_t t27123 = f_bad();
-int32_t t27124 = v0->len;
-if ((t27123 == (INT64_C(-1) - ((int64_t)t27124)))) {
-static const struct { int32_t len; char d[37]; } s27125 = { 36, { 104,101,120,32,116,101,120,116,32,104,97,115,32,97,110,32,111,100,100,32,110,117,109,98,101,114,32,111,102,32,100,105,103,105,116,115,0 } };
-tn_enum * t27126 = tn_alloc(sizeof(V3_1));
-t27126->tag = 1;
-((V3_1 *)t27126)->f0 = ((tn_str *)&s27125);
-return t27126;
+int32_t t27137 = v0->len;
+tn_str * t27138 = f_from_hex_core(v0, ((int64_t)t27137));
+v1 = t27138;
+int64_t t27139 = f_bad();
+int32_t t27140 = v0->len;
+if ((t27139 == (INT64_C(-1) - ((int64_t)t27140)))) {
+static const struct { int32_t len; char d[37]; } s27141 = { 36, { 104,101,120,32,116,101,120,116,32,104,97,115,32,97,110,32,111,100,100,32,110,117,109,98,101,114,32,111,102,32,100,105,103,105,116,115,0 } };
+tn_enum * t27142 = tn_alloc(sizeof(V3_1));
+t27142->tag = 1;
+((V3_1 *)t27142)->f0 = ((tn_str *)&s27141);
+return t27142;
 }
-static const struct { int32_t len; char d[4]; } s27127 = { 3, { 104,101,120,0 } };
-tn_enum * t27128 = f_decoded(v1, v0, ((tn_str *)&s27127));
-return t27128;
+static const struct { int32_t len; char d[4]; } s27143 = { 3, { 104,101,120,0 } };
+tn_enum * t27144 = f_decoded(v1, v0, ((tn_str *)&s27143));
+return t27144;
 }
 static void f_put_le(tn_arr * v0, int32_t v1, uint64_t v2, int32_t v3) {
 int32_t v4;
 int32_t v5;
-uint8_t t27129 = (v3 >= 1);
-if (t27129) {
-t27129 = (v3 <= 8);
+uint8_t t27145 = (v3 >= 1);
+if (t27145) {
+t27145 = (v3 <= 8);
 }
-if (__builtin_expect(!t27129, 0)) tn_panic(8, 738197539, 0, 0);
-int64_t t27130 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t27130 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197540, t27130, v0->len);
-int32_t t27131 = ((tn_u8 *)v0->p)[t27130];
-v4 = t27131;
-int32_t t27132; if (__builtin_expect(__builtin_add_overflow(v1, v3, &t27132), 0)) tn_panic(217, 738197541, 0, 0);
-int32_t t27133; if (__builtin_expect(__builtin_sub_overflow(t27132, 1, &t27133), 0)) tn_panic(217, 738197541, 0, 0);
-int64_t t27134 = (int64_t)t27133;
-if (__builtin_expect((uint64_t)t27134 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197541, t27134, v0->len);
-int32_t t27135 = ((tn_u8 *)v0->p)[t27134];
-v5 = t27135;
+if (__builtin_expect(!t27145, 0)) tn_panic(8, 738197539, 0, 0);
+int64_t t27146 = (int64_t)v1;
+if (__builtin_expect((uint64_t)t27146 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197540, t27146, v0->len);
+int32_t t27147 = ((tn_u8 *)v0->p)[t27146];
+v4 = t27147;
+int32_t t27148; if (__builtin_expect(__builtin_add_overflow(v1, v3, &t27148), 0)) tn_panic(217, 738197541, 0, 0);
+int32_t t27149; if (__builtin_expect(__builtin_sub_overflow(t27148, 1, &t27149), 0)) tn_panic(217, 738197541, 0, 0);
+int64_t t27150 = (int64_t)t27149;
+if (__builtin_expect((uint64_t)t27150 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197541, t27150, v0->len);
+int32_t t27151 = ((tn_u8 *)v0->p)[t27150];
+v5 = t27151;
 f_put_core(v0, ((int64_t)((int64_t)v1)), v2, v3, 0);
 }
 static void f_put_be(tn_arr * v0, int32_t v1, uint64_t v2, int32_t v3) {
 int32_t v4;
 int32_t v5;
-uint8_t t27136 = (v3 >= 1);
-if (t27136) {
-t27136 = (v3 <= 8);
+uint8_t t27152 = (v3 >= 1);
+if (t27152) {
+t27152 = (v3 <= 8);
 }
-if (__builtin_expect(!t27136, 0)) tn_panic(8, 738197545, 0, 0);
-int64_t t27137 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t27137 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197546, t27137, v0->len);
-int32_t t27138 = ((tn_u8 *)v0->p)[t27137];
-v4 = t27138;
-int32_t t27139; if (__builtin_expect(__builtin_add_overflow(v1, v3, &t27139), 0)) tn_panic(217, 738197547, 0, 0);
-int32_t t27140; if (__builtin_expect(__builtin_sub_overflow(t27139, 1, &t27140), 0)) tn_panic(217, 738197547, 0, 0);
-int64_t t27141 = (int64_t)t27140;
-if (__builtin_expect((uint64_t)t27141 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197547, t27141, v0->len);
-int32_t t27142 = ((tn_u8 *)v0->p)[t27141];
-v5 = t27142;
+if (__builtin_expect(!t27152, 0)) tn_panic(8, 738197545, 0, 0);
+int64_t t27153 = (int64_t)v1;
+if (__builtin_expect((uint64_t)t27153 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197546, t27153, v0->len);
+int32_t t27154 = ((tn_u8 *)v0->p)[t27153];
+v4 = t27154;
+int32_t t27155; if (__builtin_expect(__builtin_add_overflow(v1, v3, &t27155), 0)) tn_panic(217, 738197547, 0, 0);
+int32_t t27156; if (__builtin_expect(__builtin_sub_overflow(t27155, 1, &t27156), 0)) tn_panic(217, 738197547, 0, 0);
+int64_t t27157 = (int64_t)t27156;
+if (__builtin_expect((uint64_t)t27157 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197547, t27157, v0->len);
+int32_t t27158 = ((tn_u8 *)v0->p)[t27157];
+v5 = t27158;
 f_put_core(v0, ((int64_t)((int64_t)v1)), v2, v3, 1);
 }
 static uint64_t f_get_le(tn_arr * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 int32_t v4;
-uint8_t t27143 = (v2 >= 1);
-if (t27143) {
-t27143 = (v2 <= 8);
+uint8_t t27159 = (v2 >= 1);
+if (t27159) {
+t27159 = (v2 <= 8);
 }
-if (__builtin_expect(!t27143, 0)) tn_panic(8, 738197552, 0, 0);
-int64_t t27144 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t27144 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197553, t27144, v0->len);
-int32_t t27145 = ((tn_u8 *)v0->p)[t27144];
-v3 = t27145;
-int32_t t27146; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t27146), 0)) tn_panic(217, 738197554, 0, 0);
-int32_t t27147; if (__builtin_expect(__builtin_sub_overflow(t27146, 1, &t27147), 0)) tn_panic(217, 738197554, 0, 0);
-int64_t t27148 = (int64_t)t27147;
-if (__builtin_expect((uint64_t)t27148 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197554, t27148, v0->len);
-int32_t t27149 = ((tn_u8 *)v0->p)[t27148];
-v4 = t27149;
-uint64_t t27150 = f_bget(v0, ((int64_t)((int64_t)v1)), v2, 0);
-return t27150;
+if (__builtin_expect(!t27159, 0)) tn_panic(8, 738197552, 0, 0);
+int64_t t27160 = (int64_t)v1;
+if (__builtin_expect((uint64_t)t27160 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197553, t27160, v0->len);
+int32_t t27161 = ((tn_u8 *)v0->p)[t27160];
+v3 = t27161;
+int32_t t27162; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t27162), 0)) tn_panic(217, 738197554, 0, 0);
+int32_t t27163; if (__builtin_expect(__builtin_sub_overflow(t27162, 1, &t27163), 0)) tn_panic(217, 738197554, 0, 0);
+int64_t t27164 = (int64_t)t27163;
+if (__builtin_expect((uint64_t)t27164 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197554, t27164, v0->len);
+int32_t t27165 = ((tn_u8 *)v0->p)[t27164];
+v4 = t27165;
+uint64_t t27166 = f_bget(v0, ((int64_t)((int64_t)v1)), v2, 0);
+return t27166;
 }
 static uint64_t f_get_be(tn_arr * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 int32_t v4;
-uint8_t t27151 = (v2 >= 1);
-if (t27151) {
-t27151 = (v2 <= 8);
-}
-if (__builtin_expect(!t27151, 0)) tn_panic(8, 738197558, 0, 0);
-int64_t t27152 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t27152 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197559, t27152, v0->len);
-int32_t t27153 = ((tn_u8 *)v0->p)[t27152];
-v3 = t27153;
-int32_t t27154; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t27154), 0)) tn_panic(217, 738197560, 0, 0);
-int32_t t27155; if (__builtin_expect(__builtin_sub_overflow(t27154, 1, &t27155), 0)) tn_panic(217, 738197560, 0, 0);
-int64_t t27156 = (int64_t)t27155;
-if (__builtin_expect((uint64_t)t27156 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197560, t27156, v0->len);
-int32_t t27157 = ((tn_u8 *)v0->p)[t27156];
-v4 = t27157;
-uint64_t t27158 = f_bget(v0, ((int64_t)((int64_t)v1)), v2, 1);
-return t27158;
-}
-static double f_f64_from_bits(uint64_t v0) {
-double t27159 = f_f64_from(v0);
-return t27159;
-}
-static double f_f32_from_bits(uint64_t v0) {
-double t27160 = f_f32_from(v0);
-return t27160;
-}
-static uint64_t f_f64_bits_encoding(double v0) {
-uint64_t t27161 = f_f64_bits_core(v0);
-return t27161;
-}
-static uint64_t f_f32_bits_encoding(double v0) {
-uint64_t t27162 = f_f32_bits_core(v0);
-return t27162;
-}
-static tn_str * f_u16_le(int32_t v0) {
-uint8_t t27163 = (v0 >= 0);
-if (t27163) {
-t27163 = (v0 <= 65535);
-}
-if (__builtin_expect(!t27163, 0)) tn_panic(8, 738197578, 0, 0);
-tn_str * t27164 = f_le(((uint64_t)((int64_t)((int64_t)v0))), 2);
-return t27164;
-}
-static tn_str * f_u16_be(int32_t v0) {
-uint8_t t27165 = (v0 >= 0);
-if (t27165) {
-t27165 = (v0 <= 65535);
-}
-if (__builtin_expect(!t27165, 0)) tn_panic(8, 738197582, 0, 0);
-tn_str * t27166 = f_be(((uint64_t)((int64_t)((int64_t)v0))), 2);
-return t27166;
-}
-static tn_str * f_i16_le(int32_t v0) {
-uint8_t t27167 = (v0 >= (-32768));
+uint8_t t27167 = (v2 >= 1);
 if (t27167) {
-t27167 = (v0 <= 32767);
+t27167 = (v2 <= 8);
 }
-if (__builtin_expect(!t27167, 0)) tn_panic(8, 738197586, 0, 0);
-tn_str * t27168 = f_le(((uint64_t)((int64_t)((int64_t)v0))), 2);
-return t27168;
-}
-static tn_str * f_i16_be(int32_t v0) {
-uint8_t t27169 = (v0 >= (-32768));
-if (t27169) {
-t27169 = (v0 <= 32767);
-}
-if (__builtin_expect(!t27169, 0)) tn_panic(8, 738197590, 0, 0);
-tn_str * t27170 = f_be(((uint64_t)((int64_t)((int64_t)v0))), 2);
-return t27170;
-}
-static tn_str * f_i32_le(int32_t v0) {
-tn_str * t27171 = f_le(((uint64_t)((int64_t)((int64_t)v0))), 4);
-return t27171;
-}
-static tn_str * f_i32_be(int32_t v0) {
-tn_str * t27172 = f_be(((uint64_t)((int64_t)((int64_t)v0))), 4);
-return t27172;
-}
-static tn_str * f_u32_le(int64_t v0) {
-uint8_t t27173 = (v0 >= INT64_C(0));
-if (t27173) {
-t27173 = (v0 <= INT64_C(4294967295));
-}
-if (__builtin_expect(!t27173, 0)) tn_panic(8, 738197600, 0, 0);
-tn_str * t27174 = f_le(((uint64_t)v0), 4);
+if (__builtin_expect(!t27167, 0)) tn_panic(8, 738197558, 0, 0);
+int64_t t27168 = (int64_t)v1;
+if (__builtin_expect((uint64_t)t27168 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197559, t27168, v0->len);
+int32_t t27169 = ((tn_u8 *)v0->p)[t27168];
+v3 = t27169;
+int32_t t27170; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t27170), 0)) tn_panic(217, 738197560, 0, 0);
+int32_t t27171; if (__builtin_expect(__builtin_sub_overflow(t27170, 1, &t27171), 0)) tn_panic(217, 738197560, 0, 0);
+int64_t t27172 = (int64_t)t27171;
+if (__builtin_expect((uint64_t)t27172 >= (uint64_t)v0->len, 0)) tn_panic(1, 738197560, t27172, v0->len);
+int32_t t27173 = ((tn_u8 *)v0->p)[t27172];
+v4 = t27173;
+uint64_t t27174 = f_bget(v0, ((int64_t)((int64_t)v1)), v2, 1);
 return t27174;
 }
-static tn_str * f_u32_be(int64_t v0) {
-uint8_t t27175 = (v0 >= INT64_C(0));
-if (t27175) {
-t27175 = (v0 <= INT64_C(4294967295));
+static double f_f64_from_bits(uint64_t v0) {
+double t27175 = f_f64_from(v0);
+return t27175;
 }
-if (__builtin_expect(!t27175, 0)) tn_panic(8, 738197604, 0, 0);
-tn_str * t27176 = f_be(((uint64_t)v0), 4);
+static double f_f32_from_bits(uint64_t v0) {
+double t27176 = f_f32_from(v0);
 return t27176;
 }
-static tn_str * f_i64_le(int64_t v0) {
-tn_str * t27177 = f_le(((uint64_t)v0), 8);
+static uint64_t f_f64_bits_encoding(double v0) {
+uint64_t t27177 = f_f64_bits_core(v0);
 return t27177;
 }
-static tn_str * f_i64_be(int64_t v0) {
-tn_str * t27178 = f_be(((uint64_t)v0), 8);
+static uint64_t f_f32_bits_encoding(double v0) {
+uint64_t t27178 = f_f32_bits_core(v0);
 return t27178;
 }
-static tn_str * f_u64_le(uint64_t v0) {
-tn_str * t27179 = f_le(v0, 8);
-return t27179;
+static tn_str * f_u16_le(int32_t v0) {
+uint8_t t27179 = (v0 >= 0);
+if (t27179) {
+t27179 = (v0 <= 65535);
 }
-static tn_str * f_u64_be(uint64_t v0) {
-tn_str * t27180 = f_be(v0, 8);
+if (__builtin_expect(!t27179, 0)) tn_panic(8, 738197578, 0, 0);
+tn_str * t27180 = f_le(((uint64_t)((int64_t)((int64_t)v0))), 2);
 return t27180;
 }
-static tn_str * f_f32_le(double v0) {
-uint64_t t27181 = f_f32_bits_core(v0);
-tn_str * t27182 = f_le(t27181, 4);
+static tn_str * f_u16_be(int32_t v0) {
+uint8_t t27181 = (v0 >= 0);
+if (t27181) {
+t27181 = (v0 <= 65535);
+}
+if (__builtin_expect(!t27181, 0)) tn_panic(8, 738197582, 0, 0);
+tn_str * t27182 = f_be(((uint64_t)((int64_t)((int64_t)v0))), 2);
 return t27182;
 }
-static tn_str * f_f32_be(double v0) {
-uint64_t t27183 = f_f32_bits_core(v0);
-tn_str * t27184 = f_be(t27183, 4);
+static tn_str * f_i16_le(int32_t v0) {
+uint8_t t27183 = (v0 >= (-32768));
+if (t27183) {
+t27183 = (v0 <= 32767);
+}
+if (__builtin_expect(!t27183, 0)) tn_panic(8, 738197586, 0, 0);
+tn_str * t27184 = f_le(((uint64_t)((int64_t)((int64_t)v0))), 2);
 return t27184;
 }
-static tn_str * f_f64_le(double v0) {
-uint64_t t27185 = f_f64_bits_core(v0);
-tn_str * t27186 = f_le(t27185, 8);
+static tn_str * f_i16_be(int32_t v0) {
+uint8_t t27185 = (v0 >= (-32768));
+if (t27185) {
+t27185 = (v0 <= 32767);
+}
+if (__builtin_expect(!t27185, 0)) tn_panic(8, 738197590, 0, 0);
+tn_str * t27186 = f_be(((uint64_t)((int64_t)((int64_t)v0))), 2);
 return t27186;
 }
-static tn_str * f_f64_be(double v0) {
-uint64_t t27187 = f_f64_bits_core(v0);
-tn_str * t27188 = f_be(t27187, 8);
+static tn_str * f_i32_le(int32_t v0) {
+tn_str * t27187 = f_le(((uint64_t)((int64_t)((int64_t)v0))), 4);
+return t27187;
+}
+static tn_str * f_i32_be(int32_t v0) {
+tn_str * t27188 = f_be(((uint64_t)((int64_t)((int64_t)v0))), 4);
 return t27188;
 }
+static tn_str * f_u32_le(int64_t v0) {
+uint8_t t27189 = (v0 >= INT64_C(0));
+if (t27189) {
+t27189 = (v0 <= INT64_C(4294967295));
+}
+if (__builtin_expect(!t27189, 0)) tn_panic(8, 738197600, 0, 0);
+tn_str * t27190 = f_le(((uint64_t)v0), 4);
+return t27190;
+}
+static tn_str * f_u32_be(int64_t v0) {
+uint8_t t27191 = (v0 >= INT64_C(0));
+if (t27191) {
+t27191 = (v0 <= INT64_C(4294967295));
+}
+if (__builtin_expect(!t27191, 0)) tn_panic(8, 738197604, 0, 0);
+tn_str * t27192 = f_be(((uint64_t)v0), 4);
+return t27192;
+}
+static tn_str * f_i64_le(int64_t v0) {
+tn_str * t27193 = f_le(((uint64_t)v0), 8);
+return t27193;
+}
+static tn_str * f_i64_be(int64_t v0) {
+tn_str * t27194 = f_be(((uint64_t)v0), 8);
+return t27194;
+}
+static tn_str * f_u64_le(uint64_t v0) {
+tn_str * t27195 = f_le(v0, 8);
+return t27195;
+}
+static tn_str * f_u64_be(uint64_t v0) {
+tn_str * t27196 = f_be(v0, 8);
+return t27196;
+}
+static tn_str * f_f32_le(double v0) {
+uint64_t t27197 = f_f32_bits_core(v0);
+tn_str * t27198 = f_le(t27197, 4);
+return t27198;
+}
+static tn_str * f_f32_be(double v0) {
+uint64_t t27199 = f_f32_bits_core(v0);
+tn_str * t27200 = f_be(t27199, 4);
+return t27200;
+}
+static tn_str * f_f64_le(double v0) {
+uint64_t t27201 = f_f64_bits_core(v0);
+tn_str * t27202 = f_le(t27201, 8);
+return t27202;
+}
+static tn_str * f_f64_be(double v0) {
+uint64_t t27203 = f_f64_bits_core(v0);
+tn_str * t27204 = f_be(t27203, 8);
+return t27204;
+}
 static int32_t f_from_u16_le(tn_str * v0, int32_t v1) {
-uint64_t t27189 = f_get_core(v0, v1, 2, 0);
-if (__builtin_expect(t27189 > INT32_MAX, 0)) tn_panic(117, 738197633, t27189, 4);
-return ((int32_t)t27189);
+uint64_t t27205 = f_get_core(v0, v1, 2, 0);
+if (__builtin_expect(t27205 > INT32_MAX, 0)) tn_panic(117, 738197633, t27205, 4);
+return ((int32_t)t27205);
 }
 static int32_t f_from_u16_be(tn_str * v0, int32_t v1) {
-uint64_t t27190 = f_get_core(v0, v1, 2, 1);
-if (__builtin_expect(t27190 > INT32_MAX, 0)) tn_panic(117, 738197636, t27190, 4);
-return ((int32_t)t27190);
+uint64_t t27206 = f_get_core(v0, v1, 2, 1);
+if (__builtin_expect(t27206 > INT32_MAX, 0)) tn_panic(117, 738197636, t27206, 4);
+return ((int32_t)t27206);
 }
 static int32_t f_from_i16_le(tn_str * v0, int32_t v1) {
 int32_t v2;
-uint64_t t27191 = f_get_core(v0, v1, 2, 0);
-if (__builtin_expect(t27191 > INT32_MAX, 0)) tn_panic(117, 738197639, t27191, 4);
-v2 = ((int32_t)t27191);
+uint64_t t27207 = f_get_core(v0, v1, 2, 0);
+if (__builtin_expect(t27207 > INT32_MAX, 0)) tn_panic(117, 738197639, t27207, 4);
+v2 = ((int32_t)t27207);
 if ((v2 >= 32768)) {
 return (v2 - 65536);
 }
@@ -91857,99 +91904,99 @@ return v2;
 }
 static int32_t f_from_i16_be(tn_str * v0, int32_t v1) {
 int32_t v2;
-uint64_t t27192 = f_get_core(v0, v1, 2, 1);
-if (__builtin_expect(t27192 > INT32_MAX, 0)) tn_panic(117, 738197646, t27192, 4);
-v2 = ((int32_t)t27192);
+uint64_t t27208 = f_get_core(v0, v1, 2, 1);
+if (__builtin_expect(t27208 > INT32_MAX, 0)) tn_panic(117, 738197646, t27208, 4);
+v2 = ((int32_t)t27208);
 if ((v2 >= 32768)) {
 return (v2 - 65536);
 }
 return v2;
 }
 static int32_t f_from_i32_le(tn_str * v0, int32_t v1) {
-uint64_t t27193 = f_get_core(v0, v1, 4, 0);
-int64_t t27194 = (((int64_t)((uint64_t)((uint64_t)t27193 << (32 & 63)))) >> (32 & 63));
-if (__builtin_expect((int32_t)t27194 != t27194, 0)) tn_panic(17, 738197653, t27194, 4);
-return ((int32_t)t27194);
+uint64_t t27209 = f_get_core(v0, v1, 4, 0);
+int64_t t27210 = (((int64_t)((uint64_t)((uint64_t)t27209 << (32 & 63)))) >> (32 & 63));
+if (__builtin_expect((int32_t)t27210 != t27210, 0)) tn_panic(17, 738197653, t27210, 4);
+return ((int32_t)t27210);
 }
 static int32_t f_from_i32_be(tn_str * v0, int32_t v1) {
-uint64_t t27195 = f_get_core(v0, v1, 4, 1);
-int64_t t27196 = (((int64_t)((uint64_t)((uint64_t)t27195 << (32 & 63)))) >> (32 & 63));
-if (__builtin_expect((int32_t)t27196 != t27196, 0)) tn_panic(17, 738197656, t27196, 4);
-return ((int32_t)t27196);
+uint64_t t27211 = f_get_core(v0, v1, 4, 1);
+int64_t t27212 = (((int64_t)((uint64_t)((uint64_t)t27211 << (32 & 63)))) >> (32 & 63));
+if (__builtin_expect((int32_t)t27212 != t27212, 0)) tn_panic(17, 738197656, t27212, 4);
+return ((int32_t)t27212);
 }
 static int64_t f_from_u32_le(tn_str * v0, int32_t v1) {
-uint64_t t27197 = f_get_core(v0, v1, 4, 0);
-return ((int64_t)t27197);
+uint64_t t27213 = f_get_core(v0, v1, 4, 0);
+return ((int64_t)t27213);
 }
 static int64_t f_from_u32_be(tn_str * v0, int32_t v1) {
-uint64_t t27198 = f_get_core(v0, v1, 4, 1);
-return ((int64_t)t27198);
+uint64_t t27214 = f_get_core(v0, v1, 4, 1);
+return ((int64_t)t27214);
 }
 static int64_t f_from_i64_le(tn_str * v0, int32_t v1) {
-uint64_t t27199 = f_get_core(v0, v1, 8, 0);
-return ((int64_t)t27199);
+uint64_t t27215 = f_get_core(v0, v1, 8, 0);
+return ((int64_t)t27215);
 }
 static int64_t f_from_i64_be(tn_str * v0, int32_t v1) {
-uint64_t t27200 = f_get_core(v0, v1, 8, 1);
-return ((int64_t)t27200);
+uint64_t t27216 = f_get_core(v0, v1, 8, 1);
+return ((int64_t)t27216);
 }
 static uint64_t f_from_u64_le(tn_str * v0, int32_t v1) {
-uint64_t t27201 = f_get_core(v0, v1, 8, 0);
-return t27201;
+uint64_t t27217 = f_get_core(v0, v1, 8, 0);
+return t27217;
 }
 static uint64_t f_from_u64_be(tn_str * v0, int32_t v1) {
-uint64_t t27202 = f_get_core(v0, v1, 8, 1);
-return t27202;
+uint64_t t27218 = f_get_core(v0, v1, 8, 1);
+return t27218;
 }
 static double f_from_f32_le(tn_str * v0, int32_t v1) {
-uint64_t t27203 = f_get_core(v0, v1, 4, 0);
-double t27204 = f_f32_from(t27203);
-return t27204;
+uint64_t t27219 = f_get_core(v0, v1, 4, 0);
+double t27220 = f_f32_from(t27219);
+return t27220;
 }
 static double f_from_f32_be(tn_str * v0, int32_t v1) {
-uint64_t t27205 = f_get_core(v0, v1, 4, 1);
-double t27206 = f_f32_from(t27205);
-return t27206;
+uint64_t t27221 = f_get_core(v0, v1, 4, 1);
+double t27222 = f_f32_from(t27221);
+return t27222;
 }
 static double f_from_f64_le(tn_str * v0, int32_t v1) {
-uint64_t t27207 = f_get_core(v0, v1, 8, 0);
-double t27208 = f_f64_from(t27207);
-return t27208;
+uint64_t t27223 = f_get_core(v0, v1, 8, 0);
+double t27224 = f_f64_from(t27223);
+return t27224;
 }
 static double f_from_f64_be(tn_str * v0, int32_t v1) {
-uint64_t t27209 = f_get_core(v0, v1, 8, 1);
-double t27210 = f_f64_from(t27209);
-return t27210;
+uint64_t t27225 = f_get_core(v0, v1, 8, 1);
+double t27226 = f_f64_from(t27225);
+return t27226;
 }
 static uint8_t f_is_letter(int32_t v0) { return x_fdg_unicode_is_letter(v0) != 0; }
 static uint8_t f_is_digit(int32_t v0) { return x_fdg_unicode_is_digit(v0) != 0; }
 static uint8_t f_is_space(int32_t v0) { return x_fdg_unicode_is_space(v0) != 0; }
 static int32_t f_len(tn_str * v0) {
-int32_t t27211 = f_bytes(v0);
-int64_t t27212 = f_count_clusters(v0, ((int64_t)t27211));
-if (__builtin_expect((int32_t)t27212 != t27212, 0)) tn_panic(17, 754974731, t27212, 4);
-return ((int32_t)t27212);
+int32_t t27227 = f_bytes(v0);
+int64_t t27228 = f_count_clusters(v0, ((int64_t)t27227));
+if (__builtin_expect((int32_t)t27228 != t27228, 0)) tn_panic(17, 754974731, t27228, 4);
+return ((int32_t)t27228);
 }
 static int32_t f_width_unicode(tn_str * v0) {
-int32_t t27213 = f_bytes(v0);
-int64_t t27214 = f_width_core(v0, ((int64_t)t27213));
-if (__builtin_expect((int32_t)t27214 != t27214, 0)) tn_panic(17, 754974734, t27214, 4);
-return ((int32_t)t27214);
+int32_t t27229 = f_bytes(v0);
+int64_t t27230 = f_width_core(v0, ((int64_t)t27229));
+if (__builtin_expect((int32_t)t27230 != t27230, 0)) tn_panic(17, 754974734, t27230, 4);
+return ((int32_t)t27230);
 }
 static tn_str * f_upper(tn_str * v0) {
-int32_t t27215 = f_bytes(v0);
-tn_str * t27216 = f_change(v0, ((int64_t)t27215), 1);
-return t27216;
+int32_t t27231 = f_bytes(v0);
+tn_str * t27232 = f_change(v0, ((int64_t)t27231), 1);
+return t27232;
 }
 static tn_str * f_lower(tn_str * v0) {
-int32_t t27217 = f_bytes(v0);
-tn_str * t27218 = f_change(v0, ((int64_t)t27217), 0);
-return t27218;
+int32_t t27233 = f_bytes(v0);
+tn_str * t27234 = f_change(v0, ((int64_t)t27233), 0);
+return t27234;
 }
 static tn_str * f_nfc(tn_str * v0) {
-int32_t t27219 = f_bytes(v0);
-tn_str * t27220 = f_change(v0, ((int64_t)t27219), 2);
-return t27220;
+int32_t t27235 = f_bytes(v0);
+tn_str * t27236 = f_change(v0, ((int64_t)t27235), 2);
+return t27236;
 }
 static tn_arr * f_chars(tn_str * v0) {
 tn_arr * v1;
@@ -91957,29 +92004,29 @@ int32_t v2;
 int32_t v3;
 int32_t v4;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t27221 = tn_arr_new(0, 8, 754974747);
+tn_arr * t27237 = tn_arr_new(0, 8, 754974747);
 #else
-tn_arr * t27221 = tn_arr_new(0, 4, 754974747);
+tn_arr * t27237 = tn_arr_new(0, 4, 754974747);
 #endif
-v1 = t27221;
-int32_t t27222 = f_bytes(v0);
-v2 = t27222;
+v1 = t27237;
+int32_t t27238 = f_bytes(v0);
+v2 = t27238;
 v3 = 0;
 for (;;) { 
 if (!(v3 < v2)) break;
-int32_t t27224 = f_size(v0, v3, v2);
-int32_t t27225 = 1 > t27224 ? 1 : t27224;
-v4 = t27225;
-int32_t t27226; if (__builtin_expect(__builtin_add_overflow(v3, v4, &t27226), 0)) tn_panic(217, 754974752, 0, 0);
-tn_str * t27227 = tn_slice(v0, v3, (int64_t)t27226, 754974752);
+int32_t t27240 = f_size(v0, v3, v2);
+int32_t t27241 = 1 > t27240 ? 1 : t27240;
+v4 = t27241;
+int32_t t27242; if (__builtin_expect(__builtin_add_overflow(v3, v4, &t27242), 0)) tn_panic(217, 754974752, 0, 0);
+tn_str * t27243 = tn_slice(v0, v3, (int64_t)t27242, 754974752);
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(v1->len == v1->cap, 0)) tn_grow(v1, 8);
 #else
 if (__builtin_expect(v1->len == v1->cap, 0)) tn_grow(v1, 4);
 #endif
-((tn_str * *)v1->p)[v1->len++] = t27227;
-int32_t t27228; if (__builtin_expect(__builtin_add_overflow(v3, v4, &t27228), 0)) tn_panic(217, 754974753, 0, 0);
-v3 = t27228;
+((tn_str * *)v1->p)[v1->len++] = t27243;
+int32_t t27244; if (__builtin_expect(__builtin_add_overflow(v3, v4, &t27244), 0)) tn_panic(217, 754974753, 0, 0);
+v3 = t27244;
 }
 
 
@@ -91992,151 +92039,151 @@ int32_t v3;
 tn_arr * v4;
 int32_t v5;
 tn_arr * v6;
-int32_t t27229 = f_bytes(v0);
-v1 = t27229;
-tn_arr * t27230 = tn_arr_new(1, 8, 754974760);
-((int64_t *)t27230->p)[0] = INT64_C(0);
-v2 = t27230;
-int64_t t27231 = f_starts(v0, ((int64_t)v1));
-if (__builtin_expect((int32_t)t27231 != t27231, 0)) tn_panic(17, 754974761, t27231, 4);
-v3 = ((int32_t)t27231);
-tn_arr * t27232 = tn_arr_fill(v3, &(int32_t){ 0 }, 4, 754974762);
-v4 = t27232;
-int64_t t27233 = f_codes_core(v0, ((int64_t)v1), v2, v4, ((int64_t)v3));
-int64_t t27234 = (int64_t)0;
-if (__builtin_expect((uint64_t)t27234 >= (uint64_t)v2->len, 0)) tn_panic(1, 754974764, t27234, v2->len);
-int64_t t27235 = ((int64_t *)v2->p)[t27234];
-if ((t27235 == ((int64_t)v1))) {
+int32_t t27245 = f_bytes(v0);
+v1 = t27245;
+tn_arr * t27246 = tn_arr_new(1, 8, 754974760);
+((int64_t *)t27246->p)[0] = INT64_C(0);
+v2 = t27246;
+int64_t t27247 = f_starts(v0, ((int64_t)v1));
+if (__builtin_expect((int32_t)t27247 != t27247, 0)) tn_panic(17, 754974761, t27247, 4);
+v3 = ((int32_t)t27247);
+tn_arr * t27248 = tn_arr_fill(v3, &(int32_t){ 0 }, 4, 754974762);
+v4 = t27248;
+int64_t t27249 = f_codes_core(v0, ((int64_t)v1), v2, v4, ((int64_t)v3));
+int64_t t27250 = (int64_t)0;
+if (__builtin_expect((uint64_t)t27250 >= (uint64_t)v2->len, 0)) tn_panic(1, 754974764, t27250, v2->len);
+int64_t t27251 = ((int64_t *)v2->p)[t27250];
+if ((t27251 == ((int64_t)v1))) {
 return v4;
 }
-int64_t t27236 = f_count_clusters(v0, ((int64_t)v1));
-if (__builtin_expect((int32_t)t27236 != t27236, 0)) tn_panic(17, 754974766, t27236, 4);
-v5 = ((int32_t)t27236);
-tn_arr * t27237 = tn_arr_fill(v5, &(int32_t){ 0 }, 4, 754974767);
-v6 = t27237;
-int64_t t27238 = (int64_t)0;
-if (__builtin_expect((uint64_t)t27238 >= (uint64_t)v2->len, 0)) tn_panic(1, 754974768, t27238, v2->len);
-((int64_t *)v2->p)[t27238] = INT64_C(0);
-int64_t t27239 = f_codes_core(v0, ((int64_t)v1), v2, v6, ((int64_t)v5));
+int64_t t27252 = f_count_clusters(v0, ((int64_t)v1));
+if (__builtin_expect((int32_t)t27252 != t27252, 0)) tn_panic(17, 754974766, t27252, 4);
+v5 = ((int32_t)t27252);
+tn_arr * t27253 = tn_arr_fill(v5, &(int32_t){ 0 }, 4, 754974767);
+v6 = t27253;
+int64_t t27254 = (int64_t)0;
+if (__builtin_expect((uint64_t)t27254 >= (uint64_t)v2->len, 0)) tn_panic(1, 754974768, t27254, v2->len);
+((int64_t *)v2->p)[t27254] = INT64_C(0);
+int64_t t27255 = f_codes_core(v0, ((int64_t)v1), v2, v6, ((int64_t)v5));
 return v6;
 }
 static S_44_Scan * f_scan_unicode(tn_str * v0) {
-int32_t t27240 = f_bytes(v0);
-tn_arr * t27241 = tn_arr_new(1, 8, 754974784);
-((int64_t *)t27241->p)[0] = INT64_C(0);
-tn_arr * t27242 = tn_arr_fill(1024, &(int32_t){ 0 }, 4, 754974784);
-S_44_Scan * t27243 = tn_alloc(sizeof(S_44_Scan));
-t27243->f0 = v0;
-t27243->f1 = ((int64_t)((int64_t)t27240));
-t27243->f2 = t27241;
-t27243->f3 = t27242;
-t27243->f4 = 0;
-t27243->f5 = 0;
-return t27243;
+int32_t t27256 = f_bytes(v0);
+tn_arr * t27257 = tn_arr_new(1, 8, 754974784);
+((int64_t *)t27257->p)[0] = INT64_C(0);
+tn_arr * t27258 = tn_arr_fill(1024, &(int32_t){ 0 }, 4, 754974784);
+S_44_Scan * t27259 = tn_alloc(sizeof(S_44_Scan));
+t27259->f0 = v0;
+t27259->f1 = ((int64_t)((int64_t)t27256));
+t27259->f2 = t27257;
+t27259->f3 = t27258;
+t27259->f4 = 0;
+t27259->f5 = 0;
+return t27259;
 }
 static int64_t f_count_unicode(tn_str * v0, void * v1) {
 int64_t v2;
 S_44_Scan * v3;
 int32_t v4;
 v2 = INT64_C(0);
-S_44_Scan * t27244 = f_scan_unicode(v0);
-v3 = t27244;
+S_44_Scan * t27260 = f_scan_unicode(v0);
+v3 = t27260;
 for (;;) { 
 if (!1) break;
-E35 t27246 = f_next_unicode(v3);
-E35 t27247 = t27246;
-switch (t27247.tag) {
+E35 t27262 = f_next_unicode(v3);
+E35 t27263 = t27262;
+switch (t27263.tag) {
 case INT64_C(0):
 {
-v4 = t27247.v0_0;
-uint8_t t27248 = ((uint8_t (*)(void *, int32_t))*(void **)v1)(v1, v4);
-if (t27248) {
+v4 = t27263.v0_0;
+uint8_t t27264 = ((uint8_t (*)(void *, int32_t))*(void **)v1)(v1, v4);
+if (t27264) {
 v2 = (v2 + INT64_C(1));
 }
 break;
 }
 case INT64_C(1):
 {
-goto end27245;
+goto end27261;
 break;
 }
 default: __builtin_unreachable();
 }
 }
-end27245:;
+end27261:;
 
 
 return v2;
 }
 static E35 f_next_unicode(S_44_Scan * v0) {
 int32_t v1;
-int32_t t27249 = v0->f5;
-int32_t t27250 = v0->f4;
-if ((t27249 >= t27250)) {
-tn_arr * t27251 = v0->f2;
-int64_t t27252 = (int64_t)0;
-if (__builtin_expect((uint64_t)t27252 >= (uint64_t)t27251->len, 0)) tn_panic(1, 754974799, t27252, t27251->len);
-int64_t t27253 = ((int64_t *)t27251->p)[t27252];
-int64_t t27254 = v0->f1;
-if ((t27253 >= t27254)) {
+int32_t t27265 = v0->f5;
+int32_t t27266 = v0->f4;
+if ((t27265 >= t27266)) {
+tn_arr * t27267 = v0->f2;
+int64_t t27268 = (int64_t)0;
+if (__builtin_expect((uint64_t)t27268 >= (uint64_t)t27267->len, 0)) tn_panic(1, 754974799, t27268, t27267->len);
+int64_t t27269 = ((int64_t *)t27267->p)[t27268];
+int64_t t27270 = v0->f1;
+if ((t27269 >= t27270)) {
 return ((E35){ .tag = 1 });
 }
-tn_str * t27255 = v0->f0;
-int64_t t27256 = v0->f1;
-tn_arr * t27257 = v0->f2;
-tn_arr * t27258 = v0->f3;
-int64_t t27259 = f_codes_core(t27255, t27256, t27257, t27258, INT64_C(1024));
-if (__builtin_expect((int32_t)t27259 != t27259, 0)) tn_panic(17, 754974800, t27259, 4);
-v0->f4 = ((int32_t)t27259);
+tn_str * t27271 = v0->f0;
+int64_t t27272 = v0->f1;
+tn_arr * t27273 = v0->f2;
+tn_arr * t27274 = v0->f3;
+int64_t t27275 = f_codes_core(t27271, t27272, t27273, t27274, INT64_C(1024));
+if (__builtin_expect((int32_t)t27275 != t27275, 0)) tn_panic(17, 754974800, t27275, 4);
+v0->f4 = ((int32_t)t27275);
 v0->f5 = 0;
 }
-tn_arr * t27260 = v0->f3;
-int32_t t27261 = v0->f5;
-int64_t t27262 = (int64_t)t27261;
-if (__builtin_expect((uint64_t)t27262 >= (uint64_t)t27260->len, 0)) tn_panic(1, 754974803, t27262, t27260->len);
-int32_t t27263 = ((int32_t *)t27260->p)[t27262];
-v1 = t27263;
-int32_t t27264 = v0->f5;
-int32_t t27265; if (__builtin_expect(__builtin_add_overflow(t27264, 1, &t27265), 0)) tn_panic(217, 754974804, 0, 0);
-v0->f5 = t27265;
+tn_arr * t27276 = v0->f3;
+int32_t t27277 = v0->f5;
+int64_t t27278 = (int64_t)t27277;
+if (__builtin_expect((uint64_t)t27278 >= (uint64_t)t27276->len, 0)) tn_panic(1, 754974803, t27278, t27276->len);
+int32_t t27279 = ((int32_t *)t27276->p)[t27278];
+v1 = t27279;
+int32_t t27280 = v0->f5;
+int32_t t27281; if (__builtin_expect(__builtin_add_overflow(t27280, 1, &t27281), 0)) tn_panic(217, 754974804, 0, 0);
+v0->f5 = t27281;
 return ((E35){ .tag = 0, .v0_0 = v1 });
 }
 static tn_str * f_char(int32_t v0) {
-uint8_t t27266 = (v0 < 128);
-if (!t27266) {
-t27266 = (v0 > 1114111);
+uint8_t t27282 = (v0 < 128);
+if (!t27282) {
+t27282 = (v0 > 1114111);
 }
-uint8_t t27267 = t27266;
-if (!t27267) {
-uint8_t t27268 = (v0 >= 55296);
-if (t27268) {
-t27268 = (v0 <= 57343);
+uint8_t t27283 = t27282;
+if (!t27283) {
+uint8_t t27284 = (v0 >= 55296);
+if (t27284) {
+t27284 = (v0 <= 57343);
 }
-t27267 = t27268;
+t27283 = t27284;
 }
-if (t27267) {
-tn_str * t27269 = tn_chr(v0, 754974810);
-return t27269;
+if (t27283) {
+tn_str * t27285 = tn_chr(v0, 754974810);
+return t27285;
 }
 if ((v0 < 2048)) {
-tn_str * t27270 = tn_chr((192 | (v0 >> (6 & 31))), 754974813);
-tn_str * t27271 = tn_chr((128 | (v0 & 63)), 754974813);
-tn_str * t27272 = tn_concat(t27270, t27271);
-return t27272;
+tn_str * t27286 = tn_chr((192 | (v0 >> (6 & 31))), 754974813);
+tn_str * t27287 = tn_chr((128 | (v0 & 63)), 754974813);
+tn_str * t27288 = tn_concat(t27286, t27287);
+return t27288;
 }
 if ((v0 < 65536)) {
-tn_str * t27273 = tn_chr((224 | (v0 >> (12 & 31))), 754974816);
-tn_str * t27274 = tn_chr((128 | ((v0 >> (6 & 31)) & 63)), 754974816);
-tn_str * t27275 = tn_chr((128 | (v0 & 63)), 754974816);
-tn_str * t27276 = tn_concat_n((tn_str *[]){ t27273, t27274, t27275 }, 3);
-return t27276;
+tn_str * t27289 = tn_chr((224 | (v0 >> (12 & 31))), 754974816);
+tn_str * t27290 = tn_chr((128 | ((v0 >> (6 & 31)) & 63)), 754974816);
+tn_str * t27291 = tn_chr((128 | (v0 & 63)), 754974816);
+tn_str * t27292 = tn_concat_n((tn_str *[]){ t27289, t27290, t27291 }, 3);
+return t27292;
 }
-tn_str * t27277 = tn_chr((240 | (v0 >> (18 & 31))), 754974818);
-tn_str * t27278 = tn_chr((128 | ((v0 >> (12 & 31)) & 63)), 754974818);
-tn_str * t27279 = tn_chr((128 | ((v0 >> (6 & 31)) & 63)), 754974818);
-tn_str * t27280 = tn_chr((128 | (v0 & 63)), 754974818);
-tn_str * t27281 = tn_concat_n((tn_str *[]){ t27277, t27278, t27279, t27280 }, 4);
-return t27281;
+tn_str * t27293 = tn_chr((240 | (v0 >> (18 & 31))), 754974818);
+tn_str * t27294 = tn_chr((128 | ((v0 >> (12 & 31)) & 63)), 754974818);
+tn_str * t27295 = tn_chr((128 | ((v0 >> (6 & 31)) & 63)), 754974818);
+tn_str * t27296 = tn_chr((128 | (v0 & 63)), 754974818);
+tn_str * t27297 = tn_concat_n((tn_str *[]){ t27293, t27294, t27295, t27296 }, 4);
+return t27297;
 }
 static double f_sin2(double v0) { return x_fdg_math_sin2(v0); }
 static double f_cos2(double v0) { return x_fdg_math_cos2(v0); }
@@ -92158,104 +92205,104 @@ static double f_f64_from(uint64_t v0) { return x_fdg_encoding_f64_from(v0); }
 static tn_enum * f_decoded(tn_str * v0, tn_str * v1, tn_str * v2) {
 int64_t v3;
 int32_t v4;
-int64_t t27282 = f_bad();
-v3 = t27282;
+int64_t t27298 = f_bad();
+v3 = t27298;
 if ((v3 < INT64_C(0))) {
-int64_t t27283 = (INT64_C(-1) - v3);
-if (__builtin_expect((int32_t)t27283 != t27283, 0)) tn_panic(17, 788529173, t27283, 4);
-v4 = ((int32_t)t27283);
-static const struct { int32_t len; char d[5]; } s27284 = { 4, { 110,111,116,32,0 } };
-static const struct { int32_t len; char d[14]; } s27285 = { 13, { 32,97,116,32,112,111,115,105,116,105,111,110,32,0 } };
-_Alignas(8) char b27286[72];
-tn_str * t27287 = tn_str_int_at(b27286, v4);
-static const struct { int32_t len; char d[3]; } s27288 = { 2, { 58,32,0 } };
-int32_t t27289; if (__builtin_expect(__builtin_add_overflow(v4, 8, &t27289), 0)) tn_panic(217, 788529174, 0, 0);
-int32_t t27290 = v1->len;
-int32_t t27291 = t27290 < t27289 ? t27290 : t27289;
-tn_str * t27292 = tn_slice(v1, v4, (int64_t)t27291, 788529174);
-tn_str * t27293 = f_shown(t27292);
-tn_str * t27294 = tn_concat_n((tn_str *[]){ ((tn_str *)&s27284), v2, ((tn_str *)&s27285), t27287, ((tn_str *)&s27288), t27293 }, 6);
-tn_enum * t27295 = tn_alloc(sizeof(V3_1));
-t27295->tag = 1;
-((V3_1 *)t27295)->f0 = t27294;
-return t27295;
+int64_t t27299 = (INT64_C(-1) - v3);
+if (__builtin_expect((int32_t)t27299 != t27299, 0)) tn_panic(17, 788529173, t27299, 4);
+v4 = ((int32_t)t27299);
+static const struct { int32_t len; char d[5]; } s27300 = { 4, { 110,111,116,32,0 } };
+static const struct { int32_t len; char d[14]; } s27301 = { 13, { 32,97,116,32,112,111,115,105,116,105,111,110,32,0 } };
+_Alignas(8) char b27302[72];
+tn_str * t27303 = tn_str_int_at(b27302, v4);
+static const struct { int32_t len; char d[3]; } s27304 = { 2, { 58,32,0 } };
+int32_t t27305; if (__builtin_expect(__builtin_add_overflow(v4, 8, &t27305), 0)) tn_panic(217, 788529174, 0, 0);
+int32_t t27306 = v1->len;
+int32_t t27307 = t27306 < t27305 ? t27306 : t27305;
+tn_str * t27308 = tn_slice(v1, v4, (int64_t)t27307, 788529174);
+tn_str * t27309 = f_shown(t27308);
+tn_str * t27310 = tn_concat_n((tn_str *[]){ ((tn_str *)&s27300), v2, ((tn_str *)&s27301), t27303, ((tn_str *)&s27304), t27309 }, 6);
+tn_enum * t27311 = tn_alloc(sizeof(V3_1));
+t27311->tag = 1;
+((V3_1 *)t27311)->f0 = t27310;
+return t27311;
 }
-tn_enum * t27296 = tn_alloc(sizeof(V3_0));
-t27296->tag = 0;
-((V3_0 *)t27296)->f0 = v0;
-return t27296;
+tn_enum * t27312 = tn_alloc(sizeof(V3_0));
+t27312->tag = 0;
+((V3_0 *)t27312)->f0 = v0;
+return t27312;
 }
 static tn_str * f_shown(tn_str * v0) {
 tn_str * v1;
 int32_t v2;
 int own1 = 0;
-static const struct { int32_t len; char d[2]; } s27297 = { 1, { 34,0 } };
-v1 = ((tn_str *)&s27297);
+static const struct { int32_t len; char d[2]; } s27313 = { 1, { 34,0 } };
+v1 = ((tn_str *)&s27313);
 own1 = 0;
-tn_str * t27298 = v0;
-int32_t t27299 = t27298->len;
+tn_str * t27314 = v0;
+int32_t t27315 = t27314->len;
 tn_side sv0; tn_side_enter(&sv0);
-char *m27300 = tn_mark();
-for (int64_t it27298 = 0; it27298 < t27299; it27298++) { tn_release(m27300);
-v2 = (uint8_t)t27298->d[it27298];
-uint8_t t27302 = (v2 >= 32);
-if (t27302) {
-t27302 = (v2 < 127);
+char *m27316 = tn_mark();
+for (int64_t it27314 = 0; it27314 < t27315; it27314++) { tn_release(m27316);
+v2 = (uint8_t)t27314->d[it27314];
+uint8_t t27318 = (v2 >= 32);
+if (t27318) {
+t27318 = (v2 < 127);
 }
-uint8_t t27303 = t27302;
-if (t27303) {
-t27303 = (v2 != 34);
+uint8_t t27319 = t27318;
+if (t27319) {
+t27319 = (v2 != 34);
 }
-if (t27303) {
-tn_str * t27304 = tn_chr(v2, 788529182);
-v1 = tn_append_in(v1, own1, t27304, &sv0); own1 = 1;
+if (t27319) {
+tn_str * t27320 = tn_chr(v2, 788529182);
+v1 = tn_append_in(v1, own1, t27320, &sv0); own1 = 1;
 } else {
-static const struct { int32_t len; char d[3]; } s27305 = { 2, { 92,120,0 } };
-tn_str * t27306 = tn_chr(v2, 788529184);
-tn_str * t27307 = f_hex_core(t27306, INT64_C(1));
-tn_str * t27308 = tn_slice(t27307, 0, (int64_t)2, 788529184);
-v1 = tn_append_in(v1, own1, ((tn_str *)&s27305), &sv0); own1 = 1;
-v1 = tn_append_in(v1, own1, t27308, &sv0); own1 = 1;
+static const struct { int32_t len; char d[3]; } s27321 = { 2, { 92,120,0 } };
+tn_str * t27322 = tn_chr(v2, 788529184);
+tn_str * t27323 = f_hex_core(t27322, INT64_C(1));
+tn_str * t27324 = tn_slice(t27323, 0, (int64_t)2, 788529184);
+v1 = tn_append_in(v1, own1, ((tn_str *)&s27321), &sv0); own1 = 1;
+v1 = tn_append_in(v1, own1, t27324, &sv0); own1 = 1;
 }
 }
-tn_release(m27300);
+tn_release(m27316);
 tn_side_exit(&sv0);
-static const struct { int32_t len; char d[2]; } s27309 = { 1, { 34,0 } };
-tn_str * t27310 = tn_concat(v1, ((tn_str *)&s27309));
-return t27310;
+static const struct { int32_t len; char d[2]; } s27325 = { 1, { 34,0 } };
+tn_str * t27326 = tn_concat(v1, ((tn_str *)&s27325));
+return t27326;
 }
 static tn_str * f_le(uint64_t v0, int32_t v1) {
 tn_arr * v2;
-tn_arr * t27311 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 788529192);
-v2 = t27311;
+tn_arr * t27327 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 788529192);
+v2 = t27327;
 f_put_core(v2, INT64_C(0), v0, v1, 0);
-tn_str * t27312 = tn_str_bytes(v2);
-return t27312;
+tn_str * t27328 = tn_str_bytes(v2);
+return t27328;
 }
 static tn_str * f_be(uint64_t v0, int32_t v1) {
 tn_arr * v2;
-tn_arr * t27313 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 788529197);
-v2 = t27313;
+tn_arr * t27329 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 788529197);
+v2 = t27329;
 f_put_core(v2, INT64_C(0), v0, v1, 1);
-tn_str * t27314 = tn_str_bytes(v2);
-return t27314;
+tn_str * t27330 = tn_str_bytes(v2);
+return t27330;
 }
 static uint64_t f_get_core(tn_str * v0, int32_t v1, int32_t v2, uint8_t v3) {
 int32_t v4;
 int32_t v5;
-int64_t t27315 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t27315 >= (uint64_t)v0->len, 0)) tn_panic(1, 788529202, t27315, v0->len);
-int32_t t27316 = (uint8_t)v0->d[t27315];
-v4 = t27316;
-int32_t t27317; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t27317), 0)) tn_panic(217, 788529203, 0, 0);
-int32_t t27318; if (__builtin_expect(__builtin_sub_overflow(t27317, 1, &t27318), 0)) tn_panic(217, 788529203, 0, 0);
-int64_t t27319 = (int64_t)t27318;
-if (__builtin_expect((uint64_t)t27319 >= (uint64_t)v0->len, 0)) tn_panic(1, 788529203, t27319, v0->len);
-int32_t t27320 = (uint8_t)v0->d[t27319];
-v5 = t27320;
-int32_t t27321 = v0->len;
-uint64_t t27322 = f_cget(v0, ((int64_t)t27321), ((int64_t)((int64_t)v1)), v2, v3);
-return t27322;
+int64_t t27331 = (int64_t)v1;
+if (__builtin_expect((uint64_t)t27331 >= (uint64_t)v0->len, 0)) tn_panic(1, 788529202, t27331, v0->len);
+int32_t t27332 = (uint8_t)v0->d[t27331];
+v4 = t27332;
+int32_t t27333; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t27333), 0)) tn_panic(217, 788529203, 0, 0);
+int32_t t27334; if (__builtin_expect(__builtin_sub_overflow(t27333, 1, &t27334), 0)) tn_panic(217, 788529203, 0, 0);
+int64_t t27335 = (int64_t)t27334;
+if (__builtin_expect((uint64_t)t27335 >= (uint64_t)v0->len, 0)) tn_panic(1, 788529203, t27335, v0->len);
+int32_t t27336 = (uint8_t)v0->d[t27335];
+v5 = t27336;
+int32_t t27337 = v0->len;
+uint64_t t27338 = f_cget(v0, ((int64_t)t27337), ((int64_t)((int64_t)v1)), v2, v3);
+return t27338;
 }
 static int64_t f_count_clusters(tn_str * v0, int64_t v1) { return x_fdg_unicode_len((const char *)v0->d, v1); }
 static int64_t f_width_core(tn_str * v0, int64_t v1) { return x_fdg_unicode_width((const char *)v0->d, v1); }
@@ -92266,19 +92313,19 @@ static int32_t f_bytes(tn_str * v0) {
 int32_t v1;
 int32_t v2;
 v1 = 0;
-tn_str * t27323 = v0;
-int32_t t27324 = t27323->len;
-if (tn_counts(v1, INT64_C(1), t27324)) {
-for (int64_t it27323 = 0; it27323 < t27324; it27323++) { 
-v2 = (uint8_t)t27323->d[it27323];
+tn_str * t27339 = v0;
+int32_t t27340 = t27339->len;
+if (tn_counts(v1, INT64_C(1), t27340)) {
+for (int64_t it27339 = 0; it27339 < t27340; it27339++) { 
+v2 = (uint8_t)t27339->d[it27339];
 v1 = (v1 + 1);
 }
 
 } else
-for (int64_t it27323 = 0; it27323 < t27324; it27323++) { 
-v2 = (uint8_t)t27323->d[it27323];
-int32_t t27327; if (__builtin_expect(__builtin_add_overflow(v1, 1, &t27327), 0)) tn_panic(217, 805306381, 0, 0);
-v1 = t27327;
+for (int64_t it27339 = 0; it27339 < t27340; it27339++) { 
+v2 = (uint8_t)t27339->d[it27339];
+int32_t t27343; if (__builtin_expect(__builtin_add_overflow(v1, 1, &t27343), 0)) tn_panic(217, 805306381, 0, 0);
+v1 = t27343;
 }
 
 
@@ -92289,91 +92336,91 @@ int32_t v3;
 int32_t v4;
 int32_t v5;
 int32_t v6;
-int64_t t27328 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t27328 >= (uint64_t)v0->len, 0)) tn_panic(1, 805306388, t27328, v0->len);
-int32_t t27329 = (uint8_t)v0->d[t27328];
-v3 = t27329;
+int64_t t27344 = (int64_t)v1;
+if (__builtin_expect((uint64_t)t27344 >= (uint64_t)v0->len, 0)) tn_panic(1, 805306388, t27344, v0->len);
+int32_t t27345 = (uint8_t)v0->d[t27344];
+v3 = t27345;
 if ((v3 < 128)) {
 return 1;
 }
 v4 = 0;
-uint8_t t27330 = (v3 >= 194);
-if (t27330) {
-t27330 = (v3 <= 223);
+uint8_t t27346 = (v3 >= 194);
+if (t27346) {
+t27346 = (v3 <= 223);
 }
-if (t27330) {
+if (t27346) {
 v4 = 2;
 } else {
-uint8_t t27331 = (v3 >= 224);
-if (t27331) {
-t27331 = (v3 <= 239);
+uint8_t t27347 = (v3 >= 224);
+if (t27347) {
+t27347 = (v3 <= 239);
 }
-if (t27331) {
+if (t27347) {
 v4 = 3;
 } else {
-uint8_t t27332 = (v3 >= 240);
-if (t27332) {
-t27332 = (v3 <= 244);
+uint8_t t27348 = (v3 >= 240);
+if (t27348) {
+t27348 = (v3 <= 244);
 }
-if (t27332) {
+if (t27348) {
 v4 = 4;
 } else {
 return 0;
 }
 }
 }
-int32_t t27333; if (__builtin_expect(__builtin_add_overflow(v1, v4, &t27333), 0)) tn_panic(217, 805306402, 0, 0);
-if ((t27333 > v2)) {
+int32_t t27349; if (__builtin_expect(__builtin_add_overflow(v1, v4, &t27349), 0)) tn_panic(217, 805306402, 0, 0);
+if ((t27349 > v2)) {
 return 0;
 }
-int32_t t27334 = v4;
+int32_t t27350 = v4;
 {
-for (v5 = 1; v5 < t27334; v5++) { 
-int32_t t27336; if (__builtin_expect(__builtin_add_overflow(v1, v5, &t27336), 0)) tn_panic(217, 805306406, 0, 0);
-int64_t t27337 = (int64_t)t27336;
-if (__builtin_expect((uint64_t)t27337 >= (uint64_t)v0->len, 0)) tn_panic(1, 805306406, t27337, v0->len);
-int32_t t27338 = (uint8_t)v0->d[t27337];
-if (((t27338 & 192) != 128)) {
+for (v5 = 1; v5 < t27350; v5++) { 
+int32_t t27352; if (__builtin_expect(__builtin_add_overflow(v1, v5, &t27352), 0)) tn_panic(217, 805306406, 0, 0);
+int64_t t27353 = (int64_t)t27352;
+if (__builtin_expect((uint64_t)t27353 >= (uint64_t)v0->len, 0)) tn_panic(1, 805306406, t27353, v0->len);
+int32_t t27354 = (uint8_t)v0->d[t27353];
+if (((t27354 & 192) != 128)) {
 return 0;
 }
 }
 
 }
 
-int32_t t27339; if (__builtin_expect(__builtin_add_overflow(v1, 1, &t27339), 0)) tn_panic(217, 805306410, 0, 0);
-int64_t t27340 = (int64_t)t27339;
-if (__builtin_expect((uint64_t)t27340 >= (uint64_t)v0->len, 0)) tn_panic(1, 805306410, t27340, v0->len);
-int32_t t27341 = (uint8_t)v0->d[t27340];
-v6 = t27341;
-uint8_t t27342 = (v3 == 224);
-if (t27342) {
-t27342 = (v6 < 160);
+int32_t t27355; if (__builtin_expect(__builtin_add_overflow(v1, 1, &t27355), 0)) tn_panic(217, 805306410, 0, 0);
+int64_t t27356 = (int64_t)t27355;
+if (__builtin_expect((uint64_t)t27356 >= (uint64_t)v0->len, 0)) tn_panic(1, 805306410, t27356, v0->len);
+int32_t t27357 = (uint8_t)v0->d[t27356];
+v6 = t27357;
+uint8_t t27358 = (v3 == 224);
+if (t27358) {
+t27358 = (v6 < 160);
 }
-uint8_t t27343 = t27342;
-if (!t27343) {
-uint8_t t27344 = (v3 == 237);
-if (t27344) {
-t27344 = (v6 > 159);
+uint8_t t27359 = t27358;
+if (!t27359) {
+uint8_t t27360 = (v3 == 237);
+if (t27360) {
+t27360 = (v6 > 159);
 }
-t27343 = t27344;
+t27359 = t27360;
 }
-uint8_t t27345 = t27343;
-if (!t27345) {
-uint8_t t27346 = (v3 == 240);
-if (t27346) {
-t27346 = (v6 < 144);
+uint8_t t27361 = t27359;
+if (!t27361) {
+uint8_t t27362 = (v3 == 240);
+if (t27362) {
+t27362 = (v6 < 144);
 }
-t27345 = t27346;
+t27361 = t27362;
 }
-uint8_t t27347 = t27345;
-if (!t27347) {
-uint8_t t27348 = (v3 == 244);
-if (t27348) {
-t27348 = (v6 > 143);
+uint8_t t27363 = t27361;
+if (!t27363) {
+uint8_t t27364 = (v3 == 244);
+if (t27364) {
+t27364 = (v6 > 143);
 }
-t27347 = t27348;
+t27363 = t27364;
 }
-if (t27347) {
+if (t27363) {
 return 0;
 }
 return v4;
@@ -92382,13 +92429,13 @@ static int64_t f_shader_u32(int64_t v0) {
 return (v0 & INT64_C(4294967295));
 }
 static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1) {
-float t27349 = v0.f0;
-float t27350 = v1.f0;
-float t27351 = v0.f1;
-float t27352 = v1.f1;
-float t27353 = v0.f2;
-float t27354 = v1.f2;
-return ((S_vec3){ .f0 = (t27349 - t27350), .f1 = (t27351 - t27352), .f2 = (t27353 - t27354) });
+float t27365 = v0.f0;
+float t27366 = v1.f0;
+float t27367 = v0.f1;
+float t27368 = v1.f1;
+float t27369 = v0.f2;
+float t27370 = v1.f2;
+return ((S_vec3){ .f0 = (t27365 - t27366), .f1 = (t27367 - t27368), .f2 = (t27369 - t27370) });
 }
 static inline S_vec4 f_shader_new_vec4_float_float_float_float(float v0, float v1, float v2, float v3) {
 return ((S_vec4){ .f0 = v0, .f1 = v1, .f2 = v2, .f3 = v3 });
@@ -92406,194 +92453,194 @@ static inline S_vec2 f_shader_new_vec2_float_float(float v0, float v1) {
 return ((S_vec2){ .f0 = v0, .f1 = v1 });
 }
 static inline S_vec3 f_shader_neg_vec3(S_vec3 v0) {
-float t27355 = v0.f0;
-float t27356 = v0.f1;
-float t27357 = v0.f2;
-return ((S_vec3){ .f0 = (- t27355), .f1 = (- t27356), .f2 = (- t27357) });
+float t27371 = v0.f0;
+float t27372 = v0.f1;
+float t27373 = v0.f2;
+return ((S_vec3){ .f0 = (- t27371), .f1 = (- t27372), .f2 = (- t27373) });
 }
 static inline S_vec4 f_shader_mul_vec4_vec4(S_vec4 v0, S_vec4 v1) {
-float t27358 = v0.f0;
-float t27359 = v1.f0;
-float t27360 = v0.f1;
-float t27361 = v1.f1;
-float t27362 = v0.f2;
-float t27363 = v1.f2;
-float t27364 = v0.f3;
-float t27365 = v1.f3;
-return ((S_vec4){ .f0 = (t27358 * t27359), .f1 = (t27360 * t27361), .f2 = (t27362 * t27363), .f3 = (t27364 * t27365) });
+float t27374 = v0.f0;
+float t27375 = v1.f0;
+float t27376 = v0.f1;
+float t27377 = v1.f1;
+float t27378 = v0.f2;
+float t27379 = v1.f2;
+float t27380 = v0.f3;
+float t27381 = v1.f3;
+return ((S_vec4){ .f0 = (t27374 * t27375), .f1 = (t27376 * t27377), .f2 = (t27378 * t27379), .f3 = (t27380 * t27381) });
 }
 static inline S_vec4 f_shader_mul_vec4_float(S_vec4 v0, float v1) {
-float t27366 = v0.f0;
-float t27367 = v0.f1;
-float t27368 = v0.f2;
-float t27369 = v0.f3;
-return ((S_vec4){ .f0 = (t27366 * v1), .f1 = (t27367 * v1), .f2 = (t27368 * v1), .f3 = (t27369 * v1) });
+float t27382 = v0.f0;
+float t27383 = v0.f1;
+float t27384 = v0.f2;
+float t27385 = v0.f3;
+return ((S_vec4){ .f0 = (t27382 * v1), .f1 = (t27383 * v1), .f2 = (t27384 * v1), .f3 = (t27385 * v1) });
 }
 static inline S_vec3 f_shader_mul_vec3_float(S_vec3 v0, float v1) {
-float t27370 = v0.f0;
-float t27371 = v0.f1;
-float t27372 = v0.f2;
-return ((S_vec3){ .f0 = (t27370 * v1), .f1 = (t27371 * v1), .f2 = (t27372 * v1) });
+float t27386 = v0.f0;
+float t27387 = v0.f1;
+float t27388 = v0.f2;
+return ((S_vec3){ .f0 = (t27386 * v1), .f1 = (t27387 * v1), .f2 = (t27388 * v1) });
 }
 static float f_shader_fn_length_vec3(S_vec3 v0) {
-float t27373 = f_shader_fn_dot_vec3_vec3(v0, v0);
-float t27374 = sqrtf(t27373);
-return t27374;
+float t27389 = f_shader_fn_dot_vec3_vec3(v0, v0);
+float t27390 = sqrtf(t27389);
+return t27390;
 }
 static float f_shader_fn_dot_vec3_vec3(S_vec3 v0, S_vec3 v1) {
-float t27375 = v0.f0;
-float t27376 = v1.f0;
-float t27377 = v0.f1;
-float t27378 = v1.f1;
-float t27379 = v0.f2;
-float t27380 = v1.f2;
-return (((t27375 * t27376) + (t27377 * t27378)) + (t27379 * t27380));
+float t27391 = v0.f0;
+float t27392 = v1.f0;
+float t27393 = v0.f1;
+float t27394 = v1.f1;
+float t27395 = v0.f2;
+float t27396 = v1.f2;
+return (((t27391 * t27392) + (t27393 * t27394)) + (t27395 * t27396));
 }
 static inline S_vec3 f_shader_fn_cross_vec3_vec3(S_vec3 v0, S_vec3 v1) {
-float t27381 = v0.f1;
-float t27382 = v1.f2;
-float t27383 = v0.f2;
-float t27384 = v1.f1;
-float t27385 = v0.f2;
-float t27386 = v1.f0;
-float t27387 = v0.f0;
-float t27388 = v1.f2;
-float t27389 = v0.f0;
-float t27390 = v1.f1;
-float t27391 = v0.f1;
-float t27392 = v1.f0;
-S_vec3 t27393 = (S_vec3){ .f0 = ((t27381 * t27382) - (t27383 * t27384)), .f1 = ((t27385 * t27386) - (t27387 * t27388)), .f2 = ((t27389 * t27390) - (t27391 * t27392)) };
-return t27393;
+float t27397 = v0.f1;
+float t27398 = v1.f2;
+float t27399 = v0.f2;
+float t27400 = v1.f1;
+float t27401 = v0.f2;
+float t27402 = v1.f0;
+float t27403 = v0.f0;
+float t27404 = v1.f2;
+float t27405 = v0.f0;
+float t27406 = v1.f1;
+float t27407 = v0.f1;
+float t27408 = v1.f0;
+S_vec3 t27409 = (S_vec3){ .f0 = ((t27397 * t27398) - (t27399 * t27400)), .f1 = ((t27401 * t27402) - (t27403 * t27404)), .f2 = ((t27405 * t27406) - (t27407 * t27408)) };
+return t27409;
 }
 static tn_arr * f_shader_fill_vec4(int32_t v0, S_vec4 v1) { return tn_arr_fill(v0 > 0 ? v0 : 0, &v1, sizeof(S_vec4), 16777217); }
 static inline S_vec4 f_shader_copy_vec4(S_vec4 v0) {
-float t27394 = v0.f0;
-float t27395 = v0.f1;
-float t27396 = v0.f2;
-float t27397 = v0.f3;
-return ((S_vec4){ .f0 = t27394, .f1 = t27395, .f2 = t27396, .f3 = t27397 });
+float t27410 = v0.f0;
+float t27411 = v0.f1;
+float t27412 = v0.f2;
+float t27413 = v0.f3;
+return ((S_vec4){ .f0 = t27410, .f1 = t27411, .f2 = t27412, .f3 = t27413 });
 }
 static inline S_vec4 f_shader_div_vec4_float(S_vec4 v0, float v1) {
-float t27398 = v0.f0;
-float t27399 = v0.f1;
-float t27400 = v0.f2;
-float t27401 = v0.f3;
-return ((S_vec4){ .f0 = (t27398 / v1), .f1 = (t27399 / v1), .f2 = (t27400 / v1), .f3 = (t27401 / v1) });
+float t27414 = v0.f0;
+float t27415 = v0.f1;
+float t27416 = v0.f2;
+float t27417 = v0.f3;
+return ((S_vec4){ .f0 = (t27414 / v1), .f1 = (t27415 / v1), .f2 = (t27416 / v1), .f3 = (t27417 / v1) });
 }
 static int64_t f_shader_cvt_u32_int(int32_t v0) {
 return (((int64_t)((int64_t)v0)) & INT64_C(4294967295));
 }
 static inline S_vec3 f_shader_copy_vec3(S_vec3 v0) {
-float t27402 = v0.f0;
-float t27403 = v0.f1;
-float t27404 = v0.f2;
-return ((S_vec3){ .f0 = t27402, .f1 = t27403, .f2 = t27404 });
+float t27418 = v0.f0;
+float t27419 = v0.f1;
+float t27420 = v0.f2;
+return ((S_vec3){ .f0 = t27418, .f1 = t27419, .f2 = t27420 });
 }
 static inline S_vec2 f_shader_copy_vec2(S_vec2 v0) {
-float t27405 = v0.f0;
-float t27406 = v0.f1;
-return ((S_vec2){ .f0 = t27405, .f1 = t27406 });
+float t27421 = v0.f0;
+float t27422 = v0.f1;
+return ((S_vec2){ .f0 = t27421, .f1 = t27422 });
 }
 static void f_shader_assign_vec4(S_vec4 v0, S_vec4 v1) {
-float t27407 = v1.f0;
-v0.f0 = t27407;
-float t27408 = v1.f1;
-v0.f1 = t27408;
-float t27409 = v1.f2;
-v0.f2 = t27409;
-float t27410 = v1.f3;
-v0.f3 = t27410;
+float t27423 = v1.f0;
+v0.f0 = t27423;
+float t27424 = v1.f1;
+v0.f1 = t27424;
+float t27425 = v1.f2;
+v0.f2 = t27425;
+float t27426 = v1.f3;
+v0.f3 = t27426;
 }
 static void f_shader_assign_vec3(S_vec3 v0, S_vec3 v1) {
-float t27411 = v1.f0;
-v0.f0 = t27411;
-float t27412 = v1.f1;
-v0.f1 = t27412;
-float t27413 = v1.f2;
-v0.f2 = t27413;
+float t27427 = v1.f0;
+v0.f0 = t27427;
+float t27428 = v1.f1;
+v0.f1 = t27428;
+float t27429 = v1.f2;
+v0.f2 = t27429;
 }
 static void f_shader_assign_vec2(S_vec2 v0, S_vec2 v1) {
-float t27414 = v1.f0;
-v0.f0 = t27414;
-float t27415 = v1.f1;
-v0.f1 = t27415;
+float t27430 = v1.f0;
+v0.f0 = t27430;
+float t27431 = v1.f1;
+v0.f1 = t27431;
 }
 static inline S_vec4 f_shader_add_vec4_vec4(S_vec4 v0, S_vec4 v1) {
-float t27416 = v0.f0;
-float t27417 = v1.f0;
-float t27418 = v0.f1;
-float t27419 = v1.f1;
-float t27420 = v0.f2;
-float t27421 = v1.f2;
-float t27422 = v0.f3;
-float t27423 = v1.f3;
-return ((S_vec4){ .f0 = (t27416 + t27417), .f1 = (t27418 + t27419), .f2 = (t27420 + t27421), .f3 = (t27422 + t27423) });
+float t27432 = v0.f0;
+float t27433 = v1.f0;
+float t27434 = v0.f1;
+float t27435 = v1.f1;
+float t27436 = v0.f2;
+float t27437 = v1.f2;
+float t27438 = v0.f3;
+float t27439 = v1.f3;
+return ((S_vec4){ .f0 = (t27432 + t27433), .f1 = (t27434 + t27435), .f2 = (t27436 + t27437), .f3 = (t27438 + t27439) });
 }
 static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1) {
-float t27424 = v0.f0;
-float t27425 = v1.f0;
-float t27426 = v0.f1;
-float t27427 = v1.f1;
-float t27428 = v0.f2;
-float t27429 = v1.f2;
-return ((S_vec3){ .f0 = (t27424 + t27425), .f1 = (t27426 + t27427), .f2 = (t27428 + t27429) });
+float t27440 = v0.f0;
+float t27441 = v1.f0;
+float t27442 = v0.f1;
+float t27443 = v1.f1;
+float t27444 = v0.f2;
+float t27445 = v1.f2;
+return ((S_vec3){ .f0 = (t27440 + t27441), .f1 = (t27442 + t27443), .f2 = (t27444 + t27445) });
 }
-static uint8_t f____1306(S_40_Point v0, S_40_Point v1) {
-uint8_t t27430 = f___(v0, v1);
-return (!t27430);
+static uint8_t f____1307(S_40_Point v0, S_40_Point v1) {
+uint8_t t27446 = f___(v0, v1);
+return (!t27446);
 }
 static void f_mirror_u8_(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4) {
 int32_t v5;
 int32_t v6;
 int32_t v7;
 int32_t v8;
-int32_t t27431 = v2;
-int64_t l27432 = v0->len; void *d27432 = v0->p;
+int32_t t27447 = v2;
+int64_t l27448 = v0->len; void *d27448 = v0->p;
 {
-for (v5 = 0; v5 < t27431; v5++) { 
-int32_t t27434; if (__builtin_expect(__builtin_mul_overflow(v5, v1, &t27434), 0)) tn_panic(217, 234881102, 0, 0);
-v6 = t27434;
-int32_t t27435;
-uint8_t t27436 = v4;
-switch (t27436) {
+for (v5 = 0; v5 < t27447; v5++) { 
+int32_t t27450; if (__builtin_expect(__builtin_mul_overflow(v5, v1, &t27450), 0)) tn_panic(217, 234881102, 0, 0);
+v6 = t27450;
+int32_t t27451;
+uint8_t t27452 = v4;
+switch (t27452) {
 case INT64_C(1):
 {
-int32_t t27437; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27437), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27438; if (__builtin_expect(__builtin_sub_overflow(t27437, v5, &t27438), 0)) tn_panic(217, 234881103, 0, 0);
-t27435 = t27438;
+int32_t t27453; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27453), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27454; if (__builtin_expect(__builtin_sub_overflow(t27453, v5, &t27454), 0)) tn_panic(217, 234881103, 0, 0);
+t27451 = t27454;
 break;
 }
 default: {
-t27435 = v5;
+t27451 = v5;
 break;
 }
 }
-int32_t t27439; if (__builtin_expect(__builtin_mul_overflow(t27435, v1, &t27439), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27440; if (__builtin_expect(__builtin_add_overflow(t27439, v1, &t27440), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27441; if (__builtin_expect(__builtin_sub_overflow(t27440, 1, &t27441), 0)) tn_panic(217, 234881103, 0, 0);
-v7 = t27441;
-int32_t t27442 = v1;
-int64_t t27443 = v6;
-int64_t t27444 = INT64_C(0) + t27443;
-if (__builtin_expect_with_probability(tn_fits_int(t27444, v3, t27442) && tn_fits(t27444, v3, t27442, l27432), 1, 1.0)) {
-for (v8 = v3; v8 < t27442; v8++) { 
-int64_t t27446 = ((int64_t)v6 + (int64_t)v8);
-int32_t t27447; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27447), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27448 = (int64_t)t27447;
-if (__builtin_expect((uint64_t)t27448 >= (uint64_t)l27432, 0)) tn_panic(1, 234881104, t27448, l27432);
-int32_t t27449 = ((tn_u8 *)d27432)[t27448];
-((tn_u8 *)d27432)[t27446] = t27449;
+int32_t t27455; if (__builtin_expect(__builtin_mul_overflow(t27451, v1, &t27455), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27456; if (__builtin_expect(__builtin_add_overflow(t27455, v1, &t27456), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27457; if (__builtin_expect(__builtin_sub_overflow(t27456, 1, &t27457), 0)) tn_panic(217, 234881103, 0, 0);
+v7 = t27457;
+int32_t t27458 = v1;
+int64_t t27459 = v6;
+int64_t t27460 = INT64_C(0) + t27459;
+if (__builtin_expect_with_probability(tn_fits_int(t27460, v3, t27458) && tn_fits(t27460, v3, t27458, l27448), 1, 1.0)) {
+for (v8 = v3; v8 < t27458; v8++) { 
+int64_t t27462 = ((int64_t)v6 + (int64_t)v8);
+int32_t t27463; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27463), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27464 = (int64_t)t27463;
+if (__builtin_expect((uint64_t)t27464 >= (uint64_t)l27448, 0)) tn_panic(1, 234881104, t27464, l27448);
+int32_t t27465 = ((tn_u8 *)d27448)[t27464];
+((tn_u8 *)d27448)[t27462] = t27465;
 }
 } else {
-for (v8 = v3; v8 < t27442; v8++) { 
-int32_t t27451; if (__builtin_expect(__builtin_add_overflow(v6, v8, &t27451), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27452 = (int64_t)t27451;
-int32_t t27453; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27453), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27454 = (int64_t)t27453;
-if (__builtin_expect((uint64_t)t27454 >= (uint64_t)l27432, 0)) tn_panic(1, 234881104, t27454, l27432);
-int32_t t27455 = ((tn_u8 *)d27432)[t27454];
-if (__builtin_expect((uint64_t)t27452 >= (uint64_t)l27432, 0)) tn_panic(1, 234881104, t27452, l27432);
-((tn_u8 *)d27432)[t27452] = t27455;
+for (v8 = v3; v8 < t27458; v8++) { 
+int32_t t27467; if (__builtin_expect(__builtin_add_overflow(v6, v8, &t27467), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27468 = (int64_t)t27467;
+int32_t t27469; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27469), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27470 = (int64_t)t27469;
+if (__builtin_expect((uint64_t)t27470 >= (uint64_t)l27448, 0)) tn_panic(1, 234881104, t27470, l27448);
+int32_t t27471 = ((tn_u8 *)d27448)[t27470];
+if (__builtin_expect((uint64_t)t27468 >= (uint64_t)l27448, 0)) tn_panic(1, 234881104, t27468, l27448);
+((tn_u8 *)d27448)[t27468] = t27471;
 }
 
 }
@@ -92608,53 +92655,53 @@ int32_t v5;
 int32_t v6;
 int32_t v7;
 int32_t v8;
-int32_t t27456 = v2;
-int64_t l27457 = v0->len; void *d27457 = v0->p;
+int32_t t27472 = v2;
+int64_t l27473 = v0->len; void *d27473 = v0->p;
 {
-for (v5 = 0; v5 < t27456; v5++) { 
-int32_t t27459; if (__builtin_expect(__builtin_mul_overflow(v5, v1, &t27459), 0)) tn_panic(217, 234881102, 0, 0);
-v6 = t27459;
-int32_t t27460;
-uint8_t t27461 = v4;
-switch (t27461) {
+for (v5 = 0; v5 < t27472; v5++) { 
+int32_t t27475; if (__builtin_expect(__builtin_mul_overflow(v5, v1, &t27475), 0)) tn_panic(217, 234881102, 0, 0);
+v6 = t27475;
+int32_t t27476;
+uint8_t t27477 = v4;
+switch (t27477) {
 case INT64_C(1):
 {
-int32_t t27462; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27462), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27463; if (__builtin_expect(__builtin_sub_overflow(t27462, v5, &t27463), 0)) tn_panic(217, 234881103, 0, 0);
-t27460 = t27463;
+int32_t t27478; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27478), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27479; if (__builtin_expect(__builtin_sub_overflow(t27478, v5, &t27479), 0)) tn_panic(217, 234881103, 0, 0);
+t27476 = t27479;
 break;
 }
 default: {
-t27460 = v5;
+t27476 = v5;
 break;
 }
 }
-int32_t t27464; if (__builtin_expect(__builtin_mul_overflow(t27460, v1, &t27464), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27465; if (__builtin_expect(__builtin_add_overflow(t27464, v1, &t27465), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27466; if (__builtin_expect(__builtin_sub_overflow(t27465, 1, &t27466), 0)) tn_panic(217, 234881103, 0, 0);
-v7 = t27466;
-int32_t t27467 = v1;
-int64_t t27468 = v6;
-int64_t t27469 = INT64_C(0) + t27468;
-if (__builtin_expect_with_probability(tn_fits_int(t27469, v3, t27467) && tn_fits(t27469, v3, t27467, l27457), 1, 1.0)) {
-for (v8 = v3; v8 < t27467; v8++) { 
-int64_t t27471 = ((int64_t)v6 + (int64_t)v8);
-int32_t t27472; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27472), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27473 = (int64_t)t27472;
-if (__builtin_expect((uint64_t)t27473 >= (uint64_t)l27457, 0)) tn_panic(1, 234881104, t27473, l27457);
-int32_t t27474 = ((int16_t *)d27457)[t27473];
-((int16_t *)d27457)[t27471] = t27474;
+int32_t t27480; if (__builtin_expect(__builtin_mul_overflow(t27476, v1, &t27480), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27481; if (__builtin_expect(__builtin_add_overflow(t27480, v1, &t27481), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27482; if (__builtin_expect(__builtin_sub_overflow(t27481, 1, &t27482), 0)) tn_panic(217, 234881103, 0, 0);
+v7 = t27482;
+int32_t t27483 = v1;
+int64_t t27484 = v6;
+int64_t t27485 = INT64_C(0) + t27484;
+if (__builtin_expect_with_probability(tn_fits_int(t27485, v3, t27483) && tn_fits(t27485, v3, t27483, l27473), 1, 1.0)) {
+for (v8 = v3; v8 < t27483; v8++) { 
+int64_t t27487 = ((int64_t)v6 + (int64_t)v8);
+int32_t t27488; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27488), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27489 = (int64_t)t27488;
+if (__builtin_expect((uint64_t)t27489 >= (uint64_t)l27473, 0)) tn_panic(1, 234881104, t27489, l27473);
+int32_t t27490 = ((int16_t *)d27473)[t27489];
+((int16_t *)d27473)[t27487] = t27490;
 }
 } else {
-for (v8 = v3; v8 < t27467; v8++) { 
-int32_t t27476; if (__builtin_expect(__builtin_add_overflow(v6, v8, &t27476), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27477 = (int64_t)t27476;
-int32_t t27478; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27478), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27479 = (int64_t)t27478;
-if (__builtin_expect((uint64_t)t27479 >= (uint64_t)l27457, 0)) tn_panic(1, 234881104, t27479, l27457);
-int32_t t27480 = ((int16_t *)d27457)[t27479];
-if (__builtin_expect((uint64_t)t27477 >= (uint64_t)l27457, 0)) tn_panic(1, 234881104, t27477, l27457);
-((int16_t *)d27457)[t27477] = t27480;
+for (v8 = v3; v8 < t27483; v8++) { 
+int32_t t27492; if (__builtin_expect(__builtin_add_overflow(v6, v8, &t27492), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27493 = (int64_t)t27492;
+int32_t t27494; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27494), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27495 = (int64_t)t27494;
+if (__builtin_expect((uint64_t)t27495 >= (uint64_t)l27473, 0)) tn_panic(1, 234881104, t27495, l27473);
+int32_t t27496 = ((int16_t *)d27473)[t27495];
+if (__builtin_expect((uint64_t)t27493 >= (uint64_t)l27473, 0)) tn_panic(1, 234881104, t27493, l27473);
+((int16_t *)d27473)[t27493] = t27496;
 }
 
 }
@@ -92669,53 +92716,53 @@ int32_t v5;
 int32_t v6;
 int32_t v7;
 int32_t v8;
-int32_t t27481 = v2;
-int64_t l27482 = v0->len; void *d27482 = v0->p;
+int32_t t27497 = v2;
+int64_t l27498 = v0->len; void *d27498 = v0->p;
 {
-for (v5 = 0; v5 < t27481; v5++) { 
-int32_t t27484; if (__builtin_expect(__builtin_mul_overflow(v5, v1, &t27484), 0)) tn_panic(217, 234881102, 0, 0);
-v6 = t27484;
-int32_t t27485;
-uint8_t t27486 = v4;
-switch (t27486) {
+for (v5 = 0; v5 < t27497; v5++) { 
+int32_t t27500; if (__builtin_expect(__builtin_mul_overflow(v5, v1, &t27500), 0)) tn_panic(217, 234881102, 0, 0);
+v6 = t27500;
+int32_t t27501;
+uint8_t t27502 = v4;
+switch (t27502) {
 case INT64_C(1):
 {
-int32_t t27487; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27487), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27488; if (__builtin_expect(__builtin_sub_overflow(t27487, v5, &t27488), 0)) tn_panic(217, 234881103, 0, 0);
-t27485 = t27488;
+int32_t t27503; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27503), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27504; if (__builtin_expect(__builtin_sub_overflow(t27503, v5, &t27504), 0)) tn_panic(217, 234881103, 0, 0);
+t27501 = t27504;
 break;
 }
 default: {
-t27485 = v5;
+t27501 = v5;
 break;
 }
 }
-int32_t t27489; if (__builtin_expect(__builtin_mul_overflow(t27485, v1, &t27489), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27490; if (__builtin_expect(__builtin_add_overflow(t27489, v1, &t27490), 0)) tn_panic(217, 234881103, 0, 0);
-int32_t t27491; if (__builtin_expect(__builtin_sub_overflow(t27490, 1, &t27491), 0)) tn_panic(217, 234881103, 0, 0);
-v7 = t27491;
-int32_t t27492 = v1;
-int64_t t27493 = v6;
-int64_t t27494 = INT64_C(0) + t27493;
-if (__builtin_expect_with_probability(tn_fits_int(t27494, v3, t27492) && tn_fits(t27494, v3, t27492, l27482), 1, 1.0)) {
-for (v8 = v3; v8 < t27492; v8++) { 
-int64_t t27496 = ((int64_t)v6 + (int64_t)v8);
-int32_t t27497; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27497), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27498 = (int64_t)t27497;
-if (__builtin_expect((uint64_t)t27498 >= (uint64_t)l27482, 0)) tn_panic(1, 234881104, t27498, l27482);
-int32_t t27499 = ((int32_t *)d27482)[t27498];
-((int32_t *)d27482)[t27496] = t27499;
+int32_t t27505; if (__builtin_expect(__builtin_mul_overflow(t27501, v1, &t27505), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27506; if (__builtin_expect(__builtin_add_overflow(t27505, v1, &t27506), 0)) tn_panic(217, 234881103, 0, 0);
+int32_t t27507; if (__builtin_expect(__builtin_sub_overflow(t27506, 1, &t27507), 0)) tn_panic(217, 234881103, 0, 0);
+v7 = t27507;
+int32_t t27508 = v1;
+int64_t t27509 = v6;
+int64_t t27510 = INT64_C(0) + t27509;
+if (__builtin_expect_with_probability(tn_fits_int(t27510, v3, t27508) && tn_fits(t27510, v3, t27508, l27498), 1, 1.0)) {
+for (v8 = v3; v8 < t27508; v8++) { 
+int64_t t27512 = ((int64_t)v6 + (int64_t)v8);
+int32_t t27513; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27513), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27514 = (int64_t)t27513;
+if (__builtin_expect((uint64_t)t27514 >= (uint64_t)l27498, 0)) tn_panic(1, 234881104, t27514, l27498);
+int32_t t27515 = ((int32_t *)d27498)[t27514];
+((int32_t *)d27498)[t27512] = t27515;
 }
 } else {
-for (v8 = v3; v8 < t27492; v8++) { 
-int32_t t27501; if (__builtin_expect(__builtin_add_overflow(v6, v8, &t27501), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27502 = (int64_t)t27501;
-int32_t t27503; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27503), 0)) tn_panic(217, 234881104, 0, 0);
-int64_t t27504 = (int64_t)t27503;
-if (__builtin_expect((uint64_t)t27504 >= (uint64_t)l27482, 0)) tn_panic(1, 234881104, t27504, l27482);
-int32_t t27505 = ((int32_t *)d27482)[t27504];
-if (__builtin_expect((uint64_t)t27502 >= (uint64_t)l27482, 0)) tn_panic(1, 234881104, t27502, l27482);
-((int32_t *)d27482)[t27502] = t27505;
+for (v8 = v3; v8 < t27508; v8++) { 
+int32_t t27517; if (__builtin_expect(__builtin_add_overflow(v6, v8, &t27517), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27518 = (int64_t)t27517;
+int32_t t27519; if (__builtin_expect(__builtin_sub_overflow(v7, v8, &t27519), 0)) tn_panic(217, 234881104, 0, 0);
+int64_t t27520 = (int64_t)t27519;
+if (__builtin_expect((uint64_t)t27520 >= (uint64_t)l27498, 0)) tn_panic(1, 234881104, t27520, l27498);
+int32_t t27521 = ((int32_t *)d27498)[t27520];
+if (__builtin_expect((uint64_t)t27518 >= (uint64_t)l27498, 0)) tn_panic(1, 234881104, t27518, l27498);
+((int32_t *)d27498)[t27518] = t27521;
 }
 
 }
@@ -92732,54 +92779,54 @@ int32_t v9;
 int32_t v10;
 int32_t v11;
 int32_t v12;
-int32_t t27506 = v1 < v4 ? v1 : v4;
-v7 = t27506;
-int32_t t27507;
-uint8_t t27508 = v6;
-switch (t27508) {
+int32_t t27522 = v1 < v4 ? v1 : v4;
+v7 = t27522;
+int32_t t27523;
+uint8_t t27524 = v6;
+switch (t27524) {
 case INT64_C(1):
 {
-t27507 = v5;
+t27523 = v5;
 break;
 }
 default: {
-int32_t t27509 = v2 < v5 ? v2 : v5;
-t27507 = t27509;
+int32_t t27525 = v2 < v5 ? v2 : v5;
+t27523 = t27525;
 break;
 }
 }
-int32_t t27510 = t27507;
-int64_t l27511 = v3->len; void *d27511 = v3->p;
-int64_t l27512 = v0->len; void *d27512 = v0->p;
+int32_t t27526 = t27523;
+int64_t l27527 = v3->len; void *d27527 = v3->p;
+int64_t l27528 = v0->len; void *d27528 = v0->p;
 {
-for (v8 = 0; v8 < t27510; v8++) { 
-int32_t t27514; if (__builtin_expect(__builtin_mul_overflow(v8, v4, &t27514), 0)) tn_panic(217, 234881112, 0, 0);
-v9 = t27514;
-int32_t t27515; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27515), 0)) tn_panic(217, 234881113, 0, 0);
-int32_t t27516 = t27515 < v8 ? t27515 : v8;
-int32_t t27517; if (__builtin_expect(__builtin_mul_overflow(t27516, v1, &t27517), 0)) tn_panic(217, 234881113, 0, 0);
-v10 = t27517;
-int32_t t27518 = v7;
-int64_t t27519 = v9;
-int64_t t27520 = INT64_C(0) + t27519;
-int64_t t27521 = v10;
-int64_t t27522 = INT64_C(0) + t27521;
-if (__builtin_expect_with_probability(tn_fits_int(t27520, 0, t27518) && tn_fits(t27520, 0, t27518, l27511) && tn_fits_int(t27522, 0, t27518) && tn_fits(t27522, 0, t27518, l27512), 1, 1.0)) {
-for (v11 = 0; v11 < t27518; v11++) { 
-int64_t t27524 = ((int64_t)v9 + (int64_t)v11);
-int32_t t27525 = ((tn_u8 *)d27512)[((int64_t)v10 + (int64_t)v11)];
-((tn_u8 *)d27511)[t27524] = t27525;
+for (v8 = 0; v8 < t27526; v8++) { 
+int32_t t27530; if (__builtin_expect(__builtin_mul_overflow(v8, v4, &t27530), 0)) tn_panic(217, 234881112, 0, 0);
+v9 = t27530;
+int32_t t27531; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27531), 0)) tn_panic(217, 234881113, 0, 0);
+int32_t t27532 = t27531 < v8 ? t27531 : v8;
+int32_t t27533; if (__builtin_expect(__builtin_mul_overflow(t27532, v1, &t27533), 0)) tn_panic(217, 234881113, 0, 0);
+v10 = t27533;
+int32_t t27534 = v7;
+int64_t t27535 = v9;
+int64_t t27536 = INT64_C(0) + t27535;
+int64_t t27537 = v10;
+int64_t t27538 = INT64_C(0) + t27537;
+if (__builtin_expect_with_probability(tn_fits_int(t27536, 0, t27534) && tn_fits(t27536, 0, t27534, l27527) && tn_fits_int(t27538, 0, t27534) && tn_fits(t27538, 0, t27534, l27528), 1, 1.0)) {
+for (v11 = 0; v11 < t27534; v11++) { 
+int64_t t27540 = ((int64_t)v9 + (int64_t)v11);
+int32_t t27541 = ((tn_u8 *)d27528)[((int64_t)v10 + (int64_t)v11)];
+((tn_u8 *)d27527)[t27540] = t27541;
 }
 } else {
-for (v11 = 0; v11 < t27518; v11++) { 
-int32_t t27527; if (__builtin_expect(__builtin_add_overflow(v9, v11, &t27527), 0)) tn_panic(217, 234881114, 0, 0);
-int64_t t27528 = (int64_t)t27527;
-int32_t t27529; if (__builtin_expect(__builtin_add_overflow(v10, v11, &t27529), 0)) tn_panic(217, 234881114, 0, 0);
-int64_t t27530 = (int64_t)t27529;
-if (__builtin_expect((uint64_t)t27530 >= (uint64_t)l27512, 0)) tn_panic(1, 234881114, t27530, l27512);
-int32_t t27531 = ((tn_u8 *)d27512)[t27530];
-if (__builtin_expect((uint64_t)t27528 >= (uint64_t)l27511, 0)) tn_panic(1, 234881114, t27528, l27511);
-((tn_u8 *)d27511)[t27528] = t27531;
+for (v11 = 0; v11 < t27534; v11++) { 
+int32_t t27543; if (__builtin_expect(__builtin_add_overflow(v9, v11, &t27543), 0)) tn_panic(217, 234881114, 0, 0);
+int64_t t27544 = (int64_t)t27543;
+int32_t t27545; if (__builtin_expect(__builtin_add_overflow(v10, v11, &t27545), 0)) tn_panic(217, 234881114, 0, 0);
+int64_t t27546 = (int64_t)t27545;
+if (__builtin_expect((uint64_t)t27546 >= (uint64_t)l27528, 0)) tn_panic(1, 234881114, t27546, l27528);
+int32_t t27547 = ((tn_u8 *)d27528)[t27546];
+if (__builtin_expect((uint64_t)t27544 >= (uint64_t)l27527, 0)) tn_panic(1, 234881114, t27544, l27527);
+((tn_u8 *)d27527)[t27544] = t27547;
 }
 
 }
@@ -92787,30 +92834,30 @@ if (__builtin_expect((uint64_t)t27528 >= (uint64_t)l27511, 0)) tn_panic(1, 23488
 if ((!v6)) {
 continue;
 }
-int32_t t27532 = v4;
-int64_t t27533 = v9;
-int64_t t27534 = INT64_C(0) + t27533;
-if (__builtin_expect_with_probability(tn_fits_int(t27534, v7, t27532) && tn_fits(t27534, v7, t27532, l27511), 1, 1.0)) {
-for (v12 = v7; v12 < t27532; v12++) { 
-int64_t t27536 = ((int64_t)v9 + (int64_t)v12);
-int32_t t27537; if (__builtin_expect(__builtin_add_overflow(v10, v1, &t27537), 0)) tn_panic(217, 234881116, 0, 0);
-int32_t t27538; if (__builtin_expect(__builtin_sub_overflow(t27537, 1, &t27538), 0)) tn_panic(217, 234881116, 0, 0);
-int64_t t27539 = (int64_t)t27538;
-if (__builtin_expect((uint64_t)t27539 >= (uint64_t)l27512, 0)) tn_panic(1, 234881116, t27539, l27512);
-int32_t t27540 = ((tn_u8 *)d27512)[t27539];
-((tn_u8 *)d27511)[t27536] = t27540;
+int32_t t27548 = v4;
+int64_t t27549 = v9;
+int64_t t27550 = INT64_C(0) + t27549;
+if (__builtin_expect_with_probability(tn_fits_int(t27550, v7, t27548) && tn_fits(t27550, v7, t27548, l27527), 1, 1.0)) {
+for (v12 = v7; v12 < t27548; v12++) { 
+int64_t t27552 = ((int64_t)v9 + (int64_t)v12);
+int32_t t27553; if (__builtin_expect(__builtin_add_overflow(v10, v1, &t27553), 0)) tn_panic(217, 234881116, 0, 0);
+int32_t t27554; if (__builtin_expect(__builtin_sub_overflow(t27553, 1, &t27554), 0)) tn_panic(217, 234881116, 0, 0);
+int64_t t27555 = (int64_t)t27554;
+if (__builtin_expect((uint64_t)t27555 >= (uint64_t)l27528, 0)) tn_panic(1, 234881116, t27555, l27528);
+int32_t t27556 = ((tn_u8 *)d27528)[t27555];
+((tn_u8 *)d27527)[t27552] = t27556;
 }
 } else {
-for (v12 = v7; v12 < t27532; v12++) { 
-int32_t t27542; if (__builtin_expect(__builtin_add_overflow(v9, v12, &t27542), 0)) tn_panic(217, 234881116, 0, 0);
-int64_t t27543 = (int64_t)t27542;
-int32_t t27544; if (__builtin_expect(__builtin_add_overflow(v10, v1, &t27544), 0)) tn_panic(217, 234881116, 0, 0);
-int32_t t27545; if (__builtin_expect(__builtin_sub_overflow(t27544, 1, &t27545), 0)) tn_panic(217, 234881116, 0, 0);
-int64_t t27546 = (int64_t)t27545;
-if (__builtin_expect((uint64_t)t27546 >= (uint64_t)l27512, 0)) tn_panic(1, 234881116, t27546, l27512);
-int32_t t27547 = ((tn_u8 *)d27512)[t27546];
-if (__builtin_expect((uint64_t)t27543 >= (uint64_t)l27511, 0)) tn_panic(1, 234881116, t27543, l27511);
-((tn_u8 *)d27511)[t27543] = t27547;
+for (v12 = v7; v12 < t27548; v12++) { 
+int32_t t27558; if (__builtin_expect(__builtin_add_overflow(v9, v12, &t27558), 0)) tn_panic(217, 234881116, 0, 0);
+int64_t t27559 = (int64_t)t27558;
+int32_t t27560; if (__builtin_expect(__builtin_add_overflow(v10, v1, &t27560), 0)) tn_panic(217, 234881116, 0, 0);
+int32_t t27561; if (__builtin_expect(__builtin_sub_overflow(t27560, 1, &t27561), 0)) tn_panic(217, 234881116, 0, 0);
+int64_t t27562 = (int64_t)t27561;
+if (__builtin_expect((uint64_t)t27562 >= (uint64_t)l27528, 0)) tn_panic(1, 234881116, t27562, l27528);
+int32_t t27563 = ((tn_u8 *)d27528)[t27562];
+if (__builtin_expect((uint64_t)t27559 >= (uint64_t)l27527, 0)) tn_panic(1, 234881116, t27559, l27527);
+((tn_u8 *)d27527)[t27559] = t27563;
 }
 
 }
@@ -92827,54 +92874,54 @@ int32_t v9;
 int32_t v10;
 int32_t v11;
 int32_t v12;
-int32_t t27548 = v1 < v4 ? v1 : v4;
-v7 = t27548;
-int32_t t27549;
-uint8_t t27550 = v6;
-switch (t27550) {
+int32_t t27564 = v1 < v4 ? v1 : v4;
+v7 = t27564;
+int32_t t27565;
+uint8_t t27566 = v6;
+switch (t27566) {
 case INT64_C(1):
 {
-t27549 = v5;
+t27565 = v5;
 break;
 }
 default: {
-int32_t t27551 = v2 < v5 ? v2 : v5;
-t27549 = t27551;
+int32_t t27567 = v2 < v5 ? v2 : v5;
+t27565 = t27567;
 break;
 }
 }
-int32_t t27552 = t27549;
-int64_t l27553 = v3->len; void *d27553 = v3->p;
-int64_t l27554 = v0->len; void *d27554 = v0->p;
+int32_t t27568 = t27565;
+int64_t l27569 = v3->len; void *d27569 = v3->p;
+int64_t l27570 = v0->len; void *d27570 = v0->p;
 {
-for (v8 = 0; v8 < t27552; v8++) { 
-int32_t t27556; if (__builtin_expect(__builtin_mul_overflow(v8, v4, &t27556), 0)) tn_panic(217, 234881112, 0, 0);
-v9 = t27556;
-int32_t t27557; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27557), 0)) tn_panic(217, 234881113, 0, 0);
-int32_t t27558 = t27557 < v8 ? t27557 : v8;
-int32_t t27559; if (__builtin_expect(__builtin_mul_overflow(t27558, v1, &t27559), 0)) tn_panic(217, 234881113, 0, 0);
-v10 = t27559;
-int32_t t27560 = v7;
-int64_t t27561 = v9;
-int64_t t27562 = INT64_C(0) + t27561;
-int64_t t27563 = v10;
-int64_t t27564 = INT64_C(0) + t27563;
-if (__builtin_expect_with_probability(tn_fits_int(t27562, 0, t27560) && tn_fits(t27562, 0, t27560, l27553) && tn_fits_int(t27564, 0, t27560) && tn_fits(t27564, 0, t27560, l27554), 1, 1.0)) {
-for (v11 = 0; v11 < t27560; v11++) { 
-int64_t t27566 = ((int64_t)v9 + (int64_t)v11);
-int32_t t27567 = ((int16_t *)d27554)[((int64_t)v10 + (int64_t)v11)];
-((int16_t *)d27553)[t27566] = t27567;
+for (v8 = 0; v8 < t27568; v8++) { 
+int32_t t27572; if (__builtin_expect(__builtin_mul_overflow(v8, v4, &t27572), 0)) tn_panic(217, 234881112, 0, 0);
+v9 = t27572;
+int32_t t27573; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t27573), 0)) tn_panic(217, 234881113, 0, 0);
+int32_t t27574 = t27573 < v8 ? t27573 : v8;
+int32_t t27575; if (__builtin_expect(__builtin_mul_overflow(t27574, v1, &t27575), 0)) tn_panic(217, 234881113, 0, 0);
+v10 = t27575;
+int32_t t27576 = v7;
+int64_t t27577 = v9;
+int64_t t27578 = INT64_C(0) + t27577;
+int64_t t27579 = v10;
+int64_t t27580 = INT64_C(0) + t27579;
+if (__builtin_expect_with_probability(tn_fits_int(t27578, 0, t27576) && tn_fits(t27578, 0, t27576, l27569) && tn_fits_int(t27580, 0, t27576) && tn_fits(t27580, 0, t27576, l27570), 1, 1.0)) {
+for (v11 = 0; v11 < t27576; v11++) { 
+int64_t t27582 = ((int64_t)v9 + (int64_t)v11);
+int32_t t27583 = ((int16_t *)d27570)[((int64_t)v10 + (int64_t)v11)];
+((int16_t *)d27569)[t27582] = t27583;
 }
 } else {
-for (v11 = 0; v11 < t27560; v11++) { 
-int32_t t27569; if (__builtin_expect(__builtin_add_overflow(v9, v11, &t27569), 0)) tn_panic(217, 234881114, 0, 0);
-int64_t t27570 = (int64_t)t27569;
-int32_t t27571; if (__builtin_expect(__builtin_add_overflow(v10, v11, &t27571), 0)) tn_panic(217, 234881114, 0, 0);
-int64_t t27572 = (int64_t)t27571;
-if (__builtin_expect((uint64_t)t27572 >= (uint64_t)l27554, 0)) tn_panic(1, 234881114, t27572, l27554);
-int32_t t27573 = ((int16_t *)d27554)[t27572];
-if (__builtin_expect((uint64_t)t27570 >= (uint64_t)l27553, 0)) tn_panic(1, 234881114, t27570, l27553);
-((int16_t *)d27553)[t27570] = t27573;
+for (v11 = 0; v11 < t27576; v11++) { 
+int32_t t27585; if (__builtin_expect(__builtin_add_overflow(v9, v11, &t27585), 0)) tn_panic(217, 234881114, 0, 0);
+int64_t t27586 = (int64_t)t27585;
+int32_t t27587; if (__builtin_expect(__builtin_add_overflow(v10, v11, &t27587), 0)) tn_panic(217, 234881114, 0, 0);
+int64_t t27588 = (int64_t)t27587;
+if (__builtin_expect((uint64_t)t27588 >= (uint64_t)l27570, 0)) tn_panic(1, 234881114, t27588, l27570);
+int32_t t27589 = ((int16_t *)d27570)[t27588];
+if (__builtin_expect((uint64_t)t27586 >= (uint64_t)l27569, 0)) tn_panic(1, 234881114, t27586, l27569);
+((int16_t *)d27569)[t27586] = t27589;
 }
 
 }
@@ -92882,30 +92929,30 @@ if (__builtin_expect((uint64_t)t27570 >= (uint64_t)l27553, 0)) tn_panic(1, 23488
 if ((!v6)) {
 continue;
 }
-int32_t t27574 = v4;
-int64_t t27575 = v9;
-int64_t t27576 = INT64_C(0) + t27575;
-if (__builtin_expect_with_probability(tn_fits_int(t27576, v7, t27574) && tn_fits(t27576, v7, t27574, l27553), 1, 1.0)) {
-for (v12 = v7; v12 < t27574; v12++) { 
-int64_t t27578 = ((int64_t)v9 + (int64_t)v12);
-int32_t t27579; if (__builtin_expect(__builtin_add_overflow(v10, v1, &t27579), 0)) tn_panic(217, 234881116, 0, 0);
-int32_t t27580; if (__builtin_expect(__builtin_sub_overflow(t27579, 1, &t27580), 0)) tn_panic(217, 234881116, 0, 0);
-int64_t t27581 = (int64_t)t27580;
-if (__builtin_expect((uint64_t)t27581 >= (uint64_t)l27554, 0)) tn_panic(1, 234881116, t27581, l27554);
-int32_t t27582 = ((int16_t *)d27554)[t27581];
-((int16_t *)d27553)[t27578] = t27582;
+int32_t t27590 = v4;
+int64_t t27591 = v9;
+int64_t t27592 = INT64_C(0) + t27591;
+if (__builtin_expect_with_probability(tn_fits_int(t27592, v7, t27590) && tn_fits(t27592, v7, t27590, l27569), 1, 1.0)) {
+for (v12 = v7; v12 < t27590; v12++) { 
+int64_t t27594 = ((int64_t)v9 + (int64_t)v12);
+int32_t t27595; if (__builtin_expect(__builtin_add_overflow(v10, v1, &t27595), 0)) tn_panic(217, 234881116, 0, 0);
+int32_t t27596; if (__builtin_expect(__builtin_sub_overflow(t27595, 1, &t27596), 0)) tn_panic(217, 234881116, 0, 0);
+int64_t t27597 = (int64_t)t27596;
+if (__builtin_expect((uint64_t)t27597 >= (uint64_t)l27570, 0)) tn_panic(1, 234881116, t27597, l27570);
+int32_t t27598 = ((int16_t *)d27570)[t27597];
+((int16_t *)d27569)[t27594] = t27598;
 }
 } else {
-for (v12 = v7; v12 < t27574; v12++) { 
-int32_t t27584; if (__builtin_expect(__builtin_add_overflow(v9, v12, &t27584), 0)) tn_panic(217, 234881116, 0, 0);
-int64_t t27585 = (int64_t)t27584;
-int32_t t27586; if (__builtin_expect(__builtin_add_overflow(v10, v1, &t27586), 0)) tn_panic(217, 234881116, 0, 0);
-int32_t t27587; if (__builtin_expect(__builtin_sub_overflow(t27586, 1, &t27587), 0)) tn_panic(217, 234881116, 0, 0);
-int64_t t27588 = (int64_t)t27587;
-if (__builtin_expect((uint64_t)t27588 >= (uint64_t)l27554, 0)) tn_panic(1, 234881116, t27588, l27554);
-int32_t t27589 = ((int16_t *)d27554)[t27588];
-if (__builtin_expect((uint64_t)t27585 >= (uint64_t)l27553, 0)) tn_panic(1, 234881116, t27585, l27553);
-((int16_t *)d27553)[t27585] = t27589;
+for (v12 = v7; v12 < t27590; v12++) { 
+int32_t t27600; if (__builtin_expect(__builtin_add_overflow(v9, v12, &t27600), 0)) tn_panic(217, 234881116, 0, 0);
+int64_t t27601 = (int64_t)t27600;
+int32_t t27602; if (__builtin_expect(__builtin_add_overflow(v10, v1, &t27602), 0)) tn_panic(217, 234881116, 0, 0);
+int32_t t27603; if (__builtin_expect(__builtin_sub_overflow(t27602, 1, &t27603), 0)) tn_panic(217, 234881116, 0, 0);
+int64_t t27604 = (int64_t)t27603;
+if (__builtin_expect((uint64_t)t27604 >= (uint64_t)l27570, 0)) tn_panic(1, 234881116, t27604, l27570);
+int32_t t27605 = ((int16_t *)d27570)[t27604];
+if (__builtin_expect((uint64_t)t27601 >= (uint64_t)l27569, 0)) tn_panic(1, 234881116, t27601, l27569);
+((int16_t *)d27569)[t27601] = t27605;
 }
 
 }
@@ -92952,52 +92999,26 @@ return v2;
 return v0;
 }
 static void f_quoted_lambda(void * v0, S_14__Out * v1) {
-tn_str * t27590 = *(tn_str * *)((char *)v0 + 8);
-f__quote_all(v1, t27590);
+tn_str * t27606 = *(tn_str * *)((char *)v0 + 8);
+f__quote_all(v1, t27606);
 }
 static void f_write_lambda(void * v0, S_14__Out * v1) {
-S_14_Node * t27591 = *(S_14_Node * *)((char *)v0 + 8);
-f__write(v1, t27591);
+S_14_Node * t27607 = *(S_14_Node * *)((char *)v0 + 8);
+f__write(v1, t27607);
 }
 static int32_t f_names_lambda_names(void * v0, tn_arr * v1, tn_arr * v2) {
-int32_t t27592 = f_title_of(v1, v2);
-return t27592;
-}
-static int32_t f_names_lambda_names_1319(void * v0, tn_arr * v1, tn_arr * v2) {
-int32_t t27593 = f_title_of(v1, v2);
-return t27593;
+int32_t t27608 = f_title_of(v1, v2);
+return t27608;
 }
 static int32_t f_names_lambda_names_1320(void * v0, tn_arr * v1, tn_arr * v2) {
-int32_t t27594 = f_material_file(v1, v2);
-return t27594;
+int32_t t27609 = f_title_of(v1, v2);
+return t27609;
 }
-static tn_str * f__said_direct_1321(tn_str * v0, void * v1) {
-tn_arr * v2;
-int32_t t27595 = v0->len;
-int32_t t27596; if (__builtin_expect(__builtin_mul_overflow(3, t27595, &t27596), 0)) tn_panic(217, 436207845, 0, 0);
-int32_t t27597; if (__builtin_expect(__builtin_add_overflow(t27596, 32, &t27597), 0)) tn_panic(217, 436207845, 0, 0);
-tn_arr * t27598 = tn_arr_fill(t27597, &(uint8_t){ 0 }, 1, 436207845);
-v2 = t27598;
-tn_arr * t27599 = f_bytes_of(v0);
-int32_t t27600 = f_names_lambda_names(v1, t27599, v2);
-tn_arr * t27601 = tn_arr_slice(v2, 0, (int64_t)t27600, 1, 436207846);
-tn_str * t27602 = tn_str_bytes(t27601);
-return t27602;
-}
-static tn_str * f__said_direct_1322(tn_str * v0, void * v1) {
-tn_arr * v2;
-int32_t t27603 = v0->len;
-int32_t t27604; if (__builtin_expect(__builtin_mul_overflow(3, t27603, &t27604), 0)) tn_panic(217, 436207845, 0, 0);
-int32_t t27605; if (__builtin_expect(__builtin_add_overflow(t27604, 32, &t27605), 0)) tn_panic(217, 436207845, 0, 0);
-tn_arr * t27606 = tn_arr_fill(t27605, &(uint8_t){ 0 }, 1, 436207845);
-v2 = t27606;
-tn_arr * t27607 = f_bytes_of(v0);
-int32_t t27608 = f_names_lambda_names_1319(v1, t27607, v2);
-tn_arr * t27609 = tn_arr_slice(v2, 0, (int64_t)t27608, 1, 436207846);
-tn_str * t27610 = tn_str_bytes(t27609);
+static int32_t f_names_lambda_names_1321(void * v0, tn_arr * v1, tn_arr * v2) {
+int32_t t27610 = f_material_file(v1, v2);
 return t27610;
 }
-static tn_str * f__said_direct_1323(tn_str * v0, void * v1) {
+static tn_str * f__said_direct_1322(tn_str * v0, void * v1) {
 tn_arr * v2;
 int32_t t27611 = v0->len;
 int32_t t27612; if (__builtin_expect(__builtin_mul_overflow(3, t27611, &t27612), 0)) tn_panic(217, 436207845, 0, 0);
@@ -93005,12 +93026,38 @@ int32_t t27613; if (__builtin_expect(__builtin_add_overflow(t27612, 32, &t27613)
 tn_arr * t27614 = tn_arr_fill(t27613, &(uint8_t){ 0 }, 1, 436207845);
 v2 = t27614;
 tn_arr * t27615 = f_bytes_of(v0);
-int32_t t27616 = f_names_lambda_names_1320(v1, t27615, v2);
+int32_t t27616 = f_names_lambda_names(v1, t27615, v2);
 tn_arr * t27617 = tn_arr_slice(v2, 0, (int64_t)t27616, 1, 436207846);
 tn_str * t27618 = tn_str_bytes(t27617);
 return t27618;
 }
-const char nemi_editor_fdg_files[] = {48,32,34,110,101,109,105,95,101,100,105,116,111,114,95,102,100,103,46,102,100,103,34,10,49,48,51,55,32,34,97,103,101,110,116,95,115,101,116,116,105,110,103,115,46,102,100,103,34,10,49,50,57,56,32,34,97,103,101,110,116,95,119,111,114,107,46,102,100,103,34,10,49,52,50,53,32,34,97,115,115,101,116,95,108,105,110,107,115,46,102,100,103,34,10,49,57,57,49,32,34,60,112,97,99,107,97,103,101,62,47,97,116,108,97,115,46,102,100,103,34,10,50,55,57,55,32,34,97,117,100,105,111,95,98,97,110,107,46,102,100,103,34,10,51,49,50,54,32,34,60,112,97,99,107,97,103,101,62,47,111,117,116,108,105,110,101,46,102,100,103,34,10,51,51,51,51,32,34,98,117,105,108,100,95,102,105,108,101,115,46,102,100,103,34,10,51,54,48,57,32,34,98,117,105,108,100,95,109,111,100,117,108,101,115,46,102,100,103,34,10,51,56,55,57,32,34,98,117,105,108,100,95,112,108,117,103,105,110,115,46,102,100,103,34,10,52,51,48,57,32,34,98,117,105,108,100,95,114,101,112,111,114,116,46,102,100,103,34,10,52,53,49,50,32,34,98,117,105,108,100,95,115,101,116,116,105,110,103,115,46,102,100,103,34,10,52,55,52,51,32,34,99,101,108,108,95,114,111,119,115,46,102,100,103,34,10,52,56,54,56,32,34,99,101,108,108,115,46,102,100,103,34,10,53,48,48,54,32,34,103,97,109,101,95,100,97,116,97,46,102,100,103,34,10,53,57,53,52,32,34,103,97,109,101,95,102,105,108,101,115,46,102,100,103,34,10,54,50,48,54,32,34,103,108,111,98,115,46,102,100,103,34,10,54,50,51,53,32,34,103,114,111,117,110,100,46,102,100,103,34,10,54,53,53,49,32,34,104,97,110,100,108,101,115,46,102,100,103,34,10,55,54,50,55,32,34,105,99,111,110,95,97,114,116,46,102,100,103,34,10,55,55,56,50,32,34,112,105,99,107,105,110,103,46,102,100,103,34,10,55,57,52,55,32,34,112,105,99,116,117,114,101,115,46,102,100,103,34,10,56,53,50,50,32,34,112,114,101,118,105,101,119,95,118,105,101,119,46,102,100,103,34,10,56,54,56,55,32,34,112,108,97,110,116,46,102,100,103,34,10,56,57,53,55,32,34,109,97,112,95,116,105,108,101,115,46,102,100,103,34,10,57,48,54,57,32,34,110,97,109,101,115,46,102,100,103,34,10,57,51,50,50,32,34,111,108,100,95,110,97,109,101,115,46,102,100,103,34,10,57,54,54,51,32,34,114,101,108,105,101,102,46,102,100,103,34,10,49,48,48,57,54,32,34,114,101,112,108,97,121,115,46,102,100,103,34,10,49,48,51,50,52,32,34,114,101,115,111,117,114,99,101,95,114,101,112,97,105,114,46,102,100,103,34,10,49,48,53,53,48,32,34,115,117,114,102,97,99,101,95,112,114,111,120,121,46,102,100,103,34,10,49,48,56,49,53,32,34,117,105,95,97,114,116,46,102,100,103,34,10,49,49,48,53,56,32,34,117,105,95,105,99,111,110,115,46,102,100,103,34,10,49,49,54,48,51,32,34,117,105,95,116,105,108,101,115,46,102,100,103,34,10,49,50,49,56,48,32,34,119,105,122,97,114,100,95,99,111,110,116,101,110,116,46,102,100,103,34,10,49,50,54,49,52,32,34,119,105,122,97,114,100,95,107,105,116,46,102,100,103,34,10,49,50,57,57,51,32,34,119,105,122,97,114,100,95,109,101,116,97,46,102,100,103,34,10,49,51,52,56,51,32,34,119,105,122,97,114,100,95,112,108,97,110,46,102,100,103,34,10,49,51,55,48,54,32,34,119,105,122,97,114,100,95,116,117,116,111,114,105,97,108,46,102,100,103,34,10,49,52,50,49,49,32,34,103,97,109,101,95,114,111,119,115,46,102,100,103,34,10,49,52,51,53,53,32,34,60,112,97,99,107,97,103,101,62,47,103,101,111,109,101,116,114,121,46,102,100,103,34,10,49,52,53,55,48,32,34,60,115,116,100,62,47,109,97,116,104,46,102,100,103,34,10,49,52,54,50,57,32,34,97,109,111,117,110,116,115,46,102,100,103,34,10,49,52,54,56,54,32,34,60,115,116,100,62,47,101,110,99,111,100,105,110,103,46,102,100,103,34,10,49,52,56,55,48,32,34,60,115,116,100,62,47,117,110,105,99,111,100,101,46,102,100,103,34,10,49,52,57,55,48,32,34,60,115,116,100,62,47,109,97,116,104,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,57,55,56,32,34,60,115,116,100,62,47,101,110,99,111,100,105,110,103,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,53,48,51,50,32,34,60,115,116,100,62,47,117,110,105,99,111,100,101,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,0};
+static tn_str * f__said_direct_1323(tn_str * v0, void * v1) {
+tn_arr * v2;
+int32_t t27619 = v0->len;
+int32_t t27620; if (__builtin_expect(__builtin_mul_overflow(3, t27619, &t27620), 0)) tn_panic(217, 436207845, 0, 0);
+int32_t t27621; if (__builtin_expect(__builtin_add_overflow(t27620, 32, &t27621), 0)) tn_panic(217, 436207845, 0, 0);
+tn_arr * t27622 = tn_arr_fill(t27621, &(uint8_t){ 0 }, 1, 436207845);
+v2 = t27622;
+tn_arr * t27623 = f_bytes_of(v0);
+int32_t t27624 = f_names_lambda_names_1320(v1, t27623, v2);
+tn_arr * t27625 = tn_arr_slice(v2, 0, (int64_t)t27624, 1, 436207846);
+tn_str * t27626 = tn_str_bytes(t27625);
+return t27626;
+}
+static tn_str * f__said_direct_1324(tn_str * v0, void * v1) {
+tn_arr * v2;
+int32_t t27627 = v0->len;
+int32_t t27628; if (__builtin_expect(__builtin_mul_overflow(3, t27627, &t27628), 0)) tn_panic(217, 436207845, 0, 0);
+int32_t t27629; if (__builtin_expect(__builtin_add_overflow(t27628, 32, &t27629), 0)) tn_panic(217, 436207845, 0, 0);
+tn_arr * t27630 = tn_arr_fill(t27629, &(uint8_t){ 0 }, 1, 436207845);
+v2 = t27630;
+tn_arr * t27631 = f_bytes_of(v0);
+int32_t t27632 = f_names_lambda_names_1321(v1, t27631, v2);
+tn_arr * t27633 = tn_arr_slice(v2, 0, (int64_t)t27632, 1, 436207846);
+tn_str * t27634 = tn_str_bytes(t27633);
+return t27634;
+}
+const char nemi_editor_fdg_files[] = {48,32,34,110,101,109,105,95,101,100,105,116,111,114,95,102,100,103,46,102,100,103,34,10,49,48,51,55,32,34,97,103,101,110,116,95,115,101,116,116,105,110,103,115,46,102,100,103,34,10,49,50,57,56,32,34,97,103,101,110,116,95,119,111,114,107,46,102,100,103,34,10,49,52,50,53,32,34,97,115,115,101,116,95,108,105,110,107,115,46,102,100,103,34,10,49,57,57,49,32,34,60,112,97,99,107,97,103,101,62,47,97,116,108,97,115,46,102,100,103,34,10,50,55,57,55,32,34,97,117,100,105,111,95,98,97,110,107,46,102,100,103,34,10,51,49,50,54,32,34,60,112,97,99,107,97,103,101,62,47,111,117,116,108,105,110,101,46,102,100,103,34,10,51,51,51,51,32,34,98,117,105,108,100,95,102,105,108,101,115,46,102,100,103,34,10,51,54,48,57,32,34,98,117,105,108,100,95,109,111,100,117,108,101,115,46,102,100,103,34,10,51,56,55,57,32,34,98,117,105,108,100,95,112,108,117,103,105,110,115,46,102,100,103,34,10,52,51,48,57,32,34,98,117,105,108,100,95,114,101,112,111,114,116,46,102,100,103,34,10,52,53,49,50,32,34,98,117,105,108,100,95,115,101,116,116,105,110,103,115,46,102,100,103,34,10,52,55,52,51,32,34,99,101,108,108,95,114,111,119,115,46,102,100,103,34,10,52,56,54,56,32,34,99,101,108,108,115,46,102,100,103,34,10,53,48,48,54,32,34,103,97,109,101,95,100,97,116,97,46,102,100,103,34,10,53,57,53,52,32,34,103,97,109,101,95,102,105,108,101,115,46,102,100,103,34,10,54,50,48,54,32,34,103,108,111,98,115,46,102,100,103,34,10,54,50,51,53,32,34,103,114,111,117,110,100,46,102,100,103,34,10,54,53,53,49,32,34,104,97,110,100,108,101,115,46,102,100,103,34,10,55,54,50,55,32,34,105,99,111,110,95,97,114,116,46,102,100,103,34,10,55,55,56,50,32,34,112,105,99,107,105,110,103,46,102,100,103,34,10,55,57,52,55,32,34,112,105,99,116,117,114,101,115,46,102,100,103,34,10,56,53,50,50,32,34,112,114,101,118,105,101,119,95,118,105,101,119,46,102,100,103,34,10,56,54,56,55,32,34,112,108,97,110,116,46,102,100,103,34,10,56,57,53,55,32,34,109,97,112,95,116,105,108,101,115,46,102,100,103,34,10,57,48,54,57,32,34,110,97,109,101,115,46,102,100,103,34,10,57,51,50,50,32,34,111,108,100,95,110,97,109,101,115,46,102,100,103,34,10,57,54,54,51,32,34,114,101,108,105,101,102,46,102,100,103,34,10,49,48,48,57,54,32,34,114,101,112,108,97,121,115,46,102,100,103,34,10,49,48,51,50,52,32,34,114,101,115,111,117,114,99,101,95,114,101,112,97,105,114,46,102,100,103,34,10,49,48,53,53,48,32,34,115,117,114,102,97,99,101,95,112,114,111,120,121,46,102,100,103,34,10,49,48,56,49,53,32,34,117,105,95,97,114,116,46,102,100,103,34,10,49,49,48,53,56,32,34,117,105,95,105,99,111,110,115,46,102,100,103,34,10,49,49,54,48,51,32,34,117,105,95,116,105,108,101,115,46,102,100,103,34,10,49,50,49,56,48,32,34,119,105,122,97,114,100,95,99,111,110,116,101,110,116,46,102,100,103,34,10,49,50,54,49,52,32,34,119,105,122,97,114,100,95,107,105,116,46,102,100,103,34,10,49,50,57,57,51,32,34,119,105,122,97,114,100,95,109,101,116,97,46,102,100,103,34,10,49,51,52,56,51,32,34,119,105,122,97,114,100,95,112,108,97,110,46,102,100,103,34,10,49,51,55,48,54,32,34,119,105,122,97,114,100,95,116,117,116,111,114,105,97,108,46,102,100,103,34,10,49,52,50,49,49,32,34,103,97,109,101,95,114,111,119,115,46,102,100,103,34,10,49,52,51,53,53,32,34,60,112,97,99,107,97,103,101,62,47,103,101,111,109,101,116,114,121,46,102,100,103,34,10,49,52,53,55,48,32,34,60,115,116,100,62,47,109,97,116,104,46,102,100,103,34,10,49,52,54,50,57,32,34,97,109,111,117,110,116,115,46,102,100,103,34,10,49,52,54,57,54,32,34,60,115,116,100,62,47,101,110,99,111,100,105,110,103,46,102,100,103,34,10,49,52,56,56,48,32,34,60,115,116,100,62,47,117,110,105,99,111,100,101,46,102,100,103,34,10,49,52,57,56,48,32,34,60,115,116,100,62,47,109,97,116,104,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,52,57,56,56,32,34,60,115,116,100,62,47,101,110,99,111,100,105,110,103,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,49,53,48,52,50,32,34,60,115,116,100,62,47,117,110,105,99,111,100,101,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,0};
 
 // ---- exported functions (src/export.rs) ----
 /* nemi_editor_fdg.h: the C interface of the Fledge library nemi_editor_fdg, made by `fledge build --release --lib`. Do not edit.

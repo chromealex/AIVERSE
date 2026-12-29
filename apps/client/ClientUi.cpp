@@ -245,7 +245,7 @@ void GameClient::loadDocuments() {
 }
 
 // LivePatch Kind::Ui (engine/livepatch/UiPatch.h): a UI file changed in the overlay. Reload the fixed documents,
-// the game's screens (meta.lua ui._reload) and the script UI documents (scriptui._reload). False when a fixed
+// the game's screens (meta.lua ui._reload) and the documents of the match. False when a fixed
 // document did not load, so the patch puts the previous text back.
 bool GameClient::reloadUiForPatch() {
     if (!ui_.context()) return false;
@@ -254,12 +254,12 @@ bool GameClient::reloadUiForPatch() {
     engineMenuShown_ = true;   // loadDocument shows the menu; the next update hides it again for game screens
     if (lua_) {
         std::string err;
-        if (!ui::luaRunString(lua_, "if ui and ui._reload then ui._reload() end "
-                                    "if scriptui and scriptui._reload then scriptui._reload() end", "=uipatch", &err)) {
+        if (!ui::luaRunString(lua_, "if ui and ui._reload then ui._reload() end", "=uipatch", &err)) {
             std::fprintf(stderr, "[lua] ui patch: %s\n", err.c_str());
             return false;
         }
     }
+    matchDocuments_.reload();
     model_.DirtyAllVariables();
     return menuDoc_ && hudDoc_ && lobbyDoc_;
 }
@@ -271,6 +271,7 @@ void GameClient::shutdownUi() {
     }
     minimapEl_ = nullptr;
     menuDoc_ = hudDoc_ = lobbyDoc_ = howtoDoc_ = nullptr;
+    matchDocuments_.reset();
     ui_.shutdown();
     shutdownLua();
     minimapListener_.reset();
@@ -308,6 +309,7 @@ void GameClient::setScreen(Screen s) {
         lastResult_ = r;
         luaEmit("matchEnd", r);
     }
+    matchDocuments_.setScreen(screenName());
     luaEmit("screen", Json::string(screenName()));
 }
 
