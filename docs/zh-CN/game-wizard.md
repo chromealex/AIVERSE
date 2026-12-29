@@ -5,7 +5,7 @@
 每日奖励、个人资料、设置、结算）、按需添加的内购和广告、多语言、品牌形象，以及用机器人进行的检查。它写出的所有内容都是普通的游戏数据，
 之后可以随意修改。
 
-代码：`apps/editor/core/GameWizard*.cpp`（无 UI）、`apps/editor/core/WizardOps.cpp`（MCP）、`apps/editor/EditorGameWizard.cpp`
+代码：`apps/editor/fledge/wizard_*.fdg`（无 UI）、`apps/editor/fledge/wizard_ops.fdg`（MCP）、`apps/editor/core/GameWizard.cpp`
 （项目中心页面）。复制到每个游戏中的运行时套件：`tools/wizard/kit/`（Lua + RmlUi，见其 README）。
 
 ## 回答（`WizardSpec`，全部可选）

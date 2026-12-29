@@ -761,9 +761,9 @@ void GpuPoolWorld::discardCollisionChildren(){
 size_t GpuPoolWorld::drainCollisionChildren(fx::ParticleSystem& particles,size_t maxChildren){
     if(!state_||presentationBlocked()||!device_)return 0;
     size_t lost=0;
-    size_t budget=std::min<size_t>(maxChildren,32),played=0;
-    fx::SpectraFxCommandQueue commands(32);
-    fx::SpectraFxEmitterEventRouter router;
+    size_t budget=std::min<size_t>(maxChildren,32),played=0,failed=0;
+    struct Child {std::string effect;render::float3 position;};
+    std::vector<Child> children; // started together at the end: a start may change what `def` gave
     const auto frame=device_->frameSerial();
     for(size_t i=0;i<clouds_.size();++i){
         auto& group=clouds_[i];
@@ -782,24 +782,14 @@ size_t GpuPoolWorld::drainCollisionChildren(fx::ParticleSystem& particles,size_t
             [](const fx::EmitterDef& e){return e.loop||e.ringBuffer||!e.subEmitters.empty();})){
             lost+=batch.events.size();continue;
         }
-        const uint64_t key=i+1;
-        router.link(key,fx::SpectraFxEmitterEvent::Impact,{0,group.collisionChild,1,true});
         const size_t count=std::min(budget,batch.events.size());
-        for(size_t j=0;j<count;++j){
-            fx::SpectraFxEmitterEventRecord event;
-            event.emitterKey=key;event.type=fx::SpectraFxEmitterEvent::Impact;
-            event.position=batch.events[j].position;
-            // CPU authored collision child orientation: own +Y, not velocity.
-            event.direction={0,1,0};
-            if(router.publish(event))--budget;
-        }
+        // The way of a child is its own +Y, not where the particle flew.
+        for(size_t j=0;j<count;++j)children.push_back({group.collisionChild,batch.events[j].position});
+        budget-=count;
         lost+=batch.events.size()-count;
-        router.drain(commands,count);
-        router.unlink(key);
     }
-    commands.flush(particles);
-    played=commands.stats().played;
-    call(SwarmDo_CHILDREN,int64_t(played),int64_t(lost+commands.stats().failed));
+    for(const auto& c:children)++(particles.play(c.effect,c.position,{0,1,0}).valid()?played:failed);
+    call(SwarmDo_CHILDREN,int64_t(played),int64_t(lost+failed));
     return played;
 }
 

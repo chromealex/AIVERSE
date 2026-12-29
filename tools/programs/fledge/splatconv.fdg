@@ -1,0 +1,176 @@
+// splatconv: a scan of soft points (.ply, .splat, .spz, .aspl, glTF) as an .aspl file of the engine, with its axes and in the order to draw
+// it, see docs/splats.md.
+//
+//   splatconv <scan> [out.aspl] [--no-compress] [--max-sh N] [--crop x0 y0 z0 x1 y1 z1] [--min-opacity A] [--scale S] [--align-ground] [--json]
+//
+// Without a name for the result it is that of the scan with .aspl at its end, or .edited.aspl if the points are changed.
+use amounts
+use fs
+use splat_aspl
+use splat_cloud
+use splat_files
+use splat_scan
+
+const USAGE = "usage: splatconv <scan.ply|.splat|.spz|.aspl|.gltf|.glb> [out.aspl] [--no-compress] [--max-sh N] [--crop x0 y0 z0 x1 y1 z1] [--min-opacity A] [--scale S] [--align-ground] [--json]\n"
+const _LEVEL = 6 // of zstd
+const _MOST: long = 2147483647
+
+struct _Order {
+	from, to: str
+	packed, json: bool
+	degree: int
+	edit: splat_cloud.SplatEdit
+}
+
+fn _number(args: [str], i: int) -> f32! {
+	if i>=len(args)||!is_f64(args[i]) { fail("no number") }
+	let v = f32(f64(args[i]))
+	if v-v!=0.0 { fail("no number") }
+	return v
+}
+
+fn _vector(args: [str], i: int) -> vec3! {
+	let x: f32 = _number(args, i)?
+	let y: f32 = _number(args, i+1)?
+	let z: f32 = _number(args, i+2)?
+	return vec3(x, y, z)
+}
+
+fn _changes(e: splat_cloud.SplatEdit) -> bool = e.boxed||e.grounded||e.cover!=0.0||e.size!=1.0
+
+fn _order(args: [str]) -> _Order! {
+	let o = _Order {
+		from: "", to: "", packed: true, json: false, degree: splat_cloud.MOST_DEGREE,
+		edit: splat_cloud.SplatEdit { low: vec3(0.0), high: vec3(0.0), cover: 0.0, size: 1.0, boxed: false, grounded: false }
+	}
+	var i = 0
+	while i<len(args) {
+		let a = args[i]
+		i++
+		match a {
+			"--no-compress" => { o.packed = false }
+			"--json" => { o.json = true }
+			"--align-ground" => { o.edit.grounded = true }
+			"--scale" => {
+				o.edit.size = _number(args, i)?
+				i++
+			}
+			"--min-opacity" => {
+				o.edit.cover = _number(args, i)?
+				i++
+			}
+			"--crop" => {
+				o.edit.low = _vector(args, i)?
+				o.edit.high = _vector(args, i+3)?
+				o.edit.boxed = true
+				i += 6
+			}
+			"--max-sh" => {
+				if i>=len(args)||!is_int(args[i]) { fail("no number") }
+				o.degree = min(max(int(args[i]), 0), splat_cloud.MOST_DEGREE)
+				i++
+			}
+			_ => {
+				if starts_with(a, "-") { fail("unknown option") }
+				if o.from=="" { o.from = a } else if o.to=="" { o.to = a } else { fail("one file too many") }
+			}
+		}
+	}
+	if o.from=="" { fail("no scan") }
+	if o.to=="" { o.to = _stem(o.from)+(_changes(o.edit) ? ".edited.aspl" : ".aspl") }
+	return o
+}
+
+// The path without what follows the last point in its name.
+fn _stem(path: str) -> str {
+	var i = len(path)-1
+	while i>=0&&path[i]!='/'&&path[i]!='\\' {
+		if path[i]=='.' { return path[..i] }
+		i--
+	}
+	return path
+}
+
+fn _file(path: str) -> str! {
+	let size = fs.info(path)?.size
+	if size>_MOST { fail("the scan is larger than 2 GB") }
+	return fs.read(path, 0, size)?
+}
+
+fn _name(kind: splat_scan.SplatKind) -> str {
+	return match kind {
+		Ply => "ply"
+		Splat => "splat"
+		Spz => "spz"
+		Aspl => "aspl"
+		Gltf => "gltf"
+		Unknown => "unknown"
+	}
+}
+
+fn _quoted(s: str) -> str {
+	let out: [u8] = [34]
+	for i in 0..len(s) {
+		if s[i]=='"'||s[i]=='\\' { push(out, 92) }
+		if s[i]>=32 { push(out, s[i]) }
+	}
+	push(out, 34)
+	return str(out)
+}
+
+// A file next to the scan.
+struct _Beside {
+	text: str
+}
+
+fn _load(b: _Beside, path: str) -> bool {
+	if let text = _file(path) {
+		b.text = text
+		return true
+	}
+	return false
+}
+
+fn _convert(o: _Order, say: fn(str)) -> ! {
+	var data = ""
+	if let text = _file(o.from) { data = text } else { fail("cannot read the input file") }
+	let b = _Beside { text: "" }
+	let host = splat_scan.Host { has: name => _load(b, fs.join(fs.dir(o.from), name)), text: () => b.text }
+	let s = splat_scan.scan(splat_scan.SplatKind.Unknown)
+	splat_files.read(s, o.from, splat_scan.listed(data), splat_scan.SplatAsk { most: splat_cloud.MOST, degree: o.degree, convert: true, clean: true }, host)?
+	if let c = s.cloud { _write(o, s, c, len(data), say)? } else { fail("expected a loaded scan") }
+}
+
+fn _write(o: _Order, s: splat_scan.Scan, c: splat_cloud.Cloud, size: int, say: fn(str)) -> ! {
+	if _changes(o.edit) { s.dropped += splat_cloud.edit(c, o.edit)? }
+	let out = splat_aspl.write(splat_cloud.apart(c), o.packed ? _LEVEL : 0)?
+	if _changes(o.edit)&&(fs.exists(o.to)||fs.is_link(o.to)) { fail("choose a new output file for edits") }
+	if let _ = fs.write(o.to, out) {} else { fail("cannot write the output file") }
+	if o.json {
+		say($"{{\"source\":\"{_name(s.kind)}\",\"splats\":{c.count},\"dropped\":{s.dropped},\"shDegree\":{c.degree},\"inputBytes\":{size},\"outputBytes\":{len(out)},"+
+			$"\"compressed\":{o.packed},\"warnings\":[{join(map(s.warnings, w => _quoted(w)), ",")}]}}\n")
+		return
+	}
+	say($"{_name(s.kind)}: {c.count} splats (SH degree {c.degree}), {size} -> {len(out)} bytes ({amounts.decimal(f64(size)/f64(len(out)), 1)}x){o.packed ? ", zstd" : ""}\n")
+	for w in s.warnings { say("warning: "+w+"\n") }
+}
+
+fn run(args: [str], say, warn: fn(str)) -> int {
+	if let o = _order(args) {
+		if let _ = _convert(o, say) { return 0 } else why {
+			warn("splatconv: "+why+"\n")
+			return 1
+		}
+	}
+	warn(USAGE)
+	return 2
+}
+
+test "options and the name of the result" {
+	let o = _order(["a.b/scan.x.ply", "--crop", "1", "2", "3", "4", "5", "6.5", "--max-sh", "9"])?
+	assert o.to=="a.b/scan.x.edited.aspl"&&o.edit.high.z==6.5&&o.degree==3
+	assert _order(["a.b/scan"])?.to=="a.b/scan.aspl"
+	for bad in [["x", "--scale"], ["x", "--scale", "1y"], ["x", "--none"], ["x", "y", "z"], []] {
+		if let _ = _order(bad) { assert false }
+	}
+}

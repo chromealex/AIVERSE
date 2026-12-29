@@ -263,4 +263,18 @@ files after them: the same but for two things. A client without the entry is no 
 is called `x`. The old code crashes when the folder of the engine is not there and ends with "/". Not run: `tests/tests_editor.cpp`,
 `tests/tests_script_commands.cpp`, Windows and macOS, Studio, a build of the whole.
 
+## Stage 119: the wizard "Make a game" and the start of an AI agent
+
+`wizard_work.fdg` has the whole work of the wizard: the answers of the window with their limits, the plan from the installed templates, the eighteen
+steps with all files that they write, the report. `wizard_ops.fdg` has its three operations, `agent_cli.fdg` finds the program of an agent and makes the
+command that starts it. The host is `GameWizard.cpp`: downloads, pictures, matches with bots, the open project. `WizardSpec` is gone: the answers are a
+document. `GameWizardContent.cpp`, `GameWizardMeta.cpp`, `WizardOps.cpp`, `Wizard.cpp` and `StudioGameWizard.h` went.
+
+Checked against the old code: 190 games made from random answers, templates and folders of art, 27 of these with matches of bots, all files of the
+projects the same; 2,900 random plans; 20,000 random sets of answers of the window of Studio; seven places of the programs `claude` and `codex` with
+made-up programs, and what they get. Differences: a game whose rules have no resources gets no empty "resources" when the start of resources is changed; a number
+such as `1.7e3` is accepted for a whole number; texts in a folder of art are read in the order of their names, before in that of the disk.
+`tests/fledge/wizard.cpp` and `tests/fledge/editor_ops.cpp` (574 names) pass. Not run: `tests/tests_editor.cpp` (its wizard tests are changed, syntax
+only), `StudioHost.cpp` (its headers are not here), Windows, macOS, a build of the whole.
+
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

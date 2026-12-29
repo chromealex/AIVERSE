@@ -1,0 +1,261 @@
+// What Studio tells of a building with rooms, and what a file beside its model keeps of it (apps/studio-native/StudioBuildingGeneration.h).
+use answer
+use game_data as data
+use house_feature
+use house_kit as kit
+use house_mesh
+use house_rooms
+use house_rows
+
+fn _feature(k: kit.BuildingFeatureKind) -> str {
+	let names = ["large-gate", "small-gate", "personnel-door", "sliding-roof", "window", "stairs", "elevator", "fire-escape", "ladder"]
+	return names[kit.ordinal_building_feature_kind(k)]
+}
+
+fn _side(s: kit.BuildingFeatureSide) -> str {
+	let names = ["front", "back", "left", "right"]
+	return names[kit.ordinal_building_feature_side(s)]
+}
+
+fn _roof(r: kit.FunctionalRoofProfile) -> str {
+	let names = ["flat", "gable", "shed", "barrel", "hip", "dome", "terrace", "pagoda"]
+	return names[kit.ordinal_functional_roof_profile(r)]
+}
+
+fn _use(u: kit.BuildingRoomUse) -> str {
+	let names = ["lounge", "bedroom", "kitchen", "office", "meeting", "workshop", "storage", "retail", "circulation", "empty"]
+	return names[kit.ordinal_building_room_use(u)]
+}
+
+fn _furniture(f: kit.BuildingFurnitureKind) -> str {
+	let names = ["sofa", "bed", "desk", "table", "cabinet", "bench", "counter", "machine", "shelf", "crate"]
+	return names[kit.ordinal_building_furniture_kind(f)]
+}
+
+fn _action(a: kit.BuildingFurnitureAction) -> str {
+	let names = ["sit", "rest", "work", "inspect", "store", "operate"]
+	return names[kit.ordinal_building_furniture_action(a)]
+}
+
+fn _profile(p: kit.BuildingInteriorProfile) -> str {
+	let names = ["none", "residential", "office", "industrial", "commercial", "mixed"]
+	return names[kit.ordinal_building_interior_profile(p)]
+}
+
+fn _damage(d: kit.BuildingDamageKind) -> str {
+	let names = ["wall", "window", "roof"]
+	return names[kit.ordinal_building_damage_kind(d)]
+}
+
+fn _stairs(s: kit.BuildingStairKind) -> str {
+	let names = ["switchback", "public-u", "straight", "spiral"]
+	return names[kit.ordinal_building_stair_kind(s)]
+}
+
+fn _matter(m: kit.BuildingStairMaterial) -> str {
+	let names = ["rc", "steel", "timber", "stone"]
+	return names[kit.ordinal_building_stair_material(m)]
+}
+
+fn _shaft(s: kit.BuildingElevatorShaftKind) -> str = match s {
+	kit.BuildingElevatorShaftKind.Open => "open"
+	kit.BuildingElevatorShaftKind.Concrete => "concrete"
+	kit.BuildingElevatorShaftKind.SteelFrame => "steel-frame"
+	kit.BuildingElevatorShaftKind.Glass => "glass"
+}
+
+fn _held(b: kit.BuildingBalconySupport) -> str = b==kit.BuildingBalconySupport.Columns ? "columns" : "cantilever"
+
+fn _n(x: f32) -> data.Node = answer.num(f64(x), 3)
+
+fn _whole(x: int) -> data.Node = data.number_of(x)
+
+fn _word(s: str) -> data.Node = data.text_of(s)
+
+fn _three(v: vec3, digits: int) -> data.Node = answer.vector(v, digits)
+
+fn _put(to: data.Node, name: str, x: data.Node) { data.put(to, name, x) }
+
+fn _opens(k: kit.BuildingFeatureKind) -> bool =
+	k==kit.BuildingFeatureKind.Window||k==kit.BuildingFeatureKind.PersonnelDoor||k==kit.BuildingFeatureKind.LargeGate||k==kit.BuildingFeatureKind.SmallGate
+
+fn _anchor(a: kit.BuildingFeatureAnchor, r: kit.FunctionalBuildingRecipe) -> data.Node {
+	let o = answer.object(["socketId", "kind", "side", "featureIndex", "width", "height", "open"], [_word(a.socket_id), _word(_feature(a.kind)), _word(_side(a.side)), _whole(a.feature_index), _n(a.width), _n(a.height), _n(a.open)])
+	if a.feature_index>=0&&a.feature_index<len(r.features)&&_opens(r.features[a.feature_index].kind) { _put(o, "floor", _whole(r.features[a.feature_index].floor_)) }
+	_put(o, "outside", answer.list([answer.num(a.outside.x, 3), answer.num(a.outside.y, 3), answer.num(a.outside.z, 3)]))
+	return o
+}
+
+fn _solid_low(s: kit.BuildingGraphSolid) -> vec3 = vec3(s.x0, s.y0, s.z0)
+
+fn _solid_high(s: kit.BuildingGraphSolid) -> vec3 = vec3(s.x1, s.y1, s.z1)
+
+fn _floors(all: [[str]]) -> data.Node = answer.list(map(all, m => answer.words(m)))
+
+// Parts of the geometry by kind; doors, panels of roofs and cabins of lifts move.
+fn _geometry(g: kit.BuildingStructureGraph, boxes: int) -> data.Node {
+	let names = ["floor", "wall", "trim", "door-leaf", "roof", "roof-panel", "window-pane", "partition", "stair-tread", "stair-landing", "elevator-platform", "elevator-guide"]
+	let counts = array(17, 0)
+	for s in g.solids { counts[kit.ordinal_building_graph_part(s.part)] += 1 }
+	let parts = data.new_object()
+	for i in 0..len(names) { _put(parts, names[i], _whole(counts[i])) }
+	let moving = counts[3]+counts[5]+counts[10]
+	return answer.object(["version", "parts", "previewBoxes", "movableParts", "staticParts"], [_whole(1), parts, _whole(boxes), _whole(moving), _whole(len(g.solids)-moving)])
+}
+
+struct Read {
+	style: kit.BuildingStyle
+	recipe: kit.FunctionalBuildingRecipe
+	at: kit.Spot
+}
+
+fn _made(i: Read, v: [kit.StyledVertex], to: fn(ptr, int, int)) -> kit.FunctionalBuildingResult! {
+	let done = house_feature.generate_functional_building(i.style, i.recipe, i.at, 0, true, true, 0, house_mesh.new_mesher(v, to))
+	if done.error!="" { fail(done.error) }
+	return done
+}
+
+fn read(r: kit.Row) -> Read = Read { style: house_rows.read_building_style(r), at: house_rows.read_spot(r), recipe: house_rows.read_functional_building_recipe(r) }
+
+// Rooms, decks, lights and openings of the building as it is made, for the form that edits it.
+fn told(i: Read, v: [kit.StyledVertex], to: fn(ptr, int, int)) -> str! {
+	let done = _made(i, v, to)?
+	let r = i.recipe
+	let g = done.graph
+	let o = data.new_object()
+	_put(o, "roofProfile", _word(_roof(r.roof_profile)))
+	_put(o, "roofRise", _n(r.roof_rise))
+	_put(o, "roofSections", answer.list(map(g.roof_sections, s => answer.object(["x0", "z0", "x1", "z1", "base", "rise", "ridgeAlongX"], [_n(s.x0), _n(s.z0), _n(s.x1), _n(s.z1), _n(s.base), _n(s.rise), answer.flag(s.ridge_along_x)]))))
+	_put(o, "footprintPolygon", answer.list(map(g.footprint_polygon, p => answer.list([_n(p.x), _n(p.y)]))))
+	_put(o, "floors", _whole(r.floors))
+	_put(o, "roomsX", _whole(r.rooms_x))
+	_put(o, "roomsZ", _whole(r.rooms_z))
+	_put(o, "footprint", answer.words(r.footprint))
+	_put(o, "floorFootprints", _floors(r.floor_footprints))
+	_put(o, "terraces", answer.list(map(g.terraces, d => answer.object(["floor", "x", "z", "height"], [_whole(d.floor_), _whole(d.x), _whole(d.z), _n(d.y)]))))
+	_put(o, "terraceAccess", answer.list(map(g.terrace_access, a => answer.object(["socketId", "roomId", "floor", "x", "z"], [_word(a.socket_id), _word(a.room_id), _whole(a.floor_), _whole(a.x), _whole(a.z)]))))
+	_put(o, "balconies", answer.list(map(g.balconies, d => answer.object(["socketId", "floor", "x", "z", "x0", "z0", "x1", "z1", "height", "support"], [_word(d.socket_id), _whole(d.floor_), _whole(d.x), _whole(d.z), _n(d.x0), _n(d.z0), _n(d.x1), _n(d.z1), _n(d.y), _word(_held(d.support))]))))
+	_put(o, "roomUses", answer.list(map(g.room_uses, u => answer.object(["roomId", "use"], [_word(u.room_id), _word(_use(u.use_))]))))
+	_put(o, "furniture", answer.list(map(g.furniture, f => answer.object(["id", "roomId", "floor", "kind", "x0", "z0", "x1", "z1", "y0", "y1"], [_word(f.id), _word(f.room_id), _whole(f.floor_), _word(_furniture(f.kind)), _n(f.x0), _n(f.z0), _n(f.x1), _n(f.z1), _n(f.y0), _n(f.y1)]))))
+	_put(o, "removedDamage", answer.list(map(g.removed_damage, d => answer.object(["zone", "kind", "minimum", "maximum"], [_whole(d.zone), _word(_damage(r.damage_zones[d.zone].kind)), _three(_solid_low(d.solid), 3), _three(_solid_high(d.solid), 3)]))))
+	_put(o, "furnitureSockets", answer.list(map(g.furniture_sockets, f => answer.object(["id", "furnitureId", "roomId", "floor", "action", "x", "y", "z"], [_word(f.id), _word(f.furniture_id), _word(f.room_id), _whole(f.floor_), _word(_action(f.action)), _n(f.x), _n(f.y), _n(f.z)]))))
+	_put(o, "interiorLights", answer.list(map(g.interior_lights, l => answer.object(["id", "roomId", "floor", "x", "z", "y", "intensity", "range"], [_word(l.id), _word(l.room_id), _whole(l.floor_), _n(l.x), _n(l.z), _n(l.y), _n(l.intensity), _n(l.range_)]))))
+	_put(o, "interiorDecor", answer.list(map(g.interior_decor, d => answer.object(["id", "roomId", "floor", "x", "z"], [_word(d.id), _word(d.room_id), _whole(d.floor_), _n((d.x0+d.x1)*0.5), _n((d.z0+d.z1)*0.5)]))))
+	_put(o, "sockets", answer.list(map(done.anchors, a => _anchor(a, r))))
+	_put(o, "solids", _whole(len(g.solids)))
+	_put(o, "connections", _whole(len(g.connections)))
+	_put(o, "geometry", _geometry(g, len(done.building.boxes)))
+	return data.write(o)
+}
+
+// The closed door, gate or panel of a roof as a box in the building; none for what does not close.
+fn _closed(s: kit.BuildingGraphSocket, r: kit.FunctionalBuildingRecipe) -> data.Node {
+	var low = vec3(s.x-s.width*0.5, r.height-0.28, s.z-s.depth*0.5)
+	var high = vec3(s.x+s.width*0.5, r.height, s.z+s.depth*0.5)
+	if s.kind!=kit.BuildingFeatureKind.SlidingRoof {
+		let y0 = s.opening_bottom
+		let y1 = y0+s.height
+		let plane = house_rooms.building_socket_wall_plane(s, r.width, r.depth)
+		let half = s.width*0.5
+		if s.side==kit.BuildingFeatureSide.Front||s.side==kit.BuildingFeatureSide.Back {
+			let front = s.side==kit.BuildingFeatureSide.Front
+			let inner: f32 = front ? plane : plane-0.36
+			let outer: f32 = front ? plane+0.36 : plane
+			low = vec3(s.x-half, y0, inner)
+			high = vec3(s.x+half, y1, outer)
+		} else {
+			let left = s.side==kit.BuildingFeatureSide.Left
+			let inner: f32 = left ? plane : plane-0.36
+			let outer: f32 = left ? plane+0.36 : plane
+			low = vec3(inner, y0, s.z-half)
+			high = vec3(outer, y1, s.z+half)
+		}
+	}
+	return answer.object(["id", "kind", "featureIndex", "initialOpen", "closedBoundsMin", "closedBoundsMax"], [_word(s.id), _word(_feature(s.kind)), _whole(s.feature_index), answer.num(f64(s.open), 4), _three(low, 4), _three(high, 4)])
+}
+
+fn _closes(k: kit.BuildingFeatureKind) -> bool =
+	k==kit.BuildingFeatureKind.LargeGate||k==kit.BuildingFeatureKind.SmallGate||k==kit.BuildingFeatureKind.PersonnelDoor||k==kit.BuildingFeatureKind.SlidingRoof
+
+fn _room_use(u: kit.BuildingRoomUseOverride) -> data.Node {
+	let o = answer.object(["floor", "x", "z"], [_whole(u.floor_), _whole(u.x), _whole(u.z)])
+	if u.override_use { _put(o, "use", _word(_use(u.use_))) }
+	if u.furniture_density>=0 { _put(o, "furnitureDensity", _whole(u.furniture_density)) }
+	if u.lighting>=0 { _put(o, "lighting", answer.flag(u.lighting!=0)) }
+	if u.decor>=0 { _put(o, "decor", answer.flag(u.decor!=0)) }
+	return o
+}
+
+fn _saved_feature(f: kit.BuildingFeature) -> data.Node {
+	let o = answer.object(["kind", "side"], [_word(_feature(f.kind)), _word(_side(f.side))])
+	if f.wall_line>=0 { _put(o, "wallLine", _whole(f.wall_line)) }
+	if f.balcony_depth>0.0 {
+		_put(o, "balconyDepth", _n(f.balcony_depth))
+		_put(o, "balconySupport", _word(_held(f.balcony_support)))
+	}
+	match f.kind {
+		kit.BuildingFeatureKind.Stairs => {
+			_put(o, "stairKind", _word(_stairs(f.stair_kind)))
+			_put(o, "stairMaterial", _word(_matter(f.stair_material)))
+			if f.landing_depth>0.0 { _put(o, "landingDepth", _n(f.landing_depth)) }
+		}
+		kit.BuildingFeatureKind.Elevator => { _put(o, "shaftKind", _word(_shaft(f.shaft_kind))) }
+		kit.BuildingFeatureKind.FireEscape => {
+			_put(o, "stairMaterial", _word(_matter(f.stair_material)))
+			_put(o, "roofAccess", answer.flag(f.roof_access))
+		}
+		kit.BuildingFeatureKind.Ladder => {
+			_put(o, "stairMaterial", _word(_matter(f.stair_material)))
+			_put(o, "safetyCage", answer.flag(f.safety_cage))
+			_put(o, "roofAccess", answer.flag(f.roof_access))
+		}
+		_ => {}
+	}
+	_put(o, "count", _whole(f.count_))
+	let names = ["width", "height", "depth", "open", "position", "positionZ", "spacing"]
+	let values = [f.width, f.height, f.depth, f.open, f.position, f.position_z, f.spacing]
+	for i in 0..len(names) { _put(o, names[i], _n(values[i])) }
+	_put(o, "floor", _whole(f.floor_))
+	_put(o, "sill", _n(f.sill))
+	if f.operable { _put(o, "operable", answer.flag(true)) }
+	return o
+}
+
+fn _cuts(c: vec4) -> data.Node = answer.list([_n(c.x), _n(c.y), _n(c.z), _n(c.w)])
+
+fn _any_cut(c: vec4) -> bool = c.x>0.0||c.y>0.0||c.z>0.0||c.w>0.0
+
+// What a file beside the model keeps, so that the same building can be made again and its doors get bodies.
+fn saved(i: Read, v: [kit.StyledVertex], to: fn(ptr, int, int)) -> str! {
+	let done = _made(i, v, to)?
+	let r = i.recipe
+	let o = data.new_object()
+	let doors: [data.Node] = []
+	for s in done.graph.sockets {
+		if _closes(s.kind) { push(doors, _closed(s, r)) }
+	}
+	_put(o, "physicalSockets", answer.list(doors))
+	_put(o, "roofProfile", _word(_roof(r.roof_profile)))
+	_put(o, "roofRise", _n(r.roof_rise))
+	_put(o, "floors", _whole(r.floors))
+	_put(o, "roomsX", _whole(r.rooms_x))
+	_put(o, "roomsZ", _whole(r.rooms_z))
+	if len(r.damage_zones)>0 {
+		_put(o, "damageZones", answer.list(map(r.damage_zones, z => answer.object(["kind", "minimum", "maximum"], [_word(_damage(z.kind)), _three(z.minimum, 3), _three(z.maximum, 3)]))))
+	}
+	if r.interior_profile!=kit.BuildingInteriorProfile.None {
+		_put(o, "interiorProfile", _word(_profile(r.interior_profile)))
+		_put(o, "furnitureDensity", _whole(r.furniture_density))
+		_put(o, "interiorLighting", answer.flag(r.interior_lighting))
+		_put(o, "interiorDecor", answer.flag(r.interior_decor))
+		_put(o, "roomUses", answer.list(map(r.room_uses, u => _room_use(u))))
+	}
+	if r.walkable_setbacks { _put(o, "walkableSetbacks", answer.flag(true)) }
+	if _any_cut(r.corner_chamfers) { _put(o, "cornerChamfers", _cuts(r.corner_chamfers)) }
+	if len(r.floor_footprints)>0 { _put(o, "floorFootprints", _floors(r.floor_footprints)) }
+	if len(r.footprint)>0 { _put(o, "footprint", answer.words(r.footprint)) }
+	if r.pgs_exterior { _put(o, "pgsExterior", answer.flag(true)) }
+	_put(o, "roofParapet", answer.flag(r.roof_parapet))
+	_put(o, "features", answer.list(map(r.features, f => _saved_feature(f))))
+	return data.write(o)
+}

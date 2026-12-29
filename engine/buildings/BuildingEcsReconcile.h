@@ -65,35 +65,9 @@ inline bool restoreBuildingEcsLeafScene(
     // Moving panels slide OUTSIDE the closed aperture. Invalidate the
     // entire possible displacement for both leaves, not just the
     // original opening, or old remote nav cells could remain stale.
-    auto fullTravel=[](const world::Bounds& original){
-        auto expanded=original;
-        // Operable window sashes rise by their own height (conservative
-        // for horizontal leaves: navigation tiles are keyed by X/Z).
-        expanded.max.y+=original.max.y-original.min.y;
-        const Real dx=original.max.x-original.min.x;
-        const Real dz=original.max.z-original.min.z;
-        if(dx>=dz){
-            const Real shift=dx/2;
-            expanded.min.x-=shift;
-            expanded.max.x+=shift;
-        }else{
-            const Real shift=dz/2;
-            expanded.min.z-=shift;
-            expanded.max.z+=shift;
-        }
-        return expanded;
-    };
-    world::Bounds affected=fullSceneBounds?*fullSceneBounds:
-        fullTravel(authoredPoses.front().bounds);
-    for(size_t i=0;i<authoredPoses.size();++i){
-        const auto b=fullTravel(authoredPoses[i].bounds);
-        affected.min={fxMin(affected.min.x,b.min.x),
-                      fxMin(affected.min.y,b.min.y),
-                      fxMin(affected.min.z,b.min.z)};
-        affected.max={fxMax(affected.max.x,b.max.x),
-                      fxMax(affected.max.y,b.max.y),
-                      fxMax(affected.max.z,b.max.z)};
-    }
+    std::vector<world::Bounds> closed;
+    for(const auto& pose:authoredPoses)closed.push_back(pose.bounds);
+    const world::Bounds affected=rules::openingsReach(closed,fullSceneBounds);
     const BuildingGraphChange invalidation{
         state->sceneId,newRevision,UINT32_MAX,
         BuildingGraphChangeKind::StructureChanged,

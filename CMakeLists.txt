@@ -1643,7 +1643,6 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
                                  engine/fx/fledge/EntityEffects.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -1752,8 +1751,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(splat_scene PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
 endif()
 if(NEMI_BUILD_TOOLS AND NOT EMSCRIPTEN)
-    add_executable(splatconv tools/splat/splatconv.cpp)   # scans -> .aspl (docs/splats.md)
-    target_link_libraries(splatconv PRIVATE nemi_splat)
+    nemi_fledge_program(splatconv splatconv)   # scans -> .aspl (docs/splats.md)
 endif()
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
@@ -4321,9 +4319,7 @@ if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SplatOps.cpp)   # splat_*: scans list/info/convert/preview/place
     target_link_libraries(nemi_editor_core PRIVATE nemi_splat)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
-        apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
-        apps/editor/core/WizardAgent.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/WizardAgent.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_lua)
 endif()
 
@@ -6859,8 +6855,7 @@ if(NEMI_BUILD_AUTOLOD AND NEMI_DESKTOP)
     add_executable(nemi_model_visibility_test tests/render/ModelVisibility.cpp)
     target_include_directories(nemi_model_visibility_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     nemi_keep_test_asserts(nemi_model_visibility_test)
-    add_executable(nemi_lod_simplify tools/models/lod_simplify.cpp)
-    target_link_libraries(nemi_lod_simplify PRIVATE nemi_fledge)
+    nemi_fledge_program(nemi_lod_simplify lod_simplify)   # the worker of tools/models/autolod.py
 endif()
 
 option(NEMI_BUILD_RENDERBENCH "Build the Sponza rendering benchmark" OFF)
@@ -8246,7 +8241,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME gl_program_build_pool COMMAND nemi_gl_program_build_pool)
 endif()
 
-# Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
+# Files that graphs of effects name.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_vfx_assets_tests tests/vfx_graph_assets_test.cpp)
     target_include_directories(nemi_vfx_assets_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -9094,10 +9089,6 @@ if(NEMI_BUILD_TESTS)
     nemi_keep_test_asserts(nemi_terraweave_rocks_test)
     add_test(NAME terraweave_rocks COMMAND nemi_terraweave_rocks_test)
 endif()
-if(NEMI_BUILD_TOOLS AND TARGET nemi_modeling)
-    add_executable(nemi_terraweave_rocks tools/terrain/rocks.cpp)
-    target_link_libraries(nemi_terraweave_rocks PRIVATE nemi_modeling)
-endif()
 
 if(TARGET nemi_modeling)
     add_library(nemi_photo_foliage STATIC tools/terrain/PhotoFoliage.cpp)
@@ -9121,14 +9112,6 @@ if(TARGET nemi_modeling)
         target_link_libraries(nemi_terraweave_photo_foliage_test PRIVATE nemi_photo_foliage nemi_modeling)
         add_test(NAME terraweave_photo_foliage COMMAND nemi_terraweave_photo_foliage_test)
     endif()
-endif()
-if(NEMI_BUILD_TOOLS)
-    # Grown trees and grass tufts as GLB (docs/terrain/terra-plants.md).
-    find_package(Threads REQUIRED)
-    add_executable(nemi_terraweave_plants tools/terrain/plants.cpp)
-    target_include_directories(nemi_terraweave_plants PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_terraweave_plants PRIVATE cxx_std_20)
-    target_link_libraries(nemi_terraweave_plants PRIVATE nemi_fledge Threads::Threads)
 endif()
 if(NEMI_BUILD_TOOLS AND TARGET nemi_modeling)
     add_executable(nemi_terraweave_landscape tools/terrain/landscape.cpp)

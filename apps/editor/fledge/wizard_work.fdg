@@ -1,0 +1,742 @@
+// The work of the game wizard, step by step (docs/game-wizard.md): the answers of the window, the plan, the files of the new project, the check
+// of it with bots and the report. What a step decides is in the other wizard_*.fdg. The host, apps/editor/core/GameWizard.cpp, keeps
+// the work between the steps and does what `_ask` asks for: pictures, downloads, matches and the open project.
+use fs
+use agent_work
+use game_data as data
+use ops
+use wizard_content
+use wizard_kit as kit
+use wizard_meta
+use wizard_plan
+use wizard_tutorial
+
+const _MOST_TEXT = 524288 // bytes of a file that is read as a part of the idea
+const _MOST_IDEA = 200000
+const _MOST_FILE = 314572800
+const _MOST_FILES = 5001
+
+// ---- files
+
+fn _read(path: str) -> str! {
+	let info = fs.info(path)?
+	if info.is_dir { fail("a folder: "+path) }
+	return fs.read(path, 0, info.size)?
+}
+
+// Nothing when there is no such file or it is broken.
+fn _json(path: str) -> data.Node {
+	if let text = _read(path) { return data.parse(text)??data.nothing() }
+	return data.nothing()
+}
+
+fn _write(path, text: str) -> ! {
+	let _ = fs.make_dir(fs.dir(path))
+	match fs.write(path, text) {
+		ok => {}
+		err(_) => { fail("не удалось записать "+path) }
+	}
+}
+
+fn _saved(doc: data.Node) -> str = data.indented(doc, 2)+"\n"
+
+fn _is_text(path: str) -> bool {
+	let end = lower(fs.ext(path))
+	return end==".md"||end==".txt"
+}
+
+fn _composed(path: str) -> data.Composed! {
+	let paths: [str] = []
+	let texts: [str] = []
+	let wanted = data.wanted("", "", path)
+	var i = 0
+	while i<len(wanted) {
+		let next = wanted[i]
+		i++
+		if contains(paths, next) { continue }
+		if let text = _read(next) {
+			push(paths, next)
+			push(texts, text)
+			for more in data.wanted(next, text, path) { push(wanted, more) }
+		}
+	}
+	return data.compose(path, paths, texts)?
+}
+
+fn _pairs(names: [str], values: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: values }
+
+fn _text(s: str) -> data.Node = data.text_of(s)
+
+// ---- the answers of the window
+
+const _DEFAULTS = @"{'title':'Моя стратегия','location':'','studio':'mystudio','version':'0.1.0','artDir':'','artUrl':'','idea':'','metaIdea':'',
+	'genre':'auto','features':[],'orientation':'auto','languages':['ru','en'],'platforms':['android','ios','web','desktop'],'seed':0,
+	'tutorial':'both','tutorialForced':true,'tutorialSkippable':true,'tutorialDim':true,'levels':8,'mapPreset':'auto','mapSize':'auto',
+	'bossEvery':4,'difficultyCurve':'normal','keepTemplateMaps':true,'verifyLevels':true,'startResourcesPercent':100,
+	'currencies':['gold','gems'],'upgrades':true,'shop':true,'daily':true,'hints':true,'profileScreen':true,'xpPerLevel':100,'ads':false,
+	'interstitialEvery':3,'purchases':false,'stores':[],'paletteFromArt':true,'brandingFromArt':true,'agent':true,'agentClient':''}"
+
+fn _within(x: data.Node, least, most: long) -> data.Node = ops.whole_node(min(max(ops.whole_of(x, long(0)), least), most))
+
+// All answers: those given that are of the right kind, the usual ones for the others.
+fn answers(given: data.Node) -> data.Node! {
+	let out = kit.doc(_DEFAULTS, [])?
+	for i in 0..len(out.names) {
+		let name = out.names[i]
+		let x = data.member(given, name)
+		if x.kind!=out.items[i].kind { continue }
+		if x.kind==data.LIST {
+			out.items[i] = ops.words(map(filter(x.items, s => s.kind==data.TEXT&&s.text!=""), s => s.text))
+		} else if x.kind==data.NUMBER {
+			out.items[i] = _int(ops.whole_of(x, long(0)))
+		} else {
+			out.items[i] = x
+		}
+		if name=="levels"||name=="bossEvery" { out.items[i] = _within(out.items[i], 0, 40) }
+		if name=="startResourcesPercent" { out.items[i] = _within(out.items[i], 10, 1000) }
+		if name=="xpPerLevel" { out.items[i] = _within(out.items[i], 10, 100000) }
+		if name=="languages"&&len(out.items[i].items)==0 { out.items[i] = ops.words(["en"]) }
+	}
+	let own = data.member(given, "ai")
+	if own.kind==data.OBJECT&&len(own.names)>0 { data.put(out, "ai", own) }
+	return out
+}
+
+// The low 32 bits, as the numbers of the answers have always been kept.
+fn _int(n: long) -> data.Node {
+	let low = n&0xFFFFFFFF
+	return ops.whole_node(low>=0x80000000 ? low-0x100000000 : low)
+}
+
+fn _answers(a: ops.Ask) -> data.Node! = ops.result(answers(a.params)?)
+
+let _OF_STUDIO = ["title", "idea", "genre", "features", "orientation", "tutorial", "mapPreset", "levels", "studio", "version", "languages",
+	"platforms", "seed", "mapSize", "difficultyCurve", "bossEvery", "keepTemplateMaps", "startResourcesPercent", "tutorialForced",
+	"tutorialSkippable", "tutorialDim", "hints", "metaIdea", "currencies", "upgrades", "shop", "daily", "profileScreen", "xpPerLevel", "ads",
+	"interstitialEvery", "purchases", "stores", "brandingFromArt", "paletteFromArt", "verifyLevels", "artDir"]
+
+fn _offered(catalog: data.Node, name: str, chosen: [str]) -> ! {
+	let all = kit.texts_in(catalog, name)
+	for x in chosen { if !contains(all, x) { fail("Unknown wizard option in "+name) } }
+}
+
+// Those of the window of Studio. `art`: the folder that the user has chosen, the only one that may be read.
+fn _studio_answers(a: ops.Ask) -> data.Node! {
+	let asked = data.member(a.params, "answers")
+	let given = data.new_object()
+	for name in _OF_STUDIO { if data.has_name(asked, name) { data.put(given, name, data.member(asked, name)) } }
+	let out = answers(given)?
+	let art = data.text_in(out, "artDir", "")
+	let genre = data.text_in(out, "genre", "")
+	if art!=""&&art!=ops.text_param(a, "art", "") { fail("Choose the artwork folder again") }
+	let all = catalog(ops.text_param(a, "templates", ""))?
+	if genre!="auto"&&len(filter(kit.items(all, "templates"), t => data.text_in(t, "id", "")==genre))==0 {
+		fail("Choose a template from the wizard catalog")
+	}
+	_offered(all, "languages", kit.texts_in(out, "languages"))?
+	_offered(all, "platforms", kit.texts_in(out, "platforms"))?
+	_offered(all, "stores", kit.texts_in(out, "stores"))?
+	_offered(all, "mapPresets", [data.text_in(out, "mapPreset", "")])?
+	_offered(all, "mapSizes", [data.text_in(out, "mapSize", "")])?
+	_offered(all, "tutorialModes", [data.text_in(out, "tutorial", "")])?
+	return ops.result(out)
+}
+
+// ---- the plan
+
+fn _templates(dir: str) -> [str] = filter(fs.list(dir)??[], id => fs.exists(fs.join(fs.join(dir, id), "game.json")))
+
+fn catalog(templates: str) -> data.Node! {
+	let manifests = data.new_object()
+	for id in _templates(templates) { data.put(manifests, id, _json(fs.join(fs.join(templates, id), "game.json"))) }
+	let g = kit.open(_pairs(["manifests"], [manifests]))
+	wizard_plan.catalog(g)?
+	let out = data.member(g.answer, "catalog")
+	data.put(out, "defaults", answers(data.new_object())?)
+	return out
+}
+
+fn _catalog(a: ops.Ask) -> data.Node! = ops.result(catalog(ops.text_param(a, "templates", ""))?)
+
+fn _idea_of_folder(dir: str) -> str {
+	if dir=="" { return "" }
+	let out: [str] = []
+	var size: long = 0
+	for f in fs.walk_info(dir)??[] {
+		if !_is_text(f.path)||f.info.size>=_MOST_TEXT { continue }
+		let text = _read(f.path)??""
+		push(out, text+"\n")
+		size += len(text)+1
+		if size>_MOST_IDEA { break }
+	}
+	return join(out, "")
+}
+
+fn plan(spec: data.Node, templates: str) -> data.Node! {
+	let idea = data.text_in(spec, "idea", "")+"\n"+_idea_of_folder(data.text_in(spec, "artDir", ""))
+	let given = _pairs(["spec", "idea", "installed"], [spec, _text(idea), ops.words(_templates(templates))])
+	let first = kit.open(given)
+	wizard_plan.pick(first)?
+	let chosen = data.member(first.answer, "plan")
+	let dir = fs.join(templates, data.text_in(chosen, "template", ""))
+	let manifest = _json(fs.join(dir, "game.json"))
+	let rules = data.resolve(_composed(fs.join(dir, data.text_in(manifest, "rules", "rules.json")))?.doc)?
+	data.put(given, "plan", chosen)
+	data.put(given, "manifest", manifest)
+	data.put(given, "rules", rules)
+	let g = kit.open(given)
+	wizard_plan.plan(g)
+	return data.member(g.answer, "plan")
+}
+
+fn _plan(a: ops.Ask) -> data.Node! = ops.result(plan(data.member(a.params, "spec"), ops.text_param(a, "templates", ""))?)
+
+// ---- the work
+
+// `was` is the work as the host keeps it, `now` what the step has changed in it. `writes`: the first call of the step, the ones after that have
+// the answers to what it asked and find its files written.
+struct _Work { was, now: data.Node, got: [data.Node], writes: bool }
+
+fn _get(w: _Work, name: str) -> data.Node = data.has_name(w.now, name) ? data.member(w.now, name) : data.member(w.was, name)
+
+fn _word(w: _Work, name: str) -> str = data.text_in(w.now, name, data.text_in(w.was, name, ""))
+
+fn _set(w: _Work, name: str, value: data.Node) { data.put(w.now, name, value) }
+
+fn _spec(w: _Work, name: str) -> str = data.text_in(_get(w, "spec"), name, "")
+
+fn _chosen(w: _Work, name: str) -> bool = kit.is_true(_get(w, "spec"), name)
+
+fn _number(w: _Work, name: str) -> long = kit.whole_in(_get(w, "spec"), name, 0)
+
+fn _path(w: _Work, name: str) -> str = _word(w, "dir")+"/"+name
+
+fn _did(w: _Work, line: str) { _set(w, "done", kit.longer(_all(w), "done", line)) }
+
+fn _warn(w: _Work, line: str) { _set(w, "warnings", kit.longer(_all(w), "warnings", line)) }
+
+fn _all(w: _Work) -> data.Node = _pairs(["done", "warnings"], [_get(w, "done"), _get(w, "warnings")])
+
+fn _main_language(w: _Work) -> str {
+	let all = kit.texts_in(_get(w, "spec"), "languages")
+	return len(all)>0 ? all[0] : "ru"
+}
+
+fn _save_manifest(w: _Work) -> ! { if w.writes { _write(_path(w, "game.json"), _saved(_get(w, "manifest")))? } }
+
+fn _save_rules(w: _Work) -> ! {
+	if !w.writes { return }
+	let files = kit.texts_in(_get(w, "origin"), "files")
+	let parts = data.split_up(_get(w, "rules"), data.text_in(_get(w, "origin"), "pieces", ""), len(files))?
+	for i in 0..len(files) { _write(files[i], _saved(parts[i]))? }
+}
+
+fn _asked(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", what, with)
+
+fn _languages(w: _Work, folder: str) -> data.Node {
+	let all = kit.texts_in(_get(w, "spec"), "languages")
+	for lang in ["ru", "en"] { if !contains(all, lang) { push(all, lang) } }
+	sort(all)
+	let out = data.new_object()
+	for lang in all { data.put(out, lang, _json($"{folder}/lang/{lang}.json")) }
+	return out
+}
+
+// One part of the wizard: what it decides is written and remembered. The answer has what the part says besides.
+fn _part(w: _Work, decide: fn(kit.Game) -> !) -> data.Node! {
+	let g = _open(w)
+	decide(g)?
+	_apply(w, g)?
+	return g.answer
+}
+
+fn _open(w: _Work) -> kit.Game {
+	let base = _get(w, "baseMap")
+	let seen = data.new_object() // maps are large: only what the wizard reads
+	for name in ["size", "players", "entities", "scripts", "viewScripts"] {
+		if data.has_name(base, name) { data.put(seen, name, data.member(base, name)) }
+	}
+	let given = ops.with_all(data.new_object(), w.was)
+	ops.with_all(given, w.now)
+	data.put(given, "rules", _copy(_get(w, "rules")))
+	data.put(given, "manifest", _copy(_get(w, "manifest")))
+	data.put(given, "lang", _text(_main_language(w)))
+	data.put(given, "map", seen)
+	data.put(given, "hasMap", ops.truth(len(base.names)>0))
+	data.put(given, "langs", _languages(w, _word(w, "dir")))
+	data.put(given, "kitLangs", _languages(w, _word(w, "kit")))
+	data.put(given, "profile", _json(_path(w, "ui/profile.json")))
+	data.put(given, "audio", _json(_path(w, "audio.json")))
+	data.put(given, "did", _get(w, "done"))
+	data.put(given, "warned", _get(w, "warnings"))
+	return kit.open(given)
+}
+
+fn _copy(x: data.Node) -> data.Node {
+	let items: [data.Node] = []
+	for i in x.items { push(items, _copy(i)) }
+	let names: [str] = []
+	for n in x.names { push(names, n) }
+	return data.Node { kind: x.kind, text: x.text, names, items }
+}
+
+fn _joined(before, more: data.Node) -> data.Node {
+	let out = data.new_list()
+	for x in before.items { push(out.items, x) }
+	for x in more.items { push(out.items, x) }
+	return out
+}
+
+fn _apply(w: _Work, g: kit.Game) -> ! {
+	if w.writes {
+		for i in 0..len(g.files.names) {
+			let x = g.files.items[i]
+			_write(_path(w, g.files.names[i]), x.kind==data.TEXT ? x.text : _saved(x))?
+		}
+		for i in 0..len(g.maps.names) {
+			var map = ops.with_all(data.new_object(), _get(w, "baseMap"))
+			let changes = g.maps.items[i]
+			for k in 0..len(changes.names) {
+				if changes.items[k].kind==data.NOTHING { map = data.without(map, changes.names[k]) } else { data.put(map, changes.names[k], changes.items[k]) }
+			}
+			_write(_path(w, g.maps.names[i]), _saved(map))?
+		}
+	}
+	if len(g.new_rules.names)>0 {
+		_set(w, "rules", ops.with_all(ops.with_all(data.new_object(), _get(w, "rules")), g.new_rules))
+		_save_rules(w)?
+	}
+	if len(g.new_manifest.names)>0 {
+		_set(w, "manifest", ops.with_all(ops.with_all(data.new_object(), _get(w, "manifest")), g.new_manifest))
+		_save_manifest(w)?
+	}
+	_set(w, "texts", kit.texts_of(g))
+	_set(w, "done", _joined(_get(w, "done"), g.done))
+	_set(w, "warnings", _joined(_get(w, "warnings"), g.warnings))
+	for name in ["steps", "levels", "tutorialMap"] { if data.has_name(g.answer, name) { _set(w, name, data.member(g.answer, name)) } }
+}
+
+// Those parts that cannot go wrong.
+fn _look(g: kit.Game) -> ! { wizard_content.look(g) }
+fn _told(g: kit.Game) -> ! { wizard_meta.report(g) }
+fn _names(g: kit.Game) -> ! { wizard_meta.ai_names(g) }
+fn _texts(g: kit.Game) -> ! { wizard_meta.ai_texts(g) }
+fn _speak(g: kit.Game) -> ! { wizard_meta.languages(g) }
+
+// ---- the steps: each gives what it asks the host for, or nothing at its end
+
+fn _choose(w: _Work) -> data.Node! {
+	if _spec(w, "artUrl")!=""&&_spec(w, "artDir")=="" { // the window downloads before
+		if len(w.got)==0 {
+			return _asked("fetch", _pairs(["url", "dir"], [_text(_spec(w, "artUrl")), _text(fs.join(_spec(w, "location"), ".wizard-download"))]))
+		}
+		let spec = ops.with_all(data.new_object(), _get(w, "spec"))
+		data.put(spec, "artDir", data.member(w.got[0], "dir"))
+		_set(w, "spec", spec)
+	}
+	let made = plan(_get(w, "spec"), _word(w, "templates"))?
+	_set(w, "plan", made)
+	_set(w, "template", data.member(made, "template"))
+	_did(w, "шаблон: "+data.text_in(made, "summary", ""))
+	return data.nothing()
+}
+
+// Small Latin letters, digits and _ for an id.
+fn _slug(title: str) -> str {
+	let out: [u8] = []
+	for c in title {
+		if c>='A'&&c<='Z' { push(out, c+32) }
+		else if c>='a'&&c<='z'||c>='0'&&c<='9' { push(out, c) }
+		else if (c==' '||c=='-'||c=='_')&&len(out)>0&&out[len(out)-1]!='_' { push(out, '_') }
+	}
+	while len(out)>0&&out[len(out)-1]=='_' { let _ = pop(out) }
+	let s = str(out)
+	return s==""||s[0]>='0'&&s[0]<='9' ? "game"+s : s
+}
+
+fn _or(s, otherwise: str) -> str = s=="" ? otherwise : s
+
+fn _create(w: _Work) -> data.Node! {
+	let title = _spec(w, "title")
+	if len(w.got)==0 { return _asked("create", _pairs(["template", "title", "parent"], [_get(w, "template"), _text(title), _text(_spec(w, "location"))])) }
+	_set(w, "dir", data.member(w.got[0], "dir"))
+	_set(w, "file", data.member(w.got[0], "file"))
+	var manifest = _json(_path(w, "game.json"))
+	let composed = _composed(_path(w, data.text_in(manifest, "rules", "rules.json")))?
+	_set(w, "rules", composed.doc)
+	_set(w, "origin", _pairs(["files", "pieces"], [ops.words(composed.files), _text(data.origin_of(composed))]))
+	let maps = kit.items(manifest, "maps")
+	if len(maps)>0 {
+		_set(w, "mapFile", _text(data.text_in(maps[0], "file", "")))
+		let base = _json(_path(w, _word(w, "mapFile")))
+		if base.kind==data.OBJECT { _set(w, "baseMap", base) }
+	}
+	data.put(manifest, "id", _text($"com.{_slug(_or(_spec(w, "studio"), "mystudio"))}.{_slug(_or(title, "game"))}"))
+	data.put(manifest, "version", _text(_or(_spec(w, "version"), "0.1.0")))
+	data.put(manifest, "build", data.number_of(1))
+	if _spec(w, "idea")!="" { data.put(manifest, "description", _text(kit.start_of(_spec(w, "idea"), 300))) }
+	data.put(manifest, "orientation", _text(data.text_in(_get(w, "plan"), "orientation", "landscape")))
+	data.put(manifest, "languages", data.member(_get(w, "spec"), "languages"))
+	data.put(manifest, "sourceLanguage", _text(_main_language(w)))
+	manifest = data.without(manifest, "template")
+	data.put(manifest, "template", _get(w, "template"))
+	_set(w, "manifest", manifest)
+	_write(_path(w, "game.json"), _saved(manifest))?
+	_did(w, "проект: "+_word(w, "dir"))
+	return data.nothing()
+}
+
+fn _is_hidden(path: str) -> bool {
+	for part in split(path, "/") { if starts_with(part, ".")||part=="__MACOSX" { return true } }
+	return false
+}
+
+// The files of the user in the order of their paths, folder by folder.
+fn _listed(dir: str) -> [data.Node] {
+	let found: [fs.Found] = []
+	let from = len(fs.join(dir, "x"))-1
+	for f in fs.walk_info(dir)??[] {
+		if f.info.is_file&&f.info.size<=_MOST_FILE&&!_is_hidden(f.path[from..])&&len(found)<_MOST_FILES { push(found, f) }
+	}
+	sort_by(found, f => replace(f.path, "/", chr(1)))
+	return map(found, f => _pairs(["path", "full", "size"], [_text(f.path[from..]), _text(f.path), ops.whole_node(f.info.size)]))
+}
+
+fn _read_sources(w: _Work) -> data.Node! {
+	let dir = _spec(w, "artDir")
+	_set(w, "idea", _text(_spec(w, "idea")))
+	if dir=="" {
+		_did(w, "контент: папка не задана — арт и звук шаблона")
+		return data.nothing()
+	}
+	if !fs.is_dir(dir) { fail("папка с контентом не найдена: "+dir) }
+	let files = _listed(dir)
+	let idea = [_spec(w, "idea")]
+	for f in files {
+		if _is_text(data.text_in(f, "path", ""))&&kit.whole_in(f, "size", 0)<_MOST_TEXT { push(idea, _read(data.text_in(f, "full", ""))??"") }
+	}
+	_set(w, "idea", _text(join(idea, "\n")))
+	let list = data.new_list()
+	for f in files { push(list.items, f) }
+	_set(w, "files", list)
+	let pictures = kit.texts_in(_part(w, _look)?, "pictures")
+	let shown = filter(files, f => contains(pictures, data.text_in(f, "path", "")))
+	if len(shown)==0 { return data.nothing() }
+	if len(w.got)==0 { return _asked("sizes", ops.words(map(shown, f => data.text_in(f, "full", "")))) }
+	for i in 0..len(shown) {
+		let size = w.got[0].items[i].items
+		if len(size)==2 {
+			data.put(shown[i], "w", size[0])
+			data.put(shown[i], "h", size[1])
+		}
+	}
+	return data.nothing()
+}
+
+fn _import(w: _Work) -> data.Node! {
+	let dir = _spec(w, "artDir")
+	if dir=="" { return data.nothing() }
+	while true { // a file that cannot be copied is left out and all is decided again without it
+		let g = _open(w)
+		wizard_content.import(g)?
+		let lost: [str] = []
+		for x in kit.items(g.answer, "copies") {
+			let from = x.items[0].text
+			let to = _path(w, x.items[1].text)
+			let _ = fs.make_dir(fs.dir(to))
+			match fs.copy(fs.join(dir, from), to) {
+				ok => {}
+				err(why) => {
+					if !contains(lost, from) {
+						push(lost, from)
+						_warn(w, $"не скопирован {from}: {why}")
+					}
+				}
+			}
+		}
+		for f in _get(w, "files").items { if contains(lost, data.text_in(f, "path", "")) { data.put(f, "lost", ops.truth(true)) } }
+		if len(lost)>0 { continue }
+		_set(w, "files", _get(w, "files"))
+		_apply(w, g)?
+		_set(w, "art", data.member(g.answer, "art"))
+		_set(w, "assigned", data.member(g.answer, "assigned"))
+		return data.nothing()
+	}
+}
+
+fn _economy(w: _Work) -> data.Node! {
+	let percent = _number(w, "startResourcesPercent")
+	if percent!=100 {
+		let rules = _get(w, "rules")
+		for r in data.member(rules, "resources").items {
+			if r.kind==data.OBJECT&&data.has_name(r, "start") { data.put(r, "start", ops.whole_node(kit.whole_in(r, "start", 0)*percent/100)) }
+		}
+		_set(w, "rules", rules)
+		_did(w, $"стартовые ресурсы: {percent}%")
+	}
+	_save_rules(w)?
+	return data.nothing()
+}
+
+fn _copy_kit(w: _Work) -> data.Node! {
+	let from = _word(w, "kit")
+	if !fs.is_dir(from) { fail("нет набора мастера: "+from) }
+	var n = 0
+	for path in fs.walk(from)? {
+		let name = path[len(fs.join(from, "x"))-1..]
+		if name=="README.md"||starts_with(name, "lang/") { continue } // languages are merged
+		let to = _path(w, name)
+		let _ = fs.make_dir(fs.dir(to))
+		fs.copy(path, to)?
+		n++
+	}
+	_did(w, $"набор мастера: {n} файлов (tools/wizard/kit)")
+	return data.nothing()
+}
+
+fn _open_project(w: _Work) -> data.Node! {
+	if len(w.got)==0 { return _asked("open", _text(_word(w, "file"))) }
+	let wrong = data.text_in(w.got[0], "error", "")
+	if wrong!="" { fail("проект создан, но не открылся: "+wrong) }
+	return data.nothing()
+}
+
+fn _whole_path(w: _Work, name: str) -> str = name=="" ? "" : _path(w, name)
+
+// The icon, the first screen and the colours from the pictures of the user.
+fn _look_of_art(w: _Work) -> data.Node! {
+	let key = data.text_in(_get(w, "art"), "key", "")
+	let icon = data.text_in(_get(w, "art"), "icon", "")
+	var next = 0
+	if _chosen(w, "brandingFromArt") {
+		if len(w.got)==0 {
+			return _asked("brand", _pairs(["icon", "to", "key"], [_text(_whole_path(w, icon)), _text(_path(w, "branding/wiz_icon.png")), _text(_whole_path(w, key))]))
+		}
+		let made = w.got[0]
+		if kit.is_true(made, "icon") { _set(w, "icon", _text("branding/wiz_icon.png")) }
+		if data.has_name(made, "wrong") { _warn(w, "иконка: "+data.text_in(made, "wrong", "")) }
+		if data.has_name(made, "edge") { _set(w, "edge", data.member(made, "edge")) }
+		let request = data.member(_part(w, wizard_content.branding)?, "branding")
+		if len(w.got)==1 { return _asked("call", _pairs(["name", "with"], [_text("branding_set"), request])) }
+		if data.has_name(w.got[1], "error") {
+			_warn(w, "иконка/заставка: "+data.text_in(w.got[1], "error", ""))
+		} else if key==""&&icon=="" {
+			_did(w, "иконка и заставка: созданы движком (арта нет)")
+		} else {
+			_did(w, $"иконка {_word(w, "icon")=="" ? "шаблона" : _word(w, "icon")}, заставка {key=="" ? "цветом" : key}")
+		}
+		next = 2
+	}
+	if !_chosen(w, "paletteFromArt")||key=="" { return data.nothing() }
+	let menu = data.text_in(_get(w, "art"), "menu", "")=="" ? key : data.text_in(_get(w, "art"), "menu", "")
+	let backdrop = "wiz_bg"+fs.ext(menu) // RmlUi looks for the picture next to ui/skin.rcss
+	if len(w.got)==next { return _asked("skin", _pairs(["picture", "key", "menu"], [_text(_path(w, key)), _text(key), _text(backdrop)])) }
+	let skin = w.got[next]
+	if !data.has_name(skin, "css") { return data.nothing() }
+	let _ = fs.make_dir(_path(w, "ui"))
+	var css = (_read(_path(w, "ui/skin.rcss"))??"")+data.text_in(skin, "css", "")
+	if let _ = fs.copy(_path(w, menu), _path(w, "ui/"+backdrop)) { css += data.text_in(skin, "backdrop", "") }
+	if let _ = fs.write(_path(w, "ui/skin.rcss"), css) {}
+	_did(w, "цвета интерфейса из арта: акцент "+data.text_in(skin, "accent", ""))
+	return data.nothing()
+}
+
+// The matches of the check: the tutorial, played by itself, and a sample of the levels: the first ones, the first with a boss and the last.
+fn _matches(w: _Work) -> data.Node {
+	let out = data.new_list()
+	let tutorial = kit.whole(_get(w, "tutorialMap"), 0)
+	let levels = _number(w, "levels")
+	let boss = _number(w, "bossEvery")
+	let maps = kit.items(_get(w, "manifest"), "maps")
+	for i in 0..len(maps) {
+		let file = data.text_in(maps[i], "file", "")
+		let lesson = i+1==tutorial
+		if !lesson&&!starts_with(file, "maps/wiz_level_") { continue }
+		if !lesson&&len(out.items)>3&&file!=$"maps/wiz_level_{levels}.json"&&(boss<=0||!contains(file, $"_{boss}.json")) { continue }
+		push(out.items, _pairs(["map", "seconds", "tutorial", "seed"], [_text(file), data.number_of(lesson ? 900 : 300), ops.truth(lesson), data.number_of(7+i)]))
+	}
+	return out
+}
+
+fn _lesson_checked(w: _Work, played: data.Node) {
+	let steps = _get(w, "steps").items
+	let at = kit.whole_in(played, "step", 0)
+	if kit.whole_in(played, "winner", 0)==1 {
+		_did(w, $"проверка: обучение проходится ({len(steps)} шагов, {kit.whole_in(played, "whole", 0)} с)")
+		return
+	}
+	let name = at>=1&&at<=len(steps) ? $" («{data.text_in(steps[int(at-1)], "id", "")}»)" : ""
+	_warn(w, $"обучение: автопроверка дошла до шага {at} из {len(steps)}{name} — бот мог не найти место или условие этого шага; "+
+		"пройдите обучение сами (Game → карта «Обучение») и при необходимости поправьте scripts/wizard/tutorial_steps.lua")
+}
+
+fn _check(w: _Work) -> data.Node! {
+	if len(w.got)==0 { return _asked("call", _pairs(["name", "with"], [_text("ui_validate"), data.new_object()])) }
+	let screens = kit.items(w.got[0], "errors")
+	if data.has_name(w.got[0], "error") {
+		_warn(w, "ui_validate: "+data.text_in(w.got[0], "error", ""))
+	} else if len(screens)>0 {
+		_warn(w, $"экраны: {len(screens)} ошибок (ui_validate), первая: {data.indented(screens[0], 0)}")
+	}
+	if !_chosen(w, "verifyLevels") { return data.nothing() }
+	let matches = _matches(w)
+	if len(w.got)==1 { return _asked("matches", matches) }
+	let checks = data.new_list()
+	var good = 0
+	for i in 0..len(matches.items) {
+		let played = w.got[1].items[i]
+		let file = data.text_in(matches.items[i], "map", "")
+		let fine = kit.is_true(played, "ok")
+		let wrong = data.text_in(played, "error", "")
+		let faults = kit.whole_in(played, "faults", 0)
+		let one = _pairs(["map", "ok", "seconds", "winner"], [_text(file), ops.truth(fine), data.member(played, "seconds"), data.member(played, "winner")])
+		if wrong!="" {
+			data.put(one, "error", _text(wrong))
+			_warn(w, $"{file}: не загружается — {wrong}")
+		}
+		if faults>0 {
+			data.put(one, "scriptErrors", ops.whole_node(faults))
+			_warn(w, $"{file}: ошибки скриптов: {data.text_in(played, "fault", "")}")
+		}
+		if kit.is_true(matches.items[i], "tutorial") {
+			data.put(one, "tutorialSteps", data.number_of(len(_get(w, "steps").items)))
+			data.put(one, "tutorialReached", data.member(played, "step"))
+			if fine { _lesson_checked(w, played) }
+		}
+		if fine&&faults==0 { good++ }
+		push(checks.items, one)
+	}
+	let all = ops.with_all(data.new_object(), _get(w, "plan"))
+	data.put(all, "checks", checks)
+	_set(w, "plan", all)
+	_did(w, $"проверка ботами: {good} из {len(checks.items)} карт без ошибок")
+	return data.nothing()
+}
+
+fn _finish(w: _Work) -> data.Node! {
+	_part(w, _told)?
+	let task = _path(w, "WIZARD_TASK.md")
+	_set(w, "task", _text(task))
+	if !w.writes { return data.nothing() }
+	let spec = _get(w, "spec")
+	if let _ = _write(task, agent_work.task(_spec(w, "title"), _word(w, "dir"), _word(w, "template"), _word(w, "idea"), _spec(w, "metaIdea"), kit.texts_in(spec, "languages"))) {}
+	// what the wizard was asked, so that "make again" can start from it
+	let file = _json(_word(w, "file"))
+	let project = file.kind==data.OBJECT ? file : data.new_object()
+	data.put(project, "wizard", _pairs(["spec", "template", "made"], [spec, _get(w, "template"), _get(w, "today")]))
+	if let _ = _write(_word(w, "file"), _saved(project)) {}
+	return _asked("open", _text(_word(w, "file"))) // again: the report and the last files are in it now
+}
+
+struct _Step { label: str, run: fn(_Work) -> data.Node! }
+
+fn _decided(w: _Work, decide: fn(kit.Game) -> !) -> data.Node! {
+	_part(w, decide)?
+	return data.nothing()
+}
+
+fn _steps() -> [_Step] {
+	return [
+		_Step { label: "Подбираю жанр и шаблон", run: _choose },
+		_Step { label: "Создаю проект", run: _create },
+		_Step { label: "Читаю арт, музыку и контент", run: _read_sources },
+		_Step { label: "Переношу арт, модели, звуки и шрифты", run: _import },
+		_Step { label: "Правила и экономика", run: _economy },
+		_Step { label: "Имена из идеи (ИИ)", run: w => _decided(w, _names) },
+		_Step { label: "Копирую набор мастера (обучение, мета, подсказки)", run: _copy_kit },
+		_Step { label: "Обучение: карта и шаги", run: w => _decided(w, wizard_tutorial.tutorial) },
+		_Step { label: "Подсказки в бою", run: w => _decided(w, wizard_tutorial.hints) },
+		_Step { label: "Уровни и сложность", run: w => _decided(w, wizard_meta.levels) },
+		_Step { label: "Мета: меню, профиль, улучшения, магазин", run: w => _decided(w, wizard_meta.meta) },
+		_Step { label: "Тексты игры из идеи (ИИ)", run: w => _decided(w, _texts) },
+		_Step { label: "Монетизация", run: w => _decided(w, wizard_meta.money) },
+		_Step { label: "Тексты и языки", run: w => _decided(w, _speak) },
+		_Step { label: "Открываю проект в редакторе", run: _open_project },
+		_Step { label: "Иконка, заставка и цвета из арта", run: _look_of_art },
+		_Step { label: "Проверка: обучение и уровни ботами", run: _check },
+		_Step { label: "Отчёт и файл проекта", run: _finish },
+	]
+}
+
+// The work before its first step, with what the host knows: "spec", the folders "templates" and "kit", "today" and "location" for new projects.
+fn _begin(a: ops.Ask) -> data.Node! {
+	let out = kit.doc("{'next':0,'plan':{},'done':[],'warnings':[],'files':[],'art':{},'assigned':[],'levels':[],'steps':[],'tutorialMap':0,'baseMap':{},'texts':{}}", [])?
+	let spec = answers(data.member(a.params, "spec"))?
+	if data.text_in(spec, "location", "")=="" { data.put(spec, "location", data.member(a.params, "location")) }
+	data.put(out, "spec", spec)
+	for name in ["templates", "kit", "today"] { data.put(out, name, data.member(a.params, name)) }
+	data.put(out, "labels", ops.words(map(_steps(), s => s.label)))
+	return ops.result(out)
+}
+
+// Step "next" of the work: what it changes in it, with "error" if it went wrong.
+fn _go(a: ops.Ask) -> data.Node! {
+	let step = _steps()[int(ops.whole_param(a, "next", 0))]
+	let got = ops.answers(a)
+	let w = _Work { was: a.params, now: data.new_object(), got, writes: len(got)==0 }
+	match step.run(w) {
+		ok(asked) => { if asked.kind!=data.NOTHING { return asked } }
+		err(why) => { _set(w, "error", _text($"{step.label}: {why}")) }
+	}
+	_set(w, "next", ops.whole_node(ops.whole_param(a, "next", 0)+1))
+	return ops.result(w.now)
+}
+
+fn _of(was: data.Node, name: str) -> data.Node = _text(data.text_in(was, name, ""))
+
+// The report about the work up to now.
+fn _report(a: ops.Ask) -> data.Node! {
+	let was = a.params
+	let failed = data.has_name(was, "error")
+	let out = data.new_object()
+	if failed { data.put(out, "error", _of(was, "error")) }
+	data.put(out, "ok", ops.truth(!failed))
+	for name in ["dir", "file", "template"] { data.put(out, name, _of(was, name)) }
+	for name in ["plan", "done", "warnings"] { data.put(out, name, data.member(was, name)) }
+	data.put(out, "assets", data.member(was, "assigned"))
+	if data.has_name(was, "task") { data.put(out, "task", _of(was, "task")) }
+	if failed||kit.whole_in(was, "next", 0)>=len(_steps()) {
+		data.put(out, "summary", _text(failed ? "Не получилось: "+_of(was, "error").text : $"Игра готова: {_of(was, "file").text} (шаблон {_of(was, "template").text})"))
+	}
+	return ops.result(out)
+}
+
+// What one part decides about a game: for programs that have no project.
+fn _decision(a: ops.Ask) -> data.Node! {
+	let g = kit.open(data.member(a.params, "game"))
+	let name = ops.text_param(a, "part", "")
+	match name {
+		"pick" => wizard_plan.pick(g)?
+		"plan" => wizard_plan.plan(g)
+		"look" => wizard_content.look(g)
+		"import" => wizard_content.import(g)?
+		"branding" => wizard_content.branding(g)?
+		"names" => wizard_meta.ai_names(g)
+		"tutorial" => wizard_tutorial.tutorial(g)?
+		"hints" => wizard_tutorial.hints(g)?
+		"levels" => wizard_meta.levels(g)?
+		"meta" => wizard_meta.meta(g)?
+		"texts" => wizard_meta.ai_texts(g)
+		"money" => wizard_meta.money(g)?
+		"languages" => wizard_meta.languages(g)
+		"report" => wizard_meta.report(g)
+		_ => fail("no such part of the wizard: "+name)
+	}
+	data.put(g.answer, "texts", kit.texts_of(g))
+	return ops.result(g.answer)
+}
+
+// The colours of the screens: `file` is a small copy of the key art, four bytes for each pixel.
+fn _skin(a: ops.Ask) -> data.Node! {
+	let made = wizard_content.skin(a.file, ops.text_param(a, "key", ""), ops.text_param(a, "menu", ""))
+	return ops.result(made=="" ? data.new_object() : data.parse(made)?)
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+fn table() -> [ops.Op] {
+	return [
+		_op("answers", _answers), _op("studio answers", _studio_answers), _op("catalog", _catalog), _op("plan", _plan), _op("begin", _begin),
+		_op("go", _go), _op("report", _report), _op("decision", _decision), _op("skin", _skin)
+	]
+}

@@ -1,0 +1,574 @@
+// Reflections, light from around and small shadows that rays along the screen find (engine/render/LumaWeaveHybrid{DepthDispatch,DepthPass,DepthResources,
+// AtlasPack,StreamingDepth,FusedDispatch,Resolve,Composite,ViewRuntime,PipelineOwner,Coordinator,CompositeBridge}.h): the depth is made smaller and smaller
+// into one picture, rays run through it, take the colour of the scene where they end, and are put over the light. Each camera keeps its pictures.
+// GPU-TWIN: engine/compute/shaders/{mixed_screen,depth_levels}.fdg. SIMD: exempt, a few numbers for each call of the card
+use gpu
+use gpu_draw
+use mixed_plan
+
+const MOST = 256 // steps of a ray
+const _WORDS: long = 4294967295
+
+// The kernels, in the order in which C makes them.
+const STREAMING = 0 // a level straight into the picture of all levels
+const DEPTH = 1
+const PACK = 2
+const TRACE = 3
+const COLOURS = 4
+const GUIDED = 5 // puts all together, and looks at depth and surface
+const PLAIN = 6
+
+fn _works(g: gpu.Gpu, kernel: int) -> bool = kernel!=0&&gpu.can(g, gpu.COMPUTE)&&gpu.healthy(g)
+
+fn _metal(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.BACKEND)==gpu.METAL
+
+// Where textures that are read begin: Metal counts the one that is written with them.
+fn _first(g: gpu.Gpu) -> int = _metal(g) ? 1 : 0
+
+fn _run(g: gpu.Gpu, kernel, out: int, from: [int], u: [u32], w, h: long, rays: int) -> bool {
+	if !gpu.begin_compute(g, kernel) { return false }
+	var ok = gpu.compute_image(g, 0, out)
+	if ok {
+		let first = _first(g)
+		for i in 0..len(from) { gpu.compute_texture(g, first+i, from[i]) }
+		if rays!=0 { gpu.compute_buffer(g, 0, rays) }
+		gpu.compute_words(g, u)
+		ok = gpu.dispatch(g, w, h)
+	}
+	gpu.end_compute(g)
+	return ok
+}
+
+// ---- Depth
+
+// One level from the one before (`reduce`) or from the depth itself.
+fn level(g: gpu.Gpu, kernel, from, to: int, w, h: long, reversed, reduce: bool, shift: long) -> bool {
+	if kernel==0||from==0||to==0||from==to||w==0||h==0||!gpu.can(g, gpu.RESIDENT_COMPUTE)||!gpu.healthy(g) { return false }
+	let u: [u32] = array(4, 0)
+	u[0] = reversed ? 1 : 0
+	u[1] = reduce ? 1 : 0
+	u[2] = shift
+	return _run(g, kernel, to, [from], u, w, h, 0)
+}
+
+fn _image(g: gpu.Gpu, w, h, format: int, label: str) -> int {
+	return gpu_draw.create_texture(g, gpu_draw.texture_desc(w, h, format, gpu_draw.IMAGE, label), [])
+}
+
+// Where rays end, for `trace`.
+fn make_hits(g: gpu.Gpu, w, h, budget: long) -> int {
+	if w==0||h==0||w>mixed_plan.MOST_SIDE||h>mixed_plan.MOST_SIDE||w*h*8>budget||!gpu.healthy(g) { return 0 }
+	return _image(g, int(w), int(h), gpu_draw.RGBA16F, "LumaWeave fused hits")
+}
+
+value struct MixedLevels {
+	bytes: long
+	count, none: int // 0: they cannot be made
+}
+
+// Smaller by a half, or by a quarter.
+fn _half(side: int, tiled: bool) -> int = tiled ? (side+3)/4 : (side+1)/2
+
+// Pictures for the levels of the depth of w by h points. `far`: only the farthest depth, and not more than 8 levels; `tiled`: each level,
+// also the first, has a quarter of a side.
+fn make_levels(g: gpu.Gpu, w, h, budget: long, far, tiled: bool, out: [u32]) -> MixedLevels {
+	let no = MixedLevels { bytes: 0, count: 0, none: 0 }
+	if tiled&&!far||w==0||h==0||w>mixed_plan.MOST_SIDE||h>mixed_plan.MOST_SIDE||!gpu.healthy(g)||!gpu.can(g, gpu.RESIDENT_COMPUTE) { return no }
+	let first = tiled ? _half(int(w), true) : int(w)
+	let second = tiled ? _half(int(h), true) : int(h)
+	var x = first
+	var y = second
+	var n = 0
+	var total: long = 0
+	let most = tiled ? 4 : 8
+	while true {
+		total += long(x)*y*(far ? 4 : 8)
+		n += 1
+		if x==1&&y==1||far&&n==most { break }
+		x = _half(x, tiled)
+		y = _half(y, tiled)
+	}
+	if n>mixed_plan.MOST_LEVELS||total>budget { return no }
+	x = first
+	y = second
+	for i in 0..n {
+		out[i] = _image(g, x, y, far ? gpu_draw.R32F : gpu_draw.RG32F, "LumaWeave hybrid depth level")
+		if out[i]==0 {
+			drop_levels(g, out, i)
+			return no
+		}
+		x = _half(x, tiled)
+		y = _half(y, tiled)
+	}
+	return MixedLevels { bytes: total, count: n, none: 0 }
+}
+
+fn drop_levels(g: gpu.Gpu, levels: [u32], n: int) {
+	for i in 0..n {
+		gpu_draw.destroy_texture(g, int(levels[i]))
+		levels[i] = 0
+	}
+}
+
+fn _build(g: gpu.Gpu, kernel, depth: int, w, h: long, reversed: bool, levels: [u32], n: int) -> bool {
+	if n==0||depth==0||kernel==0 { return false }
+	var from = depth
+	var x = w
+	var y = h
+	for i in 0..n {
+		if !level(g, kernel, from, int(levels[i]), x, y, reversed, i!=0, 1) { return false }
+		from = int(levels[i])
+		x = (x+1)/2
+		y = (y+1)/2
+	}
+	return true
+}
+
+fn _pack(g: gpu.Gpu, kernel: int, levels: [u32], n, all: int, plan: mixed_plan.DepthPlan, places: [mixed_plan.DepthCopy]) -> bool {
+	if kernel==0||all==0||plan.count==0||plan.count!=n||!gpu.healthy(g) { return false }
+	for i in 0..n {
+		if levels[i]==0||int(levels[i])==all { return false }
+	}
+	for i in 0..n {
+		let r = places[i]
+		let u: [u32] = array(4, 0)
+		u[0] = r.x
+		u[1] = r.y
+		u[2] = r.width
+		u[3] = r.height
+		if !_run(g, kernel, all, [int(levels[i])], u, r.width, r.height, 0) { return false }
+	}
+	return true
+}
+
+fn _stream(g: gpu.Gpu, kernel, from, to: int, a, b: mixed_plan.DepthCopy, x, y, mode: int, reversed: bool) -> bool {
+	if kernel==0||from==0||to==0||from==to||!gpu.healthy(g) { return false }
+	let u: [u32] = array(8, 0)
+	u[0] = a.width
+	u[1] = a.height
+	u[2] = b.width
+	u[3] = b.height
+	u[4] = x
+	u[5] = y
+	u[6] = mode
+	u[7] = reversed ? 1 : 0
+	return _run(g, kernel, to, [from], u, b.width, b.height, 0)
+}
+
+// Mode 0: the depth itself into the picture of all levels, 1: a level from it, 2: a level from the one before, 3: a level into the picture of all.
+fn _build_streaming(g: gpu.Gpu, kernel, depth, all: int, count: int, places: [mixed_plan.DepthCopy], first, second: int, reversed: bool) -> bool {
+	let base = places[0]
+	if !_stream(g, kernel, depth, all, base, base, base.x, base.y, 0, reversed) { return false }
+	for i in 1..count {
+		let a = places[i-1]
+		let r = places[i]
+		let to = i%2==1 ? first : second
+		let from = i==1 ? depth : i%2==1 ? second : first
+		if !_stream(g, kernel, from, to, a, r, 0, 0, i==1 ? 1 : 2, reversed)||!_stream(g, kernel, to, all, r, r, r.x, r.y, 3, false) { return false }
+	}
+	return true
+}
+
+// ---- Rays
+
+fn _all_finite(p: [f32], from, to: int, least: f32) -> bool {
+	for i in from..to {
+		if p[i]-p[i]!=0.0||p[i]<least { return false }
+	}
+	return true
+}
+
+const _LOWEST: f32 = -3.4028234e38
+
+// FusedUniforms: a matrix and its inverse, 15 places of levels, their size and how far a ray goes, eye, light, numbers, flags (what is looked for first),
+// frame. `p` and `u` are the same memory. The places and sizes are written here. `rays`: a buffer that keeps the rays, for `capacity` of them.
+fn trace(g: gpu.Gpu, kernel, all, depth, surface, out: int, plan: mixed_plan.DepthPlan, places: [mixed_plan.DepthCopy], p: [f32], u: [u32], w, h, steps: long, rays: int, capacity: long) -> bool {
+	if rays!=0&&capacity<w*h { return false }
+	if kernel==0||all==0||depth==0||surface==0||out==0||out==all||out==depth||out==surface { return false }
+	if plan.count<1||plan.count>mixed_plan.MOST_LEVELS||w==0||h==0||w>mixed_plan.MOST_SIDE||h>mixed_plan.MOST_SIDE||steps==0||steps>MOST { return false }
+	if u[108]>2||u[109]>1||u[110]>1||u[111]>1||!_works(g, kernel) { return false }
+	if !_all_finite(p, 0, 32, _LOWEST)||!_all_finite(p, 96, 104, _LOWEST)||!_all_finite(p, 104, 108, 0.0)||p[104]<=0.0||p[107]>=1.0 { return false }
+	var x = places[0].width
+	var y = places[0].height
+	if x<1||y<1||w>x||h>y { return false }
+	u[92] = x
+	u[93] = y
+	u[94] = plan.count
+	u[95] = steps
+	for i in 0..plan.count {
+		let r = places[i]
+		if r.width!=x||r.height!=y||long(r.x)+x>plan.width||long(r.y)+y>plan.height { return false }
+		u[32+4*i] = r.x
+		u[33+4*i] = r.y
+		u[34+4*i] = x
+		u[35+4*i] = y
+		if i+1==plan.count&&(x!=1||y!=1) { return false }
+		x = (x+1)/2
+		y = (y+1)/2
+	}
+	u[113] = w
+	u[114] = h
+	return _run(g, kernel, out, [all, depth, surface], u, w, h, rays)
+}
+
+// The colour of the scene where the rays ended.
+fn _colours(g: gpu.Gpu, kernel, hits, scene, out: int, w, h: long, mode: int) -> bool {
+	if hits==0||scene==0||out==0||out==hits||out==scene||w==0||h==0||!_works(g, kernel) { return false }
+	let u: [u32] = array(4, 0)
+	u[0] = w
+	u[1] = h
+	u[2] = mode
+	return _run(g, kernel, out, [hits, scene], u, w, h, 0)
+}
+
+// ---- What a camera keeps
+
+// Textures of a camera: all levels in one, where rays ended, what the three kinds of rays found, two for making levels, up to 15 levels.
+const ALL = 0
+const HITS = 1
+const FOUND = 2
+const TURNS = 5
+const LEVELS = 7
+const TEXTURES = 22
+
+@c value struct MixedView {
+	world, camera, device: u64
+	width, height: u32
+	reversed: bool
+	w, h, modes: u32 // of the rays; which kinds
+	streaming: bool
+	levels: int
+	bytes: long
+	serial: long // 0: there is no camera here
+	limit: u32 // the greatest side of a texture
+	shown: u32 // kinds that the last picture has
+}
+
+@c value struct MixedKernels {
+	depth, pack, trace, colours, streaming: u32
+}
+
+fn whole(k: MixedKernels) -> bool = (k.streaming!=0||k.depth!=0&&k.pack!=0)&&k.trace!=0&&k.colours!=0
+
+fn _places() -> [mixed_plan.DepthCopy] = array(mixed_plan.MOST_LEVELS, mixed_plan.DepthCopy { x: 0, y: 0, width: 0, height: 0, groups_x: 0, groups_y: 0 })
+
+fn _side(v: long) -> int = int(min(v, 2147483647))
+
+fn drop_view(g: gpu.Gpu, v: [MixedView], textures: [u32], i: int) {
+	let at = i*TEXTURES
+	for k in 0..v[i].levels {
+		gpu_draw.destroy_texture(g, int(textures[at+LEVELS+k]))
+		textures[at+LEVELS+k] = 0
+	}
+	for k in 0..LEVELS {
+		if textures[at+k]!=0 { gpu_draw.destroy_texture(g, int(textures[at+k])) }
+		textures[at+k] = 0
+	}
+	forget(v, i)
+}
+
+fn forget(v: [MixedView], i: int) {
+	v[i] = MixedView { world: 0, camera: 0, device: 0, width: 0, height: 0, reversed: false, w: 0, h: 0, modes: 0, streaming: false, levels: 0, bytes: 0, serial: 0, limit: 0, shown: 0 }
+}
+
+// `v[i]` says for whom; `budget` is what is left.
+fn _make_view(g: gpu.Gpu, v: [MixedView], textures: [u32], i: int, budget: long) -> bool {
+	let a = v[i]
+	let at = i*TEXTURES
+	let w = long(a.w)
+	let h = long(a.h)
+	let modes = long(a.modes)
+	if w==0||h==0||w>a.width||h>a.height||w>a.limit||h>a.limit { return false }
+	let places = _places()
+	let plan = mixed_plan.compact(_side(a.width), _side(a.height), _side(a.limit), budget, places)
+	if plan.count==0 { return false }
+	var kinds: long = 0
+	for k in 0..3 { kinds += (modes>>k)&1 }
+	let out = w*h*(8+8*kinds)
+	if out>budget-plan.bytes { return false }
+	let rest = budget-plan.bytes-out
+	let turns = mixed_plan.pair(places, plan.count, rest)
+	if a.streaming {
+		if turns.good==0 { return false }
+	} else {
+		let levels: [u32] = array(mixed_plan.MOST_LEVELS, 0)
+		let made = make_levels(g, a.width, a.height, rest, false, false, levels)
+		if made.count==0 { return false }
+		for k in 0..made.count { textures[at+LEVELS+k] = levels[k] }
+		v[i].levels = made.count
+		v[i].bytes = made.bytes
+	}
+	textures[at+ALL] = _image(g, plan.width, plan.height, gpu_draw.RG32F, "Hybrid atlas")
+	textures[at+HITS] = _image(g, int(w), int(h), gpu_draw.RGBA16F, "Hybrid hits")
+	var ok = textures[at+ALL]!=0&&textures[at+HITS]!=0
+	if a.streaming {
+		if ok&&turns.width!=0 {
+			textures[at+TURNS] = _image(g, turns.width, turns.height, gpu_draw.RG32F, "Hybrid depth scratch")
+			ok = textures[at+TURNS]!=0
+		}
+		if ok&&turns.width2!=0 {
+			textures[at+TURNS+1] = _image(g, turns.width2, turns.height2, gpu_draw.RG32F, "Hybrid depth scratch")
+			ok = textures[at+TURNS+1]!=0
+		}
+		v[i].bytes = turns.bytes
+	}
+	for k in 0..3 {
+		if ok&&(modes>>k)&1!=0 {
+			textures[at+FOUND+k] = _image(g, int(w), int(h), gpu_draw.RGBA16F, "Hybrid resolved")
+			ok = textures[at+FOUND+k]!=0
+		}
+	}
+	if !ok {
+		drop_view(g, v, textures, i)
+		return false
+	}
+	v[i].bytes += plan.bytes+out
+	return true
+}
+
+// Looks for the kinds of light in `modes`. `p` and `u` are the same memory, see `trace`.
+fn look(g: gpu.Gpu, kernels: MixedKernels, v: [MixedView], textures: [u32], depth, surface, scene: int, p: [f32], u: [u32], steps, modes: long) -> bool {
+	v[0].shown = 0
+	let a = v[0]
+	let all = int(textures[ALL])
+	let hits = int(textures[HITS])
+	if !whole(kernels)||all==0||hits==0||modes==0||modes>7||modes&(7-long(a.modes))!=0 { return false }
+	u[111] = a.reversed ? 1 : 0
+	let places = _places()
+	// It had room for them when they were made.
+	let plan = mixed_plan.compact(int(a.width), int(a.height), _side(a.limit), a.bytes, places)
+	if a.streaming {
+		if !_build_streaming(g, int(kernels.streaming), depth, all, plan.count, places, int(textures[TURNS]), int(textures[TURNS+1]), a.reversed) { return false }
+	} else {
+		let levels = textures[LEVELS..LEVELS+a.levels]
+		if !_build(g, int(kernels.depth), depth, a.width, a.height, a.reversed, levels, a.levels) { return false }
+		if !_pack(g, int(kernels.pack), levels, a.levels, all, plan, places) { return false }
+	}
+	for k in 0..3 {
+		if (modes>>k)&1==0 { continue }
+		u[108] = k
+		if !trace(g, int(kernels.trace), all, depth, surface, hits, plan, places, p, u, a.w, a.h, steps, 0, 0) { return false }
+		if !_colours(g, int(kernels.colours), hits, scene, int(textures[FOUND+k]), a.w, a.h, k) { return false }
+	}
+	v[0].shown = modes
+	return true
+}
+
+// ---- All cameras of a device
+
+@c value struct MixedAll {
+	budget: long // 0: there is no device yet
+	serial: long
+	submitted: long // the last submission that uses any of this
+	sample: long
+	used: bool // `submitted` 0 with this: nobody knows when the card is done
+	guided: bool
+	phone: bool // steps of `pace`, not of `trace_pace`
+	all: u32 // the kernel that puts all together
+	trace_time, phone_time: f32
+	trace_step, trace_slow, trace_quick: int
+	phone_step, phone_best, phone_slow, phone_quick: int
+}
+
+fn nothing() -> MixedAll = MixedAll {
+	budget: 0, serial: 0, submitted: 0, sample: 0, used: false, guided: false, phone: false, all: 0, trace_time: 0.0, phone_time: 0.0,
+	trace_step: 2, trace_slow: 0, trace_quick: 0, phone_step: 2, phone_best: 0, phone_slow: 0, phone_quick: 0
+}
+
+fn _drop_kernels(g: gpu.Gpu, s: [MixedAll], k: [MixedKernels]) {
+	for x in [k[0].depth, k[0].pack, k[0].trace, k[0].colours, k[0].streaming, s[0].all] {
+		if x!=0 { gpu.destroy_compute(g, int(x)) }
+	}
+	k[0] = MixedKernels { depth: 0, pack: 0, trace: 0, colours: 0, streaming: 0 }
+	s[0].all = 0
+	s[0].guided = false
+}
+
+fn start(g: gpu.Gpu, kernel: fn(int) -> int, s: [MixedAll], k: [MixedKernels], budget: long) -> bool {
+	if budget==0 { return false }
+	if s[0].budget!=0 { return s[0].budget==budget }
+	let backend = gpu.fact(g, gpu.BACKEND)
+	if !gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g)||backend!=gpu.METAL&&backend!=gpu.VULKAN { return false }
+	k[0].streaming = kernel(STREAMING)
+	k[0].depth = kernel(DEPTH)
+	k[0].pack = kernel(PACK)
+	k[0].trace = kernel(TRACE)
+	k[0].colours = kernel(COLOURS)
+	if whole(k[0]) {
+		if backend==gpu.VULKAN {
+			s[0].all = kernel(GUIDED)
+			s[0].guided = s[0].all!=0
+		}
+		if s[0].all==0 { s[0].all = kernel(PLAIN) }
+	}
+	if s[0].all==0 {
+		_drop_kernels(g, s, k)
+		return false
+	}
+	s[0].budget = budget
+	return true
+}
+
+fn _may_go(s: MixedAll, done: long) -> bool = !s.used||s.submitted!=0&&done>=s.submitted
+
+fn submitted(s: [MixedAll], fence: long) {
+	let lost = s[0].used&&(s[0].submitted==0||fence<s[0].submitted)
+	s[0].submitted = lost ? 0 : fence
+	s[0].used = true
+}
+
+fn all_bytes(v: [MixedView]) -> long {
+	var n: long = 0
+	for x in v { n += x.bytes }
+	return n
+}
+
+// The place of the camera that `a` describes, with pictures of its size; -1 if there cannot be any now. They change only when the card is done with the old ones.
+fn camera(g: gpu.Gpu, s: [MixedAll], k: [MixedKernels], v: [MixedView], textures: [u32], a: MixedView, done: long) -> int {
+	if a.modes==0||a.modes>7||s[0].budget==0||!gpu.healthy(g) { return -1 }
+	var at = -1
+	for i in 0..len(v) {
+		let x = v[i]
+		if x.serial==0 {
+			if at<0 { at = i }
+			continue
+		}
+		if x.world!=a.world||x.camera!=a.camera { continue }
+		if x.device==a.device&&x.width==a.width&&x.height==a.height&&x.reversed==a.reversed&&x.w==a.w&&x.h==a.h&&x.modes==a.modes { return i }
+		if !_may_go(s[0], done) { return -1 }
+		drop_view(g, v, textures, i)
+		if at<0 { at = i }
+		break
+	}
+	let taken = all_bytes(v)
+	if at<0||taken>=s[0].budget { return -1 }
+	s[0].serial += 1
+	v[at] = a
+	v[at].streaming = k[0].streaming!=0
+	v[at].levels = 0
+	v[at].bytes = 0
+	v[at].shown = 0
+	v[at].serial = s[0].serial
+	if _make_view(g, v, textures, at, s[0].budget-taken) { return at }
+	forget(v, at)
+	return -1
+}
+
+fn remove(g: gpu.Gpu, s: [MixedAll], v: [MixedView], textures: [u32], world, eye: u64, done: long) -> bool {
+	if s[0].budget==0||!_may_go(s[0], done) { return false }
+	for i in 0..len(v) {
+		if v[i].serial!=0&&v[i].world==world&&v[i].camera==eye {
+			drop_view(g, v, textures, i)
+			return true
+		}
+	}
+	return false
+}
+
+// `idle`: the card does nothing any more, whatever was submitted.
+fn stop(g: gpu.Gpu, s: [MixedAll], k: [MixedKernels], v: [MixedView], textures: [u32], done: long, idle: bool) -> bool {
+	if !idle&&!_may_go(s[0], done) { return false }
+	_drop_kernels(g, s, k)
+	while true { // the oldest first
+		var at = -1
+		for i in 0..len(v) {
+			if v[i].serial!=0&&(at<0||v[i].serial<v[at].serial) { at = i }
+		}
+		if at<0 { break }
+		drop_view(g, v, textures, at)
+	}
+	s[0] = nothing()
+	return true
+}
+
+// How long the card took for a frame.
+fn took(s: [MixedAll], ms, wanted: f32, hot: bool) -> bool {
+	let a = s[0]
+	let n = mixed_plan.trace_pace(mixed_plan.MixedPace { time: a.trace_time, step: a.trace_step, best: 0, slow: a.trace_slow, quick: a.trace_quick }, ms, wanted, hot)
+	s[0].trace_time = n.time
+	s[0].trace_step = n.step
+	s[0].trace_slow = n.slow
+	s[0].trace_quick = n.quick
+	return n.step!=a.trace_step
+}
+
+fn _pace(a: MixedAll) -> mixed_plan.MixedPace {
+	return mixed_plan.MixedPace { time: a.phone_time, step: a.phone_step, best: a.phone_best, slow: a.phone_slow, quick: a.phone_quick }
+}
+
+fn _keep(s: [MixedAll], n: mixed_plan.MixedPace) {
+	s[0].phone_time = n.time
+	s[0].phone_step = n.step
+	s[0].phone_best = n.best
+	s[0].phone_slow = n.slow
+	s[0].phone_quick = n.quick
+	s[0].phone = true
+}
+
+fn phone_took(s: [MixedAll], sample: long, ms, wanted: f32, warmth: int, full: bool) -> bool {
+	if sample<=s[0].sample { return false }
+	let before = s[0].phone_step
+	s[0].sample = sample
+	_keep(s, mixed_plan.pace(_pace(s[0]), ms, wanted, warmth, full))
+	return s[0].phone_step!=before
+}
+
+fn phone_best(s: [MixedAll], best: int) {
+	_keep(s, mixed_plan.pace_from(_pace(s[0]), best))
+}
+
+value struct MixedSize {
+	w, h, each: long // a ray for `each` points of a side, 0: a part of `pace`
+}
+
+// Of the rays of a camera. `least`: no finer than this step of `pace`; -1: as the device says.
+fn size(s: MixedAll, w, h: long, least: int) -> MixedSize {
+	if least>=0||s.phone {
+		let step = max(least, s.phone_step)
+		return MixedSize { w: mixed_plan.part_of(_side(w), step), h: mixed_plan.part_of(_side(h), step), each: 0 }
+	}
+	let n = long(s.trace_step)
+	return MixedSize { w: (w+n-1)/n, h: (h+n-1)/n, each: n }
+}
+
+// ---- Over the light of the scene
+
+// CompositeInputs
+@c value struct MixedLight {
+	scene, material, shine, around, direct, neutral, depth, surface: u32
+	indirect_apart, direct_exact, around_exact: bool
+}
+
+// The kinds that were put over the scene, 0 if nothing was. Only those of which the scene knows what they replace.
+fn compose(g: gpu.Gpu, kernel: int, guided: bool, a: MixedLight, shown, found0, found1, found2: long, out: int, w, h, wanted: long) -> long {
+	var modes = wanted&7&shown
+	if !a.around_exact||a.shine==0||a.around==0 { modes = modes&6 }
+	if !a.indirect_apart||a.material==0 { modes = modes&5 }
+	if !a.direct_exact||a.direct==0 { modes = modes&3 }
+	if modes==0||a.scene==0||a.neutral==0 { return 0 }
+	let no = int(a.neutral)
+	let one = modes&1!=0
+	let two = modes&2!=0
+	let four = modes&4!=0
+	var from = [
+		int(a.scene), two ? int(a.material) : no, one ? int(found0) : no, two ? int(found1) : no, four ? int(found2) : no,
+		one ? int(a.shine) : no, one ? int(a.around) : no, four ? int(a.direct) : no
+	]
+	if out==0||w==0||h==0||!_works(g, kernel) { return 0 }
+	for t in from {
+		if t==out { return 0 }
+	}
+	let more = guided||_metal(g)
+	let edges = more&&a.depth!=0&&a.surface!=0
+	let clash = edges&&(int(a.depth)==out||int(a.surface)==out)
+	if more {
+		push(from, edges ? int(a.depth) : int(a.scene))
+		push(from, edges ? int(a.surface) : int(a.scene))
+	}
+	let u: [u32] = array(4, 0)
+	u[0] = w
+	u[1] = h
+	u[2] = modes
+	u[3] = edges ? 1 : 0
+	return !clash&&_run(g, kernel, out, from, u, w, h, 0) ? modes : 0
+}

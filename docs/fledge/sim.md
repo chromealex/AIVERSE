@@ -130,6 +130,9 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Who had a thing, what witnesses say about it | `forensics.fdg` | `nemilib/world/SocietyForensics.h` |
 | What rain, wet ground and warmth do to a region | `climate_links.fdg` | `nemilib/world/EvolvePhysisBridge.h` |
 | On the ground of planets: does gravity hold a thing, layers of grains, the nearest weather, shade, seeds, how trees lean and lie | `planet_sites.fdg` | `nemilib/world/SurfaceGravitySupport.h`, `GranularSurfaceField.h`, `PlanetProcessGeometry.h`, `EvolvePlanet{RootClimate,ForestEcology,NaturalFalls}.h` |
+| Traces of those who move, on the plane and on planets | `trails.fdg` | `nemilib/world/ImprintTrails.h`, `ImprintSurfaceTrails.h` |
+| Switches and things of circuits | `switches.fdg` | `nemilib/world/CircuitDevices.h` |
+| Regions as rectangles on the plane and on planets, the drift of water between cells | `region_places.fdg` | `nemilib/world/EvolveArea.h`, `EvolveSimulationLod.h`, `EvolveSurfaceRegions.h`, `EvolvePlanetNutrients.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -177,6 +180,9 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Ways of a crowd, a place on a planet: one agent | 101, 1420 ns | 82, 1200 ns |
 | Layers of grains on a planet: one cell, one cell with its top | 0.68, 3.7 us | 0.71, 2.9 to 3.9 us |
 | Does gravity hold a thing | 55 ns | 59 ns: the way from C++ |
+| Traces, things and switches of circuits: one of 4 | 51, 24, 32 ns | 36, 14, 29 ns |
+| The same: one of 2000 | 188, 25, 200 ns | 21, 3.0, 3.6 ns |
+| Traces on a planet: one of 300; a region at a place | 1.43, 0.42 us | 1.05, 0.44 us |
 | 40 ticks of a building that breaks, with the checks of a random test | 657 us | 261 us |
 | 60 ticks of wounds, 120 of trains, with the checks of a random test | 133 us, 56 us | 176 us, 66 us: the way from C++ |
 | Damage, seats, grip of a vehicle, a random test of each | 30 us, 26 us, 12 us | 50 us, 36 us, 15 us: the way from C++ |

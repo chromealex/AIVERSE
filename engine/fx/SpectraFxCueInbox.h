@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <deque>
 #include <utility>
-#include "SpectraFxCueBridge.h"
+#include "SpectraFxCue.h"
 #include "SpectraFxCuePriority.h"
 #include <vector>
 
