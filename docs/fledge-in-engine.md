@@ -191,6 +191,11 @@ fledge test not_called.fdg                        # modules that no C++ code cal
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
+GitHub builds with warnings as errors, with GCC, Clang and MSVC. Do the same before a push: `cmake --preset linux-release
+-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`. Common faults of new parts: a name that nobody uses after the port, a list `{.a = 1}` without the last
+fields of a struct of Fledge, `memcpy` into a type with constructors (cast to `void*`), `size_t(1) << 40` where `size_t` has 32 bits,
+`__attribute__` in a test without `#ifdef __GNUC__`.
+
 `engine/fledge/generated/VERSION` names the compiler that made the files. It is a commit of the branch `claude/engine-next` of
 chromealex/fledge, which joins the pull requests that the port waits for (`git fetch origin claude/engine-next && git checkout COMMIT && cargo build --release`).
 The script needs the same one; `--raise` goes to another, for all threads of the port at once.
