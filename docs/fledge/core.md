@@ -16,7 +16,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Navigation mesh from triangles | package `navigation` of Fledge, `engine/fledge/nav_ground.fdg`, `NavGround.h`; on the GPU `engine/compute/shaders/nav_layers.fdg` | `NavMeshGeneration.h`, `GpuNavGeneration.h`, `nav_field.fdg`; `PathScheduler.h`, now `navigation/queue`, comes back when the pins of the packages go up |
 | Ways between circles; following a way on a mesh, steering | packages `navigation/circles`, `mesh`, `crowd` of Fledge; on the GPU `engine/compute/shaders/circles.fdg` and `corridor.fdg`, tested in Fledge (`tests/fledge/kernels`) | `CircleNavigation.h`, `PathCorridor.h`, `Steering.h` and their GPU versions |
 | The services of a game: shops and money, quests, passes, daily rewards, friends, clans, chats, boards, items, tournaments, chests, research, wars, ratings, matchmaking and the rest of docs/meta-service.md; the check of their definitions; experiments with difficulty | `engine/fledge/meta_*.fdg`; `engine/meta/Service.{h,cpp}` holds the state for hosts in C++ | 40 files of `engine/meta`. Client.h, Backend.cpp and MsgPack.cpp are still C++ |
-| Texture atlases at runtime: the list of textures, `.rtex` pages, texels of a mesh, pictures taken out of a page | `engine/fledge/atlas_pages.fdg`; the packer is package `atlas` | the same in `engine/atlas/AtlasFormat.cpp` |
+| Texture atlases at runtime: the list of textures, `.rtex` pages, texels of a mesh, pictures taken out of a page, textures by their paths | `engine/fledge/atlas_pages.fdg`, `texture_library.fdg` (waits for its callers); the packer is package `atlas` | the same in `engine/atlas/AtlasFormat.cpp` |
 | PULSE, the flight recorder: frames before and after a slow one, their names, parts and loading, whose work it was, history, lines of JSON. No C functions; it waits for its callers, see below | `engine/fledge/flight.fdg` | will replace `engine/pulse/{Recorder,Observations,SourceScopes,Identity,PlatformTiming}.h` and the name check of `LuaScopes.h` |
 | A change of a running game that stands still: it is offered, looked at, kept or taken back; proposals of a person on the device; who may change things. No C functions; it waits for its callers, see below | `engine/fledge/live_session.fdg` | will replace `engine/livepatch/{LivePatchSession,LocalProposal,StudioObjectAuthority,PausedFrame}.h` |
 | What changes and both ways of it: materials, looks of types and things, shaders, textures with their work on a thread; models, sounds, texts of the interface; effects, effects of things, what the picture goes through; ground, new types, settings. The same | `engine/fledge/live_looks.fdg`, `live_files.fdg`, `live_effects.fdg`, `live_ground.fdg` | will replace the files of `engine/livepatch` that are named below |
@@ -224,27 +224,6 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/spatial/MortonBatchTrialBudget.h`: `morton_routes.fdg`
 - `engine/spatial/MortonSnapshotDelta.h`: `morton_routes.fdg`
 - `engine/spatial/MortonSnapshotPolicy.h`: `morton_routes.fdg`
-
-## Slower than the C++ was
-
-To speed up when all has moved. Times are C++ / Fledge.
-
-- Worlds of a few solids, batches of boxes, copies of worlds and loops right after a change: the table above. `world::intersect` 63 / 95 ns.
-- MessagePack: writing 0.84 / 1.13 us for a small message, 1930 / 2575 us for a large one. Reading is faster.
-- zstd: unpacking 6 MB 4.2 ms with the C library and its assembly / 8.8 ms (6.5 ms with the C that was in the engine); packing takes 2 to 3 times as
-  long at the same size, only when packs are built.
-- Pictures of letters: 2.5 / 3.4 us at 12 pixels, 26 / 30.9 us at 200, once for each letter.
-- Painting 64 cells of a map with 40,000 painted cells 26 / 67 us: the sorted lists of cells and words are written again at each edit, the C++ had a tree.
-- Boxes, 65,536 at once: which are seen 0.16 / 1.8 ms (the C++ had AVX2 by hand), asked one by one 0.8 / 3.8 ms, a tree in the order of the curve 1.1 / 11.4 ms, 94 boxes of it
-  mended 0.02 / 0.17 ms, small nodes made 1.9 / 4.4 ms and asked 0.75 / 1.6 ms.
-- Boxes of whole numbers asked from C++ (`BoxIndex`), 20 / 256 / 4000 boxes: a point 26 / 74 / 304 ns before, 256 / 309 / 678 ns now; 20 boxes built 4.4 / 43 us; a box moved
-  111 / 237 / 105 ns before, 286 / 712 / 3435 ns now. Most of it is the way across, which goes with the callers. A segment 405 / 2086 / 15476 before, 493 / 1476 / 8905 ns now.
-- Editing together: a document crosses as text and is read again after each change of it.
-- Navigation mesh in a match: each question for a path writes the lists of rectangles and ways of the whole mesh anew (`_search` of `game/nav_mesh.fdg`); not measured.
-- STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).
-
-## Ready, waits for its callers
-
 - `engine/pulse/Recorder.h`: `flight.fdg`
 - `engine/pulse/Observations.h`: `flight.fdg`
 - `engine/pulse/SourceScopes.h`: `flight.fdg`
@@ -269,3 +248,28 @@ To speed up when all has moved. Times are C++ / Fledge.
 - `engine/livepatch/TerrainPatch.h`: `live_ground.fdg`
 - `engine/livepatch/TypesPatch.h`: `live_ground.fdg`
 - `engine/livepatch/LivePatchSettingsAdapter.h`: `live_ground.fdg`
+- `engine/atlas/AtlasFormat.h`: `atlas_pages.fdg`, `texture_library.fdg`
+- `engine/atlas/AtlasFormat.cpp`: `atlas_pages.fdg`, `texture_library.fdg`
+- `engine/atlas/ImageDecode.cpp`: `texture_library.fdg`
+- `engine/atlas/TextureLibrary.h`: `texture_library.fdg`
+- `engine/atlas/TextureLibrary.cpp`: `texture_library.fdg`
+- `engine/mods/Mods.h`: `mods.fdg`
+- `engine/mods/Mods.cpp`: `mods.fdg`
+
+## Slower than the C++ was
+
+To speed up when all has moved. Times are C++ / Fledge.
+
+- Worlds of a few solids, batches of boxes, copies of worlds and loops right after a change: the table above. `world::intersect` 63 / 95 ns.
+- MessagePack: writing 0.84 / 1.13 us for a small message, 1930 / 2575 us for a large one. Reading is faster.
+- zstd: unpacking 6 MB 4.2 ms with the C library and its assembly / 8.8 ms (6.5 ms with the C that was in the engine); packing takes 2 to 3 times as
+  long at the same size, only when packs are built.
+- Pictures of letters: 2.5 / 3.4 us at 12 pixels, 26 / 30.9 us at 200, once for each letter.
+- Painting 64 cells of a map with 40,000 painted cells 26 / 67 us: the sorted lists of cells and words are written again at each edit, the C++ had a tree.
+- Boxes, 65,536 at once: which are seen 0.16 / 1.8 ms (the C++ had AVX2 by hand), asked one by one 0.8 / 3.8 ms, a tree in the order of the curve 1.1 / 11.4 ms, 94 boxes of it
+  mended 0.02 / 0.17 ms, small nodes made 1.9 / 4.4 ms and asked 0.75 / 1.6 ms.
+- Boxes of whole numbers asked from C++ (`BoxIndex`), 20 / 256 / 4000 boxes: a point 26 / 74 / 304 ns before, 256 / 309 / 678 ns now; 20 boxes built 4.4 / 43 us; a box moved
+  111 / 237 / 105 ns before, 286 / 712 / 3435 ns now. Most of it is the way across, which goes with the callers. A segment 405 / 2086 / 15476 before, 493 / 1476 / 8905 ns now.
+- Editing together: a document crosses as text and is read again after each change of it.
+- Navigation mesh in a match: each question for a path writes the lists of rectangles and ways of the whole mesh anew (`_search` of `game/nav_mesh.fdg`); not measured.
+- STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).
