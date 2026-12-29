@@ -100,10 +100,6 @@
     "tests/ui_controls.inc",
     "tests/ui_sprites.cpp",
     "tools/art2d/EmbedArt.cmake",
-    "tools/art2d/UiControls.cpp",
-    "tools/art2d/UiControls.h",
-    "tools/art2d/UiPaint.cpp",
-    "tools/art2d/UiPaint.h",
     "tools/art2d/UiSprites.cpp",
     "tools/art2d/UiSprites.h",
     "tools/art2d/alien.png",
@@ -131,10 +127,8 @@
       "evidence": [
         "tools/art2d/UiSprites.cpp",
         "tests/ui_sprites.cpp",
-        "tools/art2d/UiPaint.cpp",
         "tools/art2d/EmbedArt.cmake",
         "engine/ui/UiPatch.cpp",
-        "tools/art2d/UiControls.cpp",
         "tests/ui_controls.inc"
       ]
     },
@@ -207,8 +201,7 @@
       "note": "CLI, native StudioSession and MCP write new packs only. Frame and button packs include patch.png, RCSS, JSON and named PNG parts.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "tools/art2d/UiSprites.cpp",
-        "tools/art2d/UiControls.cpp"
+        "tools/art2d/UiSprites.cpp"
       ]
     },
     "graphs": {

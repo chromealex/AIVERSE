@@ -13,7 +13,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Launch screens of iOS, Android and the web, which picture is their logo, the strip of frames of a splash | `apps/editor/fledge/launch_screens.fdg`, `launch_look.fdg` | `tools/branding/Splash.cpp` (rest of it: previews of the splash of the engine) |
 | Changes of road networks in the editor: snapping, cutting, drawing with branches from lanes and bridges over water, moving, removing | `engine/fledge/road_edit.fdg` | `apps/editor/core/RoadOps.cpp` (rest of it: the operations) |
 | The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
-| Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
+| Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/UiSprites.cpp` |
 | Ground of a map in Studio: heights, borders of regions, the top of models | `apps/editor/fledge/ground.fdg` | C++ of `apps/studio-native/{StudioTerrainGeometry,StudioRegionBorders}.h`, `apps/editor/core/TerrainTileSurface.h` |
 | Plants from photos: cutout, normal map, crossed cards, closed flower head | `apps/editor/fledge/plant.fdg` | C++ of `tools/terrain/PhotoFoliage.cpp` |
 | Brushes for heights of maps and planets, 16-bit height pictures | `apps/editor/fledge/relief.fdg` | C++ of `apps/editor/core/{TerrainOps,PlanetDetailOps}.cpp` |
@@ -42,8 +42,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Status of the network of a Place group from the files of its player | `apps/editor/fledge/place_samples.fdg` | `apps/studio-native/StudioPlaceGroup.h` (rest: the process and its files) |
 | Check of a map: objects, players, buildings that stand in each other | `apps/editor/fledge/map_check.fdg` | `apps/editor/core/MapDoc.cpp` (rest: slopes, the trial load) |
 | Areas and handles of world processes that Studio drags | `apps/editor/fledge/area_edit.fdg` | now called by `process_drag.fdg` |
-| Single controls of a UI kit: parts, sheet, styles | `apps/editor/fledge/ui_controls.fdg` (uses `engine/fledge/ui_patch.fdg`) | `tools/art2d/UiControls.cpp` |
-| The sheet of a whole UI kit: places, styles, drawn and painted kits | `apps/editor/fledge/ui_sheet.fdg` | `tools/art2d/{UiSprites,UiPaint}.cpp` |
+| Single controls of a UI kit: parts, sheet, styles | `apps/editor/fledge/ui_controls.fdg` (uses `engine/fledge/ui_patch.fdg`) | `tools/art2d/UiSprites.cpp` |
+| The sheet of a whole UI kit: places, styles, drawn and painted kits | `apps/editor/fledge/ui_sheet.fdg` | `tools/art2d/UiSprites.cpp` |
 | Moves of files in Studio that can be taken back: allowed paths, where a file ends up, the states of a chain of moves | `apps/editor/fledge/asset_moves.fdg` | `apps/studio-native/StudioAssetTransfers.cpp`, `StudioMoveJournal.h` (rest of them: files, journals, reviews) |
 | Kinds of imported files, their usual settings and allowed values | `apps/editor/fledge/asset_settings.fdg` | `apps/studio-native/StudioAssetCatalog.cpp` (rest of it: files and the SQLite index) |
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |

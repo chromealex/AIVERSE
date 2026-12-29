@@ -48,6 +48,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | Copies of one model from a glTF file that has them in one mesh | `tools/renderbench/reinstance.fdg`, started with `tools/fledge/run.py` | `tools/renderbench/reinstance.cpp` |
 | Grown trees, tufts of grass and their close-ups as GLB; packs of rocks as glTF | `tools/terrain/plant_files.fdg`, `plant_glb.fdg`, `rock_files.fdg`, `gltf_folder.fdg`, started with `tools/fledge/run.py`; `draft_glb.fdg` | `plants.cpp`, `PlantGlb.h` and `rocks.cpp` of `tools/terrain` |
 | `nemi_lod_simplify` and `splatconv`, programs that a build makes | `tools/programs/fledge/lod_simplify.fdg`, `splatconv.fdg` in a library of its own, `nemi_tools_fdg` | `tools/models/lod_simplify.cpp`, `tools/splat/splatconv.cpp` |
+| Sheets of pictures for the UI of a game: recipes, plan, gallery, words of `nemi_ui_sprites` | `apps/editor/fledge/ui_sprites.fdg` | `tools/art2d/UiSprites.cpp`, which keeps the artwork, decodes it and writes the files; `UiPaint.*`, `UiControls.*` are gone |
 | The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
 
 ## View scripts
@@ -430,6 +431,8 @@ output now, still with code 1.
 - The old close-up of three species at once could read behind its atlas and break off; the new one leaves out what was never used, so `--materials`
   without the bark of a species is no error for `--levels macro`.
 - 50 random packs of rocks, 1,459 files: the same, byte for byte.
+- 5,000 random recipes for sheets of UI pictures, 4,360 of them sound, and the gallery of 100 buttons: pixels, parts, styles, manifests and errors are the
+  same. 17 calls of `nemi_ui_sprites`: the same files, output and codes. 2,500 recipes take 83 s, before 80 s.
 - Two species of trees take 2.23 against 2.18 s, two tufts 1.87 against 1.96 s, 16 rocks 0.04 against 0.03 s.
 
 ## Small programs that a build makes
