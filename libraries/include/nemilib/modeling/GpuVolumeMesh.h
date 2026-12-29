@@ -43,7 +43,7 @@ inline GpuVolumeMeshParams gpuVolumeMeshParams(uint32_t n, terraweave::caverns::
 
 // The CPU sampler of volumeCsgGeometry on a lattice of (n + 1)^3 node values (x fastest).
 inline int64_t volumeMeshSample(const std::vector<float>& lattice, int n, terraweave::caverns::PointCm q) {
-    return int64_t(std::llround(double(sdf_detail::trilinear(lattice, n + 1, float(q.x) * .01f, float(q.y) * .01f, float(q.z) * .01f)) * 1000000.));
+    return int64_t(std::llround(double(fledge::cubeValue(lattice, n + 1, float(q.x) * .01f, float(q.y) * .01f, float(q.z) * .01f)) * 1000000.));
 }
 // Edge vertices and candidate triangles from GpuVolumeMesh to the CPU mesh layout of generateCaveMeshSampled.
 inline terraweave::caverns::CaveMesh gpuVolumeMeshCompact(const std::vector<float>& lattice, int n, terraweave::caverns::ChunkKey3 key,
