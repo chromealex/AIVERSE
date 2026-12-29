@@ -445,3 +445,9 @@ bridge. Test individual switches, budget admission, expiry and restore.
 Reuse the match setup and project module installer for a local session.
 Validate the physical speaker, listener and depot before exporting scoped
 observations or admitting a recorded command for the next tick.
+
+### Mechanics workshop map fields
+
+Read the three tables in native schema order, accept only bounded integer
+fields, and resolve all references to placed entities before installation.
+Compare all eleven component types and the supplied workshop map.
