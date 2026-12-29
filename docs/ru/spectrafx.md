@@ -325,7 +325,7 @@ GPU compute, столкновений по глубине, связанного 
 
 ## Типизированные свойства модулей (этап 9 — исходники закоммичены, сборка ещё не проверена)
 
-`engine/fx/SpectraModuleSchema.h` предоставляет **безголовый, не зависящий от жанра**
+`engine/fledge/graph_nodes.fdg` предоставляет **безголовый, не зависящий от жанра**
 каталог распространённых полей графа v1. Канонический публичный заголовок
 `engine/fx/SpectraFX.h` подключает его, чтобы нативные проекты и редактор
 использовали одни и те же типы и границы значений.
@@ -333,13 +333,11 @@ GPU compute, столкновений по глубине, связанного 
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-nemi::Json node = nemi::Json::parse(
-    R"({"id":"emitter","type":"Spawn","properties":{"burst":8}})");
+nemi::Json graph = nemi::spectra::authoring::newGraphV2();
 std::string error;
-bool changed = nemi::spectra::applyTypedField(
-    node, "burst", nemi::Json::number(int64_t(24)), error);
-// Also available: fieldsForNode("Spawn"), fieldForNode(...),
-// validateTypedField(...), removeTypedField(...).
+bool changed = nemi::fledge::editGraph(graph, "setTypedField", nemi::Json::parse(
+    R"({"node":"spawn","property":"burst","value":24})"), error);
+// The fields of each node: nemi::fledge::graphNodes()["nodes"].
 ```
 
 В визуальном окне **SpectraFX** теперь есть раздел **Типизированные модули** над
@@ -963,7 +961,7 @@ V2 добавляет два различных типа связей: **свя�
 Связи данных могут соединять математические узлы с другими математическими
 узлами, причём проверка на циклы выполняется даже для несвязанных ветвей данных.
 
-Новый `engine/fx/SpectraValueGraph.h` реализует ограниченный
+`engine/fledge/graph_values.fdg` реализует ограниченный
 DAG константных выражений из литеральных значений, типизированных открытых
 параметров, скалярной и векторной математики, сравнений и операций `Select`.
 Характерные узлы: `Float`, `Integer`, `Bool`,
@@ -985,7 +983,7 @@ GPU-ядро. Математические выражения без завис�
 во время компиляции графа; дискретизированные кривые вычисляются при уже
 существующем обновлении LUT времени жизни частиц.
 
-Новый компилятор `engine/fx/SpectraGraphV2.h` понижает узлы стадий модулей
+Компилятор `engine/fledge/effect_graph.fdg` понижает узлы стадий модулей
 до существующих строгих свойств модуля `Update`:
 `NoiseModule`, `CollisionModule`, `TrailModule`,
 `LightModule`, `ForceModule`, `VelocityModule`,
@@ -1026,11 +1024,9 @@ CMake, ни запуск тестов, ни скриншоты, ни прове�
 редактировать, а кнопка **v1 → v2** обновляет черновик в памяти, не
 перезаписывая сразу его исходный файл.
 
-Общая чистая модель на C++ `engine/fx/SpectraAuthoring.h`
-предоставляет `spectra::authoring::nodeCatalog`, `newGraphV2`,
-`addNode`, `connectExec`, `connectData`, `disconnect`,
-`inputPorts`, `node`, `isData`, `isOutput` и
-`reaches`. Она живёт вне редактора и может переиспользоваться
+Общая модель `engine/fledge/graph_edit.fdg` (`fledge::editGraph`)
+знает узлы редактора (`fledge::graphNodes`), добавляет и удаляет их,
+соединяет, ставит свойства и проверяет поля. Она живёт вне редактора и может переиспользоваться
 нативными инструментами на C++ или агентами через
 `engine/fx/SpectraFX.h`. Определения узлов содержат
 категории, свойства по умолчанию и имена типизированных входных портов.

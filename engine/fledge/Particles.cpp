@@ -79,11 +79,6 @@ std::string particleProgramCardFault(const std::string& json, bool birthRandom) 
     return detail::text(nemi_fdg_fx_program_card(detail::given(json), birthRandom));
 }
 
-bool isProgramField(std::string_view name) {
-    const detail::ThreadMemory memory;
-    return nemi_fdg_fx_program_field(detail::given(name));
-}
-
 bool runParticleProgram(const std::vector<float>& program, ParticleStage stage, std::array<float, kProgramFields>& fields) {
     if (program.empty()) return true;
     const detail::SmallMemory memory;

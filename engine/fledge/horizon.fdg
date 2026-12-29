@@ -1,0 +1,375 @@
+// Forests and ground many kilometres away (engine/world/TerraWeaveHorizon.h): cards with pictures of whole pieces of forest, all in one picture, and
+// a coarse net of the ground. Everything comes from the place alone, in whole numbers, so nothing changes when the camera moves within its region.
+//
+// GPU-TWIN: exempt. Made on a worker thread when the camera enters another region.
+use lattice
+use land
+use plant_soil
+use trees
+
+// The landscape as the caller knows it.
+struct HorizonView {
+	height: fn(long, long) -> int // cm
+	heights: fn([long], [long]) -> [int] // where each x meets each z, by rows; empty: ask for one after the other
+	kind: fn(long, long, int) -> int // of land; the last is the height there where `counts`
+	counts: bool // the kind of land follows from the height
+	allowed: fn(long, long) -> bool // trees may stand there
+}
+
+value struct HorizonRules {
+	seed: u64
+	eye_x, eye_z: long
+	close_end, middle_end: int // where single trees end, where the near cards end
+	close_blend, middle_blend: int // how long the change to the next takes
+	pixels, views: int // of a card: its side in the picture and from how many sides it was made
+	crowns: int // how many, 1 to 3
+	tall: int // cm of a tree
+	broad, needles: int // share of 1000 of the leaves that are out
+	red, green, blue: int // of 1000
+	side: int // of the picture
+	owned: bool // trees of some places belong to others, and `HorizonCard.seen` is wanted
+}
+
+// A ring of cards around the camera, on a grid.
+value struct HorizonRing {
+	salt: u64
+	cell: int // cm
+	count: int // cells to a side
+	from, to: int // cm
+	slot: int // of its first card
+	middle: bool
+}
+
+// The order of the first fields is that of HorizonCluster.
+value struct HorizonCard {
+	x, z: long // the middle
+	size, bottom, top: int // cm
+	left, high: int // where its picture is
+	left2, high2: int // the one from the other side
+	pixels: int
+	cover: u8
+	drawn: u8 // 0: nothing grows there
+	seen: u8 // the card is there in full, whether something grows or not
+	middle: u8
+}
+
+fn _strength(kind: int) -> int {
+	if kind==land.FOREST { return 230 }
+	if kind==land.WETLAND { return 180 }
+	if kind==land.GRASSLAND { return 85 }
+	return kind==land.TUNDRA ? 30 : 0
+}
+
+// 0 to 255, slow at both ends.
+fn coverage(at, from, to: long) -> int {
+	if at>=to { return 255 }
+	if at<=from { return 0 }
+	return int(land.smooth((at-from)*65536/(to-from))*255/65536)
+}
+
+fn touches(boxes: [land.LandBox], x, z, wide: long) -> bool {
+	return any(boxes, b => x+wide>=b.x0&&x-wide<b.x1&&z+wide>=b.z0&&z-wide<b.z1)
+}
+
+// Draws the cards of a ring into `picture`. With `again` it has a picture already and only the places of `edited` are new; `before` are its cards.
+fn ring(r: HorizonRules, g: HorizonRing, view: HorizonView, again: bool, edited: [land.LandBox], before: [HorizonCard], picture: [u8]) -> [HorizonCard] {
+	let out: [HorizonCard] = []
+	let old = _by_slot(r, g, again ? before : [])
+	let corner_x = lattice.cell(r.eye_x, g.cell)-g.count/2
+	let corner_z = lattice.cell(r.eye_z, g.cell)-g.count/2
+	for i in 0..g.count*g.count {
+		let gx = corner_x+i%g.count
+		let gz = corner_z+i/g.count
+		let x = gx*g.cell+g.cell/2
+		let z = gz*g.cell+g.cell/2
+		let shown = _shown(r, g, x, z)
+		if shown==0 { continue }
+		let first = (g.slot+i)*r.views
+		var card = HorizonCard {
+			x, z, size: g.cell, bottom: 0, top: 0
+			left: _left(r, first)
+			high: _high(r, first)
+			left2: _left(r, first+r.views-1)
+			high2: _high(r, first+r.views-1)
+			pixels: r.pixels
+			cover: 0
+			drawn: 0
+			seen: r.owned&&shown==255 ? 1 : 0
+			middle: g.middle ? 1 : 0
+		}
+		if again&&!touches(edited, x, z, g.cell) {
+			if old[i]>=0&&before[old[i]].x==x&&before[old[i]].z==z&&before[old[i]].size==g.cell {
+				let seen = card.seen
+				card = before[old[i]]
+				card.seen = seen
+				card.drawn = 1
+				card.middle = g.middle ? 1 : 0
+			}
+		} else {
+			if again { for v in 0..r.views { _wipe(r, first+v, picture) } }
+			card = _draw(r, g, view, gx, gz, first, shown, picture, card)
+		}
+		if card.drawn>0||card.seen>0 { push(out, card) }
+	}
+	return out
+}
+
+fn _left(r: HorizonRules, slot: int) -> int = slot%(r.side/r.pixels)*r.pixels
+fn _high(r: HorizonRules, slot: int) -> int = slot/(r.side/r.pixels)*r.pixels
+
+fn _by_slot(r: HorizonRules, g: HorizonRing, cards: [HorizonCard]) -> [int] {
+	let out = array(g.count*g.count, -1)
+	for i in 0..len(cards) {
+		let slot = (cards[i].high/r.pixels*(r.side/r.pixels)+cards[i].left/r.pixels)/r.views-g.slot
+		if slot>=0&&slot<len(out) { out[slot] = i }
+	}
+	return out
+}
+
+// How much of a card is there, 0 to 255: the rings change into each other pixel by pixel.
+fn _shown(r: HorizonRules, g: HorizonRing, x, z: long) -> int {
+	let dx = x-r.eye_x
+	let dz = z-r.eye_z
+	let far2 = dx*dx+dz*dz
+	if far2<long(g.from)*g.from||far2>=long(g.to)*g.to { return 0 }
+	if abs(x)+g.cell/2>plant_soil.FIELD-100||abs(z)+g.cell/2>plant_soil.FIELD-100 { return 0 }
+	let far = long(sqrt(f64(far2)))
+	let half = r.middle_blend/2
+	let next = coverage(far, r.middle_end-half, r.middle_end+(r.middle_blend-half))
+	return g.middle ? coverage(far, r.close_end-r.close_blend, r.close_end)*(255-next)/255 : next
+}
+
+fn _wipe(r: HorizonRules, slot: int, picture: [u8]) {
+	for row in 0..r.pixels {
+		let at = (long(_high(r, slot)+row)*r.side+_left(r, slot))*4
+		for i in 0..r.pixels*4 { picture[at+i] = 0 }
+	}
+}
+
+// Trees are never made one by one: a card has some dozen crowns.
+fn _draw(r: HorizonRules, g: HorizonRing, view: HorizonView, gx, gz: long, first, shown: int, picture: [u8], empty: HorizonCard) -> HorizonCard {
+	var card = empty
+	let height = view.height
+	let kind = view.kind
+	let middle = view.counts ? height(card.x, card.z) : 0
+	let strength = _strength(kind(card.x, card.z, middle))
+	if strength==0||lattice.hash(gx, gz, r.seed^g.salt)&255>=u64(strength) { return card }
+	var low = 2147483647
+	var high = -2147483648
+	for i in 0..9 {
+		let h = view.counts&&i==4 ? middle : height(card.x+long(i/3-1)*g.cell/3, card.z+long(i%3-1)*g.cell/3)
+		low = min(low, h)
+		high = max(high, h)
+	}
+	let bottom = low-250
+	let top = high+r.tall+500
+	if top-bottom>200000 { return card } // no card of an absurd height
+	var grown = false
+	for v in 0..r.views {
+		let sheet = _Sheet {
+			gx, gz, shown, bottom
+			range: max(1, top-bottom)
+			at: (long(_high(r, first+v))*r.side+_left(r, first+v))*4
+			dither: r.seed^g.salt^u64(0x4449544845524c4f)
+			row: r.side*4
+		}
+		for i in 0..3+r.pixels/6*r.crowns { if _crown(r, g, view, sheet, v, i, card, picture) { grown = true } }
+	}
+	if r.owned&&!grown { return card }
+	card.bottom = bottom
+	card.top = top
+	card.cover = strength
+	card.drawn = 1
+	return card
+}
+
+value struct _Sheet {
+	gx, gz: long
+	shown, bottom, range: int
+	at: long // of its first pixel
+	dither: u64
+	row: long // bytes of a row of the whole picture
+}
+
+// False: no tree may stand there.
+fn _crown(r: HorizonRules, g: HorizonRing, view: HorizonView, s: _Sheet, v, i: int, card: HorizonCard, picture: [u8]) -> bool {
+	let p = r.pixels
+	let h = lattice.hash(s.gx*257+i, s.gz*131+i/3, r.seed^g.salt^u64(0x4c45414643524f57)^u64(v)*u64(0x9e3779b97f4a7c15))
+	let column = 2+int((h&65535)*u64(p-4)/65536)
+	let along = long(column)*g.cell/(p-1)
+	let x = v==0 ? s.gx*g.cell+along : card.x
+	let z = v==1 ? s.gz*g.cell+along : card.z
+	let allowed = view.allowed
+	if !allowed(x, z) { return false }
+	let height = view.height
+	let known = view.counts ? height(x, z) : 0
+	let kind_at = view.kind
+	let kind = kind_at(x, z, known)
+	let needles = kind==land.TUNDRA||kind==land.FOREST&&(h>>47)&3==0
+	if (h>>16)&255>=u64(_strength(kind)*(needles ? r.needles : r.broad)/1000) { return true }
+	let ground = view.counts ? known : height(x, z)
+	let tall = max(220, int(long(r.tall)*(68+int((h>>27)%60))/100))
+	let middle = p-1-int(long(ground+tall*66/100-s.bottom)*p/s.range)
+	let rx = max(2, p/11+int((h>>40)%4))
+	let ry = min(max(int(long(tall)*p*52/(long(s.range)*100)), 2), max(2, p/3))
+	let base = kind==land.TUNDRA ? 92 : (kind==land.WETLAND ? 102 : 89)
+	for row in max(1, middle-ry)..min(p-2, middle+ry)+1 {
+		let dy = row-middle
+		let wide = needles ? max(1, rx*(dy+ry+1)/(2*ry+1)) : rx // needles run to a point
+		let flat = long(dy)*dy*4096/(long(ry)*ry)
+		for col in max(1, column-rx)..min(p-2, column+rx)+1 {
+			let dx = col-column
+			let round = int(min(long(dx)*dx*4096/(long(wide)*wide)+flat, 5000))
+			if round>4096 { continue }
+			let alpha = round<=3277 ? 255 : (4096-round)*255/819 // one soft pixel at the edge
+			if alpha<128 { continue }
+			if s.shown<255&&lattice.hash(s.gx*4096+col, s.gz*4096+row, s.dither)&255>=u64(s.shown) { continue }
+			let at = s.at+row*s.row+col*4
+			if alpha<picture[at+3]&&(h>>55)&1==1 { continue }
+			let shade = min(max(12-round/260-dy*3+int((h>>52)%17)-8, -30), 40)
+			picture[at] = _tinted(min(max(28+shade/3, 14), 68), r.red)
+			picture[at+1] = _tinted(min(max(base+shade, 40), 158), r.green)
+			picture[at+2] = _tinted(min(max(25+shade/4, 16), 65), r.blue)
+			picture[at+3] = alpha
+		}
+	}
+	if h&3==0 { _trunk(s, p, column, max(middle, 0), p-1-int(long(ground-s.bottom)*p/s.range), picture) }
+	return true
+}
+
+fn _tinted(colour, by: int) -> int = min(255, (colour*by+500)/1000)
+
+// Some thin trunks break up what would look like a hedge.
+fn _trunk(s: _Sheet, p, column, from, to: int, picture: [u8]) {
+	for row in from..min(to, p-2)+1 {
+		let at = s.at+row*s.row+column*4
+		if picture[at+3]>0 { continue }
+		picture[at] = 47
+		picture[at+1] = 37
+		picture[at+2] = 24
+		picture[at+3] = 255
+	}
+}
+
+// The net of the ground: `n` squares to a side on a grid that is fixed in the world.
+value struct HorizonNet {
+	side: long // cm of all of it
+	x, z: long // the number of its first line and row in the world
+	n: int
+}
+
+fn net_line(net: HorizonNet, first: long, i: int) -> long = lattice.cell((first+i)*net.side, net.n)
+
+// The order of fields is that of HorizonTerrainVertex.
+value struct HorizonPoint {
+	x, z: long
+	height: int
+	colour: u32
+	slope_x, slope_z: int // of 1000
+}
+
+// All points of the net by rows; with `again` only those near `edited`.
+fn ground(net: HorizonNet, seed: u64, view: HorizonView, again: bool, edited: [land.LandBox], points: [HorizonPoint]) {
+	let near = net.side/net.n+1
+	let kind = view.kind
+	let xs = _lines(net, net.x)
+	let zs = _lines(net, net.z)
+	let wide = net.n+3
+	let known = _heights(view, again, xs, zs) // each serves up to five points
+	let columns = map(xs, x => lattice.line(lattice.cell(x, 51200)))
+	for iz in 1..net.n+2 {
+		let z = zs[iz]
+		let row = lattice.row(lattice.cell(z, 51200))
+		for ix in 1..net.n+2 {
+			let x = xs[ix]
+			if again&&!touches(edited, x, z, near) { continue }
+			let at = iz*wide+ix
+			let h = _height(view, known, at, x, z)
+			let chance = trees.mix(seed^columns[ix]^row)
+			points[(iz-1)*(net.n+1)+ix-1] = HorizonPoint {
+				x, z, height: h
+				colour: _colour(kind(x, z, h), h, int((chance>>24)%21)-10)
+				slope_x: _slope(_height(view, known, at-1, _held(xs[ix-1]), z), _height(view, known, at+1, _held(xs[ix+1]), z), _held(xs[ix+1])-_held(xs[ix-1]))
+				slope_z: _slope(_height(view, known, at-wide, x, _held(zs[iz-1])), _height(view, known, at+wide, x, _held(zs[iz+1])), _held(zs[iz+1])-_held(zs[iz-1]))
+			}
+		}
+	}
+}
+
+// The lines of the net and one more on either side.
+fn _lines(net: HorizonNet, first: long) -> [long] = map(range(-1, net.n+2), i => net_line(net, first, i))
+
+fn _held(at: long) -> long = min(max(at, -plant_soil.FIELD), plant_soil.FIELD)
+
+fn _height(view: HorizonView, known: [int], i: int, x, z: long) -> int {
+	if len(known)>0 { return known[i] }
+	let height = view.height
+	return height(x, z)
+}
+
+// All heights of the net at once; empty when only some are wanted and at the edge of the world, where neighbours are held back.
+fn _heights(view: HorizonView, again: bool, xs, zs: [long]) -> [int] {
+	let last = len(xs)-1
+	if again||_held(xs[1])!=xs[1]||_held(xs[last-1])!=xs[last-1]||_held(zs[1])!=zs[1]||_held(zs[last-1])!=zs[last-1] { return [] }
+	let x = map(xs, v => _held(v))
+	let z = map(zs, v => _held(v))
+	let made = view.heights
+	let ready = made(x, z)
+	if len(ready)>0 { return ready }
+	let height = view.height
+	let out = array(len(x)*len(z), 0)
+	for j in 0..last+1 {
+		for i in 0..last+1 {
+			if (i>0&&i<last)||(j>0&&j<last) { out[j*(last+1)+i] = height(x[i], z[j]) }
+		}
+	}
+	return out
+}
+
+fn _slope(before, after: int, way: long) -> int = way<=0 ? 0 : int(min(max((long(before)-after)*1000/way, -1000000), 1000000))
+
+fn _colour(kind, height, more: int) -> long {
+	if height>240000 { return _rgb(196, 199, 194, more) }
+	if kind==land.OCEAN { return _rgb(42, 74, 117, more) }
+	if kind==land.TUNDRA { return _rgb(131, 137, 126, more) }
+	if kind==land.DESERT { return _rgb(193, 169, 114, more) }
+	if kind==land.GRASSLAND { return _rgb(105, 145, 72, more) }
+	if kind==land.FOREST { return _rgb(52, 99, 50, more) }
+	return kind==land.WETLAND ? _rgb(68, 110, 73, more) : _rgb(116, 121, 116, more)
+}
+
+fn _rgb(r, g, b, more: int) -> long {
+	let part: fn(int) -> long = c => long(min(max(c+more, 0), 255))
+	return 4278190080|part(b)<<16|part(g)<<8|part(r)
+}
+
+// Which squares of the net lie wholly on ground that is drawn from near.
+fn near_squares(net: HorizonNet, again: bool, edited: [land.LandBox], owns: fn(long, long, long, long) -> bool, squares: [u8]) {
+	let near = net.side/net.n+1
+	for iz in 0..net.n {
+		let z0 = net_line(net, net.z, iz)
+		let z1 = net_line(net, net.z, iz+1)
+		for ix in 0..net.n {
+			let x0 = net_line(net, net.x, ix)
+			let x1 = net_line(net, net.x, ix+1)
+			if again&&!touches(edited, (x0+x1)/2, (z0+z1)/2, near) { continue }
+			squares[iz*net.n+ix] = owns(x0, z0, x1, z1) ? 1 : 0
+		}
+	}
+}
+
+test "rings change into each other" {
+	assert coverage(50, 100, 200)==0&&coverage(200, 100, 200)==255&&coverage(150, 100, 200)>110&&coverage(150, 100, 200)<145
+	let r = HorizonRules {
+		seed: 1, eye_x: 0, eye_z: 0, close_end: 25000, middle_end: 100000, close_blend: 6000, middle_blend: 16000, pixels: 16, views: 1, crowns: 1
+		tall: 1800, broad: 1000, needles: 1000, red: 1000, green: 1000, blue: 1000, side: 256, owned: false
+	}
+	let g = HorizonRing { salt: 5, cell: 12800, count: 16, from: 19000, to: 108000, slot: 0, middle: true }
+	let view = HorizonView { height: (x, z) => int(x/100), heights: (xs, zs) => [], kind: (x, z, h) => land.FOREST, counts: false, allowed: (x, z) => true }
+	let picture: [u8] = array(256*256*4, 0)
+	let cards = ring(r, g, view, false, [], [], picture)
+	assert len(cards)>100&&any(picture, v => v>0)
+	let first = copy(picture)
+	let same = ring(r, g, view, true, [land.LandBox { x0: 0, z0: 0, x1: 30000, z1: 30000 }], cards, picture)
+	assert len(same)==len(cards)&&all(range(0, len(first)), i => first[i]==picture[i])
+}

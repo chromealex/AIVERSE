@@ -3369,6 +3369,7 @@
     "shared-work-copies": {"requires": [], "roadmap": {"system": "agents", "id": "shared-work-copies"}, "api_paths": []},
     "msvc-ninja-ccache": {"requires": [], "roadmap": {"system": "build", "id": "msvc-ninja-ccache"}, "api_paths": []},
     "gpu-choice": {"requires": [], "roadmap": {"system": "build", "id": "gpu-choice"}, "api_paths": ["engine/gfx/GpuPreference.h"]},
+    "fledge-world": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/Trees.h", "engine/world/TerraWeaveArborGrowth.h"]},
     "fledge-view": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/ui/UiPatch.h", "engine/fledge/MapPicture.h", "engine/fledge/ParticleShapes.h"]},
     "fledge-sim": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/world/heat/HeatField.h", "engine/world/ground/SoftGround.h", "engine/world/ground/SoftBody.h"]},
     "fledge-engine": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/MeshReduce.h", "engine/fledge/MeshUnwrap.h", "engine/fledge/Font.h", "engine/fledge/Solids.h", "engine/fledge/NavGround.h", "engine/fledge/Bevel.h", "engine/fledge/MeshEdit.h", "engine/fledge/Curves.h", "engine/fledge/Outlines.h", "engine/fledge/Contours.h", "engine/fledge/Generators.h", "engine/fledge/Silhouettes.h", "engine/fledge/NavPath.h", "engine/fledge/NavRooms.h", "engine/fledge/Shapes.h", "engine/fledge/Delaunay.h", "engine/fledge/Geodesic.h"]},

@@ -1,0 +1,64 @@
+// Digging and filling with a round brush (engine/world/TerraWeaveEarthworks.h): centimetres in whole numbers, most in the middle and nothing at
+// the edge.
+//
+// GPU-TWIN: exempt. One stroke of a player at a time, over at most 65536 corners.
+use grass_cover
+use plant_soil
+use lattice
+
+value struct EarthBrush {
+	x, z: long // cm
+	radius, depth: int
+	fills: bool // or digs
+}
+
+const LARGEST = 65536 // corners of a stroke
+
+const FINE = 0
+const BAD = 1
+const OUTSIDE = 2
+const TOO_MANY = 3
+const TOO_HIGH = 4
+
+// Whether the brush can be used on a grid with corners `side` cm apart.
+fn check(b: EarthBrush, side: int) -> int {
+	if b.radius<1||b.radius>50000||b.depth<1||b.depth>20000 { return BAD }
+	let edge = plant_soil.FIELD-side
+	if abs(b.x)>plant_soil.FIELD||abs(b.z)>plant_soil.FIELD||abs(b.x)+b.radius>edge||abs(b.z)+b.radius>edge { return OUTSIDE }
+	return _steps(b.x, b.radius, side)*_steps(b.z, b.radius, side)>LARGEST ? TOO_MANY : FINE
+}
+
+fn _steps(at: long, radius, side: int) -> long = lattice.cell(at+radius, side)-lattice.cell(at-radius, side)+1
+
+// Corners that change, by rows. Nothing is dug below `rock`. A last one with `after` below `before` though the brush fills: it is too high.
+fn stroke(b: EarthBrush, side, rock: int, height: fn(long, long) -> int) -> [grass_cover.EarthEdit] {
+	let out: [grass_cover.EarthEdit] = []
+	let within = long(b.radius)*b.radius
+	for z in lattice.cell(b.z-b.radius, side)..lattice.cell(b.z+b.radius, side)+1 {
+		for x in lattice.cell(b.x-b.radius, side)..lattice.cell(b.x+b.radius, side)+1 {
+			let dx = x*side-b.x
+			let dz = z*side-b.z
+			let far = dx*dx+dz*dz
+			if far>within { continue }
+			let part = (within-far)*1000/within
+			let moved = max(1, b.depth*part/1000)
+			let before = height(x, z)
+			let after = b.fills ? long(before)+moved : max(long(rock), long(before)-moved)
+			if after>2147483647 {
+				push(out, grass_cover.EarthEdit { x, z, before, after: before-1 })
+				return out
+			}
+			if after!=before { push(out, grass_cover.EarthEdit { x, z, before, after: int(after) }) }
+		}
+	}
+	return out
+}
+
+test "a hole is deepest in the middle and ends at the rock" {
+	let b = EarthBrush { x: 0, z: 0, radius: 200, depth: 100, fills: false }
+	assert check(b, 50)==FINE&&check(EarthBrush { x: 0, z: 0, radius: 50000, depth: 1, fills: true }, 10)==TOO_MANY
+	let flat: fn(long, long) -> int = (x, z) => 0
+	let hole = stroke(b, 50, -80, flat)
+	let deepest = min(map(hole, e => e.after))
+	assert deepest==-80&&len(hole)==49
+}

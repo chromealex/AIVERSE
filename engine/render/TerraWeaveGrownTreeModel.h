@@ -214,7 +214,7 @@ inline std::unique_ptr<render::Model> makeBareGrownTreeModel(const TreeProfile& 
     model->batching.independentShadowLod = true; model->batching.autoLod = false;
     model->materials = {barkMaterial(*model, species)};
     for (const TreeLOD level : {TreeLOD::High, TreeLOD::Medium, TreeLOD::Low}) {
-        ArborMesh mesh; appendGrownWood(mesh, growth, owner, bareTier(level, float(growth.form.trunkRadiusCm)));
+        const ArborMesh mesh = buildGrownWood(growth, owner, bareTier(level, float(growth.form.trunkRadiusCm)));
         appendMesh(*model, mesh, level, vertexOwners);
     }
     finish(*model, settings);

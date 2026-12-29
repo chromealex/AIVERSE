@@ -387,7 +387,7 @@ void ClientFx::clearGraphSources() {
 
 std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
     if(const auto it=graphSourceAssets_.find(name);it!=graphSourceAssets_.end())return it->second;
-    if(!fx::vfxgraph_detail::nameOk(name)||graphSourceAssets_.size()>=256)return {};
+    if(!fledge::graphName(name,true)||graphSourceAssets_.size()>=256)return {};
     // Cache failures for this match. Graph names use a separate namespace
     // from legacy fx/<name>.json definitions.
     auto [entry,inserted]=graphSourceAssets_.emplace(name,std::string{});
