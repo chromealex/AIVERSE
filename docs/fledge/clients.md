@@ -768,3 +768,16 @@ two pairs of attack orders on the demo map.
 The focused Valley test passed in fixed and float modes. It checks the
 registered system with explicit scout position changes between vision
 passes. Full travel time and the Hills map remain to be checked.
+
+### AETHER transport in world_processes
+
+Hydrate the standard gas cells, ducts and fluxes from resolved map
+components. Reuse the AETHER transport kernel and compare the three v1
+component archives, tick refusal and mass movement with the native
+fixture. The optional PHYSIS stratification policy is a separate step.
+
+`game/process_aether.fdg` installs `aether.transport` once when the map
+contains a gas component. It accepts empty links for disabled items and
+checks the full entity generation for populated links. Its four focused
+fixed and float tests include native archive layouts, damaged loads,
+stale references, a one-way valve and atomic rejection of overdraw.
