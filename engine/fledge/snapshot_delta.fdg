@@ -1,0 +1,373 @@
+// What a server sends of a state that a guest knows an older version of. A state is a set of records, each with a number of its own (the slot of an entity,
+// an object, 0 for what belongs to all) and bytes. A delta has the numbers that are gone, new records whole, and changed ones as runs of what differs.
+// The sender takes for the older version the newest state that the guest has confirmed; packets may be lost, late or broken.
+// GPU-TWIN: exempt — bytes one after the other, for one guest.
+
+const MOST_RECORDS = 65536
+const MOST_RECORD = 65536 // bytes
+const MOST_BYTES = 4194304 // of all records, and of a delta
+const _MAGIC = 213
+
+// The numbers grow; record i ends in `bytes` at ends[i].
+struct Records {
+	ids: [long]
+	ends: [int]
+	bytes: [u8]
+}
+
+fn no_records() -> Records = Records { ids: [], ends: [], bytes: [] }
+
+fn start(r: Records, i: int) -> int = i==0 ? 0 : r.ends[i-1]
+
+// The record with this number, or the place where it would be.
+fn place(r: Records, id: long) -> int {
+	var low = 0
+	var high = len(r.ids)
+	while low<high {
+		let middle = (low+high)/2
+		if r.ids[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+// The numbers have to come in their order.
+fn add(r: Records, id: long, from: [u8], a, b: int) {
+	push(r.ids, id)
+	for i in a..b { push(r.bytes, from[i]) }
+	push(r.ends, len(r.bytes))
+}
+
+fn _good(r: Records) -> bool {
+	if len(r.ids)>MOST_RECORDS||len(r.bytes)>MOST_BYTES { return false }
+	for i in 0..len(r.ids) {
+		if r.ends[i]-start(r, i)>MOST_RECORD { return false }
+	}
+	return true
+}
+
+fn _number(out: [u8], v: long) {
+	var n = v
+	while n>=128 {
+		push(out, n&127|128)
+		n >>= 7
+	}
+	push(out, n)
+}
+
+struct _Reader {
+	b: [u8]
+	at: int
+}
+
+// None at the end of the bytes and for what does not fit a long.
+fn _read(r: _Reader) -> long? {
+	var v: long = 0
+	for i in 0..9 {
+		if r.at>=len(r.b) { return none }
+		let b = r.b[r.at]
+		r.at += 1
+		v |= long(b&127)<<7*i
+		if b<128 { return v }
+	}
+	return none
+}
+
+// Writes what differs between two records of the same size: how many bytes are the same, how many are not, and these as old^new.
+fn _runs(out: [u8], old: [u8], from: int, new: [u8], a, n: int) {
+	var i = 0
+	while i<n {
+		var z = i
+		while z<n&&old[from+z]==new[a+z] { z++ }
+		if z==n { return }
+		var e = z
+		// One or two equal bytes between others go with them.
+		while e<n&&(old[from+e]!=new[a+e]||e+2<n&&(old[from+e+1]!=new[a+e+1]||old[from+e+2]!=new[a+e+2])) { e++ }
+		_number(out, z-i)
+		_number(out, e-z)
+		for k in z..e { push(out, old[from+k]^new[a+k]) }
+		i = e
+	}
+}
+
+fn _apply_runs(out: Records, first: int, r: _Reader, size: long) -> bool {
+	if size>len(r.b)-r.at { return false }
+	let end = r.at+int(size)
+	let whole = len(out.bytes)-first
+	var i = 0
+	while r.at<end {
+		let same = _read(r)??-1
+		let other = _read(r)??-1
+		if same<0||other<0||same>whole-i||other>whole-i-same { return false }
+		i += int(same)
+		let n = int(other)
+		if n>end-r.at { return false }
+		for k in 0..n { out.bytes[first+i+k] = out.bytes[first+i+k]^r.b[r.at+k] }
+		r.at += n
+		i += n
+	}
+	return r.at==end
+}
+
+// Appends how `new` differs from `old`.
+fn encode(out: [u8], old, new: Records) {
+	let gone: [long] = []
+	var j = 0
+	for id in old.ids {
+		while j<len(new.ids)&&new.ids[j]<id { j++ }
+		if j==len(new.ids)||new.ids[j]!=id { push(gone, id) }
+	}
+	_number(out, len(gone))
+	var last: long = 0
+	for id in gone {
+		_number(out, id-last)
+		last = id
+	}
+	let body: [u8] = []
+	var written = 0
+	last = 0
+	j = 0
+	for i in 0..len(new.ids) {
+		let id = new.ids[i]
+		let a = start(new, i)
+		let n = new.ends[i]-a
+		while j<len(old.ids)&&old.ids[j]<id { j++ }
+		let runs: [u8] = []
+		if j<len(old.ids)&&old.ids[j]==id&&old.ends[j]-start(old, j)==n {
+			_runs(runs, old.bytes, start(old, j), new.bytes, a, n)
+			if len(runs)==0 { continue }
+		}
+		_number(body, id-last)
+		last = id
+		written++
+		if len(runs)>0&&len(runs)<n {
+			push(body, 1)
+			_number(body, len(runs))
+			for b in runs { push(body, b) }
+		} else {
+			push(body, 0)
+			_number(body, n)
+			for k in a..a+n { push(body, new.bytes[k]) }
+		}
+	}
+	_number(out, written)
+	for b in body { push(out, b) }
+}
+
+// The state that `encode` was given, from the bytes from `at` on. None for bytes that no `encode` wrote for this `old`.
+fn apply(old: Records, delta: [u8], at: int) -> Records? {
+	if len(delta)-at>MOST_BYTES { return none }
+	let r = _Reader { b: delta, at }
+	let gone: [bool] = []
+	for _ in old.ids { push(gone, false) }
+	let removed = _read(r)?
+	if removed>len(old.ids) { return none }
+	var id: long = 0
+	for i in 0..int(removed) {
+		let gap = _read(r)?
+		if i>0&&gap==0||gap>4294967295 { return none }
+		id += gap
+		let p = place(old, id)
+		if p==len(old.ids)||old.ids[p]!=id { return none }
+		gone[p] = true
+	}
+	let written = _read(r)?
+	if written>MOST_RECORDS { return none }
+	let out = no_records()
+	var j = 0
+	id = 0
+	for i in 0..int(written) {
+		let gap = _read(r)?
+		if i>0&&gap==0||gap>4294967295 { return none }
+		id += gap
+		if id>4294967295||r.at>=len(delta) { return none }
+		let how = delta[r.at]
+		r.at += 1
+		let size = _read(r)?
+		if how>1||size>2*MOST_RECORD { return none }
+		while j<len(old.ids)&&old.ids[j]<id {
+			if !gone[j] { add(out, old.ids[j], old.bytes, start(old, j), old.ends[j]) }
+			j++
+		}
+		let known = j<len(old.ids)&&old.ids[j]==id
+		if how==0 {
+			if size>len(delta)-r.at||size>MOST_RECORD { return none }
+			add(out, id, delta, r.at, r.at+int(size))
+			r.at += int(size)
+		} else {
+			if !known||gone[j] { return none }
+			let first = len(out.bytes)
+			add(out, id, old.bytes, start(old, j), old.ends[j])
+			if !_apply_runs(out, first, r, size) { return none }
+		}
+		if known { j++ }
+	}
+	while j<len(old.ids) {
+		if !gone[j] { add(out, old.ids[j], old.bytes, start(old, j), old.ends[j]) }
+		j++
+	}
+	return r.at==len(delta)&&_good(out) ? out : none
+}
+
+// ---- both ends. A packet: a mark, its number, the number of the state it starts from (0: none, so all is in it), and the delta.
+
+struct Sent {
+	number: long
+	state: Records
+}
+
+struct Sender {
+	history: int // states that may still be confirmed
+	sent: [Sent]
+	confirmed: long
+	whole: bool // the last packet had all
+}
+
+fn new_sender(history: int) -> Sender = Sender { history: min(max(history, 1), 1024), sent: [], confirmed: 0, whole: true }
+
+fn _keep(a: [Sent], number: long, state: Records, most: int) {
+	push(a, Sent { number, state })
+	while len(a)>most { remove(a, 0) }
+}
+
+// The next packet. The number has to be larger than the one before; else, and for a state that is too large, it is empty and there is nothing to send.
+// The sender keeps the state: do not change it afterwards.
+fn packet(s: Sender, number: long, state: Records) -> [u8] {
+	let out: [u8] = []
+	if number<=0||len(s.sent)>0&&number<=s.sent[len(s.sent)-1].number||!_good(state) { return out }
+	var old = no_records()
+	var from: long = 0
+	for x in s.sent {
+		if x.number==s.confirmed {
+			old = x.state
+			from = x.number
+		}
+	}
+	push(out, _MAGIC)
+	_number(out, number)
+	_number(out, from)
+	encode(out, old, state)
+	_keep(s.sent, number, state, s.history)
+	s.whole = from==0
+	return out
+}
+
+// The guest has read the packet with this number.
+fn confirm(s: Sender, number: long) {
+	if number<=s.confirmed { return }
+	for x in s.sent {
+		if x.number==number { s.confirmed = number }
+	}
+}
+
+fn forget(s: Sender) {
+	while len(s.sent)>0 { pop(s.sent) }
+	s.confirmed = 0
+}
+
+struct Receiver {
+	history: int
+	got: [Sent]
+}
+
+fn new_receiver(history: int) -> Receiver = Receiver { history: min(max(history, 1), 1024), got: [] }
+
+// The state of a packet, to be confirmed with its number. None for a broken packet, an old one, or one that starts from a state that is not here any more:
+// the sender sends all again when no confirmation comes.
+fn receive(s: Receiver, bytes: [u8]) -> Sent? {
+	if len(bytes)==0||bytes[0]!=_MAGIC { return none }
+	let r = _Reader { b: bytes, at: 1 }
+	let number = _read(r)?
+	let from = _read(r)?
+	if number==0||number>4294967295||from>=number||number<=latest(s) { return none }
+	var old = no_records()
+	if from>0 {
+		var found = false
+		for x in s.got {
+			if x.number==from {
+				old = x.state
+				found = true
+			}
+		}
+		if !found { return none }
+	}
+	let state = apply(old, bytes, r.at)?
+	_keep(s.got, number, state, s.history)
+	return Sent { number, state }
+}
+
+fn latest(s: Receiver) -> long = len(s.got)==0 ? 0 : s.got[len(s.got)-1].number
+
+// ---- compared with engine/core/SnapshotDelta.h
+
+struct _Dice { s: u64 }
+
+fn _roll(d: _Dice, below: int) -> int {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return int(d.s>>33)%below
+}
+
+fn _mix(sum: u64, x: long) -> u64 = unchecked((sum^u64(x))*1099511628211)
+
+fn _sum(sum: u64, r: Records) -> u64 {
+	var s = _mix(sum, len(r.ids))
+	for i in 0..len(r.ids) { s = _mix(_mix(s, r.ids[i]), r.ends[i]) }
+	for b in r.bytes { s = _mix(s, b) }
+	return s
+}
+
+// Another state like this one.
+fn _next(g: _Dice, r: Records) -> Records {
+	let out = no_records()
+	for id in 0..40 {
+		let p = place(r, id*id)
+		let known = p<len(r.ids)&&r.ids[p]==id*id
+		let way = _roll(g, 20)
+		if known&&way>1||!known&&way==0 {
+			let b: [u8] = []
+			if known&&way>2 { for k in start(r, p)..r.ends[p] { push(b, r.bytes[k]) } } else {
+				let n = _roll(g, 90)
+				for _ in 0..n { push(b, _roll(g, 256)) }
+			}
+			if way>10&&len(b)>0 {
+				let n = _roll(g, 9)
+				for _ in 0..n {
+					let at = _roll(g, len(b))
+					b[at] = _roll(g, 256)
+				}
+			}
+			add(out, id*id, b, 0, len(b))
+		}
+	}
+	return out
+}
+
+test "as in C++, also with lost and broken packets" {
+	let g = _Dice { s: 21 }
+	var sum: u64 = 14695981039346656037
+	let s = new_sender(8)
+	let r = new_receiver(8)
+	var state = no_records()
+	var read = 0
+	for i in 1..4000 {
+		state = _next(g, state)
+		if _roll(g, 200)==0 { forget(s) }
+		let p = packet(s, i, state)
+		sum = _mix(sum, s.whole ? 1 : 0)
+		for b in p { sum = _mix(sum, b) }
+		if _roll(g, 4)==0 {
+			let at = _roll(g, len(p))
+			let by = _roll(g, 256)
+			if at>2 {
+				p[at] = by
+				if _roll(g, 3)==0 { while len(p)>at { pop(p) } }
+			}
+		}
+		if _roll(g, 5)==0 { continue }
+		if let got = receive(r, p) {
+			sum = _sum(_mix(sum, got.number), got.state)
+			if _roll(g, 4)>0 { confirm(s, got.number) }
+			read++
+		} else { sum = _mix(sum, 7) }
+	}
+	assert read==2777&&sum==1050711929478504244
+}

@@ -305,4 +305,23 @@ outside makes (ASTC, BC7, BC6H), publication of what a graphics card drew, `Stud
 
 Mended on the way: `TextureGraphContainerSource.h` and `Ktx2Libktx.h` called `ktx2_bridge_detail`, which went when `Ktx2Transcode.h` got its Fledge code.
 
+## Stage 122: the folder of Studio plugins
+
+`plugin_files.fdg` reads the folder of plugins, checks the bytes of their files against the manifests, and gives the list of pages, windows, the state for the
+page of Studio, a window, a module, the state of a download. It uses `studio_plugins.fdg`, which had the rules already. `StudioPlugin.cpp` keeps what a program must do by itself:
+where the folder is, loading native modules, their operations, the manager in Python.
+
+Checked against the old code: 400 random folders (pages, panels, native modules, links, damaged and missing files, safe mode, changes between two looks), all
+functions of `StudioPlugin.h` but the manager's, the same. `tests/studio_plugins/loader_test.cpp` and `tests/fledge/editor_ops.cpp` pass.
+`run_standalone.sh` did not link since the rules moved; it has `EditorOps.cpp` now (its first program was built and passes by hand, the script as a whole was not run again). Not run:
+the manager, `StudioHost.cpp`, Windows, macOS, a build of the whole.
+
+## Stage 123: orders in a running match
+
+`play_commands.fdg` has the names of the orders, events and jobs of units, makes an order of JSON, and finds the units that a filter or an object of a map means.
+`SimTools.cpp` reads the world for it. `play_units` and `play_command` moved to `studio_links.fdg`.
+
+Checked against the old code: 45000 random orders in the matches of 36 templates, the units of their maps, the names of 300 events, the texts of the operations.
+One difference, on purpose: a whole number with an exponent (`1e3`) is taken now, it was refused. `tests/fledge/editor_ops.cpp` passes. Not run: Studio, a build of the whole.
+
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

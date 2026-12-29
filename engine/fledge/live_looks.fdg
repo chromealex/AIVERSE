@@ -1,0 +1,484 @@
+// Changes of how things look while a game stands still: materials, looks of types and of single things, shaders and textures of a material
+// (docs/livepatch.md). The simulation knows nothing of them. Each host owns what is changed; its functions run where the game is drawn.
+use image
+use json_tree as tree
+use live_session as live
+use patch_payloads as payloads
+use texture_draw
+use texture_graphs
+use texture_images
+use texture_ops
+use time
+
+// ---- one material: material:TYPE:CHOICE:MATERIAL
+
+struct Place {
+	kind, choice, material: int
+}
+
+// Which state of the shown materials is meant: numbers of 64 bits.
+value struct LookState {
+	publication, version: long
+	material: int
+}
+
+struct MaterialNow {
+	state: LookState
+	values: [f32] // colour, roughness, metal
+}
+
+struct MaterialHost {
+	read: fn(Place) -> MaterialNow?
+	write: fn(Place, LookState, [f32]) -> int! // for this state only; it makes the next version
+}
+
+fn _place(target: str) -> Place? {
+	let n = payloads.numbers(target, "material:", 3, 65535)
+	if len(n)!=3 { return none }
+	return Place { kind: int(n[0]), choice: int(n[1]), material: int(n[2]) }
+}
+
+fn is_place(target: str) -> bool = _place(target)!=none
+
+fn _are_parts(v: [f32]) -> bool = len(v)==5&&all(v, x => x>=0.0&&x<=1.0)
+
+fn materials(h: MaterialHost) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.MATERIAL&&is_place(target), prepare: (o, payload) => _material(h, o, payload)
+}
+
+fn _material(h: MaterialHost, o: live.Offer, payload: [u8]) -> live.Change? {
+	let place = _place(o.target)?
+	let ids: [long] = [0, 0]
+	let next: [f32] = array(5, 0.0)
+	if o.kind!=live.MATERIAL||!payloads.values(payloads.MATERIAL, str(payload), ids, next) { return none }
+	let old = h.read(place)?
+	let s = old.state
+	if !_are_parts(old.values)||s.publication!=ids[0]||s.version!=ids[1]||s.material!=place.material||u64(s.version)>0xffffffffffffffff-u64(2) { return none }
+	return live.change(live.steps(() => h.write(place, s, next), () => h.write(place, _next(s), old.values)))
+}
+
+fn _next(s: LookState) -> LookState = LookState { publication: s.publication, version: long(u64(s.version)+u64(1)), material: s.material }
+
+// ---- the look of a type: look:TYPE
+
+struct TypeHost {
+	still: fn() -> bool!
+	read: fn(str) -> str? // the "view" block of the type as JSON
+	write: fn(str, str) -> bool! // false: it is as it was
+	ready: fn(str, str) -> int! // READY at once if nothing has to be made first
+}
+
+fn types(h: TypeHost) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.MATERIAL&&payloads.look_type(target)!="", prepare: (o, payload) => _type(h, o, payload)
+}
+
+fn _type(h: TypeHost, o: live.Offer, payload: [u8]) -> live.Change? {
+	let name = payloads.look_type(o.target)
+	if o.kind!=live.MATERIAL||name==""||!(h.still()??false) { return none }
+	let old = h.read(name)?
+	let next = payloads.look(old, str(payload))
+	if next=="" { return none }
+	return live.change(live.Steps {
+		poll: () => h.ready(name, next), publish: () => _write_type(h, name, next), rollback: () => _back(h.write(name, old)), release: () => _nothing(), waits: false
+	})
+}
+
+fn _nothing() {}
+
+fn _write_type(h: TypeHost, name, next: str) -> int! = h.still()?&&h.write(name, next)? ? live.DONE : live.UNCHANGED
+
+// An owner that does not take its old state back is lost.
+fn _back(done: bool!) -> int! = done? ? live.DONE : live.UNKNOWN
+
+// ---- the look of one thing: entity-look:INDEX:GENERATION
+
+struct ThingLook {
+	kind, variant: int // -1: its own
+	scale: vec3
+	materials: {str: str} // of a slot, "*" is each of them
+}
+
+struct ThingHost {
+	still: fn() -> bool!
+	alive: fn(long, long) -> bool!
+	type_of: fn(str) -> int // -1: no such type
+	read: fn(long, long) -> ThingLook?
+	write: fn(long, long, ThingLook?) -> bool! // refuses what the type does not have
+}
+
+fn own_look() -> ThingLook = ThingLook { kind: -1, variant: -1, scale: vec3(1.0), materials: {} }
+
+fn is_own_look(v: ThingLook) -> bool = v.kind<0&&v.variant<0&&v.scale.x==1.0&&v.scale.y==1.0&&v.scale.z==1.0&&len(v.materials)==0
+
+// The look after a change, none if the payload is not one or names an unknown type.
+fn edited(now: ThingLook?, payload: str, type_of: fn(str) -> int) -> ThingLook? {
+	let n = array(8, 0.0)
+	let found: [str] = []
+	if !payloads.entity_look(payload, n, found) { return none }
+	let old = now??own_look()
+	let v = ThingLook { kind: old.kind, variant: old.variant, scale: old.scale, materials: {} }
+	for slot in keys(old.materials) { v.materials[slot] = old.materials[slot] }
+	if n[0]==1.0 { v.kind = -1 }
+	if n[0]==2.0 {
+		v.kind = type_of(found[0])
+		if v.kind<0 { return none }
+	}
+	if n[1]!=0.0 { v.variant = n[1]==2.0 ? int(n[2]) : -1 }
+	if n[3]!=0.0 { v.scale = n[3]==2.0 ? vec3(f32(n[4]), f32(n[5]), f32(n[6])) : vec3(1.0) }
+	if n[7]==1.0 { v.materials = {} }
+	for i in 0..(len(found)-1)/2 {
+		let slot = found[1+2*i]
+		if found[2+2*i]=="" { remove(v.materials, slot) } else { v.materials[slot] = found[2+2*i] }
+	}
+	return v
+}
+
+fn _thing(target: str) -> [long] = payloads.numbers(target, "entity-look:", 2, 4294967295)
+
+fn things(h: ThingHost) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.MATERIAL&&len(_thing(target))==2, prepare: (o, payload) => _change_thing(h, o, payload)
+}
+
+fn _change_thing(h: ThingHost, o: live.Offer, payload: [u8]) -> live.Change? {
+	let at = _thing(o.target)
+	if o.kind!=live.MATERIAL||len(at)!=2||!(h.still()??false)||!(h.alive(at[0], at[1])??false) { return none }
+	let old = h.read(at[0], at[1])
+	let next = edited(old, str(payload), h.type_of)?
+	var kept: ThingLook? = none
+	if !is_own_look(next) { kept = next }
+	let stored = kept
+	return live.change(live.steps(() => _write_thing(h, at[0], at[1], stored), () => _back(h.write(at[0], at[1], old))))
+}
+
+fn _write_thing(h: ThingHost, index, generation: long, next: ThingLook?) -> int! {
+	if !h.still()?||!h.alive(index, generation)? { return live.UNCHANGED }
+	return h.write(index, generation, next)? ? live.DONE : live.UNCHANGED
+}
+
+// ---- the shader of a material
+
+// What a compiled graph of a shader needs.
+struct ShaderNeeds {
+	domain: str
+	outputs: [str]
+	textures, radiance, nodes, samples, quality: int
+	virtual: bool // reads virtual textures
+}
+
+// Only colours from numbers: no new textures, nothing that moves the surface.
+fn is_plain_shader(p: ShaderNeeds) -> bool {
+	if p.domain!="material"||p.textures!=0||p.virtual||p.radiance!=0||p.nodes<1||p.nodes>48||p.samples>4||p.quality!=0||!contains(p.outputs, "color") { return false }
+	return all(p.outputs, o => contains(["color", "roughness", "metallic", "occlusion", "emission", "normal"], o))
+}
+
+struct ShaderHost {
+	compile: fn(str) -> ShaderNeeds!
+	begin: fn(Place, LookState, str) -> live.Change?
+}
+
+fn _state(ids: [long], place: Place) -> LookState = LookState { publication: ids[0], version: ids[1], material: place.material }
+
+fn shaders(h: ShaderHost) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.SHADER&&is_place(target), prepare: (o, payload) => _shader(h, o, payload)
+}
+
+fn _shader(h: ShaderHost, o: live.Offer, payload: [u8]) -> live.Change? {
+	let place = _place(o.target)?
+	let ids: [long] = [0, 0]
+	let found: [str] = []
+	if o.kind!=live.SHADER||!payloads.documents(payloads.SHADER, str(payload), ids, found) { return none }
+	if let needs = h.compile(found[0]) { return is_plain_shader(needs) ? h.begin(place, _state(ids, place), found[0]) : none } else { return none }
+}
+
+// ---- textures of a material: a graph, or pictures
+
+struct Picture {
+	output: str
+	file: [u8]
+}
+
+struct TextureOffer {
+	state: LookState
+	graph: str // "" if there are pictures
+	pictures: [Picture]
+}
+
+fn _is_output(name: str) -> bool = contains(["color", "normal", "metallicRoughness", "ao", "emissive"], name)
+
+fn texture_offer(payload: [u8], place: Place) -> TextureOffer? {
+	let ids: [long] = [0, 0]
+	let found: [str] = []
+	if payloads.is_pictures(payload) {
+		let at = payloads.pictures(payload, ids, found)
+		if len(at)==0 { return none }
+		let all = map(range(0, len(found)), i => Picture { output: found[i], file: payload[at[2*i]..at[2*i]+at[2*i+1]] })
+		return TextureOffer { state: _state(ids, place), graph: "", pictures: all }
+	}
+	if !payloads.documents(payloads.TEXTURE, str(payload), ids, found) { return none }
+	if let g = texture_graphs.read(found[0], "") {
+		if g.size>512||len(g.ids)>32||!all(g.outputs, o => _is_output(o)) { return none }
+		return TextureOffer { state: _state(ids, place), graph: found[0], pictures: [] }
+	} else { return none }
+}
+
+fn textures(begin: fn(Place, TextureOffer) -> live.Change?) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.TEXTURE&&is_place(target), prepare: (o, payload) => _textures(begin, o, payload)
+}
+
+fn _textures(begin: fn(Place, TextureOffer) -> live.Change?, o: live.Offer, payload: [u8]) -> live.Change? {
+	let place = _place(o.target)?
+	if o.kind!=live.TEXTURE { return none }
+	return begin(place, texture_offer(payload, place)?)
+}
+
+const REFUSED = 0
+const ON_CPU = 1
+const ON_CARD = 2
+
+// Where a graph is drawn: the card only if the way there and back is worth it.
+fn route(healthy, card: bool, side, nodes: int) -> int {
+	if !healthy||side<8||side>512||nodes<1||nodes>32||side*side*nodes>4194304 { return REFUSED }
+	return card&&side*side*nodes>=65536 ? ON_CARD : ON_CPU
+}
+
+// Pictures of a material, all of one size, in the order of their names.
+struct Maps {
+	side: int
+	outputs: [str]
+	pixels: [[u8]] // four bytes a pixel
+}
+
+const MOST_FILES = 8388608
+const MOST_PIXELS = 4194304
+
+fn _be(b: [u8], at, bytes: int) -> int {
+	var x = 0
+	for i in 0..bytes { x = x*256+int(b[at+i]) }
+	return x
+}
+
+// The side of a square PNG or JPEG from its first bytes, before anything is unpacked; 0 if it is none.
+fn side_of(b: [u8]) -> int {
+	if len(b)>=26&&b[0]==137&&b[1]=='P'&&b[2]=='N'&&b[3]=='G'&&b[4]==13&&b[5]==10&&b[6]==26&&b[7]==10 { return _square(b, 16, 20, 4) }
+	if len(b)<8||b[0]!=255||b[1]!=216 { return 0 }
+	var at = 2
+	while at+9<=len(b) {
+		if b[at]!=255 {
+			at += 1
+			continue
+		}
+		let mark = int(b[at+1])
+		if mark==255 {
+			at += 1
+			continue
+		}
+		if mark>=192&&mark<=207&&mark!=196&&mark!=200&&mark!=204 { return _square(b, at+7, at+5, 2) }
+		at += 2+_be(b, at+2, 2)
+	}
+	return 0
+}
+
+fn _square(b: [u8], across, down, bytes: int) -> int {
+	if bytes==4&&(b[across]!=0||b[across+1]!=0) { return 0 }
+	let w = _be(b, across, bytes)
+	return w==_be(b, down, bytes) ? w : 0
+}
+
+fn unpacked(all: [Picture]) -> Maps! {
+	if len(all)==0||len(all)>5 { fail("invalid imported texture set") }
+	let out = Maps { side: 0, outputs: [], pixels: [] }
+	var bytes = 0
+	var points = 0
+	for p in all {
+		if !_is_output(p.output)||len(p.file)>MOST_FILES-bytes||contains(out.outputs, p.output) { fail("invalid imported texture map") }
+		bytes += len(p.file)
+		let side = side_of(p.file)
+		if side<8||side>1024||side*side>min(1048576, MOST_PIXELS-points)||out.side!=0&&side!=out.side { fail("imported maps require equal square 8..1024 raster extent") }
+		let img = image.decode(p.file)?
+		if img.width!=side||img.height!=side { fail("imported maps require equal square 8..1024 raster extent") }
+		for i in 0..side*side { if img.pixels[4*i+3]!=255 { fail("imported map alpha must be opaque") } }
+		if len(out.outputs)>0&&p.output<=out.outputs[len(out.outputs)-1] { fail("imported maps must be sorted") }
+		points += side*side
+		out.side = side
+		push(out.outputs, p.output)
+		push(out.pixels, img.pixels)
+	}
+	return out
+}
+
+// The outputs of a graph without pictures.
+fn drawn(graph: str) -> Maps! {
+	let g = texture_graphs.read(graph, "")?
+	let n = len(g.ids)
+	let outputs: [str] = []
+	for name in g.outputs { if !contains(outputs, name) { push(outputs, name) } }
+	sort(outputs)
+	if route(true, false, g.size, n)!=ON_CPU||len(outputs)==0||len(outputs)>5 { fail("LivePatch CPU texture budget") }
+	let all = texture_ops.catalog()
+	let wanted = array(n, false)
+	for name in outputs { wanted[g.places[find(g.outputs, name)]] = true }
+	for k in 0..n {
+		let i = g.order[n-1-k]
+		if wanted[i] { for l in g.starts[i]..g.starts[i+1] { wanted[g.links[l]] = true } }
+	}
+	let fields: [[f32]] = array(n, [])
+	let picture = texture_images.Picture { colours: [], light: [], levels: [], clear: false }
+	let points = g.size*g.size
+	for i in g.order {
+		if !wanted[i] { continue }
+		let op = all[g.ops[i]]
+		let given: [[f32]] = array(3, [])
+		for l in g.starts[i]..g.starts[i+1] { given[l-g.starts[i]] = fields[g.links[l]] }
+		fields[i] = array(points*(op.gives==texture_ops.SCALAR ? 1 : 4), 0.0)
+		texture_draw.draw(texture_draw.Job { op: op.name, q: g.properties[i], size: g.size, a: given[0], b: given[1], c: given[2], picture, out: fields[i] })?
+	}
+	let out = Maps { side: g.size, outputs, pixels: [] }
+	for name in outputs {
+		let i = g.places[find(g.outputs, name)]
+		let dots: [u8] = array(points*4, 0)
+		texture_draw.bytes(fields[i], all[g.ops[i]].gives==texture_ops.RADIANCE, dots)
+		push(out.pixels, dots)
+	}
+	return out
+}
+
+fn made(o: TextureOffer) -> Maps! = o.graph=="" ? unpacked(o.pictures) : drawn(o.graph)
+
+// ---- one set of pictures is made at a time, on a thread of its own. A set that nobody wants any more is still made to its end.
+
+const _PATIENCE: long = 30000000000 // ns
+
+struct Job {
+	threads: bool // false: the work is done when somebody asks for it, as in a web page without threads
+	late: [TextureOffer]
+	running: [task[Maps!]] // none or one
+	ended: atomic
+	until: long
+	unwanted: bool
+	kept: [Maps]
+}
+
+fn job(threads: bool) -> Job = Job { threads, late: [], running: [], ended: atomic(1), until: 0, unwanted: true, kept: [] }
+
+fn _work(o: TextureOffer, ended: atomic) -> Maps! {
+	let r = made(o)
+	atomic_add(ended, 1)
+	return r
+}
+
+fn _is_over(j: Job) -> bool = atomic_add(j.ended, 0)!=0
+
+// False while the work before is not over, also if nobody wants it any more.
+fn start(j: Job, o: TextureOffer) -> bool {
+	if !_is_over(j) { return false }
+	j.ended = atomic(0)
+	j.unwanted = false
+	j.running = []
+	j.kept = []
+	j.until = time.monotonic()+_PATIENCE
+	if j.threads { push(j.running, spawn _work(o, j.ended)) } else { j.late = [o] }
+	return true
+}
+
+fn poll(j: Job) -> int {
+	if j.unwanted { return live.FAILED }
+	if len(j.late)>0 {
+		let o = j.late[0]
+		j.late = []
+		if let m = _work(o, j.ended) { push(j.kept, m) }
+	}
+	if time.monotonic()>=j.until {
+		cancel_job(j)
+		return live.FAILED
+	}
+	if !_is_over(j) { return live.PENDING }
+	if len(j.running)>0 {
+		if let m = wait(j.running[0]) { push(j.kept, m) }
+		j.running = []
+	}
+	return len(j.kept)>0 ? live.READY : live.FAILED
+}
+
+// The result, once.
+fn take(j: Job) -> Maps? {
+	if poll(j)!=live.READY { return none }
+	return pop(j.kept)
+}
+
+fn cancel_job(j: Job) {
+	j.unwanted = true
+	j.kept = []
+	if len(j.late)>0 {
+		j.late = []
+		atomic_add(j.ended, 1)
+	}
+}
+
+fn _flat(size: int) -> TextureOffer {
+	let graph = "{\"version\":1,\"size\":"+str(size)+",\"nodes\":[{\"id\":\"a\",\"op\":\"color\",\"inputs\":[],\"properties\":{\"value\":[1,0,0.5]}}],\"outputs\":{\"color\":\"a\"}}"
+	return TextureOffer { state: LookState { publication: 1, version: 1, material: 0 }, graph, pictures: [] }
+}
+
+fn _offer(kind: int, target: str) -> live.Offer = live.Offer { scope: live.Scope { build: "", project: "", session: "", epoch: 1 }, id: "", digest: "", revision: 0, tick: 0, kind, target }
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+struct _Shown {
+	version: long
+	values: [f32]
+	look: str
+}
+
+fn _write(s: _Shown, state: LookState, v: [f32]) -> int! {
+	if state.version!=s.version { return live.UNCHANGED }
+	s.version += 1
+	s.values = v
+	return live.DONE
+}
+
+fn _shown(s: _Shown) -> MaterialNow? = MaterialNow { state: LookState { publication: 4, version: s.version, material: 2 }, values: s.values }
+
+test "a material and back" {
+	let s = _Shown { version: 9, values: [0.0, 0.0, 0.0, 1.0, 0.0], look: "" }
+	let own = materials(MaterialHost { read: p => _shown(s), write: (p, state, v) => _write(s, state, v) })
+	let text = "{\"publication\":\"4\",\"version\":\"9\",\"baseColor\":[1,0,0],\"roughness\":0.5,\"metallic\":1}"
+	assert own.supports(live.MATERIAL, "material:0:1:2")&&!own.supports(live.MATERIAL, "material:0:1")
+	if let c = own.prepare(_offer(live.MATERIAL, "material:0:1:2"), _bytes(text)) {
+		assert c.rollback()==live.UNCHANGED&&c.publish()==live.DONE&&c.publish()==live.UNCHANGED&&s.values[0]==1.0&&s.version==10
+		assert c.rollback()==live.DONE&&s.values[0]==0.0&&s.version==11
+	} else { assert false }
+	assert own.prepare(_offer(live.MATERIAL, "material:0:1:2"), _bytes(text))==none
+}
+
+test "the look of a thing" {
+	let v = edited(none, "{\"type\":\"tank\",\"scale\":[2,1,1],\"materials\":{\"*\":\"steel\"}}", s => s=="tank" ? 3 : -1)??own_look()
+	assert v.kind==3&&v.scale.x==2.0&&v.materials["*"]=="steel"
+	let w = edited(v, "{\"type\":null,\"scale\":null,\"materials\":{\"*\":null}}", s => -1)??v
+	assert is_own_look(w)&&edited(v, "{\"type\":\"x\"}", s => -1)==none
+}
+
+test "a job is one at a time and its result comes once" {
+	for threads in [true, false] {
+		let j = job(threads)
+		assert poll(j)==live.FAILED&&start(j, _flat(8))&&(threads||!start(j, _flat(8)))
+		while poll(j)==live.PENDING { time.sleep(1) }
+		if let m = take(j) { assert m.side==8&&m.pixels[0][0]==255&&m.pixels[0][2]==128 } else { assert false }
+		assert take(j)==none&&start(j, _flat(-1))
+		while poll(j)==live.PENDING { time.sleep(1) }
+		assert poll(j)==live.FAILED
+	}
+}
+
+test "pictures and routes" {
+	let img = image.new(8, 8, 0xff0000ff)
+	let png = image.encode(img, "png", 0)?
+	let jpg = image.encode(img, "jpg", 90)?
+	assert side_of(png)==8&&side_of(jpg)==8&&side_of([1, 2, 3])==0
+	let m = unpacked([Picture { output: "color", file: jpg }, Picture { output: "normal", file: png }])?
+	assert m.side==8&&len(m.pixels)==2&&route(true, true, 512, 1)==ON_CARD&&route(true, true, 64, 1)==ON_CPU&&route(true, true, 512, 17)==REFUSED
+	if let x = unpacked([Picture { output: "normal", file: png }, Picture { output: "color", file: jpg }]) { assert false } else e { assert contains(e, "sorted") }
+}

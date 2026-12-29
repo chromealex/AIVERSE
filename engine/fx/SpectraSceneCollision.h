@@ -3,7 +3,7 @@
 #include "engine/render/Math3D.h"
 #include <cstdint>
 #include <functional>
-#include <map>
+#include <vector>
 
 namespace nemi::fx {
 struct SceneCollisionQuery {
@@ -23,11 +23,15 @@ public:
     using Sweep=std::function<bool(const SceneCollisionQuery&,SceneCollisionHit&)>;
     static constexpr size_t kMaxProviders=8;
     bool bind(uint64_t id,Sweep sweep);
-    bool unbind(uint64_t id) {return providers_.erase(id)!=0;}
+    bool unbind(uint64_t id) {return std::erase_if(providers_,[id](const Provider& p){return p.id==id;})!=0;}
     // The nearest hit; of equal ones that with the lower number.
     bool sweep(const SceneCollisionQuery& q,SceneCollisionHit& result,SceneCollisionStats& stats) const;
 private:
-    std::map<uint64_t,Sweep> providers_;
+    struct Provider {
+        uint64_t id;
+        Sweep sweep;
+    };
+    std::vector<Provider> providers_; // by number
 };
 
 // Metres to the nearest surface, never more than there are; false where the field knows nothing.

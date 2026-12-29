@@ -1,5 +1,6 @@
 // Calls shadow_pages.fdg, shadow_wishes.fdg, sun_shadow.fdg and lamp_shadow.fdg of this folder for the headers of the virtual shadow
 // maps in engine/render (SunShadow*.h, VirtualShadow*.h, SunVirtualShadows.h).
+#include "LampMaps.h"
 #include "engine/render/SunVirtualShadows.h"
 #include "engine/render/VirtualShadowLegacyGroundDemand.h"
 #include "engine/render/VirtualShadowLightRegistry.h"
@@ -306,10 +307,6 @@ bool sunVsmMergeViewDemand(const SunVsmProjection& projection, const SunVsmFrame
 
 namespace {
 
-LampView flat(const LocalShadowProjection& p) {
-    return {render::flat(p.position), render::flat(p.forward), render::flat(p.up), render::flat(p.right), p.nearPlane, p.farPlane, p.halfTangent};
-}
-
 bool put(const LampLook& l, const VirtualShadowMapIdentity& map, LocalShadowProjection& out) {
     out = {};
     if (l.good) out = {map, point(l.view.place), point(l.view.ahead), point(l.view.up), point(l.view.right), l.view.near_end, l.view.far_end, l.view.half};
@@ -337,17 +334,17 @@ void LocalShadowPagePolicy::show(const Frame& old, const Frame& next, std::span<
     }
 }
 
-bool LocalShadowProjection::valid() const { return map.valid() && nemi_fdg_lamp_map_good(render::flat(*this)); }
+bool LocalShadowProjection::valid() const { return map.valid() && nemi_fdg_lamp_map_good(seen(*this)); }
 
-bool LocalShadowProjection::matrix(bool zeroToOne, mat4& out) const { return map.valid() && put(nemi_fdg_lamp_map_matrix(render::flat(*this), zeroToOne), out); }
+bool LocalShadowProjection::matrix(bool zeroToOne, mat4& out) const { return map.valid() && put(nemi_fdg_lamp_map_matrix(seen(*this), zeroToOne), out); }
 
 bool LocalShadowProjection::pageMatrix(LocalShadowPage page, bool zeroToOne, mat4& out) const {
-    return page.valid() && page.map == map && put(nemi_fdg_lamp_map_page_view(render::flat(*this), page.x, page.y, zeroToOne), out);
+    return page.valid() && page.map == map && put(nemi_fdg_lamp_map_page_view(seen(*this), page.x, page.y, zeroToOne), out);
 }
 
 bool LocalShadowProjection::receiver(float3 world, float2& uv, float& depth01) const {
     if (!map.valid()) return false;
-    const ShadowPoint p = nemi_fdg_lamp_map_receiver(render::flat(*this), render::flat(world));
+    const ShadowPoint p = nemi_fdg_lamp_map_receiver(seen(*this), render::flat(world));
     if (p.good) uv = {p.at.x, p.at.y}, depth01 = p.at.z;
     return p.good;
 }
@@ -355,7 +352,7 @@ bool LocalShadowProjection::receiver(float3 world, float2& uv, float& depth01) c
 LocalShadowCoverage LocalShadowProjection::projectBounds(const LocalShadowWorldBounds& box, LocalShadowBounds& out) const {
     out = {};
     if (!map.valid()) return LocalShadowCoverage::Invalid;
-    const LampRect r = nemi_fdg_lamp_map_rect(render::flat(*this), render::flat(box.lo), render::flat(box.hi));
+    const LampRect r = nemi_fdg_lamp_map_rect(seen(*this), render::flat(box.lo), render::flat(box.hi));
     if (r.how == int(LocalShadowCoverage::Intersects)) out = bounds(map, r.rect);
     return LocalShadowCoverage(r.how);
 }
@@ -380,7 +377,7 @@ bool localShadowPointProjection(VirtualShadowMapIdentity map, float3 position, f
 int localShadowPointFace(float3 delta) { return nemi_fdg_shadow_side(flat(delta)); }
 
 bool localShadowSameProjection(const LocalShadowProjection& a, const LocalShadowProjection& b) {
-    return a.map == b.map && a.map.valid() && nemi_fdg_lamp_map_same(flat(a), flat(b));
+    return a.map == b.map && a.map.valid() && nemi_fdg_lamp_map_same(seen(a), seen(b));
 }
 
 bool LocalShadowProjectionSet::valid() const {
@@ -391,29 +388,13 @@ bool LocalShadowProjectionSet::valid() const {
         if (projections[i].map.valid() != frame.maps[i].valid()) return false;
         if (!frame.maps[i].valid()) continue;
         if (projections[i].map != frame.maps[i]) return false;
-        views[n++] = flat(projections[i]);
+        views[n++] = seen(projections[i]);
     }
     static constexpr std::array<bool, kLocalShadowLayers> all{true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true};
     return nemi_fdg_lamp_map_all_good(items(std::span(views).first(n)), items(std::span(all).first(n)));
 }
 
 namespace {
-// The maps of a set as lamp_choice.fdg takes them.
-struct LampMaps {
-    std::array<LampMap, kLocalShadowLayers> maps{};
-    std::array<LampView, kLocalShadowLayers> views{};
-    explicit LampMaps(const LocalShadowProjectionSet& set) {
-        for (size_t i = 0; i < maps.size(); ++i) {
-            const auto& m = set.frame.maps[i];
-            maps[i].key = m.light, maps[i].lifetime = m.lifetime, maps[i].owner = int(m.owner), maps[i].kind = int(m.kind);
-            maps[i].side = m.face, maps[i].live = m.valid();
-            views[i] = flat(set.projections[i]);
-        }
-    }
-};
-vec4 layout(const LocalShadowRasterBank::Binding& b) {
-    return {float(b.layout.columns), float(b.layout.rows), float(b.layout.capacity), b.renderTargetFlipY ? 1.f : 0.f};
-}
 bool finite(const mat4& m) {
     for (const float v : m.m) if (!std::isfinite(v)) return false;
     return true;
@@ -434,7 +415,7 @@ bool VirtualShadowLightRegistry::prepareSources(std::span<const VirtualShadowLig
         sources.push_back(s);
     }
     const LocalShadowProjectionSet old = worldEpoch == worldEpoch_ ? set_ : LocalShadowProjectionSet{};
-    const LampMaps before(old);
+    const GivenLampMaps before(old);
     std::array<LampSeat, kLocalShadowLayers> places;
     int32_t n[7]{};
     {
@@ -467,7 +448,7 @@ bool localShadowPackSampling(const LocalShadowRasterBank::Binding& b, const Loca
                              LocalShadowSampleUniforms& out, ShadowSourceOwner owner) {
     out = {};
     if (!b.valid() || b.split() || !set.valid() || !light || !lifetime || b.frameFence != fence || b.frame.maps != set.frame.maps) return false;
-    const LampMaps now(set);
+    const GivenLampMaps now(set);
     return nemi_fdg_lamp_sampling(items(std::span(now.maps)), items(std::span(now.views)), int(owner), light, lifetime, layout(b),
                                   {reinterpret_cast<vec4*>(&out), 26});
 }
@@ -490,7 +471,7 @@ bool packLocalVsmSurfaceLights(std::span<const PointLight> lights, const LocalSh
     }
     LocalVsmSurfacePacket p;
     static_assert(offsetof(LocalVsmSurfaceUniforms, info) == 5 * 16 && offsetof(LocalVsmSurfaceUniforms, lights) == 6 * 16 && sizeof(LocalVsmSurfaceLight) == 30 * 16);
-    const LampMaps now(set);
+    const GivenLampMaps now(set);
     const int mapped = nemi_fdg_lamp_surface(items(std::span(lamps).first(lights.size())), items(std::span(now.maps)), items(std::span(now.views)), spotOrdinal,
                                              layout(b), {reinterpret_cast<vec4*>(&p.uniforms), int64_t(sizeof p.uniforms / 16)});
     if (mapped < 1) return false;
@@ -507,7 +488,7 @@ bool localShadowProjectBoxes(const LocalShadowProjectionSet& set, std::span<cons
     out.clear();
     std::array<LampView, kLocalShadowLayers> views;
     std::array<bool, kLocalShadowLayers> live;
-    for (size_t i = 0; i < views.size(); ++i) views[i] = flat(set.projections[i]), live[i] = set.frame.maps[i].valid();
+    for (size_t i = 0; i < views.size(); ++i) views[i] = seen(set.projections[i]), live[i] = set.frame.maps[i].valid();
     static_assert(sizeof(LocalShadowCoveredBox) == sizeof(LampTouch) && offsetof(LocalShadowCoveredBox, layer) == offsetof(LampTouch, layer));
     const ThreadMemory memory;
     const fl_arr_LampTouch list = nemi_fdg_lamp_map_rects(items(std::span(views)), items(std::span(live)),

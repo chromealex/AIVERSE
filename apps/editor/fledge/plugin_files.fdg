@@ -1,0 +1,168 @@
+// The plugin folder of Studio: what is installed, and files whose bytes are what their package says. What follows from a manifest is in
+// studio_plugins.fdg. The host, apps/editor/core/StudioPlugin.cpp, gives with each call
+//   root      the plugin folder, "" without one
+//   target, safe, engine, api   as studio_plugins.fdg wants them
+//   packages  what became of the native packages: [{id, version, title, reason, loaded, windows, extends}]
+use digests
+use fs
+use game_data as data
+use names
+use ops
+use studio_plugins as plugins
+
+const _MOST_MANIFEST: long = 65536
+const _MOST_STATE: long = 262144
+const _MOST_PROGRESS: long = 4096
+const _MOST_PAGE: long = 67108864
+
+fn _text(at: data.Node, key: str) -> str = data.text_in(at, key, "")
+
+fn _is_plugin(id: str) -> bool = names.is_name(names.PLUGIN, data.bytes_of(id))
+
+// The text of a file that is no link and has from 1 to `most` bytes.
+fn _read(path: str, most: long) -> str! {
+	if fs.is_link(path)||!fs.exists(path) { fail("Missing package file") }
+	let info = fs.info(path)?
+	if !info.is_file { fail("Missing package file") }
+	if info.size==0||info.size>most { fail("Invalid package size") }
+	return fs.read(path, 0, info.size)?
+}
+
+// The same as a text, or {"error"}.
+fn _said(path: str, most: long) -> data.Node {
+	return match _read(path, most) {
+		ok(text) => data.text_of(text)
+		err(why) => data.Node { kind: data.OBJECT, text: "", names: ["error"], items: [data.text_of(why)] }
+	}
+}
+
+fn _is_whole(path, hash: str, most: long) -> bool! = str(digests.hex(digests.sha256(data.bytes_of(_read(path, most)?)), false))==hash
+
+// The path of a file that a manifest names, when it is what the manifest says.
+fn _checked(dir, name, hash: str, most: long) -> str! {
+	let path = fs.join(dir, name)
+	if !_is_whole(path, hash, most)? { fail("Damaged package file: "+name+". Reinstall it in Plugin Manager.") }
+	return path
+}
+
+fn _described(dir, id: str, link: bool) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(id))
+	data.put(out, "link", ops.truth(link))
+	for kind in ["plugin", "panel"] {
+		let file = fs.join(dir, kind+".json")
+		if let info = fs.info(file) { if info.is_file { data.put(out, kind, _said(file, _MOST_MANIFEST)) } }
+	}
+	return out
+}
+
+// What the host said with "found" and "state" of the folder; "found" is missing without a folder.
+fn _folder(a: data.Node) -> data.Node {
+	let out = ops.with_all(data.new_object(), a)
+	let root = _text(a, "root")
+	if root==""||!fs.is_dir(root) { return out }
+	data.put(out, "state", _said(fs.join(root, "state.json"), _MOST_STATE))
+	let ids = filter(fs.list(root)??[], id => _is_plugin(id)&&fs.is_dir(fs.join(root, id)))
+	sort(ids)
+	let found = data.new_list()
+	for id in ids { push(found.items, _described(fs.join(root, id), id, fs.is_link(fs.join(root, id)))) }
+	data.put(out, "found", found)
+	return out
+}
+
+// Why a page may not run now: damaged files are said in the list, not only when the page is asked for.
+fn _against(a, page: data.Node) -> str! {
+	let id = _text(page, "id")
+	for file in data.member(page, "files").items { _checked(fs.join(_text(a, "root"), id), file.items[0].text, file.items[1].text, long(file.items[2].text))? }
+	if data.member(page, "native").text!="true" { return "" }
+	// Native code loads at the start: why it did not, or that a change waits for the next one.
+	let known = plugins.with_id(data.member(a, "packages").items, id)
+	let tried = known.kind==data.OBJECT&&_text(known, "version")==_text(page, "version")&&_text(known, "reason")!=plugins.DISABLED
+	if !tried { return "Restart Studio to load this plugin's native code." }
+	return data.member(known, "loaded").text=="true" ? "" : _text(known, "reason")
+}
+
+fn _pages(folder: data.Node) -> data.Node! {
+	let out = plugins.pages(folder)?
+	for page in out.items {
+		if _text(page, "reason")!="" { continue }
+		if let why = _against(folder, page) { data.put(page, "reason", data.text_of(why)) } else e { data.put(page, "reason", data.text_of(e)) }
+	}
+	return out
+}
+
+fn _with_pages(a: data.Node) -> data.Node! {
+	let out = _folder(a)
+	data.put(out, "pages", _pages(out)?)
+	return out
+}
+
+fn _windows(a: data.Node) -> data.Node! = plugins.all_windows(_with_pages(a)?)
+
+fn _status(a: data.Node) -> data.Node! {
+	let all = _with_pages(a)?
+	data.put(all, "windows", data.member(plugins.all_windows(all)?, "windows"))
+	return plugins.status(all)
+}
+
+// {"path", "version"} of the "window" of a "plugin" that is installed here, not linked.
+fn _window(a: data.Node) -> data.Node! {
+	let id = _text(a, "plugin")
+	if _text(a, "root")==""||!_is_plugin(id) { fail("Plugin unavailable") }
+	let dir = fs.join(_text(a, "root"), id)
+	if fs.is_link(dir)||!fs.is_dir(dir) { fail("Plugin is not installed") }
+	let asked = data.new_object()
+	data.put(asked, "at", _described(dir, id, false))
+	data.put(asked, "window", data.member(a, "window"))
+	let wanted = plugins.window(asked)?
+	let file = _text(wanted, "file")
+	if !_is_whole(fs.join(dir, file), _text(wanted, "sha256"), _MOST_PAGE)? { fail("Damaged plugin file: "+file+". Reinstall it in Plugin Manager.") }
+	let out = data.new_object()
+	data.put(out, "path", data.text_of(fs.join(dir, file)))
+	data.put(out, "version", data.member(wanted, "version"))
+	return out
+}
+
+// {"version", "revision", "files": [paths of its script and style]} of the plugin "only", which may run.
+fn _module(a: data.Node) -> data.Node! {
+	let id = _text(a, "only")
+	if !_is_plugin(id) { fail("Invalid plugin id") }
+	let page = plugins.with_id(_pages(_folder(a))?.items, id)
+	if page.kind!=data.OBJECT { fail("Not an installed, enabled plugin with a UI module") }
+	if _text(page, "reason")!="" { fail(_text(page, "reason")) }
+	let out = data.new_object()
+	for key in ["version", "revision"] { data.put(out, key, data.member(page, key)) }
+	data.put(out, "files", ops.words(map(data.member(page, "files").items, x => fs.join(fs.join(_text(a, "root"), id), x.items[0].text))))
+	return out
+}
+
+// The path of "file": [name, hash] in the package "id".
+fn _file(a: data.Node) -> data.Node! {
+	let file = data.member(a, "file").items
+	return data.text_of(_checked(fs.join(_text(a, "root"), _text(a, "id")), file[0].text, file[1].text, ops.whole_of(data.member(a, "most"), 0))?)
+}
+
+// How far a download is, from the file that the manager writes; "recent": the file has just changed.
+fn _progress(a: data.Node) -> data.Node! {
+	let with = data.new_object()
+	if data.member(a, "recent").text=="true" { data.put(with, "text", _said(fs.join(fs.join(_text(a, "root"), ".downloads"), "progress.json"), _MOST_PROGRESS)) }
+	return plugins.progress(with)
+}
+
+fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => ops.result(run(a.params)?) }
+}
+
+fn table() -> [ops.Op] {
+	return [
+		_part_of("packages", a => plugins.packages(_folder(a))),
+		_part_of("pages", a => _pages(_folder(a))),
+		_part_of("windows", _windows),
+		_part_of("runtime", a => plugins.runtime(_with_pages(a)?)),
+		_part_of("status", _status),
+		_part_of("window", _window),
+		_part_of("module", _module),
+		_part_of("file", _file),
+		_part_of("progress", _progress),
+	]
+}

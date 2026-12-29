@@ -481,7 +481,11 @@
     "engine/system/fledge/vitals.fdg",
     "engine/system/fledge/window_win32.fdg",
     "engine/system/fledge/window_x11.fdg",
-    "engine/system/http/HttpAndroid.cpp",
+    "engine/system/http/HttpNative.cpp",
+    "engine/system/fledge/http_curl.fdg",
+    "engine/system/fledge/http_windows.fdg",
+    "engine/system/fledge/http_text.fdg",
+    "tests/fledge/desktop_http.cpp",
     "engine/system/http/HttpApple.cpp",
     "engine/system/http/HttpWeb.cpp",
     "engine/video/CameraCapture.cpp",
@@ -748,7 +752,12 @@
     "tools/fledge/generate.py",
     "tools/fledge/land.sh",
     "tools/fledge/object.sh",
-    "tools/nemibuild/Unpackers.cpp"
+    "tools/nemibuild/Unpackers.cpp",
+    "engine/fledge/graph_ways.fdg",
+    "engine/fledge/air_ways.fdg",
+    "tests/fledge/modules/graph_ways_test.fdg",
+    "tests/fledge/modules/air_ways_test.fdg",
+    "docs/agent-handoffs/fledge-media-nav.md"
   ],
   "traits": {
     "editable": false,

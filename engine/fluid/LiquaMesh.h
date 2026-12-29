@@ -3,6 +3,7 @@
 // per grid edge, in Fledge (engine/fledge/liquid_mesh.fdg). The simulation
 // never reads the mesh or any render floats.
 #include "Liqua.h"
+#include "engine/fledge/LiquidHold.h"
 #include "engine/spatial/FloatVector.h"
 #include <algorithm>
 #include <array>
@@ -58,27 +59,11 @@ struct LiquaMesh {
     // CPU reference and GPU readback use the same layout. Only referenced
     // vertices are appended to render::MeshBuilder, with no simulation writes.
     template<class Builder> bool append(Builder& out, uint32_t color) const {
-        if (vertices.size() != cells.size()*3) return false;
-        for (const auto& cell : cells) {
-            if (cell[0] > 10) return false;
-            for (uint32_t j = 1; j <= 3*cell[0]; ++j) {
-                if (cell[j] >= vertices.size()) return false;
-                const auto& v = vertices[cell[j]];
-                if (v.active != 1 || !std::isfinite(render::dot(v.position,v.position)) ||
-                    !(std::abs(render::dot(v.normal,v.normal)-1.f) < 1e-3f)) return false;
-            }
-        }
-        std::vector<uint32_t> ids(vertices.size(),UINT32_MAX);
-        for (const auto& cell : cells) for (uint32_t j = 0; j < cell[0]; ++j) {
-            uint32_t tri[3]{};
-            for (uint32_t k = 0; k < 3; ++k) {
-                const uint32_t index = cell[1+3*j+k];
-                const auto& v = vertices[index];
-                if (ids[index] == UINT32_MAX) ids[index] = out.addVertex(v.position,v.normal,color);
-                tri[k] = ids[index];
-            }
-            out.addTriangle(tri[0],tri[1],tri[2]);
-        }
+        std::vector<uint32_t> used, corners;
+        if (!fledge::liquidMeshUsed({vertices.empty() ? nullptr : &vertices[0].position.x,vertices.size()*8},
+                                    {cells.empty() ? nullptr : cells[0].data(),cells.size()*31},used,corners)) return false;
+        for (auto& v : used) v = out.addVertex(vertices[v].position,vertices[v].normal,color);
+        for (size_t k = 0; k < corners.size(); k += 3) out.addTriangle(used[corners[k]],used[corners[k+1]],used[corners[k+2]]);
         return true;
     }
 };

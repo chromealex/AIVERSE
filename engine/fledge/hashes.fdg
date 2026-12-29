@@ -1,0 +1,84 @@
+// The hashes of ids, keys of caches and checksums: FNV-1a of bytes and of numbers, the FNV mix of whole words (not the same as of their bytes), and
+// SplitMix64. The values are part of files and of saves.
+// GPU-TWIN: exempt — control and files; noise on the GPU has hashes of its own.
+
+const FNV32: long = 2166136261 // where each begins
+const FNV64: u64 = 14695981039346656037
+
+fn _byte32(h, b: long) -> long = (h^b)*16777619&4294967295
+fn _byte64(h, b: u64) -> u64 = unchecked((h^b)*1099511628211)
+
+fn fnv32(s: str) -> long {
+	var h = FNV32
+	for b in s { h = _byte32(h, b) }
+	return h
+}
+
+fn fnv32_bytes(start: long, a: [u8]) -> long {
+	var h = start
+	for b in a { h = _byte32(h, b) }
+	return h
+}
+
+// The low `bytes` bytes of v, the lowest first.
+fn fnv32_word(start: long, v: u64, bytes: int) -> long {
+	var h = start
+	for i in 0..bytes { h = _byte32(h, long(v>>8*i&255)) }
+	return h
+}
+
+fn fnv64(s: str) -> u64 {
+	var h = FNV64
+	for b in s { h = _byte64(h, u64(b)) }
+	return h
+}
+
+fn fnv64_bytes(start: u64, a: [u8]) -> u64 {
+	var h = start
+	for b in a { h = _byte64(h, u64(b)) }
+	return h
+}
+
+fn fnv64_word(start, v: u64, bytes: int) -> u64 {
+	var h = start
+	for i in 0..bytes { h = _byte64(h, v>>8*i&255) }
+	return h
+}
+
+// One step for a whole word.
+fn mix64(h, word: u64) -> u64 = unchecked((h^word)*1099511628211)
+
+fn stir(x: u64) -> u64 {
+	let a = unchecked((x^x>>30)*13787848793156543929)
+	let b = unchecked((a^a>>27)*10723151780598845931)
+	return b^b>>31
+}
+
+fn split_mix(x: u64) -> u64 = stir(unchecked(x+11400714819323198485))
+
+// The next number of a row that goes on from state[0].
+fn split_mix_next(state: [u64]) -> u64 {
+	state[0] = unchecked(state[0]+11400714819323198485)
+	return stir(state[0])
+}
+
+test "as in C++" {
+	var h = FNV64
+	let state: [u64] = [3]
+	for i in 0..200 {
+		let x = split_mix_next(state)
+		let digits = $"{x}"
+		let s = digits[0..min(len(digits), i%19)]
+		let a: [u8] = []
+		for b in s { push(a, b) }
+		h = mix64(h, x)
+		h = mix64(h, split_mix(x))
+		h = mix64(h, fnv64(s))
+		h = mix64(h, u64(fnv32(s)))
+		h = mix64(h, fnv64_bytes(x, a))
+		h = mix64(h, u64(fnv32_bytes(long(x>>32), a)))
+		h = mix64(h, fnv64_word(h, x, i%9))
+		h = mix64(h, u64(fnv32_word(long(h>>32), x, i%9)))
+	}
+	assert h==2876101633855641669
+}

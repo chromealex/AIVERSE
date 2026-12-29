@@ -39,6 +39,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Shadows in corners with ray tracing hardware (LUMA): copies of the models for the card, trees of the card, checks of its answers, whether it is worth it | `ao_hardware.fdg`, `ao_ahead.fdg` | the code in `LumaWeaveHybridAoNative{OpaquePlan,OpaqueValidity,OpaqueOwner,OpaqueValidation,Assist,AssistAdaptive,Diagnostic}.h` |
 | Rays along the screen for reflections, light around and small shadows (LUMA hybrid); rays with several sources of answers; shadows in corners with ray tracing hardware alone | `mixed_screen.fdg`, `mixed_rays.fdg` | the code in `LumaWeaveHybrid{DepthDispatch,DepthPass,DepthResources,AtlasPack,StreamingDepth,FusedDispatch,Resolve,Composite,CompositeBridge,ViewRuntime,PipelineOwner,Coordinator}.h` and `LumaWeaveHybrid{BackendPolicy,LightingDispatch,EvidenceFusion,EvidenceConvert,MaterialQuery,NativeQuery,NativeBatch,NativeRuntime,NativeAoFrame,TraceFrame,AoRuntime,AoOwner}.h` |
 | Shadows in corners for a whole scene: what they may cost, the things that are drawn as a scene for rays, where their triangles come from | `ao_policy.fdg`, `ao_capture.fdg`, `ao_sources.fdg` | the code in `HybridAoScenePolicy.h`, `HybridAoReceiverRegion.h`, `HybridAoReactiveHistory.h`, `LumaWeaveHybridAo{RendererCapture,GpuSources,GeometryCooker,SoftwarePublication}.h` |
+| Direct light of lamps on the whole screen, its trees of triangles, the packet with the maps of lamps, pictures that wait | `luma_screen.fdg`, `luma_send.fdg`, `shadow_packet.fdg` | the code in `LumaWeaveScreenMetal.h`, `LumaWeavePagedGeometryUpload.h`, `LumaWeaveShadowGpu{Packet,Upload}.h`, `LumaWeaveShadowDiagnostics.h`, `LumaWeaveTextureRetirement.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -1043,3 +1044,13 @@ processor (tests/fledge/ao_capture.cpp, GCC and Clang). Buffers of poses that ar
 Clang 0.37 / 0.60; a plan 0.03 / 0.07. A scene of 400 things takes as long as before: 98 / 94 to 106 with Clang.
 
 `CPU-ONLY`: lists with an entry for each thing drawn. The rays themselves have their kernels.
+
+## Direct light of lamps on the whole screen
+
+`luma_screen.fdg` holds the state: which lamps, which triangles, which picture was good last, and what is on its way. `shadow_packet.fdg` packs the maps of
+lamps and checks that nothing in the packet was changed. `luma_send.fdg` keeps what the card still reads. The calls of the card are those of the C++: 400
+games of 40 frames on Metal, Vulkan and GLES, the same with a card that fails, 520 games with maps of lamps, 440 with trees
+(tests/fledge/luma_screen.cpp, GCC and Clang). Nothing is slower: a frame 22 / 1 microseconds, 8000 triangles that did not change 890 / 210, maps of 388
+lamps 32 / 21.
+
+`GPU-TWIN`: the LUMA kernels in `engine/compute/shaders`. `SIMD: exempt`: a few numbers for each call.

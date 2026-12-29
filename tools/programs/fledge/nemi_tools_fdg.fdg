@@ -1,16 +1,21 @@
 // The small programs of tools/ that a build makes, because an engine package or a test has them: each is called as <name>, and run.c is the
 // C around all of them. Programs only for people who make files of the engine run with tools/fledge/run.py instead.
+use asset_licenses
 use human_fixture
 use inspect_spfx
 use lod_simplify
+use meta_programs
 use splatconv
 
-// Runs the program `name`; `say` gets its answers, `warn` its errors. The number is its exit code.
-@export(nemi_tool) fn tool(name: str, args: [str], say, warn: fn(str)) -> int {
+// Runs the program `name`; `line` gives the next line of its input, empty at the end, `say` gets its answers, `warn` its errors. The number is its exit code.
+@export(nemi_tool) fn tool(name: str, args: [str], line: fn() -> str, say, warn: fn(str)) -> int {
 	return match name {
+		"asset_license_audit" => asset_licenses.run(args, say)
 		"human_fixture" => human_fixture.run(args, say, warn)
 		"inspect_spfx" => inspect_spfx.run(args, say, warn)
 		"lod_simplify" => lod_simplify.run(args, warn)
+		"meta_service" => meta_programs.serve(args, line, say, warn)
+		"meta_validate" => meta_programs.validate(args, say, warn)
 		"splatconv" => splatconv.run(args, say, warn)
 		_ => 2
 	}

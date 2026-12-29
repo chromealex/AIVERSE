@@ -123,7 +123,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Objects: values that are set wait in the server and go into its numbers together. Reliable messages of one broadcast can go in another order
   from object to object; for one object the order is the same.
 - `GPU-TWIN: exempt` for objects: bits of some hundred objects for each client, one after the other. `SIMD: exempt` for the same reason.
-- Nothing of this area was taken away because nobody calls it. `engine/spatial/SparseCellBuckets.h` has no user now; it stays.
+- Nothing of this area was taken away because nobody calls it. `engine/spatial/SparseCellBuckets.h` is `frames` of `engine/fledge/cell_stores.fdg` now.
 - Reports of desyncs: writing takes 0.7 times as long as in the C++, comparing 0.65 times, reading 1.5 times. The offset of one object after a
   correction costs 24 ns (C++ 6). `GPU-TWIN: exempt` and `SIMD: exempt`: small files, one number after the other.
 - Ways of sound and the mixer give the same samples to the bit with the same C library. The search of a level takes 0.8 times as long as in the
@@ -259,7 +259,7 @@ class as addresses, without a copy between.
   plugins and the permissions for the camera and the microphone. An older activity without a method answers "no", as before.
 - `android_input.fdg` makes events from the queue of Android: keys, a mouse, fingers and four gamepads. `android_start.fdg` reads the wishes that
   `adb` left, picks the fast cores and writes the log.
-- `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `engine/system/http/HttpAndroid.cpp` keeps the threads and the file that a download writes. The
+- `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `engine/system/http/HttpNative.cpp` keeps the threads and the file that a download writes. The
   test makes the same requests as the one of Apple to a server of its own (`tests/fledge/web_server.h`): old and new gave the same text, and a request
   takes 0.55 ms with both.
 - `android_screen.fdg` has the size of the picture and OpenGL ES in the window, `android_files.fdg` the files of the APK, the prints of the engine and
