@@ -55,7 +55,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Materials of a game: keys and what they may say, merging, `base`, who uses one, which part of a model gets it | `apps/editor/fledge/material_rules.fdg` | `apps/editor/core/MaterialOps.cpp` (files, models, textures, graphs) |
 | Links of models and paths of materials when files of a project move; pages of the list of dependencies | `apps/editor/fledge/asset_repairs.fdg` | `apps/studio-native/StudioAssetReferences.h` (files, budgets of the history) |
 | Requests for buildings and bridges, materials of a project on a style, the start of a saved recipe | `apps/editor/fledge/building_requests.fdg` | `apps/studio-native/StudioBuildingGeneration.h` (files, textures, the generators of engine/toolkit) |
-| Keys of rules and maps that nobody reads, keys of the format, usual values (rules_lint, rules_schema, rules_prune) | `apps/editor/fledge/heard_keys.fdg` | `apps/editor/fledge/HeardKeys.h`; `apps/editor/core/SchemaOps.cpp`, `PruneOps.cpp` (load the game and listen) |
+| Keys of rules and maps that nobody reads, keys of the format, usual values (rules_lint, rules_schema, rules_prune) | `apps/editor/fledge/heard_keys.fdg` | `apps/editor/fledge/HeardKeys.h`; `apps/editor/core/SchemaOps.cpp`, `CheckOps.cpp` (load the game and listen) |
 | Objects of a running world: data of scripts, settings of the tree in game.json, search | `apps/editor/fledge/world_tree.fdg` | `apps/editor/fledge/WorldTree.h`; `apps/editor/core/WorldInspect.cpp` (reads the objects) |
 | Drafts of graphs: edits, properties, animation graphs and their new parts; links, files and inner graphs that a graph names | `apps/editor/fledge/graph_drafts.fdg`, `graph_links.fdg` | `apps/editor/core/GraphDraftEdits.h`, `GraphPropertySchema.h`, `GraphAssetDependencies.h` (looks at the files), `AnimationDocument.cpp`; links of AI plans are in `GraphOps.h` |
 | Names and versions of plugins, windows, screens and material files; which key was meant, which keys the docs lack | `apps/editor/fledge/names.fdg` | `StudioPlugin.cpp`, `SchemaOps.cpp`, `UiOps.cpp`, `MaterialOps.cpp` (rest of them) |
@@ -102,6 +102,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Files that the texts of a project name, and where | `apps/editor/fledge/asset_names.fdg` | C++ of `apps/studio-native/StudioAssetUsage.h` (rest of it: reading the files) |
 | Rules, settings, history and builds of a project for agents; the operations that only an open Studio does | `apps/editor/fledge/{game_documents,game_projects,studio_links}.fdg` | C++ of `apps/editor/core/Workspace.cpp` (host: `GameDocuments.cpp`) |
 | Planets, forests planted on them and the generator of maps, for agents | `apps/editor/fledge/{planet_ops,gen_ops}.fdg` | C++ of `apps/editor/core/{PlanetOps,PlanetDetailOps,GenOps}.cpp`, `PlanetForestDocument.h` |
+| Proofs of dead ends, playtests by bots, unread keys, time travel through replays, for agents | `apps/editor/fledge/{check_ops,time_ops}.fdg` | C++ of `apps/editor/core/{PlaytestOps,SoftlockOps,PruneOps,TimeTravelOps}.cpp` |
+| Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor

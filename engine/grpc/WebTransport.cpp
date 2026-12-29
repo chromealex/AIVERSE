@@ -1,116 +1,60 @@
 // Browser transport (Emscripten): gRPC-Web unary calls through fetch() and streams through the
-// browser WebSocket with the cs-grpc-bridge-v1 sub-protocol. TLS, HTTP/2 and connection reuse are the
-// browser's. Results arrive from the browser event loop and are queued until Transport::poll().
+// browser WebSocket with the cs-grpc-bridge-v1 sub-protocol, both from engine/platform/web/fledge. TLS, HTTP/2 and connection
+// reuse are the browser's. Results arrive from the browser event loop and are queued until Transport::poll().
 // The server must allow CORS for the request headers and expose grpc-status / grpc-message.
-// [compiled with em++, not run in a browser]
 #ifdef __EMSCRIPTEN__
 #include "Tls.h"
 #include "Transport.h"
-#include <emscripten/fetch.h>
-#include <emscripten/websocket.h>
+#include "engine/platform/web/fledge/Web.h"
 #include <algorithm>
-#include <cstring>
-#include <map>
+#include <memory>
 
 namespace nemi::grpc::detail {
 namespace {
 
-struct BrowserCall {
-    uint64_t id = 0;
+struct BrowserCall final : web::Socket {
+    ~BrowserCall() override { close(); }
+
     StreamSink *sink = nullptr;
     StreamRequest req;
     bool ws = false;
     bool started = false;
-    bool closed = false;
+    bool over = false;
     bool halfClose = false;
     std::string body;               // unary request (framed)
-    emscripten_fetch_t *fetch = nullptr;
-    // fetch result
+    web::Request fetch;
     bool fetchDone = false;
-    int httpStatus = 0;
-    std::string respHeaders, respBody, fetchError;
+    web::Answer answer;
     // websocket
-    EMSCRIPTEN_WEBSOCKET_T sock = 0;
     bool open = false;
     std::vector<std::string> outbox; // binary messages queued before onopen
     std::string inbound;            // received bytes not yet processed
     bool peerClosed = false;
     bool headersSeen = false;
     Deframer deframer;
-};
 
-std::map<uint64_t, std::shared_ptr<BrowserCall>> &registry() {
-    static std::map<uint64_t, std::shared_ptr<BrowserCall>> r;
-    return r;
-}
-uint64_t g_nextId = 1;
-
-std::shared_ptr<BrowserCall> lookup(void *user) {
-    auto it = registry().find(uint64_t(uintptr_t(user)));
-    return it == registry().end() ? nullptr : it->second;
-}
-
-void onFetchDone(emscripten_fetch_t *f) {
-    auto c = lookup(f->userData);
-    if (!c)
-        return; // cancelled: BrowserStream already closed the fetch
-    {
-        c->fetchDone = true;
-        c->httpStatus = f->status;
-        c->respBody.assign(f->data ? f->data : "", size_t(f->numBytes));
-        const size_t n = emscripten_fetch_get_response_headers_length(f);
-        std::string h(n + 1, '\0');
-        emscripten_fetch_get_response_headers(f, h.data(), n + 1);
-        h.resize(n);
-        c->respHeaders = std::move(h);
-        if (f->status == 0)
-            c->fetchError = "network error (CORS or connection refused)";
-        c->fetch = nullptr;
+  private:
+    void opened() override { open = true; }
+    void *room(size_t size) override {
+        const size_t before = inbound.size();
+        inbound.resize(before + size);
+        return inbound.data() + before;
     }
-    emscripten_fetch_close(f);
-}
-
-EM_BOOL onWsOpen(int, const EmscriptenWebSocketOpenEvent *, void *user) {
-    if (auto c = lookup(user))
-        c->open = true;
-    return EM_TRUE;
-}
-EM_BOOL onWsMessage(int, const EmscriptenWebSocketMessageEvent *e, void *user) {
-    if (auto c = lookup(user))
-        if (!e->isText)
-            c->inbound.append(reinterpret_cast<const char *>(e->data), e->numBytes);
-    return EM_TRUE;
-}
-EM_BOOL onWsClose(int, const EmscriptenWebSocketCloseEvent *, void *user) {
-    if (auto c = lookup(user))
-        c->peerClosed = true;
-    return EM_TRUE;
-}
-EM_BOOL onWsError(int, const EmscriptenWebSocketErrorEvent *, void *user) {
-    if (auto c = lookup(user))
-        c->peerClosed = true;
-    return EM_TRUE;
-}
+    void message() override {}
+    void closed() override { peerClosed = true; }
+};
 
 class BrowserStream final : public TransportStream {
   public:
     explicit BrowserStream(std::shared_ptr<BrowserCall> c) : c_(std::move(c)) {}
     ~BrowserStream() override {
         c_->sink = nullptr;
-        if (c_->fetch) {
-            emscripten_fetch_close(c_->fetch); // aborts
-            c_->fetch = nullptr;
-        }
-        if (c_->sock) {
-            emscripten_websocket_close(c_->sock, 1000, "");
-            emscripten_websocket_delete(c_->sock);
-            c_->sock = 0;
-        }
-        c_->closed = true;
-        registry().erase(c_->id);
+        c_->fetch.drop();
+        c_->close();
+        c_->over = true;
     }
     void send(std::string_view m) override {
-        if (c_->closed)
+        if (c_->over)
             return;
         if (!c_->ws) {
             frameMessage(c_->body, m);
@@ -121,7 +65,7 @@ class BrowserStream final : public TransportStream {
         c_->outbox.push_back(std::move(framed));
     }
     void halfClose() override {
-        if (c_->closed || c_->halfClose)
+        if (c_->over || c_->halfClose)
             return;
         c_->halfClose = true;
         if (c_->ws)
@@ -138,21 +82,20 @@ class BrowserTransport final : public Transport {
 
     std::unique_ptr<TransportStream> open(const StreamRequest &req, StreamSink *sink) override {
         auto c = std::make_shared<BrowserCall>();
-        c->id = g_nextId++;
         c->sink = sink;
         c->req = req;
         c->ws = !req.unary || cfg_.webSocketForUnary;
-        registry()[c->id] = c;
         calls_.push_back(c);
         return std::make_unique<BrowserStream>(c);
     }
 
     void poll(uint64_t) override {
+        web::breathe();
         auto calls = calls_;
         for (auto &c : calls)
-            if (!c->closed && c->sink)
+            if (!c->over && c->sink)
                 c->ws ? pollWs(*c) : pollFetch(*c);
-        calls_.erase(std::remove_if(calls_.begin(), calls_.end(), [](const auto &c) { return c->closed || !c->sink; }),
+        calls_.erase(std::remove_if(calls_.begin(), calls_.end(), [](const auto &c) { return c->over || !c->sink; }),
                      calls_.end());
     }
     std::string lastError() const override { return lastError_; }
@@ -163,9 +106,9 @@ class BrowserTransport final : public Transport {
         return scheme + target_.authority();
     }
     void finish(BrowserCall &c, Status s) {
-        if (c.closed)
+        if (c.over)
             return;
-        c.closed = true;
+        c.over = true;
         if (!s.ok())
             lastError_ = s.message;
         if (c.sink)
@@ -175,41 +118,32 @@ class BrowserTransport final : public Transport {
     void pollFetch(BrowserCall &c) {
         if (!c.started && c.halfClose) {
             c.started = true;
-            emscripten_fetch_attr_t a;
-            emscripten_fetch_attr_init(&a);
-            std::strcpy(a.requestMethod, "POST");
-            a.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY;
-            a.onsuccess = onFetchDone;
-            a.onerror = onFetchDone;
-            a.userData = reinterpret_cast<void *>(uintptr_t(c.id));
-            headerStore_.clear();
-            headerStore_ = {"Content-Type", "application/grpc-web", "Accept", "application/grpc-web", "X-Grpc-Web", "1"};
+            web::Question ask;
+            ask.url = url(false) + c.req.path;
+            ask.method = "POST";
+            ask.heads = {"Content-Type", "application/grpc-web", "Accept", "application/grpc-web", "X-Grpc-Web", "1"};
             for (const auto &[k, v] : c.req.headers) {
-                headerStore_.push_back(k);
-                headerStore_.push_back(v);
+                ask.heads.push_back(k);
+                ask.heads.push_back(v);
             }
-            std::vector<const char *> ptrs;
-            for (const auto &s : headerStore_)
-                ptrs.push_back(s.c_str());
-            ptrs.push_back(nullptr);
-            a.requestHeaders = ptrs.data();
-            a.requestData = c.body.data();
-            a.requestDataSize = c.body.size();
-            const std::string u = url(false) + c.req.path;
-            c.fetch = emscripten_fetch(&a, u.c_str()); // copies headers and body
+            ask.body = c.body;
+            c.fetch.start(ask, [&c](web::Answer a) {
+                c.answer = std::move(a);
+                c.fetchDone = true;
+            });
             return;
         }
         if (!c.fetchDone)
             return;
-        if (!c.fetchError.empty())
-            return finish(c, {StatusCode::Unavailable, c.fetchError, {}});
-        Heard h = heardWeb(parseHeaderBlock(c.respHeaders), c.httpStatus, nullptr);
+        if (c.answer.status == 0)
+            return finish(c, {StatusCode::Unavailable, "network error (CORS or connection refused)", {}});
+        Heard h = heardWeb(parseHeaderBlock(c.answer.heads), c.answer.status, nullptr);
         if (!h.goesOn)
             return finish(c, std::move(h.status));
         if (c.sink)
             c.sink->onHeaders(h.heads);
         Deframer d;
-        d.feed(c.respBody);
+        d.feed(c.answer.body);
         std::string msg, err;
         for (;;) {
             const auto r = d.next(msg, &err);
@@ -231,22 +165,8 @@ class BrowserTransport final : public Transport {
     void pollWs(BrowserCall &c) {
         if (!c.started) {
             c.started = true;
-            if (!emscripten_websocket_is_supported())
-                return finish(c, {StatusCode::Unavailable, "WebSocket unsupported", {}});
-            EmscriptenWebSocketCreateAttributes a;
-            emscripten_websocket_init_create_attributes(&a);
-            const std::string u = url(true) + c.req.path;
-            a.url = u.c_str();
-            a.protocols = "cs-grpc-bridge-v1";
-            a.createOnMainThread = EM_TRUE;
-            c.sock = emscripten_websocket_new(&a);
-            if (c.sock <= 0)
+            if (!c.connect(url(true) + c.req.path, "cs-grpc-bridge-v1"))
                 return finish(c, {StatusCode::Unavailable, "cannot create WebSocket", {}});
-            void *user = reinterpret_cast<void *>(uintptr_t(c.id));
-            emscripten_websocket_set_onopen_callback(c.sock, user, onWsOpen);
-            emscripten_websocket_set_onmessage_callback(c.sock, user, onWsMessage);
-            emscripten_websocket_set_onclose_callback(c.sock, user, onWsClose);
-            emscripten_websocket_set_onerror_callback(c.sock, user, onWsError);
             std::string block, first;
             writeHeaderBlock(c.req.headers, block);
             frameMessage(first, block, 0x80);
@@ -255,7 +175,7 @@ class BrowserTransport final : public Transport {
         }
         if (c.open) {
             for (auto &m : c.outbox)
-                emscripten_websocket_send_binary(c.sock, m.data(), uint32_t(m.size()));
+                c.Socket::send(m.data(), m.size());
             c.outbox.clear();
         }
         if (!c.inbound.empty()) {
@@ -288,7 +208,6 @@ class BrowserTransport final : public Transport {
     ChannelConfig cfg_;
     Target target_;
     std::vector<std::shared_ptr<BrowserCall>> calls_;
-    std::vector<std::string> headerStore_;
     std::string lastError_;
 };
 

@@ -1,0 +1,105 @@
+// A triangle of the ground as the grain of MACRO takes it: places near the eye, the axes of its plane and its corners on the screen
+// (engine/render/GeometryClipmapSurfaceSource.h).
+// CPU-ONLY: a reference for a few triangles
+
+const FAR: long = 1000000000 // centimetres
+
+value struct GroundCorner {
+	x, z: long // centimetres
+	height: f32 // metres
+}
+
+// From the middle of the picture.
+value struct GroundMiddle {
+	x, y, z: long // centimetres
+}
+
+value struct GroundTriangle {
+	a, b, c, normal, tangent: vec3
+	a_clip, b_clip, c_clip: vec4
+	good: bool
+}
+
+value struct _Line {
+	x, y, z: f64
+}
+
+fn place(v: GroundCorner, m: GroundMiddle) -> vec3 {
+	return vec3(f32(v.x-m.x)*f32(0.01), v.height-f32(m.y)*f32(0.01), f32(v.z-m.z)*f32(0.01))
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _corner_good(v: GroundCorner, u: vec2) -> bool {
+	return v.x>=-FAR&&v.x<=FAR&&v.z>=-FAR&&v.z<=FAR&&_finite(v.height)&&_finite(u.x)&&_finite(u.y)
+}
+
+fn _between(a, b: vec3) -> _Line = _Line { x: f64(b.x)-f64(a.x), y: f64(b.y)-f64(a.y), z: f64(b.z)-f64(a.z) }
+
+fn _cross(a, b: _Line) -> _Line = _Line { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+
+fn _squared(v: _Line) -> f64 = v.x*v.x+v.y*v.y+v.z*v.z
+
+// All 0 for a line that has no direction.
+fn _unit(v: _Line) -> _Line {
+	let n = sqrt(_squared(v))
+	return n>1e-20&&n-n==0.0 ? _Line { x: v.x/n, y: v.y/n, z: v.z/n } : _Line { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+fn _none(v: _Line) -> bool = v.x==0.0&&v.y==0.0&&v.z==0.0
+
+fn _short(v: _Line) -> vec3 = vec3(f32(v.x), f32(v.y), f32(v.z))
+
+// The direction across a triangle, up.
+fn up_of(a, b, c: GroundCorner, out: [f64]) {
+	let u = _Line { x: f64(b.x-a.x)*0.01, y: f64(b.height)-f64(a.height), z: f64(b.z-a.z)*0.01 }
+	let v = _Line { x: f64(c.x-a.x)*0.01, y: f64(c.height)-f64(a.height), z: f64(c.z-a.z)*0.01 }
+	let n = _cross(u, v)
+	let l = sqrt(_squared(n))
+	let good = l>0.0&&l-l==0.0
+	let sign = n.y<0.0 ? -1.0 : 1.0
+	out[0] = good ? sign*n.x/l : 0.0
+	out[1] = good ? sign*n.y/l : 1.0
+	out[2] = good ? sign*n.z/l : 0.0
+}
+
+fn _on_screen(vp: mat4, p: vec3) -> vec4 = vp[0]*p.x+vp[1]*p.y+vp[2]*p.z+vp[3]
+
+fn _seen(c: vec4) -> bool = _finite(c.x)&&_finite(c.y)&&_finite(c.z)&&_finite(c.w)&&c.w>0.0
+
+fn seen(a, b, c: GroundCorner, a_at, b_at, c_at: vec2, m: GroundMiddle, vp: mat4) -> GroundTriangle {
+	let no = vec3(0.0)
+	let off = vec4(0.0)
+	let none = GroundTriangle { a: no, b: no, c: no, normal: no, tangent: no, a_clip: off, b_clip: off, c_clip: off, good: false }
+	if m.x<-FAR||m.x>FAR||m.z<-FAR||m.z>FAR||m.y<-0x80000000||m.y>0x7fffffff { return none }
+	for i in 0..4 {
+		let v = vp[i]
+		if !(_finite(v.x)&&_finite(v.y)&&_finite(v.z)&&_finite(v.w)) { return none }
+	}
+	if !_corner_good(a, a_at)||!_corner_good(b, b_at)||!_corner_good(c, c_at) { return none }
+	let p = place(a, m)
+	let q = place(b, m)
+	let r = place(c, m)
+	var n = _unit(_cross(_between(p, q), _between(p, r)))
+	if _none(n) { return none }
+	if n.y<0.0 { n = _Line { x: -n.x, y: -n.y, z: -n.z } }
+	var t = _Line { x: 1.0-n.x*n.x, y: -n.x*n.y, z: -n.x*n.z }
+	if _squared(t)<1e-8 { t = _Line { x: -n.z*n.x, y: -n.z*n.y, z: 1.0-n.z*n.z } }
+	t = _unit(t)
+	if _none(t) { return none }
+	let pc = _on_screen(vp, p)
+	let qc = _on_screen(vp, q)
+	let rc = _on_screen(vp, r)
+	return GroundTriangle { a: p, b: q, c: r, normal: _short(n), tangent: _short(t), a_clip: pc, b_clip: qc, c_clip: rc, good: _seen(pc)&&_seen(qc)&&_seen(rc) }
+}
+
+fn _whole(v: f32) -> bool = _finite(v)&&floor(v)==v
+
+// Whether a vertex of the seam between two levels says where it is: whole numbers, a high part of 65536 cm and a low one.
+fn seam_good(x_high, z_high, x_low, z_low, height: f32) -> bool {
+	if !_whole(x_high)||!_whole(z_high)||!_whole(x_low)||!_whole(z_low) { return false }
+	if abs(x_high)>15259.0||abs(z_high)>15259.0||abs(x_low)>65535.0||abs(z_low)>65535.0||!(abs(height)<=10000.0) { return false }
+	let x = long(x_high)*65536+long(x_low)
+	let z = long(z_high)*65536+long(z_low)
+	return x>=-FAR&&x<=FAR&&z>=-FAR&&z<=FAR
+}

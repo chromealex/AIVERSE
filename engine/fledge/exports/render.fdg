@@ -36,6 +36,7 @@ use gi_bounce
 use gi_lattice
 use gi_pages
 use gi_tree
+use gpu
 use grain_count
 use grain_rays
 use grain_shapes
@@ -109,7 +110,10 @@ use post_volumes
 use probe_grids
 use quality_steps
 use radiance
+use ray_mirror
+use ray_pose
 use ray_scene
+use ray_smooth
 use ray_tables
 use ray_tree
 use reach_body as limbs
@@ -156,6 +160,9 @@ use subsurface_presets
 use sun_costs
 use sun_fit
 use sun_shadow
+use sun_sources
+use selected_draws
+use ground_triangle
 use surface_walk
 use texture_blocks as blocks
 use texture_blp
@@ -4564,6 +4571,45 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 	return batch_choice.spent(c, us, commands, submitted)
 }
 
+// ---- rays: their reflections, taking out the noise, and models that bend (ray_mirror.fdg, ray_smooth.fdg, ray_pose.fdg)
+
+@export(nemi_fdg_ray_mirror_error) fn ray_mirror_error(code: int) -> str = ray_mirror.error_text(code)
+
+@export(nemi_fdg_ray_mirror_light) fn ray_mirror_light(c: f32) -> f32 = ray_mirror.light_of(c)
+
+@export(nemi_fdg_ray_mirror_refusal) fn ray_mirror_refusal(door: ptr, pictures: long) -> int = ray_mirror.refusal(gpu.Gpu { door }, pictures)
+
+@export(nemi_fdg_ray_mirror_open) fn ray_mirror_open(door: ptr, state: [long], metal, glsl: str, pictures: int) -> int {
+	return ray_mirror.open(gpu.Gpu { door }, state, metal, glsl, pictures)
+}
+
+@export(nemi_fdg_ray_mirror_close) fn ray_mirror_close(door: ptr, state: [long]) { ray_mirror.close(gpu.Gpu { door }, state) }
+
+@export(nemi_fdg_ray_mirror) fn ray_mirror_run(
+	door: ptr, state: [long], v: ray_mirror.MirrorView, from: ray_mirror.MirrorScene, matrix: [f32], eye: vec3, raster, glow, probes: [f32], grid: ray_mirror.MirrorGrid,
+	lights, cells, order, buffers: [u32],
+) -> int {
+	return ray_mirror.run(gpu.Gpu { door }, state, v, from, matrix, eye, ray_mirror.MirrorLight { raster, glow, probes }, grid, lights, cells, order, buffers)
+}
+
+@export(nemi_fdg_ray_smooth_matches) fn ray_smooth_matches(pictures: [int], w, h, full_w, full_h: int) -> bool = ray_smooth.matches(pictures, w, h, full_w, full_h)
+
+@export(nemi_fdg_ray_smooth_ensure) fn ray_smooth_ensure(door: ptr, pictures: [int], w, h, full_w, full_h: int) -> bool {
+	return ray_smooth.ensure(gpu.Gpu { door }, pictures, w, h, full_w, full_h)
+}
+
+@export(nemi_fdg_ray_smooth) fn ray_smooth_run(door: ptr, kernels, pictures: [int], v: ray_smooth.SmoothView, matrices, eyes: [f32], from: [int]) -> ray_smooth.SmoothDone {
+	return ray_smooth.run(gpu.Gpu { door }, kernels, pictures, v, matrices, eyes, from)
+}
+
+@export(nemi_fdg_ray_poses) fn ray_poses_of(ledger, facts: ptr, checked: bool) -> fn(ray_pose.PoseDo, ptr, ptr, ptr, long, long) -> long = ray_pose.open(ledger, facts, checked)
+
+@export(nemi_fdg_ray_poses_supported) fn ray_poses_supported(door: ptr, checked, readable: bool) -> bool = ray_pose.supported(gpu.Gpu { door }, checked, readable)
+
+@export(nemi_fdg_ray_pose_good) fn ray_pose_good(door: ptr, job: [long], numbers: [f32]) -> bool = ray_pose.is_good(gpu.Gpu { door }, job, numbers)
+
+@export(nemi_fdg_ray_pose_error) fn ray_pose_error(code: int) -> str = ray_pose.error_text(code)
+
 // Whether materials look the same to the card (material_match.fdg).
 @export(nemi_fdg_material_same) fn material_same(a, b: [f32], ka, kb: [u64]) -> bool = material_match.same(a, b, ka, kb)
 
@@ -4603,3 +4649,57 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 @export(nemi_fdg_pool_blocked) fn pool_blocked(meshes: [int], coarser: [pool_page.PoolCoarser], parts: [u8], allow_coarser: bool) -> int {
 	return pool_page.blocked(meshes, coarser, parts, allow_coarser)
 }
+
+// ---- what throws the shadow of the sun, draws that MACRO repeats, a triangle of the ground
+
+@export(nemi_fdg_sun_envelope_with) fn sun_envelope_with(e: sun_sources.Envelope, low, high: vec3, world: mat4) -> sun_sources.Envelope { return sun_sources.with(e, low, high, world) }
+
+@export(nemi_fdg_sun_envelope_whole) fn sun_envelope_whole(e: sun_sources.Envelope) -> sun_shadow.ShadowBox { return sun_sources.whole(e) }
+
+@export(nemi_fdg_sun_envelope_inside) fn sun_envelope_inside(low, high, out_low, out_high: vec3) -> bool { return sun_sources.inside(low, high, out_low, out_high) }
+
+@export(nemi_fdg_sun_box_good) fn sun_box_good(low, high: vec3) -> bool { return sun_shadow.good_box(low, high) }
+
+@export(nemi_fdg_sun_ground_box) fn sun_ground_box(numbers: [f32], step, other: int, sides: [int]) -> sun_shadow.ShadowBox { return sun_sources.ground_box(numbers, step, other, sides) }
+
+@export(nemi_fdg_sun_ground_level) fn sun_ground_level(eye, low, high: vec3, levels: int, reach: f32) -> sun_sources.GroundLevel { return sun_sources.ground_level(eye, low, high, levels, reach) }
+
+@export(nemi_fdg_sun_ground_height) fn sun_ground_height(p: vec3, next: f32, eye: vec3, start, end: f32) -> f32 { return sun_sources.ground_height(p, next, eye, start, end) }
+
+@export(nemi_fdg_sun_level_there) fn sun_level_there(wanted, levels: int, there: long) -> int { return sun_sources.level_there(wanted, levels, there) }
+
+@export(nemi_fdg_sun_names_good) fn sun_names_good(names: [u64]) -> bool { return sun_sources.names_good(names) }
+
+@export(nemi_fdg_sun_figure) fn sun_figure(names: [u64], seen: [u8], name: u64) -> bool { return sun_sources.figure(names, seen, name) }
+
+@export(nemi_fdg_sun_piece) fn sun_piece(names: [u64], seen: [u8], pieces: [sun_sources.FigurePiece], name: u64, slot: long) -> int { return sun_sources.piece(names, seen, pieces, name, slot) }
+
+@export(nemi_fdg_sun_all_seen) fn sun_all_seen(seen: [u8]) -> bool { return sun_sources.all_seen(seen) }
+
+@export(nemi_fdg_same_numbers) fn same_numbers(a, b: [f32]) -> bool { return sun_sources.same_numbers(a, b) }
+
+@export(nemi_fdg_way_to_rays) fn way_to_rays(custom, posed, baked, kept, own, card: bool) -> int { return sun_sources.way_to_rays(custom, posed, baked, kept, own, card) }
+
+@export(nemi_fdg_selected_owner) fn selected_owner(kind: int, slot: long) -> long { return selected_draws.owner_of(kind, slot) }
+
+@export(nemi_fdg_selected_good) fn selected_good(c: selected_draws.SelectedDraw) -> bool { return selected_draws.good(c) }
+
+@export(nemi_fdg_selected_cost) fn selected_cost(c: selected_draws.SelectedDraw, bytes: long, one_by_gpu, many, metal: bool) -> long { return selected_draws.cost(c, bytes, one_by_gpu, many, metal) }
+
+@export(nemi_fdg_selected_list_indices) fn selected_list_indices(draws: [u32], members: long) -> u64 { return selected_draws.list_indices(draws, members) }
+
+@export(nemi_fdg_selected_fits) fn selected_fits(count, things, first, vertex, first_thing: long, index_bytes, vertex_bytes, stride: long) -> bool {
+	return selected_draws.fits(count, things, first, vertex, first_thing, index_bytes, vertex_bytes, stride)
+}
+
+@export(nemi_fdg_selected_mark) fn selected_mark(owner: long, depth: f32, candidate, eligible: bool) -> vec4 { return selected_draws.mark(owner, depth, candidate, eligible) }
+
+@export(nemi_fdg_ground_triangle_place) fn ground_triangle_place(v: ground_triangle.GroundCorner, m: ground_triangle.GroundMiddle) -> vec3 { return ground_triangle.place(v, m) }
+
+@export(nemi_fdg_ground_triangle_up) fn ground_triangle_up(a, b, c: ground_triangle.GroundCorner, out: [f64]) { ground_triangle.up_of(a, b, c, out) }
+
+@export(nemi_fdg_ground_triangle_seen) fn ground_triangle_seen(a, b, c: ground_triangle.GroundCorner, a_at, b_at, c_at: vec2, m: ground_triangle.GroundMiddle, vp: mat4) -> ground_triangle.GroundTriangle {
+	return ground_triangle.seen(a, b, c, a_at, b_at, c_at, m, vp)
+}
+
+@export(nemi_fdg_ground_seam_good) fn ground_seam_good(x_high, z_high, x_low, z_low, height: f32) -> bool { return ground_triangle.seam_good(x_high, z_high, x_low, z_low, height) }

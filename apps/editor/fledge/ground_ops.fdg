@@ -1,0 +1,173 @@
+// Soft ground and soft bodies (engine/world/ground, docs/soft-ground.md) for agents and Studio: the materials, the map section "ground", and
+// a walk over it without a game. The host checks the section and runs it, see apps/editor/core/GroundOps.cpp.
+use amounts
+use game_data as data
+use ops
+use sound_ops as sound
+
+const _RATE = 20 // ticks of a second
+const _STEP = 0.1 // metres of a tick: 2 m/s
+const _MOST_TICKS = 40000
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "ground."+what, with)
+
+fn _short(v: f64, places: int) -> data.Node = sound.digits(amounts.short(v, places))
+
+fn _of(at: data.Node, key: str) -> f64 = sound.number(data.member(at, key))
+
+fn _shorts(to, from: data.Node, keys: [str], places: int) {
+	for key in keys { data.put(to, key, _short(_of(from, key), places)) }
+}
+
+fn _materials(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) {
+		let grounds = data.new_list()
+		for m in data.member(found, "grounds").items {
+			let one = data.new_object()
+			data.put(one, "name", data.member(m, "name"))
+			_shorts(one, m, ["carriesPa", "morePaPerMetre"], 0)
+			_shorts(one, m, ["aside", "slope"], 2)
+			_shorts(one, m, ["sinkPerson", "sinkCar", "sinkTank"], 3)
+			push(grounds.items, one)
+		}
+		let bodies = data.new_list()
+		for m in data.member(found, "bodies").items {
+			let one = data.new_object()
+			data.put(one, "name", data.member(m, "name"))
+			_shorts(one, m, ["density"], 0)
+			data.put(one, "keepsDents", data.member(m, "keepsDents"))
+			push(bodies.items, one)
+		}
+		let out = data.new_object()
+		data.put(out, "grounds", grounds)
+		data.put(out, "bodies", bodies)
+		return ops.result(out)
+	}
+	return _ask("materials", data.nothing())
+}
+
+fn _number_or(a: ops.Ask, key: str, otherwise: f64) -> f64 {
+	let x = data.member(a.params, key)
+	return x.kind==data.NUMBER ? f64(x.text) : otherwise
+}
+
+// Where the walker is after each tick: [x, z, x, z ...] in metres from the corner of the field.
+fn _walk(a: ops.Ask, wide, deep: f64) -> [f64]! {
+	var corners: [f64] = []
+	for q in data.member(a.params, "path").items {
+		if q.kind!=data.LIST||len(q.items)!=2||q.items[0].kind!=data.NUMBER||q.items[1].kind!=data.NUMBER {
+			fail("ground_preview: path: expected [[x, z], ...]")
+		}
+		push(corners, f64(q.items[0].text))
+		push(corners, f64(q.items[1].text))
+	}
+	if len(corners)<4 { corners = [wide*0.05, deep/2.0, wide*0.95, deep/2.0] }
+	let out: [f64] = [corners[0], corners[1]]
+	for i in 1..len(corners)/2 {
+		let x = corners[2*i-2]
+		let z = corners[2*i-1]
+		let dx = corners[2*i]-x
+		let dz = corners[2*i+1]-z
+		let far = -floor(-sqrt(dx*dx+dz*dz)/_STEP)
+		if far>f64(_MOST_TICKS) { fail("ground_preview: the path is too long") }
+		let n = max(1, int(far))
+		for q in 1..n+1 {
+			push(out, x+dx*f64(q)/f64(n))
+			push(out, z+dz*f64(q)/f64(n))
+		}
+		if len(out)>2*_MOST_TICKS { fail("ground_preview: the path is too long") }
+	}
+	return out
+}
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	let section = data.member(ops.has_param(a, "ground") ? a.params : a.around, ops.has_param(a, "ground") ? "ground" : "map.ground")
+	if section.kind==data.NOTHING { fail("the open map has no \"ground\"; pass one here or set it with ground_set") }
+	let got = ops.answers(a)
+	let with = data.new_object()
+	data.put(with, "ground", section)
+	data.put(with, "field", _short(min(max(_number_or(a, "field", 0.0), 0.0), 1.0e6), 6))
+	data.put(with, "type", data.text_of(ops.text_param(a, "type", "")))
+	if len(got)==0 { return _ask("field", with) }
+	let cell = _of(got[0], "cell")
+	let seconds = _number_or(a, "seconds", 5.0)
+	if len(got)==1 {
+		let walk = _walk(a, _of(got[0], "wide")*cell, _of(got[0], "deep")*cell)?
+		let times = int(min(max(_number_or(a, "times", 1.0), 0.0), 1.0e6))
+		if long(times)*long(len(walk)/2)>long(_MOST_TICKS) { fail("ground_preview: the path is too long") }
+		let places = data.new_list()
+		for x in walk { push(places.items, _short(x, 4)) }
+		data.put(with, "walk", places)
+		data.put(with, "times", data.number_of(times))
+		data.put(with, "rest", data.number_of(int(min(max(seconds, 0.0), 1.0e6)*f64(_RATE))))
+		return _ask("run", with)
+	}
+	let ran = got[1]
+	let deepest = _of(ran, "deepest")
+	let track = _of(ran, "track")
+	let rim = _of(ran, "rim")
+	let out = data.new_object()
+	data.put(out, "prints", data.member(ran, "prints"))
+	data.put(out, "deepest", _short(deepest, 3))
+	data.put(out, "trackLeft", _short(track, 3))
+	data.put(out, "rim", _short(rim, 3))
+	data.put(out, "changedSquareMetres", _short(_of(ran, "changed")*cell*cell, 2))
+	let what = data.member(ran, "prints").text+" prints in "+data.text_in(got[0], "material", "")
+	let how = $"{amounts.decimal(deepest*100.0, 0)} cm deep, {amounts.decimal(track*100.0, 0)} cm left"
+	let end = $"after {amounts.decimal(seconds, 0)} s, a rim of {amounts.decimal(rim*100.0, 0)} cm"
+	data.put(out, "summary", data.text_of(what+": "+how+" "+end))
+	return ops.result(out)
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let section = data.member(a.params, "ground")
+	if !ops.has_param(a, "ground") { return ops.map_part("ground", data.nothing(), [], "", ops.done("map ground removed")) }
+	if let counts = ops.answer(a) {
+		let how = $"map ground: {data.member(counts, "fields").text} fields, {data.member(counts, "bodies").text} soft bodies"
+		return ops.map_part("ground", section, [], "", ops.done(how))
+	}
+	return _ask("check", section)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "ground_materials",
+			about: "Soft grounds and soft bodies for the map section 'ground', and how deep a person of 80 kg, a car and a tank "+
+				"sink into each ground.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _materials,
+		},
+		ops.Op {
+			name: "ground_preview",
+			about: "Try the map section 'ground' (or the one given here) without a game: a walker with the load of a unit type, or "+
+				"the load given, goes along 'path' over one field. Tells how deep it sinks, how high the rim is and what is left "+
+				"after the slopes have settled. Saves nothing.",
+			schema: @"{""properties"":{""ground"":{""type"":""object"",""description"":""{fields: [{at: [x, y, z] of the lowest "+
+				@"corner, size: [x, z] in metres, is: snow, powder, mud, sand, soil, clay or ash, depth (0.4), cell (0.1), heaps: "+
+				@"[{at: [x, z], radius, height}], bodies: [{is: jelly, rubber, foam, flesh, dough or clay, at, size, cells}]}], "+
+				@"loads: {unit type: {kind: feet, wheels, tracks, belly or none, mass in kg, width, length, gauge, stride, "+
+				@"radius}}}""},""field"":{""type"":""integer"",""minimum"":0},""type"":{""type"":""string"",""description"":""a "+
+				@"unit type of 'loads'; default: a person of 80 kg""},""path"":{""type"":""array"",""description"":""[[x, z], "+
+				@"...] metres from the corner of the field; default: across the middle""},""times"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":20},""seconds"":{""type"":""number"",""minimum"":0,""maximum"":60,"+
+				@"""description"":""to settle after the walk (5)""}},""additionalProperties"":false}",
+			needs: "map.ground",
+			run: _preview,
+		},
+		ops.Op {
+			name: "ground_set",
+			about: "Set or remove the section 'ground' of the open map: fields of snow, mud, sand and other soft matter that keep "+
+				"the tracks of units, soft bodies on them, and how each unit type presses the ground. Checked by the engine "+
+				"first, undoable. Omit 'ground' to remove it.",
+			schema: @"{""properties"":{""ground"":{""type"":""object"",""description"":""{fields: [{at: [x, y, z] of the lowest "+
+				@"corner, size: [x, z] in metres, is: snow, powder, mud, sand, soil, clay or ash, depth (0.4), cell (0.1), heaps: "+
+				@"[{at: [x, z], radius, height}], bodies: [{is: jelly, rubber, foam, flesh, dough or clay, at, size, cells}]}], "+
+				@"loads: {unit type: {kind: feet, wheels, tracks, belly or none, mass in kg, width, length, gauge, stride, "+
+				@"radius}}}""}},""additionalProperties"":false}",
+			needs: "",
+			run: _set,
+		},
+	]
+}

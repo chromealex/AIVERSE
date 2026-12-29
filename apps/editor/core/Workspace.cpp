@@ -18,20 +18,14 @@
 #if NEMI_VIDEO_MOCAP
 #include "MocapOps.h"
 #endif
-#include "GeometryOps.h"
 #include "engine/actor/ActorModule.h"
 #include "ScenarioOps.h"
 #include "SchemaOps.h"
 namespace nemi::editor { void registerActorOps(Workspace& ws); void registerWorldPersistenceOps(Workspace& ws); }
 #include "OnlineOps.h"
-namespace nemi::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
-namespace nemi::editor { void registerGroundOps(Workspace& ws); }      // soft ground and soft bodies (engine/world/ground)
 namespace nemi::editor { void registerMechanicComposerOps(Workspace& ws); }    // mechanics from a description (engine/playtest/MechanicComposer.h)
 namespace nemi::editor { void registerNeuralMaterialOps(Workspace& ws); }   // maps compressed by a network (docs/neural-materials.md)
 namespace nemi::editor { void registerWorldShardOps(Workspace& ws); }   // one world on several servers (engine/net/shard)
-namespace nemi::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
-namespace nemi::editor { void registerPlaytestOps(Workspace& ws); }    // agent playtest (docs/playtest.md)
-namespace nemi::editor { void registerSoftlockOps(Workspace& ws); }    // "cannot get stuck" map proof (docs/softlock-check.md)
 namespace nemi::editor { void registerUiOps(Workspace& ws); }
 #include "VideoOps.h"        // video_* (REEL: codecs, file info, picture at a time)
 #include "SplatOps.h"        // splat_* (scans: list, info, .aspl convert, preview, place)
@@ -391,7 +385,7 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 
 // ================================================================= workspace
 
-Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerGeometryOps(*this); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
+Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerFledgeOps(*this, "geometry"); registerFledgeOps(*this, "proxies"); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
 #if NEMI_MOTION_DIRECTOR
     registerMotionDirectorOps(*this); registerFledgeOps(*this, "motion");   // 4.1.0 preview
 #endif
@@ -405,12 +399,11 @@ Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerGeometryOps(*
     registerFledgeOps(*this, "net");
     registerOnlineOps(*this);
     registerFledgeOps(*this, "mods");
-    registerPlaytestOps(*this);
-    registerSoftlockOps(*this);
-    registerTimeTravelOps(*this);
-    registerLiquaOps(*this);
+    registerFledgeOps(*this, "checks");
+    registerFledgeOps(*this, "time");
+    registerFledgeOps(*this, "liqua");
     registerFledgeOps(*this, "heat");
-    registerGroundOps(*this);
+    registerFledgeOps(*this, "ground");
     registerMechanicComposerOps(*this);
     registerNeuralMaterialOps(*this);
     registerWorldShardOps(*this);

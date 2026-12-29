@@ -1,0 +1,73 @@
+// The browser's WebSocket for the network of a game (engine/net/WebSocket.cpp) and for streams of gRPC (engine/grpc/WebTransport.cpp).
+use c
+use js
+use web/tools
+
+enum SocketNews { OPEN, DATA, CLOSED }
+
+// What all sockets of one owner share: an object with the handlers. `room(id, n)` gives a place for the n bytes of a message, `news` says
+// that they are there.
+fn ears(news: fn(long, SocketNews), room: fn(long, int) -> ptr) -> ptr {
+	let all = js.new_object()
+	let closed = js.callback(args => news(tools.id_at(args), SocketNews.CLOSED))
+	js.set(all, "close", closed)
+	tools.give(all, "error", closed)
+	tools.give(all, "open", js.callback(args => news(tools.id_at(args), SocketNews.OPEN)))
+	tools.give(all, "message", js.callback(args => _message(args, news, room)))
+	return all
+}
+
+fn _message(args: ptr, news: fn(long, SocketNews), room: fn(long, int) -> ptr) {
+	let event = js.at(args, 1)
+	let data = js.get(event, "data")
+	if js.type_of(data)!="string" {    // text is not for the engine
+		let id = tools.id_at(args)
+		let kind = js.global("Uint8Array")
+		let bytes = js.construct(kind, [data])
+		let count = js.length(bytes)
+		tools.put_bytes(bytes, room(id, count), count)
+		js.release(bytes)
+		js.release(kind)
+		news(id, SocketNews.DATA)
+	}
+	js.release(data)
+	js.release(event)
+}
+
+fn _events() -> [str] { return ["open", "message", "close", "error"] }
+
+// A connection on the way, or null when the browser refuses the address at once. `protocol`: the one asked for, or "".
+fn open(handlers: ptr, id: long, url, protocol: str) -> ptr {
+	let address = js.from_str(url)
+	var args: [ptr] = [address]
+	if protocol!="" { push(args, js.from_str(protocol)) }
+	let socket = tools.make_or_null("WebSocket", args)
+	for arg in args { js.release(arg) }
+	if c.is_null(socket) { return c.null() }
+	js.set_str(socket, "binaryType", "arraybuffer")
+	let number = js.from_num(f64(id))
+	for name in _events() {
+		let handler = js.get(handlers, name)
+		tools.give(socket, "on"+name, tools.bind(handler, number))
+		js.release(handler)
+	}
+	js.release(number)
+	return socket
+}
+
+fn send(socket, data: ptr, count: int) {
+	let bytes = js.memory(data, count)
+	tools.tried(socket, "send", [bytes])
+	js.release(bytes)
+}
+
+// Nothing is heard from the socket after this.
+fn close(socket: ptr, reason: str) {
+	for name in _events() { js.set(socket, "on"+name, c.null()) }
+	let code = js.from_num(1000.0)
+	let words = js.from_str(reason)
+	tools.tried(socket, "close", [code, words])
+	js.release(words)
+	js.release(code)
+	js.release(socket)
+}
