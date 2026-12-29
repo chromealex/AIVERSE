@@ -38,34 +38,12 @@ typedef uint8_t SocketNews;
 enum { SocketNews_OPEN = 0, SocketNews_DATA = 1, SocketNews_CLOSED = 2 };
 typedef uint8_t PageNews;
 enum { PageNews_MOUSE_DOWN = 0, PageNews_MOUSE_UP = 1, PageNews_MOUSE_MOVE = 2, PageNews_WHEEL = 3, PageNews_KEY_DOWN = 4, PageNews_KEY_UP = 5, PageNews_CHAR = 6, PageNews_TOUCH_BEGIN = 7, PageNews_TOUCH_MOVE = 8, PageNews_TOUCH_END = 9, PageNews_TOUCH_CANCEL = 10, PageNews_RESIZED = 11 };
-typedef uint8_t CameraTrouble;
-enum { CameraTrouble_NONE = 0, CameraTrouble_REFUSED = 1, CameraTrouble_NO_CAMERA = 2, CameraTrouble_NOT_THERE = 3 };
 typedef struct PageRoom { double width; double height; double scale; } PageRoom; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PageRoom) == 24);
 FL_STATIC_ASSERT(FL_ALIGNOF(PageRoom) == 8);
 FL_STATIC_ASSERT(offsetof(PageRoom, width) == 0);
 FL_STATIC_ASSERT(offsetof(PageRoom, height) == 8);
 FL_STATIC_ASSERT(offsetof(PageRoom, scale) == 16);
-typedef struct WebChunk { double time; double length; int32_t size; bool key; } WebChunk; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(WebChunk) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(WebChunk) == 8);
-FL_STATIC_ASSERT(offsetof(WebChunk, time) == 0);
-FL_STATIC_ASSERT(offsetof(WebChunk, length) == 8);
-FL_STATIC_ASSERT(offsetof(WebChunk, size) == 16);
-FL_STATIC_ASSERT(offsetof(WebChunk, key) == 20);
-typedef struct WebPicture { double time; double length; int32_t width; int32_t height; } WebPicture; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(WebPicture) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(WebPicture) == 8);
-FL_STATIC_ASSERT(offsetof(WebPicture, time) == 0);
-FL_STATIC_ASSERT(offsetof(WebPicture, length) == 8);
-FL_STATIC_ASSERT(offsetof(WebPicture, width) == 16);
-FL_STATIC_ASSERT(offsetof(WebPicture, height) == 20);
-typedef struct CameraState { int32_t width; int32_t height; CameraTrouble trouble; } CameraState; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(CameraState) == 12);
-FL_STATIC_ASSERT(FL_ALIGNOF(CameraState) == 4);
-FL_STATIC_ASSERT(offsetof(CameraState, width) == 0);
-FL_STATIC_ASSERT(offsetof(CameraState, height) == 4);
-FL_STATIC_ASSERT(offsetof(CameraState, trouble) == 8);
 #ifndef FL_TYPE_fl_fn_long_SocketNews__void
 #define FL_TYPE_fl_fn_long_SocketNews__void
 typedef struct { void (*fn)(void *ctx, int64_t, SocketNews); void *ctx; } fl_fn_long_SocketNews__void;
@@ -151,26 +129,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u16) == FL_ALIGNOF(int64_t));
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_fn_str_str_int__void
-#define FL_TYPE_fl_fn_str_str_int__void
-typedef struct { void (*fn)(void *ctx, fl_str, fl_str, int32_t); void *ctx; } fl_fn_str_str_int__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str_int__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_bool_bool__void
-#define FL_TYPE_fl_fn_bool_bool__void
-typedef struct { void (*fn)(void *ctx, bool, bool); void *ctx; } fl_fn_bool_bool__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_bool_bool__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_int_bool__ptr
-#define FL_TYPE_fl_fn_int_bool__ptr
-typedef struct { void * (*fn)(void *ctx, int32_t, bool); void *ctx; } fl_fn_int_bool__ptr;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_bool__ptr) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_int_int_int__void
-#define FL_TYPE_fl_fn_int_int_int__void
-typedef struct { void (*fn)(void *ctx, int32_t, int32_t, int32_t); void *ctx; } fl_fn_int_int_int__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int__void) == FL_ALIGNOF(void *));
-#endif
 
 /* the library: nemi_web_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_WEB_FDG_ABI_VERSION 1u
@@ -227,34 +185,6 @@ void nemi_web_fdg_still(void);
 bool nemi_web_fdg_voice(void);
 void nemi_web_fdg_say(fl_str words, fl_str language, bool now);
 void nemi_web_fdg_hush(void);
-void *nemi_web_fdg_codec_ears(void);
-void *nemi_web_fdg_codec_ask(void *ears, bool sound);
-int32_t nemi_web_fdg_codec_can(void *question);
-void *nemi_web_fdg_encoder(void *ears, int32_t width, int32_t height, int32_t num, int32_t den, int32_t kbps, int32_t interval);
-void *nemi_web_fdg_sound_encoder(void *ears, int32_t rate, int32_t channels);
-void *nemi_web_fdg_decoder(void *ears, fl_str name, void *record, int32_t size, int32_t width, int32_t height);
-bool nemi_web_fdg_encode(void *one, void *pixels, int32_t width, int32_t height, double time, double length);
-bool nemi_web_fdg_encode_sound(void *one, void *samples, int32_t count);
-bool nemi_web_fdg_decode(void *one, void *data, int32_t size, double time, double length, bool key);
-void nemi_web_fdg_codec_flush(void *ears, void *one);
-void nemi_web_fdg_codec_reset(void *one);
-bool nemi_web_fdg_codec_broken(void *one);
-int32_t nemi_web_fdg_codec_waiting(void *one, bool movie);
-int32_t nemi_web_fdg_codec_config(void *one, void *to);
-void nemi_web_fdg_codec_close(void *one, bool movie);
-WebChunk nemi_web_fdg_chunk(void *one);
-void nemi_web_fdg_chunk_take(void *one, void *to);
-WebPicture nemi_web_fdg_picture(void *one);
-void nemi_web_fdg_picture_take(void *one, void *to, int32_t width, int32_t height);
-void *nemi_web_fdg_camera_ears(void);
-void *nemi_web_fdg_camera_open(void *ears, int32_t width, int32_t height, int32_t fps, fl_str device);
-CameraState nemi_web_fdg_camera_state(void *one);
-bool nemi_web_fdg_camera_take(void *one, void *to, int32_t width, int32_t height);
-void nemi_web_fdg_camera_close(void *one);
-void nemi_web_fdg_camera_list(void *ears, fl_fn_str_str_int__void found);
-void *nemi_web_fdg_xr_open(fl_fn_bool_bool__void supported, fl_fn_bool__void started, fl_fn_void__void ended, fl_fn_int_bool__ptr room, fl_fn_int_int_int__void frame);
-void nemi_web_fdg_xr_start(void *home, bool ar);
-void nemi_web_fdg_xr_stop(void *home);
 
 #ifdef __cplusplus
 }

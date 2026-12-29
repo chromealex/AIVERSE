@@ -50,8 +50,6 @@ addToLibrary({
 	nemi_web_fdg_fdg_js_to_bool: (a0) => nemi_web_fdg_js.fdg_js_to_bool(a0),
 	nemi_web_fdg_fdg_js_typeof__deps: ["$nemi_web_fdg_js"],
 	nemi_web_fdg_fdg_js_typeof: (a0) => nemi_web_fdg_js.fdg_js_typeof(a0),
-	nemi_web_fdg_fdg_js_is__deps: ["$nemi_web_fdg_js"],
-	nemi_web_fdg_fdg_js_is: (a0, a1, n1) => nemi_web_fdg_js.fdg_js_is(a0, a1, n1),
 	nemi_web_fdg_fdg_js_length__deps: ["$nemi_web_fdg_js"],
 	nemi_web_fdg_fdg_js_length: (a0) => nemi_web_fdg_js.fdg_js_length(a0),
 	nemi_web_fdg_fdg_js_at__deps: ["$nemi_web_fdg_js"],
@@ -60,8 +58,6 @@ addToLibrary({
 	nemi_web_fdg_fdg_js_array: () => nemi_web_fdg_js.fdg_js_array(),
 	nemi_web_fdg_fdg_js_object__deps: ["$nemi_web_fdg_js"],
 	nemi_web_fdg_fdg_js_object: () => nemi_web_fdg_js.fdg_js_object(),
-	nemi_web_fdg_fdg_js_list__deps: ["$nemi_web_fdg_js"],
-	nemi_web_fdg_fdg_js_list: (a0, n0) => nemi_web_fdg_js.fdg_js_list(a0, n0),
 	nemi_web_fdg_fdg_js_parse__deps: ["$nemi_web_fdg_js"],
 	nemi_web_fdg_fdg_js_parse: (a0, n0) => nemi_web_fdg_js.fdg_js_parse(a0, n0),
 	nemi_web_fdg_fdg_js_stringify__deps: ["$nemi_web_fdg_js"],
@@ -259,12 +255,10 @@ function nemi_web_fdg_js_make() {
 		const fdg_js_to_str = p => (p === undefined || p === null ? "" : String(p));
 		const fdg_js_to_bool = p => !!p;
 		const fdg_js_typeof = p => (p === null ? "null" : typeof p);
-		const fdg_js_is = (p, c) => typeof globalThis[c] === "function" && p instanceof globalThis[c];
 		const fdg_js_length = p => p?.length ?? 0;
 		const fdg_js_at = (p, i) => p[i];
 		const fdg_js_array = () => [];
 		const fdg_js_object = () => ({});
-		const fdg_js_list = a => a;
 		const fdg_js_parse = s => JSON.parse(s);
 		const fdg_js_stringify = p => JSON.stringify(p) ?? "";
 		const fdg_js_callback = f => (...a) => f(a);
@@ -279,7 +273,7 @@ function nemi_web_fdg_js_make() {
 			into.set(p.subarray ? p.subarray(0, n) : Array.from(p).slice(0, n));
 			return n;
 		}
-		return { fdg_js_global, fdg_js_get, fdg_js_get_num, fdg_js_get_str, fdg_js_get_bool, fdg_js_set, fdg_js_set_num, fdg_js_set_str, fdg_js_set_bool, fdg_js_call, fdg_js_new, fdg_js_apply, fdg_js_num, fdg_js_str, fdg_js_bool, fdg_js_to_num, fdg_js_to_str, fdg_js_to_bool, fdg_js_typeof, fdg_js_is, fdg_js_length, fdg_js_at, fdg_js_array, fdg_js_object, fdg_js_list, fdg_js_parse, fdg_js_stringify, fdg_js_callback, fdg_js_i32s };
+		return { fdg_js_global, fdg_js_get, fdg_js_get_num, fdg_js_get_str, fdg_js_get_bool, fdg_js_set, fdg_js_set_num, fdg_js_set_str, fdg_js_set_bool, fdg_js_call, fdg_js_new, fdg_js_apply, fdg_js_num, fdg_js_str, fdg_js_bool, fdg_js_to_num, fdg_js_to_str, fdg_js_to_bool, fdg_js_typeof, fdg_js_length, fdg_js_at, fdg_js_array, fdg_js_object, fdg_js_parse, fdg_js_stringify, fdg_js_callback, fdg_js_i32s };
 	})();
 	const j1 = (() => {
 		const attempt_call = (o, method, args) => { try { return [o[method](...args)]; } catch (e) { return [undefined, e || new Error("unknown")]; } };
@@ -311,12 +305,10 @@ function nemi_web_fdg_js_make() {
 		fdg_js_to_str(a0) { const r = j0.fdg_js_to_str(H.get(a0)); return F.in("str", r); },
 		fdg_js_to_bool(a0) { const r = j0.fdg_js_to_bool(H.get(a0)); return r ? 1 : 0; },
 		fdg_js_typeof(a0) { const r = j0.fdg_js_typeof(H.get(a0)); return F.in("str", r); },
-		fdg_js_is(a0, a1, n1) { const r = j0.fdg_js_is(H.get(a0), F.text(a1, n1)); return r ? 1 : 0; },
 		fdg_js_length(a0) { const r = j0.fdg_js_length(H.get(a0)); return r | 0; },
 		fdg_js_at(a0, a1) { const r = j0.fdg_js_at(H.get(a0), a1); return H.put(r); },
 		fdg_js_array() { const r = j0.fdg_js_array(); return H.put(r); },
 		fdg_js_object() { const r = j0.fdg_js_object(); return H.put(r); },
-		fdg_js_list(a0, n0) { const r = j0.fdg_js_list(F.view("ptr", a0, n0)); return H.put(r); },
 		fdg_js_parse(a0, n0) { const r = j0.fdg_js_parse(F.text(a0, n0)); return H.put(r); },
 		fdg_js_stringify(a0) { const r = j0.fdg_js_stringify(H.get(a0)); return F.in("str", r); },
 		fdg_js_callback(a0) { const r = j0.fdg_js_callback(F.fn(a0, ["ptr"], "void")); return H.put(r); },
