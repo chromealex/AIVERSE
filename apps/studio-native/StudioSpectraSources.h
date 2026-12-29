@@ -277,7 +277,7 @@ private:
     bool define(const std::string& name){
         if(definitions_.count(name))return true;
         if(definitions_.size()>=4096){error_="SpectraFX scene definition limit reached";return false;}
-        if(!fx::vfxgraph_detail::nameOk(name)){error_="Invalid SpectraFX asset name";return false;}
+        if(!fledge::graphName(name,true)){error_="Invalid SpectraFX asset name";return false;}
         const auto registerFunctional=[&](const spectra::functional::SceneFunctionalAsset& asset){
             if(!volumeWorld_.registerFunctionalAsset(name,asset)){error_="Functional asset registry rejected "+name;return false;}
             functionalFileAssets_.insert(name);return true;

@@ -6,6 +6,7 @@
 #include "GenInternal.h"
 #include "engine/spatial/CubeSphere.h"
 #include "engine/core/FixedMath.h"
+#include "engine/fledge/MapMake.h"
 #include "engine/world/TerraWeaveSphere.h"
 
 namespace nemi::gen {
@@ -110,7 +111,7 @@ void planetHeights(Ctx& c, PlanetGen& pg, int symN) {
     pg.evenSeams();   // equal by construction (dirFromFace is bit-identical); averaged defensively
     const int32_t water = std::clamp(c.pq("water", Q(3, 10)), 0, Q(95, 100));
     pg.hasSea = water > 0;
-    const int32_t sea = pg.hasSea ? quantile(pg.hc, water) : 0;
+    const int32_t sea = pg.hasSea ? fledge::mapShare(pg.hc, water) : 0;
     if (pg.hasSea) for (auto& v : pg.hc) v -= sea;               // sea level = radius
 }
 
@@ -130,7 +131,7 @@ void planetClassify(Ctx& c, PlanetGen& pg) {
     pg.biome.assign(size_t(cells), BGrass);
     std::vector<int32_t> land;
     for (int id = 0; id < cells; ++id) if (pg.cellH(id) >= 0 || !pg.hasSea) land.push_back(pg.cellH(id));
-    const int32_t peak = land.empty() ? INT32_MAX : quantile(land, c.pq("peaks", Q(97, 100)));
+    const int32_t peak = land.empty() ? INT32_MAX : fledge::mapShare(land, c.pq("peaks", Q(97, 100)));
     const int32_t ice = std::clamp(c.pq("ice", Q(1, 10)), 0, kOne);
     const bool tw = useTerraWeave(c);
     const terraweave::SphereSettings twS = twSphere();

@@ -2,15 +2,19 @@
 use ar
 use ar_camera as cam
 use ar_record
+use clip
 use contact_modes
 use contact_sound
 use desync
+use game_settings
 use haptics
 use haptics_file
+use host_rules
 use input_file
 use input_flow
 use input_presets
 use json
+use key_codes
 use mixer
 use movie_file
 use music
@@ -21,11 +25,13 @@ use net_message
 use net_pace
 use net_secure
 use net_web
+use plugin_text
 use real
 use reflect
 use replica_client
 use replica_layout
 use replica_server
+use sim_headset
 use sound
 use sound_bank
 use sound_choice
@@ -39,6 +45,8 @@ use speech_voice
 use speech_words
 use touch_motion
 use video_codec
+use video_colour
+use video_play
 use voice_command
 use voice_net
 use voice_sound
@@ -1141,7 +1149,7 @@ struct HapticsEffect {
 
 // The actions and contexts that every game can start from, as `reflect` bytes: 0 on foot, 1 units from above, 2 a headset.
 @export(nemi_fdg_input_preset) fn input_preset(kind: int) -> [u8] {
-	return reflect.encode(kind==0 ? input_presets.character() : kind==1 ? input_presets.units() : input_presets.headset())
+	return reflect.encode(kind==0 ? input_presets.character() : kind==1 ? input_presets.units() : kind==2 ? input_presets.headset() : input_presets.simulator())
 }
 
 // Fingers, spoken commands and the hands of a headset as controls (engine/platform/input/InputDevices.cpp).
@@ -1521,4 +1529,313 @@ struct HapticsEffect {
 
 @export(nemi_fdg_xr_free_slot) fn xr_free_slot(used, most: int) -> int {
 	return xr_runtime.free_slot(used, most)
+}
+
+// JSON of plugins: plugin_text.fdg.
+@export(nemi_fdg_plugin_read) fn plugin_read(text: str) -> [plugin_text.PlugPart] {
+	return plugin_text.read(text)
+}
+
+@export(nemi_fdg_plugin_fault) fn plugin_fault(part: plugin_text.PlugPart) -> str {
+	return plugin_text.fault(part)
+}
+
+@export(nemi_fdg_plugin_plain) fn plugin_plain(text: str) -> str {
+	return plugin_text.plain(text)
+}
+
+@export(nemi_fdg_plugin_write) fn plugin_write(parts: [plugin_text.PlugPart], words, platform: str) -> str {
+	return plugin_text.text(parts, words, platform)
+}
+
+@export(nemi_fdg_plugin_quote) fn plugin_quote(text: str) -> str {
+	return plugin_text.quote(text)
+}
+
+@export(nemi_fdg_plugin_bare) fn plugin_bare(text: str) -> str {
+	return plugin_text.bare(text)
+}
+
+// Keys: key_codes.fdg. The table has the key of each code of a system.
+@export(nemi_fdg_key_table) fn key_table(system: int) -> [int] {
+	return key_codes.table(system)
+}
+
+@export(nemi_fdg_key_browser) fn key_browser(code: str) -> int {
+	return key_codes.of_browser(code)
+}
+
+@export(nemi_fdg_key_named) fn key_named(name: str) -> int {
+	return key_codes.of_name(name)
+}
+
+// game.json about the window and the graphics: game_settings.fdg. The texts are the values of its fields.
+@export(nemi_fdg_window_problems) fn window_problems(text: str) -> [str] {
+	return game_settings.window_problems(text)
+}
+
+@export(nemi_fdg_window_plan) fn window_plan(text, system: str, width, height: int, fixed: bool) -> game_settings.WindowPlan {
+	return game_settings.window(text, system, width, height, fixed)
+}
+
+
+@export(nemi_fdg_graphics_known) fn graphics_known(name: str) -> bool {
+	return game_settings.is_graphics(name)
+}
+
+@export(nemi_fdg_graphics_problems) fn graphics_problems(text: str) -> [str] {
+	return game_settings.graphics_problems(text)
+}
+
+@export(nemi_fdg_graphics_name) fn graphics_name(text, system: str) -> str {
+	return game_settings.graphics(text, system)
+}
+
+@export(nemi_fdg_web_gpu) fn web_gpu(name, asked: str, built: bool) -> bool {
+	return game_settings.web_gpu(name, asked, built)
+}
+
+@export(nemi_fdg_web_gpu_slow) fn web_gpu_slow(vendor, kind, about: str) -> str {
+	return game_settings.web_gpu_slow(vendor, kind, about)
+}
+
+@export(nemi_fdg_two_gpus) fn two_gpus(system: str) -> bool {
+	return game_settings.has_two_gpus(system)
+}
+
+@export(nemi_fdg_gpu_problems) fn gpu_problems(text: str) -> [str] {
+	return game_settings.gpu_problems(text)
+}
+
+@export(nemi_fdg_gpu_choice) fn gpu_choice(text, system: str) -> int {
+	return game_settings.gpu(text, system)
+}
+
+@export(nemi_fdg_gpu_with) fn gpu_with(text, system: str, choice: int) -> str {
+	return game_settings.with_gpu(text, system, choice)
+}
+
+@export(nemi_fdg_content_sources) fn content_sources(packaging, more: str) -> [str] {
+	return game_settings.sources(packaging, more)
+}
+
+// Between the system and the game: host_rules.fdg.
+@export(nemi_fdg_typed) fn typed(text: str) -> [int] {
+	return host_rules.typed(text)
+}
+
+@export(nemi_fdg_may_open) fn may_open(url: str) -> bool {
+	return host_rules.may_open(url)
+}
+
+@export(nemi_fdg_content_inside) fn content_inside(path: str) -> bool {
+	return host_rules.is_inside(path)
+}
+
+@export(nemi_fdg_content_below) fn content_below(path, root: str) -> str {
+	return host_rules.below(path, root)
+}
+
+@export(nemi_fdg_content_whole) fn content_whole(path, root: str) -> str {
+	return host_rules.whole(path, root)
+}
+
+@export(nemi_fdg_content_places) fn content_places(path, root, hosted, own: str) -> [str] {
+	return host_rules.places(path, root, hosted, own)
+}
+
+@export(nemi_fdg_frame_time) fn frame_time(now, last: f64, fixed: bool) -> f64 {
+	return host_rules.frame_time(now, last, fixed)
+}
+
+@export(nemi_fdg_host_picture) fn host_picture(rgba: [u8], width, height: int, upward: bool, out: [u8]) {
+	host_rules.picture(rgba, width, height, upward, out)
+}
+
+@export(nemi_fdg_host_pointer) fn host_pointer(rgba, out: [u8], count: int) {
+	host_rules.pointer(rgba, out, count)
+}
+
+@export(nemi_fdg_host_pointer_fits) fn host_pointer_fits(width, height, x, y: int) -> bool {
+	return host_rules.pointer_fits(width, height, x, y)
+}
+
+@export(nemi_fdg_window_shape) fn window_shape(rect: [int], edge, border_x, border_y: int, aspect: f32) {
+	host_rules.keep_shape(rect, edge, border_x, border_y, aspect)
+}
+
+@export(nemi_fdg_window_presence) fn window_presence(background, no_focus: str, agent: bool) -> int {
+	return host_rules.presence(background, no_focus, agent)
+}
+
+@export(nemi_fdg_window_agent) fn window_agent(flags: [str]) -> bool {
+	return host_rules.is_agent(flags)
+}
+
+@export(nemi_fdg_window_asked) fn window_asked(argument: str) -> int {
+	return host_rules.asked_presence(argument)
+}
+
+@export(nemi_fdg_held_touch) fn held_touch(list: [host_rules.HeldTouch], count: int, touch: host_rules.HeldTouch) -> int {
+	return host_rules.touched(list, count, touch)
+}
+
+@export(nemi_fdg_held_touch_gone) fn held_touch_gone(list: [host_rules.HeldTouch], count, id: int) -> int {
+	return host_rules.let_go(list, count, id)
+}
+
+@export(nemi_fdg_held_key) fn held_key(keys: [int], count, key: int) -> int {
+	return host_rules.pressed(keys, count, key)
+}
+
+@export(nemi_fdg_held_key_gone) fn held_key_gone(keys: [int], count, key: int) -> int {
+	return host_rules.released(keys, count, key)
+}
+
+@export(nemi_fdg_input_stalled) fn input_stalled(last, now, most: long) -> bool {
+	return host_rules.is_stalled(last, now, most)
+}
+
+@export(nemi_fdg_gpu_card) fn gpu_card(name: str) -> bool {
+	return host_rules.is_card(name)
+}
+
+@export(nemi_fdg_gpu_kind) fn gpu_kind(address: str, vendor: int, memory: long) -> int {
+	return host_rules.gpu_kind(address, vendor, memory)
+}
+
+@export(nemi_fdg_gpu_offload) fn gpu_offload(addresses, drivers: [str], vendors: [int], memory: [long], boot: [bool]) -> [str] {
+	return host_rules.offload(addresses, drivers, vendors, memory, boot)
+}
+
+@export(nemi_fdg_host_memory) fn host_memory(info, name: str) -> f64 {
+	return host_rules.memory(info, name)
+}
+
+@export(nemi_fdg_host_heat) fn host_heat(status: int, android: bool) -> int {
+	return host_rules.heat(status, android)
+}
+
+// A headset that keyboard and mouse drive: sim_headset.fdg.
+@export(nemi_fdg_sim_headset) fn sim_headset_step(state: [sim_headset.SimHeadset], keys: sim_headset.SimKeys, rules: sim_headset.SimRules, stands: [xr_pose.XrStand], pads: [f32], joints: [webxr.XrKnot]) {
+	sim_headset.step(state, keys, rules, stands, pads, joints)
+}
+
+@export(nemi_fdg_sim_hand) fn sim_hand(palm: xr_pose.XrStand, right: bool, pinch, grab, point: f32, joints: [webxr.XrKnot]) {
+	sim_headset.hand(palm, right, pinch, grab, point, joints, 0)
+}
+
+// Colours of a video: video_colour.fdg.
+@export(nemi_fdg_video_from_yuv) fn video_from_yuv(old, limited: bool) -> video_colour.FromYuv {
+	return video_colour.from_yuv(old, limited)
+}
+
+@export(nemi_fdg_video_to_yuv) fn video_to_yuv(old, limited: bool) -> video_colour.ToYuv {
+	return video_colour.to_yuv(old, limited)
+}
+
+@export(nemi_fdg_video_pixel) fn video_pixel(y, u, v: int, k: video_colour.FromYuv) -> int {
+	return video_colour.pixel(y, u, v, k)
+}
+
+@export(nemi_fdg_video_rgba) fn video_rgba(y, u, v: [u8], width, height, row_y, row_c: int, apart: bool, k: video_colour.FromYuv, out: [int]) {
+	video_colour.to_rgba(y, u, v, width, height, row_y, row_c, apart, k, out)
+}
+
+@export(nemi_fdg_video_nv12) fn video_nv12(rgba: [int], width, height: int, k: video_colour.ToYuv, y, uv: [u8], row_y, row_c: int) {
+	video_colour.to_nv12(rgba, width, height, k, y, uv, row_y, row_c)
+}
+
+@export(nemi_fdg_video_middle) fn video_middle(a, b, c, d: int) -> int {
+	return video_colour.middle(a, b, c, d)
+}
+
+@export(nemi_fdg_video_halve) fn video_halve(rgba: [int], width, height: int, out: [int]) {
+	video_colour.halve(rgba, width, height, out)
+}
+
+@export(nemi_fdg_video_nearest) fn video_nearest(rgba: [int], width, height: int, out: [int], to_width, to_height: int) {
+	video_colour.nearest(rgba, width, height, out, to_width, to_height)
+}
+
+// Showing a video: video_play.fdg.
+@export(nemi_fdg_media_lasting) fn media_lasting(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.lasting(t, us)
+}
+
+@export(nemi_fdg_media_rate) fn media_rate(permille: int) -> int {
+	return video_play.rate(permille)
+}
+
+@export(nemi_fdg_media_play) fn media_play(t: video_play.MediaTime) -> video_play.MediaTime {
+	return video_play.play(t)
+}
+
+@export(nemi_fdg_media_seek) fn media_seek(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.seek(t, us)
+}
+
+@export(nemi_fdg_media_advance) fn media_advance(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.advance(t, us)
+}
+
+@export(nemi_fdg_media_follow) fn media_follow(t: video_play.MediaTime, heard: long) -> video_play.MediaTime {
+	return video_play.follow(t, heard)
+}
+
+@export(nemi_fdg_media_pick) fn media_pick(times: [long], now: long) -> video_play.FramePick {
+	return video_play.pick(times, now)
+}
+
+@export(nemi_fdg_media_voice) fn media_voice(v: video_play.VideoVoice, time: f32, us, duration: long, leads: bool) -> video_play.VideoVoice {
+	return video_play.voice(v, time, us, duration, leads)
+}
+
+@export(nemi_fdg_media_heard) fn media_heard(seconds: f32, loops: int, duration: long) -> long {
+	return video_play.heard(seconds, loops, duration)
+}
+
+@export(nemi_fdg_media_samples) fn media_samples(d: [u8], kind: int, out: [f32]) {
+	video_play.samples(d, kind, out)
+}
+
+@export(nemi_fdg_media_shorts) fn media_shorts(heard: [f32], out: [i16]) {
+	video_play.shorts(heard, out)
+}
+
+@export(nemi_fdg_media_clip) fn media_clip(heard: [f32], channels, kept: int, out: [i16]) {
+	video_play.clip(heard, channels, kept, out)
+}
+
+@export(nemi_fdg_camera_way) fn camera_way(ways: [video_play.CameraWay], width, height, fps: int) -> int {
+	return video_play.camera_way(ways, width, height, fps)
+}
+
+@export(nemi_fdg_camera_jpeg) fn camera_jpeg(picture: [u8]) -> [u8] {
+	return video_play.camera_jpeg(picture)
+}
+
+// Recording what a game shows: clip.fdg.
+@export(nemi_fdg_clip_size) fn clip_size(w, h, most_w, most_h: int) -> clip.ClipSize {
+	return clip.size(w, h, most_w, most_h)
+}
+
+@export(nemi_fdg_clip_ticks) fn clip_ticks(us: long) -> long {
+	return clip.ticks(us)
+}
+
+@export(nemi_fdg_clip_due) fn clip_due(p: clip.ClipPace, us: long, fps: int, most_seconds: f64) -> bool {
+	return clip.due(p, us, fps, most_seconds)
+}
+
+@export(nemi_fdg_clip_offer) fn clip_offer(p: clip.ClipPace, us: long, fps: int, most_seconds: f64, room: bool) -> clip.ClipPace {
+	return clip.offer(p, us, fps, most_seconds, room)
+}
+
+@export(nemi_fdg_clip_trim) fn clip_trim(pictures: [clip.ClipPicture], sounds: [clip.ClipSound], seconds: f64, rate, fps: int) -> clip.ClipCut {
+	return clip.trim(pictures, sounds, seconds, rate, fps)
+}
+
+@export(nemi_fdg_clip_plan) fn clip_plan(pictures: [clip.ClipPicture], sounds: [clip.ClipSound], rate, fps: int, head: long, plain, heard: bool, shown, played: [clip.ClipEntry]) -> clip.ClipPlan {
+	return clip.plan(pictures, sounds, rate, fps, head, plain, heard, shown, played)
 }

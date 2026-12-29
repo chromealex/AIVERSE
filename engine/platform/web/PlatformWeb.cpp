@@ -6,6 +6,7 @@
 #include "../../gfx/GpuTier.h"
 #include "../../gfx/webgpu/WebGPU.h"
 #include "../GraphicsSettings.h"
+#include "../KeyNames.h"
 #include <algorithm>
 
 #include <emscripten.h>
@@ -338,22 +339,6 @@ void updateSize() {
     detail::setSafeArea({in[0], in[1], in[2], in[3]});
 }
 
-Key mapCode(const char* code) {
-    if (std::strncmp(code, "Key", 3) == 0 && code[3] && !code[4]) return detail::keyFromAscii(code[3]);
-    if (std::strncmp(code, "Digit", 5) == 0 && code[5] && !code[6]) return detail::keyFromAscii(code[5]);
-    if (code[0] == 'F' && code[1] >= '1' && code[1] <= '9') { int n = std::atoi(code + 1); if (n >= 1 && n <= 12) return Key(int(Key::F1) + n - 1); }
-    static const struct { const char* c; Key k; } t[] = {
-        {"Escape", Key::Escape}, {"Enter", Key::Enter}, {"Tab", Key::Tab}, {"Backspace", Key::Backspace}, {"Delete", Key::Delete},
-        {"Insert", Key::Insert}, {"Space", Key::Space}, {"ArrowLeft", Key::Left}, {"ArrowRight", Key::Right}, {"ArrowUp", Key::Up},
-        {"ArrowDown", Key::Down}, {"Home", Key::Home}, {"End", Key::End}, {"PageUp", Key::PageUp}, {"PageDown", Key::PageDown},
-        {"ShiftLeft", Key::LeftShift}, {"ShiftRight", Key::RightShift}, {"ControlLeft", Key::LeftCtrl}, {"ControlRight", Key::RightCtrl},
-        {"AltLeft", Key::LeftAlt}, {"AltRight", Key::RightAlt}, {"MetaLeft", Key::LeftSuper}, {"MetaRight", Key::RightSuper},
-        {"Minus", Key::Minus}, {"Equal", Key::Equal}, {"Comma", Key::Comma}, {"Period", Key::Period}, {"Slash", Key::Slash},
-    };
-    for (auto& e : t) if (std::strcmp(e.c, code) == 0) return e.k;
-    return Key::Unknown;
-}
-
 EM_BOOL onMouse(int type, const EmscriptenMouseEvent* m, void*) {
     Event e;
     e.x = float(m->targetX); e.y = float(m->targetY);
@@ -385,7 +370,7 @@ EM_BOOL onKey(int type, const EmscriptenKeyboardEvent* k, void*) {
     if (nemi_web_text_focused()) {
         // The hidden input produces the text and Backspace itself; only pass navigation/Enter/Escape
         // and let the browser deliver the key to the input (no preventDefault).
-        Key key = mapCode(k->code);
+        Key key = keyFromBrowser(k->code);
         bool passthrough = key == Key::Enter || key == Key::Escape || key == Key::Tab || key == Key::Left ||
                            key == Key::Right || key == Key::Up || key == Key::Down || key == Key::Home || key == Key::End;
         if (passthrough) {
@@ -404,19 +389,15 @@ EM_BOOL onKey(int type, const EmscriptenKeyboardEvent* k, void*) {
     }
     Event e;
     e.type = type == EMSCRIPTEN_EVENT_KEYDOWN ? EventType::KeyDown : EventType::KeyUp;
-    e.key = mapCode(k->code);
+    e.key = keyFromBrowser(k->code);
     e.mods = modsOf(k->shiftKey, k->ctrlKey, k->altKey, k->metaKey);
     e.repeat = k->repeat;
     detail::dispatch(e);
     if (type == EMSCRIPTEN_EVENT_KEYDOWN && !k->ctrlKey && !k->metaKey) {
         // k->key holds the produced character for printable keys (UTF-8, single code point)
-        const unsigned char* p = reinterpret_cast<const unsigned char*>(k->key);
-        size_t len = std::strlen(k->key);
-        uint32_t cp = 0;
-        if (len == 1) cp = p[0];
-        else if (len == 2 && p[0] >= 0xC0) cp = ((p[0] & 31u) << 6) | (p[1] & 63u);
-        else if (len == 3 && p[0] >= 0xE0) cp = ((p[0] & 15u) << 12) | ((p[1] & 63u) << 6) | (p[2] & 63u);
-        if (cp >= 32 && cp != 127) { Event c; c.type = EventType::Char; c.codepoint = cp; detail::dispatch(c); }
+        // or the name of a key ("Enter")
+        const std::vector<int32_t> typed = detail::typedText(k->key);
+        if (typed.size() == 1 && typed[0] > 0) { Event c; c.type = EventType::Char; c.codepoint = uint32_t(typed[0]); detail::dispatch(c); }
     }
     // Let the browser keep shortcuts like Cmd+R, but stop Tab/Backspace/arrows from scrolling the page.
     return (k->ctrlKey || k->metaKey) ? EM_FALSE : EM_TRUE;

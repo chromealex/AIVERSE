@@ -1,0 +1,38 @@
+// The wet cells of an old map as boxes that do not overlap (NereidRasterImport.h in engine/world/nereid): each run of wet cells in a row, and
+// one box for the runs of rows that follow one another with the same start and end.
+
+// Gives x and z of the first cell and of the one behind the last, or one number if there would be more than `most` boxes.
+fn boxes(cells: [u8], width, height, most: int) -> [int] {
+	let out: [int] = []
+	let above = array(width, -1) // the box of the row above whose run starts here
+	for z in 0..height {
+		var x = 0
+		while x<width {
+			let start = x
+			while x<width&&cells[z*width+x]!=0 { x += 1 }
+			let box = above[start]
+			for i in start..min(x+1, width) { above[i] = -1 }
+			if x>start {
+				if box>=0&&out[box+2]==x&&out[box+3]==z {
+					out[box+3] = z+1
+					above[start] = box
+				} else {
+					if len(out)/4>=most { return [0] }
+					above[start] = len(out)
+					for v in [start, z, x, z+1] { push(out, v) }
+				}
+			}
+			x += 1
+		}
+	}
+	return out
+}
+
+test "runs of equal rows are one box" {
+	let cells: [u8] = [1, 1, 0, 1, 1, 0, 0, 1, 1]
+	let got = boxes(cells, 3, 3, 9)
+	let want = [0, 0, 2, 2, 1, 2, 3, 3]
+	assert len(got)==8
+	for i in 0..8 { assert got[i]==want[i] }
+	assert len(boxes(cells, 3, 3, 1))==1
+}

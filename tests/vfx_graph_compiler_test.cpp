@@ -1,8 +1,7 @@
 // Niagara-style graph compiler v1: standalone, genre-independent CPU smoke.
 #include "engine/fx/SpectraFX.h"
-#include "engine/fx/SpectraModuleSchema.h"
+#include "engine/fx/SpectraAuthoring.h"
 #include "engine/fx/ParticleSystem.h"
-#include "engine/fx/SpectraValueGraph.h"
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -58,44 +57,42 @@ int main() {
 
     // The editor's typed module inspector and native C++ consumers share
     // exactly the same field schema and value validation.
-    check(!spectra::fieldsForNode("Spawn").empty(),"Spawn fields missing");
-    check(!spectra::fieldsForNode("Initialize").empty(),"Initialize fields missing");
-    check(!spectra::fieldsForNode("Update").empty(),"Update fields missing");
-    check(!spectra::fieldsForNode("SpriteOutput").empty(),"Output fields missing");
-    check(spectra::fieldsForNode("Unknown").empty(),"unknown node has fields");
-    Json typedNode=Json::parse(R"({"id":"spawn","type":"Spawn","properties":{"burst":4,"opaqueExtra":{"keep":true}}})");
+    const auto fields=[catalog=fledge::graphNodes()](const char* type) {
+        for(const Json& n:catalog["nodes"].items())if(n.getStr("type")==type)return n["fields"].size();
+        return size_t(0);
+    };
+    for(const char* type:{"Spawn","Initialize","Update","SpriteOutput","DataInterface"})check(fields(type)>0,"fields missing");
+    check(fields("Unknown")==0,"unknown node has fields");
+    Json typed=Json::parse(R"({"version":1,"nodes":[
+        {"id":"spawn","type":"Spawn","properties":{"burst":4,"opaqueExtra":{"keep":true}}},
+        {"id":"init","type":"Initialize","properties":{}},
+        {"id":"out","type":"SpriteOutput","properties":{"texture":"builtin:smoke"}}]})");
     std::string fieldError;
-    check(spectra::applyTypedField(typedNode,"burst",Json::number(int64_t(32)),fieldError),"typed burst edit");
-    check(typedNode["properties"].getInt("burst")==32,"edited burst lost");
-    check(typedNode["properties"]["opaqueExtra"].getBool("keep"),"unknown module was discarded");
-    Json before=typedNode;
-    check(!spectra::applyTypedField(typedNode,"burst",Json::number(int64_t(-1)),fieldError),
-          "negative burst should be invalid");
-    check(typedNode==before,"invalid typed edit mutated node");
-    check(!spectra::applyTypedField(typedNode,"burst",Json::string("32"),fieldError),
-          "wrong integer type accepted");
-    check(!spectra::applyTypedField(typedNode,"rate",Json::number(4000.0),fieldError),
-          "out-of-range emission rate accepted");
-    check(spectra::removeTypedField(typedNode,"burst",fieldError),"remove typed field failed");
-    check(!typedNode["properties"].has("burst") && typedNode["properties"].has("opaqueExtra"),
-          "removing field dropped unrelated properties");
-
-    Json initNode=Json::parse(R"({"id":"init","type":"Initialize","properties":{}})");
-    check(spectra::applyTypedField(initNode,"direction",Json::parse("[0,1,0]"),fieldError),
-          "typed direction rejected");
-    check(!spectra::applyTypedField(initNode,"direction",Json::parse("[0,1]"),fieldError),
-          "short direction vector accepted");
-    check(spectra::applyTypedField(initNode,"shape",Json::string("cone"),fieldError),
-          "valid shape rejected");
-    check(!spectra::applyTypedField(initNode,"shape",Json::string("unknown"),fieldError),
-          "unknown spawn shape accepted");
-    Json outputNode=Json::parse(R"({"id":"out","type":"SpriteOutput","properties":{"texture":"builtin:smoke"}})");
-    check(spectra::applyTypedField(outputNode,"blend",Json::string("additive"),fieldError),
-          "valid blend rejected");
-    check(!spectra::applyTypedField(outputNode,"blend",Json::string("invalid"),fieldError),
-          "invalid blend accepted");
+    const auto set=[&](const char* node,const char* field,const char* value) {
+        Json args=Json::object();
+        args.set("node",Json::string(node));args.set("property",Json::string(field));args.set("value",Json::parse(value));
+        return fledge::editGraph(typed,"setTypedField",args,fieldError);
+    };
+    const auto properties=[&]()->const Json& {return typed["nodes"][size_t(0)]["properties"];};
+    check(set("spawn","burst","32"),"typed burst edit");
+    check(properties().getInt("burst")==32,"edited burst lost");
+    check(properties()["opaqueExtra"].getBool("keep"),"unknown module was discarded");
+    const Json before=typed;
+    check(!set("spawn","burst","-1"),"negative burst should be invalid");
+    check(typed==before,"invalid typed edit mutated node");
+    check(!set("spawn","burst","\"32\""),"wrong integer type accepted");
+    check(!set("spawn","rate","4000"),"out-of-range emission rate accepted");
+    check(fledge::editGraph(typed,"removeTypedField",Json::parse(R"({"node":"spawn","property":"burst"})"),fieldError),
+          "remove typed field failed");
+    check(!properties().has("burst") && properties().has("opaqueExtra"),"removing field dropped unrelated properties");
+    check(set("init","direction","[0,1,0]"),"typed direction rejected");
+    check(!set("init","direction","[0,1]"),"short direction vector accepted");
+    check(set("init","shape","\"cone\""),"valid shape rejected");
+    check(!set("init","shape","\"unknown\""),"unknown spawn shape accepted");
+    check(set("out","blend","\"additive\""),"valid blend rejected");
+    check(!set("out","blend","\"invalid\""),"invalid blend accepted");
     Json typedGraph=base;
-    typedGraph.find("nodes")->at(0).set("properties",typedNode["properties"]);
+    typedGraph.find("nodes")->at(0).set("properties",properties());
     // This branch also has explicit burst from another output; ensure schema
     // manipulations do not affect unrelated graph nodes during compilation.
     typedGraph.find("nodes")->at(0).set("properties",Json::parse(R"({"burst":32})"));
@@ -123,26 +120,24 @@ int main() {
         Json bindingsDraft=spectra::authoring::newGraphV2();
         bindingsDraft.set("instanceParameters",Json::parse(
             R"JSON({"wind_lift":{"slot":0,"default":2,"min":0,"max":25}})JSON"));
-        check(spectra::authoring::findInfo("DataInterface")!=nullptr,
-              "DataInterface node missing from editor node catalog");
-        check(!spectra::fieldsForNode("DataInterface").empty(),
-              "DataInterface typed inspector field missing");
         std::string bindingError;
+        const auto bind=[&](const char* action,const Json& value) {
+            Json args=Json::object();
+            args.set("node",Json::string("wind_lift"));args.set("value",value);
+            return fledge::editGraph(bindingsDraft,action,args,bindingError);
+        };
         const Json good=Json::parse(
             R"JSON({"provider":"weather","channel":"up","fallback":2})JSON");
-        check(spectra::authoring::setDataInterfaceBinding(
-                  bindingsDraft,"wind_lift",good,bindingError),
+        check(bind("setDataInterface",good),
               "valid data interface editor binding rejected");
         const Json unchanged=bindingsDraft;
         const Json bad=Json::parse(
             R"JSON({"provider":"../unsafe","channel":"up","fallback":2})JSON");
-        check(!spectra::authoring::setDataInterfaceBinding(
-                  bindingsDraft,"wind_lift",bad,bindingError),
+        check(!bind("setDataInterface",bad),
               "editor accepted unsafe provider name");
         check(bindingsDraft==unchanged,
               "invalid Data Interface edit mutated graph");
-        check(spectra::authoring::removeDataInterfaceBinding(
-                  bindingsDraft,"wind_lift",bindingError),
+        check(bind("removeDataInterface",Json()),
               "remove valid Data Interface binding failed");
         check(!bindingsDraft["dataInterfaces"].has("wind_lift"),
               "removed binding remained in graph");
@@ -181,38 +176,34 @@ int main() {
     // thread); it must now be linear and produce the same values.
     {
         const auto chain=[](int n) {
-            Json nodes=Json::array();
-            nodes.push(Json::parse(R"JSON({"id":"n0","type":"AgeNormalized"})JSON"));
+            Json graph=Json::parse(R"JSON({"version":2,"nodes":[
+                {"id":"n0","type":"AgeNormalized"},
+                {"id":"sp","type":"Spawn","properties":{"burst":1}},
+                {"id":"init","type":"Initialize","properties":{"life":1,"speed":0,"size":1}},
+                {"id":"out","type":"SpriteOutput","properties":{"texture":"builtin:soft"}}],
+                "links":[{"from":"sp","to":"init"},{"from":"init","to":"out"}],"outputs":["out"]})JSON");
+            Json& nodes=*graph.find("nodes");
             for(int i=1;i<=n;++i) {
                 const std::string prev="n"+std::to_string(i-1);
                 nodes.push(Json::parse("{\"id\":\"n"+std::to_string(i)+
                     "\",\"type\":\"Add\",\"properties\":{\"a\":{\"$node\":\""+prev+
                     "\"},\"b\":{\"$node\":\""+prev+"\"}}}"));
             }
-            return nodes;
+            nodes.at(2).find("properties")->set("sizeOverLife",Json::parse("{\"$curve\":\"n"+std::to_string(n)+"\",\"samples\":64}"));
+            return graph;
         };
-        const Json noParams=Json::object();
         for(const int n:{19,30}) {
-            const Json nodes=chain(n);
-            std::vector<std::string> valueErrors;
-            fx::vfx2::ValueGraph graph(nodes,noParams,noParams,valueErrors);
-            check(graph.initialize() && graph.validateAll(),"value chain validates");
-            const Json curve=Json::parse("{\"$curve\":\"n"+std::to_string(n)+"\",\"samples\":64}");
-            Json sampled;
             const auto start=std::chrono::steady_clock::now();
-            const bool ok=graph.resolve(curve,sampled);
+            const bool ok=spectra::compileGraph(chain(n),effect,errors);
             const double seconds=std::chrono::duration<double>(
                 std::chrono::steady_clock::now()-start).count();
             check(seconds<5.0,"shared value references are not re-evaluated exponentially");
             if(n==19) {
-                check(ok && sampled.size()==64,"memoized chain samples the curve");
-                check(sampled[size_t(63)][size_t(1)].integer()==int64_t(1)<<19,
-                      "memoized chain keeps exact values");
-                check(sampled[size_t(32)][size_t(1)].toDouble()>0,
-                      "memo distinguishes sampling ages");
+                check(ok && effect.emitters[0].sizeOverLife.size()==64,"memoized chain samples the curve");
+                check(effect.emitters[0].sizeOverLife[63].k==float(1<<19),"memoized chain keeps exact values");
+                check(effect.emitters[0].sizeOverLife[32].k>0,"memo distinguishes sampling ages");
             } else {
-                check(!ok && !valueErrors.empty() &&
-                      valueErrors.back().find("depth")!=std::string::npos,
+                check(!ok && !errors.empty() && errors.back().find("depth")!=std::string::npos,
                       "over-deep chain fails with a readable depth error");
             }
         }

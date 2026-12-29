@@ -9,7 +9,6 @@
 #include "engine/fx/SpectraFX.h"
 #include "engine/fx/SpectraFunctionalPresets.h"
 #include "engine/fx/SpectraAuthoring.h"
-#include "engine/fx/SpectraModuleSchema.h"
 #include "engine/fx/SpectraSdfBaker.h"
 #include "engine/fx/SpectraSdfFileIO.h"
 #include <algorithm>
@@ -883,33 +882,7 @@ void registerSpectraGraphOps(Workspace& ws) {
         "List SpectraFX v1/v2 authoring node types, categories, starter properties and typed data input ports.",
         R"({"properties":{}})", [&ws](const Json&) {
         requireGame(ws);
-        Json entries=Json::array();
-        for(const auto& info:spectra::authoring::nodeCatalog()) {
-            Json item=Json::object();
-            item.set("type",Json::string(info.type));
-            item.set("group",Json::string(info.group));
-            item.set("v2Only",Json::fromBool(info.v2Only));
-            item.set("outputKind",strGraph(spectra::authoring::isOutput(info.type)?"none":spectra::authoring::isData(info.type)?"value":"execution"));
-            item.set("properties",Json::parse(info.initialProperties));
-            item.set("ports",graphStrings(spectra::authoring::inputPorts(info.type)));
-            Json fields=Json::array();
-            for(const auto& spec:spectra::fieldsForNode(info.type)){
-                static constexpr const char* kinds[]={"number","integer","boolean","string","choice","vector3","color"};
-                Json field=Json::object();
-                field.set("key",strGraph(spec.key));field.set("label",strGraph(spec.label));
-                field.set("kind",strGraph(kinds[static_cast<size_t>(spec.kind)]));
-                field.set("initial",Json::parse(spec.initial));
-                field.set("min",Json::number(spec.minimum));field.set("max",Json::number(spec.maximum));
-                field.set("choices",strGraph(spec.choices));
-                fields.push(std::move(field));
-            }
-            item.set("fields",std::move(fields));
-            entries.push(std::move(item));
-        }
-        Json response=Json::object();
-        response.set("nodes",std::move(entries));
-        response.set("newGraph",spectra::authoring::newGraphV2());
-        return response;
+        return fledge::graphNodes();
     });
 
     // Safe model-only edit. Never overwrites an existing effect or source
@@ -937,6 +910,11 @@ void registerSpectraGraphOps(Workspace& ws) {
         std::string error;
         std::string added;
         bool ok=true;
+        const auto edit=[&](const std::string& step) {
+            Json args=p;
+            args.erase("graph");args.erase("text");
+            return ok=fledge::editGraph(graph,step,args,error);
+        };
         if(action=="new") {}
         else if(action=="newFunctional"||action=="addFunctional"){
             spectra::functional::SceneFunctionalAsset asset;
@@ -962,7 +940,7 @@ void registerSpectraGraphOps(Workspace& ws) {
                 if(ok)graph=std::move(candidate);else error=errors.empty()?"Particle branch rejected":errors.front();
             }
         }
-        else if(action=="newVolume"||action=="addVolume")ok=spectra::volume::appendPreset(graph,p.getStr("preset","fire"),error);
+        else if(action=="newVolume"||action=="addVolume")edit("addVolume");
         else if(action=="upgrade") {
             if(graph.getInt("version")!=1)ok=false;
             else {
@@ -974,35 +952,12 @@ void registerSpectraGraphOps(Workspace& ws) {
                 }
                 graph.set("version",Json::number(int64_t(2)));
             }
-        } else if(action=="add")
-            ok=spectra::authoring::addNode(graph,p.getStr("type"),added,error);
-        else if(action=="connect") {
-            if(p.has("toPort"))
-                ok=spectra::authoring::connectData(
-                    graph,p.getStr("from"),p.getStr("to"),p.getStr("toPort"),error);
-            else ok=spectra::authoring::connectExec(
-                    graph,p.getStr("from"),p.getStr("to"),error);
-        } else if(action=="disconnect")
-            ok=spectra::authoring::disconnect(
-                graph,p.getStr("from"),p.getStr("to"),p.getStr("toPort"));
-        else if(action=="deleteNode") {
-            const std::string name=p.getStr("node");
-            const Json* found=spectra::authoring::node(
-                static_cast<const Json&>(graph),name);
-            if(!found)ok=false;
-            else {
-                Json nodes=Json::array(),links=Json::array(),outputs=Json::array();
-                for(const Json& n:graph["nodes"].items())
-                    if(n.getStr("id")!=name)nodes.push(n);
-                for(const Json& e:graph["links"].items())
-                    if(e.getStr("from")!=name&&e.getStr("to")!=name)links.push(e);
-                for(const Json& id:graph["outputs"].items())
-                    if(id.str()!=name)outputs.push(id);
-                graph.set("nodes",std::move(nodes));
-                graph.set("links",std::move(links));
-                graph.set("outputs",std::move(outputs));
-            }
-        } else if(action=="importSdf"||action=="linkSdf") {
+        } else if(action=="add") {
+            if(edit("add"))added=graph["nodes"].items().back().getStr("id");
+        } else if(action=="connect"||action=="disconnect"||action=="deleteNode"||action=="setProperty"||
+                  action=="setTypedField"||action=="removeTypedField")
+            edit(action);
+        else if(action=="importSdf"||action=="linkSdf") {
             requireReplayProject(ws,p);
             Json* n=spectra::authoring::node(graph,p.getStr("node"));
             if(graph.getInt("version")!=2||!n||n->getStr("type")!="CollisionModule")
@@ -1064,32 +1019,12 @@ void registerSpectraGraphOps(Workspace& ws) {
             props.set("staticSdf",fx::staticSdfToJson(sdf));
             // Other modules, terrain policy, and sphere stay as authored.
             n->set("properties",std::move(props));
-        } else if(action=="setTypedField" || action=="removeTypedField") {
-            auto* n=spectra::authoring::node(graph,p.getStr("node"));
-            const auto key=p.getStr("property");
-            ok=n && (action=="removeTypedField"?spectra::removeTypedField(*n,key,error):
-                                                 spectra::applyTypedField(*n,key,p["value"],error));
         } else if(action=="replaceFunctionalProperties") {
             Json candidate=graph;
             ok=spectra::functional::replaceFunctionalProperties(candidate,p.getStr("node"),p["value"],error);
             if(ok){spectra::volume::PresentationGraph compiled;std::vector<std::string> errors;
                 ok=spectra::volume::compilePresentationGraph(candidate,Json::object(),compiled,errors,fx::projectSdfReader(ws.project.dir));
                 if(ok)graph=std::move(candidate);else error=errors.empty()?"Invalid presentation graph":errors.front();
-            }
-        } else if(action=="setProperty") {
-            Json* n=spectra::authoring::node(graph,p.getStr("node"));
-            if(!n || !p.has("value"))ok=false;
-            else {
-                Json props=(*n)["properties"];
-                if(!props.isObject())props=Json::object();
-                const auto key=p.getStr("property");
-                if(n->getStr("type")=="VolumeDomain"&&key=="obstacle"&&p["value"].isString()&&p["value"].str().empty()){
-                    props.erase(key);ok=true;
-                }else{
-                    ok=fx::vfx2::nestedSet(props,key,p["value"]);
-                    if(ok&&n->getStr("type")=="VolumeSource"&&key=="mode"&&p["value"].str()=="continuous")props.erase("duration");
-                }
-                if(ok)n->set("properties",std::move(props));
             }
         } else {ok=false;error="unknown graph edit action";}
         Json response=Json::object();

@@ -3,7 +3,6 @@
 #include "PluginJson.h"
 #include "Plugins.h"
 
-#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -18,7 +17,6 @@
 #include <fstream>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 #endif
@@ -68,17 +66,13 @@ CaptureRequest captureRequestFromEnv() {
     return c;
 }
 
-bool writePPM(const std::string& path, int w, int h, const unsigned char* rgba) {
+bool writePPM(const std::string& path, int w, int h, const unsigned char* rgba, bool bottomUp) {
     if (path.empty() || w <= 0 || h <= 0) return false;
     std::ofstream f(path, std::ios::binary);
     if (!f) return false;
     f << "P6\n" << w << ' ' << h << "\n255\n";
-    std::string row(size_t(w) * 3, '\0');
-    for (int y = h - 1; y >= 0; --y) {
-        const unsigned char* src = rgba + size_t(y) * size_t(w) * 4;
-        for (int x = 0; x < w; ++x) { row[size_t(x) * 3] = char(src[x * 4]); row[size_t(x) * 3 + 1] = char(src[x * 4 + 1]); row[size_t(x) * 3 + 2] = char(src[x * 4 + 2]); }
-        f.write(row.data(), std::streamsize(row.size()));
-    }
+    const std::vector<uint8_t> rgb = pictureColours(rgba, w, h, bottomUp);
+    f.write(reinterpret_cast<const char*>(rgb.data()), std::streamsize(rgb.size()));
     return bool(f);
 }
 } // namespace detail
@@ -221,18 +215,9 @@ void dispatchKeyPress(Key k) {
 }
 
 void dispatchText(const std::string& s) {
-    const auto* p = reinterpret_cast<const unsigned char*>(s.data());
-    const auto* end = p + s.size();
-    while (p < end) {
-        uint32_t cp = *p++;
-        int extra = cp >= 0xF0 ? 3 : cp >= 0xE0 ? 2 : cp >= 0xC0 ? 1 : 0;
-        if (extra) cp &= (0x3Fu >> extra);
-        for (; extra > 0 && p < end && (*p & 0xC0) == 0x80; --extra) cp = (cp << 6) | (*p++ & 0x3Fu);
-        if (extra) continue; // truncated sequence
-        if (cp == '\n' || cp == '\r') dispatchKeyPress(Key::Enter);
-        else if (cp == '\b') dispatchKeyPress(Key::Backspace);
-        else if (cp == '\t') dispatchKeyPress(Key::Tab);
-        else if (cp >= 32 && cp != 127) { Event e; e.type = EventType::Char; e.codepoint = cp; dispatch(e); }
+    for (const int32_t c : typedText(s)) {
+        if (c < 0) { dispatchKeyPress(Key(-c)); continue; }
+        Event e; e.type = EventType::Char; e.codepoint = uint32_t(c); dispatch(e);
     }
 }
 } // namespace detail
@@ -357,32 +342,18 @@ bool mountSource(std::unique_ptr<pack::Source> src, const std::string& path) {
 void initSources() {
     auto& S = state();
     if (S.sourcesSet) return;
-    std::vector<std::string> urls;
-    if (const char* env = std::getenv("NEMI_CONTENT_SOURCES")) {
-        std::string e = env;
-        for (size_t a = 0; a <= e.size();) {
-            size_t b = e.find(';', a);
-            if (b == std::string::npos) b = e.size();
-            if (b > a) urls.push_back(e.substr(a, b - a));
-            a = b + 1;
-        }
+    const char* env = std::getenv("NEMI_CONTENT_SOURCES");
+    std::string text, packaging;
+    const bool found = S.packs.read("game.json", text);
+    if (found) {
+        try { packaging = Json::parse(text)["packaging"].dump(-1); }   // with the comments that game.json may have
+        catch (const std::exception& ex) { std::fprintf(stderr, "[pack] game.json: %s\n", ex.what()); }
     }
-    std::string text;
-    bool autoDownload = true;
-    if (S.packs.read("game.json", text)) {
-        try {
-            Json game = Json::parse(text);
-            const Json& p = game["packaging"];
-            for (auto& u : p["sources"].items()) urls.push_back(u.str());
-            autoDownload = p.getBool("autoDownload", true);
-            S.contentWait = double(p.getInt("waitSeconds", 30));
-        } catch (const std::exception& ex) {
-            std::fprintf(stderr, "[pack] game.json: %s\n", ex.what());
-        }
-    }
-    S.chunks.setSources(std::move(urls));
+    ContentSources from = contentSources(packaging, env ? env : "");
+    if (found) S.contentWait = from.waitSeconds;
+    S.chunks.setSources(std::move(from.urls));
     // Default: fetch the rest of the content in the background right after start.
-    if (autoDownload) S.chunks.requestAll();
+    if (from.autoDownload) S.chunks.requestAll();
 }
 } // namespace
 
@@ -442,12 +413,8 @@ bool overlayRead(const std::string& rel, std::string& out, const ContentBaseRead
     return (*overlay)(rel, base, out);
 }
 bool insideContentRoot(const std::string& path, std::string& inside) {
-    const std::string& root = contentRootFor();
-    if (root.empty() || path.size() <= root.size() + 1 || path.compare(0, root.size(), root) != 0 ||
-        (path[root.size()] != '/' && path[root.size()] != '\\')) return false;
-    inside = path.substr(root.size() + 1);
-    std::replace(inside.begin(), inside.end(), '\\', '/');
-    return true;
+    inside = contentNameBelow(path, contentRootFor());
+    return !inside.empty();
 }
 } // namespace detail
 
@@ -471,13 +438,11 @@ std::unique_ptr<pack::Source> openStdPack(const std::string& path) { return pack
 
 bool mountPack(const std::string& path) {
     detail::ensurePacks(openStdPack);
-    std::string full = (!path.empty() && (path[0] == '/' || path.find(':') != std::string::npos)) ? path : state().contentRoot + "/" + path;
-    return detail::mountPackWith(openStdPack, full);
+    return detail::mountPackWith(openStdPack, detail::contentFullPath(path, state().contentRoot));
 }
 
 std::unique_ptr<pack::Source> openLooseContent(const std::string& rel) {
-    if (rel.empty() || rel.front() == '/' || rel.find_first_of(":\\") != std::string::npos ||
-        rel.find(char(0)) != std::string::npos || rel.find("..") != std::string::npos) return {};
+    if (!detail::contentNameInside(rel)) return {};
     detail::ensurePacks(openStdPack);
     if (!state().packs.empty() || hasContentOverlay() || pack::isProtectedBuild()) return {};
     return pack::openFileSource(contentRootFor() + "/" + rel);
@@ -493,12 +458,10 @@ static bool readOwnContentFile(const std::string& rel, std::string& out) {
     }
     // Protected build: content comes only from its own encrypted pack — no loose files that could replace it.
     if (pack::isProtectedBuild()) return false;
-    if (detail::readFileStd(contentRootFor() + "/" + rel, out)) return true;
-    if (g_hosted && !g_hosted->engineAssets.empty() && rel.rfind("engine/", 0) == 0 &&
-        detail::readFileStd(g_hosted->engineAssets + "/" + rel.substr(7), out)) return true;
-    if (!state().engineAssets.empty() && rel.rfind("engine/", 0) == 0 &&
-        detail::readFileStd(state().engineAssets + "/" + rel.substr(7), out)) return true;
-    return detail::readFileStd(rel, out); // absolute path or relative to CWD (tools, editor)
+    // The last place is the name itself: an absolute path or one relative to the CWD (tools, editor).
+    for (const std::string& place : detail::contentPlaces(rel, contentRootFor(), g_hosted ? g_hosted->engineAssets : std::string(), state().engineAssets))
+        if (detail::readFileStd(place, out)) return true;
+    return false;
 }
 
 bool readContentFile(const std::string& rel, std::string& out) {
@@ -567,14 +530,5 @@ bool openUrl(const std::string& url) {   // desktop Linux: xdg-open, no shell (t
     return pid > 0;
 }
 #endif
-
-namespace detail {
-bool urlAllowed(const std::string& url) {
-    auto starts = [&](const char* p) { return url.compare(0, std::strlen(p), p) == 0; };
-    if (!(starts("https://") || starts("http://") || starts("mailto:"))) return false;
-    for (unsigned char c : url) if (c < 0x20 || c == 0x7f) return false;
-    return true;
-}
-} // namespace detail
 
 } // namespace nemi::platform

@@ -1,4 +1,5 @@
 // iOS: UIKit + CAMetalLayer + CADisplayLink + Metal backend. Objective-C++ with ARC.
+#include "../KeyNames.h"
 #include "../PlatformCommon.h"
 #include "../../pulse/PlatformTiming.h"
 #include "../../gfx/Gfx.h"
@@ -40,49 +41,7 @@ static uint8_t modsOf(UIKeyModifierFlags f) {
 }
 
 // USB HID usage (UIKey.keyCode) -> engine key.
-static Key keyFromHID(UIKeyboardHIDUsage u) {
-    if (u >= UIKeyboardHIDUsageKeyboardA && u <= UIKeyboardHIDUsageKeyboardZ) return Key(int(Key::A) + int(u - UIKeyboardHIDUsageKeyboardA));
-    if (u >= UIKeyboardHIDUsageKeyboard1 && u <= UIKeyboardHIDUsageKeyboard9) return Key(int(Key::Num1) + int(u - UIKeyboardHIDUsageKeyboard1));
-    if (u >= UIKeyboardHIDUsageKeyboardF1 && u <= UIKeyboardHIDUsageKeyboardF12) return Key(int(Key::F1) + int(u - UIKeyboardHIDUsageKeyboardF1));
-    switch (u) {
-    case UIKeyboardHIDUsageKeyboard0: return Key::Num0;
-    case UIKeyboardHIDUsageKeyboardReturnOrEnter: case UIKeyboardHIDUsageKeypadEnter: return Key::Enter;
-    case UIKeyboardHIDUsageKeyboardEscape: return Key::Escape;
-    case UIKeyboardHIDUsageKeyboardDeleteOrBackspace: return Key::Backspace;
-    case UIKeyboardHIDUsageKeyboardDeleteForward: return Key::Delete;
-    case UIKeyboardHIDUsageKeyboardTab: return Key::Tab;
-    case UIKeyboardHIDUsageKeyboardSpacebar: return Key::Space;
-    case UIKeyboardHIDUsageKeyboardInsert: return Key::Insert;
-    case UIKeyboardHIDUsageKeyboardLeftArrow: return Key::Left;
-    case UIKeyboardHIDUsageKeyboardRightArrow: return Key::Right;
-    case UIKeyboardHIDUsageKeyboardUpArrow: return Key::Up;
-    case UIKeyboardHIDUsageKeyboardDownArrow: return Key::Down;
-    case UIKeyboardHIDUsageKeyboardHome: return Key::Home;
-    case UIKeyboardHIDUsageKeyboardEnd: return Key::End;
-    case UIKeyboardHIDUsageKeyboardPageUp: return Key::PageUp;
-    case UIKeyboardHIDUsageKeyboardPageDown: return Key::PageDown;
-    case UIKeyboardHIDUsageKeyboardLeftShift: return Key::LeftShift;
-    case UIKeyboardHIDUsageKeyboardRightShift: return Key::RightShift;
-    case UIKeyboardHIDUsageKeyboardLeftControl: return Key::LeftCtrl;
-    case UIKeyboardHIDUsageKeyboardRightControl: return Key::RightCtrl;
-    case UIKeyboardHIDUsageKeyboardLeftAlt: return Key::LeftAlt;
-    case UIKeyboardHIDUsageKeyboardRightAlt: return Key::RightAlt;
-    case UIKeyboardHIDUsageKeyboardLeftGUI: return Key::LeftSuper;
-    case UIKeyboardHIDUsageKeyboardRightGUI: return Key::RightSuper;
-    case UIKeyboardHIDUsageKeyboardHyphen: return Key::Minus;
-    case UIKeyboardHIDUsageKeyboardEqualSign: return Key::Equal;
-    case UIKeyboardHIDUsageKeyboardOpenBracket: return Key::LeftBracket;
-    case UIKeyboardHIDUsageKeyboardCloseBracket: return Key::RightBracket;
-    case UIKeyboardHIDUsageKeyboardSemicolon: return Key::Semicolon;
-    case UIKeyboardHIDUsageKeyboardQuote: return Key::Apostrophe;
-    case UIKeyboardHIDUsageKeyboardComma: return Key::Comma;
-    case UIKeyboardHIDUsageKeyboardPeriod: return Key::Period;
-    case UIKeyboardHIDUsageKeyboardSlash: return Key::Slash;
-    case UIKeyboardHIDUsageKeyboardBackslash: return Key::Backslash;
-    case UIKeyboardHIDUsageKeyboardGraveAccentAndTilde: return Key::GraveAccent;
-    default: return Key::Unknown;
-    }
-}
+static Key keyFromHID(UIKeyboardHIDUsage u) { return keyFromCode(KeyCodes::IOS, static_cast<unsigned long>(u)); }
 static bool g_closingKeyboard = false; // resignFirstResponder initiated by stopTextInput()
 
 @implementation NemiMetalView

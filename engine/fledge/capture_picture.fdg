@@ -1,0 +1,170 @@
+// The part of a picture that a network looks at to find a person, and what it answers as places in the picture (engine/animation/capture/PoseImage.h).
+
+// A picture as it is stored, a word RGBA for each pixel, that is turned clockwise by 0, 90, 180 or 270 degrees to stand upright.
+struct Picture {
+	pixels: [u32]
+	wide, high, turn: int
+}
+
+struct Net {
+	wide, high: int
+	mean, spread: [f32] // of red, green and blue
+	blue_first: bool
+}
+
+// A part of the upright picture: its middle and its size.
+struct Part {
+	x, y, wide, high: f32
+}
+
+fn _byte(p: Picture, x, y: int) -> int = x>=0&&y>=0&&x<p.wide&&y<p.high ? int(p.pixels[y*p.wide+x]&0xFFFFFF) : 0
+
+// Where a pixel of the upright picture is stored.
+fn _stored(p: Picture, x, y: f32, to: [f32]) {
+	if p.turn==90 {
+		to[0] = y
+		to[1] = f32(p.high-1)-x
+	} else if p.turn==180 {
+		to[0] = f32(p.wide-1)-x
+		to[1] = f32(p.high-1)-y
+	} else if p.turn==270 {
+		to[0] = f32(p.wide-1)-y
+		to[1] = x
+	} else {
+		to[0] = x
+		to[1] = y
+	}
+}
+
+fn _between(a, b, c, d: int, shift: int, x, y: f32) -> f32 {
+	let p = f32(a>>shift&255)
+	let q = f32(c>>shift&255)
+	let top = p+(f32(b>>shift&255)-p)*x
+	return top+(q+(f32(d>>shift&255)-q)*x-top)*y
+}
+
+// The three numbers for the network of one place, `plane` numbers apart. Outside of the picture is black.
+fn _look(p: Picture, n: Net, spot: [f32], to: [f32], at, plane: int) {
+	let fx = floor(spot[0])
+	let fy = floor(spot[1])
+	let x = int(fx)
+	let y = int(fy)
+	let ax = spot[0]-fx
+	let ay = spot[1]-fy
+	let a = _byte(p, x, y)
+	let b = _byte(p, x+1, y)
+	let c = _byte(p, x, y+1)
+	let d = _byte(p, x+1, y+1)
+	for k in 0..3 {
+		let from = n.blue_first ? 2-k : k
+		to[at+k*plane] = (_between(a, b, c, d, 8*from, ax, ay)-n.mean[from])/n.spread[from]
+	}
+}
+
+// Red, green and blue one after the other as the network wants them.
+fn crop(p: Picture, part: Part, n: Net, to: [f32]) {
+	let spot: [f32] = [0.0, 0.0]
+	for v in 0..n.high {
+		let y = part.y-0.5*part.high+(f32(v)+0.5)*part.high/f32(n.high)
+		for u in 0..n.wide {
+			_stored(p, part.x-0.5*part.wide+(f32(u)+0.5)*part.wide/f32(n.wide), y, spot)
+			_look(p, n, spot, to, v*n.wide+u, n.wide*n.high)
+		}
+	}
+}
+
+// One colour (0 for red) at a place of the upright picture.
+fn colour(p: Picture, x, y: f32, which: int) -> f32 {
+	let spot: [f32] = [0.0, 0.0]
+	_stored(p, x, y, spot)
+	let fx = floor(spot[0])
+	let fy = floor(spot[1])
+	let i = int(fx)
+	let j = int(fy)
+	return _between(_byte(p, i, j), _byte(p, i+1, j), _byte(p, i, j+1), _byte(p, i+1, j+1), 8*which, spot[0]-fx, spot[1]-fy)
+}
+
+// The first of the largest numbers.
+fn _peak(v: [f32], from, many: int) -> int {
+	let best: [f32] = [v[from], v[from], v[from], v[from], v[from], v[from], v[from], v[from]]
+	let whole = many/8*8
+	var i = 0
+	while i<whole {
+		for k in 0..8 {
+			let x = v[from+i+k]
+			best[k] = x>best[k] ? x : best[k]
+		}
+		i += 8
+	}
+	var most = best[0]
+	for k in 1..8 { if best[k]>most { most = best[k] } }
+	for k in whole..many { if v[from+k]>most { most = v[from+k] } }
+	for k in 0..many { if v[from+k]==most { return k } }
+	return 0
+}
+
+fn _towards(before, after: f32) -> f32 = after>before ? 0.25 : after<before ? -0.25 : 0.0
+
+// The places of `many` points of which each has a map of how likely it is where; a quarter of a pixel to the likelier side. Three numbers for each: two of the
+// place in the pixels of the network, and how sure it is.
+fn from_maps(maps: [f32], many, high, wide, net_wide, net_high: int, to: [f32]) {
+	for k in 0..many {
+		let first = k*wide*high
+		let best = _peak(maps, first, wide*high)
+		let x = best%wide
+		let y = best/wide
+		let at = first+best
+		var fx = f32(x)
+		var fy = f32(y)
+		if x>0&&x<wide-1 { fx += _towards(maps[at-1], maps[at+1]) }
+		if y>0&&y<high-1 { fy += _towards(maps[at-wide], maps[at+wide]) }
+		to[3*k] = (fx+0.5)*f32(net_wide)/f32(wide)-0.5
+		to[3*k+1] = (fy+0.5)*f32(net_high)/f32(high)-0.5
+		to[3*k+2] = maps[at]
+	}
+}
+
+// The same for a network that tells likely columns and rows, `ratio` for each pixel.
+fn from_lines(columns, rows: [f32], many, wide, high: int, ratio: f32, to: [f32]) {
+	for k in 0..many {
+		let x = _peak(columns, k*wide, wide)
+		let y = _peak(rows, k*high, high)
+		to[3*k] = f32(x)/ratio
+		to[3*k+1] = f32(y)/ratio
+		to[3*k+2] = min(columns[k*wide+x], rows[k*high+y])
+	}
+}
+
+fn _fit(to: [f32], wide, high, shape, more: f32) {
+	let w: f32 = wide>high*shape ? wide : high*shape
+	let h: f32 = wide>high*shape ? wide/shape : high
+	to[2] = w*more
+	to[3] = h*more
+}
+
+// Makes a part as wide for its height as the network wants it, and `more` times larger.
+fn fit(to: [f32], shape, more: f32) {
+	_fit(to, to[2], to[3], shape, more)
+}
+
+// The part around the points that are sure enough; nothing if there are too few.
+fn around(points, sure: [f32], least: f32, fewest: int, shape, more: f32, to: [f32]) {
+	var x0: f32 = 1e30
+	var y0: f32 = 1e30
+	var x1: f32 = -1e30
+	var y1: f32 = -1e30
+	var many = 0
+	for i in 0..min(len(points)/3, len(sure)) {
+		if sure[i]<least { continue }
+		x0 = min(x0, points[3*i])
+		x1 = max(x1, points[3*i])
+		y0 = min(y0, points[3*i+1])
+		y1 = max(y1, points[3*i+1])
+		many += 1
+	}
+	for k in 0..4 { to[k] = 0.0 }
+	if many<fewest||x1<=x0||y1<=y0 { return }
+	to[0] = 0.5*(x0+x1)
+	to[1] = 0.5*(y0+y1)
+	_fit(to, x1-x0, y1-y0, shape, more)
+}

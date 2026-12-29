@@ -11,15 +11,23 @@
 #include <span>
 #include <optional>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace nemi::terraweave {
 
+// In the order of species, then key. In memory it is PlantId of engine/fledge/plant_soil.fdg.
 struct AnchoredPlantId {
-    uint32_t speciesId=0;
     uint64_t key=0;
-    constexpr auto operator<=>(const AnchoredPlantId&) const = default;
+    uint32_t speciesId=0;
+    constexpr AnchoredPlantId()=default;
+    constexpr AnchoredPlantId(uint32_t species,uint64_t plant):key(plant),speciesId(species) {}
+    constexpr bool operator==(const AnchoredPlantId&) const = default;
+    constexpr auto operator<=>(const AnchoredPlantId& o) const {
+        const auto species=speciesId<=>o.speciesId;
+        return species!=0?species:key<=>o.key;
+    }
 };
 
 struct AnchoredPlant {
@@ -212,16 +220,9 @@ public:
                 int32_t dx=next.fallDirectionXPermille;
                 int32_t dz=next.fallDirectionZPermille;
                 if(!dx && !dz) {
-                    // Symmetric erosion/digging: choose stable azimuth
-                    // rather than allowing frame-rate/randomness to choose.
-                    static constexpr int32_t directions[8][2]={
-                        {1000,0},{707,707},{0,1000},{-707,707},
-                        {-1000,0},{-707,-707},{0,-1000},{707,-707}
-                    };
-                    const uint64_t seed=detail::mix64(
-                        anchor.plantKey^(uint64_t(anchor.speciesId)<<32));
-                    dx=directions[seed%8][0];
-                    dz=directions[seed%8][1];
+                    // Symmetric erosion/digging: a direction that depends
+                    // only on the plant, not on frames or chance.
+                    std::tie(dx,dz)=fledge::evenFall(id);
                 }
                 update.fell.push_back({
                     id,anchor.roots.habit,anchor.xCm,anchor.zCm,

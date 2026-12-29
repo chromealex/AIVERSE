@@ -1,0 +1,64 @@
+// The kinds of trees that trees.fdg grows, with the sizes of a grown tree in the open. The C++ is in engine/world/TerraWeaveArborForms.h.
+use trees
+
+struct Species {
+	name: str
+	leaf: str // kind of leaf
+	bark: str // a stem of vegetation-pbr
+	sprig: int // size of a sprig in 1/1000 of the natural one of the leaf
+	red, green, blue: f32 // tint of the bark
+	sides, bough: int // pictures show a bough of so many side sprigs, so long in 1/1000 of a sprig
+	form: [int] // trees.Form
+}
+
+fn all() -> [Species] = [
+	// Quercus robur
+	Species { name: "oak", leaf: "oak", bark: "oak_bark", sprig: 1000, red: 1.0, green: 1.0, blue: 1.0, sides: 0, bough: 1000,
+		form: [0, 1900, 860, 44, 170, 200, 26, 300, 6500, 450, 6, 260, 420, 30, 200, 40, 40, 2, 46, 150, 6, 62, 300, 820] },
+	// Vachellia tortilis: a flat roof on spreading limbs
+	Species { name: "umbrella-acacia", leaf: "acacia", bark: "oak_bark", sprig: 1000, red: 0.8, green: 0.74, blue: 0.66, sides: 0, bough: 1000,
+		form: [1, 760, 540, 19, 690, 230, 26, 270, 5200, 300, 7, 520, 1000, 19, 190, 0, 90, 2, 34, 350, 6, 62, 300, 820] },
+	// Vachellia xanthophloea: an open crown on a pale bole
+	Species { name: "fever-tree", leaf: "acacia", bark: "birch_bark", sprig: 1100, red: 0.62, green: 0.6, blue: 0.3, sides: 0, bough: 1000,
+		form: [0, 1500, 590, 26, 330, 260, 13, 330, 4600, 450, 4, 260, 1300, 30, 170, 20, 40, 2, 46, 150, 6, 62, 300, 820] },
+	Species { name: "spruce", leaf: "spruce", bark: "spruce_bark", sprig: 1000, red: 1.0, green: 1.0, blue: 1.0, sides: 0, bough: 1000,
+		form: [2, 2300, 480, 27, 70, 0, 13, 420, 3200, 450, 4, 170, 1000, 34, 160, 620, 10, 1, 30, 0, 7, 48, 260, 960] },
+	Species { name: "thorn-bush", leaf: "acacia", bark: "oak_bark", sprig: 520, red: 0.75, green: 0.72, blue: 0.68, sides: 0, bough: 1000,
+		form: [3, 190, 140, 5, 60, 0, 9, 280, 1700, 250, 9, 330, 1000, 9, 230, 40, 40, 2, 22, 150, 6, 62, 300, 820] },
+	Species { name: "shrub", leaf: "shrub", bark: "oak_bark", sprig: 800, red: 1.0, green: 1.0, blue: 1.0, sides: 0, bough: 1000,
+		form: [3, 210, 135, 4, 60, 0, 9, 280, 1100, 250, 8, 330, 1000, 10, 150, 40, 40, 2, 22, 150, 6, 62, 300, 820] },
+	// Scots pine: a bare bole through a high crown of loose pads
+	Species { name: "pine", leaf: "pine", bark: "pine_bark", sprig: 1000, red: 1.0, green: 1.0, blue: 1.0, sides: 0, bough: 1000,
+		form: [0, 2100, 360, 25, 520, 860, 15, 360, 2300, 350, 5, 60, 900, 30, 190, 20, 30, 2, 40, 500, 6, 62, 300, 820] },
+	// one stem to the top, thin hanging shoots
+	Species { name: "birch", leaf: "birch", bark: "birch_bark", sprig: 900, red: 1.0, green: 1.0, blue: 1.0, sides: 0, bough: 1000,
+		form: [0, 1700, 330, 15, 250, 800, 20, 300, 3800, 300, 4, 90, 1800, 26, 120, 60, 40, 2, 60, 0, 6, 62, 300, 820] },
+	// coconut palm
+	Species { name: "palm", leaf: "palm", bark: "palm_bark", sprig: 1000, red: 1.0, green: 1.0, blue: 1.0, sides: 0, bough: 1000,
+		form: [4, 1300, 470, 15, 620, 830, 13, 420, 3200, 450, 34, 170, 1000, 14, 60, 1000, 420, 2, 110, 150, 6, 62, 300, 820] },
+	// Trees of streets and squares, with a clean bole and a crown shaped by light from all sides. Small-leaved linden: a dense egg
+	Species { name: "linden", leaf: "linden", bark: "oak_bark", sprig: 450, red: 1.0, green: 1.0, blue: 1.0, sides: 9, bough: 2400,
+		form: [0, 1400, 400, 19, 200, 620, 26, 330, 6000, 300, 5, 120, 1500, 24, 120, 30, 15, 2, 36, 150, 6, 62, 300, 820] },
+	// Norway maple: a round dome
+	Species { name: "maple", leaf: "maple", bark: "oak_bark", sprig: 430, red: 1.0, green: 1.0, blue: 1.0, sides: 7, bough: 1900,
+		form: [0, 1300, 480, 19, 220, 300, 22, 340, 5200, 330, 5, 200, 1300, 26, 130, 40, 20, 2, 46, 150, 6, 62, 300, 820] },
+	// London plane: a tall pale bole, a wide airy crown on long limbs
+	Species { name: "plane", leaf: "plane", bark: "birch_bark", sprig: 430, red: 0.66, green: 0.63, blue: 0.5, sides: 7, bough: 1900,
+		form: [0, 1800, 620, 31, 280, 360, 24, 310, 5600, 300, 5, 270, 1400, 32, 200, 40, 30, 2, 46, 150, 6, 62, 300, 820] },
+	// horse chestnut: a heavy dome
+	Species { name: "chestnut", leaf: "chestnut", bark: "oak_bark", sprig: 440, red: 1.0, green: 1.0, blue: 1.0, sides: 5, bough: 1700,
+		form: [0, 1400, 520, 24, 190, 320, 18, 390, 4600, 380, 5, 210, 1100, 30, 140, 60, 15, 2, 46, 150, 6, 62, 300, 820] },
+	// Lombardy poplar: a column of rising boughs
+	Species { name: "poplar", leaf: "poplar", bark: "oak_bark", sprig: 470, red: 1.0, green: 1.0, blue: 1.0, sides: 10, bough: 2500,
+		form: [0, 2200, 210, 27, 90, 900, 34, 420, 5200, 250, 3, 60, 3500, 26, 80, 0, 10, 2, 40, 900, 6, 62, 300, 820] },
+	// a full cone to the ground
+	Species { name: "blue-spruce", leaf: "spruce", bark: "spruce_bark", sprig: 850, red: 1.0, green: 1.0, blue: 1.0, sides: 0, bough: 1000,
+		form: [2, 1200, 300, 16, 20, 0, 13, 420, 3200, 450, 4, 170, 1000, 34, 160, 260, 5, 1, 26, 80, 8, 34, 200, 930] },
+	// silver birch of a yard: a light veil on hanging shoots
+	Species { name: "silver-birch", leaf: "birch", bark: "birch_bark", sprig: 470, red: 1.0, green: 1.0, blue: 1.0, sides: 10, bough: 2500,
+		form: [0, 1500, 330, 14, 170, 860, 26, 300, 5200, 250, 5, 110, 1500, 24, 130, 260, 30, 2, 44, 0, 6, 62, 300, 820] }
+]
+
+test "every kind has a sound form" {
+	for s in all() { assert(len(s.form)==trees.FORM&&trees.sound(trees.form_of(s.form))) }
+}
