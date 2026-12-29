@@ -1,0 +1,467 @@
+// The life of a forest (engine/world/TerraWeaveForestEcology.h): plants grow, take each other's light, die of age, shade, floods and drought, and
+// sow new ones. Every step looks at a slice of the plants, one slice after the other, so that a large forest costs no more than a small one.
+// Whole numbers only; 1000 is all of a share.
+//
+// GPU-TWIN: exempt. A few hundred plants in a step, and a birth depends on the ones before it in the same step.
+use plant_soil
+use squares
+use trees
+
+value struct ForestPlant {
+	care: plant_soil.PlantCare
+	id: plant_soil.PlantId
+	x, z: long // cm
+	ground: int // height at which it was planted
+	roots: int // radius, cm
+	kind: int // plant_soil.TREE to GRASS
+	from: int // its number with the caller; of a new plant that of its parent
+	fallen: bool
+	born: bool // in this step
+}
+
+// What is remembered of a plant from step to step.
+value struct ForestLife {
+	id: plant_soil.PlantId
+	seen: u64 // tick of its last step
+	shade, flood, drought: u64 // ticks of each, less the good ones since
+	sown: u64 // time of its last seeds
+	parent: u64
+	generation: u32
+	ripens, drinks: u32 // what it inherited, 1000 is that of its species
+	settled: bool // what it inherited has met the place where it stands
+	dead: bool
+	sapling: bool // grown from a seed here
+}
+
+value struct ForestSpecies {
+	ripe, life, sows: u64 // ticks
+	shade_kills, flood_kills, drought_kills: u64
+	species: u32
+	shade, flood, water: int // the least light, the most flood and the least water that do no harm
+	crown: int // of the radius of the roots, thousandths
+	spread: int // how far seeds fall, cm
+	inherits, varies: int
+}
+
+value struct ForestRules {
+	every: int // ticks between two steps
+	slice: int // plants in a step
+	most: int // plants in the forest
+	births: int // in a step
+	water, food: int // the least with which a plant sows
+	mapped: bool // the caller says what light a plant gets and where a seed can grow
+}
+
+value struct ForestWeather {
+	sun, flood, water, food: int
+}
+
+// Where a seed takes root.
+value struct ForestSpot {
+	x, z: long
+	ground: int
+	good: bool
+}
+
+struct Places {
+	weather: fn(int) -> ForestWeather // of a plant by its number with the caller
+	ground: fn(long, long) -> int // height, plant_soil.NOWHERE: nothing grows there
+	light: fn(int, int) -> int // what is left of the sun for a plant; only if mapped
+	spot: fn(int, u64, long, long) -> ForestSpot // for a seed of a plant with this key, blown so far; only if mapped
+}
+
+const FINE = 0
+const BAD = 1
+const TOO_MUCH = 2
+
+fn good_species(s: ForestSpecies) -> bool {
+	let ticks: fn(u64) -> bool = v => v>0&&v<=plant_soil.LONGEST
+	return s.species>0&&ticks(s.life)&&s.ripe>0&&s.ripe<s.life&&ticks(s.sows)&&ticks(s.shade_kills)&&ticks(s.flood_kills)&&ticks(s.drought_kills)&&
+		_share(s.shade)&&_share(s.flood)&&_share(s.water)&&s.crown>=100&&s.crown<=10000&&_share(s.inherits)&&s.varies>=0&&s.varies<=500&&s.spread>=50&&
+		s.spread<=20000
+}
+
+fn _share(v: int) -> bool = v>=0&&v<=1000
+
+fn good_rules(r: ForestRules) -> bool {
+	return r.every>0&&r.every<=100000&&r.slice>0&&r.slice<=1024&&r.most>0&&r.most<=262144&&r.births>0&&r.births<=64&&_share(r.water)&&_share(r.food)
+}
+
+fn plant_before(a, b: plant_soil.PlantId) -> bool = a.species<b.species||a.species==b.species&&a.key<b.key
+
+fn _same(a, b: plant_soil.PlantId) -> bool = a.key==b.key&&a.species==b.species
+
+// Lives in order, seen no later than `now`. Without `inherits` none has a parent or anything of its own.
+fn good_lives(lives: [ForestLife], inherits, begun: bool, now: u64) -> bool {
+	for i in 0..len(lives) {
+		let l = lives[i]
+		if !inherits&&(l.parent!=0||l.generation!=0||l.ripens!=1000||l.drinks!=1000||l.settled) { return false }
+		if l.ripens<500||l.ripens>1500||l.drinks<500||l.drinks>1500||l.parent>0&&(l.generation==0||!l.sapling)||l.parent==0&&l.generation>0 { return false }
+		if l.parent==l.id.key||l.id.key==0||l.id.species==0||i>0&&!plant_before(lives[i-1].id, l.id)||begun&&l.seen>now { return false }
+	}
+	return true
+}
+
+// The crowns of a forest by squares of 32 m. A crown is at most 20 m wide to each side, so it lies in at most nine.
+const SQUARE = 3200
+const CROWDED = 2048 // crowns of a square that count; with more, nothing new grows there
+
+value struct _Crown {
+	x, z, top: long
+	plant: int
+	radius: int
+	tree: bool
+}
+
+struct Canopy {
+	crowns: [_Crown]
+	squares: squares.Squares
+}
+
+fn _species_of(kinds: [ForestSpecies], species: long) -> int {
+	for i in 0..len(kinds) { if kinds[i].species==species { return i } }
+	return -1
+}
+
+// Crowns of the plants that stand and live. `dead` is by plant.
+fn canopy(plants: [ForestPlant], n: int, kinds: [ForestSpecies], dead: fn(int) -> bool) -> Canopy {
+	let c = Canopy { crowns: [], squares: squares.squares(SQUARE, n) }
+	var kind = -1
+	for i in 0..n {
+		let p = plants[i]
+		if p.fallen { continue }
+		if kind<0||kinds[kind].species!=p.id.species { kind = _species_of(kinds, p.id.species) }
+		if kind>=0&&!dead(i) { push(c.crowns, _crown_of(p, i, kinds[kind].crown)) }
+	}
+	// From the last to the first, so that a square gives them in order.
+	for k in 0..len(c.crowns) {
+		let i = len(c.crowns)-1-k
+		let a = c.crowns[i]
+		squares.put(c.squares, a.x-a.radius, a.z-a.radius, a.x+a.radius, a.z+a.radius, i)
+	}
+	return c
+}
+
+fn _crown_of(p: ForestPlant, i, crown: int) -> _Crown {
+	let grown = long(plant_soil.look(p.care).size)
+	let tree = p.kind==plant_soil.TREE
+	let radius = int(min(max(long(p.roots)*crown*grown/1000000, 60), 2000))
+	let height = min(max(long(p.roots)*(tree ? 8 : 3)*grown/1000, tree ? 150 : 40), 30000)
+	return _Crown { x: p.x, z: p.z, top: long(p.ground)+height, plant: i, radius, tree }
+}
+
+// What is left of `sun` under the crowns over plant i.
+fn light(c: Canopy, p: ForestPlant, i, sun: int) -> int {
+	let top = long(p.ground)+long(p.roots)*(p.kind==plant_soil.TREE ? 6 : 2)
+	var at = squares.first(c.squares, squares.at(c.squares, p.x, p.z))
+	var dark = 0
+	for _ in 0..CROWDED {
+		if at<0 { break }
+		let a = c.crowns[c.squares.item[at]]
+		if a.plant!=i { dark = min(900, dark+_shade(a, p.x, p.z, top)) }
+		at = squares.after(c.squares, at)
+	}
+	return int(long(sun)*(1000-dark)/1000)
+}
+
+// Of a crown over the place x, z on a plant that ends at `top`.
+fn _shade(a: _Crown, x, z, top: long) -> int {
+	let dx = a.x-x
+	let dz = a.z-z
+	let within = long(a.radius)*a.radius
+	let far = dx*dx+dz*dz
+	if far>=within { return 0 }
+	return int((within-far)*1000/within*(a.tree ? 650 : 300)*(a.top>=top ? 1000 : 300)/1000000)
+}
+
+fn crowded(c: Canopy, x, z: long) -> bool = squares.count(c.squares, squares.at(c.squares, x, z), CROWDED+1)>CROWDED
+
+// Whether a plant stands closer than `space` cm to x, z, or there is no room at all.
+fn taken(c: Canopy, x, z: long, space: int) -> bool {
+	if crowded(c, x, z) { return true }
+	for i in 0..9 {
+		var at = squares.first(c.squares, squares.beside(c.squares, x, z, i%3-1, i/3-1))
+		for _ in 0..CROWDED {
+			if at<0 { break }
+			let a = c.crowns[c.squares.item[at]]
+			if _near(a.x-x, a.z-z, space) { return true }
+			at = squares.after(c.squares, at)
+		}
+	}
+	return false
+}
+
+fn _near(dx, dz: long, space: int) -> bool = dx*dx+dz*dz<long(space)*space
+
+// What a plant inherits. The hardship of a place is not passed on, only what the parent got itself.
+fn inherit(s: ForestSpecies, l: ForestLife, parent: ForestLife?) -> ForestLife {
+	var out = l
+	var ripens = 1000
+	var drinks = 1000
+	if let one = parent {
+		out.parent = one.id.key
+		out.generation = one.generation+1
+		ripens = int(one.ripens)
+		drinks = int(one.drinks)
+	}
+	out.ripens = _gene(s, l.id, ripens, 0x67726f77)
+	out.drinks = _gene(s, l.id, drinks, 0x77617472)
+	return out
+}
+
+fn _gene(s: ForestSpecies, id: plant_soil.PlantId, from: int, salt: u64) -> int {
+	let h = trees.mix(id.key^u64(id.species)<<32^salt)
+	return min(max(1000+(from-1000)*s.inherits/1000+int(h%u64(2*s.varies+1))-s.varies, 500), 1500)
+}
+
+// What a step did, in `report`.
+const PLANTS = 0 // how many there are now
+const LOOKED = 1
+const BIRTHS = 2
+const NEXT = 3 // where the next step begins
+const INHERITED = 4 // some plant has something of its own now
+const FAULT = 5
+const REPORT = 6
+
+// The marks of a plant of the slice: 4*its number with the caller, and these. -1: nothing happened to it.
+const CHANGED = 1
+const DIED = 2
+
+const _SPACE = 120 // cm between two plants
+const _MARGIN: long = 20000
+
+struct _Forest {
+	plants: [ForestPlant]
+	lives: [ForestLife] // of the plants, in their order
+	kinds: [ForestSpecies]
+	rules: ForestRules
+	canopy: Canopy
+	young: [ForestPlant]
+	young_lives: [ForestLife]
+	now: u64
+}
+
+// One step. The first n plants count, the rest is room for new ones; at the end they are in order, as are `lives_out` with a life for each of
+// them. A plant without a life is new: it counts from the tick `since`.
+fn step(
+	plants: [ForestPlant], n: int, lives: [ForestLife], lives_out: [ForestLife], kinds: [ForestSpecies], rules: ForestRules, now, since, cursor: u64,
+	places: Places, marks: [int], report: [long]
+) {
+	report[FAULT] = BAD
+	_order(plants, n)
+	for i in 0..n {
+		let p = plants[i]
+		if p.id.key==0||p.id.species==0||i>0&&_same(plants[i-1].id, p.id)||!plant_soil.good_care(p.care) { return }
+	}
+	report[PLANTS] = n
+	report[FAULT] = FINE
+	if n==0 { return }
+	_join(plants, n, lives, lives_out, since)
+	let none: [ForestPlant] = []
+	let f = _Forest {
+		plants, lives: lives_out, kinds, rules, canopy: canopy(plants, rules.mapped ? 0 : n, kinds, i => lives_out[i].dead), young: none, young_lives: [], now
+	}
+	let start = int(cursor%u64(n))
+	let slice = min(rules.slice, n)
+	report[LOOKED] = slice
+	for k in 0..slice {
+		let mark = _live(f, (start+k)%n, n, places, report)
+		marks[k] = mark
+		if report[FAULT]!=FINE { return }
+	}
+	let next = (start+slice)%n
+	let id = plants[next].id
+	report[NEXT] = next
+	report[BIRTHS] = len(f.young)
+	for i in 0..len(f.young) {
+		if plant_before(f.young[i].id, id) { report[NEXT] += 1 }
+		_add(plants, lives_out, n+i, f.young[i], f.young_lives[i])
+	}
+	report[PLANTS] = n+len(f.young)
+}
+
+fn _order(plants: [ForestPlant], n: int) {
+	var ordered = true
+	for i in 1..n { if plant_before(plants[i].id, plants[i-1].id) { ordered = false } }
+	if ordered { return }
+	let some = plants[0..n]
+	sort_by(some, (a, b) => plant_before(a.id, b.id))
+	for i in 0..n { plants[i] = some[i] }
+}
+
+fn _join(plants: [ForestPlant], n: int, lives, out: [ForestLife], since: u64) {
+	var k = 0
+	for i in 0..n {
+		let id = plants[i].id
+		while k<len(lives)&&plant_before(lives[k].id, id) { k += 1 }
+		out[i] = k<len(lives)&&_same(lives[k].id, id) ? lives[k] : _new_life(id, since)
+	}
+}
+
+fn _new_life(id: plant_soil.PlantId, since: u64) -> ForestLife {
+	return ForestLife {
+		id, seen: since, shade: 0, flood: 0, drought: 0, sown: 0, parent: 0, generation: 0, ripens: 1000, drinks: 1000, settled: false, dead: false, sapling: false
+	}
+}
+
+// Puts a plant into its place among the first n.
+fn _add(plants: [ForestPlant], lives: [ForestLife], n: int, p: ForestPlant, l: ForestLife) {
+	var i = n
+	while i>0&&plant_before(p.id, plants[i-1].id) {
+		plants[i] = plants[i-1]
+		lives[i] = lives[i-1]
+		i -= 1
+	}
+	plants[i] = p
+	lives[i] = l
+}
+
+// The time since its last step for plant i. Gives its mark.
+fn _live(f: _Forest, i, n: int, places: Places, report: [long]) -> int {
+	var p = f.plants[i]
+	var l = f.lives[i]
+	let kind = _species_of(f.kinds, p.id.species)
+	if kind<0||p.fallen||l.dead { return -1 }
+	let s = f.kinds[kind]
+	let ticks = f.now-l.seen
+	l.seen = f.now
+	let w = places.weather(p.from)
+	report[FAULT] = BAD
+	if !_share(w.sun)||!_share(w.flood)||!_share(w.water)||!_share(w.food) { return -1 }
+	let sun = f.rules.mapped ? places.light(p.from, w.sun) : light(f.canopy, p, i, w.sun)
+	if sun<0||sun>w.sun { return -1 }
+	report[FAULT] = FINE
+	let old = p.care
+	if s.inherits>0&&!l.settled {
+		report[INHERITED] = 1
+		if l.parent==0 { l = inherit(s, l, none) }
+		p.care = _settle(s, p.care, l.ripens, min(sun, min(w.water, w.food)))
+		l.settled = true
+	}
+	if p.care.ripe==0 {
+		// Without an age of full size it was planted as a grown one, and stays one.
+		p.care.age = max(p.care.age, s.ripe)
+		p.care.ripe = s.ripe
+	}
+	if p.care.life==0 { p.care.life = s.life }
+	p.care.age = _more(p.care.age, ticks)
+	p.care.light = sun
+	p.care.water = w.water
+	p.care.food = w.food
+	f.plants[i] = p
+	l.shade = _strain(l.shade, sun<s.shade, ticks)
+	l.flood = _strain(l.flood, w.flood>s.flood, ticks)
+	l.drought = _strain(l.drought, w.water<min(1000, s.water*(s.inherits>0 ? int(l.drinks) : 1000)/1000), ticks)
+	l.dead = p.care.age>=s.life||l.shade>=s.shade_kills||l.flood>=s.flood_kills||l.drought>=s.drought_kills
+	f.lives[i] = l
+	let mark = 4*p.from
+	if l.dead { return mark+DIED+CHANGED }
+	let sows = p.care.age>=(s.inherits>0 ? p.care.ripe : s.ripe)&&sun>=s.shade&&w.water>=f.rules.water&&w.food>=f.rules.food
+	if sows&&len(f.young)<f.rules.births&&n+len(f.young)<f.rules.most {
+		if !_sow(f, i, n, s, places) { report[FAULT] = TOO_MUCH }
+	}
+	let c = p.care
+	let changed = c.age!=old.age||c.ripe!=old.ripe||c.life!=old.life||c.light!=old.light||c.water!=old.water||c.food!=old.food
+	return changed ? mark+CHANGED : mark
+}
+
+fn _more(ticks, by: u64) -> u64 = min(plant_soil.LONGEST, ticks+min(by, plant_soil.LONGEST-ticks))
+
+fn _strain(ticks: u64, bad: bool, by: u64) -> u64 = bad ? _more(ticks, by) : ticks>by ? ticks-by : 0
+
+// The age of full size of a plant at its place, where `gives` is the scarcest of what it needs. Grown plants stay grown.
+fn _settle(s: ForestSpecies, care: plant_soil.PlantCare, ripens: long, gives: int) -> plant_soil.PlantCare {
+	var c = care
+	let ripe = min(max((s.ripe*u64(ripens)*u64(2000-gives)+999999)/1000000, 1), s.life-1)
+	if c.ripe==0 { c.age = max(c.age, s.ripe) }
+	c.ripe = c.age>=c.ripe ? min(c.age, ripe) : ripe
+	return c
+}
+
+// Plant i tries to sow, once in each of its times for it. False: a line of more parents than can be counted.
+fn _sow(f: _Forest, i, n: int, s: ForestSpecies, places: Places) -> bool {
+	let p = f.plants[i]
+	let time = f.now/s.sows
+	if time==0||time<=f.lives[i].sown { return true }
+	f.lives[i].sown = time
+	let h = trees.mix(p.id.key^u64(p.id.species)<<32^time*u64(0x9e3779b97f4a7c15))
+	let wide = u64(2*s.spread+1)
+	let dx = long(h%wide)-s.spread
+	let dz = long((h>>31)%wide)-s.spread
+	let id = plant_soil.PlantId { key: max(trees.mix(h^u64(0x736565646c696e67)), 1), species: p.id.species }
+	if _known(f, n, id) { return true }
+	let at = f.rules.mapped ? places.spot(p.from, id.key, dx, dz) : _spot(f, p.x+dx, p.z+dz, places)
+	if !at.good { return true }
+	let care = plant_soil.PlantCare { age: 0, ripe: s.ripe, life: s.life, light: p.care.light, water: p.care.water, food: p.care.food }
+	var l = _new_life(id, f.now)
+	l.sapling = true
+	if s.inherits>0 {
+		if f.lives[i].generation==4294967295 { return false }
+		l = inherit(s, l, f.lives[i])
+	}
+	push(f.young, ForestPlant { care, id, x: at.x, z: at.z, ground: at.ground, roots: p.roots, kind: p.kind, from: p.from, fallen: false, born: true })
+	push(f.young_lives, l)
+	return true
+}
+
+fn _known(f: _Forest, n: int, id: plant_soil.PlantId) -> bool {
+	for y in f.young { if _same(y.id, id) { return true } }
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if plant_before(f.plants[mid].id, id) { low = mid+1 } else { high = mid }
+	}
+	return low<n&&_same(f.plants[low].id, id)
+}
+
+fn _spot(f: _Forest, x, z: long, places: Places) -> ForestSpot {
+	let nowhere = ForestSpot { x, z, ground: 0, good: false }
+	let edge = plant_soil.FIELD-_MARGIN
+	if abs(x)>=edge||abs(z)>=edge||taken(f.canopy, x, z, _SPACE) { return nowhere }
+	for y in f.young { if _near(y.x-x, y.z-z, _SPACE) { return nowhere } }
+	let ground = places.ground(x, z)
+	return ForestSpot { x, z, ground, good: ground!=plant_soil.NOWHERE }
+}
+
+test "a tree sows, and old age ends it" {
+	let kinds = [ForestSpecies {
+		ripe: 10, life: 100, sows: 20, shade_kills: 1000, flood_kills: 1000, drought_kills: 1000, species: 1, shade: 100, flood: 500, water: 100, crown: 3000,
+		spread: 5000, inherits: 800, varies: 100
+	}]
+	assert good_species(kinds[0])
+	let care = plant_soil.PlantCare { age: 0, ripe: 10, life: 0, light: 1000, water: 1000, food: 1000 }
+	let nothing = ForestPlant { care, id: plant_soil.PlantId { key: 7, species: 1 }, x: 0, z: 0, ground: 0, roots: 180, kind: plant_soil.TREE, from: 0, fallen: false, born: false }
+	let plants = array(4, nothing)
+	let lives = array(4, _new_life(nothing.id, 0))
+	let rules = ForestRules { every: 1, slice: 4, most: 4, births: 1, water: 100, food: 100, mapped: false }
+	let places = Places {
+		weather: i => ForestWeather { sun: 1000, flood: 0, water: 900, food: 1000 }
+		ground: (x, z) => 25
+		light: (i, sun) => sun
+		spot: (i, key, x, z) => ForestSpot { x, z, ground: 0, good: false }
+	}
+	let report = array(REPORT, long(0))
+	step(plants, 1, [], lives, kinds, rules, 40, 0, 0, places, [0, 0, 0, 0], report)
+	assert report[FAULT]==FINE&&report[PLANTS]==2&&report[INHERITED]==1
+	let child = plants[0].born ? lives[0] : lives[1]
+	assert child.parent==7&&child.generation==1&&child.sapling&&good_lives(lives[0..2], true, true, 40)
+	let before = lives[0..2]
+	let marks = [0, 0, 0, 0]
+	step(plants, 2, before, lives, kinds, rules, 101, 40, 0, places, marks, report)
+	assert (marks[0]&DIED)+(marks[1]&DIED)==DIED
+}
+
+test "a crown keeps the light from what is under it" {
+	let kinds = [ForestSpecies {
+		ripe: 10, life: 100, sows: 20, shade_kills: 1000, flood_kills: 1000, drought_kills: 1000, species: 1, shade: 100, flood: 500, water: 100, crown: 3000,
+		spread: 5000, inherits: 0, varies: 0
+	}]
+	let care = plant_soil.PlantCare { age: 0, ripe: 0, life: 0, light: 1000, water: 1000, food: 1000 }
+	let tall = ForestPlant { care, id: plant_soil.PlantId { key: 1, species: 1 }, x: 0, z: 0, ground: 0, roots: 180, kind: plant_soil.TREE, from: 0, fallen: false, born: false }
+	var low = tall
+	low.id = plant_soil.PlantId { key: 2, species: 1 }
+	low.x = 100
+	let c = canopy([tall, low], 2, kinds, i => false)
+	assert light(c, low, 1, 1000)<500&&taken(c, 50, 50, 120)&&!taken(c, 900, 900, 120)
+}

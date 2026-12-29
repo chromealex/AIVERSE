@@ -91,6 +91,7 @@ value struct Emitter {
 	quiet_from: f32 // it makes nothing after this time
 	limited: bool // by its speed or the speeds along the axes
 	slowed, slowed_evenly: bool // by its drag, the same for all its particles
+	left, left_of: f32 // of the speed after a step of `left_of` seconds with an even drag
 	spins: bool // by a curve
 	noise: bool
 	noise_strength: Range
@@ -533,6 +534,7 @@ fn _emitter(rows: [Emitter], row: int, d: fx_effect.Emitter, program: str, form:
 	rows[row].limited = _limited(d.speed_limit)||d.limits.on
 	rows[row].slowed = some(rows[row].drag)
 	rows[row].slowed_evenly = constant(rows[row].drag)&&!d.drag_by_size&&!d.drag_by_speed
+	rows[row].left = 1.0
 	rows[row].spins = curved(rows[row].spin)
 	let turn = _vec(d.shape_rotation)
 	rows[row].turned = !_nowhere(d.shape_rotation)
@@ -672,12 +674,16 @@ fn vec(t: [f32], at: int) -> vectors.Vec = vectors.vec(t[at], t[at+1], t[at+2])
 // The value of a curve of `count` keys at `first`, straight lines between them. Counts the keys before the time instead of looking for the
 // first one after it: where that is differs from particle to particle, so a processor cannot foresee the end of such a loop.
 fn curve(keys: [Key], first, count: int, time: f32) -> f32 {
-	let last = keys[first+count-1]
-	if count==1||time>=last.time { return last.value }
+	if count==1 { return keys[first].value }
 	var k = first
-	for j in first+1..first+count-1 { k += int(time>keys[j].time) }
+	if count>2 { k += int(time>keys[first+1].time) } // most curves have few keys, and a loop made of vectors costs more to start
+	if count>3 { k += int(time>keys[first+2].time) }
+	if count>4 {
+		for j in first+3..first+count-1 { k += int(time>keys[j].time) }
+	}
 	let a = keys[k]
 	let b = keys[k+1]
+	if time>=b.time&&k==first+count-2 { return b.value }
 	return a.value+(b.value-a.value)*(max(0.0, time-a.time)/max(0.000001, b.time-a.time))
 }
 

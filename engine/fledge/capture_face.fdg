@@ -1,0 +1,181 @@
+// The face of a person as 52 channels of an animation (engine/animation/capture/FaceCapture.h): from 68 points of it, all as parts of the way between the eyes, so
+// that the size of the picture does not matter; smoothed over time with blinks kept.
+use capture_track as track
+
+const CHANNELS = 52
+const POINTS = 68
+
+// Channels that the points tell: places in the list of the engine.
+const _BROW_DOWN_LEFT = 0
+const _BROW_DOWN_RIGHT = 1
+const _BROW_INNER_UP = 2
+const _BLINK_LEFT = 8
+const _BLINK_RIGHT = 9
+const _WIDE_LEFT = 20
+const _WIDE_RIGHT = 21
+const _JAW_OPEN = 24
+const _PUCKER = 37
+const _SMILE_LEFT = 43
+const _SMILE_RIGHT = 44
+
+// What is measured: how open the eyes are, the gap of the lips, the width of the mouth, how high the brows are, and 1 for a face.
+const EYE_LEFT = 0
+const EYE_RIGHT = 1
+const LIPS = 2
+const MOUTH = 3
+const BROW_LEFT = 4
+const BROW_RIGHT = 5
+const FOUND = 6
+const MEASURES = 7
+
+fn _long(x, y: f32) -> f32 = sqrt(x*x+y*y)
+
+fn _apart(p: [f32], at, a, b: int) -> f32 = _long(p[at+3*a]-p[at+3*b], p[at+3*a+1]-p[at+3*b+1])
+
+fn _middle(p: [f32], at: int) -> f32 {
+	var sum: f32 = 0.0
+	for k in 0..6 { sum += p[at+3*k] }
+	return sum*(1.0/6.0)
+}
+
+fn _open(p: [f32], at, eye: int) -> f32 {
+	let wide = _apart(p, at, eye, eye+3)
+	return wide>0.000001 ? (_apart(p, at, eye+1, eye+5)+_apart(p, at, eye+2, eye+4))/(2.0*wide) : 0.0
+}
+
+// One face: its points from `at` on, in threes.
+fn measure(p: [f32], at: int, to: [f32], first: int) {
+	for k in 0..MEASURES { to[first+k] = 0.0 }
+	let eyes = _long(_middle(p, at+3*42)-_middle(p, at+3*36), _middle(p, at+3*42+1)-_middle(p, at+3*36+1))
+	if eyes<0.000001 { return }
+	to[first+EYE_LEFT] = _open(p, at, 42)
+	to[first+EYE_RIGHT] = _open(p, at, 36)
+	to[first+LIPS] = (_apart(p, at, 61, 67)+_apart(p, at, 62, 66)+_apart(p, at, 63, 65))/(3.0*eyes)
+	to[first+MOUTH] = _apart(p, at, 48, 54)/eyes
+	to[first+BROW_LEFT] = _apart(p, at, 22, 42)/eyes
+	to[first+BROW_RIGHT] = _apart(p, at, 21, 39)/eyes
+	to[first+FOUND] = 1.0
+}
+
+fn _usual(m, list: [f32], what: int, part: f32) -> f32 {
+	var many = 0
+	for i in 0..len(m)/MEASURES {
+		if m[MEASURES*i+FOUND]!=0.0 {
+			list[many] = m[MEASURES*i+what]
+			many += 1
+		}
+	}
+	return many>0 ? track.ranked(list, many, min(many-1, int(f32(many)*part))) : 0.0
+}
+
+// How this face looks when it does nothing: eyes, lips, mouth, left and right brow.
+fn calibrate(m, to: [f32]) {
+	let list = array(len(m)/MEASURES, f32(0))
+	to[0] = 0.5*(_usual(m, list, EYE_LEFT, 0.6)+_usual(m, list, EYE_RIGHT, 0.6))
+	to[1] = _usual(m, list, LIPS, 0.1)
+	to[2] = _usual(m, list, MOUTH, 0.5)
+	to[3] = _usual(m, list, BROW_LEFT, 0.5)
+	to[4] = _usual(m, list, BROW_RIGHT, 0.5)
+}
+
+fn _one(v: f32) -> f32 = min(max(v, 0.0), 1.0)
+
+fn channels(m: [f32], first: int, still, to: [f32], at: int) {
+	for c in 0..CHANNELS { to[at+c] = 0.0 }
+	if m[first+FOUND]==0.0 { return }
+	let left = m[first+EYE_LEFT]
+	let right = m[first+EYE_RIGHT]
+	let eye = still[0]
+	let shut = max(0.0001, eye*0.75)
+	to[at+_BLINK_LEFT] = _one((eye-left)/shut)
+	to[at+_BLINK_RIGHT] = _one((eye-right)/shut)
+	to[at+_WIDE_LEFT] = _one((left/max(0.0001, eye)-1.0)/0.3)
+	to[at+_WIDE_RIGHT] = _one((right/max(0.0001, eye)-1.0)/0.3)
+	to[at+_JAW_OPEN] = _one((m[first+LIPS]-still[1])/0.5)
+	let wide = m[first+MOUTH]/max(0.0001, still[2])
+	to[at+_SMILE_LEFT] = _one((wide-1.0)/0.25)
+	to[at+_SMILE_RIGHT] = to[at+_SMILE_LEFT]
+	to[at+_PUCKER] = _one((1.0-wide)/0.2)
+	let bl = m[first+BROW_LEFT]/max(0.0001, still[3])
+	let br = m[first+BROW_RIGHT]/max(0.0001, still[4])
+	to[at+_BROW_INNER_UP] = _one((0.5*(bl+br)-1.0)/0.25)
+	to[at+_BROW_DOWN_LEFT] = _one((1.0-bl)/0.2)
+	to[at+_BROW_DOWN_RIGHT] = _one((1.0-br)/0.2)
+}
+
+// A frame in the memory of the engine: the time, the channels, how sure it is.
+const FRAME = 54
+
+// All frames of a video, of which `points` has POINTS places each. `seen`: 0 for a frame without a face. The times are already in `to`.
+fn from_points(points: [f32], seen: [u8], to: [f32]) {
+	let many = len(seen)
+	let m = array(MEASURES*many, f32(0))
+	for i in 0..many { if seen[i]!=0 { measure(points, 3*POINTS*i, m, MEASURES*i) } }
+	let still = array(5, f32(0))
+	calibrate(m, still)
+	for i in 0..many {
+		channels(m, MEASURES*i, still, to, FRAME*i+1)
+		to[FRAME*i+FRAME-1] = m[MEASURES*i+FOUND]
+	}
+}
+
+fn _add(sum: [f64], f: [f32], k: int, w: f64) {
+	for c in 0..CHANNELS { sum[c] += w*f64(f[FRAME*k+1+c]) }
+}
+
+// Smooths each channel over `half` seconds to each side, near and sure frames more; frames without a face come from those beside them.
+fn smooth(f: [f32], half: f32) {
+	let old = copy(f)
+	let many = len(f)/FRAME
+	let sum = array(CHANNELS, f64(0))
+	for i in 0..many {
+		let now = old[FRAME*i]
+		for c in 0..CHANNELS { sum[c] = 0.0 }
+		var all: f64 = 0.0
+		var k = i
+		while k>=0&&now-old[FRAME*k]<=half {
+			let w = (1.0-f64(now-old[FRAME*k])/(f64(half)*1.0001))*f64(old[FRAME*k+FRAME-1])
+			if w>0.0 {
+				_add(sum, old, k, w)
+				all += w
+			}
+			k -= 1
+		}
+		k = i+1
+		while k<many&&old[FRAME*k]-now<=half {
+			let w = (1.0-f64(old[FRAME*k]-now)/(f64(half)*1.0001))*f64(old[FRAME*k+FRAME-1])
+			if w>0.0 {
+				_add(sum, old, k, w)
+				all += w
+			}
+			k += 1
+		}
+		if all<=0.0 { continue }
+		for c in 0..CHANNELS { f[FRAME*i+1+c] = f32(sum[c]/all) }
+		f[FRAME*i+FRAME-1] = max(old[FRAME*i+FRAME-1], 0.5)
+	}
+}
+
+// The channels at a moment, on lines between the frames.
+fn sample(f: [f32], now: f32, to: [f32]) {
+	let many = len(f)/FRAME
+	if many==0 {
+		for c in 0..CHANNELS { to[c] = 0.0 }
+		return
+	}
+	var low = 0 // the first frame after `now`
+	var high = many
+	while low<high {
+		let middle = (low+high)/2
+		if now<f[FRAME*middle] { high = middle } else { low = middle+1 }
+	}
+	let b = FRAME*min(low, many-1)
+	let a = FRAME*max(min(low, many-1)-1, 0)
+	if low==0||low==many {
+		let at = low==0 ? 0 : b
+		for c in 0..CHANNELS { to[c] = f[at+1+c] }
+		return
+	}
+	let part = (now-f[a])/max(0.000001, f[b]-f[a])
+	for c in 0..CHANNELS { to[c] = f[a+1+c]+(f[b+1+c]-f[a+1+c])*part }
+}

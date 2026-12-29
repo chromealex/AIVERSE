@@ -70,7 +70,7 @@ fn accept_key(key: str) -> str {
 fn header(head, name: str) -> str {
 	let wanted = lower(name)+":"
 	for line in _lines(head) {
-		if starts_with(lower(line), wanted) { return _plain(line[len(wanted)..]) }
+		if starts_with(lower(line), wanted) { return plain(line[len(wanted)..]) }
 	}
 	return ""
 }
@@ -81,7 +81,7 @@ fn _lines(head: str) -> [str] {
 	return all[1..]
 }
 
-fn _plain(s: str) -> str {
+fn plain(s: str) -> str {
 	var a = 0
 	var b = len(s)
 	while a<b&&(s[a]==' '||s[a]=='\t') { a++ }
@@ -185,24 +185,68 @@ fn frames(d: [u8], server: bool, reading: [WebReading]) -> [WebFrame] {
 	return out
 }
 
+// The first frame of `d` for gRPC, which allows no extensions, wants masks from a client only and has short, whole frames of the
+// other kinds. Its mask stays on; it stands before `start`. `start` is 0 while more has to come, and -1 for a wrong frame.
+fn first_frame(d: [u8], masked: bool, most: long) -> WebFrame {
+	var f = WebFrame { start: 0, size: 0, kind: Other, last: false }
+	if len(d)<2 { return f }
+	f.start = -1
+	if (d[0]&0x70)!=0||(d[1]>=MASKED)!=masked { return f }
+	var size: long = d[1]&127
+	let wide = size==126 ? 2 : size==127 ? 8 : 0
+	f.start = 0
+	if len(d)<2+wide { return f }
+	if wide>0 {
+		size = 0
+		for i in 0..wide { size = size<<8|long(d[2+i]) }
+	}
+	f.start = -1
+	if size<0||size>most { return f }
+	let start = 2+wide+(masked ? 4 : 0)
+	f.start = 0
+	if len(d)-start<size { return f }
+	f.last = d[0]>=LAST
+	f.start = (d[0]&8)!=0&&(size>125||!f.last) ? -1 : start
+	f.size = int(size)
+	f.kind = _kind(d[0]&15)
+	return f
+}
+
 // A whole message as one frame. A client passes the state of its masks.
 fn frame(code: int, d: [u8], server: bool, masks: [u32]) -> [u8] {
+	let out: [u8] = array(len(d)+MOST_START, 0)
+	return out[..frame_into(code, d, server, masks, out)]
+}
+
+const MOST_START = 14 // bytes of a frame before its message
+
+// The same into the memory of the host, which has place for MOST_START bytes more than the message; gives the bytes.
+fn frame_into(code: int, d: [u8], server: bool, masks: [u32], out: [u8]) -> int {
 	let n = len(d)
 	let wide = n<126 ? 0 : n<65536 ? 2 : 8
 	let start = 2+wide+(server ? 0 : 4)
-	let out: [u8] = array(start+n, 0)
 	out[0] = LAST|code
 	out[1] = (server ? 0 : MASKED)|(wide==0 ? n : wide==2 ? 126 : 127)
 	for i in 0..wide { out[1+wide-i] = int((long(n)>>(8*i))&255) }
 	if server {
 		for i in 0..n { out[start+i] = d[i] }
-		return out
+		return start+n
 	}
 	let mask = (masks[0]*1664525+1013904223)&LOW
 	masks[0] = mask
 	for i in 0..4 { out[start-4+i] = int((mask>>(8*i))&255) }
-	for i in 0..n { out[start+i] = d[i]^out[start-4+(i&3)] }
-	return out
+	if n<64 {
+		for i in 0..n { out[start+i] = d[i]^out[start-4+(i&3)] }
+		return start+n
+	}
+	let key: [u8] = array(64, 0)
+	for i in 0..64 { key[i] = out[start-4+(i&3)] }
+	for b in 0..n/64 {
+		let at = b*64
+		for i in 0..64 { out[start+at+i] = d[at+i]^key[i] }
+	}
+	for i in n/64*64..n { out[start+i] = d[i]^key[i&63] }
+	return start+n
 }
 
 fn _nowhere() -> address.Url {
@@ -215,21 +259,27 @@ fn host_of(s: str, port: [int]) -> str {
 	let colon = find(s, ":")
 	if colon>=0&&s[0]!='['&&contains(s[colon+1..], ":") { return s }
 	let u = address.parse("tcp://"+s)??_nowhere()
-	return u.user+u.password+u.path+u.query+u.fragment=="" ? _host(s, u, port) : ""
+	return u.user+u.password+u.path+u.query+u.fragment==""&&u.host!="" ? _host(s, u, port) : ""
 }
 
 // The host without its brackets. A port that is named has to be one: "" for "host:" and "host:0".
 fn _host(said: str, u: address.Url, port: [int]) -> str {
-	let named = contains(said[(starts_with(said, "[") ? find(said, "]") : 0)..], ":")
-	if named&&u.port==0 { return "" }
-	if named { port[0] = u.port }
+	if u.port==0&&_names_port(said) { return "" }
+	if u.port!=0 { port[0] = u.port }
 	return starts_with(u.host, "[") ? u.host[1..len(u.host)-1] : u.host
+}
+
+fn _names_port(host: str) -> bool {
+	return contains(host[(starts_with(host, "[") ? find(host, "]") : 0)..], ":")
 }
 
 // "scheme://host[:port][/path]" as scheme, host and path with the query; nothing if it is no such address.
 fn url(s: str, port: [int]) -> [str] {
 	let u = address.parse(s)??_nowhere()
 	if u.host==""||u.user!="" { return [] }
+	let host = s[len(u.scheme)+3..]
+	let slash = find(host, "/")
+	if u.port==0&&_names_port(split(slash<0 ? host : host[..slash], "?")[0]) { return [] }
 	port[0] = u.port!=0 ? u.port : u.scheme=="https" ? 443 : 80
 	let path = (u.path=="" ? "/" : u.path)+(u.query=="" ? "" : "?"+u.query)
 	return [u.scheme, starts_with(u.host, "[") ? u.host[1..len(u.host)-1] : u.host, path]
@@ -267,7 +317,7 @@ fn _named(all: [str], name: str) -> str {
 }
 
 // The number that a text begins with, or 0. More than a long can hold counts as the largest.
-fn _leading(s: str) -> long {
+fn leading(s: str) -> long {
 	var x: long = 0
 	for c in _after_spaces(s) {
 		if c<'0'||c>'9' { break }
@@ -277,7 +327,7 @@ fn _leading(s: str) -> long {
 	return x
 }
 
-fn _hex(c: int) -> int {
+fn hex_digit(c: int) -> int {
 	if c>='0'&&c<='9' { return c-'0' }
 	let small = c|32
 	return small>='a'&&small<='f' ? small-'a'+10 : -1
@@ -289,9 +339,9 @@ fn _chunks(body: str, out: [str]) -> bool {
 	while true {
 		var size: long = 0
 		var digits = 0
-		while at<len(body)&&_hex(body[at])>=0 {
+		while at<len(body)&&hex_digit(body[at])>=0 {
 			if size>0xFFFFFFFF { return false }
-			size = size*16+_hex(body[at])
+			size = size*16+hex_digit(body[at])
 			at++
 			digits++
 		}
@@ -315,7 +365,7 @@ fn response(raw: str, closed: bool, status: [int]) -> [str] {
 	if end<0||!starts_with(raw, "HTTP/") { return [] }
 	let head = raw[..end]
 	let space = find(head, " ")
-	status[0] = space<0 ? 0 : int(min(_leading(head[space+1..]), 99999))
+	status[0] = space<0 ? 0 : int(min(leading(head[space+1..]), 99999))
 	let all = headers(head)
 	let body = raw[end+4..]
 	let out = [""]
@@ -326,7 +376,7 @@ fn response(raw: str, closed: bool, status: [int]) -> [str] {
 	} else {
 		let length = _named(all, "content-length")
 		if length!="" {
-			let n = _leading(length)
+			let n = leading(length)
 			if len(body)<n { return [] }
 			out[0] = body[..int(n)]
 		} else if status[0]!=204&&status[0]!=304 {
@@ -364,7 +414,7 @@ fn question_of(head: str, length: [long]) -> [str] {
 	let out = [a<0 ? head : head[..a], a<0 ? "/" : b<0 ? rest : rest[..b]]
 	let all = headers(head)
 	for x in all { push(out, x) }
-	length[0] = _leading(_named(all, "content-length"))
+	length[0] = leading(_named(all, "content-length"))
 	return out
 }
 
@@ -411,6 +461,8 @@ test "frames there and back" {
 		let all = frames(f, true, state)
 		assert len(all)==1&&all[0].size==n&&all[0].last&&state[0].used==len(f)&&all[0].kind==Bytes
 		if n>0 { assert f[all[0].start+n-1]==7 }
+		let one = first_frame(f, true, 100000)
+		assert one.start==all[0].start&&one.size==n&&one.last&&first_frame(f, false, 100000).start==-1
 		frames(frame(2, d, true, masks), true, state)
 		assert state[0].damaged
 	}
@@ -421,7 +473,7 @@ test "addresses" {
 	assert join(url("http://[::1]:8080/a/b?c", port), "|")=="http|::1|/a/b?c"&&port[0]==8080
 	assert len(url("https://host/x", port))==3&&port[0]==443
 	assert len(url("host/x", port))==0&&len(url("http://h:0", port))==0&&len(url("http://h:99999", port))==0
-	assert host_of("fe80::1", port)=="fe80::1"
+	assert host_of("fe80::1", port)=="fe80::1"&&host_of("[::1", port)==""&&host_of("h:0", port)==""
 }
 
 test "answers" {

@@ -1,4 +1,5 @@
 // C functions of the parts that belong to views, effects and the interface.
+use effect_graph
 use fx_draw
 use fx_effect
 use fx_read
@@ -7,10 +8,18 @@ use fx_step
 use fx_table
 use fx_world
 use fx_write
+use graph_edit
+use graph_inputs
+use graph_nodes
+use graph_values
 use json
+use json_tree
 use minimap
 use particle_program
 use reflect
+use spine_play
+use spine_pose
+use spine_rig
 use ui_colour
 use ui_patch
 use ui_reader
@@ -56,6 +65,53 @@ struct EffectFile {
 	return []
 }
 
+// The text of the effect that a graph describes (engine/fx/VfxGraph.h), or what is wrong with the graph, a line for each reason. Only the
+// effect begins with "{".
+@export(nemi_fdg_effect_graph) fn effect_of_graph(text, overrides: str) -> str {
+	if let t = effect_graph.compiled(text, overrides) { return t } else e { return e }
+}
+
+// The graph after a step of the editor (graph_edit.edited), or what is wrong. Only the graph begins with "{".
+@export(nemi_fdg_effect_graph_edit) fn effect_graph_edit(graph, action, args: str) -> str {
+	if let t = _edited(graph, action, args) { return t } else e { return e }
+}
+
+fn _edited(graph, action, args: str) -> str! = json_tree.write(graph_edit.edited(json_tree.read(graph)?, action, json_tree.read(args)?)?)
+
+// All nodes that the editor offers, as JSON.
+@export(nemi_fdg_effect_graph_nodes) fn effect_graph_nodes() -> str = graph_nodes.catalog()??""
+
+// Whether a graph or, without `dash`, one of its inputs may have this name.
+@export(nemi_fdg_effect_graph_name) fn effect_graph_name(name: str, dash: bool) -> bool = dash ? name!=""&&len(name)<=64&&graph_values.is_id(name) : graph_inputs.is_name(name)
+
+// Inputs and their sources (graph_inputs.fdg): `out` gets 4 numbers for each, in the order of the document. Gives what is wrong, or "".
+@export(nemi_fdg_effect_inputs) fn effect_inputs(text: str, out: [f32]) -> str {
+	if let rows = _inputs(text) {
+		for i in 0..len(rows) { _four(out, i, f32(rows[i].slot), rows[i].initial, rows[i].low, rows[i].high) }
+		return ""
+	} else e { return e }
+}
+
+fn _inputs(text: str) -> [graph_inputs.Input]! = graph_inputs.inputs(json_tree.read(text)?)
+
+// `inputs` has the numbers from above for the inputs with these names.
+@export(nemi_fdg_effect_sources) fn effect_sources(text: str, names: [str], inputs, out: [f32]) -> str {
+	let known = map(range(0, len(names)), i => graph_inputs.Input { slot: int(inputs[4*i]), initial: inputs[4*i+1], low: inputs[4*i+2], high: inputs[4*i+3] })
+	if let rows = _sources(text, names, known) {
+		for i in 0..len(rows) { _four(out, i, rows[i].scale, rows[i].offset, rows[i].other, rows[i].needed ? 1.0 : 0.0) }
+		return ""
+	} else e { return e }
+}
+
+fn _sources(text: str, names: [str], known: [graph_inputs.Input]) -> [graph_inputs.Source]! = graph_inputs.sources(json_tree.read(text)?, names, known)
+
+fn _four(out: [f32], i: int, a, b, c, d: f32) {
+	out[4*i] = a
+	out[4*i+1] = b
+	out[4*i+2] = c
+	out[4*i+3] = d
+}
+
 // Empty for bytes that are no effect.
 @export(nemi_fdg_effect_write) fn effect_write(effect: [u8]) -> str {
 	if let e = reflect.decode(fx_effect.Effect, effect) { return fx_write.write(e) }
@@ -63,8 +119,7 @@ struct EffectFile {
 }
 
 // Particles without files (engine/fx/FxShapes.h).
-@export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).vertices
-@export(nemi_fdg_fx_shape_corners) fn fx_shape_corners(name: str) -> [int] = fx_shapes.shape(name).corners
+@export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).row
 @export(nemi_fdg_fx_pictures) fn fx_pictures() -> [u8] = fx_shapes.pictures()
 
 // The steps of particles (engine/fledge/Particles.h). The program of an emitter is a text of JSON.
@@ -83,7 +138,6 @@ struct EffectFile {
 	return len(errors)>0 ? errors[0] : particle_program.card_fault(p, birth_random, true)
 }
 
-@export(nemi_fdg_fx_program_field) fn fx_program_field(name: str) -> bool = particle_program.known(name)
 @export(nemi_fdg_fx_program_run) fn fx_program_run(program: [f32], stage: int, row, stack: [f32]) -> bool {
 	return particle_program.run(program, 0, stage, row, 0, stack)
 }
@@ -194,20 +248,65 @@ fn _cuts(r: [int]) -> ui_patch.Cuts = ui_patch.Cuts { outer: _rect(r, 0), inner:
 @export(nemi_fdg_ui_collapse) fn ui_collapse(text: str) -> str = ui_reader.collapse(text)
 
 // A finger on a list (engine/ui/UiTouchScroll.h).
-fn _touch(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32]) -> ui_touch.Touch = ui_touch.Touch { rules, words, now, times, spots }
+@export(nemi_fdg_ui_touch_begin) fn ui_touch_begin(touch: [f64], at: f64) -> bool = ui_touch.begin(touch, at)
+@export(nemi_fdg_ui_touch_move) fn ui_touch_move(touch: [f64], dx, dy: f32, at: f64) { ui_touch.move(touch, dx, dy, at) }
+@export(nemi_fdg_ui_touch_end) fn ui_touch_end(touch: [f64], at: f64) -> bool = ui_touch.end(touch, at)
+@export(nemi_fdg_ui_touch_step) fn ui_touch_step(touch: [f64], dt: f32) { ui_touch.step(touch, dt) }
 
-@export(nemi_fdg_ui_touch_begin) fn ui_touch_begin(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], at: f64) -> bool {
-	return ui_touch.begin(_touch(rules, words, now, times, spots), at)
+// 2D skeletons (engine/spine/SpineSkeleton.h). The skeleton goes over in the binary form of `reflect`; its rows come back in place.
+@export(nemi_fdg_spine_read) fn spine_read(text, atlas: str, scale: f32) -> [u8]! = reflect.encode(spine_rig.read(text, atlas, scale)?)
+
+fn _rig(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int]) -> spine_rig.Rows {
+	return spine_rig.Rows { bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists }
 }
 
-@export(nemi_fdg_ui_touch_move) fn ui_touch_move(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], dx, dy: f32, at: f64, way: [f32]) {
-	ui_touch.move(_touch(rules, words, now, times, spots), dx, dy, at, way)
+fn _pose(rig: spine_rig.Rows, places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int) -> spine_pose.Pose {
+	return spine_pose.Pose { rig, bones: places, slots: shown, moved, order, limbs, x: root[0], y: root[1], across: root[2], upward: root[3], colour: root[4..8], skin }
 }
 
-@export(nemi_fdg_ui_touch_end) fn ui_touch_end(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], at: f64) -> bool {
-	return ui_touch.end(_touch(rules, words, now, times, spots), at)
+// `task`: 0 which bones there are with the skin, 1 bones and constraints as at first, 2 slots as at first, 3 the skin was changed.
+@export(nemi_fdg_spine_pose) fn spine_place(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, task: int) {
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	match task {
+		0 => spine_pose.choose_bones(p)
+		1 => spine_pose.first_bones(p)
+		2 => spine_pose.first_slots(p)
+		_ => spine_pose.put_skin(p)
+	}
 }
 
-@export(nemi_fdg_ui_touch_step) fn ui_touch_step(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], dt: f32, way: [f32]) {
-	ui_touch.step(_touch(rules, words, now, times, spots), dt, way)
+// The corners of what the slot `slot` draws; for -1 the borders of all, or the frame `frame` if nothing is drawn.
+@export(nemi_fdg_spine_corners) fn spine_corners(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, slot: int, frame: [f32]) -> [f32] {
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	return slot<0 ? spine_pose.bounds(p, frame) : spine_pose.corners(p, slot)
 }
+
+// What `asked` names, one after another: 1 the tracks go on by `seconds`, 2 the pose as at first with all tracks over it, 4 bones and constraints in
+// the world, 8 what is drawn. The result is what happened in the tracks.
+@export(nemi_fdg_spine_step) fn spine_step(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], mixes: [spine_play.SpineMix], mix, seconds: f32, asked: int, to: [spine_pose.SpineCorner], triangles: [u16], runs: [spine_pose.SpineRun], sizes: [int]) -> [spine_play.SpineEvent] {
+	let events: [spine_play.SpineEvent] = []
+	if asked&1!=0 { spine_play.update(spine_play.Play { motions, keys, tracks, nexts, mixes, mix, events }, seconds) }
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	if asked&2!=0 { spine_play.apply(tracks, p) }
+	if asked&4!=0 { spine_pose.to_world(p) }
+	if asked&8!=0 { spine_pose.draw(p, to, triangles, runs, sizes) }
+	return events
+}
+
+// `task`: 0 plays `motion` in `track` now, 1 where nothing plays, 2 ends the track within `seconds`, 3 at once.
+@export(nemi_fdg_spine_play) fn spine_tracks(motions: [spine_rig.RigMotion], keys: [spine_rig.RigKey], tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], mixes: [spine_play.SpineMix], mix: f32, task, track, motion: int, loops: bool, seconds: f32) -> [spine_play.SpineEvent] {
+	let p = spine_play.Play { motions, keys, tracks, nexts, mixes, mix, events: [] }
+	match task {
+		0 => spine_play.set(p, track, motion, int(loops))
+		1 => spine_play.add(p, track, motion, int(loops))
+		2 => spine_play.fade_out(p, track, seconds)
+		_ => spine_play.clear(p, track)
+	}
+	return p.events
+}
+
+@export(nemi_fdg_spine_finished) fn spine_finished(motions: [spine_rig.RigMotion], tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], track: int) -> bool {
+	return spine_play.finished(spine_play.Play { motions, keys: [], tracks, nexts, mixes: [], mix: 0.0, events: [] }, track)
+}
+
+@export(nemi_fdg_spine_fit) fn spine_fit(box: [f32], width, height: int, pad: f32, flip: bool, out: [f32]) { spine_pose.fit(box, width, height, pad, flip, out) }

@@ -783,8 +783,8 @@ public:
         if(!ground || visible.size()>quality_.maxGpuPatches)
             throw std::invalid_argument("TerraWeave grass visible patch budget");
         std::map<uint64_t,GrassPatch> requested;
+        checkGrassPatches(visible);
         for(const auto& patch:visible) {
-            (void)prepareGrassPatch(patch);
             if(!patch.key || !requested.emplace(patch.key,patch).second)
                 throw std::invalid_argument("TerraWeave grass duplicate key");
         }

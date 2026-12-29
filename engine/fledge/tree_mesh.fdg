@@ -1,0 +1,626 @@
+// Bark and cards of leaves for the skeletons of trees.fdg: round tubes along the curves of tree_curves.fdg, roots that widen the foot
+// of a trunk, and sprays of leaves or needles that grow from the wood. A growth view shows one skeleton at any age: each branch as far
+// as it has grown, with the same points and triangles at all ages, so that a host can mix two ages point by point. Centimetres, for
+// drawing only: nothing of it may reach the simulation.
+//
+// GPU-TWIN: exempt. Made once for each kind of tree when a place loads.
+use math
+use trees
+use tree_curves
+use tree_foliage
+use vectors
+
+const _TURN: f32 = 6.2831855
+const _WHITE: long = 0xffffffff
+
+// How much of each branch and leaf there is at an age: ArborGrowthView of C++. Empty lists are the whole tree.
+struct Age {
+	visible, from, to: [f32] // of each branch: the share that has grown, and its radii
+	taper: [f32] // how much thinner the tip is: 0.95 for a pointed one, about 0.4 for a break
+	leaf_at, leaf_size: [f32]
+	bark, tint: [u32] // colours of branches and leaves, or nothing
+	moss_colour: long
+	moss: f32
+}
+
+struct Tree {
+	branches: [trees.Bough]
+	leaves: [trees.Tuft]
+	seed: u64
+	height: f32
+}
+
+fn whole() -> Age {
+	return Age { visible: [], from: [], to: [], taper: [], leaf_at: [], leaf_size: [], bark: [], tint: [], moss_colour: _WHITE, moss: 0.0 }
+}
+
+fn _in(v, low, high: int) -> bool = v>=low&&v<=high
+
+fn sound(l: tree_curves.Look) -> bool {
+	return _in(l.sides, 3, 16)&&_in(l.planes, 1, 2)&&_in(l.sprays, 1, 12)&&l.droop>=0.0&&l.droop<=1.0&&(!l.compact||l.needles)&&
+		_in(l.rings, 1, 12)&&_in(l.cover, 0, 1000)&&!(l.needles&&l.broad)&&(!l.curved||l.needles||l.broad)&&
+		(!l.curved||_in(l.curve_rings, 2, 8))&&_in(l.bent, 0, 1000)&&_in(l.dead, 0, 1000)&&(l.bent==0||l.curved)
+}
+
+fn _all_in(list: [f32], many: int, low, high: f32) -> bool {
+	if len(list)!=many { return false }
+	for v in list { if !(v>=low&&v<=high) { return false } }
+	return true
+}
+
+fn sound_age(a: Age, l: tree_curves.Look, branches, leaves: int) -> bool {
+	return l.curved&&l.broad&&l.dead==0&&_all_in(a.visible, branches, 0.0, 1.0)&&_all_in(a.from, branches, 0.0, math.INF)&&
+		_all_in(a.to, branches, 0.0, math.INF)&&_all_in(a.taper, branches, 0.0, 0.95)&&_all_in(a.leaf_at, leaves, 0.0, 1.0)&&
+		_all_in(a.leaf_size, leaves, 0.0, 4.0)&&(len(a.bark)==0||len(a.bark)==branches)&&(len(a.tint)==0||len(a.tint)==leaves)&&
+		a.moss>=0.0&&a.moss<=1.0
+}
+
+fn _mix_colour(a, b: long, f: f32) -> long {
+	var out: long = 0
+	for c in 0..4 {
+		let x = f32(int(a>>(8*c)&255))
+		let y = f32(int(b>>(8*c)&255))
+		out = out|long(int(tree_curves.within(x+(y-x)*f+0.5, 0.0, 255.0)))<<(8*c)
+	}
+	return out
+}
+
+struct _Work {
+	out: tree_foliage.Mesh
+	tree: Tree
+	l: tree_curves.Look
+	age: Age
+	aged: bool
+	curves: tree_curves.Curves // no curves for straight wood
+}
+
+fn _smooth(x: f32) -> f32 = x*x*(3.0-2.0*x)
+fn _flip(x: f32) -> f32 = 1.0-x
+
+// The bark of the parent where a branch leaves it.
+value struct _Collar {
+	middle, axis: vectors.Vec
+	radius, slope: f32
+}
+
+fn _collar(w: _Work, b: trees.Bough) -> _Collar {
+	let p = b.parent
+	if !w.l.curved||p<0 { return _Collar { middle: vectors.up(0.0), axis: vectors.up(0.0), radius: 0.0, slope: 0.0 } }
+	let parent = w.tree.branches[p]
+	let line = tree_curves.way(parent)
+	let from = vectors.vec(f32(b.x0-parent.x0), f32(b.y0-parent.y0), f32(b.z0-parent.z0))
+	let ll = vectors.dot(line, line)
+	let at = tree_curves.along(from, line)
+	let grown = w.aged ? w.age.visible[p] : 1.0
+	let r0 = w.aged ? w.age.from[p] : f32(parent.from)
+	let r1 = w.aged ? w.age.to[p] : f32(parent.to)
+	let u = !w.aged ? at : grown>0.000001 ? tree_curves.within(at/grown, 0.0, 1.0) : 1.0
+	var radius = r0*(1.0-u)+r1*u
+	var slope: f32 = ll>0.000000001 ? (r1-r0)/max(0.001, sqrt(ll)*grown) : 0.0
+	if w.aged&&grown<=0.000001 { slope = 0.0 }
+	if w.l.needles&&abs(tree_curves.unit(line).y)<0.95 {
+		radius *= 0.30
+		slope *= 0.30
+	}
+	if parent.parent>=0 {
+		let tip = tree_curves.within((u-0.8)*5.0, 0.0, 1.0)
+		radius *= 1.0-(w.aged ? w.age.taper[p] : 0.95)*tip*tip*(3.0-2.0*tip)
+	}
+	return _Collar { middle: tree_curves.sample(w.curves, p, at), axis: tree_curves.tangent(w.curves, p, at), radius, slope }
+}
+
+// One ring of a tube. `jut` is how far splinters stand out of a break, `push` and `fade` how far roots do.
+value struct _Ring {
+	middle, shift, east, north, splinter: vectors.Vec
+	radius, jut, push, fade, shrink: f32
+}
+
+fn _on(r: _Ring, c, s, jag, lobes: f32) -> vectors.Vec {
+	return r.middle+r.splinter*(r.jut*jag)+r.shift+(r.east*c+r.north*s)*((r.radius+r.push*lobes*r.fade)*r.shrink)
+}
+
+struct _Stem {
+	i: int
+	b: trees.Bough
+	start, line, axis, helper, east, north: vectors.Vec
+	length, grown, r0, r1, taper, broken: f32
+	collar: _Collar
+}
+
+// The buried foot, the trunk and all roots are one skin, so nothing ends in a stump that shows.
+fn _root_ring(w: _Work, s: _Stem, step: f32) -> _Ring {
+	let place = step*step*step
+	let t = place*s.grown
+	let y = s.line.y*t-15.0*math.exp(-t*12.0)
+	let thick = s.r0*(1.0-place)+s.r1*place
+	// A shoulder that meets the soil flat, not the steep side of a cone.
+	let fade = math.exp(-2.0*sqrt(max(0.0, y)/max(16.0, s.r0*1.8)))
+	var jut: f32 = 0.0
+	var shrink: f32 = 1.0
+	if s.broken>0.0 {
+		let wide = tree_curves.within(70.0/max(1.0, s.length*s.grown), 0.02, 0.35)
+		let tip = tree_curves.within((place-(1.0-wide))/wide, 0.0, 1.0)
+		shrink = 1.0-0.45*s.broken*tip*tip*(3.0-2.0*tip)
+		jut = max(s.r0, s.r1)*1.6*s.broken*tip*tip
+	}
+	let sway = w.l.curved ? tree_curves.kink(w.curves, s.i, t) : vectors.up(0.0)
+	return _Ring {
+		middle: s.start+s.line*t+sway, shift: vectors.up(y-s.line.y*t), east: s.east, north: s.north,
+		splinter: tree_curves.unit(s.line), radius: thick*(1.0+0.35*fade), jut, push: s.r0*2.6, fade, shrink
+	}
+}
+
+fn _curved_ring(w: _Work, s: _Stem, place: f32) -> _Ring {
+	let t = place*s.grown
+	let l = w.l
+	let child = s.b.parent>=0
+	let way = tree_curves.tangent(w.curves, s.i, t)
+	let east = tree_curves.unit(vectors.cross(way, s.helper))
+	let north = tree_curves.unit(vectors.cross(way, east))
+	let root: f32 = l.flare&&(l.compact||l.broad)&&!child ? math.exp(-t*12.0) : 0.0
+	let collar: f32 = child&&s.b.from>=4 ? 0.35*math.exp(-t*s.length/max(8.0, (w.aged ? max(s.r0, 1.0) : f32(s.b.from))*3.0)) : 0.0
+	var radius = (s.r0*(1.0-place)+s.r1*place)*(l.needles&&abs(s.axis.y)<0.95 ? 0.30 : 1.0)*(1.0+0.65*root)*(1.0+collar)
+	if child {
+		// The open foot of a branch lies wholly inside its parent: a wider ring would be a shelf on the bark.
+		let out = tree_curves.within(t*s.length/max(8.0, s.collar.radius*1.2), 0.0, 1.0)
+		let share = _smooth(out)
+		radius = min(radius, s.collar.radius*0.65)*(1.0-share)+radius*share
+		let tip = tree_curves.within((place-0.8)*5.0, 0.0, 1.0)
+		radius *= 1.0-s.taper*tip*tip*(3.0-2.0*tip)
+	}
+	var jut: f32 = 0.0
+	if s.broken>0.0 { // the last half metre of a break is jagged, never an open tube
+		let wide = tree_curves.within(55.0/max(1.0, s.length*s.grown), 0.02, 0.35)
+		let tip = tree_curves.within((place-(1.0-wide))/wide, 0.0, 1.0)
+		if !child { radius *= 1.0-0.75*s.broken*tip*tip*(3.0-2.0*tip) }
+		jut = max(s.r0, s.r1)*1.1*s.broken*tip*tip
+	}
+	return _Ring {
+		middle: tree_curves.sample(w.curves, s.i, t)+vectors.up(child ? 0.0 : -15.0*root), shift: vectors.up(0.0), east, north, splinter: way, radius,
+		jut, push: 0.0, fade: 0.0, shrink: 1.0
+	}
+}
+
+fn _plain_ring(w: _Work, s: _Stem, t: f32) -> _Ring {
+	let l = w.l
+	let needle = l.needles&&abs(s.axis.y)<0.95
+	let root: f32 = l.flare&&(l.compact||l.broad)&&s.b.parent<0 ? math.exp(-t*12.0) : 0.0
+	let sag: f32 = needle ? s.length*0.12 : 0.0
+	let middle = s.start+s.line*t+vectors.up(-sag*math.sin(_TURN*0.5*t)-15.0*root)
+	let radius = (f32(s.b.from)*(1.0-t)+f32(s.b.to)*t)*(needle ? 0.30 : 1.0)*(1.0+0.65*root)
+	return _Ring { middle, shift: vectors.up(0.0), east: s.east, north: s.north, splinter: vectors.up(0.0), radius, jut: 0.0, push: 0.0, fade: 0.0, shrink: 1.0 }
+}
+
+// How far roots stand out at each angle.
+fn _lobes(seed: u64, angles: [f32]) -> [f32] {
+	let roots = 5+int(trees.mix(seed)%3)
+	let phase = f32(int(trees.mix(seed^7919)%6283))*0.001
+	let out: [f32] = array(len(angles), 0.0)
+	for j in 0..roots {
+		let h = trees.mix(seed^u64(j+1)*104729)
+		let jitter = (f32(int(h%1001))/1000.0-0.5)*0.45
+		let heading = phase+_TURN*(f32(j)+jitter)/f32(roots)
+		let strength = 0.7+f32(int((h>>16)%1001))/1000.0*0.6
+		for k in 0..len(angles) { out[k] += strength*math.pow(max(0.0, math.cos(angles[k]-heading)), 24.0) }
+	}
+	return out
+}
+
+fn _jags(s: _Stem, h: u64, angles: [f32]) -> [f32] {
+	if s.broken<=0.0 { return array(len(angles), 0.0) }
+	let phase = f32(int(trees.mix(h)%6283))*0.001
+	return map(angles, a => 0.5+0.3*math.sin(3.0*a+phase)+0.2*math.sin(7.0*a+2.0*phase))
+}
+
+fn _tube(w: _Work, i: int) {
+	let l = w.l
+	let b = w.tree.branches[i]
+	let child = b.parent>=0
+	// Far away the picture of a bough has its wood in it.
+	if l.compact&&l.sprays==1&&child { return }
+	let start = tree_curves.foot(b)
+	let line = vectors.vec(f32(b.x1), f32(b.y1), f32(b.z1))-start
+	let length = tree_curves.long_of(line)
+	if length<=0.001 { return }
+	let axis = line*(1.0/length)
+	let helper = abs(axis.y)<0.9 ? vectors.up(1.0) : vectors.vec(1.0, 0.0, 0.0)
+	let east = tree_curves.unit(vectors.cross(axis, helper))
+	let taper = w.aged ? w.age.taper[i] : 0.95
+	let broken: f32 = !w.aged ? 0.0 : child ? tree_curves.within((0.95-taper)/0.55, 0.0, 1.0) : tree_curves.within(taper/0.55, 0.0, 1.0)
+	let s = _Stem {
+		i, b, start, line, axis, helper, east, north: tree_curves.unit(vectors.cross(axis, east)), length,
+		grown: w.aged ? w.age.visible[i] : 1.0, r0: w.aged ? w.age.from[i] : f32(b.from), r1: w.aged ? w.age.to[i] : f32(b.to), taper, broken,
+		collar: _collar(w, b)
+	}
+	let twig = l.broad&&child
+	let thick = max(b.from, b.to)
+	let rooted = l.roots&&l.flare&&!child&&(l.broad||l.needles)
+	let sides = rooted ? (l.sides>=6 ? 48 : l.sides>=4 ? 32 : 16) : twig ? min(l.sides, thick<=2 ? 3 : thick<=5 ? 4 : thick<=12 ? 5 : 8) : l.sides
+	let rings = l.curved ? w.curves.rings[i] : rooted ? (l.sides>=6 ? 10 : l.sides>=4 ? 6 : 3) : twig ? 1 : l.needles||l.broad ? l.rings : 1
+	let row = sides+1
+	let first = len(w.out.points)
+	let angles: [f32] = map(range(0, row), k => _TURN*f32(k)/f32(sides))
+	let cosines = map(angles, a => math.cos(a))
+	let sines = map(angles, a => math.sin(a))
+	let jag = _jags(s, rooted ? w.tree.seed^0x5eed : w.tree.seed^u64(i)*104729, angles)
+	let turn = _Turn { angles, cosines, sines, jag }
+	var far: f32 = 0.0
+	var before = vectors.up(0.0)
+	let spots: [f32] = []
+	if rooted { _rooted(w, s, rings, sides, turn) } else {
+		for ring in 0..rings+1 {
+			let step = f32(ring)/f32(rings)
+			var t = (l.compact||l.broad)&&!child ? step*step*step : step
+			var from = start+line*t
+			if l.curved {
+				t = tree_curves.ring_at(w.curves.spacing[i], step)
+				from = tree_curves.sample(w.curves, i, t*s.grown)
+				if ring>0 { far += tree_curves.long_of(from-before) }
+				before = from
+			}
+			push(spots, t)
+			let r = l.curved ? _curved_ring(w, s, t) : _plain_ring(w, s, t)
+			let v = l.curved ? far/100.0 : t*length/100.0
+			for k in 0..row {
+				let at = _on(r, cosines[k], sines[k], jag[k], 0.0)
+				_skin(w, i, at, r.east*cosines[k]+r.north*sines[k], f32(k)/f32(sides), v)
+			}
+		}
+	}
+	for ring in 0..rings {
+		for k in 0..sides {
+			let a = first+ring*row+k
+			_face(w, a, a+1, a+row)
+			_face(w, a+1, a+row+1, a+row)
+		}
+	}
+	if l.curved&&!rooted { _shade(w, s, first, rings, sides, spots) }
+	if len(w.age.bark)>0 { _paint(w, i, first) }
+}
+
+struct _Turn {
+	angles, cosines, sines, jag: [f32]
+}
+
+fn _rooted(w: _Work, s: _Stem, rings, sides: int, turn: _Turn) {
+	let left = map(turn.angles, a => a-0.001)
+	let right = map(turn.angles, a => a+0.001)
+	let seed = w.tree.seed
+	let lobes = _lobes(seed, turn.angles)
+	let lobes_left = _lobes(seed, left)
+	let lobes_right = _lobes(seed, right)
+	let jag_left = _jags(s, seed^0x5eed, left)
+	let jag_right = _jags(s, seed^0x5eed, right)
+	for ring in 0..rings+1 {
+		let step = f32(ring)/f32(rings)
+		let t = (w.l.curved ? tree_curves.ring_at(w.curves.spacing[s.i], step) : w.l.compact||w.l.broad ? step*step*step : step)*s.grown
+		let r = _root_ring(w, s, step)
+		let above = _root_ring(w, s, min(1.0, step+0.003))
+		let below = _root_ring(w, s, max(0.0, step-0.003))
+		for k in 0..sides+1 {
+			let c = turn.cosines[k]
+			let n = turn.sines[k]
+			let at = _on(r, c, n, turn.jag[k], lobes[k])
+			let around = _on(r, math.cos(right[k]), math.sin(right[k]), jag_right[k], lobes_right[k])-
+				_on(r, math.cos(left[k]), math.sin(left[k]), jag_left[k], lobes_left[k])
+			let along = _on(above, c, n, turn.jag[k], lobes[k])-_on(below, c, n, turn.jag[k], lobes[k])
+			let off = at-(s.start+s.line*t)
+			// The grain of the bark goes on over the shoulder: by height alone one row would cover a whole root.
+			let v = (at.y-s.start.y-max(0.0, sqrt(off.x*off.x+off.z*off.z)-s.r0))/100.0
+			_skin(w, s.i, at, tree_curves.unit(vectors.cross(around, along)), f32(k)/f32(sides), v)
+		}
+	}
+}
+
+fn _skin(w: _Work, i: int, at, normal: vectors.Vec, u, v: f32) {
+	push(w.out.points, tree_foliage.Skin { at, normal, u, v, material: tree_foliage.BARK, owner: i, colour: _WHITE })
+}
+
+fn _face(w: _Work, a, b, c: int) {
+	push(w.out.corners, a)
+	push(w.out.corners, b)
+	push(w.out.corners, c)
+}
+
+// Normals of the tube that is drawn, not of a smooth curve; near its parent the bark of a branch takes on the parent's.
+fn _shade(w: _Work, s: _Stem, first, rings, sides: int, spots: [f32]) {
+	tree_foliage.smooth(w.out, first, rings+1, sides)
+	if s.b.parent<0||s.collar.radius<=0.0 { return }
+	let row = sides+1
+	let c = s.collar
+	let begin = w.curves.start[s.i]
+	let reach = c.radius*8.0+s.r0*2.0
+	for i in 0..(rings+1)*row {
+		let q = w.out.points[first+i]
+		let from = q.at-c.middle
+		let away = from-c.axis*vectors.dot(from, c.axis)
+		let other = tree_curves.unit(tree_curves.unit(away)-c.axis*c.slope)
+		let own = q.at-tree_curves.sample(w.curves, s.i, spots[i/row]*s.grown)
+		// Only towards a normal that points out: hidden skin must never turn inside out.
+		if vectors.dot(other, own)<=0.0||vectors.dot(other, q.normal)<=0.0 { continue }
+		let edge = tree_curves.within((sqrt(vectors.dot(away, away))-c.radius)/max(2.0, f32(s.b.from)*1.8), 0.0, 1.0)
+		let end = tree_curves.within((tree_curves.long_of(q.at-begin)-reach*0.5)/max(1.0, reach*0.5), 0.0, 1.0)
+		let share = 0.5*_flip(edge*edge*(3.0-2.0*edge))*_flip(end*end*(3.0-2.0*end))
+		w.out.points[first+i].normal = tree_curves.unit(q.normal*(1.0-share)+other*share)
+	}
+}
+
+// The colour of a branch; moss gathers in patches where bark looks up. A patch belongs to a point, so it never flickers.
+fn _paint(w: _Work, i, first: int) {
+	let tint: long = w.age.bark[i]
+	let own = w.tree.seed^u64(i+1)*u64(0x9e3779b97f4a7c15)
+	for k in first..len(w.out.points) {
+		var moss: f32 = 0.0
+		if w.age.moss>0.0 {
+			let patch = f32(int(trees.mix(own^u64((k-first)/5)*7919)%1000))*0.001
+			moss = tree_curves.within((w.out.points[k].normal.y-0.15)*1.6, 0.0, 1.0)*tree_curves.within((w.age.moss*1.4-patch)*2.5, 0.0, 1.0)
+		}
+		w.out.points[k].colour = moss>0.0 ? _mix_colour(tint, w.age.moss_colour, moss) : tint
+	}
+}
+
+// A card from its foot, `across` it and `forward` along it.
+value struct _Card {
+	at, across, forward: vectors.Vec // half of the width, and the length
+	face: vectors.Vec
+	round: f32 // the height that its normals bulge from, or 0 for a flat card
+	u, v: f32 // of the picture's corner
+	owner: int
+	colour: long
+}
+
+fn _place_card(w: _Work, c: _Card) {
+	let first = len(w.out.points)
+	for k in 0..4 {
+		let side = k==0||k==3 ? c.at-c.across : c.at+c.across
+		let at = k<2 ? side : k==2 ? c.at+c.forward+c.across : c.at+c.forward-c.across
+		let normal = c.round>0.0 ? tree_curves.unit(c.face*0.35+tree_curves.unit(vectors.vec(at.x, c.round, at.z))*0.65) : c.face
+		push(w.out.points, tree_foliage.Skin {
+			at, normal, u: k==0||k==3 ? c.u+0.006 : c.u+0.494, v: k<2 ? c.v+0.494 : c.v+0.006, material: tree_foliage.LEAVES, owner: c.owner,
+			colour: c.colour
+		})
+	}
+	_square(w, first)
+}
+
+fn _square(w: _Work, a: int) {
+	_face(w, a, a+1, a+2)
+	_face(w, a, a+2, a+3)
+	if !w.l.two_sided { return }
+	_face(w, a+2, a+1, a)
+	_face(w, a+3, a+2, a)
+}
+
+fn _bits(t: trees.Tuft) -> long = long(t.bits)&0xffffffff
+
+// Sprays of a broad-leaved tree: each stem is on the twig that it belongs to.
+fn _broad(w: _Work, only, outer: int) {
+	let l = w.l
+	for k in 0..len(w.tree.leaves) {
+		let leaf = w.tree.leaves[k]
+		let i = leaf.branch
+		if only>=0&&i!=only||outer>=0&&k!=outer { continue }
+		// A view of an age never drops a card, it makes it small.
+		if !w.aged&&_bits(leaf)%1000>=l.cover||i<0||i>=len(w.tree.branches) { continue }
+		let b = w.tree.branches[i]
+		let line = tree_curves.way(b)
+		let axis = tree_curves.unit(line)
+		let start = tree_curves.foot(b)
+		let place = w.aged ? w.age.leaf_at[k] : station(leaf, b)
+		let grown = w.aged ? w.age.visible[i] : 1.0
+		let helper = abs(axis.y)<0.9 ? vectors.up(1.0) : vectors.vec(1.0, 0.0, 0.0)
+		let side = tree_curves.unit(vectors.cross(axis, helper))
+		let length = f32(leaf.radius)*2.0*(w.aged ? w.age.leaf_size[k] : 1.0)
+		let colour = len(w.age.tint)>0 ? w.age.tint[k] : _WHITE
+		for plane in 0..l.planes*l.sprays {
+			let spray = plane/l.planes
+			let at = tree_curves.within(place+(f32(spray)-f32(l.sprays-1)*0.5)*0.10*grown, 0.25*grown, grown)
+			let foot = l.curved ? tree_curves.sample(w.curves, i, at) : start+line*at
+			let way = l.curved ? tree_curves.tangent(w.curves, i, at) : axis
+			let over = l.curved ? tree_curves.unit(vectors.cross(way, helper)) : side
+			let shoot = trees.mix(u64(_bits(leaf))^u64(spray+1)*7919)
+			let lateral = (f32(int(shoot%1001))/1000.0-0.5)*1.3
+			let rise = f32(int((shoot>>16)%1001))/1000.0*0.9-0.15
+			let forward = tree_curves.unit(way*0.65+over*lateral+vectors.up(rise-1.1*l.droop))
+			let wide = tree_curves.unit(vectors.cross(forward, abs(forward.y)<0.9 ? vectors.up(1.0) : vectors.vec(1.0, 0.0, 0.0)))
+			let angle = f32(int(_bits(leaf)%6283))*0.001+f32(plane)*1.5707963
+			let across = tree_curves.unit(wide*math.cos(angle)+vectors.cross(forward, wide)*math.sin(angle))
+			_place_card(w, _Card {
+				at: foot, across: across*length*0.38, forward: forward*length, face: tree_curves.unit(vectors.cross(across, forward)),
+				round: w.tree.height*0.2, u: 0.0, v: f32(int(_bits(leaf)>>8&1))*0.5, owner: i, colour
+			})
+		}
+	}
+}
+
+// Where a tuft of leaves sits on its branch, 0 to 1 between the ends, and beyond them for one that is off its wood.
+fn station(leaf: trees.Tuft, b: trees.Bough) -> f32 {
+	let line = tree_curves.way(b)
+	let ll = vectors.dot(line, line)
+	return ll>0.001 ? vectors.dot(vectors.vec(f32(leaf.x-b.x0), f32(leaf.y-b.y0), f32(leaf.z-b.z0)), line)/ll : 1.0
+}
+
+fn _cell_u(cell: int) -> f32 = f32(cell%2)*0.5
+fn _cell_v(cell: int) -> f32 = f32(cell/2)*0.5
+
+// Sprays of needles grow from the curves of the same branches at all distances.
+fn _needles(w: _Work, only: int) {
+	let l = w.l
+	for i in 0..len(w.tree.branches) {
+		let b = w.tree.branches[i]
+		if only>=0&&i!=only { continue }
+		let line = tree_curves.way(b)
+		let length = tree_curves.long_of(line)
+		if length<2.0||abs(line.y)>length*0.95 { continue }
+		let axis = tree_curves.unit(line)
+		let side = tree_curves.unit(vectors.cross(axis, vectors.up(1.0)))
+		let h = trees.mix(w.tree.seed^unchecked(u64(b.y0))*7919^unchecked(u64(b.x1))*104729)
+		if h%1000>=u64(l.cover) { continue }
+		if l.compact {
+			_bough(w, i, h, axis, side, length)
+			if l.sprays==1 { continue }
+		}
+		for j in 0..l.sprays { _spray(w, i, j, h, line, axis, side, length) }
+	}
+	if only<=0&&l.compact&&l.leader { _leader(w) }
+}
+
+// The body of a bough, the same at all distances: near sprays break its outline and leave no gap at the trunk.
+fn _bough(w: _Work, i: int, h: u64, axis, side: vectors.Vec, length: f32) {
+	let foot = w.l.curved ? tree_curves.sample(w.curves, i, 0.0) : tree_curves.foot(w.tree.branches[i])
+	let forward = tree_curves.unit(axis+vectors.up(-w.l.droop*0.12))
+	let wide = tree_curves.within(length*0.58+78.0, 74.0, 270.0)
+	for plane in 0..2 {
+		let across = plane>0 ? tree_curves.unit(vectors.cross(forward, side)) : tree_curves.unit(side+vectors.up(0.25))
+		let cell = int((h>>(plane*8))%4)
+		_place_card(w, _Card {
+			at: foot, across: across*wide*0.5, forward: forward*(length+65.0), face: tree_curves.unit(vectors.cross(across, forward)),
+			round: w.tree.height*0.12, u: _cell_u(cell), v: _cell_v(cell), owner: i, colour: _WHITE
+		})
+	}
+}
+
+fn _spray(w: _Work, i, j: int, h: u64, line, axis, side: vectors.Vec, length: f32) {
+	let l = w.l
+	let along: f32 = l.sprays>1 ? f32(j)/f32(l.sprays-1) : 0.0
+	let t: f32 = l.sprays==1 ? 0.86 : !l.compact ? 0.20+0.78*along : l.sprays==3 ? 0.10+0.67*along : 0.12+0.70*along
+	let foot = l.curved ? tree_curves.sample(w.curves, i, t) : tree_curves.foot(w.tree.branches[i])+line*t+vectors.up(-length*0.12*math.sin(_TURN*0.5*t))
+	let way = l.curved ? tree_curves.tangent(w.curves, i, t) : axis
+	let over = l.curved ? tree_curves.unit(vectors.cross(way, vectors.up(1.0))) : side
+	// Fills the room between whorls, also at the short upper boughs.
+	let reach = tree_curves.within(max(0.0, w.tree.height-foot.y)*0.34+42.0, 48.0, 128.0)
+	let far = l.compact ? tree_curves.within(length*(0.69-0.33*t), reach, 220.0)*(1.1-0.27*t) : tree_curves.within(length*(0.60-0.30*t), 30.0, 170.0)
+	for hand in 0..2 {
+		let own = trees.mix(h+u64(j)*97+u64(2*hand))
+		let turn: f32 = hand==0 ? -0.72 : 0.72
+		let forward = tree_curves.unit(way*0.70+over*turn+vectors.up(-l.droop))
+		let tilt = f32(int((own>>8)%101)-50)*0.020 // no flat shelves
+		let base = tree_curves.unit(vectors.cross(forward, vectors.up(1.0))+vectors.up(tilt))
+		let wide = far*(0.62+0.12*f32(int(own%101))/100.0)*(l.compact ? 1.55 : 1.0)
+		let cell = int((own>>20)%4)
+		for plane in 0..l.planes {
+			let across = plane==0 ? base : tree_curves.unit(base*0.38+vectors.cross(forward, base)*0.92)
+			_place_card(w, _Card {
+				at: foot, across: across*wide*0.5, forward: forward*far, face: tree_curves.unit(vectors.cross(across, forward)),
+				round: l.compact ? w.tree.height*0.12 : 0.0, u: _cell_u(cell), v: _cell_v(cell), owner: i, colour: _WHITE
+			})
+		}
+	}
+}
+
+// Shoots at the top of the trunk: without them it would be a bare pole above the crown.
+fn _leader(w: _Work) {
+	let l = w.l
+	let many = l.sprays==1 ? 4 : l.sprays==3 ? 6 : 12
+	for i in 0..many {
+		let h = trees.mix(w.tree.seed^u64(i+1)*7919)
+		if h%1000>=u64(l.cover) { continue }
+		let a = _TURN*f32(int(h%65536))/65536.0
+		let c = math.cos(a)
+		let s = math.sin(a)
+		let y = w.tree.height-130.0+80.0*f32(i)/f32(many-1)
+		let length = w.tree.height-y+12.0
+		let wide = min(35.0, length*0.48)
+		let cell = int(h%4)
+		_place_card(w, _Card {
+			at: vectors.up(y), across: vectors.vec(s, 0.0, -c)*wide*0.5, forward: tree_curves.unit(vectors.vec(c*0.14, 1.0, s*0.14))*length,
+			face: tree_curves.unit(vectors.vec(c, 0.4, s)), round: 0.0, u: _cell_u(cell), v: _cell_v(cell), owner: len(w.tree.branches)-1, colour: _WHITE
+		})
+	}
+}
+
+// One capsule of hard wood for a body that touches the tree. This does reach the simulation: all of it is `sqrt`, sums and products,
+// but for the bend of limbs and the foot of a trunk, which take a sine and a cube root of the system.
+value struct Capsule {
+	a, b: vectors.Vec
+	radius: f32
+	branch: int
+}
+
+value struct Hard {
+	thinnest, highest, share, most: int // cm, cm, 1/1000 of the radius that shows, how many
+	trunk: bool
+}
+
+// Capsules along the curves that the bark follows, as thick as their thinner end, so they never stand out of it. One more than
+// `most` if there would be too many; nothing for a branch before its parent.
+fn capsules(tree: Tree, l: tree_curves.Look, h: Hard, age: Age, aged: bool) -> [Capsule]? {
+	let out: [Capsule] = []
+	let made = tree_curves.curves(l.curved||aged ? tree.branches : [], tree.seed, l)
+	if let curves = made {
+		let scale = f32(h.share)*0.001
+		for i in 0..len(tree.branches) {
+			let b = tree.branches[i]
+			let line = tree_curves.way(b)
+			let ll = vectors.dot(line, line)
+			let grown = aged ? age.visible[i] : 1.0
+			let r0 = aged ? age.from[i] : f32(b.from)
+			let r1 = aged ? age.to[i] : f32(b.to)
+			if b.parent<0&&!h.trunk||ll*grown*grown<1.0 { continue }
+			if aged ? max(r0, r1)*scale<f32(h.thinnest) : max(b.from, b.to)<h.thinnest { continue }
+			let length = sqrt(ll)
+			let thin: f32 = !aged&&l.needles&&abs(line.y)<0.95*length&&b.parent>=0 ? 0.30 : 1.0
+			let curved = l.curved||aged
+			let rings = curved ? curves.rings[i] : max(1, min(8, int(length/150.0)+1))
+			for ring in 0..rings {
+				let s0 = f32(ring)/f32(rings)
+				let s1 = f32(ring+1)/f32(rings)
+				let t0 = curved ? tree_curves.ring_at(curves.spacing[i], s0) : s0
+				let t1 = curved ? tree_curves.ring_at(curves.spacing[i], s1) : s1
+				let radius = (r0*(1.0-t1)+r1*t1)*thin*scale
+				if radius<f32(h.thinnest) { break }
+				let a = curved ? tree_curves.sample(curves, i, t0*grown) : tree_curves.foot(b)+line*t0
+				let z = curved ? tree_curves.sample(curves, i, t1*grown) : tree_curves.foot(b)+line*t1
+				if min(a.y, z.y)>f32(h.highest) { continue }
+				push(out, Capsule { a, b: z, radius, branch: i })
+				if len(out)>h.most { return out }
+			}
+		}
+		return out
+	}
+	return none
+}
+
+// Crossed cards at each tuft.
+fn _tufts(w: _Work, only, outer: int) {
+	for k in 0..len(w.tree.leaves) {
+		let leaf = w.tree.leaves[k]
+		if only>=0&&leaf.branch!=only||outer>=0&&k!=outer||_bits(leaf)%1000>=w.l.cover||leaf.radius<=0 { continue }
+		let at = vectors.vec(f32(leaf.x), f32(leaf.y), f32(leaf.z))
+		for plane in 0..w.l.planes {
+			let side = (plane==0 ? vectors.vec(1.0, 0.0, 0.0) : vectors.vec(0.0, 0.0, 1.0))*f32(leaf.radius)
+			let up = vectors.up(f32(leaf.radius))
+			let normal = tree_curves.unit(vectors.cross(side, up))
+			let first = len(w.out.points)
+			for c in 0..4 {
+				let right = c==1||c==2
+				let foot = right ? at+side : at-side
+				push(w.out.points, tree_foliage.Skin {
+					at: c<2 ? foot-up : foot+up, normal, u: right ? 1.0 : 0.0, v: c<2 ? 0.0 : 1.0, material: tree_foliage.LEAVES, owner: leaf.branch, colour: _WHITE
+				})
+			}
+			_square(w, first)
+		}
+	}
+}
+
+// The mesh of a tree, or of its branch `only`; `outer` keeps of its leaves the last tuft alone. Nothing for a branch before its parent.
+// `aged` says that `age` holds a view; the tree is then the grown one.
+fn mesh(tree: Tree, l: tree_curves.Look, only: int, outer: bool, age: Age, aged: bool) -> tree_foliage.Mesh? {
+	let none_yet = tree_curves.Curves { start: [], rings: [], spacing: [], first: [], at: [], points: [], bends: [] }
+	var curves = none_yet
+	if l.curved {
+		let made = tree_curves.curves(tree.branches, tree.seed, l)
+		if let c = made { curves = c } else { return none }
+	}
+	let w = _Work { out: tree_foliage.Mesh { points: [], corners: [] }, tree, l, age, aged, curves }
+	var last = -1
+	if outer&&only>=0 {
+		for k in 0..len(tree.leaves) { if tree.leaves[k].branch==only { last = k } }
+	}
+	for i in 0..len(tree.branches) {
+		if only<0||i==only { _tube(w, i) }
+	}
+	if l.broad { _broad(w, only, last) } else if l.needles { _needles(w, only) } else { _tufts(w, only, last) }
+	return w.out
+}

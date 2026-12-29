@@ -31,7 +31,7 @@ LIBRARIES = {
 }
 ONLY_64_BITS = {"nemi_gfx_fdg"}  # Vulkan of Fledge's std: its handles are pointers, which are too small on 32 bits
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
-VALUES = re.compile(r"^static (S_\w+ f_\w+\()", re.M)
+VALUES = re.compile(r"^static ((?:S_\w+|u?int(?:8|32|64)_t|double|float) f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
@@ -75,7 +75,8 @@ def with_likely_loops(code):
 
 def with_inlined_values(code):
     """GCC inlines a function that is not marked only if it is tiny, and a vector or a matrix that a call gives back goes through
-    memory. Marked as in C++, code with vectors takes about two thirds of the time. Clang does this without the mark."""
+    memory. Marked as in C++, code with vectors takes about two thirds of the time, and code with numbers a tenth less. The library does
+    not grow by it. Clang does this without the mark."""
     return VALUES.sub(r"static inline \1", code)
 
 
@@ -91,6 +92,27 @@ def stub_tools(folder):
     for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld", "ar", "ranlib", "ld", "objcopy", "strip"):
         shutil.copy(clang, clang.parent / tool)
     return clang.parent.parent
+
+
+def differences(a, b):
+    """The opcodes of difflib for two files of C that are nearly the same: first by functions, then by lines in those that
+    differ. By lines alone it takes minutes."""
+    def parts(lines):
+        starts = [0] + [i for i, line in enumerate(lines) if i and line.startswith("static ") and line.endswith("{")]
+        return list(zip(starts, starts[1:] + [len(lines)]))
+
+    parts_a, parts_b = parts(a), parts(b)
+    texts = (["\n".join(lines[i:j]) for i, j in found] for lines, found in ((a, parts_a), (b, parts_b)))
+    for kind, i, j, k, m in difflib.SequenceMatcher(None, *texts, autojunk=False).get_opcodes():
+        # a run of functions as lines; `parts` cover all lines without gaps
+        from_a, from_b = (found[n][0] if n < len(found) else len(lines) for found, n, lines in ((parts_a, i, a), (parts_b, k, b)))
+        to_a = parts_a[j - 1][1] if j > i else from_a
+        to_b = parts_b[m - 1][1] if m > k else from_b
+        if kind == "equal":
+            yield kind, from_a, to_a, from_b, to_b
+            continue
+        for inner, o, p, q, r in difflib.SequenceMatcher(None, a[from_a:to_a], b[from_b:to_b]).get_opcodes():
+            yield inner, from_a + o, from_a + p, from_b + q, from_b + r
 
 
 def portable(name, wide, narrow, made_by):
@@ -111,7 +133,7 @@ def portable(name, wide, narrow, made_by):
         "#define __int128 _BitInt(128)",
         "#endif",
     ]
-    for kind, a, b, c, d in difflib.SequenceMatcher(None, wide, narrow).get_opcodes():
+    for kind, a, b, c, d in differences(wide, narrow):
         if kind == "equal":
             out += wide[a:b]
             continue

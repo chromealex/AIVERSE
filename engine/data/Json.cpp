@@ -262,18 +262,22 @@ bool Json::operator==(const Json& o) const {
 namespace {
 void escapeTo(std::string& out, const std::string& s) {
     out += '"';
-    for (unsigned char c : s) {
+    size_t from = 0;    // plain characters go over together
+    for (size_t i = 0; i < s.size(); ++i) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        if (c >= 0x20 && c != '"' && c != '\\') continue;
+        out.append(s, from, i - from);
+        from = i + 1;
         switch (c) {
             case '"': out += "\\\""; break;
             case '\\': out += "\\\\"; break;
             case '\n': out += "\\n"; break;
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); out += b; }
-                else out += char(c);
+            default: { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); out += b; }
         }
     }
+    out.append(s, from, s.size() - from);
     out += '"';
 }
 

@@ -10,6 +10,8 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Voice through the network: packets, the buffer against uneven arrival, who hears whom | `engine/fledge/voice_net.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceRelay.cpp` |
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
+| Pictures and clock of a video: colours between YUV and RGBA, half size, which picture is due, the sound as the clock, plain sound, choice of a camera's mode; recording: size, which pictures are taken, what an instant replay keeps and how it becomes a file | `engine/fledge/video_colour.fdg`, `video_play.fdg`, `clip.fdg` | C++ of `engine/video/VideoColor.h`, `VideoClock.h`, `VideoAudio.h`, `VideoSystem.cpp`, `CameraCapture.cpp`, `ClipRecorder.cpp`, but for encoders, files and threads |
+| Calls to servers (gRPC): packed headers, HTTP/2, HTTP/1.1 as it comes in, pieces of messages, addresses, results, when a call is tried again | `engine/fledge/hpack.fdg`, `grpc_link.fdg`, `grpc_text.fdg`, `net_web.fdg` | C++ of `engine/grpc/Hpack.cpp`, `Http2.cpp`, `Http1.cpp`, `GrpcUtil.cpp`, `Transport.h` |
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
@@ -28,6 +30,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Sounds of a game from audio.json: which one plays, how loud, limits, settings; the lines that characters speak | `engine/fledge/sound_bank.fdg`, `sound_choice.fdg`, `speech_line.fdg` | C++ of `engine/audio/AudioEngine.cpp`, `SpeechPlayer.cpp`, but for files, handles and devices |
 | A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
 | The room that a phone sees: planes, what a ray meets, things kept in place; the camera, its picture, the light and the distances; films of all that; frames of WebXR; what OpenXR is asked for; the player in Studio | `engine/fledge/ar.fdg`, `ar_camera.fdg`, `ar_record.fdg`, `webxr.fdg`, `xr_runtime.fdg`, `xr_tools.fdg`, `places.fdg` | C++ of `engine/xr/ArSession.h`, `ArNativeMapping.h`, `ArProbe.h`, `WebXrProtocol.h`, `XrTools.h`, `XrHaptics.h`, `OpenXrBindings.h`, but for entities and the calls of ARKit, ARCore, WebXR and OpenXR |
+| The platforms: JSON of plugins, names and codes of keys on every system, settings of the window and the graphics, typed text, places of content, laptops with two GPUs, held keys and fingers, the headset that keyboard and mouse drive | `engine/fledge/plugin_text.fdg`, `key_codes.fdg`, `game_settings.fdg`, `host_rules.fdg`, `sim_headset.fdg` | C++ of `engine/platform/PluginJson.cpp`, `KeyNames.h`, `LinuxKey.h`, `WindowSettings.h`, `GraphicsSettings.h`, `GpuSettings.h`, `WindowPresence.h`, `InputWatchdog.h`, `GpuOffload.h`, `XrSimulator.h` and the same rules inside `Platform*.cpp`, `.mm` |
 
 ## Measurements and differences
 
@@ -122,3 +125,25 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - The player in a headset: 4 000 random ticks and 12 000 random frames give the same as the C++, with gcc and clang. A frame with everything at
   once (input, rig, both hands, an arc, five panels) takes 1.1 to 1.2 times as long: 0.3 to 0.6 µs more, the price of 15 calls.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for the player in a headset: a few numbers in a frame.
+- The platforms: the same texts, keys and numbers as in the C++, 6 million values with gcc and clang. The code of a key of the system takes
+  3 ns (C++ 10 to 20), a long typed text 0.7 times as long, large JSON the same.
+- Slower, all of them once for an event or a frame, by the price of a call: a frame's time 13 ns (C++ 2), a moving finger 26 ns (1 to 2), a key
+  of the browser 70 ns (37), a small message to a plugin 0.7 µs (0.2), the settings of the window 1.3 µs (0.3, once at the start). Pull requests
+  83, 86, 87 and 89 of chromealex/fledge make these calls cheaper. Saving a picture of 1920x1080 takes 4.7 ms (C++ 2.4 to 3.3) and 2.4 ms with
+  the version of Fledge that has pull request 79.
+- A code of the browser must be exact: before, "F1 " and "DigitA" were read as F1 and A. No browser sends them.
+- These parts of `engine/platform` stay a thin layer of C++ over the system: windows, their loops and pads, plugins as libraries (locks and
+  callbacks), crash reports (a signal handler must not ask for memory), heat and battery, files and folders.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for the platforms: a few numbers and texts in a frame.
+- Pictures of a video and recording: the same bits, and the same files of 60 recordings, as with the C++, with gcc and clang. A picture of
+  1920x1080 to NV12 takes 5.7 ms (C++ 12 to 29), to RGBA 5.8 ms (6.7 to 9.6), to half its size 1.3 ms (1.9 to 3.9), a picture of an instant replay of
+  30 s 9.8 µs (12). Writing plain sound takes 0.8 times as long, reading it 1.15 times.
+- Slower by the price of a call, once for each picture: the clock 30 ns (C++ 2), the choice of the picture 22 ns (2), the voice as the clock 29 to 75 ns (2 to 4).
+- `GPU-TWIN` of the colours: `engine/compute/shaders/video_colors.fdg`, as before. JPEG stays the C library stb. The module `image` of Fledge writes JPEG
+  2.6 times as fast, but the C that the compiler gives out does not hold it; a package for JPEG in Fledge is the next step there.
+- gRPC: the same bytes, events and texts as the C++ with gcc and clang (first number: C++ of the two). A call with its answer over HTTP/2
+  4.8 µs (4.3 to 7.1); with 100 kB each way 9.5 µs (41 to 49), with 4 MB 1.7 ms (25 to 26). Headers written 1.1 µs (1.4 to 2.2), read 2.0 µs
+  (1.9 to 3.2), all from the table 0.24 µs (0.15 to 0.2). An answer of HTTP/1.1 0.42 µs (0.32 to 0.48), one in 50 chunks 2.2 µs (4.3 to 6.4). A frame of
+  WebSocket with 4 kB 0.36 µs (3.4 to 6.6).
+- Slower by the price of a call: one message taken out of the stream 34 ns (9), the text of a time 34 ns (8 to 16), the address of a channel
+  240 ns (31 to 49), which is now read once and not for each call. 100 messages in one piece take 0.9 to 1.0 µs (0.5 to 0.6).

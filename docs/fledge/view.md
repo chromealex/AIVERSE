@@ -10,11 +10,18 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Interface: words of the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
 | Picture of a flat map: ground, fog, dots, marks, frame | `minimap.fdg` | the drawing in `PlanarMinimap.h` |
 | Particles: descriptions of effects, reading and writing | `fx_effect.fdg`, `fx_read.fdg`, `fx_write.fdg` | the reading, checks and writing in `FxEffect.cpp` |
+| Graphs of effects: values and functions | `graph_values.fdg`, `json_tree.fdg` | `SpectraValueGraph.h` |
+| Graphs of effects: modules, links, programs, the way of particles | `effect_graph.fdg` | `VfxGraph.h`, `SpectraGraphV2.h`, `SpectraRuntimeCodegen.h` |
+| Graphs of effects: inputs from the game and their sources | `graph_inputs.fdg` | the readers in `SpectraInstanceParameters.h`, `SpectraDataInterfaces.h` |
+| Graphs of effects: nodes and steps of the editor | `graph_nodes.fdg`, `graph_edit.fdg`, `graph_volume.fdg` | `SpectraAuthoring.h`, `SpectraModuleSchema.h`, the presets in `SpectraVolumeGraph.h` |
 | Particles: built-in forms and pictures | `fx_shapes.fdg` | `FxMeshes.cpp`, the pictures in `FxNoise.h` |
 | Particles: effects as rows of numbers | `fx_table.fdg` | the curves and tables that `ParticleSystem.cpp` prepared |
 | Particles: births, forms, bursts, rates | `fx_spawn.fdg` | `FxEmit.cpp` |
 | Particles: steps, noise, forces, collisions, triggers, trails | `fx_step.fdg`, `fx_world.fdg` | the steps in `ParticleSystem.cpp`, `FxNoise.h`, `SpectraStaticSphereCollision.h` |
 | Particles: drawing (corners of pictures, trails, ribbons, meshes; order; lights) | `fx_draw.fdg` | the calculations in `FxRender.cpp` |
+| 2D skeletons: reading JSON and atlases | `spine_rig.fdg` | `SpineData.cpp`, `SpineData.h` |
+| 2D skeletons: pose, constraints, paths, clipping, triangles | `spine_pose.fdg` | the calculations in `SpineSkeleton.cpp` |
+| 2D skeletons: animations, mixes, queues, events | `spine_play.fdg` | `AnimationState` in `SpineSkeleton.cpp` |
 | Particles: programs of an effect | `particle_program.fdg` | the evaluation in `SpectraParticleProgram.h` |
 
 What is left of these headers passes the data on. `EffectFile.cpp` takes an effect over in the binary form of the module `reflect`, so the order of
@@ -36,17 +43,31 @@ Linux, x64, Release, GCC. Every result is equal to that of the C++ in every bit:
 | Picture of a map | 212 us | 141 us |
 | Stretched picture | 6.6 us | 5.6 us |
 | File of an effect to the effect | 75 us | 68 us |
-| Effect from a `Json` that is there | 57 us | 71 us |
+| Effect from a `Json` that is there | 57 us | 74 us |
 | Effect to `Json` | 99 us | 74 us |
-| One move of a finger | 33 ns | 88 ns |
-| Pictures of particles, once at start | 0.39 ms | 0.51 ms |
-| Form of a particle, once at start | 0.4 to 7 us | 0.6 to 19 us |
+| One move of a finger | 31 ns | 50 ns |
+| Pictures of particles, once at start | 0.36 ms | 0.26 ms |
+| Form of a particle, once at start | 0.3 to 4.2 us | 0.2 to 2.4 us |
 
-The last three rows are slower, but each runs once for an input event or once at start. Reading from a `Json` is slower because it becomes a
-text first; the game reads from files, only the editor and compiled graphs have a `Json`.
+These numbers are with the cheaper calls of chromealex/fledge PR 89. A move of a finger is slower by the call itself; the memory of the
+finger is one row for that reason. An effect from a `Json` is slower because it becomes a text first. Only the editor has a `Json`; the game
+reads files, and graphs give a text.
 
 Differences in the descriptions of effects: a number with an exponent is taken (before, it threw), a limit of a million is written
 `1000000` in a fault and not `1e+06`, and faults of shader graphs, particle programs and files of distances come after the others.
+
+### Graphs of effects
+
+170000 graphs of a random generator, about 60 % of them with faults, gave the same effect or the same errors as the C++. From a `Json` of a graph to
+the effect it takes 0.69 of the time for the examples in `examples/spectrafx` (930 us before, 637 now for all): 0.37 with functions, 0.71 to
+0.84 for most. Only the refusal of a graph that the C++ refused at its first key is slower, 6 to 33 us, because the graph is read as a whole.
+
+Differences: a function may stand in the arguments of a call of itself, `twice(twice(x))`, which the C++ took for a recursion; a number with an
+exponent is taken, where the C++ threw. The memory of a graph's values is one map by node and age, as before, so shared values are
+calculated once.
+
+The list of nodes and 300000 random steps of the editor were the same too. A step takes 21 us instead of 4, because the graph goes over as
+a text; what a person does then compiles the graph, and that saves more. Only a node that is no object differs: it cannot be edited.
 
 ### Steps of particles
 
@@ -54,30 +75,33 @@ Random effects of two kinds, simple ones and ones with every module, ran in the 
 in every bit, with one exception, the noise. It is scaled once at the end and not at each of eight corners, which moves the last bit; against
 the old C++ with this one line changed it is equal too.
 
-Nanoseconds for a particle and a step, the best of 48 runs on a machine without other work:
+Nanoseconds for a particle and a step, the best of 36 runs, old and new in turns, with the cheaper calls of chromealex/fledge PR 89. The
+ratio of large effects moves by 0.1 from run to run:
 
 | Effect, particles | Before | Now | Ratio |
 | --- | --- | --- | --- |
-| arcane_portal, 10163 | 51.3 | 50.9 | 0.99 |
-| campfire, 1738 | 100.3 | 105.7 | 1.05 |
-| fireflies, 892 | 92.0 | 73.0 | 0.79 |
-| explosion_big, 630 | 12.1 | 12.1 | 1.00 |
-| arcane_motes, 530 | 92.7 | 89.2 | 0.96 |
-| floor_mist, 412 | 8.2 | 5.7 | 0.70 |
-| fire_smoke, 276 | 12.9 | 14.5 | 1.12 |
-| explosion, 204 | 12.7 | 12.3 | 0.97 |
-| level_up, 141 | 11.8 | 9.4 | 0.80 |
-| build_dust, 98 | 11.9 | 9.1 | 0.76 |
-| death_puff, 34 | 13.3 | 14.1 | 1.06 |
-| linear, 28 | 17.5 | 22.5 | 1.29 |
-| display, 28 | 14.2 | 22.6 | 1.59 |
-| hit_spark, 11 | 19.2 | 33.1 | 1.72 |
-| arrow_hit, 9 | 18.7 | 30.1 | 1.61 |
-| unit_ready, 4 | 27.3 | 53.1 | 1.95 |
+| arcane_portal, 10163 | 46.2 | 47.6 | 1.03 |
+| campfire, 1738 | 90.4 | 95.1 | 1.05 |
+| fireflies, 892 | 89.1 | 87.2 | 0.98 |
+| explosion_big, 630 | 9.6 | 9.2 | 0.96 |
+| arcane_motes, 530 | 81.6 | 80.7 | 0.99 |
+| floor_mist, 412 | 15.6 | 12.2 | 0.78 |
+| fire_smoke, 276 | 10.2 | 11.7 | 1.15 |
+| explosion, 204 | 10.1 | 9.3 | 0.92 |
+| level_up, 141 | 9.7 | 7.5 | 0.77 |
+| build_dust, 98 | 9.0 | 6.8 | 0.76 |
+| death_puff, 34 | 10.6 | 9.8 | 0.93 |
+| display, 28 | 13.9 | 17.0 | 1.22 |
+| linear, 28 | 13.8 | 17.0 | 1.23 |
+| hit_spark, 11 | 16.0 | 23.3 | 1.45 |
+| arrow_hit, 9 | 14.9 | 19.2 | 1.29 |
+| unit_ready, 4 | 22.5 | 36.3 | 1.61 |
+| all together | | | 1.02 to 1.08 |
+| 25 random simple effects | | | 1.05 |
+| 30 random effects with every module | 363 | 337 | 0.93 |
 
-Slower are random effects with every module at once (373 before, 426 now, 1.14), the fire with smoke, which has many plays with few
-particles each, and a world with fewer than 30 particles in all, where a step costs
-0.1 to 0.2 us more: that is the call itself.
+Slower are the fire with smoke, which has many plays with few particles each, and a world with fewer than 30 particles in all, where a step
+costs 0.07 to 0.1 us more: that is the call itself with its 21 rows. It goes when what calls it is in Fledge.
 
 A loop reads the head of an array once only if the array is a local and nothing in the loop calls a function of C, because that could change its
 length. So `_plain` in `fx_step.fdg` is for flat worlds; a curved world asks the engine where up is and goes through `_full`.
@@ -119,3 +143,26 @@ about 0.1 us for each: the call itself.
 
 A trail is one record that is sorted, not one for each of its pieces, and what an emitter says about looks is kept in locals until the
 emitter changes: reading rows of an array for each particle costs more than the arithmetic.
+
+### 2D skeletons
+
+12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and
+by Fledge: all numbers were equal in every bit. After that a curve finds its place by Newton steps, not by 20 halvings, so results of
+steep curves differ a little: of 1061 random skeletons 947 stay within 0.01 of the old numbers in everything (47 of these are refused by both), the rest has very steep curves, where both
+are equally far from the true value (the time is found to 0.00001). A triangle that a polygon cuts is no longer three new arrays.
+
+`SpineSkeleton.h` keeps the names. A skeleton is one set of rows for all who show it (`SkeletonData`), a pose is another (`Skeleton`), and each call
+gives both in place. Read animations and attachments through it; the lists of keys are no longer public.
+
+Nanoseconds for one step with drawing, the best of 9 runs on a machine without other work, with the calls of
+[Fledge PR 89](https://github.com/chromealex/fledge/pull/89):
+
+| Skeleton | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| 37 bones, a clipping polygon | 12146 | 7137 | 0.59 |
+| 60 bones | 4398 | 3470 | 0.79 |
+| 26 bones, all constraints | 5590 | 5691 | 1.02 |
+| random, 10 bones, a path | 1098 | 1258 | 1.15 |
+| `mini` of the tests, 4 bones | 640 | 749 | 1.17 |
+
+The smallest are 0.1 to 0.2 us slower: a call hands over 26 arrays.

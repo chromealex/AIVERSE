@@ -1,6 +1,7 @@
 #include "GameMenus.h"
 #include <RmlUi/Core/ElementDocument.h>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include "JsonModel.h"
 #include "UiLua.h"
@@ -101,6 +102,19 @@ struct GameMenus::Impl {
         return false;
     }
     void pushText(const char* json) { luaPushJson(L, Json::parse(json)); }
+    // A function of the game's scripts, "table.name". false: there is none
+    bool callLua(const std::string& name, const Json& args) {
+        const int count = int(args.items().size());
+        if (!script("call", 1, [&] {
+                luaL_checkstack(L, count + 4, "arguments");
+                lua_pushstring(L, name.c_str());
+                for (const Json& a : args.items()) luaPushJson(L, a);
+                return 1 + count;
+            })) return L && table != LUA_NOREF;   // it failed
+        const bool found = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        return found;
+    }
     void openLua();
 };
 thread_local GameMenus::Impl* GameMenus::Impl::running = nullptr;
@@ -132,7 +146,7 @@ void GameMenus::Impl::openLua() {
         const auto at = im.model.kept.find(key);
         if (at == im.model.kept.end()) return 0;
         if (lua_gettop(s) > 1) {
-            im.sent.erase(key);
+            std::erase_if(im.sent, [&](const auto& s) { return s.first == key || s.first.starts_with(key + "."); });
             im.model.set(key, luaToJson(s, 2));
         }
         luaPushJson(s, at->second);
@@ -161,6 +175,11 @@ bool GameMenus::init(Rml::Context* context, lua_State* L, Host asked) {
         .show = [](int64_t id, bool visible) { if (visible) Run::document(id)->Show(); else Run::document(id)->Hide(); },
         .front = [](int64_t id) { Run::document(id)->PullToFront(); },
         .close = [](int64_t id) { Run::document(id)->Close(); },
+        .part = [](int64_t id) -> const char* {
+            Impl& im = *Run::running;
+            im.given = Run::document(id)->GetAttribute<Rml::String>("menu", "");
+            return im.given.c_str();
+        },
         .value = [](const char* key, const char* json) {
             Impl& im = *Run::running;
             std::string& last = im.sent[key];
@@ -168,7 +187,8 @@ bool GameMenus::init(Rml::Context* context, lua_State* L, Host asked) {
             Json value = Json::parse(json);
             // a document may change parameters by itself, so only empty ones are surely the same
             last = std::string_view(key) == "params" && !value.members().empty() ? "" : json;
-            im.model.set(key, std::move(value));
+            if (const char* part = std::strchr(key, '.')) im.model.set(std::string(key, part), part + 1, std::move(value));
+            else im.model.set(key, std::move(value));
         },
         .profile = [](const char* json, bool save) {
             Impl& im = *Run::running;
@@ -196,6 +216,11 @@ bool GameMenus::init(Rml::Context* context, lua_State* L, Host asked) {
             const bool done = lua_toboolean(im.L, -1);
             lua_pop(im.L, 1);
             return done;
+        },
+        .call = [](const char* name) { return Run::running->callLua(name, Json::array()); },
+        .choice = [](const char* name, const char* which) {
+            Impl& im = *Run::running;
+            im.script("choice", 0, [&] { lua_pushstring(im.L, name); lua_pushstring(im.L, which); return 2; });
         },
         .event = [](const char* name, const char* json) {
             Impl& im = *Run::running;
@@ -239,6 +264,18 @@ bool GameMenus::init(Rml::Context* context, lua_State* L, Host asked) {
     im.context = context;
     im.host = std::move(asked);
     if (!im.model.open(context, "meta")) return false;
+    // data-event-click="call('shop.buy', it.id)", "open('shop')", "back()"
+    const auto bind = [&im](const char* event, const char* action) {
+        im.model.rml.BindEventCallback(event, [&im, action](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& given) {
+            Json args = Json::array();
+            for (size_t i = action ? 0 : 1; i < given.size(); ++i) args.push(fromVariant(given[i]));
+            const std::string name = action ? action : given.empty() ? "" : given[0].Get<Rml::String>();
+            if (!im.callLua(name, args)) im.tell("act", name, args.dump(-1));
+        });
+    };
+    bind("call", nullptr);
+    bind("open", "ui.open");
+    bind("back", "ui.back");
     nemi_menus_bind(&table);
     im.start("");
     if (!im.ask.fn) return false;
