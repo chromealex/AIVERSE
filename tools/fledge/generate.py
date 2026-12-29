@@ -93,6 +93,27 @@ def stub_tools(folder):
     return clang.parent.parent
 
 
+def differences(a, b):
+    """The opcodes of difflib for two files of C that are nearly the same: first by functions, then by lines in those that
+    differ. By lines alone it takes minutes."""
+    def parts(lines):
+        starts = [0] + [i for i, line in enumerate(lines) if i and line.startswith("static ") and line.endswith("{")]
+        return list(zip(starts, starts[1:] + [len(lines)]))
+
+    parts_a, parts_b = parts(a), parts(b)
+    texts = (["\n".join(lines[i:j]) for i, j in found] for lines, found in ((a, parts_a), (b, parts_b)))
+    for kind, i, j, k, m in difflib.SequenceMatcher(None, *texts, autojunk=False).get_opcodes():
+        # a run of functions as lines; `parts` cover all lines without gaps
+        from_a, from_b = (found[n][0] if n < len(found) else len(lines) for found, n, lines in ((parts_a, i, a), (parts_b, k, b)))
+        to_a = parts_a[j - 1][1] if j > i else from_a
+        to_b = parts_b[m - 1][1] if m > k else from_b
+        if kind == "equal":
+            yield kind, from_a, to_a, from_b, to_b
+            continue
+        for inner, o, p, q, r in difflib.SequenceMatcher(None, a[from_a:to_a], b[from_b:to_b]).get_opcodes():
+            yield inner, from_a + o, from_a + p, from_b + q, from_b + r
+
+
 def portable(name, wide, narrow, made_by):
     """One file for both sizes of a pointer. The compiler writes the sizes of array items as numbers, so the C for 64 bits
     corrupts arrays of texts, arrays and structs on 32 bits (WebAssembly, 32-bit ARM). Where the two differ, both stay."""
@@ -111,7 +132,7 @@ def portable(name, wide, narrow, made_by):
         "#define __int128 _BitInt(128)",
         "#endif",
     ]
-    for kind, a, b, c, d in difflib.SequenceMatcher(None, wide, narrow).get_opcodes():
+    for kind, a, b, c, d in differences(wide, narrow):
         if kind == "equal":
             out += wide[a:b]
             continue
