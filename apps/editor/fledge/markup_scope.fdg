@@ -1,0 +1,52 @@
+// What an offer of MARKUP to a running game is bound to: this build, the project as it is on the disk, this run of Studio. The page never says it.
+use digests
+use fs
+use game_data as data
+use live_session as live
+
+const _MOST: long = 16777216
+
+fn _is_mark(s: str, size: int) -> bool { // small hex digits, not all 0
+	if len(s)!=size { return false }
+	var is_zero = true
+	for c in s {
+		if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false }
+		if c!='0' { is_zero = false }
+	}
+	return !is_zero
+}
+
+// The digest of game.json as tools/agent_bridge/run_bridge.py makes it, "" without a good file.
+fn project_digest(project: str) -> str = _digest(fs.join(project, "game.json"))??""
+
+fn _digest(path: str) -> str! {
+	let i = fs.info(path)?
+	if !i.is_file||i.size==0||i.size>_MOST { return "" }
+	let text = fs.read(path, 0, i.size+1)?
+	return long(len(text))==i.size ? str(digests.hex(digests.sha256(data.bytes_of(text)), false)) : ""
+}
+
+// The name of a run of Studio from 16 bytes nobody can guess, "" if they are no good.
+fn run_name(random: [u8]) -> str {
+	let name = str(digests.hex(random, false))
+	return _is_mark(name, 32) ? name : ""
+}
+
+// `launched`: the digest of the project when the game began. None if the project has changed since.
+fn scope(build, launched, now, run: str, epoch: u64) -> live.Scope? {
+	if !_is_mark(build, 40)||!_is_mark(launched, 64)||launched!=now||!_is_mark(run, 32)||epoch==0 { return none }
+	return live.Scope { build, project: launched, session: run, epoch }
+}
+
+test "bound to one project" {
+	let dir = fs.temp_dir()?
+	assert project_digest(dir)==""
+	fs.write(dir+"/game.json", "{}")?
+	let now = project_digest(dir)
+	assert now=="44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+	let run = run_name(array(16, 7))
+	let build = join(map(range(0, 40), i => "a"), "")
+	assert run_name(array(16, 0))==""&&scope(build, now, now, run, 0)==none&&scope(build, now, "", run, 1)==none
+	assert (scope(build, now, now, run, 1)??live.Scope { build: "", project: "", session: "", epoch: 0 }).session==run
+	fs.remove(dir)?
+}

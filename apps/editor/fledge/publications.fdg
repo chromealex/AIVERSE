@@ -1,0 +1,84 @@
+// What the journals of publications have in common: a folder of the cache for each kind, one folder in it for each thing that is being made,
+// and beside it the folders of those that are finished ("-completed") and of those put aside ("-quarantine").
+//
+// GPU-TWIN: exempt — files.
+use fs
+use game_data as data
+use ops
+use project_journal as journal
+use safe_files as files
+
+const _MOST_FILE: long = 33554432
+const _MOST_SLOTS = 10000
+const _LOCK = "/asset-writer.lock"
+
+fn parsed(path: str, most: long, wrong: str) -> data.Node! {
+	if !files.is_plain(path)||fs.info(path)?.size>most { fail(wrong) }
+	if let j = data.parse(files.read(path)?) { return j } else why { fail(fs.base(path)+": "+why) }
+}
+
+fn version(j: data.Node) -> long = ops.whole_of(data.member(j, "version"), 0)
+
+// The folder of a kind.
+fn root(project, kind: str) -> str! {
+	let cache = project+"/"+journal.CACHE
+	if fs.is_link(cache)||fs.is_link(cache+"/"+kind) { fail("Unsafe publication journal path") }
+	return cache+"/"+kind
+}
+
+fn aside(project, kind: str) -> str! {
+	let dir = root(project, kind)?+"-quarantine"
+	if fs.is_link(dir) { fail("Unsafe quarantine directory") }
+	return dir
+}
+
+// The lock of everything that writes assets; its path, to give it back.
+fn take(project: str, disk: journal.Disk) -> str! {
+	if project==""||!fs.is_dir(project) { fail("Invalid project asset lock root") }
+	let cache = fs.real(project)?+"/"+journal.CACHE
+	if fs.is_link(cache) { fail("Unsafe project asset lock cache") }
+	fs.make_dir(cache)?
+	let lock = cache+_LOCK
+	if fs.is_link(lock)||fs.is_dir(lock) { fail("Legacy or unsafe asset lock; inspect offline") }
+	disk.lock(lock)?
+	return lock
+}
+
+fn hash(path: str) -> str! {
+	if !files.is_plain(path)||fs.info(path)?.size>_MOST_FILE { fail("Invalid publication file") }
+	return journal.digest(files.read(path)?)
+}
+
+// Moves a journal into a new folder of `into`: its name there, or "" if there are too many. What was there before stays.
+fn filed(folder, into: str) -> str! {
+	fs.make_dir(into)?
+	for i in 0.._MOST_SLOTS {
+		let name = fs.base(folder)+"-"+str(i)
+		if files.is_taken(into+"/"+name) { continue }
+		fs.make_dir(into+"/"+name)?
+		if let _ = fs.rename(folder, into+"/"+name+"/journal") { return name } else why {
+			if let _ = fs.remove(into+"/"+name) {}
+			fail(why)
+		}
+	}
+	return ""
+}
+
+// The journal of what is finished goes to the others.
+fn archive(folder: str) -> ! {
+	if !files.is_folder(folder) { fail("Invalid publication journal") }
+	let into = fs.dir(folder)+"-completed"
+	if fs.is_link(into) { fail("Unsafe publication archive") }
+	if filed(folder, into)?=="" { fail("Publication archive exhausted") }
+}
+
+// The folder of something put aside, whose journal went back: away if nothing else is in it.
+fn drop_slot(folder: str) {
+	if len(fs.list(folder)??["?"])==0 { if let _ = fs.remove(folder) {} }
+}
+
+// `path` without its end ".json".
+fn put_json(path: str, j: data.Node) -> ! {
+	fs.write(path+".tmp", data.indented(j, 2)+"\n")?
+	fs.rename(path+".tmp", path+".json")?
+}
