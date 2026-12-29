@@ -6,6 +6,7 @@
 #include "engine/world/VegetationOwnershipCatalog.h"
 
 #include "engine/render/TerraWeaveForestAdapter.h"
+#include "engine/world/TerraWeaveForestPlants.h"
 #include "engine/mechanics/world/AsyncChunkStream.h"
 #include "engine/world/TerraWeaveExclusions.h"
 #include "engine/spatial/OrderedCellMap.h"
@@ -61,37 +62,6 @@ struct ForestSceneStats {
     size_t removed = 0; // persisted hidden tree identities
     size_t scheduledRegrowth = 0; // persistent visual regrowth schedules
     uint64_t presentationTick = 0; // caller-provided deterministic tick
-};
-
-// A stable resource/tree identity for gameplay-driven removal and restoration.
-// The presentation forest does not own a gameplay entity for each tree.
-// Native games may serialize this POD key set alongside their save data.
-struct ForestTreeIdentity {
-    uint64_t key = 0;
-    uint32_t speciesId = 0;
-    constexpr bool operator<(const ForestTreeIdentity& other) const {
-        return speciesId == other.speciesId ? key < other.key :
-                                             speciesId < other.speciesId;
-    }
-    constexpr bool operator==(const ForestTreeIdentity&) const = default;
-};
-
-// Persistent sparse lifecycle presentation state, keyed by procedural tree ID.
-// The game owns authoritative harvesting, save/replication and actual growth
-// mechanics. The forest host only filters/scales instances on a supplied tick.
-struct ForestRegrowthSchedule {
-    ForestTreeIdentity tree{};
-    uint64_t regrowAtTick = 0;   // hidden before this tick
-    uint64_t matureAtTick = 0;   // fully grown on/after this tick
-    uint32_t initialScalePermille = 150; // relative to generated tree size
-    constexpr bool operator==(const ForestRegrowthSchedule&) const = default;
-};
-
-// Optional sparse author/simulation overrides; default per-plant age and
-// environmental values come from seeded FoliageInstance placement.
-struct ForestPlantCondition {
-    ForestTreeIdentity tree{};
-    PlantEnvironment environment{};
 };
 
 // Header-only native-project API. Call addSpecies before streamAt/uploadModels.
@@ -209,10 +179,8 @@ public:
         if(catalog==vegetationOwnership_)return true;
         if(catalog){
             if(!catalog->revision())return false;
-            for(const auto& [id,plant]:recruited_){
-                (void)id;
+            for(const auto& plant:plants_.recruitedPlants())
                 if(!catalog->owns(VegetationOwner::Forest,plant.xCm,plant.zCm))return false;
-            }
         }
         vegetationOwnership_=std::move(catalog);invalidate();return true;
     }
@@ -220,20 +188,7 @@ public:
     // Whole Forest-owned rectangles must lie in the authored finite scatter
     // domain. Reject non-aligned groups for this bounded reference route.
     bool coversVegetationOwnership(const VegetationOwnershipCatalog& catalog)const{
-        if(!catalog.revision()||finiteDomainCells_.empty())return false;
-        const int64_t side=settings_.chunkSizeCm;
-        for(const auto& group:catalog.groups()){
-            if(group.owner!=VegetationOwner::Forest)continue;
-            const auto& a=group.area;
-            if(a.minX%side||a.maxX%side||a.minZ%side||a.maxZ%side)return false;
-            const auto nx=(a.maxX-a.minX)/side,nz=(a.maxZ-a.minZ)/side;
-            if(nx<=0||nz<=0||uint64_t(nx)>finiteDomainCells_.size()||
-               uint64_t(nz)>finiteDomainCells_.size()||uint64_t(nx)*uint64_t(nz)>finiteDomainCells_.size())return false;
-            for(int64_t z=a.minZ/side;z<a.maxZ/side;++z)
-                for(int64_t x=a.minX/side;x<a.maxX/side;++x)
-                    if(!finiteDomainCells_.contains({x,z}))return false;
-        }
-        return true;
+        return catalog.revision()&&catalog.coveredBy(settings_.chunkSizeCm,finiteDomainCells_);
     }
 
     void setLandscapeSources(HeightSource height,
@@ -279,11 +234,12 @@ public:
         if(residentStarted_||gpuUploaded_||
            !finiteDomainCells_.empty()||cells.empty()||
            cells.size()>kForestSunVsmMaxChunks)return false;
-        const std::set<SunVsmForestCell> domain(cells.begin(),cells.end());
-        if(domain.size()!=cells.size())return false;
+        auto domain=cells;
+        std::sort(domain.begin(),domain.end());
+        if(std::adjacent_find(domain.begin(),domain.end())!=domain.end())return false;
         auto catalog=buildSunVsmFiniteCatalog(domain);
         if(!catalog)return false;
-        finiteDomainCells_=domain;finiteCatalog_=std::make_shared<const FiniteCatalog>(std::move(*catalog));
+        finiteDomainCells_=std::move(domain);finiteCatalog_=std::make_shared<const FiniteCatalog>(std::move(*catalog));
         finiteCatalogRevision_=revision_;++lumaPresentationRevision_;
         return true;
     }
@@ -292,8 +248,7 @@ public:
     bool hasSunVsmFiniteDomain()const noexcept{return !finiteDomainCells_.empty();}
     std::optional<VegetationOwnershipCatalog> buildVegetationOwnership(uint64_t revision,
             VegetationOwnershipRect domain)const{
-        const std::vector<SunVsmForestCell> cells(finiteDomainCells_.begin(),finiteDomainCells_.end());
-        return VegetationOwnershipCatalog::fromForestCells(revision,domain,settings_.chunkSizeCm,cells);
+        return VegetationOwnershipCatalog::fromForestCells(revision,domain,settings_.chunkSizeCm,finiteDomainCells_);
     }
     bool refreshSunVsmFiniteDomain() {
         if(finiteDomainCells_.empty()||!patches_.empty()||!asyncCatalog_.empty())return false;
@@ -319,40 +274,15 @@ public:
         }
         residentStarted_ = true;
         observer_ = camera;
-        const int64_t side = settings_.chunkSizeCm;
-        const int64_t cx = detail::floorDiv(camera.x, side);
-        const int64_t cz = detail::floorDiv(camera.z, side);
         using Key = std::pair<int64_t, int64_t>;
-        std::vector<Key> candidates;
-        const int64_t radius = settings_.radiusChunks;
-        spatial::visitCellRange(
-            std::array<int64_t,2>{cx-radius,cz-radius},
-            std::array<int64_t,2>{cx+radius,cz+radius},[&](const auto& key){
-                const int64_t x=key[0]*side,z=key[1]*side;
-                // Each scatter candidate samples +/-100cm for slope.
-                if (x < -kWorldLimitCm + 100 ||
-                    z < -kWorldLimitCm + 100 ||
-                    x + side > kWorldLimitCm - 100 ||
-                    z + side > kWorldLimitCm - 100)
-                    return;
-                if(!finiteDomainCells_.empty()&&!finiteDomainCells_.contains({key[0],key[1]}))return;
-                candidates.push_back({key[0],key[1]});
-        });
-        std::sort(candidates.begin(), candidates.end(),
-                  [cx, cz](Key a, Key b) {
-                      const int64_t ax = a.first - cx, az = a.second - cz;
-                      const int64_t bx = b.first - cx, bz = b.second - cz;
-                      const int64_t da = ax * ax + az * az;
-                      const int64_t db = bx * bx + bz * bz;
-                      return da == db ? a < b : da < db;
-                  });
-        if (candidates.size() > settings_.maxResidentChunks)
-            candidates.resize(settings_.maxResidentChunks);
+        const auto candidates = forestSquares(camera.x, camera.z, settings_.chunkSizeCm, settings_.radiusChunks,
+                                              settings_.maxResidentChunks, finiteDomainCells_);
         const std::set<Key> desired(candidates.begin(), candidates.end());
         for (auto it = patches_.begin(); it != patches_.end();) {
             if (!desired.contains(it->first)) it = patches_.erase(it);
             else ++it;
         }
+        decltype(captureSnapshot()) snapshot;
         for (const Key& key : candidates) {
             if (patches_.contains(key)) continue;
             if(finiteCatalog_&&finiteCatalogRevision_==revision_){
@@ -361,28 +291,8 @@ public:
                     patches_.emplace(key,found->second);continue;
                 }
             }
-            const int64_t minX = key.first * side;
-            const int64_t minZ = key.second * side;
-            auto instances = scatter(
-                settings_.terrain, settings_.biomes, settings_.scatter,
-                {minX, minZ, minX + side, minZ + side},
-                species_, exclusions_);
-            if (heightSource_ || placementFilter_ || placementMask_ || vegetationOwnership_) {
-                size_t write = 0;
-                for (auto instance : instances) {
-                    if(vegetationOwnership_&&!vegetationOwnership_->owns(VegetationOwner::Forest,instance.xCm,instance.zCm))continue;
-                    if (heightSource_)
-                        instance.heightCm = heightSource_(instance.xCm, instance.zCm);
-                    if (int64_t(instance.heightCm) < -kWorldLimitCm ||
-                        int64_t(instance.heightCm) > kWorldLimitCm)
-                        throw std::out_of_range("TerraWeave forest sampled height extent");
-                    if (placementMask_ &&
-                        placementMask_->excludes(instance.xCm, instance.zCm)) continue;
-                    if (placementFilter_ && !placementFilter_(instance)) continue;
-                    instances[write++] = instance;
-                }
-                instances.resize(write);
-            }
+            if (!snapshot) snapshot = captureSnapshot();
+            auto instances = preparePatch(*snapshot, key.first, key.second);
             patches_.emplace(key, std::move(instances));
         }
     }
@@ -393,10 +303,10 @@ public:
     // resident chunk or canceling in-flight worker jobs.
     void setPresentationTick(uint64_t tick) {
         ++lumaPresentationRevision_;
-        presentationTick_=tick;
+        plants_.tick=tick;
         adapter_.setPresentationTick(tick);
     }
-    uint64_t presentationTick() const { return presentationTick_; }
+    uint64_t presentationTick() const { return plants_.tick; }
     void setWind(ForestWindState value) {++lumaPresentationRevision_;adapter_.setWind(value);}
     const ForestWindState& wind() const {return adapter_.wind();}
     void setWindField(std::shared_ptr<const ForestWindField> field) {
@@ -436,144 +346,59 @@ public:
     // bounded so integer arithmetic is deterministic and overflow-free.
     void scheduleRegrowth(ForestRegrowthSchedule schedule) {
         ++lumaPresentationRevision_;
-        validateRegrowth(schedule);
-        if(regrowth_.size() >= 1000000 && !regrowth_.contains(schedule.tree))
-            throw std::length_error("TerraWeave regrowth state too large");
-        regrowth_[schedule.tree]=schedule;
-        removed_.erase(schedule.tree);
+        plants_.scheduleRegrowth(schedule);
     }
     bool cancelRegrowth(ForestTreeIdentity id) {
         ++lumaPresentationRevision_;
-        return regrowth_.erase(id)!=0;
+        return plants_.cancelRegrowth(id);
     }
     void setRegrowthSchedules(const std::vector<ForestRegrowthSchedule>& schedules) {
         ++lumaPresentationRevision_;
-        if(schedules.size()>1000000)
-            throw std::length_error("TerraWeave regrowth state too large");
-        std::map<ForestTreeIdentity,ForestRegrowthSchedule> replacement;
-        for(const auto& schedule:schedules) {
-            validateRegrowth(schedule);
-            if(!replacement.emplace(schedule.tree,schedule).second)
-                throw std::invalid_argument("TerraWeave duplicate regrowth key");
-        }
-        // Load replacement atomically after all validation succeeds.
-        for(const auto& [id,record]:replacement) {
-            (void)record;
-            removed_.erase(id);
-        }
-        regrowth_=std::move(replacement);
+        plants_.setRegrowthSchedules(schedules);
     }
-    std::vector<ForestRegrowthSchedule> regrowthSchedules() const {
-        std::vector<ForestRegrowthSchedule> out;
-        out.reserve(regrowth_.size());
-        for(const auto& [id,schedule]:regrowth_) {
-            (void)id;
-            out.push_back(schedule);
-        }
-        return out;
-    }
+    std::vector<ForestRegrowthSchedule> regrowthSchedules() const {return plants_.regrowthSchedules();}
 
     // Age/light/moisture/nutrients may change without rescattering foliage
     // or allocating ECS components for cosmetic plants. Stable identities are
     // caller-owned for save, replay and replication. Grass uses GrassPatch.
     void setPlantEnvironment(ForestTreeIdentity id,PlantEnvironment environment) {
         ++lumaPresentationRevision_;
-        if(!id.speciesId)throw std::invalid_argument("TerraWeave plant id");
-        (void)plantAppearance(environment); // validate before insertion
-        if(conditions_.size()>=1000000u && !conditions_.contains(id))
-            throw std::length_error("TerraWeave condition budget");
-        conditions_[id]=environment;
+        plants_.setPlantEnvironment(id,environment);
     }
-    void clearPlantEnvironment(ForestTreeIdentity id) {++lumaPresentationRevision_;conditions_.erase(id);}
+    void clearPlantEnvironment(ForestTreeIdentity id) {++lumaPresentationRevision_;plants_.clearPlantEnvironment(id);}
     void setPlantConditions(const std::vector<ForestPlantCondition>& conditions) {
         ++lumaPresentationRevision_;
-        if(conditions.size()>1000000u)
-            throw std::length_error("TerraWeave condition budget");
-        std::map<ForestTreeIdentity,PlantEnvironment> next;
-        for(const auto& condition:conditions) {
-            if(!condition.tree.speciesId)
-                throw std::invalid_argument("TerraWeave plant id");
-            (void)plantAppearance(condition.environment);
-            if(!next.emplace(condition.tree,condition.environment).second)
-                throw std::invalid_argument("TerraWeave duplicate plant condition");
-        }
-        conditions_.swap(next);
+        plants_.setPlantConditions(conditions);
     }
-    std::vector<ForestPlantCondition> plantConditions() const {
-        std::vector<ForestPlantCondition> out;
-        out.reserve(conditions_.size());
-        for(const auto& [id,environment]:conditions_)
-            out.push_back({id,environment});
-        return out;
-    }
+    std::vector<ForestPlantCondition> plantConditions() const {return plants_.plantConditions();}
 
     // Root support is calculated by the game/terrain owner *only when* a
     // soil region changes. Each tree/shrub gets one small RootState, not
     // repeated sampling on every frame. Gameplay consumes fall events.
     void setRootStates(const std::vector<RootState>& states) {
         ++lumaPresentationRevision_;
-        if(states.size()>1000000u)
-            throw std::length_error("TerraWeave root-state budget");
-        std::map<ForestTreeIdentity,RootState> next;
-        for(const auto& state:states) {
-            if(!state.speciesId || state.habit==PlantHabit::Grass ||
-               state.supportPermille>1000u)
-                throw std::invalid_argument("TerraWeave invalid root state");
-            if(!next.emplace(ForestTreeIdentity{state.plantKey,state.speciesId},
-                             state).second)
-                throw std::invalid_argument("TerraWeave duplicate root state");
-        }
-        adapter_.setRootStates(states);
-        rootStates_.swap(next);
+        auto checked=ForestPlants::checkedRootStates(states);
+        adapter_.setRootStates(checked);
+        plants_.setRootStates(std::move(checked));
     }
-    std::optional<RootState> rootState(ForestTreeIdentity id)const {
-        const auto it=rootStates_.find(id);
-        return it==rootStates_.end()?std::nullopt:
-            std::optional<RootState>(it->second);
-    }
-    std::vector<RootState> rootStates()const {
-        std::vector<RootState> out;
-        out.reserve(rootStates_.size());
-        for(const auto& [id,state]:rootStates_) {
-            (void)id;
-            out.push_back(state);
-        }
-        return out;
-    }
+    std::optional<RootState> rootState(ForestTreeIdentity id)const {return plants_.rootState(id);}
+    std::vector<RootState> rootStates()const {return plants_.rootStates();}
 
     // Dedicated fallen-tree visibility channel, independent of harvested
     // removals/regrowth. A rollback from fallen->standing cannot accidentally
     // resurrect a tree that gameplay harvested for another reason.
     void setFallenTrees(const std::vector<ForestTreeIdentity>& fallen) {
         ++lumaPresentationRevision_;
-        if(fallen.size()>1000000u)
-            throw std::length_error("TerraWeave fallen tree visibility budget");
-        std::set<ForestTreeIdentity> next;
-        for(const auto& id:fallen){
-            if(!id.key || !id.speciesId || !next.insert(id).second)
-                throw std::invalid_argument("TerraWeave duplicate/invalid fallen tree");
-        }
-        fallen_.swap(next);
+        plants_.setFallenTrees(fallen);
     }
-    std::vector<ForestTreeIdentity> fallenTrees()const{
-        return {fallen_.begin(),fallen_.end()};
-    }
+    std::vector<ForestTreeIdentity> fallenTrees()const{return plants_.fallenTrees();}
     // Natural ecological death is independent of harvesting and uprooting.
     // A dead tree cannot reappear merely because another tree regrows.
     void setDeadTrees(const std::vector<ForestTreeIdentity>& dead) {
         ++lumaPresentationRevision_;
-        if(dead.size()>1000000u)
-            throw std::length_error("TerraWeave dead forest tree budget");
-        std::set<ForestTreeIdentity> next;
-        for(const auto& id:dead){
-            if(!id.key || !id.speciesId || !next.insert(id).second)
-                throw std::invalid_argument("TerraWeave duplicate/invalid dead tree");
-        }
-        dead_.swap(next);
+        plants_.setDeadTrees(dead);
     }
-    std::vector<ForestTreeIdentity> deadTrees()const{
-        return {dead_.begin(),dead_.end()};
-    }
+    std::vector<ForestTreeIdentity> deadTrees()const{return plants_.deadTrees();}
 
     // Spawned saplings reuse the existing per-species Arbor mesh/impostor
     // and the ordinary Flora LOD batches. A separate sparse, CPU-authored
@@ -582,43 +407,12 @@ public:
         ++lumaPresentationRevision_;
         if(plants.size()>65536u)
             throw std::length_error("TerraWeave recruited sapling budget");
-        std::map<ForestTreeIdentity,FoliageInstance> next;
-        for(const auto& plant:plants){
-            if(vegetationOwnership_&&!vegetationOwnership_->owns(VegetationOwner::Forest,plant.xCm,plant.zCm))
+        if(vegetationOwnership_)for(const auto& plant:plants)
+            if(!vegetationOwnership_->owns(VegetationOwner::Forest,plant.xCm,plant.zCm))
                 throw std::invalid_argument("TerraWeave recruit outside Forest ownership");
-            if(!plant.key || !plant.speciesId ||
-               plant.habit==PlantHabit::Grass ||
-               plant.scalePermille==0 || plant.scalePermille>10000 ||
-               plant.xCm<-kWorldLimitCm || plant.xCm>kWorldLimitCm ||
-               plant.zCm<-kWorldLimitCm || plant.zCm>kWorldLimitCm ||
-               int64_t(plant.heightCm)<-kWorldLimitCm ||
-               int64_t(plant.heightCm)>kWorldLimitCm ||
-               plant.yawMilliDegrees>=360000 ||
-               !std::any_of(species_.begin(),species_.end(),
-                   [&](const FoliageSpecies& sp){
-                       return sp.id==plant.speciesId &&
-                              sp.habit==plant.habit;
-                   }))
-                throw std::invalid_argument("TerraWeave invalid/unregistered sapling");
-            const ForestTreeIdentity id{plant.key,plant.speciesId};
-            if(!next.emplace(id,plant).second)
-                throw std::invalid_argument("TerraWeave duplicated recruited sapling");
-        }
-        // One spatial bucket per EXISTING forest chunk. Runtime rendering
-        // can now visit at most the nearby stream radius (<=17x17 buckets)
-        // instead of scanning all 65k persistent recruits every frame.
-        std::map<std::pair<int64_t,int64_t>,
-                 std::vector<ForestTreeIdentity>> byChunk;
-        for(const auto& [id,plant]:next) {
-            const auto key=std::pair{
-                detail::floorDiv(plant.xCm,settings_.chunkSizeCm),
-                detail::floorDiv(plant.zCm,settings_.chunkSizeCm)};
-            byChunk[key].push_back(id);
-        }
-        recruited_.swap(next);
-        recruitedByChunk_.swap(byChunk);
+        plants_.setRecruitedPlants(plants,species_,settings_.chunkSizeCm);
     }
-    size_t recruitedPlantCount() const {return recruited_.size();}
+    size_t recruitedPlantCount() const {return plants_.recruitedPlants().size();}
 
     // Gameplay systems can call this on the owning update thread when a
     // tree is harvested/destroyed; the stable key survives chunk unloading.
@@ -626,72 +420,29 @@ public:
     // inventory, collision, save versioning or network replication.
     bool removeTree(ForestTreeIdentity id) {
         ++lumaPresentationRevision_;
-        if (!id.speciesId) throw std::invalid_argument("TerraWeave tree species");
-        if (removed_.size() >= 1000000 && !removed_.contains(id))
-            throw std::length_error("TerraWeave removed-tree state too large");
-        regrowth_.erase(id); // a new harvest cancels previously scheduled growth
-        return removed_.insert(id).second;
+        return plants_.removeTree(id);
     }
     bool restoreTree(ForestTreeIdentity id) {
         ++lumaPresentationRevision_;
-        const bool hadSchedule=regrowth_.erase(id)!=0;
-        const bool wasRemoved=removed_.erase(id)!=0;
-        return wasRemoved || hadSchedule;
+        return plants_.restoreTree(id);
     }
 
     void setRemovedTrees(const std::vector<ForestTreeIdentity>& ids) {
         ++lumaPresentationRevision_;
-        if (ids.size() > 1000000)
-            throw std::length_error("TerraWeave removed-tree state too large");
-        std::set<ForestTreeIdentity> replacement;
-        for (const auto& id : ids) {
-            if (!id.speciesId)
-                throw std::invalid_argument("TerraWeave tree species");
-            replacement.insert(id);
-        }
-        removed_ = std::move(replacement);
-        // Explicitly hidden trees take precedence over any loaded regrowth.
-        for(const auto& id:removed_)regrowth_.erase(id);
+        plants_.setRemovedTrees(ids);
     }
-    std::vector<ForestTreeIdentity> removedTrees() const {
-        return {removed_.begin(), removed_.end()};
-    }
+    std::vector<ForestTreeIdentity> removedTrees() const {return plants_.removedTrees();}
 
     std::vector<FloraBatch> visibleBatches() const {
         if (!residentStarted_) return {};
-        size_t count = 0;
-        for (const auto& [key, patch] : patches_) {
-            (void)key;
-            count += patch.size();
-        }
         std::vector<FoliageInstance> placements;
-        placements.reserve(count+std::min<size_t>(recruited_.size(),1024));
-        for (const auto& [key, patch] : patches_) {
-            (void)key;
-            for (const FoliageInstance& instance : patch) {
-                if(auto shown=presentationInstance(instance))
-                    placements.push_back(*shown);
-            }
-        }
+        for (const auto& [key, patch] : patches_) plants_.appendShown(patch, placements);
         // Recruits are sparse, persistent and rendered only by the
         // existing Arbor prototypes. The normal Flora distance/LOD cull
         // rejects those outside the visual forest radius.
-        const int64_t cx=detail::floorDiv(
-            observer_.x,settings_.chunkSizeCm);
-        const int64_t cz=detail::floorDiv(
-            observer_.z,settings_.chunkSizeCm);
-        const int64_t radius=settings_.radiusChunks;
-        spatial::visitCellRange(
-            std::array<int64_t,2>{cx-radius,cz-radius},
-            std::array<int64_t,2>{cx+radius,cz+radius},[&](const auto& key){
-                const auto found=recruitedByChunk_.find({key[0],key[1]});
-                if(found==recruitedByChunk_.end())return;
-                for(const auto& id:found->second){
-                    const auto& plant=recruited_.at(id);
-                    if(auto shown=presentationInstance(plant))
-                        placements.push_back(*shown);
-                }
-        });
+        const int64_t side=settings_.chunkSizeCm,radius=settings_.radiusChunks;
+        const int64_t x=(detail::floorDiv(observer_.x,side)-radius)*side,z=(detail::floorDiv(observer_.z,side)-radius)*side;
+        plants_.appendShown(plants_.recruitedIn({x,z,x+(2*radius+1)*side,z+(2*radius+1)*side}),placements);
         FloraView view = settings_.view;
         view.cameraXcm = observer_.x;
         view.cameraZcm = observer_.z;
@@ -709,26 +460,13 @@ public:
         if(radiusCm<=0 || radiusCm>10000000)
             throw std::invalid_argument("TerraWeave tree query radius");
         const int64_t radius=radiusCm;
-        const int64_t radiusSquared=radius*radius;
         std::optional<FoliageInstance> best;
-        int64_t bestDist=radiusSquared;
+        int64_t bestDist=radius*radius;
         const RectCm region{xCm-radius,zCm-radius,xCm+radius+1,zCm+radius+1};
-        auto consider=[&](const FoliageInstance& instance){
-            const int64_t dx=instance.xCm-xCm,dz=instance.zCm-zCm;
-            if(dx<-radius || dx>radius || dz<-radius || dz>radius)return;
-            const int64_t dist=dx*dx+dz*dz;
-            if(dist>bestDist)return;
-            const auto shown=presentationInstance(instance);
-            if(!shown)return;
-            if(!best || dist<bestDist ||
-               (dist==bestDist &&
-                ForestTreeIdentity{shown->key,shown->speciesId} <
-                ForestTreeIdentity{best->key,best->speciesId})){
-                best=*shown;bestDist=dist;
-            }
-        };
-        visitResidentRegion(region,consider);
-        visitRecruitedRegion(region,consider);
+        visitResidentRegion(region,[&](const auto& patch){
+            plants_.nearest(patch,xCm,zCm,radius,best,bestDist);
+        });
+        plants_.nearest(plants_.recruitedIn(region),xCm,zCm,radius,best,bestDist);
         return best;
     }
 
@@ -744,26 +482,13 @@ public:
         if(maxResults==0 || maxResults>100000)
             throw std::invalid_argument("TerraWeave tree query result budget");
         std::vector<FoliageInstance> results;
-        auto collect=[&](const FoliageInstance& instance,const char* overflow){
-            if(!region.contains(instance.xCm,instance.zCm))return;
-            const auto shown=presentationInstance(instance);
-            if(!shown)return;
-            if(results.size()==maxResults)throw std::length_error(overflow);
-            results.push_back(*shown);
-        };
-        visitResidentRegion(region,[&](const FoliageInstance& instance){
-            collect(instance,"TerraWeave tree query result overflow");
+        visitResidentRegion(region,[&](const auto& patch){
+            if(!plants_.inside(patch,region,maxResults,results))
+                throw std::length_error("TerraWeave tree query result overflow");
         });
-        visitRecruitedRegion(region,[&](const FoliageInstance& instance){
-            collect(instance,"TerraWeave recruited tree query overflow");
-        });
-        std::sort(results.begin(),results.end(),
-            [](const FoliageInstance& a,const FoliageInstance& b){
-                if(a.speciesId!=b.speciesId)return a.speciesId<b.speciesId;
-                if(a.key!=b.key)return a.key<b.key;
-                if(a.xCm!=b.xCm)return a.xCm<b.xCm;
-                return a.zCm<b.zCm;
-            });
+        if(!plants_.inside(plants_.recruitedIn(region),region,maxResults,results))
+            throw std::length_error("TerraWeave recruited tree query overflow");
+        ForestPlants::sort(results);
         return results;
     }
 
@@ -848,8 +573,8 @@ public:
         }
         const auto state = async_ ? async_->status() : world::AsyncChunkStream::Status{};
         return {patches_.size(), n, species_.size(), revision_,
-                state.preparing, state.discarded, removed_.size(),
-                regrowth_.size(), presentationTick_};
+                state.preparing, state.discarded, plants_.removedTrees().size(),
+                plants_.regrowthSchedules().size(), plants_.tick};
     }
 
     const ForestSceneSettings& settings() const { return settings_; }
@@ -883,7 +608,7 @@ private:
     // Cap candidate work before invoking canonical scatter, and keep the
     // exact raw placements once per generation, not a second generator.
     std::optional<FiniteCatalog> buildSunVsmFiniteCatalog(
-            const std::set<SunVsmForestCell>& domain) const {
+            const std::vector<SunVsmForestCell>& domain) const {
         const int64_t side=settings_.chunkSizeCm;
         const int64_t axis=(side+settings_.scatter.spacingCm-1)/
             settings_.scatter.spacingCm+2;
@@ -932,7 +657,7 @@ private:
         if(!gpuUploaded_||!residentStarted_||!finiteCatalog_||
            finiteDomainCells_.empty()||finiteCatalogRevision_!=revision_||
            finiteCatalog_->size()!=finiteDomainCells_.size()||!lumaPresentationRevision_||
-           !rootStates_.empty()||!recruited_.empty()||
+           !plants_.rootStates().empty()||!plants_.recruitedPlants().empty()||
            !std::isfinite(maxLocalWind)||maxLocalWind<0||maxLocalWind>1||
            origin.x<-kWorldLimitCm||origin.x>kWorldLimitCm||
            origin.y<-kWorldLimitCm||origin.y>kWorldLimitCm||
@@ -948,33 +673,31 @@ private:
         out.device=&device;out.wind=sceneWind;out.maxLocalWind=maxLocalWind;
         auto& radii=out.radii;
         uint64_t chunkId=0;
+        std::vector<uint64_t> species;
+        std::vector<float> speciesRadii;
         for(const auto& [key,patch]:*finiteCatalog_){
             ++chunkId;
             if(patch.empty())continue;
             ForestSunVsmChunkOccupancy chunk;chunk.chunkId=chunkId;
-            render::SunVsmWorldBounds box{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f}};
+            species.clear();speciesRadii.clear();
             for(const auto& raw:patch){
                 if(raw.habit==PlantHabit::Grass)return {};
+                if(std::find(species.begin(),species.end(),raw.speciesId)!=species.end())continue;
                 auto r=radii.find(raw.speciesId);
                 if(r==radii.end()){
                     const auto radius=adapter_.sunVsmFiniteSpeciesRadius(device,raw.speciesId,maxLocalWind);
                     if(!radius)return {};
                     r=radii.emplace(raw.speciesId,*radius).first;
                 }
-                // Appearance and regrowth only reduce raw scale. Roots
-                // and recruits can change the centre and refuse above.
-                const float extent=r->second*float(raw.scalePermille)*.001f*1.001f+.05f;
-                const render::float3 centre{float(raw.xCm-origin.x)*.01f,
-                    float(int64_t(raw.heightCm)-origin.y)*.01f,float(raw.zCm-origin.z)*.01f};
-                const render::float3 margin{extent,extent,extent};
-                box.lo=render::min3(box.lo,centre-margin);
-                box.hi=render::max3(box.hi,centre+margin);
-                if(const auto shown=presentationInstance(raw)){
-                    if(!shown->scalePermille||shown->scalePermille>raw.scalePermille||
-                       *worldWind>double(maxLocalWind)*double(shown->scalePermille)*.001)return {};
-                    chunk.placements.emplace_back(shown->speciesId,shown->key);
-                }
+                species.push_back(raw.speciesId);speciesRadii.push_back(r->second);
             }
+            // Appearance and regrowth only reduce raw scale. Roots
+            // and recruits can change the centre and refuse above.
+            auto reach=plants_.reach(patch,species,speciesRadii,{origin.x,origin.y,origin.z},*worldWind,maxLocalWind);
+            if(!reach)return {};
+            const render::SunVsmWorldBounds box{{reach->low[0],reach->low[1],reach->low[2]},
+                                                {reach->high[0],reach->high[1],reach->high[2]}};
+            chunk.placements=std::move(reach->shown);
             if(!box.valid())return {};
             out.stableBounds.push_back(box);
             if(chunk.placements.empty())continue;
@@ -995,78 +718,7 @@ private:
     template<class Visitor>
     void visitResidentRegion(RectCm r,Visitor&& fn)const{
         spatial::visitOrderedCellMap(patches_,{r.minX,r.minZ},{r.maxX,r.maxZ},
-            settings_.chunkSizeCm,[&](const auto&,const auto& patch){
-                for(const auto& instance:patch)fn(instance);
-            });
-    }
-    template<class Visitor>
-    void visitRecruitedRegion(RectCm r,Visitor&& fn)const{
-        // For wide regions retain the original identity-order scan, avoiding
-        // an unbounded sort/allocation. For local queries use existing chunks
-        // then restore the original identity order before exact filtering.
-        std::array<int64_t,2> lo{},hi{};
-        if(!spatial::boundedCellRange(
-            std::array<int64_t,2>{r.minX,r.minZ},
-            std::array<int64_t,2>{r.maxX-1,r.maxZ-1},
-            settings_.chunkSizeCm,std::min<size_t>(4096,recruitedByChunk_.size()),lo,hi)){
-            for(const auto& [id,instance]:recruited_){(void)id;fn(instance);}
-            return;
-        }
-        std::vector<ForestTreeIdentity> ids;
-        spatial::visitOrderedCellMap(recruitedByChunk_,{r.minX,r.minZ},{r.maxX,r.maxZ},
-            settings_.chunkSizeCm,[&](const auto&,const auto& bucket){
-                ids.insert(ids.end(),bucket.begin(),bucket.end());
-            });
-        std::sort(ids.begin(),ids.end());
-        for(const auto& id:ids)fn(recruited_.at(id));
-    }
-    std::optional<FoliageInstance> presentationInstance(
-            const FoliageInstance& instance) const {
-        const ForestTreeIdentity id{instance.key,instance.speciesId};
-        if(removed_.contains(id) || fallen_.contains(id) ||
-           dead_.contains(id))return std::nullopt;
-        FoliageInstance scaled=instance;
-        if(const auto root=rootStates_.find(id);root!=rootStates_.end())
-            scaled.heightCm=root->second.plantedHeightCm;
-        PlantEnvironment environment{
-            instance.ageTicks,instance.matureTicks,instance.lifespanTicks,
-            instance.lightPermille,instance.waterPermille,
-            instance.nutrientsPermille};
-        if(const auto condition=conditions_.find(id);condition!=conditions_.end())
-            environment=condition->second;
-        const PlantAppearance appearance=plantAppearance(environment);
-        scaled.ageTicks=environment.ageTicks;
-        scaled.lightPermille=environment.lightPermille;
-        scaled.waterPermille=environment.waterPermille;
-        scaled.nutrientsPermille=environment.nutrientsPermille;
-        scaled.foliagePermille=appearance.foliagePermille;
-        uint32_t factor=appearance.sizePermille;
-        const auto it=regrowth_.find(id);
-        if(it!=regrowth_.end()) {
-            const auto& growth=it->second;
-            if(presentationTick_<growth.regrowAtTick)return std::nullopt;
-            uint32_t regrowFactor=1000;
-            if(presentationTick_<growth.matureAtTick &&
-               growth.matureAtTick>growth.regrowAtTick){
-                const uint64_t duration=growth.matureAtTick-growth.regrowAtTick;
-                const uint64_t elapsed=presentationTick_-growth.regrowAtTick;
-                regrowFactor=growth.initialScalePermille+static_cast<uint32_t>(
-                    elapsed*(1000u-growth.initialScalePermille)/duration);
-            }
-            factor=uint32_t(uint64_t(factor)*regrowFactor/1000u);
-        }
-        scaled.scalePermille=std::max<uint32_t>(1u,
-            uint32_t(uint64_t(instance.scalePermille)*factor/1000u));
-        return scaled;
-    }
-    static void validateRegrowth(const ForestRegrowthSchedule& value) {
-        constexpr uint64_t kMaxGrowthTicks=1000000000000ULL;
-        if(!value.tree.speciesId ||
-           !value.initialScalePermille ||
-           value.initialScalePermille>1000 ||
-           value.matureAtTick<value.regrowAtTick ||
-           value.matureAtTick-value.regrowAtTick>kMaxGrowthTicks)
-            throw std::invalid_argument("TerraWeave regrowth schedule");
+            settings_.chunkSizeCm,[&](const auto&,const auto& patch){fn(patch);});
     }
     struct GenerationSnapshot {
         TerrainSettings terrain;
@@ -1177,31 +829,9 @@ private:
                     return result;
                 });
         }
-        const int64_t side = settings_.chunkSizeCm;
-        const int64_t cx = detail::floorDiv(camera.x, side);
-        const int64_t cz = detail::floorDiv(camera.z, side);
         using Key = std::pair<int64_t, int64_t>;
-        std::vector<Key> candidates;
-        const int64_t radius=settings_.radiusChunks;
-        spatial::visitCellRange(
-            std::array<int64_t,2>{cx-radius,cz-radius},
-            std::array<int64_t,2>{cx+radius,cz+radius},[&](const auto& key){
-                const int64_t minX=key[0]*side,minZ=key[1]*side;
-                if (minX < -kWorldLimitCm + 100 ||
-                    minZ < -kWorldLimitCm + 100 ||
-                    minX + side > kWorldLimitCm - 100 ||
-                    minZ + side > kWorldLimitCm - 100)return;
-                if(!finiteDomainCells_.empty()&&!finiteDomainCells_.contains({key[0],key[1]}))return;
-                candidates.push_back({key[0],key[1]});
-        });
-        std::sort(candidates.begin(), candidates.end(), [cx,cz](Key a,Key b) {
-            const int64_t ax=a.first-cx, az=a.second-cz;
-            const int64_t bx=b.first-cx, bz=b.second-cz;
-            const int64_t da=ax*ax+az*az, db=bx*bx+bz*bz;
-            return da==db?a<b:da<db;
-        });
-        if (candidates.size() > settings_.maxResidentChunks)
-            candidates.resize(settings_.maxResidentChunks);
+        const auto candidates = forestSquares(camera.x, camera.z, settings_.chunkSizeCm, settings_.radiusChunks,
+                                              settings_.maxResidentChunks, finiteDomainCells_);
         std::set<world::Cell> wanted;
         std::vector<world::Cell> pins;
         pins.reserve(candidates.size());
@@ -1244,22 +874,13 @@ private:
 
     ForestSceneSettings settings_;
     ArborForestAdapter adapter_;
-    std::set<SunVsmForestCell> finiteDomainCells_;
+    std::vector<SunVsmForestCell> finiteDomainCells_; // in order
     std::shared_ptr<const FiniteCatalog> finiteCatalog_;
     uint64_t finiteCatalogRevision_=0;
     mutable std::optional<FiniteSunVsmFrame> preparedSunVsmFrame_;
     mutable bool preparedSunVsmAttempt_=false;
     std::vector<FoliageSpecies> species_;
-    std::set<ForestTreeIdentity> removed_;
-    std::set<ForestTreeIdentity> fallen_;
-    std::set<ForestTreeIdentity> dead_;
-    std::map<ForestTreeIdentity,FoliageInstance> recruited_;
-    std::map<std::pair<int64_t,int64_t>,
-             std::vector<ForestTreeIdentity>> recruitedByChunk_;
-    std::map<ForestTreeIdentity,ForestRegrowthSchedule> regrowth_;
-    std::map<ForestTreeIdentity,PlantEnvironment> conditions_;
-    std::map<ForestTreeIdentity,RootState> rootStates_;
-    uint64_t presentationTick_ = 0;
+    ForestPlants plants_;
     std::vector<RectCm> exclusions_;
     HeightSource heightSource_;
     PlacementFilter placementFilter_;

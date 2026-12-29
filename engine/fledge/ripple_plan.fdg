@@ -1,0 +1,310 @@
+// Where the rings of drawn water are chosen, on the processor or on the graphics card (engine/render/NereidRippleScheduler.h, NereidRippleFeedback.h), and
+// how the chosen ones are packed into a picture that the shader reads (NereidRippleAtlas.h). Only for the picture.
+// CPU-ONLY: a choice once a picture, and packing what the choice on the processor gave
+
+use encoding
+
+extern fn _compare(a, b: ptr, bytes: long) -> int = "memcmp"
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+const OFF = 0
+const AUTO = 1
+const ADAPTIVE = 2
+const FORCED = 3
+const WRONG = 4
+
+fn mode(s: str) -> int = s==""||s=="auto" ? AUTO : s=="0"||s=="off" ? OFF : s=="1"||s=="on" ? FORCED : s=="adaptive" ? ADAPTIVE : WRONG
+fn mode_names() -> [str] = ["off", "auto", "adaptive", "force-gpu", "invalid"]
+
+// Why it went that way, in the order of RippleSchedulerReason.
+const WHY_OFF = 0
+const WHY_WRONG = 1
+const WHY_UNPROVEN = 2
+const WHY_MISSING = 3
+const WHY_NO_WORK = 4
+const WHY_NO_SLOT = 5
+const WHY_LIMIT = 6
+const WHY_BUSY = 7
+const WHY_SMALL = 8
+const WHY_COPIES = 9
+const WHY_WORTH = 10
+const WHY_FORCED = 11
+const WHY_TRY_CPU = 13
+const WHY_TRY_CARD = 14
+const WHY_CPU_WON = 15
+const WHY_CARD_WON = 16
+
+fn why_names() -> [str] = [
+	"off", "invalid", "awaiting-native-acceptance", "unavailable", "no-work", "pool-busy", "capacity", "gpu-pressure", "small-workload", "transfer-cost", "adaptive-gpu",
+	"forced-gpu", "dispatch-fallback", "feedback-cpu-probe", "feedback-gpu-probe", "feedback-cpu", "feedback-gpu"
+]
+
+// Graphics cards on which the pictures were compared and the time was measured. None so far.
+fn _proven() -> [str] {
+	let cards: [str] = []
+	return cards
+}
+fn proven(card: str) -> bool = card!=""&&any(_proven(), c => c==card)
+
+fn asks_for_program(mode: int, proven: bool) -> bool = mode==FORCED||mode==ADAPTIVE||(mode==AUTO&&proven)
+
+// The work of a picture: rings, different questions, draws that ask, all draws.
+value struct RippleWork {
+	rings, asks, askers, draws: u32
+}
+value struct RippleWay {
+	pairs, bytes: u64 // rings times questions, what goes to the graphics card
+	why: int
+	card: bool
+}
+
+fn _busy(load: f32) -> f32 = load>=0.0&&load<=1.0 ? load : f32(0.0)
+
+fn way(mode: int, proven, there, slot: bool, w: RippleWork, cpu, card: f32) -> RippleWay {
+	let pairs = u64(w.rings)*u64(w.asks)
+	let bytes = 8192+48*u64(w.rings)+32*u64(w.draws)
+	let why = _why(mode, proven, there, slot, w, _busy(cpu), _busy(card), pairs, bytes)
+	return RippleWay { pairs, bytes, why, card: why==WHY_FORCED||why==WHY_WORTH }
+}
+fn _why(mode: int, proven, there, slot: bool, w: RippleWork, cpu, card: f32, pairs, bytes: u64) -> int {
+	if mode==OFF { return WHY_OFF }
+	if mode==WRONG { return WHY_WRONG }
+	if mode==AUTO&&!proven { return WHY_UNPROVEN }
+	if !there { return WHY_MISSING }
+	if w.rings==0||w.asks==0||w.askers==0 { return WHY_NO_WORK }
+	if w.rings>256||w.draws>4096||w.asks>w.askers||w.askers>w.draws { return WHY_LIMIT }
+	if !slot { return WHY_NO_SLOT }
+	if mode==FORCED { return WHY_FORCED }
+	if card>=f32(0.90) { return WHY_BUSY }
+	let least: u64 = card>=f32(0.80) ? 16384 : cpu>=f32(0.80) ? 2048 : 8192
+	if w.rings<32||w.asks<8||pairs<least { return WHY_SMALL }
+	if u64(w.askers)*2<u64(w.draws)||bytes>pairs*8 { return WHY_COPIES }
+	return WHY_WORTH
+}
+
+// Measured times of alike work, 32 kinds of it. As in C++.
+@c value struct RippleTimes {
+	rings, asks, askers, draws, most: u32
+	cpu: f64
+	cpu_count: u32
+	card: f64
+	card_count: u32
+	made, used, changed, last_cpu, last_card: u64 // pictures
+	taken, on_card: bool
+	choices: u32
+}
+@c value struct RippleKind { rings, asks, askers, draws, most: u32 }
+
+const OLD: u64 = 240 // pictures
+const DWELL: u64 = 8
+const AGAIN = 32 // choices after which the other way is tried again
+
+fn _alike(t: RippleTimes, k: RippleKind) -> bool = t.taken&&t.rings==k.rings&&t.asks==k.asks&&t.askers==k.askers&&t.draws==k.draws&&t.most==k.most
+
+fn _fresh(k: RippleKind, now: u64) -> RippleTimes = RippleTimes {
+	rings: k.rings, asks: k.asks, askers: k.askers, draws: k.draws, most: k.most, cpu: 0.0, cpu_count: 0, card: 0.0, card_count: 0, made: now, used: now, changed: now, last_cpu: 0,
+	last_card: 0, taken: true, on_card: true, choices: 0
+}
+
+fn _seat(all: [RippleTimes], k: RippleKind, now: u64) -> int {
+	var worst = 0
+	for i in 0..len(all) {
+		if _alike(all[i], k) {
+			if now-all[i].used<=OLD {
+				var t = all[i]
+				t.used = now
+				all[i] = t
+				return i
+			}
+			worst = i
+			break
+		}
+		if !all[i].taken||all[i].used<all[worst].used { worst = i }
+	}
+	all[worst] = _fresh(k, now)
+	return worst
+}
+
+fn _ms(x: f64) -> bool = x-x==0.0&&x>0.0&&x<=1000.0
+
+// A time was measured for a picture. Later ones only.
+fn record(all: [RippleTimes], now: u64, k: RippleKind, card: bool, ms: f64, seen: u64) -> bool {
+	for i in 0..len(all) {
+		if !_alike(all[i], k) { continue }
+		var t = all[i]
+		if !_ms(ms)||seen>now||now-seen>OLD||seen<t.made||now-t.used>OLD||seen<=(card ? t.last_card : t.last_cpu) { return false }
+		if card {
+			t.card = t.card_count!=0 ? t.card*0.8+ms*0.2 : ms
+			if t.card_count<1000000 { t.card_count += 1 }
+			t.last_card = seen
+		} else {
+			t.cpu = t.cpu_count!=0 ? t.cpu*0.8+ms*0.2 : ms
+			if t.cpu_count<1000000 { t.cpu_count += 1 }
+			t.last_cpu = seen
+		}
+		all[i] = t
+		return true
+	}
+	return false
+}
+
+value struct RippleChoice {
+	cpu, card: f64
+	cpu_count, card_count: u32
+	why: int
+	on_card: bool
+}
+
+// What work that is worth the graphics card (WHY_WORTH) does by the times. From time to time the other way gets a try.
+fn choose(all: [RippleTimes], now: u64, k: RippleKind) -> RippleChoice {
+	let i = _seat(all, k, now)
+	var t = all[i]
+	if t.last_cpu!=0&&now-t.last_cpu>OLD {
+		t.cpu = 0.0
+		t.cpu_count = 0
+	}
+	if t.last_card!=0&&now-t.last_card>OLD {
+		t.card = 0.0
+		t.card_count = 0
+	}
+	t.choices += 1
+	var why = WHY_WORTH
+	var on_card = true
+	if t.card_count==0 {
+	} else if t.cpu_count<3&&t.choices%4==0 {
+		on_card = false
+		why = WHY_TRY_CPU
+	} else if t.cpu_count>=3&&t.card_count>=3 {
+		if now-t.changed>=DWELL {
+			if t.on_card ? t.cpu<t.card*0.8 : t.card<t.cpu*0.8 {
+				t.on_card = !t.on_card
+				t.changed = now
+			}
+		}
+		on_card = t.on_card
+		why = on_card ? WHY_CARD_WON : WHY_CPU_WON
+		if t.choices%AGAIN==0 {
+			on_card = !on_card
+			why = on_card ? WHY_TRY_CARD : WHY_TRY_CPU
+		}
+	}
+	all[i] = t
+	return RippleChoice { cpu: t.cpu, card: t.card, cpu_count: t.cpu_count, card_count: t.card_count, why, on_card }
+}
+
+// The picture with the rings: a ring takes two points of four numbers, WIDE points stand in a row. Draws with the same rings share them.
+const WIDE = 256
+const MOST = 4096 // rings
+const SLOTS = 16 // rings of a draw
+
+@c value struct RipplePart { first, count: u32 }
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _row_ok(rings, shapes: [f32], i: int) -> bool {
+	for j in 0..4 {
+		if !_finite(rings[i+j])||!_finite(shapes[i+j]) { return false }
+	}
+	return true
+}
+
+fn _same(a: [f32], from: int, b: [f32], to, points: int) -> bool = _compare(_floats_at(a, 16*long(from)), _floats_at(b, 16*long(to)), 16*long(points))==0
+
+// Puts the rings of a draw that have a strength behind the `used` ones in `points`, which has room for SLOTS more, unless they are there. `parts` has the
+// packs so far, `seats` finds them (a power of two, more than there may be packs). Gives the part of the draw in `out`, and: -1 for wrong numbers or no
+// room, 0 for a pack that was there or an empty one, 1 for a new one.
+fn pack(rings, shapes, points: [f32], used: int, parts: [RipplePart], packs: int, seats: [int], out: [RipplePart]) -> int {
+	out[0] = RipplePart { first: 0, count: 0 }
+	var n = 0
+	var hash: u64 = 14695981039346656037
+	for s in 0..SLOTS {
+		let i = 4*s
+		if !_finite(rings[i+3]) { return -1 }
+		if rings[i+3]<=0.0 { continue }
+		if !_row_ok(rings, shapes, i) { return -1 }
+		let to = 8*(used+n)
+		for j in 0..4 {
+			points[to+j] = rings[i+j]
+			points[to+4+j] = shapes[i+j]
+		}
+		for j in 0..8 { hash = unchecked((hash^encoding.f32_bits(f64(points[to+j])))*1099511628211) }
+		n++
+	}
+	if n==0 { return 0 }
+	let around = u64(len(seats)-1)
+	var seat = int((hash^(hash>>29))&around)
+	while seats[seat]!=0 {
+		let p = parts[seats[seat]-1]
+		if int(p.count)==n&&_same(points, 2*int(p.first), points, 2*used, 2*n) {
+			out[0] = p
+			return 0
+		}
+		seat = int(u64(seat+1)&around)
+	}
+	if used+n>MOST { return -1 }
+	out[0] = RipplePart { first: used, count: n }
+	parts[packs] = out[0]
+	seats[seat] = packs+1
+	return 1
+}
+
+// Pictures on the graphics card. As in C++.
+@c value struct RippleSlot {
+	there, same: bool
+	fence: u64
+}
+value struct RippleSeat {
+	slot: int // -1: none is free
+	same: bool
+}
+
+// A slot with these very rings may be read again while the graphics card still uses it; another one is written only after that.
+fn slot(all: [RippleSlot], now, done: u64) -> RippleSeat {
+	if now==0||done>=now { return RippleSeat { slot: -1, same: false } }
+	for i in 0..len(all) {
+		if all[i].same { return RippleSeat { slot: i, same: true } }
+	}
+	for i in 0..len(all) {
+		if all[i].there&&(all[i].fence==0||(done!=0&&all[i].fence<=done)) { return RippleSeat { slot: i, same: false } }
+	}
+	for i in 0..len(all) {
+		if !all[i].there { return RippleSeat { slot: i, same: false } }
+	}
+	return RippleSeat { slot: -1, same: false }
+}
+
+@c value struct RippleSpan { x, y, wide: u32 }
+
+fn _differs(old, points: [f32], i: int) -> bool = 4*i+4>len(old)||!_same(old, i, points, i, 1)
+
+// The part of each row that is not as in `old`. Gives how many there are.
+fn spans(old, points: [f32], out: [RippleSpan]) -> int {
+	let all = len(points)/4
+	var n = 0
+	var from = 0
+	while from<all {
+		let end = min(from+WIDE, all)
+		if 4*end<=len(old)&&_same(old, from, points, from, end-from) {
+			from = end
+			continue
+		}
+		var first = from
+		while first<end&&!_differs(old, points, first) { first++ }
+		if first<end {
+			var last = end-1
+			while !_differs(old, points, last) { last -= 1 }
+			out[n] = RippleSpan { x: first-from, y: from/WIDE, wide: last-first+1 }
+			n++
+		}
+		from = end
+	}
+	return n
+}
+
+test "small work stays on the processor" {
+	let w = RippleWork { rings: 256, asks: 64, askers: 64, draws: 64 }
+	assert(way(ADAPTIVE, false, true, true, w, -1.0, -1.0).card)
+	assert(way(ADAPTIVE, false, true, true, w, -1.0, 0.95).why==WHY_BUSY)
+	assert(way(AUTO, false, true, true, w, -1.0, -1.0).why==WHY_UNPROVEN)
+	assert(!way(ADAPTIVE, false, true, true, RippleWork { rings: 8, asks: 4, askers: 8, draws: 8 }, -1.0, -1.0).card)
+}

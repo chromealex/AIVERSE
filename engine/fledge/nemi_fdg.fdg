@@ -38,6 +38,7 @@ use exports/view_pool as _view_pool
 use exports/view_cloud as _view_cloud
 use exports/view_cues as _view_cues
 use exports/view_emitters as _view_emitters
+use exports/view_playback as _view_playback
 use exports/view_graph_pool as _view_graph_pool
 use exports/view_show as _view_show
 use exports/view_shores as _view_shores
@@ -46,6 +47,7 @@ use exports/view_volumes as _view_volumes
 use exports/view_sprites as _view_sprites
 use exports/view_swipe as _view_swipe
 use exports/view_units as _view_units
+use exports/water as _water
 use exports/world as _world
 use fonts
 use game_data

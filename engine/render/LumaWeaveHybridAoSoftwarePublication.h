@@ -24,31 +24,6 @@ struct HybridAoSoftwareCertificate {
 };
 // No second BVH allocation or GPU copy. Pinning is deliberately conservative:
 // even a rejected view holds the borrowed upload until the submission completes.
-inline std::optional<HybridAoSoftwareScene> borrowHybridAoSoftwareScene(
- gfx::Device& dev,SdfBvhUpload& upload,const HybridAoSoftwareCertificate& cert,uint64_t currentView){
-
- if(!cert.valid()||cert.alphaCutoutCertified||cert.transmissionCertified||cert.sceneToken!=currentView||!dev.supportsCompute()||
-  !hybridAoTraceBackend(dev))return std::nullopt;
- auto view=upload.borrowForSubmission(dev,cert.uploadVersion);
- if(!view||view->coordinateError>double(cert.distanceError)||
-  view->coordinateError>double(cert.boundsPadding))return std::nullopt;
- // The current shader subtracts a float world-space origin. Do not silently
- // round the exported double origin; use a representable snapped origin.
- const double o[]={view->origin.x,view->origin.y,view->origin.z};
- HybridAoSoftwareScene s{};
- for(unsigned i=0;i<3;++i){
-  if(!std::isfinite(o[i])||std::abs(o[i])>1e6)return std::nullopt;
-  s.origin[i]=float(o[i]);if(double(s.origin[i])!=o[i])return std::nullopt;
- }
- s.nodes={view->nodes,uint64_t(view->nodeCount)*sizeof(SdfGpuNode)};
- s.triangles={view->triangles,uint64_t(view->triangleCount)*sizeof(SdfGpuTriangle)};
- s.nodeCount=view->nodeCount;s.triangleCount=view->triangleCount;s.maxVisits=cert.maxVisits;
- s.sceneToken=cert.sceneToken;s.revision=cert.geometryRevision;s.submissionFence=view->submissionFence;
- s.boundsPadding=cert.boundsPadding;s.distanceError=cert.distanceError;
- s.barycentricGuard=cert.barycentricGuard;s.parallelGuard=cert.parallelGuard;
- s.snapshotCertified=cert.snapshotCertified;s.opaqueTwoSided=cert.opaqueTwoSided;
- s.completeCoverage=cert.completeCoverage;s.numericsCertified=cert.numericsCertified;
- if(!s.matchesView(currentView,dev.gpuSubmissionFence()))return std::nullopt;
- return s;
-}
+std::optional<HybridAoSoftwareScene> borrowHybridAoSoftwareScene(
+ gfx::Device& dev,SdfBvhUpload& upload,const HybridAoSoftwareCertificate& cert,uint64_t currentView);
 }

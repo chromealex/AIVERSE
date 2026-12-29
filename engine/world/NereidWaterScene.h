@@ -351,94 +351,11 @@ public:
         return count*(sizeof(render::MeshVertex)+6*sizeof(uint32_t));
     }
     static bool visibleFrom(const NereidSceneSurface& s,const Vec3* observer,
-                            float distance) {
-        if(!s.body.enabled)return false;
-        if(!observer || distance<=0)return true;
-        if((!s.useGeometry || !s.geometry.enabled) &&
-           s.body.footprint==lib::nereid::WaterFootprint::Infinite)
-            return true;
-        double minX=0,maxX=0,minZ=0,maxZ=0;
-        if(s.useGeometry && s.geometry.enabled) {
-            if(s.geometry.points.empty())return false;
-            minX=maxX=s.geometry.points.front().x.toDouble();
-            minZ=maxZ=s.geometry.points.front().z.toDouble();
-            for(const auto& p:s.geometry.points) {
-                const double width=s.geometry.kind==lib::nereid::WaterGeometryKind::RiverSpline
-                    ?p.halfWidth.toDouble():0.0;
-                const double x=p.x.toDouble(),z=p.z.toDouble();
-                minX=std::min(minX,x-width);maxX=std::max(maxX,x+width);
-                minZ=std::min(minZ,z-width);maxZ=std::max(maxZ,z+width);
-            }
-        }else{
-            const double x=s.body.center.x.toDouble(),z=s.body.center.z.toDouble();
-            const double hx=s.body.footprint==lib::nereid::WaterFootprint::Box
-                ?s.body.halfExtents.x.toDouble():s.body.radius.toDouble();
-            const double hz=s.body.footprint==lib::nereid::WaterFootprint::Box
-                ?s.body.halfExtents.y.toDouble():s.body.radius.toDouble();
-            minX=x-hx;maxX=x+hx;minZ=z-hz;maxZ=z+hz;
-        }
-        const double x=observer->x.toDouble(),z=observer->z.toDouble();
-        const double dx=std::max({minX-x,0.0,x-maxX});
-        const double dz=std::max({minZ-z,0.0,z-maxZ});
-        return dx*dx+dz*dz<=double(distance)*double(distance);
-    }
+                            float distance);
+    // The camera has to be `lodHysteresis` behind a border before the detail changes.
     static lib::nereid::WaterSurfaceLod selectedLod(
             const NereidSceneSurface& s,const Vec3* observer,
-            std::optional<lib::nereid::WaterSurfaceLod> previous=std::nullopt,float governorScale=1.f) {
-        using L=lib::nereid::WaterSurfaceLod;
-        if(!s.autoLod || !observer)return s.mesh.lod;
-        if(!s.useGeometry && s.body.footprint==lib::nereid::WaterFootprint::Infinite)
-            return s.mesh.lod;
-        // For authored polygon/rivers the body center is not necessarily
-        // meaningful; use the geometry's X/Z bounding rectangle instead.
-        double cx=s.body.center.x.toDouble(),cz=s.body.center.z.toDouble();
-        if(s.useGeometry && s.geometry.enabled && !s.geometry.points.empty()) {
-            double loX=s.geometry.points.front().x.toDouble();
-            double hiX=loX;
-            double loZ=s.geometry.points.front().z.toDouble();
-            double hiZ=loZ;
-            for(const auto& p:s.geometry.points) {
-                const double width=s.geometry.kind==lib::nereid::WaterGeometryKind::RiverSpline
-                    ?p.halfWidth.toDouble():0.0;
-                loX=std::min(loX,p.x.toDouble()-width);
-                hiX=std::max(hiX,p.x.toDouble()+width);
-                loZ=std::min(loZ,p.z.toDouble()-width);
-                hiZ=std::max(hiZ,p.z.toDouble()+width);
-            }
-            cx=std::clamp(observer->x.toDouble(),loX,hiX);
-            cz=std::clamp(observer->z.toDouble(),loZ,hiZ);
-        }
-        const double dx=cx-observer->x.toDouble();
-        const double dz=cz-observer->z.toDouble();
-        const auto fixed=[](double v){return fromQ16(int64_t(std::llround(v*kQ16One)));};
-        const Vec3 point{fixed(cx),{},fixed(cz)};
-        const Real height=s.body.surfaceY+(s.mesh.useGrade?lib::nereid::waterGradeOffset(s.mesh.grade,point):0_fx);
-        const double dy=height.toDouble()-observer->y.toDouble();
-        const double sq=dx*dx+dy*dy+dz*dz;
-        // Schmitt trigger around each boundary avoids uploads while the
-        // camera jitters within a narrow range. From Far, require crossing
-        // the lower threshold; from Near, require crossing the upper one.
-        const double d=std::sqrt(sq);
-        const double scale=d<=24.0||!std::isfinite(governorScale)?1.0:double(std::clamp(governorScale,.55f,1.f));
-        const double h=s.lodHysteresis*scale;
-        const double mid=double(s.mediumDistance)*scale,far=double(s.farDistance)*scale;
-        if(previous==L::Near) {
-            if(d<=mid+h)return L::Near;
-            return d>far+h?L::Far:L::Medium;
-        }
-        if(previous==L::Far) {
-            if(d>=far-h)return L::Far;
-            return d<mid-h?L::Near:L::Medium;
-        }
-        if(previous==L::Medium) {
-            if(d<mid-h)return L::Near;
-            if(d>far+h)return L::Far;
-            return L::Medium;
-        }
-        if(d>far)return L::Far;
-        if(d>mid)return L::Medium;
-        return L::Near;
-    }
+            std::optional<lib::nereid::WaterSurfaceLod> previous=std::nullopt,float governorScale=1.f);
     struct PendingCpuJob {
         uint64_t id=0;
         render::NereidSurfaceKey key{};
