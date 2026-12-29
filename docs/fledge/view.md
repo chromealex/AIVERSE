@@ -397,6 +397,27 @@ up to 0.00006 beside the old place, because a height is now read by the place on
 
 A round outline is much faster because the shares of cells are smoothed once for a piece and not once for each point.
 
+### Shores and water of a map
+
+`view_shores.fdg` makes the banks of straits, rivers and seas from their lines, finds the cells under water and under cliffs and chooses shores where nobody has
+drawn one. `view_shore_mesh.fdg` makes quays, cliffs, beaches, their things and the foam as triangles with smooth normals and tangents, and the pictures of
+their materials. `ViewShores.h` is the C++ side, used by `GameWater.cpp` and `GameShoreView.cpp`. `tile_noise.fdg` is shared with the pictures of roads.
+
+1400 checks on 200 random maps gave the same numbers as the old C++, to the last digit. One mistake of it is gone: posts, lamps and other things of a shore
+drawn longer than its bank all stood in the corner of the map; now they are left out. Microseconds, GCC, the pinned Fledge, a map of 256 x 256 cells:
+
+| Work | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| banks | 56.9 | 35.6 | 0.63 |
+| cells under water | 901 | 864 | 0.96 |
+| cells under cliffs | 64.6 | 53.6 | 0.83 |
+| choosing shores | 247 | 168 | 0.68 |
+| triangles of all shores | 26214 | 16784 | 0.64 |
+| a picture of a material | 15562 | 10325 | 0.66 |
+| the height of a cliff at one place | 0.014 | 0.025 | 1.77 |
+
+The last one is the price of the call; no code of the engine asks for single heights any more. Still C++: reading and writing `shoreTypes` and `waterNetwork`.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

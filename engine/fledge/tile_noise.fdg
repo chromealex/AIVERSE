@@ -1,0 +1,28 @@
+// Smooth noise for pictures that go on without a seam, and for what stands along roads and shores: a number for each corner of a grid with sides of 1.
+// The same corners as in smooth_noise.fdg, which shaders take.
+
+// From 0 to 1.
+fn chance(x, y, seed: int) -> f32 {
+	let a = unchecked((long(x)*374761393+long(y)*668265263+long(seed)*2246822519)&0xffffffff)
+	let b = unchecked(((a^a>>13)*1274126177)&0xffffffff)
+	return f32(int((b^b>>16)&0xffff))/65535.0
+}
+
+// Starts again after `period`; x and y are not below 0.
+fn noise(x, y: f32, period, seed: int) -> f32 {
+	let x0 = int(x)
+	let y0 = int(y)
+	let fx = x-f32(x0)
+	let fy = y-f32(y0)
+	let left = x0%period
+	let right = (x0+1)%period
+	let top = y0%period
+	let below = (y0+1)%period
+	let u = fx*fx*(3.0-2.0*fx)
+	let v = fy*fy*(3.0-2.0*fy)
+	let p = chance(left, top, seed)
+	let q = chance(left, below, seed)
+	let a = p+(chance(right, top, seed)-p)*u
+	let b = q+(chance(right, below, seed)-q)*u
+	return a+(b-a)*v
+}
