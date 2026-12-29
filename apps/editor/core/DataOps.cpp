@@ -20,7 +20,6 @@ namespace nemi::editor {
 namespace {
 using namespace nemi::game;
 Json str(const std::string& s) { return Json::string(s); }
-constexpr uintmax_t kMaxText = 2u << 20;
 
 // "lang/ru.json" -> absolute path inside the game folder; throws for anything outside it.
 fs::path gamePath(const Workspace& ws, const std::string& rel) {

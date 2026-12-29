@@ -233,7 +233,7 @@ public:
             if(!state["resources"].isArray()||state["resources"].size()>32)throw std::runtime_error("Invalid resource repair recovery manifest");
             std::vector<editor::ProjectFileEdit> edits,reverse;
             std::vector<StudioMoveJournalOperation> moves;
-            for(const auto& op:operations)moves.push_back({op.getStr("from"),op.getStr("to")});
+            for(const auto& op:operations)moves.push_back({op.getStr("from"),op.getStr("to"),{}});
             for(const auto& row:state["resources"].items()){
                 if(version<8&&(row.has("tailDigest")||row.has("tailBytes")))throw std::runtime_error("Compact repair requires journal v8");
                 edits.push_back(studioDecodeResourceEdit(row,version>=6));
@@ -338,7 +338,7 @@ private:
         for(const auto& row:rows.items()){
             if(!row.isObject()||!row["from"].isString()||!row["to"].isString()||!row["digest"].isString())
                 throw std::runtime_error("Invalid replacement recovery record");
-            operations.push_back({row.getStr("from"),row.getStr("to"),row.getStr("digest")});
+            operations.push_back({row.getStr("from"),row.getStr("to"),row.getStr("digest"),{}});
         }
         fledge::checkReplacements(operations);
         const auto root=fs::canonical(project_);
