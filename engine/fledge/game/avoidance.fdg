@@ -130,26 +130,39 @@ fn new_part() -> Part {
 	}
 }
 
-fn clone_agent(x: Agent) -> Agent = Agent { e: x.e, p: x.p, v: x.v, pref: x.pref, nv: x.nv, r: x.r, speed: x.speed, layer: x.layer, owner: x.owner, moving: x.moving, idle: x.idle, goal: x.goal, arrived: x.arrived }
-
-fn become_agent(x, from: Agent) {
-	x.e = from.e
-	x.p = from.p
-	x.v = from.v
-	x.pref = from.pref
-	x.nv = from.nv
-	x.r = from.r
-	x.speed = from.speed
-	x.layer = from.layer
-	x.owner = from.owner
-	x.moving = from.moving
-	x.idle = from.idle
-	x.goal = from.goal
-	x.arrived = from.arrived
+// The stepping thread rebuilds the active prefix in ECS order. Slots
+// above it are retained only for reuse, never scanned by movement.
+struct Workspace {
+	slots: [Agent]
+	agents: [Agent]
+	by_index: [int]
+	yields: [YieldReq]
+	vehicle_bodies: [pedestrian_vehicles.VehicleBody]
+	orca_solve_list: [u32]
+	orca_nb: [u32]
+	orca_statics: [pairs.Pair[vec.V2, num.Num]]
+	serial: Neighbours
 }
 
-fn agent_with(e: pools.Entity, p: vec.V2, v: vec.V2, pref: vec.V2, nv: vec.V2, r: num.Num, speed: num.Num, layer: int, owner: int, moving: bool, idle: bool) -> Agent {
-	let it = new_agent()
+struct Neighbours {
+	others: [crowd.CrowdOther]
+	nb: [pairs.Pair[num.Num, int]]
+	orca_row: [u32]
+}
+
+fn _neighbours() -> Neighbours = Neighbours { others: [], nb: [], orca_row: [] }
+
+fn workspace() -> Workspace = Workspace {
+	slots: [], agents: [], by_index: [], yields: [], vehicle_bodies: [],
+	orca_solve_list: [], orca_nb: [], orca_statics: [], serial: _neighbours()
+}
+
+fn _agent(work: Workspace, e: pools.Entity, p: vec.V2, v: vec.V2, pref: vec.V2, nv: vec.V2, r: num.Num, speed: num.Num, layer: int, owner: int, moving: bool, idle: bool) -> Agent {
+	let i = len(work.agents)
+	if i==len(work.slots) { push(work.slots, new_agent()) }
+	let it = work.slots[i]
+	it.goal = -1
+	it.arrived = -1
 	it.e = e
 	it.p = p
 	it.v = v
@@ -549,10 +562,10 @@ fn _step_move_agents3(g: game.Game, added: [int], k: int, a: Agent, ray_len_sq: 
 	aside[0] = away*(a.speed*num.most(num.zero(), num.one()-side/clear))
 }
 
-fn _avoid(g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_lists.DenseCellLists, k: int, gs: game_state.GameState, by_index: [int], allies: [u8], orca_batch: bool, tick: long, orca_statics: [pairs.Pair[vec.V2, num.Num]], orca_solve_list: [u32], orca_nb: [u32], orca_k: long, inv_th: num.Num, inv_dt: num.Num, from: int, to: int, yields2: [YieldReq], solve_ns: [u64]) {
-	let others2: [crowd.CrowdOther] = []
-	let nb: [pairs.Pair[num.Num, int]] = []
-	let orca_row: [u32] = []
+fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_lists.DenseCellLists, k: int, gs: game_state.GameState, by_index: [int], allies: [u8], orca_batch: bool, tick: long, orca_statics: [pairs.Pair[vec.V2, num.Num]], orca_solve_list: [u32], orca_nb: [u32], orca_k: long, inv_th: num.Num, inv_dt: num.Num, from: int, to: int, yields2: [YieldReq], solve_ns: [u64]) {
+	let others2 = local_.others
+	let nb = local_.nb
+	let orca_row = local_.orca_row
 	// neighbour entries of the agent being processed (GPU path)
 	for ai in from..to {
 		let a = agents[ai]
@@ -670,7 +683,7 @@ fn _avoid(g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_list
 fn _step_move_agents4(g: game.Game, parts: [Part], agents: [Agent], cell_grid: bool, cells: dense_cell_lists.DenseCellLists, k: int, gs: game_state.GameState, by_index: [int], allies: [u8], orca_batch: bool, tick: long, orca_statics: [pairs.Pair[vec.V2, num.Num]], orca_solve_list: [u32], orca_nb: [u32], orca_k: long, inv_th: num.Num, inv_dt: num.Num, from: int, to: int) {
 	let p = parts[from/AGENT_GRAIN]
 	let at_ns = [p.ns]
-	_avoid(g, agents, cell_grid, cells, k, gs, by_index, allies, orca_batch, tick, orca_statics, orca_solve_list, orca_nb, orca_k, inv_th, inv_dt, from, to, p.yields, at_ns)
+	_avoid(_neighbours(), g, agents, cell_grid, cells, k, gs, by_index, allies, orca_batch, tick, orca_statics, orca_solve_list, orca_nb, orca_k, inv_th, inv_dt, from, to, p.yields, at_ns)
 	p.ns = at_ns[0]
 }
 
@@ -735,14 +748,20 @@ fn move_agents(g: game.Game) {
 	// pseudo agents) instead of solving, and one batch solves them all after the loop.
 	let orca_k = max(2*k, 0)
 	var orca_on_gpu = g.core.compute_device!=none&&g.core.compute.policy!=none&&orca_k>0&&orca_k<=orca_gpu_batch.MOST_NEIGHBOURS
-	let orca_solve_list: [u32] = []
+	let scratch = game_core.core_scratch(g)
+	let work = scratch.avoidance_work
+	let orca_solve_list = work.orca_solve_list
+	pairs.clear(orca_solve_list)
 	// agents solved this tick, in loop order
-	let orca_nb: [u32] = []
+	let orca_nb = work.orca_nb
+	pairs.clear(orca_nb)
 	// per solved agent: count + orcaK entries
-	let orca_statics: [pairs.Pair[vec.V2, num.Num]] = []
+	let orca_statics = work.orca_statics
+	pairs.clear(orca_statics)
 	// static colliders seen (position, radius)
 	let orca_cpu_ns: [u64] = [0]
-	let vehicle_bodies: [pedestrian_vehicles.VehicleBody] = []
+	let vehicle_bodies = work.vehicle_bodies
+	pairs.clear(vehicle_bodies)
 	let drvd = driving.driving_data(g)
 	if drvd!=none {
 		for i in 0..len(g.unit.owner) {
@@ -771,8 +790,10 @@ fn move_agents(g: game.Game) {
 		}
 	}
 	let crossing_scratch: [driving.CrossingWait] = [driving.new_crossing_wait()]
-	let agents: [Agent] = []
-	let by_index: [int] = []
+	let agents = work.agents
+	pairs.clear(agents)
+	let by_index = work.by_index
+	pairs.clear(by_index)
 	for i in 0..len(g.mobile.owner) {
 		if i>=len(g.mobile.owner) { break }
 		let e = g.mobile.owner[i]
@@ -794,14 +815,14 @@ fn move_agents(g: game.Game) {
 				pairs.resize(by_index, int(e.index+1), -1)
 			}
 			by_index[e.index] = len(agents)
-			push(agents, agent_with(e, vec.ground(g.transform.data[tr].pos), vec.ground(hv[0]), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, pairs.the(g.core.rules).types[g.unit.data[u].type_].radius, num.zero(), pairs.the(g.core.rules).types[g.unit.data[u].type_].layer, g.owner.data[pools.row(g.owner, e)].player, false, false))
+			push(agents, _agent(work, e, vec.ground(g.transform.data[tr].pos), vec.ground(hv[0]), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, pairs.the(g.core.rules).types[g.unit.data[u].type_].radius, num.zero(), pairs.the(g.core.rules).types[g.unit.data[u].type_].layer, g.owner.data[pools.row(g.owner, e)].player, false, false))
 			continue
 		}
 		if pairs.the(g.core.rules).lanes.enabled&&pools.has(g.lane_walker, e) {
 			continue
 		}
 		let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
-		let a = agent_with(e, vec.ground(g.transform.data[tr].pos), vec.ground(m.vel), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, t.radius, num.zero(), t.layer, g.owner.data[pools.row(g.owner, e)].player, false, false)
+		let a = _agent(work, e, vec.ground(g.transform.data[tr].pos), vec.ground(m.vel), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, t.radius, num.zero(), t.layer, g.owner.data[pools.row(g.owner, e)].player, false, false)
 		let b = pools.find(g.buffs, e)
 		let stunned = b!=none&&pairs.the(b).stun_until>tick||pairs.the(g.core.rules).advanced_effects&&(effects.status_flags(g, e)&(ability_data.ST_STUN|ability_data.ST_ROOT))!=0
 		if m.moving&&!stunned&&m.path_wait==0 {
@@ -876,12 +897,12 @@ fn move_agents(g: game.Game) {
 			pairs.resize(by_index, int(e.index+1), -1)
 		}
 		by_index[e.index] = len(agents)
-		push(agents, clone_agent(a))
+		push(agents, a)
 	}
 	for v in vehicle_bodies {
 		for i in -1..1+1 {
 			let extent = num.most(num.zero(), v.length-v.width)
-			push(agents, agent_with(v.e, v.pos+v.axis*num.times(extent, i), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, v.width+num.ratio(4, 100), num.zero(), game_data.LAYER_GROUND, 0, false, false))
+			push(agents, _agent(work, v.e, v.pos+v.axis*num.times(extent, i), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, v.width+num.ratio(4, 100), num.zero(), game_data.LAYER_GROUND, 0, false, false))
 		}
 	}
 	// Characters of a shared match: moving obstacles the units walk round, never pushed or asked to yield.
@@ -896,16 +917,16 @@ fn move_agents(g: game.Game) {
 			pairs.resize(by_index, int(e.index+1), -1)
 		}
 		by_index[e.index] = len(agents)
-		push(agents, agent_with(e, vec.ground(g.transform.data[pools.row(g.transform, e)].pos), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, pairs.the(g.core.rules).types[g.unit.data[u].type_].radius, num.zero(), pairs.the(g.core.rules).types[g.unit.data[u].type_].layer, g.owner.data[pools.row(g.owner, e)].player, false, false))
+		push(agents, _agent(work, e, vec.ground(g.transform.data[pools.row(g.transform, e)].pos), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, pairs.the(g.core.rules).types[g.unit.data[u].type_].radius, num.zero(), pairs.the(g.core.rules).types[g.unit.data[u].type_].layer, g.owner.data[pools.row(g.owner, e)].player, false, false))
 	}
-	let yields: [YieldReq] = []
-	let others: [crowd.CrowdOther] = []
+	let yields = work.yields
+	pairs.clear(yields)
+	let others = work.serial.others
 	// Neighbour lookup: a one-cell grid over the agents (exactly the spatial-hash candidates within `reach`: the
 	// hash query covers at least `reach` around the agent), and the distance order is sorted only as far as it
 	// is read (the order is total: ties by entity index).
 	let cell_grid = !g.core.generic_separation
 	// DenseCellLists.build clears the previous occupied cells before reuse.
-	let scratch = game_core.core_scratch(g)
 	let cells = scratch.avoidance_cells
 	// the stepping thread's grid, read by every lane below
 	let gw = max(g_.w, 1)
@@ -965,7 +986,7 @@ fn move_agents(g: game.Game) {
 			orca_cpu_ns[0] += p.ns
 		}
 	} else {
-		_avoid(g, agents, cell_grid, cells, k, gs, by_index, allies, orca_batch, tick, orca_statics, orca_solve_list, orca_nb, orca_k, inv_th, inv_dt, 0, len(agents), yields, orca_cpu_ns)
+		_avoid(work.serial, g, agents, cell_grid, cells, k, gs, by_index, allies, orca_batch, tick, orca_statics, orca_solve_list, orca_nb, orca_k, inv_th, inv_dt, 0, len(agents), yields, orca_cpu_ns)
 	}
 	if pipelined&&len(orca_solve_list)>0 {
 		// record this tick's batch for the next tick, and apply the one recorded last tick (planTick == tick)

@@ -913,3 +913,11 @@ alliance table used by `avoidance.move_agents`. In a short Lua Lab
 seed 2 run with bots, RSS growth through tick 500 fell from 55,312 to
 22,592 KiB. All eight sampled checksums through tick 600 matched.
 Long-match memory growth remains open.
+
+### Reuse movement rows across ticks
+
+Keep agent capacity per game while rebuilding the active roster, entity
+indices and requests in native iteration order on each movement step.
+Verify membership changes, restore and checksum stability with
+`avoidance_scratch_test.fdg`. Compare bounded headless memory growth
+as described in [the agent buffer handoff](../agent-handoffs/fledge-clients-avoidance-agents.md).

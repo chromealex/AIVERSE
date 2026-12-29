@@ -8,6 +8,8 @@ use game/num
 use game/outside
 use game/pairs
 use game/pools
+use game/units
+use game/vec
 
 fn _match(team: int) -> run.Run! {
 	let m = setup.begin(setup.Wish {
@@ -76,4 +78,66 @@ test "avoidance scratch resets cell heads on resize and when agents disappear" {
 	avoidance.move_agents(r.g)
 	assert len(grid.used)==1&&len(grid.next)==1&&work.avoidance_allies[258]==0
 	assert grid.head[occupied[0]]== -1||grid.head[occupied[1]]== -1
+}
+
+test "avoidance scratch reuses rows across roster changes and empty ticks" {
+	let r = _match(2)?
+	let saved = run.write(r)
+	let first = r.g.mobile.owner[0]
+	let second = r.g.mobile.owner[1]
+	let row = r.g.unit
+	let i = pools.row(row,first)
+	let j = pools.row(row,second)
+	let work = core.core_scratch(r.g).avoidance_work
+	avoidance.move_agents(r.g)
+	assert len(work.slots)==2&&len(work.agents)==2
+	let slot = work.agents[0]
+	assert slot.e==first&&work.by_index[first.index]==0&&work.by_index[second.index]==1
+	slot.moving = true
+	slot.speed = num.one()
+	slot.goal = 11
+	slot.arrived = 12
+	row.data[i].flags = row.data[i].flags|components.UNIT_OFF_MAP
+	avoidance.move_agents(r.g)
+	assert len(work.slots)==2&&len(work.agents)==1
+	assert slot.e==second&&slot.owner==2&&!slot.moving&&slot.speed==num.zero()
+	assert slot.goal== -1&&slot.arrived== -1
+	assert work.by_index[second.index]==0
+	assert first.index>=len(work.by_index)||work.by_index[first.index]== -1
+	row.data[j].flags = row.data[j].flags|components.UNIT_OFF_MAP
+	avoidance.move_agents(r.g)
+	assert len(work.slots)==2&&len(work.agents)==0&&len(work.by_index)==0
+	assert run.read(r,saved)==""
+	avoidance.move_agents(r.g)
+	assert len(work.slots)==2&&len(work.agents)==2
+	assert slot.e==first&&slot.owner==1&&work.agents[1].e==second
+	assert work.by_index[first.index]==0&&work.by_index[second.index]==1
+}
+
+test "avoidance scratch resets solver buffers when a moving agent loses its neighbour" {
+	for pipelined in [false,true] {
+		let r = _match(2)?
+		let first = r.g.mobile.owner[0]
+		let second = r.g.mobile.owner[1]
+		let work = core.core_scratch(r.g).avoidance_work
+		pairs.the(r.g.core.rules).movement.pipelined_avoidance = pipelined
+		units.move_to(r.g,first,vec.V3 {x:num.of(6),y:num.zero(),z:num.one()},num.zero())
+		avoidance.move_agents(r.g)
+		assert work.agents[0].moving&&len(work.serial.nb)==1
+		if pipelined {
+			assert len(work.orca_solve_list)==1&&len(work.orca_nb)>0
+			assert r.g.core.avoidance_job!=none
+		} else {
+			assert len(work.serial.others)==1
+		}
+		let row = r.g.unit
+		let j = pools.row(row,second)
+		row.data[j].flags = row.data[j].flags|components.UNIT_OFF_MAP
+		r.g.tick += 1
+		avoidance.move_agents(r.g)
+		assert work.agents[0].moving&&len(work.serial.nb)==0
+		assert len(work.serial.others)==0&&len(work.serial.orca_row)==0
+		assert len(work.orca_solve_list)==0&&len(work.orca_nb)==0
+		assert r.g.core.avoidance_job==none
+	}
 }
