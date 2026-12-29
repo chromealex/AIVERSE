@@ -1,0 +1,1328 @@
+// rules.json as a whole: resources, tags, damage, types, techs, factions and the settings of a game.
+use game_rows as doc
+use real
+use routes_data
+use rules_data
+use rules_doc as rules
+use rules_effects
+use rules_fields
+use rules_mech
+use rules_modes
+use rules_names
+use rules_originals
+
+fn _non_neg[T: real.Real](b: rules.Book[T], tr: doc.At, key: str, usual: T) -> T! {
+	let v2 = rules.number(b, tr, key, usual)?
+	if v2<real.whole(b.one, 0) {
+		fail("terrain."+key+": must not be negative")
+	}
+	return v2
+}
+
+fn _add_tag[T: real.Real](r: rules_data.Rules[T], t: str) -> ! {
+	if rules_names.place_of(r.tag_names, t)<0 {
+		if len(r.tag_names)>=64 {
+			fail("tags: at most 64 distinct tags")
+		}
+		push(r.tag_names, t)
+	}
+}
+
+fn _weapon_tags[T: real.Real](b: rules.Book[T], wj: doc.At, where3: str, w2: rules_data.WeaponDef[T], r: rules_data.Rules[T], key: str) -> u64! {
+	var mask: u64 = 0
+	if !(rules.has(b, wj, key)) {
+		return mask
+	}
+	if !(rules.is_list(b, rules.at(b, wj, key))) {
+		fail(where3+" weapon "+w2.id+": "+key+" must be an array")
+	}
+	for tag in rules.items(b, rules.at(b, wj, key)) {
+		let bit: u64 = rules.is_text(b, tag) ? rules_names.tag_mask(r, rules.as_text(b, tag, "")) : 0
+		if bit==0 {
+			fail(where3+" weapon "+w2.id+": "+key+": unknown unit tag '"+rules.as_text(b, tag, "")+"'")
+		}
+		mask |= bit
+	}
+	return mask
+}
+
+fn _need[T: real.Real](b: rules.Book[T], n3: doc.At, r: rules_data.Rules[T], where3, key: str, out: rules_data.NeedDef[T]) -> ! {
+	let q = rules.at(b, n3, key)
+	if !(rules.is_object(b, q)) {
+		return
+	}
+	out.enabled = true
+	out.interval = rules.number(b, q, "interval", out.interval)?
+	if rules.has(b, q, "room") {
+		out.room = rules_names.room_ref(r, where3+" needs."+key, rules.text(b, q, "room", ""))?
+	}
+	if rules.has(b, q, "at") {
+		out.structure = rules_names.type_ref(r, where3+" needs."+key+".at", rules.text(b, q, "at", ""))?
+	}
+	out.starve = rules.number(b, q, "starve", real.whole(b.one, 0))?
+	out.time = rules.number(b, q, "time", out.time)?
+	rules_names.amounts(b, r, where3+" needs."+key+".cost", rules.at(b, q, "cost"), out.cost, [])?
+	if !rules.above_zero(out.interval) {
+		fail(where3+" needs."+key+": interval must be positive")
+	}
+}
+
+fn _builtin[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], id: str, flags: long) -> int {
+	let s3 = rules_data.new_status_def(b.one)
+	s3.id = id
+	s3.name = id
+	s3.flags = flags
+	s3.stacking = rules_data.Stacking.Independent
+	push(r.statuses, s3)
+	return (len(r.statuses)-1)
+}
+
+fn load_rules[T: real.Real](b: rules.Book[T], j: doc.At, controllers: [str]) -> rules_data.Rules[T]! {
+	let r = rules_data.new_rules(b.one)
+	if rules.has(b, j, "minUnitSpeed") {
+		if !(rules.is_number(b, rules.at(b, j, "minUnitSpeed")))||(rules.as_real(b, rules.at(b, j, "minUnitSpeed"), real.whole(b.one, 0))?)<real.whole(b.one, 0) {
+			fail("minUnitSpeed: expected nonnegative number")
+		}
+		r.has_min_unit_speed = true
+		r.min_unit_speed = rules.as_real(b, rules.at(b, j, "minUnitSpeed"), real.whole(b.one, 0))?
+	}
+	if rules.has(b, j, "maxUnitSpeed") {
+		if !(rules.is_number(b, rules.at(b, j, "maxUnitSpeed")))||(rules.as_real(b, rules.at(b, j, "maxUnitSpeed"), real.whole(b.one, 0))?)<real.whole(b.one, 0) {
+			fail("maxUnitSpeed: expected nonnegative number")
+		}
+		r.has_max_unit_speed = true
+		r.max_unit_speed = rules.as_real(b, rules.at(b, j, "maxUnitSpeed"), real.whole(b.one, 0))?
+	}
+	if r.has_min_unit_speed&&r.has_max_unit_speed&&r.max_unit_speed<r.min_unit_speed {
+		fail("minUnitSpeed must not exceed maxUnitSpeed")
+	}
+	if rules.has(b, j, "ai") {
+		if !(rules.is_object(b, rules.at(b, j, "ai"))) {
+			fail("ai: expected object")
+		}
+		let controller = rules.text(b, rules.at(b, j, "ai"), "controller", "builtin")
+		if rules.has(b, rules.at(b, j, "ai"), "controller")&&!(rules.is_text(b, rules.at(b, rules.at(b, j, "ai"), "controller"))) {
+			fail("ai.controller: expected string")
+		}
+		if controller!="builtin"&&controller!="scripted"&&rules_names.place_of(controllers, controller)<0 {
+			var known = ""
+			for n in controllers {
+				known = known+(len(known)==0 ? "" : ", ")+n
+			}
+			fail("ai.controller: unknown '"+controller+"' (this build has: "+known+"; a packaged client adds optional controllers through packaging.engineModules)")
+		}
+		r.scripted_ai = controller=="scripted"
+		r.ai_controller = controller
+		for n in controllers {
+			// ai.<name> settings belong to that controller only
+			if n!="builtin"&&n!="scripted"&&rules.has(b, rules.at(b, j, "ai"), n)&&controller!=n {
+				fail("ai."+n+": needs \"controller\": \""+n+"\"")
+			}
+		}
+	}
+	r.supply_cap = rules.number(b, j, "supplyCap", r.supply_cap)?
+	r.max_queue = rules.int_of(rules.whole(b, j, "maxQueue", long(r.max_queue))?)
+	r.cost_model = rules.text(b, j, "costModel", "upfront")=="progressive" ? rules_data.CostModel.Progressive : rules_data.CostModel.Upfront
+	r.sell_refund = rules.number(b, j, "sellRefund", r.sell_refund)?
+	r.build_radius = rules.int_of(rules.whole(b, j, "buildRadius", 0)?)
+	r.level_height = rules.number(b, j, "levelHeight", r.level_height)?
+	r.wave_clock = rules.number(b, j, "waveClock", real.whole(b.one, 0))?
+	r.victory = load_victory(b, rules.at(b, j, "victory"), r.victory)?
+	let f = rules.at(b, j, "fogOfWar")
+	if rules.is_object(b, f) {
+		let m = rules.text(b, f, "mode", "full")
+		if m=="full" {
+			r.fog.mode = rules_data.FogMode.Full
+		} else if m=="explored" {
+			r.fog.mode = rules_data.FogMode.Explored
+		} else if m=="none"||m=="off" {
+			r.fog.mode = rules_data.FogMode.None
+		} else {
+			fail("fogOfWar.mode: unknown '"+m+"' (full, explored, none)")
+		}
+		r.fog.share_allies = rules.flag(b, f, "shareAllies", true)
+		r.fog.line_of_sight = rules.flag(b, f, "lineOfSight", false)
+		r.fog.rock_height = rules.number(b, f, "rockHeight", r.fog.rock_height)?
+		r.fog.ellipse = rules.int_of(rules.whole(b, f, "ellipse", 1)?)
+		if r.fog.ellipse<1||r.fog.ellipse>8 {
+			fail("fogOfWar.ellipse: 1..8")
+		}
+		let mem = rules.at(b, f, "memory")
+		if rules.is_truth(b, mem) {
+			r.fog.memory = rules.as_flag(b, mem, true) ? int(rules_data.MEMORY_STRUCTURES) : 0
+		} else if rules.is_text(b, mem) {
+			let k = rules.as_text(b, mem, "")
+			if k=="structures" {
+				r.fog.memory = int(rules_data.MEMORY_STRUCTURES)
+			} else if k=="all" {
+				r.fog.memory = int(rules_data.MEMORY_STRUCTURES)|int(rules_data.MEMORY_UNITS)
+			} else if k=="units" {
+				r.fog.memory = int(rules_data.MEMORY_UNITS)
+			} else if k=="none"||k=="off" {
+				r.fog.memory = 0
+			} else {
+				fail("fogOfWar.memory: unknown '"+k+"' (structures, all, units, none)")
+			}
+		} else if !(rules.is_null(b, mem)) {
+			fail("fogOfWar.memory: a string or a boolean")
+		}
+	}
+	let h = rules.at(b, j, "heights")
+	if rules.is_object(b, h) {
+		r.heights.block_vision = rules.flag(b, h, "blockVision", true)
+		r.heights.miss_uphill = rules.number(b, h, "missUphill", real.whole(b.one, 0))?
+		r.heights.range_per_level = rules.number(b, h, "rangePerLevel", real.whole(b.one, 0))?
+		r.heights.damage_per_level = rules.number(b, h, "damagePerLevel", real.whole(b.one, 0))?
+	}
+	let tg = rules.at(b, j, "targeting")
+	if rules.is_object(b, tg) {
+		r.overkill = rules.flag(b, tg, "overkill", false)
+		let order = rules.text(b, tg, "acquireOrder", "nearest")
+		if rules.has(b, tg, "acquireOrder")&&!(rules.is_text(b, rules.at(b, tg, "acquireOrder"))) {
+			fail("targeting.acquireOrder: expected nearest or rowMajor")
+		}
+		if order=="rowMajor" {
+			r.acquisition_order = rules_data.AcquisitionOrder.RowMajor
+		} else if order!="nearest" {
+			fail("targeting.acquireOrder: expected nearest or rowMajor")
+		}
+	} else if rules.has(b, j, "targeting") {
+		fail("targeting: expected an object")
+	}
+	let a = rules.at(b, j, "ai")
+	if rules.is_object(b, a) {
+		parse_ai_knobs(b, a, r.ai, "ai")?
+	}
+	// computer player knobs (agent-ai-terrain)
+	let tr = rules.at(b, j, "terrain")
+	if rules.is_object(b, tr) {
+		// other keys of the block are visual (view)
+		let model = rules.text(b, tr, "model", "levels")
+		if model=="levels" {
+			r.terrain.model = rules_data.TerrainModel.Levels
+		} else if model=="flat" {
+			r.terrain.model = rules_data.TerrainModel.Flat
+		} else if model=="heightfield" {
+			r.terrain.model = rules_data.TerrainModel.Heightfield
+		} else {
+			fail("terrain.model: expected 'flat', 'levels' or 'heightfield', got '"+model+"'")
+		}
+		let ms = rules.at(b, tr, "maxSlope")
+		if !(rules.is_null(b, ms)) {
+			if rules.is_number(b, ms) {
+				r.terrain.max_slope_ground = rules.as_real(b, ms, real.whole(b.one, 0))?
+			} else if rules.is_object(b, ms) {
+				for member in rules.members(b, ms) {
+					let k2 = member.name
+					let v = member.value
+					if k2=="ground" {
+						r.terrain.max_slope_ground = rules.as_real(b, v, real.whole(b.one, 0))?
+					} else if k2=="sand" {
+						r.terrain.max_slope_sand = rules.as_real(b, v, real.whole(b.one, 0))?
+					} else {
+						fail("terrain.maxSlope: unknown move layer '"+k2+"' (ground, sand)")
+					}
+					if !rules.above_zero(rules.as_real(b, v, real.whole(b.one, 0))?) {
+						fail("terrain.maxSlope."+k2+": must be positive")
+					}
+				}
+			} else {
+				fail("terrain.maxSlope: expected a number or {\"ground\": x, \"sand\": y}")
+			}
+			if !rules.above_zero(r.terrain.max_slope_ground) {
+				fail("terrain.maxSlope: must be positive")
+			}
+		}
+		r.terrain.build_slope = _non_neg(b, tr, "buildSlope", r.terrain.build_slope)?
+		r.terrain.uphill_speed = _non_neg(b, tr, "uphillSpeed", r.terrain.uphill_speed)?
+		r.terrain.downhill_speed = _non_neg(b, tr, "downhillSpeed", r.terrain.downhill_speed)?
+		r.terrain.eye_height = _non_neg(b, tr, "eyeHeight", r.terrain.eye_height)?
+		r.terrain.target_height = _non_neg(b, tr, "targetHeight", r.terrain.target_height)?
+	}
+	// ---- resources
+	for member in rules.members(b, rules.at(b, j, "resources")) {
+		let id = member.name
+		let rj = member.value
+		let d = rules_data.new_resource_def(b.one)
+		d.id = id
+		d.name = rules.text(b, rj, "name", id)
+		d.hud_label_format = rules.text(b, rj, "hudLabelFormat", "")
+		let kind = rules.text(b, rj, "kind", "stock")
+		d.kind = kind=="flow" ? rules_data.ResourceKind.Flow : (kind=="capacity" ? rules_data.ResourceKind.Capacity : rules_data.ResourceKind.Stock)
+		d.start = rules.number(b, rj, "start", real.whole(b.one, 0))?
+		d.storage = rules.number(b, rj, "storage", real.whole(b.one, 0))?
+		d.capped = rules.flag(b, rj, "capped", false)
+		d.field = rules.flag(b, rj, "field", false)
+		d.field_regrow = rules.number(b, rj, "regrow", real.whole(b.one, 0))?
+		d.field_cell_max = rules.number(b, rj, "cellMax", d.field_cell_max)?
+		d.global = rules.flag(b, rj, "global", false)
+		d.regen = rules.number(b, rj, "regen", real.whole(b.one, 0))?
+		push(r.resources, d)
+	}
+	if len(r.resources)>32 {
+		fail("resources: at most 32 resources are supported")
+	}
+	for rd in r.resources {
+		let cv = rules.at(b, rules.at(b, rules.at(b, j, "resources"), rd.id), "convertsTo")
+		if !(rules.is_object(b, cv)) {
+			continue
+		}
+		for member in rules.members(b, cv) {
+			let to = member.name
+			let rate = member.value
+			let ti = rules_names.find_resource(r, to)
+			if ti<0 {
+				fail("resource '"+rd.id+"' convertsTo: unknown resource '"+to+"'")
+			}
+			if r.resources[ti].convert_to>=0 {
+				fail("resource '"+rd.id+"' convertsTo: '"+to+"' converts itself")
+			}
+			rd.convert_to = ti
+			rd.convert_rate = rules.as_real(b, rate, real.whole(b.one, 0))?
+		}
+	}
+	// ---- tags (collected from types and tech targets so they can be used anywhere)
+	for member in rules.members(b, rules.at(b, j, "types")) {
+		let tj = member.value
+		for t in rules.items(b, rules.at(b, tj, "tags")) {
+			_add_tag(r, rules.as_text(b, t, ""))?
+		}
+	}
+	for member in rules.members(b, rules.at(b, j, "techs")) {
+		let tj2 = member.value
+		for e in rules.items(b, rules.at(b, tj2, "effects")) {
+			for t in rules.items(b, rules.at(b, e, "tags")) {
+				_add_tag(r, rules.as_text(b, t, ""))?
+			}
+		}
+	}
+	for member in rules.members(b, rules.at(b, j, "resources")) {
+		let rj2 = member.value
+		for t in rules.items(b, rules.at(b, rj2, "deficitDisables")) {
+			_add_tag(r, rules.as_text(b, t, ""))?
+		}
+	}
+	for i in 0..len(r.resources) {
+		let rj3 = rules.at(b, rules.at(b, j, "resources"), r.resources[i].id)
+		r.resources[i].deficit_production_mult = rules.number(b, rj3, "deficitProduction", r.resources[i].deficit_production_mult)?
+		for t in rules.items(b, rules.at(b, rj3, "deficitDisables")) {
+			r.resources[i].deficit_disable_tags |= rules_names.tag_mask(r, rules.as_text(b, t, ""))
+		}
+	}
+	// ---- armor / damage tables
+	r.armor_types = ["none"]
+	r.damage_types = ["normal"]
+	for a in rules.items(b, rules.at(b, j, "armorTypes")) {
+		if rules_names.place_of(r.armor_types, rules.as_text(b, a, ""))<0 {
+			push(r.armor_types, rules.as_text(b, a, ""))
+		}
+	}
+	for member in rules.members(b, rules.at(b, j, "damageTable")) {
+		let dt = member.name
+		let row = member.value
+		if rules_names.place_of(r.damage_types, dt)<0 {
+			push(r.damage_types, dt)
+		}
+		for member2 in rules.members(b, row) {
+			let at = member2.name
+			if rules_names.place_of(r.armor_types, at)<0 {
+				push(r.armor_types, at)
+			}
+		}
+	}
+	// pre-register armor/damage types used by types so the table has the final size
+	for member in rules.members(b, rules.at(b, j, "types")) {
+		let tj3 = member.value
+		rules_names.armor_idx(r, rules.text(b, rules.at(b, tj3, "health"), "armorType", "none"))
+		for w in rules.items(b, rules.at(b, tj3, "weapons")) {
+			rules_names.damage_idx(r, rules.text(b, w, "damageType", "normal"))
+		}
+		for a in rules.items(b, rules.at(b, tj3, "abilities")) {
+			for e in rules.items(b, rules.at(b, a, "effects")) {
+				rules_names.damage_idx(r, rules.text(b, e, "damageType", "normal"))
+			}
+		}
+	}
+	for which in 0..2 {
+		let block: doc.At = which==0 ? j : rules.at(b, j, "actor")
+		// characters' weapons against units (shared match)
+		if rules.is_list(b, rules.at(b, block, "weapons")) {
+			for w in rules.items(b, rules.at(b, block, "weapons")) {
+				if rules.has(b, w, "damageType") {
+					rules_names.damage_idx(r, rules.text(b, w, "damageType", ""))
+				}
+			}
+		}
+		let w = rules.at(b, block, "weapon")
+		if rules.is_object(b, w)&&rules.has(b, w, "damageType") {
+			rules_names.damage_idx(r, rules.text(b, w, "damageType", ""))
+		}
+	}
+	for pa in rules.items(b, rules.at(b, j, "playerAbilities")) {
+		for e in rules.items(b, rules.at(b, pa, "effects")) {
+			rules_names.damage_idx(r, rules.text(b, e, "damageType", "normal"))
+		}
+	}
+	for member in rules.members(b, rules.at(b, j, "fields")) {
+		let fj = member.value
+		for e in rules.items(b, rules.at(b, fj, "effects")) {
+			if rules.has(b, e, "damageType") {
+				rules_names.damage_idx(r, rules.text(b, e, "damageType", ""))
+			}
+		}
+	}
+	// grid fields
+	for i in 0..len(r.damage_types) {
+		push(r.damage_table, array(len(r.armor_types), real.whole(b.one, 1)))
+	}
+	for member in rules.members(b, rules.at(b, j, "damageTable")) {
+		let dt2 = member.name
+		let row2 = member.value
+		for member2 in rules.members(b, row2) {
+			let at2 = member2.name
+			let v3 = member2.value
+			r.damage_table[rules_names.place_of(r.damage_types, dt2)][rules_names.place_of(r.armor_types, at2)] = rules.as_real(b, v3, real.whole(b.one, 0))?
+		}
+	}
+	// ---- names first (types and techs may reference each other in any order)
+	for member in rules.members(b, rules.at(b, j, "types")) {
+		let id2 = member.name
+		let t = rules_data.new_unit_type(b.one)
+		t.id = id2
+		push(r.types, t)
+	}
+	for member in rules.members(b, rules.at(b, j, "techs")) {
+		let id3 = member.name
+		let t2 = rules_data.new_tech_def(b.one)
+		t2.id = id3
+		push(r.techs, t2)
+	}
+	if len(r.types)==0 {
+		fail("rules: no types defined")
+	}
+	// ---- effects parser (abilities, statuses, payloads)
+	rules_effects.named_statuses(b, r, rules.at(b, j, "statuses"))?
+	r.loadout_slots = rules.int_of(rules.whole(b, j, "loadoutSlots", 0)?)
+	// ---- dungeon: diggable terrain and rooms (types reference rooms)
+	for member in rules.members(b, rules.at(b, j, "diggable")) {
+		let ch = member.name
+		let dj = member.value
+		let where = "diggable '"+ch+"'"
+		if len(ch)!=1||rules_names.built_in_terrain(ch) {
+			fail(where+": key must be one character not used by built-in terrain (. ~ # , = / R digits)")
+		}
+		let d2 = rules_data.new_diggable_def(b.one)
+		d2.ch = rules_names.letter_of(ch)
+		d2.hardness = rules.number(b, dj, "hardness", d2.hardness)?
+		if !rules.above_zero(d2.hardness) {
+			fail(where+": hardness must be positive")
+		}
+		rules_names.amounts(b, r, where+" yields", rules.at(b, dj, "yields"), d2.yields, [])?
+		d2.infinite = rules.flag(b, dj, "infinite", false)
+		d2.fortifiable = rules.flag(b, dj, "fortifiable", len(d2.yields)==0&&!d2.infinite)
+		push(r.diggables, d2)
+	}
+	for member in rules.members(b, rules.at(b, j, "rooms")) {
+		let id4 = member.name
+		let rj4 = member.value
+		let where2 = "room '"+id4+"'"
+		let d3 = rules_data.new_room_def(b.one)
+		d3.id = id4
+		d3.name = rules.text(b, rj4, "name", id4)
+		rules_names.amounts(b, r, where2+" cost", rules.at(b, rj4, "cost"), d3.cost, [])?
+		d3.supply = rules.number(b, rj4, "supply", real.whole(b.one, 0))?
+		rules_names.amounts(b, r, where2+" income", rules.at(b, rj4, "income"), d3.income, [])?
+		rules_names.amounts(b, r, where2+" storage", rules.at(b, rj4, "storage"), d3.storage, [])?
+		rules_names.amounts(b, r, where2+" provides", rules.at(b, rj4, "provides"), d3.provides, [])?
+		let wk = rules.at(b, rj4, "work")
+		if rules.is_object(b, wk) {
+			rules_names.amounts(b, r, where2+" work.yields", rules.at(b, wk, "yields"), d3.work_yield, [])?
+			rules_names.amounts(b, r, where2+" work.cost", rules.at(b, wk, "cost"), d3.work_cost, [])?
+			d3.work_xp = rules.number(b, wk, "xp", real.whole(b.one, 0))?
+		}
+		d3.view = rules.at(b, rj4, "view")
+		push(r.rooms, d3)
+	}
+	if len(r.rooms)>250 {
+		fail("rooms: at most 250 room types")
+	}
+	// ---- types
+	var ti2 = 0
+	for member in rules.members(b, rules.at(b, j, "types")) {
+		let id5 = member.name
+		let tj4 = member.value
+		let t3 = r.types[ti2]
+		ti2++
+		let where3 = "type '"+id5+"'"
+		t3.name = rules.text(b, tj4, "name", id5)
+		t3.card_slot = rules.at(b, tj4, "cardSlot")
+		t3.hotkey = rules.text(b, tj4, "hotkey", "")
+		t3.tags = rules_names.tags_of(b, r, rules.at(b, tj4, "tags"))
+		let h2 = rules.at(b, tj4, "health")
+		if rules.is_object(b, h2) {
+			t3.max_hp = rules.number(b, h2, "max", t3.max_hp)?
+			t3.armor = rules.is_object(b, rules.at(b, h2, "armor")) ? real.whole(b.one, 0) : rules.number(b, h2, "armor", real.whole(b.one, 0))?
+			// object form: OriginalsData.cpp
+			t3.regen = rules.number(b, h2, "regen", real.whole(b.one, 0))?
+			t3.armor_type = rules_names.armor_idx(r, rules.text(b, h2, "armorType", "none"))
+		}
+		t3.invulnerable = rules.flag(b, tj4, "invulnerable", false)
+		if rules.has(b, tj4, "selectable")&&!rules.is_truth(b, rules.at(b, tj4, "selectable")) {
+			fail(where3+".selectable: expected a boolean")
+		}
+		t3.selectable = rules.flag(b, tj4, "selectable", true)
+		for b_ in rules.items(b, rules.at(b, tj4, "walls")) {
+			if !(rules.is_list(b, b_))||rules.size(b, b_)!=4 {
+				fail(where3+" walls: [x, z, w, d]")
+			}
+			push(t3.walls, [rules.as_real(b, rules.item(b, b_, 0), real.whole(b.one, 0))?, rules.as_real(b, rules.item(b, b_, 1), real.whole(b.one, 0))?, rules.as_real(b, rules.item(b, b_, 2), real.whole(b.one, 0))?, rules.as_real(b, rules.item(b, b_, 3), real.whole(b.one, 0))?])
+		}
+		let vj = rules.at(b, tj4, "vision")
+		if rules.is_object(b, vj) {
+			t3.vision_block = real.most(real.whole(b.one, 0), rules.number(b, vj, "blocks", real.whole(b.one, 0))?)
+			t3.eye_height = real.most(real.whole(b.one, 0), rules.number(b, vj, "eye", real.whole(b.one, 0))?)
+			t3.sees_over = rules.flag(b, vj, "seesOver", false)
+		}
+		let m2 = rules.at(b, tj4, "move")
+		if rules.is_object(b, m2) {
+			t3.speed = rules.number(b, m2, "speed", real.whole(b.one, 2))?
+			t3.layer = rules_names.parse_layers(b, rules.at(b, m2, "layer"), rules_data.LAYER_GROUND)
+			t3.transit_speed = rules.number(b, m2, "transitSpeed", real.times(t3.speed, 10))?
+			t3.radius = rules.number(b, m2, "radius", t3.radius)?
+			t3.body_height = rules.number(b, m2, "height", real.whole(b.one, 0))?
+			if rules.has(b, m2, "maxSlope") {
+				t3.max_slope = rules.number(b, m2, "maxSlope", real.whole(b.one, 0))?
+				if !rules.above_zero(t3.max_slope) {
+					fail(where3+" move.maxSlope: must be positive")
+				}
+			}
+			t3.mass = rules.number(b, m2, "mass", real.times(t3.radius*t3.radius, 4))?
+			if !rules.above_zero(t3.radius)||!rules.above_zero(t3.mass) {
+				fail(where3+" move: radius and mass must be positive")
+			}
+		}
+		let s = rules.at(b, tj4, "structure")
+		if rules.is_object(b, s) {
+			t3.structure = true
+			t3.footprint_w = rules.int_of(rules.as_whole(b, rules.item(b, rules.at(b, s, "footprint"), 0), 2)?)
+			t3.footprint_h = rules.int_of(rules.as_whole(b, rules.item(b, rules.at(b, s, "footprint"), 1), 2)?)
+			t3.radius = real.part(real.whole(b.one, long(max(t3.footprint_w, t3.footprint_h))), 2)
+			t3.body_height = rules.number(b, s, "height", real.whole(b.one, 0))?
+			t3.speed = real.whole(b.one, 0)
+			if rules.has(b, s, "on") {
+				t3.place_on = rules_names.type_ref(r, where3+" structure.on", rules.text(b, s, "on", ""))?
+			}
+			t3.takes_over_node = rules.flag(b, s, "takesOverNode", false)
+			let tr2 = rules.text(b, s, "terrain", "any")
+			t3.terrain_req = tr2=="rock" ? rules_data.TerrainReq.Rock : (tr2=="creep" ? rules_data.TerrainReq.Creep : rules_data.TerrainReq.Any)
+			t3.extends_base = rules.flag(b, s, "extendsBase", true)
+			if t3.footprint_w<=0||t3.footprint_h<=0 {
+				fail(where3+": structure footprint must be positive")
+			}
+		}
+		if t3.body_height<real.whole(b.one, 0)||real.whole(b.one, 1000)<t3.body_height {
+			fail(where3+" height: must be 0..1000")
+		}
+		if t3.body_height==real.whole(b.one, 0) {
+			t3.body_height = t3.structure ? real.whole(b.one, 3) : real.most(real.times(t3.radius, 2), real.ratio(b.one, 18, 10))
+		}
+		t3.sight = rules.number(b, tj4, "sight", t3.sight)?
+		for wj in rules.items(b, rules.at(b, tj4, "weapons")) {
+			let w2 = rules_data.new_weapon_def(b.one)
+			w2.id = rules.text(b, wj, "id", "weapon")
+			w2.range = rules.number(b, wj, "range", w2.range)?
+			w2.min_range = rules.number(b, wj, "minRange", real.whole(b.one, 0))?
+			w2.damage = rules.number(b, wj, "damage", w2.damage)?
+			w2.cooldown = rules.number(b, wj, "cooldown", w2.cooldown)?
+			if rules.has(b, wj, "preciseCooldown")&&!rules.is_truth(b, rules.at(b, wj, "preciseCooldown")) {
+				fail(where3+" weapon "+w2.id+": preciseCooldown must be a boolean")
+			}
+			w2.precise_cooldown = rules.flag(b, wj, "preciseCooldown", rules.above_zero(w2.cooldown))
+			for key in ["windup", "backswing"] {
+				if rules.has(b, wj, key)&&(!(rules.is_number(b, rules.at(b, wj, key)))||(rules.as_real(b, rules.at(b, wj, key), real.whole(b.one, 0))?)<real.whole(b.one, 0)||real.whole(b.one, 60)<(rules.as_real(b, rules.at(b, wj, key), real.whole(b.one, 0))?)) {
+					fail(where3+" weapon "+w2.id+": "+key+" must be seconds in [0, 60]")
+				}
+			}
+			w2.windup = rules.number(b, wj, "windup", real.whole(b.one, 0))?
+			w2.backswing = rules.number(b, wj, "backswing", real.whole(b.one, 0))?
+			if w2.precise_cooldown&&!rules.above_zero(w2.cooldown) {
+				fail(where3+" weapon "+w2.id+": preciseCooldown requires positive cooldown")
+			}
+			w2.targets = rules_names.parse_layers(b, rules.at(b, wj, "targets"), rules_data.LAYER_GROUND|rules_data.LAYER_NAVAL|rules_data.LAYER_SAND_ONLY)
+			w2.target_tags = _weapon_tags(b, wj, where3, w2, r, "targetTags")?
+			w2.ignore_tags = _weapon_tags(b, wj, where3, w2, r, "ignoreTags")?
+			if rules.has(b, wj, "extraTargets") {
+				let n = rules.whole(b, wj, "extraTargets", -1)?
+				if !(rules.is_number(b, rules.at(b, wj, "extraTargets")))||n<0||n>16||!((rules.as_real(b, rules.at(b, wj, "extraTargets"), real.whole(b.one, 0))?)==real.whole(b.one, n)) {
+					fail(where3+" weapon "+w2.id+": extraTargets must be an integer in [0, 16]")
+				}
+				w2.extra_targets = rules.int_of(n)
+			}
+			w2.extra_target_tags = _weapon_tags(b, wj, where3, w2, r, "extraTargetTags")?
+			w2.extra_ignore_tags = _weapon_tags(b, wj, where3, w2, r, "extraIgnoreTags")?
+			if (w2.targets&rules_data.LAYER_GROUND)!=0 {
+				w2.targets |= rules_data.LAYER_SAND_ONLY|rules_data.LAYER_NAVAL
+			}
+			w2.projectile_speed = rules.number(b, wj, "projectileSpeed", real.whole(b.one, 0))?
+			if rules.has(b, wj, "flight") {
+				w2.flight = rules_effects.read_flight(b, rules.at(b, wj, "flight"), where3+" weapon "+w2.id+" flight")?
+				if !rules.above_zero(w2.projectile_speed)||real.whole(b.one, 1024)<w2.projectile_speed {
+					fail(where3+": flight requires projectileSpeed in (0,1024]")
+				}
+			}
+			w2.splash = rules.number(b, wj, "splash", real.whole(b.one, 0))?
+			w2.hits_walls = rules.flag(b, wj, "hitsWalls", false)
+			w2.attack_light = rules.flag(b, wj, "attackLight", true)
+			w2.wrecks_tag = rules.text(b, wj, "wrecks", "")
+			w2.damage_type = rules_names.damage_idx(r, rules.text(b, wj, "damageType", "normal"))
+			w2.charge_time = rules.number(b, wj, "chargeTime", real.whole(b.one, 0))?
+			w2.range_aspect = rules.number(b, wj, "rangeAspect", w2.range_aspect)?
+			if !rules.above_zero(w2.range_aspect) {
+				fail(where3+" weapon "+w2.id+" rangeAspect: must be > 0")
+			}
+			if rules.has(b, wj, "onHit") {
+				let oh = rules.at(b, wj, "onHit")
+				w2.on_hit = rules_effects.payload(b, r, where3+" weapon "+w2.id+" onHit", rules.is_object(b, oh)&&rules.has(b, oh, "effects") ? rules.at(b, oh, "effects") : oh)?
+				if rules.is_object(b, oh)&&rules.has(b, oh, "effects") {
+					w2.on_hit_chance = rules.number(b, oh, "chance", w2.on_hit_chance)?
+				}
+			}
+			push(t3.weapons, w2)
+		}
+		let e = rules.at(b, tj4, "energy")
+		if rules.is_object(b, e) {
+			t3.max_energy = rules.number(b, e, "max", real.whole(b.one, 100))?
+			t3.energy_regen = rules.number(b, e, "regen", real.ratio(b.one, 1, 2))?
+			t3.start_energy = rules.number(b, e, "start", real.part(t3.max_energy, 2))?
+		}
+		for aj in rules.items(b, rules.at(b, tj4, "abilities")) {
+			let a2 = rules_data.new_ability_def(b.one)
+			rules_effects.ability(b, r, where3, aj, a2, true)?
+			push(t3.abilities, a2)
+		}
+		if len(t3.abilities)>8 {
+			fail(where3+": at most 8 abilities per type")
+		}
+		for st in rules.items(b, rules.at(b, tj4, "statuses")) {
+			push(t3.statuses, rules_effects.status(b, r, where3+" statuses", st)?)
+		}
+		t3.level = rules.int_of(rules.whole(b, tj4, "level", 1)?)
+		t3.blocks_lanes = rules.flag(b, tj4, "blocksLanes", false)
+		t3.collider = rules.flag(b, tj4, "collider", false)
+		if t3.collider&&(t3.structure||!rules.above_zero(t3.radius)) {
+			fail(where3+" collider: needs move.radius and no structure block")
+		}
+		let h3 = rules.at(b, tj4, "hero")
+		if rules.is_object(b, h3) {
+			t3.hero = true
+			t3.unique_ = true
+			for x in rules.items(b, rules.at(b, h3, "levels")) {
+				push(t3.xp_levels, rules.int_of(rules.as_whole(b, x, 0)?))
+			}
+			for m in rules.items(b, rules.at(b, h3, "perLevel")) {
+				push(t3.per_level, rules_names.stat_mod(b, where3+" hero.perLevel", m)?)
+			}
+		}
+		t3.unique_ = rules.flag(b, tj4, "unique", t3.unique_)
+		var cost_sum = real.whole(b.one, 0)
+		let c = rules.at(b, tj4, "cost")
+		if rules.is_object(b, c) {
+			rules_names.amounts(b, r, where3+" cost", c, t3.cost, ["time", "supply", "garrison", "growth"])?
+			t3.build_time = rules.number(b, c, "time", t3.build_time)?
+			t3.supply_used = rules.number(b, c, "supply", real.whole(b.one, 0))?
+			for a in t3.cost {
+				cost_sum = cost_sum+a.value
+			}
+		}
+		t3.xp_value = rules.number(b, tj4, "xp", real.most(real.whole(b.one, 10), real.part(t3.max_hp, 10)))?
+		rules_names.amounts(b, r, where3+" bounty", rules.at(b, tj4, "bounty"), t3.bounty, [])?
+		let s2 = rules.at(b, tj4, "squad")
+		if rules.is_object(b, s2) {
+			t3.members = max(rules.int_of(rules.whole(b, s2, "members", 4)?), 1)
+			rules_names.amounts(b, r, where3+" squad.reinforceCost", rules.at(b, s2, "reinforceCost"), t3.reinforce_cost, [])?
+			t3.reinforce_time = rules.number(b, s2, "reinforceTime", t3.reinforce_time)?
+		}
+		t3.supply_provided = rules.number(b, tj4, "supply", real.whole(b.one, 0))?
+		rules_names.amounts(b, r, where3+" income", rules.at(b, tj4, "income"), t3.income, [])?
+		rules_names.amounts(b, r, where3+" storage", rules.at(b, tj4, "storage"), t3.storage, [])?
+		rules_names.amounts(b, r, where3+" provides", rules.at(b, tj4, "provides"), t3.provides, [])?
+		rules_names.amounts(b, r, where3+" consumes", rules.at(b, tj4, "consumes"), t3.consumes, [])?
+		for p_ in rules.items(b, rules.at(b, tj4, "produces")) {
+			push(t3.produces, rules_names.type_ref(r, where3+" produces", rules.as_text(b, p_, ""))?)
+		}
+		for b_ in rules.items(b, rules.at(b, tj4, "builds")) {
+			push(t3.builds, rules_names.type_ref(r, where3+" builds", rules.as_text(b, b_, ""))?)
+		}
+		for rq in rules.items(b, rules.at(b, tj4, "requires")) {
+			push(t3.requires, rules_names.requirement(r, where3+" requires", rules.as_text(b, rq, ""))?)
+		}
+		for rs in rules.items(b, rules.at(b, tj4, "researches")) {
+			let k3 = rules_names.find_tech(r, rules.as_text(b, rs, ""))
+			if k3<0 {
+				fail(where3+" researches: unknown tech '"+rules.as_text(b, rs, "")+"'")
+			}
+			push(t3.researches, k3)
+		}
+		let bm = rules.text(b, tj4, "buildMode", "walk")
+		t3.build_mode = bm=="warp" ? rules_data.BuildMode.Warp : (bm=="morph" ? rules_data.BuildMode.Morph : rules_data.BuildMode.Walk)
+		t3.build_power = rules.number(b, tj4, "buildPower", t3.build_power)?
+		for member2 in rules.members(b, rules.at(b, tj4, "gather")) {
+			let res = member2.name
+			let g = member2.value
+			push(t3.gathers, rules_data.GatherDef { res: rules_names.res_ref(r, where3+" gather", res)?, carry: rules.number(b, g, "carry", real.whole(b.one, 10))?, time: rules.number(b, g, "time", real.whole(b.one, 2))? })
+		}
+		let rn = rules.at(b, tj4, "resourceNode")
+		if rules.is_object(b, rn) {
+			t3.resource_node = rules_names.res_ref(r, where3+" resourceNode", rules.text(b, rn, "resource", ""))?
+			t3.resource_amount = rules.number(b, rn, "amount", real.whole(b.one, 1000))?
+			t3.owner_only = rules.flag(b, rn, "ownerOnly", false)
+		}
+		for d in rules.items(b, rules.at(b, tj4, "dropoff")) {
+			t3.dropoff_mask |= 1<<rules_names.res_ref(r, where3+" dropoff", rules.as_text(b, d, ""))?
+		}
+		let c2 = rules.at(b, tj4, "charges")
+		if rules.is_object(b, c2) {
+			t3.charges_max = rules.int_of(rules.whole(b, c2, "max", 3)?)
+			t3.charge_interval = rules.number(b, c2, "interval", real.whole(b.one, 10))?
+		}
+		let wi = rules.at(b, tj4, "warpIn")
+		if rules.is_object(b, wi) {
+			t3.warp_field = rules.int_of(min(max(rules.whole(b, wi, "field", 0)?, 0), 255))
+			t3.warp_time = rules.number(b, wi, "time", real.whole(b.one, 5))?
+			if t3.warp_time<real.whole(b.one, 0) {
+				fail(where3+": warpIn.time must be >= 0")
+			}
+		} else if rules.has(b, tj4, "warpIn") {
+			fail(where3+": warpIn: expected an object")
+		}
+		t3.creep_radius = rules.int_of(rules.whole(b, tj4, "creep", 0)?)
+		let fs = rules.at(b, tj4, "fieldSpawner")
+		if rules.is_object(b, fs) {
+			t3.field_spawn_res = rules_names.res_ref(r, where3+" fieldSpawner", rules.text(b, fs, "resource", ""))?
+			t3.field_spawn_rate = rules.number(b, fs, "rate", real.whole(b.one, 10))?
+			t3.field_spawn_radius = rules.int_of(rules.whole(b, fs, "radius", 3)?)
+		}
+		if rules.has(b, tj4, "deploysTo") {
+			t3.deploys_to = rules_names.type_ref(r, where3+" deploysTo", rules.text(b, tj4, "deploysTo", ""))?
+		}
+		rules_names.amounts(b, r, where3+" wreck", rules.at(b, tj4, "wreck"), t3.wreck, [])?
+		t3.sellable = rules.flag(b, tj4, "sellable", t3.structure)
+		let g2 = rules.at(b, tj4, "garrison")
+		if rules.is_object(b, g2) {
+			t3.garrison_max = rules.int_of(rules.whole(b, g2, "max", 20)?)
+			if rules.has(b, g2, "unit") {
+				t3.spawn_unit = rules_names.type_ref(r, where3+" garrison.unit", rules.text(b, g2, "unit", ""))?
+			}
+			t3.spawn_interval = rules.number(b, g2, "interval", real.whole(b.one, 0))?
+			t3.capturable = rules.flag(b, g2, "capturable", true)
+			t3.garrison_defense = rules.number(b, g2, "defense", real.whole(b.one, 1))?
+			t3.garrison_decay = rules.number(b, g2, "decay", real.whole(b.one, 1))?
+		}
+		t3.enters_garrison = rules.flag(b, tj4, "entersGarrison", false)
+		let c3 = rules.at(b, tj4, "capture")
+		if rules.is_object(b, c3) {
+			t3.capture_time = rules.number(b, c3, "time", real.whole(b.one, 10))?
+			t3.capture_radius = rules.number(b, c3, "radius", t3.capture_radius)?
+			t3.victory_point = rules.flag(b, c3, "victoryPoint", false)
+			t3.captures_region = rules.flag(b, c3, "region", false)
+		}
+		let n2 = rules.at(b, tj4, "neutral")
+		if rules.is_object(b, n2) {
+			t3.leash = rules.number(b, n2, "leash", t3.leash)?
+			t3.wanders = rules.flag(b, n2, "wander", false)
+			t3.wander_radius = rules.number(b, n2, "wanderRadius", t3.wander_radius)?
+		}
+		t3.worker = rules.flag(b, tj4, "worker", !(len(t3.gathers)==0)||!(len(t3.builds)==0))
+		t3.key = rules.flag(b, tj4, "key", false)
+		let default_counts = t3.resource_node<0&&t3.capture_time==real.whole(b.one, 0)&&t3.place_on==rules_data.NO_TYPE&&(!t3.invulnerable||t3.garrison_max>0)
+		t3.counts_for_victory = rules.flag(b, tj4, "countsForVictory", default_counts)
+		let ws = rules.at(b, tj4, "waveSpawn")
+		if rules.is_object(b, ws) {
+			t3.wave_unit = rules_names.type_ref(r, where3+" waveSpawn.unit", rules.text(b, ws, "unit", ""))?
+			t3.wave_count = max(rules.int_of(rules.whole(b, ws, "count", 1)?), 1)
+		}
+		for u in rules.items(b, rules.at(b, tj4, "upgrades")) {
+			push(t3.upgrades, rules_names.type_ref(r, where3+" upgrades", rules.as_text(b, u, ""))?)
+		}
+		t3.capturable = rules.flag(b, tj4, "capturable", t3.capturable)
+		let d4 = rules.at(b, tj4, "digs")
+		if rules.is_object(b, d4) {
+			t3.dig_rate = rules.number(b, d4, "rate", real.whole(b.one, 1))?
+		}
+		let c4 = rules.at(b, tj4, "claimer")
+		if rules.is_object(b, c4) {
+			t3.claimer_time = rules.number(b, c4, "time", real.whole(b.one, 2))?
+		}
+		let c5 = rules.at(b, tj4, "claim")
+		if rules.is_object(b, c5) {
+			t3.claim_radius = rules.number(b, c5, "radius", real.whole(b.one, 1))?
+			t3.claim_rate = rules.number(b, c5, "rate", real.whole(b.one, 1))?
+		}
+		t3.claimed_by_territory = rules.flag(b, tj4, "claimedByTerritory", false)
+		let n3 = rules.at(b, tj4, "needs")
+		if rules.is_object(b, n3) {
+			t3.has_needs = true
+			let nd = t3.needs
+			_need(b, n3, r, where3, "hunger", nd.hunger)?
+			_need(b, n3, r, where3, "sleep", nd.sleep)?
+			let py = rules.at(b, n3, "pay")
+			if rules.is_object(b, py) {
+				nd.pay_interval = rules.number(b, py, "interval", real.whole(b.one, 120))?
+				rules_names.amounts(b, r, where3+" needs.pay.amount", rules.at(b, py, "amount"), nd.pay, [])?
+			}
+			for wr in rules.items(b, rules.at(b, n3, "works")) {
+				push(nd.works, rules_names.room_ref(r, where3+" needs.works", rules.as_text(b, wr, ""))?)
+			}
+			nd.work_time = rules.number(b, n3, "workTime", nd.work_time)?
+			let h4 = rules.at(b, n3, "happiness")
+			if rules.is_object(b, h4) {
+				nd.happy_start = rules.number(b, h4, "start", nd.happy_start)?
+				nd.unmet_rate = rules.number(b, h4, "unmetPerSecond", nd.unmet_rate)?
+				nd.recovery = rules.number(b, h4, "recovery", nd.recovery)?
+				nd.slap_loss = rules.number(b, h4, "slap", nd.slap_loss)?
+				nd.unpaid_loss = rules.number(b, h4, "unpaid", nd.unpaid_loss)?
+				nd.leave_below = rules.number(b, h4, "leaveBelow", nd.leave_below)?
+				nd.leave_after = rules.number(b, h4, "leaveAfter", nd.leave_after)?
+			}
+		}
+		let a3 = rules.at(b, tj4, "attractedBy")
+		if rules.is_object(b, a3) {
+			t3.attractable = true
+			for member2 in rules.members(b, rules.at(b, a3, "rooms")) {
+				let room = member2.name
+				let cells = member2.value
+				push(t3.attract.rooms, rules_data.PairIntInt { a: rules_names.room_ref(r, where3+" attractedBy.rooms", room)?, b: rules.int_of(rules.as_whole(b, cells, 1)?) })
+			}
+			rules_names.amounts(b, r, where3+" attractedBy.resources", rules.at(b, a3, "resources"), t3.attract.resources, [])?
+			t3.attract.weight = rules.number(b, a3, "weight", t3.attract.weight)?
+		}
+		let p_ = rules.at(b, tj4, "portal")
+		if rules.is_object(b, p_) {
+			t3.portal_interval = rules.number(b, p_, "interval", real.whole(b.one, 20))?
+			for u in rules.items(b, rules.at(b, p_, "pool")) {
+				push(t3.portal_pool, rules_names.type_ref(r, where3+" portal.pool", rules.as_text(b, u, ""))?)
+			}
+			if !rules.above_zero(t3.portal_interval) {
+				fail(where3+" portal: interval must be positive")
+			}
+		}
+		let sh = rules.at(b, tj4, "storehouse")
+		if rules.is_object(b, sh) {
+			t3.store_capacity = rules.number(b, sh, "capacity", real.whole(b.one, 1000))?
+		}
+		let rc = rules.at(b, tj4, "recipe")
+		if rules.is_object(b, rc) {
+			t3.recipe.enabled = true
+			rules_names.amounts(b, r, where3+" recipe.in", rules.at(b, rc, "in"), t3.recipe.in_, [])?
+			rules_names.amounts(b, r, where3+" recipe.out", rules.at(b, rc, "out"), t3.recipe.out, [])?
+			t3.recipe.time = rules.number(b, rc, "time", t3.recipe.time)?
+			if rules.has(b, rc, "from") {
+				t3.recipe.from_res = rules_names.res_ref(r, where3+" recipe.from", rules.text(b, rc, "from", ""))?
+			}
+			t3.recipe.radius = rules.number(b, rc, "radius", t3.recipe.radius)?
+			t3.recipe.buffer = max(rules.int_of(rules.whole(b, rc, "buffer", 2)?), 1)
+			if len(t3.recipe.out)==0 {
+				fail(where3+" recipe: needs 'out'")
+			}
+			if !rules.above_zero(t3.recipe.time) {
+				fail(where3+" recipe: time must be positive")
+			}
+		}
+		let cr = rules.at(b, tj4, "carrier")
+		if rules.is_object(b, cr) {
+			t3.carrier_capacity = rules.number(b, cr, "capacity", real.whole(b.one, 1))?
+		}
+		if rules.has(b, tj4, "trainFrom") {
+			t3.train_from = rules_names.type_ref(r, where3+" trainFrom", rules.text(b, tj4, "trainFrom", ""))?
+		}
+		let at3 = rules.at(b, tj4, "autoTrain")
+		if rules.is_object(b, at3) {
+			t3.auto_train_unit = rules_names.type_ref(r, where3+" autoTrain.unit", rules.text(b, at3, "unit", ""))?
+			t3.auto_train_interval = rules.number(b, at3, "interval", t3.auto_train_interval)?
+			if !rules.above_zero(t3.auto_train_interval) {
+				fail(where3+" autoTrain: interval must be positive")
+			}
+		}
+		t3.score = rules.number(b, tj4, "score", t3.structure ? real.whole(b.one, 5) : real.whole(b.one, 1))?
+		t3.view = rules.at(b, tj4, "view")
+		if rules.has(b, t3.view, "showUpgradeTarget")&&!rules.is_truth(b, rules.at(b, t3.view, "showUpgradeTarget")) {
+			fail(where3+" view.showUpgradeTarget: expected boolean")
+		}
+		let sp = rules.at(b, tj4, "sprite")
+		if !(rules.is_null(b, sp)) {
+			// 2D games: presentation only, kept with the view block
+			if !(rules.is_object(b, sp))||len(rules.text(b, sp, "sheet", ""))==0 {
+				fail(where3+": sprite needs \"sheet\" (image path)")
+			}
+			t3.view = rules.with(b, t3.view, sp.row-1, sp) // the name stands before the value
+		}
+	}
+	let ab = rules.at(b, j, "autoBuild")
+	if rules.is_object(b, ab) {
+		for p_ in rules.items(b, rules.at(b, ab, "pool")) {
+			push(r.auto_build_pool, rules_names.type_ref(r, "autoBuild.pool", rules.as_text(b, p_, ""))?)
+		}
+		rules_names.amounts(b, r, "autoBuild.cost", rules.at(b, ab, "cost"), r.auto_build_cost, [])?
+		r.auto_build_growth = rules.number(b, ab, "growth", real.whole(b.one, 0))?
+	}
+	// ---- techs
+	var ki = 0
+	for member in rules.members(b, rules.at(b, j, "techs")) {
+		let id6 = member.name
+		let kj = member.value
+		let t4 = r.techs[ki]
+		ki++
+		let where4 = "tech '"+id6+"'"
+		t4.name = rules.text(b, kj, "name", id6)
+		t4.card_slot = rules.at(b, kj, "cardSlot")
+		t4.hotkey = rules.text(b, kj, "hotkey", "")
+		let c6 = rules.at(b, kj, "cost")
+		if rules.is_object(b, c6) {
+			rules_names.amounts(b, r, where4+" cost", c6, t4.cost, ["time"])?
+			t4.time = rules.number(b, c6, "time", t4.time)?
+		}
+		for rq in rules.items(b, rules.at(b, kj, "requires")) {
+			push(t4.requires, rules_names.requirement(r, where4+" requires", rules.as_text(b, rq, ""))?)
+		}
+		t4.levels = rules.int_of(rules.whole(b, kj, "levels", 1)?)
+		if t4.levels<1||t4.levels>250 {
+			fail(where4+": levels must be 1..250")
+		}
+		t4.cost_growth = rules.number(b, kj, "costGrowth", real.whole(b.one, 0))?
+		for e in rules.items(b, rules.at(b, kj, "effects")) {
+			let mt = rules_data.new_mod_target(b.one)
+			if rules.has(b, e, "type") {
+				mt.type = rules_names.type_ref(r, where4+" effect", rules.text(b, e, "type", ""))?
+			} else if rules.has(b, e, "tags") {
+				mt.tags = rules_names.tags_of(b, r, rules.at(b, e, "tags"))
+			} else {
+				mt.all = true
+			}
+			push(t4.effects, rules_data.PairModTargetStatMod { a: mt, b: rules_names.stat_mod(b, where4+" effect", e)? })
+		}
+	}
+	// ---- factions
+	for member in rules.members(b, rules.at(b, j, "factions")) {
+		let id7 = member.name
+		let fj2 = member.value
+		let f2 = rules_data.new_faction_def(b.one)
+		f2.id = id7
+		f2.name = rules.text(b, fj2, "name", id7)
+		for s in rules.items(b, rules.at(b, fj2, "start")) {
+			let st = rules_data.new_faction_start(b.one)
+			st.type = rules_names.type_ref(r, "faction '"+id7+"' start", rules.text(b, s, "type", ""))?
+			st.dx = rules.as_real(b, rules.item(b, rules.at(b, s, "offset"), 0), real.whole(b.one, 0))?
+			st.dz = rules.as_real(b, rules.item(b, rules.at(b, s, "offset"), 1), real.whole(b.one, 0))?
+			st.count = rules.int_of(rules.whole(b, s, "count", 1)?)
+			push(f2.start, st)
+		}
+		push(r.factions, f2)
+	}
+	for u in rules.items(b, rules.at(b, j, "upkeep")) {
+		push(r.upkeep, rules_data.UpkeepTier { supply: rules.number(b, u, "supply", real.whole(b.one, 0))?, gather_mult: rules.number(b, u, "gatherMult", real.whole(b.one, 1))?, res_mask: 0xFFFFFFFF, income_mult: real.whole(b.one, 1) })
+	}
+	let rg = rules.at(b, j, "regions")
+	if rules.is_object(b, rg) {
+		r.regions.enabled = true
+		rules_names.amounts(b, r, "regions.claimCost", rules.at(b, rg, "claimCost"), r.regions.claim_cost, [])?
+		r.regions.claim_cost_growth = rules.number(b, rg, "claimCostGrowth", real.whole(b.one, 0))?
+		r.regions.build_only_owned = rules.flag(b, rg, "buildOnlyOwned", true)
+		r.regions.production_per_region = rules.number(b, rg, "productionPerRegion", real.whole(b.one, 0))?
+	}
+	let tr3 = rules.at(b, j, "territory")
+	if rules.is_object(b, tr3) {
+		r.territory.enabled = true
+		let by = rules.text(b, tr3, "claimBy", "both")
+		if by!="both"&&by!="units"&&by!="workers" {
+			fail("territory.claimBy: expected units, workers or both, got '"+by+"'")
+		}
+		r.territory.claim_by = by=="units" ? rules_data.ClaimBy.Units : (by=="workers" ? rules_data.ClaimBy.Workers : rules_data.ClaimBy.Both)
+		r.territory.start_from_regions = rules.flag(b, tr3, "startFromRegions", false)
+		r.territory.start_radius = rules.int_of(rules.whole(b, tr3, "startRadius", 0)?)
+		r.territory.build_only_owned = rules.flag(b, tr3, "buildOnlyOwned", false)
+		let ft = rules.at(b, tr3, "fortify")
+		if !(rules.is_null(b, ft)) {
+			r.territory.fortify_time = rules.is_object(b, ft) ? (rules.number(b, ft, "time", real.whole(b.one, 2))?) : rules.as_real(b, ft, real.whole(b.one, 0))?
+			if !rules.above_zero(r.territory.fortify_time) {
+				fail("territory.fortify: time must be positive")
+			}
+		}
+	}
+	let h5 = rules.at(b, j, "hand")
+	if rules.is_object(b, h5) {
+		r.hand.max = rules.int_of(rules.whole(b, h5, "max", 8)?)
+		r.hand.own_territory_only = rules.flag(b, h5, "ownTerritoryOnly", true)
+		r.hand.slap_damage = rules.number(b, h5, "slapDamage", r.hand.slap_damage)?
+		r.hand.slap_duration = rules.number(b, h5, "slapDuration", r.hand.slap_duration)?
+		r.hand.slap_speed = rules.number(b, h5, "slapSpeed", r.hand.slap_speed)?
+		r.hand.slap_work = rules.number(b, h5, "slapWork", r.hand.slap_work)?
+	}
+	let ps = rules.at(b, j, "possession")
+	if rules.is_object(b, ps) {
+		r.possession.enabled = true
+		r.possession.first_person = rules.flag(b, ps, "firstPerson", false)
+		rules_names.amounts(b, r, "possession.cost", rules.at(b, ps, "cost"), r.possession.cost, [])?
+		rules_names.amounts(b, r, "possession.drain", rules.at(b, ps, "drain"), r.possession.drain, [])?
+	}
+	for pj in rules.items(b, rules.at(b, j, "playerAbilities")) {
+		let a4 = rules_data.new_player_ability_def(b.one)
+		a4.id = rules.text(b, pj, "id", "ability"+str(len(r.player_abilities)))
+		if rules_names.find_player_ability(r, a4.id)>=0 {
+			fail("playerAbility '"+a4.id+"': defined twice")
+		}
+		rules_effects.player_ability(b, r, "playerAbility", pj, a4, true)?
+		push(r.player_abilities, a4)
+	}
+	if len(r.player_abilities)>256 {
+		fail("playerAbilities: at most 256")
+	}
+	// per-player state is a vector
+	let storage = rules.text(b, j, "storage", "player")
+	if storage!="player"&&storage!="buildings" {
+		fail("storage: expected 'player' or 'buildings', got '"+storage+"'")
+	}
+	r.building_storage = storage=="buildings"
+	let rn2 = rules.at(b, j, "roadNetwork")
+	if rules.is_object(b, rn2) {
+		r.road_network.enabled = true
+		rules_names.amounts(b, r, "roadNetwork.cost", rules.at(b, rn2, "cost"), r.road_network.cost, [])?
+		r.road_network.speed = rules.number(b, rn2, "speed", r.road_network.speed)?
+		r.road_network.required = rules.flag(b, rn2, "required", true)
+	}
+	let ln = rules.at(b, j, "lanes")
+	if rules.is_object(b, ln) {
+		r.lanes.enabled = true
+		r.lanes.left = min(max(rules.int_of(rules.whole(b, ln, "left", 0)?), 0), 8)
+		r.lanes.right = min(max(rules.int_of(rules.whole(b, ln, "right", 0)?), 0), 8)
+		r.lanes.spacing = rules.number(b, ln, "spacing", r.lanes.spacing)?
+		routes_data.read_rules(b, ln, r.routes)?
+		// RoutesData.cpp
+	}
+	let mv = rules.at(b, j, "movement")
+	if rules.is_object(b, mv) {
+		let av = rules.text(b, mv, "avoidance", "rvo")
+		if av!="rvo"&&av!="simple"&&av!="none" {
+			fail("movement.avoidance: expected 'rvo', 'simple' or 'none', got '"+av+"'")
+		}
+		r.movement.rvo = av=="rvo"
+		r.movement.separation = av!="none"
+		r.movement.neighbors = min(max(rules.int_of(rules.whole(b, mv, "neighbors", 8)?), 1), 32)
+		r.movement.time_horizon = rules.number(b, mv, "timeHorizon", r.movement.time_horizon)?
+		r.movement.planet_hpa_cells = rules.int_of(min(max(rules.whole(b, mv, "planetHpaCells", long(r.movement.planet_hpa_cells))?, 0), 1<<30))
+		r.movement.air_over_rock = rules.flag(b, mv, "airOverRock", true)
+		let mb = rules.at(b, mv, "magicBox")
+		if !(rules.is_null(b, mb))&&!(rules.is_number(b, mb)) {
+			r.movement.magic_box = rules.as_flag(b, mb, false) ? real.whole(b.one, 8) : real.whole(b.one, 0)
+		} else if rules.has(b, mv, "magicBox") {
+			r.movement.magic_box = rules.number(b, mv, "magicBox", real.whole(b.one, 0))?
+			if r.movement.magic_box<real.whole(b.one, 0) {
+				fail("movement.magicBox: expected true / false or a radius >= 0")
+			}
+		}
+		if rules.has(b, mv, "blockedGoals") {
+			let bg = rules.text(b, mv, "blockedGoals", "")
+			if bg!="nearest"&&bg!="search" {
+				fail("movement.blockedGoals: expected 'nearest' or 'search', got '"+bg+"'")
+			}
+			r.movement.blocked_goal_nearest = bg=="nearest"
+		}
+		if rules.has(b, mv, "pathRequests") {
+			let pr = rules.text(b, mv, "pathRequests", "")
+			if pr!="sync"&&pr!="async" {
+				fail("movement.pathRequests: expected 'sync' or 'async', got '"+pr+"'")
+			}
+			r.movement.async_paths = pr=="async"
+		}
+		if rules.has(b, mv, "avoidanceTiming") {
+			let av2 = rules.text(b, mv, "avoidanceTiming", "")
+			if av2!="sync"&&av2!="pipelined" {
+				fail("movement.avoidanceTiming: expected 'sync' or 'pipelined', got '"+av2+"'")
+			}
+			r.movement.pipelined_avoidance = av2=="pipelined"
+		}
+		if rules.has(b, mv, "pathBudget") {
+			let b_ = rules.whole(b, mv, "pathBudget", long(r.movement.path_budget))?
+			if b_<1||b_>100000 {
+				fail("movement.pathBudget: expected searches per tick in 1..100000")
+			}
+			r.movement.path_budget = rules.int_of(min(max(b_, 1), 100000))
+		}
+		if rules.has(b, mv, "pathAging") {
+			let g3 = rules.whole(b, mv, "pathAging", long(r.movement.path_aging))?
+			if g3<0||g3>1000000 {
+				fail("movement.pathAging: expected ticks in 0..1000000 (0: no aging)")
+			}
+			r.movement.path_aging = rules.int_of(min(max(g3, 0), 1000000))
+		}
+		if rules.has(b, mv, "pathfinding") {
+			let pf = rules.text(b, mv, "pathfinding", "")
+			if pf!="grid"&&pf!="navmesh"&&pf!="composite"&&pf!="hybrid" {
+				fail("movement.pathfinding: expected 'grid', 'navmesh' or 'composite' ('hybrid' is its deprecated name), got '"+pf+"'")
+			}
+			r.movement.path_mode = (pf=="navmesh" ? 1 : ((pf=="composite"||pf=="hybrid") ? 2 : 0))
+		}
+		let hy = rules.at(b, mv, "hybrid")
+		if rules.is_object(b, hy) {
+			r.movement.hybrid_maze_ratio = real.within(rules.number(b, hy, "mazeRatio", r.movement.hybrid_maze_ratio)?, real.ratio(b.one, 1, 100), real.whole(b.one, 1))
+		} else if rules.has(b, mv, "hybrid") {
+			fail("movement.hybrid: expected an object")
+		}
+		let ff = rules.at(b, mv, "flowField")
+		if rules.is_object(b, ff) {
+			load_flow_field_rules(b, ff, r.movement.flow, "movement.flowField")?
+		} else if rules.has(b, mv, "flowField") {
+			fail("movement.flowField: expected an object")
+		}
+	}
+	// slope classes: types with their own move.maxSlope get a class (pathing and passability per class)
+	for t in r.types {
+		t.path_layer = (t.layer&~rules_data.LAYER_ORBIT)
+		// bits 4..7 of pathLayer are the slope class
+		if !(r.terrain.model==rules_data.TerrainModel.Heightfield)||t.max_slope<real.whole(b.one, 0)||((t.layer&rules_data.LAYER_AIR))!=0 {
+			continue
+		}
+		let cls = r.terrain.slope_classes
+		var it = rules_names.step_place(cls, t.max_slope)
+		if it<0 {
+			if len(cls)>=15 {
+				fail("type '"+t.id+"' move.maxSlope: at most 15 different maxSlope values")
+			}
+			push(cls, t.max_slope)
+			it = len(cls)-1
+		}
+		t.path_layer = (t.layer|((it+1)<<4))
+	}
+	var any_settlers = r.building_storage||r.road_network.enabled
+	for t in r.types {
+		if rules.above_zero(t.store_capacity)||t.recipe.enabled||rules.above_zero(t.carrier_capacity)||t.train_from!=rules_data.NO_TYPE {
+			any_settlers = true
+		}
+	}
+	r.settlers = any_settlers
+	var any_dungeon_type = false
+	for t in r.types {
+		if rules.above_zero(t.dig_rate)||rules.above_zero(t.claimer_time)||rules.above_zero(t.claim_rate)||t.has_needs||rules.above_zero(t.portal_interval)||t.auto_train_unit!=rules_data.NO_TYPE||t.claimed_by_territory {
+			any_dungeon_type = true
+		}
+	}
+	for t in r.types {
+		if t.has_needs {
+			any_dungeon_type = true
+		}
+	}
+	if any_dungeon_type&&!r.territory.enabled {
+		// claimers / portals imply a territory layer
+		for t in r.types {
+			if rules.above_zero(t.claimer_time)||rules.above_zero(t.claim_rate)||t.claimed_by_territory {
+				r.territory.enabled = true
+			}
+		}
+	}
+	rules_originals.load_originals(b, r, j)?
+	// fidelity mechanics (OriginalsData.cpp)
+	rules_originals.load_fidelity(b, r, j)?
+	// foundations, traps (FidelityData.cpp)
+	perk_hits(b, r, rules.at(b, j, "progression"))?
+	// ProgressionData.cpp: rules "progression" (on-hit payloads count for the effect engine)
+	rules_modes.load_modes(b, r, j)?
+	// match modes, timed rules, resource levels (ModesData.cpp)
+	// built-in statuses (internal ids start with '_')
+	r.user_statuses = len(r.statuses)
+	r.st_temp = _builtin(b, r, "_temporary", 0)
+	r.st_link = _builtin(b, r, "_link", 0)
+	r.st_redirect = _builtin(b, r, "_redirect", 0)
+	r.st_fake = _builtin(b, r, "_illusion", long(rules_data.ST_FAKE))
+	if !(len(r.traps)==0) {
+		r.st_trap_hidden = _builtin(b, r, "_trap_hidden", long(rules_data.ST_INVISIBLE))
+		r.st_trap_seen = _builtin(b, r, "_trap_seen", long(rules_data.ST_REVEALED))
+		r.statuses[r.st_trap_seen].stacking = rules_data.Stacking.Refresh
+	}
+	if len(r.statuses)>60000 {
+		fail("statuses: too many statuses")
+	}
+	// anything beyond the original instant effects switches the effect engine on (old games stay bit-identical)
+	var adv = r.user_statuses>0||r.loadout_slots>0||!(len(r.traps)==0)
+	for t in r.types {
+		if t.on_death>=0 {
+			adv = true
+		}
+	}
+	for pl in r.payloads {
+		for e in pl {
+			if rules_data.ordinal_effect_kind(e.kind)>rules_data.ordinal_effect_kind(rules_data.EffectKind.Blink)||e.chance<real.whole(b.one, 1)||e.target_chance<real.whole(b.one, 1)||e.random_amount||e.use_weapon_damage||e.limit>0||e.filter.explicit_shape {
+				adv = true
+			}
+		}
+	}
+	for rs in r.resources {
+		if !(rs.regen==real.whole(b.one, 0)) {
+			adv = true
+		}
+	}
+	for t in r.types {
+		if !(len(t.statuses)==0)||t.blocks_lanes||t.level!=1 {
+			adv = true
+		}
+		for wd in t.weapons {
+			if wd.on_hit>=0||rules.above_zero(wd.charge_time) {
+				adv = true
+			}
+		}
+		for a in t.abilities {
+			if rules.above_zero(a.cast_time)||rules.above_zero(a.backswing)||a.channel||a.charges_max>0||!(len(a.levels)==0)||rules.above_zero(a.initial_cooldown)||!(len(a.cost)==0)||!(len(a.requires)==0)||a.smart!=rules_data.SmartRule.Auto||rules_data.ordinal_target_kind(a.target)>rules_data.ordinal_target_kind(rules_data.TargetKind.Point) {
+				adv = true
+			}
+		}
+	}
+	for a in r.player_abilities {
+		if !(len(a.levels)==0)||a.passive||rules.above_zero(a.auto_every)||rules.above_zero(a.cast_time)||!(len(a.requires)==0)||rules.above_zero(a.initial_cooldown)||(a.target!=rules_data.TargetKind.Point&&a.target!=rules_data.TargetKind.None)||a.smart!=rules_data.SmartRule.Auto {
+			adv = true
+		}
+	}
+	r.advanced_effects = adv
+	r.dungeon = any_dungeon_type||r.territory.enabled||!(len(r.diggables)==0)||!(len(r.rooms)==0)||r.hand.max>0||r.possession.enabled||!(len(r.player_abilities)==0)
+	rules_mech.load_mech_rules(b, r, j)?
+	r.armor.plain_floor = !r.originals&&!r.mech.any&&!(rules.has(b, j, "armor"))&&!(rules.has(b, j, "armorModel"))
+	// old games: damage - armor, at least raw / 5
+	rules_fields.load_grid_field_rules(b, r, j)?
+	// GridFieldData.cpp: rules "fields", type "field" emitters, "field" effects
+	return r
+}
+
+fn load_victory[T: real.Real](b: rules.Book[T], j: doc.At, def: rules_data.VictoryRules[T]) -> rules_data.VictoryRules[T]! {
+	let v = rules_data.copy_victory_rules(def)
+	let mode: str = rules.is_text(b, j) ? rules.as_text(b, j, "") : rules.text(b, j, "mode", "")
+	if mode=="noStructures" {
+		v.mode = rules_data.VictoryMode.NoStructures
+	} else if mode=="noUnits" {
+		v.mode = rules_data.VictoryMode.NoUnits
+	} else if mode=="noEntities" {
+		v.mode = rules_data.VictoryMode.NoEntities
+	} else if mode=="keyUnits"||mode=="assassination" {
+		v.mode = rules_data.VictoryMode.KeyUnits
+	} else if mode=="tickets" {
+		v.mode = rules_data.VictoryMode.Tickets
+	} else if mode=="survive" {
+		v.mode = rules_data.VictoryMode.Survive
+	} else if mode=="score" {
+		v.mode = rules_data.VictoryMode.Score
+	} else if mode=="territory" {
+		v.mode = rules_data.VictoryMode.Territory
+	} else if !(len(mode)==0) {
+		fail("victory: unknown mode '"+mode+"'")
+	}
+	if rules.is_object(b, j) {
+		v.tickets = rules.number(b, j, "tickets", v.tickets)?
+		v.ticket_drain = rules.number(b, j, "drain", v.ticket_drain)?
+		v.survive_seconds = rules.number(b, j, "seconds", v.survive_seconds)?
+		v.key_loses = rules.flag(b, j, "keyLoses", v.key_loses)
+		v.share = rules.number(b, j, "share", v.share)?
+	}
+	return rules_data.copy_victory_rules(v)
+}
+
+fn load_flow_field_rules[T: real.Real](b: rules.Book[T], ff: doc.At, fr: rules_data.FlowFieldRules[T], where: str) -> ! {
+	fr.min_group = rules.int_of(min(max(rules.whole(b, ff, "minGroup", long(fr.min_group))?, 0), 100000))
+	fr.waves = rules.flag(b, ff, "waves", fr.waves)
+	fr.min_cells = rules.int_of(min(max(rules.whole(b, ff, "minCells", long(fr.min_cells))?, 0), 100000))
+	fr.spread = rules.number(b, ff, "spread", fr.spread)?
+	fr.max_fields = rules.int_of(min(max(rules.whole(b, ff, "maxFields", long(fr.max_fields))?, 1), 4096))
+	fr.budget_mb = rules.int_of(min(max(rules.whole(b, ff, "budgetMB", long(fr.budget_mb))?, 1), 4096))
+	if fr.spread<real.whole(b.one, 0) {
+		fail(where+".spread: must be >= 0")
+	}
+	for member in rules.members(b, ff) {
+		let k = member.name
+		if k!="minGroup"&&k!="minCells"&&k!="waves"&&k!="spread"&&k!="maxFields"&&k!="budgetMB" {
+			fail(where+": unknown key '"+k+"' (minGroup, minCells, waves, spread, maxFields, budgetMB)")
+		}
+	}
+}
+
+fn parse_ai_player_rules[T: real.Real](b: rules.Book[T], j: doc.At, where: str) -> rules_data.AIPlayerRules! {
+	if rules.is_truth(b, j) {
+		return rules_data.AIPlayerRules { set: false, preset: "", knobs: rules_data.new_ai_rules(b.one), think_ticks: -1, aggression_milli: -1 }
+	}
+	// "ai": true marks a computer slot (importers): no overrides
+	if !(rules.is_object(b, j)) {
+		fail(where+": expected an object (or true)")
+	}
+	let k_keys = ["preset", "thinkTicks", "aggression", "workersPerBase", "firstAttackArmy", "armyGrowth", "maxAttackArmy", "towers", "scouts", "invasionSize", "climbWeight", "exposureWeight", "escalateSeconds", "terrain"]
+	for member in rules.members(b, j) {
+		let k = member.name
+		let v = member.value
+		if rules_names.place_of(k_keys, k)<0 {
+			fail(where+": unknown key '"+k+"' (preset, thinkTicks, aggression or a rules \"ai\" knob)")
+		}
+	}
+	let r = rules_data.new_ai_player_rules(b.one)
+	r.set = true
+	r.preset = rules.text(b, j, "preset", "")
+	if !(len(r.preset)==0)&&!is_ai_preset(r.preset) {
+		fail(where+".preset: unknown preset '"+r.preset+"' (easy, normal, hard, rush, defender, economist)")
+	}
+	parse_ai_knobs(b, j, r.knobs, where)?
+	if rules.has(b, j, "thinkTicks") {
+		let v2 = rules.whole(b, j, "thinkTicks", -1)?
+		if v2<1||v2>3600 {
+			fail(where+".thinkTicks: expected 1..3600")
+		}
+		r.think_ticks = rules.int_of(v2)
+	}
+	if rules.has(b, j, "aggression") {
+		let v3 = real.steps(rules.as_real(b, rules.at(b, j, "aggression"), real.whole(b.one, 0))?)*1000/real.steps(real.whole(b.one, 1))
+		if v3<100||v3>4000 {
+			fail(where+".aggression: expected 0.1..4")
+		}
+		r.aggression_milli = rules.int_of(v3)
+	}
+	return r
+}
+
+fn _num[T: real.Real](b: rules.Book[T], a: doc.At, where, k: str, usual, lo, hi: int) -> int! {
+	if !(rules.has(b, a, k)) {
+		return usual
+	}
+	let v = rules.whole(b, a, k, -1)?
+	if v<long(lo)||v>long(hi) {
+		fail(where+"."+k+": expected "+str(lo)+".."+str(hi))
+	}
+	return rules.int_of(v)
+}
+
+fn parse_ai_knobs[T: real.Real](b: rules.Book[T], a: doc.At, out: rules_data.AIRules, where: str) -> ! {
+	out.workers_per_base = _num(b, a, where, "workersPerBase", out.workers_per_base, 0, 200)?
+	out.first_attack_army = _num(b, a, where, "firstAttackArmy", out.first_attack_army, 1, 500)?
+	out.army_growth = _num(b, a, where, "armyGrowth", out.army_growth, 0, 100)?
+	out.max_attack_army = _num(b, a, where, "maxAttackArmy", out.max_attack_army, 1, 1000)?
+	out.towers = _num(b, a, where, "towers", out.towers, 0, 16)?
+	out.scouts = _num(b, a, where, "scouts", out.scouts, 0, 8)?
+	out.invasion_size = _num(b, a, where, "invasionSize", out.invasion_size, 1, 200)?
+	out.climb_weight = _num(b, a, where, "climbWeight", out.climb_weight, 0, 1000)?
+	out.exposure_weight = _num(b, a, where, "exposureWeight", out.exposure_weight, 0, 1000)?
+	out.escalate_seconds = _num(b, a, where, "escalateSeconds", out.escalate_seconds, 30, 36000)?
+	if rules.has(b, a, "terrain") {
+		out.terrain = rules.flag(b, a, "terrain", true) ? 1 : 0
+	}
+}
+
+// The payloads of perks that hit (rules "progression"), in the order of the perks; the rest of that block is read by ProgressionData.cpp.
+fn perk_hits[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At) -> ! {
+	if !(rules.is_object(b, j)) {
+		return
+	}
+	for pj in rules.items(b, rules.at(b, j, "perks")) {
+		if rules.is_object(b, pj)&&rules.has(b, pj, "onHit") {
+			push(r.perk_hits, rules_effects.payload(b, r, "progression.perk "+str(rules.whole(b, pj, "id", 0)?)+" onHit", rules.at(b, pj, "onHit"))?)
+		}
+	}
+}
+
+fn is_ai_preset(name: str) -> bool {
+	for p_ in ["easy", "normal", "hard", "rush", "defender", "economist"] {
+		if name==p_ {
+			return true
+		}
+	}
+	return false
+}
