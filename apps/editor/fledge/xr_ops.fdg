@@ -1,0 +1,81 @@
+// Headsets and AR of phones for agents: the usual bindings, and recorded AR sessions of the open game, so that a recording can be checked and things
+// placed on its planes without a phone. Nothing is changed. The host reads the recordings (apps/editor/core/XrOps.cpp).
+use game_data as data
+use ops
+
+const _FARTHEST = 340282346638528859811704183484516925440.0 // of a float
+
+fn _bindings(a: ops.Ask) -> data.Node! {
+	if len(ops.answers(a))==0 { return ops.hand_over("ask", "xr.bindings", data.nothing()) }
+	let out = data.new_object()
+	data.put(out, "asset", ops.answers(a)[0])
+	data.put(out, "summary", data.text_of("reference XR bindings (3 contexts)"))
+	return ops.result(out)
+}
+
+fn _recording(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "no game is open: call open_game first")?
+	let out = data.new_object()
+	data.put(out, "path", data.text_of(ops.text_param(a, "path", "")))
+	return out
+}
+
+fn _info(a: ops.Ask) -> data.Node! {
+	if let seen = ops.answer(a) { return ops.result(seen) }
+	return ops.hand_over("ask", "xr.info", _recording(a)?)
+}
+
+fn _place(a: ops.Ask, key: str) -> data.Node! {
+	let x = data.member(a.params, key)
+	if x.kind!=data.LIST||len(x.items)!=3 { fail(key+" must be [x, y, z]") }
+	for n in x.items { if n.kind!=data.NUMBER||!(abs(f64(n.text))<=_FARTHEST) { fail(key+" must contain three finite numbers") } }
+	return x
+}
+
+fn _hit(a: ops.Ask) -> data.Node! {
+	if let seen = ops.answer(a) { return ops.result(seen) }
+	if ops.has_param(a, "time")&&!(ops.number_param(a, "time", -1.0)>=0.0&&data.member(a.params, "time").kind==data.NUMBER) {
+		fail("time must be a non-negative number of seconds")
+	}
+	let with = _recording(a)?
+	for key in ["origin", "direction"] { data.put(with, key, _place(a, key)?) }
+	if ops.has_param(a, "time") { data.put(with, "time", data.member(a.params, "time")) }
+	return ops.hand_over("ask", "xr.hit", with)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "xr_bindings",
+			about: "Reference XR bindings for headsets (InputFlow JSON: actions Move, Turn, TeleportAim, GrabLeft/Right, "+
+				"UseLeft/Right, UiSelectLeft/Right, Menu...; contexts XR.Locomotion, XR.Interaction, XR.UI) as used by the XR "+
+				"rig, grab, teleport and world UI drivers. Copy into the game's input asset and edit; xrButton/xrAxis controls "+
+				"work with controllers and tracked hands.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _bindings,
+		},
+		ops.Op {
+			name: "xr_ar_recording_info",
+			about: "Summary of a recorded AR session file in the open game (format aiverse-ar-recording v1, written by ArRecorder "+
+				"on a phone or by tests): frames, length, seconds with full tracking, planes seen (floor / wall / ceiling, "+
+				"largest area), light estimate. Read-only.",
+			schema: @"{""properties"":{""path"":{""type"":""string"",""description"":""game-relative path of the recording JSON""}},"+
+				@"""required"":[""path""],""additionalProperties"":false}",
+			needs: "",
+			run: _info,
+		},
+		ops.Op {
+			name: "xr_ar_recording_hit",
+			about: "Hit test a ray against the planes of a recorded AR session at a time, as a game placing an object on a tap "+
+				"would (ArSession::hitTest). Returns hits nearest first with plane id, kind and point (metres, AR world: +Y up). "+
+				"Read-only.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""time"":{""type"":""number"",""minimum"":0},"+
+				@"""origin"":{""type"":""array"",""items"":{""type"":""number""},""minItems"":3,""maxItems"":3},"+
+				@"""direction"":{""type"":""array"",""items"":{""type"":""number""},""minItems"":3,""maxItems"":3}},"+
+				@"""required"":[""path"",""origin"",""direction""],""additionalProperties"":false}",
+			needs: "",
+			run: _hit,
+		},
+	]
+}

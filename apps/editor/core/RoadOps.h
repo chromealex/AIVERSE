@@ -1,24 +1,10 @@
-// Spline roads in the editor (docs/roads.md § Editor): the map's "roadNetwork" lives in MapDoc `extra`. Operations
-// road_types, road_type_set, road_network, road_add, road_node_set, road_edge_set, road_split, road_delete; the changes
-// themselves are in engine/fledge/road_edit.fdg.
+// The host side of the operations road_* (apps/editor/fledge/road_ops.fdg, docs/roads.md § Editor): kinds of roads, what the "roadNetwork"
+// of a map makes, and its changes, which engine/fledge/road_edit.fdg does.
 #pragma once
-#include <string>
-#include <vector>
 #include "Workspace.h"
-#include "../../../engine/roads/RoadNet.h"
+#include <optional>
 
 namespace nemi::editor {
-
-void registerRoadOps(Workspace& ws);
-
-namespace roads {
-
-using nemi::roads::RoadNetwork;
-using nemi::roads::RoadTypeDef;
-
-std::vector<RoadTypeDef> types(const Workspace& ws);            // rules "roadTypes" over the built-in library
-RoadNetwork read(const MapDoc& doc, const std::vector<RoadTypeDef>& types);   // throws on bad data
-void write(MapDoc& doc, const RoadNetwork& n);                   // no beginEdit / touched: the caller does that
-
-} // namespace roads
-} // namespace nemi::editor
+// The answer to a question "road..." of those operations; nothing for other questions.
+std::optional<Json> roadAnswer(const Workspace& ws, const std::string& what, const Json& with);
+}

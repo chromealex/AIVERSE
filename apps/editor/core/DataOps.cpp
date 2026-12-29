@@ -212,6 +212,12 @@ void writeProjectText(const Workspace& ws, const std::string& rel, const std::st
     o << text;
 }
 
+fs::path newProjectFile(const Workspace& ws, const std::string& rel) {
+    const fs::path file = gamePath(ws, rel);
+    fs::create_directories(file.parent_path());
+    return file;
+}
+
 void removeProjectFile(const Workspace& ws, const std::string& rel) {
     std::error_code ec;
     pathInside(ws, rel);   // only checks: of a link, the link itself goes

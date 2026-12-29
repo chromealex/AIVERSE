@@ -13,6 +13,7 @@ use atlas
 use atlas_rules
 use audio_bank as sounds
 use balance_ops
+use battle_ops
 use branding_ops
 use build_files as game_parts
 use build_report as reports
@@ -51,6 +52,7 @@ use lens_ops
 use light_ops
 use field_ops
 use map_check
+use road_ops
 use route_ops
 use tile_ops
 use water_bake
@@ -59,6 +61,7 @@ use map_tiles
 use markup_words
 use material_rules
 use modeling_ops
+use mods_ops
 use motion_ops
 use names as naming
 use neural_ops
@@ -81,6 +84,12 @@ use replay_presets
 use replays
 use resource_repair as repair
 use sound_ops
+use net_ops
+use scenario_ops
+use schema_ops
+use script_ops
+use strategic_ops
+use xr_ops
 use studio_plugins
 use surface_proxy as proxy
 use time_series
@@ -1502,6 +1511,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"fog" => fog_ops.table()
 		"fx" => fx_ops.table()
 		"fields" => field_ops.table()
+		"roads" => road_ops.table()
 		"routes" => route_ops.table()
 		"tiles" => tile_ops.table()
 		"water" => water_ops.table()
@@ -1528,6 +1538,15 @@ fn _ops(group: str) -> [ops.Op] {
 		"replay_presets" => replay_presets.table()
 		"sound" => sound_ops.table()
 		"sound_rules" => sound_ops.rules()
+		"battle" => battle_ops.table()
+		"mods" => mods_ops.table()
+		"net" => net_ops.table()
+		"scenario" => scenario_ops.table()
+		"scripts" => script_ops.table()
+		"xr" => xr_ops.table()
+		"schema" => schema_ops.table()
+		"schema_rules" => schema_ops.rules()
+		"strategic" => strategic_ops.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
 		"branding" => branding_ops.table()
