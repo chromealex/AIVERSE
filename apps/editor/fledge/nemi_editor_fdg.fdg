@@ -8,6 +8,7 @@ use app_icons
 use launch_screens as launch
 use asset_links as links
 use asset_moves as moves
+use asset_repairs
 use asset_settings as imports
 use atlas
 use atlas_rules
@@ -852,7 +853,25 @@ fn _doc(texts: [u8], spots: [int]) -> game_rows.Doc = game_rows.Doc { text: text
 }
 
 @export(nemi_editor_fdg_links_reached) fn links_reached(document, path: [str], start: str, folder, back: bool, most: int) -> [int] {
-	return links.reached(document, path, start, folder, back, most)
+	return links.reached(links.graph(document, path), start, folder, back, most)
+}
+
+@export(nemi_editor_fdg_links_repairs) fn links_repairs(kind: [int], document, path, link, held, slot, from, to: [str], folder: [int], retained: [str]) -> [str]! {
+	return asset_repairs.plan(links.Links { kind, document, path, link }, held, slot, links.Moves { from, to, folder }, retained)
+}
+
+// `texts` and `spots` are JsonRows of C++.
+@export(nemi_editor_fdg_links_materials) fn links_materials(texts: [u8], spots: [int]) -> [str] {
+	return asset_repairs.named_files(_doc(texts, spots))
+}
+
+@export(nemi_editor_fdg_links_relinked) fn links_relinked(texts: [u8], spots: [int], from, to: [str], folder: [int]) -> [str] {
+	return asset_repairs.relinked(_doc(texts, spots), links.Moves { from, to, folder })
+}
+
+@export(nemi_editor_fdg_links_page) fn links_page(document, path, link, owner, field, guid: [str], writable: [int], start: str, folder: bool, depth: int, direction: str, from, count: int, seen, coverage: str) -> str! {
+	let wish = asset_repairs.Wish { start, folder, depth, direction, from, count, seen }
+	return asset_repairs.page(links.Links { kind: [], document, path, link }, asset_repairs.Owners { owner, field, guid, writable }, wish, coverage)
 }
 
 // ---- recorded replays of effects, see Replays.h
@@ -1509,6 +1528,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"build_window" => build_window.table()
 		"inspector_edits" => inspector_edits.table()
 		"material_rules" => material_rules.table()
+		"asset_repairs" => asset_repairs.table()
 		"replay_presets" => replay_presets.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()

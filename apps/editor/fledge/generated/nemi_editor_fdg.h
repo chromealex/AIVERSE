@@ -910,6 +910,14 @@ int32_t nemi_editor_fdg_links_candidates(fl_arr_u8 texts, fl_arr_int ends, fl_ar
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_links_reached(fl_arr_str document, fl_arr_str path, fl_str start, bool folder, bool back, int32_t most);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_links_repairs(fl_arr_int kind, fl_arr_str document, fl_arr_str path, fl_arr_str link, fl_arr_str held, fl_arr_str slot, fl_arr_str from, fl_arr_str to, fl_arr_int folder, fl_arr_str retained, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_links_materials(fl_arr_u8 texts, fl_arr_int spots);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_links_relinked(fl_arr_u8 texts, fl_arr_int spots, fl_arr_str from, fl_arr_str to, fl_arr_int folder);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_links_page(fl_arr_str document, fl_arr_str path, fl_arr_str link, fl_arr_str owner, fl_arr_str field, fl_arr_str guid, fl_arr_int writable, fl_str start, bool folder, int32_t depth, fl_str direction, int32_t from, int32_t count, fl_str seen, fl_str coverage, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_replay_files(int32_t kind, fl_str owner, fl_arr_u8 text, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_replay_with_names(fl_str document, fl_arr_str from, fl_arr_str to, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */

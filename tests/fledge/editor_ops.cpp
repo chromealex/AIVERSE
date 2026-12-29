@@ -205,6 +205,13 @@ int main() {
           R"({"material":{"base":"b","color":[1,1,1]},"resolved":{"color":[1,1,1],"alpha":"mask"},"chain":["a","b","a","b","a","b","a","b"]})");
     check(step("material_rules", "leaving", R"({"library":{"a":{},"b":{"use":"a"}},"views":{"tank":{"materials":{"*":"a"}}},"name":"a"})", "{}"),
           "! material 'a' is used by tank and others (force: true deletes it anyway)");
+    // Links of a model whose files moved (asset_repairs.fdg): only the ones that are named change, and only if they say what they said.
+    check(step("asset_repairs", "model", R"({"images":[{"uri":"a.png","n":1.50},{}],"links":[["/images/0/uri","a.png","b/a.png"]]})", "{}"),
+          R"({"images":[{"uri":"b/a.png","n":1.50},{}]})");
+    check(step("asset_repairs", "model", R"({"images":[{"uri":"c.png"}],"links":[["/images/0/uri","a.png","b/a.png"]]})", "{}"),
+          "! glTF URI changed during repair planning");
+    check(step("asset_repairs", "text_files", R"({"path":"content/m/a.mtl","slots":[["2/map_Kd","x/../y.png"],["3/map_Kd","/abs.png"]]})", "{}"),
+          R"({"2/map_Kd":"y.png"})");
     // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
     check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
                                          R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");
