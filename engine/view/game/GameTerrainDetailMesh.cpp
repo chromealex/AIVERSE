@@ -33,7 +33,7 @@ void TerrainRenderer::setDetail(const terrain::DetailSurface* d, const std::vect
     std::vector<uint8_t> sp = splat ? *splat : std::vector<uint8_t>{};
     // same size as the drawn surface: only the changed samples are rebuilt (editor sculpting)
     if (has && hasFileDetail_ && !fileDetailChanged_ && d->w == fileDetail_.w && d->h == fileDetail_.h && d->k == fileDetail_.k && sp.size() == fileSplat_.size()) {
-        fledge::GroundArea area;
+        fledge::ViewArea area;
         if (fledge::groundFineDiffers(fileDetail_.hgt, d->hgt, fileSplat_, sp, d->sw(), area)) {
             fileDetail_.hgt = d->hgt; fileSplat_ = std::move(sp);
             dirtyI0_ = std::min(dirtyI0_, area.x0); dirtyJ0_ = std::min(dirtyJ0_, area.y0); dirtyI1_ = std::max(dirtyI1_, area.x1 + 1); dirtyJ1_ = std::max(dirtyJ1_, area.y1 + 1);
@@ -131,7 +131,7 @@ bool TerrainRenderer::buildDetail(gfx::Device& dev, const MapGrid& g, bool flatD
         // bounds + change detection on the samples themselves (covers synthesis margins and files)
         if (ri1 > ri0 && rj1 > rj0 && (c.x1 * k < ri0 || c.x0 * k >= ri1 || c.y1 * k < rj0 || c.y0 * k >= rj1)) { continue; }
         if (ri1 <= ri0 && c.valid) continue;
-        fledge::GroundSpan span;
+        fledge::ViewSpan span;
         const uint64_t gh = fledge::groundFineMark(detail_.samples(), {c.x0, c.y0, c.x1, c.y1}, span);
         c.bmin = {float(c.x0), std::min(span.low, kApronY) - 1.0f, float(c.y0)};
         c.bmax = {float(c.x1), span.high + 0.1f, float(c.y1)};

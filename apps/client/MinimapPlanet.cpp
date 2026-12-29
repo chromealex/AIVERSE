@@ -34,26 +34,7 @@ std::vector<fledge::SkyBody> bodiesOf(const PlanetWorld& world, double seconds) 
 }
 
 std::vector<uint32_t> groundOf(const PlanetSurface& s, const PlanetBody& body) {
-    const int N = s.faceSize();
-    std::vector<float> heights;
-    std::vector<uint8_t> flags;
-    heights.reserve(size_t(6 * N * N));
-    flags.reserve(size_t(6 * N * N));
-    for (int f = 0; f < 6; ++f)
-        for (int y = 0; y < N; ++y)
-            for (int x = 0; x < N; ++x) {
-                heights.push_back(0.25f * (s.cornerHeight(f, x, y) + s.cornerHeight(f, x + 1, y) + s.cornerHeight(f, x, y + 1) + s.cornerHeight(f, x + 1, y + 1)));
-                flags.push_back(s.cellFlags(f, x, y));
-            }
-    return fledge::mapGround(heights, flags, s.minHeight(), s.maxHeight(), body.seaLevel, body.kind == PlanetBody::Kind::Moon);
-}
-
-int32_t cellAt(void* surface, float x, float y, float z) {
-    const auto& s = *static_cast<const PlanetSurface*>(surface);
-    const int N = s.faceSize();
-    int f; float a, b;
-    s.faceFromDir({x, y, z}, f, a, b);
-    return (f * N + std::min(int(b), N - 1)) * N + std::min(int(a), N - 1);
+    return fledge::mapGround(s.faceSize(), s.corners(), s.flags(), s.minHeight(), s.maxHeight(), body.seaLevel, body.kind == PlanetBody::Kind::Moon);
 }
 } // namespace
 
@@ -102,7 +83,7 @@ void Minimap::updatePlanet(gfx::Device& dev, const GameView& view, const GameSce
         const float3 sun = star >= 0 && star != body ? normalize(W.center(star, t) - W.center(body, t)) : float3{0, 1, 0};
         pixelCell_.resize(size_t(w_ * h_));
         pixelShade_.resize(size_t(w_ * h_));
-        fledge::mapGlobe(pixelCell_, pixelShade_, globe, sun, {cellAt, const_cast<PlanetSurface*>(s)});
+        fledge::mapGlobe(pixelCell_, pixelShade_, globe, sun, N);
     }
     std::vector<fledge::MapDot> dots;
     for (auto& o : scene.objects) {

@@ -3151,7 +3151,7 @@ if(NEMI_GAME_WITH_ACTOR_SYSTEMS)
 endif()
 # visual terrain detail surface (agent-terrain): shared by the view and the editor core (sculpt, validate)
 # + the planet surface maths (GamePlanet*: float cube-sphere surface, detail grid synthesis; editor planet detail ops)
-add_library(nemi_terrain_detail STATIC engine/view/game/GameTerrainLook.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp engine/view/game/GamePlanetDetail.cpp)
+add_library(nemi_terrain_detail STATIC engine/view/game/GameTerrainLook.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp)
 target_link_libraries(nemi_terrain_detail PUBLIC nemi_game)
 target_link_libraries(nemi_game_view PUBLIC nemi_game nemi_models nemi_imgui nemi_roads_view)
 # Public Caverns visual host headers expose the Box3D geometry types.

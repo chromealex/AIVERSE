@@ -338,6 +338,32 @@ and files as the old C++. Microseconds for a map of 128 x 128 cells, GCC, the pi
 
 Still in C++: single questions for the height at a place (`GameTerrainSurface.h`, `DetailSurface::at`), which game code asks one by one, and the drawing.
 
+### The ground of planets
+
+`view_planet.fdg` holds the ground of a planet: heights on the six faces of a sphere, the fine ground between them with its hills and craters, rays, colours,
+the triangles of a piece, the picture of the relief and the smoothing of the fog over the edges of faces. `ViewPlanet.h` is the C++ side, `PlanetSurface`
+keeps the memory. The small map asks the same code for the cell under a pixel, no longer through a call back into C++ for each pixel.
+
+Random planets in 2600 checks (1 to 20 cells on a side, up to 4 points for a cell, own heights, changed areas) gave the same bytes as the old C++ in everything.
+Microseconds, 48 cells on a side of a face, 4 points for a cell, GCC, the pinned Fledge:
+
+| Work | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| corners, once for a planet | 5374 | 4358 | 0.81 |
+| fine ground, once for a planet | 85508 | 64056 | 0.75 |
+| corners changed | 443 | 331 | 0.75 |
+| fine ground after that | 9150 | 6717 | 0.73 |
+| fine heights of the editor | 4740 | 4469 | 0.94 |
+| 200 rays and normals | 341 | 321 | 0.94 |
+| triangles of a piece | 44 | 19 | 0.42 |
+| triangles of a piece, only cells | 19.4 | 20.3 | 1.05 |
+| picture of the relief of a face | 583 | 654 | 1.12 |
+| fog of three planets | 210 | 170 | 0.81 |
+| 800 single questions about a place | 70 | 125 | 1.79 |
+
+A single question costs about 70 ns more, the price of a call; with [Fledge PR 89](https://github.com/chromealex/fledge/pull/89) it falls. The camera asks a few in a frame.
+The fine ground is faster because craters around a place are kept for the points next to it.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

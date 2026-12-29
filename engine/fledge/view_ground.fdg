@@ -186,13 +186,20 @@ fn chance(x, y: int) -> f32 {
 
 // Colours of the kinds: red, green and blue, then 1 if the game has set it.
 fn colour(g: Ground, kinds: [f32], i, x, y: int) -> GroundTint {
-	let k = kind(int(g.flags[i]), is_dug(g, i))
-	let n = chance(x, y)
-	var c = GroundTint { r: 0.0, g: 0.0, b: 0.0 }
+	let c = tint(kinds, kind(int(g.flags[i]), is_dug(g, i)), chance(x, y))
+	if len(g.corner)>0 { return c }
+	let s: f32 = 1.0+f32(g.level[i])*0.05 // higher levels are a bit brighter
+	return GroundTint { r: c.r*s, g: c.g*s, b: c.b*s }
+}
+
+// The colour of a cell of kind `k`; `n` from 0 to 1 makes neighbours differ a little.
+fn tint(kinds: [f32], k: int, n: f32) -> GroundTint {
 	if kinds[k*4+3]!=0.0 {
 		let s: f32 = 0.96+n*0.08
-		c = GroundTint { r: kinds[k*4]*s, g: kinds[k*4+1]*s, b: kinds[k*4+2]*s }
-	} else if k==GRASS { c = GroundTint { r: 0.33+n*0.05, g: 0.52+n*0.06, b: 0.24+n*0.03 } }
+		return GroundTint { r: kinds[k*4]*s, g: kinds[k*4+1]*s, b: kinds[k*4+2]*s }
+	}
+	var c = GroundTint { r: 0.0, g: 0.0, b: 0.0 }
+	if k==GRASS { c = GroundTint { r: 0.33+n*0.05, g: 0.52+n*0.06, b: 0.24+n*0.03 } }
 	else if k==LAKEBED { c = GroundTint { r: 0.32, g: 0.40, b: 0.30 } }
 	else if k==DUG { c = GroundTint { r: 0.46+n*0.04, g: 0.41+n*0.03, b: 0.34 } }
 	else if k==BLOCKED { c = GroundTint { r: 0.47+n*0.05, g: 0.45+n*0.05, b: 0.42 } }
@@ -200,9 +207,7 @@ fn colour(g: Ground, kinds: [f32], i, x, y: int) -> GroundTint {
 	else if k==PACKED { c = GroundTint { r: 0.55+n*0.03, g: 0.50, b: 0.36 } }
 	else if k==SHALLOWS { c = GroundTint { r: 0.42, g: 0.55, b: 0.50 } }
 	else { c = GroundTint { r: 0.60+n*0.04, g: 0.52, b: 0.38 } }
-	if len(g.corner)>0 { return c }
-	let s: f32 = 1.0+f32(g.level[i])*0.05 // higher levels are a bit brighter
-	return GroundTint { r: c.r*s, g: c.g*s, b: c.b*s }
+	return c
 }
 
 fn byte(v: f32) -> int = v<=0.0 ? 0 : v>=1.0 ? 255 : int(v*255.0+0.5)
@@ -458,20 +463,24 @@ fn stations(from, to, step: int) -> int = (to-from+step-1)/step+1
 fn station(from, to, step, i: int) -> int = min(from+i*step, to)
 
 // Triangles of a grid of points, cut from the first to the last corner of each square.
-fn grid(s: Sheet, wide, high: int) {
+fn grid(s: Sheet, wide, high: int) { s.m = squares(s.corners, s.m, wide, high) }
+
+// The same into a list from `m` on; the place after them.
+fn squares(corners: [u32], from, wide, high: int) -> int {
+	var m = from
 	for j in 0..high-1 {
 		for i in 0..wide-1 {
 			let a = j*wide+i
-			let m = s.m
-			s.corners[m] = a
-			s.corners[m+1] = a+wide+1
-			s.corners[m+2] = a+1
-			s.corners[m+3] = a
-			s.corners[m+4] = a+wide
-			s.corners[m+5] = a+wide+1
-			s.m = m+6
+			corners[m] = a
+			corners[m+1] = a+wide+1
+			corners[m+2] = a+1
+			corners[m+3] = a
+			corners[m+4] = a+wide
+			corners[m+5] = a+wide+1
+			m += 6
 		}
 	}
+	return m
 }
 
 // Two triangles down from the edge from a to b, that show their front to `out`.

@@ -50,9 +50,11 @@ use ui_reader
 use ui_touch
 use vectors
 use real
+use cube_sphere
 use view_cells
 use view_ground
 use view_ground_fine
+use view_planet
 use view_water
 use volume_files
 use volume_records
@@ -877,3 +879,65 @@ fn _told(s: view_ground.Sheet) -> long = long(s.n)|long(s.m)<<32
 @export(nemi_fdg_ground_picture) fn ground_picture(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, k: int, heights: [f32], wide, high: int, pixels: [u8], span: [f32]) {
 	view_cells.heights(_ground(w, h, flags, level, height, dig, corner, raised), _fine(w, h, k, heights), wide, high, pixels, span)
 }
+
+// The ground of a planet (view_planet.fdg, engine/fledge/ViewPlanet.h).
+fn _orb(cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int]) -> view_planet.Orb {
+	return view_planet.Orb { cells, k, radius, ways, heights, normals, same }
+}
+fn _orb_of(cells, k: int, radius: f32, heights: [f32]) -> view_planet.Orb = view_planet.Orb { cells, k, radius, ways: [], heights, normals: [], same: [] }
+
+@export(nemi_fdg_orb_ways) fn orb_ways(cells: int, edges: [real.Fix], out: [vec3]) { view_planet.corner_ways(cells, edges, out) }
+@export(nemi_fdg_orb_ways_float) fn orb_ways_float(cells: int, edges: [real.Float], out: [vec3]) { view_planet.corner_ways(cells, edges, out) }
+
+@export(nemi_fdg_orb_corners) fn orb_corners(cells: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int], steps: [i16]) {
+	view_planet.corners(_orb(cells, 1, radius, ways, heights, normals, same), steps)
+}
+@export(nemi_fdg_orb_renew_corners) fn orb_renew_corners(cells: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], steps: [i16], areas: [int]) {
+	view_planet.renew_corners(_orb(cells, 1, radius, ways, heights, normals, []), steps, areas)
+}
+// Without `areas` all of it.
+@export(nemi_fdg_orb_fine) fn orb_fine(
+	cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int], corner_ways: [vec3], corners: [f32], made: int, steps: [i16], flags: [u8],
+	relief: view_planet.OrbRelief, areas: [int]
+) {
+	let g = _orb(cells, k, radius, ways, heights, normals, same)
+	let coarse = _orb(cells, 1, radius, corner_ways, corners, [], [])
+	let from = view_planet.OrbSource { k: made, steps, flags, relief }
+	if len(areas)==0 { view_planet.fine(g, coarse, from) } else { view_planet.renew_fine(g, coarse, from, areas) }
+}
+@export(nemi_fdg_orb_taken) fn orb_taken(cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int], steps: [i16], areas: [int]) -> bool {
+	return view_planet.taken(_orb(cells, k, radius, ways, heights, normals, same), steps, areas)
+}
+@export(nemi_fdg_orb_span) fn orb_span(heights, out: [f32]) { view_planet.span(heights, out) }
+
+@export(nemi_fdg_orb_way) fn orb_way(cells, face: int, a, b: f32) -> vec3 = view_planet.way_to(cells, face, a, b)
+@export(nemi_fdg_orb_spot) fn orb_spot(cells: int, d: vec3) -> view_planet.OrbSpot = view_planet.spot(cells, d)
+@export(nemi_fdg_orb_height) fn orb_height(cells, k: int, heights: [f32], d: vec3) -> f32 = view_planet.height(_orb_of(cells, k, 0.0, heights), d)
+@export(nemi_fdg_orb_normal) fn orb_normal(cells, k: int, radius: f32, heights: [f32], d: vec3) -> vec3 = view_planet.normal(_orb_of(cells, k, radius, heights), d)
+@export(nemi_fdg_orb_hit) fn orb_hit(cells, k: int, radius: f32, heights: [f32], o, d: vec3, highest, sea: f32) -> f32 {
+	return view_planet.hit(_orb_of(cells, k, radius, heights), o, d, highest, sea)
+}
+
+@export(nemi_fdg_orb_picture) fn orb_picture(cells, k: int, radius: f32, heights: [f32], normals: [vec3], pixels: [u32], face: int, area: ivec4) {
+	view_planet.relief_picture(_orb(cells, k, radius, [], heights, normals, []), pixels, face, area.x, area.y, area.z, area.w)
+}
+@export(nemi_fdg_orb_piece) fn orb_piece(cells, k: int, radius: f32, ways: [vec3], heights: [f32], face, x0, y0, wide: int) -> view_planet.OrbPiece {
+	return view_planet.piece(_orb(cells, k, radius, ways, heights, [], []), face, x0, y0, wide)
+}
+@export(nemi_fdg_orb_colours) fn orb_colours(cells, k: int, flags: [u8], kinds: [f32], materials: [int], moon: bool, face, i, j: int) -> view_planet.OrbColours {
+	return view_planet.colours(view_planet.OrbLook { flags, kinds, materials, moon }, _orb_of(cells, k, 0.0, []), face, i, j)
+}
+// How many points, how many corners of triangles, and whether some of it is at the sea.
+@export(nemi_fdg_orb_mesh) fn orb_mesh(
+	cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], flags: [u8], kinds: [f32], materials: [int], moon: bool, face, x0, y0, wide, step: int,
+	middle: view_planet.OrbPiece, level: f32, points: [view_planet.OrbPoint], corners: [u32], told: [int]
+) {
+	let s = view_planet.OrbSheet { points, corners, n: 0, m: 0, sea: false }
+	view_planet.mesh(s, view_planet.OrbLook { flags, kinds, materials, moon }, _orb(cells, k, radius, ways, heights, normals, []), face, x0, y0, wide, step, middle, level)
+	told[0] = s.n
+	told[1] = s.m
+	told[2] = s.sea ? 1 : 0
+}
+
+@export(nemi_fdg_orb_around) fn orb_around(w, base, cells, r: int) -> [int] = view_planet.around(w, base, cells, r)
+@export(nemi_fdg_orb_blur) fn orb_blur(was, field: [u8], near: [int], w, base, cells, r: int) { view_planet.blur(was, field, near, w, base, cells, r) }

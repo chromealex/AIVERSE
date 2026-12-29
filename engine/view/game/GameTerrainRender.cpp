@@ -919,7 +919,7 @@ bool TerrainRenderer::buildInternal(gfx::Device& dev,
 // Levels mode: a square with sharp edges for each cell, corner heights averaged over the cells of the same level, cliff walls where neighbouring edges
 // don't meet, walls down the map border.
 void TerrainRenderer::buildLevelsChunk(gfx::Device& dev, const MapGrid& g, Chunk& c, bool flatDig) {
-    fledge::GroundBox box;
+    fledge::ViewBox box;
     c.lods.resize(1);
     upload(dev, fledge::groundLevels(cells(g, flatDig), {c.x0, c.y0, c.x1, c.y1}, kindColours(), box), c.lods[0]);
     c.bmin = box.low; c.bmax = box.high;
@@ -931,9 +931,9 @@ void TerrainRenderer::buildLevelsChunk(gfx::Device& dev, const MapGrid& g, Chunk
 // Chunk edges get skirts when LOD is on (neighbours may be one level apart).
 void TerrainRenderer::buildHeightChunk(gfx::Device& dev, const MapGrid& g, Chunk& c) {
     const fledge::GroundCells ground = cells(g, false);
-    const fledge::GroundArea area{c.x0, c.y0, c.x1, c.y1};
+    const fledge::ViewArea area{c.x0, c.y0, c.x1, c.y1};
     const std::vector<uint32_t> tints = fledge::groundCornerColours(ground, area, kindColours());
-    fledge::GroundBox box;
+    fledge::ViewBox box;
     c.lods.resize(size_t(lodLevels_));
     for (int k = 0; k < lodLevels_; ++k)
         upload(dev, fledge::groundHeights(ground, area, tints, 1 << k, k + 1 >= lodLevels_, lodLevels_ == 1, box), c.lods[size_t(k)]);
@@ -1218,7 +1218,7 @@ void TerrainRenderer::updateDynamic(gfx::Device& dev, const MapGrid& g, bool all
     const int W = g.w, H = g.h;
     if (!dynTex_.valid() || texW_ != W || texH_ != H) return;
     const int rows = all ? H : std::clamp(65536 / std::max(W, 1), 1, H);
-    fledge::CellRows changed;
+    fledge::ViewRows changed;
     const bool any = fledge::cellsChange(W, H, g.fieldRes, g.fieldAmt, g.creep, cover, dynPx_, all ? 0 : dynRow_, rows, changed);
     if (!all) dynRow_ = (dynRow_ + rows) % H;
     if (any) dev.updateTexture(dynTex_, 0, changed.first, W, changed.last - changed.first + 1, &dynPx_[size_t(changed.first * W) * 4], W * 4);
@@ -1227,7 +1227,7 @@ void TerrainRenderer::updateDynamic(gfx::Device& dev, const MapGrid& g, bool all
 void TerrainRenderer::updateVision(gfx::Device& dev, const std::vector<uint8_t>& vision) {
     if (!visionTex_.valid() || vision.size() != visionPx_.size()) return;
     const int W = texW_, H = texH_;
-    fledge::CellRows changed;
+    fledge::ViewRows changed;
     const bool any = fledge::cellsSight(W, H, vision, visionPx_, !visionInit_, changed);
     visionInit_ = true;
     if (any) dev.updateTexture(visionTex_, 0, changed.first, W, changed.last - changed.first + 1, &visionPx_[size_t(changed.first * W)], W);
@@ -1399,7 +1399,7 @@ std::shared_ptr<TerrainRenderer::PreparedFrame> TerrainRenderer::prepareFrame(
     next->nextVisionInit_=visionInit_;
     const int W=g.w,H=g.h;
     const int rows=std::clamp(65536/std::max(W,1),1,H);
-    fledge::CellRows changedRows;
+    fledge::ViewRows changedRows;
     const bool changedDynamic=fledge::cellsChange(W,H,g.fieldRes,g.fieldAmt,g.creep,coverPx_,next->dynamicPx_,dynRow_,rows,changedRows);
     next->nextDynRow_=(dynRow_+rows)%H;
     if(changedDynamic) {

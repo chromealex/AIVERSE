@@ -14,8 +14,8 @@ fledge::GroundCells cells(const MapGrid& g, float levelHeight, bool flatDig) {
     return c;
 }
 fledge::GroundShape shapeOf(const DetailParams& p) { return {p.seed, p.bevel, p.wobble, p.noise}; }
-fledge::GroundArea areaOf(const DetailSurface& s, int i0, int j0, int i1, int j1) {
-    return i1 <= i0 || j1 <= j0 ? fledge::GroundArea{0, 0, s.sw(), s.sh()} : fledge::GroundArea{i0, j0, i1, j1};
+fledge::ViewArea areaOf(const DetailSurface& s, int i0, int j0, int i1, int j1) {
+    return i1 <= i0 || j1 <= j0 ? fledge::ViewArea{0, 0, s.sw(), s.sh()} : fledge::ViewArea{i0, j0, i1, j1};
 }
 } // namespace
 

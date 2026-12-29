@@ -38,12 +38,12 @@ template <class F> auto with(const GroundCells& g, F&& call) {
 int stations(int from, int to, int step) { return (to - from + step - 1) / step + 1; }
 } // namespace
 
-uint64_t groundMark(const GroundCells& g, GroundArea area) {
+uint64_t groundMark(const GroundCells& g, ViewArea area) {
     const SmallMemory memory;
     return with(g, [&](auto... cells) { return nemi_fdg_ground_mark(cells..., value(area)); });
 }
 
-GroundMesh groundLevels(const GroundCells& g, GroundArea a, const GroundKinds& kinds, GroundBox& box) {
+GroundMesh groundLevels(const GroundCells& g, ViewArea a, const GroundKinds& kinds, ViewBox& box) {
     const ThreadMemory memory;
     const int wide = a.x1 - a.x0, high = a.y1 - a.y0;
     Buffers& b = buffers();
@@ -53,14 +53,14 @@ GroundMesh groundLevels(const GroundCells& g, GroundArea a, const GroundKinds& k
     }));
 }
 
-std::vector<uint32_t> groundCornerColours(const GroundCells& g, GroundArea a, const GroundKinds& kinds) {
+std::vector<uint32_t> groundCornerColours(const GroundCells& g, ViewArea a, const GroundKinds& kinds) {
     const ThreadMemory memory;
     std::vector<uint32_t> out(size_t(a.x1 - a.x0 + 1) * size_t(a.y1 - a.y0 + 1));
     with(g, [&](auto... cells) { nemi_fdg_ground_corner_colours(cells..., value(a), items(std::span(kinds)), items(std::span(out))); });
     return out;
 }
 
-GroundMesh groundHeights(const GroundCells& g, GroundArea a, std::span<const uint32_t> tints, int step, bool last, bool alone, GroundBox& box) {
+GroundMesh groundHeights(const GroundCells& g, ViewArea a, std::span<const uint32_t> tints, int step, bool last, bool alone, ViewBox& box) {
     const SmallMemory memory;
     const int wide = stations(a.x0, a.x1, step), high = stations(a.y0, a.y1, step);
     Buffers& b = buffers();
@@ -83,12 +83,12 @@ void groundColours(const GroundCells& g, const GroundKinds& kinds, std::span<ren
     with(g, [&](auto... cells) { nemi_fdg_ground_colours(cells..., items(std::span(kinds)), items(out)); });
 }
 
-void groundFineLevels(const GroundCells& g, const GroundShape& shape, int k, std::span<float> heights, GroundArea samples) {
+void groundFineLevels(const GroundCells& g, const GroundShape& shape, int k, std::span<float> heights, ViewArea samples) {
     const ThreadMemory memory;
     with(g, [&](auto... cells) { nemi_fdg_ground_fine_levels(cells..., value(shape), k, items(heights), value(samples)); });
 }
 
-void groundFineCorners(const GroundCells& g, const GroundShape& shape, int k, std::span<float> heights, GroundArea samples) {
+void groundFineCorners(const GroundCells& g, const GroundShape& shape, int k, std::span<float> heights, ViewArea samples) {
     const ThreadMemory memory;
     with(g, [&](auto... cells) { nemi_fdg_ground_fine_corners(cells..., value(shape), k, items(heights), value(samples)); });
 }
@@ -113,7 +113,7 @@ void groundFineWrite(std::span<const float> heights, std::span<int16_t> steps) {
     nemi_fdg_ground_fine_write(items(heights), items(steps));
 }
 
-bool groundFineDiffers(std::span<const float> was, std::span<const float> now, std::span<const uint8_t> wasMix, std::span<const uint8_t> mix, int wide, GroundArea& out) {
+bool groundFineDiffers(std::span<const float> was, std::span<const float> now, std::span<const uint8_t> wasMix, std::span<const uint8_t> mix, int wide, ViewArea& out) {
     const SmallMemory memory;
     const auto samples = [](std::span<const uint8_t> bytes) {
         return fl_arr_u32{const_cast<uint32_t*>(reinterpret_cast<const uint32_t*>(bytes.data())), int64_t(bytes.size() / 4)};
@@ -121,12 +121,12 @@ bool groundFineDiffers(std::span<const float> was, std::span<const float> now, s
     return nemi_fdg_ground_fine_differs(items(was), items(now), samples(wasMix), samples(mix), wide, {&out.x0, 4});
 }
 
-uint64_t groundFineMark(const GroundSamples& s, GroundArea cells, GroundSpan& span) {
+uint64_t groundFineMark(const GroundSamples& s, ViewArea cells, ViewSpan& span) {
     const SmallMemory memory;
     return nemi_fdg_ground_fine_mark(s.w, s.h, s.k, items(s.heights), items(s.heights), value(cells), {&span.low, 2});
 }
 
-GroundMesh groundFineMesh(const GroundSamples& s, std::span<const render::float3> colours, GroundArea a, int step, bool last) {
+GroundMesh groundFineMesh(const GroundSamples& s, std::span<const render::float3> colours, ViewArea a, int step, bool last) {
     const SmallMemory memory;
     const int wide = stations(a.x0 * s.k, a.x1 * s.k, step), high = stations(a.y0 * s.k, a.y1 * s.k, step);
     Buffers& b = buffers();
@@ -193,13 +193,13 @@ void cellsPaint(const GroundCells& g, const GroundKinds& kinds, std::span<const 
 }
 
 bool cellsChange(int w, int h, std::span<const int16_t> field, std::span<const Real> amount, std::span<const uint8_t> creep, std::span<const uint8_t> cover,
-                 std::span<uint8_t> pixels, int first, int rows, CellRows& changed) {
+                 std::span<uint8_t> pixels, int first, int rows, ViewRows& changed) {
     const SmallMemory memory;
     return detail::pick<Real>(nemi_fdg_cells_change, nemi_fdg_cells_change_float)(w, h, items(field), items(amount), items(creep), items(cover),
                                                                                   {reinterpret_cast<uint32_t*>(pixels.data()), int64_t(pixels.size() / 4)}, first, rows, {&changed.first, 2});
 }
 
-bool cellsSight(int w, int h, std::span<const uint8_t> seen, std::span<uint8_t> pixels, bool fresh, CellRows& changed) {
+bool cellsSight(int w, int h, std::span<const uint8_t> seen, std::span<uint8_t> pixels, bool fresh, ViewRows& changed) {
     const SmallMemory memory;
     return nemi_fdg_cells_sight(w, h, items(seen), items(pixels), fresh, {&changed.first, 2});
 }
@@ -225,9 +225,9 @@ void seasonCover(int w, int h, std::span<const uint8_t> flags, const SeasonField
     nemi_fdg_season_cover(w, h, items(flags), value(snow), value(ice), items(snows), items(ices), value(grid), items(pack), items(frozen), items(out));
 }
 
-GroundSpan groundPicture(const GroundCells& g, const GroundSamples& s, int wide, int high, std::span<uint8_t> pixels) {
+ViewSpan groundPicture(const GroundCells& g, const GroundSamples& s, int wide, int high, std::span<uint8_t> pixels) {
     const ThreadMemory memory;
-    GroundSpan span;
+    ViewSpan span;
     with(g, [&](auto... cells) { nemi_fdg_ground_picture(cells..., s.k, items(s.heights), wide, high, items(pixels), {&span.low, 2}); });
     return span;
 }
