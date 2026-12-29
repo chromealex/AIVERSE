@@ -1,0 +1,134 @@
+use game/grid_links
+use game/pairs
+use game/search_frontier
+
+struct GraphRoute {
+	nodes: [u32]
+	cost: long
+	reached: bool
+}
+
+struct QueueNode {
+	priority: long
+	actual: long
+	node: long
+}
+
+struct GraphEdge {
+	to: long
+	cost: long
+}
+
+struct QueueOrder {
+}
+
+fn new_graph_route() -> GraphRoute {
+	return GraphRoute {
+		nodes: [],
+		cost: 0,
+		reached: false
+	}
+}
+
+fn clone_queue_order(x: QueueOrder) -> QueueOrder = QueueOrder {  }
+
+fn become_queue_order(x, from: QueueOrder) {
+
+}
+
+fn clone_queue_node(x: QueueNode) -> QueueNode = QueueNode { priority: x.priority, actual: x.actual, node: x.node }
+
+fn become_queue_node(x, from: QueueNode) {
+	x.priority = from.priority
+	x.actual = from.actual
+	x.node = from.node
+}
+
+fn graph_route_with(nodes: [u32]) -> GraphRoute {
+	let it = new_graph_route()
+	it.nodes = nodes
+	return it
+}
+
+fn new_queue_order() -> QueueOrder {
+	return QueueOrder {
+		
+	}
+}
+
+fn _step(distance: [u32], goal: long, item: QueueNode) -> search_frontier.SearchStep {
+	if item.actual!=distance[item.node] {
+		return search_frontier.SearchStep.Skip
+	}
+	return item.node==goal ? search_frontier.SearchStep.Stop : search_frontier.SearchStep.Expand
+}
+
+fn _step_find_graph_a_star(graph: grid_links.GraphWithLinks, edges: [GraphEdge], count_: int, distance: [u32], previous: [u32], heuristic: fn(long, long) -> long, goal: long, item: QueueNode, open: search_frontier.SearchFrontier2) {
+	grid_links.neighbors(graph, item.node, edges)
+	for edge in edges {
+		if edge.to>=count_||edge.cost==0 {
+			pairs.stop("Nemi graph malformed edge")
+			return
+		}
+		let candidate = add_cost(item.actual, edge.cost)
+		if candidate==4294967295||candidate>=distance[edge.to] {
+			continue
+		}
+		distance[edge.to] = candidate
+		previous[edge.to] = item.node
+		let estimate = min(heuristic(edge.to, goal), 4294967295)
+		search_frontier.search_frontier_push2(open, QueueNode { priority: add_cost(candidate, estimate), actual: candidate, node: edge.to })
+	}
+}
+
+// Graph contract: size(), passable(node), neighbors(node,vector<GraphEdge>&).
+// Heuristic(node,goal) must be admissible for optimal A*; use zero for Dijkstra.
+fn find_graph_a_star(graph: grid_links.GraphWithLinks, start: long, goal: long, max_visits: long, heuristic: fn(long, long) -> long) -> GraphRoute {
+	let count_ = grid_links.graph_with_links_size(graph)
+	if count_==0||count_>1048576||max_visits==0||start>=count_||goal>=count_||!grid_links.passable(graph, start)||!grid_links.passable(graph, goal) {
+		return graph_route_with([])
+	}
+	if start==goal {
+		return GraphRoute { nodes: [u32(start)], cost: 0, reached: true }
+	}
+	let distance: [u32] = array(count_, 4294967295)
+	let previous: [u32] = array(count_, 4294967295)
+	let queue = search_frontier.new_search_frontier2()
+	distance[start] = 0
+	search_frontier.search_frontier_push2(queue, QueueNode { priority: min(heuristic(start, goal), 4294967295), actual: 0, node: start })
+	let edges: [GraphEdge] = []
+	search_frontier.run_best_first_search3(queue, int(max_visits), p1 => _step(distance, goal, p1), (p1, p2) => _step_find_graph_a_star(graph, edges, count_, distance, previous, heuristic, goal, p1, p2))
+	if distance[goal]==4294967295 {
+		return graph_route_with([])
+	}
+	let route = new_graph_route()
+	route.reached = true
+	route.cost = distance[goal]
+	var node = goal
+	while node!=4294967295 {
+		push(route.nodes, node)
+		if node==start {
+			break
+		}
+		node = previous[node]
+	}
+	if len(route.nodes)==0||route.nodes[len(route.nodes)-1]!=start {
+		return graph_route_with([])
+	}
+	reverse(route.nodes)
+	return route
+}
+
+fn op_call(me: QueueOrder, a: QueueNode, b: QueueNode) -> bool {
+	if a.priority!=b.priority {
+		return a.priority>b.priority
+	}
+	if a.actual!=b.actual {
+		return a.actual>b.actual
+	}
+	return a.node>b.node
+}
+
+fn add_cost(a: long, b: long) -> long {
+	return b>(4294967295-a&4294967295) ? long(4294967295) : a+b
+}

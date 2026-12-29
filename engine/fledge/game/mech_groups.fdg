@@ -1,0 +1,311 @@
+use game/command
+use game/components
+use game/crowd
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/map_grid
+use game/mech
+use game/mech_economy
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/simulation
+use game/units
+use game/vec
+
+fn run_merge(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	if !pools.alive(g.living, o.target_)||!pools.has(g.unit, o.target_)||g.unit.data[pools.row(g.unit, o.target_)].hp<=num.zero() {
+		if pools.has(g.merging, e) {
+			pools.drop(g.merging, e)
+		}
+		return true
+	}
+	if game_core.contact_distance(g, e, o.target_)>num.ratio(1, 2) {
+		let m = pools.find(g.mobile, e)
+		if m==none {
+			return true
+		}
+		let tp = g.transform.data[pools.row(g.transform, o.target_)].pos
+		if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, tp)>helpers.half()||(g.tick+e.index)%10==0 {
+			units.move_to(g, e, tp, num.ratio(1, 4))
+		}
+		return false
+	}
+	if o.target_.index<e.index {
+		return false
+	}
+	// the lower index performs the merge
+	let result = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.merge_result
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	let mid = (g.transform.data[pools.row(g.transform, e)].pos+g.transform.data[pools.row(g.transform, o.target_)].pos)*num.ratio(1, 2)
+	for x in [e, o.target_] {
+		let u = pools.row(g.unit, x)
+		g.unit.data[u].hp = num.zero()
+		g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+	}
+	let n = game_core.spawn_(g, result, owner, helpers.flat(mid), false)
+	events.emit(g, simulation.sim_event_with(components.EV_MERGED, owner, n, pools.nobody(), result, mid))
+	return true
+}
+
+fn _each_formation(g: game.Game, gsp: [pairs.Pair[long, num.Num]], e: pools.Entity, f: int, u: int) {
+	let sp = pairs.the(g.core.rules).types[g.unit.data[u].type_].speed
+	for row in gsp {
+		if row.a==g.formation.data[f].group {
+			row.b = num.least(row.b, sp)
+			return
+		}
+	}
+	push(gsp, pairs.Pair { a: g.formation.data[f].group, b: sp })
+}
+
+fn mech_tick_groups(g: game.Game) {
+	let gsp = game_core.state(g).mech.group_speed
+	pairs.clear(gsp)
+	for i in 0..len(g.formation.owner) {
+		if i>=len(g.formation.owner) { break }
+		let e = g.formation.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		_each_formation(g, gsp, e, i, u)
+	}
+}
+
+fn _own(g: game.Game, cmd: command.Command, e: pools.Entity) -> bool {
+	return pools.alive(g.living, e)&&pools.has(g.unit, e)&&g.owner.data[pools.row(g.owner, e)].player==cmd.player&&g.unit.data[pools.row(g.unit, e)].hp>num.zero()
+}
+
+fn apply_mech_command3(g: game.Game, cmd: command.Command) -> bool {
+	let gs = game_core.state(g)
+	if cmd.type_==components.CMD_FORMATION {
+		let us: [pools.Entity] = []
+		for e in cmd.units {
+			if _own(g, cmd, e)&&pools.has(g.mobile, e)&&(g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_OFF_MAP)==0 {
+				push(us, e)
+			}
+		}
+		if cmd.param<0 {
+			for e in us {
+				if pools.has(g.formation, e) {
+					pools.drop(g.formation, e)
+				}
+			}
+			return true
+		}
+		if len(us)<2 {
+			return true
+		}
+		gs.mech_active = true
+		pairs.sort_with(us, (a, b) => a.index<b.index)
+		var max_r = num.zero()
+		for e in us {
+			max_r = num.most(max_r, pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].radius)
+		}
+		let offs = outside.crowd_formation(crowd.formation_of(int(min(max(cmd.param, 0), 3))), len(us), num.times(max_r, 2)+num.ratio(2, 5))
+		let was = gs.mech.next_group
+		gs.mech.next_group += 1
+		let group = was
+		for i in 0..len(us) {
+			if !pools.has(g.formation, us[i]) {
+				pools.put(g.formation, us[i], mech.new_formation())
+			}
+			g.formation.data[pools.row(g.formation, us[i])] = mech.Formation { group: group, shape: int(cmd.param), offset: offs[i] }
+		}
+		return true
+	} else if cmd.type_==components.CMD_MOVE||cmd.type_==components.CMD_ATTACK||cmd.type_==components.CMD_PATROL {
+		// a whole formation ordered to a point keeps its shape, facing the march direction
+		if len(cmd.units)<2||cmd.type_==components.CMD_ATTACK&&pools.alive(g.living, cmd.target_) {
+			return false
+		}
+		var group: long = 0
+		var c = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		for e in cmd.units {
+			let f = _own(g, cmd, e) ? pools.row(g.formation, e) : -1
+			if f<0||group!=0&&g.formation.data[f].group!=group {
+				return false
+			}
+			group = g.formation.data[f].group
+			c += g.transform.data[pools.row(g.transform, e)].pos
+		}
+		c = c/num.of(len(cmd.units))
+		let offsets: [vec.V3] = []
+		for e in cmd.units {
+			push(offsets, g.formation.data[pools.row(g.formation, e)].offset)
+		}
+		let slots = outside.crowd_formation_slots(cmd.point, helpers.flat(cmd.point-c), offsets)
+		for i in 0..len(cmd.units) {
+			let e = cmd.units[i]
+			let o = components.new_order()
+			o.type_ = cmd.type_==components.CMD_MOVE ? components.OrderType.Move : (cmd.type_==components.CMD_ATTACK ? components.OrderType.AttackMove : components.OrderType.Patrol)
+			o.point = helpers.flat(slots[i])
+			o.point2 = g.transform.data[pools.row(g.transform, e)].pos
+			o.param = 1
+			game_core.issue(g, e, o, (cmd.flags&command.CMD_QUEUE)!=0)
+		}
+		return true
+	} else if cmd.type_==components.CMD_BUILD_LINE {
+		let type_ = int(cmd.param&0xFFFF)
+		if type_<0||type_>=len(pairs.the(g.core.rules).types)||!(pairs.the(g.core.rules).types[type_].mech.wall||pairs.the(g.core.rules).types[type_].mech.belt_speed>num.zero()) {
+			return true
+		}
+		let belt = pairs.the(g.core.rules).types[type_].mech.belt_speed>num.zero()
+		let t = pairs.the(g.core.rules).types[type_]
+		var x0 = map_grid.cell_x(gs.grid, cmd.point.x)
+		var y0 = map_grid.cell_y(gs.grid, cmd.point.z)
+		let x1 = int((cmd.param>>16)&0xFFFF)
+		let y1 = int((cmd.param>>32)&0xFFFF)
+		let step = max(max(t.footprint_w, t.footprint_h), 1)
+		let builders: [pools.Entity] = []
+		for e in cmd.units {
+			if !_own(g, cmd, e) {
+				continue
+			}
+			let b = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].builds
+			if !(pairs.place(b, type_)==len(b)) {
+				push(builders, e)
+			}
+		}
+		if len(builders)==0 {
+			return true
+		}
+		var dir = 1
+		if true {
+			let ddx = x1-x0
+			let ddy = y1-y0
+			if ddx!=0||ddy!=0 {
+				dir = abs(ddx)>=abs(ddy) ? (ddx>0 ? 1 : 3) : (ddy>0 ? 2 : 4)
+			}
+		}
+		// Bresenham over cells, one segment every `step` cells
+		let dx = abs(x1-x0)
+		let sx = x0<x1 ? 1 : -1
+		let dy = -abs(y1-y0)
+		let sy = y0<y1 ? 1 : -1
+		var err_ = dx+dy
+		var k = 0
+		var first = (cmd.flags&command.CMD_QUEUE)==0
+		for guard in 0..512 {
+			let was = k
+			k += 1
+			if was%step==0 {
+				let centre = game_core.snap_to_footprint(g, t, map_grid.cell_center(gs.grid, x0, y0), none)
+				if belt {
+					// conveyors point along the line (its main axis)
+					let plan = gs.mech.belt_plan
+					let c = map_grid.index(gs.grid, x0, y0)
+					var found = false
+					for p in plan {
+						if p.a==c {
+							p.b = dir
+							found = true
+						}
+					}
+					if !found {
+						push(plan, pairs.Pair { a: c, b: dir })
+					}
+				}
+				if game_core.can_place(g, cmd.player, type_, centre, pools.nobody(), []) {
+					for b in builders {
+						let o = components.new_order()
+						o.type_ = components.OrderType.Build
+						o.param = type_
+						o.point = helpers.flat(centre)
+						game_core.issue(g, b, o, !first)
+					}
+					first = false
+				}
+			}
+			if x0==x1&&y0==y1 {
+				break
+			}
+			let e2 = 2*err_
+			if e2>=dy {
+				err_ += dy
+				x0 += sx
+			}
+			if e2<=dx {
+				err_ += dx
+				y0 += sy
+			}
+		}
+		return true
+	} else if cmd.type_==components.CMD_MERGE {
+		let us: [pools.Entity] = []
+		for e in cmd.units {
+			if _own(g, cmd, e)&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.merge_result!=game_data.NO_TYPE&&!pools.has(g.merging, e) {
+				push(us, e)
+			}
+		}
+		pairs.sort_with(us, (a, b) => a.index<b.index)
+		let used: [u8] = array(len(us), 0)
+		let pairs_: [pairs.Pair[pools.Entity, pools.Entity]] = []
+		for i in 0..len(us) {
+			if used[i]!=0 {
+				continue
+			}
+			let a = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, us[i])].type_].mech
+			var best = len(us)
+			var bd = num.zero()
+			for j in i+1..len(us) {
+				if used[j]!=0 {
+					continue
+				}
+				let tj = g.unit.data[pools.row(g.unit, us[j])].type_
+				if a.merge_with!=tj {
+					continue
+				}
+				let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, us[i])].pos, g.transform.data[pools.row(g.transform, us[j])].pos)
+				if best==len(us)||d<bd {
+					best = j
+					bd = d
+				}
+			}
+			if best==len(us) {
+				continue
+			}
+			used[best] = 1
+			used[i] = used[best]
+			push(pairs_, pairs.Pair { a: us[i], b: us[best] })
+		}
+		for row in pairs_ {
+			pools.put(g.merging, row.a, mech.Merging { partner: row.b })
+			pools.put(g.merging, row.b, mech.Merging { partner: row.a })
+			let oa = components.new_order()
+			oa.type_ = components.OrderType.Merge
+			oa.target_ = row.b
+			game_core.issue(g, row.a, oa, false)
+			let ob = components.new_order()
+			ob.type_ = components.OrderType.Merge
+			ob.target_ = row.a
+			game_core.issue(g, row.b, ob, false)
+		}
+		if len(pairs_)>0 {
+			gs.mech_active = true
+		}
+		return true
+	} else if cmd.type_==components.CMD_SPLIT {
+		let us: [pools.Entity] = []
+		for e in cmd.units {
+			if _own(g, cmd, e)&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.split_type!=game_data.NO_TYPE {
+				push(us, e)
+			}
+		}
+		for e in us {
+			let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech
+			let p = g.transform.data[pools.row(g.transform, e)].pos
+			for k in 0..mt.split_count {
+				game_core.spawn_(g, mt.split_type, cmd.player, p+vec.V3 { x: num.ratio([1, -1, 0, 0, 1, -1, 1, -1][k%8], 2), y: num.zero(), z: num.ratio([0, 0, 1, -1, 1, -1, -1, 1][k%8], 2) }, false)
+			}
+			let u = pools.row(g.unit, e)
+			g.unit.data[u].hp = num.zero()
+			g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+		}
+		return true
+	} else {
+		return mech_economy.apply_mech_economy_command(g, cmd)
+	}
+}

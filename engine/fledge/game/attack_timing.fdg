@@ -1,0 +1,111 @@
+use game/num
+use game/numeric_mode
+use game/pools
+
+struct AttackTimingState {
+	phase: WeaponAttackPhase
+	target_: pools.Entity
+	remaining: num.Num
+}
+
+enum WeaponAttackPhase { Idle, Windup, Recovery }
+
+fn ordinal_weapon_attack_phase(x: WeaponAttackPhase) -> int {
+	return match x {
+		Idle => 0
+		Windup => 1
+		Recovery => 2
+	}
+}
+
+fn weapon_attack_phase_of(n: int) -> WeaponAttackPhase {
+	if n==1 { return WeaponAttackPhase.Windup }
+	if n==2 { return WeaponAttackPhase.Recovery }
+	return WeaponAttackPhase.Idle
+}
+
+struct AttackRestStep {
+	available: num.Num
+	recovery_completed: bool
+}
+
+struct AttackPhaseStep {
+	complete: bool
+	unused: num.Num
+}
+
+fn new_attack_timing_state() -> AttackTimingState {
+	return AttackTimingState {
+		phase: WeaponAttackPhase.Idle,
+		target_: pools.nobody(),
+		remaining: num.zero()
+	}
+}
+
+fn clone_attack_timing_state(x: AttackTimingState) -> AttackTimingState = AttackTimingState { phase: x.phase, target_: x.target_, remaining: x.remaining }
+
+fn become_attack_timing_state(x, from: AttackTimingState) {
+	x.phase = from.phase
+	x.target_ = from.target_
+	x.remaining = from.remaining
+}
+
+fn cancel_attack_windup(state: AttackTimingState) -> bool {
+	if state.phase!=WeaponAttackPhase.Windup {
+		return false
+	}
+	become_attack_timing_state(state, new_attack_timing_state())
+	return true
+}
+
+// Cooldown and recovery run concurrently after release. A subsequent windup
+// starts only after both end; elapsed time is consumed exactly once.
+fn consume_attack_rest(state: AttackTimingState, cooldown: [num.Num], elapsed: num.Num) -> AttackRestStep {
+	let available = num.most(num.zero(), elapsed)
+	let recovering = state.phase==WeaponAttackPhase.Recovery
+	let wait_ = num.most(num.most(num.zero(), cooldown[0]), recovering ? state.remaining : num.zero())
+	let wait_left = attack_timer_left(wait_, available)
+	let consumed = num.most(num.zero(), wait_-wait_left)
+	cooldown[0] = attack_timer_left(cooldown[0], consumed)
+	var completed = false
+	if recovering {
+		completed = consume_attack_phase(state, consumed).complete
+		if completed {
+			become_attack_timing_state(state, new_attack_timing_state())
+		}
+	}
+	return AttackRestStep { available: num.most(num.zero(), available-consumed), recovery_completed: completed }
+}
+
+fn consume_attack_phase(state: AttackTimingState, elapsed: num.Num) -> AttackPhaseStep {
+	let available = num.most(num.zero(), elapsed)
+	let left = attack_timer_left(state.remaining, available)
+	let consumed = num.most(num.zero(), num.most(num.zero(), state.remaining)-left)
+	state.remaining = left
+	return AttackPhaseStep { complete: state.remaining==num.zero(), unused: num.most(num.zero(), available-consumed) }
+}
+
+// Float mode: a timer left with less than a nanosecond is rounding noise of summed
+// tick lengths (0.05 * 6 != 0.3 in binary), so it counts as elapsed. Exact in the
+// deterministic mode.
+fn attack_timer_left(remaining: num.Num, available: num.Num) -> num.Num {
+	let left = num.most(num.zero(), remaining)-available
+	if !numeric_mode.deterministic_simulation() {
+		if left<=num.from_float(1e-9) {
+			return num.zero()
+		}
+	}
+	return num.most(num.zero(), left)
+}
+
+fn commit_attack_release(state: AttackTimingState, backswing: num.Num) {
+	become_attack_timing_state(state, backswing>num.zero() ? AttackTimingState { phase: WeaponAttackPhase.Recovery, target_: state.target_, remaining: backswing } : new_attack_timing_state())
+}
+
+fn begin_attack_windup(state: AttackTimingState, target_: pools.Entity, duration: num.Num) {
+	become_attack_timing_state(state, AttackTimingState { phase: WeaponAttackPhase.Windup, target_: target_, remaining: duration })
+}
+
+fn advance_attack_phase(state: AttackTimingState, elapsed: num.Num) -> bool {
+	return consume_attack_phase(state, elapsed).complete
+}

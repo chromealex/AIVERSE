@@ -1,0 +1,70 @@
+struct Decision {
+	reason: Reason
+	subject: long
+	required: long
+	available: long
+}
+
+enum Reason { Ok, Invalid, Blocked, Territory, Slope, Resources, Cooldown, Target, Range, Capacity, Busy, Missing, Version, Cancelled }
+
+fn ordinal_reason(x: Reason) -> int {
+	return match x {
+		Ok => 0
+		Invalid => 1
+		Blocked => 2
+		Territory => 3
+		Slope => 4
+		Resources => 5
+		Cooldown => 6
+		Target => 7
+		Range => 8
+		Capacity => 9
+		Busy => 10
+		Missing => 11
+		Version => 12
+		Cancelled => 13
+	}
+}
+
+fn reason_of(n: int) -> Reason {
+	if n==1 { return Reason.Invalid }
+	if n==2 { return Reason.Blocked }
+	if n==3 { return Reason.Territory }
+	if n==4 { return Reason.Slope }
+	if n==5 { return Reason.Resources }
+	if n==6 { return Reason.Cooldown }
+	if n==7 { return Reason.Target }
+	if n==8 { return Reason.Range }
+	if n==9 { return Reason.Capacity }
+	if n==10 { return Reason.Busy }
+	if n==11 { return Reason.Missing }
+	if n==12 { return Reason.Version }
+	if n==13 { return Reason.Cancelled }
+	return Reason.Ok
+}
+
+fn new_decision() -> Decision {
+	return Decision {
+		reason: Reason.Ok,
+		subject: 0,
+		required: 0,
+		available: 0
+	}
+}
+
+fn decision_with(reason: Reason) -> Decision {
+	let it = new_decision()
+	it.reason = reason
+	return it
+}
+
+fn decision_with2(reason: Reason, subject: long) -> Decision {
+	let it = new_decision()
+	it.reason = reason
+	it.subject = subject
+	return it
+}
+
+fn decision_op_x(me: Decision) -> bool {
+	return me.reason==Reason.Ok
+}

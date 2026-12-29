@@ -1,0 +1,77 @@
+use game/components
+use game/game
+use game/game_core
+use game/num
+use game/pairs
+use game/pools
+use game/raid_data
+
+fn no_raid__raid_queries() -> raid_data.RaidRules = raid_data.raid_rules_with([], [], [], [], [], raid_data.raid_point_def_with("", [], ""), [], [])
+
+fn rules_of__raid_queries(g: game.Game) -> raid_data.RaidRules {
+	let r = raid_rules(g)
+	return r!=none ? pairs.the(r) : no_raid__raid_queries()
+}
+
+fn raiders_of(g: game.Game, player: int) -> [pools.Entity] {
+	let out: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player==player&&g.unit.data[i].hp>num.zero()&&(g.unit.data[i].flags&components.UNIT_OFF_MAP)==0&&is_raider(g, e) {
+			push(out, e)
+		}
+	}
+	return out
+}
+
+fn is_raider(g: game.Game, e: pools.Entity) -> bool {
+	let rd = rules_of__raid_queries(g)
+	let u = pools.row(g.unit, e)
+	if u<0 {
+		return false
+	}
+	let t = game_core.rules(g).types[g.unit.data[u].type_]
+	if len(rd.raider_types)>0||rd.raider_tags!=0 {
+		return !(pairs.place(rd.raider_types, g.unit.data[u].type_)==len(rd.raider_types))||(t.tags&rd.raider_tags)!=0
+	}
+	return t.mech.inventory_slots>0
+}
+
+fn raid_active(g: game.Game) -> bool {
+	let r = raid_rules(g)
+	return r!=none&&pairs.the(r).enabled
+}
+
+fn raid_rules(g: game.Game) -> raid_data.RaidRules? {
+	return g.raid_rules
+}
+
+fn find_point(me: raid_data.RaidRules, id: str) -> int {
+	for i in 0..len(me.points) {
+		if me.points[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_objective(me: raid_data.RaidRules, id: str) -> int {
+	for i in 0..len(me.objectives) {
+		if me.objectives[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_loot(me: raid_data.RaidRules, id: str) -> int {
+	for i in 0..len(me.loot) {
+		if me.loot[i].id==id {
+			return i
+		}
+	}
+	return -1
+}

@@ -1,0 +1,266 @@
+use game/chance
+use game/clones
+use game/components
+use game/encounters
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/simulation
+use game/units
+use game/vec
+
+struct Flip {
+	point: pools.Entity
+	new_owner: int
+	old_owner: int
+}
+
+fn _step(g: game.Game, e: pools.Entity, tr: int, t: game_data.UnitType, present_team: [int], present_player: [int], contested: [bool], s: pools.Entity) {
+	if s==e||!pools.has(g.mobile, s) {
+		return
+	}
+	let su = pools.row(g.unit, s)
+	if su<0||g.unit.data[su].hp<=num.zero() {
+		return
+	}
+	let so = g.owner.data[pools.row(g.owner, s)].player
+	if so==0||so==game_data.HOSTILE_NEUTRAL||helpers.dist2_d(g.transform.data[pools.row(g.transform, s)].pos, g.transform.data[tr].pos)>t.capture_radius {
+		return
+	}
+	let team = game_core.match_team(g, so)
+	if present_team[0]==0 {
+		present_team[0] = team
+		present_player[0] = so
+	} else if present_team[0]!=team {
+		contested[0] = true
+	} else if so<present_player[0] {
+		present_player[0] = so
+	}
+	// deterministic choice
+}
+
+fn sys_capture(g: game.Game) {
+	let gs = pairs.the(g.state)
+	let rules = pairs.the(g.core.rules)
+	let dt = g.dt
+	let flips: [Flip] = []
+	for i in 0..len(g.capture.owner) {
+		if i>=len(g.capture.owner) { break }
+		let e = g.capture.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = rules.types[g.unit.data[u].type_]
+		// who stands on the point?
+		let present_team: [int] = [0]
+		let present_player: [int] = [0]
+		let contested: [bool] = [false]
+		map_grid.query23(g, gs.hash_, g.transform.data[tr].pos, t.capture_radius, p1 => _step(g, e, tr, t, present_team, present_player, contested, p1))
+		// deterministic choice
+		if contested[0]||present_team[0]==0 {
+			continue
+		}
+		let owner_team = g.owner.data[o].player!=0 ? game_core.match_team(g, g.owner.data[o].player) : 0
+		let step = dt/num.most(t.capture_time, num.ratio(1, 10))
+		if owner_team==present_team[0] {
+			g.capture.data[i].progress = num.least(num.one(), g.capture.data[i].progress+step)
+			g.capture.data[i].team = present_team[0]
+			continue
+		}
+		if g.owner.data[o].player!=0 {
+			// neutralise first
+			g.capture.data[i].progress -= step
+			if g.capture.data[i].progress<=num.zero() {
+				g.capture.data[i].progress = num.zero()
+				push(flips, Flip { point: e, new_owner: 0, old_owner: g.owner.data[o].player })
+				g.capture.data[i].team = 0
+			}
+			continue
+		}
+		if g.capture.data[i].team!=present_team[0] {
+			g.capture.data[i].team = present_team[0]
+			g.capture.data[i].progress = num.zero()
+		}
+		g.capture.data[i].progress += step
+		if g.capture.data[i].progress>=num.one() {
+			g.capture.data[i].progress = num.one()
+			push(flips, Flip { point: e, new_owner: present_player[0], old_owner: 0 })
+		}
+	}
+	for f in flips {
+		g.owner.data[pools.row(g.owner, f.point)].player = f.new_owner
+		let pos = g.transform.data[pools.row(g.transform, f.point)].pos
+		events.emit(g, simulation.sim_event_with(components.EV_CAPTURED, f.new_owner, f.point, pools.nobody(), f.old_owner, pos))
+		let t = rules.types[g.unit.data[pools.row(g.unit, f.point)].type_]
+		if !t.captures_region {
+			continue
+		}
+		let ri = game_core.map_region_at(gs, pos)
+		if ri<0 {
+			continue
+		}
+		pools.get(g.map_region, gs.regions[ri]).owner = f.new_owner
+		// structures in the sector change sides with the flag (Z)
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let s = g.unit.owner[i]
+			let so = pools.row_at(g.owner, s.index)
+			if so<0 { continue }
+			let st = pools.row_at(g.transform, s.index)
+			if st<0 { continue }
+			if s==f.point||!rules.types[g.unit.data[i].type_].structure||!rules.types[g.unit.data[i].type_].capturable {
+				continue
+			}
+			if game_core.map_region_at(gs, g.transform.data[st].pos)!=ri {
+				continue
+			}
+			g.owner.data[so].player = f.new_owner
+			let p = pools.find(g.production, s)
+			if p!=none {
+				pairs.clear(pairs.the(p).queue)
+			}
+		}
+	}
+	// tickets drain for the side holding fewer victory points
+	if gs.victory.mode==game_data.VictoryMode.Tickets&&g.tick%outside.simulation_tick_rate(g)==0 {
+		let held = array(len(gs.tickets), 0)
+		for i in 0..len(g.capture.owner) {
+			if i>=len(g.capture.owner) { break }
+			let e = g.capture.owner[i]
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player==0||!rules.types[g.unit.data[u].type_].victory_point {
+				continue
+			}
+			let team = game_core.match_team(g, g.owner.data[o].player)
+			if team<len(held) {
+				held[team] += 1
+			}
+		}
+		for a in 1..len(held) {
+			var most = 0
+			for b in 1..len(held) {
+				if b!=a {
+					most = max(most, held[b])
+				}
+			}
+			if most>held[a] {
+				gs.tickets[a] = num.most(num.zero(), gs.tickets[a]-num.times(gs.victory.ticket_drain, most-held[a]))
+			}
+		}
+	}
+}
+
+fn sys_creep(g: game.Game) {
+	if g.tick%20!=0 {
+		return
+	}
+	let gs = pairs.the(g.state)
+	let rules = pairs.the(g.core.rules)
+	let g_ = gs.grid
+	var any_ = false
+	for t in rules.types {
+		if t.creep_radius>0 {
+			any_ = true
+		}
+	}
+	if !any_ {
+		return
+	}
+	let next: [u8] = array(len(g_.creep), 0)
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = rules.types[g.unit.data[i].type_]
+		if t.creep_radius<=0 {
+			continue
+		}
+		// under construction: creep grows with progress
+		let r = t.creep_radius
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(g_, g.transform.data[tr].pos, cx, cy)
+		for y in cy[0]-r..cy[0]+r+1 {
+			for x in cx[0]-r..cx[0]+r+1 {
+				if map_grid.inside(g_, x, y)&&(x-cx[0])*(x-cx[0])+(y-cy[0])*(y-cy[0])<=r*r&&(g_.flags[map_grid.index(g_, x, y)]&map_grid.CELL_GROUND)!=0 {
+					next[map_grid.index(g_, x, y)] = 1
+				}
+			}
+		}
+	}
+	if !clones.same_list_u8(next, g_.creep) {
+		pairs.swap(g_.creep, next)
+		gs.fields_dirty = true
+	}
+}
+
+fn sys_neutrals(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let moves: [pairs.Pair[pools.Entity, vec.V3]] = []
+	let enc = encounters.encounter_config(g)!=none
+	for i in 0..len(g.guard.owner) {
+		if i>=len(g.guard.owner) { break }
+		let e = g.guard.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = rules.types[g.unit.data[u].type_]
+		let m = pools.find(g.mobile, e)
+		if m==none {
+			continue
+		}
+		if enc&&encounters.enc_drives(g, g.owner.data[pools.row(g.owner, e)].player, g.unit.data[u].type_) {
+			continue
+		}
+		// rules "encounters" walk it (Encounters.cpp)
+		let from_home = helpers.dist2_d(g.transform.data[tr].pos, g.guard.data[i].home)
+		if t.wanders {
+			if !pairs.the(m).moving&&g.tick>=g.guard.data[i].next_wander {
+				let r = t.wander_radius
+				for tries in 0..6 {
+					let p = g.guard.data[i].home+vec.V3 { x: (num.times(chance.unit(g.chance), 2)-num.one())*r, y: num.zero(), z: (num.times(chance.unit(g.chance), 2)-num.one())*r }
+					if !map_grid.passable_at(gs.grid, p, t.path_layer) {
+						continue
+					}
+					push(moves, pairs.Pair { a: e, b: p })
+					break
+				}
+				g.guard.data[i].next_wander = g.tick+(outside.simulation_tick_rate(g)*(4+chance.below(g.chance, 8))&4294967295)
+			}
+			continue
+		}
+		if !g.guard.data[i].returning&&from_home>g.guard.data[i].leash {
+			g.guard.data[i].returning = true
+			let c = pools.find(g.combat, e)
+			if c!=none {
+				pairs.the(c).target_ = pools.nobody()
+			}
+			push(moves, pairs.Pair { a: e, b: g.guard.data[i].home })
+		} else if g.guard.data[i].returning&&from_home<num.of(2) {
+			g.guard.data[i].returning = false
+			g.unit.data[u].hp = game_core.stat(g, e, game_data.Stat.MaxHp)
+			// creeps heal when they reset
+		} else if g.guard.data[i].returning&&!pairs.the(m).moving {
+			push(moves, pairs.Pair { a: e, b: g.guard.data[i].home })
+		}
+	}
+	for row in moves {
+		units.move_to(g, row.a, row.b, num.ratio(1, 2))
+	}
+}

@@ -1,0 +1,9 @@
+use game/num
+
+// Uniform Catmull-Rom in the expanded polynomial form, TIMES TWO:
+//   2b + (c - a) t + (2a - 5b + 4c - d) t^2 + (3b - a - 3c + d) t^3
+// Callers apply the final halving their own way (Fixed `/ 2`, `half *`, float `0.5f *`) so every existing result
+// keeps its exact rounding; t2 = t * t and t3 = t2 * t are passed in because callers already hold them.
+fn curve_catmull_rom_poly2(a: num.Num, b: num.Num, c: num.Num, d: num.Num, t: num.Num, t2: num.Num, t3: num.Num) -> num.Num {
+	return num.times(b, 2)+(c-a)*t+(num.times(a, 2)-num.times(b, 5)+num.times(c, 4)-d)*t2+(num.times(b, 3)-a-num.times(c, 3)+d)*t3
+}

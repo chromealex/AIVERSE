@@ -1,0 +1,161 @@
+use game/nav_path
+use game/num
+use game/vec
+
+struct Span {
+	y: num.Num
+	area: int
+}
+
+struct Query {
+	margin: num.Num
+	y_tolerance: num.Num
+	max_visits: int
+	area_cost: [num.Num]?
+	best_corridor: bool
+	area_mask: u64
+}
+
+struct Mesh {
+	cfg: Config
+	tw: int
+	td: int
+	built: bool
+	any_dirty: bool
+	revision: u64
+	telemetry_enabled: bool
+	last_refresh: RefreshTelemetry?
+	tiles: [Tile]
+	base: [u32]
+	rooms: [nav_path.NavRoom]
+	doors: [nav_path.NavDoor]
+	links: [MeshLink]
+	search: nav_path.NavSearch
+	last_visits: int
+}
+
+struct Config {
+	width: int
+	depth: int
+	origin_x: num.Num
+	origin_z: num.Num
+	cell: num.Num
+	tile: int
+	flat: bool
+	max_spans: long
+	max_rect_ratio: num.Num
+}
+
+struct RefreshTelemetry {
+	revision: u64
+	elapsed_ns: u64
+	rebuilt_tiles: int
+	portal_tiles: int
+	rectangles: int
+	tile_ids: [u32]
+}
+
+struct Tile {
+	x0: int
+	z0: int
+	w: int
+	d: int
+	dirty: bool
+	coarse: bool
+	merged: long
+	col_first: [u32]
+	y: [num.Num]
+	span_rect: [u32]
+	rects: [Rect]
+	portals: [[Portal]]
+}
+
+struct MeshLink {
+	from: vec.V3
+	to: vec.V3
+	cost: num.Num
+	bidirectional: bool
+	enabled: bool
+	area: int
+	user: long
+}
+
+struct Rect {
+	x0: int
+	z0: int
+	x1: int
+	z1: int
+	y: num.Num
+	area: int
+}
+
+struct Portal {
+	tile: long
+	rect: long
+	side: int
+	solid: int
+	push_lo: int
+	push_hi: int
+	fixed: num.Num
+	lo: num.Num
+	hi: num.Num
+	y: num.Num
+}
+
+fn new_config() -> Config {
+	return Config {
+		width: 0,
+		depth: 0,
+		origin_x: num.zero(),
+		origin_z: num.zero(),
+		cell: num.of(1),
+		tile: 32,
+		flat: true,
+		max_spans: 1<<24,
+		max_rect_ratio: num.zero()
+	}
+}
+
+fn new_span() -> Span {
+	return Span {
+		y: num.zero(),
+		area: 0
+	}
+}
+
+fn new_query() -> Query {
+	return Query {
+		margin: num.ratio(1, 2),
+		y_tolerance: num.of(1),
+		max_visits: 8192,
+		area_cost: none,
+		best_corridor: false,
+		area_mask: ~0
+	}
+}
+
+fn new_mesh() -> Mesh {
+	return Mesh {
+		cfg: new_config(),
+		tw: 0,
+		td: 0,
+		built: false,
+		any_dirty: false,
+		revision: 0,
+		telemetry_enabled: false,
+		last_refresh: none,
+		tiles: [],
+		base: [],
+		rooms: [],
+		doors: [],
+		links: [],
+		search: nav_path.new_nav_search(),
+		last_visits: 0
+	}
+}
+
+fn span_with(y: num.Num) -> Span {
+	let it = new_span()
+	it.y = y
+	return it
+}

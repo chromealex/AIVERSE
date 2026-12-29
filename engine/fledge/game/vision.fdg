@@ -1,0 +1,948 @@
+use game/ability_data
+use game/clones
+use game/components
+use game/cube_sphere
+use game/fixed
+use game/fog_memory
+use game/fog_sight
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/grid_fields
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/planet_sight
+use game/pools
+use game/sides
+use game/surface
+use game/texts
+use game/vec
+
+const TILE: int = 16
+
+struct VisionCache {
+	token: u64
+	w: int
+	h: int
+	tw: int
+	th: int
+	sphere: bool
+	dirty: [u8]
+	dirty_list: [int]
+	corner: [i16]
+	level: [i8]
+	dig: [u8]
+	raises: [long]
+	raises_new: [long]
+	stand_cells: [int]
+	stand_cells_new: [int]
+	stand_highs: [num.Num]
+	stand_highs_new: [num.Num]
+	walls: [num.Num]
+	places: [num.Num]
+	squares: [num.Num]
+	entries: pools.Pool[Entry]
+}
+
+struct Entry {
+	state: int
+	type_: int
+	cx: int
+	cy: int
+	r: int
+	pos: vec.V3
+	sight: num.Num
+	tx0: int
+	ty0: int
+	tx1: int
+	ty1: int
+	cells: [int]
+	tiles: [int]
+}
+
+struct Row {
+	unit: pools.Entity
+	entry: Entry?
+	owner: int
+}
+
+fn new_vision_cache() -> VisionCache {
+	return VisionCache {
+		token: 0,
+		w: 0,
+		h: 0,
+		tw: 0,
+		th: 0,
+		sphere: false,
+		dirty: [],
+		dirty_list: [],
+		corner: [],
+		level: [],
+		dig: [],
+		raises: [],
+		raises_new: [],
+		stand_cells: [],
+		stand_cells_new: [],
+		stand_highs: [],
+		stand_highs_new: [],
+		walls: [],
+		places: [],
+		squares: [],
+		entries: pools.pool(() => new_entry())
+	}
+}
+
+fn new_entry() -> Entry {
+	return Entry {
+		state: 0,
+		type_: 0,
+		cx: 0,
+		cy: 0,
+		r: 0,
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		sight: num.zero(),
+		tx0: 0,
+		ty0: 0,
+		tx1: -1,
+		ty1: -1,
+		cells: [],
+		tiles: []
+	}
+}
+
+fn sight_globe(s: surface.Surface, body: int, walls: [num.Num], places: [num.Num], squares: [num.Num]) -> planet_sight.SightGlobe {
+	let b = s.bodies[body]
+	let result = planet_sight.SightGlobe { w: s.w, base: b.row_base, side: b.face_size, edges: cube_sphere.edges(surface.cube_of(s, body)), corner: s.corners[b.corner_base..b.corner_base+6*(b.face_size+1)*(b.face_size+1)], middle: surface.anchor(body).x, radius: b.radius, size: surface.cell_size(s, body), ways: outside.flat_of(pairs.the(s.tab)), places: places, squares: squares, walls: walls }
+	return result
+}
+
+fn _raise(g: game.Game, cells: [int], highs: [num.Num], c: int, high: num.Num) {
+	push(cells, c)
+	push(highs, high)
+}
+
+// Dynamic blockers of this pass: structures with vision.blocks over their footprint (or their cell).
+fn planet_blockers(g: game.Game, rules: game_data.Rules, g_: map_grid.MapGrid, cells: [int], highs: [num.Num]) {
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = rules.types[g.unit.data[i].type_]
+		if t.vision_block<=num.zero()||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let f = pools.row(g.footprint, e)
+		if f>=0&&g.footprint.data[f].x>=0 {
+			for y in 0..g.footprint.data[f].h {
+				for x in 0..g.footprint.data[f].w {
+					_raise(g, cells, highs, (g.footprint.data[f].y+y)*g_.w+g.footprint.data[f].x+x, t.vision_block)
+				}
+			}
+		} else {
+			let c = map_grid.cell_of(g_, g.transform.data[tr].pos)
+			if c>=0 {
+				_raise(g, cells, highs, c, t.vision_block)
+			}
+		}
+	}
+}
+
+fn sight_map(g_: map_grid.MapGrid, rules: game_data.Rules, use_dig: bool, stands: [long]) -> fog_sight.SightMap {
+	let m = fog_sight.sight_map_with(g_.w, g_.h, g_.level, sum_units(rules.level_height), sum_units(rules.fog.rock_height), stands)
+	if g_.hf {
+		m.corner = g_.corner
+	}
+	if use_dig {
+		m.dig = g_.dig
+	}
+	return m
+}
+
+fn _raise_flat_blockers(g: game.Game, g_: map_grid.MapGrid, out: [long], x: int, y: int, h: long) {
+	if x>=0&&y>=0&&x<g_.w&&y<g_.h {
+		pairs.append(out, [y*g_.w+x, h])
+	}
+}
+
+// Dynamic blockers of this pass (types with vision.blocks, smoke areas, grid fields), pairs: cell, height.
+fn flat_blockers(g: game.Game, rules: game_data.Rules, g_: map_grid.MapGrid, out: [long]) {
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = rules.types[g.unit.data[i].type_]
+		if t.vision_block<=num.zero()||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let h = sum_units(t.vision_block)
+		if t.structure {
+			let half = num.ratio(1, 2)
+			let x0 = int(num.floored(g.transform.data[tr].pos.x-num.part(num.of(t.footprint_w), 2)+half))
+			let y0 = int(num.floored(g.transform.data[tr].pos.z-num.part(num.of(t.footprint_h), 2)+half))
+			for y in 0..t.footprint_h {
+				for x in 0..t.footprint_w {
+					_raise_flat_blockers(g, g_, out, x0+x, y0+y, h)
+				}
+			}
+		} else {
+			_raise_flat_blockers(g, g_, out, int(num.floored(g.transform.data[tr].pos.x)), int(num.floored(g.transform.data[tr].pos.z)), h)
+		}
+	}
+	if rules.advanced_effects {
+		for i in 0..len(g.area.owner) {
+			if i>=len(g.area.owner) { break }
+			let e = g.area.owner[i]
+			let a = pools.at(g.area, i)
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if a.eff_list<0||g.tick<a.fire_at {
+				continue
+			}
+			let ef = rules.payloads[a.eff_list][a.eff_index]
+			if ef.delivery.blocks_vision<=num.zero() {
+				continue
+			}
+			let h = sum_units(ef.delivery.blocks_vision)
+			let rr = int(num.floored(a.radius))
+			let cx = int(num.floored(g.transform.data[tr].pos.x))
+			let cy = int(num.floored(g.transform.data[tr].pos.z))
+			for y in cy-rr..cy+rr+1 {
+				for x in cx-rr..cx+rr+1 {
+					if (x-cx)*(x-cx)+(y-cy)*(y-cy)<=rr*rr {
+						_raise_flat_blockers(g, g_, out, x, y, h)
+					}
+				}
+			}
+		}
+	}
+	let gfd = grid_fields.grid_fields_data(g)
+	if gfd!=none&&pairs.the(gfd).blocks_vision {
+		grid_fields.grid_field_vision_blockers(g, (p1, p2, p3) => _raise_flat_blockers(g, g_, out, p1, p2, p3))
+	}
+	// grid fields (smoke, walls of fire)
+}
+
+// Heights in corner-sum units (4 corners of 1/16 = 1/64 units) so the ray test stays integer.
+fn sum_units(v: num.Num) -> long {
+	return num.steps(v)*64>>fixed.Q16_FRAC_BITS
+}
+
+fn vision_pass(g: game.Game, rules: game_data.Rules) {
+	let gs = pairs.the(g.state)
+	if gs.fog_mode==game_data.ordinal_fog_mode(game_data.FogMode.None) {
+		return
+	}
+	// everything stays visible
+	let np = sides.sides_of(g, g.side_vision)
+	// visible -> explored: only the cells lit last time (a whole-map sweep is too slow on 1024x1024 maps)
+	if sides.sides_of(g, g.side_visible_cells)!=np {
+		if np!=0 {
+			sides.assign(g, g.side_visible_cells, () => game_state.SideVisibleCells { cells: [] })
+		} else {
+			sides.clear(g, g.side_visible_cells)
+		}
+	}
+	for p in 1..np {
+		for i in sides.of(g, g.side_visible_cells, p).cells {
+			sides.of(g, g.side_vision, p).cells[i] = 1
+		}
+		pairs.clear(sides.of(g, g.side_visible_cells, p).cells)
+	}
+	let dbg = game_core.vision_reference(g) ? 1 : vision_debug_mode()
+	if dbg==1 {
+		if gs.grid.surf!=none {
+			vision_sphere_ref(g, rules)
+		} else {
+			vision_flat_ref(g, rules)
+		}
+		return
+	}
+	if dbg==2 {
+		// check: fast, then the reference from the same start; any difference aborts
+		let vis0 = game_state.gather_sides(g, it => it.cells)
+		let cells0 = game_state.gather_sides2(g, it => it.cells)
+		let base0 = gs.vision_base[..]
+		let occ0 = gs.vision_occ[..]
+		if gs.grid.surf!=none {
+			vision_sphere_fast(g, rules)
+		} else {
+			vision_flat_fast(g, rules)
+		}
+		let vis1 = game_state.gather_sides(g, it => it.cells)
+		let cells1 = game_state.gather_sides2(g, it => it.cells)
+		let base1 = gs.vision_base[..]
+		let occ1 = gs.vision_occ[..]
+		let tok = gs.vision_token
+		if true {
+			let v = clones.clone_list_list_u8(vis0)
+			let c = clones.clone_list_list_int(cells0)
+			game_state.scatter_sides(g, v, it => it.cells)
+			game_state.scatter_sides2(g, c, it => it.cells)
+		}
+		gs.vision_base = base0[..]
+		gs.vision_occ = occ0[..]
+		if gs.grid.surf!=none {
+			vision_sphere_ref(g, rules)
+		} else {
+			vision_flat_ref(g, rules)
+		}
+		gs.vision_token = tok
+		let vis_ref = game_state.gather_sides(g, it => it.cells)
+		let cells_ref = game_state.gather_sides2(g, it => it.cells)
+		if !clones.same_list_list_u8(vis_ref, vis1)||!clones.same_list_list_int(cells_ref, cells1)||!clones.same_list_long(gs.vision_base, base1)||!clones.same_list_long(gs.vision_occ, occ1) {
+			pairs.stop("abort")
+		}
+		return
+	}
+	if gs.grid.surf!=none {
+		vision_sphere_fast(g, rules)
+	} else {
+		vision_flat_fast(g, rules)
+	}
+}
+
+fn _see(g: game.Game, sharers: [[u8]], owner: int, i: int) {
+	for q in sharers[owner] {
+		let it = sides.of(g, g.side_vision, q)
+		if it.cells[i]!=2 {
+			it.cells[i] = 2
+			push(sides.of(g, g.side_visible_cells, q).cells, i)
+		}
+	}
+}
+
+// Reference on spheres (brute force, the pre-cache algorithm).
+fn vision_sphere_ref(g: game.Game, rules: game_data.Rules) {
+	let gs = pairs.the(g.state)
+	let g_ = gs.grid
+	let s = pairs.the(gs.grid.surf)
+	let np = sides.sides_of(g, g.side_vision)
+	let each_empty: [[u8]] = []
+	for _ in 0..np { push(each_empty, []) }
+	let sharers = each_empty
+	for p in 1..np {
+		for q in 1..np {
+			if q==p||rules.fog.share_allies&&outside.simulation_allied(g, p, q) {
+				push(sharers[p], q)
+			}
+		}
+	}
+	let los = g_.hf&&rules.heights.block_vision||rules.fog.line_of_sight
+	let n = len(g_.flags)
+	let places = array(n*3, num.zero())
+	let walls = array(los ? n : 0, num.zero())
+	let squares = array(len(walls), num.zero())
+	let highs: [num.Num] = []
+	if los {
+		let stands: [int] = []
+		planet_blockers(g, rules, g_, stands, highs)
+		let none_: [u8] = array(rules.fog.rock_height>num.zero() ? len(g_.dig) : 0, 0)
+		let marks: [u8] = array(n, 0)
+		outside.planet_sight_planet_sight_renew(g_.w, g_.dig[0..len(none_)], none_, rules.fog.rock_height, planet_sight.SightWalls { cells: stands, highs: highs }, planet_sight.SightWalls { cells: [], highs: [] }, walls, squares, marks)
+	}
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.owner.data[o].player==0||g.owner.data[o].player>=np||(g.unit.data[i].flags&components.UNIT_IN_HAND)!=0 {
+			continue
+		}
+		let t = rules.types[g.unit.data[i].type_]
+		let body = surface.body_at(s, g.transform.data[tr].pos)
+		if !surface.has_surface(s.bodies[body]) {
+			continue
+		}
+		let over = (t.layer&game_data.LAYER_AIR)!=0||t.sees_over
+		let eye = over ? g.transform.data[tr].pos : surface.project(s, g.transform.data[tr].pos, rules.terrain.eye_height+t.eye_height)
+		let seen = outside.planet_sight_planet_seen(sight_globe(s, body, walls, places, squares), g.transform.data[tr].pos, eye, game_core.stat(g, e, game_data.Stat.Sight), rules.terrain.target_height, los&&!over, sides.of(g, g.side_vision, g.owner.data[o].player).cells, false)
+		for i2 in 1..len(seen) {
+			_see(g, sharers, g.owner.data[o].player, seen[i2])
+		}
+	}
+}
+
+fn _see_vision_flat_ref(g: game.Game, sharers: [[u8]], owner: int, i: int) {
+	for q in sharers[owner] {
+		let it = sides.of(g, g.side_vision, q)
+		if it.cells[i]!=2 {
+			it.cells[i] = 2
+			push(sides.of(g, g.side_visible_cells, q).cells, i)
+		}
+	}
+}
+
+fn _step(g: game.Game, np: int, sharers: [[u8]], p: int, i: int) {
+	if p<np {
+		_see_vision_flat_ref(g, sharers, p, i)
+	}
+}
+
+// Reference (brute force, the pre-cache algorithm): every unit recomputes its whole disk every pass.
+fn vision_flat_ref(g: game.Game, rules: game_data.Rules) {
+	let e2 = rules.fog.ellipse*rules.fog.ellipse
+	// fogOfWar.ellipse (1: circles)
+	let gs = pairs.the(g.state)
+	let g_ = gs.grid
+	let w = g_.w
+	let h = g_.h
+	let np = sides.sides_of(g, g.side_vision)
+	let each_empty: [[u8]] = []
+	for _ in 0..np { push(each_empty, []) }
+	let sharers = each_empty
+	for p in 1..np {
+		for q in 1..np {
+			if q==p||rules.fog.share_allies&&outside.simulation_allied(g, p, q) {
+				push(sharers[p], q)
+			}
+		}
+	}
+	let cliffs = rules.heights.block_vision
+	let los = g_.hf&&cliffs
+	// heightfield: real line of sight over the surface
+	let eye_up = sum_units(rules.terrain.eye_height)
+	let target_up = sum_units(rules.terrain.target_height)
+	// 3D line of sight: ground height per cell (heightfield corners or cliff levels) and an occlusion
+	// height that adds dynamic blockers (types with vision.blocks, smoke areas, undug rock).
+	// Integer units of 1/64 so the ray test is exact and deterministic.
+	let los_all = los||rules.fog.line_of_sight||grid_fields.grid_fields_data(g)!=none&&pairs.the(grid_fields.grid_fields_data(g)).blocks_vision
+	// grid fields can block sight
+	let base = gs.vision_base
+	let occ = gs.vision_occ
+	if los_all {
+		// terrain can change (digging, sculpt ops): rebuilt on every vision pass, W*H additions
+		let stands: [long] = []
+		flat_blockers(g, rules, g_, stands)
+		pairs.resize(base, w*h, 0)
+		pairs.resize(occ, len(base), 0)
+		outside.fog_sight_sight_build(sight_map(g_, rules, sum_units(rules.fog.rock_height)>0&&len(g_.dig)==len(base), stands), fog_sight.SightHeights { ground: base, tops: occ })
+	}
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.owner.data[o].player==0||g.owner.data[o].player>=np||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		let t = rules.types[g.unit.data[i].type_]
+		let r = int(num.cut(game_core.stat(g, e, game_data.Stat.Sight)))
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(gs.grid, g.transform.data[tr].pos, cx, cy)
+		let air = (t.layer&game_data.LAYER_AIR)!=0
+		if los_all&&!air&&!t.sees_over&&map_grid.inside(g_, cx[0], cy[0]) {
+			let eye = base[cy[0]*w+cx[0]]+eye_up+sum_units(t.eye_height)
+			for i2 in outside.fog_sight_sight_seen(occ, base, w, h, fog_sight.SightEye { x: cx[0], y: cy[0], r: r, height: eye }, e2, target_up) {
+				_see_vision_flat_ref(g, sharers, g.owner.data[o].player, i2)
+			}
+			continue
+		}
+		// eyes on a ramp count as the lower level; air units see over cliffs
+		let eye = air||!cliffs ? 127 : map_grid.level_at(g_, cx[0], cy[0])
+		for i2 in outside.fog_sight_sight_below(g_.level, w, h, fog_sight.SightEye { x: cx[0], y: cy[0], r: r, height: eye }, e2) {
+			_see_vision_flat_ref(g, sharers, g.owner.data[o].player, i2)
+		}
+	}
+	if rules.advanced_effects {
+		// reveal areas (spy, scouting flares)
+		for i in 0..len(g.area.owner) {
+			if i>=len(g.area.owner) { break }
+			let e = g.area.owner[i]
+			let a = pools.at(g.area, i)
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if g.owner.data[o].player==0||g.owner.data[o].player>=np||a.eff_list<0 {
+				continue
+			}
+			let e3 = rules.payloads[a.eff_list][a.eff_index]
+			let sight = e3.delivery.sight>num.zero() ? e3.delivery.sight : (e3.kind==ability_data.EffectKind.Reveal ? a.radius : num.zero())
+			if sight<=num.zero()||g.tick<a.fire_at {
+				continue
+			}
+			let r = int(num.floored(sight))
+			let cx: [int] = [0]
+			let cy: [int] = [0]
+			map_grid.cell_xy(gs.grid, g.transform.data[tr].pos, cx, cy)
+			for y in max(cy[0]-r, 0)..min(h-1, cy[0]+r)+1 {
+				for x in max(cx[0]-r, 0)..min(w-1, cx[0]+r)+1 {
+					if (x-cx[0])*(x-cx[0])+(y-cy[0])*(y-cy[0])<=r*r {
+						_see_vision_flat_ref(g, sharers, g.owner.data[o].player, y*w+x)
+					}
+				}
+			}
+			// tracked in visibleCells, so it fades back to explored
+		}
+	}
+	if grid_fields.grid_fields_data(g)!=none {
+		// grid fields with a reveal effect (creep sight, burning cells light up)
+		grid_fields.grid_field_reveal(g, (p1, p2) => _step(g, np, sharers, p1, p2))
+	}
+}
+
+fn _see_vision_sphere_fast(g: game.Game, sharers: [[u8]], owner: int, cells: [int]) {
+	for q in sharers[owner] {
+		let list = sides.of(g, g.side_vision, q).cells
+		let seen = 0
+		let lit = sides.of(g, g.side_visible_cells, q).cells
+		for c in cells {
+			if list[seen+c]!=2 {
+				list[seen+c] = 2
+				push(lit, c)
+			}
+		}
+	}
+}
+
+fn _step_vision_sphere_fast(g: game.Game, vc: VisionCache, en: Entry) {
+	for t in en.tiles {
+		if vc.dirty[t]!=0 {
+			en.state = 1
+			break
+		}
+	}
+}
+
+fn vision_sphere_fast(g: game.Game, rules: game_data.Rules) {
+	let gs = pairs.the(g.state)
+	let g_ = gs.grid
+	let s = pairs.the(gs.grid.surf)
+	let np = sides.sides_of(g, g.side_vision)
+	let n = len(g_.flags)
+	let each_empty: [[u8]] = []
+	for _ in 0..np { push(each_empty, []) }
+	let sharers = each_empty
+	for p in 1..np {
+		for q in 1..np {
+			if q==p||rules.fog.share_allies&&outside.simulation_allied(g, p, q) {
+				push(sharers[p], q)
+			}
+		}
+	}
+	let los = g_.hf&&rules.heights.block_vision||rules.fog.line_of_sight
+	var scratch = g.vision_scratch
+	if scratch==none {
+		g.vision_scratch = game_core.new_vision_scratch()
+		scratch = pairs.the(g.vision_scratch)
+	}
+	if pairs.the(scratch).cache==none {
+		pairs.the(scratch).cache = new_vision_cache()
+	}
+	let vc = pairs.the(pairs.the(scratch).cache)
+	let rock = rules.fog.rock_height
+	let use_dig = los&&rock>num.zero()
+	let fresh = gs.vision_token==0||gs.vision_token!=vc.token||!vc.sphere||vc.w!=g_.w||vc.h!=g_.h||len(vc.places)!=n*3||los&&(len(vc.walls)!=n||len(vc.dig)!=(use_dig ? len(g_.dig) : 0))
+	pairs.clear(vc.stand_cells_new)
+	pairs.clear(vc.stand_highs_new)
+	if los {
+		planet_blockers(g, rules, g_, vc.stand_cells_new, vc.stand_highs_new)
+	}
+	if fresh {
+		vision_cache_reset(vc, g_.w, g_.h, true)
+		pairs.assign(vc.places, n*3, num.zero())
+		if los {
+			pairs.assign(vc.walls, n, num.zero())
+			pairs.assign(vc.squares, n, num.zero())
+			pairs.assign(vc.dig, use_dig ? len(g_.dig) : 0, 0)
+		}
+	}
+	if los {
+		clear_dirty(vc)
+		vc.dirty_list = outside.planet_sight_planet_sight_renew(g_.w, g_.dig[0..len(vc.dig)], vc.dig, rock, planet_sight.SightWalls { cells: vc.stand_cells_new, highs: vc.stand_highs_new }, planet_sight.SightWalls { cells: vc.stand_cells, highs: vc.stand_highs }, vc.walls, vc.squares, vc.dirty)
+		invalidate_dirty(g, vc, p1 => _step_vision_sphere_fast(g, vc, p1))
+	}
+	let kept = vc.stand_cells
+	vc.stand_cells = vc.stand_cells_new
+	vc.stand_cells_new = kept
+	let kept2 = vc.stand_highs
+	vc.stand_highs = vc.stand_highs_new
+	vc.stand_highs_new = kept2
+	g.core.vision_token += 1
+	gs.vision_token = u64(g.core.vision_token)
+	vc.token = gs.vision_token
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.owner.data[o].player==0||g.owner.data[o].player>=np||(g.unit.data[i].flags&components.UNIT_IN_HAND)!=0 {
+			continue
+		}
+		let t = rules.types[g.unit.data[i].type_]
+		let sight = game_core.stat(g, e, game_data.Stat.Sight)
+		let body = surface.body_at(s, g.transform.data[tr].pos)
+		if !surface.has_surface(s.bodies[body]) {
+			continue
+		}
+		let en = entry(vc, e)
+		let same = en.state!=0&&en.type_==g.unit.data[i].type_&&en.sight==sight&&en.pos.x==g.transform.data[tr].pos.x&&en.pos.y==g.transform.data[tr].pos.y&&en.pos.z==g.transform.data[tr].pos.z
+		if same&&en.state==2 {
+			_see_vision_sphere_fast(g, sharers, g.owner.data[o].player, en.cells)
+			continue
+		}
+		// The list of every visible cell is kept from the second pass at the same position on; before, cells that are lit already are left out.
+		en.type_ = g.unit.data[i].type_
+		en.sight = sight
+		en.pos = g.transform.data[tr].pos
+		en.state = same ? 2 : 1
+		let over = (t.layer&game_data.LAYER_AIR)!=0||t.sees_over
+		let eye = over ? g.transform.data[tr].pos : surface.project(s, g.transform.data[tr].pos, rules.terrain.eye_height+t.eye_height)
+		var lit: [u8] = []
+		if !same {
+			lit = sides.of(g, g.side_vision, g.owner.data[o].player).cells
+		}
+		let seen = outside.planet_sight_planet_seen(sight_globe(s, body, vc.walls, vc.places, vc.squares), g.transform.data[tr].pos, eye, sight, rules.terrain.target_height, los&&!over, lit, same)
+		let cells: [int] = len(seen)==0 ? [] : seen[1..1+seen[0]]
+		_see_vision_sphere_fast(g, sharers, g.owner.data[o].player, cells)
+		pairs.clear(en.cells)
+		pairs.clear(en.tiles)
+		if !same {
+			continue
+		}
+		pairs.become(en.cells, cells)
+		pairs.become(en.tiles, seen[1+len(cells)..])
+	}
+}
+
+fn invalidate_dirty(g: game.Game, me: VisionCache, invalidate: fn(Entry)) {
+	if len(me.dirty_list)==0 {
+		return
+	}
+	// Walk backwards so swap removal only moves rows already checked.
+	var i = len(me.entries.owner)
+	while true {
+		let was = i
+		i -= 1
+		let more = was>0
+		if !more { break }
+		let observer = me.entries.owner[i]
+		if !pools.alive(g.living, observer) {
+			pools.drop_index(me.entries, observer.index)
+			continue
+		}
+		let en = me.entries.data[i]
+		if en.state==2 {
+			invalidate(en)
+		}
+	}
+}
+
+fn _see_vision_flat_fast(g: game.Game, sharers: [[u8]], owner: int, i: int) {
+	for q in sharers[owner] {
+		let it = sides.of(g, g.side_vision, q)
+		if it.cells[i]!=2 {
+			it.cells[i] = 2
+			push(sides.of(g, g.side_visible_cells, q).cells, i)
+		}
+	}
+}
+
+fn _step_vision_flat_fast(g: game.Game, vc: VisionCache, en: Entry) {
+	var hit = false
+	var ty = en.ty0
+	while ty<=en.ty1&&!hit {
+		var tx = en.tx0
+		while tx<=en.tx1&&!hit {
+			hit = vc.dirty[ty*vc.tw+tx]!=0
+			tx += 1
+		}
+		ty += 1
+	}
+	if hit {
+		en.state = 1
+	}
+}
+
+fn _step_vision_flat_fast2(g: game.Game, rows: [Row], stale_rows: [int], rules: game_data.Rules, w: int, h: int, los_all: bool, g_: map_grid.MapGrid, base: [long], eye_up: long, occ: [long], e2: int, target_up: long, cliffs: bool, from: int, to: int) {
+	for si in from..to {
+		let en = pairs.the(rows[stale_rows[si]].entry)
+		let t = rules.types[en.type_]
+		let cx = en.cx
+		let cy = en.cy
+		let r = en.r
+		let rr = max(r, 0)+1
+		// tiles of every cell read (eye, targets, samples)
+		en.tx0 = min(max(cx-rr, 0), w-1)/TILE
+		en.tx1 = min(max(cx+rr, 0), w-1)/TILE
+		en.ty0 = min(max(cy-rr, 0), h-1)/TILE
+		en.ty1 = min(max(cy+rr, 0), h-1)/TILE
+		let air = (t.layer&game_data.LAYER_AIR)!=0
+		if los_all&&!air&&!t.sees_over&&map_grid.inside(g_, cx, cy) {
+			let eye = base[cy*w+cx]+eye_up+sum_units(t.eye_height)
+			en.cells = outside.fog_sight_sight_seen(occ, base, w, h, fog_sight.SightEye { x: cx, y: cy, r: r, height: eye }, e2, target_up)
+		} else {
+			// eyes on a ramp count as the lower level; air units see over cliffs
+			let eye = air||!cliffs ? 127 : map_grid.level_at(g_, cx, cy)
+			en.cells = outside.fog_sight_sight_below(g_.level, w, h, fog_sight.SightEye { x: cx, y: cy, r: r, height: eye }, e2)
+		}
+	}
+}
+
+fn _step_vision_flat_fast3(g: game.Game, sides_: [pairs.Pair[game_state.SideVision?, game_state.SideVisibleCells?]], rows: [Row], sharers: [[u8]], from: int, to: int) {
+	for q in max(from, 1)..to {
+		let it = pairs.the(sides_[q].a)
+		let cells = 0
+		let lit = pairs.the(sides_[q].b).cells
+		for row in rows {
+			let seen_by = sharers[row.owner]
+			if pairs.place(seen_by, q)==len(seen_by) {
+				continue
+			}
+			for i in pairs.the(row.entry).cells {
+				if it.cells[cells+i]!=2 {
+					it.cells[cells+i] = 2
+					push(lit, i)
+				}
+			}
+		}
+	}
+}
+
+fn _step_vision_flat_fast4(g: game.Game, np: int, sharers: [[u8]], p: int, i: int) {
+	if p<np {
+		_see_vision_flat_fast(g, sharers, p, i)
+	}
+}
+
+fn vision_flat_fast(g: game.Game, rules: game_data.Rules) {
+	let gs = pairs.the(g.state)
+	let g_ = gs.grid
+	let w = g_.w
+	let h = g_.h
+	let n = w*h
+	let np = sides.sides_of(g, g.side_vision)
+	let each_empty: [[u8]] = []
+	for _ in 0..np { push(each_empty, []) }
+	let sharers = each_empty
+	for p in 1..np {
+		for q in 1..np {
+			if q==p||rules.fog.share_allies&&outside.simulation_allied(g, p, q) {
+				push(sharers[p], q)
+			}
+		}
+	}
+	let cliffs = rules.heights.block_vision
+	let los = g_.hf&&cliffs
+	let eye_up = sum_units(rules.terrain.eye_height)
+	let target_up = sum_units(rules.terrain.target_height)
+	let los_all = los||rules.fog.line_of_sight||grid_fields.grid_fields_data(g)!=none&&pairs.the(grid_fields.grid_fields_data(g)).blocks_vision
+	// grid fields can block sight
+	var scratch = g.vision_scratch
+	if scratch==none {
+		g.vision_scratch = game_core.new_vision_scratch()
+		scratch = pairs.the(g.vision_scratch)
+	}
+	if pairs.the(scratch).cache==none {
+		pairs.the(scratch).cache = new_vision_cache()
+	}
+	let vc = pairs.the(pairs.the(scratch).cache)
+	let e2 = rules.fog.ellipse*rules.fog.ellipse
+	let base = gs.vision_base
+	let occ = gs.vision_occ
+	let use_dig = los_all&&sum_units(rules.fog.rock_height)>0&&len(g_.dig)==n
+	let fresh = gs.vision_token==0||gs.vision_token!=vc.token||vc.sphere||vc.w!=w||vc.h!=h||len(vc.level)!=len(g_.level)||los_all&&(len(base)!=n||len(occ)!=n||len(vc.dig)!=(use_dig ? n : 0)||len(vc.corner)!=(g_.hf ? len(g_.corner) : 0))
+	pairs.clear(vc.raises_new)
+	if los_all {
+		flat_blockers(g, rules, g_, vc.raises_new)
+	}
+	let map_ = sight_map(g_, rules, use_dig, vc.raises_new)
+	if fresh {
+		vision_cache_reset(vc, w, h, false)
+		vc.level = g_.level[..]
+		if los_all {
+			if g_.hf {
+				vc.corner = g_.corner[..]
+			}
+			if use_dig {
+				vc.dig = g_.dig[..]
+			}
+			pairs.resize(base, n, 0)
+			pairs.resize(occ, n, 0)
+			outside.fog_sight_sight_build(map_, fog_sight.SightHeights { ground: base, tops: occ })
+		}
+	} else {
+		clear_dirty(vc)
+		vc.dirty_list = outside.fog_sight_sight_renew(map_, los_all, fog_sight.SightBefore { corner: vc.corner, level: vc.level, dig: vc.dig, stands: vc.raises }, fog_sight.SightHeights { ground: base, tops: occ }, vc.dirty)
+		invalidate_dirty2(g, vc, p1 => _step_vision_flat_fast(g, vc, p1))
+	}
+	let kept = vc.raises
+	vc.raises = vc.raises_new
+	vc.raises_new = kept
+	g.core.vision_token += 1
+	gs.vision_token = u64(g.core.vision_token)
+	vc.token = gs.vision_token
+	let rows: [Row] = []
+	let stale_rows: [int] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.owner.data[o].player==0||g.owner.data[o].player>=np||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		let r = int(num.cut(game_core.stat(g, e, game_data.Stat.Sight)))
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(g_, g.transform.data[tr].pos, cx, cy)
+		let en = entry(vc, e)
+		let stale = !(en.state==2&&en.cx==cx[0]&&en.cy==cy[0]&&en.r==r&&en.type_==g.unit.data[i].type_)
+		if stale {
+			en.cx = cx[0]
+			en.cy = cy[0]
+			en.r = r
+			en.type_ = g.unit.data[i].type_
+			en.state = 2
+			push(stale_rows, len(rows))
+		}
+		push(rows, Row { unit: e, entry: none, owner: g.owner.data[o].player })
+	}
+	// The lists of the units that moved: one row each, from terrain nobody writes here.
+	for row in rows {
+		row.entry = pools.of_index(vc.entries, row.unit.index)
+	}
+	let pool = outside.simulation_workers(g)
+	outside.worker_pool_for_ranges(len(stale_rows)>=16 ? pool : none, len(stale_rows), 8, (p1, p2) => _step_vision_flat_fast2(g, rows, stale_rows, rules, w, h, los_all, g_, base, eye_up, occ, e2, target_up, cliffs, p1, p2))
+	// tiles of every cell read (eye, targets, samples)
+	// eyes on a ramp count as the lower level; air units see over cliffs
+	// Every side marks its own map, in unit order as one thread would.
+	let each_empty2: [pairs.Pair[game_state.SideVision?, game_state.SideVisibleCells?]] = []
+	for _ in 0..np { push(each_empty2, pairs.Pair { a: none, b: none }) }
+	let sides_ = each_empty2
+	for q in 1..np {
+		sides_[q] = pairs.Pair { a: sides.of(g, g.side_vision, q), b: sides.of(g, g.side_visible_cells, q) }
+	}
+	outside.worker_pool_for_ranges2(len(rows)>=64 ? pool : none, np, 1, (p1, p2) => _step_vision_flat_fast3(g, sides_, rows, sharers, p1, p2))
+	if rules.advanced_effects {
+		// reveal areas (spy, scouting flares)
+		for i in 0..len(g.area.owner) {
+			if i>=len(g.area.owner) { break }
+			let e = g.area.owner[i]
+			let a = pools.at(g.area, i)
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if g.owner.data[o].player==0||g.owner.data[o].player>=np||a.eff_list<0 {
+				continue
+			}
+			let e3 = rules.payloads[a.eff_list][a.eff_index]
+			let sight = e3.delivery.sight>num.zero() ? e3.delivery.sight : (e3.kind==ability_data.EffectKind.Reveal ? a.radius : num.zero())
+			if sight<=num.zero()||g.tick<a.fire_at {
+				continue
+			}
+			let r = int(num.floored(sight))
+			let cx: [int] = [0]
+			let cy: [int] = [0]
+			map_grid.cell_xy(g_, g.transform.data[tr].pos, cx, cy)
+			for y in max(cy[0]-r, 0)..min(h-1, cy[0]+r)+1 {
+				for x in max(cx[0]-r, 0)..min(w-1, cx[0]+r)+1 {
+					if (x-cx[0])*(x-cx[0])+(y-cy[0])*(y-cy[0])<=r*r {
+						_see_vision_flat_fast(g, sharers, g.owner.data[o].player, y*w+x)
+					}
+				}
+			}
+		}
+	}
+	if grid_fields.grid_fields_data(g)!=none {
+		// grid fields with a reveal effect (creep sight, burning cells light up)
+		grid_fields.grid_field_reveal(g, (p1, p2) => _step_vision_flat_fast4(g, np, sharers, p1, p2))
+	}
+}
+
+fn invalidate_dirty2(g: game.Game, me: VisionCache, invalidate: fn(Entry)) {
+	if len(me.dirty_list)==0 {
+		return
+	}
+	// Walk backwards so swap removal only moves rows already checked.
+	var i = len(me.entries.owner)
+	while true {
+		let was = i
+		i -= 1
+		let more = was>0
+		if !more { break }
+		let observer = me.entries.owner[i]
+		if !pools.alive(g.living, observer) {
+			pools.drop_index(me.entries, observer.index)
+			continue
+		}
+		let en = me.entries.data[i]
+		if en.state==2 {
+			invalidate(en)
+		}
+	}
+}
+
+fn _step_vision_debug_mode() -> int {
+	let v = ""
+	return v=="" ? 0 : (texts.order(v, "ref")==0 ? 1 : (texts.order(v, "check")==0 ? 2 : 0))
+}
+
+fn vision_debug_mode() -> int {
+	// NEMI_VISION=ref: reference only, NEMI_VISION=check: both, abort on a difference
+	return _step_vision_debug_mode()
+}
+
+fn clear_dirty(me: VisionCache) {
+	for t in me.dirty_list {
+		me.dirty[t] = 0
+	}
+	pairs.clear(me.dirty_list)
+}
+
+fn sys_vision(g: game.Game) {
+	if g.tick%5!=0 {
+		return
+	}
+	let rules = pairs.the(g.core.rules)
+	vision_pass(g, rules)
+	fog_memory.update_fog_memory(g, rules)
+}
+
+fn entry(me: VisionCache, e: pools.Entity) -> Entry {
+	if pools.has(me.entries, e) {
+		return pools.of_index(me.entries, e.index)
+	}
+	pools.drop_index(me.entries, e.index)
+	// drop both the old handle and its cell/tile lists
+	return pools.place(me.entries, e, new_entry())
+}
+
+fn set_vision_reference(g: game.Game, on: bool) {
+	g.core.vision_ref = on
+}
+
+fn vision_cache_reset(me: VisionCache, w: int, h: int, sph: bool) {
+	me.w = w
+	me.h = h
+	me.sphere = sph
+	me.tw = (w+TILE-1)/TILE
+	me.th = (h+TILE-1)/TILE
+	pairs.assign(me.dirty, me.tw*me.th, 0)
+	pairs.clear(me.dirty_list)
+	pools.empty(me.entries)
+	pairs.clear(me.raises)
+	pairs.clear(me.stand_cells)
+	pairs.clear(me.stand_highs)
+	pairs.clear(me.corner)
+	pairs.clear(me.level)
+	pairs.clear(me.dig)
+	pairs.clear(me.walls)
+	pairs.clear(me.places)
+	pairs.clear(me.squares)
+}

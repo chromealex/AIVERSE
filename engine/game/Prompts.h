@@ -56,9 +56,7 @@ struct PromptInvocation {
     const char* function;
     std::string argument;
 };
-std::optional<PromptInvocation> consumePrompt(Simulation& sim, const Command& cmd);
 // ABI v2 compatibility for native clients calling the original entry point.
-bool promptCommand(Simulation& sim, GameCore& m, const Command& cmd);   // true: kCmdPrompt handled
 void hashPrompts(Simulation& sim, Hasher& h);
 void ioPrompts(Simulation& sim, Archive& a);
 const Prompt* promptOf(Simulation& sim, uint8_t player);   // the open prompt, or null

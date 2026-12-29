@@ -1,0 +1,251 @@
+use game/clones
+use game/composite_planner
+use game/graph_search
+use game/pairs
+
+const LINK_INFINITY: long = 0xffffffff
+const MAX_LINKS: int = 65536
+
+struct LinkHeuristic {
+	anchor: [u32]
+	weight: [u32]
+	point: long
+	source: bool
+}
+
+struct GridLinks {
+	nodes: long
+	links: [GridLink]
+	edges: [GridLinkEdge]
+	out: [pairs.Pair[long, long]]
+	in_: [pairs.Pair[long, long]]
+}
+
+struct GridLinkEdge {
+	from: long
+	to: long
+	cost: long
+	link_: long
+	reverse_: bool
+}
+
+struct GraphWithLinks {
+	graph: composite_planner.Graph
+	links: GridLinks
+}
+
+struct GridLink {
+	from: long
+	to: long
+	cost: long
+	bidirectional: bool
+	enabled: bool
+	ticks: long
+}
+
+fn new_link_heuristic() -> LinkHeuristic {
+	return LinkHeuristic {
+		anchor: [],
+		weight: [],
+		point: 0,
+		source: false
+	}
+}
+
+fn new_grid_link() -> GridLink {
+	return GridLink {
+		from: 0,
+		to: 0,
+		cost: 10,
+		bidirectional: false,
+		enabled: true,
+		ticks: 1
+	}
+}
+
+fn new_grid_links() -> GridLinks {
+	return GridLinks {
+		nodes: 0,
+		links: [],
+		edges: [],
+		out: [],
+		in_: []
+	}
+}
+
+fn clone_grid_link(x: GridLink) -> GridLink = GridLink { from: x.from, to: x.to, cost: x.cost, bidirectional: x.bidirectional, enabled: x.enabled, ticks: x.ticks }
+
+fn become_grid_link(x, from: GridLink) {
+	x.from = from.from
+	x.to = from.to
+	x.cost = from.cost
+	x.bidirectional = from.bidirectional
+	x.enabled = from.enabled
+	x.ticks = from.ticks
+}
+
+fn edge(me: GridLinks, e: long) -> GridLinkEdge {
+	return me.edges[e]
+}
+
+fn _step(me: GridLinks, v: long, usable: fn(long) -> bool, best: [long], e: long) {
+	if me.edges[e].to==v&&usable(e)&&(best[0]==LINK_INFINITY||me.edges[e].cost<me.edges[best[0]].cost) {
+		best[0] = e
+	}
+}
+
+// The edge a search takes from u to v (enabled, cheapest, lowest index; kLinkInfinity: none).
+fn edge_between(me: GridLinks, u: long, v: long, usable: fn(long) -> bool) -> long {
+	let best: [long] = [LINK_INFINITY]
+	for_out(me, u, p1 => _step(me, v, usable, best, p1))
+	return best[0]
+}
+
+// Edges leaving u / entering v in (cell, edge) order (disabled ones included: check enabled()).
+fn for_out(me: GridLinks, u: long, f: fn(long)) {
+	var it = pairs.lower_by(me.out, pairs.Pair { a: u, b: long(0) }, (a, b) => clones.before_pair_long_long(a, b))
+	while !(it==len(me.out))&&me.out[it].a==u {
+		f(me.out[it].b)
+		it += 1
+	}
+}
+
+fn enabled(me: GridLinks, e: long) -> bool {
+	return me.links[me.edges[e].link_].enabled
+}
+
+fn _step_neighbors(me: GraphWithLinks, out: [graph_search.GraphEdge], e: long) {
+	let x = edge(me.links, e)
+	if enabled(me.links, e)&&composite_planner.passable(me.graph, x.to) {
+		push(out, graph_search.GraphEdge { to: x.to, cost: x.cost })
+	}
+}
+
+fn neighbors(me: GraphWithLinks, n: long, out: [graph_search.GraphEdge]) {
+	composite_planner.neighbors(me.graph, n, out)
+	if !composite_planner.passable(me.graph, n) {
+		return
+	}
+	for_out2(me.links, n, p1 => _step_neighbors(me, out, p1))
+}
+
+// Edges leaving u / entering v in (cell, edge) order (disabled ones included: check enabled()).
+fn for_out2(me: GridLinks, u: long, f: fn(long)) {
+	var it = pairs.lower_by(me.out, pairs.Pair { a: u, b: long(0) }, (a, b) => clones.before_pair_long_long(a, b))
+	while !(it==len(me.out))&&me.out[it].a==u {
+		f(me.out[it].b)
+		it += 1
+	}
+}
+
+fn passable(me: GraphWithLinks, n: long) -> bool {
+	return composite_planner.passable(me.graph, n)
+}
+
+fn graph_with_links_size(me: GraphWithLinks) -> int {
+	return composite_planner.graph_size(me.graph)
+}
+
+fn op_call(me: LinkHeuristic, v: long, base: fn(long, long) -> long) -> long {
+	var h = base(v, me.point)
+	for e in 0..len(me.anchor) {
+		h = min(h, link_sat_add(base(v, me.anchor[e]), me.weight[e]))
+	}
+	return h
+}
+
+fn link_sat_add(a: long, b: long) -> long {
+	let s = u64(a)+u64(b)
+	return s>=u64(LINK_INFINITY) ? LINK_INFINITY : long(s)
+}
+
+fn with_links(g_: composite_planner.Graph, links: GridLinks) -> GraphWithLinks {
+	return GraphWithLinks { graph: g_, links: links }
+}
+
+fn target_(me: LinkHeuristic, links: GridLinks?, t: long, base: fn(long, long) -> long) {
+	solve(me, links, t, false, base)
+}
+
+fn solve(me: LinkHeuristic, links: GridLinks?, p: long, source: bool, base: fn(long, long) -> long) {
+	me.point = p
+	me.source = source
+	pairs.clear(me.anchor)
+	pairs.clear(me.weight)
+	if links==none||grid_links_empty(pairs.the(links)) {
+		return
+	}
+	let e = edges(pairs.the(links))
+	let n = len(e)
+	pairs.assign(me.weight, n, LINK_INFINITY)
+	for e2 in 0..n {
+		push(me.anchor, source ? e[e2].to : e[e2].from)
+		me.weight[e2] = source ? link_sat_add(base(p, e[e2].from), e[e2].cost) : link_sat_add(e[e2].cost, base(e[e2].to, p))
+	}
+	let done: [u8] = array(n, 0)
+	for it in 0..n {
+		var u = n
+		for e2 in 0..n {
+			if done[e2]==0&&(u==n||me.weight[e2]<me.weight[u]) {
+				u = e2
+			}
+		}
+		if u==n||me.weight[u]==LINK_INFINITY {
+			break
+		}
+		done[u] = 1
+		for f in 0..n {
+			if done[f]!=0 {
+				continue
+			}
+			// target: W_f <= c_f + base(to_f, from_u) + W_u ; source: V_f <= V_u + base(to_u, from_f) + c_f
+			let c: long = source ? link_sat_add(link_sat_add(me.weight[u], base(e[u].to, e[f].from)), e[f].cost) : link_sat_add(link_sat_add(e[f].cost, base(e[f].to, e[u].from)), me.weight[u])
+			if c<me.weight[f] {
+				me.weight[f] = c
+			}
+		}
+	}
+}
+
+fn edges(me: GridLinks) -> [GridLinkEdge] {
+	return me.edges
+}
+
+fn grid_links_empty(me: GridLinks) -> bool {
+	return len(me.edges)==0
+}
+
+fn make_grid_links(nodes: long, links: [GridLink]) -> GridLinks {
+	let me = new_grid_links()
+	me.nodes = nodes
+	me.links = links
+	me.edges = []
+	me.out = []
+	me.in_ = []
+	if len(me.links)>MAX_LINKS {
+		pairs.stop("NAV: too many off-mesh links")
+		return me
+	}
+	var i: long = 0
+	while i<len(me.links) {
+		let l = me.links[i]
+		if l.from>=nodes||l.to>=nodes||l.from==l.to||l.cost==0||l.cost>=LINK_INFINITY/4||l.ticks==0 {
+			pairs.stop("NAV: invalid off-mesh link")
+			return me
+		}
+		push(me.edges, GridLinkEdge { from: l.from, to: l.to, cost: l.cost, link_: i, reverse_: false })
+		if l.bidirectional {
+			push(me.edges, GridLinkEdge { from: l.to, to: l.from, cost: l.cost, link_: i, reverse_: true })
+		}
+		i += 1
+	}
+	var e: long = 0
+	while e<len(me.edges) {
+		push(me.out, pairs.Pair { a: me.edges[e].from, b: e })
+		push(me.in_, pairs.Pair { a: me.edges[e].to, b: e })
+		e += 1
+	}
+	pairs.sort_with(me.out, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+	pairs.sort_with(me.in_, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+	return me
+}

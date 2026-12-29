@@ -1,0 +1,145 @@
+const MAG_MAX: long = 1000
+const ANGLE_STEPS: long = 65536
+const AIM: long = 1<<42
+const FIRE: long = 1<<43
+const ESCAPE_ABILITY: int = 255
+const ABILITY_ANGLE: long = 1<<10
+const ABILITY_POINT: long = 1<<11
+
+struct Input {
+	move_angle: int
+	move_mag: int
+	aim_angle: int
+	aim: bool
+	fire: bool
+}
+
+enum Phase { Tap, Press, Release, Cancel }
+
+fn ordinal_phase(x: Phase) -> int {
+	return match x {
+		Tap => 0
+		Press => 1
+		Release => 2
+		Cancel => 3
+	}
+}
+
+fn phase_of(n: int) -> Phase {
+	if n==1 { return Phase.Press }
+	if n==2 { return Phase.Release }
+	if n==3 { return Phase.Cancel }
+	return Phase.Tap
+}
+
+struct Ability {
+	index: int
+	phase: Phase
+	has_angle: bool
+	has_point: bool
+	angle: int
+	distance: int
+}
+
+fn new_ability() -> Ability {
+	return Ability {
+		index: 0,
+		phase: Phase.Tap,
+		has_angle: false,
+		has_point: false,
+		angle: 0,
+		distance: 0
+	}
+}
+
+fn new_input() -> Input {
+	return Input {
+		move_angle: 0,
+		move_mag: 0,
+		aim_angle: 0,
+		aim: false,
+		fire: false
+	}
+}
+
+fn clone_input(x: Input) -> Input = Input { move_angle: x.move_angle, move_mag: x.move_mag, aim_angle: x.aim_angle, aim: x.aim, fire: x.fire }
+
+fn become_input(x, from: Input) {
+	x.move_angle = from.move_angle
+	x.move_mag = from.move_mag
+	x.aim_angle = from.aim_angle
+	x.aim = from.aim
+	x.fire = from.fire
+}
+
+// 16 bits move angle, 10 bits magnitude, 16 bits aim angle, aim bit, fire bit.
+fn pack(in_: Input) -> long {
+	var p: long = (in_.move_angle&0xFFFF)|((in_.move_mag<0 ? long(0) : (in_.move_mag>MAG_MAX ? MAG_MAX : in_.move_mag))<<16)|((in_.aim_angle&0xFFFF)<<26)
+	if in_.aim {
+		p |= AIM
+	}
+	if in_.fire {
+		p |= FIRE
+	}
+	return p
+}
+
+fn unpack_ability(p: long) -> Ability {
+	let a = new_ability()
+	a.index = int(p&0xFF)
+	a.phase = phase_of(int((p>>8)&3))
+	a.has_angle = (p&ABILITY_ANGLE)!=0
+	a.has_point = (p&ABILITY_POINT)!=0
+	a.angle = a.has_angle ? int((p>>16)&0xFFFF) : 0
+	a.distance = int((p>>32)&0x3FF)
+	if a.distance>MAG_MAX {
+		a.distance = int(MAG_MAX)
+	}
+	if p<0||(p>>42)!=0 {
+		a.index = -1
+	}
+	// garbage in the high bits: not a valid ability event
+	return a
+}
+
+fn unpack(p: long) -> Input {
+	// hostile bit patterns are clamped, never trusted
+	let in_ = new_input()
+	in_.move_angle = int(p&0xFFFF)
+	in_.move_mag = int((p>>16)&0x3FF)
+	if in_.move_mag>MAG_MAX {
+		in_.move_mag = int(MAG_MAX)
+	}
+	in_.aim_angle = int((p>>26)&0xFFFF)
+	in_.aim = (p&AIM)!=0
+	in_.fire = (p&FIRE)!=0
+	return in_
+}
+
+// Nearest of `sectors` evenly spaced directions (sectors <= 0: full binary-turn resolution).
+fn quantize_angle(from_angle: long, sectors: int) -> int {
+	var angle = from_angle
+	angle = (angle%ANGLE_STEPS+ANGLE_STEPS)%ANGLE_STEPS
+	if sectors<=0||sectors>=ANGLE_STEPS {
+		return int(angle)
+	}
+	let s = (angle*sectors*2+ANGLE_STEPS)/(ANGLE_STEPS*2)
+	// round to the nearest sector
+	return int(s%sectors*ANGLE_STEPS/sectors)
+}
+
+// Magnitude rounded up to `steps` levels (ceil(m / step) * step); at or below the dead zone: 0.
+fn quantize_mag(from_mag: long, steps: int, deadzone: long) -> int {
+	var mag = from_mag
+	if mag<=deadzone||mag<=0 {
+		return 0
+	}
+	if mag>MAG_MAX {
+		mag = MAG_MAX
+	}
+	if steps<=0 {
+		return int(mag)
+	}
+	let s = (mag*steps+MAG_MAX-1)/MAG_MAX
+	return int(s*MAG_MAX/steps)
+}

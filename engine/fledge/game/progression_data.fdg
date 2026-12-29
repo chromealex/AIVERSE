@@ -1,0 +1,195 @@
+use game/game_data
+use game/json_values
+use game/num
+use game/pairs
+use game/perks
+use game/projectile_data
+use game/summons
+use game/texts
+use game/xp_pickups
+
+const PROG_BEARER_HERO: long = 1
+const PROG_BEARER_ALLY: long = 2
+
+struct ProgressionRules {
+	enabled: bool
+	defs: perks.PerkDefinitions
+	perk: perks.PerkConfig
+	pickup: xp_pickups.PickupConfig
+	summon: summons.SummonConfig
+	points: [summons.SummonPointDef]
+	unit_type: {long: int}
+	type_unit: [long]
+	players: [u8]
+	kill_xp: [long]
+	orbs: bool
+	orbs_for_killer: bool
+	auto_open: bool
+	offer_at_circles: bool
+	ally_follow: num.Num
+	ally_lifetime: long
+	ally_lifetime_seconds: num.Num
+	crit_damage_milli: long
+	bullet_perks: [long]
+	ext: {long: ProgPerkExt}
+	variants: [ProgFlightVariant]
+	bullet_mask_of: [u32]
+	restricted_variants: bool
+	any_nth: bool
+	pause_on_offer: bool
+	variant_of: {u64: int}
+	decks: json_values.Json
+	default_deck: json_values.Json
+	defs_hash: u64
+	config_hash: u64
+}
+
+struct ProgFlightVariant {
+	type_: int
+	weapon: int
+	mask: long
+	flight: projectile_data.ProjectileFlight
+	perk_of: [i8]
+	base_count: [u16]
+}
+
+struct ProgPerkExt {
+	bullets: [projectile_data.ProjectileModifier]
+	on_hit: int
+	on_hit_chance: num.Num
+	every_nth: long
+}
+
+fn new_prog_flight_variant() -> ProgFlightVariant {
+	return ProgFlightVariant {
+		type_: 0,
+		weapon: 0,
+		mask: 0,
+		flight: projectile_data.new_projectile_flight(),
+		perk_of: [],
+		base_count: []
+	}
+}
+
+// Bullet variants: every projectile weapon of a progression unit type x every non-empty subset of bullet perks.
+fn build_variants(r: game_data.Rules, p: ProgressionRules) {
+	let k = len(p.bullet_perks)
+	pairs.assign(p.bullet_mask_of, len(r.types), 0)
+	if k==0 {
+		return
+	}
+	for t in 0..len(r.types) {
+		if p.type_unit[t]==0 {
+			continue
+		}
+		// bullet perks that can reach this type: a slot perk limited to other deck units, or a perk of the other
+		// bearer (hero / ally), never does
+		let du = p.type_unit[t]
+		let bearer: long = !!has(p.defs.units, du)&&p.defs.units[du].hero ? PROG_BEARER_HERO : PROG_BEARER_ALLY
+		var applicable: long = 0
+		for b in 0..k {
+			let def = p.defs.perks[p.bullet_perks[b]]
+			if def.bearer!=0&&def.bearer!=bearer {
+				continue
+			}
+			if def.scope==perks.PerkScope.Slot&&len(def.units)>0&&!pairs.in_order(def.units, p.type_unit[t]) {
+				continue
+			}
+			applicable |= 1<<b&4294967295
+		}
+		p.bullet_mask_of[t] = applicable
+	}
+	// Games within the limit with every subset keep the variant numbering they always had; past it only the subsets a
+	// unit can own are built (the limit counts those).
+	var all_ = 0
+	var own = 0
+	for t in 0..len(r.types) {
+		if p.type_unit[t]==0 {
+			continue
+		}
+		var pw = 0
+		var w = 0
+		while w<len(r.types[t].weapons)&&w<4 {
+			pw += r.types[t].weapons[w].projectile_speed>num.zero() ? 1 : 0
+			w += 1
+		}
+		all_ += int(pw*((long(1)<<k)-1))
+		own += int(pw*((long(1)<<texts.ones(u64(p.bullet_mask_of[t])))-1))
+	}
+	p.restricted_variants = all_>126&&own<all_
+	for t in 0..len(r.types) {
+		if p.type_unit[t]==0 {
+			continue
+		}
+		let applicable: long = p.restricted_variants ? p.bullet_mask_of[t] : (0^4294967295)
+		let ut = r.types[t]
+		var w = 0
+		while w<len(ut.weapons)&&w<4 {
+			let wd = ut.weapons[w]
+			if wd.projectile_speed<=num.zero() {
+				w += 1
+				continue
+			}
+			for mask in 1..(1<<k&4294967295) {
+				if (mask&(applicable^4294967295))!=0 {
+					continue
+				}
+				let v = new_prog_flight_variant()
+				v.type_ = t
+				v.weapon = w
+				v.mask = mask
+				v.flight = projectile_data.clone_projectile_flight(wd.flight)
+				if !v.flight.enabled {
+					v.flight = projectile_data.projectile_flight_with([])
+					v.flight.enabled = true
+					v.flight.homing = true
+				}
+				// keeps the homing shot
+				var m = 0
+				while m<len(v.flight.modifiers) {
+					push(v.perk_of, -1)
+					push(v.base_count, v.flight.modifiers[m].count_)
+					m += 1
+				}
+				for b in 0..k {
+					if (mask&(1<<b&4294967295))==0 {
+						continue
+					}
+					let def = p.defs.perks[p.bullet_perks[b]]
+					let stack: long = def.max_selections!=0 ? min(def.max_selections, 32) : long(32)
+					for m2 in p.ext[p.bullet_perks[b]].bullets {
+						push(v.perk_of, b)
+						push(v.base_count, m2.count_)
+						if m2.kind==projectile_data.ProjectileModKind.Ricochet||m2.kind==projectile_data.ProjectileModKind.FlyThrough {
+							m2.count_ = int(min(m2.count_*stack&4294967295, 32))
+						}
+						push(v.flight.modifiers, projectile_data.clone_projectile_modifier(m2))
+					}
+				}
+				if len(v.flight.modifiers)>16 {
+					bad__progression_data("perks", "type '"+ut.id+"' weapon "+str(w)+": its flight modifiers plus the bullet perks exceed 16 entries")
+				}
+				if len(p.variants)>=126 {
+					bad__progression_data("perks", "too many bullet perk combinations (at most 126 weapon x perk-set variants of the bullet perks each unit can own; use fewer bullet perks, limit them to units / a bearer, or tier chains)")
+				}
+				p.variant_of[(u64(t)<<40)|(u64(w)<<32)|u64(mask)] = len(p.variants)
+				push(p.variants, v)
+			}
+			w += 1
+		}
+	}
+}
+
+fn bad__progression_data(where: str, what: str) {
+	pairs.stop("progression"+(where=="" ? "" : "."+where)+": "+what)
+	return
+}
+
+fn milli(v: num.Num) -> long {
+	return (num.steps(v)*1000+(v>=num.zero() ? 32768 : -32768))/65536
+}
+
+fn variant_for(me: ProgressionRules, type_: int, weapon: int, mask: long) -> int {
+	let it = (u64(type_)<<40)|(u64(weapon)<<32)|u64(mask)
+	return !has(me.variant_of, it) ? -1 : me.variant_of[it]
+}

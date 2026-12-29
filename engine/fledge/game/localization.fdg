@@ -1,0 +1,34 @@
+struct Localization {
+	catalogs: {str: Catalog}
+	language: str
+	chain: [str]
+	pseudo: bool
+}
+
+struct Args {
+	args_: [A]
+}
+
+struct Catalog {
+	entries: {str: Entry}
+	meta: {str: str}
+}
+
+struct A {
+	name: str
+	text: str
+	n: long
+	is_num: bool
+}
+
+struct Entry {
+	text: str
+	forms: [str]
+	plural: bool
+}
+
+fn new_args() -> Args {
+	return Args {
+		args_: []
+	}
+}

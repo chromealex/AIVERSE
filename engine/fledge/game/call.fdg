@@ -1,0 +1,13 @@
+struct Items {
+	data: int
+	count_: int
+	size: int
+}
+
+fn new_items() -> Items {
+	return Items {
+		data: 0,
+		count_: 0,
+		size: 0
+	}
+}

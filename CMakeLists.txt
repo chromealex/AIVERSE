@@ -648,12 +648,10 @@ add_library(nemi_game STATIC
     engine/game/GameCoreAccess.cpp
     engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
-    engine/game/Economy.cpp
     engine/game/Units.cpp
     engine/game/ProjectilePrograms.cpp
     engine/game/Combat.cpp
     engine/game/SharedMatch.cpp
-    engine/game/World.cpp
     engine/game/Vision.cpp
     engine/game/FogMemory.cpp
     engine/game/Triggers.cpp
@@ -698,6 +696,9 @@ if(NOT NEMI_GAME_WITH_VOXEL_SYSTEMS)
     target_compile_definitions(nemi_game PUBLIC NEMI_GAME_NO_VOXEL_SYSTEMS=1)
 endif()
 target_link_libraries(nemi_game PUBLIC nemi_engine nemi_fledge)
+# The systems of a match are a Fledge library of their own (engine/fledge/game, docs/fledge/world.md).
+target_sources(nemi_game PRIVATE engine/game/fledge/MatchCrossing.cpp engine/game/fledge/MatchSession.cpp)
+nemi_fledge_add_c(nemi_game nemi_game_fdg ${PROJECT_SOURCE_DIR}/engine/game/fledge/generated/nemi_game_fdg.c)
 # Shared recurring work policy for data-driven population decisions.
 # The one vehicle system of every host (docs/driving.md, AGENTS.md "no genre split"): components, the per-tick step,
 # the race adapter. The grid-map host (engine/game/Driving.cpp) and the metre-map host (engine/actor/ActorVehicles.cpp)
@@ -825,7 +826,6 @@ if((NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (NEMI_BUILD_TESTS OR NEMI_NAT
 endif()
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB NEMI_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
-list(REMOVE_ITEM NEMI_MECH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/game/MechAI.cpp")
 target_sources(nemi_game PRIVATE ${NEMI_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
     engine/game/Strategic.cpp engine/game/StrategicDiplomacy.cpp)   # strategic map: provinces, armies, battles on GameCore
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -898,16 +898,14 @@ endfunction()
 # host, registered controllers, AI presets and save archive remain linked.
 nemi_game_module(NEMI_GAME_WITH_COMPUTER_PLAYER "Include built-in computer-player decision policy"
     engine/game/disabled/ComputerPlayer.cpp
-    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerOriginals.cpp
-    engine/game/ComputerPlayerFidelity.cpp engine/game/ComputerPlayerTerrain.cpp
-    engine/game/ComputerPlayerTactics.cpp engine/game/MechAI.cpp)
+    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerTerrain.cpp)
 if(NOT NEMI_GAME_WITH_COMPUTER_PLAYER)
     target_compile_definitions(nemi_game PUBLIC NEMI_GAME_NO_BUILTIN_COMPUTER_PLAYER=1)
 endif()
 
 # Every game: hypnotised sends, per point counters and the controller registry. Controllers of concrete games
 # register from the game's native modules (games/<game>/native).
-target_sources(nemi_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIControllers.cpp)
+target_sources(nemi_game PRIVATE engine/game/AIControllers.cpp)
 
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # Project tools read JSON directly. Only the game adapter needs typed rules.
@@ -4363,7 +4361,7 @@ target_sources(nemi_game PRIVATE engine/game/GridFields.cpp engine/game/GridFiel
 # extraction raids (agent-extraction): match loop, extraction points, raid inventory, interactables, receipts, bot, Lua `raid`
 target_sources(nemi_game PRIVATE engine/game/RaidQueries.cpp)
 nemi_game_module(NEMI_GAME_WITH_RAID "Include extraction match lifecycle (rules \"raid\")"
-    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidBot.cpp engine/game/RaidApi.cpp)
+    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidApi.cpp)
 target_sources(nemi_game PRIVATE engine/game/DrivingApi.cpp engine/game/ServicesApi.cpp engine/game/Prompts.cpp engine/game/PromptApi.cpp)
 nemi_game_module(NEMI_GAME_WITH_COMMERCE "Include city commerce (rules \"commerce\")"
     engine/game/disabled/Commerce.cpp engine/game/Commerce.cpp engine/game/CommerceApi.cpp)

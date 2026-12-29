@@ -141,7 +141,7 @@ WORKFLOWS=[
  ('nemi-human-creator','VIVID digital humans: DNA skin/eyes/hair/proportions, 52 rest channels, routes, rig and skin edits via human_* MCP or Studio Human Creator','docs/vivid.md'),
  ('nemi-bots-configure','Computer player setup: rules.ai knobs, play styles, scripted director, strategic bots','docs/ai-controllers.md'),
  ('nemi-bots-tune','Bot strength tuning with bot batches and a sweep over every map','engine/game/ComputerPlayer.cpp'),
- ('nemi-bots-debug','Diagnose bots that do not play and teach ComputerPlayer a new mechanic','engine/game/MechAI.cpp'),
+ ('nemi-bots-debug','Diagnose bots that do not play and teach ComputerPlayer a new mechanic','engine/fledge/game/computer_player.fdg'),
  ('nemi-map-build','Build a playable map: generation or painting, starts, symmetry, validation, bot check','tools/mcp/main.cpp'),
  ('nemi-unit-balance','Unit and faction balance: stats, duels, counter matrix, rules edits, bot batches','apps/editor/core/BalanceOps.cpp'),
  ('nemi-lua-gameplay','Simulation Lua gameplay with determinism and per-tick budget rules','docs/scripting.md'),

@@ -114,30 +114,4 @@ std::vector<Entity> radarBlips(Simulation& sim, GameCore& m, uint8_t viewer) {
     return out;
 }
 
-bool radarTargeting(const World& w) { const SensorRules* sr = sensorRules(w); return sr && sr->targeting; }
-
-void beginRadarTargeting(Simulation& sim) {
-    if (const SensorRules* sr = sensorRules(sim.world()); sr && sr->targeting) collect(sim.world(), *sr);
-}
-
-bool radarTracked(Simulation& sim, GameCore& m, Entity e, uint8_t viewer) {
-    const Vec3 p = sim.world().get<Transform>(e).pos;
-    if (m.isVisible(sim, viewer, p)) return true;
-    const SensorRules* sr = sensorRules(sim.world());
-    const SensorContacts* c = sim.world().resourceConst<SensorContacts>();
-    return sr && c && contact(sim, m, *sr, *c, e, viewer);
-}
-
-bool weaponHitsTarget(const World& w, uint16_t firer, size_t weapon, uint16_t target) {
-    const SensorRules* sr = sensorRules(w);
-    if (!sr || target >= sr->types.size() || !sr->types[target].underwater) return true;
-    return firer < sr->types.size() && weapon < 8 && (sr->types[firer].underwaterWeapons & (1u << weapon));
-}
-
-bool anyWeaponHitsTarget(const World& w, uint16_t firer, uint16_t target) {
-    const SensorRules* sr = sensorRules(w);
-    if (!sr || target >= sr->types.size() || !sr->types[target].underwater) return true;
-    return firer < sr->types.size() && sr->types[firer].underwaterWeapons != 0;
-}
-
 } // namespace nemi::game

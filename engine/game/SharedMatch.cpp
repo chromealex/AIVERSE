@@ -190,16 +190,6 @@ void sysSharedCharacters(Simulation& sim) {
 
 void sysSharedDamage(Simulation& sim) { applyUnitHealth(sim); }
 
-bool characterInSight(Simulation& sim, Vec3 from, Entity target) {
-    const auto* c = std::as_const(sim.world()).tryGetConst<CharacterUnit>(target);
-    if (!c) return true;
-    // Chest of the shooter to chest of the character, wherever it stands (a roof, a storey).
-    const Vec3 up{Real{}, kOne, Real{}};
-    const HostSystems& host = hostSystems(sim);
-    const auto characters = host.characters(sim);
-    return host.lineClear(from + up, characters.at(size_t(c->slot - 1)).pos + up);
-}
-
 std::vector<GridObject> gridObjects(Simulation& sim, uint8_t viewer, Vec3 center, Real radius, size_t limit) {
     std::vector<GridObject> out;
     const auto* core = sim.module().getIf<GameCore>();

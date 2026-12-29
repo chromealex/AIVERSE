@@ -1,0 +1,4 @@
+struct CurvePoint {
+	x: long
+	y: long
+}

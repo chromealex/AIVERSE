@@ -1,0 +1,1046 @@
+use game/clones
+use game/colliders
+use game/combat
+use game/command
+use game/components
+use game/direct_control
+use game/direct_control_input
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/hero_input
+use game/map_grid
+use game/num
+use game/pairs
+use game/pools
+use game/race_course
+use game/race_session
+use game/sides
+use game/swept_shapes
+use game/traffic
+use game/units
+use game/vec
+use game/vehicle_controllers
+use game/vehicle_drive
+use game/vehicle_race
+use game/vehicle_rules
+use game/vehicle_surfaces
+use game/vehicle_systems
+use game/vehicles
+
+fn unit() -> num.Num = num.of(1)
+fn mouth() -> num.Num = num.ratio(3, 2)
+fn gap() -> num.Num = num.ratio(1, 64)
+
+struct Tick {
+	config: DrivingData
+}
+
+struct DrivingData {
+	rules: vehicles.DriveRules
+	surface_zones: [vehicle_surfaces.VehicleSurfaceZone]
+	reach: [num.Num]
+	race: vehicle_race.VehicleRace?
+}
+
+struct Gone {
+	car: pools.Entity
+	hero: pools.Entity
+}
+
+struct DrivingDecks {
+	decks: [DrivingDeck]
+}
+
+struct DrivingDeck {
+	id: str
+	width: num.Num
+	pts: [vec.V3]
+	at: [num.Num]
+}
+
+struct DeckSpot {
+	along: num.Num
+	side: num.Num
+	to_axis: vec.V3
+	outside: bool
+}
+
+@c value struct CrossingWait {
+	reason: u8
+	peeked: bool
+	clear_until: u32
+	peek_until: u32
+}
+
+struct Near {
+	e: pools.Entity
+	p: vec.V3
+	r: num.Num
+}
+
+fn new_deck_spot() -> DeckSpot {
+	return DeckSpot {
+		along: num.zero(),
+		side: num.zero(),
+		to_axis: vec.new_v3(),
+		outside: true
+	}
+}
+
+fn new_crossing_wait() -> CrossingWait {
+	return CrossingWait {
+		reason: 0,
+		peeked: false,
+		clear_until: 0,
+		peek_until: 0
+	}
+}
+
+fn new_driving_decks() -> DrivingDecks {
+	return DrivingDecks {
+		decks: []
+	}
+}
+
+fn new_driving_data() -> DrivingData {
+	return DrivingData {
+		rules: vehicles.new_drive_rules(),
+		surface_zones: [],
+		reach: [],
+		race: none
+	}
+}
+
+fn clone_tick(x: Tick) -> Tick = Tick { config: clone_driving_data(x.config) }
+
+fn become_tick(x, from: Tick) {
+	x.config = clone_driving_data(from.config)
+}
+
+fn clone_driving_data(x: DrivingData) -> DrivingData = DrivingData { rules: vehicles.clone_drive_rules(x.rules), surface_zones: clones.clone_list_vehicle_surface_zone(x.surface_zones), reach: x.reach[..], race: x.race }
+
+fn become_driving_data(x, from: DrivingData) {
+	x.rules = vehicles.clone_drive_rules(from.rules)
+	x.surface_zones = clones.clone_list_vehicle_surface_zone(from.surface_zones)
+	x.reach = from.reach[..]
+	x.race = from.race
+}
+
+struct DrivingConfig {
+	data: DrivingData?
+}
+
+fn race_over(g: game.Game, ctx: Tick, winner: long) -> int {
+	// the race decides the match: the winner's team (0: a draw)
+	var team = 0
+	if winner>=1&&int(winner)<=len(pairs.the(g.player_roster).by_slot) {
+		team = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[int(winner-1)]).team
+	}
+	game_core.state(g).winner_team = team
+	return team
+}
+
+fn respawned(g: game.Game, ctx: Tick, unused: int, car: pools.Entity, c: vehicles.VehicleDrive) {
+	let mpc = ctx.config.rules.meters_per_cell
+	let tr = pools.row(g.transform, car)
+	g.transform.data[tr].pos = vec.V3 { x: c.controller.position.x/mpc, y: g.transform.data[tr].pos.y, z: c.controller.position.z/mpc }
+	g.unit.data[pools.row(g.unit, car)].facing = forward_of(c.controller.yaw)
+	if c.driver.index!=4294967295&&pools.alive(g.living, c.driver) {
+		g.transform.data[pools.row(g.transform, c.driver)].pos = g.transform.data[tr].pos
+	}
+}
+
+fn seat(g: game.Game, ctx: Tick, i: int, car: pools.Entity, c: vehicles.VehicleDrive) -> bool {
+	let td = direct_control.direct_control_store(g)
+	let player = min(i+1, 255)
+	let hero = td!=none&&player<sides.sides_of(g, g.direct_control_pilot) ? sides.of(g, g.direct_control_pilot, player).hero : pools.nobody()
+	let bot = i<len(pairs.the(ctx.config.race).bots)&&pairs.the(ctx.config.race).bots[i]||!pools.alive(g.living, hero)||g.unit.data[pools.row(g.unit, hero)].hp<=num.zero()
+	if !bot {
+		let other = vehicles.vehicle_of(g, hero)
+		if other.index!=4294967295 {
+			dr_leave(g, other, hero, true)
+		}
+		let at = pairs.the(vehicles.drive_of(g, car)).driver
+		if at.index!=4294967295&&at!=hero {
+			dr_leave(g, car, at, true)
+		}
+		if pairs.the(vehicles.drive_of(g, car)).driver!=hero {
+			dr_seat(g, car, player, hero)
+		}
+	} else {
+		if c.driver.index!=4294967295 {
+			dr_leave(g, car, c.driver, true)
+		}
+		let cc = pairs.the(vehicles.drive_of(g, car))
+		cc.autopilot = true
+		// stepped every tick (a racing bot never sleeps)
+		cc.pilot = vehicle_controllers.new_vehicle_input()
+		cc.pilot.brake = unit()
+		cc.pilot.handbrake = true
+	}
+	return bot
+}
+
+// Race grid, seats and result use the same tick inputs.
+fn place_on_grid(g: game.Game, ctx: Tick, unused: int, car: pools.Entity, c: vehicles.VehicleDrive, g_: race_course.RaceGridSlot) {
+	let mpc = ctx.config.rules.meters_per_cell
+	vehicle_controllers.respawn_vehicle(pairs.the(vehicle_rules.type_(ctx.config.rules, c.type_)).def, c.controller, g_.position, g_.yaw)
+	let tr = pools.row(g.transform, car)
+	g.transform.data[tr].pos = vec.V3 { x: g_.position.x/mpc, y: g.transform.data[tr].pos.y, z: g_.position.z/mpc }
+	g.unit.data[pools.row(g.unit, car)].facing = forward_of(g_.yaw)
+}
+
+fn placed(g: game.Game, ctx: Tick, e: pools.Entity, c: vehicles.VehicleDrive) {
+	let mpc = ctx.config.rules.meters_per_cell
+	g.unit.data[pools.row(g.unit, e)].facing = forward_of(c.controller.yaw)
+	let mb = pools.find(g.mobile, e)
+	if mb!=none {
+		pairs.the(mb).moving = false
+		pairs.the(mb).vel = vec.V3 { x: c.controller.velocity.x/mpc, y: num.zero(), z: c.controller.velocity.z/mpc }
+	}
+	if c.driver.index!=4294967295&&pools.alive(g.living, c.driver) {
+		g.transform.data[pools.row(g.transform, c.driver)].pos = g.transform.data[pools.row(g.transform, e)].pos
+	}
+}
+
+// Surfaces under each wheel from the map's surface zones (ground level only; decks keep the default surface).
+fn ground(ctx: Tick, unused: pools.Entity, c: vehicles.VehicleDrive) -> vehicle_controllers.VehicleContacts {
+	let k = vehicle_controllers.new_vehicle_contacts()
+	if len(ctx.config.surface_zones)==0||c.deck>=0 {
+		return k
+	}
+	let vt = vehicle_rules.type_(ctx.config.rules, c.type_)
+	if vt!=none {
+		vehicle_surfaces.vehicle_wheel_surfaces(pairs.the(vt).def, c.controller, ctx.config.rules.surfaces, ctx.config.surface_zones, k, 0, ctx.config.rules.meters_per_cell)
+	}
+	return k
+}
+
+// nobody at the wheel: a traffic car's bot driver (Traffic.cpp)
+fn bot_pedals(g: game.Game, ctx: Tick, e: pools.Entity, unused: vehicles.VehicleDrive, in_: vehicle_controllers.VehicleInput) -> bool {
+	return traffic.traffic_data(g)!=none&&traffic.traffic_ai_input(g, e, in_)
+}
+
+fn driver_pedals(g: game.Game, ctx: Tick, unused: pools.Entity, c: vehicles.VehicleDrive, in_: vehicle_controllers.VehicleInput) -> bool {
+	let ok_: [bool] = [false]
+	vehicle_controllers.become_vehicle_input(in_, dr_hero_pedals(g, c, ok_))
+	return ok_[0]
+}
+
+fn wants_respawn(unused: Tick, unused2: int, unused3: pools.Entity, unused4: vehicles.VehicleDrive) -> bool {
+	return false
+}
+
+fn stepped(unused: Tick, unused2: pools.Entity, unused3: vehicles.VehicleDrive, unused4: vehicle_controllers.VehicleStepResult) {
+
+}
+
+fn parked(unused: Tick, unused2: pools.Entity, unused3: vehicles.VehicleDrive) -> vehicle_controllers.VehicleInput {
+	let input = vehicle_controllers.new_vehicle_input()
+	input.handbrake = true
+	return input
+}
+
+fn dr_type_of(t: DrivingData, unit_type: int) -> vehicles.VehicleType? {
+	return vehicle_rules.type_(t.rules, unit_type)
+}
+
+// the hero's sticky top-down input through the shared screen-stick mapping (mechanics/VehicleDrive.h)
+fn dr_hero_pedals(g: game.Game, c: vehicles.VehicleDrive, ok_: [bool]) -> vehicle_controllers.VehicleInput {
+	let t = driving_data_of(g)
+	let td = direct_control.direct_control_store(g)
+	ok_[0] = td!=none&&c.player<sides.sides_of(g, g.direct_control_pilot)
+	if !ok_[0] {
+		return vehicle_controllers.new_vehicle_input()
+	}
+	let s = sides.of(g, g.direct_control_pilot, c.player).input
+	let stick = vehicle_drive.DriveScreenStick { angle: num.from_steps(s.move_angle), magnitude: num.ratio(s.move_mag, hero_input.MAG_MAX), handbrake: s.fire }
+	return vehicles.stick_pedals(t.rules, stick, c.controller)
+}
+
+// The car's pose comes from its VehicleDrive, or (the car is gone) from the driver's VehicleOccupant.
+fn dr_leave(g: game.Game, car: pools.Entity, hero: pools.Entity, forced: bool) -> bool {
+	let t = driving_data_of(g)
+	let c: vehicles.VehicleDrive? = pools.alive(g.living, car) ? vehicles.drive_of(g, car) : none
+	if !pools.alive(g.living, hero) {
+		if c!=none {
+			pairs.the(c).driver = pools.nobody()
+			pairs.the(c).player = 0
+		}
+		return true
+	}
+	let o = pools.row(g.vehicle_occupant, hero)
+	if c==none&&o<0 {
+		return true
+	}
+	let at = c!=none ? pairs.the(c).controller.position : g.vehicle_occupant.data[o].position
+	let yaw = c!=none ? pairs.the(c).controller.yaw : g.vehicle_occupant.data[o].yaw
+	let v = c!=none ? vehicle_controllers.vehicle_forward_speed(pairs.the(c).controller) : g.vehicle_occupant.data[o].speed
+	let deck = c!=none ? pairs.the(c).deck : g.vehicle_occupant.data[o].deck
+	if !forced&&num.size(v)>t.rules.exit_speed {
+		return false
+	}
+	let hu = pools.row(g.unit, hero)
+	let ht = game_core.rules(g).types[g.unit.data[hu].type_]
+	let g_ = game_core.state(g).grid
+	let pos = vec.V3 { x: at.x/t.rules.meters_per_cell, y: g.transform.data[pools.row(g.transform, hero)].pos.y, z: at.z/t.rules.meters_per_cell }
+	let ds = driving_decks(g)
+	if ds!=none&&deck>=0&&deck<len(pairs.the(ds))&&!forced&&deck_deep(pairs.the(ds)[deck], pos) {
+		return false
+	}
+	// no way down from a bridge, no door room in a tunnel
+	let f = forward_of(yaw)
+	let r = right_of(f)
+	var len_ = unit()
+	var wid = helpers.half()
+	if pools.alive(g.living, car) {
+		let vt = dr_type_of(t, g.unit.data[pools.row(g.unit, car)].type_)
+		if vt!=none {
+			len_ = pairs.the(vt).length
+			wid = pairs.the(vt).width
+		}
+	}
+	let side = num.part(wid, 2)+ht.radius+num.ratio(1, 10)
+	let ends = num.part(len_, 2)+ht.radius+num.ratio(1, 10)
+	let spots = [pos+r*side, pos-r*side, pos-f*ends, pos+f*ends]
+	// driver's door (left on screen) first
+	var out = pos
+	var found = false
+	for s in spots {
+		if map_grid.passable_at(g_, s, ht.path_layer) {
+			out = s
+			found = true
+			break
+		}
+	}
+	if !found&&!forced {
+		return false
+	}
+	g.unit.data[hu].flags = g.unit.data[hu].flags&~components.UNIT_IN_CARGO
+	g.transform.data[pools.row(g.transform, hero)].pos = out
+	g.unit.data[hu].facing = f
+	vehicles.unseat_driver(g, c, hero, g.tick+t.rules.door_ticks)
+	if forced&&t.rules.wreck_damage>num.zero() {
+		combat.deal_damage(g, hero, t.rules.wreck_damage, 0, car, 0, none)
+	}
+	return true
+}
+
+fn dr_seat(g: game.Game, car: pools.Entity, player: int, hero: pools.Entity) {
+	let t = driving_data_of(g)
+	vehicles.seat_driver(g, car, pairs.the(vehicles.drive_of(g, car)), hero, player, g.tick+t.rules.door_ticks)
+	let at = pools.row(g.unit, hero)
+	g.unit.data[at].flags = g.unit.data[at].flags|components.UNIT_IN_CARGO
+	// off the map: not hit, not targeted, not drawn; it follows the car
+	let c = pools.find(g.combat, hero)
+	if c!=none {
+		pairs.the(c).target_ = pools.nobody()
+	}
+	let td = direct_control.direct_control_store(g)
+	if td!=none&&player<sides.sides_of(g, g.direct_control_pilot) {
+		sides.of(g, g.direct_control_pilot, player).vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		sides.of(g, g.direct_control_pilot, player).target_ = pools.nobody()
+	}
+	g.transform.data[pools.row(g.transform, hero)].pos = g.transform.data[pools.row(g.transform, car)].pos
+}
+
+fn dr_enter(g: game.Game, player: int, hero: pools.Entity) {
+	let best = driving_enter_target(g, hero)
+	if !(best.index!=4294967295)||vehicles.is_locked(g, best) {
+		return
+	}
+	// a locked door: the game says so and decides who opens it
+	dr_seat(g, best, player, hero)
+}
+
+fn dr_adopt_one(g: game.Game, e: pools.Entity) {
+	let t = driving_data_of(g)
+	let u = pools.row(g.unit, e)
+	let vt = pairs.the(dr_type_of(t, g.unit.data[u].type_))
+	let p = g.transform.data[pools.row(g.transform, e)].pos
+	vehicles.add_vehicle(g, e, vt, vec.V3 { x: p.x*t.rules.meters_per_cell, y: num.zero(), z: p.z*t.rules.meters_per_cell }, num.from_steps(direct_control_input.direct_control_angle_of(g.unit.data[u].facing)))
+	let at = pools.row(g.unit, e)
+	g.unit.data[at].flags = g.unit.data[at].flags|components.UNIT_POSSESSED
+	// unit orders and the movement system leave it to this file
+	let o = pools.find(g.orders, e)
+	if o!=none {
+		pairs.clear(pairs.the(o).queue)
+	}
+	if pools.has(g.mobile, e) {
+		units.stop_moving(g, e)
+	}
+}
+
+fn dr_adopt_and_drop(g: game.Game) {
+	let t = driving_data_of(g)
+	// gone or destroyed vehicles: the driver is thrown out where the wreck is (in the vehicles' entity order)
+	let gone: [Gone] = []
+	for i in 0..len(g.vehicle_drive.owner) {
+		if i>=len(g.vehicle_drive.owner) { break }
+		let e = g.vehicle_drive.owner[i]
+		let c = pools.at(g.vehicle_drive, i)
+		if g.unit.data[pools.row(g.unit, e)].hp<=num.zero() {
+			push(gone, Gone { car: e, hero: c.driver })
+		}
+	}
+	for i in 0..len(g.vehicle_occupant.owner) {
+		if i>=len(g.vehicle_occupant.owner) { break }
+		let hero = g.vehicle_occupant.owner[i]
+		if !pools.alive(g.living, g.vehicle_occupant.data[i].vehicle) {
+			push(gone, Gone { car: g.vehicle_occupant.data[i].vehicle, hero: hero })
+		}
+	}
+	pairs.sort_with(gone, (a, b) => a.car.index<b.car.index)
+	for g_ in gone {
+		if g_.hero.index!=4294967295 {
+			dr_leave(g, g_.car, g_.hero, true)
+		}
+		if pools.alive(g.living, g_.car) {
+			pools.drop(g.vehicle_drive, g_.car)
+		}
+	}
+	let fresh: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let c = pools.row_at(g.transform, e.index)
+		if c<0 { continue }
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&(components.UNIT_OFF_MAP|components.UNIT_UNDER_CONSTRUCTION))!=0||dr_type_of(t, g.unit.data[i].type_)==none {
+			continue
+		}
+		if !pools.has(g.vehicle_drive, e) {
+			push(fresh, e)
+		}
+	}
+	pairs.sort_with(fresh, (a, b) => a.index<b.index)
+	for e in fresh {
+		dr_adopt_one(g, e)
+	}
+}
+
+fn driving_data_of(g: game.Game) -> DrivingData {
+	// no driving: an empty rule set (never written)
+	let c = g.driving_config
+	return c!=none&&pairs.the(c).data!=none ? pairs.the(pairs.the(c).data) : new_driving_data()
+}
+
+fn decks_of(g: game.Game) -> [DrivingDeck] {
+	let d = g.driving_decks
+	var one_of: [DrivingDeck] = []
+	if d!=none {
+		one_of = pairs.the(d).decks
+	} else {
+		g.driving_decks = new_driving_decks()
+		one_of = pairs.the(g.driving_decks).decks
+	}
+	return one_of
+}
+
+// Two bodies on different levels pass each other; near a mouth everybody is on the ground.
+fn levels_apart(decks: [DrivingDeck], deck_a: int, a: vec.V3, deck_b: int, b: vec.V3) -> bool {
+	if deck_a==deck_b {
+		return false
+	}
+	return (deck_a<0||deck_deep(decks[deck_a], a))&&(deck_b<0||deck_deep(decks[deck_b], b))
+}
+
+// deep: far enough from both ends to be above / below the ground level
+fn deck_deep(d: DrivingDeck, p: vec.V3) -> bool {
+	let s = deck_spot(d, p)
+	let m = deck_mouth(d)
+	return !s.outside&&s.along>m&&s.along<length(d)-m
+}
+
+fn length(me: DrivingDeck) -> num.Num {
+	return len(me.at)==0 ? num.zero() : me.at[len(me.at)-1]
+}
+
+fn deck_mouth(d: DrivingDeck) -> num.Num {
+	return num.least(mouth(), num.part(length(d), 2))
+}
+
+fn deck_spot(d: DrivingDeck, p: vec.V3) -> DeckSpot {
+	var best = new_deck_spot()
+	var have = false
+	var i = 0
+	while i+1<len(d.pts) {
+		let a = helpers.flat(d.pts[i])
+		let len_ = d.at[i+1]-d.at[i]
+		let dir = helpers.flat(d.pts[i+1]-d.pts[i])/len_
+		let t = vec.dot(helpers.flat(p-a), dir)
+		let tc = num.within(t, num.zero(), len_)
+		let dv = helpers.flat(a+dir*tc-p)
+		let dist = vec.length(dv)
+		if have&&dist>=best.side {
+			i += 1
+			continue
+		}
+		best = DeckSpot { along: d.at[i]+tc, side: dist, to_axis: dv, outside: i==0&&t<num.zero()||i+2==len(d.pts)&&t>len_ }
+		have = true
+		i += 1
+	}
+	return best
+}
+
+fn forward_of(yaw: num.Num) -> vec.V3 {
+	return vec.V3 { x: num.sine(yaw), y: num.zero(), z: num.cosine(yaw) }
+}
+
+// Conservative rejection only: exact deckSpot, deck ordering and mouth rules still decide for nearby cars.
+// Q16 normalization can displace a projected endpoint by < segment-length raw units per axis.
+fn deck_may_touch_body(d: DrivingDeck, center: vec.V3, half_body: num.Num) -> bool {
+	if len(d.pts)<2||len(d.at)!=len(d.pts) {
+		return true
+	}
+	var projection_error: long = 4
+	for i in 1..len(d.pts) {
+		projection_error = max(projection_error, num.floored(d.at[i]-d.at[i-1])+4)
+	}
+	let margin = half_body+num.part(d.width, 2)+num.ratio(1, 16)+num.from_steps(projection_error)
+	return swept_shapes.may_touch(swept_shapes.polyline_bounds(d.pts, margin), center.x, center.z, num.zero())
+}
+
+fn controllable(unused: Tick, unused2: pools.Entity, unused3: vehicles.VehicleDrive) -> bool {
+	return true
+}
+
+fn grid_vehicle_systems_damage(g: game.Game, ctx: Tick, victim: pools.Entity, amount: num.Num, by: pools.Entity, player: int) {
+	if pools.alive(g.living, victim)&&g.unit.data[pools.row(g.unit, victim)].hp>num.zero() {
+		combat.deal_damage(g, victim, amount, 0, by, player, none)
+	}
+}
+
+// former inline accessors of the class (ECS-only E3)
+fn driving_is_driving(g: game.Game, hero: pools.Entity) -> bool {
+	return driving_car_of(g, hero)!=none
+}
+
+fn driving_race_view(g: game.Game, player: int) -> race_session.RaceView {
+	let t = driving_data_of(g)
+	return t.race!=none ? vehicle_race.view(g, pairs.the(t.race), player, g.tick) : race_session.race_view_with([])
+}
+
+fn driving_racing(g: game.Game) -> bool {
+	let t = driving_data_of(g)
+	return t.race!=none&&vehicle_race.vehicle_race_state(g)!=none
+}
+
+fn tick_driving(g: game.Game) {
+	let t = driving_data_of(g)
+	if !t.rules.enabled {
+		return
+	}
+	dr_adopt_and_drop(g)
+	let ctx = Tick { config: t }
+	var frames = pools.pool(() => vehicles.new_vehicle_frame())
+	if t.race!=none&&vehicle_race.vehicle_race_state(g)!=none {
+		if !vehicle_race.started(g, pairs.the(t.race)) {
+			let cars = vehicles.vehicle_entities(g)
+			vehicle_systems.start(g, pairs.the(t.race), clone_tick(ctx), t.rules, cars, g.tick)
+		}
+		frames = vehicle_systems.pedals(g, pairs.the(t.race), clone_tick(ctx), g.tick)
+	}
+	vehicle_systems.step_vehicles(g, clone_tick(ctx), t.rules, g.tick, g.dt, frames, t.race)
+	if t.race!=none {
+		vehicle_systems.after(g, pairs.the(t.race), clone_tick(ctx), t.rules, g.tick)
+	}
+}
+
+fn sweep(g: game.Game, ctx: Tick, e: pools.Entity, c: vehicles.VehicleDrive, res: vehicle_controllers.VehicleStepResult, impacts: fn(vehicles.VehicleSweep)) {
+	let mpc = ctx.config.rules.meters_per_cell
+	let from = vec.V3 { x: res.from.x/mpc, y: num.zero(), z: res.from.z/mpc }
+	let to = vec.V3 { x: c.controller.position.x/mpc, y: num.zero(), z: c.controller.position.z/mpc }
+	let dv = to-from
+	let n = int(min(max(1+num.cut(num.times(vec.length(dv), 4)), 1), 8))
+	// sub-steps of a quarter cell
+	let p: [vec.V3] = [from]
+	for i in 1..n+1 {
+		p[0] = from+dv*num.ratio(i, n)
+		if dr_collide(g, e, p, impacts) {
+			break
+		}
+	}
+	let cc = pairs.the(vehicles.drive_of(g, e))
+	cc.controller.position = vec.V3 { x: p[0].x*mpc, y: num.zero(), z: p[0].z*mpc }
+	let tr = pools.row(g.transform, e)
+	g.transform.data[tr].pos = vec.V3 { x: p[0].x, y: g.transform.data[tr].pos.y, z: p[0].z }
+}
+
+fn _step(g: game.Game, car: pools.Entity, c: vehicles.VehicleDrive, half: num.Num, r: num.Num, t: DrivingData, pos: [vec.V3], near: [Near], o: pools.Entity) {
+	if o==car||o==c.driver {
+		return
+	}
+	let ou = pools.row(g.unit, o)
+	if ou<0||g.unit.data[ou].hp<=num.zero()||(g.unit.data[ou].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let ot = game_core.rules(g).types[g.unit.data[ou].type_]
+	if ot.structure||(ot.layer&game_data.LAYER_AIR)!=0 {
+		return
+	}
+	// too far to touch whatever the headings (no square root; a city block has dozens of bodies in the query)
+	let op = g.transform.data[pools.row(g.transform, o)].pos
+	let touch = half+r+t.reach[g.unit.data[ou].type_]+num.ratio(1, 32)
+	// (a little over: the exact test follows)
+	if vec.square(helpers.flat(pos[0]-op))>=touch*touch {
+		return
+	}
+	push(near, Near { e: o, p: op, r: ot.radius })
+}
+
+fn _step_dr_collide(g: game.Game, offs: [num.Num], pos: [vec.V3], f: vec.V3, r: num.Num, out: vehicles.VehicleSweep, c: vehicles.VehicleDrive, t: DrivingData, unused: int, o: colliders.Item) {
+	var deepest = num.zero()
+	var normal = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	for off in offs {
+		let dv = helpers.flat(pos[0]+f*off-vec.V3 { x: o.p.x, y: num.zero(), z: o.p.y })
+		let dist = vec.length(dv)
+		let min_d = r+o.r
+		if dist>=min_d {
+			continue
+		}
+		if min_d-dist>deepest {
+			deepest = min_d-dist
+			normal = dist>num.zero() ? dv/dist : vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }-f
+		}
+	}
+	if deepest<=num.zero() {
+		return
+	}
+	pos[0] += normal*deepest
+	out.impact = num.most(out.impact, vehicle_controllers.vehicle_resolve_collision(c.controller, c.controller.position, normal, t.rules.restitution))
+	out.hit = true
+}
+
+// The world query of the sweep: the body is three circles along the car. Returns true when something was hit (the
+// rest of the tick's motion is dropped); every pass goes to `impacts` (damage at once).
+fn dr_collide(g: game.Game, car: pools.Entity, pos: [vec.V3], impacts: fn(vehicles.VehicleSweep)) -> bool {
+	let t = driving_data_of(g)
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	let decks = decks_of(g)
+	let c = pairs.the(vehicles.drive_of(g, car))
+	let u = pools.row(g.unit, car)
+	let t2 = game_core.rules(g).types[g.unit.data[u].type_]
+	let vt = pairs.the(dr_type_of(t, g.unit.data[u].type_))
+	let mpc = t.rules.meters_per_cell
+	let r = num.part(vt.width, 2)
+	let half = num.most(num.part(vt.length, 2)-r, num.zero())
+	let f = forward_of(c.controller.yaw)
+	let offs = [-half, num.zero(), half]
+	let out = vehicles.new_vehicle_sweep()
+	// levels: any part of the body inside a mouth puts the car on that deck; the whole body past an end takes it off
+	if c.deck>=0 {
+		var all_out = true
+		for off in offs {
+			if !deck_spot(decks[c.deck], pos[0]+f*off).outside {
+				all_out = false
+			}
+		}
+		if all_out {
+			c.deck = -1
+		}
+	}
+	var i = 0
+	while i<len(decks)&&c.deck<0 {
+		let d = decks[i]
+		if !deck_may_touch_body(d, pos[0], half) {
+			i += 1
+			continue
+		}
+		let mouth2 = deck_mouth(d)
+		for off in offs {
+			let s = deck_spot(d, pos[0]+f*off)
+			if !s.outside&&s.side<=num.part(d.width, 2)&&(s.along<=mouth2||s.along>=length(d)-mouth2) {
+				c.deck = i
+				break
+			}
+		}
+		i += 1
+	}
+	// walls: push out of the deepest overlap, a few times
+	for pass in 0..4 {
+		var deepest = num.zero()
+		var normal = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		for off in offs {
+			let cp = pos[0]+f*off
+			if c.deck>=0 {
+				// on a deck its own walls count, not the map under / around it; the mouths are open
+				let d = decks[c.deck]
+				let s = deck_spot(d, cp)
+				let room = num.most(num.part(d.width, 2)-r, num.zero())
+				if s.outside||s.side<=room {
+					continue
+				}
+				if s.side-room+gap()>deepest {
+					deepest = s.side-room+gap()
+					normal = s.to_axis/s.side
+				}
+				continue
+			}
+			let x0 = map_grid.cell_x(g_, cp.x-r)
+			let x1 = map_grid.cell_x(g_, cp.x+r)
+			let y0 = map_grid.cell_y(g_, cp.z-r)
+			let y1 = map_grid.cell_y(g_, cp.z+r)
+			for y in y0..y1+1 {
+				for x in x0..x1+1 {
+					if map_grid.passable(g_, x, y, t2.path_layer) {
+						continue
+					}
+					let q = vec.V3 { x: num.within(cp.x, num.of(x), num.of(x+1)), y: num.zero(), z: num.within(cp.z, num.of(y), num.of(y+1)) }
+					let dv = helpers.flat(cp-q)
+					let dist = vec.length(dv)
+					if dist>=r {
+						continue
+					}
+					var nrm = vec.new_v3()
+					if dist>num.zero() {
+						nrm = dv/dist
+					} else {
+						// the centre is inside the cell: leave through the nearest face
+						let l = cp.x-num.of(x)
+						let rr = num.of(x+1)-cp.x
+						let tp = cp.z-num.of(y)
+						let bt = num.of(y+1)-cp.z
+						let mn = num.least(num.least(l, rr), num.least(tp, bt))
+						if mn==l {
+							nrm = vec.V3 { x: -unit(), y: num.zero(), z: num.zero() }
+						} else if mn==rr {
+							nrm = vec.V3 { x: unit(), y: num.zero(), z: num.zero() }
+						} else if mn==tp {
+							nrm = vec.V3 { x: num.zero(), y: num.zero(), z: -unit() }
+						} else {
+							nrm = vec.V3 { x: num.zero(), y: num.zero(), z: unit() }
+						}
+					}
+					let depth = r-dist+gap()
+					if depth>deepest {
+						deepest = depth
+						normal = nrm
+					}
+				}
+			}
+		}
+		if deepest<=num.zero() {
+			break
+		}
+		pos[0] += normal*deepest
+		out.impact = num.most(out.impact, vehicle_controllers.vehicle_resolve_collision(c.controller, c.controller.position, normal, t.rules.restitution))
+		c.controller.yaw_rate = num.part(c.controller.yaw_rate, 2)
+		out.hit = true
+	}
+	// other bodies
+	let near: [Near] = []
+	map_grid.query60(g, gs.hash_, pos[0], vt.length+num.of(2), p1 => _step(g, car, c, half, r, t, pos, near, p1))
+	// too far to touch whatever the headings (no square root; a city block has dozens of bodies in the query)
+	// (a little over: the exact test follows)
+	pairs.sort_with(near, (a, b) => a.e.index<b.e.index)
+	for o in near {
+		let oc = vehicles.drive_of(g, o.e)
+		if levels_apart(decks, c.deck, pos[0], oc!=none ? pairs.the(oc).deck : -1, o.p) {
+			continue
+		}
+		// one of them is on a bridge or in a tunnel
+		let ovt: vehicles.VehicleType? = oc!=none ? dr_type_of(t, g.unit.data[pools.row(g.unit, o.e)].type_) : none
+		let orad = ovt!=none ? num.part(pairs.the(ovt).width, 2) : o.r
+		let ohalf = ovt!=none ? num.most(num.part(pairs.the(ovt).length, 2)-orad, num.zero()) : num.zero()
+		let of = oc!=none ? forward_of(pairs.the(oc).controller.yaw) : vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		let ooffs = [-ohalf, num.zero(), ohalf]
+		var deepest = num.zero()
+		var normal = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		for off in offs {
+			for k in 0..(oc!=none ? 3 : 1) {
+				let dv = helpers.flat(pos[0]+f*off-(o.p+of*ooffs[k]))
+				let dist = vec.length(dv)
+				let min_d = r+orad
+				if dist>=min_d {
+					continue
+				}
+				if min_d-dist>deepest {
+					deepest = min_d-dist
+					normal = dist>num.zero() ? dv/dist : vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }-f
+				}
+			}
+		}
+		if deepest<=num.zero() {
+			continue
+		}
+		if oc!=none {
+			// car against car: share the push, exchange the closing speed
+			pos[0] += normal*num.part(deepest, 2)
+			let shift = normal*num.part(deepest, 2)
+			pairs.the(oc).controller.position = vec.V3 { x: pairs.the(oc).controller.position.x-shift.x*mpc, y: pairs.the(oc).controller.position.y, z: pairs.the(oc).controller.position.z-shift.z*mpc }
+			let otr = pools.row(g.transform, o.e)
+			g.transform.data[otr].pos = vec.V3 { x: g.transform.data[otr].pos.x-shift.x, y: g.transform.data[otr].pos.y, z: g.transform.data[otr].pos.z-shift.z }
+			// equal masses: half the closing speed each way (the shared pair rule, VehicleControllers.h)
+			let j = vehicle_controllers.vehicle_resolve_pair(c.controller, pairs.the(oc).controller, normal, t.rules.restitution, num.of(1), num.of(1))
+			if j>num.zero() {
+				out.impact = num.most(out.impact, j)
+				push(out.hits, vehicles.VehicleHit { kind: vehicles.CRASH, victim: o.e, speed: j })
+			}
+			out.hit = true
+			continue
+		}
+		let ot = game_core.rules(g).types[g.unit.data[pools.row(g.unit, o.e)].type_]
+		if ot.speed<=num.zero() {
+			// things that never move (trees, lamp posts, hydrants) are solid
+			pos[0] += normal*deepest
+			out.impact = num.most(out.impact, vehicle_controllers.vehicle_resolve_collision(c.controller, c.controller.position, normal, t.rules.restitution))
+			out.hit = true
+			continue
+		}
+		let closing = -vec.dot(c.controller.velocity, normal)
+		if closing>t.rules.run_over_min_speed {
+			// run over: the car barely notices
+			push(out.hits, vehicles.VehicleHit { kind: vehicles.RUN_OVER, victim: o.e, speed: closing })
+			c.controller.velocity = c.controller.velocity*num.ratio(98, 100)
+			continue
+		}
+		let np = o.p-normal*deepest
+		if map_grid.passable_at(g_, np, ot.path_layer) {
+			// slow: people step aside
+			let otr = pools.row(g.transform, o.e)
+			g.transform.data[otr].pos = vec.V3 { x: np.x, y: g.transform.data[otr].pos.y, z: np.z }
+		} else {
+			pos[0] += normal*deepest
+			vehicle_controllers.vehicle_resolve_collision(c.controller, c.controller.position, normal, num.zero())
+			out.hit = true
+		}
+	}
+	// static colliders (Colliders.h): solid like the bodies above that never move (bollards, benches, beds)
+	if !colliders.static_colliders_empty(gs.colliders)&&c.deck<0 {
+		colliders.query5(gs.colliders, vec.ground(pos[0]), half+r, game_data.LAYER_GROUND, (p1, p2) => _step_dr_collide(g, offs, pos, f, r, out, c, t, p1, p2))
+	}
+	let hit = out.hit
+	impacts(out)
+	// crash / run-over damage (driving.crash, driving.runOver; racers: race.crashDamage)
+	return hit
+}
+
+fn driving_command(g: game.Game, cmd: command.Command) -> bool {
+	let t = driving_data_of(g)
+	if cmd.type_!=components.CMD_DIRECT_CONTROL_ENTER {
+		return false
+	}
+	let td: direct_control.DirectControlStore? = t.rules.enabled ? direct_control.direct_control_store(g) : none
+	if td==none||cmd.player==0||cmd.player>=sides.sides_of(g, g.direct_control_pilot) {
+		return true
+	}
+	let hero = sides.of(g, g.direct_control_pilot, cmd.player).hero
+	if !pools.alive(g.living, hero) {
+		return true
+	}
+	let car = vehicles.vehicle_of(g, hero)
+	if car.index!=4294967295 {
+		if t.race==none||!vehicle_race.holds(g, pairs.the(t.race), car) {
+			dr_leave(g, car, hero, false)
+		}
+		return true
+	}
+	dr_enter(g, cmd.player, hero)
+	return true
+}
+
+fn driving_police_exit(g: game.Game, hero: pools.Entity) -> bool {
+	let t = driving_data_of(g)
+	if !t.rules.enabled {
+		return false
+	}
+	let car = vehicles.vehicle_of(g, hero)
+	if !(car.index!=4294967295) {
+		return true
+	}
+	if num.size(driving_speed(g, car))>t.rules.exit_speed {
+		return false
+	}
+	return dr_leave(g, car, hero, true)
+}
+
+fn driving_enter_target(g: game.Game, hero: pools.Entity) -> pools.Entity {
+	let t = driving_data_of(g)
+	let ds = driving_decks(g)
+	if ds==none||!pools.alive(g.living, hero) {
+		return pools.nobody()
+	}
+	let hu = pools.row(g.unit, hero)
+	if g.unit.data[hu].hp<=num.zero()||(g.unit.data[hu].flags&components.UNIT_OFF_MAP)!=0 {
+		return pools.nobody()
+	}
+	let hp = g.transform.data[pools.row(g.transform, hero)].pos
+	let hr = game_core.rules(g).types[g.unit.data[hu].type_].radius
+	var best = pools.nobody()
+	var best_d = num.zero()
+	for e in vehicles.vehicle_entities(g) {
+		let c = pairs.the(vehicles.drive_of(g, e))
+		if c.driver.index!=4294967295 {
+			continue
+		}
+		let cu = pools.row(g.unit, e)
+		if g.unit.data[cu].hp<=num.zero() {
+			continue
+		}
+		let d = vec.length(helpers.flat(g.transform.data[pools.row(g.transform, e)].pos-hp))-num.part(pairs.the(dr_type_of(t, g.unit.data[cu].type_)).length, 2)-hr
+		if d>t.rules.enter_range {
+			continue
+		}
+		if c.deck>=0&&deck_deep(pairs.the(ds)[c.deck], g.transform.data[pools.row(g.transform, e)].pos) {
+			continue
+		}
+		// above / below the hero
+		if !(best.index!=4294967295)||d<best_d {
+			best = e
+			best_d = d
+		}
+		// entity order: ties keep the lower index
+	}
+	return best
+}
+
+fn driving_adopt(g: game.Game, e: pools.Entity, speed: num.Num) -> bool {
+	let t = driving_data_of(g)
+	if !t.rules.enabled||!pools.alive(g.living, e)||!pools.has(g.transform, e) {
+		return false
+	}
+	let u = pools.row(g.unit, e)
+	if g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_UNDER_CONSTRUCTION))!=0||dr_type_of(t, g.unit.data[u].type_)==none {
+		return false
+	}
+	if !pools.has(g.vehicle_drive, e) {
+		dr_adopt_one(g, e)
+	}
+	let c = vehicles.drive_of(g, e)
+	if c==none {
+		return false
+	}
+	let f = forward_of(pairs.the(c).controller.yaw)
+	pairs.the(c).controller.velocity = vec.V3 { x: f.x*speed, y: num.zero(), z: f.z*speed }
+	return true
+}
+
+fn driving_set_deck(g: game.Game, vehicle_: pools.Entity, deck: int) -> bool {
+	let ds = driving_decks(g)
+	let c: vehicles.VehicleDrive? = ds!=none ? vehicles.drive_of(g, vehicle_) : none
+	if c==none||deck<-1||deck>=len(pairs.the(ds)) {
+		return false
+	}
+	if deck>=0 {
+		let d = pairs.the(ds)[deck]
+		let s = deck_spot(d, g.transform.data[pools.row(g.transform, vehicle_)].pos)
+		if s.outside||s.side>num.part(d.width, 2) {
+			return false
+		}
+	}
+	pairs.the(c).deck = deck
+	return true
+}
+
+fn driving_height(g: game.Game, vehicle_: pools.Entity) -> num.Num {
+	let t = driving_data_of(g)
+	let ds = driving_decks(g)
+	let c = driving_car(g, vehicle_)
+	if ds==none||c==none||pairs.the(c).deck<0 {
+		return num.zero()
+	}
+	let d = pairs.the(ds)[pairs.the(c).deck]
+	let mpc = t.rules.meters_per_cell
+	let s = deck_spot(d, vec.V3 { x: pairs.the(c).controller.position.x/mpc, y: num.zero(), z: pairs.the(c).controller.position.z/mpc })
+	var i = 0
+	while i+1<len(d.pts) {
+		if s.along<=d.at[i+1]||i+2==len(d.pts) {
+			return d.pts[i].y+(d.pts[i+1].y-d.pts[i].y)*num.within((s.along-d.at[i])/(d.at[i+1]-d.at[i]), num.zero(), unit())
+		}
+		i += 1
+	}
+	return num.zero()
+}
+
+fn driving_deck_index(g: game.Game, id: str) -> int {
+	let d = driving_decks(g)
+	if d!=none {
+		for i in 0..len(pairs.the(d)) {
+			if pairs.the(d)[i].id==id {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+fn driving_deck_of(g: game.Game, vehicle_: pools.Entity) -> int {
+	let c = driving_car(g, vehicle_)
+	return c!=none ? pairs.the(c).deck : -1
+}
+
+fn driving_speed(g: game.Game, vehicle_: pools.Entity) -> num.Num {
+	let t = driving_data_of(g)
+	return t.rules.enabled ? vehicles.speed_of(g, vehicle_) : num.zero()
+}
+
+fn driving_locked(g: game.Game, vehicle_: pools.Entity) -> bool {
+	let t = driving_data_of(g)
+	return t.rules.enabled&&vehicles.is_locked(g, vehicle_)
+}
+
+fn driving_set_locked(g: game.Game, vehicle_: pools.Entity, locked: bool) -> bool {
+	let t = driving_data_of(g)
+	return t.rules.enabled&&vehicles.set_locked(g, vehicle_, locked)
+}
+
+fn driving_clear_autopilot(g: game.Game, vehicle_: pools.Entity) -> bool {
+	let t = driving_data_of(g)
+	return t.rules.enabled&&vehicles.clear_autopilot(g, vehicle_)
+}
+
+fn driving_set_autopilot(g: game.Game, vehicle_: pools.Entity, input: vehicle_controllers.VehicleInput) -> bool {
+	let t = driving_data_of(g)
+	return t.rules.enabled&&vehicles.set_autopilot(g, vehicle_, input)
+}
+
+fn driving_car(g: game.Game, vehicle_: pools.Entity) -> vehicles.VehicleDrive? {
+	let t = driving_data_of(g)
+	return t.rules.enabled ? vehicles.drive_of(g, vehicle_) : none
+}
+
+fn driving_vehicle_of(g: game.Game, driver: pools.Entity) -> pools.Entity {
+	return driving_car_of(g, driver)!=none ? vehicles.vehicle_of(g, driver) : pools.nobody()
+}
+
+fn driving_car_of(g: game.Game, driver: pools.Entity) -> vehicles.VehicleDrive? {
+	let t = driving_data_of(g)
+	if !t.rules.enabled||!(driver.index!=4294967295) {
+		return none
+	}
+	let c = vehicles.drive_of(g, vehicles.vehicle_of(g, driver))
+	return c!=none&&pairs.the(c).driver==driver ? c : none
+}
+
+fn driving_decks(g: game.Game) -> [DrivingDeck]? {
+	let t = driving_data_of(g)
+	if !t.rules.enabled {
+		return none
+	}
+	let d = g.driving_decks
+	return d!=none ? pairs.the(d).decks : none
+}
+
+fn driving_data(g: game.Game) -> DrivingData? {
+	let c = g.driving_config
+	return c!=none&&pairs.the(c).data!=none ? pairs.the(c).data : none
+}
+
+fn pedals(g: game.Game, ctx: Tick, unused: int, car: pools.Entity, c: vehicles.VehicleDrive) -> vehicle_controllers.VehicleInput {
+	return vehicle_systems.own_pedals(g, clone_tick(ctx), car, c)
+}
+
+fn right_of(f: vec.V3) -> vec.V3 {
+	return vec.V3 { x: f.z, y: num.zero(), z: -f.x }
+}
+
+fn active(g: game.Game, ctx: Tick, e: pools.Entity, unused: vehicles.VehicleDrive) -> bool {
+	if !pools.alive(g.living, e) {
+		return false
+	}
+	let u = pools.row(g.unit, e)
+	return g.unit.data[u].hp>num.zero()&&(g.unit.data[u].flags&components.UNIT_IN_CARGO)==0
+}

@@ -1,0 +1,53 @@
+struct SightMap {
+	w: int
+	h: int
+	corner: [i16]
+	level: [i8]
+	step: long
+	dig: [u8]
+	rock: long
+	stands: [long]
+}
+
+struct SightHeights {
+	ground: [long]
+	tops: [long]
+}
+
+struct SightEye {
+	x: int
+	y: int
+	r: int
+	height: long
+}
+
+struct SightBefore {
+	corner: [i16]
+	level: [i8]
+	dig: [u8]
+	stands: [long]
+}
+
+fn new_sight_map() -> SightMap {
+	return SightMap {
+		w: 0,
+		h: 0,
+		corner: [],
+		level: [],
+		step: 0,
+		dig: [],
+		rock: 0,
+		stands: []
+	}
+}
+
+fn sight_map_with(w: int, h: int, level: [i8], step: long, rock: long, stands: [long]) -> SightMap {
+	let it = new_sight_map()
+	it.w = w
+	it.h = h
+	it.level = level
+	it.step = step
+	it.rock = rock
+	it.stands = stands
+	return it
+}

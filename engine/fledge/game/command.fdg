@@ -1,0 +1,73 @@
+use game/num
+use game/pools
+use game/vec
+
+const CMD_QUEUE = 1
+const SET_SEAT_CONTROLLER: int = 0x7fff
+const CMD_AT_POINT = 4
+
+struct Command {
+	tick: long
+	player: int
+	flags: int
+	type_: int
+	seq: long
+	units: [pools.Entity]
+	target_: pools.Entity
+	point: vec.V3
+	param: long
+	args_: [long]
+}
+
+enum SeatController { Empty, Human, Computer }
+
+fn ordinal_seat_controller(x: SeatController) -> int {
+	return match x {
+		Empty => 0
+		Human => 1
+		Computer => 2
+	}
+}
+
+fn seat_controller_of(n: int) -> SeatController {
+	if n==1 { return SeatController.Human }
+	if n==2 { return SeatController.Computer }
+	return SeatController.Empty
+}
+
+fn new_command() -> Command {
+	return Command {
+		tick: 0,
+		player: 0,
+		flags: 0,
+		type_: 0,
+		seq: 0,
+		units: [],
+		target_: pools.nobody(),
+		point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		param: 0,
+		args_: []
+	}
+}
+
+fn clone_command(x: Command) -> Command = Command { tick: x.tick, player: x.player, flags: x.flags, type_: x.type_, seq: x.seq, units: x.units[..], target_: x.target_, point: x.point, param: x.param, args_: x.args_[..] }
+
+fn become_command(x, from: Command) {
+	x.tick = from.tick
+	x.player = from.player
+	x.flags = from.flags
+	x.type_ = from.type_
+	x.seq = from.seq
+	x.units = from.units[..]
+	x.target_ = from.target_
+	x.point = from.point
+	x.param = from.param
+	x.args_ = from.args_[..]
+}
+
+fn command_with(units_: [pools.Entity], args_: [long]) -> Command {
+	let it = new_command()
+	it.units = units_
+	it.args_ = args_
+	return it
+}

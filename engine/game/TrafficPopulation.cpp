@@ -29,7 +29,6 @@ int minutesOf(const Json& v, const std::string& where) {   // hours as a number 
     if (h < Real{} || h > Real::fromInt(24)) throw std::runtime_error(where + ": hours of the day (0..24)");
     return int((h * 60).toInt()) % 1440;
 }
-bool inWindow(int minute, int from, int to) { return from <= to ? (minute >= from && minute < to) : (minute >= from || minute < to); }
 } // namespace
 
 void parseTrafficPopulation(const Json& j, TrafficRules& r, const std::vector<std::string>& ids, uint32_t rate) {
@@ -156,92 +155,6 @@ int trafficMinuteOfDay(Simulation& sim) {
     return int((int64_t(pr.startMinute) + int64_t(sim.tick()) * 1440 / pr.dayTicks) % 1440);
 }
 
-// Homes fill in place order, jobs shift by shift; who is left over stays at home (out of work).
-void trPopulate(Simulation& sim, TrafficStore& st) {
-    TrafficData& T = trafficDataOf(sim.world());
-    const TrafficPopulationRules& pr = T.rules.population;
-    if (pr.count <= 0 || !st.citizens.empty()) return;
-    struct Slot { int32_t place; uint8_t shift; };
-    std::vector<int32_t> beds;
-    std::vector<Slot> jobs;
-    for (size_t i = 0; i < T.places.size(); ++i) {
-        const TrafficPlaceKind& k = pr.kinds[T.places[i].kind];
-        for (int n = 0; n < k.lives && beds.size() < size_t(pr.count); ++n) beds.push_back(int32_t(i));
-        for (size_t s = 0; s < k.shifts.size(); ++s)
-            for (int n = 0; n < k.jobs && jobs.size() < size_t(pr.count) * 2; ++n) jobs.push_back({int32_t(i), uint8_t(s)});
-    }
-    if (beds.empty()) return;   // nowhere to live: no population on this map
-    // shuffle the jobs (Fisher-Yates): who works where is random, every job has the same chance to be taken
-    for (size_t i = jobs.size(); i > 1; --i) std::swap(jobs[i - 1], jobs[sim.rng().below(uint32_t(i))]);
-    std::vector<Slot> serviceJobs;
-    for(size_t i=0;i<T.places.size();++i){
-        const auto& kind=pr.kinds[T.places[i].kind];
-        if(kind.id!="tow_depot"&&kind.liveWithin<=0)continue;
-        for(size_t shift=0;shift<kind.shifts.size();++shift)
-            for(int j=0;j<kind.jobs;++j)serviceJobs.push_back({int32_t(i),uint8_t(shift)});
-    }
-    jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[&](const Slot& slot){const auto& k=pr.kinds[T.places[size_t(slot.place)].kind];return k.id=="tow_depot"||k.liveWithin>0;}),jobs.end());
-    jobs.insert(jobs.begin(),serviceJobs.begin(),serviceJobs.end());
-    const int n = std::min<int>(pr.count, int(beds.size()));
-    st.citizens.resize(size_t(n));
-    for (int i = 0; i < n; ++i) {
-        TrafficCitizen& c = st.citizens[size_t(i)];
-        c.type = trPick(sim, pr.types);
-        c.home = beds[size_t(i)];
-        if (size_t(i) < jobs.size()) { c.work = jobs[size_t(i)].place; c.shift = jobs[size_t(i)].shift; }
-        c.state = kCitizenHome;
-        // how he gets about: one draw each, so the shares hold whatever the map
-        const int roll = int(sim.rng().below(100));
-        c.commute = roll < pr.carShare ? kCommuteCar : roll < pr.carShare + pr.busShare ? kCommuteBus : kCommuteWalk;
-        if (c.commute == kCommuteCar) c.carType = trPick(sim, pr.carTypes);
-    }
-    // workers who must live near their work (bus drivers by the depot): they swap homes with a neighbour of the
-    // workplace whose own work has no such need, and walk to work
-    for (auto& c : st.citizens) {
-        if (c.work < 0) continue;
-        const int within = pr.kinds[T.places[size_t(c.work)].kind].liveWithin;
-        if (within <= 0) continue;
-        const Vec2 at = T.places[size_t(c.work)].pos;
-        const Real r2 = Real::fromInt(within) * Real::fromInt(within);
-        c.commute = kCommuteWalk;
-        if ((T.places[size_t(c.home)].pos - at).lengthSq() <= r2) continue;
-        TrafficCitizen* best = nullptr; Real bestD{};
-        for (auto& o : st.citizens) {
-            if (&o == &c || (o.work >= 0 && pr.kinds[T.places[size_t(o.work)].kind].liveWithin > 0)) continue;
-            const Real d = (T.places[size_t(o.home)].pos - at).lengthSq();
-            if (d <= r2 && (!best || d < bestD)) { best = &o; bestD = d; }
-        }
-        if (best) std::swap(c.home, best->home);
-    }
-    // children: a working parent with a day shift who walks or drives takes his to the nearest school with room
-    std::vector<int32_t> room(T.places.size(), 0);
-    bool schools = false;
-    for (size_t i = 0; i < T.places.size(); ++i) { room[i] = pr.kinds[T.places[i].kind].children; schools = schools || room[i] > 0; }
-    if (schools && pr.parents > 0)
-        for (auto& c : st.citizens) {
-            if (c.work < 0 || c.commute == kCommuteBus) continue;
-            const int from = pr.kinds[T.places[size_t(c.work)].kind].shifts[c.shift].first;
-            if (from < 5 * 60 || from > 12 * 60 || int(sim.rng().below(100)) >= pr.parents) continue;
-            Real best{};
-            for (size_t i = 0; i < T.places.size(); ++i) {
-                if (room[i] <= 0) continue;
-                const Real d = (T.places[i].pos - T.places[size_t(c.home)].pos).lengthSq();
-                if (c.school < 0 || d < best) { best = d; c.school = int32_t(i); }
-            }
-            if (c.school >= 0) room[size_t(c.school)]--;
-        }
-    // whoever is on shift at the start is at work already
-    const int minute = trafficMinuteOfDay(sim);
-    for (auto& c : st.citizens) if (trOnShift(T, c, minute, 0)) c.state = kCitizenWork;
-}
-
-// Is it his working time (`lead` minutes early: time to leave home)?
-bool trOnShift(const TrafficData& T, const TrafficCitizen& c, int minute, int lead) {
-    if (c.work < 0) return false;
-    const auto& sh = T.rules.population.kinds[T.places[size_t(c.work)].kind].shifts[c.shift];
-    return inWindow(minute, ((sh.first - lead) % 1440 + 1440) % 1440, sh.second);
-}
-
 const TrafficCitizen* trafficCitizenOf(Simulation& sim, Entity e) {
     auto* st = trafficStore(sim);
     if (!st) return nullptr;
@@ -257,100 +170,6 @@ int trafficPresent(Simulation& sim, int place) {
     int n = 0;
     if (st) for (auto& c : st->citizens) n += c.work == place && c.state == kCitizenWork;
     return n;
-}
-
-void trPopulation(Simulation& sim, GameCore& m, TrafficStore& st, const std::vector<Vec2>& foci) {
-    TrafficData& T = trafficDataOf(sim.world());
-    if (st.citizens.empty()) return;
-    World& w = sim.world();
-    const TrafficPopulationRules& pr = T.rules.population;
-    const int minute = trafficMinuteOfDay(sim);
-    const uint32_t rate = sim.tickRate();
-    const int64_t minuteTicks = std::max<int64_t>(1, pr.dayTicks / 1440);
-    int live = 0, driving = 0, parked = 0;
-    w.eachExistingConst<TrafficPerson>([&](Entity, const TrafficPerson& p) { live += p.citizen >= 0; });
-    w.eachExistingConst<TrafficCar>([&](Entity, const TrafficCar& c) { driving += c.citizen >= 0; });
-    if (pr.carShare > 0) for (auto& c : st.citizens) parked += c.car.valid();
-    const int cap = pr.live, carCap = std::max(4, T.rules.maxCars / 2);
-    // Recurring discretionary population decisions use the existing saved
-    // cursor. Do not apply this budget to vehicle physics, pedestrian motion,
-    // collision, or service incidents, which retain their ordinary tick order.
-    const auto n=uint32_t(st.citizens.size());
-    const auto plan=sim::planRecurringWork(n,
-        pr.updatePeriodTicks?pr.updatePeriodTicks:rate*2,pr.maxUpdatesPerTick);
-    if(!plan.valid)return;
-    for(uint32_t k=0;k<plan.visitsPerTick;++k){
-        const size_t id=*sim::nextRecurringIndex(n,st.citizenCursor);
-        TrafficCitizen& c = st.citizens[id];
-        if (c.held) continue;   // a script / native module runs him (TrafficCitizen::held)
-        if (c.state == kCitizenDead || c.state == kCitizenGang) continue;
-        if (c.state == kCitizenJail) { if (sim.tick() >= c.eta) c.state = kCitizenHome; continue; }
-        if (c.e.valid() && !(w.alive(c.e) && w.get<Unit>(c.e).hp > Real{})) {   // his body (his car) vanished without a report: assume the hospital
-            c.e = kNullEntity;
-            if (c.state == kCitizenToWork || c.state == kCitizenToHome) { c.state = kCitizenHospital; c.eta = sim.tick() + T.rules.incidents.treatTicks; }
-        }
-        if (c.commute == kCommuteCar) trKeepCar(sim, m, st, c, foci, parked);
-        if (c.state == kCitizenHospital) {   // nobody brought him back: he is home again after a while
-            if (sim.tick() >= c.eta) { c.state = kCitizenHome; c.leg = kLegWalk; }
-            continue;
-        }
-        // A trip a script / native module asked for (TrafficCitizen::journey): 1 to work, 2 home (from home: via the school).
-        const bool off=c.off;
-        const int request=c.journey;
-        if(request && (c.state==kCitizenHome || c.state==kCitizenWork)) {
-            const int savedWork=c.work;
-            if(request==2 && c.state==kCitizenHome)c.work=c.home;
-            if(c.work>=0)trDepart(sim, m, st, int32_t(id), request==1?kCitizenToWork:kCitizenToHome);
-            c.work=savedWork;c.journey=0;
-            continue;
-        }
-        if (c.state == kCitizenHome) {
-            if (off || c.work < 0) continue;
-            // leave early enough to get there, and not all at the same minute
-            const int64_t way = c.school >= 0 ? int64_t(trTripTicks(T, c, c.home, c.school, rate)) + trTripTicks(T, c, c.school, c.work, rate) : int64_t(trTripTicks(T, c, c.home, c.work, rate));
-            const int lead = int(std::min<int64_t>(600, way / minuteTicks)) + int(id * 2654435761u % 20);
-            if (trOnShift(T, c, minute, lead)) trDepart(sim, m, st, int32_t(id), kCitizenToWork);
-            continue;
-        }
-        if (c.state == kCitizenWork) {
-            if (off || !trOnShift(T, c, minute, 120)) trDepart(sim, m, st, int32_t(id), kCitizenToHome);   // in early is not "after work"
-            continue;
-        }
-        // on his way
-        if (c.e.valid()) continue;   // as a real person or in his real car: Traffic::people / Traffic::cars move him
-        if (T.coldTripCatchUp && !c.car.valid() && sim.tick() >= c.eta) {
-            if (!trAdvanceVirtualTrip(T, c, sim.tick(), rate))
-                throw std::logic_error("traffic: invalid virtual trip catch-up");
-            if (c.state != kCitizenToWork && c.state != kCitizenToHome) continue;
-            // The remaining leg is already at its correct virtual time;
-            // the existing pedestrian/car spawn path below may reify it.
-        } else if (sim.tick() >= c.eta) {   // the end of the leg
-            if ((c.leg == kLegToStop || c.leg == kLegAtStop) && c.stopA >= 0) trTravel(sim, c, kLegRide, T.stops[size_t(c.stopA)].kerb);
-            else if (c.leg == kLegRide && c.stopB >= 0) trTravel(sim, c, kLegWalk, T.stops[size_t(c.stopB)].kerb);
-            else if (c.via) { const Vec2 school = trLegTarget(T, c); c.via = 0; trTravel(sim, c, c.leg, school); }   // by the school, then on
-            else trArrive(c);
-            continue;
-        }
-        const int to = trDestOf(c);
-        if (foci.empty() || c.leg == kLegRide) continue;   // a rider gets off when a bus calls at his stop (Traffic::passengers)
-        const Real t = Real::fromRatio(int64_t(sim.tick() - c.left), std::max<int64_t>(1, int64_t(c.eta - c.left)));
-        const Vec2 at = c.from + (trLegTarget(T, c) - c.from) * t;
-        Real d2 = Real::fromInt(1 << 20);
-        for (auto& f : foci) d2 = fxMin(d2, (f - at).lengthSq());
-        if (c.leg == kLegDrive) {   // his car drives into sight
-            if (driving < carCap && d2 <= T.rules.spawnMax * T.rules.spawnMax && d2 >= T.rules.spawnMin * T.rules.spawnMin && trSpawnTrip(sim, m, st, int32_t(id), at)) ++driving;
-            continue;
-        }
-        if (live >= cap) continue;
-        // into sight from the edge of it; out of a door he may come right in front of the hero
-        const bool atDoor = sim.tick() - c.left <= rate * 3;
-        if (d2 > T.rules.peopleMax * T.rules.peopleMax || (!atDoor && d2 < T.rules.peopleMin * T.rules.peopleMin)) continue;
-        const int cell = atDoor ? trSidewalkNear(T, c.from, 6, true) : trSidewalkNear(T, at, 5, true);
-        const int goal = c.leg == kLegToStop && c.stopA >= 0 ? T.stopCell[size_t(c.stopA)] : T.places[size_t(to)].cell;
-        if (cell < 0) continue;
-        const Vec3 spot{Real::fromInt(cell % T.net.w) + kHalf, Real{}, Real::fromInt(cell / T.net.w) + kHalf};
-        if (trCitizenPerson(sim, m, st, int32_t(id), spot, goal).valid()) ++live;
-    }
 }
 
 } // namespace nemi::game

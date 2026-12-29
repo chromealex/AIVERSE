@@ -1,0 +1,9 @@
+use game/num
+use game/vec
+
+// Pure non-physical pursuit step shared by real unit Projectile/Transform ECS
+// and by the generic kinematic component. This intentionally preserves the
+// engine moveTowards rounding and arrival semantics, including a moving aim.
+fn advance_kinematic_pursuit(position: [vec.V3], destination: vec.V3, distance_per_tick: num.Num) -> bool {
+	return vec.move_towards(position, destination, distance_per_tick)
+}
