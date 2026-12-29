@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_gather.py",
+    "docs/agent-handoffs/fledge-apps-gather.md",
+    "docs/agent-handoffs/fledge-apps-capture.md",
     "docs/agent-handoffs/fledge-apps-complete-routes.md",
     "docs/agent-handoffs/fledge-apps-learned-routes.md",
     "tests/tools/fledge_headless_binding.py",

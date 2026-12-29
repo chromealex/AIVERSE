@@ -529,3 +529,10 @@ cross-loads, including changes to the immutable model.
 
 Compare the four-actor scenario with shared lanes and the unmodified
 universal_ai project, including decision analysis, to native checkpoint logs.
+
+### Authorized capture and gathering
+
+Compare both executables with sample capture enabled. Inspect the resource
+bytes in the save after five confirmed planner orders and exchange the
+saves and replays. For gathering, compare the original project and its
+variants against the native factory, including rollback and bot state.

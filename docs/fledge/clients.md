@@ -71,6 +71,11 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 - `examples/genres/rts/survival/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
 - `examples/genres/rts/survivors/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
 - `examples/genres/rts/tower-defense/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/native/universal_ai/native/WaypointModule.cpp`: waypoint_module.fdg, waypoint_learning.fdg and waypoint_capture.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai/native/WaypointModule.h`: waypoint_module.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai/native/WaypointPolicy.h`: waypoint_module.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai/native/CollectiveRoute.h`: waypoint_module.fdg and ai_experience.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai/native/RouteAnalysis.h`: waypoint_analysis.fdg in `engine/fledge/game`. Native project builds still use the factory.
 - `examples/native/universal_ai_director/native/DirectorModule.cpp` uses `game/director_module.fdg` in standalone matches. Native project builds still link the factory.
 - `apps/battle/BattleLoad.cpp` runs in `game/battle_load.fdg` and `game/battle_duel_host.fdg` for both game hosts. Native callers still use the old code. The Fledge runner rejects invalid dimensions, clocks and float lockstep.
 - `apps/battle/UnitBattle.cpp`: `game/battle_project.fdg`, `game/battle_map.fdg`, `game/battle_bot.fdg` serve the load host in `game/battle_load.fdg` and await the native callers
