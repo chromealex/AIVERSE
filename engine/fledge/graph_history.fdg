@@ -1,0 +1,79 @@
+// The last frames of what the tools watch in graphs that play (engine/render/graph/GraphTelemetry.h): numbers only, nothing of the graphs.
+use json_tree as jt
+
+const MOST_ROWS = 16
+const MOST_FRAMES = 120
+const MOST_BYTES = 8192
+
+struct Identity { world, entity, program, domain: str }
+
+struct _Row {
+	of: Identity
+	last: u64
+	frames: [jt.Tree]
+}
+
+struct History { rows: [_Row] }
+
+fn history() -> History = History { rows: [] }
+
+fn is_same(a, b: Identity) -> bool = a.world==b.world&&a.entity==b.entity&&a.program==b.program&&a.domain==b.domain
+
+fn _name(s: str) -> bool = s!=""&&len(s)<=128
+
+fn _row(h: History, of: Identity) -> int {
+	for i in 0..len(h.rows) { if is_same(h.rows[i].of, of) { return i } }
+	return -1
+}
+
+// False: it is not taken. Numbers of frames only go up.
+fn publish(h: History, of: Identity, sequence: u64, frame: jt.Tree) -> bool {
+	if !_name(of.world)||!_name(of.entity)||!_name(of.program)||!_name(of.domain)||sequence==0||frame.kind!=jt.OBJECT||len(jt.write(frame))>MOST_BYTES { return false }
+	let kept = jt.with(frame, "sequence", jt.text($"{sequence}"))
+	if len(jt.write(kept))>MOST_BYTES { return false }
+	var at = _row(h, of)
+	if at<0 {
+		if len(h.rows)>=MOST_ROWS { return false }
+		at = len(h.rows)
+		push(h.rows, _Row { of: of, last: 0, frames: [] })
+	}
+	let r = h.rows[at]
+	if sequence<=r.last { return false }
+	push(r.frames, kept)
+	r.last = sequence
+	if len(r.frames)>MOST_FRAMES { let _ = remove(r.frames, 0) }
+	return true
+}
+
+fn read(h: History, of: Identity) -> jt.Tree {
+	let at = _row(h, of)
+	return jt.list(at<0 ? _none() : h.rows[at].frames)
+}
+
+fn _none() -> [jt.Tree] = []
+
+fn erase(h: History, of: Identity) {
+	let at = _row(h, of)
+	if at>=0 { let _ = remove(h.rows, at) }
+}
+
+fn clear_world(h: History, world: str) { h.rows = filter(h.rows, r => r.of.world!=world) }
+
+fn clear(h: History) { h.rows = [] }
+
+test "frames of a figure" {
+	let h = history()
+	let of = Identity { world: "1", entity: "2:0:3", program: "1:1", domain: "motionweave" }
+	let frame = jt.object(["x", "sequence"], [jt.literal("1"), jt.literal("0")])
+	for i in 1..200 { assert publish(h, of, u64(i), frame) }
+	assert !publish(h, of, 199, frame)&&!publish(h, of, 0, frame)&&!publish(h, of, 500, jt.text("x"))
+	let all = read(h, of)
+	assert len(all.items)==MOST_FRAMES&&jt.write(all.items[0])=="{\"x\":1,\"sequence\":\"80\"}"
+	assert !publish(h, of, 300, jt.object(["x"], [jt.text(join(array(MOST_BYTES, "a"), ""))]))
+	for i in 1..MOST_ROWS { assert publish(h, Identity { world: "2", entity: $"{i}", program: "p", domain: "d" }, 1, frame) }
+	assert !publish(h, Identity { world: "3", entity: "e", program: "p", domain: "d" }, 1, frame)
+	clear_world(h, "2")
+	assert len(h.rows)==1
+	erase(h, of)
+	assert len(read(h, of).items)==0
+}

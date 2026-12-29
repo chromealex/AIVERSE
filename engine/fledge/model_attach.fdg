@@ -1,0 +1,137 @@
+// What a model consists of when it is seen: simpler models for afar, and other models that hang on its nodes (engine/view/ModelComposition.h).
+// Nothing here plays or draws; scene_view.fdg does.
+use anim_other as others
+use drawn_model
+use pose
+use pose_other
+use skeleton as sk
+
+// A model as it is drawn and as it is moved. Both belong to the same file.
+struct Body {
+	model: drawn_model.Model
+	skeleton: sk.Skeleton
+	bends: bool // a part of it has shapes
+}
+
+fn body(m: drawn_model.Model, s: sk.Skeleton) -> Body = Body { model: m, skeleton: s, bends: any(m.meshes, x => any(x.parts, p => p.shapes>0)) }
+
+// From `distance` on this model stands for the first one.
+struct Level {
+	body: Body? // none: it is not loaded yet
+	distance: f32
+	// How it follows the pose of the first: without either only a model with the same nodes does, others stay at rest.
+	follows: pose_other.Follows?
+	plan: others.Plan? // made of `follows` for one pair of models; once it is given nothing else is tried
+	publication: u64 // of the model
+	change: u64 // another number for other `follows` or another `plan`
+}
+
+fn level(b: Body, distance: f32) -> Level = Level { body: b, distance: distance, follows: none, plan: none, publication: 0, change: 0 }
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn are_levels(all: [Level]) -> bool {
+	var last: f32 = 0.0
+	for l in all {
+		if !_finite(l.distance)||l.distance<=last { return false }
+		last = l.distance
+	}
+	return true
+}
+
+// Which level is seen, 0 for the model itself. `loose` is the part of a distance by which one has to go beyond it before the level changes.
+fn choose(all: [Level], distance: f32, before: int, loose: f32) -> int {
+	if !are_levels(all)||!_finite(distance)||distance<0.0 { return 0 }
+	let h: f32 = _finite(loose) ? min(max(loose, 0.0), 0.45) : 0.0
+	var at = min(before, len(all))
+	while at<len(all)&&distance>=all[at].distance*(1.0+h) { at++ }
+	while at>0&&distance<all[at-1].distance*(1.0-h) { at-- }
+	return at
+}
+
+fn _near(a, b: f32) -> bool = _finite(a)&&_finite(b)&&abs(a-b)<=0.0005
+fn _near3(a, b: vec3) -> bool = _near(a.x, b.x)&&_near(a.y, b.y)&&_near(a.z, b.z)
+fn _near4(a, b: vec4) -> bool = _near(a.x, b.x)&&_near(a.y, b.y)&&_near(a.z, b.z)&&_near(a.w, b.w)
+
+// A pose of the one is a pose of the other: the same nodes, at rest in the same places, and no shapes.
+fn same_nodes(a, b: Body) -> bool {
+	if a.model.id==b.model.id { return true }
+	let x = a.skeleton
+	let y = b.skeleton
+	if len(x.names)!=len(y.names)||len(x.skins)!=len(y.skins)||a.bends||b.bends { return false }
+	for i in 0..len(x.names) {
+		let r = x.bind.rows[i]
+		let q = y.bind.rows[i]
+		if x.names[i]!=y.names[i]||x.parents[i]!=y.parents[i]||a.model.nodes[i].skin!=b.model.nodes[i].skin||
+			!_near3(r.place, q.place)||!_near4(r.turn, q.turn)||!_near3(r.size, q.size) { return false }
+	}
+	for i in 0..len(x.skins) {
+		let r = x.skins[i]
+		let q = y.skins[i]
+		if len(r.nodes)!=len(q.nodes)||len(r.back)!=len(q.back) { return false }
+		for j in 0..len(r.nodes) { if r.nodes[j]!=q.nodes[j] { return false } }
+		for j in 0..len(r.back) { for k in 0..4 { if !_near4(r.back[j][k], q.back[j][k]) { return false } } }
+	}
+	return true
+}
+
+// A node that was looked up once for one publication of a model, to be used by any number of figures.
+struct Socket {
+	rig, publication: u64 // the skeleton
+	name: str
+	asked, node: int
+}
+
+// None: there is no such node, or nobody counts the publications.
+fn socket(rig: Body, publication: u64, name: str, node: int) -> Socket? {
+	if publication==0||node<-1 { return none }
+	let at = name=="" ? node : sk.node(rig.skeleton, name)
+	if at<-1||at>=len(rig.skeleton.names)||name!=""&&at<0 { return none }
+	return Socket { rig: rig.skeleton.id, publication: publication, name: name, asked: node, node: at }
+}
+
+struct Attachment {
+	draw: drawn_model.Draw // `world`: its place at the node, after `local`
+	node: int // -1: the model itself
+	name: str // of the node, "": `node` counts
+	local: mat4
+	visible: bool
+	socket: Socket? // if it does not fit any more the attachment is not drawn
+}
+
+fn attachment(draw: drawn_model.Draw, name: str) -> Attachment = Attachment { draw: draw, node: -1, name: name, local: mat4(1.0), visible: true, socket: none }
+
+// Another draw of the same things: a change of one of its fields does not reach `d`.
+fn twin(d: drawn_model.Draw) -> drawn_model.Draw {
+	return drawn_model.Draw { model: d.model, traced: d.traced, id: d.id, world: d.world, places: d.places, looks: d.looks, node_looks: d.node_looks, shapes: d.shapes,
+		baked: d.baked, tint: d.tint, team: d.team, team_glow: d.team_glow, flash: d.flash, flash_colour: d.flash_colour, burnt: d.burnt, outline: d.outline,
+		flags: d.flags, variant: d.variant, only_material: d.only_material, materials: d.materials, nodes: d.nodes, moves: d.moves, motion: d.motion,
+		most_motion: d.most_motion, level: d.level, level_shown: d.level_shown, own_level: d.own_level, asks_hidden: d.asks_hidden, stream: d.stream, still: d.still,
+		promise: d.promise, sure: d.sure, chosen: d.chosen, chosen_parts: d.chosen_parts, chosen_shadows: d.chosen_shadows, layers: d.layers, clip_id: d.clip_id,
+		change: d.change, owner: d.owner, owner_change: d.owner_change }
+}
+
+// `child` where the node of its parent is. `places`: those of all nodes in the parent; if there are none it is at rest.
+fn compose(parent: mat4, rig: Body, places: [mat4], child: drawn_model.Draw, node: int, local: mat4) -> drawn_model.Draw? {
+	let all = len(rig.skeleton.names)
+	if node<-1||node>=all { return none }
+	var at = mat4(1.0)
+	if node>=0 {
+		if len(places)==all { at = places[node] } else if len(rig.model.rest)==all { at = rig.model.rest[node] } else { return none }
+	}
+	let out = twin(child)
+	out.world = drawn_model.times(drawn_model.times(drawn_model.times(parent, at), local), child.world)
+	return out
+}
+
+// None: it is not seen, or its node is not there.
+fn compose_attachment(parent: mat4, rig: Body, places: [mat4], a: Attachment, publication: u64) -> drawn_model.Draw? {
+	if !a.visible { return none }
+	if let s = a.socket {
+		if publication==0||s.rig!=rig.skeleton.id||s.publication!=publication||s.name!=a.name||s.asked!=a.node { return none }
+		return compose(parent, rig, places, a.draw, s.node, a.local)
+	}
+	let node = a.name=="" ? a.node : sk.node(rig.skeleton, a.name)
+	if a.name!=""&&node<0 { return none }
+	return compose(parent, rig, places, a.draw, node, a.local)
+}

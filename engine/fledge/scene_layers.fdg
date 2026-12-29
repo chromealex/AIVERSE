@@ -1,0 +1,103 @@
+// What a frame consists of, in order: each part has a name and a function that draws it (engine/view/SceneLayers.h, SceneLayerProviders.h).
+// The kind is for the tools; the order is always that of adding.
+
+enum LayerKind { Background, Geometry, Effects, Overlay, Post }
+
+struct Layer {
+	name: str
+	kind: LayerKind
+	on: bool
+	draw: fn()
+}
+
+struct LayerCounts { scheduled, drawn, off: int }
+
+// For one frame.
+struct Layers {
+	list: [Layer]
+	drawing: bool
+}
+
+fn layers() -> Layers = Layers { list: [], drawing: false }
+
+fn add(l: Layers, name: str, kind: LayerKind, on: bool, draw: fn()) -> ! {
+	if l.drawing { fail("ViewLayerQueue: cannot append while executing") }
+	if name=="" { fail("scene layer label empty") }
+	push(l.list, Layer { name: name, kind: kind, on: on, draw: draw })
+}
+
+fn clear(l: Layers) -> ! {
+	if l.drawing { fail("ViewLayerQueue: cannot clear while executing") }
+	l.list = []
+}
+
+// Draws them all and forgets them.
+fn draw(l: Layers) -> LayerCounts! {
+	if l.drawing { fail("ViewLayerQueue: nested execution is forbidden") }
+	let list = l.list
+	l.list = []
+	l.drawing = true
+	let out = LayerCounts { scheduled: len(list), drawn: 0, off: 0 }
+	for x in list {
+		if x.on {
+			x.draw()
+			out.drawn += 1
+		} else { out.off += 1 }
+	}
+	l.drawing = false
+	return out
+}
+
+struct FrameInfo {
+	seconds: f64
+	step: f32
+	change: u64
+}
+
+// Adds layers in every frame.
+struct Source {
+	name: str
+	on: bool
+	give: fn(Layers, FrameInfo)
+}
+
+fn add_source(all: [Source], name: str, on: bool, give: fn(Layers, FrameInfo)) -> ! {
+	if name=="" { fail("View layer provider needs name") }
+	if any(all, s => s.name==name) { fail("duplicate View layer provider") }
+	push(all, Source { name: name, on: on, give: give })
+}
+
+fn turn(all: [Source], name: str, on: bool) -> bool {
+	for s in all {
+		if s.name==name {
+			s.on = on
+			return true
+		}
+	}
+	return false
+}
+
+fn collect(all: [Source], l: Layers, f: FrameInfo) {
+	for s in all { if s.on { s.give(l, f) } }
+}
+
+test "layers in their order" {
+	let l = layers()
+	let seen: [str] = []
+	let all: [Source] = []
+	add_source(all, "sky", true, (q, f) => _tell(q, "sky", f.step>0.0, seen))?
+	add_source(all, "units", true, (q, f) => _tell(q, $"units {f.change}", true, seen))?
+	add_source(all, "tools", false, (q, f) => _tell(q, "tools", true, seen))?
+	if let _ = add_source(all, "sky", true, (q, f) => _tell(q, "", true, seen)) { assert false } else e { assert e=="duplicate View layer provider" }
+	assert turn(all, "tools", true)&&!turn(all, "none", true)&&turn(all, "units", false)&&turn(all, "units", true)
+	collect(all, l, FrameInfo { seconds: 1.0, step: 0.0, change: 7 })
+	let n = draw(l)?
+	assert n.scheduled==3&&n.drawn==2&&n.off==1&&join(seen, ",")=="units 7,tools"
+	assert draw(l)?.scheduled==0
+	if let _ = add(l, "", LayerKind.Post, true, () => push(seen, "x")) { assert false } else e { assert e=="scene layer label empty" }
+	clear(l)?
+}
+
+fn _tell(l: Layers, name: str, on: bool, seen: [str]) {
+	if let _ = add(l, name, LayerKind.Geometry, on, () => push(seen, name)) {}
+}

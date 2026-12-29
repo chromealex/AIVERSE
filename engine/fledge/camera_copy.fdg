@@ -1,0 +1,164 @@
+// Everything that one picture has drawn, kept for this frame so that other cameras can draw it again without playing any figure once more
+// (engine/view/CameraModelSnapshot.h). Models and buffers still belong to the game and have to be there until the last camera is done.
+use drawn_model
+use model_attach as attach
+use scene_view as views
+use skeleton as sk
+
+struct _Kept {
+	draw: drawn_model.Draw
+	of_scene: bool // the geometry of the scene hands this one on itself
+}
+
+struct _Ready {
+	view: views.View
+	object: views.Object
+}
+
+// What is not a model.
+enum Shape {
+	Plain(views.MeshDraw) // also with an outline
+	Edge(views.Line)
+	Face(views.Triangle)
+	Water(fn(views.Painter)) // the owner of the water draws it again
+}
+
+struct Copy {
+	most: int // of each kind
+	dropped: long // that had no room
+	draws: [_Kept]
+	ready: [_Ready]
+	shapes: [Shape]
+	is_ready: {u64: bool} // the `id` of the draws that `ready` stands for
+}
+
+fn new_copy(most: int) -> Copy {
+	let is_ready: {u64: bool} = {}
+	return Copy { most: most, dropped: 0, draws: [], ready: [], shapes: [], is_ready: is_ready }
+}
+
+fn clear(c: Copy) {
+	let is_ready: {u64: bool} = {}
+	c.dropped = 0
+	c.draws = []
+	c.ready = []
+	c.shapes = []
+	c.is_ready = is_ready
+}
+
+// A draw that no later change of the game reaches.
+fn copied(d: drawn_model.Draw) -> drawn_model.Draw {
+	let out = attach.twin(d)
+	out.still = none
+	out.places = copy(d.places)
+	out.looks = map(d.looks, l => drawn_model.copied(l))
+	out.node_looks = copy(d.node_looks)
+	out.shapes = map(d.shapes, s => copy(s))
+	out.materials = copy(d.materials)
+	out.nodes = copy(d.nodes)
+	out.chosen_parts = copy(d.chosen_parts)
+	out.chosen_shadows = copy(d.chosen_shadows)
+	if let b = d.baked {
+		out.baked = drawn_model.Baked { first: b.first, second: b.second, first_time: b.first_time, second_time: b.second_time, mix: b.mix, first_loops: b.first_loops,
+			second_loops: b.second_loops }
+	}
+	return out
+}
+
+fn _room(c: Copy, now: int) -> bool {
+	if now<c.most { return true }
+	c.dropped += 1
+	return false
+}
+
+fn add(c: Copy, d: drawn_model.Draw, of_scene: bool) {
+	if _room(c, len(c.draws)) { push(c.draws, _Kept { draw: copied(d), of_scene: of_scene }) }
+}
+
+fn add_shape(c: Copy, s: Shape) {
+	if _room(c, len(c.shapes)) { push(c.shapes, s) }
+}
+
+// Collects a picture while it is drawn by `to`.
+fn collecting(c: Copy, to: views.Painter) -> views.Painter {
+	return views.Painter { eye: to.eye, whole: to.whole,
+		model: d => _model(c, to, d), mesh: m => _shape(c, Shape.Plain(m), () => to.mesh(m)),
+		line: l => _shape(c, Shape.Edge(l), () => to.line(l)), triangle: t => _shape(c, Shape.Face(t), () => to.triangle(t)) }
+}
+
+fn _model(c: Copy, to: views.Painter, d: drawn_model.Draw) {
+	add(c, d, false)
+	to.model(d)
+}
+
+fn _shape(c: Copy, s: Shape, then: fn()) {
+	add_shape(c, s)
+	then()
+}
+
+// An object before its level of detail is chosen: each camera chooses its own. `v` has its pose. The draw with the same `id` is not drawn again.
+fn add_object(c: Copy, v: views.View, o: views.Object) {
+	if o.id==0 { return }
+	if let d = o.draw {
+		if !_room(c, len(c.ready)) { return }
+		var given: views.Posed? = none
+		if let p = o.given { given = views.Posed { local: sk.copied(p.local), places: copy(p.places) } }
+		let holds = map(o.holds, h => attach.Attachment { draw: copied(h.draw), node: h.node, name: h.name, local: h.local, visible: h.visible, socket: h.socket })
+		push(c.ready, _Ready { view: v, object: views.Object { id: o.id, generation: o.generation, draw: copied(d), body: o.body, world: o.world, given: given, graph: o.graph,
+			wishes: o.wishes, matters: o.matters, visible: o.visible, rig: o.rig, levels: copy(o.levels), loose: o.loose, holds: holds, publication: o.publication } })
+		c.is_ready[d.id!=0 ? d.id : o.id] = true
+	}
+}
+
+fn is_ready(c: Copy, id: u64) -> bool = id!=0&&has(c.is_ready, id)
+
+fn draw_shapes(c: Copy, to: views.Painter) {
+	for s in c.shapes {
+		match s {
+			Plain(m) => to.mesh(m)
+			Edge(l) => to.line(l)
+			Face(t) => to.triangle(t)
+			Water(f) => f(to)
+		}
+	}
+}
+
+// All of it for another camera, whose picture has begun. `camera`: its own number, for the levels of detail.
+fn draw(c: Copy, to: views.Painter, camera: u64) {
+	draw_shapes(c, to)
+	for k in c.draws { if !is_ready(c, k.draw.id) { to.model(attach.twin(k.draw)) } }
+	for r in c.ready { views.draw_object(r.view, to, r.object, camera, none) }
+}
+
+// Whether the draws can be drawn again just as they were, with the levels of the first picture. `chooses`: the renderer of the other camera chooses
+// levels, joins draws or lets the card choose by itself. `without_scene`: the draws of the geometry of the scene are left out.
+fn can_draw_same(c: Copy, chooses, without_scene: bool) -> bool {
+	if c.dropped>0||chooses { return false }
+	for k in c.draws {
+		if without_scene&&k.of_scene { continue }
+		let d = k.draw
+		if d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0||d.model.alias { return false }
+	}
+	return true
+}
+
+fn draw_same(c: Copy, to: views.Painter, chooses, without_scene: bool) -> bool {
+	if !can_draw_same(c, chooses, without_scene) { return false }
+	for k in c.draws { if !without_scene||!k.of_scene { to.model(attach.twin(k.draw)) } }
+	return true
+}
+
+// The materials that this frame uses instead of those of a model: their pictures have to stay.
+fn looks_of(c: Copy, model: u64) -> [[drawn_model.Look]] {
+	let out: [[drawn_model.Look]] = []
+	for k in c.draws { _looks(out, k.draw, model) }
+	for r in c.ready {
+		if let d = r.object.draw { _looks(out, d, model) }
+		for h in r.object.holds { _looks(out, h.draw, model) }
+	}
+	return out
+}
+
+fn _looks(out: [[drawn_model.Look]], d: drawn_model.Draw, model: u64) {
+	if d.model.id==model&&len(d.looks)>0 { push(out, d.looks) }
+}

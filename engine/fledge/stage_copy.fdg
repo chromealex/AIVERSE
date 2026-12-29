@@ -1,0 +1,60 @@
+// A second stage with the same figures in the same moment: a frame is made ready there and thrown away if something goes wrong, and the first one
+// has not changed. Graphs, skeletons and montages never change, so both use the same ones.
+use anim_face as faces
+use anim_graph as ag
+use anim_montage as montages
+use anim_sources as sources
+use anim_wishes as hopes
+use anim_world as stages
+use ecs_world
+use pose
+use skeleton as sk
+
+fn _fill[T](to, from: ecs_world.Pool[T], data: [T]) {
+	to.slot = copy(from.slot)
+	to.owner = copy(from.owner)
+	to.data = data
+}
+
+fn _player(p: stages.Player) -> stages.Player {
+	var playing: ag.Playing? = none
+	if let now = p.playing { playing = ag.copied(now) }
+	return stages.Player { playing: playing, restart: p.restart, pending: p.pending, tries: p.tries, taken: p.taken, declined: p.declined, published: p.published }
+}
+
+fn _recovery(r: stages.Recovery) -> stages.Recovery {
+	return stages.Recovery { from: sk.copied(r.from), seconds: r.seconds, asked: r.asked, left: copy(r.left), time: r.time, all: r.all }
+}
+
+fn _face(f: stages.FaceLayer) -> stages.FaceLayer {
+	return stages.FaceLayer { face: f.face, controls: hopes.copied(f.controls), now: faces.copied(f.now), weight: f.weight, enabled: f.enabled }
+}
+
+// Nobody measures the figures of the second one.
+fn stage(s: stages.Stage) -> stages.Stage {
+	let out = stages.stage()
+	let w = out.world.entities
+	let from = s.world.entities
+	w.gens = copy(from.gens)
+	w.alive = copy(from.alive)
+	w.free = copy(from.free)
+	w.later = copy(from.later)
+	_fill(out.assets, s.assets, map(s.assets.data, a => stages.Asset { skeleton: a.skeleton, graph: a.graph, game: a.game }))
+	_fill(out.wishes, s.wishes, map(s.wishes.data, x => hopes.copied(x)))
+	_fill(out.players, s.players, map(s.players.data, p => _player(p)))
+	_fill(out.shown, s.shown, map(s.shown.data, x => stages.Shown { local: sk.copied(x.local), places: copy(x.places), valid: x.valid }))
+	_fill(out.told, s.told, map(s.told.data, t => stages.Told { marks: copy(t.marks) }))
+	_fill(out.slots, s.slots, map(s.slots.data, x => stages.Slots { players: map(x.players, p => montages.copied(p)), told: copy(x.told) }))
+	_fill(out.physical, s.physical, map(s.physical.data, p => stages.Physical { local: sk.copied(p.local), parts: copy(p.parts), weight: p.weight, enabled: p.enabled }))
+	_fill(out.recoveries, s.recoveries, map(s.recoveries.data, r => _recovery(r)))
+	_fill(out.faces, s.faces, map(s.faces.data, f => _face(f)))
+	_fill(out.phases, s.phases, map(s.phases.data, p => stages.Phase { part: p.part }))
+	_fill(out.budgets, s.budgets, map(s.budgets.data, b => stages.Budget { interval: b.interval, elapsed: b.elapsed, visible: b.visible }))
+	_fill(out.status, s.status, map(s.status.data, t => stages.Status { state: t.state, fault: t.fault, healthy: t.healthy, updates: t.updates, evaluations: t.evaluations }))
+	_fill(out.hints, s.hints, map(s.hints.data, h => stages.Hint { times: h.times, alone: h.alone }))
+	_fill(out.matters, s.matters, map(s.matters.data, m => stages.Matters { pixels: m.pixels, importance: m.importance, visible: m.visible, always: m.always }))
+	return out
+}
+
+// Who is who on that stage. What stands behind an `id` is never changed, only replaced.
+fn bridge(b: sources.Bridge) -> sources.Bridge = sources.Bridge { links: copy(b.links), gone: copy(b.gone), calls: b.calls }

@@ -1,0 +1,412 @@
+// Scenes by chance: figures and things that change from frame to frame, seen by several cameras. NOT compared yet with the engine's C++ (View.h,
+// ModelComposition.h, CameraModelSnapshot.h): the sum here was made by these modules themselves. docs/agent-handoffs/fledge-view-scenes.md says how to compare.
+use anim_graph as ag
+use anim_other as others
+use anim_sources as sources
+use anim_trial
+use anim_wishes as hopes
+use anim_world as stages
+use camera_copy as copies
+use capture_trial as trial
+use drawn_model
+use gpu
+use json
+use model_attach as attach
+use model_draft
+use model_trial
+use pose
+use scene_view as views
+use skeleton as sk
+
+const _GRAPH = "{\"parameters\":{\"speed\":0.4},\"nodes\":[{\"id\":\"a\",\"kind\":\"clip\",\"clip\":\"c0\"},{\"id\":\"b\",\"kind\":\"clip\",\"clip\":\"c1\"},"+
+	"{\"id\":\"c\",\"kind\":\"blend\",\"a\":\"a\",\"b\":\"b\",\"parameter\":\"speed\"}],\"output\":\"c\"}"
+
+const BODIES = 6
+
+struct Scene {
+	d: trial.Dice // what is taken
+	out: trial.Dice // the sum of what is seen
+	exact: bool // each bit counts; else the last ones do not, they are those of the platform
+	bodies: [attach.Body]
+	graphs: [ag.Graph]
+	things: [views.Object]
+	faults: int
+}
+
+fn _model(id: u64, nodes: [model_draft.Node], skins: [model_draft.Skin], shapes: int, rest: [mat4]) -> drawn_model.Model {
+	let part = model_trial.empty_mesh()
+	push(part.parts, drawn_model.Part { first: 0, count: 3, first_vertex: 0, vertices: 3, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0),
+		shapes: shapes, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() })
+	return drawn_model.Model { id: id, path: "", nodes: map(nodes, n => drawn_model.Node { mesh: n.mesh, skin: n.skin, loose: false, bent: [] }), order: [], rest: rest,
+		meshes: [part], looks: [], skins: [], rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: false,
+		in_clusters: false, alias: false, vertices: 0, indices: 0, shapes: 0, page: 0, base_vertex: 0, first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 30.0, baked: [],
+		has_baked: false, clips: 0, shapes_wide: 0, shape_change: 0, look_change: 0 }
+}
+
+// The nodes of `like` with a small change, or new ones.
+fn _nodes(d: trial.Dice, like: [model_draft.Node]) -> [model_draft.Node] {
+	let out: [model_draft.Node] = []
+	if len(like)==0||trial.pick(d, 3)==0 {
+		let count = 1+trial.pick(d, 6)
+		for i in 0..count {
+			let n = model_draft.node($"n{i}", i==0 ? -1 : trial.pick(d, i), trial.pick(d, 4)-1<0 ? -1 : 0)
+			n.at = anim_trial.place(d)
+			n.turn = anim_trial.turn(d)
+			n.size = vec3(1.0+f32(trial.pick(d, 3))*0.25)
+			push(out, n)
+		}
+		return out
+	}
+	for n in like {
+		let m = model_draft.node(n.name, n.parent, n.mesh)
+		m.at = n.at
+		m.turn = n.turn
+		m.size = n.size
+		push(out, m)
+	}
+	let which = trial.pick(d, 6)
+	let at = trial.pick(d, len(out))
+	if which==1 { out[at].at.x += 0.0002 }
+	if which==2 { out[at].at.y += 0.01 }
+	if which==3 { out[at].name = "other" }
+	if which==4 { push(out, model_draft.node("more", at, -1)) }
+	return out
+}
+
+fn _clip(d: trial.Dice, name: str, nodes: int) -> model_draft.Clip {
+	let c = model_draft.clip(name, 1.0)
+	for i in 0..nodes {
+		let turns: [f32] = []
+		let places: [f32] = []
+		let bends: [f32] = []
+		for _ in 0..3 {
+			let q = anim_trial.turn(d)
+			for v in [q.x, q.y, q.z, q.w] { push(turns, v) }
+			let p = anim_trial.place(d)
+			for v in [p.x, p.y, p.z] { push(places, v) }
+			push(bends, trial.part(d))
+			push(bends, trial.part(d))
+		}
+		push(c.channels, model_draft.Channel { node: i, path: model_draft.Path.Turn, join: model_draft.Join.Lines, times: [0.0, 0.5, 1.0], values: turns })
+		push(c.channels, model_draft.Channel { node: i, path: model_draft.Path.Place, join: model_draft.Join.Lines, times: [0.0, 0.5, 1.0], values: places })
+		push(c.channels, model_draft.Channel { node: i, path: model_draft.Path.Bend, join: model_draft.Join.Lines, times: [0.0, 0.5, 1.0], values: bends })
+	}
+	return c
+}
+
+fn _body(d: trial.Dice, id: u64, like: [model_draft.Node], made: [[model_draft.Node]]) -> attach.Body {
+	let nodes = _nodes(d, like)
+	push(made, nodes)
+	let shapes = trial.pick(d, 4)==0 ? 2 : 0
+	let skins: [model_draft.Skin] = []
+	if trial.pick(d, 3)==0 {
+		let far = f32(trial.pick(d, 2))
+		push(skins, model_draft.Skin { name: "", nodes: range(0, len(nodes)), back: map(nodes, n => _shifted(far)) })
+		for n in nodes { n.skin = 0 }
+	}
+	let clips = [_clip(d, "c0", len(nodes)), _clip(d, "c1", len(nodes))]
+	let s = sk.of(id, nodes, clips, skins)
+	for i in 0..len(nodes) { s.shape_counts[i] = nodes[i].mesh<0 ? -1 : shapes }
+	return attach.body(_model(id, nodes, skins, shapes, sk.places(s, s.bind)), s)
+}
+
+fn _shifted(far: f32) -> mat4 = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(far, 0.0, 0.0, 1.0))
+
+fn _world(d: trial.Dice) -> mat4 {
+	let p = anim_trial.place(d)
+	let size: f32 = 1.0+f32(trial.pick(d, 3))
+	return mat4(vec4(size, 0.0, 0.0, 0.0), vec4(0.0, size, 0.0, 0.0), vec4(0.0, 0.0, size, 0.0), vec4(p.x*8.0, p.y, p.z*8.0, 1.0))
+}
+
+fn _draw(s: Scene, body: int) -> drawn_model.Draw {
+	let d = s.d
+	let out = drawn_model.new_draw(s.bodies[body].model, _world(d))
+	out.variant = trial.pick(d, 3)-1
+	if trial.pick(d, 3)==0 { out.looks = [drawn_model.plain_look()] }
+	if trial.pick(d, 4)==0 { out.id = u64(1000+trial.pick(d, 5)) }
+	out.tint.x = trial.part(d)
+	return out
+}
+
+fn _posed(s: Scene, b: attach.Body) -> views.Posed {
+	let p = sk.at_rest(b.skeleton)
+	sk.sample(b.skeleton, 0, trial.part(s.d), p, 1.0, [])
+	return views.Posed { local: p, places: sk.places(b.skeleton, p) }
+}
+
+fn _level(s: Scene, rig: attach.Body, distance: f32) -> attach.Level {
+	let d = s.d
+	let b = s.bodies[trial.pick(d, BODIES)]
+	let l = attach.level(b, distance)
+	l.publication = u64(trial.pick(d, 3))
+	l.change = u64(trial.pick(d, 1000000)) // the C++ compares pointers, each time others
+	let how = trial.pick(d, 4)
+	if how>=2 {
+		let m = others.by_names(rig.skeleton, b.skeleton, 1.0+f32(trial.pick(d, 2))*0.5)
+		if trial.pick(d, 6)==0 { m.nodes[trial.pick(d, len(m.nodes))] = -1 }
+		if how==2 { l.follows = m } else { l.plan = others.plan(rig.skeleton, b.skeleton, m, u64(1+trial.pick(d, 2)), u64(1+trial.pick(d, 2))) }
+	}
+	if trial.pick(d, 6)==0 { l.body = none }
+	return l
+}
+
+fn _hold(s: Scene, rig: attach.Body, publication: u64) -> attach.Attachment {
+	let d = s.d
+	let draw = _draw(s, trial.pick(d, BODIES))
+	let names = ["", "n0", "n2", "more", "nobody"]
+	let a = attach.attachment(draw, names[trial.pick(d, 5)])
+	a.node = trial.pick(d, 8)-1
+	a.local = _world(d)
+	a.visible = trial.pick(d, 8)>0
+	if trial.pick(d, 3)==0 {
+		let counted = trial.pick(d, 4)==0 ? publication+1 : publication
+		a.socket = attach.socket(rig, counted, a.name, a.node)
+		if trial.pick(d, 6)==0 { a.node = 0 }
+	}
+	return a
+}
+
+fn _thing(s: Scene, id: u64) -> views.Object {
+	let d = s.d
+	let b = s.bodies[trial.pick(d, BODIES)]
+	let draw = _draw(s, int(b.model.id)-1)
+	let o = views.object(id, b, draw.world)
+	o.draw = draw
+	o.generation = u64(trial.pick(d, 2))
+	o.publication = u64(trial.pick(d, 3))
+	o.loose = f32(trial.pick(d, 5))*0.125
+	if trial.pick(d, 3)==0 { o.rig = s.bodies[trial.pick(d, BODIES)] }
+	if trial.pick(d, 10)==0 { // only what hangs on it
+		o.draw = none
+		o.body = none
+	}
+	_play(s, o)
+	_deck(s, o)
+	return o
+}
+
+fn _play(s: Scene, o: views.Object) {
+	let how = trial.pick(s.d, 4)
+	o.graph = none
+	o.given = none
+	if let r = views.rig_of(o) {
+		if how<2&&o.id>0 { o.graph = s.graphs[int(r.model.id)-1] }
+		if how==2 { o.given = _posed(s, r) }
+	}
+}
+
+fn _deck(s: Scene, o: views.Object) {
+	let d = s.d
+	o.levels = []
+	o.holds = []
+	if let r = views.rig_of(o) {
+		var far: f32 = 0.0
+		for _ in 0..trial.pick(d, 4) {
+			far += f32(trial.pick(d, 12))*0.5
+			push(o.levels, _level(s, r, far))
+		}
+		for _ in 0..trial.pick(d, 3) { push(o.holds, _hold(s, r, o.publication)) }
+	}
+}
+
+fn scene(seed: int, exact: bool) -> Scene! {
+	let d = trial.dice(seed)
+	let s = Scene { d: d, out: trial.dice(0), exact: exact, bodies: [], graphs: [], things: [], faults: 0 }
+	let made: [[model_draft.Node]] = []
+	for i in 0..BODIES {
+		let b = _body(d, u64(i+1), i==0 ? _no_nodes() : made[trial.pick(d, i)], made)
+		push(s.bodies, b)
+		push(s.graphs, ag.read(u64(i+1), b.skeleton, json.parse(_GRAPH)?, ag.no_library())?)
+	}
+	for i in 0..6 { push(s.things, _thing(s, i==5 ? u64(0) : u64(i+1))) }
+	return s
+}
+
+fn _no_nodes() -> [model_draft.Node] = []
+
+fn _change(s: Scene) {
+	let d = s.d
+	for i in 0..len(s.things) {
+		let o = s.things[i]
+		let how = trial.pick(d, 24)
+		if how==0 { s.things[i] = _thing(s, o.id) }
+		if how==1 { o.generation += 1 }
+		if how==2 { o.publication += 1 }
+		if how==3 { o.visible = !o.visible }
+		if how==4 { _deck(s, o) }
+		if how==5 { _play(s, o) }
+		if how==6 { o.loose = trial.part(d)*0.5 }
+		if how==7&&len(o.levels)>0 { o.levels[0].publication += 1 }
+		if how>=8&&how<16 { if let w = o.draw { w.world = _world(d) } }
+		let speed = trial.part(d)
+		let sent = hopes.set(o.wishes, "speed", speed)
+		assert sent
+		o.matters.pixels = f32(trial.pick(d, 200))
+	}
+}
+
+fn _number(s: Scene, x: f32) {
+	if s.exact { trial.add(s.out, x==0.0 ? 0 : gpu.bits(x)) } else { trial.add(s.out, long(round(x*64.0))) }
+}
+
+fn _long(s: Scene, x: u64) {
+	trial.add(s.out, long(x&0xffffffff))
+	trial.add(s.out, long(x>>32))
+}
+
+fn _matrix(s: Scene, m: mat4) {
+	for c in 0..4 { for v in [m[c].x, m[c].y, m[c].z, m[c].w] { _number(s, v) } }
+}
+
+fn _point(s: Scene, p: vec3) { for v in [p.x, p.y, p.z] { _number(s, v) } }
+
+fn _seen(s: Scene, d: drawn_model.Draw) {
+	_long(s, d.model.id)
+	_long(s, d.id)
+	trial.add(s.out, d.variant)
+	trial.add(s.out, len(d.looks))
+	_number(s, d.tint.x)
+	_matrix(s, d.world)
+	if len(d.places)!=len(d.model.nodes) {
+		trial.add(s.out, -1)
+		return
+	}
+	for m in d.places { _matrix(s, m) }
+	if d.model.meshes[0].parts[0].shapes==0 { return }
+	for i in 0..len(d.model.nodes) {
+		if d.model.nodes[i].mesh<0 { continue }
+		_number(s, d.shapes[i][0])
+		_number(s, d.shapes[i][1])
+	}
+}
+
+fn _painter(s: Scene, eye: vec3) -> views.Painter {
+	return views.Painter { eye: eye, whole: false, model: d => _seen(s, d), mesh: m => _mesh(s, m), line: l => _line(s, l), triangle: t => _triangle(s, t) }
+}
+
+fn _mesh(s: Scene, m: views.MeshDraw) {
+	trial.add(s.out, m.outlined ? 71 : 70)
+	trial.add(s.out, long(m.mesh.count))
+	_matrix(s, m.world)
+	_number(s, m.tint.x)
+	if m.outlined {
+		_number(s, m.outline.x)
+		return
+	}
+	trial.add(s.out, m.flags)
+	_number(s, m.shine)
+	_number(s, m.glow)
+}
+
+fn _line(s: Scene, l: views.Line) {
+	trial.add(s.out, long(l.colour))
+	_point(s, l.from)
+	_point(s, l.to)
+}
+
+fn _triangle(s: Scene, t: views.Triangle) {
+	trial.add(s.out, long(t.colour))
+	_point(s, t.a)
+	_point(s, t.b)
+	_point(s, t.c)
+}
+
+fn _numbers(s: Scene, v: views.View) {
+	let f = v.followed
+	for n in [f.planned, f.refused, f.same, f.mapped, f.at_rest, f.uncounted, f.expired, f.other_model, f.unusable] { trial.add(s.out, n) }
+	let i = v.did
+	let p = i.paces
+	let g = i.figures
+	for n in [i.visible, i.drawable, i.animated, g.created, g.updated, g.restarted, g.removed, g.other_models, p.full, p.medium, p.low, p.hidden] { trial.add(s.out, n) }
+}
+
+fn _packets(s: Scene) -> [views.Packet] {
+	let d = s.d
+	let out: [views.Packet] = []
+	for o in s.things {
+		push(out, views.Packet.Thing(o))
+		let what = trial.pick(d, 6)
+		let a = anim_trial.place(d)
+		let b = anim_trial.place(d)
+		let c = u32(trial.pick(d, 1000))
+		if what==0 { push(out, views.Packet.Edge(views.Line { from: a, to: b, colour: c })) }
+		if what==1 { push(out, views.Packet.Face(views.Triangle { a: a, b: b, c: a, colour: c })) }
+		if what==2 { push(out, views.Packet.Round(views.Ring { middle: a, radius: b.x, y: b.y, colour: c, sides: int(c)%9 })) }
+		if what==3 { push(out, views.Packet.Way(views.Strip { from: a, to: c%5==0 ? a : b, wide: b.z, y: b.y, colour: c })) }
+		if what>=4 {
+			let m = views.mesh_draw(views.Mesh { vertices: 1, indices: 2, count: long(c), low: vec3(0.0), high: vec3(0.0) }, _shifted(a.x))
+			m.tint.x = b.x
+			m.shine = b.y
+			m.outlined = what==5
+			m.outline.x = b.z
+			push(out, views.Packet.Plain(m))
+		}
+	}
+	return out
+}
+
+fn _frame(s: Scene, now: views.View) -> views.View {
+	let d = s.d
+	_change(s)
+	let how = trial.pick(d, 16)
+	if how==0 { trial.add(s.out, views.forget(now, [u64(1+trial.pick(d, 5)), 3])) }
+	if how==1 { trial.add(s.out, views.forget_to_reread(now, [u64(1+trial.pick(d, 5))])) }
+	if how==2 { views.forget_camera(now, u64(trial.pick(d, 3))) }
+	if how==3 { views.clear(now) }
+	if how==4 { trial.add(s.out, views.start_measuring(now, u64(1+trial.pick(d, 5)), 7, () => 0.0) ? 1 : 0) }
+	if how==5 { views.stop_measuring(now) }
+	var v = now
+	if trial.pick(d, 3)==0 { v = views.copied(now) }
+	let seconds = f32(1+trial.pick(d, 4))*0.03125
+	let packets = _packets(s)
+	let way = trial.pick(d, 8)
+	if way==0 { views.begin_given(v) }
+	if way==1 { _went(s, views.go_on_packets(v, packets, seconds)) }
+	if way>1 { _went(s, views.go_on(v, s.things, seconds)) }
+	for id in [1, 2, 3, 4, 5] { trial.add(s.out, views.is_measured(v, u64(id), 7) ? 1 : 0) }
+	let eye = anim_trial.place(d)*vec3(24.0, 4.0, 24.0)
+	let to = _painter(s, eye)
+	views.draw_packets(v, to, packets)
+	for camera in 1..3 {
+		let away = _painter(s, eye*f32(camera)*0.75)
+		for o in s.things { views.draw_object(v, away, o, u64(camera), (q, own) => trial.add(s.out, own ? 5 : 6)) }
+	}
+	if trial.pick(d, 3)==0 { _others(s, v, to) }
+	_numbers(s, v)
+	if v.frame!=now.frame&&trial.pick(d, 4)==0 { // that frame was thrown away: the first view goes on as if nothing had been
+		views.draw(now, to, s.things, 0)
+		_numbers(s, now)
+		return now
+	}
+	return v
+}
+
+fn _went(s: Scene, r: views.Did!) {
+	if let _ = r { trial.add(s.out, 1) } else e {
+		trial.add_text(s.out, e)
+		s.faults += 1
+	}
+}
+
+fn _others(s: Scene, v: views.View, to: views.Painter) {
+	let c = copies.new_copy(5+trial.pick(s.d, 20))
+	views.draw(v, copies.collecting(c, to), s.things, 0)
+	for o in s.things { if trial.pick(s.d, 2)==0 { copies.add_object(c, v, o) } }
+	trial.add(s.out, c.dropped)
+	copies.draw(c, _painter(s, to.eye*1.5), 2)
+	trial.add(s.out, copies.draw_same(c, to, false, false) ? 1 : 0)
+	for b in s.bodies { trial.add(s.out, len(copies.looks_of(c, b.model.id))) }
+}
+
+fn play(seed: int, exact: bool) -> Scene! {
+	let s = scene(seed, exact)?
+	var v = views.view(none)
+	for _ in 0..25 { v = _frame(s, v) }
+	return s
+}
+
+test "scenes by chance" {
+	let all = trial.dice(0)
+	for seed in 1..13 { trial.add(all, long(play(seed, false)?.out.sum&0xffffffff)) }
+	assert all.sum==9956802821546413249
+}

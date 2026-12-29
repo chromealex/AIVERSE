@@ -1,0 +1,659 @@
+// What a game shows: its figures, buildings and things as one list, once a frame (engine/view/View.h). Figures with a graph play it on a stage of their
+// own; each camera gets the poses that were made once, with a level of detail of its own; what hangs on a node goes with it. Nothing here knows
+// which game it is, and nothing of it counts for the game.
+use anim_graph as ag
+use anim_other as others
+use anim_sources as sources
+use anim_wishes as hopes
+use anim_world as stages
+use drawn_model
+use ecs
+use ecs_world
+use json_tree as jt
+use math
+use model_attach as attach
+use pose
+use skeleton as sk
+use stage_copy
+
+// A pose that somebody else has made.
+struct Posed {
+	local: pose.Pose
+	places: [mat4] // of the nodes, in the model
+}
+
+// The struct and what it leads to belong to the game; the view keeps none of it after the frame.
+struct Object {
+	id, generation: u64 // of what is shown, 0: nobody knows it again. Another thing with the same `id` has another generation
+	draw: drawn_model.Draw? // none: only what hangs on it is seen
+	body: attach.Body? // of the model of `draw`
+	world: mat4 // where there is no `draw`
+	given: Posed? // for things without a graph
+	graph: ag.Graph?
+	wishes: hopes.Wishes
+	matters: stages.Matters
+	visible: bool
+	rig: attach.Body? // that plays and has the nodes; none: `body`
+	levels: [attach.Level]
+	loose: f32 // attach.choose
+	holds: [attach.Attachment]
+	publication: u64 // of the rig: counted up when it is read anew, 0: nobody counts
+}
+
+fn object(id: u64, body: attach.Body, world: mat4) -> Object {
+	return Object { id: id, generation: 0, draw: drawn_model.new_draw(body.model, world), body: body, world: world, given: none, graph: none, wishes: hopes.none_yet(),
+		matters: stages.Matters { pixels: 0.0, importance: 1.0, visible: true, always: false }, visible: true, rig: none, levels: [], loose: 0.1, holds: [], publication: 0 }
+}
+
+fn rig_of(o: Object) -> attach.Body? {
+	if let r = o.rig { return r }
+	return o.body
+}
+
+// Triangles on the graphics card without a model.
+struct Mesh {
+	vertices, indices: int // buffers
+	count: long // indices
+	low, high: vec3
+}
+
+struct MeshDraw {
+	mesh: Mesh
+	world: mat4
+	tint: vec4
+	flags: int
+	shine, glow: f32
+	outlined: bool // with `outline` around it, over what covers it
+	outline: vec4
+}
+
+fn mesh_draw(m: Mesh, world: mat4) -> MeshDraw {
+	return MeshDraw { mesh: m, world: world, tint: vec4(1.0), flags: 0, shine: 0.25, glow: 0.0, outlined: false, outline: vec4(1.0) }
+}
+
+value struct Line {
+	from, to: vec3
+	colour: u32
+}
+
+value struct Triangle {
+	a, b, c: vec3
+	colour: u32
+}
+
+// Flat on the ground, at the height `y`.
+value struct Ring {
+	middle: vec3
+	radius, y: f32
+	colour: u32
+	sides: int
+}
+
+value struct Strip {
+	from, to: vec3
+	wide, y: f32
+	colour: u32
+}
+
+// Things of all kinds, drawn in their order.
+enum Packet {
+	Thing(Object)
+	Plain(MeshDraw)
+	Edge(Line)
+	Face(Triangle)
+	Round(Ring)
+	Way(Strip)
+}
+
+// The renderer of one picture. It copies what it keeps.
+struct Painter {
+	eye: vec3
+	whole: bool // it wants all models in full detail now
+	model: fn(drawn_model.Draw)
+	mesh: fn(MeshDraw)
+	line: fn(Line)
+	triangle: fn(Triangle)
+}
+
+struct Did {
+	figures: sources.Did
+	threads: stages.Did? // if several were asked to help
+	paces: stages.PaceCount
+	visible, drawable, animated: int
+}
+
+// Of this frame: how poses reached the models that are seen.
+struct Followed {
+	planned, refused: long // by a plan; the refused ones stand at rest
+	same, mapped, at_rest: long // the pose itself, by a map without a plan, neither
+	uncounted, expired, other_model, unusable: long // why they were refused
+}
+
+struct _Revision {
+	model, publication, change: u64
+	distance: f32
+	planned, follows: bool
+}
+
+struct _Chosen {
+	generation, publication, rig, model: u64
+	loose: f32
+	level: int
+	seen: u64 // in which frame
+	levels: [_Revision]
+}
+
+struct _ByCamera {
+	camera: u64
+	now: _Chosen
+}
+
+struct _Watched {
+	id, epoch: u64
+	owner, program: str
+}
+
+struct View {
+	stage: stages.Stage
+	bridge: sources.Bridge
+	threads: stages.Scheduler? // the same for this view and for those that are made ready from it
+	least_together: int // figures; below that one thread does all
+	paces: stages.Paces
+	did: Did
+	followed: Followed
+	frame: u64
+	chosen: {u64: _Chosen} // by the `id`
+	by_camera: {u64: [_ByCamera]}
+	watched: _Watched?
+}
+
+fn _nothing_done() -> Did {
+	return Did { figures: sources.Did { created: 0, updated: 0, restarted: 0, removed: 0, other_models: 0, kept: 0, declined: 0 }, threads: none,
+		paces: stages.PaceCount { full: 0, medium: 0, low: 0, hidden: 0, forced: 0 }, visible: 0, drawable: 0, animated: 0 }
+}
+
+fn _none_followed() -> Followed = Followed { planned: 0, refused: 0, same: 0, mapped: 0, at_rest: 0, uncounted: 0, expired: 0, other_model: 0, unusable: 0 }
+
+fn view(threads: stages.Scheduler?) -> View {
+	let chosen: {u64: _Chosen} = {}
+	let by_camera: {u64: [_ByCamera]} = {}
+	return View { stage: stages.stage(), bridge: sources.bridge(), threads: threads, least_together: 16, paces: stages.usual_paces(), did: _nothing_done(),
+		followed: _none_followed(), frame: 0, chosen: chosen, by_camera: by_camera, watched: none }
+}
+
+fn _twin(c: _Chosen) -> _Chosen {
+	return _Chosen { generation: c.generation, publication: c.publication, rig: c.rig, model: c.model, loose: c.loose, level: c.level, seen: c.seen, levels: copy(c.levels) }
+}
+
+// Another view in the same moment. A frame can be made ready there; until it takes the place of this one nothing has changed here.
+fn copied(v: View) -> View {
+	let out = view(v.threads)
+	out.stage = stage_copy.stage(v.stage)
+	out.bridge = stage_copy.bridge(v.bridge)
+	out.least_together = v.least_together
+	out.paces = v.paces
+	out.did = v.did
+	out.followed = _none_followed()
+	let f = v.followed
+	out.followed = Followed { planned: f.planned, refused: f.refused, same: f.same, mapped: f.mapped, at_rest: f.at_rest, uncounted: f.uncounted, expired: f.expired,
+		other_model: f.other_model, unusable: f.unusable }
+	out.frame = v.frame
+	for id in keys(v.chosen) { out.chosen[id] = _twin(v.chosen[id]) }
+	for id in keys(v.by_camera) { out.by_camera[id] = map(v.by_camera[id], c => _ByCamera { camera: c.camera, now: _twin(c.now) }) }
+	if let w = v.watched {
+		if let from = _player(v, w.id) { if let to = _player(out, w.id) { if ag.take_times(to, from) { out.watched = w } } }
+	}
+	return out
+}
+
+fn _model_id(b: attach.Body?) -> u64 {
+	if let x = b { return x.model.id }
+	return 0
+}
+
+fn _drawn_id(o: Object) -> u64 {
+	if let d = o.draw { return d.model.id }
+	return 0
+}
+
+fn _plays(o: Object) -> bool = o.graph!=none&&rig_of(o)!=none
+
+fn _source(o: Object) -> sources.Source? {
+	let g = o.graph?
+	let rig = rig_of(o)?
+	return sources.Source { id: o.id, generation: o.generation, publication: o.publication, skeleton: rig.skeleton, graph: g, wishes: o.wishes }
+}
+
+fn _unchosen() -> _Chosen = _Chosen { generation: 0, publication: 0, rig: 0, model: 0, loose: 0.1, level: 0, seen: 0, levels: [] }
+
+// The cameras that `stays` says no to are forgotten.
+fn _keep_cameras(v: View, stays: fn(_ByCamera) -> bool) {
+	for id in keys(v.by_camera) {
+		let left = filter(v.by_camera[id], c => stays(c))
+		if len(left)==0 { remove(v.by_camera, id) } else if len(left)<len(v.by_camera[id]) { v.by_camera[id] = left }
+	}
+}
+
+fn _forget_unseen(v: View, since, cameras_since: u64) {
+	for id in keys(v.chosen) { if v.chosen[id].seen<since { remove(v.chosen, id) } }
+	_keep_cameras(v, c => c.now.seen>=cameras_since)
+}
+
+fn _level_state(v: View, o: Object) {
+	if len(o.levels)==0 {
+		if has(v.chosen, o.id) { remove(v.chosen, o.id) }
+		return
+	}
+	if !has(v.chosen, o.id) { v.chosen[o.id] = _unchosen() }
+	let c = v.chosen[o.id]
+	let rig = _model_id(rig_of(o))
+	if c.generation!=o.generation||c.publication!=o.publication||c.rig!=rig||c.model!=_drawn_id(o) {
+		c.level = 0
+		c.levels = []
+	}
+	c.generation = o.generation
+	c.publication = o.publication
+	c.rig = rig
+	c.model = _drawn_id(o)
+	c.seen = v.frame
+}
+
+// Once a frame, before anything is drawn: the graphs of all objects go on. A list with a fault changes nothing.
+fn go_on(v: View, objects: [Object], seconds: f32) -> Did! {
+	let list: [sources.Source] = []
+	for o in objects {
+		if !_plays(o) { continue }
+		if o.id==0 { fail("View animation requires a stable nonzero object ID") }
+		if let s = _source(o) { push(list, s) }
+	}
+	let figures = sources.sync(v.bridge, v.stage, list, false)?
+	let did = _nothing_done()
+	did.figures = figures
+	v.did = did
+	v.followed = _none_followed()
+	v.frame += 1
+	for o in objects {
+		if o.visible { did.visible += 1 }
+		if o.visible&&o.draw!=none { did.drawable += 1 }
+		if o.id!=0 { _level_state(v, o) }
+		if _plays(o) { did.animated += 1 }
+	}
+	_forget_unseen(v, v.frame, v.frame-1)
+	for o in objects {
+		if !_plays(o) { continue }
+		let e = sources.find(v.bridge, o.id)
+		if !ecs_world.alive(v.stage.world.entities, e) { continue }
+		let m = o.matters
+		ecs_world.put(v.stage.matters, e, stages.Matters { pixels: m.pixels, importance: m.importance, visible: o.visible&&m.visible, always: m.always })
+	}
+	if let w = v.watched { if !is_measured(v, w.id, w.epoch) { stop_measuring(v) } }
+	did.paces = stages.set_paces(v.stage, v.paces)
+	if did.animated>=v.least_together {
+		if let by = v.threads {
+			did.threads = stages.go_on_together(v.stage, seconds, by)
+			return did
+		}
+	}
+	stages.go_on(v.stage, seconds)
+	return did
+}
+
+// The same for a mixed list. Do not call both in a frame.
+fn go_on_packets(v: View, packets: [Packet], seconds: f32) -> Did! {
+	let things: [Object] = []
+	for p in packets {
+		match p {
+			Thing(o) => push(things, o)
+			_ => {}
+		}
+	}
+	return go_on(v, things, seconds)?
+}
+
+// A frame whose poses were all made by others: only what is kept of levels of detail goes on.
+fn begin_given(v: View) {
+	v.followed = _none_followed()
+	let last = v.frame
+	v.frame += 1
+	_forget_unseen(v, last, last)
+}
+
+fn _revisions(all: [attach.Level]) -> [_Revision] {
+	return map(all, l => _Revision { model: _model_id(l.body), publication: l.publication, change: l.change, distance: l.distance, planned: l.plan!=none, follows: l.follows!=none })
+}
+
+fn _same_levels(kept: [_Revision], all: [attach.Level]) -> bool {
+	if len(kept)!=len(all) { return false }
+	for i in 0..len(all) {
+		let k = kept[i]
+		let l = all[i]
+		if k.model!=_model_id(l.body)||k.distance!=l.distance||k.publication!=l.publication||k.change!=l.change||k.planned!=(l.plan!=none)||k.follows!=(l.follows!=none) { return false }
+	}
+	return true
+}
+
+fn _state(v: View, id, camera: u64) -> _Chosen {
+	if camera==0 {
+		if !has(v.chosen, id) { v.chosen[id] = _unchosen() }
+		return v.chosen[id]
+	}
+	if !has(v.by_camera, id) { v.by_camera[id] = [] }
+	let all = v.by_camera[id]
+	for c in all { if c.camera==camera { return c.now } }
+	push(all, _ByCamera { camera: camera, now: _unchosen() })
+	return all[len(all)-1].now
+}
+
+// Which level this camera sees at that distance; it stays with it for a while. Camera 0 is the only one of a view that has one.
+fn choose_level(v: View, o: Object, distance: f32, camera: u64) -> int {
+	if len(o.levels)==0 { return 0 }
+	if o.id==0 { return attach.choose(o.levels, distance, 0, 0.0) }
+	let c = _state(v, o.id, camera)
+	let rig = _model_id(rig_of(o))
+	if c.generation!=o.generation||c.publication!=o.publication||c.rig!=rig||c.model!=_drawn_id(o)||c.loose!=o.loose||!_same_levels(c.levels, o.levels) {
+		c.level = 0
+		c.levels = _revisions(o.levels)
+	}
+	c.generation = o.generation
+	c.publication = o.publication
+	c.rig = rig
+	c.model = _drawn_id(o)
+	c.loose = o.loose
+	c.level = attach.choose(o.levels, distance, c.level, o.loose)
+	c.seen = v.frame
+	return c.level
+}
+
+fn _player(v: View, id: u64) -> ag.Playing? {
+	let p = stages.of(v.stage.players, sources.find(v.bridge, id))?
+	return p.playing
+}
+
+// The pose that the stage has made for this object, if it is still one of its model and graph.
+fn _played(v: View, o: Object, rig: attach.Body) -> Posed? {
+	let g = o.graph?
+	if g.skeleton.id!=rig.skeleton.id||!has(v.bridge.links, o.id) { return none }
+	let link = v.bridge.links[o.id]
+	if link.generation!=o.generation||link.publication!=o.publication { return none }
+	let a = stages.of(v.stage.assets, link.entity)?
+	let own = a.skeleton?
+	let shown = stages.of(v.stage.shown, link.entity)?
+	let nodes = len(rig.skeleton.names)
+	if own.id!=rig.skeleton.id||!stages.is_graph(a, g.id)||!shown.valid||len(shown.local.rows)!=nodes||len(shown.places)!=nodes { return none }
+	return Posed { local: shown.local, places: shown.places }
+}
+
+fn _pose_of(v: View, o: Object, rig: attach.Body?) -> Posed? {
+	let r = rig?
+	if o.graph!=none { return _played(v, o, r) }
+	let p = o.given?
+	let nodes = len(r.skeleton.names)
+	if o.draw==none||len(p.local.rows)!=nodes||len(p.places)!=nodes { return none }
+	return p
+}
+
+fn _put_pose(d: drawn_model.Draw, b: attach.Body, p: Posed) {
+	d.places = p.places
+	d.shapes = []
+	if !b.bends { return }
+	let n = p.local.numbers
+	d.shapes = map(range(0, len(p.local.rows)), i => b.model.nodes[i].mesh<0 ? _no_shapes() : n[(i+1)*pose.ROW-pose.BENDS..(i+1)*pose.ROW])
+}
+
+fn _no_shapes() -> [f32] = []
+
+fn _rest(d: drawn_model.Draw) {
+	d.places = []
+	d.shapes = []
+}
+
+fn _refuse(f: Followed, s: others.PlanStatus) {
+	f.refused += 1
+	match s {
+		NoSourceGeneration|NoSeenGeneration => f.uncounted += 1
+		OtherSourceGeneration|OtherSeenGeneration => f.expired += 1
+		OtherSource|OtherSeen => f.other_model += 1
+		_ => f.unusable += 1
+	}
+}
+
+// The pose of the rig on the model that is seen.
+fn _follow(v: View, d: drawn_model.Draw, rig, seen: attach.Body, l: attach.Level?, p: Posed, publication: u64) {
+	let f = v.followed
+	if let x = l {
+		if let plan = x.plan {
+			if let made = others.follow(plan, rig.skeleton, seen.skeleton, publication, x.publication, p.local) {
+				_put_pose(d, seen, Posed { local: made.pose, places: made.places })
+				f.planned += 1
+				return
+			}
+			_rest(d)
+			_refuse(f, others.status(plan, rig.skeleton, seen.skeleton, publication, x.publication))
+			return
+		}
+	}
+	if attach.same_nodes(rig, seen) {
+		_put_pose(d, seen, p)
+		f.same += 1
+		return
+	}
+	if let x = l { if let m = x.follows { if let plan = others.plan(rig.skeleton, seen.skeleton, m, 1, 1) {
+		if let made = others.follow(plan, rig.skeleton, seen.skeleton, 1, 1, p.local) {
+			_put_pose(d, seen, Posed { local: made.pose, places: made.places })
+			f.mapped += 1
+			return
+		}
+		} } }
+	_rest(d)
+	f.at_rest += 1
+}
+
+// Another model for a draw that was made for the first one: what the game or the renderer have made for that does not count.
+fn _another(d: drawn_model.Draw, b: attach.Body) {
+	d.model = b.model
+	d.stream = none
+	d.promise = none
+	d.sure = drawn_model.Sure { stream: false, moves: false, wind: false, card: false }
+	d.still = none
+	d.looks = []
+	d.node_looks = []
+	d.variant = -1
+	d.baked = none
+	_rest(d)
+}
+
+// What hangs on something is the same thing in each frame too.
+fn hold_id(id, generation, publication: u64, at: int) -> u64 {
+	let k0: u64 = 0x9e3779b97f4a7c15
+	let k1: u64 = 0xbf58476d1ce4e5b9
+	let k2: u64 = 0xd6e8feb86659fd93
+	let k3: u64 = 0x94d049bb133111eb
+	var x: u64 = id*k0^generation*k1^publication*k2^(u64(at)+1)*k3
+	x ^= x>>30
+	x *= k1
+	x ^= x>>27
+	x *= k3
+	x ^= x>>31
+	return x==0 ? 1 : x
+}
+
+// Draws one object for one camera, after `go_on`. `ready` sees the draw of the model before it goes, and whether its pose is the one of the rig itself.
+fn draw_object(v: View, to: Painter, o: Object, camera: u64, ready: (fn(drawn_model.Draw, bool))?) {
+	if !o.visible { return }
+	let rig = rig_of(o)
+	let p = _pose_of(v, o, rig)
+	if let d = o.draw { if let b = o.body { _draw_model(v, to, o, attach.twin(d), b, rig, p, camera, ready) } }
+	if len(o.holds)==0 { return }
+	if let r = rig {
+		var world = o.world
+		if let d = o.draw { world = d.world }
+		var places: [mat4] = []
+		if let x = p { places = x.places }
+		for i in 0..len(o.holds) {
+			if let d = attach.compose_attachment(world, r, places, o.holds[i], o.publication) {
+				if d.id==0&&o.id!=0 { d.id = hold_id(o.id, o.generation, o.publication, i) }
+				to.model(d)
+			}
+		}
+	}
+}
+
+fn _draw_model(v: View, to: Painter, o: Object, d: drawn_model.Draw, own: attach.Body, rig: attach.Body?, p: Posed?, camera: u64, ready: (fn(drawn_model.Draw, bool))?) {
+	var level: attach.Level? = none
+	var seen = own
+	if len(o.levels)>0&&!to.whole {
+		let away = to.eye-drawn_model.point(d.world, vec3(0.0))
+		var at = choose_level(v, o, sqrt(dot(away, away)), camera)
+		while at>0&&o.levels[at-1].body==none { at-- } // the next better one that is loaded
+		if at>0 {
+			level = o.levels[at-1]
+			if let b = o.levels[at-1].body { seen = b }
+		}
+	}
+	if seen.model.id!=own.model.id { _another(d, seen) }
+	var own_pose = false
+	if let r = rig {
+		if let x = p {
+			_follow(v, d, r, seen, level, x, o.publication)
+			own_pose = o.graph!=none&&len(d.places)>0&&seen.model.id==r.model.id
+		} else if seen.model.id!=r.model.id {
+			_rest(d)
+			v.followed.at_rest += 1
+		}
+	}
+	if d.id==0 { d.id = o.id }
+	if let f = ready { f(d, o.graph==none||own_pose) }
+	to.model(d)
+}
+
+fn draw(v: View, to: Painter, objects: [Object], camera: u64) {
+	for o in objects { draw_object(v, to, o, camera, none) }
+}
+
+fn _on_ring(r: Ring, i: int) -> vec3 {
+	let turn: f32 = 6.2831855
+	let a = f64(turn*f32(i)/f32(r.sides))
+	return vec3(r.middle.x+f32(math.cos(a))*r.radius, r.y, r.middle.z+f32(math.sin(a))*r.radius)
+}
+
+fn draw_ring(to: Painter, r: Ring) {
+	if !(r.radius>0.0)||r.sides<3 { return }
+	for i in 0..r.sides { to.line(Line { from: _on_ring(r, i), to: _on_ring(r, i+1), colour: r.colour }) }
+}
+
+fn draw_strip(to: Painter, s: Strip) {
+	if !(s.wide>0.0)||!hopes.finite(s.wide)||!hopes.finite(s.y) { return }
+	let way = vec3(s.to.x-s.from.x, 0.0, s.to.z-s.from.z)
+	let length = sqrt(dot(way, way))
+	if length<0.00001 { return }
+	let side = vec3(-way.z, 0.0, way.x)*(s.wide*0.5/length)
+	let a = vec3(s.from.x, s.y, s.from.z)
+	let b = vec3(s.to.x, s.y, s.to.z)
+	to.triangle(Triangle { a: a-side, b: b-side, c: b+side, colour: s.colour })
+	to.triangle(Triangle { a: a-side, b: b+side, c: a+side, colour: s.colour })
+}
+
+fn draw_packets(v: View, to: Painter, packets: [Packet]) {
+	for p in packets {
+		match p {
+			Thing(o) => draw_object(v, to, o, 0, none)
+			Plain(m) => to.mesh(m)
+			Edge(l) => to.line(l)
+			Face(t) => to.triangle(t)
+			Round(r) => draw_ring(to, r)
+			Way(s) => draw_strip(to, s)
+		}
+	}
+}
+
+fn forget_camera(v: View, camera: u64) {
+	if camera!=0 { _keep_cameras(v, c => c.camera!=camera) }
+}
+
+fn _forget_levels(v: View, ids: [u64]) {
+	for id in ids {
+		if has(v.chosen, id) { remove(v.chosen, id) }
+		if has(v.by_camera, id) { remove(v.by_camera, id) }
+	}
+}
+
+// Before the models of these objects go. How many of them played.
+fn forget(v: View, ids: [u64]) -> int {
+	let n = sources.forget(v.bridge, v.stage, ids)
+	_forget_levels(v, ids)
+	return n
+}
+
+// Before their models are read anew: the clocks wait for them.
+fn forget_to_reread(v: View, ids: [u64]) -> int {
+	let n = sources.forget_to_reread(v.bridge, v.stage, ids)
+	_forget_levels(v, ids)
+	return n
+}
+
+fn clear(v: View) {
+	stop_measuring(v)
+	sources.clear(v.bridge, v.stage)
+	let chosen: {u64: _Chosen} = {}
+	let by_camera: {u64: [_ByCamera]} = {}
+	v.chosen = chosen
+	v.by_camera = by_camera
+	v.did = _nothing_done()
+	v.followed = _none_followed()
+}
+
+// ---- for the tools
+
+fn entity(v: View, id: u64) -> ecs.Entity = sources.find(v.bridge, id)
+
+// `epoch`: a number of the world that is never used again.
+fn sample(v: View, id, epoch: u64) -> sources.Sample? = sources.sample(v.bridge, v.stage, id, epoch, v.frame)
+
+// Measures one figure, and no other one from now on. `clock` counts microseconds.
+fn start_measuring(v: View, id, epoch: u64, clock: fn() -> f64) -> bool {
+	if let s = sample(v, id, epoch) {
+		stop_measuring(v)
+		if let p = _player(v, id) {
+			ag.measure(p, clock)
+			v.watched = _Watched { id: id, epoch: epoch, owner: s.owner, program: s.program }
+			return true
+		}
+	}
+	return false
+}
+
+fn is_measured(v: View, id, epoch: u64) -> bool {
+	if let w = v.watched {
+		if w.id!=id||w.epoch!=epoch { return false }
+		if let s = sample(v, id, epoch) { return s.owner==w.owner&&s.program==w.program }
+	}
+	return false
+}
+
+fn stop_measuring(v: View) {
+	if let w = v.watched {
+		if let p = _player(v, w.id) { p.profile = none }
+		v.watched = none
+	}
+}
+
+fn measure_anew(v: View, id, epoch: u64) -> bool {
+	if !is_measured(v, id, epoch) { return false }
+	if let p = _player(v, id) {
+		ag.forget_times(p)
+		return true
+	}
+	return false
+}
+
+fn times(v: View, id, epoch: u64) -> jt.Tree {
+	if is_measured(v, id, epoch) { if let w = v.watched { if let p = _player(v, id) {
+		var r = ag.times_report(p)
+		r = jt.with(r, "worldEpoch", jt.text($"{epoch}"))
+		r = jt.with(r, "sourceId", jt.text($"{id}"))
+		r = jt.with(r, "programIdentity", jt.text(w.program))
+		r = jt.with(r, "sequence", jt.text($"{v.frame}"))
+		return jt.with(r, "gpuMeasured", jt.flag(false))
+		} } }
+	return jt.object(["available"], [jt.flag(false)])
+}
