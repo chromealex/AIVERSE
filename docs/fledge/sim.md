@@ -355,6 +355,10 @@ plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
 
+States and saves of fights, matches, ways to move, trains, stories and of a body carried by a shadow (`*_states.fdg`, `shadow_rider.fdg`): old and new ran the same
+1,200 random matches in each number mode, about 125,000 ticks; answers, states, events, sums and every byte of the saves were equal. The old code refused by not
+changing anything; here a step says `false` or `none`, and the state stays as it was.
+
 The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
 particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
 
@@ -481,7 +485,18 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/mechanics/Diplomacy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/AiTreatyPolicy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/AiSocialPolicy.h`: `foreign_affairs.fdg`
-- `engine/mechanics/Locomotion.h`: `motion_world.fdg`
+- `engine/mechanics/Melee.h`: `combat_states.fdg`
+- `engine/mechanics/CombatActions.h`: `combat_states.fdg`
+- `engine/mechanics/Weapons.h`: `small_arms.fdg`
+- `engine/mechanics/Match.h`: `goal_states.fdg`
+- `engine/mechanics/MatchObjectives.h`: `goal_states.fdg`
+- `engine/mechanics/LocomotionModes.h`: `locomotion_states.fdg`
+- `engine/mechanics/Railways.h`: `rail_states.fdg`
+- `engine/mechanics/Narrative.h`: `story_states.fdg`
+- `engine/mechanics/Persistence.h`: `state_saves.fdg`
+- `engine/mechanics/PolicyCommon.h`: `state_saves.fdg`
+- `engine/mechanics/UmbraSupport.h`: `shadow_rider.fdg`
+- `engine/mechanics/Locomotion.h`: `locomotion_states.fdg`
 - `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
 - `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`
 - `engine/physis/Physis.h`: `nature_world.fdg`

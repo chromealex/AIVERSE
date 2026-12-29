@@ -397,6 +397,12 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/ServiceCustody.h`: `game/service_custody.fdg`
 - `engine/game/SkillObjects.cpp`: `game/skill_objects.fdg`
 - `engine/game/PlanetSeaGrid.h`: `game/planet_sea_grid.fdg`
+- `engine/world/nereid/NereidBuoyancySystems.h`: `game/nereid_buoyancy_systems.fdg`
+- `engine/world/nereid/NereidInteractions.h`: `game/nereid_interactions.fdg`
+- `engine/world/nereid/NereidSphereDrift.h`: `game/planet_water.fdg`
+- `engine/world/nereid/NereidSphereInteractions.h`: `game/nereid_interactions.fdg`
+- `engine/world/nereid/NereidSphereWater.h`: `game/nereid_sphere_water.fdg`
+- `engine/world/nereid/NereidWakeDirection.h`: `game/nereid_interactions.fdg`
 - `engine/sim/CommonComponents.h`: `game/common_components.fdg`
 - `engine/game/Sensors.h`: `game/sensors.fdg`
 - `engine/game/MechLogistics.cpp`: `game/mech_logistics.fdg`
@@ -453,6 +459,6 @@ Rules of a game are Fledge files now, see [rule-scripts.md](rule-scripts.md). `S
 - the sources of diagnostics; the systems do not say yet what they read and write (`system_access.fdg` has the words for it);
 - the systems of shared matches (bodies, characters, harm), of heat, ground, LIQUA, PHYSIS and native modules: their setup adds them by `add`;
 - the parts of a game that a save keeps by name are in `saved_parts.fdg`: services of the traffic, dents, poses, fights of a campaign, rests of
-  waves, the sea of a planet. The setup calls those that the game uses. Still without one: the motion of dents (it lives with Box3D),
-  the rest of NEREID, bodies of the grid, video, splats;
+  waves, the sea of a planet. `planet_water.fdg` has those of swimming things. The setup calls those that the game uses. Still without one:
+  the water of flat maps, bodies of the grid, video, splats;
 - The function `ScenarioTimeline::writeAsync`: the host writes the bytes of `timeline.encode`.

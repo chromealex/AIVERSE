@@ -1,0 +1,285 @@
+// The files of people that Studio makes: looks with their pictures, finished characters in content/Characters, and packages of one file that take a
+// look and its character to another project. Nothing that is there is ever replaced but a package by a new one of the same name.
+//
+// GPU-TWIN: exempt — files, once for an action of a person.
+use digests
+use fs
+use game_data as data
+use project_lists as lists
+use safe_files as safe
+use studio_files as files
+use studio_forms as forms
+
+// What the rules of people say of documents; both fail with what is wrong.
+struct Rules {
+	look: fn(data.Node) -> data.Node! // gives it with the roles of all its materials
+	face: fn(data.Node) -> data.Node!
+}
+
+struct Look {
+	look: data.Node
+	model: str // guid of the model that the face is for, "" for a look alone
+	face: data.Node
+}
+
+const _MOST_LOOK: long = 524288
+const _MOST_FILE: long = 268435456
+const _MOST_PACKAGE: long = 419430400
+const _ENDING = ".aivchar"
+const _PARTS = "model.glb source.json appearance.json"
+
+fn _is_guid(s: str) -> bool {
+	if len(s)!=32 { return false }
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f'||c>='A'&&c<='F') { return false } }
+	return true
+}
+
+fn _is_number(at: data.Node, wanted: f64) -> bool = at.kind==data.NUMBER&&is_f64(at.text)&&f64(at.text)==wanted
+
+// A look is a document of version 1, or stands with a face in one of version 2.
+fn look_of(doc: data.Node, r: Rules) -> Look! {
+	let version = data.member(doc, "version")
+	if !_is_number(version, 2.0) { return Look { look: r.look(doc)?, model: "", face: data.nothing() } }
+	let model = data.member(doc, "modelGuid")
+	if len(doc.names)!=4||!data.has_name(doc, "face")||!data.has_name(doc, "look")||model.kind!=data.TEXT { fail("Invalid model preset") }
+	if !_is_guid(model.text) { fail("Invalid preset model GUID") }
+	let face = data.member(doc, "face")
+	if face.kind!=data.NOTHING { r.face(face)? }
+	return Look { look: r.look(data.member(doc, "look"))?, model: model.text, face }
+}
+
+fn document(x: Look) -> data.Node {
+	if x.model=="" { return x.look }
+	let out = data.new_object()
+	data.put(out, "version", data.number_of(2))
+	data.put(out, "look", x.look)
+	data.put(out, "modelGuid", data.text_of(x.model))
+	data.put(out, "face", x.face)
+	return out
+}
+
+fn _shown(name: str, x: Look) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "look", x.look)
+	if x.model!="" {
+		data.put(out, "modelGuid", data.text_of(x.model))
+		data.put(out, "face", x.face)
+	}
+	return out
+}
+
+fn read_look(project, name: str, r: Rules) -> data.Node! {
+	let doc = files.read(files.looks(), project, name)?
+	match look_of(doc, r) {
+		ok(x) => { return _shown(name, x) }
+		err(why) => fail("Invalid saved human look: "+str(why))
+	}
+}
+
+fn save_look(project, name: str, doc: data.Node, r: Rules) -> data.Node! {
+	let x = look_of(doc, r)?
+	let text = data.indented(document(x), 2)+"\n"
+	if len(text)>_MOST_LOOK { fail("Human preset exceeds 512 KiB") }
+	files.write(files.looks(), project, name, text)?
+	return _shown(name, x)
+}
+
+fn _picture(project, name: str, make: bool) -> str! = files.file(files.looks(), project, name, make, ".png")?
+
+fn _text64(bytes: str) -> str = str(digests.base64(data.bytes_of(bytes), false, true))
+
+// {name: picture} for each look that has one.
+fn pictures(project: str) -> data.Node! {
+	let out = data.new_object()
+	for name in files.names(files.looks(), project)? {
+		let path = _picture(project, name, false)?
+		if !safe.is_plain(path)||fs.info(path)?.size>_MOST_LOOK { continue }
+		let bytes = fs.read(path, 0, fs.info(path)?.size)??""
+		if len(bytes)>=8 { data.put(out, name, data.text_of("data:image/png;base64,"+_text64(bytes))) }
+	}
+	return out
+}
+
+// ---- packages
+
+fn _packages(project: str, make: bool) -> str! {
+	let path = fs.join(project, "packages")
+	if fs.is_link(path) { fail("packages cannot be a symlink") }
+	if make { fs.make_dir(path)? }
+	return path
+}
+
+fn packages(project: str) -> data.Node! {
+	let folder = _packages(project, false)?
+	let all: [str] = []
+	if fs.is_dir(folder) {
+		for x in fs.list(folder)? {
+			if !ends_with(x, _ENDING)||!forms.is_name(x[0..len(x)-len(_ENDING)]) { continue }
+			if let i = fs.info(fs.join(folder, x)) { if i.is_file { push(all, x[0..len(x)-len(_ENDING)]) } } // not for a link that leads nowhere
+		}
+	}
+	sort(all)
+	let list = data.new_list()
+	for x in all { push(list.items, data.text_of(x)) }
+	let out = data.new_object()
+	data.put(out, "packages", list)
+	return out
+}
+
+fn _small(path: str, most: long) -> str! {
+	if !safe.is_plain(path)||fs.info(path)?.size>most { fail("Cannot read "+fs.base(path)) }
+	return fs.read(path, 0, fs.info(path)?.size)?
+}
+
+fn _write_new(path, bytes: str) -> ! {
+	if fs.exists(path) { fail(fs.base(path)+" already exists") }
+	fs.write(path+".pending", bytes)?
+	fs.rename(path+".pending", path)?
+}
+
+fn _bytes(text: str) -> str! {
+	let ok = [0]
+	let out = digests.from_base64(data.bytes_of(text), false, false, ok)
+	if ok[0]==0 { fail("Broken package data") }
+	return str(out)
+}
+
+// `character`: a folder of content/Characters that goes with the look, or "".
+fn pack(project, look, character: str) -> data.Node! {
+	let out = data.new_object()
+	data.put(out, "format", data.text_of("aiverse-character"))
+	data.put(out, "version", data.number_of(1))
+	let from = files.file(files.looks(), project, look, false, ".json")?
+	data.put(out, "look", data.text_of(look))
+	data.put(out, "lookJson", data.parse(_small(from, _MOST_LOOK)?)?)
+	let picture = _picture(project, look, false)?
+	if fs.exists(picture) { data.put(out, "thumbnail", data.text_of(_text64(_small(picture, _MOST_LOOK)?))) }
+	if character!="" {
+		if !forms.is_name(character) { fail("Invalid character name") }
+		let folder = fs.join(fs.join(lists.content_folder(project)?, "Characters"), character)
+		let parts = data.new_object()
+		for x in split(_PARTS, " ") {
+			let path = fs.join(folder, x)
+			if fs.exists(path) { data.put(parts, x, data.text_of(_text64(_small(path, _MOST_FILE)?))) }
+		}
+		if !data.has_name(parts, "model.glb") { fail("Characters/"+character+"/model.glb not found") }
+		data.put(out, "character", data.text_of(character))
+		data.put(out, "files", parts)
+	}
+	let path = fs.join(_packages(project, true)?, look+_ENDING)
+	if safe.is_taken(path) { fs.remove(path)? } // a package replaces the one before
+	let text = data.indented(out, 2)
+	_write_new(path, text)?
+	let told = data.new_object()
+	data.put(told, "path", data.text_of("packages/"+look+_ENDING))
+	data.put(told, "bytes", data.number_of(len(text)))
+	return told
+}
+
+fn _with_number(name: str, i: int) -> str = i<2 ? name : name[0..min(len(name), 60)]+"_"+str(i)
+
+fn unpack(project, name: str, r: Rules) -> data.Node! {
+	if !forms.is_name(name) { fail("Invalid package name") }
+	let all = data.parse(_small(fs.join(_packages(project, false)?, name+_ENDING), _MOST_PACKAGE)?)?
+	let version = data.member(all, "version")
+	if data.text_in(all, "format", "")!="aiverse-character"||!_is_number(version, 1.0) { fail("Not a Nemi character package") }
+	let wish = data.text_in(all, "look", "")
+	if !forms.is_name(wish) { fail("Invalid look name in package") }
+	let doc = data.member(all, "lookJson")
+	look_of(doc, r)?
+	var i = 1
+	while fs.exists(files.file(files.looks(), project, _with_number(wish, i), true, ".json")?) { i++ }
+	let look = _with_number(wish, i)
+	save_look(project, look, doc, r)?
+	if data.has_name(all, "thumbnail") { _write_new(_picture(project, look, false)?, _bytes(data.text_in(all, "thumbnail", ""))?)? }
+	let out = data.new_object()
+	data.put(out, "look", data.text_of(look))
+	if data.has_name(all, "character") {
+		let asked = data.text_in(all, "character", "")
+		if !forms.is_name(asked) { fail("Invalid character name in package") }
+		let root = fs.join(lists.content_folder(project)?, "Characters")
+		fs.make_dir(root)?
+		i = 1
+		while fs.exists(fs.join(root, _with_number(asked, i))) { i++ }
+		let to = _with_number(asked, i)
+		fs.make_dir(fs.join(root, to))?
+		let parts = data.member(all, "files")
+		if parts.kind==data.OBJECT {
+			for k in 0..len(parts.names) {
+				if !contains(split(_PARTS, " "), parts.names[k]) { continue }
+				_write_new(fs.join(fs.join(root, to), parts.names[k]), _bytes(parts.items[k].kind==data.TEXT ? parts.items[k].text : "")?)?
+			}
+		}
+		data.put(out, "character", data.text_of("Characters/"+to+"/model.glb"))
+	}
+	return out
+}
+
+// ---- finished characters
+
+const MOST_MODEL: long = 134217728
+
+fn is_picture_size(n: int) -> bool = contains([256, 512, 1024, 2048, 4096], n)
+
+// All files of a new character, or none; the path of its model in the content.
+fn publish(project, name, model, source, appearance: str) -> str! {
+	if !forms.is_name(name) { fail("Character name: use 1..64 letters, digits, _ or -") }
+	if len(model)>MOST_MODEL { fail("Character GLB exceeds 128 MiB import budget; reduce texture resolution or source maps") }
+	let folder = fs.join(lists.content_folder(project)?, "Characters")
+	if !fs.is_link(folder)&&!fs.exists(folder) { fs.make_dir(folder)? }
+	if fs.is_link(folder)||!fs.is_dir(folder) { fail("Unsafe Characters directory") }
+	let to = fs.join(folder, name)
+	let beside = fs.join(folder, "."+name+".pending")
+	if safe.is_taken(to) { fail("Character already exists; choose a new name") }
+	if safe.is_taken(beside) { fail("Character build staging already exists") }
+	match _published(beside, to, [model, source, appearance]) {
+		ok(_) => { return "Characters/"+name+"/model.glb" }
+		err(why) => {
+			let _ = fs.remove(beside)
+			fail(why)
+		}
+	}
+}
+
+fn _published(beside, to: str, texts: [str]) -> bool! {
+	fs.make_dir(beside)?
+	let names = split(_PARTS, " ")
+	for i in 0..3 {
+		fs.write(fs.join(beside, names[i]), texts[i])?
+		fs.sync(fs.join(beside, names[i]))?
+	}
+	fs.sync(beside)?
+	if safe.is_taken(to) { fail("Cannot publish character without replacing an existing asset") }
+	fs.rename(beside, to)?
+	let _ = fs.sync(fs.dir(to))
+	return true
+}
+
+fn _why[T](r: T!) -> str {
+	match r {
+		ok(_) => { return "" }
+		err(why) => { return str(why) }
+	}
+}
+
+fn _any() -> Rules = Rules { look: d => d, face: d => d }
+
+test "a person goes to another project" {
+	let a = fs.temp_dir()?
+	let b = fs.temp_dir()?
+	save_look(a, "ann", data.parse("{\"skin\":1}")?, _any())?
+	fs.write(a+"/human-looks/ann.png", "12345678")?
+	assert publish(a, "Ann", "glb", "{}", "[]")?=="Characters/Ann/model.glb"
+	assert _why(publish(a, "Ann", "glb", "{}", "[]"))=="Character already exists; choose a new name"
+	pack(a, "ann", "Ann")?
+	assert data.write(packages(a)?)=="{\"packages\":[\"ann\"]}"
+	fs.make_dir(b+"/packages")?
+	fs.copy(a+"/packages/ann.aivchar", b+"/packages/p.aivchar")?
+	assert data.write(unpack(b, "p", _any())?)=="{\"look\":\"ann\",\"character\":\"Characters/Ann/model.glb\"}"
+	assert data.write(unpack(b, "p", _any())?)=="{\"look\":\"ann_2\",\"character\":\"Characters/Ann_2/model.glb\"}"
+	assert fs.read(b+"/content/Characters/Ann_2/model.glb", 0, 9)?=="glb"&&len(pictures(b)?.names)==2
+	assert _why(save_look(b, "x", data.parse("{\"version\":2}")?, _any()))=="Invalid model preset"
+	fs.remove(a)?
+	fs.remove(b)?
+}

@@ -198,11 +198,44 @@ struct Baked {
 	first_loops, second_loops: bool
 }
 
-// Which triangles of a part the card has chosen for one picture.
+enum Seen { Main, Sun, Lamp, Mirror }
+
+// Which triangles of a part the card has chosen for one picture: card_clusters.fdg.
 struct Chosen {
 	commands: int // buffer
 	mesh, part, material: u32
 	first, count: u32 // of the whole part
+	base: int // vertex
+	vertices, indices: int
+	shape_change, look_change: u64 // of the model
+	world, clip: mat4
+	seen: Seen
+	width, height: int
+	frame: long
+	room: int // commands
+	by: int // which chooser of the scene, or -1
+	metadata: int // buffer
+	token: u32 // of the instance
+	pixels, hysteresis: f32
+	nodes: u32
+	revision: long
+	for_lamps, for_mirrors: bool // may be chosen anew for such a picture
+	grouped: bool // with one mask for many instances
+}
+
+// The same part chosen again for another picture of this frame.
+fn chosen_for(x: Chosen, commands: int, seen: Seen, clip: mat4, width, height: int) -> Chosen {
+	return Chosen { commands, mesh: x.mesh, part: x.part, material: x.material, first: x.first, count: x.count, base: x.base, vertices: x.vertices, indices: x.indices,
+		shape_change: x.shape_change, look_change: x.look_change, world: x.world, clip, seen, width, height, frame: x.frame, room: x.room, by: x.by, metadata: x.metadata,
+		token: x.token, pixels: x.pixels, hysteresis: x.hysteresis, nodes: x.nodes, revision: x.revision, for_lamps: x.for_lamps, for_mirrors: x.for_mirrors,
+		grouped: x.grouped }
+}
+
+// Commands alone, of which nobody knows what they are for: they are never drawn.
+fn chosen(commands: int, mesh, part, material, first, count: u32) -> Chosen {
+	return Chosen { commands, mesh, part, material, first, count, base: 0, vertices: 0, indices: 0, shape_change: 0, look_change: 0, world: mat4(1.0), clip: mat4(1.0),
+		seen: Seen.Main, width: 0, height: 0, frame: 0, room: 0, by: -1, metadata: 0, token: 0, pixels: 2.0, hysteresis: 0.0, nodes: 0, revision: 0,
+		for_lamps: false, for_mirrors: false, grouped: false }
 }
 
 // Vertices that a kernel has written for this draw alone.
