@@ -1,0 +1,461 @@
+// What a bot that fights does in one tick: whom it sees, where it goes, how it turns, when it shoots. It gives the keys that a player
+// would press. The world, the ways and the patrol over a navigation mesh are asked of the caller.
+
+use real
+use space
+
+// Whole numbers of the bot, in one list: what it remembers (saved with the game), its settings, what the character has, the tick and the
+// zone; then the answer.
+const SLOT = 0
+const TARGET = 1
+const LIFE = 2
+const TARGET_LIFE = 3
+const LAST_TICK = 4
+const LAST_SENSOR = 5
+const ACQUIRED = 6
+const LAST_SEEN = 7
+const SEQUENCE = 8
+const BEGUN = 9
+const PATROL = 10
+const DECISION = 11
+const REACTION = 12
+const MEMORY = 13
+const SENSOR = 14
+const WAYS = 15 // how much the search for a way may cost
+const FLEES_AT = 16 // health
+const STRAFE = 17
+const LAST_SEQUENCE = 18
+const AMMO = 19
+const RESERVE = 20
+const RELOADS_UNTIL = 21
+const SWITCHES_UNTIL = 22
+const NEXT_FIRE = 23
+const FIRE_HELD = 24
+const BLIND_UNTIL = 25
+const AUTOMATIC = 26
+const TICK = 27
+const HAS_GOAL = 28
+const HAS_MESH = 29
+const ZONE = 30 // 0 none, 1 a circle, 2 one that shrinks
+const ZONE_START = 31
+const ZONE_TIME = 32
+const AHEAD = 33
+const ASIDE = 34
+const KEYS = 35
+const WORDS = 36
+
+// Numbers: the last known place of the target, settings, the goal of the game, the look, the weapon, the body, the zone (middle, radius and
+// the radius at the end), the look after this tick, how near a point of a way is near enough; then the question and its answer.
+const KNOWN = 0
+const SIGHT = 3
+const HALF_VIEW = 4
+const TURN = 5
+const AIM_NEAR = 6
+const AIM_ERROR = 7
+const LIKES = 8
+const ARRIVED = 9
+const GOAL = 10
+const YAW = 13
+const PITCH = 14
+const RANGE = 15
+const RADIUS = 16
+const HEIGHT = 17
+const MIDDLE = 18
+const ZONE_RADIUS = 21
+const ZONE_END = 22
+const ARRIVED_WAY = 23
+const FROM = 24
+const WAY = 27
+const HALF = 30
+const NUMBERS = 33
+
+// Of everybody: slot, team, life and health; place and height.
+const PERSON = 4
+
+const IDLE = 0
+const PATROLS = 1
+const INVESTIGATES = 2
+const FIGHTS = 3
+const RELOADS = 4
+const FLEES = 5
+const TO_ZONE = 6
+const BLOCKED = 7
+
+const KEY_FIRE = 1
+const KEY_RELOAD = 8
+
+// The questions.
+const SWEEP = 0 // does the box hit something on its way
+const PLACE = 1 // the k-th place of the patrol over the mesh, into FROM; no if the bot is not on the mesh
+const STEP = 2 // the next point on the way to FROM, into FROM; no if there is no way
+
+struct Mind[T] {
+	w: [long]
+	n: [T]
+	who: [long]
+	at: [T]
+	me: int // the row of the bot
+	look: space.Three[T]
+	narrow: T // cosine of half the view
+	ask: fn(int, long) -> bool
+}
+
+fn _three[T](n: [T], at: int) -> space.Three[T] = space.Three { x: n[at], y: n[at+1], z: n[at+2] }
+
+fn _put[T](n: [T], at: int, v: space.Three[T]) {
+	n[at+2] = v.z
+	n[at+1] = v.y
+	n[at] = v.x
+}
+
+fn _flat[T: real.Real](v: space.Three[T]) -> space.Three[T] = space.Three { x: v.x, y: real.whole(v.y, 0), z: v.z }
+fn _up[T: real.Real](v: space.Three[T], by: T) -> space.Three[T] = space.Three { x: v.x, y: v.y+by, z: v.z }
+fn _long[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
+fn _flat_long[T: real.Real](v: space.Three[T]) -> T = real.root(v.x*v.x+v.z*v.z)
+
+fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = _long(v)
+	let zero = real.whole(l, 0)
+	return l==zero ? space.Three { x: zero, y: zero, z: zero } : space.over(v, l)
+}
+
+fn _toward[T: real.Real](yaw, pitch: T) -> space.Three[T] {
+	let flat = real.cosine(pitch)
+	return space.Three { x: real.sine(yaw)*flat, y: real.sine(pitch), z: real.cosine(yaw)*flat }
+}
+
+// An angle from 0 to 1.
+fn turn[T: real.Real](a: T) -> T {
+	let rest = a-real.whole(a, real.cut(a))
+	return rest<real.whole(a, 0) ? rest+real.whole(a, 1) : rest
+}
+
+// The shorter way from one angle to another.
+fn turn_to[T: real.Real](to, from: T) -> T {
+	let d = turn(to-from)
+	return real.ratio(d, 1, 2)<d ? d-real.whole(d, 1) : d
+}
+
+fn _between(v, low, high: long) -> bool = v>=low&&v<=high
+fn _within[T: real.Real](v, low, high: T) -> bool = !(v<low)&&!(high<v)
+
+// Are the settings good?
+fn sound_rules[T: real.Real](w: [long], n: [T]) -> bool {
+	let one = real.whole(n[SIGHT], 1)
+	let zero = real.whole(one, 0)
+	let half = real.ratio(one, 1, 2)
+	let eighth = real.ratio(one, 1, 8)
+	return _between(w[WAYS], 16, 8192)&&_between(w[REACTION], 0, 3600)&&_between(w[MEMORY], 0, 36000)&&_between(w[SENSOR], 1, 3600)&&
+		_within(n[SIGHT], one, real.whole(one, 10000))&&_within(n[HALF_VIEW], real.ratio(one, 1, 360), half)&&zero<n[TURN]&&!(half<n[TURN])&&
+		_within(n[AIM_NEAR], zero, eighth)&&_within(n[AIM_ERROR], zero, eighth)&&_within(n[LIKES], one, real.whole(one, 10000))&&
+		_within(n[ARRIVED], real.ratio(one, 1, 10), real.whole(one, 10))&&_between(w[FLEES_AT], 0, 100)&&_between(w[STRAFE], 0, 1000)
+}
+
+fn _in_world[T: real.Real](n: [T], at: int) -> bool {
+	let most = real.whole(n[at], 100000)
+	let least = real.whole(n[at], -100000)
+	return _within(n[at], least, most)&&_within(n[at+1], least, most)&&_within(n[at+2], least, most)
+}
+
+// Is what the bot remembers good?
+fn sound_state[T: real.Real](w: [long], n: [T]) -> bool {
+	return _between(w[DECISION], 0, BLOCKED)&&w[PATROL]<512&&_in_world(n, KNOWN)&&(w[BEGUN]==0||w[SLOT]>0&&w[LIFE]>0&&
+		w[LAST_SENSOR]<=w[LAST_TICK]&&w[ACQUIRED]<=w[LAST_TICK]&&w[LAST_SEEN]<=w[LAST_TICK])&&(w[TARGET]==0)==(w[TARGET_LIFE]==0)
+}
+
+fn _place[T](m: Mind[T], i: int) -> space.Three[T] = _three(m.at, PERSON*i)
+fn _center[T: real.Real](m: Mind[T], i: int) -> space.Three[T] = _up(_place(m, i), real.part(m.at[PERSON*i+3], 2))
+fn _eye[T: real.Real](m: Mind[T], i: int) -> space.Three[T] = _up(_place(m, i), m.at[PERSON*i+3]-real.ratio(m.at[0], 1, 10))
+
+fn _hits[T: real.Real](m: Mind[T], from, way, half: space.Three[T]) -> bool {
+	_put(m.n, FROM, from)
+	_put(m.n, WAY, way)
+	_put(m.n, HALF, half)
+	return m.ask(SWEEP, 0)
+}
+
+fn _nothing[T: real.Real](like: T) -> space.Three[T] {
+	let zero = real.whole(like, 0)
+	return space.Three { x: zero, y: zero, z: zero }
+}
+
+fn _sees[T: real.Real](m: Mind[T], i: int) -> bool {
+	let who = m.who
+	if i==m.me||who[PERSON*i+1]==who[PERSON*m.me+1]||who[PERSON*i+3]<=0 { return false }
+	let eye = _eye(m, m.me)
+	let way = space.gap(_center(m, i), eye)
+	let far = _long(way)
+	if m.n[SIGHT]<far||real.whole(far, 0)<far&&space.dot(m.look, way)/far<m.narrow { return false }
+	return !_hits(m, eye, way, _nothing(far))
+}
+
+// Does the ray meet the body of person i?
+fn _meets[T: real.Real](m: Mind[T], from, way: space.Three[T], i: int) -> bool {
+	let p = _place(m, i)
+	let r = m.n[RADIUS]
+	var enter = real.whole(r, 0)
+	var leave = real.whole(r, 1)
+	for axis in 0..3 {
+		let d = axis==0 ? way.x : axis==1 ? way.y : way.z
+		let s = axis==0 ? from.x : axis==1 ? from.y : from.z
+		let low = axis==0 ? p.x-r : axis==1 ? p.y : p.z-r
+		let high = axis==0 ? p.x+r : axis==1 ? p.y+m.at[PERSON*i+3] : p.z+r
+		if d==real.whole(d, 0) {
+			if s<low||high<s { return false }
+			continue
+		}
+		let a = (low-s)/d
+		let b = (high-s)/d
+		enter = real.most(enter, real.least(a, b))
+		leave = real.least(leave, real.most(a, b))
+		if leave<enter { return false }
+	}
+	return !(leave<real.whole(r, 0))&&!(real.whole(r, 1)<enter)
+}
+
+// Is somebody of the own team in the way of a shot?
+fn _friend_in_line[T: real.Real](m: Mind[T], yaw, pitch, far: T) -> bool {
+	let from = _eye(m, m.me)
+	let way = space.scaled(_toward(yaw, pitch), far)
+	for i in 0..len(m.who)/PERSON {
+		if i!=m.me&&m.who[PERSON*i+1]==m.who[PERSON*m.me+1]&&m.who[PERSON*i+3]>0&&_meets(m, from, way, i) { return true }
+	}
+	return false
+}
+
+// The enemy that the bot looks at now, or -1. The one it has is checked every tick, others are looked for now and then.
+fn _target[T: real.Real](m: Mind[T], begun: bool) -> int {
+	let w = m.w
+	let tick = w[TICK]
+	if w[BLIND_UNTIL]>tick { return -1 }
+	let count = len(m.who)/PERSON
+	if w[TARGET]!=0 {
+		for i in 0..count {
+			if m.who[PERSON*i]==w[TARGET]&&m.who[PERSON*i+2]==w[TARGET_LIFE]&&_sees(m, i) { return i }
+		}
+	}
+	if begun&&tick-w[LAST_SENSOR]<w[SENSOR] { return -1 }
+	w[LAST_SENSOR] = tick
+	var found = -1
+	var best = m.n[SIGHT]*m.n[SIGHT]
+	let here = _place(m, m.me)
+	for i in 0..count {
+		if !_sees(m, i) { continue }
+		let gap = space.gap(_place(m, i), here)
+		let d = space.dot(gap, gap)
+		if found<0||d<best||d==best&&m.who[PERSON*i]<m.who[PERSON*found] {
+			best = d
+			found = i
+		}
+	}
+	return found
+}
+
+// The next place of the patrol into FROM: a room of the mesh or a point of the map.
+fn _patrol[T: real.Real](m: Mind[T], points: [T]) -> bool {
+	let w = m.w
+	let here = _place(m, m.me)
+	let count = len(points)/3
+	if count==0 {
+		if w[HAS_MESH]==0||!m.ask(PLACE, w[PATROL]) { return false }
+		if !(m.n[ARRIVED]<_flat_long(space.gap(_three(m.n, FROM), here))) {
+			w[PATROL] = (w[PATROL]+1)%512
+			return m.ask(PLACE, w[PATROL])
+		}
+		return true
+	}
+	w[PATROL] = w[PATROL]%long(count)
+	if !(m.n[ARRIVED]<_flat_long(space.gap(_three(points, 3*int(w[PATROL])), here))) { w[PATROL] = (w[PATROL]+1)%long(count) }
+	_put(m.n, FROM, _three(points, 3*int(w[PATROL])))
+	return true
+}
+
+// Where to hide from an enemy: the nearest point behind something, or just away.
+fn _refuge[T: real.Real](m: Mind[T], enemy: int, points: [T], cover: [u8]) -> space.Three[T] {
+	let here = _place(m, m.me)
+	let eye = _eye(m, enemy)
+	var found = -1
+	var best = real.whole(here.x, 0)
+	for i in 0..len(cover) {
+		if cover[i]==0 { continue }
+		let at = _three(points, 3*i)
+		if !_hits(m, eye, space.gap(_up(at, real.part(m.n[HEIGHT], 2)), eye), _nothing(best)) { continue }
+		let gap = space.gap(at, here)
+		let d = space.dot(gap, gap)
+		if found<0||d<best {
+			found = i
+			best = d
+		}
+	}
+	if found>=0 { return _three(points, 3*found) }
+	return space.plus(here, space.scaled(_unit(_flat(space.gap(here, _place(m, enemy)))), real.whole(best, 5)))
+}
+
+// Is the bot too near the edge of the zone, or outside?
+fn _leaves_zone[T: real.Real](m: Mind[T]) -> bool {
+	let w = m.w
+	let n = m.n
+	if w[ZONE]==0 { return false }
+	var radius = n[ZONE_RADIUS]
+	if w[ZONE]==2 {
+		let gone = w[TICK]>w[ZONE_START] ? min(w[TICK]-w[ZONE_START], w[ZONE_TIME]) : 0
+		radius = radius+(n[ZONE_END]-radius)*real.ratio(radius, gone, w[ZONE_TIME])
+	}
+	return radius*real.ratio(radius, 9, 10)<_flat_long(space.gap(_place(m, m.me), _three(n, MIDDLE)))
+}
+
+// One tick. No, and nothing counts, if the bot cannot think now: something given is wrong, the tick was already, or no number is left for
+// another command.
+fn think[T: real.Real](w: [long], n: [T], who: [long], at: [T], me: int, points: [T], cover: [u8], ask: fn(int, long) -> bool) -> bool {
+	if !sound_rules(w, n)||!sound_state(w, n)||w[HAS_GOAL]!=0&&!_in_world(n, GOAL) { return false }
+	let tick = w[TICK]
+	let slot = who[PERSON*me]
+	if w[BEGUN]!=0&&(w[SLOT]!=slot||tick<=w[LAST_TICK]) { return false }
+	let begun = w[BEGUN]!=0
+	if !begun||w[LIFE]!=who[PERSON*me+2] {
+		for i in 0..REACTION { w[i] = 0 }
+		_put(n, KNOWN, _nothing(n[0]))
+		w[SLOT] = slot
+		w[LIFE] = who[PERSON*me+2]
+		w[BEGUN] = 1
+	}
+	w[LAST_TICK] = tick
+	w[DECISION] = IDLE
+	let sequence = max(w[SEQUENCE], w[LAST_SEQUENCE])
+	if sequence==0xFFFFFFFF { return false }
+	w[SEQUENCE] = sequence+1
+	w[KEYS] = 0
+	w[AHEAD] = 0
+	w[ASIDE] = 0
+	let health = who[PERSON*me+3]
+	let look = _toward(n[YAW], n[PITCH])
+	let m = Mind { w, n, who, at, me, look, narrow: real.cosine(n[HALF_VIEW]), ask }
+
+	let target = _target(m, begun)
+	let here = _place(m, me)
+	if target>=0 {
+		if w[TARGET]!=who[PERSON*target]||w[TARGET_LIFE]!=who[PERSON*target+2] {
+			w[ACQUIRED] = tick
+			w[TARGET] = who[PERSON*target]
+			w[TARGET_LIFE] = who[PERSON*target+2]
+		}
+		_put(n, KNOWN, _place(m, target))
+		w[LAST_SEEN] = tick
+	} else if w[TARGET]!=0&&tick-w[LAST_SEEN]>=w[MEMORY] {
+		w[TARGET] = 0
+		w[TARGET_LIFE] = 0
+	}
+
+	var goal = _three(n, GOAL)
+	var goes = w[HAS_GOAL]!=0
+	if !goes&&_patrol(m, points) {
+		goal = _three(n, FROM)
+		goes = true
+	}
+	if goes { w[DECISION] = PATROLS }
+	if w[TARGET]!=0 {
+		goal = _three(n, KNOWN)
+		goes = true
+		w[DECISION] = INVESTIGATES
+	}
+	if target>=0 {
+		w[DECISION] = FIGHTS
+		if !(n[LIKES]<_flat_long(space.gap(_place(m, target), here))) { goes = false }
+	}
+	let reload = w[AMMO]==0&&w[RESERVE]>0
+	let flees = target>=0&&(health<=w[FLEES_AT]||reload||w[RELOADS_UNTIL]>tick)
+	if flees {
+		w[DECISION] = FLEES
+		goal = _refuge(m, target, points, cover)
+		goes = true
+	}
+	// The zone comes before chasing and shooting.
+	if _leaves_zone(m) {
+		goal = _three(n, MIDDLE)
+		goes = true
+		w[DECISION] = TO_ZONE
+	}
+	if reload {
+		w[KEYS] = KEY_RELOAD
+		if w[DECISION]!=TO_ZONE&&w[DECISION]!=FLEES { w[DECISION] = RELOADS }
+	}
+	if goes {
+		_put(n, FROM, goal)
+		if ask(STEP, w[WAYS]) {
+			goal = _three(n, FROM)
+		} else {
+			w[DECISION] = BLOCKED
+			goes = false
+		}
+	}
+	if target>=0||goes { _aim(m, target, goal, flees||reload) }
+	_move(m, target, goal, goes)
+	if health<=0 {
+		w[AHEAD] = 0
+		w[ASIDE] = 0
+		w[KEYS] = 0
+		w[TARGET] = 0
+		w[TARGET_LIFE] = 0
+		w[DECISION] = IDLE
+	}
+	return true
+}
+
+// Turns to the enemy or to where it goes, and shoots when the look is good.
+fn _aim[T: real.Real](m: Mind[T], target: int, goal: space.Three[T], busy: bool) {
+	let w = m.w
+	let n = m.n
+	let tenth = real.ratio(n[HEIGHT], 1, 10)
+	let at = target>=0 ? _center(m, target) : _up(goal, n[HEIGHT]-tenth)
+	let way = space.gap(at, _eye(m, m.me))
+	var yaw = turn(real.bearing(way.x, way.z))
+	var pitch = real.bearing(way.y, _flat_long(way))
+	if target>=0 {
+		let error = w[SLOT]%2!=0 ? n[AIM_ERROR] : real.minus(n[AIM_ERROR])
+		yaw = turn(yaw+error)
+		pitch = pitch+error
+	}
+	let most = n[TURN]
+	let least = real.minus(most)
+	n[YAW] = turn(n[YAW]+real.within(turn_to(yaw, n[YAW]), least, most))
+	n[PITCH] = real.within(n[PITCH]+real.within(pitch-n[PITCH], least, most), real.ratio(most, -24, 100), real.ratio(most, 24, 100))
+	let tick = w[TICK]
+	if target<0||busy||w[RELOADS_UNTIL]!=0||w[AMMO]<=0||tick<w[SWITCHES_UNTIL]||w[AUTOMATIC]==0&&(w[FIRE_HELD]!=0||tick<w[NEXT_FIRE])||
+		tick-w[ACQUIRED]<w[REACTION]||n[AIM_NEAR]<real.size(turn_to(yaw, n[YAW]))||n[AIM_NEAR]<real.size(pitch-n[PITCH]) {
+		return
+	}
+	let far = _long(way)
+	if !(n[RANGE]<far)&&!_friend_in_line(m, n[YAW], n[PITCH], far+n[RADIUS]) { w[KEYS] = w[KEYS]|KEY_FIRE }
+}
+
+fn _keys[T: real.Real](wish: space.Three[T], yaw: T) -> long =
+	min(max(real.floored(real.times(wish.x*real.sine(yaw)+wish.z*real.cosine(yaw), 1000)), -1000), 1000)
+
+// Walks to the goal, or from side to side in a fight.
+fn _move[T: real.Real](m: Mind[T], target: int, goal: space.Three[T], goes: bool) {
+	let w = m.w
+	let n = m.n
+	let here = _place(m, m.me)
+	let side = n[YAW]-real.ratio(n[YAW], 1, 4)
+	if goes&&n[ARRIVED_WAY]<_flat_long(space.gap(here, goal)) {
+		let wish = _unit(_flat(space.gap(goal, here)))
+		w[AHEAD] = _keys(wish, n[YAW])
+		w[ASIDE] = _keys(wish, side)
+		return
+	}
+	if target<0||w[DECISION]!=FIGHTS { return }
+	let strafe = (w[TICK]/60+w[SLOT])%2!=0 ? w[STRAFE] : -w[STRAFE]
+	let step = real.ratio(side, strafe, 1000)
+	let zero = real.whole(side, 0)
+	let tall = real.part(n[HEIGHT], 2)
+	let way = space.Three { x: real.sine(side)*step, y: zero, z: real.cosine(side)*step }
+	let there = space.gap(space.plus(here, way), here)
+	if !_hits(m, _up(here, tall), there, space.Three { x: n[RADIUS], y: tall-real.ratio(side, 1, 100), z: n[RADIUS] }) { w[ASIDE] = strafe }
+}
+
+fn _f(v: f64) -> real.Float = real.Float { v }
+
+test "angles" {
+	assert(turn(_f(1.25)).v==0.25&&turn(_f(-0.25)).v==0.75)
+	assert(turn_to(_f(0.875), _f(0.125)).v==-0.25&&turn_to(_f(0.25), _f(0.0)).v==0.25)
+}
