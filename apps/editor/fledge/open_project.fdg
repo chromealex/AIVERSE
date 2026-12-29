@@ -7,7 +7,7 @@ use project_history as history
 
 struct ProjectHost {
 	read: fn(str) -> str! // the text of a plain file
-	publish: fn([history.FileEdit]) -> ! // all of them or none, and only if they are as `before`
+	publish: fn(str, [history.FileEdit]) -> ! // into this folder: all of them or none, and only if they are as `before`
 	begin_history: fn(str, [str], str) -> str! // the folder, the checkpoint that is expected if there is one, an empty one: makes it, and gives what is there
 	check: fn(data.Node) -> ! // that the game loads with these rules
 	check_actor: fn(data.Node) -> ! // the same for a session of actors
@@ -19,6 +19,7 @@ struct Project {
 	dir: str
 	manifest: data.Node
 	rules: data.Node // of all files together; "extends" stays as written
+	loaded: data.Node // those that the game loaded last; a change that it refuses leaves them
 	origin: str // which part is from which file, see `split_up`
 	files: [str] // of the rules, the first one is the main one; paths from the folder of the project
 	texts: [str] // as they are on the disk
@@ -81,7 +82,7 @@ fn opened(dir: str, host: ProjectHost) -> Project! {
 	let r = _all_rules(dir, _rules_of(manifest), host.read)?
 	_check(host, manifest, r.doc)?
 	let p = Project {
-		host, dir, manifest, rules: r.doc, origin: r.origin, files: r.files, texts: r.texts, plain: _parts(r.doc, r.origin, len(r.files))?, manifest_text: text, fault: "",
+		host, dir, manifest, rules: r.doc, loaded: r.doc, origin: r.origin, files: r.files, texts: r.texts, plain: _parts(r.doc, r.origin, len(r.files))?, manifest_text: text, fault: "",
 		rules_dirty: false, manifest_dirty: false, history: history.empty(host.epoch()), checkpoint: [], warning: "", needs_reload: false
 	}
 	if let saved = host.read(dir+"/"+history.CHECKPOINT) {
@@ -103,7 +104,10 @@ fn is_actor(p: Project) -> bool = _module_of(p.manifest)=="actor"
 // Whether the game loads with the rules as they are now.
 fn reload(p: Project) -> bool {
 	p.fault = ""
-	if let _ = _check(p.host, p.manifest, p.rules) { return true } else e {
+	if let _ = _check(p.host, p.manifest, p.rules) {
+		p.loaded = p.rules
+		return true
+	} else e {
 		p.fault = e
 		return false
 	}
@@ -113,7 +117,7 @@ fn _edit(path, before, after: str) -> history.FileEdit = history.FileEdit { path
 
 fn _publish(p: Project, edits: [history.FileEdit], next: history.ProjectHistory) -> ! {
 	if history.token(next)==history.token(p.history) {
-		p.host.publish(edits)?
+		p.host.publish(p.dir, edits)?
 		return
 	}
 	// An empty checkpoint is a safe beginning even if the change fails after it.
@@ -122,7 +126,7 @@ fn _publish(p: Project, edits: [history.FileEdit], next: history.ProjectHistory)
 	let after = history.encoded(next)?
 	let all = edits[..]
 	push(all, _edit(history.CHECKPOINT, before, after))
-	p.host.publish(all)?
+	p.host.publish(p.dir, all)?
 	p.history = next
 	p.checkpoint = [after]
 	p.warning = ""
@@ -289,6 +293,7 @@ fn step(p: Project, forward: bool, seen: str) -> ! {
 	p.manifest = manifest
 	p.manifest_text = after["game.json"]
 	p.rules = r.doc
+	p.loaded = r.doc
 	p.origin = r.origin
 	p.texts = r.texts
 	p.plain = made
@@ -303,7 +308,7 @@ fn _from(texts: {str: str}, path: str) -> str! {
 test "a project is saved, taken back and opened again" {
 	let disk = {"g/game.json": "{\"rules\":\"r.json\"}", "g/r.json": "{\"include\":[\"more.json\"],\"a\":1}", "g/more.json": "{\"b\":2}"}
 	let host = ProjectHost {
-		read: path => _from_disk(disk, path), publish: edits => _to_disk(disk, edits), begin_history: (dir, expected, first) => _begun(disk, first),
+		read: path => _from_disk(disk, path), publish: (_, edits) => _to_disk(disk, edits), begin_history: (dir, expected, first) => _begun(disk, first),
 		check: _ => _fine(), check_actor: _ => _fine(), epoch: () => "1"
 	}
 	let p = opened("g", host)?

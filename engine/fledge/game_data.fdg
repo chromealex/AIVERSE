@@ -81,6 +81,16 @@ fn put(at: Node, name: str, value: Node) {
 	}
 }
 
+// The same object with this member; `at` stays as it is.
+fn with_member(at: Node, name: str, value: Node) -> Node {
+	let out = Node { kind: OBJECT, text: "", names: at.names[..], items: at.items[..] }
+	put(out, name, value)
+	return out
+}
+
+// Nothing in it is shared with `at`.
+fn twin(at: Node) -> Node = Node { kind: at.kind, text: at.text, names: at.names[..], items: map(at.items, x => twin(x)) }
+
 fn without(at: Node, name: str) -> Node {
 	let gone = place(at, name)
 	if gone<0 { return at }
