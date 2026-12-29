@@ -200,7 +200,7 @@ char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
 int64_t t_3 = f_address_gpu(v1);
-tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 5153, 92073361656);
+tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 5155, 92073361656);
 ((int64_t *)t_4->p)[0] = ((int64_t)((int64_t)v2));
 void * t_5 = f_nothing_gpu();
 int64_t t_6 = f_make_gpu(t_2, 9, t_3, t_4, t_5, INT64_C(0), v3);
@@ -404,7 +404,7 @@ static inline void f__bring_fx_playback(void * v0, void * v1, int64_t v2) { x_me
 static inline void * f__float_at_fx_playback(tn_arr * v0, int64_t v1) { return x_fdg_c_offset(v0->p, v1); }
 static inline void * f__long_at_fx_playback(tn_arr * v0, int64_t v1) { return x_fdg_c_offset(v0->p, v1); }
 static inline S_fx_playback_Line * f__line_fx_playback(void) {
-tn_arr * t_1 = tn_del_arr_new(0, 1, 4, 5149, 16575889592);
+tn_arr * t_1 = tn_del_arr_new(0, 1, 4, 5151, 16575889592);
 ((int32_t *)t_1->p)[0] = 0;
 tn_arr * t_2 = tn_arr_fill(72, &(int64_t){ INT64_C(0) }, 8, 16575889592);
 tn_arr * t_3 = tn_arr_fill(72, &(int32_t){ 0 }, 4, 16575889592);
@@ -3477,7 +3477,7 @@ int64_t v8;
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 v3 = v1;
-tn_arr * t_2 = tn_del_arr_new(0, 2, 8, 5153, 16575890230);
+tn_arr * t_2 = tn_del_arr_new(0, 2, 8, 5155, 16575890230);
 ((int64_t *)t_2->p)[0] = INT64_C(0);
 ((int64_t *)t_2->p)[1] = INT64_C(0);
 v4 = t_2;

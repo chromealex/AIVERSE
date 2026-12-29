@@ -1915,7 +1915,7 @@ tn_arr * t_2 = tn_arr_new(0, 8, 16760438915);
 tn_arr * t_2 = tn_arr_new(0, 4, 16760438915);
 #endif
 tn_map * t_3 = tn_map_new(0);
-tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5149, 16760438915);
+tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5151, 16760438915);
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_5 = tn_arr_new(0, 8, 16760438915);
 tn_arr * t_6 = tn_arr_new(0, 8, 16760438915);
@@ -1930,7 +1930,7 @@ tn_arr * t_8 = tn_arr_new(0, 8, 16760438915);
 tn_arr * t_8 = tn_arr_new(0, 4, 16760438915);
 #endif
 tn_map * t_9 = tn_map_new(0);
-tn_arr * t_10 = tn_del_arr_new(0, 0, 8, 5153, 16760438915);
+tn_arr * t_10 = tn_del_arr_new(0, 0, 8, 5155, 16760438915);
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_11 = tn_arr_new(0, 8, 16760438915);
 tn_arr * t_12 = tn_arr_new(0, 8, 16760438916);
@@ -1941,7 +1941,7 @@ tn_arr * t_12 = tn_arr_new(0, 4, 16760438916);
 tn_map * t_13 = tn_map_new(0);
 tn_arr * t_14 = tn_arr_fill(7, &(float){ (0.0f) }, 4, 16760438916);
 tn_arr * t_15 = tn_arr_fill(7, &(float){ (0.0f) }, 4, 16760438916);
-tn_arr * t_16 = tn_del_arr_new(0, 1, 4, 5152, 16760438916);
+tn_arr * t_16 = tn_del_arr_new(0, 1, 4, 5154, 16760438916);
 ((float *)t_16->p)[0] = (0.0f);
 S_fx_entities_Effects * t_17 = tn_alloc(sizeof(S_fx_entities_Effects));
 t_17->f0 = v0;
@@ -2314,7 +2314,7 @@ if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 167604
 S_fx_entities__Rule * t_6 = ((S_fx_entities__Rule * *)t_4->p)[t_5];
 return t_6;
 }
-tn_arr * t_7 = tn_del_arr_new(0, 0, 4, 5149, 16760438992);
+tn_arr * t_7 = tn_del_arr_new(0, 0, 4, 5151, 16760438992);
 tn_map * t_8 = tn_map_new(0);
 S_fx_entities__Rule * t_9 = tn_alloc(sizeof(S_fx_entities__Rule));
 t_9->f0 = t_7;
@@ -2783,7 +2783,7 @@ v2 = t_3;
 if ((v2 >= 0)) {
 return v2;
 }
-tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5149, 16760439091);
+tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5151, 16760439091);
 tn_map * t_5 = tn_map_new(0);
 S_fx_entities_Meaning * t_6 = tn_alloc(sizeof(S_fx_entities_Meaning));
 t_6->f0 = t_4;
@@ -2866,7 +2866,7 @@ static void f__tell_fx_entities(S_fx_entities_Effects * v0, int32_t v1, int64_t 
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
-tn_arr * t_3 = tn_del_arr_new(0, 1, 8, 5153, 16760439111);
+tn_arr * t_3 = tn_del_arr_new(0, 1, 8, 5155, 16760439111);
 ((int64_t *)t_3->p)[0] = INT64_C(0);
 void * t_4 = f_nothing_gpu();
 int64_t t_5 = f_make_gpu(t_2, v1, v2, t_3, t_4, INT64_C(0), v3);
@@ -2898,7 +2898,7 @@ t_10 = (0.0f);
 break;
 }
 }
-tn_arr * t_13 = tn_del_arr_new(0, 9, 4, 5152, 16760439115);
+tn_arr * t_13 = tn_del_arr_new(0, 9, 4, 5154, 16760439115);
 ((float *)t_13->p)[0] = t_2;
 ((float *)t_13->p)[1] = t_3;
 ((float *)t_13->p)[2] = t_4;
@@ -4426,8 +4426,8 @@ return INT64_C(1);
 }
 static inline uint64_t f_f32_bits_core(double v0) { return x_fdg_encoding_f32_bits(v0); }
 static inline S_asset_fields_Fields * f_fields_asset_fields(S_game_rows_Doc * v0) {
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5149, 21156069386);
-tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5149, 21156069386);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5151, 21156069386);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5151, 21156069386);
 S_asset_fields_Fields * t_3 = tn_alloc(sizeof(S_asset_fields_Fields));
 t_3->f0 = v0;
 t_3->f1 = t_1;

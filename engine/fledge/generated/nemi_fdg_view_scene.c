@@ -513,7 +513,7 @@ tn_arr * t_5 = tn_arr_fill(v5, &(int32_t){ 0 }, 4, 15300821340);
 v8 = t_5;
 tn_map * t_6 = tn_map_new(0);
 v9 = t_6;
-tn_arr * t_7 = tn_del_arr_new(0, 0, 4, 5149, 15300821342);
+tn_arr * t_7 = tn_del_arr_new(0, 0, 4, 5151, 15300821342);
 v10 = t_7;
 int32_t t_8 = v5;
 {
