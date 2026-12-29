@@ -6,7 +6,6 @@
 // without a seam but for "gradient". engine/render/shaders/texture_patterns.fdg draws them on the graphics card.
 use json
 use json_values as js
-use math
 use noise/picture
 
 enum Kind { Solid, Noise, Stripes, Checker, Brick, Tiles, Panels, Metal, Wood, Camo, Gradient, Dots, Hex, Scales }
@@ -138,7 +137,15 @@ fn _ramp(from, to, x: f32) -> f32 {
 	return t*t*(3.0-2.0*t)
 }
 
-fn _part(x: f32) -> f32 { return x-floor(x) }
+// The whole number below x, and what x has above it.
+fn _below(x: f32) -> int {
+	let i = int(x)
+	return f32(i)>x ? max(i, -2147483647)-1 : i
+}
+
+fn _part(x: f32) -> f32 {
+	return abs(x)<8388608.0 ? x-f32(_below(x)) : x-floor(x)
+}
 
 fn _far(x, y: f32) -> f32 {
 	let a = f64(x)
@@ -154,7 +161,7 @@ fn noise(u, v: f32, period, octaves: int, seed: u32) -> f32 {
 fn cells(u, v: f32, period: int, seed: u32) -> f32 { return _limited(picture.cells(u, v, clamp(period, 1, 256), long(seed))) }
 
 // One place of a pattern: how far from the first colour to the second or which colour, the relief from 0 to 1, how light.
-struct Spot {
+value struct Spot {
 	t: f32
 	colour: int // or -1
 	height: f32
@@ -184,8 +191,8 @@ fn _stripes(s: Spec, u, v: f32) -> Spot {
 
 fn _checker(s: Spec, u, v: f32) -> Spot {
 	let n = f32(_count(s))
-	let x = int(floor(u*n))
-	let y = int(floor(v*n))
+	let x = _below(u*n)
+	let y = _below(v*n)
 	let t = f32(x+y&1)
 	return Spot { colour: -1, t: t, height: t, shade: 1.0+_varied(s, x, y, s.seed) }
 }
@@ -195,10 +202,10 @@ fn _stones(s: Spec, u, v: f32, bricks: bool) -> Spot {
 	let rows = _count(s)
 	let columns = bricks ? max(1, rows/2) : rows
 	let y = v*f32(rows)
-	let row = int(floor(y))
+	let row = _below(y)
 	let moved: f32 = bricks&&row&1!=0 ? 0.5 : 0.0
 	let x = u*f32(columns)+moved
-	let column = int(floor(x))
+	let column = _below(x)
 	let fx = _part(x)
 	let fy = _part(y)
 	let mortar = max(0.02, s.width*0.15)
@@ -217,8 +224,8 @@ fn _panels(s: Spec, u, v: f32) -> Spot {
 	let n = _count(s)
 	let x = u*f32(n)
 	let y = v*f32(n)
-	let ix = int(floor(x))
-	let iy = int(floor(y))
+	let ix = _below(x)
+	let iy = _below(y)
 	var fx = _part(x)
 	var fy = _part(y)
 	let wide = picture.chance(ix/2, iy, s.seed+3)>0.5
@@ -256,7 +263,7 @@ fn _metal(s: Spec, u, v: f32) -> Spot {
 fn _wood(s: Spec, u, v: f32) -> Spot {
 	let planks = max(1, int(s.scale)/2)
 	let y = v*f32(planks)
-	let plank = int(floor(y))
+	let plank = _below(y)
 	let fy = _part(y)
 	let warp = picture.fractal(u, v, 4, 3, s.seed+u32(plank))*3.0
 	let rings = _part((fy+warp)*6.0+picture.chance(plank, 0, s.seed)*4.0)
@@ -287,7 +294,7 @@ fn _dots(s: Spec, u, v: f32) -> Spot {
 // Cells around points whose every other row is moved by a half: hexagons.
 fn _hexagons(s: Spec, u, v: f32) -> Spot {
 	let n = max(2, int(s.scale))
-	let rows = max(2, int(floor(f32(n)*1.1547/2.0+0.5))*2) // even, so it repeats
+	let rows = max(2, _below(f32(n)*1.1547/2.0+0.5)*2) // even, so it repeats
 	let x = u*f32(n)
 	let y = v*f32(rows)
 	let stretch = 0.866*f32(rows)/(f32(n)*1.1547)
@@ -295,9 +302,9 @@ fn _hexagons(s: Spec, u, v: f32) -> Spot {
 	var second: f32 = 1e9
 	var column = 0
 	var row = 0
-	for j in int(floor(y))-1..int(floor(y))+2 {
+	for j in _below(y)-1.._below(y)+2 {
 		let moved: f32 = j&1!=0 ? 1.0 : 0.5
-		for i in int(floor(x))-1..int(floor(x))+2 {
+		for i in _below(x)-1.._below(x)+2 {
 			let d = _far(x-(f32(i)+moved), (y-(f32(j)+0.5))*stretch)
 			if d<first {
 				second = first
@@ -330,9 +337,9 @@ fn _scales(s: Spec, u, v: f32) -> Spot {
 	var column = 0
 	var row = none_yet
 	var near: f32 = 1.0
-	for j in int(floor(y))-2..int(floor(y))+2 {
+	for j in _below(y)-2.._below(y)+2 {
 		let moved: f32 = j&1!=0 ? 1.0 : 0.5
-		for i in int(floor(x))-1..int(floor(x))+2 {
+		for i in _below(x)-1.._below(x)+2 {
 			let d = _far(x-(f32(i)+moved), (y-f32(j))*0.5)
 			if d<radius&&(j>row||j==row&&d<near) {
 				row = j
@@ -370,7 +377,7 @@ fn _spot(s: Spec, u, v: f32) -> Spot {
 }
 
 fn _byte(x: f32) -> int {
-	return int(math.floor(f64(_limited(x)*255.0)+0.5))
+	return int(f64(_limited(x)*255.0)+0.5)
 }
 
 fn _colour(v: json.Value) -> vec3 {

@@ -1,4 +1,7 @@
 // C functions of the parts that belong to sound, voice, video, network and platforms.
+use ar
+use ar_camera as cam
+use ar_record
 use contact_modes
 use contact_sound
 use desync
@@ -39,11 +42,14 @@ use video_codec
 use voice_command
 use voice_net
 use voice_sound
+use webxr
 use xr_hands
 use xr_panel
 use xr_pose
 use xr_rig
+use xr_runtime
 use xr_sim
+use xr_tools
 
 // Sounds made from numbers (engine/audio/Synth.h, engine/audio/gen/NoteRender.h). `frames` is the length of all notes.
 @export(nemi_fdg_sound_effect) fn sound_effect(layers: [sound.Layer], rate: int, seed: long) -> [i16] {
@@ -1338,4 +1344,181 @@ struct HapticsEffect {
 
 @export(nemi_fdg_xr_upright_float) fn xr_upright_float(q: [real.Float]) {
 	xr_sim.upright(q)
+}
+
+// The room that a phone sees: ar.fdg, ar_camera.fdg and ar_record.fdg say what each does.
+@export(nemi_fdg_ar_wind) fn ar_wind(points: [f32]) {
+	ar.wind(points, 0, len(points)/2)
+}
+
+@export(nemi_fdg_ar_area) fn ar_area(points: [f32]) -> f32 {
+	return ar.area(points, 0, len(points)/2)
+}
+
+@export(nemi_fdg_ar_inside) fn ar_inside(points: [f32], wide, deep, x, z: f32) -> bool {
+	return ar.inside(points, 0, len(points)/2, wide, deep, x, z)
+}
+
+@export(nemi_fdg_ar_hits) fn ar_hits(sheets: [ar.ArSheet], points: [f32], x, y, z, way_x, way_y, way_z, most: f32, out: [ar.ArTouch]) -> int {
+	return ar.hits(sheets, points, vec3(x, y, z), vec3(way_x, way_y, way_z), most, out)
+}
+
+@export(nemi_fdg_ar_compare) fn ar_compare(was: [ar.ArSheet], old: [f32], now: [ar.ArSheet], points: [f32], floors, walls: bool, fate, gone: [u8]) {
+	ar.compare(was, old, now, points, floors, walls, fate, gone)
+}
+
+@export(nemi_fdg_ar_follow) fn ar_follow(pins, seen: [ar.ArPin], fate: [u8]) {
+	ar.follow(pins, seen, fate)
+}
+
+@export(nemi_fdg_ar_spot) fn ar_spot(p: xr_pose.XrStand, x, y, z, yaw: f32) -> ar.ArSpot {
+	return ar.spot(p, x, y, z, yaw)
+}
+
+@export(nemi_fdg_ar_frame_at) fn ar_frame_at(times: [f64], time: f64, round: bool) -> int {
+	return ar.frame_at(times, time, round)
+}
+
+@export(nemi_fdg_ar_sheet) fn ar_sheet(p: xr_pose.XrStand, x, y, z: f32, from, out: [f32]) -> xr_pose.XrStand {
+	return cam.sheet(p, vec3(x, y, z), from, out)
+}
+
+@export(nemi_fdg_ar_from_matrix) fn ar_from_matrix(m: [f32]) -> xr_pose.XrStand {
+	return cam.from_matrix(m)
+}
+
+@export(nemi_fdg_ar_to_matrix) fn ar_to_matrix(p: xr_pose.XrStand, m: [f32]) {
+	cam.to_matrix(p, m)
+}
+
+@export(nemi_fdg_ar_upright) fn ar_upright(p: xr_pose.XrStand, quarters: int) -> xr_pose.XrStand {
+	return cam.upright(p, quarters)
+}
+
+@export(nemi_fdg_ar_light_of_grey) fn ar_light_of_grey(grey, red, green, blue: f32) -> cam.ArGlow {
+	return cam.light_of_grey(grey, red, green, blue)
+}
+
+@export(nemi_fdg_ar_light_of_heat) fn ar_light_of_heat(lumens, kelvin: f32) -> cam.ArGlow {
+	return cam.light_of_heat(lumens, kelvin)
+}
+
+@export(nemi_fdg_ar_backwards) fn ar_backwards(t: cam.ArMap) -> cam.ArMap {
+	return cam.backwards(t)
+}
+
+@export(nemi_fdg_ar_sight) fn ar_sight(m: [f32]) -> cam.ArSight {
+	return cam.sight_of(m)
+}
+
+@export(nemi_fdg_ar_window_depth) fn ar_window_depth(metres, low, high: f32, half: bool) -> f32 {
+	return cam.window_depth(metres, low, high, half)
+}
+
+@export(nemi_fdg_ar_pack) fn ar_pack(wide, high: int, y: [u8], y_row: int, cb, cr: [u8], c_row, gap: int, luma, chroma: [u8]) {
+	cam.pack(wide, high, y, y_row, cb, cr, c_row, gap, luma, chroma)
+}
+
+@export(nemi_fdg_ar_pack_pairs) fn ar_pack_pairs(wide, high: int, y: [u8], y_row: int, pairs: [u8], c_row: int, luma, chroma: [u8]) {
+	cam.pack_pairs(wide, high, y, y_row, pairs, c_row, luma, chroma)
+}
+
+@export(nemi_fdg_ar_metres) fn ar_metres(from: [u16], wide, high, row: int, out: [f32]) {
+	cam.metres(from, wide, high, row, out)
+}
+
+@export(nemi_fdg_ar_sure) fn ar_sure(far: [f32], trust: [u8], least: int) {
+	cam.sure(far, trust, least)
+}
+
+@export(nemi_fdg_ar_far_at) fn ar_far_at(far: [f32], t: cam.ArMap, wide, high: int, u, v: f32) -> f32 {
+	return cam.far_at(far, t, wide, high, u, v)
+}
+
+@export(nemi_fdg_ar_colour_at) fn ar_colour_at(luma, chroma: [u8], t: cam.ArMap, wide, high: int, u, v: f32) -> vec3 {
+	return cam.colour_at(luma, chroma, t, wide, high, u, v)
+}
+
+@export(nemi_fdg_ar_film) fn ar_film(text: str) -> [f64] {
+	return ar_record.row(ar_record.read(text))
+}
+
+@export(nemi_fdg_ar_shot) fn ar_shot(text: str) -> [f64] {
+	return ar_record.row(ar_record.read_shot(text))
+}
+
+@export(nemi_fdg_ar_shot_text) fn ar_shot_text(time: f64, seen: int, eye: xr_pose.XrStand, sight: cam.ArSight, light: cam.ArGlow, sheets: [ar.ArSheet], points: [f32]) -> str {
+	return ar_record.write(time, seen, eye, sight, light, sheets, points)
+}
+
+@export(nemi_fdg_ar_film_text) fn ar_film_text(shots: [str]) -> str {
+	return ar_record.film(shots)
+}
+
+// "" for a text that is no film; one that is no JSON gives "?".
+@export(nemi_fdg_ar_film_info) fn ar_film_info(text: str) -> str {
+	let f = ar_record.read(text)
+	return f.broken ? "?" : len(f.shots)==0 ? "" : ar_record.info(f)
+}
+
+// The same, and "!" for a ray without a direction.
+@export(nemi_fdg_ar_film_meet) fn ar_film_meet(text: str, time: f64, x, y, z, way_x, way_y, way_z: f32) -> str {
+	let f = ar_record.read(text)
+	if f.broken||len(f.shots)==0 { return f.broken ? "?" : "" }
+	let said = ar_record.meet(f, time, vec3(x, y, z), vec3(way_x, way_y, way_z))
+	return said=="" ? "!" : said
+}
+
+@export(nemi_fdg_ar_probe) fn ar_probe(name: str, seen: int, n: xr_tools.ProbeCount, light: cam.ArGlow, eye: xr_pose.XrStand, sight: cam.ArSight, far: [f32]) -> str {
+	return xr_tools.probe(name, seen, n, light, eye, sight, far)
+}
+
+// Frames of WebXR: webxr.fdg.
+@export(nemi_fdg_webxr_frame) fn webxr_frame(d: [f32], stands: [xr_pose.XrStand], buttons, axes: [f32], joints: [webxr.XrKnot], rays: [webxr.ScreenRay], sheets: [ar.ArSheet], points: [f32]) -> webxr.XrWebFrame {
+	return webxr.frame(d, stands, buttons, axes, joints, rays, sheets, points)
+}
+
+@export(nemi_fdg_webxr_views) fn webxr_views(d: [f32], out: [webxr.WebView]) -> int {
+	return webxr.views(d, out)
+}
+
+@export(nemi_fdg_webxr_sight) fn webxr_sight(m: [f32]) -> cam.ArSight {
+	return webxr.sight(m, 0)
+}
+
+// The parts of a player in a headset for Studio: xr_tools.fdg. And what OpenXR is asked for: xr_runtime.fdg.
+@export(nemi_fdg_xr_fields) fn xr_fields(component: str) -> str {
+	return xr_tools.fields(component)
+}
+
+@export(nemi_fdg_xr_values) fn xr_values(component: str, numbers: [f64], words: [str]) -> str {
+	return xr_tools.values(component, numbers, words)
+}
+
+@export(nemi_fdg_openxr_actions) fn openxr_actions() -> str {
+	return xr_runtime.actions()
+}
+
+@export(nemi_fdg_openxr_profiles) fn openxr_profiles() -> str {
+	return xr_runtime.profiles()
+}
+
+@export(nemi_fdg_openxr_extensions) fn openxr_extensions() -> str {
+	return xr_runtime.extensions()
+}
+
+@export(nemi_fdg_openxr_pad) fn openxr_pad(values, buttons, axes: [f32]) {
+	xr_runtime.pad(values, buttons, axes)
+}
+
+@export(nemi_fdg_xr_buzz) fn xr_buzz(strength, seconds, pitch: f32) -> xr_runtime.HandBuzz {
+	return xr_runtime.buzz(strength, seconds, pitch)
+}
+
+@export(nemi_fdg_xr_blend) fn xr_blend(heavy, light, low, high: f32) -> vec2 {
+	return xr_runtime.blend(heavy, light, low, high)
+}
+
+@export(nemi_fdg_xr_free_slot) fn xr_free_slot(used, most: int) -> int {
+	return xr_runtime.free_slot(used, most)
 }

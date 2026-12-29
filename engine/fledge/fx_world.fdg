@@ -235,10 +235,14 @@ fn own(uid, use_of: int) -> f32 {
 // A range at a time of a life, 0 to 1, with the own chance of a particle. In most steps of most particles, so without `fx_table.at`.
 fn own_value(w: World, e: int, r: fx_table.Range, time: f32, uid, use_of: int) -> f32 {
 	if r.keys==0 { return r.low==r.high ? r.low : r.low+(r.high-r.low)*own(uid, use_of) }
-	let base = w.emitters[e].base/2
-	let high = fx_table.curve(w.keys, base+r.curve, r.keys, time)
-	if r.lower_keys==0 { return high }
-	let low = fx_table.curve(w.keys, base+r.lower, r.lower_keys, time)
+	return own_curve(w.keys, w.emitters[e].base/2, r.curve, r.keys, r.lower, r.lower_keys, time, uid, use_of)
+}
+
+// The same of a range with curves, whose keys are counted from `base`.
+fn own_curve(all: [fx_table.Key], base, curve, keys, lower, lower_keys: int, time: f32, uid, use_of: int) -> f32 {
+	let high = fx_table.curve(all, base+curve, keys, time)
+	if lower_keys==0 { return high }
+	let low = fx_table.curve(all, base+lower, lower_keys, time)
 	return low+(high-low)*own(uid, use_of)
 }
 
@@ -374,17 +378,6 @@ fn _leave_trail(w: World, i, e: int) {
 }
 
 // A new particle in place i: nothing but what is not 0 for all.
-fn clear(w: World, i: int) {
-	let v = vectors.vec(0.0, 0.0, 0.0)
-	let eight = Eight { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0, g: 0.0, h: 0.0 }
-	w.p[i] = Particle {
-		age: 0.0, life_share: 0.0, step: 0.0, uid_number: 0.0, place: v, speed: v, size: 0.0, rotation: 0.0, tint: Colour { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
-		attributes: eight, params: eight, birth_number: 0.0, per_life: 0.0, spin: 0.0, scale: 0.0, own_speed: v, aspect: 1.0, shown_speed: v
-		start_direction: v, depth: 1.0, rotation_x: 0.0, rotation_y: 0.0, gravity: 1.0, noise_size: 1.0
-	}
-	w.q[i] = Words { uid: 0, owner: 0, effect: 0, emitter: 0, batch: 0, trail: -1, frame: 0, level: 0, mesh: 0, row: 0, flags: 0 }
-}
-
 // Takes a particle away; the last one gets its place. `events`: with what its death starts.
 fn die(w: World, i: int, events: bool) {
 	let e = emitter_of(w, w.q[i].effect, w.q[i].emitter)

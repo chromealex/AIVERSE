@@ -1,0 +1,685 @@
+// The menus of a game around its matches: the player's profile, the shop and the screens ui/screens/NAME.rml with their history and
+// popups. The host is engine/ui/GameMenus.cpp; scripts of games reach this through the tables `profile`, `shop` and `ui`.
+// docs/ui-scripting.md, docs/fledge/clients.md
+use json
+use profiles
+use ready
+
+extern fn nemi_menu_load(name: str) -> long
+extern fn nemi_menu_show(id: long, visible: bool)
+extern fn nemi_menu_front(id: long)
+extern fn nemi_menu_close(id: long)
+// the attribute "menu" of the body: the part of a ready screen, or ""
+extern fn nemi_menu_part(id: long) -> str
+// a value of the data model "meta", as JSON; "menu.KEY" is a part of the value "menu"
+extern fn nemi_menu_value(key: str, json: str)
+extern fn nemi_menu_profile(json: str, save: bool)
+// the profile when a script of the game may have changed it by itself, else ""
+extern fn nemi_menu_changed() -> str
+// `asked`: these are the parameters that the caller gave
+extern fn nemi_menu_params(name: str, json: str, asked: bool)
+// what a script does when a screen opens or closes and on "back"; true: it dealt with "back"
+extern fn nemi_menu_hook(name: str, what: str) -> bool
+// a function of the game's scripts under this name; false: there is none
+extern fn nemi_menu_call(name: str) -> bool
+// the function `which` that a script gave with the parameters of a popup
+extern fn nemi_menu_choice(name: str, which: str)
+extern fn nemi_menu_event(name: str, json: str)
+// the screen or popup on top, or "": after each change of the history
+extern fn nemi_menu_current(name: str)
+extern fn nemi_menu_answer(json: str)
+extern fn nemi_menu_done(done: int, json: str)
+// a data file of the game, or "saved", "game", "languages" and "safe": JSON or ""
+extern fn nemi_menu_data(what: str) -> str
+extern fn nemi_menu_text(key: str, name: str, n: f64) -> str
+extern fn nemi_menu_has_text(key: str) -> bool
+// "store", "ads", "preview"
+extern fn nemi_menu_is(what: str) -> bool
+extern fn nemi_menu_engine_menu(on: bool)
+extern fn nemi_menu_now() -> f64
+// "products", "buy", "finish", "restore", "watch": the result comes as an ask with the same `done`;
+// "notice" with a text, "howto", "language" with a tag, "start" with a map and its difficulty as `done`
+extern fn nemi_menu_service(what: str, id: str, done: int)
+extern fn nemi_menu_log(text: str)
+
+struct Offer {
+	id: str
+	kind: str
+	// JSON without its end
+	text: str
+}
+
+struct Menus {
+	data: {str: json.Value}
+	defaults: json.Value
+	catalog: json.Value
+	by_id: {str: json.Value}
+	prices: {str: str}
+	offers: [Offer]
+	docs: {str: long}
+	shown: {str: bool}
+	// JSON
+	params: {str: str}
+	// the parts of loaded ready screens
+	parts: {str: str}
+	// for ready screens, the value "menu" of the model
+	ready: {str: json.Value}
+	counts_stars: bool
+	stack: [str]
+	popups: [str]
+	// screens show on the menu screen of the host only
+	active: bool
+	preview: bool
+}
+
+fn read_data(what: str) -> json.Value {
+	return json.parse(nemi_menu_data(what))??json.Obj({})
+}
+
+fn start(state: str) -> Menus {
+	if state!="" { return json.read(Menus, state)??fresh_start() }
+	return fresh_start()
+}
+
+fn fresh_start() -> Menus {
+	let saved = json.Obj(profiles.named(read_data("saved")))
+	let m = Menus { data: profiles.named(saved), defaults: read_data("ui/profile.json"), catalog: read_data("ui/shop.json"), by_id: {}, prices: {}, offers: [], docs: {}, shown: {}, params: {}, parts: {}, ready: {}, counts_stars: false, stack: [], popups: [], active: true, preview: false }
+	profiles.fill(saved, m.defaults)
+	for kind in ["items", "products", "rewarded"] {
+		for it in json.items(m.catalog[kind]) { m.by_id[json.str_of(it["id"])] = it }
+	}
+	nemi_menu_profile(json.write(saved), false)
+	m.ready = profiles.named(json.parse("{\"tab\":\"item\",\"levels\":[],\"languages\":[],\"level\":{\"initial\":\"\",\"need\":100,\"fill\":\"\"},\"reward\":{\"gold\":0,\"xp\":0}}")??json.Null)
+	nemi_menu_value("menu", json.write(m.ready))
+	nemi_menu_value("params", "{}")
+	nemi_menu_value("screen", "\"\"")
+	nemi_menu_value("game", nemi_menu_data("game"))
+	update_safe()
+	prepare(m)
+	send_shop(m)
+	return m
+}
+
+// ------------------------------------------------------------------ profile
+
+// A script may hold tables of the profile and change them
+fn fresh(m: Menus) {
+	let text = nemi_menu_changed()
+	if text!="" { m.data = profiles.named(json.parse(text)??json.Obj(m.data)) }
+}
+
+fn send_profile(m: Menus) {
+	nemi_menu_profile(json.write(json.Obj(m.data)), true)
+}
+
+fn send_shop(m: Menus) {
+	nemi_menu_value("shop", rows(m, ""))
+}
+
+fn changed(m: Menus) {
+	send_profile(m)
+	send_shop(m)
+	nemi_menu_event("profile", "")
+}
+
+// ------------------------------------------------------------------ shop
+
+// "@key": the text of the game in the player's language
+fn local_text(v: json.Value) -> json.Value {
+	let s = json.str_of(v)
+	return starts_with(s, "@") ? json.Str(nemi_menu_text(s[1..], "", 0.0)) : v
+}
+
+fn price_text(price: json.Value) -> str {
+	let all = profiles.named(price)
+	let names = keys(all)
+	sort(names)
+	let parts: [str] = []
+	for k in names {
+		if nemi_menu_has_text("price."+k) {
+			push(parts, nemi_menu_text("price."+k, "count", profiles.number(all[k])))
+		} else {
+			let shown = match all[k] {
+				json.Str(s) => s
+				_ => json.write(all[k])
+			}
+			push(parts, shown+" "+(nemi_menu_has_text("currency."+k) ? nemi_menu_text("currency."+k, "", 0.0) : k))
+		}
+	}
+	return join(parts, "  ")
+}
+
+fn owned(m: Menus, it: json.Value) -> bool {
+	if !profiles.truth(it["once"]) { return false }
+	let gifts = profiles.named(it["give"])
+	for k in keys(gifts) {
+		if !profiles.counts(gifts[k])&&profiles.missing(profiles.find_value(m.data, k)) { return false }
+	}
+	return len(gifts)>0
+}
+
+fn cooldown(m: Menus, id: str) -> f64 {
+	let wait = get(m.by_id, id, json.Null)["cooldown"]
+	let last = profiles.find_value(m.data, "_watched."+id)
+	if profiles.missing(wait)||profiles.missing(last) { return 0.0 }
+	return max(0.0, profiles.number(last)+profiles.number(wait)-nemi_menu_now())
+}
+
+fn or(v: json.Value, other: json.Value) -> json.Value = profiles.missing(v) ? other : v
+
+// The rows of the shop as far as they stay the same until the language changes: the rest is written after each change of the
+// profile
+fn prepare(m: Menus) {
+	m.offers = []
+	for kind in ["item", "product", "rewarded"] {
+		for it in json.items(m.catalog[kind=="rewarded" ? kind : kind+"s"]) {
+			let row = {"id": it["id"], "kind": json.Str(kind), "name": local_text(or(it["name"], it["id"])), "description": local_text(or(it["description"], json.Str(""))), "icon": or(it["icon"], json.Str("")), "price": or(it["price"], json.Obj({})), "give": or(it["give"], json.Obj({}))}
+			if kind=="item" { row["priceText"] = json.Str(price_text(it["price"])) }
+			let text = json.write(row)
+			push(m.offers, Offer { id: json.str_of(it["id"]), kind: kind, text: text[..len(text)-1] })
+		}
+	}
+}
+
+fn rows(m: Menus, kind: str) -> str {
+	let sells = nemi_menu_is("store")
+	var out = "["
+	for offer in m.offers {
+		if kind!=""&&kind!=offer.kind { continue }
+		let it = get(m.by_id, offer.id, json.Null)
+		if len(out)>1 { out += "," }
+		out += offer.text
+		if offer.kind=="item" {
+			let pays = profiles.lacking(m.data, it["price"])==""
+			out += $",\"owned\":{owned(m, it)},\"affordable\":{pays}}}"
+		} else if offer.kind=="product" {
+			let price = json.quote(get(m.prices, offer.id, sells ? "…" : "—"))
+			out += $",\"priceText\":{price},\"owned\":{owned(m, it)},\"affordable\":{sells}}}"
+		} else {
+			let left = cooldown(m, offer.id)
+			let label = left>0.0 ? json.Str(nemi_menu_text("shop.wait", "minutes", -floor(-left/60.0))) : local_text(or(it["label"], json.Str("@shop.watch")))
+			let sees = left<=0.0&&nemi_menu_is("ads")
+			out += $",\"priceText\":{json.write(label)},\"ready\":{left<=0.0},\"affordable\":{sees}}}"
+		}
+	}
+	return out+"]"
+}
+
+fn buy(m: Menus, id: str) -> str {
+	let it = get(m.by_id, id, json.Null)
+	if profiles.missing(it["price"]) { return "[false,\"unknown\"]" }
+	if owned(m, it) { return "[false,\"owned\"]" }
+	if profiles.lacking(m.data, it["price"])!="" {
+		nemi_menu_event("shop", "{\"id\":"+json.quote(id)+",\"ok\":false,\"reason\":\"price\"}")
+		return "[false,\"price\"]"
+	}
+	profiles.pay(m.data, it["price"])
+	changed(m)
+	fresh(m)
+	profiles.give(m.data, it["give"])
+	changed(m)
+	nemi_menu_event("shop", "{\"id\":"+json.quote(id)+",\"ok\":true}")
+	return "[true]"
+}
+
+// Real money: what a purchase gives comes once for each of its tokens, then the purchase is finished
+fn grant(m: Menus, purchase: json.Value) -> bool {
+	if json.str_of(purchase["state"])!="purchased" { return false }
+	fresh(m)
+	let token = json.str_of(purchase["token"])
+	let id = json.str_of(purchase["product"])
+	let tokens = profiles.named(get(m.data, "_tokens", json.Null))
+	if !profiles.truth(get(tokens, token, json.Null)) {
+		tokens[token] = json.Bool(true)
+		m.data["_tokens"] = json.Obj(tokens)
+		profiles.give(m.data, get(m.by_id, id, json.Null)["give"])
+		changed(m)
+	}
+	nemi_menu_service("finish", token, 0)
+	nemi_menu_event("shop", "{\"id\":"+json.quote(id)+",\"ok\":true,\"real\":true}")
+	return true
+}
+
+fn watched(m: Menus, id: str) {
+	fresh(m)
+	let times = profiles.named(get(m.data, "_watched", json.Null))
+	times[id] = json.Num(nemi_menu_now())
+	m.data["_watched"] = json.Obj(times)
+	profiles.give(m.data, get(m.by_id, id, json.Null)["give"])
+	changed(m)
+}
+
+// ------------------------------------------------------------------ screens
+
+fn no_screen(name: str) {
+	nemi_menu_log("ui: no screen '"+name+"' (ui/screens/"+name+".rml)")
+}
+
+fn update_safe() {
+	let safe = read_data("safe")
+	let side: fn(str) -> str = name => $" {long(floor(profiles.number(safe[name]) + 0.5))}dp"
+	nemi_menu_value("safe", json.write(safe))
+	nemi_menu_value("safeStyle", json.quote("padding:"+side("top")+side("right")+side("bottom")+side("left")+";"))
+}
+
+fn top(m: Menus) -> str = len(m.stack)>0 ? m.stack[len(m.stack)-1] : ""
+
+fn current(m: Menus) -> str = len(m.popups)>0 ? m.popups[len(m.popups)-1] : top(m)
+
+fn push_screen(m: Menus, name: str) {
+	push(m.stack, name)
+	nemi_menu_current(current(m))
+}
+
+fn pop_screen(m: Menus) -> str {
+	let name = pop(m.stack)
+	nemi_menu_current(current(m))
+	return name
+}
+
+fn load(m: Menus, name: str) -> bool {
+	if has(m.docs, name) { return true }
+	let id = nemi_menu_load(name)
+	if id==0 { return false }
+	m.docs[name] = id
+	let part = nemi_menu_part(id)
+	if part!="" { m.parts[name] = part }
+	if part=="levels" { m.counts_stars = true }
+	if part=="shop" { show_ready(m, "tab", json.Str("item")) }
+	return true
+}
+
+// Bindings read the parameters while the document loads
+fn prepared(m: Menus, name: str, params: str, asked: bool) -> bool {
+	if get(m.params, name, "")!=params { m.params[name] = params }
+	nemi_menu_params(name, params, asked)
+	nemi_menu_value("params", params)
+	return load(m, name)
+}
+
+fn apply(m: Menus) {
+	for name in keys(m.docs) {
+		let want = m.active&&(name==top(m)||contains(m.popups, name))
+		if want!=get(m.shown, name, false) {
+			nemi_menu_show(m.docs[name], want)
+			m.shown[name] = want
+		}
+	}
+	if m.active {
+		for name in m.popups {
+			if has(m.docs, name) { nemi_menu_front(m.docs[name]) }
+		}
+	}
+}
+
+fn tell_model(m: Menus, name: str) {
+	nemi_menu_value("params", get(m.params, name, "{}"))
+	nemi_menu_value("screen", json.quote(name))
+}
+
+fn opened(m: Menus, name: str) {
+	fill_part(m, name)
+	let _ = nemi_menu_hook(name, "open")
+}
+
+fn enter(m: Menus, name: str) {
+	tell_model(m, name)
+	apply(m)
+	opened(m, name)
+	nemi_menu_event("open", "{\"screen\":"+json.quote(name)+"}")
+}
+
+fn leave(m: Menus, name: str) {
+	let _ = nemi_menu_hook(name, "close")
+	nemi_menu_event("close", "{\"screen\":"+json.quote(name)+"}")
+}
+
+fn open(m: Menus, name: str, params: str, asked: bool) -> bool {
+	if !prepared(m, name, params, asked) { return false }
+	if len(m.stack)>0 { leave(m, top(m)) }
+	push_screen(m, name)
+	enter(m, name)
+	return true
+}
+
+fn swap(m: Menus, name: str, params: str, asked: bool) -> bool {
+	if !prepared(m, name, params, asked) { return false }
+	if len(m.stack)>0 { leave(m, pop_screen(m)) }
+	push_screen(m, name)
+	enter(m, name)
+	return true
+}
+
+// The screen becomes the first one, without a way back
+fn reset(m: Menus, name: str, params: str, asked: bool) -> bool {
+	if !prepared(m, name, params, asked) { return false }
+	if len(m.stack)>0 { leave(m, top(m)) }
+	m.stack = [name]
+	nemi_menu_current(current(m))
+	enter(m, name)
+	return true
+}
+
+fn popup(m: Menus, name: str, params: str, asked: bool) -> bool {
+	if !prepared(m, name, params, asked) { return false }
+	if contains(m.popups, name) { return true }
+	push(m.popups, name)
+	nemi_menu_current(name)
+	enter(m, name)
+	return true
+}
+
+fn close_popup(m: Menus, name: str) -> bool {
+	let at = find(m.popups, name)
+	if at<0 { return false }
+	let _ = remove(m.popups, at)
+	nemi_menu_current(current(m))
+	leave(m, name)
+	if current(m)!="" { tell_model(m, current(m)) }
+	apply(m)
+	return true
+}
+
+fn back(m: Menus) -> bool {
+	if current(m)!=""&&nemi_menu_hook(current(m), "back") { return true }
+	if len(m.popups)>0 { return close_popup(m, current(m)) }
+	if len(m.stack)<2 { return false }
+	leave(m, pop_screen(m))
+	enter(m, top(m))
+	return true
+}
+
+fn unload(m: Menus) {
+	for name in keys(m.docs) { nemi_menu_close(m.docs[name]) }
+	m.docs = {}
+	m.parts = {}
+	m.shown = {}
+}
+
+// After a file of the menus changed: history, popups and parameters stay
+fn reload(m: Menus) {
+	let names = keys(m.docs)
+	unload(m)
+	for name in names {
+		if !load(m, name) { nemi_menu_log("ui: reload failed for ui/screens/"+name+".rml") }
+	}
+	apply(m)
+	if has(m.docs, current(m)) { opened(m, current(m)) }
+}
+
+fn preview(m: Menus, name: str, params: str) -> bool {
+	m.preview = true
+	nemi_menu_engine_menu(false)
+	let cfg = read_data("ui/screens.json")
+	let first = json.str_of(cfg["start"])
+	if profiles.truth(cfg["screens"][name]["popup"])&&first!=""&&first!=name {
+		return reset(m, first, "{}", false)&&popup(m, name, params, true)
+	}
+	return reset(m, name, params, true)
+}
+
+// The first screen of the game instead of the menu of the engine
+fn begin(m: Menus, name: str, params: str, asked: bool) -> bool {
+	nemi_menu_engine_menu(false)
+	return reset(m, name, params, asked)
+}
+
+fn boot(m: Menus, preview: bool) -> bool {
+	if preview||len(m.stack)>0 { return true }
+	let first = json.str_of(read_data("ui/screens.json")["start"])
+	if first!=""&&!begin(m, first, "{}", false) { return false }
+	if nemi_menu_is("store")&&!profiles.missing(m.catalog["products"]) { nemi_menu_service("products", "", 0) }
+	return true
+}
+
+// ------------------------------------------------------------------ ready screens
+
+fn show_ready(m: Menus, key: str, value: json.Value) {
+	m.ready[key] = value
+	nemi_menu_value("menu."+key, json.write(value))
+}
+
+fn result_rules() -> json.Value = read_data("ui/screens.json")["result"]
+
+// A ready screen opens
+fn fill_part(m: Menus, name: str) {
+	match get(m.parts, name, "") {
+		"levels" => {
+			fresh(m)
+			show_ready(m, "levels", json.parse(json.write(ready.levels(m.data, read_data("game")["maps"])))??json.Null)
+		}
+		"profile" => {
+			fresh(m)
+			show_ready(m, "level", ready.level(m.data, result_rules()))
+		}
+		"settings" => show_ready(m, "languages", read_data("languages"))
+		"result" => {
+			let params = profiles.named(json.parse(get(m.params, name, "{}"))??json.Null)
+			let result = get(params, "result", json.Null)
+			// once, also when the screen opens again
+			if profiles.missing(result)||profiles.truth(result["spectator"])||profiles.truth(get(params, "rewarded", json.Null)) { return }
+			params["rewarded"] = json.Bool(true)
+			m.params[name] = json.write(params)
+			fresh(m)
+			let gifts = ready.reward(m.data, profiles.truth(result["won"]), result_rules())
+			changed(m)
+			show_ready(m, "reward", gifts)
+		}
+		_ => {}
+	}
+}
+
+// The end of a purchase or an ad. -1: a ready shop asked, which only thanks
+fn done_with(done: int, fine: bool, answer: str) {
+	if done>0 {
+		nemi_menu_done(done, answer)
+	} else if done<0&&fine {
+		nemi_menu_service("notice", nemi_menu_text("meta.thanks", "", 0.0), 0)
+	}
+}
+
+fn arg(args: [json.Value], at: int) -> json.Value = at<len(args) ? args[at] : json.Null
+
+fn text_arg(args: [json.Value], at: int) -> str = json.str_of(arg(args, at))
+
+// A function of the game's scripts, else what the menus do by themselves
+fn call(m: Menus, name: str) {
+	if !nemi_menu_call(name) { act(m, name, []) }
+}
+
+// call('name', ...) of a document when the scripts of the game have no such function
+fn act(m: Menus, name: str, args: [json.Value]) {
+	let id = text_arg(args, 0)
+	match name {
+		"ui.open" => { if !open(m, id, "{}", false) { no_screen(id) } }
+		"ui.replace" => { if !swap(m, id, "{}", false) { no_screen(id) } }
+		"ui.reset" => { if !reset(m, id, "{}", false) { no_screen(id) } }
+		"ui.popup" => { if !popup(m, id, "{}", false) { no_screen(id) } }
+		"ui.home" => { if !reset(m, first_screen(m), "{}", false) { no_screen(first_screen(m)) } }
+		"ui.back" => { let _ = back(m) }
+		"ui.closePopup" => { let _ = close_popup(m, id=="" ? current(m) : id) }
+		"game.notice" => nemi_menu_service("notice", id, 0)
+		"game.howto" => nemi_menu_service("howto", "", 0)
+		"game.setLanguage" => nemi_menu_service("language", id, 0)
+		"game.start" => play(m, long(profiles.number(arg(args, 0))))
+		"levels.play" => {
+			let map = long(profiles.number(arg(args, 0)))
+			fresh(m)
+			if map>0&&(map==1||ready.stars_of(m.data, map-1)>0) { play(m, map) }
+		}
+		"profile.reset" => on_goods(m, "resetProfile", "", json.Null)
+		"profile.rename" => {
+			if id=="" { return }
+			on_goods(m, "set", "name", json.Str(id))
+			show_ready(m, "level", ready.level(m.data, result_rules()))
+		}
+		"shop.tab" => show_ready(m, "tab", json.Str(id))
+		"shop.buy" => {
+			fresh(m)
+			if buy(m, id)=="[false,\"price\"]" { nemi_menu_service("notice", nemi_menu_text("meta.not_enough", "", 0.0), 0) }
+		}
+		"shop.buyReal" => on_goods(m, "buyReal", id, json.Num(-1.0))
+		"shop.watch" => on_goods(m, "watch", id, json.Num(0.0))
+		"shop.restore" => on_goods(m, "restore", "", json.Num(0.0))
+		"shop.press" => {
+			let kind = text_arg(args, 1)
+			act(m, kind=="item" ? "shop.buy" : kind=="product" ? "shop.buyReal" : "shop.watch", args)
+		}
+		"settings.reset" => {
+			let params = {"title": json.Str(nemi_menu_text("meta.reset", "", 0.0)), "text": json.Str(nemi_menu_text("meta.reset_confirm", "", 0.0)), "ok": json.Str("profile.reset")}
+			if !popup(m, "dialog", json.write(params), false) { no_screen("dialog") }
+		}
+		"dialog.close" => {
+			let popup = current(m)
+			let what = json.str_of((json.parse(get(m.params, popup, "{}"))??json.Null)[id])
+			let _ = close_popup(m, popup)
+			if what!="" { call(m, what) } else { nemi_menu_choice(popup, id) }
+		}
+		_ => nemi_menu_log("call: no function "+name)
+	}
+}
+
+fn play(m: Menus, map: long) {
+	let own = profiles.find_value(m.data, "difficulty")
+	nemi_menu_service("start", str(map), profiles.missing(own) ? 1 : int(profiles.number(own)))
+}
+
+// What happens in the host, before the scripts of the game hear of it
+fn on_event(m: Menus, event: str, value: str) {
+	match event {
+		"screen" => {
+			m.active = m.preview||value=="\"menu\""
+			apply(m)
+		}
+		"matchEnd" => {
+			let after = json.str_of(read_data("ui/screens.json")["afterMatch"])
+			if after!=""&&len(m.stack)>0&&!reset(m, after, "{\"result\":"+value+"}", false) { no_screen(after) }
+			if m.counts_stars {
+				fresh(m)
+				if ready.stars(m.data, json.parse(value)??json.Null, result_rules()) { changed(m) }
+			}
+		}
+		"back" => { let _ = back(m) }
+		"resize" => update_safe()
+		"purchase" => { let _ = grant(m, json.parse(value)??json.Null) }
+		// texts are translated when a document loads
+		"language" => {
+			nemi_menu_value("game", nemi_menu_data("game"))
+			unload(m)
+			for name in m.stack { let _ = load(m, name) }
+			for name in m.popups { let _ = load(m, name) }
+			fresh(m)
+			prepare(m)
+			send_shop(m)
+			if current(m)!="" { enter(m, current(m)) }
+		}
+		_ => {}
+	}
+}
+
+// Asks of the host and of scripts; `value` is JSON. false: there is no such screen
+fn on_ask(m: Menus, ask: str, name: str, value: str) -> bool {
+	match ask {
+		"event" => on_event(m, name, value)
+		"open" => return open(m, name, value, true)
+		"replace" => return swap(m, name, value, true)
+		"reset" => return reset(m, name, value, true)
+		"popup" => return popup(m, name, value, true)
+		"closePopup" => nemi_menu_answer(str(close_popup(m, name=="" ? (len(m.popups)>0 ? current(m) : "") : name)))
+		"back" => nemi_menu_answer(str(back(m)))
+		"call" => call(m, name)
+		"act" => act(m, name, json.items(json.parse(value)??json.Null))
+		"root" => nemi_menu_answer(len(m.stack)==0 ? "null" : json.quote(m.stack[0]))
+		"document" => nemi_menu_answer(str(get(m.docs, name, 0)))
+		"isOpen" => nemi_menu_answer(str(top(m)==name||contains(m.popups, name)))
+		"home" => return reset(m, first_screen(m), value, true)
+		"start" => return begin(m, name, value, true)
+		"preview" => return preview(m, name, value)
+		"boot" => return boot(m, value=="true")
+		"reload" => reload(m)
+		"state" => nemi_menu_answer(json.write(m))
+		_ => on_goods(m, ask, name, json.parse(value)??json.Null)
+	}
+	return true
+}
+
+fn first_screen(m: Menus) -> str {
+	let first = json.str_of(read_data("ui/screens.json")["start"])
+	return first=="" ? (len(m.stack)>0 ? m.stack[0] : "") : first
+}
+
+fn on_goods(m: Menus, ask: str, name: str, value: json.Value) {
+	fresh(m)
+	match ask {
+		"set" => profiles.put(m.data, name, value)
+		"add" => profiles.add(m.data, name, profiles.number(value))
+		"give" => profiles.give(m.data, value)
+		"merge" => profiles.merge(m.data, value)
+		"resetProfile" => { m.data = profiles.named(profiles.copied(m.defaults)) }
+		"save" => {
+			send_profile(m)
+			return
+		}
+		"can"|"spend" => {
+			let lacks = profiles.lacking(m.data, value)
+			nemi_menu_answer(lacks=="" ? "[true]" : "[false,"+json.quote(lacks)+"]")
+			if ask=="can"||lacks!="" { return }
+			profiles.pay(m.data, value)
+		}
+		"shop" => {
+			nemi_menu_answer(rows(m, name))
+			return
+		}
+		"buy" => {
+			nemi_menu_answer(buy(m, name))
+			return
+		}
+		"cooldown" => {
+			nemi_menu_answer(json.write(cooldown(m, name)))
+			return
+		}
+		"loadPrices" => {
+			if nemi_menu_is("store")&&!profiles.missing(m.catalog["products"]) { nemi_menu_service("products", "", 0) }
+			return
+		}
+		"buyReal"|"restore"|"watch" => {
+			let done = int(profiles.number(value))
+			if ask=="watch"&&(!has(m.by_id, name)||cooldown(m, name)>0.0||nemi_menu_is("preview")) {
+				done_with(done, false, "[false]")
+			} else if ask=="buyReal"&&nemi_menu_is("preview") {
+				done_with(done, false, "[false,\"preview\"]")
+			} else {
+				nemi_menu_service(ask=="buyReal" ? "buy" : ask, name, done)
+			}
+			return
+		}
+		// answers of the store and of ads
+		"prices" => {
+			for p in json.items(value) { m.prices[json.str_of(p["id"])] = json.str_of(p["price"]) }
+			send_shop(m)
+			return
+		}
+		"bought" => {
+			let p = value["purchase"]
+			let ok = grant(m, p)
+			done_with(int(profiles.number(value["done"])), ok, json.write([json.Bool(ok), p["state"], p["error"]]))
+			return
+		}
+		"restored" => {
+			for p in json.items(value["list"]) { let _ = grant(m, p) }
+			done_with(int(profiles.number(value["done"])), true, "[true]")
+			return
+		}
+		"watched" => {
+			let seen = profiles.truth(value["rewarded"])
+			if seen { watched(m, name) }
+			done_with(int(profiles.number(value["done"])), seen, seen ? "[true]" : "[false]")
+			return
+		}
+		_ => {
+			nemi_menu_log("menus: "+ask+"?")
+			return
+		}
+	}
+	changed(m)
+}
