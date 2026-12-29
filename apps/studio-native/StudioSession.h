@@ -215,6 +215,8 @@ private:
     Json historyJson() const;
     Json propertiesFor(const std::string& entityId) const;
     Json componentCatalog(const std::string& entityId) const;
+    Json entityFacts(const editor::DocEntity& entity) const;
+    Json meshAnswer(const std::string& ask, const std::string& of) const;
     editor::DocEntity promotedAuthored(int index) const;
     Json inspectorFor(const std::string& entityId) const; // entity header + components
     Json setMeshRenderer(int index, const std::string& key, const Json& value);

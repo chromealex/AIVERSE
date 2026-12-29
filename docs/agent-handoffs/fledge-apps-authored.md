@@ -1,4 +1,4 @@
-# fledge-apps, stages 96-103: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios, scripts, mods, networks
+# fledge-apps, stages 96-104: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios, scripts, mods, networks
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -87,4 +87,16 @@ that is gone.
 Checked: 5,400 random calls with their files, old server against new; the same but for the words when a file is not there. MCP tests of mods,
 lockstep, time travel, XR recordings and the registry pass with the new server. Not run: Studio, a build without battles.
 
-Next step: numbers and devices (their rules are in libraries/), terrain, materials after `fs.is_link` of Fledge.
+## Stage 104: the ground of a map
+
+`terrain_ops.fdg`: 16 operations (terrain_*, heightmap_*, erosion_zone*). `map_strew.fdg` has what C++ did for cells: first weights of the materials,
+corners that follow the finer ground, things strewn over a map with the brush of `ground_brush.fdg`. The host has the brushes, pictures and
+surfaces of the engine (`TerrainOps.cpp`, `TerrainDetailOps.cpp`, `PictureStoneOps.cpp`). New step "things" adds and removes things of a map.
+
+Checked: 5,241 random calls with their files, old server against new. What differs is meant:
+- snow set where "cover" was one word lost that word; it stays now as the mode;
+- a stamp with a picture that cannot be read made a finer ground before it failed; a failed call changes nothing now, and leaves no step to undo;
+- with two mistakes in one call another one is named.
+MCP tests of terrain, TerraWeave, planets and the registry pass with the new server. Not run: Studio, tests_editor.
+
+Next step: numbers and devices (their rules are in libraries/), planets, materials after `fs.is_link` of Fledge.
