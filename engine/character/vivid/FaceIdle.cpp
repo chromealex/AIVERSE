@@ -1,6 +1,5 @@
 #include "FaceIdle.h"
 #include "engine/fledge/Call.h"
-#include <algorithm>
 
 namespace nemi::vivid {
 using namespace fledge::detail;
@@ -41,7 +40,8 @@ bool humanIdleFace(FaceController& face,float time,const HumanIdleFaceSettings& 
     return true;
 }
 bool humanPreviewExpressionKnown(std::string_view id) {
-    return std::find(humanPreviewExpressions.begin(),humanPreviewExpressions.end(),id)!=humanPreviewExpressions.end();
+    const SmallMemory memory;
+    return nemi_fdg_face_can_try(fledge::detail::given(id));
 }
 FaceFrame humanPreviewExpressionFrame(std::string_view expression,float time) {
     FaceFrame out;

@@ -1,0 +1,191 @@
+// Taking the noise out of reflections made of few rays, on the graphics card: first over the frames, then over the neighbours in a few passes, and up
+// to the size of the picture. Kernels: engine/compute/shaders/rt_denoise.fdg.
+use gpu
+use gpu_draw as draw
+
+// The pictures of one view, as C keeps them (RtDenoiseImages of RtDenoise.h).
+const COLOUR = 0
+const MOMENTS = 2
+const PLACES = 4
+const PASSES = 6
+const SPREAD = 8
+const FULL = 10
+const WIDTH = 11
+const HEIGHT = 12
+const FULL_WIDTH = 13
+const FULL_HEIGHT = 14
+const NEWEST = 15 // which of the two of the frames before was written last
+
+fn _label(i: int) -> str {
+	return match i {
+		0 => "RT denoise colour 0"
+		1 => "RT denoise colour 1"
+		2 => "RT denoise moments 0"
+		3 => "RT denoise moments 1"
+		4 => "RT denoise geometry 0"
+		5 => "RT denoise geometry 1"
+		6 => "RT denoise a-trous 0"
+		7 => "RT denoise a-trous 1"
+		8 => "RT denoise variance 0"
+		9 => "RT denoise variance 1"
+		10 => "RT denoise output"
+		_ => ""
+	}
+}
+
+// Kernels
+const OVER_FRAMES = 0
+const OVER_NEIGHBOURS = 1
+const ENLARGE = 2
+
+value struct SmoothView {
+	width, height, full_width, full_height: int
+	passes: int // over the neighbours, 0 to 5
+	frames: f32 // the longest history
+	spark: f32 // so many times brighter than the neighbours is a mistake, 0 = nothing is
+	most_rough, mirror: f32
+	reach: f32 // pixels
+	brightness, normals, plane, roughness, clip: f32 // where an edge is
+	flipped, from_zero: bool // of the picture, of the depth
+	history: bool // there is one
+	over_frames: bool
+}
+
+value struct SmoothDone {
+	picture: int
+	passes: int
+	wrong: int // a kernel did not begin, or did not run
+}
+
+const OK = 0
+const NOT_BEGUN = 1
+const NOT_RUN = 2
+
+// The pictures fit the sizes.
+fn matches(p: [int], w, h, full_w, full_h: int) -> bool {
+	let grows = full_w!=w||full_h!=h
+	return p[COLOUR]!=0&&p[WIDTH]==w&&p[HEIGHT]==h&&(grows ? p[FULL]!=0&&p[FULL_WIDTH]==full_w&&p[FULL_HEIGHT]==full_h : p[FULL]==0)
+}
+
+// Makes those that are missing.
+fn ensure(g: gpu.Gpu, p: [int], w, h, full_w, full_h: int) -> bool {
+	for i in 0..FULL+1 {
+		if p[i]!=0||i==FULL&&full_w==w&&full_h==h { continue }
+		let size = i==FULL ? [full_w, full_h] : [w, h]
+		p[i] = draw.create_texture(g, draw.texture_desc(size[0], size[1], draw.RGBA16F, draw.IMAGE, _label(i)), [])
+		if p[i]==0 { return false }
+	}
+	p[WIDTH] = w
+	p[HEIGHT] = h
+	p[FULL_WIDTH] = full_w
+	p[FULL_HEIGHT] = full_h
+	return true
+}
+
+// `Params` of the kernels: three matrices, the eye now and before, then what follows here.
+const _EYE = 48
+const _EYE_BEFORE = 52
+const _STEP = 64
+const _NUMBERS = 76
+
+fn numbers(v: SmoothView, matrices, eyes: [f32]) -> [f32] {
+	let u: [f32] = array(_NUMBERS, 0.0)
+	for i in 0..48 { u[i] = matrices[i] }
+	for i in 0..3 {
+		u[_EYE+i] = eyes[i]
+		u[_EYE_BEFORE+i] = eyes[3+i]
+	}
+	u[_EYE+3] = v.flipped ? 1.0 : 0.0
+	u[_EYE_BEFORE+3] = v.history&&v.over_frames ? 1.0 : 0.0
+	u[56] = f32(v.width)
+	u[57] = f32(v.height)
+	u[58] = f32(v.full_width)
+	u[59] = f32(v.full_height)
+	u[60] = v.from_zero ? 1.0 : 0.0
+	u[61] = v.frames<1.0 ? 1.0 : v.frames>256.0 ? 256.0 : v.frames
+	u[62] = _at_least(v.spark, 0.0)
+	u[63] = v.over_frames ? 1.0 : 0.0
+	u[65] = v.most_rough
+	u[66] = v.mirror
+	u[67] = _at_least(v.reach, 1.0)
+	u[68] = v.brightness
+	u[69] = v.normals
+	u[70] = _at_least(v.plane, 0.01)
+	u[71] = _at_least(v.roughness, 0.001)
+	u[72] = v.clip
+	return u
+}
+
+fn _at_least(x, low: f32) -> f32 = x<low ? low : x
+
+fn _pass(g: gpu.Gpu, kernel: int, u: [f32], to, from: [int], w, h: int) -> int {
+	if !gpu.begin_compute(g, kernel) { return NOT_BEGUN }
+	var ok = true
+	for i in 0..len(to) { ok = ok&&gpu.compute_image(g, i, to[i]) }
+	// Metal counts written and read pictures together.
+	let first = gpu.fact(g, gpu.BACKEND)==gpu.METAL ? len(to) : 0
+	for i in 0..len(from) { gpu.compute_texture(g, first+i, from[i]) }
+	gpu.compute_floats(g, u)
+	return ok&&gpu.dispatch(g, w, h) ? OK : NOT_RUN
+}
+
+// `from`: reflection, its distances and roughness, then depth and surface of the whole picture. A pass that went wrong leaves its kernel
+// open: the caller asks for the error and closes it.
+fn run(g: gpu.Gpu, kernels: [int], p: [int], v: SmoothView, matrices, eyes: [f32], from: [int]) -> SmoothDone {
+	let u = numbers(v, matrices, eyes)
+	let before = p[NEWEST]
+	let now = 1-before
+	var done = SmoothDone { picture: 0, passes: 0, wrong: OK }
+	done.wrong = _pass(
+		g, kernels[OVER_FRAMES], u, [p[COLOUR+now], p[MOMENTS+now], p[PLACES+now], p[SPREAD]],
+		[from[0], from[1], from[3], p[COLOUR+before], p[MOMENTS+before], p[PLACES+before]], v.width, v.height,
+	)
+	if done.wrong!=OK { return done }
+	gpu.end_compute(g)
+	done.passes = 1
+	p[NEWEST] = now
+	var colour = p[COLOUR+now]
+	var step: f32 = 1.0
+	for i in 0..min(max(v.passes, 0), 5) {
+		let to = p[PASSES+i%2]
+		u[_STEP] = step
+		done.wrong = _pass(g, kernels[OVER_NEIGHBOURS], u, [to, p[SPREAD+1-i%2]], [colour, p[SPREAD+i%2], p[PLACES+now], p[MOMENTS+now]], v.width, v.height)
+		if done.wrong!=OK { return done }
+		gpu.end_compute(g)
+		done.passes += 1
+		colour = to
+		step *= 2.0
+	}
+	if v.full_width!=v.width||v.full_height!=v.height {
+		done.wrong = _pass(g, kernels[ENLARGE], u, [p[FULL]], [colour, p[PLACES+now], from[2], from[3]], v.full_width, v.full_height)
+		if done.wrong!=OK { return done }
+		gpu.end_compute(g)
+		done.passes += 1
+		colour = p[FULL]
+	}
+	done.picture = colour
+	return done
+}
+
+test "pictures fit when the sizes are the same and the big one is there only if needed" {
+	let p = array(16, 0)
+	assert !matches(p, 4, 4, 8, 8)
+	p[COLOUR] = 7
+	p[WIDTH] = 4
+	p[HEIGHT] = 4
+	assert matches(p, 4, 4, 4, 4)&&!matches(p, 4, 4, 8, 8)
+	p[FULL] = 9
+	p[FULL_WIDTH] = 8
+	p[FULL_HEIGHT] = 8
+	assert matches(p, 4, 4, 8, 8)&&!matches(p, 4, 4, 4, 4)&&!matches(p, 4, 4, 9, 8)
+}
+
+test "numbers of the kernels stay in their ranges" {
+	let v = SmoothView {
+		width: 4, height: 3, full_width: 8, full_height: 6, passes: 3, frames: 900.0, spark: -1.0, most_rough: 0.5, mirror: 0.05, reach: 0.0,
+		brightness: 4.0, normals: 64.0, plane: 0.0, roughness: 0.0, clip: 1.25, flipped: true, from_zero: true, history: true, over_frames: false,
+	}
+	let u = numbers(v, array(48, 2.0), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+	assert u[_EYE+2]==3.0&&u[_EYE+3]==1.0&&u[_EYE_BEFORE]==4.0&&u[_EYE_BEFORE+3]==0.0
+	assert u[61]==256.0&&u[62]==0.0&&u[67]==1.0&&u[70]==f32(0.01)&&u[47]==2.0
+}
