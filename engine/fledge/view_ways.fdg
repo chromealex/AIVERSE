@@ -1,0 +1,222 @@
+// Paths on the ground as soft ribbons: the lanes that troops take between buildings, and the roads that a map has between them. On a flat map and on a
+// planet (docs/terrain.md "Overlays"). Used by view_marks.fdg's callers.
+//
+// GPU-TWIN: exempt, made only when the paths of a map change.
+use math
+use view_marks as marks
+use view_planet
+
+struct WayLand {
+	round: bool
+	ground: fn(f32, f32) -> f32 // of a flat map
+	orb: view_planet.Orb // of a planet; places are from its middle
+	lift: f32
+}
+
+// A path has `count` points from `first` on and goes from building a to building b; `offset` tells how far it is from the one in the middle.
+value struct WayRow {
+	a, b: long
+	first, count, offset: int
+}
+
+// A building that others may not go through.
+value struct WayBlock {
+	who: long
+	x, y, z, r: f32
+}
+
+value struct PathLook {
+	r, g, b, edge_r, edge_g, edge_b: f32
+	strong, wide, usual, shift: f32 // `wide` 0: as wide as all paths of a pair, `usual`; their middle is `shift` beside the one with offset 0
+	sides, all: bool // also shows the paths beside; also those that are not between neighbours
+}
+
+fn _up(land: WayLand, p: vec3) -> vec3 = land.round ? marks.unit(p) : vec3(0.0, 1.0, 0.0)
+
+fn _on(land: WayLand, p: vec3, up: vec3, more: f32) -> vec3 {
+	if land.round { return up*(land.orb.radius+view_planet.height(land.orb, up))+up*(land.lift+more) }
+	let ground = land.ground
+	let high: f32 = ground(p.x, p.z)
+	return vec3(p.x, high+(land.lift+more), p.z)
+}
+
+fn _ahead(points: [vec3], k: int) -> vec3 = points[min(k+1, len(points)-1)]-points[max(k-1, 0)]
+
+// Four points across: clear at both rims, and at both ends of the path.
+fn _ribbon(s: marks.MarkMesh, land: WayLand, points: [vec3], wide, strong: f32, c, edge: vec3, more: f32) {
+	let n = len(points)
+	if n<2 { return }
+	var total: f32 = 0.0
+	for k in 1..n {
+		let part: f32 = length(points[k]-points[k-1])
+		total += part
+	}
+	let rim = marks.paint(edge, 0.0)
+	var gone: f32 = 0.0
+	for k in 0..n {
+		if k>0 {
+			let part: f32 = length(points[k]-points[k-1])
+			gone += part
+		}
+		let up = _up(land, points[k])
+		var beside = cross(_ahead(points, k), up)
+		let size: f32 = length(beside)
+		if size>1e-5 { beside = beside*(1.0/size) } else { beside = land.round ? marks.unit(cross(up, vec3(0.0, 1.0, 0.3))) : vec3(1.0, 0.0, 0.0) }
+		let inner = marks.paint(c, strong*marks.limit(min(gone, total-gone)/1.2, 0.0, 1.0))
+		_across(s, land, points[k], beside*wide, -0.5, rim, more)
+		_across(s, land, points[k], beside*wide, -0.32, inner, more)
+		_across(s, land, points[k], beside*wide, 0.32, inner, more)
+		_across(s, land, points[k], beside*wide, 0.5, rim, more)
+		if k==0 { continue }
+		for q in 0..3 {
+			let a = s.n-8+q
+			let front = !land.round||dot(cross(_place(s, a+1)-_place(s, a), _place(s, a+5)-_place(s, a)), up)>=0.0
+			let m = s.m
+			s.corners[m] = a
+			s.corners[m+1] = front ? a+1 : a+5
+			s.corners[m+2] = front ? a+5 : a+1
+			s.corners[m+3] = a
+			s.corners[m+4] = front ? a+5 : a+4
+			s.corners[m+5] = front ? a+4 : a+5
+			s.m = m+6
+		}
+	}
+}
+
+fn _across(s: marks.MarkMesh, land: WayLand, p, wide: vec3, share: f32, rgba: long, more: f32) {
+	let q = p+wide*share
+	let up = _up(land, q)
+	let at = _on(land, q, up, more)
+	s.points[s.n] = marks.MarkPoint { x: at.x, y: at.y, z: at.z, nx: up.x, ny: up.y, nz: up.z, rgba }
+	s.n += 1
+}
+
+fn _place(s: marks.MarkMesh, k: int) -> vec3 {
+	let p = s.points[k]
+	return vec3(p.x, p.y, p.z)
+}
+
+fn _far(b: WayBlock, p: vec3) -> f32 = length(p-vec3(b.x, b.y, b.z))
+
+// Whether a path stays clear of all other buildings, and none of them is nearer to both of its ends than these are to each other.
+fn _shown(row: WayRow, points: [vec3], blocks: [WayBlock]) -> bool {
+	let n = len(points)
+	if n==0 { return true }
+	let apart = length(points[0]-points[n-1])*0.97
+	for b in blocks {
+		if b.who==row.a||b.who==row.b { continue }
+		for p in points {
+			if _far(b, p)<b.r { return false }
+		}
+		if n>1&&max(_far(b, points[0]), _far(b, points[n-1]))<apart { return false }
+	}
+	return true
+}
+
+// The middle of all the paths of a pair.
+fn _middle(land: WayLand, points: [vec3], shift: f32) -> [vec3] {
+	let out = copy(points)
+	if abs(shift)<=1e-4 { return out }
+	for k in 0..len(points) {
+		let beside = cross(_ahead(points, k), _up(land, points[k]))
+		let size: f32 = length(beside)
+		if size>1e-5 { out[k] = points[k]+beside*(shift/size) }
+	}
+	return out
+}
+
+fn paths(s: marks.MarkMesh, land: WayLand, rows: [WayRow], points: [vec3], blocks: [WayBlock], look: PathLook) {
+	let c = vec3(look.r, look.g, look.b)
+	let edge = vec3(look.edge_r, look.edge_g, look.edge_b)
+	for beside in 0..(look.sides ? 2 : 1) {
+		for row in rows {
+			if (row.offset!=0)!=(beside==1) { continue }
+			let own = slice(points, row.first, row.first+row.count)
+			if !look.all&&!_shown(row, own, blocks) { continue }
+			if beside==1 {
+				_ribbon(s, land, own, 0.1, look.strong*0.45, edge, edge, 0.004)
+				continue
+			}
+			_ribbon(s, land, _middle(land, own, look.shift), look.wide>0.0 ? look.wide : look.usual, look.strong, c, edge, 0.0)
+			if look.sides { _ribbon(s, land, own, 0.14, look.strong*0.8, edge, edge, 0.004) }
+		}
+	}
+}
+
+// How many points at most a road has.
+fn road_points(land: WayLand, a, b: vec3) -> int = 3+int(2.0*(land.round ? 3.1416*length(a) : length(b-a)))
+
+// `ends`: two for each road.
+fn roads(s: marks.MarkMesh, land: WayLand, ends: [vec3], look: PathLook) {
+	for k in 0..len(ends)/2 {
+		let points = land.round ? _round_road(land, ends[2*k], ends[2*k+1]) : _straight_road(ends[2*k], ends[2*k+1])
+		_ribbon(s, land, points, look.wide>0.0 ? look.wide : 0.9, look.strong, vec3(look.r, look.g, look.b), vec3(look.edge_r, look.edge_g, look.edge_b), 0.0)
+	}
+}
+
+fn _straight_road(a, b: vec3) -> [vec3] {
+	let from = vec3(a.x, 0.0, a.z)
+	let to = vec3(b.x, 0.0, b.z)
+	let n = max(2, int(length(to-from)*2.0)+1)
+	return map(range(0, n+1), k => marks.between(from, to, f32(k)/f32(n)))
+}
+
+fn _round_road(land: WayLand, a, b: vec3) -> [vec3] {
+	let from = marks.unit(a)
+	let to = marks.unit(b)
+	let turn: f32 = math.acos(marks.limit(dot(from, to), -1.0, 1.0))
+	let n = max(2, int(turn*length(a)*2.0)+1)
+	return map(range(0, n+1), k => _between(land, from, to, turn, f32(k)/f32(n)))
+}
+
+fn _between(land: WayLand, from, to: vec3, turn, t: f32) -> vec3 {
+	var d = from
+	if turn>=1e-4 {
+		let all: f32 = math.sin(turn)
+		let first: f32 = math.sin((1.0-t)*turn)
+		let second: f32 = math.sin(t*turn)
+		d = marks.unit(from*(first/all)+to*(second/all))
+	}
+	return d*(land.orb.radius+view_planet.height(land.orb, d))
+}
+
+// --- Tests -------------------------------------------------------------------------------------------------------------------------------------
+
+fn _mesh(points: int) -> marks.MarkMesh {
+	let none = marks.MarkPoint { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, rgba: 0 }
+	return marks.mesh(array(points, none), array(points*6, 0))
+}
+
+fn _ball(round: bool) -> WayLand {
+	return WayLand { round, ground: (x, z) => 0.0, orb: view_planet.Orb { cells: 4, k: 1, radius: 10.0, ways: [], heights: [], normals: [], same: [] }, lift: 0.1 }
+}
+
+fn _look(all: bool) -> PathLook = PathLook { r: 0.7, g: 0.6, b: 0.4, edge_r: 0.5, edge_g: 0.4, edge_b: 0.3, strong: 0.75, wide: 1.0, usual: 2.0, shift: 0.0, sides: false, all }
+
+test "a path past a third building is not shown" {
+	let points = [vec3(0.0, 0.0, 0.0), vec3(5.0, 0.0, 0.0), vec3(10.0, 0.0, 0.0)]
+	let rows = [WayRow { a: 1, b: 2, first: 0, count: 3, offset: 0 }]
+	let far = [WayBlock { who: 3, x: 5.0, y: 0.0, z: 20.0, r: 1.0 }, WayBlock { who: 1, x: 0.0, y: 0.0, z: 0.0, r: 1.0 }]
+	let near = [WayBlock { who: 3, x: 5.0, y: 0.0, z: 4.0, r: 1.0 }]
+	let s = _mesh(100)
+	paths(s, _ball(false), rows, points, near, _look(false))
+	assert s.n==0
+	paths(s, _ball(false), rows, points, near, _look(true))
+	assert s.n==12&&s.m==36
+	paths(s, _ball(false), rows, points, far, _look(false))
+	assert s.n==24
+}
+
+test "a road of a planet stays on its ground and looks outwards" {
+	let land = _ball(true)
+	let s = _mesh(400)
+	let a = vec3(10.0, 0.0, 0.0)
+	let b = vec3(0.0, 0.0, 10.0)
+	roads(s, land, [a, b], _look(true))
+	assert s.n>4*30&&s.n<=4*road_points(land, a, b)
+	for k in 0..s.n { assert abs(length(_place(s, k))-10.1)<0.001 }
+	for k in 0..s.m/3 {
+		let p = _place(s, int(s.corners[3*k]))
+		assert dot(cross(_place(s, int(s.corners[3*k+1]))-p, _place(s, int(s.corners[3*k+2]))-p), p)>0.0
+	}
+}

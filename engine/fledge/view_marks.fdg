@@ -1,0 +1,926 @@
+// Marks on the ground of a flat map (docs/terrain.md "Overlays"): the land of an owner and the floors of rooms, rock that can be dug with its veins and
+// gems, places marked to dig, roads and concrete. Each is made for one piece of the map at a time, as triangles just above the ground. Also what a player
+// has seen of all that, and which pieces have to be made again. The same for planets: view_orb_marks.fdg. Paths between buildings: view_ways.fdg.
+//
+// GPU-TWIN: exempt, made only for pieces where a cell has changed.
+use math
+use real
+
+value struct MarkPoint {
+	x, y, z, nx, ny, nz: f32
+	rgba: u32
+}
+
+// `n` points and `m` corners are there.
+struct MarkMesh {
+	points: [MarkPoint]
+	corners: [u32]
+	n, m: int
+}
+
+const PIECE = 32 // cells on each side of a piece
+
+const _ROAD_BIT = 5 // kCellRoad of MapGrid
+const ROAD = 32
+const _LAND: f32 = 0.045 // above the ground
+const _WAY: f32 = 0.06
+const _EDGE: f32 = 0.002 // of a cell: a step of the ground stands right at its side
+
+fn mesh(points: [MarkPoint], corners: [u32]) -> MarkMesh = MarkMesh { points, corners, n: 0, m: 0 }
+// Points in the low half, corners in the high one.
+fn told(s: MarkMesh) -> long = long(s.n)|long(s.m)<<32
+
+fn _byte(v: f32) -> long = v<=0.0 ? 0 : v>=1.0 ? 255 : long(unchecked(int(v*255.0+0.5)))
+fn paint(c: vec3, a: f32) -> long = _byte(c.x)|_byte(c.y)<<8|_byte(c.z)<<16|_byte(a)<<24
+
+// A number from 0 to 1 that belongs to a cell.
+fn chance(x, y, kind: int) -> f32 = f32(_mixed(x, y, kind)&0xffff)/65535.0
+
+fn _mixed(x, y, kind: int) -> int {
+	let h = unchecked((long(x)*73856093^long(y)*19349663^long(kind)*83492791)&0xffffffff)
+	let g = unchecked((h^(h>>13))*0x5bd1e995&0xffffffff)
+	return unchecked(int((g^(g>>15))&0xffff))
+}
+
+fn _put(s: MarkMesh, k: int, p, n: vec3, rgba: long) {
+	s.points[k] = MarkPoint { x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, rgba }
+}
+
+// Its front is where n points.
+fn triangle(s: MarkMesh, a, b, c, n: vec3, ca, cb, cc: long) {
+	let k = s.n
+	let m = s.m
+	let front = dot(cross(b-a, c-a), n)>=0.0
+	_put(s, k, a, n, ca)
+	_put(s, k+1, b, n, cb)
+	_put(s, k+2, c, n, cc)
+	s.corners[m] = k
+	s.corners[m+1] = front ? k+1 : k+2
+	s.corners[m+2] = front ? k+2 : k+1
+	s.n = k+3
+	s.m = m+3
+}
+
+fn quad4(s: MarkMesh, a, b, c, d, n: vec3, ca, cb, cc, cd: long) {
+	let k = s.n
+	let m = s.m
+	let front = dot(cross(b-a, c-a), n)>=0.0
+	_put(s, k, a, n, ca)
+	_put(s, k+1, b, n, cb)
+	_put(s, k+2, c, n, cc)
+	_put(s, k+3, d, n, cd)
+	s.corners[m] = k
+	s.corners[m+1] = front ? k+1 : k+2
+	s.corners[m+2] = front ? k+2 : k+1
+	s.corners[m+3] = k
+	s.corners[m+4] = front ? k+2 : k+3
+	s.corners[m+5] = front ? k+3 : k+2
+	s.n = k+4
+	s.m = m+6
+}
+
+fn quad(s: MarkMesh, a, b, c, d, n: vec3, rgba: long) { quad4(s, a, b, c, d, n, rgba, rgba, rgba, rgba) }
+
+fn limit(x, low, high: f32) -> f32 = x<low ? low : x>high ? high : x
+fn between(a, b: vec3, t: f32) -> vec3 = a+(b-a)*t
+fn unit(a: vec3) -> vec3 {
+	let size: f32 = length(a)
+	if size<=1.0e-8 { return vec3(0.0, 1.0, 0.0) }
+	let k: f32 = 1.0/size
+	return a*k
+}
+
+// East, west, south, north.
+fn side(d: int) -> int = d==0 ? 1 : d==1 ? -1 : 0
+fn ahead(d: int) -> int = d==2 ? 1 : d==3 ? -1 : 0
+
+struct MarkLand {
+	w, h: int
+	ground: fn(f32, f32) -> f32
+}
+
+fn _up() -> vec3 = vec3(0.0, 1.0, 0.0)
+
+// A place in the cell x, y, `lift` above its ground.
+fn _on(land: MarkLand, x, y: int, px, pz, lift: f32) -> vec3 {
+	let ground = land.ground
+	let high: f32 = ground(limit(px, f32(x)+_EDGE, f32(x+1)-_EDGE), limit(pz, f32(y)+_EDGE, f32(y+1)-_EDGE))
+	return vec3(px, high+lift, pz)
+}
+
+fn _floor(s: MarkMesh, land: MarkLand, x, y: int, x0, z0, x1, z1, lift: f32, rgba: long) {
+	quad(s, _on(land, x, y, x0, z0, lift), _on(land, x, y, x1, z0, lift), _on(land, x, y, x1, z1, lift), _on(land, x, y, x0, z1, lift), _up(), rgba)
+}
+
+// --- The land of an owner ----------------------------------------------------------------------------------------------------------------------
+
+value struct LandLook {
+	fill, border, room, lift: f32 // how strong, how wide in cells, how strong, how high
+	fine: bool
+}
+
+// What a player has seen of the cells: the owner of the land, the rock, the room.
+struct LandSeen {
+	owners, rock: [u8]
+	rooms: [i16]
+}
+
+fn _room(n: int) -> vec3 {
+	return match n%8 {
+		0 => vec3(0.62, 0.32, 0.22)
+		1 => vec3(0.80, 0.66, 0.30)
+		2 => vec3(0.30, 0.42, 0.70)
+		3 => vec3(0.55, 0.30, 0.55)
+		4 => vec3(0.30, 0.58, 0.42)
+		5 => vec3(0.70, 0.42, 0.30)
+		6 => vec3(0.42, 0.42, 0.48)
+		_ => vec3(0.66, 0.30, 0.36)
+	}
+}
+
+// `colours` of the owners from 0 on; `floors` of the kinds of rooms, below 0 for the usual ones.
+fn territory(fill, border: MarkMesh, land: MarkLand, seen: LandSeen, look: LandLook, colours, floors: [vec3], area: ivec4) {
+	let w = land.w
+	let wide = limit(look.border, 0.02, 0.5)
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			let i = y*w+x
+			let owner = int(seen.owners[i])
+			if owner==0||seen.rock[i]!=0 { continue }
+			let c = colours[owner]
+			let px = f32(x)
+			let pz = f32(y)
+			if look.fill>0.001 { // a little different for each cell, like tiles
+				_floor(fill, land, x, y, px, pz, px+1.0, pz+1.0, _LAND, paint(c*(0.92+0.08*chance(x, y, 21)), look.fill))
+			}
+			let room = int(seen.rooms[i])
+			if room>=0 {
+				let own: vec3 = room<len(floors)&&floors[room].x>=0.0 ? floors[room] : _room(room)
+				let m: f32 = 0.06
+				_floor(fill, land, x, y, px+m, pz+m, px+1.0-m, pz+1.0-m, _LAND, paint(own*(0.9+0.1*chance(x, y, 5)), look.room))
+			}
+			for d in 0..4 {
+				let nx = x+side(d)
+				let ny = y+ahead(d)
+				if nx<0||ny<0||nx>=w||ny>=land.h||int(seen.owners[ny*w+nx])==owner { continue }
+				_border(border, land, x, y, d, wide, c, look.fine)
+			}
+		}
+	}
+}
+
+// Along the side d of a cell, fading inwards.
+fn _border(s: MarkMesh, land: MarkLand, x, y, d: int, wide: f32, c: vec3, fine: bool) {
+	let px = f32(x)
+	let pz = f32(y)
+	let ax: f32 = d==0 ? px+1.0 : px
+	let az: f32 = d==2 ? pz+1.0 : pz
+	let bx: f32 = d==1 ? px : px+1.0
+	let bz: f32 = d==3 ? pz : pz+1.0
+	let ix: f32 = d==0 ? px+1.0-wide : d==1 ? px+wide : ax
+	let iz: f32 = d==2 ? pz+1.0-wide : d==3 ? pz+wide : az
+	let jx: f32 = d<2 ? ix : bx
+	let jz: f32 = d<2 ? bz : iz
+	let a = _on(land, x, y, ax, az, _LAND)
+	let b = _on(land, x, y, bx, bz, _LAND)
+	let ia = _on(land, x, y, ix, iz, _LAND)
+	let ib = _on(land, x, y, jx, jz, _LAND)
+	let bright = paint(c*0.55+vec3(0.45, 0.45, 0.45), 0.95)
+	let none = paint(c, 0.0)
+	quad4(s, a, b, ib, ia, _up(), bright, bright, none, none)
+	if fine { quad(s, a, b, between(b, ib, 0.18), between(a, ia, 0.18), _up(), paint(vec3(1.0, 1.0, 1.0), 0.55)) }
+}
+
+fn _step(low, high, x: f32) -> f32 {
+	let t = limit((x-low)/(high-low), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+// The land of one owner with a round outline. `share` tells how much of each cell is theirs, 0 to 1.
+fn round_territory(fill, border: MarkMesh, land: MarkLand, share: [f32], look: LandLook, c: vec3, area: ivec4) {
+	let w = land.w
+	let ground = land.ground
+	let n = look.fine ? 4 : 2
+	let part = 1.0/f32(n)
+	let soft = _Soft { x0: area.x-1, y0: area.y-1, w: area.z-area.x+2, numbers: _softened(land, share, area) }
+	let line = c*0.5+vec3(0.5, 0.5, 0.5)
+	let high: [f32] = array(25, 0.0)
+	let own: [f32] = array(25, 0.0)
+	let fills: [long] = array(25, 0)
+	let lines: [long] = array(25, 0)
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			let near = _near(land, share, x, y)
+			if near==0 { continue }
+			let steps: int = near==2 ? 1 : n
+			let size: f32 = near==2 ? 1.0 : part
+			for j in 0..steps+1 {
+				for i in 0..steps+1 {
+					let px = f32(x)+f32(i)*size
+					let pz = f32(y)+f32(j)*size
+					let k = j*5+i
+					high[k] = ground(px, pz)+look.lift
+					if near==2 { continue }
+					let f = _share_at(soft, px, pz)
+					let a = _step(0.35, 0.65, f)
+					let b = (1.0-_step(0.025, 0.12, abs(f-0.5)))*0.8
+					fills[k] = a>0.0 ? paint(c, a*look.fill)|1<<32 : paint(c, a*look.fill)
+					lines[k] = b>0.0 ? paint(line, b)|1<<32 : paint(line, b)
+				}
+			}
+			for j in 0..steps {
+				for i in 0..steps {
+					let k = j*5+i
+					let x0 = f32(x)+f32(i)*size
+					let z0 = f32(y)+f32(j)*size
+					let x1 = f32(x)+f32(i+1)*size
+					let z1 = f32(y)+f32(j+1)*size
+					let p = vec3(x0, high[k], z0)
+					let q = vec3(x1, high[k+1], z0)
+					let r = vec3(x1, high[k+6], z1)
+					let s = vec3(x0, high[k+5], z1)
+					if near==2 {
+						quad(fill, p, q, r, s, _up(), paint(c, look.fill))
+						continue
+					}
+					_seen_quad(fill, p, q, r, s, fills[k], fills[k+1], fills[k+6], fills[k+5])
+					if look.border>0.0 { _seen_quad(border, p, q, r, s, lines[k], lines[k+1], lines[k+6], lines[k+5]) }
+				}
+			}
+		}
+	}
+}
+
+// Bit 32 of a colour says that its point shows at all.
+fn _seen_quad(s: MarkMesh, a, b, c, d: vec3, ca, cb, cc, cd: long) {
+	if (ca|cb|cc|cd)>>32==0 { return }
+	let m = 0xffffffff
+	quad4(s, a, b, c, d, _up(), ca&m, cb&m, cc&m, cd&m)
+}
+
+// 0: nothing of the owner up to two cells away; 2: all of it; 1: between.
+fn _near(land: MarkLand, share: [f32], x, y: int) -> int {
+	let w = land.w
+	let inside = x>=2&&y>=2&&x+2<w&&y+2<land.h
+	var least: f32 = inside ? 1.0 : 0.0
+	var most: f32 = 0.0
+	for ny in max(y-2, 0)..min(y+3, land.h) {
+		for nx in max(x-2, 0)..min(x+3, w) {
+			let v = share[ny*w+nx]
+			least = min(least, v)
+			most = max(most, v)
+		}
+	}
+	return most<=0.0 ? 0 : least>=1.0 ? 2 : 1
+}
+
+struct _Soft {
+	x0, y0, w: int
+	numbers: [f32]
+}
+
+// Half of a cell and half of the mean around it, for the cells of the area and one more on each side: rounds the corners, yet keeps a cell that is alone.
+fn _softened(land: MarkLand, share: [f32], area: ivec4) -> [f32] {
+	let wide = area.z-area.x+2
+	let high = area.w-area.y+2
+	let out: [f32] = array(wide*high, 0.0)
+	// The shares with a margin of zeros around the map.
+	let row = wide+2
+	let from: [f32] = array(row*(high+2), 0.0)
+	for y in max(area.y-2, 0)..min(area.w+2, land.h) {
+		for x in max(area.x-2, 0)..min(area.z+2, land.w) { from[(y-area.y+2)*row+x-area.x+2] = share[y*land.w+x] }
+	}
+	for y in 0..high {
+		for x in 0..wide {
+			let k = (y+1)*row+x+1
+			let around = from[k-row-1]+from[k-row]*2.0+from[k-row+1]+from[k-1]*2.0+from[k]*4.0+from[k+1]*2.0+from[k+row-1]+from[k+row]*2.0+from[k+row+1]
+			out[y*wide+x] = from[k]*0.5+around*0.03125
+		}
+	}
+	return out
+}
+
+fn _share_at(s: _Soft, px, pz: f32) -> f32 {
+	let x = px-0.5-f32(s.x0)
+	let z = pz-0.5-f32(s.y0)
+	let i = int(x) // not below 0
+	let j = int(z)
+	let tx = x-f32(i)
+	let tz = z-f32(j)
+	let k = j*s.w+i
+	let v = s.numbers
+	// The last corner of the area lies half a cell past its last middle: still inside.
+	return (v[k]*(1.0-tx)+v[k+1]*tx)*(1.0-tz)+(v[k+s.w]*(1.0-tx)+v[k+s.w+1]*tx)*tz
+}
+
+// --- Rock --------------------------------------------------------------------------------------------------------------------------------------
+
+const PLAIN = 0
+const VEINS = 1
+const GEMS = 2
+
+value struct RockLook {
+	rock_r, rock_g, rock_b, vein_r, vein_g, vein_b: f32
+	style: int
+}
+
+struct Rocks {
+	land: MarkLand
+	kinds: [RockLook] // of the numbers from 1 on
+	rock, walls: [u8] // what a player has seen: the kind of rock in a cell, and who has made its walls stronger
+	colours: [vec3] // of the owners from 0 on
+	high: f32
+	fine: bool
+}
+
+fn _top(r: Rocks, x, y: int) -> f32 {
+	let ground = r.land.ground
+	return ground(f32(x)+0.5, f32(y)+0.5)+r.high
+}
+
+fn tone(k: RockLook, x, y: int, fine: bool) -> vec3 {
+	let c = vec3(k.rock_r, k.rock_g, k.rock_b)*(0.97+0.06*chance(x, y, 1))
+	return k.style!=PLAIN&&!fine ? between(c, vein(k), 0.35) : c // without veins their colour shows in the rock
+}
+fn vein(k: RockLook) -> vec3 = vec3(k.vein_r, k.vein_g, k.vein_b)
+
+// The colour goes on from cell to cell, else the rock would look like a chessboard.
+fn corner_tone(k: RockLook, c: vec3, x, y: int) -> long {
+	let own = c*(0.9+0.16*chance(x, y, 3))
+	return paint(k.style!=PLAIN ? between(own, vein(k)*0.8, 0.18+0.22*chance(x, y, 13)) : own, 1.0)
+}
+
+fn dig(rock, veins, gems: MarkMesh, r: Rocks, area: ivec4) {
+	let w = r.land.w
+	let bevel: f32 = r.fine ? 0.09 : 0.0
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			let i = y*w+x
+			if r.rock[i]==0 { continue }
+			let k = r.kinds[min(int(r.rock[i]), len(r.kinds))-1]
+			let top = _top(r, x, y)
+			let owner = int(r.walls[i])
+			let c = owner!=0 ? between(tone(k, x, y, r.fine), r.colours[owner], 0.3) : tone(k, x, y, r.fine)
+			let open = _open_sides(r, x, y)
+			let x0: f32 = f32(x)+(open&2!=0 ? bevel : 0.0)
+			let x1: f32 = f32(x+1)-(open&1!=0 ? bevel : 0.0)
+			let z0: f32 = f32(y)+(open&8!=0 ? bevel : 0.0)
+			let z1: f32 = f32(y+1)-(open&4!=0 ? bevel : 0.0)
+			quad4(
+				rock, vec3(x0, top, z0), vec3(x1, top, z0), vec3(x1, top, z1), vec3(x0, top, z1), _up(),
+				corner_tone(k, c, x, y), corner_tone(k, c, x+1, y), corner_tone(k, c, x+1, y+1), corner_tone(k, c, x, y+1),
+			)
+			for d in 0..4 {
+				if open>>d&1!=0 { _wall(rock, veins, r, k, x, y, d, vec4(x0, z0, x1, z1), top, bevel, c, owner) }
+			}
+			if !r.fine||k.style==PLAIN { continue }
+			if k.style==VEINS {
+				for n in 0..4 { _nugget(veins, k, x, y, n, vec4(x0, z0, x1, z1), top) }
+			} else {
+				for n in 0..3 { _gem(gems, k, x, y, n, vec4(x0, z0, x1, z1), top) }
+			}
+		}
+	}
+}
+
+// A bit for each side where the rock ends; not at the edge of the map.
+fn _open_sides(r: Rocks, x, y: int) -> int {
+	var out = 0
+	for d in 0..4 {
+		let nx = x+side(d)
+		let ny = y+ahead(d)
+		if nx>=0&&ny>=0&&nx<r.land.w&&ny<r.land.h&&r.rock[ny*r.land.w+nx]==0 { out |= 1<<d }
+	}
+	return out
+}
+
+// `inner`: where the top begins and ends.
+fn _wall(rock, veins: MarkMesh, r: Rocks, k: RockLook, x, y, d: int, inner: vec4, top, bevel: f32, c: vec3, owner: int) {
+	let n = vec3(f32(side(d)), 0.0, f32(ahead(d)))
+	let high = top-bevel*0.9
+	let ax: f32 = d==0 ? f32(x+1) : f32(x)
+	let az: f32 = d==2 ? f32(y+1) : f32(y)
+	let bx: f32 = d==1 ? f32(x) : f32(x+1)
+	let bz: f32 = d==3 ? f32(y) : f32(y+1)
+	let a = vec3(ax, high, az)
+	let b = vec3(bx, high, bz)
+	if bevel>0.0 {
+		let ix: f32 = d==0 ? inner.z : inner.x
+		let iz: f32 = d==2 ? inner.w : inner.y
+		let jx: f32 = d==1 ? inner.x : inner.z
+		let jz: f32 = d==3 ? inner.y : inner.w
+		let ia = vec3(ix, top, iz)
+		let ib = vec3(jx, top, jz)
+		quad(rock, a, b, ib, ia, unit(n+_up()), paint(c*0.92, 1.0))
+	}
+	// Down to the ground beside it, and a little below so that no seam shows.
+	let ground = r.land.ground
+	let floor: f32 = ground((ax+bx)*0.5+n.x*0.3, (az+bz)*0.5+n.z*0.3)-0.05
+	let light = paint(c*0.72, 1.0)
+	let dark = paint(c*0.5, 1.0)
+	quad4(rock, a, b, vec3(bx, floor, bz), vec3(ax, floor, az), n, light, light, dark, dark)
+	let along = vec3(bx-ax, 0.0, bz-az)
+	if owner!=0 { // two rows of bricks
+		let brick = paint(r.colours[owner]*0.9, 1.0)
+		for s in 0..(r.fine ? 2 : 1) {
+			let y0 = floor+0.18+0.34*f32(s)*(high-floor-0.3)
+			let from: f32 = s==0 ? 0.0 : 0.1
+			let to: f32 = s==0 ? 1.0 : 0.9
+			let p = a+along*from+n*0.012
+			let q = a+along*to+n*0.012
+			quad(veins, vec3(p.x, y0, p.z), vec3(q.x, y0, q.z), vec3(q.x, y0+0.1, q.z), vec3(p.x, y0+0.1, p.z), n, brick)
+		}
+	}
+	if k.style!=VEINS||!r.fine { return }
+	for s in 0..2 {
+		let t = 0.2+0.6*chance(x*4+d, y, 31+s)
+		let size = 0.12+0.15*chance(x, y*4+d, 41+s)
+		let low = floor+0.1+(high-floor-0.3)*chance(x+d, y, 51+s)
+		let p = a+along*t+n*0.012
+		let u = along*0.09
+		quad(
+			veins, vec3(p.x-u.x, low, p.z-u.z), vec3(p.x+u.x, low+size*0.4, p.z+u.z), vec3(p.x+u.x, low+size, p.z+u.z), vec3(p.x-u.x, low+size*0.6, p.z-u.z), n,
+			paint(vein(k), 1.0),
+		)
+	}
+}
+
+const _TURN: f32 = 1.5708 // a quarter
+
+fn _around(at: vec3, r, a: f32, q: int) -> vec3 {
+	let c: f32 = math.cos(a+f32(q)*_TURN)
+	let s: f32 = math.sin(a+f32(q)*_TURN)
+	return vec3(at.x+c*r, at.y, at.z+s*r)
+}
+
+// `kind`: which row of numbers.
+fn place(x, y, n, kind: int, inner: vec4, edge: f32) -> vec2 {
+	return vec2(inner.x+edge+(inner.z-inner.x-2.0*edge)*chance(x, y, kind+n), inner.y+edge+(inner.w-inner.y-2.0*edge)*chance(x, y, kind+10+n))
+}
+
+fn _nugget(s: MarkMesh, k: RockLook, x, y, n: int, inner: vec4, top: f32) {
+	let p = place(x, y, n, 61, inner, 0.12)
+	let r = 0.08+0.08*chance(x, y, 81+n)
+	let a = 6.283*chance(x, y, 91+n)
+	let foot = vec3(p.x, top+0.006, p.y)
+	let tip = vec3(p.x, top+0.05, p.y)
+	let c = paint(vein(k), 1.0)
+	let light = paint(vein(k)*1.15, 1.0)
+	for q in 0..4 {
+		let b = _around(foot, r, a, q)
+		let e = _around(foot, r, a, (q+1)&3)
+		let up = unit(cross(e-b, tip-b))
+		triangle(s, b, e, tip, up.y<0.0 ? up*-1.0 : up, c, c, light)
+	}
+}
+
+fn _gem(s: MarkMesh, k: RockLook, x, y, n: int, inner: vec4, top: f32) {
+	let p = place(x, y, n, 101, inner, 0.18)
+	let r = 0.07+0.05*chance(x, y, 121+n)
+	let h = 0.22+0.25*chance(x, y, 131+n)
+	let a = 6.283*chance(x, y, 141+n)
+	let foot = vec3(p.x, top-0.01, p.y)
+	let c0: f32 = math.cos(a*1.7)
+	let s0: f32 = math.sin(a*1.7)
+	let tip = vec3(p.x+0.08*c0, top+h, p.y+0.08*s0)
+	let c = vein(k)*(0.85+0.3*chance(x, y, 151+n))
+	let dark = paint(c*0.7, 1.0)
+	let light = paint(c*1.2, 1.0)
+	for q in 0..4 {
+		let b = _around(foot, r, a, q)
+		let e = _around(foot, r, a, (q+1)&3)
+		let mid = (b+e)*0.5
+		let up = unit(cross(e-b, tip-b))
+		triangle(s, b, e, tip, up.x*(mid.x-p.x)+up.z*(mid.z-p.y)<0.0 ? up*-1.0 : up, dark, dark, light)
+	}
+}
+
+// Rock that the player wants to be dug: a tint and a frame.
+fn wanted(s: MarkMesh, r: Rocks, marks: [u8], c: vec3, area: ivec4) {
+	let tint = paint(c, 0.38)
+	let frame = paint(c, 0.9)
+	let a: f32 = 0.1
+	let b: f32 = 0.9
+	let t: f32 = 0.07
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			let i = y*r.land.w+x
+			if marks[i]==0||r.rock[i]==0 { continue }
+			let high = _top(r, x, y)+0.012
+			let px = f32(x)
+			let pz = f32(y)
+			level(s, px+a, pz+a, px+b, pz+b, high, tint)
+			level(s, px+a, pz+a, px+b, pz+a+t, high, frame)
+			level(s, px+a, pz+b-t, px+b, pz+b, high, frame)
+			level(s, px+a, pz+a+t, px+a+t, pz+b-t, high, frame)
+			level(s, px+b-t, pz+a+t, px+b, pz+b-t, high, frame)
+		}
+	}
+}
+
+fn level(s: MarkMesh, x0, z0, x1, z1, high: f32, rgba: long) {
+	quad(s, vec3(x0, high, z0), vec3(x1, high, z0), vec3(x1, high, z1), vec3(x0, high, z1), _up(), rgba)
+}
+
+// Only points, four for each.
+fn _plate(s: MarkMesh, x0, z0, x1, z1, high: f32, rgba: long) {
+	let p = s.points
+	let k = s.n
+	let up = _up()
+	p[k] = MarkPoint { x: x0, y: high, z: z0, nx: up.x, ny: up.y, nz: up.z, rgba }
+	p[k+1] = MarkPoint { x: x1, y: high, z: z0, nx: up.x, ny: up.y, nz: up.z, rgba }
+	p[k+2] = MarkPoint { x: x1, y: high, z: z1, nx: up.x, ny: up.y, nz: up.z, rgba }
+	p[k+3] = MarkPoint { x: x0, y: high, z: z1, nx: up.x, ny: up.y, nz: up.z, rgba }
+	s.n = k+4
+}
+
+// How far the digging is, as points for quads without corners: the top gets darker, and a bar grows. `cells` are those that are marked, `now` is the rock as it is, `left` what is still to be
+// dug of `hard`, which is for the kinds from 1 on. `sight` may be empty.
+fn progress[T: real.Real](s: MarkMesh, r: Rocks, cells: [int], now, sight: [u8], left, hard: [T], c: vec3) {
+	let bar = paint(c, 1.0)
+	let known = r.rock
+	let fog = len(sight)==len(known)
+	let most_of = map(hard, h => f32(real.float(h)))
+	let wide = r.land.w
+	for i in cells {
+		if fog&&sight[i]!=2 { continue }
+		if i>=len(now)||now[i]==0||known[i]==0 { continue }
+		let most = most_of[min(int(now[i]), len(most_of))-1]
+		let rest: f32 = f32(real.float(left[i]))
+		if rest>=most||most<=0.0 { continue }
+		let done = limit(1.0-rest/most, 0.0, 1.0)
+		let x = i%wide
+		let y = i/wide
+		let high = _top(r, x, y)+0.02
+		let px = f32(x)
+		let pz = f32(y)
+		_plate(s, px+0.1, pz+0.1, px+0.9, pz+0.9, high, 20|14<<8|8<<16|long(unchecked(int(40.0+110.0*done)))<<24)
+		_plate(s, px+0.15, pz+0.45, px+0.85, pz+0.57, high+0.004, 170<<24)
+		_plate(s, px+0.15, pz+0.45, px+0.15+0.7*done, pz+0.57, high+0.006, bar)
+	}
+}
+
+// --- Roads and concrete ------------------------------------------------------------------------------------------------------------------------
+
+value struct WayLook {
+	r, g, b, edge_r, edge_g, edge_b, wide, strong: f32
+	fine: bool
+}
+fn way_colour(l: WayLook) -> vec3 = vec3(l.r, l.g, l.b)
+fn way_edge(l: WayLook) -> vec3 = vec3(l.edge_r, l.edge_g, l.edge_b)
+
+// The darker edges come first, so that the road covers them.
+fn roads(s: MarkMesh, land: MarkLand, seen: [u8], look: WayLook, area: ivec4) {
+	if look.fine {
+		let edge = paint(way_edge(look), look.strong*0.9)
+		let wide: f32 = min(1.0, look.wide+0.16)
+		for y in area.y..area.w {
+			for x in area.x..area.z {
+				if seen[y*land.w+x]!=0 { _road(s, land, seen, x, y, wide, _WAY-0.006, edge, true) }
+			}
+		}
+	}
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			if seen[y*land.w+x]!=0 { _road(s, land, seen, x, y, look.wide, _WAY, paint(way_colour(look)*(0.94+0.06*chance(x, y, 17)), look.strong), look.fine) }
+		}
+	}
+}
+
+fn _rim(land: MarkLand, x, y: int, mx, mz, r, lift, t: f32) -> vec3 {
+	let c: f32 = math.cos(t)
+	let s: f32 = math.sin(t)
+	return _on(land, x, y, mx+c*r, mz+s*r, lift)
+}
+
+fn _road(s: MarkMesh, land: MarkLand, seen: [u8], x, y: int, wide, lift: f32, rgba: long, fine: bool) {
+	let w = land.w
+	let i = y*w+x
+	let east = x+1<w&&seen[i+1]!=0
+	let west = x>0&&seen[i-1]!=0
+	let south = y+1<land.h&&seen[i+w]!=0
+	let north = y>0&&seen[i-w]!=0
+	let ways = (east ? 1 : 0)+(west ? 1 : 0)+(south ? 1 : 0)+(north ? 1 : 0)
+	let h = wide*0.5
+	let px = f32(x)
+	let pz = f32(y)
+	let mx = px+0.5
+	let mz = pz+0.5
+	if ways==2&&east!=west { // a quarter of a ring around the corner between the two
+		let cx: f32 = east ? px+1.0 : px
+		let cz: f32 = south ? pz+1.0 : pz
+		let a0: f32 = math.atan2(mz-cz, 0.0)
+		var a1: f32 = math.atan2(0.0, mx-cx)
+		if a1-a0>3.1415927 { a1 -= 6.2831855 } else if a0-a1>3.1415927 { a1 += 6.2831855 } // the short way
+		let n = fine ? 6 : 3
+		for k in 0..n {
+			let t0 = a0+(a1-a0)*f32(k)/f32(n)
+			let t1 = a0+(a1-a0)*f32(k+1)/f32(n)
+			let a = _rim(land, x, y, cx, cz, 0.5-h, lift, t0)
+			let b = _rim(land, x, y, cx, cz, 0.5-h, lift, t1)
+			quad(s, a, b, _rim(land, x, y, cx, cz, 0.5+h, lift, t1), _rim(land, x, y, cx, cz, 0.5+h, lift, t0), _up(), rgba)
+		}
+		return
+	}
+	if ways<=1 { // a round end
+		let n = fine ? 10 : 6
+		let mid = _on(land, x, y, mx, mz, lift)
+		for k in 0..n {
+			let a = _rim(land, x, y, mx, mz, h, lift, 6.2831855*f32(k)/f32(n))
+			let b = _rim(land, x, y, mx, mz, h, lift, 6.2831855*f32(k+1)/f32(n))
+			triangle(s, mid, a, b, _up(), rgba, rgba, rgba)
+		}
+	} else { _floor(s, land, x, y, mx-h, mz-h, mx+h, mz+h, lift, rgba) }
+	let k: f32 = ways<=1 ? 0.0 : h // an only arm goes into the round end
+	if east { _floor(s, land, x, y, mx+k, mz-h, px+1.0, mz+h, lift, rgba) }
+	if west { _floor(s, land, x, y, px, mz-h, mx-k, mz+h, lift, rgba) }
+	if south { _floor(s, land, x, y, mx-h, mz+k, mx+h, pz+1.0, lift, rgba) }
+	if north { _floor(s, land, x, y, mx-h, pz, mx+h, mz-k, lift, rgba) }
+}
+
+// Slabs, and under them the darker seams.
+fn concrete(s: MarkMesh, land: MarkLand, seen: [u8], look: WayLook, area: ivec4) {
+	let seam = paint(way_edge(look), look.strong)
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			if seen[y*land.w+x]!=0 { _floor(s, land, x, y, f32(x), f32(y), f32(x+1), f32(y+1), _WAY-0.008, seam) }
+		}
+	}
+	let m: f32 = look.fine ? 0.05 : 0.03
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			if seen[y*land.w+x]==0 { continue }
+			_floor(s, land, x, y, f32(x)+m, f32(y)+m, f32(x+1)-m, f32(y+1)-m, _WAY-0.004, paint(way_colour(look)*(0.93+0.07*chance(x, y, 23)), look.strong))
+		}
+	}
+}
+
+// --- What a player has seen --------------------------------------------------------------------------------------------------------------------
+
+// What of a piece has to be made again.
+const LAND = 1
+const ROCK = 2
+const WANTED = 4
+const ROADS = 8
+const SLABS = 16
+
+// The cells of a map; a row may be empty if the map has none of it.
+struct MarkCells {
+	owners, rock, marks, roads, slabs, walls: [u8]
+	rooms: [i16]
+}
+
+struct MarkPieces {
+	w, h: int
+	bits: [u8] // for each piece
+}
+
+fn pieces(n: int) -> int = (n+PIECE-1)/PIECE
+
+fn again(p: MarkPieces, x, y, what: int) {
+	if x<0||y<0||x>=p.w||y>=p.h { return }
+	let k = y/PIECE*pieces(p.w)+x/PIECE
+	p.bits[k] = int(p.bits[k])|what
+}
+
+fn again_around(p: MarkPieces, x, y, what: int) {
+	again(p, x, y, what)
+	for d in 0..4 { again(p, x+side(d), y+ahead(d), what) }
+}
+
+// What is known from the start: rock and roads, like the map itself. Tells whether there are roads, and how high the highest level is.
+fn learn(flags, rock: [u8], level: [i8], seen: MarkCells) -> int {
+	var any = 0
+	var top = 0
+	for i in 0..len(flags) {
+		seen.rock[i] = i<len(rock) ? rock[i] : 0
+		let road = int(flags[i])&ROAD!=0
+		seen.roads[i] = road ? 1 : 0
+		if road { any = 1 }
+	}
+	for l in level { top = max(top, int(l)) }
+	return any|top<<1
+}
+
+// Compares the cells with what the player has seen. Marks to dig are known always, all else only where the player sees now; `sight` may be empty.
+// `flags` tell the roads, `bit` which marks are those of the player. Gives the cells that are marked.
+fn scan(p: MarkPieces, flags, sight: [u8], now, seen: MarkCells, bit: int, land, slabs: bool) -> [int] {
+	let out: [int] = []
+	let n = len(flags)
+	let fog = len(sight)==n
+	let rocks = len(now.rock)==n
+	let owned = land&&len(now.owners)==n&&len(now.rooms)==n
+	let marked = rocks&&len(now.marks)==n
+	let has_walls = len(now.walls)==n
+	let rock_now = now.rock
+	let marks_now = now.marks
+	let owners_now = now.owners
+	let rooms_now = now.rooms
+	let walls_now = now.walls
+	let slabs_now = now.slabs
+	let rock_seen = seen.rock
+	let marks_seen = seen.marks
+	let roads_seen = seen.roads
+	let owners_seen = seen.owners
+	let rooms_seen = seen.rooms
+	let walls_seen = seen.walls
+	let slabs_seen = seen.slabs
+	assert len(rock_seen)>=n&&len(marks_seen)>=n&&len(roads_seen)>=n&&len(owners_seen)>=n&&len(rooms_seen)>=n&&len(walls_seen)>=n&&len(slabs_seen)>=n
+	for i in 0..n {
+		let rock = rocks ? int(rock_now[i]) : 0
+		let mark = marked&&rock!=0 ? int(marks_now[i])&bit : 0
+		if mark!=0 { push(out, i) }
+		if mark!=int(marks_seen[i]) {
+			marks_seen[i] = mark
+			again(p, i%p.w, i/p.w, WANTED)
+		}
+		if fog&&sight[i]!=2 { continue }
+		let wall = has_walls&&rock!=0 ? int(walls_now[i]) : 0
+		let road = int(flags[i])>>_ROAD_BIT&1
+		let owner = int(owned ? owners_now[i] : owners_seen[i])
+		let room = int(owned ? rooms_now[i] : rooms_seen[i])
+		let slab = int(slabs&&i<len(slabs_now) ? slabs_now[i] : slabs_seen[i])
+		if (rock^int(rock_seen[i]))|(wall^int(walls_seen[i]))|(road^int(roads_seen[i]))|(owner^int(owners_seen[i]))|(room^int(rooms_seen[i]))|(slab^int(slabs_seen[i]))==0 { continue }
+		let x = i%p.w
+		let y = i/p.w
+		if owner!=int(owners_seen[i]) { again_around(p, x, y, LAND) }
+		if room!=int(rooms_seen[i]) { again(p, x, y, LAND) }
+		if rock!=int(rock_seen[i]) { again_around(p, x, y, ROCK|LAND|WANTED) }
+		if wall!=int(walls_seen[i]) { again_around(p, x, y, ROCK) }
+		if road!=int(roads_seen[i]) { again_around(p, x, y, ROADS) }
+		if slab!=int(slabs_seen[i]) { again(p, x, y, SLABS) }
+		owners_seen[i] = owner
+		rooms_seen[i] = room
+		rock_seen[i] = rock
+		walls_seen[i] = wall
+		roads_seen[i] = road
+		slabs_seen[i] = slab
+	}
+	return out
+}
+
+fn owners(seen, found: [u8]) {
+	for o in seen { found[int(o)] = 1 }
+}
+
+// The land of an owner grows or shrinks by at most `step`. A cell shows as far as two cells away.
+fn change(p: MarkPieces, seen, rock: [u8], owner: int, share: [f32], step: f32, first: bool) {
+	for i in 0..len(share) {
+		let to: f32 = int(seen[i])==owner&&rock[i]==0 ? 1.0 : 0.0
+		let was = share[i]
+		if to==was { continue }
+		let next: f32 = first ? to : was+limit(to-was, -step, step)
+		if next==was { continue }
+		share[i] = next
+		let x = i%p.w
+		let y = i/p.w
+		let x0 = max(x-2, 0)/PIECE
+		let x1 = min(x+2, p.w-1)/PIECE
+		for v in max(y-2, 0)/PIECE..min(y+2, p.h-1)/PIECE+1 {
+			for u in x0..x1+1 { p.bits[v*pieces(p.w)+u] = int(p.bits[v*pieces(p.w)+u])|LAND }
+		}
+	}
+}
+
+// The pieces that a camera sees, whose ground lies between `low` and `high`; `m` is its matrix by columns.
+fn in_view(p: MarkPieces, m: [f32], low, high: f32) -> [int] {
+	let out: [int] = []
+	// For each side of the picture and for what is behind the camera: how far a piece reaches inside, by its first corner.
+	let sides: [vec3] = []
+	for k in 0..5 {
+		let row = k/2
+		let sign: f32 = k%2==0 ? 1.0 : -1.0
+		let a: f32 = k==4 ? m[3] : m[3]+sign*m[row]
+		let b: f32 = k==4 ? m[7] : m[7]+sign*m[4+row]
+		let c: f32 = k==4 ? m[11] : m[11]+sign*m[8+row]
+		let d: f32 = k==4 ? m[15] : m[15]+sign*m[12+row]
+		let most: f32 = d+max(a*f32(PIECE), 0.0)+max(b*low, b*high)+max(c*f32(PIECE), 0.0)
+		push(sides, vec3(a, c, most))
+	}
+	let wide = pieces(p.w)
+	for v in 0..pieces(p.h) {
+		for u in 0..wide {
+			var shown = true
+			for s in sides {
+				if s.x*f32(u*PIECE)+s.y*f32(v*PIECE)+s.z<0.0 { shown = false }
+			}
+			if shown { push(out, v*wide+u) }
+		}
+	}
+	return out
+}
+
+// A grey picture of n by n pixels that goes on at its edges: round stones with dark joints, or rough soil.
+fn grain(n: int, stones: bool, out: [u32]) {
+	let places: [vec2] = []
+	for k in 0..36 {
+		let x = k%6-1
+		let y = k/6-1
+		let a = chance((x+4)%4, (y+4)%4, 7)
+		let b = chance((x+4)%4, (y+4)%4, 9)
+		push(places, vec2((f32(x)+0.2+0.6*a)*f32(n)/4.0, (f32(y)+0.2+0.6*b)*f32(n)/4.0))
+	}
+	for y in 0..n {
+		for x in 0..n {
+			var v: f32 = 0.0
+			if stones {
+				var first: f32 = 9.0
+				var second: f32 = 9.0
+				for q in places {
+					let dx = f64(f32(x)-q.x)
+					let dy = f64(f32(y)-q.y)
+					let d: f32 = f32(math.sqrt(dx*dx+dy*dy))
+					if d<first {
+						second = first
+						first = d
+					} else if d<second { second = d }
+				}
+				v = 0.62+0.38*limit((second-first)/(f32(n)*0.05), 0.0, 1.0)-0.08*chance(x, y, 3)
+			} else { v = 0.86+0.14*chance(x/2, y/2, 5)-0.06*chance(x, y, 11) }
+			out[y*n+x] = long(unchecked(int(limit(v, 0.0, 1.0)*255.0)))*0x10101|0xff000000
+		}
+	}
+}
+
+// --- Tests -------------------------------------------------------------------------------------------------------------------------------------
+
+fn _none() -> MarkPoint = MarkPoint { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, rgba: 0 }
+fn _room_for(points: int) -> MarkMesh = mesh(array(points, _none()), array(points*2, 0))
+fn _flat(w, h: int) -> MarkLand = MarkLand { w, h, ground: (x, z) => 0.0 }
+fn _no_rooms(n: int) -> [i16] = array(n, -1)
+fn _bytes(n: int) -> [u8] = array(n, 0)
+
+test "land has a border only towards others, and none at the edge of the map" {
+	let owners = _bytes(9)
+	for i in 0..6 { owners[i] = 1 }
+	let fill = _room_for(200)
+	let border = _room_for(200)
+	let look = LandLook { fill: 0.3, border: 0.2, room: 0.5, lift: 0.0, fine: false }
+	let seen = LandSeen { owners, rock: _bytes(9), rooms: _no_rooms(9) }
+	territory(fill, border, _flat(3, 3), seen, look, array(256, vec3(1.0, 0.0, 0.0)), [], ivec4(0, 0, 3, 3))
+	assert fill.n==24&&fill.m==36
+	assert border.n==12 // the south of the second row
+	assert border.points[0].z==2.0&&border.points[2].z<1.81
+}
+
+test "a round border shows both sides of its line and nothing far away" {
+	let share: [f32] = array(256, 0.0)
+	for i in 0..256 { share[i] = i%16<5 ? 1.0 : 0.0 }
+	let fill = _room_for(20000)
+	let border = _room_for(20000)
+	round_territory(fill, border, _flat(16, 16), share, LandLook { fill: 0.3, border: 0.2, room: 0.5, lift: 0.0, fine: true }, vec3(1.0, 0.0, 0.0), ivec4(0, 0, 16, 16))
+	assert fill.n>0&&border.n>0
+	for k in 0..border.n { assert abs(border.points[k].x-5.0)<1.0||border.points[k].x<1.0||border.points[k].z<1.0||border.points[k].z>15.0 }
+	for k in 0..fill.n { assert fill.points[k].x<=6.0 }
+}
+
+test "rock has walls only towards open cells" {
+	let rock = _bytes(9)
+	rock[4] = 1
+	rock[5] = 1
+	let a = _room_for(400)
+	let b = _room_for(400)
+	let c = _room_for(400)
+	let look = RockLook { rock_r: 0.4, rock_g: 0.35, rock_b: 0.3, vein_r: 1.0, vein_g: 0.8, vein_b: 0.2, style: PLAIN }
+	let all = Rocks { land: _flat(3, 3), kinds: [look], rock, walls: _bytes(9), colours: array(256, vec3(1.0, 0.0, 0.0)), high: 1.0, fine: false }
+	dig(a, b, c, all, ivec4(0, 0, 3, 3))
+	assert a.n==4*(2+5)&&b.n==0&&c.n==0 // two tops, and five sides: east of the second one the map ends
+	wanted(b, all, rock, vec3(1.0, 0.8, 0.2), ivec4(0, 0, 3, 3))
+	assert b.n==2*20
+}
+
+test "a road that turns is a ring, one alone is round" {
+	let seen = _bytes(9)
+	seen[4] = 1
+	let look = WayLook { r: 0.7, g: 0.6, b: 0.5, edge_r: 0.4, edge_g: 0.3, edge_b: 0.2, wide: 0.7, strong: 1.0, fine: false }
+	let s = _room_for(400)
+	roads(s, _flat(3, 3), seen, look, ivec4(0, 0, 3, 3))
+	assert s.n==18
+	seen[5] = 1
+	seen[7] = 1
+	s.n = 0
+	s.m = 0
+	roads(s, _flat(3, 3), seen, look, ivec4(1, 1, 2, 2))
+	assert s.n==12
+	for k in 0..12 {
+		let q = s.points[k]
+		let d: f32 = math.sqrt((q.x-2.0)*(q.x-2.0)+(q.z-2.0)*(q.z-2.0))
+		assert d>0.149&&d<0.851
+	}
+}
+
+test "what changes in sight is made again, also beside it; marks are known in the fog" {
+	let p = MarkPieces { w: 40, h: 1, bits: _bytes(2) }
+	let now = MarkCells { owners: _bytes(40), rock: _bytes(40), marks: _bytes(40), roads: [], slabs: [], walls: [], rooms: _no_rooms(40) }
+	let seen = MarkCells { owners: _bytes(40), rock: _bytes(40), marks: _bytes(40), roads: _bytes(40), slabs: _bytes(40), walls: _bytes(40), rooms: _no_rooms(40) }
+	now.owners[31] = 2
+	now.owners[5] = 2
+	now.rock[3] = 1
+	now.marks[3] = 1
+	let sight = _bytes(40)
+	sight[31] = 2
+	let marked = scan(p, _bytes(40), sight, now, seen, 1, true, false)
+	assert len(marked)==1&&marked[0]==3
+	assert int(p.bits[0])==LAND|WANTED&&int(p.bits[1])==LAND
+	assert seen.owners[31]==2&&seen.owners[5]==0&&seen.rock[3]==0
+}

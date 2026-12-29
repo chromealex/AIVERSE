@@ -1,0 +1,180 @@
+// Calls for the marks on the ground (view_marks.fdg, view_orb_marks.fdg, view_ways.fdg; engine/view/fledge/ViewMarks.h). `told` keeps for each mesh how many
+// points it has, and in the high half how many corners; more is added after them.
+use real
+use view_marks
+use view_orb_marks
+use view_planet
+use view_ways
+
+fn _mesh(points: [view_marks.MarkPoint], corners: [u32], told: long) -> view_marks.MarkMesh {
+	return view_marks.MarkMesh { points, corners, n: int(told&0xffffffff), m: int(told>>32) }
+}
+
+fn _land(w, h: int, ground: fn(f32, f32) -> f32) -> view_marks.MarkLand = view_marks.MarkLand { w, h, ground }
+
+@export(nemi_fdg_marks_land) fn land(
+	w, h: int, ground: fn(f32, f32) -> f32, owners, rock: [u8], rooms: [i16], look: view_marks.LandLook, colours, floors: [vec3], area: ivec4,
+	points: [view_marks.MarkPoint], corners: [u32], lines: [view_marks.MarkPoint], line_corners: [u32], told: [long]
+) {
+	let fill = _mesh(points, corners, told[0])
+	let border = _mesh(lines, line_corners, told[1])
+	view_marks.territory(fill, border, _land(w, h, ground), view_marks.LandSeen { owners, rock, rooms }, look, colours, floors, area)
+	told[0] = view_marks.told(fill)
+	told[1] = view_marks.told(border)
+}
+
+@export(nemi_fdg_marks_round_land) fn round_land(
+	w, h: int, ground: fn(f32, f32) -> f32, share: [f32], look: view_marks.LandLook, colour: vec3, area: ivec4,
+	points: [view_marks.MarkPoint], corners: [u32], lines: [view_marks.MarkPoint], line_corners: [u32], told: [long]
+) {
+	let fill = _mesh(points, corners, told[0])
+	let border = _mesh(lines, line_corners, told[1])
+	view_marks.round_territory(fill, border, _land(w, h, ground), share, look, colour, area)
+	told[0] = view_marks.told(fill)
+	told[1] = view_marks.told(border)
+}
+
+fn _rocks(w, h: int, ground: fn(f32, f32) -> f32, kinds: [view_marks.RockLook], rock, walls: [u8], colours: [vec3], high: f32, fine: bool) -> view_marks.Rocks {
+	return view_marks.Rocks { land: _land(w, h, ground), kinds, rock, walls, colours, high, fine }
+}
+
+@export(nemi_fdg_marks_rock) fn rock(
+	w, h: int, ground: fn(f32, f32) -> f32, kinds: [view_marks.RockLook], rock, walls: [u8], colours: [vec3], high: f32, fine: bool, area: ivec4,
+	a: [view_marks.MarkPoint], a_corners: [u32], b: [view_marks.MarkPoint], b_corners: [u32], c: [view_marks.MarkPoint], c_corners: [u32], told: [long]
+) {
+	let blocks = _mesh(a, a_corners, told[0])
+	let veins = _mesh(b, b_corners, told[1])
+	let gems = _mesh(c, c_corners, told[2])
+	view_marks.dig(blocks, veins, gems, _rocks(w, h, ground, kinds, rock, walls, colours, high, fine), area)
+	told[0] = view_marks.told(blocks)
+	told[1] = view_marks.told(veins)
+	told[2] = view_marks.told(gems)
+}
+
+@export(nemi_fdg_marks_wanted) fn wanted(
+	w, h: int, ground: fn(f32, f32) -> f32, rock, marks: [u8], colour: vec3, high: f32, area: ivec4, points: [view_marks.MarkPoint], corners: [u32]
+) -> long {
+	let s = _mesh(points, corners, 0)
+	view_marks.wanted(s, _rocks(w, h, ground, [], rock, [], [], high, true), marks, colour, area)
+	return view_marks.told(s)
+}
+
+@export(nemi_fdg_marks_progress) fn progress(
+	w, h: int, ground: fn(f32, f32) -> f32, cells: [int], seen, now, sight: [u8], left, hard: [real.Fix], colour: vec3, high: f32,
+	points: [view_marks.MarkPoint], corners: [u32]
+) -> long {
+	let s = _mesh(points, corners, 0)
+	view_marks.progress(s, _rocks(w, h, ground, [], seen, [], [], high, true), cells, now, sight, left, hard, colour)
+	return view_marks.told(s)
+}
+@export(nemi_fdg_marks_progress_float) fn progress_float(
+	w, h: int, ground: fn(f32, f32) -> f32, cells: [int], seen, now, sight: [u8], left, hard: [real.Float], colour: vec3, high: f32,
+	points: [view_marks.MarkPoint], corners: [u32]
+) -> long {
+	let s = _mesh(points, corners, 0)
+	view_marks.progress(s, _rocks(w, h, ground, [], seen, [], [], high, true), cells, now, sight, left, hard, colour)
+	return view_marks.told(s)
+}
+
+@export(nemi_fdg_marks_roads) fn roads(
+	w, h: int, ground: fn(f32, f32) -> f32, seen: [u8], look: view_marks.WayLook, area: ivec4, slabs: bool, points: [view_marks.MarkPoint], corners: [u32]
+) -> long {
+	let s = _mesh(points, corners, 0)
+	if slabs { view_marks.concrete(s, _land(w, h, ground), seen, look, area) } else { view_marks.roads(s, _land(w, h, ground), seen, look, area) }
+	return view_marks.told(s)
+}
+
+@export(nemi_fdg_marks_learn) fn learn(flags, rock: [u8], level: [i8], seen_rock, seen_roads: [u8]) -> int {
+	return view_marks.learn(flags, rock, level, view_marks.MarkCells { owners: [], rock: seen_rock, marks: [], roads: seen_roads, slabs: [], walls: [], rooms: [] })
+}
+
+@export(nemi_fdg_marks_scan) fn scan(
+	w, h: int, bits, flags, sight: [u8], owners, rock, marks, slabs, walls: [u8], rooms: [i16], seen_owners, seen_rock, seen_marks, seen_roads, seen_slabs, seen_walls: [u8],
+	seen_rooms: [i16], bit: int, land, slabbed: bool
+) -> [int] {
+	let now = view_marks.MarkCells { owners, rock, marks, roads: [], slabs, walls, rooms }
+	let seen = view_marks.MarkCells { owners: seen_owners, rock: seen_rock, marks: seen_marks, roads: seen_roads, slabs: seen_slabs, walls: seen_walls, rooms: seen_rooms }
+	return view_marks.scan(view_marks.MarkPieces { w, h, bits }, flags, sight, now, seen, bit, land, slabbed)
+}
+@export(nemi_fdg_marks_owners) fn owners(seen, found: [u8]) { view_marks.owners(seen, found) }
+@export(nemi_fdg_marks_change) fn change(w, h: int, bits, seen, rock: [u8], owner: int, share: [f32], step: f32, first: bool) {
+	view_marks.change(view_marks.MarkPieces { w, h, bits }, seen, rock, owner, share, step, first)
+}
+@export(nemi_fdg_marks_in_view) fn in_view(w, h: int, matrix: [f32], low, high: f32) -> [int] = view_marks.in_view(view_marks.MarkPieces { w, h, bits: [] }, matrix, low, high)
+@export(nemi_fdg_marks_grain) fn grain(n: int, stones: bool, out: [u32]) { view_marks.grain(n, stones, out) }
+
+// The same on planets.
+fn _orb(cells, k: int, radius: f32, heights: [f32]) -> view_planet.Orb = view_planet.Orb { cells, k, radius, ways: [], heights, normals: [], same: [] }
+fn _face(cells, k: int, radius: f32, heights: [f32], face: ivec4, beside: [int]) -> view_orb_marks.OrbFace {
+	return view_orb_marks.OrbFace { orb: _orb(cells, k, radius, heights), face: face.x, first: face.y, row: face.z, beside }
+}
+
+@export(nemi_fdg_orb_marks_land) fn orb_land(
+	cells, k: int, radius: f32, heights: [f32], face: ivec4, beside: [int], owners, rock: [u8], look: view_marks.LandLook, colours: [vec3], area: ivec4,
+	points: [view_marks.MarkPoint], corners: [u32], lines: [view_marks.MarkPoint], line_corners: [u32], told: [long]
+) {
+	let fill = _mesh(points, corners, 0)
+	let border = _mesh(lines, line_corners, 0)
+	view_orb_marks.territory(fill, border, _face(cells, k, radius, heights, face, beside), owners, rock, look, colours, area)
+	told[0] = view_marks.told(fill)
+	told[1] = view_marks.told(border)
+}
+
+@export(nemi_fdg_orb_marks_rock) fn orb_rock(
+	cells, k: int, radius: f32, heights: [f32], face: ivec4, beside: [int], kinds: [view_marks.RockLook], rock: [u8], high: f32, fine: bool, area: ivec4,
+	a: [view_marks.MarkPoint], a_corners: [u32], b: [view_marks.MarkPoint], b_corners: [u32], c: [view_marks.MarkPoint], c_corners: [u32], told: [long]
+) {
+	let blocks = _mesh(a, a_corners, 0)
+	let veins = _mesh(b, b_corners, 0)
+	let gems = _mesh(c, c_corners, 0)
+	view_orb_marks.dig(blocks, veins, gems, view_orb_marks.OrbRocks { on: _face(cells, k, radius, heights, face, beside), kinds, rock, high, fine }, area)
+	told[0] = view_marks.told(blocks)
+	told[1] = view_marks.told(veins)
+	told[2] = view_marks.told(gems)
+}
+
+@export(nemi_fdg_orb_marks_wanted) fn orb_wanted(
+	cells, k: int, radius: f32, heights: [f32], face: ivec4, beside: [int], rock, wants, done: [u8], colour: vec3, high: f32, area: ivec4,
+	points: [view_marks.MarkPoint], corners: [u32]
+) -> long {
+	let s = _mesh(points, corners, 0)
+	view_orb_marks.wanted(s, view_orb_marks.OrbRocks { on: _face(cells, k, radius, heights, face, beside), kinds: [], rock, high, fine: true }, wants, done, colour, area)
+	return view_marks.told(s)
+}
+
+@export(nemi_fdg_orb_marks_roads) fn orb_roads(
+	cells, k: int, radius: f32, heights: [f32], face: ivec4, beside: [int], seen: [u8], look: view_marks.WayLook, area: ivec4, points: [view_marks.MarkPoint], corners: [u32]
+) -> long {
+	let s = _mesh(points, corners, 0)
+	view_orb_marks.roads(s, _face(cells, k, radius, heights, face, beside), seen, look, area)
+	return view_marks.told(s)
+}
+
+fn _orb_cells(owners, rock, marks, roads: [u8]) -> view_marks.MarkCells = view_marks.MarkCells { owners, rock, marks, roads, slabs: [], walls: [], rooms: [] }
+
+@export(nemi_fdg_orb_marks_scan) fn orb_scan(
+	row: int, place, beside: [int], bits, flags, sight: [u8], owners, rock, marks: [u8], seen_owners, seen_rock, seen_marks, seen_roads, done: [u8], left, hard: [real.Fix],
+	bit: int, land, rocks: bool
+) -> bool {
+	let p = view_orb_marks.OrbPieces { row, place, beside, bits }
+	return view_orb_marks.scan(p, flags, sight, _orb_cells(owners, rock, marks, []), _orb_cells(seen_owners, seen_rock, seen_marks, seen_roads), done, left, hard, bit, land, rocks)
+}
+@export(nemi_fdg_orb_marks_scan_float) fn orb_scan_float(
+	row: int, place, beside: [int], bits, flags, sight: [u8], owners, rock, marks: [u8], seen_owners, seen_rock, seen_marks, seen_roads, done: [u8], left, hard: [real.Float],
+	bit: int, land, rocks: bool
+) -> bool {
+	let p = view_orb_marks.OrbPieces { row, place, beside, bits }
+	return view_orb_marks.scan(p, flags, sight, _orb_cells(owners, rock, marks, []), _orb_cells(seen_owners, seen_rock, seen_marks, seen_roads), done, left, hard, bit, land, rocks)
+}
+
+// Paths between buildings, then the roads that a map has: `ends` are two places for each. On a planet if it has cells.
+@export(nemi_fdg_marks_paths) fn paths(
+	cells, k: int, radius: f32, heights: [f32], ground: fn(f32, f32) -> f32, lift: f32, rows: [view_ways.WayRow], places: [vec3], blocks: [view_ways.WayBlock], ends: [vec3],
+	look: view_ways.PathLook, points: [view_marks.MarkPoint], corners: [u32]
+) -> long {
+	let land = view_ways.WayLand { round: cells>0, ground, orb: _orb(cells, k, radius, heights), lift }
+	let s = _mesh(points, corners, 0)
+	view_ways.paths(s, land, rows, places, blocks, look)
+	view_ways.roads(s, land, ends, look)
+	return view_marks.told(s)
+}

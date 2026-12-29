@@ -23,6 +23,9 @@ inline uint32_t rgbaf(float4 c) {
     return rgba(q(c.x), q(c.y), q(c.z), q(c.w));
 }
 
+// Without corners there is no mesh.
+Mesh uploadMesh(gfx::Device& dev, std::span<const MeshVertex> points, std::span<const uint32_t> corners);
+
 // CPU-side mesh assembly: primitives with transforms and per-vertex colors, merged into one mesh.
 class MeshBuilder {
 public:
@@ -35,7 +38,7 @@ public:
     MeshBuilder& disc(float3 center, float radius, int segments = 24); // facing +Y
     MeshBuilder& quad(float3 a, float3 b, float3 c, float3 d);          // CCW seen from the front
     // Large meshes (terrain) use 32-bit indices automatically.
-    Mesh upload(gfx::Device& dev) const;
+    Mesh upload(gfx::Device& dev) const { return uploadMesh(dev, verts_, idx_); }
     bool empty() const { return idx_.empty(); }
     size_t vertexCount() const { return verts_.size(); }
     void clear() { verts_.clear(); idx_.clear(); }

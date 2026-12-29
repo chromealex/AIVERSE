@@ -6,7 +6,7 @@
 using namespace nemi;
 using namespace nemi::physis;
 using namespace nemi::terraweave;
-struct Rect {int64_t minX,minZ,maxX,maxZ;};
+using Rect=RectCm;
 static uint64_t random64(uint64_t& r){r^=r<<13;r^=r>>7;r^=r<<17;return r;}
 static bool covered(const std::vector<Rect>& rects,int64_t x,int64_t z){
     return std::any_of(rects.begin(),rects.end(),[&](const Rect& r){return x>=r.minX&&x<=r.maxX&&z>=r.minZ&&z<=r.maxZ;});
@@ -24,6 +24,11 @@ static SnowContactIndent second(uint32_t hz){
     recoverSnowContactIndent(recovered,bulk,500,c);NEMI_TEST_CHECK(recovered.depthRaw==t.depthRaw-500&&bulk.bulk==before);
     recoverSnowContactIndent(recovered,bulk,100000,c);NEMI_TEST_CHECK(!recovered.depthRaw&&bulk.bulk==before);
     return t;
+}
+// What a list of tracks was given last for a place.
+static void set(std::vector<SnowTrackValue>& list,int64_t x,int64_t z,int32_t depth){
+    std::erase_if(list,[&](const SnowTrackValue& t){return t.x==x&&t.z==z;});
+    list.push_back({x,z,depth});NEMI_TEST_CHECK(orderSnowTracks(list));
 }
 int main(){
     const auto a=second(20),b=second(60);NEMI_TEST_CHECK(a.depthRaw==b.depthRaw);
@@ -74,7 +79,7 @@ int main(){
     }
     NEMI_TEST_CHECK(compacted>0);
     SnowTrackLattice lattice;lattice.subdivisions=32;
-    lattice.depressions[{-1,0}]=20;lattice.depressions[{0,0}]=10;
+    set(lattice.depressions,-1,0,20);set(lattice.depressions,0,0,10);
     NEMI_TEST_CHECK(lattice.offsetCm(50,-25,25,16)==30);
     NEMI_TEST_CHECK(lattice.offsetCm(50,25,25,16)==40);
     NEMI_TEST_CHECK(lattice.offsetCm(50,0,25,16)==35);
@@ -83,11 +88,11 @@ int main(){
     for(int k=0;k<200;++k){
         SnowTrackLattice old;old.subdivisions=2+uint32_t(random64(rng)%126);
         const int32_t metres=1+int32_t(random64(rng)%64);
-        for(int i=0;i<60;++i)old.depressions[{int64_t(random64(rng)%31)-15,int64_t(random64(rng)%31)-15}]=uint16_t(random64(rng)%201);
-        old.meanCorrections[{-1,0}]=7;auto next=old;
-        for(int i=0;i<15;++i){const SnowTrackLattice::Key key{int64_t(random64(rng)%31)-15,int64_t(random64(rng)%31)-15};
-            if(i%2)next.depressions.erase(key);else next.depressions[key]=uint16_t(random64(rng)%201);}
-        next.meanCorrections[{-1,0}]=uint16_t(random64(rng)%10);
+        for(int i=0;i<60;++i){const auto x=int64_t(random64(rng)%31)-15,z=int64_t(random64(rng)%31)-15;set(old.depressions,x,z,int32_t(random64(rng)%201));}
+        set(old.meanCorrections,-1,0,7);auto next=old;
+        for(int i=0;i<15;++i){const auto x=int64_t(random64(rng)%31)-15,z=int64_t(random64(rng)%31)-15;
+            if(i%2)std::erase_if(next.depressions,[&](const SnowTrackValue& t){return t.x==x&&t.z==z;});else set(next.depressions,x,z,int32_t(random64(rng)%201));}
+        set(next.meanCorrections,-1,0,int32_t(random64(rng)%10));
         std::vector<Rect> dirty;NEMI_TEST_CHECK(appendSnowTrackDirty(old,next,metres,dirty));
         const int64_t extent=int64_t(metres)*100*18/old.subdivisions+100;
         for(int i=0;i<2000;++i){
@@ -100,7 +105,7 @@ int main(){
     }
     NEMI_TEST_CHECK(changed>0);
     SnowTrackLattice extreme;extreme.subdivisions=1024;
-    extreme.depressions[{std::numeric_limits<int64_t>::min(),std::numeric_limits<int64_t>::max()}]=20;
+    set(extreme.depressions,std::numeric_limits<int64_t>::min(),std::numeric_limits<int64_t>::max(),20);
     auto empty=extreme;empty.depressions.clear();std::vector<Rect> dirty;
     NEMI_TEST_CHECK(appendSnowTrackDirty(extreme,empty,std::numeric_limits<int32_t>::max(),dirty));
     NEMI_TEST_CHECK(extreme.offsetCm(10,std::numeric_limits<int64_t>::min(),0,1)==10);
