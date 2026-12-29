@@ -1,0 +1,230 @@
+// What a person's face does while nothing happens: blinks, eyes that jump from place to place, small moves, a mood now and then
+// (engine/character/vivid/HumanIdleFace.h). All of it depends only on the time and a seed, so a picture can be made again.
+use face_mix
+use math
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+const _TURN: f32 = 6.2831853
+const _LOW: u64 = 0xffffffff
+const _COUNT = 64 // glances and blinks before they repeat
+
+value struct IdleFace {
+	period, strength, motion, lids: f32 // seconds of a round of moods, how strong they are, small moves, how low the lids rest
+	seed: int
+	glances, moods, mild: int
+}
+
+value struct Glance {
+	side, up: f32
+}
+
+// 0 to 1.
+fn hash(seed: u64, index: long) -> f32 {
+	var h = (seed*0x9e3779b1^(u64(index)+0x7f4a7c15)*0x85ebca6b)&_LOW
+	h = h^(h>>16)
+	h = h*0x7feb352d&_LOW
+	h = h^(h>>15)
+	h = h*0x846ca68b&_LOW
+	h = h^(h>>16)
+	return f32(h&0xffffff)/f32(0xffffff)
+}
+
+fn _seed(s: IdleFace) -> u64 = u64(s.seed)&0xffffffff
+
+fn _aim(seed: u64, i: int) -> Glance {
+	let h = hash(seed, 3*i+1)*f32(2.0)-f32(1.0)
+	let v = hash(seed, 3*i+2)*f32(2.0)-f32(1.0)
+	// each third time back to about the middle, to who looks on
+	return i%3==0 ? Glance { side: f32(0.08)*h, up: f32(0.05)*v } : Glance { side: f32(0.42)*h, up: f32(0.22)*v }
+}
+
+fn _rest(seed: u64, k: int) -> f32 = f32(0.5)+f32(1.8)*hash(seed, 3*k)
+
+// Where the eyes look, in parts of how far they can: rest of 0.5 to 2.3 s, then a jump of 70 ms.
+fn glance(time: f32, seed: u64) -> Glance {
+	if !face_mix.finite(time)||time<f32(0.0) { return Glance { side: 0.0, up: 0.0 } }
+	var t = time
+	var start: f32 = 0.0
+	var k = 0
+	for round in 0..2 {
+		while k<_COUNT {
+			let next = start+_rest(seed, k)
+			if t<next { break }
+			start = next
+			k++
+		}
+		if k<_COUNT||round==1 { break }
+		// past the end: `start` is how long all of them take
+		t = fmodf(time, start)
+		start = 0.0
+		k = 0
+	}
+	k = k%_COUNT
+	let from = _aim(seed, (k+_COUNT-1)%_COUNT)
+	let to = _aim(seed, k)
+	let e = face_mix.ease(face_mix.unit((t-start)/f32(0.07)))
+	return Glance { side: from.side+(to.side-from.side)*e, up: from.up+(to.up-from.up)*e }
+}
+
+// Two blinks in six seconds: the lids close faster than they open.
+fn blink(time: f32) -> f32 {
+	if !face_mix.finite(time) { return 0.0 }
+	let t = fmodf(max(f32(0.0), time), 6.0)
+	return max(_lid(t-f32(1.7)), _lid(t-f32(4.4)))
+}
+
+fn _lid(d: f32) -> f32 = face_mix.ease(face_mix.unit(f32(1.0)-abs(d)/(d<f32(0.0) ? f32(0.10) : f32(0.20))))
+
+fn _closed(x: f32) -> f32 {
+	if x<f32(0.0) { return 0.0 }
+	if x<f32(0.075) { return face_mix.ease(x/f32(0.075)) }
+	if x<f32(0.105) { return 1.0 }
+	if x<f32(0.295) { return f32(1.0)-face_mix.ease((x-f32(0.105))/f32(0.19)) }
+	return 0.0
+}
+
+fn _wait(seed: u64, k: int) -> f32 = f32(2.2)+f32(4.2)*hash(seed, 5000+k)
+
+// Blinks as people have them (Bentivoglio and others, 1997): 2.2 to 6.4 s apart, some double, some not to the end.
+fn natural_blink(time: f32, seed: u64) -> f32 {
+	if !face_mix.finite(time)||time<f32(0.0) { return 0.0 }
+	var t = time+hash(seed, 4999)*f32(3.0)
+	var start: f32 = 0.0
+	var k = 0
+	for round in 0..2 {
+		while k+1<_COUNT {
+			let next = start+_wait(seed, k)
+			if t<next { break }
+			start = next
+			k++
+		}
+		if k+1<_COUNT||round==1 { break }
+		let total = start+_wait(seed, k)
+		if t<total { break }
+		t = fmodf(t, total)
+		start = 0.0
+		k = 0
+	}
+	let kind = hash(seed, 6000+k)
+	let full: f32 = kind<f32(0.12) ? f32(0.55)+f32(0.3)*hash(seed, 6100+k) : f32(1.0)
+	let b = _closed(t-start)*full
+	return kind>f32(0.85) ? max(b, _closed(t-start-f32(0.36))) : b
+}
+
+// A slow move between -1 and 1.
+fn drift(time: f32, seed: u64, channel: int) -> f32 {
+	var v: f32 = 0.0
+	for i in 0..3 {
+		let often = (f32(0.045)+f32(0.11)*hash(seed, 7000+8*channel+i))*f32(i+1)
+		v += math.sinf(_TURN*often*time+_TURN*hash(seed, 7100+8*channel+i))/f32(i+1)
+	}
+	return min(max(v/f32(1.6), f32(-1.0)), f32(1.0))
+}
+
+fn _window(p, from, to, ramp: f32) -> f32 = face_mix.ease(min(face_mix.unit((p-from)/ramp), face_mix.unit((to-p)/ramp)))
+
+// The place in the round of moods, 0 to 1.
+fn _round(time: f32, s: IdleFace) -> f32 = fmodf(time+hash(_seed(s), 7)*s.period, s.period)/s.period
+
+// Happy (side) and sad (up) of a calm visitor.
+fn mild_mood(time: f32, s: IdleFace) -> Glance {
+	if s.moods==0 { return Glance { side: 0.0, up: 0.0 } }
+	let p = _round(time, s)
+	let ramp = f32(1.5)/s.period
+	let a = _window(p, 0.22, 0.42, ramp)*s.strength
+	let b = _window(p, 0.58, 0.74, ramp)*s.strength
+	let which = int(_seed(s)%4)
+	if which==0 { return Glance { side: a, up: b*f32(0.6) } }
+	if which==1 { return Glance { side: b, up: a } }
+	if which==2 { return Glance { side: a+b, up: 0.0 } }
+	return Glance { side: 0.0, up: a*f32(0.8) }
+}
+
+let _order = [face_mix.HAPPY, face_mix.SURPRISE, face_mix.SAD, face_mix.ANGRY, face_mix.HAPPY]
+let _phrase = [
+	face_mix.MBP, face_mix.AA, face_mix.EE, face_mix.OH, face_mix.AA, face_mix.FV, face_mix.EE, face_mix.AA, face_mix.MBP, face_mix.OH
+]
+
+fn _set(wishes: [f32], there: [u8], channel: int, x: f32) { face_mix.wish(wishes, there, face_mix.TRACKING, channel, x) }
+
+fn _pair(wishes: [f32], there: [u8], channel: int, x: f32) {
+	_set(wishes, there, channel, x)
+	_set(wishes, there, channel+1, x)
+}
+
+// The wishes of a face (face_mix.fdg) at that time: blinks and eyes as tracking, moods and speech in their own layers.
+fn face(wishes: [f32], there: [u8], from: f32, s: IdleFace) {
+	let time = max(f32(0.0), from)
+	let seed = _seed(s)
+	let zero: f32 = 0.0
+	let alive = s.motion>zero||s.lids>zero
+	var eyes = s.glances!=0 ? glance(time, seed) : Glance { side: 0.0, up: 0.0 }
+	if alive&&s.glances!=0 {
+		// small jumps while the eyes rest
+		let step = time/f32(0.43)
+		let i = int(step)
+		let w = face_mix.ease(face_mix.unit((step-f32(i))*f32(0.43)/f32(0.03)))
+		let a = hash(seed, 8000+2*i)-f32(0.5)
+		let b = hash(seed, 8000+2*i+1)-f32(0.5)
+		eyes.side += f32(0.05)*(a+(hash(seed, 8000+2*i+2)-f32(0.5)-a)*w)
+		eyes.up += f32(0.05)*f32(0.6)*(b+(hash(seed, 8000+2*i+3)-f32(0.5)-b)*w)
+	}
+	let h = eyes.side
+	let v = eyes.up
+	var lid = alive ? natural_blink(time, seed) : blink(time+hash(seed, 991)*f32(6.0))
+	// the lids follow eyes that look down
+	if alive { lid = face_mix.unit(s.lids+f32(0.45)*max(zero, -v)+(f32(1.0)-s.lids)*lid) }
+	_pair(wishes, there, face_mix.BLINK, lid)
+	_set(wishes, there, face_mix.LOOK_IN, max(zero, h))
+	_set(wishes, there, face_mix.LOOK_OUT+1, max(zero, h))
+	_set(wishes, there, face_mix.LOOK_OUT, max(zero, -h))
+	_set(wishes, there, face_mix.LOOK_IN+1, max(zero, -h))
+	_pair(wishes, there, face_mix.LOOK_UP, max(zero, v))
+	_pair(wishes, there, face_mix.LOOK_DOWN, max(zero, -v))
+	if s.motion>zero||s.mild!=0 {
+		let a = s.motion
+		let brow = drift(time, seed, 1)
+		let side = drift(time, seed, 2)
+		let mouth = drift(time, seed, 3)
+		let press = drift(time, seed, 4)
+		let mood = s.mild!=0 ? mild_mood(time, s) : Glance { side: 0.0, up: 0.0 }
+		let happy = mood.side
+		let sad = mood.up
+		_pair(wishes, there, face_mix.FROWN, f32(0.8)*sad)
+		_set(wishes, there, face_mix.BROW_INNER, a*max(zero, f32(0.035)+f32(0.045)*brow)+f32(0.75)*sad)
+		_set(wishes, there, face_mix.BROW_OUTER, a*f32(0.03)*max(zero, brow+f32(0.3)*side))
+		_set(wishes, there, face_mix.BROW_OUTER+1, a*f32(0.03)*max(zero, brow-f32(0.3)*side))
+		_pair(wishes, there, face_mix.BROW_DOWN, a*f32(0.035)*max(zero, -brow))
+		_set(wishes, there, face_mix.SMILE, a*max(zero, f32(0.03)+f32(0.025)*mouth+f32(0.01)*side)+f32(0.9)*happy)
+		_set(wishes, there, face_mix.SMILE+1, a*max(zero, f32(0.03)+f32(0.025)*mouth-f32(0.01)*side)+f32(0.9)*happy)
+		_pair(wishes, there, face_mix.CHEEK, a*f32(0.025)*max(zero, mouth)+f32(0.4)*happy)
+		_pair(wishes, there, face_mix.PRESS, a*f32(0.05)*max(zero, press))
+		// breath through lips that are a little open
+		_set(wishes, there, face_mix.JAW, a*(f32(0.012)+f32(0.012)*(f32(0.5)-f32(0.5)*math.cosf(_TURN*time/f32(4.2)))))
+	}
+	face_mix.clear(wishes, there, face_mix.MOOD)
+	face_mix.clear(wishes, there, face_mix.SPEECH)
+	if s.moods==0||s.mild!=0 { return }
+	// calm, a mood, calm, another one, calm, some words; which moods depends on the seed, so a row of people is not in step
+	let p = _round(time, s)
+	let ramp = f32(0.5)/s.period
+	let one = _window(p, 0.22, 0.42, ramp)
+	let two = _window(p, 0.52, 0.66, ramp)
+	let talk = _window(p, 0.74, 0.90, ramp)
+	let which = int(seed%4)
+	if one>zero {
+		face_mix.show(wishes, there, face_mix.MOOD, _order[which], one*s.strength)
+	} else if two>zero { face_mix.show(wishes, there, face_mix.MOOD, _order[which+1], two*s.strength) }
+	if talk>zero {
+		let beat = time*f32(7.0)
+		let open = math.sinf(f32(3.14159265)*(beat-floor(beat)))
+		face_mix.show(wishes, there, face_mix.SPEECH, _phrase[int(beat)%10], talk*s.strength*(f32(0.55)+f32(0.45)*open))
+	}
+}
+
+test "eyes rest and lids blink" {
+	assert hash(1, 1)!=hash(1, 2)&&blink(1.7)==f32(1.0)&&blink(3.0)==f32(0.0)
+	let a = glance(12.3, 5)
+	assert abs(a.side)<f32(0.43)&&abs(a.up)<f32(0.23)
+}
