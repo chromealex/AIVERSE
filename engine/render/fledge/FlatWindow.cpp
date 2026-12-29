@@ -4,6 +4,7 @@
 #include "engine/platform/Platform.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 namespace nemi::render {
 
@@ -166,6 +167,10 @@ bool FlatWindow::smallButton(std::string_view label) {
     float n[]{0, 0};
     return window(WindowDo_BUTTON, 1, n, label);
 }
+bool FlatWindow::area(std::string_view label, float wide, float high) {
+    float n[]{wide, high};
+    return window(WindowDo_BUTTON, 2, n, label);
+}
 bool FlatWindow::check(std::string_view label, bool* on) {
     if (!window(WindowDo_CHECK, *on, {}, label)) return false;
     *on = !*on;
@@ -184,9 +189,11 @@ bool FlatWindow::slider(std::string_view label, float* value, float least, float
     if (r) *value = n[0];
     return r;
 }
-bool FlatWindow::slider(std::string_view label, int* value, int least, int most) {
+bool FlatWindow::slider(std::string_view label, int* value, int least, int most, const char* format) {
+    char shown[64];
+    std::snprintf(shown, sizeof shown, format, *value);
     float n[]{float(*value), float(least), float(most)};
-    const bool r = window(WindowDo_SLIDE, 1, n, joined(label, std::to_string(*value)));
+    const bool r = window(WindowDo_SLIDE, 1, n, joined(label, shown));
     if (r) *value = int(n[0]);
     return r;
 }
@@ -198,15 +205,74 @@ bool FlatWindow::drag(std::string_view label, float* value, float speed, float l
     if (r) *value = n[0];
     return r;
 }
-bool FlatWindow::drag3(std::string_view label, float* values, float speed) {
+bool FlatWindow::drag3(std::string_view label, float* values, float speed, float least, float most, const char* format) {
     push(label);
-    bool r = false;
+    bool r = false, done = false;
     for (int i = 0; i < 3; ++i) {
         nextWide(5 * fontSize());
-        r |= drag(i == 0 ? "##x" : i == 1 ? "##y" : "##z", values + i, speed);
+        r |= drag(i == 0 ? "##x" : i == 1 ? "##y" : "##z", values + i, speed, least, most, format);
+        done |= item().done;
         sameLine(4);
     }
     beside(label.substr(0, label.find("##")));
+    if (done) window(WindowDo_SETTLE);
+    pop();
+    return r;
+}
+bool FlatWindow::colour3(std::string_view label, float* rgb) {
+    push(label);
+    bool r = false, done = false;
+    for (int i = 0; i < 3; ++i) {
+        nextWide(3.6f * fontSize());
+        r |= drag(i == 0 ? "##r" : i == 1 ? "##g" : "##b", rgb + i, 1 / 255.f, 0, 1, "%.2f");
+        done |= item().done;
+        sameLine(4);
+    }
+    const Item last = item();
+    space(last.y1 - last.y0, last.y1 - last.y0);
+    const Item at = item();
+    uint32_t c = 0xFF000000;
+    for (int i = 0; i < 3; ++i) c |= uint32_t(std::clamp(rgb[i], 0.f, 1.f) * 255 + .5f) << 8 * i;
+    rect(at.x0, at.y0, at.x1, at.y1, c, 4);
+    sameLine(4);
+    beside(label.substr(0, label.find("##")));
+    if (done) window(WindowDo_SETTLE);
+    pop();
+    return r;
+}
+bool FlatWindow::number(std::string_view label, int* value) {
+    push(label);
+    const int was = *value;
+    std::string text = std::to_string(was);
+    nextWide(6 * fontSize());
+    if (edit("##n", text) & Changed) *value = int(std::clamp(std::strtoll(text.c_str(), nullptr, 10), -2147483648LL, 2147483647LL));
+    bool done = item().done;
+    sameLine(4);
+    if (button("-") && *value > -2147483647) --*value, done = true;
+    sameLine(4);
+    if (button("+") && *value < 2147483647) ++*value, done = true;
+    sameLine(4);
+    beside(label.substr(0, label.find("##")));
+    if (done) window(WindowDo_SETTLE);
+    pop();
+    return *value != was;
+}
+bool FlatWindow::numbers(std::string_view label, double* values, int count, const char* format) {
+    push(label);
+    bool r = false, done = false;
+    for (int i = 0; i < count; ++i) {
+        char shown[64];
+        std::snprintf(shown, sizeof shown, format, values[i]);
+        std::string text = shown;
+        push(i);
+        nextWide(6 * fontSize());
+        if (edit("##n", text) & Changed) values[i] = std::strtod(text.c_str(), nullptr), r = true;
+        done |= item().done;
+        pop();
+        sameLine(4);
+    }
+    beside(label.substr(0, label.find("##")));
+    if (done) window(WindowDo_SETTLE);
     pop();
     return r;
 }
@@ -257,7 +323,10 @@ void FlatWindow::image(uint32_t texture, float wide, float high, float u0, float
     window(WindowDo_IMAGE, int(texture), n);
 }
 void FlatWindow::sameLine(float gap) { window(WindowDo_SAME_LINE, 0, {&gap, 1}); }
-void FlatWindow::nextWide(float wide) { window(WindowDo_WIDTH, 0, {&wide, 1}); }
+void FlatWindow::nextWide(float wide, float lower) {
+    float n[]{wide, lower};
+    window(WindowDo_WIDTH, 0, n);
+}
 void FlatWindow::push(int id) { window(WindowDo_PUSH, id); }
 void FlatWindow::push(std::string_view id) { window(WindowDo_PUSH, 0, {}, id); }
 void FlatWindow::pop() { window(WindowDo_POP); }
@@ -265,12 +334,29 @@ void FlatWindow::off(bool on) { window(WindowDo_OFF, on ? 1 : -1); }
 FlatWindow::Item FlatWindow::item() {
     float n[4]{};
     const int64_t r = window(WindowDo_ITEM, 0, n);
-    return {n[0], n[1], n[2], n[3], (r & 1) != 0, (r & 2) != 0, (r & 4) != 0};
+    return {n[0], n[1], n[2], n[3], (r & 1) != 0, (r & 2) != 0, (r & 4) != 0, (r & 8) != 0};
 }
 FlatWindow::Room FlatWindow::room() {
-    float n[6]{};
+    float n[8]{};
     window(WindowDo_ROOM, 0, n);
-    return {n[0], n[1], n[2], n[3], n[4], n[5]};
+    return {n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]};
+}
+FlatWindow::Pointer FlatWindow::pointer() {
+    float n[2]{};
+    const int64_t r = window(WindowDo_POINTER, 0, n);
+    return {n[0], n[1], (r & 1) != 0, (r & 2) != 0, (r & 4) != 0, (r & 8) != 0};
+}
+void FlatWindow::look(float roundWindow, float roundItem, float pad, uint32_t edge) {
+    float n[]{roundWindow, roundItem, pad};
+    window(WindowDo_LOOK, 0, n, {}, edge);
+}
+void FlatWindow::lookOfButtons(uint32_t colour) { window(WindowDo_LOOK, 1, {}, {}, colour); }
+void FlatWindow::lookOfFields(uint32_t colour) { window(WindowDo_LOOK, 2, {}, {}, colour); }
+void FlatWindow::lookOfText(uint32_t colour) { window(WindowDo_LOOK, 3, {}, {}, colour); }
+void FlatWindow::usualLook() { window(WindowDo_LOOK, -1); }
+void FlatWindow::letterSize(float points) {
+    fontSize_ = points;
+    window(WindowDo_LETTER, 0, {&points, 1});
 }
 void FlatWindow::hint(std::string_view text) { hint_ = text; }
 
