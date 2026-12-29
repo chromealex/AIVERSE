@@ -1,0 +1,402 @@
+// Ways through caves for somebody of a certain size: over a box of cells, once or again and again, or by a way of finding of the game itself; found
+// ways are kept for the next one who asks, and all who keep something hear of changes. Where a body may be and go is of cave_walk.fdg, the searches are
+// of graph_ways.fdg, ways over floors of game/cave_floors.fdg. Whole numbers of centimetres.
+use cave_field
+use cave_index
+use cave_plan
+use cave_walk
+use graph_ways
+
+// What the game knows beside the shape of the cave. It is asked for one moment of the world, that never changes.
+struct Knows {
+	is_there: (fn(cave_field.CavePoint, cave_field.CavePoint) -> bool)? // whether all between two corners is loaded
+	is_wet: (fn(cave_field.CavePoint) -> bool)?
+	can_climb: (fn(cave_field.CavePoint, cave_field.CavePoint) -> bool)? // at a place, with the one below it
+	cost: (fn(cave_field.CavePoint, int) -> long)? // for a way to move
+	link: (fn(cave_field.CavePoint, cave_field.CavePoint, cave_walk.CaveWalker) -> bool)?
+	area: (fn(cave_field.CavePoint) -> long)?
+	holds: (fn(cave_field.CavePoint) -> bool)? // ground carries here
+	up: (fn(cave_field.CavePoint, [long]) -> bool)? // writes where up is, as the numbers of the simulation lie in memory
+}
+
+fn nothing() -> Knows = Knows { is_there: none, is_wet: none, can_climb: none, cost: none, link: none, area: none, holds: none, up: none }
+
+// A cave at one moment.
+struct Cave {
+	form: cave_field.CaveForm
+	shafts: [cave_field.CaveShaft]
+	balls: [cave_field.CaveBall]
+	index: [int] // cave_index.build of them
+	knows: Knows
+	is_float: bool // the numbers of the simulation
+	revision: u64 // of the shape, from 1
+	weather: u64 // of what the game knows
+	scope: u64 // which region of a planet; 0: the only one
+	made: long // no other moment has this number
+}
+
+const _MOST = 1048576
+
+fn is_sound(b: cave_walk.CaveWalker) -> bool {
+	return b.radius>=0&&b.radius<=10000&&b.high>=1&&b.high<=10000&&b.step>=0&&b.step<=10000&&b.probe>=1&&b.probe<=10000&&b.apart>=1&&b.apart<=1000
+}
+
+// For the questions of cave_walk.fdg about a body that is_sound.
+fn walk(c: Cave, b: cave_walk.CaveWalker, at: cave_field.CavePoint) -> cave_walk.Walk {
+	let k = c.knows
+	let axes: [long] = array(9, 0)
+	var known = 0
+	if k.is_there!=none { known |= 1<<cave_walk.IS_THERE }
+	if k.is_wet!=none { known |= 1<<cave_walk.IS_WET }
+	if k.can_climb!=none { known |= 1<<cave_walk.CAN_CLIMB }
+	if k.cost!=none { known |= 1<<cave_walk.COST }
+	if k.link!=none { known |= 1<<cave_walk.HAS_LINK }
+	if k.area!=none { known |= 1<<cave_walk.AREA }
+	if k.holds!=none { known |= 1<<cave_walk.HOLDS }
+	if k.up!=none { known |= 1<<cave_walk.UP }
+	return cave_walk.Walk {
+		probe: cave_index.probe(c.form, c.shafts, c.balls, c.index, at), body: b, known: known,
+		ask: (what, x, y, z, u, v, t) => _answer(k, b, axes, what, cave_walk.place(x, y, z), cave_walk.place(u, v, t)), is_float: c.is_float, axes: axes
+	}
+}
+fn _bit(yes: bool) -> long = yes ? 1 : 0
+fn _answer(k: Knows, b: cave_walk.CaveWalker, axes: [long], what: int, p, q: cave_field.CavePoint) -> long {
+	if what==cave_walk.IS_THERE { if let f = k.is_there { return _bit(f(p, q)) } }
+	if what==cave_walk.IS_WET { if let f = k.is_wet { return _bit(f(p)) } }
+	if what==cave_walk.CAN_CLIMB { if let f = k.can_climb { return _bit(f(p, q)) } }
+	if what==cave_walk.COST { if let f = k.cost { return f(p, b.way) } }
+	if what==cave_walk.HAS_LINK { if let f = k.link { return _bit(f(p, q, b)) } }
+	if what==cave_walk.AREA { if let f = k.area { return f(p) } }
+	if what==cave_walk.HOLDS { if let f = k.holds { return _bit(f(p)) } }
+	if what==cave_walk.UP { if let f = k.up { return _bit(f(p, axes)) } }
+	return 0
+}
+
+struct Query {
+	start, goal: cave_field.CavePoint
+	body: cave_walk.CaveWalker
+	revision: u64 // of the shape that is meant: no way is found in another one
+	most: int // cells to look at
+}
+
+struct Way {
+	points: [cave_field.CavePoint]
+	cost: long
+	revision, weather, scope: u64 // where it was found
+}
+
+fn _way(c: Cave, points: [cave_field.CavePoint], cost: long) -> Way {
+	return Way { points: points, cost: cost, revision: c.revision, weather: c.weather, scope: c.scope }
+}
+
+// Whether a found way may be taken, with its ends, all along. Only where something may not be loaded or bodies lean: elsewhere the search has seen to it.
+fn holds(c: Cave, q: Query, w: Way, upright: bool) -> bool {
+	if c.knows.is_there==none&&!(q.body.way==cave_walk.GROUND&&c.knows.up!=none) { return true }
+	let flat: [long] = []
+	for p in w.points { for v in [p.x, p.y, p.z] { push(flat, v) } }
+	return cave_walk.holds_way(walk(c, q.body, q.start), q.start, q.goal, flat, upright)
+}
+
+// ---- over cells
+
+const CHEAPEST = 0
+const OVER_BLOCKS = 1 // looks at fewer cells and may cost a little more
+const DOWN_THE_COSTS = 2 // the costs from everywhere: for many who go to one goal
+const BY_SIZE = 3 // over blocks where there are many cells
+
+struct Cells {
+	size: int // of a cell
+	most: int // cells
+	block: int // cells
+	many: int // cells, for BY_SIZE
+	margin: int // cells around the two ends
+}
+
+fn usual() -> Cells = Cells { size: 100, most: 65536, block: 8, many: 4096, margin: 8 }
+
+fn _graph(c: Cave, b: cave_walk.CaveWalker, g: cave_walk.CaveCells) -> graph_ways.Graph {
+	let w = walk(c, b, cave_walk.cell(g, 0))
+	let looks: [long] = array(g.wide*g.high*g.deep, -1)
+	let next = array(12, 0)
+	return graph_ways.Graph { size: len(looks), is_open: i => _is_open(w, g, looks, i), steps: i => _steps(w, g, looks, next, i) }
+}
+fn _is_open(w: cave_walk.Walk, g: cave_walk.CaveCells, looks: [long], i: int) -> bool {
+	if looks[i]<0 { looks[i] = cave_walk.look(w, cave_walk.cell(g, i)) }
+	return looks[i]&cave_walk.OPEN!=0
+}
+fn _steps(w: cave_walk.Walk, g: cave_walk.CaveCells, looks: [long], next: [int], i: int) -> [graph_ways.Step] {
+	let n = cave_walk.steps(w, g, i, looks, next)
+	return map(range(0, n), k => graph_ways.Step { to: next[k*2], cost: long(next[k*2+1])&0xffffffff })
+}
+
+fn _block(g: cave_walk.CaveCells, by, i: int) -> long {
+	let y = i/g.wide%g.high/by
+	let z = i/g.wide/g.high/by
+	return (long(z)*((g.high+by-1)/by)+y)*((g.wide+by-1)/by)+i%g.wide/by
+}
+// No step is cheaper than 10.
+fn _guess(g: cave_walk.CaveCells, i, goal: int) -> long {
+	return 10*long(abs(i%g.wide-goal%g.wide)+abs(i/g.wide%g.high-goal/g.wide%g.high)+abs(i/g.wide/g.high-goal/g.wide/g.high))
+}
+fn _index(g: cave_walk.CaveCells, x, y, z: long) -> int = int((z*g.high+y)*g.wide+x)
+fn _nearest(v, from: long, size, n: int) -> long = min(max((v-from)/size, 0), n-1)
+fn _cell_of(g: cave_walk.CaveCells, p: cave_field.CavePoint) -> int {
+	return _index(g, _nearest(p.x, g.x, g.size, g.wide), _nearest(p.y, g.y, g.size, g.high), _nearest(p.z, g.z, g.size, g.deep))
+}
+
+// Over the cells between the two ends and some more around them.
+fn over_cells(c: Cave, q: Query, how: int, s: Cells) -> Way? {
+	if c.revision!=q.revision||q.most<1||!is_sound(q.body)||s.size<10||s.size>10000||s.most<1||s.most>_MOST { return none }
+	if s.block<1||s.block>64||s.margin<0||s.margin>128 { return none }
+	let g = cave_walk.between(q.start, q.goal, s.size, s.margin, s.most)
+	if g.wide==0 { return none }
+	let start = _cell_of(g, q.start)
+	let goal = _cell_of(g, q.goal)
+	let graph = _graph(c, q.body, g)
+	let far = how==OVER_BLOCKS||how==BY_SIZE&&graph.size>=s.many
+	let r = _found(graph, g, start, goal, how==DOWN_THE_COSTS, far, q.most, s.block)?
+	return _checked(c, q, g, r)
+}
+fn _found(graph: graph_ways.Graph, g: cave_walk.CaveCells, start, goal: int, down, far: bool, most, block: int) -> graph_ways.Route? {
+	if down { return graph_ways.follow(graph_ways.field(graph, [goal], most), start, most) }
+	if far { return graph_ways.far(graph, start, goal, most, i => _block(g, block, i), 65536).route }
+	return graph_ways.cheapest(graph, start, goal, most, i => _guess(g, i, goal))
+}
+fn _checked(c: Cave, q: Query, g: cave_walk.CaveCells, r: graph_ways.Route) -> Way? {
+	let w = _way(c, map(r.cells, i => cave_walk.cell(g, i)), r.cost)
+	return holds(c, q, w, false) ? w : none
+}
+
+// ---- a box of cells that stays
+
+struct Region {
+	cells: cave_walk.CaveCells
+	body: cave_walk.CaveWalker
+	block, most_fields: int
+	cave: Cave
+	kept: graph_ways.Kept
+}
+
+fn region(c: Cave, g: cave_walk.CaveCells, b: cave_walk.CaveWalker, block, most_fields: int) -> Region? {
+	if !is_sound(b)||block<1||block>64||g.size<10||g.size>10000||min(g.wide, min(g.high, g.deep))<1 { return none }
+	if g.wide>_MOST||g.high>_MOST/g.wide||g.deep>_MOST/(g.wide*g.high) { return none }
+	let far = cave_walk.place(g.x+long(g.wide)*g.size, g.y+long(g.high)*g.size, g.z+long(g.deep)*g.size)
+	if !cave_walk.in_world(cave_walk.place(g.x, g.y, g.z))||!cave_walk.in_world(far) { return none }
+	let kept = graph_ways.keep(_graph(c, b, g), i => _block(g, block, i), most_fields)?
+	return Region { cells: g, body: b, block: block, most_fields: most_fields, cave: c, kept: kept }
+}
+
+// What changed between two moments of a cave: a box, or all.
+value struct Change {
+	box: cave_plan.CaveBox
+	all: bool
+}
+
+// Reads the cells of the change and those beside them again. A cave of another place, or one with other weather, is read as a whole.
+fn renew(r: Region, c: Cave, change: Change) {
+	let old = r.cave
+	r.cave = c
+	if change.all||old.scope!=c.scope||old.weather!=c.weather||old.made!=c.made&&old.revision==c.revision&&c.scope!=0 {
+		if let next = region(c, r.cells, r.body, r.block, r.most_fields) { r.kept = next.kept }
+		return
+	}
+	let g = r.cells
+	let at = array(6, 0)
+	if !cave_plan.cells(change.box, cave_walk.place(g.x, g.y, g.z), g.size, g.wide, g.high, g.deep, 1, 1, at) { return }
+	let changed: [int] = []
+	for z in at[4]..at[5]+1 { for y in at[2]..at[3]+1 { for x in at[0]..at[1]+1 { push(changed, _index(g, x, y, z)) } } }
+	graph_ways.refresh(r.kept, _graph(c, r.body, g), changed)
+}
+
+fn _is_same(a, b: cave_walk.CaveWalker) -> bool {
+	return a.way==b.way&&a.radius==b.radius&&a.high==b.high&&a.step==b.step&&a.probe==b.probe&&a.apart==b.apart&&a.areas==b.areas
+}
+
+// `many`: cells, for BY_SIZE.
+fn in_region(r: Region, q: Query, how, many: int) -> Way? {
+	let g = r.cells
+	if q.revision!=r.cave.revision||!_is_same(q.body, r.body)||q.most<1||!_is_in(g, q.start)||!_is_in(g, q.goal) { return none }
+	let start = _cell_of(g, q.start)
+	let goal = _cell_of(g, q.goal)
+	if how==DOWN_THE_COSTS { return _checked(r.cave, q, g, graph_ways.kept_field(r.kept, start, goal, q.most)?) }
+	if how==OVER_BLOCKS||how==BY_SIZE&&r.kept.graph.size>=many { return _checked(r.cave, q, g, graph_ways.kept_far(r.kept, start, goal, q.most)?) }
+	return _checked(r.cave, q, g, graph_ways.kept_way(r.kept, start, goal, q.most)?)
+}
+fn _is_in(g: cave_walk.CaveCells, p: cave_field.CavePoint) -> bool {
+	let x = p.x-g.x
+	let y = p.y-g.y
+	let z = p.z-g.z
+	return min(x, min(y, z))>=0&&x<long(g.wide)*g.size&&y<long(g.high)*g.size&&z<long(g.deep)*g.size
+}
+
+// ---- ways of finding, by name
+
+struct Finder {
+	find: fn(Cave, Query) -> Way?
+	upright: bool // ways over floors: where up is not up, they end
+}
+
+struct Finders {
+	all: {str: Finder}
+}
+
+fn finders() -> Finders = Finders { all: {} }
+
+// With those over cells: astar, hpa, flow, hybrid.
+fn usual_finders(s: Cells) -> Finders {
+	let f = finders()
+	let names = ["astar", "hpa", "flow", "hybrid"]
+	for i in 0..4 { teach(f, names[i], Finder { find: (c, q) => over_cells(c, q, i, s), upright: false }) }
+	return f
+}
+
+// False: there is one with this name, or it is no name.
+fn teach(f: Finders, name: str, how: Finder) -> bool {
+	if len(name)==0||len(name)>128||has(f.all, name) { return false }
+	f.all[name] = how
+	return true
+}
+
+// None as well if an end is not loaded or if the way that was found is of another moment or leads through what is not there.
+fn find(f: Finders, name: str, c: Cave, q: Query) -> Way? {
+	if !has(f.all, name)||q.most<1||q.most>_MOST||!is_sound(q.body)||c.revision!=q.revision { return none }
+	let w = walk(c, q.body, q.start)
+	if !cave_walk.is_there(w, q.start, q.start)||!cave_walk.is_there(w, q.goal, q.goal) { return none }
+	let how = f.all[name]
+	let way = how.find(c, q)?
+	if way.scope!=0&&way.scope!=c.scope||way.revision!=q.revision||way.weather!=0&&way.weather!=c.weather||!holds(c, q, way, how.upright) { return none }
+	way.weather = c.weather
+	way.scope = c.scope
+	return way
+}
+
+// ---- ways that were found before
+
+struct _Known {
+	way: Way
+	at: long // when it was asked for last
+}
+
+struct Memory {
+	most: int // ways
+	most_points: int // of all of them
+	known: {str: _Known}
+	points: int
+	clock: long
+	hits, misses, dropped, forgotten: long
+}
+
+fn memory(most, most_points: int) -> Memory {
+	return Memory { most: most, most_points: most_points, known: {}, points: 0, clock: 0, hits: 0, misses: 0, dropped: 0, forgotten: 0 }
+}
+
+// After any change of the world, also one that no revision tells of.
+fn forget(m: Memory) {
+	m.known = {}
+	m.points = 0
+	m.forgotten += 1
+}
+
+fn _key(name: str, q: Query, weather: u64) -> str {
+	let b = q.body
+	let s = q.start
+	let g = q.goal
+	return $"{q.revision} {weather} {s.x} {s.y} {s.z} {g.x} {g.y} {g.z} {b.way} {b.radius} {b.high} {b.step} {b.probe} {b.apart} {b.areas} {q.most} {name}"
+}
+
+fn remembered(m: Memory, name: str, q: Query, weather: u64, find: fn() -> Way?) -> Way? {
+	let key = _key(name, q, weather)
+	m.clock += 1
+	if has(m.known, key) {
+		m.hits += 1
+		m.known[key].at = m.clock
+		return m.known[key].way
+	}
+	m.misses += 1
+	let way = find()?
+	let n = len(way.points)
+	if way.revision!=q.revision||n>m.most_points { return way }
+	while len(m.known)>0&&(len(m.known)>=m.most||m.points>m.most_points-n) { _drop(m) }
+	m.known[key] = _Known { way: way, at: m.clock }
+	m.points += n
+	return way
+}
+fn _drop(m: Memory) {
+	var oldest = ""
+	var at = m.clock+1
+	for key in keys(m.known) {
+		let k = m.known[key]
+		if k.at<at {
+			oldest = key
+			at = k.at
+		}
+	}
+	m.points -= len(m.known[oldest].way.points)
+	remove(m.known, oldest)
+	m.dropped += 1
+}
+
+// ---- news for all who keep something
+
+struct _Listener {
+	id: long
+	hear: fn(Cave, Change) -> bool // false: it could not, and wants to hear it again
+}
+
+struct _Event {
+	cave: Cave
+	change: Change
+	heard: long // the last one who heard it
+}
+
+struct News {
+	cave: Cave? // the last one that was told of
+	listeners: [_Listener]
+	waiting: [_Event]
+	last: long
+}
+
+fn news() -> News = News { cave: none, listeners: [], waiting: [], last: 0 }
+
+// It hears of what comes from now on; the cave now is `cave`.
+fn listen(n: News, hear: fn(Cave, Change) -> bool) -> long {
+	n.last += 1
+	push(n.listeners, _Listener { id: n.last, hear: hear })
+	return n.last
+}
+fn leave(n: News, id: long) -> bool {
+	let before = len(n.listeners)
+	n.listeners = filter(n.listeners, l => l.id!=id)
+	return len(n.listeners)<before
+}
+
+// The cave has another shape, other weather, or other parts of it are loaded. False: this is no later one, or somebody has yet to hear of it. As long as
+// is_waiting, nobody may be asked for a way.
+fn tell(n: News, c: Cave, change: Change) -> bool {
+	if c.revision==0||!change.all&&_is_empty(change.box) { return false }
+	if let old = n.cave { if c.revision<old.revision||c.revision==old.revision&&c.weather<old.weather { return false } }
+	n.cave = c
+	push(n.waiting, _Event { cave: c, change: change, heard: 0 })
+	return tell_again(n)
+}
+fn _is_empty(b: cave_plan.CaveBox) -> bool = b.high.x<=b.low.x||b.high.y<=b.low.y||b.high.z<=b.low.z
+
+fn tell_again(n: News) -> bool {
+	while len(n.waiting)>0 {
+		let e = n.waiting[0]
+		for l in copy(n.listeners) {
+			if l.id<=e.heard { continue }
+			if !l.hear(e.cave, e.change) { return false }
+			e.heard = l.id
+		}
+		n.waiting = n.waiting[1..]
+	}
+	return true
+}
+fn is_waiting(n: News) -> bool = len(n.waiting)>0
+
+// Another world was loaded: who listens stays and has to be told of its cave as a whole.
+fn start_again(n: News) {
+	n.waiting = []
+	n.cave = none
+}
