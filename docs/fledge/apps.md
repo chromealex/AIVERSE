@@ -396,3 +396,11 @@ usual four requests and four publications per call to `wall_loads.bring`.
 shared leases and scene lifetimes from `tests/ecs_scene_collision_bridge_test.cpp`.
 Keep the C++ test for native schema registration, simulation checksum, snapshot
 and cold restore until the host persists the collision resource in Fledge.
+
+## Headless match recordings
+
+Port the recording and playback paths of `apps/headless/main.cpp` to
+`game/headless_replay.fdg`. Reuse the composed rules, versioned replay codec
+and match runner. Compare checkpoints, final status and changed-file rejection
+with `tests/fledge/modules/headless_replay_test.fdg`. The host supplies the
+project reader, compiled game scripts and file I/O.
