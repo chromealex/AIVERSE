@@ -1,0 +1,114 @@
+// The face of a figure: controls by name move the shapes of its meshes, and a rig may turn its jaw and eyes. It is laid over the pose that the graph of
+// the figure has made; it has no clock of its own. Each figure keeps what is smoothed.
+use anim_rig as rigs
+use anim_wishes as hopes
+use face_rig as rules
+use game_data as data
+use game_rows as doc
+use json
+use json_values as js
+use pose
+use skeleton as sk
+
+// Never changes once it is read.
+struct Face {
+	skeleton: sk.Skeleton
+	controls: [rules.Control]
+	rules: [rules.FaceRule]
+	vectors, numbers: [str] // that the rig needs, in their order
+	rig: rigs.Rig?
+}
+
+struct FaceNow {
+	smooth: [f32]
+	begun: bool
+	rig: rigs.RigNow
+}
+
+fn now() -> FaceNow = FaceNow { smooth: [], begun: false, rig: rigs.rig_now() }
+
+fn copied(n: FaceNow) -> FaceNow = FaceNow { smooth: copy(n.smooth), begun: n.begun, rig: rigs.copied(n.rig) }
+
+fn _names(list: [str]) -> [str] {
+	let out = unique(filter(list, x => x!=""))
+	sort(out)
+	return out
+}
+
+// `text` is JSON as in face_rig.fdg with an own list "rig" as anim_rig.fdg reads it. `usual`: the controls that the figure has.
+fn read(s: sk.Skeleton, text: str, usual: hopes.Wishes) -> Face! {
+	if let d = doc.open(data.bytes_of(text)) { return _read(s, d, json.parse(text)?["rig"], usual) }
+	fail("facial Control Rig is not JSON")
+}
+
+fn _read(s: sk.Skeleton, d: doc.Doc, units: json.Value, usual: hopes.Wishes) -> Face! {
+	let _ = rules.head(d)?
+	for n in s.shape_counts {
+		if n<0 { fail("facial node references invalid mesh") }
+		if n>pose.BENDS { fail("facial mesh morph count invalid") }
+	}
+	let first = [0]
+	let names: [str] = []
+	for list in s.shapes {
+		for x in list { push(names, x) }
+		push(first, len(names))
+	}
+	let known = filter(keys(usual.numbers), name => hopes.finite(usual.numbers[name]))
+	let controls = rules.controls(d, rules.Figure { nodes: s.names, names: names, first: first, channels: s.shape_counts }, known)?
+	let out = Face { skeleton: s, controls: controls, rules: map(controls, c => rules.FaceRule { gain: c.gain, bias: c.bias, half: c.half, adds: c.adds }), vectors: [], numbers: [], rig: none }
+	if js.count(units)>0 {
+		let r = rigs.read(s, units, usual)?
+		out.rig = r
+		let vectors: [str] = []
+		for u in r.units { for x in [u.target, u.pole, u.place, u.angles, u.size] { push(vectors, x) } }
+		out.vectors = _names(vectors)
+		out.numbers = _names(map(r.units, u => u.weight))
+	}
+	if len(controls)==0&&out.rig==none { fail("facial Control Rig has no work") }
+	return out
+}
+
+fn has_rig(f: Face) -> bool = f.rig!=none
+
+fn _fault(f: Face, s: sk.Skeleton, w: hopes.Wishes, p: pose.Pose, n: FaceNow, seconds, weight: f32) -> str {
+	if f.skeleton.id!=s.id||len(p.rows)!=len(s.parents) { return "stale facial rig/model or incompatible pose" }
+	if !(seconds>=0.0)||!hopes.finite(seconds)||!(weight>=0.0&&weight<=1.0) { return "invalid facial dt or weight" }
+	if n.begun&&len(n.smooth)!=len(f.controls) { return "stale facial instance state" }
+	for name in keys(w.numbers) { if !hopes.finite(w.numbers[name]) { return "nonfinite facial/IK float parameter" } }
+	for name in keys(w.vectors) { if !hopes.aimed(w, name) { return "nonfinite facial/IK vector parameter" } }
+	for name in f.vectors { if !has(w.vectors, name) { return "missing facial IK vector: "+name } }
+	for name in f.numbers { if !has(w.numbers, name) { return "missing facial IK float: "+name } }
+	for c in f.controls {
+		if !has(w.numbers, c.parameter) { return "facial parameter missing or nonfinite: "+c.parameter }
+		if !hopes.finite(p.numbers[_shape(c)]) { return "nonfinite incoming facial morph pose" }
+	}
+	return ""
+}
+
+fn _shape(c: rules.Control) -> int = (c.node+1)*pose.ROW-pose.BENDS+c.channel
+
+// Lays the face over a pose. The answer is what is wrong, "" for nothing; then neither the pose nor `n` have changed.
+fn put_on(f: Face, s: sk.Skeleton, w: hopes.Wishes, p: pose.Pose, n: FaceNow, seconds, weight: f32) -> str {
+	let wrong = _fault(f, s, w, p, n, seconds, weight)
+	if wrong!="" { return wrong }
+	let fresh = !n.begun
+	if fresh {
+		n.smooth = array(len(f.controls), f32(0.0))
+		n.begun = true
+	}
+	let shape = map(f.controls, c => p.numbers[_shape(c)])
+	rules.shapes(f.rules, map(f.controls, c => w.numbers[c.parameter]), n.smooth, shape, fresh, seconds, weight)
+	for i in 0..len(shape) { p.numbers[_shape(f.controls[i])] = shape[i] }
+	if let r = f.rig {
+		if weight<=0.0 { return "" }
+		let before = copy(p.rows)
+		n.rig.waiting = seconds
+		rigs.play(r, w, p, n.rig)
+		if weight<1.0 {
+			let after = copy(p.rows)
+			for i in 0..len(before) { p.rows[i] = before[i] }
+			pose.mix_all(p.rows, after, weight)
+		}
+	}
+	return ""
+}

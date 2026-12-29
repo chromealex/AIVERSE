@@ -1,0 +1,158 @@
+// Figures that go by themselves, for what is seen: a round of steps moved by the clips that play, feet on uneven ground, runs along walls and pulls on
+// ropes, and what a game tells by counters and flags. The rules are in clip_rules, figure_map and traversal.fdg.
+use anim_play as ap
+use anim_wishes as hopes
+use clip_rules as rules
+use figure_map
+use pose
+use skeleton as sk
+use traversal
+
+// ---- a round of steps
+
+struct Step {
+	parameter: str // of the graph: 1 while this step lasts, and 0 for those of the others
+	clip: int // its way moves the figure; -1: stands
+	seconds: f32
+	loop: bool
+}
+
+struct Route {
+	skeleton: sk.Skeleton
+	root: int
+	steps: [Step]
+	rules: [rules.RouteStep]
+	now: [rules.RouteNow] // one
+}
+
+fn route(s: sk.Skeleton, root: int, steps: [Step]) -> Route! {
+	if root<0||root>=len(s.parents) { fail("root motion route: invalid root bone") }
+	if len(steps)==0 { fail("root motion route: no steps") }
+	for x in steps {
+		if x.parameter==""||!hopes.finite(x.seconds)||x.seconds<=0.0 { fail("root motion route: invalid step") }
+		if x.clip>=len(s.clips) { fail("root motion route: invalid clip") }
+	}
+	return Route { skeleton: s, root: root, steps: steps, rules: map(steps, x => rules.RouteStep { seconds: x.seconds, whole: x.clip<0 ? f32(-1.0) : s.clips[x.clip].length, loop: x.loop }),
+		now: [rules.RouteNow { time: 0.0, step: 0, done: 0 }] }
+}
+
+fn tell_step(r: Route, w: hopes.Wishes) {
+	for x in r.steps { let _ = hopes.set(w, x.parameter, 0.0) }
+	let _ = hopes.set(w, r.steps[r.now[0].step].parameter, 1.0)
+}
+
+// Any number of seconds. The figure turns about y; at 0 it looks along z.
+fn go_on(r: Route, at: rules.Walker, seconds: f32) -> rules.Walker {
+	var out = at
+	for p in rules.go(r.rules, r.now, seconds) {
+		let x = r.steps[p.step]
+		if let moved = ap.root_moved(r.skeleton, x.clip, r.root, f64(p.from), f64(p.to), x.loop) { out = rules.walked(out, moved) }
+	}
+	return out
+}
+
+fn host(w: rules.Walker) -> mat4 = pose.local(w.place, pose.around(vec3(0.0, 1.0, 0.0), w.yaw), vec3(1.0))
+
+// ---- feet on the ground
+
+struct Stood {
+	hips: f32 // how far they went down
+	feet: [f32] // how far each foot follows its ground
+}
+
+// The largest step up and down that feet follow.
+fn usual_stand() -> figure_map.FigureStand = figure_map.FigureStand { raise: 0.35, drop: 0.25 }
+
+// For a pose that was made for flat ground at the height of the figure, with its places in the model. `ground(x, z)`: its height there. At most two legs.
+fn stand(s: sk.Skeleton, p: pose.Pose, places: [mat4], hips: int, legs: [figure_map.FigureLeg], at: rules.Walker, ground: fn(f32, f32) -> f32, how: figure_map.FigureStand) -> Stood {
+	let out = Stood { hips: 0.0, feet: [] }
+	if hips<0||hips>=len(p.rows)||len(legs)>2 { return out }
+	let world = host(at)
+	for l in legs {
+		let foot = pose.point(world, places[l.foot][3].xyz)
+		push(out.feet, ground(foot.x, foot.z)-at.place.y)
+	}
+	out.hips = figure_map.stand(pose.Limb { rows: p.rows, world: places, parents: s.parents, order: s.order }, hips, legs, out.feet, how)
+	return out
+}
+
+// ---- walls and ropes
+
+fn tell_traversal(t: traversal.TraversalShow, w: hopes.Wishes) {
+	let names = ["wallRun", "grapple", "wallRunPhase", "grappleLift"]
+	let values = [t.wall, t.pull, t.phase, t.pull*t.lift]
+	for i in 0..4 { let _ = hopes.set(w, names[i], values[i]) }
+}
+
+fn _busy(t: traversal.TraversalShow) -> bool = t.wall!=0.0||t.pull!=0.0
+
+// How the body leans, in the model.
+fn traversal_body(t: traversal.TraversalShow) -> mat4 {
+	if !_busy(t) { return mat4(1.0) }
+	let turns = traversal.body(t)
+	let a = turns.x
+	let b = turns.y
+	return mat4(vec4(cos(a), sin(a), 0.0, 0.0), vec4(-sin(a), cos(a), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))*
+		mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, cos(b), sin(b), 0.0), vec4(0.0, -sin(b), cos(b), 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+// The view of a camera with this angle, once for each frame.
+fn traversal_view(t: traversal.TraversalShow, angle: f32) -> f32 = _busy(t) ? angle+min(traversal.body(t).z, max(0.0, 3.0-angle)) : angle
+
+// ---- what a game tells
+
+// Counters go up with each blow or step, flags are up as long as something lasts.
+struct Actions {
+	revision, generation: long
+	counters: {str: long}
+	flags: {str: bool}
+}
+
+struct Edges {
+	last: Actions?
+}
+
+struct Changes {
+	generation: bool // it is another figure now
+	grown, up, down: [str]
+}
+
+fn actions(revision, generation: long) -> Actions {
+	let counters: {str: long} = {}
+	let flags: {str: bool} = {}
+	return Actions { revision: revision, generation: generation, counters: counters, flags: flags }
+}
+
+fn _sorted(names: [str]) -> [str] {
+	sort(names)
+	return names
+}
+
+fn _twin(a: Actions) -> Actions {
+	let out = actions(a.revision, a.generation)
+	for k in keys(a.counters) { out.counters[k] = a.counters[k] }
+	for k in keys(a.flags) { out.flags[k] = a.flags[k] }
+	return out
+}
+
+// What is new since the last look. The first look and one at another figure tell nothing; one that is older than the last is not taken.
+fn look(e: Edges, now: Actions) -> Changes {
+	let out = Changes { generation: false, grown: [], up: [], down: [] }
+	if let last = e.last {
+		if last.generation==now.generation {
+			if rules.is_more(last.revision, now.revision) { return out }
+			let before = _sorted(keys(last.counters))
+			let counters = _sorted(keys(now.counters))
+			let flags_before = _sorted(keys(last.flags))
+			let flags = _sorted(keys(now.flags))
+			let grown: [u8] = array(len(counters), 0)
+			let turned: [u8] = array(len(flags), 0)
+			rules.changes(before, map(before, k => last.counters[k]), counters, map(counters, k => now.counters[k]), flags_before, map(flags_before, k => last.flags[k]), flags,
+				map(flags, k => now.flags[k]), grown, turned)
+			for i in 0..len(counters) { if grown[i]!=0 { push(out.grown, counters[i]) } }
+			for i in 0..len(flags) { if turned[i]!=0 { push(int(turned[i])==rules.ROSE ? out.up : out.down, flags[i]) } }
+		} else { out.generation = true }
+	}
+	e.last = _twin(now)
+	return out
+}
