@@ -3485,7 +3485,9 @@ TEST(audio_group_errors) {
 // ------------------------------------------------------------------ splash & icons (splash agent)
 #include "engine/splash/SplashData.h"
 #include "tools/branding/Icons.h"
+#include "apps/editor/fledge/AppIcons.h"
 #include "tools/branding/Splash.h"
+#include "tools/nemibuild/fledge/BrandFiles.h"
 
 TEST(splash_parse_and_timeline) {
     Json j = Json::parse(R"({"background": "#102030", "image": "bg.png",
@@ -3593,59 +3595,61 @@ TEST(icons_generate_platform_sets) {
     Json game = Json::parse(R"({"name": "Test Game", "icons": {"default": "m.png", "background": "#203040",
         "android": {"background": "#112233", "monochrome": "m.png"}},
         "splash": {"background": "#000000", "logos": [{"image": "m.png", "duration": 1}]}})");
-    branding::IconSpec s = branding::parseIcons(game);
-    auto warnings = branding::validateIcons(s, (dir / "game").string());
+    auto warnings = branding::checkIcons(game, (dir / "game").string()).warnings;
     auto has = [&](const char* w) { for (auto& x : warnings) if (x.find(w) != std::string::npos) return true; return false; };
     CHECK(has("square") && has("at least 1024") && has("transparency"));
-    branding::Generated g;
-    branding::generateIOS(s, (dir / "game").string(), (dir / "ios" / "Assets.xcassets").string(), g);
+    const fledge::BrandedGame about{(dir / "game").string(), game.dump(), "Test Game", "Test_Game", "com.example.game", "landscape", branding::pictureAnswer};
+    size_t other = 0;   // warnings that are not about the picture itself
+    auto generate = [&](const char* platform, const fs::path& to) {
+        for (auto& x : fledge::brandFiles(about, platform, to.string()).warnings) other += std::find(warnings.begin(), warnings.end(), x) == warnings.end();
+    };
+    generate("ios", dir / "ios");
     Json contents = Json::parseFile((dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json").string());
     CHECK(contents["images"].size() == 18);
     for (auto& im : contents["images"].items()) CHECK(fs::exists(dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / im.getStr("filename")));
     branding::Image i180;
     CHECK(branding::loadImageFile((dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / "icon_180.png").string(), i180) && i180.width == 180 && !branding::hasAlpha(i180));
-    branding::generateAndroid(s, (dir / "game").string(), (dir / "res").string(), (dir / "play.png").string(), g);
+    CHECK(branding::writeFile((dir / "app" / "src" / "main" / "AndroidManifest.xml").string(),
+                              "android:icon=\"@mipmap/ic_launcher\" android:theme=\"@android:style/Theme.NoTitleBar.Fullscreen\""));
+    generate("android", dir);
+    const fs::path main = dir / "app" / "src" / "main";
     for (const char* d : {"mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"}) {
-        CHECK(fs::exists(dir / "res" / (std::string("mipmap-") + d) / "ic_launcher.png"));
-        CHECK(fs::exists(dir / "res" / (std::string("mipmap-") + d) / "ic_launcher_round.png"));
-        CHECK(fs::exists(dir / "res" / (std::string("mipmap-") + d) / "ic_launcher_monochrome.png"));
+        CHECK(fs::exists(main / "res" / (std::string("mipmap-") + d) / "ic_launcher.png"));
+        CHECK(fs::exists(main / "res" / (std::string("mipmap-") + d) / "ic_launcher_round.png"));
+        CHECK(fs::exists(main / "res" / (std::string("mipmap-") + d) / "ic_launcher_monochrome.png"));
     }
     branding::Image fg;
-    CHECK(branding::loadImageFile((dir / "res" / "mipmap-xxxhdpi" / "ic_launcher_foreground.png").string(), fg) && fg.width == 432);
-    std::ifstream ax(dir / "res" / "mipmap-anydpi-v26" / "ic_launcher.xml");
+    CHECK(branding::loadImageFile((main / "res" / "mipmap-xxxhdpi" / "ic_launcher_foreground.png").string(), fg) && fg.width == 432);
+    std::ifstream ax(main / "res" / "mipmap-anydpi-v26" / "ic_launcher.xml");
     std::string axml((std::istreambuf_iterator<char>(ax)), {});
     CHECK(axml.find("@color/ic_launcher_background") != std::string::npos && axml.find("monochrome") != std::string::npos);
     branding::Image play;
-    CHECK(branding::loadImageFile((dir / "play.png").string(), play) && play.width == 512 && !branding::hasAlpha(play));
-    branding::generateWindows(s, (dir / "game").string(), (dir / "win").string(), g);
+    CHECK(branding::loadImageFile((main / "ic_launcher-playstore.png").string(), play) && play.width == 512 && !branding::hasAlpha(play));
+    generate("windows", dir / "win");
     CHECK(fs::file_size(dir / "win" / "app.ico") > 1000 && fs::exists(dir / "win" / "app.rc"));
-    branding::GameMeta meta;
-    meta.name = "Test Game"; meta.exe = "Test_Game"; meta.backgroundColor = "#000000";
-    branding::generateWeb(s, (dir / "game").string(), (dir / "web").string(), meta, g);
+    generate("web", dir / "web");
     Json man = Json::parseFile((dir / "web" / "manifest.webmanifest").string());
     CHECK(man.getStr("name") == "Test Game" && man["icons"].size() == 4 && man["icons"][size_t(1)].getStr("purpose") == "maskable");
     for (auto& ic : man["icons"].items()) CHECK(fs::exists(dir / "web" / ic.getStr("src")));
     CHECK(fs::exists(dir / "web" / "favicon.ico") && fs::exists(dir / "web" / "apple-touch-icon.png"));
-    branding::generateLinux(s, (dir / "game").string(), (dir / "linux").string(), meta, g);
+    generate("linux", dir / "linux");
     CHECK(fs::exists(dir / "linux" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "Test_Game.png"));
     CHECK(fs::exists(dir / "linux" / "share" / "applications" / "Test_Game.desktop"));
-    branding::generateMac(s, (dir / "game").string(), (dir / "mac").string(), g);
+    generate("macos", dir / "mac");
     CHECK(fs::exists(dir / "mac" / "AppIcon.iconset" / "icon_512x512@2x.png") && fs::file_size(dir / "mac" / "AppIcon.icns") > 1000);
     // launch screens
-    branding::NativeSplash n = branding::nativeSplash(game);
-    CHECK(n.enabled && n.image == "m.png");
-    branding::generateIOSLaunch(n, (dir / "game").string(), (dir / "ios" / "Assets.xcassets").string(), (dir / "ios").string(), g);
+    const fledge::LaunchLook native = fledge::launchLook(game);
+    CHECK(native.on && native.image == "m.png" && native.colour == "#000000");
     CHECK(fs::exists(dir / "ios" / "LaunchScreen.storyboard") && fs::exists(dir / "ios" / "Assets.xcassets" / "LaunchImage.imageset" / "launch@3x.png"));
-    branding::generateAndroidLaunch(n, (dir / "game").string(), (dir / "res").string(), g);
-    std::ifstream tv31(dir / "res" / "values-v31" / "nemi_themes.xml");
+    std::ifstream tv31(main / "res" / "values-v31" / "nemi_themes.xml");
     std::string themes((std::istreambuf_iterator<char>(tv31)), {});
     CHECK(themes.find("windowSplashScreenBackground") != std::string::npos && themes.find("nemi_splash_icon") != std::string::npos);
-    CHECK(fs::exists(dir / "res" / "drawable" / "nemi_launch.xml") && fs::exists(dir / "res" / "drawable-xxhdpi" / "nemi_splash_logo.png"));
-    CHECK(branding::splashBaseFiles(game).size() == 1);
-    CHECK(g.warnings.empty());
+    CHECK(fs::exists(main / "res" / "drawable" / "nemi_launch.xml") && fs::exists(main / "res" / "drawable-xxhdpi" / "nemi_splash_logo.png"));
+    CHECK(fledge::firstPictures(game).size() == 1);
+    CHECK(other == 0);
     // previews render (agents look at them through MCP)
     std::vector<std::string> pw;
-    branding::Image sheet = branding::iconsContactSheet(s, (dir / "game").string(), &pw);
+    branding::Image sheet = branding::iconsContactSheet(game, (dir / "game").string(), pw);
     CHECK(sheet.width > 600 && sheet.height > 400);
     branding::Image strip = branding::splashStrip(splash::parseSpec(game["splash"]), (dir / "game").string(), {0, 0.5f}, 160, 90, &pw);
     CHECK(strip.width > 320 && strip.height > 90);
