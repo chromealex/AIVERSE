@@ -115,6 +115,9 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Studio built for one project: its command, programs, whether it is still good | `apps/editor/fledge/native_build.fdg` | most of `NativeBuild.cpp` |
+| Templates, projects opened lately, the files of a new project | `apps/editor/fledge/project_rules.fdg` | most of `Projects.cpp` |
+| Clients of AI and their settings for the MCP server | `apps/editor/fledge/agent_clients.fdg` | most of `McpInstall.cpp` |
 | Libraries of functions for graphs of effects, emitters and routes of the graphics card | `apps/editor/fledge/fx_library_ops.fdg` | `SpectraFunctionOps.cpp`, `SpectraGpuFileOps.cpp` (files, locks and compilers are in `SpectraFileOps.cpp`) |
 | Shader graphs: saving, applying | `apps/editor/fledge/shader_graph_ops.fdg` | half of `ShaderGraphOps.cpp` |
 | Baked light: settings, what was baked, small pictures of its pages | `apps/editor/fledge/light_bake_ops.fdg` | half of `LightBakeOps.cpp` |

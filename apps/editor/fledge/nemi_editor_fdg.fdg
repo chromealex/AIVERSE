@@ -21,6 +21,7 @@ use studio_links
 use texture_files
 use agent_runs as agent_journal
 use agent_settings as agents
+use agent_clients
 use agent_session
 use agent_work
 use ai_ops
@@ -137,6 +138,7 @@ use plant
 use port_ops
 use preview_view
 use project_ops
+use project_rules
 use pulse_ops
 use project_migrate as migrate
 use project_steps as project
@@ -147,6 +149,7 @@ use replays
 use resource_repair as repair
 use shader_graph_ops
 use sound_ops
+use native_build
 use net_ops
 use scenario_ops
 use schema_ops
@@ -1767,7 +1770,10 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_preview" => studio_preview.table()
 		"studio_runtime" => studio_runtime.table()
 		"studio_viewport" => studio_viewport.table()
+		"agent_clients" => agent_clients.table()
 		"agent_session" => agent_session.table()
+		"native_build" => native_build.table()
+		"project_rules" => project_rules.table()
 		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
