@@ -678,3 +678,17 @@ The speaker can acknowledge or discuss one of two nodes within the
 current disclosure scope. The external adviser is outside this stage.
 Run `python3 tools/fledge/module_tests.py gather_story` for the event,
 save, restore and dialogue cases.
+
+## Gather community reports
+
+Connect confirmed deposits and SOCIETY samples to the shared rumours
+owner. Preserve per-source watermarks, one-hop delivery and the previous
+sample rule for utility. Cover the two native components, restored
+provenance and the Intelligence channel in a dedicated module test.
+
+`game/gather_reports` stores native intelligence and three source
+watermarks per observer. Fresh messages travel through the strongest
+eligible path for each root, with credibility reduced at every hop.
+A grant can be spent even if disclosure fails. Slot utility uses the
+prior SOCIETY sample and never changes reservations. Run
+`python3 tools/fledge/module_tests.py gather_reports`.

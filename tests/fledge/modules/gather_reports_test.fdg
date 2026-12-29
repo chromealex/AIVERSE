@@ -1,0 +1,150 @@
+use archive as ar
+use ecs
+use ecs_world as world
+use game/archive as save
+use game/game
+use game/gather_module as gather
+use game/gather_reports as reports
+use game/gather_slots as slots
+use game/gather_society as social
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools
+use mind_plans as mind
+use mind_turns as turns
+
+fn _setup() -> reports.Runtime! {
+	let g = game.new_game()
+	let m = run.run_of(g,1,2,true,run.Role.Offline)
+	let t = turns.new_turns(g.world)
+	let caps: [u32] = array(21,0)
+	caps[0] = 65536
+	caps[1] = 1
+	caps[2+turns.INTELLIGENCE] = reports.CREDITS
+	assert turns.share(t,caps)
+	game.create(g)
+	let base = game.create(g)
+	let actors = [game.create(g),game.create(g),game.create(g)]
+	let agents = map(actors,a=>gather.Agent { actor:a,definition:1 })
+	let l = gather.Lab {
+		m,planner:mind.new_planner(t),base,resource:1,agents,slots:[],progress:world.member(g.world),
+		community:gather.Config { enabled:true,deliveries:1,delegation_ticks:0,llm_reply_ticks:0,llm_strategy_ticks:0 },
+		access:slots.fresh(g),cursor:none
+	}
+	let s = social.install(g.world,m.parts,map(actors,a=>pools.in_world(a)),2)?
+	let r = reports.install(l,s,a=>any(actors,b=>a==b))?
+	kept.seal(m.parts)
+	return r
+}
+
+fn _deliver(r: reports.Runtime, i: int, key: long) {
+	let actor = r.l.agents[i].actor
+	let receipt = (u64(r.l.m.g.tick)+1)*256+u64(i)
+	assert reports.deposit(r,actor,key,receipt)
+	social.delivered(r.s,pools.in_world(actor),key)
+}
+
+fn _trust(r: reports.Runtime, a,b,trust: int) {
+	let source = pools.in_world(r.l.agents[a].actor)
+	let target = pools.in_world(r.l.agents[b].actor)
+	let p = r.s.contacts
+	for i in 0..len(p.data) {
+		if ecs.same(p.data[i].source,source)&&ecs.same(p.data[i].target,target) {
+			p.data[i].trust = trust
+			return
+		}
+	}
+	assert false
+}
+
+test "reports retain firsthand roots and take one hop per tick even if all know the topic" {
+	let r = _setup()?
+	_trust(r,0,2,0)
+	_deliver(r,0,1)
+	r.s.people.data[2].knowledge = 1
+	assert social.advance(r.s,0)&&reports.relay(r)
+	assert r.intel.data[1].reports[0].credibility==800&&len(r.intel.data[2].reports)==0
+	r.l.m.g.tick = 1
+	_trust(r,0,2,500)
+	assert social.advance(r.s,1)&&reports.relay(r)
+	let x = r.intel.data[2]
+	assert len(x.reports)==1&&x.reports[0].root==256&&x.reports[0].receipt==528
+	assert x.reports[0].credibility==640&&x.reports[0].seen==0&&x.reports[0].heard==1
+	assert x.reports[0].source==pools.packed(r.l.agents[0].actor)
+	_trust(r,0,2,1000)
+	r.l.m.g.tick = 2
+	assert social.advance(r.s,2)&&reports.relay(r)
+	assert x.big[2]==1&&x.reports[0].credibility==640&&r.cursors.data[2].roots[0]==256
+}
+
+test "reports assessment uses active intelligence budget while utility uses the previous SOCIETY sample" {
+	let r = _setup()?
+	_deliver(r,0,1)
+	_deliver(r,1,1)
+	assert social.advance(r.s,0)&&reports.relay(r)
+	let t = r.l.planner.turns
+	let actor = r.l.agents[0].actor
+	let e = pools.in_world(actor)
+	world.put(t.thinkers,e,turns.MindThinker { revision:7,channels:long(1)<<turns.INTELLIGENCE,seen:0 })
+	turns.give(t,0)
+	reports.assess(r)
+	let x = r.intel.data[0]
+	assert x.sampled&&x.status==2&&x.work==3&&x.result[0]==642&&x.result[3]==2
+	assert x.observed==7&&x.evidence==2&&turns.thought(t,e,0,turns.INTELLIGENCE)
+	assert reports.utility(r,actor,1)==0
+	r.l.m.g.tick = 1
+	assert reports.utility(r,actor,1)==2
+	r.s.scopes.data[0].takes = 0
+	assert reports.utility(r,actor,1)==0
+	assert social.advance(r.s,1)
+	t.thinkers.data[0].seen = 1
+	turns.give(t,1)
+	reports.assess(r)
+	assert turns.thought(t,e,1,turns.INTELLIGENCE)&&x.tick==0
+}
+
+test "a rejected report advances its watermark and stays forgotten across a round trip" {
+	let r = _setup()?
+	r.intel.data[1].small[0] = 1
+	_deliver(r,1,2)
+	_deliver(r,0,1)
+	assert social.advance(r.s,0)&&reports.relay(r)
+	assert r.cursors.data[1].roots[0]==256&&r.intel.data[1].big[2]==2&&r.intel.data[1].reports[0].claim==2
+	let a = save.writer()
+	assert kept.through(r.l.m.parts,a,none)==""
+	let x = _setup()?
+	assert kept.through(x.l.m.parts,save.reader(a.data),none)==""
+	x.l.m.g.tick = 1
+	assert social.advance(x.s,1)&&reports.relay(x)
+	assert x.intel.data[1].big[2]==2&&x.cursors.data[1].roots[0]==256
+}
+
+test "native report and cursor record sizes and validation" {
+	let r = _setup()?
+	_deliver(r,2,2)
+	let a = ar.writer()
+	reports.intel_part(a,r.intel.data[2])
+	assert a.ok&&len(a.data)==34+46+43
+	a.data[34+45] = 2
+	let bad = ar.reader(a.data)
+	reports.intel_part(bad,r.intel.data[2])
+	assert !bad.ok
+	let b = ar.writer()
+	reports.cursor_part(b,r.cursors.data[1])
+	assert b.ok&&len(b.data)==24
+	b.data[0] = 1
+	let malformed = ar.reader(b.data)
+	reports.cursor_part(malformed,r.cursors.data[1])
+	assert !malformed.ok
+}
+
+test "load rejects foreign evidence newer than the observer's watermark" {
+	let r = _setup()?
+	_deliver(r,0,1)
+	assert social.advance(r.s,0)&&reports.relay(r)
+	r.cursors.data[1].roots[0] = 0
+	let a = save.writer()
+	assert kept.through(r.l.m.parts,a,none)==""
+	let x = _setup()?
+	assert contains(kept.through(x.l.m.parts,save.reader(a.data),none),"Community report provenance invalid")
+}
