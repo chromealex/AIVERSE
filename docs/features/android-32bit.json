@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "id": "android-32bit",
+  "owner": "platforms",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-web/src/panels/BuildSize.tsx",
+    "apps/studio-web/src/panels/buildSizeLogic.ts",
+    "apps/studio-web/tests/buildSize.test.mjs",
+    "docs/agent-handoffs/android-32bit-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/build-size.md",
+    "docs/devlog/live/site.json",
+    "docs/devlog/releases.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/android-32bit-settings.json",
+    "docs/evidence/android-32bit-settings.log.txt",
+    "docs/features/android-32bit.json",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DRayTracing.cpp",
+    "engine/render/TerraWeaveGrownTreeModel.h",
+    "platform/android/template/app/build.gradle",
+    "skills/workflow/nemi-release-build/SKILL.md",
+    "tests/build/build-size/settings.cpp",
+    "tools/nemibuild/BuildSize.h",
+    "tools/nemibuild/main.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Android packages carry arm64-v8a, armeabi-v7a and x86_64 by default; the engine compiles and links for armeabi-v7a.",
+      "evidence": [
+        "tools/nemibuild/BuildSize.h",
+        "engine/gfx/vulkan/VkDevice.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One list for APK and AAB in the existing packaging settings; no simulation change, 32-bit phones run the scalar reference of the SIMD layer.",
+      "evidence": [
+        "tools/nemibuild/BuildSize.h",
+        "engine/core/simd/Simd.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "androidAbis / androidAbiFilters; nativeVulkanImage reports unavailable on 32 bits.",
+      "evidence": [
+        "tools/nemibuild/BuildSize.h",
+        "engine/gfx/vulkan/VkDevice.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Size step of nemi-release-build.",
+      "evidence": [
+        "skills/workflow/nemi-release-build/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Packaging of an existing player for one more CPU type; no new capability of this kind.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Switch of the Size card leaves x86_64 out; node test passes. Native Studio NOT RUN.",
+      "evidence": [
+        "apps/studio-web/src/panels/BuildSize.tsx",
+        "apps/studio-web/tests/buildSize.test.mjs"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Packaging of an existing player for one more CPU type; no new capability of this kind.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "game.json packaging.targets.android.abis, unchanged format; a list of the project wins.",
+      "evidence": [
+        "tools/nemibuild/BuildSize.h",
+        "tests/build/build-size/settings.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Packaging of an existing player for one more CPU type; no new capability of this kind.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Costs APK size and build time, not frames; frame time on 32-bit phones is not measured.",
+      "evidence": [
+        "docs/agent-handoffs/android-32bit-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Sample APK with three ABIs: x86_64 emulator in CI, 32-bit process on a Galaxy A05s for a whole match. A 32-bit-only Android NOT RUN, stated in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/android-32bit-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency; every linked third-party library compiles for armeabi-v7a.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Packaging of an existing player for one more CPU type; no new capability of this kind.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "JSON lists in the build size guide.",
+      "evidence": [
+        "docs/build-size.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Packaging settings test: default list, own list, refusals.",
+      "evidence": [
+        "tests/build/build-size/settings.cpp",
+        "docs/evidence/android-32bit-settings.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff written.",
+      "evidence": [
+        "docs/agent-handoffs/android-32bit-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Build size guide.",
+      "evidence": [
+        "docs/build-size.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Roadmap item; no web demo because the web is not concerned.",
+      "evidence": [
+        "docs/devlog/systems.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "nemi-release-build"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [
+      "build"
+    ],
+    "studio_methods": [
+      "studio.buildSize"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/android-32bit-settings.json"
+  ]
+}

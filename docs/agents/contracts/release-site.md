@@ -2,9 +2,9 @@
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 
-## Current release: 5.2.0 released, 6.0.0 in preparation (2026-12-26)
+## Current release: 5.2.1 released, 6.0.0 in preparation (2026-12-28)
 
-- **5.2.0** is out (tag `v5.2.0`, GitHub release, site `releases.html`); **5.1.0** before it. Do not
+- **5.2.1** is out (tag `v5.2.1`, GitHub release, site `releases.html`); **5.2.0** before it. Do not
   change their entries in `docs/devlog/releases.json` and do not move the tags.
 - Follow [Version branches](workflow-parallel.md#version-branches) for every release.
   Each version has its own integration branch named exactly `X.Y.Z`. Keep the roadmap target on the

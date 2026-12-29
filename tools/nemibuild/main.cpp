@@ -1180,7 +1180,7 @@ bool releaseSizeOn(const Options& o) {
 }
 std::string releaseSizeVar(const Options& o) { return std::string(" -DNEMI_RELEASE_SIZE=") + (releaseSizeOn(o) ? "ON" : "OFF"); }
 std::string androidAbiFilters(const Options& o) {
-    try { return nemi::build::androidAbiFilters(o.gameJson, o.config); }
+    try { return nemi::build::androidAbiFilters(o.gameJson); }
     catch (const std::exception& e) { die(e.what()); }
 }
 // ARCore Maven version for --ar on Android (google-ar/arcore-android-sdk hello_ar_c uses the same one).
