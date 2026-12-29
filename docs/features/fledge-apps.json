@@ -460,7 +460,10 @@
     "apps/editor/core/MotionDirectorOps.h",
     "apps/editor/fledge/authored.fdg",
     "apps/editor/fledge/motion_ops.fdg",
-    "docs/agent-handoffs/fledge-apps-authored.md"
+    "docs/agent-handoffs/fledge-apps-authored.md",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/editor/core/ModelingOps.h",
+    "apps/editor/fledge/modeling_ops.fdg"
   ],
   "traits": {
     "editable": false,

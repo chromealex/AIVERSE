@@ -1,4 +1,4 @@
-# fledge-apps, stage 96: sequences of Motion Director
+# fledge-apps, stages 96 and 97: sequences of Motion Director, models
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -13,4 +13,22 @@ Checks (Linux container, GCC, -O3): 600 random calls of the old and the new serv
 
 Not run: a build with `NEMI_MOTION_DIRECTOR=OFF`, Studio, Windows, macOS, the web.
 
-Next step: the operations of models on `authored.fdg`.
+## Stage 97: models
+
+- `apps/editor/fledge/modeling_ops.fdg` holds 57 operations: modeling_*, rig_*, animation_* of models, destruction_*, model_info and the
+  three that only a window can do (`needs: "window"`). `ModelingOps.cpp` went from 1121 lines to 465: what `libraries/modeling` makes of a
+  document (`model.make`, `model.look`, `model.export`, ...).
+- A step `publish` has `still`: the revision of the file before the write. It replaces the `.lock` folder that was held from reading to
+  writing: of two writers the second is told to read again.
+- Mistakes no longer start with "modeling: ". Where one call has two mistakes, another of them may be named first.
+
+Checks (Linux container, GCC, -O3), the old server against the new one: 2,200 random calls with undo, redo and export after each change;
+answers and files are the same but for the order of two mistakes. Pass: `tests/destruction_bake.py`, `tests/modeling/{volume_csg,fur_mcp,
+forma_import,inspector_mcp}.py`, `tests/animation/motion_director_ops.py`, `tests/fledge/editor_ops.cpp`.
+
+Slower, to tune at the end of the port: a change of a model with a file of 1 MB takes 35 ms instead of 13, of 170 KB 4.5 ms instead of 3;
+the state goes to Fledge once more with every answer.
+
+Not run: Studio, Windows, macOS, the web.
+
+Next step: scenarios, materials after `fs.is_link` of Fledge.

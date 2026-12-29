@@ -9,7 +9,8 @@
 //   save         a part of game.json, or a list of parts with a list of values, then `result`; with "doc" as "rules" of rules.json, where
 //                "checked" says that the game has to load with it
 //   write        a text file of the project, then `result`
-//   publish      [path, text] of texts of the project, then the file "remove" if there is one is deleted, then `result`; see `publish`
+//   publish      [path, text] of texts of the project, then the file "remove" if there is one is deleted, then `result`; see `publish`;
+//                "still" is the "revision" that the first file has to have then, 0 for none
 //   read         `result` with the text of a file of the project as "text"
 //   map          a part of the open map, then `result`
 //   file         `result` with the text of a file of the engine as "text"
@@ -32,7 +33,8 @@ struct Op {
 	schema: str // of the parameters: JSON, or words for `schema`
 	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or "game.types" and the like, one "file:PATH" for a file of the engine;
 	// "names:DIR" for the names in a folder of the engine, "text:PATH" for the text of a file of the project, null without one;
-	// "bytes:NAME" gives a text parameter as `file`, "held:NAME" leaves it with the host, and it is "" in the parameters for both
+	// "bytes:NAME" gives a text parameter as `file`, "held:NAME" leaves it with the host, and it is "" in the parameters for both;
+	// "window": only a window can do it, `run` answers without one
 	run: fn(Ask) -> data.Node!
 }
 
