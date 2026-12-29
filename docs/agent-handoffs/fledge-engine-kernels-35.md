@@ -94,3 +94,7 @@ After the merges with 2390ca5833 (compiler 004810e0fb): `HeardKeys.cpp` of the e
 branch had made it a `JsonRoom`; the shared branch did not build. `VideoPlanes.h` has what `CameraAndroid.cpp` needs, and the codecs of Android
 and Windows include `Call.h` themselves: `VideoCodecPlatform.h` does so no longer. 32 bits: `ThreadEnd.h` (a lambda is not a `__stdcall`
 function for MinGW) and `StructureDestruction.h`. `engine/system` stood twice in its tier.
+
+Sent as f72c32dda. The tree before the last two merges had 265 tests of parts in Fledge: 263 passed, `lamp_frame` did not link and
+`build_platforms` crashed; both pass after the merge of d59242049b, which changed them. The last merge (23 commits) was checked with compilers only
+before it was sent. The fifth run on GitHub is 52504715266.
