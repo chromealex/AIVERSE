@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/wave_rules.fdg",
+    "tests/fledge/modules/wave_rules_test.fdg",
+    "docs/agent-handoffs/fledge-clients-wave-rules.md",
     "apps/headless/fledge/Program.cmake",
     "tests/tools/fledge_headless_test.py",
     "tests/tools/fledge_headless_interop.py",

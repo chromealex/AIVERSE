@@ -610,3 +610,10 @@ to `tests/tools/fledge_headless_interop.py` with both runners and skirmish.
 Use one target architecture per build. CMake passes the target CPU to
 Fledge so that a compiler running on another architecture cannot give
 the game its own replay ID. Float replays require an identical build ID.
+
+## Arena sample rules
+
+`game/wave_rules.fdg` shares one implementation of the generated
+ArenaRules in survivors, moba, action-rpg and tower-defense.
+Run `python3 tools/fledge/module_tests.py wave_rules` to check the event
+order, player commands and allowed state changes on restore.

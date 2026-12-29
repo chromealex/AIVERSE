@@ -1,0 +1,97 @@
+// The four generated ArenaRules in examples/genres/rts share their state,
+// update and commands. The native module dispatcher owns registration.
+use game/components
+use game/game
+use game/game_core
+use game/game_data as units
+use game/gameplay_actions as actions
+use game/num
+use game/pools
+use game/rule_api as api
+use game/rule_scripts
+use game/tables
+use game_data as data
+use game_rows as doc
+use rule_rows as rows
+use rules_read
+
+fn handles(id: str) -> bool = contains(["survivors_rules","moba_rules","action_rpg_rules","tower_defense_rules"],id)
+
+fn setup(g: game.Game, id: str, config: data.Node) -> {str: long}! {
+	let s = rows.sheet(doc.read(data.bytes_of(data.write(config)))?, !feature("float"))
+	let root = doc.At { row: 0 }
+	let hero = data.text_in(config, "hero", "hero")
+	let hero_id = units.find_type(game_core.rules(g), hero)
+	let error = "native module '"+id+"': unknown "
+	if hero_id<0 { fail(error+"type '"+hero+"'") }
+	let boss = units.find_type(game_core.rules(g), data.text_in(config, "boss", "boss"))
+	let choices = data.member(config, "choices")
+	let fields: {str:long} = {
+		"boss": long(boss), "bossDown": 0, "choices": 0, "choicesOn": choices.kind==data.OBJECT ? 1 : 0,
+		"hero": long(hero_id), "kills": 0,
+		"opponent": rows.loose(s, rows.below(s, root, "opponent"), 2),
+		"player": rows.loose(s, rows.below(s, root, "player"), 1),
+		"victoryKills": rows.loose(s, rows.below(s, root, "victoryKills"), 0)
+	}
+	for name in choices.names {
+		let value = data.text_in(choices,name,"")
+		let stat = rules_read.stat(value)
+		if stat<0 { fail(error+"stat '"+value+"'") }
+		fields["choice."+name] = long(stat)
+	}
+	return fields
+}
+
+// NativeSystem::restore permits changes only to fields with bounds.
+fn valid(fields, saved: {str:long}) -> bool {
+	if len(fields)!=len(saved) { return false }
+	for k in keys(fields) {
+		if !has(saved,k) { return false }
+		let value = saved[k]
+		if k=="bossDown" {
+			if value<0||value>1 { return false }
+		} else if k=="choices"||k=="kills" {
+			if value<0||value>4294967295 { return false }
+		} else if value!=fields[k] { return false }
+	}
+	return true
+}
+
+fn tick(g: game.Game, id: str, fields: {str:long}) {
+	// Check the previous second before processing the current tick's deaths.
+	if fields["victoryKills"]>0&&g.tick>0&&g.tick%g.tick_rate==0&&fields["kills"]>=fields["victoryKills"]&&fields["bossDown"]!=0 {
+		actions.declare_victory(g, int(fields["player"]&255))
+	}
+	for e in g.events {
+		if e.type_==components.EV_DIED {
+			if fields["boss"]>=0&&e.value_==fields["boss"] { fields["bossDown"] = 1 }
+			if e.player==fields["opponent"] {
+				fields["kills"] += 1
+				actions.set_var(g,"kills",num.of(fields["kills"]))
+			}
+		} else if e.type_==components.EV_LEVEL_UP&&fields["choicesOn"]!=0&&e.player==fields["player"] {
+			fields["choices"] += 1
+			actions.set_var(g,"choices",num.of(fields["choices"]))
+		}
+	}
+}
+
+fn order(g: game.Game, fields: {str:long}, o: rule_scripts.Order) -> bool {
+	let heroes = actions.units_of(g,o.player,int(fields["hero"]))
+	if len(heroes)==0 { return false }
+	if o.id=="move_hero" {
+		match tables.at(o.args,"where") {
+			Group(point) => {
+				actions.order_units(g, heroes, components.CMD_MOVE, api.at(tables.number(point,"x"),tables.number(point,"z")), pools.nobody())
+				return true
+			}
+			_ => return false
+		}
+	}
+	let key = "choice."+o.id
+	if !has(fields,key)||fields["choices"]<=0 { return false }
+	actions.add_buff(g, heroes[0], units.stat_of(int(fields[key])), num.one(), num.one(), num.zero())
+	fields["choices"] -= 1
+	actions.set_var(g,"choices",num.of(fields["choices"]))
+	return true
+}
