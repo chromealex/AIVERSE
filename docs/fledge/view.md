@@ -39,14 +39,15 @@ Linux, x64, Release, GCC. Every result is equal to that of the C++ in every bit:
 | Picture of a map | 212 us | 141 us |
 | Stretched picture | 6.6 us | 5.6 us |
 | File of an effect to the effect | 75 us | 68 us |
-| Effect from a `Json` that is there | 57 us | 71 us |
+| Effect from a `Json` that is there | 57 us | 74 us |
 | Effect to `Json` | 99 us | 74 us |
-| One move of a finger | 33 ns | 88 ns |
-| Pictures of particles, once at start | 0.39 ms | 0.51 ms |
-| Form of a particle, once at start | 0.4 to 7 us | 0.6 to 19 us |
+| One move of a finger | 31 ns | 50 ns |
+| Pictures of particles, once at start | 0.36 ms | 0.26 ms |
+| Form of a particle, once at start | 0.3 to 4.2 us | 0.2 to 2.4 us |
 
-The last three rows are slower, but each runs once for an input event or once at start. Reading from a `Json` is slower because it becomes a
-text first; the game reads from files, only the editor and compiled graphs have a `Json`.
+These numbers are with the cheaper calls of chromealex/fledge PR 89. A move of a finger is slower by the call itself; the memory of the
+finger is one row for that reason. An effect from a `Json` is slower because it becomes a text first. Only graphs of effects and the editor
+have a `Json`; the game reads files. The way goes when the graphs are in Fledge too.
 
 Differences in the descriptions of effects: a number with an exponent is taken (before, it threw), a limit of a million is written
 `1000000` in a fault and not `1e+06`, and faults of shader graphs, particle programs and files of distances come after the others.
@@ -57,30 +58,33 @@ Random effects of two kinds, simple ones and ones with every module, ran in the 
 in every bit, with one exception, the noise. It is scaled once at the end and not at each of eight corners, which moves the last bit; against
 the old C++ with this one line changed it is equal too.
 
-Nanoseconds for a particle and a step, the best of 48 runs on a machine without other work:
+Nanoseconds for a particle and a step, the best of 36 runs, old and new in turns, with the cheaper calls of chromealex/fledge PR 89. The
+ratio of large effects moves by 0.1 from run to run:
 
 | Effect, particles | Before | Now | Ratio |
 | --- | --- | --- | --- |
-| arcane_portal, 10163 | 51.3 | 50.9 | 0.99 |
-| campfire, 1738 | 100.3 | 105.7 | 1.05 |
-| fireflies, 892 | 92.0 | 73.0 | 0.79 |
-| explosion_big, 630 | 12.1 | 12.1 | 1.00 |
-| arcane_motes, 530 | 92.7 | 89.2 | 0.96 |
-| floor_mist, 412 | 8.2 | 5.7 | 0.70 |
-| fire_smoke, 276 | 12.9 | 14.5 | 1.12 |
-| explosion, 204 | 12.7 | 12.3 | 0.97 |
-| level_up, 141 | 11.8 | 9.4 | 0.80 |
-| build_dust, 98 | 11.9 | 9.1 | 0.76 |
-| death_puff, 34 | 13.3 | 14.1 | 1.06 |
-| linear, 28 | 17.5 | 22.5 | 1.29 |
-| display, 28 | 14.2 | 22.6 | 1.59 |
-| hit_spark, 11 | 19.2 | 33.1 | 1.72 |
-| arrow_hit, 9 | 18.7 | 30.1 | 1.61 |
-| unit_ready, 4 | 27.3 | 53.1 | 1.95 |
+| arcane_portal, 10163 | 46.2 | 47.6 | 1.03 |
+| campfire, 1738 | 90.4 | 95.1 | 1.05 |
+| fireflies, 892 | 89.1 | 87.2 | 0.98 |
+| explosion_big, 630 | 9.6 | 9.2 | 0.96 |
+| arcane_motes, 530 | 81.6 | 80.7 | 0.99 |
+| floor_mist, 412 | 15.6 | 12.2 | 0.78 |
+| fire_smoke, 276 | 10.2 | 11.7 | 1.15 |
+| explosion, 204 | 10.1 | 9.3 | 0.92 |
+| level_up, 141 | 9.7 | 7.5 | 0.77 |
+| build_dust, 98 | 9.0 | 6.8 | 0.76 |
+| death_puff, 34 | 10.6 | 9.8 | 0.93 |
+| display, 28 | 13.9 | 17.0 | 1.22 |
+| linear, 28 | 13.8 | 17.0 | 1.23 |
+| hit_spark, 11 | 16.0 | 23.3 | 1.45 |
+| arrow_hit, 9 | 14.9 | 19.2 | 1.29 |
+| unit_ready, 4 | 22.5 | 36.3 | 1.61 |
+| all together | | | 1.02 to 1.08 |
+| 25 random simple effects | | | 1.05 |
+| 30 random effects with every module | 363 | 337 | 0.93 |
 
-Slower are random effects with every module at once (373 before, 426 now, 1.14), the fire with smoke, which has many plays with few
-particles each, and a world with fewer than 30 particles in all, where a step costs
-0.1 to 0.2 us more: that is the call itself.
+Slower are the fire with smoke, which has many plays with few particles each, and a world with fewer than 30 particles in all, where a step
+costs 0.07 to 0.1 us more: that is the call itself with its 21 rows. It goes when what calls it is in Fledge.
 
 A loop reads the head of an array once only if the array is a local and nothing in the loop calls a function of C, because that could change its
 length. So `_plain` in `fx_step.fdg` is for flat worlds; a curved world asks the engine where up is and goes through `_full`.

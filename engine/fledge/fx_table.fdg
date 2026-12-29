@@ -91,6 +91,7 @@ value struct Emitter {
 	quiet_from: f32 // it makes nothing after this time
 	limited: bool // by its speed or the speeds along the axes
 	slowed, slowed_evenly: bool // by its drag, the same for all its particles
+	left, left_of: f32 // of the speed after a step of `left_of` seconds with an even drag
 	spins: bool // by a curve
 	noise: bool
 	noise_strength: Range
@@ -533,6 +534,7 @@ fn _emitter(rows: [Emitter], row: int, d: fx_effect.Emitter, program: str, form:
 	rows[row].limited = _limited(d.speed_limit)||d.limits.on
 	rows[row].slowed = some(rows[row].drag)
 	rows[row].slowed_evenly = constant(rows[row].drag)&&!d.drag_by_size&&!d.drag_by_speed
+	rows[row].left = 1.0
 	rows[row].spins = curved(rows[row].spin)
 	let turn = _vec(d.shape_rotation)
 	rows[row].turned = !_nowhere(d.shape_rotation)

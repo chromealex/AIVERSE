@@ -66,8 +66,7 @@ struct EffectFile {
 }
 
 // Particles without files (engine/fx/FxShapes.h).
-@export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).vertices
-@export(nemi_fdg_fx_shape_corners) fn fx_shape_corners(name: str) -> [int] = fx_shapes.shape(name).corners
+@export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).row
 @export(nemi_fdg_fx_pictures) fn fx_pictures() -> [u8] = fx_shapes.pictures()
 
 // The steps of particles (engine/fledge/Particles.h). The program of an emitter is a text of JSON.
@@ -197,23 +196,10 @@ fn _cuts(r: [int]) -> ui_patch.Cuts = ui_patch.Cuts { outer: _rect(r, 0), inner:
 @export(nemi_fdg_ui_collapse) fn ui_collapse(text: str) -> str = ui_reader.collapse(text)
 
 // A finger on a list (engine/ui/UiTouchScroll.h).
-fn _touch(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32]) -> ui_touch.Touch = ui_touch.Touch { rules, words, now, times, spots }
-
-@export(nemi_fdg_ui_touch_begin) fn ui_touch_begin(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], at: f64) -> bool {
-	return ui_touch.begin(_touch(rules, words, now, times, spots), at)
-}
-
-@export(nemi_fdg_ui_touch_move) fn ui_touch_move(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], dx, dy: f32, at: f64, way: [f32]) {
-	ui_touch.move(_touch(rules, words, now, times, spots), dx, dy, at, way)
-}
-
-@export(nemi_fdg_ui_touch_end) fn ui_touch_end(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], at: f64) -> bool {
-	return ui_touch.end(_touch(rules, words, now, times, spots), at)
-}
-
-@export(nemi_fdg_ui_touch_step) fn ui_touch_step(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], dt: f32, way: [f32]) {
-	ui_touch.step(_touch(rules, words, now, times, spots), dt, way)
-}
+@export(nemi_fdg_ui_touch_begin) fn ui_touch_begin(touch: [f64], at: f64) -> bool = ui_touch.begin(touch, at)
+@export(nemi_fdg_ui_touch_move) fn ui_touch_move(touch: [f64], dx, dy: f32, at: f64) { ui_touch.move(touch, dx, dy, at) }
+@export(nemi_fdg_ui_touch_end) fn ui_touch_end(touch: [f64], at: f64) -> bool = ui_touch.end(touch, at)
+@export(nemi_fdg_ui_touch_step) fn ui_touch_step(touch: [f64], dt: f32) { ui_touch.step(touch, dt) }
 
 // 2D skeletons (engine/spine/SpineSkeleton.h). The skeleton goes over in the binary form of `reflect`; its rows come back in place.
 @export(nemi_fdg_spine_read) fn spine_read(text, atlas: str, scale: f32) -> [u8]! = reflect.encode(spine_rig.read(text, atlas, scale)?)
