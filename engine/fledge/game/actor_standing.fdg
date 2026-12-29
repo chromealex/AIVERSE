@@ -265,7 +265,7 @@ fn steer(h: host.Host, k: int) {
 	if let s = h.last {
 		let p = h.people
 		if actor_people.key(p, k, m.I_KEYS)!=0||actor_people.key(p, k, m.I_AHEAD)!=0 { return }
-		let c = _target(s)
+		let c = target(s)
 		let at = actor_people.pos(p, k)
 		let yaw = people_places.ring_turn(c[0], c[1], c[2], at.x, at.z)
 		if yaw<num.zero() { return }
@@ -277,7 +277,7 @@ fn steer(h: host.Host, k: int) {
 
 // ---- a tick ----
 
-fn _target(s: Standing) -> [num.Num] = s.circle[field.S_STAGE]==field.IDLE ? s.zone_r[field.Z_FIRST..field.Z_FIRST+3] : s.circle_r[3..6]
+fn target(s: Standing) -> [num.Num] = s.circle[field.S_STAGE]==field.IDLE ? s.zone_r[field.Z_FIRST..field.Z_FIRST+3] : s.circle_r[3..6]
 
 fn _phases(s: Standing) -> int = (len(s.zone)-field.Z_PHASES)/field.PHASE
 fn _phase(s: Standing, what: int) -> long = s.zone[field.Z_PHASES+field.PHASE*int(s.circle[field.S_PHASE])+what]
@@ -348,7 +348,7 @@ fn _crates(h: host.Host, s: Standing, now: long) {
 	for _ in 0..field.CRATE { push(s.falling, 0) }
 	for _ in 0..2 { push(s.falling_r, zero) }
 	let news = [0, 0]
-	let kept: int = field.crates(s.crate, s.crate_r, s.drops, s.falling, s.falling_r, count, _target(s), now, news)
+	let kept: int = field.crates(s.crate, s.crate_r, s.drops, s.falling, s.falling_r, count, target(s), now, news)
 	if kept>=0 {
 		if news[0]!=0 { _tell_crate(h, s, s.crate[field.C_FALL]!=0 ? kept-1 : kept+news[1]-1, 0) }
 		for i in kept..kept+news[1] {
@@ -469,7 +469,7 @@ fn view(h: host.Host, k: int) -> View? {
 		return View {
 			stage: int(s.circle[field.S_STAGE]), phase: int(s.circle[field.S_PHASE]), dive: len(s.divers)>0 ? int(s.divers[4*(k-1)]) : field.LANDED, left: _left(s, now),
 			alive: len(filter(range(0, h.people.count), i => s.players[table.PLAYER*i+table.LIFE]!=table.OUT)), teams_in, place: int(place), kills: int(s.players[own+table.KILLS]),
-			teams: len(s.teams)/table.TEAMS, circle, target: _target(s), strike: s.strike_r[..],
+			teams: len(s.teams)/table.TEAMS, circle, target: target(s), strike: s.strike_r[..],
 			under_fire: s.strike[field.F_STAGE]==field.F_WARNED||s.strike[field.F_STAGE]==field.F_ACTIVE, carrier: len(s.divers)>0 ? _carrier(s, now) : host.up(num.zero()), crates,
 			feed: s.feed[..], over: s.game[table.M_OVER]!=0, door: len(s.carrier)>0&&s.flight[2]!=0&&now>=s.flight[0]+s.door,
 			outside: !_inside(circle, actor_people.pos(h.people, k)), winner: s.game[table.M_WINNER]

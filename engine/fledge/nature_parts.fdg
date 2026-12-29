@@ -10,6 +10,7 @@ use nature_touch as touch
 use real
 use tornado
 use weather
+use world_saves as saves
 
 // ---- components that other files do not have ----
 
@@ -208,121 +209,79 @@ fn nature[T: real.Real](w: ecs_world.World, zero: T) -> Nature[T] {
 // As entities are sorted in C++: the generation counts first.
 fn before(a, b: ecs.Entity) -> bool = a.gen!=b.gen ? a.gen<b.gen : a.index<b.index
 
-// A pool as the rules read it.
-fn column[T](p: ecs_world.Pool[T]) -> ecs.Column[T] = ecs.Column { slot: p.slot, owner: p.owner, data: p.data }
-
 // ---- saves ----
-
-// One part of a save: its name and version, and what writes or reads its bytes.
-struct Part {
-	name: str
-	version: int
-	go: fn(archive.Archive)
-}
 
 // Which parts a world has. A save of a world without one of them does not fit a world with it.
 struct Kept {
 	winds, pulls, storms, forces, contacts, strains, news, tornadoes, weather, wild, snow, chunks: bool
 }
 
-const MOST_ENTITIES = 1000000
 
-// The components of a pool: how many, then each with its entity. `go` gets the blank one when reading.
-fn pool[C](a: archive.Archive, w: ecs_world.World, p: ecs_world.Pool[C], blank: C, go: fn(ecs.Entity, C) -> C) {
-	let n = archive.count(a, len(p.data), 8)
-	if a.writing {
-		for r in 0..n {
-			archive.entity(a, p.owner[r])
-			go(p.owner[r], p.data[r])
-		}
-		return
-	}
-	if n>MOST_ENTITIES { a.ok = false }
-	while len(p.owner)>0 { ecs_world.drop_at(p, p.owner[len(p.owner)-1].index) }
-	for _ in 0..n {
-		if !a.ok { return }
-		let e = archive.entity(a, ecs.nobody())
-		if !a.ok||!ecs_world.alive(w.entities, e)||ecs.row_at(p.slot, e.index)>=0 {
-			a.ok = false
-			return
-		}
-		let c = go(e, blank)
-		if a.ok { ecs_world.put(p, e, c) }
-	}
-}
-
-// A thing that a world has once or not at all: a byte says which.
-fn once(a: archive.Archive, there: bool, go: fn()) -> bool {
-	let has = archive.flag(a, there)
-	if has { go() }
-	return has
-}
-
-fn parts[T: real.Real](n: Nature[T], k: Kept) -> [Part] {
+fn parts[T: real.Real](n: Nature[T], k: Kept) -> [saves.Part] {
 	let z = n.zero
 	let w = n.w
-	let out: [Part] = []
-	push(out, Part { name: "physis.cell", version: 1, go: a => pool(a, w, n.cell, cells.ClimateCell { x: 0, z: 0, height: 0 }, (e, c) => _cell(a, z, c)) })
-	push(out, Part { name: "physis.atmosphere", version: 1, go: a => pool(a, w, n.air, cells.ClimateAir { warm: 0, damp: 0, pressure: 0, wind_x: 0, wind_z: 0, rain: 0, snow: 0 }, (e, c) => _air(a, z, c)) })
-	push(out, Part { name: "physis.surface", version: 1, go: a => pool(a, w, n.ground, cells.ClimateGround { wet: 0, snow: 0, ice: 0 }, (e, c) => _ground(a, z, c)) })
-	push(out, Part { name: "physis.climate_zone", version: 1, go: a => pool(a, w, n.zone, no_zone(), (e, c) => _zone(a, z, c)) })
-	push(out, Part { name: "physis.weather_front", version: 1, go: a => pool(a, w, n.front, no_front(), (e, c) => _front(a, z, c)) })
-	push(out, Part { name: "physis.material", version: 1, go: a => pool(a, w, n.matter, no_matter(), (e, c) => _matter(a, z, c)) })
+	let out: [saves.Part] = []
+	push(out, saves.Part { name: "physis.cell", version: 1, go: a => saves.pool(a, w, n.cell, cells.ClimateCell { x: 0, z: 0, height: 0 }, (e, c) => _cell(a, z, c)) })
+	push(out, saves.Part { name: "physis.atmosphere", version: 1, go: a => saves.pool(a, w, n.air, cells.ClimateAir { warm: 0, damp: 0, pressure: 0, wind_x: 0, wind_z: 0, rain: 0, snow: 0 }, (e, c) => _air(a, z, c)) })
+	push(out, saves.Part { name: "physis.surface", version: 1, go: a => saves.pool(a, w, n.ground, cells.ClimateGround { wet: 0, snow: 0, ice: 0 }, (e, c) => _ground(a, z, c)) })
+	push(out, saves.Part { name: "physis.climate_zone", version: 1, go: a => saves.pool(a, w, n.zone, no_zone(), (e, c) => _zone(a, z, c)) })
+	push(out, saves.Part { name: "physis.weather_front", version: 1, go: a => saves.pool(a, w, n.front, no_front(), (e, c) => _front(a, z, c)) })
+	push(out, saves.Part { name: "physis.material", version: 1, go: a => saves.pool(a, w, n.matter, no_matter(), (e, c) => _matter(a, z, c)) })
 	if k.winds {
-		push(out, Part { name: "physis.wind_zone", version: 1, go: a => pool(a, w, n.gust, no_gust(), (e, c) => gust(a, z, c)) })
-		push(out, Part { name: "physis.wind_shelter", version: 1, go: a => pool(a, w, n.shelter, Shelter { x: 0, y: 0, z: 0, radius: 0, share: 0 }, (e, c) => _shelter(a, z, c)) })
+		push(out, saves.Part { name: "physis.wind_zone", version: 1, go: a => saves.pool(a, w, n.gust, no_gust(), (e, c) => gust(a, z, c)) })
+		push(out, saves.Part { name: "physis.wind_shelter", version: 1, go: a => saves.pool(a, w, n.shelter, Shelter { x: 0, y: 0, z: 0, radius: 0, share: 0 }, (e, c) => _shelter(a, z, c)) })
 	}
 	if k.pulls {
-		push(out, Part { name: "physis.gravity_field", version: 1, go: a => pool(a, w, n.pull, no_pull(), (e, c) => pull(a, z, c)) })
-		push(out, Part { name: "physis.gravity_settings", version: 1, go: a => _common(a, n) })
+		push(out, saves.Part { name: "physis.gravity_field", version: 1, go: a => saves.pool(a, w, n.pull, no_pull(), (e, c) => pull(a, z, c)) })
+		push(out, saves.Part { name: "physis.gravity_settings", version: 1, go: a => _common(a, n) })
 	}
-	if k.storms||k.tornadoes { push(out, Part { name: "physis.storm_event", version: 1, go: a => pool(a, w, n.storm, no_storm(), (e, c) => storm(a, z, c)) }) }
+	if k.storms||k.tornadoes { push(out, saves.Part { name: "physis.storm_event", version: 1, go: a => saves.pool(a, w, n.storm, no_storm(), (e, c) => storm(a, z, c)) }) }
 	if k.tornadoes {
-		push(out, Part { name: "physis.tornado_track", version: 1, go: a => pool(a, w, n.track, no_track(), (e, c) => _track(a, n, e, c)) })
-		push(out, Part { name: "physis.nature_carriable", version: 1, go: a => pool(a, w, n.light, no_light(), (e, c) => _light(a, z, c)) })
-		push(out, Part { name: "physis.tornado_debris", version: 1, go: a => _once(a, () => _pieces(a, z, n.pieces)) })
-		push(out, Part { name: "physis.tornado_nature", version: 1, go: a => pool(a, w, n.vortex, no_vortex(), (e, c) => _vortex(a, z, c)) })
-		push(out, Part { name: "physis.tornado_embers", version: 1, go: a => _once(a, () => _embers(a, n)) })
-		push(out, Part { name: "physis.ground_scour", version: 1, go: a => _once(a, () => _scars(a, z, n.scars)) })
+		push(out, saves.Part { name: "physis.tornado_track", version: 1, go: a => saves.pool(a, w, n.track, no_track(), (e, c) => _track(a, n, e, c)) })
+		push(out, saves.Part { name: "physis.nature_carriable", version: 1, go: a => saves.pool(a, w, n.light, no_light(), (e, c) => _light(a, z, c)) })
+		push(out, saves.Part { name: "physis.tornado_debris", version: 1, go: a => _once(a, () => _pieces(a, z, n.pieces)) })
+		push(out, saves.Part { name: "physis.tornado_nature", version: 1, go: a => saves.pool(a, w, n.vortex, no_vortex(), (e, c) => _vortex(a, z, c)) })
+		push(out, saves.Part { name: "physis.tornado_embers", version: 1, go: a => _once(a, () => _embers(a, n)) })
+		push(out, saves.Part { name: "physis.ground_scour", version: 1, go: a => _once(a, () => _scars(a, z, n.scars)) })
 	}
 	if k.weather {
-		push(out, Part { name: "physis.weather_air", version: 1, go: a => _sky(a, n) })
-		push(out, Part { name: "physis.weather_bank", version: 1, go: a => pool(a, w, n.bank, no_bank(), (e, c) => _bank(a, z, c)) })
-		push(out, Part { name: "physis.lightning", version: 1, go: a => _once(a, () => _strokes(a, n)) })
+		push(out, saves.Part { name: "physis.weather_air", version: 1, go: a => _sky(a, n) })
+		push(out, saves.Part { name: "physis.weather_bank", version: 1, go: a => saves.pool(a, w, n.bank, no_bank(), (e, c) => _bank(a, z, c)) })
+		push(out, saves.Part { name: "physis.lightning", version: 1, go: a => _once(a, () => _strokes(a, n)) })
 	}
 	if k.forces {
-		push(out, Part { name: "physis.force_receiver", version: 1, go: a => pool(a, w, n.body, no_body(), (e, c) => _body(a, z, c)) })
-		push(out, Part { name: "physis.force_output", version: 1, go: a => pool(a, w, n.force, no_force(), (e, c) => _force(a, z, c)) })
+		push(out, saves.Part { name: "physis.force_receiver", version: 1, go: a => saves.pool(a, w, n.body, no_body(), (e, c) => _body(a, z, c)) })
+		push(out, saves.Part { name: "physis.force_output", version: 1, go: a => saves.pool(a, w, n.force, no_force(), (e, c) => _force(a, z, c)) })
 	}
 	if k.contacts {
-		push(out, Part { name: "physis.nature_probe", version: 1, go: a => pool(a, w, n.probe, touch.NatureProbe { x: 0, y: 0, z: 0, on: true }, (e, c) => _probe(a, z, c)) })
-		push(out, Part { name: "physis.nature_contact", version: 1, go: a => pool(a, w, n.contact, touch.nothing(0), (e, c) => _contact(a, z, c)) })
+		push(out, saves.Part { name: "physis.nature_probe", version: 1, go: a => saves.pool(a, w, n.probe, touch.NatureProbe { x: 0, y: 0, z: 0, on: true }, (e, c) => _probe(a, z, c)) })
+		push(out, saves.Part { name: "physis.nature_contact", version: 1, go: a => saves.pool(a, w, n.contact, touch.nothing(0), (e, c) => _contact(a, z, c)) })
 	}
 	if k.strains {
-		push(out, Part { name: "physis.nature_stress_receiver", version: 1, go: a => pool(a, w, n.fibre, no_fibre(), (e, c) => _fibre(a, z, c)) })
-		push(out, Part { name: "physis.nature_stress_output", version: 1, go: a => pool(a, w, n.strain, no_strain(), (e, c) => _strain(a, z, c)) })
+		push(out, saves.Part { name: "physis.nature_stress_receiver", version: 1, go: a => saves.pool(a, w, n.fibre, no_fibre(), (e, c) => _fibre(a, z, c)) })
+		push(out, saves.Part { name: "physis.nature_stress_output", version: 1, go: a => saves.pool(a, w, n.strain, no_strain(), (e, c) => _strain(a, z, c)) })
 	}
-	if k.news { push(out, Part { name: "physis.fracture_outbox", version: 1, go: a => pool(a, w, n.news, no_news(), (e, c) => _news(a, z, c)) }) }
-	push(out, Part { name: "physis.state", version: 1, go: a => _state(a, n) })
+	if k.news { push(out, saves.Part { name: "physis.fracture_outbox", version: 1, go: a => saves.pool(a, w, n.news, no_news(), (e, c) => _news(a, z, c)) }) }
+	push(out, saves.Part { name: "physis.state", version: 1, go: a => _state(a, n) })
 	if k.wild {
-		push(out, Part { name: "physis.hazard", version: 1, go: a => pool(a, w, n.hazard, cells.ClimateHazard { fuel: 0, fire: 0, water: 0, quake: 0 }, (e, c) => _hazard(a, z, c)) })
-		push(out, Part { name: "physis.quake_event", version: 1, go: a => pool(a, w, n.quake, Quake { x: 0, z: 0, radius: 0, strength: 0, start: 0, lasts: 0 }, (e, c) => _quake(a, z, c)) })
-		push(out, Part { name: "physis.disaster_state", version: 1, go: a => _wild(a, n) })
+		push(out, saves.Part { name: "physis.hazard", version: 1, go: a => saves.pool(a, w, n.hazard, cells.ClimateHazard { fuel: 0, fire: 0, water: 0, quake: 0 }, (e, c) => _hazard(a, z, c)) })
+		push(out, saves.Part { name: "physis.quake_event", version: 1, go: a => saves.pool(a, w, n.quake, Quake { x: 0, z: 0, radius: 0, strength: 0, start: 0, lasts: 0 }, (e, c) => _quake(a, z, c)) })
+		push(out, saves.Part { name: "physis.disaster_state", version: 1, go: a => _wild(a, n) })
 	}
 	if k.snow {
-		push(out, Part { name: "physis.snowpack_layer", version: 1, go: a => pool(a, w, n.layer, no_layer(), (e, c) => _layer(a, z, c)) })
-		push(out, Part { name: "physis.snowpack_state", version: 1, go: a => _snow(a, n) })
+		push(out, saves.Part { name: "physis.snowpack_layer", version: 1, go: a => saves.pool(a, w, n.layer, no_layer(), (e, c) => _layer(a, z, c)) })
+		push(out, saves.Part { name: "physis.snowpack_state", version: 1, go: a => _snow(a, n) })
 	}
 	if k.chunks {
-		push(out, Part { name: "physis.active_chunks", version: 1, go: a => _chunks(a, n) })
-		push(out, Part { name: "physis.activity_anchor", version: 1, go: a => pool(a, w, n.anchor, chunks.ClimateAnchor { x: 0, y: 0, z: 0, radius: 0 }, (e, c) => _anchor(a, z, c)) })
+		push(out, saves.Part { name: "physis.active_chunks", version: 1, go: a => _chunks(a, n) })
+		push(out, saves.Part { name: "physis.activity_anchor", version: 1, go: a => saves.pool(a, w, n.anchor, chunks.ClimateAnchor { x: 0, y: 0, z: 0, radius: 0 }, (e, c) => _anchor(a, z, c)) })
 	}
 	return out
 }
 
 // These always are there once their part is.
 fn _once(a: archive.Archive, go: fn()) {
-	if !once(a, true, go) { a.ok = false }
+	if !saves.once(a, true, go) { a.ok = false }
 }
 
 // ---- blanks ----
@@ -866,13 +825,13 @@ fn _scars[T: real.Real](a: archive.Archive, z: T, s: Scars[T]) {
 }
 
 fn _common[T: real.Real](a: archive.Archive, n: Nature[T]) {
-	n.has_common = once(a, n.has_common, () => _all(a, n.common, [0, 1, 2, 3]))
+	n.has_common = saves.once(a, n.has_common, () => _all(a, n.common, [0, 1, 2, 3]))
 }
 fn _all[T: real.Real](a: archive.Archive, list: [T], order: [int]) {
 	for i in order { _t(a, list, i) }
 }
 
-fn _sky[T: real.Real](a: archive.Archive, n: Nature[T]) { n.airy = once(a, n.airy, () => _sky_now(a, n)) }
+fn _sky[T: real.Real](a: archive.Archive, n: Nature[T]) { n.airy = saves.once(a, n.airy, () => _sky_now(a, n)) }
 fn _sky_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
 	if len(n.sky)==0 { n.sky = array(weather.NUMBERS, n.zero) }
 	n.sky_kind = _u8(a, n.sky_kind)
@@ -905,7 +864,7 @@ fn _stroke[T: real.Real](a: archive.Archive, z: T, v: Stroke) -> Stroke {
 	return c
 }
 
-fn _state[T: real.Real](a: archive.Archive, n: Nature[T]) { n.begun = once(a, n.begun, () => _state_now(a, n)) }
+fn _state[T: real.Real](a: archive.Archive, n: Nature[T]) { n.begun = saves.once(a, n.begun, () => _state_now(a, n)) }
 fn _state_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
 	var g = n.grid
 	g.x0 = archive.signed(a, g.x0, 4)
@@ -921,14 +880,14 @@ fn _state_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
 	n.list = archive.many(a, n.list, 8, () => ecs.nobody(), e => archive.entity(a, e))
 }
 
-fn _wild[T: real.Real](a: archive.Archive, n: Nature[T]) { n.wild = once(a, n.wild, () => _wild_now(a, n)) }
+fn _wild[T: real.Real](a: archive.Archive, n: Nature[T]) { n.wild = saves.once(a, n.wild, () => _wild_now(a, n)) }
 fn _wild_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
 	if len(n.wild_rules)==0 { n.wild_rules = array(8, n.zero) }
 	_all(a, n.wild_rules, [0, 1, 2, 3, 4, 5, 6, 7])
 	n.wild_tick = archive.unsigned(a, n.wild_tick)
 }
 
-fn _snow[T: real.Real](a: archive.Archive, n: Nature[T]) { n.snowy = once(a, n.snowy, () => _snow_now(a, n)) }
+fn _snow[T: real.Real](a: archive.Archive, n: Nature[T]) { n.snowy = saves.once(a, n.snowy, () => _snow_now(a, n)) }
 fn _snow_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
 	if len(n.snow_rules)==0 { n.snow_rules = array(9, 0) }
 	for i in 0..9 { n.snow_rules[i] = archive.wide(a, n.snow_rules[i], 4) }
@@ -936,7 +895,7 @@ fn _snow_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
 }
 
 fn _chunks[T: real.Real](a: archive.Archive, n: Nature[T]) {
-	if !once(a, n.chunk>0, () => _chunks_now(a, n)) { n.chunk = 0 }
+	if !saves.once(a, n.chunk>0, () => _chunks_now(a, n)) { n.chunk = 0 }
 }
 fn _chunks_now[T: real.Real](a: archive.Archive, n: Nature[T]) {
 	n.chunk = archive.signed(a, n.chunk, 4)

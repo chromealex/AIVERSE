@@ -89,9 +89,9 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - **A match of people as a whole** (`engine/fledge/game/actor.fdg` with `actor_host`, `actor_people`, `actor_gear`, `actor_rules`, `actor_play`,
   `actor_shots`, `actor_houses`, `fnv_sum`): how it begins out of rules and a map, keys, shots with and without a program, things, cars without a type,
   blades, rounds, the bomb, houses, units and buildings of a grid, and the checksum, all in Fledge without C++. 216 matches of nine kinds (51763 ticks
-  with random keys) give the checksum and the events of the C++ before after every tick, with fixed point. A record of nine short ones stays as a test:
+  with random keys) give the checksum and the events of the C++ before after every tick, with fixed point. A record of eighteen short ones of all kinds stays as a test:
   `tests/fledge/modules/actor_match_test.fdg`. The last one standing (`actor_standing.fdg`: circle, places under fire, crates, the flight in,
-  places of the teams) was compared by 72 more matches, 16634 ticks. Not in it yet: computer players, ways of moving
+  places of the teams) was compared by 72 more matches, 16634 ticks. Not in it yet: ways of moving
   (`locomotion`), regions, streaming and saves; their files in `engine/actor` stay until then.
 
 ## Cars and races in a match of people
@@ -103,8 +103,19 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - Still C++: the part of `ActorVehicles.cpp` that moves cars between regions, zones of damage and tracks in `VehicleData.h`, places of coming
   returns in `VehicleRace.cpp`.
 
+## Players of the computer that think
+
+- `game/actor_bots.fdg`: settings (`bots`), rooms of the houses out of the solids (`bot_ways.fdg`, `nav_mesh.fdg`), stairs, things worth fetching,
+  the next circle, healing, thinking less often far from players (`simulationLod`), and the bytes of what a bot remembers. The thinking is
+  `bot_mind.fdg`. The plain bot of `match_people.fdg` plays if the rules have no `bots`. After a building of the grid is put or gone the rooms are made
+  again; if that fails, bots in houses stand until it works.
+- Still C++: making the rooms again when a piece of a streamed world comes (`ActorStreaming.cpp`), patrols over points of a map (`Combatant.h`).
+
 ## Ready, waits for its callers
 
+- `engine/actor/ActorBots.cpp`: `game/actor_bots.fdg`
+- `engine/bots/NavMesh.h`: `game/actor_bots.fdg`
+- `engine/bots/Persistence.h`: `game/actor_bots.fdg`
 - `engine/actor/ActorBuildings.cpp`: `game/actor_houses.fdg`
 - `engine/actor/ActorGridBodies.cpp`: `game/actor.fdg`
 - `engine/actor/ActorProjectiles.cpp`: `game/actor_shots.fdg`

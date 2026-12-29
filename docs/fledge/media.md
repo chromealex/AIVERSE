@@ -20,6 +20,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Pictures of decoders and cameras put into frames: NV12, NV21, P010, I420, YUYV | `engine/fledge/video_planes.fdg` | loops of `engine/video/VideoCodecPlatform.h` |
 | The calls of a gRPC channel: when one waits, starts, is sent again, ends, what its owner hears; what the headers of an answer mean and the headers of a question over HTTP/2, gRPC-Web and the WebSocket bridge | `engine/fledge/grpc_calls.fdg`, `grpc_answer.fdg` | C++ of `engine/grpc/Channel.cpp`, `Http2Transport.cpp`, `GrpcWebTransport.cpp`, `WebTransport.cpp`, but for the streams, callbacks and the gate |
 | Calls to servers (gRPC): packed headers, HTTP/2, HTTP/1.1 as it comes in, pieces of messages, addresses, results, when a call is tried again | `engine/fledge/hpack.fdg`, `grpc_link.fdg`, `grpc_text.fdg`, `net_web.fdg` | C++ of `engine/grpc/Hpack.cpp`, `Http2.cpp`, `Http1.cpp`, `GrpcUtil.cpp`, `Transport.h` |
+| A whole gRPC client: channels, gates, attempts, streams, HTTP/2, gRPC-Web, the WebSocket bridge, the same in a browser, messages of Protocol Buffers and their generator | `engine/fledge/grpc.fdg`, `grpc_talk.fdg`, `grpc_h2.fdg`, `grpc_web.fdg`, `http2.fdg`, `http_in.fdg`, `wire.fdg`, `pb.fdg`, `engine/system/fledge/lines.fdg`, `engine/platform/web/fledge/web/calls.fdg`, `tools/protoc/nemi_protoc.py --fledge` | `engine/grpc`, when no native module of a game uses it any more |
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, messages, pings, silence, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg`, `net_ws.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
@@ -345,6 +346,32 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - The probes in `tests/video/web` ran too: Chromium plays and records real H.264 and shows its test camera.
 - Not tried: a real headset, HEVC, AAC, Safari, Firefox, phones, side modules.
 
+## Ready, waits for its callers
+
+Only native modules of games in C++ and the C++ tests still use `engine/grpc`.
+
+- `engine/grpc/Grpc.h`: `grpc.fdg`, `grpc_talk.fdg`
+- `engine/grpc/Channel.cpp`: `grpc.fdg`
+- `engine/grpc/Transport.h`: `grpc_talk.fdg` (`Carrier`), `wire.fdg`
+- `engine/grpc/GrpcUtil.cpp`: `grpc_talk.fdg`
+- `engine/grpc/Hpack.h`: `http2.fdg`
+- `engine/grpc/Hpack.cpp`: `http2.fdg`
+- `engine/grpc/Http2.h`: `http2.fdg`
+- `engine/grpc/Http2.cpp`: `http2.fdg`
+- `engine/grpc/Http2Transport.cpp`: `grpc_h2.fdg`
+- `engine/grpc/Http1.h`: `http_in.fdg`
+- `engine/grpc/Http1.cpp`: `http_in.fdg`
+- `engine/grpc/GrpcWebTransport.cpp`: `grpc_web.fdg`
+- `engine/grpc/WebTransport.cpp`: `web/calls.fdg` in `engine/platform/web/fledge`
+- `engine/grpc/pb/Pb.h`: `pb.fdg`
+- `engine/grpc/ByteStream.h`: `lines.fdg` in `engine/system/fledge`
+- `engine/grpc/ByteStream.cpp`: `lines.fdg`
+- `engine/grpc/Tls.h`: `lines.fdg` (`Trust`)
+- `engine/grpc/TlsOpenSsl.cpp`: `lines.fdg`
+- `engine/grpc/TlsWindows.cpp`: `lines.fdg`
+- `engine/grpc/TlsApple.cpp`: `lines.fdg`
+- `engine/grpc/TlsAndroid.cpp`: `lines.fdg`
+
 ## To speed up before 6.0.0
 
 New time (time of the C++). The price of a call from C++ goes away with the C++ around it.
@@ -364,3 +391,4 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - `engine/platform/input/InputFlowCore.h`: `input_names.fdg`
 - `engine/platform/input/TouchMotion.h`: `input_hands.fdg`
 - `engine/platform/EnhancedInputAdapter.h`: `input_hands.fdg`
+- The whole gRPC client in Fledge (`grpc.fdg`) has not been timed against the C++ one. Only its parts have (above).

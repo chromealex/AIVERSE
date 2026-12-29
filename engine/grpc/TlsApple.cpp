@@ -60,7 +60,7 @@ class SecureTransportEngine final : public TlsEngine {
     fl_arr_long row() { return {row_.data(), int64_t(row_.size())}; }
     State state() const { return State(row_[7]); }
 
-    std::array<int64_t, 15> row_{}; // tls_apple.fdg
+    std::array<int64_t, 16> row_{}; // tls_apple.fdg
     std::string alpn_, error_, in_, plain_, pending_;
     bool begun_ = false;
 };
