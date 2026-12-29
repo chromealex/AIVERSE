@@ -62,7 +62,7 @@ fn all_sound[T: real.Real](columns: [T], rest: [long], live: [u8], rules: [u32],
 		if live[i]==0 { continue }
 		let c = COLUMN*i
 		if !sound(columns[c], columns[c+1], rules) { return false }
-		if columns[c+2]<zero||most<columns[c+2]||columns[c+3]<zero||lost<columns[c+3]||columns[c+4]<zero||most<columns[c+4] { return false }
+		if !real.in_range(columns[c+2], zero, most)||!real.in_range(columns[c+3], zero, lost)||!real.in_range(columns[c+4], zero, most) { return false }
 		for k in 0..REST {
 			if rest[REST*i+k]<0||rest[REST*i+k]>=hour { return false }
 		}

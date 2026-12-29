@@ -43,7 +43,7 @@ const GONE = 6
 fn _placed[T: real.Real](n: [T], at: int, most: long) -> bool {
 	let high = real.whole(n[at], most)
 	let low = real.whole(n[at], -most)
-	for i in at..at+3 { if n[i]<low||high<n[i] { return false } }
+	for i in at..at+3 { if !real.in_range(n[i], low, high) { return false } }
 	return true
 }
 
