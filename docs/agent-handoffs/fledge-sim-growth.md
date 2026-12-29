@@ -16,7 +16,7 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Times are in `docs/fledge/sim.md`. Slower than before: calls of less than 0.1 us (the way from C++, see PR 89 of Fledge), the check of layers
   and adding to a value of a layer.
 
-RESULTS
+Linux build of the engine targets: 295 of 295 steps. CTest: `fledge_growth`, `strategy_libraries`, `prestige_layers`, `fledge_plans`, `fledge_minds`: 5 of 5 pass.
 
 ## Not run
 
