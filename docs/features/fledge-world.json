@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/ai_orders.fdg",
+    "engine/fledge/game/authored_plans.fdg",
+    "tests/fledge/modules/authored_plans_test.fdg",
+    "docs/agent-handoffs/fledge-world-authored-plans.md",
     "engine/fledge/game/waypoint_capture.fdg",
     "docs/agent-handoffs/fledge-world-waypoint-capture.md",
     "docs/agent-handoffs/fledge-world-waypoints.md",

@@ -1,0 +1,62 @@
+// BehaviorData.h definitions with dense action ids 1..count.
+// GPU-TWIN and SIMD exempt for immutable project setup data.
+use game/row_in as take
+use mind_plans as mind
+use rule_rows as rows
+
+// The shared reader validates JSON. Decode its rows in the canonical
+// action and method id order used by BehaviorData.h.
+fn _word(row: rows.Row) -> u64 = unchecked(u64(take.next(row)))
+fn read(row: rows.Row, count: int, why: str) -> mind.MindPlan! {
+	let id = take.next(row)
+	let kind = take.next(row)
+	let states = take.whole(row,256)
+	let work = take.whole(row,4096)
+	let p = mind.MindPlan { head:[id,kind,0,states,work],actions:[],methods:[],parts:[],nodes:[],conditions:[],edges:[] }
+	if take.next(row)!=count { fail(why) }
+	let actions: [[u64]] = []
+	for i in 0..count {
+		let key = _word(row)
+		let cost = _word(row)
+		let action = [key|(cost<<32)]
+		for k in 0..4 { push(action,_word(row)) }
+		push(actions,action)
+	}
+	sort_by(actions,a=>a[0]&4294967295)
+	for i in 0..count {
+		if (actions[i][0]&4294967295)!=u64(i+1) { fail(why) }
+		for n in actions[i] { push(p.actions,n) }
+	}
+	if kind==1 {
+		p.head[2] = take.next(row)
+		let methods: [[u64]] = []
+		for _ in 0..int(take.next(row)) {
+			let method: [u64] = []
+			for k in 0..5 { push(method,_word(row)) }
+			for k in 0..int(method[4]) { push(method,_word(row)) }
+			push(methods,method)
+		}
+		sort_by(methods,m=>m[0])
+		for m in methods {
+			for i in 0..4 { push(p.methods,m[i]) }
+			push(p.methods,u64(len(p.parts)))
+			push(p.methods,m[4])
+			for i in 5..len(m) { push(p.parts,long(m[i])) }
+		}
+	} else if kind==2 {
+		for _ in 0..int(take.next(row)) {
+			let node = take.next(row)
+			if node==2 {
+				let yes = _word(row)
+				mind.add_node(p,node,0,0,0,yes,_word(row))
+			} else if node==3 { mind.add_node(p,node,0,0,take.next(row),0,0) }
+			else {
+				let first = take.next(row)
+				mind.add_node(p,node,first,take.next(row),0,0,0)
+			}
+		}
+		for _ in 0..int(take.next(row)) { push(p.edges,take.next(row)) }
+	}
+	if !mind.sound_plan(p) { fail("invalid graph, action reference or budget") }
+	return p
+}

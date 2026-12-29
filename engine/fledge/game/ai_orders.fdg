@@ -1,0 +1,23 @@
+// BehaviorGameOrders.h. These checks are shared by project order adapters.
+// GPU-TWIN and SIMD exempt for individual command validation.
+use game/command
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/num
+use game/outside
+use game/pools
+
+fn eligible(g: game.Game, actor: pools.Entity, owner: int) -> bool {
+	if owner<=0||!core.has_grid(g)||!core.rules(g).scripted_ai||!pools.alive(g.living,actor) { return false }
+	if let seat = outside.simulation_player(g,owner) {
+		if !seat.alive||seat.controller!=command.SeatController.Computer { return false }
+	} else { return false }
+	if !pools.has(g.unit,actor)||!pools.has(g.owner,actor)||pools.get(g.owner,actor).player!=owner { return false }
+	let u = pools.get(g.unit,actor)
+	let mask = unit.UNIT_OFF_MAP|unit.UNIT_POSSESSED|unit.UNIT_FOLLOWER|unit.UNIT_UNDER_CONSTRUCTION
+	if u.hp<=num.zero()||u.type_>=len(core.rules(g).types)||(u.flags&mask)!=0 { return false }
+	if let needs = pools.look(g.needs,actor) { if needs.leaving { return false } }
+	return pools.has(g.orders,actor)&&pools.has(g.mobile,actor)&&pools.has(g.transform,actor)
+}
+fn idle(g: game.Game, actor: pools.Entity) -> bool = len(pools.get(g.orders,actor).queue)==0&&!pools.get(g.mobile,actor).moving

@@ -5,6 +5,8 @@ use archive as ar
 use ecs
 use file_kit as kit
 use ecs_world as world
+use game/ai_orders
+use game/authored_plans
 use game/command
 use game/components as unit
 use game/game
@@ -12,7 +14,6 @@ use game/game_core as core
 use game/map_grid as grid
 use game/match_run as run
 use game/num
-use game/outside
 use game/persistent_ecs as registry
 use game/pools
 use game/row_in as take
@@ -142,60 +143,8 @@ fn _remember(r: Routes, e: ecs.Entity, revision, action, now: u64) {
 	world.put(r.people,e,p)
 }
 
-// The shared reader validates JSON. Decode its rows in the canonical
-// action and method id order used by BehaviorData.h.
-fn _word(row: rows.Row) -> u64 = unchecked(u64(take.next(row)))
 fn _plan(row: rows.Row) -> mind.MindPlan! {
-	let id = take.next(row)
-	let kind = take.next(row)
-	let states = take.whole(row,256)
-	let work = take.whole(row,4096)
-	let p = mind.MindPlan { head:[id,kind,0,states,work],actions:[],methods:[],parts:[],nodes:[],conditions:[],edges:[] }
-	if take.next(row)!=2 { fail("Waypoint demo uses actions 1 and 2") }
-	let actions: [[u64]] = []
-	for i in 0..2 {
-		let key = _word(row)
-		let cost = _word(row)
-		let action = [key|(cost<<32)]
-		for k in 0..4 { push(action,_word(row)) }
-		push(actions,action)
-	}
-	sort_by(actions,a=>a[0]&4294967295)
-	for i in 0..2 {
-		if (actions[i][0]&4294967295)!=u64(i+1) { fail("Waypoint demo uses actions 1 and 2") }
-		for n in actions[i] { push(p.actions,n) }
-	}
-	if kind==1 {
-		p.head[2] = take.next(row)
-		let methods: [[u64]] = []
-		for _ in 0..int(take.next(row)) {
-			let method: [u64] = []
-			for k in 0..5 { push(method,_word(row)) }
-			for k in 0..int(method[4]) { push(method,_word(row)) }
-			push(methods,method)
-		}
-		sort_by(methods,m=>m[0])
-		for m in methods {
-			for i in 0..4 { push(p.methods,m[i]) }
-			push(p.methods,u64(len(p.parts)))
-			push(p.methods,m[4])
-			for i in 5..len(m) { push(p.parts,long(m[i])) }
-		}
-	} else if kind==2 {
-		for _ in 0..int(take.next(row)) {
-			let node = take.next(row)
-			if node==2 {
-				let yes = _word(row)
-				mind.add_node(p,node,0,0,0,yes,_word(row))
-			} else if node==3 { mind.add_node(p,node,0,0,take.next(row),0,0) }
-			else {
-				let first = take.next(row)
-				mind.add_node(p,node,first,take.next(row),0,0,0)
-			}
-		}
-		for _ in 0..int(take.next(row)) { push(p.edges,take.next(row)) }
-	}
-	if !mind.sound_plan(p) { fail("invalid graph, action reference or budget") }
+	let p = authored_plans.read(row,2,"Waypoint demo uses actions 1 and 2")?
 	for i in 0..3 {
 		let sight = mind.no_sight()
 		sight.yes = 3
@@ -238,19 +187,7 @@ fn _definitions(s: rows.Sheet, root: kit.Place) -> Definitions! {
 	return defs
 }
 
-fn eligible(g: game.Game, actor: pools.Entity, owner: int) -> bool {
-	if owner<=0||!core.has_grid(g)||!core.rules(g).scripted_ai||!pools.alive(g.living,actor) { return false }
-	if let seat = outside.simulation_player(g,owner) {
-		if !seat.alive||seat.controller!=command.SeatController.Computer { return false }
-	} else { return false }
-	if !pools.has(g.unit,actor)||!pools.has(g.owner,actor)||pools.get(g.owner,actor).player!=owner { return false }
-	let u = pools.get(g.unit,actor)
-	let mask = unit.UNIT_OFF_MAP|unit.UNIT_POSSESSED|unit.UNIT_FOLLOWER|unit.UNIT_UNDER_CONSTRUCTION
-	if u.hp<=num.zero()||u.type_>=len(core.rules(g).types)||(u.flags&mask)!=0 { return false }
-	if let needs = pools.look(g.needs,actor) { if needs.leaving { return false } }
-	return pools.has(g.orders,actor)&&pools.has(g.mobile,actor)&&pools.has(g.transform,actor)
-}
-fn _idle(g: game.Game, actor: pools.Entity) -> bool = len(pools.get(g.orders,actor).queue)==0&&!pools.get(g.mobile,actor).moving
+fn eligible(g: game.Game, actor: pools.Entity, owner: int) -> bool = ai_orders.eligible(g,actor,owner)
 fn _passable(g: game.Game, actor: pools.Entity, point: vec.V3) -> bool {
 	let map_ = core.state(g).grid
 	let u = pools.get(g.unit,actor)
@@ -509,7 +446,7 @@ fn _observe(g: game.Game, r: Routes) {
 		}
 		let stamp = world.row(p.gates,e)
 		let used = stamp>=0&&p.gates.data[stamp].used&&p.gates.data[stamp].revision==v.revision
-		let idle=_idle(g,b.actor)
+		let idle=ai_orders.idle(g,b.actor)
 		if let c=r.collective {_look_actor(g,c,b,idle)}
 		if let a=r.review {analysis.observe(a,e,g.tick,idle&&len(lane)>0 ? desired(v) : 0,arrived)}
 		if let l=r.learn {if b.plan==0 {learning.outcome(l,e,g.tick,idle ? desired(v) : 0,arrived)}}
@@ -539,7 +476,7 @@ fn _observe(g: game.Game, r: Routes) {
 }
 
 fn _deliver(g: game.Game, b: Binding, lane:[vec.V3], need: int, action: long) -> bool {
-	if action!=need||action<1||action>2||!eligible(g,b.actor,b.owner)||!_idle(g,b.actor) { return false }
+	if action!=need||action<1||action>2||!eligible(g,b.actor,b.owner)||!ai_orders.idle(g,b.actor) { return false }
 	let point = lane[int(action)-1]
 	if !_passable(g,b.actor,point) { return false }
 	let c = command.new_command()
@@ -564,7 +501,7 @@ fn _analyze(g:game.Game,r:Routes,a:analysis.Runtime) {
 		var action=desired(p)
 		if action!=0 {
 			let lane=_lane(r,b,g.tick)
-			if !_idle(g,b.actor)||len(lane)==0||!_passable(g,b.actor,lane[action-1]) {action=0}
+			if !ai_orders.idle(g,b.actor)||len(lane)==0||!_passable(g,b.actor,lane[action-1]) {action=0}
 			if let c=r.collective {
 				if b.plan!=0&&(action==2&&!_together(r,c)||!turns.thought(t,e,g.tick,turns.MOTIVATION)) {action=0}
 			}
@@ -579,7 +516,7 @@ fn _command(g: game.Game, r: Routes) {
 		let b = r.bindings[index]
 		let e = pools.in_world(b.actor)
 		let i = world.row(r.progress,e)
-		if i<0||!eligible(g,b.actor,b.owner)||!_idle(g,b.actor) { continue }
+		if i<0||!eligible(g,b.actor,b.owner)||!ai_orders.idle(g,b.actor) { continue }
 		let p = r.progress.data[i]
 		let need = desired(p)
 		if need==0 { continue }
