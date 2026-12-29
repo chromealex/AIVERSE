@@ -396,10 +396,10 @@ Json editScanPlacement(const Json& source, const Json& values) {
 // runtime entity index or an untrusted browser list. Duplicate target IDs fail.
 bool validWorldProcessDocumentRef(const editor::MapDoc& map,std::string_view componentId,
                                   std::string_view field,const Json& value) {
-    const auto target=lib::worldprocess::extendedLinks::supports(componentId)?
+    const std::string target{lib::worldprocess::extendedLinks::supports(componentId)?
         lib::worldprocess::extendedLinks::referenceTarget(componentId,field):
         lib::worldprocess::linked::isReference(componentId,field)?
-        lib::worldprocess::linked::targetType(componentId):std::string_view{};
+        lib::worldprocess::linked::targetType(componentId):std::string_view{}};
     if(target.empty())return true;
     if(!value.isString())return false;
     if(value.str().empty())return true; // allowed while disabled or unbound
@@ -5701,10 +5701,10 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                             const auto& linkedDoc=other.extra["components"][kind];
                             if(!linkedDoc.isObject())continue;
                             for(const auto& [key,value]:linkedDoc.members()){
-                                const auto target=lib::worldprocess::extendedLinks::supports(kind)?
+                                const std::string target{lib::worldprocess::extendedLinks::supports(kind)?
                                     lib::worldprocess::extendedLinks::referenceTarget(kind,key):
                                     lib::worldprocess::linked::isReference(kind,key)?
-                                    lib::worldprocess::linked::targetType(kind):std::string_view{};
+                                    lib::worldprocess::linked::targetType(kind):std::string_view{}};
                                 if(target==componentId&&value.isString()&&
                                    value.str()==source.id)
                                     throw std::runtime_error(

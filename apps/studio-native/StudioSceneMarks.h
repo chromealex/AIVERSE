@@ -59,7 +59,13 @@ inline void draw(const Json& answer, std::vector<StudioScene::OverlayShape>& sha
 inline Json ofMap(const editor::MapDoc& map, const std::string& layer) {
     if (map.data.planet() || map.data.entities.size() > 65536) return Json::object();
     Json facts = Json::object(), objects = Json::array();
-    for (const auto& e : map.data.entities) if (hasProcess(e)) objects.push(object(e));
+    std::set<std::string> named; // an object at the end of a link may have no process of its own
+    for (const auto& e : map.data.entities) {
+        if (!hasProcess(e)) continue;
+        for (const auto& [component, part] : e.extra["components"].members())
+            for (const auto& [key, value] : part.members()) if (value.isString()) named.insert(value.str());
+    }
+    for (const auto& e : map.data.entities) if (hasProcess(e) || named.contains(e.id)) objects.push(object(e));
     if (!objects.size()) return Json::object();
     facts.set("objects", std::move(objects));
     facts.set("layer", Json::string(layer));

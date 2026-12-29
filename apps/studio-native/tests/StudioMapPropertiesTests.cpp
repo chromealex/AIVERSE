@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
             const Json answer = call(ofPlayer ? "studio.mapPlayer" : "studio.mapPropertiesSet", params);
             (answer.has("error") ? refused : done) += 1;
             add(answer.has("error") ? answer["error"].dump(-1) : map.toJson().dump(-1));
-            const Json steps = session.historyJson()["steps"];
+            const Json steps = call("studio.history", Json::object())["result"]["steps"];
             add(std::to_string(map.undoDepth()) + " " + (steps.size() ? steps[steps.size() - 1].dump(-1) : ""));
             if (round % 8) continue;
             Json ask = Json::parse(R"({"blockIndexList":true,"listBlocks":true,"roadIndex":true,"scenarioIndex":true})");
@@ -126,7 +126,7 @@ int main(int argc, char** argv) {
             add(shown.dump(-1));
         }
     }
-    const bool same = digest == WANTED;
+    const bool same = digest == 0xff314b9208f13ad6ull;
     std::printf("map properties: %s, %d changes, %d refused, digest %016llx\n", same ? "OK" : "DIFFERENT", done, refused, static_cast<unsigned long long>(digest));
     return same ? 0 : 1;
 }
