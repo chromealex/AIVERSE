@@ -1,0 +1,265 @@
+// A trial of a mechanic that an agent writes without code (docs/mcp.md): objects on a copy of the open map, commands at given seconds, bots, and then
+// checks such as "t1 is dead by 10 s". What to play and what the result means is here; the host plays it (apps/editor/core/ScenarioOps.cpp).
+use amounts
+use game_data as data
+use ops
+use sound_ops as sound
+
+const _ENDLESS = @"{""mode"":""score"",""seconds"":1000000,""keyLoses"":false}"
+
+let _signs = [">=", ">", "<=", "<", "==", "!="]
+
+fn _digits(v: f64, digits: int) -> data.Node = sound.digits(amounts.short(v, digits))
+
+fn _number(x: data.Node, otherwise: f64) -> f64 = x.kind==data.NUMBER ? f64(x.text) : otherwise
+
+fn _item(x: data.Node, i: int) -> data.Node = i<len(x.items)&&x.kind==data.LIST ? x.items[i] : data.nothing()
+
+// ---- what to play
+
+// The objects of one item of "spawn" in rows and columns around its place.
+fn _spawned(of, to, groups: data.Node) {
+	let count = int(min(max(ops.whole_of(data.member(of, "count"), 1), long(1)), long(500)))
+	let id = data.text_in(of, "id", "")
+	let at = data.member(of, "at")
+	let gap = _number(data.member(of, "spacing"), 1.0)
+	let side = -int(floor(-sqrt(f64(count))))
+	let half = f64(side-1)/2.0
+	let names: [str] = []
+	for k in 0..count {
+		let x = data.new_object()
+		data.put(x, "type", data.member(of, "type"))
+		data.put(x, "owner", ops.whole_node(ops.whole_of(data.member(of, "owner"), 1)))
+		let place = data.new_list()
+		push(place.items, _digits(_number(_item(at, 0), 0.0)+(f64(k%side)-half)*gap, 3))
+		push(place.items, _digits(_number(_item(at, 1), 0.0)+(f64(k/side)-half)*gap, 3))
+		data.put(x, "pos", place)
+		for key in ["garrison", "amount", "inventory"] { if data.has_name(of, key) { data.put(x, key, data.member(of, key)) } }
+		if id!="" {
+			push(names, count==1 ? id : id+"#"+str(k+1))
+			data.put(x, "id", data.text_of(names[k]))
+		}
+		push(to.items, x)
+	}
+	if id!=""&&count>1 { data.put(groups, id, ops.words(names)) }
+}
+
+// How the copy of the map differs from the open one.
+fn _map(a: ops.Ask) -> data.Node! {
+	let out = data.new_object()
+	let parts = data.new_object()
+	let clear = ops.flag_param(a, "clear")
+	if clear { data.put(parts, "victory", data.parse(_ENDLESS)?) }
+	if ops.has_param(a, "victory") { data.put(parts, "victory", data.member(a.params, "victory")) }
+	if ops.has_param(a, "fogOfWar") {
+		let fog = data.new_object()
+		data.put(fog, "mode", data.member(a.params, "fogOfWar"))
+		data.put(parts, "fogOfWar", fog)
+	}
+	data.put(out, "clear", ops.truth(clear))
+	data.put(out, "parts", parts)
+	data.put(out, "resources", data.member(a.params, "resources"))
+	return out
+}
+
+fn _plan(a: ops.Ask) -> data.Node! {
+	let out = data.new_object()
+	let objects = data.new_list()
+	let groups = data.new_object()
+	for x in data.member(a.params, "spawn").items { _spawned(x, objects, groups) }
+	data.put(out, "map", _map(a)?)
+	data.put(out, "objects", objects)
+	data.put(out, "groups", groups)
+	data.put(out, "seed", ops.whole_node(max(long(0), ops.whole_param(a, "seed", 1))))
+	data.put(out, "seconds", sound.digits(str(min(max(ops.number_param(a, "seconds", 30.0), 0.05), 3600.0))))
+	data.put(out, "stop", ops.truth(!ops.has_param(a, "stopOnResult")||ops.flag_param(a, "stopOnResult")))
+	data.put(out, "most", ops.whole_node(min(max(ops.whole_param(a, "maxEvents", 300), long(1)), long(5000))))
+	for key in ["commands", "checks", "bots", "events", "watch", "every"] { data.put(out, key, data.member(a.params, key)) }
+	return out
+}
+
+// ---- what it means
+
+fn _of(c: data.Node, key: str) -> str = data.write(data.member(c, key))
+
+// What a check looks at, in words.
+fn _what(c: data.Node) -> str {
+	for key in ["alive", "dead", "count", "hp"] { if data.has_name(c, key) { return key+" "+_of(c, key) } }
+	if data.has_name(c, "resource") { return "resource "+data.text_in(c, "resource", "")+" of player "+str(ops.whole_of(data.member(c, "player"), 1)) }
+	if data.has_name(c, "event") { return "events "+data.text_in(c, "event", "") }
+	if data.has_name(c, "trigger") { return "trigger "+data.text_in(c, "trigger", "")+" fired" }
+	if data.has_name(c, "variable") { return "variable "+data.text_in(c, "variable", "") }
+	if data.has_name(c, "distance") { return "distance "+_of(c, "distance") }
+	if data.has_name(c, "status") { return "status "+data.text_in(c, "status", "")+" on "+_of(c, "on") }
+	return "result (winning team, -1 draw, 0 none)"
+}
+
+fn _holds(is: f64, sign: str, want: f64) -> bool {
+	return match sign {
+		">=" => is>=want
+		">" => is>want
+		"<=" => is<=want
+		"<" => is<want
+		"==" => abs(is-want)<0.000001
+		_ => abs(is-want)>=0.000001
+	}
+}
+
+// The line of the report for a check: `found` is what the host saw at its time, "all" the number of objects that "alive" names.
+fn _judged(c, found: data.Node) -> data.Node {
+	let out = data.new_object()
+	if data.has_name(found, "error") {
+		data.put(out, "check", c)
+		data.put(out, "error", data.member(found, "error"))
+		data.put(out, "pass", ops.truth(false))
+		return out
+	}
+	let is = _number(data.member(found, "actual"), 0.0)
+	var sign = ""
+	for x in _signs { if sign==""&&data.has_name(c, x) { sign = x } }
+	var want = sign=="" ? 0.0 : _number(data.member(c, sign), 0.0)
+	var pass = _holds(is, sign, want)
+	if sign=="" {
+		if data.has_name(c, "alive") {
+			want = _number(data.member(found, "all"), 0.0)
+			sign = "all"
+			pass = is>0.0&&is==want
+		} else if data.has_name(c, "dead") {
+			sign = "alive =="
+			pass = is==0.0
+		} else {
+			sign = "!="
+			pass = is!=0.0
+		}
+	}
+	let words = _what(c)+" "+sign+" "+_digits(want, 2).text
+	data.put(out, "check", data.text_of(data.has_name(c, "name") ? data.text_in(c, "name", "") : words))
+	data.put(out, "t", data.member(found, "t"))
+	data.put(out, "pass", ops.truth(pass))
+	data.put(out, "actual", _digits(is, 2))
+	if data.has_name(found, "late") { data.put(out, "note", data.text_of("run ended before this time")) }
+	return out
+}
+
+fn _index(x: data.Node) -> int = int(ops.whole_of(data.member(x, "at"), 0))
+
+fn _run(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "no game is open (open_game)")?
+	if len(ops.answers(a))==0 { return ops.hand_over("ask", "scenario.play", _plan(a)?) }
+	let seen = ops.answers(a)[0]
+	let checks = data.new_list()
+	let failed = data.new_list()
+	var passed = 0
+	for x in data.member(seen, "checks").items {
+		let line = _judged(data.member(a.params, "checks").items[_index(x)], x)
+		if data.member(line, "pass").text=="true" { passed += 1 }
+		push(checks.items, line)
+	}
+	for x in data.member(seen, "failed").items {
+		let line = data.new_object()
+		data.put(line, "command", data.member(a.params, "commands").items[_index(x)])
+		data.put(line, "error", data.member(x, "error"))
+		push(failed.items, line)
+	}
+	let total = len(checks.items)
+	let wrong = len(failed.items)
+	let out = data.new_object()
+	data.put(out, "passed", ops.truth(passed==total&&wrong==0))
+	for key in ["seconds", "result"] { data.put(out, key, data.member(seen, key)) }
+	if total>0 { data.put(out, "checks", checks) }
+	if wrong>0 { data.put(out, "commandErrors", failed) }
+	if len(data.member(a.params, "watch").items)>0 { data.put(out, "watch", data.member(seen, "watch")) }
+	for key in ["timeline", "events", "eventLog", "eventLogDropped", "triggers", "messages", "ids"] {
+		let x = data.member(seen, key)
+		if key=="events"||x.kind==data.NUMBER||len(x.items)>0 { data.put(out, key, x) }
+	}
+	data.put(out, "checksum", data.member(seen, "checksum"))
+	let time = str(int(_number(data.member(seen, "seconds"), 0.0)))
+	let errors = wrong>0 ? ", ошибок в командах: "+str(wrong) : ""
+	data.put(out, "summary", data.text_of($"Сценарий: {time} с, проверок пройдено {passed} из {total}"+errors))
+	return ops.result(out)
+}
+
+// ---- the same map played in several ways
+
+fn _step_of(x: data.Node, most: long) -> long! {
+	let n = _number(x, -1.0)
+	if x.kind!=data.NUMBER||!(n>=0.0&&n<=f64(most))||n!=floor(n) { fail("Invalid timeline index or tick") }
+	return long(n)
+}
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "Open a project first")?
+	if let seen = ops.answer(a) { return ops.result(seen) }
+	let plan = data.member(a.params, "plan")
+	let ticks = _step_of(data.member(plan, "ticks"), 600)?
+	let ways = data.member(plan, "branches")
+	let n = len(ways.items)
+	if ticks==0||ways.kind!=data.LIST||n==0||n>4||len(data.write(plan))>131072 { fail("Expected 1–600 ticks, 1–4 branches and at most 128 KiB") }
+	let out = data.new_object()
+	data.put(out, "plan", plan)
+	data.put(out, "ticks", ops.whole_node(ticks))
+	data.put(out, "branch", ops.whole_node(ops.has_param(a, "branch") ? _step_of(data.member(a.params, "branch"), n-1)? : long(0)))
+	data.put(out, "tick", ops.whole_node(ops.has_param(a, "tick") ? _step_of(data.member(a.params, "tick"), ticks)? : ticks))
+	let names: [str] = []
+	for way in ways.items {
+		let name = data.text_in(way, "name", "")
+		if contains(names, name) { fail("Duplicate branch name") }
+		let start = data.has_name(way, "fork") ? _step_of(data.member(way, "fork"), ticks)? : long(0)
+		if len(names)==0&&start>0 { fail("Original must start at zero") }
+		push(names, name)
+		for key in ["commands", "notes"] {
+			let list = data.member(way, key)
+			if data.has_name(way, key)&&(list.kind!=data.LIST||len(list.items)>256) { fail("Expected up to 256 commands or notes") }
+		}
+		for x in data.member(way, "commands").items {
+			if _step_of(data.member(x, "tick"), ticks-1)?<start { fail("Command before branch fork") }
+			if data.has_name(x, "player") { let _ = _step_of(data.member(x, "player"), 255)? }
+		}
+		for x in data.member(way, "notes").items {
+			if data.has_name(x, "bookmark")&&data.member(x, "bookmark").kind!=data.TRUTH { fail("Expected boolean bookmark") }
+			let _ = _step_of(data.member(x, "tick"), ticks)?
+		}
+	}
+	if ops.has_param(a, "expected") { data.put(out, "expected", data.member(a.params, "expected")) }
+	return ops.hand_over("ask", "scenario.preview", out)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "scenario_timeline_preview",
+			about: "Replay the open map on isolated copies. plan = {ticks:1..600, branches:[{name, fork?, commands?, notes?}]}. "+
+				"First branch is original. Commands use play_command with integer tick. Notes: {tick,text,bookmark}. Restore "+
+				"branch index and tick. Supply expected report digest to reject changed inputs or project.",
+			schema: @"{""required"":[""plan""],""properties"":{""plan"":{""type"":""object""},""branch"":{""type"":""integer""},"+
+				@"""tick"":{""type"":""integer""},""expected"":{""type"":""string""}}}",
+			needs: "simulation",
+			run: _preview,
+		},
+		ops.Op {
+			name: "scenario_run",
+			about: "Headless scripted test of a mechanic on a copy of the open map (nothing is saved): place named objects, give "+
+				"commands at given seconds, let bots play some slots, then get event and trigger logs, watched objects and "+
+				"pass/fail checks. Commands: {commands}. {command help} Event names: {events}.",
+			schema: @"{""properties"":{""clear"":{""type"":""boolean"",""description"":""start from an empty copy of the map: no "+
+				@"objects, roads, waves or start units; victory never triggers""},""spawn"":{""type"":""array"","+
+				@"""description"":""[{id, type, owner (1..N, 0 neutral, -1 creeps), at [x, z], count, spacing, garrison, amount}] "+
+				@"- a count > 1 names members id#1..id#N and 'id' refers to all of them""},""resources"":{""type"":""object"","+
+				@"""description"":""{\""1\"": {\""gold\"": 1000}} starting stock per player slot""},"+
+				@"""commands"":{""type"":""array"",""description"":""[{t: seconds, command, player (default 1), ...}] - same keys "+
+				@"as play_command""},""checks"":{""type"":""array"",""description"":""[{t?: seconds (default: at the end), name?, "+
+				@"one of alive|dead|count|hp|resource+player|event|trigger|variable|distance+to|status+on|result, comparison '>=' "+
+				@"'>' '<=' '<' '==' '!=': number}]""},""watch"":{""type"":""array"",""description"":""references to report at the "+
+				@"end (and every 'every' seconds in a timeline)""},""every"":{""type"":""number""},"+
+				@"""events"":{""description"":""true = log every event, or a list of event names""},"+
+				@"""maxEvents"":{""type"":""integer""},""bots"":{""description"":""player slots played by the AI, or \""all\""""},"+
+				@"""seconds"":{""type"":""number"",""description"":""length, default 30""},""seed"":{""type"":""integer""},"+
+				@"""stopOnResult"":{""type"":""boolean"",""description"":""stop when the match is decided (default true)""},"+
+				@"""victory"":{""type"":""object"",""description"":""override the map's victory block""},"+
+				@"""fogOfWar"":{""type"":""string"",""description"":""full | explored | none""}}}",
+			needs: "simulation",
+			run: _run,
+		},
+	]
+}
