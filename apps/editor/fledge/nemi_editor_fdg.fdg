@@ -64,6 +64,7 @@ use graph_links
 use ground
 use ground_mesh
 use handles
+use live_forest
 use host_requests
 use haptics_ops
 use heard_keys
@@ -788,6 +789,42 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_shell_hides) fn shell_hides(eye, ahead: vec3, flat: bool, center: vec3, bound, inner: f32) -> bool {
 	return picking.shell_hides(eye, ahead, flat, center, bound, inner)
+}
+
+@export(nemi_editor_fdg_forest_shapes) fn forest_shapes(plants: [live_forest.LivingPlant], flora: f32) -> [live_forest.LivingShape] {
+	return live_forest.shapes(plants, flora)
+}
+
+@export(nemi_editor_fdg_forest_corners) fn forest_corners(plants: [live_forest.LivingPlant], flora: f32) -> [live_forest.LivingCorner] {
+	return live_forest.corners(plants, flora)
+}
+
+@export(nemi_editor_fdg_forest_plan) fn forest_plan(m: [f32], view: live_forest.LivingCamera, plants: [live_forest.LivingPlant], chunks: [live_forest.LivingChunk], flora: f32, plant_bytes, chunk_bytes: int) -> [live_forest.LivingPick] {
+	return live_forest.plan(m, view, plants, chunks, flora, plant_bytes, chunk_bytes)
+}
+
+@export(nemi_editor_fdg_forest_fades) fn forest_fades(all: [live_forest.LivingFade], step: f32, jumps: bool, most: int) -> [f32] {
+	return live_forest.fades(all, step, jumps, most)
+}
+
+@export(nemi_editor_fdg_forest_season) fn forest_season(foliage, season: int, told, evergreen: bool) -> live_forest.LivingSeason {
+	return live_forest.season(foliage, season, told, evergreen)
+}
+
+@export(nemi_editor_fdg_forest_leaves) fn forest_leaves(from: live_forest.LivingTint, of: live_forest.LivingSeason, evergreen: bool) -> live_forest.LivingTint {
+	return live_forest.leaves(from, of, evergreen)
+}
+
+@export(nemi_editor_fdg_forest_sway) fn forest_sway(x, z: f64, tick, key: int) -> live_forest.LivingSway {
+	return live_forest.sway(x, z, tick, key)
+}
+
+@export(nemi_editor_fdg_forest_trunk) fn forest_trunk(t: live_forest.LivingTrunk) -> [f32] {
+	return live_forest.trunk(t)
+}
+
+@export(nemi_editor_fdg_forest_roots) fn forest_roots(depth, exposed: long) -> int {
+	return live_forest.roots(depth, exposed)
 }
 
 @export(nemi_editor_fdg_flat_events) fn flat_events(before: flat_hand.FlatHand, s: flat_hand.FlatSample) -> [flat_hand.FlatEvent] {
