@@ -204,15 +204,15 @@ Status heardReset(uint32_t code) {
 
 Metadata askH2(const Target &t, const std::string &agent, const StreamRequest &req) {
     const ThreadMemory memory;
-    return pairs(nemi_fdg_h2_question(given(req.path), given(t.authority()), given(agent), t.tls, Row(req.headers)), 0);
+    return pairs(nemi_fdg_grpc_h2_question(given(req.path), given(t.authority()), given(agent), t.tls, Row(req.headers)), 0);
 }
 std::string askWeb(const Target &t, const std::string &agent, const StreamRequest &req, size_t size) {
     const ThreadMemory memory;
-    return text(nemi_fdg_web_question(given(req.path), given(t.authority()), given(agent), Row(req.headers), int64_t(size)));
+    return text(nemi_fdg_grpc_web_question(given(req.path), given(t.authority()), given(agent), Row(req.headers), int64_t(size)));
 }
 std::string askBridge(const Target &t, const std::string &agent, const std::string &path, const std::string &key) {
     const ThreadMemory memory;
-    return text(nemi_fdg_bridge_question(given(path), given(t.authority()), given(agent), given(key)));
+    return text(nemi_fdg_grpc_bridge_question(given(path), given(t.authority()), given(agent), given(key)));
 }
 
 std::string wireValue(const std::string &key, const std::string &value) {

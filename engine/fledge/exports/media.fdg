@@ -1853,15 +1853,15 @@ struct HapticsEffect {
 	return grpc_answer.reset(code, out)
 }
 
-@export(nemi_fdg_h2_question) fn h2_question(path, authority, agent: str, safe: bool, heads: [str]) -> [str] {
+@export(nemi_fdg_grpc_h2_question) fn grpc_h2_question(path, authority, agent: str, safe: bool, heads: [str]) -> [str] {
 	return grpc_answer.h2_question(path, authority, agent, safe, heads)
 }
 
-@export(nemi_fdg_web_question) fn web_question(path, authority, agent: str, heads: [str], size: long) -> str {
+@export(nemi_fdg_grpc_web_question) fn grpc_web_question(path, authority, agent: str, heads: [str], size: long) -> str {
 	return grpc_answer.web_question(path, authority, agent, heads, size)
 }
 
-@export(nemi_fdg_bridge_question) fn bridge_question(path, authority, agent, key: str) -> str {
+@export(nemi_fdg_grpc_bridge_question) fn grpc_bridge_question(path, authority, agent, key: str) -> str {
 	return grpc_answer.bridge_question(path, authority, agent, key)
 }
 
