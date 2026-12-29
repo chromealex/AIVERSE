@@ -1,4 +1,4 @@
-// Voice on its way through the network (engine/fledge/VoiceNet.cpp). The digest is that of the C++ that the Fledge code took the place of.
+// Voice on its way through the network (engine/voice/fledge/VoiceNet.cpp). The digest is that of the C++ that the Fledge code took the place of.
 #include "engine/voice/JitterBuffer.h"
 #include "engine/voice/VoiceRelay.h"
 #include <cstdio>

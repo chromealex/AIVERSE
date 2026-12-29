@@ -1,5 +1,5 @@
 // What a player's machine foresees in the world of the server (Foresight.h).
-#include "engine/fledge/Foresight.h"
+#include "engine/spatial/fledge/Foresight.h"
 #include "tests/TestCheck.h"
 #include <cmath>
 #include <cstdio>

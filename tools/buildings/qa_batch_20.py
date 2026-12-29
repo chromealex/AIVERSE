@@ -134,7 +134,7 @@ def main() -> int:
             "clang++", "-std=c++20", "-O1", "-Wno-misleading-indentation",
             "-I.", "-Ilibraries/include",
             "tools/buildings/building_style_export.cpp",
-            "engine/core/Fixed.cpp", "engine/data/Json.cpp", "engine/fledge/Digests.cpp", str(fledge),
+            "engine/core/Fixed.cpp", "engine/data/Json.cpp", "engine/pack/fledge/Digests.cpp", str(fledge),
             "-o", str(exporter),
         ]
         print("Compiling real C++ exporter:", shlex.join(command), flush=True)

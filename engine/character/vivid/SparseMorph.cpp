@@ -18,7 +18,7 @@ void check(int state) { // the numbers of face_shapes.fdg
 // The memory of Fledge need not start at a multiple of 16 bytes.
 std::vector<GpuMorphDelta> aligned(const fl_arr_ShapeRow& rows) {
     std::vector<GpuMorphDelta> out(std::size_t(rows.len));
-    if (!out.empty()) std::memcpy(out.data(), rows.ptr, out.size() * sizeof(GpuMorphDelta));
+    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), rows.ptr, out.size() * sizeof(GpuMorphDelta));
     return out;
 }
 void checkVertices(std::size_t count) {

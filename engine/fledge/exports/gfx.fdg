@@ -180,7 +180,7 @@ use virtual_prefetch
 
 @export(nemi_fdg_compute_add) fn compute_add(sum, one: [compute_policy.ComputeStats]) { compute_policy.add(sum, one) }
 
-// ---- a graphics device for code in Fledge (gpu.fdg, engine/fledge/DeviceDoor.h); `door` is that of the device
+// ---- a graphics device for code in Fledge (gpu.fdg, engine/compute/fledge/DeviceDoor.h); `door` is that of the device
 
 // engine/spatial/GpuRadixSort.h. `most`: pairs that a buffer may have.
 @export(nemi_fdg_gpu_sort) fn gpu_sort_pairs(door: ptr, kernels: [u32], a, b, scratch: int, count: long, bits: int, most: long) -> int {

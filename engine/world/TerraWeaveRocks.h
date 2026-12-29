@@ -1,6 +1,6 @@
 // Cosmetic rock placement, made in engine/fledge/rocks.fdg. Integer descriptors; no gameplay/physics authority.
 #pragma once
-#include "engine/fledge/Rocks.h"
+#include "engine/world/fledge/Rocks.h"
 #include "engine/world/TerraWeave.h"
 #include <array>
 #include <functional>

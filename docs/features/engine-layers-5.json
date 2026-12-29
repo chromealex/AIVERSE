@@ -244,6 +244,7 @@
     "engine/spatial/FloatVector.h",
     "engine/spatial/Surface.h",
     "engine/fledge/RayTree.h",
+    "engine/spatial/fledge/RayTree.h",
     "engine/toolkit/voxel/VoxelPersistence.h",
     "engine/toolkit/voxelticks/VoxelTicksPersistence.h",
     "engine/vehicles/DurableRaceState.h",
