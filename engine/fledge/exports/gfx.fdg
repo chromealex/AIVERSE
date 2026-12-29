@@ -59,12 +59,17 @@ use virtual_prefetch
 
 // The slot of a finished page or -1; with `up` also that of a coarser one.
 @export(nemi_fdg_pages_resolve) fn pages_resolve(
+	slots: [virtual_pages.PageSlot], index: [int],
+	level, x, y, layer: int
+) -> int {
+	return virtual_pages.resolve_one(slots, index, level, x, y, layer)
+}
+
+@export(nemi_fdg_pages_resolve_up) fn pages_resolve_up(
 	head: [long], slots: [virtual_pages.PageSlot], index: [int],
-	level, x, y, layer: int,
-	up: bool
+	level, x, y, layer: int
 ) -> int {
 	if !virtual_pages.valid(head, level, x, y, layer) { return -1 }
-	if !up { return virtual_pages.resolve_in(slots, index, virtual_pages.key_of(level, x, y, layer)) }
 	return virtual_pages.resolve_up(head, slots, index, level, x, y, layer)
 }
 

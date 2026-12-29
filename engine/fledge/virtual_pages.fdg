@@ -213,6 +213,12 @@ fn resolve_in(slots: [PageSlot], index: [int], key: long) -> int {
 	return slot>=0&&slots[slot].ready ? slot : -1
 }
 
+// The same for any numbers: a place outside the texture has no page, so only what does not fit into a key has to be refused.
+fn resolve_one(slots: [PageSlot], index: [int], level, x, y, layer: int) -> int {
+	if (x|y)>>TILE_BITS!=0||layer>>LAYER_BITS!=0||level>>5!=0 { return -1 }
+	return resolve_in(slots, index, key_of(level, x, y, layer))
+}
+
 // The same, or that of the nearest coarser page over it.
 fn resolve_up(head: [long], slots: [PageSlot], index: [int], level, x, y, layer: int) -> int {
 	for l in level..int(head[LEVELS]) {

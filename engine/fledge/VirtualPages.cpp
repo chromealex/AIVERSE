@@ -91,15 +91,15 @@ bool VirtualTexturePageCache::pin(VirtualPageKey key, bool pinned) { return mark
 bool VirtualTexturePageCache::evict(VirtualPageKey key) { return mark(key, 3); }
 
 VirtualPageAllocation VirtualTexturePageCache::resolve(VirtualPageKey key) const {
-    const Memory m(*this);
-    const int slot = nemi_fdg_pages_resolve(m.head, m.slots, m.index, key.mip, key.x, key.y, key.layer, false);
+    const int slot = nemi_fdg_pages_resolve({reinterpret_cast<::PageSlot*>(const_cast<Slot*>(slots_.data())), int64_t(slots_.size())},
+                                            {const_cast<int32_t*>(index_.data()), int64_t(index_.size())}, key.mip, key.x, key.y, key.layer);
     if (slot < 0) return {};
     return {slot, uint64_t(slots_[size_t(slot)].generation), true, false};
 }
 
 VirtualPageAllocation VirtualTexturePageCache::resolveWithCoarseFallback(VirtualPageKey key) const {
     const Memory m(*this);
-    const int slot = nemi_fdg_pages_resolve(m.head, m.slots, m.index, key.mip, key.x, key.y, key.layer, true);
+    const int slot = nemi_fdg_pages_resolve_up(m.head, m.slots, m.index, key.mip, key.x, key.y, key.layer);
     if (slot < 0) return {};
     return {slot, uint64_t(slots_[size_t(slot)].generation), true, false};
 }
