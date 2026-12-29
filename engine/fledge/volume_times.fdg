@@ -1,0 +1,239 @@
+// How long the graphics card took for the volumes of up to 8 views, and how much of a volume that leaves (flame_quality.fdg). A time comes some
+// frames after it was asked for; one is asked for at a time for each view, and an old one or one of another size says nothing.
+//
+// SIMD and GPU-TWIN: exempt: a few numbers for each view in a frame.
+use flame_quality as quality
+
+const VIEWS = 8
+
+// Places in the row of a view: longs, then f64 in the same memory.
+const KEY = 0
+const TAG = 1 // of the time that is asked for
+const FENCE = 2 // of the frame that it is of
+const ASKED = 3 // the last frame that asked
+const USED = 4 // the last frame that drew
+const WIDTH = 5
+const HEIGHT = 6
+const MEASURES = 7 // between `start` and `stop`
+const OLDEST = 8
+const SLOW = 9
+const FAST = 10
+const TARGET = 12
+const STATE = 13 // 9 numbers of `observe`
+const ROW = 22
+
+struct Views {
+	longs: [long]
+	floats: [f64]
+}
+
+// What the device and those who share its clock do. `take` gives the milliseconds, 0 if they are wrong, below 0 while there are none.
+struct Clock {
+	poll: fn()
+	start: fn() -> long // a tag or 0
+	stop: fn()
+	cancel: fn(long)
+	take: fn(long) -> f64
+}
+
+struct Policy {
+	target: f64 // milliseconds
+	oldest, slow, fast: int
+	is_on: bool
+}
+
+fn is_policy(p: Policy) -> bool = p.is_on&&quality.policy_fits(p.target, p.oldest, p.slow, p.fast)
+
+fn find(v: Views, key: long) -> int {
+	for i in 0..len(v.longs)/ROW { if v.longs[i*ROW+KEY]==key { return i*ROW } }
+	return -1
+}
+
+fn _state(v: Views, at: int) -> [f64] = v.floats[at+STATE..at+ROW]
+
+fn _keep(v: Views, at: int, state: [f64]) { for i in 0..len(state) { v.floats[at+STATE+i] = state[i] } }
+
+fn _forget(v: Views, at: int) {
+	let state = _state(v, at)
+	quality.forget(state)
+	_keep(v, at, state)
+}
+
+fn _begin_new(v: Views, at: int) {
+	for i in 0..9 { v.floats[at+STATE+i] = i==0 ? 4.0 : 0.0 }
+}
+
+fn _clear(v: Views, at: int) {
+	for i in 0..ROW { v.longs[at+i] = 0 }
+	for i in TARGET..ROW { v.floats[at+i] = 0.0 }
+}
+
+fn _drop(v: Views, at: int, c: Clock) {
+	if v.longs[at+TAG]!=0 { c.cancel(v.longs[at+TAG]) }
+}
+
+fn _is_same(v: Views, at: int, p: Policy) -> bool = v.floats[at+TARGET]==p.target&&v.longs[at+OLDEST]==p.oldest&&v.longs[at+SLOW]==p.slow&&v.longs[at+FAST]==p.fast
+
+// The view of a frame, or -1 without times. `now` and `done` are the frames that the card has got and has done.
+fn prepare(v: Views, c: Clock, key: long, p: Policy, now, done: long, width, height: int) -> int {
+	if key==0||now==0||width==0||height==0||!is_policy(p) { return -1 }
+	c.poll()
+	let known = find(v, key)
+	let at = known>=0 ? known : find(v, 0)
+	if at<0||v.longs[at+MEASURES]!=0 { return -1 }
+	let l = v.longs
+	if known<0 {
+		_begin_new(v, at)
+	} else if !_is_same(v, at, p) {
+		_drop(v, at, c)
+		_clear(v, at)
+		_begin_new(v, at)
+	} else if now<l[at+USED]||l[at+WIDTH]!=width||l[at+HEIGHT]!=height {
+		_drop(v, at, c)
+		l[at+TAG] = 0
+		l[at+FENCE] = 0
+		l[at+ASKED] = 0
+		if now<l[at+USED] { _begin_new(v, at) } else { _forget(v, at) }
+	}
+	l[at+KEY] = key
+	l[at+OLDEST] = p.oldest
+	l[at+SLOW] = p.slow
+	l[at+FAST] = p.fast
+	v.floats[at+TARGET] = p.target
+	l[at+WIDTH] = width
+	l[at+HEIGHT] = height
+	l[at+USED] = now
+	if l[at+TAG]!=0 { _listen(v, at, c, p, now, done) }
+	return at
+}
+
+fn _listen(v: Views, at: int, c: Clock, p: Policy, now, done: long) {
+	let l = v.longs
+	let sent = l[at+FENCE]
+	if now<sent||now-sent>p.oldest {
+		_drop(v, at, c)
+		l[at+TAG] = 0
+		_forget(v, at)
+	} else if done>=sent {
+		let ms = c.take(l[at+TAG])
+		if ms<0.0 { return }
+		let state = _state(v, at)
+		quality.observe(state, p.target, p.oldest, p.slow, p.fast, sent, done, now, ms)
+		_keep(v, at, state)
+		l[at+TAG] = 0
+	}
+}
+
+// Around the work of the card. Asks at most once in a frame.
+fn start(v: Views, at: int, c: Clock, now: long) -> bool {
+	let l = v.longs
+	if at<0||l[at+TAG]!=0||now==0||l[at+ASKED]==now { return false }
+	l[at+ASKED] = now
+	let tag = c.start()
+	if tag==0 { return false }
+	l[at+TAG] = tag
+	l[at+FENCE] = now
+	l[at+MEASURES] = 1
+	return true
+}
+
+fn stop(v: Views, at: int, c: Clock, ok: bool) {
+	if at<0||v.longs[at+MEASURES]==0 { return }
+	c.stop()
+	v.longs[at+MEASURES] = 0
+	if ok { return }
+	_drop(v, at, c)
+	v.longs[at+TAG] = 0
+}
+
+fn release(v: Views, key: long, c: Clock) {
+	let at = key==0 ? -1 : find(v, key)
+	if at<0 { return }
+	_drop(v, at, c)
+	_clear(v, at)
+}
+
+fn reset(v: Views, c: Clock) {
+	for i in 0..len(v.longs)/ROW {
+		_drop(v, i*ROW, c)
+		_clear(v, i*ROW)
+	}
+}
+
+// What the times leave of the steps of a ray and of a shadow and of the detail.
+fn within(v: Views, at, steps, shadows: int, detail: f32) -> quality.Choice = quality.within_time(int(v.floats[at+STATE]), steps, shadows, detail)
+
+// ---- tests
+
+struct _Card {
+	tags, open, begins, ends, looks, refuses: int
+	came: {long: f64}
+	gone: {long: bool}
+}
+
+fn _begin(s: _Card) -> long {
+	if s.refuses!=0||s.open!=0 { return 0 }
+	s.tags++
+	s.open++
+	s.begins++
+	return s.tags
+}
+
+fn _end(s: _Card) {
+	s.open--
+	s.ends++
+}
+
+fn _look(s: _Card) { s.looks++ }
+
+fn _refuse(s: _Card, tag: long) { s.gone[tag] = true }
+
+fn _clock(s: _Card) -> Clock = Clock {
+	poll: () => _look(s), start: () => _begin(s), stop: () => _end(s), cancel: t => _refuse(s, t), take: t => get(s.came, t, -1.0)
+}
+
+fn _views() -> Views = Views { longs: array(VIEWS*ROW, 0), floats: array(VIEWS*ROW, 0.0) }
+
+test "each view gets its own times, some frames later" {
+	let s = _Card { tags: 0, open: 0, begins: 0, ends: 0, looks: 0, refuses: 0, came: {}, gone: {} }
+	let c = _clock(s)
+	let v = _views()
+	let p = Policy { target: 2.0, oldest: 16, slow: 2, fast: 6, is_on: true }
+	assert prepare(v, c, 0, p, 1, 0, 100, 100)<0
+	let a = prepare(v, c, 10, p, 1, 0, 100, 100)
+	assert a>=0&&start(v, a, c, 1)&&!start(v, a, c, 1)
+	assert prepare(v, c, 10, p, 1, 0, 100, 100)<0 // while it is measured
+	stop(v, a, c, true)
+	stop(v, a, c, true)
+	assert s.ends==1
+	let b = prepare(v, c, 20, p, 1, 0, 100, 100)
+	assert b!=a&&start(v, b, c, 1)
+	stop(v, b, c, true)
+	s.came[1] = 5.0
+	s.came[2] = 1.0
+	assert prepare(v, c, 10, p, 2, 0, 100, 100)==a&&v.floats[a+STATE+1]==0.0 // the card is not done
+	assert prepare(v, c, 10, p, 2, 1, 100, 100)==a&&v.floats[a+STATE+1]==1.0&&v.floats[b+STATE+1]==0.0
+	assert prepare(v, c, 20, p, 2, 1, 100, 100)==b&&v.floats[b+STATE+1]==1.0
+	assert start(v, a, c, 2)
+	stop(v, a, c, true)
+	s.came[3] = 5.0
+	assert prepare(v, c, 10, p, 3, 2, 100, 100)==a&&v.floats[a+STATE]==3.0&&v.floats[b+STATE]==4.0
+	assert start(v, a, c, 3)
+	stop(v, a, c, false)
+	assert v.longs[a+TAG]==0&&has(s.gone, 4)
+	s.refuses = 1
+	assert !start(v, a, c, 4)
+	s.refuses = 0
+	assert start(v, a, c, 5)
+	stop(v, a, c, true)
+	assert prepare(v, c, 10, p, 30, 29, 100, 100)==a&&v.longs[a+TAG]==0&&has(s.gone, 5)&&v.floats[a+STATE]==3.0 // too old
+	assert start(v, a, c, 30)
+	stop(v, a, c, true)
+	assert prepare(v, c, 10, p, 31, 30, 200, 100)==a&&v.longs[a+TAG]==0&&v.floats[a+STATE+1]==2.0 // another size
+	for key in 30..36 { assert prepare(v, c, key, p, 31, 30, 100, 100)>=0 }
+	assert prepare(v, c, 99, p, 31, 30, 100, 100)<0
+	release(v, 20, c)
+	assert prepare(v, c, 99, p, 31, 30, 100, 100)>=0&&find(v, 20)<0
+	reset(v, c)
+	assert find(v, 10)<0&&s.begins==s.ends
+}
