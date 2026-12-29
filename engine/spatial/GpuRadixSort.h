@@ -35,7 +35,8 @@ public:
     GpuRadixSort()=default;
     GpuRadixSort(const GpuRadixSort&)=delete;
     GpuRadixSort& operator=(const GpuRadixSort&)=delete;
-    static bool supported(const gfx::Device& d){return GpuFlatQuery::supported(d);}
+    static bool supported(const gfx::Device& d){return gpuKernelSupported(d,3);}
+    std::span<const gfx::ComputeHandle> kernels()const{return kernels_;}
     bool initialize(gfx::Device& d){
         if((owner_&&owner_!=&d)||!supported(d))return false;
         if(owner_==&d&&kernels_.back().valid())return true;

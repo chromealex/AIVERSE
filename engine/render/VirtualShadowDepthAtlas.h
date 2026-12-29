@@ -6,6 +6,7 @@
 #include "engine/gfx/VirtualTexturePageTable.h"
 #include "shaders/generated/page_views.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -17,12 +18,7 @@
 namespace nemi::render {
 struct VirtualShadowAtlasLayout {
     int capacity = 0, columns = 0, rows = 0;
-    static VirtualShadowAtlasLayout make(int count) {
-        if (count < 1 || count > kVirtualShadowMaxPhysicalPages) return {};
-        int columns = 1;
-        while (columns * columns < count) ++columns;
-        return {count, columns, (count + columns - 1) / columns};
-    }
+    static VirtualShadowAtlasLayout make(int count);   // as good as square, invalid for a count that cannot be
     bool valid() const {
         return capacity > 0 && capacity <= kVirtualShadowMaxPhysicalPages &&
             columns > 0 && columns <= 64 && rows > 0 && rows <= 64 &&
@@ -86,12 +82,21 @@ struct VirtualShadowDepthStats {
     double gpuMs = 0.0;
 };
 
-namespace virtual_shadow_detail {
-// A clipped full-page triangle at depth 1.0, with an explicit ALWAYS write
-// pipeline. Unlike attachment clear, this preserves every adjacent tile.
-inline constexpr float clearVertices[] = {-1,-1, 3,-1, -1,3};
-inline constexpr uint16_t clearIndices[] = {0,1,2};
-} // namespace virtual_shadow_detail
+// What an atlas has on the card and the passes that draw pages: engine/fledge/shadow_atlas.fdg.
+class VirtualShadowAtlasCard {
+public:
+    static constexpr size_t kWipeBytes=30;
+    // False if something fails; what is there then stays until drop().
+    bool make(gfx::Device& device,const VirtualShadowAtlasLayout& layout,int wide,int high,int layers);
+    void drop(gfx::Device& device);
+    // Inside one checked depth pass. `first`: the whole atlas is wiped, else each page, so that those beside it stay. `page` draws what
+    // casts shadows into the page of a slot; good: 1 if it was true. False if no pass can be begun.
+    bool pages(gfx::Device& device,std::span<const int> slots,int columns,bool first,std::span<int> good,const std::function<bool(int)>& page);
+    gfx::TextureHandle depth()const{return {own_[0]};}
+    gfx::TextureHandle table()const{return {own_[1]};}
+private:
+    std::array<uint32_t,6> own_{};
+};
 
 template<class Policy>
 class VirtualShadowDepthAtlas {
@@ -131,7 +136,7 @@ public:
             return false;
         auto budget = gpu.acquireGpuAllocationBudget();
         const size_t bytes = layout.depthBytes() + tableBytes +
-            sizeof(virtual_shadow_detail::clearVertices) + sizeof(virtual_shadow_detail::clearIndices);
+            VirtualShadowAtlasCard::kWipeBytes;
         if (!budget || !budget->reserve(bytes)) return false;
         device_ = &gpu;
         budget_ = std::move(budget);
@@ -142,46 +147,9 @@ public:
             return false;
         jobs_.reserve(size_t(physicalPages));
         pending_.reserve(size_t(physicalPages));
-        gfx::TextureDesc depth;
-        depth.width = layout.width();
-        depth.height = layout.height();
-        depth.format = gfx::PixelFormat::Depth;
-        depth.renderTarget = true;
-        depth.filter = gfx::Filter::Nearest;
-        depth.mipLevels = 1;
-        depth.label = "virtual shadow depth atlas";
-        atlas_ = gpu.createTexture(depth);
-        if (!atlas_.valid()) return false;
-        // Initialize all array layers explicitly through the existing table
-        // uploader. Until every row is uploaded, no binding can escape.
-        tableGpu_ = table_.createGpuTexture(gpu, true);
-        if (!tableGpu_.valid()) return false;
-        gfx::ShaderDesc shader;
-        shader.glslVertex = page_views::clear::kVertex;
-        shader.glslFragment = page_views::clear::kFragment;
-        shader.msl = page_views::clear::kMetal;
-        shader.uniformSlots = 0;
-        shader.requireLinkedProgram = true;
-        shader.label = "virtual shadow page clear";
-        clearShader_ = gpu.createShader(shader);
-        if (!clearShader_.valid()) return false;
-        gfx::PipelineDesc pipe;
-        pipe.shader = clearShader_;
-        pipe.attrs[0] = {0,gfx::VertexFormat::Float2,0};
-        pipe.attrCount = 1;
-        pipe.stride = 2 * sizeof(float);
-        pipe.depthOnly = true;
-        pipe.colorWrite = false;
-        pipe.depthTest = pipe.depthWrite = pipe.depthAlwaysWrite = true;
-        pipe.cull = gfx::CullMode::None;
-        pipe.label = "virtual shadow page depth overwrite";
-        clearPipe_ = gpu.createPipeline(pipe);
-        if (!clearPipe_.valid()) return false;
-        clearVB_ = gpu.createBuffer({gfx::BufferType::Vertex,gfx::Usage::Immutable,
-            sizeof(virtual_shadow_detail::clearVertices),virtual_shadow_detail::clearVertices,"virtual shadow clear vertices"});
-        clearIB_ = gpu.createBuffer({gfx::BufferType::Index,gfx::Usage::Immutable,
-            sizeof(virtual_shadow_detail::clearIndices),virtual_shadow_detail::clearIndices,"virtual shadow clear indices"});
-        ready_ = clearVB_.valid() && clearIB_.valid();
+        // All rows of the table are uploaded before any binding can escape.
+        if (!card_.make(gpu,layout,Policy::tilesX,Policy::tilesY,Policy::layers)) return false;
+        ready_ = true;
         snapshotStats();
         return ready_;
     }
@@ -248,17 +216,17 @@ public:
         // Partial table flush is never sampleable.
         table_.rebuild(cache_.residency());
         if (table_.pendingRows())
-            stats_.tableUploadBytes = table_.flush(gpu,tableGpu_,tableBytes);
+            stats_.tableUploadBytes = table_.flush(gpu,card_.table(),tableBytes);
         snapshotStats();
         stats_.tableReady = table_.pendingRows() == 0 && gpu.gpuHealthy();
         stats_.sampleable = stats_.tableReady && atlasInitialized_ && stats_.residentPages > 0;
         if (!stats_.sampleable) return {};
-        return {atlas_,tableGpu_,layout_,frame,fence,gpu.info().renderTargetFlipY};
+        return {card_.depth(),card_.table(),layout_,frame,fence,gpu.info().renderTargetFlipY};
     }
 
     // Diagnostic-only: never bind this raw handle for shading. The normal
     // sample path must use the valid binding returned by update().
-    gfx::TextureHandle depthForReadback() const { return atlasInitialized_ ? atlas_ : gfx::TextureHandle{}; }
+    gfx::TextureHandle depthForReadback() const { return atlasInitialized_ ? card_.depth() : gfx::TextureHandle{}; }
 
     // Caller MUST have already established the renderer's device-idle
     // barrier, including pending readback/timing callbacks. No hidden waits.
@@ -266,12 +234,7 @@ public:
         if (!device_) return;
         auto& gpu = *device_;
         if (timingTag_) gpu.gpuScopeTimingRouter().cancel(timingTag_);
-        if (clearPipe_.valid()) gpu.destroyPipeline(clearPipe_);
-        if (clearShader_.valid()) gpu.destroyShader(clearShader_);
-        if (clearVB_.valid()) gpu.destroyBuffer(clearVB_);
-        if (clearIB_.valid()) gpu.destroyBuffer(clearIB_);
-        if (atlas_.valid()) gpu.destroyTexture(atlas_);
-        if (tableGpu_.valid()) gpu.destroyTexture(tableGpu_);
+        card_.drop(gpu);
         if (budget_ && chargedBytes_) budget_->retire(chargedBytes_,0);
         budget_.reset();
         chargedBytes_ = 0;
@@ -279,8 +242,7 @@ public:
         table_.clear();
         jobs_.clear();
         pending_.clear();
-        clearPipe_ = {}; clearShader_ = {}; clearVB_ = {}; clearIB_ = {};
-        atlas_ = {}; tableGpu_ = {}; layout_ = {};
+        layout_ = {};
         timingTag_ = timingFence_ = lastUpdateFence_ = 0;
         atlasInitialized_ = ready_ = false;
         stats_ = {};
@@ -300,7 +262,7 @@ private:
         stats_.pendingPages = s.pending;
         stats_.evictions = s.evictions;
         stats_.depthBytesEstimate = layout_.depthBytes();
-        stats_.tableBytes = tableGpu_.valid() ? tableBytes : 0;
+        stats_.tableBytes = card_.table().valid() ? tableBytes : 0;
         stats_.chargedBytes = chargedBytes_;
     }
     void collectTiming() {
@@ -321,59 +283,39 @@ private:
             }
         }
     }
-    bool clearTile(const gfx::Rect& rect) {
-        auto& gpu = *device_;
-        gpu.setViewport(rect);
-        gpu.setScissor(rect);
-        if (!gpu.setPipelineChecked(clearPipe_)) return false;
-        gpu.setVertexBuffer(clearVB_);
-        gpu.setIndexBuffer(clearIB_);
-        return gpu.drawIndexedChecked(3,0,0,1,true);
-    }
     void encodePages(uint64_t fence, const DrawPage& draw) {
         auto& gpu = *device_;
-        gfx::RenderTargetPassDesc pass;
-        pass.depth.texture = atlas_;
-        pass.depth.clear = !atlasInitialized_;
-        pass.clearDepth = 1;
-        pass.requireLinkedPrograms = true;
         bool timed = false;
         if (!timingTag_) {
             timingTag_ = gpu.gpuScopeTimingRouter().begin(gpu);
             timed = timingTag_ != 0;
             if (timed) timingFence_ = fence;
         }
-        if (!gpu.beginRenderTargets(pass)) {
-            if (timed) { gpu.endGpuScope(); gpu.gpuScopeTimingRouter().cancel(timingTag_); timingTag_ = timingFence_ = 0; }
+        // The whole atlas is cleared once, before any page is resident. Later passes keep the depth that is there.
+        slots_.clear();
+        for (const auto& job : jobs_) slots_.push_back(job.allocation.physicalSlice);
+        drawn_.resize(jobs_.size());
+        const bool begun = card_.pages(gpu,slots_,layout_.columns,!atlasInitialized_,drawn_,[&](int i) {
+            const auto& job = jobs_[size_t(i)];
+            try { return draw(gpu,{job.page,Policy::rasterBounds(job.page),layout_.pageRect(job.allocation.physicalSlice)}); }
+            catch (...) { return false; }
+        });
+        if (timed) gpu.endGpuScope();
+        if (!begun) {
+            if (timed) { gpu.gpuScopeTimingRouter().cancel(timingTag_); timingTag_ = timingFence_ = 0; }
             good_.assign(jobs_.size(),0);
             cache_.finish(jobs_,good_);
             stats_.pagesFailed += jobs_.size();
             return;
         }
-        // A whole-atlas clear is needed once, only before any resident
-        // pages exist. Every later batch loads existing depth and clears
-        // precisely the tiles that it will overwrite.
-        const bool initial = !atlasInitialized_;
         atlasInitialized_ = true;
-        for (const auto& job : jobs_) {
-            const auto rect = layout_.pageRect(job.allocation.physicalSlice);
-            bool encoded = rect.w > 0 && gpu.gpuHealthy();
-            try {
-                if (encoded) {
-                    if (initial) { gpu.setViewport(rect); gpu.setScissor(rect); }
-                    else encoded = clearTile(rect);
-                }
-                if (encoded) encoded = draw(gpu,{job.page,Policy::rasterBounds(job.page),rect});
-            } catch (...) { encoded = false; }
-            // Even a rejected callback may have recorded a partial write.
-            // Retain its pending ownership until the same fence completes.
-            pending_.push_back({job,fence,encoded});
-            if (encoded) ++stats_.pagesRendered;
+        // Even a rejected callback may have recorded a partial write.
+        // Retain its pending ownership until the same fence completes.
+        for (size_t i = 0; i < jobs_.size(); ++i) {
+            pending_.push_back({jobs_[i],fence,drawn_[i]!=0});
+            if (drawn_[i]) ++stats_.pagesRendered;
             else ++stats_.pagesFailed;
         }
-        gpu.setScissor({});
-        gpu.endPass();
-        if (timed) gpu.endGpuScope();
     }
     gfx::Device* device_ = nullptr;
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
@@ -381,10 +323,8 @@ private:
     VirtualShadowAtlasLayout layout_;
     VirtualShadowPageCache<Policy> cache_;
     gfx::VirtualTexturePageTable table_;
-    gfx::TextureHandle atlas_,tableGpu_;
-    gfx::ShaderHandle clearShader_;
-    gfx::PipelineHandle clearPipe_;
-    gfx::BufferHandle clearVB_,clearIB_;
+    VirtualShadowAtlasCard card_;
+    std::vector<int> slots_,drawn_;
     std::vector<Job> jobs_,done_;
     std::vector<uint8_t> good_;
     std::vector<Pending> pending_;

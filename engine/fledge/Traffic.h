@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace nemi {
@@ -39,5 +40,19 @@ template <class S> std::vector<BasicVec2<S>> roadBend(BasicVec2<S> a, BasicVec2<
 void walkField(int32_t wide, int32_t high, std::span<const uint8_t> walk, int32_t start, std::span<int32_t> steps, std::span<int32_t> before, int32_t most);
 // Empty if there is no way.
 std::vector<int32_t> walkWay(int32_t wide, int32_t high, std::span<const uint8_t> walk, int32_t start, int32_t goal, std::span<int32_t> seen, int32_t stamp, std::span<int32_t> steps, std::span<int32_t> before, int32_t most);
+
+// The exit of a junction towards a road over wide roads (traffic_ways.fdg).
+struct DetourRoad {
+    int32_t low, high; // the junctions at its ends, -1: none
+    bool lanes, wide;
+};
+int32_t wideExit(std::span<const DetourRoad> roads, int32_t junctions, std::span<const int32_t> sides, int32_t here, int32_t entered, int32_t from, int32_t destination, int32_t usual);
+
+// A short way around what blocks the road, empty if there is none.
+template <class S> struct RoadAround {
+    S step, near, leg;
+    int32_t radius, looks;
+};
+template <class S> std::vector<BasicVec2<S>> roadAround(BasicVec2<S> start, BasicVec2<S> goal, const RoadAround<std::type_identity_t<S>>& how, bool (*clear)(void*, std::type_identity_t<S>, std::type_identity_t<S>), void* asked);
 
 } // namespace nemi::fledge

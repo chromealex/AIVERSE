@@ -1,0 +1,219 @@
+// What a tree over boxes on the graphics device needs after its boxes changed (nothing, new boxes for some leaves, for all, or a new tree), and
+// when a trial of it beside the usual way may start. The tree itself is box_trees.fdg, what the ways cost route_costs.fdg.
+use box_tests
+
+
+const REFUSED = 0
+const REBUILD = 1
+const FULL_REFIT = 2
+const DIRTY_REFIT = 3
+const REUSE = 4
+
+const MOST = 4096 // boxes
+const _LAST: u64 = 0xFFFFFFFFFFFFFFFF
+
+// Versions of what the owner gave: `storage` moves on when others wrote into the memory of the tree, `topology` when boxes changed places or
+// their space did, `geometry` with every change of a box; `previous` is the geometry that a list of changed boxes counts from.
+value struct MortonStamp {
+	scene, storage, topology, geometry, previous: u64
+	count: u32
+}
+
+value struct MortonUpdate {
+	stamp: MortonStamp
+	dirty: u32
+	complete: bool // the list of changed boxes has all of them
+	rebuild: bool
+}
+
+fn valid(s: MortonStamp) -> bool = s.scene>0&&s.storage>0&&s.topology>0&&s.geometry>0&&s.count>0&&s.previous<s.geometry
+
+// `ready`: the memory still holds the tree of `old`. That an eighth of the boxes is the most to mend one by one is a guess, not a measurement.
+fn choose(ready: bool, old: MortonStamp, next: MortonUpdate) -> int {
+	let s = next.stamp
+	if !valid(s)||next.dirty>s.count { return REFUSED }
+	let same = old.scene==s.scene&&old.storage==s.storage&&old.topology==s.topology&&old.count==s.count
+	if !ready||!same||next.rebuild||s.geometry<old.geometry { return REBUILD }
+	if s.geometry==old.geometry { return next.dirty>0 ? REFUSED : REUSE }
+	if next.complete&&s.previous==old.geometry {
+		if next.dirty==0 { return REUSE }
+		if next.dirty<=s.count/8 { return DIRTY_REFIT }
+	}
+	return FULL_REFIT
+}
+
+// Whether the graphics device is through with `last`; 0 for `done` is unknown.
+fn finished(last, done: u64) -> bool = last==0||done!=0&&done>=last
+
+fn holds(space, box: [f32], at: int) -> bool {
+	if !box_tests.sane(space, 0)||!box_tests.sane(box, at) { return false }
+	for a in 0..3 {
+		if box[at+a]<space[a]||box[at+4+a]>space[4+a] { return false }
+	}
+	return true
+}
+
+fn _alike(a: [f32], i: int, b: [f32], j: int) -> bool {
+	for k in 0..8 {
+		if a[i+k]!=b[j+k] { return false }
+	}
+	return true
+}
+
+// A quarter of its size more on every side, at least 1, so that things can move a while before the space changes.
+fn padded(b: [f32]) {
+	for a in 0..3 {
+		let pad = max(1.0, (f64(b[a+4])-f64(b[a]))*0.25)
+		let most = f64(box_tests.LIMIT)
+		let low = f64(b[a])-pad
+		let high = f64(b[a+4])+pad
+		b[a] = max(-box_tests.LIMIT, box_tests.below(f32(max(-most, low))))
+		b[a+4] = min(box_tests.LIMIT, box_tests.above(f32(min(most, high))))
+	}
+	b[3] = 0.0
+	b[7] = 0.0
+}
+
+// What the owner has: two numbers for each box, its name (not 0, no other has it) and its part; the boxes; which source they are from.
+struct Boxes {
+	names: [u64]
+	boxes: [f32]
+	source: u64
+}
+
+// The step from what the tree in one storage last held, `old`, to `now`. `space` has the space of the old tree and gets the new one, `dirty` the
+// numbers of the changed boxes. None if `now` cannot be taken; then nothing is written.
+fn propose(old: Boxes, stamp: MortonStamp, now: Boxes, scene, storage: u64, space: [f32], dirty: [u32]) -> MortonUpdate? {
+	let n = len(now.boxes)/8
+	if scene==0||storage==0||now.source==0||n==0||n>MOST||len(now.names)!=2*n { return none }
+	let sorted = array(n, u64(0))
+	let tight = now.boxes[0..8]
+	for i in 0..n {
+		let at = 8*i
+		sorted[i] = now.names[2*i]
+		if sorted[i]==0||!box_tests.sane(now.boxes, at)||now.boxes[at+3]!=0.0||now.boxes[at+7]!=0.0 { return none }
+		for a in 0..3 {
+			tight[a] = min(tight[a], now.boxes[at+a])
+			tight[a+4] = max(tight[a+4], now.boxes[at+a+4])
+		}
+	}
+	sort(sorted)
+	for i in 1..n {
+		if sorted[i]==sorted[i-1] { return none }
+	}
+	let warm = valid(stamp)&&stamp.scene==scene&&stamp.storage==storage
+	var same = warm&&old.source==now.source&&stamp.count==n&&len(old.names)>=2*n&&len(old.boxes)>=8*n
+	if same {
+		for i in 0..2*n {
+			if old.names[i]!=now.names[i] {
+				same = false
+				break
+			}
+		}
+	}
+	if same { same = holds(space, tight, 0) }
+	var changed = 0
+	if same {
+		for i in 0..n {
+			if !_alike(old.boxes, 8*i, now.boxes, 8*i) { changed += 1 }
+		}
+	} else {
+		padded(tight)
+	}
+	var s = MortonStamp { scene, storage, topology: 1, geometry: 1, previous: 0, count: n }
+	if warm {
+		let new = !same||changed>0
+		if !same&&stamp.topology==_LAST||new&&stamp.geometry==_LAST { return none }
+		s.topology = same ? stamp.topology : stamp.topology+1
+		s.geometry = new ? stamp.geometry+1 : stamp.geometry
+		s.previous = new ? stamp.geometry : stamp.previous
+	}
+	if same {
+		var k = 0
+		for i in 0..n {
+			if !_alike(old.boxes, 8*i, now.boxes, 8*i) {
+				dirty[k] = i
+				k += 1
+			}
+		}
+	} else {
+		for i in 0..8 { space[i] = tight[i] }
+	}
+	return MortonUpdate { stamp: s, dirty: changed, complete: same, rebuild: !same }
+}
+
+// Trials: how often, and how much work one may be. It counts work that is asked for, not milliseconds of the device.
+value struct TrialLimits {
+	visits, bytes: u64 // most nodes to look at, most to read back
+	gap, tries, window, instances: u32 // frames between two; at most `tries` in `window` frames
+}
+
+value struct TrialState {
+	window, last: u64
+	tries: u32
+}
+
+fn trials_fine(l: TrialLimits) -> bool {
+	return l.gap>0&&l.window>0&&l.tries>0&&l.tries<=l.window&&l.instances>=2&&l.instances<=16&&l.visits>0&&l.bytes>0
+}
+
+// Also a trial that fails afterwards counts. `ranges`: the most that one instance may draw.
+fn reserve(state: [TrialState], l: TrialLimits, frame: u64, instances: long, nodes: u64, ranges: long) -> bool {
+	var s = state[0]
+	if !trials_fine(l)||frame<=s.last||instances<2||instances>l.instances||nodes==0||ranges==0||ranges>2048 { return false }
+	if nodes>l.visits/u64(instances)||16+u64(ranges)*(32+20)>l.bytes/u64(instances) { return false }
+	if s.last>0&&frame-s.last<u64(l.gap) { return false }
+	if s.window==0||frame-s.window>=u64(l.window) {
+		s.window = frame
+		s.tries = 0
+	}
+	if s.tries>=l.tries {
+		state[0] = TrialState { window: s.window, last: s.last, tries: s.tries }
+		return false
+	}
+	state[0] = TrialState { window: s.window, last: frame, tries: s.tries+1 }
+	return true
+}
+
+fn _none() -> MortonUpdate {
+	let nothing = MortonStamp { scene: 0, storage: 0, topology: 0, geometry: 0, previous: 0, count: 0 }
+	return MortonUpdate { stamp: nothing, dirty: 0, complete: false, rebuild: false }
+}
+
+test "steps of a tree" {
+	let names = array(32, u64(0))
+	let boxes = array(128, f32(0.0))
+	for i in 0..16 {
+		names[2*i] = u64(i+1)
+		boxes[8*i] = f32(i)
+		boxes[8*i+4] = f32(i)+0.5
+		boxes[8*i+5] = 1.0
+		boxes[8*i+6] = 1.0
+	}
+	let space = array(8, f32(0.0))
+	let dirty: [u32] = array(16, 0)
+	let nothing = MortonStamp { scene: 0, storage: 0, topology: 0, geometry: 0, previous: 0, count: 0 }
+	let first = propose(Boxes { names: [], boxes: [], source: 0 }, nothing, Boxes { names, boxes, source: 1 }, 1, 1, space, dirty)??_none()
+	assert choose(false, nothing, first)==REBUILD
+	assert space[0]<-3.8&&space[0]>-3.9
+	let old = Boxes { names, boxes: copy(boxes), source: 1 }
+	let again = propose(old, first.stamp, Boxes { names, boxes, source: 1 }, 1, 1, space, dirty)??_none()
+	assert choose(true, first.stamp, again)==REUSE
+	boxes[24] += 0.125
+	let one = propose(old, first.stamp, Boxes { names, boxes, source: 1 }, 1, 1, space, dirty)??_none()
+	assert one.dirty==1&&dirty[0]==3&&choose(true, first.stamp, one)==DIRTY_REFIT
+	assert choose(false, first.stamp, one)==REBUILD
+	names[2] = 1
+	assert propose(old, first.stamp, Boxes { names, boxes, source: 1 }, 1, 1, space, dirty)==none
+}
+
+test "trials" {
+	let state = [TrialState { window: 0, last: 0, tries: 0 }]
+	let l = TrialLimits { visits: 64, bytes: 1024, gap: 3, tries: 2, window: 16, instances: 4 }
+	assert !reserve(state, l, 1, 4, 17, 4)
+	assert reserve(state, l, 1, 4, 16, 4)
+	assert !reserve(state, l, 3, 4, 16, 4)
+	assert reserve(state, l, 4, 4, 16, 4)
+	assert !reserve(state, l, 16, 4, 16, 4)
+	assert reserve(state, l, 17, 4, 16, 4)
+}

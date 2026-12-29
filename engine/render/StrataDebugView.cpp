@@ -1,89 +1,48 @@
+// Calls engine/fledge/strata_debug.fdg.
 #include "StrataDebugView.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <utility>
 
 namespace nemi::render::strata {
+using namespace fledge::detail;
 namespace {
+static_assert(sizeof(float3) == sizeof(::vec3) && sizeof(mat4) == sizeof(::mat4));
 
-float clamp01(float v) { return std::isfinite(v) ? std::min(1.f, std::max(0.f, v)) : 0.f; }
-
-// HSV (s=0.75, v=0.95) to RGB, hue in [0,1).
-uint32_t hueColor(float hue, float alpha) {
-    hue = hue - std::floor(hue);
-    const float s = .75f, v = .95f;
-    const float h = hue * 6.f;
-    const int sector = int(h) % 6;
-    const float f = h - std::floor(h);
-    const float p = v * (1.f - s), q = v * (1.f - s * f), t = v * (1.f - s * (1.f - f));
-    float r = v, g = t, b = p;
-    switch (sector) {
-    case 1: r = q; g = v; b = p; break;
-    case 2: r = p; g = v; b = t; break;
-    case 3: r = p; g = q; b = v; break;
-    case 4: r = t; g = p; b = v; break;
-    case 5: r = v; g = p; b = q; break;
-    default: break;
-    }
-    return debugPackRgba(r, g, b, alpha);
-}
-
-uint32_t hash32(uint32_t x) {
-    x ^= x >> 16; x *= 0x7feb352du;
-    x ^= x >> 15; x *= 0x846ca68bu;
-    x ^= x >> 16;
-    return x;
-}
-
-// Coarse-to-fine ramp: red (root) -> yellow -> green -> cyan -> blue (leaf).
-uint32_t rampColor(float t, float alpha) { return hueColor(clamp01(t) * (2.f / 3.f), alpha); }
-
-bool takeLine(const DebugViewOptions& o, DebugDrawStats& s) {
-    if (s.lines >= o.maxLines) { ++s.truncated; return false; }
-    ++s.lines;
-    return true;
-}
-bool takeTriangle(const DebugViewOptions& o, DebugDrawStats& s) {
-    if (s.triangles >= o.maxTriangles) { ++s.truncated; return false; }
-    ++s.triangles;
-    return true;
-}
+float3 place(::vec3 p) { return {p.x, p.y, p.z}; }
+fl_arr_int rows(const Asset& g) { return {reinterpret_cast<int32_t*>(const_cast<ClusterNode*>(g.nodes.data())), int64_t(g.nodes.size() * 7)}; }
+fl_arr_f32 numbers(const Asset& g) { return {reinterpret_cast<float*>(const_cast<ClusterNode*>(g.nodes.data())), int64_t(g.nodes.size() * 7)}; }
 
 struct Hierarchy {
     std::vector<uint32_t> depth;
-    uint32_t maxDepth = 0;
-    float maxError = 0.f;
+    StrataDepths all{-1, 0.f}; // -1: the tree is wrong
+    bool ready = false;
 };
 
-bool buildHierarchy(const Asset& g, Hierarchy& h) {
-    h.depth.assign(g.nodes.size(), invalidNode);
-    std::vector<uint32_t> pending(g.roots.begin(), g.roots.end());
-    for (const uint32_t root : g.roots) {
-        if (root >= g.nodes.size()) return false;
-        h.depth[root] = 0;
-    }
-    // Bounded walk: every node is visited at most once (malformed DAGs stop).
-    while (!pending.empty()) {
-        const uint32_t n = pending.back();
-        pending.pop_back();
-        const auto& node = g.nodes[n];
-        if (node.childCount && (node.firstChild >= g.nodes.size() ||
-                                node.childCount > g.nodes.size() - node.firstChild))
-            return false;
-        for (uint32_t c = 0; c < node.childCount; ++c) {
-            const uint32_t child = node.firstChild + c;
-            if (h.depth[child] != invalidNode) continue;
-            h.depth[child] = h.depth[n] + 1;
-            h.maxDepth = std::max(h.maxDepth, h.depth[child]);
-            pending.push_back(child);
-        }
-    }
-    for (const auto& node : g.nodes)
-        if (std::isfinite(node.geometricError))
-            h.maxError = std::max(h.maxError, node.geometricError);
-    return true;
+void measure(const Asset& g, Hierarchy& h) {
+    if (std::exchange(h.ready, true) || g.nodes.size() > kMost / 7) return;
+    h.depth.resize(g.nodes.size());
+    h.all = nemi_fdg_strata_depths(rows(g), numbers(g), view(g.roots), view(h.depth));
 }
 
+// The counts of a frame as Fledge has them.
+struct Counts {
+    DebugDrawStats& stats;
+    StrataDrawn now{int64_t(stats.lines), int64_t(stats.triangles), int64_t(stats.truncated), int64_t(stats.wireframeUnavailable)};
+    ~Counts() {
+        stats.lines = uint64_t(now.lines);
+        stats.triangles = uint64_t(now.triangles);
+        stats.truncated = uint64_t(now.left);
+        stats.wireframeUnavailable = uint64_t(now.bare);
+    }
+};
+void drawLine(void* sink, ::vec3 a, ::vec3 b, int64_t rgba) { static_cast<DebugSink*>(sink)->line(place(a), place(b), uint32_t(rgba)); }
+void drawTriangle(void* sink, ::vec3 a, ::vec3 b, ::vec3 c, int64_t rgba) {
+    static_cast<DebugSink*>(sink)->triangle(place(a), place(b), place(c), uint32_t(rgba));
+}
 } // namespace
 
 bool validDebugViewOptions(const DebugViewOptions& o) {
@@ -101,10 +60,7 @@ bool captureDebugGeometry(const Model& source, DebugGeometry& out) {
     return true;
 }
 
-uint32_t debugPackRgba(float r, float g, float b, float a) {
-    const auto q = [](float v) { return uint32_t(std::lround(clamp01(v) * 255.f)); };
-    return q(r) | (q(g) << 8) | (q(b) << 16) | (q(a) << 24);
-}
+uint32_t debugPackRgba(float r, float g, float b, float a) { return uint32_t(nemi_fdg_strata_color(r, g, b, a)); }
 
 uint32_t debugRouteColor(DebugRoute route) {
     switch (route) {
@@ -119,33 +75,14 @@ uint32_t debugRouteColor(DebugRoute route) {
 uint32_t debugClusterColor(DebugColorMode mode, uint32_t primitive, uint32_t node,
                            uint32_t depth, uint32_t maxDepth, float error,
                            float maxError, float alpha) {
-    switch (mode) {
-    case DebugColorMode::LodDepth:
-        return rampColor(maxDepth ? float(depth) / float(maxDepth) : 1.f, alpha);
-    case DebugColorMode::Error: {
-        // Low error (fine) = blue, high error (coarse) = red, log scale.
-        const float t = maxError > 0.f && error > 0.f
-            ? std::log1p(error * 1000.f / maxError) / std::log1p(1000.f) : 0.f;
-        return rampColor(1.f - t, alpha);
-    }
-    case DebugColorMode::Material:
-        return hueColor(float(hash32(primitive * 0x9e3779b9u + 1u) & 0xffffu) / 65536.f, alpha);
-    case DebugColorMode::Cluster: break;
-    }
-    return hueColor(float(hash32(node * 0x85ebca6bu ^ (primitive + 0x27d4eb2fu)) & 0xffffu) / 65536.f,
-                    alpha);
+    return uint32_t(nemi_fdg_strata_cluster_color(int32_t(mode), int32_t(primitive), int32_t(node), int32_t(depth), int32_t(maxDepth), error, maxError, alpha));
 }
 
 void emitDebugBox(DebugSink& sink, const mat4& world, float3 mn, float3 mx, uint32_t rgba,
                   const DebugViewOptions& options, DebugDrawStats& stats) {
-    float3 c[8];
-    for (int i = 0; i < 8; ++i)
-        c[i] = world.transformPoint({(i & 1) ? mx.x : mn.x, (i & 2) ? mx.y : mn.y,
-                                     (i & 4) ? mx.z : mn.z});
-    static constexpr int edges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3},
-                                         {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-    for (const auto& e : edges)
-        if (takeLine(options, stats)) sink.line(c[e[0]], c[e[1]], rgba);
+    const SmallMemory memory;
+    Counts counts{stats};
+    counts.now = nemi_fdg_strata_draw_box(std::bit_cast<::mat4>(world), {mn.x, mn.y, mn.z}, {mx.x, mx.y, mx.z}, rgba, options.maxLines, counts.now, {drawLine, &sink});
 }
 
 void emitSelectedClusters(DebugSink& sink, const ModelAsset& asset, const Model& source,
@@ -154,58 +91,29 @@ void emitSelectedClusters(DebugSink& sink, const ModelAsset& asset, const Model&
                           const DebugViewOptions& options, DebugDrawStats& stats) {
     if (!options.enabled || selection.empty()) return;
     std::vector<Hierarchy> hierarchies(asset.primitives.size());
-    std::vector<uint8_t> hierarchyReady(asset.primitives.size(), 0);
-    const bool needTriangles = options.clusterWireframe || options.clusterFill;
+    const StrataLook look{options.maxLines, options.maxTriangles, int32_t(options.color), options.fillAlpha,
+                          options.clusterBounds, options.clusterWireframe, options.clusterFill};
+    const fl_arr_vec3 points = geometry && geometry->positions.size() <= kMost
+        ? fl_arr_vec3{reinterpret_cast<::vec3*>(const_cast<float3*>(geometry->positions.data())), int64_t(geometry->positions.size())} : fl_arr_vec3{};
+    std::vector<mat4> worlds;
+    const ThreadMemory memory;
+    Counts counts{stats};
     for (const auto& pick : selection) {
         if (pick.primitive >= asset.primitives.size()) continue;
         const auto& entry = asset.primitives[pick.primitive];
         const auto& g = entry.geometry;
         if (pick.node >= g.nodes.size() || pick.node >= g.bounds.size()) continue;
         auto& h = hierarchies[pick.primitive];
-        if (!hierarchyReady[pick.primitive]) {
-            if (!buildHierarchy(g, h)) h = {};
-            hierarchyReady[pick.primitive] = 1;
-        }
-        const auto& node = g.nodes[pick.node];
-        const uint32_t depth = pick.node < h.depth.size() && h.depth[pick.node] != invalidNode
-            ? h.depth[pick.node] : 0;
-        const uint32_t lineColor = debugClusterColor(options.color, pick.primitive, pick.node,
-                                                     depth, h.maxDepth, node.geometricError,
-                                                     h.maxError, 1.f);
-        const uint32_t fillColor = debugClusterColor(options.color, pick.primitive, pick.node,
-                                                     depth, h.maxDepth, node.geometricError,
-                                                     h.maxError, options.fillAlpha);
-        const bool haveTriangles = geometry && !geometry->positions.empty() &&
-            !g.indices.empty() && uint64_t(node.firstIndex) + node.indexCount <= g.indices.size();
-        if (needTriangles && !haveTriangles) ++stats.wireframeUnavailable;
+        measure(g, h);
+        const int32_t depth = h.depth.empty() ? 0 : std::max(int32_t(h.depth[pick.node]), 0);
         ++stats.clusters;
-        const auto& b = g.bounds[pick.node];
-        for (size_t n = 0; n < source.nodes.size() && n < source.bindWorld.size(); ++n) {
-            if (source.nodes[n].mesh != int(entry.mesh)) continue;
-            const mat4 world = instanceWorld * source.bindWorld[n];
-            if (options.clusterBounds)
-                emitDebugBox(sink, world, {b.min[0], b.min[1], b.min[2]},
-                             {b.max[0], b.max[1], b.max[2]}, lineColor, options, stats);
-            if (!needTriangles || !haveTriangles) continue;
-            const auto& positions = geometry->positions;
-            for (uint32_t t = 0; t + 2 < node.indexCount; t += 3) {
-                const uint32_t i0 = g.indices[node.firstIndex + t];
-                const uint32_t i1 = g.indices[node.firstIndex + t + 1];
-                const uint32_t i2 = g.indices[node.firstIndex + t + 2];
-                if (i0 >= positions.size() || i1 >= positions.size() || i2 >= positions.size())
-                    continue;
-                const float3 a = world.transformPoint(positions[i0]);
-                const float3 c = world.transformPoint(positions[i1]);
-                const float3 d = world.transformPoint(positions[i2]);
-                if (options.clusterFill && takeTriangle(options, stats))
-                    sink.triangle(a, c, d, fillColor);
-                if (options.clusterWireframe) {
-                    if (takeLine(options, stats)) sink.line(a, c, lineColor);
-                    if (takeLine(options, stats)) sink.line(c, d, lineColor);
-                    if (takeLine(options, stats)) sink.line(d, a, lineColor);
-                }
-            }
-        }
+        worlds.clear();
+        for (size_t n = 0; n < source.nodes.size() && n < source.bindWorld.size(); ++n)
+            if (source.nodes[n].mesh == int(entry.mesh)) worlds.push_back(instanceWorld * source.bindWorld[n]);
+        counts.now = nemi_fdg_strata_draw({int32_t(pick.primitive), int32_t(pick.node), depth, std::max(h.all.deepest, 0), h.all.worst}, rows(g), numbers(g),
+                                          {const_cast<float*>(g.bounds.data()->min), int64_t(g.bounds.size() * 6)}, view(g.indices), points,
+                                          {reinterpret_cast<::mat4*>(worlds.data()), int64_t(worlds.size())}, look, counts.now, {drawLine, &sink},
+                                          {drawTriangle, &sink});
     }
 }
 
@@ -213,22 +121,18 @@ SelectionDepthSummary summarizeSelectionDepth(const ModelAsset& asset,
                                               const std::vector<SelectedCluster>& selection) {
     SelectionDepthSummary out;
     std::vector<Hierarchy> hierarchies(asset.primitives.size());
-    std::vector<uint8_t> ready(asset.primitives.size(), 0);
     double depthSum = 0, coarseSum = 0;
+    const ThreadMemory memory;
     for (const auto& pick : selection) {
         if (pick.primitive >= asset.primitives.size()) continue;
-        const auto& g = asset.primitives[pick.primitive].geometry;
         auto& h = hierarchies[pick.primitive];
-        if (!ready[pick.primitive]) {
-            if (!buildHierarchy(g, h)) h = {};
-            ready[pick.primitive] = 1;
-        }
-        if (pick.node >= h.depth.size() || h.depth[pick.node] == invalidNode) continue;
+        measure(asset.primitives[pick.primitive].geometry, h);
+        if (h.all.deepest < 0 || pick.node >= h.depth.size() || h.depth[pick.node] == invalidNode) continue;
         const uint32_t depth = h.depth[pick.node];
-        const uint32_t coarse = h.maxDepth >= depth ? h.maxDepth - depth : 0;
+        const uint32_t coarse = uint32_t(h.all.deepest) - depth;
         out.minDepth = out.clusters ? std::min(out.minDepth, depth) : depth;
         out.maxDepth = std::max(out.maxDepth, depth);
-        out.hierarchyDepth = std::max(out.hierarchyDepth, h.maxDepth);
+        out.hierarchyDepth = std::max(out.hierarchyDepth, uint32_t(h.all.deepest));
         out.maxCoarseness = std::max(out.maxCoarseness, coarse);
         depthSum += depth;
         coarseSum += coarse;

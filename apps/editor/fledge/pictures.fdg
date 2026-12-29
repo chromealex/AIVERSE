@@ -44,13 +44,23 @@ fn averaged(from: Picture, w, h: int, mean: bool) -> [u8] {
 			let x0 = int(long(x)*from.w/w)
 			let x1 = mean ? max(x0+1, int(long(x+1)*from.w/w)) : x0+1
 			let count = long((y1-y0)*(x1-x0))
-			for c in 0..4 {
-				var sum: long = 0
-				for j in y0..y1 {
-					for i in x0..x1 { sum += int(from.px[(j*from.w+i)*4+c]) }
+			var r: long = count/2
+			var g = r
+			var b = r
+			var a = r
+			for j in y0..y1 {
+				for i in j*from.w+x0..j*from.w+x1 {
+					r += int(from.px[i*4])
+					g += int(from.px[i*4+1])
+					b += int(from.px[i*4+2])
+					a += int(from.px[i*4+3])
 				}
-				out[(y*w+x)*4+c] = int((sum+count/2)/count)
 			}
+			let at = (y*w+x)*4
+			out[at] = int(r/count)
+			out[at+1] = int(g/count)
+			out[at+2] = int(b/count)
+			out[at+3] = int(a/count)
 		}
 	}
 	return out

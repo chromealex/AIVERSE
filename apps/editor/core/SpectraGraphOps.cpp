@@ -28,8 +28,6 @@
 
 namespace nemi::editor {
 
-void registerSpectraFunctionOps(Workspace& ws); // reusable v2 function libraries
-
 namespace {
 namespace fs = std::filesystem;
 
@@ -1080,7 +1078,6 @@ void registerSpectraGraphOps(Workspace& ws) {
             }
             return ws.spectraPreview(command);
         });
-    registerSpectraFunctionOps(ws);
 }
 
 } // namespace nemi::editor

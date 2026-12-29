@@ -79,59 +79,10 @@ inline bool buildingAuthoredAperturePoses(
         // Store the original full-width slab as the closed reference.
         // This owner models one translating physical slab; use the
         // independent dual-leaf owner for paired sliding panels.
-        float x0=0,y0=0,z0=0,x1=0,y1=0,z1=0;
-        if(socket.kind==BuildingFeatureKind::Window){
-            // Closed lower sash of a double-hung window (inside the 0.06 m
-            // frame). Its two physical halves rise together by the sash
-            // height; the upper pane is static glazing of the shell.
-            const float plane=buildingSocketWallPlane(socket,W,D);
-            const float half=socket.width*0.5f-0.06f;
-            y0=socket.openingBottom+0.06f;
-            y1=socket.openingBottom+socket.height*0.5f;
-            if(!(half>0.f&&y1>y0))return fail("Invalid operable window sash");
-            switch(socket.side){
-                case BuildingFeatureSide::Front:
-                    x0=socket.x-half;x1=socket.x+half;z0=plane;z1=plane+0.36f;break;
-                case BuildingFeatureSide::Back:
-                    x0=socket.x-half;x1=socket.x+half;z0=plane-0.36f;z1=plane;break;
-                case BuildingFeatureSide::Left:
-                    x0=plane;x1=plane+0.36f;z0=socket.z-half;z1=socket.z+half;break;
-                case BuildingFeatureSide::Right:
-                    x0=plane-0.36f;x1=plane;z0=socket.z-half;z1=socket.z+half;break;
-            }
-        }else if(socket.kind==BuildingFeatureKind::SlidingRoof){
-            x0=socket.x-socket.width*0.5f;
-            x1=socket.x+socket.width*0.5f;
-            z0=socket.z-socket.depth*0.5f;
-            z1=socket.z+socket.depth*0.5f;
-            y0=H-0.28f;y1=H;
-        }else{
-            y0=socket.openingBottom;y1=y0+socket.height;
-            // The graph owns the local facade plane, including courtyard walls.
-            const float plane=buildingSocketWallPlane(socket,W,D);
-            switch(socket.side){
-                case BuildingFeatureSide::Front:
-                    x0=socket.x-socket.width*0.5f;
-                    x1=socket.x+socket.width*0.5f;
-                    z0=plane;z1=plane+0.36f;break;
-                case BuildingFeatureSide::Back:
-                    x0=socket.x-socket.width*0.5f;
-                    x1=socket.x+socket.width*0.5f;
-                    z0=plane-0.36f;z1=plane;break;
-                case BuildingFeatureSide::Left:
-                    x0=plane;x1=plane+0.36f;
-                    z0=socket.z-socket.width*0.5f;
-                    z1=socket.z+socket.width*0.5f;break;
-                case BuildingFeatureSide::Right:
-                    x0=plane-0.36f;x1=plane;
-                    z0=socket.z-socket.width*0.5f;
-                    z1=socket.z+socket.width*0.5f;break;
-            }
-        }
-        const Vec3 a=buildingLocalToWorld(x0,y0,z0,W,D,origin,yaw);
-        const Vec3 b=buildingLocalToWorld(x1,y1,z1,W,D,origin,yaw);
-        pose.bounds={{fxMin(a.x,b.x),fxMin(a.y,b.y),fxMin(a.z,b.z)},
-                       {fxMax(a.x,b.x),fxMax(a.y,b.y),fxMax(a.z,b.z)}};
+        std::array<float,6> opening{};
+        if(!buildingSocketOpening(socket,W,H,D,opening))
+            return fail("Invalid operable window sash");
+        pose.bounds=buildingBoxToWorld(opening,W,D,origin,yaw);
         staged.emplace(socket.id,std::move(pose));
     }
     std::vector<BuildingAperturePose> result;
@@ -415,17 +366,9 @@ private:
                  fxMax(a.max.z,b.max.z)}};
     }
     // Full-width conservative slab translates by its own horizontal span.
-    // All calculations are Fixed: no frame-dependent floating-point drift.
     static world::Bounds physicalBounds(const world::Bounds& original,
                                          uint16_t permille){
-        auto result=original;
-        const Real dx=original.max.x-original.min.x;
-        const Real dz=original.max.z-original.min.z;
-        const Real distance=(dx>=dz?dx:dz)*
-            Real::fromRatio(permille,1000);
-        if(dx>=dz){result.min.x+=distance;result.max.x+=distance;}
-        else{result.min.z+=distance;result.max.z+=distance;}
-        return result;
+        return buildingPaneSlab(original,permille);
     }
     struct Entry{
         BuildingAperturePose pose;

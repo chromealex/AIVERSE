@@ -66,14 +66,6 @@ struct HybridAoSoftwareScene {
    barycentricGuard>=0&&barycentricGuard<=0.01f&&parallelGuard>0&&parallelGuard<=0.01f;
  }
 };
-struct alignas(16) HybridAoSoftwareTraceParams {
- uint32_t counts[4]; // rays, triangles, nodes, max visits
- float originPadding[4]; // BVH local origin xyz; conservative AABB padding
- float settings[4]; // absolute distance error, max interval width, barycentric guard, parallel guard
- uint32_t traversal[4]; // absolute root node, instance capacity, atlas texels, history source
- float transmissionSettings[4]; // visibility/throughput interval tolerance, reserved
-};
-static_assert(sizeof(HybridAoSoftwareTraceParams)==80);
 inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false,bool alpha=false,bool transmission=false,bool nativePrefix=false){
  if((transmission&&!alpha)||(nativePrefix&&(!instanced||alpha||transmission||!dev.info().rayTracingHardware||
     (dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))))return {};
@@ -87,34 +79,7 @@ inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool inst
  return instanced?compute::createPipeline(dev,traceCopies(),"LumaWeave instanced software BVH AO")
   :compute::createPipeline(dev,trace(),"LumaWeave software BVH AO");
 }
-inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,const HybridAoSoftwareScene& s,
+bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,const HybridAoSoftwareScene& s,
  HybridLightingBuffer rays,HybridLightingBuffer output,uint32_t count,float error,float tolerance,uint64_t work,
- HybridLightingBuffer prefixRays={},HybridLightingBuffer prefixEvidence={},HybridLightingBuffer decisions={}){
- const bool nativePrefix=prefixRays.handle.valid()||prefixEvidence.handle.valid()||decisions.handle.valid()||
-   prefixRays.bytes||prefixEvidence.bytes||decisions.bytes;
- if(nativePrefix&&(!prefixRays.handle.valid()||!prefixEvidence.handle.valid()||!decisions.handle.valid()||s.historySource!=5||
-    !dev.info().rayTracingHardware||s.cutout()||s.transmission()))return false;
- if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!s.valid()||!count||
-  (s.submissionFence&&(s.submissionFence!=dev.gpuSubmissionFence()||s.submissionFence<=dev.gpuCompletedFence()))||
-  count>work/(s.visitWork()*s.maxVisits)||!(error>=s.distanceError&&error<=1e6f&&tolerance>=0&&tolerance<=1e6f))return false;
- HybridLightingBuffer b[]={s.triangles,s.nodes,rays,output,s.instances,
-  nativePrefix?prefixRays:s.alphaTriangles,nativePrefix?prefixEvidence:s.alphaTexels,decisions};
- const unsigned bindings=nativePrefix?8u:s.cutout()?7u:s.instanced()?5u:4u;
- uint64_t required[]={uint64_t(s.triangleCount)*48,uint64_t(s.nodeCount)*48,uint64_t(count)*32,uint64_t(count)*32,
-  uint64_t(s.instanceCount)*64,nativePrefix?uint64_t(count)*32:uint64_t(s.triangleCount)*64,
-  nativePrefix?uint64_t(count)*32:uint64_t(s.alphaTexelCount)*4,uint64_t(count)*4};
- for(unsigned i=0;i<bindings;++i){
-  if(i==4&&!s.instanced())continue;
-  gfx::BufferInfo info{};
-  if(!b[i].handle.valid()||b[i].bytes<required[i]||!dev.bufferInfo(b[i].handle,info)||info.logicalBytes<required[i])return false;
-  for(unsigned j=0;j<i;++j)if(b[j].handle.valid()&&b[i].handle.id==b[j].handle.id)return false;
- }
- HybridAoSoftwareTraceParams u{{count,s.triangleCount,s.nodeCount,s.maxVisits},
-  {s.origin[0],s.origin[1],s.origin[2],s.boundsPadding},{error,tolerance,s.barycentricGuard,s.parallelGuard},{s.rootIndex,s.instanceCount,s.alphaTexelCount,s.historySource},
-  {s.transmissionTolerance,0,0,0}};
- if(!dev.beginCompute(p))return false;
- struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
- for(unsigned i=0,slot=0;i<bindings;++i)if(i!=4||s.instanced())dev.setComputeBuffer(int(slot++),b[i].handle);
- dev.setComputeUniforms(&u,sizeof u);return dev.dispatchChecked(count);
-}
+ HybridLightingBuffer prefixRays={},HybridLightingBuffer prefixEvidence={},HybridLightingBuffer decisions={});
 }

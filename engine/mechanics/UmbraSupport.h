@@ -16,40 +16,9 @@ template<class S> struct BasicSupport {
 };
 using Support = BasicSupport<Real>;
 
-template<class S> bool valid(const BasicSupport<S>& s) {
-    const auto inside = [](S v) { return v >= S::fromInt(-4224) && v <= S::fromInt(4224); };
-    return checkedContour(s.before) && checkedContour(s.after) && inside(s.foot.x) && inside(s.foot.y)
-        && s.halfWidth >= S::fromRatio(1,100) && s.halfWidth <= S::fromInt(16);
-}
-
-namespace detail {
-template<class S> S cross(BasicVec2<S> a, BasicVec2<S> b) { return a.x*b.y - a.y*b.x; }
-template<class S> bool fits(const BasicContour<S>& c, BasicVec2<S> foot, S half, bool reversed) {
-    const auto edge = [&](BasicVec2<S> a, BasicVec2<S> b) {
-        const auto d = b - a;
-        const S side = cross(d,foot - a);
-        return (reversed ? -side : side) >= (fxAbs(d.x) + fxAbs(d.y)) * half;
-    };
-    return edge(c[0],c[1]) && edge(c[1],c[2]) && edge(c[2],c[0]);
-}
-} // namespace detail
-
-// SIMD: exempt — a single contact with three dependent edge tests, no CPU traversal.
-template<class S> std::optional<BasicVec2<S>> carry(const BasicSupport<S>& s) {
-    if (!valid(s)) return {};
-    const auto& a = s.before;
-    const auto& b = s.after;
-    const auto e = a[1]-a[0], f = a[2]-a[0], p = s.foot-a[0];
-    const S area = detail::cross(e,f);
-    const bool reversed = area < S{};
-    if ((detail::cross(b[1]-b[0],b[2]-b[0]) < S{}) != reversed ||
-        !detail::fits(a,s.foot,s.halfWidth,reversed)) return {};
-    const S u = detail::cross(p,f) / area, v = detail::cross(e,p) / area;
-    const auto d = b[0]-a[0];
-    const auto delta = d + (b[1]-a[1]-d)*u + (b[2]-a[2]-d)*v;
-    if (!detail::fits(b,s.foot+delta,s.halfWidth,reversed)) return {};
-    return delta;
-}
+template<class S> bool valid(const BasicSupport<S>& s);
+// How far the foot goes with the shadow, nothing when it does not stand on it before and after.
+template<class S> std::optional<BasicVec2<S>> carry(const BasicSupport<S>& s);
 
 // Ordered contact reduction only. Feed the chosen delta through the host sweep
 // before locomotion. A missing or blocked contact must not assert grounding.

@@ -104,46 +104,7 @@ inline gfx::ComputeHandle createHybridAoComposite(gfx::Device& dev){
  if(!hybridAoCompositeBackend(dev))return {};
  return compute::createPortablePicturePipeline(dev,compute::ao_screen::apply(),"Hybrid guided AO diffuse replacement");
 }
-inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeline,
+bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeline,
  gfx::TextureHandle scene,gfx::TextureHandle depth,gfx::TextureHandle surface,
- HybridLightingBuffer ao,const HybridAoCompositeInput& input,const HybridAoCompositeUniforms& u){
- uint64_t n=uint64_t(u.extent[2])*u.extent[3];
- if(!pipeline.valid()||!input.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||
-  u.extent[0]!=input.width||u.extent[1]!=input.height||!n||u.extent[2]>input.width||
-  u.extent[3]>input.height||!ao.handle.valid()||u.flags[3]>1||n>UINT32_MAX/5||
-  n>ao.bytes/(u.flags[3]?sizeof(HybridAoHistoryPixel):sizeof(HybridAoWeightedResult))||
-  u.flags[0]>1||u.flags[1]>1||u.flags[2]!=(input.darkenOnly?1u:0u)||u.depthSettings[1]!=(input.referenceSurface.valid()?1.f:0.f)||!(u.depthSettings[0]>=0&&u.depthSettings[0]<=1)||
-  u.settings[0]!=input.strength||u.settings[1]!=input.worldPlaneTolerance||
-  u.settings[2]!=input.worldDistanceTolerance||u.settings[3]!=input.normalThreshold)return false;
- if(u.depthSettings[2]!=(input.receiverRegion.enabled?1.f:0.f)||
-    u.depthSettings[3]!=(input.receiverRegion.boundedY?1.f:0.f)||
-    !std::equal(input.receiverRegion.bounds.begin(),input.receiverRegion.bounds.end(),u.receiverBounds)||
-    !std::equal(input.receiverRegion.yBounds.begin(),input.receiverRegion.yBounds.end(),u.receiverYBounds)||
-    u.receiverYBounds[2]!=0||u.receiverYBounds[3]!=0)return false;
- for(float v:u.inverseViewProjection)if(!std::isfinite(v))return false;
- gfx::TextureHandle textures[]={scene,input.indirectDiffuse,depth,surface,input.output};
- for(unsigned i=0;i<5;++i){
-  gfx::TextureInfo info{};
-  if(!textures[i].valid()||!dev.textureInfo(textures[i],info)||info.width!=int(input.width)||
-   info.height!=int(input.height)||info.format!=(i==2?gfx::PixelFormat::Depth:gfx::PixelFormat::RGBA16F))return false;
-  for(unsigned j=0;j<i;++j)if(textures[i].id==textures[j].id)return false;
- }
- if(input.referenceSurface.valid()){
-  gfx::TextureInfo info{};
-  if(!dev.textureInfo(input.referenceSurface,info)||info.format!=gfx::PixelFormat::RGBA16F||info.width!=int(input.width)||info.height!=int(input.height)||input.referenceSurface.id==input.output.id)return false;
- }
- gfx::BufferInfo info{};
- const uint64_t required=n*(u.flags[3]?sizeof(HybridAoHistoryPixel):sizeof(HybridAoWeightedResult));
- if(!dev.bufferInfo(ao.handle,info)||info.logicalBytes<required||
-    (dev.info().backend==gfx::Backend::GLES3&&!info.computeStorageBindable))return false;
- if(!dev.beginCompute(pipeline))return false;
- struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
- if(!dev.bindComputeStorageTexture(0,input.output))return false;
- const auto slots=compute::ao_screen::apply();
- const bool metal=dev.info().backend==gfx::Backend::Metal;
- for(int i=0;i<4;++i)dev.setComputeTexture(slots.textureSlot(metal,i),textures[i]);
- dev.setComputeTexture(slots.textureSlot(metal,4),input.referenceSurface.valid()?input.referenceSurface:surface);
- dev.setComputeBuffer(0,ao.handle);dev.setComputeUniforms(&u,sizeof u);
- return dev.dispatchChecked(input.width,input.height);
-}
+ HybridLightingBuffer ao,const HybridAoCompositeInput& input,const HybridAoCompositeUniforms& u);
 }

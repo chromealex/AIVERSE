@@ -54,7 +54,7 @@ Low, BLEND/transparent-материалы, dissolve и geometry-streaming сох
 Отсечение здесь — по frustum, не occlusion culling. Инстансинг использует существующий
 RHI-путь GL/Metal, без обязательных compute/mesh shaders.
 
-Для объединённых свечей Sponza инструмент `nemi_reinstance` восстанавливает
+Для объединённых свечей Sponza программа `tools/renderbench/reinstance.fdg` восстанавливает
 общий прототип, сопоставляя группы геометрии с узлами по положению. Перед записью
 проверяет каждый угол треугольника: позицию, нормаль и UV. Он принимает только
 одну статическую нетекстурированную сетку с POSITION/NORMAL/TEXCOORD_0 и не является
@@ -68,8 +68,9 @@ https://github.com/zeux/meshoptimizer/blob/v1.3/LICENSE.md.
 не выдавать за неизменённую эталонную сцену при сравнении с другими движками):
 
 ```sh
+python3 tools/fledge/run.py --release /path/to/reinstance tools/renderbench/reinstance.fdg
 python3 tools/renderbench/optimize_sponza.py --assets /path/to/Sponza \
-  --reinstance /path/to/nemi_reinstance --worker /path/to/nemi_lod_simplify
+  --reinstance /path/to/reinstance --worker /path/to/nemi_lod_simplify
 /path/to/nemi_renderbench --scene /path/to/Sponza/scene-autolod.json \
   --profile full --camera 0 --warmup 60 --samples 120 --output autolod.json
 # scene-instanced.json: те же ассеты, инстансинг и отсечение, но LOD выключен.

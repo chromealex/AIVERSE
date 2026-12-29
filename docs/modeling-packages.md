@@ -104,7 +104,7 @@ files; the editor operation writes the returned list.
 
 GPU twin: exempt. Pack export is offline I/O run once per pack (GLB, JSON, JPEG); the CPU thumbnail is only a
 fallback when no engine frame is supplied. Nothing here runs per frame or feeds the simulation
-(`GPU-TWIN: exempt` comment in `libraries/modeling/AssetPack.cpp`).
+(`GPU-TWIN: exempt` comment in `libraries/modeling/AssetPack.cpp`; the texts and pictures are made in `engine/fledge/model_pack.fdg`).
 
 Tests: `modeling_asset_pack` (spec rules, layout, LOD counts, GLB round trip, previews, determinism, MCP operations,
 publish plan and refused token) and `modeling_pack_publish` (`tools/pkg/test_publish_package.py`: plan, token,

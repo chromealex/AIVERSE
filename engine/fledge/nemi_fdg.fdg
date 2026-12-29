@@ -13,6 +13,7 @@ use digests
 use geometry/exact
 use exports/actors as _actors
 use exports/apps as _apps
+use exports/bench as _bench
 use exports/clients as _clients
 use exports/core as _core
 use exports/gfx as _gfx
@@ -35,13 +36,19 @@ use exports/view_paint as _view_paint
 use exports/view_plants as _view_plants
 use exports/view_pool as _view_pool
 use exports/view_cloud as _view_cloud
+use exports/view_cues as _view_cues
+use exports/view_emitters as _view_emitters
+use exports/view_playback as _view_playback
+use exports/view_entities as _view_entities
 use exports/view_graph_pool as _view_graph_pool
+use exports/view_show as _view_show
 use exports/view_shores as _view_shores
 use exports/view_sounds as _view_sounds
 use exports/view_volumes as _view_volumes
 use exports/view_sprites as _view_sprites
 use exports/view_swipe as _view_swipe
 use exports/view_units as _view_units
+use exports/water as _water
 use exports/world as _world
 use fonts
 use game_data
@@ -143,6 +150,10 @@ use zstd
 	}
 }
 
+@export(nemi_fdg_sphere_cell) fn sphere_cell(centres: [geodesic.Point], first, next: [int], face_centres: [geodesic.Point], face_starts: [int], x, y, z: long) -> int =
+	geodesic.cell_under(geodesic.Sphere { centres, first, next, areas: [], face_centres, face_starts }, x, y, z)
+@export(nemi_fdg_sphere_quads) fn sphere_quads(corners: [geodesic.Point]) -> [long] = geodesic.quad_areas(corners)
+@export(nemi_fdg_sphere_chord) fn sphere_chord(a, b: geodesic.Point) -> long = geodesic.chord(a, b)
 @export(nemi_fdg_sphere_chords) fn sphere_chords(centres: [geodesic.Point], first, next, out: [int]) {
 	geodesic.chords(centres, first, next, out)
 }

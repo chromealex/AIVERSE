@@ -1,0 +1,417 @@
+// Which plants of a forest one sees and how (engine/world/TerraWeaveForestScene.h, TerraWeaveFlora.h): those that were cut, fell or died are gone, those
+// that grow again are small, care shows, and the farther a tree is, the simpler it is drawn. Whole numbers only.
+//
+// Plants stand in the memory of the caller as FoliageInstance, 12 words each: key; species; x; z; height and turn; size; age; when it is ripe; how long
+// it lives; light and water; food and habit; leaves. Two numbers share a word, the first in its low half. What nobody uses may hold anything.
+//
+// GPU-TWIN: exempt. The lists of a frame are short, and what is in them is asked for by the game too.
+use owned_ground
+use plant_soil
+use trees
+
+const WORDS = 12
+const _FARTHEST: long = 1000000000
+
+fn _low(v: u64) -> int = int(long(v<<32)>>32)
+fn _part(v: u64) -> u64 = v&0xFFFFFFFF
+fn _two(low, high: u64) -> u64 = low&0xFFFFFFFF|high<<32
+
+// What is known of single plants: rows in order of species and key, which are the second and the first word of each.
+struct ForestState {
+	cut, fallen, dead: [u64] // 2 words
+	growing: [u64] // 5: from when it is there, when it is grown, size at first
+	care: [u64] // 7: age, ripe, life, light and water, food
+	roots: [u64] // 5: height it was planted at, in the third word
+	tick: u64
+}
+
+fn _before(rows: [u64], a, b: int) -> bool {
+	let s = _part(rows[a+1])
+	let t = _part(rows[b+1])
+	return s!=t ? s<t : rows[a]<rows[b]
+}
+
+// Where the row of a plant begins, or -1.
+fn find(rows: [u64], width: int, species, key: u64) -> int {
+	var low = 0
+	var high = len(rows)/width
+	while low<high {
+		let m = (low+high)/2
+		let s = _part(rows[m*width+1])
+		if s<species||s==species&&rows[m*width]<key { low = m+1 } else { high = m }
+	}
+	return low*width<len(rows)&&rows[low*width]==key&&_part(rows[low*width+1])==species ? low*width : -1
+}
+
+// Puts rows in order. False if two are of the same plant; with `once` only one of them stays, and `n` gets how many there are.
+fn put_in_order(rows: [u64], width: int, n: [int]) -> bool {
+	let count = len(rows)/width
+	n[0] = count
+	if all(range(1, count), i => _before(rows, width*(i-1), width*i)) { return true }
+	let at = range(0, count)
+	sort_by(at, (a, b) => _before(rows, a*width, b*width))
+	let from = copy(rows)
+	var to = 0
+	for i in at {
+		if to>0&&!_before(rows, to-width, _put(rows, to, from, i*width, width)) { continue }
+		if to==0 { _put(rows, 0, from, i*width, width) }
+		to += width
+	}
+	n[0] = to/width
+	return n[0]==count
+}
+
+fn _put(to: [u64], at: int, from: [u64], first, width: int) -> int {
+	for k in 0..width { to[at+k] = from[first+k] }
+	return at
+}
+
+const GONE = 0
+const SHOWN = 1
+const BAD_CARE = 2
+
+// Writes a plant as one sees it to `out`, or tells that it is not there.
+fn show(p: [u64], i: int, s: ForestState, out: [u64], to: int) -> int {
+	let key = p[i]
+	let species = _part(p[i+1])
+	if find(s.cut, 2, species, key)>=0||find(s.fallen, 2, species, key)>=0||find(s.dead, 2, species, key)>=0 { return GONE }
+	var from = p
+	var c = i+6
+	var light = p[i+9]
+	var food = _part(p[i+10])
+	let own = find(s.care, 7, species, key)
+	if own>=0 {
+		from = s.care
+		c = own+2
+		light = from[own+5]
+		food = _part(from[own+6])
+	}
+	let care = plant_soil.PlantCare { age: from[c], ripe: from[c+1], life: from[c+2], light: long(_part(light)), water: long(light>>32), food: long(food) }
+	if !plant_soil.good_care(care) { return BAD_CARE }
+	let look = plant_soil.look(care)
+	var share = u64(look.size)
+	let g = find(s.growing, 5, species, key)
+	if g>=0 {
+		let since = s.growing[g+2]
+		let grown = s.growing[g+3]
+		if s.tick<since { return GONE }
+		if s.tick<grown {
+			let first = _part(s.growing[g+4])
+			share = share*(first+(s.tick-since)*(1000-first)/(grown-since))/1000
+		}
+	}
+	for k in 0..WORDS { out[to+k] = p[i+k] }
+	let r = find(s.roots, 5, species, key)
+	if r>=0 { out[to+4] = _two(s.roots[r+2], p[i+4]>>32) }
+	out[to+5] = max(u64(1), _part(p[i+5])*share/1000)
+	out[to+6] = from[c]
+	out[to+9] = light
+	out[to+10] = _two(food, p[i+10]>>32)
+	out[to+11] = u64(look.leaves)
+	return SHOWN
+}
+
+// The plants one sees, to `out` from its plant `had` on, which has room for all. Gives how many there are then, or -1 for care that cannot be.
+fn shown(p: [u64], s: ForestState, out: [u64], had: int) -> int {
+	var n = had
+	for i in 0..len(p)/WORDS {
+		let now = show(p, WORDS*i, s, out, WORDS*n)
+		if now==BAD_CARE { return -1 }
+		if now==SHOWN { n++ }
+	}
+	return n
+}
+
+// The nearest plant to a place, not farther than `far[0]`, the square of a distance. It goes to `best`, and how far it is to `far`; `best` holds one
+// already with `known`. Of two at the same distance the one with the lower species and key.
+fn nearest(p: [u64], s: ForestState, x, z, radius: long, known: bool, best: [u64], far: [long]) -> int {
+	var has = known
+	let now: [u64] = array(WORDS, u64(0))
+	for i in 0..len(p)/WORDS {
+		let dx = long(p[WORDS*i+2])-x
+		let dz = long(p[WORDS*i+3])-z
+		if abs(dx)>radius||abs(dz)>radius { continue }
+		let d = dx*dx+dz*dz
+		if d>far[0]||has&&d==far[0]&&!_lower(p, WORDS*i, best) { continue }
+		let seen = show(p, WORDS*i, s, now, 0)
+		if seen==BAD_CARE { return -1 }
+		if seen==GONE { continue }
+		_put(best, 0, now, 0, WORDS)
+		far[0] = d
+		has = true
+	}
+	return has ? 1 : 0
+}
+
+fn _lower(p: [u64], i: int, than: [u64]) -> bool {
+	let s = _part(p[i+1])
+	let t = _part(than[1])
+	return s!=t ? s<t : p[i]<than[0]
+}
+
+// The plants one sees in a rectangle, `room`+1 at most. `fault` gets BAD_CARE.
+fn inside(p: [u64], s: ForestState, x0, z0, x1, z1: long, room: int, fault: [int]) -> [u64] {
+	let out: [u64] = []
+	let now: [u64] = array(WORDS, u64(0))
+	for i in 0..len(p)/WORDS {
+		let x = long(p[WORDS*i+2])
+		let z = long(p[WORDS*i+3])
+		if x<x0||x>=x1||z<z0||z>=z1 { continue }
+		let seen = show(p, WORDS*i, s, now, 0)
+		if seen==BAD_CARE {
+			fault[0] = BAD_CARE
+			return out
+		}
+		if seen==GONE { continue }
+		for w in now { push(out, w) }
+		if len(out)>WORDS*room { break }
+	}
+	return out
+}
+
+fn _first(p: [u64], i, j: int) -> bool {
+	if _part(p[i+1])!=_part(p[j+1]) { return _part(p[i+1])<_part(p[j+1]) }
+	if p[i]!=p[j] { return p[i]<p[j] }
+	return p[i+2]!=p[j+2] ? long(p[i+2])<long(p[j+2]) : long(p[i+3])<long(p[j+3])
+}
+
+// Order for an answer: species, key, place.
+fn sorted(p: [u64]) {
+	let at = range(0, len(p)/WORDS)
+	sort_by(at, (a, b) => _first(p, WORDS*a, WORDS*b))
+	let from = copy(p)
+	for k in 0..len(at) { _put(p, WORDS*k, from, WORDS*at[k], WORDS) }
+}
+
+// How far each kind of picture goes, in centimetres.
+value struct ForestBands {
+	x, z: long // the eye
+	high, medium, low, end: int
+	share: int // of 1000 far trees are drawn
+	blend: int // the last mesh ends for each tree at another distance, within this width around `low`
+}
+
+fn good_bands(b: ForestBands) -> bool {
+	if b.high<0||b.medium<b.high||b.low<b.medium||b.end<b.low||b.end>100000000||b.share<0||b.share>1000||b.blend<0 { return false }
+	let from = long(b.low)-b.blend/2
+	return from>=b.medium&&from+b.blend<=b.end
+}
+
+const IMPOSTOR = 3
+const BAD_BANDS = 1
+const BAD_PLACE = 2
+
+value struct _Seen {
+	key: u64
+	x, z: long
+	kind: u64 // species and level
+	at: int
+}
+
+fn _seen_before(a, b: _Seen) -> bool {
+	if a.kind!=b.kind { return a.kind<b.kind }
+	if a.key!=b.key { return a.key<b.key }
+	return a.x!=b.x ? a.x<b.x : a.z<b.z
+}
+
+// The plants one sees in groups of the same species and level, each group in order of keys, and each key once. `tell` gets species, level and how
+// many. Levels are 0 for the finest mesh to 3 for a card.
+fn batches(p: [u64], b: ForestBands, fault: [int], tell: fn(long, int, int)) -> [u64] {
+	if !good_bands(b) {
+		fault[0] = BAD_BANDS
+		return []
+	}
+	let n = len(p)/WORDS
+	let seen: [_Seen] = []
+	let high = long(b.high)*b.high
+	let medium = long(b.medium)*b.medium
+	let end = long(b.end)*b.end
+	if n>0&&(abs(b.x)>_FARTHEST||abs(b.z)>_FARTHEST) {
+		fault[0] = BAD_PLACE
+		return []
+	}
+	for i in 0..n {
+		let key = p[WORDS*i]
+		let species = _part(p[WORDS*i+1])
+		let x = long(p[WORDS*i+2])
+		let z = long(p[WORDS*i+3])
+		if x>_FARTHEST||x<-_FARTHEST||z>_FARTHEST||z<-_FARTHEST {
+			fault[0] = BAD_PLACE
+			return []
+		}
+		let dx = x-b.x
+		let dz = z-b.z
+		let d = dx*dx+dz*dz
+		if d>end { continue }
+		var low = long(b.low)
+		if b.blend>0 { low += long(trees.mix(key^species<<32^0xd6ac447e1007bb31)%u64(b.blend+1))-b.blend/2 }
+		let level = d<=high ? 0 : d<=medium ? 1 : d<=low*low ? 2 : IMPOSTOR
+		if level==IMPOSTOR&&int(trees.mix(key^0x7bd64295d234c1e9)%1000)>=b.share { continue }
+		push(seen, _Seen { key, x, z, kind: species<<2|u64(level), at: i })
+	}
+	sort_by(seen, _seen_before)
+	let out: [u64] = array(WORDS*len(seen), u64(0))
+	var to = 0
+	var first = 0
+	for k in 0..len(seen) {
+		let s = seen[k]
+		if k>0&&seen[k-1].kind!=s.kind {
+			tell(long(seen[k-1].kind>>2), int(seen[k-1].kind&3), to-first)
+			first = to
+		} else if k>0&&seen[k-1].key==s.key { continue }
+		_put(out, WORDS*to, p, WORDS*s.at, WORDS)
+		to++
+	}
+	if to>first { tell(long(seen[len(seen)-1].kind>>2), int(seen[len(seen)-1].kind&3), to-first) }
+	return out[..WORDS*to]
+}
+
+// The squares of the ground around the eye that are filled with plants, x and z of each, the nearest first. `only` are the squares there are, in order,
+// if the forest ends somewhere.
+fn squares(x, z: long, side: int, radius, most: int, only: [long]) -> [long] {
+	let cx = x/side-(x%side<0 ? 1 : 0)
+	let cz = z/side-(z%side<0 ? 1 : 0)
+	let at: [_Square] = []
+	for j in -radius..radius+1 {
+		for i in -radius..radius+1 {
+			let sx = cx+i
+			let sz = cz+j
+			if sx*side<-_FARTHEST+100||sz*side<-_FARTHEST+100||(sx+1)*side>_FARTHEST-100||(sz+1)*side>_FARTHEST-100 { continue }
+			if len(only)>0&&!owned_ground.has_cell(only, sx, sz) { continue }
+			push(at, _Square { x: sx, z: sz, far: i*i+j*j })
+		}
+	}
+	sort_by(at, _nearer)
+	let out: [long] = []
+	for i in 0..min(most, len(at)) {
+		push(out, at[i].x)
+		push(out, at[i].z)
+	}
+	return out
+}
+
+value struct _Square {
+	x, z: long
+	far: int
+}
+
+fn _nearer(a, b: _Square) -> bool {
+	if a.far!=b.far { return a.far<b.far }
+	return a.x!=b.x ? a.x<b.x : a.z<b.z
+}
+
+fn _row_before(a, b: _Square) -> bool {
+	if a.z!=b.z { return a.z<b.z }
+	return a.x!=b.x ? a.x<b.x : a.far<b.far
+}
+
+fn good_growth(species, first: long, since, grown: u64) -> bool = species!=0&&first!=0&&first<=1000&&grown>=since&&grown-since<=plant_soil.LONGEST
+
+// Can these plants be put into the forest? `species` has the id and habit of each kind.
+fn good_plants(p: [u64], species: [u64]) -> bool {
+	for i in 0..len(p)/WORDS {
+		let w = WORDS*i
+		let habit = p[w+10]>>32&255
+		let size = _part(p[w+5])
+		if p[w]==0||_part(p[w+1])==0||habit==u64(plant_soil.GRASS)||size==0||size>10000||p[w+4]>>32>=360000 { return false }
+		if abs(long(p[w+2]))>_FARTHEST||abs(long(p[w+3]))>_FARTHEST||abs(long(_low(p[w+4])))>_FARTHEST { return false }
+		if !any(range(0, len(species)/2), k => species[2*k]==_part(p[w+1])&&species[2*k+1]==habit) { return false }
+	}
+	return true
+}
+
+// Which square each plant stands on: z, x and the plant, in order.
+fn placed(p: [u64], side: int) -> [long] {
+	let at = map(range(0, len(p)/WORDS), i => _placed(long(p[WORDS*i+2]), long(p[WORDS*i+3]), side, i))
+	sort_by(at, _row_before)
+	let out: [long] = array(3*len(at), 0)
+	for i in 0..len(at) {
+		out[3*i] = at[i].z
+		out[3*i+1] = at[i].x
+		out[3*i+2] = at[i].far
+	}
+	return out
+}
+
+fn _placed(x, z: long, side, i: int) -> _Square = _Square { x: x/side-(x%side<0 ? 1 : 0), z: z/side-(z%side<0 ? 1 : 0), far: i }
+
+// Copies of the plants on the squares from x0, z0 to x1, z1, both with them.
+fn on_squares(p: [u64], places: [long], x0, z0, x1, z1: long) -> [u64] {
+	let out: [u64] = []
+	var i = _from(places, z0, x0)
+	while i<len(places)&&places[i]<=z1 {
+		if places[i+1]>x1 {
+			i = _from(places, places[i]+1, x0)
+			continue
+		}
+		if places[i+1]<x0 {
+			i = _from(places, places[i], x0)
+			continue
+		}
+		let w = WORDS*int(places[i+2])
+		for k in 0..WORDS { push(out, p[w+k]) }
+		i += 3
+	}
+	return out
+}
+
+fn _from(places: [long], z, x: long) -> int {
+	var low = 0
+	var high = len(places)/3
+	while low<high {
+		let m = (low+high)/2
+		if places[3*m]<z||places[3*m]==z&&places[3*m+1]<x { low = m+1 } else { high = m }
+	}
+	return 3*low
+}
+
+// A box around all plants of a square however the wind bends them, in metres from the middle of the picture: `radii` has how far each of the
+// `kinds` reaches at full size. `who` gets species and key of those one sees. Gives how many, or -1 if a plant is larger than it was planted, or stands in
+// more wind than it is made for; -2 for care that cannot be.
+fn reach(p: [u64], s: ForestState, kinds: [u64], radii: [f32], ox, oy, oz: long, blows: f64, most: f32, box: [f32], who: [u64]) -> int {
+	let now: [u64] = array(WORDS, u64(0))
+	var n = 0
+	for i in 0..3 {
+		box[i] = 1e30
+		box[i+3] = -1e30
+	}
+	for i in 0..len(p)/WORDS {
+		let w = WORDS*i
+		var k = 0
+		while k<len(kinds)&&kinds[k]!=_part(p[w+1]) { k++ }
+		if k==len(kinds) { return -1 }
+		let size = _part(p[w+5])
+		let wide: f32 = radii[k]*f32(size)*f32(0.001)*f32(1.001)+f32(0.05)
+		let at = vec3(f32(long(p[w+2])-ox)*f32(0.01), f32(long(_low(p[w+4]))-oy)*f32(0.01), f32(long(p[w+3])-oz)*f32(0.01))
+		for a in 0..3 {
+			box[a] = min(box[a], at[a]-wide)
+			box[a+3] = max(box[a+3], at[a]+wide)
+		}
+		let seen = show(p, w, s, now, 0)
+		if seen==BAD_CARE { return -2 }
+		if seen==GONE { continue }
+		let shown = _part(now[5])
+		if shown==0||shown>size||blows>f64(most)*f64(shown)*0.001 { return -1 }
+		who[2*n] = _part(now[1])
+		who[2*n+1] = now[0]
+		n++
+	}
+	return n
+}
+
+test "a tree that was cut and one that grows again" {
+	let p: [u64] = [5, 1, 100, 0, 7, 1000, 0, 0, 0, _two(1000, 1000), 1000, 1000, 6, 1, 0, 0, 7, 1000, 0, 0, 0, _two(1000, 1000), 1000, 1000]
+	let none: [u64] = []
+	let s = ForestState { cut: [5, 1], fallen: none, dead: none, growing: [6, 1, 10, 20, 500], care: none, roots: none, tick: 15 }
+	let out: [u64] = array(24, u64(0))
+	assert shown(p, s, out, 0)==1&&out[0]==6&&out[5]==750
+	let b = ForestBands { x: 0, z: 0, high: 50, medium: 200, low: 300, end: 400, share: 1000, blend: 0 }
+	let fault = [0]
+	let groups: [int] = []
+	let all = batches(p, b, fault, (species, level, n) => push(groups, level*10+n))
+	assert len(all)==24&&groups[0]==1&&groups[1]==11&&all[0]==6
+	let places = placed(p, 50)
+	assert len(on_squares(p, places, 1, 0, 3, 0))==12
+	let n = [0]
+	assert !put_in_order([5, 1, 5, 1, 4, 1], 2, n)&&n[0]==2
+}

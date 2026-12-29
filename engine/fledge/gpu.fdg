@@ -173,6 +173,11 @@ fn update_storage(g: Gpu, buffer: int, data: [u32], n, at: long) -> bool {
 	return _words(g.door, UPDATE_STORAGE, buffer, at, data, 4*n)!=0
 }
 
+fn update_storage_floats(g: Gpu, buffer: int, data: [f32], n, at: long) -> bool {
+	assert n<=long(len(data))
+	return _floats(g.door, UPDATE_STORAGE, buffer, at, data, 4*n)!=0
+}
+
 fn update_storage_at(g: Gpu, buffer: int, data: ptr, bytes, at: long) -> bool {
 	return data_at(g.door, UPDATE_STORAGE, buffer, at, data, bytes)!=0
 }

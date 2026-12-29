@@ -204,6 +204,9 @@ private:
     std::vector<Op> ops_;
     OpFn spectraPreviewHandler_;
     OpFn spectraAssetCheckHandler_;
+
+public:
+    std::shared_ptr<struct WorldOperators> worldOperators;   // the job on a world save and its servers (WorldPersistenceOps.cpp)
 };
 
 // "types.footman.weapons[0].damage" -> pointer into j (created when `create`), nullptr if missing.

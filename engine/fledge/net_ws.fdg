@@ -1,0 +1,374 @@
+// One end of a connection over WebSocket, native (engine/net/WebSocket.h): the handshake, messages in frames, pings and silence. The
+// host has the socket; `ask` reads and writes it. What the bytes mean is in net_web.fdg.
+// GPU-TWIN: exempt, a few frames for each connection, one after the other.
+// SIMD: the masks of long messages go 64 bytes at a time; the rest is copied by memcpy.
+use net_web
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+extern fn _tell(to: ptr, from: [int], n: long) = "memcpy"
+
+// What the host does: (what, p, n).
+enum WsAsk {
+	REACHED // a client: 1 if the socket is connected, 0 not yet, -1 it failed
+	READ    // up to n bytes to p; gives how many, 0: none now, -1: it is over
+	WRITE   // n bytes from p; the same
+	DROP    // the socket goes
+}
+
+// The operations: a number and a pointer.
+enum WsOp {
+	SAY    // bytes, the message
+	TAKE   // room for the next message
+	UPDATE // now
+	CLOSE  // with a word
+}
+
+// What the host may look at without a call.
+const STATE = 0 // 0 connecting, 1 connected, 2 closed
+const SIZE = 1  // of the next message, -1: none
+const ROUND = 2 // ms there and back
+const FACTS = 3
+
+const CONNECTING = 0
+const CONNECTED = 1
+const CLOSED = 2
+
+const HANDSHAKE_MS = 10000
+const PING_MS = 5000
+const SILENCE_MS = 20000
+const PIECE = 1024  // the least room to read into
+const MOST_HEAD = 8192
+const FAR: long = 0x7FFFFFFFFFFFFFFF
+const KEPT = 65536  // a larger buffer goes when it is empty
+
+const CLOSE_CODE = 8
+const PING_CODE = 9
+const PONG_CODE = 10
+const BYTES_CODE = 2
+
+enum WsPhase { REACHING, SHAKING, OPEN }
+
+// Bytes in a row, `from` to `to` of a buffer.
+struct Row {
+	d: [u8]
+	from: int
+	to: int
+}
+
+// Messages that wait, their bytes in a row.
+struct Box {
+	row: Row
+	sizes: [int] // of messages, `first` to `last`
+	first: int
+	last: int
+	part: int    // bytes at the end of the row that are no whole message yet
+}
+
+struct WsEnd {
+	ask: fn(WsAsk, ptr, long) -> long
+	server: bool
+	host: str
+	path: str
+	key: str
+	masks: long
+	phase: WsPhase
+	state: int
+	came: Row
+	goes: Row
+	inbox: Box
+	early: Box // messages from before the handshake
+	partial: int
+	begun: bool
+	started: long
+	heard: long
+	pinged: long
+	asked: long
+	round: int
+	word: [u8]
+	good: [bool]
+	facts: [int]
+	out: ptr
+}
+
+fn _row() -> Row = Row { d: [], from: 0, to: 0 }
+
+fn _box() -> Box = Box { row: _row(), sizes: [], first: 0, last: 0, part: 0 }
+
+// `key`: of a client, "" for a server. `masks`: where a client's masks begin. `dead`: there is no socket.
+fn open(ask: fn(WsAsk, ptr, long) -> long, host, path, key: str, masks: long, dead: bool, facts: ptr) -> fn(WsOp, long, ptr) -> long {
+	let e = WsEnd {
+		ask, server: key=="", host: host+"", path: path+"", key: key+"", masks, phase: key=="" ? SHAKING : REACHING, state: dead ? CLOSED : CONNECTING,
+		came: _row(), goes: _row(), inbox: _box(), early: _box(), partial: 0, begun: false, started: 0, heard: 0, pinged: 0, asked: 0, round: 0,
+		word: array(8, 0), good: [false], facts: array(FACTS, 0), out: facts
+	}
+	_facts(e)
+	return (op, x, p) => _call(e, op, x, p)
+}
+
+fn _facts(e: WsEnd) {
+	let b = e.inbox
+	e.facts[STATE] = e.state
+	e.facts[SIZE] = b.first<b.last ? b.sizes[b.first] : -1
+	e.facts[ROUND] = e.round
+	_tell(e.out, e.facts, 4*FACTS)
+}
+
+fn _call(e: WsEnd, op: WsOp, x: long, p: ptr) -> long {
+	match op {
+		WsOp.SAY => {
+			if e.state!=CLOSED { _say(e, int(x), p) }
+			return 0
+		}
+		WsOp.TAKE => _take(e.inbox, p)
+		WsOp.UPDATE => {
+			if e.state!=CLOSED { _update(e, x) }
+		}
+		WsOp.CLOSE => {
+			if e.state!=CLOSED { _close(e) }
+		}
+	}
+	_facts(e)
+	return 0
+}
+
+// Place for n more bytes behind the row.
+fn _place(r: Row, n: int) {
+	if r.from==r.to {
+		r.from = 0
+		r.to = 0
+	}
+	if len(r.d)-r.to>=n { return }
+	let size = r.to-r.from
+	if r.from>=size&&len(r.d)-size>=n {
+		_copy(_at(r.d, 0), _at(r.d, r.from), size)
+	} else {
+		var most = max(len(r.d), 512)
+		while most-size<n { most *= 2 }
+		let wider: [u8] = array(most, 0)
+		if size>0 { _copy(_at(wider, 0), _at(r.d, r.from), size) }
+		let old = r.d
+		r.d = wider
+		delete old
+	}
+	r.from = 0
+	r.to = size
+}
+
+// An empty row that grew large gives its memory back.
+fn _rest(r: Row) {
+	if r.from<r.to||len(r.d)<=KEPT { return }
+	let old = r.d
+	r.d = []
+	r.from = 0
+	r.to = 0
+	delete old
+}
+
+fn _add(r: Row, p: ptr, n: int) {
+	if n==0 { return }
+	_place(r, n)
+	_copy(_at(r.d, r.to), p, n)
+	r.to += n
+}
+
+// The bytes that `part` counts are a whole message now.
+fn _whole(b: Box) {
+	if b.first==b.last {
+		b.first = 0
+		b.last = 0
+	} else if b.last==len(b.sizes)&&b.first>=b.last-b.first {
+		let n = b.last-b.first
+		for i in 0..n { b.sizes[i] = b.sizes[b.first+i] }
+		b.first = 0
+		b.last = n
+	}
+	if b.last==len(b.sizes) { push(b.sizes, 0) }
+	b.sizes[b.last] = b.part
+	b.last++
+	b.part = 0
+}
+
+fn _take(b: Box, p: ptr) {
+	if b.first==b.last { return }
+	let n = b.sizes[b.first]
+	b.first++
+	if n>0 { _copy(p, _at(b.row.d, b.row.from), n) }
+	b.row.from += n
+	_rest(b.row)
+}
+
+fn _say(e: WsEnd, n: int, p: ptr) {
+	if e.phase==OPEN {
+		_frame(e, BYTES_CODE, p, n)
+		return
+	}
+	_add(e.early.row, p, n)
+	e.early.part = n
+	_whole(e.early)
+}
+
+fn _frame(e: WsEnd, code: int, p: ptr, n: int) {
+	let r = e.goes
+	_place(r, n+net_web.MOST_START)
+	let start = net_web.frame_head(code, n, e.server, r.d, r.to)
+	if n>0 { _copy(_at(r.d, start), p, n) }
+	if !e.server {
+		e.masks = net_web.next_mask(e.masks)
+		net_web.masked(r.d, start, n, e.masks)
+	}
+	r.to = start+n
+}
+
+fn _fail(e: WsEnd) {
+	e.state = CLOSED
+	e.ask(DROP, e.out, 0)
+}
+
+fn _write(e: WsEnd) {
+	let r = e.goes
+	while r.from<r.to {
+		let n = int(e.ask(WRITE, _at(r.d, r.from), r.to-r.from))
+		if n<0 {
+			_fail(e)
+			return
+		}
+		if n==0 { break }
+		r.from += n
+	}
+	if r.to-r.from>net_web.MOST_MESSAGE*4 { _fail(e) } // the other side stopped reading
+	_rest(r)
+}
+
+fn _close(e: WsEnd) {
+	if e.phase==OPEN {
+		e.word[0] = 0x03
+		e.word[1] = 0xE8
+		_frame(e, CLOSE_CODE, _at(e.word, 0), 2)
+		_write(e)
+	}
+	if e.state!=CLOSED { _fail(e) }
+}
+
+fn _since(now, then: long) -> long = now<then ? FAR : now-then
+
+fn _update(e: WsEnd, now: long) {
+	if e.started==0 {
+		e.started = now
+		e.heard = now
+	}
+	if e.phase==REACHING {
+		let c = e.ask(REACHED, e.out, 0)
+		if c<0||c==0&&_since(now, e.started)>HANDSHAKE_MS { _fail(e) }
+		if c<=0 { return }
+		_text(e.goes, net_web.question(e.host, e.path, e.key))
+		e.phase = SHAKING
+	}
+	let r = e.came
+	while true {
+		_place(r, PIECE)
+		let n = int(e.ask(READ, _at(r.d, r.to), len(r.d)-r.to))
+		if n<0 {
+			_fail(e)
+			return
+		}
+		if n==0 { break }
+		r.to += n
+		e.heard = now
+		if r.to-r.from>net_web.MOST_MESSAGE+64 {
+			_fail(e)
+			return
+		}
+	}
+	if e.phase==SHAKING&&!_shaken(e)&&e.state!=CLOSED&&_since(now, e.started)>HANDSHAKE_MS { _fail(e) }
+	if e.state==CLOSED { return }
+	if e.phase==OPEN {
+		if !_read(e, now) { _fail(e) }
+		if e.state==CLOSED { return }
+		if _since(now, e.pinged)>=PING_MS {
+			e.pinged = now
+			e.asked = now
+			for i in 0..8 { e.word[i] = int((now>>(8*i))&255) }
+			_frame(e, PING_CODE, _at(e.word, 0), 8)
+		}
+		if _since(now, e.heard)>SILENCE_MS {
+			_fail(e)
+			return
+		}
+	}
+	_write(e)
+}
+
+fn _text(r: Row, s: str) {
+	_place(r, len(s))
+	for i in 0..len(s) { r.d[r.to+i] = s[i] }
+	r.to += len(s)
+}
+
+// Reads the head of the other side; true once messages may go.
+fn _shaken(e: WsEnd) -> bool {
+	let r = e.came
+	let end = net_web.head_end_in(r.d, r.from, r.to)
+	if end<0 {
+		if r.to-r.from>MOST_HEAD { _fail(e) }
+		return false
+	}
+	let head = str(r.d[r.from..end-2])
+	r.from = end
+	if e.server {
+		_text(e.goes, net_web.answer(head, e.good))
+		if !e.good[0] { _write(e) }
+	} else {
+		e.good[0] = net_web.agreed(head, e.key)
+	}
+	if !e.good[0] {
+		if e.state!=CLOSED { _fail(e) }
+		return false
+	}
+	e.phase = OPEN
+	e.state = CONNECTED
+	let b = e.early
+	var at = b.row.from
+	for i in b.first..b.last {
+		_frame(e, BYTES_CODE, _at(b.row.d, at), b.sizes[i])
+		at += b.sizes[i]
+	}
+	b.first = b.last
+	b.row.from = b.row.to
+	_rest(b.row)
+	return true
+}
+
+// Takes the whole frames that came; false if one is damaged.
+fn _read(e: WsEnd, now: long) -> bool {
+	let r = e.came
+	let b = e.inbox
+	while true {
+		let f = net_web.next_frame(r.d, r.from, r.to, e.server)
+		if f.start<0 { return false }
+		if f.start==0 { break }
+		r.from = f.start+f.size
+		let news = f.kind==Text||f.kind==Bytes
+		if news||f.kind==More {
+			if news {
+				b.row.to -= b.part
+				b.part = 0
+			}
+			if b.part+f.size>net_web.MOST_MESSAGE { return false }
+			_add(b.row, _at(r.d, f.start), f.size)
+			b.part += f.size
+			if f.last { _whole(b) }
+		} else if f.kind==Close {
+			_fail(e)
+			return true
+		} else if f.kind==Ping {
+			_frame(e, PONG_CODE, _at(r.d, f.start), f.size)
+		} else if f.kind==Pong&&f.size==8&&e.asked!=0 {
+			e.round = int(max(now-e.asked, 0))
+		}
+	}
+	_rest(r)
+	return true
+}

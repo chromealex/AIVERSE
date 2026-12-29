@@ -6,8 +6,8 @@
     ".github/workflows/caverns-stage55.yml",
     "apps/client/HostedClient.cpp",
     "apps/client/HostedClient.h",
-    "apps/editor/core/TerraWeaveCavernsOps.h",
-    "apps/editor/core/TerraWeaveOps.h",
+    "apps/editor/fledge/cave_ops.fdg",
+    "apps/editor/core/TerraWeaveOps.cpp",
     "apps/editor/core/TerraWeavePlanetCavernsDoc.h",
     "apps/editor/windows/TerrainWindow.cpp",
     "apps/studio-native/CMakeLists.txt",
@@ -349,7 +349,7 @@
       "status": "pass",
       "note": "A standalone native MCP server authored, undid, redid and saved a cave. A second server reopened the project and returned the same authored snapshot and stable IDs.",
       "evidence": [
-        "apps/editor/core/TerraWeaveCavernsOps.h",
+        "apps/editor/fledge/cave_ops.fdg",
         "docs/evidence/integration-acceptance-d5608fb7f.json"
       ]
     },

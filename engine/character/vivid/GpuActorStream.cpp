@@ -1,5 +1,4 @@
 #include "GpuActorStream.h"
-#include "VividComputePipeline.h"
 
 #include <algorithm>
 #include <atomic>
@@ -65,7 +64,7 @@ bool GpuActorStream::initialize(gfx::Device& device,
                                 const render::Model& model,
                                 const SparseMorphLibrary& library,
                                 std::span<const render::ModelVertex> vertices) {
-    if(device_ || shared_ || weightsBuffer_.valid() || packedOutput_.valid()) {
+    if(device_) {
         error_="VIVID actor: previous resources must be safely retired first";
         return false;
     }
@@ -81,7 +80,7 @@ bool GpuActorStream::initialize(gfx::Device& device,
 bool GpuActorStream::initializeShared(gfx::Device& device,
                                      const render::Model& model,
                                      std::shared_ptr<GpuMorphSharedAsset> asset) {
-    if(device_ || shared_ || weightsBuffer_.valid() || packedOutput_.valid()) {
+    if(device_) {
         error_="VIVID actor: previous resources must be safely retired first";
         return false;
     }
@@ -108,7 +107,6 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
         return false;
     }
 
-    std::vector<float> zeroWeights(std::max<std::size_t>(targets,1),0.0f);
     // Allocate instance-owned CPU weights before allocating GPU resources;
     // after this point publication uses only noexcept moves/assignments.
     std::vector<float> actorWeights(targets,0.0f);
@@ -116,147 +114,52 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     // Larger assets retain conservative per-dispatch invalidation.
     std::vector<float> shadowWeights;
     if(targets<=65536)shadowWeights.resize(targets);
-    gfx::BufferDesc desc{};
-    desc.type=gfx::BufferType::Storage;
-    desc.usage=vividWeightUsage(device);
-    desc.size=zeroWeights.size()*sizeof(float);
-    desc.data=zeroWeights.data();
-    desc.label="VIVID instance shape weights";
-    weightsBuffer_=allocateVividComputeBuffer(device,desc);
-    if(!weightsBuffer_.valid()) {
-        error_="VIVID actor: per-instance weights allocation failed: "+device.lastError();
-        return false;
-    }
-
-    desc.usage=gfx::Usage::Immutable;
-    desc.data=nullptr;
-    desc.size=vertices*sizeof(GpuMorphVertex);
-    desc.label="VIVID instance 48B deformed mesh";
-    morphOutput_=allocateVividComputeBuffer(device,desc);
-    if(!morphOutput_.valid()) {
-        error_="VIVID actor: per-instance morph output allocation failed: "+device.lastError();
-        device.destroyBuffer(weightsBuffer_);
-        weightsBuffer_={};
-        return false;
-    }
-    desc.size=vertices*sizeof(render::ModelVertex);
-    desc.label="VIVID instance 60B render stream";
-    packedOutput_=allocateVividComputeBuffer(device,desc);
-    if(!packedOutput_.valid()) {
-        error_="VIVID actor: per-instance mesh output allocation failed: "+device.lastError();
-        device.destroyBuffer(weightsBuffer_);
-        device.destroyBuffer(morphOutput_);
-        weightsBuffer_=morphOutput_={};
-        return false;
-    }
+    if(!card_.own(device,vertices,targets,true,true,true,"VIVID actor",error_))return false;
     device_=&device;
     model_=&model;
     shared_=std::move(asset);
     weights_=std::move(actorWeights);
     shadowPublishedWeights_=std::move(shadowWeights);
-    shadowContentRevision_=0;shadowPublishedNormalize_=false;
     shadowEnvelopeReady_=shadowStreamOffset(model,*shared_,shadowLocalOffset_,shadowJoints_,shadowRests_);
     shadowHasSkin_=!shadowJoints_.empty();
     shadowGeometryRevision_=model.geometryRevision;
     shadowSourceGeneration_=shadowEnvelopeReady_?nextShadowSourceGeneration():0;
-    lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     return true;
 }
 
 bool GpuActorStream::dispatch(const FaceFrame& face,
                               const FaceShapeBinding& mapping,
                               float influence, bool normalizeDirections) {
-    if(!ready() || !model_ || !device_->gpuHealthy()) {
-        error_="VIVID actor: not initialized or graphics device unhealthy";
+    constexpr const char* who="VIVID actor";
+    if(!ready()) {
+        error_="VIVID actor: not initialized";
         return false;
     }
-    const auto frame=device_->frameSerial();
-    if(!frame || frame==lastAttemptedFrame_) {
-        error_="VIVID actor: only one submission per actor per active frame";
-        return false;
-    }
+    if(!card_.turn(*device_,who,error_))return false;
     if(mapping.targets()!=weights_.size() ||
        !mapping.evaluate(face,weights_,influence)) {
         error_="VIVID actor: invalid semantic morph mapping";
         return false;
     }
-    if(!device_->canUpdateSharedBuffers()) {
-        error_="VIVID actor: compute cannot safely update weights during a render pass";
-        return false;
-    }
-    lastAttemptedFrame_=frame;
-    if(!uploadVividWeights(*device_,weightsBuffer_,weights_.data(),weights_.size())){
-        error_="VIVID actor: checked weight upload refused";return false;
-    }
-    const auto morphParams=shared_->morphUniforms(normalizeDirections);
-    if(!device_->beginCompute(shared_->morphCompute())) {
-        error_="VIVID actor: begin morph compute outside frame/inside pass";
-        return false;
-    }
-    for(int slot=0;slot<4;++slot)
-        device_->setComputeBuffer(slot,shared_->morphInput(std::size_t(slot)));
-    device_->setComputeBuffer(4,weightsBuffer_);
-    device_->setComputeBuffer(5,morphOutput_);
-    device_->setComputeUniforms(&morphParams,sizeof(morphParams));
-    const bool morphEncoded=device_->dispatchChecked(static_cast<std::uint32_t>(vertexCount()));
-    device_->endCompute();
-    if(!morphEncoded||!device_->gpuHealthy()){
-        error_="VIVID actor: morph dispatch refused";return false;
-    }
-
-    const auto meshParams=shared_->meshUniforms();
-    if(!device_->beginCompute(shared_->meshCompute())) {
-        error_="VIVID actor: begin render stream packing compute failed";
-        return false;
-    }
-    device_->setComputeBuffer(0,shared_->originalModelVertices());
-    device_->setComputeBuffer(1,morphOutput_);
-    device_->setComputeBuffer(2,packedOutput_);
-    device_->setComputeUniforms(&meshParams,sizeof(meshParams));
-    const bool packEncoded=device_->dispatchChecked(static_cast<std::uint32_t>(vertexCount()));
-    device_->endCompute();
-    if(!packEncoded||!device_->gpuHealthy()){
-        error_="VIVID actor: packing dispatch refused";return false;
-    }
-    // Encoded, not a CPU completion assertion. The actual same-frame GPU
-    // consumer relies on ordered queue/barrier semantics.
-    lastEncodedFence_=device_->gpuSubmissionFence();
-    if(device_->info().backend==gfx::Backend::Vulkan&&!lastEncodedFence_)return false;
-    // Current-frame validity is independent of content identity. The two
-    // immutable compute programs and exact weights (including direction
-    // normalization mode) reproduce the same position stream when unchanged.
-    // Only successful encodes can publish; a failed encode never advances it.
-    if(!shadowContentRevision_||shadowPublishedWeights_.size()!=weights_.size()||
-       shadowPublishedNormalize_!=normalizeDirections||
-       !std::equal(weights_.begin(),weights_.end(),shadowPublishedWeights_.begin())){
-        shadowContentRevision_=frame;
-        if(shadowPublishedWeights_.size()==weights_.size())
-            std::copy(weights_.begin(),weights_.end(),shadowPublishedWeights_.begin());
-        shadowPublishedNormalize_=normalizeDirections;
-    }
-    lastCompletedFrame_=frame;
+    if(!card_.face(*device_,shared_->card(),weights_,shadowPublishedWeights_,normalizeDirections,who,error_))return false;
     error_.clear();
     return true;
 }
 
 bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
     if(!ready() || draw.model!=model_ || draw.vertexOverride.valid() ||
-       draw.vertexOverrideCount || !lastCompletedFrame_ ||
-       device_->frameSerial()!=lastCompletedFrame_ ||
-       (device_->info().backend==gfx::Backend::Vulkan&&
-        (!lastEncodedFence_||lastEncodedFence_!=device_->gpuSubmissionFence()))||
+       draw.vertexOverrideCount || !card_.isNow(*device_) ||
        (draw.flags&render::kDrawStatic)||draw.baked||draw.gpuIndexed.valid()||
        !draw.gpuIndexedPrimitives.empty()||!draw.gpuShadowPrimitives.empty()||
-       !render::modelVertexOverrideGpuReady(*device_,*model_,packedOutput_,
+       !render::modelVertexOverrideGpuReady(*device_,*model_,vertexBuffer(),
             static_cast<std::uint32_t>(vertexCount())))
         return false;
-    draw.vertexOverride=packedOutput_;
+    draw.vertexOverride=vertexBuffer();
     draw.vertexOverrideCount=static_cast<std::uint32_t>(vertexCount());
     // Existing callers need no extra VSM field wiring. Never overwrite an
     // explicit host certificate; only advertise our own proof when the
     // actual successful stream belongs to this exact submission and model.
-    if(shadowEnvelopeReady_&&shadowSourceGeneration_&&shadowContentRevision_&&lastEncodedFence_&&
-       lastEncodedFence_==device_->gpuSubmissionFence()&&device_->gpuHealthy()&&
+    if(shadowEnvelopeReady_&&shadowSourceGeneration_&&card_.isSure(*device_)&&
        model_->geometryRevision==shadowGeometryRevision_&&
        !draw.sunVsmSourceGeneration&&!draw.sunVsmVertexStreamRevision&&!draw.sunVsmAnimationRevision&&
        !draw.sunVsmVertexStreamFrame&&!draw.sunVsmVertexStreamFence&&
@@ -275,14 +178,14 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
         }
         draw.sunVsmVertexStreamGeometryRevision=model_->geometryRevision;
         draw.sunVsmSourceGeneration=shadowSourceGeneration_;
-        draw.sunVsmVertexStreamRevision=shadowContentRevision_;
+        draw.sunVsmVertexStreamRevision=card_.at(FaceCard::Changed);
         draw.sunVsmVertexStreamLocalOffset=shadowLocalOffset_;
-        draw.sunVsmVertexStreamFrame=lastCompletedFrame_;
-        draw.sunVsmVertexStreamFence=lastEncodedFence_;
+        draw.sunVsmVertexStreamFrame=card_.at(FaceCard::Done);
+        draw.sunVsmVertexStreamFence=card_.at(FaceCard::Fence);
         if(shadowHasSkin_){
             // Palette values and final bounds participate exactly in the roster key.
             // No animation texture is used here, so the stream content epoch suffices.
-            draw.sunVsmAnimationRevision=shadowContentRevision_;
+            draw.sunVsmAnimationRevision=card_.at(FaceCard::Changed);
             draw.sunVsmAnimationBoundsMin={moved[0],moved[1],moved[2]};
             draw.sunVsmAnimationBoundsMax={moved[3],moved[4],moved[5]};
         }
@@ -299,9 +202,9 @@ bool GpuActorStream::attachSunVsm(render::ModelDraw& draw,render::SunVsmWorldBou
         render::SunVsmWorldBounds actual;
         if(!attach(candidate)||!device_||
            candidate.sunVsmSourceGeneration!=shadowSourceGeneration_||
-           candidate.sunVsmVertexStreamRevision!=shadowContentRevision_||
-           candidate.sunVsmVertexStreamFrame!=lastCompletedFrame_||
-           candidate.sunVsmVertexStreamFence!=lastEncodedFence_||
+           candidate.sunVsmVertexStreamRevision!=card_.at(FaceCard::Changed)||
+           candidate.sunVsmVertexStreamFrame!=card_.at(FaceCard::Done)||
+           candidate.sunVsmVertexStreamFence!=card_.at(FaceCard::Fence)||
            !render::sunVsmPredeformedActorDrawBounds(candidate,*device_,actual))return false;
         draw=std::move(candidate);bounds=actual;return true;
     }catch(...){return false;}
@@ -309,7 +212,7 @@ bool GpuActorStream::attachSunVsm(render::ModelDraw& draw,render::SunVsmWorldBou
 
 bool GpuActorStream::download(std::span<render::ModelVertex> result) const {
     return ready() && result.size()==vertexCount() &&
-           device_->readBuffer(packedOutput_,result.data(),result.size_bytes());
+           device_->readBuffer(vertexBuffer(),result.data(),result.size_bytes());
 }
 
 bool GpuActorStream::shutdownAfterIdle() {
@@ -323,18 +226,12 @@ bool GpuActorStream::shutdownAfterIdle() {
 }
 
 void GpuActorStream::releaseAfterGpuCompletion() noexcept {
-    if(device_) {
-        if(weightsBuffer_.valid())device_->destroyBuffer(weightsBuffer_);
-        if(morphOutput_.valid())device_->destroyBuffer(morphOutput_);
-        if(packedOutput_.valid())device_->destroyBuffer(packedOutput_);
-    }
-    weightsBuffer_=morphOutput_=packedOutput_={};
+    if(device_)card_.drop(*device_);
     shared_.reset(); // Last shared reference can now safely retire immutable data.
     device_=nullptr;
     model_=nullptr;
-    weights_.clear();shadowPublishedWeights_.clear();shadowContentRevision_=0;shadowPublishedNormalize_=false;
+    weights_.clear();shadowPublishedWeights_.clear();
     shadowEnvelopeReady_=shadowHasSkin_=false;shadowJoints_.clear();shadowRests_.clear();shadowSourceGeneration_=shadowGeometryRevision_=0;shadowLocalOffset_=0;
-    lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     error_.clear();
 }
 } // namespace nemi::vivid

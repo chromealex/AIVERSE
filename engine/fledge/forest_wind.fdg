@@ -1,0 +1,112 @@
+// Wind that moves trees in the picture (engine/world/TerraWeaveWind.h, TerraWeaveWindField.h): how far a tree leans at a tick, and wind that is not
+// the same everywhere. Whole numbers: centimetres in a second, 1000 is all of a share, angles in thousandths of a degree.
+
+use trees
+
+value struct ForestWind {
+	x, z: int
+	gust: int // share by which the lean changes
+	cycle: int // ticks
+	most: int // lean in the strongest wind
+	flex: int // how much branches bend by themselves
+}
+
+const STRONGEST: long = 5000
+const _FARTHEST: long = 1000000000
+
+fn good(w: ForestWind) -> bool {
+	let x = long(w.x)
+	let z = long(w.z)
+	if abs(x)>STRONGEST||abs(z)>STRONGEST||x*x+z*z>STRONGEST*STRONGEST { return false }
+	return w.gust>=0&&w.gust<=1000&&w.cycle>=8&&w.cycle<=4096&&w.most>=0&&w.most<=3000&&w.flex>=0&&w.flex<=1000
+}
+
+value struct TreeLean {
+	x, z: int
+}
+
+// Each tree is at another place of the cycle.
+fn lean(w: ForestWind, tick, tree: u64) -> TreeLean {
+	if w.x==0&&w.z==0||w.most==0 { return TreeLean { x: 0, z: 0 } }
+	let cycle = u64(w.cycle)
+	let at = long((tick%cycle+trees.mix(tree^0x57494e4453574159)%cycle)%cycle)
+	let turn = 2*at<w.cycle ? 4000*at/w.cycle-1000 : 3000-4000*at/w.cycle
+	let force = 1000+turn*w.gust/1000
+	return TreeLean { x: int(long(w.most)*w.x*force/5000000), z: int(long(w.most)*w.z*force/5000000) }
+}
+
+// Points on a lattice, row after row, with x, z and gust each; around them blows the wind of the caller.
+value struct WindGrid {
+	x, z: long
+	wide: int // from point to point
+	columns, rows: int // both 0: no points
+}
+
+const FINE = 0
+const BAD_GRID = 1
+const BAD_POINT = 2
+
+fn good_grid(g: WindGrid, points: [int]) -> int {
+	if g.columns==0&&g.rows==0&&len(points)==0 { return FINE }
+	if g.columns<2||g.columns>64||g.rows<2||g.rows>64||len(points)!=3*g.columns*g.rows||g.wide<100||g.wide>10000000 { return BAD_GRID }
+	if abs(g.x)>_FARTHEST||abs(g.z)>_FARTHEST||g.x+long(g.columns-1)*g.wide>_FARTHEST||g.z+long(g.rows-1)*g.wide>_FARTHEST { return BAD_GRID }
+	let calm = all(range(0, g.columns*g.rows), i => good(ForestWind { x: points[3*i], z: points[3*i+1], gust: points[3*i+2], cycle: 120, most: 1500, flex: 600 }))
+	return calm ? FINE : BAD_POINT
+}
+
+const _WHOLE: long = 65536
+fn _between(a, b, t: long) -> long = a+(b-a)*t/_WHOLE
+
+// The wind at a place. Along the edges it goes over into the wind around within half a square.
+fn at(g: WindGrid, points: [int], x, z: long, around: ForestWind) -> ForestWind {
+	if g.columns==0 { return around }
+	let dx = x-g.x
+	let dz = z-g.z
+	let wide = long(g.wide)
+	let right = (g.columns-1)*wide-dx
+	let down = (g.rows-1)*wide-dz
+	if dx<0||dz<0||right<0||down<0 { return around }
+	let i = int(min(dx/wide, g.columns-2))
+	let j = int(min(dz/wide, g.rows-2))
+	let u = (dx-i*wide)*_WHOLE/wide
+	let v = (dz-j*wide)*_WHOLE/wide
+	let share = min(_WHOLE, min(min(dx, dz), min(right, down))*_WHOLE/max(1, wide/2))
+	let first = 3*(j*g.columns+i)
+	return ForestWind {
+		x: _point(points, first, g.columns, u, v, share, around.x)
+		z: _point(points, first+1, g.columns, u, v, share, around.z)
+		gust: _point(points, first+2, g.columns, u, v, share, around.gust)
+		cycle: around.cycle
+		most: around.most
+		flex: around.flex
+	}
+}
+
+fn _point(p: [int], i, columns: int, u, v, share: long, around: int) -> int {
+	let below = i+3*columns
+	return int(_between(around, _between(_between(p[i], p[i+3], u), _between(p[below], p[below+3], u), v), share))
+}
+
+// Goes over from the wind at a tree into that at the eye, 0 to 1000 of it.
+fn mixed(near, far: ForestWind, share: int) -> ForestWind {
+	let t = long(min(share, 1000))
+	return ForestWind {
+		x: int(near.x+(long(far.x)-near.x)*t/1000)
+		z: int(near.z+(long(far.z)-near.z)*t/1000)
+		gust: int(near.gust+(long(far.gust)-near.gust)*t/1000)
+		cycle: near.cycle
+		most: near.most
+		flex: near.flex
+	}
+}
+
+test "wind of trees" {
+	let w = ForestWind { x: 500, z: -300, gust: 350, cycle: 120, most: 1500, flex: 600 }
+	assert good(w)&&!good(ForestWind { x: 5000, z: 1, gust: 0, cycle: 120, most: 1, flex: 0 })
+	let a = lean(w, 7, 99)
+	assert a.x>0&&a.z<0&&lean(w, 127, 99).x==a.x
+	let g = WindGrid { x: 0, z: 0, wide: 100, columns: 2, rows: 2 }
+	let p = [100, 0, 0, 300, 0, 0, 100, 0, 0, 300, 0, 0]
+	assert good_grid(g, p)==FINE&&at(g, p, 50, 50, w).x==200&&at(g, p, 101, 50, w).x==500&&at(g, p, 0, 50, w).x==500
+	assert mixed(w, at(g, p, 50, 50, w), 500).x==350
+}

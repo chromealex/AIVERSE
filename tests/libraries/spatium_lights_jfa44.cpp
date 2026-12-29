@@ -18,6 +18,10 @@ struct Rng {
     double range(double a,double b){return a+(b-a)*unit();}
 };
 
+uint32_t seedDist2(uint32_t x,uint32_t y,uint32_t z,const GpuJumpFloodSeed& s){
+    const uint32_t dx=x-s.cell[0],dy=y-s.cell[1],dz=z-s.cell[2];   // wraps, and so does the square: the same number
+    return dx*dx+dy*dy+dz*dz;
+}
 void jumpFloodCase(const char* name,JumpFloodGrid g,uint32_t seedCount,uint32_t seed){
     Rng rng{seed};
     std::vector<GpuJumpFloodSeed> seeds(seedCount);
@@ -34,11 +38,11 @@ void jumpFloodCase(const char* name,JumpFloodGrid g,uint32_t seedCount,uint32_t 
         check(r.valid&&r.ids.size()==g.cells()&&r.dist2.size()==g.cells(),"JFA result");
         for(uint32_t z=0,i=0;z<g.nz;++z)for(uint32_t y=0;y<g.ny;++y)for(uint32_t x=0;x<g.nx;++x,++i){
             check(r.ids[i]!=kJumpFloodNone,"full coverage");
-            check(r.dist2[i]==jumpFloodDist2(x,y,z,seeds[r.ids[i]]),"dist2 of the chosen seed");
+            check(r.dist2[i]==seedDist2(x,y,z,seeds[r.ids[i]]),"dist2 of the chosen seed");
             check(r.dist2[i]>=exact.dist2[i],"JFA never beats the exact nearest");
         }
         for(uint32_t s=0;s<seedCount;++s){
-            if(!jumpFloodSeedInside(g,seeds[s]))continue;
+            if(seeds[s].cell[0]>=g.nx||seeds[s].cell[1]>=g.ny||seeds[s].cell[2]>=g.nz)continue;
             const size_t i=seeds[s].cell[0]+size_t(g.nx)*(seeds[s].cell[1]+size_t(g.ny)*seeds[s].cell[2]);
             check(r.dist2[i]==0&&r.ids[i]==exact.ids[i],"seed cell keeps the smallest id");
         }

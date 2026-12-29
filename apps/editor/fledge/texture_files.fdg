@@ -1,0 +1,144 @@
+// Textures for the graphics cards of a target, made by programs that are not part of the engine (tools/nemibuild/TextureCompress.h):
+// astcenc for ASTC and Compressonator for BC6H and BC7.
+use fs
+use game_files
+use texture_pack
+
+// Runs a program, whose arguments have a 0 between them, for at most two minutes, and gives the code it ends with.
+struct Tool { path: str, run: fn(str) -> int }
+
+fn _is_file(path: str) -> bool {
+	if let i = fs.info(path) { return i.is_file }
+	return false
+}
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+fn _whole(path: str) -> str! = fs.read(path, 0, fs.info(path)?.size)
+
+// astcenc: the one that was said, then those of the toolchains in the home folder (.aiverse: installed before 6.0) and of PATH; "" for none.
+fn astc_encoder(said, home, path: str, windows: bool) -> str {
+	if said!=""&&_is_file(said) { return said }
+	let dirs: [str] = []
+	if home!="" {
+		for data in [".nemi", ".aiverse"] {
+			push(dirs, home+"/"+data+"/toolchains/astcenc/bin")
+			push(dirs, home+"/"+data+"/toolchains/astcenc")
+		}
+	}
+	for d in split(path, windows ? ";" : ":") { if d!="" { push(dirs, d) } }
+	for d in dirs {
+		for name in ["astcenc", "astcenc-avx2", "astcenc-sse4.1", "astcenc-sse2", "astcenc-neon"] {
+			let file = _at(d, name+(windows ? ".exe" : ""))
+			if _is_file(file) { return file }
+		}
+	}
+	return ""
+}
+
+fn _at(dir, name: str) -> str = dir==""||ends_with(dir, "/") ? dir+name : dir+"/"+name
+
+// `careful`: the smaller levels are made as the colours or, with `normal`, the directions they are; else as the encoder of a build does.
+struct Wish { block: int, srgb, mipmaps, alpha, careful, normal: bool, quality: str }
+
+fn _smaller(px: [u8], w, h: int, wish: Wish) -> [u8] {
+	if !wish.careful { return game_files.halved(px, w, h) }
+	let out: [u8] = array(max(1, w/2)*max(1, h/2)*4, 0)
+	texture_pack.half(px, w, h, wish.srgb ? texture_pack.Kind.Colour : wish.normal ? texture_pack.Kind.Normal : texture_pack.Kind.Plain, out)
+	return out
+}
+
+// A KTX 2.0 file. `dir`: a folder for the files that the encoder reads and writes.
+fn astc_file(tool: Tool, rgba: [u8], width, height: int, wish: Wish, dir: str) -> str! {
+	if tool.path=="" { fail("astcenc not found (NEMI_ASTCENC, ~/.nemi/toolchains/astcenc or PATH)") }
+	if wish.block!=4&&wish.block!=6 { fail("ASTC block must be 4x4 or 6x6") }
+	if width<=0||height<=0 { fail("empty image") }
+	let _ = fs.make_dir(dir)
+	var px = rgba
+	var w = width
+	var h = height
+	let levels: [str] = []
+	let preset = contains(["fastest", "fast", "thorough"], wish.quality) ? wish.quality : "medium"
+	for l in 0..32 {
+		let from = _at(dir, $"level{l}.tga")
+		let to = _at(dir, $"level{l}.astc")
+		if let _ = fs.write(from, str(game_files.tga(px, w, h, wish.alpha))) {} else { fail("cannot write "+from) }
+		let args = [wish.srgb ? "-cs" : "-cl", from, to, $"{wish.block}x{wish.block}", "-"+preset, "-silent"]
+		if !wish.alpha {
+			push(args, "-esw")
+			push(args, "rgb1")
+		}
+		let code = tool.run(join(args, "\0"))
+		let made = code==0 ? _blocks(to, wish.block, w, h) : ""
+		for file in [from, to] { let _ = fs.remove(file) }
+		if made=="" { fail($"astcenc failed on mip {l} ({w}x{h}, exit {code})") }
+		push(levels, made)
+		if !wish.mipmaps||w==1&&h==1 { break }
+		px = _smaller(px, w, h, wish)
+		w = max(1, w/2)
+		h = max(1, h/2)
+	}
+	return ktx2(wish.block, wish.srgb, width, height, levels)
+}
+
+// The blocks of a file that the encoder wrote, "" when it is not what was asked.
+fn _blocks(path: str, block, w, h: int) -> str {
+	if let file = _whole(path) {
+		let a = game_files.astc(_bytes(file))
+		if len(a)==5&&a[0]==block&&a[1]==block&&a[2]==w&&a[3]==h { return file[16..16+a[4]] }
+	}
+	return ""
+}
+
+// levels[0] is the largest.
+fn ktx2(block: int, srgb: bool, w, h: int, levels: [str]) -> str {
+	let parts = [str(game_files.astc_ktx2(block, srgb, w, h, map(levels, l => long(len(l)))))]
+	var size = long(len(parts[0]))
+	for i in 0..len(levels) {
+		let level = levels[len(levels)-1-i]
+		let gap = (size+15)/16*16-size
+		push(parts, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"[0..int(gap)])
+		push(parts, level)
+		size += gap+len(level)
+	}
+	return join(parts, "")
+}
+
+const _MOST = 33554432 // bytes of a source or a result of Compressonator
+
+// A DDS file of a picture that is the file `source`: .exr for "bc6h" and "bc6hs", .png for "bc7".
+fn bc_file(tool: Tool, source, extension: str, width, height: int, format: str, mipmaps: bool, dir: str) -> str! {
+	if tool.path=="" { fail("Set NEMI_COMPRESSONATOR to the absolute Compressonator CLI executable") }
+	let fits = extension==".exr"&&(format=="bc6h"||format=="bc6hs")||extension==".png"&&format=="bc7"
+	if min(width, height)<8||max(width, height)>1024||source==""||len(source)>_MOST||!fits { fail("Invalid external BC input") }
+	let from = _at(dir, "codec-source"+extension)
+	let to = _at(dir, "codec-result.dds")
+	for p in [from, to] { if fs.exists(p)||fs.is_link(p) { fail("Codec staging path exists") } }
+	if let _ = fs.write(from, source) {} else { fail("Cannot write codec source") }
+	let args = ["-fd", format=="bc7" ? "BC7" : format=="bc6hs" ? "BC6H_SF" : "BC6H", "-noprogress", "-silent"]
+	if mipmaps {
+		var levels = 1
+		var n = max(width, height)
+		while n>1 {
+			levels++
+			n /= 2
+		}
+		push(args, "-miplevels")
+		push(args, str(levels))
+	} else {
+		push(args, "-nomipmap")
+	}
+	push(args, from)
+	push(args, to)
+	let code = tool.run(join(args, "\0"))
+	if code==0&&!fs.is_link(to) {
+		if let i = fs.info(to) {
+			if i.is_file&&i.size<=_MOST { if let made = _whole(to) { return made } }
+		}
+	}
+	fail($"Compressonator failed or returned invalid DDS (exit {code})")
+}
