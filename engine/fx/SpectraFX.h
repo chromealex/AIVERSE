@@ -27,7 +27,6 @@
 #include "SpectraCueScheduler.h"
 #include "SpectraGpuPoolWorld.h"
 #include "SpectraFxSignificance.h"
-#include "SpectraFxCuePriority.h"
 #include "SpectraFxAccelerationFields.h"
 
 namespace nemi::spectra {

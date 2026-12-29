@@ -1,0 +1,141 @@
+// The inbox of fx_signals.fdg for C (engine/fx/SpectraFxCueInbox.h): signals come and go as rows, numbers stand at one address.
+//
+// SIMD and GPU-TWIN: exempt: a few signals in a frame.
+use fx_effect as fx
+use fx_signals as signals
+use gpu
+use vectors
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _score_at(a: [f64], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+const _ROW = 8 // numbers of 64 bits in a row: the key, the id, and pairs of what is left
+const _FACTS = 16
+
+enum InboxDo { FACTS, SUBMIT, PEEK, TAKE, TAKE_BEST, FAILED, CLEAR, FORGET_COUNTS }
+
+struct InboxOfC {
+	box: signals.Inbox
+	row: [long]
+	facts: [long]
+}
+
+fn inbox_of_c(most: int) -> InboxOfC {
+	let s = InboxOfC { box: signals.inbox(most), row: array(_ROW, 0), facts: array(_FACTS, 0) }
+	_tell(s)
+	return s
+}
+
+fn _tell(s: InboxOfC) {
+	let b = s.box
+	let now = s.facts
+	now[0] = b.epoch
+	now[1] = len(b.waiting)
+	now[2] = b.submitted
+	now[3] = b.accepted
+	now[4] = b.merged_moves
+	now[5] = b.dropped
+	now[6] = b.hidden
+	now[7] = b.invalid
+	now[8] = b.stale
+	now[9] = b.evicted
+	now[10] = b.drained
+	now[11] = b.failed
+	now[12] = b.resets
+	now[13] = b.merged_ends
+	now[14] = b.reserved
+	now[15] = b.ranked
+}
+
+fn _pair(a, b: long) -> long = a&0xffffffff|b<<32
+
+fn _low(x: long) -> long = x&0xffffffff
+
+fn _floats(a, b: f32) -> long = _pair(gpu.bits(a), gpu.bits(b))
+
+fn _first(x: long) -> f32 = gpu.number(_low(x))
+
+fn _second(x: long) -> f32 = gpu.number(_low(x>>32))
+
+fn _signal(v: [long]) -> signals.Signal = signals.Signal {
+	key: v[0], id: v[1], act: int(_low(v[2])), scale: _second(v[2]), place: vectors.vec(_first(v[3]), _second(v[3]), _first(v[4])),
+	ahead: vectors.vec(_second(v[4]), _first(v[5]), _second(v[5])), tint: fx.Paint { r: _first(v[6]), g: _second(v[6]), b: _first(v[7]), a: _second(v[7]) }
+}
+
+fn _hand_over(all: [signals.Signal], to: ptr) -> long {
+	let v: [long] = array(len(all)*_ROW, 0)
+	var i = 0
+	for c in all {
+		v[i] = c.key
+		v[i+1] = c.id
+		v[i+2] = _pair(c.act, gpu.bits(c.scale))
+		v[i+3] = _floats(c.place.x, c.place.y)
+		v[i+4] = _floats(c.place.z, c.ahead.x)
+		v[i+5] = _floats(c.ahead.y, c.ahead.z)
+		v[i+6] = _floats(c.tint.r, c.tint.g)
+		v[i+7] = _floats(c.tint.b, c.tint.a)
+		i += _ROW
+	}
+	if len(all)>0 { _bring(to, _long_at(v, 0), long(len(v))*8) }
+	return len(all)
+}
+
+fn _best(s: InboxOfC, most: int, scores, to: ptr) -> long {
+	let n = len(s.box.waiting)
+	let given: [f64] = array(n, 0.0)
+	if n>0 { _bring(_score_at(given, 0), scores, long(n)*8) }
+	return _hand_over(signals.take_best(s.box, most, given), to)
+}
+
+fn _forget_counts(s: InboxOfC) {
+	let b = s.box
+	s.box = signals.inbox(b.most)
+	s.box.epoch = b.epoch
+	s.box.waiting = b.waiting
+}
+
+// SUBMIT: `a` says whether it may be seen, `b` is the epoch, `at` the row. TAKE: `a` is how many at most.
+fn _work(s: InboxOfC, what: InboxDo, a, b: long, at, more: ptr) -> long {
+	var r: long = 0
+	match what {
+		FACTS => { return gpu.address(_long_at(s.facts, 0)) }
+		SUBMIT => {
+			_bring(_long_at(s.row, 0), at, _ROW*8)
+			r = signals.submit(s.box, _signal(s.row), a!=0, b) ? 1 : 0
+		}
+		PEEK => { r = _hand_over(s.box.waiting, at) }
+		TAKE => { r = _hand_over(signals.take_first(s.box, int(a)), at) }
+		TAKE_BEST => { r = _best(s, int(a), more, at) }
+		FAILED => { s.box.failed += a }
+		CLEAR => { signals.clear(s.box) }
+		FORGET_COUNTS => {} // below
+	}
+	_tell(s)
+	return r
+}
+
+fn operate_inbox(s: InboxOfC, what: InboxDo, a, b: long, at, more: ptr) -> long {
+	if what==FORGET_COUNTS { _forget_counts(s) }
+	var r: long = 0
+	for _ in 0..1 { r = _work(s, what, a, b, at, more) } // frees what it makes, because nothing of it stays in the inbox
+	return r
+}
+
+// ---- tests
+
+fn _is_same(a, b: signals.Signal) -> bool = (
+	a.key==b.key&&a.id==b.id&&a.act==b.act&&a.scale==b.scale&&a.place.x==b.place.x&&a.place.y==b.place.y&&a.place.z==b.place.z&&a.ahead.x==b.ahead.x&&
+	a.ahead.y==b.ahead.y&&a.ahead.z==b.ahead.z&&a.tint.r==b.tint.r&&a.tint.g==b.tint.g&&a.tint.b==b.tint.b&&a.tint.a==b.tint.a
+)
+
+test "a signal comes back as it went" {
+	let s = inbox_of_c(4)
+	let c = signals.Signal {
+		key: -5, id: 4294967295, act: signals.MOVE, scale: 0.5, place: vectors.vec(1.0, -2.0, 3.0), ahead: vectors.vec(-4.0, 5.0, -6.0),
+		tint: fx.Paint { r: 7.0, g: -8.0, b: 9.0, a: -10.0 }
+	}
+	assert _hand_over([c], _long_at(s.row, 0))==1&&_is_same(_signal(s.row), c)
+	assert operate_inbox(s, SUBMIT, 1, 1, _long_at(s.row, 0), _long_at(s.row, 0))==1&&s.facts[1]==1&&s.facts[3]==1
+	assert operate_inbox(s, TAKE, 9, 0, _long_at(s.row, 0), _long_at(s.row, 0))==1&&s.facts[1]==0&&s.facts[10]==1
+}
