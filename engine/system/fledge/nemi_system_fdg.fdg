@@ -4,13 +4,16 @@
 // docs/fledge/media.md
 use activity
 use arcore
+use android_files
 use android_input
+use android_screen
 use android_start
 use camera_ndk
 use camera_v4l2
 use camera_apple
 use codecs_android
 use codecs_apple
+use frame_times
 use http_java
 use jni
 use native
@@ -404,6 +407,52 @@ use window_x11
 @export fn nemi_system_fdg_android_wishes(give: fn(str)) { android_start.wishes(give) }
 
 @export fn nemi_system_fdg_android_fast_cores() { android_start.take_fast_cores() }
+
+@export fn nemi_system_fdg_android_say(kind: int, line: str) { android_start.say(kind, line) }
+
+@export fn nemi_system_fdg_android_density(assets: long) -> int { return android_screen.density(assets) }
+
+// How large the picture in the window is (android_screen.fdg). `size`: 3 numbers, zeros at first.
+@export fn nemi_system_fdg_android_fit(window: long, weak: bool, factor: f32, size: [int]) -> f32 { return android_screen.fit(window, weak, factor, size) }
+
+@export fn nemi_system_fdg_android_fit_asked() -> bool { return android_screen.asked() }
+
+@export fn nemi_system_fdg_android_window_size(window: long, size: [int]) {
+	size[0] = android_screen.width(window)
+	size[1] = android_screen.height(window)
+}
+
+// OpenGL ES in the window. `row`: 6 zeros at first.
+@export fn nemi_system_fdg_gles_begin(row: [long], gpu: fn(str)) -> bool { return android_screen.begin(row, gpu) }
+
+@export fn nemi_system_fdg_gles_open(row: [long], window: long) -> bool { return android_screen.open(row, window) }
+
+@export fn nemi_system_fdg_gles_size(row: [long], size: [int]) { android_screen.size(row, size) }
+
+@export fn nemi_system_fdg_gles_show(row: [long]) { android_screen.show(row) }
+
+@export fn nemi_system_fdg_gles_close(row: [long]) { android_screen.close(row) }
+
+@export fn nemi_system_fdg_gles_end(row: [long]) { android_screen.end(row) }
+
+// A file of the APK in `row` of 3 numbers (android_files.fdg)
+@export fn nemi_system_fdg_apk_open(row: [long], assets: long, path: str) -> bool { return android_files.open(row, assets, path) }
+
+@export fn nemi_system_fdg_apk_read(row: [long], from: long, to: ptr, bytes: long) -> bool { return android_files.read(row, from, native.at(to), bytes) }
+
+@export fn nemi_system_fdg_apk_close(row: [long]) { android_files.close(row) }
+
+@export fn nemi_system_fdg_apk_whole(assets: long, path: str, take: fn(ptr, long)) -> bool { return android_files.whole(assets, path, take) }
+
+@export fn nemi_system_fdg_android_catch_prints() -> int { return android_files.catch_prints() }
+
+@export fn nemi_system_fdg_android_next_prints(from: int, kept: [u8], held: [int]) -> bool { return android_files.next_prints(from, kept, held) }
+
+@export fn nemi_system_fdg_android_drain(queue: long, known: fn(int) -> bool) -> int { return android_files.drain(queue, known) }
+
+@export fn nemi_system_fdg_android_frame(row: [f64], wall, cpu: [f32], start, ms, window: f64, most: long, backend: str) -> bool {
+	return frame_times.frame(row, wall, cpu, start, ms, window, most, backend)
+}
 
 // ---------------------------------------------------------------- codecs of Apple, for engine/video/apple
 // `row`: 55 zeros at first (codecs_apple.fdg)

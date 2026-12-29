@@ -501,7 +501,15 @@
     "engine/pack/http/HttpAndroid.cpp",
     "engine/system/fledge/http_java.fdg",
     "tests/fledge/android_http.cpp",
-    "tests/fledge/web_server.h"
+    "tests/fledge/web_server.h",
+    "docs/agent-handoffs/fledge-media-android-window.md",
+    "engine/system/fledge/android_files.fdg",
+    "engine/system/fledge/android_screen.fdg",
+    "engine/system/fledge/frame_times.fdg",
+    "tests/fledge/android_shim/**",
+    "tests/fledge/android_window.cpp",
+    "tests/fledge/played_android.cpp",
+    "tests/fledge/played_android.h"
   ],
   "traits": {
     "editable": false,

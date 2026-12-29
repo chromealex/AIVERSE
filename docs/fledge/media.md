@@ -250,7 +250,10 @@ class as addresses, without a copy between.
 - `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `HttpAndroid.cpp` keeps the threads and the file that a download writes. The
   test makes the same requests as the one of Apple to a server of its own (`tests/fledge/web_server.h`): old and new gave the same text, and a request
   takes 0.55 ms with both.
-- Stays C++ for now in `PlatformAndroid.cpp`: EGL, the scale of the picture, the asset packs, the watchdog and the loop.
+- `android_screen.fdg` has the size of the picture and OpenGL ES in the window, `android_files.fdg` the files of the APK, the prints of the engine and
+  the events that a long frame leaves unread, `frame_times.fdg` the lines of `NEMI_PERF_LOG`. `PlatformAndroid.cpp` keeps the loop, the thread of the
+  watchdog, the device and what comes from Java. The test plays nine whole runs of a game on a phone of its own (`played_android.cpp`), with a clock
+  that it moves: old and new gave the same 2477 lines.
 - The tests run on Linux. The Java side is the Java of the computer, with a certificate of its own for TLS and with the classes of
   `tests/fledge/java` in place of Android's. The functions of the NDK are played. Old and new gave the same: 600 rounds of the camera, 200 TLS
   connections, and 7617 lines of events, calls and answers. Without Java the tests end at once and say so.

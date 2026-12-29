@@ -37,7 +37,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_BENCH_QUICK` | apps/renderbench | `apps/renderbench/Bench.h`, `apps/renderbench/main.cpp` |  |
 | `NEMI_BENCH_STARTUP` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_BENCH_TIME_OF_DAY` | apps/renderbench | `apps/renderbench/Bench.h` |  |
-| `NEMI_BENCH_UNCAPPED` | engine/platform | `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/macos/PlatformMac.cpp` | benchmarks: no vsync cap |
+| `NEMI_BENCH_UNCAPPED` | engine/platform | `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/macos/PlatformMac.cpp`, `engine/system/fledge/android_screen.fdg` | benchmarks: no vsync cap |
 | `NEMI_BIG_CORES` | engine/platform | `engine/system/fledge/android_start.fdg` |  |
 | `NEMI_BLOCKING_SHADERS` | engine/gfx | `engine/gfx/gl/GfxGL.cpp` |  |
 | `NEMI_BODYCAM` | apps/renderbench | `apps/renderbench/WalkBodyCam.h` |  |
@@ -285,10 +285,10 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_PULSE_TEST_CAPTURE` | apps/studio-native | `apps/studio-native/tests/StudioSessionTests.cpp` | Enable the Studio test that reads a configured PULSE capture. |
 | `NEMI_PULSE_THRESHOLD_MS` | apps/client | `apps/client/GameClient.cpp` | Frame duration threshold in milliseconds for PULSE capture. |
 | `NEMI_PULSE_WEB_FRAMES` | apps/client | `apps/client/GameClient.cpp` | Limit an HTML5 capture to this many gameplay frames outside route replay. |
-| `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+6) |  |
+| `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+5) |  |
 | `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h` |  |
 | `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
-| `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/ios/PlatformIOS.cpp` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
+| `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/ios/PlatformIOS.cpp`, `engine/platform/web/PlatformWeb.cpp` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
 | `NEMI_RENDER_SLOW_MS` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
 | `NEMI_RESOLUTION_GOVERNOR` | apps/client | `apps/client/GameClientMatch.cpp`, `apps/client/HostQuality.h` |  |
 | `NEMI_RTS_GROUND_CACHE` | engine/view | `engine/view/game/GameView.cpp` |  |

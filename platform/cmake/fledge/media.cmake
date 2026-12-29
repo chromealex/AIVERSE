@@ -125,6 +125,22 @@ function(nemi_fledge_media_late)
         if(NEMI_JAVAC)
             add_dependencies(nemi_fledge_android_ar_tests nemi_fledge_java_classes)
         endif()
+        # The window of Android on a phone that this computer plays: its screen, OpenGL ES, files and log
+        add_library(nemi_played_android SHARED tests/fledge/played_android.cpp)
+        set_target_properties(nemi_played_android PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/played_android)
+        foreach(_name libandroid libEGL libGLESv3 liblog)
+            add_custom_command(TARGET nemi_played_android POST_BUILD COMMAND ${CMAKE_COMMAND} -E create_symlink libnemi_played_android.so ${_name}.so
+                WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/played_android)
+        endforeach()
+        add_library(nemi_played_android_game STATIC engine/platform/android/PlatformAndroid.cpp engine/platform/android/ActivityAndroid.cpp
+            engine/platform/PlatformCommon.cpp engine/platform/Plugins.cpp engine/platform/PluginJson.cpp)
+        target_compile_definitions(nemi_played_android_game PRIVATE __ANDROID__=1 NEMI_ANDROID_TEST=1)
+        target_include_directories(nemi_played_android_game PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/android_shim ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+        target_link_libraries(nemi_played_android_game PRIVATE nemi_pack nemi_engine nemi_system)
+        nemi_fledge_test(android_window)
+        target_include_directories(nemi_fledge_android_window_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/android_shim ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+        target_link_libraries(nemi_fledge_android_window_tests PRIVATE nemi_played_android_game nemi_pack_writer nemi_pack nemi_engine nemi_system nemi_played_android ${CMAKE_DL_LIBS})
+        set_target_properties(nemi_fledge_android_window_tests PROPERTIES ENABLE_EXPORTS ON)   # its clock
         nemi_fledge_test(android_camera engine/video/android/CameraAndroid.cpp)
         target_link_libraries(nemi_fledge_android_camera_tests PRIVATE nemi_video nemi_system nemi_played_camera2)
     endif()
