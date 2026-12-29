@@ -214,8 +214,10 @@ int main() {
         const auto& lakeBody = w.get<lib::nereid::WaterBodyComponent>(host.lake);
         check(l.handed > 0, "nothing handed over");
         check(vol.solver.size() + l.handed == start, "particle count does not balance");
-        for (size_t i = 0; i < vol.solver.size(); ++i)
-            check(!liquaInsideWater(lakeBody, vol.solver.worldPosition(i)), "particle left inside the lake");
+        for (size_t i = 0; i < vol.solver.size(); ++i) {
+            const Vec3 at = vol.solver.worldPosition(i);
+            check(!(lib::nereid::coversXZ(lakeBody, at) && lakeBody.bottomY <= at.y && at.y < lakeBody.surfaceY), "particle left inside the lake");
+        }
         const double litres = l.handedVolume.toDouble() * 1000.0;
         std::printf("liqua->nereid: %u of %zu particles handed over after 60 ticks (%.2f L)\n", l.handed, start, litres);
         check(std::abs(litres - double(l.handed) * 0.125) < 0.01, "handed volume");
