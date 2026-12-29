@@ -20368,6 +20368,40 @@ int32_t nemi_fdg_walk_step(fl_arr_f32 p, fl_arr_f32 s, fl_arr_f32 wish, int32_t 
 bool nemi_fdg_walk_sweep(fl_arr_f32 p, fl_arr_f32 s, fl_arr_f32 speed, float dt, fl_arr_f32 turn, int64_t self, fl_arr_f32 talk, fl_arr_long ids, fl_arr_WalkTouch touched, fl_arr_WalkPlane planes, fl_arr_WalkPush list, fl_arr_int count, fl_fn_int__int ask);
 int64_t nemi_fdg_walk_pack(float x, float z, float yaw, int32_t keys);
 int32_t nemi_fdg_walk_unpack(int64_t all, fl_arr_f32 a1);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_cutscene_clocks_fault(fl_arr_long clocks);
+int64_t nemi_fdg_cutscene_pace(int64_t much, int64_t of);
+bool nemi_fdg_cutscene_ask_sound(fl_arr_long clocks, fl_arr_long ask);
+bool nemi_fdg_cutscene_clocks_sound(fl_arr_long clocks, fl_arr_long active, int64_t next, int64_t last, bool begun);
+bool nemi_fdg_cutscene_clocks_fit(fl_arr_long domains, fl_arr_long clocks, fl_arr_long active, int64_t next, int64_t last, bool begun);
+bool nemi_fdg_cutscene_clocks_step(fl_arr_long domains, fl_arr_long clocks, fl_arr_long active, int32_t count, int64_t next, int64_t last, bool begun, int64_t tick, fl_arr_long add, fl_arr_long cancel, fl_arr_long tags, fl_arr_long events, fl_arr_long a12, fl_arr_long told);
+bool nemi_fdg_cutscene_options_sound(fl_arr_long options);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_cutscene_keys_fault(fl_arr_long keys, fl_arr_long steps);
+int64_t nemi_fdg_cutscene_keys_window(int64_t open, int64_t close, int64_t wide);
+void nemi_fdg_cutscene_keys_start(fl_arr_long keys, fl_arr_long steps, fl_arr_long options, int64_t tick, fl_arr_long to);
+int32_t nemi_fdg_cutscene_keys_judge(fl_arr_long keys, fl_arr_long steps, fl_arr_long state, fl_arr_long inputs, int64_t tick);
+bool nemi_fdg_cutscene_keys_sound(fl_arr_long state);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_cutscene_fault(fl_arr_long head, fl_arr_long cues, fl_arr_long syncs, fl_arr_long waits, fl_arr_long listed, fl_arr_long keys, fl_arr_long steps, fl_arr_long marks, fl_arr_Fix places, fl_arr_long actors, fl_arr_long clocks, fl_arr_long presets);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_cutscene_fault_float(fl_arr_long head, fl_arr_long cues, fl_arr_long syncs, fl_arr_long waits, fl_arr_long listed, fl_arr_long keys, fl_arr_long steps, fl_arr_long marks, fl_arr_Float places, fl_arr_long actors, fl_arr_long clocks, fl_arr_long presets);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_cutscene_rules_fault(fl_arr_long clocks, fl_arr_long presets, int64_t scenes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_cutscene_stops(fl_arr_long syncs, fl_arr_long keys);
+bool nemi_fdg_cutscene_person_sound(fl_arr_long person);
+bool nemi_fdg_cutscene_record_sound(int64_t over, fl_arr_long markers);
+bool nemi_fdg_cutscene_ties_sound(fl_arr_long ties);
+bool nemi_fdg_cutscene_state_sound(fl_arr_long state, fl_arr_long done, fl_arr_long records, fl_arr_long markers, fl_arr_long people, fl_arr_long results, fl_arr_long queue, fl_arr_long ties);
+bool nemi_fdg_cutscene_state_fits(fl_arr_long state, fl_arr_long done, fl_arr_long records, fl_arr_long markers, fl_arr_long people, fl_arr_long results, fl_arr_long queue, fl_arr_long ties, fl_arr_long head, fl_arr_long cues, fl_arr_long syncs, fl_arr_long waits, fl_arr_long listed, fl_arr_long keys, fl_arr_long steps, fl_arr_long marks, fl_arr_Fix places, fl_arr_long actors);
+bool nemi_fdg_cutscene_state_fits_float(fl_arr_long state, fl_arr_long done, fl_arr_long records, fl_arr_long markers, fl_arr_long people, fl_arr_long results, fl_arr_long queue, fl_arr_long ties, fl_arr_long head, fl_arr_long cues, fl_arr_long syncs, fl_arr_long waits, fl_arr_long listed, fl_arr_long keys, fl_arr_long steps, fl_arr_long marks, fl_arr_Float places, fl_arr_long actors);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_cutscene_step(fl_arr_long state, fl_arr_long done, fl_arr_long records, fl_arr_long markers, fl_arr_long people, fl_arr_long results, fl_arr_long queue, fl_arr_long ties, fl_arr_long head, fl_arr_long cues, fl_arr_long syncs, fl_arr_long waits, fl_arr_long listed, fl_arr_long keys, fl_arr_long steps, fl_arr_long marks, fl_arr_Fix places, fl_arr_long actors, fl_arr_long others, fl_arr_long others_people, int64_t tick, fl_arr_long orders, fl_arr_long order_ties, fl_arr_long finished, fl_arr_long reached, fl_arr_long standing, fl_arr_Fix spots, fl_arr_long arrived, fl_arr_long inputs, fl_arr_long clock_steps, fl_arr_long options);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_cutscene_step_float(fl_arr_long state, fl_arr_long done, fl_arr_long records, fl_arr_long markers, fl_arr_long people, fl_arr_long results, fl_arr_long queue, fl_arr_long ties, fl_arr_long head, fl_arr_long cues, fl_arr_long syncs, fl_arr_long waits, fl_arr_long listed, fl_arr_long keys, fl_arr_long steps, fl_arr_long marks, fl_arr_Float places, fl_arr_long actors, fl_arr_long others, fl_arr_long others_people, int64_t tick, fl_arr_long orders, fl_arr_long order_ties, fl_arr_long finished, fl_arr_long reached, fl_arr_long standing, fl_arr_Float spots, fl_arr_long arrived, fl_arr_long inputs, fl_arr_long clock_steps, fl_arr_long options);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_cutscene_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
