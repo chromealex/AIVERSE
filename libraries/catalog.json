@@ -2109,6 +2109,10 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_sports_rules",
       "dependencies": [
+        "engine/mechanics/fledge/Games.h",
+        "engine/mechanics/fledge/Games.cpp",
+        "engine/fledge/sports.fdg",
+        "engine/fledge/sports_team.fdg",
         "libraries/include/nemilib/mechanics/SportsRules.h",
         "libraries/include/nemilib/mechanics/SportsFormation.h",
         "libraries/include/nemilib/bots/SportsBot.h",
