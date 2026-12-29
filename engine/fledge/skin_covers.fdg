@@ -1,0 +1,237 @@
+// Boxes that hold a figure in every pose, for the shadow of the sun: from the vertices once, then from the joints of a pose or from the row of a
+// baked animation (engine/render/SunShadowSkinSource.h, SunShadowBakedSource.h). What a vertex becomes is a mixture of what its joints make of
+// it, so the box around the box of each joint, moved by it, holds the vertex; faces add what they can move a vertex by at most.
+// Boxes are six numbers: the lowest and the highest corner. One in which nothing is begins above its end.
+// GPU-TWIN: exempt, only decides what is drawn. SIMD: `vec3`
+use sun_shadow
+
+extern fn nextafterf(x: f32, y: f32) -> f32
+
+const _WIDE = 15 // numbers of a vertex: the last two are four joints and their four weights, a byte each
+const _LIMIT: f64 = 8192.0
+const _EPSILON: f64 = 0.00000011920928955078125 // of an f32
+const _INF: f32 = 1.0/0.0
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn _low(b: [f32], i: int) -> vec3 = vec3(b[i*6], b[i*6+1], b[i*6+2])
+
+fn _high(b: [f32], i: int) -> vec3 = vec3(b[i*6+3], b[i*6+4], b[i*6+5])
+
+fn _put(b: [f32], i: int, low, high: vec3) {
+	b[i*6] = low.x
+	b[i*6+1] = low.y
+	b[i*6+2] = low.z
+	b[i*6+3] = high.x
+	b[i*6+4] = high.y
+	b[i*6+5] = high.z
+}
+
+fn _grow(b: [f32], i: int, low, high: vec3) { _put(b, i, min(_low(b, i), low), max(_high(b, i), high)) }
+
+fn _clear(b: [f32], i: int) { _put(b, i, vec3(1e30), vec3(-1e30)) }
+
+fn _used(b: [f32], i: int) -> bool = b[i*6]<=b[i*6+3]
+
+fn _bad() -> sun_shadow.ShadowBox = sun_shadow.ShadowBox { low: vec3(0.0), high: vec3(0.0), good: false }
+
+fn _good(low, high: vec3) -> sun_shadow.ShadowBox = sun_shadow.ShadowBox { low, high, good: sun_shadow.good_box(low, high) }
+
+// The box of all vertices of a part, then one for each joint of its list: `boxes` has room for one more than `joints`. False if a vertex is not
+// of the part, too far away, or held by nothing.
+fn part(vertices: [f32], bytes: [u8], indices: [int], first_vertex, vertex_count, joints: int, boxes: [f32]) -> bool {
+	for j in 0..joints+1 { _clear(boxes, j) }
+	for v in indices {
+		if v<first_vertex||v-first_vertex>=vertex_count { return false }
+		let at = v*_WIDE
+		let p = vec3(vertices[at], vertices[at+1], vertices[at+2])
+		if !sun_shadow.good_box(p, p) { return false }
+		_grow(boxes, 0, p, p)
+		if joints==0 { continue }
+		var held = false
+		for k in at*4+52..at*4+56 {
+			if bytes[k+4]==0 { continue }
+			let joint = int(bytes[k])
+			if joint>=joints { return false }
+			held = true
+			_grow(boxes, joint+1, p, p)
+		}
+		if !held { return false }
+	}
+	return true
+}
+
+// The most that each face can move a vertex of a part by. `moves` has six numbers for each vertex, the first three are the way.
+fn faces(moves: [f32], vertices: int, boxes: [f32]) -> bool {
+	for i in 0..len(boxes)/6 {
+		_clear(boxes, i)
+		for v in i*vertices..(i+1)*vertices {
+			let p = vec3(moves[v*6], moves[v*6+1], moves[v*6+2])
+			if !sun_shadow.good_box(p, p) { return false }
+			_grow(boxes, i, p, p)
+		}
+	}
+	return true
+}
+
+// A box with room for the faces: weights may be below 0 and above 1.
+fn with_faces(low, high: vec3, moves, weights: [f32]) -> sun_shadow.ShadowBox {
+	if !sun_shadow.good_box(low, high) { return _bad() }
+	let count = len(moves)/6
+	if count==0 { return _good(low, high) }
+	if len(weights)<count { return _bad() }
+	for k in 0..count {
+		if !sun_shadow.good_box(_low(moves, k), _high(moves, k))||!_finite(f64(weights[k])) { return _bad() }
+	}
+	let from = [low.x, low.y, low.z, high.x, high.y, high.z]
+	let out: [f32] = array(6, 0.0)
+	for i in 0..3 {
+		var least = f64(from[i])
+		var most = f64(from[i+3])
+		var size = max(abs(least), abs(most))
+		for k in 0..count {
+			let w = f64(weights[k])
+			let a = f64(moves[k*6+i])*w
+			let b = f64(moves[k*6+i+3])*w
+			least += min(a, b)
+			most += max(a, b)
+			size += max(abs(a), abs(b))
+		}
+		if !_finite(size)||size>_LIMIT { return _bad() }
+		let slack = 0.001+128.0*_EPSILON*size
+		out[i] = f32(least-slack)
+		out[i+3] = f32(most+slack)
+	}
+	return _good(_low(out, 0), _high(out, 0))
+}
+
+// A bit more than the box around several.
+fn _around(b: [f32]) -> sun_shadow.ShadowBox {
+	if !_used(b, 0)||!sun_shadow.good_box(_low(b, 0), _high(b, 0)) { return _bad() }
+	return _good(max(_low(b, 0)-vec3(0.01), vec3(-sun_shadow.WORLD)), min(_high(b, 0)+vec3(0.01), vec3(sun_shadow.WORLD)))
+}
+
+// The figure in a pose: `boxes` are those of the joints as in `part`, `turns` what moves each of them.
+fn posed(boxes, moves, weights: [f32], turns: [mat4]) -> sun_shadow.ShadowBox {
+	let all: [f32] = array(6, 0.0)
+	_clear(all, 0)
+	for j in 0..len(turns) {
+		if !_used(boxes, j+1) { continue }
+		let b = with_faces(_low(boxes, j+1), _high(boxes, j+1), moves, weights)
+		if !b.good { return _bad() }
+		let to = sun_shadow.moved(b.low, b.high, turns[j])
+		if !to.good { return _bad() }
+		_grow(all, 0, to.low, to.high)
+	}
+	return _around(all)
+}
+
+fn _copy(b: [f32], i: int) -> [f32] {
+	let out: [f32] = array(6, 0.0)
+	_put(out, 0, _low(b, i), _high(b, i))
+	return out
+}
+
+// Boxes for every row of a baked animation. `rows` has twelve numbers for each joint of each row, the rows of a matrix. `sizes` gets two numbers
+// for each row: how much it can enlarge, and the largest number that can come up on the way.
+fn baked(rows: [f32], boxes, out: [f32], sizes: [f64]) -> bool {
+	let joints = len(boxes)/6
+	let slot: [f32] = array(6, 0.0)
+	for r in 0..len(out)/6 {
+		_clear(out, r)
+		var longest = 0.0
+		var largest = 0.0
+		for j in 0..joints {
+			if !_used(boxes, j) { continue }
+			let at = (r*joints+j)*12
+			let low = _low(boxes, j)
+			let high = _high(boxes, j)
+			var size = 0.0
+			for k in 0..3 {
+				let a = f64(abs(rows[at+k*4]))
+				let b = f64(abs(rows[at+k*4+1]))
+				let c = f64(abs(rows[at+k*4+2]))
+				let d = f64(abs(rows[at+k*4+3]))
+				if !_finite(a+b+c+d) { return false }
+				let sum = a*f64(max(abs(low.x), abs(high.x)))+b*f64(max(abs(low.y), abs(high.y)))+c*f64(max(abs(low.z), abs(high.z)))+d
+				size = max(size, sum)
+				longest = max(longest, a+b+c)
+			}
+			// Numbers that large could cancel each other and leave nothing exact.
+			if size>_LIMIT { return false }
+			largest = max(largest, size)
+			let to = sun_shadow.moved(low, high, mat4(
+				vec4(rows[at], rows[at+4], rows[at+8], 0.0), vec4(rows[at+1], rows[at+5], rows[at+9], 0.0), vec4(rows[at+2], rows[at+6], rows[at+10], 0.0),
+				vec4(rows[at+3], rows[at+7], rows[at+11], 1.0)
+			))
+			if !to.good { return false }
+			_put(slot, 0, to.low, to.high)
+			let b = _around(slot)
+			let margin = f32(0.002+64.0*_EPSILON*size)
+			let least = b.low-vec3(margin)
+			let most = b.high+vec3(margin)
+			if !b.good||!sun_shadow.good_box(least, most) { return false }
+			_grow(out, r, least, most)
+		}
+		let b = _around(_copy(out, r))
+		if !b.good { return false }
+		_put(out, r, b.low, b.high)
+		sizes[r*2] = longest
+		sizes[r*2+1] = largest
+	}
+	return true
+}
+
+// The row of a baked animation at a time, as the shader takes it; -1 if there is none. `clips` has the first row and the length of each clip.
+fn row_at(clips: [int], rows: int, rate: f32, clip: int, time: f32, loops: bool) -> int {
+	if time-time!=0.0||time<0.0||f64(time)*f64(rate)>2147483000.0 { return -1 }
+	if clip==-1 { return 0 }
+	if clip<0||clip>=len(clips)/2 { return -1 }
+	let first = clips[clip*2]
+	let count = clips[clip*2+1]
+	if first<0||count<=0||long(first)+count>rows { return -1 }
+	let f = int(time*rate+0.5)
+	return first+(loops&&count>1 ? f%(count-1) : min(f, count-1))
+}
+
+fn _most(low, high: vec3) -> f32 {
+	let m = max(abs(low), abs(high))
+	return max(m.x, max(m.y, m.z))
+}
+
+// A baked figure whose faces move too: faces come first, so a row can enlarge what they do. `low` and `high` hold the figure without faces,
+// `part_low` and `part_high` its part as it was made; `longest` and `largest` are the sizes of the rows.
+fn baked_faces(low, high, part_low, part_high: vec3, moves, weights: [f32], longest, largest: f64) -> sun_shadow.ShadowBox {
+	let by = with_faces(vec3(0.0), vec3(0.0), moves, weights)
+	if !by.good||!with_faces(part_low, part_high, moves, weights).good { return _bad() }
+	let way = f64(_most(by.low, by.high))
+	var sum = f64(_most(part_low, part_high))
+	for k in 0..len(moves)/6 { sum += f64(_most(_low(moves, k), _high(moves, k)))*abs(f64(weights[k])) }
+	let cost = largest+longest*sum
+	if !_finite(cost)||cost>_LIMIT||sum>_LIMIT { return _bad() }
+	let reach = longest*(way+128.0*_EPSILON*sum)+0.002+128.0*_EPSILON*cost
+	if !_finite(reach)||reach>_LIMIT { return _bad() }
+	let more = vec3(nextafterf(f32(reach), _INF))
+	return _good(low-more, high+more)
+}
+
+test "a figure in a pose" {
+	let boxes: [f32] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1e30, 1e30, 1e30, -1e30, -1e30, -1e30]
+	var far = mat4(1.0)
+	far[3] = vec4(5.0, 0.0, 0.0, 1.0)
+	let b = posed(boxes, [], [], [far, mat4(1.0)])
+	assert(b.good&&b.low.x>4.98&&b.low.x<5.0&&b.high.x>6.0)
+	assert(!posed(boxes, [], [], []).good)
+}
+
+test "faces go to both sides" {
+	let b = with_faces(vec3(0.0), vec3(1.0), [0.0, 0.0, 0.0, 1.0, 0.0, 0.0], [-2.0])
+	assert(b.good&&b.low.x<-2.0&&b.high.x<1.01)
+	assert(!with_faces(vec3(0.0), vec3(1.0), [0.0, 0.0, 0.0, 1.0, 0.0, 0.0], []).good)
+}
+
+test "rows of clips" {
+	assert(row_at([1, 5], 6, 10.0, 0, 0.45, true)==2)
+	assert(row_at([1, 5], 6, 10.0, 0, 9.0, false)==5)
+	assert(row_at([1, 6], 6, 10.0, 0, 0.0, false)==-1&&row_at([], 6, 10.0, -1, 0.0, false)==0)
+}
