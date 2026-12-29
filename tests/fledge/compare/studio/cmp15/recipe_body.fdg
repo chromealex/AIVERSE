@@ -1,0 +1,334 @@
+
+const _WIDE = 4 // texts of a key: name, kind, section of the reference page, what it is for
+const _GATE = 3
+
+struct _Check { out: [str], profile: str }
+
+fn _error(c: _Check, path, message: str) {
+	push(c.out, "error")
+	push(c.out, path)
+	push(c.out, message)
+}
+
+fn _warn(c: _Check, path, message: str) {
+	push(c.out, "warning")
+	push(c.out, path)
+	push(c.out, message)
+}
+
+fn _low(c: int) -> int = c>='A'&&c<='Z' ? c+32 : c
+
+// How many letters have to change to make one word of the other.
+fn _apart(a, b: str) -> int {
+	let row = array(len(b)+1, 0)
+	for j in 0..len(b)+1 { row[j] = j }
+	for i in 1..len(a)+1 {
+		var before = row[0]
+		row[0] = i
+		for j in 1..len(b)+1 {
+			let now = row[j]
+			row[j] = min(min(row[j]+1, row[j-1]+1), before+(_low(int(a[i-1]))==_low(int(b[j-1])) ? 0 : 1))
+			before = now
+		}
+	}
+	return row[len(b)]
+}
+
+// Notes for people, which no program reads.
+fn _is_note(k: str) -> bool {
+	if contains(["id", "assetLock", "$schema", "comment"], k) { return true }
+	return ends_with(k, "Note")&&len(k)>4||ends_with(k, "Fingerprint")&&len(k)>11
+}
+
+fn _number(t: tree.Tree, other: f64) -> f64 = t.kind==tree.NUMBER ? tree.number_of(t) : other
+
+fn _finite(t: tree.Tree) -> bool {
+	let x = tree.number_of(t)
+	return t.kind==tree.NUMBER&&is_f64(t.text)&&x-x==0.0
+}
+
+fn _within(t: tree.Tree, low, high: f64) -> bool = _finite(t)&&tree.number_of(t)>=low&&tree.number_of(t)<=high
+
+fn _above_zero(t: tree.Tree) -> bool = _finite(t)&&tree.number_of(t)>0.0
+
+fn _whole_within(t: tree.Tree, low, high: f64) -> bool = _within(t, low, high)&&floor(tree.number_of(t))==tree.number_of(t)
+
+fn _item(t: tree.Tree, i: int) -> tree.Tree = t.kind==tree.LIST&&i<len(t.items) ? t.items[i] : tree.nothing()
+
+fn _three(t: tree.Tree) -> bool = t.kind==tree.LIST&&len(t.items)==3&&_finite(t.items[0])&&_finite(t.items[1])&&_finite(t.items[2])
+
+fn _flag(t: tree.Tree, name: str, other: bool) -> bool {
+	let v = tree.part(t, name)
+	return v.kind==tree.FLAG ? v.text!="" : other
+}
+
+fn _is_kind(kind: str, t: tree.Tree) -> bool {
+	return match kind {
+		"number" => _finite(t)
+		"integer" => _finite(t)&&floor(tree.number_of(t))==tree.number_of(t)
+		"boolean" => t.kind==tree.FLAG
+		"string" => t.kind==tree.TEXT
+		"[x, y, z]" => _three(t)
+		"array" => t.kind==tree.LIST
+		"object" => t.kind==tree.OBJECT
+		_ => true
+	}
+}
+
+fn _is_profile(p: str) -> bool = contains(["baseline", "hdr", "full", "low"], p)
+
+fn _top(c: _Check, recipe: tree.Tree) {
+	for i in 0..len(recipe.names) {
+		let key = recipe.names[i]
+		var known = -1
+		for k in 0..len(_KEYS)/_WIDE {
+			if _KEYS[k*_WIDE]==key { known = k*_WIDE }
+		}
+		if known>=0 {
+			if !_is_kind(_KEYS[known+1], recipe.items[i]) { _error(c, key, "expected "+_KEYS[known+1]) }
+			continue
+		}
+		if _is_note(key) { continue }
+		var best = ""
+		var least = 99
+		for k in 0..len(_KEYS)/_WIDE {
+			let d = _apart(key, _KEYS[k*_WIDE])
+			if d<least {
+				least = d
+				best = _KEYS[k*_WIDE]
+			}
+		}
+		_warn(c, key, "unknown key, ignored"+(least<=3 ? " (did you mean \""+best+"\"?)" : ""))
+	}
+	if !tree.has_name(recipe, "model")&&!tree.has_name(recipe, "geometryScene") { _error(c, "model", "required (main glTF model, or geometryScene)") }
+	if tree.has_name(recipe, "webProfile")&&!_is_profile(tree.text_of(recipe, "webProfile", "")) { _error(c, "webProfile", "must be baseline, hdr, full or low") }
+	if tree.has_name(recipe, "materialQuality")&&!contains(["low", "medium", "high"], tree.text_of(recipe, "materialQuality", "")) {
+		_error(c, "materialQuality", "must be low, medium or high")
+	}
+	let cameras = tree.part(recipe, "cameras")
+	if cameras.kind==tree.LIST {
+		for i in 0..len(cameras.items) {
+			for k in ["eye", "target"] {
+				if !_three(tree.part(cameras.items[i], k)) { _error(c, $"cameras[{i}].{k}", "expected [x, y, z]") }
+			}
+		}
+	}
+}
+
+fn _is_letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+fn _walk(c: _Check, walk: tree.Tree) {
+	if tree.has_name(walk, "start")&&!_three(tree.part(walk, "start")) { _error(c, "walk.start", "expected [x, y, z] (feet position in metres)") }
+	for k in ["eyeHeight", "walkSpeed", "runSpeed", "radius", "height", "sensitivity"] {
+		if tree.has_name(walk, k)&&!_above_zero(tree.part(walk, k)) { _error(c, "walk."+k, "must be a positive number") }
+	}
+	if tree.has_name(walk, "stepHeight")&&!_within(tree.part(walk, "stepHeight"), 0.0, _MOST) { _error(c, "walk.stepHeight", "must be >= 0") }
+	for k in ["yawDegrees", "pitchDegrees"] {
+		if tree.has_name(walk, k)&&!_finite(tree.part(walk, k)) { _error(c, "walk."+k, "must be a number (degrees)") }
+	}
+	if tree.has_name(walk, "graphicsTier")&&!_whole_within(tree.part(walk, "graphicsTier"), 0.0, 2.0) { _error(c, "walk.graphicsTier", "must be 0, 1 or 2") }
+	for k in ["controlBar", "hideBarWhenLocked", "crosshair", "stats"] {
+		if tree.has_name(walk, k)&&tree.part(walk, k).kind!=tree.FLAG { _error(c, "walk."+k, "expected boolean") }
+	}
+	let body = tree.part(walk, tree.has_name(walk, "bodyCam") ? "bodyCam" : "bodycam")
+	if body.kind!=tree.NOTHING&&body.kind!=tree.OBJECT { _error(c, "walk.bodyCam", "expected object") }
+	for i in 0..len(body.names) {
+		let k = body.names[i]
+		if k=="enabled" {
+			if body.items[i].kind!=tree.FLAG { _error(c, "walk.bodyCam."+k, "expected boolean") }
+		} else if !contains(["strideLength", "bob", "runBob", "sway", "rollDegrees", "joltDegrees", "breathDegrees", "tremorDegrees", "lagSeconds", "landDip", "leanDegrees"], k) {
+			_warn(c, "walk.bodyCam."+k, "unknown key, ignored")
+		} else if !_within(body.items[i], 0.0, 10.0) { _error(c, "walk.bodyCam."+k, "must be a number 0..10") }
+	}
+	for k in ["title", "font", "help"] {
+		if tree.has_name(walk, k)&&!tree.is_text(walk, k) { _error(c, "walk."+k, "expected string") }
+	}
+	let poses = tree.part(walk, "poses")
+	if tree.has_name(walk, "poses")&&poses.kind!=tree.OBJECT { _error(c, "walk.poses", "expected object \{name: [x, y, z, yaw?, pitch?]\}") }
+	for i in 0..len(poses.names) {
+		let name = poses.names[i]
+		if !walk_rules.is_pose_name(name) { _error(c, "walk.poses."+name, "pose names start with a letter and use letters, digits, '_' or '-'") }
+		let pose = poses.items[i]
+		var good = pose.kind==tree.LIST&&len(pose.items)>=3&&len(pose.items)<=5
+		for x in pose.items { good = good&&_finite(x) }
+		if !good { _error(c, "walk.poses."+name, "expected [x, y, z, yaw?, pitch?] (metres, degrees)") }
+	}
+}
+
+fn _lights(c: _Check, lights: tree.Tree) {
+	if lights.kind!=tree.LIST { return }
+	for i in 0..len(lights.items) {
+		let l = lights.items[i]
+		let p = $"pointLights[{i}]"
+		if !_three(tree.part(l, "position")) { _error(c, p+".position", "expected [x, y, z]") }
+		let color = tree.part(l, "color")
+		if !_three(color) { _error(c, p+".color", "expected [r, g, b]") } else if any(color.items, x => !_within(x, 0.0, 1.0)) {
+			_error(c, p+".color", "channels must be 0..1 (linear RGB; use intensity for brightness)")
+		}
+		if !_above_zero(tree.part(l, "radius")) { _error(c, p+".radius", "must be > 0") }
+		if tree.has_name(l, "intensity")&&!_within(tree.part(l, "intensity"), 0.0, 1000000.0) { _error(c, p+".intensity", "must be 0..1e6") }
+		if tree.has_name(l, "shadowResolution") {
+			let r = tree.part(l, "shadowResolution")
+			if _number(r, -1.0)!=0.0&&!_whole_within(r, 16.0, 256.0) { _error(c, p+".shadowResolution", "must be an integer 16..256") }
+		}
+		if tree.has_name(l, "sourceRadius") {
+			let r = tree.part(l, "sourceRadius")
+			if !_within(r, 0.0, 1.0)||tree.number_of(r)==1.0 { _error(c, p+".sourceRadius", "must be 0..0.99") }
+		}
+	}
+}
+
+fn _bounce(c: _Check, gi: tree.Tree, probes: bool) {
+	if tree.has_name(gi, "dimensions") {
+		let d = tree.part(gi, "dimensions")
+		if !_three(d)||any(d.items, n => !_whole_within(n, 1.0, 256.0)) { _error(c, "dynamicGI.dimensions", "must be [x, y, z] integers 1..256") }
+	}
+	if tree.has_name(gi, "samples")&&!_whole_within(tree.part(gi, "samples"), 8.0, 128.0) { _error(c, "dynamicGI.samples", "must be an integer 8..128") }
+	if tree.has_name(gi, "cascades")&&!_whole_within(tree.part(gi, "cascades"), 1.0, 3.0) { _error(c, "dynamicGI.cascades", "must be an integer 1..3") }
+	for k in ["spacing", "distance"] {
+		if tree.has_name(gi, k)&&!_above_zero(tree.part(gi, k)) { _error(c, "dynamicGI."+k, "must be > 0") }
+	}
+	if tree.has_name(gi, "backend")&&!contains(["auto", "cpu", "gpu"], tree.text_of(gi, "backend", "")) { _error(c, "dynamicGI.backend", "must be auto, cpu or gpu") }
+	for k in ["origin", "sunDirection", "sunColor", "skyColor"] {
+		if tree.has_name(gi, k)&&!_three(tree.part(gi, k)) { _error(c, "dynamicGI."+k, "expected [x, y, z]") }
+	}
+	if tree.has_name(gi, "maxProbesPerFrame")&&!_whole_within(tree.part(gi, "maxProbesPerFrame"), 1.0, 1024.0) { _error(c, "dynamicGI.maxProbesPerFrame", "must be an integer 1..1024") }
+	if tree.has_name(gi, "indirectIntensity")&&!_within(tree.part(gi, "indirectIntensity"), 0.0, 16.0) { _error(c, "dynamicGI.indirectIntensity", "must be 0..16") }
+	if tree.has_name(gi, "showWhileConverging")&&tree.part(gi, "showWhileConverging").kind!=tree.FLAG { _error(c, "dynamicGI.showWhileConverging", "expected boolean") }
+	if probes { _error(c, "dynamicGI", "cannot be combined with probeGI") }
+}
+
+fn _beam_range(c: _Check, beams: tree.Tree, k: str, low, high: f64, open: bool) {
+	if !tree.has_name(beams, k) { return }
+	let x = tree.part(beams, k)
+	if !_within(x, low, high)||open&&tree.number_of(x)==low {
+		_error(c, "volumetricLight."+k, "must be "+(open ? "> " : "")+tree.places(low, 3)+".."+tree.places(high, 3))
+	}
+}
+
+fn _beams(c: _Check, beams: tree.Tree) {
+	_beam_range(c, beams, "density", 0.0, 1.0, false)
+	_beam_range(c, beams, "anisotropy", -0.95, 0.95, false)
+	_beam_range(c, beams, "maxDistance", 0.0, 1000.0, true)
+	_beam_range(c, beams, "ambientDensity", 0.0, 1.0, false)
+	_beam_range(c, beams, "ambientStart", 0.0, 1000000000.0, false)
+	if tree.has_name(beams, "steps")&&!_whole_within(tree.part(beams, "steps"), 4.0, 32.0) { _error(c, "volumetricLight.steps", "must be an integer 4..32") }
+	for k in ["tint", "ambient"] {
+		let color = tree.part(beams, k)
+		if tree.has_name(beams, k)&&(!_three(color)||any(color.items, x => tree.number_of(x)<0.0)) { _error(c, "volumetricLight."+k, "expected [r, g, b] >= 0") }
+	}
+	if tree.has_name(beams, "altitudeFade") {
+		let f = tree.part(beams, "altitudeFade")
+		let scale = _number(tree.part(f, "scale"), 1.0)
+		if !(_number(tree.part(f, "end"), 0.0)>_number(tree.part(f, "start"), 0.0))||!(scale>=0.0&&scale<=1.0) {
+			_error(c, "volumetricLight.altitudeFade", "requires start < end and scale 0..1")
+		}
+	}
+}
+
+// What the parser of the effects says, and what is right but hardly ever meant.
+fn _effects(c: _Check, post: tree.Tree, said, sky: [str]) {
+	if post.kind!=tree.OBJECT&&post.kind!=tree.LIST { return }
+	for m in said {
+		if contains(m, " clamped to ") { _warn(c, "postfx", m) } else { _error(c, "postfx", m) }
+	}
+	let flat = tree.text_of(post, "hdr", "auto")=="off"
+	let list = post.kind==tree.LIST ? post : tree.part(post, "effects")
+	if list.kind==tree.LIST {
+		for e in list.items {
+			let kind = tree.text_of(e, "type", "")
+			let threshold = _number(tree.part(e, "threshold"), 1.0)
+			if kind=="lensFlare"&&!flat&&threshold<4.0 {
+				_warn(c, "postfx lensFlare", "threshold "+tree.places(threshold, 3)+" in HDR turns every sunlit surface into ghosts; start near threshold 20-30 and intensity 0.05 (see skills/visuals/nemi-prisma/references/bright-sun-and-interiors.md)")
+			}
+			let bend = _number(tree.part(e, "distortion"), 0.0)
+			let scale = _number(tree.part(e, "scale"), 1.0)
+			if kind=="lensDistortion"&&bend>0.0&&!_flag(e, "autoScale", false)&&scale<f64(effects.lens_zoom(f32(bend)))-0.001 {
+				_warn(c, "postfx lensDistortion", "barrel distortion with scale "+tree.places(scale, 3)+" shows black corners; set \"autoScale\": true")
+			}
+		}
+	}
+	for m in sky { _error(c, "postfx.physicalSky", m) }
+}
+
+// All that is wrong with a recipe in a profile, three texts for each thing: "error" or "warning", where, what. `rooms` is what the parser of
+// `interiorVolumes` says about each of them ("": good), `said` and `sky` what the ones of the picture's effects and of the sky say.
+fn check(recipe, profile: str, rooms, said, sky: [str]) -> [str] {
+	let c = _Check { out: [], profile }
+	let t = tree.read(recipe)??tree.nothing()
+	if t.kind!=tree.OBJECT {
+		_error(c, "", "scene.json must be a JSON object")
+		return c.out
+	}
+	if !_is_profile(profile) { _error(c, "profile", "must be baseline, hdr, full or low") }
+	_top(c, t)
+	let walk = tree.part(t, "walk")
+	if walk.kind==tree.OBJECT { _walk(c, walk) }
+	_lights(c, tree.part(t, "pointLights"))
+	let gi = tree.part(t, "dynamicGI")
+	if gi.kind==tree.OBJECT { _bounce(c, gi, tree.has_name(t, "probeGI")) }
+	let beams = tree.part(t, "volumetricLight")
+	if beams.kind==tree.OBJECT { _beams(c, beams) }
+	for i in 0..len(rooms) {
+		if rooms[i]!="" { _error(c, $"interiorVolumes[{i}]", rooms[i]) }
+	}
+	_effects(c, tree.part(t, "postfx"), said, sky)
+	for g in 0..len(_GATES)/_GATE {
+		let key = _GATES[g*_GATE]
+		if !tree.has_name(t, key)||key=="volumetricLight"&&!_flag(beams, "enabled", true) { continue }
+		if contains(split(_GATES[g*_GATE+1], " "), profile) { _warn(c, key, _GATES[g*_GATE+2]+" (running "+profile+"); ignored") }
+	}
+	return c.out
+}
+
+// The page docs/renderbench-scene-reference.md.
+fn reference() -> str {
+	let out = [
+		"# Renderbench scene recipe reference\n\n",
+		"<!-- Generated by `nemi_scene_check --reference` from engine/fledge/bench_recipe.fdg. Do not edit by hand. -->\n\n",
+		"`scene.json` drives `nemi_renderbench` (benchmarks, the engine museum, walk-through demos). Check a recipe ",
+		"offline with `nemi_scene_check <scene.json> [--profile full]`: it reports every problem in one pass, with ",
+		"the same ranges renderbench enforces. PRISMA `postfx` effects are checked by the PRISMA parser itself; their ",
+		"parameters are in [the PRISMA skill](../skills/visuals/nemi-prisma/SKILL.md). Web URL parameters and walk ",
+		"stills: [renderbench-walk-web.md](renderbench-walk-web.md).\n\n",
+		"Keys ending in `Note` or `Fingerprint`, and `id`, are free-form metadata.\n"
+	]
+	var section = ""
+	for k in 0..len(_KEYS)/_WIDE {
+		let at = k*_WIDE
+		if section!=_KEYS[at+2] {
+			section = _KEYS[at+2]
+			push(out, "\n## "+section+"\n\n| Key | Type | Meaning |\n|---|---|---|\n")
+		}
+		var about = _KEYS[at+3]
+		for g in 0..len(_GATES)/_GATE {
+			if _GATES[g*_GATE]==_KEYS[at] { about += " Ignored in profile "+_GATES[g*_GATE+1]+"." }
+		}
+		push(out, "| `"+_KEYS[at]+"` | "+_KEYS[at+1]+" | "+replace(about, "|", "\\|")+" |\n")
+	}
+	push(out, "\n## Profiles\n\n`baseline` (no HDR post), `hdr` (HDR, bloom, FXAA; web default), `full` (adds the screen-space ")
+	push(out, "pass: volumetric light, LUMA, model reflections), `low` (no post, no baked extras). A key the chosen profile ")
+	push(out, "switches off is printed as `[recipe] <key> ...; ignored` and listed under `ignoredSettings` in the report.\n")
+	return join(out, "")
+}
+
+test "what is wrong with a recipe" {
+	assert len(check("\{\"model\":\"a.gltf\",\"myNote\":1\}", "hdr", [], [], []))==0
+	assert join(check("[]", "hdr", [], [], []), "|")=="error||scene.json must be a JSON object"
+	let said = check("\{\"modle\":\"a\",\"walk\":\{\"poses\":\{\"2nd\":[1,2]\}\},\"volumetricLight\":\{\"steps\":2,\"maxDistance\":0\}\}", "hdr", ["", "bad"], [], [])
+	assert join(said, "|")=="warning|modle|unknown key, ignored (did you mean \"model\"?)|error|model|required (main glTF model, or geometryScene)"+
+		"|error|walk.poses.2nd|pose names start with a letter and use letters, digits, '_' or '-'|error|walk.poses.2nd|expected [x, y, z, yaw?, pitch?] (metres, degrees)"+
+		"|error|volumetricLight.maxDistance|must be > 0..1000|error|volumetricLight.steps|must be an integer 4..32|error|interiorVolumes[1]|bad"+
+		"|warning|volumetricLight|requires profile=full (web: \"webProfile\": \"full\" or ?profile=full; native: --profile full) (running hdr); ignored"
+}
+
+test "what the effects are told" {
+	let r = "\{\"model\":\"a\",\"postfx\":\{\"effects\":[\{\"type\":\"lensFlare\"\},\{\"type\":\"lensDistortion\",\"distortion\":0.5\}]\}\}"
+	let said = check(r, "low", [], ["x clamped to 1", "bad"], ["sky"])
+	assert len(said)==18&&said[0]=="warning"&&said[3]=="error"&&said[7]=="postfx lensFlare"&&said[10]=="postfx lensDistortion"&&said[13]=="postfx.physicalSky"&&said[16]=="postfx"
+}
+
+test "the reference page" {
+	let page = reference()
+	assert contains(page, "\n## Lighting\n\n| Key | Type | Meaning |\n")&&contains(page, "translation\\|position")&&contains(page, "Ignored in profile low.")
+}

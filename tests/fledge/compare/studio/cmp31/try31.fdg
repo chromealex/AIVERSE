@@ -1,0 +1,176 @@
+use json
+use json_values as js
+use markup_captures as captures
+use preview_rooms as rooms
+use studio_host as host
+
+fn _t(v: json.Value, k: str) -> str = js.text(json.get(v, k), "")
+fn _n(v: json.Value, k: str) -> f64 {
+	let x = js.number(json.get(v, k), 0.0)
+	return x==-99.0 ? 1.0e308*10.0 : x
+}
+fn _i(v: json.Value, k: str) -> int = int(_n(v, k))
+fn _u(v: json.Value, k: str) -> u64 = u64(_n(v, k))
+fn _b(v: json.Value, k: str) -> bool = js.truth(json.get(v, k))
+fn _list(v: json.Value) -> [json.Value] {
+	return match v {
+		Arr(a) => a
+		_ => []
+	}
+}
+fn _fs(v: json.Value, k: str) -> [f64] = map(_list(json.get(v, k)), x => js.number(x, 0.0))
+fn _strs(v: json.Value, k: str) -> [str] = map(_list(json.get(v, k)), x => js.text(x, ""))
+const _OWN: u64 = 9223372036854775808
+fn _owner(v: json.Value, k: str) -> u64 = _i(v, k)<0 ? 5 : _u(v, k)+_OWN
+
+struct _All {
+	r: rooms.Rooms
+	p: rooms.Pages
+	s: rooms.Scopes
+	shelf: rooms.Shelf[int]
+	frames: [rooms.Frame]
+	back: rooms.Readback
+}
+
+fn _camera(v: json.Value) -> rooms.Camera {
+	let c = _fs(v, "cam")
+	return rooms.Camera { x: c[0], y: c[1], z: c[2], distance: c[3], yaw: c[4], pitch: c[5], ortho: c[6]==1.0 }
+}
+fn _doc(v: json.Value) -> captures.Document = captures.Document { project: _t(v, "project"), path: _t(v, "path"), history: "h", epoch: 1, revision: _u(v, "revision") }
+fn _told(f: rooms.Frame) -> str = $"{f.ticket} {f.room} {f.reading} {f.width} {f.height} {f.chosen} {f.document.path} {f.camera.x}"
+
+fn _room(a: _All, v: json.Value) -> str! {
+	let op = _t(v, "op")
+	let owner = _u(v, "owner")
+	let id = _u(v, "id")
+	let view = _u(v, "view")
+	let frame = a.frames[_i(v, "frame")]
+	if op=="open" { return str(rooms.open(a.r, owner, _doc(v), _camera(v))?) }
+	if op=="update" { rooms.update(a.r, owner, id, _doc(v), _camera(v))? }
+	if op=="invalidate" { rooms.invalidate(a.r, owner, id)? }
+	if op=="choose" { return str(rooms.choose(a.r, owner, frame, _t(v, "thing"))?) }
+	if op=="begin" {
+		let f = rooms.begin(a.r, owner, id, _i(v, "w"), _i(v, "h"))?
+		if len(f)==0 { return "none" }
+		push(a.frames, f[0])
+		return _told(f[0])
+	}
+	if op=="finish" { return str(rooms.finish(a.r, _u(v, "ticket"))) }
+	if op=="close" { rooms.close(a.r, owner, id)? }
+	if op=="closeOwner" { rooms.close_owner(a.r, owner) }
+	if op=="closeProject" { rooms.close_project(a.r, _t(v, "project")) }
+	if op=="ask" { return $"{rooms.has_room(a.r, id)} {rooms.owns(a.r, owner, id)} {rooms.is_current(a.r, frame)} {rooms.is_ticket_current(a.r, _u(v, "ticket"))} {len(a.r.open)} {len(a.r.frames)} {rooms.is_waiting(a.shelf, id)}" }
+	if op=="publish" { return str(rooms.publish(a.shelf, a.r, frame, _i(v, "n"))) }
+	if op=="take" { return join(map(rooms.take(a.shelf, a.r, owner, id), x => str(x.picture)), " ")+$" {len(a.shelf.ready)}" }
+	if op=="readback" { a.back = rooms.readback(_i(v, "w"), _i(v, "h")) }
+	if op=="complete" { rooms.complete(a.back, _i(v, "w"), _i(v, "h"), array(_i(v, "n"), 1)) }
+	if op=="pixels" {
+		let ready = a.back.came!=none
+		if let p = rooms.take_pixels(a.back) { return $"{ready} {p.width} {p.height} {len(p.rgba)}" }
+		return $"{ready} none"
+	}
+	if op=="newOwner" { return str(rooms.new_owner(a.p, view)?-_OWN) }
+	if op=="bind" { rooms.bind(a.p, view, id, _owner(v, "owner"))? }
+	if op=="unbind" { rooms.unbind(a.p, view, id)? }
+	if op=="ownerOf" { return str(rooms.owner_of(a.p, view, id)?-_OWN) }
+	if op=="roomsOf" { return join(map(rooms.rooms_of(a.p, view), x => str(x)), " ") }
+	if op=="reserve" { rooms.reserve(a.s, view)? }
+	if op=="authorize" { rooms.authorize(a.s, view, rooms.Grant { package: _t(v, "package"), project: _t(v, "project"), maps: _strs(v, "maps"), picking: _b(v, "on") })? }
+	if op=="check" { rooms.check(a.s, view, _t(v, "project"), _t(v, "action"))? }
+	if op=="checkOpen" { rooms.check_open(a.s, view, _t(v, "project"), _t(v, "map"), _b(v, "on"), a.p)? }
+	if op=="revoke" { rooms.revoke(a.s, view) }
+	if op=="revokeAll" { rooms.revoke_all(a.s) }
+	if op=="forget" { rooms.forget(a.s, view) }
+	if op=="granted" {
+		let g = rooms.granted(a.s, view, _t(v, "project"))?
+		return g.package+join(g.maps, ",")+str(g.picking)
+	}
+	return str(rooms.is_restricted(a.s, view))
+}
+
+@export(try31_rooms) fn run(script: str) -> str! {
+	let out: [str] = []
+	let empty = rooms.Frame { ticket: 0, room: 0, reading: 0, document: captures.Document { project: "", path: "", history: "", epoch: 0, revision: 0 }, camera: rooms.Camera { x: 0.0, y: 0.0, z: 0.0, distance: 0.0, yaw: 0.0, pitch: 0.0, ortho: false }, width: 0, height: 0, chosen: "" }
+	let a = _All { r: rooms.rooms(rooms.numbers()), p: rooms.pages(), s: rooms.scopes(), shelf: rooms.Shelf[int] { ready: [] }, frames: [empty], back: rooms.readback(2, 2) }
+	for v in _list(json.parse(script)?) {
+		if let x = _room(a, v) { push(out, x) } else e { push(out, "!"+e) }
+	}
+	return join(out, "\n")
+}
+
+fn _one(v: json.Value, h: host.Hold, b: host.Behind, c: host.Calls, e: host.Effects, tickets: [str], root: str) -> str! {
+	let op = _t(v, "op")
+	let a = _t(v, "a")
+	let now = _n(v, "now")
+	let view = _u(v, "view")
+	if op=="frame" { return str(host.may_frame_load(a)) }
+	if op=="asset" { return str(host.is_asset_name(a))+host.asset_file(root, a) }
+	if op=="folder" {
+		let f = host.folder(root, a)?
+		return f.path+join(map(f.entries, x => x.name+str(x.is_folder)), ",")
+	}
+	if op=="package" { return host.add_effect_package(_b(v, "on") ? root+"/none" : root, root+"/"+a)? }
+	if op=="server" {
+		host.check_server(a)?
+		return "ok"
+	}
+	if op=="place" {
+		let f = _fs(v, "f")
+		let p = host.place_view(host.Spot { x: f[0], y: f[1], width: f[2], height: f[3], dots: f[4], visible: _b(v, "on") }, f[5], f[6], f[7])
+		return $"{p.x} {p.y} {p.width} {p.height} {p.pixels_w} {p.pixels_h} {p.visible}"
+	}
+	if op=="area" {
+		let f = map(_fs(v, "f"), x => int(x))
+		return join(map(host.area_between(f[0], f[1], f[2], f[3]), x => str(x)), " ")
+	}
+	if op=="phone" {
+		let f = _fs(v, "f")
+		let w = _i(v, "w")
+		let hh = _i(v, "h")
+		let out: [u32] = array(max(w*hh, 0), 9)
+		host.draw_phone(out, w, hh, now, host.Phone { width: f[0], height: f[1], corner: f[2], cut_x: f[3], cut_y: f[4], cut_width: f[5], cut_height: f[6], cut_radius: f[7], left: f[8], right: f[9], top: f[10], bottom: f[11], safe_area: _b(v, "on") })
+		var sum: u64 = 7
+		for x in out { sum = (sum*31+u64(x))&1099511627775 }
+		return str(sum)
+	}
+	if op=="press" { host.press(b, view, _b(v, "on"), now) }
+	if op=="release" { host.release(b, view, now) }
+	if op=="cancel" { host.cancel(b, view) }
+	if op=="owns" { return str(host.owns_pointer(b, view, now)) }
+	if op=="acquire" { return str(host.acquire(h, view, _u(v, "previous"), u64(now))) }
+	if op=="accept" { return str(host.accept(h, view, _u(v, "previous"), _u(v, "sequence"), u64(now))) }
+	if op=="expire" { return str(host.expire(h, u64(now))) }
+	if op=="retire" { host.retire(h) }
+	if op=="unavailable" { host.reject(h, host.UNAVAILABLE) }
+	if op=="hold" { return $"{h.owner} {host.generation(h)} {host.may_recover(h, view)} {h.acquired} {h.retired} {h.accepted} {h.rejected} "+join(map(h.why, x => str(x)), " ")+$" {h.expired}" }
+	if op=="call" {
+		push(tickets, host.begin_call(c, _i(v, "client"), json.Null, a, "n", now, () => array(16, len(tickets))))
+		return str(host.is_full(c))
+	}
+	if op=="claim" { return str(host.claim(c, tickets[_i(v, "ticket")])) }
+	if op=="finish" {
+		if let x = host.finish_call(c, tickets[_i(v, "ticket")]) { return $"{x.client} {x.plugin}" }
+		return "none"
+	}
+	if op=="late" { 
+		let late = map(host.expire_calls(c, now), x => $"{x.client} {x.plugin}")
+		sort(late)
+		return join(late, ",")+str(len(c.all))
+	}
+	if op=="drop" { host.drop_client(c, _i(v, "client")) }
+	if op=="effects" { return join(map(host.report(e, _strs(v, "names"), _strs(v, "reasons"), a), x => x.text+str(x.is_error)), "|")+"/"+host.reason_of(e, "fire")+"/"+e.general }
+	return ""
+}
+
+@export(try31_host) fn hosts(script, root: str) -> str! {
+	let out: [str] = []
+	let h = host.hold()
+	let b = host.behind()
+	let c = host.calls()
+	let e = host.effects()
+	let tickets = [""]
+	for v in _list(json.parse(script)?) {
+		if let x = _one(v, h, b, c, e, tickets, root) { push(out, x) } else w { push(out, "!"+w) }
+	}
+	return join(out, "\n")
+}

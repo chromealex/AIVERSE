@@ -1,0 +1,65 @@
+use fs
+use game_data as data
+use process
+use project_history as history
+use project_journal as journal
+use move_journal as mover
+use resource_edits as resources
+use digests
+fn _nothing() -> ! {}
+fn _hold() -> journal.Disk = journal.Disk { lock: p => _nothing(), unlock: p => _none(), set_mode: (p, m) => _mode(p, m) }
+fn _mode(p: str, m: int) -> ! { let _ = process.run("chmod", [_octal(m), p])? }
+fn _none() {}
+fn _octal(x: int) -> str = x<8 ? str(x) : _octal(x/8)+str(x%8)
+fn _said(x: bool) -> str = x ? "1" : "0"
+fn _hex(s: str) -> str = str(digests.from_hex(data.bytes_of(s), [0]))
+fn _edits(a: data.Node) -> [resources.Edit] = map(a.items, x => resources.Edit { path: x.items[0].text, before: _hex(x.items[1].text), after: _hex(x.items[2].text), tail_digest: x.items[3].text, tail: long(x.items[4].text) })
+fn _kind(n: str) -> mover.Kind = n=="0" ? mover.Kind.Moved : (n=="1" ? mover.Kind.Trashed : mover.Kind.Replaced)
+fn _do(r: str, o: data.Node, kept: [str]) -> str! {
+	let k = o.items[0].text
+	let one = len(o.items)>1 ? r+"/"+o.items[1].text : ""
+	if k=="mv" { if !fs.exists(r+"/"+o.items[2].text) { if let _ = fs.rename(one, r+"/"+o.items[2].text) {} }
+		return "ok" }
+	if k=="write" { if let _ = fs.write(one, _hex(o.items[2].text)) {}
+		return "ok" }
+	if k=="rm" { if let _ = fs.remove(one) {}
+		return "ok" }
+	if k=="link" { if let _ = fs.remove(one) {}
+		if let _ = process.run("ln", ["-s", fs.real(r)?+"/"+o.items[2].text, one]) {}
+		return "ok" }
+	let j = mover.open(r, _hold())?
+	if k=="begin" { mover.begin(j, map(o.items[1].items, x => mover.Move { from: x.items[0].text, to: x.items[1].text, digest: x.items[2].text }), _kind(o.items[2].text), _edits(o.items[3]))? }
+	if k=="links" { mover.apply_links(j, _edits(o.items[1]), false)? }
+	if k=="commit" { mover.commit(j)? }
+	if k=="recover" { mover.recover(j)? }
+	return "ok"
+}
+fn delete_all(k: [str]) { while len(k)>0 { pop(k) } }
+fn _walk(root, at: str, out: [str]) {
+	for name in fs.list(root+"/"+at)??[] {
+		let p = at=="" ? name : at+"/"+name
+		if ends_with(p, ".lock") { continue }
+		if fs.is_link(root+"/"+p) { push(out, p+" link") } else if fs.is_dir(root+"/"+p) { _walk(root, p, out) } else {
+			let i = fs.info(root+"/"+p)??fs.Info { size: 0, modified: 0.0, is_dir: false, is_file: true, mode: 0 }
+			let b = fs.read(root+"/"+p, 0, i.size)??"?"
+			push(out, p+" "+(contains(p, "document-journal/") ? "" : _octal(i.mode))+" "+journal.digest(b)[0..8])
+		}
+	}
+}
+fn main() {
+	var n = 0
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let root = args()[1]+"/"+str(n)+"/p"
+		print($"== {n}")
+		n++
+		let kept: [str] = []
+		for o in data.member(data.parse(l)?, "ops").items {
+			if let a = _do(root, o, kept) { print(o.items[0].text+" "+a) } else e { print(o.items[0].text+" ! "+e) }
+			let t: [str] = []
+			_walk(root, "", t)
+			sort(t)
+			for x in t { print("  "+x) }
+		}
+	}
+}

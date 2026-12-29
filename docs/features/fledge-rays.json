@@ -3,6 +3,7 @@
  "id": "fledge-rays",
  "owner": "render",
  "changed_paths": [
+  "docs/agent-handoffs/fledge-rays-to-codex.md",
   "docs/agent-handoffs/fledge-rays-trails.md",
   "docs/features/fledge-rays.json",
   "docs/fledge-in-engine.md",
@@ -10,6 +11,9 @@
   "engine/fledge/cover_pass.fdg",
   "engine/fledge/trail_pass.fdg",
   "engine/fledge/trail_trial.fdg",
+  "tests/fledge/compare/trail/build.sh",
+  "tests/fledge/compare/trail/t.cc",
+  "tests/fledge/compare/trail/trail_game.fdg",
   "tests/fledge/modules/trail_pass_test.fdg"
  ],
  "traits": {

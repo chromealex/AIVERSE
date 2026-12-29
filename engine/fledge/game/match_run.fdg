@@ -835,22 +835,36 @@ fn state_checksum(r: Run) -> long {
 
 // Moments.
 
+fn new_moment() -> Moment = Moment { words: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
+
 fn moment(r: Run) -> Moment {
-	let words: [long] = []
-	crossing.save(r.g, words, [])
-	let pending: {long: [command.Command]} = {}
-	for t in keys(r.pending) { pending[t] = map(r.pending[t], c => command.clone_command(c)) }
-	let sequence: {int: long} = {}
-	for p in keys(r.sequence) { sequence[p] = r.sequence[p] }
-	let reloaded: {str: str} = {}
-	for t in keys(r.reloaded) { reloaded[t] = r.reloaded[t].current }
-	return Moment { words: words, pending: pending, executed: len(r.executed), sequence: sequence, reloaded: reloaded }
+	let m = new_moment()
+	take_moment(r, m)
+	return m
 }
 
+// The moment that is now, in the place of the one that m was. Its memory is used again: who keeps a moment of each step would fill gigabytes else.
+fn take_moment(r: Run, m: Moment) {
+	while len(m.words)>0 { pop(m.words) }
+	crossing.save(r.g, m.words, [])
+	_drop_pending(m.pending)
+	_copy_pending(r.pending, m.pending)
+	for p in keys(r.sequence) { m.sequence[p] = r.sequence[p] }
+	for p in keys(m.sequence) { if !has(r.sequence, p) { remove(m.sequence, p) } }
+	for t in keys(r.reloaded) { m.reloaded[t] = r.reloaded[t].current }
+	for t in keys(m.reloaded) { if !has(r.reloaded, t) { remove(m.reloaded, t) } }
+	m.executed = len(r.executed)
+}
+
+fn _copy_pending(from, to: {long: [command.Command]}) { for t in keys(from) { to[t] = map(from[t], c => command.clone_command(c)) } }
+
+// The commands themselves stay: a queue's own may stand in what was executed.
+fn _drop_pending(p: {long: [command.Command]}) { for t in keys(p) { remove(p, t) } }
+
 fn _put_back(r: Run, m: Moment) {
-	crossing.load(r.g, crossing.Row { w: m.words, at: 0 })
-	r.pending = {}
-	for t in keys(m.pending) { r.pending[t] = map(m.pending[t], c => command.clone_command(c)) }
+	crossing.refresh(r.g, crossing.Row { w: m.words, at: 0 }) // in place, in the same memory
+	_drop_pending(r.pending)
+	_copy_pending(m.pending, r.pending)
 	r.sequence = {}
 	for p in keys(m.sequence) { r.sequence[p] = m.sequence[p] }
 	r.g.events = []

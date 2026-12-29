@@ -1,0 +1,97 @@
+use flight
+
+let _IDS = ["sim", "draw", "k.1", "bad/x", "", "rain", "night", "a", "b", "c", "d", "e", "f.g", "h-i", "j_k", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "economy", "private.mod", "q1", "q2", "x y"]
+
+fn _id(i: u64) -> str = i<u64(len(_IDS)) ? _IDS[int(i)] : "k."+str(i)
+
+struct Try {
+	x: flight.Frame
+	o: flight.Owners
+	f: flight.Flight?
+	kept: flight.Flight?
+}
+
+fn _dump(out: [str], f: flight.Flight?, metric: str) {
+	match f {
+		some(f) => { if f.s[flight.ACTIVE]==0 { for i in 0..int(f.s[flight.COUNT]) { push(out, flight.told(f, i, metric)) } } }
+		none => {}
+	}
+}
+
+// Each step is 24 whole numbers and 24 others.
+@export(try_run) fn run(w: [u64], r: [f64], metric: str) -> str {
+	let out: [str] = []
+	let t = Try { x: flight.frame(), o: flight.owners(), f: none, kept: none }
+	for s in 0..len(w)/24 {
+		let a = s*24
+		var said = false
+		match int(w[a]) {
+			0 => {
+				let on = match t.f {
+					some(f) => f.s[flight.ACTIVE]!=0
+					none => false
+				}
+				if !on { match flight.start(long(w[a+1]), long(w[a+2]), r[a]) {
+					some(f) => {
+						t.f = f
+						said = true
+					}
+					none => {}
+				} }
+			}
+			1 => { t.x = flight.frame() }
+			2 => { said = flight.scope(t.x, _id(w[a+1]), r[a]) }
+			3 => { said = flight.event(t.x, _id(w[a+1])) }
+			4 => { said = flight.resource(t.x, int(w[a+1]), int(w[a+2]), r[a]) }
+			5 => { said = flight.name(t.x.names, int(w[a+1]), _id(w[a+2])) }
+			6 => {
+				for i in 0..8 { t.x.w[i==flight.KNOWN ? flight.FRAME : i] = i==flight.KNOWN ? w[a+1] : w[a+1+i] }
+				t.x.w[flight.KNOWN] = w[a+1+flight.KNOWN]
+				for i in 0..12 { t.x.w[flight.STREAMING+i] = w[a+9+i] }
+				for i in 0..23 { t.x.r[i] = r[a+i] }
+			}
+			7 => { match t.f {
+				some(f) => { said = flight.record(f, t.x) }
+				none => {}
+			} }
+			8 => { match t.f {
+				some(f) => { said = flight.mark(f) }
+				none => {}
+			} }
+			9 => { match t.f {
+				some(f) => { said = flight.record_card(f, w[a+1], r[a]) }
+				none => {}
+			} }
+			10 => { match t.f {
+				some(f) => { flight.stop(f) }
+				none => {}
+			} }
+			11 => {
+				_dump(out, t.f, metric)
+			}
+			12 => { match flight.start(long(w[a+1]), 0, 0.0) {
+				some(k) => {
+					flight.stop(k)
+					match t.f {
+						some(f) => {
+							said = flight.snapshot(f, k)
+							_dump(out, k, metric)
+						}
+						none => {}
+					}
+				}
+				none => {}
+			} }
+			13 => {
+				if flight.admit(t.o) { flight.owe(t.o, int(w[a+1]), int(w[a+2]), w[a+1]==0||w[a+1]==4 ? w[a+1]==0 ? flight.fingerprint(_id(w[a+3])) : w[a+3] : w[a+3], r[a]) }
+			}
+			14 => {
+				flight.tell_owners(t.o, t.x, ["economy", "sim", "b"])
+				t.o = flight.owners()
+			}
+			_ => {}
+		}
+		push(out, said ? "+" : "-")
+	}
+	return join(out, "")
+}
