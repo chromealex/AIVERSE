@@ -183,6 +183,14 @@ int main() {
           R"([{"to":"content/b","state":"unchanged","detail":""}])");
     check(step("replay_presets", "check", R"({"project":"/p","preset":{"format":"aiverse.spectrafx.replay","version":1,"projectPath":"/q"}})", "{}"),
           "! Invalid replay preset format or project identity");
+    // Edits from the inspector of a project (inspector_edits.fdg): only a control that the script shows, and all edits or none.
+    check(step("inspector_edits", "request", R"({"controls":[{"kind":"group","key":"a","children":[{"kind":"int","key":"n"}]}],"key":"a.n","context":{"value":2}})", "{}"),
+          R"({"ask":"change"})");
+    check(step("inspector_edits", "request", R"({"controls":[{"kind":"int","key":"n","readonly":true}],"key":"n","context":{"value":2}})", "{}"),
+          "! Inspector control unavailable");
+    check(step("inspector_edits", "request", R"({"controls":[{"kind":"number","key":"n"}],"key":"n","context":{"value":1e999}})", "{}"), "! Invalid inspector number");
+    check(step("inspector_edits", "edited", R"({"values":{"a":[1.50]},"edits":[{"path":"b","op":"append","value":7},{"path":"a[1]","op":"remove"}]})", "{}"),
+          R"({"a":[],"b":[7]})");
     // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
     check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
                                          R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");

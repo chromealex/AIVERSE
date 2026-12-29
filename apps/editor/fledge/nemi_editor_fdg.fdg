@@ -55,6 +55,7 @@ use old_names
 use project_steps as project
 use relief
 use replays
+use inspector_edits
 use replay_presets
 use resource_repair as repair
 use studio_plugins
@@ -1504,6 +1505,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"port" => port_ops.table()
 		"project" => project_ops.table()
 		"build_window" => build_window.table()
+		"inspector_edits" => inspector_edits.table()
 		"replay_presets" => replay_presets.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
