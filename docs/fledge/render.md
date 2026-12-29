@@ -82,6 +82,9 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | The cheapest way to draw ground under the shadows of the sun, by measured pictures; which pass draws which shape | `sun_costs.fdg` | the code in `SunVsmResidentCostPolicy.h`, `SunVsmResidentRasterPolicy.h` |
 | Whether two materials look the same to the card, so that things with them go in one call | `material_match.fdg` | the code in `GpuMaterialState.h` |
 | Models that share buffers of the card: places, pieces that are used again, which models may | `pool_page.fdg` | the code in `GlobalGeometryPool.cpp`, `GeometryPoolEligibility.h` |
+| What throws the shadow of the sun: the box of all, ground with levels, the list of figures; how a thing gets into the rays | `sun_sources.fdg` | the code in `SunShadow{Projection,RigidPose,TerrainSource,ActorSource}.h`, `LumaCasterDrawRoute.h` |
+| Draws that MACRO and its rays repeat: numbers of surfaces, whether a draw is good, its price | `selected_draws.fdg` | the code in `MacroSelectedCommands.h`, `MacroTileReplay.h` |
+| A triangle of the ground on the screen, vertices of a seam | `ground_triangle.fdg` | the code in `GeometryClipmapSurfaceSource.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
@@ -688,6 +691,14 @@ Microseconds of the processor, Clang, before and now, slower ones to be made fas
 
 Compared with the C++ before (Clang and GCC): the same answers and numbers for 60000 pairs of materials, the same places in 24000 steps of models that come
 and go, with and without `NEMI_GEOMETRY_POOL_RECYCLE`. Digests: tests/fledge/{material_match,pool_page}.cpp.
+
+## What throws the shadow of the sun, draws that are repeated
+
+`sun_sources.fdg`, `selected_draws.fdg` and `ground_triangle.fdg` give what the C++ gave, to the bit, over 6000 envelopes, 3000 pieces of ground, 4000 lists of
+figures, 220000 draws of which a third is spoiled, and 40000 triangles. Digest: tests/fledge/sun_sources.cpp. C++ keeps the reading of models and the calls of the card.
+
+Microseconds before and now (Clang, Linux container). **Slower, for the work on speed before 6.0.0:** a box into the envelope 0.0036 / 0.018; the box of 4225
+vertices of ground 15 / 29; a level of the ground 0.003 / 0.014; 400 figures with a thing each 25 / 49; the check of a draw 0.006 / 0.019; a triangle 0.067 / 0.092.
 
 | What, µs | GCC before | now | Clang before | now |
 |---|---|---|---|---|
